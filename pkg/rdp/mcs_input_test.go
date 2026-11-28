@@ -160,6 +160,9 @@ func TestMarshalRDPFastPathInputUsesNegotiatedCapabilities(t *testing.T) {
 	if fastPathInputEventsSupported([]RDPInputEvent{{Type: RDPInputScancode, Scancode: 0x1e}}, rdpInputFlagScancodes) {
 		t.Fatal("Fast-Path accepted without FASTPATH_INPUT2")
 	}
+	if fastPathInputEventsSupported([]RDPInputEvent{{Type: RDPInputScancode, Scancode: 0x1e}}, rdpInputFlagFastPathInput2) {
+		t.Fatal("scancode accepted without negotiated scancode capability")
+	}
 	if fastPathInputEventsSupported([]RDPInputEvent{{Type: RDPInputEventType(99)}}, rdpInputFlagFastPathInput2) {
 		t.Fatal("unknown event accepted")
 	}

@@ -139,6 +139,9 @@ func fastPathInputEventsSupported(events []RDPInputEvent, inputFlags uint16) boo
 		return false
 	}
 	for _, event := range events {
+		if event.Type == RDPInputScancode && inputFlags&rdpInputFlagScancodes == 0 {
+			return false
+		}
 		if event.Type == RDPInputUnicode && inputFlags&rdpInputFlagUnicode == 0 {
 			return false
 		}

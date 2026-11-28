@@ -194,7 +194,7 @@ func TestMarshalRDPConfirmActiveBuildsMinimalClientProfile(t *testing.T) {
 		binary.LittleEndian.Uint16(caps[180:182]) != rdpCapBrush || binary.LittleEndian.Uint16(caps[182:184]) != 8 ||
 		binary.LittleEndian.Uint32(caps[184:188]) != rdpBrushSupportColor8x8 ||
 		binary.LittleEndian.Uint16(caps[188:190]) != rdpCapPointer || binary.LittleEndian.Uint16(caps[192:194]) != 1 ||
-		binary.LittleEndian.Uint16(caps[198:200]) != rdpCapInput || binary.LittleEndian.Uint16(caps[202:204]) != (rdpInputFlagScancodes|rdpInputFlagUnicode|rdpInputFlagFastPathInput2) ||
+		binary.LittleEndian.Uint16(caps[198:200]) != rdpCapInput || binary.LittleEndian.Uint16(caps[202:204]) != (rdpInputFlagScancodes|rdpInputFlagUnicode) ||
 		binary.LittleEndian.Uint32(caps[210:214]) != rdpKeyboardEnhanced ||
 		binary.LittleEndian.Uint32(caps[218:222]) != rdpKeyboardFunctionKeys {
 		t.Fatalf("client advertised invalid mandatory baseline capabilities: %x", caps[52:])
