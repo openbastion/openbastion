@@ -469,3 +469,6 @@ Dans l'ordre des numéros, c'est-à-dire l'ordre où les décisions ont été pr
 | [ADR-0145](0145-negociation-de-multiopaquerect-rdp.md) | MultiOpaqueRect est négocié indépendamment, uniquement en 32 bpp | Proposé | Proxy écran RDP et VNC |
 | [ADR-0146](0146-ordres-polygone-ellipse-avec-brosse-cachee-rdp.md) | PolygonCB et EllipseCB consomment une brosse couleur mise en cache, avec deux négociations indépendantes | Proposé | Proxy écran RDP et VNC |
 | [ADR-0147](0147-brosses-monochromes-pour-polygoncb-et-ellipsecb-rdp.md) | PolygonCB et EllipseCB développent les brosses monochromes avec ForeColor et BackColor | Proposé | Proxy écran RDP et VNC |
+| [ADR-0148](0148-coordonnees-delta-pour-polygoncb-et-ellipsecb-rdp.md) | PolygonCB et EllipseCB utilisent des coordonnées delta strictement bornées et transactionnelles | Accepté | Proxy écran RDP et VNC |
+| [ADR-0149](0149-fast-path-input-clavier-souris-rdp.md) | Le client RDP envoie les entrées clavier et souris en Fast-Path après négociation serveur | Accepté | Proxy écran RDP et VNC |
+| [ADR-0150](0150-evenements-souris-etendue-mousex-rdp.md) | Les boutons étendus MouseX sont encodés en slow-path et Fast-Path avant l'annonce de la capacité client | Proposé | Proxy écran RDP et VNC |
