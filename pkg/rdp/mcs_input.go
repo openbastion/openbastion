@@ -173,7 +173,7 @@ func marshalRDPFastPathInput(events []RDPInputEvent) ([]byte, error) {
 			if event.Extended {
 				header |= rdpFastPathInputKBDExtended
 			}
-			header = header<<3 | rdpFastPathInputEventScancode
+			header = rdpFastPathInputEventScancode<<5 | header
 			encoded = append(encoded, header, event.Scancode)
 		case RDPInputUnicode:
 			if event.Unicode == 0 || event.Scancode != 0 || event.Extended || event.PointerFlags != 0 || event.X != 0 || event.Y != 0 || event.ToggleFlags != 0 {
@@ -183,7 +183,7 @@ func marshalRDPFastPathInput(events []RDPInputEvent) ([]byte, error) {
 			if event.Released {
 				header |= rdpFastPathInputKBDRelease
 			}
-			header = header<<3 | rdpFastPathInputEventUnicode
+			header = rdpFastPathInputEventUnicode<<5 | header
 			encoded = append(encoded, header, byte(event.Unicode), byte(event.Unicode>>8))
 		case RDPInputMouse:
 			flags := event.PointerFlags
@@ -196,14 +196,14 @@ func marshalRDPFastPathInput(events []RDPInputEvent) ([]byte, error) {
 				clear(encoded)
 				return nil, ErrMCSConnection
 			}
-			header = rdpFastPathInputEventMouse
+			header = rdpFastPathInputEventMouse << 5
 			encoded = append(encoded, header, byte(flags), byte(flags>>8), byte(event.X), byte(event.X>>8), byte(event.Y), byte(event.Y>>8))
 		case RDPInputSync:
 			if event.Scancode != 0 || event.Unicode != 0 || event.Extended || event.Released || event.PointerFlags != 0 || event.X != 0 || event.Y != 0 || event.ToggleFlags&^rdpSyncToggleFlagsAll != 0 {
 				clear(encoded)
 				return nil, ErrMCSConnection
 			}
-			header = byte(event.ToggleFlags<<3) | rdpFastPathInputEventSync
+			header = byte(event.ToggleFlags) | rdpFastPathInputEventSync<<5
 			encoded = append(encoded, header)
 		default:
 			clear(encoded)

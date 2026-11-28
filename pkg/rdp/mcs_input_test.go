@@ -137,12 +137,12 @@ func TestMarshalRDPFastPathInputEncodesSupportedEvents(t *testing.T) {
 		t.Fatalf("Fast-Path header/length = %x", packet)
 	}
 	want := []byte{
-		0x10, 0x1d, // extended scancode
-		0x08, 0x1d, // release scancode
-		0x04, 0x34, 0x6c, // Unicode
-		0x0c, 0x34, 0x6c, // Unicode release
-		0x01, 0x00, 0x98, 0x34, 0x12, 0x78, 0x56, // absolute mouse
-		0x13, // synchronize: toggle flags are in the five event-header flag bits
+		0x02, 0x1d, // extended scancode: event code in high three bits, flags in low five
+		0x01, 0x1d, // release scancode
+		0x80, 0x34, 0x6c, // Unicode
+		0x81, 0x34, 0x6c, // Unicode release
+		0x20, 0x00, 0x98, 0x34, 0x12, 0x78, 0x56, // absolute mouse
+		0x62, // synchronize: event code in high bits, toggle flags in low five
 	}
 	if !bytes.Equal(packet[2:], want) {
 		t.Fatalf("Fast-Path events = %x, want %x", packet[2:], want)
