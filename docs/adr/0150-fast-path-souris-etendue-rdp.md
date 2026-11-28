@@ -1,6 +1,6 @@
 # ADR-0150 — Souris étendue Fast-Path RDP
 
-**Statut** `Proposé` · 28 novembre 2026
+**Statut** `Accepté` · 28 novembre 2026
 
 ## Contexte
 
