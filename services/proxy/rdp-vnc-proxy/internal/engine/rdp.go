@@ -661,13 +661,19 @@ func (s *rdpScreenSessionAdapter) Input(input screenstream.InputEvent) error {
 				events = append(events, rdp.RDPInputEvent{Type: rdp.RDPInputMouse, PointerFlags: flags, X: input.X, Y: input.Y})
 			}
 		}
+		for _, button := range []struct {
+			bit   byte
+			flags uint16
+		}{{0x08, rdpMouseXButton1}, {0x10, rdpMouseXButton2}} {
+			if (buttons & button.bit) != (input.Buttons & button.bit) {
+				flags := button.flags
+				if input.Buttons&button.bit != 0 {
+					flags |= rdpMouseXDown
+				}
+				events = append(events, rdp.RDPInputEvent{Type: rdp.RDPInputMouseExtended, PointerXFlags: flags, X: input.X, Y: input.Y})
+			}
+		}
 		steps := int(input.Wheel)
-		if input.Buttons&0x08 != 0 && buttons&0x08 == 0 {
-			steps++ // ScreenStream/RFB button 4 is wheel-up.
-		}
-		if input.Buttons&0x10 != 0 && buttons&0x10 == 0 {
-			steps-- // ScreenStream/RFB button 5 is wheel-down.
-		}
 		if steps != 0 {
 			if steps > 120 || steps < -120 {
 				return screenstream.ErrUnsupported
@@ -785,6 +791,9 @@ const (
 	rdpMouseDown          = uint16(0x8000)
 	rdpMouseWheel         = uint16(0x0200)
 	rdpMouseWheelNegative = uint16(0x0100)
+	rdpMouseXButton1      = uint16(0x0001)
+	rdpMouseXButton2      = uint16(0x0002)
+	rdpMouseXDown         = uint16(0x8000)
 )
 
 func absInt(value int) int {
@@ -815,6 +824,14 @@ func releaseAllRDPInput(keys map[uint16]bool, buttons byte, x, y uint16) []rdp.R
 	}{{1, rdpMouseButton1}, {2, rdpMouseButton3}, {4, rdpMouseButton2}} {
 		if buttons&button.bit != 0 {
 			events = append(events, rdp.RDPInputEvent{Type: rdp.RDPInputMouse, PointerFlags: button.flag, X: x, Y: y})
+		}
+	}
+	for _, button := range []struct {
+		bit  byte
+		flag uint16
+	}{{0x08, rdpMouseXButton1}, {0x10, rdpMouseXButton2}} {
+		if buttons&button.bit != 0 {
+			events = append(events, rdp.RDPInputEvent{Type: rdp.RDPInputMouseExtended, PointerXFlags: button.flag, X: x, Y: y})
 		}
 	}
 	return events

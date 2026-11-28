@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"sync"
 	"testing"
 	"time"
 )
@@ -19,6 +20,7 @@ func TestMarshalRDPInputBuildsBoundedSlowPathInputPDU(t *testing.T) {
 		{Type: RDPInputScancode, Scancode: 0x1d, Extended: true},
 		{Type: RDPInputScancode, Scancode: 0x1d, Released: true},
 		{Type: RDPInputMouse, PointerFlags: rdpPtrFlagsMove | rdpPtrFlagsButton1 | rdpPtrFlagsDown, X: 0x1234, Y: 0x5678},
+		{Type: RDPInputMouseExtended, PointerXFlags: rdpPtrXFlagsButton1 | rdpPtrXFlagsDown, X: 0xffff, Y: 0x8000},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -33,7 +35,7 @@ func TestMarshalRDPInputBuildsBoundedSlowPathInputPDU(t *testing.T) {
 	}
 	length, share, err := readPERLength(mcs[6:])
 	if err != nil || length != len(share) || len(share) < 22 || share[14] != rdpPDU2Input ||
-		binary.LittleEndian.Uint32(share[6:10]) != shareID || binary.LittleEndian.Uint16(share[18:20]) != 3 {
+		binary.LittleEndian.Uint32(share[6:10]) != shareID || binary.LittleEndian.Uint16(share[18:20]) != 4 {
 		t.Fatalf("invalid Share Data Input PDU: len=%d err=%v share=%x", length, err, share)
 	}
 	first := share[22:34]
@@ -52,6 +54,12 @@ func TestMarshalRDPInputBuildsBoundedSlowPathInputPDU(t *testing.T) {
 		binary.LittleEndian.Uint16(third[6:8]) != rdpPtrFlagsMove|rdpPtrFlagsButton1|rdpPtrFlagsDown ||
 		binary.LittleEndian.Uint16(third[8:10]) != 0x1234 || binary.LittleEndian.Uint16(third[10:12]) != 0x5678 {
 		t.Fatalf("mouse event = %x", third)
+	}
+	fourth := share[58:70]
+	if binary.LittleEndian.Uint16(fourth[4:6]) != rdpInputEventMouseX ||
+		binary.LittleEndian.Uint16(fourth[6:8]) != rdpPtrXFlagsButton1|rdpPtrXFlagsDown ||
+		binary.LittleEndian.Uint16(fourth[8:10]) != 0xffff || binary.LittleEndian.Uint16(fourth[10:12]) != 0x8000 {
+		t.Fatalf("extended mouse event = %x", fourth)
 	}
 }
 
@@ -103,12 +111,16 @@ func TestMarshalRDPInputBuildsUnicodeKeyboardEvents(t *testing.T) {
 
 func TestMarshalRDPInputRejectsMalformedEventsAndBounds(t *testing.T) {
 	cases := map[string][]RDPInputEvent{
-		"empty":                     nil,
-		"too many":                  make([]RDPInputEvent, maxRDPInputEvents+1),
-		"unknown type":              {{Type: 99}},
-		"zero scancode":             {{Type: RDPInputScancode}},
-		"mouse without flags":       {{Type: RDPInputMouse}},
-		"keyboard with coordinates": {{Type: RDPInputScancode, Scancode: 0x1e, X: 1}},
+		"empty":                               nil,
+		"too many":                            make([]RDPInputEvent, maxRDPInputEvents+1),
+		"unknown type":                        {{Type: 99}},
+		"zero scancode":                       {{Type: RDPInputScancode}},
+		"mouse without flags":                 {{Type: RDPInputMouse}},
+		"extended mouse without flags":        {{Type: RDPInputMouseExtended}},
+		"extended mouse both buttons":         {{Type: RDPInputMouseExtended, PointerXFlags: rdpPtrXFlagsButton1 | rdpPtrXFlagsButton2}},
+		"extended mouse unknown flag":         {{Type: RDPInputMouseExtended, PointerXFlags: 0x0004}},
+		"extended mouse mixed standard flags": {{Type: RDPInputMouseExtended, PointerXFlags: rdpPtrXFlagsButton1, PointerFlags: rdpPtrFlagsButton1}},
+		"keyboard with coordinates":           {{Type: RDPInputScancode, Scancode: 0x1e, X: 1}},
 	}
 	for name, events := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -126,6 +138,8 @@ func TestMarshalRDPFastPathInputEncodesSupportedEvents(t *testing.T) {
 		{Type: RDPInputUnicode, Unicode: 0x6c34},
 		{Type: RDPInputUnicode, Unicode: 0x6c34, Released: true},
 		{Type: RDPInputMouse, PointerFlags: rdpPtrFlagsMove | rdpPtrFlagsButton1 | rdpPtrFlagsDown, X: 0x1234, Y: 0x5678},
+		{Type: RDPInputMouseExtended, PointerXFlags: rdpPtrXFlagsButton1 | rdpPtrXFlagsDown, X: 0x1234, Y: 0x5678},
+		{Type: RDPInputMouseExtended, PointerXFlags: rdpPtrXFlagsButton2, X: 0xffff, Y: 0xffff},
 		{Type: RDPInputSync, ToggleFlags: 0x2},
 	}
 	packet, err := marshalRDPFastPathInput(events)
@@ -133,7 +147,7 @@ func TestMarshalRDPFastPathInputEncodesSupportedEvents(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer clear(packet)
-	if packet[0] != byte(len(events)<<2) || int(packet[1]) != len(packet) || len(packet) != 20 {
+	if packet[0] != byte(len(events)<<2) || int(packet[1]) != len(packet) || len(packet) != 34 {
 		t.Fatalf("Fast-Path header/length = %x", packet)
 	}
 	want := []byte{
@@ -142,6 +156,8 @@ func TestMarshalRDPFastPathInputEncodesSupportedEvents(t *testing.T) {
 		0x80, 0x34, 0x6c, // Unicode
 		0x81, 0x34, 0x6c, // Unicode release
 		0x20, 0x00, 0x98, 0x34, 0x12, 0x78, 0x56, // absolute mouse
+		0x40, 0x01, 0x80, 0x34, 0x12, 0x78, 0x56, // extended button 4 press
+		0x40, 0x02, 0x00, 0xff, 0xff, 0xff, 0xff, // extended button 5 release
 		0x62, // synchronize: event code in high bits, toggle flags in low five
 	}
 	if !bytes.Equal(packet[2:], want) {
@@ -166,17 +182,31 @@ func TestMarshalRDPFastPathInputUsesNegotiatedCapabilities(t *testing.T) {
 	if fastPathInputEventsSupported([]RDPInputEvent{{Type: RDPInputEventType(99)}}, rdpInputFlagFastPathInput2) {
 		t.Fatal("unknown event accepted")
 	}
+	xbutton := []RDPInputEvent{{Type: RDPInputMouseExtended, PointerXFlags: rdpPtrXFlagsButton1}}
+	if fastPathInputEventsSupported(xbutton, rdpInputFlagFastPathInput2) {
+		t.Fatal("MOUSEX accepted without its independent capability")
+	}
+	if !fastPathInputEventsSupported(xbutton, rdpInputFlagFastPathInput2|rdpInputFlagMouseX) {
+		t.Fatal("MOUSEX rejected despite both capabilities")
+	}
+	if fastPathInputEventsSupported(xbutton, rdpInputFlagMouseX) {
+		t.Fatal("Fast-Path accepted without FASTPATH_INPUT2")
+	}
 }
 
 func TestMarshalRDPFastPathInputRejectsMalformedEvents(t *testing.T) {
 	cases := map[string]RDPInputEvent{
-		"zero scancode":       {Type: RDPInputScancode},
-		"scancode mixed":      {Type: RDPInputScancode, Scancode: 0x1e, Unicode: 'A'},
-		"zero Unicode":        {Type: RDPInputUnicode},
-		"Unicode extended":    {Type: RDPInputUnicode, Unicode: 'A', Extended: true},
-		"mouse without flags": {Type: RDPInputMouse},
-		"sync unknown toggle": {Type: RDPInputSync, ToggleFlags: 0x10},
-		"unknown type":        {Type: RDPInputEventType(99)},
+		"zero scancode":                       {Type: RDPInputScancode},
+		"scancode mixed":                      {Type: RDPInputScancode, Scancode: 0x1e, Unicode: 'A'},
+		"zero Unicode":                        {Type: RDPInputUnicode},
+		"Unicode extended":                    {Type: RDPInputUnicode, Unicode: 'A', Extended: true},
+		"mouse without flags":                 {Type: RDPInputMouse},
+		"extended mouse without flags":        {Type: RDPInputMouseExtended},
+		"extended mouse both buttons":         {Type: RDPInputMouseExtended, PointerXFlags: rdpPtrXFlagsButton1 | rdpPtrXFlagsButton2},
+		"extended mouse unknown flag":         {Type: RDPInputMouseExtended, PointerXFlags: 0x0004},
+		"extended mouse mixed standard flags": {Type: RDPInputMouseExtended, PointerXFlags: rdpPtrXFlagsButton1, PointerFlags: rdpPtrFlagsButton1},
+		"sync unknown toggle":                 {Type: RDPInputSync, ToggleFlags: 0x10},
+		"unknown type":                        {Type: RDPInputEventType(99)},
 	}
 	for name, event := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -295,6 +325,208 @@ func TestSendInputUsesFastPathOnlyAfterNegotiation(t *testing.T) {
 	session.Close()
 }
 
+func TestSendInputSelectsMouseXPathFromIndependentCapabilities(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		inputFlags uint16
+		fastPath   bool
+	}{
+		{name: "Fast-Path when both capabilities are negotiated", inputFlags: rdpInputFlagMouseX | rdpInputFlagFastPathInput2, fastPath: true},
+		{name: "slow-path when only MOUSEX is negotiated", inputFlags: rdpInputFlagMouseX},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			certificate, roots, _ := rdpTestCertificate(t)
+			listener, err := net.Listen("tcp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer listener.Close()
+			serverResult := make(chan error, 1)
+			go func() {
+				conn, acceptErr := listener.Accept()
+				if acceptErr != nil {
+					serverResult <- acceptErr
+					return
+				}
+				defer conn.Close()
+				tlsConn := tls.Server(conn, &tls.Config{Certificates: []tls.Certificate{certificate}, MinVersion: tls.VersionTLS12})
+				defer tlsConn.Close()
+				if acceptErr = tlsConn.Handshake(); acceptErr != nil {
+					serverResult <- acceptErr
+					return
+				}
+				if tc.fastPath {
+					packet := make([]byte, 9)
+					_, acceptErr = io.ReadFull(tlsConn, packet)
+					if acceptErr == nil && (!bytes.Equal(packet[:2], []byte{0x04, 0x09}) || !bytes.Equal(packet[2:], []byte{0x40, 0x01, 0x80, 0x34, 0x12, 0x78, 0x56})) {
+						acceptErr = fmt.Errorf("unexpected Fast-Path MOUSEX packet: %x", packet)
+					}
+				} else {
+					var packet []byte
+					packet, acceptErr = readTPKTPacket(tlsConn, maxTPKTPacket)
+					if acceptErr == nil {
+						_, share, parseErr := readPERLength(packet[7+6:])
+						if parseErr != nil || share[14] != rdpPDU2Input || binary.LittleEndian.Uint16(share[22+4:22+6]) != rdpInputEventMouseX {
+							acceptErr = fmt.Errorf("unexpected slow-path MOUSEX packet: %x (%v)", packet, parseErr)
+						}
+					}
+				}
+				serverResult <- acceptErr
+			}()
+			conn, err := net.Dial("tcp", listener.Addr().String())
+			if err != nil {
+				t.Fatal(err)
+			}
+			tlsConn := tls.Client(conn, &tls.Config{RootCAs: roots, ServerName: "rdp.test", MinVersion: tls.VersionTLS12})
+			if err := tlsConn.Handshake(); err != nil {
+				t.Fatal(err)
+			}
+			session := &CredSSPClientSession{
+				transport: &Transport{Conn: tlsConn}, connectionFinalized: true, capabilitiesExchanged: true,
+				mcsResponse: MCSConnectResponse{IOChannelID: mcsGlobalChannelID}, userChannelID: 1007,
+				serverCapabilities: RDPServerCapabilities{ShareID: 0x000103ea, InputFlags: tc.inputFlags},
+			}
+			if err := session.SendInput(context.Background(), []RDPInputEvent{{Type: RDPInputMouseExtended, PointerXFlags: rdpPtrXFlagsButton1 | rdpPtrXFlagsDown, X: 0x1234, Y: 0x5678}}, time.Second); err != nil {
+				t.Fatalf("SendInput: %v", err)
+			}
+			if err := <-serverResult; err != nil {
+				t.Fatal(err)
+			}
+			session.Close()
+		})
+	}
+}
+
+func TestSendInputRejectsMouseXBeforeWritingWhenNotNegotiated(t *testing.T) {
+	certificate, roots, _ := rdpTestCertificate(t)
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	serverResult := make(chan error, 1)
+	go func() {
+		conn, acceptErr := listener.Accept()
+		if acceptErr != nil {
+			serverResult <- acceptErr
+			return
+		}
+		defer conn.Close()
+		tlsConn := tls.Server(conn, &tls.Config{Certificates: []tls.Certificate{certificate}, MinVersion: tls.VersionTLS12})
+		defer tlsConn.Close()
+		if acceptErr = tlsConn.Handshake(); acceptErr != nil {
+			serverResult <- acceptErr
+			return
+		}
+		_ = tlsConn.SetReadDeadline(time.Now().Add(150 * time.Millisecond))
+		one := make([]byte, 1)
+		_, acceptErr = tlsConn.Read(one)
+		if timeout, ok := acceptErr.(net.Error); !ok || !timeout.Timeout() {
+			serverResult <- fmt.Errorf("expected no client bytes, read=%x err=%v", one, acceptErr)
+			return
+		}
+		serverResult <- nil
+	}()
+	conn, err := net.Dial("tcp", listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	tlsConn := tls.Client(conn, &tls.Config{RootCAs: roots, ServerName: "rdp.test", MinVersion: tls.VersionTLS12})
+	if err := tlsConn.Handshake(); err != nil {
+		t.Fatal(err)
+	}
+	session := &CredSSPClientSession{
+		transport: &Transport{Conn: tlsConn}, connectionFinalized: true, capabilitiesExchanged: true,
+		mcsResponse: MCSConnectResponse{IOChannelID: mcsGlobalChannelID}, userChannelID: 1007,
+		serverCapabilities: RDPServerCapabilities{ShareID: 0x000103ea, InputFlags: rdpInputFlagFastPathInput2},
+	}
+	if err := session.SendInput(context.Background(), []RDPInputEvent{
+		{Type: RDPInputScancode, Scancode: 0x1e}, // Must not be written before the unsupported event is found.
+		{Type: RDPInputMouseExtended, PointerXFlags: rdpPtrXFlagsButton1},
+	}, time.Second); !errors.Is(err, ErrMCSConnection) {
+		t.Fatalf("SendInput error = %v, want ErrMCSConnection", err)
+	}
+	if err := <-serverResult; err != nil {
+		t.Fatal(err)
+	}
+	session.Close()
+}
+
+func TestSendInputSerializesConcurrentMouseXEvents(t *testing.T) {
+	const count = 16
+	certificate, roots, _ := rdpTestCertificate(t)
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	serverResult := make(chan error, 1)
+	go func() {
+		conn, acceptErr := listener.Accept()
+		if acceptErr != nil {
+			serverResult <- acceptErr
+			return
+		}
+		defer conn.Close()
+		tlsConn := tls.Server(conn, &tls.Config{Certificates: []tls.Certificate{certificate}, MinVersion: tls.VersionTLS12})
+		defer tlsConn.Close()
+		if acceptErr = tlsConn.Handshake(); acceptErr != nil {
+			serverResult <- acceptErr
+			return
+		}
+		for i := 0; i < count; i++ {
+			packet := make([]byte, 9)
+			if _, acceptErr = io.ReadFull(tlsConn, packet); acceptErr != nil {
+				serverResult <- acceptErr
+				return
+			}
+			if packet[0] != 0x04 || packet[1] != 0x09 || packet[2] != 0x40 ||
+				(packet[3] != byte(rdpPtrXFlagsButton1) && packet[3] != byte(rdpPtrXFlagsButton2)) || packet[4] != 0x80 {
+				serverResult <- fmt.Errorf("interleaved or invalid concurrent MOUSEX PDU: %x", packet)
+				return
+			}
+		}
+		serverResult <- nil
+	}()
+	conn, err := net.Dial("tcp", listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	tlsConn := tls.Client(conn, &tls.Config{RootCAs: roots, ServerName: "rdp.test", MinVersion: tls.VersionTLS12})
+	if err := tlsConn.Handshake(); err != nil {
+		t.Fatal(err)
+	}
+	session := &CredSSPClientSession{
+		transport: &Transport{Conn: tlsConn}, connectionFinalized: true, capabilitiesExchanged: true,
+		mcsResponse: MCSConnectResponse{IOChannelID: mcsGlobalChannelID}, userChannelID: 1007,
+		serverCapabilities: RDPServerCapabilities{ShareID: 0x000103ea, InputFlags: rdpInputFlagMouseX | rdpInputFlagFastPathInput2},
+	}
+	var wg sync.WaitGroup
+	errs := make(chan error, count)
+	for i := 0; i < count; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			flag := rdpPtrXFlagsButton1
+			if i%2 != 0 {
+				flag = rdpPtrXFlagsButton2
+			}
+			errs <- session.SendInput(context.Background(), []RDPInputEvent{{Type: RDPInputMouseExtended, PointerXFlags: flag | rdpPtrXFlagsDown, X: uint16(i), Y: uint16(i + 1)}}, time.Second)
+		}(i)
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Errorf("concurrent SendInput: %v", err)
+		}
+	}
+	if err := <-serverResult; err != nil {
+		t.Fatal(err)
+	}
+	session.Close()
+}
+
 func TestSendInputCanWriteWhileBitmapReaderIsBlocked(t *testing.T) {
 	certificate, roots, _ := rdpTestCertificate(t)
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
@@ -363,10 +595,11 @@ func FuzzMarshalRDPInput(f *testing.F) {
 	f.Add(byte(RDPInputScancode), byte(0x1d), true, true, uint16(0), uint16(0), uint16(0))
 	f.Add(byte(RDPInputMouse), byte(0), false, false, uint16(rdpPtrFlagsMove), uint16(1024), uint16(768))
 	f.Add(byte(RDPInputMouse), byte(0), false, false, uint16(0xffff), uint16(0xffff), uint16(0xffff))
+	f.Add(byte(RDPInputMouseExtended), byte(0), false, false, uint16(rdpPtrXFlagsButton2|rdpPtrXFlagsDown), uint16(0xffff), uint16(0xffff))
 	f.Fuzz(func(t *testing.T, typ, code byte, extended, released bool, flags, x, y uint16) {
 		packet, err := marshalRDPInput(1007, 0x000103ea, []RDPInputEvent{{
 			Type: RDPInputEventType(typ), Scancode: code, Extended: extended, Released: released,
-			PointerFlags: flags, X: x, Y: y,
+			PointerFlags: flags, PointerXFlags: flags, X: x, Y: y,
 		}})
 		if err != nil {
 			if len(packet) != 0 {
@@ -378,6 +611,28 @@ func FuzzMarshalRDPInput(f *testing.F) {
 		if len(packet) < 7+7+18+4+12 || len(packet) > maxTPKTPacket ||
 			int(binary.BigEndian.Uint16(packet[2:4])) != len(packet) {
 			t.Fatalf("successful marshal returned invalid packet length %d", len(packet))
+		}
+	})
+}
+
+func FuzzMarshalRDPFastPathInput(f *testing.F) {
+	f.Add(byte(RDPInputScancode), byte(0x1e), false, false, uint16(0), uint16(0), uint16(0), uint16(0))
+	f.Add(byte(RDPInputMouse), byte(0), false, false, uint16(rdpPtrFlagsMove), uint16(1024), uint16(768), uint16(0))
+	f.Add(byte(RDPInputMouseExtended), byte(0), false, false, uint16(0), uint16(0xffff), uint16(0xffff), uint16(rdpPtrXFlagsButton2|rdpPtrXFlagsDown))
+	f.Fuzz(func(t *testing.T, typ, code byte, extended, released bool, flags, x, y, xFlags uint16) {
+		packet, err := marshalRDPFastPathInput([]RDPInputEvent{{
+			Type: RDPInputEventType(typ), Scancode: code, Extended: extended, Released: released,
+			PointerFlags: flags, PointerXFlags: xFlags, X: x, Y: y,
+		}})
+		if err != nil {
+			if len(packet) != 0 {
+				t.Fatal("invalid event returned a packet")
+			}
+			return
+		}
+		defer clear(packet)
+		if len(packet) < 4 || len(packet) > rdpFastPathInputMaxPDU || int(packet[1]) != len(packet) {
+			t.Fatalf("successful Fast-Path marshal returned invalid packet length %d", len(packet))
 		}
 	})
 }

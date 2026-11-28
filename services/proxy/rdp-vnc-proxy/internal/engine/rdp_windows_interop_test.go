@@ -310,6 +310,43 @@ func TestRDPWindows_Pointer(t *testing.T) {
 	})
 }
 
+// The extended pointer buttons (ADR-0150): Windows must negotiate MOUSEX independently
+// from Fast-Path and accept both side-button press/release pairs through the session adapter.
+func TestRDPWindows_ExtendedMouseButtons(t *testing.T) {
+	target := windowsTarget(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	cred, err := proxycore.NewCredentialFetcher(testMetadataVault{fetched: proxycore.Fetched{
+		Type: "password", Material: []byte(target.password), TargetHost: target.address,
+		TargetUser: target.user, TLSCertificateSHA256: target.pin, TargetDomain: target.name,
+	}}, "rdp-vnc-proxy").Fetch(ctx, "one-use")
+	if err != nil {
+		t.Fatal(err)
+	}
+	session, err := (&RDPCodec{TLSRoots: target.roots, DialTimeout: 15 * time.Second}).Open(ctx, cred)
+	if err != nil {
+		t.Fatalf("opening the screen of Windows for extended mouse input: %v", err)
+	}
+	defer session.Close()
+	frames := session.Frames()
+	var frame screenstream.Message
+	select {
+	case frame = <-frames:
+	case <-ctx.Done():
+		t.Fatal("Windows did not produce an initial frame")
+	}
+	if frame.Width == 0 || frame.Height == 0 {
+		t.Fatalf("invalid initial Windows frame: %dx%d", frame.Width, frame.Height)
+	}
+	x, y := notepadPoint(frame.Width, frame.Height)
+	for _, buttons := range []byte{0x08, 0x00, 0x10, 0x00} {
+		if err := session.Input(screenstream.InputEvent{Type: screenstream.InputPointer, X: x, Y: y, Buttons: buttons}); err != nil {
+			t.Fatalf("extended mouse buttons state %#02x: %v", buttons, err)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
 // The keyboard layouts (ADR-0071's exit criterion, ADR-0088): the operator sends physical keys
 // (scancodes) and the target reads them with its own layout. Keys whose character differs between
 // QWERTY and AZERTY are typed into Notepad, which saves them (Ctrl+S, "kbd"); rdp-setup.ps1 copies

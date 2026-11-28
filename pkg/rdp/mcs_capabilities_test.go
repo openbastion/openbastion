@@ -29,10 +29,17 @@ func TestParseRDPDemandActiveValidatesServerCapabilities(t *testing.T) {
 		t.Fatalf("server input flags = %#04x", got.InputFlags)
 	}
 	fastPathCaps := mcsTestCapabilitySets()
-	binary.LittleEndian.PutUint16(fastPathCaps[4][4:6], rdpInputFlagScancodes|rdpInputFlagUnicode|rdpInputFlagFastPathInput2)
+	binary.LittleEndian.PutUint16(fastPathCaps[4][4:6], rdpInputFlagScancodes|rdpInputFlagUnicode|rdpInputFlagMouseX|rdpInputFlagFastPathInput2)
 	fastPathServer, err := parseRDPDemandActive(mcsTestDemandActiveWithCaps(fastPathCaps), mcsGlobalChannelID)
-	if err != nil || fastPathServer.InputFlags != (rdpInputFlagScancodes|rdpInputFlagUnicode|rdpInputFlagFastPathInput2) {
+	if err != nil || fastPathServer.InputFlags != (rdpInputFlagScancodes|rdpInputFlagUnicode|rdpInputFlagMouseX|rdpInputFlagFastPathInput2) {
 		t.Fatalf("Fast-Path server capability flags = %#04x, err=%v", fastPathServer.InputFlags, err)
+	}
+	mouseXCaps := append([][]byte(nil), fastPathCaps...)
+	mouseXCaps[4] = append([]byte(nil), fastPathCaps[4]...)
+	binary.LittleEndian.PutUint16(mouseXCaps[4][4:6], rdpInputFlagScancodes|rdpInputFlagMouseX)
+	mouseXServer, err := parseRDPDemandActive(mcsTestDemandActiveWithCaps(mouseXCaps), mcsGlobalChannelID)
+	if err != nil || mouseXServer.InputFlags != (rdpInputFlagScancodes|rdpInputFlagMouseX) {
+		t.Fatalf("independent MOUSEX capability flags = %#04x, err=%v", mouseXServer.InputFlags, err)
 	}
 	// 15 and 16 bpp, which Windows offers when its maximum color depth is left as installed
 	// (ADR-0086), are accepted and kept: the Confirm Active and the bitmaps follow them.
@@ -194,7 +201,7 @@ func TestMarshalRDPConfirmActiveBuildsMinimalClientProfile(t *testing.T) {
 		binary.LittleEndian.Uint16(caps[180:182]) != rdpCapBrush || binary.LittleEndian.Uint16(caps[182:184]) != 8 ||
 		binary.LittleEndian.Uint32(caps[184:188]) != rdpBrushSupportColor8x8 ||
 		binary.LittleEndian.Uint16(caps[188:190]) != rdpCapPointer || binary.LittleEndian.Uint16(caps[192:194]) != 1 ||
-		binary.LittleEndian.Uint16(caps[198:200]) != rdpCapInput || binary.LittleEndian.Uint16(caps[202:204]) != (rdpInputFlagScancodes|rdpInputFlagUnicode) ||
+		binary.LittleEndian.Uint16(caps[198:200]) != rdpCapInput || binary.LittleEndian.Uint16(caps[202:204]) != (rdpInputFlagScancodes|rdpInputFlagUnicode|rdpInputFlagMouseX) ||
 		binary.LittleEndian.Uint32(caps[210:214]) != rdpKeyboardEnhanced ||
 		binary.LittleEndian.Uint32(caps[218:222]) != rdpKeyboardFunctionKeys {
 		t.Fatalf("client advertised invalid mandatory baseline capabilities: %x", caps[52:])
