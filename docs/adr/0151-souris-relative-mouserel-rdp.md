@@ -1,6 +1,6 @@
 # ADR-0151 — La souris relative RDP utilise MOUSEREL sans conversion absolue
 
-**Statut** `Proposé` · 29 novembre 2026
+**Statut** `Accepté` · 29 novembre 2026
 
 ## Contexte
 

@@ -178,7 +178,7 @@ Terminer la cible graphique, servir un flux acquitté, ouvrir RDP, puis l'étend
 | 23 | [ADR-0148](0148-coordonnees-delta-pour-polygoncb-et-ellipsecb-rdp.md) | PolygonCB et EllipseCB utilisent des coordonnées delta bornées | Accepté |
 | 24 | [ADR-0149](0149-fast-path-input-clavier-souris-rdp.md) | Le client RDP envoie les entrées clavier et souris en Fast-Path | Accepté |
 | 25 | [ADR-0150](0150-fast-path-souris-etendue-rdp.md) | La souris étendue Fast-Path RDP prend en charge les boutons latéraux | Accepté |
-| 26 | [ADR-0151](0151-souris-relative-mouserel-rdp.md) | La souris relative RDP utilise MOUSEREL sans conversion absolue | Proposé |
+| 26 | [ADR-0151](0151-souris-relative-mouserel-rdp.md) | La souris relative RDP utilise MOUSEREL sans conversion absolue | Accepté |
 
 ### 10. Proxy base de données
 
@@ -476,4 +476,4 @@ Dans l'ordre des numéros, c'est-à-dire l'ordre où les décisions ont été pr
 | [ADR-0148](0148-coordonnees-delta-pour-polygoncb-et-ellipsecb-rdp.md) | PolygonCB et EllipseCB utilisent des coordonnées delta bornées | Accepté | Proxy écran RDP et VNC |
 | [ADR-0149](0149-fast-path-input-clavier-souris-rdp.md) | Le client RDP envoie les entrées clavier et souris en Fast-Path | Accepté | Proxy écran RDP et VNC |
 | [ADR-0150](0150-fast-path-souris-etendue-rdp.md) | La souris étendue Fast-Path RDP prend en charge les boutons latéraux | Accepté | Proxy écran RDP et VNC |
-| [ADR-0151](0151-souris-relative-mouserel-rdp.md) | La souris relative RDP utilise MOUSEREL sans conversion absolue | Proposé | Proxy écran RDP et VNC |
+| [ADR-0151](0151-souris-relative-mouserel-rdp.md) | La souris relative RDP utilise MOUSEREL sans conversion absolue | Accepté | Proxy écran RDP et VNC |
