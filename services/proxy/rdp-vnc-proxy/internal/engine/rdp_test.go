@@ -301,7 +301,7 @@ func TestRDPCodecCloseReturnsSameReleaseErrorOnRepeatedCalls(t *testing.T) {
 	}
 }
 
-func TestRDPCodecMapsScreenStreamWheelButtonBits(t *testing.T) {
+func TestRDPCodecMapsScreenStreamExtendedMouseButtons(t *testing.T) {
 	cred := rdpTestCredential(t)
 	target := &fakeRDPDesktop{width: 2, height: 1}
 	codec := &RDPCodec{TLSRoots: x509.NewCertPool(), openSession: func(context.Context, *proxycore.Credential) (rdpScreenSession, error) {
@@ -324,19 +324,32 @@ func TestRDPCodecMapsScreenStreamWheelButtonBits(t *testing.T) {
 	target.mu.Lock()
 	batches := append([][]rdp.RDPInputEvent(nil), target.inputs...)
 	target.mu.Unlock()
-	if len(batches) != 4 || len(batches[0]) != 2 || len(batches[1]) != 1 || len(batches[2]) != 2 || len(batches[3]) != 1 {
-		t.Fatalf("wheel button batches = %#v", batches)
+	if len(batches) != 4 || len(batches[0]) != 2 || len(batches[1]) != 2 || len(batches[2]) != 2 || len(batches[3]) != 2 {
+		t.Fatalf("extended mouse button batches = %#v", batches)
 	}
-	if batches[0][1].PointerFlags != rdpMouseWheel|120 || batches[2][1].PointerFlags != rdpMouseWheel|rdpMouseWheelNegative|120 {
-		t.Fatalf("wheel button flags = %#v / %#v", batches[0][1], batches[2][1])
+	if got := batches[0][1]; got.Type != rdp.RDPInputMouseExtended || got.PointerXFlags != rdpMouseXButton1|rdpMouseXDown {
+		t.Fatalf("button 4 press = %+v", got)
 	}
-	if err := session.Close(); err != nil {
-		t.Fatalf("Close: %v", err)
+	if got := batches[1][1]; got.Type != rdp.RDPInputMouseExtended || got.PointerXFlags != rdpMouseXButton1 {
+		t.Fatalf("button 4 release = %+v", got)
+	}
+	if got := batches[2][1]; got.Type != rdp.RDPInputMouseExtended || got.PointerXFlags != rdpMouseXButton2|rdpMouseXDown {
+		t.Fatalf("button 5 press = %+v", got)
+	}
+	if got := batches[3][1]; got.Type != rdp.RDPInputMouseExtended || got.PointerXFlags != rdpMouseXButton2 {
+		t.Fatalf("button 5 release = %+v", got)
+	}
+	if err := session.Input(screenstream.InputEvent{Type: screenstream.InputPointer, X: 1, Y: 0, Wheel: -1}); err != nil {
+		t.Fatalf("wheel input: %v", err)
+	}
+	target.mu.Lock()
+	wheel := target.inputs[len(target.inputs)-1]
+	target.mu.Unlock()
+	if len(wheel) != 2 || wheel[1].Type != rdp.RDPInputMouse || wheel[1].PointerFlags != rdpMouseWheel|rdpMouseWheelNegative|120 {
+		t.Fatalf("wheel remains distinct from extended buttons: %+v", wheel)
 	}
 }
 
-// A server may repaint its screen tens of times a second: only what changes costs a PNG and a
-// recorded segment. The first frame is always sent, even of a screen still black.
 func TestRDPCodec_ARepaintOfTheSamePixelsIsNotAFrame(t *testing.T) {
 	// The very pixels of a new framebuffer: nothing changes, and the operator must still see it.
 	black := rdp.RDPBitmapUpdate{Rectangles: []rdp.RDPBitmapRectangle{{Width: 1, Height: 1, Pixels: []byte{0, 0, 0, 0xff}}}}
@@ -586,5 +599,18 @@ func TestRDPCodec_WithScreen(t *testing.T) {
 	}
 	if !on.GraphicsPipeline || on.ColorDepth != 0 {
 		t.Fatal("the proxy's codec was changed")
+	}
+}
+
+func TestReleaseAllRDPInputReleasesExtendedMouseButtons(t *testing.T) {
+	events := releaseAllRDPInput(nil, 0x18, 123, 456)
+	if len(events) != 2 {
+		t.Fatalf("release-all extended mouse events = %+v", events)
+	}
+	if events[0].Type != rdp.RDPInputMouseExtended || events[0].PointerXFlags != rdpMouseXButton1 || events[0].X != 123 || events[0].Y != 456 {
+		t.Fatalf("button 4 release = %+v", events[0])
+	}
+	if events[1].Type != rdp.RDPInputMouseExtended || events[1].PointerXFlags != rdpMouseXButton2 || events[1].X != 123 || events[1].Y != 456 {
+		t.Fatalf("button 5 release = %+v", events[1])
 	}
 }

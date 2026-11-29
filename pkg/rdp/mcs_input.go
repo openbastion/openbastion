@@ -11,6 +11,7 @@ const (
 	rdpInputEventScancode         = uint16(0x0004)
 	rdpInputEventUnicode          = uint16(0x0005)
 	rdpInputEventMouse            = uint16(0x8001)
+	rdpInputEventMouseX           = uint16(0x8002)
 	rdpKBDFlagsRelease            = uint16(0x8000)
 	rdpKBDFlagsExtended           = uint16(0x0100)
 	rdpPtrFlagsMove               = uint16(0x0800)
@@ -21,13 +22,18 @@ const (
 	rdpPtrFlagsWheel              = uint16(0x0200)
 	rdpPtrFlagsWheelNeg           = uint16(0x0100)
 	rdpPtrFlagsWheelMask          = uint16(0x01ff)
+	rdpPtrXFlagsButton1           = uint16(0x0001)
+	rdpPtrXFlagsButton2           = uint16(0x0002)
+	rdpPtrXFlagsDown              = uint16(0x8000)
 	maxRDPInputEvents             = 128
 	rdpInputFlagScancodes         = uint16(0x0001)
+	rdpInputFlagMouseX            = uint16(0x0004)
 	rdpInputFlagUnicode           = uint16(0x0010)
 	rdpInputFlagFastPathInput2    = uint16(0x0020)
 	rdpFastPathInputMaxPDU        = 16383
 	rdpFastPathInputEventScancode = byte(0)
 	rdpFastPathInputEventMouse    = byte(1)
+	rdpFastPathInputEventMouseX   = byte(2)
 	rdpFastPathInputEventSync     = byte(3)
 	rdpFastPathInputEventUnicode  = byte(4)
 	rdpFastPathInputKBDRelease    = byte(0x01)
@@ -37,9 +43,10 @@ const (
 type RDPInputEventType byte
 
 const (
-	RDPInputScancode RDPInputEventType = 1
-	RDPInputMouse    RDPInputEventType = 2
-	RDPInputUnicode  RDPInputEventType = 4
+	RDPInputScancode      RDPInputEventType = 1
+	RDPInputMouse         RDPInputEventType = 2
+	RDPInputMouseExtended RDPInputEventType = 5
+	RDPInputUnicode       RDPInputEventType = 4
 	// RDPInputSync is TS_SYNC_EVENT: the state of the toggle keys (ToggleFlags), which a client
 	// sends when it gains the focus (MS-RDPBCGR 2.2.8.1.1.3.1.1.5).
 	RDPInputSync RDPInputEventType = 3
@@ -50,19 +57,20 @@ const (
 	rdpSyncToggleFlagsAll = uint32(0x0000000f) // scroll, num, caps and kana lock
 )
 
-// RDPInputEvent is one bounded keyboard or mouse event. Scancodes
+// RDPInputEvent is one bounded keyboard, standard mouse or extended mouse event. Scancodes
 // are the 8-bit Set-1 make code; Extended marks an E0-prefixed code. Mouse
 // PointerFlags uses the documented PTRFLAGS values and coordinates are pixels.
 type RDPInputEvent struct {
-	Type         RDPInputEventType
-	Scancode     byte
-	Unicode      uint16 // UTF-16 code unit for RDPInputUnicode only.
-	Extended     bool
-	Released     bool
-	PointerFlags uint16
-	X            uint16
-	Y            uint16
-	ToggleFlags  uint32 // RDPInputSync only
+	Type          RDPInputEventType
+	Scancode      byte
+	Unicode       uint16 // UTF-16 code unit for RDPInputUnicode only.
+	Extended      bool
+	Released      bool
+	PointerFlags  uint16
+	PointerXFlags uint16 // PTRXFLAGS for RDPInputMouseExtended only.
+	X             uint16
+	Y             uint16
+	ToggleFlags   uint32 // RDPInputSync only
 }
 
 // SendInput serializes one bounded slow- or Fast-Path input PDU. TLS permits one concurrent
@@ -84,6 +92,12 @@ func (s *CredSSPClientSession) SendInput(ctx context.Context, events []RDPInputE
 	userID, shareID := s.userChannelID, s.serverCapabilities.ShareID
 	inputFlags := s.serverCapabilities.InputFlags
 	s.mu.Unlock()
+
+	for _, event := range events {
+		if event.Type == RDPInputMouseExtended && inputFlags&rdpInputFlagMouseX == 0 {
+			return ErrMCSConnection // Never silently downgrade or write a partial batch.
+		}
+	}
 
 	var packet []byte
 	var buildErr error
@@ -145,7 +159,10 @@ func fastPathInputEventsSupported(events []RDPInputEvent, inputFlags uint16) boo
 		if event.Type == RDPInputUnicode && inputFlags&rdpInputFlagUnicode == 0 {
 			return false
 		}
-		if event.Type != RDPInputScancode && event.Type != RDPInputUnicode && event.Type != RDPInputMouse && event.Type != RDPInputSync {
+		if event.Type == RDPInputMouseExtended && inputFlags&rdpInputFlagMouseX == 0 {
+			return false
+		}
+		if event.Type != RDPInputScancode && event.Type != RDPInputUnicode && event.Type != RDPInputMouse && event.Type != RDPInputMouseExtended && event.Type != RDPInputSync {
 			return false
 		}
 	}
@@ -163,7 +180,7 @@ func marshalRDPFastPathInput(events []RDPInputEvent) ([]byte, error) {
 		var header byte
 		switch event.Type {
 		case RDPInputScancode:
-			if event.Scancode == 0 || event.Scancode > 0x7f || event.Unicode != 0 || event.PointerFlags != 0 || event.X != 0 || event.Y != 0 || event.ToggleFlags != 0 {
+			if event.Scancode == 0 || event.Scancode > 0x7f || event.Unicode != 0 || event.PointerFlags != 0 || event.PointerXFlags != 0 || event.X != 0 || event.Y != 0 || event.ToggleFlags != 0 {
 				clear(encoded)
 				return nil, ErrMCSConnection
 			}
@@ -176,7 +193,7 @@ func marshalRDPFastPathInput(events []RDPInputEvent) ([]byte, error) {
 			header = rdpFastPathInputEventScancode<<5 | header
 			encoded = append(encoded, header, event.Scancode)
 		case RDPInputUnicode:
-			if event.Unicode == 0 || event.Scancode != 0 || event.Extended || event.PointerFlags != 0 || event.X != 0 || event.Y != 0 || event.ToggleFlags != 0 {
+			if event.Unicode == 0 || event.Scancode != 0 || event.Extended || event.PointerFlags != 0 || event.PointerXFlags != 0 || event.X != 0 || event.Y != 0 || event.ToggleFlags != 0 {
 				clear(encoded)
 				return nil, ErrMCSConnection
 			}
@@ -190,7 +207,7 @@ func marshalRDPFastPathInput(events []RDPInputEvent) ([]byte, error) {
 			buttonFlags := flags & (rdpPtrFlagsButton1 | rdpPtrFlagsButton2 | rdpPtrFlagsButton3)
 			wheelBits := flags & rdpPtrFlagsWheelMask
 			wheelValid := flags&rdpPtrFlagsWheel != 0 && wheelBits&0x00ff != 0
-			if event.Scancode != 0 || event.Unicode != 0 || event.Extended || event.Released || event.ToggleFlags != 0 || flags == 0 ||
+			if event.Scancode != 0 || event.Unicode != 0 || event.Extended || event.Released || event.ToggleFlags != 0 || event.PointerXFlags != 0 || flags == 0 ||
 				flags&^(rdpPtrFlagsMove|rdpPtrFlagsButton1|rdpPtrFlagsButton2|rdpPtrFlagsButton3|rdpPtrFlagsDown|rdpPtrFlagsWheel|rdpPtrFlagsWheelNeg|rdpPtrFlagsWheelMask) != 0 ||
 				flags&rdpPtrFlagsDown != 0 && buttonFlags == 0 || flags&rdpPtrFlagsWheel != 0 && !wheelValid || flags&rdpPtrFlagsWheel == 0 && wheelBits != 0 {
 				clear(encoded)
@@ -198,8 +215,15 @@ func marshalRDPFastPathInput(events []RDPInputEvent) ([]byte, error) {
 			}
 			header = rdpFastPathInputEventMouse << 5
 			encoded = append(encoded, header, byte(flags), byte(flags>>8), byte(event.X), byte(event.X>>8), byte(event.Y), byte(event.Y>>8))
+		case RDPInputMouseExtended:
+			if !validRDPInputMouseExtended(event) {
+				clear(encoded)
+				return nil, ErrMCSConnection
+			}
+			header = rdpFastPathInputEventMouseX << 5
+			encoded = append(encoded, header, byte(event.PointerXFlags), byte(event.PointerXFlags>>8), byte(event.X), byte(event.X>>8), byte(event.Y), byte(event.Y>>8))
 		case RDPInputSync:
-			if event.Scancode != 0 || event.Unicode != 0 || event.Extended || event.Released || event.PointerFlags != 0 || event.X != 0 || event.Y != 0 || event.ToggleFlags&^rdpSyncToggleFlagsAll != 0 {
+			if event.Scancode != 0 || event.Unicode != 0 || event.Extended || event.Released || event.PointerFlags != 0 || event.PointerXFlags != 0 || event.X != 0 || event.Y != 0 || event.ToggleFlags&^rdpSyncToggleFlagsAll != 0 {
 				clear(encoded)
 				return nil, ErrMCSConnection
 			}
@@ -256,6 +280,16 @@ func marshalRDPFastPathInputPDU(events []byte, count int) ([]byte, error) {
 	return packet, nil
 }
 
+// validRDPInputMouseExtended accepts exactly one X-button plus the optional DOWN bit.
+// PTRXFLAGS is a distinct bit space from the standard pointer event flags.
+func validRDPInputMouseExtended(event RDPInputEvent) bool {
+	flags := event.PointerXFlags
+	button := flags & (rdpPtrXFlagsButton1 | rdpPtrXFlagsButton2)
+	return event.Scancode == 0 && event.Unicode == 0 && !event.Extended && !event.Released &&
+		event.PointerFlags == 0 && event.ToggleFlags == 0 && flags&^(rdpPtrXFlagsButton1|rdpPtrXFlagsButton2|rdpPtrXFlagsDown) == 0 &&
+		(button == rdpPtrXFlagsButton1 || button == rdpPtrXFlagsButton2)
+}
+
 func marshalRDPInput(userID uint16, shareID uint32, events []RDPInputEvent) ([]byte, error) {
 	if len(events) == 0 || len(events) > maxRDPInputEvents {
 		return nil, ErrMCSConnection
@@ -267,7 +301,7 @@ func marshalRDPInput(userID uint16, shareID uint32, events []RDPInputEvent) ([]b
 		binary.LittleEndian.PutUint32(entry[0:4], 0) // eventTime is ignored by the server.
 		switch event.Type {
 		case RDPInputSync:
-			if event.Scancode != 0 || event.Unicode != 0 || event.Extended || event.Released || event.PointerFlags != 0 ||
+			if event.Scancode != 0 || event.Unicode != 0 || event.Extended || event.Released || event.PointerFlags != 0 || event.PointerXFlags != 0 ||
 				event.X != 0 || event.Y != 0 || event.ToggleFlags&^rdpSyncToggleFlagsAll != 0 {
 				clear(payload)
 				return nil, ErrMCSConnection
@@ -275,7 +309,7 @@ func marshalRDPInput(userID uint16, shareID uint32, events []RDPInputEvent) ([]b
 			binary.LittleEndian.PutUint16(entry[4:6], rdpInputEventSync)
 			binary.LittleEndian.PutUint32(entry[8:12], event.ToggleFlags) // after two pad bytes
 		case RDPInputScancode:
-			if event.Unicode != 0 || event.PointerFlags != 0 || event.X != 0 || event.Y != 0 || event.ToggleFlags != 0 || event.Scancode == 0 || event.Scancode > 0x7f {
+			if event.Unicode != 0 || event.PointerFlags != 0 || event.PointerXFlags != 0 || event.X != 0 || event.Y != 0 || event.ToggleFlags != 0 || event.Scancode == 0 || event.Scancode > 0x7f {
 				clear(payload)
 				return nil, ErrMCSConnection
 			}
@@ -293,7 +327,7 @@ func marshalRDPInput(userID uint16, shareID uint32, events []RDPInputEvent) ([]b
 			binary.LittleEndian.PutUint16(entry[6:8], flags)
 			binary.LittleEndian.PutUint16(entry[8:10], uint16(event.Scancode))
 		case RDPInputUnicode:
-			if event.Scancode != 0 || event.Extended || event.PointerFlags != 0 || event.X != 0 || event.Y != 0 || event.ToggleFlags != 0 || event.Unicode == 0 {
+			if event.Scancode != 0 || event.Extended || event.PointerFlags != 0 || event.PointerXFlags != 0 || event.X != 0 || event.Y != 0 || event.ToggleFlags != 0 || event.Unicode == 0 {
 				clear(payload)
 				return nil, ErrMCSConnection
 			}
@@ -309,7 +343,7 @@ func marshalRDPInput(userID uint16, shareID uint32, events []RDPInputEvent) ([]b
 			buttonFlags := flags & (rdpPtrFlagsButton1 | rdpPtrFlagsButton2 | rdpPtrFlagsButton3)
 			wheelBits := flags & rdpPtrFlagsWheelMask
 			wheelValid := flags&rdpPtrFlagsWheel != 0 && wheelBits&0x00ff != 0
-			if event.Scancode != 0 || event.Unicode != 0 || event.Extended || event.Released || event.ToggleFlags != 0 || flags == 0 ||
+			if event.Scancode != 0 || event.Unicode != 0 || event.Extended || event.Released || event.ToggleFlags != 0 || event.PointerXFlags != 0 || flags == 0 ||
 				flags&^(rdpPtrFlagsMove|rdpPtrFlagsButton1|rdpPtrFlagsButton2|rdpPtrFlagsButton3|rdpPtrFlagsDown|rdpPtrFlagsWheel|rdpPtrFlagsWheelNeg|rdpPtrFlagsWheelMask) != 0 ||
 				flags&rdpPtrFlagsDown != 0 && buttonFlags == 0 ||
 				flags&rdpPtrFlagsWheel != 0 && !wheelValid ||
@@ -319,6 +353,15 @@ func marshalRDPInput(userID uint16, shareID uint32, events []RDPInputEvent) ([]b
 			}
 			binary.LittleEndian.PutUint16(entry[4:6], rdpInputEventMouse)
 			binary.LittleEndian.PutUint16(entry[6:8], event.PointerFlags)
+			binary.LittleEndian.PutUint16(entry[8:10], event.X)
+			binary.LittleEndian.PutUint16(entry[10:12], event.Y)
+		case RDPInputMouseExtended:
+			if !validRDPInputMouseExtended(event) {
+				clear(payload)
+				return nil, ErrMCSConnection
+			}
+			binary.LittleEndian.PutUint16(entry[4:6], rdpInputEventMouseX)
+			binary.LittleEndian.PutUint16(entry[6:8], event.PointerXFlags)
 			binary.LittleEndian.PutUint16(entry[8:10], event.X)
 			binary.LittleEndian.PutUint16(entry[10:12], event.Y)
 		default:

@@ -206,6 +206,13 @@ jobs:
           make build ui-build
           set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
           go test ./test/integration/ -run TestScreenFlow_RDPScreenChoiceInAHeadlessBrowser -v -count=1 -timeout=20m
+      # ADR-0150: extended side buttons use MOUSEX independently from Fast-Path Input2;
+      # exercise the actual session adapter against every Windows Server/depth/session matrix target.
+      - name: Extended mouse buttons against Windows
+        if: ${{ !cancelled() }}
+        run: |
+          set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
+          go test ./services/proxy/rdp-vnc-proxy/internal/engine/ -run '^TestRDPWindows_ExtendedMouseButtons$' -v -count=1 -timeout=20m
       # Runs #16 to #32 settled CredSSP, TLS, the Connect-Initial and the Confirm Active (ADR-0071):
       # only the connection sequence runs by default, before the reference clients (run #34: after
       # them, Windows answered no X.224 request); every TestRDPWindowsIsolation test stays in
@@ -213,7 +220,7 @@ jobs:
       - name: Isolate what Windows refuses after CredSSP
         if: ${{ !cancelled() }}
         env:
-          RDP_WINDOWS_ISOLATION: ${{ inputs.isolation || 'TestRDPWindowsIsolation_(ConnectionSequence|Reconnect|Reactivation)$' }}
+          RDP_WINDOWS_ISOLATION: ${{ inputs.isolation || 'TestRDPWindowsIsolation_(ConnectionSequence|Reconnect|Reactivation|MouseXSlowPath)$' }}
         run: |
           set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
           RDP_WINDOWS_FREERDP_RECORD="$RUNNER_TEMP/windows/freerdp/freerdp.dump" \

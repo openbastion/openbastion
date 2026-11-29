@@ -169,8 +169,11 @@ func ClampResize(width, height uint16) (uint16, uint16) {
 }
 
 const (
-	KeyPressed            byte = 1
-	KeyReleased           byte = 0
+	KeyPressed  byte = 1
+	KeyReleased byte = 0
+	// AllowedPointerButtons follows the DOM MouseEvent.buttons bit mask: primary,
+	// secondary, auxiliary, back and forward. Protocol adapters may map back/forward
+	// to native extended buttons or to their protocol-specific wheel semantics.
 	AllowedPointerButtons byte = 0x1f
 )
 

@@ -10,9 +10,9 @@ MS-RDPBCGR définit `INPUT_FLAG_MOUSEX` (`0x0004`) dans `TS_INPUT_CAPABILITYSET`
 
 Le support de `MOUSEX` est indépendant de la négociation Fast-Path Input (`INPUT_FLAG_FASTPATH_INPUT2`). Un serveur peut accepter la souris étendue en slow-path sans accepter Fast-Path Input. Les événements relatifs (`MOUSEREL`), QoE et autres événements non implémentés restent hors périmètre.
 
-## Décision proposée
+## Décision
 
-1. Ajouter la prise en charge explicite des événements souris étendus pour les seuls boutons latéraux 4 et 5, sans modifier le comportement des boutons standard, de la molette ou du mouvement absolu.
+1. Ajouter la prise en charge explicite des événements souris étendus pour les seuls boutons latéraux 4 et 5. Dans le contrat ScreenStream, ils correspondent aux bits DOM `buttons` `0x08` (back) et `0x10` (forward) ; le champ `Wheel` reste le seul chemin de molette. Ne pas modifier le comportement des boutons standard ni du mouvement absolu.
 2. Représenter ces événements par un type d'entrée distinct (`RDPInputMouseExtended`) afin de ne pas confondre les bits de `TS_POINTER_EVENT` et ceux de `TS_POINTERX_EVENT`. Accepter uniquement `PTRXFLAGS_BUTTON1`, `PTRXFLAGS_BUTTON2` et `PTRXFLAGS_DOWN`, avec coordonnées absolues uint16 et validation stricte des combinaisons appui/relâchement. Refuser les bits inconnus et les combinaisons invalides avant toute écriture réseau.
 3. Annoncer `INPUT_FLAG_MOUSEX` dans le `TS_INPUT_CAPABILITYSET` client uniquement lorsque l'implémentation prend effectivement en charge ces événements. Lire et conserver le drapeau correspondant dans le `TS_INPUT_CAPABILITYSET` serveur (Demand Active). Ne jamais déduire le support de `MOUSEX` du seul support Fast-Path.
 4. Refuser un événement souris étendu avant toute écriture si le serveur n'a pas annoncé `INPUT_FLAG_MOUSEX`. Ne pas le convertir silencieusement en clic standard ni le perdre.
@@ -25,7 +25,7 @@ Le support de `MOUSEX` est indépendant de la négociation Fast-Path Input (`INP
 
 ## Conséquences
 
-- (+) Les boutons latéraux sont transmis avec leur sémantique native et sans ambiguïté avec les drapeaux de la souris standard.
+- (+) Les boutons latéraux ScreenStream (`0x08`/`0x10`) sont transmis avec leur sémantique native et sans ambiguïté avec les drapeaux de la souris standard ; `Wheel` reste distinct.
 - (+) La capacité `MOUSEX` est négociée indépendamment du transport Fast-Path ; les serveurs compatibles gardent le bénéfice Fast-Path et les autres utilisent le slow-path.
 - (+) Les événements non pris en charge restent refusés explicitement plutôt que dégradés silencieusement.
 - (−) La compatibilité dépend de l'annonce effective de `INPUT_FLAG_MOUSEX` par le serveur.
