@@ -423,16 +423,18 @@ export function ScreenViewer({ attach, onReconnect, onClose, deps = browserDeps 
   }
 
   function onPointerMove(e: PointerEvent) {
-    if (document.pointerLockElement === canvas.current) {
-      if ((e.buttons & ~0x07) !== 0) { document.exitPointerLock?.(); return; } // side buttons are not part of MOUSEREL
-      buttons.current = e.buttons; // DOM primary, secondary and auxiliary buttons
-      sendRelativeDelta(e.movementX, e.movementY, buttons.current);
-      return;
-    }
+    if (document.pointerLockElement === canvas.current) return; // relative deltas arrive as mousemove
     const at = position(e);
     if (!at) return;
     pendingMove.current = encodePointer(at.x, at.y, buttons.current);
     if (moveFrame.current === null) moveFrame.current = requestAnimationFrame(flushMove);
+  }
+
+  function onMouseMove(e: MouseEvent<HTMLCanvasElement>) {
+    if (document.pointerLockElement !== canvas.current) return;
+    if ((e.buttons & ~0x07) !== 0) { document.exitPointerLock?.(); return; } // side buttons are not part of MOUSEREL
+    buttons.current = e.buttons; // standard DOM primary, secondary and auxiliary buttons
+    sendRelativeDelta(e.movementX, e.movementY, buttons.current);
   }
 
   function onPointerButtons(e: PointerEvent) {
@@ -537,6 +539,7 @@ export function ScreenViewer({ attach, onReconnect, onClose, deps = browserDeps 
         onKeyUp={onKeyUp}
         onBlur={onBlur}
         onPointerMove={onPointerMove}
+        onMouseMove={onMouseMove}
         onPointerDown={onPointerButtons}
         onPointerUp={onPointerButtons}
         onWheel={onWheel}

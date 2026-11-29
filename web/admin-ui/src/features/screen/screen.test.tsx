@@ -734,8 +734,8 @@ describe("what the operator sends", () => {
     expect(requestPointerLock).toHaveBeenCalledOnce();
     Object.defineProperty(document, "pointerLockElement", { configurable: true, value: s.canvas });
     act(() => document.dispatchEvent(new Event("pointerlockchange")));
-    fireEvent.pointerMove(s.canvas, { movementX: -4, movementY: 5, buttons: 1 });
-    fireEvent.pointerMove(s.canvas, { movementX: 2, movementY: -3, buttons: 1 });
+    fireEvent.mouseMove(s.canvas, { movementX: -4, movementY: 5, buttons: 1 });
+    fireEvent.mouseMove(s.canvas, { movementX: 2, movementY: -3, buttons: 1 });
     expect(s.socket.sent.slice(-2).map((m) => [...m])).toEqual([
       [...encodePointerRelative(-4, 5, 1)], [...encodePointerRelative(2, -3, 1)],
     ]);
