@@ -687,7 +687,9 @@ func FuzzMarshalRDPFastPathInput(f *testing.F) {
 			return
 		}
 		defer clear(packet)
-		if len(packet) < 4 || len(packet) > rdpFastPathInputMaxPDU || int(packet[1]) != len(packet) {
+		// A one-byte event (for example a Fast-Path sync event) can produce a 3-byte PDU:
+		// action/header, total length, and event payload.
+		if len(packet) < 3 || len(packet) > rdpFastPathInputMaxPDU || int(packet[1]) != len(packet) {
 			t.Fatalf("successful Fast-Path marshal returned invalid packet length %d", len(packet))
 		}
 	})
