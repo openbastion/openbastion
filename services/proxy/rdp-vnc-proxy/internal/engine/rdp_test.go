@@ -350,6 +350,92 @@ func TestRDPCodecMapsScreenStreamExtendedMouseButtons(t *testing.T) {
 	}
 }
 
+func TestRDPCodecMapsRelativeMouseDeltasAndButtons(t *testing.T) {
+	target := &fakeRDPDesktop{width: 1280, height: 800}
+	codec := &RDPCodec{TLSRoots: x509.NewCertPool(), openSession: func(context.Context, *proxycore.Credential) (rdpScreenSession, error) { return target, nil }}
+	session, err := codec.Open(context.Background(), rdpTestCredential(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, event := range []screenstream.InputEvent{
+		{Type: screenstream.InputPointerRelative, X: 0xfffe, Y: 0x0003, Buttons: 1}, // -2,+3 and left down
+		{Type: screenstream.InputPointerRelative, X: 0x0004, Y: 0xfffd, Buttons: 1}, // +4,-3 move only
+		{Type: screenstream.InputPointerRelative, Buttons: 0},                       // left up, no movement
+	} {
+		if err := session.Input(event); err != nil {
+			t.Fatalf("relative input %#v: %v", event, err)
+		}
+	}
+	target.mu.Lock()
+	batches := append([][]rdp.RDPInputEvent(nil), target.inputs...)
+	target.mu.Unlock()
+	if len(batches) != 3 || len(batches[0]) != 1 || len(batches[1]) != 1 || len(batches[2]) != 1 {
+		t.Fatalf("relative batches = %#v", batches)
+	}
+	if got := batches[0][0]; got.Type != rdp.RDPInputMouseRelative || got.PointerFlags != rdpMouseMove|rdpMouseButton1|rdpMouseDown || got.XDelta != -2 || got.YDelta != 3 {
+		t.Fatalf("relative move + press = %+v", got)
+	}
+	if got := batches[1][0]; got.Type != rdp.RDPInputMouseRelative || got.PointerFlags != rdpMouseMove || got.XDelta != 4 || got.YDelta != -3 {
+		t.Fatalf("relative move = %+v", got)
+	}
+	if got := batches[2][0]; got.Type != rdp.RDPInputMouseRelative || got.PointerFlags != rdpMouseButton1 || got.XDelta != 0 || got.YDelta != 0 {
+		t.Fatalf("relative release = %+v", got)
+	}
+}
+
+func TestRDPCodecDoesNotSendRelativeNoop(t *testing.T) {
+	target := &fakeRDPDesktop{width: 10, height: 10}
+	codec := &RDPCodec{TLSRoots: x509.NewCertPool(), openSession: func(context.Context, *proxycore.Credential) (rdpScreenSession, error) { return target, nil }}
+	session, err := codec.Open(context.Background(), rdpTestCredential(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := session.Input(screenstream.InputEvent{Type: screenstream.InputPointerRelative}); err != nil {
+		t.Fatal(err)
+	}
+	target.mu.Lock()
+	defer target.mu.Unlock()
+	if len(target.inputs) != 0 {
+		t.Fatalf("relative no-op sent to target: %+v", target.inputs)
+	}
+}
+
+func TestRDPCodecReleaseAllReleasesRelativeMouseButtons(t *testing.T) {
+	target := &fakeRDPDesktop{width: 10, height: 10}
+	codec := &RDPCodec{TLSRoots: x509.NewCertPool(), openSession: func(context.Context, *proxycore.Credential) (rdpScreenSession, error) { return target, nil }}
+	session, err := codec.Open(context.Background(), rdpTestCredential(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := session.Input(screenstream.InputEvent{Type: screenstream.InputPointerRelative, Buttons: 0x05}); err != nil {
+		t.Fatal(err)
+	}
+	if err := session.Input(screenstream.InputEvent{Type: screenstream.InputReleaseAll}); err != nil {
+		t.Fatal(err)
+	}
+	target.mu.Lock()
+	batch := target.inputs[len(target.inputs)-1]
+	target.mu.Unlock()
+	if len(batch) != 2 || batch[0].Type != rdp.RDPInputMouseRelative || batch[0].PointerFlags != rdpMouseButton1 || batch[1].Type != rdp.RDPInputMouseRelative || batch[1].PointerFlags != rdpMouseButton3 {
+		t.Fatalf("relative release-all = %+v", batch)
+	}
+}
+
+func TestRDPCodecRejectsMixingAbsoluteAndRelativeHeldButtons(t *testing.T) {
+	target := &fakeRDPDesktop{width: 10, height: 10}
+	codec := &RDPCodec{TLSRoots: x509.NewCertPool(), openSession: func(context.Context, *proxycore.Credential) (rdpScreenSession, error) { return target, nil }}
+	session, err := codec.Open(context.Background(), rdpTestCredential(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := session.Input(screenstream.InputEvent{Type: screenstream.InputPointerRelative, Buttons: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if err := session.Input(screenstream.InputEvent{Type: screenstream.InputPointer, X: 1, Y: 1}); !errors.Is(err, screenstream.ErrUnsupported) {
+		t.Fatalf("absolute mode switched with relative button held: %v", err)
+	}
+}
+
 func TestRDPCodec_ARepaintOfTheSamePixelsIsNotAFrame(t *testing.T) {
 	// The very pixels of a new framebuffer: nothing changes, and the operator must still see it.
 	black := rdp.RDPBitmapUpdate{Rectangles: []rdp.RDPBitmapRectangle{{Width: 1, Height: 1, Pixels: []byte{0, 0, 0, 0xff}}}}
@@ -602,8 +688,15 @@ func TestRDPCodec_WithScreen(t *testing.T) {
 	}
 }
 
+func TestReleaseAllRDPInputReleasesRelativeButtons(t *testing.T) {
+	events := releaseAllRDPInput(nil, 0, 0x05, 0, 0)
+	if len(events) != 2 || events[0].Type != rdp.RDPInputMouseRelative || events[0].PointerFlags != rdpMouseButton1 || events[1].Type != rdp.RDPInputMouseRelative || events[1].PointerFlags != rdpMouseButton3 {
+		t.Fatalf("relative button releases = %+v", events)
+	}
+}
+
 func TestReleaseAllRDPInputReleasesExtendedMouseButtons(t *testing.T) {
-	events := releaseAllRDPInput(nil, 0x18, 123, 456)
+	events := releaseAllRDPInput(nil, 0x18, 0, 123, 456)
 	if len(events) != 2 {
 		t.Fatalf("release-all extended mouse events = %+v", events)
 	}

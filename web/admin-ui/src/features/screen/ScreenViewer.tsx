@@ -1,6 +1,6 @@
 import { KeyboardEvent, MouseEvent, PointerEvent, WheelEvent, useCallback, useEffect, useId, useRef, useState } from "react";
 import { OperatorPaste } from "./OperatorPaste";
-import { MAX_CLIPBOARD_TEXT_LENGTH, SUBPROTOCOL, clampResize, decodeScreenMessage, encodeClipboard, encodeKey, encodePointer, encodeReleaseAll, encodeResize, encodeScancode, endMessage } from "./protocol";
+import { MAX_CLIPBOARD_TEXT_LENGTH, SUBPROTOCOL, clampResize, decodeScreenMessage, encodeClipboard, encodeKey, encodePointer, encodePointerRelative, encodeReleaseAll, encodeResize, encodeScancode, endMessage } from "./protocol";
 import { keysymOf, rfbButtons, scancodeOf } from "./keys";
 import { Label, Textarea } from "@openbastion/ui";
 import { Button } from "../../shared/ui/Button";
@@ -100,6 +100,8 @@ export function ScreenViewer({ attach, onReconnect, onClose, deps = browserDeps 
   const moveFrame = useRef<number | null>(null);
   const pendingMove = useRef<Uint8Array<ArrayBuffer> | null>(null);
   const buttons = useRef(0);
+  const relativePointerActive = useRef(false);
+  const [relativePointerLocked, setRelativePointerLocked] = useState(false);
   const [phase, setPhase] = useState<Phase>({ name: "connecting" });
   const [isRDP, setIsRDP] = useState(false);
   // The pointer is in the frames (HELLO, ADR-0091): the browser's own arrow would be a second one.
@@ -143,6 +145,9 @@ export function ScreenViewer({ attach, onReconnect, onClose, deps = browserDeps 
     const finish = (message: string) => {
       if (ended) return;
       ended = true;
+      if (canvas.current && document.pointerLockElement === canvas.current) document.exitPointerLock?.();
+      relativePointerActive.current = false;
+      setRelativePointerLocked(false);
       socket.current = null;
       setPhase({ name: "ended", message });
       ws.close();
@@ -220,10 +225,31 @@ export function ScreenViewer({ attach, onReconnect, onClose, deps = browserDeps 
         }).catch(() => finish(translate("screen.unreadable")));
       }
     };
+    const onPointerLockChange = () => {
+      const locked = document.pointerLockElement === canvas.current;
+      setRelativePointerLocked(locked);
+      if (locked) {
+        relativePointerActive.current = true;
+        buttons.current = 0;
+      } else if (relativePointerActive.current) {
+        relativePointerActive.current = false;
+        buttons.current = 0;
+        pendingMove.current = null;
+        if (moveFrame.current !== null) cancelAnimationFrame(moveFrame.current);
+        moveFrame.current = null;
+        send(encodeReleaseAll());
+      }
+    };
+    document.addEventListener("pointerlockchange", onPointerLockChange);
+    const onPointerLockError = () => setRelativePointerLocked(false);
+    document.addEventListener("pointerlockerror", onPointerLockError);
     ws.onclose = () => finish(translate("screen.closedWithoutEnd"));
     ws.onerror = () => finish(translate("screen.closedWithoutEnd"));
     return () => {
       ended = true;
+      document.removeEventListener("pointerlockchange", onPointerLockChange);
+      document.removeEventListener("pointerlockerror", onPointerLockError);
+      if (canvas.current && document.pointerLockElement === canvas.current) document.exitPointerLock?.();
       if (ws.readyState === 1) ws.send(encodeReleaseAll());
       ws.close();
       socket.current = null;
@@ -340,6 +366,11 @@ export function ScreenViewer({ attach, onReconnect, onClose, deps = browserDeps 
   function onBlur() {
     pressed.current.clear();
     buttons.current = 0;
+    if (canvas.current && document.pointerLockElement === canvas.current) {
+      relativePointerActive.current = false;
+      setRelativePointerLocked(false);
+      document.exitPointerLock?.();
+    }
     pendingMove.current = null;
     send(encodeReleaseAll());
   }
@@ -362,7 +393,42 @@ export function ScreenViewer({ attach, onReconnect, onClose, deps = browserDeps 
     pendingMove.current = null;
   }
 
+  function sendRelativeDelta(x: number, y: number, pressedButtons: number, force = false) {
+    // Preserve every delta: unlike absolute positions, relative moves cannot be coalesced or dropped.
+    let dx = Math.trunc(x), dy = Math.trunc(y);
+    if (dx === 0 && dy === 0 && !force) return;
+    let first = true;
+    while (dx !== 0 || dy !== 0 || first) {
+      const partX = Math.max(-32768, Math.min(32767, dx));
+      const partY = Math.max(-32768, Math.min(32767, dy));
+      send(encodePointerRelative(partX, partY, pressedButtons));
+      dx -= partX; dy -= partY; first = false;
+    }
+  }
+
+  function toggleRelativePointer() {
+    if (document.pointerLockElement === canvas.current) {
+      document.exitPointerLock();
+      return;
+    }
+    canvas.current?.focus();
+    const target = canvas.current;
+    const request = target?.requestPointerLock;
+    if (!target || !request) return;
+    try {
+      void Promise.resolve(request.call(target)).catch(() => setRelativePointerLocked(false));
+    } catch {
+      setRelativePointerLocked(false);
+    }
+  }
+
   function onPointerMove(e: PointerEvent) {
+    if (document.pointerLockElement === canvas.current) {
+      if ((e.buttons & ~0x07) !== 0) { document.exitPointerLock?.(); return; } // side buttons are not part of MOUSEREL
+      buttons.current = e.buttons; // DOM primary, secondary and auxiliary buttons
+      sendRelativeDelta(e.movementX, e.movementY, buttons.current);
+      return;
+    }
     const at = position(e);
     if (!at) return;
     pendingMove.current = encodePointer(at.x, at.y, buttons.current);
@@ -372,15 +438,22 @@ export function ScreenViewer({ attach, onReconnect, onClose, deps = browserDeps 
   function onPointerButtons(e: PointerEvent) {
     e.preventDefault();
     canvas.current?.focus();
+    if (document.pointerLockElement === canvas.current) {
+      if ((e.buttons & ~0x07) !== 0) { document.exitPointerLock?.(); return; } // side buttons are unsupported in relative mode
+      buttons.current = e.buttons;
+      sendRelativeDelta(0, 0, buttons.current, true);
+      return;
+    }
+    buttons.current = rfbButtons(e.buttons);
     const at = position(e);
     if (!at) return;
-    buttons.current = rfbButtons(e.buttons);
     // A click is not coalesced, and carries its position: a move still waiting is older than it.
     pendingMove.current = null;
     send(encodePointer(at.x, at.y, buttons.current));
   }
 
   function onWheel(e: WheelEvent) {
+    if (document.pointerLockElement === canvas.current) { e.preventDefault(); return; }
     const at = position(e);
     if (!at || e.deltaY === 0) return;
     send(encodePointer(at.x, at.y, buttons.current, e.deltaY < 0 ? 1 : -1));
@@ -395,6 +468,7 @@ export function ScreenViewer({ attach, onReconnect, onClose, deps = browserDeps 
       <div className="ob-form-actions">
         <Button onClick={onClose}>{t("screen.close")}</Button>
         {phase.name === "live" && isRDP ? <Button onClick={ctrlAltDel}>{t("screen.ctrlAltDel")}</Button> : null}
+        {phase.name === "live" && isRDP && hasFrame ? <Button onClick={toggleRelativePointer}>{relativePointerLocked ? t("screen.relativePointer.exit") : t("screen.relativePointer.enter")}</Button> : null}
         {phase.name === "ended" ? <Button variant="primary" onClick={onReconnect}>{t("screen.reconnect")}</Button> : null}
       </div>
       {phase.name === "connecting" ? <InlineNotice tone="info">{t("screen.connecting")}</InlineNotice> : null}

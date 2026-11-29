@@ -29,6 +29,8 @@ const (
 	// ciphertext: at most 512 bytes of text and the 16 of the tag. A client sends it only when the
 	// HELLO carries the proxy's key, and only on the operator's explicit action.
 	InputPaste InputType = 6
+	// InputPointerRelative carries signed int16 deltas in X/Y and standard DOM button bits only (ADR-0151).
+	InputPointerRelative InputType = 7
 )
 
 // Sizes of an InputPaste message (ADR-0133).
@@ -175,6 +177,8 @@ const (
 	// secondary, auxiliary, back and forward. Protocol adapters may map back/forward
 	// to native extended buttons or to their protocol-specific wheel semantics.
 	AllowedPointerButtons byte = 0x1f
+	// AllowedRelativePointerButtons are the standard DOM primary, secondary and auxiliary buttons.
+	AllowedRelativePointerButtons byte = 0x07
 )
 
 type InputEvent struct {
@@ -223,6 +227,12 @@ func DecodeInput(data []byte, width, height uint32) (InputEvent, error) {
 			uint32(e.X) >= width || uint32(e.Y) >= height ||
 			e.Buttons & ^AllowedPointerButtons != 0 {
 			return InputEvent{}, ErrOutOfBounds
+		}
+	case InputPointerRelative:
+		// X/Y are signed two's-complement int16 deltas, not framebuffer coordinates.
+		// Relative input deliberately excludes wheel, keyboard fields and X-button bits.
+		if e.Flags != 0 || e.Keysym != 0 || e.Scancode != 0 || e.Buttons&^AllowedRelativePointerButtons != 0 || e.Wheel != 0 {
+			return InputEvent{}, ErrMalformedMessage
 		}
 	case InputReleaseAll:
 		if e.Flags != 0 || e.Keysym != 0 || e.Scancode != 0 ||

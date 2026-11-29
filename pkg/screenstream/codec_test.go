@@ -220,6 +220,36 @@ func TestHelloSaysWhetherTheSessionResizes(t *testing.T) {
 	}
 }
 
+func TestRelativePointerInputRoundTripsSignedDeltasWithoutFramebufferBounds(t *testing.T) {
+	in := InputEvent{Type: InputPointerRelative, X: uint16(0x8000), Y: uint16(0x7fff), Buttons: 0x05}
+	wire, err := EncodeInput(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := DecodeInput(wire, 1, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != in || int16(got.X) != -32768 || int16(got.Y) != 32767 {
+		t.Fatalf("relative round trip = %#v", got)
+	}
+}
+
+func TestRelativePointerInputRejectsAbsoluteAndExtendedFields(t *testing.T) {
+	for name, event := range map[string]InputEvent{
+		"wheel":             {Type: InputPointerRelative, Wheel: 1},
+		"extended button":   {Type: InputPointerRelative, Buttons: 0x08},
+		"keyboard scancode": {Type: InputPointerRelative, Scancode: 0x1e},
+		"flags":             {Type: InputPointerRelative, Flags: 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := EncodeInput(event); err == nil {
+				t.Fatal("invalid relative input accepted")
+			}
+		})
+	}
+}
+
 func TestInputResizeCarriesASizeAndNothingElse(t *testing.T) {
 	wire, err := EncodeInput(InputEvent{Type: InputResize, X: 1920, Y: 1080})
 	if err != nil {

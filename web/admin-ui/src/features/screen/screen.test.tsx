@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { RESIZE_DEBOUNCE_MS, ScreenDeps, ScreenSocket, ScreenViewer, attachUrl } from "./ScreenViewer";
-import { SUBPROTOCOL, clampResize, decodeScreenMessage, encodeClipboard, encodeKey, encodePointer, encodeReleaseAll, encodeResize, encodeScancode, endMessage } from "./protocol";
+import { SUBPROTOCOL, clampResize, decodeScreenMessage, encodeClipboard, encodeKey, encodePointer, encodePointerRelative, encodeReleaseAll, encodeResize, encodeScancode, endMessage } from "./protocol";
 import { keysymOf, rfbButtons, scancodeOf } from "./keys";
 
 const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3];
@@ -161,6 +161,9 @@ describe("the screen contract (ADR-0071 §6)", () => {
     expect([...encodeKey(0x61, true)]).toEqual([1, 1, 1, 0, 0, 0, 0, 0x61, 0, 0, 0, 0, 0, 0, 0, 0]);
     expect([...encodeKey(0x61, false)]).toEqual([1, 1, 0, 0, 0, 0, 0, 0x61, 0, 0, 0, 0, 0, 0, 0, 0]);
     expect([...encodePointer(258, 3, 5, -1)]).toEqual([1, 2, 0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 0, 3, 5, 255]);
+    expect([...encodePointerRelative(-2, 3, 5)]).toEqual([1, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xfe, 0, 3, 5, 0]);
+    expect(() => encodePointerRelative(32768, 0, 0)).toThrow();
+    expect(() => encodePointerRelative(0, 0, 8)).toThrow();
     expect([...encodeReleaseAll()]).toEqual([1, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
   });
 
@@ -720,6 +723,30 @@ describe("what the operator sends", () => {
     expect(s.socket.sent.map((m) => [...m])).toEqual([[...encodePointer(10, 10, 0)]]);
     s.view.unmount();
     vi.unstubAllGlobals();
+  });
+
+  it("sends uncoalesced signed deltas under pointer lock and releases on exit", async () => {
+    const s = setup();
+    await live(s, "rdp");
+    const requestPointerLock = vi.fn();
+    Object.defineProperty(s.canvas, "requestPointerLock", { configurable: true, value: requestPointerLock });
+    fireEvent.click(screen.getByRole("button", { name: "Souris relative" }));
+    expect(requestPointerLock).toHaveBeenCalledOnce();
+    Object.defineProperty(document, "pointerLockElement", { configurable: true, value: s.canvas });
+    act(() => document.dispatchEvent(new Event("pointerlockchange")));
+    fireEvent.pointerMove(s.canvas, { movementX: -4, movementY: 5, buttons: 1 });
+    fireEvent.pointerMove(s.canvas, { movementX: 2, movementY: -3, buttons: 1 });
+    expect(s.socket.sent.slice(-2).map((m) => [...m])).toEqual([
+      [...encodePointerRelative(-4, 5, 1)], [...encodePointerRelative(2, -3, 1)],
+    ]);
+    const beforeWheel = s.socket.sent.length;
+    fireEvent.wheel(s.canvas, { deltaY: 120 });
+    expect(s.socket.sent).toHaveLength(beforeWheel); // the relative contract does not carry a wheel
+    Object.defineProperty(document, "pointerLockElement", { configurable: true, value: null });
+    act(() => document.dispatchEvent(new Event("pointerlockchange")));
+    expect([...s.socket.sent.at(-1)!]).toEqual([...encodeReleaseAll()]);
+    s.view.unmount();
+    delete (document as unknown as { pointerLockElement?: Element | null }).pointerLockElement;
   });
 
   it("sends one wheel notch at a time", async () => {

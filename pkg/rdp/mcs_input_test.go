@@ -63,6 +63,24 @@ func TestMarshalRDPInputBuildsBoundedSlowPathInputPDU(t *testing.T) {
 	}
 }
 
+func TestMarshalRDPInputEncodesSignedRelativeMouseDeltas(t *testing.T) {
+	packet, err := marshalRDPInput(1007, 0x000103ea, []RDPInputEvent{{Type: RDPInputMouseRelative, PointerFlags: rdpPtrFlagsMove | rdpPtrFlagsButton2, XDelta: -32768, YDelta: 32767}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer clear(packet)
+	_, share, err := readPERLength(packet[7+6:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	event := share[22:34]
+	if binary.LittleEndian.Uint16(event[4:6]) != rdpInputEventMouseRelative ||
+		binary.LittleEndian.Uint16(event[6:8]) != rdpPtrFlagsMove|rdpPtrFlagsButton2 ||
+		binary.LittleEndian.Uint16(event[8:10]) != 0x8000 || binary.LittleEndian.Uint16(event[10:12]) != 0x7fff {
+		t.Fatalf("relative mouse event = %x", event)
+	}
+}
+
 func TestMarshalRDPInputBuildsUnicodeKeyboardEvents(t *testing.T) {
 	units := []uint16{0x0041, 0x6c34, 0xd83d, 0xde42}
 	events := make([]RDPInputEvent, 0, len(units)*2)
@@ -140,6 +158,7 @@ func TestMarshalRDPFastPathInputEncodesSupportedEvents(t *testing.T) {
 		{Type: RDPInputMouse, PointerFlags: rdpPtrFlagsMove | rdpPtrFlagsButton1 | rdpPtrFlagsDown, X: 0x1234, Y: 0x5678},
 		{Type: RDPInputMouseExtended, PointerXFlags: rdpPtrXFlagsButton1 | rdpPtrXFlagsDown, X: 0x1234, Y: 0x5678},
 		{Type: RDPInputMouseExtended, PointerXFlags: rdpPtrXFlagsButton2, X: 0xffff, Y: 0xffff},
+		{Type: RDPInputMouseRelative, PointerFlags: rdpPtrFlagsMove | rdpPtrFlagsButton1 | rdpPtrFlagsDown, XDelta: -2, YDelta: 0x1234},
 		{Type: RDPInputSync, ToggleFlags: 0x2},
 	}
 	packet, err := marshalRDPFastPathInput(events)
@@ -147,7 +166,7 @@ func TestMarshalRDPFastPathInputEncodesSupportedEvents(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer clear(packet)
-	if packet[0] != byte(len(events)<<2) || int(packet[1]) != len(packet) || len(packet) != 34 {
+	if packet[0] != byte(len(events)<<2) || int(packet[1]) != len(packet) || len(packet) != 41 {
 		t.Fatalf("Fast-Path header/length = %x", packet)
 	}
 	want := []byte{
@@ -158,6 +177,7 @@ func TestMarshalRDPFastPathInputEncodesSupportedEvents(t *testing.T) {
 		0x20, 0x00, 0x98, 0x34, 0x12, 0x78, 0x56, // absolute mouse
 		0x40, 0x01, 0x80, 0x34, 0x12, 0x78, 0x56, // extended button 4 press
 		0x40, 0x02, 0x00, 0xff, 0xff, 0xff, 0xff, // extended button 5 release
+		0xa0, 0x00, 0x98, 0xfe, 0xff, 0x34, 0x12, // relative mouse: move + left press, signed delta -2,+0x1234
 		0x62, // synchronize: event code in high bits, toggle flags in low five
 	}
 	if !bytes.Equal(packet[2:], want) {
@@ -192,21 +212,31 @@ func TestMarshalRDPFastPathInputUsesNegotiatedCapabilities(t *testing.T) {
 	if fastPathInputEventsSupported(xbutton, rdpInputFlagMouseX) {
 		t.Fatal("Fast-Path accepted without FASTPATH_INPUT2")
 	}
+	relative := []RDPInputEvent{{Type: RDPInputMouseRelative, PointerFlags: rdpPtrFlagsMove, XDelta: -1}}
+	if !fastPathInputEventsSupported(relative, rdpInputFlagFastPathInput2) {
+		t.Fatal("relative mouse rejected with FASTPATH_INPUT2")
+	}
+	if fastPathInputEventsSupported(relative, 0) {
+		t.Fatal("relative mouse accepted without FASTPATH_INPUT2")
+	}
 }
 
 func TestMarshalRDPFastPathInputRejectsMalformedEvents(t *testing.T) {
 	cases := map[string]RDPInputEvent{
-		"zero scancode":                       {Type: RDPInputScancode},
-		"scancode mixed":                      {Type: RDPInputScancode, Scancode: 0x1e, Unicode: 'A'},
-		"zero Unicode":                        {Type: RDPInputUnicode},
-		"Unicode extended":                    {Type: RDPInputUnicode, Unicode: 'A', Extended: true},
-		"mouse without flags":                 {Type: RDPInputMouse},
-		"extended mouse without flags":        {Type: RDPInputMouseExtended},
-		"extended mouse both buttons":         {Type: RDPInputMouseExtended, PointerXFlags: rdpPtrXFlagsButton1 | rdpPtrXFlagsButton2},
-		"extended mouse unknown flag":         {Type: RDPInputMouseExtended, PointerXFlags: 0x0004},
-		"extended mouse mixed standard flags": {Type: RDPInputMouseExtended, PointerXFlags: rdpPtrXFlagsButton1, PointerFlags: rdpPtrFlagsButton1},
-		"sync unknown toggle":                 {Type: RDPInputSync, ToggleFlags: 0x10},
-		"unknown type":                        {Type: RDPInputEventType(99)},
+		"zero scancode":                            {Type: RDPInputScancode},
+		"scancode mixed":                           {Type: RDPInputScancode, Scancode: 0x1e, Unicode: 'A'},
+		"zero Unicode":                             {Type: RDPInputUnicode},
+		"Unicode extended":                         {Type: RDPInputUnicode, Unicode: 'A', Extended: true},
+		"mouse without flags":                      {Type: RDPInputMouse},
+		"extended mouse without flags":             {Type: RDPInputMouseExtended},
+		"extended mouse both buttons":              {Type: RDPInputMouseExtended, PointerXFlags: rdpPtrXFlagsButton1 | rdpPtrXFlagsButton2},
+		"extended mouse unknown flag":              {Type: RDPInputMouseExtended, PointerXFlags: 0x0004},
+		"extended mouse mixed standard flags":      {Type: RDPInputMouseExtended, PointerXFlags: rdpPtrXFlagsButton1, PointerFlags: rdpPtrFlagsButton1},
+		"relative mouse with absolute coordinates": {Type: RDPInputMouseRelative, PointerFlags: rdpPtrFlagsMove, X: 1},
+		"relative mouse down without button":       {Type: RDPInputMouseRelative, PointerFlags: rdpPtrFlagsDown},
+		"relative mouse unknown flag":              {Type: RDPInputMouseRelative, PointerFlags: 0x0001},
+		"sync unknown toggle":                      {Type: RDPInputSync, ToggleFlags: 0x10},
+		"unknown type":                             {Type: RDPInputEventType(99)},
 	}
 	for name, event := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -588,6 +618,32 @@ func TestSendInputCanWriteWhileBitmapReaderIsBlocked(t *testing.T) {
 		t.Fatalf("fake RDP server: %v", err)
 	}
 	session.Close()
+}
+
+func FuzzMarshalRDPRelativeMouse(f *testing.F) {
+	f.Add(int16(-12), int16(7), uint16(rdpPtrFlagsMove))
+	f.Add(int16(32767), int16(-32768), uint16(rdpPtrFlagsMove|rdpPtrFlagsButton1|rdpPtrFlagsDown))
+	f.Add(int16(0), int16(0), uint16(rdpPtrFlagsButton2))
+	f.Add(int16(0), int16(0), uint16(rdpPtrFlagsMove)) // a no-op movement is invalid
+	f.Fuzz(func(t *testing.T, dx, dy int16, flags uint16) {
+		event := RDPInputEvent{Type: RDPInputMouseRelative, PointerFlags: flags, XDelta: dx, YDelta: dy}
+		for name, marshal := range map[string]func() ([]byte, error){
+			"slow": func() ([]byte, error) { return marshalRDPInput(1007, 0x000103ea, []RDPInputEvent{event}) },
+			"fast": func() ([]byte, error) { return marshalRDPFastPathInput([]RDPInputEvent{event}) },
+		} {
+			packet, err := marshal()
+			if err != nil {
+				if len(packet) != 0 {
+					t.Fatalf("%s invalid event returned a packet", name)
+				}
+				continue
+			}
+			if len(packet) == 0 {
+				t.Fatalf("%s successful marshal returned no packet", name)
+			}
+			clear(packet)
+		}
+	})
 }
 
 func FuzzMarshalRDPInput(f *testing.F) {

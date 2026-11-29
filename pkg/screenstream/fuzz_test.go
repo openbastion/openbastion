@@ -39,6 +39,8 @@ func FuzzDecodeInput(f *testing.F) {
 	pointer, _ := EncodeInput(InputEvent{Type: InputPointer, X: 3, Y: 2, Buttons: 1})
 	f.Add(key, uint32(8), uint32(6))
 	f.Add(pointer, uint32(8), uint32(6))
+	relative, _ := EncodeInput(InputEvent{Type: InputPointerRelative, X: uint16(0xfff4), Y: uint16(0x0007), Buttons: 1})
+	f.Add(relative, uint32(1), uint32(1))
 	f.Fuzz(func(t *testing.T, data []byte, width, height uint32) {
 		e, err := DecodeInput(data, width, height)
 		if err != nil {
