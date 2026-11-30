@@ -180,6 +180,17 @@ export function encodePointer(x: number, y: number, buttons: number, wheel: -1 |
   return bytes;
 }
 
+// A captured pointer movement (ADR-0151): X/Y are signed int16 deltas, not screen coordinates.
+export function encodePointerRelative(xDelta: number, yDelta: number, buttons: number): Uint8Array<ArrayBuffer> {
+  if (!Number.isInteger(xDelta) || xDelta < -32768 || xDelta > 32767 || !Number.isInteger(yDelta) || yDelta < -32768 || yDelta > 32767 ||
+      !Number.isInteger(buttons) || buttons < 0 || (buttons & ~0x07) !== 0) throw new RangeError("relative pointer input out of bounds");
+  const { bytes, view } = inputMessage(7);
+  view.setInt16(10, xDelta);
+  view.setInt16(12, yDelta);
+  bytes[14] = buttons;
+  return bytes;
+}
+
 export function encodeReleaseAll(): Uint8Array<ArrayBuffer> {
   return inputMessage(3).bytes;
 }

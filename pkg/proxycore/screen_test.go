@@ -513,6 +513,12 @@ func TestScreenInputBudget_CoalescesMovesAndRefusesTheRest(t *testing.T) {
 	if got := fresh.admit(wheel, start); got != screenInputRefuse {
 		t.Errorf("a wheel notch is not a move: %v", got)
 	}
+	fresh = newScreenInputBudget(ScreenInputLimits{RatePerSecond: 10, Burst: 1}, start)
+	fresh.admit(move, start)
+	relativeMove := screenstream.InputEvent{Type: screenstream.InputPointerRelative, X: 1}
+	if got := fresh.admit(relativeMove, start); got != screenInputRefuse {
+		t.Errorf("a relative delta must not be coalesced or dropped: %v", got)
+	}
 	// Tokens come back with time, up to the burst and no further.
 	if got := b.admit(key, start.Add(100*time.Millisecond)); got != screenInputForward {
 		t.Fatalf("after the refill: %v", got)
