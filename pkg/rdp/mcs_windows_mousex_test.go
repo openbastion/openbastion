@@ -59,3 +59,56 @@ func TestRDPWindowsIsolation_MouseXSlowPath(t *testing.T) {
 		t.Fatalf("Windows rejected slow-path MOUSEX input (negotiated flags %#04x): %v", flags, err)
 	}
 }
+
+// ADR-0151: Windows Server 2019/2022 accepts native MOUSEREL deltas in Fast-Path and slow-path.
+func TestRDPWindowsIsolation_MouseRelativeFastAndSlowPath(t *testing.T) {
+	if os.Getenv("RDP_WINDOWS") == "" {
+		t.Skip("RDP_WINDOWS not set: this test needs a Windows target")
+	}
+	address, user, password := os.Getenv("RDP_WINDOWS_ADDRESS"), os.Getenv("RDP_WINDOWS_USER"), os.Getenv("RDP_WINDOWS_PASSWORD")
+	pin, name := os.Getenv("RDP_WINDOWS_PIN"), os.Getenv("RDP_WINDOWS_SERVER_NAME")
+	raw, err := os.ReadFile(os.Getenv("RDP_WINDOWS_CA_FILE"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	roots := x509.NewCertPool()
+	if !roots.AppendCertsFromPEM(raw) {
+		t.Fatal("RDP_WINDOWS_CA_FILE holds no certificate")
+	}
+	session, done, err := sequenceSession(address, pin, name, roots, user, password)
+	if err != nil {
+		t.Fatalf("open Windows RDP session: %v", err)
+	}
+	defer done()
+	settings := MCSClientSettings{DesktopWidth: 1280, DesktopHeight: 800, ClientName: "OpenBastion", Timeout: 15 * time.Second}
+	for _, step := range sequenceSteps(settings, user, password, "") {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		err := step.run(ctx, session)
+		cancel()
+		if err != nil {
+			t.Fatalf("%s: %v", step.name, err)
+		}
+	}
+	session.mu.Lock()
+	flags := session.serverCapabilities.InputFlags
+	session.mu.Unlock()
+	if flags&rdpInputFlagFastPathInput2 == 0 {
+		t.Fatal("Windows did not advertise FASTPATH_INPUT2")
+	}
+	events := []RDPInputEvent{
+		{Type: RDPInputMouseRelative, PointerFlags: rdpPtrFlagsMove, XDelta: 9, YDelta: 5},
+		{Type: RDPInputMouseRelative, PointerFlags: rdpPtrFlagsMove | rdpPtrFlagsButton1 | rdpPtrFlagsDown, XDelta: -4, YDelta: -2},
+		{Type: RDPInputMouseRelative, PointerFlags: rdpPtrFlagsButton1},
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	if err := session.SendInput(ctx, events, 15*time.Second); err != nil {
+		t.Fatalf("Windows rejected Fast-Path MOUSEREL: %v", err)
+	}
+	session.mu.Lock()
+	session.serverCapabilities.InputFlags &^= rdpInputFlagFastPathInput2
+	session.mu.Unlock()
+	if err := session.SendInput(ctx, events, 15*time.Second); err != nil {
+		t.Fatalf("Windows rejected slow-path MOUSEREL: %v", err)
+	}
+}

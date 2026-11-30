@@ -24,7 +24,8 @@ const (
 	gccServerSecurityType = uint16(0x0c02)
 	gccServerNetworkType  = uint16(0x0c03)
 
-	rdpClientVersion    = uint32(0x00080004)
+	// Relative mouse capability is ignored by servers below 8.1.1 (MS-RDPBCGR 2.2.7.1.6).
+	rdpClientVersion    = uint32(0x00080011)
 	rdpClientBuild      = uint32(1)
 	rdpColor8BPP        = uint16(0xca01)
 	rdpColor16BPP       = uint16(0xca03) // RNS_UD_COLOR_16BPP_565

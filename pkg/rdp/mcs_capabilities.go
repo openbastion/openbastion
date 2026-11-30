@@ -421,7 +421,7 @@ func marshalRDPClientCapabilitySets(settings MCSClientSettings, sessionBPP uint1
 	binary.LittleEndian.PutUint16(input[2:4], uint16(len(input)))
 	// FASTPATH_INPUT2 is a server-advertised capability in the server's Demand Active;
 	// it must not be echoed as a client capability in Confirm Active.
-	binary.LittleEndian.PutUint16(input[4:6], rdpInputFlagScancodes|rdpInputFlagUnicode|rdpInputFlagMouseX)
+	binary.LittleEndian.PutUint16(input[4:6], rdpInputFlagScancodes|rdpInputFlagUnicode|rdpInputFlagMouseX|rdpInputFlagMouseRelative)
 	binary.LittleEndian.PutUint32(input[12:16], rdpKeyboardEnhanced)
 	binary.LittleEndian.PutUint32(input[20:24], rdpKeyboardFunctionKeys)
 	caps = append(caps, input...)

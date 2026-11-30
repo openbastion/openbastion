@@ -289,6 +289,11 @@ func waitForDial(t *testing.T, d *countingScreenDialer, want int) {
 func TestValidScreenInput(t *testing.T) {
 	key, _ := screenstream.EncodeInput(screenstream.InputEvent{Type: screenstream.InputKey, Flags: screenstream.KeyPressed, Keysym: 0x61})
 	clip, _ := screenstream.EncodeClipboardInput("pasted é €")
+	relative, _ := screenstream.EncodeInput(screenstream.InputEvent{Type: screenstream.InputPointerRelative, X: uint16(0xfffc), Y: 3, Buttons: 1})
+	relativeWheel := append([]byte(nil), relative...)
+	relativeWheel[15] = 1
+	relativeXButton := append([]byte(nil), relative...)
+	relativeXButton[14] = 0x08
 	malformed := append([]byte(nil), clip...)
 	malformed[2] = 1
 	short := append([]byte(nil), clip[:len(clip)-1]...)
@@ -307,6 +312,9 @@ func TestValidScreenInput(t *testing.T) {
 		ok   bool
 	}{
 		"a key":                                  {key, true},
+		"relative pointer":                       {relative, true},
+		"relative pointer with wheel":            {relativeWheel, false},
+		"relative pointer with extended button":  {relativeXButton, false},
 		"a clipboard text":                       {clip, true},
 		"a clipboard text, malformed":            {malformed, false},
 		"a clipboard text, truncated":            {short, false},

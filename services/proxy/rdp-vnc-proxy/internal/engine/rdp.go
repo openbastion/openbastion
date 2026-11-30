@@ -540,15 +540,16 @@ type rdpScreenSessionAdapter struct {
 	inputMu      sync.Mutex
 	inputTimeout time.Duration
 	// frameInterval: at most one frame a interval (RDPCodec.FrameInterval).
-	frameInterval time.Duration
-	width         uint16
-	height        uint16
-	pointerX      uint16
-	pointerY      uint16
-	pointerBtns   byte
-	pointerPlaced bool // the operator has placed the pointer once
-	pressedKeys   map[uint16]bool
-	err           error
+	frameInterval       time.Duration
+	width               uint16
+	height              uint16
+	pointerX            uint16
+	pointerY            uint16
+	pointerBtns         byte
+	pointerRelativeBtns byte
+	pointerPlaced       bool // the operator has placed the pointer once
+	pressedKeys         map[uint16]bool
+	err                 error
 	// pointer is the pointer drawn into each frame, nil when it is not (RDPCodec.DrawPointer). The
 	// reader applies the target's updates, Input the operator's moves: pointerMu orders them, and
 	// pointerMoved tells the reader a move wants a frame.
@@ -615,7 +616,7 @@ func (s *rdpScreenSessionAdapter) Input(input screenstream.InputEvent) error {
 	for code, down := range s.pressedKeys {
 		keys[code] = down
 	}
-	buttons, x, y := s.pointerBtns, s.pointerX, s.pointerY
+	buttons, relativeButtons, x, y := s.pointerBtns, s.pointerRelativeBtns, s.pointerX, s.pointerY
 	var events []rdp.RDPInputEvent
 	switch input.Type {
 	case screenstream.InputKey:
@@ -645,6 +646,9 @@ func (s *rdpScreenSessionAdapter) Input(input screenstream.InputEvent) error {
 			keys[keyID] = true
 		}
 	case screenstream.InputPointer:
+		if relativeButtons != 0 {
+			return screenstream.ErrUnsupported // pointer-lock exit must release relative buttons first
+		}
 		if input.Buttons&^screenstream.AllowedPointerButtons != 0 || uint32(input.X) >= uint32(s.width) || uint32(input.Y) >= uint32(s.height) {
 			return screenstream.ErrUnsupported
 		}
@@ -687,10 +691,39 @@ func (s *rdpScreenSessionAdapter) Input(input screenstream.InputEvent) error {
 			}
 		}
 		buttons, x, y = input.Buttons, input.X, input.Y
+	case screenstream.InputPointerRelative:
+		if buttons != 0 || input.Buttons&^screenstream.AllowedRelativePointerButtons != 0 || input.Wheel != 0 {
+			return screenstream.ErrUnsupported // absolute and relative button state must not overlap
+		}
+		dx, dy := int16(input.X), int16(input.Y)
+		move := dx != 0 || dy != 0
+		changed := relativeButtons ^ input.Buttons
+		for _, button := range []struct {
+			bit  byte
+			flag uint16
+		}{{1, rdpMouseButton1}, {2, rdpMouseButton2}, {4, rdpMouseButton3}} {
+			if changed&button.bit == 0 {
+				continue
+			}
+			flags := button.flag
+			if input.Buttons&button.bit != 0 {
+				flags |= rdpMouseDown
+			}
+			if move {
+				flags |= rdpMouseMove
+			}
+			events = append(events, rdp.RDPInputEvent{Type: rdp.RDPInputMouseRelative, PointerFlags: flags, XDelta: dx, YDelta: dy})
+			move = false // apply the relative displacement exactly once in a combined transition
+			dx, dy = 0, 0
+		}
+		if move {
+			events = append(events, rdp.RDPInputEvent{Type: rdp.RDPInputMouseRelative, PointerFlags: rdpMouseMove, XDelta: dx, YDelta: dy})
+		}
+		relativeButtons = input.Buttons
 	case screenstream.InputReleaseAll:
-		events = releaseAllRDPInput(keys, buttons, x, y)
+		events = releaseAllRDPInput(keys, buttons, relativeButtons, x, y)
 		keys = make(map[uint16]bool)
-		buttons = 0
+		buttons, relativeButtons = 0, 0
 	default:
 		return screenstream.ErrUnsupported
 	}
@@ -698,7 +731,7 @@ func (s *rdpScreenSessionAdapter) Input(input screenstream.InputEvent) error {
 		return err
 	}
 	moved := input.Type == screenstream.InputPointer && (x != s.pointerX || y != s.pointerY || !s.pointerPlaced)
-	s.pressedKeys, s.pointerBtns, s.pointerX, s.pointerY = keys, buttons, x, y
+	s.pressedKeys, s.pointerBtns, s.pointerRelativeBtns, s.pointerX, s.pointerY = keys, buttons, relativeButtons, x, y
 	if s.pointer != nil && moved {
 		s.pointerPlaced = true
 		s.pointerMu.Lock()
@@ -803,7 +836,7 @@ func absInt(value int) int {
 	return value
 }
 
-func releaseAllRDPInput(keys map[uint16]bool, buttons byte, x, y uint16) []rdp.RDPInputEvent {
+func releaseAllRDPInput(keys map[uint16]bool, buttons, relativeButtons byte, x, y uint16) []rdp.RDPInputEvent {
 	codes := make([]int, 0, len(keys))
 	for code := range keys {
 		codes = append(codes, int(code))
@@ -834,6 +867,14 @@ func releaseAllRDPInput(keys map[uint16]bool, buttons byte, x, y uint16) []rdp.R
 			events = append(events, rdp.RDPInputEvent{Type: rdp.RDPInputMouseExtended, PointerXFlags: button.flag, X: x, Y: y})
 		}
 	}
+	for _, button := range []struct {
+		bit  byte
+		flag uint16
+	}{{1, rdpMouseButton1}, {2, rdpMouseButton2}, {4, rdpMouseButton3}} {
+		if relativeButtons&button.bit != 0 {
+			events = append(events, rdp.RDPInputEvent{Type: rdp.RDPInputMouseRelative, PointerFlags: button.flag})
+		}
+	}
 	return events
 }
 
@@ -846,12 +887,12 @@ func (s *rdpScreenSessionAdapter) Err() error {
 func (s *rdpScreenSessionAdapter) Close() error {
 	s.closeOnce.Do(func() {
 		s.inputMu.Lock()
-		events := releaseAllRDPInput(s.pressedKeys, s.pointerBtns, s.pointerX, s.pointerY)
+		events := releaseAllRDPInput(s.pressedKeys, s.pointerBtns, s.pointerRelativeBtns, s.pointerX, s.pointerY)
 		if len(events) > 0 {
 			s.closeErr = s.sendInputEvents(events)
 		}
 		s.pressedKeys = make(map[uint16]bool)
-		s.pointerBtns = 0
+		s.pointerBtns, s.pointerRelativeBtns = 0, 0
 		s.inputMu.Unlock()
 		s.cancel()
 		s.target.Close()

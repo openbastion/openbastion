@@ -134,6 +134,9 @@ func TestParseRDPDemandActiveRejectsMalformedAndUnsupportedProfile(t *testing.T)
 }
 
 func TestMarshalRDPConfirmActiveBuildsMinimalClientProfile(t *testing.T) {
+	if rdpClientVersion < 0x00080011 {
+		t.Fatalf("client protocol version %#08x cannot advertise relative mouse", rdpClientVersion)
+	}
 	settings := MCSClientSettings{DesktopWidth: 1600, DesktopHeight: 900, ClientName: "OpenBastion"}
 	packet, err := marshalRDPConfirmActive(RDPServerCapabilities{ShareID: 0x000103ea}, settings, 1007)
 	if err != nil {
@@ -201,7 +204,7 @@ func TestMarshalRDPConfirmActiveBuildsMinimalClientProfile(t *testing.T) {
 		binary.LittleEndian.Uint16(caps[180:182]) != rdpCapBrush || binary.LittleEndian.Uint16(caps[182:184]) != 8 ||
 		binary.LittleEndian.Uint32(caps[184:188]) != rdpBrushSupportColor8x8 ||
 		binary.LittleEndian.Uint16(caps[188:190]) != rdpCapPointer || binary.LittleEndian.Uint16(caps[192:194]) != 1 ||
-		binary.LittleEndian.Uint16(caps[198:200]) != rdpCapInput || binary.LittleEndian.Uint16(caps[202:204]) != (rdpInputFlagScancodes|rdpInputFlagUnicode|rdpInputFlagMouseX) ||
+		binary.LittleEndian.Uint16(caps[198:200]) != rdpCapInput || binary.LittleEndian.Uint16(caps[202:204]) != (rdpInputFlagScancodes|rdpInputFlagUnicode|rdpInputFlagMouseX|rdpInputFlagMouseRelative) ||
 		binary.LittleEndian.Uint32(caps[210:214]) != rdpKeyboardEnhanced ||
 		binary.LittleEndian.Uint32(caps[218:222]) != rdpKeyboardFunctionKeys {
 		t.Fatalf("client advertised invalid mandatory baseline capabilities: %x", caps[52:])
