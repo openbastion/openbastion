@@ -180,6 +180,7 @@ Terminer la cible graphique, servir un flux acquitté, ouvrir RDP, puis l'étend
 | 25 | [ADR-0150](0150-fast-path-souris-etendue-rdp.md) | La souris étendue Fast-Path RDP prend en charge les boutons latéraux | Accepté |
 | 26 | [ADR-0151](0151-souris-relative-mouserel-rdp.md) | La souris relative RDP utilise MOUSEREL sans conversion absolue | Accepté |
 | 27 | [ADR-0152](0152-clipping-des-ordres-graphiques-rdp.md) | Le clipping des ordres graphiques RDP est partagé et borné | Accepté |
+| 28 | [ADR-0153](0153-clipping-patblt-opaquerect-rdp.md) | PatBlt et OpaqueRect respectent les bornes de clipping RDP | Proposé |
 
 ### 10. Proxy base de données
 
@@ -479,3 +480,4 @@ Dans l'ordre des numéros, c'est-à-dire l'ordre où les décisions ont été pr
 | [ADR-0150](0150-fast-path-souris-etendue-rdp.md) | La souris étendue Fast-Path RDP prend en charge les boutons latéraux | Accepté | Proxy écran RDP et VNC |
 | [ADR-0151](0151-souris-relative-mouserel-rdp.md) | La souris relative RDP utilise MOUSEREL sans conversion absolue | Accepté | Proxy écran RDP et VNC |
 | [ADR-0152](0152-clipping-des-ordres-graphiques-rdp.md) | Le clipping des ordres graphiques RDP est partagé et borné | Accepté | Proxy écran RDP et VNC |
+| [ADR-0153](0153-clipping-patblt-opaquerect-rdp.md) | PatBlt et OpaqueRect respectent les bornes de clipping RDP | Proposé | Proxy écran RDP et VNC |
