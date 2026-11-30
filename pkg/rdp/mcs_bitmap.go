@@ -143,6 +143,8 @@ type RDPBitmapRectangle struct {
 	patternPixels   []byte
 	patternOriginX  int32
 	patternOriginY  int32
+	clipBounds      [4]uint16 // Inclusive left, top, right, bottom; present only with TS_BOUNDS.
+	hasClipBounds   bool
 }
 
 // RDPBitmapUpdate contains ordered framebuffer operations from one complete graphics update.
@@ -308,7 +310,7 @@ func readRDPPrimaryCoord(data []byte, previous int32, delta bool) (int32, []byte
 }
 
 // readRDPPrimaryBounds decodes the shared clipping rectangle. Unspecified edges retain their
-// previous values; absolute encodings take precedence over delta encodings for the same edge.
+// previous values; delta encodings take precedence when both forms are present for an edge.
 func readRDPPrimaryBounds(data []byte, previous [4]int32) ([4]int32, []byte, error) {
 	if len(data) < 1 {
 		return previous, data, ErrMCSConnection
@@ -320,12 +322,6 @@ func readRDPPrimaryBounds(data []byte, previous [4]int32) ([4]int32, []byte, err
 		absolute := flags&(1<<i) != 0
 		delta := flags&(1<<(i+4)) != 0
 		switch {
-		case absolute:
-			if len(data) < 2 {
-				return previous, data, ErrMCSConnection
-			}
-			current[i] = int32(int16(binary.LittleEndian.Uint16(data[:2])))
-			data = data[2:]
 		case delta:
 			if len(data) < 1 {
 				return previous, data, ErrMCSConnection
@@ -336,6 +332,12 @@ func readRDPPrimaryBounds(data []byte, previous [4]int32) ([4]int32, []byte, err
 			}
 			current[i] = value
 			data = data[1:]
+		case absolute:
+			if len(data) < 2 {
+				return previous, data, ErrMCSConnection
+			}
+			current[i] = int32(int16(binary.LittleEndian.Uint16(data[:2])))
+			data = data[2:]
 		}
 	}
 	if current[0] > current[2] || current[1] > current[3] {
@@ -361,6 +363,59 @@ func clipRDPPrimaryRectangle(left, top, width, height int32, bounds *[4]int32, d
 		return 0, 0, 0, 0, false
 	}
 	return left, top, right - left + 1, bottom - top + 1, true
+}
+
+// resolveRDPPrimaryOrderClip applies TS_BOUNDS to the session-shared rectangle and returns its
+// intersection with the desktop. Bounds are inclusive; an empty intersection is a valid no-op.
+func resolveRDPPrimaryOrderClip(control byte, state *rdpPrimaryOrderState, desktopWidth, desktopHeight uint16) ([4]uint16, bool, bool, error) {
+	var clipped [4]uint16
+	if state == nil || desktopWidth == 0 || desktopHeight == 0 ||
+		(control&rdpOrderZeroBoundsDeltas != 0 && control&rdpOrderBounds == 0) {
+		return clipped, false, false, ErrMCSConnection
+	}
+	if control&rdpOrderBounds == 0 {
+		return clipped, false, true, nil
+	}
+	left := max(state.bounds[0], int32(0))
+	top := max(state.bounds[1], int32(0))
+	right := min(state.bounds[2], int32(desktopWidth)-1)
+	bottom := min(state.bounds[3], int32(desktopHeight)-1)
+	if left > right || top > bottom {
+		return clipped, true, false, nil
+	}
+	clipped = [4]uint16{uint16(left), uint16(top), uint16(right), uint16(bottom)}
+	return clipped, true, true, nil
+}
+
+// rdpBitmapSpansIntersectBounds reports whether any rasterized pixel is inside the inclusive bounds.
+func rdpBitmapSpansIntersectBounds(spans []rdpBitmapSpan, bounds [4]uint16) bool {
+	for _, span := range spans {
+		if span.Y >= bounds[1] && span.Y <= bounds[3] && span.Width != 0 &&
+			uint32(span.X) <= uint32(bounds[2]) && uint32(span.X)+uint32(span.Width) > uint32(bounds[0]) {
+			return true
+		}
+	}
+	return false
+}
+
+// clipRDPBitmapSpans limits already-rasterized horizontal spans to an inclusive rectangle.
+// It preserves absolute span coordinates so cached brush phase and ROP2 coverage are unchanged.
+func clipRDPBitmapSpans(spans []rdpBitmapSpan, bounds [4]uint16) []rdpBitmapSpan {
+	maxSpans := (int(bounds[3]) - int(bounds[1]) + 1) * (maxRDPPolygonPoints/2 + 1)
+	clipped := make([]rdpBitmapSpan, 0, min(len(spans), maxSpans))
+	for _, span := range spans {
+		if span.Y < bounds[1] || span.Y > bounds[3] || span.Width == 0 {
+			continue
+		}
+		left := max(uint32(span.X), uint32(bounds[0]))
+		right := min(uint32(span.X)+uint32(span.Width)-1, uint32(bounds[2]))
+		if left > right {
+			continue
+		}
+		width := right - left + 1
+		clipped = append(clipped, rdpBitmapSpan{X: uint16(left), Y: span.Y, Width: uint16(width)})
+	}
+	return clipped
 }
 
 // parseRDPScrBltOrder decodes ScrBlt with cached fields, signed coordinate deltas and
@@ -501,16 +556,17 @@ func parseRDPDstBltOrder(data []byte, control byte, state *rdpPrimaryOrderState,
 // parseRDPOrdersUpdateData accepts deliberately narrow primary-order profiles:
 // DstBlt, ScrBlt, MemBlt and Mem3Blt have cached-field, delta-coordinate and clipping-bounds
 // profiles; PatBlt accepts only its bounded cached-brush/solid ROP subset. PolygonCB and EllipseCB
-// use independent, cache-backed profiles with explicit fields and per-family absolute/delta
-// coordinate state. Other
+// use independent, cache-backed profiles with explicit fields, per-family absolute/delta coordinate
+// state and the session-shared clipping rectangle. Other
 // decoded order families remain unadvertised until their negotiated profiles are implemented.
 // parseRDPPolygonCBOrder decodes the deliberately narrow cached-brush profile.
 // Every required field is present; BrushExtra is forbidden because the brush comes from
 // the negotiated cache. This avoids implicit per-order field-cache state.
 func parseRDPPolygonCBOrder(data []byte, control byte, state *rdpPrimaryOrderState, update *RDPBitmapUpdate, totalPixels *uint64, desktopWidth, desktopHeight uint16) ([]byte, error) {
 	const fieldMask = uint32(0x1bff) // x/y, ROP2, fill, colors, origin, style/index, count and delta list.
-	const allowedControl = rdpOrderStandard | rdpOrderTypeChange | rdpOrderDeltaCoordinates | rdpOrderZeroFieldByteMask
-	if state == nil || update == nil || totalPixels == nil || control&^allowedControl != 0 {
+	const allowedControl = rdpOrderStandard | rdpOrderBounds | rdpOrderTypeChange | rdpOrderDeltaCoordinates | rdpOrderZeroBoundsDeltas | rdpOrderZeroFieldByteMask
+	if state == nil || update == nil || totalPixels == nil || control&^allowedControl != 0 ||
+		(control&rdpOrderZeroBoundsDeltas != 0 && control&rdpOrderBounds == 0) {
 		return data, ErrMCSConnection
 	}
 	flags, rest, err := readRDPPrimaryFieldFlags(data, 13, control)
@@ -518,6 +574,18 @@ func parseRDPPolygonCBOrder(data []byte, control byte, state *rdpPrimaryOrderSta
 		return data, ErrMCSConnection
 	}
 	data = rest
+	var clipBounds [4]uint16
+	hasClipBounds := control&rdpOrderBounds != 0
+	if hasClipBounds && control&rdpOrderZeroBoundsDeltas == 0 {
+		state.bounds, data, err = readRDPPrimaryBounds(data, state.bounds)
+		if err != nil {
+			return data, ErrMCSConnection
+		}
+	}
+	clipBounds, hasClipBounds, clipVisible, err := resolveRDPPrimaryOrderClip(control, state, desktopWidth, desktopHeight)
+	if err != nil {
+		return data, ErrMCSConnection
+	}
 	deltaCoordinates := control&rdpOrderDeltaCoordinates != 0
 	startX, data, err := readRDPPrimaryCoord(data, state.polygonCBCoords[0], deltaCoordinates)
 	if err != nil {
@@ -564,15 +632,24 @@ func parseRDPPolygonCBOrder(data []byte, control byte, state *rdpPrimaryOrderSta
 	points := make([][2]uint16, 1, len(deltas)+1)
 	points[0] = [2]uint16{uint16(startX), uint16(startY)}
 	points = append(points, deltas...)
-	_, bounds, pixels, err := rasterizeRDPPolygon(points, fillMode, desktopWidth, desktopHeight)
-	if err != nil || len(update.Rectangles) >= maxRDPBitmapRects || pixels > maxRDPDesktopArea-*totalPixels {
+	spans, bounds, pixels, err := rasterizeRDPPolygon(points, fillMode, desktopWidth, desktopHeight)
+	if err != nil || pixels > maxRDPDesktopArea-*totalPixels {
 		return data, ErrMCSConnection
 	}
-	update.Rectangles = append(update.Rectangles, RDPBitmapRectangle{
-		X: bounds[0], Y: bounds[1], Width: bounds[2], Height: bounds[3], operation: rdpBitmapRectanglePolygon,
-		polygonPoints: points, polygonFillMode: fillMode, polygonROP2: ropField & 0x1f,
-		patternPixels: patternPixels, patternOriginX: originX, patternOriginY: originY,
-	})
+	if hasClipBounds && clipVisible {
+		clipVisible = rdpBitmapSpansIntersectBounds(spans, clipBounds)
+	}
+	if clipVisible {
+		if len(update.Rectangles) >= maxRDPBitmapRects {
+			return data, ErrMCSConnection
+		}
+		update.Rectangles = append(update.Rectangles, RDPBitmapRectangle{
+			X: bounds[0], Y: bounds[1], Width: bounds[2], Height: bounds[3], operation: rdpBitmapRectanglePolygon,
+			polygonPoints: points, polygonFillMode: fillMode, polygonROP2: ropField & 0x1f,
+			patternPixels: patternPixels, patternOriginX: originX, patternOriginY: originY,
+			clipBounds: clipBounds, hasClipBounds: hasClipBounds,
+		})
+	}
 	*totalPixels += pixels
 	state.polygonCBCoords = [2]int32{startX, startY}
 	state.polygonCBUsed = true
@@ -582,8 +659,9 @@ func parseRDPPolygonCBOrder(data []byte, control byte, state *rdpPrimaryOrderSta
 // parseRDPEllipseCBOrder decodes the same cached-color-brush profile for inclusive bounds.
 func parseRDPEllipseCBOrder(data []byte, control byte, state *rdpPrimaryOrderState, update *RDPBitmapUpdate, totalPixels *uint64, desktopWidth, desktopHeight uint16) ([]byte, error) {
 	const fieldMask = uint32(0x0fff) // Four coordinates, ROP2/fill/colors, brush origin/style/index; no BrushExtra.
-	const allowedControl = rdpOrderStandard | rdpOrderTypeChange | rdpOrderDeltaCoordinates | rdpOrderZeroFieldByteMask
-	if state == nil || update == nil || totalPixels == nil || control&^allowedControl != 0 {
+	const allowedControl = rdpOrderStandard | rdpOrderBounds | rdpOrderTypeChange | rdpOrderDeltaCoordinates | rdpOrderZeroBoundsDeltas | rdpOrderZeroFieldByteMask
+	if state == nil || update == nil || totalPixels == nil || control&^allowedControl != 0 ||
+		(control&rdpOrderZeroBoundsDeltas != 0 && control&rdpOrderBounds == 0) {
 		return data, ErrMCSConnection
 	}
 	flags, rest, err := readRDPPrimaryFieldFlags(data, 13, control)
@@ -591,6 +669,18 @@ func parseRDPEllipseCBOrder(data []byte, control byte, state *rdpPrimaryOrderSta
 		return data, ErrMCSConnection
 	}
 	data = rest
+	var clipBounds [4]uint16
+	hasClipBounds := control&rdpOrderBounds != 0
+	if hasClipBounds && control&rdpOrderZeroBoundsDeltas == 0 {
+		state.bounds, data, err = readRDPPrimaryBounds(data, state.bounds)
+		if err != nil {
+			return data, ErrMCSConnection
+		}
+	}
+	clipBounds, hasClipBounds, clipVisible, err := resolveRDPPrimaryOrderClip(control, state, desktopWidth, desktopHeight)
+	if err != nil {
+		return data, ErrMCSConnection
+	}
 	coords := state.ellipseCBCoords
 	deltaCoordinates := control&rdpOrderDeltaCoordinates != 0
 	for i := range coords {
@@ -627,14 +717,23 @@ func parseRDPEllipseCBOrder(data []byte, control byte, state *rdpPrimaryOrderSta
 	}
 	left, top := uint16(coords[0]), uint16(coords[1])
 	width, height := uint16(coords[2]-coords[0]+1), uint16(coords[3]-coords[1]+1)
-	_, bounds, pixels, err := rasterizeRDPEllipse(left, top, width, height, desktopWidth, desktopHeight)
-	if err != nil || len(update.Rectangles) >= maxRDPBitmapRects || pixels > maxRDPDesktopArea-*totalPixels {
+	spans, bounds, pixels, err := rasterizeRDPEllipse(left, top, width, height, desktopWidth, desktopHeight)
+	if err != nil || pixels > maxRDPDesktopArea-*totalPixels {
 		return data, ErrMCSConnection
 	}
-	update.Rectangles = append(update.Rectangles, RDPBitmapRectangle{
-		X: bounds[0], Y: bounds[1], Width: bounds[2], Height: bounds[3], operation: rdpBitmapRectangleEllipse,
-		ellipseROP2: ropField & 0x1f, patternPixels: patternPixels, patternOriginX: originX, patternOriginY: originY,
-	})
+	if hasClipBounds && clipVisible {
+		clipVisible = rdpBitmapSpansIntersectBounds(spans, clipBounds)
+	}
+	if clipVisible {
+		if len(update.Rectangles) >= maxRDPBitmapRects {
+			return data, ErrMCSConnection
+		}
+		update.Rectangles = append(update.Rectangles, RDPBitmapRectangle{
+			X: bounds[0], Y: bounds[1], Width: bounds[2], Height: bounds[3], operation: rdpBitmapRectangleEllipse,
+			ellipseROP2: ropField & 0x1f, patternPixels: patternPixels, patternOriginX: originX, patternOriginY: originY,
+			clipBounds: clipBounds, hasClipBounds: hasClipBounds,
+		})
+	}
 	*totalPixels += pixels
 	state.ellipseCBCoords = coords
 	state.ellipseCBUsed = true

@@ -339,6 +339,16 @@ func (f *RDPFramebuffer) apply(update RDPBitmapUpdate, timestamp time.Time, enco
 				rect.X != polygonBounds[0] || rect.Y != polygonBounds[1] || rect.Width != polygonBounds[2] || rect.Height != polygonBounds[3] {
 				return screenstream.Message{}, ErrRDPFramebuffer
 			}
+			if rect.hasClipBounds {
+				if rect.clipBounds[0] > rect.clipBounds[2] || rect.clipBounds[1] > rect.clipBounds[3] ||
+					int(rect.clipBounds[2]) >= bounds.Dx() || int(rect.clipBounds[3]) >= bounds.Dy() {
+					return screenstream.Message{}, ErrRDPFramebuffer
+				}
+				spans = clipRDPBitmapSpans(spans, rect.clipBounds)
+				if len(spans) == 0 {
+					return screenstream.Message{}, ErrRDPFramebuffer
+				}
+			}
 			polygonSpans[index] = spans
 			pixels = polygonPixels
 		}
@@ -348,6 +358,16 @@ func (f *RDPFramebuffer) apply(update RDPBitmapUpdate, timestamp time.Time, enco
 				len(rect.Pixels) != 0 || len(rect.linePoints) != 0 || len(rect.polygonPoints) != 0 || (len(rect.patternPixels) != 0 && len(rect.patternPixels) != 256) || (len(rect.patternPixels) == 0 && rect.ellipseColor[3] != 0xff) ||
 				rect.X != ellipseBounds[0] || rect.Y != ellipseBounds[1] || rect.Width != ellipseBounds[2] || rect.Height != ellipseBounds[3] {
 				return screenstream.Message{}, ErrRDPFramebuffer
+			}
+			if rect.hasClipBounds {
+				if rect.clipBounds[0] > rect.clipBounds[2] || rect.clipBounds[1] > rect.clipBounds[3] ||
+					int(rect.clipBounds[2]) >= bounds.Dx() || int(rect.clipBounds[3]) >= bounds.Dy() {
+					return screenstream.Message{}, ErrRDPFramebuffer
+				}
+				spans = clipRDPBitmapSpans(spans, rect.clipBounds)
+				if len(spans) == 0 {
+					return screenstream.Message{}, ErrRDPFramebuffer
+				}
 			}
 			ellipseSpans[index] = spans
 			pixels = ellipsePixels
