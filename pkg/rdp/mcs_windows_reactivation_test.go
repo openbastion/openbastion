@@ -17,6 +17,7 @@ package rdp
 import (
 	"context"
 	"crypto/x509"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -142,7 +143,14 @@ func TestRDPWindowsIsolation_Reactivation(t *testing.T) {
 			_ = os.WriteFile(filepath.Join(dir, fmt.Sprintf("reactivation-%d.png", i)), run.last, 0o644)
 		}
 		run.done() // the session stays on the target, disconnected
-		if werr != nil {
+		if !run.session.LogonNotified() {
+			failures = append(failures, fmt.Sprintf("connection %d: Windows did not notify the logon", i))
+		}
+		// Windows Server 2019 can close an MCS transport with a Disconnect Provider
+		// Ultimatum while leaving the user's session disconnected and resumable. The
+		// subsequent connection proves that this is not a logoff; treat this protocol
+		// end as orderly, while retaining failures for EOF, truncation and malformed PDUs.
+		if werr != nil && !errors.Is(werr, ErrSessionEnded) {
 			failures = append(failures, fmt.Sprintf("connection %d: %v", i, werr))
 		}
 		time.Sleep(5 * time.Second)
