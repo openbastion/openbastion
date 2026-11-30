@@ -20,7 +20,7 @@ Les ADR sont regroupés par domaine. Dans chaque domaine, ils sont rangés dans 
 | 6 | [Sessions : cycle de vie et contrôle](#6-sessions--cycle-de-vie-et-contrôle) | 9 |
 | 7 | [Break-glass](#7-break-glass) | 4 |
 | 8 | [Proxy SSH](#8-proxy-ssh) | 5 |
-| 9 | [Proxy écran RDP et VNC](#9-proxy-écran-rdp-et-vnc) | 15 |
+| 9 | [Proxy écran RDP et VNC](#9-proxy-écran-rdp-et-vnc) | 27 |
 | 10 | [Proxy base de données](#10-proxy-base-de-données) | 1 |
 | 11 | [Chaîne d'audit](#11-chaîne-daudit) | 11 |
 | 12 | [Lectures auditées](#12-lectures-auditées) | 5 |
@@ -179,6 +179,7 @@ Terminer la cible graphique, servir un flux acquitté, ouvrir RDP, puis l'étend
 | 24 | [ADR-0149](0149-fast-path-input-clavier-souris-rdp.md) | Le client RDP envoie les entrées clavier et souris en Fast-Path | Accepté |
 | 25 | [ADR-0150](0150-fast-path-souris-etendue-rdp.md) | La souris étendue Fast-Path RDP prend en charge les boutons latéraux | Accepté |
 | 26 | [ADR-0151](0151-souris-relative-mouserel-rdp.md) | La souris relative RDP utilise MOUSEREL sans conversion absolue | Accepté |
+| 27 | [ADR-0152](0152-clipping-des-ordres-graphiques-rdp.md) | Le clipping des ordres graphiques RDP est partagé et borné | Proposé |
 
 ### 10. Proxy base de données
 
@@ -477,3 +478,4 @@ Dans l'ordre des numéros, c'est-à-dire l'ordre où les décisions ont été pr
 | [ADR-0149](0149-fast-path-input-clavier-souris-rdp.md) | Le client RDP envoie les entrées clavier et souris en Fast-Path | Accepté | Proxy écran RDP et VNC |
 | [ADR-0150](0150-fast-path-souris-etendue-rdp.md) | La souris étendue Fast-Path RDP prend en charge les boutons latéraux | Accepté | Proxy écran RDP et VNC |
 | [ADR-0151](0151-souris-relative-mouserel-rdp.md) | La souris relative RDP utilise MOUSEREL sans conversion absolue | Accepté | Proxy écran RDP et VNC |
+| [ADR-0152](0152-clipping-des-ordres-graphiques-rdp.md) | Le clipping des ordres graphiques RDP est partagé et borné | Proposé | Proxy écran RDP et VNC |
