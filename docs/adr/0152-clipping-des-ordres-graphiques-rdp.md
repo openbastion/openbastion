@@ -1,6 +1,6 @@
 # ADR-0152 — Le clipping des ordres graphiques RDP est partagé et borné
 
-**Statut** `Proposé` · 30 novembre 2026
+**Statut** `Accepté` · 30 novembre 2026
 
 ## Contexte
 
