@@ -200,14 +200,38 @@ func TestRDPWindowsIsolation_Reconnect(t *testing.T) {
 	first.done() // the session stays on the target, disconnected
 	time.Sleep(5 * time.Second)
 
-	second, err := openReconnectSession(address, pin, name, roots, user, password)
-	if err != nil {
-		t.Fatalf("second connection: %v", err)
+	// Windows may briefly close a reconnect that arrives while TermService is still
+	// transitioning the previous transport to the disconnected state. Retry only when the
+	// attempt produced neither a logon notification nor a screen; once either is observed,
+	// a stream error is a real failure and must not be hidden by another login.
+	var second *reconnectSession
+	var reconnectErr error
+	for attempt := 1; attempt <= 3; attempt++ {
+		second, reconnectErr = openReconnectSession(address, pin, name, roots, user, password)
+		if reconnectErr == nil {
+			reconnectErr = second.watch(8*time.Second, 90*time.Second)
+			if reconnectErr == nil && len(second.sessionIDs) > 0 && second.last != nil {
+				break
+			}
+			if reconnectErr == nil {
+				reconnectErr = errors.New("no logon notification or screen")
+			}
+			if len(second.sessionIDs) > 0 || second.last != nil {
+				second.done()
+				t.Fatalf("second connection after partial reactivation: %v; session IDs %v; screen %t", reconnectErr, second.sessionIDs, second.last != nil)
+			}
+			second.done()
+			second = nil
+		}
+		logf("reconnect attempt %d/3 did not reattach the session: %v", attempt, reconnectErr)
+		if attempt < 3 {
+			time.Sleep(5 * time.Second)
+		}
+	}
+	if second == nil {
+		t.Fatalf("the disconnected Windows session did not reattach after 3 attempts: %v", reconnectErr)
 	}
 	defer second.done()
-	if err := second.watch(8*time.Second, 90*time.Second); err != nil {
-		t.Fatalf("second connection, screen: %v", err)
-	}
 	logf("second connection: logon notifications, session IDs %v; other slow-path PDUs %v", second.sessionIDs, second.others)
 	if dir := os.Getenv("RDP_WINDOWS_DUMP"); dir != "" && second.last != nil {
 		_ = os.WriteFile(filepath.Join(dir, "reconnect-after.png"), second.last, 0o644)
