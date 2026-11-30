@@ -1153,11 +1153,11 @@ func TestParseRDPOrdersUpdateRejectsUnsupportedPatBltProfiles(t *testing.T) {
 	cases := map[string][]byte{
 		"unsupported ROP":                  mcsTestPatBltOrder(0x09, true, 1, 1, 2, 2, 0xcc, [3]byte{1, 2, 3}, [3]byte{4, 5, 6}, 0),
 		"unsupported destination-only ROP": mcsTestPatBltOrder(0x09, true, 1, 1, 2, 2, 0x55, [3]byte{1, 2, 3}, [3]byte{4, 5, 6}, 0),
+		"negative coordinate":              mcsTestPatBltOrder(0x09, true, -1, 1, 2, 2, 0xf0, [3]byte{1, 2, 3}, [3]byte{4, 5, 6}, 0),
+		"outside desktop":                  mcsTestPatBltOrder(0x09, true, 7, 7, 2, 2, 0xf0, [3]byte{1, 2, 3}, [3]byte{4, 5, 6}, 0),
 		"non-solid brush":                  mcsTestPatBltOrder(0x09, true, 1, 1, 2, 2, 0xf0, [3]byte{1, 2, 3}, [3]byte{4, 5, 6}, 2),
 		"incomplete field mask":            func() []byte { out := append([]byte(nil), valid...); out[2] = 0x3f; return out }(),
 		"unexpected field mask":            func() []byte { out := append([]byte(nil), valid...); out[3] = 0x03; return out }(),
-		"negative coordinate":              mcsTestPatBltOrder(0x09, true, -1, 1, 2, 2, 0xf0, [3]byte{1, 2, 3}, [3]byte{4, 5, 6}, 0),
-		"outside desktop":                  mcsTestPatBltOrder(0x09, true, 7, 7, 2, 2, 0xf0, [3]byte{1, 2, 3}, [3]byte{4, 5, 6}, 0),
 		"zero width":                       mcsTestPatBltOrder(0x09, true, 1, 1, 0, 2, 0xf0, [3]byte{1, 2, 3}, [3]byte{4, 5, 6}, 0),
 		"truncated order":                  valid[:len(valid)-1],
 		"delta coordinates":                mcsTestPatBltOrder(0x19, true, 1, 1, 2, 2, 0xf0, [3]byte{1, 2, 3}, [3]byte{4, 5, 6}, 0),
@@ -3284,6 +3284,135 @@ func TestParseRDPPolygonCBDeltaCoordinatesRollbackOnTruncatedOrder(t *testing.T)
 	_, unchanged, err := parseRDPOrdersUpdateDataAt(mcsTestOrdersUpdateData(1, delta, 0, 0), 16, 16, 32, state)
 	if err == nil || unchanged.polygonCBCoords != state.polygonCBCoords {
 		t.Fatalf("truncated order err=%v returned cache=%v, want unchanged %v", err, unchanged.polygonCBCoords, state.polygonCBCoords)
+	}
+}
+
+func mcsTestOpaqueRectOrderWithBounds(order []byte, controlFlags byte, encodedBounds []byte) []byte {
+	out := append([]byte(nil), order...)
+	out[0] |= controlFlags
+	if len(encodedBounds) == 0 {
+		return out
+	}
+	withBounds := append([]byte(nil), out[:3]...)
+	withBounds = append(withBounds, encodedBounds...)
+	return append(withBounds, out[3:]...)
+}
+
+func TestParseRDPPrimaryOrderBoundsClipPatBltAndOpaqueRect(t *testing.T) {
+	bounds := []byte{0x0f, 2, 0, 2, 0, 3, 0, 3, 0} // inclusive [2,2]-[3,3]
+	tests := []struct {
+		name          string
+		order         []byte
+		wantOperation rdpBitmapRectangleOperation
+	}{
+		{name: "PatBlt", order: mcsTestOrderWithBounds(mcsTestPatBltOrder(0x09, true, 1, 1, 4, 4, rdpPatBltPatCopy, [3]byte{}, [3]byte{0x12, 0x34, 0x56}, 0), rdpOrderBounds, bounds), wantOperation: rdpBitmapRectangleReplace},
+		{name: "OpaqueRect", order: mcsTestOpaqueRectOrderWithBounds(mcsTestOpaqueRectOrder(0x09, true, 1, 1, 4, 4, 0x12, 0x34, 0x56), rdpOrderBounds, bounds), wantOperation: rdpBitmapRectangleReplace},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			update, state, err := parseRDPOrdersUpdateDataAt(mcsTestOrdersUpdateData(1, test.order, 0, 0), 8, 8, 32, rdpPrimaryOrderState{})
+			if err != nil || len(update.Rectangles) != 1 || state.bounds != [4]int32{2, 2, 3, 3} || !state.patBltOpaqueRectUsed {
+				t.Fatalf("update=%+v state=%+v err=%v", update, state, err)
+			}
+			rect := update.Rectangles[0]
+			if rect.X != 2 || rect.Y != 2 || rect.Width != 2 || rect.Height != 2 || rect.operation != test.wantOperation || len(rect.Pixels) != 16 {
+				t.Fatalf("clipped rectangle=%+v; want 2x2 visible region", rect)
+			}
+			for offset := 0; offset < len(rect.Pixels); offset += 4 {
+				if !equalBytes(rect.Pixels[offset:offset+4], []byte{0x12, 0x34, 0x56, 0xff}) {
+					t.Fatalf("pixel %d = %x", offset/4, rect.Pixels[offset:offset+4])
+				}
+			}
+		})
+	}
+}
+
+func TestParseRDPPrimaryOrderBoundsFullyClipPatBltAndOpaqueRect(t *testing.T) {
+	encodedBounds := []byte{0x0f, 6, 0, 6, 0, 7, 0, 7, 0} // inclusive [6,6]-[7,7]
+	tests := []struct {
+		name  string
+		order []byte
+	}{
+		{name: "PatBlt", order: mcsTestOrderWithBounds(mcsTestPatBltOrder(0x09, true, 1, 1, 3, 3, rdpPatBltPatCopy, [3]byte{}, [3]byte{1, 2, 3}, 0), rdpOrderBounds, encodedBounds)},
+		{name: "OpaqueRect", order: mcsTestOpaqueRectOrderWithBounds(mcsTestOpaqueRectOrder(0x09, true, 1, 1, 3, 3, 1, 2, 3), rdpOrderBounds, encodedBounds)},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			update, state, err := parseRDPOrdersUpdateDataAt(mcsTestOrdersUpdateData(1, test.order, 0, 0), 8, 8, 32, rdpPrimaryOrderState{})
+			if err != nil || len(update.Rectangles) != 0 || !state.patBltOpaqueRectUsed || state.bounds != [4]int32{6, 6, 7, 7} {
+				t.Fatalf("fully clipped update=%+v state=%+v err=%v", update, state, err)
+			}
+		})
+	}
+}
+
+func TestParseRDPPrimaryOrderBoundsPreserveCachedPatBltBrushPhase(t *testing.T) {
+	state := mcsTestColorBrushState(4)
+	fullOrder := mcsTestRDPPatBltCachedBrushOrder(1, 1, 4, 4, rdpPatBltPatCopy, rdpBrushFormat24BPP, 4, 3, -2)
+	clippedOrder := mcsTestOrderWithBounds(fullOrder, rdpOrderBounds, []byte{0x0f, 2, 0, 2, 0, 3, 0, 3, 0})
+	full, _, err := parseRDPOrdersUpdateDataAt(mcsTestOrdersUpdateData(1, fullOrder, 0, 0), 8, 8, 32, state)
+	if err != nil || len(full.Rectangles) != 1 {
+		t.Fatalf("full update=%+v err=%v", full, err)
+	}
+	clipped, _, err := parseRDPOrdersUpdateDataAt(mcsTestOrdersUpdateData(1, clippedOrder, 0, 0), 8, 8, 32, state)
+	if err != nil || len(clipped.Rectangles) != 1 {
+		t.Fatalf("clipped update=%+v err=%v", clipped, err)
+	}
+	fullRect, clippedRect := full.Rectangles[0], clipped.Rectangles[0]
+	if clippedRect.X != 2 || clippedRect.Y != 2 || clippedRect.Width != 2 || clippedRect.Height != 2 {
+		t.Fatalf("clipped rectangle=%+v", clippedRect)
+	}
+	for y := 0; y < 2; y++ {
+		for x := 0; x < 2; x++ {
+			fullOffset := ((y+1)*int(fullRect.Width) + x + 1) * 4
+			clippedOffset := (y*int(clippedRect.Width) + x) * 4
+			if !equalBytes(clippedRect.Pixels[clippedOffset:clippedOffset+4], fullRect.Pixels[fullOffset:fullOffset+4]) {
+				t.Fatalf("brush phase changed at (%d,%d): clipped=%x full crop=%x", x, y, clippedRect.Pixels[clippedOffset:clippedOffset+4], fullRect.Pixels[fullOffset:fullOffset+4])
+			}
+		}
+	}
+}
+
+func TestParseRDPPrimaryOrderBoundsRollbackForPatBltAndOpaqueRect(t *testing.T) {
+	initial := rdpPrimaryOrderState{orderType: rdpOrderOpaqueRect, hasOrderType: true, bounds: [4]int32{1, 1, 6, 6}}
+	tests := []struct {
+		name  string
+		order []byte
+	}{
+		{name: "OpaqueRect truncated bounds", order: mcsTestOpaqueRectOrderWithBounds(mcsTestOpaqueRectOrder(0x01, false, 1, 1, 2, 2, 1, 2, 3), rdpOrderBounds, []byte{0x0f, 2, 0})},
+		{name: "PatBlt truncated bounds", order: mcsTestOrderWithBounds(mcsTestPatBltOrder(0x09, true, 1, 1, 2, 2, rdpPatBltPatCopy, [3]byte{}, [3]byte{1, 2, 3}, 0), rdpOrderBounds, []byte{0x0f, 2, 0})},
+		{name: "OpaqueRect inverted bounds", order: mcsTestOpaqueRectOrderWithBounds(mcsTestOpaqueRectOrder(0x01, false, 1, 1, 2, 2, 1, 2, 3), rdpOrderBounds, []byte{0x0f, 4, 0, 3, 0, 2, 0, 4, 0})},
+		{name: "PatBlt inverted bounds", order: mcsTestOrderWithBounds(mcsTestPatBltOrder(0x09, true, 1, 1, 2, 2, rdpPatBltPatCopy, [3]byte{}, [3]byte{1, 2, 3}, 0), rdpOrderBounds, []byte{0x0f, 4, 0, 3, 0, 2, 0, 4, 0})},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			_, next, err := parseRDPOrdersUpdateDataAt(mcsTestOrdersUpdateData(1, test.order, 0, 0), 8, 8, 32, initial)
+			if !errors.Is(err, ErrMCSConnection) || next != initial {
+				t.Fatalf("state=%+v err=%v; want ErrMCSConnection and unchanged state %+v", next, err, initial)
+			}
+		})
+	}
+}
+
+func TestParseRDPPrimaryOrderBoundsZeroDeltasAndNoImplicitInheritance(t *testing.T) {
+	first := mcsTestOpaqueRectOrderWithBounds(mcsTestOpaqueRectOrder(0x09, true, 0, 0, 6, 6, 1, 2, 3), rdpOrderBounds, []byte{0x0f, 2, 0, 2, 0, 3, 0, 3, 0})
+	second := mcsTestOpaqueRectOrderWithBounds(mcsTestOpaqueRectOrder(0x09, true, 0, 0, 6, 6, 4, 5, 6), rdpOrderBounds|rdpOrderZeroBoundsDeltas, nil)
+	second[0] &^= rdpOrderTypeChange
+	second = append(second[:1], second[2:]...)
+	orders := append(first, second...)
+	update, state, err := parseRDPOrdersUpdateDataAt(mcsTestOrdersUpdateData(2, orders, 0, 0), 8, 8, 32, rdpPrimaryOrderState{})
+	if err != nil || len(update.Rectangles) != 2 || state.bounds != [4]int32{2, 2, 3, 3} {
+		t.Fatalf("absolute/zero bounds update=%+v state=%+v err=%v", update, state, err)
+	}
+	for _, rect := range update.Rectangles {
+		if rect.X != 2 || rect.Y != 2 || rect.Width != 2 || rect.Height != 2 {
+			t.Fatalf("zero-delta bounds not applied: %+v", rect)
+		}
+	}
+	unbounded := mcsTestOpaqueRectOrder(0x01, false, 0, 0, 6, 6, 7, 8, 9)
+	update, state, err = parseRDPOrdersUpdateDataAt(mcsTestOrdersUpdateData(1, unbounded, 0, 0), 8, 8, 32, state)
+	if err != nil || len(update.Rectangles) != 1 || update.Rectangles[0].X != 0 || update.Rectangles[0].Y != 0 || update.Rectangles[0].Width != 6 || update.Rectangles[0].Height != 6 {
+		t.Fatalf("bounds leaked into unbounded order: update=%+v state=%+v err=%v", update, state, err)
 	}
 }
 

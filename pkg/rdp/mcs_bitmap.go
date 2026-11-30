@@ -861,7 +861,12 @@ func parseRDPOrdersUpdateDataAt(data []byte, desktopWidth, desktopHeight, sessio
 			}
 			continue
 		}
-		if control&^(rdpOrderStandard|rdpOrderTypeChange) != 0 {
+		if state.orderType == rdpOrderPatBlt || state.orderType == rdpOrderOpaqueRect {
+			const clippedOrderControlFlags = rdpOrderStandard | rdpOrderTypeChange | rdpOrderBounds | rdpOrderZeroBoundsDeltas
+			if control&^clippedOrderControlFlags != 0 || (control&rdpOrderZeroBoundsDeltas != 0 && control&rdpOrderBounds == 0) {
+				return RDPBitmapUpdate{}, initialState, fmt.Errorf("primary order control flags=%#02x type=%#02x: %w", control, state.orderType, ErrMCSConnection)
+			}
+		} else if control&^(rdpOrderStandard|rdpOrderTypeChange) != 0 {
 			return RDPBitmapUpdate{}, initialState, fmt.Errorf("primary order control flags=%#02x type=%#02x: %w", control, state.orderType, ErrMCSConnection)
 		}
 		var left, top, width, height int32
@@ -882,12 +887,26 @@ func parseRDPOrdersUpdateDataAt(data []byte, desktopWidth, desktopHeight, sessio
 				return RDPBitmapUpdate{}, initialState, ErrMCSConnection
 			}
 			data = data[1:]
+			if control&rdpOrderBounds != 0 {
+				if control&rdpOrderZeroBoundsDeltas == 0 {
+					state.bounds, data, err = readRDPPrimaryBounds(data, state.bounds)
+					if err != nil {
+						return RDPBitmapUpdate{}, initialState, ErrMCSConnection
+					}
+				}
+			}
+			if len(data) < 11 {
+				return RDPBitmapUpdate{}, initialState, ErrMCSConnection
+			}
 			left = int32(int16(binary.LittleEndian.Uint16(data[0:2])))
 			top = int32(int16(binary.LittleEndian.Uint16(data[2:4])))
 			width = int32(int16(binary.LittleEndian.Uint16(data[4:6])))
 			height = int32(int16(binary.LittleEndian.Uint16(data[6:8])))
 			red, green, blue = data[8], data[9], data[10]
 			data = data[11:]
+			if width <= 0 || height <= 0 {
+				return RDPBitmapUpdate{}, initialState, ErrMCSConnection
+			}
 		case rdpOrderPolyline:
 			// Strict seven-field profile: absolute start point, supported ROP2,
 			// uncached solid brush, RGB pen color and bounded delta points.
@@ -1174,11 +1193,23 @@ func parseRDPOrdersUpdateDataAt(data []byte, desktopWidth, desktopHeight, sessio
 				return RDPBitmapUpdate{}, initialState, ErrMCSConnection
 			}
 			data = data[2:]
+			if control&rdpOrderBounds != 0 && control&rdpOrderZeroBoundsDeltas == 0 {
+				state.bounds, data, err = readRDPPrimaryBounds(data, state.bounds)
+				if err != nil {
+					return RDPBitmapUpdate{}, initialState, ErrMCSConnection
+				}
+			}
+			if len(data) < 16 {
+				return RDPBitmapUpdate{}, initialState, ErrMCSConnection
+			}
 			left = int32(int16(binary.LittleEndian.Uint16(data[0:2])))
 			top = int32(int16(binary.LittleEndian.Uint16(data[2:4])))
 			width = int32(int16(binary.LittleEndian.Uint16(data[4:6])))
 			height = int32(int16(binary.LittleEndian.Uint16(data[6:8])))
 			rop := data[8]
+			if width <= 0 || height <= 0 {
+				return RDPBitmapUpdate{}, initialState, ErrMCSConnection
+			}
 			backColor := [4]byte{data[9], data[10], data[11], 0xff}
 			brushBackColor = backColor
 			foreColor := [4]byte{data[12], data[13], data[14], 0xff}
@@ -1262,6 +1293,24 @@ func parseRDPOrdersUpdateDataAt(data []byte, desktopWidth, desktopHeight, sessio
 			rectangles = [][4]int32{{left, top, width, height}}
 		}
 		for _, bounds := range rectangles {
+			if state.orderType == rdpOrderPatBlt || state.orderType == rdpOrderOpaqueRect {
+				// ADR-0153 clips only valid in-desktop geometry. Off-desktop geometry remains
+				// outside this strict profile and is rejected before any pixel allocation.
+				if bounds[0] < 0 || bounds[1] < 0 || bounds[2] <= 0 || bounds[3] <= 0 ||
+					bounds[0]+bounds[2] > int32(desktopWidth) || bounds[1]+bounds[3] > int32(desktopHeight) {
+					return RDPBitmapUpdate{}, initialState, ErrMCSConnection
+				}
+				var orderClip *[4]int32
+				if control&rdpOrderBounds != 0 {
+					orderClip = &state.bounds
+				}
+				clippedLeft, clippedTop, clippedWidth, clippedHeight, visible := clipRDPPrimaryRectangle(
+					bounds[0], bounds[1], bounds[2], bounds[3], orderClip, desktopWidth, desktopHeight)
+				if !visible {
+					continue
+				}
+				bounds = [4]int32{clippedLeft, clippedTop, clippedWidth, clippedHeight}
+			}
 			rectSourceX, rectSourceY := sourceX, sourceY
 			if state.orderType == rdpOrderMultiScrBlt {
 				rectSourceX += bounds[0] - left
