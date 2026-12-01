@@ -477,6 +477,71 @@ func mcsTestMultiOpaqueRectOrder(controlFlags byte, typeChange bool, left, top, 
 	return append(out, deltaRects...)
 }
 
+func mcsTestMultiOpaqueRectOrderWithBounds(controlFlags byte, bounds []byte, typeChange bool, left, top, width, height int16, red, green, blue byte, count byte, deltaRects []byte) []byte {
+	order := mcsTestMultiOpaqueRectOrder(controlFlags, typeChange, left, top, width, height, red, green, blue, count, deltaRects)
+	if controlFlags&rdpOrderBounds == 0 {
+		return order
+	}
+	return append(append(append([]byte(nil), order[:4]...), bounds...), order[4:]...)
+}
+
+func TestParseRDPOrdersUpdateClipsMultiOpaqueRectAfterDeltaDecode(t *testing.T) {
+	// Bounds [2,2]-[4,4]. The first rectangle is partially visible, the
+	// second is invisible, and the third is positioned relative to the
+	// second decoded (not clipped) rectangle.
+	order := mcsTestMultiOpaqueRectOrderWithBounds(0x0d, []byte{0x0f, 2, 0, 2, 0, 4, 0, 4, 0}, true,
+		0, 0, 2, 2, 0x12, 0x34, 0x56, 3, []byte{0x05, 0x10, 1, 1, 2, 2, 4, 1, 0x7d, 3, 2})
+	got, state, err := parseRDPOrdersUpdateData(mcsTestOrdersUpdateData(1, order, 0, 0), 8, 8, rdpPrimaryOrderState{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !state.multiOpaqueRectUsed || len(got.Rectangles) != 2 {
+		t.Fatalf("clipped MultiOpaqueRect = %+v, state=%+v", got, state)
+	}
+	want := [][4]uint16{{2, 2, 1, 1}, {2, 4, 2, 1}}
+	for i, rect := range got.Rectangles {
+		if actual := [4]uint16{rect.X, rect.Y, rect.Width, rect.Height}; actual != want[i] {
+			t.Fatalf("rectangle %d = %v, want %v", i, actual, want[i])
+		}
+	}
+}
+
+func TestParseRDPOrdersUpdateMultiOpaqueRectDoesNotInheritBounds(t *testing.T) {
+	initial := rdpPrimaryOrderState{bounds: [4]int32{2, 2, 4, 4}}
+	order := mcsTestMultiOpaqueRectOrder(0x09, true, 0, 0, 2, 2, 1, 2, 3, 1, []byte{0x00, 1, 1, 2, 2})
+	got, _, err := parseRDPOrdersUpdateData(mcsTestOrdersUpdateData(1, order, 0, 0), 8, 8, initial)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Rectangles) != 1 || got.Rectangles[0].X != 1 || got.Rectangles[0].Y != 1 ||
+		got.Rectangles[0].Width != 2 || got.Rectangles[0].Height != 2 {
+		t.Fatalf("MultiOpaqueRect inherited bounds without TS_BOUNDS: %+v", got.Rectangles)
+	}
+}
+
+func TestParseRDPOrdersUpdateMultiOpaqueRectZeroBoundsDeltasAndRollback(t *testing.T) {
+	initial := rdpPrimaryOrderState{bounds: [4]int32{2, 2, 4, 4}}
+	zeroBounds := mcsTestMultiOpaqueRectOrder(0x2d, true, 0, 0, 2, 2, 1, 2, 3, 1, []byte{0x00, 1, 1, 2, 2})
+	got, state, err := parseRDPOrdersUpdateData(mcsTestOrdersUpdateData(1, zeroBounds, 0, 0), 8, 8, initial)
+	if err != nil || len(got.Rectangles) != 1 || got.Rectangles[0].X != 2 || got.Rectangles[0].Y != 2 {
+		t.Fatalf("zero bounds delta result=%+v state=%+v err=%v", got, state, err)
+	}
+	inverted := mcsTestMultiOpaqueRectOrderWithBounds(0x0d, []byte{0x0f, 5, 0, 2, 0, 4, 0, 4, 0}, true,
+		0, 0, 2, 2, 1, 2, 3, 1, []byte{0x00, 1, 1, 2, 2})
+	if _, gotState, err := parseRDPOrdersUpdateData(mcsTestOrdersUpdateData(1, inverted, 0, 0), 8, 8, initial); !errors.Is(err, ErrMCSConnection) || gotState != initial {
+		t.Fatalf("inverted bounds state=%+v err=%v, want rollback to %+v", gotState, err, initial)
+	}
+	zeroWithoutBounds := mcsTestMultiOpaqueRectOrder(0x29, true, 0, 0, 2, 2, 1, 2, 3, 1, []byte{0x00, 1, 1, 2, 2})
+	if _, gotState, err := parseRDPOrdersUpdateData(mcsTestOrdersUpdateData(1, zeroWithoutBounds, 0, 0), 8, 8, initial); !errors.Is(err, ErrMCSConnection) || gotState != initial {
+		t.Fatalf("zero bounds without TS_BOUNDS state=%+v err=%v, want rollback to %+v", gotState, err, initial)
+	}
+	truncated := mcsTestMultiOpaqueRectOrderWithBounds(0x0d, []byte{0x0f, 2, 0}, true,
+		0, 0, 2, 2, 1, 2, 3, 1, []byte{0x00, 1, 1, 2, 2})
+	if _, gotState, err := parseRDPOrdersUpdateData(mcsTestOrdersUpdateData(1, truncated, 0, 0), 8, 8, initial); !errors.Is(err, ErrMCSConnection) || gotState != initial {
+		t.Fatalf("truncated bounds state=%+v err=%v, want rollback to %+v", gotState, err, initial)
+	}
+}
+
 func TestParseRDPOrdersUpdateRejectsMalformedMultiOpaqueRect(t *testing.T) {
 	valid := mcsTestMultiOpaqueRectOrder(0x09, true, 0, 0, 2, 2, 1, 2, 3, 1, []byte{0x00, 1, 1, 1, 1})
 	cases := map[string][]byte{

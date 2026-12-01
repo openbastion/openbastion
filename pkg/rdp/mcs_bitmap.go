@@ -866,6 +866,12 @@ func parseRDPOrdersUpdateDataAt(data []byte, desktopWidth, desktopHeight, sessio
 			if control&^clippedOrderControlFlags != 0 || (control&rdpOrderZeroBoundsDeltas != 0 && control&rdpOrderBounds == 0) {
 				return RDPBitmapUpdate{}, initialState, fmt.Errorf("primary order control flags=%#02x type=%#02x: %w", control, state.orderType, ErrMCSConnection)
 			}
+		} else if state.orderType == rdpOrderMultiOpaqueRect {
+			const multiOpaqueRectControlFlags = rdpOrderStandard | rdpOrderTypeChange | rdpOrderBounds | rdpOrderZeroBoundsDeltas
+			if control&^multiOpaqueRectControlFlags != 0 ||
+				(control&rdpOrderZeroBoundsDeltas != 0 && control&rdpOrderBounds == 0) {
+				return RDPBitmapUpdate{}, initialState, fmt.Errorf("MultiOpaqueRect control flags=%#02x: %w", control, ErrMCSConnection)
+			}
 		} else if control&^(rdpOrderStandard|rdpOrderTypeChange) != 0 {
 			return RDPBitmapUpdate{}, initialState, fmt.Errorf("primary order control flags=%#02x type=%#02x: %w", control, state.orderType, ErrMCSConnection)
 		}
@@ -1128,10 +1134,19 @@ func parseRDPOrdersUpdateDataAt(data []byte, desktopWidth, desktopHeight, sessio
 		case rdpOrderMultiOpaqueRect:
 			// Strict full-field profile: four coordinates, RGB color, count,
 			// and a bounded two-byte-length DELTA_RECTS_FIELD.
-			if len(data) < 16 || binary.LittleEndian.Uint16(data[:2]) != 0x01ff {
+			if len(data) < 2 || binary.LittleEndian.Uint16(data[:2]) != 0x01ff {
 				return RDPBitmapUpdate{}, initialState, ErrMCSConnection
 			}
 			data = data[2:]
+			if control&rdpOrderBounds != 0 && control&rdpOrderZeroBoundsDeltas == 0 {
+				state.bounds, data, err = readRDPPrimaryBounds(data, state.bounds)
+				if err != nil {
+					return RDPBitmapUpdate{}, initialState, ErrMCSConnection
+				}
+			}
+			if len(data) < 14 {
+				return RDPBitmapUpdate{}, initialState, ErrMCSConnection
+			}
 			left = int32(int16(binary.LittleEndian.Uint16(data[0:2])))
 			top = int32(int16(binary.LittleEndian.Uint16(data[2:4])))
 			width = int32(int16(binary.LittleEndian.Uint16(data[4:6])))
@@ -1293,6 +1308,20 @@ func parseRDPOrdersUpdateDataAt(data []byte, desktopWidth, desktopHeight, sessio
 			rectangles = [][4]int32{{left, top, width, height}}
 		}
 		for _, bounds := range rectangles {
+			if state.orderType == rdpOrderMultiOpaqueRect {
+				// DELTA_RECTS has already been fully decoded against the preceding
+				// un-clipped rectangle. Intersect only now, preserving that delta base.
+				var orderClip *[4]int32
+				if control&rdpOrderBounds != 0 {
+					orderClip = &state.bounds
+				}
+				clippedLeft, clippedTop, clippedWidth, clippedHeight, visible := clipRDPPrimaryRectangle(
+					bounds[0], bounds[1], bounds[2], bounds[3], orderClip, desktopWidth, desktopHeight)
+				if !visible {
+					continue
+				}
+				bounds = [4]int32{clippedLeft, clippedTop, clippedWidth, clippedHeight}
+			}
 			if state.orderType == rdpOrderPatBlt || state.orderType == rdpOrderOpaqueRect {
 				// ADR-0153 clips only valid in-desktop geometry. Off-desktop geometry remains
 				// outside this strict profile and is rejected before any pixel allocation.
