@@ -484,3 +484,4 @@ Dans l'ordre des numéros, c'est-à-dire l'ordre où les décisions ont été pr
 | [ADR-0153](0153-clipping-patblt-opaquerect-rdp.md) | PatBlt et OpaqueRect respectent les bornes de clipping RDP | Accepté | Proxy écran RDP et VNC |
 
 | [ADR-0154](0154-clipping-multiopaquerect-rdp.md) | MultiOpaqueRect respecte les bornes de clipping RDP | Accepté | Proxy écran RDP et VNC |
+| [ADR-0155](0155-clipping-multipatblt-rdp.md) | MultiPatBlt respecte les bornes de clipping RDP | Accepté | Proxy écran RDP et VNC |
