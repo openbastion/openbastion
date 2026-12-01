@@ -1,6 +1,6 @@
 # ADR-0154 — MultiOpaqueRect respecte les bornes de clipping RDP
 
-**Statut** `Proposé` · 1 décembre 2026 · à accepter explicitement avant implémentation
+**Statut** `Accepté` · 1 décembre 2026
 
 ## Contexte
 
