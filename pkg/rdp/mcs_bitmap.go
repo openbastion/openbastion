@@ -1134,7 +1134,7 @@ func parseRDPOrdersUpdateDataAt(data []byte, desktopWidth, desktopHeight, sessio
 		case rdpOrderMultiOpaqueRect:
 			// Strict full-field profile: four coordinates, RGB color, count,
 			// and a bounded two-byte-length DELTA_RECTS_FIELD.
-			if len(data) < 16 || binary.LittleEndian.Uint16(data[:2]) != 0x01ff {
+			if len(data) < 2 || binary.LittleEndian.Uint16(data[:2]) != 0x01ff {
 				return RDPBitmapUpdate{}, initialState, ErrMCSConnection
 			}
 			data = data[2:]
@@ -1143,6 +1143,9 @@ func parseRDPOrdersUpdateDataAt(data []byte, desktopWidth, desktopHeight, sessio
 				if err != nil {
 					return RDPBitmapUpdate{}, initialState, ErrMCSConnection
 				}
+			}
+			if len(data) < 14 {
+				return RDPBitmapUpdate{}, initialState, ErrMCSConnection
 			}
 			left = int32(int16(binary.LittleEndian.Uint16(data[0:2])))
 			top = int32(int16(binary.LittleEndian.Uint16(data[2:4])))
