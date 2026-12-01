@@ -48,7 +48,7 @@ Les champs et rectangles proviennent du serveur distant. Le nombre d'éléments,
 ## Références
 
 - [MS-RDPEGDI — Primary Drawing Orders](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-rdpegdi/23f766d4-8343-4e6b-8281-071ddccc0272)
-- [MS-RDPEGDI — MultiPatBlt](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-rdpegdi/3b4e2a8b-3a5f-4b1f-8b5a-8f5d6b7d7a8a)
+- [MS-RDPEGDI — MultiPatBlt](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-rdpegdi/86b9a664-7bc3-4e65-89e3-64b8a5f72e0c)
 - [MS-RDPBCGR — Order Capability Set](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-rdpbcgr/9f409c29-480c-4751-9665-510b8ffff294)
 - [ADR-0152 — Clipping des ordres graphiques RDP](0152-clipping-des-ordres-graphiques-rdp.md)
 - [ADR-0153 — Clipping PatBlt/OpaqueRect](0153-clipping-patblt-opaquerect-rdp.md)
