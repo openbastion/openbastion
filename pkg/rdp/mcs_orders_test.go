@@ -381,6 +381,128 @@ func mcsTestMultiPatBltOrder(controlFlags byte, typeChange bool, left, top, widt
 	return append(out, deltaRects...)
 }
 
+func mcsTestMultiPatBltOrderWithBounds(controlFlags byte, bounds []byte, typeChange bool, left, top, width, height int16, rop byte, back, fore [3]byte, count byte, deltaRects []byte) []byte {
+	order := mcsTestMultiPatBltOrder(controlFlags, typeChange, left, top, width, height, rop, back, fore, count, deltaRects)
+	if controlFlags&rdpOrderBounds == 0 {
+		return order
+	}
+	return append(append(append([]byte(nil), order[:4]...), bounds...), order[4:]...)
+}
+
+func TestParseRDPOrdersUpdateClipsMultiPatBltAfterDeltaDecode(t *testing.T) {
+	// The second rectangle is outside the clip. The third rectangle's origin
+	// is relative to that original, unclipped second rectangle.
+	order := mcsTestMultiPatBltOrderWithBounds(0x0d, []byte{0x0f, 2, 0, 2, 0, 4, 0, 4, 0}, true,
+		0, 0, 2, 2, rdpPatBltPatCopy, [3]byte{0xaa, 0xbb, 0xcc}, [3]byte{0x12, 0x34, 0x56},
+		3, []byte{0x05, 0x10, 1, 1, 2, 2, 4, 1, 0x7d, 3, 2})
+	got, state, err := parseRDPOrdersUpdateData(mcsTestOrdersUpdateData(1, order, 0, 0), 8, 8, rdpPrimaryOrderState{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !state.multiPatBltUsed || len(got.Rectangles) != 2 || state.bounds != [4]int32{2, 2, 4, 4} {
+		t.Fatalf("clipped MultiPatBlt = %+v, state=%+v", got, state)
+	}
+	want := [][4]uint16{{2, 2, 1, 1}, {2, 4, 2, 1}}
+	for i, rect := range got.Rectangles {
+		if actual := [4]uint16{rect.X, rect.Y, rect.Width, rect.Height}; actual != want[i] {
+			t.Fatalf("rectangle %d = %v, want %v", i, actual, want[i])
+		}
+		if rect.operation != rdpBitmapRectangleReplace || len(rect.Pixels) != int(rect.Width)*int(rect.Height)*4 {
+			t.Fatalf("rectangle %d operation/pixels = %+v", i, rect)
+		}
+		for offset := 0; offset < len(rect.Pixels); offset += 4 {
+			if !bytes.Equal(rect.Pixels[offset:offset+4], []byte{0x12, 0x34, 0x56, 0xff}) {
+				t.Fatalf("rectangle %d pixel = %x", i, rect.Pixels[offset:offset+4])
+			}
+		}
+	}
+}
+
+func TestParseRDPOrdersUpdateMultiPatBltBoundsZeroAndNoInheritance(t *testing.T) {
+	initial := rdpPrimaryOrderState{bounds: [4]int32{2, 2, 4, 4}}
+	zeroBounds := mcsTestMultiPatBltOrder(0x2d, true, 0, 0, 2, 2, rdpPatBltPatCopy,
+		[3]byte{}, [3]byte{1, 2, 3}, 1, []byte{0x00, 1, 1, 2, 2})
+	got, state, err := parseRDPOrdersUpdateData(mcsTestOrdersUpdateData(1, zeroBounds, 0, 0), 8, 8, initial)
+	if err != nil || len(got.Rectangles) != 1 || got.Rectangles[0].X != 2 || got.Rectangles[0].Y != 2 || state.bounds != initial.bounds {
+		t.Fatalf("zero bounds result=%+v state=%+v err=%v", got, state, err)
+	}
+
+	withoutBounds := mcsTestMultiPatBltOrder(0x09, true, 0, 0, 2, 2, rdpPatBltPatCopy,
+		[3]byte{}, [3]byte{1, 2, 3}, 1, []byte{0x00, 1, 1, 2, 2})
+	got, state, err = parseRDPOrdersUpdateData(mcsTestOrdersUpdateData(1, withoutBounds, 0, 0), 8, 8, initial)
+	if err != nil || len(got.Rectangles) != 1 || got.Rectangles[0].X != 1 || got.Rectangles[0].Y != 1 || state.bounds != initial.bounds {
+		t.Fatalf("MultiPatBlt inherited bounds: result=%+v state=%+v err=%v", got, state, err)
+	}
+}
+
+func TestParseRDPOrdersUpdateMultiPatBltDeltaBounds(t *testing.T) {
+	initial := rdpPrimaryOrderState{bounds: [4]int32{2, 2, 4, 4}}
+	order := mcsTestMultiPatBltOrderWithBounds(0x0d, []byte{0xf0, 1, 1, 1, 1}, true,
+		0, 0, 2, 2, rdpPatBltPatCopy, [3]byte{}, [3]byte{0x11, 0x22, 0x33},
+		1, []byte{0x00, 1, 1, 4, 4})
+	got, state, err := parseRDPOrdersUpdateData(mcsTestOrdersUpdateData(1, order, 0, 0), 8, 8, initial)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state.bounds != [4]int32{3, 3, 5, 5} || len(got.Rectangles) != 1 {
+		t.Fatalf("delta bounds result=%+v state=%+v", got, state)
+	}
+	if rect := got.Rectangles[0]; [4]uint16{rect.X, rect.Y, rect.Width, rect.Height} != [4]uint16{3, 3, 2, 2} {
+		t.Fatalf("clipped rectangle = %+v, want 2x2 at 3,3", rect)
+	}
+}
+
+func TestParseRDPOrdersUpdateMultiPatBltClipsBeforeRasterAllocation(t *testing.T) {
+	// A large rectangle intersects the desktop in one pixel. Only that pixel
+	// may be materialized; the encoded rectangle remains fully budgeted input.
+	order := mcsTestMultiPatBltOrder(0x09, true, 0, 0, 1, 1, rdpPatBltPatCopy,
+		[3]byte{}, [3]byte{0x11, 0x22, 0x33}, 1, []byte{0x00, 7, 7, 0xbf, 0xff, 0xbf, 0xff})
+	got, _, err := parseRDPOrdersUpdateData(mcsTestOrdersUpdateData(1, order, 0, 0), 8, 8, rdpPrimaryOrderState{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Rectangles) != 1 {
+		t.Fatalf("visible rectangles = %+v, want one", got.Rectangles)
+	}
+	rect := got.Rectangles[0]
+	if [4]uint16{rect.X, rect.Y, rect.Width, rect.Height} != [4]uint16{7, 7, 1, 1} || len(rect.Pixels) != 4 {
+		t.Fatalf("clipped large rectangle = %+v, want 1x1 at 7,7", rect)
+	}
+}
+
+func TestParseRDPOrdersUpdateMultiPatBltBoundsRollbackAndInvisibleNoop(t *testing.T) {
+	initial := rdpPrimaryOrderState{bounds: [4]int32{1, 1, 6, 6}}
+	validBounds := []byte{0x0f, 1, 0, 1, 0, 6, 0, 6, 0}
+	validBoundedOrder := mcsTestMultiPatBltOrderWithBounds(0x0d, validBounds, true,
+		0, 0, 2, 2, rdpPatBltPatCopy, [3]byte{}, [3]byte{1, 2, 3}, 1, []byte{0x00, 1, 1, 2, 2})
+	truncatedFields := append([]byte(nil), validBoundedOrder[:4+len(validBounds)+18]...)
+	truncatedDeltaList := append([]byte(nil), validBoundedOrder[:len(validBoundedOrder)-1]...)
+	invalidOrders := map[string][]byte{
+		"inverted bounds": mcsTestMultiPatBltOrderWithBounds(0x0d, []byte{0x0f, 5, 0, 2, 0, 4, 0, 4, 0}, true,
+			0, 0, 2, 2, rdpPatBltPatCopy, [3]byte{}, [3]byte{1, 2, 3}, 1, []byte{0x00, 1, 1, 2, 2}),
+		"truncated bounds": mcsTestMultiPatBltOrderWithBounds(0x0d, []byte{0x0f, 2, 0}, true,
+			0, 0, 2, 2, rdpPatBltPatCopy, [3]byte{}, [3]byte{1, 2, 3}, 1, []byte{0x00, 1, 1, 2, 2}),
+		"truncated fixed fields after bounds": truncatedFields,
+		"truncated delta list after bounds":   truncatedDeltaList,
+		"zero bounds without bounds flag": mcsTestMultiPatBltOrder(0x29, true, 0, 0, 2, 2, rdpPatBltPatCopy,
+			[3]byte{}, [3]byte{1, 2, 3}, 1, []byte{0x00, 1, 1, 2, 2}),
+	}
+	for name, order := range invalidOrders {
+		t.Run(name, func(t *testing.T) {
+			if _, state, err := parseRDPOrdersUpdateData(mcsTestOrdersUpdateData(1, order, 0, 0), 8, 8, initial); !errors.Is(err, ErrMCSConnection) || state != initial {
+				t.Fatalf("state=%+v err=%v, want rollback to %+v", state, err, initial)
+			}
+		})
+	}
+
+	invisible := mcsTestMultiPatBltOrder(0x09, true, 0, 0, 1, 1, rdpPatBltPatCopy,
+		[3]byte{}, [3]byte{1, 2, 3}, 1, []byte{0x00, 10, 10, 1, 1})
+	got, state, err := parseRDPOrdersUpdateData(mcsTestOrdersUpdateData(1, invisible, 0, 0), 8, 8, initial)
+	if err != nil || len(got.Rectangles) != 0 || !state.multiPatBltUsed {
+		t.Fatalf("invisible MultiPatBlt result=%+v state=%+v err=%v", got, state, err)
+	}
+}
+
 func TestParseRDPOrdersUpdateMapsMultiPatBltRasterOperations(t *testing.T) {
 	cases := []struct {
 		name          string
@@ -1372,6 +1494,7 @@ func FuzzParseRDPOrdersUpdate(f *testing.F) {
 	f.Add(mcsTestOrdersUpdateData(1, mcsTestMultiDstBltOrder(0x09, true, 0, 0, 1, 1, rdpDstBltBlackness, 1, []byte{0x00, 1, 0, 1, 1}), 0, 0))
 	f.Add(mcsTestOrdersUpdateData(1, mcsTestMultiOpaqueRectOrder(0x09, true, 0, 0, 1, 1, 0x11, 0x22, 0x33, 1, []byte{0x00, 1, 0, 1, 1}), 0, 0))
 	f.Add(mcsTestOrdersUpdateData(1, mcsTestMultiPatBltOrder(0x09, true, 0, 0, 1, 1, rdpPatBltPatCopy, [3]byte{}, [3]byte{0x11, 0x22, 0x33}, 1, []byte{0x00, 1, 0, 1, 1}), 0, 0))
+	f.Add(mcsTestOrdersUpdateData(1, mcsTestMultiPatBltOrderWithBounds(0x0d, []byte{0x0f, 1, 0, 1, 0, 6, 0, 6, 0}, true, 0, 0, 1, 1, rdpPatBltPatCopy, [3]byte{}, [3]byte{0x11, 0x22, 0x33}, 1, []byte{0x00, 1, 1, 1, 1}), 0, 0))
 	f.Add(mcsTestOrdersUpdateData(1, mcsTestMultiScrBltOrder(0x09, true, 0, 0, 1, 1, rdpScrBltSrcCopy, 0, 0, 1, []byte{0x00, 1, 0, 1, 1}), 0, 0))
 	f.Add(mcsTestOrdersUpdateData(1, mcsTestLineToOrder(0x09, true, 0, 0, 3, 2, 0x11, 0x22, 0x33), 0, 0))
 	lineToNot := mcsTestLineToOrder(0x09, true, 1, 1, 5, 3, 0x11, 0x22, 0x33)
