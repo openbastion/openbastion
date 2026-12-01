@@ -1,6 +1,6 @@
 # ADR-0156 — MultiScrBlt respecte les bornes de clipping RDP
 
-**Statut** `Proposé` · 1 décembre 2026
+**Statut** `Accepté` · 1 décembre 2026
 
 ## Contexte
 
@@ -12,7 +12,7 @@ Le clipping ne peut donc pas se limiter à rogner la destination : il doit conse
 
 Les champs et coordonnées proviennent du serveur distant. Les listes, calculs de coordonnées, régions source/destination et allocations temporaires doivent rester strictement bornés. Cette décision étend le contrat de clipping à `MultiScrBlt` sans activer son index de négociation ni élargir les opérations prises en charge.
 
-## Décision proposée
+## Décision
 
 1. Étendre uniquement le traitement de `MultiScrBlt` pour accepter `TS_BOUNDS` et `TS_ZERO_BOUNDS_DELTAS`, uniquement lorsque le profil `MultiScrBlt` correspondant est effectivement négocié et activé. Ne modifier aucun index, octet de capacité, profondeur de couleur ou condition d'annonce. Un profil non négocié reste indisponible.
 2. Réutiliser exclusivement `rdpPrimaryOrderState.bounds` et `readRDPPrimaryBounds`, avec les règles communes : rectangle inclusif, bords absolus ou deltas signés, delta prioritaire si les indicateurs absolu et delta sont présents simultanément, et `TS_ZERO_BOUNDS_DELTAS` sans octets de bornes supplémentaires. Refuser `TS_ZERO_BOUNDS_DELTAS` sans `TS_BOUNDS`.

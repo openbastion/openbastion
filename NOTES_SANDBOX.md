@@ -5700,9 +5700,9 @@ Validation de l'incrément 65 :
 - **Limites** : le profil `MultiPatBlt` reste strict et limité à 32 bpp, au masque complet de champs déjà accepté et à la brosse solide déjà supportée. Aucun nouveau ROP, motif, brush cache ou champ optionnel n'est ajouté. Aucun test Windows n'est lancé localement sur LT209227 ; l'interopérabilité Windows Server 2019/2022 reste une porte CI obligatoire de la PR.
 - **Outillage** : `buf` v1.75.0 et les plugins Go Protobuf v1.36.4 / gRPC v1.5.1 ont été installés via `make proto-tools` dans l'environnement utilisateur, sans changement de dépendance du dépôt. Le script `scripts/check-architecture-deps.sh` n'existe pas dans ce checkout et n'a donc pas été exécuté.
 
-## 2026-12-01 — ADR-0156 proposé : clipping de MultiScrBlt
+## 2026-12-01 — ADR-0156 accepté : clipping de MultiScrBlt
 
 - Après intégration de l'ADR-0155 et de son implémentation dans la PR #350, le prochain incrément RDP proposé est le clipping `TS_BOUNDS` / `TS_ZERO_BOUNDS_DELTAS` de `MultiScrBlt`.
 - Le contrat proposé préserve la reconstruction cumulative des `DELTA_RECTS`, la correspondance source/destination pixel à pixel, les copies avec recouvrement, l'ordre des entrées et l'atomicité du framebuffer.
 - Il impose de clipper conjointement destination et source afin de ne jamais lire ni écrire hors du bureau, et de borner les tampons temporaires à la surface visible.
-- ADR-0156 est proposé ; aucune implémentation ni activation de négociation n'est autorisée avant acceptation explicite.
+- ADR-0156 accepté explicitement le 01/12/2026 ; l’implémentation peut commencer. Le profil de négociation reste inchangé et non annoncé.
