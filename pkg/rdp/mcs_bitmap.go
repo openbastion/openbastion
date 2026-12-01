@@ -872,6 +872,11 @@ func parseRDPOrdersUpdateDataAt(data []byte, desktopWidth, desktopHeight, sessio
 				(control&rdpOrderZeroBoundsDeltas != 0 && control&rdpOrderBounds == 0) {
 				return RDPBitmapUpdate{}, initialState, fmt.Errorf("MultiOpaqueRect control flags=%#02x: %w", control, ErrMCSConnection)
 			}
+		} else if state.orderType == rdpOrderMultiPatBlt {
+			const multiPatBltControlFlags = rdpOrderStandard | rdpOrderTypeChange | rdpOrderBounds | rdpOrderZeroBoundsDeltas
+			if control&^multiPatBltControlFlags != 0 || (control&rdpOrderZeroBoundsDeltas != 0 && control&rdpOrderBounds == 0) {
+				return RDPBitmapUpdate{}, initialState, fmt.Errorf("MultiPatBlt control flags=%#02x: %w", control, ErrMCSConnection)
+			}
 		} else if control&^(rdpOrderStandard|rdpOrderTypeChange) != 0 {
 			return RDPBitmapUpdate{}, initialState, fmt.Errorf("primary order control flags=%#02x type=%#02x: %w", control, state.orderType, ErrMCSConnection)
 		}
@@ -1092,6 +1097,17 @@ func parseRDPOrdersUpdateDataAt(data []byte, desktopWidth, desktopHeight, sessio
 				return RDPBitmapUpdate{}, initialState, ErrMCSConnection
 			}
 			data = data[2:]
+			if control&rdpOrderBounds != 0 && control&rdpOrderZeroBoundsDeltas == 0 {
+				state.bounds, data, err = readRDPPrimaryBounds(data, state.bounds)
+				if err != nil {
+					return RDPBitmapUpdate{}, initialState, ErrMCSConnection
+				}
+			}
+			// The initial size check includes the field flags but bounds are
+			// variable length; re-check the complete fixed field block after them.
+			if len(data) < 27 {
+				return RDPBitmapUpdate{}, initialState, ErrMCSConnection
+			}
 			left = int32(int16(binary.LittleEndian.Uint16(data[0:2])))
 			top = int32(int16(binary.LittleEndian.Uint16(data[2:4])))
 			width = int32(int16(binary.LittleEndian.Uint16(data[4:6])))
@@ -1308,7 +1324,7 @@ func parseRDPOrdersUpdateDataAt(data []byte, desktopWidth, desktopHeight, sessio
 			rectangles = [][4]int32{{left, top, width, height}}
 		}
 		for _, bounds := range rectangles {
-			if state.orderType == rdpOrderMultiOpaqueRect {
+			if state.orderType == rdpOrderMultiOpaqueRect || state.orderType == rdpOrderMultiPatBlt {
 				// DELTA_RECTS has already been fully decoded against the preceding
 				// un-clipped rectangle. Intersect only now, preserving that delta base.
 				var orderClip *[4]int32
