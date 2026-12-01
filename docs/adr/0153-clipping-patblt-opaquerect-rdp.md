@@ -1,6 +1,6 @@
 # ADR-0153 — PatBlt et OpaqueRect respectent les bornes de clipping RDP
 
-**Statut** `Proposé` · 30 novembre 2026 · à accepter explicitement avant implémentation
+**Statut** `Accepté` · 30 novembre 2026
 
 ## Contexte
 
@@ -10,7 +10,7 @@ Cette différence laisse deux consommateurs courants du profil graphique sans le
 
 Le parseur reçoit des données distantes. Les bornes, dimensions, intersections et allocations doivent donc rester validées, transactionnelles et plafonnées. Le profil de négociation ne doit pas être élargi par cette décision.
 
-## Décision proposée
+## Décision
 
 1. Étendre uniquement les profils PatBlt et OpaqueRect déjà négociés sous l'index 1 pour accepter `TS_BOUNDS` et `TS_ZERO_BOUNDS_DELTAS`. Ne changer ni l'index, ni le profil 32 bpp, ni les champs PatBlt/OpaqueRect, ni les ROP ou styles de brosse annoncés.
 2. Réutiliser exclusivement `rdpPrimaryOrderState.bounds` et `readRDPPrimaryBounds`. Un ordre avec `TS_BOUNDS` met à jour les bords encodés ; `TS_ZERO_BOUNDS_DELTAS` réutilise le dernier rectangle sans lire d'octet de bornes. Le drapeau zéro sans `TS_BOUNDS` est refusé. Un ordre sans `TS_BOUNDS` n'hérite pas du clipping précédent.
