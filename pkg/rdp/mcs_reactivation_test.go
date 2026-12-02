@@ -179,6 +179,24 @@ func TestReadBitmapUpdateReactivates(t *testing.T) {
 	}
 }
 
+func TestReadBitmapUpdateEndsWhenWindowsDisconnectsDuringReactivation(t *testing.T) {
+	// Windows Server 2019 can send a Disconnect Provider Ultimatum after Deactivate All
+	// while keeping the user's session resumable. It is an orderly session end, not a
+	// malformed or missing Demand Active; the next connection may resume the session.
+	ultimatum := []byte{3, 0, 0, 9, 2, 0xf0, 0x80, 0x21, 0x80}
+	session, _ := reactivationSession(t, func(conn net.Conn) error {
+		stream := append(mcsTestServerShare(testDeactivateAll(reactivationOldShare)), ultimatum...)
+		if err := writeFull(conn, stream); err != nil {
+			return err
+		}
+		_, _ = conn.Read(make([]byte, 64))
+		return nil
+	})
+	if _, err := session.ReadBitmapUpdate(context.Background(), 2*time.Second); !errors.Is(err, ErrSessionEnded) {
+		t.Fatalf("Disconnect Provider Ultimatum during reactivation: %v, want ErrSessionEnded", err)
+	}
+}
+
 // What a server cannot make the client do: reactivate another share, skip the Demand Active, keep
 // the old share past it, or reactivate without end. Each ends the session.
 func TestReadBitmapUpdateRefusesReactivation(t *testing.T) {

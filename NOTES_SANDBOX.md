@@ -5700,6 +5700,15 @@ Validation de l'incrément 65 :
 - **Limites** : le profil `MultiPatBlt` reste strict et limité à 32 bpp, au masque complet de champs déjà accepté et à la brosse solide déjà supportée. Aucun nouveau ROP, motif, brush cache ou champ optionnel n'est ajouté. Aucun test Windows n'est lancé localement sur LT209227 ; l'interopérabilité Windows Server 2019/2022 reste une porte CI obligatoire de la PR.
 - **Outillage** : `buf` v1.75.0 et les plugins Go Protobuf v1.36.4 / gRPC v1.5.1 ont été installés via `make proto-tools` dans l'environnement utilisateur, sans changement de dépendance du dépôt. Le script `scripts/check-architecture-deps.sh` n'existe pas dans ce checkout et n'a donc pas été exécuté.
 
+
+## 2026-12-01 — Implémentation ADR-0156 en cours : MultiScrBlt
+
+- Ajout de `TS_BOUNDS` / `TS_ZERO_BOUNDS_DELTAS` au profil strict `MultiScrBlt`, sans modifier l'index de négociation 17 ni l'annonce de capacité. `TS_ZERO_BOUNDS_DELTAS` sans `TS_BOUNDS` est refusé ; un ordre sans `TS_BOUNDS` n'hérite pas des bornes mémorisées.
+- Décodage dédié de `DELTA_RECTS` conservant les coordonnées cumulatives d'origine, y compris les destinations négatives/hors bureau nécessaires au clipping. Les autres ordres continuent d'utiliser le décodeur strict inchangé.
+- Clipping coordonné destination/source en arithmétique signée 64 bits : intersection avec les bornes explicites et le bureau, translation commune à gauche/haut si la source est négative, réduction commune à droite/bas si elle dépasse le bureau. Les entrées invisibles sont des no-op ; les entrées suivantes restent relatives à la géométrie cumulative non clippée.
+- Tests ajoutés : clipping source gauche/droite/haut/bas, bornes absolues et delta, `TS_ZERO_BOUNDS_DELTAS`, absence d'héritage, rollback sur bornes inversées, rectangles delta après clipping, ordre et no-op entièrement invisible ; seed de fuzz avec bornes.
+- Validation locale : `PATH=/home/eldorplus/go/bin:$PATH GOTOOLCHAIN=go1.27.3 make build vet test proto-lint` : PASS ; `PATH=/home/eldorplus/go/bin:$PATH GOTOOLCHAIN=go1.27.3 make test GOFLAGS=-race` : PASS (159,66 s) ; `go test ./pkg/rdp -count=1` : PASS ; `go test -race ./pkg/rdp -count=1` : PASS ; `go vet ./pkg/rdp` : PASS ; tests ciblés MultiScrBlt/PrimaryBounds : PASS ; `FuzzParseRDPOrdersUpdate` : PASS (45 222 exécutions en 5 s, 4 nouveaux cas intéressants, 371 au total) ; `gofmt` et `git diff --check` : PASS. Aucun test Windows n'est exécuté localement sur LT209227 ; les preuves Windows Server 2019/2022 restent requises en CI.
+
 ## 2026-12-01 — ADR-0156 accepté : clipping de MultiScrBlt
 
 - Après intégration de l'ADR-0155 et de son implémentation dans la PR #350, le prochain incrément RDP proposé est le clipping `TS_BOUNDS` / `TS_ZERO_BOUNDS_DELTAS` de `MultiScrBlt`.

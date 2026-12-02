@@ -312,19 +312,123 @@ func mcsTestMultiScrBltOrder(controlFlags byte, typeChange bool, left, top, widt
 	return append(out, deltaRects...)
 }
 
+func mcsTestMultiScrBltOrderWithBounds(controlFlags byte, bounds []byte, typeChange bool, left, top, width, height int16,
+	rop byte, sourceX, sourceY int16, count byte, deltaRects []byte) []byte {
+	order := mcsTestMultiScrBltOrder(controlFlags, typeChange, left, top, width, height, rop, sourceX, sourceY, count, deltaRects)
+	if controlFlags&rdpOrderBounds == 0 || len(bounds) == 0 {
+		return order
+	}
+	return append(append(append([]byte(nil), order[:4]...), bounds...), order[4:]...)
+}
+
+func TestParseRDPOrdersUpdateClipsMultiScrBltSourceAndDestination(t *testing.T) {
+	tests := []struct {
+		name                                         string
+		sourceX, sourceY                             int16
+		orderLeft, orderTop, orderWidth, orderHeight int16
+		clip                                         []byte
+		want                                         [6]uint16 // destination x,y,w,h, source x,y
+	}{
+		{name: "source right", sourceX: 7, orderLeft: 1, orderTop: 1, orderWidth: 2, orderHeight: 2, want: [6]uint16{1, 1, 1, 2, 7, 0}},
+		{name: "source left", sourceX: -1, orderLeft: 1, orderTop: 1, orderWidth: 2, orderHeight: 2, want: [6]uint16{2, 1, 1, 2, 0, 0}},
+		{name: "source bottom", sourceY: 7, orderLeft: 1, orderTop: 1, orderWidth: 2, orderHeight: 2, want: [6]uint16{1, 1, 2, 1, 0, 7}},
+		{name: "source top", sourceY: -1, orderLeft: 1, orderTop: 1, orderWidth: 2, orderHeight: 2, want: [6]uint16{1, 2, 2, 1, 0, 0}},
+		{name: "destination and explicit bounds", sourceX: 0, orderLeft: 1, orderTop: 1, orderWidth: 2, orderHeight: 2,
+			clip: []byte{0x0f, 2, 0, 2, 0, 2, 0, 2, 0}, want: [6]uint16{2, 2, 1, 1, 1, 1}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			order := mcsTestMultiScrBltOrderWithBounds(0x09|boolByte(len(test.clip) != 0)*rdpOrderBounds, test.clip, true,
+				test.orderLeft, test.orderTop, test.orderWidth, test.orderHeight, rdpScrBltSrcCopy,
+				test.sourceX, test.sourceY, 1, []byte{0x00, 1, 1, 2, 2})
+			update, state, err := parseRDPOrdersUpdateData(mcsTestOrdersUpdateData(1, order, 0, 0), 8, 8, rdpPrimaryOrderState{})
+			if err != nil || len(update.Rectangles) != 1 {
+				t.Fatalf("update=%+v state=%+v err=%v", update, state, err)
+			}
+			rect := update.Rectangles[0]
+			got := [6]uint16{rect.X, rect.Y, rect.Width, rect.Height, rect.sourceX, rect.sourceY}
+			if got != test.want {
+				t.Fatalf("clipped rectangle=%v, want %v", got, test.want)
+			}
+		})
+	}
+}
+
+func boolByte(value bool) byte {
+	if value {
+		return 1
+	}
+	return 0
+}
+
+func TestParseRDPOrdersUpdateMultiScrBltPreservesOriginalDeltaCoordinates(t *testing.T) {
+	// First destination starts at -1 and is clipped to x=0. The next
+	// rectangle's +3 delta must still be relative to the original x=-1.
+	deltaRects := []byte{0x07, 0x7f, 1, 2, 2, 3}
+	order := mcsTestMultiScrBltOrder(0x09, true, 1, 1, 2, 2, rdpScrBltSrcCopy, 2, 0, 2, deltaRects)
+	update, state, err := parseRDPOrdersUpdateData(mcsTestOrdersUpdateData(1, order, 0, 0), 8, 8, rdpPrimaryOrderState{})
+	if err != nil || len(update.Rectangles) != 2 || !state.multiScrBltUsed {
+		t.Fatalf("update=%+v state=%+v err=%v", update, state, err)
+	}
+	want := [][6]uint16{{0, 1, 1, 2, 1, 0}, {2, 1, 2, 2, 3, 0}}
+	for i, rect := range update.Rectangles {
+		got := [6]uint16{rect.X, rect.Y, rect.Width, rect.Height, rect.sourceX, rect.sourceY}
+		if got != want[i] {
+			t.Fatalf("rectangle %d = %v, want %v", i, got, want[i])
+		}
+	}
+}
+
+func TestParseRDPOrdersUpdateMultiScrBltFullyClippedIsNoOp(t *testing.T) {
+	order := mcsTestMultiScrBltOrder(0x09, true, 1, 1, 2, 2, rdpScrBltSrcCopy, 0, 0, 1, []byte{0x00, 0x76, 1, 2, 2})
+	update, state, err := parseRDPOrdersUpdateData(mcsTestOrdersUpdateData(1, order, 0, 0), 8, 8, rdpPrimaryOrderState{})
+	if err != nil || len(update.Rectangles) != 0 || !state.multiScrBltUsed {
+		t.Fatalf("fully clipped MultiScrBlt update=%+v state=%+v err=%v", update, state, err)
+	}
+}
+
+func TestParseRDPOrdersUpdateMultiScrBltBoundsZeroDeltasAndRollback(t *testing.T) {
+	initial := rdpPrimaryOrderState{bounds: [4]int32{2, 2, 4, 4}}
+	zero := mcsTestMultiScrBltOrder(0x2d, true, 1, 1, 2, 2, rdpScrBltSrcCopy, 0, 0, 1, []byte{0x00, 1, 1, 2, 2})
+	update, state, err := parseRDPOrdersUpdateData(mcsTestOrdersUpdateData(1, zero, 0, 0), 8, 8, initial)
+	if err != nil || len(update.Rectangles) != 1 || update.Rectangles[0].X != 2 || update.Rectangles[0].Y != 2 || state.bounds != initial.bounds {
+		t.Fatalf("zero bounds update=%+v state=%+v err=%v", update, state, err)
+	}
+	deltaBounds := mcsTestMultiScrBltOrderWithBounds(0x0d, []byte{0xf0, 1, 1, 1, 1}, true,
+		2, 2, 2, 2, rdpScrBltSrcCopy, 0, 0, 1, []byte{0x00, 2, 2, 2, 2})
+	update, state, err = parseRDPOrdersUpdateData(mcsTestOrdersUpdateData(1, deltaBounds, 0, 0), 8, 8, initial)
+	if err != nil || len(update.Rectangles) != 1 || state.bounds != [4]int32{3, 3, 5, 5} ||
+		[4]uint16{update.Rectangles[0].X, update.Rectangles[0].Y, update.Rectangles[0].Width, update.Rectangles[0].Height} != [4]uint16{3, 3, 1, 1} ||
+		[2]uint16{update.Rectangles[0].sourceX, update.Rectangles[0].sourceY} != [2]uint16{1, 1} {
+		t.Fatalf("delta bounds update=%+v state=%+v err=%v", update, state, err)
+	}
+	withoutBounds := mcsTestMultiScrBltOrder(0x09, true, 1, 1, 2, 2, rdpScrBltSrcCopy, 0, 0, 1, []byte{0x00, 1, 1, 2, 2})
+	update, state, err = parseRDPOrdersUpdateData(mcsTestOrdersUpdateData(1, withoutBounds, 0, 0), 8, 8, initial)
+	if err != nil || len(update.Rectangles) != 1 || update.Rectangles[0].X != 1 || state.bounds != initial.bounds {
+		t.Fatalf("bounds inherited without TS_BOUNDS: update=%+v state=%+v err=%v", update, state, err)
+	}
+	bad := mcsTestMultiScrBltOrderWithBounds(0x0d, []byte{0x0f, 5, 0, 2, 0, 4, 0, 4, 0}, true,
+		1, 1, 2, 2, rdpScrBltSrcCopy, 0, 0, 1, []byte{0x00, 1, 1, 2, 2})
+	if _, gotState, err := parseRDPOrdersUpdateData(mcsTestOrdersUpdateData(1, bad, 0, 0), 8, 8, initial); !errors.Is(err, ErrMCSConnection) || gotState != initial {
+		t.Fatalf("inverted bounds state=%+v err=%v; want rollback to %+v", gotState, err, initial)
+	}
+	invalidZero := mcsTestMultiScrBltOrder(0x29, true, 1, 1, 2, 2, rdpScrBltSrcCopy, 0, 0, 1, []byte{0x00, 1, 1, 2, 2})
+	if _, gotState, err := parseRDPOrdersUpdateData(mcsTestOrdersUpdateData(1, invalidZero, 0, 0), 8, 8, initial); !errors.Is(err, ErrMCSConnection) || gotState != initial {
+		t.Fatalf("zero bounds without TS_BOUNDS state=%+v err=%v", gotState, err)
+	}
+}
+
 func TestParseRDPOrdersUpdateRejectsMalformedMultiScrBlt(t *testing.T) {
 	valid := mcsTestMultiScrBltOrder(0x09, true, 1, 1, 2, 2, rdpScrBltSrcCopy, 0, 0, 1, []byte{0x00, 1, 1, 2, 2})
 	cases := map[string][]byte{
-		"wrong field mask":                   func() []byte { out := append([]byte(nil), valid...); out[2] = 0xfe; return out }(),
-		"unsupported ROP":                    mcsTestMultiScrBltOrder(0x09, true, 1, 1, 2, 2, 0x00, 0, 0, 1, []byte{0x00, 1, 1, 2, 2}),
-		"zero rectangles":                    mcsTestMultiScrBltOrder(0x09, true, 1, 1, 2, 2, rdpScrBltSrcCopy, 0, 0, 0, nil),
-		"too many rectangles":                mcsTestMultiScrBltOrder(0x09, true, 0, 0, 1, 1, rdpScrBltSrcCopy, 0, 0, 46, mcsTestMultiDstBltDeltaRects(46)),
-		"truncated delta list":               valid[:len(valid)-1],
-		"trailing bytes":                     append(append([]byte(nil), valid...), 0),
-		"delta coordinates":                  mcsTestMultiScrBltOrder(0x19, true, 1, 1, 2, 2, rdpScrBltSrcCopy, 0, 0, 1, []byte{0x00, 1, 1, 2, 2}),
-		"source outside desktop":             mcsTestMultiScrBltOrder(0x09, true, 1, 1, 2, 2, rdpScrBltSrcCopy, 7, 0, 1, []byte{0x00, 1, 1, 2, 2}),
-		"negative source origin":             mcsTestMultiScrBltOrder(0x09, true, 1, 1, 2, 2, rdpScrBltSrcCopy, -1, 0, 1, []byte{0x00, 1, 1, 1, 1}),
-		"destination anchor outside desktop": mcsTestMultiScrBltOrder(0x09, true, 7, 1, 2, 2, rdpScrBltSrcCopy, 7, 0, 1, []byte{0x00, 1, 1, 1, 1}),
+		"wrong field mask":     func() []byte { out := append([]byte(nil), valid...); out[2] = 0xfe; return out }(),
+		"unsupported ROP":      mcsTestMultiScrBltOrder(0x09, true, 1, 1, 2, 2, 0x00, 0, 0, 1, []byte{0x00, 1, 1, 2, 2}),
+		"zero rectangles":      mcsTestMultiScrBltOrder(0x09, true, 1, 1, 2, 2, rdpScrBltSrcCopy, 0, 0, 0, nil),
+		"too many rectangles":  mcsTestMultiScrBltOrder(0x09, true, 0, 0, 1, 1, rdpScrBltSrcCopy, 0, 0, 46, mcsTestMultiDstBltDeltaRects(46)),
+		"truncated delta list": valid[:len(valid)-1],
+		"trailing bytes":       append(append([]byte(nil), valid...), 0),
+		"delta coordinates":    mcsTestMultiScrBltOrder(0x19, true, 1, 1, 2, 2, rdpScrBltSrcCopy, 0, 0, 1, []byte{0x00, 1, 1, 2, 2}),
+		"zero width":           mcsTestMultiScrBltOrder(0x09, true, 1, 1, 0, 2, rdpScrBltSrcCopy, 0, 0, 1, []byte{0x00, 1, 1, 2, 2}),
 	}
 	for name, order := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -1496,6 +1600,7 @@ func FuzzParseRDPOrdersUpdate(f *testing.F) {
 	f.Add(mcsTestOrdersUpdateData(1, mcsTestMultiPatBltOrder(0x09, true, 0, 0, 1, 1, rdpPatBltPatCopy, [3]byte{}, [3]byte{0x11, 0x22, 0x33}, 1, []byte{0x00, 1, 0, 1, 1}), 0, 0))
 	f.Add(mcsTestOrdersUpdateData(1, mcsTestMultiPatBltOrderWithBounds(0x0d, []byte{0x0f, 1, 0, 1, 0, 6, 0, 6, 0}, true, 0, 0, 1, 1, rdpPatBltPatCopy, [3]byte{}, [3]byte{0x11, 0x22, 0x33}, 1, []byte{0x00, 1, 1, 1, 1}), 0, 0))
 	f.Add(mcsTestOrdersUpdateData(1, mcsTestMultiScrBltOrder(0x09, true, 0, 0, 1, 1, rdpScrBltSrcCopy, 0, 0, 1, []byte{0x00, 1, 0, 1, 1}), 0, 0))
+	f.Add(mcsTestOrdersUpdateData(1, mcsTestMultiScrBltOrderWithBounds(0x0d, []byte{0x0f, 1, 0, 1, 0, 6, 0, 6, 0}, true, 0, 0, 1, 1, rdpScrBltSrcCopy, 0, 0, 1, []byte{0x00, 1, 1, 1, 1}), 0, 0))
 	f.Add(mcsTestOrdersUpdateData(1, mcsTestLineToOrder(0x09, true, 0, 0, 3, 2, 0x11, 0x22, 0x33), 0, 0))
 	lineToNot := mcsTestLineToOrder(0x09, true, 1, 1, 5, 3, 0x11, 0x22, 0x33)
 	lineToNot[17] = rdpROP2Not

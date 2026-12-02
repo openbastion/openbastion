@@ -877,6 +877,11 @@ func parseRDPOrdersUpdateDataAt(data []byte, desktopWidth, desktopHeight, sessio
 			if control&^multiPatBltControlFlags != 0 || (control&rdpOrderZeroBoundsDeltas != 0 && control&rdpOrderBounds == 0) {
 				return RDPBitmapUpdate{}, initialState, fmt.Errorf("MultiPatBlt control flags=%#02x: %w", control, ErrMCSConnection)
 			}
+		} else if state.orderType == rdpOrderMultiScrBlt {
+			const multiScrBltControlFlags = rdpOrderStandard | rdpOrderTypeChange | rdpOrderBounds | rdpOrderZeroBoundsDeltas
+			if control&^multiScrBltControlFlags != 0 || (control&rdpOrderZeroBoundsDeltas != 0 && control&rdpOrderBounds == 0) {
+				return RDPBitmapUpdate{}, initialState, fmt.Errorf("MultiScrBlt control flags=%#02x: %w", control, ErrMCSConnection)
+			}
 		} else if control&^(rdpOrderStandard|rdpOrderTypeChange) != 0 {
 			return RDPBitmapUpdate{}, initialState, fmt.Errorf("primary order control flags=%#02x type=%#02x: %w", control, state.orderType, ErrMCSConnection)
 		}
@@ -1061,18 +1066,29 @@ func parseRDPOrdersUpdateDataAt(data []byte, desktopWidth, desktopHeight, sessio
 			lineColor = [4]byte{data[16], data[17], data[18], 0xff}
 			data = data[19:]
 		case rdpOrderMultiScrBlt:
-			// Strict full-field profile: destination anchor, SRCCOPY source
-			// anchor, count and a bounded delta-rectangle list.
-			if len(data) < 18 || binary.LittleEndian.Uint16(data[:2]) != 0x01ff {
+			// Strict full-field SRCCOPY profile. Bounds are decoded after the
+			// field flags, exactly as for the other clipped primary orders.
+			if control&rdpOrderZeroBoundsDeltas != 0 && control&rdpOrderBounds == 0 {
+				return RDPBitmapUpdate{}, initialState, ErrMCSConnection
+			}
+			if len(data) < 2 || binary.LittleEndian.Uint16(data[:2]) != 0x01ff {
 				return RDPBitmapUpdate{}, initialState, ErrMCSConnection
 			}
 			data = data[2:]
+			if control&rdpOrderBounds != 0 && control&rdpOrderZeroBoundsDeltas == 0 {
+				state.bounds, data, err = readRDPPrimaryBounds(data, state.bounds)
+				if err != nil {
+					return RDPBitmapUpdate{}, initialState, ErrMCSConnection
+				}
+			}
+			if len(data) < 16 {
+				return RDPBitmapUpdate{}, initialState, ErrMCSConnection
+			}
 			left = int32(int16(binary.LittleEndian.Uint16(data[0:2])))
 			top = int32(int16(binary.LittleEndian.Uint16(data[2:4])))
 			width = int32(int16(binary.LittleEndian.Uint16(data[4:6])))
 			height = int32(int16(binary.LittleEndian.Uint16(data[6:8])))
-			if data[8] != rdpScrBltSrcCopy || left < 0 || top < 0 || width <= 0 || height <= 0 ||
-				left+width > int32(desktopWidth) || top+height > int32(desktopHeight) {
+			if data[8] != rdpScrBltSrcCopy || width <= 0 || height <= 0 {
 				return RDPBitmapUpdate{}, initialState, ErrMCSConnection
 			}
 			sourceX = int32(int16(binary.LittleEndian.Uint16(data[9:11])))
@@ -1083,7 +1099,7 @@ func parseRDPOrdersUpdateDataAt(data []byte, desktopWidth, desktopHeight, sessio
 				encodedLength > maxRDPMultiDstBltBytes || encodedLength > len(data)-16 {
 				return RDPBitmapUpdate{}, initialState, ErrMCSConnection
 			}
-			decodedRects, decodeErr := decodeRDPMultiDstBltRectangles(data[16:16+encodedLength], deltaEntries)
+			decodedRects, decodeErr := decodeRDPMultiScrBltRectangles(data[16:16+encodedLength], deltaEntries)
 			if decodeErr != nil {
 				return RDPBitmapUpdate{}, initialState, ErrMCSConnection
 			}
@@ -1358,8 +1374,16 @@ func parseRDPOrdersUpdateDataAt(data []byte, desktopWidth, desktopHeight, sessio
 			}
 			rectSourceX, rectSourceY := sourceX, sourceY
 			if state.orderType == rdpOrderMultiScrBlt {
-				rectSourceX += bounds[0] - left
-				rectSourceY += bounds[1] - top
+				var orderClip *[4]int32
+				if control&rdpOrderBounds != 0 {
+					orderClip = &state.bounds
+				}
+				clipped, visible := clipRDPMultiScrBltRectangle(bounds, left, top, sourceX, sourceY, orderClip, desktopWidth, desktopHeight)
+				if !visible {
+					continue
+				}
+				bounds = [4]int32{clipped[0], clipped[1], clipped[2], clipped[3]}
+				rectSourceX, rectSourceY = clipped[4], clipped[5]
 			}
 			if err := appendRDPPrimaryRectangle(&result, &totalPixels, bounds[0], bounds[1], bounds[2], bounds[3],
 				desktopWidth, desktopHeight, operation, red, green, blue, rectSourceX, rectSourceY); err != nil {
@@ -1666,6 +1690,14 @@ func allZeroBytes(data []byte) bool {
 }
 
 func decodeRDPMultiDstBltRectangles(encoded []byte, count int) ([][4]int32, error) {
+	return decodeRDPMultiDeltaRectangles(encoded, count, false)
+}
+
+func decodeRDPMultiScrBltRectangles(encoded []byte, count int) ([][4]int32, error) {
+	return decodeRDPMultiDeltaRectangles(encoded, count, true)
+}
+
+func decodeRDPMultiDeltaRectangles(encoded []byte, count int, allowOffDesktop bool) ([][4]int32, error) {
 	if count < 1 || count > maxRDPMultiDstBltRects {
 		return nil, ErrMCSConnection
 	}
@@ -1703,7 +1735,7 @@ func decodeRDPMultiDstBltRectangles(encoded []byte, count int) ([][4]int32, erro
 				current[component] = delta
 			}
 		}
-		if current[0] < 0 || current[1] < 0 || current[2] <= 0 || current[3] <= 0 {
+		if (!allowOffDesktop && (current[0] < 0 || current[1] < 0)) || current[2] <= 0 || current[3] <= 0 {
 			return nil, ErrMCSConnection
 		}
 		rectangles = append(rectangles, current)
@@ -1713,6 +1745,59 @@ func decodeRDPMultiDstBltRectangles(encoded []byte, count int) ([][4]int32, erro
 		return nil, ErrMCSConnection
 	}
 	return rectangles, nil
+}
+
+// clipRDPMultiScrBltRectangle clips a MultiScrBlt destination against the order bounds
+// and desktop, then clips the corresponding source window. All geometry is calculated
+// in signed 64-bit coordinates so off-desktop deltas cannot wrap before intersection.
+// The returned tuple is destination left, top, width, height, source X and source Y.
+func clipRDPMultiScrBltRectangle(destination [4]int32, anchorX, anchorY, sourceX, sourceY int32,
+	orderBounds *[4]int32, desktopWidth, desktopHeight uint16) ([6]int32, bool) {
+	var clipped [6]int32
+	left, top := int64(destination[0]), int64(destination[1])
+	width, height := int64(destination[2]), int64(destination[3])
+	if width <= 0 || height <= 0 || desktopWidth == 0 || desktopHeight == 0 {
+		return clipped, false
+	}
+	right, bottom := left+width, top+height
+	left, top = max(left, int64(0)), max(top, int64(0))
+	right, bottom = min(right, int64(desktopWidth)), min(bottom, int64(desktopHeight))
+	if orderBounds != nil {
+		left, top = max(left, int64(orderBounds[0])), max(top, int64(orderBounds[1]))
+		right, bottom = min(right, int64(orderBounds[2])+1), min(bottom, int64(orderBounds[3])+1)
+	}
+	if left >= right || top >= bottom {
+		return clipped, false
+	}
+	srcLeft := int64(sourceX) + (left - int64(anchorX))
+	srcTop := int64(sourceY) + (top - int64(anchorY))
+	// Source clipping at the left/top shifts both windows by the same amount.
+	if srcLeft < 0 {
+		shift := -srcLeft
+		left += shift
+		srcLeft = 0
+	}
+	if srcTop < 0 {
+		shift := -srcTop
+		top += shift
+		srcTop = 0
+	}
+	if left >= right || top >= bottom || srcLeft >= int64(desktopWidth) || srcTop >= int64(desktopHeight) {
+		return clipped, false
+	}
+	right = min(right, left+int64(desktopWidth)-srcLeft)
+	bottom = min(bottom, top+int64(desktopHeight)-srcTop)
+	if left >= right || top >= bottom {
+		return clipped, false
+	}
+	values := [6]int64{left, top, right - left, bottom - top, srcLeft, srcTop}
+	for i, value := range values {
+		if value < 0 || value > math.MaxInt32 {
+			return clipped, false
+		}
+		clipped[i] = int32(value)
+	}
+	return clipped, true
 }
 
 // readRDPPackedSignedDelta decodes the signed 7-bit or 15-bit integer used by
