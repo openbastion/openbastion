@@ -5715,3 +5715,21 @@ Validation de l'incrément 65 :
 - Le contrat proposé préserve la reconstruction cumulative des `DELTA_RECTS`, la correspondance source/destination pixel à pixel, les copies avec recouvrement, l'ordre des entrées et l'atomicité du framebuffer.
 - Il impose de clipper conjointement destination et source afin de ne jamais lire ni écrire hors du bureau, et de borner les tampons temporaires à la surface visible.
 - ADR-0156 accepté explicitement le 01/12/2026 ; l’implémentation peut commencer. Le profil de négociation reste inchangé et non annoncé.
+
+
+## 2026-12-02 — ADR-0156 : implémentation MultiScrBlt intégrée (PR #352)
+
+- **Décision** : ADR-0156 est implémenté et intégré dans `main` par la PR #352 (`8ef4b5444d836bfe43d243267056f6ebe970e94a`). Le profil MultiScrBlt conserve son index 17 non annoncé et son unique ROP SRCCOPY.
+- **Clipping** : `TS_BOUNDS` / `TS_ZERO_BOUNDS_DELTAS`, reconstruction cumulative non clippée des `DELTA_RECTS`, clipping conjoint source/destination et conservation de la correspondance pixel à pixel. Les coupes gauche/haut translatent source et destination ensemble ; les coupes droite/bas réduisent les deux dimensions. L'ordre des rectangles et les copies avec recouvrement sont préservés.
+- **Atomicité et bornes** : validation complète avant rendu, rollback de l'état protocolaire et absence d'écriture partielle sur erreur. Les rectangles invisibles restent dans le budget de décodage ; les tampons sont bornés par la surface visible. Aucun héritage des bornes sans indicateurs explicites.
+- **Correction CI** : le premier job Windows Server 2019 échouait dans le banc Docker FreeRDP (installation APT), sans échec du proxy. Après relance du job, le build FreeRDP et l'ensemble des étapes ont réussi. Un défaut distinct de réactivation après Deactivate All a été corrigé : le DPU reçu pendant la réactivation est désormais reconnu comme fin de session et non comme échange MCS/GCC malformé.
+- **Validation locale** : `go test ./pkg/rdp -count=1`, `go test -race ./pkg/rdp -count=1`, `gofmt` et `git diff --check` : PASS. Le test ciblé Windows Server 2019 `TestRDPWindowsIsolation_Reactivation` passe en CI ; aucun test Windows exécuté sur LT209227.
+- **CI GitHub** : Fuzz run `46860780627` PASS ; CI run `46860780597` PASS ; Windows RDP run `46860780599` PASS après rerun, y compris Windows Server 2019 16 bpp/session none et les profils Windows Server 2022.
+- **Nettoyage** : branche distante et locale `feat/rdp-multiscrblt-clipping` supprimées ; worktree dédié retiré.
+
+
+## 2026-12-02 — ADR-0157 accepté
+
+- ADR-0157 « MultiDstBlt respecte les bornes de clipping RDP » est accepté explicitement le 02/12/2026.
+- L'implémentation peut commencer en conservant l'index de négociation 15 non annoncé, les trois ROP destination-only existants, les limites de 45 rectangles / 395 octets, la reconstruction cumulative non clippée des `DELTA_RECTS`, le clipping sur bornes explicites puis bureau, et l'atomicité du framebuffer / état protocolaire.
+- Les tests doivent couvrir les intersections partielles et vides, les rectangles invisibles dans la chaîne delta, les trois ROP, l'absence d'écriture partielle et le rollback. Tests Windows uniquement en CI.

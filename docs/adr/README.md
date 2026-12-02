@@ -182,6 +182,9 @@ Terminer la cible graphique, servir un flux acquitté, ouvrir RDP, puis l'étend
 | 27 | [ADR-0152](0152-clipping-des-ordres-graphiques-rdp.md) | Le clipping des ordres graphiques RDP est partagé et borné | Accepté |
 | 28 | [ADR-0153](0153-clipping-patblt-opaquerect-rdp.md) | PatBlt et OpaqueRect respectent les bornes de clipping RDP | Accepté |
 | 29 | [ADR-0154](0154-clipping-multiopaquerect-rdp.md) | MultiOpaqueRect respecte les bornes de clipping RDP | Accepté |
+| 30 | [ADR-0155](0155-clipping-multipatblt-rdp.md) | MultiPatBlt respecte les bornes de clipping RDP | Accepté |
+| 31 | [ADR-0156](0156-clipping-multiscrblt-rdp.md) | MultiScrBlt respecte les bornes de clipping RDP | Accepté |
+| 32 | [ADR-0157](0157-clipping-multidstblt-rdp.md) | MultiDstBlt respecte les bornes de clipping RDP | Accepté |
 
 ### 10. Proxy base de données
 
@@ -485,3 +488,5 @@ Dans l'ordre des numéros, c'est-à-dire l'ordre où les décisions ont été pr
 
 | [ADR-0154](0154-clipping-multiopaquerect-rdp.md) | MultiOpaqueRect respecte les bornes de clipping RDP | Accepté | Proxy écran RDP et VNC |
 | [ADR-0155](0155-clipping-multipatblt-rdp.md) | MultiPatBlt respecte les bornes de clipping RDP | Accepté | Proxy écran RDP et VNC |
+| [ADR-0156](0156-clipping-multiscrblt-rdp.md) | MultiScrBlt respecte les bornes de clipping RDP | Accepté | Proxy écran RDP et VNC |
+| [ADR-0157](0157-clipping-multidstblt-rdp.md) | MultiDstBlt respecte les bornes de clipping RDP | Accepté | Proxy écran RDP et VNC |
