@@ -5708,3 +5708,10 @@ Validation de l'incrément 65 :
 - Clipping coordonné destination/source en arithmétique signée 64 bits : intersection avec les bornes explicites et le bureau, translation commune à gauche/haut si la source est négative, réduction commune à droite/bas si elle dépasse le bureau. Les entrées invisibles sont des no-op ; les entrées suivantes restent relatives à la géométrie cumulative non clippée.
 - Tests ajoutés : clipping source gauche/droite/haut/bas, bornes absolues et delta, `TS_ZERO_BOUNDS_DELTAS`, absence d'héritage, rollback sur bornes inversées, rectangles delta après clipping, ordre et no-op entièrement invisible ; seed de fuzz avec bornes.
 - Validation locale : `PATH=/home/eldorplus/go/bin:$PATH GOTOOLCHAIN=go1.27.3 make build vet test proto-lint` : PASS ; `PATH=/home/eldorplus/go/bin:$PATH GOTOOLCHAIN=go1.27.3 make test GOFLAGS=-race` : PASS (159,66 s) ; `go test ./pkg/rdp -count=1` : PASS ; `go test -race ./pkg/rdp -count=1` : PASS ; `go vet ./pkg/rdp` : PASS ; tests ciblés MultiScrBlt/PrimaryBounds : PASS ; `FuzzParseRDPOrdersUpdate` : PASS (45 222 exécutions en 5 s, 4 nouveaux cas intéressants, 371 au total) ; `gofmt` et `git diff --check` : PASS. Aucun test Windows n'est exécuté localement sur LT209227 ; les preuves Windows Server 2019/2022 restent requises en CI.
+
+## 2026-12-01 — ADR-0156 accepté : clipping de MultiScrBlt
+
+- Après intégration de l'ADR-0155 et de son implémentation dans la PR #350, le prochain incrément RDP proposé est le clipping `TS_BOUNDS` / `TS_ZERO_BOUNDS_DELTAS` de `MultiScrBlt`.
+- Le contrat proposé préserve la reconstruction cumulative des `DELTA_RECTS`, la correspondance source/destination pixel à pixel, les copies avec recouvrement, l'ordre des entrées et l'atomicité du framebuffer.
+- Il impose de clipper conjointement destination et source afin de ne jamais lire ni écrire hors du bureau, et de borner les tampons temporaires à la surface visible.
+- ADR-0156 accepté explicitement le 01/12/2026 ; l’implémentation peut commencer. Le profil de négociation reste inchangé et non annoncé.
