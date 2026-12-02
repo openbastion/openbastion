@@ -1,6 +1,6 @@
 # ADR-0158 — PolygonSC et EllipseSC respectent les bornes de clipping RDP
 
-**Statut** `Proposé` · 2 décembre 2026
+**Statut** `Accepté` · 2 décembre 2026
 
 ## Contexte
 
