@@ -5726,3 +5726,10 @@ Validation de l'incrément 65 :
 - **Validation locale** : `go test ./pkg/rdp -count=1`, `go test -race ./pkg/rdp -count=1`, `gofmt` et `git diff --check` : PASS. Le test ciblé Windows Server 2019 `TestRDPWindowsIsolation_Reactivation` passe en CI ; aucun test Windows exécuté sur LT209227.
 - **CI GitHub** : Fuzz run `46860780627` PASS ; CI run `46860780597` PASS ; Windows RDP run `46860780599` PASS après rerun, y compris Windows Server 2019 16 bpp/session none et les profils Windows Server 2022.
 - **Nettoyage** : branche distante et locale `feat/rdp-multiscrblt-clipping` supprimées ; worktree dédié retiré.
+
+
+## 2026-12-02 — ADR-0157 accepté
+
+- ADR-0157 « MultiDstBlt respecte les bornes de clipping RDP » est accepté explicitement le 02/12/2026.
+- L'implémentation peut commencer en conservant l'index de négociation 15 non annoncé, les trois ROP destination-only existants, les limites de 45 rectangles / 395 octets, la reconstruction cumulative non clippée des `DELTA_RECTS`, le clipping sur bornes explicites puis bureau, et l'atomicité du framebuffer / état protocolaire.
+- Les tests doivent couvrir les intersections partielles et vides, les rectangles invisibles dans la chaîne delta, les trois ROP, l'absence d'écriture partielle et le rollback. Tests Windows uniquement en CI.
