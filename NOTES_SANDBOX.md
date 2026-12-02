@@ -5733,3 +5733,14 @@ Validation de l'incrément 65 :
 - ADR-0157 « MultiDstBlt respecte les bornes de clipping RDP » est accepté explicitement le 02/12/2026.
 - L'implémentation peut commencer en conservant l'index de négociation 15 non annoncé, les trois ROP destination-only existants, les limites de 45 rectangles / 395 octets, la reconstruction cumulative non clippée des `DELTA_RECTS`, le clipping sur bornes explicites puis bureau, et l'atomicité du framebuffer / état protocolaire.
 - Les tests doivent couvrir les intersections partielles et vides, les rectangles invisibles dans la chaîne delta, les trois ROP, l'absence d'écriture partielle et le rollback. Tests Windows uniquement en CI.
+
+
+## 2026-12-02 — ADR-0157 : implémentation MultiDstBlt
+
+- **Décision** : ADR-0157 accepté ; implémentation en cours sur `feat/rdp-multidstblt-clipping` (PR #354).
+- **Contrôle de protocole** : MultiDstBlt accepte uniquement les bits de contrôle Standard, TypeChange, Bounds et ZeroBoundsDeltas ; `TS_ZERO_BOUNDS_DELTAS` sans `TS_BOUNDS` est refusé. Les bornes absolues et delta utilisent le décodeur partagé et restent transactionnelles. L'ordre sans `TS_BOUNDS` ne réutilise pas les bornes précédentes.
+- **Géométrie** : le décodeur spécifique à MultiDstBlt conserve les coordonnées signées hors bureau jusqu'à la reconstruction complète de `DELTA_RECTS`. Le clipping intervient ensuite contre les bornes inclusives explicites puis le bureau. Les rectangles invisibles ne produisent pas de rendu, mais restent dans le budget de décodage et leur géométrie non clippée reste la base des deltas suivants.
+- **Isolation** : le décodeur permissif est distinct du décodeur strict partagé par MultiOpaqueRect et MultiPatBlt ; leurs profils et validations hors bureau restent inchangés. L'index de négociation 15 n'est toujours pas annoncé ; la whitelist ROP reste BLACKNESS, WHITENESS et DSTINVERT.
+- **Atomicité** : les listes complètes sont décodées et validées avant création des rectangles framebuffer. Une erreur tardive renvoie l'état initial et aucune mise à jour partielle ; les bornes explicites valides sont commises même si tous les rectangles sont invisibles.
+- **Tests ajoutés** : bornes absolues/delta/zero-delta, absence d'héritage implicite, bornes inversées, clipping gauche/haut/droite/bas du bureau, intersections partielles et vides, rectangle invisible suivi d'un delta visible, rollback tardif, trois ROP pixel par pixel et seeds fuzz dédiés.
+- **Validation locale** : `make test` PASS (tous les modules Go) ; `make vet` PASS ; `make build` PASS ; `go test ./pkg/rdp -count=1` PASS ; `go test -race ./pkg/rdp -count=1` PASS ; fuzz `FuzzParseRDPOrdersUpdate` PASS (plus de 214 000 exécutions) ; `git diff --check` et `gofmt` PASS. Aucun test Windows exécuté localement.

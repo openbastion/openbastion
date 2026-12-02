@@ -809,6 +809,171 @@ func TestParseRDPOrdersUpdateDecodesMultiDstBlt(t *testing.T) {
 	}
 }
 
+func TestParseRDPOrdersUpdateClipsMultiDstBlt(t *testing.T) {
+	// Both rectangles are reconstructed from the original DELTA_RECTS chain
+	// before the inclusive order bounds are applied.
+	order := mcsTestMultiDstBltOrder(0x0d, true, 0, 0, 2, 2, rdpDstBltInvert,
+		2, []byte{0x05, 1, 1, 2, 2, 3, 1})
+	order = mcsTestMultiDstBltInsertBounds(order, [4]int16{2, 2, 4, 4})
+	got, state, err := parseRDPOrdersUpdateData(mcsTestOrdersUpdateData(1, order, 0, 0), 8, 8, rdpPrimaryOrderState{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := [][4]uint16{{2, 2, 1, 1}, {4, 2, 1, 1}}
+	if !state.multiDstBltUsed || len(got.Rectangles) != len(want) {
+		t.Fatalf("clipped MultiDstBlt = %+v, state=%+v", got, state)
+	}
+	for i, rect := range got.Rectangles {
+		if actual := [4]uint16{rect.X, rect.Y, rect.Width, rect.Height}; actual != want[i] {
+			t.Errorf("clipped rectangle %d = %v, want %v", i, actual, want[i])
+		}
+	}
+}
+
+func TestParseRDPOrdersUpdateClipsMultiDstBltOffDesktopAndPreservesDeltaBase(t *testing.T) {
+	// The first rectangle is wholly left of the desktop. Its original right
+	// edge remains the base for the second rectangle's positive X delta.
+	order := mcsTestMultiDstBltOrder(0x09, true, 0, 0, 2, 2, rdpDstBltBlackness,
+		2, []byte{0x05, 0x7e, 0, 1, 1, 3, 1})
+	got, state, err := parseRDPOrdersUpdateData(mcsTestOrdersUpdateData(1, order, 0, 0), 8, 8, rdpPrimaryOrderState{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !state.multiDstBltUsed || len(got.Rectangles) != 1 {
+		t.Fatalf("off-desktop MultiDstBlt = %+v, state=%+v", got, state)
+	}
+	if rect := got.Rectangles[0]; [4]uint16{rect.X, rect.Y, rect.Width, rect.Height} != [4]uint16{1, 0, 1, 1} {
+		t.Fatalf("visible rectangle after invisible delta base = %+v", rect)
+	}
+}
+
+func TestParseRDPOrdersUpdateClipsMultiDstBltAtDesktopEdges(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		x, y byte
+		w, h byte
+		want [4]uint16
+	}{
+		{name: "left", x: 0x7f, y: 2, w: 2, h: 1, want: [4]uint16{0, 2, 1, 1}},
+		{name: "top", x: 2, y: 0x7f, w: 1, h: 2, want: [4]uint16{2, 0, 1, 1}},
+		{name: "right", x: 7, y: 2, w: 2, h: 1, want: [4]uint16{7, 2, 1, 1}},
+		{name: "bottom", x: 2, y: 7, w: 1, h: 2, want: [4]uint16{2, 7, 1, 1}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			order := mcsTestMultiDstBltOrder(0x09, true, 0, 0, 2, 2, rdpDstBltBlackness,
+				1, []byte{0x00, test.x, test.y, test.w, test.h})
+			got, _, err := parseRDPOrdersUpdateData(mcsTestOrdersUpdateData(1, order, 0, 0), 8, 8, rdpPrimaryOrderState{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(got.Rectangles) != 1 {
+				t.Fatalf("edge-clipped rectangles = %+v", got.Rectangles)
+			}
+			if rect := got.Rectangles[0]; [4]uint16{rect.X, rect.Y, rect.Width, rect.Height} != test.want {
+				t.Fatalf("edge-clipped rectangle = %+v, want %v", rect, test.want)
+			}
+		})
+	}
+}
+
+func TestParseRDPOrdersUpdateMultiDstBltBoundsDelta(t *testing.T) {
+	initial := rdpPrimaryOrderState{bounds: [4]int32{1, 1, 4, 4}}
+	order := mcsTestMultiDstBltOrder(0x0d, true, 0, 0, 3, 3, rdpDstBltInvert,
+		1, []byte{0x00, 1, 1, 3, 3})
+	// Move all four inclusive edges inward by one using signed deltas.
+	order = mcsTestMultiDstBltInsertRawBounds(order, []byte{0xf0, 1, 1, 0xff, 0xff})
+	got, next, err := parseRDPOrdersUpdateData(mcsTestOrdersUpdateData(1, order, 0, 0), 8, 8, initial)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if next.bounds != [4]int32{2, 2, 3, 3} || len(got.Rectangles) != 1 {
+		t.Fatalf("delta bounds update=%+v state=%+v", got, next)
+	}
+	if rect := got.Rectangles[0]; [4]uint16{rect.X, rect.Y, rect.Width, rect.Height} != [4]uint16{2, 2, 2, 2} {
+		t.Fatalf("delta-bounded rectangle = %+v", rect)
+	}
+}
+
+func TestParseRDPOrdersUpdateMultiDstBltBoundsAreExplicit(t *testing.T) {
+	initial := rdpPrimaryOrderState{bounds: [4]int32{2, 2, 3, 3}}
+	order := mcsTestMultiDstBltOrder(0x09, true, 0, 0, 2, 2, rdpDstBltBlackness,
+		1, []byte{0x00, 1, 1, 1, 1})
+	got, _, err := parseRDPOrdersUpdateData(mcsTestOrdersUpdateData(1, order, 0, 0), 8, 8, initial)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Rectangles) != 1 || [4]uint16{got.Rectangles[0].X, got.Rectangles[0].Y, got.Rectangles[0].Width, got.Rectangles[0].Height} != [4]uint16{1, 1, 1, 1} {
+		t.Fatalf("bounds leaked into order without TS_BOUNDS: %+v", got.Rectangles)
+	}
+
+	zeroDeltaOrder := mcsTestMultiDstBltOrder(0x2d, true, 0, 0, 2, 2, rdpDstBltBlackness,
+		1, []byte{0x00, 2, 2, 1, 1})
+	got, next, err := parseRDPOrdersUpdateData(mcsTestOrdersUpdateData(1, zeroDeltaOrder, 0, 0), 8, 8, initial)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Rectangles) != 1 || [4]uint16{got.Rectangles[0].X, got.Rectangles[0].Y, got.Rectangles[0].Width, got.Rectangles[0].Height} != [4]uint16{2, 2, 1, 1} || next.bounds != initial.bounds {
+		t.Fatalf("TS_ZERO_BOUNDS_DELTAS result=%+v state=%+v", got, next)
+	}
+}
+
+func TestParseRDPOrdersUpdateMultiDstBltAllInvisibleIsNoOp(t *testing.T) {
+	order := mcsTestMultiDstBltOrder(0x0d, true, 0, 0, 2, 2, rdpDstBltBlackness,
+		1, []byte{0x00, 1, 1, 1, 1})
+	order = mcsTestMultiDstBltInsertBounds(order, [4]int16{6, 6, 7, 7})
+	got, state, err := parseRDPOrdersUpdateData(mcsTestOrdersUpdateData(1, order, 0, 0), 8, 8, rdpPrimaryOrderState{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Rectangles) != 0 || !state.multiDstBltUsed || state.bounds != [4]int32{6, 6, 7, 7} {
+		t.Fatalf("fully clipped MultiDstBlt = %+v, state=%+v", got, state)
+	}
+}
+
+func TestParseRDPOrdersUpdateMultiDstBltLateFailureRollsBack(t *testing.T) {
+	initial := rdpPrimaryOrderState{bounds: [4]int32{1, 1, 6, 6}}
+	// First rectangle is valid; the second has a negative width. No first
+	// rectangle may escape as a partial update when the later entry fails.
+	order := mcsTestMultiDstBltOrder(0x09, true, 0, 0, 2, 2, rdpDstBltBlackness,
+		2, []byte{0x05, 1, 1, 1, 1, 1, 0x7f, 1})
+	if update, state, err := parseRDPOrdersUpdateData(mcsTestOrdersUpdateData(1, order, 0, 0), 8, 8, initial); !errors.Is(err, ErrMCSConnection) || state != initial || len(update.Rectangles) != 0 {
+		t.Fatalf("late malformed rectangle update=%+v state=%+v err=%v", update, state, err)
+	}
+}
+
+func TestParseRDPOrdersUpdateMultiDstBltRejectsInvalidBoundsAtomically(t *testing.T) {
+	initial := rdpPrimaryOrderState{bounds: [4]int32{1, 1, 6, 6}}
+	order := mcsTestMultiDstBltOrder(0x0d, true, 0, 0, 2, 2, rdpDstBltBlackness,
+		1, []byte{0x00, 1, 1, 1, 1})
+	// left=4, top=2, right=3, bottom=4: inverted horizontal bounds.
+	order = mcsTestMultiDstBltInsertRawBounds(order, []byte{0x0f, 4, 0, 2, 0, 3, 0, 4, 0})
+	if _, state, err := parseRDPOrdersUpdateData(mcsTestOrdersUpdateData(1, order, 0, 0), 8, 8, initial); !errors.Is(err, ErrMCSConnection) || state != initial {
+		t.Fatalf("invalid bounds error=%v state=%+v, want atomic rejection", err, state)
+	}
+	withoutBounds := mcsTestMultiDstBltOrder(0x29, true, 0, 0, 2, 2, rdpDstBltBlackness,
+		1, []byte{0x00, 1, 1, 1, 1})
+	if _, state, err := parseRDPOrdersUpdateData(mcsTestOrdersUpdateData(1, withoutBounds, 0, 0), 8, 8, initial); !errors.Is(err, ErrMCSConnection) || state != initial {
+		t.Fatalf("TS_ZERO_BOUNDS_DELTAS without TS_BOUNDS error=%v state=%+v", err, state)
+	}
+}
+
+func mcsTestMultiDstBltInsertBounds(order []byte, bounds [4]int16) []byte {
+	encoded := []byte{0x0f}
+	for _, value := range bounds {
+		encoded = append(encoded, byte(value), byte(uint16(value)>>8))
+	}
+	return mcsTestMultiDstBltInsertRawBounds(order, encoded)
+}
+
+func mcsTestMultiDstBltInsertRawBounds(order, bounds []byte) []byte {
+	if len(order) < 3 {
+		return order
+	}
+	out := append([]byte(nil), order[:3]...)
+	out = append(out, bounds...)
+	return append(out, order[3:]...)
+}
+
 func TestParseRDPOrdersUpdateDecodesMultiDstBltConstantROP(t *testing.T) {
 	for _, test := range []struct {
 		name  string
@@ -855,9 +1020,19 @@ func TestDecodeRDPMultiDstBltRectanglesKeepsDimensionsAbsolute(t *testing.T) {
 	}
 }
 
-func TestDecodeRDPMultiDstBltRectanglesRejectsNegativeCoordinates(t *testing.T) {
+func TestDecodeRDPMultiDstBltRectanglesForClippingPreservesSignedOffDesktopCoordinates(t *testing.T) {
+	got, err := decodeRDPMultiDstBltRectanglesForClipping([]byte{0x00, 0x7f, 0x00, 0x01, 0x01}, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0] != [4]int32{-1, 0, 1, 1} {
+		t.Fatalf("signed off-desktop rectangle = %v, want [[-1 0 1 1]]", got)
+	}
+}
+
+func TestDecodeRDPMultiDstBltRectanglesRemainsStrictOutsideDesktop(t *testing.T) {
 	if _, err := decodeRDPMultiDstBltRectangles([]byte{0x00, 0x7f, 0x00, 0x01, 0x01}, 1); !errors.Is(err, ErrMCSConnection) {
-		t.Fatalf("negative-left rectangle error = %v, want ErrMCSConnection", err)
+		t.Fatalf("strict decoder negative-left error = %v, want ErrMCSConnection", err)
 	}
 }
 
@@ -886,21 +1061,20 @@ func TestDecodeRDPMultiDstBltRectanglesSupportsSigned15BitDeltas(t *testing.T) {
 func TestParseRDPOrdersUpdateRejectsMalformedMultiDstBlt(t *testing.T) {
 	valid := mcsTestMultiDstBltOrder(0x09, true, 1, 1, 2, 2, rdpDstBltBlackness, 1, []byte{0x00, 0x01, 0x01, 0x01, 0x01})
 	cases := map[string][]byte{
-		"source-dependent ROP":            mcsTestMultiDstBltOrder(0x09, true, 1, 1, 2, 2, 0xcc, 1, []byte{0x00, 1, 1, 1, 1}),
-		"pattern-dependent ROP":           mcsTestMultiDstBltOrder(0x09, true, 1, 1, 2, 2, 0xf0, 1, []byte{0x00, 1, 1, 1, 1}),
-		"wrong field mask":                func() []byte { out := append([]byte(nil), valid...); out[2] = 0x3f; return out }(),
-		"delta coordinates":               mcsTestMultiDstBltOrder(0x19, true, 1, 1, 2, 2, rdpDstBltBlackness, 1, []byte{0x00, 1, 1, 1, 1}),
-		"missing type change":             mcsTestMultiDstBltOrder(0x01, false, 1, 1, 2, 2, rdpDstBltBlackness, 1, []byte{0x00, 1, 1, 1, 1}),
-		"zero delta entries":              mcsTestMultiDstBltOrder(0x09, true, 1, 1, 2, 2, rdpDstBltBlackness, 0, nil),
-		"too many delta entries":          mcsTestMultiDstBltOrder(0x09, true, 1, 1, 2, 2, rdpDstBltBlackness, 46, mcsTestMultiDstBltDeltaRects(46)),
-		"truncated variable field":        valid[:len(valid)-1],
-		"variable field length mismatch":  func() []byte { out := append([]byte(nil), valid...); out[len(out)-7]++; return out }(),
-		"trailing bytes":                  append(append([]byte(nil), valid...), 0),
-		"delta rectangle outside desktop": mcsTestMultiDstBltOrder(0x09, true, 1, 1, 2, 2, rdpDstBltBlackness, 1, []byte{0x00, 0x7f, 0x01, 0x01, 0x01}),
-		"negative delta width":            mcsTestMultiDstBltOrder(0x09, true, 1, 1, 2, 2, rdpDstBltBlackness, 1, []byte{0x00, 0x01, 0x01, 0x7e, 0x01}),
-		"zero delta width":                mcsTestMultiDstBltOrder(0x09, true, 1, 1, 2, 2, rdpDstBltBlackness, 1, []byte{0x00, 0, 0, 0, 1}),
-		"trailing delta payload":          mcsTestMultiDstBltOrder(0x09, true, 1, 1, 2, 2, rdpDstBltBlackness, 1, []byte{0x00, 1, 1, 1, 1, 0}),
-		"nonzero unused zero bits":        mcsTestMultiDstBltOrder(0x09, true, 1, 1, 2, 2, rdpDstBltBlackness, 1, []byte{0x01, 1, 1, 1, 1}),
+		"source-dependent ROP":           mcsTestMultiDstBltOrder(0x09, true, 1, 1, 2, 2, 0xcc, 1, []byte{0x00, 1, 1, 1, 1}),
+		"pattern-dependent ROP":          mcsTestMultiDstBltOrder(0x09, true, 1, 1, 2, 2, 0xf0, 1, []byte{0x00, 1, 1, 1, 1}),
+		"wrong field mask":               func() []byte { out := append([]byte(nil), valid...); out[2] = 0x3f; return out }(),
+		"delta coordinates":              mcsTestMultiDstBltOrder(0x19, true, 1, 1, 2, 2, rdpDstBltBlackness, 1, []byte{0x00, 1, 1, 1, 1}),
+		"missing type change":            mcsTestMultiDstBltOrder(0x01, false, 1, 1, 2, 2, rdpDstBltBlackness, 1, []byte{0x00, 1, 1, 1, 1}),
+		"zero delta entries":             mcsTestMultiDstBltOrder(0x09, true, 1, 1, 2, 2, rdpDstBltBlackness, 0, nil),
+		"too many delta entries":         mcsTestMultiDstBltOrder(0x09, true, 1, 1, 2, 2, rdpDstBltBlackness, 46, mcsTestMultiDstBltDeltaRects(46)),
+		"truncated variable field":       valid[:len(valid)-1],
+		"variable field length mismatch": func() []byte { out := append([]byte(nil), valid...); out[len(out)-7]++; return out }(),
+		"trailing bytes":                 append(append([]byte(nil), valid...), 0),
+		"negative delta width":           mcsTestMultiDstBltOrder(0x09, true, 1, 1, 2, 2, rdpDstBltBlackness, 1, []byte{0x00, 0x01, 0x01, 0x7e, 0x01}),
+		"zero delta width":               mcsTestMultiDstBltOrder(0x09, true, 1, 1, 2, 2, rdpDstBltBlackness, 1, []byte{0x00, 0, 0, 0, 1}),
+		"trailing delta payload":         mcsTestMultiDstBltOrder(0x09, true, 1, 1, 2, 2, rdpDstBltBlackness, 1, []byte{0x00, 1, 1, 1, 1, 0}),
+		"nonzero unused zero bits":       mcsTestMultiDstBltOrder(0x09, true, 1, 1, 2, 2, rdpDstBltBlackness, 1, []byte{0x01, 1, 1, 1, 1}),
 	}
 	for name, order := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -1596,6 +1770,10 @@ func FuzzParseRDPOrdersUpdate(f *testing.F) {
 			[]byte{0x0f, 0, 0, 0, 0, 2, 0, 2, 0}, nil)...),
 		0, 0))
 	f.Add(mcsTestOrdersUpdateData(1, mcsTestMultiDstBltOrder(0x09, true, 0, 0, 1, 1, rdpDstBltBlackness, 1, []byte{0x00, 1, 0, 1, 1}), 0, 0))
+	f.Add(mcsTestOrdersUpdateData(1, mcsTestMultiDstBltInsertBounds(
+		mcsTestMultiDstBltOrder(0x0d, true, 0, 0, 1, 1, rdpDstBltInvert, 1, []byte{0x00, 0x7f, 0, 1, 1}),
+		[4]int16{0, 0, 4, 4}), 0, 0))
+	f.Add(mcsTestOrdersUpdateData(1, mcsTestMultiDstBltOrder(0x09, true, 0, 0, 1, 1, rdpDstBltBlackness, 1, []byte{0x00, 0x7f, 0, 1, 1}), 0, 0))
 	f.Add(mcsTestOrdersUpdateData(1, mcsTestMultiOpaqueRectOrder(0x09, true, 0, 0, 1, 1, 0x11, 0x22, 0x33, 1, []byte{0x00, 1, 0, 1, 1}), 0, 0))
 	f.Add(mcsTestOrdersUpdateData(1, mcsTestMultiPatBltOrder(0x09, true, 0, 0, 1, 1, rdpPatBltPatCopy, [3]byte{}, [3]byte{0x11, 0x22, 0x33}, 1, []byte{0x00, 1, 0, 1, 1}), 0, 0))
 	f.Add(mcsTestOrdersUpdateData(1, mcsTestMultiPatBltOrderWithBounds(0x0d, []byte{0x0f, 1, 0, 1, 0, 6, 0, 6, 0}, true, 0, 0, 1, 1, rdpPatBltPatCopy, [3]byte{}, [3]byte{0x11, 0x22, 0x33}, 1, []byte{0x00, 1, 1, 1, 1}), 0, 0))
@@ -2544,6 +2722,58 @@ func TestRDPFramebufferAppliesMultiPatBltPatInvert(t *testing.T) {
 		if got != (color.RGBA{R: 0x0f, G: 0xf0, B: 0xaa, A: 0xff}) {
 			t.Fatalf("PATINVERT pixel %v = %#v", point, got)
 		}
+	}
+}
+
+func TestRDPFramebufferAppliesClippedMultiDstBltROP(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		rop  byte
+		want color.RGBA
+	}{
+		{name: "BLACKNESS", rop: rdpDstBltBlackness, want: color.RGBA{A: 0xff}},
+		{name: "WHITENESS", rop: rdpDstBltWhiteness, want: color.RGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xff}},
+		{name: "DSTINVERT", rop: rdpDstBltInvert, want: color.RGBA{R: 0xed, G: 0xcb, B: 0xa9, A: 0xff}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			framebuffer, err := NewRDPFramebuffer(4, 4)
+			if err != nil {
+				t.Fatal(err)
+			}
+			seed := mcsTestPatBltOrder(0x09, true, 0, 0, 2, 2, rdpPatBltPatCopy, [3]byte{}, [3]byte{0x12, 0x34, 0x56}, 0)
+			seedUpdate, err := parseRDPBitmapShareData(mcsTestOrdersShareData(0x000103ea, 1, seed, 0, 0), 0x000103ea, 4, 4)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := framebuffer.Apply(seedUpdate, time.Unix(40, 0)); err != nil {
+				t.Fatal(err)
+			}
+			order := mcsTestMultiDstBltOrder(0x0d, true, 0, 0, 2, 2, test.rop, 1, []byte{0x00, 0, 0, 2, 2})
+			order = mcsTestMultiDstBltInsertBounds(order, [4]int16{1, 1, 1, 1})
+			update, _, err := parseRDPOrdersUpdateData(mcsTestOrdersUpdateData(1, order, 0, 0), 4, 4, rdpPrimaryOrderState{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(update.Rectangles) != 1 || [4]uint16{update.Rectangles[0].X, update.Rectangles[0].Y, update.Rectangles[0].Width, update.Rectangles[0].Height} != [4]uint16{1, 1, 1, 1} {
+				t.Fatalf("clipped update = %+v", update)
+			}
+			message, err := framebuffer.Apply(update, time.Unix(41, 0))
+			if err != nil {
+				t.Fatal(err)
+			}
+			decoded, err := png.Decode(bytes.NewReader(message.PNG))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := color.RGBAModel.Convert(decoded.At(1, 1)).(color.RGBA); got != test.want {
+				t.Fatalf("%s clipped pixel = %#v, want %#v", test.name, got, test.want)
+			}
+			for _, point := range [][2]int{{0, 0}, {1, 0}, {0, 1}} {
+				if got := color.RGBAModel.Convert(decoded.At(point[0], point[1])).(color.RGBA); got != (color.RGBA{R: 0x12, G: 0x34, B: 0x56, A: 0xff}) {
+					t.Fatalf("%s changed unclipped pixel %v = %#v", test.name, point, got)
+				}
+			}
+		})
 	}
 }
 

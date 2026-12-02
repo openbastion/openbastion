@@ -877,6 +877,11 @@ func parseRDPOrdersUpdateDataAt(data []byte, desktopWidth, desktopHeight, sessio
 			if control&^multiPatBltControlFlags != 0 || (control&rdpOrderZeroBoundsDeltas != 0 && control&rdpOrderBounds == 0) {
 				return RDPBitmapUpdate{}, initialState, fmt.Errorf("MultiPatBlt control flags=%#02x: %w", control, ErrMCSConnection)
 			}
+		} else if state.orderType == rdpOrderMultiDstBlt {
+			const multiDstBltControlFlags = rdpOrderStandard | rdpOrderTypeChange | rdpOrderBounds | rdpOrderZeroBoundsDeltas
+			if control&^multiDstBltControlFlags != 0 || (control&rdpOrderZeroBoundsDeltas != 0 && control&rdpOrderBounds == 0) {
+				return RDPBitmapUpdate{}, initialState, fmt.Errorf("MultiDstBlt control flags=%#02x: %w", control, ErrMCSConnection)
+			}
 		} else if state.orderType == rdpOrderMultiScrBlt {
 			const multiScrBltControlFlags = rdpOrderStandard | rdpOrderTypeChange | rdpOrderBounds | rdpOrderZeroBoundsDeltas
 			if control&^multiScrBltControlFlags != 0 || (control&rdpOrderZeroBoundsDeltas != 0 && control&rdpOrderBounds == 0) {
@@ -1198,15 +1203,31 @@ func parseRDPOrdersUpdateDataAt(data []byte, desktopWidth, desktopHeight, sessio
 			data = data[14+encodedLength:]
 		case rdpOrderMultiDstBlt:
 			// Strict full-field profile: base rectangle, destination-only ROP,
-			// delta count, then a bounded VARIABLE2_FIELD containing DELTA_RECTS.
-			if len(data) < 13 || data[0] != rdpMultiDstBltFieldMask {
+			// delta count, and a bounded VARIABLE2_FIELD containing DELTA_RECTS.
+			// Bounds precede the fixed fields, as for the other clipped primary orders.
+			if control&rdpOrderZeroBoundsDeltas != 0 && control&rdpOrderBounds == 0 {
+				return RDPBitmapUpdate{}, initialState, ErrMCSConnection
+			}
+			if len(data) < 1 || data[0] != rdpMultiDstBltFieldMask {
 				return RDPBitmapUpdate{}, initialState, ErrMCSConnection
 			}
 			data = data[1:]
+			if control&rdpOrderBounds != 0 && control&rdpOrderZeroBoundsDeltas == 0 {
+				state.bounds, data, err = readRDPPrimaryBounds(data, state.bounds)
+				if err != nil {
+					return RDPBitmapUpdate{}, initialState, ErrMCSConnection
+				}
+			}
+			if len(data) < 12 {
+				return RDPBitmapUpdate{}, initialState, ErrMCSConnection
+			}
 			left = int32(int16(binary.LittleEndian.Uint16(data[0:2])))
 			top = int32(int16(binary.LittleEndian.Uint16(data[2:4])))
 			width = int32(int16(binary.LittleEndian.Uint16(data[4:6])))
 			height = int32(int16(binary.LittleEndian.Uint16(data[6:8])))
+			if width <= 0 || height <= 0 {
+				return RDPBitmapUpdate{}, initialState, ErrMCSConnection
+			}
 			switch data[8] {
 			case rdpDstBltBlackness:
 				red, green, blue = 0, 0, 0
@@ -1223,7 +1244,7 @@ func parseRDPOrdersUpdateDataAt(data []byte, desktopWidth, desktopHeight, sessio
 				encodedLength > maxRDPMultiDstBltBytes || encodedLength > len(data)-12 {
 				return RDPBitmapUpdate{}, initialState, ErrMCSConnection
 			}
-			decodedRects, decodeErr := decodeRDPMultiDstBltRectangles(data[12:12+encodedLength], deltaEntries)
+			decodedRects, decodeErr := decodeRDPMultiDstBltRectanglesForClipping(data[12:12+encodedLength], deltaEntries)
 			if decodeErr != nil {
 				return RDPBitmapUpdate{}, initialState, ErrMCSConnection
 			}
@@ -1340,7 +1361,7 @@ func parseRDPOrdersUpdateDataAt(data []byte, desktopWidth, desktopHeight, sessio
 			rectangles = [][4]int32{{left, top, width, height}}
 		}
 		for _, bounds := range rectangles {
-			if state.orderType == rdpOrderMultiOpaqueRect || state.orderType == rdpOrderMultiPatBlt {
+			if state.orderType == rdpOrderMultiDstBlt || state.orderType == rdpOrderMultiOpaqueRect || state.orderType == rdpOrderMultiPatBlt {
 				// DELTA_RECTS has already been fully decoded against the preceding
 				// un-clipped rectangle. Intersect only now, preserving that delta base.
 				var orderClip *[4]int32
@@ -1691,6 +1712,14 @@ func allZeroBytes(data []byte) bool {
 
 func decodeRDPMultiDstBltRectangles(encoded []byte, count int) ([][4]int32, error) {
 	return decodeRDPMultiDeltaRectangles(encoded, count, false)
+}
+
+// decodeRDPMultiDstBltRectanglesForClipping preserves signed off-desktop
+// coordinates until the complete delta list has been reconstructed. It is
+// deliberately separate from the strict decoder shared by MultiOpaqueRect
+// and MultiPatBlt so their accepted wire profiles do not change.
+func decodeRDPMultiDstBltRectanglesForClipping(encoded []byte, count int) ([][4]int32, error) {
+	return decodeRDPMultiDeltaRectangles(encoded, count, true)
 }
 
 func decodeRDPMultiScrBltRectangles(encoded []byte, count int) ([][4]int32, error) {
