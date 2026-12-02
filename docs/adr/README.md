@@ -20,7 +20,7 @@ Les ADR sont regroupés par domaine. Dans chaque domaine, ils sont rangés dans 
 | 6 | [Sessions : cycle de vie et contrôle](#6-sessions--cycle-de-vie-et-contrôle) | 9 |
 | 7 | [Break-glass](#7-break-glass) | 4 |
 | 8 | [Proxy SSH](#8-proxy-ssh) | 5 |
-| 9 | [Proxy écran RDP et VNC](#9-proxy-écran-rdp-et-vnc) | 27 |
+| 9 | [Proxy écran RDP et VNC](#9-proxy-écran-rdp-et-vnc) | 28 |
 | 10 | [Proxy base de données](#10-proxy-base-de-données) | 1 |
 | 11 | [Chaîne d'audit](#11-chaîne-daudit) | 11 |
 | 12 | [Lectures auditées](#12-lectures-auditées) | 5 |
@@ -185,6 +185,7 @@ Terminer la cible graphique, servir un flux acquitté, ouvrir RDP, puis l'étend
 | 30 | [ADR-0155](0155-clipping-multipatblt-rdp.md) | MultiPatBlt respecte les bornes de clipping RDP | Accepté |
 | 31 | [ADR-0156](0156-clipping-multiscrblt-rdp.md) | MultiScrBlt respecte les bornes de clipping RDP | Accepté |
 | 32 | [ADR-0157](0157-clipping-multidstblt-rdp.md) | MultiDstBlt respecte les bornes de clipping RDP | Accepté |
+| 33 | [ADR-0158](0158-clipping-polygonsc-ellipsesc-rdp.md) | PolygonSC et EllipseSC respectent les bornes de clipping RDP | Proposé |
 
 ### 10. Proxy base de données
 
@@ -490,3 +491,4 @@ Dans l'ordre des numéros, c'est-à-dire l'ordre où les décisions ont été pr
 | [ADR-0155](0155-clipping-multipatblt-rdp.md) | MultiPatBlt respecte les bornes de clipping RDP | Accepté | Proxy écran RDP et VNC |
 | [ADR-0156](0156-clipping-multiscrblt-rdp.md) | MultiScrBlt respecte les bornes de clipping RDP | Accepté | Proxy écran RDP et VNC |
 | [ADR-0157](0157-clipping-multidstblt-rdp.md) | MultiDstBlt respecte les bornes de clipping RDP | Accepté | Proxy écran RDP et VNC |
+| [ADR-0158](0158-clipping-polygonsc-ellipsesc-rdp.md) | PolygonSC et EllipseSC respectent les bornes de clipping RDP | Proposé | Proxy écran RDP et VNC |
