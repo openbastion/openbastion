@@ -186,6 +186,7 @@ Terminer la cible graphique, servir un flux acquitté, ouvrir RDP, puis l'étend
 | 31 | [ADR-0156](0156-clipping-multiscrblt-rdp.md) | MultiScrBlt respecte les bornes de clipping RDP | Accepté |
 | 32 | [ADR-0157](0157-clipping-multidstblt-rdp.md) | MultiDstBlt respecte les bornes de clipping RDP | Accepté |
 | 33 | [ADR-0158](0158-clipping-polygonsc-ellipsesc-rdp.md) | PolygonSC et EllipseSC respectent les bornes de clipping RDP | Accepté |
+| 34 | [ADR-0159](0159-clipping-lineto-polyline-rdp.md) | LineTo et Polyline respectent les bornes de clipping RDP | Proposé |
 
 ### 10. Proxy base de données
 
@@ -492,3 +493,4 @@ Dans l'ordre des numéros, c'est-à-dire l'ordre où les décisions ont été pr
 | [ADR-0156](0156-clipping-multiscrblt-rdp.md) | MultiScrBlt respecte les bornes de clipping RDP | Accepté | Proxy écran RDP et VNC |
 | [ADR-0157](0157-clipping-multidstblt-rdp.md) | MultiDstBlt respecte les bornes de clipping RDP | Accepté | Proxy écran RDP et VNC |
 | [ADR-0158](0158-clipping-polygonsc-ellipsesc-rdp.md) | PolygonSC et EllipseSC respectent les bornes de clipping RDP | Accepté | Proxy écran RDP et VNC |
+| [ADR-0159](0159-clipping-lineto-polyline-rdp.md) | LineTo et Polyline respectent les bornes de clipping RDP | Proposé | Proxy écran RDP et VNC |
