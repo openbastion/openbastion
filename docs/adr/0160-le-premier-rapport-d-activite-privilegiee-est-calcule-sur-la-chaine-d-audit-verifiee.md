@@ -1,6 +1,6 @@
 # ADR-0160 — Le premier rapport d'activité privilégiée est calculé sur la chaîne d'audit vérifiée
 
-**Statut** `Proposé` · 3 décembre 2026 · `Accepté` seulement avec le go du propriétaire du projet, cité avec sa date. Cet ADR n'autorise aucune implémentation à lui seul.
+**Statut** `Accepté` · 3 décembre 2026 · proposé le 3 décembre 2026 (#358), accepté par le propriétaire du projet le 3 décembre 2026 (« Accepté »).
 
 **Contexte**
 
@@ -79,7 +79,7 @@
 
 **Incréments**
 
-1. Cet ADR, puis le contrat dans `openapi.yaml` (route et schéma `PrivilegedActivityReport`), marqué `planned`.
+1. Cet ADR. Le contrat public n'entre pas seul dans `openapi.yaml` : une route documentée sans code est l'écart déjà constaté pour `GET /audit/events`, et `.agents/rules/api-contracts.md` (règle 7) veut le contrat dans le même commit que le code. La route interne entre avec l'incrément 2, la route publique et le schéma `PrivilegedActivityReport` avec l'incrément 3.
 2. Audit Service : calcul, bornes, empreinte, route interne. Tests unitaires et PostgreSQL réel, mesures de durée sur 100 000 et 1 000 000 d'événements.
 3. Gateway et Authorization : route publique, permission, `actor_id` tiré du jeton, politique du seed.
 4. Admin UI : l'onglet « Rapports » appelle la route, affiche la couverture et l'empreinte, et retire la mention simulée pour ce seul rapport.

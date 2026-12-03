@@ -215,7 +215,7 @@ La trace : ce qu'elle accepte, comment elle est chaînée, ancrée, archivée, e
 | 10 | [ADR-0112](0112-rapprocher-les-injections-de-secrets-depuis-la-chaine-d-audit-sans-la-modifier.md) | Rapprocher les injections de secrets depuis la chaîne d’audit, sans la modifier | Accepté |
 | 11 | [ADR-0113](0113-exposer-le-rapprochement-des-injections-a-l-admin-ui-sous-autorisation-explicite.md) | Exposer le rapprochement des injections à l’Admin UI sous autorisation explicite | Accepté |
 | 12 | [ADR-0136](0136-provenance-des-evenements-par-identite-de-lappelant-mtls.md) | Attribuer l’émetteur d’un événement à l’appelant mTLS immédiat | Accepté |
-| 13 | [ADR-0160](0160-le-premier-rapport-d-activite-privilegiee-est-calcule-sur-la-chaine-d-audit-verifiee.md) | Le premier rapport d'activité privilégiée est calculé sur la chaîne d'audit vérifiée | Proposé |
+| 13 | [ADR-0160](0160-le-premier-rapport-d-activite-privilegiee-est-calcule-sur-la-chaine-d-audit-verifiee.md) | Le premier rapport d'activité privilégiée est calculé sur la chaîne d'audit vérifiée | Accepté |
 
 ### 12. Lectures auditées
 
@@ -495,4 +495,4 @@ Dans l'ordre des numéros, c'est-à-dire l'ordre où les décisions ont été pr
 | [ADR-0157](0157-clipping-multidstblt-rdp.md) | MultiDstBlt respecte les bornes de clipping RDP | Accepté | Proxy écran RDP et VNC |
 | [ADR-0158](0158-clipping-polygonsc-ellipsesc-rdp.md) | PolygonSC et EllipseSC respectent les bornes de clipping RDP | Accepté | Proxy écran RDP et VNC |
 | [ADR-0159](0159-clipping-lineto-polyline-rdp.md) | LineTo et Polyline respectent les bornes de clipping RDP | Accepté | Proxy écran RDP et VNC |
-| [ADR-0160](0160-le-premier-rapport-d-activite-privilegiee-est-calcule-sur-la-chaine-d-audit-verifiee.md) | Le premier rapport d'activité privilégiée est calculé sur la chaîne d'audit vérifiée | Proposé | Chaîne d'audit |
+| [ADR-0160](0160-le-premier-rapport-d-activite-privilegiee-est-calcule-sur-la-chaine-d-audit-verifiee.md) | Le premier rapport d'activité privilégiée est calculé sur la chaîne d'audit vérifiée | Accepté | Chaîne d'audit |
