@@ -28,10 +28,10 @@
 1. **Le rapport.** Un seul rapport en incrément 1 : le *relevé d'activité privilégiée* sur une période fermée `[from, to)`. Ce sont des agrégats, sans liste nominative :
    - `by_action` : pour chaque nom d'action présent dans la période, le nombre d'événements réussis et en échec. Les noms d'action ne sont pas des secrets : ce sont les constantes des émetteurs, validées par `checkName`.
    - `sessions` : sessions créées, connectées, terminées et expirées, ventilées par protocole (`ssh`, `rdp`, `vnc`, `postgresql`…) quand l'événement porte `protocol` dans ses détails. Un événement sans `protocol` compte dans `unknown`, jamais dans un protocole deviné.
-   - `approvals` et `break_glass` : demandes, approbations, refus et expirations.
-   - `secret_use` : injections et collages, avec leur classement ADR-0112 (`completed`, `failed`, `outcome_unknown`) repris tel quel. Le rapport ne recalcule pas de classement.
+   - `approvals` et `break_glass` : demandes, approbations et refus, d'après les événements `session.*` du Broker. Les événements `workflow.*` restent dans `by_action`, pour ne pas compter deux fois une même demande. *(Précisé à l'incrément 2 : pas d'expirations, que le Broker n'écrit pas.)*
+   - `secret_injections` : les injections, avec leur classement ADR-0112 (`completed`, `failed`, `outcome_unknown`) repris tel quel, attribuées à la période de leur première preuve. Le rapport ne recalcule pas de classement. *(Précisé à l'incrément 2 : les collages d'ADR-0133 n'ont pas de classement, ils ne sont visibles que dans `by_action`.)*
    - `alerts` : alertes de session détectées et acquittées, par sévérité (ADR-0117).
-   - `coverage` : `as_of`, `first_sequence` et `last_sequence`, nombre d'événements lus, `archived_months_included`. Le rapport le dit quand la période est vide : zéro événement n'est pas « rien à signaler ».
+   - Couverture : `events_in_period`, `first_event_id`, `last_event_id` et `last_event_hash` dans le rapport ; `as_of`, `coverage`, `scanned_events` et `archived_events` à côté de lui. Le rapport le dit quand la période est vide : zéro événement n'est pas « rien à signaler ». *(Précisé à l'incrément 2 : la chaîne n'a pas de numéro de séquence ; ses bornes sont les identifiants et le hash des événements.)*
    - **Exclus** : identités d'acteurs, identifiants de comptes et de cibles, adresses, contenu des détails (hors `protocol`, `severity` et le classement ADR-0112), score de risque, verdict de conformité, verdict d'intégrité.
 2. **Le calcul, dans l'Audit Service.**
    - L'Audit Service calcule le rapport, sans nouveau microservice. Le « Reporting Service » de la feuille de route n'est créé que si un rapport ultérieur l'exige (renversable).
@@ -53,8 +53,8 @@
    - Au-delà de 1 000 000 d'événements lus, le calcul s'arrête et répond `422 range_too_large`. Les deux bornes sont des valeurs de départ, à mesurer à l'incrément 2 avant d'être figées.
    - Réponse : `Cache-Control: no-store`, JSON uniquement. CSV et PDF sont des incréments ultérieurs.
 4. **L'empreinte, pour qu'un rapport se vérifie hors ligne.**
-   - `report_digest` vaut SHA-256 de la forme canonique du rapport : JSON aux clés triées, sans `report_digest`.
-   - La forme canonique porte `first_sequence`, `last_sequence` et le hash de l'événement `last_sequence`.
+   - `report_digest` vaut SHA-256 de l'encodage JSON de l'objet `report`, dans l'ordre fixe des champs de sa `version`. *(Précisé à l'incrément 2 : un ordre fixe plutôt que des clés triées, parce que les listes y sont déjà triées et que les autres champs sont des structures fixes.)*
+   - `report` porte `first_event_id`, `last_event_id` et `last_event_hash`. Il ne contient que ce qui dépend des événements de la période : `as_of` et les compteurs de lecture sont hors de l'empreinte, si bien que la même période redonne la même empreinte, plus tard et après archivage.
    - Un auditeur muni de `admin-cli` vérifie la chaîne sur cette plage, recompte les événements et compare l'empreinte.
    - Le rapport n'a pas de signature propre : il n'introduit aucune nouvelle clé.
 5. **L'exposition, par la Gateway.**
@@ -64,10 +64,10 @@
    - Le compte `auditor` du seed la reçoit, comme il reçoit déjà la relecture (ADR-0070).
    - Écart avec ADR-0113, qui ne transmet aucune identité à l'Audit Service : ici l'Audit Service doit nommer le lecteur dans la chaîne. Le patron est celui d'ADR-0117, déjà accepté.
 6. **La lecture d'un rapport est auditée : enregistrer ou refuser.**
-   - L'Audit Service écrit `audit.activity_report.served` avant de répondre. L'émetteur est son propre certificat, l'acteur est `actor_id`. Les détails sont `from`, `to`, `report_digest` et `last_sequence`.
+   - L'Audit Service écrit `audit.activity_report.served` avant de répondre. L'émetteur est son propre certificat, l'acteur est `actor_id`. Les détails sont `from`, `to`, `report_digest`, `events_in_period` et `last_event_id`.
    - Si l'écriture échoue, il répond `503` et ne renvoie aucun rapport (ADR-0022 : servi seulement si enregistré).
    - Un refus de permission à la Gateway n'écrit rien dans cet incrément. Auditer ces refus exige un budget par identité (ADR-0020) : c'est une décision de l'incrément 3, à écrire ici avant d'être codée.
-   - Différence avec ADR-0112, dont la projection n'écrit rien : la plage comptée n'est pas modifiée. L'événement de lecture s'ajoute après elle, à une séquence plus grande que `last_sequence`.
+   - Différence avec ADR-0112, dont la projection n'écrit rien : la plage comptée n'est pas modifiée. L'événement de lecture s'ajoute après elle, horodaté à `as_of`, donc à `to` ou après.
 7. **Ce qui est refusé.**
    - Un rapport sans vérification préalable.
    - Un compteur extrapolé ou estimé.
@@ -81,9 +81,45 @@
 
 1. Cet ADR. Le contrat public n'entre pas seul dans `openapi.yaml` : une route documentée sans code est l'écart déjà constaté pour `GET /audit/events`, et `.agents/rules/api-contracts.md` (règle 7) veut le contrat dans le même commit que le code. La route interne entre avec l'incrément 2, la route publique et le schéma `PrivilegedActivityReport` avec l'incrément 3.
 2. Audit Service : calcul, bornes, empreinte, route interne. Tests unitaires et PostgreSQL réel, mesures de durée sur 100 000 et 1 000 000 d'événements.
+2 bis. Session Broker : écrire `protocol` dans les détails de `session.create` et `session.connect`. *(Ajouté à l'incrément 2 : aucun événement de session ne le porte aujourd'hui, tout compte sous `unknown`.)*
 3. Gateway et Authorization : route publique, permission, `actor_id` tiré du jeton, politique du seed.
 4. Admin UI : l'onglet « Rapports » appelle la route, affiche la couverture et l'empreinte, et retire la mention simulée pour ce seul rapport.
 5. Bout en bout sur processus réels : des sessions SSH réelles produisent les compteurs attendus. Une chaîne altérée donne `503`. Une archive retirée donne `503`.
+
+**Incrément 2 — livré le 3 décembre 2026 (Audit Service)**
+
+- **Route** : `POST /audit/v1/reports/privileged-activity`, pour `admin-cli` et `api-gateway` seulement. Contrat dans `docs/api/internal/audit-service.md`.
+- **Une seule lecture vérifiée** : `VerifyChain` et la projection lisaient la chaîne deux fois, et la seconde lecture pouvait contenir des événements ajoutés entre-temps, donc jamais vérifiés. La vérification rend désormais la lecture qu'elle a vérifiée (`verifiedRetained`), et la projection d'ADR-0112 compte sur cette même lecture.
+- **Défaut trouvé par le test d'archives, corrigé** : la lecture des archives ne rendait que les événements d'injection, ce qui suffisait à ADR-0112. Après archivage, le rapport ne comptait plus que les mois retenus (2 événements au lieu de 7 dans le test). Elle rend maintenant tous les événements vérifiés, et chaque projection filtre ce qu'elle compte.
+- **Le temps** : l'heure `as_of` est lue sous le verrou d'ajout. Tout événement horodaté avant elle est donc déjà dans la chaîne, et une période qui finit au plus à `as_of` ne peut plus gagner d'événement une fois comptée. Cela vaut pour une instance unique ; plusieurs instances qui écrivent la même chaîne n'existent pas aujourd'hui.
+- **Tests** :
+  - unitaires : comptage par catégorie, `unknown`, échecs comptés seulement dans `by_action`, bornes, lecteur invalide, chaîne altérée, écriture de la lecture impossible ;
+  - archives : même empreinte avant et après archivage, archive modifiée refusée ;
+  - HTTP : lecteur selon le certificat, `405`, `400`, `503` sans corps partiel ;
+  - règles d'appelants ;
+  - PostgreSQL réel, dans un schéma isolé : comptage, lecture écrite en base, même empreinte à la seconde lecture.
+- **Contre-épreuves** : 8 mutations, 8 tuées :
+  - vérification préalable retirée ;
+  - période future admise ;
+  - période sans borne ;
+  - lecture non écrite ;
+  - échecs comptés dans les catégories ;
+  - protocole vide non ramené à `unknown` ;
+  - `admin-cli` qui nomme un autre lecteur ;
+  - archives non comptées.
+- **Mesures**, PostgreSQL 16 local en Docker sous WSL2, un rapport sur toute la chaîne :
+
+  | Événements dans la chaîne | Durée du rapport |
+  |---|---|
+  | 10 000 | 127 ms |
+  | 100 000 | 1,42 s |
+  | 1 000 000 | **non mesuré** |
+
+  Écrire 100 000 événements par le service a pris 8 min 17 s ; 1 000 000 en aurait pris environ 80, et je n'ai pas fait cette mesure. En extrapolant linéairement, on obtient environ 14 s : c'est une estimation, pas une mesure. La durée dépend de la taille de toute la chaîne retenue et des archives, pas de la période demandée, et la mémoire tient toute l'histoire pendant le calcul.
+- **Limites ouvertes, à trancher à l'incrément 3** :
+  - aucun plafond de rapports concurrents : un porteur de la permission peut en lancer plusieurs, et chacun relit toute la chaîne ;
+  - la borne de 1 000 000 d'événements par période ne borne pas le coût, qui est celui de toute la chaîne ;
+  - une vérification incrémentale bornée (depuis le dernier checkpoint ou ancre vérifié) se décidera dans cet ADR si la mesure à 1 000 000 la rend nécessaire.
 
 **Validation exigée**
 

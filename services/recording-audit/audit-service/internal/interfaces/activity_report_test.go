@@ -1,0 +1,106 @@
+package interfaces
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/openbastion/openbastion/pkg/mtls"
+	"github.com/openbastion/openbastion/services/recording-audit/audit-service/internal/application"
+	"github.com/openbastion/openbastion/services/recording-audit/audit-service/internal/infrastructure"
+)
+
+func postReport(t *testing.T, svc *application.AuditService, caller, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	srv := NewHTTPServer(svc)
+	req := httptest.NewRequest(http.MethodPost, "/audit/v1/reports/privileged-activity", strings.NewReader(body))
+	if caller != "" {
+		req = req.WithContext(mtls.WithCaller(req.Context(), caller))
+	}
+	rec := httptest.NewRecorder()
+	srv.Routes().ServeHTTP(rec, req)
+	return rec
+}
+
+func period(from, to time.Time) string {
+	return `"from":"` + from.Format(time.RFC3339) + `","to":"` + to.Format(time.RFC3339) + `"`
+}
+
+func TestActivityReportRoute_TheReaderIsTheGatewaysUserOrAdminCLIItself(t *testing.T) {
+	now := time.Now().UTC()
+	p := period(now.Add(-48*time.Hour), now.Add(-time.Hour))
+	store := infrastructure.NewInMemoryStore()
+	svc := application.NewAuditService(store)
+
+	rec := postReport(t, svc, mtls.APIGateway, `{`+p+`,"actor_id":"auditor"}`)
+	if rec.Code != http.StatusOK || rec.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("gateway: %d %s", rec.Code, rec.Body)
+	}
+	var served application.ServedActivityReport
+	if err := json.Unmarshal(rec.Body.Bytes(), &served); err != nil || len(served.ReportDigest) != 64 || served.ServedEventID == "" {
+		t.Fatalf("body %s: %v", rec.Body, err)
+	}
+	if rec := postReport(t, svc, mtls.APIGateway, `{`+p+`}`); rec.Code != http.StatusBadRequest {
+		t.Fatalf("gateway without actor_id: %d", rec.Code)
+	}
+	if rec := postReport(t, svc, mtls.AdminCLI, `{`+p+`,"actor_id":"someone-else"}`); rec.Code != http.StatusBadRequest {
+		t.Fatalf("admin-cli naming another reader: %d", rec.Code)
+	}
+	if rec := postReport(t, svc, mtls.AdminCLI, `{`+p+`}`); rec.Code != http.StatusOK {
+		t.Fatalf("admin-cli: %d %s", rec.Code, rec.Body)
+	}
+	events, _ := store.All(context.Background())
+	if len(events) != 2 || events[0].ActorID != "auditor" || events[1].ActorID != mtls.AdminCLI {
+		t.Fatalf("reads written: %+v", events)
+	}
+}
+
+func TestActivityReportRoute_RefusesWhatIsNotAClosedPastPeriod(t *testing.T) {
+	now := time.Now().UTC()
+	store := infrastructure.NewInMemoryStore()
+	svc := application.NewAuditService(store)
+	for name, body := range map[string]string{
+		"future":        `{` + period(now.Add(-time.Hour), now.Add(time.Hour)) + `,"actor_id":"a"}`,
+		"inverted":      `{` + period(now.Add(-time.Hour), now.Add(-2*time.Hour)) + `,"actor_id":"a"}`,
+		"not a time":    `{"from":"yesterday","to":"today","actor_id":"a"}`,
+		"unknown field": `{` + period(now.Add(-2*time.Hour), now.Add(-time.Hour)) + `,"actor_id":"a","user":"x"}`,
+		"not JSON":      `from=1`,
+		"too long":      `{` + period(now.Add(-100*24*time.Hour), now.Add(-time.Hour)) + `,"actor_id":"a"}`,
+	} {
+		if rec := postReport(t, svc, mtls.APIGateway, body); rec.Code != http.StatusBadRequest {
+			t.Fatalf("%s: %d", name, rec.Code)
+		}
+	}
+	req := httptest.NewRequest(http.MethodGet, "/audit/v1/reports/privileged-activity", nil)
+	rec := httptest.NewRecorder()
+	NewHTTPServer(application.NewAuditService(store)).Routes().ServeHTTP(rec, req)
+	if rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("GET: %d", rec.Code)
+	}
+	if events, _ := store.All(context.Background()); len(events) != 0 {
+		t.Fatalf("refused requests wrote %d events", len(events))
+	}
+}
+
+func TestActivityReportRoute_ATamperedChainIs503WithoutABody(t *testing.T) {
+	store := infrastructure.NewInMemoryStore()
+	svc := application.NewAuditService(store)
+	if _, err := svc.EmitEventAs(context.Background(), "session-broker", "u", "session.create", "session", "s1", true); err != nil {
+		t.Fatal(err)
+	}
+	events, _ := store.All(context.Background())
+	events[0].ResourceID = "s2"
+	now := time.Now().UTC()
+	req := httptest.NewRequest(http.MethodPost, "/audit/v1/reports/privileged-activity",
+		strings.NewReader(`{`+period(now.Add(-time.Hour), now)+`,"actor_id":"a"}`))
+	req = req.WithContext(mtls.WithCaller(req.Context(), mtls.APIGateway))
+	rec := httptest.NewRecorder()
+	NewHTTPServer(svc).Routes().ServeHTTP(rec, req)
+	if rec.Code != http.StatusServiceUnavailable || strings.Contains(rec.Body.String(), "report_digest") {
+		t.Fatalf("tampered chain: %d %s", rec.Code, rec.Body)
+	}
+}

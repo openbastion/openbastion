@@ -39,6 +39,7 @@ func (s *HTTPServer) Routes() *http.ServeMux {
 	mux.HandleFunc("/audit/v1/emit-event", s.handleEmitEvent)
 	mux.HandleFunc("/audit/v1/verify-chain", s.handleVerifyChain)
 	mux.HandleFunc("/audit/v1/secret-injections", s.handleSecretInjectionReconciliation)
+	mux.HandleFunc("/audit/v1/reports/privileged-activity", s.handlePrivilegedActivityReport)
 	mux.HandleFunc("/audit/v1/session-metadata/attestations", s.handleAttestSessionMetadata)
 	mux.HandleFunc("/audit/v1/session-metadata/head", s.handleSessionMetadataHead)
 	mux.HandleFunc("/audit/v1/session-alerts/summary", s.handleSessionAlertSummary)

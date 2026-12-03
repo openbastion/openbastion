@@ -265,7 +265,7 @@ func (s *AuditService) readVerifiedArchives(ctx context.Context, checkpoints []d
 	if _, err := s.startOfChain(nil, checkpoints); err != nil {
 		return nil, 0, refused("archive checkpoints cannot be verified: %v", err)
 	}
-	var injectionEvents []*domain.Event
+	var archivedEvents []*domain.Event
 	var archivedEventCount int
 	seen := make(map[string]struct{})
 	positions := make(map[string]int)
@@ -316,9 +316,6 @@ func (s *AuditService) readVerifiedArchives(ctx context.Context, checkpoints []d
 			}
 			seen[event.ID] = struct{}{}
 			positions[event.ID] = archivedEventCount + j
-			if event.ResourceType == "session" && (event.Action == secretInjectionStarted || event.Action == secretInjectionDone || event.Action == secretInjectionFailed) {
-				injectionEvents = append(injectionEvents, event)
-			}
 		}
 		if !hmac.Equal(checkpoint.PrevHash, previousHash) {
 			return nil, 0, refused("archive %s does not follow the preceding checkpoint", checkpoint.Archive)
@@ -329,6 +326,7 @@ func (s *AuditService) readVerifiedArchives(ctx context.Context, checkpoints []d
 		last := events[len(events)-1]
 		previousHash = last.Hash
 		previousVersion = last.HashVersion
+		archivedEvents = append(archivedEvents, events...)
 		archivedEventCount += len(events)
 		expectedAnchorsCovered := previousAnchorsCovered
 		lastArchivePosition := archivedEventCount - 1
@@ -345,5 +343,5 @@ func (s *AuditService) readVerifiedArchives(ctx context.Context, checkpoints []d
 		previousAnchorsCovered = expectedAnchorsCovered
 		previousMonth = month
 	}
-	return injectionEvents, archivedEventCount, nil
+	return archivedEvents, archivedEventCount, nil
 }

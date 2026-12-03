@@ -145,6 +145,25 @@ openbastion-cli audit secret-injections \
 Dans **Enregistrements**, le panneau « Rapprochement des injections Vault » présente les résultats corrélés de l’Audit Service, y compris les archives vérifiées. L’accès est réservé aux rôles auxquels une politique explicite attribue `audit:secret-injections:read` sur `audit:secret-injections:all`. Cette permission est transverse à tous les comptes et toutes les sessions ; elle n’est pas implicite pour `platform-admin` ni `session-auditor`. La consultation est en lecture seule et ne modifie pas la chaîne d’audit. `outcome_unknown` et `failed` exigent une vérification manuelle de la cible ; aucune réinjection automatique n’est proposée.
 
 
+## Relevé d'activité privilégiée (ADR-0160)
+
+L'Audit Service calcule un relevé agrégé de l'activité privilégiée sur une période fermée d'au plus 92 jours : actions, sessions par protocole, approbations, break-glass, injections de secrets classées comme en ADR-0112, alertes par sévérité. Il le compte sur la chaîne d'audit et les archives, toutes vérifiées dans la même lecture. Si l'une ne se vérifie pas, aucun rapport n'est rendu (`503`), jamais un rapport partiel. Le relevé ne nomme personne : ni acteur, ni compte, ni cible.
+
+Dans cet incrément, la route est interne, réservée aux certificats `admin-cli` et `api-gateway`. La façade Gateway et l'Admin UI suivent (incréments 3 et 4 d'ADR-0160).
+
+```sh
+curl --fail --silent --show-error \
+  --cacert .pki/ca.pem --cert .pki/admin-cli/cert.pem --key .pki/admin-cli/key.pem \
+  -H 'Content-Type: application/json' \
+  -d '{"from":"2026-11-01T00:00:00Z","to":"2026-12-01T00:00:00Z"}' \
+  https://audit-service:8082/audit/v1/reports/privileged-activity
+```
+
+- **Chaque lecture est écrite dans la chaîne** avant d'être servie (`audit.activity_report.served`, avec l'empreinte du rapport). Lire un relevé laisse donc une trace, au nom de `admin-cli` ou de l'utilisateur que la Gateway a vérifié.
+- **Vérifier un relevé reçu** : la même période redonne la même empreinte (`report_digest`), même après archivage des mois qu'elle couvre. Une empreinte différente pour la même période signifie qu'un événement de la période a changé, été ajouté ou été retiré : vérifier alors la chaîne avec `verify-chain`.
+- **Ce que le relevé ne fait pas** : pas de score de risque, pas de verdict de conformité ni d'intégrité. `503` n'est pas un verdict de falsification : seul `verify-chain` en donne un.
+- **Coût** : chaque relevé relit et vérifie toute la chaîne retenue et toutes les archives. Les durées mesurées sont dans ADR-0160.
+
 ## File de détection des alertes de session (ADR-0117/0122)
 
 L’Audit Service transforme en arrière-plan les événements sources authentifiés du catalogue v1 en occurrences opérateur. La source reste dans la chaîne signée ; la projection `session_alerts` ne contient que l’identifiant de session, la règle/version, la sévérité et un résumé constant. La file de détection est distincte de la file webhook `alert_outbox`.

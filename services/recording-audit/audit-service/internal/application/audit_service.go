@@ -219,31 +219,71 @@ func (s *AuditService) EmitEventAsWithDetails(ctx context.Context, emitter, acto
 // the runnable form of "toute altération rétroactive... devient
 // détectable" (docs/architecture/data-architecture.md §4, docs/security/audit-integrity.md) — not just a design claim.
 func (s *AuditService) VerifyChain(ctx context.Context) error {
+	_, err := s.verifiedRetained(ctx)
+	return err
+}
+
+// verifiedRetainedChain is one read of the retained chain, verified as read: what a projection
+// counts is exactly what was verified, not a second read that may hold events appended since.
+type verifiedRetainedChain struct {
+	events      []*domain.Event
+	anchors     []domain.Anchor
+	checkpoints []domain.Checkpoint
+}
+
+func (s *AuditService) verifiedRetained(ctx context.Context) (*verifiedRetainedChain, error) {
 	events, err := s.store.All(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	var anchors []domain.Anchor
 	var checkpoints []domain.Checkpoint
 	if s.anchors != nil {
 		if anchors, err = s.anchors.All(ctx); err != nil {
-			return fmt.Errorf("%w: %v", domain.ErrAnchorsUnavailable, err)
+			return nil, fmt.Errorf("%w: %v", domain.ErrAnchorsUnavailable, err)
 		}
 		if checkpoints, err = s.anchors.Checkpoints(ctx); err != nil {
-			return fmt.Errorf("%w: %v", domain.ErrAnchorsUnavailable, err)
+			return nil, fmt.Errorf("%w: %v", domain.ErrAnchorsUnavailable, err)
 		}
 	}
 	start, err := s.startOfChain(events, checkpoints)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if err := s.verifyEvents(events, start.LastHash, start.LastVersion); err != nil {
-		return err
+		return nil, err
 	}
 	if err := s.checkpointsAgree(events, checkpoints); err != nil {
-		return err
+		return nil, err
 	}
-	return s.verifyAnchors(ctx, events, anchors, start.AnchorsCovered)
+	if err := s.verifyAnchors(ctx, events, anchors, start.AnchorsCovered); err != nil {
+		return nil, err
+	}
+	return &verifiedRetainedChain{events: events, anchors: anchors, checkpoints: checkpoints}, nil
+}
+
+// verifiedHistory is the whole history a projection may count: every archived event, read back
+// and verified against its checkpoint and anchors (ADR-0032), then the retained chain, verified
+// in the same read. Anything that cannot be verified is a refusal, never a shorter history
+// (ADR-0112 §5 and §7).
+func (s *AuditService) verifiedHistory(ctx context.Context) (all []*domain.Event, retained, archived int, err error) {
+	chain, err := s.verifiedRetained(ctx)
+	if err != nil {
+		return nil, 0, 0, fmt.Errorf("verify audit chain: %w", err)
+	}
+	var archivedEvents []*domain.Event
+	if s.anchors != nil {
+		archivedEvents, archived, err = s.readVerifiedArchives(ctx, chain.checkpoints, chain.anchors)
+		if err != nil {
+			return nil, 0, 0, err
+		}
+	} else if s.archive != nil {
+		return nil, 0, 0, fmt.Errorf("archive reader is configured without an anchor/checkpoint source")
+	}
+	all = make([]*domain.Event, 0, len(archivedEvents)+len(chain.events))
+	all = append(all, archivedEvents...)
+	all = append(all, chain.events...)
+	return all, len(chain.events), archived, nil
 }
 
 // verifyEvents checks event hashes, key ownership, version monotonicity and prev_hash linkage
