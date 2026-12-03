@@ -1,6 +1,6 @@
 # ADR-0159 — LineTo et Polyline respectent les bornes de clipping RDP
 
-**Statut** `Proposé` · 3 décembre 2026
+**Statut** `Accepté` · 3 décembre 2026
 
 ## Contexte
 
@@ -10,7 +10,7 @@ Les ADR-0152 à ADR-0158 ont étendu le contrat de clipping aux ordres rectangle
 
 `LineTo` et `Polyline` sont deux ordres déjà négociés indépendamment. Le présent incrément ne doit pas modifier leur annonce, leurs index, leurs champs, leurs coordonnées, leurs profils ROP2 ou leur sémantique de rasterisation. Le clipping de rendu ne doit pas devenir une autorisation d'accepter des coordonnées ou des points hors bureau.
 
-## Décision proposée
+## Décision
 
 1. Étendre uniquement les profils déjà pris en charge de `LineTo` et `Polyline` pour accepter `TS_BOUNDS` et `TS_ZERO_BOUNDS_DELTAS`. Ne modifier ni les index 8/22, ni les conditions d'annonce, ni les valeurs par défaut de `lineToEnabled` / `polylineEnabled`, ni les gardes de session.
 2. Pour les deux ordres, décoder les `fieldFlags` selon le profil strict existant, puis lire les bornes si `TS_BOUNDS` est présent et si `TS_ZERO_BOUNDS_DELTAS` ne l'est pas. Réutiliser `readRDPPrimaryBounds` et `resolveRDPPrimaryOrderClip`, avec la même priorité delta, les mêmes contrôles de troncature/inversion et la même intersection avec le bureau que les autres ordres.
