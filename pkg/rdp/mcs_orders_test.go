@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"image/color"
 	"image/png"
 	"math"
@@ -3258,7 +3259,11 @@ func TestReadBitmapUpdateOverTLSPolygonSCUsesIndependentNegotiationIndex(t *test
 	defer listener.Close()
 
 	const shareID = uint32(0x000103ea)
-	packet := mcsTestOrdersUpdatePacket(shareID, 1, mcsTestPolygonSCOrder(0x09, true, 1, 1, 0x0d, 0x01, [3]byte{0x12, 0x34, 0x56}, 3, []byte{0x00, 3, 0, 0, 3, 0x7d, 0}))
+	polygonOrder := mcsTestSCOrderWithBounds(
+		mcsTestPolygonSCOrder(0x0d, true, 1, 1, 0x0d, 0x01, [3]byte{0x12, 0x34, 0x56}, 3, []byte{0x00, 3, 0, 0, 3, 0x7d, 0}),
+		mcsTestSCBoundsBlock(2, 2, 2, 2),
+	)
+	packet := mcsTestOrdersUpdatePacket(shareID, 1, polygonOrder)
 	serverResult := make(chan error, 1)
 	go func() {
 		conn, acceptErr := listener.Accept()
@@ -3295,7 +3300,8 @@ func TestReadBitmapUpdateOverTLSPolygonSCUsesIndependentNegotiationIndex(t *test
 	}
 	update, err := session.ReadBitmapUpdate(context.Background(), time.Second)
 	if err != nil || len(update.Rectangles) != 1 || !session.primaryOrderState.polygonSCUsed ||
-		update.Rectangles[0].operation != rdpBitmapRectanglePolygon {
+		update.Rectangles[0].operation != rdpBitmapRectanglePolygon || !update.Rectangles[0].hasClipBounds ||
+		update.Rectangles[0].clipBounds != [4]uint16{2, 2, 2, 2} {
 		t.Fatalf("PolygonSC with Polyline disabled = %+v, state=%+v, err=%v", update, session.primaryOrderState, err)
 	}
 	if serverErr := <-serverResult; serverErr != nil {
@@ -3419,7 +3425,11 @@ func TestReadBitmapUpdateOverTLSEllipseSCUsesIndependentNegotiationIndex(t *test
 	defer listener.Close()
 
 	const shareID = uint32(0x000103ea)
-	packet := mcsTestOrdersUpdatePacket(shareID, 1, mcsTestEllipseSCOrder(0x09, true, 1, 1, 5, 5, 0x0d, 0x01, [3]byte{0x12, 0x34, 0x56}))
+	ellipseOrder := mcsTestSCOrderWithBounds(
+		mcsTestEllipseSCOrder(0x0d, true, 1, 1, 5, 5, 0x0d, 0x01, [3]byte{0x12, 0x34, 0x56}),
+		mcsTestSCBoundsBlock(2, 2, 2, 2),
+	)
+	packet := mcsTestOrdersUpdatePacket(shareID, 1, ellipseOrder)
 	serverResult := make(chan error, 1)
 	go func() {
 		conn, acceptErr := listener.Accept()
@@ -3457,7 +3467,8 @@ func TestReadBitmapUpdateOverTLSEllipseSCUsesIndependentNegotiationIndex(t *test
 	}
 	update, err := session.ReadBitmapUpdate(context.Background(), time.Second)
 	if err != nil || len(update.Rectangles) != 1 || !session.primaryOrderState.ellipseSCUsed ||
-		update.Rectangles[0].operation != rdpBitmapRectangleEllipse {
+		update.Rectangles[0].operation != rdpBitmapRectangleEllipse || !update.Rectangles[0].hasClipBounds ||
+		update.Rectangles[0].clipBounds != [4]uint16{2, 2, 2, 2} {
 		t.Fatalf("EllipseSC with PolygonSC/Polyline disabled = %+v, state=%+v, err=%v", update, session.primaryOrderState, err)
 	}
 	if serverErr := <-serverResult; serverErr != nil {
@@ -4110,4 +4121,205 @@ func FuzzReadRDPPrimaryBounds(f *testing.F) {
 			t.Fatalf("decoded inverted bounds: %v", got)
 		}
 	})
+}
+
+func mcsTestSCBoundsBlock(left, top, right, bottom int16) []byte {
+	out := []byte{0x0f} // Four absolute inclusive edges.
+	for _, value := range []int16{left, top, right, bottom} {
+		var encoded [2]byte
+		binary.LittleEndian.PutUint16(encoded[:], uint16(value))
+		out = append(out, encoded[:]...)
+	}
+	return out
+}
+
+func mcsTestSCOrderWithBounds(order []byte, bounds []byte) []byte {
+	// Both SC builders emit control, type-change, then the one-byte field mask.
+	if len(order) < 3 {
+		return nil
+	}
+	out := append([]byte(nil), order[:3]...)
+	out = append(out, bounds...)
+	return append(out, order[3:]...)
+}
+
+func TestParseRDPOrdersUpdateClipsPolygonSCEllipseSC(t *testing.T) {
+	for _, test := range []struct {
+		name  string
+		order []byte
+	}{
+		{name: "polygon", order: mcsTestPolygonSCOrder(0x0d, true, 1, 1, 0x0d, 0x01, [3]byte{0x12, 0x34, 0x56}, 3, []byte{0x00, 3, 0, 0, 3, 0x7d, 0})},
+		{name: "ellipse", order: mcsTestEllipseSCOrder(0x0d, true, 1, 1, 5, 5, 0x0d, 0x01, [3]byte{0x12, 0x34, 0x56})},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			order := mcsTestSCOrderWithBounds(test.order, mcsTestSCBoundsBlock(2, 2, 2, 2))
+			update, state, err := parseRDPOrdersUpdateData(mcsTestOrdersUpdateData(1, order, 0, 0), 8, 8, rdpPrimaryOrderState{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(update.Rectangles) != 1 || !update.Rectangles[0].hasClipBounds ||
+				update.Rectangles[0].clipBounds != [4]uint16{2, 2, 2, 2} {
+				t.Fatalf("clipped update = %+v", update)
+			}
+			if test.name == "polygon" && !state.polygonSCUsed || test.name == "ellipse" && !state.ellipseSCUsed {
+				t.Fatalf("SC order use not committed: %+v", state)
+			}
+			fb, err := NewRDPFramebuffer(8, 8)
+			if err != nil {
+				t.Fatal(err)
+			}
+			frame, err := fb.Apply(update, time.Unix(160, 0))
+			if err != nil {
+				t.Fatal(err)
+			}
+			img, err := png.Decode(bytes.NewReader(frame.PNG))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for y := 0; y < 8; y++ {
+				for x := 0; x < 8; x++ {
+					got := color.RGBAModel.Convert(img.At(x, y)).(color.RGBA)
+					if x == 2 && y == 2 {
+						if got != (color.RGBA{R: 0x12, G: 0x34, B: 0x56, A: 0xff}) {
+							t.Fatalf("visible pixel = %#v", got)
+						}
+					} else if got != (color.RGBA{A: 0xff}) {
+						t.Fatalf("pixel outside clipping bounds (%d,%d) = %#v", x, y, got)
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestParseRDPOrdersUpdateSCBoundsDeltaZeroReuseAndNoInheritance(t *testing.T) {
+	polygon := mcsTestSCOrderWithBounds(
+		mcsTestPolygonSCOrder(0x0d, true, 1, 1, 0x0d, 0x01, [3]byte{1, 2, 3}, 3, []byte{0x00, 3, 0, 0, 3, 0x7d, 0}),
+		mcsTestSCBoundsBlock(1, 1, 6, 6),
+	)
+	ellipseDelta := mcsTestSCOrderWithBounds(
+		mcsTestEllipseSCOrder(0x0d, true, 1, 1, 5, 5, 0x0d, 0x01, [3]byte{4, 5, 6}),
+		[]byte{0xf0, 1, 1, 0xff, 0xff}, // +1,+1,-1,-1 from the previous edges.
+	)
+	ellipseZero := mcsTestEllipseSCOrder(0x2d, true, 1, 1, 5, 5, 0x0d, 0x01, [3]byte{7, 8, 9})
+	ellipseNoBounds := mcsTestEllipseSCOrder(0x09, true, 1, 1, 5, 5, 0x0d, 0x01, [3]byte{10, 11, 12})
+	orders := append(append(append(append([]byte{}, polygon...), ellipseDelta...), ellipseZero...), ellipseNoBounds...)
+	update, state, err := parseRDPOrdersUpdateData(mcsTestOrdersUpdateData(4, orders, 0, 0), 8, 8, rdpPrimaryOrderState{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(update.Rectangles) != 4 {
+		t.Fatalf("expected four visible SC operations, got %+v", update)
+	}
+	want := [][4]uint16{{1, 1, 6, 6}, {2, 2, 5, 5}, {2, 2, 5, 5}, {0, 0, 0, 0}}
+	for i, rect := range update.Rectangles {
+		if i < 3 && (!rect.hasClipBounds || rect.clipBounds != want[i]) {
+			t.Fatalf("order %d bounds = %+v, want %v", i, rect, want[i])
+		}
+		if i == 3 && rect.hasClipBounds {
+			t.Fatalf("bounds leaked into order without TS_BOUNDS: %+v", rect)
+		}
+	}
+	if state.bounds != [4]int32{2, 2, 5, 5} {
+		t.Fatalf("session bounds = %v", state.bounds)
+	}
+}
+
+func TestParseRDPOrdersUpdateSCRejectsInvalidBoundsControlsAndRollsBack(t *testing.T) {
+	base := mcsTestPolygonSCOrder(0x0d, true, 1, 1, 0x0d, 0x01, [3]byte{1, 2, 3}, 3, []byte{0x00, 3, 0, 0, 3, 0x7d, 0})
+	cases := []struct {
+		name  string
+		order []byte
+	}{
+		{name: "zero bounds without bounds flag", order: mcsTestPolygonSCOrder(0x29, true, 1, 1, 0x0d, 0x01, [3]byte{1, 2, 3}, 3, []byte{0x00, 3, 0, 0, 3, 0x7d, 0})},
+		{name: "delta geometry coordinates", order: mcsTestPolygonSCOrder(0x1d, true, 1, 1, 0x0d, 0x01, [3]byte{1, 2, 3}, 3, []byte{0x00, 3, 0, 0, 3, 0x7d, 0})},
+		{name: "unknown control bit", order: mcsTestPolygonSCOrder(0x4d, true, 1, 1, 0x0d, 0x01, [3]byte{1, 2, 3}, 3, []byte{0x00, 3, 0, 0, 3, 0x7d, 0})},
+		{name: "inverted bounds", order: mcsTestSCOrderWithBounds(base, []byte{0x0f, 4, 0, 4, 0, 2, 0, 2, 0})},
+		{name: "truncated bounds", order: mcsTestSCOrderWithBounds(base, []byte{0x0f, 1, 0})},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			initial := rdpPrimaryOrderState{bounds: [4]int32{1, 1, 5, 5}}
+			update, next, err := parseRDPOrdersUpdateData(mcsTestOrdersUpdateData(1, test.order, 0, 0), 8, 8, initial)
+			if err == nil || len(update.Rectangles) != 0 || next.bounds != initial.bounds {
+				t.Fatalf("malformed SC accepted: update=%+v next=%+v err=%v", update, next, err)
+			}
+		})
+	}
+	malformedSecond := mcsTestEllipseSCOrder(0x0d, true, 1, 1, 5, 5, 0x0d, 0x01, [3]byte{4, 5, 6})
+	first := mcsTestSCOrderWithBounds(base, mcsTestSCBoundsBlock(1, 1, 5, 5))
+	orders := append(append([]byte{}, first...), malformedSecond[:len(malformedSecond)-2]...)
+	initial := rdpPrimaryOrderState{bounds: [4]int32{0, 0, 7, 7}}
+	update, next, err := parseRDPOrdersUpdateData(mcsTestOrdersUpdateData(2, orders, 0, 0), 8, 8, initial)
+	if err == nil || len(update.Rectangles) != 0 || next.bounds != initial.bounds {
+		t.Fatalf("late SC failure was not atomic: update=%+v next=%+v err=%v", update, next, err)
+	}
+}
+
+func TestParseRDPOrdersUpdateSCFullyClippedIsNoop(t *testing.T) {
+	for _, test := range []struct {
+		name  string
+		block []byte
+	}{
+		{name: "bounds do not intersect shape", block: mcsTestSCBoundsBlock(6, 6, 7, 7)},
+		{name: "bounds outside desktop", block: mcsTestSCBoundsBlock(20, 20, 21, 21)},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			order := mcsTestSCOrderWithBounds(
+				mcsTestPolygonSCOrder(0x0d, true, 1, 1, 0x0d, 0x01, [3]byte{1, 2, 3}, 3, []byte{0x00, 3, 0, 0, 3, 0x7d, 0}), test.block)
+			update, state, err := parseRDPOrdersUpdateData(mcsTestOrdersUpdateData(1, order, 0, 0), 8, 8, rdpPrimaryOrderState{})
+			if err != nil || len(update.Rectangles) != 0 || !state.polygonSCUsed {
+				t.Fatalf("fully clipped polygon = %+v state=%+v err=%v", update, state, err)
+			}
+		})
+	}
+}
+
+func TestParseRDPOrdersUpdateSCClippingPreservesAllROP2Operations(t *testing.T) {
+	for rop := byte(rdpROP2Black); rop <= rdpROP2White; rop++ {
+		t.Run(fmt.Sprintf("ROP2_%02x", rop), func(t *testing.T) {
+			fb, err := NewRDPFramebuffer(8, 8)
+			if err != nil {
+				t.Fatal(err)
+			}
+			basePixel := [4]byte{0x55, 0xaa, 0x33, 0xff}
+			initialPixels := make([]byte, 8*8*4)
+			for i := 0; i < len(initialPixels); i += 4 {
+				copy(initialPixels[i:i+4], basePixel[:])
+			}
+			if _, err := fb.Apply(RDPBitmapUpdate{Rectangles: []RDPBitmapRectangle{{Width: 8, Height: 8, Pixels: initialPixels}}}, time.Unix(161, 0)); err != nil {
+				t.Fatal(err)
+			}
+			order := mcsTestSCOrderWithBounds(
+				mcsTestPolygonSCOrder(0x0d, true, 1, 1, rop, 0x01, [3]byte{0x12, 0x34, 0x56}, 3, []byte{0x00, 3, 0, 0, 3, 0x7d, 0}),
+				mcsTestSCBoundsBlock(2, 2, 2, 2),
+			)
+			update, _, err := parseRDPOrdersUpdateData(mcsTestOrdersUpdateData(1, order, 0, 0), 8, 8, rdpPrimaryOrderState{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			frame, err := fb.Apply(update, time.Unix(162, 0))
+			if err != nil {
+				t.Fatal(err)
+			}
+			img, err := png.Decode(bytes.NewReader(frame.PNG))
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := append([]byte(nil), basePixel[:]...)
+			applyRDPROP2(want, [4]byte{0x12, 0x34, 0x56, 0xff}, rop)
+			for y := 0; y < 8; y++ {
+				for x := 0; x < 8; x++ {
+					got := color.RGBAModel.Convert(img.At(x, y)).(color.RGBA)
+					expected := color.RGBA{R: basePixel[0], G: basePixel[1], B: basePixel[2], A: basePixel[3]}
+					if x == 2 && y == 2 {
+						expected = color.RGBA{R: want[0], G: want[1], B: want[2], A: want[3]}
+					}
+					if got != expected {
+						t.Fatalf("pixel (%d,%d) = %#v, want %#v", x, y, got, expected)
+					}
+				}
+			}
+		})
+	}
 }

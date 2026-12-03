@@ -559,6 +559,130 @@ func parseRDPDstBltOrder(data []byte, control byte, state *rdpPrimaryOrderState,
 // use independent, cache-backed profiles with explicit fields, per-family absolute/delta coordinate
 // state and the session-shared clipping rectangle. Other
 // decoded order families remain unadvertised until their negotiated profiles are implemented.
+// parseRDPPolygonSCOrder decodes the strict solid-color polygon profile and applies
+// the shared session bounds only after the complete original geometry is rasterized.
+func parseRDPPolygonSCOrder(data []byte, control byte, state *rdpPrimaryOrderState, update *RDPBitmapUpdate,
+	totalPixels *uint64, desktopWidth, desktopHeight uint16) ([]byte, error) {
+	if state == nil || update == nil || totalPixels == nil ||
+		(control&rdpOrderZeroBoundsDeltas != 0 && control&rdpOrderBounds == 0) ||
+		control&rdpOrderDeltaCoordinates != 0 {
+		return data, ErrMCSConnection
+	}
+	flags, rest, err := readRDPPrimaryFieldFlags(data, 7, control)
+	if err != nil || flags != 0x7f {
+		return data, ErrMCSConnection
+	}
+	data = rest
+	var clipBounds [4]uint16
+	hasClipBounds := control&rdpOrderBounds != 0
+	if hasClipBounds && control&rdpOrderZeroBoundsDeltas == 0 {
+		state.bounds, data, err = readRDPPrimaryBounds(data, state.bounds)
+		if err != nil {
+			return data, ErrMCSConnection
+		}
+	}
+	clipBounds, hasClipBounds, clipVisible, err := resolveRDPPrimaryOrderClip(control, state, desktopWidth, desktopHeight)
+	if err != nil || len(data) < 11 {
+		return data, ErrMCSConnection
+	}
+	startX := int32(int16(binary.LittleEndian.Uint16(data[0:2])))
+	startY := int32(int16(binary.LittleEndian.Uint16(data[2:4])))
+	if !isSupportedRDPROP2(data[4]) || data[5] != 0x01 || startX < 0 || startY < 0 ||
+		startX >= int32(desktopWidth) || startY >= int32(desktopHeight) {
+		return data, ErrMCSConnection
+	}
+	polygonColor := [4]byte{data[6], data[7], data[8], 0xff}
+	deltaEntries, encodedLength := int(data[9]), int(data[10])
+	if deltaEntries < 2 || deltaEntries > maxRDPPolygonPoints || encodedLength == 0 ||
+		encodedLength > maxRDPPolygonBytes || encodedLength > len(data)-11 {
+		return data, ErrMCSConnection
+	}
+	deltaPoints, decodeErr := decodeRDPDeltaPoints(data[11:11+encodedLength], deltaEntries, startX, startY, desktopWidth, desktopHeight)
+	if decodeErr != nil {
+		return data, ErrMCSConnection
+	}
+	polygonPoints := make([][2]uint16, 1, len(deltaPoints)+1)
+	polygonPoints[0] = [2]uint16{uint16(startX), uint16(startY)}
+	polygonPoints = append(polygonPoints, deltaPoints...)
+	spans, bounds, pixels, rasterErr := rasterizeRDPPolygon(polygonPoints, 0x01, desktopWidth, desktopHeight)
+	if rasterErr != nil || pixels > maxRDPDesktopArea-*totalPixels {
+		return data, ErrMCSConnection
+	}
+	if hasClipBounds && clipVisible {
+		clipVisible = rdpBitmapSpansIntersectBounds(spans, clipBounds)
+	}
+	if clipVisible {
+		if len(update.Rectangles) >= maxRDPBitmapRects {
+			return data, ErrMCSConnection
+		}
+		update.Rectangles = append(update.Rectangles, RDPBitmapRectangle{
+			X: bounds[0], Y: bounds[1], Width: bounds[2], Height: bounds[3], operation: rdpBitmapRectanglePolygon,
+			polygonPoints: polygonPoints, polygonColor: polygonColor, polygonFillMode: 0x01, polygonROP2: data[4],
+			clipBounds: clipBounds, hasClipBounds: hasClipBounds,
+		})
+	}
+	*totalPixels += pixels
+	state.polygonSCUsed = true
+	return data[11+encodedLength:], nil
+}
+
+// parseRDPEllipseSCOrder decodes the strict solid-color ellipse profile with absolute
+// inclusive geometry and the same session-scoped clipping contract as PolygonSC.
+func parseRDPEllipseSCOrder(data []byte, control byte, state *rdpPrimaryOrderState, update *RDPBitmapUpdate,
+	totalPixels *uint64, desktopWidth, desktopHeight uint16) ([]byte, error) {
+	if state == nil || update == nil || totalPixels == nil ||
+		(control&rdpOrderZeroBoundsDeltas != 0 && control&rdpOrderBounds == 0) ||
+		control&rdpOrderDeltaCoordinates != 0 {
+		return data, ErrMCSConnection
+	}
+	flags, rest, err := readRDPPrimaryFieldFlags(data, 7, control)
+	if err != nil || flags != 0x7f {
+		return data, ErrMCSConnection
+	}
+	data = rest
+	var clipBounds [4]uint16
+	hasClipBounds := control&rdpOrderBounds != 0
+	if hasClipBounds && control&rdpOrderZeroBoundsDeltas == 0 {
+		state.bounds, data, err = readRDPPrimaryBounds(data, state.bounds)
+		if err != nil {
+			return data, ErrMCSConnection
+		}
+	}
+	clipBounds, hasClipBounds, clipVisible, err := resolveRDPPrimaryOrderClip(control, state, desktopWidth, desktopHeight)
+	if err != nil || len(data) < 13 {
+		return data, ErrMCSConnection
+	}
+	left := int32(int16(binary.LittleEndian.Uint16(data[0:2])))
+	top := int32(int16(binary.LittleEndian.Uint16(data[2:4])))
+	right := int32(int16(binary.LittleEndian.Uint16(data[4:6])))
+	bottom := int32(int16(binary.LittleEndian.Uint16(data[6:8])))
+	if !isSupportedRDPROP2(data[8]) || data[9] != 0x01 || left < 0 || top < 0 || right < left || bottom < top ||
+		right >= int32(desktopWidth) || bottom >= int32(desktopHeight) {
+		return data, ErrMCSConnection
+	}
+	ellipseColor := [4]byte{data[10], data[11], data[12], 0xff}
+	width, height := uint16(right-left+1), uint16(bottom-top+1)
+	spans, bounds, pixels, rasterErr := rasterizeRDPEllipse(uint16(left), uint16(top), width, height, desktopWidth, desktopHeight)
+	if rasterErr != nil || pixels > maxRDPDesktopArea-*totalPixels {
+		return data, ErrMCSConnection
+	}
+	if hasClipBounds && clipVisible {
+		clipVisible = rdpBitmapSpansIntersectBounds(spans, clipBounds)
+	}
+	if clipVisible {
+		if len(update.Rectangles) >= maxRDPBitmapRects {
+			return data, ErrMCSConnection
+		}
+		update.Rectangles = append(update.Rectangles, RDPBitmapRectangle{
+			X: bounds[0], Y: bounds[1], Width: bounds[2], Height: bounds[3], operation: rdpBitmapRectangleEllipse,
+			ellipseColor: ellipseColor, ellipseROP2: data[8], clipBounds: clipBounds, hasClipBounds: hasClipBounds,
+		})
+	}
+	*totalPixels += pixels
+	state.ellipseSCUsed = true
+	return data[13:], nil
+}
+
 // parseRDPPolygonCBOrder decodes the deliberately narrow cached-brush profile.
 // Every required field is present; BrushExtra is forbidden because the brush comes from
 // the negotiated cache. This avoids implicit per-order field-cache state.
@@ -887,6 +1011,13 @@ func parseRDPOrdersUpdateDataAt(data []byte, desktopWidth, desktopHeight, sessio
 			if control&^multiScrBltControlFlags != 0 || (control&rdpOrderZeroBoundsDeltas != 0 && control&rdpOrderBounds == 0) {
 				return RDPBitmapUpdate{}, initialState, fmt.Errorf("MultiScrBlt control flags=%#02x: %w", control, ErrMCSConnection)
 			}
+		} else if state.orderType == rdpOrderPolygonSC || state.orderType == rdpOrderEllipseSC {
+			// SC keeps absolute geometry and its fixed seven-field profile. Only
+			// shared bounds flags are added; coordinate deltas remain forbidden.
+			const scControlFlags = rdpOrderStandard | rdpOrderTypeChange | rdpOrderBounds | rdpOrderZeroBoundsDeltas
+			if control&^scControlFlags != 0 || (control&rdpOrderZeroBoundsDeltas != 0 && control&rdpOrderBounds == 0) {
+				return RDPBitmapUpdate{}, initialState, fmt.Errorf("SC control flags=%#02x: %w", control, ErrMCSConnection)
+			}
 		} else if control&^(rdpOrderStandard|rdpOrderTypeChange) != 0 {
 			return RDPBitmapUpdate{}, initialState, fmt.Errorf("primary order control flags=%#02x type=%#02x: %w", control, state.orderType, ErrMCSConnection)
 		}
@@ -979,71 +1110,16 @@ func parseRDPOrdersUpdateDataAt(data []byte, desktopWidth, desktopHeight, sessio
 			state.polylineUsed = true
 			continue
 		case rdpOrderPolygonSC:
-			// Strict seven-field profile: absolute start, R2_COPYPEN,
-			// ALTERNATE fill, RGB brush color and bounded delta points.
-			if len(data) < 12 || data[0] != 0x7f {
+			data, err = parseRDPPolygonSCOrder(data, control, &state, &result, &totalPixels, desktopWidth, desktopHeight)
+			if err != nil {
 				return RDPBitmapUpdate{}, initialState, ErrMCSConnection
 			}
-			data = data[1:]
-			startX := int32(int16(binary.LittleEndian.Uint16(data[0:2])))
-			startY := int32(int16(binary.LittleEndian.Uint16(data[2:4])))
-			if !isSupportedRDPROP2(data[4]) || data[5] != 0x01 || startX < 0 || startY < 0 ||
-				startX >= int32(desktopWidth) || startY >= int32(desktopHeight) {
-				return RDPBitmapUpdate{}, initialState, ErrMCSConnection
-			}
-			polygonColor := [4]byte{data[6], data[7], data[8], 0xff}
-			deltaEntries := int(data[9])
-			encodedLength := int(data[10]) // cbData delimits this field; later orders may follow.
-			if deltaEntries < 2 || deltaEntries > maxRDPPolygonPoints || encodedLength == 0 ||
-				encodedLength > maxRDPPolygonBytes || encodedLength > len(data)-11 {
-				return RDPBitmapUpdate{}, initialState, ErrMCSConnection
-			}
-			deltaPoints, decodeErr := decodeRDPDeltaPoints(data[11:11+encodedLength], deltaEntries, startX, startY, desktopWidth, desktopHeight)
-			if decodeErr != nil {
-				return RDPBitmapUpdate{}, initialState, ErrMCSConnection
-			}
-			polygonPoints := make([][2]uint16, 1, len(deltaPoints)+1)
-			polygonPoints[0] = [2]uint16{uint16(startX), uint16(startY)}
-			polygonPoints = append(polygonPoints, deltaPoints...)
-			_, bounds, pixels, polygonErr := rasterizeRDPPolygon(polygonPoints, 0x01, desktopWidth, desktopHeight)
-			if polygonErr != nil || len(result.Rectangles) >= maxRDPBitmapRects || pixels > maxRDPDesktopArea-totalPixels {
-				return RDPBitmapUpdate{}, initialState, ErrMCSConnection
-			}
-			result.Rectangles = append(result.Rectangles, RDPBitmapRectangle{
-				X: bounds[0], Y: bounds[1], Width: bounds[2], Height: bounds[3], operation: rdpBitmapRectanglePolygon,
-				polygonPoints: polygonPoints, polygonColor: polygonColor, polygonFillMode: 0x01, polygonROP2: data[4],
-			})
-			totalPixels += pixels
-			state.polygonSCUsed = true
-			data = data[11+encodedLength:]
 			continue
 		case rdpOrderEllipseSC:
-			// Strict seven-field profile with inclusive, absolute 16-bit bounds.
-			if len(data) < 14 || data[0] != 0x7f {
+			data, err = parseRDPEllipseSCOrder(data, control, &state, &result, &totalPixels, desktopWidth, desktopHeight)
+			if err != nil {
 				return RDPBitmapUpdate{}, initialState, ErrMCSConnection
 			}
-			data = data[1:]
-			left := int32(int16(binary.LittleEndian.Uint16(data[0:2])))
-			top := int32(int16(binary.LittleEndian.Uint16(data[2:4])))
-			right := int32(int16(binary.LittleEndian.Uint16(data[4:6])))
-			bottom := int32(int16(binary.LittleEndian.Uint16(data[6:8])))
-			if !isSupportedRDPROP2(data[8]) || data[9] != 0x01 || left < 0 || top < 0 || right < left || bottom < top ||
-				right >= int32(desktopWidth) || bottom >= int32(desktopHeight) {
-				return RDPBitmapUpdate{}, initialState, ErrMCSConnection
-			}
-			ellipseColor := [4]byte{data[10], data[11], data[12], 0xff}
-			width, height := uint16(right-left+1), uint16(bottom-top+1)
-			_, bounds, pixels, ellipseErr := rasterizeRDPEllipse(uint16(left), uint16(top), width, height, desktopWidth, desktopHeight)
-			if ellipseErr != nil || len(result.Rectangles) >= maxRDPBitmapRects || pixels > maxRDPDesktopArea-totalPixels {
-				return RDPBitmapUpdate{}, initialState, ErrMCSConnection
-			}
-			result.Rectangles = append(result.Rectangles, RDPBitmapRectangle{
-				X: bounds[0], Y: bounds[1], Width: bounds[2], Height: bounds[3], operation: rdpBitmapRectangleEllipse,
-				ellipseColor: ellipseColor, ellipseROP2: data[8],
-			})
-			totalPixels += pixels
-			state.ellipseSCUsed = true
-			data = data[13:]
 			continue
 		case rdpOrderLineTo:
 			// Strict ten-field profile: transparent background, absolute
