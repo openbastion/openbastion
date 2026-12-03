@@ -5744,3 +5744,19 @@ Validation de l'incrément 65 :
 - **Atomicité** : les listes complètes sont décodées et validées avant création des rectangles framebuffer. Une erreur tardive renvoie l'état initial et aucune mise à jour partielle ; les bornes explicites valides sont commises même si tous les rectangles sont invisibles.
 - **Tests ajoutés** : bornes absolues/delta/zero-delta, absence d'héritage implicite, bornes inversées, clipping gauche/haut/droite/bas du bureau, intersections partielles et vides, rectangle invisible suivi d'un delta visible, rollback tardif, trois ROP pixel par pixel et seeds fuzz dédiés.
 - **Validation locale** : `make test` PASS (tous les modules Go) ; `make vet` PASS ; `make build` PASS ; `go test ./pkg/rdp -count=1` PASS ; `go test -race ./pkg/rdp -count=1` PASS ; fuzz `FuzzParseRDPOrdersUpdate` PASS (plus de 214 000 exécutions) ; `git diff --check` et `gofmt` PASS. Aucun test Windows exécuté localement.
+
+
+## 2026-12-03 — ADR-0160 : relevé d'activité privilégiée, incrément 2 (Audit Service)
+
+- **Décision** : ADR-0160 accepté le 3 décembre 2026 (#358 proposé, #359 accepté). Incrément 2 livré sur `feat/adr-0160-audit-report` : `POST /audit/v1/reports/privileged-activity`, interne, `admin-cli` et `api-gateway` seulement.
+- **Ce que fait la route** : elle vérifie la chaîne et les archives dans une seule lecture, compte les agrégats de `[from, to)`, écrit `audit.activity_report.served` au nom du lecteur, puis répond. Une vérification impossible donne `503`, jamais un rapport partiel.
+- **Défaut corrigé** : la lecture des archives ne rendait que les événements d'injection (suffisant pour ADR-0112). Un rapport sur des mois archivés aurait compté 2 événements au lieu de 7. Elle rend maintenant tous les événements vérifiés.
+- **Écart de données constaté** : aucun événement de session du Broker ne porte `protocol`. La ventilation par protocole est donc entièrement `unknown` jusqu'à l'incrément 2 bis.
+- **Mesures** (PostgreSQL 16 en Docker, WSL2) : 10 000 événements, rapport en 127 ms ; 100 000 événements, 1,42 s. 1 000 000 n'est pas mesuré. Le coût est celui de toute la chaîne, pas de la période.
+- **Validation locale** :
+  - tests de l'Audit Service, avec `-race` sur `application` et `interfaces`, et PostgreSQL réel en schéma isolé : PASS ;
+  - test de contrats (`activityReportRequest` déclaré) : PASS ;
+  - intégration `SecretInjection|Archiv|AuditChain|VerifyChain|SessionAlert` sur processus réels : PASS (97 s) ;
+  - 8 mutations, 8 tuées.
+- **Environnement** : dans un worktree neuf, `make proto-gen` est nécessaire avant les tests d'intégration. Sans lui, la Gateway ne compile pas (`proto/recording/v1` absent, fichiers `*.pb.go` hors de git).
+

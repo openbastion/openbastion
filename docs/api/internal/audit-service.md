@@ -55,6 +55,75 @@ curl --fail --silent --show-error \
 ```
 
 
+## `POST /audit/v1/reports/privileged-activity` (ADR-0160)
+
+Le relevé d'activité privilégiée : des agrégats sur une période fermée, comptés sur l'historique vérifié (chaîne retenue et archives), jamais sur l'état courant du Broker.
+
+- **Appelants mTLS autorisés :** `admin-cli` et `api-gateway`. Tout autre service est refusé.
+- **Méthode :** `POST`, parce que servir le rapport écrit sa lecture dans la chaîne. `405` pour une autre méthode.
+- **Corps** (4 Kio au plus, champs inconnus refusés) : `{"from": "<RFC 3339>", "to": "<RFC 3339>", "actor_id": "…"}`.
+  - `actor_id` est **exigé** de `api-gateway` : c'est l'utilisateur tiré du jeton vérifié, comme pour l'acquittement d'une alerte (ADR-0117).
+  - `actor_id` est **refusé** de `admin-cli` (`400`) : le lecteur est alors `admin-cli` lui-même.
+- **Période :** `from < to`, `to` au plus à l'heure du service, 92 jours au plus. Sinon `400`, et rien n'est écrit.
+
+| Réponse | Quand |
+|---|---|
+| `200` | La chaîne retenue, ses ancres et checkpoints, et chaque archive référencée ont été vérifiés dans la même lecture ; le rapport est compté ; sa lecture est écrite dans la chaîne (`audit.activity_report.served`, émetteur `audit-service`, acteur = le lecteur, détails `from`, `to`, `report_digest`, `events_in_period`, `last_event_id`). `Cache-Control: no-store`. |
+| `400` | Corps ou période invalide, `actor_id` absent (Gateway) ou présent (`admin-cli`). |
+| `422` `range_too_large` | Plus de 1 000 000 d'événements dans la période. |
+| `503` | Chaîne, ancre, checkpoint ou archive non vérifiable, base indisponible, ou lecture du rapport impossible à écrire. Aucun corps partiel. Ce n'est pas un verdict sur la chaîne (ADR-0119) : seul `verify-chain` en donne un. |
+
+Réponse :
+
+```json
+{
+  "report": {
+    "version": 1,
+    "from": "2026-11-01T00:00:00Z",
+    "to": "2026-12-01T00:00:00Z",
+    "events_in_period": 1842,
+    "first_event_id": "evt_…",
+    "last_event_id": "evt_…",
+    "last_event_hash": "<64 hex>",
+    "by_action": [{"action": "session.create", "succeeded": 120, "failed": 3}],
+    "sessions": [{"protocol": "unknown", "created": 120, "connected": 117, "terminated": 98, "expired": 19}],
+    "approvals": {"requested": 12, "approved": 10, "rejected": 2},
+    "break_glass": {"requested": 1, "approved": 1, "rejected": 0},
+    "secret_injections": {"completed": 40, "failed": 1, "outcome_unknown": 0},
+    "alerts": {
+      "detected": {"info": 0, "low": 2, "medium": 1, "high": 0, "critical": 0, "unknown": 0},
+      "acknowledged": {"info": 0, "low": 2, "medium": 0, "high": 0, "critical": 0, "unknown": 0}
+    }
+  },
+  "report_digest": "<64 hex>",
+  "as_of": "2026-12-03T10:00:00Z",
+  "coverage": "verified_archives_and_retained_chain",
+  "scanned_events": 250000,
+  "archived_events": 200000,
+  "served_event_id": "evt_…"
+}
+```
+
+- **Ce qui est compté.**
+  - `by_action` : chaque action de la période, réussie ou en échec.
+  - Les autres catégories ne comptent que les événements réussis.
+  - `sessions` : `session.create`, `session.connect`, `session.terminate` et `session.expire`, ventilés par le détail `protocol`. Un événement sans ce détail compte sous `unknown`. Aujourd'hui, les événements de session du Broker ne portent pas `protocol` : tout compte sous `unknown` jusqu'à l'incrément 2 bis d'ADR-0160.
+  - `approvals` et `break_glass` : les événements `session.approval_*` et `session.breakglass_*` du Broker. Les événements `workflow.*` restent visibles dans `by_action`, pour ne pas compter deux fois une même demande.
+  - `secret_injections` : le classement d'ADR-0112, pour les injections dont la première preuve tombe dans la période. Les collages (ADR-0133) n'ont pas de classement : ils ne sont visibles que dans `by_action`.
+  - `alerts` : par le détail `severity`. Une valeur hors des cinq connues compte sous `unknown`.
+- **Ce qui n'y est jamais** : acteur, compte, cible, adresse, contenu des détails, score, verdict de conformité ou d'intégrité.
+- **L'empreinte** : `report_digest` est le SHA-256 hexadécimal de l'encodage JSON de `report`, dans l'ordre fixe des champs de la version 1. `report` ne dépend que des événements de `[from, to)` : la même période redonne la même empreinte, plus tard et après archivage. Un événement ajouté ou retiré dans la période la change. `as_of`, `coverage`, `scanned_events`, `archived_events` et `served_event_id` décrivent le calcul, pas la période : ils sont hors de l'empreinte.
+
+Depuis le poste d'administration :
+
+```sh
+curl --fail --silent --show-error \
+  --cacert .pki/ca.pem --cert .pki/admin-cli/cert.pem --key .pki/admin-cli/key.pem \
+  -H 'Content-Type: application/json' \
+  -d '{"from":"2026-11-01T00:00:00Z","to":"2026-12-01T00:00:00Z"}' \
+  'https://127.0.0.1:8082/audit/v1/reports/privileged-activity'
+```
+
 ## Lectures internes de la file d’alertes de session (ADR-0117/0122)
 
 Ces routes internes sont réservées à l’identité mTLS `api-gateway`. Elles ne sont pas des routes opérateur et ne sont jamais exposées directement. La Gateway doit vérifier le bearer token et la permission Authorization sur la ressource et l’action exactes avant chaque appel. Le certificat mTLS ne transporte que l’identité du workload ; aucun utilisateur ou rôle n’est accepté dans le corps ou la query.
