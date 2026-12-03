@@ -29,7 +29,8 @@ func TestPostgresActivityReport_CountsWhatTheDatabaseHolds_AndWritesItsRead(t *t
 		t.Fatal(err)
 	}
 	time.Sleep(2 * time.Millisecond)
-	to := time.Now().UTC()
+	// Truncated as event stamps are: a period may end at the service's microsecond, not inside it.
+	to := time.Now().UTC().Truncate(time.Microsecond)
 
 	first, err := svc.PrivilegedActivityReport(ctx, from, to, "auditor")
 	if err != nil {
@@ -75,7 +76,8 @@ func TestPostgresActivityReport_Measure(t *testing.T) {
 	}
 	t.Logf("%d events written in %s", n, time.Since(start))
 	time.Sleep(2 * time.Millisecond)
-	to := time.Now().UTC()
+	// Truncated as event stamps are: a period may end at the service's microsecond, not inside it.
+	to := time.Now().UTC().Truncate(time.Microsecond)
 	start = time.Now()
 	got, err := svc.PrivilegedActivityReport(ctx, from, to, "auditor")
 	if err != nil {

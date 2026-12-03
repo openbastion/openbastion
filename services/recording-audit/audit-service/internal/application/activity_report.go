@@ -137,6 +137,8 @@ func (s *AuditService) PrivilegedActivityReport(ctx context.Context, from, to ti
 	}
 	// The clock is read under the append lock: every event stamped before asOf is then already
 	// appended, so a period that ends by asOf cannot gain an event after it is counted.
+	// asOf is truncated as event stamps are: an event appended after this read is stamped asOf or
+	// later, so a period may end at asOf, not past it — not even within the same microsecond.
 	s.mu.Lock()
 	asOf := s.now().UTC().Truncate(time.Microsecond)
 	s.mu.Unlock()

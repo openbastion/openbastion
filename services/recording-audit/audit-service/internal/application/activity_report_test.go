@@ -162,14 +162,24 @@ func TestActivityReport_RefusesAPeriodThatIsNotClosedPastAndBounded(t *testing.T
 	if _, err := svc.PrivilegedActivityReport(context.Background(), at(11).Add(-MaxActivityReportPeriod), at(11), "auditor"); err != nil {
 		t.Fatalf("exactly 92 days: %v", err)
 	}
+	// A period ending inside the current microsecond is not closed: an event appended next would
+	// be stamped at its start, inside the period (CI caught a test that asked for one).
+	c.t = at(12).Add(500 * time.Nanosecond)
+	if _, err := svc.PrivilegedActivityReport(context.Background(), at(1), c.t, "auditor"); !errors.Is(err, ErrInvalidActivityReportPeriod) {
+		t.Fatalf("a period ending within the current microsecond: %v", err)
+	}
+	if _, err := svc.PrivilegedActivityReport(context.Background(), at(1), at(12), "auditor"); err != nil {
+		t.Fatalf("a period ending at the current microsecond: %v", err)
+	}
+	c.t = at(12)
 	for _, actor := range []string{"", "bad\nactor"} {
 		if _, err := svc.PrivilegedActivityReport(context.Background(), at(1), at(2), actor); !errors.Is(err, ErrInvalidActivityReportActor) {
 			t.Fatalf("actor %q: err %v", actor, err)
 		}
 	}
 	after, _ := store.All(context.Background())
-	if len(after) != len(before)+1 {
-		t.Fatalf("refused reports wrote %d events, want only the one served", len(after)-len(before))
+	if len(after) != len(before)+2 {
+		t.Fatalf("refused reports wrote %d events, want only the two served", len(after)-len(before))
 	}
 }
 

@@ -64,7 +64,7 @@ Le relevé d'activité privilégiée : des agrégats sur une période fermée, c
 - **Corps** (4 Kio au plus, champs inconnus refusés) : `{"from": "<RFC 3339>", "to": "<RFC 3339>", "actor_id": "…"}`.
   - `actor_id` est **exigé** de `api-gateway` : c'est l'utilisateur tiré du jeton vérifié, comme pour l'acquittement d'une alerte (ADR-0117).
   - `actor_id` est **refusé** de `admin-cli` (`400`) : le lecteur est alors `admin-cli` lui-même.
-- **Période :** `from < to`, `to` au plus à l'heure du service, 92 jours au plus. Sinon `400`, et rien n'est écrit.
+- **Période :** `from < to`, `to` au plus à l'heure du service tronquée à la microseconde (la précision des horodatages d'événements : une période qui finit à l'intérieur de la microseconde en cours n'est pas encore close), 92 jours au plus. Sinon `400`, et rien n'est écrit.
 
 | Réponse | Quand |
 |---|---|
