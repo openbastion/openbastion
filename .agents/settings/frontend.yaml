@@ -10,6 +10,16 @@ admin_ui:
     build: make ui-build      # tsc --noEmit puis vite build
     typecheck: npm run typecheck
   served_by: api-gateway sous /ui/ (ADMIN_UI_DIR absolu contenant index.html)
+user_portal:
+  path: web/user-portal
+  adr: ADR-0075
+  runtime_dependencies: [react, react-dom]   # plus les pairs Radix et react-router qu'exige @openbastion/ui ; le portail n'a pas de routeur (ADR-0075 § 1)
+  lockfile: sous-ensemble strict de celui de l'Admin UI, mêmes versions (UP-01)
+  install: npm ci
+  commands:
+    test: make ui-test        # vitest run, après l'Admin UI
+    build: make ui-build      # tsc --noEmit puis vite build, base /portal/
+  served_by: personne encore — /portal/ n'est pas servi par la Gateway (ADR-0075 § 7)
   csp: stricte, aucun script en ligne ni origine tierce, frame-ancestors 'none'
   token_storage: mémoire seulement
   preview_flag: BASE44_PREVIEW_MODE=1     # seul drapeau qui change vite.config.ts (base / et relais vers la Gateway)

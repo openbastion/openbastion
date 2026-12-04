@@ -204,6 +204,29 @@ Les lots fonctionnels sont séparés afin de livrer une base utile sans simuler 
 
 Aucun écran ne présente de données, compteurs, disponibilité, scores ou fonctions simulés. Une capacité backend absente reste absente de l'interface jusqu'à livraison de son contrat public.
 
+### UP-01 — livré le 4 décembre 2026 (#372)
+
+- **Application** : `web/user-portal/`, React, TypeScript et Vite. Elle est construite sur `@openbastion/ui`, `@openbastion/design-tokens` et `@openbastion/icons`, sans importer de code de l'Admin UI.
+- **Connexion** :
+  - un compte local (`POST /auth/login`), puis, quand les rôles l'exigent, le code à usage unique (`POST /auth/mfa/verify`) ;
+  - une clé de sécurité exigée ou un enrôlement est annoncé avec un renvoi vers l'Admin UI, jamais contourné ;
+  - l'annuaire et le fournisseur fédéré viendront à leur lot (renversable) ;
+  - les textes d'erreur sont ceux du portail, jamais ceux du serveur.
+- **Jeton** : en mémoire seulement (§ 6). Recharger la page déconnecte.
+- **Coque** : la coque partagée, avec les seules destinations livrées (« Accueil »). Aucune donnée simulée (§ 9).
+- **Thème** : système, clair ou sombre. C'est la seule préférence conservée (`localStorage`).
+- **Pas de routeur** (§ 1, renversable) : une destination tenue en état. `react-router` n'est installé que comme pair de `@openbastion/ui`.
+- **Hébergement** : build sous `/portal/`. La Gateway ne sert pas encore ce chemin (§ 7).
+- **Dépendances** : le lockfile est un sous-ensemble strict de celui de l'Admin UI, aux mêmes versions (193 paquets). `npm install` échouait dans le résolveur de pairs d'npm ; le lockfile a été dérivé de celui de l'Admin UI, puis élagué par npm, et `npm ci` le reproduit. `make ui-test`, `make ui-build`, `make vuln` et Dependabot couvrent le portail.
+- **Tests** : 9 tests Vitest. 7 mutations, 7 tuées :
+  - jeton en stockage ;
+  - jeton gardé à la déconnexion ;
+  - mot de passe gardé ;
+  - second facteur non pris en charge demandé quand même ;
+  - texte du serveur relayé ;
+  - défi perdu ;
+  - thème non conservé.
+
 ## Conséquences
 
 - (+) Les parcours d'administration et de self-service sont isolés, tout en partageant un socle frontend contrôlé.

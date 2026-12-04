@@ -1,5 +1,7 @@
 # Admin UI (`web/admin-ui`, ADR-0036)
 
+> Ces règles valent aussi pour le User Portal (`web/user-portal`, ADR-0075), qui sera servi sous `/portal/` au lieu de `/ui/`. Les deux applications ne s'importent jamais l'une l'autre (ADR-0075 § 1).
+
 > Règle : applique-la à chaque ligne que tu écris. Si elle te paraît fausse pour un cas précis, ne l'enfreins pas en silence : suis-la, ou signale l'exception dans le rapport. Les interdictions absolues sont dans `policies/`.
 
 1. React + Vite + TypeScript, versions exactes, lockfile commité, `npm ci`. Les applications fournissent React/React DOM et les peer dependencies Radix exigées par `@openbastion/ui` ; aucune autre dépendance UI ne doit être ajoutée hors du package partagé. `i18next` et `react-i18next` sont la seule exception, pour l'internationalisation de l'application.

@@ -3,7 +3,7 @@ before_every_commit:
   - make build vet
   - tests des modules touchés (go test -count=1 <modules>)
   - gofmt -l sur les fichiers .go modifiés ou nouveaux → vide
-  - make ui-test ui-build si web/admin-ui est touché
+  - make ui-test ui-build si web/admin-ui, web/user-portal ou web/packages est touché
   - les YAML modifiés passent un vrai analyseur (rules/documentation.md §5)
 before_a_milestone:
   - make build vet

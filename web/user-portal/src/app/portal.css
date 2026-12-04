@@ -1,0 +1,11 @@
+/* The portal's own layout (ADR-0075 § 3.1): semantic tokens only, from @openbastion/design-tokens. */
+.skip-link { position: absolute; left: -9999px; }
+.skip-link:focus { left: var(--ob-space-4, 1rem); top: var(--ob-space-4, 1rem); z-index: 10; }
+.portal-login { min-height: 100vh; display: grid; place-items: center; padding: var(--ob-space-6, 1.5rem); }
+.portal-login-card { width: min(26rem, 100%); display: grid; gap: var(--ob-space-4, 1rem); }
+.portal-home { display: grid; gap: var(--ob-space-4, 1rem); max-width: 48rem; }
+.portal-identity { display: grid; grid-template-columns: max-content 1fr; gap: var(--ob-space-2, 0.5rem) var(--ob-space-4, 1rem); margin: 0; }
+.portal-identity dt { font-weight: 600; }
+.portal-identity dd { margin: 0; overflow-wrap: anywhere; }
+.portal-sidebar-footer { display: grid; gap: var(--ob-space-2, 0.5rem); }
+.portal-theme { display: grid; gap: var(--ob-space-1, 0.25rem); }

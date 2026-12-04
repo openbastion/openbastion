@@ -5871,3 +5871,13 @@ Validation de l'incrément 65 :
 - **Accepté** par le propriétaire le 4 décembre 2026 (« Accepté ADR-0075 et créer web/user-portal/ »).
 - **Note à l'acceptation** ajoutée à l'ADR : ADR-0137 accepté, paquets partagés existants, contrats d'ADR-0161, aucun chemin `/portal/` servi.
 - **Suite** : UP-01, les fondations de `web/user-portal/`.
+
+## 2026-12-04 — ADR-0075 : UP-01, fondations de `web/user-portal/`
+
+- **Fait** :
+  - connexion par compte local et code à usage unique, jeton en mémoire seulement ;
+  - coque partagée avec « Accueil » seulement ;
+  - thème système, clair ou sombre ;
+  - build sous `/portal/`, pas encore servi.
+- **Piège npm** : `npm install` plante dans le résolveur de pairs (`Cannot read properties of null (reading 'edgesOut')`) avec les paquets `file:` qui déclarent des pairs. Contournement : partir du lockfile de l'Admin UI, ajuster la racine, puis `npm install`, qui élague. Le résultat est un sous-ensemble strict aux mêmes versions, et `npm ci` le reproduit.
+- **Validation** : Vitest 9/9, build, audit npm PASS, `make ui-test` couvre les deux applications ; 7 mutations, 7 tuées.
