@@ -15,8 +15,30 @@ import (
 )
 
 type expiryAudit struct {
-	events []string
-	down   bool
+	events    []string
+	protocols map[string]string // the protocol detail each expiry was written with (ADR-0160)
+	down      bool
+}
+
+func (a *expiryAudit) EmitEventWithDetails(ctx context.Context, actorID, action, resourceType, resourceID string, details map[string]string, success bool) error {
+	if err := a.EmitEvent(ctx, actorID, action, resourceType, resourceID, success); err != nil {
+		return err
+	}
+	if a.protocols == nil {
+		a.protocols = map[string]string{}
+	}
+	a.protocols[resourceID] = details["protocol"]
+	return nil
+}
+
+// wantProtocols fails unless every expiry was written with its session's protocol: s_request
+// is a VNC request, the others SSH sessions.
+func (a *expiryAudit) wantProtocols(t *testing.T) {
+	t.Helper()
+	want := map[string]string{"s_unused": "ssh", "s_request": "vnc"}
+	if fmt.Sprint(a.protocols) != fmt.Sprint(want) {
+		t.Fatalf("expiries written with protocols %v, want %v", a.protocols, want)
+	}
 }
 
 func (a *expiryAudit) EmitEvent(_ context.Context, actorID, action, resourceType, resourceID string, success bool) error {
@@ -41,7 +63,11 @@ func expiringBroker(t *testing.T, now time.Time) (*application.SessionBrokerServ
 		{"s_running", domain.StatusActive, now.Add(time.Hour)},
 		{"s_terminated", domain.StatusTerminated, now.Add(-time.Hour)},
 	} {
-		_ = store.Save(context.Background(), &domain.Session{ID: s.id, Status: s.status, Protocol: "ssh", RequestedBy: "u",
+		protocol := "ssh"
+		if s.id == "s_request" {
+			protocol = "vnc"
+		}
+		_ = store.Save(context.Background(), &domain.Session{ID: s.id, Status: s.status, Protocol: protocol, RequestedBy: "u",
 			PrivilegedAccountID: "acc", CreatedAt: now.Add(-2 * time.Hour), ExpiresAt: s.end})
 	}
 	svc := application.NewSessionBrokerService(store, &fakeAuthz{}, &fakeVaultAuthorizer{}, audit, &fakeAccountLookup{}, &fakeProxyClient{})
@@ -59,6 +85,7 @@ func TestExpireDue_ExpiresWhatIsPastItsEnd_AndWritesEachAsASystemAction(t *testi
 	if got := fmt.Sprint(audit.events); got != want {
 		t.Fatalf("events %s, want %s — no actor: the system expires", got, want)
 	}
+	audit.wantProtocols(t)
 	for id, st := range map[string]domain.SessionStatus{"s_unused": domain.StatusExpired, "s_request": domain.StatusExpired, "s_running": domain.StatusActive, "s_terminated": domain.StatusTerminated} {
 		if s, _ := store.Get(context.Background(), id); s.Status != st {
 			t.Fatalf("%s: %s, want %s", id, s.Status, st)
@@ -84,6 +111,7 @@ func TestExpireDue_TheAuditDown_TheExpiriesWait_AndAreWrittenOnceAtTheNextSweep(
 	if _, written, err := svc.ExpireDue(context.Background()); err != nil || written != 2 {
 		t.Fatalf("audit back: wrote %d, %v; want the two expiries, at once, not after the grace", written, err)
 	}
+	audit.wantProtocols(t) // kept while the expiries waited
 	if _, written, _ := svc.ExpireDue(context.Background()); written != 0 || len(audit.events) != 2 {
 		t.Fatalf("wrote %d more, %d in all: once each", written, len(audit.events))
 	}
@@ -107,6 +135,7 @@ func TestExpireDue_WritesWhatAnotherReplicaLeft_AfterTheGrace(t *testing.T) {
 	if _, written, err := svc.ExpireDue(context.Background()); err != nil || written != 2 {
 		t.Fatalf("after the grace: wrote %d, %v; want 2", written, err)
 	}
+	audit.wantProtocols(t) // read back from the rows another replica expired
 }
 
 // A service built by hand, with no clock given, sweeps on the system clock.

@@ -107,7 +107,7 @@ Réponse :
 - **Ce qui est compté.**
   - `by_action` : chaque action de la période, réussie ou en échec.
   - Les autres catégories ne comptent que les événements réussis.
-  - `sessions` : `session.create`, `session.connect`, `session.terminate` et `session.expire`, ventilés par le détail `protocol`. Un événement sans ce détail compte sous `unknown`. Aujourd'hui, les événements de session du Broker ne portent pas `protocol` : tout compte sous `unknown` jusqu'à l'incrément 2 bis d'ADR-0160.
+  - `sessions` : `session.create`, `session.connect`, `session.terminate` et `session.expire`, ventilés par le détail `protocol`. Un événement sans ce détail compte sous `unknown`. Le Session Broker l'écrit sur ces quatre événements depuis l'incrément 2 bis d'ADR-0160 (4 décembre 2026). Les événements plus anciens restent sous `unknown`.
   - `approvals` et `break_glass` : les événements `session.approval_*` et `session.breakglass_*` du Broker. Les événements `workflow.*` restent visibles dans `by_action`, pour ne pas compter deux fois une même demande.
   - `secret_injections` : le classement d'ADR-0112, pour les injections dont la première preuve tombe dans la période. Les collages (ADR-0133) n'ont pas de classement : ils ne sont visibles que dans `by_action`.
   - `alerts` : par le détail `severity`. Une valeur hors des cinq connues compte sous `unknown`.

@@ -39,9 +39,12 @@ type VaultAuthorizer interface {
 	AuthorizeScope(ctx context.Context, sessionID, accountID, proxyServiceID string, ttl time.Duration) (scopeToken string, expiresAt time.Time, err error)
 }
 
-// AuditEmitter is the port to AuditIngestion (proto/audit/v1/audit.proto).
+// AuditEmitter is the port to AuditIngestion (proto/audit/v1/audit.proto). Every session
+// lifecycle event carries details (its protocol, ADR-0160), so an emitter that cannot write
+// them is not an emitter the Broker can run with.
 type AuditEmitter interface {
 	EmitEvent(ctx context.Context, actorID, action, resourceType, resourceID string, success bool) error
+	EmitEventWithDetails(ctx context.Context, actorID, action, resourceType, resourceID string, details map[string]string, success bool) error
 }
 
 // ApprovalTicketInput distinguishes a string ticket from another JSON value. A malformed
@@ -51,19 +54,20 @@ type ApprovalTicketInput struct {
 	IsString bool
 }
 
-type detailedAuditEmitter interface {
-	EmitEventWithDetails(ctx context.Context, actorID, action, resourceType, resourceID string, details map[string]string, success bool) error
-}
-
 func (s *SessionBrokerService) emitAudit(ctx context.Context, actorID, action, resourceType, resourceID string, details map[string]string, success bool) error {
 	if len(details) == 0 {
 		return s.audit.EmitEvent(ctx, actorID, action, resourceType, resourceID, success)
 	}
-	detailed, ok := s.audit.(detailedAuditEmitter)
-	if !ok {
-		return fmt.Errorf("audit emitter cannot protect event details")
-	}
-	return detailed.EmitEventWithDetails(ctx, actorID, action, resourceType, resourceID, details, success)
+	return s.audit.EmitEventWithDetails(ctx, actorID, action, resourceType, resourceID, details, success)
+}
+
+// protocolDetail is the detail every session lifecycle event carries (ADR-0160): the
+// privileged-activity report counts sessions per protocol from it, and an event without it
+// counts under "unknown". The protocol is never the caller's free text: a requested one has
+// passed the proxy registry (proxies.Select) before any event is written, and a stored one
+// is in a signed row (ADR-0116).
+func protocolDetail(protocol string) map[string]string {
+	return map[string]string{"protocol": protocol}
 }
 
 // AccountLookup resolves a privileged account's connection metadata —
@@ -466,7 +470,7 @@ func (s *SessionBrokerService) createSession(ctx context.Context, requestedBy st
 	if !allowed {
 		sess.Status = domain.StatusDenied
 		_ = s.sessions.Save(ctx, sess) // a denied attempt is still recorded — Full Auditability, docs/architecture/principles.md
-		_ = s.audit.EmitEvent(ctx, requestedBy, "session.create", "session", sess.ID, false)
+		_ = s.emitAudit(ctx, requestedBy, "session.create", "session", sess.ID, protocolDetail(protocol), false)
 		return nil, fmt.Errorf("access denied: %s", reason)
 	}
 
@@ -480,13 +484,13 @@ func (s *SessionBrokerService) createSession(ctx context.Context, requestedBy st
 		}
 		sess.Status = domain.StatusDenied
 		_ = s.sessions.Save(ctx, sess)
-		_ = s.audit.EmitEvent(ctx, requestedBy, "session.create", "session", sess.ID, false)
+		_ = s.emitAudit(ctx, requestedBy, "session.create", "session", sess.ID, protocolDetail(protocol), false)
 		return nil, err
 	}
 	if protocol != accountProtocol {
 		sess.Status = domain.StatusDenied
 		_ = s.sessions.Save(ctx, sess)
-		_ = s.audit.EmitEvent(ctx, requestedBy, "session.create", "session", sess.ID, false)
+		_ = s.emitAudit(ctx, requestedBy, "session.create", "session", sess.ID, protocolDetail(protocol), false)
 		return nil, fmt.Errorf("%w: requested %s, account is %s", domain.ErrProtocolMismatch, protocol, accountProtocol)
 	}
 	// The clipboard of an RDP session (ADR-0096): each direction its own right, granted now, while
@@ -545,7 +549,7 @@ func (s *SessionBrokerService) createSession(ctx context.Context, requestedBy st
 	}
 
 	sess.Status = domain.StatusActive
-	if err := s.audit.EmitEvent(ctx, requestedBy, "session.create", "session", sess.ID, true); err != nil {
+	if err := s.emitAudit(ctx, requestedBy, "session.create", "session", sess.ID, protocolDetail(protocol), true); err != nil {
 		sess.Status = domain.StatusDenied
 		_ = s.sessions.Save(ctx, sess)
 		return nil, fmt.Errorf("%w: cannot grant session: audit emission failed (fail-closed, docs/deployment/high-availability.md §1): %w", domain.ErrUnavailable, err)
@@ -698,7 +702,7 @@ func (s *SessionBrokerService) TerminateSession(ctx context.Context, id, callerI
 			return nil, fmt.Errorf("%w (asking the Authorization Service: %v)", domain.ErrUnavailable, err)
 		}
 		if !allowed {
-			_ = s.audit.EmitEvent(ctx, callerID, "session.terminate", "session", sess.ID, false)
+			_ = s.emitAudit(ctx, callerID, "session.terminate", "session", sess.ID, protocolDetail(sess.Protocol), false)
 			return nil, fmt.Errorf("%w: only the requester of a session, or somebody with a policy to terminate on this account, can end it: %s", domain.ErrForbidden, reason)
 		}
 	}
@@ -714,7 +718,7 @@ func (s *SessionBrokerService) TerminateSession(ctx context.Context, id, callerI
 	now := s.clock()
 	if err := s.proxy.RevokeSession(ctx, sess.Protocol, sess.ID, sess.ExpiresAt.Sub(now)+RevocationMargin); err != nil {
 		// The attempt is on the record, under the caller's name: it did not end the session.
-		_ = s.audit.EmitEvent(ctx, callerID, "session.terminate", "session", sess.ID, false)
+		_ = s.emitAudit(ctx, callerID, "session.terminate", "session", sess.ID, protocolDetail(sess.Protocol), false)
 		return nil, fmt.Errorf("%w (revoking at the proxy: %v)", domain.ErrUnavailable, err)
 	}
 	now = s.clock()
@@ -731,7 +735,7 @@ func (s *SessionBrokerService) TerminateSession(ctx context.Context, id, callerI
 	if !swapped {
 		return nil, fmt.Errorf("%w: the session was changed first", domain.ErrConflict)
 	}
-	_ = s.audit.EmitEvent(ctx, callerID, "session.terminate", "session", ended.ID, true)
+	_ = s.emitAudit(ctx, callerID, "session.terminate", "session", ended.ID, protocolDetail(ended.Protocol), true)
 	s.afterUse(&ended, now)
 	return &ended, nil
 }
@@ -831,9 +835,9 @@ func (s *SessionBrokerService) ConnectDetails(ctx context.Context, sessionID, ca
 
 	expiresAt = s.clock().Add(ttl)
 	// The screen the session was opened with is on the record (ADR-0132).
-	var details map[string]string
+	details := protocolDetail(sess.Protocol)
 	if screen != (domain.ScreenChoice{}) {
-		details = map[string]string{"screen_channel": screen.Channel, "color_depth": strconv.Itoa(screen.ColorDepth)}
+		details["screen_channel"], details["color_depth"] = screen.Channel, strconv.Itoa(screen.ColorDepth)
 	}
 	_ = s.emitAudit(ctx, sess.RequestedBy, "session.connect", "session", sess.ID, details, true)
 	return proxyEndpoint, connectionTicket, sess.Protocol, expiresAt, nil

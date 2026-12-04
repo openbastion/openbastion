@@ -23,19 +23,20 @@ const ExpiryAuditGrace = 30 * time.Second
 const ExpirySweepTimeout = 10 * time.Second
 
 // unwrittenExpiries are the sessions this process expired and could not yet write to the
-// trail: retried at its next sweep, without waiting for ExpiryAuditGrace.
+// trail: retried at its next sweep, without waiting for ExpiryAuditGrace. Each keeps its
+// protocol, which its event carries (ADR-0160).
 type unwrittenExpiries struct {
 	mu  sync.Mutex
-	ids map[string]bool
+	ids map[string]string
 }
 
-func (u *unwrittenExpiries) add(id string) {
+func (u *unwrittenExpiries) add(id, protocol string) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	if u.ids == nil {
-		u.ids = map[string]bool{}
+		u.ids = map[string]string{}
 	}
-	u.ids[id] = true
+	u.ids[id] = protocol
 }
 
 func (u *unwrittenExpiries) done(id string) {
@@ -44,14 +45,16 @@ func (u *unwrittenExpiries) done(id string) {
 	delete(u.ids, id)
 }
 
-func (u *unwrittenExpiries) list() []string {
+type unwrittenExpiry struct{ id, protocol string }
+
+func (u *unwrittenExpiries) list() []unwrittenExpiry {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	out := make([]string, 0, len(u.ids))
-	for id := range u.ids {
-		out = append(out, id)
+	out := make([]unwrittenExpiry, 0, len(u.ids))
+	for id, protocol := range u.ids {
+		out = append(out, unwrittenExpiry{id, protocol})
 	}
-	sort.Strings(out)
+	sort.Slice(out, func(i, j int) bool { return out[i].id < out[j].id })
 	return out
 }
 
@@ -64,8 +67,8 @@ func (s *SessionBrokerService) ExpireDue(ctx context.Context) (expired, written 
 	ctx, cancel := context.WithTimeout(ctx, ExpirySweepTimeout)
 	defer cancel()
 	now := s.clock()
-	for _, id := range s.unwritten.list() {
-		if err := s.writeExpiry(ctx, id); err != nil {
+	for _, u := range s.unwritten.list() {
+		if err := s.writeExpiry(ctx, u.id, u.protocol); err != nil {
 			return expired, written, err
 		}
 		written++
@@ -77,11 +80,11 @@ func (s *SessionBrokerService) ExpireDue(ctx context.Context) (expired, written 
 		}
 		expired += len(due)
 		for _, sess := range due {
-			s.unwritten.add(sess.ID)
+			s.unwritten.add(sess.ID, sess.Protocol)
 			s.afterUse(sess, now)
 		}
 		for _, sess := range due {
-			if err := s.writeExpiry(ctx, sess.ID); err != nil {
+			if err := s.writeExpiry(ctx, sess.ID, sess.Protocol); err != nil {
 				return expired, written, err
 			}
 			written++
@@ -96,7 +99,7 @@ func (s *SessionBrokerService) ExpireDue(ctx context.Context) (expired, written 
 			return expired, written, err
 		}
 		for _, sess := range late {
-			if err := s.writeExpiry(ctx, sess.ID); err != nil {
+			if err := s.writeExpiry(ctx, sess.ID, sess.Protocol); err != nil {
 				return expired, written, err
 			}
 			written++
@@ -107,8 +110,8 @@ func (s *SessionBrokerService) ExpireDue(ctx context.Context) (expired, written 
 	}
 }
 
-func (s *SessionBrokerService) writeExpiry(ctx context.Context, id string) error {
-	if err := s.audit.EmitEvent(ctx, "", "session.expire", "session", id, true); err != nil {
+func (s *SessionBrokerService) writeExpiry(ctx context.Context, id, protocol string) error {
+	if err := s.emitAudit(ctx, "", "session.expire", "session", id, protocolDetail(protocol), true); err != nil {
 		return err
 	}
 	if err := s.sessions.MarkExpiryAudited(ctx, id); err != nil {

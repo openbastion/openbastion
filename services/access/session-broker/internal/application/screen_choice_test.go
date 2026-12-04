@@ -59,9 +59,12 @@ func TestConnect_ScreenChoiceAgainstTheAccountProfile(t *testing.T) {
 				t.Fatalf("the proxy was given %+v, want %+v", proxy.lastScreen, tc.want)
 			}
 			got := audit.details["session.connect"]
+			if got["protocol"] != tc.protocol {
+				t.Fatalf("session.connect details %v, want the protocol %q (ADR-0160)", got, tc.protocol)
+			}
 			if tc.want == (domain.ScreenChoice{}) {
-				if got != nil {
-					t.Fatalf("session.connect details %v, want none", got)
+				if _, ok := got["screen_channel"]; ok || got["color_depth"] != "" {
+					t.Fatalf("session.connect details %v, want no screen", got)
 				}
 				return
 			}
