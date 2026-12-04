@@ -171,8 +171,10 @@ func decide(policies []*domain.Policy, resource, action string) Decision {
 }
 
 // MaxCapabilityQueries bounds one Capabilities call (ADR-0131): the Gateway's catalogue is a
-// closed list far below it, and a caller cannot make one request cost an unbounded evaluation.
-const MaxCapabilityQueries = 32
+// closed list far below it, the Vault asks an operator's accounts in batches of this size
+// (ADR-0161), and a caller cannot make one request cost an unbounded evaluation. One read of the
+// policies serves every question of the call.
+const MaxCapabilityQueries = 100
 
 // CapabilityQuery is one question of ADR-0131. Exact asks CheckAccess's own question on Resource;
 // Prefix asks whether the action is allowed on at least one resource whose name starts with

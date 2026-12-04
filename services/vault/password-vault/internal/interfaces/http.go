@@ -53,8 +53,9 @@ func (s *HTTPServer) Routes() *http.ServeMux {
 	mux.HandleFunc("/vault/v1/rotate-after-use", s.handleRotateAfterUse)
 	mux.HandleFunc("/vault/v1/authorize-scope", s.handleAuthorizeScope)
 	mux.HandleFunc("/vault/v1/fetch-credential", s.handleFetchCredential)
-	mux.HandleFunc("/vault/v1/accounts", s.handleListAccounts) // exact path — distinct ServeMux pattern from the subtree below
-	mux.HandleFunc("/vault/v1/accounts/", s.handleAccountItem) // subtree — GET and DELETE by id
+	mux.HandleFunc("/vault/v1/accounts", s.handleListAccounts)          // exact path — distinct ServeMux pattern from the subtree below
+	mux.HandleFunc("/vault/v1/usable-accounts", s.handleUsableAccounts) // ADR-0161
+	mux.HandleFunc("/vault/v1/accounts/", s.handleAccountItem)          // subtree — GET and DELETE by id
 	mux.HandleFunc("/healthz", s.handleHealthz)
 	if s.metrics != nil {
 		mux.Handle("/metrics", s.metrics)

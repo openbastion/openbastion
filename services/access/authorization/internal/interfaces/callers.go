@@ -23,7 +23,9 @@ func CallerRules() []mtls.Rule {
 		{Method: http.MethodPost, Path: "/authz/v1/check-access",
 			Callers: []string{mtls.APIGateway, mtls.SessionBroker, mtls.WorkflowService, mtls.PasswordVault, mtls.CommandRecorder, mtls.VideoRecorder}},
 		// ADR-0131: the Admin UI's capabilities, asked by the Gateway for the caller it verified.
-		{Method: http.MethodPost, Path: "/authz/v1/capabilities", Callers: []string{mtls.APIGateway}},
+		// ADR-0161: the Vault asks the same exact questions, in batches, for an operator's
+		// catalogue of accounts — the decision session:create is granted on, never re-evaluated.
+		{Method: http.MethodPost, Path: "/authz/v1/capabilities", Callers: []string{mtls.APIGateway, mtls.PasswordVault}},
 		{Method: http.MethodGet, Path: "/metrics", Callers: []string{mtls.Any}}, // ADR-0135: pool telemetry
 		{Path: "/healthz", Callers: []string{mtls.Any}},
 	}

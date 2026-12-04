@@ -1940,6 +1940,50 @@ paths:
         '403': { description: Permission d’audit transverse absente }
         '409': { description: Curseur historique expiré }
         '503': { description: Authorization ou audit historique indisponible }
+  /me/accounts:
+    get:
+      summary: Les comptes sur lesquels l'appelant peut ouvrir une session (ADR-0161)
+      description: >-
+        Les comptes actifs pour lesquels l'Authorization Service accorde session:create sur
+        vault:account:{id} aux rôles du jeton vérifié : la décision même que la création de
+        session demande. Le Vault la pose par lots ; aucune politique n'est réévaluée ailleurs.
+        Ni adresse de cible, ni identifiant de connexion, ni épinglage. La route ne prend aucun
+        paramètre : l'appelant est celui du jeton. Un compte du catalogue peut encore être refusé
+        à la création pour une autre raison qu'une politique (cible non épinglée, quota,
+        approbation exigée). Jamais de liste partielle : si une décision manque, 503.
+      operationId: listMyUsableAccounts
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Le catalogue, trié par identifiant, 500 comptes au plus
+          headers:
+            Cache-Control:
+              schema: { type: string, enum: [no-store] }
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [accounts, truncated]
+                properties:
+                  accounts:
+                    type: array
+                    maxItems: 500
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: [id, name, protocol, approvalRequired]
+                      properties:
+                        id: { type: string }
+                        name: { type: string }
+                        protocol: { type: string }
+                        approvalRequired: { type: boolean }
+                  truncated: { type: boolean, description: Vrai quand d'autres comptes utilisables n'ont pas été rendus }
+        '400': { description: Un paramètre a été fourni }
+        '401': { description: Jeton absent ou invalide }
+        '422': { description: 'too_many_accounts : plus de 5 000 comptes actifs' }
+        '503': { description: Vault ou Authorization indisponible, ou réponse incomplète }
   /reports/privileged-activity:
     get:
       summary: Relevé d'activité privilégiée sur une période fermée (ADR-0160)

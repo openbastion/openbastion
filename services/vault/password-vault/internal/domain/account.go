@@ -131,3 +131,13 @@ type ScopeGrant struct {
 	ExpiresAt           time.Time
 	Consumed            bool
 }
+
+// AccountSummary is what an operator may know of an account it can open a session on
+// (ADR-0161): no target address, no username, no pin, no secret. A type of its own, so that a
+// field added to PrivilegedAccount never reaches the catalogue by accident.
+type AccountSummary struct {
+	ID               string
+	Name             string
+	Protocol         string
+	ApprovalRequired bool
+}

@@ -29,6 +29,11 @@ func TestCallerRules(t *testing.T) {
 		mtlstest.Allow("api-gateway", "POST", "/vault/v1/onboard-account"),
 		mtlstest.Allow("api-gateway", "POST", "/vault/v1/rotate"),
 		mtlstest.Allow("api-gateway", "GET", "/vault/v1/accounts"),
+		// ADR-0161: an operator's catalogue, asked by the Gateway alone.
+		mtlstest.Allow("api-gateway", "GET", "/vault/v1/usable-accounts"),
+		mtlstest.Deny("session-broker", "GET", "/vault/v1/usable-accounts"),
+		mtlstest.Deny("ssh-proxy", "GET", "/vault/v1/usable-accounts"),
+		mtlstest.Deny("admin-cli", "GET", "/vault/v1/usable-accounts"),
 		mtlstest.Allow("api-gateway", "GET", "/vault/v1/accounts/acc_1"),
 		mtlstest.Allow("api-gateway", "DELETE", "/vault/v1/accounts/acc_1"),
 		mtlstest.Deny("session-broker", "POST", "/vault/v1/onboard-account"),
@@ -53,6 +58,7 @@ func TestEveryRegisteredRouteHasACaller(t *testing.T) {
 		{Method: "POST", Path: "/vault/v1/authorize-scope"}, {Method: "POST", Path: "/vault/v1/fetch-credential"},
 		{Method: "POST", Path: "/vault/v1/onboard-account"}, {Method: "POST", Path: "/vault/v1/rotate"},
 		{Method: "GET", Path: "/vault/v1/accounts"}, {Method: "GET", Path: "/vault/v1/accounts/acc_1"},
+		{Method: "GET", Path: "/vault/v1/usable-accounts"},
 		{Method: "DELETE", Path: "/vault/v1/accounts/acc_1"}, {Method: "GET", Path: "/healthz"},
 	})
 }

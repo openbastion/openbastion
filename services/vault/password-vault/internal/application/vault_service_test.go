@@ -31,6 +31,25 @@ func (f *fakeAuthz) CheckAccess(ctx context.Context, actorRoles []string, resour
 	return f.allowed, f.reason, nil
 }
 
+func (f *fakeAuthz) AllowedExact(ctx context.Context, actorRoles []string, action string, resources []string) ([]bool, error) {
+	return exactByCheck(ctx, f, actorRoles, action, resources)
+}
+
+// exactByCheck answers AllowedExact with the fake's own CheckAccess, one resource at a time.
+func exactByCheck(ctx context.Context, c interface {
+	CheckAccess(context.Context, []string, string, string) (bool, string, error)
+}, roles []string, action string, resources []string) ([]bool, error) {
+	out := make([]bool, len(resources))
+	for i, r := range resources {
+		ok, _, err := c.CheckAccess(ctx, roles, r, action)
+		if err != nil {
+			return nil, err
+		}
+		out[i] = ok
+	}
+	return out, nil
+}
+
 func newTestService(t *testing.T) *application.VaultService {
 	t.Helper()
 	kms, err := infrastructure.NewLocalKMS()
@@ -564,6 +583,10 @@ func (sessionOnlyAuthz) CheckAccess(ctx context.Context, actorRoles []string, re
 		return true, "session-creation policy matched", nil
 	}
 	return false, "no policy matches this resource", nil
+}
+
+func (a sessionOnlyAuthz) AllowedExact(ctx context.Context, roles []string, action string, resources []string) ([]bool, error) {
+	return exactByCheck(ctx, a, roles, action, resources)
 }
 
 func TestClampPage(t *testing.T) {

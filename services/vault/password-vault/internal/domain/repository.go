@@ -33,6 +33,10 @@ type AccountRepository interface {
 	// that symmetry matters.
 	List(ctx context.Context, page, pageSize int) (accounts []*PrivilegedAccount, totalItems int, err error)
 
+	// ActiveSummaries returns at most limit active accounts, ordered by id, with only what an
+	// operator's catalogue shows (ADR-0161): never a target, a username or a pin.
+	ActiveSummaries(ctx context.Context, limit int) ([]AccountSummary, error)
+
 	// Disable soft-deletes an account by setting DisabledAt rather than
 	// removing the row — mirrors DELETE /vault/accounts/{id} (docs/api/rest/openapi.yaml
 	// §2). A hard delete would cascade (vault_secrets references

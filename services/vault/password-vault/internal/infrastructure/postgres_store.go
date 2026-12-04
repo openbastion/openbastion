@@ -169,6 +169,28 @@ func (s *PostgresStore) Disable(ctx context.Context, id string) error {
 	return err
 }
 
+// ActiveSummaries is domain.AccountRepository.ActiveSummaries: four columns, never the target.
+func (s *PostgresStore) ActiveSummaries(ctx context.Context, limit int) ([]domain.AccountSummary, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT id, name, protocol, approval_required
+		FROM privileged_accounts WHERE disabled_at IS NULL
+		ORDER BY id
+		LIMIT $1`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []domain.AccountSummary{}
+	for rows.Next() {
+		var a domain.AccountSummary
+		if err := rows.Scan(&a.ID, &a.Name, &a.Protocol, &a.ApprovalRequired); err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
 // SetApprovalRequired is domain.AccountRepository.SetApprovalRequired.
 func (s *PostgresStore) SetApprovalRequired(ctx context.Context, id string, required bool) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE privileged_accounts SET approval_required = $2 WHERE id = $1`, id, required)

@@ -769,3 +769,41 @@ func TestPostgresStore_Kerberos_RoundTrips(t *testing.T) {
 		t.Fatalf("an unknown account: %v", err)
 	}
 }
+
+// ActiveSummaries (ADR-0161): the active accounts, in id order, four columns, bounded.
+func TestPostgresStore_ActiveSummaries_ExcludesDisabledAndHoldsNoTarget(t *testing.T) {
+	db := testDB(t)
+	store := infrastructure.NewPostgresStore(db)
+	ctx := context.Background()
+	base := uniqueID("usable")
+	ids := []string{base + "_a", base + "_b", base + "_c"}
+	for _, id := range ids {
+		if err := store.Create(ctx, &domain.PrivilegedAccount{ID: id, Name: "n" + id, Username: "u", TargetHost: id + ":22", Protocol: "rdp",
+			RotationPolicy: domain.RotationManual, ApprovalRequired: id == ids[2]}); err != nil {
+			t.Fatalf("Create %s: %v", id, err)
+		}
+	}
+	if err := store.Disable(ctx, ids[1]); err != nil {
+		t.Fatal(err)
+	}
+	all, err := store.ActiveSummaries(ctx, 100000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mine []domain.AccountSummary
+	for i, a := range all {
+		if i > 0 && all[i-1].ID >= a.ID {
+			t.Fatalf("not in id order: %s then %s", all[i-1].ID, a.ID)
+		}
+		if strings.HasPrefix(a.ID, base) {
+			mine = append(mine, a)
+		}
+	}
+	want := fmt.Sprint([]domain.AccountSummary{{ID: ids[0], Name: "n" + ids[0], Protocol: "rdp"}, {ID: ids[2], Name: "n" + ids[2], Protocol: "rdp", ApprovalRequired: true}})
+	if fmt.Sprint(mine) != want {
+		t.Fatalf("summaries %v, want %v", mine, want)
+	}
+	if bounded, err := store.ActiveSummaries(ctx, 1); err != nil || len(bounded) != 1 {
+		t.Fatalf("limit 1: %d, %v", len(bounded), err)
+	}
+}

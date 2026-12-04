@@ -88,6 +88,22 @@ func (s *InMemoryStore) List(ctx context.Context, page, pageSize int) ([]*domain
 	return active[start:end], totalItems, nil
 }
 
+func (s *InMemoryStore) ActiveSummaries(ctx context.Context, limit int) ([]domain.AccountSummary, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := []domain.AccountSummary{}
+	for _, a := range s.accounts {
+		if a.DisabledAt == nil {
+			out = append(out, domain.AccountSummary{ID: a.ID, Name: a.Name, Protocol: string(a.Protocol), ApprovalRequired: a.ApprovalRequired})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
+}
+
 func (s *InMemoryStore) Disable(ctx context.Context, id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

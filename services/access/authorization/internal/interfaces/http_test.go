@@ -138,7 +138,7 @@ func TestCapabilities_AnswersInOrder_RefusesMalformed_FailsClosed(t *testing.T) 
 		"unknown field": `{"actor_roles":[],"queries":[{"resource":"r","action":"a"}],"reason":"x"}`,
 		"empty action":  `{"actor_roles":[],"queries":[{"resource":"r","action":""}]}`,
 		"not json":      `allowed please`,
-		"too many":      `{"actor_roles":[],"queries":[` + strings.Repeat(`{"resource":"r","action":"a"},`, 32) + `{"resource":"r","action":"a"}]}`,
+		"too many":      `{"actor_roles":[],"queries":[` + strings.Repeat(`{"resource":"r","action":"a"},`, application.MaxCapabilityQueries) + `{"resource":"r","action":"a"}]}`,
 	} {
 		if rec := call(store{}, body); rec.Code != http.StatusBadRequest {
 			t.Fatalf("%s: %d %s", name, rec.Code, rec.Body.String())
