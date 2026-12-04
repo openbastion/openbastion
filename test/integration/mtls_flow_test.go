@@ -18,7 +18,10 @@
 package integration_test
 
 import (
+	"bytes"
+	"crypto/sha256"
 	"crypto/tls"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -85,7 +88,7 @@ func TestMTLS_TheWholeProductOverMutualTLS_AndItsAttackers_AcrossNineRealProcess
 		"AUTHENTICATION_URL="+authnURL, "SESSION_BROKER_URL="+brokerURL, "VAULT_URL="+vaultURL,
 		"AUTHORIZATION_URL="+authzURL, "COMMAND_RECORDER_URL="+recorderURL, "AUDIT_URL="+auditURL,
 		"WORKFLOW_SERVICE_URL="+workflowURL,
-		"CLIENT_REQUEST_BURST=1000", "CLIENT_REQUEST_RATE_PER_MINUTE=6000")...)
+		"CLIENT_REQUEST_BURST=1000", "CLIENT_REQUEST_RATE_PER_MINUTE=6000", "CLIENT_LOGIN_BURST=20")...)
 
 	const targetSecret = "mtls-it-target-secret"
 	targetAddr := startInteractiveTargetSSHServer(t, targetSecret)
@@ -95,6 +98,10 @@ func TestMTLS_TheWholeProductOverMutualTLS_AndItsAttackers_AcrossNineRealProcess
 	mtlsCreateUser(t, admin, authnURL, "root-admin", "root-pw-123456", []string{"platform-admin", "vault-admin"})
 	mtlsCreateUser(t, admin, authnURL, "operator", "op-password-123", []string{"dba"})
 	mtlsCreateUser(t, admin, authnURL, "auditor", "aud-password-123", []string{"session-auditor"})
+	// Half of the report's permission each (ADR-0160): the right resource with another action, the
+	// right action on another resource.
+	mtlsCreateUser(t, admin, authnURL, "report-resource-only", "half-password-123", []string{"report-resource-only"})
+	mtlsCreateUser(t, admin, authnURL, "report-action-only", "half-password-123", []string{"report-action-only"})
 	// The pending-list read now resolves the caller against Authentication via Workflow.
 
 	// -- from here on, only the Gateway's public API ---------------------------
@@ -126,18 +133,24 @@ func TestMTLS_TheWholeProductOverMutualTLS_AndItsAttackers_AcrossNineRealProcess
 	if alertPolicyResp.StatusCode != http.StatusCreated {
 		t.Fatalf("create exact session-alert policy: %d", alertPolicyResp.StatusCode)
 	}
-	// The privileged-activity report (ADR-0160): its own exact permission.
-	reportPolicy, _ := json.Marshal(map[string]any{"name": "activity-report-read", "role": "session-auditor", "resourcePattern": "audit:activity-report:all", "actionPattern": "audit:activity-report:read", "effect": "allow"})
-	reportPolicyReq, _ := http.NewRequest(http.MethodPost, gatewayURL+"/policies", strings.NewReader(string(reportPolicy)))
-	reportPolicyReq.Header.Set("Authorization", "Bearer "+adminToken)
-	reportPolicyReq.Header.Set("Content-Type", "application/json")
-	reportPolicyResp, err := http.DefaultClient.Do(reportPolicyReq)
-	if err != nil {
-		t.Fatal(err)
-	}
-	reportPolicyResp.Body.Close()
-	if reportPolicyResp.StatusCode != http.StatusCreated {
-		t.Fatalf("create the activity-report policy: %d", reportPolicyResp.StatusCode)
+	// The privileged-activity report (ADR-0160): its own exact permission, and two halves of it.
+	for _, pol := range []struct{ name, role, resource, action string }{
+		{"activity-report-read", "session-auditor", "audit:activity-report:all", "audit:activity-report:read"},
+		{"activity-report-other-action", "report-resource-only", "audit:activity-report:all", "audit:activity-report:export"},
+		{"activity-report-other-resource", "report-action-only", "audit:activity-report:other", "audit:activity-report:read"},
+	} {
+		body, _ := json.Marshal(map[string]any{"name": pol.name, "role": pol.role, "resourcePattern": pol.resource, "actionPattern": pol.action, "effect": "allow"})
+		req, _ := http.NewRequest(http.MethodPost, gatewayURL+"/policies", bytes.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+adminToken)
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusCreated {
+			t.Fatalf("create policy %s: %d", pol.name, resp.StatusCode)
+		}
 	}
 	alertAckPolicy, _ := json.Marshal(map[string]any{"name": "session-alert-acknowledge", "role": "session-auditor", "resourcePattern": "session-alerts:*", "actionPattern": "session-alerts:acknowledge", "effect": "allow", "createdBy": "forged"})
 	alertAckPolicyReq, _ := http.NewRequest(http.MethodPost, gatewayURL+"/policies", strings.NewReader(string(alertAckPolicy)))
@@ -164,6 +177,19 @@ func TestMTLS_TheWholeProductOverMutualTLS_AndItsAttackers_AcrossNineRealProcess
 	if status != http.StatusOK {
 		t.Fatalf("auditor login: status %d", status)
 	}
+	auditorID := userIDOf(t, auditorToken)
+	resourceOnlyToken, status := gatewayLogin(t, gatewayURL, "report-resource-only", "half-password-123")
+	if status != http.StatusOK {
+		t.Fatalf("report-resource-only login: status %d", status)
+	}
+	actionOnlyToken, status := gatewayLogin(t, gatewayURL, "report-action-only", "half-password-123")
+	if status != http.StatusOK {
+		t.Fatalf("report-action-only login: status %d", status)
+	}
+	// The report's period starts on the next whole second (RFC 3339 in the query): everything the
+	// journey does from here on is in it, nothing of the setup before.
+	reportStart := time.Now().UTC().Truncate(time.Second).Add(time.Second)
+	time.Sleep(time.Until(reportStart) + 10*time.Millisecond)
 	var alertIDForAttack string
 	t.Run("session alert reads and acknowledgements pass through Gateway, ABAC and mTLS", func(t *testing.T) {
 		for _, who := range []struct {
@@ -352,48 +378,126 @@ func TestMTLS_TheWholeProductOverMutualTLS_AndItsAttackers_AcrossNineRealProcess
 		}
 	})
 
-	t.Run("the privileged-activity report is served over mutual TLS to its policy, and its read is on the record (ADR-0160)", func(t *testing.T) {
-		start := time.Now().UTC().Add(-time.Hour).Truncate(time.Second)
-		report := func(token string) (int, map[string]any) {
+	t.Run("the privileged-activity report counts the real SSH session, over mutual TLS, to its policy alone (ADR-0160)", func(t *testing.T) {
+		from := reportStart.Format(time.RFC3339)
+		report := func(token string) (int, []byte, http.Header) {
 			t.Helper()
-			to := time.Now().UTC().Truncate(time.Second)
-			q := url.Values{"from": {start.Format(time.RFC3339)}, "to": {to.Format(time.RFC3339)}}
-			req, _ := http.NewRequest(http.MethodGet, gatewayURL+"/reports/privileged-activity?"+q.Encode(), nil)
+			to := time.Now().UTC().Truncate(time.Second).Format(time.RFC3339)
+			req, _ := http.NewRequest(http.MethodGet, gatewayURL+"/reports/privileged-activity?"+url.Values{"from": {from}, "to": {to}}.Encode(), nil)
 			req.Header.Set("Authorization", "Bearer "+token)
 			resp, err := http.DefaultClient.Do(req)
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer resp.Body.Close()
-			var body map[string]any
-			_ = json.NewDecoder(resp.Body).Decode(&body)
-			if resp.StatusCode == http.StatusOK && resp.Header.Get("Cache-Control") != "no-store" {
-				t.Errorf("a report served without Cache-Control: no-store")
+			raw, _ := io.ReadAll(resp.Body)
+			return resp.StatusCode, raw, resp.Header
+		}
+		// The period ends on a whole second: wait for the next one, so that it holds every event
+		// of the journey, the last of which may be in the current second.
+		time.Sleep(time.Until(time.Now().Truncate(time.Second).Add(time.Second + 10*time.Millisecond)))
+		status, raw, header := report(auditorToken)
+		if status != http.StatusOK || header.Get("Cache-Control") != "no-store" {
+			t.Fatalf("the auditor: %d %v %s", status, header, raw)
+		}
+		first := decodeActivityReport(t, raw)
+
+		// The digest is what anyone recomputes from the report as served (§4).
+		if sum := sha256.Sum256(first.Report); hex.EncodeToString(sum[:]) != first.ReportDigest {
+			t.Errorf("report_digest %s is not the SHA-256 of the report served", first.ReportDigest)
+		}
+		// One SSH session was created and connected through the Broker since the period began;
+		// every one of its events carries its protocol, so nothing is under "unknown".
+		var r activityReportBody
+		if err := json.Unmarshal(first.Report, &r); err != nil {
+			t.Fatal(err)
+		}
+		if fmt.Sprint(r.Sessions) != "[{ssh 1 1 0 0}]" {
+			t.Errorf("sessions %v, want the one SSH session, created and connected", r.Sessions)
+		}
+		if got := r.action("session.breakglass_requested"); got != [2]int{0, 1} {
+			t.Errorf("session.breakglass_requested %v, want 0 succeeded, 1 failed", got)
+		}
+		if r.BreakGlass.Requested != 0 {
+			t.Errorf("a refused break-glass counted as requested: %+v", r.BreakGlass)
+		}
+		if r.Alerts.Acknowledged.total() != 1 {
+			t.Errorf("acknowledged alerts %+v, want the one acknowledged", r.Alerts.Acknowledged)
+		}
+		if r.EventsInPeriod == 0 || r.LastEventID == "" || first.Coverage != "retained_audit_chain" {
+			t.Errorf("coverage %q, events %d, last %q", first.Coverage, r.EventsInPeriod, r.LastEventID)
+		}
+		// Nobody is named: not the operator, the reader, the account, the target, the session.
+		for _, secret := range []string{operatorID, auditorID, accountID, targetAddr, sess.ID, "operator", "auditor"} {
+			if strings.Contains(string(raw), secret) {
+				t.Errorf("the report names %q", secret)
 			}
-			return resp.StatusCode, body
 		}
-		served := func(body map[string]any) float64 {
-			r, _ := body["report"].(map[string]any)
-			actions, _ := r["by_action"].([]any)
-			for _, a := range actions {
-				if m, _ := a.(map[string]any); m["action"] == "audit.activity_report.served" {
-					n, _ := m["succeeded"].(float64)
-					return n
-				}
+
+		// The resource alone, the action alone, or neither: refused, at the Gateway.
+		for name, token := range map[string]string{"the operator": operatorToken, "the right resource, another action": resourceOnlyToken, "the right action, another resource": actionOnlyToken} {
+			if status, raw, _ := report(token); status != http.StatusForbidden || strings.Contains(string(raw), "report_digest") {
+				t.Errorf("%s: %d, want 403", name, status)
 			}
-			return 0
 		}
-		status, first := report(auditorToken)
-		if status != http.StatusOK || first["report_digest"] == nil {
-			t.Fatalf("the auditor, with audit:activity-report:read: %d %v", status, first)
+		// A period that has not ended is refused: a report does not describe the future (§3).
+		future := time.Now().UTC().Add(time.Hour).Truncate(time.Second).Format(time.RFC3339)
+		futureReq, _ := http.NewRequest(http.MethodGet, gatewayURL+"/reports/privileged-activity?"+url.Values{"from": {from}, "to": {future}}.Encode(), nil)
+		futureReq.Header.Set("Authorization", "Bearer "+auditorToken)
+		if resp, err := http.DefaultClient.Do(futureReq); err != nil || resp.StatusCode != http.StatusBadRequest {
+			t.Errorf("a period ending in an hour: %v %v, want 400", resp, err)
+		} else {
+			resp.Body.Close()
 		}
-		if status, _ := report(operatorToken); status != http.StatusForbidden {
-			t.Errorf("the operator, without the policy: %d, want 403", status)
+		// The reader is the token's: one forged in the query is refused.
+		forged, _ := http.NewRequest(http.MethodGet, gatewayURL+"/reports/privileged-activity?from="+from+"&to="+from+"&actor_id=mallory", nil)
+		forged.Header.Set("Authorization", "Bearer "+auditorToken)
+		if resp, err := http.DefaultClient.Do(forged); err != nil || resp.StatusCode != http.StatusBadRequest {
+			t.Errorf("a forged reader: %v %v, want 400", resp, err)
+		} else {
+			resp.Body.Close()
 		}
-		time.Sleep(1100 * time.Millisecond) // the next period ends after the first read
-		_, second := report(auditorToken)
-		if served(second) < served(first)+1 {
-			t.Errorf("the first read is not on the record: %v then %v served reads", served(first), served(second))
+
+		// At the Audit Service: the Gateway and admin-cli only, each naming the reader its own way.
+		to := time.Now().UTC().Truncate(time.Second).Format(time.RFC3339)
+		route := auditURL + "/audit/v1/reports/privileged-activity"
+		if status, raw := mustCall(t, p.clientAs(t, mtls.CommandRecorder), http.MethodPost, route, map[string]any{"from": from, "to": to, "actor_id": "u"}); status != http.StatusForbidden || strings.Contains(raw, "report_digest") {
+			t.Errorf("the Command Recorder asked for a report: %d", status)
+		}
+		if status, _ := mustCall(t, p.clientAs(t, mtls.AdminCLI), http.MethodPost, route, map[string]any{"from": from, "to": to, "actor_id": operatorID}); status != http.StatusBadRequest {
+			t.Errorf("admin-cli naming another reader: %d, want 400", status)
+		}
+		if status, _ := mustCall(t, p.clientAs(t, mtls.APIGateway), http.MethodPost, route, map[string]any{"from": from, "to": to}); status != http.StatusBadRequest {
+			t.Errorf("the Gateway naming no reader: %d, want 400", status)
+		}
+		if status, raw := mustCall(t, p.clientAs(t, mtls.AdminCLI), http.MethodPost, route, map[string]any{"from": from, "to": to}); status != http.StatusOK {
+			t.Errorf("admin-cli, itself the reader: %d %s", status, raw)
+		}
+
+		// Each read is on the record: the next period counts the two served before it.
+		time.Sleep(1100 * time.Millisecond)
+		_, raw, _ = report(auditorToken)
+		var next activityReportBody
+		if err := json.Unmarshal(decodeActivityReport(t, raw).Report, &next); err != nil {
+			t.Fatal(err)
+		}
+		if got := next.action("audit.activity_report.served"); got[0] < r.action("audit.activity_report.served")[0]+2 {
+			t.Errorf("served reads %v then %v: the auditor's and admin-cli's reads are not both on the record", r.action("audit.activity_report.served"), got)
+		}
+		// The same period gives the same digest, later.
+		_, raw2, _ := func() (int, []byte, http.Header) {
+			req, _ := http.NewRequest(http.MethodGet, gatewayURL+"/reports/privileged-activity?"+url.Values{"from": {from}, "to": {r.To.Format(time.RFC3339)}}.Encode(), nil)
+			req.Header.Set("Authorization", "Bearer "+auditorToken)
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			b, _ := io.ReadAll(resp.Body)
+			return resp.StatusCode, b, resp.Header
+		}()
+		if again := decodeActivityReport(t, raw2); again.ReportDigest != first.ReportDigest {
+			t.Errorf("the same period, read again: digest %s, was %s", again.ReportDigest, first.ReportDigest)
 		}
 	})
 

@@ -5801,3 +5801,12 @@ Validation de l'incrément 65 :
   - Gateway : tests de capacités PASS ;
   - mTLS sur processus réels : PASS ;
   - 9 mutations UI, 9 tuées.
+
+## 2026-12-04 — ADR-0160 : incrément 5 (bout en bout), ADR mis en œuvre
+
+- **Fait** : le relevé d'activité privilégiée est prouvé sur processus réels.
+  - Sous mTLS, sur neuf processus : une vraie session SSH est comptée exactement (`ssh` : 1 créée, 1 connectée, rien sous `unknown`). Empreinte recalculée, aucun identifiant dans la réponse, demi-permissions refusées, identités mTLS refusées.
+  - Sur PostgreSQL réel : les mois archivés sont comptés. Une archive retirée ou un événement altéré donne `503`, sans rapport. La même empreinte revient après restauration.
+- **Contre-épreuves** : 6 mutations de production, 6 tuées par ces tests.
+- **Piège de test** : une période qui finit sur la seconde en cours peut être vide, ou incomplète. Le test attend la seconde suivante avant de demander le relevé.
+- **Reste** : l'export CSV/PDF (incrément ultérieur) et la mesure à 1 000 000 d'événements.
