@@ -149,6 +149,129 @@ func TestParseRDPOrdersUpdateDecodesPolyline(t *testing.T) {
 	}
 }
 
+func TestParseRDPOrdersUpdatePolylineAppliesBoundsAfterRasterization(t *testing.T) {
+	base := mcsTestPolylineOrder(rdpOrderStandard|rdpOrderTypeChange, true, 1, 2, rdpROP2CopyPen, 0, [3]byte{1, 2, 3}, 2, []byte{0x00, 3, 0, 2, 0})
+	order := mcsTestPolylineOrderWithBounds(base, rdpOrderBounds, []byte{0x0f, 3, 0, 2, 0, 4, 0, 2, 0})
+	update, state, err := parseRDPOrdersUpdateData(mcsTestOrdersUpdateData(1, order, 0, 0), 8, 8, rdpPrimaryOrderState{})
+	if err != nil || !state.polylineUsed || len(update.Rectangles) != 2 {
+		t.Fatalf("clipped Polyline update=%+v state=%+v err=%v", update, state, err)
+	}
+	want := [][][2]uint16{{{3, 2}}, {{4, 2}}}
+	for i, rectangle := range update.Rectangles {
+		if len(rectangle.linePoints) != len(want[i]) || rectangle.linePoints[0] != want[i][0] {
+			t.Fatalf("segment %d clipped pixels=%v want=%v", i, rectangle.linePoints, want[i])
+		}
+	}
+}
+
+func TestParseRDPOrdersUpdatePolylineFullyClippedIsNoOp(t *testing.T) {
+	base := mcsTestPolylineOrder(rdpOrderStandard|rdpOrderTypeChange, true, 1, 2, rdpROP2CopyPen, 0, [3]byte{1, 2, 3}, 2, []byte{0x00, 3, 0, 2, 0})
+	order := mcsTestPolylineOrderWithBounds(base, rdpOrderBounds, []byte{0x0f, 0, 5, 7, 5, 7, 5, 7, 5})
+	update, state, err := parseRDPOrdersUpdateData(mcsTestOrdersUpdateData(1, order, 0, 0), 8, 8, rdpPrimaryOrderState{})
+	if err != nil || len(update.Rectangles) != 0 || !state.polylineUsed {
+		t.Fatalf("fully clipped Polyline update=%+v state=%+v err=%v", update, state, err)
+	}
+}
+
+func TestParseRDPOrdersUpdatePolylineDeltaAndZeroBoundsDoNotLeak(t *testing.T) {
+	first := mcsTestPolylineOrderWithBounds(
+		mcsTestPolylineOrder(rdpOrderStandard|rdpOrderTypeChange, true, 1, 2, rdpROP2CopyPen, 0, [3]byte{1, 2, 3}, 2, []byte{0x00, 3, 0, 2, 0}),
+		rdpOrderBounds, []byte{0x0f, 1, 0, 2, 0, 6, 0, 2, 0})
+	second := mcsTestPolylineOrderWithBounds(
+		mcsTestPolylineOrder(rdpOrderStandard|rdpOrderBounds, false, 1, 2, rdpROP2CopyPen, 0, [3]byte{4, 5, 6}, 2, []byte{0x00, 3, 0, 2, 0}),
+		0, []byte{0x50, 1, 0xff}) // Move left +1 and right -1.
+	third := mcsTestPolylineOrder(rdpOrderStandard|rdpOrderBounds|rdpOrderZeroBoundsDeltas, false, 1, 2, rdpROP2CopyPen, 0, [3]byte{7, 8, 9}, 2, []byte{0x00, 3, 0, 2, 0})
+	fourth := mcsTestPolylineOrder(rdpOrderStandard, false, 1, 3, rdpROP2CopyPen, 0, [3]byte{10, 11, 12}, 2, []byte{0x00, 3, 0, 2, 0})
+	orders := append(append(append(append([]byte{}, first...), second...), third...), fourth...)
+	update, state, err := parseRDPOrdersUpdateData(mcsTestOrdersUpdateData(4, orders, 0, 0), 8, 8, rdpPrimaryOrderState{})
+	if err != nil || !state.polylineUsed || len(update.Rectangles) != 8 {
+		t.Fatalf("Polyline bounds sequence update=%+v state=%+v err=%v", update, state, err)
+	}
+	if state.bounds != [4]int32{2, 2, 5, 2} {
+		t.Fatalf("resolved delta bounds=%v", state.bounds)
+	}
+	last := update.Rectangles[len(update.Rectangles)-1].linePoints
+	if len(last) != 2 || last[0] != [2]uint16{4, 3} || last[1] != [2]uint16{5, 3} {
+		t.Fatalf("bounds leaked to following Polyline: %v", last)
+	}
+}
+
+func TestParseRDPOrdersUpdatePolylineChargesGeometryBeforeClipping(t *testing.T) {
+	const orderCount = 61
+	const pointsPerOrder = 34
+	zeroBits := []byte{0x55, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55, 0x50}
+	codedPoints := append([]byte(nil), zeroBits...)
+	for i := 0; i < pointsPerOrder; i++ {
+		if i%2 == 0 { // +8191, encoded as a signed 15-bit delta.
+			codedPoints = append(codedPoints, 0x9f, 0xff)
+		} else { // -8191.
+			codedPoints = append(codedPoints, 0xe0, 0x01)
+		}
+	}
+	orders := make([]byte, 0, orderCount*100)
+	for i := 0; i < orderCount; i++ {
+		control := rdpOrderStandard | rdpOrderBounds
+		typeChange := false
+		if i == 0 {
+			control |= rdpOrderTypeChange
+			typeChange = true
+		} else {
+			control |= rdpOrderZeroBoundsDeltas
+		}
+		order := mcsTestPolylineOrder(control, typeChange, 0, 0, rdpROP2CopyPen, 0, [3]byte{1, 2, 3}, pointsPerOrder, codedPoints)
+		if i == 0 {
+			order = mcsTestPolylineOrderWithBounds(order, 0, []byte{0x0f, 0, 0, 1, 0, 0xff, 0x1f, 1, 0})
+		}
+		orders = append(orders, order...)
+	}
+	// Every source segment is 8,191 pixels but the y=0 geometry is fully
+	// clipped by bounds y=1. The original geometry still exceeds the budget.
+	if _, _, err := parseRDPOrdersUpdateData(mcsTestOrdersUpdateData(orderCount, orders, 0, 0), 8192, 2048, rdpPrimaryOrderState{}); !errors.Is(err, ErrMCSConnection) {
+		t.Fatalf("fully clipped over-budget Polyline update error=%v, want ErrMCSConnection", err)
+	}
+}
+
+func TestParseRDPOrdersUpdatePolylineRejectsInvalidBoundsAndRollsBack(t *testing.T) {
+	base := mcsTestPolylineOrder(rdpOrderStandard|rdpOrderTypeChange, true, 1, 2, rdpROP2CopyPen, 0, [3]byte{1, 2, 3}, 2, []byte{0x00, 3, 0, 2, 0})
+	initial := rdpPrimaryOrderState{bounds: [4]int32{1, 1, 6, 6}}
+	missingFields := append([]byte(nil), base...)
+	missingFields[0] |= rdpOrderZeroFieldByteBit0
+	missingFields = append(missingFields[:2], missingFields[3:]...)
+	cases := map[string][]byte{
+		"zero bounds without bounds":   mcsTestPolylineOrder(rdpOrderStandard|rdpOrderZeroBoundsDeltas|rdpOrderTypeChange, true, 1, 2, rdpROP2CopyPen, 0, [3]byte{1, 2, 3}, 2, []byte{0x00, 3, 0, 2, 0}),
+		"unknown control bit":          mcsTestPolylineOrder(0x29, true, 1, 2, rdpROP2CopyPen, 0, [3]byte{1, 2, 3}, 2, []byte{0x00, 3, 0, 2, 0}),
+		"omitted required field flags": missingFields,
+		"truncated bounds":             mcsTestPolylineOrderWithBounds(base, rdpOrderBounds, []byte{0x0f, 1, 0}),
+		"inverted bounds":              mcsTestPolylineOrderWithBounds(base, rdpOrderBounds, []byte{0x0f, 5, 0, 1, 0, 4, 0, 3, 0}),
+	}
+	for name, order := range cases {
+		t.Run(name, func(t *testing.T) {
+			_, state, err := parseRDPOrdersUpdateData(mcsTestOrdersUpdateData(1, order, 0, 0), 8, 8, initial)
+			if !errors.Is(err, ErrMCSConnection) || state != initial {
+				t.Fatalf("state=%+v err=%v; want initial state and ErrMCSConnection", state, err)
+			}
+		})
+	}
+}
+
+func mcsTestPolylineOrderWithBounds(order []byte, controlFlags byte, encodedBounds []byte) []byte {
+	out := append([]byte(nil), order...)
+	prefixLength := 3 // Control byte, optional type-change byte, and field flags.
+	if len(out) == 0 {
+		return out
+	}
+	if out[0]&rdpOrderTypeChange == 0 {
+		prefixLength--
+	}
+	if len(out) < prefixLength {
+		return out
+	}
+	withBounds := append([]byte(nil), out[:prefixLength]...)
+	withBounds[0] |= controlFlags
+	withBounds = append(withBounds, encodedBounds...)
+	return append(withBounds, out[prefixLength:]...)
+}
+
 func mcsTestPolylineOrder(controlFlags byte, typeChange bool, startX, startY int16, rop2 byte, brushCache uint16, penColor [3]byte, count byte, codedPoints []byte) []byte {
 	out := []byte{controlFlags}
 	if typeChange {
@@ -221,6 +344,138 @@ func TestParseRDPOrdersUpdateDecodesLineTo(t *testing.T) {
 			t.Fatalf("LineTo point %d = %v, want %v", i, point, want[i])
 		}
 	}
+}
+
+func TestParseRDPOrdersUpdateLineToAppliesBoundsAfterRasterization(t *testing.T) {
+	base := mcsTestLineToOrder(rdpOrderStandard|rdpOrderTypeChange, true, 1, 2, 6, 2, 1, 2, 3)
+	order := mcsTestLineToOrderWithBounds(base, rdpOrderBounds, []byte{0x0f, 3, 0, 2, 0, 4, 0, 2, 0})
+	update, state, err := parseRDPOrdersUpdateData(mcsTestOrdersUpdateData(1, order, 0, 0), 8, 8, rdpPrimaryOrderState{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := [][2]uint16{{3, 2}, {4, 2}}
+	if !state.lineToUsed || len(update.Rectangles) != 1 || len(update.Rectangles[0].linePoints) != len(want) {
+		t.Fatalf("clipped LineTo update=%+v state=%+v", update, state)
+	}
+	for i, point := range update.Rectangles[0].linePoints {
+		if point != want[i] {
+			t.Fatalf("clipped pixel %d=%v want=%v", i, point, want[i])
+		}
+	}
+}
+
+func TestParseRDPOrdersUpdateLineToFullyClippedIsNoOp(t *testing.T) {
+	base := mcsTestLineToOrder(rdpOrderStandard|rdpOrderTypeChange, true, 1, 2, 6, 2, 1, 2, 3)
+	order := mcsTestLineToOrderWithBounds(base, rdpOrderBounds, []byte{0x0f, 0, 5, 7, 5, 7, 5, 7, 5})
+	update, state, err := parseRDPOrdersUpdateData(mcsTestOrdersUpdateData(1, order, 0, 0), 8, 8, rdpPrimaryOrderState{})
+	if err != nil || len(update.Rectangles) != 0 || !state.lineToUsed {
+		t.Fatalf("fully clipped LineTo update=%+v state=%+v err=%v", update, state, err)
+	}
+}
+
+func TestParseRDPOrdersUpdateLineToAppliesDeltaBounds(t *testing.T) {
+	first := mcsTestLineToOrderWithBounds(
+		mcsTestLineToOrder(rdpOrderStandard|rdpOrderTypeChange, true, 1, 2, 6, 2, 1, 2, 3),
+		rdpOrderBounds, []byte{0x0f, 1, 0, 1, 0, 6, 0, 3, 0})
+	second := mcsTestLineToOrderWithBounds(
+		mcsTestLineToOrder(rdpOrderStandard|rdpOrderBounds, false, 1, 2, 6, 2, 4, 5, 6),
+		0, []byte{0xf0, 1, 1, 0xff, 0xff})
+	orders := append(append([]byte{}, first...), second...)
+	update, state, err := parseRDPOrdersUpdateData(mcsTestOrdersUpdateData(2, orders, 0, 0), 8, 8, rdpPrimaryOrderState{})
+	if err != nil || !state.lineToUsed || len(update.Rectangles) != 2 {
+		t.Fatalf("delta-bounds LineTo update=%+v state=%+v err=%v", update, state, err)
+	}
+	want := [][2]uint16{{2, 2}, {3, 2}, {4, 2}, {5, 2}}
+	got := update.Rectangles[1].linePoints
+	if len(got) != len(want) {
+		t.Fatalf("delta-clipped pixels=%v want=%v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("delta-clipped pixel %d=%v want=%v", i, got[i], want[i])
+		}
+	}
+	if state.bounds != [4]int32{2, 2, 5, 2} {
+		t.Fatalf("resolved delta bounds=%v", state.bounds)
+	}
+}
+
+func TestParseRDPOrdersUpdateLineToZeroBoundsReuseAndNoImplicitInheritance(t *testing.T) {
+	first := mcsTestLineToOrderWithBounds(
+		mcsTestLineToOrder(rdpOrderStandard|rdpOrderTypeChange, true, 1, 2, 6, 2, 1, 2, 3),
+		rdpOrderBounds, []byte{0x0f, 2, 0, 2, 0, 3, 0, 3, 0})
+	second := mcsTestLineToOrder(rdpOrderStandard|rdpOrderBounds|rdpOrderZeroBoundsDeltas, false, 1, 2, 6, 2, 4, 5, 6)
+	third := mcsTestLineToOrder(rdpOrderStandard, false, 1, 3, 6, 3, 7, 8, 9)
+	orders := append(append(append([]byte{}, first...), second...), third...)
+	update, state, err := parseRDPOrdersUpdateData(mcsTestOrdersUpdateData(3, orders, 0, 0), 8, 8, rdpPrimaryOrderState{})
+	if err != nil || !state.lineToUsed || len(update.Rectangles) != 3 {
+		t.Fatalf("LineTo bounds sequence update=%+v state=%+v err=%v", update, state, err)
+	}
+	if got := update.Rectangles[0].linePoints; len(got) != 2 || got[0] != [2]uint16{2, 2} || got[1] != [2]uint16{3, 2} {
+		t.Fatalf("absolute bounds pixels=%v", got)
+	}
+	if got := update.Rectangles[1].linePoints; len(got) != 2 || got[0] != [2]uint16{2, 2} || got[1] != [2]uint16{3, 2} {
+		t.Fatalf("zero-delta bounds pixels=%v", got)
+	}
+	if got := update.Rectangles[2].linePoints; len(got) != 5 || got[0] != [2]uint16{1, 3} || got[4] != [2]uint16{5, 3} {
+		t.Fatalf("bounds leaked to following order: %v", got)
+	}
+}
+
+func TestParseRDPOrdersUpdateLineToChargesGeometryBeforeClipping(t *testing.T) {
+	const lineCount = 513 // 513 * 32,767 rasterized pixels exceeds maxRDPDesktopArea.
+	orders := make([]byte, 0, lineCount*34)
+	bounds := []byte{0x0f, 0, 0, 1, 0, 0xff, 0x7f, 1, 0} // Entirely clips the y=0 line.
+	for i := 0; i < lineCount; i++ {
+		control := rdpOrderStandard | rdpOrderBounds
+		typeChange := false
+		if i == 0 {
+			control |= rdpOrderTypeChange
+			typeChange = true
+		}
+		order := mcsTestLineToOrder(control, typeChange, 0, 0, 32767, 0, 1, 2, 3)
+		orders = append(orders, mcsTestLineToOrderWithBounds(order, 0, bounds)...)
+	}
+	if _, _, err := parseRDPOrdersUpdateData(mcsTestOrdersUpdateData(lineCount, orders, 0, 0), 32768, 512, rdpPrimaryOrderState{}); !errors.Is(err, ErrMCSConnection) {
+		t.Fatalf("fully clipped over-budget LineTo update error=%v, want ErrMCSConnection", err)
+	}
+}
+
+func TestParseRDPOrdersUpdateLineToRejectsInvalidBoundsControlsAndRollsBack(t *testing.T) {
+	base := mcsTestLineToOrder(rdpOrderStandard|rdpOrderTypeChange, true, 1, 2, 6, 2, 1, 2, 3)
+	initial := rdpPrimaryOrderState{bounds: [4]int32{1, 1, 6, 6}}
+	cases := map[string][]byte{
+		"zero bounds without bounds": mcsTestLineToOrder(rdpOrderStandard|rdpOrderZeroBoundsDeltas|rdpOrderTypeChange, true, 1, 2, 6, 2, 1, 2, 3),
+		"unknown control bit":        mcsTestLineToOrder(0x29, true, 1, 2, 6, 2, 1, 2, 3),
+		"truncated bounds":           mcsTestLineToOrderWithBounds(base, rdpOrderBounds, []byte{0x0f, 1, 0}),
+		"inverted bounds":            mcsTestLineToOrderWithBounds(base, rdpOrderBounds, []byte{0x0f, 5, 0, 1, 0, 4, 0, 3, 0}),
+	}
+	for name, order := range cases {
+		t.Run(name, func(t *testing.T) {
+			_, state, err := parseRDPOrdersUpdateData(mcsTestOrdersUpdateData(1, order, 0, 0), 8, 8, initial)
+			if !errors.Is(err, ErrMCSConnection) || state != initial {
+				t.Fatalf("state=%+v err=%v; want initial state and ErrMCSConnection", state, err)
+			}
+		})
+	}
+}
+
+func mcsTestLineToOrderWithBounds(order []byte, controlFlags byte, encodedBounds []byte) []byte {
+	out := append([]byte(nil), order...)
+	prefixLength := 3 // Control byte plus the two LineTo field-flag bytes.
+	if len(out) == 0 {
+		return out
+	}
+	if out[0]&rdpOrderTypeChange != 0 {
+		prefixLength++
+	}
+	if len(out) < prefixLength {
+		return out
+	}
+	withBounds := append([]byte(nil), out[:prefixLength]...)
+	withBounds[0] |= controlFlags
+	withBounds = append(withBounds, encodedBounds...)
+	return append(withBounds, out[prefixLength:]...)
 }
 
 func mcsTestLineToOrder(controlFlags byte, typeChange bool, startX, startY, endX, endY int16, red, green, blue byte) []byte {
