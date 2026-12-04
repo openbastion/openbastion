@@ -387,6 +387,18 @@ func resolveRDPPrimaryOrderClip(control byte, state *rdpPrimaryOrderState, deskt
 	return clipped, true, true, nil
 }
 
+// clipRDPLinePoints filters an already-rasterized line to inclusive bounds. It deliberately
+// preserves the rasterizer's pixel order and never changes the source geometry.
+func clipRDPLinePoints(points [][2]uint16, bounds [4]uint16) [][2]uint16 {
+	clipped := make([][2]uint16, 0, len(points))
+	for _, point := range points {
+		if point[0] >= bounds[0] && point[0] <= bounds[2] && point[1] >= bounds[1] && point[1] <= bounds[3] {
+			clipped = append(clipped, point)
+		}
+	}
+	return clipped
+}
+
 // rdpBitmapSpansIntersectBounds reports whether any rasterized pixel is inside the inclusive bounds.
 func rdpBitmapSpansIntersectBounds(spans []rdpBitmapSpan, bounds [4]uint16) bool {
 	for _, span := range spans {
@@ -1018,6 +1030,13 @@ func parseRDPOrdersUpdateDataAt(data []byte, desktopWidth, desktopHeight, sessio
 			if control&^scControlFlags != 0 || (control&rdpOrderZeroBoundsDeltas != 0 && control&rdpOrderBounds == 0) {
 				return RDPBitmapUpdate{}, initialState, fmt.Errorf("SC control flags=%#02x: %w", control, ErrMCSConnection)
 			}
+		} else if state.orderType == rdpOrderLineTo || state.orderType == rdpOrderPolyline {
+			const lineControlFlags = rdpOrderStandard | rdpOrderTypeChange | rdpOrderBounds |
+				rdpOrderZeroBoundsDeltas | rdpOrderZeroFieldByteMask
+			if control&^lineControlFlags != 0 ||
+				(control&rdpOrderZeroBoundsDeltas != 0 && control&rdpOrderBounds == 0) {
+				return RDPBitmapUpdate{}, initialState, fmt.Errorf("line control flags=%#02x type=%#02x: %w", control, state.orderType, ErrMCSConnection)
+			}
 		} else if control&^(rdpOrderStandard|rdpOrderTypeChange) != 0 {
 			return RDPBitmapUpdate{}, initialState, fmt.Errorf("primary order control flags=%#02x type=%#02x: %w", control, state.orderType, ErrMCSConnection)
 		}
@@ -1062,10 +1081,24 @@ func parseRDPOrdersUpdateDataAt(data []byte, desktopWidth, desktopHeight, sessio
 		case rdpOrderPolyline:
 			// Strict seven-field profile: absolute start point, supported ROP2,
 			// uncached solid brush, RGB pen color and bounded delta points.
-			if len(data) < 13 || data[0] != 0x7f {
+			fieldFlags, rest, flagsErr := readRDPPrimaryFieldFlags(data, 7, control)
+			if flagsErr != nil || fieldFlags != 0x7f {
 				return RDPBitmapUpdate{}, initialState, ErrMCSConnection
 			}
-			data = data[1:]
+			data = rest
+			if control&rdpOrderBounds != 0 && control&rdpOrderZeroBoundsDeltas == 0 {
+				state.bounds, data, err = readRDPPrimaryBounds(data, state.bounds)
+				if err != nil {
+					return RDPBitmapUpdate{}, initialState, ErrMCSConnection
+				}
+			}
+			clipBounds, hasClipBounds, clipVisible, clipErr := resolveRDPPrimaryOrderClip(control, &state, desktopWidth, desktopHeight)
+			if clipErr != nil {
+				return RDPBitmapUpdate{}, initialState, ErrMCSConnection
+			}
+			if len(data) < 12 {
+				return RDPBitmapUpdate{}, initialState, ErrMCSConnection
+			}
 			startX := int32(int16(binary.LittleEndian.Uint16(data[0:2])))
 			startY := int32(int16(binary.LittleEndian.Uint16(data[2:4])))
 			if !isSupportedRDPROP2(data[4]) || binary.LittleEndian.Uint16(data[5:7]) != 0 ||
@@ -1093,15 +1126,27 @@ func parseRDPOrdersUpdateDataAt(data []byte, desktopWidth, desktopHeight, sessio
 					continue
 				}
 				segment, segmentErr := rasterizeRDPLine(previousX, previousY, currentX, currentY, desktopWidth, desktopHeight)
-				if segmentErr != nil || len(result.Rectangles) >= maxRDPBitmapRects ||
-					uint64(len(segment)) > maxRDPDesktopArea-totalPixels {
+				if segmentErr != nil || uint64(len(segment)) > maxRDPDesktopArea-totalPixels {
 					return RDPBitmapUpdate{}, initialState, ErrMCSConnection
 				}
-				first := segment[0]
-				result.Rectangles = append(result.Rectangles, RDPBitmapRectangle{X: first[0], Y: first[1], Width: 1, Height: 1,
-					operation: rdpBitmapRectangleLine, linePoints: segment, lineColor: lineColor, lineROP2: lineROP2})
+				// Charge every original segment before clipping. Invisible segments
+				// still consume parser work and must not bypass the geometry budget.
 				totalPixels += uint64(len(segment))
 				segmentsAdded++
+				if clipVisible {
+					visibleSegment := segment
+					if hasClipBounds {
+						visibleSegment = clipRDPLinePoints(segment, clipBounds)
+					}
+					if len(visibleSegment) > 0 {
+						if len(result.Rectangles) >= maxRDPBitmapRects {
+							return RDPBitmapUpdate{}, initialState, ErrMCSConnection
+						}
+						first := visibleSegment[0]
+						result.Rectangles = append(result.Rectangles, RDPBitmapRectangle{X: first[0], Y: first[1], Width: 1, Height: 1,
+							operation: rdpBitmapRectangleLine, linePoints: visibleSegment, lineColor: lineColor, lineROP2: lineROP2})
+					}
+				}
 				previousX, previousY = currentX, currentY
 			}
 			if segmentsAdded == 0 {
@@ -1123,11 +1168,26 @@ func parseRDPOrdersUpdateDataAt(data []byte, desktopWidth, desktopHeight, sessio
 			continue
 		case rdpOrderLineTo:
 			// Strict ten-field profile: transparent background, absolute
-			// endpoints, R2_COPYPEN and a one-pixel solid pen.
-			if len(data) < 21 || binary.LittleEndian.Uint16(data[:2]) != 0x03ff {
+			// endpoints, R2_COPYPEN and a one-pixel solid pen. Bounds follow
+			// the field flags, as required for clipped primary orders.
+			fieldFlags, rest, flagsErr := readRDPPrimaryFieldFlags(data, 10, control)
+			if flagsErr != nil || fieldFlags != 0x03ff {
 				return RDPBitmapUpdate{}, initialState, ErrMCSConnection
 			}
-			data = data[2:]
+			data = rest
+			if control&rdpOrderBounds != 0 && control&rdpOrderZeroBoundsDeltas == 0 {
+				state.bounds, data, err = readRDPPrimaryBounds(data, state.bounds)
+				if err != nil {
+					return RDPBitmapUpdate{}, initialState, ErrMCSConnection
+				}
+			}
+			clipBounds, hasClipBounds, clipVisible, clipErr := resolveRDPPrimaryOrderClip(control, &state, desktopWidth, desktopHeight)
+			if clipErr != nil {
+				return RDPBitmapUpdate{}, initialState, ErrMCSConnection
+			}
+			if len(data) < 19 {
+				return RDPBitmapUpdate{}, initialState, ErrMCSConnection
+			}
 			if binary.LittleEndian.Uint16(data[0:2]) != 1 || !isSupportedRDPROP2(data[13]) || data[14] != 0 || data[15] != 1 {
 				return RDPBitmapUpdate{}, initialState, ErrMCSConnection
 			}
@@ -1140,8 +1200,16 @@ func parseRDPOrdersUpdateDataAt(data []byte, desktopWidth, desktopHeight, sessio
 			}
 			var lineErr error
 			linePoints, lineErr = rasterizeRDPLine(startX, startY, endX, endY, desktopWidth, desktopHeight)
-			if lineErr != nil {
+			if lineErr != nil || uint64(len(linePoints)) > maxRDPDesktopArea-totalPixels {
 				return RDPBitmapUpdate{}, initialState, ErrMCSConnection
+			}
+			// Charge the complete rasterized geometry before clipping so invisible
+			// portions cannot reduce the CPU/pixel budget enforced by the parser.
+			totalPixels += uint64(len(linePoints))
+			if !clipVisible {
+				linePoints = nil
+			} else if hasClipBounds {
+				linePoints = clipRDPLinePoints(linePoints, clipBounds)
 			}
 			lineROP2 = data[13]
 			lineColor = [4]byte{data[16], data[17], data[18], 0xff}
@@ -1424,13 +1492,17 @@ func parseRDPOrdersUpdateDataAt(data []byte, desktopWidth, desktopHeight, sessio
 		rectangles := multiRects
 		if state.orderType == rdpOrderLineTo {
 			state.lineToUsed = true
-			if len(linePoints) == 0 || len(result.Rectangles) >= maxRDPBitmapRects || uint64(len(linePoints)) > maxRDPDesktopArea-totalPixels {
+			if len(linePoints) == 0 {
+				// A valid line fully outside its clipping rectangle is a no-op;
+				// its complete geometry was already charged above.
+				continue
+			}
+			if len(result.Rectangles) >= maxRDPBitmapRects {
 				return RDPBitmapUpdate{}, initialState, ErrMCSConnection
 			}
 			first := linePoints[0]
 			result.Rectangles = append(result.Rectangles, RDPBitmapRectangle{X: first[0], Y: first[1], Width: 1, Height: 1,
 				operation: rdpBitmapRectangleLine, linePoints: linePoints, lineColor: lineColor, lineROP2: lineROP2})
-			totalPixels += uint64(len(linePoints))
 			continue
 		}
 		if state.orderType != rdpOrderMultiDstBlt && state.orderType != rdpOrderMultiOpaqueRect && state.orderType != rdpOrderMultiPatBlt && state.orderType != rdpOrderMultiScrBlt {
