@@ -10,6 +10,9 @@ func TestCallerRules(t *testing.T) {
 	mtlstest.Check(t, CallerRules(), []mtlstest.Case{
 		mtlstest.Allow("api-gateway", "POST", "/sessions"),
 		mtlstest.Allow("api-gateway", "GET", "/sessions/s1"),
+		mtlstest.Allow("api-gateway", "GET", "/sessions/mine"), // ADR-0161
+		mtlstest.Deny("password-vault", "GET", "/sessions/mine"),
+		mtlstest.Deny("admin-cli", "GET", "/sessions/mine"),
 		mtlstest.Allow("api-gateway", "DELETE", "/sessions/s1"),
 		mtlstest.Allow("api-gateway", "POST", "/sessions/s1/connect"),
 		mtlstest.Allow("api-gateway", "POST", "/sessions/s1/approve"),
@@ -54,6 +57,7 @@ func TestEveryRegisteredRouteHasACaller(t *testing.T) {
 	mtlstest.CheckRoutes(t, NewHTTPServer(nil).Routes(), CallerRules(), []mtlstest.Route{
 		{Method: "GET", Path: "/metrics"},
 		{Method: "POST", Path: "/sessions"}, {Method: "GET", Path: "/sessions"}, {Method: "GET", Path: "/sessions/s1"},
+		{Method: "GET", Path: "/sessions/mine"},
 		{Method: "POST", Path: "/sessions/s1/connect"}, {Method: "POST", Path: "/sessions/s1/approve"},
 		{Method: "POST", Path: "/sessions/s1/reject"},
 		{Method: "POST", Path: "/sessions/s1/secret-injection-step-up"},
