@@ -26,3 +26,14 @@ Dans le périmètre actuel, l'accès est accordé immédiatement si vous en avez
 **Sessions → Mes sessions** liste les sessions que vous avez demandées, les plus récentes d'abord, avec leur statut, y compris celles qui ont été refusées (`GET /me/sessions`). « Ouvrir » affiche une session dans la vue « En direct ».
 
 Si une de vos sessions ne peut pas être vérifiée, la page indique que vos sessions ne peuvent pas être affichées. Aucune liste partielle n'est montrée : signalez-le à votre administrateur.
+
+## Dans le User Portal
+
+La rubrique **Demandes** du portail (`/portal/`) propose le même catalogue.
+
+- **Choix du compte** : choisissez un compte, dites pourquoi (10 caractères au moins), indiquez une durée de 1 à 480 minutes.
+- **Référence d'approbation** : si le compte exige une approbation, le portail demande sa référence (numéro de ticket ou de changement). N'y mettez jamais de secret.
+- **Réponse** : l'accès est accordé tout de suite, ou la demande attend la décision de votre responsable avant une échéance que le portail affiche.
+- **Une réponse incertaine** (pas de réponse, erreur inattendue) : le portail ne renvoie pas la demande de lui-même. Il dit de regarder « Mes demandes » avant de réessayer, pour ne pas la doubler.
+- **« Mes demandes »** : vos demandes en attente, refusées, ou toutes. Chacune a ses étapes : demande enregistrée, décision (avec sa date quand le serveur l'a donnée), puis active, échue ou terminée. La date de la demande elle-même n'est pas fournie par l'API ; elle n'est pas affichée.
+- **Ce que le portail ne fait pas** : la dérogation d'urgence (« break-glass »), et la saisie d'un identifiant qui n'est pas dans votre catalogue. Ces deux cas restent dans l'Admin UI.

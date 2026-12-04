@@ -6,6 +6,7 @@ import { Home } from "../features/home/Home";
 import { Resources } from "../features/resources/Resources";
 import { useCatalogue } from "../features/resources/useCatalogue";
 import { Sessions } from "../features/sessions/Sessions";
+import { Requests } from "../features/requests/Requests";
 import { Destination, PortalShell } from "./PortalShell";
 import { readTheme, storeTheme } from "./theme";
 
@@ -32,6 +33,7 @@ export function App({ api }: { api: Api }) {
     <PortalShell who={who} destination={destination} onNavigate={setDestination} theme={theme} onTheme={chooseTheme} onSignOut={signOut}>
       {destination === "home" ? <Home who={who} catalogue={catalogue} onResources={() => setDestination("resources")} onSignOut={signOut} /> : null}
       {destination === "resources" ? <Resources catalogue={catalogue} onReload={reload} onSignOut={signOut} /> : null}
+      {destination === "requests" && who ? <Requests api={api} requester={who.sub} catalogue={catalogue} onSignOut={signOut} onSessions={() => setDestination("sessions")} /> : null}
       {destination === "sessions" && who ? <Sessions api={api} requester={who.sub} accountNames={accountNames} onSignOut={signOut} /> : null}
     </PortalShell>
   );

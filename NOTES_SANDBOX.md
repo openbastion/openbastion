@@ -5927,3 +5927,16 @@ Validation de l'incrément 65 :
   - pas de création de session dans le portail (UP-03) ;
   - pas de bouton d'écran (UP-05) ;
   - la durée affichée est le temps restant, faute de date de début dans le contrat.
+
+## 2026-12-04 — ADR-0075 : UP-03, demandes d'accès du portail
+
+- **Fait** :
+  - rubrique « Demandes » : formulaire sur le catalogue (`POST /sessions`) ;
+  - « Mes demandes » avec les étapes de chacune, tirées de ce que l'API rend.
+- **Garanties** :
+  - une requête par clic, jamais rejouée ;
+  - une réponse incertaine renvoie vers la liste ;
+  - aucune date inventée ;
+  - le protocole envoyé est celui du compte.
+- **Validation** : Vitest 97/97 (31 pour UP-03), build OK ; 27 mutations, 27 tuées après 3 tests ajoutés. Le script de mutations restaure chaque fichier dans un `finally`.
+- **Décisions renversables** : pas de break-glass, ni de saisie hors catalogue, dans le portail.

@@ -18,6 +18,10 @@ export interface MySession {
   breakGlass: boolean;
   approvalRequired: boolean;
   expiresAt: string;
+  // The approval reference it was asked with (ADR-0067), and when it was decided (approved or
+  // rejected, ADR-0011, ADR-0138) — absent when nobody decided on it.
+  ticket?: string;
+  decidedAt?: string;
 }
 
 export interface SessionsPage { sessions: MySession[]; next: string }
@@ -40,10 +44,15 @@ export function validSession(v: unknown): MySession | null {
   if (!isString(s.protocol) || !isString(s.requestedBy) || !isString(s.privilegedAccountId) || !isString(s.justification)) return null;
   if (typeof s.breakGlass !== "boolean" || !isDate(s.expiresAt)) return null;
   if (s.approvalRequired !== undefined && typeof s.approvalRequired !== "boolean") return null;
+  if (s.ticket !== undefined && (!isString(s.ticket) || s.ticket.length > 128)) return null;
+  if (s.decidedAt !== undefined && !isDate(s.decidedAt)) return null;
+  if (s.decidedBy !== undefined && !isString(s.decidedBy)) return null;
   return {
     id: s.id, status: s.status as SessionStatus, protocol: s.protocol, requestedBy: s.requestedBy,
     privilegedAccountId: s.privilegedAccountId, justification: s.justification, breakGlass: s.breakGlass,
     approvalRequired: s.approvalRequired === true, expiresAt: s.expiresAt,
+    ...(isString(s.ticket) && s.ticket !== "" ? { ticket: s.ticket } : {}),
+    ...(isString(s.decidedAt) ? { decidedAt: s.decidedAt } : {}),
   };
 }
 

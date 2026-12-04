@@ -121,6 +121,8 @@ describe("User Portal — UP-04, sessions", () => {
     ["a breakGlass that is not a boolean", { sessions: [session("s1", { breakGlass: "no" })], next: "" }],
     ["more sessions than asked", { sessions: Array.from({ length: 51 }, (_, i) => session(`s${i}`)), next: "" }],
     ["no next", { sessions: [] }],
+    ["a reference longer than the contract allows", { sessions: [session("s1", { ticket: "T".repeat(129) })], next: "" }],
+    ["an unreadable decision date", { sessions: [session("s1", { decidedAt: "yesterday" })], next: "" }],
     ["an array", []],
   ])("rejects whole a page with %s: no partial list", async (_why, body) => {
     expect(validPage(body, me, 50)).toBeNull();
