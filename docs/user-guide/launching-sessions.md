@@ -8,6 +8,14 @@ openbastion session connect <session-id>
 
 Cette commande ouvre votre connexion SSH normalement — vous retrouvez votre terminal habituel. Le mot de passe ou la clé du compte cible a été injecté automatiquement par OpenBastion ; vous n'avez rien à saisir pour ça.
 
+## Depuis le User Portal
+
+Le portail (`/portal/`, rubrique « Sessions ») liste vos sessions, les plus récentes d'abord, avec leur état et leur échéance.
+
+- **Se connecter** (sessions SSH actives) : le portail affiche la commande (`ssh -p <port> <hôte>`) et un ticket. Donnez ce ticket quand le mot de passe est demandé. Il ne sert qu'une fois, pour cette session, jusqu'à l'heure affichée ; le portail l'oublie à son échéance ou quand vous quittez la page. Le mot de passe du compte cible ne vous est jamais montré.
+- **Terminer** : le portail demande confirmation en nommant le compte. Si la réponse est « La session n'a pas été terminée : elle reste ouverte », réessayez dans un moment ; le portail ne réessaie pas tout seul.
+- Les écrans RDP et VNC s'ouvrent depuis l'Admin UI pour l'instant.
+
 ## Pendant la session
 
 - Chaque commande que vous tapez est enregistrée avec son horodatage.

@@ -258,6 +258,29 @@ Aucun écran ne présente de données, compteurs, disponibilité, scores ou fonc
   - 6 mutations, 6 tuées. Celle qui retirait l'exigence d'un chemin absolu avait d'abord survécu ; un test avec un build réel sous un chemin relatif la tue maintenant.
 - **Pas encore fait** : aucun test de navigateur ne parcourt le portail servi par la Gateway. L'Admin UI, qui utilise les mêmes paquets sous la même politique, en a.
 
+### UP-04 — livré le 4 décembre 2026
+
+- **Historique** : `GET /me/sessions` (ADR-0161), les plus récentes d'abord, filtrable par état et paginé par `next`. Chaque session donne son compte (avec son nom quand le catalogue le connaît), son protocole, son état, son échéance (le temps restant si elle est active, la date limite de décision si elle attend) et sa justification. Le contrat ne donne pas de date de début : la durée affichée est ce qui reste, rien d'autre (§ 9).
+- **Page rejetée entière** : session d'un autre demandeur, état inconnu, session répétée, échéance illisible, type faux, plus de sessions que demandé. Une page suivante hors contrat masque aussi les précédentes.
+- **Connexion SSH** (`POST /sessions/{id}/connect`, ADR-0011) :
+  - proposée pour les seules sessions SSH actives ;
+  - le portail affiche la commande `ssh -p <port> <hôte>` et le ticket à usage unique (§ 6) ;
+  - le ticket n'est écrit nulle part ;
+  - il disparaît à son échéance, quand on le masque, quand la session est terminée ou quand on quitte la page.
+  - Une réponse qui n'est pas un ticket SSH lisible (attachement d'écran, autre protocole, adresse qui n'est pas `hôte:port`, ticket vide) n'affiche rien.
+- **Terminaison** (`DELETE /sessions/{id}`, ADR-0017) :
+  - après une confirmation qui nomme le compte et dit que les connexions ouvertes seront coupées ;
+  - `503` : le portail dit que la session reste ouverte et ne la montre pas terminée ;
+  - `409` : la liste est relue.
+- **Une requête par clic** : un verrou posé avant le premier `await`, et aucune mutation rejouée d'elle-même après une réponse ambiguë (§ 6). Les refus sont dits dans les mots du portail, `Retry-After` compris pour `429`.
+- **Écran** (RDP, VNC) : pas de bouton de connexion ; il vient avec UP-05. Les créations de session viennent avec UP-03 (renversable).
+- **Tests** : 66 tests Vitest, dont 35 pour UP-04. 24 mutations, 24 tuées. Cinq avaient d'abord survécu, faute de cas qui les distinguent :
+  - un protocole autre que SSH ;
+  - une adresse lâche ;
+  - un ticket vide ;
+  - deux clics dans le même tick ;
+  - une erreur `500` dont le texte serait relayé.
+
 ## Conséquences
 
 - (+) Les parcours d'administration et de self-service sont isolés, tout en partageant un socle frontend contrôlé.

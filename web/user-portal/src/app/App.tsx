@@ -5,6 +5,7 @@ import { Login } from "../features/login/Login";
 import { Home } from "../features/home/Home";
 import { Resources } from "../features/resources/Resources";
 import { useCatalogue } from "../features/resources/useCatalogue";
+import { Sessions } from "../features/sessions/Sessions";
 import { Destination, PortalShell } from "./PortalShell";
 import { readTheme, storeTheme } from "./theme";
 
@@ -19,6 +20,8 @@ export function App({ api }: { api: Api }) {
   useAppTheme({ theme, density: "comfortable" });
   const who = useMemo(() => (token ? whoOf(token) : null), [token]);
   const { catalogue, reload } = useCatalogue(api, token);
+  // Account names for the sessions page, from the catalogue when it was read: a label, not a right.
+  const accountNames = useMemo(() => new Map(catalogue.status === "ready" ? catalogue.accounts.map((a) => [a.id, a.name] as const).filter(([, n]) => n !== "") : []), [catalogue]);
 
   const signIn = (t: string) => { api.setToken(t); setToken(t); };
   const signOut = () => { api.setToken(null); setToken(null); setDestination("home"); };
@@ -29,6 +32,7 @@ export function App({ api }: { api: Api }) {
     <PortalShell who={who} destination={destination} onNavigate={setDestination} theme={theme} onTheme={chooseTheme} onSignOut={signOut}>
       {destination === "home" ? <Home who={who} catalogue={catalogue} onResources={() => setDestination("resources")} onSignOut={signOut} /> : null}
       {destination === "resources" ? <Resources catalogue={catalogue} onReload={reload} onSignOut={signOut} /> : null}
+      {destination === "sessions" && who ? <Sessions api={api} requester={who.sub} accountNames={accountNames} onSignOut={signOut} /> : null}
     </PortalShell>
   );
 }

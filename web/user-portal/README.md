@@ -2,16 +2,21 @@
 
 L'espace self-service des opérateurs ([ADR-0075](../../docs/adr/0075-architecture-du-user-portal-et-socle-frontend-partage.md)) : React, TypeScript et Vite, sur le socle partagé `web/packages/` (`@openbastion/ui`, `@openbastion/design-tokens`, `@openbastion/icons`). Il parle à l'API publique de la Gateway et à rien d'autre.
 
-## État : UP-01 (fondations) et UP-02 (accueil et ressources)
+## État : UP-01 (fondations), UP-02 (accueil et ressources) et UP-04 (sessions)
 
 - **Connexion** : un compte local (`POST /auth/login`), et le code à usage unique quand les rôles l'exigent (`POST /auth/mfa/verify`).
   - Pas encore pris en charge : annuaire, fournisseur fédéré, clé de sécurité, enrôlement. Un défi que le portail ne sait pas traiter est annoncé, et renvoie vers l'Admin UI.
 - **Jeton en mémoire seulement** : jamais en stockage, ni dans une URL, ni dans un journal. Recharger la page déconnecte.
-- **Coque partagée** (`AppShell`, `AppSidebar`, `AppNavigation`) avec les seules destinations livrées : « Accueil » et « Ressources ».
+- **Coque partagée** (`AppShell`, `AppSidebar`, `AppNavigation`) avec les seules destinations livrées : « Accueil », « Ressources » et « Sessions ».
 - **Accueil et ressources** (UP-02) : le catalogue de `GET /me/accounts` (ADR-0161), lu une fois par connexion.
   - L'accueil en donne le nombre de comptes, et ceux soumis à approbation.
   - « Ressources » liste chaque compte et permet d'y chercher, sans requête.
   - Une réponse hors contrat est rejetée entière. Le catalogue est lié au jeton qui l'a lu, et la déconnexion annule la lecture en cours.
+- **Sessions** (UP-04) : l'historique de `GET /me/sessions`, filtrable par état et paginé.
+  - Une session SSH active se connecte par `POST /sessions/{id}/connect`. Le ticket à usage unique est affiché avec la commande `ssh`, et n'est gardé nulle part. Il disparaît à son échéance, quand on le masque ou quand on quitte la page.
+  - Terminer (`DELETE /sessions/{id}`) demande une confirmation qui nomme le compte.
+  - Aucune action n'est rejouée d'elle-même.
+  - Écran (RDP, VNC) : depuis l'Admin UI, jusqu'à UP-05.
 - **Thème** : système par défaut, clair ou sombre au choix. C'est la seule préférence conservée (`localStorage`).
 - **Pas de routeur** : son choix est une décision à part (ADR-0075 § 1). `react-router` n'est installé que parce que `@openbastion/ui` l'exige comme pair.
 - **Servi par la Gateway sous `/portal/`** quand `USER_PORTAL_DIR` désigne le build (chemin absolu, avec `index.html`) : même origine et même politique de sécurité que l'Admin UI (ADR-0075 § 7). Sans la variable, rien n'est servi. L'image Compose construit le portail et le sert à `http://127.0.0.1:8080/portal/`.
@@ -30,5 +35,6 @@ npm run build             # tsc --noEmit, puis vite build dans dist/ — ce que 
 
 ## Lots suivants (ADR-0075 § 9)
 
-- UP-04 : sessions, avec `GET /me/sessions` (ADR-0161).
+- UP-03 : demandes d'accès (création, justification, suivi).
+- UP-05 : écran RDP et VNC, transferts.
 - Puis demandes d'accès, approbations, activité et profil, chacun avec son contrat public.

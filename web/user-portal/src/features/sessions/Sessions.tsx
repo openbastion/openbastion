@@ -1,0 +1,253 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Alert, Badge, Button, Select, Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow, type BadgeTone } from "@openbastion/ui";
+import { ApiError, type Api } from "../../shared/api";
+import { text } from "../../shared/text";
+import { loadPage, remainingMinutes, sessionStatuses, validSession, validTicket, type MySession, type SessionStatus, type SshTicket } from "./sessions";
+import { TicketPanel } from "./TicketPanel";
+
+// The portal's sessions (ADR-0075, UP-04): the caller's history from GET /me/sessions, and the
+// requester's two actions — connecting an SSH session (a one-time ticket, shown and never kept)
+// and terminating one, after a confirmation that names it. Each click sends one request; a
+// mutation whose answer is ambiguous is never replayed on its own (ADR-0075 § 6). The server
+// decides each of them: what the page offers grants nothing.
+
+type List =
+  | { phase: "loading" }
+  | { phase: "ready"; sessions: MySession[]; next: string }
+  | { phase: "expired" }
+  | { phase: "unavailable" };
+
+type Notice = { tone: "success" | "warning" | "danger"; message: string };
+
+const statusTone: Record<SessionStatus, BadgeTone> = {
+  pending_approval: "info", active: "success", expired: "neutral", terminated: "neutral", denied: "danger",
+};
+
+const when = new Intl.DateTimeFormat("fr-FR", { dateStyle: "short", timeStyle: "short" });
+
+function actionProblem(err: unknown, kind: "connect" | "terminate"): Notice {
+  const t = text.sessions.errors;
+  if (!(err instanceof ApiError)) return { tone: "danger", message: t.unexpected };
+  switch (err.status) {
+    case 401: return { tone: "warning", message: text.catalogue.expired };
+    case 403: return { tone: "danger", message: t.forbidden };
+    case 404: return { tone: "danger", message: t.notFound };
+    case 409: return { tone: "warning", message: kind === "connect" ? t.connectConflict : t.terminateConflict };
+    case 429: return { tone: "warning", message: t.tooMany(err.retryAfter) };
+    case 503: return { tone: "danger", message: kind === "connect" ? t.connectUnavailable : t.terminateUnavailable };
+    default: return { tone: "danger", message: t.unexpected };
+  }
+}
+
+export function Sessions({ api, requester, accountNames, onSignOut }: {
+  api: Api;
+  requester: string;
+  accountNames: ReadonlyMap<string, string>;
+  onSignOut: () => void;
+}) {
+  const [status, setStatus] = useState("");
+  const [list, setList] = useState<List>({ phase: "loading" });
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const [confirming, setConfirming] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [ticket, setTicket] = useState<{ sessionId: string; ticket: SshTicket } | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  const inFlight = useRef<AbortController | null>(null);
+  const acting = useRef(false);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const load = useCallback((before: string, filter: string, current: MySession[]) => {
+    inFlight.current?.abort();
+    const ctl = new AbortController();
+    inFlight.current = ctl;
+    if (before) setLoadingMore(true);
+    else setList({ phase: "loading" });
+    loadPage(api, requester, filter, before, ctl.signal)
+      .then((page) => {
+        if (ctl.signal.aborted) return;
+        // A page outside the contract hides the list whole, the pages before it included.
+        setList(page ? { phase: "ready", sessions: [...current, ...page.sessions], next: page.next } : { phase: "unavailable" });
+      })
+      .catch((err) => {
+        if (ctl.signal.aborted) return;
+        setList(err instanceof ApiError && err.status === 401 ? { phase: "expired" } : { phase: "unavailable" });
+      })
+      .finally(() => { if (!ctl.signal.aborted) setLoadingMore(false); });
+  }, [api, requester]);
+
+  useEffect(() => {
+    load("", status, []);
+    return () => inFlight.current?.abort();
+  }, [load, status]);
+
+  const reload = () => load("", status, []);
+  const hideTicket = useCallback(() => setTicket(null), []);
+
+  async function connect(s: MySession) {
+    if (acting.current) return;
+    acting.current = true;
+    setBusy(s.id);
+    setNotice(null);
+    setTicket(null);
+    try {
+      const t = validTicket(await api.request<unknown>("POST", `/sessions/${encodeURIComponent(s.id)}/connect`));
+      if (t) setTicket({ sessionId: s.id, ticket: t });
+      else setNotice({ tone: "danger", message: text.sessions.errors.unexpectedTicket });
+    } catch (err) {
+      setNotice(actionProblem(err, "connect"));
+    } finally {
+      acting.current = false;
+      setBusy(null);
+    }
+  }
+
+  async function terminate(s: MySession) {
+    if (acting.current) return;
+    acting.current = true;
+    setBusy(s.id);
+    setNotice(null);
+    try {
+      const ended = validSession(await api.request<unknown>("DELETE", `/sessions/${encodeURIComponent(s.id)}`));
+      setConfirming(null);
+      if (ticket?.sessionId === s.id) setTicket(null);
+      setNotice({ tone: "success", message: text.sessions.terminated(s.id) });
+      if (ended && ended.id === s.id && ended.requestedBy === requester) {
+        setList((l) => (l.phase === "ready" ? { ...l, sessions: l.sessions.map((x) => (x.id === s.id ? ended : x)) } : l));
+      } else {
+        reload();
+      }
+    } catch (err) {
+      setConfirming(null);
+      setNotice(actionProblem(err, "terminate"));
+      if (err instanceof ApiError && err.status === 409) reload();
+    } finally {
+      acting.current = false;
+      setBusy(null);
+    }
+  }
+
+  const name = (s: MySession) => accountNames.get(s.privilegedAccountId);
+
+  return (
+    <section className="ob-surface portal-resources" aria-labelledby="portal-sessions-title" aria-busy={list.phase === "loading"}>
+      <div className="portal-section-head">
+        <h1 id="portal-sessions-title">{text.sessions.title}</h1>
+        <Button type="button" variant="secondary" onClick={reload} disabled={list.phase === "loading"}>{text.resources.reload}</Button>
+      </div>
+      <p className="ob-muted">{text.sessions.intro}</p>
+      <label className="portal-search">
+        <span>{text.sessions.filter}</span>
+        <Select value={status} onChange={(e) => { setStatus(e.target.value); setConfirming(null); }}>
+          <option value="">{text.sessions.allStatuses}</option>
+          {sessionStatuses.map((st) => <option key={st} value={st}>{text.sessions.status[st]}</option>)}
+        </Select>
+      </label>
+      {notice ? <Alert tone={notice.tone}>{notice.message}</Alert> : null}
+      {ticket ? (
+        <TicketPanel sessionId={ticket.sessionId} ticket={ticket.ticket} onDone={hideTicket} />
+      ) : null}
+      {list.phase === "loading" ? <p role="status">{text.sessions.loading}</p> : null}
+      {list.phase === "expired" ? (
+        <Alert tone="warning">
+          {text.catalogue.expired}{" "}
+          <Button type="button" variant="ghost" onClick={onSignOut}>{text.catalogue.signInAgain}</Button>
+        </Alert>
+      ) : null}
+      {list.phase === "unavailable" ? <Alert tone="danger">{text.sessions.errors.listUnavailable}</Alert> : null}
+      {list.phase === "ready" && list.sessions.length === 0 ? <p role="status">{status ? text.sessions.emptyFiltered : text.sessions.empty}</p> : null}
+      {list.phase === "ready" && list.sessions.length > 0 ? (
+        <Table>
+          <TableCaption>{text.sessions.caption}</TableCaption>
+          <TableHeader>
+            <TableRow>
+              <TableHead>{text.sessions.account}</TableHead>
+              <TableHead>{text.resources.protocol}</TableHead>
+              <TableHead>{text.sessions.state}</TableHead>
+              <TableHead>{text.sessions.deadline}</TableHead>
+              <TableHead>{text.sessions.justification}</TableHead>
+              <TableHead>{text.sessions.actions}</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {list.sessions.map((s) => (
+              <TableRow key={s.id}>
+                <TableCell>
+                  {name(s) ? <>{name(s)} <br /></> : null}
+                  <code>{s.privilegedAccountId}</code>
+                  <br /><span className="ob-muted">{text.sessions.sessionId} <code>{s.id}</code></span>
+                </TableCell>
+                <TableCell>{s.protocol}</TableCell>
+                <TableCell>
+                  <Badge tone={statusTone[s.status]}>{text.sessions.status[s.status]}</Badge>
+                  {s.breakGlass ? <> <Badge tone="warning">{text.sessions.breakGlass}</Badge></> : null}
+                  {s.approvalRequired ? <> <Badge tone="neutral">{text.sessions.approvalRequired}</Badge></> : null}
+                </TableCell>
+                <TableCell>
+                  <time dateTime={s.expiresAt}>{when.format(new Date(s.expiresAt))}</time>
+                  {s.status === "active" ? <><br /><span className="ob-muted">{text.sessions.remaining(remainingMinutes(s.expiresAt, now))}</span></> : null}
+                  {s.status === "pending_approval" ? <><br /><span className="ob-muted">{text.sessions.decisionBy}</span></> : null}
+                </TableCell>
+                <TableCell>{s.justification || "—"}</TableCell>
+                <TableCell>
+                  <SessionActions
+                    s={s}
+                    busy={busy}
+                    confirming={confirming === s.id}
+                    onConnect={() => void connect(s)}
+                    onAskTerminate={() => { setConfirming(s.id); setNotice(null); }}
+                    onCancel={() => setConfirming(null)}
+                    onTerminate={() => void terminate(s)}
+                    label={name(s) ?? s.privilegedAccountId}
+                  />
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      ) : null}
+      {list.phase === "ready" && list.next ? (
+        <div>
+          <Button type="button" variant="secondary" disabled={loadingMore} onClick={() => load(list.next, status, list.sessions)}>{text.sessions.more}</Button>
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+function SessionActions({ s, busy, confirming, onConnect, onAskTerminate, onCancel, onTerminate, label }: {
+  s: MySession;
+  busy: string | null;
+  confirming: boolean;
+  onConnect: () => void;
+  onAskTerminate: () => void;
+  onCancel: () => void;
+  onTerminate: () => void;
+  label: string;
+}) {
+  if (s.status !== "active") return <span className="ob-muted">—</span>;
+  const working = busy !== null;
+  if (confirming) {
+    return (
+      <div role="group" aria-label={text.sessions.confirmLabel(label)} className="portal-confirm">
+        <p>{text.sessions.confirm(label)}</p>
+        <Button type="button" variant="danger" disabled={working} onClick={onTerminate}>{busy === s.id ? text.sessions.terminating : text.sessions.confirmTerminate}</Button>
+        <Button type="button" variant="ghost" disabled={working} onClick={onCancel}>{text.sessions.cancel}</Button>
+      </div>
+    );
+  }
+  return (
+    <div className="portal-actions">
+      {s.protocol === "ssh" ? (
+        <Button type="button" variant="primary" disabled={working} aria-label={text.sessions.connectLabel(label)} onClick={onConnect}>
+          {busy === s.id ? text.sessions.connecting : text.sessions.connect}
+        </Button>
+      ) : <span className="ob-muted">{text.sessions.screenLater}</span>}
+      <Button type="button" variant="ghost" disabled={working} aria-label={text.sessions.terminateLabel(label)} onClick={onAskTerminate}>{text.sessions.terminate}</Button>
+    </div>
+  );
+}
