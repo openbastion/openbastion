@@ -25,10 +25,12 @@ func TestCallerRules(t *testing.T) {
 		mtlstest.Allow("api-gateway", "POST", "/authz/v1/check-access"),
 		mtlstest.Deny("session-broker", "GET", "/authz/v1/check-access"),
 
-		// ADR-0131: only the Gateway asks the Admin UI's capabilities.
+		// ADR-0131: the Gateway asks the Admin UI's capabilities; ADR-0161: the Vault asks an
+		// operator's accounts. Nobody else.
 		mtlstest.Allow("api-gateway", "POST", "/authz/v1/capabilities"),
+		mtlstest.Allow("password-vault", "POST", "/authz/v1/capabilities"),
 		mtlstest.Deny("session-broker", "POST", "/authz/v1/capabilities"),
-		mtlstest.Deny("password-vault", "POST", "/authz/v1/capabilities"),
+		mtlstest.Deny("command-recorder", "POST", "/authz/v1/capabilities"),
 		mtlstest.Deny("admin-cli", "POST", "/authz/v1/capabilities"),
 		mtlstest.Deny("api-gateway", "GET", "/authz/v1/capabilities"),
 

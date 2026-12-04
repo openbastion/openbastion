@@ -315,6 +315,38 @@ func TestMTLS_TheWholeProductOverMutualTLS_AndItsAttackers_AcrossNineRealProcess
 	// ---------------------------------------------------------------------
 	// The journey worked, over mutual TLS, end to end.
 	// ---------------------------------------------------------------------
+	t.Run("each caller's catalogue is the accounts its policies let it open a session on, over mutual TLS (ADR-0161)", func(t *testing.T) {
+		catalogue := func(token string) (int, string) {
+			t.Helper()
+			req, _ := http.NewRequest(http.MethodGet, gatewayURL+"/me/accounts", nil)
+			req.Header.Set("Authorization", "Bearer "+token)
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			raw, _ := io.ReadAll(resp.Body)
+			return resp.StatusCode, strings.TrimSpace(string(raw))
+		}
+		// The operator's role holds session:create on this account alone; the Vault asked the
+		// Authorization Service over mutual TLS, as password-vault.
+		if status, raw := catalogue(operatorToken); status != http.StatusOK ||
+			raw != `{"accounts":[{"id":"`+accountID+`","name":"mtls-account","protocol":"ssh","approvalRequired":false}],"truncated":false}` {
+			t.Errorf("the operator's catalogue: %d %s", status, raw)
+		}
+		if status, raw := catalogue(auditorToken); status != http.StatusOK || raw != `{"accounts":[],"truncated":false}` {
+			t.Errorf("the auditor, with no session policy: %d %s", status, raw)
+		}
+		// The Authorization Service answers the Vault, and still nobody else but the Gateway.
+		if status, _ := mustCall(t, p.clientAs(t, mtls.SessionBroker), http.MethodPost, authzURL+"/authz/v1/capabilities",
+			map[string]any{"actor_roles": []string{"dba"}, "queries": []map[string]any{{"resource": "vault:account:" + accountID, "action": "session:create"}}}); status != http.StatusForbidden {
+			t.Errorf("the Broker asked capabilities: %d, want 403", status)
+		}
+		if status, _ := mustCall(t, p.clientAs(t, mtls.SessionBroker), http.MethodGet, vaultURL+"/vault/v1/usable-accounts?actorRoles=dba", nil); status != http.StatusForbidden {
+			t.Errorf("the Broker asked the Vault's catalogue: %d, want 403", status)
+		}
+	})
+
 	t.Run("the Admin UI's capabilities follow each caller's policies, over mutual TLS (ADR-0131)", func(t *testing.T) {
 		capabilities := func(token string) map[string]bool {
 			t.Helper()

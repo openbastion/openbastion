@@ -39,6 +39,10 @@ var (
 
 type AuthorizationClient interface {
 	CheckAccess(ctx context.Context, actorRoles []string, resource, action string) (allowed bool, reason string, err error)
+	// AllowedExact asks CheckAccess's own question — action on each resource, exactly — for many
+	// resources at once (ADR-0161): one decision per resource, in order. An answer of another
+	// length is an error, never a partial answer.
+	AllowedExact(ctx context.Context, actorRoles []string, action string, resources []string) ([]bool, error)
 }
 
 type VaultService struct {

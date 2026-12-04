@@ -25,6 +25,24 @@ func (allowAll) CheckAccess(context.Context, []string, string, string) (bool, st
 	return true, "", nil
 }
 
+func (a allowAll) AllowedExact(ctx context.Context, roles []string, action string, resources []string) ([]bool, error) {
+	return exactByCheck(ctx, a, roles, action, resources)
+}
+
+func exactByCheck(ctx context.Context, c interface {
+	CheckAccess(context.Context, []string, string, string) (bool, string, error)
+}, roles []string, action string, resources []string) ([]bool, error) {
+	out := make([]bool, len(resources))
+	for i, r := range resources {
+		ok, _, err := c.CheckAccess(ctx, roles, r, action)
+		if err != nil {
+			return nil, err
+		}
+		out[i] = ok
+	}
+	return out, nil
+}
+
 // vaultWithScope returns a server and a scope token authorized for ssh-proxy.
 func vaultWithScope(t *testing.T, fromCert bool) (*interfaces.HTTPServer, string) {
 	t.Helper()
@@ -276,6 +294,10 @@ func (leakyAuthz) CheckAccess(context.Context, []string, string, string) (bool, 
 	return false, "", errors.New(leak)
 }
 
+func (a leakyAuthz) AllowedExact(ctx context.Context, roles []string, action string, resources []string) ([]bool, error) {
+	return exactByCheck(ctx, a, roles, action, resources)
+}
+
 type leakyAudit struct{}
 
 func (leakyAudit) EmitEvent(context.Context, string, string, string, string, bool) error {
@@ -337,6 +359,10 @@ type denyAll struct{}
 
 func (denyAll) CheckAccess(context.Context, []string, string, string) (bool, string, error) {
 	return false, "no policy grants it", nil
+}
+
+func (a denyAll) AllowedExact(ctx context.Context, roles []string, action string, resources []string) ([]bool, error) {
+	return exactByCheck(ctx, a, roles, action, resources)
 }
 
 // ADR-0044 over HTTP: rotate-after-use answers once the debt is recorded, says what came of it,

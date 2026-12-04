@@ -138,8 +138,9 @@ func (s *HTTPServer) handleCheckAccess(w http.ResponseWriter, r *http.Request) {
 
 // -- capabilities (ADR-0131) -----------------------------------------------------------------
 
-// maxCapabilitiesBody bounds the request: 32 questions of 2 × 256 bytes fit well inside it.
-const maxCapabilitiesBody = 32 << 10
+// maxCapabilitiesBody bounds the request: MaxCapabilityQueries questions of 2 × 256 bytes fit
+// inside it, with their JSON.
+const maxCapabilitiesBody = 64 << 10
 
 type capabilityQueryJSON struct {
 	Resource string `json:"resource"`

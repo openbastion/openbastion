@@ -526,8 +526,10 @@ message CheckAccessResponse {
   string decision_reason = 3;
 }
 
-// ADR-0131 : les capacités de l'Admin UI, demandées par la seule Gateway pour les rôles du jeton
-// qu'elle a vérifié. Transport actuel : POST /authz/v1/capabilities, HTTP/JSON sous mTLS.
+// ADR-0131 : les capacités de l'Admin UI, demandées par la Gateway pour les rôles du jeton
+// qu'elle a vérifié. ADR-0161 : le Password Vault pose les mêmes questions exactes, par lots,
+// pour le catalogue d'un opérateur (session:create sur vault:account:{id}) ; aucun autre appelant.
+// Transport actuel : POST /authz/v1/capabilities, HTTP/JSON sous mTLS.
 message CapabilityQuery {
   string resource = 1;            // ressource exacte, ou préfixe quand prefix = true
   string action = 2;
@@ -535,7 +537,7 @@ message CapabilityQuery {
 }
 
 message CapabilitiesRequest {
-  repeated string actor_roles = 1;          // de 1 à 32 questions ; corps ≤ 32 Kio
+  repeated string actor_roles = 1;          // de 1 à 100 questions ; corps ≤ 64 Kio
   repeated CapabilityQuery queries = 2;
 }
 
@@ -719,3 +721,17 @@ Les listes sont bornées à 100 éléments et ne renvoient que les demandes que 
 Contrat Protobuf : `proto/authentication/v1/user_directory.proto`. Transport HTTP/JSON sous mTLS (ADR-0050), route `GET /auth/v1/internal/users/{user_id}/authorization-context`, appelable par le seul certificat `workflow-service`. La réponse porte `user_id`, `exists`, `active` et les rôles actuels. Elle ne contient aucun nom, profil, attribut d'annuaire ou secret. `active` est dérivé de `disabled_at IS NULL` ; les rôles sont transmis à Authorization dans le `RequestContext` du candidat. Le Workflow Service relit cet état à la création, à la liste et à la décision afin qu'un JWT ancien ou une relation hiérarchique ne suffise jamais à autoriser une action.
 
 **État de livraison** : la migration Authentication 010 et `domain.User` exposent `disabled_at` ; la route `UserDirectory` retourne uniquement l'existence, l'état actif et les rôles actuels. Le certificat `workflow-service` est explicitement autorisé par `CallerRules()` d'Authentication, et les tests couvrent l'identité autorisée, les refus et les réponses bornées. Aucun accès SQL inter-service.
+
+## 19. API Gateway → Password Vault — catalogue d'un opérateur (ADR-0161)
+
+Transport HTTP/JSON sous mTLS, sans message Protobuf. Route : `GET /vault/v1/usable-accounts?actorRoles=…`, appelable par le seul certificat `api-gateway`.
+
+- **Paramètres** : `actorRoles` seul (les rôles du jeton que la Gateway a vérifié, séparés par des virgules). Tout autre paramètre, ou `actorRoles` répété, donne `400`.
+- **Ce que fait le Vault** :
+  - il lit au plus 5 000 comptes actifs (`ActiveSummaries`, quatre colonnes) ;
+  - il demande à l'Authorization Service, par lots de 100 (`POST /authz/v1/capabilities`, § 8), la décision exacte `session:create` sur `vault:account:{id}` ;
+  - il garde les comptes accordés, dans l'ordre des identifiants, 500 au plus.
+- **Réponse `200`** : `{"accounts":[{"id","name","protocol","approvalRequired"}],"truncated":bool}`, `Cache-Control: no-store`. Le type `domain.AccountSummary` ne porte rien d'autre : ni cible, ni identifiant de connexion, ni épinglage.
+- **`422 too_many_accounts`** : plus de 5 000 comptes actifs.
+- **`503`** : l'Authorization Service a échoué ou n'a pas rendu une décision par question. Aucune liste partielle.
+- **Mesure** (PostgreSQL 16 local, Authorization Service réel, 4 992 comptes actifs) : un rôle qui n'a droit qu'à 10 comptes, pour qui chaque compte est demandé (50 lots), attend de 181 à 298 ms, et 1,42 s au premier appel. Un rôle qui a droit à tous s'arrête à 500 comptes, en moins de 125 ms.

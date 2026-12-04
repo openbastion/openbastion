@@ -5820,3 +5820,16 @@ Validation de l'incrément 65 :
   - Le catalogue est filtré par le Vault avec la décision exacte `session:create` de l'Authorization Service, par lots.
   - Les sessions sont celles du demandeur, et une ligne non attestée donne `503`.
 - **Accepté** : ADR-0161 par le propriétaire le 4 décembre 2026 (« Accepté »). ADR-0075 reste `Proposé`.
+
+## 2026-12-04 — ADR-0161 : incrément 2 (`GET /me/accounts`)
+
+- **Fait** : le catalogue d'un opérateur.
+  - Le Vault lit ses comptes actifs (quatre colonnes) et demande à l'Authorization Service la décision exacte `session:create`, par lots de 100.
+  - La Gateway expose `GET /me/accounts`, sans paramètre.
+- **Écart avec l'ADR** : la route interne est `/vault/v1/usable-accounts`, et non `/vault/v1/accounts/usable`. Sous le préfixe, elle relevait d'une règle d'appelants qui admet le Broker.
+- **Mesure** : à 4 992 comptes actifs, le pire cas (50 lots) prend de 181 à 298 ms, et 1,42 s au premier appel.
+- **Incident corrigé pendant les contre-épreuves** :
+  - mon script sauvegardait les fichiers par nom de base, et deux fichiers s'appellent `usable_accounts.go` ;
+  - la restauration a écrasé la version `application` par la version `interfaces` ;
+  - le fichier, non encore commité, a été réécrit à l'identique, et les tests le confirment ;
+  - les sauvegardes se font désormais par chemin complet.

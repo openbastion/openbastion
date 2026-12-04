@@ -202,6 +202,7 @@ var notMirrored = map[string]string{
 	"authorization/checkAccessResponse":                      "idem",
 	"authorization/capabilitiesRequest":                      "the Admin UI's capabilities (ADR-0131), described in docs/api/grpc/README.md §8, not yet in proto/",
 	"api-gateway/capabilitiesRequestBody":                    "idem — the Gateway's client of it (ADR-0131)",
+	"password-vault/capabilitiesRequestBody":                 "idem — the Vault's client of it, exact questions for an operator's catalogue (ADR-0161)",
 	"api-gateway/sessionAlertAccessRequest":                  "Gateway's end-user ABAC check for the session alert projection (ADR-0117/0122), same Authorization check-access HTTP/JSON contract documented in docs/api/grpc/README.md §8",
 	"api-gateway/sessionAlertAccessResponse":                 "idem — Gateway's bounded decode of Authorization check-access decision",
 	"api-gateway/publicSessionAlert":                         "allowlisted public Gateway DTO for the internal Audit Service alert projection (ADR-0117/0122), deliberately narrower than any future internal fields",
