@@ -250,3 +250,63 @@ func TestActivityReport_CountsArchivedMonths_WithTheSameDigest_AndRefusesAChange
 		t.Fatal("a report was computed over a changed archive")
 	}
 }
+
+// heldRead holds every read of the chain until released: reports in flight, for as long as the
+// test wants.
+type heldRead struct {
+	*infrastructure.InMemoryStore
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (h heldRead) All(ctx context.Context) ([]*domain.Event, error) {
+	h.entered <- struct{}{}
+	<-h.release
+	return h.InMemoryStore.All(ctx)
+}
+
+func TestActivityReport_AtMostTheBoundAtOnce_OneMoreIsRefusedNotQueued(t *testing.T) {
+	inner := infrastructure.NewInMemoryStore()
+	svc := NewAuditService(inner)
+	c := &clock{t: at(0)}
+	svc.now = c.now
+	emitAt(t, svc, c, 2, "session-broker", "session.create", "s1", nil, true)
+	c.t = at(5)
+
+	held := heldRead{inner, make(chan struct{}), make(chan struct{})}
+	svc.store = held
+	errs := make(chan error, MaxConcurrentActivityReports)
+	for range MaxConcurrentActivityReports {
+		go func() {
+			_, err := svc.PrivilegedActivityReport(context.Background(), at(1), at(4), "auditor")
+			errs <- err
+		}()
+		<-held.entered
+	}
+	before, _ := inner.All(context.Background())
+	if _, err := svc.PrivilegedActivityReport(context.Background(), at(1), at(4), "auditor"); !errors.Is(err, ErrActivityReportBusy) {
+		t.Fatalf("one report over the bound: %v, want ErrActivityReportBusy", err)
+	}
+	if after, _ := inner.All(context.Background()); len(after) != len(before) {
+		t.Fatal("a refused report wrote its read")
+	}
+	close(held.release)
+	for range MaxConcurrentActivityReports {
+		if err := <-errs; err != nil {
+			t.Fatalf("a report within the bound: %v", err)
+		}
+	}
+	// The slots are given back: by a report served, and by one refused.
+	svc.store = inner
+	if _, err := svc.PrivilegedActivityReport(context.Background(), at(1), at(4), "auditor"); err != nil {
+		t.Fatalf("after the others ended: %v", err)
+	}
+	all, _ := inner.All(context.Background())
+	all[0].Action = "session.terminate"
+	if _, err := svc.PrivilegedActivityReport(context.Background(), at(1), at(4), "auditor"); err == nil {
+		t.Fatal("a report on a tampered chain")
+	}
+	if n := svc.activityReports.Load(); n != 0 {
+		t.Fatalf("%d slot(s) still taken after the reports ended", n)
+	}
+}

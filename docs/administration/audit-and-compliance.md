@@ -149,7 +149,21 @@ Dans **Enregistrements**, le panneau « Rapprochement des injections Vault » pr
 
 L'Audit Service calcule un relevé agrégé de l'activité privilégiée sur une période fermée d'au plus 92 jours : actions, sessions par protocole, approbations, break-glass, injections de secrets classées comme en ADR-0112, alertes par sévérité. Il le compte sur la chaîne d'audit et les archives, toutes vérifiées dans la même lecture. Si l'une ne se vérifie pas, aucun rapport n'est rendu (`503`), jamais un rapport partiel. Le relevé ne nomme personne : ni acteur, ni compte, ni cible.
 
-Dans cet incrément, la route est interne, réservée aux certificats `admin-cli` et `api-gateway`. La façade Gateway et l'Admin UI suivent (incréments 3 et 4 d'ADR-0160).
+**Par l'API publique** (ADR-0160, incrément 3) : `GET /reports/privileged-activity?from=…&to=…`, avec un jeton. Le rôle doit avoir une politique explicite sur l'action `audit:activity-report:read` et la ressource exacte `audit:activity-report:all`. Aucun rôle ne la reçoit implicitement, pas même `platform-admin`. Le compte `auditor` du sandbox la reçoit par le seed (`session-auditor-activity-report`). Pour la donner à un autre rôle :
+
+```sh
+curl -sS -X POST "$GATEWAY/policies" -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"name":"auditors-activity-report","role":"auditor","resourcePattern":"audit:activity-report:all","actionPattern":"audit:activity-report:read","effect":"allow"}'
+curl -sS "$GATEWAY/reports/privileged-activity?from=2026-11-01T00:00:00Z&to=2026-12-01T00:00:00Z" \
+  -H "Authorization: Bearer $AUDITOR_TOKEN"
+```
+
+- `from` et `to` sont les seuls paramètres acceptés : tout autre paramètre, dont un `actor_id`, donne `400`. Le lecteur écrit dans la chaîne est l'utilisateur du jeton.
+- `403` sans la politique. Ce refus n'est pas écrit dans la chaîne d'audit (décision de l'incrément 3 d'ADR-0160).
+- `429` `report_busy` quand l'Audit Service calcule déjà 2 rapports : attendre `Retry-After`.
+- `503` : Authorization ou Audit Service indisponible, historique non vérifiable, ou lecture non écrite. La Gateway ne relaie aucun diagnostic interne ; la cause est dans le journal de l'Audit Service.
+
+Par la route interne, avec le certificat `admin-cli` :
 
 ```sh
 curl --fail --silent --show-error \

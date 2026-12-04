@@ -11,6 +11,7 @@ import (
 
 	"github.com/openbastion/openbastion/pkg/mtls"
 	"github.com/openbastion/openbastion/services/recording-audit/audit-service/internal/application"
+	"github.com/openbastion/openbastion/services/recording-audit/audit-service/internal/domain"
 	"github.com/openbastion/openbastion/services/recording-audit/audit-service/internal/infrastructure"
 )
 
@@ -102,5 +103,39 @@ func TestActivityReportRoute_ATamperedChainIs503WithoutABody(t *testing.T) {
 	NewHTTPServer(svc).Routes().ServeHTTP(rec, req)
 	if rec.Code != http.StatusServiceUnavailable || strings.Contains(rec.Body.String(), "report_digest") {
 		t.Fatalf("tampered chain: %d %s", rec.Code, rec.Body)
+	}
+}
+
+// heldChain holds every read of the chain until released.
+type heldChain struct {
+	*infrastructure.InMemoryStore
+	entered, release chan struct{}
+}
+
+func (h heldChain) All(ctx context.Context) ([]*domain.Event, error) {
+	h.entered <- struct{}{}
+	<-h.release
+	return h.InMemoryStore.All(ctx)
+}
+
+func TestActivityReportRoute_OneReportOverTheBoundIs429WithRetryAfter(t *testing.T) {
+	held := heldChain{infrastructure.NewInMemoryStore(), make(chan struct{}), make(chan struct{})}
+	svc := application.NewAuditService(held)
+	now := time.Now().UTC()
+	body := `{` + period(now.Add(-time.Hour), now) + `,"actor_id":"a"}`
+	done := make(chan int, application.MaxConcurrentActivityReports)
+	for range application.MaxConcurrentActivityReports {
+		go func() { done <- postReport(t, svc, mtls.APIGateway, body).Code }()
+		<-held.entered
+	}
+	rec := postReport(t, svc, mtls.APIGateway, body)
+	if rec.Code != http.StatusTooManyRequests || rec.Header().Get("Retry-After") == "" || strings.TrimSpace(rec.Body.String()) != "report_busy" {
+		t.Fatalf("over the bound: %d %v %q", rec.Code, rec.Header(), rec.Body)
+	}
+	close(held.release)
+	for range application.MaxConcurrentActivityReports {
+		if code := <-done; code != http.StatusOK {
+			t.Fatalf("within the bound: %d", code)
+		}
 	}
 }

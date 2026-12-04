@@ -65,6 +65,9 @@ type AuditService struct {
 	// alerts pushes the alerts written to the chain (ADR-0045); nil = none.
 	alerts        AlertNotifier
 	alertsUnnamed bool
+
+	// activityReports counts the privileged-activity reports being computed (ADR-0160).
+	activityReports atomic.Int32
 }
 
 func NewAuditService(store Store) *AuditService {

@@ -185,6 +185,7 @@ var notMirrored = map[string]string{
 	"audit-service/attestRequest":                            "idem — the Audit Service's side",
 	"api-gateway/approvalHierarchyAccessRequest":             "Authorization CheckAccess HTTP/JSON request; the authorization service contract is documented in docs/api/grpc/README.md §8 and has no Protobuf message",
 	"api-gateway/approvalHierarchyAccessResponse":            "Authorization CheckAccess HTTP/JSON response; the authorization service contract is documented in docs/api/grpc/README.md §8 and has no Protobuf message",
+	"api-gateway/activityReportUpstreamRequest": "requête HTTP/JSON interne du relevé d'activité (ADR-0160) vers l'Audit Service, décrite dans docs/api/internal/audit-service.md ; actor_id vient du jeton vérifié ; pas de RPC Protobuf ajouté",
 	"api-gateway/workflowManagerResponse":                    "HTTP wrapper for a nullable manager relation; the Protobuf ManagerRelation represents absence with an empty manager_user_id",
 	"workflow-service/authorizationCheckAccessRequest":       "Authorization CheckAccess HTTP/JSON request; the authorization service contract is documented in docs/api/grpc/README.md §8 and has no Protobuf message",
 	"workflow-service/authorizationCheckAccessResponse":      "Authorization CheckAccess HTTP/JSON response; the authorization service contract is documented in docs/api/grpc/README.md §8 and has no Protobuf message",

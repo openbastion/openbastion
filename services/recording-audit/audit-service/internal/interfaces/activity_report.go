@@ -14,6 +14,10 @@ import (
 // maxActivityReportBodyBytes bounds the request: two timestamps and an actor id.
 const maxActivityReportBodyBytes = 4 << 10
 
+// activityReportRetryAfter is what a refused report is told to wait, in seconds: about the
+// time a report on a large chain takes (ADR-0160 measures).
+const activityReportRetryAfter = "10"
+
 type activityReportRequest struct {
 	From    string `json:"from"`
 	To      string `json:"to"`
@@ -64,6 +68,10 @@ func (s *HTTPServer) handlePrivilegedActivityReport(w http.ResponseWriter, r *ht
 		return
 	case errors.Is(err, application.ErrInvalidActivityReportActor):
 		http.Error(w, "invalid actor_id", http.StatusBadRequest)
+		return
+	case errors.Is(err, application.ErrActivityReportBusy):
+		w.Header().Set("Retry-After", activityReportRetryAfter)
+		http.Error(w, "report_busy", http.StatusTooManyRequests)
 		return
 	case errors.Is(err, application.ErrActivityReportTooLarge):
 		http.Error(w, "range_too_large", http.StatusUnprocessableEntity)
