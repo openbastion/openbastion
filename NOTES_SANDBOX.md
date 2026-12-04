@@ -5866,3 +5866,8 @@ Validation de l'incrément 65 :
 - **Décision renversable** : les écrans sont dans l'Admin UI, pas dans `web/user-portal/`, et ADR-0075 n'est pas tranché. Ils y seront repris s'il est accepté.
 - **Validation locale** : Vitest 396/396, build OK, 7 mutations UI, 7 tuées.
 - **Contre-épreuve d'abord survivante, puis corrigée** : une liste qui restait affichée quand une page suivante échouait. Le test ne couvrait que l'échec de la première page.
+## 2026-12-04 — ADR-0075 accepté
+
+- **Accepté** par le propriétaire le 4 décembre 2026 (« Accepté ADR-0075 et créer web/user-portal/ »).
+- **Note à l'acceptation** ajoutée à l'ADR : ADR-0137 accepté, paquets partagés existants, contrats d'ADR-0161, aucun chemin `/portal/` servi.
+- **Suite** : UP-01, les fondations de `web/user-portal/`.
