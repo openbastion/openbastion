@@ -92,6 +92,24 @@ func TestCompose_TheMVPJourneyOnARealDockerComposeStack(t *testing.T) {
 		}
 	})
 
+	t.Run("the User Portal is served by the Gateway, under the same strict policy", func(t *testing.T) {
+		resp, err := http.Get(gatewayURL + "/portal/")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		body, _ := io.ReadAll(resp.Body)
+		if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), `src="/portal/assets/`) || strings.Contains(string(body), `/ui/assets/`) {
+			t.Fatalf("/portal/: %d %.200s", resp.StatusCode, body)
+		}
+		if csp := resp.Header.Get("Content-Security-Policy"); !strings.Contains(csp, "script-src 'self';") || strings.Contains(csp, "unsafe") {
+			t.Fatalf("/portal/ policy: %q", csp)
+		}
+		if resp.Header.Get("Referrer-Policy") != "no-referrer" || resp.Header.Get("X-Frame-Options") != "DENY" {
+			t.Fatal("/portal/ without Referrer-Policy: no-referrer or X-Frame-Options: DENY")
+		}
+	})
+
 	t.Run("only the Gateway and the SSH proxy are published", func(t *testing.T) {
 		out := run("", "ps", "-a", "--format", "{{.Service}}{{range .Publishers}} {{.URL}}:{{.PublishedPort}}{{end}}")
 		for _, line := range strings.Split(strings.TrimSpace(out), "\n") {

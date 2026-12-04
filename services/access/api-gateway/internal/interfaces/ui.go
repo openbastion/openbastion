@@ -1,8 +1,10 @@
 package interfaces
 
-// The Admin UI, served by the Gateway under /ui/ (ADR-0036): of the same origin as the API, so
-// that nothing has to be opened to another origin, and under a policy that lets the page run
-// nothing but its own files.
+// The Admin UI, served by the Gateway under /ui/ (ADR-0036), and the User Portal under /portal/
+// (ADR-0075 § 7): of the same origin as the API, so that nothing has to be opened to another
+// origin, and under a policy that lets the page run nothing but its own files. Both are served by
+// the same handler, mounted at its own prefix and on its own directory; neither serves the other's
+// files.
 
 import (
 	"errors"
@@ -18,19 +20,31 @@ import (
 const uiPolicy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 
 type uiHandler struct {
-	dir   string
-	files http.Handler
+	prefix string // "/ui" or "/portal": the mount, without its trailing slash
+	dir    string
+	files  http.Handler
 }
 
-// NewUIHandler serves the built UI in dir: an absolute path to a directory with index.html.
+// NewUIHandler serves the built Admin UI in dir under /ui/: an absolute path to a directory with
+// index.html.
 func NewUIHandler(dir string) (http.Handler, error) {
+	return newAppHandler("/ui", dir, "web/admin-ui")
+}
+
+// NewPortalHandler serves the built User Portal in dir under /portal/ (ADR-0075 § 7), under the
+// same policy as the Admin UI: an absolute path to a directory with index.html.
+func NewPortalHandler(dir string) (http.Handler, error) {
+	return newAppHandler("/portal", dir, "web/user-portal")
+}
+
+func newAppHandler(prefix, dir, source string) (http.Handler, error) {
 	if dir == "" || !filepath.IsAbs(dir) {
-		return nil, errors.New("the UI directory must be an absolute path")
+		return nil, errors.New("the directory must be an absolute path")
 	}
 	if info, err := os.Stat(filepath.Join(dir, "index.html")); err != nil || info.IsDir() {
-		return nil, errors.New("the UI directory has no index.html (build it: npm run build in web/admin-ui)")
+		return nil, errors.New("the directory has no index.html (build it: npm run build in " + source + ")")
 	}
-	return &uiHandler{dir: dir, files: http.StripPrefix("/ui", http.FileServer(http.Dir(dir)))}, nil
+	return &uiHandler{prefix: prefix, dir: dir, files: http.StripPrefix(prefix, http.FileServer(http.Dir(dir)))}, nil
 }
 
 func (u *uiHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -43,7 +57,12 @@ func (u *uiHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	rel := strings.TrimPrefix(path.Clean("/"+strings.TrimPrefix(r.URL.Path, "/ui")), "/")
+	// Only what lies under this mount: a request routed here by mistake gets nothing.
+	if !strings.HasPrefix(r.URL.Path, u.prefix+"/") {
+		http.NotFound(w, r)
+		return
+	}
+	rel := strings.TrimPrefix(path.Clean("/"+strings.TrimPrefix(r.URL.Path, u.prefix)), "/")
 	if strings.Contains(rel, "..") {
 		http.NotFound(w, r)
 		return

@@ -19,7 +19,7 @@ user_portal:
   commands:
     test: make ui-test        # vitest run, après l'Admin UI
     build: make ui-build      # tsc --noEmit puis vite build, base /portal/
-  served_by: personne encore — /portal/ n'est pas servi par la Gateway (ADR-0075 § 7)
+  served_by: api-gateway sous /portal/ (USER_PORTAL_DIR absolu contenant index.html ; absent, rien sous /portal/), même CSP que /ui/ (ADR-0075 § 7)
   csp: stricte, aucun script en ligne ni origine tierce, frame-ancestors 'none'
   token_storage: mémoire seulement
   preview_flag: BASE44_PREVIEW_MODE=1     # seul drapeau qui change vite.config.ts (base / et relais vers la Gateway)

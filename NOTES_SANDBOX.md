@@ -5895,3 +5895,18 @@ Validation de l'incrément 65 :
 - **Validation** : Vitest 31/31 (22 pour UP-02), build OK ; 20 mutations, 20 tuées. Deux avaient d'abord survécu : une recherche sensible à la casse, et une réponse annulée qui s'affichait quand même ; les tests ont été renforcés.
 - **Décision renversable** : pas de bouton de demande depuis la liste, qui viendra avec UP-03 et UP-04.
 - **Reste** : la Gateway ne sert pas `/portal/`.
+
+## 2026-12-04 — ADR-0075 § 7 : la Gateway sert `/portal/`
+
+- **Fait** :
+  - `NewPortalHandler` (dans `ui.go`), `WithPortal` et `USER_PORTAL_DIR` ;
+  - même gestionnaire et mêmes en-têtes que `/ui/` ;
+  - sans la variable, rien n'est servi ;
+  - l'image Compose construit le portail, et `deploy/docker-compose` le sert.
+- **Validation** :
+  - tests de la Gateway OK, dont 4 nouveaux ;
+  - étape `ui` de l'image construite en local : `index.html` sans script ni style en ligne ;
+  - le parcours Compose vérifie `/portal/` (CI) ;
+  - 6 mutations, 6 tuées.
+- **Décision renversable** : pas de portail dans la prévisualisation Base44.
+- **Limite** : aucun test de navigateur sur le portail servi par la Gateway.

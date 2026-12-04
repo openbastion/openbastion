@@ -4,3 +4,5 @@
 deploy/docker-compose/.env
 web/admin-ui/node_modules
 web/admin-ui/dist
+web/user-portal/node_modules
+web/user-portal/dist

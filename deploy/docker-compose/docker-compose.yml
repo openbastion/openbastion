@@ -448,6 +448,8 @@ services:
       AUDIT_URL: https://audit-service:8082
       # The Admin UI under /ui/, same origin as the API (ADR-0036).
       ADMIN_UI_DIR: /usr/local/share/openbastion/admin-ui
+      # The User Portal under /portal/, same origin and same policy (ADR-0075 § 7).
+      USER_PORTAL_DIR: /usr/local/share/openbastion/user-portal
     depends_on:
       audit-service: {condition: service_healthy}
       workflow-service: {condition: service_healthy}
