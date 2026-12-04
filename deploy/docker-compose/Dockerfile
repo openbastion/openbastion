@@ -62,6 +62,7 @@ RUN npm run build
 # Keep their source trees at the same relative paths as in the repository build context.
 COPY web/packages/design-tokens/ /packages/design-tokens/
 COPY web/packages/ui/ /packages/ui/
+COPY web/packages/screen/ /packages/screen/
 
 WORKDIR /ui
 COPY web/admin-ui/package.json web/admin-ui/package-lock.json ./

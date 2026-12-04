@@ -5958,3 +5958,12 @@ Validation de l'incrément 65 :
 - **Proposé** (#384) parce qu'UP-05 demandait de partager le client d'écran de l'Admin UI, ce qu'ADR-0075 ne permettait pas.
 - **Accepté** par le propriétaire le 4 décembre 2026 (« Accepté »). ADR-0075 § 3 reçoit la ligne `web/packages/screen/`.
 - **Suite** : incrément 1, le déplacement sans changement visible, validé sur Windows.
+
+## 2026-12-04 — ADR-0162, incrément 1 : le paquet `@openbastion/screen`
+
+- **Fait** : `web/packages/screen/` reçoit `protocol.ts`, `keys.ts` et `ScreenView` (le cœur de l'ancien `ScreenViewer`). Les textes sont passés par l'application, et le collage de secret par `renderPaste`. L'Admin UI garde `ScreenViewer` comme enveloppe (i18n, `OperatorPaste`, codes de fin) ; ses chemins d'import `./protocol` et `./keys` restent valides.
+- **Mesuré** : Admin UI 397 tests (+1, le collage offert seulement avec une clé), User Portal 125 tests, `tsc` et `vite build` propres, étage `ui` de l'image construit. Mutations sur le code déplacé : 5 sur 5 tuées, après deux tests ajoutés (collage rendu par l'enveloppe ; sous-protocole comparé à la valeur littérale des services Go).
+- **Échec intermittent** : un test de l'Admin UI a échoué une fois juste après le rebase (396 sur 397), sans que son nom ait été relevé ; il ne s'est pas reproduit en 10 exécutions complètes. Rien ne le relie au déplacement, mais rien ne l'en exclut : à surveiller en CI.
+- **Non vérifié en local** : tests de navigateur d'écran et jobs Windows (CI seulement), pas plus que la prévisualisation Base44.
+- **Écarts** consignés dans l'ADR : tests restés dans l'Admin UI, pas de construction du paquet.
+- **Suite** : incrément 2, « Ouvrir l'écran » dans le portail.

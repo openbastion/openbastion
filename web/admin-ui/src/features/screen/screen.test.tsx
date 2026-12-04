@@ -3,6 +3,8 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { RESIZE_DEBOUNCE_MS, ScreenDeps, ScreenSocket, ScreenViewer, attachUrl } from "./ScreenViewer";
 import { SUBPROTOCOL, clampResize, decodeScreenMessage, encodeClipboard, encodeKey, encodePointer, encodePointerRelative, encodeReleaseAll, encodeResize, encodeScancode, endMessage } from "./protocol";
 import { keysymOf, rfbButtons, scancodeOf } from "./keys";
+import { SignedInContext } from "../../shared/session";
+import { fakeApi } from "../../test-helpers";
 
 const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3];
 
@@ -210,6 +212,8 @@ describe("where the socket goes (ADR-0071 §7)", () => {
     const s = setup();
     expect(s.urls[0][0].endsWith("/sessions/s1/screen")).toBe(true);
     expect(s.urls[0][1]).toBe(SUBPROTOCOL);
+    // The Gateway and the proxy accept this very name (Go), not this module's constant.
+    expect(s.urls[0][1]).toBe("openbastion.screen.v1");
     expect(s.socket.binaryType).toBe("arraybuffer");
     s.view.unmount();
   });
@@ -850,5 +854,26 @@ describe("the HELLO's paste key (ADR-0133)", () => {
     expect(decoded.type === "hello" && decoded.pasteKey?.length).toBe(65);
     expect((decodeScreenMessage(hello("sess-1")) as { pasteKey?: Uint8Array }).pasteKey).toBeUndefined();
     expect(() => decodeScreenMessage(helloWithKey(0x02))).toThrow();
+  });
+  // ADR-0162: the shared screen offers the key; the Admin UI's wrapper is what renders the paste.
+  it("offers the operator's paste in the Admin UI once the HELLO carries a key, and not before", () => {
+    const socket = new FakeSocket();
+    const deps: ScreenDeps = { open: () => socket, decode: async () => ({ close() {} }) as unknown as ImageBitmap, draw: () => {}, patch: () => {} };
+    const view = render(
+      <SignedInContext.Provider value={{ api: fakeApi({}).api, who: null, signOut: vi.fn() }}>
+        <ScreenViewer attach="/sessions/sess-1/screen" deps={deps} onReconnect={vi.fn()} onClose={vi.fn()} />
+      </SignedInContext.Provider>,
+    );
+    socket.receive(hello("sess-1", "rdp"));
+    expect(screen.queryByRole("button", { name: "Saisir un mot de passe…" })).toBeNull();
+    view.unmount();
+    const keyed = new FakeSocket();
+    render(
+      <SignedInContext.Provider value={{ api: fakeApi({}).api, who: null, signOut: vi.fn() }}>
+        <ScreenViewer attach="/sessions/sess-1/screen" deps={{ ...deps, open: () => keyed }} onReconnect={vi.fn()} onClose={vi.fn()} />
+      </SignedInContext.Provider>,
+    );
+    keyed.receive(helloWithKey());
+    expect(screen.getByRole("button", { name: "Saisir un mot de passe…" })).toBeTruthy();
   });
 });
