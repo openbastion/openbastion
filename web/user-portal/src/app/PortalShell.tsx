@@ -1,0 +1,71 @@
+import { ReactNode, useState } from "react";
+import { AppNavigation, AppShell, AppSidebar, AppSidebarBrand, Button, Select, type AppNavigationSection, type AppThemePreference } from "@openbastion/ui";
+import { ChevronLeft, ChevronRight, Dashboard, Shield } from "@openbastion/icons";
+import { Who } from "../shared/api";
+import { text } from "../shared/text";
+
+export type Destination = "home";
+
+// The portal's workspace, on the shared shell (ADR-0075 § 3.1): its own destinations, labels and
+// state; the shell renders structure only. A destination appears with the lot that delivers it —
+// a capability the API does not offer yet stays absent (ADR-0075 § 9).
+export function PortalShell({ who, destination, onNavigate, theme, onTheme, onSignOut, children }: {
+  who: Who | null;
+  destination: Destination;
+  onNavigate: (d: Destination) => void;
+  theme: AppThemePreference;
+  onTheme: (t: AppThemePreference) => void;
+  onSignOut: () => void;
+  children: ReactNode;
+}) {
+  const [collapsed, setCollapsed] = useState(false);
+  const sections: AppNavigationSection[] = [{
+    id: "mine",
+    label: text.nav.main,
+    items: [{ id: "home", label: text.nav.home, description: text.nav.homeDescription, icon: Dashboard, active: destination === "home" }],
+  }];
+  return (
+    <AppShell
+      collapsed={collapsed}
+      skipLink={<a className="skip-link" href="#main-content">{text.skip}</a>}
+      sidebar={(
+        <AppSidebar
+          label={text.nav.label}
+          collapsed={collapsed}
+          brand={(
+            <AppSidebarBrand
+              name={text.brand}
+              tagline={text.tagline}
+              mark={<Shield size={22} />}
+              collapsed={collapsed}
+              expandLabel={text.sidebar.expand}
+              collapseLabel={text.sidebar.collapse}
+              controlsId="portal-navigation"
+              expandIcon={<ChevronRight size={16} />}
+              collapseIcon={<ChevronLeft size={16} />}
+              onToggleCollapse={() => setCollapsed((c) => !c)}
+            />
+          )}
+          footer={(
+            <div className="portal-sidebar-footer">
+              <span className="portal-user">{who?.username}</span>
+              <label className="portal-theme">
+                <span>{text.theme.label}</span>
+                <Select value={theme} onChange={(e) => onTheme(e.target.value as AppThemePreference)}>
+                  <option value="system">{text.theme.system}</option>
+                  <option value="light">{text.theme.light}</option>
+                  <option value="dark">{text.theme.dark}</option>
+                </Select>
+              </label>
+              <Button type="button" variant="ghost" onClick={onSignOut}>{text.signOut}</Button>
+            </div>
+          )}
+        >
+          <AppNavigation label={text.nav.sections} sections={sections} collapsed={collapsed} onSelect={(id) => onNavigate(id as Destination)} />
+        </AppSidebar>
+      )}
+    >
+      {children}
+    </AppShell>
+  );
+}

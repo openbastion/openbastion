@@ -1,0 +1,121 @@
+import { describe, expect, it } from "vitest";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { Api } from "../shared/api";
+import { App } from "./App";
+
+// The User Portal's foundations (ADR-0075, UP-01): a login through the public API alone, the token
+// in memory only, the shared shell with the portal's own destinations, and the theme as a local,
+// non-sensitive preference.
+
+type Route = { status?: number; body?: unknown };
+type Call = { method: string; path: string; body?: unknown; auth?: string };
+
+function fakeApi(routes: Record<string, Route | Route[]>) {
+  const calls: Call[] = [];
+  const api = new Api(async (input, init) => {
+    const method = init?.method ?? "GET";
+    const headers = (init?.headers ?? {}) as Record<string, string>;
+    calls.push({ method, path: input, body: init?.body ? JSON.parse(String(init.body)) : undefined, auth: headers["Authorization"] });
+    const entry = routes[`${method} ${input}`];
+    const r = Array.isArray(entry) ? entry.shift() : entry;
+    if (!r) return new Response("not found", { status: 404 });
+    return new Response(r.body === undefined ? "" : typeof r.body === "string" ? r.body : JSON.stringify(r.body), { status: r.status ?? 200 });
+  });
+  return { api, calls };
+}
+
+const enc = (o: unknown) => btoa(JSON.stringify(o)).replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_");
+const token = `${enc({ alg: "HS256" })}.${enc({ sub: "u_alice", username: "alice", roles: ["dba", "oncall"], exp: 9999999999 })}.sig`;
+
+function signIn(username = "alice", password = "pw-alice") {
+  fireEvent.change(screen.getByLabelText("Identifiant"), { target: { value: username } });
+  fireEvent.change(screen.getByLabelText("Mot de passe"), { target: { value: password } });
+  fireEvent.click(screen.getByRole("button", { name: "Se connecter" }));
+}
+
+describe("User Portal — UP-01", () => {
+  it("signs in through the public API, keeps the token in memory only, and shows the shell", async () => {
+    const { api, calls } = fakeApi({ "POST /auth/login": { body: { accessToken: token } } });
+    render(<App api={api} />);
+    signIn();
+    expect(await screen.findByRole("heading", { name: "Mon espace" })).toBeTruthy();
+    expect(screen.getAllByText("alice").length).toBeGreaterThan(0);
+    expect(screen.getByText("dba, oncall")).toBeTruthy();
+    expect(calls).toEqual([{ method: "POST", path: "/auth/login", body: { username: "alice", password: "pw-alice" }, auth: undefined }]);
+    // Nothing of the token, nor of the password, in any storage of the browser.
+    for (const store of [window.localStorage, window.sessionStorage]) {
+      for (let i = 0; i < store.length; i++) {
+        const value = store.getItem(store.key(i)!) ?? "";
+        expect(value).not.toContain(token.split(".")[1]);
+        expect(value).not.toContain("pw-alice");
+      }
+    }
+    expect(document.cookie).toBe("");
+    // The shell offers the portal's own destinations, and only those a lot delivered.
+    const nav = screen.getByRole("navigation", { name: "Rubriques" });
+    expect(nav.textContent).toContain("Accueil");
+    expect(nav.textContent).not.toMatch(/Ressources|Sessions|Approbations|Activité/);
+  });
+
+  it("asks the one-time code a role requires, and sends it with the challenge", async () => {
+    const { api, calls } = fakeApi({
+      "POST /auth/login": { status: 401, body: { mfa: "required", challenge: "ch-1", factors: ["totp", "webauthn"] } },
+      "POST /auth/mfa/verify": [{ status: 401, body: "invalid code" }, { body: { accessToken: token } }],
+    });
+    render(<App api={api} />);
+    signIn();
+    const code = await screen.findByLabelText("Code à usage unique");
+    expect((screen.queryByLabelText("Mot de passe") as HTMLInputElement | null)).toBeNull();
+    fireEvent.change(code, { target: { value: "000000" } });
+    fireEvent.click(screen.getByRole("button", { name: "Valider" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("Code refusé.");
+    fireEvent.change(screen.getByLabelText("Code à usage unique"), { target: { value: "123456" } });
+    fireEvent.click(screen.getByRole("button", { name: "Valider" }));
+    expect(await screen.findByRole("heading", { name: "Mon espace" })).toBeTruthy();
+    expect(calls.filter((c) => c.path === "/auth/mfa/verify").map((c) => c.body)).toEqual([
+      { challenge: "ch-1", code: "000000" },
+      { challenge: "ch-1", code: "123456" },
+    ]);
+  });
+
+  it.each([
+    [{ status: 401, body: { mfa: "required", challenge: "ch", factors: ["webauthn"] } }, /ne prend pas encore en charge/],
+    [{ status: 401, body: { mfa: "enrollment_required", challenge: "ch", factors: ["totp"] } }, /ne prend pas encore en charge/],
+    [{ status: 401, body: "invalid credentials" }, /^Identifiant ou mot de passe refusé\.$/],
+    [{ status: 429, body: "slow down" }, /Trop de tentatives/],
+    [{ status: 502, body: "upstream unavailable at 10.0.0.3" }, /ne répond pas/],
+  ])("says why a login did not succeed, in its own words: %j", async (answer, why) => {
+    const { api } = fakeApi({ "POST /auth/login": answer });
+    render(<App api={api} />);
+    signIn();
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toMatch(why);
+    expect(alert.textContent).not.toMatch(/10\.0\.0\.3|invalid credentials|slow down/);
+    expect((screen.getByLabelText("Mot de passe") as HTMLInputElement).value).toBe("");
+    expect(screen.queryByRole("heading", { name: "Mon espace" })).toBeNull();
+  });
+
+  it("signs out: the token leaves the client, and the next request carries none", async () => {
+    const { api, calls } = fakeApi({ "POST /auth/login": [{ body: { accessToken: token } }, { status: 401, body: "no" }] });
+    render(<App api={api} />);
+    signIn();
+    await screen.findByRole("heading", { name: "Mon espace" });
+    fireEvent.click(screen.getByRole("button", { name: "Se déconnecter" }));
+    expect(await screen.findByRole("heading", { name: "Connexion au portail" })).toBeTruthy();
+    signIn();
+    await screen.findByRole("alert");
+    expect(calls[1].auth).toBeUndefined();
+  });
+
+  it("applies the theme chosen, keeps only that preference, and follows the system by default", async () => {
+    const { api } = fakeApi({ "POST /auth/login": { body: { accessToken: token } } });
+    render(<App api={api} />);
+    signIn();
+    await screen.findByRole("heading", { name: "Mon espace" });
+    expect(document.documentElement.dataset.theme).toBe("light"); // jsdom has no dark preference
+    await act(async () => { fireEvent.change(screen.getByLabelText("Thème"), { target: { value: "dark" } }); });
+    await waitFor(() => expect(document.documentElement.dataset.theme).toBe("dark"));
+    expect(window.localStorage.getItem("openbastion.portal.theme")).toBe("dark");
+    expect(window.localStorage.length).toBe(1);
+  });
+});

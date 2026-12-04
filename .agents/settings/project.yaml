@@ -10,7 +10,7 @@ project:
   default_branch: main
   languages:
     backend: Go 1.22 (un module par composant, go.work)
-    frontend: TypeScript + React + Vite (web/admin-ui, ADR-0036)
+    frontend: TypeScript + React + Vite (web/admin-ui, ADR-0036 ; web/user-portal, ADR-0075)
   mvp_protocols: [ssh, sftp, scp]   # SFTP et SCP depuis ADR-0038 ; le reste du périmètre est sur la feuille de route
   version: VERSION          # Semantic Versioning (ADR-0063) ; 0.0.1-dev aujourd'hui ; jalons MVP → v0.0.1 → v0.0.2
   roadmap: docs/roadmap.md

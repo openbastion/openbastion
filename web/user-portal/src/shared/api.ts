@@ -1,0 +1,82 @@
+// The portal's client of the public API (ADR-0075 § 6): the Gateway only, on the same origin, the
+// token in memory only — never written to storage, a URL or a log. The portal does not import the
+// Admin UI's client (ADR-0075 § 1); a shared api-client package comes when both need the same one.
+
+export class ApiError extends Error {
+  // body: the answer decoded as JSON, when it is — a login that needs a second factor carries its
+  // challenge there (ADR-0062).
+  constructor(public readonly status: number, message: string, public readonly body?: unknown) {
+    super(message);
+  }
+}
+
+export type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
+
+export class Api {
+  private token: string | null = null;
+  private readonly fetchFn: Fetch;
+
+  constructor(fetchFn: Fetch = (i, init) => fetch(i, init)) {
+    this.fetchFn = fetchFn;
+  }
+
+  setToken(token: string | null): void {
+    this.token = token;
+  }
+
+  async request<T>(method: string, path: string, body?: unknown): Promise<T> {
+    const headers: Record<string, string> = {};
+    if (this.token) headers["Authorization"] = `Bearer ${this.token}`;
+    if (body !== undefined) headers["Content-Type"] = "application/json";
+    const resp = await this.fetchFn(path, {
+      method,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+      credentials: "omit",
+      cache: "no-store",
+    });
+    const text = await resp.text();
+    if (!resp.ok) throw new ApiError(resp.status, errorMessage(resp.status, text), parseJSON(text));
+    return (text ? JSON.parse(text) : undefined) as T;
+  }
+}
+
+function parseJSON(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+}
+
+// errorMessage: what the API said, short — never a page of HTML.
+function errorMessage(status: number, text: string): string {
+  let msg = text.trim();
+  try {
+    const parsed = JSON.parse(msg);
+    if (parsed && typeof parsed.message === "string") msg = parsed.message;
+  } catch {
+    // not JSON: the Gateway answers some refusals as plain text
+  }
+  if (msg.length > 300) msg = msg.slice(0, 300) + "…";
+  return msg || `HTTP ${status}`;
+}
+
+export interface Who {
+  sub: string;
+  username: string;
+  roles: string[];
+  exp: number;
+}
+
+// who reads the token for display only: the Gateway verifies it, not this page.
+export function who(token: string): Who | null {
+  const part = token.split(".")[1];
+  if (!part) return null;
+  try {
+    const c = JSON.parse(atob(part.replace(/-/g, "+").replace(/_/g, "/")));
+    return { sub: String(c.sub ?? ""), username: String(c.username ?? ""), roles: Array.isArray(c.roles) ? c.roles.map(String) : [], exp: Number(c.exp ?? 0) };
+  } catch {
+    return null;
+  }
+}

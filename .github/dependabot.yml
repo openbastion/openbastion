@@ -47,6 +47,7 @@ updates:
   - package-ecosystem: npm
     directories:
       - /web/admin-ui
+      - /web/user-portal
       - /web/packages/icons
     schedule: {interval: weekly, day: monday}
     cooldown: {default-days: 7}
