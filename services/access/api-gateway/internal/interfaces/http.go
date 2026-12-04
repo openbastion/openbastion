@@ -48,6 +48,7 @@ type GatewayServer struct {
 	requestLimiter *application.RateLimiter
 	loginLimiter   *application.RateLimiter
 	ui             http.Handler
+	portal         http.Handler
 	// sessionLimiter is the per-user budget of POST /sessions (ADR-0014). It is
 	// never nil: a Gateway built by hand has the strict default.
 	sessionLimiter *application.RateLimiter
@@ -126,6 +127,12 @@ func (g *GatewayServer) WithProxyTrust(t *application.ProxyTrust) *GatewayServer
 	if t != nil {
 		g.proxyTrust = t
 	}
+	return g
+}
+
+// WithPortal serves the User Portal under /portal/ (ADR-0075 § 7); nil serves nothing there.
+func (g *GatewayServer) WithPortal(h http.Handler) *GatewayServer {
+	g.portal = h
 	return g
 }
 
@@ -231,6 +238,9 @@ func (g *GatewayServer) Routes() *http.ServeMux {
 	mux.HandleFunc("/healthz", g.handleHealthz)
 	if g.ui != nil {
 		mux.Handle("/ui/", g.ui) // the Admin UI, same origin (ADR-0036)
+	}
+	if g.portal != nil {
+		mux.Handle("/portal/", g.portal) // the User Portal, same origin (ADR-0075 § 7)
 	}
 	return mux
 }

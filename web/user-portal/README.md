@@ -14,7 +14,7 @@ L'espace self-service des opérateurs ([ADR-0075](../../docs/adr/0075-architectu
   - Une réponse hors contrat est rejetée entière. Le catalogue est lié au jeton qui l'a lu, et la déconnexion annule la lecture en cours.
 - **Thème** : système par défaut, clair ou sombre au choix. C'est la seule préférence conservée (`localStorage`).
 - **Pas de routeur** : son choix est une décision à part (ADR-0075 § 1). `react-router` n'est installé que parce que `@openbastion/ui` l'exige comme pair.
-- **Pas encore servi par la Gateway** : le build vise `/portal/`, chemin qui sera défini et testé avant toute exposition (ADR-0075 § 7).
+- **Servi par la Gateway sous `/portal/`** quand `USER_PORTAL_DIR` désigne le build (chemin absolu, avec `index.html`) : même origine et même politique de sécurité que l'Admin UI (ADR-0075 § 7). Sans la variable, rien n'est servi. L'image Compose construit le portail et le sert à `http://127.0.0.1:8080/portal/`.
 
 ## Commandes
 
@@ -23,7 +23,7 @@ make ui-icons             # une fois : construit @openbastion/icons
 cd web/user-portal
 npm ci                    # versions exactes du lockfile
 npm test                  # Vitest
-npm run build             # tsc --noEmit, puis vite build dans dist/
+npm run build             # tsc --noEmit, puis vite build dans dist/ — ce que USER_PORTAL_DIR désigne
 ```
 
 `make ui-test` et `make ui-build` lancent aussi le portail, et `make vuln` audite son lockfile.

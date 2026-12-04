@@ -151,6 +151,18 @@ func runService() {
 	} else {
 		log.Printf("api-gateway: no Admin UI (ADMIN_UI_DIR unset)")
 	}
+	// The User Portal (ADR-0075 § 7), same origin and same policy: served only when given — an
+	// application that is not configured is not served.
+	if dir := os.Getenv("USER_PORTAL_DIR"); dir != "" {
+		portal, err := interfaces.NewPortalHandler(dir)
+		if err != nil {
+			log.Fatalf("api-gateway: USER_PORTAL_DIR: %v — refusing to start", err)
+		}
+		srv.WithPortal(portal)
+		log.Printf("api-gateway: the User Portal is served under /portal/ from %s (strict content security policy)", dir)
+	} else {
+		log.Printf("api-gateway: no User Portal (USER_PORTAL_DIR unset)")
+	}
 
 	log.Printf("api-gateway listening on :%s (HTTP/JSON — see /NOTES_SANDBOX.md)", port)
 	log.Printf("  -> authentication:  %s", authenticationURL)

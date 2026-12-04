@@ -46,7 +46,7 @@ RUN --mount=type=cache,target=/go/pkg/mod \
 RUN mkdir -p /rootfs/pki /rootfs/var/lib/openbastion/anchors /rootfs/var/lib/openbastion/archives \
  && chown -R 65532:65532 /rootfs
 
-# -- ui: the Admin UI (ADR-0036), built from its lockfile ------------------------------------
+# -- ui: the Admin UI (ADR-0036) and the User Portal (ADR-0075), built from their lockfiles ----
 FROM node:24-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5 AS ui
 ARG SOURCE_REVISION=unknown
 ARG SOURCE_REPOSITORY=https://github.com/openbastion/openbastion
@@ -69,6 +69,13 @@ RUN npm ci --no-audit --no-fund
 COPY web/admin-ui/ ./
 RUN npm run build
 
+# The User Portal: same shared packages, its own lockfile, built for /portal/.
+WORKDIR /portal
+COPY web/user-portal/package.json web/user-portal/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY web/user-portal/ ./
+RUN npm run build
+
 # -- tools: the build image, with a shell, for the one-off certificate job only -------------
 FROM build AS tools
 RUN cp /out/openbastion-pki /usr/local/bin/
@@ -77,5 +84,6 @@ RUN cp /out/openbastion-pki /usr/local/bin/
 FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab AS runtime
 COPY --from=build /out/ /usr/local/bin/
 COPY --from=ui /ui/dist/ /usr/local/share/openbastion/admin-ui/
+COPY --from=ui /portal/dist/ /usr/local/share/openbastion/user-portal/
 COPY --from=build --chown=65532:65532 /rootfs/ /
 USER 65532:65532

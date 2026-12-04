@@ -239,7 +239,24 @@ Aucun écran ne présente de données, compteurs, disponibilité, scores ou fonc
 - **Tests** : 31 tests Vitest, dont 22 pour UP-02. 20 mutations, 20 tuées. Deux ont d'abord survécu :
   - une recherche sensible à la casse, que seul un protocole déjà en minuscules mettait à l'épreuve ;
   - une réponse annulée qui s'affichait quand même. Le faux serveur rejetait toute requête annulée ; un test fait maintenant arriver la réponse après l'annulation.
-- **Toujours pas servi** : la Gateway ne sert pas `/portal/` (§ 7).
+- **Pas encore servi à cette date** : la Gateway servira `/portal/` au lot suivant.
+
+### Service de `/portal/` par la Gateway — livré le 4 décembre 2026
+
+- **Montage** : `/portal/`, par le gestionnaire qui sert `/ui/` (ADR-0036), sur le répertoire que désigne `USER_PORTAL_DIR`. Le chemin doit être absolu et contenir `index.html` ; sinon la Gateway refuse de démarrer.
+- **Non configuré, rien n'est servi** : sans `USER_PORTAL_DIR`, `/portal/` répond `404`, que l'Admin UI soit servie ou non.
+- **Même politique** : chaque réponse porte la même CSP que `/ui/` (`default-src 'none'; script-src 'self'; …; frame-ancestors 'none'`), ainsi que `nosniff`, `Referrer-Policy: no-referrer` et `X-Frame-Options: DENY`. La page est en `no-store`. Rien n'a été assoupli : le build du portail n'a ni script ni style en ligne.
+- **Cloisonnement** : chaque application ne sert que son répertoire, sous son préfixe. Une requête hors de ce préfixe reçoit `404`, même si elle a été routée par erreur, et jamais la page de l'autre application. Seuls `GET` et `HEAD` sont acceptés.
+- **Même origine, une conséquence assumée** : les deux applications partagent l'origine, donc le `localStorage`. Ni l'une ni l'autre n'y met de jeton (§ 6, ADR-0036). Seules les préférences de thème y sont, sous des clés distinctes.
+- **Déploiement** :
+  - l'image Compose construit le portail dans l'étape `ui` (son propre lockfile, `npm ci`) et le copie dans `/usr/local/share/openbastion/user-portal/` ;
+  - `deploy/docker-compose` passe `USER_PORTAL_DIR` à la Gateway ;
+  - la prévisualisation Base44 ne sert pas le portail : son serveur Vite est celui de l'Admin UI (renversable).
+- **Tests** :
+  - 4 tests unitaires de la Gateway : en-têtes et routes ; rien hors du répertoire ni du préfixe ; répertoire refusé, chemin relatif compris ; chaque application servie seulement quand elle est donnée, et à son propre montage ;
+  - le parcours Compose vérifie `/portal/` sur la pile réelle ;
+  - 6 mutations, 6 tuées. Celle qui retirait l'exigence d'un chemin absolu avait d'abord survécu ; un test avec un build réel sous un chemin relatif la tue maintenant.
+- **Pas encore fait** : aucun test de navigateur ne parcourt le portail servi par la Gateway. L'Admin UI, qui utilise les mêmes paquets sous la même politique, en a.
 
 ## Conséquences
 
