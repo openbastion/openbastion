@@ -13,3 +13,16 @@ openbastion session request \
 - `--duration` est en minutes ; demandez ce dont vous avez réellement besoin, pas une marge large « au cas où ».
 
 Dans le périmètre actuel, l'accès est accordé immédiatement si vous en avez le droit — il n'y a pas d'étape de validation par un tiers pour un accès ordinaire (elle arrive en v0.0.1 avec le moteur de workflow). **Une exception : l'accès d'urgence « break-glass »**, qui attend l'accord d'une autre personne (voir la FAQ §8).
+
+## Dans l'Admin UI
+
+**Sessions → En direct → Nouvelle demande** propose les comptes sur lesquels vos politiques vous permettent d'ouvrir une session (`GET /me/accounts`, ADR-0161).
+
+- Chaque compte est présenté par son nom, son identifiant, son protocole, et la mention « approbation requise » s'il le faut. Choisir un compte fixe le protocole.
+- La liste ne montre ni l'adresse de la cible ni l'identifiant de connexion.
+- Figurer dans la liste ne garantit pas l'accès. La demande peut encore être refusée : cible non épinglée, quota, approbation.
+- Vous pouvez toujours saisir un identifiant (« Saisir un identifiant »). C'est le seul moyen quand la liste est vide, tronquée à 500 comptes ou indisponible.
+
+**Sessions → Mes sessions** liste les sessions que vous avez demandées, les plus récentes d'abord, avec leur statut, y compris celles qui ont été refusées (`GET /me/sessions`). « Ouvrir » affiche une session dans la vue « En direct ».
+
+Si une de vos sessions ne peut pas être vérifiée, la page indique que vos sessions ne peuvent pas être affichées. Aucune liste partielle n'est montrée : signalez-le à votre administrateur.
