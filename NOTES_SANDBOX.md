@@ -5952,3 +5952,9 @@ Validation de l'incrément 65 :
   - une réponse qui ne confirme pas la décision relit la liste.
 - **Validation** : Vitest 125/125 (28 nouveaux), build OK ; 23 mutations, 23 tuées.
 - **Écart** : un échec intermittent d'un test, pendant l'installation ou juste après, sans reproduction en 15 passes. Les délais des tests ont été relevés (requêtes 5 s, test 20 s). S'il revient en CI, noter quel test.
+
+## 2026-12-04 — ADR-0162 accepté (visualiseur d'écran partagé)
+
+- **Proposé** (#384) parce qu'UP-05 demandait de partager le client d'écran de l'Admin UI, ce qu'ADR-0075 ne permettait pas.
+- **Accepté** par le propriétaire le 4 décembre 2026 (« Accepté »). ADR-0075 § 3 reçoit la ligne `web/packages/screen/`.
+- **Suite** : incrément 1, le déplacement sans changement visible, validé sur Windows.
