@@ -5856,3 +5856,9 @@ Validation de l'incrément 65 :
 - **Reste pour le User Portal** :
   - ADR-0075, l'application `web/user-portal/`, toujours `Proposé` ;
   - aucune interface ne consomme encore `/me/accounts` ni `/me/sessions`.
+
+## 2026-12-04 — ADR-0075 accepté
+
+- **Accepté** par le propriétaire le 4 décembre 2026 (« Accepté ADR-0075 et créer web/user-portal/ »).
+- **Note à l'acceptation** ajoutée à l'ADR : ADR-0137 accepté, paquets partagés existants, contrats d'ADR-0161, aucun chemin `/portal/` servi.
+- **Suite** : UP-01, les fondations de `web/user-portal/`.

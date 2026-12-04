@@ -1,6 +1,14 @@
 # ADR-0075 — Architecture du User Portal et socle frontend partagé
 
-**Statut** `Proposé` · 6 novembre 2026 · acceptation explicite du propriétaire du projet requise.
+**Statut** `Accepté` · 4 décembre 2026 · proposé le 6 novembre 2026, accepté par le propriétaire du projet le 4 décembre 2026 (« Accepté ADR-0075 et créer web/user-portal/ »).
+
+**Note à l'acceptation (4 décembre 2026)** — Le texte ci-dessous est celui du 6 novembre. Ce qui a changé depuis :
+
+- **Routeur** : [ADR-0137](0137-navigation-adressable-de-l-admin-ui-avec-react-router.md) est `Accepté` (24 novembre 2026) et l'Admin UI utilise `react-router`. Pour le User Portal, la règle du § 1 tient : son routeur se décide à part, et UP-01 n'en ajoute pas.
+- **Paquets partagés** : `web/packages/` contient aujourd'hui `design-tokens`, `icons` et `ui`. `api-client`, `contracts` et `utilities` n'existent pas encore. Ils naîtront quand une seconde application en aura l'usage réel (§ 3), pas avant.
+- **Contrats publics** : [ADR-0161](0161-le-self-service-d-un-operateur-repose-sur-deux-lectures-ses-comptes-utilisables-et-ses-sessions.md) fournit les deux lectures que les lots UP-02 et UP-04 consomment, `GET /me/accounts` et `GET /me/sessions`. L'Admin UI les affiche déjà (#370) ; le portail les reprendra.
+- **Hébergement (§ 7)** : aucun chemin `/portal/` n'est servi par la Gateway. Le chemin de montage sera défini et testé avant toute exposition.
+
 
 ## Contexte
 
