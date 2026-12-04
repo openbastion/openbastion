@@ -533,6 +533,49 @@ func TestMTLS_TheWholeProductOverMutualTLS_AndItsAttackers_AcrossNineRealProcess
 		}
 	})
 
+	t.Run("each caller lists the sessions it requested, and only those, over mutual TLS (ADR-0161)", func(t *testing.T) {
+		mine := func(token, query string) (int, []byte) {
+			t.Helper()
+			req, _ := http.NewRequest(http.MethodGet, gatewayURL+"/me/sessions"+query, nil)
+			req.Header.Set("Authorization", "Bearer "+token)
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			raw, _ := io.ReadAll(resp.Body)
+			return resp.StatusCode, raw
+		}
+		var page struct {
+			Sessions []struct{ ID, Status, RequestedBy string }
+			Next     string
+		}
+		status, raw := mine(operatorToken, "?status=active")
+		if status != http.StatusOK || json.Unmarshal(raw, &page) != nil {
+			t.Fatalf("the operator's sessions: %d %s", status, raw)
+		}
+		found := false
+		for _, s := range page.Sessions {
+			found = found || s.ID == sess.ID
+			if s.RequestedBy != operatorID || s.Status != "active" {
+				t.Errorf("listed %+v: not the operator's active session", s)
+			}
+		}
+		if !found {
+			t.Errorf("the operator's SSH session %s is not in %s", sess.ID, raw)
+		}
+		if status, raw := mine(auditorToken, ""); status != http.StatusOK || !strings.HasPrefix(string(raw), `{"sessions":[]`) {
+			t.Errorf("the auditor, who requested nothing: %d %s", status, raw)
+		}
+		if status, _ := mine(auditorToken, "?callerId="+operatorID); status != http.StatusBadRequest {
+			t.Errorf("the auditor naming the operator: %d, want 400", status)
+		}
+		// The Broker's route is the Gateway's alone.
+		if status, _ := mustCall(t, p.clientAs(t, mtls.PasswordVault), http.MethodGet, brokerURL+"/sessions/mine?callerId="+operatorID, nil); status != http.StatusForbidden {
+			t.Errorf("the Vault asked the operator's sessions: %d, want 403", status)
+		}
+	})
+
 	t.Run("an RDP account's Kerberos settings are its administrator's, over mutual TLS (ADR-0100)", func(t *testing.T) {
 		api := screenAPI{t: t, url: gatewayURL}
 		if status, raw := api.call(adminToken, http.MethodPost, "/vault/accounts", map[string]any{

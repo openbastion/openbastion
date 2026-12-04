@@ -1984,6 +1984,41 @@ paths:
         '401': { description: Jeton absent ou invalide }
         '422': { description: 'too_many_accounts : plus de 5 000 comptes actifs' }
         '503': { description: Vault ou Authorization indisponible, ou réponse incomplète }
+  /me/sessions:
+    get:
+      summary: Les sessions que l'appelant a demandées (ADR-0161)
+      description: >-
+        Les sessions dont l'appelant est le demandeur, les plus récentes d'abord, chacune avec son
+        statut effectif à l'heure de la lecture. Le demandeur est l'utilisateur du jeton vérifié :
+        aucun identifiant d'utilisateur n'est accepté. Les champs sont ceux que GET /sessions/{id}
+        rend au demandeur. Pas d'écriture d'audit : le demandeur ne reçoit rien qu'il ne sache
+        déjà. Une ligne non attestée (ADR-0116) rend la page indisponible (503) : une page n'omet
+        jamais une session en silence. Une page filtrée par statut examine au plus 500 sessions ;
+        au-delà, next dit où reprendre.
+      operationId: listMySessions
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+        - { name: status, in: query, description: Statut effectif, schema: { type: string, enum: [pending_approval, active, expired, terminated, denied] } }
+        - { name: before, in: query, description: "Le `next` de la page précédente.", schema: { type: string, maxLength: 256 } }
+      responses:
+        '200':
+          description: Une page des sessions de l'appelant
+          headers:
+            Cache-Control:
+              schema: { type: string, enum: [no-store] }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [sessions, next]
+                properties:
+                  sessions: { type: array, maxItems: 100, items: { $ref: "#/components/schemas/Session" } }
+                  next: { type: string, description: "Vide quand il n'y a plus rien." }
+        '400': { description: Paramètre inconnu, répété ou hors bornes, ou curseur qui n'est pas celui d'une page }
+        '401': { description: Jeton absent ou invalide }
+        '503': { description: Session Broker indisponible, ou une ligne de la page n'est pas attestée }
   /reports/privileged-activity:
     get:
       summary: Relevé d'activité privilégiée sur une période fermée (ADR-0160)
