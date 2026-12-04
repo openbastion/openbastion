@@ -82,7 +82,7 @@
 1. Cet ADR. Le contrat public n'entre pas seul dans `openapi.yaml` : une route documentée sans code est l'écart déjà constaté pour `GET /audit/events`, et `.agents/rules/api-contracts.md` (règle 7) veut le contrat dans le même commit que le code. La route interne entre avec l'incrément 2, la route publique et le schéma `PrivilegedActivityReport` avec l'incrément 3.
 2. Audit Service : calcul, bornes, empreinte, route interne. Tests unitaires et PostgreSQL réel, mesures de durée sur 100 000 et 1 000 000 d'événements.
 2 bis. Session Broker : écrire `protocol` dans les détails de `session.create` et `session.connect`. *(Ajouté à l'incrément 2 : aucun événement de session ne le portait, tout comptait sous `unknown`. Livré le 4 décembre 2026, étendu à `session.terminate` et `session.expire`.)*
-3. Gateway et Authorization : route publique, permission, `actor_id` tiré du jeton, politique du seed.
+3. Gateway et Authorization : route publique, permission, `actor_id` tiré du jeton, politique du seed. *(Livré le 4 décembre 2026, avec le plafond de rapports simultanés.)*
 4. Admin UI : l'onglet « Rapports » appelle la route, affiche la couverture et l'empreinte, et retire la mention simulée pour ce seul rapport.
 5. Bout en bout sur processus réels : des sessions SSH réelles produisent les compteurs attendus. Une chaîne altérée donne `503`. Une archive retirée donne `503`.
 
@@ -140,6 +140,37 @@
   - protocole retiré de l'expiration ;
   - protocole oublié par l'expiration en attente ;
   - clé renommée.
+
+**Incrément 3 — livré le 4 décembre 2026 (Gateway, Authorization, seed)**
+
+- **Route publique** : `GET /reports/privileged-activity?from=…&to=…`, contrat `ServedPrivilegedActivityReport` dans `openapi.yaml`.
+  - La Gateway n'accepte que `from` et `to`, chacun une fois, en RFC 3339 et 64 octets au plus. Elle les normalise en UTC.
+  - Elle demande `audit:activity-report:read` sur la ressource exacte `audit:activity-report:all` avec les rôles du jeton (`POST /authz/v1/capabilities`, comme ADR-0113).
+  - Elle transmet `actor_id` = l'utilisateur du jeton.
+  - Elle ne relaie aucun texte de l'Audit Service : `400`, `422 range_too_large` et `429 report_busy` ont un texte fixe ; tout autre statut donne `503`.
+  - Elle refuse (`503`) une réponse sans `Cache-Control: no-store`, du JSON invalide, ou une réponse de plus de 1 Mio.
+  - Elle attend l'Audit Service 60 s au plus.
+- **Décision : plafond de rapports simultanés.**
+  - Le plafond est dans l'Audit Service, là où se paie le coût, et il vaut aussi pour `admin-cli`.
+  - Il vaut 2 rapports à la fois par instance (`MaxConcurrentActivityReports`, renversable).
+  - Le rapport en trop est refusé, pas mis en file : `429 report_busy`, `Retry-After: 10`. Rien n'est écrit dans la chaîne.
+  - Les refus bon marché (lecteur, période) passent avant le plafond.
+  - Écarté : un plafond dans la Gateway, qui laisserait `admin-cli` libre ; une file d'attente, qui retiendrait des requêtes sans borne de durée.
+- **Décision : les refus de permission ne sont pas écrits dans la chaîne.**
+  - La Gateway n'a pas d'émetteur d'audit. Les autres façades de lecture (ADR-0113) n'écrivent pas leurs refus.
+  - Un refus ne lit rien : aucun compteur n'est calculé, l'Audit Service n'est pas appelé.
+  - Écarté : donner un émetteur d'audit à la Gateway avec un budget par identité (ADR-0020). C'est une nouvelle capacité d'écriture pour le service exposé à Internet, disproportionnée pour une lecture d'agrégats sans donnée nominative.
+  - Renversable : si un exploitant exige ces refus, l'ADR qui donnera un émetteur à la Gateway les couvrira toutes ensemble.
+- **Pas de budget par utilisateur propre à cette route.** Le budget de requêtes par adresse de la Gateway s'applique, et le plafond de l'Audit Service borne le coût (renversable).
+- **La capacité d'interface `audit.activityReport`** (ADR-0131) entre avec l'Admin UI à l'incrément 4, qui en a l'usage.
+- **Seed** : la politique `session-auditor-activity-report` donne la permission au rôle `session-auditor` du compte `auditor`, et à lui seul. Le seed est idempotent : relancé sur un volume existant, il ajoute la politique.
+- **Tests** :
+  - Gateway : lecteur et rôles tirés du jeton, seuls `from` et `to` relayés et normalisés ; un `actor_id` forgé, un paramètre en double, une date sans heure ou un paramètre trop long donnent `400` sans appel à personne ; sans politique, `403` sans appel à l'Audit Service ; défaillances fermées (Authorization, chaîne, `Cache-Control`, JSON, taille, statut inattendu) ; `Retry-After` borné ; `GET` seulement.
+  - Audit Service : deux rapports en cours, le troisième refusé sans rien écrire, les places rendues après un rapport servi et après un refus (avec `-race`), et `429` par HTTP.
+  - Processus réels sous mTLS : l'auditeur obtient le rapport, l'opérateur reçoit `403`, et le rapport suivant compte la lecture précédente.
+- **Contre-épreuves** : 15 mutations, 15 tuées.
+  - Gateway : acteur pris de la requête, autorisation ignorée, paramètres en trop admis, paramètre en double admis, question d'autorisation par préfixe, `no-store` non vérifié, borne de taille retirée, diagnostic relayé, `Retry-After` non borné, période non normalisée.
+  - Audit Service : plafond retiré, place non rendue, place gardée par un refus, `Retry-After` absent, refus en `503`.
 
 **Validation exigée**
 

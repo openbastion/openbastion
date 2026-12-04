@@ -24,6 +24,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -124,6 +125,19 @@ func TestMTLS_TheWholeProductOverMutualTLS_AndItsAttackers_AcrossNineRealProcess
 	alertPolicyResp.Body.Close()
 	if alertPolicyResp.StatusCode != http.StatusCreated {
 		t.Fatalf("create exact session-alert policy: %d", alertPolicyResp.StatusCode)
+	}
+	// The privileged-activity report (ADR-0160): its own exact permission.
+	reportPolicy, _ := json.Marshal(map[string]any{"name": "activity-report-read", "role": "session-auditor", "resourcePattern": "audit:activity-report:all", "actionPattern": "audit:activity-report:read", "effect": "allow"})
+	reportPolicyReq, _ := http.NewRequest(http.MethodPost, gatewayURL+"/policies", strings.NewReader(string(reportPolicy)))
+	reportPolicyReq.Header.Set("Authorization", "Bearer "+adminToken)
+	reportPolicyReq.Header.Set("Content-Type", "application/json")
+	reportPolicyResp, err := http.DefaultClient.Do(reportPolicyReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reportPolicyResp.Body.Close()
+	if reportPolicyResp.StatusCode != http.StatusCreated {
+		t.Fatalf("create the activity-report policy: %d", reportPolicyResp.StatusCode)
 	}
 	alertAckPolicy, _ := json.Marshal(map[string]any{"name": "session-alert-acknowledge", "role": "session-auditor", "resourcePattern": "session-alerts:*", "actionPattern": "session-alerts:acknowledge", "effect": "allow", "createdBy": "forged"})
 	alertAckPolicyReq, _ := http.NewRequest(http.MethodPost, gatewayURL+"/policies", strings.NewReader(string(alertAckPolicy)))
@@ -335,6 +349,51 @@ func TestMTLS_TheWholeProductOverMutualTLS_AndItsAttackers_AcrossNineRealProcess
 		}
 		if status, _ := reconcile(operatorToken); status != http.StatusForbidden {
 			t.Errorf("the operator, without the policy: %d, want 403", status)
+		}
+	})
+
+	t.Run("the privileged-activity report is served over mutual TLS to its policy, and its read is on the record (ADR-0160)", func(t *testing.T) {
+		start := time.Now().UTC().Add(-time.Hour).Truncate(time.Second)
+		report := func(token string) (int, map[string]any) {
+			t.Helper()
+			to := time.Now().UTC().Truncate(time.Second)
+			q := url.Values{"from": {start.Format(time.RFC3339)}, "to": {to.Format(time.RFC3339)}}
+			req, _ := http.NewRequest(http.MethodGet, gatewayURL+"/reports/privileged-activity?"+q.Encode(), nil)
+			req.Header.Set("Authorization", "Bearer "+token)
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			var body map[string]any
+			_ = json.NewDecoder(resp.Body).Decode(&body)
+			if resp.StatusCode == http.StatusOK && resp.Header.Get("Cache-Control") != "no-store" {
+				t.Errorf("a report served without Cache-Control: no-store")
+			}
+			return resp.StatusCode, body
+		}
+		served := func(body map[string]any) float64 {
+			r, _ := body["report"].(map[string]any)
+			actions, _ := r["by_action"].([]any)
+			for _, a := range actions {
+				if m, _ := a.(map[string]any); m["action"] == "audit.activity_report.served" {
+					n, _ := m["succeeded"].(float64)
+					return n
+				}
+			}
+			return 0
+		}
+		status, first := report(auditorToken)
+		if status != http.StatusOK || first["report_digest"] == nil {
+			t.Fatalf("the auditor, with audit:activity-report:read: %d %v", status, first)
+		}
+		if status, _ := report(operatorToken); status != http.StatusForbidden {
+			t.Errorf("the operator, without the policy: %d, want 403", status)
+		}
+		time.Sleep(1100 * time.Millisecond) // the next period ends after the first read
+		_, second := report(auditorToken)
+		if served(second) < served(first)+1 {
+			t.Errorf("the first read is not on the record: %v then %v served reads", served(first), served(second))
 		}
 	})
 

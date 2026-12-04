@@ -83,8 +83,8 @@ seed_ssh() {
 }
 
 # Who may replay a recording (ADR-0070): an auditor, not the operator who held the session. A
-# separate account, with the session-auditor role and the policy that reads any recording of the
-# preview. The account through the CLI, like the operator; the policy through the public API.
+# separate account, with the session-auditor role and the policies that read any recording of the
+# preview and the privileged-activity report (ADR-0160). The account through the CLI, like the operator; the policy through the public API.
 seed_auditor() {
   token=$1
   printf '%s\n' "$AUDITOR_PASSWORD" | go run github.com/openbastion/openbastion/cli/openbastion-cli user create \
@@ -92,6 +92,9 @@ seed_auditor() {
     -roles session-auditor 2>&1 | sed 's/^/seed: /' || true
   step 'recording read policy' POST /policies \
     '{"name":"session-auditor-recordings","role":"session-auditor","resourcePattern":"recording:session:*","actionPattern":"recording:session:read","effect":"allow"}'
+  # The privileged-activity report (ADR-0160): the same auditor reads it, nobody else by default.
+  step 'activity report policy' POST /policies \
+    '{"name":"session-auditor-activity-report","role":"session-auditor","resourcePattern":"audit:activity-report:all","actionPattern":"audit:activity-report:read","effect":"allow"}'
 }
 
 seed_vault_admin_policies() {

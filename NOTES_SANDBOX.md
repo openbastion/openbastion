@@ -5767,3 +5767,21 @@ Validation de l'incrément 65 :
 - **Décision renversable** : l'ADR ne nommait que `create` et `connect`. J'ai ajouté `terminate` et `expire`, que le rapport compte aussi.
 - **Changement de port** : `AuditEmitter` exige `EmitEventWithDetails`. Le client HTTP réel l'avait déjà ; deux doubles de test l'ont reçu.
 - **Validation locale** : tests du Broker PASS, 8 mutations sur 8 tuées, tests d'intégration sur processus réels (voir PR).
+
+## 2026-12-04 — ADR-0160 : incrément 3 (Gateway, Authorization, seed)
+
+- **Fait** :
+  - route publique `GET /reports/privileged-activity?from=…&to=…`, sous `audit:activity-report:read` sur `audit:activity-report:all` ;
+  - le lecteur est l'utilisateur du jeton ;
+  - politique du seed pour `session-auditor` ;
+  - contrat `ServedPrivilegedActivityReport` dans `openapi.yaml`.
+- **Décisions renversables** :
+  - plafond de 2 rapports simultanés dans l'Audit Service (`429 report_busy`, sans file) ;
+  - refus de permission non écrits dans la chaîne (la Gateway n'a pas d'émetteur d'audit) ;
+  - capacité d'interface reportée à l'incrément 4.
+- **Validation locale** :
+  - tests Gateway et Audit Service : PASS, `-race` compris ;
+  - 15 mutations, 15 tuées ;
+  - parcours mTLS sur neuf processus réels : PASS ;
+  - tests de contrats : PASS.
+- **Limite non traitée** : le relais Vite du sandbox (`apiPaths`) ne relaie pas `/reports`. L'Admin UI de l'incrément 4 devra l'ajouter.

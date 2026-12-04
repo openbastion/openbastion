@@ -71,6 +71,7 @@ Le relevé d'activité privilégiée : des agrégats sur une période fermée, c
 | `200` | La chaîne retenue, ses ancres et checkpoints, et chaque archive référencée ont été vérifiés dans la même lecture ; le rapport est compté ; sa lecture est écrite dans la chaîne (`audit.activity_report.served`, émetteur `audit-service`, acteur = le lecteur, détails `from`, `to`, `report_digest`, `events_in_period`, `last_event_id`). `Cache-Control: no-store`. |
 | `400` | Corps ou période invalide, `actor_id` absent (Gateway) ou présent (`admin-cli`). |
 | `422` `range_too_large` | Plus de 1 000 000 d'événements dans la période. |
+| `429` `report_busy` | Le service calcule déjà 2 rapports (`MaxConcurrentActivityReports`, ADR-0160 incrément 3). Le rapport en trop est refusé, pas mis en file, et rien n'est écrit. `Retry-After: 10`. |
 | `503` | Chaîne, ancre, checkpoint ou archive non vérifiable, base indisponible, ou lecture du rapport impossible à écrire. Aucun corps partiel. Ce n'est pas un verdict sur la chaîne (ADR-0119) : seul `verify-chain` en donne un. |
 
 Réponse :

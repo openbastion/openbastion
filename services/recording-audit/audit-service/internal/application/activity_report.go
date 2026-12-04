@@ -22,6 +22,12 @@ const (
 	MaxActivityReportPeriod = 92 * 24 * time.Hour
 	MaxActivityReportEvents = 1_000_000
 
+	// MaxConcurrentActivityReports is how many reports one Audit Service computes at once
+	// (ADR-0160, increment 3). Each reads and verifies the whole history and holds it in
+	// memory: one more is refused (ErrActivityReportBusy) rather than queued. A starting
+	// value, reversible: 100 000 events took 1.42 s to report.
+	MaxConcurrentActivityReports = 2
+
 	ActivityReportServedAction = "audit.activity_report.served"
 	activityReportResourceType = "audit_report"
 	activityReportResourceID   = "privileged_activity"
@@ -33,6 +39,7 @@ var (
 	ErrInvalidActivityReportPeriod = errors.New("invalid activity report period")
 	ErrActivityReportTooLarge      = errors.New("activity report period holds too many events")
 	ErrInvalidActivityReportActor  = errors.New("invalid activity report reader")
+	ErrActivityReportBusy          = errors.New("too many activity reports at once")
 )
 
 // ActivityReport is the part of a report its digest covers. Every field is a function of the
@@ -146,6 +153,12 @@ func (s *AuditService) PrivilegedActivityReport(ctx context.Context, from, to ti
 	if from.IsZero() || to.IsZero() || !from.Before(to) || to.After(asOf) || to.Sub(from) > MaxActivityReportPeriod {
 		return nil, ErrInvalidActivityReportPeriod
 	}
+	// The cheap refusals come first; a request that passes them takes a slot, or none at all.
+	if s.activityReports.Add(1) > MaxConcurrentActivityReports {
+		s.activityReports.Add(-1)
+		return nil, ErrActivityReportBusy
+	}
+	defer s.activityReports.Add(-1)
 
 	all, retained, archived, err := s.verifiedHistory(ctx)
 	if err != nil {
