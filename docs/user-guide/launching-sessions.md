@@ -14,7 +14,7 @@ Le portail (`/portal/`, rubrique « Sessions ») liste vos sessions, les plus r�
 
 - **Se connecter** (sessions SSH actives) : le portail affiche la commande (`ssh -p <port> <hôte>`) et un ticket. Donnez ce ticket quand le mot de passe est demandé. Il ne sert qu'une fois, pour cette session, jusqu'à l'heure affichée ; le portail l'oublie à son échéance ou quand vous quittez la page. Le mot de passe du compte cible ne vous est jamais montré.
 - **Terminer** : le portail demande confirmation en nommant le compte. Si la réponse est « La session n'a pas été terminée : elle reste ouverte », réessayez dans un moment ; le portail ne réessaie pas tout seul.
-- Les écrans RDP et VNC s'ouvrent depuis l'Admin UI pour l'instant.
+- **Ouvrir l'écran** (sessions RDP et VNC actives) : l'écran de la cible s'affiche dans la page. Cliquez dessus pour saisir ; Ctrl+Alt+Maj+Échap rend le clavier à la page. Tout ce qui s'y passe est enregistré, et le presse-papiers ne fonctionne que si le compte l'autorise. Quand l'écran se ferme, le portail dit pourquoi et ne le rouvre pas tout seul : « Rouvrir l'écran » le rouvre si la session est encore active. La saisie protégée d'un mot de passe dans l'écran n'est offerte que dans l'Admin UI.
 
 ## Pendant la session
 
