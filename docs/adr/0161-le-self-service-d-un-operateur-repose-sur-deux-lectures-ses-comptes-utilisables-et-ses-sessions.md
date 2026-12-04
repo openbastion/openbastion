@@ -60,12 +60,56 @@
 **Incréments**
 
 1. Cet ADR. Les contrats publics entrent dans `openapi.yaml` avec leur code (`.agents/rules/api-contracts.md`, règle 7).
-2. Authorization (appelant `password-vault` sur `/authz/v1/capabilities`), Vault (`/vault/v1/accounts/usable`), Gateway (`GET /me/accounts`). Mesure des bornes.
+2. Authorization (appelant `password-vault` sur `/authz/v1/capabilities`), Vault (`/vault/v1/accounts/usable`), Gateway (`GET /me/accounts`). Mesure des bornes. *(Livré le 4 décembre 2026 ; route interne renommée, voir ci-dessous.)*
 3. Broker (`/sessions/v1/mine`, index), Gateway (`GET /me/sessions`).
 4. Bout en bout sur processus réels sous mTLS :
    - un opérateur voit exactement les comptes de ses politiques, et une politique `deny` en retire un ;
    - il voit ses sessions et pas celles d'un autre ;
    - une ligne de session altérée donne `503`.
+
+**Incrément 2 — livré le 4 décembre 2026 (Authorization, Vault, Gateway)**
+
+- **Route interne renommée** : `GET /vault/v1/usable-accounts`, et non `/vault/v1/accounts/usable`.
+  - Sous `/vault/v1/accounts/`, la route aurait relevé de la règle d'appelants préfixée, qui admet aussi le Session Broker.
+  - Elle serait aussi entrée en collision avec la lecture d'un compte dont l'identifiant serait `usable`.
+  - La nouvelle route a sa règle exacte, `api-gateway` seul.
+- **Authorization** : `password-vault` est admis sur `/authz/v1/capabilities`. Une demande compte au plus 100 questions (32 avant) et un corps de 64 Kio au plus (32 Kio avant). Une seule lecture des politiques sert toutes les questions d'un appel.
+- **Vault** :
+  - `ActiveSummaries` lit quatre colonnes (`id`, `name`, `protocol`, `approval_required`) dans `domain.AccountSummary`, un type sans champ de cible.
+  - `UsableAccounts` interroge l'Authorization Service par lots de 100.
+  - Une erreur ou une réponse d'une autre longueur donne `503`, sans liste partielle.
+- **Gateway** :
+  - `GET /me/accounts` refuse tout paramètre, transmet les rôles du jeton, et ne relaie que les champs du catalogue.
+  - Une réponse du Vault portant un champ inconnu, par exemple `targetHost`, n'est pas relayée (`503`).
+- **Mesure** (`TestMeasure_UsableAccounts`, opt-in ; PostgreSQL 16 en Docker sous WSL2, Authorization Service réel) :
+
+  | Comptes actifs | Rôle | Lots demandés | Durée |
+  |---|---|---|---|
+  | 502 | droits sur tous | 6 (arrêt à 500) | 85 à 122 ms |
+  | 502 | droits sur 10 | 6 | 50 à 118 ms |
+  | 4 992 | droits sur tous | 6 (arrêt à 500) | 74 à 123 ms |
+  | 4 992 | droits sur 10 | 50 | 181 à 298 ms, 1,42 s au premier appel |
+  | 5 002 | — | 0 | `422` en 70 à 321 ms |
+
+  Les bornes de départ (5 000 lus, 500 rendus) sont gardées : le pire cas reste sous 300 ms une fois les services chauds.
+- **Tests** :
+  - application : catalogue égal aux décisions, compte désactivé exclu, rôles et action exacts, lots de 100 au plus, troncature à 500 dans l'ordre des identifiants, erreur ou réponse courte sans liste, borne de lecture sans aucune question posée ;
+  - HTTP du Vault : champs exacts, rien de la cible ;
+  - client du Vault : questions exactes, réponse courte, longue, en erreur ou illisible refusée ;
+  - Gateway : paramètres refusés, rôles du jeton, champs inconnus refusés ;
+  - règles d'appelants du Vault et de l'Authorization Service ;
+  - PostgreSQL : `ActiveSummaries` ;
+  - mTLS sur processus réels : l'opérateur voit exactement son compte, l'auditeur aucun, et le Broker est refusé sur les deux routes.
+- **Contre-épreuves** : 11 mutations, 11 tuées :
+  - filtre d'autorisation retiré ;
+  - contrôle de longueur retiré, dans le service et dans le client ;
+  - erreur d'autorisation ignorée ;
+  - compte désactivé inclus ;
+  - borne de lecture retirée ;
+  - paramètres du Vault admis ;
+  - rôles pris du client, ou paramètres admis, par la Gateway ;
+  - champs inconnus relayés ;
+  - Broker admis sur `capabilities`.
 
 **Validation exigée**
 
