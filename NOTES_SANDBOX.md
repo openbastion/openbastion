@@ -5881,3 +5881,17 @@ Validation de l'incrément 65 :
   - build sous `/portal/`, pas encore servi.
 - **Piège npm** : `npm install` plante dans le résolveur de pairs (`Cannot read properties of null (reading 'edgesOut')`) avec les paquets `file:` qui déclarent des pairs. Contournement : partir du lockfile de l'Admin UI, ajuster la racine, puis `npm install`, qui élague. Le résultat est un sous-ensemble strict aux mêmes versions, et `npm ci` le reproduit.
 - **Validation** : Vitest 9/9, build, audit npm PASS, `make ui-test` couvre les deux applications ; 7 mutations, 7 tuées.
+
+## 2026-12-04 — ADR-0075 : UP-02, accueil et ressources du portail
+
+- **Fait** :
+  - l'accueil résume le catalogue de `GET /me/accounts` : le nombre de comptes, et ceux soumis à approbation ;
+  - « Ressources » liste les comptes et permet d'y chercher sur le nom, l'identifiant et le protocole.
+- **Garanties** :
+  - une réponse hors contrat est rejetée entière ;
+  - le texte du serveur n'est jamais affiché ;
+  - le catalogue est lié au jeton qui l'a lu ;
+  - la déconnexion et la fermeture de la page annulent la lecture en cours.
+- **Validation** : Vitest 31/31 (22 pour UP-02), build OK ; 20 mutations, 20 tuées. Deux avaient d'abord survécu : une recherche sensible à la casse, et une réponse annulée qui s'affichait quand même ; les tests ont été renforcés.
+- **Décision renversable** : pas de bouton de demande depuis la liste, qui viendra avec UP-03 et UP-04.
+- **Reste** : la Gateway ne sert pas `/portal/`.

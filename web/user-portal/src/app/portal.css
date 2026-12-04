@@ -9,3 +9,7 @@
 .portal-identity dd { margin: 0; overflow-wrap: anywhere; }
 .portal-sidebar-footer { display: grid; gap: var(--ob-space-2, 0.5rem); }
 .portal-theme { display: grid; gap: var(--ob-space-1, 0.25rem); }
+.portal-resources { display: grid; gap: var(--ob-space-4, 1rem); }
+.portal-section-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ob-space-2, 0.5rem); }
+.portal-search { display: grid; gap: var(--ob-space-1, 0.25rem); max-width: 28rem; }
+.portal-resources code { overflow-wrap: anywhere; }

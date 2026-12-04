@@ -227,6 +227,20 @@ Aucun écran ne présente de données, compteurs, disponibilité, scores ou fonc
   - défi perdu ;
   - thème non conservé.
 
+### UP-02 — livré le 4 décembre 2026
+
+- **Source unique** : `GET /me/accounts` (ADR-0161), lu une fois par connexion et à la demande (« Actualiser »). L'accueil et la page « Ressources » partagent cette lecture ; la recherche n'envoie rien.
+- **Accueil** : l'identité affichée depuis le jeton, puis la seule synthèse qu'une API expose : le nombre de comptes utilisables et, parmi eux, ceux soumis à approbation. « Au moins » quand la liste est tronquée. Aucun autre compteur (§ 9).
+- **Ressources** : nom, identifiant, protocole et approbation de chaque compte, rendus comme texte. Rien ne déclenche de demande : elle vient avec UP-03 et UP-04.
+- **Recherche** : sur le nom, l'identifiant et le protocole rendus, sans casse ni espaces de bord. Elle ne porte que sur les comptes affichés, et la page le dit quand la liste est tronquée.
+- **Réponse hors contrat rejetée entière** : champ inconnu, type faux, identifiant vide ou répété, plus de 500 comptes. Le portail n'affiche jamais une liste partielle.
+- **Erreurs dans les mots du portail** : `401` propose de se reconnecter, `422` dit que le catalogue dépasse la borne du serveur, tout le reste dit « indisponible ». Le texte du serveur n'est jamais affiché.
+- **Changement d'utilisateur** : le catalogue est lié au jeton qui l'a lu. Sous un autre jeton, ou aucun, il est « en chargement » dès le premier rendu. Une déconnexion, une nouvelle lecture ou la fermeture de la page annulent la lecture en cours, et une réponse arrivée quand même est ignorée.
+- **Tests** : 31 tests Vitest, dont 22 pour UP-02. 20 mutations, 20 tuées. Deux ont d'abord survécu :
+  - une recherche sensible à la casse, que seul un protocole déjà en minuscules mettait à l'épreuve ;
+  - une réponse annulée qui s'affichait quand même. Le faux serveur rejetait toute requête annulée ; un test fait maintenant arriver la réponse après l'annulation.
+- **Toujours pas servi** : la Gateway ne sert pas `/portal/` (§ 7).
+
 ## Conséquences
 
 - (+) Les parcours d'administration et de self-service sont isolés, tout en partageant un socle frontend contrôlé.
