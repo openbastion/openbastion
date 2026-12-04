@@ -1,0 +1,95 @@
+import type { Api } from "../../shared/api";
+
+// The caller's sessions (ADR-0161, GET /me/sessions) and the two actions its requester holds
+// without any policy: connecting (POST /sessions/{id}/connect, ADR-0011) and terminating
+// (DELETE /sessions/{id}, ADR-0017). The portal shows what the server answered and decides
+// nothing; every action is the server's to grant or refuse.
+
+export const sessionStatuses = ["pending_approval", "active", "expired", "terminated", "denied"] as const;
+export type SessionStatus = (typeof sessionStatuses)[number];
+
+export interface MySession {
+  id: string;
+  status: SessionStatus;
+  protocol: string;
+  requestedBy: string;
+  privilegedAccountId: string;
+  justification: string;
+  breakGlass: boolean;
+  approvalRequired: boolean;
+  expiresAt: string;
+}
+
+export interface SessionsPage { sessions: MySession[]; next: string }
+
+// The one-time SSH ticket (ConnectionTicket): shown, never kept — not in storage, a URL or a log.
+export interface SshTicket { host: string; port: number; ticket: string; expiresAt: string }
+
+export const PageSize = 50;
+const MaxPage = 100; // the contract's maxItems
+
+const isString = (v: unknown): v is string => typeof v === "string";
+const isDate = (v: unknown): v is string => isString(v) && v !== "" && !Number.isNaN(Date.parse(v));
+
+// validSession holds one row to the contract: known fields with their types, a known status, a
+// readable deadline. A field the portal does not know is not rendered.
+export function validSession(v: unknown): MySession | null {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+  const s = v as Record<string, unknown>;
+  if (!isString(s.id) || s.id === "" || !isString(s.status) || !(sessionStatuses as readonly string[]).includes(s.status)) return null;
+  if (!isString(s.protocol) || !isString(s.requestedBy) || !isString(s.privilegedAccountId) || !isString(s.justification)) return null;
+  if (typeof s.breakGlass !== "boolean" || !isDate(s.expiresAt)) return null;
+  if (s.approvalRequired !== undefined && typeof s.approvalRequired !== "boolean") return null;
+  return {
+    id: s.id, status: s.status as SessionStatus, protocol: s.protocol, requestedBy: s.requestedBy,
+    privilegedAccountId: s.privilegedAccountId, justification: s.justification, breakGlass: s.breakGlass,
+    approvalRequired: s.approvalRequired === true, expiresAt: s.expiresAt,
+  };
+}
+
+// validPage rejects a page whole — a row outside the contract, a row of another requester, the
+// same session twice, more rows than asked — never a partial list (ADR-0161).
+export function validPage(v: unknown, requester: string, limit: number): SessionsPage | null {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+  const p = v as Record<string, unknown>;
+  if (!isString(p.next) || p.next.length > 256 || !Array.isArray(p.sessions) || p.sessions.length > Math.min(limit, MaxPage)) return null;
+  const seen = new Set<string>();
+  const sessions: MySession[] = [];
+  for (const raw of p.sessions) {
+    const s = validSession(raw);
+    if (!s || s.requestedBy !== requester || seen.has(s.id)) return null;
+    seen.add(s.id);
+    sessions.push(s);
+  }
+  return { sessions, next: p.next };
+}
+
+// validTicket reads an SSH ConnectionTicket. Anything else — a screen attach, a protocol other
+// than ssh, an endpoint that is not host:port — is not shown.
+export function validTicket(v: unknown): SshTicket | null {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+  const t = v as Record<string, unknown>;
+  if (t.protocol !== undefined && t.protocol !== "ssh") return null;
+  if (!isString(t.ticket) || t.ticket === "" || t.ticket.length > 512 || !isDate(t.expiresAt) || !isString(t.proxyEndpoint)) return null;
+  const m = /^(\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9.-]+):(\d{1,5})$/.exec(t.proxyEndpoint);
+  if (!m) return null;
+  const port = Number(m[2]);
+  if (port < 1 || port > 65535) return null;
+  return { host: m[1], port, ticket: t.ticket, expiresAt: t.expiresAt };
+}
+
+export function sessionsPath(status: string, before: string): string {
+  const q = new URLSearchParams({ limit: String(PageSize) });
+  if (status) q.set("status", status);
+  if (before) q.set("before", before);
+  return `/me/sessions?${q.toString()}`;
+}
+
+export async function loadPage(api: Api, requester: string, status: string, before: string, signal: AbortSignal): Promise<SessionsPage | null> {
+  return validPage(await api.request<unknown>("GET", sessionsPath(status, before), undefined, signal), requester, PageSize);
+}
+
+// remaining: whole minutes until the deadline, never negative.
+export function remainingMinutes(expiresAt: string, now: number): number {
+  return Math.max(0, Math.ceil((Date.parse(expiresAt) - now) / 60_000));
+}

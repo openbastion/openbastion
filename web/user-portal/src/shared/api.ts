@@ -5,7 +5,8 @@
 export class ApiError extends Error {
   // body: the answer decoded as JSON, when it is — a login that needs a second factor carries its
   // challenge there (ADR-0062).
-  constructor(public readonly status: number, message: string, public readonly body?: unknown) {
+  // retryAfter: the seconds a 429 says to wait (ADR-0016), when it says them.
+  constructor(public readonly status: number, message: string, public readonly body?: unknown, public readonly retryAfter?: number) {
     super(message);
   }
 }
@@ -38,9 +39,15 @@ export class Api {
       signal,
     });
     const text = await resp.text();
-    if (!resp.ok) throw new ApiError(resp.status, errorMessage(resp.status, text), parseJSON(text));
+    if (!resp.ok) throw new ApiError(resp.status, errorMessage(resp.status, text), parseJSON(text), retryAfterOf(resp.headers.get("Retry-After")));
     return (text ? JSON.parse(text) : undefined) as T;
   }
+}
+
+function retryAfterOf(v: string | null): number | undefined {
+  if (!v || !/^\d{1,5}$/.test(v)) return undefined;
+  const n = Number(v);
+  return n >= 1 ? n : undefined;
 }
 
 function parseJSON(text: string): unknown {

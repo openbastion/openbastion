@@ -5910,3 +5910,20 @@ Validation de l'incrément 65 :
   - 6 mutations, 6 tuées.
 - **Décision renversable** : pas de portail dans la prévisualisation Base44.
 - **Limite** : aucun test de navigateur sur le portail servi par la Gateway.
+
+## 2026-12-04 — ADR-0075 : UP-04, sessions du portail
+
+- **Fait** :
+  - rubrique « Sessions » : historique de `GET /me/sessions` (état, échéance, justification), filtre par état, pagination ;
+  - connexion SSH avec ticket à usage unique affiché, jamais gardé ;
+  - terminaison après confirmation nommée.
+- **Garanties** :
+  - page hors contrat rejetée entière ;
+  - une requête par clic, aucune mutation rejouée ;
+  - le ticket disparaît à son échéance, et quand on quitte la page.
+- **Validation** : Vitest 66/66 (35 pour UP-04), build OK ; 24 mutations, 24 tuées après 5 tests ajoutés.
+- **Incident** : la session s'est interrompue pendant la première passe de mutations, et une mutation est restée dans `sessions.ts`. Elle a été détectée par les tests et retirée. Le script restaure désormais chaque fichier dans un `finally`.
+- **Décisions renversables** :
+  - pas de création de session dans le portail (UP-03) ;
+  - pas de bouton d'écran (UP-05) ;
+  - la durée affichée est le temps restant, faute de date de début dans le contrat.
