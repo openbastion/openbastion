@@ -1,6 +1,6 @@
 # ADR-0161 — Le self-service d'un opérateur repose sur deux lectures : ses comptes utilisables et ses propres sessions
 
-**Statut** `Accepté` · 4 décembre 2026 · proposé le 4 décembre 2026 (#365), accepté par le propriétaire du projet le 4 décembre 2026 (« Accepté »).
+**Statut** `Accepté` · 4 décembre 2026 · proposé le 4 décembre 2026 (#365), accepté par le propriétaire du projet le 4 décembre 2026 (« Accepté »). Mis en œuvre le 4 décembre 2026, incréments 2 à 4 (#366, #367 et #369).
 
 **Contexte**
 
@@ -65,7 +65,7 @@
 4. Bout en bout sur processus réels sous mTLS :
    - un opérateur voit exactement les comptes de ses politiques, et une politique `deny` en retire un ;
    - il voit ses sessions et pas celles d'un autre ;
-   - une ligne de session altérée donne `503`.
+   - une ligne de session altérée donne `503`. *(Livré le 4 décembre 2026 : sans mTLS pour pouvoir altérer la base du Broker ; le câblage mTLS est prouvé aux incréments 2 et 3.)*
 
 **Incrément 2 — livré le 4 décembre 2026 (Authorization, Vault, Gateway)**
 
@@ -141,6 +141,29 @@
   - demandeur pris du client ;
   - forme de la page non vérifiée.
 - **Limite, voulue par l'ADR (§ 2) et renversable** : une ligne non attestée bloque toute la page de son demandeur, jusqu'à ce qu'un administrateur la traite. Le test PostgreSQL le confirme.
+
+**Incrément 4 — livré le 4 décembre 2026 (bout en bout)**
+
+- **Le test** : `TestSelfService_EndToEnd_TheCatalogueIsTheDecision_AndOnesSessionsAreOnesOwn`. Il fait tourner sur des processus réels l'Audit Service, l'Authorization Service, l'Authentication Service, le Vault, le Broker (sur PostgreSQL réel) et la Gateway, avec quatre comptes et quatre utilisateurs.
+- **Le catalogue est la décision** :
+  - les politiques donnent `session:create` à `ops` sur tous les comptes du test, sauf `b`, qu'une politique `deny` retire ;
+  - le catalogue d'Alice (`ops`) vaut `[a c d]`, et une demande de session réussit exactement sur ces comptes (`b` : `403`) ;
+  - Carol (`half`) a la ressource avec une autre action, et l'action ailleurs : son catalogue est vide, et ses demandes sont refusées ;
+  - aucun catalogue ne contient l'adresse, l'identifiant de connexion, l'épinglage ni le secret.
+- **Ses sessions sont les siennes** :
+  - Alice voit ses quatre sessions, les plus récentes d'abord, dont la demande refusée sur `b`, enregistrée `denied` ;
+  - Bob voit la sienne seule, Carol ses deux refus ;
+  - le filtre `status=denied` rend la seule demande refusée.
+- **L'identité n'est jamais celle du client** : `callerId`, `requestedBy` ou `actorRoles` dans la requête donnent `400`.
+- **Ligne altérée en base** : la page d'Alice répond `503` sans rien nommer, celle de Bob reste servie, et la page revient une fois la ligne restaurée.
+- **Authorization Service arrêté** : le catalogue répond `503`, sans aucun compte.
+- **Contre-épreuves de bout en bout** : 4 mutations du code de production, 4 tuées par ce test :
+  - filtre d'autorisation du catalogue retiré ;
+  - erreur d'autorisation avalée ;
+  - filtre sur le demandeur retiré ;
+  - vérification de la signature des lignes retirée dans le magasin PostgreSQL.
+  
+  Une cinquième, l'ajout du rôle `vault-admin` par la Gateway, a survécu. Elle était équivalente : ce rôle n'a aucune politique `session:create`. Le cas « rôles pris du client » est tué au niveau unitaire (incrément 2).
 
 **Validation exigée**
 

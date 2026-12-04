@@ -5845,3 +5845,14 @@ Validation de l'incrément 65 :
 - **Validation locale** :
   - Broker sur PostgreSQL, Gateway, mTLS sur processus réels, contrats : PASS ;
   - 11 mutations, 11 tuées.
+
+## 2026-12-04 — ADR-0161 : incrément 4 (bout en bout), ADR mis en œuvre
+
+- **Fait** : `TestSelfService_EndToEnd_…`, sur processus réels, Broker sur PostgreSQL.
+  - Le catalogue est égal, compte par compte, à la décision de création de session : une politique `deny` retire un compte, et la ressource sans l'action ne donne rien.
+  - Chacun ne voit que ses sessions, demandes refusées comprises.
+  - Une ligne altérée en base donne `503` à son demandeur seul. L'Authorization Service arrêté donne `503` sans liste.
+- **Contre-épreuves** : 4 mutations de production, 4 tuées. Une cinquième était équivalente et a survécu (rôle sans politique `session:create`).
+- **Reste pour le User Portal** :
+  - ADR-0075, l'application `web/user-portal/`, toujours `Proposé` ;
+  - aucune interface ne consomme encore `/me/accounts` ni `/me/sessions`.
