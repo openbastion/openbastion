@@ -1,0 +1,94 @@
+# ADR-0161 — Le self-service d'un opérateur repose sur deux lectures : ses comptes utilisables et ses propres sessions
+
+**Statut** `Proposé` · 4 décembre 2026 · `Accepté` seulement avec le go du propriétaire du projet, cité avec sa date.
+
+**Contexte**
+
+- **La demande.** Le backlog (§ 2.1, ligne « Reporting, User Portal et moteur de risque/anomalies ») demande de démarrer le User Portal par des ADR et des contrats. Le Reporting est livré (ADR-0160) ; le User Portal est le sujet suivant.
+- **Ce qui existe déjà.**
+  - [ADR-0075](0075-architecture-du-user-portal-et-socle-frontend-partage.md) décide l'application frontend `web/user-portal/`, ses domaines et ses lots UP-01 à UP-06. Il est `Proposé` depuis le 6 novembre 2026 et n'a jamais été accepté.
+  - ADR-0075 § 9 pose une règle : « une capacité backend absente reste absente de l'interface jusqu'à livraison de son contrat public ».
+  - Il ne dit pas quelles capacités manquent.
+- **Ce qui manque, constaté sur `main` le 4 décembre 2026** (routes de `services/access/api-gateway/internal/interfaces/http.go`).
+  - **« Sur quels comptes puis-je ouvrir une session ? »** Aucune route n'y répond pour un opérateur.
+    - `GET /vault/accounts` exige `vault:account:list` sur `vault:account-admin:*`, une permission d'administration.
+    - L'Admin UI crée une session à partir de la liste d'administration ; un opérateur sans cette permission doit connaître l'identifiant du compte.
+  - **« Quelles sont mes sessions ? »** Aucune route ne liste les sessions d'un demandeur.
+    - `GET /sessions` liste les demandes **que l'appelant peut décider** (ADR-0012, ADR-0138).
+    - `GET /sessions/search` est la recherche d'audit (ADR-0080), sous `session-read:account:{id}`.
+    - `GET /sessions/{id}` lit une session dont on connaît déjà l'identifiant.
+  - Les lots UP-02 (ressources) et UP-04 (sessions et historique) d'ADR-0075 n'ont donc aucun contrat à consommer.
+- **Les règles déjà posées que ces lectures doivent tenir.**
+  - L'autorisation d'ouvrir une session est la décision `session:create` sur `vault:account:{id}` (ADR-0114), prise par l'Authorization Service. Aucun autre service ne réévalue les politiques.
+  - Le demandeur d'une session la lit sans politique ni écriture d'audit : il n'y apprend rien de nouveau (`GetSession`, ADR-0021). Une lecture de la session d'un autre est autorisée et écrite avant d'être servie.
+  - Une ligne de session non attestée n'est jamais servie (ADR-0116 § 8).
+  - Les secrets, les adresses de cible et les identifiants de connexion ne vont jamais au navigateur (ADR-0003, ADR-0075 § 6).
+
+**Décision**
+
+1. **Mes comptes utilisables : `GET /me/accounts`.**
+   - Elle rend les comptes actifs sur lesquels l'appelant peut créer une session. Pour chacun : `id`, `name`, `protocol`, `approvalRequired`.
+   - **Exclus** : `targetHost`, `username`, épinglages, profil d'écran, Kerberos, état de rotation, secrets. Le portail n'en a pas besoin pour demander une session, et une liste d'adresses de cibles est une carte pour un jeton volé (renversable).
+   - **Qui filtre : le Vault, avec la décision de l'Authorization Service, pas une réévaluation.**
+     - Le Vault lit ses comptes actifs, puis demande à l'Authorization Service, par lots, la décision exacte `session:create` sur `vault:account:{id}` pour les rôles de l'appelant.
+     - C'est la même décision que celle que le Broker demandera à la création : le catalogue ne peut pas promettre un compte que la création refusera pour une raison de politique.
+     - Route interne : `GET /vault/v1/accounts/usable?actorRoles=…`, appelant mTLS `api-gateway` seul. Les rôles sont ceux du jeton, ajoutés par la Gateway comme pour la liste d'administration.
+     - Interrogation par lots : `POST /authz/v1/capabilities`, questions exactes. Son appelant s'étend à `password-vault`. Un lot de 100 questions au plus. La réponse doit avoir autant de décisions que de questions, sinon `503`.
+   - **Bornes de départ, à mesurer à l'incrément 2** : 5 000 comptes actifs lus au plus par requête, et 500 comptes rendus au plus. Au-delà de la première borne, `422 too_many_accounts` ; au-delà de la seconde, la liste est tronquée et `truncated: true` le dit.
+   - **Fail-closed** : si l'Authorization Service est injoignable ou que sa réponse est incomplète, `503` et aucune liste partielle. Un compte dont la décision manque n'est jamais rendu.
+   - **Pas d'écriture d'audit** : l'appelant n'apprend que les comptes sur lesquels il pourrait déjà demander une session, sans leur adresse. Le budget de requêtes par adresse de la Gateway s'applique (renversable si un exploitant veut ces lectures dans la chaîne).
+   - Le catalogue ne dit pas qu'une session **sera** accordée : l'épinglage, l'approbation, le break-glass et les quotas restent décidés à la création, comme aujourd'hui.
+2. **Mes sessions : `GET /me/sessions`.**
+   - Elle rend les sessions dont l'appelant est le **demandeur**, la plus récente d'abord.
+   - Paramètres : `limit` (1 à 100, 50 par défaut), `before` (curseur opaque rendu par la page précédente), `status` (un statut de session, facultatif). Tout autre paramètre donne `400`.
+   - Champs : ceux que `GET /sessions/{id}` rend déjà au demandeur, avec le statut effectif à l'heure de la lecture. Aucun champ nouveau n'est exposé.
+   - Route interne : `GET /sessions/v1/mine`, appelant mTLS `api-gateway` seul. Le demandeur est l'utilisateur du jeton, ajouté par la Gateway. Un `requestedBy` venu du client est refusé (`400`).
+   - **Intégrité** : chaque ligne est vérifiée comme pour une lecture unitaire (ADR-0116 § 8). Une ligne non attestée ou dont la signature ne correspond pas rend la page indisponible (`503`) et le Broker le journalise. Une page n'omet jamais une session en silence.
+   - **Pas d'écriture d'audit**, comme la lecture de sa propre session aujourd'hui : le demandeur ne reçoit rien qu'il ne sache déjà.
+   - **Stockage** : un index `sessions (requested_by, created_at DESC, id)` dans le Broker, par une migration idempotente (`CREATE INDEX IF NOT EXISTS`), sans réécriture de ligne.
+3. **Le préfixe `/me/`** désigne une ressource de l'appelant. L'identité vient toujours du jeton : aucune route sous `/me/` n'accepte un identifiant d'utilisateur.
+4. **Ce que cet ADR ne décide pas.**
+   - L'application frontend : ADR-0075 reste `Proposé`, et son acceptation revient au propriétaire. Les deux routes servent aussi bien `web/user-portal/` qu'un écran de l'Admin UI ; aucune ne dépend de ce choix.
+   - Les demandes d'accès avec suivi (UP-03), l'activité personnelle et le profil (UP-06), et les transferts (UP-05) : chacun aura son contrat quand son lot viendra.
+5. **Ce qui est refusé.**
+   - Un catalogue calculé par la Gateway, ou dans le navigateur, à partir de la liste d'administration.
+   - Une réévaluation des politiques hors de l'Authorization Service.
+   - Une liste partielle présentée comme complète, que ce soit pour les comptes ou les sessions.
+   - L'adresse ou l'identifiant de connexion d'une cible dans le catalogue.
+   - Un identifiant d'utilisateur fourni par le client sous `/me/`.
+
+**Incréments**
+
+1. Cet ADR. Les contrats publics entrent dans `openapi.yaml` avec leur code (`.agents/rules/api-contracts.md`, règle 7).
+2. Authorization (appelant `password-vault` sur `/authz/v1/capabilities`), Vault (`/vault/v1/accounts/usable`), Gateway (`GET /me/accounts`). Mesure des bornes.
+3. Broker (`/sessions/v1/mine`, index), Gateway (`GET /me/sessions`).
+4. Bout en bout sur processus réels sous mTLS :
+   - un opérateur voit exactement les comptes de ses politiques, et une politique `deny` en retire un ;
+   - il voit ses sessions et pas celles d'un autre ;
+   - une ligne de session altérée donne `503`.
+
+**Validation exigée**
+
+- **Autorisation** : le catalogue est égal, compte par compte, à la décision de `session:create`. Cela inclut une politique `deny` et une politique qui donne la ressource sans l'action.
+- **Divulgation** : aucune adresse, aucun identifiant de connexion, aucune session d'un autre demandeur.
+- **Refus fermés** : Authorization injoignable ou réponse incomplète, ligne non attestée ; chacun donne `503` sans liste partielle.
+- **Identité** : `requestedBy` ou `actorRoles` fournis par le client, ou un appelant mTLS autre que la Gateway, sont refusés.
+- **Contre-épreuves** : retirer le filtre d'autorisation, la vérification d'attestation, ou le filtre sur le demandeur fait échouer un test nommé.
+
+**Conséquences**
+
+- (+) Les lots UP-02 et UP-04 d'ADR-0075 ont un contrat à consommer, quelle que soit l'application qui les affiche.
+- (+) Le catalogue et la création de session partagent la même décision d'autorisation : ils ne peuvent pas diverger.
+- (+) Aucune nouvelle permission à attribuer : ce que l'opérateur peut déjà faire suffit à ce qu'il voie.
+- (−) Le catalogue coûte une lecture des comptes actifs et un appel d'autorisation par lot de 100 comptes, à chaque requête. Les bornes sont des valeurs de départ, non mesurées.
+- (−) Le catalogue peut proposer un compte que la création refusera ensuite pour une autre raison qu'une politique : cible non épinglée, quota, approbation exigée.
+- (−) Les lectures du catalogue et de ses propres sessions ne laissent pas de trace dans la chaîne d'audit.
+- (−) L'Authorization Service gagne un appelant (`password-vault`) sur `/authz/v1/capabilities`.
+
+**Alternatives envisagées**
+
+- **L'Authorization Service rend les motifs de ressource accordés à des rôles, et le Vault les applique.** Écarté : la décision (motifs, préfixes, `deny`, précédence) serait réimplémentée dans le Vault, et deux évaluations finissent par diverger.
+- **Le catalogue calculé par la Gateway** à partir de `/vault/v1/accounts` et de l'Authorization Service. Écarté : la Gateway lirait la liste complète des comptes avec leurs adresses pour n'en rendre qu'une partie. C'est une donnée d'administration dans le service exposé à Internet.
+- **Une permission dédiée « voir le catalogue ».** Écarté : un opérateur qui peut demander une session sur un compte doit pouvoir le trouver. Une seconde permission n'ajoute qu'une configuration à oublier.
+- **Élargir `GET /sessions` aux sessions du demandeur.** Écarté : cette route a déjà un sens (les décisions en attente, ADR-0138). Changer son contenu romprait un contrat public.
+- **Accepter ADR-0075 d'abord, puis écrire ces contrats dans ses lots.** Écarté comme préalable : les deux décisions sont indépendantes, et ces contrats servent l'Admin UI même si le portail tarde.

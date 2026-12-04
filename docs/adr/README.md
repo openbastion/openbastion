@@ -25,7 +25,7 @@ Les ADR sont regroupés par domaine. Dans chaque domaine, ils sont rangés dans 
 | 11 | [Chaîne d'audit](#11-chaîne-daudit) | 11 |
 | 12 | [Lectures auditées](#12-lectures-auditées) | 5 |
 | 13 | [Enregistrement et relecture](#13-enregistrement-et-relecture) | 5 |
-| 14 | [Interfaces et notifications](#14-interfaces-et-notifications) | 6 |
+| 14 | [Interfaces et notifications](#14-interfaces-et-notifications) | 7 |
 | 15 | [Déploiement, CI et chaîne d'approvisionnement](#15-déploiement-ci-et-chaîne-dapprovisionnement) | 8 |
 | 16 | [Agents distribués](#16-agents-distribués) | 9 |
 | 17 | [Posture de sécurité](#17-posture-de-sécurité) | 3 |
@@ -250,9 +250,10 @@ Admin UI, portail utilisateur, système de conception, notifications vers les me
 | 1 | [ADR-0036](0036-l-admin-ui-react-vite-et-typescript-servie-par-la-gateway.md) | L'Admin UI : React, Vite et TypeScript, servie par la Gateway sous `/ui/`, de même origine que l'API, sous une CSP stricte | Accepté |
 | 2 | [ADR-0073](0073-l-admin-ui-adopte-un-systeme-de-conception-et-une-experience-operateur-progressive.md) | L'Admin UI adopte un système de conception cohérent et une expérience opérateur progressive | Accepté, mise en œuvre en cours |
 | 3 | [ADR-0075](0075-architecture-du-user-portal-et-socle-frontend-partage.md) | Architecture du User Portal et socle frontend partagé | Proposé |
-| 4 | [ADR-0137](0137-navigation-adressable-de-l-admin-ui-avec-react-router.md) | La navigation de l'Admin UI devient adressable, avec `react-router`, une déclaration unique et des refus explicites | Accepté, mise en œuvre en cours |
-| 5 | [ADR-0098](0098-le-client-desktop-est-natif-go-et-construit-avec-fyne.md) | Le client Desktop OpenBastion est une application native Go construite avec Fyne | Proposé |
-| 6 | [ADR-0074](0074-slack-et-teams-recoivent-les-notifications-dans-leur-format-sans-nouveau-service.md) | Slack et Teams reçoivent les notifications dans leur format, sans nouveau service | Accepté |
+| 4 | [ADR-0161](0161-le-self-service-d-un-operateur-repose-sur-deux-lectures-ses-comptes-utilisables-et-ses-sessions.md) | Le self-service d'un opérateur repose sur deux lectures : ses comptes utilisables et ses propres sessions | Proposé |
+| 5 | [ADR-0137](0137-navigation-adressable-de-l-admin-ui-avec-react-router.md) | La navigation de l'Admin UI devient adressable, avec `react-router`, une déclaration unique et des refus explicites | Accepté, mise en œuvre en cours |
+| 6 | [ADR-0098](0098-le-client-desktop-est-natif-go-et-construit-avec-fyne.md) | Le client Desktop OpenBastion est une application native Go construite avec Fyne | Proposé |
+| 7 | [ADR-0074](0074-slack-et-teams-recoivent-les-notifications-dans-leur-format-sans-nouveau-service.md) | Slack et Teams reçoivent les notifications dans leur format, sans nouveau service | Accepté |
 
 ### 15. Déploiement, CI et chaîne d'approvisionnement
 
@@ -496,3 +497,4 @@ Dans l'ordre des numéros, c'est-à-dire l'ordre où les décisions ont été pr
 | [ADR-0158](0158-clipping-polygonsc-ellipsesc-rdp.md) | PolygonSC et EllipseSC respectent les bornes de clipping RDP | Accepté | Proxy écran RDP et VNC |
 | [ADR-0159](0159-clipping-lineto-polyline-rdp.md) | LineTo et Polyline respectent les bornes de clipping RDP | Accepté | Proxy écran RDP et VNC |
 | [ADR-0160](0160-le-premier-rapport-d-activite-privilegiee-est-calcule-sur-la-chaine-d-audit-verifiee.md) | Le premier rapport d'activité privilégiée est calculé sur la chaîne d'audit vérifiée | Accepté | Chaîne d'audit |
+| [ADR-0161](0161-le-self-service-d-un-operateur-repose-sur-deux-lectures-ses-comptes-utilisables-et-ses-sessions.md) | Le self-service d'un opérateur repose sur deux lectures : ses comptes utilisables et ses propres sessions | Proposé | Interfaces et notifications |

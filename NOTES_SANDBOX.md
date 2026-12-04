@@ -5810,3 +5810,13 @@ Validation de l'incrément 65 :
 - **Contre-épreuves** : 6 mutations de production, 6 tuées par ces tests.
 - **Piège de test** : une période qui finit sur la seconde en cours peut être vide, ou incomplète. Le test attend la seconde suivante avant de demander le relevé.
 - **Reste** : l'export CSV/PDF (incrément ultérieur) et la mesure à 1 000 000 d'événements.
+
+## 2026-12-04 — ADR-0161 proposé : les lectures self-service du User Portal
+
+- **Constat** : ADR-0075 (application `web/user-portal/`) est `Proposé` depuis le 6 novembre et suppose des contrats qui n'existent pas.
+  - Un opérateur ne peut pas lister les comptes sur lesquels il peut ouvrir une session : `GET /vault/accounts` est une route d'administration.
+  - Il ne peut pas non plus lister ses propres sessions : `GET /sessions` rend les décisions en attente, `/sessions/search` est une recherche d'audit.
+- **Proposé** : ADR-0161, `GET /me/accounts` et `GET /me/sessions`.
+  - Le catalogue est filtré par le Vault avec la décision exacte `session:create` de l'Authorization Service, par lots.
+  - Les sessions sont celles du demandeur, et une ligne non attestée donne `503`.
+- **En attente** : l'acceptation d'ADR-0161, et celle d'ADR-0075, qui sont indépendantes.
