@@ -1,6 +1,6 @@
 # ADR-0162 — Le visualiseur d'écran est un paquet partagé entre l'Admin UI et le User Portal
 
-**Statut** `Proposé` · 4 décembre 2026 · `Accepté` seulement avec le go du propriétaire du projet, cité avec sa date
+**Statut** `Accepté` · 4 décembre 2026 · proposé le 4 décembre 2026 (#384), accepté par le propriétaire du projet le 4 décembre 2026 (« Accepté »). Mise en œuvre : incréments 1 à 3 à venir.
 
 **Contexte**
 
