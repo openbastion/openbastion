@@ -5760,3 +5760,10 @@ Validation de l'incrément 65 :
   - 8 mutations, 8 tuées.
 - **Environnement** : dans un worktree neuf, `make proto-gen` est nécessaire avant les tests d'intégration. Sans lui, la Gateway ne compile pas (`proto/recording/v1` absent, fichiers `*.pb.go` hors de git).
 
+
+## 2026-12-04 — ADR-0160 : incrément 2 bis (Session Broker)
+
+- **Fait** : le Broker écrit `protocol` dans les détails de `session.create`, `session.connect`, `session.terminate` et `session.expire`, réussis ou refusés. Le relevé d'activité ventile désormais les nouvelles sessions par protocole. Les événements plus anciens restent sous `unknown`.
+- **Décision renversable** : l'ADR ne nommait que `create` et `connect`. J'ai ajouté `terminate` et `expire`, que le rapport compte aussi.
+- **Changement de port** : `AuditEmitter` exige `EmitEventWithDetails`. Le client HTTP réel l'avait déjà ; deux doubles de test l'ont reçu.
+- **Validation locale** : tests du Broker PASS, 8 mutations sur 8 tuées, tests d'intégration sur processus réels (voir PR).

@@ -81,7 +81,7 @@
 
 1. Cet ADR. Le contrat public n'entre pas seul dans `openapi.yaml` : une route documentée sans code est l'écart déjà constaté pour `GET /audit/events`, et `.agents/rules/api-contracts.md` (règle 7) veut le contrat dans le même commit que le code. La route interne entre avec l'incrément 2, la route publique et le schéma `PrivilegedActivityReport` avec l'incrément 3.
 2. Audit Service : calcul, bornes, empreinte, route interne. Tests unitaires et PostgreSQL réel, mesures de durée sur 100 000 et 1 000 000 d'événements.
-2 bis. Session Broker : écrire `protocol` dans les détails de `session.create` et `session.connect`. *(Ajouté à l'incrément 2 : aucun événement de session ne le porte aujourd'hui, tout compte sous `unknown`.)*
+2 bis. Session Broker : écrire `protocol` dans les détails de `session.create` et `session.connect`. *(Ajouté à l'incrément 2 : aucun événement de session ne le portait, tout comptait sous `unknown`. Livré le 4 décembre 2026, étendu à `session.terminate` et `session.expire`.)*
 3. Gateway et Authorization : route publique, permission, `actor_id` tiré du jeton, politique du seed.
 4. Admin UI : l'onglet « Rapports » appelle la route, affiche la couverture et l'empreinte, et retire la mention simulée pour ce seul rapport.
 5. Bout en bout sur processus réels : des sessions SSH réelles produisent les compteurs attendus. Une chaîne altérée donne `503`. Une archive retirée donne `503`.
@@ -120,6 +120,26 @@
   - aucun plafond de rapports concurrents : un porteur de la permission peut en lancer plusieurs, et chacun relit toute la chaîne ;
   - la borne de 1 000 000 d'événements par période ne borne pas le coût, qui est celui de toute la chaîne ;
   - une vérification incrémentale bornée (depuis le dernier checkpoint ou ancre vérifié) se décidera dans cet ADR si la mesure à 1 000 000 la rend nécessaire.
+
+**Incrément 2 bis — livré le 4 décembre 2026 (Session Broker)**
+
+- **Les quatre événements que le rapport ventile** portent `protocol` dans leurs détails : `session.create`, `session.connect`, `session.terminate` et `session.expire`, réussis comme refusés. L'ADR n'en nommait que deux. Sans les deux autres, les fins et expirations seraient restées sous `unknown` (extension renversable).
+- **Le protocole n'est jamais un texte libre de l'appelant** :
+  - à la création, le protocole demandé est d'abord passé par le registre des proxys (`proxies.Select`), avant tout événement ;
+  - ensuite, il est relu dans la ligne signée de la session (ADR-0116).
+- **Expirations en attente** : une expiration que l'audit n'a pas pu écrire garde son protocole jusqu'à la tentative suivante. Une expiration laissée par une autre réplique le relit dans la ligne de la session.
+- **Le port `AuditEmitter` exige l'émission avec détails.** Un émetteur sans détails ne compile plus. Auparavant, il refusait à l'exécution, et la création de session aurait échoué (fermé) faute de pouvoir écrire le protocole.
+- **L'histoire n'est pas réécrite** : les événements écrits avant ce changement restent sous `unknown`. Le rapport ne devine aucun protocole.
+- **Tests** : création, connexion, fin refusée puis faite, en SSH et VNC ; refus de création (sans politique, compte d'un autre protocole) ; expirations directes, retentées et reprises d'une autre réplique, en SSH et VNC.
+- **Contre-épreuves** : 8 mutations, 8 tuées :
+  - protocole retiré de la création réussie ;
+  - protocole retiré de la création refusée ;
+  - protocole retiré de la connexion ;
+  - protocole retiré de la fin réussie ;
+  - protocole retiré de la fin refusée ;
+  - protocole retiré de l'expiration ;
+  - protocole oublié par l'expiration en attente ;
+  - clé renommée.
 
 **Validation exigée**
 

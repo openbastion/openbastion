@@ -38,6 +38,10 @@ func (a *heardAudit) EmitEvent(_ context.Context, actor, action, resourceType, r
 	return nil
 }
 
+func (a *heardAudit) EmitEventWithDetails(ctx context.Context, actor, action, resourceType, resourceID string, _ map[string]string, success bool) error {
+	return a.EmitEvent(ctx, actor, action, resourceType, resourceID, success)
+}
+
 func (a *heardAudit) reads() []heardEvent {
 	a.mu.Lock()
 	defer a.mu.Unlock()
