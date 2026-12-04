@@ -1,10 +1,10 @@
 import { ReactNode, useState } from "react";
 import { AppNavigation, AppShell, AppSidebar, AppSidebarBrand, Button, Select, type AppNavigationSection, type AppThemePreference } from "@openbastion/ui";
-import { ChevronLeft, ChevronRight, Dashboard, Shield } from "@openbastion/icons";
+import { ChevronLeft, ChevronRight, Dashboard, PrivilegedAccess, Shield } from "@openbastion/icons";
 import { Who } from "../shared/api";
 import { text } from "../shared/text";
 
-export type Destination = "home";
+export type Destination = "home" | "resources";
 
 // The portal's workspace, on the shared shell (ADR-0075 § 3.1): its own destinations, labels and
 // state; the shell renders structure only. A destination appears with the lot that delivers it —
@@ -22,7 +22,10 @@ export function PortalShell({ who, destination, onNavigate, theme, onTheme, onSi
   const sections: AppNavigationSection[] = [{
     id: "mine",
     label: text.nav.main,
-    items: [{ id: "home", label: text.nav.home, description: text.nav.homeDescription, icon: Dashboard, active: destination === "home" }],
+    items: [
+      { id: "home", label: text.nav.home, description: text.nav.homeDescription, icon: Dashboard, active: destination === "home" },
+      { id: "resources", label: text.nav.resources, description: text.nav.resourcesDescription, icon: PrivilegedAccess, active: destination === "resources" },
+    ],
   }];
   return (
     <AppShell

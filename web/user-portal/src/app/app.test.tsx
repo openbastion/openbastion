@@ -35,13 +35,18 @@ function signIn(username = "alice", password = "pw-alice") {
 
 describe("User Portal — UP-01", () => {
   it("signs in through the public API, keeps the token in memory only, and shows the shell", async () => {
-    const { api, calls } = fakeApi({ "POST /auth/login": { body: { accessToken: token } } });
+    const { api, calls } = fakeApi({ "POST /auth/login": { body: { accessToken: token } }, "GET /me/accounts": { body: { accounts: [], truncated: false } } });
     render(<App api={api} />);
     signIn();
     expect(await screen.findByRole("heading", { name: "Mon espace" })).toBeTruthy();
+    await screen.findByText(/Aucune politique ne vous autorise/);
     expect(screen.getAllByText("alice").length).toBeGreaterThan(0);
     expect(screen.getByText("dba, oncall")).toBeTruthy();
-    expect(calls).toEqual([{ method: "POST", path: "/auth/login", body: { username: "alice", password: "pw-alice" }, auth: undefined }]);
+    // The login carries no token; the one read that follows (the catalogue, UP-02) carries it.
+    expect(calls).toEqual([
+      { method: "POST", path: "/auth/login", body: { username: "alice", password: "pw-alice" }, auth: undefined },
+      { method: "GET", path: "/me/accounts", body: undefined, auth: `Bearer ${token}` },
+    ]);
     // Nothing of the token, nor of the password, in any storage of the browser.
     for (const store of [window.localStorage, window.sessionStorage]) {
       for (let i = 0; i < store.length; i++) {
@@ -54,7 +59,8 @@ describe("User Portal — UP-01", () => {
     // The shell offers the portal's own destinations, and only those a lot delivered.
     const nav = screen.getByRole("navigation", { name: "Rubriques" });
     expect(nav.textContent).toContain("Accueil");
-    expect(nav.textContent).not.toMatch(/Ressources|Sessions|Approbations|Activité/);
+    expect(nav.textContent).toContain("Ressources");
+    expect(nav.textContent).not.toMatch(/Sessions|Demandes|Approbations|Activité/);
   });
 
   it("asks the one-time code a role requires, and sends it with the challenge", async () => {
@@ -104,7 +110,7 @@ describe("User Portal — UP-01", () => {
     expect(await screen.findByRole("heading", { name: "Connexion au portail" })).toBeTruthy();
     signIn();
     await screen.findByRole("alert");
-    expect(calls[1].auth).toBeUndefined();
+    expect(calls.filter((c) => c.path === "/auth/login")[1].auth).toBeUndefined();
   });
 
   it("applies the theme chosen, keeps only that preference, and follows the system by default", async () => {

@@ -24,7 +24,8 @@ export class Api {
     this.token = token;
   }
 
-  async request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  // signal: a read the page no longer needs is cancelled, not left to land (ADR-0075 § 8).
+  async request<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
     const headers: Record<string, string> = {};
     if (this.token) headers["Authorization"] = `Bearer ${this.token}`;
     if (body !== undefined) headers["Content-Type"] = "application/json";
@@ -34,6 +35,7 @@ export class Api {
       body: body === undefined ? undefined : JSON.stringify(body),
       credentials: "omit",
       cache: "no-store",
+      signal,
     });
     const text = await resp.text();
     if (!resp.ok) throw new ApiError(resp.status, errorMessage(resp.status, text), parseJSON(text));
