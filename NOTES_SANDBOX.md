@@ -5833,3 +5833,15 @@ Validation de l'incrément 65 :
   - la restauration a écrasé la version `application` par la version `interfaces` ;
   - le fichier, non encore commité, a été réécrit à l'identique, et les tests le confirment ;
   - les sauvegardes se font désormais par chemin complet.
+
+## 2026-12-04 — ADR-0161 : incrément 3 (`GET /me/sessions`)
+
+- **Fait** : un opérateur liste les sessions qu'il a demandées, les plus récentes d'abord, avec leur statut effectif.
+  - Le Broker vérifie le demandeur et l'attestation de chaque ligne ; une ligne douteuse donne `503` à toute la page.
+  - La Gateway revérifie le demandeur de chaque session relayée.
+  - Migration 009 : un index `(requested_by, created_at DESC, id DESC)`.
+- **Écart** : la route interne est `/sessions/mine`, sans `/v1`, comme les autres routes du Broker.
+- **Piège rencontré** : le test de contrats prend toute table `map` à clés en snake_case pour une structure JSON interne. La liste des statuts de la Gateway est devenue un `switch`.
+- **Validation locale** :
+  - Broker sur PostgreSQL, Gateway, mTLS sur processus réels, contrats : PASS ;
+  - 11 mutations, 11 tuées.

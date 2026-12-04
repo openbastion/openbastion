@@ -61,7 +61,7 @@
 
 1. Cet ADR. Les contrats publics entrent dans `openapi.yaml` avec leur code (`.agents/rules/api-contracts.md`, règle 7).
 2. Authorization (appelant `password-vault` sur `/authz/v1/capabilities`), Vault (`/vault/v1/accounts/usable`), Gateway (`GET /me/accounts`). Mesure des bornes. *(Livré le 4 décembre 2026 ; route interne renommée, voir ci-dessous.)*
-3. Broker (`/sessions/v1/mine`, index), Gateway (`GET /me/sessions`).
+3. Broker (`/sessions/v1/mine`, index), Gateway (`GET /me/sessions`). *(Livré le 4 décembre 2026 ; route interne `/sessions/mine`, voir ci-dessous.)*
 4. Bout en bout sur processus réels sous mTLS :
    - un opérateur voit exactement les comptes de ses politiques, et une politique `deny` en retire un ;
    - il voit ses sessions et pas celles d'un autre ;
@@ -110,6 +110,37 @@
   - rôles pris du client, ou paramètres admis, par la Gateway ;
   - champs inconnus relayés ;
   - Broker admis sur `capabilities`.
+
+**Incrément 3 — livré le 4 décembre 2026 (Session Broker, Gateway)**
+
+- **Route interne** : `GET /sessions/mine`, et non `/sessions/v1/mine`. Les routes du Broker n'ont pas de préfixe de version ; celle-ci relève de la règle d'appelants `/sessions/`, réservée à `api-gateway`. Un identifiant de session est toujours `session_<hex>`, donc `mine` ne peut pas en être un.
+- **Broker** (`MySessions`) :
+  - il réutilise la lecture de la recherche (ADR-0080), avec le demandeur pour seul filtre et toute la période ;
+  - chaque ligne est vérifiée : demandeur identique, puis attestation ;
+  - le filtre `status` porte sur le statut effectif. Une page filtrée examine au plus 500 sessions, puis `next` dit où reprendre.
+  - Une ligne non attestée ou altérée, ou une session d'un autre demandeur rendue par le magasin, fait échouer la page. La réponse est `503` sans nom de session ; le journal du Broker la nomme.
+- **Migration 009** : `CREATE INDEX IF NOT EXISTS sessions_requester_created_idx ON sessions (requested_by, created_at DESC, id DESC)`. Aucune ligne réécrite.
+- **Gateway** :
+  - `GET /me/sessions` n'accepte que `limit`, `status` et `before`, une fois chacun et bornés ; `callerId` est l'utilisateur du jeton ;
+  - la page n'est relayée que si chaque session a ce demandeur, et qu'elle a la forme `{sessions, next}`.
+- **Tests** :
+  - application : sessions du demandeur seul (pas celles qu'il a décidées), statut effectif, filtre, pagination, bornes, aucune politique ni écriture d'audit, ligne jamais attestée, ligne altérée, session d'un autre rendue par le magasin, magasin en panne ;
+  - HTTP du Broker ;
+  - règles d'appelants ;
+  - Gateway : paramètres refusés, demandeur du jeton, page d'un autre refusée ;
+  - PostgreSQL : index présent, lignes du demandeur, et après une modification directe d'une ligne en base, aucune page pour ce demandeur, alors que la page d'un autre reste servie ;
+  - mTLS sur processus réels : l'opérateur retrouve sa vraie session SSH active, l'auditeur une liste vide, un `callerId` du client est refusé, et le Vault est refusé par le Broker.
+- **Contre-épreuves** : 11 mutations, 11 tuées :
+  - filtre sur le demandeur retiré ;
+  - attestation non vérifiée ;
+  - contrôle du demandeur retiré, dans le Broker et dans la Gateway ;
+  - statut stocké au lieu du statut effectif ;
+  - borne de `limit` retirée ;
+  - statut inconnu admis ;
+  - paramètres admis, dans le Broker et dans la Gateway ;
+  - demandeur pris du client ;
+  - forme de la page non vérifiée.
+- **Limite, voulue par l'ADR (§ 2) et renversable** : une ligne non attestée bloque toute la page de son demandeur, jusqu'à ce qu'un administrateur la traite. Le test PostgreSQL le confirme.
 
 **Validation exigée**
 
