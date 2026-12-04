@@ -5,7 +5,9 @@ package integration_test
 // a headless Chrome that logs in, finds the session on the Sessions page, opens its screen, sees
 // the first frame, types a key that the target itself testifies to, and sees the screen end when
 // the session is terminated. Then ADR-0133 in one piece: an operator with a second factor types a
-// password through the page's button, and the target receives it. The VNC tests of screen_flow_test.go prove the protocol and its
+// password through the page's button, and the target receives it. Last, the same screen from the
+// User Portal (ADR-0162), when it is built: served by the same Gateway under /portal/, opened from
+// "Mes sessions", a key typed through it, its end said in the portal's words. The VNC tests of screen_flow_test.go prove the protocol and its
 // refusals through the public API; this one proves that the operator's page reaches them.
 //
 // The target is the real TigerVNC of the PostgreSQL CI job (OPENBASTION_VNC_TARGET, its X11 input
@@ -58,8 +60,16 @@ func TestScreenFlow_VNCInAHeadlessBrowser(t *testing.T) {
 	}
 
 	// The screen stack of the RDP flow serves VNC too: its acc_rdp is onboarded and never used.
+	// The User Portal, when built, under the same Gateway (ADR-0075 § 7).
+	gatewayEnv := []string{"ADMIN_UI_DIR=" + ui}
+	portal := filepath.Join(root, "web", "user-portal", "dist")
+	if _, err := os.Stat(filepath.Join(portal, "index.html")); err == nil {
+		gatewayEnv = append(gatewayEnv, "USER_PORTAL_DIR="+portal)
+	} else {
+		portal = ""
+	}
 	stack := startRDPScreenStack(t, root, dsn, rdpStackTarget{address: "127.0.0.1:9", pin: pin.fingerprint, serverName: pin.domain,
-		user: "unused", password: "unused", certPEM: certPEM}, nil, []string{"ADMIN_UI_DIR=" + ui})
+		user: "unused", password: "unused", certPEM: certPEM}, nil, gatewayEnv)
 	status, raw := stack.api.call(stack.adminToken, http.MethodPost, "/vault/accounts", map[string]any{
 		"id": "acc_vnc", "name": "acc_vnc", "username": user, "targetHost": address, "protocol": "vnc", "rotationPolicy": "manual", "initialSecret": []byte(secret),
 	})
@@ -119,6 +129,104 @@ func TestScreenFlow_VNCInAHeadlessBrowser(t *testing.T) {
 	t.Run("an operator's password, from the page's button to the target (ADR-0133)", func(t *testing.T) {
 		vncOperatorPasteInTheBrowser(t, stack, chrome, dump, keys)
 	})
+
+	t.Run("the same screen from the User Portal (ADR-0162)", func(t *testing.T) {
+		if portal == "" {
+			t.Skip("the User Portal is not built (make ui-build)")
+		}
+		vncScreenInThePortal(t, stack, chrome, dump, keys)
+	})
+}
+
+// vncScreenInThePortal is UP-05 in one piece (ADR-0162, increment 3): the built User Portal in
+// Chrome, served by the Gateway under /portal/ with the policy of /ui/, the real services, the
+// target. The requester signs in, opens the screen of their session from "Mes sessions", sees the
+// first frame, types a key the target testifies to, and sees the end said in the portal's words
+// when the session is terminated. The attach cookie the portal's connect lets land is what opens
+// the socket: no token is in its URL, and the page cannot read the cookie.
+func vncScreenInThePortal(t *testing.T, stack *rdpScreenStack, chrome, dump string, keys func() []uint32) {
+	status, raw := stack.api.call(stack.operatorToken, http.MethodPost, "/sessions",
+		map[string]any{"targetAccountId": "acc_vnc", "protocol": "vnc", "justification": "VNC through the User Portal", "durationMinutes": 10})
+	if status != http.StatusCreated {
+		t.Fatalf("VNC session for the portal: %d %s", status, raw)
+	}
+	id := jsonField(t, raw, "id")
+	defer func() { _, _ = stack.api.call(stack.operatorToken, http.MethodDelete, "/sessions/"+id, nil) }()
+
+	page := startHeadlessChrome(t, chrome)
+	page.dump = dump
+	page.viewport(1400, 1000)
+	page.call("Page.navigate", map[string]any{"url": stack.gatewayURL + "/portal/"})
+	page.waitTrue("the portal's login form", `!!document.querySelector('input[autocomplete="username"]')`, 30*time.Second)
+	page.fill(`input[autocomplete="username"]`, "rdp-operator")
+	page.fill(`input[autocomplete="current-password"]`, "op-password-123")
+	page.clickButton("Se connecter")
+	// The portal's sections: "Sessions", among the items of its navigation.
+	sessions := `[...document.querySelectorAll('nav[aria-label="Rubriques"] button, nav[aria-label="Rubriques"] a')].find((b) => b.innerText.trim().split("\n")[0] === "Sessions")`
+	page.waitTrue("the portal's sections", "!!"+sessions, 30*time.Second)
+	page.eval(sessions + ".click(), true")
+	open := `document.querySelector('button[aria-label="Ouvrir l\'écran de la session sur acc_vnc"]')`
+	page.waitTrue("the session's screen button", "!!"+open, 20*time.Second)
+	if n := string(page.eval(`document.querySelectorAll('button[aria-label^="Ouvrir l\'écran"]').length`)); n != "1" {
+		page.screenshot(dump, "portal-vnc-buttons.png")
+		t.Fatalf("%s screen buttons, want the one of the active session", n)
+	}
+	page.eval(open + ".click(), true")
+	page.waitTrue("the first frame", `(() => { const c = document.querySelector("canvas.screen-canvas"); return !!c && !c.hidden && c.width > 0; })()`, 60*time.Second)
+	if string(page.eval(screenEndedNotice)) == "true" {
+		t.Fatal("the portal's screen shows its end with its first frame")
+	}
+	if got := evalString(t, page, `document.querySelector("#portal-screen-title")?.textContent ?? ""`); got != "Écran de la session sur acc_vnc" {
+		page.screenshot(dump, "portal-vnc-title.png")
+		t.Fatalf("the portal's screen heading: %s", got)
+	}
+	// The page holds neither the attach nor the token: the cookie is HttpOnly, and the only thing
+	// kept is the theme, a preference (ADR-0075 § 6).
+	if got := evalString(t, page, `JSON.stringify([document.cookie, sessionStorage.length, Object.keys(localStorage).filter((k) => k !== "openbastion.portal.theme")])`); got != `["",0,[]]` {
+		t.Fatalf("the portal holds something it should not: %s", got)
+	}
+	page.eval(`document.querySelector("canvas.screen-canvas").scrollIntoView({ block: "center" }), true`)
+	page.screenshot(dump, "portal-vnc-1-first-frame.png")
+
+	// A key typed on the canvas, received by the target.
+	before := 0
+	for _, k := range keys() {
+		if k == 0x61 {
+			before++
+		}
+	}
+	var at []float64
+	if err := json.Unmarshal(page.eval(`(() => { const c = document.querySelector("canvas.screen-canvas"); const r = c.getBoundingClientRect();
+		const x = r.left + r.width / 2, y = r.top + r.height / 2; return document.elementFromPoint(x, y) === c ? [x, y] : null; })()`), &at); err != nil || len(at) != 2 {
+		page.screenshot(dump, "portal-vnc-canvas-hidden.png")
+		t.Fatalf("the canvas is not where the portal shows it: %v %v", at, err)
+	}
+	page.clickAt(at[0], at[1])
+	page.press(cdpKeyA)
+	waitUntil(t, 15*time.Second, "the key typed in the portal, received by the target", func() bool {
+		n := 0
+		for _, k := range keys() {
+			if k == 0x61 {
+				n++
+			}
+		}
+		return n > before
+	})
+
+	// Terminated: the screen ends, in the portal's words, and does not reopen on its own.
+	status, raw = stack.api.call(stack.operatorToken, http.MethodDelete, "/sessions/"+id, nil)
+	if status/100 != 2 {
+		t.Fatalf("terminate: %d %s", status, raw)
+	}
+	page.waitTrue("the screen's end, said by the portal", screenEndedNotice, 30*time.Second)
+	if got := evalString(t, page, `document.querySelector('.screen > [role="alert"]').textContent`); !strings.Contains(got, "La session est terminée.") && !strings.Contains(got, "révoquée") {
+		page.screenshot(dump, "portal-vnc-end.png")
+		t.Fatalf("the portal's end notice: %s", got)
+	}
+	if string(page.eval(`[...document.querySelectorAll(".screen button")].some((b) => b.innerText.trim() === "Rouvrir l'écran")`)) != "true" {
+		t.Fatal("the portal offers no way to reopen the screen")
+	}
+	page.screenshot(dump, "portal-vnc-2-ended.png")
 }
 
 // vncOperatorPasteInTheBrowser is ADR-0133 in one piece: the built Admin UI in Chrome, served by the
@@ -244,4 +352,14 @@ func vncOperatorPasteInTheBrowser(t *testing.T, stack *rdpScreenStack, chrome, d
 	if strings.Contains(stack.proxyOut.String(), password) {
 		t.Fatal("the screen proxy printed the password")
 	}
+}
+
+// evalString is the string an expression gives in the page, decoded from its JSON.
+func evalString(t *testing.T, page *cdpPage, expression string) string {
+	t.Helper()
+	var out string
+	if err := json.Unmarshal(page.eval(expression), &out); err != nil {
+		t.Fatalf("%s: not a string: %v", expression, err)
+	}
+	return out
 }

@@ -257,7 +257,7 @@ Aucun écran ne présente de données, compteurs, disponibilité, scores ou fonc
   - 4 tests unitaires de la Gateway : en-têtes et routes ; rien hors du répertoire ni du préfixe ; répertoire refusé, chemin relatif compris ; chaque application servie seulement quand elle est donnée, et à son propre montage ;
   - le parcours Compose vérifie `/portal/` sur la pile réelle ;
   - 6 mutations, 6 tuées. Celle qui retirait l'exigence d'un chemin absolu avait d'abord survécu ; un test avec un build réel sous un chemin relatif la tue maintenant.
-- **Pas encore fait** : aucun test de navigateur ne parcourt le portail servi par la Gateway. L'Admin UI, qui utilise les mêmes paquets sous la même politique, en a.
+- **Test de navigateur** (refermé le 5 décembre 2026, ADR-0162 incrément 3) : `TestScreenFlow_VNCInAHeadlessBrowser` parcourt aussi le portail servi par la Gateway sous `/portal/`, dans un Chrome sans tête, sous la même politique. Il couvre la connexion, « Mes sessions » et l'écran VNC.
 
 ### UP-04 — livré le 4 décembre 2026
 
@@ -320,7 +320,8 @@ Aucun écran ne présente de données, compteurs, disponibilité, scores ou fonc
 - **Rien ne se rouvre de soi-même** : « Rouvrir l'écran » est un nouveau clic et un nouveau `connect`. Terminer la session ferme son écran ; ouvrir un écran retire un ticket SSH affiché.
 - **Pas de collage de secret** (ADR-0133), même si le proxy offre sa clé : il exige une clé de sécurité, que le portail ne prend pas en charge.
 - **Tests** : 139 tests Vitest, dont 14 pour l'écran ; 16 mutations, 16 tuées. Deux avaient d'abord survécu (un protocole ni SSH ni écran ; un ticket SSH laissé affiché) ; deux autres étaient équivalentes et ont été retirées, dont la clé React du composant, que la fermeture préalable rendait inutile.
-- **Non vérifié par un navigateur réel** : c'est l'incrément 3 d'ADR-0162.
+- **Navigateur réel** (ADR-0162, incrément 3) : le portail, servi par la Gateway, ouvre l'écran VNC sur les services réels. Le test vérifie la première image, une touche reçue par la cible, et la fin dite dans les mots du portail. Il vérifie aussi que la page ne garde ni cookie lisible, ni jeton, ni rattachement. Contre-épreuve : un portail qui envoie son `connect` en `omit` ne reçoit pas le cookie, la Gateway refuse le socket, et le test échoue.
+- **Limite** : quand l'écran prend fin, la liste n'est pas relue d'elle-même ; elle montre la session « Active » jusqu'à « Actualiser ». « Ouvrir l'écran » sur une session déjà terminée reçoit `409`, et le portail le dit.
 
 ## Conséquences
 
