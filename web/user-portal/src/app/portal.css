@@ -16,3 +16,13 @@
 .portal-actions { display: flex; flex-wrap: wrap; gap: var(--ob-space-2, 0.5rem); align-items: center; }
 .portal-confirm { display: grid; gap: var(--ob-space-2, 0.5rem); max-width: 22rem; }
 .portal-confirm p { margin: 0; }
+.portal-requests { display: grid; gap: var(--ob-space-6, 1.5rem); }
+.portal-form { display: grid; gap: var(--ob-space-4, 1rem); max-width: 36rem; }
+.portal-field { display: grid; gap: var(--ob-space-1, 0.25rem); }
+.portal-field p { margin: 0; }
+.portal-field-error { color: var(--ob-color-status-danger-strong); font-weight: 600; }
+.portal-request-list { list-style: none; padding: 0; margin: 0; display: grid; gap: var(--ob-space-4, 1rem); }
+.portal-request h3 { margin: 0; }
+.portal-request p { margin: var(--ob-space-1, 0.25rem) 0; overflow-wrap: anywhere; }
+.portal-timeline { margin: var(--ob-space-2, 0.5rem) 0 0; padding-left: var(--ob-space-6, 1.5rem); }
+.portal-timeline [aria-current="step"] { font-weight: 600; }

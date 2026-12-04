@@ -61,7 +61,8 @@ describe("User Portal — UP-01", () => {
     expect(nav.textContent).toContain("Accueil");
     expect(nav.textContent).toContain("Ressources");
     expect(nav.textContent).toContain("Sessions");
-    expect(nav.textContent).not.toMatch(/Demandes|Approbations|Activité/);
+    expect(nav.textContent).toContain("Demandes");
+    expect(nav.textContent).not.toMatch(/Approbations|Activité/);
   });
 
   it("asks the one-time code a role requires, and sends it with the challenge", async () => {

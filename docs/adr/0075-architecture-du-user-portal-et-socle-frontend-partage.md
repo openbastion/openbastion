@@ -281,6 +281,22 @@ Aucun écran ne présente de données, compteurs, disponibilité, scores ou fonc
   - deux clics dans le même tick ;
   - une erreur `500` dont le texte serait relayé.
 
+### UP-03 — livré le 4 décembre 2026
+
+- **Demande** (`POST /sessions`) :
+  - sur un compte du catalogue (`GET /me/accounts`) seulement ;
+  - le protocole envoyé est celui du compte ;
+  - la justification fait au moins 10 caractères, une fois les espaces retirés ;
+  - la durée est un entier de 1 à 480 minutes ;
+  - la référence d'approbation n'est demandée, et envoyée, que si le compte l'exige.
+  - Le formulaire aide, et ne décide rien : politique, approbateur N+1, format de la référence et bornes sont ceux du Broker (ADR-0067, ADR-0138).
+- **Réponse** : accordée (avec son échéance), en attente de décision (avec sa date limite), ou refusée d'emblée. Chaque refus est dit dans les mots du portail. `429` distingue le débit (`Retry-After`) du plafond de demandes en attente.
+- **Une requête par clic, jamais rejouée** (§ 6). Quand la réponse ne permet pas de savoir si la demande est enregistrée, le portail le dit et relit la liste au lieu de renvoyer. C'est le cas d'une absence de réponse, d'une erreur `5xx` autre que `503`, ou d'un `2xx` qui n'est pas une session de l'appelant sur ce compte. `503` dit « non acceptée », comme le contrat le garantit.
+- **Suivi** : « Mes demandes » (`GET /me/sessions`), en attente, refusées ou toutes. Les étapes de chaque demande sont tirées de ce que l'API rend : demande enregistrée (sans date, le contrat n'en donne pas), dérogation d'urgence s'il y a lieu, décision avec `decidedAt`, attente jusqu'à l'échéance, puis active, échue ou terminée. Un refus sans `decidedAt` est dit « refusé à la création ». Aucune date n'est inventée (§ 9).
+- **Hors du portail** (renversable) : la dérogation d'urgence (« break-glass »), et la saisie d'un identifiant hors catalogue. Ces deux cas restent dans l'Admin UI.
+- **Contrat de lecture** : `ticket` (128 caractères au plus) et `decidedAt` (date lisible) sont vérifiés sur chaque page de `GET /me/sessions`.
+- **Tests** : 97 tests Vitest, dont 31 pour UP-03. 27 mutations, 27 tuées. Trois avaient d'abord survécu, faute de cas : une référence trop longue, une date de décision illisible, le formulaire masqué quand le catalogue est tronqué.
+
 ## Conséquences
 
 - (+) Les parcours d'administration et de self-service sont isolés, tout en partageant un socle frontend contrôlé.
