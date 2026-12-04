@@ -5819,4 +5819,4 @@ Validation de l'incrément 65 :
 - **Proposé** : ADR-0161, `GET /me/accounts` et `GET /me/sessions`.
   - Le catalogue est filtré par le Vault avec la décision exacte `session:create` de l'Authorization Service, par lots.
   - Les sessions sont celles du demandeur, et une ligne non attestée donne `503`.
-- **En attente** : l'acceptation d'ADR-0161, et celle d'ADR-0075, qui sont indépendantes.
+- **Accepté** : ADR-0161 par le propriétaire le 4 décembre 2026 (« Accepté »). ADR-0075 reste `Proposé`.

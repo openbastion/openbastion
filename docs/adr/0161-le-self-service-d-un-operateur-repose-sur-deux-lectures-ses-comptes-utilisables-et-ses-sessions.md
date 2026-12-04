@@ -1,6 +1,6 @@
 # ADR-0161 — Le self-service d'un opérateur repose sur deux lectures : ses comptes utilisables et ses propres sessions
 
-**Statut** `Proposé` · 4 décembre 2026 · `Accepté` seulement avec le go du propriétaire du projet, cité avec sa date.
+**Statut** `Accepté` · 4 décembre 2026 · proposé le 4 décembre 2026 (#365), accepté par le propriétaire du projet le 4 décembre 2026 (« Accepté »).
 
 **Contexte**
 
