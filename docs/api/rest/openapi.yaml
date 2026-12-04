@@ -2856,6 +2856,7 @@ components:
             secrets.paste: false
             recordings.read: false
             audit.secretInjections: false
+            audit.activityReport: false
             approvalHierarchy.read: false
             approvalHierarchy.manage: false
             approvalHierarchy.reports: false

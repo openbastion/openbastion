@@ -163,6 +163,8 @@ curl -sS "$GATEWAY/reports/privileged-activity?from=2026-11-01T00:00:00Z&to=2026
 - `429` `report_busy` quand l'Audit Service calcule déjà 2 rapports : attendre `Retry-After`.
 - `503` : Authorization ou Audit Service indisponible, historique non vérifiable, ou lecture non écrite. La Gateway ne relaie aucun diagnostic interne ; la cause est dans le journal de l'Audit Service.
 
+**Dans l'Admin UI** : **Audit & conformité**, onglet **Rapports** (ou le bouton « Générer un rapport »). Choisir deux jours, inclus, en UTC, puis « Générer le relevé ». La page affiche la couverture, l'heure du calcul et l'empreinte à côté des compteurs. Sans la permission, l'onglet dit laquelle manque et le bouton reste grisé.
+
 Par la route interne, avec le certificat `admin-cli` :
 
 ```sh

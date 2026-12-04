@@ -7,7 +7,7 @@ import react from "@vitejs/plugin-react";
 // Unset (every other environment, including `vite build`), nothing below applies.
 const preview = process.env.BASE44_PREVIEW_MODE === "1";
 const gateway = process.env.BASE44_GATEWAY_URL ?? "http://api-gateway:8080";
-const apiPaths = ["/auth", "/sessions", "/vault", "/policies", "/healthz"];
+const apiPaths = ["/auth", "/sessions", "/vault", "/policies", "/reports", "/healthz"];
 // The preview proxy reaches this server as 3000-<sandbox id>.<sandbox domain>: Vite refuses an
 // unknown Host, so that domain (and the public suffix) is allowed — nothing wider.
 const previewHosts = [process.env.BASE44_SANDBOX_HOST_DOMAIN, process.env.BASE44_PUBLIC_HOST_SUFFIX]
