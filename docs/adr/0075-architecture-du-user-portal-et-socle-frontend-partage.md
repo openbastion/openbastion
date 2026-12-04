@@ -297,6 +297,19 @@ Aucun écran ne présente de données, compteurs, disponibilité, scores ou fonc
 - **Contrat de lecture** : `ticket` (128 caractères au plus) et `decidedAt` (date lisible) sont vérifiés sur chaque page de `GET /me/sessions`.
 - **Tests** : 97 tests Vitest, dont 31 pour UP-03. 27 mutations, 27 tuées. Trois avaient d'abord survécu, faute de cas : une référence trop longue, une date de décision illisible, le formulaire masqué quand le catalogue est tronqué.
 
+### UP-06, approbations — livré le 4 décembre 2026
+
+- **Liste** : `GET /sessions?status=pending_approval` (ADR-0012, ADR-0138), une page de 100 au plus. Pour chaque demande : son compte, son demandeur, son protocole, sa justification, sa référence, son échéance de décision et son type (ordinaire ou urgence). « Tronquée » est dit quand le Broker a coupé à 100.
+- **Ouverte à tous** (§ 5) : qui peut décider, c'est le serveur qui le dit, par une liste vide, jamais par un rôle lu dans le jeton. La rubrique ne transforme pas le portail en Admin UI : seules approuver et rejeter sont proposées.
+- **Page rejetée entière** : demande qui n'est pas en attente, demande de l'appelant lui-même (le Broker ne la sert jamais, le portail la refuse aussi), demandeur vide, doublon, plus de 100 lignes, `truncated` qui n'est pas un booléen.
+- **Décision** (`POST /sessions/{id}/approve` ou `/reject`, sans corps) :
+  - après une confirmation qui nomme le compte et dit ce qui suit : la session devient active tout de suite, ou la demande est refusée définitivement ;
+  - une requête par clic, jamais rejouée.
+- **Réponse vérifiée** : elle doit porter la même demande, dans l'état attendu (`active` ou `denied`). Sinon, et pour une absence de réponse ou une erreur `5xx` autre que `503`, le portail dit qu'il ne sait pas si la décision a été prise et relit la liste. `409` et `404` relisent aussi la liste ; `403`, `429` et `503` la laissent, la demande restant à décider.
+- **Tests** :
+  - 125 tests Vitest, dont 28 pour les approbations ; 23 mutations, 23 tuées ;
+  - le délai des requêtes asynchrones des tests passe à 5 s, celui d'un test à 20 s : un échec intermittent est apparu sur une machine chargée, sans pouvoir être reproduit sur demande.
+
 ## Conséquences
 
 - (+) Les parcours d'administration et de self-service sont isolés, tout en partageant un socle frontend contrôlé.

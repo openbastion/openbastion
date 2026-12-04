@@ -5940,3 +5940,15 @@ Validation de l'incrément 65 :
   - le protocole envoyé est celui du compte.
 - **Validation** : Vitest 97/97 (31 pour UP-03), build OK ; 27 mutations, 27 tuées après 3 tests ajoutés. Le script de mutations restaure chaque fichier dans un `finally`.
 - **Décisions renversables** : pas de break-glass, ni de saisie hors catalogue, dans le portail.
+
+## 2026-12-04 — ADR-0075 : UP-06, approbations du portail
+
+- **Fait** :
+  - rubrique « Approbations », offerte à tous : la liste de ce que l'appelant peut décider (`GET /sessions?status=pending_approval`) ;
+  - approuver ou rejeter, après une confirmation qui dit ce qui suit.
+- **Garanties** :
+  - page hors contrat rejetée entière, y compris la propre demande de l'appelant ;
+  - une requête par clic, jamais rejouée ;
+  - une réponse qui ne confirme pas la décision relit la liste.
+- **Validation** : Vitest 125/125 (28 nouveaux), build OK ; 23 mutations, 23 tuées.
+- **Écart** : un échec intermittent d'un test, pendant l'installation ou juste après, sans reproduction en 15 passes. Les délais des tests ont été relevés (requêtes 5 s, test 20 s). S'il revient en CI, noter quel test.

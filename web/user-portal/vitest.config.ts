@@ -10,5 +10,9 @@ export default defineConfig({
     globals: true,
     setupFiles: ["./src/test-setup.ts"],
     include: ["src/**/*.test.{ts,tsx}"],
+    // A test walks a whole journey (login, navigation, page): on a loaded runner it can take
+    // seconds. Above the async queries' 5 s (test-setup.ts), so that what times out is the query
+    // that waited, with its message — not the test around it.
+    testTimeout: 20_000,
   },
 });

@@ -2,12 +2,12 @@
 
 L'espace self-service des opérateurs ([ADR-0075](../../docs/adr/0075-architecture-du-user-portal-et-socle-frontend-partage.md)) : React, TypeScript et Vite, sur le socle partagé `web/packages/` (`@openbastion/ui`, `@openbastion/design-tokens`, `@openbastion/icons`). Il parle à l'API publique de la Gateway et à rien d'autre.
 
-## État : UP-01 à UP-04 (fondations, accueil et ressources, demandes, sessions)
+## État : UP-01 à UP-04, et les approbations d'UP-06
 
 - **Connexion** : un compte local (`POST /auth/login`), et le code à usage unique quand les rôles l'exigent (`POST /auth/mfa/verify`).
   - Pas encore pris en charge : annuaire, fournisseur fédéré, clé de sécurité, enrôlement. Un défi que le portail ne sait pas traiter est annoncé, et renvoie vers l'Admin UI.
 - **Jeton en mémoire seulement** : jamais en stockage, ni dans une URL, ni dans un journal. Recharger la page déconnecte.
-- **Coque partagée** (`AppShell`, `AppSidebar`, `AppNavigation`) avec les seules destinations livrées : « Accueil », « Ressources », « Demandes » et « Sessions ».
+- **Coque partagée** (`AppShell`, `AppSidebar`, `AppNavigation`) avec les seules destinations livrées : « Accueil », « Ressources », « Demandes », « Sessions » et « Approbations ».
 - **Accueil et ressources** (UP-02) : le catalogue de `GET /me/accounts` (ADR-0161), lu une fois par connexion.
   - L'accueil en donne le nombre de comptes, et ceux soumis à approbation.
   - « Ressources » liste chaque compte et permet d'y chercher, sans requête.
@@ -16,6 +16,9 @@ L'espace self-service des opérateurs ([ADR-0075](../../docs/adr/0075-architectu
   - Puis « Mes demandes », avec les étapes de chacune, tirées de ce que l'API rend.
   - Une réponse incertaine n'est jamais rejouée : le portail dit de vérifier la liste.
   - Pas de dérogation d'urgence (« break-glass ») dans le portail.
+- **Approbations** (UP-06) : les demandes que l'appelant peut décider (`GET /sessions?status=pending_approval`).
+  - Approuver ou rejeter (`POST /sessions/{id}/approve`, `/reject`) demande une confirmation qui dit ce qui suit.
+  - La rubrique est offerte à tous : qui peut décider, c'est le serveur qui le dit (liste vide), pas un rôle lu dans le jeton.
 - **Sessions** (UP-04) : l'historique de `GET /me/sessions`, filtrable par état et paginé.
   - Une session SSH active se connecte par `POST /sessions/{id}/connect`. Le ticket à usage unique est affiché avec la commande `ssh`, et n'est gardé nulle part. Il disparaît à son échéance, quand on le masque ou quand on quitte la page.
   - Terminer (`DELETE /sessions/{id}`) demande une confirmation qui nomme le compte.
@@ -40,4 +43,4 @@ npm run build             # tsc --noEmit, puis vite build dans dist/ — ce que 
 ## Lots suivants (ADR-0075 § 9)
 
 - UP-05 : écran RDP et VNC, transferts.
-- Puis demandes d'accès, approbations, activité et profil, chacun avec son contrat public.
+- UP-06, la suite : activité personnelle, MFA et préférences du profil, chacun avec son contrat public.
