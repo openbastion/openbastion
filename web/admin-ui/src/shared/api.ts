@@ -340,3 +340,8 @@ export interface ServedPrivilegedActivityReport {
   archived_events: number;
   served_event_id: string;
 }
+
+// GET /me/accounts (ADR-0161): the accounts the caller may open a session on, as the
+// Authorization Service decides — never a target address or a login name.
+export interface UsableAccount { id: string; name: string; protocol: string; approvalRequired: boolean }
+export interface UsableAccounts { accounts: UsableAccount[]; truncated: boolean }

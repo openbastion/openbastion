@@ -10,11 +10,15 @@ import { SessionRequest } from "./SessionRequest";
 
 const created = { id: "sess_1", status: "pending_approval", protocol: "ssh", requestedBy: "alice", privilegedAccountId: "acc_1", justification: "patch", breakGlass: false, expiresAt: "2030-01-01T00:00:00Z" };
 
-// An API whose POST /sessions answers only when the test says so.
-function heldApi() {
+// An API whose POST /sessions answers only when the test says so. The caller's catalogue
+// (GET /me/accounts, ADR-0161) answers at once: unavailable unless the test gives one.
+function heldApi(catalogue?: unknown) {
   const posts: unknown[] = [];
   let answer: (r: Response) => void = () => {};
-  const api = new Api(async (_input, init) => {
+  const api = new Api(async (input, init) => {
+    if ((init?.method ?? "GET") === "GET" && input === "/me/accounts") {
+      return catalogue === undefined ? new Response("unavailable", { status: 503 }) : new Response(JSON.stringify(catalogue), { status: 200 });
+    }
     posts.push(init?.body ? JSON.parse(String(init.body)) : undefined);
     return new Promise<Response>((resolve) => { answer = resolve; });
   });
@@ -106,5 +110,53 @@ describe("SessionRequest", () => {
     expect(screen.getByText("La création ne vaut ni approbation ni ouverture de session.")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Annuler" }));
     expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+
+  describe("the caller's catalogue (ADR-0161)", () => {
+    const catalogue = { accounts: [
+      { id: "acc_db", name: "db", protocol: "ssh", approvalRequired: false },
+      { id: "acc_win", name: "windows", protocol: "rdp", approvalRequired: true },
+    ], truncated: false };
+
+    it("offers the accounts the caller may open a session on, and takes the protocol from the chosen one", async () => {
+      const held = heldApi(catalogue);
+      const { form } = renderForm(held.api);
+      const account = await screen.findByRole("combobox", { name: "Compte" }) as HTMLSelectElement;
+      expect(Array.from(account.options).map((o) => o.value)).toEqual(["", "acc_db", "acc_win"]);
+      expect(screen.getByText(/windows \(acc_win\) — RDP — approbation requise/)).toBeTruthy();
+      fireEvent.change(account, { target: { value: "acc_win" } });
+      const protocol = screen.getByLabelText("Protocole du compte") as HTMLSelectElement;
+      expect(protocol.value).toBe("rdp");
+      expect(protocol.disabled).toBe(true);
+      fireEvent.change(screen.getByLabelText("Justification"), { target: { value: "patch" } });
+      fireEvent.submit(form);
+      await waitFor(() => expect(held.posts).toHaveLength(1));
+      expect(held.posts[0]).toMatchObject({ targetAccountId: "acc_win", protocol: "rdp" });
+    });
+
+    it("lets the identifier be typed when asked, and when the catalogue is empty, truncated or unavailable", async () => {
+      const held = heldApi(catalogue);
+      renderForm(held.api);
+      fireEvent.click(await screen.findByRole("button", { name: "Saisir un identifiant" }));
+      expect(screen.getByRole("textbox", { name: "Compte" })).toBeTruthy();
+    });
+
+    it.each([
+      [{ accounts: [], truncated: false }, /Aucun compte ne vous est ouvert/],
+      [undefined, /La liste de vos comptes est indisponible/],
+      [{ accounts: [{ id: "acc_db", targetHost: 1 }], truncated: false }, /La liste de vos comptes est indisponible/],
+    ])("falls back to typing the identifier, and says why: %j", async (given, why) => {
+      const held = heldApi(given);
+      renderForm(held.api);
+      expect(await screen.findByText(why)).toBeTruthy();
+      expect(screen.getByRole("textbox", { name: "Compte" })).toBeTruthy();
+    });
+
+    it("says when the catalogue was truncated, and still offers what it holds", async () => {
+      const held = heldApi({ ...catalogue, truncated: true });
+      renderForm(held.api);
+      expect(await screen.findByText(/Seuls les 500 premiers comptes/)).toBeTruthy();
+      expect(screen.getByRole("combobox", { name: "Compte" })).toBeTruthy();
+    });
   });
 });
