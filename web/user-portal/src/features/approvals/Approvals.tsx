@@ -1,0 +1,136 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Alert, Badge, Button } from "@openbastion/ui";
+import { ApiError, type Api } from "../../shared/api";
+import { text } from "../../shared/text";
+import { validSession, type MySession } from "../sessions/sessions";
+import { loadApprovals } from "./approvals";
+
+// The portal's approvals (ADR-0075, UP-06): the requests the caller can decide, and a decision on
+// each after a confirmation that names the request and says what follows. One request per click,
+// never replayed on its own; an answer that does not say what happened reads the list again
+// (ADR-0075 § 5 and § 6). The page is offered to everyone: who may decide is the server's answer —
+// an empty list — not a role read in the token.
+
+type Decision = "approve" | "reject";
+type Notice = { tone: "success" | "info" | "warning" | "danger"; message: string };
+type List = { phase: "loading" } | { phase: "ready"; requests: MySession[]; truncated: boolean } | { phase: "expired" } | { phase: "unavailable" };
+
+const when = new Intl.DateTimeFormat("fr-FR", { dateStyle: "short", timeStyle: "short" });
+
+function decisionProblem(err: unknown): Notice {
+  const t = text.approvals.errors;
+  if (!(err instanceof ApiError)) return { tone: "warning", message: t.ambiguous };
+  switch (err.status) {
+    case 401: return { tone: "warning", message: text.catalogue.expired };
+    case 403: return { tone: "danger", message: t.forbidden };
+    case 404: return { tone: "warning", message: t.gone };
+    case 409: return { tone: "warning", message: t.alreadyDecided };
+    case 429: return { tone: "warning", message: text.sessions.errors.tooMany(err.retryAfter) };
+    case 503: return { tone: "danger", message: t.unavailable };
+    default: return { tone: "warning", message: t.ambiguous };
+  }
+}
+
+export function Approvals({ api, me, onSignOut }: { api: Api; me: string; onSignOut: () => void }) {
+  const [list, setList] = useState<List>({ phase: "loading" });
+  const [confirming, setConfirming] = useState<{ id: string; decision: Decision } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const inFlight = useRef<AbortController | null>(null);
+  const lock = useRef(false);
+
+  const load = useCallback(() => {
+    inFlight.current?.abort();
+    const ctl = new AbortController();
+    inFlight.current = ctl;
+    setList({ phase: "loading" });
+    loadApprovals(api, me, ctl.signal)
+      .then((page) => { if (!ctl.signal.aborted) setList(page ? { phase: "ready", ...page } : { phase: "unavailable" }); })
+      .catch((err) => { if (!ctl.signal.aborted) setList(err instanceof ApiError && err.status === 401 ? { phase: "expired" } : { phase: "unavailable" }); });
+  }, [api, me]);
+
+  useEffect(() => {
+    load();
+    return () => inFlight.current?.abort();
+  }, [load]);
+
+  async function decide(s: MySession, decision: Decision) {
+    if (lock.current) return;
+    lock.current = true;
+    setBusy(true);
+    setNotice(null);
+    try {
+      const decided = validSession(await api.request<unknown>("POST", `/sessions/${encodeURIComponent(s.id)}/${decision}`));
+      const expected = decision === "approve" ? "active" : "denied";
+      setConfirming(null);
+      if (decided && decided.id === s.id && decided.status === expected) {
+        setNotice({ tone: "success", message: decision === "approve" ? text.approvals.approved(s.id) : text.approvals.rejected(s.id) });
+        setList((l) => (l.phase === "ready" ? { ...l, requests: l.requests.filter((x) => x.id !== s.id) } : l));
+      } else {
+        setNotice({ tone: "warning", message: text.approvals.errors.ambiguous });
+        load();
+      }
+    } catch (err) {
+      setConfirming(null);
+      setNotice(decisionProblem(err));
+      // The list says what is still to decide: after a 409 or a 404, or an answer that does not
+      // say whether the decision was taken. Never the decision itself, sent again.
+      if (!(err instanceof ApiError) || [404, 409].includes(err.status) || (err.status >= 500 && err.status !== 503)) load();
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="ob-surface portal-resources" aria-labelledby="portal-approvals-title" aria-busy={list.phase === "loading"}>
+      <div className="portal-section-head">
+        <h1 id="portal-approvals-title">{text.approvals.title}</h1>
+        <Button type="button" variant="secondary" disabled={list.phase === "loading" || busy} onClick={load}>{text.resources.reload}</Button>
+      </div>
+      <p className="ob-muted">{text.approvals.intro}</p>
+      {notice ? <Alert tone={notice.tone}>{notice.message}</Alert> : null}
+      {list.phase === "loading" ? <p role="status">{text.approvals.loading}</p> : null}
+      {list.phase === "expired" ? (
+        <Alert tone="warning">{text.catalogue.expired}{" "}<Button type="button" variant="ghost" onClick={onSignOut}>{text.catalogue.signInAgain}</Button></Alert>
+      ) : null}
+      {list.phase === "unavailable" ? <Alert tone="danger">{text.approvals.errors.listUnavailable}</Alert> : null}
+      {list.phase === "ready" && list.truncated ? <Alert tone="warning">{text.approvals.truncated}</Alert> : null}
+      {list.phase === "ready" && list.requests.length === 0 ? <p role="status">{text.approvals.empty}</p> : null}
+      {list.phase === "ready" && list.requests.length > 0 ? (
+        <ol className="portal-request-list" aria-label={text.approvals.listLabel}>
+          {list.requests.map((s) => (
+            <li key={s.id} className="portal-request" aria-labelledby={`approval-${s.id}`}>
+              <h2 id={`approval-${s.id}`} className="portal-request-title">
+                {text.approvals.requestOn(s.privilegedAccountId)}{" "}
+                {s.breakGlass ? <Badge tone="warning">{text.sessions.breakGlass}</Badge> : <Badge tone="info">{text.approvals.ordinary}</Badge>}
+              </h2>
+              <dl className="portal-identity">
+                <dt>{text.approvals.requester}</dt><dd><code>{s.requestedBy}</code></dd>
+                <dt>{text.resources.protocol}</dt><dd>{s.protocol}</dd>
+                <dt>{text.sessions.justification}</dt><dd>{s.justification || "—"}</dd>
+                {s.ticket ? <><dt>{text.requests.reference}</dt><dd><code>{s.ticket}</code></dd></> : null}
+                <dt>{text.approvals.deadline}</dt><dd><time dateTime={s.expiresAt}>{when.format(new Date(s.expiresAt))}</time></dd>
+                <dt>{text.sessions.sessionId}</dt><dd><code>{s.id}</code></dd>
+              </dl>
+              {confirming?.id === s.id ? (
+                <div role="group" aria-label={text.approvals.confirmLabel(s.id)} className="portal-confirm">
+                  <p>{confirming.decision === "approve" ? text.approvals.confirmApprove(s.privilegedAccountId) : text.approvals.confirmReject(s.privilegedAccountId)}</p>
+                  <Button type="button" variant={confirming.decision === "approve" ? "primary" : "danger"} disabled={busy} onClick={() => void decide(s, confirming.decision)}>
+                    {busy ? text.approvals.deciding : confirming.decision === "approve" ? text.approvals.confirmApproveButton : text.approvals.confirmRejectButton}
+                  </Button>
+                  <Button type="button" variant="ghost" disabled={busy} onClick={() => setConfirming(null)}>{text.sessions.cancel}</Button>
+                </div>
+              ) : (
+                <div className="portal-actions">
+                  <Button type="button" variant="primary" disabled={busy} aria-label={text.approvals.approveLabel(s.id)} onClick={() => { setConfirming({ id: s.id, decision: "approve" }); setNotice(null); }}>{text.approvals.approve}</Button>
+                  <Button type="button" variant="ghost" disabled={busy} aria-label={text.approvals.rejectLabel(s.id)} onClick={() => { setConfirming({ id: s.id, decision: "reject" }); setNotice(null); }}>{text.approvals.reject}</Button>
+                </div>
+              )}
+            </li>
+          ))}
+        </ol>
+      ) : null}
+    </section>
+  );
+}

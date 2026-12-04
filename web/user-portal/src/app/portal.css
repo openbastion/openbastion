@@ -26,3 +26,4 @@
 .portal-request p { margin: var(--ob-space-1, 0.25rem) 0; overflow-wrap: anywhere; }
 .portal-timeline { margin: var(--ob-space-2, 0.5rem) 0 0; padding-left: var(--ob-space-6, 1.5rem); }
 .portal-timeline [aria-current="step"] { font-weight: 600; }
+.portal-request-title { margin: 0; font-size: 1.05rem; }
