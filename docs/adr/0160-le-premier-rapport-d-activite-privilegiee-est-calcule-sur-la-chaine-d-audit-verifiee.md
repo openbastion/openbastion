@@ -1,6 +1,6 @@
 # ADR-0160 — Le premier rapport d'activité privilégiée est calculé sur la chaîne d'audit vérifiée
 
-**Statut** `Accepté` · 3 décembre 2026 · proposé le 3 décembre 2026 (#358), accepté par le propriétaire du projet le 3 décembre 2026 (« Accepté »).
+**Statut** `Accepté` · 3 décembre 2026 · proposé le 3 décembre 2026 (#358), accepté par le propriétaire du projet le 3 décembre 2026 (« Accepté »). Mis en œuvre le 4 décembre 2026, incréments 2 à 5 (#360 à #364).
 
 **Contexte**
 
@@ -84,7 +84,7 @@
 2 bis. Session Broker : écrire `protocol` dans les détails de `session.create` et `session.connect`. *(Ajouté à l'incrément 2 : aucun événement de session ne le portait, tout comptait sous `unknown`. Livré le 4 décembre 2026, étendu à `session.terminate` et `session.expire`.)*
 3. Gateway et Authorization : route publique, permission, `actor_id` tiré du jeton, politique du seed. *(Livré le 4 décembre 2026, avec le plafond de rapports simultanés.)*
 4. Admin UI : l'onglet « Rapports » appelle la route, affiche la couverture et l'empreinte, et retire la mention simulée pour ce seul rapport. *(Livré le 4 décembre 2026.)*
-5. Bout en bout sur processus réels : des sessions SSH réelles produisent les compteurs attendus. Une chaîne altérée donne `503`. Une archive retirée donne `503`.
+5. Bout en bout sur processus réels : des sessions SSH réelles produisent les compteurs attendus. Une chaîne altérée donne `503`. Une archive retirée donne `503`. *(Livré le 4 décembre 2026.)*
 
 **Incrément 2 — livré le 3 décembre 2026 (Audit Service)**
 
@@ -212,6 +212,28 @@
   - bouton d'en-tête non conditionné ;
   - message `429` retiré.
 - **Non fait** : un export CSV ou PDF (incrément ultérieur, § 3), et la vérification de l'empreinte dans le navigateur, que la page ne peut pas faire sans relire la chaîne.
+
+**Incrément 5 — livré le 4 décembre 2026 (bout en bout)**
+
+- **Neuf processus réels sous mTLS** (`TestMTLS_TheWholeProductOverMutualTLS…`) :
+  - une vraie session SSH passe par la Gateway, le Broker et le proxy. Le relevé de la période compte exactement `[{ssh 1 1 0 0}]` : la session est créée et connectée, et rien n'est sous `unknown`, ce qui prouve l'incrément 2 bis de bout en bout ;
+  - le break-glass refusé n'est compté que dans `by_action`, en échec. L'alerte acquittée est comptée une fois ;
+  - l'empreinte est recalculée dans le test : SHA-256 des octets de `report` tels que servis. La même période, relue plus tard, redonne la même empreinte ;
+  - la réponse ne contient ni l'identifiant de l'opérateur, ni celui du lecteur, ni le compte, ni la cible, ni la session ;
+  - la ressource sans l'action, l'action sans la ressource, et aucune des deux : `403`. Un `actor_id` dans la requête : `400`. Une fin de période dans une heure : `400` ;
+  - devant l'Audit Service : le Command Recorder est refusé (`403`) ; `admin-cli` qui nomme un lecteur reçoit `400` ; la Gateway sans lecteur reçoit `400` ; `admin-cli` seul, `200` ;
+  - les lectures de l'auditeur et de `admin-cli` sont toutes deux comptées dans la période suivante.
+- **PostgreSQL réel, archives** (`TestPostgresFlow_OldMonthsAreArchived…`) :
+  - après archivage de janvier et février 2025, le relevé de ces deux mois compte les 5 événements, tous archivés, avec la couverture `verified_archives_and_retained_chain`. Le `session.connect` sans protocole est compté sous `unknown`, et les injections sont comptées ;
+  - sans l'archive de janvier : `503`, sans rapport. Un événement retenu altéré : `503`, sans rapport ;
+  - une fois tout restauré, la même empreinte qu'avant les refus.
+- **Contre-épreuves de bout en bout** : 6 mutations du code de production, 6 tuées par ces deux tests :
+  - vérification préalable retirée ;
+  - lecture non inscrite dans la chaîne ;
+  - Command Recorder admis sur la route ;
+  - permission ignorée par la Gateway ;
+  - protocole retiré des événements du Broker ;
+  - contrôle de `to` retiré.
 
 **Validation exigée**
 

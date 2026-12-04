@@ -17,6 +17,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -180,6 +181,75 @@ func TestPostgresFlow_OldMonthsAreArchivedOutOfTheDatabase_AndArchivedInjections
 			t.Fatalf("verify-chain after process restart: %d %s", code, text)
 		}
 		assertArchivedInjections(t, reconcile(t))
+	})
+
+	t.Run("the privileged-activity report counts the archived months, and none is served from a removed archive or a tampered chain (ADR-0160)", func(t *testing.T) {
+		post := func(t *testing.T) (int, []byte) {
+			t.Helper()
+			body := strings.NewReader(`{"from":"2025-01-01T00:00:00Z","to":"2025-03-01T00:00:00Z","actor_id":"auditor-e2e"}`)
+			resp, err := http.Post(audit.baseURL+"/audit/v1/reports/privileged-activity", "application/json", body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+			return resp.StatusCode, raw
+		}
+		status, raw := post(t)
+		if status != http.StatusOK {
+			t.Fatalf("report on the archived months: %d %s", status, raw)
+		}
+		served := decodeActivityReport(t, raw)
+		if sum := sha256.Sum256(served.Report); hex.EncodeToString(sum[:]) != served.ReportDigest {
+			t.Fatalf("report_digest is not the SHA-256 of the report served")
+		}
+		var r activityReportBody
+		if err := json.Unmarshal(served.Report, &r); err != nil {
+			t.Fatal(err)
+		}
+		// The five events of January and February 2025, every one now only in an archive. The
+		// session.connect written without a protocol counts under "unknown", never under a guess.
+		if r.EventsInPeriod != 5 || served.Coverage != "verified_archives_and_retained_chain" || served.ArchivedEvents < 5 {
+			t.Fatalf("events %d, coverage %q, archived %d: want the 5 archived events", r.EventsInPeriod, served.Coverage, served.ArchivedEvents)
+		}
+		if fmt.Sprint(r.Sessions) != "[{unknown 0 1 0 0}]" || r.action("session.secret_injected") != [2]int{2, 0} {
+			t.Fatalf("sessions %v, injections %v", r.Sessions, r.action("session.secret_injected"))
+		}
+		if strings.Contains(string(raw), "acc_archived") || strings.Contains(string(raw), "sess_archived") || strings.Contains(string(raw), "user_a") {
+			t.Fatalf("the report names an account, a session or an actor: %s", raw)
+		}
+
+		// An archive taken away: no report, not a partial one.
+		jan := filepath.Join(archives, "audit-2025-01.jsonl")
+		if err := os.Rename(jan, jan+".away"); err != nil {
+			t.Fatal(err)
+		}
+		status, raw = post(t)
+		if err := os.Rename(jan+".away", jan); err != nil {
+			t.Fatal(err)
+		}
+		if status != http.StatusServiceUnavailable || strings.Contains(string(raw), "report_digest") {
+			t.Fatalf("January's archive removed: %d %s, want 503 and no report", status, raw)
+		}
+
+		// A retained event changed: no report either.
+		var seq int64
+		var resourceID string
+		if err := db.QueryRow(`SELECT seq, resource_id FROM audit_events ORDER BY seq LIMIT 1`).Scan(&seq, &resourceID); err != nil {
+			t.Fatal(err)
+		}
+		run(t, `UPDATE audit_events SET resource_id = 'tampered' WHERE seq = $1`, seq)
+		status, raw = post(t)
+		run(t, `UPDATE audit_events SET resource_id = $1 WHERE seq = $2`, resourceID, seq)
+		if status != http.StatusServiceUnavailable || strings.Contains(string(raw), "report_digest") {
+			t.Fatalf("a retained event tampered: %d %s, want 503 and no report", status, raw)
+		}
+
+		// Restored: the same period gives the same digest, after archiving and after the refusals.
+		status, raw = post(t)
+		if status != http.StatusOK || decodeActivityReport(t, raw).ReportDigest != served.ReportDigest {
+			t.Fatalf("restored: %d %s, want the same digest %s", status, raw, served.ReportDigest)
+		}
 	})
 
 	t.Run("the start of the chain cut past the checkpoint is found", func(t *testing.T) {
