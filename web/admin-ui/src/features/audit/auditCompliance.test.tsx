@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { AuditCompliance } from "./AuditCompliance";
 import { SignedInContext } from "../../shared/session";
+import { CapabilitiesContext, capabilitiesFrom } from "../../shared/capabilities";
 import { fakeApi, fakeToken } from "../../test-helpers";
 
 function renderAudit(routes: Parameters<typeof fakeApi>[0]) {
@@ -13,6 +14,26 @@ function renderAudit(routes: Parameters<typeof fakeApi>[0]) {
 }
 
 describe("Audit & conformité", () => {
+  it("opens the privileged-activity report from the header for those its policy grants, greys it for the others (ADR-0160)", async () => {
+    for (const granted of [true, false]) {
+      const { api } = fakeApi({ "GET /vault/accounts": { body: { page: 1, pageSize: 100, totalItems: 0, items: [] } } });
+      const { unmount } = render(
+        <SignedInContext.Provider value={{ api, who: null, signOut: () => {} }}>
+          <CapabilitiesContext.Provider value={capabilitiesFrom("ready", { "audit.activityReport": granted })}><AuditCompliance /></CapabilitiesContext.Provider>
+        </SignedInContext.Provider>,
+      );
+      const open = screen.getByRole("button", { name: "Générer un rapport" }) as HTMLButtonElement;
+      expect(open.disabled).toBe(!granted);
+      if (granted) {
+        fireEvent.click(open);
+        expect(await screen.findByRole("button", { name: "Générer le relevé" })).toBeTruthy();
+      } else {
+        expect(open.title).toMatch(/audit:activity-report:read/);
+      }
+      unmount();
+    }
+  });
+
   it("leaves every figure the public API cannot produce empty, and says so", async () => {
     renderAudit({ "GET /vault/accounts": { body: { page: 1, pageSize: 100, totalItems: 0, items: [] } } });
     expect((await screen.findByRole("group", { name: "Indicateurs d’audit et de conformité" })).className).toContain("reference-metrics");

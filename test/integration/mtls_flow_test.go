@@ -313,8 +313,8 @@ func TestMTLS_TheWholeProductOverMutualTLS_AndItsAttackers_AcrossNineRealProcess
 			want  map[string]bool
 		}{
 			{"the platform and vault admin", adminToken, map[string]bool{"accounts.list": true, "accounts.rotate": true, "accounts.onboard": true, "policies.create": true, "sessions.create": false, "recordings.read": false}},
-			{"the operator, on one account", operatorToken, map[string]bool{"accounts.list": false, "accounts.rotate": false, "policies.create": false, "sessions.create": true, "recordings.read": false, "sessions.approve": false}},
-			{"the auditor", auditorToken, map[string]bool{"accounts.list": false, "policies.create": false, "sessions.create": false, "recordings.read": true}},
+			{"the operator, on one account", operatorToken, map[string]bool{"accounts.list": false, "accounts.rotate": false, "policies.create": false, "sessions.create": true, "recordings.read": false, "sessions.approve": false, "audit.activityReport": false}},
+			{"the auditor", auditorToken, map[string]bool{"accounts.list": false, "policies.create": false, "sessions.create": false, "recordings.read": true, "audit.activityReport": true}},
 		} {
 			got := capabilities(who.token)
 			for name, want := range who.want {

@@ -8,6 +8,8 @@ import { ReferencePager } from "../../shared/ui/ReferencePager";
 import { useRoutedView } from "../../shared/useRoutedView";
 import { useAppTranslation } from "../../shared/i18n";
 import { SimulatedAuditEvents } from "../mockup/SimulatedAuditEvents";
+import { useCapabilities } from "../../shared/capabilities";
+import { ActivityReport } from "./ActivityReport";
 import { Button, Input, Label, Select, Tabs, TabsContent, TabsList, TabsTrigger } from "@openbastion/ui";
 import { ChevronDown, Download, Search } from "@openbastion/icons";
 import { countByKind, findingsFor } from "./posture";
@@ -38,6 +40,7 @@ export function AuditCompliance({
   const [view, setView] = useRoutedView<View>("journal", routedView, onViewChange);
   const { t } = useAppTranslation();
   const { api } = useSignedIn();
+  const { can } = useCapabilities();
   const [data, setData] = useState<Page<Account>>();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<unknown>();
@@ -61,7 +64,15 @@ export function AuditCompliance({
       title={t("auditCompliance.title")}
       subtitle={t("auditCompliance.subtitle")}
       actions={
-        <Button type="button" variant="primary" disabled title={t("auditCompliance.report.unavailable")}>
+        // The privileged-activity report is the one report the API produces (ADR-0160): the
+        // button opens its tab, for those whose policies grant it.
+        <Button
+          type="button"
+          variant="primary"
+          disabled={!can("audit.activityReport")}
+          title={can("audit.activityReport") ? undefined : t("auditCompliance.report.unavailable")}
+          onClick={() => setView("reports")}
+        >
           <Download size={16} aria-hidden="true" />
           {t("auditCompliance.report.label")}
         </Button>
@@ -209,10 +220,7 @@ export function AuditCompliance({
         </TabsContent>
 
         <TabsContent value="reports">
-          <section className="ob-surface reference-panel reference-unavailable" aria-label={t("auditCompliance.tabs.reports")}>
-            <h3>{t("auditCompliance.reports.title")}</h3>
-            <p>{t("auditCompliance.reports.body")}</p>
-          </section>
+          <ActivityReport />
         </TabsContent>
 
         <TabsContent value="evidence">

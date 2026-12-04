@@ -59,6 +59,8 @@ var capabilityCatalogue = []struct {
 	{"recordings.read", []capabilityCheck{{"recording:session:", "recording:session:read", true}}},
 	// Gateway (handleSecretInjectionReconciliation).
 	{"audit.secretInjections", []capabilityCheck{{secretInjectionAuditResource, secretInjectionAuditAction, false}}},
+	// Gateway (handlePrivilegedActivityReport, ADR-0160).
+	{"audit.activityReport", []capabilityCheck{{activityReportResource, activityReportAction, false}}},
 }
 
 type capabilityQueryJSON struct {

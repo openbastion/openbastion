@@ -311,3 +311,32 @@ export interface SecretInjectionReconciliation {
   has_more: boolean;
   next_before?: string;
 }
+
+// GET /reports/privileged-activity (ADR-0160): aggregates of a closed period, counted on the
+// verified audit history. No actor, account or target is in it.
+export interface ActivityDecisionCounts { requested: number; approved: number; rejected: number }
+export interface ActivitySeverityCounts { info: number; low: number; medium: number; high: number; critical: number; unknown: number }
+export interface PrivilegedActivityReport {
+  version: 1;
+  from: string;
+  to: string;
+  events_in_period: number;
+  first_event_id?: string;
+  last_event_id?: string;
+  last_event_hash?: string;
+  by_action: { action: string; succeeded: number; failed: number }[];
+  sessions: { protocol: string; created: number; connected: number; terminated: number; expired: number }[];
+  approvals: ActivityDecisionCounts;
+  break_glass: ActivityDecisionCounts;
+  secret_injections: { completed: number; failed: number; outcome_unknown: number };
+  alerts: { detected: ActivitySeverityCounts; acknowledged: ActivitySeverityCounts };
+}
+export interface ServedPrivilegedActivityReport {
+  report: PrivilegedActivityReport;
+  report_digest: string;
+  as_of: string;
+  coverage: "retained_audit_chain" | "verified_archives_and_retained_chain";
+  scanned_events: number;
+  archived_events: number;
+  served_event_id: string;
+}

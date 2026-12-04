@@ -83,7 +83,7 @@
 2. Audit Service : calcul, bornes, empreinte, route interne. Tests unitaires et PostgreSQL réel, mesures de durée sur 100 000 et 1 000 000 d'événements.
 2 bis. Session Broker : écrire `protocol` dans les détails de `session.create` et `session.connect`. *(Ajouté à l'incrément 2 : aucun événement de session ne le portait, tout comptait sous `unknown`. Livré le 4 décembre 2026, étendu à `session.terminate` et `session.expire`.)*
 3. Gateway et Authorization : route publique, permission, `actor_id` tiré du jeton, politique du seed. *(Livré le 4 décembre 2026, avec le plafond de rapports simultanés.)*
-4. Admin UI : l'onglet « Rapports » appelle la route, affiche la couverture et l'empreinte, et retire la mention simulée pour ce seul rapport.
+4. Admin UI : l'onglet « Rapports » appelle la route, affiche la couverture et l'empreinte, et retire la mention simulée pour ce seul rapport. *(Livré le 4 décembre 2026.)*
 5. Bout en bout sur processus réels : des sessions SSH réelles produisent les compteurs attendus. Une chaîne altérée donne `503`. Une archive retirée donne `503`.
 
 **Incrément 2 — livré le 3 décembre 2026 (Audit Service)**
@@ -171,6 +171,47 @@
 - **Contre-épreuves** : 15 mutations, 15 tuées.
   - Gateway : acteur pris de la requête, autorisation ignorée, paramètres en trop admis, paramètre en double admis, question d'autorisation par préfixe, `no-store` non vérifié, borne de taille retirée, diagnostic relayé, `Retry-After` non borné, période non normalisée.
   - Audit Service : plafond retiré, place non rendue, place gardée par un refus, `Retry-After` absent, refus en `503`.
+
+**Incrément 4 — livré le 4 décembre 2026 (Admin UI)**
+
+- **Écran « Audit & conformité », onglet « Rapports »** : le relevé d'activité privilégiée (`web/admin-ui/src/features/audit/ActivityReport.tsx`).
+  - L'utilisateur choisit deux jours, tous deux inclus, en UTC. La page demande `[du 00:00Z, lendemain du au 00:00Z)`.
+  - Si cette fin est dans le futur, la période s'arrête 5 s avant l'horloge du navigateur, à la seconde : c'est l'horloge du serveur qui décide si la période est close.
+  - Une période inversée, vide ou de plus de 92 jours est refusée sans appel au serveur. Une date future n'est pas soumise (le champ a pour `max` aujourd'hui).
+- **Affichage** :
+  - la période effective, le nombre d'événements, la couverture (chaîne retenue, ou archives vérifiées et chaîne), les événements vérifiés et archivés, l'heure du calcul, l'empreinte et le dernier événement compté ;
+  - une période vide est dite comme un constat sur la chaîne vérifiée ;
+  - les sessions par protocole, `unknown` étant nommé comme « événement sans protocole » ;
+  - les approbations et le break-glass, les injections, les alertes par sévérité, et toutes les actions.
+- **Ce que la page n'affiche pas** :
+  - une réponse qui n'a pas la forme d'un rapport de version 1 : empreinte non hexadécimale, couverture inconnue, compteur négatif, archives plus nombreuses que les événements vérifiés, champ manquant ;
+  - le texte du serveur : chaque refus (`400`, `403`, `422`, `429`, `503`) a son message fixe.
+- **Capacité d'interface `audit.activityReport`** (ADR-0131), la même question que la route (ressource exacte `audit:activity-report:all`, action `audit:activity-report:read`).
+  - Sans elle, l'onglet dit quelle permission manque, et le bouton d'en-tête « Générer un rapport » reste grisé avec cette raison.
+  - Avec elle, le bouton ouvre l'onglet. C'est la mention « aucune route publique ne génère de rapport » qui disparaît.
+  - Le journal et les autres onglets restent tels quels.
+- **Sandbox** : le relais Vite relaie `/reports` vers la Gateway.
+- **Tests** :
+  - relevé affiché tel que compté, période demandée exacte, sans corps ;
+  - période vide ;
+  - six réponses malformées refusées ;
+  - un message fixe par refus, sans texte du serveur ;
+  - période trop longue ou inversée refusée sans appel ;
+  - onglet absent sans la capacité ;
+  - bouton d'en-tête grisé ou ouvrant l'onglet ;
+  - `periodOf` aux bornes ;
+  - côté Gateway et sur processus réels sous mTLS, la capacité est vraie pour l'auditeur et fausse pour l'opérateur.
+- **Contre-épreuves** : 9 mutations, 9 tuées :
+  - validation de la réponse retirée ;
+  - marge d'horloge retirée ;
+  - borne de 92 jours retirée ;
+  - onglet non conditionné ;
+  - texte du serveur relayé ;
+  - borne archives ≤ vérifiés retirée ;
+  - période inversée admise ;
+  - bouton d'en-tête non conditionné ;
+  - message `429` retiré.
+- **Non fait** : un export CSV ou PDF (incrément ultérieur, § 3), et la vérification de l'empreinte dans le navigateur, que la page ne peut pas faire sans relire la chaîne.
 
 **Validation exigée**
 

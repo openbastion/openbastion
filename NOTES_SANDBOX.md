@@ -5785,3 +5785,19 @@ Validation de l'incrément 65 :
   - parcours mTLS sur neuf processus réels : PASS ;
   - tests de contrats : PASS.
 - **Limite non traitée** : le relais Vite du sandbox (`apiPaths`) ne relaie pas `/reports`. L'Admin UI de l'incrément 4 devra l'ajouter.
+
+## 2026-12-04 — ADR-0160 : incrément 4 (Admin UI)
+
+- **Fait** : l'onglet « Rapports » d'Audit & conformité affiche le relevé d'activité privilégiée, sa couverture et son empreinte.
+  - La capacité d'interface `audit.activityReport` est ajoutée (Gateway, UI, `openapi.yaml`).
+  - Le bouton d'en-tête « Générer un rapport » ouvre l'onglet pour qui a la permission.
+  - Le relais Vite du sandbox relaie `/reports`.
+- **Décisions renversables** :
+  - la période est saisie en jours UTC inclus, par défaut les 30 derniers jours ;
+  - une fin dans le futur est ramenée 5 s avant l'horloge du navigateur ;
+  - l'onglet sans permission dit laquelle manque, au lieu de disparaître : c'est un onglet d'un écran partagé, pas une page à part.
+- **Validation locale** :
+  - Vitest 385/385, build OK ;
+  - Gateway : tests de capacités PASS ;
+  - mTLS sur processus réels : PASS ;
+  - 9 mutations UI, 9 tuées.
