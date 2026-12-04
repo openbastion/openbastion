@@ -1,13 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { ScreenView } from "@openbastion/screen";
 import { Alert, Badge, Button, Select, Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow, type BadgeTone } from "@openbastion/ui";
 import { ApiError, type Api } from "../../shared/api";
 import { text } from "../../shared/text";
-import { loadPage, remainingMinutes, sessionStatuses, validSession, validTicket, type MySession, type SessionStatus, type SshTicket } from "./sessions";
+import { isScreenProtocol, loadPage, remainingMinutes, sessionStatuses, validScreenAttach, validSession, validTicket, type MySession, type SessionStatus, type SshTicket } from "./sessions";
 import { TicketPanel } from "./TicketPanel";
 
 // The portal's sessions (ADR-0075, UP-04): the caller's history from GET /me/sessions, and the
-// requester's two actions — connecting an SSH session (a one-time ticket, shown and never kept)
-// and terminating one, after a confirmation that names it. Each click sends one request; a
+// requester's actions — connecting an SSH session (a one-time ticket, shown and never kept),
+// opening the screen of an RDP or VNC session (UP-05, ADR-0162: a one-time attach the Gateway keeps
+// in an HttpOnly cookie, and the shared @openbastion/screen), and terminating one, after a
+// confirmation that names it. Each click sends one request; a
 // mutation whose answer is ambiguous is never replayed on its own (ADR-0075 § 6). The server
 // decides each of them: what the page offers grants nothing.
 
@@ -52,6 +55,9 @@ export function Sessions({ api, requester, accountNames, onSignOut }: {
   const [confirming, setConfirming] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [ticket, setTicket] = useState<{ sessionId: string; ticket: SshTicket } | null>(null);
+  // The screen shown: the session and its attach path. Opening one first takes the previous screen
+  // away, so that a reopened screen is a new one, on a new socket (the attach is single use).
+  const [screen, setScreen] = useState<{ session: MySession; attach: string } | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const inFlight = useRef<AbortController | null>(null);
   const acting = useRef(false);
@@ -106,6 +112,28 @@ export function Sessions({ api, requester, accountNames, onSignOut }: {
     }
   }
 
+  // One click, one POST /connect: the answer must be this session's own attach, or nothing opens.
+  // Reopening after the screen ended is another click, never a replay of its own.
+  async function openScreen(s: MySession) {
+    if (acting.current) return;
+    acting.current = true;
+    setBusy(s.id);
+    setNotice(null);
+    setTicket(null);
+    setScreen(null);
+    try {
+      const a = validScreenAttach(await api.connectScreen<unknown>(s.id), s);
+      if (a) setScreen({ session: s, attach: a.attach });
+      else setNotice({ tone: "danger", message: text.sessions.errors.unexpectedAttach });
+    } catch (err) {
+      setNotice(actionProblem(err, "connect"));
+    } finally {
+      acting.current = false;
+      setBusy(null);
+    }
+  }
+  const closeScreen = useCallback(() => setScreen(null), []);
+
   async function terminate(s: MySession) {
     if (acting.current) return;
     acting.current = true;
@@ -115,6 +143,7 @@ export function Sessions({ api, requester, accountNames, onSignOut }: {
       const ended = validSession(await api.request<unknown>("DELETE", `/sessions/${encodeURIComponent(s.id)}`));
       setConfirming(null);
       if (ticket?.sessionId === s.id) setTicket(null);
+      if (screen?.session.id === s.id) setScreen(null);
       setNotice({ tone: "success", message: text.sessions.terminated(s.id) });
       if (ended && ended.id === s.id && ended.requestedBy === requester) {
         setList((l) => (l.phase === "ready" ? { ...l, sessions: l.sessions.map((x) => (x.id === s.id ? ended : x)) } : l));
@@ -150,6 +179,17 @@ export function Sessions({ api, requester, accountNames, onSignOut }: {
       {notice ? <Alert tone={notice.tone}>{notice.message}</Alert> : null}
       {ticket ? (
         <TicketPanel sessionId={ticket.sessionId} ticket={ticket.ticket} onDone={hideTicket} />
+      ) : null}
+      {screen ? (
+        <section className="portal-screen" aria-labelledby="portal-screen-title">
+          <h2 id="portal-screen-title">{text.sessions.screenTitle(name(screen.session) ?? screen.session.privilegedAccountId)}</h2>
+          <ScreenView
+            attach={screen.attach}
+            text={text.screen}
+            onReconnect={() => void openScreen(screen.session)}
+            onClose={closeScreen}
+          />
+        </section>
       ) : null}
       {list.phase === "loading" ? <p role="status">{text.sessions.loading}</p> : null}
       {list.phase === "expired" ? (
@@ -199,6 +239,7 @@ export function Sessions({ api, requester, accountNames, onSignOut }: {
                     busy={busy}
                     confirming={confirming === s.id}
                     onConnect={() => void connect(s)}
+                    onOpenScreen={() => void openScreen(s)}
                     onAskTerminate={() => { setConfirming(s.id); setNotice(null); }}
                     onCancel={() => setConfirming(null)}
                     onTerminate={() => void terminate(s)}
@@ -219,11 +260,12 @@ export function Sessions({ api, requester, accountNames, onSignOut }: {
   );
 }
 
-function SessionActions({ s, busy, confirming, onConnect, onAskTerminate, onCancel, onTerminate, label }: {
+function SessionActions({ s, busy, confirming, onConnect, onOpenScreen, onAskTerminate, onCancel, onTerminate, label }: {
   s: MySession;
   busy: string | null;
   confirming: boolean;
   onConnect: () => void;
+  onOpenScreen: () => void;
   onAskTerminate: () => void;
   onCancel: () => void;
   onTerminate: () => void;
@@ -246,7 +288,11 @@ function SessionActions({ s, busy, confirming, onConnect, onAskTerminate, onCanc
         <Button type="button" variant="primary" disabled={working} aria-label={text.sessions.connectLabel(label)} onClick={onConnect}>
           {busy === s.id ? text.sessions.connecting : text.sessions.connect}
         </Button>
-      ) : <span className="ob-muted">{text.sessions.screenLater}</span>}
+      ) : isScreenProtocol(s.protocol) ? (
+        <Button type="button" variant="primary" disabled={working} aria-label={text.sessions.openScreenLabel(label)} onClick={onOpenScreen}>
+          {busy === s.id ? text.sessions.openingScreen : text.sessions.openScreen}
+        </Button>
+      ) : null}
       <Button type="button" variant="ghost" disabled={working} aria-label={text.sessions.terminateLabel(label)} onClick={onAskTerminate}>{text.sessions.terminate}</Button>
     </div>
   );

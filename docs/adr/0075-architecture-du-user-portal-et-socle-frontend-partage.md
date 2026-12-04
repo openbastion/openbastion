@@ -274,7 +274,7 @@ Aucun écran ne présente de données, compteurs, disponibilité, scores ou fonc
   - `503` : le portail dit que la session reste ouverte et ne la montre pas terminée ;
   - `409` : la liste est relue.
 - **Une requête par clic** : un verrou posé avant le premier `await`, et aucune mutation rejouée d'elle-même après une réponse ambiguë (§ 6). Les refus sont dits dans les mots du portail, `Retry-After` compris pour `429`.
-- **Écran** (RDP, VNC) : pas de bouton de connexion ; il vient avec UP-05. Les créations de session viennent avec UP-03 (renversable).
+- **Écran** (RDP, VNC) : pas de bouton de connexion ; il vient avec UP-05 (livré le 5 décembre 2026, plus bas). Les créations de session viennent avec UP-03 (renversable).
 - **Tests** : 66 tests Vitest, dont 35 pour UP-04. 24 mutations, 24 tuées. Cinq avaient d'abord survécu, faute de cas qui les distinguent :
   - un protocole autre que SSH ;
   - une adresse lâche ;
@@ -310,6 +310,17 @@ Aucun écran ne présente de données, compteurs, disponibilité, scores ou fonc
 - **Tests** :
   - 125 tests Vitest, dont 28 pour les approbations ; 23 mutations, 23 tuées ;
   - le délai des requêtes asynchrones des tests passe à 5 s, celui d'un test à 20 s : un échec intermittent est apparu sur une machine chargée, sans pouvoir être reproduit sur demande.
+
+### UP-05, écran — livré le 5 décembre 2026 (ADR-0162, incrément 2)
+
+- **« Ouvrir l'écran »** pour une session RDP ou VNC active de « Mes sessions ». Une session dont le protocole n'est ni SSH ni un écran n'a pas de bouton de connexion.
+- **Une requête par clic** : `POST /sessions/{id}/connect`, sans corps (le profil d'écran du compte s'applique, ADR-0132). C'est le seul appel du portail fait avec `credentials: "same-origin"`, pour que le navigateur garde le cookie `HttpOnly` d'attachement ; tous les autres restent en `omit`. La page ne lit jamais ce cookie.
+- **Réponse vérifiée** (`ScreenAttach`) : exactement `protocol`, `attach`, `expiresAt` ; le protocole de la session ; le chemin `/sessions/{id}/screen` de cette session, identifiant décodé une fois. Sinon, rien ne s'ouvre et le portail le dit.
+- **L'écran** est `ScreenView` de `@openbastion/screen`, dans les mots du portail (`text.screen`), avec son propre sens des codes de fin : une cause côté compte renvoie à l'administrateur du compte, et un code inconnu n'est jamais affiché tel quel.
+- **Rien ne se rouvre de soi-même** : « Rouvrir l'écran » est un nouveau clic et un nouveau `connect`. Terminer la session ferme son écran ; ouvrir un écran retire un ticket SSH affiché.
+- **Pas de collage de secret** (ADR-0133), même si le proxy offre sa clé : il exige une clé de sécurité, que le portail ne prend pas en charge.
+- **Tests** : 139 tests Vitest, dont 14 pour l'écran ; 16 mutations, 16 tuées. Deux avaient d'abord survécu (un protocole ni SSH ni écran ; un ticket SSH laissé affiché) ; deux autres étaient équivalentes et ont été retirées, dont la clé React du composant, que la fermeture préalable rendait inutile.
+- **Non vérifié par un navigateur réel** : c'est l'incrément 3 d'ADR-0162.
 
 ## Conséquences
 

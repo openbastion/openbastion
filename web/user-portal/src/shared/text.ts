@@ -1,3 +1,28 @@
+import type { ScreenText } from "@openbastion/screen";
+
+const when = new Intl.DateTimeFormat("fr-FR", { dateStyle: "short", timeStyle: "short" });
+
+// What an END code (ADR-0071 § 12) means for the person at the screen: what happened, and who
+// can act on it. A cause on the account's side is for its administrator, not for the requester.
+const screenEnds: Record<string, string> = {
+  session_ended: "La session est terminée.",
+  session_revoked: "La session a été révoquée.",
+  session_expired: "La session a expiré.",
+  recording_unavailable: "L'enregistrement est indisponible : la session n'a pas été ouverte.",
+  recording_lost: "L'enregistrement a été perdu : la session a été coupée.",
+  input_invalid: "Une saisie a été refusée : la session a été coupée.",
+  target_unreachable: "La cible n'a pas répondu ou a refusé la connexion.",
+  pin_missing: "La cible n'est pas reconnue pour ce compte : aucun secret n'a été envoyé. Signalez-le à l'administrateur du compte.",
+  pin_mismatch: "La cible n'a pas présenté le certificat attendu : aucun secret n'a été envoyé. Signalez-le à l'administrateur du compte.",
+  tls_required: "La cible n'accepte pas de connexion chiffrée. Signalez-le à l'administrateur du compte.",
+  nla_required: "La cible n'accepte pas l'authentification exigée. Signalez-le à l'administrateur du compte.",
+  protocol_version_unsupported: "La version du protocole de la cible n'est pas prise en charge.",
+  codec_unsupported: "La cible utilise un encodage qui n'est pas pris en charge.",
+  ticket_invalid: "Ce rattachement n'est plus valable : rouvrez l'écran.",
+  target_auth_failed: "La cible a refusé les identifiants du compte. Signalez-le à l'administrateur du compte.",
+  kerberos_failed: "L'authentification Kerberos n'a pas abouti. Signalez-le à l'administrateur du compte.",
+};
+
 // The portal's French text (ADR-0075 § 8: labels are the application's own). One place, so that a
 // translation later replaces this module and nothing else.
 export const text = {
@@ -78,7 +103,10 @@ export const text = {
     connect: "Se connecter",
     connecting: "Connexion…",
     connectLabel: (account: string) => `Se connecter à la session sur ${account}`,
-    screenLater: "Écran : depuis l'Admin UI",
+    openScreen: "Ouvrir l'écran",
+    openingScreen: "Ouverture…",
+    openScreenLabel: (account: string) => `Ouvrir l'écran de la session sur ${account}`,
+    screenTitle: (account: string) => `Écran de la session sur ${account}`,
     terminate: "Terminer",
     terminateLabel: (account: string) => `Terminer la session sur ${account}`,
     confirmLabel: (account: string) => `Confirmer la terminaison de la session sur ${account}`,
@@ -98,8 +126,48 @@ export const text = {
       terminateUnavailable: "La session n'a pas été terminée : elle reste ouverte. Réessayez dans un moment.",
       unexpected: "Réponse inattendue du serveur. Rien n'a été fait de votre côté ; relisez la liste avant de réessayer.",
       unexpectedTicket: "Le serveur a répondu sans ticket SSH lisible : aucune connexion n'est proposée.",
+      unexpectedAttach: "Le serveur a répondu sans rattachement d'écran lisible : aucun écran n'est ouvert.",
     },
   },
+  // What the screen says (@openbastion/screen, ADR-0162): the portal's own words. The paste of a
+  // secret (ADR-0133) is not offered here: it needs a security key, which the portal does not take.
+  screen: {
+    close: "Fermer l'écran",
+    ctrlAltDel: "Ctrl+Alt+Suppr",
+    relativePointerEnter: "Souris relative",
+    relativePointerExit: "Quitter la souris relative",
+    reconnect: "Rouvrir l'écran",
+    connecting: "Connexion à la cible…",
+    waitingFirstFrame: "Connecté. En attente de la première image enregistrée…",
+    live: "Session enregistrée.",
+    liveUntil: (until: Date) => `Session enregistrée, jusqu'à ${when.format(until)}.`,
+    liveHint: "Cliquez sur l'écran pour saisir. Souris relative capture le pointeur ; Échap la libère. Le navigateur garde pour lui certains raccourcis (Alt+Tab, touche Windows).",
+    keyboardEscapeHint: "Ctrl+Alt+Maj+Échap rend le clavier à la page.",
+    screenReaderHint: "L'image n'est pas lisible par un lecteur d'écran ; copiez le texte de la cible pour le lire dans le panneau Presse-papiers.",
+    unreadable: "Le flux reçu n'est pas valide : l'écran a été fermé.",
+    closedWithoutEnd: "La connexion à l'écran a été perdue. Rouvrez-le si la session est encore active.",
+    end: (code: string) => screenEnds[code] ?? "La session s'est arrêtée.",
+    roleDescription: "écran distant",
+    canvasAria: "Écran distant de la session",
+    clipboard: {
+      aria: "Presse-papiers",
+      hint: "Presse-papiers : chaque texte est enregistré avec la session et audité avant d'arriver.",
+      pasteToTarget: "Coller vers la cible…",
+      copyFromTarget: "Copier le texte de la cible",
+      pasteLabel: "Texte à coller dans la cible",
+      counter: (count: number, max: number) => `${count} / ${max} caractères. Un mot de passe collé ici sera dans l'enregistrement.`,
+      send: "Envoyer",
+      cancel: "Annuler",
+      noRead: "Le navigateur n'a pas donné le presse-papiers : collez le texte dans le champ.",
+      invalid: (max: number) => `Ce texte ne peut pas être envoyé : ${max} caractères au plus, sans caractère nul.`,
+      sent: "Texte envoyé : il est collé dans la cible une fois enregistré.",
+      copied: "Texte copié dans votre presse-papiers.",
+      writeRefused: "Le navigateur a refusé l'écriture dans le presse-papiers.",
+      historyAria: "Derniers transferts",
+      pastedToTarget: "Collé dans la cible",
+      copiedFromTarget: "Copié depuis la cible",
+    },
+  } satisfies ScreenText,
   requests: {
     title: "Demander un accès",
     intro: "Choisissez un compte de votre catalogue et dites pourquoi. Le serveur décide : selon le compte, l'accès est accordé tout de suite ou attend l'approbation de votre responsable.",

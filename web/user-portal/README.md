@@ -23,7 +23,7 @@ L'espace self-service des opérateurs ([ADR-0075](../../docs/adr/0075-architectu
   - Une session SSH active se connecte par `POST /sessions/{id}/connect`. Le ticket à usage unique est affiché avec la commande `ssh`, et n'est gardé nulle part. Il disparaît à son échéance, quand on le masque ou quand on quitte la page.
   - Terminer (`DELETE /sessions/{id}`) demande une confirmation qui nomme le compte.
   - Aucune action n'est rejouée d'elle-même.
-  - Écran (RDP, VNC) : depuis l'Admin UI, jusqu'à UP-05.
+  - Une session RDP ou VNC active ouvre son écran (UP-05, ADR-0162) : `POST /sessions/{id}/connect`, le seul appel fait avec `credentials: "same-origin"`, pour le cookie `HttpOnly` d'attachement. La réponse doit être l'attachement de cette session, sinon rien ne s'ouvre. L'écran est `ScreenView` de `@openbastion/screen`, dans les mots du portail ; pas de collage de secret (ADR-0133).
 - **Thème** : système par défaut, clair ou sombre au choix. C'est la seule préférence conservée (`localStorage`).
 - **Pas de routeur** : son choix est une décision à part (ADR-0075 § 1). `react-router` n'est installé que parce que `@openbastion/ui` l'exige comme pair.
 - **Servi par la Gateway sous `/portal/`** quand `USER_PORTAL_DIR` désigne le build (chemin absolu, avec `index.html`) : même origine et même politique de sécurité que l'Admin UI (ADR-0075 § 7). Sans la variable, rien n'est servi. L'image Compose construit le portail et le sert à `http://127.0.0.1:8080/portal/`.
@@ -42,5 +42,5 @@ npm run build             # tsc --noEmit, puis vite build dans dist/ — ce que 
 
 ## Lots suivants (ADR-0075 § 9)
 
-- UP-05 : écran RDP et VNC, transferts.
+- UP-05, la suite : transferts de fichiers, et un test de navigateur du portail servi par la Gateway (ADR-0162, incrément 3).
 - UP-06, la suite : activité personnelle, MFA et préférences du profil, chacun avec son contrat public.

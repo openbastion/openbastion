@@ -102,3 +102,28 @@ export async function loadPage(api: Api, requester: string, status: string, befo
 export function remainingMinutes(expiresAt: string, now: number): number {
   return Math.max(0, Math.ceil((Date.parse(expiresAt) - now) / 60_000));
 }
+
+// The answer of POST /sessions/{id}/connect for a screen (ScreenAttach): the session's own protocol,
+// the attach path of that very session, and when it lapses. Anything else opens nothing: the
+// screen opens a socket only on the path checked here (and @openbastion/screen checks it again).
+export interface ScreenAttach { protocol: "rdp" | "vnc"; attach: string; expiresAt: string }
+
+export function validScreenAttach(v: unknown, session: Pick<MySession, "id" | "protocol">): ScreenAttach | null {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+  const a = v as Record<string, unknown>;
+  if (Object.keys(a).sort().join(",") !== "attach,expiresAt,protocol") return null;
+  if ((a.protocol !== "rdp" && a.protocol !== "vnc") || a.protocol !== session.protocol) return null;
+  if (!isDate(a.expiresAt) || !isString(a.attach)) return null;
+  const m = /^\/sessions\/([^/?#]+)\/screen$/.exec(a.attach);
+  if (!m) return null;
+  let id: string;
+  try {
+    id = decodeURIComponent(m[1]);
+  } catch {
+    return null;
+  }
+  if (id !== session.id) return null;
+  return { protocol: a.protocol, attach: a.attach, expiresAt: a.expiresAt };
+}
+
+export const isScreenProtocol = (protocol: string): protocol is "rdp" | "vnc" => protocol === "rdp" || protocol === "vnc";

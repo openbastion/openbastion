@@ -161,8 +161,8 @@ describe("User Portal — UP-04, sessions", () => {
       "POST /sessions/s1/connect": { body: { protocol: "ssh", proxyEndpoint: "localhost:2222", ticket, expiresAt: inAnHour } },
     });
     await waitFor(() => expect(rows()).toHaveLength(2));
-    expect(within(rows()[1]).queryByRole("button", { name: /Se connecter/ })).toBeNull(); // a screen comes with UP-05
-    expect(within(rows()[1]).getByText("Écran : depuis l'Admin UI")).toBeTruthy();
+    expect(within(rows()[1]).queryByRole("button", { name: /Se connecter/ })).toBeNull(); // a screen opens instead (UP-05)
+    expect(within(rows()[1]).getByRole("button", { name: /Ouvrir l'écran/ })).toBeTruthy();
     const connect = within(rows()[0]).getByRole("button", { name: /Se connecter/ });
     // Two clicks in the same tick, before React renders the button disabled: one request.
     act(() => { connect.click(); connect.click(); });

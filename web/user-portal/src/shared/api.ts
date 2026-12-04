@@ -26,7 +26,19 @@ export class Api {
   }
 
   // signal: a read the page no longer needs is cancelled, not left to land (ADR-0075 § 8).
-  async request<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+  request<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+    return this.send<T>(method, path, body, signal, "omit");
+  }
+
+  // POST /sessions/{id}/connect for a screen (ADR-0162): its answer sets the HttpOnly cookie that
+  // attaches the screen, limited to /sessions/{id}/screen (ADR-0071 § 7). A browser ignores
+  // Set-Cookie on a call made with credentials "omit": this one, and only this one, lets it land.
+  // The page never reads that cookie; it is the browser that gives it back to the WebSocket.
+  connectScreen<T>(sessionId: string): Promise<T> {
+    return this.send<T>("POST", `/sessions/${encodeURIComponent(sessionId)}/connect`, undefined, undefined, "same-origin");
+  }
+
+  private async send<T>(method: string, path: string, body: unknown, signal: AbortSignal | undefined, credentials: RequestCredentials): Promise<T> {
     const headers: Record<string, string> = {};
     if (this.token) headers["Authorization"] = `Bearer ${this.token}`;
     if (body !== undefined) headers["Content-Type"] = "application/json";
@@ -34,7 +46,7 @@ export class Api {
       method,
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
-      credentials: "omit",
+      credentials,
       cache: "no-store",
       signal,
     });

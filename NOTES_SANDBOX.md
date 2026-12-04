@@ -5967,3 +5967,10 @@ Validation de l'incrément 65 :
 - **Non vérifié en local** : tests de navigateur d'écran et jobs Windows (CI seulement), pas plus que la prévisualisation Base44.
 - **Écarts** consignés dans l'ADR : tests restés dans l'Admin UI, pas de construction du paquet.
 - **Suite** : incrément 2, « Ouvrir l'écran » dans le portail.
+
+## 2026-12-05 — ADR-0162, incrément 2 : l'écran dans le User Portal (UP-05)
+
+- **Fait** : « Ouvrir l'écran » pour une session RDP ou VNC active de « Mes sessions ». `Api.connectScreen` est le seul appel du portail en `credentials: "same-origin"` (cookie `HttpOnly` d'attachement). `validScreenAttach` exige les trois clés, le protocole de la session, et le chemin `/sessions/{id}/screen` de cette session. L'écran est `ScreenView`, dans les mots du portail. Pas de collage de secret.
+- **Mesuré** : User Portal 139 tests (+14), `tsc` et `vite build` propres ; Admin UI 397 tests inchangés. Mutations : 16 sur 16 tuées, après deux tests ajoutés.
+- **Correction de test** : un test attendait le texte « Connexion à la cible… », affiché dès le rendu, alors que le socket s'ouvre dans un effet juste après ; sous charge, il lisait le socket trop tôt. Les tests attendent maintenant le socket lui-même.
+- **Non vérifié** : l'écran du portail dans un vrai navigateur, contre la Gateway (incrément 3), et la prévisualisation Base44.

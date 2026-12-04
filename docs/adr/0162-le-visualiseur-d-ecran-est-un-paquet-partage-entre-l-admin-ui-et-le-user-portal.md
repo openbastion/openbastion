@@ -1,6 +1,6 @@
 # ADR-0162 — Le visualiseur d'écran est un paquet partagé entre l'Admin UI et le User Portal
 
-**Statut** `Accepté` · 4 décembre 2026 · proposé le 4 décembre 2026 (#384), accepté par le propriétaire du projet le 4 décembre 2026 (« Accepté »). Mise en œuvre : incrément 1 le 4 décembre 2026 (paquet et déplacement) ; incréments 2 et 3 à venir.
+**Statut** `Accepté` · 4 décembre 2026 · proposé le 4 décembre 2026 (#384), accepté par le propriétaire du projet le 4 décembre 2026 (« Accepté »). Mise en œuvre : incrément 1 le 4 décembre 2026 (paquet et déplacement, #385), incrément 2 le 5 décembre 2026 (« Ouvrir l'écran » dans le portail) ; incrément 3 à venir.
 
 **Contexte**
 
@@ -72,3 +72,5 @@
 - **Incrément 1, tests** (décision 5) : les tests du protocole et du composant restent dans l'Admin UI (`web/admin-ui/src/features/screen/screen.test.tsx`), où ils passent par l'enveloppe et donc par le paquet. Le paquet est consommé en source, comme `@openbastion/ui`, et n'a pas d'exécuteur de tests propre. Une contre-épreuve par mutations sur le code déplacé (origine de l'attachement, code de fin, collage de secret, textes, sous-protocole) est tuée par cette suite. Renversable : un exécuteur Vitest dans le paquet, si un troisième consommateur apparaît.
 - **Incrément 1, construction** (décision 5) : `make ui-test` et `make ui-build` n'ont rien à construire pour lui, pour la même raison ; contrairement à `icons`, il n'a pas de `dist/`. Le `Dockerfile` copie le paquet avec les autres.
 - **Incrément 1, dépendances** : `@openbastion/screen` déclare `react` et `@openbastion/ui` en dépendances paires. Les deux applications résolvent `@openbastion/*` depuis leur propre `node_modules` (`tsconfig.json`), comme Radix.
+- **Incrément 2, cookie** : le portail, dont toutes les requêtes partaient en `credentials: "omit"`, reçoit un seul appel en `same-origin`, celui du `connect` d'écran ; sans lui, le navigateur ignorerait le cookie d'attachement. C'est la même règle que dans l'Admin UI.
+- **Incrément 2, mots** : le sens des codes de fin est propre au portail. Une cause côté compte (épinglage, TLS, NLA, Kerberos, identifiants) renvoie à l'administrateur du compte au lieu de nommer le coffre.
