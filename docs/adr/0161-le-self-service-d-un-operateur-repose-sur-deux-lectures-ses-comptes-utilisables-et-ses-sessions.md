@@ -165,6 +165,21 @@
   
   Une cinquième, l'ajout du rôle `vault-admin` par la Gateway, a survécu. Elle était équivalente : ce rôle n'a aucune politique `session:create`. Le cas « rôles pris du client » est tué au niveau unitaire (incrément 2).
 
+**Après l'ADR — consommation par l'Admin UI (4 décembre 2026)**
+
+Les deux routes sont affichées dans l'Admin UI existante, sans rien trancher d'ADR-0075, toujours `Proposé`. Ce choix est renversable : si `web/user-portal/` est accepté, ces écrans y seront repris.
+
+- **Demander une session** : le formulaire propose le catalogue de l'appelant, et choisir un compte fixe son protocole. La saisie libre de l'identifiant reste possible, sur demande et quand le catalogue est vide, tronqué, indisponible ou mal formé.
+- **« Mes sessions »** : un nouvel onglet de Sessions, adressable (`/sessions/mine`, ADR-0137). Il filtre par statut et pagine par curseur. Si une page suivante échoue, la liste déjà affichée disparaît : jamais de liste partielle.
+- **Tests** : Vitest 396/396. 7 mutations, 7 tuées :
+  - catalogue non validé ;
+  - protocole non repris du compte ;
+  - protocole modifiable ;
+  - saisie libre impossible ;
+  - page non validée ;
+  - liste gardée après un échec ;
+  - curseur perdu.
+
 **Validation exigée**
 
 - **Autorisation** : le catalogue est égal, compte par compte, à la décision de `session:create`. Cela inclut une politique `deny` et une politique qui donne la ressource sans l'action.

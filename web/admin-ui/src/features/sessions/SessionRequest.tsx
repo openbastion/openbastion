@@ -1,6 +1,6 @@
-import { FormEvent, useRef, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import { Button, FormField, Input, Select, Textarea } from "@openbastion/ui";
-import { ApiError, Session } from "../../shared/api";
+import { ApiError, Session, UsableAccount, UsableAccounts } from "../../shared/api";
 import { useSignedIn } from "../../shared/session";
 import { useAppTranslation } from "../../shared/i18n";
 import { FormCard } from "../../shared/ui/FormCard";
@@ -18,6 +18,22 @@ type Field = "targetAccountId" | "justification" | "durationMinutes";
 // said under it and nothing is sent; the Broker still checks everything (the protocol must be
 // the account's, the ticket's format, the duration's bound). A request the server did not
 // confirm keeps every field.
+//
+// The account is chosen from the caller's catalogue (GET /me/accounts, ADR-0161): the accounts its
+// policies let it open a session on, and the protocol that goes with each. The catalogue only helps
+// to choose — the Broker decides the request. When it cannot be read, is empty or truncated, the
+// identifier can still be typed.
+type Catalogue = { status: "loading" } | { status: "ready"; accounts: UsableAccount[]; truncated: boolean } | { status: "unavailable" };
+
+function validCatalogue(v: unknown): v is UsableAccounts {
+  if (!v || typeof v !== "object") return false;
+  const c = v as Record<string, unknown>;
+  return typeof c.truncated === "boolean" && Array.isArray(c.accounts) && c.accounts.every((a) => {
+    const x = a as Record<string, unknown>;
+    return !!x && typeof x.id === "string" && x.id !== "" && typeof x.name === "string" && typeof x.protocol === "string" && typeof x.approvalRequired === "boolean";
+  });
+}
+
 export function SessionRequest({ onDone, onCancel }: { onDone: (s: Session) => void; onCancel?: () => void }) {
   const { t } = useAppTranslation();
   const { api } = useSignedIn();
@@ -26,6 +42,27 @@ export function SessionRequest({ onDone, onCancel }: { onDone: (s: Session) => v
   const [invalid, setInvalid] = useState<Partial<Record<Field, string>>>({});
   const [submitting, setSubmitting] = useState(false);
   const inFlight = useRef(false);
+  const [catalogue, setCatalogue] = useState<Catalogue>({ status: "loading" });
+  const [typing, setTyping] = useState(false);
+  useEffect(() => {
+    let current = true;
+    api.request<unknown>("GET", "/me/accounts")
+      .then((v) => { if (current) setCatalogue(validCatalogue(v) ? { status: "ready", accounts: v.accounts, truncated: v.truncated } : { status: "unavailable" }); })
+      .catch(() => { if (current) setCatalogue({ status: "unavailable" }); });
+    return () => { current = false; };
+  }, [api]);
+  const offered = catalogue.status === "ready" && catalogue.accounts.length > 0 && !typing ? catalogue.accounts : undefined;
+  const chosen = offered?.find((a) => a.id === f.targetAccountId);
+  const choose = (id: string) => {
+    const account = offered?.find((a) => a.id === id);
+    setF({ ...f, targetAccountId: id, protocol: account?.protocol ?? f.protocol });
+    if ("targetAccountId" in invalid) setInvalid(({ targetAccountId: _gone, ...rest }) => rest);
+  };
+  const catalogueNote =
+    catalogue.status === "unavailable" ? t("sessions.request.catalogueUnavailable")
+      : catalogue.status === "ready" && catalogue.accounts.length === 0 ? t("sessions.request.catalogueEmpty")
+        : catalogue.status === "ready" && catalogue.truncated ? t("sessions.request.catalogueTruncated")
+          : undefined;
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => {
     setF({ ...f, [k]: e.target.value });
     if (k in invalid) setInvalid(({ [k as Field]: _gone, ...rest }) => rest);
@@ -91,11 +128,29 @@ export function SessionRequest({ onDone, onCancel }: { onDone: (s: Session) => v
       }
       secondaryAction={onCancel ? <Button type="button" onClick={onCancel}>{t("sessions.request.cancel")}</Button> : undefined}
     >
-      <FormField id="session-request-account" label={t("sessions.request.account")} description={t("sessions.request.accountHelp")} error={invalid.targetAccountId} required>
-        <Input value={f.targetAccountId} onChange={set("targetAccountId")} autoComplete="off" />
+      <FormField
+        id="session-request-account"
+        label={t("sessions.request.account")}
+        description={<>{offered ? t("sessions.request.catalogueHelp") : t("sessions.request.accountHelp")}{catalogueNote ? <> {catalogueNote}</> : null}</>}
+        error={invalid.targetAccountId}
+        required
+      >
+        {offered ? (
+          <Select value={chosen ? f.targetAccountId : ""} onChange={(e) => choose(e.target.value)}>
+            <option value="">{t("sessions.request.accountChoice")}</option>
+            {offered.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.name} ({a.id}) — {a.protocol.toUpperCase()}{a.approvalRequired ? ` — ${t("sessions.request.approvalRequired")}` : ""}
+              </option>
+            ))}
+          </Select>
+        ) : (
+          <Input value={f.targetAccountId} onChange={set("targetAccountId")} autoComplete="off" />
+        )}
       </FormField>
+      {offered ? <Button type="button" variant="ghost" onClick={() => setTyping(true)}>{t("sessions.request.typeId")}</Button> : null}
       <FormField id="session-request-protocol" label={t("sessions.request.protocol")} description={t("sessions.request.protocolHelp")}>
-        <Select value={f.protocol} onChange={set("protocol")}>
+        <Select value={f.protocol} onChange={set("protocol")} disabled={!!chosen}>
           <option value="ssh">SSH</option>
           <option value="vnc">VNC</option>
           <option value="rdp">RDP</option>

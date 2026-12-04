@@ -12,6 +12,7 @@ import { Download, Search } from "@openbastion/icons";
 import { ReferenceMetric } from "../../shared/ui/ReferenceMetric";
 import { Modal } from "../../shared/ui/Modal";
 import { SessionHistory } from "./SessionHistory";
+import { MySessions } from "./MySessions";
 import { SessionRecordings } from "./SessionRecordings";
 import { SessionAlerts } from "./SessionAlerts";
 import { RecordingPanel } from "../audit/Recording";
@@ -21,7 +22,7 @@ import { useCapabilities } from "../../shared/capabilities";
 import { SimulatedSessions } from "../mockup/SimulatedSessions";
 import { GatedButton } from "../../shared/ui/GatedButton";
 
-export type View = "live" | "history" | "recordings" | "alerts";
+export type View = "live" | "mine" | "history" | "recordings" | "alerts";
 
 function formatExpiry(value: string, locale: string): string {
   const date = new Date(value);
@@ -187,7 +188,9 @@ export function Sessions({
   const pendingCountLabel = pendingLoading ? "…" : error && !pending ? "—" : String(pendingCount ?? 0);
 
   const header =
-    view === "history"
+    view === "mine"
+      ? { title: t("sessions.mine.title"), subtitle: t("sessions.subtitles.mine") }
+      : view === "history"
       ? { title: t("sessions.history.title"), subtitle: t("sessions.subtitles.history") }
       : view === "recordings"
         ? { title: t("sessions.titles.recordings"), subtitle: t("sessions.subtitles.recordings") }
@@ -258,6 +261,7 @@ export function Sessions({
             {t("sessions.tabs.live")}
             <span className="reference-tab-count">{pendingCountLabel}</span>
           </TabsTrigger>
+          <TabsTrigger value="mine">{t("sessions.tabs.mine")}</TabsTrigger>
           <TabsTrigger value="history">{t("sessions.tabs.history")}</TabsTrigger>
           {recordingsShown ? <TabsTrigger value="recordings">{t("sessions.tabs.recordings")}</TabsTrigger> : null}
           <TabsTrigger value="alerts" aria-label={t("sessions.tabs.alerts")}>
@@ -384,6 +388,8 @@ export function Sessions({
           </Modal>
           <SimulatedSessions />
         </TabsContent>
+        {/* ADR-0161: a session opened from one's own list is shown where every session is acted on. */}
+        <TabsContent value="mine"><MySessions onOpen={(id) => { setView("live"); void findById(id); }} /></TabsContent>
         <TabsContent value="history"><SessionHistory /></TabsContent>
         <TabsContent value="recordings">
           <SessionRecordings onOpenRecording={onOpenRecording ?? setReplaySessionId} />

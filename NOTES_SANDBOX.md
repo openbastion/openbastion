@@ -5857,6 +5857,15 @@ Validation de l'incrément 65 :
   - ADR-0075, l'application `web/user-portal/`, toujours `Proposé` ;
   - aucune interface ne consomme encore `/me/accounts` ni `/me/sessions`.
 
+## 2026-12-04 — ADR-0161 dans l'Admin UI
+
+- **Fait** :
+  - le formulaire de demande de session propose le catalogue de l'appelant (`GET /me/accounts`), et choisir un compte fixe son protocole ;
+  - la saisie libre reste possible ;
+  - un onglet « Mes sessions » (`GET /me/sessions`), adressable en `/sessions/mine`.
+- **Décision renversable** : les écrans sont dans l'Admin UI, pas dans `web/user-portal/`, et ADR-0075 n'est pas tranché. Ils y seront repris s'il est accepté.
+- **Validation locale** : Vitest 396/396, build OK, 7 mutations UI, 7 tuées.
+- **Contre-épreuve d'abord survivante, puis corrigée** : une liste qui restait affichée quand une page suivante échouait. Le test ne couvrait que l'échec de la première page.
 ## 2026-12-04 — ADR-0075 accepté
 
 - **Accepté** par le propriétaire le 4 décembre 2026 (« Accepté ADR-0075 et créer web/user-portal/ »).
