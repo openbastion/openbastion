@@ -241,6 +241,7 @@ web/
 | `user-portal/` | Interface self-service : ressources, demandes, sessions, approbations conditionnelles, activité et profil |
 | `packages/icons/` | Source commune des icônes de marque et fonctionnelles |
 | `packages/ui/` | Composants React/TypeScript génériques et styles tokenisés, sans connaissance des domaines PAM |
+| `packages/screen/` | Client du protocole d'écran de la Gateway (`@openbastion/screen`, ADR-0162) : protocole, clavier, `ScreenView` ; sans route, jeton, stockage ni texte propre |
 | `packages/design-tokens/` | Tokens sémantiques et thèmes clair/sombre |
 | `packages/api-client/` | Client HTTP de l'API publique Gateway uniquement |
 | `packages/contracts/` | Types frontend issus des contrats API publics ; OpenAPI reste la source de vérité |

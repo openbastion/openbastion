@@ -17,6 +17,9 @@
       ],
       "@radix-ui/*": [
         "./node_modules/@radix-ui/*"
+      ],
+      "@openbastion/*": [
+        "./node_modules/@openbastion/*"
       ]
     },
     "jsx": "react-jsx",

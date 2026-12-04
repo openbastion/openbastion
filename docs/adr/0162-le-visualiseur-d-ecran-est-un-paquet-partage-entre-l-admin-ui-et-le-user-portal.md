@@ -1,6 +1,6 @@
 # ADR-0162 — Le visualiseur d'écran est un paquet partagé entre l'Admin UI et le User Portal
 
-**Statut** `Accepté` · 4 décembre 2026 · proposé le 4 décembre 2026 (#384), accepté par le propriétaire du projet le 4 décembre 2026 (« Accepté »). Mise en œuvre : incréments 1 à 3 à venir.
+**Statut** `Accepté` · 4 décembre 2026 · proposé le 4 décembre 2026 (#384), accepté par le propriétaire du projet le 4 décembre 2026 (« Accepté »). Mise en œuvre : incrément 1 le 4 décembre 2026 (paquet et déplacement) ; incréments 2 et 3 à venir.
 
 **Contexte**
 
@@ -66,3 +66,9 @@
 - **Importer le visualiseur de l'Admin UI depuis le portail** : interdit par ADR-0075 § 1. Écartée.
 - **Renvoyer vers l'Admin UI pour ouvrir l'écran** : le jeton reste en mémoire dans chaque application, donc l'utilisateur devrait se reconnecter. Cela mélange aussi les parcours qu'ADR-0075 sépare. Écartée.
 - **Le placer dans `@openbastion/ui`** : ce paquet ne connaît aucun point d'accès ni ressource PAM (ADR-0075 § 3). Y mettre un client de protocole romprait sa frontière. Écartée.
+
+**Écarts de mise en œuvre**
+
+- **Incrément 1, tests** (décision 5) : les tests du protocole et du composant restent dans l'Admin UI (`web/admin-ui/src/features/screen/screen.test.tsx`), où ils passent par l'enveloppe et donc par le paquet. Le paquet est consommé en source, comme `@openbastion/ui`, et n'a pas d'exécuteur de tests propre. Une contre-épreuve par mutations sur le code déplacé (origine de l'attachement, code de fin, collage de secret, textes, sous-protocole) est tuée par cette suite. Renversable : un exécuteur Vitest dans le paquet, si un troisième consommateur apparaît.
+- **Incrément 1, construction** (décision 5) : `make ui-test` et `make ui-build` n'ont rien à construire pour lui, pour la même raison ; contrairement à `icons`, il n'a pas de `dist/`. Le `Dockerfile` copie le paquet avec les autres.
+- **Incrément 1, dépendances** : `@openbastion/screen` déclare `react` et `@openbastion/ui` en dépendances paires. Les deux applications résolvent `@openbastion/*` depuis leur propre `node_modules` (`tsconfig.json`), comme Radix.

@@ -34,6 +34,8 @@ on:
       - services/proxy/rdp-vnc-proxy/internal/engine/rdp_graphics.go
       - test/integration/cdp_test.go
       - web/admin-ui/src/features/screen/**
+      # The screen client itself, shared with the User Portal (ADR-0162).
+      - web/packages/screen/**
       - web/admin-ui/src/features/sessions/Sessions.tsx
       - web/admin-ui/src/features/sessions/SessionDetail.tsx
       - web/admin-ui/src/app/AppShell.tsx
