@@ -5997,3 +5997,10 @@ Validation de l'incrément 65 :
 - **Vérifié** : tests de la Gateway verts ; test de contrat interne vert. Mutations : 18 sur 19 tuées, une équivalente.
 - **Non vérifié ici** : le parcours sur processus réels (incrément 6).
 - **Suite** : incrément 4, le profil (route interne de l'Authentication et `GET /me/profile`).
+
+## 2026-12-05 — ADR-0163, incrément 4 : le profil de l'appelant
+
+- **Fait** : la route interne `GET /auth/v1/internal/users/{user_id}/profile` (appelant `api-gateway` seul), et `GET /me/profile` à la Gateway. Identité, rôles, TOTP enregistré ou non, dates des clés de sécurité ; ni secret, ni identifiant de clé. Un compte désactivé ou supprimé depuis le jeton reçoit `401`.
+- **Vérifié** : tests de l'Authentication et de la Gateway verts, PostgreSQL réel compris ; test de contrat interne vert. Mutations : 30 sur 30 tuées.
+- **Constaté** : PostgreSQL date une clé à son insertion (`created_at`), et ignore la date fournie par l'appelant ; le test le dit.
+- **Suite** : incrément 5, les rubriques « Activité » et « Profil » du portail.

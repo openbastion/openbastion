@@ -15,6 +15,8 @@ func CallerRules() []mtls.Rule {
 		{Method: http.MethodPost, Path: "/auth/v1/login", Callers: []string{mtls.APIGateway}},
 		{Method: http.MethodPost, Path: "/auth/v1/verify", Callers: []string{mtls.APIGateway}},
 		{Method: http.MethodGet, Path: "/auth/v1/internal/users/{user_id}/authorization-context", Template: true, Callers: []string{mtls.WorkflowService}},
+		// A user's own profile (ADR-0163): the Gateway alone, with the verified token's sub.
+		{Method: http.MethodGet, Path: "/auth/v1/internal/users/{user_id}/profile", Template: true, Callers: []string{mtls.APIGateway}},
 		// Federated login (ADR-0035): the Gateway forwards both ends of it.
 		{Method: http.MethodGet, Path: "/auth/v1/oidc", Callers: []string{mtls.APIGateway}},
 		{Method: http.MethodPost, Path: "/auth/v1/oidc/start", Callers: []string{mtls.APIGateway}},
