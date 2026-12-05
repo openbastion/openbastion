@@ -35,6 +35,7 @@ async function openProfile(answer: Answer) {
   const fake = fakeApi({ "POST /auth/login": { body: { accessToken: token } }, "GET /me/accounts": { body: { accounts: [], truncated: false } }, "GET /me/profile": answer });
   render(<App api={fake.api} />);
   fireEvent.change(screen.getByLabelText("Identifiant"), { target: { value: "alice" } });
+  fireEvent.click(screen.getByRole("button", { name: "Continuer" }));
   fireEvent.change(screen.getByLabelText("Mot de passe"), { target: { value: "pw" } });
   fireEvent.click(screen.getByRole("button", { name: "Se connecter" }));
   await screen.findByRole("heading", { name: "Mon espace" });

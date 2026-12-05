@@ -6,7 +6,7 @@ import { Button } from "../../shared/ui/Button";
 import { GatedButton } from "../../shared/ui/GatedButton";
 import { InlineNotice } from "../../shared/ui/InlineNotice";
 import { Modal } from "../../shared/ui/Modal";
-import { Credentials, sign } from "../../shared/webauthn";
+import { Credentials, sign } from "@openbastion/auth-ui";
 import { useAppTranslation } from "../../shared/i18n";
 import { MAX_PASTE_CHARACTERS, hexToBytes, sealPaste, validPassword } from "./pasteCrypto";
 import { encodePasteInput } from "./protocol";

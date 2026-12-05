@@ -1,8 +1,20 @@
-// WebAuthn in the browser (ADR-0065): the server's options, base64url as JSON carries them, become
-// the buffers navigator.credentials wants; its answer becomes JSON again, as the server reads it.
-// No dependency: the browser does the ceremony, the server verifies it.
+// WebAuthn in the browser (ADR-0065, ADR-0165): the server's options, base64url as JSON carries
+// them, become the buffers navigator.credentials wants; its answer becomes JSON again, as the
+// server reads it. No dependency: the browser does the ceremony, the server verifies it (origin,
+// rpId, challenge, signature, counter). Nothing here decides whether a key is good.
 
 export type Credentials = Pick<CredentialsContainer, "create" | "get">;
+
+// Why a ceremony could not even start or end. The package has no words of its own: the
+// application says what each reason means, in its language.
+export type WebAuthnFailure = "no-options" | "no-answer";
+
+export class WebAuthnError extends Error {
+  constructor(readonly reason: WebAuthnFailure) {
+    super(reason === "no-options" ? "the server gave no WebAuthn options" : "the security key gave no answer");
+    this.name = "WebAuthnError";
+  }
+}
 
 const fromB64 = (s: string): ArrayBuffer => {
   const b = atob(s.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(s.length / 4) * 4, "="));
@@ -20,7 +32,16 @@ const toB64 = (buf: ArrayBuffer | null | undefined): string | undefined => {
 };
 
 type Descriptor = { id: string; type: string; transports?: string[] };
-type Options = { publicKey: Record<string, unknown> };
+
+// publicKey reads the options the server sent; anything without a challenge is refused before the
+// browser is asked — a ceremony with no challenge would prove nothing.
+function publicKey(options: unknown): Record<string, unknown> {
+  const pk = (options as { publicKey?: unknown } | null | undefined)?.publicKey;
+  if (!pk || typeof pk !== "object" || typeof (pk as Record<string, unknown>).challenge !== "string") {
+    throw new WebAuthnError("no-options");
+  }
+  return pk as Record<string, unknown>;
+}
 
 function descriptors(list: unknown): PublicKeyCredentialDescriptor[] | undefined {
   if (!Array.isArray(list)) return undefined;
@@ -41,8 +62,9 @@ function credentialJSON(c: PublicKeyCredential): Record<string, unknown> {
 
 // register asks the browser for a new security key, for the creation options of the server.
 export async function register(options: unknown, credentials: Credentials = navigator.credentials): Promise<Record<string, unknown>> {
-  const pk = (options as Options).publicKey;
-  const user = pk.user as { id: string; name: string; displayName: string };
+  const pk = publicKey(options);
+  const user = pk.user as { id: string; name: string; displayName: string } | undefined;
+  if (!user || typeof user.id !== "string") throw new WebAuthnError("no-options");
   const c = await credentials.create({
     publicKey: {
       ...(pk as unknown as PublicKeyCredentialCreationOptions),
@@ -51,13 +73,13 @@ export async function register(options: unknown, credentials: Credentials = navi
       excludeCredentials: descriptors(pk.excludeCredentials),
     },
   });
-  if (!c) throw new Error("la clé de sécurité n'a rien répondu");
+  if (!c) throw new WebAuthnError("no-answer");
   return credentialJSON(c as PublicKeyCredential);
 }
 
 // sign asks the browser for a signature by one of the account's keys, for the request options.
 export async function sign(options: unknown, credentials: Credentials = navigator.credentials): Promise<Record<string, unknown>> {
-  const pk = (options as Options).publicKey;
+  const pk = publicKey(options);
   const c = await credentials.get({
     publicKey: {
       ...(pk as unknown as PublicKeyCredentialRequestOptions),
@@ -65,7 +87,7 @@ export async function sign(options: unknown, credentials: Credentials = navigato
       allowCredentials: descriptors(pk.allowCredentials),
     },
   });
-  if (!c) throw new Error("la clé de sécurité n'a rien répondu");
+  if (!c) throw new WebAuthnError("no-answer");
   return credentialJSON(c as PublicKeyCredential);
 }
 

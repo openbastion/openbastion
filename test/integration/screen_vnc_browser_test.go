@@ -159,6 +159,8 @@ func vncScreenInThePortal(t *testing.T, stack *rdpScreenStack, chrome, dump stri
 	page.call("Page.navigate", map[string]any{"url": stack.gatewayURL + "/portal/"})
 	page.waitTrue("the portal's login form", `!!document.querySelector('input[autocomplete="username"]')`, 30*time.Second)
 	page.fill(`input[autocomplete="username"]`, "rdp-operator")
+	page.clickButton("Continuer") // the identifier, then the password (ADR-0165)
+	page.waitTrue("the password step", `!!document.querySelector('input[autocomplete="current-password"]')`, 10*time.Second)
 	page.fill(`input[autocomplete="current-password"]`, "op-password-123")
 	page.clickButton("Se connecter")
 	// The portal's sections: "Sessions", among the items of its navigation.
@@ -266,10 +268,10 @@ func vncOperatorPasteInTheBrowser(t *testing.T, stack *rdpScreenStack, chrome, d
 	page.fill(`input[name="username"]`, "rdp-stepup")
 	page.fill(`input[name="password"]`, "stepup-password-123")
 	page.clickButton("Se connecter")
-	page.waitTrue("the login's second factor", `!!document.querySelector('#second-factor-code')`, 20*time.Second)
+	page.waitTrue("the login's second factor", `!!document.querySelector('form[aria-label="Code du second facteur"] input[name="code"]')`, 20*time.Second)
 	step := stack.enrollmentStep + 1
 	waitForTOTPStep(t, step)
-	page.fill("#second-factor-code", totpCode(t, stack.totpSecret, time.Unix(step*30+1, 0)))
+	page.fill(`form[aria-label="Code du second facteur"] input[name="code"]`, totpCode(t, stack.totpSecret, time.Unix(step*30+1, 0)))
 	page.clickButton("Vérifier et continuer")
 	page.waitTrue("the sections", `[...document.querySelectorAll("nav button")].some((b) => b.innerText.trim() === "Sessions")`, 30*time.Second)
 	page.showSession(id)

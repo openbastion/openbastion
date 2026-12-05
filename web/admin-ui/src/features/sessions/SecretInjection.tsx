@@ -4,7 +4,7 @@ import { Notice } from "../../shared/Notice";
 import { useSignedIn } from "../../shared/session";
 import { AppConfirmDialog, Button, Form, FormField, Input } from "@openbastion/ui";
 import { GatedButton } from "../../shared/ui/GatedButton";
-import { Credentials, sign } from "../../shared/webauthn";
+import { Credentials, sign } from "@openbastion/auth-ui";
 import { useAppTranslation } from "../../shared/i18n";
 
 interface ActiveChallenge extends SecretActionStepUpChallenge {

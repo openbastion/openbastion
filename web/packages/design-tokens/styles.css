@@ -1717,23 +1717,6 @@ main.login {
   margin-top: 0.2rem;
 }
 
-/* The second factor (ADR-0062): the code, or the enrollment's secret to copy. */
-.second-factor {
-  display: grid;
-  gap: 0.95rem;
-}
-
-.second-factor form button[type="submit"] {
-  width: 100%;
-}
-
-.enrollment code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 0.82rem;
-  overflow-wrap: anywhere;
-  user-select: all;
-}
-
 /* Directory or local account (ADR-0061): a segmented choice above the fields. */
 .login-source {
   display: flex;
@@ -3852,176 +3835,17 @@ main.login {
 }
 
 
-/* 11.2 MFA verification — openbastion-mfa-validation.svg (1440 × 1024) */
-.second-factor {
-  display: grid;
-  gap: 0;
-  width: 100%;
-}
-.second-factor-back {
-  justify-self: start;
-  min-height: var(--ob-mfa-back-height);
-  margin: 0 0 var(--ob-mfa-back-gap) -0.35rem;
-  padding: 0.15rem 0.35rem;
-  color: var(--ob-color-login-accent);
-  font-size: 0.78125rem;
-  font-weight: 500;
-}
-.second-factor-back svg {
-  width: 1rem;
-  height: 1rem;
-  margin-right: 0.25rem;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.5;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-.second-factor-icon {
-  display: grid;
-  place-items: center;
-  width: var(--ob-mfa-icon-size);
-  height: var(--ob-mfa-icon-size);
-  margin-bottom: var(--ob-mfa-icon-heading-gap);
-  color: var(--ob-color-login-text);
-  background: var(--ob-color-login-assurance);
-  border-radius: 0.75rem;
-}
-.second-factor-icon svg {
-  width: 1.75rem;
-  height: 1.75rem;
-  stroke: currentColor;
-  stroke-width: 1.65;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-.second-factor-heading { margin: 0 0 var(--ob-mfa-heading-account-gap); }
-.second-factor-heading h1 {
-  margin: 0 0 var(--ob-mfa-heading-description-gap);
-  color: var(--ob-color-login-text);
-  font-size: var(--ob-mfa-heading-size);
-  font-weight: 700;
-  line-height: 1.2;
-  letter-spacing: -0.02em;
-}
-.second-factor-heading p {
-  margin: 0;
-  color: var(--ob-color-login-muted);
-  font-size: 0.875rem;
-  line-height: 1.5;
-}
-.second-factor-account {
-  display: flex;
-  align-items: center;
-  min-height: var(--ob-mfa-account-height);
-  margin-bottom: var(--ob-mfa-account-code-gap);
-  padding: 0.7rem 1rem;
-  color: var(--ob-color-login-text);
-  background: var(--ob-color-login-surface);
-  border: 1.2px solid var(--ob-color-login-border);
-  border-radius: var(--ob-login-control-radius);
-  font-size: 0.84375rem;
-}
-.second-factor-account span { display: none; }
-.second-factor-account strong { font-weight: 500; overflow-wrap: anywhere; }
-.second-factor-code-form { display: grid; gap: 0; }
-.second-factor-code-label {
-  margin-bottom: var(--ob-mfa-code-label-gap);
-  color: var(--ob-color-login-text);
-  font-size: 0.8125rem;
-  font-weight: 600;
-}
-.second-factor-code-control {
-  position: relative;
-  display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: var(--ob-mfa-otp-gap);
-  width: 100%;
-  min-height: var(--ob-mfa-otp-cell-height);
-}
-.second-factor-code-cell {
-  display: grid;
-  place-items: center;
-  min-width: 0;
-  min-height: var(--ob-mfa-otp-cell-height);
-  color: var(--ob-color-login-text);
-  background: var(--ob-color-login-surface);
-  border: 1.2px solid var(--ob-color-login-border);
-  border-radius: var(--ob-login-control-radius);
-  font-size: 1.5rem;
-  font-weight: 600;
-  line-height: 1;
-}
-.second-factor-code-cell.is-active { border: 1.8px solid var(--ob-color-login-accent); }
-.second-factor-code-control:focus-within .second-factor-code-cell.is-active {
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--ob-color-login-accent) 14%, transparent);
-}
-.second-factor-code-input {
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  width: 100%;
-  height: 100%;
-  opacity: 0.015;
-  cursor: text;
-}
-.second-factor-code-hint {
-  margin: var(--ob-mfa-code-hint-top) 0 var(--ob-mfa-code-hint-bottom);
-  color: var(--ob-color-login-muted);
-  font-size: 0.78125rem;
-}
-.second-factor-code-form button[type="submit"],
-.second-factor-enroll-form button[type="submit"] {
-  width: 100%;
-  min-height: var(--ob-mfa-submit-height);
-  color: var(--ob-color-login-panel-text);
-  background: var(--ob-color-login-primary);
-  border: 1px solid var(--ob-color-login-primary);
-  border-radius: var(--ob-login-control-radius);
-  font-size: 0.90625rem;
-  font-weight: 600;
-}
-.second-factor-alternate,
-.second-factor-add-key {
-  justify-self: center;
-  margin-top: 1.5rem;
-  color: var(--ob-color-login-accent);
-  font-size: 0.8125rem;
-  font-weight: 500;
-}
-.second-factor-add-key { margin-top: 0.35rem; }
-.second-factor-help {
-  display: grid;
-  gap: 0.45rem;
-  margin-top: var(--ob-mfa-help-margin-top);
-  padding: var(--ob-mfa-help-padding);
-  color: var(--ob-color-login-assurance-text);
-  background: var(--ob-color-login-assurance);
-  border-radius: var(--ob-mfa-help-radius);
-  font-size: 0.78125rem;
-  line-height: 1.5;
-}
-.second-factor-help p { margin: 0; }
-.second-factor-help p:first-child { font-weight: 400; }
-.second-factor > [role="alert"] { margin-top: 1rem; }
+/* 11.2 MFA verification — openbastion-mfa-validation.svg (1440 × 1024): the page around the
+   second factor; the step itself is drawn by @openbastion/auth-ui with utilities (ADR-0165, ADR-0166). */
 .login-content:has(.second-factor) { padding-top: var(--ob-mfa-content-padding-top); }
 .login-content:has(.second-factor) .login-card { width: min(100%, var(--ob-mfa-content-width)); }
 .login-content:has(.second-factor) .login-content-footer { padding-top: 2.2rem; }
 
 @media (max-width: 900px) {
   .login-content:has(.second-factor) { padding-top: 8rem; }
-  .second-factor-icon { margin-bottom: 2.5rem; }
-  .second-factor-code-control { gap: 0.65rem; }
 }
 @media (max-width: 700px) {
   .login-content:has(.second-factor) { padding-top: 5.5rem; }
-  .second-factor-back { margin-bottom: 1.6rem; }
-  .second-factor-icon { margin-bottom: 2rem; }
-  .second-factor-heading h1 { font-size: 1.65rem; }
-  .second-factor-account { margin-bottom: 2rem; }
-  .second-factor-code-control { gap: 0.45rem; min-height: 3.4rem; }
-  .second-factor-code-cell { min-height: 3.4rem; font-size: 1.25rem; }
-  .second-factor-help { margin-top: 2rem; }
 }
 
 /* 11.3 Sessions workspace: navigation and the reference panels */

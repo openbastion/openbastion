@@ -40,6 +40,7 @@ const tokenOf = (username: string) => `${enc({ alg: "HS256" })}.${enc({ sub: `u_
 
 function signIn(username = "alice") {
   fireEvent.change(screen.getByLabelText("Identifiant"), { target: { value: username } });
+  fireEvent.click(screen.getByRole("button", { name: "Continuer" }));
   fireEvent.change(screen.getByLabelText("Mot de passe"), { target: { value: `pw-${username}` } });
   fireEvent.click(screen.getByRole("button", { name: "Se connecter" }));
 }

@@ -52,6 +52,7 @@ async function openSessions(routes: Record<string, Handler | Answer | (Handler |
   const fake = fakeApi({ ...base, ...routes });
   const view = render(<App api={fake.api} />);
   fireEvent.change(screen.getByLabelText("Identifiant"), { target: { value: "alice" } });
+  fireEvent.click(screen.getByRole("button", { name: "Continuer" }));
   fireEvent.change(screen.getByLabelText("Mot de passe"), { target: { value: "pw" } });
   fireEvent.click(screen.getByRole("button", { name: "Se connecter" }));
   await screen.findByText(/1 compte utilisable/);

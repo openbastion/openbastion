@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { SecondFactor } from "./SecondFactor";
 import { fakeApi } from "../../test-helpers";
-import { _test } from "../../shared/webauthn";
+import { _test } from "../../../../packages/auth-ui/src/webauthn";
 
 const buf = (...b: number[]) => new Uint8Array(b).buffer;
 
@@ -60,7 +60,11 @@ describe("WebAuthn in the login (ADR-0065)", () => {
     const onToken = vi.fn();
     render(<SecondFactor api={api} challenge={{ kind: "enrollment_required", challenge: "ch-e", factors: ["webauthn"] }} onToken={onToken} onCancel={vi.fn()} credentials={credentials} />);
     expect(screen.queryByText("Recevoir le secret")).toBeNull();
+    expect(screen.getByText("Étape 1 sur 2")).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Code d'enrôlement"), { target: { value: "abcd" } });
+    fireEvent.click(screen.getByRole("button", { name: "Continuer" }));
+    expect(screen.getByText("Étape 2 sur 2")).toBeTruthy();
+    expect(calls).toHaveLength(0); // nothing is sent before the ceremony
     fireEvent.click(screen.getByText("Enrôler une clé de sécurité"));
     await waitFor(() => expect(onToken).toHaveBeenCalledWith("enrolled-key"));
     expect(calls[0].body).toEqual({ challenge: "ch-e", enrollmentCode: "abcd", factor: "webauthn" });
@@ -87,6 +91,7 @@ describe("WebAuthn in the login (ADR-0065)", () => {
     render(<SecondFactor api={api} challenge={{ kind: "required", challenge: "ch-b", factors: ["webauthn"], webauthn: { publicKey: { challenge: "AQ" } } }} onToken={onToken} onCancel={vi.fn()} credentials={credentials} />);
     fireEvent.click(screen.getByText("Ajouter une clé de secours"));
     fireEvent.change(screen.getByLabelText("Code d'enrôlement"), { target: { value: "admin-code" } });
+    fireEvent.click(screen.getByRole("button", { name: "Continuer" }));
     fireEvent.click(screen.getByText("Signer avec ma clé, puis ajouter la nouvelle"));
     await waitFor(() => expect(onToken).toHaveBeenCalledWith("two-keys"));
     expect(credentials.get).toHaveBeenCalledTimes(1);
@@ -94,5 +99,34 @@ describe("WebAuthn in the login (ADR-0065)", () => {
     expect(calls[0].path).toBe("/auth/mfa/webauthn/keys/add");
     expect(calls[0].body).toMatchObject({ challenge: "ch-b", enrollmentCode: "admin-code", credential: { response: { signature: "Aw" } } });
     expect(calls[1].body).toMatchObject({ challenge: "ch-b", credential: { response: { attestationObject: "Bg" } } });
+  });
+
+  it("with both factors, two tabs: the key first, the code one arrow key away", async () => {
+    const { api, calls } = fakeApi({ "POST /auth/mfa/verify": { body: { accessToken: "code-tok", expiresIn: 3600 } } });
+    const onToken = vi.fn();
+    render(<SecondFactor api={api} challenge={{ kind: "required", challenge: "ch-2", factors: ["totp", "webauthn"], webauthn: { publicKey: { challenge: "AQ" } } }} onToken={onToken} onCancel={vi.fn()} credentials={fakeCredentials().credentials} />);
+    const keyTab = screen.getByRole("tab", { name: "Clé de sécurité" });
+    expect(keyTab.getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByRole("button", { name: "Utiliser ma clé de sécurité" })).toBeTruthy();
+    expect(screen.queryByLabelText("Code de vérification")).toBeNull();
+    fireEvent.keyDown(keyTab, { key: "ArrowRight" });
+    expect(screen.getByRole("tab", { name: "Code" }).getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByRole("tabpanel").contains(screen.getByLabelText("Code de vérification"))).toBe(true);
+    fireEvent.change(screen.getByLabelText("Code de vérification"), { target: { value: "123456" } });
+    fireEvent.click(screen.getByRole("button", { name: "Vérifier et continuer" }));
+    await waitFor(() => expect(onToken).toHaveBeenCalledWith("code-tok"));
+    expect(calls[0]).toMatchObject({ path: "/auth/mfa/verify", body: { challenge: "ch-2", code: "123456" } });
+  });
+
+  it("an enrollment that offers both factors proposes the key first, and the application on request", async () => {
+    const { api, calls } = fakeApi({ "POST /auth/mfa/enroll": { body: { secret: "JBSWY3DPEHPK3PXP", otpauthUri: "otpauth://totp/x" } } });
+    render(<SecondFactor api={api} challenge={{ kind: "enrollment_required", challenge: "ch-3", factors: ["totp", "webauthn"] }} onToken={vi.fn()} onCancel={vi.fn()} credentials={fakeCredentials().credentials} />);
+    expect((screen.getByRole("radio", { name: /Clé de sécurité \(FIDO2\)/ }) as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(screen.getByRole("radio", { name: /Application d'authentification/ }));
+    fireEvent.change(screen.getByLabelText("Code d'enrôlement"), { target: { value: "abcd" } });
+    fireEvent.click(screen.getByRole("button", { name: "Continuer" }));
+    fireEvent.click(screen.getByRole("button", { name: "Recevoir le secret" }));
+    expect(await screen.findByText("JBSWY3DPEHPK3PXP")).toBeTruthy();
+    expect(calls[0].body).toEqual({ challenge: "ch-3", enrollmentCode: "abcd", factor: "totp" });
   });
 });

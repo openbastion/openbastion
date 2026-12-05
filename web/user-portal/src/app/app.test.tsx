@@ -29,6 +29,7 @@ const token = `${enc({ alg: "HS256" })}.${enc({ sub: "u_alice", username: "alice
 
 function signIn(username = "alice", password = "pw-alice") {
   fireEvent.change(screen.getByLabelText("Identifiant"), { target: { value: username } });
+  fireEvent.click(screen.getByRole("button", { name: "Continuer" }));
   fireEvent.change(screen.getByLabelText("Mot de passe"), { target: { value: password } });
   fireEvent.click(screen.getByRole("button", { name: "Se connecter" }));
 }
@@ -75,11 +76,12 @@ describe("User Portal — UP-01", () => {
     });
     render(<App api={api} />);
     signIn();
+    fireEvent.click(await screen.findByRole("tab", { name: "Code" })); // the key is offered first
     const code = await screen.findByLabelText("Code à usage unique");
     expect((screen.queryByLabelText("Mot de passe") as HTMLInputElement | null)).toBeNull();
     fireEvent.change(code, { target: { value: "000000" } });
     fireEvent.click(screen.getByRole("button", { name: "Valider" }));
-    expect((await screen.findByRole("alert")).textContent).toBe("Code refusé.");
+    expect((await screen.findByRole("alert")).textContent).toBe("Second facteur refusé.");
     fireEvent.change(screen.getByLabelText("Code à usage unique"), { target: { value: "123456" } });
     fireEvent.click(screen.getByRole("button", { name: "Valider" }));
     expect(await screen.findByRole("heading", { name: "Mon espace" })).toBeTruthy();
@@ -90,8 +92,7 @@ describe("User Portal — UP-01", () => {
   });
 
   it.each([
-    [{ status: 401, body: { mfa: "required", challenge: "ch", factors: ["webauthn"] } }, /ne prend pas encore en charge/],
-    [{ status: 401, body: { mfa: "enrollment_required", challenge: "ch", factors: ["totp"] } }, /ne prend pas encore en charge/],
+    [{ status: 401, body: { mfa: "required", challenge: "ch", factors: ["push"] } }, /^Identifiant ou mot de passe refusé\.$/], // a factor no client knows
     [{ status: 401, body: "invalid credentials" }, /^Identifiant ou mot de passe refusé\.$/],
     [{ status: 429, body: "slow down" }, /Trop de tentatives/],
     [{ status: 502, body: "upstream unavailable at 10.0.0.3" }, /ne répond pas/],

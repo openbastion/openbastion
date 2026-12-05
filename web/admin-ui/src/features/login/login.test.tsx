@@ -126,10 +126,10 @@ describe("Login", () => {
     fireEvent.change(screen.getByLabelText("Mot de passe"), { target: { value: "pw" } });
     fireEvent.click(screen.getByText("Se connecter"));
     expect(await screen.findByRole("heading", { name: "Vérifiez votre identité" })).toBeTruthy();
-    expect(screen.getByText("root", { selector: ".second-factor-account strong" })).toBeTruthy();
+    expect(screen.getByText("root", { selector: "strong" })).toBeTruthy();
     expect(screen.queryByDisplayValue("pw")).toBeNull(); // the password is cleared before entering MFA
     expect(screen.getByText("Le code se renouvelle toutes les 30 secondes.")).toBeTruthy();
-    expect(document.querySelectorAll(".second-factor-code-cell")).toHaveLength(6);
+    expect(document.querySelectorAll("[data-otp-cell]")).toHaveLength(6);
     expect(screen.getByText("Vous n'avez plus accès à votre application ?")).toBeTruthy();
     const input = await screen.findByLabelText("Code de vérification") as HTMLInputElement;
     expect(input.classList.contains("ob-input-otp")).toBe(true);
@@ -173,6 +173,7 @@ describe("Login", () => {
     fireEvent.change(screen.getByLabelText("Mot de passe"), { target: { value: "pw" } });
     fireEvent.click(screen.getByText("Se connecter"));
     fireEvent.change(await screen.findByLabelText("Code d'enrôlement"), { target: { value: "abcd-efgh" } });
+    fireEvent.click(screen.getByRole("button", { name: "Continuer" }));
     fireEvent.click(screen.getByText("Recevoir le secret"));
     expect(await screen.findByText("JBSWY3DPEHPK3PXP")).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Code de vérification"), { target: { value: "654321" } });

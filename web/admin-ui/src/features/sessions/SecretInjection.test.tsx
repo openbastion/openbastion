@@ -24,7 +24,7 @@ function renderInjection(
   const { api, calls } = fakeApi(routes);
   const view = render(
     <SignedInContext.Provider value={{ api, who: null, signOut: vi.fn() }}>
-      <SecretInjection session={currentSession} credentials={credentials as unknown as import("../../shared/webauthn").Credentials | undefined} />
+      <SecretInjection session={currentSession} credentials={credentials as unknown as import("@openbastion/auth-ui").Credentials | undefined} />
     </SignedInContext.Provider>,
   );
   return { calls, ...view };

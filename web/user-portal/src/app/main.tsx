@@ -4,6 +4,7 @@ import { App } from "./App";
 import { Api } from "../shared/api";
 import "@openbastion/design-tokens/styles.css";
 import "./portal.css";
+import "./tailwind.css";
 
 // ONE client for the page's lifetime: the token set at login is on it, and nowhere else.
 const api = new Api();

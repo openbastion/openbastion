@@ -1,14 +1,14 @@
 import { useEffect, useState } from "react";
 import { Api, ApiError } from "../../shared/api";
+import { Challenge, readChallenge } from "@openbastion/auth-ui";
 
 // A source the Gateway offers: a directory of the organisation (ADR-0061) or a provider of its
 // identity federation (ADR-0035). With several, each is named by its id (ADR-0076).
 export type Provider = { id: string; label: string };
 
-// The second step of a login whose password was right, when its roles require a second factor
-// (ADR-0062, ADR-0065): whichever of these factors the challenge accepts — for a strict role, the
-// key only — or, not yet enrolled, the administrator's enrollment code.
-export type Challenge = { kind: "required" | "enrollment_required"; challenge: string; factors: string[]; webauthn?: unknown };
+// The second step of a login whose password was right (ADR-0062, ADR-0065): read by the shared
+// package (ADR-0165), so that both applications see the same challenge in the same refusal.
+export type { Challenge } from "@openbastion/auth-ui";
 
 // providers reads a listing of the Gateway; null when it does not give one (an older Gateway).
 function providers(r: unknown, key: string): Provider[] | null {
@@ -20,13 +20,7 @@ function providers(r: unknown, key: string): Provider[] | null {
 // mfaChallenge: the challenge a login answers when the password was right and its roles require a
 // second factor (ADR-0062) — a 401 that carries it — or null for any other refusal.
 export function mfaChallenge(err: unknown): Challenge | null {
-  if (!(err instanceof ApiError) || err.status !== 401) return null;
-  const b = err.body as { mfa?: unknown; challenge?: unknown; factors?: unknown; webauthn?: unknown } | undefined;
-  if ((b?.mfa === "required" || b?.mfa === "enrollment_required") && typeof b.challenge === "string") {
-    const factors = Array.isArray(b.factors) ? (b.factors as string[]) : ["totp"]; // before ADR-0065: TOTP only
-    return { kind: b.mfa, challenge: b.challenge, factors, webauthn: b.webauthn };
-  }
-  return null;
+  return err instanceof ApiError ? readChallenge(err.status, err.body) : null;
 }
 
 // Which sources the Gateway turns on. Unknown — an older Gateway, or any refusal — leaves the page

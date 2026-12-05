@@ -6020,3 +6020,12 @@ Validation de l'incrément 65 :
 - **Conditions** : le test se saute sans `TEST_DATABASE_URL`. La partie navigateur se saute sans portail construit (`make ui-build`) ou sans Chrome.
 - **Constaté** : une action de l'utilisateur n'apparaît dans « Activité » qu'au bout de 10 s, la marge d'horloge du portail (renversable).
 - **ADR-0163** : mise en œuvre complète (#389 à #393).
+
+## 2026-12-05 — ADR-0165 et ADR-0166 : `@openbastion/auth-ui` et Tailwind sur les tokens
+
+- **Fait** : le paquet `web/packages/auth-ui/` (`AuthFlow`, `SecondFactor`, `EnrollWizard`, `CodeForm`, cérémonies WebAuthn déplacées de l'Admin UI). Il réalise la maquette fournie (`auth-ui-package`, `auth-standalone`) sur le contrat `/auth/login` et `/auth/mfa/*`. Le User Portal passe à `AuthFlow` : clé de sécurité, enrôlement, clé de secours. L'Admin UI utilise `SecondFactor`. Tailwind 4.3.5 par `@tailwindcss/postcss` dans les deux applications, avec le thème `design-tokens/tailwind.css` (`--*: initial`, chaque valeur un `var(--ob-…)`). 178 lignes `.second-factor-*` retirées de `styles.css`.
+- **Vérifié** : `make ui-test ui-build` vert (Admin UI 408, portail 187), gardes de tokens vertes. Mutations : 5 sur 5 tuées dans les cérémonies, 5 sur 5 dans le thème, 2 contre-épreuves de compilation. Sur processus réels, avec le Chromium de Playwright (`CHROME`) et PostgreSQL (`obpg`), sont verts : ADR-0134 (enrôlement d'une clé virtuelle), écran VNC (Admin UI et portail), activité et profil du portail, collage opérateur.
+- **Non vérifié ici** : `TestScreenFlow_RDPOperatorPasteInAHeadlessBrowser` s'est sauté (cible RDP absente) ; le sélecteur corrigé est le même que celui du test VNC vert. Une vraie clé matérielle. Le rendu visuel dans la prévisualisation Base44.
+- **Constaté** : `make build` échoue sur cet hôte, faute de `buf` (`proto-gen`). C'est antérieur à ce changement. La garde d'ADR-0134 (« un rôle strict ne se voit pas proposer de code ») visait `#second-factor-code`, disparu : elle vise maintenant `input[name="code"]`.
+- **Non repris de la maquette**, faute de contrat : passkey sans mot de passe, codes de récupération, confiance à l'appareil, push, détection SSO, nom d'appareil, verrouillage côté client.
+- **Suite** : migration des classes `ob-*` (backlog § 2.4), une famille de primitives par PR ; puis le premier pas de l'Admin UI dans `AuthFlow` (annuaires, OIDC).
