@@ -125,6 +125,45 @@ curl --fail --silent --show-error \
   'https://127.0.0.1:8082/audit/v1/reports/privileged-activity'
 ```
 
+## `POST /audit/v1/me/activity` (ADR-0163)
+
+L'activité d'un utilisateur, lue sur l'historique vérifié (chaîne retenue et archives), comme le relevé ci-dessus. Elle contient les événements dont il est l'acteur, et les connexions refusées sous son nom de connexion.
+
+- **Appelant mTLS autorisé :** `api-gateway` seul. `admin-cli` est refusé : il lirait l'activité d'une personne sans être cette personne.
+- **Méthode :** `POST`, parce que le corps nomme une personne, ce qu'une URL laisserait dans les journaux. La lecture n'écrit rien. `405` pour une autre méthode.
+- **Corps** (4 Kio au plus, champs inconnus refusés) : `{"actor_id": "…", "login_name": "…", "from": "<RFC 3339>", "to": "<RFC 3339>"}`.
+  - `actor_id`, exigé : le `sub` du jeton vérifié par la Gateway.
+  - `login_name` : le `username` du même jeton, 256 octets au plus, UTF-8, sans caractère de contrôle. Vide, aucun refus de connexion n'est rapproché.
+- **Période :** `from < to`, `to` au plus à l'heure du service (tronquée à la microseconde), 31 jours au plus. Sinon `400`.
+- **Sélection :**
+  - les événements de `[from, to)` dont `actor_id` est l'appelant ;
+  - les `auth.login_refused` sans acteur, de type `login`, dont la ressource est exactement `login_name` (casse comprise).
+  - Les plus récents d'abord, 200 au plus ; `truncated` au-delà.
+
+| Réponse | Quand |
+|---|---|
+| `200` | Historique vérifié, comme pour le relevé ; rien n'est écrit. `Cache-Control: no-store`. |
+| `400` | Corps, lecteur ou période invalide. |
+| `429` `activity_busy` | Le service sert déjà 2 lectures (`MaxConcurrentMyActivities`), sur des emplacements distincts de ceux des relevés : les unes ne font pas attendre les autres. Refusée, pas mise en file. `Retry-After: 5`. |
+| `503` | Chaîne, ancre, checkpoint ou archive non vérifiable, ou base indisponible. Aucun corps partiel, et ce n'est pas un verdict sur la chaîne (ADR-0119). |
+
+Réponse, chaque événement réduit à six champs, sans aucun détail :
+
+```json
+{
+  "from": "2026-11-28T00:00:00Z",
+  "to": "2026-12-05T00:00:00Z",
+  "as_of": "2026-12-05T09:14:02.123456Z",
+  "events": [
+    { "id": "…", "at": "2026-12-04T17:02:11.5Z", "action": "auth.login_refused", "result": "failure", "resource_type": "login", "resource_id": "alice" },
+    { "id": "…", "at": "2026-12-04T16:40:03Z", "action": "session.create", "result": "success", "resource_type": "session", "resource_id": "session_…" }
+  ],
+  "truncated": false
+}
+```
+
+**Coût mesuré** (5 décembre 2026, WSL, PostgreSQL 16 en conteneur) : sur 100 000 événements, une lecture prend 0,48 à 0,79 s (3 mesures), contre 1,94 s pour le relevé sur la même machine. Mesure : `ACTIVITY_REPORT_EVENTS=100000 go test ./internal/infrastructure -run PostgresMyActivity_Measure`.
+
 ## Lectures internes de la file d’alertes de session (ADR-0117/0122)
 
 Ces routes internes sont réservées à l’identité mTLS `api-gateway`. Elles ne sont pas des routes opérateur et ne sont jamais exposées directement. La Gateway doit vérifier le bearer token et la permission Authorization sur la ressource et l’action exactes avant chaque appel. Le certificat mTLS ne transporte que l’identité du workload ; aucun utilisateur ou rôle n’est accepté dans le corps ou la query.

@@ -1,6 +1,6 @@
 # ADR-0163 — L'activité et le profil d'un utilisateur sont deux lectures de ses propres données
 
-**Statut** `Proposé` · 5 décembre 2026 · `Accepté` seulement avec le go du propriétaire du projet, cité avec sa date
+**Statut** `Accepté` · 5 décembre 2026 · proposé le 5 décembre 2026 (#388), accepté par le propriétaire du projet le 5 décembre 2026 (« Accepté ADR-0163 »). Mise en œuvre : incrément 2 le 5 décembre 2026 ; incréments 3 à 6 à venir.
 
 **Contexte**
 
@@ -96,3 +96,11 @@
 - **Rendre les détails des événements** : ils peuvent nommer un approbateur, une adresse ou un ticket. Le portail n'en a pas besoin pour dire ce qui s'est passé. Écartée.
 - **Implémenter `GET /auth/me` et y ajouter le second facteur** : le contrat existe, mais sous `auth`, alors que le self-service d'ADR-0161 vit sous `/me/`. Deux noms pour une même lecture prêteraient à confusion à l'avenir. Écartée pour cet ADR, renversable.
 - **Ouvrir l'enrôlement et la révocation des facteurs dans le portail** : cela touche à la garantie de l'enrôlement par un administrateur (ADR-0062). Hors de cet ADR. Écartée.
+
+**Mise en œuvre**
+
+- **Incrément 2** (5 décembre 2026) : `POST /audit/v1/me/activity` dans l'Audit Service (`internal/application/my_activity.go`), documenté dans `docs/api/internal/audit-service.md`.
+  - **Coût mesuré** sur 100 000 événements (WSL, PostgreSQL 16 en conteneur) : 0,48 à 0,79 s par lecture, contre 1,94 s pour le relevé d'ADR-0160 sur la même machine. Les bornes du § 3 restent celles décidées.
+  - **Deux lectures à la fois au plus**, sur des emplacements distincts de ceux des relevés : une page visitée par beaucoup d'utilisateurs ne fait pas attendre le relevé d'un auditeur, ni l'inverse. Une lecture en trop reçoit `429`, sans file d'attente (valeur de départ, renversable).
+  - **Le rapprochement d'un refus est exact**, casse comprise. Un refus tapé sous une autre casse n'est pas montré. Le budget des refus, lui, compte les noms sans tenir compte de la casse.
+  - **Tests** : 7 tests unitaires, 3 de la route, les règles d'appelants, un test PostgreSQL, et la mesure (opt-in). 26 mutations : 25 tuées, une équivalente (un refus sans nom ne peut pas exister : la chaîne exige une ressource). Deux avaient d'abord survécu ou bloqué : une autre action sur la ressource `login`, désormais testée ; et un relevé privé de son propre emplacement, qui faisait attendre le test jusqu'à son délai, désormais borné à 5 s.

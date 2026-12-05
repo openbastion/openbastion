@@ -68,6 +68,8 @@ type AuditService struct {
 
 	// activityReports counts the privileged-activity reports being computed (ADR-0160).
 	activityReports atomic.Int32
+	// myActivities counts the reads of a user's own activity being computed (ADR-0163).
+	myActivities atomic.Int32
 }
 
 func NewAuditService(store Store) *AuditService {

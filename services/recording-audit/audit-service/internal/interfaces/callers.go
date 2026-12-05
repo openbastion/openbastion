@@ -23,6 +23,9 @@ func CallerRules() []mtls.Rule {
 		// The privileged-activity report (ADR-0160): computed on the verified history; each read
 		// is written to the chain in the name of the reader before the report is served.
 		{Method: http.MethodPost, Path: "/audit/v1/reports/privileged-activity", Callers: []string{mtls.AdminCLI, mtls.APIGateway}},
+		// A user's own activity (ADR-0163): the Gateway alone, which names the user it verified.
+		// admin-cli is not admitted: it would read a person's activity without being that person.
+		{Method: http.MethodPost, Path: "/audit/v1/me/activity", Callers: []string{mtls.APIGateway}},
 		// The heads of the session metadata (ADR-0116 §4): the Session Broker's only.
 		{Method: http.MethodPost, Path: "/audit/v1/session-metadata/attestations", Callers: []string{mtls.SessionBroker}},
 		{Method: http.MethodGet, Path: "/audit/v1/session-metadata/head", Callers: []string{mtls.SessionBroker}},

@@ -196,6 +196,7 @@ var notMirrored = map[string]string{
 	"audit-service/sessionAlertAcknowledgementRequest":       "private HTTP/JSON request for acknowledgement; actor_id is supplied only by the mTLS-authorized Gateway from its verified bearer-token context (ADR-0136)",
 	"audit-service/sessionAlertAcknowledgementResponse":      "private HTTP/JSON acknowledgement response DTO, documented in docs/api/internal/audit-service.md; no Protobuf RPC added",
 	"audit-service/activityReportRequest":                    "requête HTTP/JSON interne du relevé d'activité (ADR-0160), décrite dans docs/api/internal/audit-service.md ; actor_id n'est accepté que de la Gateway, qui le tire du jeton vérifié ; pas de RPC Protobuf ajouté",
+	"audit-service/myActivityRequest":                        "requête HTTP/JSON interne de l'activité d'un utilisateur (ADR-0163), décrite dans docs/api/internal/audit-service.md ; actor_id et login_name viennent du jeton vérifié par la Gateway, seule appelante ; pas de RPC Protobuf ajouté",
 	"audit-service/SessionAlertSummary":                      "résumé HTTP/JSON interne des alertes (ADR-0117/0122), contrat décrit dans docs/api/internal/audit-service.md ; pas de RPC Protobuf ajouté",
 	"session-broker/headResponseBody":                        "idem — the Broker’s reading of the head; agreement proved by TestPostgresFlow_ARolledBackSessionIsRefusedByTheBroker",
 	"authorization/checkAccessRequest":                       "the Authorization contract is described in docs/api/grpc/README.md §8, not yet in proto/",
