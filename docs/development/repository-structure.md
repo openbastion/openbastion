@@ -242,6 +242,7 @@ web/
 | `packages/icons/` | Source commune des icônes de marque et fonctionnelles |
 | `packages/ui/` | Composants React/TypeScript génériques et styles tokenisés, sans connaissance des domaines PAM |
 | `packages/screen/` | Client du protocole d'écran de la Gateway (`@openbastion/screen`, ADR-0162) : protocole, clavier, `ScreenView` ; sans route, jeton, stockage ni texte propre |
+| `packages/auth-ui/` | Connexion web partagée (`@openbastion/auth-ui`, ADR-0165) : cérémonies du second facteur et WebAuthn sur le contrat public, `AuthFlow`, `SecondFactor`, `EnrollWizard`, `CodeForm` ; sans client HTTP, jeton, stockage ni texte propre |
 | `packages/design-tokens/` | Tokens sémantiques et thèmes clair/sombre |
 | `packages/api-client/` | Client HTTP de l'API publique Gateway uniquement |
 | `packages/contracts/` | Types frontend issus des contrats API publics ; OpenAPI reste la source de vérité |
