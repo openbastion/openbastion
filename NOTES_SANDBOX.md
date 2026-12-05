@@ -5974,3 +5974,11 @@ Validation de l'incrément 65 :
 - **Mesuré** : User Portal 139 tests (+14), `tsc` et `vite build` propres ; Admin UI 397 tests inchangés. Mutations : 16 sur 16 tuées, après deux tests ajoutés.
 - **Correction de test** : un test attendait le texte « Connexion à la cible… », affiché dès le rendu, alors que le socket s'ouvre dans un effet juste après ; sous charge, il lisait le socket trop tôt. Les tests attendent maintenant le socket lui-même.
 - **Non vérifié** : l'écran du portail dans un vrai navigateur, contre la Gateway (incrément 3), et la prévisualisation Base44.
+
+## 2026-12-05 — ADR-0162, incrément 3 : le portail dans un vrai navigateur
+
+- **Fait** : `TestScreenFlow_VNCInAHeadlessBrowser` (`test/integration/screen_vnc_browser_test.go`) reçoit le sous-test « the same screen from the User Portal (ADR-0162) ». La Gateway sert aussi `/portal/` (`USER_PORTAL_DIR`) quand le portail est construit. Le requérant se connecte, ouvre l'écran depuis « Mes sessions », voit la première image et tape une touche que la cible reçoit. La page ne garde ni cookie lisible ni jeton. Terminer la session affiche « La session a été révoquée. » et « Rouvrir l'écran ». ADR-0162 est mis en œuvre ; la limite « aucun test de navigateur du portail » d'ADR-0075 est refermée.
+- **Mesuré en local** (WSL, PostgreSQL `obpg`, Chromium de Playwright via `CHROME`, fausse cible RFB) : le test passe en 89,5 s, le sous-test du portail en 2,2 s. Contre-épreuve : un portail construit avec son `connect` en `omit` échoue (« La connexion à l'écran a été perdue »).
+- **Deux corrections du test avant qu'il passe** : `innerText` applique les transformations CSS du titre, et une valeur rendue par `eval` est du JSON (`\u00c9`) ; le test lit `textContent` et décode (`evalString`).
+- **Limite constatée** : quand l'écran prend fin, la liste du portail n'est pas relue ; la session reste « Active » jusqu'à « Actualiser » (consigné dans ADR-0075).
+- **Non vérifié en local** : le vrai TigerVNC (CI seulement) et la prévisualisation Base44, qui ne sert pas le portail.

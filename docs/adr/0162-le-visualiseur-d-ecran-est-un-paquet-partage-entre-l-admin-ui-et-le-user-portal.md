@@ -1,6 +1,6 @@
 # ADR-0162 — Le visualiseur d'écran est un paquet partagé entre l'Admin UI et le User Portal
 
-**Statut** `Accepté` · 4 décembre 2026 · proposé le 4 décembre 2026 (#384), accepté par le propriétaire du projet le 4 décembre 2026 (« Accepté »). Mise en œuvre : incrément 1 le 4 décembre 2026 (paquet et déplacement, #385), incrément 2 le 5 décembre 2026 (« Ouvrir l'écran » dans le portail) ; incrément 3 à venir.
+**Statut** `Accepté` · 4 décembre 2026 · proposé le 4 décembre 2026 (#384), accepté par le propriétaire du projet le 4 décembre 2026 (« Accepté »). Mis en œuvre : incrément 1 le 4 décembre 2026 (paquet et déplacement, #385), incrément 2 le 5 décembre 2026 (« Ouvrir l'écran » dans le portail, #386), incrément 3 le 5 décembre 2026 (test de navigateur du portail servi par la Gateway).
 
 **Contexte**
 
@@ -74,3 +74,4 @@
 - **Incrément 1, dépendances** : `@openbastion/screen` déclare `react` et `@openbastion/ui` en dépendances paires. Les deux applications résolvent `@openbastion/*` depuis leur propre `node_modules` (`tsconfig.json`), comme Radix.
 - **Incrément 2, cookie** : le portail, dont toutes les requêtes partaient en `credentials: "omit"`, reçoit un seul appel en `same-origin`, celui du `connect` d'écran ; sans lui, le navigateur ignorerait le cookie d'attachement. C'est la même règle que dans l'Admin UI.
 - **Incrément 2, mots** : le sens des codes de fin est propre au portail. Une cause côté compte (épinglage, TLS, NLA, Kerberos, identifiants) renvoie à l'administrateur du compte au lieu de nommer le coffre.
+- **Incrément 3, cible** : le test ouvre l'écran VNC de la cible du job PostgreSQL de la CI (le vrai TigerVNC, `OPENBASTION_VNC_TARGET`), ou la fausse cible RFB sans elle, et non celle de la démonstration Base44. C'est un sous-test de `TestScreenFlow_VNCInAHeadlessBrowser`, qui partage sa pile, sauté si le portail n'est pas construit.

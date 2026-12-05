@@ -42,5 +42,5 @@ npm run build             # tsc --noEmit, puis vite build dans dist/ — ce que 
 
 ## Lots suivants (ADR-0075 § 9)
 
-- UP-05, la suite : transferts de fichiers, et un test de navigateur du portail servi par la Gateway (ADR-0162, incrément 3).
+- UP-05, la suite : transferts de fichiers.
 - UP-06, la suite : activité personnelle, MFA et préférences du profil, chacun avec son contrat public.
