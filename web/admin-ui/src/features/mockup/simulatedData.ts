@@ -1,4 +1,4 @@
-// SIMULATED DATA — ADR-0142. The public API exposes none of this: no live-session feed, no
+// SIMULATED DATA — ADR-0164. The public API exposes none of this: no live-session feed, no
 // transport metrics (RTT/FPS), no take-over, no administrative session, no stream inspection and
 // no structured audit read. These fixtures let the interface of the admin UI mockup be reviewed
 // before those contracts exist. They are static, never sent to the API, never stored, and every

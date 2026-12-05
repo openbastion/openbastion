@@ -481,7 +481,6 @@ Dans l'ordre des numéros, c'est-à-dire l'ordre où les décisions ont été pr
 | [ADR-0141](0141-le-client-rdp-annonce-dstblt-apres-decoder-son-profil-complet.md) | Le client RDP annonce DstBlt seulement après décodage de son profil complet | Accepté | Proxy écran RDP et VNC |
 | [ADR-0142](0142-cache-bitmap-rdp-v2-v3-et-ordres-memblt.md) | Le cache bitmap RDP v2/v3 n'est annoncé qu'avec MemBlt et Mem3Blt bornés | Accepté | Proxy écran RDP et VNC |
 | [ADR-0143](0143-cache-de-pinceaux-rdp-et-brosses-motif-bornees.md) | Le cache de pinceaux RDP reste borné par session et n'est annoncé qu'avec ses consommateurs | Accepté | Proxy écran RDP et VNC |
-| [ADR-0143](0143-les-elements-de-maquette-sans-contrat-d-api-sont-simules-et-signales.md) | Les éléments de maquette sans contrat d'API sont simulés, signalés et isolés | Proposé | Admin UI |
 
 | [ADR-0144](0144-activation-du-profil-patblt-et-opaquerect-rdp.md) | PatBlt et OpaqueRect partagent l’index de négociation 1, annoncé uniquement en 32 bpp | Accepté | Proxy écran RDP et VNC |
 
@@ -505,6 +504,7 @@ Dans l'ordre des numéros, c'est-à-dire l'ordre où les décisions ont été pr
 | [ADR-0161](0161-le-self-service-d-un-operateur-repose-sur-deux-lectures-ses-comptes-utilisables-et-ses-sessions.md) | Le self-service d'un opérateur repose sur deux lectures : ses comptes utilisables et ses propres sessions | Accepté | Interfaces et notifications |
 | [ADR-0162](0162-le-visualiseur-d-ecran-est-un-paquet-partage-entre-l-admin-ui-et-le-user-portal.md) | Le visualiseur d'écran est un paquet partagé entre l'Admin UI et le User Portal | Accepté | Interfaces et notifications |
 | [ADR-0163](0163-l-activite-et-le-profil-d-un-utilisateur-sont-deux-lectures-de-ses-propres-donnees.md) | L'activité et le profil d'un utilisateur sont deux lectures de ses propres données | Accepté | Interfaces et notifications |
+| [ADR-0164](0164-les-elements-de-maquette-sans-contrat-d-api-sont-simules-et-signales.md) | Les éléments de maquette sans contrat d'API sont simulés, signalés et isolés | Proposé | Admin UI |
 | [ADR-0165](0165-les-parcours-d-authentification-web-partagent-les-ceremonies-webauthn.md) | La connexion web est un paquet partagé : formulaire, second facteur et enrôlement WebAuthn, sur le contrat public | Proposé | Interfaces et notifications |
 | [ADR-0166](0166-postcss-et-tailwind-pour-les-styles-web-partages.md) | Tailwind, par PostCSS, sert les styles web ; son thème est exclusivement celui des design tokens | Proposé | Interfaces et notifications |
 | [ADR-0167](0167-la-migration-des-classes-ob-vers-tailwind-garde-le-rendu-a-l-identique.md) | La migration des classes `ob-*` vers Tailwind garde le rendu à l'identique : ordre des feuilles, `data-slot`, `tailwind-merge` et banc d'équivalence | Proposé | Interfaces et notifications |

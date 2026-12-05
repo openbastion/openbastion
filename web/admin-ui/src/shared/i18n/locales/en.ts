@@ -31,7 +31,7 @@ export default {
   },
   simulated: {
     badge: "Simulated data",
-    badgeTitle: "These values are fictitious: the public API does not provide them (ADR-0142).",
+    badgeTitle: "These values are fictitious: the public API does not provide them (ADR-0164).",
     sessions: {
       title: "Active sessions",
       note: "Inspect the stream, take over (shared or exclusive) or open an administrative session.",

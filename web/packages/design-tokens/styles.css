@@ -4152,7 +4152,7 @@ main.login {
   border-radius: 0.35rem;
 }
 
-/* Simulated mockup elements (ADR-0142): always marked, never mistaken for measured data. */
+/* Simulated mockup elements (ADR-0164): always marked, never mistaken for measured data. */
 .simulated-panel { margin-top: 1.1rem; padding: 1rem 1.25rem; background: var(--ob-color-bg-surface); border: 1px solid var(--ob-color-border-subtle); border-radius: 0.75rem; }
 .simulated-panel-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.8rem; flex-wrap: wrap; }
 .simulated-panel-heading h3 { margin: 0; color: var(--ob-color-text-primary); font-size: 0.9rem; }
