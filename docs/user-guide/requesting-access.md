@@ -37,3 +37,13 @@ La rubrique **Demandes** du portail (`/portal/`) propose le même catalogue.
 - **Une réponse incertaine** (pas de réponse, erreur inattendue) : le portail ne renvoie pas la demande de lui-même. Il dit de regarder « Mes demandes » avant de réessayer, pour ne pas la doubler.
 - **« Mes demandes »** : vos demandes en attente, refusées, ou toutes. Chacune a ses étapes : demande enregistrée, décision (avec sa date quand le serveur l'a donnée), puis active, échue ou terminée. La date de la demande elle-même n'est pas fournie par l'API ; elle n'est pas affichée.
 - **Ce que le portail ne fait pas** : la dérogation d'urgence (« break-glass »), et la saisie d'un identifiant qui n'est pas dans votre catalogue. Ces deux cas restent dans l'Admin UI.
+
+### Votre activité et votre profil (ADR-0163)
+
+- **Activité** : ce que vous avez fait sur les 7 derniers jours, ou 30 au choix, et les connexions refusées sous votre nom de connexion, les plus récentes d'abord (200 au plus). C'est lu sur la chaîne d'audit vérifiée : si elle ne peut pas l'être, la page le dit et n'affiche rien.
+  - Vous n'y voyez pas les gestes d'autres personnes sur vos demandes et vos sessions, comme une décision d'approbation ou une terminaison par un administrateur. Leur état est dans « Demandes » et « Sessions ».
+  - Les connexions refusées sont enregistrées dans une limite par nom : elles n'y sont pas toutes.
+  - Une connexion refusée sous votre nom que vous ne reconnaissez pas : prévenez votre administrateur.
+- **Profil** : votre nom, votre identifiant, la source de votre identité, vos rôles, et votre second facteur. Pour chaque clé de sécurité, vous voyez sa date d'ajout et de dernière connexion.
+  - Le portail ne modifie rien ici. L'enrôlement passe par le code qu'un administrateur vous remet, la révocation par un administrateur.
+  - Une date de dernière connexion qui ne vous dit rien : prévenez votre administrateur.

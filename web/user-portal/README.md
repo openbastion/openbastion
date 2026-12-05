@@ -2,12 +2,12 @@
 
 L'espace self-service des opérateurs ([ADR-0075](../../docs/adr/0075-architecture-du-user-portal-et-socle-frontend-partage.md)) : React, TypeScript et Vite, sur le socle partagé `web/packages/` (`@openbastion/ui`, `@openbastion/design-tokens`, `@openbastion/icons`). Il parle à l'API publique de la Gateway et à rien d'autre.
 
-## État : UP-01 à UP-04, et les approbations d'UP-06
+## État : UP-01 à UP-04, et UP-06 (approbations, activité, profil)
 
 - **Connexion** : un compte local (`POST /auth/login`), et le code à usage unique quand les rôles l'exigent (`POST /auth/mfa/verify`).
   - Pas encore pris en charge : annuaire, fournisseur fédéré, clé de sécurité, enrôlement. Un défi que le portail ne sait pas traiter est annoncé, et renvoie vers l'Admin UI.
 - **Jeton en mémoire seulement** : jamais en stockage, ni dans une URL, ni dans un journal. Recharger la page déconnecte.
-- **Coque partagée** (`AppShell`, `AppSidebar`, `AppNavigation`) avec les seules destinations livrées : « Accueil », « Ressources », « Demandes », « Sessions » et « Approbations ».
+- **Coque partagée** (`AppShell`, `AppSidebar`, `AppNavigation`) avec les seules destinations livrées : « Accueil », « Ressources », « Demandes », « Sessions », « Approbations », « Activité » et « Profil ».
 - **Accueil et ressources** (UP-02) : le catalogue de `GET /me/accounts` (ADR-0161), lu une fois par connexion.
   - L'accueil en donne le nombre de comptes, et ceux soumis à approbation.
   - « Ressources » liste chaque compte et permet d'y chercher, sans requête.
@@ -19,6 +19,13 @@ L'espace self-service des opérateurs ([ADR-0075](../../docs/adr/0075-architectu
 - **Approbations** (UP-06) : les demandes que l'appelant peut décider (`GET /sessions?status=pending_approval`).
   - Approuver ou rejeter (`POST /sessions/{id}/approve`, `/reject`) demande une confirmation qui dit ce qui suit.
   - La rubrique est offerte à tous : qui peut décider, c'est le serveur qui le dit (liste vide), pas un rôle lu dans le jeton.
+- **Activité** (UP-06, ADR-0163) : `GET /me/activity` sur les 7 derniers jours, ou 30 au choix. Ce sont les actions de l'appelant et les connexions refusées sous son nom, lues sur la chaîne d'audit vérifiée, les plus récentes d'abord, 200 au plus.
+  - Chaque action connue a son libellé ; une action inconnue s'affiche par son nom technique, comme texte.
+  - La page dit ce qui n'y est pas : les gestes d'autrui sur ses objets, et les refus au-delà de leur budget.
+  - La période finit 10 s avant l'horloge de la page, qui peut avancer sur celle du serveur (renversable).
+- **Profil** (UP-06, ADR-0163) : `GET /me/profile`, en lecture seule. Ce sont l'identité, les rôles, l'application d'authentification configurée ou non, et pour chaque clé de sécurité sa date d'ajout et de dernière connexion.
+  - Aucun geste : la page dit où l'enrôlement et la révocation se font.
+  - Un profil qui n'est pas celui du jeton est rejeté.
 - **Sessions** (UP-04) : l'historique de `GET /me/sessions`, filtrable par état et paginé.
   - Une session SSH active se connecte par `POST /sessions/{id}/connect`. Le ticket à usage unique est affiché avec la commande `ssh`, et n'est gardé nulle part. Il disparaît à son échéance, quand on le masque ou quand on quitte la page.
   - Terminer (`DELETE /sessions/{id}`) demande une confirmation qui nomme le compte.
@@ -43,4 +50,4 @@ npm run build             # tsc --noEmit, puis vite build dans dist/ — ce que 
 ## Lots suivants (ADR-0075 § 9)
 
 - UP-05, la suite : transferts de fichiers.
-- UP-06, la suite : activité personnelle, MFA et préférences du profil, chacun avec son contrat public.
+- Gestes sur le second facteur depuis le portail (enrôlement, révocation) : chacun aura son ADR (ADR-0163 § 5).

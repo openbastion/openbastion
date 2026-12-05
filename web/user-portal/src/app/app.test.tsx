@@ -63,7 +63,9 @@ describe("User Portal — UP-01", () => {
     expect(nav.textContent).toContain("Sessions");
     expect(nav.textContent).toContain("Demandes");
     expect(nav.textContent).toContain("Approbations");
-    expect(nav.textContent).not.toMatch(/Activité|Profil/);
+    // Delivered by ADR-0163 (a destination appears with the lot that delivers it, ADR-0075 § 9).
+    expect(nav.textContent).toContain("Activité");
+    expect(nav.textContent).toContain("Profil");
   });
 
   it("asks the one-time code a role requires, and sends it with the challenge", async () => {

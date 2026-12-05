@@ -6004,3 +6004,11 @@ Validation de l'incrément 65 :
 - **Vérifié** : tests de l'Authentication et de la Gateway verts, PostgreSQL réel compris ; test de contrat interne vert. Mutations : 30 sur 30 tuées.
 - **Constaté** : PostgreSQL date une clé à son insertion (`created_at`), et ignore la date fournie par l'appelant ; le test le dit.
 - **Suite** : incrément 5, les rubriques « Activité » et « Profil » du portail.
+
+## 2026-12-05 — ADR-0163, incrément 5 : « Activité » et « Profil » dans le User Portal
+
+- **Fait** : deux rubriques du portail. « Activité » lit `GET /me/activity` sur 7 ou 30 jours ; « Profil » lit `GET /me/profile`, en lecture seule. Les deux réponses sont validées strictement.
+- **Vérifié** : Vitest 183/183 (44 nouveaux) ; `tsc` et build verts. Mutations : 19 sur 19 tuées.
+- **Limite** : la période de l'activité finit 10 s avant l'horloge de la page (renversable).
+- **Non vérifié ici** : un vrai navigateur sur une vraie pile ; c'est l'incrément 6.
+- **Suite** : incrément 6, le parcours sur processus réels et le test en navigateur.
