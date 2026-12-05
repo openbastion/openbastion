@@ -1,6 +1,6 @@
 # ADR-0163 — L'activité et le profil d'un utilisateur sont deux lectures de ses propres données
 
-**Statut** `Accepté` · 5 décembre 2026 · proposé le 5 décembre 2026 (#388), accepté par le propriétaire du projet le 5 décembre 2026 (« Accepté ADR-0163 »). Mise en œuvre : incréments 2 à 5 le 5 décembre 2026 ; incrément 6 à venir.
+**Statut** `Accepté` · 5 décembre 2026 · proposé le 5 décembre 2026 (#388), accepté par le propriétaire du projet le 5 décembre 2026 (« Accepté ADR-0163 »). Mise en œuvre complète le 5 décembre 2026 (incréments 2 à 6, #389 à #393).
 
 **Contexte**
 
@@ -120,3 +120,9 @@
   - **Validation stricte** des deux réponses : champs exacts, bornes, événements uniques et du plus récent au plus ancien.
   - **Tests** : 44 nouveaux (Vitest), 183 au total. 19 mutations, toutes tuées. L'une d'elles, une boucle de rendu, ne fait pas échouer le test proprement : elle bloque le processus de test jusqu'au délai.
   - **Défaut trouvé et corrigé pendant l'écriture** : une horloge passée en valeur par défaut d'un paramètre était une nouvelle fonction à chaque rendu. La lecture recommençait sans fin, le piège déjà rencontré avec `api = new Api()`. Un test vérifie désormais qu'une période donne une seule lecture.
+- **Incrément 6** (5 décembre 2026) : `test/integration/me_activity_profile_flow_test.go`, sur processus réels (Audit Service, Authentication sur PostgreSQL, Gateway).
+  - **Activité** : Alice voit son propre login, et le refus sous son nom exact. Elle ne voit ni le refus tapé sous une autre casse de son nom, ni les événements de Bob ; Bob ne voit rien d'Alice. Aucun détail ne passe.
+  - **Paramètres** : un `actor_id`, un `login_name` ou un `user_id` dans la requête donnent `400`. Une période de 40 jours est refusée, dans les mots de la Gateway.
+  - **Profil** : c'est celui du jeton. Après `disabled_at` posé en base, il donne `401`, alors que celui de Bob reste servi.
+  - **Dans un Chrome sans tête**, le portail construit et servi par la Gateway sous `/portal/` montre l'activité et le profil d'Alice, en lecture seule. Ce test attend que les événements aient 10 s, la marge de la période : c'est le comportement qu'un utilisateur constate.
+  - **Contre-épreuves** : quatre défauts introduits font échouer le test. Ce sont une Gateway qui n'envoie pas le nom de connexion, un Audit Service qui compare les noms sans la casse, une Gateway qui sert un compte désactivé, et un portail qui lit une autre route.
