@@ -5,12 +5,12 @@ Le graphe d'appels entre services. La source de vérité des appelants autorisé
 Les noms de service sont ceux des SAN URI `spiffe://<domaine>/<service>` : `api-gateway`, `authentication`, `authorization`, `session-broker`, `workflow-service`, `ssh-proxy`, `password-vault`, `audit-service`, `command-recorder`, `video-recorder`, `seaweedfs`, `rdp-vnc-proxy` et `admin-cli`.
 
 ```
-utilisateur ──HTTP──► api-gateway ──► authentication (login, verify)
+utilisateur ──HTTP──► api-gateway ──► authentication (login, verify, profil de l'appelant ; ADR-0163)
                           ├──────► workflow-service (gestion hiérarchie ; ADR-0138)
                           ├──────► session-broker (sessions et décisions)
                           ├──────► password-vault (comptes, rotation, épinglage)
                           ├──────► authorization (politiques et contrôles d'accès)
-                          ├──────► audit-service (lectures et acquittements autorisés)
+                          ├──────► audit-service (lectures et acquittements autorisés, activité de l'appelant ; ADR-0163)
                           ├──────► command-recorder (replay SSH)
                           └──────► video-recorder (replay vidéo)
 workflow-service ──mTLS──► authentication (authorization-context, statut actif et rôles courants)

@@ -2064,6 +2064,31 @@ paths:
             Retry-After:
               schema: { type: integer, minimum: 1, maximum: 300 }
         '503': { description: Audit Service indisponible, ou historique non vérifiable }
+  /me/profile:
+    get:
+      summary: Le profil de l'appelant (ADR-0163)
+      description: >-
+        L'identité de l'utilisateur du jeton vérifié, telle que l'Authentication Service la
+        connaît à l'heure de la lecture, et l'état de son second facteur, en lecture seule.
+        Aucun paramètre accepté. Ni secret, ni identifiant ou clé publique d'une clé de sécurité.
+        Un compte désactivé ou supprimé depuis l'émission du jeton reçoit 401. Aucune permission
+        demandée et pas d'écriture d'audit. Le portail n'enrôle ni ne révoque aucun facteur :
+        l'enrôlement passe par un code d'administrateur, la révocation par la CLI.
+      operationId: getMyProfile
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Le profil de l'appelant
+          headers:
+            Cache-Control:
+              schema: { type: string, enum: [no-store] }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MyProfile' }
+        '400': { description: Un paramètre de requête, quel qu'il soit }
+        '401': { description: Jeton absent ou invalide, ou compte désactivé ou supprimé depuis }
+        '503': { description: Authentication Service indisponible, ou réponse hors contrat }
   /reports/privileged-activity:
     get:
       summary: Relevé d'activité privilégiée sur une période fermée (ADR-0160)
@@ -2668,6 +2693,33 @@ components:
       schema: { type: string, format: uuid }
 
   schemas:
+    MyProfile:
+      type: object
+      additionalProperties: false
+      required: [id, username, displayName, identitySource, roles, mfa]
+      properties:
+        id: { type: string }
+        username: { type: string, maxLength: 1024 }
+        displayName: { type: string, maxLength: 1024 }
+        identitySource: { type: string, enum: [local, oidc, ldap] }
+        roles: { type: array, maxItems: 256, items: { type: string, maxLength: 1024 } }
+        mfa:
+          type: object
+          additionalProperties: false
+          required: [totp, securityKeys]
+          properties:
+            totp: { type: boolean, description: Un secret TOTP est enregistré }
+            securityKeys:
+              type: array
+              maxItems: 16
+              description: De la plus ancienne à la plus récente
+              items:
+                type: object
+                additionalProperties: false
+                required: [createdAt]
+                properties:
+                  createdAt: { type: string, format: date-time }
+                  lastUsedAt: { type: string, format: date-time, description: Absent si la clé n'a jamais signé de connexion }
     MyActivity:
       type: object
       additionalProperties: false

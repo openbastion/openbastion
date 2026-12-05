@@ -218,6 +218,7 @@ func (g *GatewayServer) Routes() *http.ServeMux {
 	mux.HandleFunc("/me/accounts", g.requireAuth(g.handleMeAccounts))            // ADR-0161
 	mux.HandleFunc("/me/sessions", g.requireAuth(g.handleMeSessions))            // ADR-0161
 	mux.HandleFunc("/me/activity", g.requireAuth(g.handleMeActivity))            // ADR-0163
+	mux.HandleFunc("/me/profile", g.requireAuth(g.handleMeProfile))              // ADR-0163
 	mux.HandleFunc("/sessions", g.requireAuth(g.handleSessionsCollection))
 	mux.HandleFunc("/approval-hierarchy", g.requireAuth(g.handleApprovalHierarchyCollection))
 	mux.HandleFunc("/approval-hierarchy/", g.requireAuth(g.handleApprovalHierarchyItem))

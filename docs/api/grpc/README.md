@@ -742,3 +742,16 @@ Transport HTTP/JSON sous mTLS, sans message Protobuf. Route : `GET /vault/v1/usa
 - **`422 too_many_accounts`** : plus de 5 000 comptes actifs.
 - **`503`** : l'Authorization Service a échoué ou n'a pas rendu une décision par question. Aucune liste partielle.
 - **Mesure** (PostgreSQL 16 local, Authorization Service réel, 4 992 comptes actifs) : un rôle qui n'a droit qu'à 10 comptes, pour qui chaque compte est demandé (50 lots), attend de 181 à 298 ms, et 1,42 s au premier appel. Un rôle qui a droit à tous s'arrête à 500 comptes, en moins de 125 ms.
+
+## 20. API Gateway → Authentication Service — profil d'un utilisateur (ADR-0163)
+
+Transport HTTP/JSON sous mTLS, sans message Protobuf. Route : `GET /auth/v1/internal/users/{user_id}/profile`, appelable par le seul certificat `api-gateway`, qui y met le `sub` du jeton vérifié. Aucun paramètre de requête n'est accepté (`400`).
+
+- **Compte actif** : `user_id`, `exists: true`, `active: true`, `username`, `display_name`, `identity_source` (`local`, `oidc`, `ldap`), `roles` (liste, même vide), et `mfa` :
+  - `totp` : un secret TOTP est enregistré ou non ;
+  - `security_keys` : pour chaque clé, `created_at` et, si elle a déjà signé une connexion, `last_used_at`, de la plus ancienne à la plus récente.
+- **Compte inconnu ou désactivé** : `user_id`, `exists`, `active`, et rien d'autre. La Gateway répond alors `401`.
+- **Jamais** : hash de mot de passe, secret TOTP, sujet ou fournisseur externe, identifiant ou clé publique d'une clé de sécurité.
+- **Base indisponible** (utilisateurs, TOTP ou clés) : `503`, jamais un profil partiel. `Cache-Control: no-store` sur chaque réponse.
+
+La Gateway relit la réponse strictement (champs inconnus refusés, `user_id` égal au `sub`, chaînes de 1 Kio et 256 rôles au plus, 16 clés au plus) ; tout écart donne `503`. Elle sert `GET /me/profile` (`openapi.yaml`, `getMyProfile`).

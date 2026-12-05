@@ -1,6 +1,6 @@
 # ADR-0163 — L'activité et le profil d'un utilisateur sont deux lectures de ses propres données
 
-**Statut** `Accepté` · 5 décembre 2026 · proposé le 5 décembre 2026 (#388), accepté par le propriétaire du projet le 5 décembre 2026 (« Accepté ADR-0163 »). Mise en œuvre : incréments 2 et 3 le 5 décembre 2026 ; incréments 4 à 6 à venir.
+**Statut** `Accepté` · 5 décembre 2026 · proposé le 5 décembre 2026 (#388), accepté par le propriétaire du projet le 5 décembre 2026 (« Accepté ADR-0163 »). Mise en œuvre : incréments 2 à 4 le 5 décembre 2026 ; incréments 5 et 6 à venir.
 
 **Contexte**
 
@@ -108,3 +108,8 @@
   - **Ce que la Gateway transmet** : l'utilisateur (`sub`) et le nom de connexion (`username`) du jeton vérifié, et la période. Seuls `from` et `to` sont acceptés : un `actor_id` ou un `login_name` dans la requête donne `400`, sans appel à l'Audit Service.
   - **La réponse est relue, pas relayée** : champs inconnus refusés, 200 événements au plus, six champs bornés à 256 octets, `result` dans `success`/`failure`. Elle est réécrite dans l'orthographe de l'API publique (`resourceType`, `asOf`). Une réponse hors contrat ou un statut inattendu donne `503`, et jamais une partie de la liste. Les textes de l'Audit Service ne sont pas relayés.
   - **Tests** : 4 tests de la Gateway, la table du test de contrat interne. 19 mutations : 18 tuées, une équivalente (sans la lecture bornée, la longueur est refusée ensuite, au prix de la mémoire). Une autre avait d'abord survécu : un statut inattendu suivi d'une réponse en forme ; elle a reçu un test.
+- **Incrément 4** (5 décembre 2026) : `GET /auth/v1/internal/users/{user_id}/profile` dans l'Authentication Service, appelant `api-gateway` seul (`docs/api/grpc/README.md` § 20), puis `GET /me/profile` à la Gateway (`openapi.yaml`, `getMyProfile`).
+  - **Compte inconnu ou désactivé** : la route interne n'en dit que `exists` et `active`, comme `authorization-context`. La Gateway répond alors `401`.
+  - **Second facteur** : `totp` dit si un secret est enregistré ; chaque clé n'a que `createdAt` et, si elle a déjà signé une connexion, `lastUsedAt`, de la plus ancienne à la plus récente. Une base qui ne répond pas, pour les utilisateurs, le TOTP ou les clés, donne `503`, jamais un profil partiel.
+  - **Lecture stricte à la Gateway** : `user_id` égal au `sub` du jeton (le profil d'un autre donne `503`), champs inconnus refusés, chaînes de 1 Kio, 256 rôles et 16 clés au plus. Ces bornes valent contre une réponse démesurée ; l'Authentication garde 5 clés au plus.
+  - **Tests** : 5 tests de la route interne, les règles d'appelants, un test PostgreSQL, 4 tests de la Gateway, la table du test de contrat interne. 30 mutations, toutes tuées. Une avait d'abord survécu parce que le cas « 17 clés » en comptait 18 ; corrigé, avec le cas exact de 16 clés accepté.
