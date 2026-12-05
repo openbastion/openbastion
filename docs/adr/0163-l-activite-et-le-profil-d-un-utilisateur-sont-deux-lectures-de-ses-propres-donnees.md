@@ -1,0 +1,98 @@
+# ADR-0163 — L'activité et le profil d'un utilisateur sont deux lectures de ses propres données
+
+**Statut** `Proposé` · 5 décembre 2026 · `Accepté` seulement avec le go du propriétaire du projet, cité avec sa date
+
+**Contexte**
+
+- **La demande.** Le lot UP-06 d'[ADR-0075](0075-architecture-du-user-portal-et-socle-frontend-partage.md) (§ 4, § 9) prévoit, dans le User Portal :
+  - une rubrique *activité*, « limitée aux événements que l'API lui permet de consulter » ;
+  - une rubrique *profil*, faite des « informations d'identité exposées par les API prévues » et de l'état du second facteur.
+  - Les approbations d'UP-06 sont livrées (#383). Le propriétaire a donné son « Go UP-06 activité et profil » le 5 décembre 2026.
+- **Ce que l'API publique offre aujourd'hui**, constaté le 5 décembre 2026 :
+  - `GET /audit/events` figure dans `openapi.yaml`, mais la Gateway n'enregistre aucune route de ce nom (déjà constaté par ADR-0160). Et ce serait une recherche dans tout le journal, réservée à l'audit.
+  - `GET /auth/me` figure aussi dans `openapi.yaml` (schéma `User`), sans route à la Gateway.
+  - Le portail ne connaît de l'utilisateur que les revendications de son jeton (`sub`, `username`, `roles`, `exp`).
+  - Aucune route publique ne dit à un utilisateur quel second facteur protège son compte.
+- **Ce que le système sait déjà.**
+  - **La chaîne d'audit nomme l'acteur par son identifiant**, celui du `sub` du jeton :
+    - `auth.login*` et `auth.mfa_*` : l'utilisateur (`u.ID`) ;
+    - les demandes de session : le demandeur (`RequestedBy`) ;
+    - une décision d'approbation, acceptée ou refusée : l'approbateur (`decidedBy`), avec la session du demandeur comme ressource.
+  - **Une connexion refusée** s'écrit `auth.login_refused` avec un acteur vide, `resourceType = login` et le nom tapé, borné, comme `resourceId`. Ces refus sont soumis à un budget par nom (ADR-0020) : au-delà, ils ne sont plus écrits jusqu'à ce que le budget se reconstitue.
+  - **Un événement porte ses détails**, qui peuvent nommer une adresse, un ticket ou un autre utilisateur, par exemple l'approbateur d'une demande.
+  - **Le patron d'une projection d'audit** existe : ADR-0160 calcule un rapport dans l'Audit Service, sur la chaîne vérifiée (liens, HMAC, ancres, archives), et répond `503` plutôt qu'un résultat partiel. ADR-0123 (`Proposé`) demande que toute projection publique soit allowlistée, bornée et `no-store`.
+  - **L'Authentication Service** connaît, pour un utilisateur, son nom, son nom affiché, sa source d'identité, ses rôles, son état (actif ou désactivé), et ses clés de sécurité avec leur date de création et de dernière utilisation (ADR-0065, ADR-0066).
+- **Le précédent du self-service.** ADR-0161 a décidé `GET /me/accounts` et `GET /me/sessions`. L'identité vient du jeton vérifié, jamais d'un paramètre. Aucune permission n'est demandée pour lire ce qui est à soi. Ces lectures ne sont pas auditées.
+
+**Décision**
+
+1. **Deux lectures publiques, sous `/me/`, comme ADR-0161.**
+   - `GET /me/activity` : les événements de la chaîne d'audit qui concernent l'appelant.
+   - `GET /me/profile` : son identité et l'état de son second facteur.
+   - L'identité est toujours celle du jeton vérifié. La Gateway refuse tout paramètre autre que ceux listés ci-dessous (`400`).
+   - Aucune permission n'est demandée : on lit ce qui est à soi. Comme `/me/sessions`, ces lectures ne sont pas auditées (renversable : l'audit d'une lecture ajoute un événement à chaque visite de la page).
+2. **`GET /me/activity`, ce qui est rendu.**
+   - **Les événements dont l'acteur est l'appelant**, c'est-à-dire dont `actor_id` est le `sub` du jeton.
+   - **Les connexions refusées sous son nom de connexion** : `auth.login_refused` dont `resourceType = login` et dont `resourceId` est exactement le `username` du jeton. C'est la question « quelqu'un a-t-il essayé mon compte ? ». Le portail dit que ces refus sont soumis à un budget, donc qu'ils n'y sont pas tous.
+   - **Projection fermée**, par événement : `id`, `at`, `action`, `result` (`success` ou `failure`), `resourceType`, `resourceId`.
+     - Les détails ne sont jamais rendus : ni adresse, ni ticket, ni autre identité, ni empreinte.
+     - Le `resourceId` d'un événement dont l'appelant est l'acteur est un objet sur lequel il a agi lui-même : sa session, la demande d'autrui qu'il a décidée, un compte qu'il a administré. Celui d'une connexion refusée est son propre nom.
+   - **Ce qui n'y est pas**, et que le portail dit : les gestes d'autrui sur ses objets, quand l'acteur est quelqu'un d'autre. Par exemple, la décision d'un approbateur sur sa demande, ou un administrateur qui termine sa session. L'état de ses demandes et de ses sessions reste lisible dans « Mes demandes » et « Mes sessions » (ADR-0161).
+3. **`GET /me/activity`, bornes et calcul.**
+   - **Paramètres** : `from` et `to`, RFC 3339 UTC, obligatoires.
+     - `from < to ≤ maintenant`, et la période dure 31 jours au plus. Hors bornes : `400`.
+     - Le portail demande les 7 derniers jours par défaut et laisse choisir 30 jours.
+   - **Réponse** : au plus 200 événements, du plus récent au plus ancien, avec `truncated` quand la période en compte davantage. Pas de curseur dans cet ADR : on resserre la période.
+   - **Calcul dans l'Audit Service**, sur la chaîne vérifiée, comme ADR-0160 § 2 :
+     - route interne `POST /audit/v1/me/activity`, corps `{actor_id, login_name, from, to}`, appelant `api-gateway` seul ;
+     - la Gateway tire `actor_id` et `login_name` du jeton vérifié ;
+     - une chaîne non vérifiable ou une archive illisible rendent la lecture indisponible (`503`), jamais partielle ;
+     - le coût de la vérification à chaque lecture est mesuré à l'incrément 2 avant que les bornes soient figées.
+   - `Cache-Control: no-store`.
+4. **`GET /me/profile`, ce qui est rendu.**
+   - **Identité** : `id`, `username`, `displayName`, `identitySource` (`local`, `oidc`, `ldap`), `roles`.
+   - **Second facteur**, en lecture seule :
+     - `totp` : configuré ou non ;
+     - `securityKeys` : pour chaque clé, `createdAt` et `lastUsedAt`. Ni l'identifiant de la clé, ni sa clé publique.
+   - **Calcul** : la Gateway appelle une route interne de l'Authentication Service, `GET /auth/v1/internal/users/{user_id}/profile`, appelant `api-gateway` seul, avec le `sub` du jeton.
+     - Un compte désactivé ou inconnu reçoit `401`, comme un jeton qui ne vaut plus.
+     - L'Authentication Service indisponible : `503`.
+   - `Cache-Control: no-store`.
+   - `GET /auth/me` reste dans le contrat tel quel, non implémenté : le retirer romprait un contrat public (renversable par un ADR ultérieur qui le remplace).
+5. **Aucun geste de profil dans cet ADR.**
+   - Le portail n'enrôle ni ne révoque aucun facteur, et ne change aucun mot de passe.
+   - L'enrôlement passe par un code d'administrateur (ADR-0062, ADR-0066). Une clé se révoque par la CLI d'administration.
+   - Le profil dit où ces gestes se font. Chacun aura son ADR s'il vient au portail.
+   - La seule préférence reste le thème, gardé dans le navigateur (ADR-0075 § 6).
+6. **Le portail.**
+   - Rubrique « Activité » : la période (7 ou 30 jours), la liste, le motif d'une liste tronquée, et ce qui n'y figure pas (§ 2).
+     - Chaque action connue a son libellé dans le portail.
+     - Une action inconnue s'affiche par son nom technique, comme texte.
+   - Rubrique « Profil » : identité, rôles, second facteur et clés de sécurité.
+   - Les deux réponses sont validées strictement, comme celles d'UP-02 à UP-04 : une réponse hors contrat est rejetée entière.
+
+**Conséquences**
+
+- (+) Un utilisateur voit ce qu'il a fait et ce qu'on a tenté sous son nom, compté sur la même chaîne vérifiée que l'audit, sans recevoir le droit de lire le journal.
+- (+) Il sait quel second facteur protège son compte, et quand chaque clé a servi pour la dernière fois. Une clé inconnue ou une utilisation inattendue devient visible.
+- (+) Aucun nouveau service, aucune nouvelle permission, aucune nouvelle clé.
+- (−) Vérifier la chaîne à chaque lecture coûte, sur une grande installation. C'est mesuré avant de figer les bornes. Si c'est trop cher, une vérification partagée et datée est un ADR à part ; servir une lecture non vérifiée n'est pas une option.
+- (−) L'activité n'est pas complète : les gestes d'autrui sur ses objets n'y sont pas, et les refus de connexion sont soumis à un budget. Le portail le dit.
+- (−) `GET /auth/me` reste un contrat sans route, à côté de `GET /me/profile`.
+
+**Plan**
+
+1. Incrément 1 : cet ADR.
+2. Incrément 2 : `POST /audit/v1/me/activity` dans l'Audit Service, mesures de coût, tests et mutations.
+3. Incrément 3 : `GET /me/activity` à la Gateway, `openapi.yaml`.
+4. Incrément 4 : `GET /auth/v1/internal/users/{user_id}/profile`, puis `GET /me/profile` à la Gateway, `openapi.yaml`.
+5. Incrément 5 : les rubriques « Activité » et « Profil » du portail.
+6. Incrément 6 : bout en bout sur processus réels, et test de navigateur du portail.
+
+**Alternatives envisagées**
+
+- **Implémenter `GET /audit/events` et y donner à chacun le droit de filtrer sur lui-même** : une recherche générique dans le journal, dont la permission par acteur serait facile à mal configurer ; ADR-0160 § 7 refuse déjà un relais générique vers l'Audit. Écartée.
+- **Lire l'activité dans la base sans vérifier la chaîne** : plus rapide, mais une ligne modifiée en base serait servie comme un fait. ADR-0160 et ADR-0112 ont refusé ce raccourci. Écartée.
+- **Rendre les détails des événements** : ils peuvent nommer un approbateur, une adresse ou un ticket. Le portail n'en a pas besoin pour dire ce qui s'est passé. Écartée.
+- **Implémenter `GET /auth/me` et y ajouter le second facteur** : le contrat existe, mais sous `auth`, alors que le self-service d'ADR-0161 vit sous `/me/`. Deux noms pour une même lecture prêteraient à confusion à l'avenir. Écartée pour cet ADR, renversable.
+- **Ouvrir l'enrôlement et la révocation des facteurs dans le portail** : cela touche à la garantie de l'enrôlement par un administrateur (ADR-0062). Hors de cet ADR. Écartée.
