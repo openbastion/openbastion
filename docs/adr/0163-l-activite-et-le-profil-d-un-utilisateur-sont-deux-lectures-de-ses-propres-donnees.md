@@ -1,6 +1,6 @@
 # ADR-0163 — L'activité et le profil d'un utilisateur sont deux lectures de ses propres données
 
-**Statut** `Accepté` · 5 décembre 2026 · proposé le 5 décembre 2026 (#388), accepté par le propriétaire du projet le 5 décembre 2026 (« Accepté ADR-0163 »). Mise en œuvre : incréments 2 à 4 le 5 décembre 2026 ; incréments 5 et 6 à venir.
+**Statut** `Accepté` · 5 décembre 2026 · proposé le 5 décembre 2026 (#388), accepté par le propriétaire du projet le 5 décembre 2026 (« Accepté ADR-0163 »). Mise en œuvre : incréments 2 à 5 le 5 décembre 2026 ; incrément 6 à venir.
 
 **Contexte**
 
@@ -113,3 +113,10 @@
   - **Second facteur** : `totp` dit si un secret est enregistré ; chaque clé n'a que `createdAt` et, si elle a déjà signé une connexion, `lastUsedAt`, de la plus ancienne à la plus récente. Une base qui ne répond pas, pour les utilisateurs, le TOTP ou les clés, donne `503`, jamais un profil partiel.
   - **Lecture stricte à la Gateway** : `user_id` égal au `sub` du jeton (le profil d'un autre donne `503`), champs inconnus refusés, chaînes de 1 Kio, 256 rôles et 16 clés au plus. Ces bornes valent contre une réponse démesurée ; l'Authentication garde 5 clés au plus.
   - **Tests** : 5 tests de la route interne, les règles d'appelants, un test PostgreSQL, 4 tests de la Gateway, la table du test de contrat interne. 30 mutations, toutes tuées. Une avait d'abord survécu parce que le cas « 17 clés » en comptait 18 ; corrigé, avec le cas exact de 16 clés accepté.
+- **Incrément 5** (5 décembre 2026) : les rubriques « Activité » et « Profil » du User Portal (`web/user-portal/src/features/activity`, `…/profile`).
+  - **Activité** : 7 jours par défaut, 30 au choix. Les actions connues ont leur libellé ; une action inconnue s'affiche par son nom, comme texte. La page dit ce qui n'y figure pas (§ 2), et pourquoi une liste est tronquée.
+  - **La période finit 10 s avant l'horloge de la page** : l'Audit Service refuse une fin après sa propre horloge, et celle du poste peut avancer. Un `400` est dit comme tel. Valeur renversable.
+  - **Profil** : lecture seule ; la page n'a que le bouton « Actualiser », et dit où l'enrôlement et la révocation se font. Un profil qui n'est pas celui du jeton est rejeté.
+  - **Validation stricte** des deux réponses : champs exacts, bornes, événements uniques et du plus récent au plus ancien.
+  - **Tests** : 44 nouveaux (Vitest), 183 au total. 19 mutations, toutes tuées. L'une d'elles, une boucle de rendu, ne fait pas échouer le test proprement : elle bloque le processus de test jusqu'au délai.
+  - **Défaut trouvé et corrigé pendant l'écriture** : une horloge passée en valeur par défaut d'un paramètre était une nouvelle fonction à chaque rendu. La lecture recommençait sans fin, le piège déjà rencontré avec `api = new Api()`. Un test vérifie désormais qu'une période donne une seule lecture.

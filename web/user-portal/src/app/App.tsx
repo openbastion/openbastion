@@ -8,6 +8,8 @@ import { useCatalogue } from "../features/resources/useCatalogue";
 import { Sessions } from "../features/sessions/Sessions";
 import { Requests } from "../features/requests/Requests";
 import { Approvals } from "../features/approvals/Approvals";
+import { Activity } from "../features/activity/Activity";
+import { Profile } from "../features/profile/Profile";
 import { Destination, PortalShell } from "./PortalShell";
 import { readTheme, storeTheme } from "./theme";
 
@@ -36,6 +38,8 @@ export function App({ api }: { api: Api }) {
       {destination === "resources" ? <Resources catalogue={catalogue} onReload={reload} onSignOut={signOut} /> : null}
       {destination === "requests" && who ? <Requests api={api} requester={who.sub} catalogue={catalogue} onSignOut={signOut} onSessions={() => setDestination("sessions")} /> : null}
       {destination === "approvals" && who ? <Approvals api={api} me={who.sub} onSignOut={signOut} /> : null}
+      {destination === "activity" ? <Activity api={api} onSignOut={signOut} /> : null}
+      {destination === "profile" && who ? <Profile api={api} me={who.sub} onSignOut={signOut} /> : null}
       {destination === "sessions" && who ? <Sessions api={api} requester={who.sub} accountNames={accountNames} onSignOut={signOut} /> : null}
     </PortalShell>
   );
