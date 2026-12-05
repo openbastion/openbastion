@@ -85,3 +85,64 @@ func TestPostgresActivityReport_Measure(t *testing.T) {
 	}
 	t.Logf("report over %d events: %s", got.Report.EventsInPeriod, time.Since(start))
 }
+
+// TestPostgresMyActivity_ReadsWhatTheDatabaseHolds_AndWritesNothing is ADR-0163 on a real
+// PostgreSQL: the user's events and the refusals under their name, the newest first, and no
+// event written by the read.
+func TestPostgresMyActivity_ReadsWhatTheDatabaseHolds_AndWritesNothing(t *testing.T) {
+	db := isolatedAuditDB(t)
+	ctx := context.Background()
+	svc := application.NewAuditService(infrastructure.NewPostgresStore(db))
+	from := time.Now().UTC().Add(-time.Minute)
+	if _, err := svc.EmitEventAs(ctx, "authentication", "u-alice", "auth.login", "account", "alice", true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.EmitEventAsWithDetails(ctx, "authentication", "", "auth.login_refused", "login", "alice", map[string]string{"reason": "password"}, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.EmitEventAs(ctx, "session-broker", "u-bob", "session.create", "session", "s2", true); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(2 * time.Millisecond)
+	to := time.Now().UTC().Truncate(time.Microsecond)
+	got, err := svc.MyActivity(ctx, "u-alice", "alice", from, to)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Events) != 2 || got.Events[0].Action != "auth.login_refused" || got.Events[1].Action != "auth.login" || got.Truncated {
+		t.Fatalf("activity %+v", got)
+	}
+	var n int
+	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM audit_events`).Scan(&n); err != nil || n != 3 {
+		t.Fatalf("%d events in the database after the read (%v), want 3", n, err)
+	}
+}
+
+// TestPostgresMyActivity_Measure is the measure ADR-0163 §3 asks for, opt-in:
+// ACTIVITY_REPORT_EVENTS=100000 writes that many events, then times one user's read over them.
+func TestPostgresMyActivity_Measure(t *testing.T) {
+	n, _ := strconv.Atoi(os.Getenv("ACTIVITY_REPORT_EVENTS"))
+	if n <= 0 {
+		t.Skip("ACTIVITY_REPORT_EVENTS not set")
+	}
+	db := isolatedAuditDB(t)
+	ctx := context.Background()
+	svc := application.NewAuditService(infrastructure.NewPostgresStore(db))
+	from := time.Now().UTC().Add(-time.Minute)
+	for i := 0; i < n; i++ {
+		actor := "user-" + strconv.Itoa(i%100)
+		if _, err := svc.EmitEventAs(ctx, "session-broker", actor, "session.create", "session", "s"+strconv.Itoa(i), true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	time.Sleep(2 * time.Millisecond)
+	to := time.Now().UTC().Truncate(time.Microsecond)
+	for range 3 {
+		start := time.Now()
+		got, err := svc.MyActivity(ctx, "user-7", "", from, to)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("one user's activity over %d events: %d served (truncated %v) in %s", n, len(got.Events), got.Truncated, time.Since(start))
+	}
+}

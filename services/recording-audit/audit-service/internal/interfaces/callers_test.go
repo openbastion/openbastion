@@ -64,6 +64,13 @@ func TestCallerRules(t *testing.T) {
 		mtlstest.Deny("session-broker", "POST", "/audit/v1/reports/privileged-activity"),
 		mtlstest.Deny("command-recorder", "POST", "/audit/v1/reports/privileged-activity"),
 		mtlstest.Deny("agent", "POST", "/audit/v1/reports/privileged-activity"),
+		// A user's own activity (ADR-0163): the Gateway alone; not even admin-cli.
+		mtlstest.Allow("api-gateway", "POST", "/audit/v1/me/activity"),
+		mtlstest.Deny("api-gateway", "GET", "/audit/v1/me/activity"),
+		mtlstest.Deny("admin-cli", "POST", "/audit/v1/me/activity"),
+		mtlstest.Deny("authentication", "POST", "/audit/v1/me/activity"),
+		mtlstest.Deny("session-broker", "POST", "/audit/v1/me/activity"),
+		mtlstest.Deny("agent", "POST", "/audit/v1/me/activity"),
 	})
 }
 
@@ -74,6 +81,7 @@ func TestEveryRegisteredRouteHasACaller(t *testing.T) {
 		{Method: "GET", Path: "/audit/v1/verify-chain"},
 		{Method: "GET", Path: "/audit/v1/secret-injections"},
 		{Method: "POST", Path: "/audit/v1/reports/privileged-activity"},
+		{Method: "POST", Path: "/audit/v1/me/activity"},
 		{Method: "POST", Path: "/audit/v1/session-metadata/attestations"},
 		{Method: "GET", Path: "/audit/v1/session-metadata/head"},
 		{Method: "GET", Path: "/audit/v1/session-alerts"},

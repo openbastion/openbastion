@@ -5982,3 +5982,11 @@ Validation de l'incrément 65 :
 - **Deux corrections du test avant qu'il passe** : `innerText` applique les transformations CSS du titre, et une valeur rendue par `eval` est du JSON (`\u00c9`) ; le test lit `textContent` et décode (`evalString`).
 - **Limite constatée** : quand l'écran prend fin, la liste du portail n'est pas relue ; la session reste « Active » jusqu'à « Actualiser » (consigné dans ADR-0075).
 - **Non vérifié en local** : le vrai TigerVNC (CI seulement) et la prévisualisation Base44, qui ne sert pas le portail.
+
+## 2026-12-05 — ADR-0163 accepté ; incrément 2, l'activité d'un utilisateur dans l'Audit Service
+
+- **Accepté** par le propriétaire le 5 décembre 2026 (« Accepté ADR-0163 »).
+- **Fait** : `POST /audit/v1/me/activity`, appelant `api-gateway` seul. Il rend les événements dont l'utilisateur est l'acteur, et les `auth.login_refused` sous son nom exact, sur l'historique vérifié. Six champs par événement, sans détails ; 31 jours et 200 événements au plus, `truncated` au-delà ; la lecture n'écrit rien.
+- **Mesuré** : sur 100 000 événements, 0,48 à 0,79 s par lecture, contre 1,94 s pour le relevé. Écrire ces 100 000 événements a pris 7 min 15 s ici. Tests de l'Audit Service verts, PostgreSQL compris. Mutations : 25 sur 26 tuées, une équivalente.
+- **Limite** : chaque lecture vérifie tout l'historique ; sur une très grande chaîne, la vérification partagée et datée serait un ADR à part (ADR-0163, conséquences).
+- **Suite** : incrément 3, `GET /me/activity` à la Gateway.
