@@ -6012,3 +6012,11 @@ Validation de l'incrément 65 :
 - **Limite** : la période de l'activité finit 10 s avant l'horloge de la page (renversable).
 - **Non vérifié ici** : un vrai navigateur sur une vraie pile ; c'est l'incrément 6.
 - **Suite** : incrément 6, le parcours sur processus réels et le test en navigateur.
+
+## 2026-12-05 — ADR-0163, incrément 6 : bout en bout ; ADR-0163 mise en œuvre
+
+- **Fait** : `TestMeActivityAndProfile_EndToEnd_…` sur processus réels (Audit Service, Authentication sur PostgreSQL, Gateway), avec une partie dans un Chrome sans tête sur le portail construit.
+- **Vérifié** : vert en local (WSL, PostgreSQL 16, Chromium de Playwright), sur le portail construit depuis `main`. Quatre contre-épreuves font échouer le test.
+- **Conditions** : le test se saute sans `TEST_DATABASE_URL`. La partie navigateur se saute sans portail construit (`make ui-build`) ou sans Chrome.
+- **Constaté** : une action de l'utilisateur n'apparaît dans « Activité » qu'au bout de 10 s, la marge d'horloge du portail (renversable).
+- **ADR-0163** : mise en œuvre complète (#389 à #393).
