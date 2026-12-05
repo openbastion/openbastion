@@ -121,7 +121,7 @@ export function SessionRequest({ onDone, onCancel }: { onDone: (s: Session) => v
       error={error}
       footer={
         <>
-          {hasProblems ? <p className="ob-form-field__error" role="alert">{t("sessions.request.errors.summary")}</p> : null}
+          {hasProblems ? <p className="text-danger text-[0.8rem] leading-[1.4]" role="alert">{t("sessions.request.errors.summary")}</p> : null}
           <p className="ob-hint">{t("sessions.request.notApproval")}</p>
           <p className="ob-hint">{t("sessions.request.requiredNote")}</p>
         </>

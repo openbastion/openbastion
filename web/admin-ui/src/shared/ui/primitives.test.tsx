@@ -10,7 +10,7 @@ describe("shared UI primitives", () => {
     const onClick = vi.fn();
     render(<Button variant="primary" type="submit" onClick={onClick}>Enregistrer</Button>);
     const button = screen.getByRole("button", { name: "Enregistrer" });
-    expect(button.className).toContain("ob-button--primary");
+    expect(button.dataset.variant).toBe("primary");
     expect(button.getAttribute("type")).toBe("submit");
     fireEvent.click(button);
     expect(onClick).toHaveBeenCalledOnce();

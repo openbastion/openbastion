@@ -9,6 +9,8 @@
   ],
   "exports": {
     "./package.json": "./package.json",
+    "./foundation.css": "./foundation.css",
+    "./primitives.css": "./primitives.css",
     "./styles.css": "./styles.css",
     "./tailwind.css": "./tailwind.css"
   },

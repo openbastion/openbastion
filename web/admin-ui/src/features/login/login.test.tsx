@@ -132,7 +132,7 @@ describe("Login", () => {
     expect(document.querySelectorAll("[data-otp-cell]")).toHaveLength(6);
     expect(screen.getByText("Vous n'avez plus accès à votre application ?")).toBeTruthy();
     const input = await screen.findByLabelText("Code de vérification") as HTMLInputElement;
-    expect(input.classList.contains("ob-input-otp")).toBe(true);
+    expect(input.dataset.slot).toBe("input"); // InputOTP, on the shared Input
     expect(input.maxLength).toBe(6);
     expect(input.autocomplete).toBe("one-time-code");
     expect(input.inputMode).toBe("numeric");

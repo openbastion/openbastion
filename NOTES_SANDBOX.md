@@ -6029,3 +6029,20 @@ Validation de l'incrément 65 :
 - **Constaté** : `make build` échoue sur cet hôte, faute de `buf` (`proto-gen`). C'est antérieur à ce changement. La garde d'ADR-0134 (« un rôle strict ne se voit pas proposer de code ») visait `#second-factor-code`, disparu : elle vise maintenant `input[name="code"]`.
 - **Non repris de la maquette**, faute de contrat : passkey sans mot de passe, codes de récupération, confiance à l'appareil, push, détection SSO, nom d'appareil, verrouillage côté client.
 - **Suite** : migration des classes `ob-*` (backlog § 2.4), une famille de primitives par PR ; puis le premier pas de l'Admin UI dans `AuthFlow` (annuaires, OIDC).
+
+## 2026-12-06 — ADR-0167 : classes `ob-*` vers Tailwind, famille 1 (formulaires et actions)
+
+- **Fait** : `Button`, `Input`, `Textarea`, `Label`, `Checkbox`, `Select`, `Switch`, `Slider`, `InputOTP`, `Form`, `FormField`, `FormDescription`, `RadioGroup`, `Toggle` et `ToggleGroup` sont écrits en utilitaires sur le thème des tokens. Ils portent `data-slot` (et `data-variant` pour `Button`). `cn` repose sur `tailwind-merge` 3.7.3. `styles.css` est découpée en `foundation.css`, `primitives.css` et `styles.css`, et l'entrée Tailwind se charge entre les deux dernières. 71 sélecteurs retirés de `primitives.css`, 2 de `styles.css` ; 24 réécrits en `[data-slot="…"]`. Il reste 137 classes `ob-*` sur 165.
+- **Vérifié** : banc d'équivalence (hors dépôt) à 0 écart sur les builds avant et après.
+  - Au repos : 69 relevés et 14 877 éléments pour l'Admin UI, 21 et 1 207 pour le portail.
+  - En `:hover`, `:focus-visible` et `:active` forcés, et en `forced-colors` : 7 767 et 1 035.
+  - Contre-épreuve : une mutation du fond de survol donne 68 écarts.
+  - `make ui-test ui-build` vert (Admin UI 413, portail 187). Trois mutations de `cn` et des primitives sont tuées.
+  - Navigateur sur processus réels, verts : ADR-0134, écran VNC, activité et profil, collage opérateur.
+  - `docker build --target ui` vert.
+- **Constaté** :
+  - Tailwind écrit `[font:inherit]` après `text-*` ; d'où l'utilitaire `inherit-font`.
+  - `tailwind-merge` retire `leading-*` devant `text-sm` ; d'où une exception dans `cn`.
+  - Quatre bancs lancés en parallèle donnent de faux écarts (largeurs de colonnes) ; le banc se lance seul.
+- **Non vérifié ici** : le second facteur, et les primitives absentes des écrans du banc (`Slider`, `RadioGroup` horizontal). Pour eux, l'équivalence tient à la conversion règle par règle et au test qui compile chaque classe.
+- **Suite** : famille 2, les retours (`Alert`, `Notice`, `Badge`).

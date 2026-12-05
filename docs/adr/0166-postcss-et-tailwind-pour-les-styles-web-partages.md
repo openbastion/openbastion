@@ -25,7 +25,7 @@
    - `check-tailwind-theme.mjs` refuse dans le thème une couleur littérale, une valeur qui n'est pas `var(--ob-…)`, un token absent de `styles.css`, un point de rupture différent, ou un reset retiré ;
    - `check-app-colors.mjs` couvre aussi `web/packages/auth-ui/src` ;
    - `src/app/tailwind-theme.test.ts` compile l'entrée réelle comme Vite la compile, et vérifie que la palette de Tailwind ne sort pas.
-5. **La migration des classes `ob-*`** vers des utilitaires se fait par incréments, une famille de primitives de `@openbastion/ui` par pull request. Chaque incrément retire ses règles de `styles.css`. Il remplace aussi chaque sélecteur de test qui visait une classe de style par un rôle ou un attribut `data-*`, dans Vitest, Playwright et `test/integration`. Le premier incrément est le second facteur (ADR-0165) : 178 lignes `.second-factor-*` retirées.
+5. **La migration des classes `ob-*`** vers des utilitaires se fait par incréments, une famille de primitives de `@openbastion/ui` par pull request. Chaque incrément retire ses règles de `styles.css`. Il remplace aussi chaque sélecteur de test qui visait une classe de style par un rôle ou un attribut `data-*`, dans Vitest, Playwright et `test/integration`. Le premier incrément est le second facteur (ADR-0165) : 178 lignes `.second-factor-*` retirées. La méthode qui garde le rendu à l'identique (ordre des feuilles, `data-slot`, `tailwind-merge`, banc d'équivalence) est ADR-0167.
 
 **Conséquences**
 
