@@ -5990,3 +5990,10 @@ Validation de l'incrément 65 :
 - **Mesuré** : sur 100 000 événements, 0,48 à 0,79 s par lecture, contre 1,94 s pour le relevé. Écrire ces 100 000 événements a pris 7 min 15 s ici. Tests de l'Audit Service verts, PostgreSQL compris. Mutations : 25 sur 26 tuées, une équivalente.
 - **Limite** : chaque lecture vérifie tout l'historique ; sur une très grande chaîne, la vérification partagée et datée serait un ADR à part (ADR-0163, conséquences).
 - **Suite** : incrément 3, `GET /me/activity` à la Gateway.
+
+## 2026-12-05 — ADR-0163, incrément 3 : `GET /me/activity` à la Gateway
+
+- **Fait** : `GET /me/activity?from&to`, sans permission, pour le seul utilisateur du jeton. La Gateway transmet son `sub` et son `username`, relit la réponse de l'Audit Service strictement, et la rend dans l'orthographe publique. Contrat dans `openapi.yaml` (`getMyActivity`).
+- **Vérifié** : tests de la Gateway verts ; test de contrat interne vert. Mutations : 18 sur 19 tuées, une équivalente.
+- **Non vérifié ici** : le parcours sur processus réels (incrément 6).
+- **Suite** : incrément 4, le profil (route interne de l'Authentication et `GET /me/profile`).

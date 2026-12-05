@@ -1,6 +1,6 @@
 # ADR-0163 — L'activité et le profil d'un utilisateur sont deux lectures de ses propres données
 
-**Statut** `Accepté` · 5 décembre 2026 · proposé le 5 décembre 2026 (#388), accepté par le propriétaire du projet le 5 décembre 2026 (« Accepté ADR-0163 »). Mise en œuvre : incrément 2 le 5 décembre 2026 ; incréments 3 à 6 à venir.
+**Statut** `Accepté` · 5 décembre 2026 · proposé le 5 décembre 2026 (#388), accepté par le propriétaire du projet le 5 décembre 2026 (« Accepté ADR-0163 »). Mise en œuvre : incréments 2 et 3 le 5 décembre 2026 ; incréments 4 à 6 à venir.
 
 **Contexte**
 
@@ -104,3 +104,7 @@
   - **Deux lectures à la fois au plus**, sur des emplacements distincts de ceux des relevés : une page visitée par beaucoup d'utilisateurs ne fait pas attendre le relevé d'un auditeur, ni l'inverse. Une lecture en trop reçoit `429`, sans file d'attente (valeur de départ, renversable).
   - **Le rapprochement d'un refus est exact**, casse comprise. Un refus tapé sous une autre casse n'est pas montré. Le budget des refus, lui, compte les noms sans tenir compte de la casse.
   - **Tests** : 7 tests unitaires, 3 de la route, les règles d'appelants, un test PostgreSQL, et la mesure (opt-in). 26 mutations : 25 tuées, une équivalente (un refus sans nom ne peut pas exister : la chaîne exige une ressource). Deux avaient d'abord survécu ou bloqué : une autre action sur la ressource `login`, désormais testée ; et un relevé privé de son propre emplacement, qui faisait attendre le test jusqu'à son délai, désormais borné à 5 s.
+- **Incrément 3** (5 décembre 2026) : `GET /me/activity` à la Gateway (`http_me_activity.go`), décrit dans `docs/api/rest/openapi.yaml` (`getMyActivity`, schéma `MyActivity`).
+  - **Ce que la Gateway transmet** : l'utilisateur (`sub`) et le nom de connexion (`username`) du jeton vérifié, et la période. Seuls `from` et `to` sont acceptés : un `actor_id` ou un `login_name` dans la requête donne `400`, sans appel à l'Audit Service.
+  - **La réponse est relue, pas relayée** : champs inconnus refusés, 200 événements au plus, six champs bornés à 256 octets, `result` dans `success`/`failure`. Elle est réécrite dans l'orthographe de l'API publique (`resourceType`, `asOf`). Une réponse hors contrat ou un statut inattendu donne `503`, et jamais une partie de la liste. Les textes de l'Audit Service ne sont pas relayés.
+  - **Tests** : 4 tests de la Gateway, la table du test de contrat interne. 19 mutations : 18 tuées, une équivalente (sans la lecture bornée, la longueur est refusée ensuite, au prix de la mémoire). Une autre avait d'abord survécu : un statut inattendu suivi d'une réponse en forme ; elle a reçu un test.
