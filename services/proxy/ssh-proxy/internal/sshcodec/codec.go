@@ -69,8 +69,9 @@ type Codec struct {
 
 	// Mode is what the client asked for on its session channel (ADR-0038): an interactive
 	// shell (the zero value), the SFTP subsystem, or a legacy scp sink or source (SCP).
-	Mode Mode
-	SCP  SCPCommand
+	Mode  Mode
+	SCP   SCPCommand
+	Rsync RsyncCommand // ModeRsync: the accepted rsync server command (ADR-0082)
 	// Events records the transfers of an SFTP or SCP session before they are relayed;
 	// required for those modes.
 	Events EventRecorder
@@ -91,6 +92,7 @@ const (
 	ModeShell Mode = iota
 	ModeSFTP
 	ModeSCP
+	ModeRsync // the server side of rsync's remote mode (ADR-0082)
 )
 
 // Relay implements proxycore.Codec.
@@ -157,7 +159,7 @@ func (c *Codec) Relay(ctx context.Context, client, target io.ReadWriter, credent
 	}
 	defer session.Close()
 
-	if c.Mode == ModeSFTP || c.Mode == ModeSCP {
+	if c.Mode == ModeSFTP || c.Mode == ModeSCP || c.Mode == ModeRsync {
 		return c.relayTransfer(ctx, client, session)
 	}
 
@@ -227,7 +229,7 @@ func (c *Codec) Relay(ctx context.Context, client, target io.ReadWriter, credent
 }
 
 // relayTransfer relays an SFTP or SCP session (ADR-0038), each transfer recorded before it is
-// relayed. The target's exit status goes back to the client, as an SSH server would send it.
+// relayed, or an rsync session (ADR-0082), recorded before the target starts it and when it ends. The target's exit status goes back to the client, as an SSH server would send it.
 func (c *Codec) relayTransfer(ctx context.Context, client io.ReadWriter, session *ssh.Session) error {
 	if c.Events == nil {
 		return fmt.Errorf("sshcodec: a transfer session needs an event recorder")
@@ -241,6 +243,8 @@ func (c *Codec) relayTransfer(ctx context.Context, client io.ReadWriter, session
 		return err
 	}
 	var up, down func() error
+	var rsyncUp, rsyncDown *countingWriter
+	var rsyncStarted time.Time
 	switch c.Mode {
 	case ModeSFTP:
 		if err := session.RequestSubsystem("sftp"); err != nil {
@@ -263,6 +267,25 @@ func (c *Codec) relayTransfer(ctx context.Context, client io.ReadWriter, session
 			up = func() error { _, err := io.Copy(stdin, client); return err }
 			down = func() error { return scpStream(ctx, c.Events, c.SCP, stdout, client) }
 		}
+	case ModeRsync:
+		// Recorded first: not acknowledged, the target does not start, and no byte is relayed.
+		if err := recordRsyncStart(ctx, c.Events, c.Rsync); err != nil {
+			return err
+		}
+		// What the target's rsync says on its standard error goes to the client's, as an sshd
+		// would send it: that is where rsync writes why it failed.
+		if ch, ok := client.(ssh.Channel); ok {
+			session.Stderr = ch.Stderr()
+		}
+		rsyncStarted = time.Now()
+		if err := session.Start(c.Rsync.Line); err != nil {
+			return fmt.Errorf("target rsync: %w", err)
+		}
+		rsyncUp, rsyncDown = &countingWriter{w: stdin}, &countingWriter{w: client}
+		up = func() error { _, err := io.Copy(rsyncUp, client); return err }
+		down = func() error { _, err := io.Copy(rsyncDown, stdout); return err }
+	default:
+		return fmt.Errorf("sshcodec: no transfer in mode %d", c.Mode)
 	}
 	upDone := make(chan error, 1)
 	go func() {
@@ -278,6 +301,18 @@ func (c *Codec) relayTransfer(ctx context.Context, client io.ReadWriter, session
 			var ee *ssh.ExitError
 			if errors.As(err, &ee) {
 				exit = ee.ExitStatus()
+			}
+		}
+	}
+	var endErr error
+	if c.Mode == ModeRsync {
+		exit = exitStatusOf(session.Wait())
+		// The end is recorded before the client hears it: a transfer whose end cannot be
+		// recorded is reported to the client as failed (ADR-0082 § 6).
+		if err := c.Events.RecordEvent(ctx, rsyncEnd(c.Rsync, exit, time.Since(rsyncStarted), rsyncUp.n.Load(), rsyncDown.n.Load())); err != nil {
+			endErr = fmt.Errorf("rsync: the end of the transfer was not recorded: %w", err)
+			if exit == 0 {
+				exit = 255
 			}
 		}
 	}
@@ -300,7 +335,7 @@ func (c *Codec) relayTransfer(ctx context.Context, client io.ReadWriter, session
 	if downErr != nil && downErr != io.EOF {
 		return downErr
 	}
-	return nil
+	return endErr
 }
 
 // ErrHostKeyMismatch is proxycore.ErrHostKeyMismatch (ADR-0039): nothing of the secret was sent.
