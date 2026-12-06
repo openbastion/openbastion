@@ -44,7 +44,7 @@
   - Au repos : 69 relevés pour l'Admin UI, 21 pour le portail.
   - En états forcés : 7 767 couples élément-état pour l'Admin UI, 1 035 pour le portail.
   - Le banc remet le pointeur à l'origine après la connexion. Sans cela, il restait sur l'endroit où était le bouton, qui a bougé, et survolait une ligne de tableau : 24 faux écarts, tous des survols.
-- (+) Gardes : `src/features/login/auth-shell.test.tsx` (Admin UI) vérifie six choses.
+- (+) Gardes : `src/pages/login/auth-shell.test.tsx` (Admin UI) vérifie six choses.
   - Chaque classe rendue, aux deux pas, est un utilitaire que le thème compile. Ce test a trouvé `pt-32` et `pt-24`, hors de l'échelle des tokens.
   - Les deux applications rendent les mêmes classes ; seul `data-portal` les distingue. Aucune classe ne porte `warning` ni une couleur.
   - L'ordre du premier pas : fournisseurs, annuaire, identifiant, case.

@@ -7,7 +7,7 @@
 - **Le manque, observé.**
   - La feuille de route met le Reporting en v0.0.2 (`docs/roadmap.md`, § 4).
   - Le backlog (§ 2.1) demande de « démarrer par des ADR et des contrats ».
-  - L'onglet « Rapports » de l'écran Audit & conformité ne produit rien : son bouton est désactivé (`web/admin-ui/src/features/audit/AuditCompliance.tsx`), et le journal affiché est une maquette signalée comme simulée.
+  - L'onglet « Rapports » de l'écran Audit & conformité ne produit rien : son bouton est désactivé (`web/admin-ui/src/pages/audit/AuditCompliance.tsx`), et le journal affiché est une maquette signalée comme simulée.
   - `GET /audit/events` figure dans `openapi.yaml`, mais la Gateway n'enregistre aucune route de ce nom (`NOTES_SANDBOX.md`, « Limite d'API constatée »).
   - Aujourd'hui, aucun exploitant ne peut obtenir une réponse chiffrée à la question « qu'est-ce qui s'est passé sur mes accès privilégiés le mois dernier ? ».
 - **Les cadres déjà posés, sans contrat concret.**
@@ -174,7 +174,7 @@
 
 **Incrément 4 — livré le 4 décembre 2026 (Admin UI)**
 
-- **Écran « Audit & conformité », onglet « Rapports »** : le relevé d'activité privilégiée (`web/admin-ui/src/features/audit/ActivityReport.tsx`).
+- **Écran « Audit & conformité », onglet « Rapports »** : le relevé d'activité privilégiée (`web/admin-ui/src/pages/audit/ActivityReport.tsx`).
   - L'utilisateur choisit deux jours, tous deux inclus, en UTC. La page demande `[du 00:00Z, lendemain du au 00:00Z)`.
   - Si cette fin est dans le futur, la période s'arrête 5 s avant l'horloge du navigateur, à la seconde : c'est l'horloge du serveur qui décide si la période est close.
   - Une période inversée, vide ou de plus de 92 jours est refusée sans appel au serveur. Une date future n'est pas soumise (le champ a pour `max` aujourd'hui).
