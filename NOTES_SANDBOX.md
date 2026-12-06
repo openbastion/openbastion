@@ -6020,3 +6020,17 @@ Validation de l'incrément 65 :
 - **Conditions** : le test se saute sans `TEST_DATABASE_URL`. La partie navigateur se saute sans portail construit (`make ui-build`) ou sans Chrome.
 - **Constaté** : une action de l'utilisateur n'apparaît dans « Activité » qu'au bout de 10 s, la marge d'horloge du portail (renversable).
 - **ADR-0163** : mise en œuvre complète (#389 à #393).
+
+## 6 décembre 2026 — rsync à travers le proxy SSH (ADR-0082, accepté)
+
+- **Fait** : le proxy SSH accepte le côté serveur de rsync (`rsync --server [--sender]`), dans une grammaire fermée. La cible exécute une ligne canonique, chaque mot entre apostrophes. Le début est enregistré avant que la cible démarre ; la fin (statut, durée, octets du flux) avant que le client reçoive le statut.
+- **Vérifié** :
+  - tests unitaires et fuzzing de la grammaire ;
+  - ordre au niveau du codec ;
+  - 19 mutants tués sur 20, le survivant équivalent et dit ;
+  - `transfer_flow_test.go` sur huit processus ;
+  - `make test-rsync-interop` : un vrai sshd OpenSSH sur Debian bookworm (rsync 3.5.0) et Alpine 3.21 (rsync 3.5.2), client rsync 3.2.8 ; vert en local en 17 s.
+  - Contre-épreuve : sans l'acceptation, l'envoi échoue (statut 255).
+- **Mesuré** : un delta de 7 045 octets pour un fichier de 1,9 Mo modifié en tête.
+- **Limites** : ni nom, ni taille, ni empreinte par fichier ; chemins ASCII ; pas de politique par compte. Pas encore testés : la reprise, les très gros fichiers, la révocation en plein transfert.
+- **Renversable** : la liste des options admises, et l'apostrophe autour de chaque mot de la ligne canonique.

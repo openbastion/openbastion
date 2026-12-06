@@ -3,13 +3,15 @@ package integration_test
 // SFTP and SCP through the proxy (ADR-0038), across eight real processes, with the real
 // OpenSSH clients (sftp, scp, scp -O) and a target that serves SFTP (github.com/pkg/sftp) and
 // runs the real `scp` for the legacy protocol. Before ADR-0038 the proxy refused both: this is
-// written first and seen to fail.
+// written first and seen to fail. rsync too (ADR-0082): the real rsync client, the real rsync
+// server on the target, refused before ADR-0082.
 
 import (
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -25,8 +27,8 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-// startTransferTarget serves, for user/password, the sftp subsystem and `scp -t|-f` execs,
-// both on the local filesystem.
+// startTransferTarget serves, for user/password, the sftp subsystem and execs, both on the local
+// filesystem. An exec is run as an sshd runs it, by `sh -c`, and its real exit status is sent.
 func startTransferTarget(t *testing.T, user, password string) string {
 	t.Helper()
 	signer := targetHostSigner // the key every account is pinned to (ADR-0039)
@@ -74,10 +76,11 @@ func startTransferTarget(t *testing.T, user, password string) string {
 								return
 							case "exec":
 								_ = r.Reply(true, nil)
-								args := strings.Fields(string(r.Payload[4:]))
-								// A pipe for stdin: Wait then returns when scp exits, not when the
-								// channel ends (an sshd sends the exit status as soon as it exits).
-								cmd := exec.Command("scp", args[1:]...)
+								var p struct{ Command string }
+								_ = ssh.Unmarshal(r.Payload, &p)
+								// A pipe for stdin: Wait then returns when the command exits, not when
+								// the channel ends (an sshd sends the exit status as soon as it exits).
+								cmd := exec.Command("sh", "-c", p.Command)
 								cmd.Stdout, cmd.Stderr = ch, ch.Stderr()
 								stdin, _ := cmd.StdinPipe()
 								status := uint32(0)
@@ -87,6 +90,10 @@ func startTransferTarget(t *testing.T, user, password string) string {
 									go func() { _, _ = io.Copy(stdin, ch); _ = stdin.Close() }()
 									if err := cmd.Wait(); err != nil {
 										status = 1
+										var ee *exec.ExitError
+										if errors.As(err, &ee) && ee.ExitCode() > 0 {
+											status = uint32(ee.ExitCode())
+										}
 									}
 								}
 								_, _ = ch.SendRequest("exit-status", false, binary.BigEndian.AppendUint32(nil, status))
@@ -111,16 +118,23 @@ func openssh(t *testing.T, ticket string, name string, args ...string) (string, 
 
 func opensshIn(t *testing.T, ticket, stdin string, name string, args ...string) (string, error) {
 	t.Helper()
+	common := []string{"-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null", "-o", "PreferredAuthentications=password",
+		"-o", "PubkeyAuthentication=no", "-o", "LogLevel=ERROR"}
+	return withTicket(t, ticket, stdin, name, append(common, args...)...)
+}
+
+// withTicket runs a program whose ssh asks for the connection ticket as its password: rsync,
+// which takes the ssh options in its -e, not as its own.
+func withTicket(t *testing.T, ticket, stdin string, name string, args ...string) (string, error) {
+	t.Helper()
 	dir := t.TempDir()
 	askpass := filepath.Join(dir, "askpass.sh")
 	if err := os.WriteFile(askpass, []byte("#!/bin/sh\necho '"+ticket+"'\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	common := []string{"-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null", "-o", "PreferredAuthentications=password",
-		"-o", "PubkeyAuthentication=no", "-o", "LogLevel=ERROR"}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, name, append(common, args...)...)
+	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Env = append(os.Environ(), "SSH_ASKPASS="+askpass, "SSH_ASKPASS_REQUIRE=force", "DISPLAY=none")
 	if stdin != "" {
 		cmd.Stdin = strings.NewReader(stdin)
@@ -159,7 +173,9 @@ func TestTransferFlow_SFTPAndSCPThroughTheProxy_EachTransferRecordedWithItsHash(
 	broker := startService(t, root, bins["broker"], "19604", "AUTHORIZATION_URL="+authz.baseURL, "VAULT_URL="+vault.baseURL,
 		"AUDIT_URL="+audit.baseURL, "SSH_PROXY_URL=http://127.0.0.1:19605")
 	gateway := startService(t, root, bins["gateway"], "19608", "AUTHENTICATION_URL="+authn.baseURL, "SESSION_BROKER_URL="+broker.baseURL,
-		"COMMAND_RECORDER_URL=http://127.0.0.1:19609", "VAULT_URL="+vault.baseURL, "AUTHORIZATION_URL="+authz.baseURL)
+		"COMMAND_RECORDER_URL=http://127.0.0.1:19609", "VAULT_URL="+vault.baseURL, "AUTHORIZATION_URL="+authz.baseURL,
+		// One ticket per connection, and this scenario opens more than the default budget's burst.
+		"SESSION_ACTION_RATE_PER_MINUTE=60")
 
 	const accountID = "acc_transfer"
 	targetAddr := startTransferTarget(t, "app", "app-pw")
@@ -224,6 +240,74 @@ func TestTransferFlow_SFTPAndSCPThroughTheProxy_EachTransferRecordedWithItsHash(
 		}
 	})
 
+	t.Run("rsync: a push, a delta, a pull, a path with a space; what ADR-0082 refuses is refused", func(t *testing.T) {
+		if _, err := exec.LookPath("rsync"); err != nil {
+			t.Skip("rsync not installed")
+		}
+		src := filepath.Join(work, "tree")
+		if err := os.MkdirAll(filepath.Join(src, "sub dir"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		files := map[string][]byte{"a.txt": content, "sub dir/b.txt": []byte("second file\n")}
+		for name, b := range files {
+			if err := os.WriteFile(filepath.Join(src, name), b, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		rsync := func(t *testing.T, args ...string) (string, error) {
+			t.Helper()
+			return withTicket(t, ticket(t), "", "rsync", append([]string{"-e", "ssh -p 19606 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o PreferredAuthentications=password -o PubkeyAuthentication=no -o LogLevel=ERROR"}, args...)...)
+		}
+		dst := filepath.Join(remote, "rsync dst")
+		if out, err := rsync(t, "-a", "--delete", src+"/", "operator@127.0.0.1:"+dst+"/"); err != nil {
+			t.Fatalf("rsync push: %v\n%s", err, out)
+		}
+		for name, b := range files {
+			if got, _ := os.ReadFile(filepath.Join(dst, name)); string(got) != string(b) {
+				t.Fatalf("push: %s has %d bytes, want the file intact", name, len(got))
+			}
+		}
+		// A delta: one byte changed, the rest of the file is not sent again.
+		changed := append([]byte("T"), content[1:]...)
+		if err := os.WriteFile(filepath.Join(src, "a.txt"), changed, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		// A later time: with the same size and time, rsync would rightly think it unchanged.
+		later := time.Now().Add(time.Hour)
+		if err := os.Chtimes(filepath.Join(src, "a.txt"), later, later); err != nil {
+			t.Fatal(err)
+		}
+		if out, err := rsync(t, "-a", "--no-whole-file", src+"/", "operator@127.0.0.1:"+dst+"/"); err != nil {
+			t.Fatalf("rsync delta: %v\n%s", err, out)
+		}
+		if got, _ := os.ReadFile(filepath.Join(dst, "a.txt")); string(got) != string(changed) {
+			t.Fatalf("delta: %d bytes, want the changed file", len(got))
+		}
+		back := filepath.Join(work, "rsync back")
+		if out, err := rsync(t, "-az", "operator@127.0.0.1:"+dst+"/", back+"/"); err != nil {
+			t.Fatalf("rsync pull: %v\n%s", err, out)
+		}
+		if got, _ := os.ReadFile(filepath.Join(back, "sub dir", "b.txt")); string(got) != "second file\n" {
+			t.Fatalf("pull: %q", got)
+		}
+		// Refused by the proxy, before the target runs anything: another program as the server,
+		// the arguments hidden in the stream (-s), a log file written on the target.
+		for _, refused := range [][]string{
+			{"-a", "--rsync-path=sh -c id; rsync", src + "/", "operator@127.0.0.1:" + remote + "/r1/"},
+			{"-a", "-s", src + "/", "operator@127.0.0.1:" + remote + "/r2/"},
+			{"-a", "--remote-option=--log-file=" + remote + "/log", src + "/", "operator@127.0.0.1:" + remote + "/r3/"},
+		} {
+			if out, err := rsync(t, refused...); err == nil {
+				t.Fatalf("rsync %q went through:\n%s", refused, out)
+			}
+		}
+		for _, never := range []string{"r1", "r2", "r3", "log"} {
+			if _, err := os.Stat(filepath.Join(remote, never)); err == nil {
+				t.Fatalf("%s exists on the target: a refused rsync ran", never)
+			}
+		}
+	})
+
 	t.Run("another command over exec is refused", func(t *testing.T) {
 		out, err := openssh(t, ticket(t), "ssh", "-p", "19606", "operator@127.0.0.1", "id")
 		if err == nil {
@@ -257,6 +341,24 @@ func TestTransferFlow_SFTPAndSCPThroughTheProxy_EachTransferRecordedWithItsHash(
 		}
 		if !strings.Contains(all, "sftp rename") {
 			t.Fatalf("the rename is not in the recording:\n%s", all)
+		}
+		if _, err := exec.LookPath("rsync"); err == nil {
+			// rsync: the transfer before it ran, its end with the exit status and the stream
+			// counts (ADR-0082); no file name or hash, which the proxy does not read.
+			for _, want := range []string{
+				fmt.Sprintf("rsync upload to %q (options ", remote+"/rsync dst/"),
+				`(options "-logDtpre.iLsfxCIvu" "--delete")`,
+				fmt.Sprintf("rsync upload to %q ended: exit 0, ", remote+"/rsync dst/"),
+				fmt.Sprintf("rsync download from %q (options ", remote+"/rsync dst/"),
+				fmt.Sprintf("rsync download from %q ended: exit 0, ", remote+"/rsync dst/"),
+			} {
+				if !strings.Contains(all, want) {
+					t.Fatalf("the recording lacks %q:\n%s", want, all)
+				}
+			}
+			if strings.Contains(all, "r1/") || strings.Contains(all, "r2/") || strings.Contains(all, "r3/") {
+				t.Fatalf("a refused rsync is in the recording as a transfer:\n%s", all)
+			}
 		}
 	})
 }

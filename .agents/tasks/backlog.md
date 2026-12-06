@@ -82,5 +82,5 @@ Les lignes ci-dessous sont conservées comme historique de livraison, pas comme 
 ### 3.2 VNC et autres protocoles
 
 - **VNC** : TigerVNC 1.13.1 est validé de bout en bout. RealVNC/RFB 5.0 n'est pas pris en charge ; le presse-papiers VNC reste absent.
-- **SSH/SFTP/SCP** : parcours MVP livré ; SFTP/SCP utilisent le proxy SSH.
+- **SSH/SFTP/SCP** : parcours MVP livré ; SFTP/SCP utilisent le proxy SSH. **rsync** (ADR-0082, 6 déc. 2026) : livré, côté serveur, sans décodage par fichier ; reste à prouver la reprise après interruption, les très gros fichiers et une révocation en plein transfert.
 - **Non livrés à ce stade** : Telnet, HTTP/HTTPS proxy, Database Proxy, WinRM, Kubernetes Exec, Docker Exec, console série/IPMI, VMware Console, Hyper-V, Proxmox et OpenStack. Chaque famille doit avoir son ADR, son proxy dédié et ses preuves d'interopérabilité avant exposition.

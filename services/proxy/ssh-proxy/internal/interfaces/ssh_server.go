@@ -168,8 +168,10 @@ func (s *SSHServer) handleConnection(ctx context.Context, conn net.Conn) {
 		// The address the session names: it must be the Vault's for this secret (ADR-0039).
 		TargetHost: resolved.TargetHost,
 		// SFTP and SCP: each transfer recorded before it is relayed (ADR-0038).
-		Mode:   started.mode,
-		SCP:    started.scp,
+		Mode: started.mode,
+		SCP:  started.scp,
+		// rsync: recorded before the target starts it, and when it ends (ADR-0082).
+		Rsync:  started.rsync,
 		Events: recordingTap,
 	}
 
@@ -204,13 +206,15 @@ func tell(ch ssh.Channel, shellRequested <-chan struct{}, msg string) {
 
 // sessionStart is what the client asked its session channel to run (ADR-0038).
 type sessionStart struct {
-	mode sshcodec.Mode
-	scp  sshcodec.SCPCommand
+	mode  sshcodec.Mode
+	scp   sshcodec.SCPCommand
+	rsync sshcodec.RsyncCommand
 }
 
 // acceptSessionChannel accepts the first "session"-type channel the client opens and answers
 // its requests: pty-req, env and window-change are taken; the first of shell, the "sftp"
-// subsystem, or an exec of exactly a legacy scp sink or source (sshcodec.ParseSCPCommand)
+// subsystem, an exec of exactly a legacy scp sink or source (sshcodec.ParseSCPCommand), or an
+// exec of the server side of rsync in the grammar of ADR-0082 (sshcodec.ParseRsyncCommand)
 // starts the session — anything else (another command, another subsystem) is refused, as
 // before ADR-0038.
 //
@@ -258,6 +262,9 @@ func acceptSessionChannel(chans <-chan ssh.NewChannel) (ssh.Channel, func(), <-c
 					if ssh.Unmarshal(req.Payload, &p) == nil {
 						if c, accepted := sshcodec.ParseSCPCommand(p.Command); accepted {
 							started = begin(sessionStart{mode: sshcodec.ModeSCP, scp: c})
+							ok = started
+						} else if r, accepted := sshcodec.ParseRsyncCommand(p.Command); accepted {
+							started = begin(sessionStart{mode: sshcodec.ModeRsync, rsync: r})
 							ok = started
 						}
 					}
