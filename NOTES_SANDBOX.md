@@ -6163,6 +6163,13 @@ Validation de l'incrément 65 :
 - **Écart** : `rsync` figure dans le panneau, alors que la décision § 6 d'ADR-0170 l'écartait. ADR-0082 a été livré le même jour.
 - **Reste** : l'incrément 3, un vrai `sftp` avec un ticket obtenu comme le portail l'obtient.
 
+## 6 décembre 2026 — ADR-0170, incrément 3 : les commandes du portail marchent telles qu'écrites
+
+- **Fait** : `portal_transfer_browser_test.go`. Dans le portail construit, dans Chrome, le test clique sur « Se connecter » et lance chaque commande du panneau telle qu'elle est écrite, avec le ticket affiché : `sftp`, `scp` dans les deux sens, `rsync`. Il passe par le vrai proxy SSH jusqu'à une cible réelle.
+- **Vérifié** : vert en local en 11,5 s. Les fichiers arrivent intacts, un ticket servi n'ouvre pas de seconde connexion, et l'auditeur relit chaque transfert sans aucun contenu.
+- **Contre-épreuve** : `scp -p` au lieu de `scp -P` dans le portail fait échouer le test.
+- **Conditions** : en CI, le job PostgreSQL. Le test se saute sans portail construit, sans Chrome, ou sans `sftp`, `scp` ou `rsync`. Ports 19591 à 19599.
+
 ## 6 décembre 2026 — CI Windows : prototype de l'image de base clonée (ADR-0173, proposé)
 
 - **Fait** :
