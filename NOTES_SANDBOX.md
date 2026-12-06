@@ -6154,3 +6154,18 @@ Validation de l'incrément 65 :
   - FreeRDP contre FreeRDP ne tourne plus que dans le job 32 bpp, une fois par exécution au lieu de cinq.
 - **Attendu, pas encore mesuré** : 3 à 5 min de moins par job de la matrice. Les jobs de la PR le diront.
 - **Renversable** : le choix du job 32 bpp pour FreeRDP.
+
+## 6 décembre 2026 — transferts de fichiers dans le portail (ADR-0170, accepté)
+
+- **Fait** : le panneau du ticket SSH du portail donne les commandes `sftp`, `scp` et `rsync`, sur l'hôte et le port du ticket, et dit ce qui est gardé d'un transfert. Sous un écran RDP ou VNC, une ligne dit qu'il n'y a pas de transfert. Aucun contrat nouveau.
+- **Vérifié** : 199 tests Vitest du portail ; quatre contre-épreuves détectées ; construction et `tsc` propres.
+- **Constaté** : un premier passage de la suite a vu un test échouer, juste après les contre-épreuves, puis trois passages verts de suite. Le test en cause n'a pas été identifié : instabilité possible, à surveiller.
+- **Écart** : `rsync` figure dans le panneau, alors que la décision § 6 d'ADR-0170 l'écartait. ADR-0082 a été livré le même jour.
+- **Reste** : l'incrément 3, un vrai `sftp` avec un ticket obtenu comme le portail l'obtient.
+
+## 6 décembre 2026 — ADR-0170, incrément 3 : les commandes du portail marchent telles qu'écrites
+
+- **Fait** : `portal_transfer_browser_test.go`. Dans le portail construit, dans Chrome, le test clique sur « Se connecter » et lance chaque commande du panneau telle qu'elle est écrite, avec le ticket affiché : `sftp`, `scp` dans les deux sens, `rsync`. Il passe par le vrai proxy SSH jusqu'à une cible réelle.
+- **Vérifié** : vert en local en 11,5 s. Les fichiers arrivent intacts, un ticket servi n'ouvre pas de seconde connexion, et l'auditeur relit chaque transfert sans aucun contenu.
+- **Contre-épreuve** : `scp -p` au lieu de `scp -P` dans le portail fait échouer le test.
+- **Conditions** : en CI, le job PostgreSQL. Le test se saute sans portail construit, sans Chrome, ou sans `sftp`, `scp` ou `rsync`. Ports 19591 à 19599.

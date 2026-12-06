@@ -1,6 +1,6 @@
 # ADR-0170 — Les transferts de fichiers du portail passent par SFTP à travers le proxy SSH, sans nouveau chemin de données
 
-**Statut** `Proposé` · 6 décembre 2026 · `Accepté` seulement avec le go du propriétaire du projet, cité avec sa date
+**Statut** `Accepté` · 6 décembre 2026, sur le go du propriétaire du projet (« Accepté », le 6 décembre 2026)
 
 **Contexte**
 
@@ -58,6 +58,31 @@
 - **Redirection de lecteurs RDP (`RDPDR`) d'abord** : écarté ici. C'est le lot D d'ADR-0090, avec ses propres décisions (contenu chiffré et gardé, lecture seule ou écriture selon politique), et il suppose le socle des canaux virtuels, pas encore construit.
 - **Ne rien dire dans le portail** : écarté. La capacité existe et elle est enregistrée ; la taire laisse l'utilisateur sans mode d'emploi et sans savoir ce qui est gardé.
 - **Proposer `rsync`** : écarté tant qu'ADR-0082 n'est pas accepté et mis en œuvre ; le portail ne propose que ce que le proxy accepte.
+
+**Mise en œuvre — incrément 2, 6 décembre 2026**
+
+- **Panneau du ticket SSH** (`TicketPanel.tsx`) : une partie « Transférer des fichiers », avec l'hôte et le port du ticket.
+  - Les commandes : `sftp -P <port> <hôte>`, `scp -P` dans les deux sens, et `rsync -a -e 'ssh -p <port>' <dossier>/ <hôte>:<chemin>/`.
+  - Elle dit qu'un ticket ne sert qu'une connexion.
+  - Elle dit ce qui est gardé : nom, taille et SHA-256 pour SFTP et scp ; pour rsync, le dossier, les options et le résultat, sans le détail des fichiers. Le contenu n'est jamais gardé, un auditeur relit les transferts, et ils ne figurent pas dans « Mon activité ».
+- **Écart à la décision § 6** : `rsync` y figure. ADR-0082 a été accepté et mis en œuvre le même jour (#402), et le portail ne propose que ce que le proxy accepte : rsync l'est désormais.
+- **Écran RDP ou VNC** : une ligne sous l'écran dit qu'il n'y a pas de transfert par un écran, et qu'il faut une session SSH pour transférer.
+- **Aucun contrat, aucune route, aucun appel nouveau** : le panneau se construit sur la réponse de `connect` déjà vérifiée.
+- **Tests** :
+  - Vitest : 199 tests du portail, dont les assertions ajoutées aux tests du ticket SSH et de l'écran.
+  - Quatre contre-épreuves, toutes détectées : panneau des transferts retiré, port retiré de la commande `sftp`, phrase sur ce qui est gardé retirée, ligne de l'écran retirée.
+- **Reste** l'incrément 3 : un vrai `sftp` à travers le proxy avec un ticket obtenu comme le portail l'obtient. Les parcours `sftp`, `scp` et `rsync` sur processus réels existent déjà (`transfer_flow_test.go`, `rsync_interop_test.go`) ; ce qui reste à prouver est le lien entre le ticket affiché et la commande.
+
+**Mise en œuvre — incrément 3, 6 décembre 2026**
+
+- `test/integration/portal_transfer_browser_test.go` : le portail construit, servi par la Gateway, dans un Chrome sans tête, sur huit services réels.
+  - Un clic sur « Se connecter » ; le test lit le ticket et les quatre commandes du panneau.
+  - Chaque commande est lancée telle qu'elle est écrite, avec un ticket neuf comme mot de passe. Le test ne fait que remplir `<fichier>`, `<chemin>` et `<dossier>`, et ajouter les options qui font accepter à ssh la cible de test.
+  - `sftp`, `scp` dans les deux sens et `rsync` arrivent intacts.
+  - Un ticket déjà servi n'ouvre pas de seconde connexion.
+  - L'auditeur relit le nom, la taille et le SHA-256 de chaque fichier SFTP et scp, et le début et la fin du rsync. Aucun contenu n'est dans l'enregistrement.
+- Contre-épreuve : un portail qui écrit `scp -p` (horodatage) au lieu de `scp -P` (port) fait échouer le test. La commande n'atteint pas le proxy (statut 255) et l'enregistrement n'a pas le transfert.
+- En CI, le test tourne dans le job PostgreSQL, qui construit le portail et a Chrome. Ailleurs, il se saute sans portail construit ou sans Chrome. ADR-0170 est mis en œuvre.
 
 **Mise en œuvre prévue**
 
