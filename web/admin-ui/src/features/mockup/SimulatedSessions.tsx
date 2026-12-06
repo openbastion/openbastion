@@ -10,7 +10,7 @@ import { SimulatedBadge } from "./SimulatedBadge";
 const targets = ["srv-db-01", "win-app-02", "vnc-target"] as const;
 
 // The mockup's live-session table, take-over, administrative session and inspection drawer.
-// All state is local and lost on reload: nothing is sent anywhere (ADR-0142).
+// All state is local and lost on reload: nothing is sent anywhere (ADR-0164).
 export function SimulatedSessions() {
   const { t } = useAppTranslation();
   const [sessions, setSessions] = useState<SimulatedSession[]>(simulatedSessions);

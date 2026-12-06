@@ -1,6 +1,6 @@
-# ADR-0142 — Les éléments de la maquette sans contrat d'API sont simulés, signalés et isolés
+# ADR-0164 — Les éléments de la maquette sans contrat d'API sont simulés, signalés et isolés
 
-**Statut** `Proposé` · 26 novembre 2026 · pas encore accepté : il faut le go du propriétaire du projet. Cet ADR était demandé sous le numéro 0137, déjà pris par la navigation adressable ; il prend le numéro libre suivant.
+**Statut** `Proposé` · 26 novembre 2026 · pas encore accepté : il faut le go du propriétaire du projet. Cet ADR était demandé sous le numéro 0137, déjà pris par la navigation adressable ; il prend le numéro libre suivant. Renuméroté ADR-0164 le 6 décembre 2026 : le numéro 0142 était aussi celui du cache bitmap RDP.
 
 **Contexte** — La maquette de l'Admin UI (archives `openbastion-admin-ui` et `-v2`) montre des éléments que l'API publique ne peut pas produire : le RTT et les FPS d'une session, la prise en main (partagée ou exclusive), l'ouverture d'une session administrative, le tiroir d'inspection d'un flux et des événements d'audit structurés. Il n'existe ni flux de sessions actives, ni métriques de transport, ni route de lecture de l'audit (ADR-0137 et `docs/ui/reference-screens/` : « une carte qui ne peut pas être remplie dit ce qui manque »). Reprendre la maquette telle quelle ferait afficher des chiffres inventés comme s'ils étaient mesurés.
 

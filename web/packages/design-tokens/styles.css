@@ -3594,9 +3594,9 @@ main.login {
   font-weight: 600;
 }
 
-.reference-pill.ob-badge--neutral { color: var(--ob-color-text-secondary); background: var(--ob-color-bg-surface-subtle); }
-.reference-pill.ob-badge--info { color: var(--ob-color-accent); background: var(--ob-color-accent-subtle); }
-.reference-pill.ob-badge--warning { color: var(--ob-color-status-warning); background: var(--ob-color-status-warning-subtle); }
+.reference-pill[data-tone="neutral"] { color: var(--ob-color-text-secondary); background: var(--ob-color-bg-surface-subtle); }
+.reference-pill[data-tone="info"] { color: var(--ob-color-accent); background: var(--ob-color-accent-subtle); }
+.reference-pill[data-tone="warning"] { color: var(--ob-color-status-warning); background: var(--ob-color-status-warning-subtle); }
 
 .reference-link {
   padding: 0;
@@ -4147,12 +4147,12 @@ main.login {
 }
 .sessions-live-item-account, .sessions-live-item-meta time { font-family: var(--ob-mock-mono); }
 .sessions-live-item-meta code { font-size: 0.66rem; }
-.sessions-live-item .reference-pill, .session-history-table .ob-badge, .audit-journal-table .ob-badge {
+.sessions-live-item .reference-pill, .session-history-table [data-slot="badge"], .audit-journal-table [data-slot="badge"] {
   font-family: var(--ob-mock-mono);
   border-radius: 0.35rem;
 }
 
-/* Simulated mockup elements (ADR-0142): always marked, never mistaken for measured data. */
+/* Simulated mockup elements (ADR-0164): always marked, never mistaken for measured data. */
 .simulated-panel { margin-top: 1.1rem; padding: 1rem 1.25rem; background: var(--ob-color-bg-surface); border: 1px solid var(--ob-color-border-subtle); border-radius: 0.75rem; }
 .simulated-panel-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.8rem; flex-wrap: wrap; }
 .simulated-panel-heading h3 { margin: 0; color: var(--ob-color-text-primary); font-size: 0.9rem; }

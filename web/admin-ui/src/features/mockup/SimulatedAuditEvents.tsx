@@ -3,7 +3,7 @@ import { simulatedAuditEvents } from "./simulatedData";
 import { SimulatedBadge } from "./SimulatedBadge";
 
 // Structured audit events as the mockup shows them: event type, UTC timestamp, actor · target ·
-// result, details. The public API has no audit read route (ADR-0142).
+// result, details. The public API has no audit read route (ADR-0164).
 export function SimulatedAuditEvents() {
   const { t } = useAppTranslation();
   return (

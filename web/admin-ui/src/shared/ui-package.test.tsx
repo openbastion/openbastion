@@ -16,7 +16,7 @@ describe("@openbastion/ui foundation components", () => {
 
   it("exposes badge tones without replacing caller classes", () => {
     render(<Badge tone="warning" className="custom">À vérifier</Badge>);
-    expect(screen.getByText("À vérifier").className).toContain("ob-badge--warning");
+    expect(screen.getByText("À vérifier").dataset.tone).toBe("warning");
     expect(screen.getByText("À vérifier").className).toContain("custom");
   });
 

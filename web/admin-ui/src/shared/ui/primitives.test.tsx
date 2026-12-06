@@ -25,7 +25,7 @@ describe("shared UI primitives", () => {
 
   it("renders badges with explicit semantic tones", () => {
     render(<Badge tone="warning">Rotation due</Badge>);
-    expect(screen.getByText("Rotation due").className).toContain("ob-badge--warning");
+    expect(screen.getByText("Rotation due").dataset.tone).toBe("warning");
   });
 
   it("uses alert semantics for danger notices and status semantics for success", () => {
@@ -37,6 +37,6 @@ describe("shared UI primitives", () => {
 
   it("keeps unknown Broker states visible with a neutral badge", () => {
     render(<StatusBadge status="future_state" />);
-    expect(screen.getByText("future_state").className).toContain("ob-badge--neutral");
+    expect(screen.getByText("future_state").dataset.tone).toBe("neutral");
   });
 });

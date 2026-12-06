@@ -6046,3 +6046,14 @@ Validation de l'incrément 65 :
   - Quatre bancs lancés en parallèle donnent de faux écarts (largeurs de colonnes) ; le banc se lance seul.
 - **Non vérifié ici** : le second facteur, et les primitives absentes des écrans du banc (`Slider`, `RadioGroup` horizontal). Pour eux, l'équivalence tient à la conversion règle par règle et au test qui compile chaque classe.
 - **Suite** : famille 2, les retours (`Alert`, `Notice`, `Badge`).
+
+## 2026-12-06 — ADR-0167, famille 2 : retours ; banc fiabilisé
+
+- **Fait** : `Alert` et `Badge` sont écrits en utilitaires ; ils portent `data-slot` et `data-tone`. `noticeClass` est exporté pour les quatre avis d'erreur dessinés en élément simple. 12 sélecteurs retirés de `primitives.css`, 5 réécrits dans `styles.css`. Il reste 126 classes `ob-*`.
+- **Constaté** :
+  - Les quatre avis portaient `ob-notice--error`, une classe sans règle : ils restent sans teinte, à l'identique. Les passer en `danger` est un choix visible du propriétaire.
+  - Un `index.html` local non commité chargeait une police Google. Elle entrait dans les builds du banc, et rendait les largeurs de texte aléatoires : c'était le « faux écart en parallèle » noté pour la famille 1.
+  - Le banc attend maintenant `document.fonts.ready` et deux images stables. Les références sont reconstruites depuis le commit de #394, sans police réseau.
+- **Vérifié** : avec ce banc, la référence contre elle-même, la famille 1 (#395) et la famille 2 donnent 0 écart, au repos et en états forcés, pour l'Admin UI et le portail. Contre-épreuve : une couleur de badge modifiée donne 459 écarts. `make ui-test ui-build` vert (413 et 187 tests). Les quatre tests de navigateur Go sont verts.
+- **Repris dans ce lot, depuis les modifications locales** : ADR-0142 « maquette » renuméroté ADR-0164, titres des pages, `go.work.sum`. Ne sont pas repris : les polices Google, bloquées par la CSP servie, et les classes de palette sur `<body>`, exclues par ADR-0166.
+- **Suite** : la page de connexion commune (ADR-0168), puis la famille des surfaces.

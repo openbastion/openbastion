@@ -32,7 +32,7 @@ export default {
   },
   simulated: {
     badge: "Données simulées",
-    badgeTitle: "Ces valeurs sont fictives : l’API publique ne les fournit pas (ADR-0142).",
+    badgeTitle: "Ces valeurs sont fictives : l’API publique ne les fournit pas (ADR-0164).",
     sessions: {
       title: "Sessions actives",
       note: "Inspectez le flux, prenez la main (partagé ou exclusif) ou ouvrez une session administrative.",
