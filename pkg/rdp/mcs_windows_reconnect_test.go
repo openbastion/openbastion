@@ -115,6 +115,16 @@ func (r *reconnectSession) watch(quiet, limit time.Duration) error {
 			continue
 		}
 		update, err := reassembleFastPath(&r.assembler, packet, caps)
+		if errors.Is(err, errNotABitmapUpdate) {
+			// Drawing orders and the like: what this reader does not draw, said like the slow-path
+			// PDUs it does not know. Windows Server 2022 at 32 bpp, cloned (ADR-0173), sent
+			// orders here in two runs of #414; the codec draws them (ReadBitmapUpdate).
+			if r.others == nil {
+				r.others = map[string]int{}
+			}
+			r.others[describeRDPServerPacket(packet)]++
+			continue
+		}
 		if err != nil {
 			return errors.New("refused: " + describeRDPServerPacket(packet))
 		}
@@ -275,6 +285,9 @@ func TestRDPWindowsIsolation_LogonSessionID(t *testing.T) {
 // reassembleFastPath decodes Fast-Path updates as the codec does (CI run #53: with
 // TS_MULTIFRAGMENTUPDATE announced, Windows fragments them): nil while a sequence is incomplete,
 // or for an update the screen stream ignores.
+// errNotABitmapUpdate is a whole Fast-Path update this test's reader does not draw.
+var errNotABitmapUpdate = errors.New("not a bitmap update")
+
 func reassembleFastPath(a *rdpFastPathAssembler, packet []byte, caps RDPServerCapabilities) (*RDPBitmapUpdate, error) {
 	code, fragmentation, piece, err := splitRDPFastPathUpdate(packet)
 	if err != nil {
@@ -284,9 +297,28 @@ func reassembleFastPath(a *rdpFastPathAssembler, packet []byte, caps RDPServerCa
 	if err != nil || !complete || rdpFastPathCodeIsIgnored(code) {
 		return nil, err
 	}
-	if code != rdpFastPathUpdateBitmap || len(whole) < 2 || binary.LittleEndian.Uint16(whole[:2]) != rdpUpdateBitmap {
+	if code != rdpFastPathUpdateBitmap {
+		return nil, errNotABitmapUpdate
+	}
+	if len(whole) < 2 || binary.LittleEndian.Uint16(whole[:2]) != rdpUpdateBitmap {
 		return nil, ErrMCSConnection
 	}
 	update, err := parseRDPBitmapUpdateDataAt(whole[2:], caps.DesktopWidth, caps.DesktopHeight, caps.PreferredBitsPerPixel)
 	return &update, err
+}
+
+// The reader of the reconnection draws bitmaps and passes over what it does not draw (drawing
+// orders, sent by a cloned 2022 at 32 bpp in #414); a malformed packet stays refused.
+func TestRDPWindowsIsolation_TheReconnectReaderPassesOverOrders(t *testing.T) {
+	caps := RDPServerCapabilities{DesktopWidth: 1280, DesktopHeight: 800, PreferredBitsPerPixel: 32}
+	// Fast-Path, one orders update (code 0), whole, of two bytes.
+	orders := []byte{0x00, 0x07, 0x00, 0x02, 0x00, 0x01, 0x00}
+	var a rdpFastPathAssembler
+	if update, err := reassembleFastPath(&a, orders, caps); update != nil || !errors.Is(err, errNotABitmapUpdate) {
+		t.Fatalf("orders: %v, %v", update, err)
+	}
+	malformed := []byte{0x00, 0x09, 0x00, 0x02, 0x00, 0x01, 0x00, 0x00}
+	if _, err := reassembleFastPath(&a, malformed, caps); err == nil || errors.Is(err, errNotABitmapUpdate) {
+		t.Fatalf("a length that is not the packet's: %v", err)
+	}
 }
