@@ -6170,6 +6170,21 @@ Validation de l'incrément 65 :
 - **Contre-épreuve** : `scp -p` au lieu de `scp -P` dans le portail fait échouer le test.
 - **Conditions** : en CI, le job PostgreSQL. Le test se saute sans portail construit, sans Chrome, ou sans `sftp`, `scp` ou `rsync`. Ports 19591 à 19599.
 
+## 6 décembre 2026 — CI Windows : éléments immuables en cache, constructions répétées retirées (ADR-0171, accepté)
+
+- **Mesuré** sur un job réussi de #406 (2022, 16 bpp) :
+  - `go install buf` prend 3 min 15 s à chaque job, mais derrière l'installation de Windows ;
+  - chaque étape navigateur relance `make build ui-build`, soit environ 20 s × 4 étapes, sur le chemin critique ;
+  - « What Windows logged » attend toujours 45 s.
+- **Fait** :
+  - l'ISO 2022 est en cache, vérifiée par son SHA-256 épinglé à l'entrée comme à la sortie (le travail de #404 repris). ADR-0171 passe de `Rejeté` à `Accepté` sur demande du propriétaire, mesure à l'appui ;
+  - `buf` et les deux greffons protoc sont en cache, sous leurs versions épinglées ;
+  - les étapes navigateur et l'étape d'enregistrement réutilisent ce que l'étape « Build while Windows installs » a construit ;
+  - « What Windows logged » attend la première copie de Windows qui suit le début de l'étape, 45 s au plus.
+- **Vérifié** : les cinq tests de `iso.sh` repassent ; le YAML se charge.
+- **Non mesuré** : le gain de l'ISO en cache (petit, peut-être nul). Il faut une exécution manuelle qui écrit le cache, puis une qui le lit.
+- **Renversable** : la clé des outils Protobuf (version de Go et versions épinglées), l'attente de la copie de Windows.
+
 ## 6 décembre 2026 — CI Windows : prototype de l'image de base clonée (ADR-0173, proposé)
 
 - **Fait** :

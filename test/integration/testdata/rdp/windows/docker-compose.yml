@@ -1,6 +1,7 @@
 # A real Windows target for the RDP proxy (ADR-0071): Windows Server 2022 in a KVM virtual machine,
 # run by dockur/windows. CI only (.github/workflows/windows-rdp.yml): it needs /dev/kvm, about 40 GB
-# of disk and downloads a 6 GB ISO from Microsoft at its first start.
+# of disk and downloads a 5 GB ISO from Microsoft at its first start, unless iso.sh placed the cached
+# one in its storage (ADR-0171).
 #
 # prepare.sh makes everything this file names, in a directory of its own: the test authority and the
 # certificate Windows presents for RDP (installed by oem/install.bat), the random password, and

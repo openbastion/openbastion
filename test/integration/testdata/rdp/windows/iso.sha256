@@ -1,0 +1,6 @@
+# The Windows installation media the CI keeps between runs (ADR-0171), and what it must be: the
+# SHA-256 and size dockur/windows 6.06 publishes for each (src/define.sh, getMido). A cached file is
+# used only if it is exactly this; a download that is not is never kept. Windows Server 2019 is not
+# kept: the two together (10.3 GB) are over the repository's 10 GB of cache.
+# sha256                                                            bytes       version  file
+3e4fa6d8507b554856fc9ca6079cc402df11a8b79344871669f0251535255325  5044094976  2022     win2022-eval.iso
