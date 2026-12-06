@@ -40,6 +40,24 @@ L'installation (environ 5 min) serait remplacée par la récupération et la dé
 
 **Reste à mesurer** : le gain réel, sur un prototype qui clone l'image pour un job de la matrice, avant d'étendre aux cinq.
 
+**Mesuré sur le prototype** (6 décembre 2026, PR #412, Windows Server 2022, 16 bpp, sans session ; le même commit pour les deux jobs) :
+
+| | Job de la matrice (installe Windows) | Job `clone` |
+|---|---|---|
+| Début du job → cible prête | 8 min 40 s | 4 min 50 s |
+| « Start Windows » → cible prête | 6 min 15 s | 1 min environ |
+| Image : tirée et déroulée | — | 96 s, 8,8 Go sur le disque |
+| `make test-rdp-windows` | vert, 622 s | vert, 533 s |
+
+- Environ **3 min 50 s de moins par job** jusqu'à la cible prête. Le téléchargement (96 s) et la préparation du disque (1 à 2 min) deviennent le chemin critique.
+- Les secrets de l'exécution sont bien ceux que la cible présente. Le clone répond d'abord avec le certificat de l'image, que l'attente refuse (« certificate is not valid »). Il passe ensuite au certificat de l'exécution, et les trois cas de `TestRDPWindows_CredSSP` passent : le mot de passe de l'exécution est accepté, un mauvais mot de passe est refusé, et l'épinglage d'un imposteur s'arrête avant tout octet CredSSP.
+- Construire l'image prend 15 min, une fois par semaine ou par changement, dans `openbastion/iso-windows`.
+- **Pas encore fait** :
+  - le test qui échoue si l'image contient `rdp.pfx`, un mot de passe connu ou un fichier du partage d'une exécution ;
+  - les étapes navigateur et d'enregistrement sur le clone ;
+  - Windows Server 2019 ;
+  - l'extension aux jobs de la matrice.
+
 **Alternatives écartées**
 
 - **Un instantané de la machine en marche** (QEMU `savevm`) : il garderait la mémoire de Windows, donc les secrets de la session qui l'a produit. C'est contraire au point 4.

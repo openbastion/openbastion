@@ -6193,3 +6193,19 @@ Validation de l'incrément 65 :
 - **Vérifié** : un test unitaire ; `go vet` et les tests du moteur sont verts.
 - **Suite** : au prochain échec, lire ce résumé. Un `DisplayControl` refusé confirme l'hypothèse, et la correction viendra avec un amendement d'ADR-0095 §3.
 - **Premier résumé lu** (CI de cette PR, job 146119477109) : `TestScreenFlow_RDPResizeInAHeadlessBrowser` échoue avec un canal ouvert une fois, une disposition envoyée, aucune retenue, aucun `DisplayControl` refusé. Windows a reçu la demande et ne l'a pas appliquée en 60 s : l'hypothèse ne vaut pas pour ce motif. Aucun correctif n'est tenté sans mesure de plus.
+
+## 6 décembre 2026 — CI Windows : prototype de l'image de base clonée (ADR-0173, proposé)
+
+- **Fait** :
+  - la cible Windows a deux modes de plus, `base` et `clone` (`prepare.sh`, `WINDOWS_IMAGE`). La base s'installe sans certificat, avec un mot de passe tiré puis jeté ; elle efface les fichiers de réponse et laisse une tâche de démarrage (`run-setup.ps1`). Au démarrage d'un clone, cette tâche prend sur le partage le certificat RDP, son mot de passe et celui de l'utilisateur, tirés pour cette seule exécution, les retire du partage et les pose ;
+  - `image.sh` empaquette le stockage (disque creux et état de dockur, sans l'ISO) en une image `FROM scratch`, et le déroule ; il refuse une référence non épinglée par empreinte ;
+  - le dépôt privé `openbastion/iso-windows` construit et pousse l'image (`build.yml`). Un nouveau job `clone` du workflow Windows la tire par l'empreinte de `base-image.ref` et lance `make test-rdp-windows` sur le clone.
+- **Mesuré** (exécution 47658758576) : la construction prend 15 min, dont 8 min 20 s d'installation, 1 min 20 s d'empaquetage et 3 min 40 s de push. L'image fait 4,1 Go compressés, en trois parties.
+- **Vérifié** : deux tests de `image.sh` (disque restitué entier et creux, sans l'ISO ni `tmp/` ; référence non épinglée refusée) ; la mutation de `--sparse` à l'empaquetage est détectée.
+- **Mesuré** (job `clone` 146140981416 et job de la matrice 146140982384, même commit, 2022 16 bpp) :
+  - la cible est prête 4 min 50 s après le début du job, contre 8 min 40 s quand Windows s'installe : 3 min 50 s de moins ;
+  - l'image est tirée et déroulée en 96 s (8,8 Go) ;
+  - `make test-rdp-windows` est vert sur le clone.
+  - Le clone présente d'abord le certificat de l'image, refusé, puis celui de l'exécution.
+  - Le paquet n'était lisible qu'après l'ajout d'`openbastion/openbastion` sous « Manage Actions access » ; sous « Codespaces access », ghcr répond « manifest unknown ».
+- **Renversable** : la taille des parties (1,9 Go), le niveau de zstd (6), le job `clone` séparé de la matrice.
