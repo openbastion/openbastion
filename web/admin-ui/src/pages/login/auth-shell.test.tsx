@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import postcss from "postcss";
 import tailwind from "@tailwindcss/postcss";
 import { AuthFlow, AuthShell, AuthText, PanelText, PortalKind } from "@openbastion/auth-ui";
@@ -140,5 +140,73 @@ describe("the shared sign-in page (ADR-0168)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Continuer" }));
     expect(screen.getByLabelText("Mot de passe")).toBeTruthy();
     expect(screen.queryByRole("group", { name: "Compte" })).toBeNull();
+  });
+
+  // The wait of the server's login budget (429, Retry-After): the page waits as long, says it, and
+  // keeps no count of its own. Any identifier goes to the password: the page checks none alone.
+  it("waits as long as a 429 says, on the page's tokens, and keeps no lock of its own", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const refusal = Object.assign(new Error("too many"), { wait: 61 });
+      const signIn = vi.fn().mockRejectedValueOnce(refusal).mockRejectedValueOnce(new Error("wrong")).mockResolvedValue("tok");
+      const onToken = vi.fn();
+      const { container } = render(
+        <AuthShell portal="admin-ui">
+          <AuthFlow
+            portal="admin-ui"
+            text={{ ...text("Badge"), login: { ...text("Badge").login, retryIn: "Trop de tentatives. Réessayez dans {time}." } }}
+            signIn={signIn}
+            challengeOf={() => null}
+            post={vi.fn()}
+            renderError={(err) => <p role="alert">{String((err as Error).message)}</p>}
+            onToken={onToken}
+            retryAfterOf={(err) => (err as { wait?: number }).wait}
+          />
+        </AuthShell>,
+      );
+      // A local name, without "@": the password step, as before.
+      fireEvent.change(screen.getByLabelText("Identifiant"), { target: { value: "operator" } });
+      fireEvent.click(screen.getByRole("button", { name: "Continuer" }));
+      fireEvent.change(screen.getByLabelText("Mot de passe"), { target: { value: "pw" } });
+      fireEvent.click(screen.getByRole("button", { name: "Se connecter" }));
+
+      const status = await screen.findByRole("status");
+      expect(status.textContent).toContain("Trop de tentatives. Réessayez dans 1:01.");
+      expect(screen.queryByRole("alert")).toBeNull(); // the wait says it; not twice
+      fireEvent.change(screen.getByLabelText("Mot de passe"), { target: { value: "pw" } });
+      const submit = screen.getByRole("button", { name: "Se connecter" }) as HTMLButtonElement;
+      expect(submit.disabled).toBe(true);
+      // One second per render: each tick schedules the next.
+      const tick = async (seconds: number) => {
+        for (let i = 0; i < seconds; i++) {
+          await act(async () => {
+            await vi.advanceTimersByTimeAsync(1000);
+          });
+        }
+      };
+      await tick(2);
+      expect(status.querySelector('span[aria-hidden="true"]')?.textContent).toContain("0:59");
+      // The classes of this state compile too, and none is a colour of its own.
+      const names = classesOf(container);
+      expect(names).toContain("motion-safe:animate-shake");
+      expect(names.filter((n) => /amber|warning|red-|#/.test(n))).toEqual([]);
+      const source = `@import "./tailwind.css";\n@source not "../..";\n@source inline(${JSON.stringify(names.join(" "))});\n`;
+      const css = (await postcss([tailwind()]).process(source, { from: entry })).css;
+      expect(names.filter((n) => !css.includes(selectorOf(n)))).toEqual([]);
+      expect(css).toContain("var(--ob-motion-shake)");
+
+      await tick(59);
+      expect(screen.queryByRole("status")).toBeNull();
+      expect(submit.disabled).toBe(false);
+      // A refusal without a wait locks nothing: the server's budget is the only lock.
+      fireEvent.click(submit);
+      expect((await screen.findByRole("alert")).textContent).toBe("wrong");
+      fireEvent.change(screen.getByLabelText("Mot de passe"), { target: { value: "pw" } });
+      expect((screen.getByRole("button", { name: "Se connecter" }) as HTMLButtonElement).disabled).toBe(false);
+      fireEvent.click(screen.getByRole("button", { name: "Se connecter" }));
+      await waitFor(() => expect(onToken).toHaveBeenCalledWith("tok"));
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

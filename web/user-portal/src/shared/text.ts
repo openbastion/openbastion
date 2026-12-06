@@ -64,6 +64,7 @@ export const text = {
     },
     login: {
       orWithAccount: "ou avec votre compte",
+      retryIn: "Trop de tentatives. Réessayez dans {time}.",
       eyebrow: "ACCÈS SÉCURISÉ",
       title: "Connexion au portail",
       subtitle: "Accédez à vos ressources en toute sécurité.",

@@ -233,6 +233,7 @@ export default {
     title: "Sign in to OpenBastion",
     userPlaceholder: "camille.martin@acme.com",
     orWithAccount: "or use your account",
+    retryIn: "Too many attempts. Try again in {time}.",
     rememberEmail: "Remember my email address",
     showPassword: "Show",
     hidePassword: "Hide",

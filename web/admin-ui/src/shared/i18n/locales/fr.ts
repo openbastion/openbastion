@@ -234,6 +234,7 @@ export default {
     title: "Connexion à OpenBastion",
     userPlaceholder: "camille.martin@acme.com",
     orWithAccount: "ou avec votre compte",
+    retryIn: "Trop de tentatives. Réessayez dans {time}.",
     rememberEmail: "Se souvenir de mon adresse e-mail",
     showPassword: "Afficher",
     hidePassword: "Masquer",

@@ -35,6 +35,11 @@
    Le paquet ne stocke rien. L'Admin UI garde l'identifiant en `localStorage`, comme avant, et jamais le mot de passe. La route appelée reste choisie par l'application dans `signIn` : `/auth/login` ou `/auth/ldap/login`.
 5. **L'Admin UI adopte `AuthShell` et `AuthFlow`.** Sa connexion passe en deux temps, comme celle du portail : l'identifiant, « Continuer », puis le mot de passe. Les fournisseurs OIDC restent au premier pas.
 6. **Toujours écartés**, faute de contrat serveur : passkey sans mot de passe, codes de récupération, confiance accordée à l'appareil, notification push, détection SSO par domaine, verrouillage côté client. Les intégrer demande d'abord une route et un ADR (ADR-0165 § 1).
+7. **Un refus se voit, et l'attente est celle du serveur** (ajout du 6 décembre 2026, après le commit `533ff962` du propriétaire, corrigé à sa demande, « Corriger sur place ») :
+   - la carte tremble une fois à un refus (`motion-safe:animate-shake`, token `--ob-motion-shake`) ;
+   - un `429` de la Gateway (budget de connexion, ADR-0014) bloque les deux boutons pendant son `Retry-After` et l'affiche en compte à rebours (`retryAfterOf`, `text.login.retryIn`, sur les tokens d'assurance). Le paquet ne compte aucun échec : le budget du serveur est le seul verrou, et un rechargement ne le lève pas ;
+   - l'identifiant reste libre (nom local, d'annuaire, adresse) ; la détection SSO par domaine reste écartée (point 6).
+   - Garde : `auth-shell.test.tsx` attend 61 s, vérifie le compte à rebours, les boutons, l'absence de couleur propre et la compilation des classes de cet état ; elle a trouvé `gap-2.5`, hors de l'échelle. Contre-épreuve : sans l'attente, elle échoue.
 
 **Conséquences**
 

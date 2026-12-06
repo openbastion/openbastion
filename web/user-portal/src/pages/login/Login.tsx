@@ -108,6 +108,7 @@ export function Login({
             : undefined
         }
         challengeOf={(err) => (err instanceof ApiError ? readChallenge(err.status, err.body) : null)}
+        retryAfterOf={(err) => (err instanceof ApiError && err.status === 429 ? err.retryAfter : undefined)}
         post={(path, body) => api.request("POST", path, body)}
         renderError={(err, step) => <Alert>{refusal(err, step === "sign-in" ? r.password : r.secondFactor)}</Alert>}
         onToken={onToken}

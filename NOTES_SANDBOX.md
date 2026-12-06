@@ -6106,3 +6106,10 @@ Validation de l'incrément 65 :
 - **Écart trouvé en route** : la Gateway reconstruit `GET /auth/oidc` champ par champ (`id`, `label`) ; sans changement, `applications` y aurait été perdu et le portail n'aurait jamais rien offert. Corrigé et testé.
 - **Correction de l'ADR** : il disait que les refus OIDC (`auth.login_refused`) nommeraient l'application ; ces refus ne sont pas audités aujourd'hui. Point 6 corrigé ; reste au backlog.
 - **Limite** : le bout en bout suit les redirections de Dex en HTTP, pas dans un navigateur réel ; l'Admin UI n'envoie toujours pas `application` (le défaut `admin-ui` vaut pour elle).
+
+## 2026-12-06 — `533ff962` corrigé sur place (connexion : SSO, verrouillage)
+
+- **Constat** (mesuré) : le commit poussé sur la branche de #400 ne compilait pas (`Clock` absent d'`@openbastion/icons`, étape `mfa-verify` inexistante) ; 154 tests du portail et 29 de l'Admin UI échouaient ; un « @ » devenait obligatoire, ce qui fermait la porte à `operator`, `auditor` et aux comptes d'annuaire ; le verrouillage côté client (4 échecs, 30 s) ne se levait qu'au rechargement ; textes et couleurs (`amber-*`) écrits dans le paquet ; commit non signé.
+- **Choix du propriétaire** : « Corriger sur place ». Gardé : la secousse au refus, une attente visible. Réparé : l'attente est celle du `429` de la Gateway (`Retry-After`), sans compteur client ; aucune étape SSO ni domaine codé en dur ; identifiant libre ; textes des applications, tokens d'assurance, animation en token (`--ob-motion-shake`). La correction de `repository-structure.md` est gardée.
+- **Choix renversables** : la secousse respecte `prefers-reduced-motion` ; l'Admin UI lit maintenant `Retry-After` (`ApiError.retryAfter`), comme le portail.
+
