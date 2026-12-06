@@ -6093,3 +6093,9 @@ Validation de l'incrément 65 :
 - **Écarté, à décider** : l'OIDC dans le portail. La Gateway n'a qu'une URL de retour (`OIDC_REDIRECT_URL`, vers `/ui/oidc/callback`). Il faut un ADR : soit une seconde URL de retour liée à l'état, soit un retour commun qui renvoie vers l'application d'origine.
 - **Non repris** : les deux `index.html` locaux du propriétaire, avec leurs polices Google et leurs classes de palette sur `<body>`. Les polices sont bloquées en production par la CSP de l'invariant d'ADR-0036 (`style-src 'self'`), et chargées en développement seulement. Les classes de palette sont exclues par ADR-0166. L'alternative serait des polices hébergées par l'application, sous licence OFL : c'est une dépendance nouvelle, et un rendu visiblement changé, à décider par le propriétaire.
 
+## 2026-12-06 — ADR-0169 proposé : l'OIDC dans le portail
+
+- **Fait** : ADR-0169 rédigé (`Proposé`), sans code. Il prévoit une seconde URL de retour, facultative, par fournisseur (`OIDC_PORTAL_REDIRECT_URL`, `portal_redirect_url`). L'application est enregistrée dans la tentative (`application` à `start` et à `callback`). L'échange se fait avec l'URL de retour de la tentative, et un rappel venu de l'autre application est refusé. `GET /auth/oidc` reçoit `applications`, et l'audit enregistre `application`.
+- **Constaté en lisant le code** : l'URL de retour sert à l'autorisation et à l'échange (`oidc_provider.go`) ; la tentative ne dit pas pour quelle application elle a été ouverte.
+- **Choix révisé** : j'avais d'abord recommandé un retour commun qui renvoie vers l'application d'origine. Je l'ai écarté : il ajoute un saut qui porte le code, il oblige la Gateway à lire la tentative sans la consommer, et il change l'URL déjà déclarée chez les fournisseurs.
+- **Suite** : mise en œuvre après le go du propriétaire. Les tests à écrire sont listés dans l'ADR.
