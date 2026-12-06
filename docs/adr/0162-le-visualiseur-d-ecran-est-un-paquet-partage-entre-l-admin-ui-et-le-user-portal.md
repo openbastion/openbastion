@@ -9,12 +9,12 @@
   - `POST /sessions/{id}/connect` répond `{ protocol, attach, expiresAt }` pour un écran. Le ticket reste côté Gateway, dans un cookie `HttpOnly`, `SameSite=Strict`, à usage unique et limité au chemin `/sessions/{id}/screen` (ADR-0071, ADR-0088).
   - Le WebSocket de même origine `/sessions/{id}/screen` porte le protocole d'écran : images PNG et rectangles, pointeur, clavier, redimensionnement, presse-papiers (ADR-0071, ADR-0092, ADR-0095, ADR-0096).
   - Rien n'est à ajouter côté Gateway ni côté Broker : le portail est servi sur la même origine (ADR-0075 § 7), donc le cookie lui est rendu.
-- **Le client de ce protocole n'existe que dans l'Admin UI**, sous `web/admin-ui/src/features/screen/`, mesuré le 4 décembre 2026 :
+- **Le client de ce protocole n'existe que dans l'Admin UI**, sous `web/admin-ui/src/pages/screen/`, mesuré le 4 décembre 2026 :
   - `protocol.ts` (279 lignes) : l'encodage et le décodage des messages ;
   - `keys.ts` (55 lignes) : clavier en keysym et en scancode, boutons ;
   - `ScreenViewer.tsx` (550 lignes) : le canvas, les entrées, le redimensionnement, le presse-papiers, la fin d'écran. Il dépend de l'i18n, des notices et des boutons de l'Admin UI, et d'`OperatorPaste` ;
   - `OperatorPaste.tsx` et `pasteCrypto.ts` : le collage d'un secret, scellé et soumis à une clé de sécurité (ADR-0133).
-  - Le tout est couvert par 854 lignes de tests unitaires, des tests de navigateur sur processus réels (`test/integration/screen_*_browser_test.go`) et les jobs Windows (`windows-rdp.yml`), qui se déclenchent sur `web/admin-ui/src/features/screen/**`.
+  - Le tout est couvert par 854 lignes de tests unitaires, des tests de navigateur sur processus réels (`test/integration/screen_*_browser_test.go`) et les jobs Windows (`windows-rdp.yml`), qui se déclenchent sur `web/admin-ui/src/pages/screen/**`.
 - **Ce qu'ADR-0075 interdit et permet.**
   - Le portail n'importe rien de l'Admin UI (§ 1).
   - Les paquets partagés admis sont listés au § 3 : `icons`, `design-tokens`, `ui`, `api-client`, `contracts`, `utilities`.
@@ -69,7 +69,7 @@
 
 **Écarts de mise en œuvre**
 
-- **Incrément 1, tests** (décision 5) : les tests du protocole et du composant restent dans l'Admin UI (`web/admin-ui/src/features/screen/screen.test.tsx`), où ils passent par l'enveloppe et donc par le paquet. Le paquet est consommé en source, comme `@openbastion/ui`, et n'a pas d'exécuteur de tests propre. Une contre-épreuve par mutations sur le code déplacé (origine de l'attachement, code de fin, collage de secret, textes, sous-protocole) est tuée par cette suite. Renversable : un exécuteur Vitest dans le paquet, si un troisième consommateur apparaît.
+- **Incrément 1, tests** (décision 5) : les tests du protocole et du composant restent dans l'Admin UI (`web/admin-ui/src/pages/screen/screen.test.tsx`), où ils passent par l'enveloppe et donc par le paquet. Le paquet est consommé en source, comme `@openbastion/ui`, et n'a pas d'exécuteur de tests propre. Une contre-épreuve par mutations sur le code déplacé (origine de l'attachement, code de fin, collage de secret, textes, sous-protocole) est tuée par cette suite. Renversable : un exécuteur Vitest dans le paquet, si un troisième consommateur apparaît.
 - **Incrément 1, construction** (décision 5) : `make ui-test` et `make ui-build` n'ont rien à construire pour lui, pour la même raison ; contrairement à `icons`, il n'a pas de `dist/`. Le `Dockerfile` copie le paquet avec les autres.
 - **Incrément 1, dépendances** : `@openbastion/screen` déclare `react` et `@openbastion/ui` en dépendances paires. Les deux applications résolvent `@openbastion/*` depuis leur propre `node_modules` (`tsconfig.json`), comme Radix.
 - **Incrément 2, cookie** : le portail, dont toutes les requêtes partaient en `credentials: "omit"`, reçoit un seul appel en `same-origin`, celui du `connect` d'écran ; sans lui, le navigateur ignorerait le cookie d'attachement. C'est la même règle que dans l'Admin UI.

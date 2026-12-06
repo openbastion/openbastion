@@ -13,6 +13,7 @@ async function signIn(entry: string, roles: string[]) {
   });
   render(<App api={api} initialEntries={[entry]} location={{ pathname: "/ui/", search: "" } as Location} navigate={vi.fn()} />);
   fireEvent.change(await screen.findByLabelText("Utilisateur"), { target: { value: "alice" } });
+  fireEvent.click(screen.getByText("Continuer"));
   fireEvent.change(screen.getByLabelText("Mot de passe"), { target: { value: "pw" } });
   fireEvent.click(screen.getByText("Se connecter"));
 }

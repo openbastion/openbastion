@@ -15,7 +15,9 @@ npm run build                                        # type check, then dist/ â€
 Serve it locally: build, then start the Gateway with `ADMIN_UI_DIR=$PWD/web/admin-ui/dist` and
 open `http://127.0.0.1:8080/ui/`.
 
-What it does: local and federated login (OIDC return page at `/ui/oidc/callback`); privileged
+What it does: local and federated login, on the sign-in page shared with the User Portal
+(`AuthShell` and `AuthFlow` of `@openbastion/auth-ui`, ADR-0168: the identifier, then the password;
+OIDC return page at `/ui/oidc/callback`); privileged
 accounts (list, onboard, rotate, disable); creating a policy; break-glass requests to decide,
 a session by id, terminating it; reading back a recording. What it cannot do, because the API
 cannot: list policies, list audit events.

@@ -33,7 +33,10 @@ type OIDCConfig struct {
 	ClientID     string
 	ClientSecret string
 	RedirectURL  string
-	GroupsClaim  string // "groups" when empty
+	// PortalRedirectURL is the User Portal's return URL (ADR-0169); empty, the provider is not
+	// offered to the portal.
+	PortalRedirectURL string
+	GroupsClaim       string // "groups" when empty
 	// TenantID makes it an Entra ID provider (ADR-0079): the issuer is that tenant's v2 issuer,
 	// and every ID token carries that tenant, with all its groups. Empty: a generic provider.
 	TenantID string
@@ -83,6 +86,11 @@ func NewOIDCProvider(ctx context.Context, cfg OIDCConfig, client *http.Client) (
 	for name, v := range map[string]string{"OIDC_ISSUER": cfg.Issuer, "OIDC_REDIRECT_URL": cfg.RedirectURL} {
 		if err := secureURL(v); err != nil {
 			return nil, fmt.Errorf("%s: %v", name, err)
+		}
+	}
+	if cfg.PortalRedirectURL != "" {
+		if err := secureURL(cfg.PortalRedirectURL); err != nil {
+			return nil, fmt.Errorf("OIDC_PORTAL_REDIRECT_URL: %v", err)
 		}
 	}
 	if cfg.ClientID == "" || cfg.ClientSecret == "" {
@@ -146,8 +154,27 @@ func (p *OIDCProvider) getJSON(ctx context.Context, u string, out any) error {
 	return json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(out)
 }
 
-// AuthorizeURL is where the browser is sent: the code flow, with PKCE (S256), state and nonce.
-func (p *OIDCProvider) AuthorizeURL(state, nonce, verifier string) string {
+// Applications is application.OIDCProvider.Applications: the Admin UI, and the portal if its
+// return URL is declared (ADR-0169).
+func (p *OIDCProvider) Applications() []string {
+	if p.cfg.PortalRedirectURL == "" {
+		return []string{application.ApplicationAdminUI}
+	}
+	return []string{application.ApplicationAdminUI, application.ApplicationUserPortal}
+}
+
+// redirectURL is the return URL of app: the portal's for the portal, the Admin UI's otherwise.
+// The service has refused an application the provider does not offer before this is reached.
+func (p *OIDCProvider) redirectURL(app string) string {
+	if app == application.ApplicationUserPortal && p.cfg.PortalRedirectURL != "" {
+		return p.cfg.PortalRedirectURL
+	}
+	return p.cfg.RedirectURL
+}
+
+// AuthorizeURL is where the browser is sent: the code flow, with PKCE (S256), state and nonce,
+// and the return URL of app.
+func (p *OIDCProvider) AuthorizeURL(state, nonce, verifier, app string) string {
 	sum := sha256.Sum256([]byte(verifier))
 	scope := "openid profile email " + p.cfg.GroupsClaim
 	if p.cfg.TenantID != "" {
@@ -158,7 +185,7 @@ func (p *OIDCProvider) AuthorizeURL(state, nonce, verifier string) string {
 	q := url.Values{
 		"response_type":         {"code"},
 		"client_id":             {p.cfg.ClientID},
-		"redirect_uri":          {p.cfg.RedirectURL},
+		"redirect_uri":          {p.redirectURL(app)},
 		"scope":                 {scope},
 		"state":                 {state},
 		"nonce":                 {nonce},
@@ -172,12 +199,13 @@ func (p *OIDCProvider) AuthorizeURL(state, nonce, verifier string) string {
 	return p.authorize + sep + q.Encode()
 }
 
-// Exchange trades the code for the ID token, proving the PKCE verifier and the client secret.
-func (p *OIDCProvider) Exchange(ctx context.Context, code, verifier string) (string, error) {
+// Exchange trades the code for the ID token, proving the PKCE verifier and the client secret,
+// with the return URL the authorization carried (RFC 6749 § 4.1.3).
+func (p *OIDCProvider) Exchange(ctx context.Context, code, verifier, app string) (string, error) {
 	form := url.Values{
 		"grant_type":    {"authorization_code"},
 		"code":          {code},
-		"redirect_uri":  {p.cfg.RedirectURL},
+		"redirect_uri":  {p.redirectURL(app)},
 		"code_verifier": {verifier},
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.token, strings.NewReader(form.Encode()))

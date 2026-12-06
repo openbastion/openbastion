@@ -163,8 +163,12 @@ func (s *PostgresStore) SaveAttempt(ctx context.Context, a domain.LoginAttempt) 
 	if _, err := s.db.ExecContext(ctx, `DELETE FROM oidc_login_attempts WHERE expires_at < now() - interval '1 hour'`); err != nil {
 		return err
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO oidc_login_attempts (state, verifier, nonce, provider, expires_at) VALUES ($1, $2, $3, $4, $5)`,
-		a.State, a.Verifier, a.Nonce, a.Provider, a.ExpiresAt)
+	application := a.Application
+	if application == "" {
+		application = "admin-ui"
+	}
+	_, err := s.db.ExecContext(ctx, `INSERT INTO oidc_login_attempts (state, verifier, nonce, provider, application, expires_at) VALUES ($1, $2, $3, $4, $5, $6)`,
+		a.State, a.Verifier, a.Nonce, a.Provider, application, a.ExpiresAt)
 	return err
 }
 
@@ -172,8 +176,8 @@ func (s *PostgresStore) SaveAttempt(ctx context.Context, a domain.LoginAttempt) 
 // of two callbacks with the same state, one at most gets it — whichever replica they reach.
 func (s *PostgresStore) TakeAttempt(ctx context.Context, state string) (domain.LoginAttempt, error) {
 	var a domain.LoginAttempt
-	err := s.db.QueryRowContext(ctx, `DELETE FROM oidc_login_attempts WHERE state = $1 RETURNING state, verifier, nonce, provider, expires_at`, state).
-		Scan(&a.State, &a.Verifier, &a.Nonce, &a.Provider, &a.ExpiresAt)
+	err := s.db.QueryRowContext(ctx, `DELETE FROM oidc_login_attempts WHERE state = $1 RETURNING state, verifier, nonce, provider, application, expires_at`, state).
+		Scan(&a.State, &a.Verifier, &a.Nonce, &a.Provider, &a.Application, &a.ExpiresAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return a, domain.ErrAttemptNotFound
 	}

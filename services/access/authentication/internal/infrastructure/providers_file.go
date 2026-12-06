@@ -27,12 +27,14 @@ type ProvidersFile struct {
 
 // OIDCEntryConfig is one OIDC provider: the fields of ADR-0035, its ID, label and role map.
 type OIDCEntryConfig struct {
-	ID                  string `json:"id"`
-	Label               string `json:"label"`
-	Issuer              string `json:"issuer"`
-	ClientID            string `json:"client_id"`
-	ClientSecretFile    string `json:"client_secret_file"`
-	RedirectURL         string `json:"redirect_url"`
+	ID               string `json:"id"`
+	Label            string `json:"label"`
+	Issuer           string `json:"issuer"`
+	ClientID         string `json:"client_id"`
+	ClientSecretFile string `json:"client_secret_file"`
+	RedirectURL      string `json:"redirect_url"`
+	// PortalRedirectURL: the User Portal's return URL (ADR-0169), optional.
+	PortalRedirectURL   string `json:"portal_redirect_url"`
 	RoleMapFile         string `json:"role_map_file"`
 	GroupsClaim         string `json:"groups_claim"`
 	AdoptLegacyAccounts bool   `json:"adopt_legacy_accounts"`

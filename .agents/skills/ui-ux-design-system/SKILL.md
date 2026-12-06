@@ -9,7 +9,7 @@ Les compétences génériques de mise en forme (`better-ui`, `better-layout`, `b
 
 ## Système
 
-- Tokens CSS canoniques dans `web/packages/design-tokens/tokens.css` (`--ob-color-*`, thèmes clair/sombre, typographie, espacements, rayons et mouvement). `@openbastion/ui` (`web/packages/ui/src/`) porte les composants React partagés ; `web/packages/ui/styles.css` porte leurs primitives visuelles ; `web/admin-ui/src/app/styles.css` ne contient que les styles applicatifs et des alias de compatibilité ; aucune couleur codée en dur dans un composant.
+- Tokens CSS canoniques dans `web/packages/design-tokens/foundation.css` (`--ob-color-*`, thèmes clair/sombre, typographie, espacements, rayons et mouvement) ; `tailwind.css` en fait le seul thème de Tailwind (ADR-0166). `@openbastion/ui` (`web/packages/ui/src/`) porte les composants React partagés : les primitives migrées sont écrites en utilitaires sur ce thème et composées par `cn` (ADR-0167), les autres gardent leurs classes `ob-*` dans `design-tokens/primitives.css` ; `design-tokens/styles.css` porte les styles applicatifs, qui atteignent une primitive par `[data-slot="…"]` ; aucune couleur codée en dur dans un composant.
 - React natif et éléments HTML d’abord. Radix UI uniquement pour les interactions complexes (dialogues, menus, popovers, widgets composites), encapsulé dans l’API OpenBastion ; aucune API Radix ne devient publique.
 - Composants de base : `.card`, `.page`, `.page-head` + `.hint`, `table` dans `.table-wrap`, `.badge` (et `.badge.warn` pour un état qui bloque l'usage), `.fields` (grille de formulaire, `.wide` pour une ligne entière), `.form-actions`, `button.primary`, `button.danger`.
 - Messages : `Notice` (succès en `role="status"`, erreur en `role="alert"` avec le code et le motif de l'API).

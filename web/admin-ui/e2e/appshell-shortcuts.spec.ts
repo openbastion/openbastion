@@ -25,6 +25,7 @@ test.beforeAll(async ({ browser, baseURL }) => {
   await page.addInitScript(() => window.localStorage.clear());
   await page.goto(baseURL!);
   await page.getByLabel("Utilisateur").fill(process.env.E2E_USERNAME ?? "operator");
+  await page.getByRole("button", { name: "Continuer" }).click();
   await page.getByLabel("Mot de passe").fill(process.env.E2E_PASSWORD ?? "openbastion-demo");
   await page.getByText("Se connecter").click();
   await expect(page.getByRole("navigation", { name: "Sections" })).toBeVisible();

@@ -113,9 +113,7 @@ func TestAdminUI_SecretInjectionStepUpInAHeadlessBrowser(t *testing.T) {
 		t.Fatalf("navigate to Admin UI at %s: %s", uiURL, navigation.ErrorText)
 	}
 	page.waitTrue("login form", "!!document.querySelector('input[name=\"username\"]')", 30*time.Second)
-	page.fill("input[name=\"username\"]", "browser-operator")
-	page.fill("input[name=\"password\"]", "browser-password")
-	page.clickButton("Se connecter")
+	page.enterCredentials("browser-operator", "browser-password")
 	page.waitTrue("authenticated navigation", "[...document.querySelectorAll(\"nav button\")].some((b) => b.innerText.trim() === \"Sessions\")", 20*time.Second)
 
 	// The token is held by the in-memory API client, not persisted by the page.

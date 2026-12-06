@@ -113,6 +113,9 @@ func runService() {
 	case providersFile != "":
 		// Read below, once the audit is wired: the file says both providers and directories.
 	case set == 0:
+		if os.Getenv("OIDC_PORTAL_REDIRECT_URL") != "" {
+			log.Fatalf("authentication: OIDC_PORTAL_REDIRECT_URL is set, and OIDC is off: it is the portal's return URL of the OIDC_* provider — refusing to start")
+		}
 		if os.Getenv("OIDC_PREVIOUS_ISSUER") != "" {
 			log.Fatalf("authentication: OIDC_PREVIOUS_ISSUER is set, and OIDC is off: it declares a change of OIDC_ISSUER — refusing to start")
 		}
@@ -125,7 +128,7 @@ func runService() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		provider, err := infrastructure.NewOIDCProvider(ctx, infrastructure.OIDCConfig{
 			Issuer: oidcVars["OIDC_ISSUER"], ClientID: oidcVars["OIDC_CLIENT_ID"], ClientSecret: oidcVars["OIDC_CLIENT_SECRET"],
-			RedirectURL: oidcVars["OIDC_REDIRECT_URL"], GroupsClaim: os.Getenv("OIDC_GROUPS_CLAIM"),
+			RedirectURL: oidcVars["OIDC_REDIRECT_URL"], PortalRedirectURL: os.Getenv("OIDC_PORTAL_REDIRECT_URL"), GroupsClaim: os.Getenv("OIDC_GROUPS_CLAIM"),
 		}, nil)
 		cancel()
 		if err != nil {
@@ -190,7 +193,7 @@ func runService() {
 
 // The variables of one provider of each kind (ADR-0035, ADR-0061); IDENTITY_PROVIDERS_FILE excludes them.
 var (
-	oidcVariables = []string{"OIDC_ISSUER", "OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET", "OIDC_REDIRECT_URL", "OIDC_ROLE_MAP_FILE", "OIDC_GROUPS_CLAIM", "OIDC_PREVIOUS_ISSUER"}
+	oidcVariables = []string{"OIDC_ISSUER", "OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET", "OIDC_REDIRECT_URL", "OIDC_PORTAL_REDIRECT_URL", "OIDC_ROLE_MAP_FILE", "OIDC_GROUPS_CLAIM", "OIDC_PREVIOUS_ISSUER"}
 	ldapVariables = []string{"LDAP_URL", "LDAP_SCHEMA", "LDAP_BIND_DN", "LDAP_BIND_PASSWORD_FILE", "LDAP_USER_BASE_DN", "LDAP_GROUP_BASE_DN", "LDAP_ROLE_MAP_FILE", "LDAP_CA_FILE"}
 )
 
@@ -224,7 +227,7 @@ func configureProvidersFile(svc *application.AuthenticationService, store interf
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		provider, err := infrastructure.NewOIDCProvider(ctx, infrastructure.OIDCConfig{
-			Issuer: e.Issuer, ClientID: e.ClientID, ClientSecret: secret, RedirectURL: e.RedirectURL, GroupsClaim: e.GroupsClaim,
+			Issuer: e.Issuer, ClientID: e.ClientID, ClientSecret: secret, RedirectURL: e.RedirectURL, PortalRedirectURL: e.PortalRedirectURL, GroupsClaim: e.GroupsClaim,
 			TenantID: e.TenantID, // set for the profile entra only (checked with the file, ADR-0079)
 		}, nil)
 		cancel()

@@ -138,7 +138,16 @@ func (s *AuthenticationService) tokenOrChallenge(ctx context.Context, u *domain.
 
 // issue writes the login to the audit, then issues the token: no audit, no token (ADR-0064).
 func (s *AuthenticationService) issue(ctx context.Context, u *domain.User, roles []string, action string) (string, time.Duration, error) {
-	if err := s.recordWith(ctx, u.ID, action, "account", u.Username, s.loginDetails(u.IdentitySource, u.IdentityProvider)); err != nil {
+	return s.issueWith(ctx, u, roles, action, nil)
+}
+
+// issueWith is issue, its audit event carrying extra details too.
+func (s *AuthenticationService) issueWith(ctx context.Context, u *domain.User, roles []string, action string, extra map[string]string) (string, time.Duration, error) {
+	details := s.loginDetails(u.IdentitySource, u.IdentityProvider)
+	for k, v := range extra {
+		details[k] = v
+	}
+	if err := s.recordWith(ctx, u.ID, action, "account", u.Username, details); err != nil {
 		return "", 0, err
 	}
 	token, err := s.tokens.Issue(u.ID, u.Username, roles, s.clock().Add(s.ttl))

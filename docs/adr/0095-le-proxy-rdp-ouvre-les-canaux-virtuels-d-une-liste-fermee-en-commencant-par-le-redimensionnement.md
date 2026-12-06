@@ -91,7 +91,7 @@ ADR-0069 §6 l'a voulu ainsi : presse-papiers, lecteurs, imprimantes et son rest
 
 
 **Incrément 4, fait (12 novembre 2026) : l'Admin UI.**
-- **Protocole** (`web/admin-ui/src/features/screen/protocol.ts`) : le bit 1 du `HELLO` (`resizable`), et `encodeResize`, une entrée de type 4 ramenée dans les mêmes bornes que le proxy (`clampResize`).
+- **Protocole** (`web/admin-ui/src/pages/screen/protocol.ts`) : le bit 1 du `HELLO` (`resizable`), et `encodeResize`, une entrée de type 4 ramenée dans les mêmes bornes que le proxy (`clampResize`).
 - **Visionneuse** : quand la session dit qu'elle redimensionne, la page lui demande la place qu'elle a pour l'écran : la largeur de sa zone, et la hauteur de la fenêtre, moins les boutons et la ligne d'état (112 px). Elle le demande une première fois au `HELLO`, puis chaque fois que la fenêtre a cessé de changer de taille depuis 500 ms, et seulement si la taille change. Le proxy rythme aussi, à un par seconde.
 - **Prouvé** : 4 tests (le drapeau, l'encodage, l'envoi et son rythme, rien pour une session qui ne redimensionne pas) ; 7 mutations tuées ; les 117 tests de l'Admin UI passent, et sa construction aussi.
 - **Reste** (incrément 5) : la vérification dans un vrai navigateur, contre une cible Windows. Le bac à sable n'en a pas : il n'a qu'une cible VNC, qui ne redimensionne pas. Puis la décision d'allumer `SCREEN_RESIZE` par défaut, qui revient au propriétaire.
