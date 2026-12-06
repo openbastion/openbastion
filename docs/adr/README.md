@@ -258,6 +258,7 @@ Admin UI, portail utilisateur, système de conception, notifications vers les me
 | 9 | [ADR-0166](0166-postcss-et-tailwind-pour-les-styles-web-partages.md) | Tailwind, par PostCSS, sert les styles web ; son thème est exclusivement celui des design tokens | Proposé |
 | 10 | [ADR-0167](0167-la-migration-des-classes-ob-vers-tailwind-garde-le-rendu-a-l-identique.md) | La migration des classes `ob-*` vers Tailwind garde le rendu à l'identique : ordre des feuilles, `data-slot`, `tailwind-merge` et banc d'équivalence | Proposé |
 | 11 | [ADR-0168](0168-l-admin-ui-et-le-user-portal-partagent-la-meme-page-de-connexion.md) | L'Admin UI et le User Portal partagent la même page de connexion ; l'accent de chaque application vient des tokens | Proposé |
+| 12 | [ADR-0169](0169-le-user-portal-recoit-sa-propre-url-de-retour-oidc-enregistree-dans-la-tentative.md) | Le User Portal reçoit sa propre URL de retour OIDC, enregistrée dans la tentative de connexion | Proposé |
 | 8 | [ADR-0098](0098-le-client-desktop-est-natif-go-et-construit-avec-fyne.md) | Le client Desktop OpenBastion est une application native Go construite avec Fyne | Proposé |
 | 9 | [ADR-0074](0074-slack-et-teams-recoivent-les-notifications-dans-leur-format-sans-nouveau-service.md) | Slack et Teams reçoivent les notifications dans leur format, sans nouveau service | Accepté |
 
@@ -510,3 +511,4 @@ Dans l'ordre des numéros, c'est-à-dire l'ordre où les décisions ont été pr
 | [ADR-0166](0166-postcss-et-tailwind-pour-les-styles-web-partages.md) | Tailwind, par PostCSS, sert les styles web ; son thème est exclusivement celui des design tokens | Proposé | Interfaces et notifications |
 | [ADR-0167](0167-la-migration-des-classes-ob-vers-tailwind-garde-le-rendu-a-l-identique.md) | La migration des classes `ob-*` vers Tailwind garde le rendu à l'identique : ordre des feuilles, `data-slot`, `tailwind-merge` et banc d'équivalence | Proposé | Interfaces et notifications |
 | [ADR-0168](0168-l-admin-ui-et-le-user-portal-partagent-la-meme-page-de-connexion.md) | L'Admin UI et le User Portal partagent la même page de connexion ; l'accent de chaque application vient des tokens | Proposé | Interfaces et notifications |
+| [ADR-0169](0169-le-user-portal-recoit-sa-propre-url-de-retour-oidc-enregistree-dans-la-tentative.md) | Le User Portal reçoit sa propre URL de retour OIDC, enregistrée dans la tentative de connexion | Proposé | Interfaces et notifications |

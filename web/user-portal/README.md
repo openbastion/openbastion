@@ -5,7 +5,7 @@ L'espace self-service des opérateurs ([ADR-0075](../../docs/adr/0075-architectu
 ## État : UP-01 à UP-04, et UP-06 (approbations, activité, profil)
 
 - **Connexion** : la page partagée avec l'Admin UI (`AuthShell` et `AuthFlow` de `@openbastion/auth-ui`, ADR-0165, ADR-0168), dans l'accent bleu du portail. Un compte local (`POST /auth/login`), ou un annuaire de l'organisation quand la Gateway en liste (`GET /auth/ldap`, `POST /auth/ldap/login`, ADR-0061 ; choisi par l'utilisateur, jamais à sa place, ADR-0076). Puis le second facteur que les rôles exigent : code, clé de sécurité, enrôlement avec le code d'un administrateur, clé de secours.
-  - Pas encore pris en charge : le fournisseur fédéré. La Gateway n'a qu'une URL de retour OIDC (`OIDC_REDIRECT_URL`), celle de l'Admin UI ; l'ouvrir au portail demande un ADR.
+  - Pas encore pris en charge : le fournisseur fédéré. La Gateway n'a qu'une URL de retour OIDC (`OIDC_REDIRECT_URL`), celle de l'Admin UI ; l'ouvrir au portail est décidé par ADR-0169 (`Proposé`), mis en œuvre après son acceptation.
 - **Jeton en mémoire seulement** : jamais en stockage, ni dans une URL, ni dans un journal. Recharger la page déconnecte.
 - **Coque partagée** (`AppShell`, `AppSidebar`, `AppNavigation`) avec les seules destinations livrées : « Accueil », « Ressources », « Demandes », « Sessions », « Approbations », « Activité » et « Profil ».
 - **Accueil et ressources** (UP-02) : le catalogue de `GET /me/accounts` (ADR-0161), lu une fois par connexion.
