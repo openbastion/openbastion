@@ -59,7 +59,7 @@ Sur le worktree isolé, avant toute modification :
 - La première implémentation suivait une capture 1440 × 1040 ; la référence de calques reçue ensuite (1440 × 1024) prévaut désormais : panneau gauche sombre et panneau droit clair, indépendamment du thème applicatif.
 - Les flux locaux, LDAP, OIDC et MFA restent ceux de l'API publique. Le champ identifiant reste de type texte : certains annuaires acceptent un nom d'utilisateur qui n'est pas une adresse e-mail.
 - Le lien « Mot de passe oublié ? » et les mentions Confidentialité/Conditions sont uniquement des éléments visuels de référence tant qu'aucune route/documentation publique n'existe ; aucune action factice n'est ajoutée.
-- Tests ciblés après correction : `src/features/login/login.test.tsx` et `src/app/app.test.tsx` — 23 tests passés.
+- Tests ciblés après correction : `src/pages/login/login.test.tsx` et `src/app/app.test.tsx` — 23 tests passés.
 - Suite complète : 25 fichiers, 245 tests passés ; TypeScript et Vite build passés. Contraste des tokens et contrôle d'absence de couleurs littérales passés.
 - Limite : aucune capture navigateur de comparaison pixel-à-pixel n'a encore été réalisée ; la validation visuelle reste à confirmer dans le navigateur à 1440 × 1040 et sur mobile.
 
