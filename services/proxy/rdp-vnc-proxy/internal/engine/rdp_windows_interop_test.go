@@ -948,10 +948,7 @@ func TestRDPWindows_Resize(t *testing.T) {
 			diagnosis := "not an RDP target session"
 			if adapter, ok := session.(*rdpScreenSessionAdapter); ok {
 				if target, ok := adapter.target.(*rdpTargetSession); ok {
-					target.displayMu.Lock()
-					diagnosis = fmt.Sprintf("display control caps %+v (received %v), %d layout(s) sent, %d kept back by a closed channel",
-						target.displayCaps, target.displayReady, target.resizesSent, target.resizesDeferred)
-					target.displayMu.Unlock()
+					diagnosis, _ = target.displaySummary()
 				}
 			}
 			t.Fatalf("no %dx%d frame within 60 s of the resize: %v; %s", want[0], want[1], session.Err(), diagnosis)
