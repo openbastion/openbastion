@@ -199,6 +199,7 @@ export const text = {
     openingScreen: "Ouverture…",
     openScreenLabel: (account: string) => `Ouvrir l'écran de la session sur ${account}`,
     screenTitle: (account: string) => `Écran de la session sur ${account}`,
+    screenNoTransfer: "Pas de transfert de fichiers par un écran RDP ou VNC : pour transférer, demandez une session SSH.",
     terminate: "Terminer",
     terminateLabel: (account: string) => `Terminer la session sur ${account}`,
     confirmLabel: (account: string) => `Confirmer la terminaison de la session sur ${account}`,
@@ -355,6 +356,19 @@ export const text = {
     until: "Valable jusqu'à",
     once: "Le ticket ne sert qu'une fois, et seulement pour cette session. Le mot de passe du compte cible ne quitte jamais OpenBastion.",
     hide: "Masquer le ticket",
+    // ADR-0170: transfers go through the same proxy, with a ticket of their own.
+    transfers: {
+      title: "Transférer des fichiers",
+      intro: "Par la même connexion, avec un ticket comme mot de passe. Un ticket ne sert qu'une connexion : pour un transfert à côté d'un terminal ouvert, cliquez de nouveau sur « Se connecter ».",
+      sftp: "SFTP (interactif)",
+      scpUp: "Envoyer un fichier",
+      scpDown: "Récupérer un fichier",
+      rsync: "Synchroniser un dossier (rsync)",
+      file: "<fichier>",
+      path: "<chemin>",
+      folder: "<dossier>",
+      kept: "Ce qui est gardé : avant que le fichier parte, son nom, sa taille et son empreinte (SHA-256) sont enregistrés avec la session (SFTP et scp). Pour rsync, le dossier, les options, puis le résultat, sans le détail des fichiers. Le contenu n'est jamais gardé. Un auditeur peut relire ces transferts ; ils ne figurent pas dans « Mon activité ».",
+    },
   },
   activity: {
     title: "Mon activité",
