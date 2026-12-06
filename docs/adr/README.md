@@ -277,6 +277,7 @@ Installer, vérifier à chaque commit, épingler, analyser et mettre à jour les
 | 6 | [ADR-0059](0059-dependabot-propose-une-dependance-a-la-fois-la-ci-decide.md) | Dependabot propose les mises à jour, une dépendance à la fois et après sept jours ; la CI décide | Accepté |
 | 7 | [ADR-0060](0060-les-images-sont-analysees-par-trivy-verifie-contre-son-empreinte.md) | Les images sont analysées par Trivy, un binaire vérifié contre son empreinte, jamais par ses actions ; ce qui est accepté l'est par écrit, par chemin et jusqu'à une date | Accepté |
 | 8 | [ADR-0094](0094-provenance-sbom-signature-et-verification-des-artefacts.md) | La chaîne de livraison atteste la provenance et le SBOM, signe les artefacts publiés et impose leur vérification au déploiement | Accepté |
+| 9 | [ADR-0171](0171-la-ci-windows-garde-le-media-d-installation-epingle-par-son-empreinte.md) | La CI Windows garde le média d'installation entre deux exécutions, épinglé par son empreinte | Rejeté |
 
 ### 16. Agents distribués
 
@@ -514,3 +515,4 @@ Dans l'ordre des numéros, c'est-à-dire l'ordre où les décisions ont été pr
 | [ADR-0168](0168-l-admin-ui-et-le-user-portal-partagent-la-meme-page-de-connexion.md) | L'Admin UI et le User Portal partagent la même page de connexion ; l'accent de chaque application vient des tokens | Proposé | Interfaces et notifications |
 | [ADR-0169](0169-le-user-portal-recoit-sa-propre-url-de-retour-oidc-enregistree-dans-la-tentative.md) | Le User Portal reçoit sa propre URL de retour OIDC, enregistrée dans la tentative de connexion | Accepté | Interfaces et notifications |
 | [ADR-0170](0170-les-transferts-de-fichiers-du-portail-passent-par-sftp-a-travers-le-proxy-ssh.md) | Les transferts de fichiers du portail passent par SFTP à travers le proxy SSH, sans nouveau chemin de données | Proposé | Interfaces et notifications |
+| [ADR-0171](0171-la-ci-windows-garde-le-media-d-installation-epingle-par-son-empreinte.md) | La CI Windows garde le média d'installation entre deux exécutions, épinglé par son empreinte | Rejeté | Déploiement, CI et chaîne d'approvisionnement |
