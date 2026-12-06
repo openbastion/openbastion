@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { AppErrorBoundary, AppForbiddenPage, AppNotFoundPage } from "@openbastion/ui";
+import { AppErrorBoundary, AppForbiddenPage, AppNotFoundPage, Button } from "@openbastion/ui";
 import { useAppTranslation } from "../shared/i18n";
 import { useCapabilities } from "../shared/capabilities";
 import { tabAllowed, tabNeeds, viewOf, type Tab } from "./navigation";
@@ -54,7 +54,7 @@ export function RouteBoundary({ routeKey, children }: { routeKey: string; childr
         <div role="alert" className="route-error">
           <h2>{t("shell.routeError.title")}</h2>
           <p>{t("shell.routeError.detail")}</p>
-          <button type="button" className="ob-button ob-button--secondary" onClick={reset}>{t("common.actions.retry")}</button>
+          <Button onClick={reset}>{t("common.actions.retry")}</Button>
         </div>
       )}
     >

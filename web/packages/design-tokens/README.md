@@ -2,11 +2,16 @@
 
 Source CSS canonique de la charte OpenBastion Infrastructure (ADR-0073 et ADR-0075).
 
-- `styles.css` est la feuille de style canonique : tokens primitifs et sémantiques, thèmes clair/sombre, primitives UI partagées et styles de shell.
-- Admin UI et User Portal importent uniquement `@openbastion/design-tokens/styles.css`. Aucun stylesheet applicatif global parallèle ne doit être ajouté : les styles partagés sont centralisés ici.
+- Trois feuilles, chargées dans cet ordre par l'Admin UI et le User Portal (ADR-0167) :
+  1. `foundation.css` : tokens primitifs et sémantiques, thèmes clair/sombre, défauts des éléments ;
+  2. `primitives.css` : les classes `ob-*` pas encore écrites en utilitaires ;
+  3. l'entrée Tailwind de l'application (`src/app/tailwind.css`), à la place des primitives migrées ;
+  4. `styles.css` : les motifs d'application et le shell, qui atteignent une primitive par `[data-slot="…"]`.
+- Aucun stylesheet applicatif global parallèle ne doit être ajouté : les styles partagés sont centralisés ici (le portail ajoute seulement `portal.css`).
 - Les composants consomment les tokens sémantiques `--ob-color-*`, jamais les primitives.
-- Le package ne contient aucun JavaScript exécuté dans le navigateur et aucune dépendance tierce.
+- `tailwind.css` est le thème Tailwind (ADR-0166) : `@theme inline { --*: initial; … }`, chaque valeur un `var(--ob-…)`. Une application l'importe après `tailwindcss/utilities.css`, sans la préflight ni le thème de Tailwind ; `bg-red-500` n'y produit rien. Noms : couleurs par rôle (`surface`, `fg`, `accent`, `danger`, `login-*`…), espacements `1`…`12` et `mfa-*`, tailles `xs`…`3xl`, rayons, ombres ; points de rupture égaux à `--ob-breakpoint-*`. Il définit aussi l'utilitaire `inherit-font` (`font: inherit` sans la taille, la graisse ni l'interligne, ADR-0167).
+- Le package ne contient aucun JavaScript exécuté dans le navigateur et aucune dépendance tierce : Tailwind est une dépendance de développement des applications.
 - `npm run check:contrast` vérifie les paires de contraste opaques définies par la charte avec Node.js uniquement.
-- `make ui-tokens-test` exécute aussi `scripts/check-app-colors.mjs`, qui interdit les couleurs littérales hors du package de tokens dans l'Admin UI, les primitives partagées et les icônes React.
+- `make ui-tokens-test` exécute aussi `scripts/check-app-colors.mjs`, qui interdit les couleurs littérales hors du package de tokens dans l'Admin UI, les primitives partagées, `@openbastion/auth-ui` et les icônes React, et `scripts/check-tailwind-theme.mjs`, qui refuse dans le thème Tailwind toute valeur qui n'est pas un token défini.
 
 Le package est privé au monorepo et distribué sous AGPL-3.0-only.

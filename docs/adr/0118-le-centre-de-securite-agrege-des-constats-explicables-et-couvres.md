@@ -2,7 +2,7 @@
 
 **Statut** `Proposé` · 2026-11-18 · soumis à validation du propriétaire du projet ; aucun code n'est autorisé par cet ADR seul.
 
-**Contexte** — `web/admin-ui/src/features/security/SecurityCenter.tsx` existe déjà. Il interroge `GET /vault/accounts?page=1&pageSize=100` et calcule côté navigateur des constats concrets : clé SSH non épinglée, identité TLS RDP/VNC incomplète, rotation due, échecs de rotation et rotation planifiée échue. Il signale une pagination partielle et une erreur API sans les transformer en état sain. Ces règles sont également partagées avec `features/audit/posture.ts`.
+**Contexte** — `web/admin-ui/src/pages/security/SecurityCenter.tsx` existe déjà. Il interroge `GET /vault/accounts?page=1&pageSize=100` et calcule côté navigateur des constats concrets : clé SSH non épinglée, identité TLS RDP/VNC incomplète, rotation due, échecs de rotation et rotation planifiée échue. Il signale une pagination partielle et une erreur API sans les transformer en état sain. Ces règles sont également partagées avec `features/audit/posture.ts`.
 
 Cette page n'est toutefois pas un centre de posture transverse : elle ne lit que le Vault. Elle ne possède ni contrat de constat normalisé, ni historique des évaluations, ni couverture par domaine. Les alertes de session relèvent de l'ADR-0117 ; les événements d'audit ne sont pas exposés par la Gateway ; aucune santé agrégée des composants n'est disponible. Le tableau de bord ne doit pas compter deux fois les mêmes signaux ni afficher des contrôles non évalués comme conformes.
 

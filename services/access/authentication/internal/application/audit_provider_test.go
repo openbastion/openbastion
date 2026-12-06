@@ -35,6 +35,10 @@ func wantDetails(t *testing.T, got map[string]string, source, provider string) {
 	if provider != "" {
 		want["identity_provider"] = provider
 	}
+	// A federated login names the application it returned to (ADR-0169); these are the Admin UI's.
+	if source == "oidc" {
+		want["application"] = application.ApplicationAdminUI
+	}
 	if len(got) != len(want) {
 		t.Fatalf("details %v, want %v", got, want)
 	}

@@ -11,7 +11,7 @@ Rappel de l'arborescence complète : `docs/development/repository-structure.md`.
 | Ajouter un protocole de proxy | `services/proxy/<nouveau>/`, en réutilisant `pkg/proxycore/` (« Ajouter un nouveau protocole de proxy », ci-dessous) |
 | Modifier un contrat gRPC interne | `proto/<domaine>/v1/`, puis `make proto-gen` |
 | Ajouter une table ou une colonne | **nouvelle** migration numérotée `services/<domaine>/<service>/migrations/NNN_nom.sql` (jamais un fichier existant modifié, ADR-0030 ; additive par défaut, en transaction), mettre à jour `docs/architecture/data-architecture.md` |
-| Toucher à l'Admin UI | `web/admin-ui/src/features/<domaine>/` |
+| Toucher à l'Admin UI | `web/admin-ui/src/pages/<domaine>/` |
 
 ## Structure d'un microservice — rappel
 

@@ -9,9 +9,13 @@
   ],
   "exports": {
     "./package.json": "./package.json",
-    "./styles.css": "./styles.css"
+    "./foundation.css": "./foundation.css",
+    "./primitives.css": "./primitives.css",
+    "./styles.css": "./styles.css",
+    "./tailwind.css": "./tailwind.css"
   },
   "scripts": {
-    "check:contrast": "node scripts/check-contrast.mjs"
+    "check:contrast": "node scripts/check-contrast.mjs",
+    "check:tailwind": "node scripts/check-tailwind-theme.mjs"
   }
 }

@@ -26,15 +26,32 @@ type fakeProvider struct {
 	exchanged int
 	refuse    bool
 	attempts  map[string][2]string // state -> verifier, nonce, as the authorize URL carried them
+	// portal: the provider has a portal return URL (ADR-0169). authorized and exchangedFor are
+	// the applications whose return URL the authorization and the exchange carried.
+	portal       bool
+	authorized   map[string]string // state -> application
+	exchangedFor []string
 }
 
-func (f *fakeProvider) AuthorizeURL(state, nonce, verifier string) string {
+func (f *fakeProvider) Applications() []string {
+	if f.portal {
+		return []string{application.ApplicationAdminUI, application.ApplicationUserPortal}
+	}
+	return []string{application.ApplicationAdminUI}
+}
+
+func (f *fakeProvider) AuthorizeURL(state, nonce, verifier, app string) string {
 	f.attempts[state] = [2]string{verifier, nonce}
+	if f.authorized == nil {
+		f.authorized = map[string]string{}
+	}
+	f.authorized[state] = app
 	return "https://idp.example/authorize?" + url.Values{"state": {state}}.Encode()
 }
 
-func (f *fakeProvider) Exchange(_ context.Context, code, verifier string) (string, error) {
+func (f *fakeProvider) Exchange(_ context.Context, code, verifier, app string) (string, error) {
 	f.exchanged++
+	f.exchangedFor = append(f.exchangedFor, app)
 	if f.refuse {
 		return "", errors.New("invalid_grant")
 	}

@@ -299,13 +299,22 @@ func (p *cdpPage) press(chord ...cdpKey) {
 // @openbastion/ui (".notice.error" matched nothing, and the check could never fail).
 const screenEndedNotice = `!!document.querySelector('.screen > [role="alert"]')`
 
+// enterCredentials signs in through the shared sign-in page (ADR-0168), as a person does: the
+// identifier, "Continuer", then the password. It waits for nothing after the submit.
+func (p *cdpPage) enterCredentials(username, password string) {
+	p.t.Helper()
+	p.fill(`input[name="username"]`, username)
+	p.clickButton("Continuer")
+	p.waitTrue("the password step", `!!document.querySelector('input[name="password"]')`, 10*time.Second)
+	p.fill(`input[name="password"]`, password)
+	p.clickButton("Se connecter")
+}
+
 // signIn logs in through the local form and waits for the authenticated navigation.
 func (p *cdpPage) signIn(username, password string) {
 	p.t.Helper()
 	p.waitTrue("the login form", `!!document.querySelector('input[name="username"]')`, 30*time.Second)
-	p.fill(`input[name="username"]`, username)
-	p.fill(`input[name="password"]`, password)
-	p.clickButton("Se connecter")
+	p.enterCredentials(username, password)
 	p.waitTrue("the sections", `[...document.querySelectorAll("nav button")].some((b) => b.innerText.trim() === "Sessions")`, 30*time.Second)
 }
 

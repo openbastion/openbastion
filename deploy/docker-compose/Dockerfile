@@ -63,6 +63,7 @@ RUN npm run build
 COPY web/packages/design-tokens/ /packages/design-tokens/
 COPY web/packages/ui/ /packages/ui/
 COPY web/packages/screen/ /packages/screen/
+COPY web/packages/auth-ui/ /packages/auth-ui/
 
 WORKDIR /ui
 COPY web/admin-ui/package.json web/admin-ui/package-lock.json ./
