@@ -2,7 +2,7 @@ import { useState } from "react";
 import { AuthFlow, AuthShell, Credentials } from "@openbastion/auth-ui";
 import { ArrowRight } from "@openbastion/icons";
 import { Button } from "@openbastion/ui";
-import { Api } from "../../shared/api";
+import { Api, ApiError } from "../../shared/api";
 import { useFactorError, useFactorText } from "./SecondFactor";
 import { mfaChallenge, useLoginSources } from "./sources";
 import { Notice } from "../../shared/Notice";
@@ -136,11 +136,13 @@ export function Login({ api, onToken, navigate, credentials }: { api: Api; onTok
             submit: t("login.submit"),
             working: t("login.working"),
             assurance: t("login.additionalVerification"),
+            retryIn: t("login.retryIn"),
           },
           ...factorText,
         }}
         signIn={signIn}
         challengeOf={mfaChallenge}
+        retryAfterOf={(err) => (err instanceof ApiError && err.status === 429 ? err.retryAfter : undefined)}
         post={(path, body) => api.request("POST", path, body)}
         renderError={(err, step) => (step === "second-factor" ? factorError(err) : <Notice error={err} />)}
         onToken={onToken}

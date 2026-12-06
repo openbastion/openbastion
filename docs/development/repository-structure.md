@@ -88,8 +88,8 @@ openbastion/
 │   └── errors/                   # types d'erreurs partagés, mapping gRPC/HTTP
 │
 ├── web/
-│   ├── admin-ui/                 # React / TypeScript / Vite — interface opérateur
-│   ├── user-portal/              # React / TypeScript / Vite — interface self-service
+│   ├── admin-ui/                 # React / TypeScript / Vite — interface administrateur
+│   ├── user-portal/              # React / TypeScript / Vite — interface opérateur
 │   ├── packages/
 │   │   ├── icons/                # package React/SVG des icônes OpenBastion
 │   │   ├── ui/                   # primitives UI génériques partagées
@@ -198,7 +198,7 @@ web/
 │       │   ├── providers/
 │       │   └── layouts/
 │       │
-│       ├── features/
+│       ├── pages/
 │       │   ├── home/
 │       │   ├── resources/
 │       │   ├── access-requests/
@@ -218,9 +218,6 @@ web/
 │       ├── stores/
 │       ├── types/
 │       └── test/
-│
-│   ├── src/
-│   └── ...
 │
 ├── packages/
 │   ├── icons/

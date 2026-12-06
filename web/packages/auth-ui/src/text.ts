@@ -43,6 +43,8 @@ export type LoginText = {
   // Between what the application puts before the form (its providers) and the form.
   orWithAccount?: string;
   assurance?: string;
+  // The wait the server's login budget asks (429, Retry-After), "{time}" standing for m:ss.
+  retryIn?: string;
 };
 
 export type SecondFactorText = {

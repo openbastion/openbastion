@@ -21,7 +21,7 @@ export const hintClass = "m-0 text-md leading-normal text-login-muted";
 export const fieldClass = "w-full min-h-[var(--ob-login-control-height)] rounded-login-control border-login-border bg-login-surface text-login-text placeholder:text-login-muted";
 export const labelClass = "grid gap-2 text-sm font-semibold text-login-text";
 
-type Glyph = "back" | "key" | "phone" | "eye" | "eye-off" | "alert";
+type Glyph = "back" | "key" | "phone" | "eye" | "eye-off" | "alert" | "clock";
 
 const paths: Record<Glyph, ReactNode> = {
   back: <path d="M10.5 3.5 6 8l4.5 4.5M6.5 8H14" />,
@@ -48,6 +48,12 @@ const paths: Record<Glyph, ReactNode> = {
     <>
       <circle cx="8" cy="8" r="6.5" />
       <path d="M8 4.8v3.7M8 11v.2" />
+    </>
+  ),
+  clock: (
+    <>
+      <circle cx="8" cy="8" r="6.5" />
+      <path d="M8 4.5V8l2.5 1.5" />
     </>
   ),
 };

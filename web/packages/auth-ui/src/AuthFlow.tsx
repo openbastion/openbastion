@@ -1,4 +1,4 @@
-import { FormEvent, KeyboardEvent, ReactNode, useId, useState } from "react";
+import { FormEvent, KeyboardEvent, ReactNode, useEffect, useId, useState } from "react";
 import { Button, Checkbox, Form, Input, Label, RadioGroup, RadioGroupItem } from "@openbastion/ui";
 import { Shield } from "@openbastion/icons";
 import { AuthPost, Challenge } from "./ceremonies";
@@ -29,6 +29,10 @@ export type AuthFlowProps = {
   // The identifier the application remembered, and its box. The package stores nothing: the
   // application keeps the identifier, never the password (ADR-0168 § 3).
   remember?: RememberIdentifier;
+  // The seconds a refusal says to wait: the Gateway's login budget answers 429 with Retry-After
+  // (ADR-0014, ADR-0016). The page waits as long and says so (text.login.retryIn); it keeps no
+  // count of its own: the server's budget is the only lock, and a reload does not lift it.
+  retryAfterOf?: (error: unknown) => number | undefined;
 };
 
 export type LoginSources = {
@@ -52,7 +56,7 @@ type Stage = { at: "identify" } | { at: "password" } | { at: "second-factor"; ch
 // application (ADR-0168). The page adds no step the server does not know: the identifier is not
 // checked alone, the package remembers nothing, and the password leaves the page with the
 // request, whatever its answer.
-export function AuthFlow({ portal, text, signIn, challengeOf, post, renderError, onToken, credentials, before, sources, remember }: AuthFlowProps) {
+export function AuthFlow({ portal, text, signIn, challengeOf, post, renderError, onToken, credentials, before, sources, remember, retryAfterOf }: AuthFlowProps) {
   const ids = useId();
   const [stage, setStage] = useState<Stage>({ at: "identify" });
   const [identifier, setIdentifier] = useState(remember?.initialIdentifier ?? "");
@@ -60,11 +64,25 @@ export function AuthFlow({ portal, text, signIn, challengeOf, post, renderError,
   const [visible, setVisible] = useState(false);
   const [capsLock, setCapsLock] = useState(false);
   const [error, setError] = useState<unknown>();
+  // A refusal shakes the card once, for those who accept motion; cleared when it ends.
+  const [shaking, setShaking] = useState(false);
+  // The seconds left before the server takes another attempt (its 429's Retry-After), and the
+  // wait it said, which a screen reader hears once — not each second.
+  const [waiting, setWaiting] = useState(0);
+  const [waitSaid, setWaitSaid] = useState(0);
   const [busy, setBusy] = useState(false);
   const t = text.login;
 
+  useEffect(() => {
+    if (waiting <= 0) return;
+    const timer = setTimeout(() => setWaiting((s) => s - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [waiting]);
+
   function identify(e: FormEvent) {
     e.preventDefault();
+    // Any identifier the server may know: a local name, a directory's, an address. The page does
+    // not check it alone (no step the server does not know).
     if (identifier.trim() === "") return;
     setError(undefined);
     setStage({ at: "password" });
@@ -72,6 +90,7 @@ export function AuthFlow({ portal, text, signIn, challengeOf, post, renderError,
 
   async function submit(e: FormEvent) {
     e.preventDefault();
+    if (waiting > 0) return;
     const sent = password;
     setPassword("");
     setVisible(false);
@@ -82,7 +101,15 @@ export function AuthFlow({ portal, text, signIn, challengeOf, post, renderError,
     } catch (err) {
       const challenge = challengeOf(err);
       if (challenge) setStage({ at: "second-factor", challenge });
-      else setError(err);
+      else {
+        setError(err);
+        setShaking(true);
+        const wait = retryAfterOf?.(err);
+        if (wait && wait > 0) {
+          setWaiting(Math.ceil(wait));
+          setWaitSaid(Math.ceil(wait));
+        }
+      }
     } finally {
       setBusy(false);
     }
@@ -92,7 +119,10 @@ export function AuthFlow({ portal, text, signIn, challengeOf, post, renderError,
 
   return (
     <div className="mx-auto w-full max-w-mfa-content-width" data-application={portal}>
-      <div className="rounded-xl border border-login-card-border bg-login-surface shadow-overlay">
+      <div
+        className={join("rounded-xl border border-login-card-border bg-login-surface shadow-overlay", shaking ? "motion-safe:animate-shake" : undefined)}
+        onAnimationEnd={() => setShaking(false)}
+      >
         <header className="flex items-center gap-3 rounded-t-xl border-b border-login-card-border bg-login-header px-6 py-4">
           <span aria-hidden="true" className="grid size-8 place-items-center rounded-lg border border-login-accent text-login-accent">
             <Shield size={16} />
@@ -105,8 +135,16 @@ export function AuthFlow({ portal, text, signIn, challengeOf, post, renderError,
             <p className="m-0 text-xs text-login-muted">{text.shell.subtitle}</p>
           </div>
         </header>
-
         <div className="p-6">
+          {waiting > 0 && t.retryIn ? (
+            <div role="status" className="mb-4 flex items-center gap-2 rounded-login-control bg-login-assurance p-3 text-xs text-login-assurance-text">
+              <Icon glyph="clock" />
+              <span className="sr-only">{t.retryIn.replace("{time}", clock(waitSaid))}</span>
+              <span aria-hidden="true">
+                {t.retryIn.split("{time}").map((part, i) => (i === 0 ? part : [<strong key={i} className="font-mono tabular-nums">{clock(waiting)}</strong>, part]))}
+              </span>
+            </div>
+          ) : null}
           {stage.at === "second-factor" ? (
             <SecondFactor
               post={post}
@@ -126,7 +164,7 @@ export function AuthFlow({ portal, text, signIn, challengeOf, post, renderError,
                 <h1 id={`${ids}-title`} className="m-0 text-xl font-semibold text-login-text">{t.title}</h1>
                 {t.subtitle ? <p className="m-0 text-sm leading-normal text-login-muted">{t.subtitle}</p> : null}
               </div>
-              {error ? renderError(error, "sign-in") : null}
+              {error && !(waiting > 0 && t.retryIn) ? renderError(error, "sign-in") : null}
               {stage.at === "identify" ? (
                 <>
                   {before}
@@ -153,7 +191,7 @@ export function AuthFlow({ portal, text, signIn, challengeOf, post, renderError,
                         {remember.label}
                       </Label>
                     ) : null}
-                    <Button type="submit" variant="primary" className={submitClass} disabled={identifier.trim() === ""}>
+                    <Button type="submit" variant="primary" className={submitClass} disabled={identifier.trim() === "" || waiting > 0}>
                       {t.continue}
                     </Button>
                   </Form>
@@ -194,7 +232,7 @@ export function AuthFlow({ portal, text, signIn, challengeOf, post, renderError,
                       </p>
                     ) : null}
                   </div>
-                  <Button type="submit" variant="primary" className={submitClass} disabled={busy || password === ""}>
+                  <Button type="submit" variant="primary" className={submitClass} disabled={busy || waiting > 0 || password === ""}>
                     {busy ? t.working : t.submit}
                   </Button>
                 </Form>
@@ -211,4 +249,9 @@ export function AuthFlow({ portal, text, signIn, challengeOf, post, renderError,
       </div>
     </div>
   );
+}
+
+// m:ss, for a wait of the login budget (a minute or two at most).
+function clock(seconds: number): string {
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }

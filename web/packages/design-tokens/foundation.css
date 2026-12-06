@@ -300,6 +300,8 @@
   --ob-motion-duration-fast: 120ms;
   --ob-motion-duration-standard: 180ms;
   --ob-motion-duration-slow: 240ms;
+  /* A refused sign-in shakes its card once (AuthFlow, under motion-safe: only). */
+  --ob-motion-shake: ob-shake 0.32s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
 
   /* Layering and responsive breakpoints. */
   --ob-z-shell: 20;
@@ -495,4 +497,11 @@ code {
   background: var(--brand-soft);
   border-radius: 6px;
   padding: 0.08rem 0.35rem;
+}
+
+/* The keyframes of --ob-motion-shake: outside the theme, which may only point at tokens. */
+@keyframes ob-shake {
+  0%, 100% { transform: translateX(0); }
+  20%, 60% { transform: translateX(-6px); }
+  40%, 80% { transform: translateX(6px); }
 }

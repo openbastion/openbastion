@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"net/url"
+	"reflect"
 	"testing"
 	"time"
 
@@ -147,10 +148,10 @@ func TestProviders_SeveralAndNoneNamed_OrAnUnknownOne_IsRefusedBeforeAnyProvider
 	if w.da.asked != 0 || w.db.asked != 0 {
 		t.Fatalf("a directory was asked: ad %d, ldap %d", w.da.asked, w.db.asked)
 	}
-	if got := w.svc.Directories(); len(got) != 2 || got[0] != (application.ProviderInfo{ID: "ad", Label: "AD"}) {
+	if got := w.svc.Directories(); len(got) != 2 || !reflect.DeepEqual(got[0], application.ProviderInfo{ID: "ad", Label: "AD"}) {
 		t.Fatalf("directories %v", got)
 	}
-	if got := w.svc.OIDCProviders(); len(got) != 2 || got[1] != (application.ProviderInfo{ID: "partner", Label: "Partner"}) {
+	if got := w.svc.OIDCProviders(); len(got) != 2 || !reflect.DeepEqual(got[1], application.ProviderInfo{ID: "partner", Label: "Partner", Applications: []string{application.ApplicationAdminUI}}) {
 		t.Fatalf("providers %v", got)
 	}
 }

@@ -18,9 +18,12 @@ import (
 const LDAPInfoTTL = 30 * time.Second
 
 // providerInfo is all the login page may know of a provider or a directory (ADR-0076 §9).
+// Applications (ADR-0169) is the list of applications an OIDC provider is offered in, kept to
+// the names the Gateway knows; a directory has none.
 type providerInfo struct {
-	ID    string `json:"id"`
-	Label string `json:"label"`
+	ID           string   `json:"id"`
+	Label        string   `json:"label"`
+	Applications []string `json:"applications,omitempty"`
 }
 
 // providersCache remembers one listing, rebuilt from the fields it may hold, never the raw body.
@@ -76,6 +79,18 @@ func (g *GatewayServer) serveProviders(w http.ResponseWriter, r *http.Request, c
 		}
 		if items == nil {
 			items = []providerInfo{}
+		}
+		for i := range items {
+			known := items[i].Applications[:0]
+			for _, a := range items[i].Applications {
+				if a != "" && oidcApplication(a) {
+					known = append(known, a)
+				}
+			}
+			items[i].Applications = known
+			if len(known) == 0 {
+				items[i].Applications = nil
+			}
 		}
 		c.enabled, c.items, c.at = enabled, items, time.Now()
 	}

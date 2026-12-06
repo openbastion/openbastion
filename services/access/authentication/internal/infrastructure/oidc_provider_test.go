@@ -14,6 +14,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
@@ -42,6 +43,7 @@ type fakeIdP struct {
 	challenges map[string]string // code -> PKCE challenge
 	idTokens   map[string]string // code -> id_token to hand out
 	basicAuth  string
+	redirects  []string // redirect_uri of each token request
 }
 
 func newFakeIdP(t *testing.T) *fakeIdP {
@@ -89,6 +91,7 @@ func newFakeIdP(t *testing.T) *fakeIdP {
 		defer f.mu.Unlock()
 		user, pass, _ := r.BasicAuth()
 		f.basicAuth = user + ":" + pass
+		f.redirects = append(f.redirects, r.PostForm.Get("redirect_uri"))
 		code := r.PostForm.Get("code")
 		sum := sha256.Sum256([]byte(r.PostForm.Get("code_verifier")))
 		if f.challenges[code] == "" || f.challenges[code] != base64.RawURLEncoding.EncodeToString(sum[:]) {
@@ -250,7 +253,7 @@ func TestOIDCProvider_ARotatedKeyIsFound_AndUnknownKidsDoNotHammerTheProvider(t 
 func TestOIDCProvider_TheCodeFlowUsesPKCEStateNonceAndTheClientSecret(t *testing.T) {
 	f := newFakeIdP(t)
 	p := f.provider(t)
-	u, err := url.Parse(p.AuthorizeURL("st1", "n1", "verifier-0123456789-0123456789-0123456789"))
+	u, err := url.Parse(p.AuthorizeURL("st1", "n1", "verifier-0123456789-0123456789-0123456789", application.ApplicationAdminUI))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -269,10 +272,10 @@ func TestOIDCProvider_TheCodeFlowUsesPKCEStateNonceAndTheClientSecret(t *testing
 	f.challenges["code-1"] = q.Get("code_challenge")
 	f.idTokens["code-1"] = "the-id-token"
 	f.mu.Unlock()
-	if _, err := p.Exchange(context.Background(), "code-1", "a-wrong-verifier"); err == nil {
+	if _, err := p.Exchange(context.Background(), "code-1", "a-wrong-verifier", application.ApplicationAdminUI); err == nil {
 		t.Fatal("the code exchanged with the wrong PKCE verifier")
 	}
-	got, err := p.Exchange(context.Background(), "code-1", "verifier-0123456789-0123456789-0123456789")
+	got, err := p.Exchange(context.Background(), "code-1", "verifier-0123456789-0123456789-0123456789", application.ApplicationAdminUI)
 	if err != nil || got != "the-id-token" {
 		t.Fatalf("exchange: %q %v", got, err)
 	}
@@ -289,6 +292,10 @@ func TestNewOIDCProvider_RefusesAProviderThatCannotBeTrusted(t *testing.T) {
 		"redirect over http, not loopback": {Issuer: base.Issuer, ClientID: clientID, ClientSecret: clientSecret, RedirectURL: "http://bastion.example/cb"},
 		"no client secret":                 {Issuer: base.Issuer, ClientID: clientID, RedirectURL: base.RedirectURL},
 		"an issuer that is not a URL":      {Issuer: "idp", ClientID: clientID, ClientSecret: clientSecret, RedirectURL: base.RedirectURL},
+		"portal redirect over http, not loopback": {Issuer: base.Issuer, ClientID: clientID, ClientSecret: clientSecret, RedirectURL: base.RedirectURL,
+			PortalRedirectURL: "http://bastion.example/portal/oidc/callback"},
+		"portal redirect that is not absolute": {Issuer: base.Issuer, ClientID: clientID, ClientSecret: clientSecret, RedirectURL: base.RedirectURL,
+			PortalRedirectURL: "/portal/oidc/callback"},
 	} {
 		if _, err := infrastructure.NewOIDCProvider(context.Background(), cfg, nil); err == nil {
 			t.Fatalf("%s: accepted", name)
@@ -299,5 +306,45 @@ func TestNewOIDCProvider_RefusesAProviderThatCannotBeTrusted(t *testing.T) {
 	f.mu.Unlock()
 	if _, err := infrastructure.NewOIDCProvider(context.Background(), base, nil); err == nil || !strings.Contains(err.Error(), "issuer") {
 		t.Fatalf("a discovery document naming another issuer: %v", err)
+	}
+}
+
+// ADR-0169: the portal's return URL is the one of the authorization and of the exchange of an
+// attempt opened for the portal; the Admin UI keeps its own. Without a portal URL, only the Admin
+// UI is offered.
+func TestOIDCProvider_EachApplicationHasItsReturnURL_FromAuthorizationToExchange(t *testing.T) {
+	f := newFakeIdP(t)
+	const admin, portal = "https://bastion.example/ui/oidc/callback", "https://bastion.example/portal/oidc/callback"
+	p, err := infrastructure.NewOIDCProvider(context.Background(), infrastructure.OIDCConfig{Issuer: f.srv.URL, ClientID: clientID,
+		ClientSecret: clientSecret, RedirectURL: admin, PortalRedirectURL: portal}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := p.Applications(); fmt.Sprint(got) != "[admin-ui user-portal]" {
+		t.Fatalf("applications %v", got)
+	}
+	const verifier = "verifier-0123456789-0123456789-0123456789"
+	sum := sha256.Sum256([]byte(verifier))
+	for app, want := range map[string]string{application.ApplicationAdminUI: admin, application.ApplicationUserPortal: portal} {
+		u, _ := url.Parse(p.AuthorizeURL("st", "n", verifier, app))
+		if got := u.Query().Get("redirect_uri"); got != want {
+			t.Fatalf("%s: authorized with %q, want %q", app, got, want)
+		}
+		f.mu.Lock()
+		f.challenges["code-"+app] = b64(sum[:])
+		f.idTokens["code-"+app] = "tok"
+		f.mu.Unlock()
+		if _, err := p.Exchange(context.Background(), "code-"+app, verifier, app); err != nil {
+			t.Fatal(err)
+		}
+		f.mu.Lock()
+		got := f.redirects[len(f.redirects)-1]
+		f.mu.Unlock()
+		if got != want {
+			t.Fatalf("%s: exchanged with %q, want %q", app, got, want)
+		}
+	}
+	if got := f.provider(t).Applications(); fmt.Sprint(got) != "[admin-ui]" {
+		t.Fatalf("without a portal URL: applications %v", got)
 	}
 }

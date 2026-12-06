@@ -1,6 +1,6 @@
 # ADR-0169 — Le User Portal reçoit sa propre URL de retour OIDC, enregistrée dans la tentative de connexion
 
-**Statut** `Proposé` · 6 décembre 2026 · rédigé à la demande du propriétaire du 6 décembre 2026 (« Okay, pour l'ADR de l'OIDC »). `Accepté` seulement avec son go ; aucun code n'est écrit avant. Prolonge ADR-0035 (connexion fédérée), ADR-0076 (plusieurs fournisseurs) et ADR-0168 (page de connexion commune).
+**Statut** `Accepté` · 6 décembre 2026, go du propriétaire (« Accepté ») · rédigé à sa demande du même jour (« Okay, pour l'ADR de l'OIDC »), mis en œuvre dans la pull request suivante. Prolonge ADR-0035 (connexion fédérée), ADR-0076 (plusieurs fournisseurs) et ADR-0168 (page de connexion commune).
 
 **Contexte**
 
@@ -25,8 +25,8 @@
    - `FinishOIDC` envoie au fournisseur l'URL de retour **de la tentative**. Un code émis pour une application ne s'échange donc pas comme s'il venait de l'autre : le fournisseur le refuse.
    - `POST /auth/oidc/callback` accepte aussi `application`, qui vaut `admin-ui` par défaut. Si elle n'est pas celle de la tentative, c'est un refus, et la tentative est quand même consommée (fail-closed). La page de retour d'une application ne termine donc pas la connexion de l'autre.
 4. **La page de retour du portail** (`/portal/oidc/callback`) fait ce que fait celle de l'Admin UI : lire `code` et `state`, les effacer de l'historique (`replaceState` vers `/portal/`), puis les envoyer **une** fois. Elle s'affiche dans `AuthShell`. La Gateway la sert déjà : un chemin sans extension sous `/portal/` sert la page.
-5. **La découverte.** Chaque entrée de `GET /auth/oidc` (`IdentityProviderInfo`) reçoit `applications`, la liste des applications où le fournisseur est offert (champ additif). Le portail ne montre que les fournisseurs qui y portent `user-portal`. Un ancien serveur, sans ce champ, n'offre rien au portail : fail-closed.
-6. **L'audit.** `auth.login` d'une connexion fédérée ajoute `application` à ses détails, à côté de `identity_source` et `identity_provider`. Un refus à la fin du parcours (`auth.login_refused`) le dit aussi.
+5. **La découverte.** Chaque entrée de `GET /auth/oidc` (`IdentityProviderInfo`) reçoit `applications`, la liste des applications où le fournisseur est offert (champ additif). La Gateway, qui reconstruit cette liste champ par champ, le garde, réduit aux deux noms qu'elle connaît. Le portail ne montre que les fournisseurs qui y portent `user-portal`. Un ancien serveur, sans ce champ, n'offre rien au portail : fail-closed.
+6. **L'audit.** `auth.login` d'une connexion fédérée ajoute `application` à ses détails, à côté de `identity_source` et `identity_provider`. Les refus d'une connexion fédérée ne sont pas audités aujourd'hui (seuls ceux d'un mot de passe ou d'un second facteur le sont) ; la première rédaction le disait à tort. Cet ADR n'en ajoute pas : un refus sans compte connu n'a pas de nom sous lequel l'écrire, et c'est un sujet à part.
 7. **Ce qui ne change pas.**
    - Le même jeton, les mêmes rôles, la même liaison à l'émetteur (ADR-0076, issuer binding).
    - L'URL de retour déjà déclarée chez chaque fournisseur, et le budget de connexion par adresse.
@@ -39,10 +39,14 @@
 - (+) La valeur de `redirect_uri` ne dépend que de la configuration et de la tentative, jamais du navigateur : aucune redirection ouverte.
 - (−) Une seconde URL de retour à déclarer chez chaque fournisseur, et une colonne de plus dans `oidc_login_attempts`.
 - (−) La tentative n'est toujours pas liée au navigateur qui l'a ouverte. C'est l'état actuel, ADR-0035 : il n'y a pas de cookie, et le jeton reste en mémoire. Un code et un `state` volés ensemble restent utilisables pendant 10 minutes, depuis la page de la bonne application. Cette décision ne l'aggrave pas et ne le corrige pas.
-- (−) Tests à écrire avant la mise en œuvre :
-  - **unitaires** : choix de l'URL, refus sans `portal_redirect_url`, application inconnue, application de rappel différente de celle de la tentative (tentative consommée) ;
-  - **migration** sur PostgreSQL réel ;
-  - **bout en bout** : le fournisseur de test d'`identity_providers_flow_test.go` (ADR-0076) et un navigateur, du portail au jeton. Contre-épreuve : le code d'une tentative du portail, envoyé par la page de l'Admin UI, est refusé.
+- (+) Mise en œuvre et preuves :
+  - **service** (`oidc_application_test.go`) : l'URL de retour suit l'application de l'autorisation à l'échange ; `auth.login` nomme l'application ; la page de l'autre application est refusée, dans les deux sens, et la tentative est consommée ; sans URL du portail, `404` et aucune autorisation construite ; une application inconnue est refusée au départ comme au retour ; une tentative d'avant la colonne est celle de l'Admin UI. Contre-épreuve : sans la comparaison des applications, trois de ces tests échouent ;
+  - **adaptateur** (`oidc_provider_test.go`) : `redirect_uri` de l'autorisation et de l'échange, pour chaque application, contre un fournisseur de test ; une URL du portail en `http` hors bouclage, ou relative, empêche le démarrage. Contre-épreuve : toujours l'URL de l'Admin UI fait échouer le test ;
+  - **PostgreSQL réel** (migration `011`) : l'application est relue ; une ligne écrite sans elle est celle de l'Admin UI ;
+  - **Gateway** : l'application passe, une autre valeur est refusée en `400` sans atteindre le service, un champ en plus (`redirect_uri`) n'est pas transmis ; la liste garde `applications`, réduite aux noms connus. Contre-épreuves : accepter toute application, ou tout nom dans la liste, fait échouer les tests ;
+  - **portail** (`oidc.test.tsx`) : seuls les fournisseurs offerts au portail ont un bouton ; un ancien serveur n'en donne aucun ; la page de retour efface l'historique avant tout, envoie une fois, avec `application`, et dit un refus avec ses mots. Contre-épreuve : sans le filtre, deux tests échouent ;
+  - **bout en bout** (`identity_providers_flow_test.go`, deux vrais Dex, qui vérifient `redirect_uri` à l'échange) : le portail se connecte chez Dex A par sa propre URL ; la page de l'Admin UI ne termine pas sa tentative, ni la page du portail celle de l'Admin UI ; Dex B, sans URL du portail, donne `404`.
+- (−) Le parcours n'est pas éprouvé dans un navigateur réel : le bout en bout suit les redirections en HTTP.
 
 **Alternatives envisagées**
 

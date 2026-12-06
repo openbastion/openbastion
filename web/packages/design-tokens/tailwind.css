@@ -137,6 +137,7 @@
   --shadow-md: var(--ob-shadow-md);
   --shadow-overlay: var(--ob-shadow-overlay);
   --ease-standard: var(--ob-motion-ease-standard);
+  --animate-shake: var(--ob-motion-shake);
 }
 
 /* `font: inherit` without the shorthand (ADR-0166). Tailwind writes an arbitrary `[font:inherit]`
