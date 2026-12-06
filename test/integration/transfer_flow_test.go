@@ -174,8 +174,9 @@ func TestTransferFlow_SFTPAndSCPThroughTheProxy_EachTransferRecordedWithItsHash(
 		"AUDIT_URL="+audit.baseURL, "SSH_PROXY_URL=http://127.0.0.1:19605")
 	gateway := startService(t, root, bins["gateway"], "19608", "AUTHENTICATION_URL="+authn.baseURL, "SESSION_BROKER_URL="+broker.baseURL,
 		"COMMAND_RECORDER_URL=http://127.0.0.1:19609", "VAULT_URL="+vault.baseURL, "AUTHORIZATION_URL="+authz.baseURL,
-		// One ticket per connection, and this scenario opens more than the default budget's burst.
-		"SESSION_ACTION_RATE_PER_MINUTE=60")
+		// One ticket per connection, and this scenario opens eleven: more than the default burst
+		// (10), which the refill does not make up for on a fast machine.
+		"SESSION_ACTION_BURST=50", "SESSION_ACTION_RATE_PER_MINUTE=60")
 
 	const accountID = "acc_transfer"
 	targetAddr := startTransferTarget(t, "app", "app-pw")

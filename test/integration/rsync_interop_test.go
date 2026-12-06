@@ -125,7 +125,7 @@ func TestRsyncInterop_RealOpenSSHTargets_TwoRsyncVersions(t *testing.T) {
 		"AUDIT_URL="+audit.baseURL, "SSH_PROXY_URL=http://127.0.0.1:19695")
 	gateway := startService(t, root, bins["gateway"], "19698", "AUTHENTICATION_URL="+authn.baseURL, "SESSION_BROKER_URL="+broker.baseURL,
 		"COMMAND_RECORDER_URL=http://127.0.0.1:19699", "VAULT_URL="+vault.baseURL, "AUTHORIZATION_URL="+authz.baseURL,
-		"SESSION_ACTION_RATE_PER_MINUTE=120")
+		"SESSION_ACTION_BURST=50", "SESSION_ACTION_RATE_PER_MINUTE=120")
 
 	authzCreatePolicy(t, authz.baseURL, []string{"platform-admin"}, "vault-admin", "vault:account-admin:*", "allow")
 	authzCreatePolicy(t, authz.baseURL, []string{"platform-admin"}, "dba", "vault:account:*", "allow")
