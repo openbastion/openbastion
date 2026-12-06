@@ -361,9 +361,9 @@ type rdpTargetSession struct {
 	askedAt               time.Time
 	// now is the clock of askedAt; tests set it.
 	now func() time.Time
-	// resizesSent counts the layouts sent, resizesDeferred those the closed channel kept back,
-	// for the interoperability tests' word.
-	resizesSent, resizesDeferred int
+	// resizesSent counts the layouts sent, resizesDeferred those the closed channel kept back, and
+	// displayOpens the times the display control opened: what displaySummary says.
+	resizesSent, resizesDeferred, displayOpens int
 	// copied carries the texts copied on the target to the relay, nil when copying is not allowed;
 	// copiedDropped counts those past rdpCopiedTextsWaiting.
 	copied        chan string
@@ -427,6 +427,23 @@ func (s *rdpTargetSession) displayControlOpened(name string) {
 	s.displayMu.Lock()
 	defer s.displayMu.Unlock()
 	s.displayReady = false
+	s.displayOpens++
+}
+
+// displaySummary is what the proxy says of the display control when a session that may resize
+// closes: how many times it opened, whether its capabilities are known, the layouts sent and those
+// a closed channel kept back, and the dynamic channels the target proposed and this client refused.
+// A resize Windows did not follow is read there (backlog: the resize unstable in the Windows CI);
+// nothing of the screen is in it.
+func (s *rdpTargetSession) displaySummary() (string, bool) {
+	if !s.resize {
+		return "", false
+	}
+	refused, refusals := s.session.DynamicChannelRefusals()
+	s.displayMu.Lock()
+	defer s.displayMu.Unlock()
+	return fmt.Sprintf("display control (SCREEN_RESIZE): opened %d time(s), capabilities %+v (received %v), %d layout(s) sent, %d kept back by a closed channel; %d dynamic channel(s) refused: %q",
+		s.displayOpens, s.displayCaps, s.displayReady, s.resizesSent, s.resizesDeferred, refusals, refused), true
 }
 
 // displayControlMessage reads what the target sends on the display control: its capabilities,
@@ -519,6 +536,9 @@ func (s *rdpTargetSession) SendInput(ctx context.Context, events []rdp.RDPInputE
 }
 func (s *rdpTargetSession) Dimensions() (uint16, uint16) { return s.width, s.height }
 func (s *rdpTargetSession) Close() {
+	if summary, ok := s.displaySummary(); ok {
+		log.Printf("rdp-vnc-proxy: %s", summary)
+	}
 	if s.graphics != nil {
 		s.graphics.close()
 		if summary, ok := s.graphicsSummary(); ok {
