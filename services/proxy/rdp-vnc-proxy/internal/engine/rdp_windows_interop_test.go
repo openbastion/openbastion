@@ -74,6 +74,11 @@ func windowsTarget(t *testing.T) rdpWindowsTarget {
 			wait = v
 		}
 		deadline, last := time.Now().Add(wait), time.Time{}
+		// Between two probes, what the installation does: the phase in the log every minute, and the
+		// end of the wait as soon as the container stopped or nothing moved for the stall's length
+		// (windows_wait_test.go) — instead of waiting out the whole budget for a dead machine.
+		container, storage, shared, stall := windowsWatchConfig()
+		watch := installWatch{stall: stall}
 		for {
 			transport, err := rdp.DialHybrid(context.Background(), rdp.TransportConfig{Address: target.address, TLSFingerprint: target.pin,
 				TLSRoots: target.roots, TLSServerName: target.name, DialTimeout: 10 * time.Second})
@@ -99,15 +104,20 @@ func windowsTarget(t *testing.T) rdpWindowsTarget {
 				rdpWindowsReady = err
 				return
 			}
+			now, signals := time.Now(), readInstallSignals(container, storage, shared)
+			if stopped := watch.observe(now, signals); stopped != nil {
+				rdpWindowsReady = fmt.Errorf("%w; RDP: %v", stopped, err)
+				return
+			}
 			if time.Since(last) > time.Minute {
-				t.Logf("waiting for the target (%v): %v", time.Until(deadline).Round(time.Minute), err)
+				t.Logf("waiting for the target (%v): %v; %s", time.Until(deadline).Round(time.Minute), err, signals.phase(now))
 				last = time.Now()
 			}
 			time.Sleep(10 * time.Second)
 		}
 	})
 	if rdpWindowsReady != nil {
-		t.Fatalf("the target never presented the pinned certificate: %v", rdpWindowsReady)
+		t.Fatalf("the target was never ready: %v", rdpWindowsReady)
 	}
 	return target
 }
