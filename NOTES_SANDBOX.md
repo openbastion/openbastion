@@ -6193,5 +6193,10 @@ Validation de l'incrément 65 :
   - le dépôt privé `openbastion/iso-windows` construit et pousse l'image (`build.yml`). Un nouveau job `clone` du workflow Windows la tire par l'empreinte de `base-image.ref` et lance `make test-rdp-windows` sur le clone.
 - **Mesuré** (exécution 47658758576) : la construction prend 15 min, dont 8 min 20 s d'installation, 1 min 20 s d'empaquetage et 3 min 40 s de push. L'image fait 4,1 Go compressés, en trois parties.
 - **Vérifié** : deux tests de `image.sh` (disque restitué entier et creux, sans l'ISO ni `tmp/` ; référence non épinglée refusée) ; la mutation de `--sparse` à l'empaquetage est détectée.
-- **Pas encore mesuré** : le délai jusqu'à la cible prête du job `clone`, à comparer aux ~6 min de la matrice. Le job lit le paquet seulement si `openbastion/openbastion` a l'accès en lecture.
+- **Mesuré** (job `clone` 146140981416 et job de la matrice 146140982384, même commit, 2022 16 bpp) :
+  - la cible est prête 4 min 50 s après le début du job, contre 8 min 40 s quand Windows s'installe : 3 min 50 s de moins ;
+  - l'image est tirée et déroulée en 96 s (8,8 Go) ;
+  - `make test-rdp-windows` est vert sur le clone.
+  - Le clone présente d'abord le certificat de l'image, refusé, puis celui de l'exécution.
+  - Le paquet n'était lisible qu'après l'ajout d'`openbastion/openbastion` sous « Manage Actions access » ; sous « Codespaces access », ghcr répond « manifest unknown ».
 - **Renversable** : la taille des parties (1,9 Go), le niveau de zstd (6), le job `clone` séparé de la matrice.
