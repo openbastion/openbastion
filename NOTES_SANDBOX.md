@@ -6057,3 +6057,26 @@ Validation de l'incrément 65 :
 - **Vérifié** : avec ce banc, la référence contre elle-même, la famille 1 (#395) et la famille 2 donnent 0 écart, au repos et en états forcés, pour l'Admin UI et le portail. Contre-épreuve : une couleur de badge modifiée donne 459 écarts. `make ui-test ui-build` vert (413 et 187 tests). Les quatre tests de navigateur Go sont verts.
 - **Repris dans ce lot, depuis les modifications locales** : ADR-0142 « maquette » renuméroté ADR-0164, titres des pages, `go.work.sum`. Ne sont pas repris : les polices Google, bloquées par la CSP servie, et les classes de palette sur `<body>`, exclues par ADR-0166.
 - **Suite** : la page de connexion commune (ADR-0168), puis la famille des surfaces.
+
+## 2026-12-06 — ADR-0168 : une seule page de connexion pour l'Admin UI et le User Portal
+
+- **Fait** :
+  - `@openbastion/auth-ui` exporte `AuthShell`, la page de l'écran de référence : panneau de marque, langue, carte, aide et mentions. `AuthFlow` reçoit au premier pas `before` (fournisseurs OIDC et séparateur), `sources` (annuaires) et `remember` (identifiant retenu par l'application). Son en-tête suit les tokens de connexion, et non plus `warning`.
+  - L'Admin UI s'en sert pour sa connexion (en deux temps) et pour son retour OIDC. Le portail s'en sert aussi, avec le panneau. Environ 500 lignes `login-*` sont retirées de `styles.css`.
+  - L'accent se choisit par `data-portal` : bleu par défaut, orange sous `[data-portal="admin"]` (`--ob-palette-orange-*`). `check-contrast.mjs` vérifie 11 paires de connexion, par application et par thème.
+- **Constaté** :
+  - En thème sombre, la page n'était pas claire, contrairement à ce qu'annonçait `foundation.css`. Ses tokens reposaient sur les neutres que le thème sombre redéfinit, et les champs gardaient un fond blanc sous un texte clair.
+  - Corrigé : neutres propres (`--ob-palette-login-neutral-*`), `color-scheme: light`, champs sur les tokens de connexion. Les captures en clair et en sombre ont été relues.
+  - La garde qui compile chaque classe a trouvé `pt-32` et `pt-24`, absents de l'échelle des tokens.
+  - Relevé par le propriétaire : au survol, l'action de l'Admin UI passait au bleu. Le survol était écrit `hover:`, et celui de la variante `primary` (`[&:hover:not(:disabled)]:bg-accent-strong`), plus spécifique, l'emportait ; `tailwind-merge` gardait les deux. Corrigé avec le même préfixe, pour l'action et pour les boutons fantômes de la carte ; deux gardes le vérifient.
+- **Vérifié** :
+  - Banc d'équivalence, hors page de connexion : 0 écart au repos (69 et 21 relevés) et en états forcés (7 767 et 1 035). Le pointeur est remis à l'origine après la connexion ; sans cela, 24 faux écarts, tous des survols de lignes et d'onglets.
+  - `make ui-test ui-build` vert : Admin UI 418 tests, portail 188.
+  - Contre-épreuves : `border-warning` remis sur la carte fait échouer la garde ; l'orange 400 sur l'action principale fait échouer le contraste (2,26:1).
+  - Navigateur sur processus réels, verts : ADR-0134, écran VNC (Admin UI et portail), activité et profil, collage opérateur, injection de secret.
+- **Changé pour les tests** : la connexion de l'Admin UI passe par « Continuer ». Les tests Go l'appellent par `enterCredentials` (`cdp_test.go`), et les specs Playwright (`e2e/support.ts`) suivent.
+- **Choix renversables** :
+  - le badge « Administration » et le sous-titre « Console d'administration » ;
+  - l'orange 700 du Tailwind d'origine (#C2410C) ;
+  - le lien « Mot de passe oublié ? », retiré faute de route.
+- **Suite** : l'annuaire et l'OIDC dans le portail (le paquet les accepte déjà), puis la famille des surfaces (ADR-0167).

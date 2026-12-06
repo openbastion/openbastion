@@ -2,7 +2,7 @@ import { FormEvent, ReactNode, useId, useState } from "react";
 import { Button, Form, Input, Label } from "@openbastion/ui";
 import { addBackupKey, AuthPost, Challenge, enrollKey, enrollTotp, submitCode, TotpEnrollment } from "./ceremonies";
 import { CodeForm, CodeFormText } from "./CodeForm";
-import { Heading, hintClass, Icon, join, labelClass, StepMark, submitClass } from "./parts";
+import { ghostHoverClass, Heading, hintClass, Icon, join, labelClass, StepMark, submitClass } from "./parts";
 import { EnrollText } from "./text";
 import { Credentials } from "./webauthn";
 
@@ -79,7 +79,7 @@ export function EnrollWizard({ mode, post, challenge, text, codeText, identifier
 
   return (
     <section className="grid w-full" aria-label={mode === "backup" ? text.addKeyAria : text.enrollAria} aria-busy={busy}>
-      <Button variant="ghost" onClick={step === 2 && !secret ? () => setStep(1) : onCancel} disabled={busy} className="justify-self-start -ml-1 mb-6 min-h-mfa-back-height px-1 py-1 text-sm font-medium text-login-accent">
+      <Button variant="ghost" onClick={step === 2 && !secret ? () => setStep(1) : onCancel} disabled={busy} className={join("justify-self-start -ml-1 mb-6 min-h-mfa-back-height px-1 py-1 text-sm font-medium text-login-accent [&:hover:not(:disabled)]:text-login-accent", ghostHoverClass)}>
         <Icon glyph="back" className="mr-1" />
         {step === 2 && !secret ? text.previous : cancelLabel}
       </Button>

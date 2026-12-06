@@ -4,8 +4,8 @@ L'espace self-service des opérateurs ([ADR-0075](../../docs/adr/0075-architectu
 
 ## État : UP-01 à UP-04, et UP-06 (approbations, activité, profil)
 
-- **Connexion** : un compte local (`POST /auth/login`), et le code à usage unique quand les rôles l'exigent (`POST /auth/mfa/verify`).
-  - Pas encore pris en charge : annuaire, fournisseur fédéré, clé de sécurité, enrôlement. Un défi que le portail ne sait pas traiter est annoncé, et renvoie vers l'Admin UI.
+- **Connexion** : la page partagée avec l'Admin UI (`AuthShell` et `AuthFlow` de `@openbastion/auth-ui`, ADR-0165, ADR-0168), dans l'accent bleu du portail. Un compte local (`POST /auth/login`), puis le second facteur que les rôles exigent : code, clé de sécurité, enrôlement avec le code d'un administrateur, clé de secours.
+  - Pas encore pris en charge : annuaire et fournisseur fédéré (le paquet les accepte, le portail ne les passe pas encore).
 - **Jeton en mémoire seulement** : jamais en stockage, ni dans une URL, ni dans un journal. Recharger la page déconnecte.
 - **Coque partagée** (`AppShell`, `AppSidebar`, `AppNavigation`) avec les seules destinations livrées : « Accueil », « Ressources », « Demandes », « Sessions », « Approbations », « Activité » et « Profil ».
 - **Accueil et ressources** (UP-02) : le catalogue de `GET /me/accounts` (ADR-0161), lu une fois par connexion.

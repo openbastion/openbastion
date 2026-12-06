@@ -27,6 +27,7 @@ const emptyPage = { items: [], page: 1, pageSize: 20, totalItems: 0 };
 function signIn(api: Api) {
   render(<App api={api} location={{ pathname: "/ui/", search: "" } as Location} navigate={vi.fn()} />);
   fireEvent.change(screen.getByLabelText("Utilisateur"), { target: { value: "alice" } });
+  fireEvent.click(screen.getByText("Continuer"));
   fireEvent.change(screen.getByLabelText("Mot de passe"), { target: { value: "pw" } });
   fireEvent.click(screen.getByText("Se connecter"));
 }

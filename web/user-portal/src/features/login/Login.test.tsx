@@ -42,6 +42,15 @@ function signIn() {
 const keyOptions = { publicKey: { challenge: "AQID", rpId: "localhost", allowCredentials: [{ id: "CQk", type: "public-key" }] } };
 
 describe("portal login — the shared second factor (ADR-0165)", () => {
+  it("is the sign-in page shared with the Admin UI, in the portal's accent (ADR-0168)", () => {
+    const { api } = fakeApi({});
+    render(<Login api={api} onToken={vi.fn()} />);
+    expect(screen.getByRole("main").dataset.portal).toBe("user");
+    expect(screen.getByRole("complementary", { name: "Présentation d'OpenBastion" })).toBeTruthy();
+    expect(screen.getByText("Portail", { selector: "span" })).toBeTruthy();
+    expect(screen.getByText(/Besoin d’aide/)).toBeTruthy();
+  });
+
   it("a strict role signs with its key, and the browser's signature is what is sent", async () => {
     const { api, calls } = fakeApi({
       "POST /auth/login": { status: 401, body: { mfa: "required", challenge: "ch-k", factors: ["webauthn"], webauthn: keyOptions } },

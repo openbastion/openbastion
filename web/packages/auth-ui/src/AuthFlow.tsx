@@ -1,8 +1,8 @@
 import { FormEvent, KeyboardEvent, ReactNode, useId, useState } from "react";
-import { Button, Form, Input, Label } from "@openbastion/ui";
+import { Button, Checkbox, Form, Input, Label, RadioGroup, RadioGroupItem } from "@openbastion/ui";
 import { Shield } from "@openbastion/icons";
 import { AuthPost, Challenge } from "./ceremonies";
-import { Icon, join, labelClass, submitClass } from "./parts";
+import { fieldClass, ghostHoverClass, Icon, join, labelClass, submitClass } from "./parts";
 import { SecondFactor } from "./SecondFactor";
 import { AuthText, PortalKind } from "./text";
 import { Credentials } from "./webauthn";
@@ -20,26 +20,47 @@ export type AuthFlowProps = {
   renderError: (error: unknown, step: "sign-in" | "second-factor") => ReactNode;
   onToken: (accessToken: string) => void;
   credentials?: Credentials;
-  // Anything the application offers before the account's form (a federated provider, ADR-0035).
+  // Anything the application offers before the account's form (a federated provider, ADR-0035);
+  // text.login.orWithAccount, when given, separates it from the form.
   before?: ReactNode;
+  // Where the account lives (a directory, ADR-0061, ADR-0076), when there is a choice. The
+  // application reads the choice in its signIn: the route stays its own.
+  sources?: LoginSources;
+  // The identifier the application remembered, and its box. The package stores nothing: the
+  // application keeps the identifier, never the password (ADR-0168 § 3).
+  remember?: RememberIdentifier;
+};
+
+export type LoginSources = {
+  legend: string;
+  options: { value: string; label: string }[];
+  value: string;
+  onChange: (value: string) => void;
+};
+
+export type RememberIdentifier = {
+  label: string;
+  initialIdentifier: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
 };
 
 type Stage = { at: "identify" } | { at: "password" } | { at: "second-factor"; challenge: Challenge };
 
-// AuthFlow: the whole sign-in of a portal, in one card — the identifier, then the password, then
-// the second factor the server asks for (ADR-0165). The page adds no step the server does not
-// know: the identifier is not checked alone, nothing is remembered, and the password leaves the
-// page with the request, whatever its answer.
-export function AuthFlow({ portal, text, signIn, challengeOf, post, renderError, onToken, credentials, before }: AuthFlowProps) {
+// AuthFlow: the whole sign-in of an application, in one card — the identifier, then the password,
+// then the second factor the server asks for (ADR-0165) — under the card's header, which names the
+// application (ADR-0168). The page adds no step the server does not know: the identifier is not
+// checked alone, the package remembers nothing, and the password leaves the page with the
+// request, whatever its answer.
+export function AuthFlow({ portal, text, signIn, challengeOf, post, renderError, onToken, credentials, before, sources, remember }: AuthFlowProps) {
   const ids = useId();
   const [stage, setStage] = useState<Stage>({ at: "identify" });
-  const [identifier, setIdentifier] = useState("");
+  const [identifier, setIdentifier] = useState(remember?.initialIdentifier ?? "");
   const [password, setPassword] = useState("");
   const [visible, setVisible] = useState(false);
   const [capsLock, setCapsLock] = useState(false);
   const [error, setError] = useState<unknown>();
   const [busy, setBusy] = useState(false);
-  const admin = portal === "admin-ui";
   const t = text.login;
 
   function identify(e: FormEvent) {
@@ -70,16 +91,16 @@ export function AuthFlow({ portal, text, signIn, challengeOf, post, renderError,
   const onKey = (e: KeyboardEvent<HTMLInputElement>) => setCapsLock(e.getModifierState?.("CapsLock") ?? false);
 
   return (
-    <div className="mx-auto w-full max-w-mfa-content-width">
-      <div className={join("rounded-xl border bg-login-surface shadow-overlay", admin ? "border-warning" : "border-login-border")}>
-        <header className={join("flex items-center gap-3 rounded-t-xl border-b px-6 py-4", admin ? "border-warning bg-warning-subtle" : "border-login-border bg-login-canvas")}>
-          <span aria-hidden="true" className={join("grid size-8 place-items-center rounded-lg border", admin ? "border-warning text-warning" : "border-login-accent text-login-accent")}>
+    <div className="mx-auto w-full max-w-mfa-content-width" data-application={portal}>
+      <div className="rounded-xl border border-login-card-border bg-login-surface shadow-overlay">
+        <header className="flex items-center gap-3 rounded-t-xl border-b border-login-card-border bg-login-header px-6 py-4">
+          <span aria-hidden="true" className="grid size-8 place-items-center rounded-lg border border-login-accent text-login-accent">
             <Shield size={16} />
           </span>
           <div className="grid gap-1">
             <p className="m-0 flex items-center gap-2">
               <strong className="text-md font-semibold text-login-text">{text.shell.brand}</strong>
-              <span className={join("rounded-sm border px-1 font-mono text-xs uppercase", admin ? "border-warning text-warning" : "border-login-accent text-login-accent")}>{text.shell.badge}</span>
+              <span className="rounded-sm border border-login-accent px-1 font-mono text-xs uppercase text-login-accent">{text.shell.badge}</span>
             </p>
             <p className="m-0 text-xs text-login-muted">{text.shell.subtitle}</p>
           </div>
@@ -100,16 +121,38 @@ export function AuthFlow({ portal, text, signIn, challengeOf, post, renderError,
             />
           ) : (
             <section className="grid gap-4" aria-labelledby={`${ids}-title`}>
-              <h1 id={`${ids}-title`} className="m-0 text-xl font-semibold text-login-text">{t.title}</h1>
+              <div className="grid gap-2">
+                {t.eyebrow ? <p className="m-0 text-xs font-bold text-login-accent">{t.eyebrow}</p> : null}
+                <h1 id={`${ids}-title`} className="m-0 text-xl font-semibold text-login-text">{t.title}</h1>
+                {t.subtitle ? <p className="m-0 text-sm leading-normal text-login-muted">{t.subtitle}</p> : null}
+              </div>
               {error ? renderError(error, "sign-in") : null}
               {stage.at === "identify" ? (
                 <>
                   {before}
+                  {before && t.orWithAccount ? (
+                    <p className="m-0 flex items-center gap-4 whitespace-nowrap text-xs text-login-muted before:h-px before:flex-auto before:bg-login-border before:content-[''] after:h-px after:flex-auto after:bg-login-border after:content-['']">
+                      {t.orWithAccount}
+                    </p>
+                  ) : null}
                   <Form className="grid gap-4" onSubmit={identify} aria-labelledby={`${ids}-title`}>
+                    {sources && sources.options.length > 1 ? (
+                      <RadioGroup name="source" label={sources.legend} value={sources.value} onValueChange={sources.onChange} orientation="horizontal" className="[&>legend]:text-login-muted">
+                        {sources.options.map((o) => (
+                          <RadioGroupItem key={o.value} value={o.value} label={o.label} className="text-login-text [&_input]:[accent-color:var(--ob-color-login-accent)]" />
+                        ))}
+                      </RadioGroup>
+                    ) : null}
                     <Label className={labelClass}>
                       {t.identifier}
-                      <Input name="username" autoComplete="username" autoFocus spellCheck={false} placeholder={t.identifierPlaceholder} value={identifier} onChange={(e) => setIdentifier(e.target.value)} required />
+                      <Input name="username" autoComplete="username" autoFocus spellCheck={false} placeholder={t.identifierPlaceholder} value={identifier} onChange={(e) => setIdentifier(e.target.value)} className={fieldClass} required />
                     </Label>
+                    {remember ? (
+                      <Label className="flex items-center gap-3 text-sm font-normal text-login-muted">
+                        <Checkbox checked={remember.checked} onChange={(e) => remember.onChange(e.target.checked)} className="[accent-color:var(--ob-color-login-accent)]" />
+                        {remember.label}
+                      </Label>
+                    ) : null}
                     <Button type="submit" variant="primary" className={submitClass} disabled={identifier.trim() === ""}>
                       {t.continue}
                     </Button>
@@ -117,7 +160,7 @@ export function AuthFlow({ portal, text, signIn, challengeOf, post, renderError,
                 </>
               ) : (
                 <Form className="grid gap-4" onSubmit={submit} aria-labelledby={`${ids}-title`}>
-                  <Button variant="ghost" onClick={() => setStage({ at: "identify" })} disabled={busy} aria-label={`${t.changeIdentifier} : ${identifier}`} className="justify-self-start -ml-1 px-1 py-1 text-sm text-login-muted">
+                  <Button variant="ghost" onClick={() => setStage({ at: "identify" })} disabled={busy} aria-label={`${t.changeIdentifier} : ${identifier}`} className={join("justify-self-start -ml-1 px-1 py-1 text-sm text-login-muted [&:hover:not(:disabled)]:text-login-text", ghostHoverClass)}>
                     <Icon glyph="back" className="mr-1" />
                     <span className="font-mono wrap-anywhere">{identifier}</span>
                   </Button>
@@ -137,10 +180,10 @@ export function AuthFlow({ portal, text, signIn, challengeOf, post, renderError,
                         onKeyUp={onKey}
                         onKeyDown={onKey}
                         aria-describedby={capsLock ? `${ids}-caps` : undefined}
-                        className="w-full pr-10"
+                        className={join(fieldClass, "pr-10")}
                         required
                       />
-                      <Button variant="ghost" onClick={() => setVisible((v) => !v)} aria-label={visible ? t.hidePassword : t.showPassword} aria-pressed={visible} className="absolute right-1 top-1 px-2 text-login-muted">
+                      <Button variant="ghost" onClick={() => setVisible((v) => !v)} aria-label={visible ? t.hidePassword : t.showPassword} aria-pressed={visible} className={join("absolute right-1 top-1 px-2 text-login-muted [&:hover:not(:disabled)]:text-login-text", ghostHoverClass)}>
                         <Icon glyph={visible ? "eye-off" : "eye"} />
                       </Button>
                     </div>
@@ -156,6 +199,12 @@ export function AuthFlow({ portal, text, signIn, challengeOf, post, renderError,
                   </Button>
                 </Form>
               )}
+              {t.assurance ? (
+                <p className="m-0 mt-2 flex items-center gap-3 rounded-login-control bg-login-assurance px-4 py-3 text-xs leading-normal text-login-assurance-text">
+                  <span aria-hidden="true" className="flex-none text-login-text"><Shield size={20} /></span>
+                  {t.assurance}
+                </p>
+              ) : null}
             </section>
           )}
         </div>

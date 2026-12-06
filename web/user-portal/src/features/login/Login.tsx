@@ -1,12 +1,13 @@
-import { AuthFlow, CeremonyError, Credentials, readChallenge, WebAuthnError } from "@openbastion/auth-ui";
+import { AuthFlow, AuthShell, CeremonyError, Credentials, readChallenge, WebAuthnError } from "@openbastion/auth-ui";
 import { Api, ApiError } from "../../shared/api";
 import { text } from "../../shared/text";
 import { noticeClass } from "@openbastion/ui";
 
 // Login to the portal (UP-01): the sign-in of @openbastion/auth-ui (ADR-0165) — a local account
 // (POST /auth/login), then whatever second factor its roles require: a code, a security key, the
-// enrollment of either with an administrator's code, a backup key — as the Admin UI asks it. A
-// directory and a federated provider are not here yet.
+// enrollment of either with an administrator's code, a backup key — as the Admin UI asks it, on
+// the same page (AuthShell, ADR-0168), in the portal's blue. A directory and a federated provider
+// are not here yet.
 
 const r = text.authRefusal;
 
@@ -28,7 +29,7 @@ function Alert({ children }: { children: string }) {
 
 export function Login({ api, onToken, credentials }: { api: Api; onToken: (token: string) => void; credentials?: Credentials }) {
   return (
-    <main className="portal-login" id="main-content">
+    <AuthShell portal="user-portal" panel={text.auth.panel} help={text.auth.help}>
       <AuthFlow
         portal="user-portal"
         text={text.auth}
@@ -39,6 +40,6 @@ export function Login({ api, onToken, credentials }: { api: Api; onToken: (token
         onToken={onToken}
         credentials={credentials}
       />
-    </main>
+    </AuthShell>
   );
 }

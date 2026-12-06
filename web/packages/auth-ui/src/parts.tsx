@@ -6,10 +6,17 @@ import { ReactNode } from "react";
 
 export const join = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
 
-export const submitClass = "w-full min-h-mfa-submit-height text-md font-semibold text-login-panel-text bg-login-primary border-login-primary rounded-login-control";
+// The hover is written with the primary variant's own prefix: tailwind-merge then replaces the
+// variant's (the theme's accent) instead of keeping both, where :hover:not(:disabled) would win.
+export const submitClass = "w-full min-h-mfa-submit-height text-md font-semibold text-login-panel-text bg-login-primary border-login-primary rounded-login-control [&:hover:not(:disabled)]:text-login-panel-text [&:hover:not(:disabled)]:bg-login-primary-strong [&:hover:not(:disabled)]:border-login-primary-strong";
+// The hover of a ghost or secondary button inside the card: the page's light tokens, not the
+// theme's (surface-muted turns dark in the dark theme), with the variant's prefix so that it replaces it.
+export const ghostHoverClass = "[&:hover:not(:disabled)]:bg-login-canvas [&:hover:not(:disabled)]:border-transparent";
 export const secondaryClass = "w-full min-h-mfa-submit-height text-md font-semibold rounded-login-control";
 export const linkClass = "justify-self-center text-sm font-medium text-login-accent";
 export const hintClass = "m-0 text-md leading-normal text-login-muted";
+// A field of the sign-in card, on the light tokens of the page (the reference's login field).
+export const fieldClass = "w-full min-h-[var(--ob-login-control-height)] rounded-login-control border-login-border bg-login-surface text-login-text placeholder:text-login-muted";
 export const labelClass = "grid gap-2 text-sm font-semibold text-login-text";
 
 type Glyph = "back" | "key" | "phone" | "eye" | "eye-off" | "alert";
