@@ -6144,3 +6144,13 @@ Validation de l'incrément 65 :
 - **Mesuré** sur le job 2022 fr-FR de #404, avec l'attente instrumentée de #403 : le téléchargement de l'ISO prend environ 1 min (de 0 à 4,8 Go entre 10:16:35 et 10:17:44 UTC), et l'attente complète de la cible 6 min.
 - **Décidé** : #404 fermée sans fusion, sur l'accord du propriétaire. Une minute par job ne justifie ni le script, ni l'action, ni 5 Go de cache. ADR-0171 est consignée au statut `Rejeté`, avec la mesure.
 - **Reste ouvert** : les attentes de 50 à 90 min observées le même jour ne viennent pas du téléchargement. Les journaux de dockur gardés sur annulation (#403) le diront. Le redimensionnement RDP instable en CI Windows est au backlog (3.1).
+
+## 6 décembre 2026 — CI Windows : Windows démarre d'abord, le reste pendant son installation
+
+- **Mesuré** sur les jobs réussis du 6 décembre : l'installation de Windows prend environ 6 min. Avant elle, chaque job de la matrice passait environ 3 min sur FreeRDP contre FreeRDP, plus la mise en place de Go. Après elle, PostgreSQL, Node et la construction des services passaient avant les tests.
+- **Fait** :
+  - dans les trois jobs, Windows démarre juste après `prepare.sh` ;
+  - Go, FreeRDP contre FreeRDP, PostgreSQL, Node et la construction (contrats, services, Admin UI, binaires de test compilés sans rien exécuter) tournent pendant l'installation ;
+  - FreeRDP contre FreeRDP ne tourne plus que dans le job 32 bpp, une fois par exécution au lieu de cinq.
+- **Attendu, pas encore mesuré** : 3 à 5 min de moins par job de la matrice. Les jobs de la PR le diront.
+- **Renversable** : le choix du job 32 bpp pour FreeRDP.
