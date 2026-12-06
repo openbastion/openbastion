@@ -6154,3 +6154,11 @@ Validation de l'incrément 65 :
   - FreeRDP contre FreeRDP ne tourne plus que dans le job 32 bpp, une fois par exécution au lieu de cinq.
 - **Attendu, pas encore mesuré** : 3 à 5 min de moins par job de la matrice. Les jobs de la PR le diront.
 - **Renversable** : le choix du job 32 bpp pour FreeRDP.
+
+## 6 décembre 2026 — Redimensionnement RDP instable : le diagnostic d'abord
+
+- **Constat** : dans les trois échecs de `TestRDPWindows_Resize`, Windows a envoyé les capacités du canal d'affichage, puis chaque disposition a trouvé le canal fermé (0 ou 1 envoyée, 27 à 35 retenues).
+- **Hypothèse, non prouvée** : Windows ouvre le nouveau `DisplayControl` avant de fermer l'ancien ; `pkg/rdp` refuse le second canal du même nom (ADR-0095 §3), et il ne reste aucun canal ouvert. Les journaux RDP que Windows exporte ne le disent pas : 400 événements ne couvrent qu'environ 3 min, loin de l'échec.
+- **Fait** : à la fermeture d'une session qui peut redimensionner, le proxy écrit combien de fois le canal d'affichage s'est ouvert, ses capacités, les dispositions envoyées et retenues, et les canaux refusés (`displaySummary`). `TestRDPWindows_Resize` donne le même résumé à l'échec.
+- **Vérifié** : un test unitaire ; `go vet` et les tests du moteur sont verts.
+- **Suite** : au prochain échec, lire ce résumé. Un `DisplayControl` refusé confirme l'hypothèse, et la correction viendra avec un amendement d'ADR-0095 §3.
