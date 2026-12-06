@@ -6099,3 +6099,10 @@ Validation de l'incrément 65 :
 - **Constaté en lisant le code** : l'URL de retour sert à l'autorisation et à l'échange (`oidc_provider.go`) ; la tentative ne dit pas pour quelle application elle a été ouverte.
 - **Choix révisé** : j'avais d'abord recommandé un retour commun qui renvoie vers l'application d'origine. Je l'ai écarté : il ajoute un saut qui porte le code, il oblige la Gateway à lire la tentative sans la consommer, et il change l'URL déjà déclarée chez les fournisseurs.
 - **Suite** : mise en œuvre après le go du propriétaire. Les tests à écrire sont listés dans l'ADR.
+
+## 2026-12-06 — ADR-0169 accepté et mis en œuvre : l'OIDC dans le portail
+
+- **Fait** : ADR-0169 `Accepté` (« Accepté » du propriétaire). Authentication Service : `StartOIDCFor`/`FinishOIDCFor`, l'application dans la tentative (migration `011`, `application TEXT NOT NULL DEFAULT 'admin-ui'`), l'URL de retour choisie par l'adaptateur (`OIDCConfig.PortalRedirectURL`), `ErrUnknownApplication` (`400`), `ErrNotOffered` (`404`), `application` dans `auth.login`. Gateway : `application` admis à `start` et `callback` (deux noms, sinon `400`), gardé dans la liste `GET /auth/oidc`. Portail : les boutons des fournisseurs offerts au portail, la page `/portal/oidc/callback`. Contrat `openapi.yaml`, documentation d'administration et de déploiement.
+- **Écart trouvé en route** : la Gateway reconstruit `GET /auth/oidc` champ par champ (`id`, `label`) ; sans changement, `applications` y aurait été perdu et le portail n'aurait jamais rien offert. Corrigé et testé.
+- **Correction de l'ADR** : il disait que les refus OIDC (`auth.login_refused`) nommeraient l'application ; ces refus ne sont pas audités aujourd'hui. Point 6 corrigé ; reste au backlog.
+- **Limite** : le bout en bout suit les redirections de Dex en HTTP, pas dans un navigateur réel ; l'Admin UI n'envoie toujours pas `application` (le défaut `admin-ui` vaut pour elle).

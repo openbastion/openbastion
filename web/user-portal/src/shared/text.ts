@@ -50,7 +50,20 @@ export const text = {
     },
     help: "Besoin d’aide ?  Contactez votre administrateur",
     source: { legend: "Compte", directory: "Annuaire de l'entreprise", local: "Compte local" },
+    // A federated login (ADR-0169): the provider's buttons, then its return page.
+    oidc: {
+      withProvider: (provider: string) => `Se connecter avec ${provider}`,
+      withIdentityProvider: "Se connecter avec le fournisseur d'identité",
+      pending: "Connexion en cours…",
+      refused: "Le fournisseur a refusé la connexion.",
+      incomplete: "Le retour du fournisseur est incomplet.",
+      failed: "Connexion refusée. Recommencez depuis la page de connexion du portail.",
+      noRole: "Votre identité est reconnue, mais aucun de vos groupes ne donne accès à OpenBastion.",
+      startFailed: "Le fournisseur d'identité n'a pas pu être joint. Réessayez plus tard.",
+      restart: "Recommencer",
+    },
     login: {
+      orWithAccount: "ou avec votre compte",
       eyebrow: "ACCÈS SÉCURISÉ",
       title: "Connexion au portail",
       subtitle: "Accédez à vos ressources en toute sécurité.",

@@ -25,11 +25,27 @@ type OIDCIdentity struct {
 	Groups  []string
 }
 
-// OIDCProvider is the port to one OpenID Connect provider.
+// The applications a federated login returns to (ADR-0169): each has its own return URL at the
+// provider, and the attempt keeps which one it was started for.
+const (
+	ApplicationAdminUI    = "admin-ui"
+	ApplicationUserPortal = "user-portal"
+)
+
+// KnownApplication: one of the two applications, nothing else.
+func KnownApplication(application string) bool {
+	return application == ApplicationAdminUI || application == ApplicationUserPortal
+}
+
+// OIDCProvider is the port to one OpenID Connect provider. application picks its return URL, the
+// same at the authorization and at the exchange (RFC 6749 § 4.1.3): the adapter knows them, the
+// request never names one.
 type OIDCProvider interface {
-	AuthorizeURL(state, nonce, verifier string) string
-	Exchange(ctx context.Context, code, verifier string) (idToken string, err error)
+	AuthorizeURL(state, nonce, verifier, application string) string
+	Exchange(ctx context.Context, code, verifier, application string) (idToken string, err error)
 	VerifyIDToken(ctx context.Context, idToken, nonce string) (OIDCIdentity, error)
+	// Applications are those it has a return URL for: the Admin UI always, the portal if declared.
+	Applications() []string
 }
 
 var (
@@ -44,6 +60,10 @@ var (
 	ErrProviderRequired = errors.New("several identity providers are configured: name one")
 	// ErrUnknownProvider: the request names a provider that is not configured (400).
 	ErrUnknownProvider = errors.New("no such identity provider")
+	// ErrUnknownApplication: the request names an application other than the two (400).
+	ErrUnknownApplication = errors.New("no such application")
+	// ErrNotOffered: the provider has no return URL for this application (404, ADR-0169).
+	ErrNotOffered = errors.New("this identity provider is not offered to this application")
 )
 
 // ProviderInfo is all the login screen may show of a provider or a directory (ADR-0076 §9): never
@@ -51,6 +71,8 @@ var (
 type ProviderInfo struct {
 	ID    string `json:"id"`
 	Label string `json:"label"`
+	// Applications offering an OIDC provider (ADR-0169); a directory has none.
+	Applications []string `json:"applications,omitempty"`
 }
 
 // OIDCEntry is one provider to turn on (ADR-0076). ID "" is the one of the OIDC_* variables.
@@ -151,7 +173,7 @@ func (s *AuthenticationService) WithOIDC(p OIDCProvider, roles RoleMap, attempts
 func (s *AuthenticationService) WithOIDCProviders(entries []OIDCEntry, attempts domain.LoginAttemptRepository) *AuthenticationService {
 	s.oidcProviders = nil
 	for _, e := range entries {
-		s.oidcProviders = append(s.oidcProviders, oidcEntry{info: ProviderInfo{ID: e.ID, Label: e.Label}, provider: e.Provider,
+		s.oidcProviders = append(s.oidcProviders, oidcEntry{info: ProviderInfo{ID: e.ID, Label: e.Label, Applications: e.Provider.Applications()}, provider: e.Provider,
 			roles: e.Roles, accounts: accountsKey(e.ID, e.AdoptLegacyAccounts || e.ID == "")})
 	}
 	s.attempts = attempts
@@ -196,14 +218,38 @@ func random32() (string, error) {
 	return base64.RawURLEncoding.EncodeToString(b), nil
 }
 
-// StartOIDC begins a federated login at provider and returns where to send the browser. The
-// attempt keeps the provider: its callback is exchanged there only (ADR-0076 §7).
+// StartOIDC begins a federated login for the Admin UI: StartOIDCFor with its application, the one
+// of a start that names none (ADR-0169).
 func (s *AuthenticationService) StartOIDC(ctx context.Context, provider string) (string, error) {
+	return s.StartOIDCFor(ctx, provider, ApplicationAdminUI)
+}
+
+// offers: provider has a return URL for application.
+func (e *oidcEntry) offers(application string) bool {
+	for _, a := range e.info.Applications {
+		if a == application {
+			return true
+		}
+	}
+	return false
+}
+
+// StartOIDCFor begins a federated login at provider for application and returns where to send
+// the browser. The attempt keeps the provider — its callback is exchanged there only (ADR-0076
+// §7) — and the application, whose return URL the exchange repeats (ADR-0169). A provider with
+// no return URL for it: ErrNotOffered, and nothing is kept.
+func (s *AuthenticationService) StartOIDCFor(ctx context.Context, provider, application string) (string, error) {
+	if !KnownApplication(application) {
+		return "", ErrUnknownApplication
+	}
 	p, err := s.oidcProvider(provider)
 	if err != nil {
 		return "", err
 	}
-	a := domain.LoginAttempt{Provider: p.info.ID}
+	if !p.offers(application) {
+		return "", ErrNotOffered
+	}
+	a := domain.LoginAttempt{Provider: p.info.ID, Application: application}
 	for _, v := range []*string{&a.State, &a.Nonce, &a.Verifier} {
 		if *v, err = random32(); err != nil {
 			return "", err
@@ -213,7 +259,13 @@ func (s *AuthenticationService) StartOIDC(ctx context.Context, provider string) 
 	if err := s.attempts.SaveAttempt(ctx, a); err != nil {
 		return "", err
 	}
-	return p.provider.AuthorizeURL(a.State, a.Nonce, a.Verifier), nil
+	return p.provider.AuthorizeURL(a.State, a.Nonce, a.Verifier, application), nil
+}
+
+// FinishOIDC ends a federated login that returned to the Admin UI: FinishOIDCFor with its
+// application, the one of a callback that names none (ADR-0169).
+func (s *AuthenticationService) FinishOIDC(ctx context.Context, code, state string) (token string, expiresIn time.Duration, err error) {
+	return s.FinishOIDCFor(ctx, code, state, ApplicationAdminUI)
 }
 
 // FinishOIDC ends a federated login: the attempt is taken (once), the code exchanged, the ID
@@ -223,7 +275,11 @@ func (s *AuthenticationService) StartOIDC(ctx context.Context, provider string) 
 // The provider is the attempt's, never one the callback names: a code or an ID token of another
 // provider is exchanged and verified where it was not issued, and refused (the mix-up attack,
 // RFC 9207). A provider no longer configured since the start: refused.
-func (s *AuthenticationService) FinishOIDC(ctx context.Context, code, state string) (token string, expiresIn time.Duration, err error) {
+//
+// The application is the attempt's too: a callback from the other application's page is refused,
+// the attempt taken all the same (fail-closed); the code is exchanged with the attempt's return
+// URL, so the provider itself refuses a code issued to the other (ADR-0169).
+func (s *AuthenticationService) FinishOIDCFor(ctx context.Context, code, state, application string) (token string, expiresIn time.Duration, err error) {
 	if len(s.oidcProviders) == 0 {
 		return "", 0, ErrOIDCOff
 	}
@@ -240,6 +296,13 @@ func (s *AuthenticationService) FinishOIDC(ctx context.Context, code, state stri
 	if !s.clock().Before(a.ExpiresAt) {
 		return "", 0, ErrOIDCRejected
 	}
+	// Taken before this check: a callback from the wrong page burns the attempt.
+	if a.Application == "" {
+		a.Application = ApplicationAdminUI // an attempt kept before ADR-0169
+	}
+	if a.Application != application {
+		return "", 0, fmt.Errorf("%w: the attempt was started for %s, its callback came from %s", ErrOIDCRejected, a.Application, application)
+	}
 	var p *oidcEntry
 	for i := range s.oidcProviders {
 		if s.oidcProviders[i].info.ID == a.Provider {
@@ -249,7 +312,7 @@ func (s *AuthenticationService) FinishOIDC(ctx context.Context, code, state stri
 	if p == nil {
 		return "", 0, ErrOIDCRejected
 	}
-	raw, err := p.provider.Exchange(ctx, code, a.Verifier)
+	raw, err := p.provider.Exchange(ctx, code, a.Verifier, a.Application)
 	if err != nil {
 		return "", 0, fmt.Errorf("%w: %v", ErrOIDCRejected, err)
 	}
@@ -268,8 +331,9 @@ func (s *AuthenticationService) FinishOIDC(ctx context.Context, code, state stri
 	if err != nil {
 		return "", 0, err
 	}
-	// The provider's second factor is its own (ADR-0035): an auth.login, written first (ADR-0064).
-	return s.issue(ctx, u, roles, ActionLogin)
+	// The provider's second factor is its own (ADR-0035): an auth.login, written first (ADR-0064),
+	// which says the application it returned to (ADR-0169).
+	return s.issueWith(ctx, u, roles, ActionLogin, map[string]string{"application": a.Application})
 }
 
 // federatedUser finds the account of id's subject at the provider whose accounts are kept under

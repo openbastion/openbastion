@@ -108,7 +108,9 @@ paths:
         valables 10 minutes et à usage unique. La tentative retient son
         fournisseur : le retour ne s'échange que chez lui. Corps facultatif avec
         un seul fournisseur ; `provider` obligatoire dès qu'il y en a plusieurs.
-        Compte dans le budget de connexion par adresse, comme `/auth/login`.
+        La tentative retient aussi son application (ADR-0169) : l'URL de retour
+        est celle que la configuration déclare pour elle, jamais lue dans la
+        requête. Compte dans le budget de connexion par adresse, comme `/auth/login`.
       security: []
       requestBody:
         required: false
@@ -119,6 +121,10 @@ paths:
               additionalProperties: false
               properties:
                 provider: { type: string, pattern: "^[a-z0-9-]{1,32}$", description: "L'identifiant d'une entrée de `GET /auth/oidc`" }
+                application:
+                  type: string
+                  enum: [admin-ui, user-portal]
+                  description: "L'application où la connexion revient (ADR-0169) ; absente, `admin-ui`"
       responses:
         "200":
           description: L'URL d'autorisation
@@ -129,8 +135,8 @@ paths:
                 required: [authorizationUrl]
                 properties:
                   authorizationUrl: { type: string, format: uri }
-        "400": { description: Plusieurs fournisseurs et aucun nommé, ou un identifiant inconnu }
-        "404": { description: La connexion fédérée n'est pas configurée }
+        "400": { description: Plusieurs fournisseurs et aucun nommé, un identifiant inconnu, ou une application inconnue }
+        "404": { description: La connexion fédérée n'est pas configurée, ou le fournisseur n'est pas offert à cette application (pas d'URL de retour déclarée pour elle ; rien n'est enregistré) }
         "429": { description: Budget de connexion de l'adresse épuisé (`Retry-After`) }
 
   /auth/oidc/callback:
@@ -141,7 +147,10 @@ paths:
         Le client renvoie le `code` et le `state` que le fournisseur a ajoutés à
         l'URL de retour. Le jeton d'identité est vérifié champ par champ ; les
         rôles viennent de la table des groupes déclarée (`OIDC_ROLE_MAP_FILE`),
-        jamais du fournisseur. Le compte s'appelle `oidc:<sub>`.
+        jamais du fournisseur. Le compte s'appelle `oidc:<sub>`. Le code
+        s'échange avec l'URL de retour de l'application de la tentative ; une
+        page de retour d'une autre application est refusée (`401`), et la
+        tentative est consommée (ADR-0169).
       security: []
       requestBody:
         required: true
@@ -153,6 +162,10 @@ paths:
               properties:
                 code: { type: string }
                 state: { type: string }
+                application:
+                  type: string
+                  enum: [admin-ui, user-portal]
+                  description: "L'application dont la page de retour reçoit le code (ADR-0169) ; absente, `admin-ui`"
       responses:
         "200":
           description: Le jeton OpenBastion, comme `/auth/login`
@@ -3014,6 +3027,13 @@ components:
       properties:
         id: { type: string, description: "`[a-z0-9-]{1,32}`, ou vide pour celui des variables `OIDC_*`/`LDAP_*`" }
         label: { type: string, description: "Le libellé déclaré ; vide pour celui des variables" }
+        applications:
+          type: array
+          items: { type: string, enum: [admin-ui, user-portal] }
+          description: >
+            Fournisseur OIDC seulement (ADR-0169) : les applications où il est
+            offert. `user-portal` y figure si une URL de retour du portail est
+            déclarée. Absent : l'Admin UI seulement.
     LoginRequest:
       type: object
       required: [username, password]
