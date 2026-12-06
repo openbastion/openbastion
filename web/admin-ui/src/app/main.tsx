@@ -3,6 +3,9 @@ import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import { Api } from "../shared/api";
 import { readOperatorPreferences } from "../shared/operatorPreferences";
+import "@openbastion/design-tokens/foundation.css";
+import "@openbastion/design-tokens/primitives.css";
+import "./tailwind.css";
 import "@openbastion/design-tokens/styles.css";
 
 // Apply non-sensitive presentation preferences before the first React render to avoid a theme flash.

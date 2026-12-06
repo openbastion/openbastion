@@ -4,7 +4,7 @@ package integration_test
 // The Gateway, the Broker, the screen proxy, the Video Recorder and the Audit Service are the real
 // ones of TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses; the client is
 // pkg/proxycore.SealPaste, the same encryption as the Admin UI's (their known-answer vector is
-// shared: pkg/proxycore/paste_vector_test.go, web/admin-ui/src/features/screen/pasteCrypto.test.ts).
+// shared: pkg/proxycore/paste_vector_test.go, web/admin-ui/src/pages/screen/pasteCrypto.test.ts).
 //
 // The claims: the target receives the password, key by key; the API saw only the factor's proof;
 // a replayed message, a message without a token, and a message for another session type nothing and

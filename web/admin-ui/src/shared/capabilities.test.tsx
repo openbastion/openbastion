@@ -2,9 +2,9 @@ import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { ReactNode } from "react";
 import { App } from "../app/App";
-import { Accounts } from "../features/accounts/Accounts";
-import { Sessions } from "../features/sessions/Sessions";
-import { SessionDetail } from "../features/sessions/SessionDetail";
+import { Accounts } from "../pages/accounts/Accounts";
+import { Sessions } from "../pages/sessions/Sessions";
+import { SessionDetail } from "../pages/sessions/SessionDetail";
 import { Api } from "./api";
 import { CapabilitiesContext, capabilitiesFrom, parseCapabilities } from "./capabilities";
 import { SignedInContext } from "./session";
@@ -27,6 +27,7 @@ const emptyPage = { items: [], page: 1, pageSize: 20, totalItems: 0 };
 function signIn(api: Api) {
   render(<App api={api} location={{ pathname: "/ui/", search: "" } as Location} navigate={vi.fn()} />);
   fireEvent.change(screen.getByLabelText("Utilisateur"), { target: { value: "alice" } });
+  fireEvent.click(screen.getByText("Continuer"));
   fireEvent.change(screen.getByLabelText("Mot de passe"), { target: { value: "pw" } });
   fireEvent.click(screen.getByText("Se connecter"));
 }

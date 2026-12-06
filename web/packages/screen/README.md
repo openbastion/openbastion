@@ -13,4 +13,4 @@ Le client du protocole d'écran de la Gateway ([ADR-0162](../../../docs/adr/0162
 - **Aucun texte propre** : l'application passe `text` (`ScreenText`), avec ses mots et sa langue, et dit ce que signifie chaque code de fin.
 - **Pas de collage de secret** : une application qui l'offre (l'Admin UI, ADR-0133) le rend par `renderPaste`.
 
-Le paquet est consommé en source, comme `@openbastion/ui` : ses tests tournent dans les applications qui l'utilisent (`web/admin-ui/src/features/screen/screen.test.tsx`).
+Le paquet est consommé en source, comme `@openbastion/ui` : ses tests tournent dans les applications qui l'utilisent (`web/admin-ui/src/pages/screen/screen.test.tsx`).

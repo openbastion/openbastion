@@ -1,0 +1,313 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { Api } from "../../shared/api";
+import { App } from "../../app/App";
+import { validScreenAttach } from "./sessions";
+
+// UP-05 (ADR-0162): the screen of an RDP or VNC session, opened from "Mes sessions". One click is
+// one POST /sessions/{id}/connect, the only call that lets the browser keep a cookie (the
+// HttpOnly attach the Gateway sets); the answer must be this session's own attach, or nothing
+// opens; the screen is the shared @openbastion/screen, in the portal's words; an ended screen is
+// reopened by a click, never on its own; the secret paste is not offered here.
+
+type Answer = { status?: number; body?: unknown };
+type Call = { method: string; path: string; credentials?: RequestCredentials; body?: unknown };
+
+function fakeApi(routes: Record<string, Answer | Answer[]>) {
+  const calls: Call[] = [];
+  const api = new Api(async (input, init) => {
+    const method = init?.method ?? "GET";
+    calls.push({ method, path: input, credentials: init?.credentials, body: init?.body });
+    const entry = routes[`${method} ${input}`] ?? routes[`${method} ${input.split("?")[0]}`];
+    const r = Array.isArray(entry) ? entry.shift() : entry;
+    if (!r) return new Response("not found", { status: 404 });
+    return new Response(r.body === undefined ? "" : JSON.stringify(r.body), { status: r.status ?? 200 });
+  });
+  return { api, calls };
+}
+
+// The sockets the page opens, in order: a WebSocket that connects nowhere.
+class FakeSocket {
+  static opened: FakeSocket[] = [];
+  sent: unknown[] = [];
+  readyState = 1;
+  closed = false;
+  binaryType = "blob";
+  onopen: ((e: Event) => void) | null = null;
+  onmessage: ((e: MessageEvent) => void) | null = null;
+  onclose: ((e: CloseEvent) => void) | null = null;
+  onerror: ((e: Event) => void) | null = null;
+  constructor(public url: string, public protocol: string) {
+    FakeSocket.opened.push(this);
+  }
+  send(data: unknown) {
+    this.sent.push(data);
+  }
+  close() {
+    this.closed = true;
+    this.readyState = 3;
+  }
+  receive(data: ArrayBuffer) {
+    act(() => this.onmessage?.({ data } as MessageEvent));
+  }
+}
+
+beforeEach(() => {
+  FakeSocket.opened = [];
+  vi.stubGlobal("WebSocket", FakeSocket);
+});
+afterEach(() => vi.unstubAllGlobals());
+
+function header(type: number, sequence: bigint, payload: ArrayLike<number>): ArrayBuffer {
+  const out = new Uint8Array(32 + payload.length);
+  const view = new DataView(out.buffer);
+  out[0] = 1;
+  out[1] = type;
+  view.setBigUint64(4, sequence);
+  view.setBigInt64(12, 1_000_000_000n);
+  view.setUint32(28, payload.length);
+  out.set(payload, 32);
+  return out.buffer;
+}
+// A HELLO for session id; with a key, it offers the paste of a secret (ADR-0133).
+function hello(id: string, protocol: "rdp" | "vnc", withKey = false): ArrayBuffer {
+  const bytes = [...new TextEncoder().encode(id)];
+  const p = new Uint8Array(14 + bytes.length + (withKey ? 65 : 0));
+  const v = new DataView(p.buffer);
+  p[0] = protocol === "rdp" ? 1 : 2;
+  p[1] = withKey ? 0x10 : 0;
+  v.setBigUint64(2, 1893456000n);
+  v.setUint32(10, bytes.length);
+  p.set(bytes, 14);
+  if (withKey) {
+    const key = new Uint8Array(65).fill(7);
+    key[0] = 0x04;
+    p.set(key, 14 + bytes.length);
+  }
+  return header(2, 0n, p);
+}
+function end(code: string): ArrayBuffer {
+  const bytes = [...new TextEncoder().encode(code)];
+  const p = new Uint8Array(4 + bytes.length);
+  new DataView(p.buffer).setUint16(2, bytes.length);
+  p.set(bytes, 4);
+  return header(3, 2n, p);
+}
+
+const enc = (o: unknown) => btoa(JSON.stringify(o)).replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_");
+const me = "u_alice";
+const token = `${enc({ alg: "HS256" })}.${enc({ sub: me, username: "alice", roles: ["dba"], exp: 9999999999 })}.sig`;
+const inAnHour = new Date(Date.now() + 3_600_000).toISOString().replace(/\.\d+Z$/, "Z");
+const soon = new Date(Date.now() + 30_000).toISOString();
+
+const session = (id: string, over: Record<string, unknown> = {}) => ({
+  id, status: "active", protocol: "rdp", requestedBy: me, privilegedAccountId: "acc_win",
+  justification: `ticket ${id}`, breakGlass: false, expiresAt: inAnHour, ...over,
+});
+const attach = (id: string, protocol = "rdp") => ({ protocol, attach: `/sessions/${id}/screen`, expiresAt: soon });
+
+async function openSessions(sessions: unknown[], routes: Record<string, Answer | Answer[]> = {}) {
+  const fake = fakeApi({
+    "POST /auth/login": { body: { accessToken: token } },
+    "GET /me/accounts": { body: { accounts: [{ id: "acc_win", name: "Serveur Windows", protocol: "rdp", approvalRequired: false }], truncated: false } },
+    "GET /me/sessions": { body: { sessions, next: "" } },
+    ...routes,
+  });
+  render(<App api={fake.api} />);
+  fireEvent.change(screen.getByLabelText("Identifiant"), { target: { value: "alice" } });
+  fireEvent.click(screen.getByRole("button", { name: "Continuer" }));
+  fireEvent.change(screen.getByLabelText("Mot de passe"), { target: { value: "pw" } });
+  fireEvent.click(screen.getByRole("button", { name: "Se connecter" }));
+  await screen.findByText(/1 compte utilisable/);
+  fireEvent.click(within(screen.getByRole("navigation", { name: "Rubriques" })).getByText("Sessions"));
+  await screen.findByRole("heading", { name: "Mes sessions" });
+  await waitFor(() => expect(screen.queryAllByRole("row").length).toBeGreaterThan(1));
+  return fake;
+}
+
+// The socket opens in an effect, after the commit that shows "Connexion à la cible…": wait for it.
+async function socketOpened(count = 1): Promise<FakeSocket> {
+  await waitFor(() => expect(FakeSocket.opened).toHaveLength(count));
+  return FakeSocket.opened[count - 1];
+}
+
+const connects = (calls: Call[]) => calls.filter((c) => c.method === "POST" && c.path.endsWith("/connect"));
+const openButton = (name = "Serveur Windows") => screen.queryByRole("button", { name: `Ouvrir l'écran de la session sur ${name}` });
+
+describe("User Portal — UP-05, the screen of a session (ADR-0162)", () => {
+  it("offers the screen for an active RDP or VNC session only", async () => {
+    await openSessions([
+      session("s1"),
+      session("s2", { protocol: "vnc", privilegedAccountId: "acc_vnc" }),
+      session("s3", { protocol: "ssh", privilegedAccountId: "acc_ssh" }),
+      session("s4", { status: "terminated" }),
+    ]);
+    const [rdp, vnc, ssh, ended] = screen.queryAllByRole("row").slice(1);
+    expect(within(rdp).getByRole("button", { name: /Ouvrir l'écran/ })).toBeTruthy();
+    expect(within(vnc).getByRole("button", { name: "Ouvrir l'écran de la session sur acc_vnc" })).toBeTruthy();
+    expect(within(ssh).queryByRole("button", { name: /Ouvrir l'écran/ })).toBeNull();
+    expect(within(ssh).getByRole("button", { name: /Se connecter/ })).toBeTruthy();
+    expect(within(rdp).queryByRole("button", { name: /Se connecter/ })).toBeNull();
+    expect(within(ended).queryByRole("button")).toBeNull();
+  });
+
+  it("offers nothing for a protocol that is neither SSH nor a screen", async () => {
+    await openSessions([session("s1", { protocol: "postgresql" })]);
+    const [row] = screen.queryAllByRole("row").slice(1);
+    expect(within(row).queryByRole("button", { name: /Ouvrir l'écran|Se connecter/ })).toBeNull();
+    expect(within(row).getByRole("button", { name: /Terminer/ })).toBeTruthy();
+  });
+
+  it("takes an SSH ticket away when a screen opens", async () => {
+    await openSessions([session("s1"), session("s2", { protocol: "ssh", privilegedAccountId: "acc_ssh" })], {
+      "POST /sessions/s2/connect": { body: { protocol: "ssh", proxyEndpoint: "localhost:2222", ticket: "one-time", expiresAt: inAnHour } },
+      "POST /sessions/s1/connect": { body: attach("s1") },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Se connecter à la session sur acc_ssh" }));
+    await screen.findByRole("region", { name: "Connexion SSH" });
+    fireEvent.click(openButton()!);
+    await socketOpened();
+    expect(screen.queryByRole("region", { name: "Connexion SSH" })).toBeNull();
+    expect(screen.queryByText("one-time")).toBeNull();
+  });
+
+  it("opens the screen on this session's own attach: one request, the only one that keeps a cookie", async () => {
+    const { calls } = await openSessions([session("s1")], { "POST /sessions/s1/connect": { body: attach("s1") } });
+    fireEvent.click(openButton()!);
+    await screen.findByRole("heading", { name: "Écran de la session sur Serveur Windows" });
+    await socketOpened();
+    expect(connects(calls)).toEqual([{ method: "POST", path: "/sessions/s1/connect", credentials: "same-origin", body: undefined }]);
+    // Every other call leaves cookies out (ADR-0075 § 6).
+    expect(calls.filter((c) => !c.path.endsWith("/connect")).every((c) => c.credentials === "omit")).toBe(true);
+    expect(FakeSocket.opened).toHaveLength(1);
+    expect(FakeSocket.opened[0].url).toBe(`ws://${window.location.host}/sessions/s1/screen`);
+    expect(FakeSocket.opened[0].protocol).toBe("openbastion.screen.v1");
+    // In the portal's words.
+    expect(screen.getByText("Connexion à la cible…")).toBeTruthy();
+    FakeSocket.opened[0].receive(hello("s1", "rdp"));
+    expect(screen.getByText("Connecté. En attente de la première image enregistrée…")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Ctrl+Alt+Suppr" })).toBeTruthy();
+  });
+
+  it("says why the screen ended, and reopens it only on a click", async () => {
+    const { calls } = await openSessions([session("s1")], {
+      "POST /sessions/s1/connect": [{ body: attach("s1") }, { body: attach("s1") }],
+    });
+    fireEvent.click(openButton()!);
+    await socketOpened();
+    FakeSocket.opened[0].receive(hello("s1", "rdp"));
+    FakeSocket.opened[0].receive(end("pin_mismatch"));
+    expect(screen.getByText(/n'a pas présenté le certificat attendu : aucun secret n'a été envoyé/)).toBeTruthy();
+    expect(FakeSocket.opened[0].closed).toBe(true);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(connects(calls)).toHaveLength(1);
+    expect(FakeSocket.opened).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Rouvrir l'écran" }));
+    await waitFor(() => expect(FakeSocket.opened).toHaveLength(2));
+    expect(connects(calls)).toHaveLength(2);
+    expect(screen.getByText("Connexion à la cible…")).toBeTruthy();
+  });
+
+  it("says an unknown end in its own words, never the proxy's text", async () => {
+    await openSessions([session("s1")], { "POST /sessions/s1/connect": { body: attach("s1") } });
+    fireEvent.click(openButton()!);
+    await socketOpened();
+    FakeSocket.opened[0].receive(hello("s1", "rdp"));
+    FakeSocket.opened[0].receive(end("<b>stack trace</b>"));
+    expect(screen.getByText("La session s'est arrêtée.")).toBeTruthy();
+    expect(screen.queryByText(/stack trace/)).toBeNull();
+  });
+
+  it("opens nothing on an attach that is not this session's", async () => {
+    for (const body of [
+      attach("s2"),
+      { ...attach("s1"), attach: "https://evil.test/sessions/s1/screen" },
+      { ...attach("s1"), attach: "/sessions/s1/screen?ticket=x" },
+      { ...attach("s1"), protocol: "vnc" },
+      { ...attach("s1"), ticket: "leaked" },
+      { protocol: "ssh", proxyEndpoint: "bastion:2222", ticket: "t", expiresAt: soon },
+    ]) {
+      FakeSocket.opened = [];
+      const { calls } = await openSessions([session("s1")], { "POST /sessions/s1/connect": { body } });
+      fireEvent.click(openButton()!);
+      expect(await screen.findByText("Le serveur a répondu sans rattachement d'écran lisible : aucun écran n'est ouvert.")).toBeTruthy();
+      expect(connects(calls)).toHaveLength(1);
+      expect(FakeSocket.opened).toHaveLength(0);
+      expect(screen.queryByRole("heading", { name: /Écran de la session/ })).toBeNull();
+      document.body.innerHTML = "";
+    }
+  });
+
+  it("says a refusal in the portal's words and opens nothing", async () => {
+    await openSessions([session("s1")], { "POST /sessions/s1/connect": { status: 409, body: { message: "internal detail" } } });
+    fireEvent.click(openButton()!);
+    expect(await screen.findByText(/Cette session ne peut pas être connectée dans son état/)).toBeTruthy();
+    expect(screen.queryByText(/internal detail/)).toBeNull();
+    expect(FakeSocket.opened).toHaveLength(0);
+  });
+
+  it("sends one request for a double click", async () => {
+    const { calls } = await openSessions([session("s1")], { "POST /sessions/s1/connect": [{ body: attach("s1") }, { body: attach("s1") }] });
+    const b = openButton()!;
+    act(() => { b.click(); b.click(); });
+    await socketOpened();
+    expect(connects(calls)).toHaveLength(1);
+    expect(FakeSocket.opened).toHaveLength(1);
+  });
+
+  it("does not offer the paste of a secret, even when the proxy offers its key", async () => {
+    await openSessions([session("s1")], { "POST /sessions/s1/connect": { body: attach("s1") } });
+    fireEvent.click(openButton()!);
+    await socketOpened();
+    FakeSocket.opened[0].receive(hello("s1", "rdp", true));
+    expect(screen.getByText("Connecté. En attente de la première image enregistrée…")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /mot de passe/i })).toBeNull();
+  });
+
+  it("closes the screen when its session is terminated", async () => {
+    await openSessions([session("s1")], {
+      "POST /sessions/s1/connect": { body: attach("s1") },
+      "DELETE /sessions/s1": { body: session("s1", { status: "terminated" }) },
+    });
+    fireEvent.click(openButton()!);
+    await socketOpened();
+    fireEvent.click(screen.getByRole("button", { name: "Terminer la session sur Serveur Windows" }));
+    fireEvent.click(screen.getByRole("button", { name: "Terminer la session" }));
+    await screen.findByText("La session s1 est terminée.");
+    expect(screen.queryByRole("heading", { name: /Écran de la session/ })).toBeNull();
+    expect(FakeSocket.opened[0].closed).toBe(true);
+  });
+
+  it("closes the screen on request", async () => {
+    await openSessions([session("s1")], { "POST /sessions/s1/connect": { body: attach("s1") } });
+    fireEvent.click(openButton()!);
+    await socketOpened();
+    fireEvent.click(screen.getByRole("button", { name: "Fermer l'écran" }));
+    expect(screen.queryByRole("heading", { name: /Écran de la session/ })).toBeNull();
+    expect(FakeSocket.opened[0].closed).toBe(true);
+  });
+});
+
+describe("validScreenAttach", () => {
+  const s = { id: "s 1", protocol: "vnc" };
+  const ok = { protocol: "vnc", attach: "/sessions/s%201/screen", expiresAt: soon };
+  it("reads this session's attach, its identifier escaped once", () => {
+    expect(validScreenAttach(ok, s)).toEqual(ok);
+  });
+  it("refuses anything else", () => {
+    for (const bad of [
+      null, [], "x",
+      { ...ok, attach: "/sessions/s 1/screen/../../auth" },
+      { ...ok, attach: "/sessions/s%25201/screen" },
+      { ...ok, attach: "//evil.test/sessions/s%201/screen" },
+      { ...ok, attach: "/sessions/s%201/screen#x" },
+      { ...ok, attach: "/sessions/%E0%A4%A/screen" },
+      { ...ok, protocol: "rdp" },
+      { ...ok, expiresAt: "tomorrow" },
+      { ...ok, attach: 1 },
+      { protocol: ok.protocol, attach: ok.attach },
+    ]) {
+      expect(validScreenAttach(bad, s), JSON.stringify(bad)).toBeNull();
+    }
+  });
+});

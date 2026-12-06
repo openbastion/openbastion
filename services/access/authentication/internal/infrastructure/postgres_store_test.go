@@ -289,8 +289,24 @@ func TestPostgresStore_AnAccountIsBoundToItsProvider(t *testing.T) {
 	if err := store.SaveAttempt(ctx, domain.LoginAttempt{State: state, Verifier: "v", Nonce: "n", Provider: "corp", ExpiresAt: time.Now().Add(time.Minute)}); err != nil {
 		t.Fatal(err)
 	}
-	if a, err := store.TakeAttempt(ctx, state); err != nil || a.Provider != "corp" {
-		t.Fatalf("the attempt read back %+v %v", a, err)
+	if a, err := store.TakeAttempt(ctx, state); err != nil || a.Provider != "corp" || a.Application != "admin-ui" {
+		t.Fatalf("the attempt read back %+v %v — an attempt without application is the Admin UI's (ADR-0169)", a, err)
+	}
+	// ADR-0169: the application of the attempt survives the store; a row written before the
+	// column (no application named) reads back as the Admin UI's, by the column's default.
+	state = uniqueID("state")
+	if err := store.SaveAttempt(ctx, domain.LoginAttempt{State: state, Verifier: "v", Nonce: "n", Provider: "corp", Application: "user-portal", ExpiresAt: time.Now().Add(time.Minute)}); err != nil {
+		t.Fatal(err)
+	}
+	if a, err := store.TakeAttempt(ctx, state); err != nil || a.Application != "user-portal" {
+		t.Fatalf("the portal's attempt read back %+v %v", a, err)
+	}
+	state = uniqueID("state")
+	if _, err := db.ExecContext(ctx, `INSERT INTO oidc_login_attempts (state, verifier, nonce, provider, expires_at) VALUES ($1, 'v', 'n', 'corp', now() + interval '1 minute')`, state); err != nil {
+		t.Fatal(err)
+	}
+	if a, err := store.TakeAttempt(ctx, state); err != nil || a.Application != "admin-ui" {
+		t.Fatalf("an attempt kept before the column read back %+v %v", a, err)
 	}
 	var old int
 	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM pg_indexes WHERE indexname = 'users_external_subject_idx'`).Scan(&old); err != nil || old != 0 {

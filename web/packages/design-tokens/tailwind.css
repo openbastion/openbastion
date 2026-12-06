@@ -1,0 +1,158 @@
+/*
+ * The Tailwind theme of OpenBastion (ADR-0166): every utility's value is a design token of
+ * styles.css, never one of Tailwind's. `--*: initial` empties Tailwind's own theme first, so a
+ * class outside this vocabulary — bg-red-500, p-11, text-base — produces nothing at all.
+ * `inline`: a utility reads the --ob-* variable itself, so the dark theme ([data-theme="dark"])
+ * and every later change of a token reach it with no rebuild.
+ *
+ * Breakpoints are the one exception to var(): a media query cannot read a variable. Their values
+ * are those of --ob-breakpoint-*, and scripts/check-tailwind-theme.mjs refuses any difference.
+ *
+ * An application imports, after styles.css:
+ *   @import "tailwindcss/utilities.css";
+ *   @import "@openbastion/design-tokens/tailwind.css";
+ * and neither Tailwind's theme.css nor its preflight: styles.css stays the base of the page.
+ */
+@theme inline {
+  --*: initial;
+
+  --breakpoint-sm: 36rem;
+  --breakpoint-md: 48rem;
+  --breakpoint-lg: 64rem;
+  --breakpoint-xl: 80rem;
+
+  /* Colours: roles, never palette steps. */
+  --color-canvas: var(--ob-color-bg-canvas);
+  --color-surface: var(--ob-color-bg-surface);
+  --color-surface-muted: var(--ob-color-bg-surface-muted);
+  --color-surface-raised: var(--ob-color-bg-surface-raised);
+  --color-surface-subtle: var(--ob-color-bg-surface-subtle);
+  --color-fg: var(--ob-color-text-primary);
+  --color-fg-secondary: var(--ob-color-text-secondary);
+  --color-fg-tertiary: var(--ob-color-text-tertiary);
+  --color-fg-label: var(--ob-color-text-label);
+  --color-on-accent: var(--ob-color-text-on-accent);
+  --color-accent: var(--ob-color-accent);
+  --color-accent-strong: var(--ob-color-accent-strong);
+  --color-accent-subtle: var(--ob-color-accent-subtle);
+  --color-accent-ink: var(--ob-color-accent-ink);
+  --color-edge: var(--ob-color-border-subtle);
+  --color-edge-control: var(--ob-color-border-control);
+  --color-edge-accent: var(--ob-color-border-accent-subtle);
+  --color-edge-success: var(--ob-color-border-success-subtle);
+  --color-focus: var(--ob-color-focus);
+  --color-overlay: var(--ob-color-overlay);
+  --color-action-danger: var(--ob-color-action-danger);
+  --color-danger: var(--ob-color-status-danger);
+  --color-danger-strong: var(--ob-color-status-danger-strong);
+  --color-danger-subtle: var(--ob-color-status-danger-subtle);
+  --color-info: var(--ob-color-status-info);
+  --color-info-subtle: var(--ob-color-status-info-subtle);
+  --color-success: var(--ob-color-status-success);
+  --color-success-subtle: var(--ob-color-status-success-subtle);
+  --color-warning: var(--ob-color-status-warning);
+  --color-warning-subtle: var(--ob-color-status-warning-subtle);
+  --color-login-canvas: var(--ob-color-login-canvas);
+  --color-login-surface: var(--ob-color-login-surface);
+  --color-login-text: var(--ob-color-login-text);
+  --color-login-muted: var(--ob-color-login-muted);
+  --color-login-border: var(--ob-color-login-border);
+  --color-login-accent: var(--ob-color-login-accent);
+  --color-login-primary: var(--ob-color-login-primary);
+  --color-login-primary-strong: var(--ob-color-login-primary-strong);
+  --color-login-header: var(--ob-color-login-header);
+  --color-login-card-border: var(--ob-color-login-card-border);
+  --color-login-panel-accent: var(--ob-color-login-panel-accent);
+  --color-login-panel-raised: var(--ob-color-login-panel-raised);
+  --color-login-panel-body: var(--ob-color-login-panel-body);
+  --color-login-panel-footer: var(--ob-color-login-panel-footer);
+  --color-login-panel-mark-accent: var(--ob-color-login-panel-mark-accent);
+  --color-login-assurance: var(--ob-color-login-assurance);
+  --color-login-assurance-text: var(--ob-color-login-assurance-text);
+  --color-login-panel: var(--ob-color-login-panel);
+  --color-login-panel-text: var(--ob-color-login-panel-text);
+  --color-login-panel-muted: var(--ob-color-login-panel-muted);
+
+  /* Spacing: the --ob-space scale, then the second-factor layout (ADR-0062, ADR-0065). */
+  --spacing-0: 0px;
+  --spacing-px: 1px;
+  --spacing-1: var(--ob-space-1);
+  --spacing-2: var(--ob-space-2);
+  --spacing-3: var(--ob-space-3);
+  --spacing-4: var(--ob-space-4);
+  --spacing-5: var(--ob-space-5);
+  --spacing-6: var(--ob-space-6);
+  --spacing-7: var(--ob-space-7);
+  --spacing-8: var(--ob-space-8);
+  --spacing-9: var(--ob-space-9);
+  --spacing-10: var(--ob-space-10);
+  --spacing-12: var(--ob-space-12);
+  --spacing-mfa-content-width: var(--ob-mfa-content-width);
+  --spacing-mfa-back-height: var(--ob-mfa-back-height);
+  --spacing-mfa-back-gap: var(--ob-mfa-back-gap);
+  --spacing-mfa-icon-size: var(--ob-mfa-icon-size);
+  --spacing-mfa-icon-heading-gap: var(--ob-mfa-icon-heading-gap);
+  --spacing-mfa-heading-description-gap: var(--ob-mfa-heading-description-gap);
+  --spacing-mfa-heading-account-gap: var(--ob-mfa-heading-account-gap);
+  --spacing-mfa-account-height: var(--ob-mfa-account-height);
+  --spacing-mfa-account-code-gap: var(--ob-mfa-account-code-gap);
+  --spacing-mfa-code-label-gap: var(--ob-mfa-code-label-gap);
+  --spacing-mfa-otp-cell-height: var(--ob-mfa-otp-cell-height);
+  --spacing-mfa-otp-gap: var(--ob-mfa-otp-gap);
+  --spacing-mfa-code-hint-top: var(--ob-mfa-code-hint-top);
+  --spacing-mfa-code-hint-bottom: var(--ob-mfa-code-hint-bottom);
+  --spacing-mfa-submit-height: var(--ob-mfa-submit-height);
+  --spacing-mfa-help-margin-top: var(--ob-mfa-help-margin-top);
+  --spacing-mfa-help-padding: var(--ob-mfa-help-padding);
+
+  /* Typography. */
+  --font-sans: var(--ob-font-family-sans);
+  --font-mono: var(--ob-font-family-mono);
+  --text-xs: var(--ob-font-size-xs);
+  --text-sm: var(--ob-font-size-sm);
+  --text-md: var(--ob-font-size-md);
+  --text-lg: var(--ob-font-size-lg);
+  --text-xl: var(--ob-font-size-xl);
+  --text-2xl: var(--ob-font-size-2xl);
+  --text-3xl: var(--ob-font-size-3xl);
+  --text-mfa-heading: var(--ob-mfa-heading-size);
+  --font-weight-normal: var(--ob-font-weight-normal);
+  --font-weight-medium: var(--ob-font-weight-medium);
+  --font-weight-semibold: var(--ob-font-weight-semibold);
+  --font-weight-bold: var(--ob-font-weight-bold);
+  --leading-tight: var(--ob-line-height-tight);
+  --leading-normal: var(--ob-line-height-normal);
+  --leading-relaxed: var(--ob-line-height-relaxed);
+
+  /* Radii, shadows, motion. */
+  --radius-xs: var(--ob-radius-xs);
+  --radius-sm: var(--ob-radius-sm);
+  --radius-md: var(--ob-radius-md);
+  --radius-lg: var(--ob-radius-lg);
+  --radius-xl: var(--ob-radius-xl);
+  --radius-pill: var(--ob-radius-pill);
+  --radius-login-control: var(--ob-login-control-radius);
+  --radius-mfa-help: var(--ob-mfa-help-radius);
+  --shadow-sm: var(--ob-shadow-sm);
+  --shadow-md: var(--ob-shadow-md);
+  --shadow-overlay: var(--ob-shadow-overlay);
+  --ease-standard: var(--ob-motion-ease-standard);
+  --animate-shake: var(--ob-motion-shake);
+}
+
+/* `font: inherit` without the shorthand (ADR-0166). Tailwind writes an arbitrary `[font:inherit]`
+   after `text-*`, `font-*` and `leading-*`, so the shorthand would reset the size and weight a
+   primitive sets next to it. This utility inherits every font longhand except size, weight and
+   line height, which a primitive inherits with `text-[length:inherit]`, `font-[weight:inherit]`
+   and `leading-[inherit]` — classes tailwind-merge arbitrates against a caller's. */
+@utility inherit-font {
+  font-style: inherit;
+  font-variant: inherit;
+  font-stretch: inherit;
+  font-family: inherit;
+  font-optical-sizing: inherit;
+  font-size-adjust: inherit;
+  font-kerning: inherit;
+  font-feature-settings: inherit;
+  font-variation-settings: inherit;
+}

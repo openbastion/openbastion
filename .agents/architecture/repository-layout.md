@@ -35,6 +35,7 @@ cli/openbastion-cli/             outil d'exploitation sous l'identité admin-cli
 web/admin-ui/                    Admin UI React + TypeScript + Vite, servie par la Gateway sous /ui/ (ADMIN_UI_DIR) ; API publique seulement ; jeton en mémoire — ADR-0036
 web/user-portal/                 User Portal (self-service), servi par la Gateway sous /portal/ (USER_PORTAL_DIR), même politique que /ui/ ; n'importe rien de l'Admin UI — ADR-0075
 web/packages/screen/             client du protocole d'écran (@openbastion/screen) partagé par les deux applications ; sans route, jeton, stockage ni texte propre ; ses tests vivent dans l'Admin UI — ADR-0162
+web/packages/auth-ui/            connexion partagée (@openbastion/auth-ui) : AuthShell (la page commune, accent par data-portal, ADR-0168), AuthFlow, SecondFactor, EnrollWizard et les cérémonies WebAuthn ; sans client HTTP, jeton, stockage ni texte propre ; ses tests vivent dans les applications — ADR-0165
 deploy/docker-compose/           Dockerfile (une image, tous les binaires, distroless non root), docker-compose.yml (mTLS, bases isolées, 2 ports sur 127.0.0.1 ; Video Recorder/SeaweedFS sous profil `recording`), init.sh, pki.sh, postgres-init.sh — ADR-0033/0070
 test/integration/                scénarios sur processus réels (binaires compilés, ports 18xxx) ; compose_test.go sous COMPOSE_TEST=1 ; cmd/demo-ssh-target (cible SSH de démonstration)
 docs/                            plan et table « ancien nom → nouveau fichier » : docs/README.md

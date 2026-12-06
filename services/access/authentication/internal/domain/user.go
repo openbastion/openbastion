@@ -62,11 +62,14 @@ type UserRepository interface {
 
 // LoginAttempt is a federated login under way (ADR-0035): what the callback must match.
 type LoginAttempt struct {
-	State     string
-	Verifier  string // PKCE code verifier
-	Nonce     string
-	Provider  string // the provider it was started at, the only one its code is exchanged with (ADR-0076)
-	ExpiresAt time.Time
+	State    string
+	Verifier string // PKCE code verifier
+	Nonce    string
+	Provider string // the provider it was started at, the only one its code is exchanged with (ADR-0076)
+	// Application it was started for, whose return URL the exchange repeats, and whose page alone
+	// may end it (ADR-0169). Empty in an attempt kept before: the Admin UI's.
+	Application string
+	ExpiresAt   time.Time
 }
 
 // LoginAttemptRepository keeps login attempts until their callback, once.
