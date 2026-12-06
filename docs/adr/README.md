@@ -253,9 +253,10 @@ Admin UI, portail utilisateur, système de conception, notifications vers les me
 | 4 | [ADR-0161](0161-le-self-service-d-un-operateur-repose-sur-deux-lectures-ses-comptes-utilisables-et-ses-sessions.md) | Le self-service d'un opérateur repose sur deux lectures : ses comptes utilisables et ses propres sessions | Accepté |
 | 5 | [ADR-0162](0162-le-visualiseur-d-ecran-est-un-paquet-partage-entre-l-admin-ui-et-le-user-portal.md) | Le visualiseur d'écran est un paquet partagé entre l'Admin UI et le User Portal | Accepté |
 | 6 | [ADR-0163](0163-l-activite-et-le-profil-d-un-utilisateur-sont-deux-lectures-de-ses-propres-donnees.md) | L'activité et le profil d'un utilisateur sont deux lectures de ses propres données | Accepté |
-| 7 | [ADR-0137](0137-navigation-adressable-de-l-admin-ui-avec-react-router.md) | La navigation de l'Admin UI devient adressable, avec `react-router`, une déclaration unique et des refus explicites | Accepté, mise en œuvre en cours |
-| 8 | [ADR-0098](0098-le-client-desktop-est-natif-go-et-construit-avec-fyne.md) | Le client Desktop OpenBastion est une application native Go construite avec Fyne | Proposé |
-| 9 | [ADR-0074](0074-slack-et-teams-recoivent-les-notifications-dans-leur-format-sans-nouveau-service.md) | Slack et Teams reçoivent les notifications dans leur format, sans nouveau service | Accepté |
+| 7 | [ADR-0170](0170-les-transferts-de-fichiers-du-portail-passent-par-sftp-a-travers-le-proxy-ssh.md) | Les transferts de fichiers du portail passent par SFTP à travers le proxy SSH, sans nouveau chemin de données | Proposé |
+| 8 | [ADR-0137](0137-navigation-adressable-de-l-admin-ui-avec-react-router.md) | La navigation de l'Admin UI devient adressable, avec `react-router`, une déclaration unique et des refus explicites | Accepté, mise en œuvre en cours |
+| 9 | [ADR-0098](0098-le-client-desktop-est-natif-go-et-construit-avec-fyne.md) | Le client Desktop OpenBastion est une application native Go construite avec Fyne | Proposé |
+| 10 | [ADR-0074](0074-slack-et-teams-recoivent-les-notifications-dans-leur-format-sans-nouveau-service.md) | Slack et Teams reçoivent les notifications dans leur format, sans nouveau service | Accepté |
 
 ### 15. Déploiement, CI et chaîne d'approvisionnement
 
@@ -502,3 +503,4 @@ Dans l'ordre des numéros, c'est-à-dire l'ordre où les décisions ont été pr
 | [ADR-0161](0161-le-self-service-d-un-operateur-repose-sur-deux-lectures-ses-comptes-utilisables-et-ses-sessions.md) | Le self-service d'un opérateur repose sur deux lectures : ses comptes utilisables et ses propres sessions | Accepté | Interfaces et notifications |
 | [ADR-0162](0162-le-visualiseur-d-ecran-est-un-paquet-partage-entre-l-admin-ui-et-le-user-portal.md) | Le visualiseur d'écran est un paquet partagé entre l'Admin UI et le User Portal | Accepté | Interfaces et notifications |
 | [ADR-0163](0163-l-activite-et-le-profil-d-un-utilisateur-sont-deux-lectures-de-ses-propres-donnees.md) | L'activité et le profil d'un utilisateur sont deux lectures de ses propres données | Accepté | Interfaces et notifications |
+| [ADR-0170](0170-les-transferts-de-fichiers-du-portail-passent-par-sftp-a-travers-le-proxy-ssh.md) | Les transferts de fichiers du portail passent par SFTP à travers le proxy SSH, sans nouveau chemin de données | Proposé | Interfaces et notifications |
