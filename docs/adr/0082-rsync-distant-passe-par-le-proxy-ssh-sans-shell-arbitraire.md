@@ -112,10 +112,17 @@ Les noms des événements d'audit et leurs champs exacts seront fixés dans les 
     - quatre refus (`--rsync-path`, `-s`, `--log-file` passé par `--remote-option`, `..`), sans aucune trace sur la cible ;
     - la relecture par l'auditeur.
   - Contre-épreuve : sans l'acceptation dans `ssh_server.go`, l'envoi échoue (statut 255).
-- **Écarts au plan de validation** (§ « Plan de validation »), à combler :
-  - pas de test de reprise après interruption ;
-  - pas de test de très gros fichier, ni de limites de débit propres au proxy (`--bwlimit` reste celui du client) ;
-  - pas de test de révocation au milieu d'un transfert rsync : le mécanisme est celui des autres sessions, déjà testé.
+- **Révocation et reprise** (6 décembre 2026, deuxième lot), sur les deux cibles OpenSSH réelles :
+  - un envoi de 24 Mio aléatoires, ralenti à 1 Mo/s, est coupé par la terminaison de la session (`DELETE /sessions/{id}`) ;
+  - le client échoue 6 à 13 ms après (statut 255) ;
+  - la cible garde ce que `--partial` a reçu (environ 3 Mio) ;
+  - la session terminée ne donne plus de ticket ;
+  - une nouvelle session reprend : 22,0 Mo envoyés au lieu de 25,2, et le SHA-256 du fichier sur la cible est le bon.
+- **Défaut trouvé et corrigé** : coupé, un transfert n'avait que sa ligne de début. Sa fin était écrite sur le contexte de la session, déjà annulé.
+  - Elle est maintenant écrite sur un contexte à elle, borné à 2 s : `rsync upload to "…" cut by the end of the session, after <durée>, stream <n> bytes client to target, <m> bytes target to client`. Il n'y a pas de statut de sortie, puisque le rsync de la cible a été arrêté et non terminé.
+  - Le vrai Command Recorder accepte cette ligne après la terminaison. L'auditeur lit environ 3 Mo partis avant la coupure.
+  - Test rouge d'abord, au niveau du codec : `TestRsync_ACutTransfer_ItsEndIsStillRecorded_SaidCut`, avec un enregistreur qui refuse un contexte annulé, comme le vrai.
+- **Écarts au plan de validation** qui restent : pas de test de très gros fichier (plusieurs Gio), ni de limite de débit propre au proxy (`--bwlimit` reste celui du client).
 - **Limites, comme le prévoit le § 7** : aucun nom de fichier, aucune taille ni empreinte par fichier ; les compteurs sont ceux du flux encodé. Les chemins non ASCII sont refusés, comme pour `scp` (renversable). rsync est accepté pour toute session SSH : aucune politique par compte, comme SFTP et SCP.
 
 ## Alternatives envisagées

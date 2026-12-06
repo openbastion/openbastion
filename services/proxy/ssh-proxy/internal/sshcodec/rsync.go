@@ -283,6 +283,19 @@ func rsyncEnd(c RsyncCommand, exit int, took time.Duration, up, down int64) stri
 		way, q(c.Path), exit, took.Round(time.Millisecond), up, down)
 }
 
+// rsyncCutRecordTimeout bounds the recording of a cut transfer's end: the session is over, and
+// its end must not wait on a recorder that does not answer.
+const rsyncCutRecordTimeout = 2 * time.Second
+
+// rsyncCutEnd is the line recorded when the session is cut (revoked or expired) in the middle of a
+// transfer: no exit status (the target's rsync was stopped, not finished), the duration and the
+// stream counts up to the cut.
+func rsyncCutEnd(c RsyncCommand, took time.Duration, up, down int64) string {
+	way := map[bool]string{true: "upload to", false: "download from"}[c.Upload]
+	return fmt.Sprintf("rsync %s %s cut by the end of the session, after %s, stream %d bytes client to target, %d bytes target to client",
+		way, q(c.Path), took.Round(time.Millisecond), up, down)
+}
+
 // errRsyncNotRecorded: the start of the transfer was not acknowledged; the target did not start.
 var errRsyncNotRecorded = errors.New("rsync: the transfer was not recorded; the target did not start it")
 
