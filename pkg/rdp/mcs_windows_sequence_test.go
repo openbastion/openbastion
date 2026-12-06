@@ -24,6 +24,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -258,7 +259,42 @@ func fastPathFragmented(packet []byte) bool {
 	return err == nil && fragmentation != rdpFastPathFragmentSingle
 }
 
+// windowsSettle is how long a connection waits after the previous one of this process closed.
+// Windows takes a closed connection down asynchronously; a new connection to the same session that
+// comes meanwhile can be the one it disconnects. Measured on 6 December 2026 (#413, run
+// 47680445239, Windows Server 2019): two isolations opened and closed a connection in 30 to 60 ms;
+// TestRDPWindowsIsolation_Reactivation connected 70 ms later and lost its connection 0.28 s after,
+// while Windows logged "An error occurred when transitioning from DisconnectedLoggedDesktopLocked in
+// response to EvConnected" and disconnected the session, reason 5 (replaced by another connection).
+// 5 s is the pause the reactivation already kept between its own two connections.
+const windowsSettle = 5 * time.Second
+
+var lastWindowsClose struct {
+	sync.Mutex
+	at time.Time
+}
+
+// settleWait is what is left of windowsSettle at now, after a close at last (none: zero time).
+func settleWait(last, now time.Time) time.Duration {
+	if last.IsZero() {
+		return 0
+	}
+	if wait := windowsSettle - now.Sub(last); wait > 0 {
+		return wait
+	}
+	return 0
+}
+
 func sequenceSession(address, pin, name string, roots *x509.CertPool, user, password string) (*CredSSPClientSession, func(), error) {
+	lastWindowsClose.Lock()
+	wait := settleWait(lastWindowsClose.at, time.Now())
+	lastWindowsClose.Unlock()
+	time.Sleep(wait)
+	closed := func() {
+		lastWindowsClose.Lock()
+		lastWindowsClose.at = time.Now()
+		lastWindowsClose.Unlock()
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	transport, err := DialHybrid(ctx, TransportConfig{Address: address, TLSFingerprint: pin, TLSRoots: roots, TLSServerName: name, DialTimeout: 10 * time.Second})
 	if err != nil {
@@ -269,9 +305,27 @@ func sequenceSession(address, pin, name string, roots *x509.CertPool, user, pass
 	if err != nil {
 		_ = transport.Close()
 		cancel()
+		closed()
 		return nil, nil, fmt.Errorf("CredSSP: %w", err)
 	}
-	return session, func() { session.Close(); cancel() }, nil
+	return session, func() { session.Close(); cancel(); closed() }, nil
+}
+
+func TestRDPWindowsIsolation_AConnectionWaitsForWindowsToTakeThePreviousDown(t *testing.T) {
+	now := time.Date(2026, 12, 6, 18, 30, 30, 0, time.UTC)
+	for _, c := range []struct {
+		last time.Time
+		want time.Duration
+	}{
+		{time.Time{}, 0}, // the first connection of the process
+		{now.Add(-70 * time.Millisecond), windowsSettle - 70*time.Millisecond}, // the race of run 47680445239
+		{now.Add(-windowsSettle), 0},
+		{now.Add(-time.Minute), 0},
+	} {
+		if got := settleWait(c.last, now); got != c.want {
+			t.Fatalf("closed at %v: wait %v, want %v", c.last, got, c.want)
+		}
+	}
 }
 
 // The sequence is the codec's: the same steps, in the same order (engine/rdp.go).

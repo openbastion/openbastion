@@ -2,7 +2,7 @@
 # secret: rdp-setup.ps1 ran there in base mode (C:\OEM\base), without a certificate, and left this
 # script as a task that runs as SYSTEM at every start. prepare.sh, in clone mode, writes to the share
 # (the container's /shared, \\host.lan\Data) what it made for this run alone: the RDP certificate
-# and its password, and the user's password. This script takes them, removes them from the share,
+# and its password, the user's password, and the colour depth. This script takes them, removes them from the share,
 # sets them, and does what rdp-ready.ps1 does at the end of a fresh installation: no session open,
 # the pinned certificate on RDP-Tcp, Remote Desktop Services restarted, then rdp-ready.txt.
 # Until then the target presents the base image's own certificate, which no run pins: a clone
@@ -47,6 +47,18 @@ try {
   if ($rsa -is [System.Security.Cryptography.RSACng]) { $key = $rsa.Key.UniqueName } else { $key = $rsa.CspKeyContainerInfo.UniqueKeyContainerName }
   foreach ($path in @("$env:ProgramData\Microsoft\Crypto\Keys\$key", "$env:ProgramData\Microsoft\Crypto\RSA\MachineKeys\$key")) {
     if (Test-Path $path) { icacls $path /grant '*S-1-5-20:R' | Out-Null }
+  }
+
+  # The colour depth of this run (prepare.sh DEPTH, ADR-0086): the base image is Windows as
+  # installed, 16 bpp; 32 is allowed by the same policy rdp-setup.ps1 sets on an installation, set
+  # here before Remote Desktop Services restarts. What the machine says goes to the event export.
+  $depthFile = Join-Path $local 'color-depth'
+  if ((Get-Content $depthFile -Raw -ErrorAction SilentlyContinue) -eq '32') {
+    $policy = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services'
+    New-Item -Path $policy -Force | Out-Null
+    Set-ItemProperty $policy -Name ColorDepth -Value 5 -Type DWord   # 5: 32 bpp
+    "Policy set to 32 bpp (run-setup.ps1)" | Out-File (Join-Path $events 'color-depth.txt') -Append -Encoding utf8
+    Say 'colour depth: 32 bpp allowed by policy'
   }
 } finally {
   Remove-Item $local -Recurse -Force -ErrorAction SilentlyContinue

@@ -6209,3 +6209,30 @@ Validation de l'incrément 65 :
   - Le clone présente d'abord le certificat de l'image, refusé, puis celui de l'exécution.
   - Le paquet n'était lisible qu'après l'ajout d'`openbastion/openbastion` sous « Manage Actions access » ; sous « Codespaces access », ghcr répond « manifest unknown ».
 - **Renversable** : la taille des parties (1,9 Go), le niveau de zstd (6), le job `clone` séparé de la matrice.
+
+## 6 décembre 2026 — CI Windows : le clone étendu à la matrice (ADR-0173, accepté)
+
+- **Décidé** : ADR-0173 passe en `Accepté`, sur le go du propriétaire du 6 décembre 2026, après la mesure du prototype (#412).
+- **Fait** :
+  - dans la matrice, les cibles sans session et au clavier en-US clonent l'image de leur version si `base-image.ref` en épingle une (une ligne par version) : 2022 en 16 et 32 bpp, et 2019. Le job `clone` séparé du prototype disparaît ;
+  - la session console et le clavier fr-FR restent installés, comme Kerberos et l'hôte RDS ;
+  - `run-setup.ps1` pose les 32 bpp au démarrage du clone ;
+  - `prepare.sh` accepte 2019 et 32 bpp pour le clone, et refuse le reste ;
+  - le job échoue si le clone laisse un secret sur le partage ;
+  - `openbastion/iso-windows` construit une image par version, 2022 et 2019 chaque semaine, et mesure l'empreinte de l'ISO téléchargée.
+- **Vérifié** : trois tests de `prepare.sh` et un test de `base-image.ref` ; les neuf contre-épreuves sont détectées (base qui garde le certificat, clone qui le laisse dans `oem/`, profondeur absente, mot de passe fixe, console clonée, mot de passe dans `oem/`, version inconnue, référence par étiquette, version épinglée deux fois).
+- **Non vérifié** : l'intérieur du disque n'est pas analysé ; le mot de passe aléatoire de la construction peut y subsister dans des blocs libérés, sans usage puisque chaque clone pose le sien.
+- **Mesuré dans la matrice** (exécution 47674094446, comparée aux jobs installés de 47661246535 ; une mesure par cible). Le test trouve la cible prête :
+  - 2022 en 16 bpp : 99 s plus tôt ;
+  - 2019 : 123 s plus tôt ;
+  - 2022 en 32 bpp : 117 s plus tard, avec un nettoyage du disque de 134 s contre 78 s ailleurs.
+  - Le gain est plus petit que celui du prototype (3 min 50 s), qui ne construisait rien. Un clone démarre en 1 min environ, mais le téléchargement (110 à 120 s), puis la construction du code (140 à 230 s), passaient avant le test : la construction est devenue le chemin critique.
+  - Corrigé : le clone est désormais tiré, déroulé et démarré en arrière-plan pendant la construction. Le nouveau gain reste à mesurer.
+- **Mesuré après correction** (exécution 47680445239) : le job n'attend plus le clone après la construction (0 s partout). Du début du job au premier test RDP réussi :
+  - 2022 en 16 bpp : 5 min 42 s, contre 8 min 40 s installée ;
+  - 2022 en 32 bpp : 6 min 24 s, contre 8 min 32 s ;
+  - 2019 : 5 min 06 s, contre 10 min 39 s.
+  - Les jobs console et fr-FR, toujours installés, mettent 7 min 00 s et 7 min 16 s dans la même exécution.
+- **L'isolation qui échouait sur les clones en 16 bpp** (4 jobs sur 7) : la cause est une course entre connexions successives du banc. Les journaux de Windows montrent la session remplacée (code 5) quand `Reactivation` se connecte 70 ms après la fermeture d'une autre connexion. Chaque connexion d'isolation attend désormais 5 s après la précédente (`windowsSettle`) ; un test et sa contre-épreuve vérifient l'attente. Ni le clone ni `pkg/rdp` ne sont en cause.
+- **Renversable** : le critère « sans session, en-US » ; la reconstruction hebdomadaire des deux versions.
+
