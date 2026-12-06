@@ -6046,3 +6046,11 @@ Validation de l'incrément 65 :
 - **Vérifié** : six tests unitaires ; cinq mutations de la décision, toutes tuées. Pas encore vu sur un vrai job : la prochaine exécution Windows le dira.
 - **Renversable** : 15 min de calme, le pas de 16 Mio, une sonde des signaux toutes les 10 s.
 - **Pas fait** : relancer une installation bloquée. **Suite** : mettre l'ISO en cache (ADR-0171).
+
+## 6 décembre 2026 — CI Windows : l'ISO 2022 en cache, épinglée (ADR-0171, accepté)
+
+- **Fait** : `iso.sh` et l'action `.github/actions/windows-iso`. Avant le démarrage de Windows, l'ISO 2022 du cache est placée dans `storage`, et dockur ne télécharge plus rien. Après l'arrêt, l'ISO téléchargée est gardée. Les deux fois, seulement si son SHA-256 et sa taille sont ceux de `iso.sha256`, que dockur 6.06 publie. Seules les exécutions planifiées et manuelles écrivent le cache ; les PR lisent celui de `main`.
+- **Vérifié** : cinq tests sur processus réels (`windows_iso_test.go`) ; quatre mutations tuées. La cinquième (le contrôle de taille) est équivalente : l'empreinte suffit.
+- **Non mesuré** : le gain en minutes. Il faut deux exécutions manuelles : la première écrit le cache, la seconde le lit. Les journaux horodatés de dockur (#403) diront la durée du téléchargement évité.
+- **Limites** : 2019 n'est pas gardée (10,3 Go à deux, au-delà des 10 Go du dépôt) ; une entrée sans usage pendant 7 jours est évincée, et l'exécution du lundi la rafraîchit tout juste.
+- **Renversable** : 2022 seule ; écriture réservée aux exécutions planifiées et manuelles.

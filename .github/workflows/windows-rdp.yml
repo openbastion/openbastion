@@ -25,6 +25,7 @@ on:
       - pkg/rdp/**
       - services/proxy/rdp-vnc-proxy/internal/interfaces/rdp_recording_test.go
       - .github/workflows/windows-rdp.yml
+      - .github/actions/windows-iso/**
       # The browser tests drive the Admin UI: a change to the screens they go through, or to
       # their own steps, runs them (the UI redesign once left a dead check here unseen).
       - test/integration/screen_rdp_browser_test.go
@@ -109,6 +110,14 @@ jobs:
       - name: "Prepare the target (authority, certificate, password: for this run only)"
         if: ${{ !cancelled() }}
         run: bash test/integration/testdata/rdp/windows/prepare.sh "$RUNNER_TEMP/windows" "$DEPTH" "$SESSION" "$KEYBOARD" "$WINDOWS_VERSION"
+      # The installation media from the cache, if it is the pinned one (ADR-0171): 5 GB not downloaded.
+      - name: Windows installation media from the cache
+        if: ${{ !cancelled() }}
+        uses: ./.github/actions/windows-iso
+        with:
+          mode: restore
+          dir: ${{ runner.temp }}/windows
+          version: ${{ env.WINDOWS_VERSION }}
       - name: Start Windows
         if: ${{ !cancelled() }}
         run: docker compose --env-file "$RUNNER_TEMP/windows/compose.env" -f test/integration/testdata/rdp/windows/docker-compose.yml up -d
@@ -294,6 +303,15 @@ jobs:
       - name: Stop Windows
         if: always()
         run: docker compose --env-file "$RUNNER_TEMP/windows/compose.env" -f test/integration/testdata/rdp/windows/docker-compose.yml down -v || true
+      # Windows stopped: the media it downloaded, kept for the next runs if it is the pinned one
+      # (ADR-0171; scheduled and dispatched runs only).
+      - name: Keep the Windows installation media
+        if: ${{ !cancelled() }}
+        uses: ./.github/actions/windows-iso
+        with:
+          mode: save
+          dir: ${{ runner.temp }}/windows
+          version: ${{ env.WINDOWS_VERSION }}
 
   # Kerberos against Windows (ADR-0100, increment 4): Windows Server 2022 made its own domain
   # controller, openbastion.test, incoming NTLM refused. The KDC that issues the proxy's tickets is
@@ -330,6 +348,13 @@ jobs:
           go-version: ${{ env.GO_VERSION }}
       - name: "Prepare the domain controller (authority, certificate, passwords: for this run only)"
         run: bash test/integration/testdata/rdp/windows/prepare.sh "$RUNNER_TEMP/windows" 16 none en-US 2022 kerberos
+      # The installation media from the cache, if it is the pinned one (ADR-0171): 5 GB not downloaded.
+      - name: Windows installation media from the cache
+        uses: ./.github/actions/windows-iso
+        with:
+          mode: restore
+          dir: ${{ runner.temp }}/windows
+          version: 2022
       - name: Start Windows
         run: |
           docker compose --env-file "$RUNNER_TEMP/windows/compose.env" -f test/integration/testdata/rdp/windows/docker-compose.yml \
@@ -376,6 +401,15 @@ jobs:
         run: |
           docker compose --env-file "$RUNNER_TEMP/windows/compose.env" -f test/integration/testdata/rdp/windows/docker-compose.yml \
             -f test/integration/testdata/rdp/windows/docker-compose.kerberos.yml down -v || true
+      # Windows stopped: the media it downloaded, kept for the next runs if it is the pinned one
+      # (ADR-0171; scheduled and dispatched runs only).
+      - name: Keep the Windows installation media
+        if: ${{ !cancelled() }}
+        uses: ./.github/actions/windows-iso
+        with:
+          mode: save
+          dir: ${{ runner.temp }}/windows
+          version: 2022
 
   # RDS licensing against Windows (ADR-0099, increment 2): Windows Server 2022 made a Remote Desktop
   # Session Host with its own license server, which challenges the client and issues it a license;
@@ -412,6 +446,13 @@ jobs:
           go-version: ${{ env.GO_VERSION }}
       - name: "Prepare the session host (authority, certificate, password: for this run only)"
         run: bash test/integration/testdata/rdp/windows/prepare.sh "$RUNNER_TEMP/windows" 16 none en-US 2022 rdsh
+      # The installation media from the cache, if it is the pinned one (ADR-0171): 5 GB not downloaded.
+      - name: Windows installation media from the cache
+        uses: ./.github/actions/windows-iso
+        with:
+          mode: restore
+          dir: ${{ runner.temp }}/windows
+          version: 2022
       - name: Start Windows
         run: |
           docker compose --env-file "$RUNNER_TEMP/windows/compose.env" -f test/integration/testdata/rdp/windows/docker-compose.yml up -d
@@ -453,3 +494,12 @@ jobs:
         if: always()
         run: |
           docker compose --env-file "$RUNNER_TEMP/windows/compose.env" -f test/integration/testdata/rdp/windows/docker-compose.yml down -v || true
+      # Windows stopped: the media it downloaded, kept for the next runs if it is the pinned one
+      # (ADR-0171; scheduled and dispatched runs only).
+      - name: Keep the Windows installation media
+        if: ${{ !cancelled() }}
+        uses: ./.github/actions/windows-iso
+        with:
+          mode: save
+          dir: ${{ runner.temp }}/windows
+          version: 2022
