@@ -3169,7 +3169,7 @@ L'ADR les promettait, le code ne les tenait pas. Mesuré par lecture du dépôt 
 
 Critères de sortie de l'incrément 1 d'ADR-0071 (VNC) franchis, sauf les limites ci-dessous.
 
-**Admin UI** (`web/admin-ui/src/features/screen/`) : lecteur d'écran sur canvas, contrat `openbastion.screen.v1` décodé strictement, `createImageBitmap` sans `<img>` donc sans relâcher la CSP, table de touches, coordonnées bornées à la trame, `RELEASE_ALL` à la perte du focus, déplacements coalescés par image d'animation, aucune reconnexion automatique (l'attache est à usage unique), socket ouvert seulement sur la même origine. Comptes VNC : enregistrement sans clé d'hôte ni rotation, `PUT /vault/accounts/{id}/tls-pin`. Sessions : protocole choisi, bouton « Ouvrir l'écran » sur une session VNC active. `Api.connectScreen` est le seul appel en `credentials: same-origin` : un navigateur ignore `Set-Cookie` sous `omit`, et aucun test à faux `fetch` ne l'aurait vu. Le relais Vite passe `ws: true` sous `BASE44_PREVIEW_MODE=1`.
+**Admin UI** (`web/admin-ui/src/pages/screen/`) : lecteur d'écran sur canvas, contrat `openbastion.screen.v1` décodé strictement, `createImageBitmap` sans `<img>` donc sans relâcher la CSP, table de touches, coordonnées bornées à la trame, `RELEASE_ALL` à la perte du focus, déplacements coalescés par image d'animation, aucune reconnexion automatique (l'attache est à usage unique), socket ouvert seulement sur la même origine. Comptes VNC : enregistrement sans clé d'hôte ni rotation, `PUT /vault/accounts/{id}/tls-pin`. Sessions : protocole choisi, bouton « Ouvrir l'écran » sur une session VNC active. `Api.connectScreen` est le seul appel en `credentials: same-origin` : un navigateur ignore `Set-Cookie` sous `omit`, et aucun test à faux `fetch` ne l'aurait vu. Le relais Vite passe `ws: true` sous `BASE44_PREVIEW_MODE=1`.
 
 **Défauts que seule la chaîne réelle a révélés, corrigés avec leur preuve** :
 
@@ -3941,7 +3941,7 @@ Avant, c'était `target_unreachable` (RDP) ou `codec_unsupported` (VNC), sans au
 
 ## 2026-11-09 — ADR-0071 : le lecteur de l'écran enregistré, dans l'Admin UI
 
-Incrément 75. La page « Enregistrements » relit l'écran d'une session RDP ou VNC (`web/admin-ui/src/features/audit/VideoReplay.tsx`) :
+Incrément 75. La page « Enregistrements » relit l'écran d'une session RDP ou VNC (`web/admin-ui/src/pages/audit/VideoReplay.tsx`) :
 - les PNG acquittés, au rythme enregistré (écarts bornés entre 40 ms et 2 s, vitesse ×1, ×2 ou ×4), image par image ou par le curseur ;
 - les segments lus au fil de la relecture, cinq images d'avance au plus, chacun audité au nom de l'auditeur ;
 - refus d'un segment invalide (PNG, 4 Mio, horodatage, nombre d'images) ; arrêt au-delà de 256 Mio chargés ;
@@ -6081,3 +6081,15 @@ Validation de l'incrément 65 :
   - l'orange 700 du Tailwind d'origine (#C2410C) ;
   - le lien « Mot de passe oublié ? », retiré faute de route.
 - **Suite** : l'annuaire et l'OIDC dans le portail (le paquet les accepte déjà), puis la famille des surfaces (ADR-0167).
+
+## 2026-12-06 — ADR-0168 (suite) : l'annuaire dans le portail
+
+- **Fait** : le portail lit `GET /auth/ldap`, comme l'Admin UI, et passe le choix à `AuthFlow` (`sources`). Le premier annuaire est choisi d'abord, et le compte local reste offert. L'annuaire est envoyé par son identifiant à `POST /auth/ldap/login` ; celui des variables `LDAP_*` (identifiant vide) part sans nom, comme dans l'Admin UI. Une réponse hors contrat, un refus ou `enabled: false` laissent le compte local seul.
+- **Vérifié** :
+  - Tests du portail : 192, verts trois fois de suite. Ils couvrent l'annuaire par défaut, le choix par identifiant, le compte local choisi, l'annuaire sans identifiant et les réponses hors contrat. La lecture des annuaires part sans jeton.
+  - Contre-épreuve : la route forcée sur `/auth/login` fait échouer trois tests.
+  - Un échec isolé de `screen.test.tsx` (« closes the screen… ») ne s'est pas reproduit, ni seul ni en trois passages complets.
+- **Non vérifié ici** : la connexion par annuaire du portail dans un navigateur, sur processus réels, contre un vrai annuaire. La route est celle de l'Admin UI, couverte côté serveur.
+- **Écarté, à décider** : l'OIDC dans le portail. La Gateway n'a qu'une URL de retour (`OIDC_REDIRECT_URL`, vers `/ui/oidc/callback`). Il faut un ADR : soit une seconde URL de retour liée à l'état, soit un retour commun qui renvoie vers l'application d'origine.
+- **Non repris** : les deux `index.html` locaux du propriétaire, avec leurs polices Google et leurs classes de palette sur `<body>`. Les polices sont bloquées en production par la CSP de l'invariant d'ADR-0036 (`style-src 'self'`), et chargées en développement seulement. Les classes de palette sont exclues par ADR-0166. L'alternative serait des polices hébergées par l'application, sous licence OFL : c'est une dépendance nouvelle, et un rendu visiblement changé, à décider par le propriétaire.
+

@@ -10,14 +10,17 @@ import { Login } from "./Login";
 type Route = { status?: number; body?: unknown };
 
 function fakeApi(routes: Record<string, Route>) {
+  // What the sign-in sends, apart from what the page reads (the directories, GET /auth/ldap).
   const calls: { path: string; body?: unknown }[] = [];
+  const reads: string[] = [];
   const api = new Api(async (input, init) => {
-    calls.push({ path: input, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+    if ((init?.method ?? "GET") === "GET") reads.push(input);
+    else calls.push({ path: input, body: init?.body ? JSON.parse(String(init.body)) : undefined });
     const r = routes[`${init?.method ?? "GET"} ${input}`];
     if (!r) return new Response("not found", { status: 404 });
     return new Response(typeof r.body === "string" ? r.body : JSON.stringify(r.body ?? {}), { status: r.status ?? 200 });
   });
-  return { api, calls };
+  return { api, calls, reads };
 }
 
 const buf = (...b: number[]) => new Uint8Array(b).buffer;
@@ -121,5 +124,70 @@ describe("portal login — the shared second factor (ADR-0165)", () => {
     expect(screen.getByRole("heading", { name: "Connexion au portail" })).toBeTruthy();
     expect((screen.getByLabelText("Mot de passe") as HTMLInputElement).value).toBe(""); // the password left with the first step
     expect(calls).toHaveLength(1);
+  });
+});
+
+describe("portal login — a directory of the organisation (ADR-0061, ADR-0076, ADR-0168)", () => {
+  const typeIn = async (user: string, password: string) => {
+    fireEvent.change(screen.getByLabelText("Identifiant"), { target: { value: user } });
+    fireEvent.click(screen.getByRole("button", { name: "Continuer" }));
+    fireEvent.change(await screen.findByLabelText("Mot de passe"), { target: { value: password } });
+    fireEvent.click(screen.getByRole("button", { name: "Se connecter" }));
+  };
+
+  it("offers the directory the Gateway lists, and signs in through it by default", async () => {
+    const { api, calls } = fakeApi({
+      "GET /auth/ldap": { body: { enabled: true, directories: [{ id: "corp-ad", label: "Active Directory" }] } },
+      "POST /auth/ldap/login": { body: { accessToken: "dir-tok" } },
+    });
+    const onToken = vi.fn();
+    render(<Login api={api} onToken={onToken} />);
+    const directory = (await screen.findByLabelText("Active Directory")) as HTMLInputElement;
+    await waitFor(() => expect(directory.checked).toBe(true));
+    expect(screen.getByLabelText("Compte local")).toBeTruthy();
+    await typeIn("alice", "dir-pw");
+    await waitFor(() => expect(onToken).toHaveBeenCalledWith("dir-tok"));
+    expect(calls).toEqual([{ path: "/auth/ldap/login", body: { directory: "corp-ad", username: "alice", password: "dir-pw" } }]);
+  });
+
+  it("sends the one chosen, by its id, and the local account when it is chosen", async () => {
+    const { api, calls } = fakeApi({
+      "GET /auth/ldap": { body: { enabled: true, directories: [{ id: "corp-ad", label: "Active Directory" }, { id: "openldap", label: "OpenLDAP" }] } },
+      "POST /auth/ldap/login": { body: { accessToken: "ldap-tok" } },
+      "POST /auth/login": { body: { accessToken: "local-tok" } },
+    });
+    const onToken = vi.fn();
+    const first = render(<Login api={api} onToken={onToken} />);
+    fireEvent.click(await screen.findByLabelText("OpenLDAP"));
+    await typeIn("alice", "pw");
+    await waitFor(() => expect(onToken).toHaveBeenCalledWith("ldap-tok"));
+    expect(calls.find((c) => c.path === "/auth/ldap/login")?.body).toEqual({ directory: "openldap", username: "alice", password: "pw" });
+    first.unmount();
+
+    render(<Login api={api} onToken={onToken} />);
+    fireEvent.click(await screen.findByLabelText("Compte local"));
+    await typeIn("admin", "pw2");
+    await waitFor(() => expect(onToken).toHaveBeenCalledWith("local-tok"));
+    expect(calls.find((c) => c.path === "/auth/login")?.body).toEqual({ username: "admin", password: "pw2" });
+  });
+
+  it("names the directory of the LDAP_* variables by no id, as the Admin UI does", async () => {
+    const { api, calls } = fakeApi({ "GET /auth/ldap": { body: { enabled: true } }, "POST /auth/ldap/login": { body: { accessToken: "t" } } });
+    const onToken = vi.fn();
+    render(<Login api={api} onToken={onToken} />);
+    await screen.findByLabelText("Annuaire de l'entreprise");
+    await typeIn("alice", "pw");
+    await waitFor(() => expect(onToken).toHaveBeenCalledWith("t"));
+    expect(calls.find((c) => c.path === "/auth/ldap/login")?.body).toEqual({ username: "alice", password: "pw" });
+  });
+
+  it("offers no choice when the Gateway says it is off, refuses, or answers outside the contract", async () => {
+    for (const route of [{ body: { enabled: false, directories: [] } }, { status: 404 }, { body: { enabled: "yes", directories: [{ id: 1 }] } }]) {
+      const { api, reads } = fakeApi({ "GET /auth/ldap": route });
+      const view = render(<Login api={api} onToken={vi.fn()} />);
+      await waitFor(() => expect(reads).toContain("/auth/ldap"));
+      expect(screen.queryByRole("group", { name: "Compte" })).toBeNull();
+      view.unmount();
+    }
   });
 });
