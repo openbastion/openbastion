@@ -1,6 +1,6 @@
 # ADR-0173 — La CI Windows pourrait démarrer d'une image préinstallée, versionnée et maîtrisée, clonée pour chaque job
 
-**Statut** `Proposé` · 6 décembre 2026 · étude demandée par le propriétaire du projet le 6 décembre 2026. `Accepté` seulement avec son go, cité avec sa date, après réponse aux deux questions de la section « À décider ».
+**Statut** `Proposé` · 6 décembre 2026 · étude demandée par le propriétaire du projet le 6 décembre 2026, reprise le même jour avec ses deux réponses (licence, stockage : section « Décisions du propriétaire »). `Accepté` seulement avec son go, cité avec sa date, de préférence après le prototype qui mesure le gain.
 
 **Contexte**
 
@@ -21,18 +21,24 @@
    - elle efface ces fichiers du partage, puis écrit `rdp-ready.txt`.
    L'attente du test reste la même : la cible n'est prête que lorsqu'elle présente le certificat épinglé **de cette exécution**. Un clone qui garderait l'ancien certificat échoue donc fermé.
 5. **Le contrôleur de domaine Kerberos et l'hôte de session RDS restent installés à neuf.** Une image de contrôleur de domaine figerait la clé `krbtgt` et les secrets du domaine d'une exécution à l'autre. Les re-générer au démarrage reviendrait à refaire la promotion. Les licences RDS sont liées à l'installation du rôle. Seuls les cinq jobs de la matrice clonent l'image.
+6. **L'image est un artefact OCI privé, dans un dépôt dédié** : `ghcr.io/openbastion/iso-windows`, construit par le dépôt `openbastion/iso-windows`.
+   - **Écriture séparée** : seul le workflow de construction de `openbastion/iso-windows` pousse le paquet (`packages: write`). Le dépôt principal n'a qu'un accès en lecture, accordé dans les réglages du paquet, et ses workflows ne demandent que `packages: read`. Un job compromis du dépôt principal ne peut donc pas remplacer l'image.
+   - **Épinglée par empreinte** : le dépôt principal référence l'image par le digest de son manifeste (`ghcr.io/openbastion/iso-windows@sha256:…`), comme toute image tirée d'un registre (ADR-0051). Un tag réécrit n'est jamais suivi. Changer d'image est un changement relu du dépôt principal.
+   - **Format** : le disque installé (8 à 9 Go) est compressé (zstd), découpé en couches de taille bornée, et poussé avec `oras`. Le manifeste porte l'empreinte de l'ISO, la version de dockur et le commit du dépôt principal dont viennent les scripts de base de `oem/`.
+   - **Construction** : dans `openbastion/iso-windows`, sur un runner Ubuntu avec KVM comme aujourd'hui, à partir des scripts de base de `oem/` pris à un commit épinglé du dépôt principal. Elle tourne chaque semaine et à chaque changement de l'un des trois éléments du point 2.
+   - **Toujours privé** : le dépôt et le paquet ne sont jamais rendus publics.
+   - **L'ISO d'ADR-0171 peut y aller aussi**, sous la même discipline. Elle quitterait alors le cache d'Actions, limité à 10 Go et évincé après 7 jours sans usage.
 
 **Gain attendu, non mesuré**
 
 L'installation (environ 5 min) serait remplacée par la récupération et la décompression de l'image (8 à 9 Go, peut-être 4 à 6 Go compressés), un démarrage de Windows, puis la tâche de démarrage. L'ordre de grandeur est de 2 à 4 min gagnées par job de la matrice, davantage pour 2019. **À mesurer sur un prototype avant toute décision.** Une partie du gain pourrait être reperdue dans le transfert de l'image.
 
-**À décider (le propriétaire)**
+**Décisions du propriétaire** (6 décembre 2026)
 
-1. **La licence** : l'ISO d'évaluation de Windows Server est fournie par Microsoft pour évaluation, sous ses conditions. Garder un disque installé, même dans un registre privé de l'organisation, revient à stocker et redistribuer une copie installée du logiciel de Microsoft. Est-ce compatible avec ces conditions ? La question est juridique, pas technique, et la politique de licence du projet demande de s'arrêter ici.
-2. **Le lieu de stockage** :
-   - **le cache d'Actions** : gratuit, mais 10 Go en tout, déjà occupés à moitié par l'ISO, et évincé après 7 jours sans usage ;
-   - **un paquet privé GHCR** (artefact OCI) : plus de place, mais facturé au volume et au transfert, et c'est bien une redistribution au sens de la question 1 ;
-   - **un stockage hors GitHub** : un service et des identifiants de plus à protéger.
+1. **La licence** : selon le propriétaire du projet, Microsoft autorise de garder une version d'évaluation. L'image ne sert qu'à la CI de l'organisation et reste privée (point 6). La version d'évaluation expire (180 jours pour Windows Server) : la reconstruction hebdomadaire en tient compte.
+2. **Le stockage** : un artefact OCI privé de GitHub, depuis un dépôt dédié `openbastion/iso-windows` (point 6). Écartés : le cache d'Actions (10 Go en tout, déjà à moitié pris par l'ISO, éviction après 7 jours) et un stockage hors GitHub (un service et des identifiants de plus à protéger).
+
+**Reste à mesurer** : le gain réel, sur un prototype qui clone l'image pour un job de la matrice, avant d'étendre aux cinq.
 
 **Alternatives écartées**
 
@@ -46,3 +52,6 @@ L'installation (environ 5 min) serait remplacée par la récupération et la dé
 - `rdp-setup.ps1` est scindé en deux : la partie de base, exécutée à la construction, et la partie par exécution, exécutée au démarrage. Le test d'attente vérifie toujours le certificat de l'exécution.
 - Un test qui échoue si l'image contient `rdp.pfx`, un mot de passe connu ou un fichier du partage d'une exécution.
 - ADR-0171 (le cache de l'ISO) ne sert plus qu'à la construction de l'image, plus à chaque job.
+- Un dépôt privé `openbastion/iso-windows`, son workflow de construction, et un paquet privé dont seul le dépôt principal a la lecture.
+- Un test du dépôt principal qui échoue si l'image n'est pas référencée par son empreinte.
+- Le coût du stockage du paquet privé, au-delà de ce que le plan de l'organisation inclut. Le téléchargement depuis Actions n'est pas facturé.
