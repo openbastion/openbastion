@@ -186,3 +186,33 @@ func TestRDPAdapter_AsksNothingForTheSizeItHas(t *testing.T) {
 		t.Fatalf("another size: %v, %d layouts", err, sent)
 	}
 }
+
+// What the proxy says of the display control when a session closes: the opens, the capabilities,
+// the layouts sent and kept back. A session that does not resize says nothing of it.
+func TestRDPTargetSession_DisplaySummarySaysWhatTheDisplayControlDid(t *testing.T) {
+	if summary, ok := (&rdpTargetSession{}).displaySummary(); ok || summary != "" {
+		t.Fatalf("a session without resize: %q", summary)
+	}
+	var failure error
+	s := &rdpTargetSession{resize: true,
+		send: func(context.Context, string, []byte, time.Duration) error { return failure }}
+	s.displayControlOpened(rdp.RDPDisplayControlChannel)
+	if err := s.displayControlMessage(rdp.RDPDisplayControlChannel, displayCapsPDU(1, 4096, 4096)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Resize(context.Background(), 1024, 768, time.Second); err != nil {
+		t.Fatal(err)
+	}
+	failure = rdp.ErrRDPDynamicChannelClosed
+	for _, w := range []uint16{1280, 1600} {
+		if err := s.Resize(context.Background(), w, 720, time.Second); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.displayControlOpened(rdp.RDPDisplayControlChannel)
+	summary, ok := s.displaySummary()
+	want := "display control (SCREEN_RESIZE): opened 2 time(s), capabilities {MaxNumMonitors:1 MaxMonitorAreaFactorA:4096 MaxMonitorAreaFactorB:4096} (received false), 1 layout(s) sent, 2 kept back by a closed channel; 0 dynamic channel(s) refused: []"
+	if !ok || summary != want {
+		t.Fatalf("summary\n %q\nwant\n %q", summary, want)
+	}
+}
