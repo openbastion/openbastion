@@ -2804,10 +2804,8 @@ readUpdate:
 		}
 		if readErr != nil {
 			clear(assembled)
-			if errors.Is(readErr, ErrMCSConnection) {
-				return RDPBitmapUpdate{}, readErr // what the read refused, said
-			}
-			return RDPBitmapUpdate{}, ErrMCSConnection
+			// What the read refused, or how it ended (rdpReadError), said.
+			return RDPBitmapUpdate{}, rdpReadError("", readErr)
 		}
 		if fragmentCount == 0 && rdpIsDisconnectUltimatum(packet) {
 			clear(packet)

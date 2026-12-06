@@ -226,10 +226,13 @@ func TestRDPWindowsIsolation_ConnectionSequence(t *testing.T) {
 // readSlowOrFastPathPacket reads one TPKT packet (first byte 3) or one Fast-Path output packet
 // (MS-RDPBCGR 2.2.9.1.2: action in the low bits, then a one- or two-byte length that counts the
 // whole packet).
+// A read that fails says how, like the codec's own (read_failure.go): a bare "EOF" once ended
+// TestRDPWindowsIsolation_Reconnect on the 2022 clone (#414, run 47701428927). The error stays
+// reachable: a caller's errors.As for a net.Error that timed out still finds it.
 func readSlowOrFastPathPacket(r io.Reader) ([]byte, error) {
 	var first [2]byte
 	if _, err := io.ReadFull(r, first[:]); err != nil {
-		return nil, err
+		return nil, rdpReadError("", err)
 	}
 	if first[0] == 3 {
 		return readTPKTPacket(io.MultiReader(bytes.NewReader(first[:]), r), 0xffff)
@@ -239,7 +242,7 @@ func readSlowOrFastPathPacket(r io.Reader) ([]byte, error) {
 	if first[1]&0x80 != 0 {
 		var low [1]byte
 		if _, err := io.ReadFull(r, low[:]); err != nil {
-			return nil, err
+			return nil, rdpReadError("", err)
 		}
 		header = append(header, low[0])
 		length = int(first[1]&0x7f)<<8 | int(low[0])
@@ -249,8 +252,10 @@ func readSlowOrFastPathPacket(r io.Reader) ([]byte, error) {
 	}
 	packet := make([]byte, length)
 	copy(packet, header)
-	_, err := io.ReadFull(r, packet[len(header):])
-	return packet, err
+	if _, err := io.ReadFull(r, packet[len(header):]); err != nil {
+		return nil, rdpReadError("", err)
+	}
+	return packet, nil
 }
 
 // fastPathFragmented says whether a Fast-Path PDU carries a fragment of an update.
@@ -357,5 +362,26 @@ func TestRDPWindowsIsolation_SequenceSteps(t *testing.T) {
 		if err != nil || !bytes.Equal(got, c.want) {
 			t.Fatalf("% x: % x, %v", c.in, got, err)
 		}
+	}
+}
+
+// The isolations' reader says how a read ended, as the codec does, and a timeout stays a timeout to
+// the callers that read one as "quiet": a bare "EOF" said nothing in run 47701428927.
+func TestRDPWindowsIsolation_TheReaderSaysHowAReadEnded(t *testing.T) {
+	for _, c := range readEnds {
+		t.Run(c.name, func(t *testing.T) {
+			for _, prefix := range [][]byte{nil, {0x00, 0x80}, {0x00, 0x09, 1}} {
+				is, want := c.is, c.want
+				if c.err == io.EOF && len(prefix) == 3 {
+					is, want = io.ErrUnexpectedEOF, "the connection ended in the middle of a packet"
+				}
+				_, err := readSlowOrFastPathPacket(&failingReader{prefix: prefix, err: c.err})
+				requireNamedReadFailure(t, err, is, want)
+				var netErr net.Error
+				if timedOut := errors.As(err, &netErr) && netErr.Timeout(); timedOut != (c.name == "timed out") {
+					t.Fatalf("%v: read as a timeout %t", err, timedOut)
+				}
+			}
+		})
 	}
 }

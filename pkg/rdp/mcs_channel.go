@@ -145,7 +145,7 @@ func (s *CredSSPClientSession) ConnectMCSChannels(ctx context.Context, timeout t
 	}
 	attachConfirm, readErr := readMCSConnectResponse(conn)
 	if readErr != nil {
-		return channels, ErrMCSConnection
+		return channels, rdpReadError("Attach User Confirm", readErr)
 	}
 	userID, parseErr := parseMCSAttachUserConfirm(attachConfirm)
 	clear(attachConfirm)
@@ -164,7 +164,7 @@ func (s *CredSSPClientSession) ConnectMCSChannels(ctx context.Context, timeout t
 		}
 		confirm, readErr := readMCSConnectResponse(conn)
 		if readErr != nil {
-			return channels, ErrMCSConnection
+			return channels, rdpReadError("Channel Join Confirm", readErr)
 		}
 		joined, parseErr := parseMCSChannelJoinConfirm(confirm, userID, channelID)
 		clear(confirm)

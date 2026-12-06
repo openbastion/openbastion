@@ -120,7 +120,7 @@ func finalizeRDPConnection(ctx context.Context, conn io.ReadWriter, ioChannelID 
 	} {
 		packet, readErr := readMCSConnectResponse(conn)
 		if readErr != nil {
-			return RDPFinalizationResult{}, nil, ErrMCSConnection
+			return RDPFinalizationResult{}, nil, rdpReadError("finalization", readErr)
 		}
 		for len(channels) > 0 {
 			_, _, onChannel, channelErr := rdpChannelPacket(packet, channels)
@@ -133,7 +133,7 @@ func finalizeRDPConnection(ctx context.Context, conn io.ReadWriter, ioChannelID 
 			}
 			pending = append(pending, packet)
 			if packet, readErr = readMCSConnectResponse(conn); readErr != nil {
-				return RDPFinalizationResult{}, nil, ErrMCSConnection
+				return RDPFinalizationResult{}, nil, rdpReadError("finalization", readErr)
 			}
 		}
 		entries, parseErr := parseRDPFinalizationResponse(packet, ioChannelID,

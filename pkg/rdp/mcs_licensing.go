@@ -113,7 +113,7 @@ func (s *CredSSPClientSession) CompleteLicensing(ctx context.Context, timeout ti
 
 	serverPacket, readErr := readMCSConnectResponse(conn)
 	if readErr != nil {
-		return ErrMCSConnection
+		return rdpReadError("licensing", readErr)
 	}
 	// A server with nothing to license answers at once (MS-RDPBCGR 1.3.1.1, phase 7).
 	if parseRDPServerLicenseSuccess(serverPacket, s.mcsResponse.IOChannelID) {
@@ -176,7 +176,7 @@ func (s *CredSSPClientSession) CompleteLicensing(ctx context.Context, timeout ti
 	for challenges := 0; ; {
 		serverPacket, readErr = readMCSConnectResponse(conn)
 		if readErr != nil {
-			return ErrMCSConnection
+			return rdpReadError("licensing", readErr)
 		}
 		if parseRDPServerLicenseSuccess(serverPacket, s.mcsResponse.IOChannelID) {
 			clear(serverPacket)
