@@ -12,6 +12,7 @@ package integration_test
 import (
 	"bytes"
 	"crypto/ed25519"
+	"crypto/rand"
 	"encoding/pem"
 	"fmt"
 	"net"
@@ -19,6 +20,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -252,6 +255,9 @@ func TestRsyncInterop_RealOpenSSHTargets_TwoRsyncVersions(t *testing.T) {
 					t.Fatalf("a refused rsync is in the recording as a transfer (%s):\n%s", refusedPath, all)
 				}
 			}
+			t.Run("revoked in the middle of a transfer, then resumed in a new session", func(t *testing.T) {
+				revokedThenResumed(t, gateway.baseURL, operatorToken, auditorToken, accountID, id, sshOpts)
+			})
 			// Put the file back for the next target's delta.
 			if err := os.WriteFile(filepath.Join(src, "big.txt"), big, 0o600); err != nil {
 				t.Fatal(err)
@@ -260,5 +266,135 @@ func TestRsyncInterop_RealOpenSSHTargets_TwoRsyncVersions(t *testing.T) {
 	}
 	if !t.Failed() && versions[rsyncTargets[0].name] == versions[rsyncTargets[1].name] {
 		t.Fatalf("both targets run %s: ADR-0082 asks for two versions", versions[rsyncTargets[0].name])
+	}
+}
+
+// revokedThenResumed: an rsync push, slowed down, is cut by the session's termination; the client
+// fails at once, the target keeps what --partial kept, and a new session's rsync finishes the file
+// from it — sending less than the file — intact (ADR-0082, § « Plan de validation » 3 and 5).
+func revokedThenResumed(t *testing.T, gatewayURL, operatorToken, auditorToken, accountID, containerID, sshOpts string) {
+	t.Helper()
+	const size = 24 << 20 // random, so neither compression nor a lucky delta shortens it
+	blob := make([]byte, size)
+	if _, err := rand.Read(blob); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(t.TempDir(), "revoke")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "blob.bin"), blob, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	const dst = "/home/app/revoke/"
+	newSession := func() string {
+		sess, status := gatewayCreateSession(t, gatewayURL, operatorToken, "", nil, accountID)
+		if status != http.StatusCreated {
+			t.Fatalf("create session: %d", status)
+		}
+		return sess.ID
+	}
+	push := func(sessionID string, args ...string) (string, error) {
+		_, tk, status := gatewayConnect(t, gatewayURL, operatorToken, sessionID)
+		if status != http.StatusOK {
+			t.Fatalf("connect: %d", status)
+		}
+		return withTicket(t, tk, "", "rsync", append(append([]string{"-e", sshOpts}, args...), dir+"/", "operator@127.0.0.1:"+dst)...)
+	}
+	recording := func(sessionID string) string {
+		status, _, page := gatewayGetRecording(t, gatewayURL, auditorToken, sessionID, "?pageSize=200")
+		if status != http.StatusOK {
+			return ""
+		}
+		return strings.Join(page.commands(), "\n")
+	}
+
+	// 1. A push at 1 MB/s: 24 s if nothing cuts it.
+	first := newSession()
+	type result struct {
+		out string
+		err error
+		at  time.Time
+	}
+	done := make(chan result, 1)
+	go func() {
+		out, err := push(first, "-a", "--partial", "--bwlimit=1000")
+		done <- result{out, err, time.Now()}
+	}()
+	waitUntil(t, 15*time.Second, "the push recorded as started", func() bool {
+		return strings.Contains(recording(first), fmt.Sprintf("rsync upload to %q (options ", dst))
+	})
+	time.Sleep(3 * time.Second) // some of the file is on its way
+	terminate, _ := http.NewRequest(http.MethodDelete, gatewayURL+"/sessions/"+first, nil)
+	terminate.Header.Set("Authorization", "Bearer "+operatorToken)
+	cutAt := time.Now()
+	resp, err := http.DefaultClient.Do(terminate)
+	if err != nil || resp.StatusCode/100 != 2 {
+		t.Fatalf("terminate: %v %v", err, resp)
+	}
+	resp.Body.Close()
+	var r result
+	select {
+	case r = <-done:
+	case <-time.After(15 * time.Second):
+		t.Fatal("the push went on for 15 s after the session was terminated")
+	}
+	if r.err == nil {
+		t.Fatalf("the push succeeded although its session was terminated:\n%s", r.out)
+	}
+	t.Logf("the push stopped %s after the termination: %v", r.at.Sub(cutAt).Round(time.Millisecond), r.err)
+	if took := r.at.Sub(cutAt); took > 5*time.Second {
+		t.Fatalf("the push stopped %s after the termination, want at once", took)
+	}
+	kept := 0
+	if out, err := exec.Command("docker", "exec", containerID, "stat", "-c", "%s", dst+"blob.bin").CombinedOutput(); err == nil {
+		kept, _ = strconv.Atoi(strings.TrimSpace(string(out)))
+	}
+	t.Logf("the target kept %d of %d bytes (--partial)", kept, size)
+	if kept >= size {
+		t.Fatalf("the whole file arrived (%d bytes) although the session was cut: the cut did not cut", kept)
+	}
+	// The revoked session gives no new ticket.
+	if _, _, status := gatewayConnect(t, gatewayURL, operatorToken, first); status == http.StatusOK {
+		t.Fatal("a terminated session gave a ticket")
+	}
+	// The auditor reads how much left before the cut, not only that the transfer began.
+	var cutLine string
+	waitUntil(t, 10*time.Second, "the cut push's end in the recording", func() bool {
+		for _, l := range strings.Split(recording(first), "\n") {
+			if strings.HasPrefix(l, fmt.Sprintf("rsync upload to %q cut by the end of the session, ", dst)) {
+				cutLine = l
+				return true
+			}
+		}
+		return false
+	})
+	t.Logf("the revoked session's recording says: %s", cutLine)
+	if m := regexp.MustCompile(`stream (\d+) bytes client to target`).FindStringSubmatch(cutLine); m == nil || m[1] == "0" {
+		t.Fatalf("the cut line does not say what went up: %q", cutLine)
+	}
+
+	// 2. A new session resumes from what the target kept.
+	second := newSession()
+	if out, err := push(second, "-a", "--partial"); err != nil {
+		t.Fatalf("the resumed push: %v\n%s", err, out)
+	}
+	sum, err := exec.Command("docker", "exec", containerID, "sha256sum", dst+"blob.bin").CombinedOutput()
+	if err != nil || !strings.HasPrefix(string(sum), shaHex(blob)) {
+		t.Fatalf("the resumed file on the target: %s (%v), want sha256 %s", sum, err, shaHex(blob))
+	}
+	var end string
+	waitUntil(t, 10*time.Second, "the resumed push's end in the recording", func() bool {
+		end = recording(second)
+		return strings.Contains(end, fmt.Sprintf("rsync upload to %q ended: exit 0, ", dst))
+	})
+	m := regexp.MustCompile(`ended: exit 0, [^,]+, stream (\d+) bytes client to target`).FindStringSubmatch(end)
+	if m == nil {
+		t.Fatalf("no stream count in %q", end)
+	}
+	up, _ := strconv.Atoi(m[1])
+	t.Logf("the resumed push sent %d bytes for a %d-byte file, %d of which the target kept", up, size, kept)
+	if kept > 0 && up >= size {
+		t.Fatalf("the resumed push sent %d bytes, the whole file: what the target kept was not used", up)
 	}
 }
