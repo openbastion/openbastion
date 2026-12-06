@@ -28,6 +28,7 @@ L'espace self-service des opérateurs ([ADR-0075](../../docs/adr/0075-architectu
   - Un profil qui n'est pas celui du jeton est rejeté.
 - **Sessions** (UP-04) : l'historique de `GET /me/sessions`, filtrable par état et paginé.
   - Une session SSH active se connecte par `POST /sessions/{id}/connect`. Le ticket à usage unique est affiché avec la commande `ssh`, et n'est gardé nulle part. Il disparaît à son échéance, quand on le masque ou quand on quitte la page.
+  - Le même panneau donne les commandes de transfert (UP-05, ADR-0170) : `sftp`, `scp` et `rsync`, sur le même hôte et le même port. Il dit ce qui est gardé d'un transfert. Aucun fichier ne passe par le portail.
   - Terminer (`DELETE /sessions/{id}`) demande une confirmation qui nomme le compte.
   - Aucune action n'est rejouée d'elle-même.
   - Une session RDP ou VNC active ouvre son écran (UP-05, ADR-0162) : `POST /sessions/{id}/connect`, le seul appel fait avec `credentials: "same-origin"`, pour le cookie `HttpOnly` d'attachement. La réponse doit être l'attachement de cette session, sinon rien ne s'ouvre. L'écran est `ScreenView` de `@openbastion/screen`, dans les mots du portail ; pas de collage de secret (ADR-0133).
