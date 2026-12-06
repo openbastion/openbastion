@@ -6228,5 +6228,11 @@ Validation de l'incrément 65 :
   - 2022 en 32 bpp : 117 s plus tard, avec un nettoyage du disque de 134 s contre 78 s ailleurs.
   - Le gain est plus petit que celui du prototype (3 min 50 s), qui ne construisait rien. Un clone démarre en 1 min environ, mais le téléchargement (110 à 120 s), puis la construction du code (140 à 230 s), passaient avant le test : la construction est devenue le chemin critique.
   - Corrigé : le clone est désormais tiré, déroulé et démarré en arrière-plan pendant la construction. Le nouveau gain reste à mesurer.
+- **Mesuré après correction** (exécution 47680445239) : le job n'attend plus le clone après la construction (0 s partout). Du début du job au premier test RDP réussi :
+  - 2022 en 16 bpp : 5 min 42 s, contre 8 min 40 s installée ;
+  - 2022 en 32 bpp : 6 min 24 s, contre 8 min 32 s ;
+  - 2019 : 5 min 06 s, contre 10 min 39 s.
+  - Les jobs console et fr-FR, toujours installés, mettent 7 min 00 s et 7 min 16 s dans la même exécution.
+- **L'isolation qui échouait sur les clones en 16 bpp** (4 jobs sur 7) : la cause est une course entre connexions successives du banc. Les journaux de Windows montrent la session remplacée (code 5) quand `Reactivation` se connecte 70 ms après la fermeture d'une autre connexion. Chaque connexion d'isolation attend désormais 5 s après la précédente (`windowsSettle`) ; un test et sa contre-épreuve vérifient l'attente. Ni le clone ni `pkg/rdp` ne sont en cause.
 - **Renversable** : le critère « sans session, en-US » ; la reconstruction hebdomadaire des deux versions.
 
