@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const css = readFileSync(resolve(root, "styles.css"), "utf8");
+const css = ["foundation.css", "primitives.css", "styles.css"].map((f) => readFileSync(resolve(root, f), "utf8")).join("\n");
 
 function declarations(selector) {
   const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -70,6 +70,22 @@ const pairs = [
   ["badge neutre", "--ob-color-text-secondary", "--ob-color-bg-surface-subtle", 4.5],
 ];
 
+// The sign-in page of each application (ADR-0168): blue for the User Portal, the :root values;
+// orange for the Admin UI, under [data-portal="admin"].
+const loginPairs = [
+  ["texte sur action de connexion", "--ob-color-login-panel-text", "--ob-color-login-primary", 4.5],
+  ["texte sur action de connexion survolée", "--ob-color-login-panel-text", "--ob-color-login-primary-strong", 4.5],
+  ["accent de connexion", "--ob-color-login-accent", "--ob-color-login-surface", 4.5],
+  ["badge de l'application", "--ob-color-login-accent", "--ob-color-login-header", 4.5],
+  ["texte de connexion", "--ob-color-login-text", "--ob-color-login-surface", 4.5],
+  ["texte secondaire de connexion", "--ob-color-login-muted", "--ob-color-login-surface", 4.5],
+  ["accroche du panneau", "--ob-color-login-panel-accent", "--ob-color-login-panel", 4.5],
+  ["texte du panneau", "--ob-color-login-panel-muted", "--ob-color-login-panel", 4.5],
+  ["pied du panneau", "--ob-color-login-panel-body", "--ob-color-login-panel", 4.5],
+  ["garanties sur leur carte", "--ob-color-login-panel-body", "--ob-color-login-panel-raised", 4.5],
+  ["texte d'assurance", "--ob-color-login-assurance-text", "--ob-color-login-assurance", 4.5],
+];
+
 const lightValues = declarations(":root");
 for (const [theme, selector] of [["clair", null], ["sombre", ':root[data-theme="dark"]']]) {
   const values = selector ? new Map([...lightValues, ...declarations(selector)]) : lightValues;
@@ -79,5 +95,15 @@ for (const [theme, selector] of [["clair", null], ["sombre", ':root[data-theme="
       throw new Error(`${theme}: ${label} ${actual.toFixed(2)}:1 < ${minimum}:1`);
     }
     process.stdout.write(`${theme}: ${label} ${actual.toFixed(2)}:1 (>= ${minimum}:1)\n`);
+  }
+  for (const [portal, portalSelector] of [["portail", null], ["administration", '[data-portal="admin"]']]) {
+    const scoped = portalSelector ? new Map([...values, ...declarations(portalSelector)]) : values;
+    for (const [label, foreground, background, minimum] of loginPairs) {
+      const actual = contrast(foreground, background, scoped);
+      if (actual + 0.005 < minimum) {
+        throw new Error(`${theme}, ${portal}: ${label} ${actual.toFixed(2)}:1 < ${minimum}:1`);
+      }
+      process.stdout.write(`${theme}, ${portal}: ${label} ${actual.toFixed(2)}:1 (>= ${minimum}:1)\n`);
+    }
   }
 }

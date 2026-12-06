@@ -33,11 +33,11 @@ on:
       - test/integration/screen_rdp_choice_browser_test.go
       - services/proxy/rdp-vnc-proxy/internal/engine/rdp_graphics.go
       - test/integration/cdp_test.go
-      - web/admin-ui/src/features/screen/**
+      - web/admin-ui/src/pages/screen/**
       # The screen client itself, shared with the User Portal (ADR-0162).
       - web/packages/screen/**
-      - web/admin-ui/src/features/sessions/Sessions.tsx
-      - web/admin-ui/src/features/sessions/SessionDetail.tsx
+      - web/admin-ui/src/pages/sessions/Sessions.tsx
+      - web/admin-ui/src/pages/sessions/SessionDetail.tsx
       - web/admin-ui/src/app/AppShell.tsx
 permissions:
   contents: read

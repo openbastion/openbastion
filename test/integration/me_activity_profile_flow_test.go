@@ -192,6 +192,8 @@ func TestMeActivityAndProfile_EndToEnd_OnesOwnRecord_AsTheChainAndTheDirectoryHo
 		page.call("Page.navigate", map[string]any{"url": gateway.baseURL + "/portal/"})
 		page.waitTrue("the portal's login form", `!!document.querySelector('input[autocomplete="username"]')`, 30*time.Second)
 		page.fill(`input[autocomplete="username"]`, aliceName)
+		page.clickButton("Continuer") // the identifier, then the password (ADR-0165)
+		page.waitTrue("the password step", `!!document.querySelector('input[autocomplete="current-password"]')`, 10*time.Second)
 		page.fill(`input[autocomplete="current-password"]`, "alice-password-123")
 		page.clickButton("Se connecter")
 		section := func(name string) string {

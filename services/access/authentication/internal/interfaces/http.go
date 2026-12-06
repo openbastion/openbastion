@@ -227,6 +227,16 @@ func (s *HTTPServer) handleOIDCInfo(w http.ResponseWriter, r *http.Request) {
 
 type oidcStartRequest struct {
 	Provider string `json:"provider"`
+	// Application the login returns to (ADR-0169); empty, the Admin UI.
+	Application string `json:"application"`
+}
+
+// applicationOf: the named application, the Admin UI when none is named.
+func applicationOf(named string) string {
+	if named == "" {
+		return application.ApplicationAdminUI
+	}
+	return named
 }
 
 func (s *HTTPServer) handleOIDCStart(w http.ResponseWriter, r *http.Request) {
@@ -240,7 +250,7 @@ func (s *HTTPServer) handleOIDCStart(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "the body is not a start", http.StatusBadRequest)
 		return
 	}
-	u, err := s.svc.StartOIDC(r.Context(), req.Provider)
+	u, err := s.svc.StartOIDCFor(r.Context(), req.Provider, applicationOf(req.Application))
 	if err != nil {
 		oidcError(w, err)
 		return
@@ -250,8 +260,9 @@ func (s *HTTPServer) handleOIDCStart(w http.ResponseWriter, r *http.Request) {
 }
 
 type oidcCallbackRequest struct {
-	Code  string `json:"code"`
-	State string `json:"state"`
+	Code        string `json:"code"`
+	State       string `json:"state"`
+	Application string `json:"application"`
 }
 
 func (s *HTTPServer) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
@@ -264,7 +275,7 @@ func (s *HTTPServer) handleOIDCCallback(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, "the body is not a callback", http.StatusBadRequest)
 		return
 	}
-	token, ttl, err := s.svc.FinishOIDC(r.Context(), req.Code, req.State)
+	token, ttl, err := s.svc.FinishOIDCFor(r.Context(), req.Code, req.State, applicationOf(req.Application))
 	if err != nil {
 		oidcError(w, err)
 		return
@@ -278,8 +289,10 @@ func oidcError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, application.ErrOIDCOff):
 		http.Error(w, "federated login is not configured", http.StatusNotFound)
-	case errors.Is(err, application.ErrProviderRequired), errors.Is(err, application.ErrUnknownProvider):
+	case errors.Is(err, application.ErrProviderRequired), errors.Is(err, application.ErrUnknownProvider), errors.Is(err, application.ErrUnknownApplication):
 		http.Error(w, err.Error(), http.StatusBadRequest)
+	case errors.Is(err, application.ErrNotOffered):
+		http.Error(w, err.Error(), http.StatusNotFound)
 	case errors.Is(err, application.ErrNoRole):
 		log.Printf("authentication: federated login refused: %v", err)
 		http.Error(w, "this identity has no OpenBastion role", http.StatusForbidden)

@@ -267,6 +267,7 @@ test-integration: build
 ui-tokens-test:
 	node web/packages/design-tokens/scripts/check-contrast.mjs
 	node web/packages/design-tokens/scripts/check-app-colors.mjs
+	node web/packages/design-tokens/scripts/check-tailwind-theme.mjs
 ui-icons:
 	cd web/packages/icons && npm ci --no-audit --no-fund && npm run build
 ui-test: ui-icons ui-tokens-test

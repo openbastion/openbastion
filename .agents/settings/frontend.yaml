@@ -2,6 +2,8 @@ admin_ui:
   path: web/admin-ui
   adr: ADR-0036
   runtime_dependencies: [react, react-dom]
+  build_dependencies: [tailwindcss@4.3.5, "@tailwindcss/postcss@4.3.5"]   # ADR-0166 : PostCSS, thème = design tokens, sans préflight
+  shared_ui_peer_dependencies: [tailwind-merge@3.7.3]   # ADR-0167 : cn de @openbastion/ui ; installé par chaque application, mappé dans tsconfig paths
   shared_ui_radix_peer_dependencies: ["@radix-ui/react-dialog", "@radix-ui/react-alert-dialog", "@radix-ui/react-dropdown-menu", "@radix-ui/react-popover", "@radix-ui/react-tooltip", "@radix-ui/react-accordion", "@radix-ui/react-collapsible", "@radix-ui/react-context-menu", "@radix-ui/react-hover-card", "@radix-ui/react-menubar", "@radix-ui/react-navigation-menu", "@radix-ui/react-tabs"]
   node: "24 constaté dans le codespace"
   install: npm ci                             # versions exactes, lockfile commité
@@ -23,4 +25,7 @@ user_portal:
   csp: stricte, aucun script en ligne ni origine tierce, frame-ancestors 'none'
   token_storage: mémoire seulement
   preview_flag: BASE44_PREVIEW_MODE=1     # seul drapeau qui change vite.config.ts (base / et relais vers la Gateway)
+  shared_packages: ["@openbastion/ui", "@openbastion/design-tokens", "@openbastion/icons", "@openbastion/screen", "@openbastion/auth-ui"]
+  tailwind_entry: src/app/tailwind.css      # entre primitives.css et styles.css (ADR-0167) ; @source vers web/packages/auth-ui/src et web/packages/ui/src
+  stylesheet_order: [design-tokens/foundation.css, design-tokens/primitives.css, src/app/tailwind.css, design-tokens/styles.css]   # portail : puis portal.css
   rules: rules/frontend.md

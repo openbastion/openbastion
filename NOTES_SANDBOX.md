@@ -3169,7 +3169,7 @@ L'ADR les promettait, le code ne les tenait pas. Mesuré par lecture du dépôt 
 
 Critères de sortie de l'incrément 1 d'ADR-0071 (VNC) franchis, sauf les limites ci-dessous.
 
-**Admin UI** (`web/admin-ui/src/features/screen/`) : lecteur d'écran sur canvas, contrat `openbastion.screen.v1` décodé strictement, `createImageBitmap` sans `<img>` donc sans relâcher la CSP, table de touches, coordonnées bornées à la trame, `RELEASE_ALL` à la perte du focus, déplacements coalescés par image d'animation, aucune reconnexion automatique (l'attache est à usage unique), socket ouvert seulement sur la même origine. Comptes VNC : enregistrement sans clé d'hôte ni rotation, `PUT /vault/accounts/{id}/tls-pin`. Sessions : protocole choisi, bouton « Ouvrir l'écran » sur une session VNC active. `Api.connectScreen` est le seul appel en `credentials: same-origin` : un navigateur ignore `Set-Cookie` sous `omit`, et aucun test à faux `fetch` ne l'aurait vu. Le relais Vite passe `ws: true` sous `BASE44_PREVIEW_MODE=1`.
+**Admin UI** (`web/admin-ui/src/pages/screen/`) : lecteur d'écran sur canvas, contrat `openbastion.screen.v1` décodé strictement, `createImageBitmap` sans `<img>` donc sans relâcher la CSP, table de touches, coordonnées bornées à la trame, `RELEASE_ALL` à la perte du focus, déplacements coalescés par image d'animation, aucune reconnexion automatique (l'attache est à usage unique), socket ouvert seulement sur la même origine. Comptes VNC : enregistrement sans clé d'hôte ni rotation, `PUT /vault/accounts/{id}/tls-pin`. Sessions : protocole choisi, bouton « Ouvrir l'écran » sur une session VNC active. `Api.connectScreen` est le seul appel en `credentials: same-origin` : un navigateur ignore `Set-Cookie` sous `omit`, et aucun test à faux `fetch` ne l'aurait vu. Le relais Vite passe `ws: true` sous `BASE44_PREVIEW_MODE=1`.
 
 **Défauts que seule la chaîne réelle a révélés, corrigés avec leur preuve** :
 
@@ -3941,7 +3941,7 @@ Avant, c'était `target_unreachable` (RDP) ou `codec_unsupported` (VNC), sans au
 
 ## 2026-11-09 — ADR-0071 : le lecteur de l'écran enregistré, dans l'Admin UI
 
-Incrément 75. La page « Enregistrements » relit l'écran d'une session RDP ou VNC (`web/admin-ui/src/features/audit/VideoReplay.tsx`) :
+Incrément 75. La page « Enregistrements » relit l'écran d'une session RDP ou VNC (`web/admin-ui/src/pages/audit/VideoReplay.tsx`) :
 - les PNG acquittés, au rythme enregistré (écarts bornés entre 40 ms et 2 s, vitesse ×1, ×2 ou ×4), image par image ou par le curseur ;
 - les segments lus au fil de la relecture, cinq images d'avance au plus, chacun audité au nom de l'auditeur ;
 - refus d'un segment invalide (PNG, 4 Mio, horodatage, nombre d'images) ; arrêt au-delà de 256 Mio chargés ;
@@ -6020,6 +6020,98 @@ Validation de l'incrément 65 :
 - **Conditions** : le test se saute sans `TEST_DATABASE_URL`. La partie navigateur se saute sans portail construit (`make ui-build`) ou sans Chrome.
 - **Constaté** : une action de l'utilisateur n'apparaît dans « Activité » qu'au bout de 10 s, la marge d'horloge du portail (renversable).
 - **ADR-0163** : mise en œuvre complète (#389 à #393).
+
+## 2026-12-05 — ADR-0165 et ADR-0166 : `@openbastion/auth-ui` et Tailwind sur les tokens
+
+- **Fait** : le paquet `web/packages/auth-ui/` (`AuthFlow`, `SecondFactor`, `EnrollWizard`, `CodeForm`, cérémonies WebAuthn déplacées de l'Admin UI). Il réalise la maquette fournie (`auth-ui-package`, `auth-standalone`) sur le contrat `/auth/login` et `/auth/mfa/*`. Le User Portal passe à `AuthFlow` : clé de sécurité, enrôlement, clé de secours. L'Admin UI utilise `SecondFactor`. Tailwind 4.3.5 par `@tailwindcss/postcss` dans les deux applications, avec le thème `design-tokens/tailwind.css` (`--*: initial`, chaque valeur un `var(--ob-…)`). 178 lignes `.second-factor-*` retirées de `styles.css`.
+- **Vérifié** : `make ui-test ui-build` vert (Admin UI 408, portail 187), gardes de tokens vertes. Mutations : 5 sur 5 tuées dans les cérémonies, 5 sur 5 dans le thème, 2 contre-épreuves de compilation. Sur processus réels, avec le Chromium de Playwright (`CHROME`) et PostgreSQL (`obpg`), sont verts : ADR-0134 (enrôlement d'une clé virtuelle), écran VNC (Admin UI et portail), activité et profil du portail, collage opérateur.
+- **Non vérifié ici** : `TestScreenFlow_RDPOperatorPasteInAHeadlessBrowser` s'est sauté (cible RDP absente) ; le sélecteur corrigé est le même que celui du test VNC vert. Une vraie clé matérielle. Le rendu visuel dans la prévisualisation Base44.
+- **Constaté** : `make build` échoue sur cet hôte, faute de `buf` (`proto-gen`). C'est antérieur à ce changement. La garde d'ADR-0134 (« un rôle strict ne se voit pas proposer de code ») visait `#second-factor-code`, disparu : elle vise maintenant `input[name="code"]`.
+- **Non repris de la maquette**, faute de contrat : passkey sans mot de passe, codes de récupération, confiance à l'appareil, push, détection SSO, nom d'appareil, verrouillage côté client.
+- **Suite** : migration des classes `ob-*` (backlog § 2.4), une famille de primitives par PR ; puis le premier pas de l'Admin UI dans `AuthFlow` (annuaires, OIDC).
+
+## 2026-12-06 — ADR-0167 : classes `ob-*` vers Tailwind, famille 1 (formulaires et actions)
+
+- **Fait** : `Button`, `Input`, `Textarea`, `Label`, `Checkbox`, `Select`, `Switch`, `Slider`, `InputOTP`, `Form`, `FormField`, `FormDescription`, `RadioGroup`, `Toggle` et `ToggleGroup` sont écrits en utilitaires sur le thème des tokens. Ils portent `data-slot` (et `data-variant` pour `Button`). `cn` repose sur `tailwind-merge` 3.7.3. `styles.css` est découpée en `foundation.css`, `primitives.css` et `styles.css`, et l'entrée Tailwind se charge entre les deux dernières. 71 sélecteurs retirés de `primitives.css`, 2 de `styles.css` ; 24 réécrits en `[data-slot="…"]`. Il reste 137 classes `ob-*` sur 165.
+- **Vérifié** : banc d'équivalence (hors dépôt) à 0 écart sur les builds avant et après.
+  - Au repos : 69 relevés et 14 877 éléments pour l'Admin UI, 21 et 1 207 pour le portail.
+  - En `:hover`, `:focus-visible` et `:active` forcés, et en `forced-colors` : 7 767 et 1 035.
+  - Contre-épreuve : une mutation du fond de survol donne 68 écarts.
+  - `make ui-test ui-build` vert (Admin UI 413, portail 187). Trois mutations de `cn` et des primitives sont tuées.
+  - Navigateur sur processus réels, verts : ADR-0134, écran VNC, activité et profil, collage opérateur.
+  - `docker build --target ui` vert.
+- **Constaté** :
+  - Tailwind écrit `[font:inherit]` après `text-*` ; d'où l'utilitaire `inherit-font`.
+  - `tailwind-merge` retire `leading-*` devant `text-sm` ; d'où une exception dans `cn`.
+  - Quatre bancs lancés en parallèle donnent de faux écarts (largeurs de colonnes) ; le banc se lance seul.
+- **Non vérifié ici** : le second facteur, et les primitives absentes des écrans du banc (`Slider`, `RadioGroup` horizontal). Pour eux, l'équivalence tient à la conversion règle par règle et au test qui compile chaque classe.
+- **Suite** : famille 2, les retours (`Alert`, `Notice`, `Badge`).
+
+## 2026-12-06 — ADR-0167, famille 2 : retours ; banc fiabilisé
+
+- **Fait** : `Alert` et `Badge` sont écrits en utilitaires ; ils portent `data-slot` et `data-tone`. `noticeClass` est exporté pour les quatre avis d'erreur dessinés en élément simple. 12 sélecteurs retirés de `primitives.css`, 5 réécrits dans `styles.css`. Il reste 126 classes `ob-*`.
+- **Constaté** :
+  - Les quatre avis portaient `ob-notice--error`, une classe sans règle : ils restent sans teinte, à l'identique. Les passer en `danger` est un choix visible du propriétaire.
+  - Un `index.html` local non commité chargeait une police Google. Elle entrait dans les builds du banc, et rendait les largeurs de texte aléatoires : c'était le « faux écart en parallèle » noté pour la famille 1.
+  - Le banc attend maintenant `document.fonts.ready` et deux images stables. Les références sont reconstruites depuis le commit de #394, sans police réseau.
+- **Vérifié** : avec ce banc, la référence contre elle-même, la famille 1 (#395) et la famille 2 donnent 0 écart, au repos et en états forcés, pour l'Admin UI et le portail. Contre-épreuve : une couleur de badge modifiée donne 459 écarts. `make ui-test ui-build` vert (413 et 187 tests). Les quatre tests de navigateur Go sont verts.
+- **Repris dans ce lot, depuis les modifications locales** : ADR-0142 « maquette » renuméroté ADR-0164, titres des pages, `go.work.sum`. Ne sont pas repris : les polices Google, bloquées par la CSP servie, et les classes de palette sur `<body>`, exclues par ADR-0166.
+- **Suite** : la page de connexion commune (ADR-0168), puis la famille des surfaces.
+
+## 2026-12-06 — ADR-0168 : une seule page de connexion pour l'Admin UI et le User Portal
+
+- **Fait** :
+  - `@openbastion/auth-ui` exporte `AuthShell`, la page de l'écran de référence : panneau de marque, langue, carte, aide et mentions. `AuthFlow` reçoit au premier pas `before` (fournisseurs OIDC et séparateur), `sources` (annuaires) et `remember` (identifiant retenu par l'application). Son en-tête suit les tokens de connexion, et non plus `warning`.
+  - L'Admin UI s'en sert pour sa connexion (en deux temps) et pour son retour OIDC. Le portail s'en sert aussi, avec le panneau. Environ 500 lignes `login-*` sont retirées de `styles.css`.
+  - L'accent se choisit par `data-portal` : bleu par défaut, orange sous `[data-portal="admin"]` (`--ob-palette-orange-*`). `check-contrast.mjs` vérifie 11 paires de connexion, par application et par thème.
+- **Constaté** :
+  - En thème sombre, la page n'était pas claire, contrairement à ce qu'annonçait `foundation.css`. Ses tokens reposaient sur les neutres que le thème sombre redéfinit, et les champs gardaient un fond blanc sous un texte clair.
+  - Corrigé : neutres propres (`--ob-palette-login-neutral-*`), `color-scheme: light`, champs sur les tokens de connexion. Les captures en clair et en sombre ont été relues.
+  - La garde qui compile chaque classe a trouvé `pt-32` et `pt-24`, absents de l'échelle des tokens.
+  - Relevé par le propriétaire : au survol, l'action de l'Admin UI passait au bleu. Le survol était écrit `hover:`, et celui de la variante `primary` (`[&:hover:not(:disabled)]:bg-accent-strong`), plus spécifique, l'emportait ; `tailwind-merge` gardait les deux. Corrigé avec le même préfixe, pour l'action et pour les boutons fantômes de la carte ; deux gardes le vérifient.
+  - Relevé ensuite : « Continuer », vide et survolé, devenait blanc. La règle `button:hover` de `styles.css` (élément et pseudo-classe) s'applique aussi aux boutons désactivés et l'emporte sur un utilitaire ; l'ancienne page la masquait par `.login-form button[type="submit"]`. Corrigé par `[&:hover:disabled]:` sur les boutons de la carte, mesuré dans le Vite du propriétaire (orange à 50 % au survol), avec une garde. Hors de la page, tout bouton désactivé et survolé garde ce défaut : antérieur, à traiter avec la migration de `Button`.
+- **Vérifié** :
+  - Banc d'équivalence, hors page de connexion : 0 écart au repos (69 et 21 relevés) et en états forcés (7 767 et 1 035). Le pointeur est remis à l'origine après la connexion ; sans cela, 24 faux écarts, tous des survols de lignes et d'onglets.
+  - `make ui-test ui-build` vert : Admin UI 419 tests, portail 188.
+  - Contre-épreuves : `border-warning` remis sur la carte fait échouer la garde ; l'orange 400 sur l'action principale fait échouer le contraste (2,26:1).
+  - Navigateur sur processus réels, verts : ADR-0134, écran VNC (Admin UI et portail), activité et profil, collage opérateur, injection de secret.
+- **Changé pour les tests** : la connexion de l'Admin UI passe par « Continuer ». Les tests Go l'appellent par `enterCredentials` (`cdp_test.go`), et les specs Playwright (`e2e/support.ts`) suivent.
+- **Choix renversables** :
+  - le badge « Administration » et le sous-titre « Console d'administration » ;
+  - l'orange 700 du Tailwind d'origine (#C2410C) ;
+  - le lien « Mot de passe oublié ? », retiré faute de route.
+- **Suite** : l'annuaire et l'OIDC dans le portail (le paquet les accepte déjà), puis la famille des surfaces (ADR-0167).
+
+## 2026-12-06 — ADR-0168 (suite) : l'annuaire dans le portail
+
+- **Fait** : le portail lit `GET /auth/ldap`, comme l'Admin UI, et passe le choix à `AuthFlow` (`sources`). Le premier annuaire est choisi d'abord, et le compte local reste offert. L'annuaire est envoyé par son identifiant à `POST /auth/ldap/login` ; celui des variables `LDAP_*` (identifiant vide) part sans nom, comme dans l'Admin UI. Une réponse hors contrat, un refus ou `enabled: false` laissent le compte local seul.
+- **Vérifié** :
+  - Tests du portail : 192, verts trois fois de suite. Ils couvrent l'annuaire par défaut, le choix par identifiant, le compte local choisi, l'annuaire sans identifiant et les réponses hors contrat. La lecture des annuaires part sans jeton.
+  - Contre-épreuve : la route forcée sur `/auth/login` fait échouer trois tests.
+  - Un échec isolé de `screen.test.tsx` (« closes the screen… ») ne s'est pas reproduit, ni seul ni en trois passages complets.
+- **Non vérifié ici** : la connexion par annuaire du portail dans un navigateur, sur processus réels, contre un vrai annuaire. La route est celle de l'Admin UI, couverte côté serveur.
+- **Écarté, à décider** : l'OIDC dans le portail. La Gateway n'a qu'une URL de retour (`OIDC_REDIRECT_URL`, vers `/ui/oidc/callback`). Il faut un ADR : soit une seconde URL de retour liée à l'état, soit un retour commun qui renvoie vers l'application d'origine.
+- **Non repris** : les deux `index.html` locaux du propriétaire, avec leurs polices Google et leurs classes de palette sur `<body>`. Les polices sont bloquées en production par la CSP de l'invariant d'ADR-0036 (`style-src 'self'`), et chargées en développement seulement. Les classes de palette sont exclues par ADR-0166. L'alternative serait des polices hébergées par l'application, sous licence OFL : c'est une dépendance nouvelle, et un rendu visiblement changé, à décider par le propriétaire.
+
+## 2026-12-06 — ADR-0169 proposé : l'OIDC dans le portail
+
+- **Fait** : ADR-0169 rédigé (`Proposé`), sans code. Il prévoit une seconde URL de retour, facultative, par fournisseur (`OIDC_PORTAL_REDIRECT_URL`, `portal_redirect_url`). L'application est enregistrée dans la tentative (`application` à `start` et à `callback`). L'échange se fait avec l'URL de retour de la tentative, et un rappel venu de l'autre application est refusé. `GET /auth/oidc` reçoit `applications`, et l'audit enregistre `application`.
+- **Constaté en lisant le code** : l'URL de retour sert à l'autorisation et à l'échange (`oidc_provider.go`) ; la tentative ne dit pas pour quelle application elle a été ouverte.
+- **Choix révisé** : j'avais d'abord recommandé un retour commun qui renvoie vers l'application d'origine. Je l'ai écarté : il ajoute un saut qui porte le code, il oblige la Gateway à lire la tentative sans la consommer, et il change l'URL déjà déclarée chez les fournisseurs.
+- **Suite** : mise en œuvre après le go du propriétaire. Les tests à écrire sont listés dans l'ADR.
+
+## 2026-12-06 — ADR-0169 accepté et mis en œuvre : l'OIDC dans le portail
+
+- **Fait** : ADR-0169 `Accepté` (« Accepté » du propriétaire). Authentication Service : `StartOIDCFor`/`FinishOIDCFor`, l'application dans la tentative (migration `011`, `application TEXT NOT NULL DEFAULT 'admin-ui'`), l'URL de retour choisie par l'adaptateur (`OIDCConfig.PortalRedirectURL`), `ErrUnknownApplication` (`400`), `ErrNotOffered` (`404`), `application` dans `auth.login`. Gateway : `application` admis à `start` et `callback` (deux noms, sinon `400`), gardé dans la liste `GET /auth/oidc`. Portail : les boutons des fournisseurs offerts au portail, la page `/portal/oidc/callback`. Contrat `openapi.yaml`, documentation d'administration et de déploiement.
+- **Écart trouvé en route** : la Gateway reconstruit `GET /auth/oidc` champ par champ (`id`, `label`) ; sans changement, `applications` y aurait été perdu et le portail n'aurait jamais rien offert. Corrigé et testé.
+- **Correction de l'ADR** : il disait que les refus OIDC (`auth.login_refused`) nommeraient l'application ; ces refus ne sont pas audités aujourd'hui. Point 6 corrigé ; reste au backlog.
+- **Limite** : le bout en bout suit les redirections de Dex en HTTP, pas dans un navigateur réel ; l'Admin UI n'envoie toujours pas `application` (le défaut `admin-ui` vaut pour elle).
+
+## 2026-12-06 — `533ff962` corrigé sur place (connexion : SSO, verrouillage)
+
+- **Constat** (mesuré) : le commit poussé sur la branche de #400 ne compilait pas (`Clock` absent d'`@openbastion/icons`, étape `mfa-verify` inexistante) ; 154 tests du portail et 29 de l'Admin UI échouaient ; un « @ » devenait obligatoire, ce qui fermait la porte à `operator`, `auditor` et aux comptes d'annuaire ; le verrouillage côté client (4 échecs, 30 s) ne se levait qu'au rechargement ; textes et couleurs (`amber-*`) écrits dans le paquet ; commit non signé.
+- **Choix du propriétaire** : « Corriger sur place ». Gardé : la secousse au refus, une attente visible. Réparé : l'attente est celle du `429` de la Gateway (`Retry-After`), sans compteur client ; aucune étape SSO ni domaine codé en dur ; identifiant libre ; textes des applications, tokens d'assurance, animation en token (`--ob-motion-shake`). La correction de `repository-structure.md` est gardée.
+- **Choix renversables** : la secousse respecte `prefers-reduced-motion` ; l'Admin UI lit maintenant `Retry-After` (`ApiError.retryAfter`), comme le portail.
 
 ## 6 décembre 2026 — rsync à travers le proxy SSH (ADR-0082, accepté)
 

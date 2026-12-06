@@ -128,11 +128,9 @@ func TestADR0134_OpenSSHAndAWebAuthnStepUpInARealBrowser(t *testing.T) {
 
 	// 1. The operator signs in; a strict role enrolls its key with an administrator's code, in the page.
 	page.waitTrue("the login form", `!!document.querySelector('input[name="username"]')`, 60*time.Second)
-	page.fill(`input[name="username"]`, operator)
-	page.fill(`input[name="password"]`, operatorPassword)
-	page.clickButton("Se connecter")
+	page.enterCredentials(operator, operatorPassword)
 	page.waitTrue("the key enrollment", `!!document.querySelector('input[name="enrollmentCode"]')`, 30*time.Second)
-	if string(page.eval(`!!document.querySelector('#second-factor-code, input[name="totp_code"]')`)) == "true" {
+	if string(page.eval(`!!document.querySelector('input[name="code"], input[name="totp_code"]')`)) == "true" {
 		t.Fatal("a strict role was offered a TOTP code (ADR-0065, SSH-MFA-012)")
 	}
 	status, issued := postJSONTo(t, authn.baseURL+"/auth/v1/mfa/enrollment-codes", map[string]string{"source": "local", "loginName": operator})
@@ -140,6 +138,8 @@ func TestADR0134_OpenSSHAndAWebAuthnStepUpInARealBrowser(t *testing.T) {
 		t.Fatalf("enrollment code: %d %#v", status, issued)
 	}
 	page.fill(`input[name="enrollmentCode"]`, issued["enrollmentCode"].(string))
+	page.clickButton("Continuer") // the wizard's second step: the ceremony (ADR-0165)
+	page.waitTrue("the key ceremony step", `[...document.querySelectorAll("button")].some((b) => b.innerText.trim() === "Enrôler une clé de sécurité")`, 10*time.Second)
 	page.clickButton("Enrôler une clé de sécurité")
 	page.waitTrue("the signed-in page", `[...document.querySelectorAll("nav button")].some((b) => b.innerText.trim() === "Sessions")`, 30*time.Second)
 	page.screenshot(page.dump, "adr0134-1-signed-in.png")
