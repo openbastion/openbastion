@@ -1,0 +1,264 @@
+package integration_test
+
+// rsync through the proxy against a real OpenSSH server (ADR-0082 § 9): the real rsync client on
+// this machine, the eight services on real processes, and, in Docker, a real sshd that runs the
+// real rsync server, on two distributions whose rsync versions differ. Each must take a push, a
+// delta, a pull, and give the real exit status of a failed transfer; each refusal of ADR-0082
+// must leave the target untouched; the auditor reads every transfer in the recording.
+//
+// It needs Docker and the network (the images install openssh-server and rsync): RSYNC_INTEROP=1,
+// `make test-rsync-interop`. In CI it runs in the integration workflow.
+
+import (
+	"bytes"
+	"crypto/ed25519"
+	"encoding/pem"
+	"fmt"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"golang.org/x/crypto/ssh"
+)
+
+// rsyncTargets are the images of the real target: an sshd and an rsync from each distribution.
+var rsyncTargets = []struct{ name, dockerfile string }{
+	{"debian-bookworm", `FROM debian:bookworm-slim
+RUN apt-get update && apt-get install -y --no-install-recommends openssh-server rsync && rm -rf /var/lib/apt/lists/* \
+ && useradd -m app && echo 'app:app-pw' | chpasswd && mkdir -p /run/sshd && rm -f /etc/ssh/ssh_host_*
+`},
+	{"alpine-3.21", `FROM alpine:3.21
+RUN apk add --no-cache openssh-server rsync && adduser -D app && echo 'app:app-pw' | chpasswd && rm -f /etc/ssh/ssh_host_*
+`},
+}
+
+// The host key every test account is pinned to (ADR-0039), for sshd; and how sshd is run.
+const rsyncTargetTail = `COPY ssh_host_ed25519_key /etc/ssh/ssh_host_ed25519_key
+RUN chmod 600 /etc/ssh/ssh_host_ed25519_key
+EXPOSE 22
+CMD ["/usr/sbin/sshd", "-D", "-e", "-o", "HostKey=/etc/ssh/ssh_host_ed25519_key", "-o", "PasswordAuthentication=yes", "-o", "KbdInteractiveAuthentication=no", "-o", "UsePAM=no"]
+`
+
+func docker(t *testing.T, args ...string) string {
+	t.Helper()
+	out, err := exec.Command("docker", args...).CombinedOutput()
+	if err != nil {
+		t.Fatalf("docker %s: %v\n%s", strings.Join(args, " "), err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// startRsyncTarget builds and runs one target; it returns its address, its container and its
+// rsync version.
+func startRsyncTarget(t *testing.T, name, dockerfile string) (addr, id, version string) {
+	t.Helper()
+	dir := t.TempDir()
+	key, err := ssh.MarshalPrivateKey(ed25519.NewKeyFromSeed(make([]byte, ed25519.SeedSize)), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "ssh_host_ed25519_key"), pem.EncodeToMemory(key), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "Dockerfile"), []byte(dockerfile+rsyncTargetTail), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	image := "openbastion-rsync-interop:" + name
+	docker(t, "build", "-q", "-t", image, dir)
+	id = docker(t, "run", "-d", "--rm", "-p", "127.0.0.1::22", image)
+	t.Cleanup(func() { _ = exec.Command("docker", "rm", "-f", id).Run() })
+	port := docker(t, "port", id, "22/tcp")
+	addr = port[strings.LastIndex(port, "\n")+1:]
+	waitUntil(t, 30*time.Second, name+"'s sshd", func() bool {
+		c, err := net.DialTimeout("tcp", addr, time.Second)
+		if err != nil {
+			return false
+		}
+		defer c.Close()
+		_ = c.SetReadDeadline(time.Now().Add(2 * time.Second))
+		b := make([]byte, 4)
+		n, _ := c.Read(b)
+		return n == 4 && string(b) == "SSH-"
+	})
+	version = strings.SplitN(docker(t, "exec", id, "rsync", "--version"), "\n", 2)[0]
+	t.Cleanup(func() {
+		if t.Failed() {
+			out, _ := exec.Command("docker", "logs", id).CombinedOutput()
+			t.Logf("%s's sshd:\n%s", name, out)
+		}
+	})
+	return addr, id, version
+}
+
+func TestRsyncInterop_RealOpenSSHTargets_TwoRsyncVersions(t *testing.T) {
+	if os.Getenv("RSYNC_INTEROP") != "1" {
+		t.Skip("RSYNC_INTEROP=1 runs rsync against real OpenSSH targets in Docker (make test-rsync-interop)")
+	}
+	for _, bin := range []string{"docker", "rsync", "ssh"} {
+		if _, err := exec.LookPath(bin); err != nil {
+			t.Fatalf("%s is required: %v", bin, err)
+		}
+	}
+	root := repoRoot(t)
+	bins := map[string]string{}
+	for name, pkg := range map[string]string{
+		"vault": "./services/vault/password-vault/cmd/password-vault", "audit": "./services/recording-audit/audit-service/cmd/audit-service",
+		"authz": "./services/access/authorization/cmd/authorization", "authn": "./services/access/authentication/cmd/authentication",
+		"broker": "./services/access/session-broker/cmd/session-broker", "proxy": "./services/proxy/ssh-proxy/cmd/ssh-proxy",
+		"recorder": "./services/recording-audit/command-recorder/cmd/command-recorder", "gateway": "./services/access/api-gateway/cmd/api-gateway",
+	} {
+		bins[name] = buildBinary(t, root, pkg, name+"-82")
+	}
+	audit := startService(t, root, bins["audit"], "19692")
+	vault := startService(t, root, bins["vault"], "19691", "SKIP_DEMO_SEED=1", "AUTHORIZATION_URL=http://127.0.0.1:19693", "AUDIT_URL="+audit.baseURL)
+	authz := startService(t, root, bins["authz"], "19693")
+	authn := startService(t, root, bins["authn"], "19697", "SKIP_DEMO_SEED=1")
+	startService(t, root, bins["recorder"], "19699", "AUTHORIZATION_URL="+authz.baseURL, "AUDIT_URL="+audit.baseURL)
+	startServiceWithExtraPort(t, root, bins["proxy"], "19695", "19696", "VAULT_URL="+vault.baseURL, "AUDIT_URL="+audit.baseURL,
+		"PROXY_SERVICE_ID=ssh-proxy", "RECORDER_URL=http://127.0.0.1:19699", "RECORDING_POLICY=required")
+	broker := startService(t, root, bins["broker"], "19694", "AUTHORIZATION_URL="+authz.baseURL, "VAULT_URL="+vault.baseURL,
+		"AUDIT_URL="+audit.baseURL, "SSH_PROXY_URL=http://127.0.0.1:19695")
+	gateway := startService(t, root, bins["gateway"], "19698", "AUTHENTICATION_URL="+authn.baseURL, "SESSION_BROKER_URL="+broker.baseURL,
+		"COMMAND_RECORDER_URL=http://127.0.0.1:19699", "VAULT_URL="+vault.baseURL, "AUTHORIZATION_URL="+authz.baseURL,
+		"SESSION_ACTION_BURST=50", "SESSION_ACTION_RATE_PER_MINUTE=120")
+
+	authzCreatePolicy(t, authz.baseURL, []string{"platform-admin"}, "vault-admin", "vault:account-admin:*", "allow")
+	authzCreatePolicy(t, authz.baseURL, []string{"platform-admin"}, "dba", "vault:account:*", "allow")
+	authzCreatePolicy(t, authz.baseURL, []string{"platform-admin"}, "session-auditor", "recording:session:*", "allow")
+	authCreateUser(t, authn.baseURL, "operator", "Operator", "op-password-123", []string{"dba"})
+	authCreateUser(t, authn.baseURL, "auditor", "Auditor", "aud-password-123", []string{"session-auditor"})
+	operatorToken, _ := gatewayLogin(t, gateway.baseURL, "operator", "op-password-123")
+	auditorToken, _ := gatewayLogin(t, gateway.baseURL, "auditor", "aud-password-123")
+
+	work := t.TempDir()
+	src := filepath.Join(work, "tree")
+	if err := os.MkdirAll(filepath.Join(src, "sub dir"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	big := bytes.Repeat([]byte("the quarterly figures, line after line\n"), 50000) // ~1.9 MB
+	files := map[string][]byte{"big.txt": big, "sub dir/small.txt": []byte("second file\n")}
+	for name, b := range files {
+		if err := os.WriteFile(filepath.Join(src, name), b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sshOpts := "ssh -p 19696 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o PreferredAuthentications=password -o PubkeyAuthentication=no -o LogLevel=ERROR"
+
+	versions := map[string]string{}
+	for i, target := range rsyncTargets {
+		t.Run(target.name, func(t *testing.T) {
+			addr, id, version := startRsyncTarget(t, target.name, target.dockerfile)
+			versions[target.name] = version
+			t.Logf("%s: %s", target.name, version)
+			accountID := fmt.Sprintf("acc_rsync_%d", i)
+			onboardAccountFull(t, vault.baseURL, accountID, "rsync "+target.name, "app", addr, "app-pw", []string{"vault-admin"})
+			sess, status := gatewayCreateSession(t, gateway.baseURL, operatorToken, "", nil, accountID)
+			if status != http.StatusCreated {
+				t.Fatalf("create session: %d", status)
+			}
+			rsync := func(t *testing.T, args ...string) (string, error) {
+				t.Helper()
+				_, tk, status := gatewayConnect(t, gateway.baseURL, operatorToken, sess.ID)
+				if status != http.StatusOK {
+					t.Fatalf("connect: %d", status)
+				}
+				return withTicket(t, tk, "", "rsync", append([]string{"-e", sshOpts}, args...)...)
+			}
+			const dst = "/home/app/rsync dst"
+			remote := "operator@127.0.0.1:" + dst + "/"
+
+			if out, err := rsync(t, "-a", "--delete", src+"/", remote); err != nil {
+				t.Fatalf("push: %v\n%s", err, out)
+			}
+			// A delta: one line changed, a later time; the stream up is a fraction of the file.
+			changed := append([]byte("THE"), big[3:]...)
+			if err := os.WriteFile(filepath.Join(src, "big.txt"), changed, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			later := time.Now().Add(time.Hour)
+			if err := os.Chtimes(filepath.Join(src, "big.txt"), later, later); err != nil {
+				t.Fatal(err)
+			}
+			if out, err := rsync(t, "-a", "--no-whole-file", "--partial", src+"/", remote); err != nil {
+				t.Fatalf("delta: %v\n%s", err, out)
+			}
+			back := filepath.Join(work, "back-"+target.name)
+			if out, err := rsync(t, "-az", remote, back+"/"); err != nil {
+				t.Fatalf("pull: %v\n%s", err, out)
+			}
+			if got, _ := os.ReadFile(filepath.Join(back, "big.txt")); !bytes.Equal(got, changed) {
+				t.Fatalf("pull: big.txt has %d bytes, want the changed file (%d)", len(got), len(changed))
+			}
+			if got, _ := os.ReadFile(filepath.Join(back, "sub dir", "small.txt")); string(got) != "second file\n" {
+				t.Fatalf("pull: small.txt is %q", got)
+			}
+			// A transfer that fails on the target: its real exit status is the client's, and recorded.
+			out, err := rsync(t, "-a", "operator@127.0.0.1:/home/app/does-not-exist/", filepath.Join(work, "none")+"/")
+			if err == nil {
+				t.Fatalf("a pull of a missing path succeeded:\n%s", out)
+			}
+			exitCode := -1
+			if ee, ok := err.(*exec.ExitError); ok {
+				exitCode = ee.ExitCode()
+			}
+			if exitCode != 23 {
+				t.Fatalf("a pull of a missing path: exit %d, want rsync's 23 (partial transfer)\n%s", exitCode, out)
+			}
+			// Refused by the proxy before the target runs anything.
+			for _, refused := range [][]string{
+				{"-a", "--rsync-path=touch /home/app/r1; rsync", src + "/", "operator@127.0.0.1:/home/app/r1d/"},
+				{"-a", "-s", src + "/", "operator@127.0.0.1:/home/app/r2/"},
+				{"-a", "--remote-option=--log-file=/home/app/r3.log", src + "/", "operator@127.0.0.1:/home/app/r3/"},
+				{"-a", src + "/", "operator@127.0.0.1:/home/app/../app/r4/"},
+			} {
+				if out, err := rsync(t, refused...); err == nil {
+					t.Fatalf("rsync %q went through:\n%s", refused, out)
+				}
+			}
+			listing := docker(t, "exec", id, "ls", "-A", "/home/app")
+			for _, never := range []string{"r1", "r1d", "r2", "r3", "r3.log", "r4"} {
+				for _, f := range strings.Fields(listing) {
+					if f == never {
+						t.Fatalf("/home/app/%s exists: a refused rsync ran (%s)", never, listing)
+					}
+				}
+			}
+
+			var all string
+			waitUntil(t, 10*time.Second, "the transfers in the recording", func() bool {
+				status, _, page := gatewayGetRecording(t, gateway.baseURL, auditorToken, sess.ID, "?pageSize=200")
+				all = strings.Join(page.commands(), "\n")
+				return status == http.StatusOK && strings.Count(all, " ended: exit ") >= 4
+			})
+			for _, want := range []string{
+				fmt.Sprintf(`rsync upload to %q (options "-logDtpre.iLsfxCIvu" "--delete")`, dst+"/"),
+				fmt.Sprintf("rsync upload to %q ended: exit 0, ", dst+"/"),
+				fmt.Sprintf(`rsync upload to %q (options "-logDtpre.iLsfxCIvu" "--partial")`, dst+"/"),
+				fmt.Sprintf("rsync download from %q (options ", dst+"/"),
+				fmt.Sprintf("rsync download from %q ended: exit 0, ", dst+"/"),
+				`rsync download from "/home/app/does-not-exist/" ended: exit 23, `,
+			} {
+				if !strings.Contains(all, want) {
+					t.Fatalf("the recording lacks %q:\n%s", want, all)
+				}
+			}
+			for _, refusedPath := range []string{"r1d", "/r2/", "/r3/", "r4"} {
+				if strings.Contains(all, refusedPath) {
+					t.Fatalf("a refused rsync is in the recording as a transfer (%s):\n%s", refusedPath, all)
+				}
+			}
+			// Put the file back for the next target's delta.
+			if err := os.WriteFile(filepath.Join(src, "big.txt"), big, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+	if !t.Failed() && versions[rsyncTargets[0].name] == versions[rsyncTargets[1].name] {
+		t.Fatalf("both targets run %s: ADR-0082 asks for two versions", versions[rsyncTargets[0].name])
+	}
+}

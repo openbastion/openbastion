@@ -66,7 +66,20 @@ sftp -P 2222 operator@bastion        # puis le ticket
 scp -P 2222 rapport.pdf operator@bastion:/srv/depot/
 ```
 
-**Chaque transfert est enregistré avant d'être transmis**, dans l'enregistrement de la session (le même que les commandes, relu par `GET /sessions/{id}/recording`) : l'ouverture d'un fichier (`sftp open "…" for writing`), chaque modification (`remove`, `rename`, `mkdir`, `rmdir`, `setstat`, `symlink`, `hardlink`, requêtes étendues), et à la fermeture le sens, la taille et le **SHA-256** du contenu (`sftp upload "…" (n bytes, sha256 …)`). Le **contenu n'est pas gardé**. Si le Command Recorder n'acquitte pas, le paquet n'est pas transmis et la session s'arrête. Toute autre commande (`ssh bastion id`, `rsync`…) est refusée.
+**Chaque transfert est enregistré avant d'être transmis**, dans l'enregistrement de la session (le même que les commandes, relu par `GET /sessions/{id}/recording`) : l'ouverture d'un fichier (`sftp open "…" for writing`), chaque modification (`remove`, `rename`, `mkdir`, `rmdir`, `setstat`, `symlink`, `hardlink`, requêtes étendues), et à la fermeture le sens, la taille et le **SHA-256** du contenu (`sftp upload "…" (n bytes, sha256 …)`). Le **contenu n'est pas gardé**. Si le Command Recorder n'acquitte pas, le paquet n'est pas transmis et la session s'arrête. Toute autre commande (`ssh bastion id`…) est refusée.
+
+## rsync (ADR-0082)
+
+`rsync` passe par le proxy, dans les deux sens, avec le même ticket :
+
+```sh
+rsync -a -e 'ssh -p 2222' ./depot/ operator@bastion:/srv/depot/      # puis le ticket
+rsync -a -e 'ssh -p 2222' operator@bastion:/srv/journaux/ ./journaux/
+```
+
+Le proxy n'accepte que le côté serveur de rsync, dans une grammaire fermée : un seul chemin, sans `..`, ni `~` en tête, ni caractère non ASCII. Les options qui écrivent ailleurs sur la cible sont refusées (`--log-file`, `--temp-dir`, `--partial-dir`, `--backup-dir`, `--link-dest`…), comme `--rsync-path`, `-s`/`--secluded-args`, `--remove-source-files` et le mode démon (`rsync://`). Un chemin relatif part du répertoire personnel du compte : écrire `dossier/`, pas `~/dossier/`.
+
+**L'enregistrement de la session dit le transfert avant qu'il commence** : sens, chemin, options (`rsync upload to "…" (options …)`). À la fin, il dit le statut de sortie, la durée et les octets du flux dans chaque sens (`… ended: exit 0, 1.2s, stream …`). Si le Command Recorder n'acquitte pas le début, rsync ne démarre pas sur la cible. **Contrairement à SFTP et SCP, ni les noms ni les tailles ni les empreintes des fichiers ne sont enregistrés** : le proxy ne décode pas le protocole rsync, et les compteurs sont ceux du flux encodé.
 
 ## Comptes RDP d'un domaine qui ferme NTLM : Kerberos (ADR-0100)
 

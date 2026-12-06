@@ -1,6 +1,6 @@
 # ADR-0082 — rsync distant passe par le proxy SSH, sans shell arbitraire
 
-- **Statut** : Proposé
+- **Statut** : Accepté, le 6 décembre 2026, sur le go du propriétaire du projet (« ADR-0082, accepté »)
 - **Date** : 2026-11-08
 - **Décideurs** : Mainteneurs OpenBastion
 - **Périmètre** : SSH Proxy, Session Broker, Command Recorder, documentation d'administration et tests d'intégration
@@ -83,6 +83,40 @@ Les noms des événements d'audit et leurs champs exacts seront fixés dans les 
 4. Tests d'ordre : événement de démarrage acquitté avant session.Start ; aucun octet envoyé si l'acquittement échoue ; événement de fin écrit avec le code de sortie réel.
 5. Tests de sécurité et de résilience : limites mémoire, débit, durée, backpressure, annulation, révocation, expiration, cible à clé d'hôte incorrecte, recorder indisponible, fuzzing du tokenizer et des options.
 6. Mise à jour de docs/security/known-limitations.md, docs/administration/privileged-accounts.md, docs/roadmap.md et des exemples uniquement après les validations correspondantes.
+
+## Mise en œuvre (6 décembre 2026)
+
+- **Grammaire** (`sshcodec.ParseRsyncCommand`, `rsync.go`) : `rsync --server [--sender] -<drapeaux>[e<capacités>] [options longues] . <chemin>`.
+  - Le découpage est fait sur des espaces simples. Une barre oblique inverse n'est admise que devant une espace : c'est ainsi que rsync ≥ 3.2.4 protège un chemin. Les guillemets, les métacaractères, les caractères de contrôle et l'UTF-8 invalide sont refusés, ainsi qu'une commande de plus de 4096 octets.
+  - Drapeaux courts admis : `vqlogDtprzcnHAXuSWxdROJEkKLmyIi`, chacun une fois au plus. `s` (`--secluded-args`), `b` (sauvegardes) et `T` (répertoire temporaire) sont refusés.
+  - Les capacités qui suivent `e` sont un numéro de protocole facultatif, un point, puis des lettres.
+  - Options longues : une liste fermée, valeur vérifiée pour chacune (`--delete*`, `--partial`, `--inplace`, `--append`, `--compress-level=0..9`, `--bwlimit=<chiffres>`, `--log-format=X`…).
+  - Tout ce qui nomme un autre fichier sur la cible est refusé : `--log-file`, `--temp-dir`, `--partial-dir`, `--backup-dir`, `--*-dest`, `--files-from`. `--remove-source-files` et `--rsync-path` aussi, puisqu'une autre commande que `rsync` est refusée.
+  - Le chemin : un seul, alphabet `a-z A-Z 0-9 ._/-+@~,=:` plus l'espace, sans composant `..`, sans `-` ni `~` en tête, 1024 octets au plus.
+  - La cible exécute une ligne **canonique**, chaque mot entre apostrophes : `'rsync' '--server' … '.' '<chemin>'`.
+- **Relais** (`codec.go`, `ModeRsync`) :
+  - `rsync upload to|download from "<chemin>" (options …)` est acquitté **avant** `session.Start`. Sans acquittement, la cible ne démarre pas et aucun octet n'est relayé.
+  - Le flux est relayé tel quel et compté dans chaque sens. L'erreur standard de la cible va au client.
+  - À la fin, `… ended: exit <statut>, <durée>, stream <n> bytes client to target, <m> bytes target to client` est acquitté **avant** que le client reçoive le statut. Si cette fin ne peut pas être enregistrée, le client reçoit 255 au lieu de 0.
+  - Révocation et expiration coupent la connexion à la cible, comme pour une autre session.
+- **Preuves** :
+  - Tests de grammaire : 19 commandes capturées de vrais clients rsync, et 70 formes refusées. Fuzzing (`FuzzParseRsyncCommand`) : 146 000 exécutions, aucune ligne acceptée ne contient hors apostrophes autre chose que des espaces.
+  - Tests d'ordre au niveau du codec : enregistrement, puis `exec`, puis fin avec le vrai statut ; un refus d'enregistrement fait que la cible ne voit aucun `exec`.
+  - Mutations : 19 sur 20 tuées. La survivante est le filtre des métacaractères du découpage, une défense en profondeur que les vérifications suivantes couvrent : mutant équivalent, dit dans le code.
+  - `transfer_flow_test.go` : rsync à travers huit processus réels.
+  - `rsync_interop_test.go` (`make test-rsync-interop`, dans le workflow d'intégration) : un **vrai sshd OpenSSH** en Docker, sur Debian bookworm (rsync 3.5.0, protocole 32) et sur Alpine 3.21 (rsync 3.5.2, protocole 33), avec le client rsync 3.2.8 (protocole 31). Le scénario couvre :
+    - un envoi d'arborescence avec un chemin contenant une espace ;
+    - un delta : 7 045 octets envoyés pour un fichier de 1,9 Mo modifié ;
+    - une réception compressée ;
+    - un échec réel (statut 23), rendu au client et enregistré ;
+    - quatre refus (`--rsync-path`, `-s`, `--log-file` passé par `--remote-option`, `..`), sans aucune trace sur la cible ;
+    - la relecture par l'auditeur.
+  - Contre-épreuve : sans l'acceptation dans `ssh_server.go`, l'envoi échoue (statut 255).
+- **Écarts au plan de validation** (§ « Plan de validation »), à combler :
+  - pas de test de reprise après interruption ;
+  - pas de test de très gros fichier, ni de limites de débit propres au proxy (`--bwlimit` reste celui du client) ;
+  - pas de test de révocation au milieu d'un transfert rsync : le mécanisme est celui des autres sessions, déjà testé.
+- **Limites, comme le prévoit le § 7** : aucun nom de fichier, aucune taille ni empreinte par fichier ; les compteurs sont ceux du flux encodé. Les chemins non ASCII sont refusés, comme pour `scp` (renversable). rsync est accepté pour toute session SSH : aucune politique par compte, comme SFTP et SCP.
 
 ## Alternatives envisagées
 
