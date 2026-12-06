@@ -73,6 +73,17 @@
   - Quatre contre-épreuves, toutes détectées : panneau des transferts retiré, port retiré de la commande `sftp`, phrase sur ce qui est gardé retirée, ligne de l'écran retirée.
 - **Reste** l'incrément 3 : un vrai `sftp` à travers le proxy avec un ticket obtenu comme le portail l'obtient. Les parcours `sftp`, `scp` et `rsync` sur processus réels existent déjà (`transfer_flow_test.go`, `rsync_interop_test.go`) ; ce qui reste à prouver est le lien entre le ticket affiché et la commande.
 
+**Mise en œuvre — incrément 3, 6 décembre 2026**
+
+- `test/integration/portal_transfer_browser_test.go` : le portail construit, servi par la Gateway, dans un Chrome sans tête, sur huit services réels.
+  - Un clic sur « Se connecter » ; le test lit le ticket et les quatre commandes du panneau.
+  - Chaque commande est lancée telle qu'elle est écrite, avec un ticket neuf comme mot de passe. Le test ne fait que remplir `<fichier>`, `<chemin>` et `<dossier>`, et ajouter les options qui font accepter à ssh la cible de test.
+  - `sftp`, `scp` dans les deux sens et `rsync` arrivent intacts.
+  - Un ticket déjà servi n'ouvre pas de seconde connexion.
+  - L'auditeur relit le nom, la taille et le SHA-256 de chaque fichier SFTP et scp, et le début et la fin du rsync. Aucun contenu n'est dans l'enregistrement.
+- Contre-épreuve : un portail qui écrit `scp -p` (horodatage) au lieu de `scp -P` (port) fait échouer le test. La commande n'atteint pas le proxy (statut 255) et l'enregistrement n'a pas le transfert.
+- En CI, le test tourne dans le job PostgreSQL, qui construit le portail et a Chrome. Ailleurs, il se saute sans portail construit ou sans Chrome. ADR-0170 est mis en œuvre.
+
 **Mise en œuvre prévue**
 
 1. Incrément 1 : cet ADR.
