@@ -42,6 +42,6 @@ Les composants utilisent des utilitaires Tailwind dont le thème est celui des t
 </AuthShell>
 ```
 
-Les deux applications utilisent `AuthShell` et `AuthFlow` : `web/user-portal/src/features/login/Login.tsx` (bleu) et `web/admin-ui/src/features/login/Login.tsx` (orange, avec annuaires, fournisseurs OIDC, langue et identifiant retenu).
+Les deux applications utilisent `AuthShell` et `AuthFlow` : `web/user-portal/src/pages/login/Login.tsx` (bleu) et `web/admin-ui/src/pages/login/Login.tsx` (orange, avec annuaires, fournisseurs OIDC, langue et identifiant retenu).
 
-Le paquet est consommé en source, comme `@openbastion/ui` et `@openbastion/screen`. Ses tests tournent dans les applications : `web/admin-ui/src/features/login/auth-ui.test.ts`, `webauthn.test.tsx`, `login.test.tsx`, `auth-shell.test.tsx` et `web/user-portal/src/features/login/Login.test.tsx`.
+Le paquet est consommé en source, comme `@openbastion/ui` et `@openbastion/screen`. Ses tests tournent dans les applications : `web/admin-ui/src/pages/login/auth-ui.test.ts`, `webauthn.test.tsx`, `login.test.tsx`, `auth-shell.test.tsx` et `web/user-portal/src/pages/login/Login.test.tsx`.

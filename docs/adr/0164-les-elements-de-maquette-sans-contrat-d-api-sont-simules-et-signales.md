@@ -6,7 +6,7 @@
 
 **Décision**
 
-1. Ces éléments sont rendus avec des **données simulées**, définies à un seul endroit : `web/admin-ui/src/features/mockup/simulatedData.ts`. Elles sont statiques, ne partent jamais vers l'API, ne sont jamais stockées, et sont perdues au rechargement.
+1. Ces éléments sont rendus avec des **données simulées**, définies à un seul endroit : `web/admin-ui/src/pages/mockup/simulatedData.ts`. Elles sont statiques, ne partent jamais vers l'API, ne sont jamais stockées, et sont perdues au rechargement.
 2. Toute surface qui les affiche porte le badge visible « Données simulées » (`SimulatedBadge`), avec une explication au survol. Aucun chiffre simulé n'apparaît dans une carte d'indicateur ni dans un tableau alimenté par l'API.
 3. Elles ne sont montées que dans deux endroits : l'onglet *En direct* de Sessions (`SimulatedSessions` : tableau RTT/FPS, prise en main, session admin, tiroir d'inspection) et l'onglet *Journal d'audit* (`SimulatedAuditEvents`). Aucune action simulée n'appelle le Vault, le Session Broker ni les politiques : elles ne donnent aucun accès réel.
 4. Quand un contrat réel existe (flux de sessions, métriques, prise en main, audit lisible), l'élément simulé correspondant est remplacé, puis le dossier `features/mockup/` est supprimé. Chaque contrat fera son propre ADR, avec ses invariants (prise en main : identité, audit fail-closed, enregistrement obligatoire).
