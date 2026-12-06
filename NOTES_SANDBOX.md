@@ -6222,5 +6222,11 @@ Validation de l'incrément 65 :
   - `openbastion/iso-windows` construit une image par version, 2022 et 2019 chaque semaine, et mesure l'empreinte de l'ISO téléchargée.
 - **Vérifié** : trois tests de `prepare.sh` et un test de `base-image.ref` ; les neuf contre-épreuves sont détectées (base qui garde le certificat, clone qui le laisse dans `oem/`, profondeur absente, mot de passe fixe, console clonée, mot de passe dans `oem/`, version inconnue, référence par étiquette, version épinglée deux fois).
 - **Non vérifié** : l'intérieur du disque n'est pas analysé ; le mot de passe aléatoire de la construction peut y subsister dans des blocs libérés, sans usage puisque chaque clone pose le sien.
+- **Mesuré dans la matrice** (exécution 47674094446, comparée aux jobs installés de 47661246535 ; une mesure par cible). Le test trouve la cible prête :
+  - 2022 en 16 bpp : 99 s plus tôt ;
+  - 2019 : 123 s plus tôt ;
+  - 2022 en 32 bpp : 117 s plus tard, avec un nettoyage du disque de 134 s contre 78 s ailleurs.
+  - Le gain est plus petit que celui du prototype (3 min 50 s), qui ne construisait rien. Un clone démarre en 1 min environ, mais le téléchargement (110 à 120 s), puis la construction du code (140 à 230 s), passaient avant le test : la construction est devenue le chemin critique.
+  - Corrigé : le clone est désormais tiré, déroulé et démarré en arrière-plan pendant la construction. Le nouveau gain reste à mesurer.
 - **Renversable** : le critère « sans session, en-US » ; la reconstruction hebdomadaire des deux versions.
 

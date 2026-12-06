@@ -131,33 +131,41 @@ jobs:
           mode: restore
           dir: ${{ runner.temp }}/windows
           version: ${{ env.WINDOWS_VERSION }}
-      - name: The base image, pulled by its digest
+      # ADR-0173: the clone is pulled, unpacked and started in the background, while the step below
+      # builds the code; the clone is ready about a minute after it starts, so the build, not
+      # Windows, is what the tests wait for. "The clone, pulled and started" waits for it.
+      - name: The base image, pulled by its digest and started, in the background
         if: ${{ !cancelled() && steps.base.outputs.image == 'clone' }}
         env:
           REF: ${{ steps.base.outputs.ref }}
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          start=$(date +%s)
-          if ! bash test/integration/testdata/rdp/windows/image.sh unpack "$REF" "$RUNNER_TEMP/windows/storage"; then
-            # What the registry itself answers this run's token: "denied" or "unauthorized" is an
-            # access the package does not give this repository; "manifest unknown" with the tag
-            # listed is a digest the registry does not hold. The token is masked, never printed.
-            repo=${REF#ghcr.io/}; repo=${repo%@*}
-            bearer=$(curl -s -u "$GITHUB_ACTOR:$TOKEN" "https://ghcr.io/token?service=ghcr.io&scope=repository:$repo:pull" | jq -r '.token // empty')
-            echo "::add-mask::$bearer"
-            for path in "manifests/${REF#*@}" tags/list; do
-              code=$(curl -s -o "$RUNNER_TEMP/registry.json" -w '%{http_code}' -H "Authorization: Bearer $bearer" \
-                -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json' \
-                "https://ghcr.io/v2/$repo/$path")
-              echo "registry, $path: HTTP $code $(jq -c '.errors // .tags // .mediaType' "$RUNNER_TEMP/registry.json" 2>/dev/null | head -c 400)"
-            done
-            exit 1
-          fi
-          echo "pulled and unpacked in $(( $(date +%s) - start )) s"
-          sudo du -sh "$RUNNER_TEMP/windows/storage"
+          (
+            start=$(date +%s)
+            if bash test/integration/testdata/rdp/windows/image.sh unpack "$REF" "$RUNNER_TEMP/windows/storage"; then
+              echo "pulled and unpacked in $(( $(date +%s) - start )) s"
+              sudo du -sh "$RUNNER_TEMP/windows/storage"
+              docker compose --env-file "$RUNNER_TEMP/windows/compose.env" -f test/integration/testdata/rdp/windows/docker-compose.yml up -d
+              echo $? > "$RUNNER_TEMP/clone.rc"
+            else
+              # What the registry itself answers this run's token: "denied" or "unauthorized" is an
+              # access the package does not give this repository; "manifest unknown" with the tag
+              # listed is a digest the registry does not hold. The token is masked, never printed.
+              repo=${REF#ghcr.io/}; repo=${repo%@*}
+              bearer=$(curl -s -u "$GITHUB_ACTOR:$TOKEN" "https://ghcr.io/token?service=ghcr.io&scope=repository:$repo:pull" | jq -r '.token // empty')
+              echo "::add-mask::$bearer"
+              for path in "manifests/${REF#*@}" tags/list; do
+                code=$(curl -s -o "$RUNNER_TEMP/registry.json" -w '%{http_code}' -H "Authorization: Bearer $bearer" \
+                  -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json' \
+                  "https://ghcr.io/v2/$repo/$path")
+                echo "registry, $path: HTTP $code $(jq -c '.errors // .tags // .mediaType' "$RUNNER_TEMP/registry.json" 2>/dev/null | head -c 400)"
+              done
+              echo 1 > "$RUNNER_TEMP/clone.rc"
+            fi
+          ) > "$RUNNER_TEMP/clone.log" 2>&1 &
       - name: Start Windows
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.base.outputs.image != 'clone' }}
         run: docker compose --env-file "$RUNNER_TEMP/windows/compose.env" -f test/integration/testdata/rdp/windows/docker-compose.yml up -d
       # Windows installs for about six minutes (measured on 6 December 2026): everything that does not
       # need it runs meanwhile, instead of before it (ADR-0071).
@@ -216,6 +224,15 @@ jobs:
           # their modules are fetched here, as integration.yml does (make build).
           make proto-gen build ui-build
           go test -count=1 -run '^$' ./services/proxy/rdp-vnc-proxy/internal/engine/ ./services/proxy/rdp-vnc-proxy/internal/interfaces/ ./test/integration/
+      - name: The clone, pulled and started
+        if: ${{ !cancelled() && steps.base.outputs.image == 'clone' }}
+        timeout-minutes: 20
+        run: |
+          start=$(date +%s)
+          until [ -f "$RUNNER_TEMP/clone.rc" ]; do sleep 5; done
+          echo "waited $(( $(date +%s) - start )) s after the build"
+          cat "$RUNNER_TEMP/clone.log"
+          exit "$(cat "$RUNNER_TEMP/clone.rc")"
       - name: RDP against Windows
         if: ${{ !cancelled() }}
         run: |
