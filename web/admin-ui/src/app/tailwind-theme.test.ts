@@ -23,7 +23,7 @@ describe("the Tailwind theme is the design tokens (ADR-0166)", () => {
     expect(css).toContain("font-size: var(--ob-font-size-sm)");
     expect(css).toContain("font-weight: var(--ob-font-weight-semibold)");
     expect(css).toContain("border-radius: var(--ob-login-control-radius)");
-    const md = css.match(/@media \(width >= 48rem\) \{[\s\S]*?\n\}/)?.[0] ?? "";
+    const md = [...css.matchAll(/@media \(width >= 48rem\) \{[\s\S]*?\n\}/g)].map((m) => m[0]).join("\n");
     expect(md).toContain("gap: var(--ob-mfa-otp-gap)"); // breakpoints are the tokens'
   });
 

@@ -1,6 +1,8 @@
-/* Tailwind utilities (ADR-0166), after styles.css: no preflight, no theme of Tailwind's own —
-   only design tokens. Sources: this application, which Tailwind finds by itself, and the shared
-   packages written with utilities, which it does not (linked, under node_modules). */
+/* Tailwind utilities (ADR-0166): no preflight, no theme of Tailwind's own — only design tokens.
+   Loaded between primitives.css and styles.css (main.tsx), where the primitives they replace sat
+   (ADR-0167). Sources: this application, which Tailwind finds by itself, and the shared packages
+   written with utilities, which it does not (linked, under node_modules). */
 @import "tailwindcss/utilities.css";
 @import "@openbastion/design-tokens/tailwind.css";
 @source "../../../packages/auth-ui/src";
+@source "../../../packages/ui/src";

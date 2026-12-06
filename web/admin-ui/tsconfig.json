@@ -18,6 +18,9 @@
       "@radix-ui/*": [
         "./node_modules/@radix-ui/*"
       ],
+      "tailwind-merge": [
+        "./node_modules/tailwind-merge"
+      ],
       "@openbastion/*": [
         "./node_modules/@openbastion/*"
       ]

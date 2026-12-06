@@ -1,12 +1,12 @@
 // The Tailwind theme (tailwind.css, ADR-0166) may only point at the design tokens: no literal
-// colour, no --ob-* variable that styles.css does not define, and breakpoints equal to
+// colour, no --ob-* variable that the stylesheets do not define, and breakpoints equal to
 // --ob-breakpoint-*. Node.js only, like check-contrast.mjs.
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const styles = readFileSync(resolve(root, "styles.css"), "utf8");
+const styles = ["foundation.css", "primitives.css", "styles.css"].map((f) => readFileSync(resolve(root, f), "utf8")).join("\n");
 const theme = readFileSync(resolve(root, process.argv[2] ?? "tailwind.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 const defined = new Set([...styles.matchAll(/(--ob-[a-z0-9-]+)\s*:/g)].map((m) => m[1]));
 const problems = [];
@@ -27,7 +27,7 @@ for (const [line, text] of theme.split("\n").entries()) {
   if (name === "--*" || name === "--spacing-0" || name === "--spacing-px") continue;
   const ref = value.match(/^var\((--ob-[a-z0-9-]+)\)$/);
   if (!ref) problems.push(`line ${line + 1}: ${name} is not var(--ob-…)`);
-  else if (!defined.has(ref[1])) problems.push(`line ${line + 1}: ${ref[1]} is not defined in styles.css`);
+  else if (!defined.has(ref[1])) problems.push(`line ${line + 1}: ${ref[1]} is not defined in the stylesheets`);
 }
 
 if (problems.length > 0) {

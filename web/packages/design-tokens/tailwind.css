@@ -130,3 +130,20 @@
   --shadow-overlay: var(--ob-shadow-overlay);
   --ease-standard: var(--ob-motion-ease-standard);
 }
+
+/* `font: inherit` without the shorthand (ADR-0166). Tailwind writes an arbitrary `[font:inherit]`
+   after `text-*`, `font-*` and `leading-*`, so the shorthand would reset the size and weight a
+   primitive sets next to it. This utility inherits every font longhand except size, weight and
+   line height, which a primitive inherits with `text-[length:inherit]`, `font-[weight:inherit]`
+   and `leading-[inherit]` — classes tailwind-merge arbitrates against a caller's. */
+@utility inherit-font {
+  font-style: inherit;
+  font-variant: inherit;
+  font-stretch: inherit;
+  font-family: inherit;
+  font-optical-sizing: inherit;
+  font-size-adjust: inherit;
+  font-kerning: inherit;
+  font-feature-settings: inherit;
+  font-variation-settings: inherit;
+}

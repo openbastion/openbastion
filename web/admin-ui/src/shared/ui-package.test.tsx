@@ -8,7 +8,8 @@ describe("@openbastion/ui foundation components", () => {
     render(<Button variant="primary" onClick={onClick}>Continuer</Button>);
     const button = screen.getByRole("button", { name: "Continuer" });
     expect(button.getAttribute("type")).toBe("button");
-    expect(button.className).toContain("ob-button--primary");
+    expect(button.dataset.slot).toBe("button");
+    expect(button.dataset.variant).toBe("primary");
     fireEvent.click(button);
     expect(onClick).toHaveBeenCalledOnce();
   });

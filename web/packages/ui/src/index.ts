@@ -1,3 +1,4 @@
+export { cn } from "./lib/cn";
 export { Alert, type AlertProps, type AlertTone } from "./components/Alert";
 export { Badge, type BadgeProps, type BadgeTone } from "./components/Badge";
 export { Button, type ButtonProps, type ButtonVariant } from "./components/Button";
