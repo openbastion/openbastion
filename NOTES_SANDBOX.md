@@ -6046,3 +6046,13 @@ Validation de l'incrément 65 :
 - **Vérifié** : six tests unitaires ; cinq mutations de la décision, toutes tuées. Pas encore vu sur un vrai job : la prochaine exécution Windows le dira.
 - **Renversable** : 15 min de calme, le pas de 16 Mio, une sonde des signaux toutes les 10 s.
 - **Pas fait** : relancer une installation bloquée. **Suite** : mettre l'ISO en cache (ADR-0171).
+
+## 6 décembre 2026 — CI Windows : Windows démarre d'abord, le reste pendant son installation
+
+- **Mesuré** sur les jobs réussis du 6 décembre : l'installation de Windows prend environ 6 min. Avant elle, chaque job de la matrice passait environ 3 min sur FreeRDP contre FreeRDP, plus la mise en place de Go. Après elle, PostgreSQL, Node et la construction des services passaient avant les tests.
+- **Fait** :
+  - dans les trois jobs, Windows démarre juste après `prepare.sh` ;
+  - Go, FreeRDP contre FreeRDP, PostgreSQL, Node et la construction (contrats, services, Admin UI, binaires de test compilés sans rien exécuter) tournent pendant l'installation ;
+  - FreeRDP contre FreeRDP ne tourne plus que dans le job 32 bpp, une fois par exécution au lieu de cinq.
+- **Attendu, pas encore mesuré** : 3 à 5 min de moins par job de la matrice. Les jobs de la PR le diront.
+- **Renversable** : le choix du job 32 bpp pour FreeRDP.
