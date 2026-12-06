@@ -381,7 +381,21 @@ jobs:
         run: |
           echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           start=$(date +%s)
-          bash test/integration/testdata/rdp/windows/image.sh unpack "$REF" "$RUNNER_TEMP/windows/storage"
+          if ! bash test/integration/testdata/rdp/windows/image.sh unpack "$REF" "$RUNNER_TEMP/windows/storage"; then
+            # What the registry itself answers this run's token: "denied" or "unauthorized" is an
+            # access the package does not give this repository; "manifest unknown" with the tag
+            # listed is a digest the registry does not hold. The token is masked, never printed.
+            repo=${REF#ghcr.io/}; repo=${repo%@*}
+            bearer=$(curl -s -u "$GITHUB_ACTOR:$TOKEN" "https://ghcr.io/token?service=ghcr.io&scope=repository:$repo:pull" | jq -r '.token // empty')
+            echo "::add-mask::$bearer"
+            for path in "manifests/${REF#*@}" tags/list; do
+              code=$(curl -s -o "$RUNNER_TEMP/registry.json" -w '%{http_code}' -H "Authorization: Bearer $bearer" \
+                -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json' \
+                "https://ghcr.io/v2/$repo/$path")
+              echo "registry, $path: HTTP $code $(jq -c '.errors // .tags // .mediaType' "$RUNNER_TEMP/registry.json" 2>/dev/null | head -c 400)"
+            done
+            exit 1
+          fi
           echo "pulled and unpacked in $(( $(date +%s) - start )) s"
           sudo du -sh "$RUNNER_TEMP/windows/storage"
       - name: Start Windows
