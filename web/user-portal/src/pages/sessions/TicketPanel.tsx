@@ -25,7 +25,32 @@ export function TicketPanel({ sessionId, ticket, onDone }: { sessionId: string; 
         <dd><time dateTime={ticket.expiresAt}>{new Date(ticket.expiresAt).toLocaleTimeString("fr-FR")}</time></dd>
       </dl>
       <p className="ob-muted">{text.ticket.once}</p>
+      <TransferCommands host={ticket.host} port={ticket.port} />
       <Button type="button" variant="secondary" onClick={onDone}>{text.ticket.hide}</Button>
     </Alert>
+  );
+}
+
+// How to transfer files over the same proxy (ADR-0170): only what the SSH Proxy accepts (SFTP,
+// scp, rsync — ADR-0038, ADR-0082), and what is kept of a transfer, said before the first one.
+// Nothing here carries a file: the user's own client does, through the proxy.
+function TransferCommands({ host, port }: { host: string; port: number }) {
+  const t = text.ticket.transfers;
+  return (
+    <section aria-label={t.title}>
+      <h3>{t.title}</h3>
+      <p>{t.intro}</p>
+      <dl className="portal-identity">
+        <dt>{t.sftp}</dt>
+        <dd><code>{`sftp -P ${port} ${host}`}</code></dd>
+        <dt>{t.scpUp}</dt>
+        <dd><code>{`scp -P ${port} ${t.file} ${host}:${t.path}`}</code></dd>
+        <dt>{t.scpDown}</dt>
+        <dd><code>{`scp -P ${port} ${host}:${t.path} ${t.file}`}</code></dd>
+        <dt>{t.rsync}</dt>
+        <dd><code>{`rsync -a -e 'ssh -p ${port}' ${t.folder}/ ${host}:${t.path}/`}</code></dd>
+      </dl>
+      <p className="ob-muted">{t.kept}</p>
+    </section>
   );
 }
