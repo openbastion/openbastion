@@ -6192,3 +6192,4 @@ Validation de l'incrément 65 :
 - **Fait** : à la fermeture d'une session qui peut redimensionner, le proxy écrit combien de fois le canal d'affichage s'est ouvert, ses capacités, les dispositions envoyées et retenues, et les canaux refusés (`displaySummary`). `TestRDPWindows_Resize` donne le même résumé à l'échec.
 - **Vérifié** : un test unitaire ; `go vet` et les tests du moteur sont verts.
 - **Suite** : au prochain échec, lire ce résumé. Un `DisplayControl` refusé confirme l'hypothèse, et la correction viendra avec un amendement d'ADR-0095 §3.
+- **Premier résumé lu** (CI de cette PR, job 146119477109) : `TestScreenFlow_RDPResizeInAHeadlessBrowser` échoue avec un canal ouvert une fois, une disposition envoyée, aucune retenue, aucun `DisplayControl` refusé. Windows a reçu la demande et ne l'a pas appliquée en 60 s : l'hypothèse ne vaut pas pour ce motif. Aucun correctif n'est tenté sans mesure de plus.
