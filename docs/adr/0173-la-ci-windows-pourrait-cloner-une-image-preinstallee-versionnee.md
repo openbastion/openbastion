@@ -1,6 +1,6 @@
-# ADR-0173 — La CI Windows pourrait démarrer d'une image préinstallée, versionnée et maîtrisée, clonée pour chaque job
+# ADR-0173 — La CI Windows démarre d'une image préinstallée, versionnée et maîtrisée, clonée pour chaque job
 
-**Statut** `Proposé` · 6 décembre 2026 · étude demandée par le propriétaire du projet le 6 décembre 2026, reprise le même jour avec ses deux réponses (licence, stockage : section « Décisions du propriétaire »). `Accepté` seulement avec son go, cité avec sa date, de préférence après le prototype qui mesure le gain.
+**Statut** `Accepté` · 6 décembre 2026 · étude demandée par le propriétaire du projet le 6 décembre 2026, reprise le même jour avec ses deux réponses (licence, stockage : section « Décisions du propriétaire »). Acceptée sur son go du 6 décembre 2026 (« Go, passe ADR-0173 en Accepté et étends le clone »), après le prototype mesuré (#412). Mise en œuvre et écarts : section « Mise en œuvre ». Le nom du fichier garde le conditionnel de l'étude, pour ne pas casser les liens.
 
 **Contexte**
 
@@ -20,7 +20,7 @@
    - elle importe le certificat RDP et le lie à RDP-Tcp ;
    - elle efface ces fichiers du partage, puis écrit `rdp-ready.txt`.
    L'attente du test reste la même : la cible n'est prête que lorsqu'elle présente le certificat épinglé **de cette exécution**. Un clone qui garderait l'ancien certificat échoue donc fermé.
-5. **Le contrôleur de domaine Kerberos et l'hôte de session RDS restent installés à neuf.** Une image de contrôleur de domaine figerait la clé `krbtgt` et les secrets du domaine d'une exécution à l'autre. Les re-générer au démarrage reviendrait à refaire la promotion. Les licences RDS sont liées à l'installation du rôle. Seuls les cinq jobs de la matrice clonent l'image.
+5. **Le contrôleur de domaine Kerberos et l'hôte de session RDS restent installés à neuf.** Une image de contrôleur de domaine figerait la clé `krbtgt` et les secrets du domaine d'une exécution à l'autre. Les re-générer au démarrage reviendrait à refaire la promotion. Les licences RDS sont liées à l'installation du rôle. Seuls des jobs de la matrice clonent l'image, et pas tous : voir « Mise en œuvre ».
 6. **L'image est un artefact OCI privé, dans un dépôt dédié** : `ghcr.io/openbastion/iso-windows`, construit par le dépôt `openbastion/iso-windows`.
    - **Écriture séparée** : seul le workflow de construction de `openbastion/iso-windows` pousse le paquet (`packages: write`). Le dépôt principal n'a qu'un accès en lecture, accordé dans les réglages du paquet, et ses workflows ne demandent que `packages: read`. Un job compromis du dépôt principal ne peut donc pas remplacer l'image.
    - **Épinglée par empreinte** : le dépôt principal référence l'image par le digest de son manifeste (`ghcr.io/openbastion/iso-windows@sha256:…`), comme toute image tirée d'un registre (ADR-0051). Un tag réécrit n'est jamais suivi. Changer d'image est un changement relu du dépôt principal.
@@ -57,6 +57,17 @@ L'installation (environ 5 min) serait remplacée par la récupération et la dé
   - les étapes navigateur et d'enregistrement sur le clone ;
   - Windows Server 2019 ;
   - l'extension aux jobs de la matrice.
+
+**Mise en œuvre** (6 décembre 2026)
+
+- **Qui clone** : dans la matrice, les cibles sans session et au clavier en-US, pour chaque version qui a une ligne dans `base-image.ref` : 2022 en 16 et en 32 bpp, puis 2019. La profondeur se pose au démarrage du clone (`run-setup.ps1`, même stratégie que `rdp-setup.ps1`). La session ouverte à la console et le clavier fr-FR se font pendant l'installation : ces deux jobs restent installés. Avec Kerberos et l'hôte RDS, ce sont eux qui prouvent encore à chaque exécution le chemin d'installation de `oem/`.
+- **Aucun secret dans l'image** :
+  - `TestWindowsPrepare_TheBaseImageGetsNoSecret` exige qu'une base ne mette dans `oem/` ni certificat, ni mot de passe de certificat, ni le mot de passe de l'installation ;
+  - `TestWindowsPrepare_EachCloneGetsItsOwnSecrets_OnTheShareAlone` exige que chaque clone reçoive des secrets neufs, sur le partage seulement ;
+  - le job vérifie, une fois la cible prête, que le clone a retiré ses secrets du partage.
+  - L'intérieur du disque n'est pas analysé. Le mot de passe aléatoire de la construction peut y subsister dans des blocs libérés ; il ne sert plus, puisque chaque clone pose le sien avant de se dire prêt.
+- **Écart avec le point 2** : la reconstruction est hebdomadaire et à la demande (`build.yml`, avec la version et le commit). Un changement de `oem/`, de l'ISO ou de dockur ne la déclenche pas encore tout seul ; la nouvelle empreinte s'épingle par une PR du dépôt principal. L'empreinte de l'ISO portée par l'image est mesurée sur le fichier que dockur a téléchargé.
+- **Les versions** : `base-image.ref` donne une ligne par version, et `TestWindowsImage_TheRepositorysPinsAreWellFormed` vérifie sa forme. Une version sans ligne est installée par chaque exécution, comme avant.
 
 **Alternatives écartées**
 
