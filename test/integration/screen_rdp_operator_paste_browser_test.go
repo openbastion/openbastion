@@ -79,9 +79,7 @@ func TestScreenFlow_RDPOperatorPasteInAHeadlessBrowser(t *testing.T) {
 	page.viewport(1400, 1000)
 	page.call("Page.navigate", map[string]any{"url": stack.gatewayURL + "/ui/"})
 	page.waitTrue("the login form", `!!document.querySelector('input[name="username"]')`, 30*time.Second)
-	page.fill(`input[name="username"]`, "rdp-stepup")
-	page.fill(`input[name="password"]`, "stepup-password-123")
-	page.clickButton("Se connecter")
+	page.enterCredentials("rdp-stepup", "stepup-password-123")
 	page.waitTrue("the login's second factor", `!!document.querySelector('form[aria-label="Code du second facteur"] input[name="code"]')`, 20*time.Second)
 	step := stack.enrollmentStep + 1
 	waitForTOTPStep(t, step)

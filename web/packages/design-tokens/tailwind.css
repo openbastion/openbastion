@@ -59,6 +59,14 @@
   --color-login-border: var(--ob-color-login-border);
   --color-login-accent: var(--ob-color-login-accent);
   --color-login-primary: var(--ob-color-login-primary);
+  --color-login-primary-strong: var(--ob-color-login-primary-strong);
+  --color-login-header: var(--ob-color-login-header);
+  --color-login-card-border: var(--ob-color-login-card-border);
+  --color-login-panel-accent: var(--ob-color-login-panel-accent);
+  --color-login-panel-raised: var(--ob-color-login-panel-raised);
+  --color-login-panel-body: var(--ob-color-login-panel-body);
+  --color-login-panel-footer: var(--ob-color-login-panel-footer);
+  --color-login-panel-mark-accent: var(--ob-color-login-panel-mark-accent);
   --color-login-assurance: var(--ob-color-login-assurance);
   --color-login-assurance-text: var(--ob-color-login-assurance-text);
   --color-login-panel: var(--ob-color-login-panel);

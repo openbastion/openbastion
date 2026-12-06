@@ -37,8 +37,23 @@ export const text = {
   // factor the server asks for (ADR-0062, ADR-0065, ADR-0066).
   auth: {
     shell: { brand: "OpenBastion", badge: "Portail", subtitle: "Portail d'accès sécurisé" },
+    panel: {
+      aria: "Présentation d'OpenBastion",
+      brand: "OpenBastion",
+      product: "PRIVILEGED ACCESS",
+      eyebrow: "SECURE ACCESS. TOTAL CONTROL.",
+      title: ["Vos accès privilégiés.", "La confiance en plus."],
+      description: "Un point d’entrée unique pour vos infrastructures. Chaque identité est vérifiée, chaque session est protégée.",
+      securityTitle: "La sécurité, à chaque connexion",
+      guarantees: ["MFA appliquée selon la politique d'accès", "Sessions chiffrées et intégralement tracées", "Secrets conservés dans le coffre-fort"],
+      footer: ["OPENBASTION  /  PORTAIL D'ACCÈS", "Déploiement sur site ou dans le cloud", "© 2026 OpenBastion — GNU Affero General Public License v3.0 (AGPL-3.0-only)"],
+    },
+    help: "Besoin d’aide ?  Contactez votre administrateur",
     login: {
+      eyebrow: "ACCÈS SÉCURISÉ",
       title: "Connexion au portail",
+      subtitle: "Accédez à vos ressources en toute sécurité.",
+      assurance: "Une vérification supplémentaire vous sera demandée pour protéger votre compte.",
       identifier: "Identifiant",
       continue: "Continuer",
       password: "Mot de passe",

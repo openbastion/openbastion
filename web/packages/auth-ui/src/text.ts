@@ -10,6 +10,21 @@ export type ShellText = {
   badge: string;
 };
 
+// The brand panel of the sign-in page (ADR-0168), after openbastion-auth-connexion.svg.
+export type PanelText = {
+  aria: string;
+  brand: string;
+  product: string;
+  eyebrow: string;
+  // One line each; the heading's accessible name is their sentence.
+  title: readonly string[];
+  description: string;
+  securityTitle: string;
+  guarantees: readonly string[];
+  // The first line is the context, in capitals; the others follow.
+  footer: readonly string[];
+};
+
 export type LoginText = {
   title: string;
   identifier: string;
@@ -22,6 +37,12 @@ export type LoginText = {
   changeIdentifier: string;
   submit: string;
   working: string;
+  // The reference page's words around the form (ADR-0168), each optional.
+  eyebrow?: string;
+  subtitle?: string;
+  // Between what the application puts before the form (its providers) and the form.
+  orWithAccount?: string;
+  assurance?: string;
 };
 
 export type SecondFactorText = {

@@ -5,16 +5,19 @@ import { OidcCallback } from "./OidcCallback";
 import { fakeApi } from "../../test-helpers";
 
 describe("Login", () => {
-  it("uses the split-screen reference composition and states only implemented security guarantees", () => {
+  it("is the shared sign-in page (ADR-0168): the reference composition, the Admin UI's accent, and only implemented guarantees", () => {
     const { api } = fakeApi({});
     render(<Login api={api} onToken={vi.fn()} navigate={vi.fn()} />);
     expect(screen.getByRole("complementary", { name: "Présentation d'OpenBastion" })).toBeTruthy();
-    expect(screen.getByText("OpenBastion", { selector: ".login-brand-lockup strong" })).toBeTruthy();
+    expect(screen.getByText("OpenBastion", { selector: "aside strong" })).toBeTruthy();
+    // The accent is the attribute's, read by the tokens: no colour of the application's own.
+    expect(screen.getByRole("main").dataset.portal).toBe("admin");
+    expect(screen.getByText("Administration")).toBeTruthy();
     expect(screen.getByText(/© 2026 OpenBastion — GNU Affero General Public License v3.0 \(AGPL-3.0-only\)/)).toBeTruthy();
     const legalLinks = screen.getByRole("navigation", { name: "Licence et code source" });
     expect(within(legalLinks).getByRole("link", { name: /Code source/ })).toBeTruthy();
     expect(within(legalLinks).getByRole("link", { name: "Texte de la licence" })).toBeTruthy();
-    expect(legalLinks.parentElement?.classList.contains("login-footer-links")).toBe(true);
+    expect(legalLinks.closest("main footer")).not.toBeNull();
     const brandHeading = screen.getByRole("heading", { name: "Vos accès privilégiés. La confiance en plus." });
     expect(brandHeading.querySelectorAll(":scope > span")).toHaveLength(2);
     expect(brandHeading.querySelector(":scope > span:first-child")?.textContent).toBe("Vos accès privilégiés.");
@@ -24,9 +27,9 @@ describe("Login", () => {
     expect(screen.getByText("Secrets conservés dans le coffre-fort")).toBeTruthy();
     expect(screen.getByText("OPENBASTION / ACCÈS PRIVILÉGIÉS")).toBeTruthy();
     expect(screen.getByText("Déploiement sur site ou dans le cloud")).toBeTruthy();
-    expect(document.querySelector(".login-brand-mark")?.getAttribute("aria-hidden")).toBe("true");
-    expect(document.querySelector(".login-brand-mark svg path")?.getAttribute("d")).toContain("M13 0L0 5.5");
-    expect(screen.getByRole("form", { name: "Connexion locale" })).toBeTruthy();
+    const mark = document.querySelector("aside span[aria-hidden='true'] svg path");
+    expect(mark?.getAttribute("d")).toContain("M13 0L0 5.5");
+    expect(screen.getByRole("form", { name: "Connexion à OpenBastion" })).toBeTruthy();
   });
 
   it("remembers only the email address after an explicit opt-in and successful sign-in", async () => {
@@ -37,8 +40,10 @@ describe("Login", () => {
     const first = render(<Login api={api} onToken={onToken} navigate={vi.fn()} />);
 
     fireEvent.change(screen.getByLabelText("Utilisateur"), { target: { value: "alice@example.test" } });
-    fireEvent.change(screen.getByLabelText("Mot de passe"), { target: { value: "never-store-this" } });
+
     fireEvent.click(screen.getByRole("checkbox", { name: "Se souvenir de mon adresse e-mail" }));
+    fireEvent.click(screen.getByText("Continuer"));
+    fireEvent.change(screen.getByLabelText("Mot de passe"), { target: { value: "never-store-this" } });
     fireEvent.click(screen.getByText("Se connecter"));
     await waitFor(() => expect(onToken).toHaveBeenCalledWith("remembered-token"));
 
@@ -59,9 +64,12 @@ describe("Login", () => {
     const { api } = fakeApi({});
     render(<Login api={api} onToken={vi.fn()} navigate={vi.fn()} />);
     const sso = screen.getByRole("button", { name: "Se connecter avec le fournisseur d'identité" });
-    const form = screen.getByRole("form", { name: "Connexion locale" });
+    const form = screen.getByRole("form", { name: "Connexion à OpenBastion" });
     expect(Boolean(sso.compareDocumentPosition(form) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+    expect(screen.getByText("ou avec votre compte")).toBeTruthy();
 
+    fireEvent.change(screen.getByLabelText("Utilisateur"), { target: { value: "alice" } });
+    fireEvent.click(screen.getByText("Continuer"));
     const password = screen.getByLabelText("Mot de passe");
     expect(password.getAttribute("type")).toBe("password");
     fireEvent.click(screen.getByRole("button", { name: "Afficher" }));
@@ -75,6 +83,7 @@ describe("Login", () => {
     const onToken = vi.fn();
     render(<Login api={api} onToken={onToken} navigate={vi.fn()} />);
     fireEvent.change(screen.getByLabelText("Utilisateur"), { target: { value: "alice" } });
+    fireEvent.click(screen.getByText("Continuer"));
     fireEvent.change(screen.getByLabelText("Mot de passe"), { target: { value: "pw-123" } });
     fireEvent.click(screen.getByText("Se connecter"));
     await waitFor(() => expect(onToken).toHaveBeenCalledWith("tok"));
@@ -91,6 +100,7 @@ describe("Login", () => {
     const directory = await screen.findByLabelText("Annuaire de l'entreprise");
     await waitFor(() => expect((directory as HTMLInputElement).checked).toBe(true));
     fireEvent.change(screen.getByLabelText("Utilisateur"), { target: { value: "alice" } });
+    fireEvent.click(screen.getByText("Continuer"));
     fireEvent.change(screen.getByLabelText("Mot de passe"), { target: { value: "dir-pw" } });
     fireEvent.click(screen.getByText("Se connecter"));
     await waitFor(() => expect(onToken).toHaveBeenCalledWith("dir-tok"));
@@ -109,6 +119,7 @@ describe("Login", () => {
     render(<Login api={api} onToken={onToken} navigate={vi.fn()} />);
     fireEvent.click(await screen.findByLabelText("Compte local"));
     fireEvent.change(screen.getByLabelText("Utilisateur"), { target: { value: "admin" } });
+    fireEvent.click(screen.getByText("Continuer"));
     fireEvent.change(screen.getByLabelText("Mot de passe"), { target: { value: "pw" } });
     fireEvent.click(screen.getByText("Se connecter"));
     await waitFor(() => expect(onToken).toHaveBeenCalledWith("local-tok"));
@@ -123,6 +134,7 @@ describe("Login", () => {
     const onToken = vi.fn();
     render(<Login api={api} onToken={onToken} navigate={vi.fn()} />);
     fireEvent.change(screen.getByLabelText("Utilisateur"), { target: { value: "root" } });
+    fireEvent.click(screen.getByText("Continuer"));
     fireEvent.change(screen.getByLabelText("Mot de passe"), { target: { value: "pw" } });
     fireEvent.click(screen.getByText("Se connecter"));
     expect(await screen.findByRole("heading", { name: "Vérifiez votre identité" })).toBeTruthy();
@@ -153,11 +165,12 @@ describe("Login", () => {
     });
     render(<Login api={api} onToken={vi.fn()} navigate={vi.fn()} />);
     fireEvent.change(screen.getByLabelText("Utilisateur"), { target: { value: "root" } });
+    fireEvent.click(screen.getByText("Continuer"));
     fireEvent.change(screen.getByLabelText("Mot de passe"), { target: { value: "pw" } });
     fireEvent.click(screen.getByText("Se connecter"));
     await screen.findByRole("heading", { name: "Vérifiez votre identité" });
     fireEvent.click(screen.getByRole("button", { name: "Retour à la connexion" }));
-    expect(screen.getByRole("form", { name: "Connexion locale" })).toBeTruthy();
+    expect(screen.getByLabelText("Mot de passe")).toBeTruthy();
     expect(calls.map((call) => call.path)).toEqual(["/auth/ldap", "/auth/oidc", "/auth/login"]);
   });
 
@@ -170,6 +183,7 @@ describe("Login", () => {
     const onToken = vi.fn();
     render(<Login api={api} onToken={onToken} navigate={vi.fn()} />);
     fireEvent.change(screen.getByLabelText("Utilisateur"), { target: { value: "root" } });
+    fireEvent.click(screen.getByText("Continuer"));
     fireEvent.change(screen.getByLabelText("Mot de passe"), { target: { value: "pw" } });
     fireEvent.click(screen.getByText("Se connecter"));
     fireEvent.change(await screen.findByLabelText("Code d'enrôlement"), { target: { value: "abcd-efgh" } });
@@ -187,6 +201,7 @@ describe("Login", () => {
     const { api } = fakeApi({ "POST /auth/login": { status: 401, body: { mfa: "required" } } }); // no challenge: not a step
     render(<Login api={api} onToken={vi.fn()} navigate={vi.fn()} />);
     fireEvent.change(screen.getByLabelText("Utilisateur"), { target: { value: "root" } });
+    fireEvent.click(screen.getByText("Continuer"));
     fireEvent.change(screen.getByLabelText("Mot de passe"), { target: { value: "pw" } });
     fireEvent.click(screen.getByText("Se connecter"));
     expect(await screen.findByRole("alert")).toBeTruthy();
@@ -204,6 +219,7 @@ describe("Login", () => {
     const { api } = fakeApi({ "POST /auth/login": { status: 401, body: "invalid credentials" } });
     render(<Login api={api} onToken={vi.fn()} navigate={vi.fn()} />);
     fireEvent.change(screen.getByLabelText("Utilisateur"), { target: { value: "a" } });
+    fireEvent.click(screen.getByText("Continuer"));
     fireEvent.change(screen.getByLabelText("Mot de passe"), { target: { value: "b" } });
     fireEvent.click(screen.getByText("Se connecter"));
     expect((await screen.findByRole("alert")).textContent).toContain("401 — invalid credentials");
@@ -219,12 +235,13 @@ describe("Login", () => {
     const ad = (await screen.findByLabelText("Active Directory")) as HTMLInputElement;
     await waitFor(() => expect(ad.checked).toBe(true)); // the first, shown checked: what a submit sends
     fireEvent.click(screen.getByLabelText("OpenLDAP"));
+    expect(screen.getByLabelText("Compte local")).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Utilisateur"), { target: { value: "alice" } });
+    fireEvent.click(screen.getByText("Continuer"));
     fireEvent.change(screen.getByLabelText("Mot de passe"), { target: { value: "pw" } });
     fireEvent.click(screen.getByText("Se connecter"));
     await waitFor(() => expect(onToken).toHaveBeenCalledWith("dir-tok"));
     expect(calls.filter((c) => c.method === "POST").map((c) => c.body)).toEqual([{ directory: "openldap", username: "alice", password: "pw" }]);
-    expect(screen.getByLabelText("Compte local")).toBeTruthy();
   });
 
   it("offers one button per provider, each starting at its own (ADR-0076)", async () => {
@@ -267,7 +284,7 @@ describe("OidcCallback", () => {
     api.request = ((...a: Parameters<typeof request>) => (order.push("request"), request(...a))) as typeof api.request;
     const onToken = vi.fn();
     render(<OidcCallback api={api} onToken={onToken} location={at("?code=c-1&state=s-1")} />);
-    expect(document.querySelector(".login-card.ob-surface.ob-panel")).toBeTruthy();
+    expect(screen.getByRole("main").dataset.portal).toBe("admin"); // the sign-in page's shell (ADR-0168)
     await waitFor(() => expect(onToken).toHaveBeenCalledWith("tok"));
     expect(order).toEqual(["replaceState", "request"]);
     expect(replace).toHaveBeenCalledWith(null, "", "/ui/");

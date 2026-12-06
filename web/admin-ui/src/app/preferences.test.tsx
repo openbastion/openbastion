@@ -26,6 +26,7 @@ function createApi() {
 async function signIn(api = createApi()) {
   const view = render(<App api={api} location={{ pathname: "/ui/", search: "" } as Location} navigate={() => undefined} />);
   fireEvent.change(screen.getByLabelText("Utilisateur"), { target: { value: "alice" } });
+  fireEvent.click(screen.getByText("Continuer"));
   fireEvent.change(screen.getByLabelText("Mot de passe"), { target: { value: "pw" } });
   fireEvent.click(screen.getByText("Se connecter"));
   expect(await screen.findByRole("button", { name: /alice.*platform-admin/ })).toBeTruthy();

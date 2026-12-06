@@ -3,7 +3,7 @@ import { Button } from "@openbastion/ui";
 import { AuthPost, Challenge, signWithKey, submitCode } from "./ceremonies";
 import { CodeForm } from "./CodeForm";
 import { EnrollWizard } from "./EnrollWizard";
-import { Heading, hintClass, Icon, join, linkClass, StepMark, submitClass } from "./parts";
+import { ghostHoverClass, Heading, hintClass, Icon, join, linkClass, StepMark, submitClass } from "./parts";
 import { EnrollText, SecondFactorText } from "./text";
 import { Credentials } from "./webauthn";
 
@@ -102,7 +102,7 @@ export function SecondFactor({ post, challenge, text, enrollText, renderError, o
 
   return (
     <section className={join("grid w-full", className)} aria-label={text.aria} aria-busy={busy}>
-      <Button variant="ghost" onClick={onCancel} disabled={busy} className="justify-self-start -ml-1 mb-6 md:mb-mfa-back-gap min-h-mfa-back-height px-1 py-1 text-sm font-medium text-login-accent">
+      <Button variant="ghost" onClick={onCancel} disabled={busy} className={join("justify-self-start -ml-1 mb-6 md:mb-mfa-back-gap min-h-mfa-back-height px-1 py-1 text-sm font-medium text-login-accent [&:hover:not(:disabled)]:text-login-accent", ghostHoverClass)}>
         <Icon glyph="back" className="mr-1" />
         {text.back}
       </Button>
@@ -146,7 +146,7 @@ export function SecondFactor({ post, challenge, text, enrollText, renderError, o
         codePanel
       )}
       {key && (
-        <Button className={join(linkClass, "mt-4")} variant="ghost" onClick={() => setAdding(true)} disabled={busy}>
+        <Button className={join(linkClass, "mt-4 [&:hover:not(:disabled)]:text-login-accent", ghostHoverClass)} variant="ghost" onClick={() => setAdding(true)} disabled={busy}>
           {text.addKey}
         </Button>
       )}

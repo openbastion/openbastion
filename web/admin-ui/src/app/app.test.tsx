@@ -16,6 +16,7 @@ describe("App", () => {
     });
     render(<App location={{ pathname: "/ui/", search: "" } as Location} navigate={vi.fn()} />);
     fireEvent.change(screen.getByLabelText("Utilisateur"), { target: { value: "alice" } });
+    fireEvent.click(screen.getByText("Continuer"));
     fireEvent.change(screen.getByLabelText("Mot de passe"), { target: { value: "pw" } });
     fireEvent.click(screen.getByText("Se connecter"));
     const login = () => calls.findIndex((c) => c.path === "/auth/login");
@@ -29,6 +30,7 @@ describe("App", () => {
     const { api } = fakeApi({ "POST /auth/login": { body: { accessToken: token, expiresIn: 3600 } }, "GET /vault/accounts": { body: { items: [], page: 1, pageSize: 20, totalItems: 0 } } });
     render(<App api={api} location={{ pathname: "/ui/", search: "" } as Location} navigate={vi.fn()} />);
     fireEvent.change(screen.getByLabelText("Utilisateur"), { target: { value: "alice" } });
+    fireEvent.click(screen.getByText("Continuer"));
     fireEvent.change(screen.getByLabelText("Mot de passe"), { target: { value: "pw" } });
     fireEvent.click(screen.getByText("Se connecter"));
     expect(await screen.findByRole("button", { name: /alice.*platform-admin/ })).toBeTruthy();
@@ -123,7 +125,8 @@ describe("App", () => {
     expect(screen.queryByRole("contentinfo", { name: "Informations légales" })).toBeNull();
     const source = screen.getByRole("link", { name: /Code source/ });
     const license = screen.getByRole("link", { name: "Texte de la licence" });
-    expect(source.parentElement?.classList.contains("login-license-links")).toBe(true);
+    // In the sign-in page's footer, under the card (AuthShell, ADR-0168).
+    expect(source.closest("main footer")).not.toBeNull();
     expect(license.parentElement).toBe(source.parentElement);
     expect(screen.getByText(/GNU Affero General Public License v3.0/)).toBeTruthy();
   });
@@ -140,6 +143,7 @@ describe("Command palette — ADR-0073 UX-02", () => {
   async function signIn(api: ReturnType<typeof fakeApi>["api"]) {
     render(<App api={api} location={{ pathname: "/ui/", search: "" } as Location} navigate={vi.fn()} />);
     fireEvent.change(screen.getByLabelText("Utilisateur"), { target: { value: "alice" } });
+    fireEvent.click(screen.getByText("Continuer"));
     fireEvent.change(screen.getByLabelText("Mot de passe"), { target: { value: "pw" } });
     fireEvent.click(screen.getByText("Se connecter"));
     expect(await screen.findByRole("button", { name: /alice.*platform-admin/ })).toBeTruthy();

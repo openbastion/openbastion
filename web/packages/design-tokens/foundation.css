@@ -45,6 +45,23 @@
   --ob-palette-blue-800: #1D4ED8;
   --ob-palette-blue-900: #1E40AF;
   --ob-palette-blue-login: #0F62FE;
+  --ob-palette-blue-login-strong: #0043CE;
+  /* The sign-in page stays light in both themes (ADR-0168): its neutrals are not redefined by
+     the dark theme, unlike --ob-palette-neutral-*. */
+  --ob-palette-login-neutral-0: #FFFFFF;
+  --ob-palette-login-neutral-25: #F8FAFC;
+  --ob-palette-login-neutral-200: #E2E8F0;
+  --ob-palette-login-neutral-300: #CBD5E1;
+  --ob-palette-login-neutral-400: #94A3B8;
+  --ob-palette-login-neutral-500: #64748B;
+  --ob-palette-login-neutral-600: #475569;
+  --ob-palette-login-neutral-900: #0F172A;
+  /* Orange of the Admin UI's sign-in (ADR-0168): white text on 700 is 5.2:1. */
+  --ob-palette-orange-50: #FFF7ED;
+  --ob-palette-orange-200: #FED7AA;
+  --ob-palette-orange-400: #FB923C;
+  --ob-palette-orange-700: #C2410C;
+  --ob-palette-orange-800: #9A3412;
   --ob-palette-cyan-500: #06B6D4;
   --ob-palette-cyan-600: #0EA5E9;
   --ob-palette-cyan-400: #38BDF8;
@@ -131,23 +148,26 @@
   --ob-color-overlay: var(--ob-palette-overlay);
 
   /* Authentication screen: deliberately keeps its light workspace in both themes. */
-  --ob-color-login-canvas: var(--ob-palette-neutral-25);
-  --ob-color-login-surface: var(--ob-palette-neutral-0);
+  --ob-color-login-canvas: var(--ob-palette-login-neutral-25);
+  --ob-color-login-surface: var(--ob-palette-login-neutral-0);
   --ob-color-login-panel: var(--ob-palette-navy-950);
   --ob-color-login-panel-raised: var(--ob-palette-navy-700);
   --ob-color-login-panel-text: var(--ob-palette-neutral-0);
-  --ob-color-login-panel-muted: var(--ob-palette-neutral-400);
-  --ob-color-login-panel-body: var(--ob-palette-neutral-300);
-  --ob-color-login-panel-footer: var(--ob-palette-neutral-500);
+  --ob-color-login-panel-muted: var(--ob-palette-login-neutral-400);
+  --ob-color-login-panel-body: var(--ob-palette-login-neutral-300);
+  --ob-color-login-panel-footer: var(--ob-palette-login-neutral-500);
   --ob-color-login-panel-mark-accent: var(--ob-palette-cyan-400);
   --ob-color-login-panel-accent: var(--ob-palette-cyan-600);
-  --ob-color-login-text: var(--ob-palette-neutral-900);
-  --ob-color-login-muted: var(--ob-palette-neutral-500);
-  --ob-color-login-border: var(--ob-palette-neutral-200);
+  --ob-color-login-text: var(--ob-palette-login-neutral-900);
+  --ob-color-login-muted: var(--ob-palette-login-neutral-500);
+  --ob-color-login-border: var(--ob-palette-login-neutral-200);
   --ob-color-login-accent: var(--ob-palette-blue-login);
   --ob-color-login-primary: var(--ob-palette-blue-login);
+  --ob-color-login-primary-strong: var(--ob-palette-blue-login-strong);
+  --ob-color-login-header: var(--ob-palette-login-neutral-25);
+  --ob-color-login-card-border: var(--ob-palette-login-neutral-200);
   --ob-color-login-assurance: #EBF2FE;
-  --ob-color-login-assurance-text: var(--ob-palette-neutral-600);
+  --ob-color-login-assurance-text: var(--ob-palette-login-neutral-600);
 
   /* Auth/connexion reference geometry (1440 × 1024 artboard). */
   --ob-login-panel-width: 38.8888889%;
@@ -398,6 +418,20 @@
   --ob-shadow-md: 0 8px 24px -12px rgb(0 0 0 / 0.48);
   --ob-shadow-overlay: 0 18px 40px -24px rgb(0 0 0 / 0.72);
   --ob-icon-accent: var(--ob-color-accent);
+}
+
+/* The sign-in page of each application (ADR-0168): AuthShell sets data-portal. The User Portal
+   keeps the blue above; the Admin UI redefines its accent in orange — the same names, so every
+   rule and utility follows, and check-contrast.mjs checks both. */
+[data-portal="admin"] {
+  --ob-color-login-accent: var(--ob-palette-orange-700);
+  --ob-color-login-primary: var(--ob-palette-orange-700);
+  --ob-color-login-primary-strong: var(--ob-palette-orange-800);
+  --ob-color-login-header: var(--ob-palette-orange-50);
+  --ob-color-login-card-border: var(--ob-palette-orange-200);
+  --ob-color-login-assurance: var(--ob-palette-orange-50);
+  --ob-color-login-panel-accent: var(--ob-palette-orange-400);
+  --ob-color-login-panel-mark-accent: var(--ob-palette-orange-400);
 }
 
 *,

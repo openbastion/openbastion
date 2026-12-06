@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Api } from "../../shared/api";
 import { Notice } from "../../shared/Notice";
 import { useAppTranslation } from "../../shared/i18n";
+import { AuthShell } from "@openbastion/auth-ui";
 
 // The return page of a federated login (ADR-0036 rule 6): code and state are read, wiped from
 // the address bar before anything else — they are not left in the history — then sent to the
@@ -28,12 +29,12 @@ export function OidcCallback({ api, onToken, location }: { api: Api; onToken: (t
       .catch(setError);
   }, [api, onToken, location, t]);
   return (
-    <main className="login">
-      <div className="ob-surface ob-panel login-card">
-        <h1>OpenBastion</h1>
-        {error ? <Notice error={error} /> : <p className="ob-hint">{t("login.oidc.pending")}</p>}
-        {error ? <a href="/ui/">{t("secondFactor.restart")}</a> : null}
+    <AuthShell portal="admin-ui">
+      <div className="grid gap-4 rounded-xl border border-login-card-border bg-login-surface p-6 shadow-overlay">
+        <h1 className="m-0 text-xl font-semibold text-login-text">OpenBastion</h1>
+        {error ? <Notice error={error} /> : <p className="m-0 text-sm text-login-muted">{t("login.oidc.pending")}</p>}
+        {error ? <a href="/ui/" className="text-sm font-medium text-login-accent">{t("secondFactor.restart")}</a> : null}
       </div>
-    </main>
+    </AuthShell>
   );
 }
