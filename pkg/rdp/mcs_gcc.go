@@ -581,12 +581,12 @@ func readRDPServerUpdatePacket(r io.Reader, maxPacket int) ([]byte, bool, error)
 	}
 	var first [1]byte
 	if _, err := io.ReadFull(r, first[:]); err != nil {
-		return nil, false, ErrMCSConnection
+		return nil, false, rdpReadError("", err)
 	}
 	if first[0] == 3 {
 		var rest [3]byte
 		if _, err := io.ReadFull(r, rest[:]); err != nil {
-			return nil, false, ErrMCSConnection
+			return nil, false, rdpReadError("", err)
 		}
 		length := int(binary.BigEndian.Uint16(rest[1:3]))
 		if rest[0] != 0 || length < 9 || length > maxPacket {
@@ -597,7 +597,7 @@ func readRDPServerUpdatePacket(r io.Reader, maxPacket int) ([]byte, bool, error)
 		copy(packet[1:4], rest[:])
 		if _, err := io.ReadFull(r, packet[4:]); err != nil {
 			clear(packet)
-			return nil, false, ErrMCSConnection
+			return nil, false, rdpReadError("", err)
 		}
 		return packet, false, nil
 	}
@@ -608,14 +608,14 @@ func readRDPServerUpdatePacket(r io.Reader, maxPacket int) ([]byte, bool, error)
 	}
 	var lengthFirst [1]byte
 	if _, err := io.ReadFull(r, lengthFirst[:]); err != nil {
-		return nil, false, ErrMCSConnection
+		return nil, false, rdpReadError("", err)
 	}
 	length := int(lengthFirst[0])
 	headerLength := 2
 	var lengthSecond [1]byte
 	if lengthFirst[0]&0x80 != 0 {
 		if _, err := io.ReadFull(r, lengthSecond[:]); err != nil {
-			return nil, false, ErrMCSConnection
+			return nil, false, rdpReadError("", err)
 		}
 		length = int(lengthFirst[0]&0x7f)<<8 | int(lengthSecond[0])
 		headerLength++ // The long form is not reserved for long packets: FreeRDP uses it for small ones.
@@ -631,7 +631,7 @@ func readRDPServerUpdatePacket(r io.Reader, maxPacket int) ([]byte, bool, error)
 	}
 	if _, err := io.ReadFull(r, packet[headerLength:]); err != nil {
 		clear(packet)
-		return nil, false, ErrMCSConnection
+		return nil, false, rdpReadError("", err)
 	}
 	return packet, true, nil
 }
@@ -645,7 +645,7 @@ func readTPKTPacket(r io.Reader, maxPacket int) ([]byte, error) {
 		return nil, ErrMCSConnection
 	}
 	if _, err := io.ReadFull(r, header[:]); err != nil {
-		return nil, fmt.Errorf("%w: reading TPKT header: %w", ErrMCSConnection, err)
+		return nil, rdpReadError("reading TPKT header", err)
 	}
 	length := int(binary.BigEndian.Uint16(header[2:]))
 	if header[0] != 3 || header[1] != 0 || length < 9 || length > maxPacket {
@@ -655,7 +655,7 @@ func readTPKTPacket(r io.Reader, maxPacket int) ([]byte, error) {
 	copy(packet, header[:])
 	if _, err := io.ReadFull(r, packet[4:]); err != nil {
 		clear(packet)
-		return nil, fmt.Errorf("%w: reading TPKT payload (%d bytes): %w", ErrMCSConnection, length-4, err)
+		return nil, rdpReadError(fmt.Sprintf("reading TPKT payload (%d bytes)", length-4), err)
 	}
 	return packet, nil
 }

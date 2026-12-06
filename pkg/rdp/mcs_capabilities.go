@@ -107,7 +107,7 @@ func (s *CredSSPClientSession) ExchangeCapabilities(ctx context.Context, timeout
 
 	packet, readErr := readMCSConnectResponse(conn)
 	if readErr != nil {
-		return capabilities, ErrMCSConnection
+		return capabilities, rdpReadError("waiting for the Demand Active", readErr)
 	}
 	capabilities, err = parseRDPDemandActive(packet, s.mcsResponse.IOChannelID)
 	if err != nil {

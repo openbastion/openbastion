@@ -78,7 +78,7 @@ func (s *CredSSPClientSession) reactivate(ctx context.Context, conn *tls.Conn, d
 	}
 	packet, err := readMCSConnectResponse(conn)
 	if err != nil {
-		return fmt.Errorf("%w: reactivation: no Demand Active", ErrMCSConnection)
+		return rdpReadError("reactivation: no Demand Active", err)
 	}
 	if rdpIsDisconnectUltimatum(packet) {
 		clear(packet)

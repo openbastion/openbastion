@@ -6236,3 +6236,10 @@ Validation de l'incrément 65 :
 - **L'isolation qui échouait sur les clones en 16 bpp** (4 jobs sur 7) : la cause est une course entre connexions successives du banc. Les journaux de Windows montrent la session remplacée (code 5) quand `Reactivation` se connecte 70 ms après la fermeture d'une autre connexion. Chaque connexion d'isolation attend désormais 5 s après la précédente (`windowsSettle`) ; un test et sa contre-épreuve vérifient l'attente. Ni le clone ni `pkg/rdp` ne sont en cause.
 - **Renversable** : le critère « sans session, en-US » ; la reconstruction hebdomadaire des deux versions.
 
+## 6 décembre 2026 — `pkg/rdp` dit comment une lecture a échoué
+
+- **Constat** : pendant le diagnostic d'ADR-0173, un « malformed or unsupported MCS/GCC connection exchange » nu masquait une connexion que Windows avait remplacée. `readRDPServerUpdatePacket`, qui lit le flux d'images, rendait toute erreur de lecture sans rien en dire. `readTPKTPacket` gardait l'erreur, mais avec son texte brut : adresses et ports de la cible. Les étapes de la séquence (capacités, licences, canaux, finalisation, réactivation) jetaient l'erreur.
+- **Fait** : une lecture qui échoue reste `ErrMCSConnection`, et dit comment par un nom d'un vocabulaire fixe : connexion fermée par la cible, coupure au milieu d'un paquet, réinitialisation, délai dépassé, fermeture de ce côté, annulation, alerte TLS, ou « the read failed ». L'erreur d'origine reste joignable par `errors.Is`, mais son texte n'est jamais imprimé. Chaque étape dit ce qu'elle lisait. Un refus (en-tête ou longueur) garde ses propres mots. Le moteur ne change pas : l'opérateur voit toujours `target_unreachable`, et le détail ne va qu'aux journaux.
+- **Vérifié** : quatre tests (`TestRDPReadFailure_*`). Les six contre-épreuves sont détectées : texte brut imprimé, premier octet nu, erreur d'origine perdue, refus renommé, ancien format de `readTPKTPacket`, délai non nommé. Les suites de `pkg/rdp` et du proxy passent ; les 33 modules compilent et passent vet.
+- **Renversable** : les mots du vocabulaire.
+
