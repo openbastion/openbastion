@@ -1,0 +1,57 @@
+# ADR-0173 — La CI Windows pourrait démarrer d'une image préinstallée, versionnée et maîtrisée, clonée pour chaque job
+
+**Statut** `Proposé` · 6 décembre 2026 · étude demandée par le propriétaire du projet le 6 décembre 2026, reprise le même jour avec ses deux réponses (licence, stockage : section « Décisions du propriétaire »). `Accepté` seulement avec son go, cité avec sa date, de préférence après le prototype qui mesure le gain.
+
+**Contexte**
+
+- **Ce que coûte l'installation aujourd'hui** : mesuré le 6 décembre 2026 avec l'attente instrumentée (#403). Pour Windows Server 2022, environ 1 min de téléchargement de l'ISO, puis environ 5 min d'installation et de configuration, soit 6 min de la commande `up` à la cible prête. Windows Server 2019 est plus lent : son étape « RDP contre Windows » dure 13 min 31 s contre 8 à 10 min pour 2022 (#406). Sept jobs par exécution installent chacun leur Windows.
+- **Ce que l'installation prouve** : chaque job part d'une installation neuve. Elle exécute `oem/install.bat` et `rdp-setup.ps1`, et selon le job `kerberos-dc.ps1` ou `rdsh-setup.ps1`. Une erreur dans ces scripts se voit donc à chaque exécution.
+- **Ce que chaque exécution génère** (`prepare.sh`) : l'autorité de test, le certificat RDP (`rdp.pfx` et son mot de passe), le mot de passe de l'utilisateur `operator`, et pour le contrôleur de domaine les mots de passe Kerberos. L'installation les consomme : `rdp-setup.ps1` importe le certificat puis efface `rdp.pfx`.
+- **Ce que dockur sait faire** (v6.06, `src/install.sh`) : si `/storage` contient déjà un disque installé et l'état qui l'accompagne (`windows.*`), il démarre ce disque sans rien installer. Le dossier `/oem` ne sert qu'à l'installation. Le partage `/shared` (`\\host.lan\Data`) est disponible à chaque démarrage.
+- **Les ordres de grandeur** : à la fin d'une installation, `storage` occupe 13,1 Go, dont l'ISO (4,8 Go). Le disque installé occupe donc environ 8 à 9 Go, avant compression. Le cache d'Actions est limité à 10 Go par dépôt, et l'ISO 2022 en prend déjà 5 (ADR-0171).
+
+**Proposition**
+
+1. **Une image de base par version de Windows** (2022, puis 2019), construite par un workflow dédié. Il installe Windows comme aujourd'hui, mais avec un `oem/` de base sans secret : pas de certificat RDP, et un mot de passe aléatoire jeté à la fin de la construction. Le disque est ensuite arrêté proprement et compressé.
+2. **L'image est versionnée par ce qui la détermine** : l'empreinte de l'ISO (ADR-0171), la version épinglée de dockur, et l'empreinte de `oem/`. Un changement de l'un des trois reconstruit l'image. Le job qui la construit prouve donc encore `oem/`, à chaque changement et chaque semaine.
+3. **Chaque job clone l'image** dans son propre `storage`, puis la démarre. Les jobs ne partagent rien : chaque machine virtuelle est jetée en fin de job, comme aujourd'hui.
+4. **Les secrets restent générés à chaque exécution, jamais dans l'image.** Au démarrage, une tâche planifiée de l'image (le contenu de `rdp-setup.ps1`) lit dans le partage ce que `prepare.sh` vient de générer :
+   - elle change le mot de passe d'`operator` ;
+   - elle importe le certificat RDP et le lie à RDP-Tcp ;
+   - elle efface ces fichiers du partage, puis écrit `rdp-ready.txt`.
+   L'attente du test reste la même : la cible n'est prête que lorsqu'elle présente le certificat épinglé **de cette exécution**. Un clone qui garderait l'ancien certificat échoue donc fermé.
+5. **Le contrôleur de domaine Kerberos et l'hôte de session RDS restent installés à neuf.** Une image de contrôleur de domaine figerait la clé `krbtgt` et les secrets du domaine d'une exécution à l'autre. Les re-générer au démarrage reviendrait à refaire la promotion. Les licences RDS sont liées à l'installation du rôle. Seuls les cinq jobs de la matrice clonent l'image.
+6. **L'image est un artefact OCI privé, dans un dépôt dédié** : `ghcr.io/openbastion/iso-windows`, construit par le dépôt `openbastion/iso-windows`.
+   - **Écriture séparée** : seul le workflow de construction de `openbastion/iso-windows` pousse le paquet (`packages: write`). Le dépôt principal n'a qu'un accès en lecture, accordé dans les réglages du paquet, et ses workflows ne demandent que `packages: read`. Un job compromis du dépôt principal ne peut donc pas remplacer l'image.
+   - **Épinglée par empreinte** : le dépôt principal référence l'image par le digest de son manifeste (`ghcr.io/openbastion/iso-windows@sha256:…`), comme toute image tirée d'un registre (ADR-0051). Un tag réécrit n'est jamais suivi. Changer d'image est un changement relu du dépôt principal.
+   - **Format** : une image de conteneur qui ne contient que des fichiers (`FROM scratch`). Le stockage installé (disque creux de 40 Go, dont 8 à 9 Go écrits, et l'état `windows.*` de dockur, sans l'ISO ni `tmp/`) passe par `tar --sparse | zstd`, puis est découpé en parties de 1,9 Go au plus, une couche par partie, pour rester sous la taille de couche que le registre accepte. `docker build` et `docker push` suffisent : aucun outil de plus, ni `oras` ni autre. Les étiquettes de l'image portent l'empreinte de l'ISO, la version de dockur et le commit du dépôt principal dont viennent les scripts de base de `oem/`. Le job qui clone tire l'image par son empreinte, en copie les parties (`docker create`, `docker cp`) et les déroule dans son stockage (`image.sh unpack`), qui refuse une référence non épinglée par empreinte.
+   - **Construction** : dans `openbastion/iso-windows`, sur un runner Ubuntu avec KVM comme aujourd'hui, à partir des scripts de base de `oem/` pris à un commit épinglé du dépôt principal. Elle tourne chaque semaine et à chaque changement de l'un des trois éléments du point 2.
+   - **Toujours privé** : le dépôt et le paquet ne sont jamais rendus publics.
+   - **L'ISO d'ADR-0171 peut y aller aussi**, sous la même discipline. Elle quitterait alors le cache d'Actions, limité à 10 Go et évincé après 7 jours sans usage.
+
+**Gain attendu, non mesuré**
+
+L'installation (environ 5 min) serait remplacée par la récupération et la décompression de l'image (8 à 9 Go, peut-être 4 à 6 Go compressés), un démarrage de Windows, puis la tâche de démarrage. L'ordre de grandeur est de 2 à 4 min gagnées par job de la matrice, davantage pour 2019. **À mesurer sur un prototype avant toute décision.** Une partie du gain pourrait être reperdue dans le transfert de l'image.
+
+**Décisions du propriétaire** (6 décembre 2026)
+
+1. **La licence** : selon le propriétaire du projet, Microsoft autorise de garder une version d'évaluation. L'image ne sert qu'à la CI de l'organisation et reste privée (point 6). La version d'évaluation expire (180 jours pour Windows Server) : la reconstruction hebdomadaire en tient compte.
+2. **Le stockage** : un artefact OCI privé de GitHub, depuis un dépôt dédié `openbastion/iso-windows` (point 6). Écartés : le cache d'Actions (10 Go en tout, déjà à moitié pris par l'ISO, éviction après 7 jours) et un stockage hors GitHub (un service et des identifiants de plus à protéger).
+
+**Reste à mesurer** : le gain réel, sur un prototype qui clone l'image pour un job de la matrice, avant d'étendre aux cinq.
+
+**Alternatives écartées**
+
+- **Un instantané de la machine en marche** (QEMU `savevm`) : il garderait la mémoire de Windows, donc les secrets de la session qui l'a produit. C'est contraire au point 4.
+- **Partager une machine Windows entre les jobs** : un job hériterait de l'état d'un autre, et une machine perdue ferait tomber plusieurs jobs (ADR-0071).
+- **Un runner auto-hébergé avec Windows installé** : une machine permanente à durcir et à mettre à jour, hors du périmètre actuel de la CI.
+
+**Conséquences si elle est acceptée**
+
+- Un workflow de construction d'image, hebdomadaire et à chaque changement de `oem/`, de l'ISO ou de dockur.
+- `rdp-setup.ps1` est scindé en deux : la partie de base, exécutée à la construction, et la partie par exécution, exécutée au démarrage. Le test d'attente vérifie toujours le certificat de l'exécution.
+- Un test qui échoue si l'image contient `rdp.pfx`, un mot de passe connu ou un fichier du partage d'une exécution.
+- ADR-0171 (le cache de l'ISO) ne sert plus qu'à la construction de l'image, plus à chaque job.
+- Un dépôt privé `openbastion/iso-windows`, son workflow de construction, et un paquet privé dont seul le dépôt principal a la lecture.
+- Un test du dépôt principal qui échoue si l'image n'est pas référencée par son empreinte.
+- Le coût du stockage du paquet privé, au-delà de ce que le plan de l'organisation inclut. Le téléchargement depuis Actions n'est pas facturé.
