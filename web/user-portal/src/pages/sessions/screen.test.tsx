@@ -187,6 +187,9 @@ describe("User Portal — UP-05, the screen of a session (ADR-0162)", () => {
     FakeSocket.opened[0].receive(hello("s1", "rdp"));
     expect(screen.getByText("Connecté. En attente de la première image enregistrée…")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Ctrl+Alt+Suppr" })).toBeTruthy();
+    // No file transfer by a screen (ADR-0170): said, rather than left for the user to look for.
+    expect(screen.getByText(/Pas de transfert de fichiers par un écran RDP ou VNC/)).toBeTruthy();
+    expect(screen.queryByText(/sftp|scp|rsync/)).toBeNull();
   });
 
   it("says why the screen ended, and reopens it only on a click", async () => {

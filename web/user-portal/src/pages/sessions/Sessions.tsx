@@ -189,6 +189,7 @@ export function Sessions({ api, requester, accountNames, onSignOut }: {
             onReconnect={() => void openScreen(screen.session)}
             onClose={closeScreen}
           />
+          <p className="ob-muted">{text.sessions.screenNoTransfer}</p>
         </section>
       ) : null}
       {list.phase === "loading" ? <p role="status">{text.sessions.loading}</p> : null}

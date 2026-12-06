@@ -170,6 +170,19 @@ describe("User Portal — UP-04, sessions", () => {
     const panel = await screen.findByRole("region", { name: "Connexion SSH" });
     expect(within(panel).getByText("ssh -p 2222 localhost")).toBeTruthy();
     expect(within(panel).getByTestId("ssh-ticket").textContent).toBe(ticket);
+    // How to transfer files, on the same host and port (ADR-0170), and what is kept of them.
+    const transfers = within(panel).getByRole("region", { name: "Transférer des fichiers" });
+    for (const command of [
+      "sftp -P 2222 localhost",
+      "scp -P 2222 <fichier> localhost:<chemin>",
+      "scp -P 2222 localhost:<chemin> <fichier>",
+      "rsync -a -e 'ssh -p 2222' <dossier>/ localhost:<chemin>/",
+    ]) expect(within(transfers).getByText(command)).toBeTruthy();
+    expect(transfers.textContent).toMatch(/ne sert qu'une connexion/);
+    expect(transfers.textContent).toMatch(/nom, sa taille et son empreinte \(SHA-256\)/);
+    expect(transfers.textContent).toMatch(/contenu n'est jamais gardé/);
+    expect(transfers.textContent).toMatch(/ne figurent pas dans « Mon activité »/);
+    expect(transfers.textContent).not.toContain(ticket); // the ticket is shown once, in its own place
     const connects = calls.filter((c) => c.path === "/sessions/s1/connect");
     expect(connects).toHaveLength(1);
     expect(connects[0]).toMatchObject({ method: "POST", auth: `Bearer ${token}`, body: undefined });
