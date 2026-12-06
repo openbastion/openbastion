@@ -1,3 +1,5 @@
 # The Windows Server 2022 base image the CI clones (ADR-0173), pinned by its digest: built by
 # openbastion/iso-windows (build.yml), whose run summary gives the line to put here. Empty: the
 # clone job has nothing to clone, and says so.
+# Built on 2026-12-06 from fac9d6a1 (openbastion/iso-windows run 47658758576), ISO 3e4fa6d8…5255325, dockur 6.06.
+ghcr.io/openbastion/iso-windows@sha256:018d012c329e66b1a36da2de5126cbb393aca78898f96b42b98d0a113af3032c

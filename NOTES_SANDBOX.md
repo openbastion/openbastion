@@ -6162,3 +6162,14 @@ Validation de l'incrément 65 :
 - **Constaté** : un premier passage de la suite a vu un test échouer, juste après les contre-épreuves, puis trois passages verts de suite. Le test en cause n'a pas été identifié : instabilité possible, à surveiller.
 - **Écart** : `rsync` figure dans le panneau, alors que la décision § 6 d'ADR-0170 l'écartait. ADR-0082 a été livré le même jour.
 - **Reste** : l'incrément 3, un vrai `sftp` avec un ticket obtenu comme le portail l'obtient.
+
+## 6 décembre 2026 — CI Windows : prototype de l'image de base clonée (ADR-0173, proposé)
+
+- **Fait** :
+  - la cible Windows a deux modes de plus, `base` et `clone` (`prepare.sh`, `WINDOWS_IMAGE`). La base s'installe sans certificat, avec un mot de passe tiré puis jeté ; elle efface les fichiers de réponse et laisse une tâche de démarrage (`run-setup.ps1`). Au démarrage d'un clone, cette tâche prend sur le partage le certificat RDP, son mot de passe et celui de l'utilisateur, tirés pour cette seule exécution, les retire du partage et les pose ;
+  - `image.sh` empaquette le stockage (disque creux et état de dockur, sans l'ISO) en une image `FROM scratch`, et le déroule ; il refuse une référence non épinglée par empreinte ;
+  - le dépôt privé `openbastion/iso-windows` construit et pousse l'image (`build.yml`). Un nouveau job `clone` du workflow Windows la tire par l'empreinte de `base-image.ref` et lance `make test-rdp-windows` sur le clone.
+- **Mesuré** (exécution 47658758576) : la construction prend 15 min, dont 8 min 20 s d'installation, 1 min 20 s d'empaquetage et 3 min 40 s de push. L'image fait 4,1 Go compressés, en trois parties.
+- **Vérifié** : deux tests de `image.sh` (disque restitué entier et creux, sans l'ISO ni `tmp/` ; référence non épinglée refusée) ; la mutation de `--sparse` à l'empaquetage est détectée.
+- **Pas encore mesuré** : le délai jusqu'à la cible prête du job `clone`, à comparer aux ~6 min de la matrice. Le job lit le paquet seulement si `openbastion/openbastion` a l'accès en lecture.
+- **Renversable** : la taille des parties (1,9 Go), le niveau de zstd (6), le job `clone` séparé de la matrice.
