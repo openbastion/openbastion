@@ -1,0 +1,54 @@
+name: Windows installation media
+description: >
+  Keeps the Windows installation media between runs (ADR-0171): restore puts the cached ISO in the
+  target's storage before Windows starts, save keeps the one dockur downloaded after Windows stopped.
+  Each time only if it is the one pinned in test/integration/testdata/rdp/windows/iso.sha256.
+inputs:
+  mode:
+    description: restore or save
+    required: true
+  dir:
+    description: the directory prepare.sh made
+    required: true
+  version:
+    description: the Windows version (2022, 2019)
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: The cache key
+      id: key
+      shell: bash
+      run: bash test/integration/testdata/rdp/windows/iso.sh key "$VERSION"
+      env:
+        VERSION: ${{ inputs.version }}
+    - name: Restore the installation media
+      id: restore
+      if: inputs.mode == 'restore' && steps.key.outputs.key != ''
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/windows-iso
+        key: ${{ steps.key.outputs.key }}
+    - name: Place it in the storage
+      if: inputs.mode == 'restore' && steps.key.outputs.key != ''
+      shell: bash
+      run: bash test/integration/testdata/rdp/windows/iso.sh place "$DIR" "$VERSION"
+      env:
+        DIR: ${{ inputs.dir }}
+        VERSION: ${{ inputs.version }}
+    # Saved from the scheduled and dispatched runs only: a cache a pull request writes is its own, and
+    # a second 5 GB copy would push the first out of the repository's 10 GB.
+    - name: Take it back from the storage
+      id: keep
+      if: inputs.mode == 'save' && steps.key.outputs.key != '' && github.event_name != 'pull_request'
+      shell: bash
+      run: bash test/integration/testdata/rdp/windows/iso.sh keep "$DIR" "$VERSION"
+      env:
+        DIR: ${{ inputs.dir }}
+        VERSION: ${{ inputs.version }}
+    - name: Save the installation media
+      if: steps.keep.outputs.kept == 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/windows-iso
+        key: ${{ steps.key.outputs.key }}
