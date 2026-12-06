@@ -6139,6 +6139,12 @@ Validation de l'incrément 65 :
 - **Renversable** : 15 min de calme, le pas de 16 Mio, une sonde des signaux toutes les 10 s.
 - **Pas fait** : relancer une installation bloquée. **Suite** : mettre l'ISO en cache (ADR-0171).
 
+## 6 décembre 2026 — ADR-0171 rejetée : l'ISO de Windows n'est pas mise en cache
+
+- **Mesuré** sur le job 2022 fr-FR de #404, avec l'attente instrumentée de #403 : le téléchargement de l'ISO prend environ 1 min (de 0 à 4,8 Go entre 10:16:35 et 10:17:44 UTC), et l'attente complète de la cible 6 min.
+- **Décidé** : #404 fermée sans fusion, sur l'accord du propriétaire. Une minute par job ne justifie ni le script, ni l'action, ni 5 Go de cache. ADR-0171 est consignée au statut `Rejeté`, avec la mesure.
+- **Reste ouvert** : les attentes de 50 à 90 min observées le même jour ne viennent pas du téléchargement. Les journaux de dockur gardés sur annulation (#403) le diront. Le redimensionnement RDP instable en CI Windows est au backlog (3.1).
+
 ## 6 décembre 2026 — CI Windows : Windows démarre d'abord, le reste pendant son installation
 
 - **Mesuré** sur les jobs réussis du 6 décembre : l'installation de Windows prend environ 6 min. Avant elle, chaque job de la matrice passait environ 3 min sur FreeRDP contre FreeRDP, plus la mise en place de Go. Après elle, PostgreSQL, Node et la construction des services passaient avant les tests.
