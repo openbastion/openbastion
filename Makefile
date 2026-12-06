@@ -255,7 +255,8 @@ test-rdp-recording:
 
 ## A real Windows target (ADR-0071), in CI: .github/workflows/windows-rdp.yml starts it
 ## (test/integration/testdata/rdp/windows) and exports the RDP_WINDOWS_* variables of its test.env.
-## Needs /dev/kvm and about 40 GB of disk; waits up to RDP_WINDOWS_WAIT (90m) for the installation.
+## Needs /dev/kvm and about 40 GB of disk; waits up to RDP_WINDOWS_WAIT (90m) for the installation, and
+## stops waiting when its container stopped or when nothing moved for RDP_WINDOWS_STALL (15m).
 test-rdp-windows:
 	$(GO) test ./services/proxy/rdp-vnc-proxy/internal/engine/ -run TestRDPWindows -v -count=1 -timeout=120m
 

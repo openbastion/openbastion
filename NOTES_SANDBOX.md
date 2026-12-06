@@ -6126,3 +6126,15 @@ Validation de l'incrément 65 :
 - **Mesuré** : un delta de 7 045 octets pour un fichier de 1,9 Mo modifié en tête.
 - **Limites** : ni nom, ni taille, ni empreinte par fichier ; chemins ASCII ; pas de politique par compte. Pas encore testés : la reprise, les très gros fichiers, la révocation en plein transfert.
 - **Renversable** : la liste des options admises, et l'apostrophe autour de chaque mot de la ligne canonique.
+
+## 6 décembre 2026 — CI Windows : l'attente de la cible dit sa phase et s'arrête sur une machine morte
+
+- **Constat** : pendant l'installation, chaque sonde RDP échoue pareil (« reading X.224 connection confirm failed ») : dockur publie 3389 dès la première seconde. Le job « session host » du 6 décembre a pris 51 min au lieu de 10 à 13 ; je l'ai annulé en le croyant bloqué, il était lent. Les journaux de dockur n'étaient pas gardés sur annulation : on ne sait pas où ces minutes sont passées.
+- **Fait** :
+  - l'attente (`windowsTarget`, `windows_wait_test.go`) lit, entre deux sondes, l'état du conteneur, sa dernière ligne de sortie, l'espace occupé par `storage` (ISO puis disque virtuel) et la dernière copie de l'invité dans le partage ; elle les écrit chaque minute dans le journal du test ;
+  - elle s'arrête tout de suite si le conteneur n'est plus `running`, et si rien n'a bougé pendant `RDP_WINDOWS_STALL` (15 min ; 16 Mio de croissance comptent pour un progrès). Le plafond de 90 min reste ;
+  - sans état du conteneur (pas de docker, hors CI), l'attente est celle d'avant ;
+  - les trois jobs gardent les journaux de Windows, l'écran de la machine et le journal de dockur (horodaté) sur annulation et dépassement de délai (`if: always()`).
+- **Vérifié** : six tests unitaires ; cinq mutations de la décision, toutes tuées. Pas encore vu sur un vrai job : la prochaine exécution Windows le dira.
+- **Renversable** : 15 min de calme, le pas de 16 Mio, une sonde des signaux toutes les 10 s.
+- **Pas fait** : relancer une installation bloquée. **Suite** : mettre l'ISO en cache (ADR-0171).

@@ -257,7 +257,7 @@ jobs:
       # rdp-setup.ps1 copies the RDP event logs every 30 s: wait for the copy that follows the last
       # connection, then keep them with the rest. Absent if the share did not work.
       - name: What Windows logged
-        if: ${{ !cancelled() }}
+        if: always()
         run: |
           sleep 45
           mkdir -p "$RUNNER_TEMP/windows/dump/events"
@@ -272,7 +272,7 @@ jobs:
       # console shows it (port 5900 inside the container, no authentication, never published), and
       # where QEMU's monitor is, from its command line. On every run: a green one says it works.
       - name: The virtual machine's screen and state
-        if: ${{ !cancelled() }}
+        if: always()
         run: |
           docker exec openbastion-rdp-windows bash -c 'tr "\0" " " < /proc/$(pgrep -f qemu-system | head -1)/cmdline | grep -oE -- "-(monitor|qmp|chardev|vnc) [^ ]+"' || true
           # The same capture the tests take on failure, on every run: a green one proves it works.
@@ -286,9 +286,11 @@ jobs:
           path: ${{ runner.temp }}/windows/dump/
           if-no-files-found: ignore
           retention-days: 14
+      # dockur's steps, timed: where an installation's minutes went. Like the two captures above, on
+      # every run, cancelled or out of time included — the slow run is the one that needs them.
       - name: The virtual machine's log
-        if: failure()
-        run: docker logs --tail 200 openbastion-rdp-windows || true
+        if: always()
+        run: docker logs --timestamps --tail 200 openbastion-rdp-windows || true
       - name: Stop Windows
         if: always()
         run: docker compose --env-file "$RUNNER_TEMP/windows/compose.env" -f test/integration/testdata/rdp/windows/docker-compose.yml down -v || true
@@ -341,7 +343,7 @@ jobs:
           export RDP_WINDOWS_GUEST_STATE="$GITHUB_WORKSPACE/test/integration/testdata/rdp/windows/guest-state.sh"
           go test ./services/proxy/rdp-vnc-proxy/internal/engine/ -run 'TestRDPWindowsKerberos$' -v -count=1 -timeout=120m
       - name: What Windows logged
-        if: ${{ !cancelled() }}
+        if: always()
         run: |
           sleep 45
           mkdir -p "$RUNNER_TEMP/windows/dump/events"
@@ -352,7 +354,7 @@ jobs:
             if [ -f "$f" ]; then echo "== $f"; head -c 6000 "$f"; fi
           done
       - name: The virtual machine's screen and state
-        if: ${{ !cancelled() }}
+        if: always()
         run: |
           report=$(test/integration/testdata/rdp/windows/guest-state.sh "$RUNNER_TEMP/windows/dump" guest-screen) || true
           cat "$report" 2>/dev/null || true
@@ -364,9 +366,11 @@ jobs:
           path: ${{ runner.temp }}/windows/dump/
           if-no-files-found: ignore
           retention-days: 14
+      # dockur's steps, timed: where an installation's minutes went. Like the two captures above, on
+      # every run, cancelled or out of time included — the slow run is the one that needs them.
       - name: The virtual machine's log
-        if: failure()
-        run: docker logs --tail 200 openbastion-rdp-windows || true
+        if: always()
+        run: docker logs --timestamps --tail 200 openbastion-rdp-windows || true
       - name: Stop Windows
         if: always()
         run: |
@@ -417,7 +421,7 @@ jobs:
           export RDP_WINDOWS_GUEST_STATE="$GITHUB_WORKSPACE/test/integration/testdata/rdp/windows/guest-state.sh"
           go test ./services/proxy/rdp-vnc-proxy/internal/engine/ -run 'TestRDPWindowsRDSH$' -v -count=1 -timeout=120m
       - name: What Windows logged
-        if: ${{ !cancelled() }}
+        if: always()
         run: |
           sleep 45
           mkdir -p "$RUNNER_TEMP/windows/dump/events"
@@ -428,7 +432,7 @@ jobs:
             if [ -f "$f" ]; then echo "== $f"; head -c 6000 "$f"; fi
           done
       - name: The virtual machine's screen and state
-        if: ${{ !cancelled() }}
+        if: always()
         run: |
           report=$(test/integration/testdata/rdp/windows/guest-state.sh "$RUNNER_TEMP/windows/dump" guest-screen) || true
           cat "$report" 2>/dev/null || true
@@ -440,9 +444,11 @@ jobs:
           path: ${{ runner.temp }}/windows/dump/
           if-no-files-found: ignore
           retention-days: 14
+      # dockur's steps, timed: where an installation's minutes went. Like the two captures above, on
+      # every run, cancelled or out of time included — the slow run is the one that needs them.
       - name: The virtual machine's log
-        if: failure()
-        run: docker logs --tail 200 openbastion-rdp-windows || true
+        if: always()
+        run: docker logs --timestamps --tail 200 openbastion-rdp-windows || true
       - name: Stop Windows
         if: always()
         run: |
