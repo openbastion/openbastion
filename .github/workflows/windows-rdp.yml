@@ -305,6 +305,92 @@ jobs:
         if: always()
         run: docker compose --env-file "$RUNNER_TEMP/windows/compose.env" -f test/integration/testdata/rdp/windows/docker-compose.yml down -v || true
 
+  # ADR-0173, the prototype: the plain target (2022, 16 bpp, no session, en-US) cloned from the base
+  # image instead of installed, against the same RDP tests. Its time to ready, beside the matrix's job
+  # of the same target, says whether the image is worth it. The certificate and the passwords are
+  # this run's, set by run-setup.ps1 at the clone's start: the image holds none.
+  clone:
+    name: RDP against a cloned Windows Server 2022 (ADR-0173 prototype)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: KVM
+        run: |
+          if [ ! -e /dev/kvm ]; then echo "::error::this runner has no /dev/kvm: dockur/windows cannot run here"; exit 1; fi
+      - name: Disk for a 40 GB disk
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h / "$RUNNER_TEMP"
+      - name: The base image pinned
+        id: base
+        run: |
+          ref=$(grep -v '^#' test/integration/testdata/rdp/windows/base-image.ref | grep -m1 . || true)
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+          if [ -z "$ref" ]; then echo "::notice::no base image pinned yet (ADR-0173): nothing to clone"; fi
+      - name: "Prepare the clone (authority, certificate, passwords: for this run only)"
+        if: steps.base.outputs.ref != ''
+        run: WINDOWS_IMAGE=clone bash test/integration/testdata/rdp/windows/prepare.sh "$RUNNER_TEMP/windows"
+      - name: The base image, pulled by its digest
+        if: steps.base.outputs.ref != ''
+        env:
+          REF: ${{ steps.base.outputs.ref }}
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          start=$(date +%s)
+          bash test/integration/testdata/rdp/windows/image.sh unpack "$REF" "$RUNNER_TEMP/windows/storage"
+          echo "pulled and unpacked in $(( $(date +%s) - start )) s"
+          sudo du -sh "$RUNNER_TEMP/windows/storage"
+      - name: Start Windows
+        if: steps.base.outputs.ref != ''
+        run: docker compose --env-file "$RUNNER_TEMP/windows/compose.env" -f test/integration/testdata/rdp/windows/docker-compose.yml up -d
+      - uses: ./.github/actions/setup-go
+        if: steps.base.outputs.ref != ''
+        with:
+          go-version: ${{ env.GO_VERSION }}
+      - name: RDP against Windows
+        if: steps.base.outputs.ref != ''
+        run: |
+          set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
+          export RDP_WINDOWS_GUEST_STATE="$GITHUB_WORKSPACE/test/integration/testdata/rdp/windows/guest-state.sh"
+          make test-rdp-windows
+      - name: What Windows logged
+        if: always() && steps.base.outputs.ref != ''
+        run: |
+          sleep 45
+          mkdir -p "$RUNNER_TEMP/windows/dump/events"
+          sudo cp -r "$RUNNER_TEMP/windows/shared/." "$RUNNER_TEMP/windows/dump/events/" || true
+          sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/windows/dump/events"
+          ls -l "$RUNNER_TEMP/windows/dump/events"
+          # run-setup.ps1 takes this run's certificate and passwords from the share and removes them.
+          left=$(sudo ls -A "$RUNNER_TEMP/windows/shared/run" 2>/dev/null | tr '\n' ' ')
+          echo "left on the share by the clone's start: ${left:-nothing}"
+      - name: The virtual machine's screen and state
+        if: always() && steps.base.outputs.ref != ''
+        run: |
+          report=$(test/integration/testdata/rdp/windows/guest-state.sh "$RUNNER_TEMP/windows/dump" guest-screen) || true
+          cat "$report" 2>/dev/null || true
+      - name: What Windows showed
+        if: always() && steps.base.outputs.ref != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-rdp-clone
+          path: ${{ runner.temp }}/windows/dump/
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: The virtual machine's log
+        if: always() && steps.base.outputs.ref != ''
+        run: docker logs --timestamps --tail 200 openbastion-rdp-windows || true
+      - name: Stop Windows
+        if: always() && steps.base.outputs.ref != ''
+        run: docker compose --env-file "$RUNNER_TEMP/windows/compose.env" -f test/integration/testdata/rdp/windows/docker-compose.yml down -v || true
+
   # Kerberos against Windows (ADR-0100, increment 4): Windows Server 2022 made its own domain
   # controller, openbastion.test, incoming NTLM refused. The KDC that issues the proxy's tickets is
   # Microsoft's, and the session that opens there was made by Kerberos alone; the counter-proof shows
