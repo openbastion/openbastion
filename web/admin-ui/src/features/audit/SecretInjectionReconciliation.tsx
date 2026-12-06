@@ -3,7 +3,7 @@ import { useCapabilities } from "../../shared/capabilities";
 import { ApiError, SecretInjectionReconciliation as Result, SecretInjectionOutcome } from "../../shared/api";
 import { useSignedIn } from "../../shared/session";
 import { useAppTranslation } from "../../shared/i18n";
-import { Badge, Button } from "@openbastion/ui";
+import { Badge, Button, noticeClass } from "@openbastion/ui";
 
 const limit = 100;
 
@@ -73,7 +73,7 @@ export function SecretInjectionReconciliation() {
       <p>{t("auditInjections.description")}</p>
       {!started && !loading ? <Button onClick={() => void read()}>{t("auditInjections.load")}</Button> : null}
       {loading ? <p role="status" className="ob-empty-state">{t("auditInjections.loading")}</p> : null}
-      {!loading && error ? <div role="alert" className="ob-notice ob-notice--error"><p>{errorLabel(error, t)}</p><Button onClick={() => void read(cursor)}>{t("common.actions.retry")}</Button></div> : null}
+      {!loading && error ? <div role="alert" className={noticeClass}><p>{errorLabel(error, t)}</p><Button onClick={() => void read(cursor)}>{t("common.actions.retry")}</Button></div> : null}
       {!loading && result ? <>
         <p className="ob-muted">{t("auditInjections.coverage", { coverage: result.coverage, archived: result.archived_events, scanned: result.scanned_events })}</p>
         {result.outcomes.length === 0 ? <p className="ob-empty-state">{t("auditInjections.empty")}</p> :

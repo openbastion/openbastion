@@ -8,85 +8,7 @@
    02. SHARED PRIMITIVES — framework-neutral .ob-* public API
    ========================================================================== */
 
-/* 02.1 Actions and feedback */
-
-.ob-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.3rem;
-  min-height: 1.5rem;
-  padding: 0.14rem 0.5rem;
-  color: var(--ob-color-text-secondary);
-  background: var(--ob-color-bg-surface-subtle);
-  border: 1px solid var(--ob-color-border-subtle);
-  border-radius: 999px;
-  font-size: 0.74rem;
-  font-weight: 600;
-  line-height: 1.25;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-
-.ob-badge--info {
-  color: var(--ob-color-accent);
-  background: var(--ob-color-accent-subtle);
-  border-color: var(--ob-color-accent);
-}
-
-.ob-badge--success {
-  color: var(--ob-color-status-success);
-  background: var(--ob-color-status-success-subtle);
-  border-color: var(--ob-color-status-success);
-}
-
-.ob-badge--warning {
-  color: var(--ob-color-status-warning);
-  background: var(--ob-color-status-warning-subtle);
-  border-color: var(--ob-color-status-warning);
-}
-
-.ob-badge--danger {
-  color: var(--ob-color-status-danger);
-  background: var(--ob-color-status-danger-subtle);
-  border-color: var(--ob-color-status-danger);
-}
-
-.ob-notice {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.55rem;
-  padding: 0.7rem 0.9rem;
-  color: var(--ob-color-text-secondary);
-  background: var(--ob-color-bg-surface-muted);
-  border: 1px solid var(--ob-color-border-subtle);
-  border-radius: var(--ob-radius-md);
-  font-size: 0.88rem;
-  line-height: 1.45;
-}
-
-.ob-notice--danger {
-  color: var(--ob-color-status-danger);
-  background: var(--ob-color-status-danger-subtle);
-  border-color: var(--ob-color-status-danger);
-}
-
-.ob-notice--success {
-  color: var(--ob-color-status-success);
-  background: var(--ob-color-status-success-subtle);
-  border-color: var(--ob-color-status-success);
-}
-
-.ob-notice--warning {
-  color: var(--ob-color-status-warning);
-  background: var(--ob-color-status-warning-subtle);
-  border-color: var(--ob-color-status-warning);
-}
-
-.ob-notice--info {
-  color: var(--ob-color-accent);
-  background: var(--ob-color-accent-subtle);
-  border-color: var(--ob-color-accent);
-}
+/* 02.1 Actions and feedback: written in Tailwind utilities, in @openbastion/ui (ADR-0166, ADR-0167) */
 
 /* 02.2 Surfaces, page structure and inline guidance */
 .ob-surface {
@@ -496,9 +418,7 @@
   .ob-data-table thead th,
   .ob-data-table tbody td,
   .ob-filter-bar,
-  .ob-pager,
-  .ob-badge,
-  .ob-notice {
+  .ob-pager {
     border-color: CanvasText;
   }
 

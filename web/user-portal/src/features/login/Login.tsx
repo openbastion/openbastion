@@ -1,6 +1,7 @@
 import { AuthFlow, CeremonyError, Credentials, readChallenge, WebAuthnError } from "@openbastion/auth-ui";
 import { Api, ApiError } from "../../shared/api";
 import { text } from "../../shared/text";
+import { noticeClass } from "@openbastion/ui";
 
 // Login to the portal (UP-01): the sign-in of @openbastion/auth-ui (ADR-0165) — a local account
 // (POST /auth/login), then whatever second factor its roles require: a code, a security key, the
@@ -22,7 +23,7 @@ function refusal(err: unknown, wrong: string): string {
 }
 
 function Alert({ children }: { children: string }) {
-  return <div role="alert" className="ob-notice ob-notice--error"><p>{children}</p></div>;
+  return <div role="alert" className={noticeClass}><p>{children}</p></div>;
 }
 
 export function Login({ api, onToken, credentials }: { api: Api; onToken: (token: string) => void; credentials?: Credentials }) {

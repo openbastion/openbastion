@@ -37,6 +37,7 @@
    - **Au repos** : connexion, puis chaque route de l'Admin UI (22) et chaque rubrique du portail. Il relève chaque propriété calculée de chaque élément, en thème clair, en thème sombre, et à 700 px.
    - **États forcés** : sur chaque contrôle, il force `:hover`, `:focus-visible` et `:active` par le protocole de Chrome (`CSS.forcePseudoState`), transitions coupées. Il tourne en clair, en sombre, et en `forced-colors: active`.
    - **Une seule normalisation** : `background-position` est ignoré quand l'élément n'a pas d'image de fond. `background: var(--x)` le calcule `0px 0px` et `background-color` le laisse à `0% 0%`, et il ne dessine rien.
+   - Le banc attend `document.fonts.ready` et deux images stables avant chaque relevé ; ses builds ne chargent aucune police par le réseau. Constaté le 6 décembre 2026 : une police Google présente dans un `index.html` local, non commité, rendait les largeurs de texte aléatoires. Les références ont été reconstruites depuis les commits, et la famille 1 revérifiée à 0 écart.
    - Le banc est un outil de migration, hors du dépôt.
 7. **Gardes permanentes**, dans les tests de l'Admin UI (`src/shared/ui-tailwind-primitives.test.tsx`) :
    - chaque classe rendue par les primitives migrées est un utilitaire que le thème compile ;
@@ -50,6 +51,10 @@
 - (+) Première famille, mesurée le 6 décembre 2026 : formulaires et actions. Elle couvre `Button` et ses variantes, `Input`, `Textarea`, `Label`, `Checkbox`, `Select`, `Switch`, `Slider`, `InputOTP`, `Form`, `FormField`, `FormDescription`, `RadioGroup`, `Toggle` et `ToggleGroup`.
   - 71 sélecteurs retirés de `primitives.css` et 2 de `styles.css` ; 24 réécrits en `data-slot`.
   - Il reste 137 classes `ob-*` sur 165.
+- (+) Deuxième famille, mesurée le 6 décembre 2026 : retours.
+  - `Alert` (avec `data-tone`) et `Badge` (avec `data-tone`) ; `noticeClass` est exporté pour les quatre avis d'erreur que l'application dessine encore en élément simple.
+  - Ces quatre avis portaient `ob-notice--error`, une classe qu'aucune règle ne définissait : ils restent sans teinte, à l'identique. Les passer en `danger` est un changement visible, laissé au propriétaire.
+  - 12 sélecteurs retirés de `primitives.css` ; 5 réécrits dans `styles.css` (`[data-slot="badge"]`, `[data-tone="…"]`). Il reste 126 classes `ob-*`.
 - (+) Banc : 0 écart.
   - Au repos : 69 relevés et 14 877 éléments pour l'Admin UI, 21 relevés et 1 207 éléments pour le portail.
   - En états forcés : 7 767 et 1 035 couples élément-état.

@@ -3594,9 +3594,9 @@ main.login {
   font-weight: 600;
 }
 
-.reference-pill.ob-badge--neutral { color: var(--ob-color-text-secondary); background: var(--ob-color-bg-surface-subtle); }
-.reference-pill.ob-badge--info { color: var(--ob-color-accent); background: var(--ob-color-accent-subtle); }
-.reference-pill.ob-badge--warning { color: var(--ob-color-status-warning); background: var(--ob-color-status-warning-subtle); }
+.reference-pill[data-tone="neutral"] { color: var(--ob-color-text-secondary); background: var(--ob-color-bg-surface-subtle); }
+.reference-pill[data-tone="info"] { color: var(--ob-color-accent); background: var(--ob-color-accent-subtle); }
+.reference-pill[data-tone="warning"] { color: var(--ob-color-status-warning); background: var(--ob-color-status-warning-subtle); }
 
 .reference-link {
   padding: 0;
@@ -4147,7 +4147,7 @@ main.login {
 }
 .sessions-live-item-account, .sessions-live-item-meta time { font-family: var(--ob-mock-mono); }
 .sessions-live-item-meta code { font-size: 0.66rem; }
-.sessions-live-item .reference-pill, .session-history-table .ob-badge, .audit-journal-table .ob-badge {
+.sessions-live-item .reference-pill, .session-history-table [data-slot="badge"], .audit-journal-table [data-slot="badge"] {
   font-family: var(--ob-mock-mono);
   border-radius: 0.35rem;
 }

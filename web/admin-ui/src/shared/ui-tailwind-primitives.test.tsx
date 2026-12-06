@@ -3,11 +3,11 @@ import { render } from "@testing-library/react";
 import postcss from "postcss";
 import tailwind from "@tailwindcss/postcss";
 import {
-  Button, Checkbox, Form, FormDescription, FormField, Input, InputOTP, Label, RadioGroup, RadioGroupItem,
-  Select, Slider, Switch, Textarea, Toggle, ToggleGroup, ToggleGroupItem, cn,
+  Alert, Badge, Button, Checkbox, Form, FormDescription, FormField, Input, InputOTP, Label, RadioGroup, RadioGroupItem,
+  Select, Slider, Switch, Textarea, Toggle, ToggleGroup, ToggleGroupItem, cn, noticeClass,
 } from "@openbastion/ui";
 
-// ADR-0166: the form primitives of @openbastion/ui are written in Tailwind utilities on the token
+// ADR-0166, ADR-0167: the form and feedback primitives of @openbastion/ui are written in Tailwind utilities on the token
 // theme. Two guarantees the rendering bench cannot give on its own: every class they render is a
 // utility Tailwind produces (a typo would silently draw nothing), and `cn` arbitrates a caller's
 // utilities against the primitive's the way the cascade used to.
@@ -25,6 +25,9 @@ function renderedClasses(): string[] {
       <Label>l</Label><Textarea /><Checkbox /><Select><option>a</option></Select><Slider /><Switch /><InputOTP />
       <RadioGroup label="r" orientation="horizontal"><RadioGroupItem value="a" label="A" /></RadioGroup>
       <RadioGroup label="v"><RadioGroupItem value="b" label="B" /></RadioGroup>
+      {(["info", "success", "warning", "danger"] as const).map((t) => <Alert key={t} tone={t}>a</Alert>)}
+      {(["neutral", "info", "success", "warning", "danger"] as const).map((t) => <Badge key={t} tone={t}>b</Badge>)}
+      <div className={noticeClass}>n</div>
       <Toggle>t</Toggle><ToggleGroup type="single"><ToggleGroupItem value="a">a</ToggleGroupItem></ToggleGroup>
     </>,
   );
@@ -33,11 +36,11 @@ function renderedClasses(): string[] {
   return [...names];
 }
 
-describe("form primitives in Tailwind utilities (ADR-0166)", () => {
+describe("form and feedback primitives in Tailwind utilities (ADR-0166, ADR-0167)", () => {
   it("render no .ob-* class, and each control carries its data-slot", () => {
     const names = renderedClasses();
     expect(names.filter((c) => c.startsWith("ob-"))).toEqual([]);
-    for (const slot of ["button", "input", "textarea", "label", "checkbox", "select", "form", "form-field", "radio-group", "toggle-group"]) {
+    for (const slot of ["button", "input", "textarea", "label", "checkbox", "select", "form", "form-field", "radio-group", "toggle-group", "alert", "badge"]) {
       expect(document.querySelector(`[data-slot="${slot}"]`), slot).not.toBeNull();
     }
   });

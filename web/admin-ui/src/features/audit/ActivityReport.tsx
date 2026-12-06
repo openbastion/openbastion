@@ -3,7 +3,7 @@ import { useCapabilities } from "../../shared/capabilities";
 import { ActivityDecisionCounts, ActivitySeverityCounts, ApiError, ServedPrivilegedActivityReport } from "../../shared/api";
 import { useSignedIn } from "../../shared/session";
 import { useAppTranslation } from "../../shared/i18n";
-import { Badge, Button, Input, Label } from "@openbastion/ui";
+import { Badge, Button, Input, Label, noticeClass } from "@openbastion/ui";
 
 // The privileged-activity report (ADR-0160): what happened on privileged access over a closed
 // period, counted by the Audit Service on the verified audit history. Each read is written to
@@ -137,7 +137,7 @@ export function ActivityReport({ now = () => Date.now() }: { now?: () => number 
       </form>
       <p className="ob-muted">{t("activityReport.recorded", { days: maxReportDays })}</p>
       {loading ? <p role="status" className="ob-empty-state">{t("activityReport.loading")}</p> : null}
-      {!loading && error ? <div role="alert" className="ob-notice ob-notice--error"><p>{error}</p></div> : null}
+      {!loading && error ? <div role="alert" className={noticeClass}><p>{error}</p></div> : null}
       {!loading && result && r ? (
         <div className="activity-report-result">
           <dl className="activity-report-coverage">
