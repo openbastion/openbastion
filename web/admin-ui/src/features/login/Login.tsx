@@ -78,7 +78,7 @@ export function Login({ api, onToken, navigate, credentials }: { api: Api; onTok
             key={p.id}
             onClick={() => federated(p.id)}
             disabled={busy}
-            className="relative flex min-h-[var(--ob-login-control-height)] w-full justify-center rounded-login-control border-login-border bg-login-surface px-12 py-[0.7rem] text-[0.88rem] font-semibold text-login-text shadow-none [&:hover:not(:disabled)]:border-login-card-border [&:hover:not(:disabled)]:bg-login-header [&:hover:not(:disabled)]:text-login-text"
+            className="relative flex min-h-[var(--ob-login-control-height)] w-full justify-center rounded-login-control border-login-border bg-login-surface px-12 py-[0.7rem] text-[0.88rem] font-semibold text-login-text shadow-none [&:hover:not(:disabled)]:border-login-card-border [&:hover:not(:disabled)]:bg-login-header [&:hover:not(:disabled)]:text-login-text [&:hover:disabled]:border-login-border [&:hover:disabled]:bg-login-surface"
           >
             <span aria-hidden="true" className="absolute left-5 flex-none"><ArrowRight size={16} /></span>
             {p.label ? t("login.withProvider", { provider: p.label }) : t("login.withIdentityProvider")}

@@ -118,6 +118,16 @@ describe("the shared sign-in page (ADR-0168)", () => {
     expect(fromTheTheme).toEqual([]);
   });
 
+  it("keeps a disabled button's colours under the pointer: styles.css's button:hover would win over a utility", () => {
+    const { container } = render(page("admin-ui", "Badge"));
+    fireEvent.change(screen.getByLabelText("Identifiant"), { target: { value: "alice" } });
+    fireEvent.click(screen.getByRole("button", { name: "Continuer" }));
+    // Every button of the card, at rest and disabled, says what its background is under the pointer.
+    const buttons = [...container.querySelectorAll("form button")];
+    expect(buttons.length).toBeGreaterThan(1);
+    for (const b of buttons) expect([...b.classList].filter((c) => c.startsWith("[&:hover:disabled]:bg-")), b.textContent ?? "").toHaveLength(1);
+  });
+
   it("offers the directory, the providers and the remembered identifier in the first step, the password in the second", () => {
     render(page("admin-ui", "Badge"));
     const providers = screen.getByRole("button", { name: "Fournisseur" });
