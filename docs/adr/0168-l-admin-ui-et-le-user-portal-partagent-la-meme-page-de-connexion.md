@@ -26,7 +26,7 @@
    - Ses neutres sont des tokens propres (`--ob-palette-login-neutral-*`), aux valeurs du thème clair, que le thème sombre ne redéfinit pas. Le panneau de marque y passe aussi : en sombre, ses garanties tombaient sur un gris sombre (`neutral-300` y vaut `#536577`), sur le bleu nuit.
    - La page pose `color-scheme: light` : les contrôles natifs restent clairs.
    - Les champs de la carte prennent les tokens de connexion, comme le faisaient ceux de l'Admin UI.
-   - Le survol des boutons de la carte aussi : l'action principale passe à `login-primary-strong`, les boutons fantômes et celui du fournisseur à `login-canvas` ou `login-header`. Il s'écrit avec le préfixe des variantes de `Button` (`[&:hover:not(:disabled)]:`). Écrit `hover:`, `tailwind-merge` le garde à côté de celui de la variante, et `:hover:not(:disabled)`, plus spécifique, l'emporte : l'action de l'Admin UI passait au bleu du thème au survol (relevé par le propriétaire le 6 décembre 2026).
+   - Le survol des boutons de la carte aussi : l'action principale passe à `login-primary-strong`, les boutons fantômes et celui du fournisseur à `login-canvas` ou `login-header`. Il s'écrit avec le préfixe des variantes de `Button` (`[&:hover:not(:disabled)]:`). Écrit `hover:`, `tailwind-merge` le garde à côté de celui de la variante, et `:hover:not(:disabled)`, plus spécifique, l'emporte : l'action de l'Admin UI passait au bleu du thème au survol (relevé par le propriétaire le 6 décembre 2026). Un bouton désactivé garde aussi ses couleurs sous le pointeur (`[&:hover:disabled]:`) : la règle `button:hover` de `styles.css` vaut pour tout bouton, désactivé ou non, et l'emporte sur un utilitaire ; « Continuer », vide et survolé, devenait blanc (relevé le même jour).
 4. **Le premier pas d'`AuthFlow` reçoit trois options de l'application**, sans route propre :
    - `sources` : le choix de l'annuaire, en boutons radio, quand il y en a au moins deux ;
    - `before` : les boutons des fournisseurs OIDC, séparés du formulaire par « ou avec votre compte » ;
@@ -44,12 +44,13 @@
   - Au repos : 69 relevés pour l'Admin UI, 21 pour le portail.
   - En états forcés : 7 767 couples élément-état pour l'Admin UI, 1 035 pour le portail.
   - Le banc remet le pointeur à l'origine après la connexion. Sans cela, il restait sur l'endroit où était le bouton, qui a bougé, et survolait une ligne de tableau : 24 faux écarts, tous des survols.
-- (+) Gardes : `src/features/login/auth-shell.test.tsx` (Admin UI) vérifie cinq choses.
+- (+) Gardes : `src/features/login/auth-shell.test.tsx` (Admin UI) vérifie six choses.
   - Chaque classe rendue, aux deux pas, est un utilitaire que le thème compile. Ce test a trouvé `pt-32` et `pt-24`, hors de l'échelle des tokens.
   - Les deux applications rendent les mêmes classes ; seul `data-portal` les distingue. Aucune classe ne porte `warning` ni une couleur.
   - L'ordre du premier pas : fournisseurs, annuaire, identifiant, case.
   - Le survol de l'action principale remplace celui de la variante.
   - Aucun bouton de la carte, aux deux pas, ne survole sur un token du thème.
+  - Chaque bouton du formulaire fixe son fond survolé quand il est désactivé.
 - (+) Contre-épreuves :
   - remettre `border-warning` sur la carte fait échouer la garde ;
   - prendre l'orange 400 pour l'action principale fait échouer `check-contrast.mjs` (2,26:1) ;
@@ -58,6 +59,7 @@
 - (−) Un clic de plus dans l'Admin UI (« Continuer »). Les tests de navigateur Go et les specs Playwright qui s'y connectent le suivent (`enterCredentials` dans `test/integration/cdp_test.go`).
 - (−) Le lien « Mot de passe oublié ? », affiché sans action dans l'Admin UI, n'est pas repris : il n'a pas de route.
 - (−) La page de connexion change visiblement : la carte et son en-tête remplacent le formulaire sans cadre de l'écran de référence, et le thème sombre ne l'assombrit plus. Le banc l'exclut pour cette raison.
+- (−) Hors de cette page, un bouton désactivé et survolé prend encore le fond de `button:hover` (`styles.css`), quelle que soit sa variante. C'est antérieur à cet ADR ; le corriger dans `Button` change le rendu partout et revient à la migration (ADR-0167).
 - (−) Dans la carte, les avis d'erreur suivent encore le thème. En sombre, ils restent lisibles, sur leurs propres paires.
 
 **Alternatives envisagées**

@@ -6069,9 +6069,10 @@ Validation de l'incrément 65 :
   - Corrigé : neutres propres (`--ob-palette-login-neutral-*`), `color-scheme: light`, champs sur les tokens de connexion. Les captures en clair et en sombre ont été relues.
   - La garde qui compile chaque classe a trouvé `pt-32` et `pt-24`, absents de l'échelle des tokens.
   - Relevé par le propriétaire : au survol, l'action de l'Admin UI passait au bleu. Le survol était écrit `hover:`, et celui de la variante `primary` (`[&:hover:not(:disabled)]:bg-accent-strong`), plus spécifique, l'emportait ; `tailwind-merge` gardait les deux. Corrigé avec le même préfixe, pour l'action et pour les boutons fantômes de la carte ; deux gardes le vérifient.
+  - Relevé ensuite : « Continuer », vide et survolé, devenait blanc. La règle `button:hover` de `styles.css` (élément et pseudo-classe) s'applique aussi aux boutons désactivés et l'emporte sur un utilitaire ; l'ancienne page la masquait par `.login-form button[type="submit"]`. Corrigé par `[&:hover:disabled]:` sur les boutons de la carte, mesuré dans le Vite du propriétaire (orange à 50 % au survol), avec une garde. Hors de la page, tout bouton désactivé et survolé garde ce défaut : antérieur, à traiter avec la migration de `Button`.
 - **Vérifié** :
   - Banc d'équivalence, hors page de connexion : 0 écart au repos (69 et 21 relevés) et en états forcés (7 767 et 1 035). Le pointeur est remis à l'origine après la connexion ; sans cela, 24 faux écarts, tous des survols de lignes et d'onglets.
-  - `make ui-test ui-build` vert : Admin UI 418 tests, portail 188.
+  - `make ui-test ui-build` vert : Admin UI 419 tests, portail 188.
   - Contre-épreuves : `border-warning` remis sur la carte fait échouer la garde ; l'orange 400 sur l'action principale fait échouer le contraste (2,26:1).
   - Navigateur sur processus réels, verts : ADR-0134, écran VNC (Admin UI et portail), activité et profil, collage opérateur, injection de secret.
 - **Changé pour les tests** : la connexion de l'Admin UI passe par « Continuer ». Les tests Go l'appellent par `enterCredentials` (`cdp_test.go`), et les specs Playwright (`e2e/support.ts`) suivent.
