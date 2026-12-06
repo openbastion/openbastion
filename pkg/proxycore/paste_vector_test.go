@@ -9,7 +9,7 @@ import (
 )
 
 // The known-answer vector of ADR-0133's encryption: fixed keys, token and nonce. The Admin UI's
-// WebCrypto code (web/admin-ui/src/features/screen/pasteCrypto.test.ts) must produce the same
+// WebCrypto code (web/admin-ui/src/pages/screen/pasteCrypto.test.ts) must produce the same
 // ciphertext from the same inputs, and the proxy must open it: the browser and the proxy agree on
 // every byte of the derivation and of the associated data.
 const (

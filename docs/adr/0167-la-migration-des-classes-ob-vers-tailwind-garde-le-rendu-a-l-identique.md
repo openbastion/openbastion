@@ -1,0 +1,83 @@
+# ADR-0167 — La migration des classes `ob-*` vers Tailwind garde le rendu à l'identique : ordre des feuilles, `data-slot`, `tailwind-merge` et banc d'équivalence
+
+**Statut** `Proposé` · 6 décembre 2026 · mis en œuvre, pour la première famille, dans la même pull request, à la demande explicite du propriétaire du 5 décembre 2026 (« Remplace toutes les classes css `ob-*` par des classes natives tailwindcss »). Le propriétaire a choisi le même jour : des utilitaires sur les tokens, pas la palette de Tailwind ; un rendu identique à l'existant, prouvé par comparaison des styles calculés, livré par familles ; `tailwind-merge` pour arbitrer les classes d'une primitive et celles de son appelant. `Accepté` seulement avec son go. Prolonge ADR-0166, qui reste la décision sur le thème.
+
+**Contexte**
+
+- ADR-0166 donne le thème : chaque utilitaire porte un token `--ob-*`. Son point 5 prévoit une migration par familles de primitives ; il ne dit pas comment garder le rendu.
+- Avant ce changement, `styles.css` (5 479 lignes) définissait 165 classes `ob-*`. Les utilitaires étaient importés **après** toute la feuille.
+- Remplacer une règle `.ob-button { … }` de la section 02 par des utilitaires déplace ses déclarations dans la cascade. Un utilitaire chargé après `styles.css` l'emporte, à spécificité égale, sur les règles d'application (`.reference-link`, `.sessions-live-search .ob-button`…) qui raffinaient la primitive : le rendu changerait.
+- Les primitives se composent : `Switch`, `InputOTP` et `Slider` sont un `Input` ; `Toggle` est un `Button`. L'élément portait deux classes, et la cascade décidait entre elles par l'ordre des règles.
+- L'appelant passe des classes à une primitive. `@openbastion/auth-ui` y passe des utilitaires (`px-1 text-sm text-login-accent`), qui l'emportaient parce qu'ils venaient après.
+- Tailwind ordonne ses utilitaires par propriété, pas dans l'ordre de la source. Mesuré : `[font:inherit]` sort **après** `text-*`, `font-*` et `leading-*`, et réinitialiserait la taille d'un bouton.
+- `tailwind-merge` suppose le thème de Tailwind : `text-sm` y porte un interligne, et il retire donc `leading-*` ; un nom propre aux tokens (`text-mfa-heading`) y serait pris pour une couleur.
+
+**Décision**
+
+1. **Trois feuilles, dans cet ordre**, et les utilitaires à la place des primitives :
+   1. `foundation.css` : tokens, thèmes clair et sombre, défauts des éléments ;
+   2. `primitives.css` : les classes `ob-*` pas encore migrées ;
+   3. l'entrée Tailwind de l'application (`src/app/tailwind.css`) ;
+   4. `styles.css` : les motifs d'application, qui raffinent encore une primitive ;
+   5. puis `portal.css` dans le User Portal.
+
+   Une règle d'application garde donc la priorité qu'elle avait sur la primitive.
+2. **Une règle passe en utilitaires seulement si toutes ses classes `ob-*` sont de la famille migrée.**
+   - Une règle mixte reste en CSS. Elle atteint la primitive par son attribut : `.sessions-live-search [data-slot="button"]`. C'est la même spécificité qu'une classe.
+   - Ces règles mixtes partiront avec la famille de leur autre classe.
+3. **`data-slot` et `data-variant`**.
+   - Chaque primitive pose `data-slot` sur son élément racine (`button`, `input`, `label`, `form-field`…), et `Button` pose aussi `data-variant`. C'est le crochet de la CSS d'application et des tests ; une classe de style ne l'est plus.
+   - Une primitive composée garde l'attribut de sa base : un `Switch` est `data-slot="input"`, comme l'élément portait `ob-input`. Les règles qui visaient `.ob-input` l'atteignent toujours.
+4. **`cn` repose sur `tailwind-merge` 3.7.3** (MIT, sans dépendance). C'est un pair en version exacte de `@openbastion/ui`, installé par chaque application, et `cn` est exporté.
+   - L'ordre est : les classes de la primitive, puis celles de la variante, puis celles de l'appelant. De deux utilitaires qui fixent la même propriété sous la même variante, `tailwind-merge` garde le dernier, comme la cascade gardait la règle venue après.
+   - `cn` connaît les noms du thème : espacements `mfa-*`, taille `mfa-heading`, rayons `pill`, `login-control` et `mfa-help`, ombre `overlay`, courbe `standard`.
+   - `cn` ne fait pas tomber `leading-*` devant `text-*` : le thème des tokens n'a pas de `--text-*--line-height`.
+5. **`font: inherit` devient l'utilitaire `inherit-font`** (thème des tokens). Il hérite de chaque sous-propriété de police, sauf la taille, la graisse et l'interligne. Ces trois-là s'écrivent `text-[length:inherit]`, `font-[weight:inherit]` et `leading-[inherit]`, que `tailwind-merge` sait arbitrer contre ceux de l'appelant. Tailwind place `inherit-font` avant les autres utilitaires de police (mesuré).
+6. **Chaque incrément passe un banc d'équivalence à zéro écart.** Le banc tourne sur les builds avant et après :
+   - **Au repos** : connexion, puis chaque route de l'Admin UI (22) et chaque rubrique du portail. Il relève chaque propriété calculée de chaque élément, en thème clair, en thème sombre, et à 700 px.
+   - **États forcés** : sur chaque contrôle, il force `:hover`, `:focus-visible` et `:active` par le protocole de Chrome (`CSS.forcePseudoState`), transitions coupées. Il tourne en clair, en sombre, et en `forced-colors: active`.
+   - **Une seule normalisation** : `background-position` est ignoré quand l'élément n'a pas d'image de fond. `background: var(--x)` le calcule `0px 0px` et `background-color` le laisse à `0% 0%`, et il ne dessine rien.
+   - Le banc attend `document.fonts.ready` et deux images stables avant chaque relevé ; ses builds ne chargent aucune police par le réseau. Constaté le 6 décembre 2026 : une police Google présente dans un `index.html` local, non commité, rendait les largeurs de texte aléatoires. Les références ont été reconstruites depuis les commits, et la famille 1 revérifiée à 0 écart.
+   - Le banc est un outil de migration, hors du dépôt.
+7. **Gardes permanentes**, dans les tests de l'Admin UI (`src/shared/ui-tailwind-primitives.test.tsx`) :
+   - chaque classe rendue par les primitives migrées est un utilitaire que le thème compile ;
+   - aucune classe `ob-*` n'est rendue, et chaque `data-slot` attendu est présent ;
+   - l'utilitaire de l'appelant remplace celui de la primitive, et pas les autres ;
+   - `text-sm` ne retire pas l'interligne ;
+   - les noms du thème sont connus de `cn`.
+
+**Conséquences**
+
+- (+) Première famille, mesurée le 6 décembre 2026 : formulaires et actions. Elle couvre `Button` et ses variantes, `Input`, `Textarea`, `Label`, `Checkbox`, `Select`, `Switch`, `Slider`, `InputOTP`, `Form`, `FormField`, `FormDescription`, `RadioGroup`, `Toggle` et `ToggleGroup`.
+  - 71 sélecteurs retirés de `primitives.css` et 2 de `styles.css` ; 24 réécrits en `data-slot`.
+  - Il reste 137 classes `ob-*` sur 165.
+- (+) Deuxième famille, mesurée le 6 décembre 2026 : retours.
+  - `Alert` (avec `data-tone`) et `Badge` (avec `data-tone`) ; `noticeClass` est exporté pour les quatre avis d'erreur que l'application dessine encore en élément simple.
+  - Ces quatre avis portaient `ob-notice--error`, une classe qu'aucune règle ne définissait : ils restent sans teinte, à l'identique. Les passer en `danger` est un changement visible, laissé au propriétaire.
+  - 12 sélecteurs retirés de `primitives.css` ; 5 réécrits dans `styles.css` (`[data-slot="badge"]`, `[data-tone="…"]`). Il reste 126 classes `ob-*`.
+- (+) Banc : 0 écart.
+  - Au repos : 69 relevés et 14 877 éléments pour l'Admin UI, 21 relevés et 1 207 éléments pour le portail.
+  - En états forcés : 7 767 et 1 035 couples élément-état.
+  - Le seul réordonnancement des feuilles, avant toute migration, donnait déjà 0 écart.
+- (+) Contre-épreuves :
+  - remplacer le fond de survol du bouton fait sortir 68 écarts au banc des états ;
+  - trois mutations font chacune échouer un test : retirer l'exception de l'interligne, retirer un nom du thème, introduire une faute dans un utilitaire.
+- (+) `make ui-test ui-build` est vert : 413 tests pour l'Admin UI, 187 pour le portail.
+- (−) Un appelant qui passe une classe d'application (pas un utilitaire) à une primitive dépend encore de l'ordre des feuilles, comme avant.
+- (−) Les chaînes d'utilitaires sont longues : jusqu'à 30 classes pour `Button`. Les valeurs hors échelle restent arbitraires (`min-h-[2.5rem]`) pour garder le rendu à l'identique. Les ramener sur l'échelle des tokens est un changement visible, pour un autre ADR.
+- (−) La CSS construite grossit d'environ 0,4 % (159 288 → 159 907 octets pour l'Admin UI) : utilitaires et règles d'application coexistent jusqu'à la fin de la migration.
+- (−) Non couvert par le banc :
+  - le second facteur, que les données de test n'atteignent pas ;
+  - l'état `:disabled` des contrôles qui ne sont jamais désactivés sur ces écrans ;
+  - `aria-invalid` hors des formulaires montrés ;
+  - les primitives absentes de ces écrans, comme `Slider` ou `RadioGroup` horizontal.
+
+  Leur équivalence repose sur la conversion règle par règle, et sur le test qui compile chaque classe.
+
+**Alternatives envisagées**
+
+- **Utilitaires après `styles.css`, comme pour `auth-ui`** : écarté. Chaque raffinement d'application d'une primitive perdrait contre elle.
+- **`@layer` CSS pour ranger primitives et application** : écarté. Les règles hors couche l'emportent sur toutes les couches, quel que soit l'ordre. Il faudrait ranger les 4 000 lignes de `styles.css` d'un coup.
+- **Une classe sémantique par primitive (`@apply` dans une feuille)** : écarté. Ce serait renommer `ob-button`, pas le remplacer ; la demande est d'utiliser les classes de Tailwind.
+- **`cn` sans `tailwind-merge`** (simple concaténation) : écarté. L'ordre de sortie de Tailwind, pas celui de la classe, déciderait entre `px-[0.85rem]` et le `px-1` de l'appelant.
+- **Tout migrer d'un bloc** : écarté, comme dans ADR-0166 : une famille par pull request, chacune à zéro écart.

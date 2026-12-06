@@ -1,0 +1,174 @@
+import { FormEvent, useEffect, useRef, useState } from "react";
+import { Button, FormField, Input, Select, Textarea } from "@openbastion/ui";
+import { ApiError, Session, UsableAccount, UsableAccounts } from "../../shared/api";
+import { useSignedIn } from "../../shared/session";
+import { useAppTranslation } from "../../shared/i18n";
+import { FormCard } from "../../shared/ui/FormCard";
+
+const TICKET_MAX = 128;
+
+type Field = "targetAccountId" | "justification" | "durationMinutes";
+
+// A session request (POST /sessions), as docs/ui/reference-screens/openbastion-sessions-nouvelle-
+// demande-*.svg draws it. The ticket is what an account that requires approval asks for
+// (ADR-0067), in the format the platform declared; the Broker ignores it on any other account.
+//
+// One request per click: the lock is a ref, set before the first await, so two submits in the
+// same tick cannot both pass it; the state only drives what the page shows. A missing field is
+// said under it and nothing is sent; the Broker still checks everything (the protocol must be
+// the account's, the ticket's format, the duration's bound). A request the server did not
+// confirm keeps every field.
+//
+// The account is chosen from the caller's catalogue (GET /me/accounts, ADR-0161): the accounts its
+// policies let it open a session on, and the protocol that goes with each. The catalogue only helps
+// to choose — the Broker decides the request. When it cannot be read, is empty or truncated, the
+// identifier can still be typed.
+type Catalogue = { status: "loading" } | { status: "ready"; accounts: UsableAccount[]; truncated: boolean } | { status: "unavailable" };
+
+function validCatalogue(v: unknown): v is UsableAccounts {
+  if (!v || typeof v !== "object") return false;
+  const c = v as Record<string, unknown>;
+  return typeof c.truncated === "boolean" && Array.isArray(c.accounts) && c.accounts.every((a) => {
+    const x = a as Record<string, unknown>;
+    return !!x && typeof x.id === "string" && x.id !== "" && typeof x.name === "string" && typeof x.protocol === "string" && typeof x.approvalRequired === "boolean";
+  });
+}
+
+export function SessionRequest({ onDone, onCancel }: { onDone: (s: Session) => void; onCancel?: () => void }) {
+  const { t } = useAppTranslation();
+  const { api } = useSignedIn();
+  const [f, setF] = useState({ targetAccountId: "", protocol: "ssh", justification: "", durationMinutes: "30", ticket: "" });
+  const [error, setError] = useState<unknown>();
+  const [invalid, setInvalid] = useState<Partial<Record<Field, string>>>({});
+  const [submitting, setSubmitting] = useState(false);
+  const inFlight = useRef(false);
+  const [catalogue, setCatalogue] = useState<Catalogue>({ status: "loading" });
+  const [typing, setTyping] = useState(false);
+  useEffect(() => {
+    let current = true;
+    api.request<unknown>("GET", "/me/accounts")
+      .then((v) => { if (current) setCatalogue(validCatalogue(v) ? { status: "ready", accounts: v.accounts, truncated: v.truncated } : { status: "unavailable" }); })
+      .catch(() => { if (current) setCatalogue({ status: "unavailable" }); });
+    return () => { current = false; };
+  }, [api]);
+  const offered = catalogue.status === "ready" && catalogue.accounts.length > 0 && !typing ? catalogue.accounts : undefined;
+  const chosen = offered?.find((a) => a.id === f.targetAccountId);
+  const choose = (id: string) => {
+    const account = offered?.find((a) => a.id === id);
+    setF({ ...f, targetAccountId: id, protocol: account?.protocol ?? f.protocol });
+    if ("targetAccountId" in invalid) setInvalid(({ targetAccountId: _gone, ...rest }) => rest);
+  };
+  const catalogueNote =
+    catalogue.status === "unavailable" ? t("sessions.request.catalogueUnavailable")
+      : catalogue.status === "ready" && catalogue.accounts.length === 0 ? t("sessions.request.catalogueEmpty")
+        : catalogue.status === "ready" && catalogue.truncated ? t("sessions.request.catalogueTruncated")
+          : undefined;
+  const set = (k: keyof typeof f) => (e: { target: { value: string } }) => {
+    setF({ ...f, [k]: e.target.value });
+    if (k in invalid) setInvalid(({ [k as Field]: _gone, ...rest }) => rest);
+  };
+
+  function validate(): Partial<Record<Field, string>> {
+    const problems: Partial<Record<Field, string>> = {};
+    if (!f.targetAccountId.trim()) problems.targetAccountId = t("sessions.request.errors.account");
+    if (!f.justification.trim()) problems.justification = t("sessions.request.errors.justification");
+    const minutes = Number(f.durationMinutes);
+    if (!Number.isInteger(minutes) || minutes < 1) problems.durationMinutes = t("sessions.request.errors.duration");
+    return problems;
+  }
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (inFlight.current) return;
+    const problems = validate();
+    setInvalid(problems);
+    if (Object.keys(problems).length > 0) {
+      setError(undefined);
+      return;
+    }
+    inFlight.current = true;
+    setSubmitting(true);
+    setError(undefined);
+    try {
+      const { ticket, ...rest } = f;
+      // The protocol must be the account's: the Broker refuses any other, and routes on its own.
+      const s = await api.request<Session>("POST", "/sessions", {
+        ...rest,
+        ...(ticket ? { ticket } : {}),
+        durationMinutes: Number(f.durationMinutes),
+      });
+      setF({ ...f, justification: "", ticket: "" });
+      onDone(s);
+    } catch (err) {
+      const detail = err instanceof ApiError ? `${err.status} — ${err.message}` : String((err as Error)?.message ?? err);
+      setError(new Error(`${t("sessions.request.errors.server")} (${detail})`));
+    } finally {
+      inFlight.current = false;
+      setSubmitting(false);
+    }
+  }
+
+  const hasProblems = Object.keys(invalid).length > 0;
+  return (
+    <FormCard
+      label={t("sessions.request.label")}
+      title={t("sessions.request.title")}
+      submitLabel={t("sessions.request.submit")}
+      submittingLabel={t("sessions.request.submitting")}
+      submitting={submitting}
+      noValidate
+      onSubmit={submit}
+      error={error}
+      footer={
+        <>
+          {hasProblems ? <p className="text-danger text-[0.8rem] leading-[1.4]" role="alert">{t("sessions.request.errors.summary")}</p> : null}
+          <p className="ob-hint">{t("sessions.request.notApproval")}</p>
+          <p className="ob-hint">{t("sessions.request.requiredNote")}</p>
+        </>
+      }
+      secondaryAction={onCancel ? <Button type="button" onClick={onCancel}>{t("sessions.request.cancel")}</Button> : undefined}
+    >
+      <FormField
+        id="session-request-account"
+        label={t("sessions.request.account")}
+        description={<>{offered ? t("sessions.request.catalogueHelp") : t("sessions.request.accountHelp")}{catalogueNote ? <> {catalogueNote}</> : null}</>}
+        error={invalid.targetAccountId}
+        required
+      >
+        {offered ? (
+          <Select value={chosen ? f.targetAccountId : ""} onChange={(e) => choose(e.target.value)}>
+            <option value="">{t("sessions.request.accountChoice")}</option>
+            {offered.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.name} ({a.id}) — {a.protocol.toUpperCase()}{a.approvalRequired ? ` — ${t("sessions.request.approvalRequired")}` : ""}
+              </option>
+            ))}
+          </Select>
+        ) : (
+          <Input value={f.targetAccountId} onChange={set("targetAccountId")} autoComplete="off" />
+        )}
+      </FormField>
+      {offered ? <Button type="button" variant="ghost" onClick={() => setTyping(true)}>{t("sessions.request.typeId")}</Button> : null}
+      <FormField id="session-request-protocol" label={t("sessions.request.protocol")} description={t("sessions.request.protocolHelp")}>
+        <Select value={f.protocol} onChange={set("protocol")} disabled={!!chosen}>
+          <option value="ssh">SSH</option>
+          <option value="vnc">VNC</option>
+          <option value="rdp">RDP</option>
+        </Select>
+      </FormField>
+      <FormField id="session-request-duration" label={t("sessions.request.duration")} description={t("sessions.request.durationHelp")} error={invalid.durationMinutes} required>
+        <Input type="number" min={1} step={1} value={f.durationMinutes} onChange={set("durationMinutes")} />
+      </FormField>
+      <FormField id="session-request-justification" label={t("sessions.columns.justification")} description={t("sessions.request.justificationHelp")} error={invalid.justification} required className="wide">
+        <Textarea value={f.justification} onChange={set("justification")} rows={3} />
+      </FormField>
+      <FormField
+        id="session-request-ticket"
+        label={t("sessions.request.ticket")}
+        description={<>{t("sessions.request.ticketHelp")} <span aria-live="polite">{t("sessions.request.ticketCount", { count: f.ticket.length, max: TICKET_MAX })}</span></>}
+      >
+        <Input value={f.ticket} onChange={set("ticket")} maxLength={TICKET_MAX} autoComplete="off" />
+      </FormField>
+    </FormCard>
+  );
+}

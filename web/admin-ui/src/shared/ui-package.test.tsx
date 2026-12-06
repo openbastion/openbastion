@@ -8,14 +8,15 @@ describe("@openbastion/ui foundation components", () => {
     render(<Button variant="primary" onClick={onClick}>Continuer</Button>);
     const button = screen.getByRole("button", { name: "Continuer" });
     expect(button.getAttribute("type")).toBe("button");
-    expect(button.className).toContain("ob-button--primary");
+    expect(button.dataset.slot).toBe("button");
+    expect(button.dataset.variant).toBe("primary");
     fireEvent.click(button);
     expect(onClick).toHaveBeenCalledOnce();
   });
 
   it("exposes badge tones without replacing caller classes", () => {
     render(<Badge tone="warning" className="custom">À vérifier</Badge>);
-    expect(screen.getByText("À vérifier").className).toContain("ob-badge--warning");
+    expect(screen.getByText("À vérifier").dataset.tone).toBe("warning");
     expect(screen.getByText("À vérifier").className).toContain("custom");
   });
 

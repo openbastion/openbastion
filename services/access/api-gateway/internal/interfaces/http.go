@@ -294,6 +294,13 @@ func (g *GatewayServer) handleLogin(w http.ResponseWriter, r *http.Request) {
 // takes from the same per-address budget as a password login: both are what an attacker who
 // holds nothing can hammer. Only the provider (start, ADR-0076), or code and state (callback), are
 // forwarded, rebuilt, never the raw body.
+// oidcApplication: the applications a federated login returns to (ADR-0169); none named is the
+// Admin UI. The return URL itself is never read from the request: the Authentication Service
+// chooses it from its configuration and the attempt.
+func oidcApplication(name string) bool {
+	return name == "" || name == "admin-ui" || name == "user-portal"
+}
+
 func (g *GatewayServer) handleOIDC(upstream string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
@@ -308,21 +315,31 @@ func (g *GatewayServer) handleOIDC(upstream string) http.HandlerFunc {
 		body := []byte("{}")
 		if strings.HasSuffix(upstream, "/start") {
 			var in struct {
-				Provider string `json:"provider,omitempty"`
+				Provider    string `json:"provider,omitempty"`
+				Application string `json:"application,omitempty"`
 			}
 			if err := json.NewDecoder(io.LimitReader(r.Body, 4<<10)).Decode(&in); err != nil && !errors.Is(err, io.EOF) {
 				http.Error(w, "the body is not a start", http.StatusBadRequest)
+				return
+			}
+			if !oidcApplication(in.Application) {
+				http.Error(w, "unknown application", http.StatusBadRequest)
 				return
 			}
 			body, _ = json.Marshal(in)
 		}
 		if strings.HasSuffix(upstream, "/callback") {
 			var in struct {
-				Code  string `json:"code"`
-				State string `json:"state"`
+				Code        string `json:"code"`
+				State       string `json:"state"`
+				Application string `json:"application,omitempty"`
 			}
 			if err := json.NewDecoder(io.LimitReader(r.Body, 16<<10)).Decode(&in); err != nil {
 				http.Error(w, "the body is not a callback", http.StatusBadRequest)
+				return
+			}
+			if !oidcApplication(in.Application) {
+				http.Error(w, "unknown application", http.StatusBadRequest)
 				return
 			}
 			body, _ = json.Marshal(in)

@@ -332,4 +332,4 @@ L'ADR ne pourra passer à `Accepté` qu'après décision explicite du propriéta
 - `docs/api/rest/openapi.yaml`
 - `docs/api/grpc/README.md`
 - `test/integration/secret_injection_flow_test.go`
-- `web/admin-ui/src/features/sessions/SecretInjection.tsx`
+- `web/admin-ui/src/pages/sessions/SecretInjection.tsx`

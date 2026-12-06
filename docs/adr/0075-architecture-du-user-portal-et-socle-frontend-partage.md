@@ -97,6 +97,7 @@ Le manifeste racine `web/package.json` coordonne les outils et scripts communs a
 | `web/packages/contracts/` | Types et schémas frontend dérivés des contrats API publics versionnés | Pas de modèles internes copiés depuis les bases ou les domaines privés des services |
 | `web/packages/utilities/` | Fonctions frontend génériques sans dépendance métier | Pas de logique d'autorisation faisant autorité |
 | `web/packages/screen/` | Client du protocole d'écran de la Gateway (ADR-0162) : encodage, clavier, composant de visualisation monté sur le chemin d'attachement que l'application lui donne | Aucune route propre, aucun jeton, cookie ni stockage, aucun texte propre ; ne dépend d'aucune application |
+| `web/packages/auth-ui/` | La connexion (ADR-0165) : formulaire du compte, second facteur (code, clé de sécurité), enrôlement et clé de secours, sur les routes `/auth/login` et `/auth/mfa/*` du contrat public | Aucun client HTTP propre, aucun jeton ni stockage, aucun texte propre ; aucune route hors du contrat ; ne dépend d'aucune application |
 
 Les applications consomment les packages partagés par leurs interfaces publiques. Les packages partagés ne dépendent jamais d'une application. Les dépendances entre packages doivent rester orientées vers les couches les plus génériques ; les cycles sont interdits.
 

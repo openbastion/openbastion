@@ -2,6 +2,9 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import { Api } from "../shared/api";
+import "@openbastion/design-tokens/foundation.css";
+import "@openbastion/design-tokens/primitives.css";
+import "./tailwind.css";
 import "@openbastion/design-tokens/styles.css";
 import "./portal.css";
 

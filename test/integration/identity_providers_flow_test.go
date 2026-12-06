@@ -32,6 +32,9 @@ const dexClientSecret = "dex-client-secret-0123456789abcdef"
 // from the redirection.
 const dexRedirect = "http://127.0.0.1:19939/ui/"
 
+// dexPortalRedirect is the User Portal's return URL (ADR-0169), declared at Dex beside the first.
+const dexPortalRedirect = "http://127.0.0.1:19939/portal/oidc/callback"
+
 // startDex runs one Dex on port, its issuer http://127.0.0.1:<port>/dex, with the mockCallback
 // connector: a user "Kilgore Trout" in the group "authors", without a login screen. Two Dex give
 // that user the same sub.
@@ -49,10 +52,10 @@ staticClients:
 - id: openbastion
   secret: %s
   name: OpenBastion
-  redirectURIs: ['%s']
+  redirectURIs: ['%s', '%s']
 connectors:
 - {type: mockCallback, id: mock, name: Mock}
-`, issuer, port, dexClientSecret, dexRedirect), 0o644)
+`, issuer, port, dexClientSecret, dexRedirect, dexPortalRedirect), 0o644)
 	name := fmt.Sprintf("ob-test-dex-%s-%d", port, time.Now().UnixNano())
 	if out, err := exec.Command("docker", "run", "-d", "--rm", "--name", name, "-p", "127.0.0.1:"+port+":"+port,
 		"-v", conf+":/etc/dex/config.yaml:ro", dexImage, "dex", "serve", "/etc/dex/config.yaml").CombinedOutput(); err != nil {
@@ -96,6 +99,13 @@ func oidcStartAt(t *testing.T, gatewayURL, provider string) (int, string) {
 // the code and the state it carries.
 func dexCodeFor(t *testing.T, authorizationURL string) (code, state string) {
 	t.Helper()
+	code, state, _ = dexReturn(t, authorizationURL)
+	return code, state
+}
+
+// dexReturn is dexCodeFor, and the page Dex sent the browser back to.
+func dexReturn(t *testing.T, authorizationURL string) (code, state, page string) {
+	t.Helper()
 	next := authorizationURL
 	for i := 0; i < 10; i++ {
 		resp, err := noRedirect.Get(next)
@@ -107,13 +117,13 @@ func dexCodeFor(t *testing.T, authorizationURL string) (code, state string) {
 		if err != nil {
 			t.Fatalf("Dex stopped redirecting at %s: %d", next, resp.StatusCode)
 		}
-		if strings.HasPrefix(loc.String(), dexRedirect) {
-			return loc.Query().Get("code"), loc.Query().Get("state")
+		if strings.HasPrefix(loc.String(), "http://127.0.0.1:19939/") {
+			return loc.Query().Get("code"), loc.Query().Get("state"), loc.Scheme + "://" + loc.Host + loc.Path
 		}
 		next = loc.String()
 	}
 	t.Fatal("Dex did not send the browser back")
-	return "", ""
+	return "", "", ""
 }
 
 // dexLogin is a whole federated login at provider through the Gateway: the status and the body.
@@ -205,9 +215,14 @@ samba-tool group addmembers bastion-admins alice >/dev/null
 
 	conf := t.TempDir()
 	secret := writeFile(t, conf, "client-secret", dexClientSecret+"\n", 0o600)
+	// Dex A is offered to the portal too (ADR-0169); Dex B to the Admin UI only.
 	entry := func(id, label, issuer, roles string, adopt bool) string {
-		return fmt.Sprintf(`{"id": %q, "label": %q, "issuer": %q, "client_id": "openbastion", "client_secret_file": %q, "redirect_url": %q, "role_map_file": %q, "adopt_legacy_accounts": %v}`,
-			id, label, issuer, secret, dexRedirect, writeFile(t, conf, id+"-roles.json", roles, 0o600), adopt)
+		portal := ""
+		if id == "dex-a" {
+			portal = fmt.Sprintf(`, "portal_redirect_url": %q`, dexPortalRedirect)
+		}
+		return fmt.Sprintf(`{"id": %q, "label": %q, "issuer": %q, "client_id": "openbastion", "client_secret_file": %q, "redirect_url": %q%s, "role_map_file": %q, "adopt_legacy_accounts": %v}`,
+			id, label, issuer, secret, dexRedirect, portal, writeFile(t, conf, id+"-roles.json", roles, 0o600), adopt)
 	}
 	directories := fmt.Sprintf(`[
 	{"id": "openldap", "label": "OpenLDAP", "url": "ldap://%s", "ca_file": %q, "schema": "rfc", "bind_dn": "cn=svc-bastion,ou=service,dc=example,dc=test", "bind_password_file": %q, "user_base_dn": "dc=example,dc=test", "group_base_dn": "ou=groups,dc=example,dc=test", "role_map_file": %q},
@@ -278,7 +293,7 @@ samba-tool group addmembers bastion-admins alice >/dev/null
 	t.Run("the login screen learns the providers and directories by id and label, nothing else", func(t *testing.T) {
 		_, oidcList := getJSON(t, gateway.baseURL+"/auth/oidc")
 		_, ldapList := getJSON(t, gateway.baseURL+"/auth/ldap")
-		if oidcList != `{"enabled":true,"providers":[{"id":"dex-a","label":"Dex A"},{"id":"dex-b","label":"Dex B"}]}`+"\n" {
+		if oidcList != `{"enabled":true,"providers":[{"id":"dex-a","label":"Dex A","applications":["admin-ui","user-portal"]},{"id":"dex-b","label":"Dex B","applications":["admin-ui"]}]}`+"\n" {
 			t.Fatalf("GET /auth/oidc: %s", oidcList)
 		}
 		if ldapList != `{"directories":[{"id":"openldap","label":"OpenLDAP"},{"id":"samba-ad","label":"Active Directory"}],"enabled":true}`+"\n" {
@@ -330,6 +345,81 @@ samba-tool group addmembers bastion-admins alice >/dev/null
 		codeB, _ := dexCodeFor(t, atB)
 		if status, body := oidcCallback(t, gateway.baseURL, codeB, stateA); status != http.StatusUnauthorized {
 			t.Fatalf("B's code on A's login: %d %s, want 401", status, body)
+		}
+	})
+
+	// ADR-0169: the portal's attempt returns to the portal's page, its code is exchanged with that
+	// return URL — Dex checks it at the token endpoint — and the Admin UI's page cannot finish it.
+	t.Run("the portal logs in at Dex A on its own return URL; the Admin UI's page cannot finish it; Dex B is not offered to it", func(t *testing.T) {
+		portalStart := func(provider string) (int, string) {
+			resp, err := http.Post(gateway.baseURL+"/auth/oidc/start", "application/json",
+				strings.NewReader(`{"provider": "`+provider+`", "application": "user-portal"}`))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			var out struct {
+				AuthorizationURL string `json:"authorizationUrl"`
+			}
+			_ = json.NewDecoder(resp.Body).Decode(&out)
+			return resp.StatusCode, out.AuthorizationURL
+		}
+		portalCallback := func(code, state, application string) (int, string) {
+			b, _ := json.Marshal(map[string]string{"code": code, "state": state, "application": application})
+			resp, err := http.Post(gateway.baseURL+"/auth/oidc/callback", "application/json", strings.NewReader(string(b)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			raw, _ := io.ReadAll(resp.Body)
+			return resp.StatusCode, string(raw)
+		}
+
+		status, u := portalStart("dex-a")
+		if status != http.StatusOK || mustQuery(t, u, "redirect_uri") != dexPortalRedirect {
+			t.Fatalf("start for the portal: %d, redirect_uri %q", status, mustQuery(t, u, "redirect_uri"))
+		}
+		code, state, page := dexReturn(t, u)
+		if page != dexPortalRedirect {
+			t.Fatalf("Dex sent the browser back to %s, want the portal's page", page)
+		}
+		if status, body := portalCallback(code, state, "admin-ui"); status != http.StatusUnauthorized {
+			t.Fatalf("the portal's attempt finished by the Admin UI's page: %d %s, want 401", status, body)
+		}
+		// Spent by the refusal: the portal's own page cannot use it afterwards.
+		if status, body := portalCallback(code, state, "user-portal"); status != http.StatusUnauthorized {
+			t.Fatalf("the attempt survived a refused callback: %d %s", status, body)
+		}
+
+		_, u = portalStart("dex-a")
+		code, state = dexCodeFor(t, u)
+		status, body := portalCallback(code, state, "user-portal")
+		if status != http.StatusOK {
+			t.Fatalf("the portal's login: %d %s", status, body)
+		}
+		if name, roles := whoIs(t, authn.baseURL, accessToken(body)); name != dexA || fmt.Sprint(roles) != "[platform-admin]" {
+			t.Fatalf("the portal's login: %q %v, want the account of Dex A, %q", name, roles, dexA)
+		}
+
+		// And the other way: an Admin UI attempt is not finished by the portal's page.
+		_, u = oidcStartAt(t, gateway.baseURL, "dex-a")
+		code, state = dexCodeFor(t, u)
+		if status, body := portalCallback(code, state, "user-portal"); status != http.StatusUnauthorized {
+			t.Fatalf("the Admin UI's attempt finished by the portal's page: %d %s, want 401", status, body)
+		}
+
+		if status, _ := portalStart("dex-b"); status != http.StatusNotFound {
+			t.Fatalf("Dex B for the portal: %d, want 404", status)
+		}
+		for _, bad := range []string{`{"provider": "dex-a", "application": "portal"}`, `{"provider": "dex-a", "application": "https://evil.example/cb"}`} {
+			resp, err := http.Post(gateway.baseURL+"/auth/oidc/start", "application/json", strings.NewReader(bad))
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp.Body.Close()
+			if resp.StatusCode != http.StatusBadRequest {
+				t.Fatalf("%s: %d, want 400", bad, resp.StatusCode)
+			}
 		}
 	})
 

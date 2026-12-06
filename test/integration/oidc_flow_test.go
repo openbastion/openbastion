@@ -204,10 +204,13 @@ func TestPostgresFlow_FederatedLoginWithOIDC_RolesFromTheDeclaredMapOnly(t *test
 		bad := filepath.Join(t.TempDir(), "bad.json")
 		_ = os.WriteFile(bad, []byte(`{"admins": ["Platform Admin"]}`), 0o600)
 		for name, env := range map[string][]string{
-			"half configured":      {"DATABASE_URL=" + dsn, "TOKEN_SIGNING_KEY_HEX=" + signing, "OIDC_ISSUER=" + idp.srv.URL},
-			"a role map not right": append(append([]string{}, authnEnv[:3]...), "OIDC_ISSUER="+idp.srv.URL, "OIDC_CLIENT_ID="+clientID, "OIDC_CLIENT_SECRET="+secret, "OIDC_REDIRECT_URL=http://127.0.0.1:5173/cb", "OIDC_ROLE_MAP_FILE="+bad),
-			"no provider there":    append(append([]string{}, authnEnv[:3]...), "OIDC_ISSUER=http://127.0.0.1:1", "OIDC_CLIENT_ID="+clientID, "OIDC_CLIENT_SECRET="+secret, "OIDC_REDIRECT_URL=http://127.0.0.1:5173/cb", "OIDC_ROLE_MAP_FILE="+roleMap),
-			"an issuer over http":  append(append([]string{}, authnEnv[:3]...), "OIDC_ISSUER=http://idp.example", "OIDC_CLIENT_ID="+clientID, "OIDC_CLIENT_SECRET="+secret, "OIDC_REDIRECT_URL=http://127.0.0.1:5173/cb", "OIDC_ROLE_MAP_FILE="+roleMap),
+			"half configured": {"DATABASE_URL=" + dsn, "TOKEN_SIGNING_KEY_HEX=" + signing, "OIDC_ISSUER=" + idp.srv.URL},
+			// ADR-0169: the portal's return URL of a provider that is not there.
+			"a portal URL, OIDC off": {"DATABASE_URL=" + dsn, "TOKEN_SIGNING_KEY_HEX=" + signing, "OIDC_PORTAL_REDIRECT_URL=https://bastion.example/portal/oidc/callback"},
+			"a portal URL over http": append(append([]string{}, authnEnv...), "OIDC_PORTAL_REDIRECT_URL=http://bastion.example/portal/oidc/callback"),
+			"a role map not right":   append(append([]string{}, authnEnv[:3]...), "OIDC_ISSUER="+idp.srv.URL, "OIDC_CLIENT_ID="+clientID, "OIDC_CLIENT_SECRET="+secret, "OIDC_REDIRECT_URL=http://127.0.0.1:5173/cb", "OIDC_ROLE_MAP_FILE="+bad),
+			"no provider there":      append(append([]string{}, authnEnv[:3]...), "OIDC_ISSUER=http://127.0.0.1:1", "OIDC_CLIENT_ID="+clientID, "OIDC_CLIENT_SECRET="+secret, "OIDC_REDIRECT_URL=http://127.0.0.1:5173/cb", "OIDC_ROLE_MAP_FILE="+roleMap),
+			"an issuer over http":    append(append([]string{}, authnEnv[:3]...), "OIDC_ISSUER=http://idp.example", "OIDC_CLIENT_ID="+clientID, "OIDC_CLIENT_SECRET="+secret, "OIDC_REDIRECT_URL=http://127.0.0.1:5173/cb", "OIDC_ROLE_MAP_FILE="+roleMap),
 		} {
 			out := runUntilExit(t, root, authnBin, append([]string{"PORT=19493"}, env...)...)
 			if !strings.Contains(out, "OIDC") {

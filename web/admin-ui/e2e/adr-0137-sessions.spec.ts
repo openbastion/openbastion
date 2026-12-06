@@ -38,7 +38,7 @@ test("the address carries neither a session identifier, nor a token, nor a searc
   expect(url.pathname + url.hash).not.toMatch(/sess_|eyJ/);
 });
 
-// ADR-0142 — les éléments de la maquette sans contrat d'API sont simulés ET signalés.
+// ADR-0164 — les éléments de la maquette sans contrat d'API sont simulés ET signalés.
 test("the simulated live sessions are marked, inspectable and taken over without any API call", async () => {
   await moveTo(page, basePath, "/sessions/live");
   const panel = page.getByRole("region", { name: "Sessions actives" });

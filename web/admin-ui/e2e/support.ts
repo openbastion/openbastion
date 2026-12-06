@@ -5,6 +5,7 @@ export async function signIn(browser: Browser, baseURL: string, username = "oper
   const page = await browser.newPage();
   await page.goto(new URL(path.replace(/^\//, ""), baseURL).toString());
   await page.getByLabel("Utilisateur").fill(username === "operator" ? process.env.E2E_USERNAME ?? "operator" : username);
+  await page.getByRole("button", { name: "Continuer" }).click();
   await page.getByLabel("Mot de passe").fill(process.env.E2E_PASSWORD ?? "openbastion-demo");
   await page.getByText("Se connecter").click();
   await expect(page.getByRole("navigation", { name: "Sections" })).toBeVisible();

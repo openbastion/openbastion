@@ -1,0 +1,118 @@
+import { Credentials, register, sign } from "./webauthn";
+
+// The second step of a login whose password was right, when the account's roles require a second
+// factor (ADR-0062, ADR-0065, ADR-0066), as the public API defines it (docs/api/rest/openapi.yaml,
+// /auth/mfa/*). Every path below is the contract's; the package invents none, and the server
+// decides everything: these functions only carry the user's proof to it.
+
+export type Factor = "totp" | "webauthn";
+
+// A challenge the server answered a login with. "required": the account holds a factor its roles
+// admit; "enrollment_required": it holds none yet, and an administrator's enrollment code opens
+// one. factors lists what this challenge accepts — a strict role admits only "webauthn".
+export type Challenge = {
+  kind: "required" | "enrollment_required";
+  challenge: string;
+  factors: Factor[];
+  webauthn?: unknown;
+};
+
+// readChallenge reads the body of a 401 refusal of a login: the challenge when it carries one,
+// null for every other refusal — a wrong password is never mistaken for a second-factor step.
+// Factors the package does not know are dropped; a challenge left with none is not one.
+export function readChallenge(status: number, body: unknown): Challenge | null {
+  if (status !== 401) return null;
+  const b = body as { mfa?: unknown; challenge?: unknown; factors?: unknown; webauthn?: unknown } | null | undefined;
+  if ((b?.mfa !== "required" && b?.mfa !== "enrollment_required") || typeof b.challenge !== "string" || b.challenge === "") return null;
+  // Before ADR-0065 a challenge did not list its factors: TOTP was the only one.
+  const listed: unknown[] = Array.isArray(b.factors) ? b.factors : ["totp"];
+  const factors = listed.filter((f): f is Factor => f === "totp" || f === "webauthn");
+  if (factors.length === 0) return null;
+  return { kind: b.mfa, challenge: b.challenge, factors, webauthn: b.webauthn };
+}
+
+// The application's own client: it sends a JSON body to the public API, same origin, and rejects
+// on any refusal with an error the application knows how to say.
+export type AuthPost = <T>(path: string, body: Record<string, unknown>) => Promise<T>;
+
+export type TokenPair = { accessToken: string; refreshToken?: string; expiresIn?: number };
+export type TotpEnrollment = { secret: string; otpauthUri: string };
+
+export const authPaths = {
+  verifyCode: "/auth/mfa/verify",
+  enroll: "/auth/mfa/enroll",
+  confirmCode: "/auth/mfa/enroll/confirm",
+  verifyKey: "/auth/mfa/webauthn/verify",
+  addKey: "/auth/mfa/webauthn/keys/add",
+  confirmKey: "/auth/mfa/webauthn/enroll/confirm",
+} as const;
+
+// A refusal the package raises itself, before anything is sent: the challenge does not accept this
+// factor, or the code is not six digits. The server would refuse too; asking it is pointless.
+export class CeremonyError extends Error {
+  constructor(readonly reason: "factor-not-offered" | "bad-code" | "no-enrollment-code") {
+    super(reason);
+    this.name = "CeremonyError";
+  }
+}
+
+const sixDigits = /^[0-9]{6}$/;
+
+function offers(challenge: Challenge, factor: Factor) {
+  if (!challenge.factors.includes(factor)) throw new CeremonyError("factor-not-offered");
+}
+
+function token(r: TokenPair): TokenPair {
+  if (typeof r?.accessToken !== "string" || r.accessToken === "") throw new Error("no access token in the answer");
+  return r;
+}
+
+// submitCode: the authenticator application's code ends the login (required), or activates the
+// secret just received (enrollment_required).
+export async function submitCode(post: AuthPost, challenge: Challenge, code: string): Promise<TokenPair> {
+  offers(challenge, "totp");
+  if (!sixDigits.test(code)) throw new CeremonyError("bad-code");
+  const path = challenge.kind === "required" ? authPaths.verifyCode : authPaths.confirmCode;
+  return token(await post<TokenPair>(path, { challenge: challenge.challenge, code }));
+}
+
+// signWithKey: one of the account's keys signs the challenge's request options.
+export async function signWithKey(post: AuthPost, challenge: Challenge, credentials?: Credentials): Promise<TokenPair> {
+  if (challenge.kind !== "required") throw new CeremonyError("factor-not-offered");
+  offers(challenge, "webauthn");
+  const credential = await sign(challenge.webauthn, credentials);
+  return token(await post<TokenPair>(authPaths.verifyKey, { challenge: challenge.challenge, credential }));
+}
+
+// addBackupKey (ADR-0066): the current key signs, with an administrator's enrollment code; the
+// server turns the challenge into the registration of one more key, which the browser creates.
+export async function addBackupKey(post: AuthPost, challenge: Challenge, enrollmentCode: string, credentials?: Credentials): Promise<TokenPair> {
+  if (challenge.kind !== "required") throw new CeremonyError("factor-not-offered");
+  offers(challenge, "webauthn");
+  if (enrollmentCode.trim() === "") throw new CeremonyError("no-enrollment-code");
+  const credential = await sign(challenge.webauthn, credentials);
+  const r = await post<{ webauthn?: unknown }>(authPaths.addKey, { challenge: challenge.challenge, credential, enrollmentCode });
+  const created = await register(r.webauthn, credentials);
+  return token(await post<TokenPair>(authPaths.confirmKey, { challenge: challenge.challenge, credential: created }));
+}
+
+// enrollKey: an account with no factor yet registers its first security key, with the code an
+// administrator gave it (ADR-0065).
+export async function enrollKey(post: AuthPost, challenge: Challenge, enrollmentCode: string, credentials?: Credentials): Promise<TokenPair> {
+  if (challenge.kind !== "enrollment_required") throw new CeremonyError("factor-not-offered");
+  offers(challenge, "webauthn");
+  if (enrollmentCode.trim() === "") throw new CeremonyError("no-enrollment-code");
+  const r = await post<{ webauthn?: unknown }>(authPaths.enroll, { challenge: challenge.challenge, enrollmentCode, factor: "webauthn" });
+  const credential = await register(r.webauthn, credentials);
+  return token(await post<TokenPair>(authPaths.confirmKey, { challenge: challenge.challenge, credential }));
+}
+
+// enrollTotp: the secret of the authenticator application, given once; submitCode activates it.
+export async function enrollTotp(post: AuthPost, challenge: Challenge, enrollmentCode: string): Promise<TotpEnrollment> {
+  if (challenge.kind !== "enrollment_required") throw new CeremonyError("factor-not-offered");
+  offers(challenge, "totp");
+  if (enrollmentCode.trim() === "") throw new CeremonyError("no-enrollment-code");
+  const r = await post<{ secret?: unknown; otpauthUri?: unknown }>(authPaths.enroll, { challenge: challenge.challenge, enrollmentCode, factor: "totp" });
+  if (typeof r?.secret !== "string" || r.secret === "") throw new Error("no secret in the answer");
+  return { secret: r.secret, otpauthUri: typeof r.otpauthUri === "string" ? r.otpauthUri : "" };
+}

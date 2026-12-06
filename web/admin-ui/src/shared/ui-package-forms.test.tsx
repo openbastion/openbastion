@@ -17,7 +17,7 @@ describe("@openbastion/ui advanced form primitives", () => {
     expect(input.getAttribute("aria-invalid")).toBe("true");
     expect(input.getAttribute("aria-describedby")).toBe("account-name-description account-name-error");
     expect(input.hasAttribute("required")).toBe(true);
-    expect(screen.getByText("Nom du compte").closest("label")?.classList.contains("ob-label")).toBe(true);
+    expect(screen.getByText("Nom du compte").closest("label")?.dataset.slot).toBe("label");
     expect(screen.getByRole("alert").textContent).toBe("Ce nom est déjà utilisé");
   });
 
@@ -36,8 +36,8 @@ describe("@openbastion/ui advanced form primitives", () => {
     fireEvent.click(screen.getByRole("radio", { name: "RDP" }));
     expect(change).toHaveBeenCalledWith("rdp");
     expect((screen.getByRole("radio", { name: "RDP" }) as HTMLInputElement).checked).toBe(true);
-    expect(screen.getByRole("radio", { name: "RDP" }).classList.contains("ob-input")).toBe(true);
-    expect(screen.getByRole("radio", { name: "RDP" }).parentElement?.classList.contains("ob-label")).toBe(true);
+    expect(screen.getByRole("radio", { name: "RDP" }).dataset.slot).toBe("input");
+    expect(screen.getByRole("radio", { name: "RDP" }).parentElement?.dataset.slot).toBe("label");
   });
 
   it("keeps select options and native keyboard interaction available", () => {
@@ -55,15 +55,15 @@ describe("@openbastion/ui advanced form primitives", () => {
     expect(slider.max).toBe("60");
     expect(slider.step).toBe("5");
     expect(slider.value).toBe("30");
-    expect(slider.classList.contains("ob-input")).toBe(true);
+    expect(slider.dataset.slot).toBe("input");
   });
 
   it("composes switches and toggles from the shared input and button primitives", () => {
     render(<><Switch aria-label="Activer le MFA" defaultChecked /><Toggle aria-label="Épingler" /></>);
     const control = screen.getByRole("switch", { name: "Activer le MFA" });
-    expect(control.classList.contains("ob-input")).toBe(true);
+    expect(control.dataset.slot).toBe("input");
     const toggle = screen.getByRole("button", { name: "Épingler" });
-    expect(toggle.classList.contains("ob-button")).toBe(true);
+    expect(toggle.dataset.slot).toBe("button");
     fireEvent.click(toggle);
     expect(toggle.getAttribute("aria-pressed")).toBe("true");
   });
@@ -73,7 +73,7 @@ describe("@openbastion/ui advanced form primitives", () => {
     render(<ToggleGroup type="single" defaultValue="ssh" onValueChange={change}><ToggleGroupItem value="ssh">SSH</ToggleGroupItem><ToggleGroupItem value="rdp">RDP</ToggleGroupItem></ToggleGroup>);
     const ssh = screen.getByRole("button", { name: "SSH" });
     const rdp = screen.getByRole("button", { name: "RDP" });
-    expect(ssh.classList.contains("ob-button")).toBe(true);
+    expect(ssh.dataset.slot).toBe("button");
     expect(ssh.getAttribute("aria-pressed")).toBe("true");
     fireEvent.click(rdp);
     expect(change).toHaveBeenCalledWith("rdp");

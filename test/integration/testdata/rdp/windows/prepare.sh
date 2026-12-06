@@ -99,6 +99,8 @@ RDP_WINDOWS_SESSION=$session
 RDP_WINDOWS_KEYBOARD=$keyboard
 RDP_WINDOWS_VERSION=$version
 RDP_WINDOWS_SHARED=$dir/shared
+RDP_WINDOWS_CONTAINER=openbastion-rdp-windows
+RDP_WINDOWS_STORAGE=$dir/storage
 ENV
 if [ "$domain" = rdsh ]; then
   echo RDP_WINDOWS_RDSH=1 >> test.env

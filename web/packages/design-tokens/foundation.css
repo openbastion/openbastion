@@ -1,0 +1,507 @@
+/*
+ * OpenBastion design system — 1/3 foundation: design tokens, themes and element defaults.
+ * --------------------------------------------------------------------------
+ * The stylesheets load in this order (ADR-0166):
+ *   1. foundation.css  — tokens (--ob-*), light and dark themes, element defaults;
+ *   2. primitives.css  — the .ob-* primitives not yet written in Tailwind utilities;
+ *   3. the application's Tailwind entry (utilities on the token theme, tailwind.css) —
+ *      they take the place the primitives had in the cascade;
+ *   4. styles.css      — application patterns, which may still refine a primitive.
+ *
+ * Visual authority: docs/ui/style-guide/ and docs/ui/reference-screens/.
+ */
+
+/* ==========================================================================
+   01. DESIGN TOKENS — primitive values, semantic roles and foundations
+   ========================================================================== */
+:root {
+  color-scheme: light;
+
+  /* Neutral scale sampled from the approved SVG references. */
+  --ob-palette-neutral-0: #FFFFFF;
+  --ob-palette-neutral-25: #F8FAFC;
+  --ob-palette-neutral-50: #F8FAFC;
+  --ob-palette-neutral-100: #F1F5F9;
+  --ob-palette-surface: #FFFFFF;
+  --ob-palette-surface-muted: #F8FAFC;
+  --ob-palette-surface-subtle: #F8FAFC;
+  --ob-palette-neutral-200: #E2E8F0;
+  --ob-palette-neutral-300: #CBD5E1;
+  --ob-palette-neutral-400: #94A3B8;
+  --ob-palette-neutral-500: #64748B;
+  --ob-palette-neutral-600: #475569;
+  --ob-palette-neutral-700: #334155;
+  --ob-palette-neutral-800: #1E293B;
+  --ob-palette-neutral-900: #0F172A;
+  --ob-palette-neutral-950: #0F1720;
+  --ob-palette-neutral-1000: #F3F6F9;
+
+  /* Brand blues and cyan accents used by the shell, charts and actions. */
+  --ob-palette-blue-50: #EFF6FF;
+  --ob-palette-blue-100: #EFF6FF;
+  --ob-palette-blue-500: #2563EB;
+  --ob-palette-blue-600: #1D63DC;
+  --ob-palette-blue-700: #2563EB;
+  --ob-palette-blue-800: #1D4ED8;
+  --ob-palette-blue-900: #1E40AF;
+  --ob-palette-blue-login: #0F62FE;
+  --ob-palette-blue-login-strong: #0043CE;
+  /* The sign-in page stays light in both themes (ADR-0168): its neutrals are not redefined by
+     the dark theme, unlike --ob-palette-neutral-*. */
+  --ob-palette-login-neutral-0: #FFFFFF;
+  --ob-palette-login-neutral-25: #F8FAFC;
+  --ob-palette-login-neutral-200: #E2E8F0;
+  --ob-palette-login-neutral-300: #CBD5E1;
+  --ob-palette-login-neutral-400: #94A3B8;
+  --ob-palette-login-neutral-500: #64748B;
+  --ob-palette-login-neutral-600: #475569;
+  --ob-palette-login-neutral-900: #0F172A;
+  /* Orange of the Admin UI's sign-in (ADR-0168): white text on 700 is 5.2:1. */
+  --ob-palette-orange-50: #FFF7ED;
+  --ob-palette-orange-200: #FED7AA;
+  --ob-palette-orange-400: #FB923C;
+  --ob-palette-orange-700: #C2410C;
+  --ob-palette-orange-800: #9A3412;
+  --ob-palette-cyan-500: #06B6D4;
+  --ob-palette-cyan-600: #0EA5E9;
+  --ob-palette-cyan-400: #38BDF8;
+
+  /* Status colors: distinct foreground and subtle background roles. */
+  --ob-palette-green-50: #ECFDF5;
+  --ob-palette-green-100: #EAF5EF;
+  --ob-palette-green-700: #047857;
+  --ob-palette-green-800: #126B4F;
+  --ob-palette-green-900: #0F766E;
+  --ob-palette-amber-50: #FFFBEB;
+  --ob-palette-amber-100: #FFF5E4;
+  --ob-palette-amber-200: #FFF7ED;
+  --ob-palette-amber-700: #B45309;
+  --ob-palette-amber-800: #8A5700;
+  --ob-palette-red-50: #FEF2F2;
+  --ob-palette-red-100: #FBEFEE;
+  --ob-palette-red-600: #DC2626;
+  --ob-palette-red-700: #B42318;
+  --ob-palette-red-700-alt: #B91C1C;
+  --ob-palette-red-800: #912018;
+
+  /* Navigation chrome and authentication brand panel. */
+  --ob-palette-navy-950: #0B192C;
+  --ob-palette-navy-900: #0B1E33;
+  --ob-palette-navy-800: #0D2137;
+  --ob-palette-navy-700: #13263E;
+  --ob-palette-navy-600: #152E4D;
+  --ob-palette-navy-500: #1E3A5F;
+  --ob-palette-navy-400: #23436B;
+  --ob-palette-chrome-background: var(--ob-palette-navy-800);
+  --ob-palette-chrome-background-raised: var(--ob-palette-navy-600);
+  --ob-palette-chrome-text: #FFFFFF;
+  --ob-palette-chrome-muted: #94A3B8;
+  --ob-palette-overlay: rgb(15 23 32 / 0.58);
+  --ob-palette-focus-ring: rgb(23 105 170 / 0.24);
+
+  /* Semantic surfaces and text. Components must consume semantic roles. */
+  --ob-color-bg-canvas: var(--ob-palette-neutral-25);
+  --ob-color-bg-surface: var(--ob-palette-surface);
+  --ob-color-bg-surface-muted: var(--ob-palette-surface-muted);
+  --ob-color-bg-surface-subtle: var(--ob-palette-surface-subtle);
+  --ob-color-bg-surface-raised: var(--ob-palette-neutral-0);
+  --ob-color-text-primary: var(--ob-palette-neutral-900);
+  --ob-color-text-secondary: var(--ob-palette-neutral-500);
+  --ob-color-text-tertiary: var(--ob-palette-neutral-400);
+  --ob-color-text-label: var(--ob-palette-neutral-700);
+  --ob-color-border-subtle: var(--ob-palette-neutral-200);
+  --ob-color-border-control: var(--ob-palette-neutral-500);
+
+  /* Actions, focus and feedback. */
+  --ob-color-accent: var(--ob-palette-blue-700);
+  --ob-color-accent-strong: var(--ob-palette-blue-800);
+  --ob-color-accent-ink: var(--ob-palette-blue-900);
+  --ob-color-accent-subtle: var(--ob-palette-blue-50);
+  --ob-color-text-on-accent: var(--ob-palette-neutral-0);
+  --ob-color-focus: var(--ob-palette-blue-700);
+  --ob-color-focus-shadow: 0 0 0 3px var(--ob-palette-focus-ring);
+  --ob-color-action-danger: var(--ob-palette-red-600);
+  --ob-color-status-info: var(--ob-palette-blue-700);
+  --ob-color-status-info-subtle: var(--ob-palette-blue-50);
+  --ob-color-status-success: var(--ob-palette-green-800);
+  --ob-color-status-success-subtle: var(--ob-palette-green-100);
+  --ob-color-status-warning: var(--ob-palette-amber-800);
+  --ob-color-status-warning-subtle: var(--ob-palette-amber-100);
+  --ob-color-status-danger: var(--ob-palette-red-700);
+  --ob-color-status-danger-strong: var(--ob-palette-red-800);
+  --ob-color-status-danger-subtle: var(--ob-palette-red-100);
+
+  /* Navigation and top application chrome. */
+  --ob-color-chrome-background: var(--ob-palette-chrome-background);
+  --ob-color-chrome-background-raised: var(--ob-palette-chrome-background-raised);
+  --ob-color-chrome-text: var(--ob-palette-chrome-text);
+  --ob-color-chrome-muted: var(--ob-palette-chrome-muted);
+  --ob-color-chrome-border: var(--ob-palette-navy-500);
+  --ob-color-chrome-accent: var(--ob-palette-cyan-400);
+  --ob-color-chrome-accent-subtle: #133356;
+  --ob-color-shell-topbar-background: #FFFFFF;
+  --ob-color-shell-topbar-border: #E2E8F0;
+  --ob-color-shell-topbar-text: #0F172A;
+  --ob-color-shell-topbar-muted: #64748B;
+  --ob-color-shell-topbar-link: #2563EB;
+  --ob-color-shell-topbar-field: #F8FAFC;
+  --ob-color-overlay: var(--ob-palette-overlay);
+
+  /* Authentication screen: deliberately keeps its light workspace in both themes. */
+  --ob-color-login-canvas: var(--ob-palette-login-neutral-25);
+  --ob-color-login-surface: var(--ob-palette-login-neutral-0);
+  --ob-color-login-panel: var(--ob-palette-navy-950);
+  --ob-color-login-panel-raised: var(--ob-palette-navy-700);
+  --ob-color-login-panel-text: var(--ob-palette-neutral-0);
+  --ob-color-login-panel-muted: var(--ob-palette-login-neutral-400);
+  --ob-color-login-panel-body: var(--ob-palette-login-neutral-300);
+  --ob-color-login-panel-footer: var(--ob-palette-login-neutral-500);
+  --ob-color-login-panel-mark-accent: var(--ob-palette-cyan-400);
+  --ob-color-login-panel-accent: var(--ob-palette-cyan-600);
+  --ob-color-login-text: var(--ob-palette-login-neutral-900);
+  --ob-color-login-muted: var(--ob-palette-login-neutral-500);
+  --ob-color-login-border: var(--ob-palette-login-neutral-200);
+  --ob-color-login-accent: var(--ob-palette-blue-login);
+  --ob-color-login-primary: var(--ob-palette-blue-login);
+  --ob-color-login-primary-strong: var(--ob-palette-blue-login-strong);
+  --ob-color-login-header: var(--ob-palette-login-neutral-25);
+  --ob-color-login-card-border: var(--ob-palette-login-neutral-200);
+  --ob-color-login-assurance: #EBF2FE;
+  --ob-color-login-assurance-text: var(--ob-palette-login-neutral-600);
+
+  /* Auth/connexion reference geometry (1440 × 1024 artboard). */
+  --ob-login-panel-width: 38.8888889%;
+  --ob-login-panel-padding-x: 3.5rem;
+  --ob-login-panel-padding-top: 3.625rem;
+  --ob-login-content-width: 27.5rem;
+  --ob-login-content-padding-top: 9.7rem;
+  --ob-login-control-height: 2.875rem;
+  --ob-login-submit-height: 3rem;
+  --ob-login-control-radius: 0.5rem;
+  --ob-login-security-card-radius: 0.625rem;
+  --ob-login-heading-size: 1.875rem;
+  --ob-login-body-size: 0.875rem;
+  --ob-login-label-size: 0.8125rem;
+
+  /* MFA validation reference geometry (1440 × 1024 artboard). */
+  --ob-mfa-content-width: 27.5rem;
+  --ob-mfa-content-padding-top: 9.125rem;
+  --ob-mfa-back-height: 1.5rem;
+  --ob-mfa-back-gap: 2rem;
+  --ob-mfa-icon-size: 3.25rem;
+  --ob-mfa-icon-heading-gap: 2.25rem;
+  --ob-mfa-heading-size: 1.875rem;
+  --ob-mfa-heading-description-gap: 0.5rem;
+  --ob-mfa-heading-account-gap: 1.625rem;
+  --ob-mfa-account-height: 2.875rem;
+  --ob-mfa-account-code-gap: 2.375rem;
+  --ob-mfa-code-label-gap: 0.5rem;
+  --ob-mfa-otp-cell-width: 3.75rem;
+  --ob-mfa-otp-cell-height: 3.875rem;
+  --ob-mfa-otp-gap: 1rem;
+  --ob-mfa-code-hint-top: 1.25rem;
+  --ob-mfa-code-hint-bottom: 1.9rem;
+  --ob-mfa-submit-height: 3rem;
+  --ob-mfa-help-margin-top: 5.125rem;
+  --ob-mfa-help-padding: 1rem;
+  --ob-mfa-help-radius: 0.625rem;
+
+  /* Reference screens — Accès privilégiés and Audit & conformité (1440 × 1080 artboards).
+     Geometry is read from docs/ui/reference-screens/openbastion-acces-privilegies.svg and
+     openbastion-audit-conformite.svg: content 1144px wide, 271px indicator cards on a 20px gap,
+     12px card radius, 46px table rows. */
+  --ob-reference-content-max: 71.5rem;
+  --ob-reference-card-radius: 0.75rem;
+  --ob-reference-control-radius: 0.5rem;
+  --ob-reference-card-padding-x: 1.25rem;
+  --ob-reference-page-title-size: 1.625rem;
+  --ob-reference-page-title-tracking: -0.02em;
+  --ob-reference-page-subtitle-size: 0.84375rem;
+  --ob-reference-metric-height: 6.75rem;
+  --ob-reference-metric-label-size: 0.78rem;
+  --ob-reference-metric-value-size: 2.125rem;
+  --ob-reference-metric-value-size-compact: 1.875rem;
+  --ob-reference-metric-value-tracking: -0.03em;
+  --ob-reference-metric-detail-size: 0.72rem;
+  --ob-reference-table-row-height: 2.875rem;
+  --ob-reference-table-header-height: 2.125rem;
+  --ob-reference-table-header-size: 0.656rem;
+  --ob-reference-table-font-size: 0.78rem;
+  --ob-reference-table-note-size: 0.688rem;
+  --ob-reference-tab-size: 0.8125rem;
+  --ob-reference-tab-indicator-width: 2.5px;
+  --ob-reference-pill-radius: 0.375rem;
+
+  /* Reference screens — Paramètres and Infrastructure (1440 × 1080 artboards): 17px card title,
+     12.5px subtitle, 14px row title, 34px round mark, and the dark "Your instance" panel. */
+  --ob-reference-card-title-size: 1.0625rem;
+  --ob-reference-card-subtitle-size: 0.78125rem;
+  --ob-reference-row-mark-size: 2.125rem;
+  --ob-reference-row-title-size: 0.875rem;
+  --ob-reference-row-description-size: 0.78125rem;
+  --ob-reference-helper-size: 0.71875rem;
+  --ob-reference-state-size: 0.71875rem;
+  --ob-color-border-accent-subtle: #DBEAFE;
+  --ob-color-border-success-subtle: #D1FAE5;
+  --ob-color-chrome-card: #0B1E38;
+  --ob-color-chrome-card-raised: #0E3A5D;
+
+  /* Audit & conformité: the dark recommendations card of the reference. */
+  --ob-color-audit-panel: #0B1F36;
+  --ob-color-audit-panel-raised: #133356;
+  --ob-color-audit-panel-border: #1E3A5F;
+  --ob-color-audit-panel-outline: #1E4976;
+  --ob-color-audit-panel-text: #FFFFFF;
+  --ob-color-audit-panel-muted: #94A3B8;
+  --ob-color-audit-panel-accent: #38BDF8;
+
+  /* Typography. */
+  --ob-font-family-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --ob-font-family-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+  --ob-font-size-xs: 0.7rem;
+  --ob-font-size-sm: 0.8rem;
+  --ob-font-size-md: 0.875rem;
+  --ob-font-size-lg: 1rem;
+  --ob-font-size-xl: 1.25rem;
+  --ob-font-size-2xl: 1.5rem;
+  --ob-font-size-3xl: 1.875rem;
+  --ob-line-height-tight: 1.2;
+  --ob-line-height-normal: 1.5;
+  --ob-line-height-relaxed: 1.65;
+  --ob-font-weight-normal: 400;
+  --ob-font-weight-medium: 550;
+  --ob-font-weight-semibold: 650;
+  --ob-font-weight-bold: 700;
+
+  /* Spacing scale: 4px base unit. */
+  --ob-space-1: 0.25rem;
+  --ob-space-2: 0.5rem;
+  --ob-space-3: 0.75rem;
+  --ob-space-4: 1rem;
+  --ob-space-5: 1.25rem;
+  --ob-space-6: 1.5rem;
+  --ob-space-7: 1.75rem;
+  --ob-space-8: 2rem;
+  --ob-space-9: 2.25rem;
+  --ob-space-10: 2.5rem;
+  --ob-space-12: 3rem;
+
+  /* Shape, elevation and motion. */
+  --ob-radius-xs: 3px;
+  --ob-radius-sm: 4px;
+  --ob-radius-md: 6px;
+  --ob-radius-lg: 8px;
+  --ob-radius-xl: 12px;
+  --ob-radius-pill: 999px;
+  --ob-shadow-sm: 0 1px 2px rgb(15 23 32 / 0.06), 0 1px 3px rgb(15 23 32 / 0.08);
+  --ob-shadow-md: 0 8px 24px -12px rgb(15 23 32 / 0.18);
+  --ob-shadow-overlay: 0 18px 40px -24px rgb(15 23 32 / 0.28);
+  --ob-motion-ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ob-motion-duration-fast: 120ms;
+  --ob-motion-duration-standard: 180ms;
+  --ob-motion-duration-slow: 240ms;
+  /* A refused sign-in shakes its card once (AuthFlow, under motion-safe: only). */
+  --ob-motion-shake: ob-shake 0.32s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+
+  /* Layering and responsive breakpoints. */
+  --ob-z-shell: 20;
+  --ob-z-dropdown: 100;
+  --ob-z-overlay: 1000;
+  --ob-z-popover: 1001;
+  --ob-z-toast: 1100;
+  --ob-breakpoint-sm: 36rem;
+  --ob-breakpoint-md: 48rem;
+  --ob-breakpoint-lg: 64rem;
+  --ob-breakpoint-xl: 80rem;
+  /* Legacy aliases retained for existing consumers; values map to canonical tokens. */
+  --canvas: var(--ob-color-bg-canvas);
+  --surface: var(--ob-color-bg-surface);
+  --surface-2: var(--ob-color-bg-surface-muted);
+  --surface-3: var(--ob-color-bg-surface-subtle);
+  --ink-1: var(--ob-color-text-primary);
+  --ink-2: var(--ob-color-text-secondary);
+  --ink-3: var(--ob-color-text-tertiary);
+  --line: var(--ob-color-border-subtle);
+  --line-strong: var(--ob-color-border-control);
+  --brand: var(--ob-color-accent);
+  --brand-strong: var(--ob-color-accent-strong);
+  --brand-ink: var(--ob-color-accent-ink);
+  --brand-soft: var(--ob-color-accent-subtle);
+  --danger: var(--ob-color-status-danger);
+  --danger-strong: var(--ob-color-status-danger-strong);
+  --danger-soft: var(--ob-color-status-danger-subtle);
+  --ok: var(--ob-color-status-success);
+  --ok-soft: var(--ob-color-status-success-subtle);
+  --warning: var(--ob-color-status-warning);
+  --warning-soft: var(--ob-color-status-warning-subtle);
+  --navy: var(--ob-color-chrome-background);
+  --navy-2: var(--ob-color-chrome-background-raised);
+  --radius-sm: var(--ob-radius-sm);
+  --radius: var(--ob-radius-md);
+  --radius-lg: var(--ob-radius-lg);
+  --shadow-sm: var(--ob-shadow-sm);
+  --shadow: var(--ob-shadow-overlay);
+  --ease: var(--ob-motion-ease-standard);
+  --font-sans: var(--ob-font-family-sans);
+  --space-1: var(--ob-space-1);
+  --space-2: var(--ob-space-2);
+  --space-3: var(--ob-space-3);
+  --space-4: var(--ob-space-4);
+  --space-5: var(--ob-space-5);
+  --space-6: var(--ob-space-6);
+  --focus-ring: var(--ob-color-focus-shadow);
+  --ob-icon-accent: var(--ob-color-accent, currentColor);
+  font-family: var(--ob-font-family-sans);
+  font-size: 16px;
+  line-height: 1.5;
+  color: var(--ob-color-text-primary);
+  background: var(--ob-color-bg-canvas);
+}
+
+/* Theme overrides change token values, not component selectors. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --ob-palette-neutral-25: #0F1720;
+  --ob-palette-neutral-50: #17222D;
+  --ob-palette-neutral-100: #1D2B38;
+  --ob-palette-surface: #17222D;
+  --ob-palette-surface-muted: #1A2734;
+  --ob-palette-surface-subtle: #1D2B38;
+  --ob-palette-neutral-200: #334353;
+  --ob-palette-neutral-300: #536577;
+  --ob-palette-neutral-400: #8D9EAF;
+  --ob-palette-neutral-500: #B4C0CB;
+  --ob-palette-neutral-600: #C5CFD8;
+  --ob-palette-neutral-700: #D6DEE5;
+  --ob-palette-neutral-800: #E4EAF0;
+  --ob-palette-neutral-900: #F3F6F9;
+  --ob-palette-neutral-950: #0F1720;
+
+  --ob-palette-blue-50: #18364E;
+  --ob-palette-blue-100: #18364E;
+  --ob-palette-blue-500: #66B8FF;
+  --ob-palette-blue-600: #7FC4FF;
+  --ob-palette-blue-700: #66B8FF;
+  --ob-palette-blue-800: #93CEFF;
+  --ob-palette-blue-900: #B9DFFF;
+  --ob-palette-green-50: #1E3A31;
+  --ob-palette-green-100: #1E3A31;
+  --ob-palette-green-700: #66D6A5;
+  --ob-palette-green-800: #66D6A5;
+  --ob-palette-green-900: #78DDB3;
+  --ob-palette-amber-50: #41331F;
+  --ob-palette-amber-100: #41331F;
+  --ob-palette-amber-200: #49351F;
+  --ob-palette-amber-700: #FFD27A;
+  --ob-palette-amber-800: #FFD27A;
+  --ob-palette-red-50: #40252A;
+  --ob-palette-red-100: #40252A;
+  --ob-palette-red-600: #FF8D86;
+  --ob-palette-red-700: #FF8D86;
+  --ob-palette-red-700-alt: #FFAAA3;
+  --ob-palette-red-800: #FFAAA3;
+
+  --ob-palette-chrome-background: #17222D;
+  --ob-palette-chrome-background-raised: #1D2B38;
+  --ob-palette-chrome-text: #F3F6F9;
+  --ob-palette-chrome-muted: #B4C0CB;
+  --ob-color-border-accent-subtle: #2C4A6B;
+  --ob-color-border-success-subtle: #2A4A3B;
+  --ob-color-chrome-card: #17222D;
+  --ob-color-chrome-card-raised: #1D2B38;
+  --ob-palette-overlay: rgb(0 0 0 / 0.68);
+  --ob-palette-focus-ring: rgb(102 184 255 / 0.28);
+
+  --ob-color-text-on-accent: var(--ob-palette-neutral-950);
+  --ob-color-focus: var(--ob-palette-blue-700);
+  --ob-color-action-danger: var(--ob-palette-red-600);
+  --ob-shadow-sm: 0 1px 2px rgb(0 0 0 / 0.24), 0 1px 3px rgb(0 0 0 / 0.2);
+  --ob-shadow-md: 0 8px 24px -12px rgb(0 0 0 / 0.48);
+  --ob-shadow-overlay: 0 18px 40px -24px rgb(0 0 0 / 0.72);
+  --ob-icon-accent: var(--ob-color-accent);
+}
+
+/* The sign-in page of each application (ADR-0168): AuthShell sets data-portal. The User Portal
+   keeps the blue above; the Admin UI redefines its accent in orange — the same names, so every
+   rule and utility follows, and check-contrast.mjs checks both. */
+[data-portal="admin"] {
+  --ob-color-login-accent: var(--ob-palette-orange-700);
+  --ob-color-login-primary: var(--ob-palette-orange-700);
+  --ob-color-login-primary-strong: var(--ob-palette-orange-800);
+  --ob-color-login-header: var(--ob-palette-orange-50);
+  --ob-color-login-card-border: var(--ob-palette-orange-200);
+  --ob-color-login-assurance: var(--ob-palette-orange-50);
+  --ob-color-login-panel-accent: var(--ob-palette-orange-400);
+  --ob-color-login-panel-mark-accent: var(--ob-palette-orange-400);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: var(--canvas);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+::selection {
+  background: var(--ob-color-accent-subtle);
+  color: var(--ob-color-accent-ink);
+}
+
+h1,
+h2,
+h3 {
+  margin: 0;
+  color: var(--ink-1);
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+
+h1 {
+  font-size: 1.65rem;
+  font-weight: 700;
+}
+
+h2 {
+  font-size: 1.4rem;
+  font-weight: 650;
+}
+
+h3 {
+  font-size: 1rem;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+p {
+  margin: 0;
+}
+
+a {
+  color: var(--brand);
+  font-weight: 550;
+  text-underline-offset: 2px;
+}
+
+code {
+  font-family: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.86em;
+  color: var(--brand-ink);
+  background: var(--brand-soft);
+  border-radius: 6px;
+  padding: 0.08rem 0.35rem;
+}
+
+/* The keyframes of --ob-motion-shake: outside the theme, which may only point at tokens. */
+@keyframes ob-shake {
+  0%, 100% { transform: translateX(0); }
+  20%, 60% { transform: translateX(-6px); }
+  40%, 80% { transform: translateX(6px); }
+}
