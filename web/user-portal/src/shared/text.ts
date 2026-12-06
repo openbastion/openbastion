@@ -49,6 +49,7 @@ export const text = {
       footer: ["OPENBASTION  /  PORTAIL D'ACCÈS", "Déploiement sur site ou dans le cloud", "© 2026 OpenBastion — GNU Affero General Public License v3.0 (AGPL-3.0-only)"],
     },
     help: "Besoin d’aide ?  Contactez votre administrateur",
+    source: { legend: "Compte", directory: "Annuaire de l'entreprise", local: "Compte local" },
     login: {
       eyebrow: "ACCÈS SÉCURISÉ",
       title: "Connexion au portail",

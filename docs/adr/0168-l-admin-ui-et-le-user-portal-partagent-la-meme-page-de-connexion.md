@@ -56,6 +56,7 @@
   - prendre l'orange 400 pour l'action principale fait échouer `check-contrast.mjs` (2,26:1) ;
   - écrire le survol en `hover:` fait échouer la garde du survol ; mesuré en navigateur, le survol donne `rgb(154, 52, 18)` (orange 800) dans l'Admin UI, `rgb(0, 67, 206)` dans le portail ;
   - retirer le survol de connexion du bouton « afficher le mot de passe » fait sortir `bg-surface-muted` et `text-fg`.
+- (+) Le portail offre aussi le choix de l'annuaire (même lecture, même route que l'Admin UI ; mis en œuvre dans la pull request suivante). L'OIDC n'y est pas : la Gateway n'a qu'une URL de retour, celle de l'Admin UI, et l'ouvrir au portail demande un ADR.
 - (−) Un clic de plus dans l'Admin UI (« Continuer »). Les tests de navigateur Go et les specs Playwright qui s'y connectent le suivent (`enterCredentials` dans `test/integration/cdp_test.go`).
 - (−) Le lien « Mot de passe oublié ? », affiché sans action dans l'Admin UI, n'est pas repris : il n'a pas de route.
 - (−) La page de connexion change visiblement : la carte et son en-tête remplacent le formulaire sans cadre de l'écran de référence, et le thème sombre ne l'assombrit plus. Le banc l'exclut pour cette raison.
