@@ -6034,3 +6034,9 @@ Validation de l'incrément 65 :
 - **Mesuré** : un delta de 7 045 octets pour un fichier de 1,9 Mo modifié en tête.
 - **Limites** : ni nom, ni taille, ni empreinte par fichier ; chemins ASCII ; pas de politique par compte. Pas encore testés : la reprise, les très gros fichiers, la révocation en plein transfert.
 - **Renversable** : la liste des options admises, et l'apostrophe autour de chaque mot de la ligne canonique.
+
+## 6 décembre 2026 — ADR-0171 rejetée : l'ISO de Windows n'est pas mise en cache
+
+- **Mesuré** sur le job 2022 fr-FR de #404, avec l'attente instrumentée de #403 : le téléchargement de l'ISO prend environ 1 min (de 0 à 4,8 Go entre 10:16:35 et 10:17:44 UTC), et l'attente complète de la cible 6 min.
+- **Décidé** : #404 fermée sans fusion, sur l'accord du propriétaire. Une minute par job ne justifie ni le script, ni l'action, ni 5 Go de cache. ADR-0171 est consignée au statut `Rejeté`, avec la mesure.
+- **Reste ouvert** : les attentes de 50 à 90 min observées le même jour ne viennent pas du téléchargement. Les journaux de dockur gardés sur annulation (#403) le diront. Le redimensionnement RDP instable en CI Windows est au backlog (3.1).
