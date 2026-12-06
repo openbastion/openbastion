@@ -309,7 +309,17 @@ func (c *Codec) relayTransfer(ctx context.Context, client io.ReadWriter, session
 		exit = exitStatusOf(session.Wait())
 		// The end is recorded before the client hears it: a transfer whose end cannot be
 		// recorded is reported to the client as failed (ADR-0082 § 6).
-		if err := c.Events.RecordEvent(ctx, rsyncEnd(c.Rsync, exit, time.Since(rsyncStarted), rsyncUp.n.Load(), rsyncDown.n.Load())); err != nil {
+		recordCtx, end := ctx, rsyncEnd(c.Rsync, exit, time.Since(rsyncStarted), rsyncUp.n.Load(), rsyncDown.n.Load())
+		if ctx.Err() != nil {
+			// Cut (revoked, expired, ADR-0018): the session's context is over, but what went
+			// through before the cut is still said, on a short context of its own, so that the
+			// auditor reads how much left before the cut and not only that it began.
+			var cancel context.CancelFunc
+			recordCtx, cancel = context.WithTimeout(context.WithoutCancel(ctx), rsyncCutRecordTimeout)
+			defer cancel()
+			end = rsyncCutEnd(c.Rsync, time.Since(rsyncStarted), rsyncUp.n.Load(), rsyncDown.n.Load())
+		}
+		if err := c.Events.RecordEvent(recordCtx, end); err != nil {
 			endErr = fmt.Errorf("rsync: the end of the transfer was not recorded: %w", err)
 			if exit == 0 {
 				exit = 255

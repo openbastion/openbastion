@@ -34,7 +34,10 @@ func (l *timeline) all() []string {
 	defer l.mu.Unlock()
 	return append([]string(nil), l.lines...)
 }
-func (l *timeline) RecordEvent(_ context.Context, e string) error {
+func (l *timeline) RecordEvent(ctx context.Context, e string) error {
+	if ctx.Err() != nil {
+		return ctx.Err() // as the real recorder's client: a cancelled request is not sent
+	}
 	if l.refuse != "" && strings.Contains(e, l.refuse) {
 		return errors.New("recorder down")
 	}
@@ -174,5 +177,46 @@ func TestRsync_AnEndThatCannotBeRecorded_IsAnError(t *testing.T) {
 	_, err := relayRsync(t, log, `rsync --server -logDtpre.iLsfxCIvu . /dst/`)
 	if err == nil || !strings.Contains(err.Error(), "end of the transfer was not recorded") {
 		t.Fatalf("Relay: %v", err)
+	}
+}
+
+// blockingClient sends nothing and never ends, as an rsync client waiting on a slow transfer.
+type blockingClient struct{ rsyncClient }
+
+func (c *blockingClient) Read(p []byte) (int, error) { select {} }
+
+func TestRsync_ACutTransfer_ItsEndIsStillRecorded_SaidCut(t *testing.T) {
+	log := &timeline{}
+	rc, _ := sshcodec.ParseRsyncCommand(`rsync --server -logDtpre.iLsfxCIvu . /dst/`)
+	addr := execTarget(t, log)
+	cred, err := proxycore.NewCredentialFetcher(&fakeVault{expectedScopeToken: "scope", secret: "pw"}, "ssh-proxy").Fetch(context.Background(), "scope")
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, err := net.Dial("tcp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	ctx, cut := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		codec := &sshcodec.Codec{TargetUser: "root", DialTimeout: 3 * time.Second, Mode: sshcodec.ModeRsync, Rsync: rc, Events: log}
+		done <- codec.Relay(ctx, &blockingClient{}, conn, cred)
+	}()
+	deadline := time.Now().Add(5 * time.Second)
+	for len(log.all()) < 2 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	cut() // the session is revoked
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the relay went on after the cut")
+	}
+	got := log.all()
+	if len(got) != 3 || !strings.HasPrefix(got[2], `event: rsync upload to "/dst/" cut by the end of the session, `) ||
+		!strings.Contains(got[2], "stream 0 bytes client to target") {
+		t.Fatalf("timeline %q: the cut transfer's end is not recorded as cut", got)
 	}
 }

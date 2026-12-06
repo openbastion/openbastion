@@ -6247,3 +6247,12 @@ Validation de l'incrément 65 :
 - **Tentative 2 de la CI de cette PR (exécution 47701428927)** :
   - Sur le clone 2022 en 16 bpp, `TestRDPWindowsIsolation_Reconnect` a échoué : la seconde connexion reçoit sa notification d'ouverture de session et un écran, puis le flux se termine par un « EOF » brut. Ce texte venait du lecteur propre aux tests d'isolation (`readSlowOrFastPathPacket`), qui rendait l'erreur sans la nommer. Il la nomme désormais avec le même vocabulaire que le codec, et un délai dépassé reste lu comme un silence par ses appelants. Test : `TestRDPWindowsIsolation_TheReaderSaysHowAReadEnded`. La contre-épreuve (retour brut sur la première lecture) est détectée. La cause de la fermeture n'est pas établie.
   - Sur le clone 2019, la cible présente le certificat épinglé dès 21:36, mais `rdp-ready.txt` n'arrive jamais en 67 min ; le job est annulé à 22:42. La boucle d'export copie bien vers le partage (dernière copie à 5 s), donc `run-setup.ps1` s'est arrêté entre la pose du certificat et l'écriture de `rdp-ready.txt` : au redémarrage de TermService, ou sur une erreur, qui l'arrête puisque `$ErrorActionPreference` vaut `Stop`. Son journal (`C:\OEM\run-setup.log`) n'est pas exporté : la cause reste inconnue. Le premier relevé montre aussi l'horloge de Windows en avance d'environ 8 h (« last copy -7h59m »), corrigée ensuite. L'attente ne s'arrête pas d'elle-même, parce que le pouls de la machine bouge toujours. Le 32 bpp a de nouveau manqué l'enregistrement scellé en 30 s.
+
+## 6 décembre 2026 — rsync : révocation en plein transfert et reprise (ADR-0082)
+
+- **Vérifié** sur un vrai sshd OpenSSH, Debian (rsync 3.5.0) et Alpine (rsync 3.5.2) :
+  - un envoi de 24 Mio ralenti, coupé par la terminaison de la session, s'arrête 6 à 13 ms après ;
+  - la cible garde environ 3 Mio (`--partial`) ;
+  - une nouvelle session reprend en envoyant 22,0 Mo au lieu de 25,2 ; le SHA-256 est le bon.
+- **Défaut corrigé** : la fin d'un transfert coupé n'était pas enregistrée (contexte de session annulé). Elle l'est maintenant : `cut by the end of the session`, avec la durée et les octets du flux. Test rouge d'abord.
+- **Reste** : les très gros fichiers ; une limite de débit propre au proxy.
