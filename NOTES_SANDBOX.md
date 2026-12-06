@@ -6209,3 +6209,18 @@ Validation de l'incrément 65 :
   - Le clone présente d'abord le certificat de l'image, refusé, puis celui de l'exécution.
   - Le paquet n'était lisible qu'après l'ajout d'`openbastion/openbastion` sous « Manage Actions access » ; sous « Codespaces access », ghcr répond « manifest unknown ».
 - **Renversable** : la taille des parties (1,9 Go), le niveau de zstd (6), le job `clone` séparé de la matrice.
+
+## 6 décembre 2026 — CI Windows : le clone étendu à la matrice (ADR-0173, accepté)
+
+- **Décidé** : ADR-0173 passe en `Accepté`, sur le go du propriétaire du 6 décembre 2026, après la mesure du prototype (#412).
+- **Fait** :
+  - dans la matrice, les cibles sans session et au clavier en-US clonent l'image de leur version si `base-image.ref` en épingle une (une ligne par version) : 2022 en 16 et 32 bpp, et 2019. Le job `clone` séparé du prototype disparaît ;
+  - la session console et le clavier fr-FR restent installés, comme Kerberos et l'hôte RDS ;
+  - `run-setup.ps1` pose les 32 bpp au démarrage du clone ;
+  - `prepare.sh` accepte 2019 et 32 bpp pour le clone, et refuse le reste ;
+  - le job échoue si le clone laisse un secret sur le partage ;
+  - `openbastion/iso-windows` construit une image par version, 2022 et 2019 chaque semaine, et mesure l'empreinte de l'ISO téléchargée.
+- **Vérifié** : trois tests de `prepare.sh` et un test de `base-image.ref` ; les neuf contre-épreuves sont détectées (base qui garde le certificat, clone qui le laisse dans `oem/`, profondeur absente, mot de passe fixe, console clonée, mot de passe dans `oem/`, version inconnue, référence par étiquette, version épinglée deux fois).
+- **Non vérifié** : l'intérieur du disque n'est pas analysé ; le mot de passe aléatoire de la construction peut y subsister dans des blocs libérés, sans usage puisque chaque clone pose le sien.
+- **Renversable** : le critère « sans session, en-US » ; la reconstruction hebdomadaire des deux versions.
+

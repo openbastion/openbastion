@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"syscall"
 	"testing"
@@ -104,5 +105,29 @@ func TestWindowsImage_UnpackRefusesAReferenceNotPinnedByItsDigest(t *testing.T) 
 		if err == nil || !strings.Contains(msg, "not pinned by its digest") {
 			t.Fatalf("%s: %v, %s", ref, err, msg)
 		}
+	}
+}
+
+// The pins the workflow reads (windows-rdp.yml, "Installed or cloned"): one line per version, the
+// image of the repository's own package, by digest; a version at most once.
+func TestWindowsImage_TheRepositorysPinsAreWellFormed(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join(repoRoot(t), "test/integration/testdata/rdp/windows/base-image.ref"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	line := regexp.MustCompile(`^(2022|2019) ghcr\.io/openbastion/iso-windows@sha256:[0-9a-f]{64}$`)
+	seen := map[string]bool{}
+	for _, l := range strings.Split(string(b), "\n") {
+		if l == "" || strings.HasPrefix(l, "#") {
+			continue
+		}
+		if !line.MatchString(l) {
+			t.Fatalf("not a version and an image pinned by its digest: %q", l)
+		}
+		version := strings.Fields(l)[0]
+		if seen[version] {
+			t.Fatalf("Windows Server %s pinned twice", version)
+		}
+		seen[version] = true
 	}
 }
