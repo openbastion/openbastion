@@ -18,6 +18,12 @@
 # with docker-compose.kerberos.yml too, which publishes its KDC. rdsh makes it a Remote Desktop
 # Session Host with its own license server (ADR-0099, increment 2), which leads the whole licensing
 # exchange.
+# WINDOWS_IMAGE (ADR-0173), empty by default: Windows is installed by this run, as always. base
+# makes the image the CI clones: no certificate in oem/, the user's password thrown away, and
+# run-setup.ps1 left to run at every start. clone starts from that image: the certificate, its
+# password and the user's password go to shared/run/, where run-setup.ps1 takes them, instead of
+# oem/, which a started image never reads. base and clone are for the plain target alone (DEPTH 16,
+# SESSION none, KEYBOARD en-US, VERSION 2022, DOMAIN none).
 # The pin and the roots are known before Windows starts: nothing is learnt from the target.
 # Everything here is for one run and is never committed.
 set -euo pipefail
@@ -32,6 +38,12 @@ version=${5:-2022}
 case "$version" in 2022 | 2019) ;; *) echo "VERSION must be 2022 or 2019, not $version" >&2; exit 2 ;; esac
 domain=${6:-none}
 case "$domain" in none | kerberos | rdsh) ;; *) echo "DOMAIN must be none, kerberos or rdsh, not $domain" >&2; exit 2 ;; esac
+image=${WINDOWS_IMAGE:-}
+case "$image" in "" | base | clone) ;; *) echo "WINDOWS_IMAGE must be empty, base or clone, not $image" >&2; exit 2 ;; esac
+if [ -n "$image" ] && [ "$depth/$session/$keyboard/$version/$domain" != 16/none/en-US/2022/none ]; then
+  echo "WINDOWS_IMAGE=$image is for the plain target alone: 16 none en-US 2022 none" >&2
+  exit 2
+fi
 here=$(cd "$(dirname "$0")" && pwd)
 name=rdp-windows.test
 mkdir -p "$dir/oem" "$dir/storage" "$dir/dump" "$dir/shared"
@@ -74,6 +86,23 @@ fi
 pin=$(openssl x509 -in rdp.pem -outform DER | openssl dgst -sha256 | awk '{print $NF}')
 # Windows rejects a password without three of: lower, upper, digit, symbol.
 password="Ob-$(openssl rand -hex 12)-W1"
+case "$image" in
+base)
+  # No secret in the image: no certificate; the installation's password (compose.env) goes with the
+  # runner, and rdp-setup.ps1 removes it from where Setup leaves it.
+  rm -f oem/rdp.pfx oem/rdp.pfx.pass
+  printf base > oem/base
+  cp "$here/oem/run-setup.ps1" oem/
+  ;;
+clone)
+  # This run's secrets, for run-setup.ps1 in the started image; it removes them from the share.
+  mkdir -p shared/run
+  mv oem/rdp.pfx oem/rdp.pfx.pass shared/run/
+  printf '%s' "$password" > shared/run/operator-password
+  chmod 755 shared/run
+  chmod 644 shared/run/*
+  ;;
+esac
 chmod 755 oem storage shared
 chmod 644 oem/*
 

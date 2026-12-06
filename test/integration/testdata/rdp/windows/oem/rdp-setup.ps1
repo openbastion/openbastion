@@ -4,6 +4,11 @@
 # pinned certificate, which is how the test knows the installation is over.
 $ErrorActionPreference = 'Stop'
 
+# Base mode (ADR-0173, prepare.sh with WINDOWS_IMAGE=base): the image the CI clones, with no secret.
+# No certificate is imported here; run-setup.ps1 takes each run's at every start.
+$base = Test-Path 'C:\OEM\base'
+
+if (-not $base) {
 $password = ConvertTo-SecureString (Get-Content 'C:\OEM\rdp.pfx.pass' -Raw).Trim() -AsPlainText -Force
 $cert = Import-PfxCertificate -FilePath 'C:\OEM\rdp.pfx' -CertStoreLocation Cert:\LocalMachine\My -Password $password
 Remove-Item 'C:\OEM\rdp.pfx', 'C:\OEM\rdp.pfx.pass' -Force
@@ -13,6 +18,7 @@ $rsa = [System.Security.Cryptography.X509Certificates.RSACertificateExtensions]:
 if ($rsa -is [System.Security.Cryptography.RSACng]) { $key = $rsa.Key.UniqueName } else { $key = $rsa.CspKeyContainerInfo.UniqueKeyContainerName }
 foreach ($path in @("$env:ProgramData\Microsoft\Crypto\Keys\$key", "$env:ProgramData\Microsoft\Crypto\RSA\MachineKeys\$key")) {
   if (Test-Path $path) { icacls $path /grant '*S-1-5-20:R' | Out-Null }
+}
 }
 
 
@@ -75,6 +81,29 @@ Set-ItemProperty 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Run' -Name Ope
 # off, and only then installs the pinned certificate and restarts Remote Desktop Services. The
 # certificate is the test's sign that the target is ready: when it comes, no session is open.
 # prepare.sh DIR DEPTH console keeps that session, to validate taking it over by RDP.
+if ($base) {
+  # The base image's end: no session, no autologon, and the password of the installation gone from
+  # wherever Setup left it (Winlogon, the answer files of Panther). It was random and is never used
+  # again: run-setup.ps1 sets each run's. base-done.txt tells the builder it may shut Windows down.
+  $baseReady = @'
+Start-Sleep -Seconds 30
+$winlogon = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'
+Set-ItemProperty $winlogon -Name AutoAdminLogon -Value '0'
+Remove-ItemProperty $winlogon -Name DefaultPassword -ErrorAction SilentlyContinue
+Remove-Item 'C:\Windows\Panther\unattend*.xml', 'C:\Windows\Panther\Unattend\*', 'C:\Windows\System32\Sysprep\unattend*.xml', 'C:\unattend*.xml' -Force -ErrorAction SilentlyContinue
+$ids = (query session) -split "`n" | ForEach-Object { if ($_ -match '\s(\d+)\s+(Active|Disc|Conn)') { [int]$Matches[1] } } | Where-Object { $_ -ge 1 -and $_ -lt 65536 }
+foreach ($id in $ids) { logoff $id }
+New-Item -ItemType Directory -Force 'C:\OEM\rdp-events' | Out-Null
+"base $(Get-Date -Format o), logged off: $($ids -join ', ')" | Out-File 'C:\OEM\rdp-events\base-done.txt' -Encoding utf8
+'@
+  Set-Content 'C:\OEM\base-ready.ps1' $baseReady
+  $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument '-NoProfile -ExecutionPolicy Bypass -File C:\OEM\run-setup.ps1'
+  Register-ScheduledTask -TaskName 'OpenBastionRunSetup' -Action $action -Trigger (New-ScheduledTaskTrigger -AtStartup) -User 'SYSTEM' -RunLevel Highest -Force | Out-Null
+  $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument '-NoProfile -ExecutionPolicy Bypass -File C:\OEM\base-ready.ps1'
+  Register-ScheduledTask -TaskName 'OpenBastionBaseReady' -Action $action -User 'SYSTEM' -RunLevel Highest -Force | Out-Null
+  Start-ScheduledTask -TaskName 'OpenBastionBaseReady'
+  Write-Output 'rdp-setup: base image; each run sets its certificate and password at start (run-setup.ps1)'
+} else {
 $ready = @"
 Start-Sleep -Seconds 20
 # ADR-0100, increment 4: on the domain controller, the domain's part first (kerberos-ready.ps1).
@@ -112,6 +141,7 @@ if ((Test-Path 'C:\OEM\domain') -or (Test-Path 'C:\OEM\rdsh')) {
   Start-ScheduledTask -TaskName 'OpenBastionRdpReady'
 }
 Write-Output "rdp-setup: done; certificate $($cert.Thumbprint) once every session is logged off"
+}
 
 # What Windows says about each RDP connection, for the CI (ADR-0071): every 30 s, the RDP logs as
 # text and XML (the text drops the event data, where the error codes are), copied to the share
