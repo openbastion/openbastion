@@ -38,6 +38,20 @@ La rubrique **Demandes** du portail (`/portal/`) propose le même catalogue.
 - **« Mes demandes »** : vos demandes en attente, refusées, ou toutes. Chacune a ses étapes : demande enregistrée, décision (avec sa date quand le serveur l'a donnée), puis active, échue ou terminée. La date de la demande elle-même n'est pas fournie par l'API ; elle n'est pas affichée.
 - **Ce que le portail ne fait pas** : la dérogation d'urgence (« break-glass »), et la saisie d'un identifiant qui n'est pas dans votre catalogue. Ces deux cas restent dans l'Admin UI.
 
+### Transférer des fichiers (ADR-0170)
+
+Quand vous cliquez sur « Se connecter » pour une session SSH, le panneau du ticket donne aussi les commandes de transfert, sur le même hôte et le même port :
+
+- `sftp -P <port> <hôte>` pour une session interactive ;
+- `scp -P <port> <fichier> <hôte>:<chemin>` pour envoyer, et l'inverse pour récupérer ;
+- `rsync -a -e 'ssh -p <port>' <dossier>/ <hôte>:<chemin>/` pour synchroniser un dossier.
+
+Le ticket est le mot de passe, comme pour `ssh`. Il ne sert qu'une connexion : pour transférer pendant qu'un terminal est ouvert, cliquez de nouveau sur « Se connecter ».
+
+Avant qu'un fichier parte, son nom, sa taille et son empreinte (SHA-256) sont enregistrés avec la session. Pour rsync, ce sont le dossier, les options, puis le résultat, sans le détail des fichiers. Le contenu n'est jamais gardé. Un auditeur peut relire ces transferts ; ils ne figurent pas dans « Mon activité ».
+
+Une session RDP ou VNC n'offre pas de transfert de fichiers : demandez une session SSH.
+
 ### Votre activité et votre profil (ADR-0163)
 
 - **Activité** : ce que vous avez fait sur les 7 derniers jours, ou 30 au choix, et les connexions refusées sous votre nom de connexion, les plus récentes d'abord (200 au plus). C'est lu sur la chaîne d'audit vérifiée : si elle ne peut pas l'être, la page le dit et n'affiche rien.

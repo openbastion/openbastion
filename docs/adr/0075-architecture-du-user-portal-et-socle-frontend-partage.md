@@ -324,6 +324,12 @@ Aucun écran ne présente de données, compteurs, disponibilité, scores ou fonc
 - **Navigateur réel** (ADR-0162, incrément 3) : le portail, servi par la Gateway, ouvre l'écran VNC sur les services réels. Le test vérifie la première image, une touche reçue par la cible, et la fin dite dans les mots du portail. Il vérifie aussi que la page ne garde ni cookie lisible, ni jeton, ni rattachement. Contre-épreuve : un portail qui envoie son `connect` en `omit` ne reçoit pas le cookie, la Gateway refuse le socket, et le test échoue.
 - **Limite** : quand l'écran prend fin, la liste n'est pas relue d'elle-même ; elle montre la session « Active » jusqu'à « Actualiser ». « Ouvrir l'écran » sur une session déjà terminée reçoit `409`, et le portail le dit.
 
+### UP-05, transferts — livré le 6 décembre 2026 (ADR-0170, incrément 2)
+
+- Le panneau du ticket SSH donne les commandes `sftp`, `scp` (dans les deux sens) et `rsync`, sur l'hôte et le port du ticket. Il dit qu'un ticket ne sert qu'une connexion, et ce qui est gardé d'un transfert, avant le premier.
+- Aucun nouveau chemin de données : ni la Gateway ni le navigateur ne portent un fichier. Le client SFTP, scp ou rsync de l'utilisateur passe par le proxy SSH (ADR-0038, ADR-0082).
+- Sous un écran RDP ou VNC, une ligne dit qu'il n'y a pas de transfert par un écran.
+
 ## Conséquences
 
 - (+) Les parcours d'administration et de self-service sont isolés, tout en partageant un socle frontend contrôlé.
