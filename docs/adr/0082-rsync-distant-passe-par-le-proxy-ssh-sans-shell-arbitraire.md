@@ -122,7 +122,13 @@ Les noms des événements d'audit et leurs champs exacts seront fixés dans les 
   - Elle est maintenant écrite sur un contexte à elle, borné à 2 s : `rsync upload to "…" cut by the end of the session, after <durée>, stream <n> bytes client to target, <m> bytes target to client`. Il n'y a pas de statut de sortie, puisque le rsync de la cible a été arrêté et non terminé.
   - Le vrai Command Recorder accepte cette ligne après la terminaison. L'auditeur lit environ 3 Mo partis avant la coupure.
   - Test rouge d'abord, au niveau du codec : `TestRsync_ACutTransfer_ItsEndIsStillRecorded_SaidCut`, avec un enregistreur qui refuse un contexte annulé, comme le vrai.
-- **Écarts au plan de validation** qui restent : pas de test de très gros fichier (plusieurs Gio), ni de limite de débit propre au proxy (`--bwlimit` reste celui du client).
+- **Très gros fichier** (7 décembre 2026, troisième lot), sur la cible Debian :
+  - 2 Gio incompressibles (AES-CTR) envoyés en 37,7 s (57 Mo/s) puis récupérés en 40,1 s (54 Mo/s), à travers le proxy, sur une machine de développement (WSL) ; SHA-256 juste des deux côtés ;
+  - les fins enregistrées comptent au moins 2 Gio de flux dans chaque sens ;
+  - **la mémoire résidente maximale du proxy** (`VmHWM`) passe de 16 à 22 Mio : la même croissance de 6 Mio pour 256 Mio et pour 2 Gio. Le proxy relaie en flux, sans garder le fichier. Le test échoue au-delà de 64 Mio de croissance ;
+  - contre-épreuve : une limite abaissée à 1 Mio fait échouer le test ;
+  - la taille se règle par `RSYNC_LARGE_BYTES`. En CI, le scénario ajoute environ 110 s au workflow d'intégration et demande environ 6 Gio de disque.
+- **Écart au plan de validation** qui reste : pas de limite de débit propre au proxy (`--bwlimit` reste celui du client). Ce serait une décision nouvelle, avec son propre ADR.
 - **Limites, comme le prévoit le § 7** : aucun nom de fichier, aucune taille ni empreinte par fichier ; les compteurs sont ceux du flux encodé. Les chemins non ASCII sont refusés, comme pour `scp` (renversable). rsync est accepté pour toute session SSH : aucune politique par compte, comme SFTP et SCP.
 
 ## Alternatives envisagées

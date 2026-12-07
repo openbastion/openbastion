@@ -10,11 +10,18 @@ package integration_test
 // `make test-rsync-interop`. In CI it runs in the integration workflow.
 
 import (
+	"bufio"
 	"bytes"
+	"context"
+	"crypto/aes"
+	"crypto/cipher"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/pem"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -122,7 +129,7 @@ func TestRsyncInterop_RealOpenSSHTargets_TwoRsyncVersions(t *testing.T) {
 	authz := startService(t, root, bins["authz"], "19693")
 	authn := startService(t, root, bins["authn"], "19697", "SKIP_DEMO_SEED=1")
 	startService(t, root, bins["recorder"], "19699", "AUTHORIZATION_URL="+authz.baseURL, "AUDIT_URL="+audit.baseURL)
-	startServiceWithExtraPort(t, root, bins["proxy"], "19695", "19696", "VAULT_URL="+vault.baseURL, "AUDIT_URL="+audit.baseURL,
+	proxy := startServiceWithExtraPort(t, root, bins["proxy"], "19695", "19696", "VAULT_URL="+vault.baseURL, "AUDIT_URL="+audit.baseURL,
 		"PROXY_SERVICE_ID=ssh-proxy", "RECORDER_URL=http://127.0.0.1:19699", "RECORDING_POLICY=required")
 	broker := startService(t, root, bins["broker"], "19694", "AUTHORIZATION_URL="+authz.baseURL, "VAULT_URL="+vault.baseURL,
 		"AUDIT_URL="+audit.baseURL, "SSH_PROXY_URL=http://127.0.0.1:19695")
@@ -258,6 +265,11 @@ func TestRsyncInterop_RealOpenSSHTargets_TwoRsyncVersions(t *testing.T) {
 			t.Run("revoked in the middle of a transfer, then resumed in a new session", func(t *testing.T) {
 				revokedThenResumed(t, gateway.baseURL, operatorToken, auditorToken, accountID, id, sshOpts)
 			})
+			if i == 0 { // one target is enough for the size; both run the protocol above
+				t.Run("a very large file, both ways, the proxy's memory flat", func(t *testing.T) {
+					largeFileBothWays(t, gateway.baseURL, operatorToken, auditorToken, accountID, id, sshOpts, proxy.cmd.Process.Pid)
+				})
+			}
 			// Put the file back for the next target's delta.
 			if err := os.WriteFile(filepath.Join(src, "big.txt"), big, 0o600); err != nil {
 				t.Fatal(err)
@@ -396,5 +408,143 @@ func revokedThenResumed(t *testing.T, gatewayURL, operatorToken, auditorToken, a
 	t.Logf("the resumed push sent %d bytes for a %d-byte file, %d of which the target kept", up, size, kept)
 	if kept > 0 && up >= size {
 		t.Fatalf("the resumed push sent %d bytes, the whole file: what the target kept was not used", up)
+	}
+}
+
+// peakRSS is a process's high-water mark of resident memory (VmHWM), in bytes.
+func peakRSS(t *testing.T, pid int) int64 {
+	t.Helper()
+	f, err := os.Open(fmt.Sprintf("/proc/%d/status", pid))
+	if err != nil {
+		t.Fatalf("reading the proxy's memory: %v", err)
+	}
+	defer f.Close()
+	sc := bufio.NewScanner(f)
+	for sc.Scan() {
+		if v, ok := strings.CutPrefix(sc.Text(), "VmHWM:"); ok {
+			kb, err := strconv.ParseInt(strings.TrimSuffix(strings.TrimSpace(v), " kB"), 10, 64)
+			if err != nil {
+				t.Fatalf("VmHWM %q: %v", v, err)
+			}
+			return kb << 10
+		}
+	}
+	t.Fatal("no VmHWM in /proc/<pid>/status")
+	return 0
+}
+
+// largeFileBothWays: a file of several GiB (RSYNC_LARGE_BYTES, 2 GiB by default), incompressible,
+// pushed then pulled back through the proxy, intact both ways; the proxy relays it as a stream,
+// its peak memory hardly moving (ADR-0082 § 6 and § « Plan de validation » 3 and 5).
+func largeFileBothWays(t *testing.T, gatewayURL, operatorToken, auditorToken, accountID, containerID, sshOpts string, proxyPID int) {
+	t.Helper()
+	size := int64(2 << 30)
+	if v := os.Getenv("RSYNC_LARGE_BYTES"); v != "" {
+		n, err := strconv.ParseInt(v, 10, 64)
+		if err != nil || n <= 0 {
+			t.Fatalf("RSYNC_LARGE_BYTES=%q", v)
+		}
+		size = n
+	}
+	dir := t.TempDir()
+	src := filepath.Join(dir, "up")
+	if err := os.MkdirAll(src, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// AES-CTR under a zero key: incompressible, written at disk speed, hashed as it is written.
+	block, _ := aes.NewCipher(make([]byte, 16))
+	stream := cipher.NewCTR(block, make([]byte, 16))
+	f, err := os.Create(filepath.Join(src, "large.bin"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.New()
+	buf, zero := make([]byte, 1<<20), make([]byte, 1<<20)
+	for left := size; left > 0; {
+		n := int64(len(buf))
+		if left < n {
+			n = left
+		}
+		stream.XORKeyStream(buf[:n], zero[:n])
+		if _, err := io.MultiWriter(f, sum).Write(buf[:n]); err != nil {
+			t.Fatal(err)
+		}
+		left -= n
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	want := hex.EncodeToString(sum.Sum(nil))
+	const dst = "/home/app/large/"
+	t.Cleanup(func() { _ = exec.Command("docker", "exec", containerID, "rm", "-rf", dst).Run() })
+
+	sess, status := gatewayCreateSession(t, gatewayURL, operatorToken, "", nil, accountID)
+	if status != http.StatusCreated {
+		t.Fatalf("create session: %d", status)
+	}
+	rsync := func(args ...string) (time.Duration, error, string) {
+		_, tk, status := gatewayConnect(t, gatewayURL, operatorToken, sess.ID)
+		if status != http.StatusOK {
+			t.Fatalf("connect: %d", status)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+		defer cancel()
+		started := time.Now()
+		out, err := withTicketContext(ctx, t, tk, "", "rsync", append([]string{"-e", sshOpts}, args...)...)
+		return time.Since(started), err, out
+	}
+	before := peakRSS(t, proxyPID)
+
+	took, err, out := rsync("-a", src+"/", "operator@127.0.0.1:"+dst)
+	if err != nil {
+		t.Fatalf("push: %v\n%s", err, out)
+	}
+	t.Logf("push: %d bytes in %s (%.0f MB/s)", size, took.Round(time.Millisecond), float64(size)/took.Seconds()/1e6)
+	got, err := exec.Command("docker", "exec", containerID, "sha256sum", dst+"large.bin").CombinedOutput()
+	if err != nil || !strings.HasPrefix(string(got), want) {
+		t.Fatalf("on the target: %s (%v), want sha256 %s", got, err, want)
+	}
+
+	back := filepath.Join(dir, "down")
+	took, err, out = rsync("-a", "operator@127.0.0.1:"+dst, back+"/")
+	if err != nil {
+		t.Fatalf("pull: %v\n%s", err, out)
+	}
+	t.Logf("pull: %d bytes in %s (%.0f MB/s)", size, took.Round(time.Millisecond), float64(size)/took.Seconds()/1e6)
+	pulled, err := os.Open(filepath.Join(back, "large.bin"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := sha256.New()
+	_, err = io.Copy(h, pulled)
+	pulled.Close()
+	if err != nil || hex.EncodeToString(h.Sum(nil)) != want {
+		t.Fatalf("pulled back: sha256 %x (%v), want %s", h.Sum(nil), err, want)
+	}
+
+	after := peakRSS(t, proxyPID)
+	t.Logf("the proxy's peak resident memory: %d MiB before, %d MiB after %d MiB each way", before>>20, after>>20, size>>20)
+	const allowed = 64 << 20
+	if after-before > allowed {
+		t.Fatalf("the proxy's peak memory grew by %d MiB for a %d MiB file: it buffers instead of streaming", (after-before)>>20, size>>20)
+	}
+
+	var all string
+	waitUntil(t, 10*time.Second, "both transfers' ends", func() bool {
+		status, _, page := gatewayGetRecording(t, gatewayURL, auditorToken, sess.ID, "?pageSize=200")
+		all = strings.Join(page.commands(), "\n")
+		return status == http.StatusOK && strings.Count(all, " ended: exit 0, ") == 2
+	})
+	for _, re := range []string{
+		`rsync upload to "/home/app/large/" ended: exit 0, [^,]+, stream (\d+) bytes client to target`,
+		`rsync download from "/home/app/large/" ended: exit 0, [^,]+, stream \d+ bytes client to target, (\d+) bytes target to client`,
+	} {
+		m := regexp.MustCompile(re).FindStringSubmatch(all)
+		if m == nil {
+			t.Fatalf("the recording lacks %s:\n%s", re, all)
+		}
+		if n, _ := strconv.ParseInt(m[1], 10, 64); n < size {
+			t.Fatalf("the recording says %d bytes of stream for a %d-byte file:\n%s", n, size, all)
+		}
 	}
 }
