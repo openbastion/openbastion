@@ -6257,6 +6257,15 @@ Validation de l'incrément 65 :
 - **Défaut corrigé** : la fin d'un transfert coupé n'était pas enregistrée (contexte de session annulé). Elle l'est maintenant : `cut by the end of the session`, avec la durée et les octets du flux. Test rouge d'abord.
 - **Reste** : les très gros fichiers ; une limite de débit propre au proxy.
 
+## 7 décembre 2026 — rsync : très gros fichiers, mémoire du proxy (ADR-0082)
+
+- **Vérifié** sur un vrai sshd OpenSSH (Debian, rsync 3.5.0) :
+  - 2 Gio incompressibles envoyés en 37,7 s (57 Mo/s) puis récupérés en 40,1 s (54 Mo/s), en local (WSL) ; SHA-256 juste des deux côtés ;
+  - la mémoire résidente maximale du proxy passe de 16 à 22 Mio ; la croissance est de 6 Mio pour 256 Mio comme pour 2 Gio.
+- **Contre-épreuve** : une limite abaissée à 1 Mio fait échouer le test.
+- **Coût en CI** : environ 110 s de plus et 6 Gio de disque, dans le workflow d'intégration. `RSYNC_LARGE_BYTES` règle la taille.
+- **Reste** pour ADR-0082 : une limite de débit propre au proxy, qui serait une décision nouvelle.
+
 ## 7 décembre 2026 — débit d'une session SSH borné par le proxy (ADR-0172, accepté)
 
 - **Fait** : `SSH_SESSION_MAX_BYTES_PER_SECOND`. Un seau à jetons par sens, pour tous les modes, enregistré avant tout relais. Une valeur invalide arrête le proxy. Absente, rien ne change.
