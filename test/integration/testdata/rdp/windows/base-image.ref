@@ -2,6 +2,6 @@
 # the image pinned by its digest. Built by openbastion/iso-windows (build.yml), whose run summary
 # gives the line to put here. A version without a line is installed by each run, as before.
 # 2022: built on 2026-12-06 from 3330e33f (openbastion/iso-windows run 47670575319), dockur 6.06.
-2022 ghcr.io/openbastion/iso-windows@sha256:76057d70064b395db1447d81398e1d553f24d3f69a4e40a036bb57fda64f1ef9
+2022 ghcr.io/openbastion/iso-windows@sha256:48a9d5700dbc855b4aec1dace7ace0179100933629d1810a5f6b27e584eab2e2
 # 2019: built on 2026-12-06 from 3330e33f (openbastion/iso-windows run 47670580084), dockur 6.06.
-2019 ghcr.io/openbastion/iso-windows@sha256:f4b2216d037f611a78464276994a8fed86ca491dcaf705ba4736b98d803c759d
+2019 ghcr.io/openbastion/iso-windows@sha256:ee006e1c8682c5e3bb833c2d20786baf4b25d7c21080121641a75cb88b65cbfd
