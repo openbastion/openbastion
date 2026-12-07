@@ -80,6 +80,8 @@ type GatewayServer struct {
 	ldapInfo providersCache
 	// oidcInfo remembers, a short while, which OIDC providers are on (ADR-0076).
 	oidcInfo providersCache
+	// passkeyInfo remembers, a short while, whether a passkey signs in (ADR-0176).
+	passkeyInfo flagCache
 }
 
 func NewGatewayServer(authClient application.TokenVerifier, requestLimiter, loginLimiter *application.RateLimiter, authenticationURL, sessionBrokerURL, vaultURL, authorizationURL, commandRecorderURL string) *GatewayServer {
@@ -218,6 +220,7 @@ func (g *GatewayServer) Routes() *http.ServeMux {
 	mux.HandleFunc("/auth/mfa/webauthn/keys/add", g.handleMFA("/auth/v1/mfa/webauthn/keys/add", "challenge", "{credential}", "enrollmentCode", "kind"))
 	// A passkey signs in without a password (ADR-0176): both steps public, in the login budget; the
 	// start takes nothing, the answer only the challenge and the browser's assertion.
+	mux.HandleFunc("/auth/passkey", g.handlePasskeyInfo) // whether the login page offers it, public, from a short cache
 	mux.HandleFunc("/auth/passkey/start", g.handleMFA("/auth/v1/passkey/start"))
 	mux.HandleFunc("/auth/passkey/verify", g.handleMFA("/auth/v1/passkey/verify", "challenge", "{credential}"))
 	mux.HandleFunc("/auth/me/capabilities", g.requireAuth(g.handleCapabilities))            // ADR-0131

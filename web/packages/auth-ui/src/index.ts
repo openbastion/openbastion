@@ -18,6 +18,8 @@ export {
   signWithKey,
   submitCode,
   submitRecoveryCode,
+  signInWithPasskey,
+  type KeyKind,
   type AuthPost,
   type Challenge,
   type Factor,

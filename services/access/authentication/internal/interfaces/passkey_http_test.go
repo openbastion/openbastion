@@ -37,6 +37,26 @@ func passkeyServer(t *testing.T, on bool) *httptest.Server {
 	return ts
 }
 
+// GET /auth/v1/passkey says whether the login page offers a passkey, and nothing else.
+func TestPasskeyHTTP_TheInfoSaysOnOrOff_AndNothingElse(t *testing.T) {
+	for _, on := range []bool{false, true} {
+		ts := passkeyServer(t, on)
+		res, err := http.Get(ts.URL + "/auth/v1/passkey")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got map[string]any
+		_ = json.NewDecoder(res.Body).Decode(&got)
+		res.Body.Close()
+		if res.StatusCode != http.StatusOK || len(got) != 1 || got["enabled"] != on {
+			t.Fatalf("on=%v: %d %v", on, res.StatusCode, got)
+		}
+	}
+	if res, _ := post(t, passkeyServer(t, true), "/auth/v1/passkey", `{}`); res.StatusCode != http.StatusMethodNotAllowed {
+		t.Fatalf("POST: %d", res.StatusCode)
+	}
+}
+
 func TestPasskeyHTTP_OffIs404(t *testing.T) {
 	ts := passkeyServer(t, false)
 	for _, path := range []string{"/auth/v1/passkey/start", "/auth/v1/passkey/verify"} {
