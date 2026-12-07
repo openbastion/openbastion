@@ -127,13 +127,19 @@ func opensshIn(t *testing.T, ticket, stdin string, name string, args ...string) 
 // which takes the ssh options in its -e, not as its own.
 func withTicket(t *testing.T, ticket, stdin string, name string, args ...string) (string, error) {
 	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	return withTicketContext(ctx, t, ticket, stdin, name, args...)
+}
+
+// withTicketContext is withTicket bounded by ctx: a transfer of several GiB needs more than 30 s.
+func withTicketContext(ctx context.Context, t *testing.T, ticket, stdin string, name string, args ...string) (string, error) {
+	t.Helper()
 	dir := t.TempDir()
 	askpass := filepath.Join(dir, "askpass.sh")
 	if err := os.WriteFile(askpass, []byte("#!/bin/sh\necho '"+ticket+"'\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Env = append(os.Environ(), "SSH_ASKPASS="+askpass, "SSH_ASKPASS_REQUIRE=force", "DISPLAY=none")
 	if stdin != "" {
