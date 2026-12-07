@@ -122,3 +122,52 @@ func TestReadInstallSignals_TheShareAndTheStorage(t *testing.T) {
 		t.Fatalf("storage %d, want %d (non-zero where it is known)", s.Storage, want)
 	}
 }
+
+func TestReadyWatch_AClonePresentingTheCertificateWithoutBeingReadyEndsTheWait(t *testing.T) {
+	w := readyWatch{grace: 10 * time.Minute}
+	start := time.Now()
+	// Not presented yet: no count, however long.
+	if err := w.observe(start, false, false); err != nil {
+		t.Fatal(err)
+	}
+	presented := start.Add(time.Hour)
+	for s := 0; s < 600; s += 10 {
+		at := presented.Add(time.Duration(s) * time.Second)
+		// The certificate vanishes while Remote Desktop Services restarts: the count goes on.
+		if err := w.observe(at, s != 300, false); err != nil {
+			t.Fatalf("%ds after the certificate: %v, too early", s, err)
+		}
+	}
+	err := w.observe(presented.Add(10*time.Minute), true, false)
+	if err == nil || !strings.Contains(err.Error(), "10m0s") || !strings.Contains(err.Error(), "run-setup.log") {
+		t.Fatalf("10 minutes presented and unready: %v", err)
+	}
+	// Ready ends nothing, at any time.
+	if err := w.observe(presented.Add(time.Hour), true, true); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestReadyWatch_OnlyAClonesWaitIsBounded(t *testing.T) {
+	w := readyWatch{} // a fresh installation: no grace
+	start := time.Now()
+	if err := w.observe(start, true, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.observe(start.Add(80*time.Minute), true, false); err != nil {
+		t.Fatalf("a fresh installation's wait ended: %v", err)
+	}
+	t.Setenv("RDP_WINDOWS_CLONE", "")
+	if g := windowsReadyGrace(); g != 0 {
+		t.Fatalf("no clone: grace %v", g)
+	}
+	t.Setenv("RDP_WINDOWS_CLONE", "1")
+	t.Setenv("RDP_WINDOWS_READY_GRACE", "")
+	if g := windowsReadyGrace(); g != windowsCloneReadyGrace {
+		t.Fatalf("a clone: grace %v", g)
+	}
+	t.Setenv("RDP_WINDOWS_READY_GRACE", "3m")
+	if g := windowsReadyGrace(); g != 3*time.Minute {
+		t.Fatalf("a clone, 3m asked: grace %v", g)
+	}
+}

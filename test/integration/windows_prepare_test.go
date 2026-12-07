@@ -95,6 +95,9 @@ func TestWindowsPrepare_TheBaseImageGetsNoSecret(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(dir, "shared", "run")); err == nil {
 			t.Fatalf("%s: shared/run made for a base: it would be on the share while the image is built", version)
 		}
+		if _, ok := envFile(t, filepath.Join(dir, "test.env"))["RDP_WINDOWS_CLONE"]; ok {
+			t.Fatalf("%s: a base, which installs Windows, said to be a clone", version)
+		}
 	}
 }
 
@@ -110,6 +113,10 @@ func TestWindowsPrepare_EachCloneGetsItsOwnSecrets_OnTheShareAlone(t *testing.T)
 		password := readFile(t, filepath.Join(run, "operator-password"))
 		if password == "" || password != test["RDP_WINDOWS_PASSWORD"] {
 			t.Fatalf("%v: the share's password is not the one the test logs on with", c)
+		}
+		// A clone's wait is bounded once it presents the certificate (readyWatch); an installation's is not.
+		if test["RDP_WINDOWS_CLONE"] != "1" {
+			t.Fatalf("%v: test.env does not say the target is a clone", c)
 		}
 		if got := readFile(t, filepath.Join(run, "color-depth")); got != c.depth {
 			t.Fatalf("%v: colour depth %q on the share", c, got)
