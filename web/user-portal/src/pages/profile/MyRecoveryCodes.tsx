@@ -3,6 +3,7 @@ import { Alert, Badge, Button, Form, Input, Label } from "@openbastion/ui";
 import { WebAuthnError, type Credentials } from "@openbastion/auth-ui";
 import { ApiError, type Api } from "../../shared/api";
 import { text } from "../../shared/text";
+import { localeCode } from "../../shared/i18n/language";
 import type { RecoveryCodesState } from "./devices";
 import { generateWithCode, generateWithKey, loadRecoveryCodes, startRecoveryCodes, type RecoveryProof } from "./recovery";
 
@@ -19,7 +20,7 @@ type View =
   | { phase: "expired" }
   | { phase: "unavailable" };
 
-const when = new Intl.DateTimeFormat("fr-FR", { dateStyle: "short", timeStyle: "short" });
+const when = () => new Intl.DateTimeFormat(localeCode(), { dateStyle: "short", timeStyle: "short" });
 
 export function MyRecoveryCodes({ api, onSignOut, credentials }: { api: Api; onSignOut: () => void; credentials?: Credentials }) {
   const [view, setView] = useState<View>({ phase: "loading" });
@@ -111,7 +112,7 @@ export function MyRecoveryCodes({ api, onSignOut, credentials }: { api: Api; onS
           {s ? (
             <p>
               {s.remaining === 0 ? <Badge tone="danger">{t.noneLeft}</Badge> : s.remaining <= 2 ? <Badge tone="warning">{t.left(s.remaining)}</Badge> : <Badge tone="success">{t.left(s.remaining)}</Badge>}{" "}
-              {t.generatedOn} <time dateTime={s.createdAt}>{when.format(new Date(s.createdAt))}</time>
+              {t.generatedOn} <time dateTime={s.createdAt}>{when().format(new Date(s.createdAt))}</time>
             </p>
           ) : (
             <p className="ob-muted">{t.never}</p>

@@ -1,6 +1,8 @@
 import { useMemo, useState } from "react";
+import { BrowserRouter, MemoryRouter, Navigate, Route, Routes, useLocation, useNavigate } from "react-router";
 import { useAppTheme, type AppThemePreference } from "@openbastion/ui";
 import { Api, who as whoOf } from "../shared/api";
+import { useLanguage } from "../shared/i18n/language";
 import { Login } from "../pages/login/Login";
 import { OidcCallback } from "../pages/login/OidcCallback";
 import { Home } from "../pages/home/Home";
@@ -14,38 +16,94 @@ import { Profile } from "../pages/profile/Profile";
 import { Destination, PortalShell } from "./PortalShell";
 import { readTheme, storeTheme } from "./theme";
 
-// The User Portal (ADR-0075): the token lives in this component's memory and in the one client of
-// the page, nowhere else — a reload signs out. No router yet (ADR-0075 § 1: a router is decided on
-// its own); the destination is held in state. The catalogue (GET /me/accounts) is read once per
-// sign-in and shared by the home's summary and the resources page.
-export function App({ api, location = window.location, navigate }: { api: Api; location?: Location; navigate?: (url: string) => void }) {
+const oidcCallbackPath = "/oidc/callback";
+const pageRoutes: ReadonlyArray<{ path: string; destination: Destination }> = [
+  { path: "/", destination: "home" },
+  { path: "/resources", destination: "resources" },
+  { path: "/requests", destination: "requests" },
+  { path: "/sessions", destination: "sessions" },
+  { path: "/approvals", destination: "approvals" },
+  { path: "/activity", destination: "activity" },
+  { path: "/profile", destination: "profile" },
+];
+
+function PortalPage({ destination, who, theme, onTheme, onSignOut, onNavigate, children }: {
+  destination: Destination;
+  who: ReturnType<typeof whoOf>;
+  theme: AppThemePreference;
+  onTheme: (theme: AppThemePreference) => void;
+  onSignOut: () => void;
+  onNavigate: (destination: Destination) => void;
+  children: React.ReactNode;
+}) {
+  return <PortalShell who={who} destination={destination} onNavigate={onNavigate} theme={theme} onTheme={onTheme} onSignOut={onSignOut}>{children}</PortalShell>;
+}
+
+export function AppRouter({ api, navigate: externalNavigate }: { api: Api; navigate?: (url: string) => void }) {
   const [token, setToken] = useState<string | null>(null);
-  const [destination, setDestination] = useState<Destination>("home");
   const [theme, setTheme] = useState<AppThemePreference>(readTheme);
+  const location = useLocation();
+  const routerNavigate = useNavigate();
+  // Subscribing at the application boundary makes every screen re-render when its locale changes.
+  useLanguage();
   useAppTheme({ theme, density: "comfortable" });
   const who = useMemo(() => (token ? whoOf(token) : null), [token]);
   const { catalogue, reload } = useCatalogue(api, token);
-  // Account names for the sessions page, from the catalogue when it was read: a label, not a right.
   const accountNames = useMemo(() => new Map(catalogue.status === "ready" ? catalogue.accounts.map((a) => [a.id, a.name] as const).filter(([, n]) => n !== "") : []), [catalogue]);
 
-  const signIn = (t: string) => { api.setToken(t); setToken(t); };
-  const signOut = () => { api.setToken(null); setToken(null); setDestination("home"); };
-  const chooseTheme = (t: AppThemePreference) => { storeTheme(t); setTheme(t); };
+  const signIn = (value: string) => {
+    api.setToken(value);
+    setToken(value);
+    routerNavigate("/", { replace: true });
+  };
+  const signOut = () => {
+    api.setToken(null);
+    setToken(null);
+    routerNavigate("/", { replace: true });
+  };
+  const chooseTheme = (value: AppThemePreference) => { storeTheme(value); setTheme(value); };
+  const onNavigate = (destination: Destination) => {
+    const route = pageRoutes.find((candidate) => candidate.destination === destination);
+    if (route) routerNavigate(route.path);
+  };
 
   if (!token) {
-    // The return of a federated login opened for the portal (ADR-0169).
-    if (location.pathname.startsWith("/portal/oidc/callback")) return <OidcCallback api={api} onToken={signIn} location={location} />;
-    return <Login api={api} onToken={signIn} navigate={navigate} />;
+    if (location.pathname === oidcCallbackPath) {
+      return <OidcCallback api={api} onToken={signIn} location={location} />;
+    }
+    return <Login api={api} onToken={signIn} navigate={externalNavigate} />;
   }
-  return (
-    <PortalShell who={who} destination={destination} onNavigate={setDestination} theme={theme} onTheme={chooseTheme} onSignOut={signOut}>
-      {destination === "home" ? <Home who={who} catalogue={catalogue} onResources={() => setDestination("resources")} onSignOut={signOut} /> : null}
-      {destination === "resources" ? <Resources catalogue={catalogue} onReload={reload} onSignOut={signOut} /> : null}
-      {destination === "requests" && who ? <Requests api={api} requester={who.sub} catalogue={catalogue} onSignOut={signOut} onSessions={() => setDestination("sessions")} /> : null}
-      {destination === "approvals" && who ? <Approvals api={api} me={who.sub} onSignOut={signOut} /> : null}
-      {destination === "activity" ? <Activity api={api} onSignOut={signOut} /> : null}
-      {destination === "profile" && who ? <Profile api={api} me={who.sub} onSignOut={signOut} /> : null}
-      {destination === "sessions" && who ? <Sessions api={api} requester={who.sub} accountNames={accountNames} onSignOut={signOut} /> : null}
-    </PortalShell>
+
+  const frame = (destination: Destination, children: React.ReactNode) => (
+    <PortalPage destination={destination} who={who} theme={theme} onTheme={chooseTheme} onSignOut={signOut} onNavigate={onNavigate}>{children}</PortalPage>
   );
+
+  const pageElements: Record<Destination, React.ReactNode> = {
+    home: <Home who={who} catalogue={catalogue} onResources={() => onNavigate("resources")} onSignOut={signOut} />,
+    resources: <Resources catalogue={catalogue} onReload={reload} onSignOut={signOut} />,
+    requests: who ? <Requests api={api} requester={who.sub} catalogue={catalogue} onSignOut={signOut} onSessions={() => onNavigate("sessions")} /> : <Navigate to="/" replace />,
+    approvals: who ? <Approvals api={api} me={who.sub} onSignOut={signOut} /> : <Navigate to="/" replace />,
+    activity: <Activity api={api} onSignOut={signOut} />,
+    profile: who ? <Profile api={api} me={who.sub} onSignOut={signOut} /> : <Navigate to="/" replace />,
+    sessions: who ? <Sessions api={api} requester={who.sub} accountNames={accountNames} onSignOut={signOut} /> : <Navigate to="/" replace />,
+  };
+
+  return (
+    <Routes>
+      {pageRoutes.map(({ path, destination }) => (
+        <Route key={path} path={path} element={frame(destination, pageElements[destination])} />
+      ))}
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
+  );
+}
+
+// Tests use a memory router; the deployed portal uses BrowserRouter and real, shareable URLs.
+export function App({ api, location = window.location, navigate }: { api: Api; location?: Location; navigate?: (url: string) => void }) {
+  const pathname = location.pathname.replace(/^\/portal(?=\/|$)/, "") || "/";
+  return <MemoryRouter initialEntries={[`${pathname}${location.search ?? ""}${location.hash ?? ""}`]}><AppRouter api={api} navigate={navigate} /></MemoryRouter>;
+}
+
+export function BrowserApp({ api }: { api: Api }) {
+  return <BrowserRouter basename="/portal"><AppRouter api={api} /></BrowserRouter>;
 }

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, Badge, Button, Select, Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@openbastion/ui";
 import { ApiError, type Api } from "../../shared/api";
 import { text } from "../../shared/text";
+import { localeCode } from "../../shared/i18n/language";
 import { loadActivity, type Activity as ActivityPage, type ActivitySpan } from "./activity";
 
 // The portal's activity (ADR-0163, UP-06): what the caller did, and the logins refused under their
@@ -10,7 +11,7 @@ import { loadActivity, type Activity as ActivityPage, type ActivitySpan } from "
 
 type View = { phase: "loading" } | { phase: "ready"; page: ActivityPage } | { phase: "expired" } | { phase: "busy"; retryAfter?: number } | { phase: "period" } | { phase: "unavailable" };
 
-const when = new Intl.DateTimeFormat("fr-FR", { dateStyle: "short", timeStyle: "medium" });
+const when = () => new Intl.DateTimeFormat(localeCode(), { dateStyle: "short", timeStyle: "medium" });
 
 // systemNow is a module constant: a default written in the parameters would be a new function at
 // each render, and the read that depends on it would start again at each render, forever.
@@ -77,7 +78,7 @@ export function Activity({ api, onSignOut, now = systemNow }: { api: Api; onSign
           <TableBody>
             {view.page.events.map((e) => (
               <TableRow key={e.id}>
-                <TableCell><time dateTime={e.at}>{when.format(new Date(e.at))}</time></TableCell>
+                <TableCell><time dateTime={e.at}>{when().format(new Date(e.at))}</time></TableCell>
                 <TableCell>{t.actions[e.action] ?? <code>{e.action}</code>}</TableCell>
                 <TableCell>{e.result === "success" ? <Badge tone="success">{t.success}</Badge> : <Badge tone="danger">{t.failure}</Badge>}</TableCell>
                 <TableCell>{t.resourceTypes[e.resourceType] ?? e.resourceType} <code>{e.resourceId}</code></TableCell>

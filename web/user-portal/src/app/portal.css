@@ -25,3 +25,5 @@
 .portal-timeline { margin: var(--ob-space-2, 0.5rem) 0 0; padding-left: var(--ob-space-6, 1.5rem); }
 .portal-timeline [aria-current="step"] { font-weight: 600; }
 .portal-request-title { margin: 0; font-size: 1.05rem; }
+.portal-language { display: grid; gap: var(--ob-space-1, 0.25rem); }
+.portal-language span { font-size: 0.78rem; color: var(--ob-color-text-tertiary); }

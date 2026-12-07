@@ -2,6 +2,7 @@ import { FormEvent, useCallback, useEffect, useId, useRef, useState } from "reac
 import { Alert, Badge, Button, Input, Select, Textarea } from "@openbastion/ui";
 import { ApiError, type Api } from "../../shared/api";
 import { text } from "../../shared/text";
+import { localeCode } from "../../shared/i18n/language";
 import type { Catalogue, UsableAccount } from "../resources/catalogue";
 import { CatalogueProblem } from "../resources/CatalogueProblem";
 import { loadPage, validSession, type MySession } from "../sessions/sessions";
@@ -37,7 +38,7 @@ function submitProblem(err: unknown): Outcome {
   }
 }
 
-const when = new Intl.DateTimeFormat("fr-FR", { dateStyle: "short", timeStyle: "short" });
+const when = () => new Intl.DateTimeFormat(localeCode(), { dateStyle: "short", timeStyle: "short" });
 
 export function Requests({ api, requester, catalogue, onSignOut, onSessions }: {
   api: Api;
@@ -110,7 +111,7 @@ export function Requests({ api, requester, catalogue, onSignOut, onSessions }: {
                   {timelineOf(s).map((step, i) => (
                     <li key={i} aria-current={step.current ? "step" : undefined}>
                       {text.requests.step[step.kind]}
-                      {step.at ? <> <time dateTime={step.at}>{when.format(new Date(step.at))}</time></> : null}
+                      {step.at ? <> <time dateTime={step.at}>{when().format(new Date(step.at))}</time></> : null}
                     </li>
                   ))}
                 </ol>
@@ -181,8 +182,8 @@ function RequestForm({ api, requester, accounts, truncated, onRecorded, onSessio
       } else {
         setF({ account: f.account, justification: "", duration: f.duration, ticket: "" });
         setOutcome(
-          s.status === "active" ? { tone: "success", message: text.requests.granted(when.format(new Date(s.expiresAt))) }
-            : s.status === "pending_approval" ? { tone: "info", message: text.requests.pending(when.format(new Date(s.expiresAt))) }
+          s.status === "active" ? { tone: "success", message: text.requests.granted(when().format(new Date(s.expiresAt))) }
+            : s.status === "pending_approval" ? { tone: "info", message: text.requests.pending(when().format(new Date(s.expiresAt))) }
               : { tone: "danger", message: text.requests.deniedAtOnce },
         );
       }
