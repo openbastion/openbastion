@@ -61,6 +61,11 @@ La protection de branche connaît actuellement les huit noms de jobs ci-dessus. 
 - (−) Le mode strict peut imposer de relancer les contrôles lorsqu'une branche cible évolue ; c'est le coût accepté d'une fusion sur une base à jour.
 - (−) Cette ADR décide de la structure et de la migration, pas de la modification immédiate des règles de protection du dépôt.
 
+**Amendement — ADR-0174, 7 décembre 2026**
+
+- Un changement de documentation seule (`docs/`, `.agents/`, `NOTES_SANDBOX.md`) ignore les sept workflows requis. La porte l'accepte seulement si le job `Changes` l'a établi ; il faut alors que tous soient ignorés et que le job `Documentation` (`make license-check`) ait réussi.
+- Dans tous les autres cas, la règle ci-dessus tient : un job ignoré fait échouer la porte.
+
 **Alternatives envisagées**
 
 - **Un workflow indépendant par contrôle** : écarté, car cela disperse les déclencheurs, les permissions et les règles de concurrence et rend plus difficile l'existence d'une porte globale cohérente.

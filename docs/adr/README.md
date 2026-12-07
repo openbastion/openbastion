@@ -280,6 +280,7 @@ Installer, vérifier à chaque commit, épingler, analyser et mettre à jour les
 | 8 | [ADR-0094](0094-provenance-sbom-signature-et-verification-des-artefacts.md) | La chaîne de livraison atteste la provenance et le SBOM, signe les artefacts publiés et impose leur vérification au déploiement | Accepté |
 | 9 | [ADR-0171](0171-la-ci-windows-garde-le-media-d-installation-epingle-par-son-empreinte.md) | La CI Windows garde le média d'installation entre deux exécutions, épinglé par son empreinte | Accepté |
 | 10 | [ADR-0173](0173-la-ci-windows-pourrait-cloner-une-image-preinstallee-versionnee.md) | La CI Windows démarre d'une image préinstallée, versionnée et maîtrisée, clonée pour chaque job | Accepté |
+| 11 | [ADR-0174](0174-la-ci-ne-tourne-pas-pour-un-changement-de-documentation-seule.md) | La CI ne rejoue pas la vérification pour un changement de documentation seule | Accepté |
 
 ### 16. Agents distribués
 
@@ -520,3 +521,4 @@ Dans l'ordre des numéros, c'est-à-dire l'ordre où les décisions ont été pr
 | [ADR-0171](0171-la-ci-windows-garde-le-media-d-installation-epingle-par-son-empreinte.md) | La CI Windows garde le média d'installation entre deux exécutions, épinglé par son empreinte | Accepté | Déploiement, CI et chaîne d'approvisionnement |
 | [ADR-0172](0172-le-proxy-ssh-borne-le-debit-de-chaque-session.md) | Le proxy SSH borne le débit de chaque session, dans chaque sens, si l'installation le demande | Accepté | Proxy SSH |
 | [ADR-0173](0173-la-ci-windows-pourrait-cloner-une-image-preinstallee-versionnee.md) | La CI Windows démarre d'une image préinstallée, versionnée et maîtrisée, clonée pour chaque job | Accepté | Déploiement, CI et chaîne d'approvisionnement |
+| [ADR-0174](0174-la-ci-ne-tourne-pas-pour-un-changement-de-documentation-seule.md) | La CI ne rejoue pas la vérification pour un changement de documentation seule | Accepté | Déploiement, CI et chaîne d'approvisionnement |
