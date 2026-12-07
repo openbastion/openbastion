@@ -20,8 +20,31 @@ const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v =
 const exactKeys = (o: Record<string, unknown>, keys: string[]) => Object.keys(o).length === keys.length && keys.every((k) => k in o);
 const validID = (v: unknown): v is string => typeof v === "string" && /^k_[A-Za-z0-9_-]{22}$/.test(v);
 
+// The state of the holder's recovery codes (ADR-0177), never a code: how many are left, and when
+// they were generated. Absent when the account never generated any, or when the installation does
+// not offer them.
+export interface RecoveryCodesState {
+  remaining: number;
+  createdAt: string;
+}
+
+function validRecovery(v: unknown): RecoveryCodesState | null {
+  if (!isObject(v) || !exactKeys(v, ["remaining", "createdAt"]) || !isDate(v.createdAt)) return null;
+  const n = v.remaining;
+  if (typeof n !== "number" || !Number.isInteger(n) || n < 0 || n > 10) return null;
+  return { remaining: n, createdAt: v.createdAt };
+}
+
+// readRecoveryCodes: undefined when the answer carries none, null when it carries one out of the
+// contract.
+export function readRecoveryCodes(v: unknown): RecoveryCodesState | undefined | null {
+  if (!isObject(v) || !("recoveryCodes" in v)) return undefined;
+  return validRecovery(v.recoveryCodes);
+}
+
 export function validDevices(v: unknown): Device[] | null {
-  if (!isObject(v) || !exactKeys(v, ["devices"]) || !Array.isArray(v.devices) || v.devices.length > 32) return null;
+  if (!isObject(v) || !Array.isArray(v.devices) || v.devices.length > 32) return null;
+  if (!exactKeys(v, "recoveryCodes" in v ? ["devices", "recoveryCodes"] : ["devices"]) || readRecoveryCodes(v) === null) return null;
   const out: Device[] = [];
   const seen = new Set<string>();
   for (const d of v.devices) {

@@ -19,6 +19,8 @@ type InMemoryStore struct {
 	mfa        memoryMFA               // ADR-0062, in mfa_store.go
 	issuers    map[string]string       // ADR-0078, in issuer_binding_store.go
 	failures   map[string]loginFailure // ADR-0181, in login_failure_store.go
+	// ADR-0177, in recovery_code_store.go: by user id.
+	recoveryCodes map[string][]memoryRecoveryCode
 }
 
 func NewInMemoryStore() *InMemoryStore {

@@ -30,6 +30,11 @@ export function useFactorText(): { secondFactor: SecondFactorText; enroll: Enrol
       validate: k("validate"),
       useKey: k("useKey"),
       addKey: k("addKey"),
+      useRecovery: k("useRecovery"),
+      recoveryFormAria: k("recoveryFormAria"),
+      recoveryLabel: k("recoveryLabel"),
+      recoveryHint: k("recoveryHint"),
+      recoveryBack: k("recoveryBack"),
       helpTitle: k("helpTitle"),
       helpBody: k("helpBody"),
     },
@@ -73,7 +78,7 @@ export function useFactorError(): (error: unknown) => ReactNode {
   return (error) => {
     if (error instanceof WebAuthnError) return <Notice error={new Error(k(error.reason === "no-options" ? "keyNoOptions" : "keyNoAnswer"))} />;
     if (error instanceof CeremonyError) {
-      const key = error.reason === "bad-code" ? "badCode" : error.reason === "no-enrollment-code" ? "noEnrollmentCode" : "factorNotOffered";
+      const key = error.reason === "bad-code" ? "badCode" : error.reason === "bad-recovery-code" ? "badRecoveryCode" : error.reason === "no-enrollment-code" ? "noEnrollmentCode" : "factorNotOffered";
       return <Notice error={new Error(k(key))} />;
     }
     return <Notice error={error} />;

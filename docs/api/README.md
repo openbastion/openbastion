@@ -16,6 +16,8 @@ L'API REST publique est servie par la Gateway sous `/api/v1`. Sa spécification 
 | `/auth/mfa/enroll`, `/auth/mfa/enroll/confirm` | POST | auth | Enrôlement : le code d'un administrateur → le secret TOTP ou les options d'une clé ; un premier code → jeton (ADR-0062, ADR-0065) |
 | `/auth/mfa/webauthn/verify`, `/auth/mfa/webauthn/enroll/confirm` | POST | auth | Clé de sécurité (WebAuthn) : la signature du navigateur → jeton ; la clé créée → enregistrée, jeton (ADR-0065) |
 | `/auth/mfa/webauthn/keys/add` | POST | auth | Clé de secours : la signature de la clé actuelle et un code d'administrateur → les options de la nouvelle clé (ADR-0066) |
+| `/auth/mfa/recovery/verify` | POST | auth | Code de récupération : le défi d'un `401 {mfa: required}` qui annonce `recovery` et un code → jeton, une fois par code (ADR-0177) |
+| `/auth/me/recovery-codes/start`, `/auth/me/recovery-codes` | POST | auth | Le titulaire prouve son second facteur, puis reçoit dix codes de récupération, affichés une fois (ADR-0177) |
 | `/auth/token/refresh` | POST | auth | Renouvellement de jeton |
 | `/auth/me` | GET | auth | Profil courant |
 | `/auth/me/capabilities` | GET | auth | Capacités de l'Admin UI pour l'appelant : une valeur par fonction, d'après ses politiques ; image, jamais autorisation (ADR-0131) |

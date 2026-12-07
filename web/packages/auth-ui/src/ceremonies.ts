@@ -5,7 +5,9 @@ import { Credentials, register, sign } from "./webauthn";
 // /auth/mfa/*). Every path below is the contract's; the package invents none, and the server
 // decides everything: these functions only carry the user's proof to it.
 
-export type Factor = "totp" | "webauthn";
+// "recovery" (ADR-0177) is never a factor of its own: the server lists it beside a factor the
+// account holds, when the account has generated recovery codes and its roles admit one.
+export type Factor = "totp" | "webauthn" | "recovery";
 
 // A challenge the server answered a login with. "required": the account holds a factor its roles
 // admit; "enrollment_required": it holds none yet, and an administrator's enrollment code opens
@@ -26,8 +28,10 @@ export function readChallenge(status: number, body: unknown): Challenge | null {
   if ((b?.mfa !== "required" && b?.mfa !== "enrollment_required") || typeof b.challenge !== "string" || b.challenge === "") return null;
   // Before ADR-0065 a challenge did not list its factors: TOTP was the only one.
   const listed: unknown[] = Array.isArray(b.factors) ? b.factors : ["totp"];
-  const factors = listed.filter((f): f is Factor => f === "totp" || f === "webauthn");
-  if (factors.length === 0) return null;
+  // A recovery code ends a login; it never opens an enrollment.
+  const known = (f: unknown): f is Factor => f === "totp" || f === "webauthn" || (f === "recovery" && b.mfa === "required");
+  const factors = listed.filter(known);
+  if (!factors.includes("totp") && !factors.includes("webauthn")) return null;
   return { kind: b.mfa, challenge: b.challenge, factors, webauthn: b.webauthn };
 }
 
@@ -45,12 +49,13 @@ export const authPaths = {
   verifyKey: "/auth/mfa/webauthn/verify",
   addKey: "/auth/mfa/webauthn/keys/add",
   confirmKey: "/auth/mfa/webauthn/enroll/confirm",
+  verifyRecovery: "/auth/mfa/recovery/verify",
 } as const;
 
 // A refusal the package raises itself, before anything is sent: the challenge does not accept this
 // factor, or the code is not six digits. The server would refuse too; asking it is pointless.
 export class CeremonyError extends Error {
-  constructor(readonly reason: "factor-not-offered" | "bad-code" | "no-enrollment-code") {
+  constructor(readonly reason: "factor-not-offered" | "bad-code" | "no-enrollment-code" | "bad-recovery-code") {
     super(reason);
     this.name = "CeremonyError";
   }
@@ -74,6 +79,24 @@ export async function submitCode(post: AuthPost, challenge: Challenge, code: str
   if (!sixDigits.test(code)) throw new CeremonyError("bad-code");
   const path = challenge.kind === "required" ? authPaths.verifyCode : authPaths.confirmCode;
   return token(await post<TokenPair>(path, { challenge: challenge.challenge, code }));
+}
+
+// A recovery code as the portal shows it (ADR-0177): sixteen characters of Crockford's base32, in
+// four groups. The holder may type it with or without dashes and spaces, in either case; O, I and
+// L are read as 0, 1 and 1, as the server reads them.
+export function normalizeRecoveryCode(code: string): string | null {
+  const c = code.replace(/[-\s]/g, "").toUpperCase().replace(/O/g, "0").replace(/[IL]/g, "1");
+  return /^[0-9ABCDEFGHJKMNPQRSTVWXYZ]{16}$/.test(c) ? c : null;
+}
+
+// submitRecoveryCode (ADR-0177): one of the account's recovery codes ends the login in place of
+// the factor the holder lost. The server consumes it whether it is the last or not.
+export async function submitRecoveryCode(post: AuthPost, challenge: Challenge, code: string): Promise<TokenPair> {
+  if (challenge.kind !== "required") throw new CeremonyError("factor-not-offered");
+  offers(challenge, "recovery");
+  const normalized = normalizeRecoveryCode(code);
+  if (normalized === null) throw new CeremonyError("bad-recovery-code");
+  return token(await post<TokenPair>(authPaths.verifyRecovery, { challenge: challenge.challenge, code: normalized }));
 }
 
 // signWithKey: one of the account's keys signs the challenge's request options.

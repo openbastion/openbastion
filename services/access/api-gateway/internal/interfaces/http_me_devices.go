@@ -31,6 +31,13 @@ type myDevicesUpstream struct {
 	Exists  *bool                     `json:"exists"`
 	Active  *bool                     `json:"active"`
 	Devices *[]myDeviceUpstreamRecord `json:"devices"`
+	// ADR-0177: at most recoveryCodeCount left, and when they were generated.
+	RecoveryCodes *myRecoveryCodesUpstream `json:"recovery_codes"`
+}
+
+type myRecoveryCodesUpstream struct {
+	Remaining *int      `json:"remaining"`
+	CreatedAt time.Time `json:"created_at"`
 }
 
 type myDeviceUpstreamRecord struct {
@@ -44,6 +51,14 @@ type myDeviceUpstreamRecord struct {
 // MyDevicesJSON is the body of GET /auth/me/devices.
 type MyDevicesJSON struct {
 	Devices []MyDeviceJSON `json:"devices"`
+	// RecoveryCodes: how many are left, when they are on and the account has had codes (ADR-0177).
+	RecoveryCodes *MyRecoveryCodesJSON `json:"recoveryCodes,omitempty"`
+}
+
+// MyRecoveryCodesJSON never carries a code.
+type MyRecoveryCodesJSON struct {
+	Remaining int       `json:"remaining"`
+	CreatedAt time.Time `json:"createdAt"`
 }
 
 // MyDeviceJSON is one means of signing in: no secret, no public key, no credential identifier.
@@ -156,6 +171,12 @@ func myDevicesOf(data []byte, userID string) (*MyDevicesJSON, int) {
 		}
 		seen[d.ID] = true
 		out.Devices = append(out.Devices, MyDeviceJSON{ID: d.ID, Kind: d.Kind, Name: *d.Name, CreatedAt: d.CreatedAt.UTC(), LastUsedAt: d.LastUsedAt})
+	}
+	if rc := in.RecoveryCodes; rc != nil {
+		if rc.Remaining == nil || *rc.Remaining < 0 || *rc.Remaining > recoveryCodeCount || rc.CreatedAt.IsZero() {
+			return nil, http.StatusServiceUnavailable
+		}
+		out.RecoveryCodes = &MyRecoveryCodesJSON{Remaining: *rc.Remaining, CreatedAt: rc.CreatedAt.UTC()}
 	}
 	return out, http.StatusOK
 }

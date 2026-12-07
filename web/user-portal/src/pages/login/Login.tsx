@@ -20,7 +20,7 @@ const r = text.authRefusal;
 // A 401 before the second factor is the password's; after it, the factor's.
 function refusal(err: unknown, wrong: string): string {
   if (err instanceof WebAuthnError) return err.reason === "no-options" ? r.keyNoOptions : r.keyNoAnswer;
-  if (err instanceof CeremonyError) return err.reason === "bad-code" ? r.badCode : err.reason === "no-enrollment-code" ? r.noEnrollmentCode : r.factorNotOffered;
+  if (err instanceof CeremonyError) return err.reason === "bad-code" ? r.badCode : err.reason === "bad-recovery-code" ? r.badRecoveryCode : err.reason === "no-enrollment-code" ? r.noEnrollmentCode : r.factorNotOffered;
   if (err instanceof ApiError) {
     if (err.status === 401 || err.status === 400 || err.status === 403) return wrong;
     if (err.status === 429) return r.tooMany;

@@ -68,6 +68,13 @@ func TestCallerRules(t *testing.T) {
 		mtlstest.Deny("api-gateway", "POST", "/auth/v1/mfa/revoke-key"),
 		mtlstest.Allow("admin-cli", "POST", "/auth/v1/mfa/enrollment-codes"),
 		mtlstest.Allow("admin-cli", "POST", "/auth/v1/lockout/clear"),
+		// ADR-0177: the login's code and the holder's generation, through the Gateway only.
+		mtlstest.Allow("api-gateway", "POST", "/auth/v1/mfa/recovery/verify"),
+		mtlstest.Deny("admin-cli", "POST", "/auth/v1/mfa/recovery/verify"),
+		mtlstest.Allow("api-gateway", "POST", "/auth/v1/internal/users/user_123/recovery-codes/start"),
+		mtlstest.Allow("api-gateway", "POST", "/auth/v1/internal/users/user_123/recovery-codes"),
+		mtlstest.Deny("admin-cli", "POST", "/auth/v1/internal/users/user_123/recovery-codes"),
+		mtlstest.Deny("session-broker", "POST", "/auth/v1/internal/users/user_123/recovery-codes/start"),
 		// ADR-0180: only the login page asks, through the Gateway.
 		mtlstest.Allow("api-gateway", "POST", "/auth/v1/discover"),
 		mtlstest.Deny("admin-cli", "POST", "/auth/v1/discover"),
@@ -101,6 +108,9 @@ func TestEveryRegisteredRouteHasACaller(t *testing.T) {
 		{Method: "GET", Path: "/auth/v1/ldap"},
 		{Method: "POST", Path: "/auth/v1/ldap/login"},
 		{Method: "POST", Path: "/auth/v1/mfa/verify"},
+		{Method: "POST", Path: "/auth/v1/mfa/recovery/verify"},
+		{Method: "POST", Path: "/auth/v1/internal/users/user_123/recovery-codes/start"},
+		{Method: "POST", Path: "/auth/v1/internal/users/user_123/recovery-codes"},
 		{Method: "POST", Path: "/auth/v1/mfa/enroll"},
 		{Method: "POST", Path: "/auth/v1/mfa/enroll/confirm"},
 		{Method: "POST", Path: "/auth/v1/mfa/webauthn/verify"},

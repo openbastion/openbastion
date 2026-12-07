@@ -548,6 +548,22 @@ CREATE INDEX IF NOT EXISTS login_failures_window_idx ON login_failures (window_s
 
 Un échec s'ajoute en une seule instruction (`INSERT … ON CONFLICT DO UPDATE`), qui recommence le compte à 1 quand la fenêtre est passée. Le verrou est posé par une seconde instruction, gardée par le compte et par l'absence d'un verrou en cours : deux réplicas qui atteignent le seuil ensemble ne posent qu'un verrou, et n'écrivent qu'un événement d'audit. Chaque réplica purge toutes les 5 minutes les lignes dont la fenêtre est passée et qui ne sont pas verrouillées. Une connexion réussie supprime la ligne de son identifiant.
 
+`014_recovery_codes.sql` (ADR-0177) : les codes de récupération, par empreinte. Le défi d'une preuve de génération est une ligne de `mfa_challenges` de type `recovery_codes`.
+
+```sql
+CREATE TABLE IF NOT EXISTS mfa_recovery_codes (
+    user_id    TEXT NOT NULL,
+    code_hash  BYTEA NOT NULL,              -- HMAC-SHA256(user_id, code normalisé) sous une clé HKDF de MFA_SECRET_KEY_HEX
+    created_at TIMESTAMPTZ NOT NULL,        -- la génération de la série
+    used_at    TIMESTAMPTZ,                 -- NULL : encore valable
+    PRIMARY KEY (user_id, code_hash));
+ALTER TABLE mfa_challenges DROP CONSTRAINT IF EXISTS mfa_challenges_kind_check;
+ALTER TABLE mfa_challenges ADD CONSTRAINT mfa_challenges_kind_check
+    CHECK (kind IN ('required', 'enrollment_required', 'recovery_codes'));
+```
+
+Une génération remplace la série dans une transaction (suppression, puis insertion des dix). Un code se consomme par `UPDATE … SET used_at = $3 WHERE user_id = $1 AND code_hash = $2 AND used_at IS NULL` : deux connexions au même instant n'en usent qu'une. La réinitialisation du second facteur (`mfa reset`) supprime les lignes du compte, que la fonction soit active ou non.
+
 `012_device_names.sql` (ADR-0175) ajoute `name TEXT NOT NULL DEFAULT ''` : le nom que le titulaire donne à sa clé, à l'enrôlement ou par `PATCH /auth/me/devices/{id}`. Une connexion ne le touche pas (elle n'écrit que `credential`, `sign_count` et `last_used_at`). Le nom ne décide rien : aucune requête ne le lit pour autoriser. Le titulaire désigne une clé par un identifiant opaque (`k_` et 22 caractères base64url, une empreinte SHA-256 de `credential_id`), jamais par `credential_id` lui-même.
 
 `services/access/authentication/migrations/007_identity_provider_bindings.sql` (ADR-0078) : l'émetteur de chaque fournisseur OIDC, retenu à son premier démarrage. Lue et écrite au démarrage seulement, dans une transaction qui tient les lignes (`SELECT … FOR UPDATE`) : deux réplicas qui démarrent ensemble en retiennent un seul. Une ligne ne change que sur un changement déclaré, écrit à l'audit avant.
