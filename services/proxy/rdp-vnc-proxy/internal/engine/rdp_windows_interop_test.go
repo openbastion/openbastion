@@ -79,6 +79,7 @@ func windowsTarget(t *testing.T) rdpWindowsTarget {
 		// (windows_wait_test.go) — instead of waiting out the whole budget for a dead machine.
 		container, storage, shared, stall := windowsWatchConfig()
 		watch := installWatch{stall: stall}
+		readiness := readyWatch{grace: windowsReadyGrace()}
 		for {
 			transport, err := rdp.DialHybrid(context.Background(), rdp.TransportConfig{Address: target.address, TLSFingerprint: target.pin,
 				TLSRoots: target.roots, TLSServerName: target.name, DialTimeout: 10 * time.Second})
@@ -90,7 +91,8 @@ func windowsTarget(t *testing.T) rdpWindowsTarget {
 				readyFile = filepath.Join(shared, "rdp-ready.txt")
 			}
 			_, readyErr := os.Stat(readyFile)
-			if err == nil {
+			presented := err == nil
+			if presented {
 				_ = transport.Close()
 			}
 			if err == nil && (readyFile == "" || readyErr == nil) {
@@ -105,6 +107,10 @@ func windowsTarget(t *testing.T) rdpWindowsTarget {
 				return
 			}
 			now, signals := time.Now(), readInstallSignals(container, storage, shared)
+			if unready := readiness.observe(now, presented, false); unready != nil {
+				rdpWindowsReady = fmt.Errorf("%w; %s", unready, signals.phase(now))
+				return
+			}
 			if stopped := watch.observe(now, signals); stopped != nil {
 				rdpWindowsReady = fmt.Errorf("%w; RDP: %v", stopped, err)
 				return
