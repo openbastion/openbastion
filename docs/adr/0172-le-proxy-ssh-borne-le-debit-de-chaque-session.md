@@ -1,6 +1,6 @@
 # ADR-0172 — Le proxy SSH borne le débit de chaque session, dans chaque sens, si l'installation le demande
 
-**Statut** `Proposé` · 7 décembre 2026 · `Accepté` seulement avec le go du propriétaire du projet, cité avec sa date
+**Statut** `Accepté` · 7 décembre 2026, sur le go du propriétaire du projet (« ADR-0172, accepté », le 7 décembre 2026)
 
 **Contexte**
 

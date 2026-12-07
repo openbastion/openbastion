@@ -146,7 +146,7 @@ Le pipeline proxy partagé, les transferts, la mise à l'échelle et la biblioth
 | 4 | [ADR-0083](0083-bibliotheque-ssh-openbastion-avec-politiques-capture-et-audit.md) | La bibliothèque SSH OpenBastion intègre politiques, capture et audit au cycle protocolaire | Proposé |
 | 5 | [ADR-0082](0082-rsync-distant-passe-par-le-proxy-ssh-sans-shell-arbitraire.md) | rsync distant passe par le proxy SSH, sans shell arbitraire | Accepté |
 | 6 | [ADR-0134](0134-client-ssh-standard-et-mfa-lie-a-la-session.md) | Le client SSH standard ouvre une session à ticket ; le step-up MFA reste lié à l’action dans l’Admin UI | Accepté |
-| 7 | [ADR-0172](0172-le-proxy-ssh-borne-le-debit-de-chaque-session.md) | Le proxy SSH borne le débit de chaque session, dans chaque sens, si l'installation le demande | Proposé |
+| 7 | [ADR-0172](0172-le-proxy-ssh-borne-le-debit-de-chaque-session.md) | Le proxy SSH borne le débit de chaque session, dans chaque sens, si l'installation le demande | Accepté |
 
 ### 9. Proxy écran RDP et VNC
 
@@ -518,5 +518,5 @@ Dans l'ordre des numéros, c'est-à-dire l'ordre où les décisions ont été pr
 | [ADR-0169](0169-le-user-portal-recoit-sa-propre-url-de-retour-oidc-enregistree-dans-la-tentative.md) | Le User Portal reçoit sa propre URL de retour OIDC, enregistrée dans la tentative de connexion | Accepté | Interfaces et notifications |
 | [ADR-0170](0170-les-transferts-de-fichiers-du-portail-passent-par-sftp-a-travers-le-proxy-ssh.md) | Les transferts de fichiers du portail passent par SFTP à travers le proxy SSH, sans nouveau chemin de données | Accepté | Interfaces et notifications |
 | [ADR-0171](0171-la-ci-windows-garde-le-media-d-installation-epingle-par-son-empreinte.md) | La CI Windows garde le média d'installation entre deux exécutions, épinglé par son empreinte | Accepté | Déploiement, CI et chaîne d'approvisionnement |
-| [ADR-0172](0172-le-proxy-ssh-borne-le-debit-de-chaque-session.md) | Le proxy SSH borne le débit de chaque session, dans chaque sens, si l'installation le demande | Proposé | Proxy SSH |
+| [ADR-0172](0172-le-proxy-ssh-borne-le-debit-de-chaque-session.md) | Le proxy SSH borne le débit de chaque session, dans chaque sens, si l'installation le demande | Accepté | Proxy SSH |
 | [ADR-0173](0173-la-ci-windows-pourrait-cloner-une-image-preinstallee-versionnee.md) | La CI Windows démarre d'une image préinstallée, versionnée et maîtrisée, clonée pour chaque job | Accepté | Déploiement, CI et chaîne d'approvisionnement |
