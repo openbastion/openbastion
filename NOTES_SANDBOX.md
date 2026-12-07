@@ -6256,3 +6256,14 @@ Validation de l'incrément 65 :
   - une nouvelle session reprend en envoyant 22,0 Mo au lieu de 25,2 ; le SHA-256 est le bon.
 - **Défaut corrigé** : la fin d'un transfert coupé n'était pas enregistrée (contexte de session annulé). Elle l'est maintenant : `cut by the end of the session`, avec la durée et les octets du flux. Test rouge d'abord.
 - **Reste** : les très gros fichiers ; une limite de débit propre au proxy.
+
+## 7 décembre 2026 — le clone Windows dit où il s'arrête, et son attente est bornée (ADR-0173)
+
+- **Constat** (#414, exécution 47701428927) : le clone 2019 a présenté le certificat épinglé dès 21:36, puis n'a jamais écrit `rdp-ready.txt`. Le pouls de la machine bougeait toujours, si bien que l'attente ne s'arrêtait pas d'elle-même : le job a tourné 67 min avant d'être annulé. Le journal de `run-setup.ps1` restait dans `C:\OEM` : personne ne pouvait le lire.
+- **Fait** :
+  - `run-setup.ps1` écrit son journal dans `rdp-events`, que la boucle d'export copie vers le partage, et que la CI garde quand un job échoue. Il y note chaque étape, l'état du service après son redémarrage, et l'erreur qui l'arrête (`trap`).
+  - `prepare.sh` écrit `RDP_WINDOWS_CLONE=1` pour un clone. Un clone qui présente le certificat sans être prêt arrête l'attente au bout de 10 min (`readyWatch`, `RDP_WINDOWS_READY_GRACE`), compté depuis la première présentation. Une installation complète n'est pas bornée ainsi.
+  - Les deux images de base sont reconstruites depuis ce changement, et leurs empreintes épinglées dans `base-image.ref`.
+- **Vérifié** : `TestReadyWatch_*` (deux tests) et `TestWindowsPrepare_*`. Trois contre-épreuves sont détectées : un compte qui repart à zéro quand le certificat disparaît, une borne appliquée aussi à une installation, et `RDP_WINDOWS_CLONE` écrit pour une base.
+- **Pas fait** : la cause de l'arrêt du clone 2019 reste inconnue ; le prochain échec la dira.
+- **Renversable** : le délai de 10 min.
