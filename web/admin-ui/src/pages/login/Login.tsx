@@ -70,6 +70,17 @@ export function Login({ api, onToken, navigate, credentials }: { api: Api; onTok
     }
   }
 
+  // ADR-0180: the server says whether the identifier's domain is a provider's. On "oidc", that
+  // provider is started with the identifier as its login_hint; anything else, the password.
+  async function discover(identifier: string): Promise<boolean> {
+    const d = await api.request<{ method: string; provider?: string }>("POST", "/auth/discover", { identifier });
+    if (d.method !== "oidc" || typeof d.provider !== "string") return false;
+    const body = d.provider ? { provider: d.provider, loginHint: identifier } : { loginHint: identifier };
+    const r = await api.request<{ authorizationUrl: string }>("POST", "/auth/oidc/start", body);
+    navigate(r.authorizationUrl);
+    return true;
+  }
+
   const providers =
     oidc === null || oidc.length > 0 ? (
       <div className="grid gap-2">
@@ -148,6 +159,7 @@ export function Login({ api, onToken, navigate, credentials }: { api: Api; onTok
         onToken={onToken}
         credentials={credentials}
         before={providers}
+        discover={oidc && oidc.length > 0 ? discover : undefined}
         sources={
           directories.length > 0
             ? {

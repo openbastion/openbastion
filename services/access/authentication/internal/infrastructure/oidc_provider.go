@@ -173,8 +173,8 @@ func (p *OIDCProvider) redirectURL(app string) string {
 }
 
 // AuthorizeURL is where the browser is sent: the code flow, with PKCE (S256), state and nonce,
-// and the return URL of app.
-func (p *OIDCProvider) AuthorizeURL(state, nonce, verifier, app string) string {
+// and the return URL of app; loginHint, when not empty, as login_hint (ADR-0180 §4).
+func (p *OIDCProvider) AuthorizeURL(state, nonce, verifier, app, loginHint string) string {
 	sum := sha256.Sum256([]byte(verifier))
 	scope := "openid profile email " + p.cfg.GroupsClaim
 	if p.cfg.TenantID != "" {
@@ -191,6 +191,9 @@ func (p *OIDCProvider) AuthorizeURL(state, nonce, verifier, app string) string {
 		"nonce":                 {nonce},
 		"code_challenge":        {base64.RawURLEncoding.EncodeToString(sum[:])},
 		"code_challenge_method": {"S256"},
+	}
+	if loginHint != "" {
+		q.Set("login_hint", loginHint)
 	}
 	sep := "?"
 	if strings.Contains(p.authorize, "?") {

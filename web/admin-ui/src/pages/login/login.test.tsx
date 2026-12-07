@@ -273,6 +273,55 @@ describe("Login", () => {
   });
 });
 
+describe("Login, detection by domain (ADR-0180)", () => {
+  const providers = { "GET /auth/oidc": { body: { enabled: true, providers: [{ id: "corp", label: "Corp" }] } } };
+  const typeIdentifier = async (value: string) => {
+    await screen.findByText("Se connecter avec Corp");
+    fireEvent.change(screen.getByLabelText("Utilisateur"), { target: { value } });
+    fireEvent.click(screen.getByText("Continuer"));
+  };
+
+  it("starts the provider of the identifier's domain, with the identifier as its login hint", async () => {
+    const { api, calls } = fakeApi({
+      ...providers,
+      "POST /auth/discover": { body: { method: "oidc", provider: "corp" } },
+      "POST /auth/oidc/start": { body: { authorizationUrl: "https://idp.example/authorize?state=s" } },
+    });
+    const navigate = vi.fn();
+    render(<Login api={api} onToken={vi.fn()} navigate={navigate} />);
+    await typeIdentifier(" alice@example.com ");
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith("https://idp.example/authorize?state=s"));
+    expect(calls.filter((c) => c.method === "POST").map((c) => [c.path, c.body])).toEqual([
+      ["/auth/discover", { identifier: "alice@example.com" }],
+      ["/auth/oidc/start", { provider: "corp", loginHint: "alice@example.com" }],
+    ]);
+    expect(screen.queryByLabelText("Mot de passe")).toBeNull();
+  });
+
+  it("asks for the password when the domain is no provider's, or the discovery fails — nothing is imposed", async () => {
+    for (const answer of [{ body: { method: "password" } }, { status: 503 }, { body: { method: "oidc" } }]) {
+      const { api, calls } = fakeApi({ ...providers, "POST /auth/discover": answer });
+      const navigate = vi.fn();
+      const { unmount } = render(<Login api={api} onToken={vi.fn()} navigate={navigate} />);
+      await typeIdentifier("alice@example.com");
+      expect(await screen.findByLabelText("Mot de passe")).toBeTruthy();
+      expect(calls.some((c) => c.path === "/auth/oidc/start")).toBe(false);
+      expect(navigate).not.toHaveBeenCalled();
+      unmount();
+    }
+  });
+
+  it("asks nothing when no provider is configured", async () => {
+    const { api, calls } = fakeApi({ "GET /auth/oidc": { body: { enabled: false, providers: [] } } });
+    render(<Login api={api} onToken={vi.fn()} navigate={vi.fn()} />);
+    await waitFor(() => expect(calls.some((c) => c.path === "/auth/oidc")).toBe(true));
+    fireEvent.change(screen.getByLabelText("Utilisateur"), { target: { value: "alice@example.com" } });
+    fireEvent.click(screen.getByText("Continuer"));
+    expect(await screen.findByLabelText("Mot de passe")).toBeTruthy();
+    expect(calls.some((c) => c.path === "/auth/discover")).toBe(false);
+  });
+});
+
 describe("OidcCallback", () => {
   const at = (search: string) => ({ pathname: "/ui/oidc/callback", search }) as Location;
 

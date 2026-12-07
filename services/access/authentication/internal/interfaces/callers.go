@@ -24,6 +24,7 @@ func CallerRules() []mtls.Rule {
 		// Federated login (ADR-0035): the Gateway forwards both ends of it.
 		{Method: http.MethodGet, Path: "/auth/v1/oidc", Callers: []string{mtls.APIGateway}},
 		{Method: http.MethodPost, Path: "/auth/v1/oidc/start", Callers: []string{mtls.APIGateway}},
+		{Method: http.MethodPost, Path: "/auth/v1/discover", Callers: []string{mtls.APIGateway}}, // ADR-0180
 		{Method: http.MethodPost, Path: "/auth/v1/oidc/callback", Callers: []string{mtls.APIGateway}},
 		// Directory login (ADR-0061): the Gateway forwards it, and asks whether it is on.
 		{Method: http.MethodGet, Path: "/auth/v1/ldap", Callers: []string{mtls.APIGateway}},

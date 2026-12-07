@@ -43,6 +43,7 @@ func (s *HTTPServer) Routes() *http.ServeMux {
 	mux.HandleFunc("PATCH /auth/v1/internal/users/{user_id}/devices/{device_id}", s.handleRenameUserDevice) // ADR-0175
 	mux.HandleFunc("/auth/v1/oidc", s.handleOIDCInfo)
 	mux.HandleFunc("/auth/v1/oidc/start", s.handleOIDCStart)
+	mux.HandleFunc("/auth/v1/discover", s.handleDiscover) // ADR-0180
 	mux.HandleFunc("/auth/v1/oidc/callback", s.handleOIDCCallback)
 	mux.HandleFunc("/auth/v1/ldap", s.handleLDAPInfo)
 	mux.HandleFunc("/auth/v1/ldap/login", s.handleLDAPLogin)
@@ -230,6 +231,8 @@ func (s *HTTPServer) handleOIDCInfo(w http.ResponseWriter, r *http.Request) {
 
 type oidcStartRequest struct {
 	Provider string `json:"provider"`
+	// LoginHint is the identifier typed, passed to the provider as login_hint (ADR-0180 §4).
+	LoginHint string `json:"loginHint"`
 	// Application the login returns to (ADR-0169); empty, the Admin UI.
 	Application string `json:"application"`
 }
@@ -253,7 +256,7 @@ func (s *HTTPServer) handleOIDCStart(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "the body is not a start", http.StatusBadRequest)
 		return
 	}
-	u, err := s.svc.StartOIDCFor(r.Context(), req.Provider, applicationOf(req.Application))
+	u, err := s.svc.StartOIDCHinted(r.Context(), req.Provider, applicationOf(req.Application), req.LoginHint)
 	if err != nil {
 		oidcError(w, err)
 		return
@@ -292,7 +295,8 @@ func oidcError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, application.ErrOIDCOff):
 		http.Error(w, "federated login is not configured", http.StatusNotFound)
-	case errors.Is(err, application.ErrProviderRequired), errors.Is(err, application.ErrUnknownProvider), errors.Is(err, application.ErrUnknownApplication):
+	case errors.Is(err, application.ErrProviderRequired), errors.Is(err, application.ErrUnknownProvider), errors.Is(err, application.ErrUnknownApplication),
+		errors.Is(err, application.ErrBadLoginHint):
 		http.Error(w, err.Error(), http.StatusBadRequest)
 	case errors.Is(err, application.ErrNotOffered):
 		http.Error(w, err.Error(), http.StatusNotFound)

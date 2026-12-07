@@ -41,3 +41,15 @@
 - **Chercher le compte et renvoyer son fournisseur** : écarté ; c'est l'énumération des comptes.
 - **Faire correspondre les sous-domaines** (`*.example.com`) : écarté pour ce premier pas ; chaque domaine se déclare, ce qui évite d'orienter un domaine qu'on ne voulait pas.
 - **Imposer l'OIDC pour un domaine déclaré** : écarté pour cet ADR (point 5) ; c'est un choix du propriétaire, qui retirerait la connexion locale de secours.
+
+**Mise en œuvre** (7 décembre 2026)
+
+- Authentication : `application/discover.go` (`Discover`, `ValidateOIDCDomains`, `ParseDomainList`), `StartOIDCHinted` (le `login_hint` passe par `OIDCProvider.AuthorizeURL`), route interne `POST /auth/v1/discover` réservée au certificat `api-gateway` (`docs/api/grpc/README.md` § 22). Les domaines se lisent dans `OIDC_DOMAINS` et dans le champ `domains` d'une entrée `oidc` ; ils sont vérifiés avant que le fournisseur soit interrogé.
+- Gateway : `POST /auth/discover`, budget de requêtes par adresse, corps reconstruit (`identifier`, `application`), réponse relue strictement (`503` sinon) ; `loginHint` ajouté au corps reconstruit de `/auth/oidc/start`, 256 octets au plus, sans caractère de contrôle.
+- `@openbastion/auth-ui` : `AuthFlow` prend `discover` ; l'Admin UI et le portail le passent quand ils listent au moins un fournisseur.
+- **Écarts et précisions** :
+  - la requête prend aussi `application` (ADR-0169) : un fournisseur sans URL de retour pour cette application n'est pas proposé (`password`), sinon le portail démarrerait un fournisseur qui lui répond `404` ;
+  - le fournisseur des variables `OIDC_*` a l'identifiant `""` : la réponse le nomme ainsi (`"provider": ""`), comme `GET /auth/oidc` ;
+  - « en minuscules » se lit en ASCII : un domaine qui contient un octet non ASCII n'est jamais orienté (`strings.ToLower` changerait le signe kelvin U+212A en `k`) ; un domaine se déclare avec deux étiquettes au moins, sans point final ;
+  - la page part chez le fournisseur dès que la réponse est `oidc` : un compte local ou d'annuaire nommé comme une adresse d'un domaine déclaré se connecte encore par mot de passe à l'API (point 5), mais plus depuis la page. Une orientation qui échoue mène au mot de passe.
+

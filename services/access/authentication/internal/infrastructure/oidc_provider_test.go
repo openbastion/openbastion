@@ -253,7 +253,7 @@ func TestOIDCProvider_ARotatedKeyIsFound_AndUnknownKidsDoNotHammerTheProvider(t 
 func TestOIDCProvider_TheCodeFlowUsesPKCEStateNonceAndTheClientSecret(t *testing.T) {
 	f := newFakeIdP(t)
 	p := f.provider(t)
-	u, err := url.Parse(p.AuthorizeURL("st1", "n1", "verifier-0123456789-0123456789-0123456789", application.ApplicationAdminUI))
+	u, err := url.Parse(p.AuthorizeURL("st1", "n1", "verifier-0123456789-0123456789-0123456789", application.ApplicationAdminUI, ""))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -267,6 +267,13 @@ func TestOIDCProvider_TheCodeFlowUsesPKCEStateNonceAndTheClientSecret(t *testing
 	}
 	if !strings.Contains(q.Get("scope"), "openid") {
 		t.Fatalf("scope %q has no openid", q.Get("scope"))
+	}
+	if _, set := q["login_hint"]; set {
+		t.Fatal("a start with no hint sends a login_hint")
+	}
+	hinted, _ := url.Parse(p.AuthorizeURL("st2", "n2", "v", application.ApplicationAdminUI, "alice@example.com"))
+	if got := hinted.Query().Get("login_hint"); got != "alice@example.com" {
+		t.Fatalf("login_hint = %q, want the identifier typed (ADR-0180 §4)", got)
 	}
 	f.mu.Lock()
 	f.challenges["code-1"] = q.Get("code_challenge")
@@ -326,7 +333,7 @@ func TestOIDCProvider_EachApplicationHasItsReturnURL_FromAuthorizationToExchange
 	const verifier = "verifier-0123456789-0123456789-0123456789"
 	sum := sha256.Sum256([]byte(verifier))
 	for app, want := range map[string]string{application.ApplicationAdminUI: admin, application.ApplicationUserPortal: portal} {
-		u, _ := url.Parse(p.AuthorizeURL("st", "n", verifier, app))
+		u, _ := url.Parse(p.AuthorizeURL("st", "n", verifier, app, ""))
 		if got := u.Query().Get("redirect_uri"); got != want {
 			t.Fatalf("%s: authorized with %q, want %q", app, got, want)
 		}

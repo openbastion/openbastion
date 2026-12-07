@@ -46,6 +46,36 @@ describe("portal federated login (ADR-0169)", () => {
     expect(calls).toEqual([{ path: "/auth/oidc/start", body: { provider: "corp", application: "user-portal" } }]);
   });
 
+  it("orients the identifier to the portal's provider of its domain, with a login hint (ADR-0180)", async () => {
+    const navigate = vi.fn();
+    const { api, calls } = fakeApi({
+      "GET /auth/oidc": { body: listing },
+      "POST /auth/discover": { body: { method: "oidc", provider: "corp" } },
+      "POST /auth/oidc/start": { body: { authorizationUrl: "https://idp.example/authorize?state=s" } },
+    });
+    render(<Login api={api} onToken={() => {}} navigate={navigate} />);
+    await screen.findByRole("button", { name: "Se connecter avec Corp" });
+    fireEvent.change(screen.getByLabelText("Identifiant"), { target: { value: "alice@example.com" } });
+    fireEvent.click(screen.getByText("Continuer"));
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith("https://idp.example/authorize?state=s"));
+    expect(calls).toEqual([
+      { path: "/auth/discover", body: { identifier: "alice@example.com", application: "user-portal" } },
+      { path: "/auth/oidc/start", body: { provider: "corp", application: "user-portal", loginHint: "alice@example.com" } },
+    ]);
+  });
+
+  it("asks for the password when the domain is no provider's (ADR-0180)", async () => {
+    const navigate = vi.fn();
+    const { api, calls } = fakeApi({ "GET /auth/oidc": { body: listing }, "POST /auth/discover": { body: { method: "password" } } });
+    render(<Login api={api} onToken={() => {}} navigate={navigate} />);
+    await screen.findByRole("button", { name: "Se connecter avec Corp" });
+    fireEvent.change(screen.getByLabelText("Identifiant"), { target: { value: "alice@elsewhere.example" } });
+    fireEvent.click(screen.getByText("Continuer"));
+    expect(await screen.findByLabelText("Mot de passe")).toBeTruthy();
+    expect(calls.map((c) => c.path)).toEqual(["/auth/discover"]);
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
   it("offers nothing when the server does not list applications, or refuses the listing", async () => {
     const cases: Record<string, Route>[] = [{ "GET /auth/oidc": { body: { enabled: true, providers: [{ id: "corp", label: "Corp" }] } } }, { "GET /auth/oidc": { status: 503 } }, {}];
     for (const routes of cases) {

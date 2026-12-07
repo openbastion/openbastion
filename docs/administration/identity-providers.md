@@ -87,6 +87,18 @@ Les variables ci-dessus déclarent **un** émetteur OIDC et **un** annuaire. Pou
 - **Le User Portal (ADR-0169)** : une entrée qui porte `portal_redirect_url` (facultatif) est offerte aussi dans le portail. Déclarez cette seconde URL chez le fournisseur. La tentative retient son application ; son code s'échange avec l'URL de retour de cette application, et la page de l'autre application ne la termine pas (`401`, la tentative est consommée). `GET /auth/oidc` donne, pour chaque fournisseur, `applications` : `["admin-ui"]`, ou `["admin-ui", "user-portal"]`. `POST /auth/oidc/start` prend `"application": "user-portal"` ; un fournisseur sans URL du portail répond `404`. Le journal `auth.login` d'une connexion fédérée nomme l'application.
 - **Second facteur** : le code d'enrôlement d'un compte d'annuaire du fichier se donne pour son annuaire, `openbastion-cli mfa enrollment-code -authn … -directory alice -directory-id corp-ad` ([`second-factor.md`](second-factor.md)).
 
+## Orienter un identifiant par son domaine (ADR-0180)
+
+Un fournisseur OIDC peut déclarer des domaines : la page de connexion (Admin UI et portail) envoie alors l'identifiant saisi chez lui, sans bouton à choisir. Avec le fichier, `"domains": ["example.com", "example.org"]` sur l'entrée `oidc` ; avec les variables, `OIDC_DOMAINS=example.com,example.org`.
+
+- **La correspondance est exacte** : le domaine de `alice@Example.COM` (après le dernier `@`, mis en minuscules ASCII) doit être un domaine déclaré. `sub.example.com` n'est pas `example.com` : déclarez chaque domaine. Un domaine internationalisé se déclare et se tape en Punycode (`xn--…`).
+- **Refus de démarrer** : un domaine en majuscules, avec un joker (`*.`), d'une seule étiquette ou avec un point final ; plus de 32 domaines pour un fournisseur ; un domaine déclaré deux fois, par un ou deux fournisseurs ; `OIDC_DOMAINS` sans OIDC.
+- **Le portail** : un fournisseur sans `portal_redirect_url` n'est pas proposé au portail ; l'identifiant y va au mot de passe.
+- **Une indication, pas une obligation.** Le fournisseur reçoit l'identifiant en `login_hint` pour préremplir sa page ; le compte connecté reste celui que le fournisseur garantit (son émetteur et son `sub`), jamais le nom tapé. Un compte local ou d'annuaire qui porte ce nom se connecte toujours par mot de passe par l'API ; la page, elle, part chez le fournisseur dès que le domaine est déclaré. Si l'orientation échoue (service indisponible), la page demande le mot de passe.
+- **Aucune énumération** : la réponse ne dépend que de l'identifiant et de la configuration ; elle est la même qu'un compte existe ou non. Elle dit en revanche quels domaines ont un fournisseur ; pour le taire, ne déclarez aucun domaine.
+- **Erreur à éviter** : un domaine de messagerie public (`gmail.com`) enverrait tous ses utilisateurs chez ce fournisseur. Le démarrage ne peut pas le reconnaître.
+- Rien n'est écrit : ni à l'audit, ni dans le journal (l'identifiant saisi peut être un mot de passe tapé dans le mauvais champ).
+
 ## Chaque fournisseur OIDC garde son émetteur (ADR-0078)
 
 Un `sub` n'est unique que chez son émetteur. Le service retient donc, au premier démarrage, l'émetteur de chaque fournisseur OIDC : celui de chaque `id` du fichier, et celui des variables `OIDC_*` (le fournisseur `''`). Le journal le dit (« bound to the issuer … »).

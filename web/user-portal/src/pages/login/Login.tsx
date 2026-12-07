@@ -73,6 +73,18 @@ export function Login({
     }
   }
 
+  // ADR-0180: the server says whether the identifier's domain is a provider's offered to the
+  // portal. On "oidc", that provider is started for the portal with the identifier as its
+  // login_hint; anything else, the password.
+  async function discover(identifier: string): Promise<boolean> {
+    const d = await api.request<{ method: string; provider?: string }>("POST", "/auth/discover", { identifier, application: "user-portal" });
+    if (d.method !== "oidc" || typeof d.provider !== "string") return false;
+    const body = d.provider ? { provider: d.provider, application: "user-portal", loginHint: identifier } : { application: "user-portal", loginHint: identifier };
+    const r = await api.request<{ authorizationUrl: string }>("POST", "/auth/oidc/start", body);
+    navigate(r.authorizationUrl);
+    return true;
+  }
+
   const before =
     providers.length > 0 ? (
       <div className="grid gap-2">
@@ -97,6 +109,7 @@ export function Login({
         text={text.auth}
         signIn={signIn}
         before={before}
+        discover={providers.length > 0 ? discover : undefined}
         sources={
           directories.length > 0
             ? {

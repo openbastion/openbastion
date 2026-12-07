@@ -41,7 +41,8 @@ func KnownApplication(application string) bool {
 // same at the authorization and at the exchange (RFC 6749 § 4.1.3): the adapter knows them, the
 // request never names one.
 type OIDCProvider interface {
-	AuthorizeURL(state, nonce, verifier, application string) string
+	// loginHint, when not empty, is passed as login_hint (OIDC Core §3.1.2.1, ADR-0180 §4).
+	AuthorizeURL(state, nonce, verifier, application, loginHint string) string
 	Exchange(ctx context.Context, code, verifier, application string) (idToken string, err error)
 	VerifyIDToken(ctx context.Context, idToken, nonce string) (OIDCIdentity, error)
 	// Applications are those it has a return URL for: the Admin UI always, the portal if declared.
@@ -82,6 +83,9 @@ type OIDCEntry struct {
 	Provider            OIDCProvider
 	Roles               RoleMap
 	AdoptLegacyAccounts bool
+	// Domains are those whose identifiers Discover orients here (ADR-0180), checked by
+	// ValidateOIDCDomains.
+	Domains []string
 }
 
 type oidcEntry struct {
@@ -89,6 +93,7 @@ type oidcEntry struct {
 	provider OIDCProvider
 	roles    RoleMap
 	accounts string // the identity_provider of its accounts
+	domains  []string
 }
 
 // accountsKey is the identity_provider under which an entry's accounts are kept: "" for the
@@ -174,7 +179,7 @@ func (s *AuthenticationService) WithOIDCProviders(entries []OIDCEntry, attempts 
 	s.oidcProviders = nil
 	for _, e := range entries {
 		s.oidcProviders = append(s.oidcProviders, oidcEntry{info: ProviderInfo{ID: e.ID, Label: e.Label, Applications: e.Provider.Applications()}, provider: e.Provider,
-			roles: e.Roles, accounts: accountsKey(e.ID, e.AdoptLegacyAccounts || e.ID == "")})
+			roles: e.Roles, accounts: accountsKey(e.ID, e.AdoptLegacyAccounts || e.ID == ""), domains: e.Domains})
 	}
 	s.attempts = attempts
 	return s
@@ -239,6 +244,17 @@ func (e *oidcEntry) offers(application string) bool {
 // §7) — and the application, whose return URL the exchange repeats (ADR-0169). A provider with
 // no return URL for it: ErrNotOffered, and nothing is kept.
 func (s *AuthenticationService) StartOIDCFor(ctx context.Context, provider, application string) (string, error) {
+	return s.StartOIDCHinted(ctx, provider, application, "")
+}
+
+// StartOIDCHinted is StartOIDCFor with the identifier the user typed passed to the provider as
+// login_hint (ADR-0180 §4): a hint for its own login page, nothing more — the account is still the
+// one of the issuer and sub the provider vouches for. A hint over 256 bytes or with a control
+// character: ErrBadLoginHint, and nothing is kept.
+func (s *AuthenticationService) StartOIDCHinted(ctx context.Context, provider, application, loginHint string) (string, error) {
+	if !validLoginHint(loginHint) {
+		return "", ErrBadLoginHint
+	}
 	if !KnownApplication(application) {
 		return "", ErrUnknownApplication
 	}
@@ -259,7 +275,7 @@ func (s *AuthenticationService) StartOIDCFor(ctx context.Context, provider, appl
 	if err := s.attempts.SaveAttempt(ctx, a); err != nil {
 		return "", err
 	}
-	return p.provider.AuthorizeURL(a.State, a.Nonce, a.Verifier, application), nil
+	return p.provider.AuthorizeURL(a.State, a.Nonce, a.Verifier, application, loginHint), nil
 }
 
 // FinishOIDC ends a federated login that returned to the Admin UI: FinishOIDCFor with its

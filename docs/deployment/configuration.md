@@ -104,6 +104,10 @@ Une entrée `oidc` de `IDENTITY_PROVIDERS_FILE` de profil `entra` (`"profile": "
 
 L'Authentication Service retient l'émetteur de chaque fournisseur OIDC (table `identity_provider_bindings`), et refuse de démarrer si un fournisseur est configuré avec un autre. `OIDC_PREVIOUS_ISSUER` (avec les variables `OIDC_*`) et le champ `previous_issuer` d'une entrée de `IDENTITY_PROVIDERS_FILE` déclarent un changement : l'ancien émetteur, exactement. Le changement est écrit à l'audit avant d'être retenu, et demande donc que l'Audit Service réponde à ce démarrage. `OIDC_PREVIOUS_ISSUER` sans OIDC, ou avec `IDENTITY_PROVIDERS_FILE` : refus de démarrer. Voir [`identity-providers.md`](../administration/identity-providers.md#chaque-fournisseur-oidc-garde-son-émetteur-adr-0078).
 
+## Les domaines d'un fournisseur OIDC (ADR-0180)
+
+`OIDC_DOMAINS` (avec les variables `OIDC_*`, liste séparée par des virgules) et le champ `domains` d'une entrée `oidc` de `IDENTITY_PROVIDERS_FILE` déclarent les domaines dont l'identifiant est orienté vers ce fournisseur : la page de connexion envoie `alice@example.com` chez le fournisseur de `example.com`. Chaque domaine en minuscules ASCII (Punycode pour un nom internationalisé), au moins deux étiquettes, sans joker ni point final ; 32 au plus par fournisseur ; un domaine déclaré deux fois, une syntaxe invalide, `OIDC_DOMAINS` sans OIDC ou avec `IDENTITY_PROVIDERS_FILE` : refus de démarrer. Sans domaine déclaré, rien ne change. Voir [`identity-providers.md`](../administration/identity-providers.md#orienter-un-identifiant-par-son-domaine-adr-0180).
+
 ## Recherche dans les enregistrements (ADR-0080)
 
 `SEARCH_AUDIT_KEY_FILE` (Command Recorder, facultatif) : un fichier `0600` qui contient 32 octets en hexadécimal (`openssl rand -hex 32`). Il active `GET /recordings/search` et sert à l'empreinte du texte cherché écrite à l'audit. Absent : la recherche répond `404`. Un fichier lisible par d'autres, ou qui ne contient pas 32 octets en hexadécimal : refus de démarrer. Voir [`audit-and-compliance.md`](../administration/audit-and-compliance.md#chercher-dans-les-commandes-enregistrées-adr-0080).

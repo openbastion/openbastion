@@ -33,6 +33,11 @@ export type AuthFlowProps = {
   // (ADR-0014, ADR-0016). The page waits as long and says so (text.login.retryIn); it keeps no
   // count of its own: the server's budget is the only lock, and a reload does not lift it.
   retryAfterOf?: (error: unknown) => number | undefined;
+  // Detection of the provider by domain (ADR-0180), the application's: it asks POST /auth/discover
+  // and, on "oidc", starts that provider with the identifier as loginHint and resolves true — the
+  // browser leaves. false, or a rejection, and the password step follows: the orientation is an
+  // indication, never a lock (ADR-0180 §5).
+  discover?: (identifier: string) => Promise<boolean>;
 };
 
 export type LoginSources = {
@@ -54,9 +59,10 @@ type Stage = { at: "identify" } | { at: "password" } | { at: "second-factor"; ch
 // AuthFlow: the whole sign-in of an application, in one card — the identifier, then the password,
 // then the second factor the server asks for (ADR-0165) — under the card's header, which names the
 // application (ADR-0168). The page adds no step the server does not know: the identifier is not
-// checked alone, the package remembers nothing, and the password leaves the page with the
-// request, whatever its answer.
-export function AuthFlow({ portal, text, signIn, challengeOf, post, renderError, onToken, credentials, before, sources, remember, retryAfterOf }: AuthFlowProps) {
+// checked alone — only its domain, by the server, when the application asks (ADR-0180) — the
+// package remembers nothing, and the password leaves the page with the request, whatever its
+// answer.
+export function AuthFlow({ portal, text, signIn, challengeOf, post, renderError, onToken, credentials, before, sources, remember, retryAfterOf, discover }: AuthFlowProps) {
   const ids = useId();
   const [stage, setStage] = useState<Stage>({ at: "identify" });
   const [identifier, setIdentifier] = useState(remember?.initialIdentifier ?? "");
@@ -79,12 +85,24 @@ export function AuthFlow({ portal, text, signIn, challengeOf, post, renderError,
     return () => clearTimeout(timer);
   }, [waiting]);
 
-  function identify(e: FormEvent) {
+  async function identify(e: FormEvent) {
     e.preventDefault();
     // Any identifier the server may know: a local name, a directory's, an address. The page does
     // not check it alone (no step the server does not know).
-    if (identifier.trim() === "") return;
+    if (identifier.trim() === "" || busy) return;
     setError(undefined);
+    if (discover) {
+      setBusy(true);
+      let handedOff = false;
+      try {
+        handedOff = await discover(identifier.trim());
+      } catch {
+        // A discovery that fails leaves the password: nothing is imposed (ADR-0180 §5).
+      }
+      // Handed off, the page stays busy while the browser goes to the provider.
+      if (handedOff) return;
+      setBusy(false);
+    }
     setStage({ at: "password" });
   }
 
@@ -191,7 +209,7 @@ export function AuthFlow({ portal, text, signIn, challengeOf, post, renderError,
                         {remember.label}
                       </Label>
                     ) : null}
-                    <Button type="submit" variant="primary" className={submitClass} disabled={identifier.trim() === "" || waiting > 0}>
+                    <Button type="submit" variant="primary" className={submitClass} disabled={identifier.trim() === "" || waiting > 0 || busy}>
                       {t.continue}
                     </Button>
                   </Form>

@@ -768,3 +768,14 @@ Transport HTTP/JSON sous mTLS, sans message Protobuf. Deux routes, appelables pa
 - **`PATCH /auth/v1/internal/users/{user_id}/devices/{device_id}`** `{"name": "…"}` (seul champ, 4 Kio au plus) : `204` ; `400` nom hors bornes (après NFC et retrait des espaces des deux bouts : 1 à 64 caractères, ni `Cc`, ni `Cf`, ni `Zl`, ni `Zp`) ; `404` clé inconnue, d'un autre compte, ou compte inconnu ou désactivé ; `503` audit indisponible (`auth.device_renamed` est écrit avant le renommage) ou base indisponible.
 
 La Gateway relit la réponse du `GET` strictement (champs inconnus refusés, `user_id` égal au `sub`, `kind` connu, identifiant de la bonne forme et unique, nom de 64 caractères au plus, 32 entrées au plus) ; tout écart donne `503`. Elle sert `GET /auth/me/devices` et `PATCH /auth/me/devices/{deviceId}` (`openapi.yaml`).
+
+## 22. API Gateway → Authentication Service — orientation d'un identifiant par son domaine (ADR-0180)
+
+Transport HTTP/JSON sous mTLS, sans message Protobuf. **`POST /auth/v1/discover`**, appelable par le seul certificat `api-gateway`.
+
+- Requête : `{"identifier": "…", "application": "admin-ui" | "user-portal"}` (`application` facultatif, `admin-ui` par défaut ; 4 Kio au plus). La Gateway reconstruit ce corps avec ces deux champs seulement.
+- Réponse `200`, `Cache-Control: no-store` : `{"method": "oidc", "provider": "<id>"}` (le champ `provider` est présent, même `""` pour le fournisseur des variables `OIDC_*`) ou `{"method": "password"}` (sans `provider`).
+- `400` : identifiant de plus de 256 octets, application inconnue, corps illisible.
+- Aucune base n'est lue (la méthode ne prend pas de contexte), rien n'est écrit au journal ni à l'audit.
+
+La Gateway relit la réponse strictement (champs inconnus refusés ; `password` sans fournisseur ; `oidc` avec un fournisseur de 0 à 32 caractères `[a-z0-9-]`) ; tout écart donne `503`. Elle sert `POST /auth/discover` (`openapi.yaml`). `POST /auth/v1/oidc/start` prend en plus `loginHint` (256 octets au plus, sans caractère de contrôle ; `400` sinon), transmis au fournisseur comme `login_hint`.

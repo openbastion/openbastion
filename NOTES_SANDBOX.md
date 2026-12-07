@@ -6373,3 +6373,24 @@ Validation de l'incrément 65 :
   - `TestBreakGlass_AnEmergencyAccessWithoutARecorder…` a manqué un événement une fois, puis est passé seul ;
   - l'échec OIDC « refuse de démarrer » est l'artefact WSL connu.
 - **Suite** : ADR-0180 (détection SSO par domaine).
+
+## 7 décembre 2026 — ADR-0180 mis en œuvre : un domaine déclaré oriente l'identifiant vers son fournisseur OIDC
+
+- **Livré** :
+  - domaines par fournisseur : `OIDC_DOMAINS` (variables) et `"domains"` (entrée `oidc` de `IDENTITY_PROVIDERS_FILE`) ; minuscules ASCII, Punycode, deux étiquettes au moins, sans joker, 32 au plus par fournisseur, aucun en double ; sinon refus de démarrer ;
+  - `POST /auth/discover` par la Gateway (budget de requêtes par adresse, corps reconstruit, réponse relue strictement) vers `POST /auth/v1/discover` (certificat `api-gateway` seul) : `{"method":"oidc","provider":"<id>"}` ou `{"method":"password"}`, sans lecture de base, sans journal ni audit ;
+  - `loginHint` sur `/auth/oidc/start`, transmis comme `login_hint` (256 octets au plus, sans caractère de contrôle) ;
+  - `AuthFlow` prend `discover` ; l'Admin UI et le portail l'appellent quand ils listent un fournisseur.
+- **Choix renversables** :
+  - la requête prend `application` : un fournisseur sans URL de retour pour le portail n'y est pas proposé ;
+  - l'OIDC n'est pas imposé au domaine (point 5 de l'ADR, décision laissée au propriétaire) ; mais la page part chez le fournisseur dès la réponse `oidc` : un compte local nommé comme une adresse d'un domaine déclaré ne se connecte plus par mot de passe **depuis la page** (l'API l'accepte toujours) ;
+  - une orientation qui échoue (`503`, réseau) mène au mot de passe ;
+  - la page ne demande rien sans fournisseur listé.
+- **Preuves** :
+  - Authentication : application (correspondance exacte, pas de sous-domaine, signe kelvin, application, bornes), interfaces HTTP, fichier des fournisseurs ;
+  - Gateway : corps reconstruit, `400` avant le service, réponse hors contrat `503`, budget de requêtes et non de connexion, `loginHint` borné ;
+  - Vitest : Admin UI 424, portail 218 ;
+  - `test/integration` `TestSSODiscovery` sur processus réels : refus de démarrer, orientation identique avec ou sans compte, connexion par mot de passe toujours ouverte, `login_hint` dans l'URL du fournisseur, l'identifiant tapé absent des deux journaux.
+
+  Dix-huit contre-épreuves (seize Go, deux `AuthFlow`), chacune attrapée. Une première version du cas « signe kelvin » ne testait rien : corrigée, puis éprouvée par la mutation `strings.ToLower`.
+- **Suite** : ADR-0177 (codes de récupération).
