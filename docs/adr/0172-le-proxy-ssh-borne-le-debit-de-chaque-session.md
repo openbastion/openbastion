@@ -56,6 +56,25 @@
 - **Une limite par compte dès maintenant** : différé. Elle demande un champ au Vault, une route d'administration, l'Admin UI et un passage par le contrat de `fetch-credential`. Rien n'indique encore qu'une installation en a besoin.
 - **Un quota d'octets qui coupe la session** : écarté pour ce problème. Couper n'est pas ralentir ; un quota répond à une autre question (l'exfiltration), qui mérite sa propre analyse.
 
+**Mise en œuvre — incréments 2 et 3, 7 décembre 2026**
+
+- `sshcodec/ratelimit.go` :
+  - `ParseSessionRate` lit `SSH_SESSION_MAX_BYTES_PER_SECOND` (bornes 64 Kio/s à 10 Gio/s ; toute autre valeur arrête le proxy) ;
+  - un seau à jetons par sens, d'une capacité d'une seconde. Une écriture est découpée en morceaux d'au plus cette capacité ; une lecture prend ses jetons après coup ;
+  - l'attente s'arrête sur l'annulation du contexte de la session ;
+  - `limitClient` garde les méthodes du canal SSH (statut de sortie, erreur standard), dont le codec a besoin.
+- `codec.go` : la limite, quand elle est posée, est enregistrée (`session rate limit: <n> bytes/s each way`) avant tout relais, pour tous les modes. Si elle n'est pas acquittée, rien ne démarre. Le proxy dit au démarrage la limite qu'il applique.
+- **Preuves** :
+  - unitaires : bornes de la configuration, seau sur une horloge factice (une seconde d'avance, puis le débit ; une capacité qui ne dépasse pas une seconde), coupure qui interrompt l'attente en moins de 100 ms, débit tenu dans les deux sens en temps réel ;
+  - au niveau du codec : la limite d'abord dans l'enregistrement, puis le transfert. Une limite non acquittée ne démarre rien. Sans limite, rien n'est écrit ;
+  - mutations : 8 sur 9 tuées. Le survivant ajoute une valeur, `"x"`, aux valeurs « sans limite » ; il est dégénéré, puisque le test vérifie des valeurs refusées et que `"x"` n'en fait pas partie ;
+  - sur OpenSSH réel (`TestRsyncInterop_TheProxyBoundsEachSessionsRate`, Debian, limite de 2 Mio/s) :
+    - 16 Mio envoyés en 7,29 s et récupérés en 7,27 s, pour un minimum de 7 s, SHA-256 juste ;
+    - une révocation sous limite coupe en 6 à 7 ms ;
+    - un shell interactif répond en 166 ms ;
+  - contre-épreuve : sans le branchement du limiteur, 16 Mio passent en 1,07 s et 0,31 s, et le test échoue.
+- **Constaté en chemin, hors de cette décision** : en mode shell, le proxy ne transmet pas au client le statut de sortie de la cible. `ssh` finit en 255, avec ou sans limite. C'est noté au backlog.
+
 **Mise en œuvre prévue**
 
 1. Incrément 1 : cet ADR.

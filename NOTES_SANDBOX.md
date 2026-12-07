@@ -6266,6 +6266,17 @@ Validation de l'incrément 65 :
 - **Coût en CI** : environ 110 s de plus et 6 Gio de disque, dans le workflow d'intégration. `RSYNC_LARGE_BYTES` règle la taille.
 - **Reste** pour ADR-0082 : une limite de débit propre au proxy, qui serait une décision nouvelle.
 
+## 7 décembre 2026 — débit d'une session SSH borné par le proxy (ADR-0172, accepté)
+
+- **Fait** : `SSH_SESSION_MAX_BYTES_PER_SECOND`. Un seau à jetons par sens, pour tous les modes, enregistré avant tout relais. Une valeur invalide arrête le proxy. Absente, rien ne change.
+- **Vérifié** sur OpenSSH réel, à 2 Mio/s :
+  - 16 Mio en 7,29 s et 7,27 s (minimum 7 s) ;
+  - une révocation coupe en 6 à 7 ms ;
+  - un shell répond en 166 ms.
+  - Unitaires et mutations : 8 sur 9, le survivant dégénéré.
+  - Contre-épreuve : sans le limiteur, 1,07 s et 0,31 s, le test échoue.
+- **Constaté** : en mode shell, le proxy ne transmet pas le statut de sortie de la cible (`ssh` finit en 255, avec ou sans limite). Défaut à part, noté au backlog.
+
 ## 7 décembre 2026 — le clone Windows dit où il s'arrête, et son attente est bornée (ADR-0173)
 
 - **Constat** (#414, exécution 47701428927) : le clone 2019 a présenté le certificat épinglé dès 21:36, puis n'a jamais écrit `rdp-ready.txt`. Le pouls de la machine bougeait toujours, si bien que l'attente ne s'arrêtait pas d'elle-même : le job a tourné 67 min avant d'être annulé. Le journal de `run-setup.ps1` restait dans `C:\OEM` : personne ne pouvait le lire.

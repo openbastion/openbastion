@@ -30,6 +30,8 @@ type SSHServer struct {
 	Pending     *infrastructure.PendingSessions
 	Listener    *proxycore.Listener // owns credential fetch + purge + audit (docs/architecture/components.md)
 	DialTimeout time.Duration
+	// MaxBytesPerSecond bounds each session's bytes, each way (ADR-0172); 0 is no limit.
+	MaxBytesPerSecond int64
 
 	// SecretTyperReady registers the active SSH target input stream for the
 	// authenticated session-control path (ADR-0097). It is deliberately a
@@ -165,6 +167,8 @@ func (s *SSHServer) handleConnection(ctx context.Context, conn net.Conn) {
 		// sudo password typed next is recorded as redacted, not in the clear.
 		OutputObserver: recordingTap.Output(),
 		DialTimeout:    s.DialTimeout,
+		// The session's throughput, each way (ADR-0172).
+		MaxBytesPerSecond: s.MaxBytesPerSecond,
 		// The address the session names: it must be the Vault's for this secret (ADR-0039).
 		TargetHost: resolved.TargetHost,
 		// SFTP and SCP: each transfer recorded before it is relayed (ADR-0038).
