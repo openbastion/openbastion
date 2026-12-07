@@ -106,6 +106,9 @@ make scan-images TRIVY=<binaire>  # images (runtime + postgres:16) : Trivy, HIGH
 make version version-check        # la version estampillée (VERSION+commit) ; VERSION est SemVer, et TAG=vX.Y.Z est sa release (ADR-0063)
 make pki                          # autorité et identités de développement dans .pki/ (jamais commité, jamais archivé)
 make run-<service>                # lance un service en local (mTLS par défaut ; INTERNAL_TLS=disabled en dev)
+make help                         # toutes les cibles, chacune avec sa description (make seul) ; make help-check refuse une cible sans description
+make agent-tooling-test           # bancs du hook de périmètre et des worktrees sbx, aide exhaustive, versions des kits (ADR-0182)
+make up-backend BRANCH=feat/x     # un agent dans sa microVM sbx et son worktree (up-frontend : une autre BRANCH) ; docs/development/sbx-sandboxes.md
 ```
 
 ## Où trouver la vérité

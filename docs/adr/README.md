@@ -26,7 +26,7 @@ Les ADR sont regroupés par domaine. Dans chaque domaine, ils sont rangés dans 
 | 12 | [Lectures auditées](#12-lectures-auditées) | 5 |
 | 13 | [Enregistrement et relecture](#13-enregistrement-et-relecture) | 5 |
 | 14 | [Interfaces et notifications](#14-interfaces-et-notifications) | 9 |
-| 15 | [Déploiement, CI et chaîne d'approvisionnement](#15-déploiement-ci-et-chaîne-dapprovisionnement) | 8 |
+| 15 | [Déploiement, CI et chaîne d'approvisionnement](#15-déploiement-ci-et-chaîne-dapprovisionnement) | 12 |
 | 16 | [Agents distribués](#16-agents-distribués) | 9 |
 | 17 | [Posture de sécurité](#17-posture-de-sécurité) | 3 |
 | 18 | [Alignement UI, contrats et roadmap](#18-alignement-ui-contrats-et-roadmap) | 10 |
@@ -288,6 +288,7 @@ Installer, vérifier à chaque commit, épingler, analyser et mettre à jour les
 | 9 | [ADR-0171](0171-la-ci-windows-garde-le-media-d-installation-epingle-par-son-empreinte.md) | La CI Windows garde le média d'installation entre deux exécutions, épinglé par son empreinte | Accepté |
 | 10 | [ADR-0173](0173-la-ci-windows-pourrait-cloner-une-image-preinstallee-versionnee.md) | La CI Windows démarre d'une image préinstallée, versionnée et maîtrisée, clonée pour chaque job | Accepté |
 | 11 | [ADR-0174](0174-la-ci-ne-tourne-pas-pour-un-changement-de-documentation-seule.md) | La CI ne rejoue pas la vérification pour un changement de documentation seule | Accepté |
+| 12 | [ADR-0182](0182-les-agents-travaillent-chacun-dans-un-worktree-et-une-microvm-sbx.md) | Les agents travaillent chacun dans un worktree et une microVM sbx, sous un hook de périmètre qui refuse en cas de doute | Accepté |
 
 ### 16. Agents distribués
 
@@ -536,3 +537,4 @@ Dans l'ordre des numéros, c'est-à-dire l'ordre où les décisions ont été pr
 | [ADR-0179](0179-une-connexion-s-approuve-depuis-une-session-ouverte-en-recopiant-un-nombre.md) | Une connexion s'approuve depuis une session déjà ouverte du même compte, en recopiant le nombre affiché ; la notification reste dans l'application | Accepté | Identité et authentification |
 | [ADR-0180](0180-un-domaine-declare-oriente-l-identifiant-vers-son-fournisseur-oidc.md) | Un domaine déclaré oriente l'identifiant vers son fournisseur OIDC ; la réponse ne dépend que de la configuration | Accepté | Identité et authentification |
 | [ADR-0181](0181-le-serveur-verrouille-un-identifiant-apres-trop-d-echecs-le-client-affiche-la-duree.md) | Le serveur verrouille un identifiant après trop d'échecs ; le client n'en affiche que la durée | Accepté | Identité et authentification |
+| [ADR-0182](0182-les-agents-travaillent-chacun-dans-un-worktree-et-une-microvm-sbx.md) | Les agents travaillent chacun dans un worktree et une microVM sbx, sous un hook de périmètre qui refuse en cas de doute | Accepté | Déploiement, CI et chaîne d'approvisionnement |

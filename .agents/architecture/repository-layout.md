@@ -4,7 +4,7 @@ Où se trouve quoi. Quand ce fichier et le dépôt divergent, le dépôt fait fo
 
 ```
 go.work                          workspace Go : un module par composant (ADR-0002)
-Makefile                         build, vet, test, test-integration, test-postgres, test-compose, pki, run-*
+Makefile                         build, vet, test, test-integration, test-postgres, test-compose, pki, run-* ; `make help` les liste toutes (ADR-0182)
 NOTES_SANDBOX.md                 journal des écarts, découvertes, limites, état des tests — à tenir à jour
 README.md
 AGENTS.md                        point d'entrée des agents IA
@@ -45,6 +45,9 @@ docs/                            plan et table « ancien nom → nouveau fichier
   security/                      modèle de menace, une page par domaine, known-limitations.md (les limites du MVP)
   development/ deployment/ administration/ user-guide/   un sujet par fichier ; operations/ et compliance/ : index seulement
 deploy/                          base44 (prévisualisation), docker-compose (ADR-0033)
+kits/                            kits sbx des agents : openbastion-backend/, openbastion-frontend/ (mixins v3, descripteur et recette) — ADR-0182
+tools/sbx/                       worktree et microVM sbx par agent (sbx-env.sh, sbx.mk inclus par le Makefile), contrôle des versions des kits — ADR-0182
+.claude/                         settings.json et hooks/check-scope.sh : le hook de périmètre des agents (CLAUDE_ALLOWED_PATHS) ; le reste est ignoré — ADR-0182
 ```
 
 Une page de la documentation n'existe que si son contenu est réel ; ce qui est prévu est listé dans le `README.md` de la section, avec le point de la feuille de route qui le couvre.

@@ -6419,3 +6419,32 @@ Validation de l'incrément 65 :
   Vingt-six contre-épreuves : quatre ont d'abord survécu (empreinte non liée au compte, défi d'un autre compte compté, `O` lu comme `0`, rôle devenu strict pendant la preuve), attrapées après ajout de tests ; une est équivalente (sans le contrôle du code TOTP, le pas 0 d'un code faux est toujours refusé par le compare-échange).
 - **Instabilités vues en local, sans lien avec le lot** : sous une charge de 15 sur 6 cœurs, la suite Vitest de l'Admin UI dépasse le délai de 5 s sur un test différent à chaque passage (routage, sessions, écran) ; chacun passe seul.
 - **Suite** : ADR-0176 (passkey sans mot de passe).
+
+## 7 décembre 2026 — ADR-0182 mis en œuvre : un worktree et une microVM sbx par agent, `make help` exhaustif
+
+- **Livré** (étapes 7 à 9 de la procédure sbx du propriétaire, corrigées) :
+  - kits sbx `kits/openbastion-backend/` et `kits/openbastion-frontend/`, au format v3 réel (la procédure en avait un autre, refusé par `sbx`) ; Go, buf et les greffons protoc, ou Node, aux versions de la CI ; liste réseau fermée ; périmètre d'écriture dans `CLAUDE_ALLOWED_PATHS` ;
+  - `.claude/hooks/check-scope.sh` et `.claude/settings.json`, désormais suivis par git ; le hook ne fait rien sans `CLAUDE_ALLOWED_PATHS` ;
+  - `tools/sbx/sbx-env.sh` et `tools/sbx/sbx.mk` : `make up-backend|up-frontend BRANCH=…`, `clean-*`, `ssh-*`, `sbx-list`, `sbx-status`, `sbx-logs`, `sbx-names`, `sbx-check-tools` ;
+  - `make help` (et `make` seul) liste les 53 cibles ; `make help-check` refuse une cible sans description ou hors `.PHONY` ; `run-workflow-service` ajoutée à `.PHONY` ;
+  - `make agent-tooling-test` dans le job `Changes` de la CI.
+- **Défauts de la procédure corrigés** :
+  - le hook laissait passer : le motif `\t|\r` lisait les lettres t et r comme séparateurs, un heredoc le faisait sortir en 1 (Claude Code ne bloque que sur 2), `python3 -`, `bash -s`, `git clean -fd`, `git reset --hard` passaient ;
+  - trouvés en l'intégrant : `printf | grep -q` sous `pipefail` (SIGPIPE, shellcheck SC2337), une entrée vide laissée passer, et un lexer quadratique (54 s pour 40 Kio) qui ferait dépasser le délai du hook, donc laisser passer l'appel ;
+  - la charge de travail `claude` n'a ni Go ni Node ; `GOPROXY=direct` (Makefile) demande les domaines des modules dans la liste réseau ;
+  - une même `BRANCH` pour les deux rôles, `sbx ls -a` et `sbx ports` inexistants, `SHELL` global.
+- **Choix renversables** :
+  - une commande de plus de 16 Kio hors heredoc est refusée par le hook ;
+  - `make` seul affiche l'aide au lieu de la version ;
+  - les worktrees plutôt que `sbx run --clone` ;
+  - un script bash testé plutôt que des `define` de make ;
+  - le compte de la catégorie 15 de l'index des ADR, périmé (8 pour 11), corrigé à 12.
+- **Preuves** :
+  - banc du hook, 46 cas ; la version de la procédure en échoue 19 ;
+  - banc de `sbx-env.sh`, 28 cas, faux `sbx` et vrai dépôt git ;
+  - 16 contre-épreuves, chacune attrapée : 10 sur `sbx-env.sh`, 2 sur `help-check`, 2 sur les versions des kits, la borne de 16 Kio, l'entrée sans `tool_name` ;
+  - shellcheck propre (avertissements) ;
+  - essai réel dans sbx 0.55.0 : `make build` réussi dans la sandbox backend, Vitest de l'Admin UI dans la sandbox frontend (428 sur 430, les deux échecs étant des délais de 5 s sous une charge de 9 sur 6 cœurs).
+- **Non testé** : `make test` dans une sandbox ; `ssh-*` et VS Code Remote-SSH ; les cibles `up-*` contre le vrai `sbx` (les sandboxes d'essai ont été créées par `sbx run` directement, avec les mêmes arguments).
+- **À faire par le propriétaire** : son `main` local contient des versions non commitées de `.gitignore`, `Makefile`, `.claude/` et `kits/` ; elles entrent en conflit avec la version fusionnée et sont à abandonner avant `git pull`.
+- **Suite** : ADR-0176 (passkey sans mot de passe).

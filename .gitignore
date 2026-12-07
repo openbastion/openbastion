@@ -16,7 +16,14 @@ deploy/docker-compose/.env.recording
 # Autorité et identités de développement générées par `make pki` (clés privées !)
 /.pki/
 .idea/
-.claude/
+# Claude Code : seuls les réglages partagés et le hook de périmètre sont suivis (ADR-0182) ;
+# settings.local.json, les worktrees et le reste de .claude/ restent locaux.
+/.claude/*
+!/.claude/.gitignore
+!/.claude/settings.json
+!/.claude/hooks/
+# État local de Docker Sandboxes (sbx)
+.sbx/
 
 .NOTIFY_INTEROP_TEAMS_URL
 .NOTIFY_INTEROP_SLACK_URL

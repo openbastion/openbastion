@@ -12,8 +12,9 @@ Pour contribuer à OpenBastion : construire, tester, étendre. Le *pourquoi* des
 | [`versioning.md`](versioning.md) | Semantic Versioning : le fichier `VERSION`, ce qu'un binaire dit de lui, publier une version (ADR-0063) |
 | [`debugging.md`](debugging.md) | L'observabilité en développement |
 | [`contributing.md`](contributing.md) | Où faire quoi, ajouter un protocole, travailler avec `proto/`, le processus de contribution |
+| [`sbx-sandboxes.md`](sbx-sandboxes.md) | Plusieurs agents Claude Code en parallèle : un worktree et une microVM Docker Sandboxes par agent, kits, hook de périmètre (ADR-0182) |
 
-Les commandes réellement disponibles sont celles du `Makefile` (`make build vet`, `make test`, `make test-integration`, `make test-postgres`, `make test-compose`, `make ui-test ui-build`, `make pki`, `make run-<service>`). Certaines pages citent encore des cibles de la conception initiale qui n'existent pas dans le `Makefile` ; c'est une limite connue de cette documentation.
+Les commandes réellement disponibles sont celles du `Makefile`, que `make help` (ou `make` seul) liste toutes, chacune avec sa description (`make build vet`, `make test`, `make test-integration`, `make test-postgres`, `make test-compose`, `make ui-test ui-build`, `make pki`, `make run-<service>`). Certaines pages citent encore des cibles de la conception initiale qui n'existent pas dans le `Makefile` ; c'est une limite connue de cette documentation.
 
 La CI (ADR-0047, `.github/workflows/ci.yml`) rejoue ces commandes sur chaque `push` vers `main` et chaque pull request ; voir [`contributing.md`](contributing.md).
 
