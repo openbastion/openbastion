@@ -6,6 +6,7 @@ package interfaces_test
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 )
 
@@ -88,5 +89,40 @@ func TestEnrollment_TheKindOfKeyIsForwarded(t *testing.T) {
 	before := f.calls
 	if rec := devicesCall(gw, http.MethodPost, "/auth/mfa/enroll", "", `{"challenge":"c","kind":["passkey"]}`); rec.Code != http.StatusBadRequest || f.calls != before {
 		t.Fatalf("a kind not a string: %d", rec.Code)
+	}
+}
+
+// GET /auth/passkey: what the service says, read strictly and rebuilt; asked once per cache period.
+func TestPasskeyInfo_ReadStrictly_AndCached(t *testing.T) {
+	for _, on := range []string{"true", "false"} {
+		f := &devicesFixture{status: http.StatusOK, answer: `{"enabled":` + on + `}`}
+		gw := f.gateway(t)
+		for i := 0; i < 3; i++ {
+			rec := devicesCall(gw, http.MethodGet, "/auth/passkey", "", "")
+			if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"enabled":`+on+`}` {
+				t.Fatalf("%s: %d %s", on, rec.Code, rec.Body.String())
+			}
+		}
+		if f.calls != 1 || f.method != http.MethodGet || f.path != "/auth/v1/passkey" {
+			t.Fatalf("%s: %d calls, %s %s", on, f.calls, f.method, f.path)
+		}
+	}
+	for name, c := range map[string]struct {
+		status int
+		answer string
+	}{
+		"no flag":             {http.StatusOK, `{}`},
+		"not a boolean":       {http.StatusOK, `{"enabled":"yes"}`},
+		"a field of more":     {http.StatusOK, `{"enabled":true,"rpId":"x"}`},
+		"the service refuses": {http.StatusInternalServerError, `{"enabled":true}`},
+	} {
+		f := &devicesFixture{status: c.status, answer: c.answer}
+		if rec := devicesCall(f.gateway(t), http.MethodGet, "/auth/passkey", "", ""); rec.Code != http.StatusServiceUnavailable {
+			t.Fatalf("%s: %d %s", name, rec.Code, rec.Body.String())
+		}
+	}
+	f := &devicesFixture{status: http.StatusOK, answer: `{"enabled":true}`}
+	if rec := devicesCall(f.gateway(t), http.MethodPost, "/auth/passkey", "", `{}`); rec.Code != http.StatusMethodNotAllowed || f.calls != 0 {
+		t.Fatalf("POST: %d", rec.Code)
 	}
 }

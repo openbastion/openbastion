@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, type Mock } from "vitest";
-import { addBackupKey, type AuthPost, CeremonyError, Challenge, enrollKey, enrollTotp, readChallenge, signWithKey, submitCode, WebAuthnError } from "@openbastion/auth-ui";
+import { addBackupKey, type AuthPost, CeremonyError, Challenge, enrollKey, enrollTotp, readChallenge, signInWithPasskey, signWithKey, submitCode, WebAuthnError } from "@openbastion/auth-ui";
 
 // The ceremonies of @openbastion/auth-ui (ADR-0165), apart from any screen: what is read from a
 // refusal, what is sent, and what is refused before anything is sent. The package is consumed in
@@ -73,5 +73,35 @@ describe("the ceremonies send nothing the challenge does not accept", () => {
   it("an answer without a token or a secret is an error, not a login", async () => {
     await expect(submitCode(fakePost({}), required(["totp"]), "123456")).rejects.toThrow("no access token");
     await expect(enrollTotp(fakePost({ otpauthUri: "otpauth://x" }), enrolling(["totp"]), "code")).rejects.toThrow("no secret");
+  });
+});
+
+describe("the passkey login ceremony (ADR-0176)", () => {
+  it("starts without an identifier, requires user verification, and sends only the assertion and challenge", async () => {
+    const credential = {
+      id: "Cgs", rawId: new Uint8Array([10, 11]).buffer, type: "public-key",
+      response: { clientDataJSON: new Uint8Array([1]).buffer, authenticatorData: new Uint8Array([2]).buffer, signature: new Uint8Array([3]).buffer, userHandle: new Uint8Array([4]).buffer },
+      getClientExtensionResults: () => ({}),
+    } as unknown as Credential;
+    const credentials = { get: vi.fn().mockResolvedValue(credential), create: vi.fn() };
+    const options = { publicKey: { challenge: "AQID", rpId: "localhost", userVerification: "required" } };
+    const post = vi.fn(async (path: string, _body?: unknown) => path === "/auth/passkey/start" ? { challenge: "accountless-challenge", expiresIn: 300, webauthn: options } : { accessToken: "passkey-token" });
+
+    await expect(signInWithPasskey(post as AuthPost, credentials)).resolves.toMatchObject({ accessToken: "passkey-token" });
+    expect(post.mock.calls.map(([path]) => path)).toEqual(["/auth/passkey/start", "/auth/passkey/verify"]);
+    expect(post.mock.calls[0][1]).toEqual({});
+    expect(credentials.get).toHaveBeenCalledWith({ publicKey: expect.objectContaining({ rpId: "localhost", userVerification: "required", allowCredentials: undefined }) });
+    const request = credentials.get.mock.calls[0][0] as CredentialRequestOptions;
+    expect(request.publicKey?.challenge).toBeInstanceOf(ArrayBuffer);
+    expect(Array.from(new Uint8Array(request.publicKey!.challenge as ArrayBuffer))).toEqual([1, 2, 3]);
+    expect(post.mock.calls[1][1]).toMatchObject({ challenge: "accountless-challenge", credential: { id: "Cgs", type: "public-key" } });
+  });
+
+  it("does not verify when the start response has no WebAuthn options", async () => {
+    const credentials = { get: vi.fn(), create: vi.fn() };
+    const post = vi.fn(async () => ({ challenge: "c", expiresIn: 300 })) as AuthPost;
+    await expect(signInWithPasskey(post, credentials)).rejects.toEqual(new WebAuthnError("no-options"));
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(credentials.get).not.toHaveBeenCalled();
   });
 });

@@ -32,6 +32,21 @@ describe("Login", () => {
     expect(screen.getByRole("form", { name: "Connexion à OpenBastion" })).toBeTruthy();
   });
 
+  it("offers the shared passkey action only when the Gateway confirms it", async () => {
+    const { api, calls } = fakeApi({
+      "GET /auth/passkey": { body: { enabled: true } },
+      "POST /auth/passkey/start": { body: { challenge: "ch", expiresIn: 300, webauthn: { publicKey: { challenge: "AQID", rpId: "localhost", userVerification: "required" } } } },
+      "POST /auth/passkey/verify": { body: { accessToken: "passkey-admin" } },
+    });
+    const get = vi.fn().mockResolvedValue({ id: "Cgs", rawId: new Uint8Array([10, 11]).buffer, type: "public-key", response: { clientDataJSON: new Uint8Array([1]).buffer, authenticatorData: new Uint8Array([2]).buffer, signature: new Uint8Array([3]).buffer, userHandle: new Uint8Array([4]).buffer }, getClientExtensionResults: () => ({}) });
+    const onToken = vi.fn();
+    render(<Login api={api} onToken={onToken} navigate={vi.fn()} credentials={{ get, create: vi.fn() }} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Se connecter avec une passkey" }));
+    await waitFor(() => expect(onToken).toHaveBeenCalledWith("passkey-admin"));
+    expect(calls.filter((c) => c.method === "POST").map((c) => c.path)).toEqual(["/auth/passkey/start", "/auth/passkey/verify"]);
+    expect(calls.find((c) => c.path === "/auth/passkey/start")?.body).toEqual({});
+  });
+
   it("remembers only the email address after an explicit opt-in and successful sign-in", async () => {
     const key = "openbastion.login.remembered-username";
     window.localStorage.removeItem(key);
@@ -171,7 +186,7 @@ describe("Login", () => {
     await screen.findByRole("heading", { name: "Vérifiez votre identité" });
     fireEvent.click(screen.getByRole("button", { name: "Retour à la connexion" }));
     expect(screen.getByLabelText("Mot de passe")).toBeTruthy();
-    expect(calls.map((call) => call.path)).toEqual(["/auth/ldap", "/auth/oidc", "/auth/login"]);
+    expect(calls.map((call) => call.path)).toEqual(["/auth/ldap", "/auth/passkey", "/auth/oidc", "/auth/login"]);
   });
 
   it("enrolls with the administrator's code, shows the secret once, and confirms with a first code", async () => {

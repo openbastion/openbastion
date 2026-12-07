@@ -1,4 +1,4 @@
-import { Credentials, register, sign } from "./webauthn";
+import { Credentials, register, sign, WebAuthnError } from "./webauthn";
 
 // The second step of a login whose password was right, when the account's roles require a second
 // factor (ADR-0062, ADR-0065, ADR-0066), as the public API defines it (docs/api/rest/openapi.yaml,
@@ -50,7 +50,19 @@ export const authPaths = {
   addKey: "/auth/mfa/webauthn/keys/add",
   confirmKey: "/auth/mfa/webauthn/enroll/confirm",
   verifyRecovery: "/auth/mfa/recovery/verify",
+  passkeyStart: "/auth/passkey/start",
+  passkeyVerify: "/auth/passkey/verify",
 } as const;
+
+// The kind of key an enrollment asks for (ADR-0176): a security key is a second factor after the
+// password; a passkey, discoverable and unlocked by its holder's PIN or biometrics, signs in alone.
+export type KeyKind = "security-key" | "passkey";
+
+// kinded adds the kind to an enrollment's body only for a passkey: a security key is the server's
+// default, and its body stays the one before ADR-0176.
+function kinded(body: Record<string, unknown>, kind?: KeyKind): Record<string, unknown> {
+  return kind === "passkey" ? { ...body, kind } : body;
+}
 
 // A refusal the package raises itself, before anything is sent: the challenge does not accept this
 // factor, or the code is not six digits. The server would refuse too; asking it is pointless.
@@ -115,23 +127,23 @@ function named(body: Record<string, unknown>, keyName?: string): Record<string, 
 
 // addBackupKey (ADR-0066): the current key signs, with an administrator's enrollment code; the
 // server turns the challenge into the registration of one more key, which the browser creates.
-export async function addBackupKey(post: AuthPost, challenge: Challenge, enrollmentCode: string, credentials?: Credentials, keyName?: string): Promise<TokenPair> {
+export async function addBackupKey(post: AuthPost, challenge: Challenge, enrollmentCode: string, credentials?: Credentials, keyName?: string, kind?: KeyKind): Promise<TokenPair> {
   if (challenge.kind !== "required") throw new CeremonyError("factor-not-offered");
   offers(challenge, "webauthn");
   if (enrollmentCode.trim() === "") throw new CeremonyError("no-enrollment-code");
   const credential = await sign(challenge.webauthn, credentials);
-  const r = await post<{ webauthn?: unknown }>(authPaths.addKey, { challenge: challenge.challenge, credential, enrollmentCode });
+  const r = await post<{ webauthn?: unknown }>(authPaths.addKey, kinded({ challenge: challenge.challenge, credential, enrollmentCode }, kind));
   const created = await register(r.webauthn, credentials);
   return token(await post<TokenPair>(authPaths.confirmKey, named({ challenge: challenge.challenge, credential: created }, keyName)));
 }
 
 // enrollKey: an account with no factor yet registers its first security key, with the code an
 // administrator gave it (ADR-0065).
-export async function enrollKey(post: AuthPost, challenge: Challenge, enrollmentCode: string, credentials?: Credentials, keyName?: string): Promise<TokenPair> {
+export async function enrollKey(post: AuthPost, challenge: Challenge, enrollmentCode: string, credentials?: Credentials, keyName?: string, kind?: KeyKind): Promise<TokenPair> {
   if (challenge.kind !== "enrollment_required") throw new CeremonyError("factor-not-offered");
   offers(challenge, "webauthn");
   if (enrollmentCode.trim() === "") throw new CeremonyError("no-enrollment-code");
-  const r = await post<{ webauthn?: unknown }>(authPaths.enroll, { challenge: challenge.challenge, enrollmentCode, factor: "webauthn" });
+  const r = await post<{ webauthn?: unknown }>(authPaths.enroll, kinded({ challenge: challenge.challenge, enrollmentCode, factor: "webauthn" }, kind));
   const credential = await register(r.webauthn, credentials);
   return token(await post<TokenPair>(authPaths.confirmKey, named({ challenge: challenge.challenge, credential }, keyName)));
 }
@@ -144,4 +156,15 @@ export async function enrollTotp(post: AuthPost, challenge: Challenge, enrollmen
   const r = await post<{ secret?: unknown; otpauthUri?: unknown }>(authPaths.enroll, { challenge: challenge.challenge, enrollmentCode, factor: "totp" });
   if (typeof r?.secret !== "string" || r.secret === "") throw new Error("no secret in the answer");
   return { secret: r.secret, otpauthUri: typeof r.otpauthUri === "string" ? r.otpauthUri : "" };
+}
+
+// signInWithPasskey (ADR-0176): no identifier, no password. The server gives a challenge bound to
+// no account; the browser lets its holder pick a passkey and unlock it (PIN, biometrics); the
+// server checks everything — origin, signature, the user's verification, the account — and gives
+// the token. The page decides nothing.
+export async function signInWithPasskey(post: AuthPost, credentials?: Credentials): Promise<TokenPair> {
+  const start = await post<{ challenge?: unknown; webauthn?: unknown }>(authPaths.passkeyStart, {});
+  if (typeof start?.challenge !== "string" || start.challenge === "") throw new WebAuthnError("no-options");
+  const credential = await sign(start.webauthn, credentials);
+  return token(await post<TokenPair>(authPaths.passkeyVerify, { challenge: start.challenge, credential }));
 }

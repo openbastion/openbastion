@@ -47,7 +47,7 @@ describe("User Portal — UP-01", () => {
     // The login page's readings (directories, providers) carry no token.
     expect(calls.filter((c) => c.path === "/auth/ldap" || c.path === "/auth/oidc").every((c) => c.auth === undefined)).toBe(true);
     // The login carries no token; the one read that follows (the catalogue, UP-02) carries it.
-    expect(calls.filter((c) => c.path !== "/auth/ldap" && c.path !== "/auth/oidc")).toEqual([
+    expect(calls.filter((c) => c.path !== "/auth/ldap" && c.path !== "/auth/oidc" && c.path !== "/auth/passkey")).toEqual([
       { method: "POST", path: "/auth/login", body: { username: "alice", password: "pw-alice" }, auth: undefined },
       { method: "GET", path: "/me/accounts", body: undefined, auth: `Bearer ${token}` },
     ]);

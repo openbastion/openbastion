@@ -42,6 +42,7 @@ func CallerRules() []mtls.Rule {
 		{Method: http.MethodPost, Path: "/auth/v1/mfa/webauthn/enroll/confirm", Callers: []string{mtls.APIGateway}},
 		{Method: http.MethodPost, Path: "/auth/v1/mfa/webauthn/keys/add", Callers: []string{mtls.APIGateway}}, // ADR-0066
 		// A passkey signs in without a password (ADR-0176): the Gateway forwards both steps.
+		{Method: http.MethodGet, Path: "/auth/v1/passkey", Callers: []string{mtls.APIGateway}},
 		{Method: http.MethodPost, Path: "/auth/v1/passkey/start", Callers: []string{mtls.APIGateway}},
 		{Method: http.MethodPost, Path: "/auth/v1/passkey/verify", Callers: []string{mtls.APIGateway}},
 		{Method: http.MethodPost, Path: "/auth/v1/mfa/keys", Callers: []string{mtls.AdminCLI}},

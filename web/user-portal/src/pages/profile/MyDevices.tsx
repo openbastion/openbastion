@@ -1,5 +1,5 @@
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
-import { Alert, Button, Form, Input, Label, Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@openbastion/ui";
+import { Alert, Badge, Button, Form, Input, Label, Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@openbastion/ui";
 import { ApiError, type Api } from "../../shared/api";
 import { text } from "../../shared/text";
 import { type Device, loadDevices, maxDeviceName, renameDevice } from "./devices";
@@ -87,7 +87,11 @@ export function MyDevices({ api, onSignOut }: { api: Api; onSignOut: () => void 
                     <Button type="button" variant="ghost" disabled={busy} onClick={() => setEditing(null)}>{t.cancel}</Button>
                   </Form>
                 ) : (
-                  d.name || <span className="ob-muted">{text.profile.keyN(i + 1)}</span>
+                  <span className="inline-flex flex-wrap items-center gap-2">
+                    {d.name || <span className="ob-muted">{text.profile.keyN(i + 1)}</span>}
+                    <Badge tone="neutral">{d.kind === "passkey" ? t.passkey : t.securityKey}</Badge>
+                    {d.kind === "passkey" && d.backedUp ? <Badge tone="success">{t.synchronized}</Badge> : d.kind === "passkey" && d.backupEligible ? <Badge tone="neutral">{t.synchronizable}</Badge> : null}
+                  </span>
                 )}
               </TableCell>
               <TableCell><time dateTime={d.createdAt}>{when.format(new Date(d.createdAt))}</time></TableCell>

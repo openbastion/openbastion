@@ -25,10 +25,11 @@ export function mfaChallenge(err: unknown): Challenge | null {
 
 // Which sources the Gateway turns on. Unknown — an older Gateway, or any refusal — leaves the page
 // as it was before their listing: local login only, one federated button.
-export function useLoginSources(api: Api): { directories: Provider[]; oidc: Provider[] | null } {
+export function useLoginSources(api: Api): { directories: Provider[]; oidc: Provider[] | null; passkey: boolean } {
   const [directories, setDirectories] = useState<Provider[]>([]);
   // null: the Gateway did not list its providers — one button, as before ADR-0076.
   const [oidc, setOidc] = useState<Provider[] | null>(null);
+  const [passkey, setPasskey] = useState(false);
 
   useEffect(() => {
     let live = true;
@@ -40,6 +41,10 @@ export function useLoginSources(api: Api): { directories: Provider[]; oidc: Prov
         setDirectories(providers(r, "directories") ?? [{ id: "", label: "" }]);
       })
       .catch(() => {}); // unknown: local login only, as before
+    api
+      .request<{ enabled?: unknown }>("GET", "/auth/passkey")
+      .then((r) => { if (live && r?.enabled === true) setPasskey(true); })
+      .catch(() => {}); // unknown: never offer a feature the Gateway did not confirm
     api
       .request<{ enabled: boolean; providers?: Provider[] }>("GET", "/auth/oidc")
       .then((r) => {
@@ -53,5 +58,5 @@ export function useLoginSources(api: Api): { directories: Provider[]; oidc: Prov
     };
   }, [api]);
 
-  return { directories, oidc };
+  return { directories, oidc, passkey };
 }

@@ -45,6 +45,10 @@ export type LoginText = {
   assurance?: string;
   // The wait the server's login budget asks (429, Retry-After), "{time}" standing for m:ss.
   retryIn?: string;
+  // ADR-0176: the button that signs in with a passkey, shown when the application says the
+  // server offers it (AuthFlow's passkey).
+  passkey?: string;
+  passkeyHint?: string;
 };
 
 export type SecondFactorText = {
@@ -98,6 +102,13 @@ export type EnrollText = {
   // The new key's optional name (ADR-0175): the field shows only when the application gives both.
   keyName?: string;
   keyNameHint?: string;
+  // ADR-0176: the kind of the new key, asked when the application says the server offers the
+  // passkey login (EnrollWizard's passkey) and it gives these words.
+  kindLegend?: string;
+  kindSecurityKey?: string;
+  kindSecurityKeyHint?: string;
+  kindPasskey?: string;
+  kindPasskeyHint?: string;
   enrollKey: string;
   signThenAdd: string;
   receiveSecret: string;

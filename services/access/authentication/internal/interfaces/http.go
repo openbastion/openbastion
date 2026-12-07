@@ -56,6 +56,7 @@ func (s *HTTPServer) Routes() *http.ServeMux {
 	mux.HandleFunc("/auth/v1/mfa/webauthn/verify", s.handleWebAuthnVerify)
 	mux.HandleFunc("/auth/v1/mfa/webauthn/enroll/confirm", s.handleWebAuthnConfirm)
 	mux.HandleFunc("/auth/v1/mfa/webauthn/keys/add", s.handleWebAuthnAddKey)
+	mux.HandleFunc("/auth/v1/passkey", s.handlePasskeyInfo)          // ADR-0176: whether the login page offers it
 	mux.HandleFunc("/auth/v1/passkey/start", s.handlePasskeyStart)   // ADR-0176
 	mux.HandleFunc("/auth/v1/passkey/verify", s.handlePasskeyVerify) // ADR-0176
 	mux.HandleFunc("/auth/v1/mfa/keys", s.handleWebAuthnKeys)

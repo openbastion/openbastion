@@ -64,6 +64,8 @@ export const text = {
     },
     login: {
       orWithAccount: "ou avec votre compte",
+      passkey: "Se connecter avec une passkey",
+      passkeyHint: "ou avec une passkey",
       retryIn: "Trop de tentatives. Réessayez dans {time}.",
       eyebrow: "ACCÈS SÉCURISÉ",
       title: "Connexion au portail",
@@ -127,6 +129,11 @@ export const text = {
       keyCeremonyHint: "Le navigateur va vous demander de toucher la clé de sécurité à enregistrer.",
       keyName: "Nom de la clé (facultatif)",
       keyNameHint: "Pour la reconnaître dans votre liste, par exemple « YubiKey du bureau ». 64 caractères au plus.",
+      kindLegend: "Type de clé à enregistrer",
+      kindSecurityKey: "Clé de sécurité",
+      kindSecurityKeyHint: "Une clé utilisée après le mot de passe.",
+      kindPasskey: "Passkey",
+      kindPasskeyHint: "Une connexion sans mot de passe, déverrouillée par votre code PIN ou votre biométrie.",
       enrollKey: "Enrôler une clé de sécurité",
       signThenAdd: "Signer avec ma clé, puis ajouter la nouvelle",
       receiveSecret: "Recevoir le secret",
@@ -138,6 +145,7 @@ export const text = {
   // How the sign-in says a refusal: in the portal's words, never the API's detail.
   authRefusal: {
     password: "Identifiant ou mot de passe refusé.",
+    passkey: "Cette passkey n’a pas permis de vous connecter.",
     secondFactor: "Second facteur refusé.",
     tooMany: "Trop de tentatives : réessayez dans une minute.",
     unavailable: "Le service de connexion ne répond pas. Réessayez plus tard.",
@@ -474,7 +482,11 @@ export const text = {
     devices: {
       loading: "Lecture de vos clés…",
       unavailable: "Vos clés ne peuvent pas être lues pour l'instant. Réessayez plus tard.",
-      caption: "Vos clés de sécurité, de la plus ancienne à la plus récente",
+      caption: "Vos clés et passkeys, de la plus ancienne à la plus récente",
+      securityKey: "Clé de sécurité",
+      passkey: "Passkey",
+      synchronizable: "Synchronisable",
+      synchronized: "Synchronisée",
       name: "Nom",
       actions: "Action",
       rename: "Renommer",

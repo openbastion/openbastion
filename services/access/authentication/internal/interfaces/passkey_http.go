@@ -20,6 +20,19 @@ type passkeyStartResponse struct {
 	WebAuthn  json.RawMessage `json:"webauthn"` // the options of navigator.credentials.get
 }
 
+// handlePasskeyInfo says whether a passkey signs in, so that the login page offers it only then
+// (GET /auth/passkey through the Gateway). Nothing else: no relying party, no origin.
+func (s *HTTPServer) handlePasskeyInfo(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(struct {
+		Enabled bool `json:"enabled"`
+	}{s.svc.PasskeyLoginEnabled()})
+}
+
 func (s *HTTPServer) handlePasskeyStart(w http.ResponseWriter, r *http.Request) {
 	var req struct{}
 	if !decodePasskey(w, r, &req) {

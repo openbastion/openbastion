@@ -19,6 +19,8 @@ export type SecondFactorProps = {
   identifier?: string;
   credentials?: Credentials;
   className?: string;
+  // ADR-0176: the server offers the passkey login, so the enrollment may ask for a passkey.
+  passkey?: boolean;
 };
 
 type Method = "webauthn" | "totp";
@@ -27,7 +29,7 @@ type Method = "webauthn" | "totp";
 // ADR-0066). The factors are the challenge's, never the page's choice: a strict role sees its key
 // only. With both, two tabs, the key first — the factor that resists phishing. An account not yet
 // enrolled, or one adding a backup key, goes through the enrollment wizard.
-export function SecondFactor({ post, challenge, text, enrollText, renderError, onToken, onCancel, identifier, credentials, className }: SecondFactorProps) {
+export function SecondFactor({ post, challenge, text, enrollText, renderError, onToken, onCancel, identifier, credentials, className, passkey }: SecondFactorProps) {
   const ids = useId();
   const key = challenge.factors.includes("webauthn");
   const totp = challenge.factors.includes("totp");
@@ -62,6 +64,7 @@ export function SecondFactor({ post, challenge, text, enrollText, renderError, o
           onCancel={adding ? () => setAdding(false) : onCancel}
           cancelLabel={text.back}
           credentials={credentials}
+          passkey={passkey}
         />
       </div>
     );

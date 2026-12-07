@@ -6,8 +6,10 @@ import type { Api } from "../../shared/api";
 
 export interface Device {
   id: string;
-  kind: "security-key";
+  kind: "security-key" | "passkey";
   name: string;
+  backupEligible: boolean;
+  backedUp: boolean;
   createdAt: string;
   lastUsedAt?: string;
 }
@@ -48,12 +50,14 @@ export function validDevices(v: unknown): Device[] | null {
   const out: Device[] = [];
   const seen = new Set<string>();
   for (const d of v.devices) {
-    if (!isObject(d) || !validID(d.id) || seen.has(d.id) || d.kind !== "security-key") return null;
+    if (!isObject(d) || !validID(d.id) || seen.has(d.id) || (d.kind !== "security-key" && d.kind !== "passkey")) return null;
     if (typeof d.name !== "string" || [...d.name].length > maxDeviceName || !isDate(d.createdAt)) return null;
     const used = "lastUsedAt" in d;
-    if (!exactKeys(d, used ? ["id", "kind", "name", "createdAt", "lastUsedAt"] : ["id", "kind", "name", "createdAt"]) || (used && !isDate(d.lastUsedAt))) return null;
+    if (typeof d.backupEligible !== "boolean" || typeof d.backedUp !== "boolean" || (d.backedUp && !d.backupEligible)) return null;
+    const keys = ["id", "kind", "name", "createdAt", "backupEligible", "backedUp", ...(used ? ["lastUsedAt"] : [])];
+    if (!exactKeys(d, keys) || (used && !isDate(d.lastUsedAt))) return null;
     seen.add(d.id);
-    out.push({ id: d.id, kind: d.kind, name: d.name, createdAt: d.createdAt, ...(used ? { lastUsedAt: d.lastUsedAt as string } : {}) });
+    out.push({ id: d.id, kind: d.kind, name: d.name, createdAt: d.createdAt, backupEligible: d.backupEligible, backedUp: d.backedUp, ...(used ? { lastUsedAt: d.lastUsedAt as string } : {}) });
   }
   return out;
 }
