@@ -31,13 +31,31 @@ SCHEME := https
 tls = INTERNAL_TLS=$(INTERNAL_TLS) TLS_CERT_FILE=$(PKI_DIR)/$(1)/cert.pem TLS_KEY_FILE=$(PKI_DIR)/$(1)/key.pem TLS_CA_FILE=$(PKI_DIR)/ca.pem
 endif
 
-.PHONY: build version version-check test fuzz test-rdp-interop test-rsync-interop test-rdp-recording test-rdp-windows test-integration test-postgres test-compose vuln scan-images scan-postgres-image ui-build ui-test ui-icons ui-tokens-test vet pki proto-tools proto-gen proto-lint db-pool-budget-check run-vault run-audit run-authorization run-authentication run-broker run-ssh-proxy run-rdp-vnc-proxy run-recorder run-video-recorder run-gateway clean license-check
+.PHONY: build version version-check test fuzz test-rdp-interop test-rsync-interop test-rdp-recording test-rdp-windows test-integration test-postgres test-compose vuln scan-images scan-postgres-image ui-build ui-test ui-icons ui-tokens-test vet pki proto-tools proto-gen proto-lint db-pool-budget-check run-vault run-audit run-authorization run-authentication run-broker run-ssh-proxy run-rdp-vnc-proxy run-recorder run-video-recorder run-workflow-service run-gateway clean license-check help help-check agent-tooling-test
+
+## `make` seul affiche l'aide. Chaque cible se décrit sur sa propre ligne (`cible: … ## description`),
+## et `make help-check` (lancé par `make agent-tooling-test`, en CI) refuse une cible sans description.
+.DEFAULT_GOAL := help
+help: ## Liste toutes les cibles et leur description (celles des agents sbx : [sbx])
+	@printf 'Usage : make <cible> [VARIABLE=valeur…]\n\n'
+	@awk -v mode=list -f scripts/make-help.awk $(MAKEFILE_LIST)
+	@printf '\nAgents sbx (ADR-0182) : make up-backend BRANCH=feat/x — voir docs/development/sbx-sandboxes.md\n'
+help-check: ## Échoue si une cible n'a pas de description « ## » ou n'est pas déclarée .PHONY
+	@awk -v mode=check -f scripts/make-help.awk $(MAKEFILE_LIST)
+
+## L'outillage des agents (ADR-0182) : le banc du hook de périmètre, celui de tools/sbx/sbx-env.sh,
+## l'aide exhaustive et l'alignement des versions des kits sbx sur la CI et le Makefile.
+## Hermétique : ni sbx, ni réseau ; jq requis. En CI, job « Changes ».
+agent-tooling-test: help-check ## Bancs du hook de périmètre et des worktrees sbx, aide exhaustive, versions des kits
+	bash .claude/hooks/check-scope_test.sh
+	bash tools/sbx/sbx-env_test.sh
+	bash tools/sbx/check-kit-versions.sh
 
 ## La version qu'une construction estampille ; et sa vérification : VERSION est une version
 ## sémantique, et sur un tag (TAG=vX.Y.Z, la CI le passe) le tag est v$(VERSION), sans pré-version.
-version:
+version: ## Affiche la version qu'une construction estampille (VERSION+commit, ADR-0063)
 	@echo $(BUILD_VERSION)
-version-check:
+version-check: ## Vérifie que VERSION est SemVer ; avec TAG=vX.Y.Z, que le tag égale v suivi de VERSION
 	$(GO) test ./pkg/buildinfo/... -count=1
 	@if [ -n "$(TAG)" ]; then \
 		[ "$(TAG)" = "v$(VERSION)" ] || { echo "le tag $(TAG) n'est pas v$(VERSION) (le fichier VERSION)"; exit 1; }; \
@@ -50,20 +68,20 @@ BUF ?= buf
 PROTOBUF_GO_VERSION := v1.36.4
 PROTOBUF_GRPC_VERSION := v1.5.1
 BUF_VERSION := v1.75.0
-proto-tools:
+proto-tools: ## Installe buf, protoc-gen-go et protoc-gen-go-grpc aux versions épinglées
 	GOWORK=off $(GO) install github.com/bufbuild/buf/cmd/buf@$(BUF_VERSION)
 	GOWORK=off $(GO) install google.golang.org/protobuf/cmd/protoc-gen-go@$(PROTOBUF_GO_VERSION)
 	GOWORK=off $(GO) install google.golang.org/grpc/cmd/protoc-gen-go-grpc@$(PROTOBUF_GRPC_VERSION)
-proto-gen:
+proto-gen: ## Génère les contrats Protobuf (*.pb.go, absents de git) avec buf
 	@command -v $(BUF) >/dev/null 2>&1 || { echo "buf introuvable — voir docs/development/prerequisites.md"; exit 1; }
 	@command -v protoc-gen-go >/dev/null 2>&1 || { echo "protoc-gen-go introuvable — voir docs/development/prerequisites.md"; exit 1; }
 	@command -v protoc-gen-go-grpc >/dev/null 2>&1 || { echo "protoc-gen-go-grpc introuvable — voir docs/development/prerequisites.md"; exit 1; }
 	$(BUF) generate
-proto-lint:
+proto-lint: ## buf lint sur les contrats Protobuf
 	$(BUF) lint
 
 ## Compile tous les modules actuellement implémentés, estampillés de leur version.
-build: proto-gen
+build: proto-gen ## Compile tous les modules, estampillés de leur version
 	$(GO) build -ldflags "$(LDFLAGS)" \
 		./pkg/buildinfo/... \
 		./pkg/command/... \
@@ -100,11 +118,11 @@ build: proto-gen
 
 
 ## Vérifie le budget PostgreSQL du cluster et l'alignement des valeurs par défaut Compose (ADR-0135).
-db-pool-budget-check:
+db-pool-budget-check: ## Budget PostgreSQL du cluster et défauts Compose alignés (ADR-0135)
 	cd tools/db-pool-budget && $(GO) run . -manifest ../../deploy/postgresql/capacity.yaml -compose ../../deploy/docker-compose/docker-compose.yml -base44 ../../deploy/base44/docker-compose.yml
 
 ## go vet sur tous les modules.
-vet: proto-gen
+vet: proto-gen ## go vet sur tous les modules
 	$(GO) vet ./pkg/processsecurity/...
 	$(GO) vet ./pkg/securemem/...
 	$(GO) vet ./pkg/proxycore/...
@@ -142,7 +160,7 @@ vet: proto-gen
 ## Tests unitaires de tous les services. Hermétique : les tests
 ## PostgreSQL-dépendants (postgres_store_test.go) se SKIP automatiquement
 ## sans TEST_DATABASE_URL.
-test: proto-gen
+test: proto-gen ## Tests unitaires de tous les modules (hermétique ; PostgreSQL se skippe sans base)
 	$(GO) test \
 		./pkg/processsecurity/... \
 		./pkg/securemem/... \
@@ -228,7 +246,7 @@ test: proto-gen
 ## protocol packages, FUZZTIME each. A failure leaves its input in the package's testdata/fuzz.
 FUZZTIME ?= 30s
 FUZZ_PACKAGES ?= ./pkg/rdp ./pkg/vnc ./pkg/screenstream
-fuzz:
+fuzz: ## Chaque fuzzer de pkg/rdp, pkg/vnc et pkg/screenstream, FUZZTIME (30s) chacun (ADR-0071)
 	@set -e; for p in $(FUZZ_PACKAGES); do \
 		for t in $$($(GO) test -list '^Fuzz' $$p | grep '^Fuzz'); do \
 			echo "fuzz $$p $$t ($(FUZZTIME))"; \
@@ -237,19 +255,19 @@ fuzz:
 	done
 
 # A real RDP server in Docker, FreeRDP 3 (ADR-0071). Not Windows.
-test-rdp-interop:
+test-rdp-interop: ## pkg/rdp contre un vrai serveur RDP, FreeRDP 3 en Docker (ADR-0071)
 	RDP_INTEROP=1 $(GO) test ./services/proxy/rdp-vnc-proxy/internal/engine/ -run TestRDPInterop -v -count=1 -timeout=300s
 
 ## rsync through the SSH proxy against a real OpenSSH sshd (ADR-0082): Debian and Alpine targets in
 ## Docker, two rsync versions, the real rsync client on this machine. Docker and the network required.
-test-rsync-interop:
+test-rsync-interop: ## rsync à travers le proxy vers un vrai sshd OpenSSH, en Docker (ADR-0082)
 	RSYNC_INTEROP=1 GOWORK=$(CURDIR)/go.work $(GO) test ./test/integration -run '^TestRsyncInterop' -v -count=1 -timeout=900s
 
 ## The recording of an RDP session, end to end (ADR-0071): the proxy's real server with the RDP codec,
 ## the real Video Recorder on PostgreSQL (TEST_DATABASE_URL), FreeRDP 3 in Docker whose display
 ## shrinks mid-session. RDP stays unexposed: the test registers the ticket the Broker would.
 ## Then the operator's route (ADR-0088): from the public API, eight services on real processes, RDP on.
-test-rdp-recording:
+test-rdp-recording: ## RDP de bout en bout : enregistrement et relecture (TEST_DATABASE_URL, Docker ; ADR-0071, ADR-0088)
 	RDP_INTEROP=1 $(GO) test ./services/proxy/rdp-vnc-proxy/internal/interfaces/ -run TestRDPRecording -v -count=1 -timeout=900s
 	RDP_INTEROP=1 $(GO) test ./test/integration/ -run TestScreenFlow_RDPFrom -v -count=1 -timeout=900s
 
@@ -258,23 +276,23 @@ test-rdp-recording:
 ## Needs /dev/kvm and about 40 GB of disk; waits up to RDP_WINDOWS_WAIT (90m) for the installation, and
 ## stops waiting when its container stopped or when nothing moved for RDP_WINDOWS_STALL (15m); a clone
 ## (ADR-0173) that presents the pinned certificate stays unready RDP_WINDOWS_READY_GRACE (10m) at most.
-test-rdp-windows:
+test-rdp-windows: ## pkg/rdp contre un vrai Windows Server 2022 : en CI seulement, KVM et ~40 Go (ADR-0071)
 	$(GO) test ./services/proxy/rdp-vnc-proxy/internal/engine/ -run TestRDPWindows -v -count=1 -timeout=120m
 
-test-integration: build
+test-integration: build ## Scénarios sur processus réels (services compilés, HTTP et SSH réels)
 	$(GO) test ./test/integration/... -v -count=1 -timeout=900s
 
 ## L'Admin UI (web/admin-ui, ADR-0036) : tokens, dépendances depuis les lockfiles, tests et construction.
-ui-tokens-test:
+ui-tokens-test: ## Jetons du design system : contrastes, couleurs, thème Tailwind
 	node web/packages/design-tokens/scripts/check-contrast.mjs
 	node web/packages/design-tokens/scripts/check-app-colors.mjs
 	node web/packages/design-tokens/scripts/check-tailwind-theme.mjs
-ui-icons:
+ui-icons: ## Construit le paquet d'icônes (web/packages/icons)
 	cd web/packages/icons && npm ci --no-audit --no-fund && npm run build
-ui-test: ui-icons ui-tokens-test
+ui-test: ui-icons ui-tokens-test ## Admin UI et User Portal : tests Vitest (ADR-0036)
 	cd web/admin-ui && npm ci --no-audit --no-fund && npm test
 	cd web/user-portal && npm ci --no-audit --no-fund && npm test
-ui-build: ui-icons ui-tokens-test
+ui-build: ui-icons ui-tokens-test ## Admin UI et User Portal : construction (ADR-0036)
 	cd web/admin-ui && OPENBASTION_SOURCE_REVISION=${OPENBASTION_SOURCE_REVISION:-$(GIT_SHA_FULL)} npm ci --no-audit --no-fund && OPENBASTION_SOURCE_REVISION=${OPENBASTION_SOURCE_REVISION:-$(GIT_SHA_FULL)} npm run build
 	cd web/user-portal && npm ci --no-audit --no-fund && npm run build
 
@@ -282,7 +300,7 @@ ui-build: ui-icons ui-tokens-test
 ## (une vulnérabilité dont le code est appelé fait échouer), puis audit npm strict sur les lockfiles (Admin UI, User Portal, icônes).
 ## scripts/npm-audit-gate.mjs n'accepte que l'exception GHSA documentée, dev-only et à échéance.
 GOVULNCHECK ?= golang.org/x/vuln/cmd/govulncheck@v1.9.0
-vuln: proto-gen
+vuln: proto-gen ## Vulnérabilités connues : govulncheck sur chaque module et npm audit strict (ADR-0052)
 	@set -e; for m in $$(awk '/^use \(/{f=1;next} f&&/\)/{exit} f{print $$1}' go.work); do \
 		echo "govulncheck $$m"; $(GO) run $(GOVULNCHECK) -C $$m ./...; \
 	done
@@ -292,12 +310,12 @@ vuln: proto-gen
 	cd web/packages/icons && node ../../../scripts/npm-audit-gate.mjs
 
 ## Vérifie les déclarations de licence et la conservation des notices tierces.
-license-check:
+license-check: ## Déclarations de licence et notices tierces conservées
 	bash scripts/check-license-metadata.sh
 
 ## Construit et démarre la pile docker-compose réelle (deploy/docker-compose, ADR-0033) et
 ## y joue le parcours du MVP sur les seuls ports publiés. Docker requis ; quelques minutes.
-test-compose: proto-gen
+test-compose: proto-gen ## Pile docker-compose réelle et parcours du MVP (Docker requis, ADR-0033)
 	COMPOSE_TEST=1 $(GO) test ./test/integration/ -run TestCompose -v -count=1 -timeout=900s
 
 ## Lance les tests PostgreSQL réels (postgres_store_test.go +
@@ -319,7 +337,7 @@ test-compose: proto-gen
 ## échouer TestPostgresFlow_PolicySurvivesAuthorizationProcessRestart sur
 ## un 403 qui n'a rien à voir avec un vrai bug. D'où la seconde purge
 ## juste avant la ligne `test/integration`, pas seulement une au début.
-test-postgres: proto-gen
+test-postgres: proto-gen ## Tests PostgreSQL réels, base purgée à chaque phase (TEST_DATABASE_URL requis)
 	@if [ -z "$$TEST_DATABASE_URL" ]; then \
 		echo "TEST_DATABASE_URL non défini — voir NOTES_SANDBOX.md"; exit 1; \
 	fi
@@ -342,7 +360,7 @@ test-postgres: proto-gen
 ## acceptées par écrit dans .trivyignore.yaml (par chemin, avec une date d'expiration).
 ## TRIVY : le binaire, vérifié contre son empreinte (la CI le fait) ; Docker requis.
 TRIVY ?= trivy
-scan-images: scan-postgres-image
+scan-images: scan-postgres-image ## Images runtime et postgres:16 analysées par Trivy, HIGH/CRITICAL = échec (TRIVY=<binaire>, ADR-0060)
 	docker build --progress=plain -f deploy/docker-compose/Dockerfile --target runtime --build-arg VERSION=$(BUILD_VERSION) --build-arg SOURCE_REVISION=$(GIT_SHA_FULL) --build-arg SOURCE_REPOSITORY=$(SOURCE_REPOSITORY) -t openbastion:scan .
 	@for bin in openbastion-cli openbastion-pki api-gateway audit-service ssh-proxy password-vault; do \
 		got=$$(docker run --rm --entrypoint /usr/local/bin/$$bin openbastion:scan version --short); \
@@ -351,7 +369,7 @@ scan-images: scan-postgres-image
 	done
 	$(TRIVY) image --quiet --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 --ignorefile .trivyignore.yaml openbastion:scan
 
-scan-postgres-image:
+scan-postgres-image: ## Image PostgreSQL 16 durcie seule, analysée par Trivy (ADR-0060)
 	docker build --progress=plain -f deploy/docker-compose/postgres/Dockerfile -t openbastion-postgres:scan .
 	$(TRIVY) image --quiet --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 --ignorefile .trivyignore.yaml openbastion-postgres:scan
 
@@ -360,35 +378,35 @@ scan-postgres-image:
 ## celle de l'organisation, avec la même forme d'identité (docs/administration/ §PKI).
 ## Relancer renouvelle les certificats (7 jours) et conserve l'autorité : les services
 ## en cours les reprennent sans redémarrage. $(PKI_DIR) est ignoré par git.
-pki:
+pki: ## Autorité et identités de développement dans PKI_DIR (.pki ; ADR-0010, jamais commité)
 	$(GO) run ./pkg/mtls/cmd/openbastion-pki all --dir $(PKI_DIR)
 
 ## Lance chaque service en local (ports par défaut : voir chaque cmd/main.go).
 ## Sous mTLS (défaut), lancer d'abord `make pki`.
-run-vault:
+run-vault: ## Lance le Password Vault en local (mTLS ; INTERNAL_TLS=disabled en dev)
 	$(call tls,password-vault) $(GO) run ./services/vault/password-vault/cmd/password-vault
-run-audit:
+run-audit: ## Lance l'Audit Service en local
 	$(call tls,audit-service) $(GO) run ./services/recording-audit/audit-service/cmd/audit-service
-run-authorization:
+run-authorization: ## Lance le service Authorization en local
 	$(call tls,authorization) $(GO) run ./services/access/authorization/cmd/authorization
-run-authentication:
+run-authentication: ## Lance le service Authentication en local
 	$(call tls,authentication) $(GO) run ./services/access/authentication/cmd/authentication
 # RECORDING_POLICY vaut « required » par défaut (ADR-0008) : sans RECORDER_URL, le proxy refuse de démarrer.
 # « best-effort » (développement uniquement) doit être demandé explicitement.
 # BREAKGLASS_ENABLED=true autorise ce proxy à honorer un break-glass (ADR-0009), voir run-broker.
 # Sous mTLS, l'identité du proxy est celle de son certificat : ne pas fixer PROXY_SERVICE_ID.
-run-ssh-proxy:
+run-ssh-proxy: ## Lance le SSH Proxy en local (enregistrement requis : RECORDER_URL, ADR-0008)
 	$(call tls,ssh-proxy) RECORDER_URL=$(SCHEME)://127.0.0.1:8087 \
 		$(GO) run ./services/proxy/ssh-proxy/cmd/ssh-proxy
 # TARGET_TLS_ROOTS_FILE is an explicit trust bundle for graphical targets; no system roots are implicit.
-run-rdp-vnc-proxy:
+run-rdp-vnc-proxy: ## Lance le proxy RDP/VNC en local (TARGET_TLS_ROOTS_FILE explicite)
 	$(call tls,rdp-vnc-proxy) VAULT_URL=$(SCHEME)://127.0.0.1:8081 AUDIT_URL=$(SCHEME)://127.0.0.1:8082 \
 		VIDEO_RECORDER_GRPC_URL=$(SCHEME)://127.0.0.1:8089 TARGET_TLS_ROOTS_FILE=$(TARGET_TLS_ROOTS_FILE) \
 		$(GO) run ./services/proxy/rdp-vnc-proxy/cmd/rdp-vnc-proxy
-run-recorder:
+run-recorder: ## Lance le Command Recorder en local
 	$(call tls,command-recorder) AUTHORIZATION_URL=$(SCHEME)://127.0.0.1:8083 AUDIT_URL=$(SCHEME)://127.0.0.1:8082 \
 		$(GO) run ./services/recording-audit/command-recorder/cmd/command-recorder
-run-video-recorder:
+run-video-recorder: ## Lance le Video Recorder en local
 	$(call tls,video-recorder) AUTHORIZATION_URL=$(SCHEME)://127.0.0.1:8083 AUDIT_URL=$(SCHEME)://127.0.0.1:8082 \
 		$(GO) run ./services/recording-audit/video-recorder/cmd/video-recorder
 # BREAKGLASS_MAX_MINUTES=30 active le break-glass (ADR-0009) ; absent ou 0 : désactivé.
@@ -406,10 +424,10 @@ run-video-recorder:
 # (défaut 6, de 1 à 600) bornent ce que les refus de lecture d'une session écrivent à l'audit,
 # PAR UTILISATEUR et par processus (ADR-0020) ; le refus, lui, est le même. Pas de valeur
 # « illimité » ni « désactivé » : une valeur invalide arrête le Broker.
-run-broker:
+run-broker: ## Lance le Session Broker en local (variables du break-glass commentées au-dessus de la cible)
 	$(call tls,session-broker) \
 		$(GO) run ./services/access/session-broker/cmd/session-broker
-run-workflow-service:
+run-workflow-service: ## Lance le Workflow Service en local
 	$(call tls,workflow-service) AUTHENTICATION_URL=$(SCHEME)://127.0.0.1:8086 \
 		AUTHORIZATION_URL=$(SCHEME)://127.0.0.1:8083 AUDIT_URL=$(SCHEME)://127.0.0.1:8082 \
 		$(GO) run ./services/access/workflow-service/cmd/workflow-service
@@ -428,10 +446,12 @@ run-workflow-service:
 # (adresses ou réseaux CIDR, séparés par des virgules) déclare qui peut dire quel est le client
 # par X-Forwarded-For ; absente : personne, l'adresse du pair fait foi (ADR-0015). 0.0.0.0/0 et
 # les valeurs douteuses arrêtent la Gateway.
-run-gateway:
+run-gateway: ## Lance l'API Gateway en local (écoute publique en HTTP, TLS terminé à l'arête)
 	$(call tls,api-gateway) COMMAND_RECORDER_URL=$(SCHEME)://127.0.0.1:8087 \
 		WORKFLOW_SERVICE_URL=$(SCHEME)://127.0.0.1:8091 \
 		$(GO) run ./services/access/api-gateway/cmd/api-gateway
 
-clean:
+clean: ## Vide les caches de construction et de tests de Go
 	$(GO) clean -cache -testcache
+
+include tools/sbx/sbx.mk
