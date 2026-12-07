@@ -25,6 +25,7 @@ import (
 	"github.com/openbastion/openbastion/pkg/proxycore"
 	"github.com/openbastion/openbastion/services/proxy/ssh-proxy/internal/infrastructure"
 	"github.com/openbastion/openbastion/services/proxy/ssh-proxy/internal/interfaces"
+	"github.com/openbastion/openbastion/services/proxy/ssh-proxy/internal/sshcodec"
 )
 
 func mustEnv(key, def string) string {
@@ -124,13 +125,26 @@ func runService() {
 		log.Fatalf("ssh listen: %v", err)
 	}
 
+	// The throughput of each session, each way (ADR-0172): absent or 0, no limit; a value written
+	// wrong stops the proxy rather than becoming no limit.
+	maxBytesPerSecond, err := sshcodec.ParseSessionRate(os.Getenv("SSH_SESSION_MAX_BYTES_PER_SECOND"))
+	if err != nil {
+		log.Fatalf("ssh-proxy: %v — refusing to start", err)
+	}
+	if maxBytesPerSecond > 0 {
+		log.Printf("ssh-proxy: each session is bounded to %d bytes/s each way (SSH_SESSION_MAX_BYTES_PER_SECOND)", maxBytesPerSecond)
+	} else {
+		log.Printf("ssh-proxy: no limit on a session's throughput (SSH_SESSION_MAX_BYTES_PER_SECOND unset)")
+	}
+
 	secretInputs := infrastructure.NewSecretInputRegistry()
 	server := &interfaces.SSHServer{
-		HostSigner:       hostSigner,
-		Pending:          pending,
-		Listener:         listener,
-		DialTimeout:      10 * time.Second,
-		SecretTyperReady: secretInputs.Register,
+		HostSigner:        hostSigner,
+		Pending:           pending,
+		Listener:          listener,
+		DialTimeout:       10 * time.Second,
+		MaxBytesPerSecond: maxBytesPerSecond,
+		SecretTyperReady:  secretInputs.Register,
 	}
 
 	var asyncRecorder *infrastructure.AsyncRecorder

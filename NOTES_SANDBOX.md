@@ -6256,3 +6256,14 @@ Validation de l'incrément 65 :
   - une nouvelle session reprend en envoyant 22,0 Mo au lieu de 25,2 ; le SHA-256 est le bon.
 - **Défaut corrigé** : la fin d'un transfert coupé n'était pas enregistrée (contexte de session annulé). Elle l'est maintenant : `cut by the end of the session`, avec la durée et les octets du flux. Test rouge d'abord.
 - **Reste** : les très gros fichiers ; une limite de débit propre au proxy.
+
+## 7 décembre 2026 — débit d'une session SSH borné par le proxy (ADR-0172, accepté)
+
+- **Fait** : `SSH_SESSION_MAX_BYTES_PER_SECOND`. Un seau à jetons par sens, pour tous les modes, enregistré avant tout relais. Une valeur invalide arrête le proxy. Absente, rien ne change.
+- **Vérifié** sur OpenSSH réel, à 2 Mio/s :
+  - 16 Mio en 7,29 s et 7,27 s (minimum 7 s) ;
+  - une révocation coupe en 6 à 7 ms ;
+  - un shell répond en 166 ms.
+  - Unitaires et mutations : 8 sur 9, le survivant dégénéré.
+  - Contre-épreuve : sans le limiteur, 1,07 s et 0,31 s, le test échoue.
+- **Constaté** : en mode shell, le proxy ne transmet pas le statut de sortie de la cible (`ssh` finit en 255, avec ou sans limite). Défaut à part, noté au backlog.
