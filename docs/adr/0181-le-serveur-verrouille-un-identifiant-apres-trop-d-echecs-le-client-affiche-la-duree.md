@@ -1,6 +1,6 @@
 # ADR-0181 — Le serveur verrouille un identifiant après trop d'échecs ; le client n'en affiche que la durée
 
-**Statut** `Proposé` · 7 décembre 2026 · contrat serveur demandé par le propriétaire du projet le 7 décembre 2026 (« Tu dois reprendre ces éléments avec contrat serveur : […] verrouillage côté client »). Reprend les points 6 et 7 d'ADR-0168. `Accepté` seulement avec son go.
+**Statut** `Accepté` · 7 décembre 2026 · contrat serveur demandé par le propriétaire du projet le 7 décembre 2026 (« Tu dois reprendre ces éléments avec contrat serveur : […] verrouillage côté client »). Reprend les points 6 et 7 d'ADR-0168. Accepté sur son go du 7 décembre 2026 (« Ces ADR, acceptés »).
 
 **Contexte**
 

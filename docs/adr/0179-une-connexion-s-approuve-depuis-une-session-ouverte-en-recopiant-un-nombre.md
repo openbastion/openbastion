@@ -1,6 +1,6 @@
 # ADR-0179 — Une connexion s'approuve depuis une session déjà ouverte du même compte, en recopiant le nombre affiché ; la notification reste dans l'application
 
-**Statut** `Proposé` · 7 décembre 2026 · contrat serveur demandé par le propriétaire du projet le 7 décembre 2026 (« Tu dois reprendre ces éléments avec contrat serveur : […] notification push […] »). Reprend le point 6 d'ADR-0168. `Accepté` seulement avec son go.
+**Statut** `Accepté` · 7 décembre 2026 · contrat serveur demandé par le propriétaire du projet le 7 décembre 2026 (« Tu dois reprendre ces éléments avec contrat serveur : […] notification push […] »). Reprend le point 6 d'ADR-0168. Accepté sur son go du 7 décembre 2026 (« Ces ADR, acceptés »).
 
 **Contexte**
 

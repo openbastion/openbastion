@@ -1,6 +1,6 @@
 # ADR-0178 — « Faire confiance à cet appareil » dispense du second facteur, sur cet appareil, pour une durée bornée, jamais pour un rôle strict
 
-**Statut** `Proposé` · 7 décembre 2026 · contrat serveur demandé par le propriétaire du projet le 7 décembre 2026 (« Tu dois reprendre ces éléments avec contrat serveur : […] « faire confiance à cet appareil » […] »). Reprend le point 6 d'ADR-0168. `Accepté` seulement avec son go.
+**Statut** `Accepté` · 7 décembre 2026 · contrat serveur demandé par le propriétaire du projet le 7 décembre 2026 (« Tu dois reprendre ces éléments avec contrat serveur : […] « faire confiance à cet appareil » […] »). Reprend le point 6 d'ADR-0168. Accepté sur son go du 7 décembre 2026 (« Ces ADR, acceptés »).
 
 **Contexte**
 

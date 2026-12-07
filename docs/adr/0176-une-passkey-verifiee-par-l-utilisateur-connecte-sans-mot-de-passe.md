@@ -1,6 +1,6 @@
 # ADR-0176 — Une passkey, vérifiée par son utilisateur, connecte sans mot de passe ; elle compte comme deux facteurs qui résistent à l'hameçonnage
 
-**Statut** `Proposé` · 7 décembre 2026 · contrat serveur demandé par le propriétaire du projet le 7 décembre 2026 (« Tu dois reprendre ces éléments avec contrat serveur : passkey sans mot de passe […] »). Reprend le point 6 d'ADR-0168. `Accepté` seulement avec son go.
+**Statut** `Accepté` · 7 décembre 2026 · contrat serveur demandé par le propriétaire du projet le 7 décembre 2026 (« Tu dois reprendre ces éléments avec contrat serveur : passkey sans mot de passe […] »). Reprend le point 6 d'ADR-0168. Accepté sur son go du 7 décembre 2026 (« Ces ADR, acceptés »).
 
 **Contexte**
 

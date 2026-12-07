@@ -1,6 +1,6 @@
 # ADR-0175 — Chaque clé et chaque appareil de confiance porte un nom ; son titulaire liste ses moyens de connexion
 
-**Statut** `Proposé` · 7 décembre 2026 · contrat serveur demandé par le propriétaire du projet le 7 décembre 2026 (« Accepté ADR-0168. Tu dois reprendre ces éléments avec contrat serveur : […] nom d'appareil […] »). Reprend le point 6 d'ADR-0168. `Accepté` seulement avec son go.
+**Statut** `Accepté` · 7 décembre 2026 · contrat serveur demandé par le propriétaire du projet le 7 décembre 2026 (« Accepté ADR-0168. Tu dois reprendre ces éléments avec contrat serveur : […] nom d'appareil […] »). Reprend le point 6 d'ADR-0168. Accepté sur son go du 7 décembre 2026 (« Ces ADR, acceptés »).
 
 **Contexte**
 
