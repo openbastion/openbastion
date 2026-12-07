@@ -65,6 +65,9 @@ paths:
             (`CLIENT_LOGIN_BURST`, `CLIENT_LOGIN_RATE_PER_MINUTE`). La demande
             n'atteint pas l'Authentication Service. Le corps est un texte
             (« too many login attempts »), pas l'enveloppe `Error`.
+            Planifié (ADR-0181) : un identifiant verrouillé après trop d'échecs répond aussi
+            `429`, avec `Retry-After` et `{"error": "locked", "retryAfter": N}`, qu'un compte
+            existe ou non, même pour un bon mot de passe.
           headers:
             Retry-After:
               description: Secondes à attendre avant qu'une tentative soit de nouveau acceptée.
@@ -125,6 +128,7 @@ paths:
                   type: string
                   enum: [admin-ui, user-portal]
                   description: "L'application où la connexion revient (ADR-0169) ; absente, `admin-ui`"
+                loginHint: { type: string, maxLength: 256, description: "Planifié (ADR-0180) : l'identifiant saisi, transmis au fournisseur comme `login_hint`. Une indication : le compte reste celui que le fournisseur garantit" }
       responses:
         "200":
           description: L'URL d'autorisation
@@ -468,6 +472,378 @@ paths:
         "401": { description: Jeton absent ou invalide }
         "405": { description: Méthode autre que GET }
         "503": { description: "Le service Authorization n'a pas répondu comme attendu : l'Admin UI grise alors toutes les actions" }
+
+  /auth/discover:
+    post:
+      tags: [auth]
+      summary: Oriente un identifiant vers le fournisseur OIDC de son domaine (ADR-0180, planifié)
+      description: >
+        Planifié (ADR-0180, Proposé). La réponse ne dépend que de l'identifiant et des
+        domaines déclarés : aucun compte n'est cherché. Budget de requêtes par adresse,
+        pas celui des connexions. Rien n'est écrit, ni à l'audit ni dans un journal.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [identifier]
+              properties:
+                identifier: { type: string, maxLength: 256 }
+      responses:
+        "200":
+          description: La méthode, toujours `200`
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [method]
+                properties:
+                  method: { type: string, enum: [oidc, password] }
+                  provider: { type: string, description: "Présent avec `oidc` : l'identifiant du fournisseur, à passer à `/auth/oidc/start`" }
+        "400": { description: Identifiant absent ou de plus de 256 octets }
+        "429": { description: Budget de requêtes de l'adresse épuisé (`Retry-After`) }
+
+  /auth/passkey/start:
+    post:
+      tags: [auth]
+      summary: Ouvre une connexion par passkey, sans identifiant (ADR-0176, planifié)
+      description: >
+        Planifié (ADR-0176, Proposé ; `WEBAUTHN_PASSKEY_LOGIN=on`). Les options de
+        `navigator.credentials.get`, sans `allowCredentials`, avec
+        `userVerification: required`. Le défi n'est lié à aucun compte, vaut 5 minutes et
+        sert une fois. Budget de connexion par adresse.
+      security: []
+      responses:
+        "200":
+          description: Le défi et les options
+          headers:
+            Cache-Control: { schema: { type: string, enum: ["no-store"] } }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [challenge, expiresIn, webauthn]
+                properties:
+                  challenge: { type: string }
+                  expiresIn: { type: integer, description: secondes }
+                  webauthn: { type: object, description: "Les options de navigator.credentials.get" }
+        "404": { description: La connexion par passkey n'est pas activée }
+        "429": { description: Budget de connexion de l'adresse épuisé (`Retry-After`) }
+
+  /auth/passkey/verify:
+    post:
+      tags: [auth]
+      summary: Termine une connexion par passkey (ADR-0176, planifié)
+      description: >
+        Planifié (ADR-0176, Proposé). Vérifiés : origine, `rpId`, défi, signature,
+        compteur, drapeaux UP et UV, clé de type passkey, `userHandle` du compte qui la
+        détient, compte non désactivé ; pour un compte d'annuaire, l'entrée relue par le
+        compte de service. Un compte OIDC est refusé. Satisfait les rôles qui exigent le
+        second facteur, stricts compris. L'audit (`auth.login_passkey`) avant le jeton.
+        Passe le verrou d'un identifiant (ADR-0181).
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [challenge, credential]
+              properties:
+                challenge: { type: string }
+                credential: { type: object, description: "La réponse de navigator.credentials.get" }
+      responses:
+        "200":
+          description: Le jeton OpenBastion
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TokenPair" }
+        "401": { description: Refus, sans détail (défi, signature, drapeaux, clé, compte) }
+        "429": { description: Budget de connexion de l'adresse épuisé (`Retry-After`) }
+        "503": { description: L'annuaire d'un compte d'annuaire ne répond pas, ou l'audit refuse }
+
+  /auth/mfa/recovery/verify:
+    post:
+      tags: [auth]
+      summary: Termine une connexion par un code de récupération (ADR-0177, planifié)
+      description: >
+        Planifié (ADR-0177, Proposé ; `MFA_RECOVERY_CODES=on`). Dans le défi d'une connexion
+        dont le mot de passe était bon, quand le défi annonce `recovery`. Le code est
+        consommé une fois. Jamais pour un rôle strict. Un code faux compte un essai du défi
+        et un échec de l'identifiant (ADR-0181). L'audit (`auth.login_recovery_code`) avant
+        le jeton.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [challenge, code]
+              properties:
+                challenge: { type: string }
+                code: { type: string, description: "16 caractères base32, tirets et espaces ignorés" }
+      responses:
+        "200":
+          description: Le jeton OpenBastion
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TokenPair" }
+        "401": { description: Défi inconnu, expiré ou épuisé ; code faux ou déjà utilisé ; rôle strict }
+        "429": { description: Budget de connexion de l'adresse épuisé, ou identifiant verrouillé (`Retry-After`) }
+
+  /auth/mfa/push/start:
+    post:
+      tags: [auth]
+      summary: Demande l'approbation de la connexion à une session ouverte du même compte (ADR-0179, planifié)
+      description: >
+        Planifié (ADR-0179, Proposé ; `MFA_PUSH_APPROVAL=on`). Quand le défi annonce `push`.
+        Rend le nombre de deux chiffres à afficher. La demande vaut 2 minutes ; au plus 3
+        par défi, une seule en attente par compte. Budget de connexion par adresse.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [challenge]
+              properties:
+                challenge: { type: string }
+      responses:
+        "200":
+          description: Le nombre à afficher
+          headers:
+            Cache-Control: { schema: { type: string, enum: ["no-store"] } }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [number, expiresIn]
+                properties:
+                  number: { type: string, pattern: "^[0-9]{2}$" }
+                  expiresIn: { type: integer, description: secondes }
+        "401": { description: Défi inconnu, expiré ou épuisé ; trois demandes déjà faites ; rôle strict }
+        "429": { description: Budget de connexion de l'adresse épuisé (`Retry-After`) }
+
+  /auth/mfa/push/poll:
+    post:
+      tags: [auth]
+      summary: Attend la décision sur une demande d'approbation (ADR-0179, planifié)
+      description: >
+        Planifié (ADR-0179, Proposé). Au plus une interrogation par seconde et par défi.
+        L'audit (`auth.login`, `second_factor: push`) avant le jeton.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [challenge]
+              properties:
+                challenge: { type: string }
+      responses:
+        "200":
+          description: Approuvée — le jeton OpenBastion
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TokenPair" }
+        "202": { description: "Pas encore décidée : `{status: pending}`" }
+        "401": { description: Refusée, expirée, close par un nombre faux, ou défi inconnu }
+        "429": { description: Plus d'une interrogation par seconde (`Retry-After`) }
+
+  /auth/me/login-approvals:
+    get:
+      tags: [auth]
+      summary: La demande d'approbation en attente pour le compte de l'appelant (ADR-0179, planifié)
+      description: >
+        Planifié (ADR-0179, Proposé). Le compte vient du jeton vérifié. Jamais le nombre.
+        L'Admin UI et le portail l'interrogent toutes les 10 secondes.
+      responses:
+        "200":
+          description: Zéro ou une demande
+          headers:
+            Cache-Control: { schema: { type: string, enum: ["no-store"] } }
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    maxItems: 1
+                    items:
+                      type: object
+                      required: [id, requestedAt, expiresAt, application]
+                      properties:
+                        id: { type: string }
+                        requestedAt: { type: string, format: date-time }
+                        expiresAt: { type: string, format: date-time }
+                        application: { type: string, enum: [admin, user] }
+                        sourceAddress: { type: string, description: "L'adresse d'où vient la connexion, telle que la Gateway la voit" }
+        "401": { description: Jeton absent ou invalide }
+
+  /auth/me/login-approvals/{approvalId}:
+    post:
+      tags: [auth]
+      summary: Approuve ou refuse une connexion en recopiant son nombre (ADR-0179, planifié)
+      description: >
+        Planifié (ADR-0179, Proposé). Une approbation exige le bon nombre ; un nombre faux
+        vaut un refus et clôt la demande. Écrit à l'audit avant d'agir.
+      parameters:
+        - { name: approvalId, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [decision]
+              properties:
+                decision: { type: string, enum: [approve, deny] }
+                number: { type: string, pattern: "^[0-9]{2}$", description: "Exigé pour approve" }
+      responses:
+        "204": { description: Décision prise }
+        "401": { description: Jeton absent ou invalide }
+        "404": { description: Aucune demande en attente de cet identifiant pour ce compte }
+        "503": { description: L'audit refuse ; rien n'est décidé }
+
+  /auth/me/devices:
+    get:
+      tags: [auth]
+      summary: Les moyens de connexion du compte de l'appelant (ADR-0175, planifié)
+      description: >
+        Planifié (ADR-0175, Proposé). Clés, passkeys et appareils de confiance, avec leur
+        nom ; le nombre de codes de récupération restants, jamais un code.
+      responses:
+        "200":
+          description: Les moyens
+          headers:
+            Cache-Control: { schema: { type: string, enum: ["no-store"] } }
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  devices:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, kind, name, createdAt]
+                      properties:
+                        id: { type: string, description: opaque }
+                        kind: { type: string, enum: [security-key, passkey, trusted-device] }
+                        name: { type: string, maxLength: 64 }
+                        createdAt: { type: string, format: date-time }
+                        lastUsedAt: { type: string, format: date-time }
+                        expiresAt: { type: string, format: date-time, description: Appareil de confiance seulement }
+                        backupEligible: { type: boolean, description: "Passkey : drapeau BE (synchronisable)" }
+                  recoveryCodes:
+                    type: object
+                    properties:
+                      remaining: { type: integer }
+                      createdAt: { type: string, format: date-time }
+        "401": { description: Jeton absent ou invalide }
+
+  /auth/me/devices/{deviceId}:
+    patch:
+      tags: [auth]
+      summary: Renomme un moyen de connexion (ADR-0175, planifié)
+      description: >
+        Planifié (ADR-0175, Proposé). 1 à 64 caractères après NFC et retrait des espaces,
+        sans caractère de contrôle. Écrit à l'audit (`auth.device_renamed`) avant d'être
+        appliqué.
+      parameters:
+        - { name: deviceId, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, maxLength: 64 }
+      responses:
+        "204": { description: Renommé }
+        "400": { description: Nom hors des bornes }
+        "401": { description: Jeton absent ou invalide }
+        "404": { description: Aucun moyen de cet identifiant pour ce compte }
+        "503": { description: L'audit refuse ; rien n'est renommé }
+    delete:
+      tags: [auth]
+      summary: Retire la confiance d'un appareil (ADR-0178, planifié)
+      description: >
+        Planifié (ADR-0178, Proposé). Seulement un appareil de confiance : une clé ou une
+        passkey se révoque par l'administrateur (ADR-0066). Écrit à l'audit avant d'agir.
+      parameters:
+        - { name: deviceId, in: path, required: true, schema: { type: string } }
+      responses:
+        "204": { description: Confiance retirée }
+        "401": { description: Jeton absent ou invalide }
+        "404": { description: Aucun appareil de confiance de cet identifiant pour ce compte }
+        "409": { description: "C'est une clé ou une passkey : l'administrateur seul la révoque" }
+        "503": { description: L'audit refuse ; rien n'est retiré }
+
+  /auth/me/recovery-codes/start:
+    post:
+      tags: [auth]
+      summary: Ouvre la preuve de second facteur qui précède la génération des codes (ADR-0177, planifié)
+      description: >
+        Planifié (ADR-0177, Proposé). Un défi lié au compte du jeton, sur les facteurs que
+        ses rôles admettent (jamais un code de récupération). 5 minutes, 5 essais.
+      responses:
+        "200":
+          description: Le défi, comme celui d'une connexion
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [challenge, factors]
+                properties:
+                  challenge: { type: string }
+                  factors: { type: array, items: { type: string, enum: [totp, webauthn] } }
+                  webauthn: { type: object }
+        "401": { description: Jeton absent ou invalide }
+        "404": { description: Les codes de récupération ne sont pas activés }
+        "409": { description: Le compte porte un rôle strict, ou n'a aucun second facteur }
+
+  /auth/me/recovery-codes:
+    post:
+      tags: [auth]
+      summary: Génère dix codes de récupération, qui remplacent les précédents (ADR-0177, planifié)
+      description: >
+        Planifié (ADR-0177, Proposé). Après la preuve de `/auth/me/recovery-codes/start`.
+        Rendus une seule fois. Écrit à l'audit (`auth.recovery_codes_generated`) avant
+        d'être rendus.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [challenge]
+              properties:
+                challenge: { type: string }
+                code: { type: string, description: TOTP }
+                credential: { type: object, description: "WebAuthn : la réponse de navigator.credentials.get" }
+      responses:
+        "200":
+          description: Les dix codes
+          headers:
+            Cache-Control: { schema: { type: string, enum: ["no-store"] } }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [codes]
+                properties:
+                  codes: { type: array, minItems: 10, maxItems: 10, items: { type: string } }
+        "401": { description: Jeton invalide ; défi inconnu, expiré, épuisé, d'un autre compte ; preuve fausse }
+        "503": { description: L'audit refuse ; aucun code n'est rendu }
 
   /approval-hierarchy:
     get:
@@ -2987,8 +3363,9 @@ components:
           description: >
             ADR-0065 — pour `required`, les facteurs que le compte détient et que ses rôles admettent ;
             pour `enrollment_required`, ceux qu'il peut enrôler. Un rôle strict
-            (`MFA_PHISHING_RESISTANT_ROLES`) n'admet que `webauthn`.
-          items: { type: string, enum: [totp, webauthn] }
+            (`MFA_PHISHING_RESISTANT_ROLES`) n'admet que `webauthn`. Planifiés : `recovery`
+            (ADR-0177) et `push` (ADR-0179), jamais pour un rôle strict.
+          items: { type: string, enum: [totp, webauthn, recovery, push] }
         webauthn: { type: object, description: Les options de `navigator.credentials.get`, quand le compte a une clé }
     MFACodeRequest:
       type: object
@@ -2996,6 +3373,8 @@ components:
       properties:
         challenge: { type: string }
         code: { type: string, pattern: "^[0-9]{6}$" }
+        trustDevice: { type: boolean, default: false, description: "Planifié (ADR-0178) : la Gateway pose le cookie `ob_trusted_device` ; jamais pour un rôle strict" }
+        deviceName: { type: string, maxLength: 64, description: "Planifié (ADR-0175) : le nom de l'appareil de confiance" }
     SecretActionStepUpChallenge:
       type: object
       required: [challenge, expires_in, factors]
