@@ -63,6 +63,7 @@ func runService() {
 		domain.MFAActionRepository
 		domain.IssuerBindingRepository
 		domain.LoginFailureRepository
+		domain.RecoveryCodeRepository
 	}
 	if dsn != "" {
 		ctx := context.Background()
@@ -434,11 +435,19 @@ func configureLockout(svc *application.AuthenticationService, repo domain.LoginF
 func configureMFA(svc *application.AuthenticationService, repo interface {
 	domain.MFARepository
 	domain.MFAActionRepository
+	domain.RecoveryCodeRepository
 }) {
+	recovery := os.Getenv("MFA_RECOVERY_CODES")
+	if recovery != "" && recovery != "on" && recovery != "off" {
+		log.Fatalf("authentication: MFA_RECOVERY_CODES is %q: on or off (ADR-0177) — refusing to start", recovery)
+	}
 	rolesVar, strictVar, keyHex := os.Getenv("MFA_REQUIRED_ROLES"), os.Getenv("MFA_PHISHING_RESISTANT_ROLES"), os.Getenv("MFA_SECRET_KEY_HEX")
 	rpID, originsVar := os.Getenv("WEBAUTHN_RP_ID"), os.Getenv("WEBAUTHN_ORIGINS")
 	switch {
 	case rolesVar == "" && strictVar == "" && keyHex == "" && rpID == "" && originsVar == "":
+		if recovery == "on" {
+			log.Fatalf("authentication: MFA_RECOVERY_CODES=on, and the second factor is off: a recovery code stands in for a second factor (ADR-0177) — refusing to start")
+		}
 		log.Printf("authentication: second factor off — no role requires it (MFA_REQUIRED_ROLES, MFA_PHISHING_RESISTANT_ROLES not set)")
 		return
 	case rolesVar == "" && strictVar == "":
@@ -467,6 +476,16 @@ func configureMFA(svc *application.AuthenticationService, repo interface {
 		log.Fatalf("authentication: %v — refusing to start", err)
 	}
 	svc.WithMFA(roles, repo, sealer).WithMFAAction(repo)
+	// ADR-0177: off unless on; a reset erases the codes kept from a time they were on, either way.
+	svc.WithRecoveryCodeStore(repo)
+	if recovery == "on" {
+		key, err := application.RecoveryCodeKey(keyHex)
+		if err != nil {
+			log.Fatalf("authentication: %v — refusing to start", err)
+		}
+		svc.WithRecoveryCodes(repo, key)
+		log.Printf("authentication: recovery codes on (MFA_RECOVERY_CODES=on) — never for the roles of MFA_PHISHING_RESISTANT_ROLES")
+	}
 	if rpID != "" {
 		var origins []string
 		for _, o := range strings.Split(originsVar, ",") {

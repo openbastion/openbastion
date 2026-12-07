@@ -42,3 +42,19 @@
 - **Générer les codes à l'enrôlement seulement** : écarté ; le titulaire qui les a utilisés ou perdus doit pouvoir les renouveler sans administrateur, sur preuve de son facteur.
 - **Les accepter pour les rôles stricts** : écarté (point 6).
 - **Un code de récupération qui remplace aussi le mot de passe** : écarté ; il deviendrait un mot de passe de secours, hors de toute politique de mot de passe.
+
+**Mise en œuvre** (7 décembre 2026)
+
+- Authentication : `application/recovery_codes.go` (`StartRecoveryCodes`, `GenerateRecoveryCodes`, `VerifyRecoveryCode`, `RecoveryCodeKey`), `infrastructure/recovery_code_store.go` (mémoire et PostgreSQL), migration `014_recovery_codes.sql` ; deux routes internes réservées au certificat `api-gateway` et `POST /auth/v1/mfa/recovery/verify` (`docs/api/grpc/README.md` § 23) ; `recovery_codes` dans la liste des moyens (§ 21). `MFA_RECOVERY_CODES` : `on`, `off` ou vide ; toute autre valeur, ou `on` sans second facteur, arrête le service.
+- Gateway : `POST /auth/me/recovery-codes/start` et `POST /auth/me/recovery-codes` (jeton vérifié, corps reconstruit, réponses relues strictement, `503` sinon), `POST /auth/mfa/recovery/verify` comme les autres étapes du second facteur ; `recoveryCodes` dans `GET /auth/me/devices`.
+- `@openbastion/auth-ui` : `readChallenge` lit `recovery`, `submitRecoveryCode`, `normalizeRecoveryCode` ; l'écran du second facteur propose « Utiliser un code de récupération » quand le défi l'annonce. Portail : section « Codes de récupération » du profil (nombre restant, génération sur preuve, codes affichés une fois).
+- **Écarts et précisions** :
+  - la migration est `014`, pas `013` : `013_login_failures.sql` (ADR-0181) l'a précédée ;
+  - `recovery` n'est annoncé qu'**à côté d'un facteur que le compte détient** (jamais dans un défi `enrollment_required`) et **seulement s'il reste un code** : un compte dont les rôles exigent un facteur qu'il n'a plus s'enrôle, il ne se rattrape pas par un code ;
+  - la preuve de génération porte sur les facteurs que le compte **détient** (TOTP ou clé), pas sur tous ceux que ses rôles admettent ;
+  - le code est **consommé avant l'audit** de la connexion : deux connexions au même instant ne peuvent pas l'user toutes deux ; si l'audit refuse ensuite, le code est perdu sans jeton (fail-closed) ;
+  - une preuve fausse compte un essai du défi et un échec du verrou d'ADR-0181, dans un espace à part (`recovery-proof`, par compte) ; la génération prend aussi au budget de connexion de l'adresse ; le défi d'un autre compte est refusé sans compter contre lui ; ce verrou-là ne se lève pas par `openbastion-cli auth unlock` (qui ne connaît que les sources de connexion) : il expire ;
+  - la Gateway traduit un `401` des routes internes de génération en `403` : le jeton du porteur était bon, et la page ne doit pas le prendre pour une session expirée ;
+  - `mfa reset` efface les codes **même quand la fonction est désactivée** (des codes générés avant une désactivation ne survivent pas à une remise à zéro) ;
+  - la génération ne se fait que dans le portail (point 4 ne nomme pas d'application) ; l'Admin UI ne propose que l'usage à la connexion ;
+  - « l'interface l'annonce sous deux codes » : le portail marque le nombre restant en avertissement à deux et moins, en danger à zéro.

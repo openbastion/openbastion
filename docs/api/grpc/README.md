@@ -763,11 +763,12 @@ Transport HTTP/JSON sous mTLS, sans message Protobuf. Deux routes, appelables pa
 - **`GET /auth/v1/internal/users/{user_id}/devices`** :
   - compte actif : `user_id`, `exists: true`, `active: true`, `devices` (liste, même vide), de la plus ancienne à la plus récente ; chaque entrée : `id` (opaque : `k_` et 22 caractères base64url, empreinte SHA-256 de l'identifiant de la clé), `kind` (`security-key`), `name` (64 caractères au plus, `""` s'il n'a pas été donné), `created_at` et, si la clé a déjà signé une connexion, `last_used_at` ;
   - compte inconnu ou désactivé : `user_id`, `exists`, `active`, et rien d'autre ; la Gateway répond alors `401` ;
+  - `recovery_codes` (ADR-0177) : `{remaining, created_at}`, présent seulement quand `MFA_RECOVERY_CODES=on` et que le compte a déjà généré des codes ; jamais un code ni une empreinte ;
   - jamais : identifiant ni clé publique d'une clé, compteur de signatures ;
   - base indisponible : `503`, jamais une liste partielle.
 - **`PATCH /auth/v1/internal/users/{user_id}/devices/{device_id}`** `{"name": "…"}` (seul champ, 4 Kio au plus) : `204` ; `400` nom hors bornes (après NFC et retrait des espaces des deux bouts : 1 à 64 caractères, ni `Cc`, ni `Cf`, ni `Zl`, ni `Zp`) ; `404` clé inconnue, d'un autre compte, ou compte inconnu ou désactivé ; `503` audit indisponible (`auth.device_renamed` est écrit avant le renommage) ou base indisponible.
 
-La Gateway relit la réponse du `GET` strictement (champs inconnus refusés, `user_id` égal au `sub`, `kind` connu, identifiant de la bonne forme et unique, nom de 64 caractères au plus, 32 entrées au plus) ; tout écart donne `503`. Elle sert `GET /auth/me/devices` et `PATCH /auth/me/devices/{deviceId}` (`openapi.yaml`).
+La Gateway relit la réponse du `GET` strictement (champs inconnus refusés, `user_id` égal au `sub`, `kind` connu, identifiant de la bonne forme et unique, nom de 64 caractères au plus, 32 entrées au plus, `recovery_codes.remaining` de 0 à 10 et `created_at` présent) ; tout écart donne `503`. Elle sert `GET /auth/me/devices` et `PATCH /auth/me/devices/{deviceId}` (`openapi.yaml`).
 
 ## 22. API Gateway → Authentication Service — orientation d'un identifiant par son domaine (ADR-0180)
 
@@ -779,3 +780,13 @@ Transport HTTP/JSON sous mTLS, sans message Protobuf. **`POST /auth/v1/discover`
 - Aucune base n'est lue (la méthode ne prend pas de contexte), rien n'est écrit au journal ni à l'audit.
 
 La Gateway relit la réponse strictement (champs inconnus refusés ; `password` sans fournisseur ; `oidc` avec un fournisseur de 0 à 32 caractères `[a-z0-9-]`) ; tout écart donne `503`. Elle sert `POST /auth/discover` (`openapi.yaml`). `POST /auth/v1/oidc/start` prend en plus `loginHint` (256 octets au plus, sans caractère de contrôle ; `400` sinon), transmis au fournisseur comme `login_hint`.
+
+## 23. API Gateway → Authentication Service — codes de récupération (ADR-0177)
+
+Transport HTTP/JSON sous mTLS, sans message Protobuf. Deux routes internes, appelables par le seul certificat `api-gateway`, qui y met le `sub` du jeton vérifié ; une route de connexion, appelable comme les autres étapes du second facteur. Aucun paramètre de requête n'est accepté (`400`). `Cache-Control: no-store` sur chaque réponse.
+
+- **`POST /auth/v1/internal/users/{user_id}/recovery-codes/start`** (aucun corps lu) : `200` `{challenge, expires_in, factors, webauthn}` — `factors` ne contient que `totp` ou `webauthn`, ceux que le compte détient ; `webauthn` (les options de `navigator.credentials.get`) seulement s'il a une clé. Le défi est de type `recovery_codes`, lié au compte, 5 minutes et 5 essais. `404` fonction désactivée ; `409` rôle strict ou aucun facteur ; `401` compte inconnu ou désactivé ; `503` base indisponible.
+- **`POST /auth/v1/internal/users/{user_id}/recovery-codes`** `{challenge, code}` ou `{challenge, credential}` (champs inconnus refusés, 64 Kio au plus) : `200` `{codes}` — dix codes, chacun `XXXX-XXXX-XXXX-XXXX` en base32 de Crockford. `401` preuve refusée (défi inconnu, expiré, épuisé, d'un autre compte — celui-ci sans compter d'essai —, code ou signature faux) ; `429` compte verrouillé (ADR-0181, espace `recovery-proof`) ; `404`, `409` comme ci-dessus ; `503` audit (`auth.recovery_codes_generated`, écrit avant le remplacement) ou base indisponible.
+- **`POST /auth/v1/mfa/recovery/verify`** `{challenge, code}` : le défi d'une connexion (`required`) ; `200` le jeton ; `401` code faux ou déjà utilisé, rôle strict ; `404` fonction désactivée ; `429` identifiant verrouillé ; `503` audit (`auth.login_recovery_code`, avec `recovery_codes_remaining`) ou base indisponible.
+
+La Gateway relit les réponses strictement (champs inconnus refusés ; preuve : défi de 1 à 128 octets, `expires_in` de 1 à 600, un ou deux facteurs distincts parmi `totp` et `webauthn`, `webauthn` objet ; codes : exactement dix, distincts, de la bonne forme) ; tout écart donne `503`. Elle traduit un `401` des deux routes internes en `403` : le jeton était bon, et la page ne doit pas le prendre pour une connexion à refaire. Elle sert `POST /auth/me/recovery-codes/start`, `POST /auth/me/recovery-codes` et `POST /auth/mfa/recovery/verify` (`openapi.yaml`).

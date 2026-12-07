@@ -37,7 +37,20 @@ Un compte déjà enrôlé ne peut pas être réenrôlé, même avec un code vala
 openbastion-cli mfa reset -authn https://authentication:8086 -username alice     # ldap:<id> pour un compte d'annuaire
 ```
 
-Le secret est oublié ; l'utilisateur se réenrôle avec un nouveau code. Il n'y a pas de codes de secours.
+Le secret, les clés et les **codes de récupération** sont oubliés ; l'utilisateur se réenrôle avec un nouveau code.
+
+## Codes de récupération (ADR-0177)
+
+**Désactivés par défaut.** `MFA_RECOVERY_CODES=on` (Authentication Service) permet à un titulaire qui détient un second facteur de générer, depuis le portail (`Profil`, « Codes de récupération »), **dix codes** à usage unique : chacun remplace son second facteur pour **une** connexion, après un mot de passe juste. La variable exige le second facteur (`MFA_REQUIRED_ROLES`, `MFA_SECRET_KEY_HEX`) ; une autre valeur que `on` ou `off` empêche le service de démarrer.
+
+- **Générer exige une preuve fraîche** : le titulaire connecté saisit un code de son application ou signe avec sa clé ; son jeton seul ne suffit pas. Une nouvelle série annule toute la précédente, utilisée ou non. Les codes sont **affichés une seule fois** (quatre groupes de quatre caractères, sans `I`, `L`, `O`, `U`) ; le serveur n'en garde qu'une empreinte.
+- **Jamais pour un rôle strict** (`MFA_PHISHING_RESISTANT_ROLES`) : ni génération (`409`), ni connexion, même avec des codes générés avant que le rôle soit donné.
+- **Jamais à la place d'un enrôlement** : un compte sans facteur ne s'en voit pas proposer, et un code ne sert pas de preuve pour en générer d'autres.
+- **À la connexion**, le défi annonce `recovery` quand il reste au compte un code inutilisé ; l'écran du second facteur propose alors « Utiliser un code de récupération ». Un code faux compte un essai du défi, un échec de l'identifiant (ADR-0181) et prend au budget de l'adresse.
+- **L'audit** : `auth.recovery_codes_generated` avant que les codes soient rendus, `auth.login_recovery_code` (avec le nombre restant) avant le jeton. Une connexion par code est le signe qu'un facteur est perdu : surveillez-la. Le titulaire voit le nombre restant dans son profil.
+- **`mfa reset`** efface les codes, que la fonction soit active ou non.
+
+C'est un moyen de plus de passer le second facteur, **qui ne résiste pas à l'hameçonnage** : qui obtient un mot de passe et un code obtient une session. Ne l'activez que si l'attente d'un administrateur coûte plus que ce risque.
 
 ## Ce que l'utilisateur voit, et les règles
 

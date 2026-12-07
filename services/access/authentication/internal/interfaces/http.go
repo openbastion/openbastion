@@ -41,6 +41,8 @@ func (s *HTTPServer) Routes() *http.ServeMux {
 	mux.HandleFunc("GET /auth/v1/internal/users/{user_id}/profile", s.handleGetUserProfile)                 // ADR-0163
 	mux.HandleFunc("GET /auth/v1/internal/users/{user_id}/devices", s.handleGetUserDevices)                 // ADR-0175
 	mux.HandleFunc("PATCH /auth/v1/internal/users/{user_id}/devices/{device_id}", s.handleRenameUserDevice) // ADR-0175
+	mux.HandleFunc("POST /auth/v1/internal/users/{user_id}/recovery-codes/start", s.handleRecoveryStart)    // ADR-0177
+	mux.HandleFunc("POST /auth/v1/internal/users/{user_id}/recovery-codes", s.handleRecoveryGenerate)       // ADR-0177
 	mux.HandleFunc("/auth/v1/oidc", s.handleOIDCInfo)
 	mux.HandleFunc("/auth/v1/oidc/start", s.handleOIDCStart)
 	mux.HandleFunc("/auth/v1/discover", s.handleDiscover) // ADR-0180
@@ -48,6 +50,7 @@ func (s *HTTPServer) Routes() *http.ServeMux {
 	mux.HandleFunc("/auth/v1/ldap", s.handleLDAPInfo)
 	mux.HandleFunc("/auth/v1/ldap/login", s.handleLDAPLogin)
 	mux.HandleFunc("/auth/v1/mfa/verify", s.handleMFAVerify)
+	mux.HandleFunc("/auth/v1/mfa/recovery/verify", s.handleRecoveryVerify) // ADR-0177
 	mux.HandleFunc("/auth/v1/mfa/enroll", s.handleMFAEnroll)
 	mux.HandleFunc("/auth/v1/mfa/enroll/confirm", s.handleMFAConfirm)
 	mux.HandleFunc("/auth/v1/mfa/webauthn/verify", s.handleWebAuthnVerify)

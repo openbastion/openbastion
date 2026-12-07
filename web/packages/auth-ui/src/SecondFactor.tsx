@@ -1,9 +1,9 @@
-import { KeyboardEvent, ReactNode, useId, useRef, useState } from "react";
-import { Button } from "@openbastion/ui";
-import { AuthPost, Challenge, signWithKey, submitCode } from "./ceremonies";
+import { FormEvent, KeyboardEvent, ReactNode, useId, useRef, useState } from "react";
+import { Button, Form, Input, Label } from "@openbastion/ui";
+import { AuthPost, Challenge, signWithKey, submitCode, submitRecoveryCode } from "./ceremonies";
 import { CodeForm } from "./CodeForm";
 import { EnrollWizard } from "./EnrollWizard";
-import { ghostHoverClass, Heading, hintClass, Icon, join, linkClass, StepMark, submitClass } from "./parts";
+import { fieldClass, ghostHoverClass, Heading, hintClass, Icon, join, linkClass, StepMark, submitClass } from "./parts";
 import { EnrollText, SecondFactorText } from "./text";
 import { Credentials } from "./webauthn";
 
@@ -33,6 +33,9 @@ export function SecondFactor({ post, challenge, text, enrollText, renderError, o
   const totp = challenge.factors.includes("totp");
   const [method, setMethod] = useState<Method>(key ? "webauthn" : "totp");
   const [adding, setAdding] = useState(false);
+  const [recovering, setRecovering] = useState(false);
+  const [recoveryCode, setRecoveryCode] = useState("");
+  const recovery = challenge.kind === "required" && challenge.factors.includes("recovery");
   const [error, setError] = useState<unknown>();
   const [busy, setBusy] = useState(false);
   const tabs = useRef<(HTMLButtonElement | null)[]>([]);
@@ -79,6 +82,15 @@ export function SecondFactor({ post, challenge, text, enrollText, renderError, o
   const withKey = () => run(async () => onToken((await signWithKey(post, challenge, credentials)).accessToken));
   const withCode = (code: string) => run(async () => onToken((await submitCode(post, challenge, code)).accessToken));
 
+  // The recovery code leaves the form as soon as it is sent, right or wrong: the server consumes it
+  // only when it is right, and a code typed twice is not worth keeping on the screen.
+  function withRecovery(e: FormEvent) {
+    e.preventDefault();
+    const sent = recoveryCode;
+    setRecoveryCode("");
+    run(async () => onToken((await submitRecoveryCode(post, challenge, sent)).accessToken));
+  }
+
   const methods: Method[] = [...(key ? (["webauthn"] as const) : []), ...(totp ? (["totp"] as const) : [])];
   // Arrow keys move between tabs (WAI-ARIA tabs pattern).
   function onTabKey(e: KeyboardEvent, index: number) {
@@ -109,7 +121,32 @@ export function SecondFactor({ post, challenge, text, enrollText, renderError, o
       <StepMark />
       <Heading title={text.title} description={key && !totp ? text.keyOnly : text.description} />
       {account}
-      {methods.length > 1 ? (
+      {recovering ? (
+        <Form className="grid gap-2" onSubmit={withRecovery} aria-label={text.recoveryFormAria}>
+          <Label htmlFor={`${ids}-recovery`} className="text-sm font-semibold text-login-text">{text.recoveryLabel}</Label>
+          <Input
+            id={`${ids}-recovery`}
+            name="recoveryCode"
+            autoComplete="off"
+            autoCapitalize="characters"
+            spellCheck={false}
+            autoFocus
+            maxLength={24}
+            className={join(fieldClass, "font-mono tracking-wide")}
+            value={recoveryCode}
+            onChange={(e) => setRecoveryCode(e.target.value)}
+            aria-describedby={`${ids}-recovery-hint`}
+            required
+          />
+          <p id={`${ids}-recovery-hint`} className={hintClass}>{text.recoveryHint}</p>
+          <Button type="submit" variant="primary" className={submitClass} disabled={busy || recoveryCode.trim() === ""}>
+            {text.validate}
+          </Button>
+          <Button className={join(linkClass, "[&:hover:not(:disabled)]:text-login-accent", ghostHoverClass)} variant="ghost" onClick={() => setRecovering(false)} disabled={busy}>
+            {text.recoveryBack}
+          </Button>
+        </Form>
+      ) : methods.length > 1 ? (
         <>
           <div role="tablist" aria-label={text.tabsAria} className="mb-4 grid grid-cols-2 gap-1 rounded-login-control border border-login-border bg-login-surface p-1">
             {methods.map((m, i) => (
@@ -145,7 +182,12 @@ export function SecondFactor({ post, challenge, text, enrollText, renderError, o
       ) : (
         codePanel
       )}
-      {key && (
+      {recovery && !recovering && (
+        <Button className={join(linkClass, "mt-4 [&:hover:not(:disabled)]:text-login-accent", ghostHoverClass)} variant="ghost" onClick={() => setRecovering(true)} disabled={busy}>
+          {text.useRecovery}
+        </Button>
+      )}
+      {key && !recovering && (
         <Button className={join(linkClass, "mt-4 [&:hover:not(:disabled)]:text-login-accent", ghostHoverClass)} variant="ghost" onClick={() => setAdding(true)} disabled={busy}>
           {text.addKey}
         </Button>

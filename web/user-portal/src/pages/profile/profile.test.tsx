@@ -1,9 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { Api } from "../../shared/api";
 import { App } from "../../app/App";
 import { validProfile } from "./profile";
-import { validDevices } from "./devices";
+import { readRecoveryCodes, validDevices } from "./devices";
+import { validCodes, validProof } from "./recovery";
 
 // UP-06, profile (ADR-0163 § 4): GET /me/profile, read strictly, read-only.
 
@@ -57,7 +58,7 @@ async function openProfile(answer: Answer, more: Record<string, Answer> = {}) {
 }
 
 describe("User Portal — UP-06, profile", () => {
-  it("shows the identity, the roles and the second factor, and offers no gesture but naming a key", async () => {
+  it("shows the identity, the roles and the second factor, and offers no gesture but naming a key and generating codes", async () => {
     const { calls } = await openProfile({ body: profile() });
     await screen.findByText("Alice A.");
     expect(screen.getByText("Fournisseur d'identité (OIDC)")).toBeTruthy();
@@ -71,9 +72,11 @@ describe("User Portal — UP-06, profile", () => {
     expect(keyRows[0].querySelectorAll("time")[1]?.getAttribute("dateTime")).toBe("2026-12-04T08:30:00Z");
     expect(keyRows[1].textContent).toContain("Jamais utilisée");
     expect(screen.getByText(/nommer vos clés/)).toBeTruthy();
-    // No gesture on a factor but naming a key: « Actualiser », and « Renommer » for each key.
+    await screen.findByText("Vous n'avez pas encore de codes de récupération.");
+    // No gesture on a factor but naming a key and generating codes: « Actualiser », « Renommer »
+    // for each key, and the generation, which asks for the factor first (ADR-0177).
     const section = screen.getByRole("heading", { name: "Mon profil" }).closest("section")!;
-    expect(within(section).getAllByRole("button").map((b) => b.textContent)).toEqual(["Actualiser", "Renommer", "Renommer"]);
+    expect(within(section).getAllByRole("button").map((b) => b.textContent)).toEqual(["Actualiser", "Renommer", "Renommer", "Générer mes codes"]);
     expect(calls.filter((c) => c.method !== "GET" && c.path !== "/auth/login")).toEqual([]);
     expect(calls.filter((c) => c.path === "/me/profile").map((c) => c.method)).toEqual(["GET"]);
   });
@@ -92,8 +95,9 @@ describe("User Portal — UP-06, profile", () => {
     const field = screen.getByLabelText("Nouveau nom (64 caractères au plus)") as HTMLInputElement;
     expect(field.maxLength).toBe(64);
     fireEvent.change(field, { target: { value: " Clé de secours " } });
+    const before = calls.filter((c) => c.path === "/auth/me/devices").length;
     fireEvent.click(screen.getByRole("button", { name: "Enregistrer" }));
-    await waitFor(() => expect(calls.filter((c) => c.path === "/auth/me/devices")).toHaveLength(2));
+    await waitFor(() => expect(calls.filter((c) => c.path === "/auth/me/devices")).toHaveLength(before + 1));
     expect(calls.filter((c) => c.method === "PATCH")).toEqual([{ method: "PATCH", path: `/auth/me/devices/${keyB}`, body: { name: " Clé de secours " } }]);
   });
 
@@ -137,6 +141,126 @@ describe("User Portal — UP-06, profile", () => {
       expect(document.body.textContent).not.toContain("bob");
     });
   }
+});
+
+// ADR-0177: the recovery codes. Their state comes with the list of means, never a code; a new set
+// asks for the factor, is shown once, and is gone when the holder says they have it.
+const tenCodes = ["0123-4567-89AB-CDEF", "GHJK-MNPQ-RSTV-WXYZ", ...Array.from({ length: 8 }, (_, i) => `0000-0000-0000-000${i + 1}`)];
+const proof = (factors: string[], webauthn?: unknown) => ({ challenge: "rc-ch", expiresIn: 300, factors, ...(webauthn ? { webauthn } : {}) });
+
+describe("User Portal — recovery codes (ADR-0177)", () => {
+  afterEach(() => {
+    Reflect.deleteProperty(navigator, "credentials");
+  });
+
+  it("says how many are left, and warns when few are", async () => {
+    await openProfile({ body: profile() }, { "GET /auth/me/devices": { body: { ...devices(), recoveryCodes: { remaining: 2, createdAt: "2026-12-01T09:00:00Z" } } } });
+    expect(await screen.findByText("2 codes restants sur 10")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Générer une nouvelle série" })).toBeTruthy();
+    expect(screen.getByText(/annule tous les codes précédents/)).toBeTruthy();
+  });
+
+  it("is not offered to an account without a second factor", async () => {
+    await openProfile({ body: profile({ mfa: { totp: false, securityKeys: [] } }) });
+    await screen.findByText("Non configurée");
+    expect(screen.queryByText("Codes de récupération")).toBeNull();
+  });
+
+  it("a new set: the factor first, then the ten codes once, gone when the holder has them", async () => {
+    const { calls } = await openProfile(
+      { body: profile() },
+      { "POST /auth/me/recovery-codes/start": { body: proof(["totp"]) }, "POST /auth/me/recovery-codes": { body: { codes: tenCodes } } },
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Générer mes codes" }));
+    const code = await screen.findByLabelText("Code à six chiffres");
+    expect(screen.queryByText("Signer avec ma clé de sécurité")).toBeNull(); // the proof offers TOTP only
+    fireEvent.change(code, { target: { value: "12a3456" } });
+    fireEvent.click(screen.getByRole("button", { name: "Valider le code" }));
+    const list = await screen.findByRole("list", { name: "Vos dix codes de récupération" });
+    expect(within(list).getAllByRole("listitem").map((li) => li.textContent)).toEqual(tenCodes);
+    expect(screen.getByText(/ne seront plus jamais affichés/)).toBeTruthy();
+    expect(calls.filter((c) => c.path.startsWith("/auth/me/recovery-codes"))).toEqual([
+      { method: "POST", path: "/auth/me/recovery-codes/start", body: {} },
+      { method: "POST", path: "/auth/me/recovery-codes", body: { challenge: "rc-ch", code: "123456" } },
+    ]);
+    fireEvent.click(screen.getByRole("button", { name: "J'ai conservé mes codes" }));
+    await screen.findByText("Vous n'avez pas encore de codes de récupération.");
+    expect(document.body.textContent).not.toContain("0123-4567-89AB-CDEF");
+  });
+
+  it("a key proves it: its signature is sent, not a code", async () => {
+    const buf = (...b: number[]) => new Uint8Array(b).buffer;
+    const get = vi.fn(async () => ({ id: "Cgs", rawId: buf(10, 11), type: "public-key", response: { clientDataJSON: buf(1), authenticatorData: buf(2), signature: buf(3), userHandle: buf(4) }, getClientExtensionResults: () => ({}) }));
+    Object.defineProperty(navigator, "credentials", { value: { get, create: vi.fn() }, configurable: true });
+    const { calls } = await openProfile(
+      { body: profile() },
+      { "POST /auth/me/recovery-codes/start": { body: proof(["webauthn"], { publicKey: { challenge: "AQID", rpId: "localhost" } }) }, "POST /auth/me/recovery-codes": { body: { codes: tenCodes } } },
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Générer mes codes" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Signer avec ma clé de sécurité" }));
+    await screen.findByRole("list", { name: "Vos dix codes de récupération" });
+    expect(get).toHaveBeenCalledTimes(1);
+    const sent = calls.find((c) => c.path === "/auth/me/recovery-codes")!.body as Record<string, unknown>;
+    expect(Object.keys(sent).sort()).toEqual(["challenge", "credential"]);
+  });
+
+  for (const [status, message] of [
+    [403, /Second facteur refusé/],
+    [409, /n'admet pas les codes de récupération/],
+    [429, /Trop de tentatives/],
+    [503, /ne peuvent pas être générés pour l'instant/],
+  ] as const) {
+    it(`a generation refused (${status}) shows no code and keeps the session`, async () => {
+      await openProfile({ body: profile() }, { "POST /auth/me/recovery-codes/start": { body: proof(["totp"]) }, "POST /auth/me/recovery-codes": { status, body: "refused" } });
+      fireEvent.click(await screen.findByRole("button", { name: "Générer mes codes" }));
+      fireEvent.change(await screen.findByLabelText("Code à six chiffres"), { target: { value: "123456" } });
+      fireEvent.click(screen.getByRole("button", { name: "Valider le code" }));
+      expect(await screen.findByText(message)).toBeTruthy();
+      expect(screen.queryByRole("list", { name: "Vos dix codes de récupération" })).toBeNull();
+      expect(screen.queryByText(/Votre connexion a expiré/)).toBeNull();
+    });
+  }
+
+  it("an installation without recovery codes says so", async () => {
+    await openProfile({ body: profile() }, { "POST /auth/me/recovery-codes/start": { status: 404, body: "off" } });
+    fireEvent.click(await screen.findByRole("button", { name: "Générer mes codes" }));
+    expect(await screen.findByText(/ne propose pas de codes de récupération/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Générer mes codes" })).toBeNull();
+  });
+
+  it("codes out of contract are never shown", async () => {
+    await openProfile({ body: profile() }, { "POST /auth/me/recovery-codes/start": { body: proof(["totp"]) }, "POST /auth/me/recovery-codes": { body: { codes: tenCodes.slice(0, 9) } } });
+    fireEvent.click(await screen.findByRole("button", { name: "Générer mes codes" }));
+    fireEvent.change(await screen.findByLabelText("Code à six chiffres"), { target: { value: "123456" } });
+    fireEvent.click(screen.getByRole("button", { name: "Valider le code" }));
+    expect(await screen.findByText(/ne peuvent pas être générés/)).toBeTruthy();
+    expect(document.body.textContent).not.toContain("0123-4567-89AB-CDEF");
+  });
+});
+
+describe("the recovery codes, read strictly", () => {
+  it("the state: the count and a date, nothing else", () => {
+    expect(readRecoveryCodes({ devices: [] })).toBeUndefined();
+    expect(readRecoveryCodes({ devices: [], recoveryCodes: { remaining: 10, createdAt: "2026-12-01T09:00:00Z" } })).toEqual({ remaining: 10, createdAt: "2026-12-01T09:00:00Z" });
+    for (const rc of [{ remaining: 11, createdAt: "2026-12-01T09:00:00Z" }, { remaining: -1, createdAt: "2026-12-01T09:00:00Z" }, { remaining: 1.5, createdAt: "2026-12-01T09:00:00Z" },
+      { remaining: 3 }, { remaining: 3, createdAt: "2026-12-01T09:00:00Z", codes: ["x"] }, null]) {
+      expect(readRecoveryCodes({ devices: [], recoveryCodes: rc })).toBeNull();
+      expect(validDevices({ devices: [], recoveryCodes: rc })).toBeNull();
+    }
+  });
+  it("the proof: one or two known factors, a bounded life, options as an object", () => {
+    expect(validProof(proof(["totp", "webauthn"], { publicKey: {} }))?.factors).toEqual(["totp", "webauthn"]);
+    for (const p of [proof(["recovery"]), proof([]), proof(["totp", "totp"]), proof(["webauthn"]), { ...proof(["totp"]), expiresIn: 3600 }, { ...proof(["totp"]), challenge: "" }, { ...proof(["totp"]), userId: "u_bob" }]) {
+      expect(validProof(p)).toBeNull();
+    }
+  });
+  it("the codes: exactly ten, distinct, in four groups of Crockford's base32", () => {
+    expect(validCodes({ codes: tenCodes })).toEqual(tenCodes);
+    for (const c of [tenCodes.slice(0, 9), [...tenCodes.slice(0, 9), tenCodes[0]], [...tenCodes.slice(0, 9), "0000-0000-0000-000U"], [...tenCodes.slice(0, 9), "0000000000000009"]]) {
+      expect(validCodes({ codes: c })).toBeNull();
+    }
+    expect(validCodes({ codes: tenCodes, userId: "u_bob" })).toBeNull();
+  });
 });
 
 describe("validDevices", () => {

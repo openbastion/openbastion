@@ -75,6 +75,9 @@ type Devices struct {
 	Exists  bool
 	Active  bool
 	Devices []Device
+	// RecoveryCodes, when they are on and the account has had codes (ADR-0177): how many are left,
+	// never a code.
+	RecoveryCodes *domain.RecoveryCodeState
 }
 
 // deviceID is the opaque identifier of a credential: a digest, so that the list says nothing of
@@ -126,6 +129,16 @@ func (s *AuthenticationService) MyDevices(ctx context.Context, userID string) (D
 			CreatedAt: k.CreatedAt.UTC(), LastUsedAt: k.LastUsedAt.UTC()})
 	}
 	sort.SliceStable(out.Devices, func(i, j int) bool { return out.Devices[i].CreatedAt.Before(out.Devices[j].CreatedAt) })
+	if s.recovery != nil {
+		st, err := s.recovery.RecoveryCodes(ctx, userID)
+		if err != nil {
+			return Devices{}, err
+		}
+		if !st.CreatedAt.IsZero() {
+			st.CreatedAt = st.CreatedAt.UTC()
+			out.RecoveryCodes = &st
+		}
+	}
 	return out, nil
 }
 

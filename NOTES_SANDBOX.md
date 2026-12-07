@@ -6394,3 +6394,28 @@ Validation de l'incrément 65 :
 
   Dix-huit contre-épreuves (seize Go, deux `AuthFlow`), chacune attrapée. Une première version du cas « signe kelvin » ne testait rien : corrigée, puis éprouvée par la mutation `strings.ToLower`.
 - **Suite** : ADR-0177 (codes de récupération).
+
+## 7 décembre 2026 — ADR-0177 mis en œuvre : des codes de récupération à usage unique, jamais pour un rôle strict
+
+- **Livré** :
+  - `MFA_RECOVERY_CODES` (`on`, `off` ou vide ; désactivé par défaut) ; `on` sans second facteur, ou une autre valeur, arrête l'Authentication Service ;
+  - dix codes de 80 bits, rendus une fois en quatre groupes de quatre caractères base32 de Crockford, gardés en HMAC-SHA256 lié au compte (clé HKDF de `MFA_SECRET_KEY_HEX`), table `mfa_recovery_codes` (migration `014`) ;
+  - génération par le titulaire, dans le portail : `POST /auth/me/recovery-codes/start` puis `POST /auth/me/recovery-codes` sur preuve fraîche du facteur détenu (TOTP ou clé), audit avant de rendre ;
+  - à la connexion : le défi annonce `recovery` à côté d'un facteur détenu quand il reste un code ; `POST /auth/mfa/recovery/verify` ; « Utiliser un code de récupération » dans l'écran partagé du second facteur (Admin UI et portail) ;
+  - `recoveryCodes` (nombre restant, date) dans `GET /auth/me/devices` ; `mfa reset` efface les codes, fonction active ou non.
+- **Choix renversables** :
+  - `recovery` n'est jamais annoncé dans un enrôlement ni sans code restant ;
+  - la preuve de génération porte sur les facteurs détenus ; une preuve fausse compte au verrou d'ADR-0181 dans un espace `recovery-proof` par compte (qui expire, `auth unlock` ne le lève pas) ;
+  - la Gateway traduit le `401` amont des routes de génération en `403`, pour que le portail ne le prenne pas pour une session expirée ;
+  - le code est consommé avant l'audit de la connexion (perdu si l'audit refuse) ;
+  - génération dans le portail seulement ; le profil lit `/auth/me/devices` deux fois (clés et codes).
+- **Écarts avec l'ADR**, écrits dans sa section « Mise en œuvre ».
+- **Preuves** :
+  - Authentication : application, dépôts en mémoire et en PostgreSQL réel (douze consommations simultanées d'un même code : une seule réussit), interfaces HTTP, règles d'appelant ;
+  - Gateway : corps reconstruits, réponses hors contrat `503`, budget de connexion, `401` → `403` ;
+  - Vitest : Admin UI 430, portail 231 ;
+  - `test/integration` `TestRecoveryCodes` sur processus réels : refus de démarrer, génération à travers la Gateway (jeton seul refusé, preuve fausse `403`), connexion par un code tapé en minuscules avec espaces, rejeu refusé, audit, remise à zéro, aucun code dans les journaux.
+
+  Vingt-six contre-épreuves : quatre ont d'abord survécu (empreinte non liée au compte, défi d'un autre compte compté, `O` lu comme `0`, rôle devenu strict pendant la preuve), attrapées après ajout de tests ; une est équivalente (sans le contrôle du code TOTP, le pas 0 d'un code faux est toujours refusé par le compare-échange).
+- **Instabilités vues en local, sans lien avec le lot** : sous une charge de 15 sur 6 cœurs, la suite Vitest de l'Admin UI dépasse le délai de 5 s sur un test différent à chaque passage (routage, sessions, écran) ; chacun passe seul.
+- **Suite** : ADR-0176 (passkey sans mot de passe).

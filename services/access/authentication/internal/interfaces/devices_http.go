@@ -21,6 +21,13 @@ type userDevicesResponse struct {
 	Exists  bool                `json:"exists"`
 	Active  bool                `json:"active"`
 	Devices *[]userDeviceRecord `json:"devices,omitempty"` // present, even empty, for an active account
+	// RecoveryCodes, when they are on and the account has had codes (ADR-0177): never a code.
+	RecoveryCodes *userRecoveryCodes `json:"recovery_codes,omitempty"`
+}
+
+type userRecoveryCodes struct {
+	Remaining int       `json:"remaining"`
+	CreatedAt time.Time `json:"created_at"`
 }
 
 type userDeviceRecord struct {
@@ -74,6 +81,9 @@ func (s *HTTPServer) handleGetUserDevices(w http.ResponseWriter, r *http.Request
 			list = append(list, rec)
 		}
 		out.Devices = &list
+		if d.RecoveryCodes != nil {
+			out.RecoveryCodes = &userRecoveryCodes{Remaining: d.RecoveryCodes.Remaining, CreatedAt: d.RecoveryCodes.CreatedAt}
+		}
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(out)

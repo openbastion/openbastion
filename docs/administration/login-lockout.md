@@ -6,7 +6,8 @@ Le budget du Gateway freine **une adresse** (ADR-0014) : 5 essais en rafale, pui
 
 - **Il compte les échecs d'un identifiant** :
   - un mot de passe faux, local ou d'annuaire ;
-  - un second facteur faux (code, clé de sécurité, code d'enrôlement) ;
+  - un second facteur faux (code, clé de sécurité, code d'enrôlement, code de récupération — ADR-0177) ;
+  - une preuve fausse avant la génération des codes de récupération, comptée **par compte** dans un espace à part (`recovery-proof`) : elle ne verrouille pas l'identifiant de connexion, et ce verrou-là ne se lève pas par `auth unlock` : il expire ;
   - qu'un compte porte cet identifiant ou non.
 
   L'identifiant est normalisé : espaces des deux bouts retirés, NFC, minuscules. `Alice` et ` alice ` sont donc un seul identifiant.

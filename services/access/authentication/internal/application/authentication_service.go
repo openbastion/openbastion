@@ -44,10 +44,15 @@ type AuthenticationService struct {
 	directories []directoryEntry
 
 	// The second factor (ADR-0062); nil mfa = off.
-	mfaRoles   map[string]bool
-	mfa        domain.MFARepository
-	sealer     SecretSealer
-	mfaActions domain.MFAActionRepository
+	mfaRoles map[string]bool
+	mfa      domain.MFARepository
+	sealer   SecretSealer
+	// Recovery codes (ADR-0177); nil = off. recoveryStore is set even when they are off: a reset
+	// erases the codes of a time they were on, which would stand again once they are turned back on.
+	recovery      domain.RecoveryCodeRepository
+	recoveryStore domain.RecoveryCodeRepository
+	recoveryKey   []byte
+	mfaActions    domain.MFAActionRepository
 
 	// WebAuthn (ADR-0065); nil = TOTP only.
 	webauthn    WebAuthn

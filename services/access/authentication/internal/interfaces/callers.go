@@ -21,6 +21,9 @@ func CallerRules() []mtls.Rule {
 		// verified token's sub.
 		{Method: http.MethodGet, Path: "/auth/v1/internal/users/{user_id}/devices", Template: true, Callers: []string{mtls.APIGateway}},
 		{Method: http.MethodPatch, Path: "/auth/v1/internal/users/{user_id}/devices/{device_id}", Template: true, Callers: []string{mtls.APIGateway}},
+		// ADR-0177: the holder's recovery codes, through the Gateway only.
+		{Method: http.MethodPost, Path: "/auth/v1/internal/users/{user_id}/recovery-codes/start", Template: true, Callers: []string{mtls.APIGateway}},
+		{Method: http.MethodPost, Path: "/auth/v1/internal/users/{user_id}/recovery-codes", Template: true, Callers: []string{mtls.APIGateway}},
 		// Federated login (ADR-0035): the Gateway forwards both ends of it.
 		{Method: http.MethodGet, Path: "/auth/v1/oidc", Callers: []string{mtls.APIGateway}},
 		{Method: http.MethodPost, Path: "/auth/v1/oidc/start", Callers: []string{mtls.APIGateway}},
@@ -32,6 +35,7 @@ func CallerRules() []mtls.Rule {
 		// The second factor (ADR-0062): the user's steps through the Gateway; the administrator's
 		// gestures from the CLI only.
 		{Method: http.MethodPost, Path: "/auth/v1/mfa/verify", Callers: []string{mtls.APIGateway}},
+		{Method: http.MethodPost, Path: "/auth/v1/mfa/recovery/verify", Callers: []string{mtls.APIGateway}}, // ADR-0177
 		{Method: http.MethodPost, Path: "/auth/v1/mfa/enroll", Callers: []string{mtls.APIGateway}},
 		{Method: http.MethodPost, Path: "/auth/v1/mfa/enroll/confirm", Callers: []string{mtls.APIGateway}},
 		{Method: http.MethodPost, Path: "/auth/v1/mfa/webauthn/verify", Callers: []string{mtls.APIGateway}},

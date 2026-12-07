@@ -36,6 +36,12 @@ type devicesFixture struct {
 
 func (f *devicesFixture) gateway(t *testing.T) http.Handler {
 	t.Helper()
+	return f.gatewayWith(t, 100)
+}
+
+// gatewayWith is gateway with a login budget of logins per address.
+func (f *devicesFixture) gatewayWith(t *testing.T, logins int) http.Handler {
+	t.Helper()
 	auth := newFakeTokenVerifierServer(t, "good-token", "user-verified", "alice", []string{"dba"})
 	t.Cleanup(auth.Close)
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -50,7 +56,7 @@ func (f *devicesFixture) gateway(t *testing.T) http.Handler {
 		_, _ = w.Write([]byte(f.answer))
 	}))
 	t.Cleanup(upstream.Close)
-	return interfaces.NewGatewayServer(&infrastructure.AuthenticationHTTPClient{BaseURL: auth.URL}, application.NewRateLimiter(100, time.Minute), application.NewRateLimiter(100, time.Minute), upstream.URL, "", "", "", "").Routes()
+	return interfaces.NewGatewayServer(&infrastructure.AuthenticationHTTPClient{BaseURL: auth.URL}, application.NewRateLimiter(100, time.Minute), application.NewRateLimiter(logins, time.Minute), upstream.URL, "", "", "", "").Routes()
 }
 
 func devicesCall(gw http.Handler, method, target, token, body string) *httptest.ResponseRecorder {

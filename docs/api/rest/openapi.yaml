@@ -596,13 +596,15 @@ paths:
   /auth/mfa/recovery/verify:
     post:
       tags: [auth]
-      summary: Termine une connexion par un code de récupération (ADR-0177, planifié)
+      summary: Termine une connexion par un code de récupération (ADR-0177)
       description: >
-        Planifié (ADR-0177, Accepté ; `MFA_RECOVERY_CODES=on`). Dans le défi d'une connexion
-        dont le mot de passe était bon, quand le défi annonce `recovery`. Le code est
-        consommé une fois. Jamais pour un rôle strict. Un code faux compte un essai du défi
-        et un échec de l'identifiant (ADR-0181). L'audit (`auth.login_recovery_code`) avant
-        le jeton.
+        Livré (ADR-0177 ; `MFA_RECOVERY_CODES=on`). Dans le défi d'une connexion dont le mot
+        de passe était bon, quand le défi annonce `recovery`. Le code est consommé une fois,
+        par une mise à jour conditionnelle : deux connexions au même instant n'en usent
+        qu'une. Jamais pour un rôle strict. Un code faux compte un essai du défi et un échec
+        de l'identifiant (ADR-0181) ; il prend aussi au budget de connexion de l'adresse.
+        L'audit (`auth.login_recovery_code`, avec le nombre restant) avant le jeton ; un code
+        juste dont l'audit refuse est consommé sans jeton (fail-closed).
       security: []
       requestBody:
         required: true
@@ -621,7 +623,9 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/TokenPair" }
         "401": { description: Défi inconnu, expiré ou épuisé ; code faux ou déjà utilisé ; rôle strict }
+        "404": { description: Les codes de récupération ne sont pas activés }
         "429": { description: Budget de connexion de l'adresse épuisé, ou identifiant verrouillé (`Retry-After`) }
+        "503": { description: L'audit refuse ; aucun jeton }
 
   /auth/mfa/push/start:
     post:
@@ -747,8 +751,9 @@ paths:
       description: >
         Livré (ADR-0175) pour les clés de sécurité (`security-key`), de la plus ancienne à la
         plus récente ; `id` est opaque (une empreinte), jamais l'identifiant de la clé.
-        Planifiés : `passkey` (ADR-0176), `trusted-device` (ADR-0178) et `recoveryCodes`
-        (ADR-0177, le nombre restant, jamais un code). Le compte est toujours celui du jeton ;
+        `recoveryCodes` (ADR-0177, livré) : le nombre restant et la date de génération, jamais
+        un code ; présent seulement quand `MFA_RECOVERY_CODES=on` et que le compte en a déjà
+        généré. Planifiés : `passkey` (ADR-0176), `trusted-device` (ADR-0178). Le compte est toujours celui du jeton ;
         un compte désactivé ou supprimé depuis reçoit 401. Toute réponse interne hors contrat
         (la liste d'un autre compte comprise) est un 503, jamais une liste partielle.
       responses:
@@ -776,8 +781,9 @@ paths:
                         backupEligible: { type: boolean, description: "Passkey : drapeau BE (synchronisable)" }
                   recoveryCodes:
                     type: object
+                    required: [remaining, createdAt]
                     properties:
-                      remaining: { type: integer }
+                      remaining: { type: integer, minimum: 0, maximum: 10 }
                       createdAt: { type: string, format: date-time }
         "401": { description: Jeton absent ou invalide, ou compte désactivé ou supprimé }
         "503": { description: Service d'authentification indisponible ou réponse hors contrat }
@@ -827,34 +833,42 @@ paths:
   /auth/me/recovery-codes/start:
     post:
       tags: [auth]
-      summary: Ouvre la preuve de second facteur qui précède la génération des codes (ADR-0177, planifié)
+      summary: Ouvre la preuve de second facteur qui précède la génération des codes (ADR-0177)
       description: >
-        Planifié (ADR-0177, Accepté). Un défi lié au compte du jeton, sur les facteurs que
-        ses rôles admettent (jamais un code de récupération). 5 minutes, 5 essais.
+        Livré (ADR-0177). Un défi lié au compte du jeton, sur les facteurs qu'il détient
+        (jamais un code de récupération). 5 minutes, 5 essais ; aucun paramètre ni corps lu.
       responses:
         "200":
           description: Le défi, comme celui d'une connexion
+          headers:
+            Cache-Control: { schema: { type: string, enum: ["no-store"] } }
           content:
             application/json:
               schema:
                 type: object
-                required: [challenge, factors]
+                required: [challenge, expiresIn, factors]
                 properties:
-                  challenge: { type: string }
-                  factors: { type: array, items: { type: string, enum: [totp, webauthn] } }
+                  challenge: { type: string, maxLength: 128 }
+                  expiresIn: { type: integer, minimum: 1, maximum: 600 }
+                  factors: { type: array, minItems: 1, maxItems: 2, items: { type: string, enum: [totp, webauthn] } }
                   webauthn: { type: object }
         "401": { description: Jeton absent ou invalide }
+        "403": { description: Compte désactivé ou supprimé depuis le jeton }
         "404": { description: Les codes de récupération ne sont pas activés }
         "409": { description: Le compte porte un rôle strict, ou n'a aucun second facteur }
+        "503": { description: Service d'authentification indisponible ou réponse hors contrat }
 
   /auth/me/recovery-codes:
     post:
       tags: [auth]
-      summary: Génère dix codes de récupération, qui remplacent les précédents (ADR-0177, planifié)
+      summary: Génère dix codes de récupération, qui remplacent les précédents (ADR-0177)
       description: >
-        Planifié (ADR-0177, Accepté). Après la preuve de `/auth/me/recovery-codes/start`.
-        Rendus une seule fois. Écrit à l'audit (`auth.recovery_codes_generated`) avant
-        d'être rendus.
+        Livré (ADR-0177). Après la preuve de `/auth/me/recovery-codes/start` : `code` (TOTP)
+        ou `credential` (WebAuthn), le corps est reconstruit par la Gateway. Rendus une seule
+        fois, chacun en quatre groupes de quatre caractères base32 de Crockford. Écrit à
+        l'audit (`auth.recovery_codes_generated`) avant d'être rendus. Prend au budget de
+        connexion de l'adresse ; une preuve fausse compte un essai du défi et un échec du
+        compte (ADR-0181).
       requestBody:
         required: true
         content:
@@ -878,7 +892,12 @@ paths:
                 required: [codes]
                 properties:
                   codes: { type: array, minItems: 10, maxItems: 10, items: { type: string } }
-        "401": { description: Jeton invalide ; défi inconnu, expiré, épuisé, d'un autre compte ; preuve fausse }
+        "400": { description: "Corps hors contrat : ni `code` ni `credential`, champ inconnu, valeur hors bornes" }
+        "401": { description: Jeton absent ou invalide }
+        "403": { description: "Preuve refusée : défi inconnu, expiré, épuisé ou d'un autre compte, code ou signature faux" }
+        "404": { description: Les codes de récupération ne sont pas activés }
+        "409": { description: Le compte porte désormais un rôle strict }
+        "429": { description: Budget de connexion de l'adresse épuisé, ou compte verrouillé (`Retry-After`) }
         "503": { description: L'audit refuse ; aucun code n'est rendu }
 
   /approval-hierarchy:
@@ -3399,8 +3418,9 @@ components:
           description: >
             ADR-0065 — pour `required`, les facteurs que le compte détient et que ses rôles admettent ;
             pour `enrollment_required`, ceux qu'il peut enrôler. Un rôle strict
-            (`MFA_PHISHING_RESISTANT_ROLES`) n'admet que `webauthn`. Planifiés : `recovery`
-            (ADR-0177) et `push` (ADR-0179), jamais pour un rôle strict.
+            (`MFA_PHISHING_RESISTANT_ROLES`) n'admet que `webauthn`. `recovery` (ADR-0177, livré) :
+            pour `required` seulement, à côté d'un facteur détenu, quand le compte a un code
+            inutilisé. Planifié : `push` (ADR-0179). Jamais pour un rôle strict.
           items: { type: string, enum: [totp, webauthn, recovery, push] }
         webauthn: { type: object, description: Les options de `navigator.credentials.get`, quand le compte a une clé }
     MFACodeRequest:

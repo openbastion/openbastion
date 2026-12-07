@@ -118,6 +118,16 @@ func (s *AuthenticationService) tokenOrChallenge(ctx context.Context, u *domain.
 	if len(keys) > 0 && s.webauthn != nil {
 		held = append(held, FactorWebAuthn)
 	}
+	// A recovery code (ADR-0177) stands in for a factor the account holds, never for an enrollment.
+	if len(held) > 0 {
+		offered, err := s.recoveryOffered(ctx, u.ID, roles)
+		if err != nil {
+			return "", 0, err
+		}
+		if offered {
+			held = append(held, FactorRecovery)
+		}
+	}
 	kind, factors := domain.MFAVerify, held
 	if len(held) == 0 { // nothing the roles accept: enroll one, with an administrator's code
 		kind, factors = domain.MFAEnroll, accepted
@@ -246,6 +256,11 @@ func (s *AuthenticationService) VerifyMFA(ctx context.Context, challenge, code s
 
 // finish deletes the challenge and issues the token, with the roles of the password's check.
 func (s *AuthenticationService) finish(ctx context.Context, c domain.MFAChallenge, action string) (string, time.Duration, error) {
+	return s.finishWith(ctx, c, action, nil)
+}
+
+// finishWith is finish, its audit event carrying extra details too.
+func (s *AuthenticationService) finishWith(ctx context.Context, c domain.MFAChallenge, action string, extra map[string]string) (string, time.Duration, error) {
 	if err := s.mfa.DeleteChallenge(ctx, c.Hash); err != nil {
 		return "", 0, err
 	}
@@ -253,7 +268,7 @@ func (s *AuthenticationService) finish(ctx context.Context, c domain.MFAChalleng
 	if err != nil {
 		return "", 0, err
 	}
-	token, ttl, err := s.issue(ctx, u, c.Roles, action)
+	token, ttl, err := s.issueWith(ctx, u, c.Roles, action, extra)
 	if err == nil {
 		s.clearFailures(ctx, c.LoginSource, c.LoginName)
 	}
@@ -435,6 +450,11 @@ func (s *AuthenticationService) ResetMFA(ctx context.Context, actor, username st
 	}
 	if err := s.mfa.ResetWebAuthn(ctx, u.ID); err != nil {
 		return err
+	}
+	if s.recoveryStore != nil { // the codes go with the factors they stood in for (ADR-0177 §8)
+		if err := s.recoveryStore.ResetRecoveryCodes(ctx, u.ID); err != nil {
+			return err
+		}
 	}
 	return s.mfa.ResetTOTP(ctx, u.ID)
 }

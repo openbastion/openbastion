@@ -64,6 +64,12 @@ export type SecondFactorText = {
   validate: string;
   useKey: string;
   addKey: string;
+  // ADR-0177: the recovery code, offered only when the challenge lists it.
+  useRecovery: string;
+  recoveryFormAria: string;
+  recoveryLabel: string;
+  recoveryHint: string;
+  recoveryBack: string;
   helpTitle?: string;
   helpBody?: string;
 };
