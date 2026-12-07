@@ -1,6 +1,6 @@
 import { FormEvent, ReactNode, useId, useState } from "react";
 import { Button, Form, Input, Label } from "@openbastion/ui";
-import { addBackupKey, AuthPost, Challenge, enrollKey, enrollTotp, submitCode, TotpEnrollment } from "./ceremonies";
+import { addBackupKey, AuthPost, Challenge, enrollKey, enrollTotp, KeyKind, submitCode, TotpEnrollment } from "./ceremonies";
 import { CodeForm, CodeFormText } from "./CodeForm";
 import { ghostHoverClass, Heading, hintClass, Icon, join, labelClass, StepMark, submitClass } from "./parts";
 import { EnrollText } from "./text";
@@ -20,6 +20,9 @@ export type EnrollWizardProps = {
   onCancel: () => void;
   cancelLabel: string;
   credentials?: Credentials;
+  // ADR-0176: the server offers the passkey login. With text.kindLegend and its two kinds, the key
+  // step asks which kind to create; without, a security key, as before.
+  passkey?: boolean;
 };
 
 // The enrollment, in two steps with their progress: (1) the code an administrator gave, and the
@@ -27,7 +30,7 @@ export type EnrollWizardProps = {
 // phishing; (2) the ceremony: the browser creates the key, or the server gives the authenticator
 // application's secret once and a first code activates it. The administrator's code is held only
 // until it is sent; the secret leaves the page with the login.
-export function EnrollWizard({ mode, post, challenge, text, codeText, identifier, renderError, onToken, onCancel, cancelLabel, credentials }: EnrollWizardProps) {
+export function EnrollWizard({ mode, post, challenge, text, codeText, identifier, renderError, onToken, onCancel, cancelLabel, credentials, passkey }: EnrollWizardProps) {
   const ids = useId();
   const offersKey = challenge.factors.includes("webauthn");
   const offersApp = mode === "enroll" && challenge.factors.includes("totp");
@@ -35,6 +38,10 @@ export function EnrollWizard({ mode, post, challenge, text, codeText, identifier
   const [factor, setFactor] = useState<"webauthn" | "totp">(offersKey ? "webauthn" : "totp");
   const [enrollmentCode, setEnrollmentCode] = useState("");
   const [keyName, setKeyName] = useState("");
+  // A security key unless the holder chooses a passkey: the passkey asks more of the
+  // authenticator (a resident credential, a PIN or biometrics), and not every key can.
+  const [kind, setKind] = useState<KeyKind>("security-key");
+  const asksKind = !!passkey && !!text.kindLegend && !!text.kindSecurityKey && !!text.kindPasskey;
   const [secret, setSecret] = useState<TotpEnrollment | null>(null);
   const [error, setError] = useState<unknown>();
   const [busy, setBusy] = useState(false);
@@ -68,8 +75,9 @@ export function EnrollWizard({ mode, post, challenge, text, codeText, identifier
   const ceremony = () =>
     run(async () => {
       const code = takeCode();
-      if (mode === "backup") return onToken((await addBackupKey(post, challenge, code, credentials, keyName)).accessToken);
-      if (factor === "webauthn") return onToken((await enrollKey(post, challenge, code, credentials, keyName)).accessToken);
+      const chosen = asksKind ? kind : undefined;
+      if (mode === "backup") return onToken((await addBackupKey(post, challenge, code, credentials, keyName, chosen)).accessToken);
+      if (factor === "webauthn") return onToken((await enrollKey(post, challenge, code, credentials, keyName, chosen)).accessToken);
       setSecret(await enrollTotp(post, challenge, code));
     });
 
@@ -142,6 +150,32 @@ export function EnrollWizard({ mode, post, challenge, text, codeText, identifier
         <div className="grid gap-4">
           {mode === "backup" || factor === "webauthn" ? (
             <>
+              {asksKind ? (
+                <fieldset className="m-0 grid gap-2 border-0 p-0">
+                  <legend className="mb-2 p-0 text-sm font-semibold text-login-text">{text.kindLegend}</legend>
+                  {(
+                    [
+                      ["security-key", text.kindSecurityKey, text.kindSecurityKeyHint, "key"],
+                      ["passkey", text.kindPasskey, text.kindPasskeyHint, "fingerprint"],
+                    ] as const
+                  ).map(([value, label, hint, glyph]) => (
+                    <label
+                      key={value}
+                      className={join(
+                        "flex cursor-pointer items-start gap-3 rounded-login-control border bg-login-surface p-3 text-login-text",
+                        kind === value ? "border-2 border-login-accent" : "border-login-border",
+                      )}
+                    >
+                      <input type="radio" name={`${ids}-kind`} value={value} checked={kind === value} onChange={() => setKind(value)} disabled={busy} className="mt-1" />
+                      <Icon glyph={glyph} className="mt-1 text-login-accent" />
+                      <span className="grid gap-1">
+                        <span className="text-md font-semibold">{label}</span>
+                        {hint ? <span className="text-sm text-login-muted">{hint}</span> : null}
+                      </span>
+                    </label>
+                  ))}
+                </fieldset>
+              ) : null}
               {text.keyName && text.keyNameHint ? (
                 <>
                   <Label className={labelClass}>
