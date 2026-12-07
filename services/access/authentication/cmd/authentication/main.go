@@ -62,6 +62,7 @@ func runService() {
 		domain.MFARepository
 		domain.MFAActionRepository
 		domain.IssuerBindingRepository
+		domain.LoginFailureRepository
 	}
 	if dsn != "" {
 		ctx := context.Background()
@@ -172,6 +173,7 @@ func runService() {
 	}
 	bindIssuers(svc, store, issuers)
 	configureMFA(svc, store)
+	configureLockout(svc, store, key)
 
 	// Demo seed — real onboarding goes through POST /auth/v1/users.
 	if os.Getenv("SKIP_DEMO_SEED") == "" {
@@ -385,6 +387,34 @@ func configureDirectory(svc *application.AuthenticationService) {
 		log.Printf("authentication: directory login (LDAP, schema %s) with %s over TLS, the service account accepted", os.Getenv("LDAP_SCHEMA"), dir.Where())
 	}
 	log.Printf("authentication: %d group(s) in the LDAP role map; a user with no mapped group is refused", len(roles))
+}
+
+// configureLockout turns on the lock of a login identifier after too many failures (ADR-0181), on
+// by default; LOGIN_LOCKOUT_THRESHOLD=0 turns it off, and a variable out of its bounds stops the
+// service. The identifiers' key is derived from the signing key. The identifiers whose window is
+// past are purged every few minutes, by each replica — a purge removes nothing another needs.
+func configureLockout(svc *application.AuthenticationService, repo domain.LoginFailureRepository, signingKey []byte) {
+	p, err := application.ParseLockoutConfig(os.LookupEnv)
+	if err != nil {
+		log.Fatalf("authentication: %v — refusing to start", err)
+	}
+	if p.Threshold == 0 {
+		log.Printf("authentication: login lockout off (LOGIN_LOCKOUT_THRESHOLD=0): only the Gateway's budget per address slows a guess at one account (ADR-0014, ADR-0181)")
+		return
+	}
+	svc.WithLockout(repo, application.LockoutKey(signingKey), p)
+	log.Printf("authentication: a login identifier is locked for %s after %d failures within %s, whether an account holds it or not (ADR-0181)", p.Duration, p.Threshold, p.Window)
+	go func() {
+		for range time.Tick(5 * time.Minute) {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			if n, err := svc.PurgeLoginFailures(ctx); err != nil {
+				log.Printf("authentication: the past login failures could not be purged: %v", err)
+			} else if n > 0 {
+				log.Printf("authentication: %d past login failure count(s) purged", n)
+			}
+			cancel()
+		}
+	}()
 }
 
 // configureMFA turns the second factor on (ADR-0062) for the accounts that hold one of

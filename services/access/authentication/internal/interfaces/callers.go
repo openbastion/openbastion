@@ -39,6 +39,7 @@ func CallerRules() []mtls.Rule {
 		{Method: http.MethodPost, Path: "/auth/v1/mfa/keys", Callers: []string{mtls.AdminCLI}},
 		{Method: http.MethodPost, Path: "/auth/v1/mfa/revoke-key", Callers: []string{mtls.AdminCLI}},
 		{Method: http.MethodPost, Path: "/auth/v1/mfa/enrollment-codes", Callers: []string{mtls.AdminCLI}},
+		{Method: http.MethodPost, Path: "/auth/v1/lockout/clear", Callers: []string{mtls.AdminCLI}}, // ADR-0181
 		{Method: http.MethodPost, Path: "/auth/v1/mfa/reset", Callers: []string{mtls.AdminCLI}},
 		// ADR-0097: action-bound step-up is internal to the Session Broker; never public.
 		{Method: http.MethodPost, Path: "/auth/v1/internal/action-step-up/start", Callers: []string{mtls.SessionBroker}},

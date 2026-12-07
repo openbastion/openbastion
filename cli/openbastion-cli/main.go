@@ -151,6 +151,51 @@ func mfaEnrollmentCode(authn, local, directory, directoryID string, stdout io.Wr
 	return nil
 }
 
+// authUnlock lifts the lock of a login identifier (ADR-0181 §7): a local one by -username, a
+// directory one by -directory, at -directory-id when there are several. The identifier need not be
+// an account's: one without an account is locked as any other.
+func authUnlock(authn, username, directory, directoryID string, stdout io.Writer) error {
+	if authn == "" || (username == "") == (directory == "") {
+		return errors.New("auth unlock needs -authn and one of -username or -directory")
+	}
+	if directoryID != "" && directory == "" {
+		return errors.New("auth unlock: -directory-id goes with -directory")
+	}
+	source, name := "local", username
+	if directory != "" {
+		source, name = "ldap", directory
+		if directoryID != "" {
+			source = "ldap:" + directoryID
+		}
+	}
+	c, err := client(authn, mtls.Authentication)
+	if err != nil {
+		return err
+	}
+	body, _ := json.Marshal(map[string]string{"source": source, "loginName": name})
+	resp, err := c.Post(strings.TrimRight(authn, "/")+"/auth/v1/lockout/clear", "application/json", bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("auth unlock: status %d: %s", resp.StatusCode, strings.TrimSpace(string(raw)))
+	}
+	var out struct {
+		Cleared *bool `json:"cleared"`
+	}
+	if err := json.Unmarshal(raw, &out); err != nil || out.Cleared == nil {
+		return errors.New("auth unlock: the answer cannot be read")
+	}
+	if *out.Cleared {
+		fmt.Fprintf(stdout, "the %s identifier %q is unlocked; its failures are forgotten\n", source, name)
+	} else {
+		fmt.Fprintf(stdout, "the %s identifier %q had no failure to forget\n", source, name)
+	}
+	return nil
+}
+
 // mfaReset forgets an account's second factor (a lost device); it enrolls again with a new code.
 func mfaReset(authn, username string, stdout io.Writer) error {
 	if authn == "" || username == "" {

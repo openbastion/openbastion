@@ -17,6 +17,7 @@ const usage = `usage:
   openbastion-cli mfa reset -authn URL -username NAME
   openbastion-cli mfa keys -authn URL -username NAME
   openbastion-cli mfa revoke-key -authn URL -username NAME -key ID
+  openbastion-cli auth unlock -authn URL (-username NAME | -directory NAME [-directory-id ID])
   openbastion-cli version [--short]`
 
 func newRootCommand(stdin io.Reader) *cobra.Command {
@@ -121,7 +122,25 @@ func newRootCommand(stdin io.Reader) *cobra.Command {
 	revoke.Flags().String("key", "", "the key's identifier, as mfa keys gives it")
 
 	mfa.AddCommand(enrollment, reset, keys, revoke)
-	root.AddCommand(user, audit, mfa, sharedcommand.NewVersionCommand())
+
+	// ADR-0181: lift the lock of a login identifier, whether an account holds it or not.
+	auth := &cobra.Command{Use: "auth", Short: "Connexions : verrou d'un identifiant", Args: cobra.NoArgs, RunE: func(*cobra.Command, []string) error { return errors.New(usage) }}
+	unlock := &cobra.Command{
+		Use: "unlock", Short: "Lever le verrou d'un identifiant après trop d'échecs de connexion", Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			authn, _ := cmd.Flags().GetString("authn")
+			username, _ := cmd.Flags().GetString("username")
+			directory, _ := cmd.Flags().GetString("directory")
+			directoryID, _ := cmd.Flags().GetString("directory-id")
+			return authUnlock(authn, username, directory, directoryID, cmd.OutOrStdout())
+		},
+	}
+	unlock.Flags().String("authn", "", "URL of the Authentication Service, e.g. https://authentication:8086")
+	unlock.Flags().String("username", "", "the local identifier, as it was typed (case and spaces at both ends do not matter)")
+	unlock.Flags().String("directory", "", "the directory login name (sAMAccountName or uid)")
+	unlock.Flags().String("directory-id", "", "the directory's id in IDENTITY_PROVIDERS_FILE (ADR-0076); empty: the directory of the LDAP_* variables")
+	auth.AddCommand(unlock)
+	root.AddCommand(user, audit, mfa, auth, sharedcommand.NewVersionCommand())
 	return root
 }
 

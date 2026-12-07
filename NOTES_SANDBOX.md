@@ -6343,3 +6343,33 @@ Validation de l'incrément 65 :
 - **Preuves** : Authentication (application, interfaces, dépôts mémoire et PostgreSQL réel), Gateway (lecture stricte : 15 réponses hors contrat donnent `503`), Vitest (Admin UI 421, portail 216), `test/integration` `TestWebAuthnFlow` sur processus réels. Cinq contre-épreuves, chacune attrapée.
 - **Non testé** : l'affichage de la CLI (sa commande exige le mTLS ; le format n'a pas de test unitaire).
 - **Suite** : ADR-0181 (verrou d'identifiant tenu par le serveur).
+
+## 7 décembre 2026 — ADR-0181 mis en œuvre : le serveur verrouille un identifiant après trop d'échecs
+
+- **Livré** :
+  - table `login_failures` (migration `013_login_failures.sql`), en mémoire et en PostgreSQL ;
+  - verrou par identifiant saisi, qu'un compte existe ou non, gardé en HMAC sous une clé dérivée de `TOKEN_SIGNING_KEY_HEX` ;
+  - un mot de passe faux (local ou d'annuaire) et un second facteur faux comptent un échec ; au seuil, tout est refusé (`429`, `Retry-After`, `{"error":"locked"}`), même un bon mot de passe, même un défi obtenu avant le verrou ; l'annuaire n'est plus interrogé ;
+  - remise à zéro à la connexion réussie ; `auth.identifier_locked` écrit au début d'un verrou ;
+  - `openbastion-cli auth unlock` (route `POST /auth/v1/lockout/clear`, `admin-cli`, écrite à l'audit avant) ;
+  - `LOGIN_LOCKOUT_THRESHOLD` (défaut 10, `0` désactive), `LOGIN_LOCKOUT_WINDOW` et `LOGIN_LOCKOUT_DURATION` (défaut 15 min chacune), bornés ; refus de démarrer hors bornes.
+- **Actif par défaut.** Les tests `TestClientAddress_*` éprouvent le budget par adresse en échouant sur un même identifiant : leur Authentication Service désactive le verrou (`LOGIN_LOCKOUT_THRESHOLD=0`), qui a ses propres tests.
+- **Choix renversables** :
+  - la clé dérivée de la clé de signature, plutôt qu'un secret de plus ;
+  - la migration 013 au lieu de 015 ;
+  - le compte remis à zéro au début d'un verrou ;
+  - le code d'enrôlement faux qui compte ;
+  - les fenêtres de 1 min à 24 h.
+- **Écarts avec l'ADR**, écrits dans sa section « Mise en œuvre » : la passkey et l'appareil de confiance ne passent pas encore le verrou (ADR-0176 et 0178 non livrés) ; un identifiant sans compte est nommé en clair dans l'audit de son verrou, comme dans `auth.login_refused`.
+- **Preuves** :
+  - Authentication : application, dépôts en mémoire et en PostgreSQL réel (deux réplicas au seuil posent un seul verrou), interfaces HTTP ;
+  - CLI ;
+  - `test/integration` `TestLoginLockout` sur processus réels, à travers la Gateway ;
+  - toute la suite d'intégration sans base.
+
+  Onze contre-épreuves, chacune attrapée.
+- **Instabilités vues en local, sans lien avec le lot** :
+  - `TestPostgresFlow_TheOperatorIsToldWhyASessionCannotStart…/the_Vault_down_at_connect` répond `create: 503` 2 fois sur 4 sur `main` aussi : la session est créée juste après le redémarrage d'Authorization ;
+  - `TestBreakGlass_AnEmergencyAccessWithoutARecorder…` a manqué un événement une fois, puis est passé seul ;
+  - l'échec OIDC « refuse de démarrer » est l'artefact WSL connu.
+- **Suite** : ADR-0180 (détection SSO par domaine).

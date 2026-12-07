@@ -45,3 +45,43 @@
 - **Verrouiller le compte seulement s'il existe** : écarté ; la réponse dirait quels comptes existent.
 - **Un délai croissant au lieu d'un verrou** : écarté pour ce premier pas ; plus doux pour le titulaire, mais il laisse un attaquant patient continuer. Il reste possible par un ADR de plus.
 - **Verrouiller par couple (identifiant, adresse)** : écarté ; l'attaque distribuée, que ce verrou doit arrêter, passerait.
+
+**Mise en œuvre** (7 décembre 2026)
+
+- **Serveur** :
+  - `internal/application/lockout.go` : le contrôle, le compte, la remise à zéro, la levée et la configuration ;
+  - le dépôt `login_failures`, en mémoire et en PostgreSQL ;
+  - le contrôle du verrou dans `Login`, `LoginLDAP` et `liveChallenge` (tout défi de second facteur) ;
+  - l'échec compté dans `Login`, `LoginLDAP` et `fail` (tout second facteur faux) ;
+  - la remise à zéro à l'émission du jeton (`tokenOrChallenge` et `finish`).
+- **HTTP** :
+  - `429` avec `Retry-After` et `{"error":"locked","retryAfter":N}` sur `/auth/v1/login`, `/auth/v1/ldap/login` et les routes du second facteur ;
+  - `503` si le compte des échecs ne peut être lu ni écrit.
+
+  La Gateway relayait déjà un `429` avec son `Retry-After` et son corps (`rejectUpstreamError`) : elle ne change pas. L'interface non plus : elle affichait déjà le `Retry-After` en compte à rebours (ADR-0168 §7) et ne garde rien.
+- **Administration** : `openbastion-cli auth unlock -authn URL (-username NOM | -directory NOM [-directory-id ID])`. La route est `POST /auth/v1/lockout/clear`, réservée à `admin-cli`. La levée est écrite à l'audit avant d'être faite.
+- **Écarts avec le texte ci-dessus** :
+  - §2 : la migration est `013_login_failures.sql`, pas `015` : ADR-0181 est mis en œuvre avant ADR-0177 et ADR-0178.
+  - §1 : la clé du HMAC est dérivée de `TOKEN_SIGNING_KEY_HEX` (HMAC sous l'étiquette « openbastion login lockout key v1 »). Il n'y a donc pas de secret de plus à déployer, et le verrou peut être actif par défaut partout. Changer la clé de signature remet tous les comptes à zéro. Choix renversable.
+  - §1 : « espaces retirés » s'entend des espaces des deux bouts. Une source d'annuaire s'écrit `ldap` ou `ldap:<id>` (la forme des codes d'enrôlement, ADR-0076), et non `ldap:<annuaire>:<nom>`.
+  - §2 : un code d'enrôlement faux compte aussi, parce qu'il passe par le même refus (`fail`). Un annuaire qui ne répond pas ne compte pas.
+  - §3 : au seuil, le verrou remet le compte à zéro. À sa fin, l'identifiant a de nouveau `LOGIN_LOCKOUT_THRESHOLD` essais : la tentative qui atteint le seuil répond `401`, et la suivante `429`. Les fenêtres admises vont de 1 min à 24 h.
+  - §5 : la passkey (ADR-0176) et l'appareil de confiance (ADR-0178), qui doivent passer le verrou, ne sont pas livrés : pour l'instant, rien ne passe le verrou.
+  - §6 : un identifiant sans compte est nommé dans l'événement comme dans `auth.login_refused` (ADR-0064), c'est-à-dire en clair et borné. Le verrou tient même si l'audit ne répond pas.
+  - §7 : le drapeau est `-username` pour un identifiant local, `-directory` pour un identifiant d'annuaire.
+- **Preuves** :
+  - tests de l'application ;
+  - dépôts en mémoire et en PostgreSQL réel, dont deux réplicas au seuil qui ne posent qu'un verrou ;
+  - interfaces HTTP et CLI ;
+  - `test/integration` `TestLoginLockout` sur processus réels, à travers la Gateway, avec le refus de démarrer hors bornes.
+
+  Onze contre-épreuves sont attrapées :
+  - le verrou non contrôlé au login, ni au second facteur, ni avant l'annuaire ;
+  - l'identifiant non normalisé ;
+  - un identifiant sans compte non compté ;
+  - un second facteur faux non compté ;
+  - une réussite qui ne remet pas à zéro ;
+  - une base muette qui laisse passer ;
+  - une levée sans audit ;
+  - un verrou en cours relancé en PostgreSQL ;
+  - une fenêtre jamais close en mémoire.

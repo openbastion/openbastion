@@ -65,9 +65,11 @@ paths:
             (`CLIENT_LOGIN_BURST`, `CLIENT_LOGIN_RATE_PER_MINUTE`). La demande
             n'atteint pas l'Authentication Service. Le corps est un texte
             (« too many login attempts »), pas l'enveloppe `Error`.
-            Planifié (ADR-0181) : un identifiant verrouillé après trop d'échecs répond aussi
-            `429`, avec `Retry-After` et `{"error": "locked", "retryAfter": N}`, qu'un compte
-            existe ou non, même pour un bon mot de passe.
+            Aussi (ADR-0181) : un identifiant verrouillé après trop d'échecs répond
+            `429`, avec `Retry-After` et `{"error": "locked", "retryAfter": N}` en JSON. La
+            réponse est la même qu'un compte existe ou non, et vaut même pour un bon mot de
+            passe. Le même `429` répond à `/auth/ldap/login` et aux routes du second facteur
+            (`/auth/mfa/*`) tant que l'identifiant du défi est verrouillé.
           headers:
             Retry-After:
               description: Secondes à attendre avant qu'une tentative soit de nouveau acceptée.
@@ -75,6 +77,13 @@ paths:
           content:
             text/plain:
               schema: { type: string }
+            application/json:
+              schema:
+                type: object
+                required: [error, retryAfter]
+                properties:
+                  error: { type: string, enum: [locked] }
+                  retryAfter: { type: integer, minimum: 1 }
 
   /auth/oidc:
     get:

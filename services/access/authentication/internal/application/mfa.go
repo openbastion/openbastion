@@ -86,7 +86,11 @@ func (s *AuthenticationService) mfaRequired(roles []string) bool {
 // requires it — a challenge, and no token.
 func (s *AuthenticationService) tokenOrChallenge(ctx context.Context, u *domain.User, roles []string, source, loginName string) (string, time.Duration, error) {
 	if s.mfa == nil || !s.mfaRequired(roles) {
-		return s.issue(ctx, u, roles, ActionLogin)
+		token, ttl, err := s.issue(ctx, u, roles, ActionLogin)
+		if err == nil {
+			s.clearFailures(ctx, source, loginName)
+		}
+		return token, ttl, err
 	}
 	sealed, _, err := s.mfa.TOTP(ctx, u.ID)
 	if err != nil {
@@ -184,6 +188,11 @@ func (s *AuthenticationService) liveChallenge(ctx context.Context, value, kind s
 	if c.Kind != kind {
 		return c, ErrMFARejected
 	}
+	// The identifier locked since its password was checked: its challenge is refused too, so that
+	// nothing is tried while the lock holds (ADR-0181 §4).
+	if err := s.checkLock(ctx, c.LoginSource, c.LoginName); err != nil {
+		return c, err
+	}
 	return c, nil
 }
 
@@ -193,7 +202,12 @@ func (s *AuthenticationService) fail(ctx context.Context, c domain.MFAChallenge)
 		return err
 	}
 	s.refused(ctx, c.LoginName, s.challengeDetails(c))
-	return ErrMFARejected
+	// A wrong second factor counts against the identifier as a wrong password does (ADR-0181 §2).
+	account := ""
+	if u, err := s.users.GetByID(ctx, c.UserID); err == nil {
+		account = u.Username
+	}
+	return s.refuse(ctx, c.LoginSource, c.LoginName, account, ErrMFARejected)
 }
 
 // VerifyMFA implements POST /auth/mfa/verify: the code of the account's secret, of a step not
@@ -239,7 +253,11 @@ func (s *AuthenticationService) finish(ctx context.Context, c domain.MFAChalleng
 	if err != nil {
 		return "", 0, err
 	}
-	return s.issue(ctx, u, c.Roles, action)
+	token, ttl, err := s.issue(ctx, u, c.Roles, action)
+	if err == nil {
+		s.clearFailures(ctx, c.LoginSource, c.LoginName)
+	}
+	return token, ttl, err
 }
 
 // Enrollment is what POST /auth/mfa/enroll gives out, once.

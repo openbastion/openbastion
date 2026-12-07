@@ -135,13 +135,18 @@ func (s *AuthenticationService) LoginLDAP(ctx context.Context, directory, userna
 	if err != nil {
 		return "", 0, err
 	}
+	// A locked identifier is refused before the directory is asked (ADR-0181 §4).
+	if err := s.checkLock(ctx, d.source(), username); err != nil {
+		return "", 0, err
+	}
 	if !directoryUsername(username) || password == "" {
 		s.refused(ctx, username, s.loginDetails(domain.SourceLDAP, d.accounts))
-		return "", 0, ErrDirectoryRejected
+		return "", 0, s.refuse(ctx, d.source(), username, "", ErrDirectoryRejected)
 	}
 	id, err := d.directory.Authenticate(ctx, username, password)
 	if errors.Is(err, ErrDirectoryRejected) {
 		s.refused(ctx, username, s.loginDetails(domain.SourceLDAP, d.accounts))
+		return "", 0, s.refuse(ctx, d.source(), username, "", err)
 	}
 	if err != nil {
 		return "", 0, err
