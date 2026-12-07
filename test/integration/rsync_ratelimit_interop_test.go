@@ -168,14 +168,30 @@ func TestRsyncInterop_TheProxyBoundsEachSessionsRate(t *testing.T) {
 			append(append([]string{}, sshTestOptions...), "-p", "19716", "127.0.0.1")...)
 		took := time.Since(start)
 		t.Logf("a shell under the limit: %s", took.Round(time.Millisecond))
-		// What the shell answered, not its exit status: in shell mode the proxy does not pass
-		// the target's exit status on (ssh ends with 255 with or without a limit), a gap of its
-		// own, outside ADR-0172.
-		if !strings.Contains(out, "rate-limited-shell-42") {
-			t.Fatalf("the shell did not answer under the limit: %v\n%q", err, out)
+		if err != nil || !strings.Contains(out, "rate-limited-shell-42") {
+			t.Fatalf("the shell under the limit: %v\n%q", err, out)
 		}
 		if took > 3*time.Second {
 			t.Fatalf("a two-line shell took %s under the limit", took)
+		}
+	})
+
+	// The target's exit status reaches the operator's client, as with sshd: a shell ended by
+	// `exit 7` ends ssh with 7, not 255.
+	t.Run("the shell's exit status reaches the client", func(t *testing.T) {
+		for _, status := range []int{0, 7} {
+			sess := newSession()
+			_, err := withTicket(t, ticket(sess), fmt.Sprintf("exit %d\n", status), "ssh",
+				append(append([]string{}, sshTestOptions...), "-p", "19716", "127.0.0.1")...)
+			got := 0
+			if exitErr, ok := err.(*exec.ExitError); ok {
+				got = exitErr.ExitCode()
+			} else if err != nil {
+				t.Fatalf("ssh: %v", err)
+			}
+			if got != status {
+				t.Fatalf("the shell ended with exit %d; ssh ended with %d", status, got)
+			}
 		}
 	})
 }

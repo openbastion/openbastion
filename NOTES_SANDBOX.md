@@ -6298,3 +6298,16 @@ Validation de l'incrément 65 :
   - la porte `Required checks` exige, pour la documentation seule, que les sept soient ignorés et `Documentation` réussi.
 - **Vérifié** : 29 cas de classement sur un vrai dépôt git, la porte dans ses deux voies contre chaque résultat, mutations 13 sur 15 (les deux survivantes sont des refus redondants).
 - **Décidé à ma place, renversable** : `make license-check` reste lancé pour la documentation seule (il lit `docs/api/rest/openapi.yaml` et `.agents/`) ; `README.md` et les autres Markdown hors de ces trois emplacements font toujours tourner toute la CI.
+
+## 7 décembre 2026 — le statut de sortie d'un shell revient au client
+
+- **Défaut corrigé** (constaté pendant ADR-0172) : en mode shell, le proxy ne rendait pas au client le statut de sortie de la cible, donc `ssh` finissait toujours en 255.
+- **Fait** : à la fin de la sortie de la cible, le proxy attend son statut, 2 s au plus, et le rend au client (`exit-status`), comme sshd.
+  - Une cible qui ferme sans statut n'en donne pas, et le proxy n'en invente pas.
+  - Une session coupée n'en donne pas non plus : la coupure ferme la connexion vers la cible, et l'attente s'arrête aussi sur le contexte.
+  - Une cible tuée par un signal donne 128 + n, comme `golang.org/x/crypto/ssh` le calcule.
+- **Vérifié** :
+  - unitaires, test rouge d'abord : statuts 0, 1, 7 et 255 rendus ; aucun statut inventé ; coupure pendant l'attente, terminée en 0,21 s ; attente bornée à 2 s ;
+  - sur OpenSSH réel (`TestRsyncInterop_TheProxyBoundsEachSessionsRate`) : `exit 0` et `exit 7` font finir `ssh` en 0 et en 7 ;
+  - contre-épreuve : sans le correctif, `ssh` finit en 255 et le test échoue ;
+  - mutations : 4 sur 5 tuées. La survivante retire la garde sur le contexte, que la fermeture de la connexion couvre déjà.

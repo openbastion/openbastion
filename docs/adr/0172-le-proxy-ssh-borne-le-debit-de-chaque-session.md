@@ -73,7 +73,7 @@
     - une révocation sous limite coupe en 6 à 7 ms ;
     - un shell interactif répond en 166 ms ;
   - contre-épreuve : sans le branchement du limiteur, 16 Mio passent en 1,07 s et 0,31 s, et le test échoue.
-- **Constaté en chemin, hors de cette décision** : en mode shell, le proxy ne transmet pas au client le statut de sortie de la cible. `ssh` finit en 255, avec ou sans limite. C'est noté au backlog.
+- **Constaté en chemin, hors de cette décision** : en mode shell, le proxy ne transmet pas au client le statut de sortie de la cible. `ssh` finit en 255, avec ou sans limite. C'est noté au backlog. **Corrigé le 7 décembre 2026** : le proxy rend au client le statut que la cible donne en fin de shell, comme sshd.
 
 **Mise en œuvre prévue**
 
