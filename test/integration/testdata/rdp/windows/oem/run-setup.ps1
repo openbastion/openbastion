@@ -8,13 +8,20 @@
 # Until then the target presents the base image's own certificate, which no run pins: a clone
 # that did not take this run's certificate is never taken for ready.
 $ErrorActionPreference = 'Stop'
-$log = 'C:\OEM\run-setup.log'
-function Say($text) { "$(Get-Date -Format o) $text" | Add-Content $log }
-
 $events = 'C:\OEM\rdp-events'
 New-Item -ItemType Directory -Force $events | Out-Null
+# This script's log is in rdp-events, which the export loop copies to the share every 30 s, and the
+# CI keeps the share when a job fails: a clone that never said it was ready says where it stopped.
+# On Windows Server 2019 (#414, run 47701428927) the pinned certificate was presented, and then
+# rdp-ready.txt never came, for 67 minutes; the log, then in C:\OEM alone, said nothing to anyone.
+$log = Join-Path $events 'run-setup.log'
+function Say($text) { "$(Get-Date -Format o) $text" | Add-Content $log }
 # What the base image's own run left must not say anything of this one.
-Remove-Item (Join-Path $events 'rdp-ready.txt'), (Join-Path $events 'base-done.txt') -Force -ErrorAction SilentlyContinue
+Remove-Item (Join-Path $events 'rdp-ready.txt'), (Join-Path $events 'base-done.txt'), $log -Force -ErrorAction SilentlyContinue
+Say 'run-setup.ps1 started'
+# An error stops the script ($ErrorActionPreference): said in the log, with the step, before it ends.
+$step = 'looking for the run material on the share'
+trap { Say "stopped while $step : $_"; exit 1 }
 
 # The share comes up some seconds after Windows: looked for, under both names, for ten minutes.
 $shares = @('\\host.lan\Data')
@@ -30,16 +37,19 @@ for ($i = 0; $i -lt 120 -and -not $run; $i++) {
 if (-not $run) { Say 'no run material on the share: this clone stays unready'; exit 1 }
 Say "run material found at $run"
 
+$step = 'copying the run material'
 $local = 'C:\OEM\run'
 New-Item -ItemType Directory -Force $local | Out-Null
 Copy-Item (Join-Path $run '*') $local -Force
 Remove-Item (Join-Path $run '*') -Force -ErrorAction SilentlyContinue
 
 try {
+  $step = "setting the user's password"
   # The user's password of this run: the base image's was random and thrown away.
   $password = (Get-Content (Join-Path $local 'operator-password') -Raw).Trim()
   Set-LocalUser -Name 'operator' -Password (ConvertTo-SecureString $password -AsPlainText -Force)
 
+  $step = 'importing the certificate'
   $pfxPassword = ConvertTo-SecureString (Get-Content (Join-Path $local 'rdp.pfx.pass') -Raw).Trim() -AsPlainText -Force
   $cert = Import-PfxCertificate -FilePath (Join-Path $local 'rdp.pfx') -CertStoreLocation Cert:\LocalMachine\My -Password $pfxPassword
   # Remote Desktop Services runs as NETWORK SERVICE: it must read the private key (as rdp-setup.ps1).
@@ -52,6 +62,7 @@ try {
   # The colour depth of this run (prepare.sh DEPTH, ADR-0086): the base image is Windows as
   # installed, 16 bpp; 32 is allowed by the same policy rdp-setup.ps1 sets on an installation, set
   # here before Remote Desktop Services restarts. What the machine says goes to the event export.
+  $step = 'setting the colour depth'
   $depthFile = Join-Path $local 'color-depth'
   if ((Get-Content $depthFile -Raw -ErrorAction SilentlyContinue) -eq '32') {
     $policy = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services'
@@ -64,13 +75,21 @@ try {
   Remove-Item $local -Recurse -Force -ErrorAction SilentlyContinue
 }
 
+Say 'password, certificate and colour depth set'
 # No session open when the target says it is ready: a server's common case (rdp-ready.ps1).
+$step = 'logging the sessions off'
 $ids = (query session) -split "`n" | ForEach-Object { if ($_ -match '\s(\d+)\s+(Active|Disc|Conn)') { [int]$Matches[1] } } | Where-Object { $_ -ge 1 -and $_ -lt 65536 }
 foreach ($id in $ids) { logoff $id }
+Say "logged off: $($ids -join ', ')"
 Start-Sleep -Seconds 10
+$step = 'putting the certificate on RDP-Tcp'
 $ts = Get-CimInstance -Namespace root\cimv2\TerminalServices -ClassName Win32_TSGeneralSetting -Filter "TerminalName='RDP-tcp'"
 Set-CimInstance -InputObject $ts -Property @{ SSLCertificateSHA1Hash = $cert.Thumbprint }
+Say "certificate $($cert.Thumbprint) on RDP-Tcp; restarting Remote Desktop Services"
+$step = 'restarting Remote Desktop Services'
 Restart-Service TermService -Force
-Say "certificate $($cert.Thumbprint) on RDP-Tcp, logged off: $($ids -join ', ')"
+Say "Remote Desktop Services restarted: $((Get-Service TermService).Status)"
+$step = 'writing rdp-ready.txt'
 # The restart is over: the export loop copies rdp-events to the share within 30 s.
 "ready $(Get-Date -Format o)" | Out-File (Join-Path $events 'rdp-ready.txt') -Encoding utf8
+Say 'ready'

@@ -154,3 +154,49 @@ func windowsWatchConfig() (container, storage, shared string, stall time.Duratio
 	}
 	return container, storage, shared, stall
 }
+
+// A clone (ADR-0173) has nothing left to install: once it presents this run's pinned certificate,
+// run-setup.ps1 is a minute from rdp-ready.txt (restart of Remote Desktop Services, then the export
+// loop's 30 s). On Windows Server 2019 (#414, run 47701428927) the certificate came at 21:36 and
+// rdp-ready.txt never did: the guest's pulse kept moving, so installWatch never ended the wait, and
+// the job ran 67 minutes before it was cancelled. A fresh installation is not bounded so: there the
+// certificate can come long before the readiness task (a domain controller's promotion restarts it).
+
+// windowsCloneReadyGrace is how long a clone may present the certificate without being ready
+// (RDP_WINDOWS_READY_GRACE).
+const windowsCloneReadyGrace = 10 * time.Minute
+
+// readyWatch ends the wait for a target that presents the pinned certificate and stays unready for
+// grace, counted from the first time it presented it: the certificate can vanish for a moment while
+// Remote Desktop Services restarts, and that must not start the count again. A zero grace never ends
+// the wait.
+type readyWatch struct {
+	grace       time.Duration
+	presentedAt time.Time
+}
+
+func (w *readyWatch) observe(now time.Time, presented, ready bool) error {
+	if w.grace <= 0 || ready {
+		return nil
+	}
+	if presented && w.presentedAt.IsZero() {
+		w.presentedAt = now
+	}
+	if !w.presentedAt.IsZero() {
+		if unready := now.Sub(w.presentedAt); unready >= w.grace {
+			return fmt.Errorf("the clone presents the pinned certificate for %v and is not ready: run-setup.ps1 stopped before rdp-ready.txt (its log, run-setup.log, is on the share)", unready.Round(time.Second))
+		}
+	}
+	return nil
+}
+
+// windowsReadyGrace is the grace of this run: windowsCloneReadyGrace for a clone, none otherwise.
+func windowsReadyGrace() time.Duration {
+	if os.Getenv("RDP_WINDOWS_CLONE") == "" {
+		return 0
+	}
+	if v, err := time.ParseDuration(os.Getenv("RDP_WINDOWS_READY_GRACE")); err == nil && v > 0 {
+		return v
+	}
+	return windowsCloneReadyGrace
+}
