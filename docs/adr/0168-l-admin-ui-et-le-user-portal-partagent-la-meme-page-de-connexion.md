@@ -1,6 +1,6 @@
 # ADR-0168 — L'Admin UI et le User Portal partagent la même page de connexion ; l'accent de chaque application vient des tokens
 
-**Statut** `Proposé` · 6 décembre 2026 · mis en œuvre dans la même pull request, à la demande explicite du propriétaire du 6 décembre 2026 (« Le `user-portal` doit partager la même page `login` de `admin-ui` sous AuthShell, EnrollWizard, etc. […] `user-portal` : bleu, `admin-ui` : orange, un peu comme sur `auth-standalone` »). `Accepté` seulement avec son go. Prolonge ADR-0165 ; ses styles suivent ADR-0166 et ADR-0167.
+**Statut** `Accepté` · 6 décembre 2026 · mis en œuvre dans la même pull request, à la demande explicite du propriétaire du 6 décembre 2026 (« Le `user-portal` doit partager la même page `login` de `admin-ui` sous AuthShell, EnrollWizard, etc. […] `user-portal` : bleu, `admin-ui` : orange, un peu comme sur `auth-standalone` »). Accepté sur son go du 7 décembre 2026 (« Accepté ADR-0168 »). Les éléments écartés faute de contrat serveur (points 6 et 7) sont repris par ADR-0175 à ADR-0181. Prolonge ADR-0165 ; ses styles suivent ADR-0166 et ADR-0167.
 
 **Contexte**
 

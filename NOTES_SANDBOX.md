@@ -6311,3 +6311,20 @@ Validation de l'incrément 65 :
   - sur OpenSSH réel (`TestRsyncInterop_TheProxyBoundsEachSessionsRate`) : `exit 0` et `exit 7` font finir `ssh` en 0 et en 7 ;
   - contre-épreuve : sans le correctif, `ssh` finit en 255 et le test échoue ;
   - mutations : 4 sur 5 tuées. La survivante retire la garde sur le contexte, que la fermeture de la connexion couvre déjà.
+
+## 7 décembre 2026 — ADR-0168 accepté ; contrats serveur des sept éléments de connexion (ADR-0175 à ADR-0181, proposés)
+
+- **Demande** : « Accepté ADR-0168. Tu dois reprendre ces éléments avec contrat serveur » : passkey sans mot de passe, codes de récupération, « faire confiance à cet appareil », notification push, détection SSO par domaine, nom d'appareil, verrouillage côté client.
+- **Fait** (conception seule, aucun code) :
+  - ADR-0168 passe en `Accepté`.
+  - Sept ADR `Proposé`, un par élément, avec leur contrat dans `docs/api/rest/openapi.yaml` (routes marquées « Planifié ») et leurs tables (migrations 012 à 015 prévues).
+  - `known-limitations.md` (passkeys) et le backlog (section 2.1) renvoient à ces ADR.
+- **Choix faits à la place du propriétaire, renversables** :
+  - chaque élément est désactivé par défaut ;
+  - rien ne passe un rôle strict autrement que par WebAuthn (ADR-0065) : codes de récupération, appareil de confiance et approbation sont refusés à ces rôles ; la passkey vérifiée par l'utilisateur les satisfait ;
+  - l'enrôlement d'une passkey garde le code d'administrateur (ADR-0062, ADR-0066) ;
+  - la notification reste dans l'application (interrogation toutes les 10 s), sans Web Push ni service externe ;
+  - la détection par domaine n'impose rien et ne cherche aucun compte ;
+  - le verrou porte sur l'identifiant saisi, qu'un compte existe ou non ; passkey et appareil de confiance le passent.
+- **Vérifié** : le contrat se lit en YAML (66 chemins), `make license-check` passe. Aucun test : il n'y a pas de code.
+- **Reste** : le go du propriétaire sur chaque ADR, puis un lot de mise en œuvre par ADR (ordre proposé dans le backlog).
