@@ -6276,3 +6276,14 @@ Validation de l'incrément 65 :
 - **Vérifié** : `TestReadyWatch_*` (deux tests) et `TestWindowsPrepare_*`. Trois contre-épreuves sont détectées : un compte qui repart à zéro quand le certificat disparaît, une borne appliquée aussi à une installation, et `RDP_WINDOWS_CLONE` écrit pour une base.
 - **Pas fait** : la cause de l'arrêt du clone 2019 reste inconnue ; le prochain échec la dira.
 - **Renversable** : le délai de 10 min.
+
+## 7 décembre 2026 — la CI ne rejoue pas la vérification pour la documentation seule (ADR-0174)
+
+- **Demande du propriétaire** : ne pas faire tourner la CI pour `docs/`, `.agents/` et `NOTES_SANDBOX.md`.
+- **Fait** :
+  - un job `Changes` classe le diff (`ci-scope.sh`) ; tout ce qui ne s'établit pas vaut changement de code ;
+  - les sept workflows requis ne tournent que pour du code ;
+  - un job `Documentation` garde `make license-check`, le seul contrôle qui lit ces fichiers ;
+  - la porte `Required checks` exige, pour la documentation seule, que les sept soient ignorés et `Documentation` réussi.
+- **Vérifié** : 29 cas de classement sur un vrai dépôt git, la porte dans ses deux voies contre chaque résultat, mutations 13 sur 15 (les deux survivantes sont des refus redondants).
+- **Décidé à ma place, renversable** : `make license-check` reste lancé pour la documentation seule (il lit `docs/api/rest/openapi.yaml` et `.agents/`) ; `README.md` et les autres Markdown hors de ces trois emplacements font toujours tourner toute la CI.

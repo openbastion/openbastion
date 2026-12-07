@@ -16,10 +16,14 @@ ci:
   local_actions:
     setup_go: .github/actions/setup-go/action.yml
     setup_node: .github/actions/setup-node/action.yml
+  scope:                                # ADR-0174 : job Changes, .github/scripts/ci-scope.sh (testé par test-ci-scope.sh)
+    docs_only: [docs/, .agents/, NOTES_SANDBOX.md]   # chaque chemin du diff dedans → code=false ; sinon, ou en cas de doute, code=true
+    toujours_tout: [schedule, workflow_dispatch, tag]
+    docs_job: "Documentation : make license-check, seul contrôle qui lit docs/ et .agents/ ; ne tourne que si code=false"
   required_gate:
     job: "CI / Required checks"
-    behavior: "if: always() ; échec si un workflow amont n'a pas exactement le résultat success"
-    dependencies: [go, integration, postgres, frontend, security, containers]
+    behavior: "if: always() ; Changes doit réussir ; code=true : chaque workflow amont exactement success ; code=false : chacun exactement skipped et Documentation success ; autre valeur : échec (ADR-0077, ADR-0174)"
+    dependencies: [changes, docs, go, integration, compose, postgres, frontend, security, containers]
   jobs:
     version: [make version-check]      # ADR-0063 : VERSION est SemVer ; sur un tag v*, le tag est v+VERSION
     go: [make proto-tools proto-lint build vet, "gofmt -l sur tout le dépôt → vide", make test]

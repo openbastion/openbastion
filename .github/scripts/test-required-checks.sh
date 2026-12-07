@@ -1,45 +1,68 @@
 #!/usr/bin/env bash
-# Exercise every gate input against success and non-success workflow conclusions.
+# Exercise every gate input, in both scopes, against every conclusion (ADR-0077, ADR-0174).
 set -euo pipefail
 
 script="$(dirname "$0")/required-checks.sh"
-variables=(GO_RESULT INTEGRATION_RESULT COMPOSE_RESULT POSTGRES_RESULT FRONTEND_RESULT SECURITY_RESULT CONTAINERS_RESULT)
-success=(success success success success success success success)
+workflows=(GO_RESULT INTEGRATION_RESULT COMPOSE_RESULT POSTGRES_RESULT FRONTEND_RESULT SECURITY_RESULT CONTAINERS_RESULT)
+states=(success failure cancelled skipped neutral timed_out action_required stale '')
 
-run_gate() {
-  env \
-    "GO_RESULT=$1" \
-    "INTEGRATION_RESULT=$2" \
-    "COMPOSE_RESULT=$3" \
-    "POSTGRES_RESULT=$4" \
-    "FRONTEND_RESULT=$5" \
-    "SECURITY_RESULT=$6" \
-    "CONTAINERS_RESULT=$7" \
-    bash "$script"
+# gate <CODE> <CHANGES> <DOCS> <workflow result>: every workflow at that result.
+gate() {
+  local code="$1" changes="$2" docs="$3" each="$4" assignments=() w
+  for w in "${workflows[@]}"; do assignments+=("$w=$each"); done
+  env CODE="$code" CHANGES_RESULT="$changes" DOCS_RESULT="$docs" "${assignments[@]}" bash "$script"
 }
+must_pass() { "$@" >/dev/null 2>&1 || { printf 'FAIL: %s unexpectedly failed\n' "$*" >&2; exit 1; }; }
+must_fail() { if "$@" >/dev/null 2>&1; then printf 'FAIL: %s unexpectedly passed\n' "$*" >&2; exit 1; fi; }
 
-run_gate "${success[@]}" >/dev/null
+# The two ways through.
+must_pass gate true success skipped success
+must_pass gate false success success skipped
 
-for state in failure cancelled skipped neutral timed_out action_required stale ''; do
-  for index in "${!variables[@]}"; do
-    results=("${success[@]}")
-    results[$index]="$state"
-    if run_gate "${results[@]}" >/dev/null 2>&1; then
-      printf 'FAIL: %s=%q unexpectedly passed\n' "${variables[$index]}" "$state" >&2
+# Code: the documentation check does not matter; each workflow must succeed.
+for docs in "${states[@]}"; do must_pass gate true success "$docs" success; done
+for code in true false; do
+  if [[ "$code" == true ]]; then ok=success; docs=skipped; else ok=skipped; docs=success; fi
+  for state in "${states[@]}"; do
+    [[ "$state" == "$ok" ]] && continue
+    for index in "${!workflows[@]}"; do
+      assignments=()
+      for w in "${!workflows[@]}"; do
+        if [[ "$w" == "$index" ]]; then assignments+=("${workflows[$w]}=$state"); else assignments+=("${workflows[$w]}=$ok"); fi
+      done
+      if env CODE="$code" CHANGES_RESULT=success DOCS_RESULT="$docs" "${assignments[@]}" bash "$script" >/dev/null 2>&1; then
+        printf 'FAIL: CODE=%s %s=%q unexpectedly passed\n' "$code" "${workflows[$index]}" "$state" >&2
+        exit 1
+      fi
+    done
+  done
+  # A workflow result missing.
+  for index in "${!workflows[@]}"; do
+    assignments=()
+    for w in "${!workflows[@]}"; do [[ "$w" == "$index" ]] || assignments+=("${workflows[$w]}=$ok"); done
+    if env -u "${workflows[$index]}" CODE="$code" CHANGES_RESULT=success DOCS_RESULT="$docs" "${assignments[@]}" bash "$script" >/dev/null 2>&1; then
+      printf 'FAIL: CODE=%s missing %s unexpectedly passed\n' "$code" "${workflows[$index]}" >&2
       exit 1
     fi
   done
 done
 
-for variable in "${variables[@]}"; do
-  assignments=()
-  for candidate in "${variables[@]}"; do
-    [[ "$candidate" == "$variable" ]] || assignments+=("$candidate=success")
-  done
-  if env -u "$variable" "${assignments[@]}" bash "$script" >/dev/null 2>&1; then
-    printf 'FAIL: missing %s unexpectedly passed\n' "$variable" >&2
-    exit 1
-  fi
-done
+# Documentation only: the documentation check must succeed.
+for docs in "${states[@]}"; do [[ "$docs" == success ]] || must_fail gate false success "$docs" skipped; done
+must_fail env -u DOCS_RESULT CODE=false CHANGES_RESULT=success GO_RESULT=skipped INTEGRATION_RESULT=skipped COMPOSE_RESULT=skipped \
+  POSTGRES_RESULT=skipped FRONTEND_RESULT=skipped SECURITY_RESULT=skipped CONTAINERS_RESULT=skipped bash "$script"
 
-printf 'PASS: required-checks gate rejects every non-success and missing result\n'
+# The scope itself: established, and true or false.
+for changes in "${states[@]}"; do
+  [[ "$changes" == success ]] && continue
+  must_fail gate true "$changes" skipped success
+  must_fail gate false "$changes" success skipped
+done
+for code in '' TRUE False 1 0 yes 'true ' docs; do
+  must_fail gate "$code" success success success
+  must_fail gate "$code" success success skipped
+done
+must_fail env -u CODE CHANGES_RESULT=success DOCS_RESULT=success GO_RESULT=success INTEGRATION_RESULT=success COMPOSE_RESULT=success \
+  POSTGRES_RESULT=success FRONTEND_RESULT=success SECURITY_RESULT=success CONTAINERS_RESULT=success bash "$script"
+
+printf 'PASS: required-checks gate rejects every unexpected, missing or unknown result, in both scopes\n'
