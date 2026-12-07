@@ -152,7 +152,7 @@ func TestAuditDetails_ARefusedSecondFactorNamesTheDirectoryOfItsLogin(t *testing
 		t.Fatalf("%v, want a second-factor challenge", err)
 	}
 	// No factor yet: an enrollment, and a wrong enrollment code is a refusal of this login.
-	if _, err := w.svc.StartEnrollment(ctx, challenge.Challenge, "not-the-code", application.FactorTOTP); err == nil {
+	if _, err := w.svc.StartEnrollment(ctx, challenge.Challenge, "not-the-code", application.FactorTOTP, ""); err == nil {
 		t.Fatal("a wrong enrollment code was taken")
 	}
 	wantDetails(t, audit.last(t, application.ActionLoginRefused), "ldap", "ad")

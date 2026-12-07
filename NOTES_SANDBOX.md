@@ -6448,3 +6448,28 @@ Validation de l'incrément 65 :
 - **Non testé** : `make test` dans une sandbox ; `ssh-*` et VS Code Remote-SSH ; les cibles `up-*` contre le vrai `sbx` (les sandboxes d'essai ont été créées par `sbx run` directement, avec les mêmes arguments).
 - **À faire par le propriétaire** : son `main` local contient des versions non commitées de `.gitignore`, `Makefile`, `.claude/` et `kits/` ; elles entrent en conflit avec la version fusionnée et sont à abandonner avant `git pull`.
 - **Suite** : ADR-0176 (passkey sans mot de passe).
+
+## 7 décembre 2026 — ADR-0176 mis en œuvre côté serveur : une passkey, son utilisateur vérifié, connecte sans mot de passe
+
+- **Livré** (serveur, Gateway, CLI ; l'interface suit dans un lot à part) :
+  - `WEBAUTHN_PASSKEY_LOGIN` (`on`, `off` ou vide ; désactivé par défaut) ; une autre valeur, ou `on` sans `WEBAUTHN_RP_ID` et `WEBAUTHN_ORIGINS`, arrête l'Authentication Service ;
+  - enrôlement par les chemins existants avec `kind: "passkey"` (`/auth/mfa/enroll`, `/auth/mfa/webauthn/keys/add`) : identifiant résidant et vérification de l'utilisateur exigés, UP et UV exigés dans la réponse ;
+  - connexion : `POST /auth/passkey/start` puis `POST /auth/passkey/verify`, dans le budget de connexion par adresse ; rôles stricts compris ; compte local, compte d'annuaire relu par le compte de service (`Lookup`, OpenLDAP et AD), compte OIDC refusé ; audit `auth.login_passkey` avant le jeton ;
+  - migration `015_passkeys.sql` : `kind` (sous `CHECK`), `backup_eligible`, `backed_up` sur les clés ; table `passkey_challenges` ;
+  - `backupEligible` et `backedUp` dans `GET /auth/me/devices` ; genre de chaque clé dans `openbastion-cli mfa keys`.
+- **Choix renversables** :
+  - plafond de 10 000 connexions par passkey en cours (`503`, `Retry-After: 60` au-delà) ;
+  - `kind: "passkey"` alors que la fonction est désactivée : `404` ; genre inconnu : `400` ; les deux avant de toucher au défi ;
+  - les deux routes internes refusent un champ inconnu, en plus de la reconstruction par la Gateway ;
+  - un compte d'annuaire est désactivé par `userAccountControl` (bit 2 ; illisible = désactivé), `pwdAccountLockedTime` ou `nsAccountLock` ; un annuaire qui n'est plus configuré refuse le compte ;
+  - un refus nomme le compte quand l'assertion désignait une clé connue ;
+  - le magasin en mémoire refuse, comme la contrainte PostgreSQL, un genre de clé inconnu.
+- **Écarts avec l'ADR**, écrits dans sa section « Mise en œuvre ».
+- **Preuves** :
+  - Authentication : service (`passkey_test.go`, neuf tests), dépôts en mémoire et en PostgreSQL réel (défi pris une fois à huit en parallèle, plafond, expiration, genre et drapeaux), routes HTTP (strictes, `404`, `401` uniforme), filtre LDAP et désactivation ;
+  - Gateway : corps reconstruits, budget, refus relayé, genre relayé, drapeaux relus ;
+  - `test/integration` sur processus réels avec un authentificateur logiciel (UV, BE, BS) : `TestPasskeyFlow_APasskeySignsInAlone_WhatIsNotOneIsRefused`, contre un vrai OpenLDAP `TestPasskeyFlow_ADirectoryAccount_IsReadAgainFromARealOpenLDAP` (sortie du groupe, entrée supprimée, annuaire arrêté → `503`), contre un vrai Samba AD `TestPasskeyFlow_AnADAccount_IsFoundByItsGUID_AndRefusedOnceDisabled`.
+
+  Vingt contre-épreuves : seize tuées — dont le nom de l'action d'audit et la désactivation lue dans AD, qui ont d'abord survécu et sont attrapés depuis l'ajout d'un test ; quatre équivalentes : chacun des trois contrôles UV est doublé par go-webauthn (la session exige UV), et la comparaison de l'identifiant relu dans `Lookup` est déjà garantie par le filtre de la recherche.
+- **Limites** : l'Admin UI et le portail ne proposent pas encore la passkey (ni bouton de connexion, ni choix du genre à l'enrôlement, ni badge « synchronisée ») ; la décision d'exiger ou de refuser les passkeys synchronisées reste au propriétaire.
+- **Suite** : l'interface d'ADR-0176 (`@openbastion/auth-ui`, Admin UI, portail).

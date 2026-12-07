@@ -14,6 +14,7 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -49,6 +50,11 @@ type schema struct {
 	groupFilter string // %s is the user's DN, escaped
 	idAttribute string
 	nameAttrs   []string
+	// idFilter finds an account by its stable identifier, %s escaped (ADR-0176: a passkey's
+	// account is read again without its password, so the bind that refuses a disabled account
+	// never happens; disabledAttrs say it instead).
+	idFilter      string
+	disabledAttrs []string
 }
 
 var schemas = map[string]schema{
@@ -57,11 +63,17 @@ var schemas = map[string]schema{
 		// LDAP_MATCHING_RULE_IN_CHAIN: the groups the user is in, directly or through other groups.
 		groupFilter: "(&(objectClass=group)(member:1.2.840.113556.1.4.1941:=%s))",
 		idAttribute: "objectGUID", nameAttrs: []string{"displayName", "cn"},
+		idFilter:      "(&(objectCategory=person)(objectClass=user)(objectGUID=%s))",
+		disabledAttrs: []string{"userAccountControl"},
 	},
 	SchemaRFC: {
 		userFilter:  "(&(objectClass=inetOrgPerson)(uid=%s))",
 		groupFilter: "(|(&(objectClass=groupOfNames)(member=%[1]s))(&(objectClass=groupOfUniqueNames)(uniqueMember=%[1]s)))",
 		idAttribute: "entryUUID", nameAttrs: []string{"displayName", "cn"},
+		idFilter: "(&(objectClass=inetOrgPerson)(entryUUID=%s))",
+		// No standard attribute disables an RFC account: the password policy's lock
+		// (pwdAccountLockedTime, RFC draft behera) and 389-DS's nsAccountLock are read.
+		disabledAttrs: []string{"pwdAccountLockedTime", "nsAccountLock"},
 	},
 }
 
@@ -235,6 +247,13 @@ func (d *LDAPDirectory) Authenticate(ctx context.Context, username, password str
 		return none, fmt.Errorf("the directory at %s did not complete the user's bind: %s", d.addr, ldapCause(err))
 	}
 
+	return d.identity(conn, entry, id)
+}
+
+// identity is entry's identity: its name, and the groups it is in, searched with the service
+// account's connection conn.
+func (d *LDAPDirectory) identity(conn *ldap.Conn, entry *ldap.Entry, id string) (application.DirectoryIdentity, error) {
+	var none application.DirectoryIdentity
 	groups, err := conn.SearchWithPaging(ldap.NewSearchRequest(d.cfg.GroupBaseDN, ldap.ScopeWholeSubtree, ldap.NeverDerefAliases, 0, int(LDAPTimeout/time.Second), false,
 		fmt.Sprintf(d.schema.groupFilter, ldap.EscapeFilter(entry.DN)), []string{"1.1"}, nil), 200)
 	if err != nil {
@@ -253,6 +272,88 @@ func (d *LDAPDirectory) Authenticate(ctx context.Context, username, password str
 		}
 	}
 	return out, nil
+}
+
+// Lookup implements application.DirectoryLookup (ADR-0176 §4): the account of stableID, read with
+// the service account alone, and its groups — or ErrDirectoryRejected when the directory holds no
+// such account, more than one, or one that is disabled.
+func (d *LDAPDirectory) Lookup(ctx context.Context, id string) (application.DirectoryIdentity, error) {
+	var none application.DirectoryIdentity
+	value, ok := idFilterValue(d.schema.idAttribute, id)
+	if !ok {
+		return none, application.ErrDirectoryRejected
+	}
+	conn, done, err := d.connect(ctx)
+	if err != nil {
+		return none, err
+	}
+	defer done()
+	if err := d.serviceBind(conn); err != nil {
+		return none, err
+	}
+	attrs := append(append([]string{d.schema.idAttribute}, d.schema.nameAttrs...), d.schema.disabledAttrs...)
+	res, err := conn.Search(ldap.NewSearchRequest(d.cfg.UserBaseDN, ldap.ScopeWholeSubtree, ldap.NeverDerefAliases, 2, int(LDAPTimeout/time.Second), false,
+		fmt.Sprintf(d.schema.idFilter, value), attrs, nil))
+	switch {
+	case ldap.IsErrorWithCode(err, ldap.LDAPResultSizeLimitExceeded):
+		return none, application.ErrDirectoryRejected
+	case err != nil:
+		return none, fmt.Errorf("the user search at %s failed: %s", d.addr, ldapCause(err))
+	case len(res.Entries) != 1:
+		return none, application.ErrDirectoryRejected
+	}
+	entry := res.Entries[0]
+	if stableID(d.schema.idAttribute, entry) != id || disabled(entry) {
+		return none, application.ErrDirectoryRejected
+	}
+	return d.identity(conn, entry, id)
+}
+
+// disabled reads what disables an account: AD's ACCOUNTDISABLE bit of userAccountControl (2), a
+// password policy's lock, or 389-DS's nsAccountLock. A value that cannot be read disables.
+func disabled(e *ldap.Entry) bool {
+	if v := e.GetAttributeValue("userAccountControl"); v != "" {
+		n, err := strconv.ParseUint(strings.TrimSpace(v), 10, 32)
+		if err != nil || n&2 != 0 {
+			return true
+		}
+	}
+	if e.GetAttributeValue("pwdAccountLockedTime") != "" {
+		return true
+	}
+	return strings.EqualFold(strings.TrimSpace(e.GetAttributeValue("nsAccountLock")), "true")
+}
+
+// idFilterValue is stableID as a search filter value: entryUUID as it is, escaped; objectGUID as
+// the bytes AD keeps, from the form stableID writes (the first three groups little-endian).
+func idFilterValue(attribute, id string) (string, bool) {
+	if attribute != "objectGUID" {
+		if id == "" || len(id) > 64 {
+			return "", false
+		}
+		return ldap.EscapeFilter(id), true
+	}
+	parts := strings.Split(id, "-")
+	if len(parts) != 5 || len(id) != 36 {
+		return "", false
+	}
+	raw, err := hex.DecodeString(strings.Join(parts, ""))
+	if err != nil || len(raw) != 16 {
+		return "", false
+	}
+	reverse := func(p []byte) {
+		for i, j := 0, len(p)-1; i < j; i, j = i+1, j-1 {
+			p[i], p[j] = p[j], p[i]
+		}
+	}
+	reverse(raw[0:4])
+	reverse(raw[4:6])
+	reverse(raw[6:8])
+	var b strings.Builder
+	for _, c := range raw {
+		fmt.Fprintf(&b, "\\%02x", c)
+	}
+	return b.String(), true
 }
 
 // stableID is the user's identifier that does not change with its name: objectGUID in the form AD

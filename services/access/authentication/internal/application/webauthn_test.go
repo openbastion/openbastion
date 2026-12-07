@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/openbastion/openbastion/services/access/authentication/internal/application"
@@ -19,6 +20,10 @@ import (
 type fakeWebAuthn struct {
 	n      int
 	cloned bool
+	synced bool // the keys it makes and uses say BE and BS
+	// lastPasskey is the session of the last passkey login started, as a browser would hold its
+	// options.
+	lastPasskey []byte
 }
 
 func (f *fakeWebAuthn) BeginLogin(u application.WebAuthnUser) (json.RawMessage, []byte, error) {
@@ -40,9 +45,12 @@ func (f *fakeWebAuthn) FinishLogin(u application.WebAuthnUser, session, response
 	return domain.WebAuthnCredential{}, false, errors.New("not a key of this user")
 }
 
-func (f *fakeWebAuthn) BeginRegistration(u application.WebAuthnUser) (json.RawMessage, []byte, error) {
+func (f *fakeWebAuthn) BeginRegistration(u application.WebAuthnUser, kind string) (json.RawMessage, []byte, error) {
 	f.n++
-	return json.RawMessage(`{"publicKey":{"rp":{"id":"bastion.example"}}}`), []byte(fmt.Sprintf("reg-%d-%s", f.n, u.Handle)), nil
+	if kind == "" {
+		kind = domain.KeySecurityKey
+	}
+	return json.RawMessage(`{"publicKey":{"rp":{"id":"bastion.example"}}}`), []byte(fmt.Sprintf("reg-%d-%s-%s", f.n, u.Handle, kind)), nil
 }
 
 func (f *fakeWebAuthn) FinishRegistration(u application.WebAuthnUser, session, response []byte) (domain.WebAuthnCredential, error) {
@@ -50,7 +58,38 @@ func (f *fakeWebAuthn) FinishRegistration(u application.WebAuthnUser, session, r
 	if json.Unmarshal(response, &r) != nil || r.Session != string(session) {
 		return domain.WebAuthnCredential{}, errors.New("attestation does not verify")
 	}
-	return domain.WebAuthnCredential{ID: []byte(r.Key), Data: []byte(`{}`)}, nil
+	kind := domain.KeySecurityKey
+	if strings.HasSuffix(string(session), "-"+domain.KeyPasskey) {
+		kind = domain.KeyPasskey
+	}
+	return domain.WebAuthnCredential{ID: []byte(r.Key), Data: []byte(`{}`), Kind: kind, BackupEligible: f.synced, BackedUp: f.synced}, nil
+}
+
+// BeginPasskeyLogin and FinishPasskeyLogin: the answer names the session, the key and the user
+// handle the authenticator would give; the lookup decides as the real verifier's handler does.
+func (f *fakeWebAuthn) BeginPasskeyLogin() (json.RawMessage, []byte, error) {
+	f.n++
+	f.lastPasskey = []byte(fmt.Sprintf("passkey-%d", f.n))
+	return json.RawMessage(`{"publicKey":{"challenge":"p","userVerification":"required"}}`), f.lastPasskey, nil
+}
+
+func (f *fakeWebAuthn) FinishPasskeyLogin(session, response []byte, lookup application.PasskeyLookup) (domain.WebAuthnCredential, bool, error) {
+	var r struct{ Session, Key, Handle string }
+	if json.Unmarshal(response, &r) != nil || r.Session != string(session) {
+		return domain.WebAuthnCredential{}, false, errors.New("assertion does not verify")
+	}
+	u, err := lookup([]byte(r.Key), []byte(r.Handle))
+	if err != nil {
+		return domain.WebAuthnCredential{}, false, err
+	}
+	for _, k := range u.Keys {
+		if string(k.ID) == r.Key {
+			k.SignCount++
+			k.BackedUp = f.synced
+			return k, f.cloned, nil
+		}
+	}
+	return domain.WebAuthnCredential{}, false, errors.New("not a key of this user")
 }
 
 func answer(session []byte, key string) []byte {
@@ -87,7 +126,7 @@ func enrollKey(t *testing.T, w *mfaWorld, f *fakeWebAuthn, user, pw, key string)
 	if err != nil {
 		t.Fatal(err)
 	}
-	e, err := w.svc.StartEnrollment(ctx, c.Challenge, ec, application.FactorWebAuthn)
+	e, err := w.svc.StartEnrollment(ctx, c.Challenge, ec, application.FactorWebAuthn, "")
 	if err != nil || len(e.WebAuthn) == 0 || e.Secret != "" {
 		t.Fatalf("start a key's enrollment: %+v %v", e, err)
 	}
@@ -106,7 +145,7 @@ func TestWebAuthn_AStrictRoleCanOnlyEnrollAKey_AndOnlyAKeyGivesItAToken(t *testi
 		t.Fatalf("a strict role with nothing: %s %v, want an enrollment of webauthn only", c.Kind, c.Factors)
 	}
 	ec, _, _ := w.svc.IssueEnrollmentCode(ctx, "admin-cli", domain.SourceLocal, "root")
-	if _, err := w.svc.StartEnrollment(ctx, c.Challenge, ec, application.FactorTOTP); !errors.Is(err, application.ErrMFARejected) {
+	if _, err := w.svc.StartEnrollment(ctx, c.Challenge, ec, application.FactorTOTP, ""); !errors.Is(err, application.ErrMFARejected) {
 		t.Fatalf("TOTP for a strict role: %v", err)
 	}
 	enrollKey(t, w, f, "root", "root-pass", "key-1")
@@ -176,7 +215,7 @@ func TestWebAuthn_TheEnrollmentCodeOfAKeyIsBurned(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := loginChallenge(t, w, "root", "root-pass")
-	if _, err := w.svc.StartEnrollment(ctx, c.Challenge, ec, application.FactorWebAuthn); !errors.Is(err, application.ErrMFARejected) {
+	if _, err := w.svc.StartEnrollment(ctx, c.Challenge, ec, application.FactorWebAuthn, ""); !errors.Is(err, application.ErrMFARejected) {
 		t.Fatalf("the code of an enrolled key, used again: %v", err)
 	}
 }
@@ -195,12 +234,12 @@ func TestWebAuthn_ANonStrictRoleMayUseEitherFactor_AndAnEnrolledAccountIsNotReEn
 	}
 	// Enrolled: a valid enrollment code adds nothing on a verify challenge.
 	ec, _, _ := w.svc.IssueEnrollmentCode(ctx, "admin-cli", domain.SourceLocal, "dba")
-	if _, err := w.svc.StartEnrollment(ctx, c.Challenge, ec, application.FactorWebAuthn); !errors.Is(err, application.ErrMFARejected) {
+	if _, err := w.svc.StartEnrollment(ctx, c.Challenge, ec, application.FactorWebAuthn, ""); !errors.Is(err, application.ErrMFARejected) {
 		t.Fatalf("a key added to an enrolled account through its login: %v", err)
 	}
 	// A factor that is not one, or WebAuthn where it is not configured.
 	c2 := loginChallenge(t, mfaWorldWithout(t), "root", "root-pass")
-	if _, err := w.svc.StartEnrollment(ctx, c2.Challenge, ec, "sms"); !errors.Is(err, application.ErrMFARejected) {
+	if _, err := w.svc.StartEnrollment(ctx, c2.Challenge, ec, "sms", ""); !errors.Is(err, application.ErrMFARejected) {
 		t.Fatalf("an unknown factor: %v", err)
 	}
 }

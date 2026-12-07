@@ -21,8 +21,8 @@ const (
 	deviceA     = "k_AAAAAAAAAAAAAAAAAAAAAA"
 	deviceB     = "k_BBBBBBBBBBBBBBBBBBBBBB"
 	devicesBody = `{"user_id":"user-verified","exists":true,"active":true,"devices":[` +
-		`{"id":"` + deviceA + `","kind":"security-key","name":"YubiKey 5","created_at":"2026-10-01T09:00:00Z","last_used_at":"2026-12-04T08:30:00Z"},` +
-		`{"id":"` + deviceB + `","kind":"security-key","name":"","created_at":"2026-11-20T10:00:00Z"}]}`
+		`{"id":"` + deviceA + `","kind":"security-key","name":"YubiKey 5","created_at":"2026-10-01T09:00:00Z","last_used_at":"2026-12-04T08:30:00Z","backup_eligible":false,"backed_up":false},` +
+		`{"id":"` + deviceB + `","kind":"passkey","name":"","created_at":"2026-11-20T10:00:00Z","backup_eligible":true,"backed_up":true}]}`
 )
 
 type devicesFixture struct {
@@ -91,6 +91,11 @@ func TestMeDevices_TheTokensAccount_InThePublicSpelling(t *testing.T) {
 	if _, used := got.Devices[1]["lastUsedAt"]; used || got.Devices[1]["name"] != "" || got.Devices[1]["createdAt"] != "2026-11-20T10:00:00Z" {
 		t.Fatalf("the second device %s", rec.Body)
 	}
+	// ADR-0176: a synced passkey says so; a security key says it is not.
+	if got.Devices[1]["kind"] != "passkey" || got.Devices[1]["backupEligible"] != true || got.Devices[1]["backedUp"] != true ||
+		got.Devices[0]["backupEligible"] != false || got.Devices[0]["backedUp"] != false {
+		t.Fatalf("the backup flags %s", rec.Body)
+	}
 	if strings.Contains(rec.Body.String(), "_at") || strings.Contains(rec.Body.String(), "user_id") {
 		t.Fatalf("the internal spelling leaked: %s", rec.Body)
 	}
@@ -151,6 +156,9 @@ func TestMeDevices_AnAnswerOutOfContract_Is503(t *testing.T) {
 		"no active":           {200, "no-store", `{"user_id":"user-verified","exists":true,"devices":[]}`},
 		"two documents":       {200, "no-store", devicesBody + devicesBody},
 		"no creation date":    {200, "no-store", strings.Replace(devicesBody, `,"created_at":"2026-11-20T10:00:00Z"`, "", 1)},
+		// ADR-0176: both flags always said, and BS without BE is not a state an authenticator has.
+		"no backup flags":           {200, "no-store", strings.Replace(devicesBody, `,"backup_eligible":false,"backed_up":false`, "", 1)},
+		"backed up, never eligible": {200, "no-store", strings.Replace(devicesBody, `"backup_eligible":false,"backed_up":false`, `"backup_eligible":false,"backed_up":true`, 1)},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := &devicesFixture{status: c.status, cacheControl: c.cacheControl, answer: c.answer}

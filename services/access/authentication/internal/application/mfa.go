@@ -285,7 +285,15 @@ type Enrollment struct {
 // StartEnrollment implements POST /auth/mfa/enroll: with the enrollment code an administrator
 // issued for this login name, the account gets a secret to enroll — not active until a code of it
 // confirms it. Once per challenge.
-func (s *AuthenticationService) StartEnrollment(ctx context.Context, challenge, enrollmentCode, factor string) (Enrollment, error) {
+func (s *AuthenticationService) StartEnrollment(ctx context.Context, challenge, enrollmentCode, factor, kind string) (Enrollment, error) {
+	// The kind is read before the challenge is: a request that cannot be one uses nothing.
+	kind, err := s.enrollmentKind(kind)
+	if err != nil {
+		return Enrollment{}, err
+	}
+	if kind == KindPasskey && factor != FactorWebAuthn {
+		return Enrollment{}, ErrKind
+	}
 	c, err := s.liveChallenge(ctx, challenge, domain.MFAEnroll)
 	if err != nil {
 		return Enrollment{}, err
@@ -312,7 +320,7 @@ func (s *AuthenticationService) StartEnrollment(ctx context.Context, challenge, 
 		if err != nil {
 			return Enrollment{}, err
 		}
-		options, session, err := s.webauthn.BeginRegistration(wu)
+		options, session, err := s.webauthn.BeginRegistration(wu, kind)
 		if err != nil {
 			return Enrollment{}, err
 		}

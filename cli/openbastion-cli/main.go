@@ -238,9 +238,15 @@ func mfaKeys(authn, username string, stdout io.Writer) error {
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("mfa keys: status %d: %s", resp.StatusCode, strings.TrimSpace(string(raw)))
 	}
+	return printKeys(raw, username, stdout)
+}
+
+// printKeys writes the keys of an account as the Authentication Service listed them: each with its
+// kind (ADR-0176) — a passkey signs in without a password, a security key is a second factor only.
+func printKeys(raw []byte, username string, stdout io.Writer) error {
 	var out struct {
 		Keys []struct {
-			KeyID, Name, CreatedAt, LastUsedAt string
+			KeyID, Name, Kind, CreatedAt, LastUsedAt string
 		} `json:"keys"`
 	}
 	if err := json.Unmarshal(raw, &out); err != nil {
@@ -255,8 +261,16 @@ func mfaKeys(authn, username string, stdout io.Writer) error {
 		if last == "" {
 			last = "never"
 		}
+		kind := k.Kind
+		switch kind {
+		case "passkey", "security-key":
+		case "":
+			kind = "security-key" // a service from before ADR-0176
+		default:
+			kind = "unknown"
+		}
 		// The name is its holder's text (ADR-0175): quoted, so that nothing in it drives the terminal.
-		fmt.Fprintf(stdout, "%s  name %q  enrolled %s  last used %s\n", k.KeyID, k.Name, k.CreatedAt, last)
+		fmt.Fprintf(stdout, "%s  %s  name %q  enrolled %s  last used %s\n", k.KeyID, kind, k.Name, k.CreatedAt, last)
 	}
 	return nil
 }

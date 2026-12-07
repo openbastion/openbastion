@@ -80,6 +80,10 @@ Un ticket ne vaut que sur l'instance qui l'a émis : **ne mettez pas d'équilibr
 
 `WEBAUTHN_RP_ID` et `WEBAUTHN_ORIGINS` vont ensemble ; `MFA_PHISHING_RESISTANT_ROLES` les exige. Détail : [`../administration/second-factor.md`](../administration/second-factor.md).
 
+## Connexion par passkey (ADR-0176)
+
+`WEBAUTHN_PASSKEY_LOGIN=on` permet à une passkey — un identifiant WebAuthn découvrable, enrôlé avec la vérification de l'utilisateur exigée — de connecter sans mot de passe, rôles stricts compris. **Désactivé par défaut** (vide ou `off`) ; toute autre valeur, ou `on` sans `WEBAUTHN_RP_ID` et `WEBAUTHN_ORIGINS`, empêche le service de démarrer. La migration `015_passkeys.sql` ajoute le genre et les drapeaux de sauvegarde des clés, et la table des défis. Détail : [`../administration/second-factor.md`](../administration/second-factor.md).
+
 ## Codes de récupération (ADR-0177)
 
 `MFA_RECOVERY_CODES=on` permet à un titulaire de générer dix codes à usage unique, chacun valable pour une connexion à la place de son second facteur. **Désactivé par défaut** (vide ou `off`) ; toute autre valeur, ou `on` sans second facteur configuré (`MFA_REQUIRED_ROLES` et `MFA_SECRET_KEY_HEX`), empêche le service de démarrer. La clé des empreintes dérive de `MFA_SECRET_KEY_HEX` : pas de secret de plus. Jamais pour un rôle de `MFA_PHISHING_RESISTANT_ROLES`. Détail : [`../administration/second-factor.md`](../administration/second-factor.md).

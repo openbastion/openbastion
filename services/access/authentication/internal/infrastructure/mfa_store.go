@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/lib/pq"
@@ -32,6 +33,8 @@ type memoryMFA struct {
 	keys             map[string][]domain.WebAuthnCredential // by user id (ADR-0065)
 	actionGrants     map[string]memoryActionGrant           // by hex hash (ADR-0097)
 	actionChallenges map[string]memoryActionChallenge       // by hex hash (ADR-0097)
+	// passkeyChallenges are the passkey logins under way (ADR-0176), by hex hash.
+	passkeyChallenges map[string]domain.PasskeyChallenge
 }
 
 func codeKey(source, name string) string { return source + "\x00" + name }
@@ -148,6 +151,11 @@ func (s *InMemoryStore) WebAuthnCredentials(_ context.Context, userID string) ([
 }
 
 func (s *InMemoryStore) AddWebAuthnCredential(_ context.Context, userID string, c domain.WebAuthnCredential, max int) (bool, error) {
+	// As the column's CHECK does (migration 015): no kind is a security key, and no other kind is kept.
+	c.Kind = keyKind(c.Kind)
+	if c.Kind != domain.KeySecurityKey && c.Kind != domain.KeyPasskey {
+		return false, fmt.Errorf("unknown kind of key %q", c.Kind)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if len(s.mfa.keys[userID]) >= max {
@@ -169,7 +177,9 @@ func (s *InMemoryStore) UpdateWebAuthnCredential(_ context.Context, userID strin
 	defer s.mu.Unlock()
 	for i, k := range s.mfa.keys[userID] {
 		if bytes.Equal(k.ID, c.ID) {
-			c.CreatedAt, c.Name = k.CreatedAt, k.Name // a login changes neither
+			// A login changes neither its creation, its name, its kind nor whether it may be backed
+			// up (go-webauthn refuses an assertion whose BE flag changed).
+			c.CreatedAt, c.Name, c.Kind, c.BackupEligible = k.CreatedAt, k.Name, k.Kind, k.BackupEligible
 			s.mfa.keys[userID][i] = c
 			return nil
 		}
@@ -213,6 +223,47 @@ func (s *InMemoryStore) RenameWebAuthnCredential(_ context.Context, userID strin
 		}
 	}
 	return false, nil
+}
+
+func (s *InMemoryStore) WebAuthnCredentialByID(_ context.Context, id []byte) (string, domain.WebAuthnCredential, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for userID, keys := range s.mfa.keys {
+		for _, k := range keys {
+			if bytes.Equal(k.ID, id) {
+				return userID, k, nil
+			}
+		}
+	}
+	return "", domain.WebAuthnCredential{}, domain.ErrCredentialNotFound
+}
+
+func (s *InMemoryStore) SavePasskeyChallenge(_ context.Context, c domain.PasskeyChallenge, now time.Time, max int) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for k, live := range s.mfa.passkeyChallenges {
+		if !now.Before(live.ExpiresAt) {
+			delete(s.mfa.passkeyChallenges, k)
+		}
+	}
+	if len(s.mfa.passkeyChallenges) >= max {
+		return domain.ErrPasskeyChallengesFull
+	}
+	c.Hash, c.Session = append([]byte(nil), c.Hash...), append([]byte(nil), c.Session...)
+	s.mfa.passkeyChallenges[hex.EncodeToString(c.Hash)] = c
+	return nil
+}
+
+func (s *InMemoryStore) TakePasskeyChallenge(_ context.Context, hash []byte, now time.Time) (domain.PasskeyChallenge, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	k := hex.EncodeToString(hash)
+	c, ok := s.mfa.passkeyChallenges[k]
+	delete(s.mfa.passkeyChallenges, k)
+	if !ok || !now.Before(c.ExpiresAt) {
+		return domain.PasskeyChallenge{}, domain.ErrChallengeNotFound
+	}
+	return c, nil
 }
 
 func (s *InMemoryStore) ResetWebAuthn(_ context.Context, userID string) error {
@@ -373,8 +424,8 @@ func (s *PostgresStore) SetPendingWebAuthn(ctx context.Context, hash, session, c
 }
 
 func (s *PostgresStore) WebAuthnCredentials(ctx context.Context, userID string) ([]domain.WebAuthnCredential, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT credential_id, credential, sign_count, created_at, last_used_at, name FROM mfa_webauthn_credentials
-		WHERE user_id = $1 ORDER BY created_at, credential_id`, userID)
+	rows, err := s.db.QueryContext(ctx, `SELECT credential_id, credential, sign_count, created_at, last_used_at, name, kind, backup_eligible, backed_up
+		FROM mfa_webauthn_credentials WHERE user_id = $1 ORDER BY created_at, credential_id`, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -384,7 +435,7 @@ func (s *PostgresStore) WebAuthnCredentials(ctx context.Context, userID string) 
 		var c domain.WebAuthnCredential
 		var count int64
 		var used sql.NullTime
-		if err := rows.Scan(&c.ID, &c.Data, &count, &c.CreatedAt, &used, &c.Name); err != nil {
+		if err := rows.Scan(&c.ID, &c.Data, &count, &c.CreatedAt, &used, &c.Name, &c.Kind, &c.BackupEligible, &c.BackedUp); err != nil {
 			return nil, err
 		}
 		c.SignCount, c.LastUsedAt = uint32(count), used.Time
@@ -394,9 +445,9 @@ func (s *PostgresStore) WebAuthnCredentials(ctx context.Context, userID string) 
 }
 
 func (s *PostgresStore) AddWebAuthnCredential(ctx context.Context, userID string, c domain.WebAuthnCredential, max int) (bool, error) {
-	res, err := s.db.ExecContext(ctx, `INSERT INTO mfa_webauthn_credentials (credential_id, user_id, credential, sign_count, name)
-		SELECT $1, $2, $3, $4, $6 WHERE (SELECT count(*) FROM mfa_webauthn_credentials WHERE user_id = $2) < $5
-		ON CONFLICT (credential_id) DO NOTHING`, c.ID, userID, c.Data, int64(c.SignCount), max, c.Name)
+	res, err := s.db.ExecContext(ctx, `INSERT INTO mfa_webauthn_credentials (credential_id, user_id, credential, sign_count, name, kind, backup_eligible, backed_up)
+		SELECT $1, $2, $3, $4, $6, $7, $8, $9 WHERE (SELECT count(*) FROM mfa_webauthn_credentials WHERE user_id = $2) < $5
+		ON CONFLICT (credential_id) DO NOTHING`, c.ID, userID, c.Data, int64(c.SignCount), max, c.Name, keyKind(c.Kind), c.BackupEligible, c.BackedUp)
 	if err != nil {
 		return false, err
 	}
@@ -409,8 +460,9 @@ func (s *PostgresStore) UpdateWebAuthnCredential(ctx context.Context, userID str
 	if !c.LastUsedAt.IsZero() {
 		used = c.LastUsedAt.UTC()
 	}
-	res, err := s.db.ExecContext(ctx, `UPDATE mfa_webauthn_credentials SET credential = $3, sign_count = $4, last_used_at = COALESCE($5, last_used_at)
-		WHERE credential_id = $1 AND user_id = $2`, c.ID, userID, c.Data, int64(c.SignCount), used)
+	// Neither the kind nor the BE flag changes at a login; BS may (a passkey synced since).
+	res, err := s.db.ExecContext(ctx, `UPDATE mfa_webauthn_credentials SET credential = $3, sign_count = $4, last_used_at = COALESCE($5, last_used_at), backed_up = $6
+		WHERE credential_id = $1 AND user_id = $2`, c.ID, userID, c.Data, int64(c.SignCount), used, c.BackedUp)
 	if err != nil {
 		return err
 	}
@@ -427,6 +479,72 @@ func (s *PostgresStore) RenameWebAuthnCredential(ctx context.Context, userID str
 	}
 	n, err := res.RowsAffected()
 	return n == 1, err
+}
+
+// keyKind is the kind as kept: a key enrolled before ADR-0176 is a security key.
+func keyKind(kind string) string {
+	if kind == "" {
+		return domain.KeySecurityKey
+	}
+	return kind
+}
+
+func (s *PostgresStore) WebAuthnCredentialByID(ctx context.Context, id []byte) (string, domain.WebAuthnCredential, error) {
+	var (
+		userID string
+		c      domain.WebAuthnCredential
+		count  int64
+		used   sql.NullTime
+	)
+	err := s.db.QueryRowContext(ctx, `SELECT user_id, credential_id, credential, sign_count, created_at, last_used_at, name, kind, backup_eligible, backed_up
+		FROM mfa_webauthn_credentials WHERE credential_id = $1`, id).
+		Scan(&userID, &c.ID, &c.Data, &count, &c.CreatedAt, &used, &c.Name, &c.Kind, &c.BackupEligible, &c.BackedUp)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", c, domain.ErrCredentialNotFound
+	}
+	if err != nil {
+		return "", c, err
+	}
+	c.SignCount, c.LastUsedAt = uint32(count), used.Time
+	return userID, c, nil
+}
+
+// SavePasskeyChallenge forgets the expired challenges, then keeps c if fewer than max are live —
+// in one statement, so that replicas share the bound.
+func (s *PostgresStore) SavePasskeyChallenge(ctx context.Context, c domain.PasskeyChallenge, now time.Time, max int) error {
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM passkey_challenges WHERE expires_at <= $1`, now.UTC()); err != nil {
+		return err
+	}
+	res, err := s.db.ExecContext(ctx, `INSERT INTO passkey_challenges (challenge_hash, session, expires_at)
+		SELECT $1, $2, $3 WHERE (SELECT count(*) FROM passkey_challenges WHERE expires_at > $4) < $5`,
+		c.Hash, c.Session, c.ExpiresAt.UTC(), now.UTC(), max)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return err
+	} else if n != 1 {
+		return domain.ErrPasskeyChallengesFull
+	}
+	return nil
+}
+
+// TakePasskeyChallenge deletes the challenge and returns it, once: of two answers at the same
+// instant, one finds it.
+func (s *PostgresStore) TakePasskeyChallenge(ctx context.Context, hash []byte, now time.Time) (domain.PasskeyChallenge, error) {
+	c := domain.PasskeyChallenge{Hash: hash}
+	err := s.db.QueryRowContext(ctx, `DELETE FROM passkey_challenges WHERE challenge_hash = $1 RETURNING session, expires_at`, hash).
+		Scan(&c.Session, &c.ExpiresAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.PasskeyChallenge{}, domain.ErrChallengeNotFound
+	}
+	if err != nil {
+		return domain.PasskeyChallenge{}, err
+	}
+	if !now.Before(c.ExpiresAt) {
+		return domain.PasskeyChallenge{}, domain.ErrChallengeNotFound
+	}
+	return c, nil
 }
 
 func (s *PostgresStore) ResetWebAuthn(ctx context.Context, userID string) error {

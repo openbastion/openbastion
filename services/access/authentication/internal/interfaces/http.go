@@ -56,6 +56,8 @@ func (s *HTTPServer) Routes() *http.ServeMux {
 	mux.HandleFunc("/auth/v1/mfa/webauthn/verify", s.handleWebAuthnVerify)
 	mux.HandleFunc("/auth/v1/mfa/webauthn/enroll/confirm", s.handleWebAuthnConfirm)
 	mux.HandleFunc("/auth/v1/mfa/webauthn/keys/add", s.handleWebAuthnAddKey)
+	mux.HandleFunc("/auth/v1/passkey/start", s.handlePasskeyStart)   // ADR-0176
+	mux.HandleFunc("/auth/v1/passkey/verify", s.handlePasskeyVerify) // ADR-0176
 	mux.HandleFunc("/auth/v1/mfa/keys", s.handleWebAuthnKeys)
 	mux.HandleFunc("/auth/v1/mfa/revoke-key", s.handleWebAuthnRevoke)
 	mux.HandleFunc("/auth/v1/mfa/enrollment-codes", s.handleMFAEnrollmentCode)
@@ -410,6 +412,7 @@ type mfaEnrollRequest struct {
 	Challenge      string `json:"challenge"`
 	EnrollmentCode string `json:"enrollmentCode"`
 	Factor         string `json:"factor"` // "totp" (the default) or "webauthn" (ADR-0065)
+	Kind           string `json:"kind"`   // with "webauthn": "security-key" (the default) or "passkey" (ADR-0176)
 }
 
 type mfaEnrollResponse struct {
@@ -452,6 +455,10 @@ func mfaError(w http.ResponseWriter, err error) {
 		http.Error(w, "the second factor was refused", http.StatusUnauthorized)
 	case errors.Is(err, application.ErrDeviceName):
 		http.Error(w, "the device name is out of bounds", http.StatusBadRequest)
+	case errors.Is(err, application.ErrPasskeyOff):
+		http.Error(w, "passkey login is not configured", http.StatusNotFound)
+	case errors.Is(err, application.ErrKind):
+		http.Error(w, "the kind of key is not one", http.StatusBadRequest)
 	default:
 		log.Printf("authentication: second factor failed: %v", err)
 		http.Error(w, "the second factor cannot be checked now", http.StatusServiceUnavailable)
@@ -481,7 +488,7 @@ func (s *HTTPServer) handleMFAEnroll(w http.ResponseWriter, r *http.Request) {
 	if !decodePost(w, r, &req) {
 		return
 	}
-	e, err := s.svc.StartEnrollment(r.Context(), req.Challenge, req.EnrollmentCode, req.Factor)
+	e, err := s.svc.StartEnrollment(r.Context(), req.Challenge, req.EnrollmentCode, req.Factor, req.Kind)
 	if err != nil {
 		mfaError(w, err)
 		return
@@ -596,6 +603,7 @@ type webauthnAddKeyRequest struct {
 	Challenge      string          `json:"challenge"`
 	Credential     json.RawMessage `json:"credential"`
 	EnrollmentCode string          `json:"enrollmentCode"`
+	Kind           string          `json:"kind"` // "security-key" (the default) or "passkey" (ADR-0176)
 }
 
 func (s *HTTPServer) handleWebAuthnAddKey(w http.ResponseWriter, r *http.Request) {
@@ -603,7 +611,7 @@ func (s *HTTPServer) handleWebAuthnAddKey(w http.ResponseWriter, r *http.Request
 	if !decodePost(w, r, &req) {
 		return
 	}
-	options, err := s.svc.AddWebAuthnKey(r.Context(), req.Challenge, req.Credential, req.EnrollmentCode)
+	options, err := s.svc.AddWebAuthnKey(r.Context(), req.Challenge, req.Credential, req.EnrollmentCode, req.Kind)
 	if err != nil {
 		mfaError(w, err)
 		return
@@ -620,6 +628,7 @@ type webauthnKeysRequest struct {
 type webauthnKeyInfo struct {
 	KeyID      string `json:"keyId"` // base64url, as revoke-key takes it
 	Name       string `json:"name"`  // ADR-0175, empty when none was given
+	Kind       string `json:"kind"`  // ADR-0176: security-key or passkey
 	CreatedAt  string `json:"createdAt"`
 	LastUsedAt string `json:"lastUsedAt,omitempty"`
 }
@@ -640,7 +649,7 @@ func (s *HTTPServer) handleWebAuthnKeys(w http.ResponseWriter, r *http.Request) 
 	}
 	out := webauthnKeysResponse{Keys: []webauthnKeyInfo{}}
 	for _, k := range keys {
-		i := webauthnKeyInfo{KeyID: base64.RawURLEncoding.EncodeToString(k.ID), Name: k.Name, CreatedAt: k.CreatedAt.UTC().Format(time.RFC3339)}
+		i := webauthnKeyInfo{KeyID: base64.RawURLEncoding.EncodeToString(k.ID), Name: k.Name, Kind: k.Kind, CreatedAt: k.CreatedAt.UTC().Format(time.RFC3339)}
 		if !k.LastUsedAt.IsZero() {
 			i.LastUsedAt = k.LastUsedAt.UTC().Format(time.RFC3339)
 		}

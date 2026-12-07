@@ -25,8 +25,12 @@ const MaxDeviceNameRunes = 64
 // ActionDeviceRenamed is written before a holder's rename is applied (ADR-0175 §6).
 const ActionDeviceRenamed = "auth.device_renamed"
 
-// DeviceKindSecurityKey is a WebAuthn key enrolled as a second factor (ADR-0065).
-const DeviceKindSecurityKey = "security-key"
+// DeviceKindSecurityKey is a WebAuthn key enrolled as a second factor (ADR-0065);
+// DeviceKindPasskey, one that signs in alone too (ADR-0176).
+const (
+	DeviceKindSecurityKey = domain.KeySecurityKey
+	DeviceKindPasskey     = domain.KeyPasskey
+)
 
 var (
 	// ErrDeviceName: a name out of ADR-0175's bounds — empty where one is needed, longer than
@@ -66,6 +70,9 @@ type Device struct {
 	Name       string
 	CreatedAt  time.Time
 	LastUsedAt time.Time // zero: never used
+	// BackupEligible and BackedUp: its provider may copy it, or has copied it, to other devices
+	// (a synced passkey, ADR-0176). Shown, never decisive.
+	BackupEligible, BackedUp bool
 }
 
 // Devices is a holder's account and its means. An unknown or disabled account carries Exists and
@@ -125,8 +132,8 @@ func (s *AuthenticationService) MyDevices(ctx context.Context, userID string) (D
 		return Devices{}, err
 	}
 	for _, k := range keys {
-		out.Devices = append(out.Devices, Device{ID: deviceID(k.ID), Kind: DeviceKindSecurityKey, Name: k.Name,
-			CreatedAt: k.CreatedAt.UTC(), LastUsedAt: k.LastUsedAt.UTC()})
+		out.Devices = append(out.Devices, Device{ID: deviceID(k.ID), Kind: keyKind(k.Kind), Name: k.Name,
+			CreatedAt: k.CreatedAt.UTC(), LastUsedAt: k.LastUsedAt.UTC(), BackupEligible: k.BackupEligible, BackedUp: k.BackedUp})
 	}
 	sort.SliceStable(out.Devices, func(i, j int) bool { return out.Devices[i].CreatedAt.Before(out.Devices[j].CreatedAt) })
 	if s.recovery != nil {

@@ -22,6 +22,21 @@ type fakeDirectory struct {
 	id             application.DirectoryIdentity
 	down           bool
 	asked          int
+	// gone: the directory no longer holds the account, or holds it disabled (ADR-0176).
+	gone   bool
+	lookup int
+}
+
+// Lookup reads the account again with the service account alone (ADR-0176 §4).
+func (f *fakeDirectory) Lookup(_ context.Context, id string) (application.DirectoryIdentity, error) {
+	f.lookup++
+	if f.down {
+		return application.DirectoryIdentity{}, errors.New("the directory at ldaps://dc.example:636 cannot be reached")
+	}
+	if f.gone || id != f.id.ID {
+		return application.DirectoryIdentity{}, application.ErrDirectoryRejected
+	}
+	return f.id, nil
 }
 
 func (f *fakeDirectory) Authenticate(_ context.Context, username, password string) (application.DirectoryIdentity, error) {

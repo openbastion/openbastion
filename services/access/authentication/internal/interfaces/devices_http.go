@@ -36,6 +36,9 @@ type userDeviceRecord struct {
 	Name       string     `json:"name"`
 	CreatedAt  time.Time  `json:"created_at"`
 	LastUsedAt *time.Time `json:"last_used_at,omitempty"`
+	// ADR-0176: the authenticator's BE and BS flags — a key its provider may copy, or has copied.
+	BackupEligible bool `json:"backup_eligible"`
+	BackedUp       bool `json:"backed_up"`
 }
 
 // validDeviceID is the form of application's opaque identifiers: "k_" and 22 base64url characters.
@@ -73,7 +76,8 @@ func (s *HTTPServer) handleGetUserDevices(w http.ResponseWriter, r *http.Request
 	if d.Exists && d.Active {
 		list := []userDeviceRecord{}
 		for _, dev := range d.Devices {
-			rec := userDeviceRecord{ID: dev.ID, Kind: dev.Kind, Name: dev.Name, CreatedAt: dev.CreatedAt}
+			rec := userDeviceRecord{ID: dev.ID, Kind: dev.Kind, Name: dev.Name, CreatedAt: dev.CreatedAt,
+				BackupEligible: dev.BackupEligible, BackedUp: dev.BackedUp}
 			if !dev.LastUsedAt.IsZero() {
 				last := dev.LastUsedAt
 				rec.LastUsedAt = &last

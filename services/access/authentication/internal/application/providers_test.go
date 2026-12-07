@@ -257,14 +257,14 @@ func TestProviders_AnEnrollmentCodeIsForTheLoginNameAtOneDirectoryOnly(t *testin
 	if _, _, err := svc.LoginLDAP(ctx, "ldap", "alice", "pass-b"); !errors.As(err, &atB) || atB.Kind != domain.MFAEnroll {
 		t.Fatalf("alice at ldap: %v, want an enrollment challenge", err)
 	}
-	if _, err := svc.StartEnrollment(ctx, atB.Challenge, code, ""); err == nil {
+	if _, err := svc.StartEnrollment(ctx, atB.Challenge, code, "", ""); err == nil {
 		t.Fatal("ad's enrollment code enrolled alice of ldap")
 	}
 	var atA *application.MFAChallengeRequired
 	if _, _, err := svc.LoginLDAP(ctx, "ad", "alice", "pass-a"); !errors.As(err, &atA) {
 		t.Fatalf("alice at ad: %v", err)
 	}
-	if _, err := svc.StartEnrollment(ctx, atA.Challenge, code, ""); err != nil {
+	if _, err := svc.StartEnrollment(ctx, atA.Challenge, code, "", ""); err != nil {
 		t.Fatalf("ad's code at ad: %v", err)
 	}
 }
