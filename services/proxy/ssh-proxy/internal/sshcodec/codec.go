@@ -239,9 +239,42 @@ func (c *Codec) Relay(ctx context.Context, client, target io.ReadWriter, credent
 			if err != nil && err != io.EOF {
 				return err
 			}
+			c.passShellExit(ctx, client, session)
 			return nil
 		}
 	}
+}
+
+// shellExitWait bounds how long, once the target's output has ended, the relay waits for the
+// target to say how its shell ended: sshd sends it with the end of the output, so a wait this long
+// is a target that will not say.
+const shellExitWait = 2 * time.Second
+
+// passShellExit gives the operator's client the exit status the target's shell ended with, as
+// sshd does: `ssh host 'exit 7'` through the bastion ends with 7, not 255. A target that ends its
+// channel without a status gives none, and none is made up; a cut session gives none either.
+func (c *Codec) passShellExit(ctx context.Context, client io.ReadWriter, session *ssh.Session) {
+	ch, ok := client.(ssh.Channel)
+	if !ok {
+		return
+	}
+	waited := make(chan error, 1)
+	go func() { waited <- session.Wait() }()
+	var err error
+	select {
+	case err = <-waited:
+	case <-ctx.Done():
+		// A cut also closes the target's connection, which ends Wait without a status: this
+		// branch is the second guard, not the first.
+		return
+	case <-time.After(shellExitWait):
+		return
+	}
+	var missing *ssh.ExitMissingError
+	if errors.As(err, &missing) {
+		return
+	}
+	_, _ = ch.SendRequest("exit-status", false, ssh.Marshal(struct{ Status uint32 }{uint32(exitStatusOf(err))}))
 }
 
 // relayTransfer relays an SFTP or SCP session (ADR-0038), each transfer recorded before it is
