@@ -1,0 +1,75 @@
+# syntax=docker/sandbox-kit:3
+# yaml-language-server: $schema=https://raw.githubusercontent.com/docker/sandbox-kit-spec/main/schema/kit.schema.json
+#
+# Mixin sbx de l'agent frontend d'OpenBastion (ADR-0182), au format v3 de docker/sandbox-kit-spec.
+# La charge de travail « claude » de sbx n'a pas Node : la recette (openbastion-frontend.dockerfile)
+# pose celui de la CI (NODE_VERSION de .github/workflows/frontend.yml, vérifié par
+# `make agent-tooling-test`) ; le dépôt épingle tout le reste dans ses lockfiles (npm ci). Le kit
+# apporte aussi l'accès réseau du registre npm et de Playwright, et le périmètre d'édition lu par
+# .claude/hooks/check-scope.sh.
+schemaVersion: "3"
+kind: mixin
+displayName: OpenBastion — frontend React
+description: >-
+  Node et npm (version de la CI), l'accès réseau de npm ci et de Playwright, et le périmètre
+  d'édition frontend (web/, docs/, .agents/, NOTES_SANDBOX.md).
+sourceUrl: https://github.com/openbastion/openbastion
+version: "1.0.0"
+# Node.js (MIT), npm (Artistic-2.0).
+licenses: [MIT, Artistic-2.0]
+
+args:
+  allowedPaths:
+    default: "web:docs:.agents:NOTES_SANDBOX.md"
+    pattern: '^[A-Za-z0-9._/-]+(:[A-Za-z0-9._/-]+)*$'
+    description: "Chemins (relatifs à la racine du dépôt, séparés par « : ») que l'agent peut modifier"
+    env: CLAUDE_ALLOWED_PATHS
+  nodeVersion:
+    default: "24.21.0"
+    pattern: '^[0-9]+\.[0-9]+\.[0-9]+$'
+    description: Version de Node ; égale à NODE_VERSION de .github/workflows/frontend.yml
+    buildArg: NODE_VERSION
+
+provides:
+  - "node@${{ kit.args.nodeVersion }}"
+
+capabilities:
+  - type: com.docker.sandbox/network-policy@1
+    config:
+      runtime:
+        allow:
+          # npm ci (web/admin-ui, web/user-portal, web/packages/*) et npm audit (make vuln).
+          - registry.npmjs.org:443
+          # npx playwright install (la version du lockfile de web/admin-ui).
+          - cdn.playwright.dev:443
+          - playwright.download.prss.microsoft.com:443
+          - playwright.azureedge.net:443
+          # sudo npx playwright install-deps chromium : les bibliothèques du navigateur.
+          - deb.debian.org:443
+          - deb.debian.org:80
+          # git fetch, git push, gh pr.
+          - github.com:443
+          - api.github.com:443
+
+  - type: com.docker.sandbox/agent-context@2
+    config:
+      delivery: inline
+      content: |
+        ## OpenBastion — sandbox frontend
+
+        Lis AGENTS.md à la racine du dépôt avant toute modification : ses policies, ses invariants
+        et ses portes de fin priment sur ce texte.
+
+        - **Périmètre d'édition** : CLAUDE_ALLOWED_PATHS (par défaut web/, docs/, .agents/ et
+          NOTES_SANDBOX.md). Le hook .claude/hooks/check-scope.sh refuse une écriture hors
+          périmètre par Edit/Write ou par une commande qu'il sait lire. C'est un garde-fou : ne le
+          contourne pas ; si une tâche exige un fichier hors périmètre (un contrat d'API, un
+          service), arrête-toi et dis-le.
+        - **Outils** : npm seulement, `npm ci` depuis les lockfiles du dépôt (jamais pnpm ni
+          `npm install` d'une dépendance non demandée). Vérifier : `make ui-test ui-build` ; les
+          tests Playwright de web/admin-ui : `npx playwright install chromium` (sa version est
+          celle du lockfile) et `sudo npx playwright install-deps chromium`, puis `npm run e2e`.
+        - **Design system** : les classes et jetons de web/packages/design-tokens et les icônes
+          de web/packages/icons ; pas de couleur ni d'icône en dur quand un jeton existe.
+        - **Coordination** : une autre sandbox est une autre microVM ; SendMessage ne la joint
+          pas. Échangez par la pull request et par git.
