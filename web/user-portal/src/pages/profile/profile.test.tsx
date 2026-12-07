@@ -39,8 +39,8 @@ const keyA = "k_AAAAAAAAAAAAAAAAAAAAAA";
 const keyB = "k_BBBBBBBBBBBBBBBBBBBBBB";
 const devices = (first = "YubiKey du bureau") => ({
   devices: [
-    { id: keyA, kind: "security-key", name: first, createdAt: "2026-10-01T09:00:00Z", lastUsedAt: "2026-12-04T08:30:00Z" },
-    { id: keyB, kind: "security-key", name: "", createdAt: "2026-11-20T10:00:00Z" },
+    { id: keyA, kind: "security-key", name: first, createdAt: "2026-10-01T09:00:00Z", lastUsedAt: "2026-12-04T08:30:00Z", backupEligible: false, backedUp: false },
+    { id: keyB, kind: "security-key", name: "", createdAt: "2026-11-20T10:00:00Z", backupEligible: false, backedUp: false },
   ],
 });
 
@@ -79,6 +79,15 @@ describe("User Portal — UP-06, profile", () => {
     expect(within(section).getAllByRole("button").map((b) => b.textContent)).toEqual(["Actualiser", "Renommer", "Renommer", "Générer mes codes"]);
     expect(calls.filter((c) => c.method !== "GET" && c.path !== "/auth/login")).toEqual([]);
     expect(calls.filter((c) => c.path === "/me/profile").map((c) => c.method)).toEqual(["GET"]);
+  });
+
+  it("distinguishes a passkey from a security key and shows when the provider synchronized it", async () => {
+    const passkey = { id: keyA, kind: "passkey", name: "iCloud", createdAt: "2026-10-01T09:00:00Z", backupEligible: true, backedUp: true };
+    await openProfile({ body: profile() }, { "GET /auth/me/devices": { body: { devices: [passkey] } } });
+    const row = within(await screen.findByRole("table")).getAllByRole("row")[1];
+    expect(row.textContent).toContain("iCloud");
+    expect(row.textContent).toContain("Passkey");
+    expect(row.textContent).toContain("Synchronisée");
   });
 
   it("says when no second factor protects the account", async () => {
@@ -122,7 +131,7 @@ describe("User Portal — UP-06, profile", () => {
   }
 
   it("a list out of contract is not shown, and the profile stays", async () => {
-    await openProfile({ body: profile() }, { "GET /auth/me/devices": { body: { devices: [{ id: "credential-1", kind: "security-key", name: "x", createdAt: "2026-10-01T09:00:00Z" }] } } });
+    await openProfile({ body: profile() }, { "GET /auth/me/devices": { body: { devices: [{ id: "credential-1", kind: "security-key", name: "x", createdAt: "2026-10-01T09:00:00Z", backupEligible: false, backedUp: false }] } } });
     expect(await screen.findByText(/Vos clés ne peuvent pas être lues/)).toBeTruthy();
     expect(screen.getByText("Alice A.")).toBeTruthy();
     expect(screen.queryByRole("table")).toBeNull();
@@ -267,13 +276,18 @@ describe("validDevices", () => {
   it("accepts the contract", () => {
     expect(validDevices(devices())).toHaveLength(2);
     expect(validDevices({ devices: [] })).toEqual([]);
+    const passkey = { id: keyA, kind: "passkey", name: "iCloud", createdAt: "2026-10-01T09:00:00Z", backupEligible: true, backedUp: true };
+    expect(validDevices({ devices: [passkey] })?.[0]).toMatchObject({ kind: "passkey", backupEligible: true, backedUp: true });
+    expect(validDevices({ devices: [{ ...passkey, backedUp: false }] })?.[0].backedUp).toBe(false);
   });
-  const d = (o: Record<string, unknown>) => ({ devices: [{ id: keyA, kind: "security-key", name: "", createdAt: "2026-10-01T09:00:00Z", ...o }] });
+  const d = (o: Record<string, unknown>) => ({ devices: [{ id: keyA, kind: "security-key", name: "", createdAt: "2026-10-01T09:00:00Z", backupEligible: false, backedUp: false, ...o }] });
   const cases: Record<string, unknown> = {
     "an extra field": { ...devices(), userId: "u_bob" },
     "a credential identifier": d({ id: "Y3JlZGVudGlhbA" }),
     "a public key": d({ publicKey: "AAAA" }),
     "an unknown kind": d({ kind: "password" }),
+    "missing backup flags": d({ backupEligible: undefined, backedUp: undefined }),
+    "backed up without eligibility": d({ kind: "passkey", backupEligible: false, backedUp: true }),
     "no name": (({ name: _, ...r }) => ({ devices: [r] }))(d({}).devices[0]),
     "a name too long": d({ name: "é".repeat(65) }),
     "a bad date": d({ createdAt: "never" }),

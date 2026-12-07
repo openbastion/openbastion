@@ -1,18 +1,18 @@
 # @openbastion/auth-ui
 
-La connexion de l'Admin UI et du User Portal ([ADR-0165](../../../docs/adr/0165-les-parcours-d-authentification-web-partagent-les-ceremonies-webauthn.md), [ADR-0168](../../../docs/adr/0168-l-admin-ui-et-le-user-portal-partagent-la-meme-page-de-connexion.md)) : la page, le formulaire du compte, le second facteur (code ou clé de sécurité), l'enrôlement et la clé de secours. Tout passe par le contrat public (`docs/api/rest/openapi.yaml`, `/auth/login` et `/auth/mfa/*`).
+La connexion de l'Admin UI et du User Portal ([ADR-0165](../../../docs/adr/0165-les-parcours-d-authentification-web-partagent-les-ceremonies-webauthn.md), [ADR-0168](../../../docs/adr/0168-l-admin-ui-et-le-user-portal-partagent-la-meme-page-de-connexion.md)) : la page, le formulaire du compte, la connexion sans mot de passe par passkey (ADR-0176), le second facteur (code ou clé de sécurité), l'enrôlement et la clé de secours. Tout passe par le contrat public (`docs/api/rest/openapi.yaml`, `/auth/login` et `/auth/mfa/*`).
 
 ## Contenu
 
 | Export | Rôle |
 |---|---|
 | `AuthShell` | La page de l'écran de référence (`openbastion-auth-connexion.svg`) : panneau de marque (`panel`), langue (`language`), puis la carte, l'aide (`help`) et les mentions (`legal`). Pose `data-portal` (`admin` ou `user`), qui choisit l'accent dans les tokens ; reste claire dans les deux thèmes. |
-| `AuthFlow` | La carte complète : identifiant, puis mot de passe (afficher/masquer, alerte de verrouillage majuscules), puis le second facteur demandé par le serveur. En-tête avec la marque, le badge et le sous-titre de l'application. Au premier pas, en option : `before` (fournisseurs OIDC, puis « ou avec votre compte »), `sources` (choix de l'annuaire), `remember` (la case et l'identifiant retenu par l'application), `discover` (ADR-0180 : l'application demande `POST /auth/discover` et, sur `oidc`, démarre ce fournisseur avec l'identifiant en `loginHint` ; `false` ou une erreur mènent au mot de passe). |
+| `AuthFlow` | La carte complète : identifiant, puis mot de passe (afficher/masquer, alerte de verrouillage majuscules), puis le second facteur demandé par le serveur. En-tête avec la marque, le badge et le sous-titre de l'application. Au premier pas, en option : `before` (fournisseurs OIDC, puis « ou avec votre compte »), `sources` (choix de l'annuaire), `remember` (la case et l'identifiant retenu par l'application), `discover` (ADR-0180 : l'application demande `POST /auth/discover` et, sur `oidc`, démarre ce fournisseur avec l'identifiant en `loginHint` ; `false` ou une erreur mènent au mot de passe), `passkey` (ADR-0176 : affichage du bouton uniquement si `GET /auth/passkey` confirme `enabled: true`). |
 | `SecondFactor` | Le second pas. Si le défi offre les deux facteurs, deux onglets : la clé d'abord, puis le code. Un rôle strict ne voit que sa clé. |
 | `EnrollWizard` | L'enrôlement en deux étapes avec leur progression : code d'administrateur (et choix du facteur si les deux sont offerts), puis cérémonie de la clé, ou secret TOTP et premier code. Sert aussi à l'ajout d'une clé de secours (ADR-0066). |
 | `CodeForm` | Les six chiffres : un seul champ (`autocomplete="one-time-code"`), six cases dessinées dessous. |
 | `readChallenge`, `submitCode`, `signWithKey`, `enrollKey`, `enrollTotp`, `addBackupKey`, `authPaths` | Les cérémonies sans écran, sur les chemins exacts du contrat. |
-| `sign`, `register` | La cérémonie WebAuthn du navigateur : base64url ↔ tampons, sans dépendance. |
+| `signInWithPasskey` (`POST /auth/passkey/start` puis `/verify`, sans identifiant), `sign`, `register` | La cérémonie WebAuthn du navigateur : base64url ↔ tampons, sans dépendance. |
 | `CeremonyError`, `WebAuthnError` | Les refus levés **avant** tout envoi : facteur non offert, code qui n'a pas six chiffres, code d'enrôlement absent, options WebAuthn sans défi, clé muette. |
 
 ## Ce que le paquet ne fait pas
@@ -20,7 +20,7 @@ La connexion de l'Admin UI et du User Portal ([ADR-0165](../../../docs/adr/0165-
 - **Aucun client HTTP, jeton ni stockage.** L'application donne `post` (son client de même origine) et `signIn`, et garde le jeton en mémoire. Le paquet ne mémorise rien : l'identifiant retenu est celui que l'application lui passe (`remember.initialIdentifier`) et qu'elle stocke elle-même ; jamais le mot de passe, ni l'appareil.
 - **Aucun texte propre.** L'application donne `text` (`AuthText`), dans sa langue, et `renderError`, sa façon de dire un refus (rôle `alert`).
 - **Aucune route inventée, aucun accès décidé.** Le serveur vérifie l'origine, le `rpId`, le défi, la signature et le compteur.
-- **Rien que le serveur ne sait pas faire.** La maquette de référence proposait aussi d'autres gestes, qui n'existent pas dans le contrat et ne sont donc pas ici : connexion par passkey sans mot de passe, codes de récupération, « faire confiance à cet appareil », notification push, détection SSO par domaine, nom d'appareil.
+- **Rien que le serveur ne sait pas faire.** Les fonctions non livrées restent absentes : « faire confiance à cet appareil » et notification push. Les codes de récupération et la détection SSO par domaine sont déjà intégrés à leurs incréments respectifs.
 
 ## Styles
 

@@ -1,7 +1,7 @@
 import { AuthFlow, AuthShell, CeremonyError, Credentials, readChallenge, WebAuthnError } from "@openbastion/auth-ui";
 import { Api, ApiError } from "../../shared/api";
 import { text } from "../../shared/text";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button, noticeClass } from "@openbastion/ui";
 import { useDirectories } from "./directories";
 import { useProviders } from "./providers";
@@ -45,6 +45,14 @@ export function Login({
 }) {
   const directories = useDirectories(api);
   const providers = useProviders(api);
+  const [passkey, setPasskey] = useState(false);
+  useEffect(() => {
+    let live = true;
+    api.request<{ enabled?: unknown }>("GET", "/auth/passkey")
+      .then((r) => { if (live && r?.enabled === true) setPasskey(true); })
+      .catch(() => {}); // unavailable or unknown: keep the passkey action hidden
+    return () => { live = false; };
+  }, [api]);
   const [busy, setBusy] = useState(false);
   const [federatedError, setFederatedError] = useState<string>();
   const [choice, setChoice] = useState<string | null>(null);
@@ -123,9 +131,10 @@ export function Login({
         challengeOf={(err) => (err instanceof ApiError ? readChallenge(err.status, err.body) : null)}
         retryAfterOf={(err) => (err instanceof ApiError && err.status === 429 ? err.retryAfter : undefined)}
         post={(path, body) => api.request("POST", path, body)}
-        renderError={(err, step) => <Alert>{refusal(err, step === "sign-in" ? r.password : r.secondFactor)}</Alert>}
+        renderError={(err, step) => <Alert>{refusal(err, step === "passkey" ? r.passkey : step === "sign-in" ? r.password : r.secondFactor)}</Alert>}
         onToken={onToken}
         credentials={credentials}
+        passkey={passkey}
       />
     </AuthShell>
   );

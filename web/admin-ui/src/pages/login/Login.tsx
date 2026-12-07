@@ -39,7 +39,7 @@ function rememberUsername(username: string | null): void {
 // named by its id (ADR-0076): the page never picks one for the user.
 export function Login({ api, onToken, navigate, credentials }: { api: Api; onToken: (t: string) => void; navigate: (url: string) => void; credentials?: Credentials }) {
   const { t } = useAppTranslation();
-  const { directories, oidc } = useLoginSources(api);
+  const { directories, oidc, passkey } = useLoginSources(api);
   const factorText = useFactorText();
   const factorError = useFactorError();
   const [choice, setChoice] = useState<Source | null>(null);
@@ -148,6 +148,8 @@ export function Login({ api, onToken, navigate, credentials }: { api: Api; onTok
             working: t("login.working"),
             assurance: t("login.additionalVerification"),
             retryIn: t("login.retryIn"),
+            passkey: t("login.passkey"),
+            passkeyHint: t("login.passkeyHint"),
           },
           ...factorText,
         }}
@@ -155,11 +157,12 @@ export function Login({ api, onToken, navigate, credentials }: { api: Api; onTok
         challengeOf={mfaChallenge}
         retryAfterOf={(err) => (err instanceof ApiError && err.status === 429 ? err.retryAfter : undefined)}
         post={(path, body) => api.request("POST", path, body)}
-        renderError={(err, step) => (step === "second-factor" ? factorError(err) : <Notice error={err} />)}
+        renderError={(err, step) => (step !== "sign-in" ? factorError(err) : <Notice error={err} />)}
         onToken={onToken}
         credentials={credentials}
         before={providers}
         discover={oidc && oidc.length > 0 ? discover : undefined}
+        passkey={passkey}
         sources={
           directories.length > 0
             ? {

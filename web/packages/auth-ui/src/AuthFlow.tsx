@@ -1,7 +1,7 @@
 import { FormEvent, KeyboardEvent, ReactNode, useEffect, useId, useState } from "react";
 import { Button, Checkbox, Form, Input, Label, RadioGroup, RadioGroupItem } from "@openbastion/ui";
 import { Shield } from "@openbastion/icons";
-import { AuthPost, Challenge } from "./ceremonies";
+import { AuthPost, Challenge, signInWithPasskey } from "./ceremonies";
 import { fieldClass, ghostHoverClass, Icon, join, labelClass, submitClass } from "./parts";
 import { SecondFactor } from "./SecondFactor";
 import { AuthText, PortalKind } from "./text";
@@ -17,7 +17,7 @@ export type AuthFlowProps = {
   challengeOf: (error: unknown) => Challenge | null;
   post: AuthPost;
   // How the application says a refusal, and of which step: the account's form, or the second factor.
-  renderError: (error: unknown, step: "sign-in" | "second-factor") => ReactNode;
+  renderError: (error: unknown, step: "sign-in" | "passkey" | "second-factor") => ReactNode;
   onToken: (accessToken: string) => void;
   credentials?: Credentials;
   // Anything the application offers before the account's form (a federated provider, ADR-0035);
@@ -38,6 +38,8 @@ export type AuthFlowProps = {
   // browser leaves. false, or a rejection, and the password step follows: the orientation is an
   // indication, never a lock (ADR-0180 §5).
   discover?: (identifier: string) => Promise<boolean>;
+  // Whether the Gateway says passkey login is enabled (GET /auth/passkey, ADR-0176).
+  passkey?: boolean;
 };
 
 export type LoginSources = {
@@ -62,7 +64,7 @@ type Stage = { at: "identify" } | { at: "password" } | { at: "second-factor"; ch
 // checked alone — only its domain, by the server, when the application asks (ADR-0180) — the
 // package remembers nothing, and the password leaves the page with the request, whatever its
 // answer.
-export function AuthFlow({ portal, text, signIn, challengeOf, post, renderError, onToken, credentials, before, sources, remember, retryAfterOf, discover }: AuthFlowProps) {
+export function AuthFlow({ portal, text, signIn, challengeOf, post, renderError, onToken, credentials, before, sources, remember, retryAfterOf, discover, passkey }: AuthFlowProps) {
   const ids = useId();
   const [stage, setStage] = useState<Stage>({ at: "identify" });
   const [identifier, setIdentifier] = useState(remember?.initialIdentifier ?? "");
@@ -70,6 +72,7 @@ export function AuthFlow({ portal, text, signIn, challengeOf, post, renderError,
   const [visible, setVisible] = useState(false);
   const [capsLock, setCapsLock] = useState(false);
   const [error, setError] = useState<unknown>();
+  const [errorStep, setErrorStep] = useState<"sign-in" | "passkey">("sign-in");
   // A refusal shakes the card once, for those who accept motion; cleared when it ends.
   const [shaking, setShaking] = useState(false);
   // The seconds left before the server takes another attempt (its 429's Retry-After), and the
@@ -106,6 +109,27 @@ export function AuthFlow({ portal, text, signIn, challengeOf, post, renderError,
     setStage({ at: "password" });
   }
 
+  async function submitPasskey() {
+    if (!passkey || busy || waiting > 0) return;
+    setError(undefined);
+    setErrorStep("passkey");
+    setBusy(true);
+    try {
+      const result = await signInWithPasskey(post, credentials);
+      onToken(result.accessToken);
+    } catch (err) {
+      setError(err);
+      setShaking(true);
+      const wait = retryAfterOf?.(err);
+      if (wait && wait > 0) {
+        setWaiting(Math.ceil(wait));
+        setWaitSaid(Math.ceil(wait));
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (waiting > 0) return;
@@ -114,6 +138,7 @@ export function AuthFlow({ portal, text, signIn, challengeOf, post, renderError,
     setVisible(false);
     setBusy(true);
     setError(undefined);
+    setErrorStep("sign-in");
     try {
       onToken(await signIn(identifier, sent));
     } catch (err) {
@@ -171,6 +196,7 @@ export function AuthFlow({ portal, text, signIn, challengeOf, post, renderError,
               credentials={credentials}
               text={text.secondFactor}
               enrollText={text.enroll}
+              passkey={passkey}
               renderError={(err) => renderError(err, "second-factor")}
               onToken={onToken}
               onCancel={() => setStage({ at: "password" })}
@@ -182,7 +208,7 @@ export function AuthFlow({ portal, text, signIn, challengeOf, post, renderError,
                 <h1 id={`${ids}-title`} className="m-0 text-xl font-semibold text-login-text">{t.title}</h1>
                 {t.subtitle ? <p className="m-0 text-sm leading-normal text-login-muted">{t.subtitle}</p> : null}
               </div>
-              {error && !(waiting > 0 && t.retryIn) ? renderError(error, "sign-in") : null}
+              {error && !(waiting > 0 && t.retryIn) ? renderError(error, errorStep) : null}
               {stage.at === "identify" ? (
                 <>
                   {before}
@@ -213,6 +239,17 @@ export function AuthFlow({ portal, text, signIn, challengeOf, post, renderError,
                       {t.continue}
                     </Button>
                   </Form>
+                  {passkey && t.passkey ? (
+                    <div className="grid gap-3">
+                      <p className="m-0 flex items-center gap-4 whitespace-nowrap text-xs text-login-muted before:h-px before:flex-auto before:bg-login-border before:content-[''] after:h-px after:flex-auto after:bg-login-border after:content-['']">
+                        {t.passkeyHint ?? t.passkey}
+                      </p>
+                      <Button type="button" variant="secondary" className={submitClass} disabled={busy || waiting > 0} onClick={submitPasskey}>
+                        <Icon glyph="key" className="mr-2" />
+                        {t.passkey}
+                      </Button>
+                    </div>
+                  ) : null}
                 </>
               ) : (
                 <Form className="grid gap-4" onSubmit={submit} aria-labelledby={`${ids}-title`}>

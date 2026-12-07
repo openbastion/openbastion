@@ -125,6 +125,56 @@ describe("portal login — the shared second factor (ADR-0165)", () => {
     expect((screen.getByLabelText("Mot de passe") as HTMLInputElement).value).toBe(""); // the password left with the first step
     expect(calls).toHaveLength(1);
   });
+
+  it("offers passkey login only when the Gateway confirms it, and signs in without an identifier", async () => {
+    const { api, calls, reads } = fakeApi({
+      "GET /auth/passkey": { body: { enabled: true } },
+      "POST /auth/passkey/start": { body: { challenge: "passkey-ch", expiresIn: 300, webauthn: { publicKey: { challenge: "AQID", rpId: "localhost", userVerification: "required" } } } },
+      "POST /auth/passkey/verify": { body: { accessToken: "passkey-token" } },
+    });
+    const onToken = vi.fn();
+    const credentials = fakeKey();
+    render(<Login api={api} onToken={onToken} credentials={credentials} />);
+    const button = await screen.findByRole("button", { name: "Se connecter avec une passkey" });
+    fireEvent.click(button);
+    await waitFor(() => expect(onToken).toHaveBeenCalledWith("passkey-token"));
+    expect(reads).toContain("/auth/passkey");
+    expect(calls).toEqual([
+      { path: "/auth/passkey/start", body: {} },
+      { path: "/auth/passkey/verify", body: expect.objectContaining({ challenge: "passkey-ch", credential: expect.any(Object) }) },
+    ]);
+    expect(credentials.get).toHaveBeenCalledTimes(1);
+    expect(screen.queryByLabelText("Identifiant")).not.toBeNull();
+  });
+
+  it("does not offer passkey login when the capability is disabled or unknown", async () => {
+    for (const response of [{ body: { enabled: false } }, { status: 503 }, { body: { enabled: "yes" } }]) {
+      const { api } = fakeApi({ "GET /auth/passkey": response });
+      const view = render(<Login api={api} onToken={vi.fn()} />);
+      await waitFor(() => expect(screen.queryByRole("button", { name: "Se connecter avec une passkey" })).toBeNull());
+      view.unmount();
+    }
+  });
+
+  it("enrolls a passkey only after the user explicitly chooses its kind", async () => {
+    const { api, calls } = fakeApi({
+      "GET /auth/passkey": { body: { enabled: true } },
+      "POST /auth/login": { status: 401, body: { mfa: "enrollment_required", challenge: "ch-e", factors: ["webauthn"] } },
+      "POST /auth/mfa/enroll": { body: { webauthn: { publicKey: { challenge: "BwgJ", rp: { id: "localhost", name: "OpenBastion" }, user: { id: "dXNlcl8x", name: "alice", displayName: "Alice" } } } } },
+      "POST /auth/mfa/webauthn/enroll/confirm": { body: { accessToken: "enrolled-passkey" } },
+    });
+    const onToken = vi.fn();
+    render(<Login api={api} onToken={onToken} credentials={fakeKey()} />);
+    await screen.findByRole("button", { name: "Se connecter avec une passkey" });
+    signIn();
+    const code = await screen.findByLabelText("Code d'enrôlement");
+    fireEvent.change(code, { target: { value: "admin-code" } });
+    fireEvent.click(screen.getByRole("button", { name: "Continuer" }));
+    fireEvent.click(await screen.findByRole("radio", { name: /Passkey/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Enrôler une clé de sécurité" }));
+    await waitFor(() => expect(onToken).toHaveBeenCalledWith("enrolled-passkey"));
+    expect(calls.find((c) => c.path === "/auth/mfa/enroll")?.body).toMatchObject({ kind: "passkey", factor: "webauthn" });
+  });
 });
 
 describe("portal login — a directory of the organisation (ADR-0061, ADR-0076, ADR-0168)", () => {

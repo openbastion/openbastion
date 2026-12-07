@@ -156,7 +156,7 @@ export function EnrollWizard({ mode, post, challenge, text, codeText, identifier
                   {(
                     [
                       ["security-key", text.kindSecurityKey, text.kindSecurityKeyHint, "key"],
-                      ["passkey", text.kindPasskey, text.kindPasskeyHint, "fingerprint"],
+                      ["passkey", text.kindPasskey, text.kindPasskeyHint, "key"],
                     ] as const
                   ).map(([value, label, hint, glyph]) => (
                     <label
