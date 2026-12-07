@@ -200,6 +200,7 @@ func (g *GatewayServer) Routes() *http.ServeMux {
 	// Federated login (ADR-0035), public and in the login budget.
 	mux.HandleFunc("/auth/oidc", g.handleOIDCInfo) // which providers (ADR-0076), public, from a short cache
 	mux.HandleFunc("/auth/oidc/start", g.handleOIDC("/auth/v1/oidc/start"))
+	mux.HandleFunc("/auth/discover", g.handleDiscover) // ADR-0180, public, in the request budget
 	mux.HandleFunc("/auth/oidc/callback", g.handleOIDC("/auth/v1/oidc/callback"))
 	// Directory login (ADR-0061): the login is public and in the login budget; whether it is on,
 	// public, answered from a short cache.
@@ -319,6 +320,8 @@ func (g *GatewayServer) handleOIDC(upstream string) http.HandlerFunc {
 			var in struct {
 				Provider    string `json:"provider,omitempty"`
 				Application string `json:"application,omitempty"`
+				// The identifier typed, the provider's login_hint (ADR-0180 §4).
+				LoginHint string `json:"loginHint,omitempty"`
 			}
 			if err := json.NewDecoder(io.LimitReader(r.Body, 4<<10)).Decode(&in); err != nil && !errors.Is(err, io.EOF) {
 				http.Error(w, "the body is not a start", http.StatusBadRequest)
@@ -326,6 +329,10 @@ func (g *GatewayServer) handleOIDC(upstream string) http.HandlerFunc {
 			}
 			if !oidcApplication(in.Application) {
 				http.Error(w, "unknown application", http.StatusBadRequest)
+				return
+			}
+			if !validLoginHint(in.LoginHint) {
+				http.Error(w, "the login hint is longer than 256 bytes or holds a control character", http.StatusBadRequest)
 				return
 			}
 			body, _ = json.Marshal(in)

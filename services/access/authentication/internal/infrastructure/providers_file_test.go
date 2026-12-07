@@ -14,7 +14,7 @@ import (
 const validProviders = `{
   "oidc": [
     {"id": "dex", "label": "Dex", "issuer": "https://dex.example/dex", "client_id": "ob", "client_secret_file": "/s", "redirect_url": "https://ob.example/ui/", "role_map_file": "/r"},
-    {"id": "partner", "label": "Partenaire", "issuer": "https://idp.partner.example", "client_id": "ob", "client_secret_file": "/s", "redirect_url": "https://ob.example/ui/", "role_map_file": "/r", "adopt_legacy_accounts": true}
+    {"id": "partner", "label": "Partenaire", "issuer": "https://idp.partner.example", "client_id": "ob", "client_secret_file": "/s", "redirect_url": "https://ob.example/ui/", "role_map_file": "/r", "adopt_legacy_accounts": true, "domains": ["partner.example", "xn--bcher-kva.example"]}
   ],
   "directories": [
     {"id": "corp-ad", "label": "Active Directory", "url": "ldaps://dc.example:636", "schema": "ad", "bind_dn": "CN=svc,DC=example,DC=com", "bind_password_file": "/p", "user_base_dn": "CN=Users,DC=example,DC=com", "group_base_dn": "DC=example,DC=com", "role_map_file": "/r"},
@@ -39,7 +39,8 @@ func TestProvidersFile_AValidFileIsReadWhole(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(f.OIDC) != 2 || len(f.Directories) != 2 || !f.OIDC[1].AdoptLegacyAccounts || f.Directories[0].Schema != "ad" {
+	if len(f.OIDC) != 2 || len(f.Directories) != 2 || !f.OIDC[1].AdoptLegacyAccounts || f.Directories[0].Schema != "ad" ||
+		len(f.OIDC[0].Domains) != 0 || strings.Join(f.OIDC[1].Domains, ",") != "partner.example,xn--bcher-kva.example" {
 		t.Fatalf("%+v", f)
 	}
 }
@@ -55,22 +56,26 @@ func TestProvidersFile_EachMistakeStopsTheWholeFile(t *testing.T) {
 		many[i] = strings.Replace(strings.Replace(entry, `"dex"`, `"p`+string(rune('a'+i))+`"`, 1), "dex.example", "idp"+string(rune('a'+i))+".example", 1)
 	}
 	for name, c := range map[string]struct{ content, want string }{
-		"nothing declared":             {`{"oidc": [], "directories": []}`, "declares no provider"},
-		"an unknown field":             {`{"oidc": [], "directories": [], "saml": []}`, "unknown field"},
-		"two objects":                  {`{"oidc": [` + entry + `]} {}`, "more than one JSON object"},
-		"more than 16":                 {with(many, nil), "at most 16"},
-		"an id with a colon":           {with([]string{strings.Replace(entry, `"dex"`, `"de:x"`, 1)}, nil), "the id is 1 to 32"},
-		"an id in capitals":            {with([]string{strings.Replace(entry, `"dex"`, `"Dex"`, 1)}, nil), "the id is 1 to 32"},
-		"an empty id":                  {with([]string{strings.Replace(entry, `"id": "dex"`, `"id": ""`, 1)}, nil), "the id is 1 to 32"},
-		"the same id, oidc and ldap":   {with([]string{entry}, []string{strings.Replace(dir, `"ad"`, `"dex"`, 1)}), "declared twice"},
-		"a label with a control":       {with([]string{strings.Replace(entry, `"label": "Dex"`, `"label": "D\u0007x"`, 1)}, nil), "the label"},
-		"no label":                     {with([]string{strings.Replace(entry, `"label": "Dex"`, `"label": ""`, 1)}, nil), "the label"},
-		"no client secret file":        {with([]string{strings.Replace(entry, `"client_secret_file": "/s"`, `"client_secret_file": ""`, 1)}, nil), "client_secret_file is required"},
-		"no role map":                  {with(nil, []string{strings.Replace(dir, `"role_map_file": "/r"`, `"role_map_file": ""`, 1)}), "role_map_file is required"},
-		"the same issuer twice":        {with([]string{entry, strings.Replace(entry, `"dex"`, `"dex2"`, 1)}, nil), "the same issuer"},
-		"the same directory and base":  {with(nil, []string{dir, strings.Replace(strings.Replace(dir, `"ad"`, `"ad2"`, 1), "dc.example", "DC.EXAMPLE", 1)}), "the same directory and base"},
-		"two oidc entries adopt":       {with([]string{strings.Replace(entry, `"role_map_file": "/r"`, `"role_map_file": "/r", "adopt_legacy_accounts": true`, 1), strings.Replace(strings.Replace(strings.Replace(entry, `"dex"`, `"dex2"`, 1), "dex.example", "dex2.example", 1), `"role_map_file": "/r"`, `"role_map_file": "/r", "adopt_legacy_accounts": true`, 1)}, nil), "at most one oidc entry adopts"},
-		"two directories adopt":        {with(nil, []string{strings.Replace(dir, `"role_map_file": "/r"`, `"role_map_file": "/r", "adopt_legacy_accounts": true`, 1), strings.Replace(strings.Replace(strings.Replace(dir, `"ad"`, `"ad2"`, 1), "dc.example", "dc2.example", 1), `"role_map_file": "/r"`, `"role_map_file": "/r", "adopt_legacy_accounts": true`, 1)}), "at most one directory adopts"},
+		"nothing declared":            {`{"oidc": [], "directories": []}`, "declares no provider"},
+		"an unknown field":            {`{"oidc": [], "directories": [], "saml": []}`, "unknown field"},
+		"two objects":                 {`{"oidc": [` + entry + `]} {}`, "more than one JSON object"},
+		"more than 16":                {with(many, nil), "at most 16"},
+		"an id with a colon":          {with([]string{strings.Replace(entry, `"dex"`, `"de:x"`, 1)}, nil), "the id is 1 to 32"},
+		"an id in capitals":           {with([]string{strings.Replace(entry, `"dex"`, `"Dex"`, 1)}, nil), "the id is 1 to 32"},
+		"an empty id":                 {with([]string{strings.Replace(entry, `"id": "dex"`, `"id": ""`, 1)}, nil), "the id is 1 to 32"},
+		"the same id, oidc and ldap":  {with([]string{entry}, []string{strings.Replace(dir, `"ad"`, `"dex"`, 1)}), "declared twice"},
+		"a label with a control":      {with([]string{strings.Replace(entry, `"label": "Dex"`, `"label": "D\u0007x"`, 1)}, nil), "the label"},
+		"no label":                    {with([]string{strings.Replace(entry, `"label": "Dex"`, `"label": ""`, 1)}, nil), "the label"},
+		"no client secret file":       {with([]string{strings.Replace(entry, `"client_secret_file": "/s"`, `"client_secret_file": ""`, 1)}, nil), "client_secret_file is required"},
+		"no role map":                 {with(nil, []string{strings.Replace(dir, `"role_map_file": "/r"`, `"role_map_file": ""`, 1)}), "role_map_file is required"},
+		"the same issuer twice":       {with([]string{entry, strings.Replace(entry, `"dex"`, `"dex2"`, 1)}, nil), "the same issuer"},
+		"the same directory and base": {with(nil, []string{dir, strings.Replace(strings.Replace(dir, `"ad"`, `"ad2"`, 1), "dc.example", "DC.EXAMPLE", 1)}), "the same directory and base"},
+		"two oidc entries adopt":      {with([]string{strings.Replace(entry, `"role_map_file": "/r"`, `"role_map_file": "/r", "adopt_legacy_accounts": true`, 1), strings.Replace(strings.Replace(strings.Replace(entry, `"dex"`, `"dex2"`, 1), "dex.example", "dex2.example", 1), `"role_map_file": "/r"`, `"role_map_file": "/r", "adopt_legacy_accounts": true`, 1)}, nil), "at most one oidc entry adopts"},
+		"two directories adopt":       {with(nil, []string{strings.Replace(dir, `"role_map_file": "/r"`, `"role_map_file": "/r", "adopt_legacy_accounts": true`, 1), strings.Replace(strings.Replace(strings.Replace(dir, `"ad"`, `"ad2"`, 1), "dc.example", "dc2.example", 1), `"role_map_file": "/r"`, `"role_map_file": "/r", "adopt_legacy_accounts": true`, 1)}), "at most one directory adopts"},
+		// ADR-0180: a domain that is not one, a wildcard, or one declared by two providers.
+		"a wildcard domain":            {with([]string{strings.Replace(entry, `"role_map_file": "/r"`, `"role_map_file": "/r", "domains": ["*.example.com"]`, 1)}, nil), "not a lowercase ASCII domain"},
+		"a domain in capitals":         {with([]string{strings.Replace(entry, `"role_map_file": "/r"`, `"role_map_file": "/r", "domains": ["Example.com"]`, 1)}, nil), "not a lowercase ASCII domain"},
+		"a domain of two providers":    {with([]string{strings.Replace(entry, `"role_map_file": "/r"`, `"role_map_file": "/r", "domains": ["example.com"]`, 1), strings.Replace(strings.Replace(strings.Replace(entry, `"dex"`, `"dex2"`, 1), "dex.example", "dex2.example", 1), `"role_map_file": "/r"`, `"role_map_file": "/r", "domains": ["example.com"]`, 1)}, nil), "declared twice"},
 		"a user base that is not a DN": {with(nil, []string{strings.Replace(dir, `"user_base_dn": "CN=Users,DC=example,DC=com"`, `"user_base_dn": "not a dn"`, 1)}), "user_base_dn is not a DN"},
 	} {
 		_, err := infrastructure.LoadProvidersFile(writeProviders(t, c.content, 0o600))

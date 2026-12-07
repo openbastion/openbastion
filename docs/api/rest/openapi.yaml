@@ -137,7 +137,7 @@ paths:
                   type: string
                   enum: [admin-ui, user-portal]
                   description: "L'application où la connexion revient (ADR-0169) ; absente, `admin-ui`"
-                loginHint: { type: string, maxLength: 256, description: "Planifié (ADR-0180) : l'identifiant saisi, transmis au fournisseur comme `login_hint`. Une indication : le compte reste celui que le fournisseur garantit" }
+                loginHint: { type: string, maxLength: 256, description: "ADR-0180 : l'identifiant saisi, transmis au fournisseur comme `login_hint` (256 octets au plus, sans caractère de contrôle, `400` sinon). Une indication : le compte reste celui que le fournisseur garantit" }
       responses:
         "200":
           description: L'URL d'autorisation
@@ -148,7 +148,7 @@ paths:
                 required: [authorizationUrl]
                 properties:
                   authorizationUrl: { type: string, format: uri }
-        "400": { description: Plusieurs fournisseurs et aucun nommé, un identifiant inconnu, ou une application inconnue }
+        "400": { description: "Plusieurs fournisseurs et aucun nommé, un identifiant inconnu, une application inconnue, ou un `loginHint` de plus de 256 octets ou avec un caractère de contrôle" }
         "404": { description: La connexion fédérée n'est pas configurée, ou le fournisseur n'est pas offert à cette application (pas d'URL de retour déclarée pour elle ; rien n'est enregistré) }
         "429": { description: Budget de connexion de l'adresse épuisé (`Retry-After`) }
 
@@ -493,11 +493,16 @@ paths:
   /auth/discover:
     post:
       tags: [auth]
-      summary: Oriente un identifiant vers le fournisseur OIDC de son domaine (ADR-0180, planifié)
+      summary: Oriente un identifiant vers le fournisseur OIDC de son domaine (ADR-0180)
       description: >
-        Planifié (ADR-0180, Accepté). La réponse ne dépend que de l'identifiant et des
-        domaines déclarés : aucun compte n'est cherché. Budget de requêtes par adresse,
-        pas celui des connexions. Rien n'est écrit, ni à l'audit ni dans un journal.
+        La réponse ne dépend que de l'identifiant, de l'application et des domaines
+        déclarés (`OIDC_DOMAINS`, `domains` du fichier des fournisseurs) : aucun compte
+        n'est cherché, aucune base n'est lue. `oidc` quand l'identifiant a la forme
+        `local@domaine` et que le domaine, en minuscules ASCII, est exactement un domaine
+        déclaré par un fournisseur offert à cette application ; `password` sinon. Une
+        indication, jamais une obligation : la connexion par mot de passe reste ouverte au
+        même nom. Budget de requêtes par adresse, pas celui des connexions. Rien n'est
+        écrit, ni à l'audit ni dans un journal. `Cache-Control: no-store`.
       security: []
       requestBody:
         required: true
@@ -508,9 +513,15 @@ paths:
               required: [identifier]
               properties:
                 identifier: { type: string, maxLength: 256 }
+                application:
+                  type: string
+                  enum: [admin-ui, user-portal]
+                  description: "L'application de la connexion (ADR-0169) ; absente, `admin-ui`. Un fournisseur sans URL de retour pour elle n'est pas proposé"
       responses:
         "200":
           description: La méthode, toujours `200`
+          headers:
+            Cache-Control: { schema: { type: string, enum: ["no-store"] } }
           content:
             application/json:
               schema:
@@ -518,9 +529,10 @@ paths:
                 required: [method]
                 properties:
                   method: { type: string, enum: [oidc, password] }
-                  provider: { type: string, description: "Présent avec `oidc` : l'identifiant du fournisseur, à passer à `/auth/oidc/start`" }
-        "400": { description: Identifiant absent ou de plus de 256 octets }
+                  provider: { type: string, description: "Présent avec `oidc` seulement : l'identifiant du fournisseur, à passer à `/auth/oidc/start` (`\"\"` pour celui des variables `OIDC_*`)" }
+        "400": { description: "Identifiant absent ou de plus de 256 octets, ou application inconnue" }
         "429": { description: Budget de requêtes de l'adresse épuisé (`Retry-After`) }
+        "503": { description: "Le service Authentication n'a pas répondu, ou pas sous l'une des deux formes" }
 
   /auth/passkey/start:
     post:

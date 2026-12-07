@@ -120,11 +120,22 @@ func runService() {
 		if os.Getenv("OIDC_PREVIOUS_ISSUER") != "" {
 			log.Fatalf("authentication: OIDC_PREVIOUS_ISSUER is set, and OIDC is off: it declares a change of OIDC_ISSUER — refusing to start")
 		}
+		if os.Getenv("OIDC_DOMAINS") != "" {
+			log.Fatalf("authentication: OIDC_DOMAINS is set, and OIDC is off: it orients identifiers to the OIDC_* provider — refusing to start")
+		}
 		log.Printf("authentication: federated login (OIDC) off — local accounts only")
 	case set == len(oidcVars):
 		roles, err := application.LoadRoleMap(oidcVars["OIDC_ROLE_MAP_FILE"])
 		if err != nil {
 			log.Fatalf("authentication: OIDC_ROLE_MAP_FILE: %v — refusing to start", err)
+		}
+		// ADR-0180: checked before the provider is asked anything.
+		domains, err := application.ParseDomainList(os.Getenv("OIDC_DOMAINS"))
+		if err == nil {
+			err = application.ValidateOIDCDomains([]application.OIDCEntry{{Domains: domains}})
+		}
+		if err != nil {
+			log.Fatalf("authentication: OIDC_DOMAINS: %v — refusing to start", err)
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		provider, err := infrastructure.NewOIDCProvider(ctx, infrastructure.OIDCConfig{
@@ -136,10 +147,10 @@ func runService() {
 			// Never the secret: the errors name variables and URLs, not values of the secret.
 			log.Fatalf("authentication: OIDC: %v — refusing to start", err)
 		}
-		svc.WithOIDC(provider, roles, store)
+		svc.WithOIDCProviders([]application.OIDCEntry{{Provider: provider, Roles: roles, Domains: domains}}, store)
 		issuers = append(issuers, application.IssuerDeclaration{Provider: "", Issuer: oidcVars["OIDC_ISSUER"],
 			PreviousIssuer: os.Getenv("OIDC_PREVIOUS_ISSUER"), Name: "OIDC_ISSUER", Declare: "OIDC_PREVIOUS_ISSUER"})
-		log.Printf("authentication: federated login (OIDC) with %s, %d group(s) in the role map; a user with no mapped role is refused", oidcVars["OIDC_ISSUER"], len(roles))
+		log.Printf("authentication: federated login (OIDC) with %s, %d group(s) in the role map, %d domain(s) oriented to it; a user with no mapped role is refused", oidcVars["OIDC_ISSUER"], len(roles), len(domains))
 	default:
 		var missing []string
 		for name, v := range oidcVars {
@@ -195,7 +206,7 @@ func runService() {
 
 // The variables of one provider of each kind (ADR-0035, ADR-0061); IDENTITY_PROVIDERS_FILE excludes them.
 var (
-	oidcVariables = []string{"OIDC_ISSUER", "OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET", "OIDC_REDIRECT_URL", "OIDC_PORTAL_REDIRECT_URL", "OIDC_ROLE_MAP_FILE", "OIDC_GROUPS_CLAIM", "OIDC_PREVIOUS_ISSUER"}
+	oidcVariables = []string{"OIDC_ISSUER", "OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET", "OIDC_REDIRECT_URL", "OIDC_PORTAL_REDIRECT_URL", "OIDC_ROLE_MAP_FILE", "OIDC_GROUPS_CLAIM", "OIDC_PREVIOUS_ISSUER", "OIDC_DOMAINS"}
 	ldapVariables = []string{"LDAP_URL", "LDAP_SCHEMA", "LDAP_BIND_DN", "LDAP_BIND_PASSWORD_FILE", "LDAP_USER_BASE_DN", "LDAP_GROUP_BASE_DN", "LDAP_ROLE_MAP_FILE", "LDAP_CA_FILE"}
 )
 
@@ -236,7 +247,7 @@ func configureProvidersFile(svc *application.AuthenticationService, store interf
 		if err != nil {
 			log.Fatalf("authentication: IDENTITY_PROVIDERS_FILE: oidc %q: %v — refusing to start", e.ID, err)
 		}
-		oidc = append(oidc, application.OIDCEntry{ID: e.ID, Label: e.Label, Provider: provider, Roles: roles, AdoptLegacyAccounts: e.AdoptLegacyAccounts})
+		oidc = append(oidc, application.OIDCEntry{ID: e.ID, Label: e.Label, Provider: provider, Roles: roles, AdoptLegacyAccounts: e.AdoptLegacyAccounts, Domains: e.Domains})
 		name, declare := fmt.Sprintf("oidc %q", e.ID), fmt.Sprintf("oidc %q: previous_issuer", e.ID)
 		issuers = append(issuers, application.IssuerDeclaration{Provider: e.ID, Issuer: e.Issuer, PreviousIssuer: e.PreviousIssuer, Name: name, Declare: declare})
 		if e.AdoptLegacyAccounts {
@@ -249,7 +260,7 @@ func configureProvidersFile(svc *application.AuthenticationService, store interf
 		if e.Profile == infrastructure.ProfileEntra {
 			profile = "Entra ID, tenant " + e.TenantID
 		}
-		log.Printf("authentication: federated login (%s) %q with %s, %d group(s) in its role map", profile, e.ID, e.Issuer, len(roles))
+		log.Printf("authentication: federated login (%s) %q with %s, %d group(s) in its role map, %d domain(s) oriented to it", profile, e.ID, e.Issuer, len(roles), len(e.Domains))
 	}
 	if len(oidc) > 0 {
 		svc.WithOIDCProviders(oidc, store)

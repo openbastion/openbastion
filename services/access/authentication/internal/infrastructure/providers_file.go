@@ -14,6 +14,8 @@ import (
 	"os"
 	"strings"
 	"unicode"
+
+	"github.com/openbastion/openbastion/services/access/authentication/internal/application"
 )
 
 // MaxIdentityProviders bounds the entries of the file, OIDC and directories together.
@@ -44,6 +46,8 @@ type OIDCEntryConfig struct {
 	// requires TenantID and the v2 issuer of that tenant exactly.
 	Profile  string `json:"profile"`
 	TenantID string `json:"tenant_id"`
+	// Domains are those whose identifiers the login page orients to this provider (ADR-0180).
+	Domains []string `json:"domains"`
 }
 
 // DirectoryEntryConfig is one directory: the fields of ADR-0061, its ID, label and role map.
@@ -147,6 +151,13 @@ func (f *ProvidersFile) check() error {
 	}
 	if adopted > 1 {
 		return errors.New("IDENTITY_PROVIDERS_FILE: at most one oidc entry adopts the accounts made before (adopt_legacy_accounts)")
+	}
+	domains := make([]application.OIDCEntry, 0, len(f.OIDC))
+	for _, e := range f.OIDC {
+		domains = append(domains, application.OIDCEntry{ID: e.ID, Domains: e.Domains})
+	}
+	if err := application.ValidateOIDCDomains(domains); err != nil {
+		return fmt.Errorf("IDENTITY_PROVIDERS_FILE: %v", err)
 	}
 	dirs, adopted := map[string]string{}, 0
 	for _, e := range f.Directories {

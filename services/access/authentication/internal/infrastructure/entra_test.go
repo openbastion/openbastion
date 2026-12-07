@@ -252,11 +252,11 @@ func TestEntra_TheAuthorizationAsksNoGroupsScope(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	u, _ := url.Parse(p.AuthorizeURL("s", "n", "v", application.ApplicationAdminUI))
+	u, _ := url.Parse(p.AuthorizeURL("s", "n", "v", application.ApplicationAdminUI, ""))
 	if got := u.Query().Get("scope"); got != "openid profile email" {
 		t.Fatalf("scope %q, want openid profile email", got)
 	}
-	if got, _ := url.Parse(newFakeIdP(t).provider(t).AuthorizeURL("s", "n", "v", application.ApplicationAdminUI)); !strings.HasSuffix(got.Query().Get("scope"), " groups") {
+	if got, _ := url.Parse(newFakeIdP(t).provider(t).AuthorizeURL("s", "n", "v", application.ApplicationAdminUI, "")); !strings.HasSuffix(got.Query().Get("scope"), " groups") {
 		t.Fatalf("a generic provider asks its groups claim as a scope: %q", got.Query().Get("scope"))
 	}
 }

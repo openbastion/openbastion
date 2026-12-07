@@ -31,6 +31,7 @@ type fakeProvider struct {
 	portal       bool
 	authorized   map[string]string // state -> application
 	exchangedFor []string
+	hints        map[string]string // state -> login_hint
 }
 
 func (f *fakeProvider) Applications() []string {
@@ -40,8 +41,12 @@ func (f *fakeProvider) Applications() []string {
 	return []string{application.ApplicationAdminUI}
 }
 
-func (f *fakeProvider) AuthorizeURL(state, nonce, verifier, app string) string {
+func (f *fakeProvider) AuthorizeURL(state, nonce, verifier, app, loginHint string) string {
 	f.attempts[state] = [2]string{verifier, nonce}
+	if f.hints == nil {
+		f.hints = map[string]string{}
+	}
+	f.hints[state] = loginHint
 	if f.authorized == nil {
 		f.authorized = map[string]string{}
 	}

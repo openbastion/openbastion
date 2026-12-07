@@ -7,7 +7,8 @@ L'API REST publique est servie par la Gateway sous `/api/v1`. Sa spécification 
 | Endpoint | Méthode | Domaine | Description |
 |---|---|---|---|
 | `/auth/login` | POST | auth | Authentification locale (mot de passe) |
-| `/auth/oidc/start` | POST | auth | Commence une connexion fédérée OIDC : URL du fournisseur (ADR-0035) |
+| `/auth/oidc/start` | POST | auth | Commence une connexion fédérée OIDC : URL du fournisseur (ADR-0035) ; `loginHint` facultatif (ADR-0180) |
+| `/auth/discover` | POST | auth | Oriente un identifiant vers le fournisseur OIDC de son domaine, ou vers le mot de passe ; ne cherche aucun compte (ADR-0180) |
 | `/auth/oidc/callback` | POST | auth | Termine une connexion fédérée OIDC : `code` et `state` → jeton (ADR-0035) |
 | `/auth/ldap` | GET | auth | Dit si la connexion par annuaire est activée (ADR-0061) |
 | `/auth/ldap/login` | POST | auth | Connexion avec le mot de passe de l'annuaire LDAP ou Active Directory → jeton (ADR-0061) |
