@@ -169,7 +169,7 @@ func (s *InMemoryStore) UpdateWebAuthnCredential(_ context.Context, userID strin
 	defer s.mu.Unlock()
 	for i, k := range s.mfa.keys[userID] {
 		if bytes.Equal(k.ID, c.ID) {
-			c.CreatedAt = k.CreatedAt
+			c.CreatedAt, c.Name = k.CreatedAt, k.Name // a login changes neither
 			s.mfa.keys[userID][i] = c
 			return nil
 		}
@@ -197,6 +197,18 @@ func (s *InMemoryStore) RevokeWebAuthnCredential(_ context.Context, userID strin
 	for i, k := range keys {
 		if bytes.Equal(k.ID, id) {
 			s.mfa.keys[userID] = append(keys[:i:i], keys[i+1:]...)
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func (s *InMemoryStore) RenameWebAuthnCredential(_ context.Context, userID string, id []byte, name string) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i, k := range s.mfa.keys[userID] {
+		if bytes.Equal(k.ID, id) {
+			s.mfa.keys[userID][i].Name = name
 			return true, nil
 		}
 	}
@@ -361,7 +373,7 @@ func (s *PostgresStore) SetPendingWebAuthn(ctx context.Context, hash, session, c
 }
 
 func (s *PostgresStore) WebAuthnCredentials(ctx context.Context, userID string) ([]domain.WebAuthnCredential, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT credential_id, credential, sign_count, created_at, last_used_at FROM mfa_webauthn_credentials
+	rows, err := s.db.QueryContext(ctx, `SELECT credential_id, credential, sign_count, created_at, last_used_at, name FROM mfa_webauthn_credentials
 		WHERE user_id = $1 ORDER BY created_at, credential_id`, userID)
 	if err != nil {
 		return nil, err
@@ -372,7 +384,7 @@ func (s *PostgresStore) WebAuthnCredentials(ctx context.Context, userID string) 
 		var c domain.WebAuthnCredential
 		var count int64
 		var used sql.NullTime
-		if err := rows.Scan(&c.ID, &c.Data, &count, &c.CreatedAt, &used); err != nil {
+		if err := rows.Scan(&c.ID, &c.Data, &count, &c.CreatedAt, &used, &c.Name); err != nil {
 			return nil, err
 		}
 		c.SignCount, c.LastUsedAt = uint32(count), used.Time
@@ -382,9 +394,9 @@ func (s *PostgresStore) WebAuthnCredentials(ctx context.Context, userID string) 
 }
 
 func (s *PostgresStore) AddWebAuthnCredential(ctx context.Context, userID string, c domain.WebAuthnCredential, max int) (bool, error) {
-	res, err := s.db.ExecContext(ctx, `INSERT INTO mfa_webauthn_credentials (credential_id, user_id, credential, sign_count)
-		SELECT $1, $2, $3, $4 WHERE (SELECT count(*) FROM mfa_webauthn_credentials WHERE user_id = $2) < $5
-		ON CONFLICT (credential_id) DO NOTHING`, c.ID, userID, c.Data, int64(c.SignCount), max)
+	res, err := s.db.ExecContext(ctx, `INSERT INTO mfa_webauthn_credentials (credential_id, user_id, credential, sign_count, name)
+		SELECT $1, $2, $3, $4, $6 WHERE (SELECT count(*) FROM mfa_webauthn_credentials WHERE user_id = $2) < $5
+		ON CONFLICT (credential_id) DO NOTHING`, c.ID, userID, c.Data, int64(c.SignCount), max, c.Name)
 	if err != nil {
 		return false, err
 	}
@@ -406,6 +418,15 @@ func (s *PostgresStore) UpdateWebAuthnCredential(ctx context.Context, userID str
 		return errors.New("no such security key")
 	}
 	return nil
+}
+
+func (s *PostgresStore) RenameWebAuthnCredential(ctx context.Context, userID string, id []byte, name string) (bool, error) {
+	res, err := s.db.ExecContext(ctx, `UPDATE mfa_webauthn_credentials SET name = $3 WHERE user_id = $1 AND credential_id = $2`, userID, id, name)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n == 1, err
 }
 
 func (s *PostgresStore) ResetWebAuthn(ctx context.Context, userID string) error {

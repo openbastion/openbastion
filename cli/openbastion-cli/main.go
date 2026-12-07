@@ -195,7 +195,7 @@ func mfaKeys(authn, username string, stdout io.Writer) error {
 	}
 	var out struct {
 		Keys []struct {
-			KeyID, CreatedAt, LastUsedAt string
+			KeyID, Name, CreatedAt, LastUsedAt string
 		} `json:"keys"`
 	}
 	if err := json.Unmarshal(raw, &out); err != nil {
@@ -210,7 +210,8 @@ func mfaKeys(authn, username string, stdout io.Writer) error {
 		if last == "" {
 			last = "never"
 		}
-		fmt.Fprintf(stdout, "%s  enrolled %s  last used %s\n", k.KeyID, k.CreatedAt, last)
+		// The name is its holder's text (ADR-0175): quoted, so that nothing in it drives the terminal.
+		fmt.Fprintf(stdout, "%s  name %q  enrolled %s  last used %s\n", k.KeyID, k.Name, k.CreatedAt, last)
 	}
 	return nil
 }

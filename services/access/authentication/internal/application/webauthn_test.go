@@ -92,7 +92,7 @@ func enrollKey(t *testing.T, w *mfaWorld, f *fakeWebAuthn, user, pw, key string)
 		t.Fatalf("start a key's enrollment: %+v %v", e, err)
 	}
 	ch, _ := w.store.GetChallenge(ctx, hashOf(c.Challenge))
-	if _, _, err := w.svc.ConfirmWebAuthnEnrollment(ctx, c.Challenge, answer(ch.WebAuthnSession, key)); err != nil {
+	if _, _, err := w.svc.ConfirmWebAuthnEnrollment(ctx, c.Challenge, answer(ch.WebAuthnSession, key), ""); err != nil {
 		t.Fatalf("confirm the key: %v", err)
 	}
 	return ec

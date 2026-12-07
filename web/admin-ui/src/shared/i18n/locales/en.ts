@@ -310,6 +310,8 @@ export default {
     next: "Continue",
     previous: "Previous step",
     keyCeremonyHint: "The browser will ask you to touch the security key to register.",
+    keyName: "Key name (optional)",
+    keyNameHint: "To recognize it in your list, for example “Office YubiKey”. 64 characters at most.",
     restart: "Start over",
   },
   legal: {

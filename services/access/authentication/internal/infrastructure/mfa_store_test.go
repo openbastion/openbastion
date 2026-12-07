@@ -158,3 +158,48 @@ func TestPostgresMFA_AChallengeBecomesARegistrationOnce_OneKeyIsRevoked_ItsLastU
 		})
 	}
 }
+
+// ADR-0175: a key keeps the name given at its enrollment; a rename names one key of its account
+// only; a login (UpdateWebAuthnCredential) keeps the name.
+func TestPostgresMFA_AKeyKeepsItsName_ARenameNamesOneKeyOfItsAccount(t *testing.T) {
+	for name, open := range mfaStores(t) {
+		t.Run(name, func(t *testing.T) {
+			s, ctx := open(t), context.Background()
+			stamp := time.Now().UnixNano()
+			alice, bob := fmt.Sprintf("user_names_a_%d", stamp), fmt.Sprintf("user_names_b_%d", stamp)
+			for _, id := range []string{alice, bob} {
+				if err := s.Create(ctx, &domain.User{ID: id, Username: id, DisplayName: id, PasswordHash: "x", IdentitySource: domain.SourceLocal}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			ka, kb := []byte("ka"+alice), []byte("kb"+bob)
+			if ok, _ := s.AddWebAuthnCredential(ctx, alice, domain.WebAuthnCredential{ID: ka, Data: []byte("{}"), Name: "Clé USB"}, 5); !ok {
+				t.Fatal("add alice's key")
+			}
+			if ok, _ := s.AddWebAuthnCredential(ctx, bob, domain.WebAuthnCredential{ID: kb, Data: []byte("{}")}, 5); !ok {
+				t.Fatal("add bob's key")
+			}
+			if keys, _ := s.WebAuthnCredentials(ctx, alice); len(keys) != 1 || keys[0].Name != "Clé USB" {
+				t.Fatalf("alice's key at enrollment: %+v", keys)
+			}
+			if keys, _ := s.WebAuthnCredentials(ctx, bob); len(keys) != 1 || keys[0].Name != "" {
+				t.Fatalf("a key enrolled without a name: %+v", keys)
+			}
+			if ok, err := s.RenameWebAuthnCredential(ctx, bob, ka, "pris"); ok || err != nil {
+				t.Fatalf("bob renamed alice's key: %v %v", ok, err)
+			}
+			if ok, err := s.RenameWebAuthnCredential(ctx, alice, ka, "Bureau"); !ok || err != nil {
+				t.Fatalf("rename: %v %v", ok, err)
+			}
+			if err := s.UpdateWebAuthnCredential(ctx, alice, domain.WebAuthnCredential{ID: ka, Data: []byte("{}"), SignCount: 3, LastUsedAt: time.Now()}); err != nil {
+				t.Fatal(err)
+			}
+			if keys, _ := s.WebAuthnCredentials(ctx, alice); len(keys) != 1 || keys[0].Name != "Bureau" || keys[0].SignCount != 3 {
+				t.Fatalf("after a rename and a login: %+v", keys)
+			}
+			if ok, _ := s.RenameWebAuthnCredential(ctx, alice, []byte("no-such-key"), "x"); ok {
+				t.Fatal("renamed a key that does not exist")
+			}
+		})
+	}
+}

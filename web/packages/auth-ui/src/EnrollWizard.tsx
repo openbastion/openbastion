@@ -34,6 +34,7 @@ export function EnrollWizard({ mode, post, challenge, text, codeText, identifier
   const [step, setStep] = useState<1 | 2>(1);
   const [factor, setFactor] = useState<"webauthn" | "totp">(offersKey ? "webauthn" : "totp");
   const [enrollmentCode, setEnrollmentCode] = useState("");
+  const [keyName, setKeyName] = useState("");
   const [secret, setSecret] = useState<TotpEnrollment | null>(null);
   const [error, setError] = useState<unknown>();
   const [busy, setBusy] = useState(false);
@@ -67,8 +68,8 @@ export function EnrollWizard({ mode, post, challenge, text, codeText, identifier
   const ceremony = () =>
     run(async () => {
       const code = takeCode();
-      if (mode === "backup") return onToken((await addBackupKey(post, challenge, code, credentials)).accessToken);
-      if (factor === "webauthn") return onToken((await enrollKey(post, challenge, code, credentials)).accessToken);
+      if (mode === "backup") return onToken((await addBackupKey(post, challenge, code, credentials, keyName)).accessToken);
+      if (factor === "webauthn") return onToken((await enrollKey(post, challenge, code, credentials, keyName)).accessToken);
       setSecret(await enrollTotp(post, challenge, code));
     });
 
@@ -141,6 +142,15 @@ export function EnrollWizard({ mode, post, challenge, text, codeText, identifier
         <div className="grid gap-4">
           {mode === "backup" || factor === "webauthn" ? (
             <>
+              {text.keyName && text.keyNameHint ? (
+                <>
+                  <Label className={labelClass}>
+                    {text.keyName}
+                    <Input name="keyName" autoComplete="off" maxLength={64} value={keyName} onChange={(e) => setKeyName(e.target.value)} aria-describedby={`${ids}-name-hint`} />
+                  </Label>
+                  <p id={`${ids}-name-hint`} className="m-0 -mt-2 text-sm text-login-muted">{text.keyNameHint}</p>
+                </>
+              ) : null}
               <p className={hintClass}>{text.keyCeremonyHint}</p>
               <Button variant="primary" className={submitClass} onClick={ceremony} disabled={busy}>
                 {mode === "backup" ? text.signThenAdd : text.enrollKey}

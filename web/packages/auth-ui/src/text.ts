@@ -89,6 +89,9 @@ export type EnrollText = {
   next: string;
   previous: string;
   keyCeremonyHint: string;
+  // The new key's optional name (ADR-0175): the field shows only when the application gives both.
+  keyName?: string;
+  keyNameHint?: string;
   enrollKey: string;
   signThenAdd: string;
   receiveSecret: string;

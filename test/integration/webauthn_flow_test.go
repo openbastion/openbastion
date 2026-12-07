@@ -16,6 +16,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"sort"
 	"strings"
@@ -295,7 +296,7 @@ func TestWebAuthnFlow_AStrictRoleLogsInOnlyWithItsKey_AndWhatPhishingWouldSendIs
 		if s, _ := verify(ch, key.get(t, out["webauthn"], origin, "", 1, "", true)); s != http.StatusUnauthorized {
 			t.Fatalf("the challenge of an addition used to log in: %d", s)
 		}
-		if s, done := postJSONTo(t, gateway.baseURL+"/auth/mfa/webauthn/enroll/confirm", map[string]any{"challenge": ch, "credential": backup.create(t, e["webauthn"], origin)}); s != http.StatusOK || done["accessToken"] == nil {
+		if s, done := postJSONTo(t, gateway.baseURL+"/auth/mfa/webauthn/enroll/confirm", map[string]any{"challenge": ch, "credential": backup.create(t, e["webauthn"], origin), "deviceName": " Clé de secours "}); s != http.StatusOK || done["accessToken"] == nil {
 			t.Fatalf("confirm the backup key: %d %v", s, done)
 		}
 		for name, k := range map[string]*softKey{"the first key": key, "the backup key": backup} {
@@ -303,6 +304,55 @@ func TestWebAuthnFlow_AStrictRoleLogsInOnlyWithItsKey_AndWhatPhishingWouldSendIs
 			if s, _ := verify(out["challenge"].(string), k.get(t, out["webauthn"], origin, "", 1, "", true)); s != http.StatusOK {
 				t.Fatalf("%s: %d", name, s)
 			}
+		}
+	})
+
+	t.Run("ADR-0175: the holder lists their keys through the Gateway and names one; the administrator sees the names", func(t *testing.T) {
+		out := login(admin)
+		s, done := verify(out["challenge"].(string), backup.get(t, out["webauthn"], origin, "", 1, "", true))
+		token, _ := done["accessToken"].(string)
+		if s != http.StatusOK || token == "" {
+			t.Fatalf("login with the backup key: %d %v", s, done)
+		}
+		call := func(method, path, body string) (int, []byte) {
+			t.Helper()
+			req, _ := http.NewRequest(method, gateway.baseURL+path, strings.NewReader(body))
+			req.Header.Set("Authorization", "Bearer "+token)
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			raw, _ := io.ReadAll(resp.Body)
+			return resp.StatusCode, raw
+		}
+		list := func() []map[string]any {
+			t.Helper()
+			s, raw := call(http.MethodGet, "/auth/me/devices", "")
+			var got struct{ Devices []map[string]any }
+			if s != http.StatusOK || json.Unmarshal(raw, &got) != nil || len(got.Devices) != 2 {
+				t.Fatalf("GET /auth/me/devices: %d %s", s, raw)
+			}
+			return got.Devices
+		}
+		devices := list()
+		if devices[0]["name"] != "" || devices[1]["name"] != "Clé de secours" || strings.Contains(fmt.Sprint(devices), b64.EncodeToString(key.id)) {
+			t.Fatalf("the holder's list: %v", devices)
+		}
+		first := devices[0]["id"].(string)
+		if s, raw := call(http.MethodPatch, "/auth/me/devices/"+first, `{"name":"Clé\nUSB"}`); s != http.StatusBadRequest {
+			t.Fatalf("a name with a line break: %d %s", s, raw)
+		}
+		if s, raw := call(http.MethodPatch, "/auth/me/devices/"+first, `{"name":"YubiKey du bureau"}`); s != http.StatusNoContent {
+			t.Fatalf("rename: %d %s", s, raw)
+		}
+		if got := list(); got[0]["name"] != "YubiKey du bureau" || got[1]["name"] != "Clé de secours" {
+			t.Fatalf("after the rename: %v", got)
+		}
+		_, listed := postJSONTo(t, authn.baseURL+"/auth/v1/mfa/keys", map[string]string{"username": admin})
+		keys, _ := listed["keys"].([]any)
+		if len(keys) != 2 || keys[0].(map[string]any)["name"] != "YubiKey du bureau" || keys[1].(map[string]any)["name"] != "Clé de secours" {
+			t.Fatalf("the administrator's list: %v", listed)
 		}
 	})
 

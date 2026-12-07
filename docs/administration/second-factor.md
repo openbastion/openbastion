@@ -65,10 +65,12 @@ TOTP arrête un mot de passe volé, pas l'hameçonnage : un faux site qui relaie
 
 ```sh
 openbastion-cli mfa keys -authn https://authentication:8086 -username alice
-#   q2Lr…Xw  enrolled 2026-11-01T09:12:03Z  last used 2026-11-01T10:40:51Z
-#   9fTn…Aq  enrolled 2026-11-01T09:20:44Z  last used never
+#   q2Lr…Xw  name "YubiKey du bureau"  enrolled 2026-11-01T09:12:03Z  last used 2026-11-01T10:40:51Z
+#   9fTn…Aq  name ""  enrolled 2026-11-01T09:20:44Z  last used never
 openbastion-cli mfa revoke-key -authn https://authentication:8086 -username alice -key q2Lr…Xw
 ```
+
+**Le nom d'une clé** (ADR-0175) : son titulaire le donne à l'enrôlement (champ facultatif de l'assistant) et le change dans le portail (`Profil`, « Renommer »). Il sert à reconnaître la clé à révoquer ; il ne décide rien, et c'est le texte de l'utilisateur : un nom trompeur (« clé de l'administrateur ») reste possible, la date d'ajout et de dernière connexion font foi. La CLI le cite entre guillemets. Un renommage est écrit à l'audit (`auth.device_renamed`, ancien et nouveau nom) **avant** d'être fait. Une clé enrôlée avant ADR-0175 n'a pas de nom (`""`).
 
 La révocation est écrite à l'audit (`auth.mfa_webauthn_revoked`, ressource `<compte>/<clé>`) **avant** d'être faite : sans l'Audit Service, rien n'est révoqué.
 - WebAuthn ne vaut que dans un navigateur, sur une origine déclarée : **un rôle strict ne se connecte pas par la CLI ni par l'API directe**. Changer l'adresse publique de l'Admin UI sans changer `WEBAUTHN_ORIGINS` rend les clés inutilisables.

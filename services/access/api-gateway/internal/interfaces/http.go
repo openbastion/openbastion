@@ -211,10 +211,12 @@ func (g *GatewayServer) Routes() *http.ServeMux {
 	mux.HandleFunc("/auth/mfa/enroll/confirm", g.handleMFA("/auth/v1/mfa/enroll/confirm", "challenge", "code"))
 	// WebAuthn (ADR-0065): the browser's answer is an object, forwarded as it is, bounded.
 	mux.HandleFunc("/auth/mfa/webauthn/verify", g.handleMFA("/auth/v1/mfa/webauthn/verify", "challenge", "{credential}"))
-	mux.HandleFunc("/auth/mfa/webauthn/enroll/confirm", g.handleMFA("/auth/v1/mfa/webauthn/enroll/confirm", "challenge", "{credential}"))
+	mux.HandleFunc("/auth/mfa/webauthn/enroll/confirm", g.handleMFA("/auth/v1/mfa/webauthn/enroll/confirm", "challenge", "{credential}", "deviceName"))
 	// One more key (ADR-0066): the current key's signature and an administrator's code.
 	mux.HandleFunc("/auth/mfa/webauthn/keys/add", g.handleMFA("/auth/v1/mfa/webauthn/keys/add", "challenge", "{credential}", "enrollmentCode"))
 	mux.HandleFunc("/auth/me/capabilities", g.requireAuth(g.handleCapabilities)) // ADR-0131
+	mux.HandleFunc("/auth/me/devices", g.requireAuth(g.handleMeDevices))         // ADR-0175
+	mux.HandleFunc("/auth/me/devices/", g.requireAuth(g.handleMeDevice))         // ADR-0175
 	mux.HandleFunc("/me/accounts", g.requireAuth(g.handleMeAccounts))            // ADR-0161
 	mux.HandleFunc("/me/sessions", g.requireAuth(g.handleMeSessions))            // ADR-0161
 	mux.HandleFunc("/me/activity", g.requireAuth(g.handleMeActivity))            // ADR-0163

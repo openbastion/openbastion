@@ -6334,3 +6334,12 @@ Validation de l'incrément 65 :
 - **Décision du propriétaire** : « Ces ADR, acceptés », après l'explication sur les passkeys synchronisées. ADR-0175 à ADR-0181 passent en `Accepté`, dans les deux index, et les descriptions « Planifié » d'`openapi.yaml` disent `Accepté`.
 - **Tel qu'accepté** : les passkeys synchronisées sont admises (ADR-0176), avec leurs drapeaux `BE`/`BS` gardés et montrés. Les refuser aux rôles stricts, ou exiger une attestation et une liste de modèles, reste possible par un ADR de plus.
 - **Reste** : la mise en œuvre, un lot par ADR, dans l'ordre du backlog (0175, 0181, 0180, 0177, 0176, 0178, 0179).
+
+## 7 décembre 2026 — ADR-0175 mis en œuvre : chaque clé porte un nom, son titulaire la renomme
+
+- **Livré** : colonne `name` (migration `012_device_names.sql`) ; le nom donné à `POST /auth/mfa/webauthn/enroll/confirm` (`deviceName`, facultatif) ; `GET /auth/me/devices` et `PATCH /auth/me/devices/{id}` par la Gateway, routes internes réservées à son certificat ; `auth.device_renamed` écrit à l'audit avant le renommage ; champ « Nom de la clé (facultatif) » dans l'assistant de `@openbastion/auth-ui` (Admin UI et portail) ; liste et renommage dans `Profil` du portail ; nom cité dans `openbastion-cli mfa keys`.
+- **Choix renversables** : l'identifiant public d'une clé est une empreinte (`k_` + 16 octets de SHA-256 en base64url), pas l'identifiant WebAuthn ; le renommage n'est que dans le portail (l'Admin UI n'a pas de page personnelle) ; `Zl` et `Zp` sont refusés en plus de `Cc` et `Cf` ; un retour à la ligne en fin de nom est retiré comme un espace.
+- **Écart avec l'ADR** : le budget de requêtes de `/auth/me/devices` est celui de l'adresse, comme pour toute route `requireAuth` ; l'ADR disait « de l'utilisateur ». Écrit dans l'ADR.
+- **Preuves** : Authentication (application, interfaces, dépôts mémoire et PostgreSQL réel), Gateway (lecture stricte : 15 réponses hors contrat donnent `503`), Vitest (Admin UI 421, portail 216), `test/integration` `TestWebAuthnFlow` sur processus réels. Cinq contre-épreuves, chacune attrapée.
+- **Non testé** : l'affichage de la CLI (sa commande exige le mTLS ; le format n'a pas de test unitaire).
+- **Suite** : ADR-0181 (verrou d'identifiant tenu par le serveur).

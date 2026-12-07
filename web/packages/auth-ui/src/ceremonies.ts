@@ -84,27 +84,33 @@ export async function signWithKey(post: AuthPost, challenge: Challenge, credenti
   return token(await post<TokenPair>(authPaths.verifyKey, { challenge: challenge.challenge, credential }));
 }
 
+// keyName is the name the holder gives the new key (ADR-0175): optional, sent only when given; the
+// server normalizes and bounds it, and refuses the enrollment's end (400) when it is out of bounds.
+function named(body: Record<string, unknown>, keyName?: string): Record<string, unknown> {
+  return keyName && keyName.trim() !== "" ? { ...body, deviceName: keyName } : body;
+}
+
 // addBackupKey (ADR-0066): the current key signs, with an administrator's enrollment code; the
 // server turns the challenge into the registration of one more key, which the browser creates.
-export async function addBackupKey(post: AuthPost, challenge: Challenge, enrollmentCode: string, credentials?: Credentials): Promise<TokenPair> {
+export async function addBackupKey(post: AuthPost, challenge: Challenge, enrollmentCode: string, credentials?: Credentials, keyName?: string): Promise<TokenPair> {
   if (challenge.kind !== "required") throw new CeremonyError("factor-not-offered");
   offers(challenge, "webauthn");
   if (enrollmentCode.trim() === "") throw new CeremonyError("no-enrollment-code");
   const credential = await sign(challenge.webauthn, credentials);
   const r = await post<{ webauthn?: unknown }>(authPaths.addKey, { challenge: challenge.challenge, credential, enrollmentCode });
   const created = await register(r.webauthn, credentials);
-  return token(await post<TokenPair>(authPaths.confirmKey, { challenge: challenge.challenge, credential: created }));
+  return token(await post<TokenPair>(authPaths.confirmKey, named({ challenge: challenge.challenge, credential: created }, keyName)));
 }
 
 // enrollKey: an account with no factor yet registers its first security key, with the code an
 // administrator gave it (ADR-0065).
-export async function enrollKey(post: AuthPost, challenge: Challenge, enrollmentCode: string, credentials?: Credentials): Promise<TokenPair> {
+export async function enrollKey(post: AuthPost, challenge: Challenge, enrollmentCode: string, credentials?: Credentials, keyName?: string): Promise<TokenPair> {
   if (challenge.kind !== "enrollment_required") throw new CeremonyError("factor-not-offered");
   offers(challenge, "webauthn");
   if (enrollmentCode.trim() === "") throw new CeremonyError("no-enrollment-code");
   const r = await post<{ webauthn?: unknown }>(authPaths.enroll, { challenge: challenge.challenge, enrollmentCode, factor: "webauthn" });
   const credential = await register(r.webauthn, credentials);
-  return token(await post<TokenPair>(authPaths.confirmKey, { challenge: challenge.challenge, credential }));
+  return token(await post<TokenPair>(authPaths.confirmKey, named({ challenge: challenge.challenge, credential }, keyName)));
 }
 
 // enrollTotp: the secret of the authenticator application, given once; submitCode activates it.
