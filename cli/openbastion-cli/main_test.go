@@ -35,6 +35,12 @@ func TestRun_RefusesWhatCannotBeAskedRight(t *testing.T) {
 		"mfa keys, no account":       {[]string{"mfa", "keys", "-authn", "https://a:1"}, "", "needs -authn and -username"},
 		"mfa revoke-key, no key":     {[]string{"mfa", "revoke-key", "-authn", "https://a:1", "-username", "a"}, "", "needs -authn, -username and -key"},
 		"mfa revoke-key, no account": {[]string{"mfa", "revoke-key", "-authn", "https://a:1", "-key", "AQ"}, "", "needs -authn, -username and -key"},
+		// ADR-0181.
+		"auth unlock, no Authentication":    {[]string{"auth", "unlock", "-username", "alice"}, "", "needs -authn and one of"},
+		"auth unlock, no identifier":        {[]string{"auth", "unlock", "-authn", "https://a:1"}, "", "needs -authn and one of"},
+		"auth unlock, two ways to name it":  {[]string{"auth", "unlock", "-authn", "https://a:1", "-username", "a", "-directory", "a"}, "", "needs -authn and one of"},
+		"auth unlock, a directory id alone": {[]string{"auth", "unlock", "-authn", "https://a:1", "-username", "a", "-directory-id", "ad"}, "", "-directory-id goes with -directory"},
+		"auth unlock, no certificate":       {[]string{"auth", "unlock", "-authn", "https://authentication:8086", "-username", "alice"}, "", "TLS_"},
 	} {
 		err := run(c.args, strings.NewReader(c.stdin), &bytes.Buffer{})
 		if err == nil || !strings.Contains(err.Error(), c.want) {
@@ -97,7 +103,7 @@ func TestRun_HelpListsExistingCommands(t *testing.T) {
 	if err := run([]string{"--help"}, strings.NewReader(""), &out); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"user", "audit", "mfa", "version"} {
+	for _, want := range []string{"user", "audit", "mfa", "auth", "version"} {
 		if !strings.Contains(out.String(), want) {
 			t.Fatalf("help output does not contain %q: %s", want, out.String())
 		}

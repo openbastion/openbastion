@@ -56,6 +56,11 @@ type AuthenticationService struct {
 	// The audit (ADR-0064); nil writes nothing.
 	audit    AuditEmitter
 	refusals RefusalBudget
+
+	// The lock of a login identifier (ADR-0181); nil = off.
+	lockout       domain.LoginFailureRepository
+	lockoutKey    []byte
+	lockoutPolicy domain.LockoutPolicy
 }
 
 // WithClock replaces the clock; for tests.
@@ -97,20 +102,25 @@ func (s *AuthenticationService) CreateUser(ctx context.Context, username, displa
 // password is wrong — never revealing which, a basic enumeration
 // defense.
 func (s *AuthenticationService) Login(ctx context.Context, username, password string) (token string, expiresIn time.Duration, err error) {
+	// A locked identifier is refused before its account is looked up (ADR-0181 §4): the same answer
+	// with or without one, and a right password changes nothing.
+	if err := s.checkLock(ctx, domain.SourceLocal, username); err != nil {
+		return "", 0, err
+	}
 	u, err := s.users.GetByUsername(ctx, username)
 	if err != nil {
 		s.refused(ctx, username, s.loginDetails(domain.SourceLocal, ""))
-		return "", 0, ErrInvalidCredentials
+		return "", 0, s.refuse(ctx, domain.SourceLocal, username, "", ErrInvalidCredentials)
 	}
 	// An account a provider or a directory vouches for has no password here (ADR-0035, ADR-0061).
 	// An empty source is a local account of before ADR-0035.
 	if (u.IdentitySource != "" && u.IdentitySource != domain.SourceLocal) || u.PasswordHash == "" {
 		s.refused(ctx, username, s.loginDetails(domain.SourceLocal, ""))
-		return "", 0, ErrInvalidCredentials
+		return "", 0, s.refuse(ctx, domain.SourceLocal, username, "", ErrInvalidCredentials)
 	}
 	if err := s.hasher.Verify(u.PasswordHash, password); err != nil {
 		s.refused(ctx, username, s.loginDetails(domain.SourceLocal, ""))
-		return "", 0, ErrInvalidCredentials
+		return "", 0, s.refuse(ctx, domain.SourceLocal, username, u.Username, ErrInvalidCredentials)
 	}
 	// A role that requires the second factor: a challenge, not a token (ADR-0062).
 	return s.tokenOrChallenge(ctx, u, u.Roles, domain.SourceLocal, u.Username)

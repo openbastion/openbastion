@@ -80,6 +80,10 @@ Un ticket ne vaut que sur l'instance qui l'a émis : **ne mettez pas d'équilibr
 
 `WEBAUTHN_RP_ID` et `WEBAUTHN_ORIGINS` vont ensemble ; `MFA_PHISHING_RESISTANT_ROLES` les exige. Détail : [`../administration/second-factor.md`](../administration/second-factor.md).
 
+## Verrou d'un identifiant de connexion (ADR-0181)
+
+L'Authentication Service verrouille un identifiant après `LOGIN_LOCKOUT_THRESHOLD` échecs (défaut **10**, de 3 à 100 ; `0` le désactive) dans `LOGIN_LOCKOUT_WINDOW` (défaut **15m**), pendant `LOGIN_LOCKOUT_DURATION` (défaut **15m**, au plus 24 h). Il est **actif par défaut**, que l'identifiant porte un compte ou non. Une valeur hors bornes empêche le service de démarrer. La clé de l'empreinte des identifiants dérive de `TOKEN_SIGNING_KEY_HEX` : il n'y a pas de secret de plus à déployer. Détail et levée du verrou : [`../administration/login-lockout.md`](../administration/login-lockout.md).
+
 ## Second facteur TOTP (ADR-0062)
 
 `MFA_REQUIRED_ROLES` (les rôles qui l'exigent) et `MFA_SECRET_KEY_HEX` (64 chiffres hexadécimaux, hors de la base) vont ensemble. Enrôlement, remise à zéro et règles : [`../administration/second-factor.md`](../administration/second-factor.md).

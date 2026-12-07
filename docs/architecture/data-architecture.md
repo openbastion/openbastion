@@ -535,6 +535,19 @@ CREATE INDEX IF NOT EXISTS mfa_webauthn_credentials_user_idx ON mfa_webauthn_cre
 
 `005_webauthn_last_used.sql` (ADR-0066) ajoute `last_used_at TIMESTAMPTZ` : la dernière connexion signée par la clé, pour qu'un administrateur sache laquelle révoquer.
 
+`013_login_failures.sql` (ADR-0181) : les échecs de connexion par identifiant saisi, qu'un compte existe ou non, partagés par les réplicas.
+
+```sql
+CREATE TABLE IF NOT EXISTS login_failures (
+    identifier_mac    BYTEA PRIMARY KEY,     -- HMAC-SHA256(source, identifiant normalisé), jamais l'identifiant
+    failures          INTEGER NOT NULL,      -- les échecs de la fenêtre en cours
+    window_started_at TIMESTAMPTZ NOT NULL,
+    locked_until      TIMESTAMPTZ);          -- la fin du verrou ; NULL ou passé : pas de verrou
+CREATE INDEX IF NOT EXISTS login_failures_window_idx ON login_failures (window_started_at);
+```
+
+Un échec s'ajoute en une seule instruction (`INSERT … ON CONFLICT DO UPDATE`), qui recommence le compte à 1 quand la fenêtre est passée. Le verrou est posé par une seconde instruction, gardée par le compte et par l'absence d'un verrou en cours : deux réplicas qui atteignent le seuil ensemble ne posent qu'un verrou, et n'écrivent qu'un événement d'audit. Chaque réplica purge toutes les 5 minutes les lignes dont la fenêtre est passée et qui ne sont pas verrouillées. Une connexion réussie supprime la ligne de son identifiant.
+
 `012_device_names.sql` (ADR-0175) ajoute `name TEXT NOT NULL DEFAULT ''` : le nom que le titulaire donne à sa clé, à l'enrôlement ou par `PATCH /auth/me/devices/{id}`. Une connexion ne le touche pas (elle n'écrit que `credential`, `sign_count` et `last_used_at`). Le nom ne décide rien : aucune requête ne le lit pour autoriser. Le titulaire désigne une clé par un identifiant opaque (`k_` et 22 caractères base64url, une empreinte SHA-256 de `credential_id`), jamais par `credential_id` lui-même.
 
 `services/access/authentication/migrations/007_identity_provider_bindings.sql` (ADR-0078) : l'émetteur de chaque fournisseur OIDC, retenu à son premier démarrage. Lue et écrite au démarrage seulement, dans une transaction qui tient les lignes (`SELECT … FOR UPDATE`) : deux réplicas qui démarrent ensemble en retiennent un seul. Une ligne ne change que sur un changement déclaré, écrit à l'audit avant.

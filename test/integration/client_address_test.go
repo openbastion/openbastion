@@ -55,7 +55,9 @@ func TestClientAddress_BehindADeclaredProxy_EachClientHasItsOwnLoginBucket_Acros
 	root := repoRoot(t)
 	authnBin := buildBinary(t, root, "./services/access/authentication/cmd/authentication", "authentication-15a")
 	gatewayBin := buildBinary(t, root, "./services/access/api-gateway/cmd/api-gateway", "api-gateway-15a")
-	authn := startService(t, root, authnBin, "18764", "SKIP_DEMO_SEED=1")
+	// The Gateway's budget per address is under test, not the lock of an identifier (ADR-0181,
+	// login_lockout_flow_test.go): every attempt here names the same "patient".
+	authn := startService(t, root, authnBin, "18764", "SKIP_DEMO_SEED=1", "LOGIN_LOCKOUT_THRESHOLD=0")
 	authCreateUser(t, authn.baseURL, "patient", "Patient", "patient-password-123", []string{"nobody"})
 	upstream := []string{"AUTHENTICATION_URL=" + authn.baseURL, "SESSION_BROKER_URL=http://127.0.0.1:18769", "COMMAND_RECORDER_URL=http://127.0.0.1:18769"}
 
@@ -97,7 +99,9 @@ func TestClientAddress_NobodyChoosesItsOwnKey_AcrossRealProcesses(t *testing.T) 
 	root := repoRoot(t)
 	authnBin := buildBinary(t, root, "./services/access/authentication/cmd/authentication", "authentication-15b")
 	gatewayBin := buildBinary(t, root, "./services/access/api-gateway/cmd/api-gateway", "api-gateway-15b")
-	authn := startService(t, root, authnBin, "18764", "SKIP_DEMO_SEED=1")
+	// The Gateway's budget per address is under test, not the lock of an identifier (ADR-0181,
+	// login_lockout_flow_test.go): every attempt here names the same "patient".
+	authn := startService(t, root, authnBin, "18764", "SKIP_DEMO_SEED=1", "LOGIN_LOCKOUT_THRESHOLD=0")
 	authCreateUser(t, authn.baseURL, "patient", "Patient", "patient-password-123", []string{"nobody"})
 	upstream := []string{"AUTHENTICATION_URL=" + authn.baseURL, "SESSION_BROKER_URL=http://127.0.0.1:18769", "COMMAND_RECORDER_URL=http://127.0.0.1:18769"}
 	const wantFiveThenRefused = "[401 401 401 401 401 429 429 429 429 429]"
@@ -156,7 +160,9 @@ func TestClientAddress_TheLimitsAreAdjustable_AcrossRealProcesses(t *testing.T) 
 	root := repoRoot(t)
 	authnBin := buildBinary(t, root, "./services/access/authentication/cmd/authentication", "authentication-15c")
 	gatewayBin := buildBinary(t, root, "./services/access/api-gateway/cmd/api-gateway", "api-gateway-15c")
-	authn := startService(t, root, authnBin, "18764", "SKIP_DEMO_SEED=1")
+	// The Gateway's budget per address is under test, not the lock of an identifier (ADR-0181,
+	// login_lockout_flow_test.go): every attempt here names the same "patient".
+	authn := startService(t, root, authnBin, "18764", "SKIP_DEMO_SEED=1", "LOGIN_LOCKOUT_THRESHOLD=0")
 	authCreateUser(t, authn.baseURL, "patient", "Patient", "patient-password-123", []string{"nobody"})
 	authCreateUser(t, authn.baseURL, "steady", "Steady", "steady-password-123", []string{"nobody"})
 	upstream := []string{"AUTHENTICATION_URL=" + authn.baseURL, "SESSION_BROKER_URL=http://127.0.0.1:18769", "COMMAND_RECORDER_URL=http://127.0.0.1:18769"}

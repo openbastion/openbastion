@@ -55,6 +55,7 @@ func (s *HTTPServer) Routes() *http.ServeMux {
 	mux.HandleFunc("/auth/v1/mfa/keys", s.handleWebAuthnKeys)
 	mux.HandleFunc("/auth/v1/mfa/revoke-key", s.handleWebAuthnRevoke)
 	mux.HandleFunc("/auth/v1/mfa/enrollment-codes", s.handleMFAEnrollmentCode)
+	mux.HandleFunc("/auth/v1/lockout/clear", s.handleUnlock) // ADR-0181
 	mux.HandleFunc("/auth/v1/mfa/reset", s.handleMFAReset)
 	mux.HandleFunc("/auth/v1/internal/action-step-up/start", s.handleMFAActionStart)
 	mux.HandleFunc("/auth/v1/internal/action-step-up/verify", s.handleMFAActionVerify)
@@ -165,7 +166,7 @@ func (s *HTTPServer) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	token, ttl, err := s.svc.Login(r.Context(), req.Username, req.Password)
-	if writeMFAChallenge(w, err) {
+	if writeMFAChallenge(w, err) || writeLockout(w, err) {
 		return
 	}
 	if errors.Is(err, application.ErrAuditUnavailable) { // the password was right; the audit is down: 503, no token
@@ -351,7 +352,7 @@ func (s *HTTPServer) handleLDAPLogin(w http.ResponseWriter, r *http.Request) {
 // ldapError says as little as is useful: why a login is refused stays in this log, which names
 // neither the password nor the login name.
 func ldapError(w http.ResponseWriter, err error) {
-	if writeMFAChallenge(w, err) {
+	if writeMFAChallenge(w, err) || writeLockout(w, err) {
 		return
 	}
 	switch {
@@ -430,6 +431,9 @@ func decodePost(w http.ResponseWriter, r *http.Request, into any) bool {
 
 // mfaError says as little as is useful; no code, challenge or secret is ever logged.
 func mfaError(w http.ResponseWriter, err error) {
+	if writeLockout(w, err) {
+		return
+	}
 	switch {
 	case errors.Is(err, application.ErrMFAOff):
 		http.Error(w, "the second factor is not configured", http.StatusNotFound)
