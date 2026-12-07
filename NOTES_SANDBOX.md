@@ -6328,3 +6328,9 @@ Validation de l'incrément 65 :
   - le verrou porte sur l'identifiant saisi, qu'un compte existe ou non ; passkey et appareil de confiance le passent.
 - **Vérifié** : le contrat se lit en YAML (66 chemins), `make license-check` passe. Aucun test : il n'y a pas de code.
 - **Reste** : le go du propriétaire sur chaque ADR, puis un lot de mise en œuvre par ADR (ordre proposé dans le backlog).
+
+## 7 décembre 2026 — ADR-0175 à ADR-0181 acceptés
+
+- **Décision du propriétaire** : « Ces ADR, acceptés », après l'explication sur les passkeys synchronisées. ADR-0175 à ADR-0181 passent en `Accepté`, dans les deux index, et les descriptions « Planifié » d'`openapi.yaml` disent `Accepté`.
+- **Tel qu'accepté** : les passkeys synchronisées sont admises (ADR-0176), avec leurs drapeaux `BE`/`BS` gardés et montrés. Les refuser aux rôles stricts, ou exiger une attestation et une liste de modèles, reste possible par un ADR de plus.
+- **Reste** : la mise en œuvre, un lot par ADR, dans l'ordre du backlog (0175, 0181, 0180, 0177, 0176, 0178, 0179).

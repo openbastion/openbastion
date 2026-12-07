@@ -1,6 +1,6 @@
 # ADR-0180 — Un domaine déclaré oriente l'identifiant vers son fournisseur OIDC ; la réponse ne dépend que de la configuration
 
-**Statut** `Proposé` · 7 décembre 2026 · contrat serveur demandé par le propriétaire du projet le 7 décembre 2026 (« Tu dois reprendre ces éléments avec contrat serveur : […] détection SSO par domaine […] »). Reprend les points 6 et 7 d'ADR-0168. `Accepté` seulement avec son go.
+**Statut** `Accepté` · 7 décembre 2026 · contrat serveur demandé par le propriétaire du projet le 7 décembre 2026 (« Tu dois reprendre ces éléments avec contrat serveur : […] détection SSO par domaine […] »). Reprend les points 6 et 7 d'ADR-0168. Accepté sur son go du 7 décembre 2026 (« Ces ADR, acceptés »).
 
 **Contexte**
 
