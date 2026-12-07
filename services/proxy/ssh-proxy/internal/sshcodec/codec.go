@@ -72,6 +72,10 @@ type Codec struct {
 	Mode  Mode
 	SCP   SCPCommand
 	Rsync RsyncCommand // ModeRsync: the accepted rsync server command (ADR-0082)
+
+	// MaxBytesPerSecond bounds the session's bytes, each way, in every mode (ADR-0172); 0 is no
+	// limit. When set, the limit is recorded once, before anything is relayed.
+	MaxBytesPerSecond int64
 	// Events records the transfers of an SFTP or SCP session before they are relayed;
 	// required for those modes.
 	Events EventRecorder
@@ -158,6 +162,18 @@ func (c *Codec) Relay(ctx context.Context, client, target io.ReadWriter, credent
 		return fmt.Errorf("target session: %w", err)
 	}
 	defer session.Close()
+
+	if c.MaxBytesPerSecond > 0 {
+		// Said once, before a byte is relayed: an auditor reads why a transfer took the time it
+		// did. Not recorded, the session does not start (ADR-0172 § 4, ADR-0008).
+		if c.Events == nil {
+			return fmt.Errorf("sshcodec: a rate-limited session needs an event recorder")
+		}
+		if err := c.Events.RecordEvent(ctx, rateLimitLine(c.MaxBytesPerSecond)); err != nil {
+			return fmt.Errorf("sshcodec: the session's rate limit was not recorded: %w", err)
+		}
+		client = limitClient(ctx, client, c.MaxBytesPerSecond)
+	}
 
 	if c.Mode == ModeSFTP || c.Mode == ModeSCP || c.Mode == ModeRsync {
 		return c.relayTransfer(ctx, client, session)

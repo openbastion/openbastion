@@ -81,6 +81,15 @@ Le proxy n'accepte que le côté serveur de rsync, dans une grammaire fermée : 
 
 **L'enregistrement de la session dit le transfert avant qu'il commence** : sens, chemin, options (`rsync upload to "…" (options …)`). À la fin, il dit le statut de sortie, la durée et les octets du flux dans chaque sens (`… ended: exit 0, 1.2s, stream …`). Si le Command Recorder n'acquitte pas le début, rsync ne démarre pas sur la cible. **Contrairement à SFTP et SCP, ni les noms ni les tailles ni les empreintes des fichiers ne sont enregistrés** : le proxy ne décode pas le protocole rsync, et les compteurs sont ceux du flux encodé.
 
+## Débit d'une session SSH (ADR-0172)
+
+Le proxy SSH peut borner le débit de chaque session, dans chaque sens, quel que soit le mode : shell, SFTP, scp ou rsync. Il se règle par `SSH_SESSION_MAX_BYTES_PER_SECOND`, en octets par seconde (voir `docs/deployment/configuration.md`). La valeur est commune à toutes les sessions de l'instance.
+
+- Au-delà de la limite, un transfert **ralentit** : il n'est ni coupé ni refusé. Une seconde de débit peut passer d'un coup.
+- Une révocation ou une expiration coupe la session sur-le-champ, même sous limite.
+- L'enregistrement de chaque session commence par `session rate limit: <n> bytes/s each way`. Un auditeur sait donc pourquoi un transfert a pris son temps.
+- Plusieurs sessions d'un même utilisateur additionnent leurs débits. La limite ne varie pas d'un compte à l'autre.
+
 ## Comptes RDP d'un domaine qui ferme NTLM : Kerberos (ADR-0100)
 
 Un domaine Active Directory qui refuse NTLM (stratégie « Restreindre NTLM ») ferme ses cibles RDP à NTLMv2. Pour un tel compte, donnez au Vault **son royaume et ses KDC** : ses sessions s'authentifient alors **par Kerberos seul**. NTLM n'est plus ni proposé ni envoyé, et si un KDC ou la cible refuse Kerberos, la session s'arrête : il n'y a **aucun repli**.
