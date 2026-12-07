@@ -139,6 +139,11 @@ RDP_WINDOWS_SHARED=$dir/shared
 RDP_WINDOWS_CONTAINER=openbastion-rdp-windows
 RDP_WINDOWS_STORAGE=$dir/storage
 ENV
+# A clone has nothing to install: its wait ends soon after it presents the pinned certificate
+# without saying it is ready (ADR-0173, readyWatch in the Windows tests).
+if [ "$image" = clone ]; then
+  echo RDP_WINDOWS_CLONE=1 >> test.env
+fi
 if [ "$domain" = rdsh ]; then
   echo RDP_WINDOWS_RDSH=1 >> test.env
 fi
