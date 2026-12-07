@@ -75,6 +75,9 @@ type MFARepository interface {
 	// RenameWebAuthnCredential gives one key of the account its name (ADR-0175); false when it has
 	// no such key. The name is not checked here: the application normalizes and bounds it.
 	RenameWebAuthnCredential(ctx context.Context, userID string, id []byte, name string) (bool, error)
+	// WebAuthnCredentialByID is the key of this credential identifier, and the account that holds
+	// it (ADR-0176: a passkey names no account); ErrCredentialNotFound when none does.
+	WebAuthnCredentialByID(ctx context.Context, id []byte) (userID string, c WebAuthnCredential, err error)
 
 	// PutEnrollmentCode keeps the code for source/name, replacing any earlier one.
 	PutEnrollmentCode(ctx context.Context, source, name string, hash []byte, expiresAt time.Time) error
@@ -83,6 +86,18 @@ type MFARepository interface {
 	// TakeEnrollmentCode removes source/name's code if it is hash and still valid; false otherwise.
 	TakeEnrollmentCode(ctx context.Context, source, name string, hash []byte, now time.Time) (bool, error)
 }
+
+// ErrCredentialNotFound: no account holds a key of this credential identifier.
+var ErrCredentialNotFound = errors.New("no such credential")
+
+// The kinds of WebAuthn key (ADR-0176).
+const (
+	// KeySecurityKey is a second factor, after a password (ADR-0065).
+	KeySecurityKey = "security-key"
+	// KeyPasskey is a discoverable credential enrolled with user verification required: it signs
+	// in alone, and is a second factor too.
+	KeyPasskey = "passkey"
+)
 
 // WebAuthnCredential is one security key of an account (ADR-0065): a public key, not a secret.
 type WebAuthnCredential struct {
@@ -93,4 +108,30 @@ type WebAuthnCredential struct {
 	LastUsedAt time.Time // the last login it signed (ADR-0066); zero if none yet
 	// Name is what its holder calls it (ADR-0175): empty when none was given. It decides nothing.
 	Name string
+	// Kind is KeySecurityKey or KeyPasskey (ADR-0176); empty is read as KeySecurityKey.
+	Kind string
+	// BackupEligible and BackedUp are the authenticator's BE and BS flags: a key that may be, or
+	// is, copied by its provider to other devices (a synced passkey). Shown, never decisive.
+	BackupEligible, BackedUp bool
+}
+
+// PasskeyChallenge is the start of a passkey login (ADR-0176 §3): bound to no account, it serves
+// once, and only its SHA-256 is kept.
+type PasskeyChallenge struct {
+	Hash      []byte
+	Session   []byte // the assertion ceremony, as the verifier keeps it
+	ExpiresAt time.Time
+}
+
+// ErrPasskeyChallengesFull: too many passkey logins are under way to start one more.
+var ErrPasskeyChallengesFull = errors.New("too many passkey logins under way")
+
+// PasskeyChallengeRepository keeps the passkey logins under way, each until its answer, once.
+type PasskeyChallengeRepository interface {
+	// SavePasskeyChallenge keeps c, unless max live challenges are kept already
+	// (ErrPasskeyChallengesFull); expired ones are forgotten first.
+	SavePasskeyChallenge(ctx context.Context, c PasskeyChallenge, now time.Time, max int) error
+	// TakePasskeyChallenge removes and returns the live challenge of hash; ErrChallengeNotFound
+	// when there is none, it expired, or it was taken.
+	TakePasskeyChallenge(ctx context.Context, hash []byte, now time.Time) (PasskeyChallenge, error)
 }

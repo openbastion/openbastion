@@ -21,7 +21,7 @@ func addKey(t *testing.T, w *mfaWorld, user, pw, current, key string) (string, e
 	c := loginChallenge(t, w, user, pw)
 	ec, _, _ := w.svc.IssueEnrollmentCode(ctx, "admin-cli", domain.SourceLocal, user)
 	ch, _ := w.store.GetChallenge(ctx, hashOf(c.Challenge))
-	options, err := w.svc.AddWebAuthnKey(ctx, c.Challenge, answer(ch.WebAuthnSession, current), ec)
+	options, err := w.svc.AddWebAuthnKey(ctx, c.Challenge, answer(ch.WebAuthnSession, current), ec, "")
 	if err != nil {
 		return "", err
 	}
@@ -62,30 +62,30 @@ func TestBackupKey_EitherProofAloneIsRefused_AndTheChallengeOfAnAdditionDoesNotL
 	enrollKey(t, w, f, "root", "root-pass", "key-1")
 	c := loginChallenge(t, w, "root", "root-pass")
 	ch, _ := w.store.GetChallenge(ctx, hashOf(c.Challenge))
-	if _, err := w.svc.AddWebAuthnKey(ctx, c.Challenge, answer(ch.WebAuthnSession, "key-1"), "not-issued"); !errors.Is(err, application.ErrMFARejected) {
+	if _, err := w.svc.AddWebAuthnKey(ctx, c.Challenge, answer(ch.WebAuthnSession, "key-1"), "not-issued", ""); !errors.Is(err, application.ErrMFARejected) {
 		t.Fatalf("the signature without a code: %v", err)
 	}
 	dbaCode, _, _ := w.svc.IssueEnrollmentCode(ctx, "admin-cli", domain.SourceLocal, "dba")
-	if _, err := w.svc.AddWebAuthnKey(ctx, c.Challenge, answer(ch.WebAuthnSession, "key-1"), dbaCode); !errors.Is(err, application.ErrMFARejected) {
+	if _, err := w.svc.AddWebAuthnKey(ctx, c.Challenge, answer(ch.WebAuthnSession, "key-1"), dbaCode, ""); !errors.Is(err, application.ErrMFARejected) {
 		t.Fatalf("another account's code: %v", err)
 	}
 	ec, _, _ := w.svc.IssueEnrollmentCode(ctx, "admin-cli", domain.SourceLocal, "root")
-	if _, err := w.svc.AddWebAuthnKey(ctx, c.Challenge, answer(ch.WebAuthnSession, "key-of-no-one"), ec); !errors.Is(err, application.ErrMFARejected) {
+	if _, err := w.svc.AddWebAuthnKey(ctx, c.Challenge, answer(ch.WebAuthnSession, "key-of-no-one"), ec, ""); !errors.Is(err, application.ErrMFARejected) {
 		t.Fatalf("the code without the current key's signature: %v", err)
 	}
 	f.cloned = true
-	if _, err := w.svc.AddWebAuthnKey(ctx, c.Challenge, answer(ch.WebAuthnSession, "key-1"), ec); !errors.Is(err, application.ErrMFARejected) {
+	if _, err := w.svc.AddWebAuthnKey(ctx, c.Challenge, answer(ch.WebAuthnSession, "key-1"), ec, ""); !errors.Is(err, application.ErrMFARejected) {
 		t.Fatalf("a cloned key: %v", err)
 	}
 	f.cloned = false
 	// Four failures; the fifth try, right, converts the challenge — which then no longer logs in.
-	if _, err := w.svc.AddWebAuthnKey(ctx, c.Challenge, answer(ch.WebAuthnSession, "key-1"), ec); err != nil {
+	if _, err := w.svc.AddWebAuthnKey(ctx, c.Challenge, answer(ch.WebAuthnSession, "key-1"), ec, ""); err != nil {
 		t.Fatalf("both proofs: %v", err)
 	}
 	if _, _, err := w.svc.VerifyWebAuthn(ctx, c.Challenge, answer(ch.WebAuthnSession, "key-1")); !errors.Is(err, application.ErrMFARejected) {
 		t.Fatalf("the challenge of an addition used to log in: %v", err)
 	}
-	if _, err := w.svc.AddWebAuthnKey(ctx, c.Challenge, answer(ch.WebAuthnSession, "key-1"), ec); !errors.Is(err, application.ErrMFARejected) {
+	if _, err := w.svc.AddWebAuthnKey(ctx, c.Challenge, answer(ch.WebAuthnSession, "key-1"), ec, ""); !errors.Is(err, application.ErrMFARejected) {
 		t.Fatalf("an addition started twice: %v", err)
 	}
 }

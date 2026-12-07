@@ -548,6 +548,23 @@ CREATE INDEX IF NOT EXISTS login_failures_window_idx ON login_failures (window_s
 
 Un échec s'ajoute en une seule instruction (`INSERT … ON CONFLICT DO UPDATE`), qui recommence le compte à 1 quand la fenêtre est passée. Le verrou est posé par une seconde instruction, gardée par le compte et par l'absence d'un verrou en cours : deux réplicas qui atteignent le seuil ensemble ne posent qu'un verrou, et n'écrivent qu'un événement d'audit. Chaque réplica purge toutes les 5 minutes les lignes dont la fenêtre est passée et qui ne sont pas verrouillées. Une connexion réussie supprime la ligne de son identifiant.
 
+`015_passkeys.sql` (ADR-0176) : chaque clé WebAuthn dit son genre et ses drapeaux de sauvegarde, et les connexions par passkey en cours ont leur table.
+
+```sql
+ALTER TABLE mfa_webauthn_credentials ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'security-key';
+ALTER TABLE mfa_webauthn_credentials ADD CONSTRAINT mfa_webauthn_credentials_kind_check
+    CHECK (kind IN ('security-key', 'passkey'));      -- une clé d'avant : second facteur seulement
+ALTER TABLE mfa_webauthn_credentials ADD COLUMN IF NOT EXISTS backup_eligible BOOLEAN NOT NULL DEFAULT false; -- BE, fixé à l'enrôlement
+ALTER TABLE mfa_webauthn_credentials ADD COLUMN IF NOT EXISTS backed_up BOOLEAN NOT NULL DEFAULT false;       -- BS, relu à chaque connexion
+CREATE TABLE IF NOT EXISTS passkey_challenges (
+    challenge_hash BYTEA PRIMARY KEY,   -- SHA-256 du défi, jamais le défi
+    session        BYTEA NOT NULL,      -- la cérémonie attendue (go-webauthn), liée à aucun compte
+    expires_at     TIMESTAMPTZ NOT NULL);
+CREATE INDEX IF NOT EXISTS passkey_challenges_expires_idx ON passkey_challenges (expires_at);
+```
+
+Un défi s'ajoute en une instruction (`INSERT … SELECT … WHERE (SELECT count(*) … vivants) < 10000`), après la purge des expirés : les réplicas partagent le plafond. Il se prend par `DELETE … RETURNING` : de deux réponses au même instant, une seule le trouve ; un défi expiré est pris quand même, et refusé. Une passkey se cherche par son seul `credential_id` (déjà unique, ADR-0065).
+
 `014_recovery_codes.sql` (ADR-0177) : les codes de récupération, par empreinte. Le défi d'une preuve de génération est une ligne de `mfa_challenges` de type `recovery_codes`.
 
 ```sql

@@ -300,6 +300,7 @@ paths:
                 challenge: { type: string }
                 enrollmentCode: { type: string }
                 factor: { type: string, enum: [totp, webauthn], default: totp, description: "ADR-0065 : webauthn rend les options de navigator.credentials.create" }
+                kind: { type: string, enum: [security-key, passkey], default: security-key, description: "ADR-0176, avec `webauthn` seulement : `passkey` exige un identifiant résidant et la vérification de l'utilisateur (UP et UV dans la réponse, sinon 401) ; `404` si `WEBAUTHN_PASSKEY_LOGIN` n'est pas `on` ; une autre valeur, ou `passkey` avec `totp`, `400`" }
       responses:
         "200":
           description: Le secret, à recopier dans l'application d'authentification
@@ -387,6 +388,7 @@ paths:
                 challenge: { type: string }
                 credential: { type: object }
                 enrollmentCode: { type: string }
+                kind: { type: string, enum: [security-key, passkey], default: security-key, description: "ADR-0176 : le genre de la clé ajoutée, comme à l'enrôlement" }
       responses:
         "200":
           description: Les options de navigator.credentials.create, la clé actuelle exclue
@@ -537,12 +539,13 @@ paths:
   /auth/passkey/start:
     post:
       tags: [auth]
-      summary: Ouvre une connexion par passkey, sans identifiant (ADR-0176, planifié)
+      summary: Ouvre une connexion par passkey, sans identifiant (ADR-0176)
       description: >
-        Planifié (ADR-0176, Accepté ; `WEBAUTHN_PASSKEY_LOGIN=on`). Les options de
-        `navigator.credentials.get`, sans `allowCredentials`, avec
-        `userVerification: required`. Le défi n'est lié à aucun compte, vaut 5 minutes et
-        sert une fois. Budget de connexion par adresse.
+        Livré (ADR-0176 ; `WEBAUTHN_PASSKEY_LOGIN=on`). Le corps est `{}` : la Gateway ne
+        relaie aucun champ. Les options de `navigator.credentials.get`, sans
+        `allowCredentials`, avec `userVerification: required`. Le défi n'est lié à aucun
+        compte, vaut 5 minutes et sert une fois ; 10 000 connexions au plus en cours (au-delà,
+        `503` et `Retry-After`). Budget de connexion par adresse.
       security: []
       responses:
         "200":
@@ -560,13 +563,15 @@ paths:
                   webauthn: { type: object, description: "Les options de navigator.credentials.get" }
         "404": { description: La connexion par passkey n'est pas activée }
         "429": { description: Budget de connexion de l'adresse épuisé (`Retry-After`) }
+        "503": { description: "Trop de connexions par passkey en cours (`Retry-After: 60`), ou service indisponible" }
 
   /auth/passkey/verify:
     post:
       tags: [auth]
-      summary: Termine une connexion par passkey (ADR-0176, planifié)
+      summary: Termine une connexion par passkey (ADR-0176)
       description: >
-        Planifié (ADR-0176, Accepté). Vérifiés : origine, `rpId`, défi, signature,
+        Livré (ADR-0176). Seuls `challenge` et `credential` (un objet) sont relayés.
+        Vérifiés : origine, `rpId`, défi, signature,
         compteur, drapeaux UP et UV, clé de type passkey, `userHandle` du compte qui la
         détient, compte non désactivé ; pour un compte d'annuaire, l'entrée relue par le
         compte de service. Un compte OIDC est refusé. Satisfait les rôles qui exigent le
@@ -590,6 +595,8 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/TokenPair" }
         "401": { description: Refus, sans détail (défi, signature, drapeaux, clé, compte) }
+        "404": { description: La connexion par passkey n'est pas activée }
+        "400": { description: "Corps illisible, ou `credential` qui n'est pas un objet" }
         "429": { description: Budget de connexion de l'adresse épuisé (`Retry-After`) }
         "503": { description: L'annuaire d'un compte d'annuaire ne répond pas, ou l'audit refuse }
 
@@ -753,7 +760,10 @@ paths:
         plus récente ; `id` est opaque (une empreinte), jamais l'identifiant de la clé.
         `recoveryCodes` (ADR-0177, livré) : le nombre restant et la date de génération, jamais
         un code ; présent seulement quand `MFA_RECOVERY_CODES=on` et que le compte en a déjà
-        généré. Planifiés : `passkey` (ADR-0176), `trusted-device` (ADR-0178). Le compte est toujours celui du jeton ;
+        généré. `passkey` (ADR-0176, livré) avec ses drapeaux `backupEligible` et `backedUp` —
+        une passkey synchronisée par son fournisseur se montre comme telle ; une réponse interne
+        où `backedUp` est vrai sans `backupEligible` est hors contrat. Planifié :
+        `trusted-device` (ADR-0178). Le compte est toujours celui du jeton ;
         un compte désactivé ou supprimé depuis reçoit 401. Toute réponse interne hors contrat
         (la liste d'un autre compte comprise) est un 503, jamais une liste partielle.
       responses:
@@ -778,7 +788,8 @@ paths:
                         createdAt: { type: string, format: date-time }
                         lastUsedAt: { type: string, format: date-time }
                         expiresAt: { type: string, format: date-time, description: Appareil de confiance seulement }
-                        backupEligible: { type: boolean, description: "Passkey : drapeau BE (synchronisable)" }
+                        backupEligible: { type: boolean, description: "Clé WebAuthn : drapeau BE (synchronisable), lu à l'enrôlement" }
+                        backedUp: { type: boolean, description: "Clé WebAuthn : drapeau BS (synchronisée), relu à chaque connexion" }
                   recoveryCodes:
                     type: object
                     required: [remaining, createdAt]

@@ -74,11 +74,14 @@ func cbor(v any) []byte {
 	panic(fmt.Sprintf("cbor: %T", v))
 }
 
-// softKey is a security key: an ES256 key pair, its credential ID and its counter.
+// softKey is a security key: an ES256 key pair, its credential ID and its counter. flags are
+// added to what it says (ADR-0176): UV (0x04) when its user was verified, BE (0x08) and BS (0x10)
+// when its provider backs it up.
 type softKey struct {
 	priv    *ecdsa.PrivateKey
 	id      []byte
 	counter uint32
+	flags   byte
 }
 
 func newSoftKey(t *testing.T) *softKey {
@@ -109,10 +112,10 @@ func (k *softKey) create(t *testing.T, options any, origin string) map[string]an
 	challenge := pk["challenge"].(string)
 	rpID := pk["rp"].(map[string]any)["id"].(string)
 	x, y := k.priv.PublicKey.X.FillBytes(make([]byte, 32)), k.priv.PublicKey.Y.FillBytes(make([]byte, 32))
-	cose := cbor(map[any]any{1: 2, 3: -7, -1: 1, -2: x, -3: y}) // EC2, ES256, P-256
-	auth := append(append([]byte{}, rpHash(rpID)...), 0x41)     // UP, AT
-	auth = append(auth, 0, 0, 0, 0)                             // counter 0
-	auth = append(auth, make([]byte, 16)...)                    // AAGUID: none
+	cose := cbor(map[any]any{1: 2, 3: -7, -1: 1, -2: x, -3: y})     // EC2, ES256, P-256
+	auth := append(append([]byte{}, rpHash(rpID)...), 0x41|k.flags) // UP, AT
+	auth = append(auth, 0, 0, 0, 0)                                 // counter 0
+	auth = append(auth, make([]byte, 16)...)                        // AAGUID: none
 	auth = append(auth, byte(len(k.id)>>8), byte(len(k.id)))
 	auth = append(append(auth, k.id...), cose...)
 	att := cbor(map[any]any{"fmt": "none", "attStmt": map[any]any{}, "authData": auth})
@@ -131,7 +134,7 @@ func (k *softKey) get(t *testing.T, options any, origin, rpID string, step int, 
 		rpID = pk["rpId"].(string)
 	}
 	k.counter = uint32(int(k.counter) + step)
-	auth := append(append([]byte{}, rpHash(rpID)...), 0x01) // UP
+	auth := append(append([]byte{}, rpHash(rpID)...), 0x01|k.flags) // UP
 	auth = binary.BigEndian.AppendUint32(auth, k.counter)
 	cd := clientData("webauthn.get", challenge, origin)
 	cdHash := sha256.Sum256(cd)

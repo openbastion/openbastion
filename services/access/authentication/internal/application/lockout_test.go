@@ -114,7 +114,7 @@ func TestLockout_AWrongSecondFactorCounts_AndAChallengeTakenBeforeTheLockIsRefus
 	early := w.challenge(t, "root", "root-pass", domain.MFAEnroll)
 	for i := 0; i < 3; i++ {
 		c := w.challenge(t, "root", "root-pass", domain.MFAEnroll)
-		if _, err := w.svc.StartEnrollment(ctx, c, "not-the-code", application.FactorTOTP); !errors.Is(err, application.ErrMFARejected) {
+		if _, err := w.svc.StartEnrollment(ctx, c, "not-the-code", application.FactorTOTP, ""); !errors.Is(err, application.ErrMFARejected) {
 			t.Fatalf("a wrong enrollment code: %v", err)
 		}
 	}
@@ -127,7 +127,7 @@ func TestLockout_AWrongSecondFactorCounts_AndAChallengeTakenBeforeTheLockIsRefus
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := w.svc.StartEnrollment(ctx, early, ec, application.FactorTOTP); err == nil {
+	if _, err := w.svc.StartEnrollment(ctx, early, ec, application.FactorTOTP, ""); err == nil {
 		t.Fatal("a challenge taken before the lock went on")
 	} else if _, ok := lockedFor(err); !ok {
 		t.Fatalf("a challenge taken before the lock, with the right code: %v", err)

@@ -39,8 +39,15 @@ type WebAuthn interface {
 	// FinishLogin verifies the assertion — origin, rpId, user presence, challenge, signature by a key
 	// of u — and returns the key as it is after it; cloned is true when its counter went back.
 	FinishLogin(u WebAuthnUser, session, response []byte) (key domain.WebAuthnCredential, cloned bool, err error)
-	BeginRegistration(u WebAuthnUser) (options json.RawMessage, session []byte, err error)
+	// BeginRegistration asks for a key of kind (ADR-0176 §2): a passkey requires a discoverable
+	// credential and the user's verification. FinishRegistration returns the key with its kind,
+	// and refuses a passkey whose authenticator did not say its user was present and verified.
+	BeginRegistration(u WebAuthnUser, kind string) (options json.RawMessage, session []byte, err error)
 	FinishRegistration(u WebAuthnUser, session, response []byte) (domain.WebAuthnCredential, error)
+	// BeginPasskeyLogin and FinishPasskeyLogin are the login that names no account (ADR-0176 §3):
+	// the user's presence and verification required, the account found by lookup.
+	BeginPasskeyLogin() (options json.RawMessage, session []byte, err error)
+	FinishPasskeyLogin(session, response []byte, lookup PasskeyLookup) (key domain.WebAuthnCredential, cloned bool, err error)
 }
 
 // WithWebAuthn adds WebAuthn as a second factor; for strict roles, the only one that counts.
@@ -108,7 +115,11 @@ func (s *AuthenticationService) VerifyWebAuthn(ctx context.Context, challenge st
 // a key the account holds, on this challenge, and an administrator's enrollment code for it, the
 // challenge becomes the registration of one more key — once, and it no longer logs in. It returns
 // the creation options; ConfirmWebAuthnEnrollment ends it. Either proof alone is refused.
-func (s *AuthenticationService) AddWebAuthnKey(ctx context.Context, challenge string, response []byte, enrollmentCode string) (json.RawMessage, error) {
+func (s *AuthenticationService) AddWebAuthnKey(ctx context.Context, challenge string, response []byte, enrollmentCode, kind string) (json.RawMessage, error) {
+	kind, err := s.enrollmentKind(kind)
+	if err != nil {
+		return nil, err
+	}
 	c, err := s.liveChallenge(ctx, challenge, domain.MFAVerify)
 	if err != nil {
 		return nil, err
@@ -139,7 +150,7 @@ func (s *AuthenticationService) AddWebAuthnKey(ctx context.Context, challenge st
 	if len(wu.Keys) >= MaxWebAuthnKeys {
 		return nil, s.fail(ctx, c)
 	}
-	options, session, err := s.webauthn.BeginRegistration(wu)
+	options, session, err := s.webauthn.BeginRegistration(wu, kind)
 	if err != nil {
 		return nil, err
 	}
@@ -157,8 +168,17 @@ func (s *AuthenticationService) AddWebAuthnKey(ctx context.Context, challenge st
 type KeyInfo struct {
 	ID         []byte
 	Name       string // ADR-0175
+	Kind       string // ADR-0176: security-key or passkey
 	CreatedAt  time.Time
 	LastUsedAt time.Time
+}
+
+// keyKind is the kind of k as shown: a key enrolled before ADR-0176 is a security key.
+func keyKind(kind string) string {
+	if kind == "" {
+		return domain.KeySecurityKey
+	}
+	return kind
 }
 
 // ErrUnknownKey: the account has no such key.
@@ -179,7 +199,7 @@ func (s *AuthenticationService) WebAuthnKeys(ctx context.Context, username strin
 	}
 	out := make([]KeyInfo, 0, len(keys))
 	for _, k := range keys {
-		out = append(out, KeyInfo{ID: k.ID, Name: k.Name, CreatedAt: k.CreatedAt, LastUsedAt: k.LastUsedAt})
+		out = append(out, KeyInfo{ID: k.ID, Name: k.Name, Kind: keyKind(k.Kind), CreatedAt: k.CreatedAt, LastUsedAt: k.LastUsedAt})
 	}
 	return out, nil
 }

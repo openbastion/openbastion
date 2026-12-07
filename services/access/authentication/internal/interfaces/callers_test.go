@@ -60,6 +60,11 @@ func TestCallerRules(t *testing.T) {
 		mtlstest.Allow("api-gateway", "POST", "/auth/v1/mfa/webauthn/verify"), // ADR-0065
 		mtlstest.Allow("api-gateway", "POST", "/auth/v1/mfa/webauthn/enroll/confirm"),
 		mtlstest.Deny("admin-cli", "POST", "/auth/v1/mfa/webauthn/verify"),
+		// ADR-0176: the passkey login through the Gateway only.
+		mtlstest.Allow("api-gateway", "POST", "/auth/v1/passkey/start"),
+		mtlstest.Allow("api-gateway", "POST", "/auth/v1/passkey/verify"),
+		mtlstest.Deny("admin-cli", "POST", "/auth/v1/passkey/verify"),
+		mtlstest.Deny("session-broker", "POST", "/auth/v1/passkey/start"),
 		// ADR-0066: the user adds a key through the Gateway; only the CLI lists and revokes.
 		mtlstest.Allow("api-gateway", "POST", "/auth/v1/mfa/webauthn/keys/add"),
 		mtlstest.Allow("admin-cli", "POST", "/auth/v1/mfa/keys"),
@@ -116,6 +121,8 @@ func TestEveryRegisteredRouteHasACaller(t *testing.T) {
 		{Method: "POST", Path: "/auth/v1/mfa/webauthn/verify"},
 		{Method: "POST", Path: "/auth/v1/mfa/webauthn/enroll/confirm"},
 		{Method: "POST", Path: "/auth/v1/mfa/webauthn/keys/add"},
+		{Method: "POST", Path: "/auth/v1/passkey/start"},
+		{Method: "POST", Path: "/auth/v1/passkey/verify"},
 		{Method: "POST", Path: "/auth/v1/mfa/keys"},
 		{Method: "POST", Path: "/auth/v1/mfa/revoke-key"},
 		{Method: "POST", Path: "/auth/v1/mfa/enrollment-codes"},

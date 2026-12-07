@@ -55,7 +55,9 @@ type AuthenticationService struct {
 	mfaActions    domain.MFAActionRepository
 
 	// WebAuthn (ADR-0065); nil = TOTP only.
-	webauthn    WebAuthn
+	webauthn WebAuthn
+	// passkeys keeps the passkey logins under way (ADR-0176); nil = the passkey login is off.
+	passkeys    domain.PasskeyChallengeRepository
 	strictRoles map[string]bool
 
 	// The audit (ADR-0064); nil writes nothing.

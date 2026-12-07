@@ -52,6 +52,18 @@ Le secret, les clés et les **codes de récupération** sont oubliés ; l'utilis
 
 C'est un moyen de plus de passer le second facteur, **qui ne résiste pas à l'hameçonnage** : qui obtient un mot de passe et un code obtient une session. Ne l'activez que si l'attente d'un administrateur coûte plus que ce risque.
 
+## Connexion par passkey (ADR-0176)
+
+**Désactivée par défaut.** `WEBAUTHN_PASSKEY_LOGIN=on` (Authentication Service, avec `WEBAUTHN_RP_ID` et `WEBAUTHN_ORIGINS`) permet à une **passkey** de connecter sans mot de passe : l'authentificateur propose lui-même le compte, et son code PIN ou sa biométrie prouve le second facteur. Une seule cérémonie, qui résiste à l'hameçonnage : elle satisfait `MFA_REQUIRED_ROLES` **et** `MFA_PHISHING_RESISTANT_ROLES`.
+
+- **L'enrôlement suit les chemins des clés** : un code d'administrateur (`openbastion-cli mfa enrollment-code`) pour le premier facteur, la clé actuelle et un code pour une clé de plus. La requête porte `kind: "passkey"` ; l'authentificateur doit alors créer un identifiant résidant et vérifier l'utilisateur (drapeaux UP et UV), sinon rien n'est gardé. Une clé enrôlée avant reste une **clé de sécurité** : second facteur seulement.
+- **La connexion** : `POST /auth/passkey/start` (sans identifiant), puis `POST /auth/passkey/verify`. Tout refus est le même `401`. Le mot de passe reste possible, et une passkey sert aussi de second facteur après lui.
+- **Les comptes** : un compte local garde ses rôles ; un compte d'annuaire est **relu par le compte de service** à chaque connexion (il doit exister, ne pas être désactivé — `userAccountControl`, `pwdAccountLockedTime`, `nsAccountLock` — et appartenir à un groupe qui donne un rôle ; un annuaire qui ne répond pas donne `503`) ; un compte OIDC est **refusé**, pour que son fournisseur garde le pouvoir de le désactiver.
+- **Le verrou d'un identifiant** (ADR-0181) ne l'arrête pas : elle ne nomme aucun identifiant. Le titulaire garde un accès pendant qu'un autre devine son mot de passe.
+- **L'audit** : `auth.login_passkey` (le compte, l'empreinte et le nom de la clé) avant le jeton ; un refus est écrit au mieux (`auth.login_refused`, `method: passkey`).
+- **Passkeys synchronisées** : un fournisseur (iCloud, Google, gestionnaire de mots de passe) peut copier une passkey sur d'autres appareils ; le serveur ne peut ni l'empêcher ni connaître ces appareils. Il garde les drapeaux BE (synchronisable) et BS (synchronisée), que la liste des moyens montre. `openbastion-cli mfa keys` affiche le genre de chaque clé (`passkey` ou `security-key`).
+- **Une passkey perdue** se révoque comme une clé (`openbastion-cli mfa revoke-key`), ou par une remise à zéro.
+
 ## Ce que l'utilisateur voit, et les règles
 
 - `POST /auth/login` (ou `/auth/ldap/login`) répond **`401`** avec `{"mfa": "required" | "enrollment_required", "challenge": …, "expiresIn": 300}` quand le mot de passe est bon : un client qui ne connaît pas le second facteur voit un refus. Puis `POST /auth/mfa/verify`, ou `/auth/mfa/enroll` et `/auth/mfa/enroll/confirm`.

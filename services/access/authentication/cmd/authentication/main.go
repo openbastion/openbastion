@@ -64,6 +64,7 @@ func runService() {
 		domain.IssuerBindingRepository
 		domain.LoginFailureRepository
 		domain.RecoveryCodeRepository
+		domain.PasskeyChallengeRepository
 	}
 	if dsn != "" {
 		ctx := context.Background()
@@ -436,8 +437,17 @@ func configureMFA(svc *application.AuthenticationService, repo interface {
 	domain.MFARepository
 	domain.MFAActionRepository
 	domain.RecoveryCodeRepository
+	domain.PasskeyChallengeRepository
 }) {
 	recovery := os.Getenv("MFA_RECOVERY_CODES")
+	// ADR-0176: off unless on; on needs WebAuthn, whose relying party it signs in for.
+	passkey := os.Getenv("WEBAUTHN_PASSKEY_LOGIN")
+	if passkey != "" && passkey != "on" && passkey != "off" {
+		log.Fatalf("authentication: WEBAUTHN_PASSKEY_LOGIN is %q: on or off (ADR-0176) — refusing to start", passkey)
+	}
+	if passkey == "on" && (os.Getenv("WEBAUTHN_RP_ID") == "" || os.Getenv("WEBAUTHN_ORIGINS") == "") {
+		log.Fatalf("authentication: WEBAUTHN_PASSKEY_LOGIN=on requires WEBAUTHN_RP_ID and WEBAUTHN_ORIGINS (ADR-0176) — refusing to start")
+	}
 	if recovery != "" && recovery != "on" && recovery != "off" {
 		log.Fatalf("authentication: MFA_RECOVERY_CODES is %q: on or off (ADR-0177) — refusing to start", recovery)
 	}
@@ -499,6 +509,10 @@ func configureMFA(svc *application.AuthenticationService, repo interface {
 		}
 		svc.WithWebAuthn(verifier, strict)
 		log.Printf("authentication: WebAuthn second factor for %s (origins %s)", rpID, strings.Join(origins, ", "))
+		if passkey == "on" {
+			svc.WithPasskeyLogin(repo)
+			log.Printf("authentication: passkey login on (WEBAUTHN_PASSKEY_LOGIN=on): a passkey, its user verified, signs in without a password (ADR-0176)")
+		}
 	}
 	if len(roles) > 0 {
 		log.Printf("authentication: second factor required for the roles %s, for local and directory accounts; enrollment needs an administrator's code (openbastion-cli mfa enrollment-code)", strings.Join(roles, ", "))

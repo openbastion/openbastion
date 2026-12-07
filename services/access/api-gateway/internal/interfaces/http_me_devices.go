@@ -46,6 +46,9 @@ type myDeviceUpstreamRecord struct {
 	Name       *string    `json:"name"`
 	CreatedAt  time.Time  `json:"created_at"`
 	LastUsedAt *time.Time `json:"last_used_at"`
+	// ADR-0176: the authenticator's BE and BS flags, both always said.
+	BackupEligible *bool `json:"backup_eligible"`
+	BackedUp       *bool `json:"backed_up"`
 }
 
 // MyDevicesJSON is the body of GET /auth/me/devices.
@@ -68,10 +71,14 @@ type MyDeviceJSON struct {
 	Name       string     `json:"name"`
 	CreatedAt  time.Time  `json:"createdAt"`
 	LastUsedAt *time.Time `json:"lastUsedAt,omitempty"`
+	// BackupEligible and BackedUp (ADR-0176): its provider may copy it, or has copied it, to other
+	// devices — a synced passkey. Said, never decisive.
+	BackupEligible bool `json:"backupEligible"`
+	BackedUp       bool `json:"backedUp"`
 }
 
 // knownDeviceKinds are the kinds this Gateway relays; another is out of the contract.
-var knownDeviceKinds = map[string]bool{"security-key": true}
+var knownDeviceKinds = map[string]bool{"security-key": true, "passkey": true}
 
 // validDeviceID is the Authentication Service's opaque form: "k_" and 22 base64url characters.
 func validDeviceID(v string) bool {
@@ -166,11 +173,13 @@ func myDevicesOf(data []byte, userID string) (*MyDevicesJSON, int) {
 	seen := map[string]bool{}
 	for _, d := range *in.Devices {
 		if !validDeviceID(d.ID) || seen[d.ID] || !knownDeviceKinds[d.Kind] || d.Name == nil ||
-			!utf8.ValidString(*d.Name) || utf8.RuneCountInString(*d.Name) > maxDeviceNameRunes || d.CreatedAt.IsZero() {
+			!utf8.ValidString(*d.Name) || utf8.RuneCountInString(*d.Name) > maxDeviceNameRunes || d.CreatedAt.IsZero() ||
+			d.BackupEligible == nil || d.BackedUp == nil || (*d.BackedUp && !*d.BackupEligible) {
 			return nil, http.StatusServiceUnavailable
 		}
 		seen[d.ID] = true
-		out.Devices = append(out.Devices, MyDeviceJSON{ID: d.ID, Kind: d.Kind, Name: *d.Name, CreatedAt: d.CreatedAt.UTC(), LastUsedAt: d.LastUsedAt})
+		out.Devices = append(out.Devices, MyDeviceJSON{ID: d.ID, Kind: d.Kind, Name: *d.Name, CreatedAt: d.CreatedAt.UTC(), LastUsedAt: d.LastUsedAt,
+			BackupEligible: *d.BackupEligible, BackedUp: *d.BackedUp})
 	}
 	if rc := in.RecoveryCodes; rc != nil {
 		if rc.Remaining == nil || *rc.Remaining < 0 || *rc.Remaining > recoveryCodeCount || rc.CreatedAt.IsZero() {

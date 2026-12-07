@@ -53,7 +53,7 @@ func enrollNamed(t *testing.T, w *mfaWorld, user, pw, key, name string) error {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := w.svc.StartEnrollment(ctx, c.Challenge, ec, application.FactorWebAuthn); err != nil {
+	if _, err := w.svc.StartEnrollment(ctx, c.Challenge, ec, application.FactorWebAuthn, ""); err != nil {
 		t.Fatal(err)
 	}
 	ch, _ := w.store.GetChallenge(ctx, hashOf(c.Challenge))
@@ -76,7 +76,7 @@ func TestDevices_ANameIsGivenAtEnrollment_AndOneOutOfBoundsUsesNothing(t *testin
 	// Out of bounds: refused before the challenge, the key, or the enrollment code is touched.
 	c := loginChallenge(t, w, "root", "root-pass")
 	ec, _, _ := w.svc.IssueEnrollmentCode(ctx, "admin-cli", domain.SourceLocal, "root")
-	if _, err := w.svc.StartEnrollment(ctx, c.Challenge, ec, application.FactorWebAuthn); err != nil {
+	if _, err := w.svc.StartEnrollment(ctx, c.Challenge, ec, application.FactorWebAuthn, ""); err != nil {
 		t.Fatal(err)
 	}
 	ch, _ := w.store.GetChallenge(ctx, hashOf(c.Challenge))
