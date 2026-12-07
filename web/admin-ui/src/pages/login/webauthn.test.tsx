@@ -70,6 +70,26 @@ describe("WebAuthn in the login (ADR-0065)", () => {
     expect(calls[0].body).toEqual({ challenge: "ch-e", enrollmentCode: "abcd", factor: "webauthn" });
     expect(new TextDecoder().decode(asked.create!.publicKey!.user.id as ArrayBuffer)).toBe("user_1");
     expect(calls[1].body).toMatchObject({ challenge: "ch-e", credential: { response: { clientDataJSON: "BQ", attestationObject: "Bg" } } });
+    expect(calls[1].body).not.toHaveProperty("deviceName"); // no name given, none sent
+  });
+
+  it("the name given to the new key travels with the enrollment's end (ADR-0175)", async () => {
+    const { api, calls } = fakeApi({
+      "POST /auth/mfa/enroll": { body: { webauthn: { publicKey: { challenge: "BwgJ", rp: { id: "localhost", name: "OpenBastion" }, user: { id: "dXNlcl8x", name: "root", displayName: "Root" } } } } },
+      "POST /auth/mfa/webauthn/enroll/confirm": { body: { accessToken: "enrolled-key", expiresIn: 3600 } },
+    });
+    const { credentials } = fakeCredentials();
+    const onToken = vi.fn();
+    render(<SecondFactor api={api} challenge={{ kind: "enrollment_required", challenge: "ch-e", factors: ["webauthn"] }} onToken={onToken} onCancel={vi.fn()} credentials={credentials} />);
+    fireEvent.change(screen.getByLabelText("Code d'enrôlement"), { target: { value: "abcd" } });
+    fireEvent.click(screen.getByRole("button", { name: "Continuer" }));
+    const name = screen.getByLabelText("Nom de la clé (facultatif)") as HTMLInputElement;
+    expect(name.maxLength).toBe(64);
+    fireEvent.change(name, { target: { value: "YubiKey du bureau" } });
+    fireEvent.click(screen.getByText("Enrôler une clé de sécurité"));
+    await waitFor(() => expect(onToken).toHaveBeenCalledWith("enrolled-key"));
+    expect(calls[0].body).not.toHaveProperty("deviceName"); // the name is not the enrollment's start
+    expect(calls[1].body).toMatchObject({ challenge: "ch-e", deviceName: "YubiKey du bureau" });
   });
 
   it("a key the browser does not give is an error, and nothing is sent", async () => {

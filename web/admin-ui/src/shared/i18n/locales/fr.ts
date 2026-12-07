@@ -311,6 +311,8 @@ export default {
     next: "Continuer",
     previous: "Étape précédente",
     keyCeremonyHint: "Le navigateur va vous demander de toucher la clé de sécurité à enregistrer.",
+    keyName: "Nom de la clé (facultatif)",
+    keyNameHint: "Pour la reconnaître dans votre liste, par exemple « YubiKey du bureau ». 64 caractères au plus.",
     restart: "Recommencer",
   },
   legal: {

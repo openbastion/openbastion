@@ -755,3 +755,16 @@ Transport HTTP/JSON sous mTLS, sans message Protobuf. Route : `GET /auth/v1/inte
 - **Base indisponible** (utilisateurs, TOTP ou clés) : `503`, jamais un profil partiel. `Cache-Control: no-store` sur chaque réponse.
 
 La Gateway relit la réponse strictement (champs inconnus refusés, `user_id` égal au `sub`, chaînes de 1 Kio et 256 rôles au plus, 16 clés au plus) ; tout écart donne `503`. Elle sert `GET /me/profile` (`openapi.yaml`, `getMyProfile`).
+
+## 21. API Gateway → Authentication Service — moyens de connexion d'un utilisateur (ADR-0175)
+
+Transport HTTP/JSON sous mTLS, sans message Protobuf. Deux routes, appelables par le seul certificat `api-gateway`, qui y met le `sub` du jeton vérifié. Aucun paramètre de requête n'est accepté (`400`). `Cache-Control: no-store` sur chaque réponse.
+
+- **`GET /auth/v1/internal/users/{user_id}/devices`** :
+  - compte actif : `user_id`, `exists: true`, `active: true`, `devices` (liste, même vide), de la plus ancienne à la plus récente ; chaque entrée : `id` (opaque : `k_` et 22 caractères base64url, empreinte SHA-256 de l'identifiant de la clé), `kind` (`security-key`), `name` (64 caractères au plus, `""` s'il n'a pas été donné), `created_at` et, si la clé a déjà signé une connexion, `last_used_at` ;
+  - compte inconnu ou désactivé : `user_id`, `exists`, `active`, et rien d'autre ; la Gateway répond alors `401` ;
+  - jamais : identifiant ni clé publique d'une clé, compteur de signatures ;
+  - base indisponible : `503`, jamais une liste partielle.
+- **`PATCH /auth/v1/internal/users/{user_id}/devices/{device_id}`** `{"name": "…"}` (seul champ, 4 Kio au plus) : `204` ; `400` nom hors bornes (après NFC et retrait des espaces des deux bouts : 1 à 64 caractères, ni `Cc`, ni `Cf`, ni `Zl`, ni `Zp`) ; `404` clé inconnue, d'un autre compte, ou compte inconnu ou désactivé ; `503` audit indisponible (`auth.device_renamed` est écrit avant le renommage) ou base indisponible.
+
+La Gateway relit la réponse du `GET` strictement (champs inconnus refusés, `user_id` égal au `sub`, `kind` connu, identifiant de la bonne forme et unique, nom de 64 caractères au plus, 32 entrées au plus) ; tout écart donne `503`. Elle sert `GET /auth/me/devices` et `PATCH /auth/me/devices/{deviceId}` (`openapi.yaml`).

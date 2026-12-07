@@ -406,13 +406,21 @@ paths:
               properties:
                 challenge: { type: string }
                 credential: { type: object, description: "La réponse de navigator.credentials.create, en JSON (base64url)" }
+                deviceName:
+                  type: string
+                  maxLength: 64
+                  description: >
+                    Facultatif (ADR-0175) : le nom que le titulaire donne à la clé. Normalisé (NFC,
+                    espaces des deux bouts retirés), 1 à 64 caractères, sans caractère de contrôle,
+                    de format ni séparateur de ligne ou de paragraphe. Hors de ces bornes, 400 : rien
+                    n'est consommé, le même défi et le même code terminent l'enrôlement.
       responses:
         "200":
           description: Le jeton OpenBastion
           content:
             application/json:
               schema: { $ref: "#/components/schemas/TokenPair" }
-        "400": { description: "credential n'est pas un objet" }
+        "400": { description: "credential n'est pas un objet, ou deviceName hors des bornes" }
         "401": { description: Défi inconnu, expiré ou épuisé ; attestation refusée ; code d'enrôlement utilisé ou remplacé entre-temps }
         "429": { description: Budget de connexion de l'adresse épuisé (`Retry-After`) }
 
@@ -714,10 +722,14 @@ paths:
   /auth/me/devices:
     get:
       tags: [auth]
-      summary: Les moyens de connexion du compte de l'appelant (ADR-0175, planifié)
+      summary: Les moyens de connexion du compte de l'appelant (ADR-0175)
       description: >
-        Planifié (ADR-0175, Accepté). Clés, passkeys et appareils de confiance, avec leur
-        nom ; le nombre de codes de récupération restants, jamais un code.
+        Livré (ADR-0175) pour les clés de sécurité (`security-key`), de la plus ancienne à la
+        plus récente ; `id` est opaque (une empreinte), jamais l'identifiant de la clé.
+        Planifiés : `passkey` (ADR-0176), `trusted-device` (ADR-0178) et `recoveryCodes`
+        (ADR-0177, le nombre restant, jamais un code). Le compte est toujours celui du jeton ;
+        un compte désactivé ou supprimé depuis reçoit 401. Toute réponse interne hors contrat
+        (la liste d'un autre compte comprise) est un 503, jamais une liste partielle.
       responses:
         "200":
           description: Les moyens
@@ -746,18 +758,21 @@ paths:
                     properties:
                       remaining: { type: integer }
                       createdAt: { type: string, format: date-time }
-        "401": { description: Jeton absent ou invalide }
+        "401": { description: Jeton absent ou invalide, ou compte désactivé ou supprimé }
+        "503": { description: Service d'authentification indisponible ou réponse hors contrat }
 
   /auth/me/devices/{deviceId}:
     patch:
       tags: [auth]
-      summary: Renomme un moyen de connexion (ADR-0175, planifié)
+      summary: Renomme un moyen de connexion (ADR-0175)
       description: >
-        Planifié (ADR-0175, Accepté). 1 à 64 caractères après NFC et retrait des espaces,
-        sans caractère de contrôle. Écrit à l'audit (`auth.device_renamed`) avant d'être
-        appliqué.
+        Livré (ADR-0175). 1 à 64 caractères après NFC et retrait des espaces des deux bouts,
+        sans caractère de contrôle (Cc), de format (Cf, dont les surcharges bidirectionnelles)
+        ni séparateur de ligne ou de paragraphe (Zl, Zp). Seul `name` est lu. Écrit à l'audit
+        (`auth.device_renamed`, ancien et nouveau nom) avant d'être appliqué : sans audit,
+        rien n'est renommé.
       parameters:
-        - { name: deviceId, in: path, required: true, schema: { type: string } }
+        - { name: deviceId, in: path, required: true, schema: { type: string, pattern: "^k_[A-Za-z0-9_-]{22}$" } }
       requestBody:
         required: true
         content:

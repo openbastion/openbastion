@@ -1,16 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert, Badge, Button, Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@openbastion/ui";
+import { Alert, Badge, Button } from "@openbastion/ui";
 import { ApiError, type Api } from "../../shared/api";
 import { text } from "../../shared/text";
+import { MyDevices } from "./MyDevices";
 import { loadProfile, type Profile as ProfileData } from "./profile";
 
 // The portal's profile (ADR-0163 § 4, UP-06): the caller's identity as the server knows it now,
-// and the state of their second factor. Read only: the portal enrolls and revokes nothing (§ 5);
-// the page says where those gestures are made.
+// and the state of their second factor. The portal enrolls and revokes nothing (§ 5); the page says
+// where those gestures are made. Its one gesture is naming a key (ADR-0175, MyDevices).
 
 type View = { phase: "loading" } | { phase: "ready"; profile: ProfileData } | { phase: "expired" } | { phase: "unavailable" };
-
-const when = new Intl.DateTimeFormat("fr-FR", { dateStyle: "short", timeStyle: "short" });
 
 export function Profile({ api, me, onSignOut }: { api: Api; me: string; onSignOut: () => void }) {
   const [view, setView] = useState<View>({ phase: "loading" });
@@ -58,21 +57,7 @@ export function Profile({ api, me, onSignOut }: { api: Api; me: string; onSignOu
             <dt>{t.totp}</dt><dd>{view.profile.mfa.totp ? <Badge tone="success">{t.configured}</Badge> : <Badge tone="neutral">{t.notConfigured}</Badge>}</dd>
             <dt>{t.keys}</dt><dd>{view.profile.mfa.securityKeys.length === 0 ? t.noKey : t.keyCount(view.profile.mfa.securityKeys.length)}</dd>
           </dl>
-          {view.profile.mfa.securityKeys.length > 0 ? (
-            <Table>
-              <TableCaption>{t.keysCaption}</TableCaption>
-              <TableHeader><TableRow><TableHead>{t.key}</TableHead><TableHead>{t.createdAt}</TableHead><TableHead>{t.lastUsedAt}</TableHead></TableRow></TableHeader>
-              <TableBody>
-                {view.profile.mfa.securityKeys.map((k, i) => (
-                  <TableRow key={`${k.createdAt}-${i}`}>
-                    <TableCell>{t.keyN(i + 1)}</TableCell>
-                    <TableCell><time dateTime={k.createdAt}>{when.format(new Date(k.createdAt))}</time></TableCell>
-                    <TableCell>{k.lastUsedAt ? <time dateTime={k.lastUsedAt}>{when.format(new Date(k.lastUsedAt))}</time> : t.neverUsed}</TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          ) : null}
+          {view.profile.mfa.securityKeys.length > 0 ? <MyDevices api={api} onSignOut={onSignOut} /> : null}
           <p className="ob-muted">{t.where}</p>
         </>
       ) : null}

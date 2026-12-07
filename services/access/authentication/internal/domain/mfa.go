@@ -72,6 +72,9 @@ type MFARepository interface {
 	ToRegistration(ctx context.Context, hash, session, codeHash []byte) (bool, error)
 	// RevokeWebAuthnCredential forgets one key of the account; false when it has no such key.
 	RevokeWebAuthnCredential(ctx context.Context, userID string, id []byte) (bool, error)
+	// RenameWebAuthnCredential gives one key of the account its name (ADR-0175); false when it has
+	// no such key. The name is not checked here: the application normalizes and bounds it.
+	RenameWebAuthnCredential(ctx context.Context, userID string, id []byte, name string) (bool, error)
 
 	// PutEnrollmentCode keeps the code for source/name, replacing any earlier one.
 	PutEnrollmentCode(ctx context.Context, source, name string, hash []byte, expiresAt time.Time) error
@@ -88,4 +91,6 @@ type WebAuthnCredential struct {
 	SignCount  uint32
 	CreatedAt  time.Time
 	LastUsedAt time.Time // the last login it signed (ADR-0066); zero if none yet
+	// Name is what its holder calls it (ADR-0175): empty when none was given. It decides nothing.
+	Name string
 }

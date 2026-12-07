@@ -535,6 +535,8 @@ CREATE INDEX IF NOT EXISTS mfa_webauthn_credentials_user_idx ON mfa_webauthn_cre
 
 `005_webauthn_last_used.sql` (ADR-0066) ajoute `last_used_at TIMESTAMPTZ` : la dernière connexion signée par la clé, pour qu'un administrateur sache laquelle révoquer.
 
+`012_device_names.sql` (ADR-0175) ajoute `name TEXT NOT NULL DEFAULT ''` : le nom que le titulaire donne à sa clé, à l'enrôlement ou par `PATCH /auth/me/devices/{id}`. Une connexion ne le touche pas (elle n'écrit que `credential`, `sign_count` et `last_used_at`). Le nom ne décide rien : aucune requête ne le lit pour autoriser. Le titulaire désigne une clé par un identifiant opaque (`k_` et 22 caractères base64url, une empreinte SHA-256 de `credential_id`), jamais par `credential_id` lui-même.
+
 `services/access/authentication/migrations/007_identity_provider_bindings.sql` (ADR-0078) : l'émetteur de chaque fournisseur OIDC, retenu à son premier démarrage. Lue et écrite au démarrage seulement, dans une transaction qui tient les lignes (`SELECT … FOR UPDATE`) : deux réplicas qui démarrent ensemble en retiennent un seul. Une ligne ne change que sur un changement déclaré, écrit à l'audit avant.
 
 ```sql

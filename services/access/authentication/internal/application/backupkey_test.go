@@ -29,7 +29,7 @@ func addKey(t *testing.T, w *mfaWorld, user, pw, current, key string) (string, e
 		t.Fatal("no creation options")
 	}
 	ch, _ = w.store.GetChallenge(ctx, hashOf(c.Challenge))
-	token, _, err := w.svc.ConfirmWebAuthnEnrollment(ctx, c.Challenge, answer(ch.WebAuthnSession, key))
+	token, _, err := w.svc.ConfirmWebAuthnEnrollment(ctx, c.Challenge, answer(ch.WebAuthnSession, key), "")
 	return token, err
 }
 

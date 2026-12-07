@@ -38,7 +38,9 @@ func (s *HTTPServer) Routes() *http.ServeMux {
 	mux.HandleFunc("/auth/v1/login", s.handleLogin)
 	mux.HandleFunc("/auth/v1/verify", s.handleVerify)
 	mux.HandleFunc("GET /auth/v1/internal/users/{user_id}/authorization-context", s.handleGetAuthorizationContext)
-	mux.HandleFunc("GET /auth/v1/internal/users/{user_id}/profile", s.handleGetUserProfile) // ADR-0163
+	mux.HandleFunc("GET /auth/v1/internal/users/{user_id}/profile", s.handleGetUserProfile)                 // ADR-0163
+	mux.HandleFunc("GET /auth/v1/internal/users/{user_id}/devices", s.handleGetUserDevices)                 // ADR-0175
+	mux.HandleFunc("PATCH /auth/v1/internal/users/{user_id}/devices/{device_id}", s.handleRenameUserDevice) // ADR-0175
 	mux.HandleFunc("/auth/v1/oidc", s.handleOIDCInfo)
 	mux.HandleFunc("/auth/v1/oidc/start", s.handleOIDCStart)
 	mux.HandleFunc("/auth/v1/oidc/callback", s.handleOIDCCallback)
@@ -437,6 +439,8 @@ func mfaError(w http.ResponseWriter, err error) {
 		http.Error(w, "no such security key", http.StatusNotFound)
 	case errors.Is(err, application.ErrMFARejected):
 		http.Error(w, "the second factor was refused", http.StatusUnauthorized)
+	case errors.Is(err, application.ErrDeviceName):
+		http.Error(w, "the device name is out of bounds", http.StatusBadRequest)
 	default:
 		log.Printf("authentication: second factor failed: %v", err)
 		http.Error(w, "the second factor cannot be checked now", http.StatusServiceUnavailable)
@@ -489,12 +493,19 @@ func (s *HTTPServer) handleWebAuthnVerify(w http.ResponseWriter, r *http.Request
 	writeToken(w, token, ttl)
 }
 
+// webauthnConfirmRequest ends an enrollment, with the key's optional name (ADR-0175).
+type webauthnConfirmRequest struct {
+	Challenge  string          `json:"challenge"`
+	Credential json.RawMessage `json:"credential"`
+	DeviceName string          `json:"deviceName"`
+}
+
 func (s *HTTPServer) handleWebAuthnConfirm(w http.ResponseWriter, r *http.Request) {
-	var req webauthnRequest
+	var req webauthnConfirmRequest
 	if !decodePost(w, r, &req) {
 		return
 	}
-	token, ttl, err := s.svc.ConfirmWebAuthnEnrollment(r.Context(), req.Challenge, req.Credential)
+	token, ttl, err := s.svc.ConfirmWebAuthnEnrollment(r.Context(), req.Challenge, req.Credential, req.DeviceName)
 	if err != nil {
 		mfaError(w, err)
 		return
@@ -597,6 +608,7 @@ type webauthnKeysRequest struct {
 
 type webauthnKeyInfo struct {
 	KeyID      string `json:"keyId"` // base64url, as revoke-key takes it
+	Name       string `json:"name"`  // ADR-0175, empty when none was given
 	CreatedAt  string `json:"createdAt"`
 	LastUsedAt string `json:"lastUsedAt,omitempty"`
 }
@@ -617,7 +629,7 @@ func (s *HTTPServer) handleWebAuthnKeys(w http.ResponseWriter, r *http.Request) 
 	}
 	out := webauthnKeysResponse{Keys: []webauthnKeyInfo{}}
 	for _, k := range keys {
-		i := webauthnKeyInfo{KeyID: base64.RawURLEncoding.EncodeToString(k.ID), CreatedAt: k.CreatedAt.UTC().Format(time.RFC3339)}
+		i := webauthnKeyInfo{KeyID: base64.RawURLEncoding.EncodeToString(k.ID), Name: k.Name, CreatedAt: k.CreatedAt.UTC().Format(time.RFC3339)}
 		if !k.LastUsedAt.IsZero() {
 			i.LastUsedAt = k.LastUsedAt.UTC().Format(time.RFC3339)
 		}

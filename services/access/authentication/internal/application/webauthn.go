@@ -156,6 +156,7 @@ func (s *AuthenticationService) AddWebAuthnKey(ctx context.Context, challenge st
 // KeyInfo is what an administrator sees of a security key (ADR-0066).
 type KeyInfo struct {
 	ID         []byte
+	Name       string // ADR-0175
 	CreatedAt  time.Time
 	LastUsedAt time.Time
 }
@@ -178,7 +179,7 @@ func (s *AuthenticationService) WebAuthnKeys(ctx context.Context, username strin
 	}
 	out := make([]KeyInfo, 0, len(keys))
 	for _, k := range keys {
-		out = append(out, KeyInfo{ID: k.ID, CreatedAt: k.CreatedAt, LastUsedAt: k.LastUsedAt})
+		out = append(out, KeyInfo{ID: k.ID, Name: k.Name, CreatedAt: k.CreatedAt, LastUsedAt: k.LastUsedAt})
 	}
 	return out, nil
 }
@@ -215,8 +216,13 @@ func (s *AuthenticationService) RevokeWebAuthnKey(ctx context.Context, actor, us
 
 // ConfirmWebAuthnEnrollment implements POST /auth/mfa/webauthn/enroll/confirm: the browser's new key,
 // for the registration this challenge started, becomes the account's; the enrollment code is
-// burned, the registration written to the audit first, and the login ends.
-func (s *AuthenticationService) ConfirmWebAuthnEnrollment(ctx context.Context, challenge string, response []byte) (string, time.Duration, error) {
+// burned, the registration written to the audit first, and the login ends. deviceName, optional,
+// is the key's name (ADR-0175): out of bounds, it is refused before anything is used.
+func (s *AuthenticationService) ConfirmWebAuthnEnrollment(ctx context.Context, challenge string, response []byte, deviceName string) (string, time.Duration, error) {
+	name, err := NormalizeDeviceName(deviceName)
+	if err != nil {
+		return "", 0, err
+	}
 	c, err := s.liveChallenge(ctx, challenge, domain.MFAEnroll)
 	if err != nil {
 		return "", 0, err
@@ -232,7 +238,7 @@ func (s *AuthenticationService) ConfirmWebAuthnEnrollment(ctx context.Context, c
 	if err != nil {
 		return "", 0, s.fail(ctx, c)
 	}
-	key.CreatedAt = s.clock()
+	key.CreatedAt, key.Name = s.clock(), name
 	took, err := s.mfa.TakeEnrollmentCode(ctx, c.LoginSource, c.LoginName, c.EnrollmentCodeHash, s.clock())
 	if err != nil {
 		return "", 0, err

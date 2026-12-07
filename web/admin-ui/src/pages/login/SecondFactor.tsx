@@ -54,6 +54,8 @@ export function useFactorText(): { secondFactor: SecondFactorText; enroll: Enrol
       next: k("next"),
       previous: k("previous"),
       keyCeremonyHint: k("keyCeremonyHint"),
+      keyName: k("keyName"),
+      keyNameHint: k("keyNameHint"),
       enrollKey: k("enrollKey"),
       signThenAdd: k("signThenAdd"),
       receiveSecret: k("receiveSecret"),
