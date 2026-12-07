@@ -6287,3 +6287,5 @@ Validation de l'incrément 65 :
   - la porte `Required checks` exige, pour la documentation seule, que les sept soient ignorés et `Documentation` réussi.
 - **Vérifié** : 29 cas de classement sur un vrai dépôt git, la porte dans ses deux voies contre chaque résultat, mutations 13 sur 15 (les deux survivantes sont des refus redondants).
 - **Décidé à ma place, renversable** : `make license-check` reste lancé pour la documentation seule (il lit `docs/api/rest/openapi.yaml` et `.agents/`) ; `README.md` et les autres Markdown hors de ces trois emplacements font toujours tourner toute la CI.
+
+<!-- preuve ADR-0174, à ne pas fusionner -->
