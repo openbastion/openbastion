@@ -25,7 +25,7 @@ Les ADR sont regroupés par domaine. Dans chaque domaine, ils sont rangés dans 
 | 11 | [Chaîne d'audit](#11-chaîne-daudit) | 11 |
 | 12 | [Lectures auditées](#12-lectures-auditées) | 5 |
 | 13 | [Enregistrement et relecture](#13-enregistrement-et-relecture) | 5 |
-| 14 | [Interfaces et notifications](#14-interfaces-et-notifications) | 9 |
+| 14 | [Interfaces et notifications](#14-interfaces-et-notifications) | 17 |
 | 15 | [Déploiement, CI et chaîne d'approvisionnement](#15-déploiement-ci-et-chaîne-dapprovisionnement) | 12 |
 | 16 | [Agents distribués](#16-agents-distribués) | 9 |
 | 17 | [Posture de sécurité](#17-posture-de-sécurité) | 3 |
@@ -262,15 +262,16 @@ Admin UI, portail utilisateur, système de conception, notifications vers les me
 | 5 | [ADR-0162](0162-le-visualiseur-d-ecran-est-un-paquet-partage-entre-l-admin-ui-et-le-user-portal.md) | Le visualiseur d'écran est un paquet partagé entre l'Admin UI et le User Portal | Accepté |
 | 6 | [ADR-0163](0163-l-activite-et-le-profil-d-un-utilisateur-sont-deux-lectures-de-ses-propres-donnees.md) | L'activité et le profil d'un utilisateur sont deux lectures de ses propres données | Accepté |
 | 7 | [ADR-0170](0170-les-transferts-de-fichiers-du-portail-passent-par-sftp-a-travers-le-proxy-ssh.md) | Les transferts de fichiers du portail passent par SFTP à travers le proxy SSH, sans nouveau chemin de données | Accepté |
-| 8 | [ADR-0137](0137-navigation-adressable-de-l-admin-ui-avec-react-router.md) | La navigation de l'Admin UI devient adressable, avec `react-router`, une déclaration unique et des refus explicites | Accepté, mise en œuvre en cours |
-| 9 | [ADR-0165](0165-les-parcours-d-authentification-web-partagent-les-ceremonies-webauthn.md) | La connexion web est un paquet partagé : formulaire, second facteur et enrôlement WebAuthn, sur le contrat public | Proposé |
-| 10 | [ADR-0166](0166-postcss-et-tailwind-pour-les-styles-web-partages.md) | Tailwind, par PostCSS, sert les styles web ; son thème est exclusivement celui des design tokens | Proposé |
-| 11 | [ADR-0167](0167-la-migration-des-classes-ob-vers-tailwind-garde-le-rendu-a-l-identique.md) | La migration des classes `ob-*` vers Tailwind garde le rendu à l'identique : ordre des feuilles, `data-slot`, `tailwind-merge` et banc d'équivalence | Proposé |
-| 12 | [ADR-0168](0168-l-admin-ui-et-le-user-portal-partagent-la-meme-page-de-connexion.md) | L'Admin UI et le User Portal partagent la même page de connexion ; l'accent de chaque application vient des tokens | Accepté |
-| 13 | [ADR-0169](0169-le-user-portal-recoit-sa-propre-url-de-retour-oidc-enregistree-dans-la-tentative.md) | Le User Portal reçoit sa propre URL de retour OIDC, enregistrée dans la tentative de connexion | Accepté |
-| 14 | [ADR-0098](0098-le-client-desktop-est-natif-go-et-construit-avec-fyne.md) | Le client Desktop OpenBastion est une application native Go construite avec Fyne | Proposé |
-| 15 | [ADR-0074](0074-slack-et-teams-recoivent-les-notifications-dans-leur-format-sans-nouveau-service.md) | Slack et Teams reçoivent les notifications dans leur format, sans nouveau service | Accepté |
-
+| 8 | [ADR-0183](0183-le-user-portal-utilise-react-router-pour-une-navigation-adressable.md) | Le User Portal utilise `react-router` pour une navigation adressable et protégée | Accepté |
+| 9 | [ADR-0184](0184-le-user-portal-prend-en-charge-le-francais-et-l-anglais.md) | Le User Portal prend en charge le français et l’anglais, avec une préférence locale | Accepté |
+| 10 | [ADR-0137](0137-navigation-adressable-de-l-admin-ui-avec-react-router.md) | La navigation de l'Admin UI devient adressable, avec `react-router`, une déclaration unique et des refus explicites | Accepté, mise en œuvre en cours |
+| 11 | [ADR-0165](0165-les-parcours-d-authentification-web-partagent-les-ceremonies-webauthn.md) | La connexion web est un paquet partagé : formulaire, second facteur et enrôlement WebAuthn, sur le contrat public | Proposé |
+| 12 | [ADR-0166](0166-postcss-et-tailwind-pour-les-styles-web-partages.md) | Tailwind, par PostCSS, sert les styles web ; son thème est exclusivement celui des design tokens | Proposé |
+| 13 | [ADR-0167](0167-la-migration-des-classes-ob-vers-tailwind-garde-le-rendu-a-l-identique.md) | La migration des classes `ob-*` vers Tailwind garde le rendu à l'identique : ordre des feuilles, `data-slot`, `tailwind-merge` et banc d'équivalence | Proposé |
+| 14 | [ADR-0168](0168-l-admin-ui-et-le-user-portal-partagent-la-meme-page-de-connexion.md) | L'Admin UI et le User Portal partagent la même page de connexion ; l'accent de chaque application vient des tokens | Accepté |
+| 15 | [ADR-0169](0169-le-user-portal-recoit-sa-propre-url-de-retour-oidc-enregistree-dans-la-tentative.md) | Le User Portal reçoit sa propre URL de retour OIDC, enregistrée dans la tentative de connexion | Accepté |
+| 16 | [ADR-0098](0098-le-client-desktop-est-natif-go-et-construit-avec-fyne.md) | Le client Desktop OpenBastion est une application native Go construite avec Fyne | Proposé |
+| 17 | [ADR-0074](0074-slack-et-teams-recoivent-les-notifications-dans-leur-format-sans-nouveau-service.md) | Slack et Teams reçoivent les notifications dans leur format, sans nouveau service | Accepté |
 ### 15. Déploiement, CI et chaîne d'approvisionnement
 
 Installer, vérifier à chaque commit, épingler, analyser et mettre à jour les dépendances.
@@ -538,3 +539,5 @@ Dans l'ordre des numéros, c'est-à-dire l'ordre où les décisions ont été pr
 | [ADR-0180](0180-un-domaine-declare-oriente-l-identifiant-vers-son-fournisseur-oidc.md) | Un domaine déclaré oriente l'identifiant vers son fournisseur OIDC ; la réponse ne dépend que de la configuration | Accepté | Identité et authentification |
 | [ADR-0181](0181-le-serveur-verrouille-un-identifiant-apres-trop-d-echecs-le-client-affiche-la-duree.md) | Le serveur verrouille un identifiant après trop d'échecs ; le client n'en affiche que la durée | Accepté | Identité et authentification |
 | [ADR-0182](0182-les-agents-travaillent-chacun-dans-un-worktree-et-une-microvm-sbx.md) | Les agents travaillent chacun dans un worktree et une microVM sbx, sous un hook de périmètre qui refuse en cas de doute | Accepté | Déploiement, CI et chaîne d'approvisionnement |
+| [ADR-0183](0183-le-user-portal-utilise-react-router-pour-une-navigation-adressable.md) | Le User Portal utilise `react-router` pour une navigation adressable et protégée | Accepté | Interfaces et notifications |
+| [ADR-0184](0184-le-user-portal-prend-en-charge-le-francais-et-l-anglais.md) | Le User Portal prend en charge le français et l’anglais, avec une préférence locale | Accepté | Interfaces et notifications |
