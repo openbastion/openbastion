@@ -1,6 +1,6 @@
 # ADR-0177 — Des codes de récupération à usage unique remplacent le second facteur, jamais pour un rôle strict
 
-**Statut** `Proposé` · 7 décembre 2026 · contrat serveur demandé par le propriétaire du projet le 7 décembre 2026 (« Tu dois reprendre ces éléments avec contrat serveur : […] codes de récupération […] »). Reprend le point 6 d'ADR-0168. `Accepté` seulement avec son go.
+**Statut** `Accepté` · 7 décembre 2026 · contrat serveur demandé par le propriétaire du projet le 7 décembre 2026 (« Tu dois reprendre ces éléments avec contrat serveur : […] codes de récupération […] »). Reprend le point 6 d'ADR-0168. Accepté sur son go du 7 décembre 2026 (« Ces ADR, acceptés »).
 
 **Contexte**
 
