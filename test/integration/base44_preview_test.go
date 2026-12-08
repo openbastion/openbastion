@@ -3,10 +3,10 @@
 // origin, as the browser does (ADR-0071), whose target is a real TigerVNC showing `cat` in a
 // terminal, so a key that reaches it changes what the screen shows.
 //
-// Skipped without BASE44_PREVIEW_URL: this test does not start the stack, which is long to build.
+// The portal check is skipped without BASE44_GATEWAY_URL; the full stack is not started here.
 //
 //	docker compose -f deploy/base44/docker-compose.yml up -d --build --wait
-//	BASE44_PREVIEW_URL=http://localhost:3000 go test ./test/integration/ -run TestBase44Preview -v
+//	BASE44_PREVIEW_URL=http://localhost:3000 BASE44_GATEWAY_URL=http://localhost:8080 go test ./test/integration/ -run TestBase44Preview -v
 package integration_test
 
 import (
@@ -17,6 +17,7 @@ import (
 	"image"
 	"image/draw"
 	"image/png"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -27,6 +28,38 @@ import (
 	"github.com/coder/websocket"
 	"golang.org/x/crypto/ssh"
 )
+
+// The User Portal is built as a static artifact and served by the same Gateway as its public API
+// (ADR-0185), not by the Admin UI's Vite server.
+func TestBase44Preview_UserPortalIsServedByTheGateway(t *testing.T) {
+	gateway := os.Getenv("BASE44_GATEWAY_URL")
+	if gateway == "" {
+		t.Skip("BASE44_GATEWAY_URL not set: this test needs the preview Gateway running")
+	}
+	client := &http.Client{Timeout: 5 * time.Second}
+	for _, path := range []string{"/portal/", "/portal/sessions"} {
+		t.Run(path, func(t *testing.T) {
+			resp, err := client.Get(strings.TrimRight(gateway, "/") + path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), `src="/portal/assets/`) || strings.Contains(string(body), `/ui/assets/`) {
+				t.Fatalf("%s: %d %.240s", path, resp.StatusCode, body)
+			}
+			if csp := resp.Header.Get("Content-Security-Policy"); !strings.Contains(csp, "script-src 'self';") || strings.Contains(csp, "unsafe") {
+				t.Fatalf("%s CSP: %q", path, csp)
+			}
+			if resp.Header.Get("Referrer-Policy") != "no-referrer" || resp.Header.Get("X-Frame-Options") != "DENY" || resp.Header.Get("X-Content-Type-Options") != "nosniff" {
+				t.Fatalf("%s is missing Gateway security headers: %v", path, resp.Header)
+			}
+		})
+	}
+}
 
 // The seeded SSH account: a session, a one-use ticket, and a shell on the real demonstration target
 // through the published port, with what is typed recorded.

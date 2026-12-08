@@ -51,3 +51,21 @@ Pour appeler un endpoint interne sous mTLS à la main : `curl --cacert .pki/ca.p
 **Essayer l'audit des refus de lecture d'un enregistrement en local** (ADR-0024) : lance le Recorder avec `RECORDING_READ_AUDIT_BURST=3`, puis fais lire un enregistrement par un utilisateur sans politique plus de trois fois : toutes les réponses sont le même `403`, trois seulement laissent un `recording.read` en échec, et le journal du Recorder porte une ligne « no longer written to the audit one by one ». Le seau à jetons est `pkg/refusalbudget` (partagé avec le Broker) : un changement de son comportement change les deux services. Le test de référence est `test/integration/recording_read_refusal_test.go`.
 
 **Essayer l'adresse du client en local** (ADR-0015) : démarre le Gateway avec `TRUSTED_PROXY_CIDRS=127.0.0.1/32` et joue le proxy avec `curl` : `curl -X POST localhost:8080/auth/login -H 'X-Forwarded-For: 203.0.113.9' -d '{"username":"x","password":"y"}'` six fois — la sixième est un `429` — puis une fois avec `-H 'X-Forwarded-For: 198.51.100.4'` : elle passe, c'est un autre client. Sans la variable, ou depuis un pair qui n'est pas dans la liste (`curl --interface 127.0.0.2 …`), l'en-tête est **ignoré** et toutes les requêtes partagent le seau du pair. Le Gateway annonce au démarrage ce qu'il fait. Quatre choses à savoir en touchant à ce code : (1) la résolution est `ProxyTrust.ClientKey` — une fonction **pure**, sans `net/http` ; ne pas la remplacer par un `strings.Split(xff, ",")[0]` : ce serait l'adresse que le client écrit, c'est-à-dire la suppression de la limite de login (`C1` de la série de mutations) ; (2) tout retour en arrière sur un doute rend l'adresse **du pair**, jamais une valeur lue à gauche d'un élément illisible ; (3) toute nouvelle forme de configuration de confiance doit **refuser** ce qui est plus large que prévu (la longueur 0 sous toutes ses écritures, les bits d'hôte) et ajouter son cas à `TestParseTrustedProxies_EveryDoubtIsAnError` ; (4) les clés sont normalisées (`addressKey`) : IPv4 écrite en IPv6 → IPv4, IPv6 → /64 — ne pas comparer deux adresses sans passer par elle. `test/integration/client_address_test.go` prouve le comportement sur des processus réels (dont un attaquant qui se connecte depuis `127.0.0.2` en écrivant l'adresse d'un autre) ; un test qui envoie beaucoup de `POST /auth/login` ou de requêtes authentifiées depuis **une** adresse doit relever les limites par l'environnement (`CLIENT_LOGIN_BURST`, `CLIENT_REQUEST_BURST`…) : les défauts sont stricts exprès.
+
+## Prévisualisation Base44 du User Portal
+
+La pile Base44 sert désormais les deux applications par leurs points d'entrée respectifs : l'Admin UI reste sur `http://localhost:3000` (Vite), tandis que le User Portal est servi par l'API Gateway sur `http://localhost:8080/portal/`. Les appels API et le callback OIDC du portail restent ainsi sur la même origine Gateway. La cible Docker `user-portal-build` construit les artefacts statiques avec BuildKit ; son conteneur exporteur n'a aucun réseau et n'expose aucun port. La Gateway attend sa réussite avant de démarrer.
+
+```sh
+docker compose -f deploy/base44/docker-compose.yml up -d --build --wait
+# Après une modification de web/user-portal/ ou d'un package frontend partagé :
+docker compose -f deploy/base44/docker-compose.yml up -d --build user-portal-build
+# Vérifier le portail servi par la Gateway :
+curl -fsS http://localhost:8080/portal/ | grep '/portal/assets/'
+# Vérifier les deux points d'entrée avec le test d'intégration :
+BASE44_PREVIEW_URL=http://localhost:3000 \
+BASE44_GATEWAY_URL=http://localhost:8080 \
+  go test ./test/integration/ -run TestBase44Preview -v
+```
+
+La prévisualisation ne fournit pas de HMR pour le User Portal : après chaque changement de source, reconstruire ses artefacts avec la commande ci-dessus. L'Admin UI conserve son HMR Vite. Le déploiement Docker Compose standard continue à intégrer le portail dans l'image de la Gateway, sans ce service de build ponctuel.

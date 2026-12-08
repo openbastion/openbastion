@@ -31,6 +31,31 @@ RUN apk add --no-cache bash openssl tigervnc xterm font-misc-misc \
  && mkdir -p /key /trust && chown 1000:1000 /key /trust
 USER 1000:1000
 
+# Build the User Portal with the same pinned Node toolchain as the production frontend image.
+# This stage is separate from the Go development image: only its static output is exported below.
+FROM node:24-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5 AS user-portal-assets
+WORKDIR /packages/icons
+COPY web/packages/icons/package.json web/packages/icons/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY web/packages/icons/ ./
+RUN npm run build
+COPY web/packages/design-tokens/ /packages/design-tokens/
+COPY web/packages/ui/ /packages/ui/
+COPY web/packages/screen/ /packages/screen/
+COPY web/packages/auth-ui/ /packages/auth-ui/
+WORKDIR /portal
+COPY web/user-portal/package.json web/user-portal/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY web/user-portal/ ./
+RUN npm run typecheck && npx vite build --outDir /portal-dist --emptyOutDir
+
+# One-shot exporter: no network, no package installation, unprivileged and read-only at runtime.
+FROM node:24-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5 AS user-portal-build
+COPY --from=user-portal-assets /portal-dist/ /usr/local/share/openbastion/user-portal/
+RUN mkdir -p /out && chown 65532:65532 /out
+USER 65532:65532
+CMD ["sh", "-ec", "rm -rf /out/* /out/.[!.]* /out/..?* && cp -R /usr/local/share/openbastion/user-portal/. /out/"]
+
 FROM golang:1.27.4-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280
 RUN apk add --no-cache bash curl openssl
 ENV CGO_ENABLED=0 GOWORK=/src/go.work

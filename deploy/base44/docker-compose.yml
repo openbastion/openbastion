@@ -7,9 +7,11 @@
 #
 #   docker compose -f deploy/base44/docker-compose.yml up -d --build
 #
-# Entry point: the Admin UI on host port 3000 (it proxies /auth, /sessions, /vault, /policies to
-# the API Gateway, so the UI keeps ONE origin as in production). The public API itself is on
-# host port 8080. The idempotent `seed` service creates the first operator (no user exists on a
+# Entry points: the Admin UI on host port 3000 (Vite proxies its API calls to the Gateway), and
+# the User Portal at http://localhost:8080/portal/ served by the Gateway itself. The portal's
+# API calls and OIDC callback therefore share the Gateway origin. Rebuild its static assets after
+# frontend edits with `docker compose -f deploy/base44/docker-compose.yml up -d --build user-portal-build`.
+# The idempotent `seed` service creates the first operator (no user exists on a
 # new installation) — its credentials are OPERATOR_USERNAME/OPERATOR_PASSWORD below.
 #
 # The keys and database passwords below are LOCAL DEVELOPMENT VALUES generated for this sandbox.
@@ -516,6 +518,22 @@ services:
       retries: 24
       start_period: 120s
 
+  # Export the static User Portal built into a dedicated image target. The exporter itself has no
+  # network, package manager activity, writable root filesystem, or published port.
+  user-portal-build:
+    image: openbastion:base44-user-portal
+    build:
+      context: ../..
+      dockerfile: deploy/base44/Dockerfile
+      target: user-portal-build
+    restart: "no"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    network_mode: none
+    volumes:
+      - user_portal_dist:/out
+
   # The public API (docs/api/rest/openapi.yaml): plain HTTP for callers holding a bearer token, mutual TLS for the
   # services it calls (ADR-0010).
   api-gateway:
@@ -536,17 +554,20 @@ services:
       COMMAND_RECORDER_URL: https://command-recorder:8087
       VIDEO_RECORDER_GRPC_URL: https://video-recorder:8089
       AUDIT_URL: https://audit-service:8082
+      USER_PORTAL_DIR: /usr/local/share/openbastion/user-portal
       # The preview's public host may differ from the Host the Gateway receives (ADR-0071, increment
       # 0): only that suffix is added. Unset, only the Gateway's own origin opens a screen.
       SCREEN_ALLOWED_ORIGINS: ${BASE44_PUBLIC_HOST_SUFFIX:+*.${BASE44_PUBLIC_HOST_SUFFIX}}
     volumes:
       - ../..:/src
+      - user_portal_dist:/usr/local/share/openbastion/user-portal:ro
       - {type: volume, source: pki, target: /pki, read_only: true, volume: {subpath: api-gateway}}
     ports:
       - "8080:8080"
     depends_on:
       proto: {condition: service_completed_successfully}
       pki: {condition: service_completed_successfully}
+      user-portal-build: {condition: service_completed_successfully}
       authentication: {condition: service_healthy}
       authorization: {condition: service_healthy}
       password-vault: {condition: service_healthy}
@@ -651,6 +672,7 @@ volumes:
   screen-target-trust:
   node_modules:
   icons_node_modules:
+  user_portal_dist:
 
 networks:
   internal:

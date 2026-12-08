@@ -5981,7 +5981,7 @@ Validation de l'incrément 65 :
 - **Mesuré en local** (WSL, PostgreSQL `obpg`, Chromium de Playwright via `CHROME`, fausse cible RFB) : le test passe en 89,5 s, le sous-test du portail en 2,2 s. Contre-épreuve : un portail construit avec son `connect` en `omit` échoue (« La connexion à l'écran a été perdue »).
 - **Deux corrections du test avant qu'il passe** : `innerText` applique les transformations CSS du titre, et une valeur rendue par `eval` est du JSON (`\u00c9`) ; le test lit `textContent` et décode (`evalString`).
 - **Limite constatée** : quand l'écran prend fin, la liste du portail n'est pas relue ; la session reste « Active » jusqu'à « Actualiser » (consigné dans ADR-0075).
-- **Non vérifié en local** : le vrai TigerVNC (CI seulement) et la prévisualisation Base44, qui ne sert pas le portail.
+- ~~**Non vérifié en local** : le vrai TigerVNC (CI seulement) et la prévisualisation Base44, qui ne sert pas le portail.~~ **Clos pour Base44 par ADR-0185 (8 décembre 2026)** : la prévisualisation sert maintenant le portail via la Gateway ; la validation réelle est ajoutée à cet incrément. Le vrai TigerVNC reste vérifié en CI seulement.
 
 ## 2026-12-05 — ADR-0163 accepté ; incrément 2, l'activité d'un utilisateur dans l'Audit Service
 
