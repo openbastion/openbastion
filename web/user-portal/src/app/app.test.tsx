@@ -1,7 +1,8 @@
-import { describe, expect, it } from "vitest";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it } from "vitest";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Api } from "../shared/api";
-import { App } from "./App";
+import { App, BrowserApp } from "./App";
+import { changeLanguage } from "../shared/i18n/language";
 
 // The User Portal's foundations (ADR-0075, UP-01): a login through the public API alone, the token
 // in memory only, the shared shell with the portal's own destinations, and the theme as a local,
@@ -26,6 +27,12 @@ function fakeApi(routes: Record<string, Route | Route[]>) {
 
 const enc = (o: unknown) => btoa(JSON.stringify(o)).replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_");
 const token = `${enc({ alg: "HS256" })}.${enc({ sub: "u_alice", username: "alice", roles: ["dba", "oncall"], exp: 9999999999 })}.sig`;
+
+afterEach(() => {
+  cleanup();
+  changeLanguage("fr");
+  window.localStorage.clear();
+});
 
 function signIn(username = "alice", password = "pw-alice") {
   fireEvent.change(screen.getByLabelText("Identifiant"), { target: { value: username } });
@@ -120,6 +127,43 @@ describe("User Portal — UP-01", () => {
     signIn();
     await screen.findByRole("alert");
     expect(calls.filter((c) => c.path === "/auth/login")[1].auth).toBeUndefined();
+  });
+
+
+
+  it("translates the sign-in flow before authentication", () => {
+    const { api } = fakeApi({});
+    render(<App api={api} />);
+    expect(screen.getByRole("heading", { name: "Connexion au portail" })).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Langue"), { target: { value: "en" } });
+    expect(screen.getByRole("heading", { name: "Sign in to the portal" })).toBeTruthy();
+    expect(screen.getByLabelText("Username")).toBeTruthy();
+    expect(screen.getByLabelText("Language")).toBeTruthy();
+  });
+
+  it("changes every visible portal label without reloading the authenticated route", async () => {
+    const { api } = fakeApi({ "POST /auth/login": { body: { accessToken: token } }, "GET /me/accounts": { body: { accounts: [], truncated: false } } });
+    render(<App api={api} />);
+    signIn();
+    await screen.findByRole("heading", { name: "Mon espace" });
+    fireEvent.change(screen.getByLabelText("Langue"), { target: { value: "en" } });
+    expect(await screen.findByRole("heading", { name: "My workspace", level: 1 })).toBeTruthy();
+    expect(screen.getByRole("navigation", { name: "Sections" }).textContent).toContain("Resources");
+    expect(screen.getByLabelText("Language")).toBeTruthy();
+    expect(document.documentElement.lang).toBe("en");
+    expect(window.localStorage.getItem("openbastion.user-portal.language.v1")).toBe("en");
+  });
+
+  it("uses real browser URLs for portal navigation", async () => {
+    window.history.replaceState({}, "", "/portal/");
+    const { api } = fakeApi({ "POST /auth/login": { body: { accessToken: token } }, "GET /me/accounts": { body: { accounts: [], truncated: false } } });
+    render(<BrowserApp api={api} />);
+    signIn();
+    await screen.findByRole("heading", { name: "Mon espace" });
+    fireEvent.click(screen.getByText("Ressources"));
+    await screen.findByRole("heading", { name: "Mes ressources" });
+    expect(window.location.pathname).toBe("/portal/resources");
+    window.history.replaceState({}, "", "/portal/");
   });
 
   it("applies the theme chosen, keeps only that preference, and follows the system by default", async () => {

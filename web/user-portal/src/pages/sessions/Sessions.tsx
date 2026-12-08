@@ -3,6 +3,7 @@ import { ScreenView } from "@openbastion/screen";
 import { Alert, Badge, Button, Select, Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow, type BadgeTone } from "@openbastion/ui";
 import { ApiError, type Api } from "../../shared/api";
 import { text } from "../../shared/text";
+import { localeCode } from "../../shared/i18n/language";
 import { isScreenProtocol, loadPage, remainingMinutes, sessionStatuses, validScreenAttach, validSession, validTicket, type MySession, type SessionStatus, type SshTicket } from "./sessions";
 import { TicketPanel } from "./TicketPanel";
 
@@ -26,7 +27,7 @@ const statusTone: Record<SessionStatus, BadgeTone> = {
   pending_approval: "info", active: "success", expired: "neutral", terminated: "neutral", denied: "danger",
 };
 
-const when = new Intl.DateTimeFormat("fr-FR", { dateStyle: "short", timeStyle: "short" });
+const when = () => new Intl.DateTimeFormat(localeCode(), { dateStyle: "short", timeStyle: "short" });
 
 function actionProblem(err: unknown, kind: "connect" | "terminate"): Notice {
   const t = text.sessions.errors;
@@ -229,7 +230,7 @@ export function Sessions({ api, requester, accountNames, onSignOut }: {
                   {s.approvalRequired ? <> <Badge tone="neutral">{text.sessions.approvalRequired}</Badge></> : null}
                 </TableCell>
                 <TableCell>
-                  <time dateTime={s.expiresAt}>{when.format(new Date(s.expiresAt))}</time>
+                  <time dateTime={s.expiresAt}>{when().format(new Date(s.expiresAt))}</time>
                   {s.status === "active" ? <><br /><span className="ob-muted">{text.sessions.remaining(remainingMinutes(s.expiresAt, now))}</span></> : null}
                   {s.status === "pending_approval" ? <><br /><span className="ob-muted">{text.sessions.decisionBy}</span></> : null}
                 </TableCell>

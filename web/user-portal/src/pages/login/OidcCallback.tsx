@@ -3,6 +3,7 @@ import { AuthShell } from "@openbastion/auth-ui";
 import { noticeClass } from "@openbastion/ui";
 import { Api, ApiError } from "../../shared/api";
 import { text } from "../../shared/text";
+import { LanguageSwitcher } from "../../shared/i18n/LanguageSwitcher";
 
 const o = text.auth.oidc;
 
@@ -10,7 +11,7 @@ const o = text.auth.oidc;
 // rule 6): code and state are read, wiped from the address bar before anything else — they are
 // not left in the history — then sent to the Gateway once, for the portal. The service refuses
 // them if the attempt was the Admin UI's.
-export function OidcCallback({ api, onToken, location }: { api: Api; onToken: (t: string) => void; location: Location }) {
+export function OidcCallback({ api, onToken, location }: { api: Api; onToken: (t: string) => void; location: { search: string } }) {
   const [error, setError] = useState<string>();
   const sent = useRef(false);
   useEffect(() => {
@@ -31,7 +32,7 @@ export function OidcCallback({ api, onToken, location }: { api: Api; onToken: (t
       .catch((err) => setError(err instanceof ApiError && err.status === 429 ? text.authRefusal.tooMany : err instanceof ApiError && err.status === 403 ? o.noRole : o.failed));
   }, [api, onToken, location]);
   return (
-    <AuthShell portal="user-portal" panel={text.auth.panel} help={text.auth.help}>
+    <AuthShell portal="user-portal" panel={text.auth.panel} language={<LanguageSwitcher />} help={text.auth.help}>
       <div className="grid gap-4 rounded-xl border border-login-card-border bg-login-surface p-6 shadow-overlay">
         <h1 className="m-0 text-xl font-semibold text-login-text">{text.brand}</h1>
         {error ? (

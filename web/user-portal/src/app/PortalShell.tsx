@@ -3,6 +3,7 @@ import { AppNavigation, AppShell, AppSidebar, AppSidebarBrand, Button, Select, t
 import { Approval, AuditTrail, ChevronLeft, SessionApproval as Decide, ChevronRight, Dashboard, PrivilegedAccess, Session, Shield, User } from "@openbastion/icons";
 import { Who } from "../shared/api";
 import { text } from "../shared/text";
+import { LanguageSwitcher } from "../shared/i18n/LanguageSwitcher";
 
 export type Destination = "home" | "resources" | "requests" | "sessions" | "approvals" | "activity" | "profile";
 
@@ -57,6 +58,7 @@ export function PortalShell({ who, destination, onNavigate, theme, onTheme, onSi
           footer={(
             <div className="portal-sidebar-footer">
               <span className="portal-user">{who?.username}</span>
+              <LanguageSwitcher />
               <label className="portal-theme">
                 <span>{text.theme.label}</span>
                 <Select value={theme} onChange={(e) => onTheme(e.target.value as AppThemePreference)}>

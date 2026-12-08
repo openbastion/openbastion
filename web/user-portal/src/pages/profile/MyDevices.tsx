@@ -2,6 +2,7 @@ import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { Alert, Badge, Button, Form, Input, Label, Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@openbastion/ui";
 import { ApiError, type Api } from "../../shared/api";
 import { text } from "../../shared/text";
+import { localeCode } from "../../shared/i18n/language";
 import { type Device, loadDevices, maxDeviceName, renameDevice } from "./devices";
 
 // The holder's security keys and their names (ADR-0175): the one gesture the portal offers on a
@@ -9,7 +10,7 @@ import { type Device, loadDevices, maxDeviceName, renameDevice } from "./devices
 
 type View = { phase: "loading" } | { phase: "ready"; devices: Device[] } | { phase: "expired" } | { phase: "unavailable" };
 
-const when = new Intl.DateTimeFormat("fr-FR", { dateStyle: "short", timeStyle: "short" });
+const when = () => new Intl.DateTimeFormat(localeCode(), { dateStyle: "short", timeStyle: "short" });
 
 export function MyDevices({ api, onSignOut }: { api: Api; onSignOut: () => void }) {
   const [view, setView] = useState<View>({ phase: "loading" });
@@ -94,8 +95,8 @@ export function MyDevices({ api, onSignOut }: { api: Api; onSignOut: () => void 
                   </span>
                 )}
               </TableCell>
-              <TableCell><time dateTime={d.createdAt}>{when.format(new Date(d.createdAt))}</time></TableCell>
-              <TableCell>{d.lastUsedAt ? <time dateTime={d.lastUsedAt}>{when.format(new Date(d.lastUsedAt))}</time> : text.profile.neverUsed}</TableCell>
+              <TableCell><time dateTime={d.createdAt}>{when().format(new Date(d.createdAt))}</time></TableCell>
+              <TableCell>{d.lastUsedAt ? <time dateTime={d.lastUsedAt}>{when().format(new Date(d.lastUsedAt))}</time> : text.profile.neverUsed}</TableCell>
               <TableCell>
                 {editing === d.id ? null : (
                   <Button type="button" variant="secondary" disabled={busy || editing !== null} onClick={() => edit(d)} aria-label={t.renameAria(d.name || text.profile.keyN(i + 1))}>{t.rename}</Button>

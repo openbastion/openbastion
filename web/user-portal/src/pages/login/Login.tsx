@@ -1,6 +1,7 @@
 import { AuthFlow, AuthShell, CeremonyError, Credentials, readChallenge, WebAuthnError } from "@openbastion/auth-ui";
 import { Api, ApiError } from "../../shared/api";
 import { text } from "../../shared/text";
+import { LanguageSwitcher } from "../../shared/i18n/LanguageSwitcher";
 import { useEffect, useState } from "react";
 import { Button, noticeClass } from "@openbastion/ui";
 import { useDirectories } from "./directories";
@@ -111,7 +112,7 @@ export function Login({
     ) : undefined;
 
   return (
-    <AuthShell portal="user-portal" panel={text.auth.panel} help={text.auth.help}>
+    <AuthShell portal="user-portal" panel={text.auth.panel} language={<LanguageSwitcher />} help={text.auth.help}>
       <AuthFlow
         portal="user-portal"
         text={text.auth}

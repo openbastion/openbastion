@@ -1,3 +1,5 @@
+import { localeCode } from "../../shared/i18n/language";
+
 import { ApiError, type Api } from "../../shared/api";
 
 // The caller's catalogue (ADR-0161, GET /me/accounts): the active accounts on which the
@@ -56,7 +58,7 @@ export async function loadCatalogue(api: Api, signal: AbortSignal): Promise<Cata
 // matches: the search runs on what the API exposed, nothing else — the name, the identifier and
 // the protocol — without case, and a blank query keeps every row.
 export function matches(a: UsableAccount, query: string): boolean {
-  const q = query.trim().toLocaleLowerCase("fr");
+  const q = query.trim().toLocaleLowerCase(localeCode());
   if (!q) return true;
-  return [a.name, a.id, a.protocol].some((f) => f.toLocaleLowerCase("fr").includes(q));
+  return [a.name, a.id, a.protocol].some((f) => f.toLocaleLowerCase(localeCode()).includes(q));
 }

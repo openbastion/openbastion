@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, Badge, Button } from "@openbastion/ui";
 import { ApiError, type Api } from "../../shared/api";
 import { text } from "../../shared/text";
+import { localeCode } from "../../shared/i18n/language";
 import { validSession, type MySession } from "../sessions/sessions";
 import { loadApprovals } from "./approvals";
 
@@ -15,7 +16,7 @@ type Decision = "approve" | "reject";
 type Notice = { tone: "success" | "info" | "warning" | "danger"; message: string };
 type List = { phase: "loading" } | { phase: "ready"; requests: MySession[]; truncated: boolean } | { phase: "expired" } | { phase: "unavailable" };
 
-const when = new Intl.DateTimeFormat("fr-FR", { dateStyle: "short", timeStyle: "short" });
+const when = () => new Intl.DateTimeFormat(localeCode(), { dateStyle: "short", timeStyle: "short" });
 
 function decisionProblem(err: unknown): Notice {
   const t = text.approvals.errors;
@@ -110,7 +111,7 @@ export function Approvals({ api, me, onSignOut }: { api: Api; me: string; onSign
                 <dt>{text.resources.protocol}</dt><dd>{s.protocol}</dd>
                 <dt>{text.sessions.justification}</dt><dd>{s.justification || "—"}</dd>
                 {s.ticket ? <><dt>{text.requests.reference}</dt><dd><code>{s.ticket}</code></dd></> : null}
-                <dt>{text.approvals.deadline}</dt><dd><time dateTime={s.expiresAt}>{when.format(new Date(s.expiresAt))}</time></dd>
+                <dt>{text.approvals.deadline}</dt><dd><time dateTime={s.expiresAt}>{when().format(new Date(s.expiresAt))}</time></dd>
                 <dt>{text.sessions.sessionId}</dt><dd><code>{s.id}</code></dd>
               </dl>
               {confirming?.id === s.id ? (
