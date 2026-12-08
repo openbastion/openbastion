@@ -493,14 +493,11 @@ Dans l'ordre des numéros, c'est-à-dire l'ordre où les décisions ont été pr
 | [ADR-0137](0137-navigation-adressable-de-l-admin-ui-avec-react-router.md) | La navigation de l'Admin UI devient adressable, avec `react-router`, une déclaration unique et des refus explicites | Accepté, mise en œuvre en cours | Interfaces et notifications |
 | [ADR-0138](0138-hierarchie-des-approbateurs-administree-dans-openbastion.md) | La hiérarchie des approbateurs est administrée dans OpenBastion | Accepté | Gouvernance et workflows |
 | [ADR-0139](0139-le-proxy-postgresql-termine-deux-canaux-tls-et-n-expose-aucun-secret.md) | Le proxy PostgreSQL termine deux canaux TLS et n’expose aucun secret cible | Accepté | Proxy base de données |
-
 | [ADR-0140](0140-contrats-de-session-et-denregistrement-des-operations-postgresql.md) | Les contrats PostgreSQL séparent l’établissement de session et l’acquittement des opérations | Proposé | Proxy base de données |
 | [ADR-0141](0141-le-client-rdp-annonce-dstblt-apres-decoder-son-profil-complet.md) | Le client RDP annonce DstBlt seulement après décodage de son profil complet | Accepté | Proxy écran RDP et VNC |
 | [ADR-0142](0142-cache-bitmap-rdp-v2-v3-et-ordres-memblt.md) | Le cache bitmap RDP v2/v3 n'est annoncé qu'avec MemBlt et Mem3Blt bornés | Accepté | Proxy écran RDP et VNC |
 | [ADR-0143](0143-cache-de-pinceaux-rdp-et-brosses-motif-bornees.md) | Le cache de pinceaux RDP reste borné par session et n'est annoncé qu'avec ses consommateurs | Accepté | Proxy écran RDP et VNC |
-
 | [ADR-0144](0144-activation-du-profil-patblt-et-opaquerect-rdp.md) | PatBlt et OpaqueRect partagent l’index de négociation 1, annoncé uniquement en 32 bpp | Accepté | Proxy écran RDP et VNC |
-
 | [ADR-0145](0145-negociation-de-multiopaquerect-rdp.md) | MultiOpaqueRect est négocié indépendamment, uniquement en 32 bpp | Proposé | Proxy écran RDP et VNC |
 | [ADR-0146](0146-ordres-polygone-ellipse-avec-brosse-cachee-rdp.md) | PolygonCB et EllipseCB consomment une brosse couleur mise en cache, avec deux négociations indépendantes | Proposé | Proxy écran RDP et VNC |
 | [ADR-0147](0147-brosses-monochromes-pour-polygoncb-et-ellipsecb-rdp.md) | PolygonCB et EllipseCB développent les brosses monochromes avec ForeColor et BackColor | Proposé | Proxy écran RDP et VNC |
@@ -510,7 +507,6 @@ Dans l'ordre des numéros, c'est-à-dire l'ordre où les décisions ont été pr
 | [ADR-0151](0151-souris-relative-mouserel-rdp.md) | La souris relative RDP utilise MOUSEREL sans conversion absolue | Accepté | Proxy écran RDP et VNC |
 | [ADR-0152](0152-clipping-des-ordres-graphiques-rdp.md) | Le clipping des ordres graphiques RDP est partagé et borné | Accepté | Proxy écran RDP et VNC |
 | [ADR-0153](0153-clipping-patblt-opaquerect-rdp.md) | PatBlt et OpaqueRect respectent les bornes de clipping RDP | Accepté | Proxy écran RDP et VNC |
-
 | [ADR-0154](0154-clipping-multiopaquerect-rdp.md) | MultiOpaqueRect respecte les bornes de clipping RDP | Accepté | Proxy écran RDP et VNC |
 | [ADR-0155](0155-clipping-multipatblt-rdp.md) | MultiPatBlt respecte les bornes de clipping RDP | Accepté | Proxy écran RDP et VNC |
 | [ADR-0156](0156-clipping-multiscrblt-rdp.md) | MultiScrBlt respecte les bornes de clipping RDP | Accepté | Proxy écran RDP et VNC |
