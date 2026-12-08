@@ -1648,7 +1648,9 @@ button:disabled:active {
   :focus-visible,
   .skip-link:focus-visible,
   .screen-canvas:focus-visible {
-    outline-color: Highlight;
+    /* Set the complete outline: forced-colors must not inherit a reset/none style. */
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
   }
 
   input:focus-visible,
@@ -3673,3 +3675,12 @@ button.ob-stat-card {
 .route-error { max-width: 32rem; margin: 3rem auto; padding: 1.5rem; text-align: center; color: var(--ob-color-text-primary); background: var(--ob-color-bg-surface); border: 1px solid var(--ob-color-status-danger); border-radius: 0.75rem; }
 .route-error p { color: var(--ob-color-text-secondary); }
 .simulated-drawer.ob-sheet-content[data-side="right"] { top: 0; right: 0; bottom: 0; left: auto; width: min(28rem, calc(100vw - 1.5rem)); max-height: none; height: 100%; transform: none; border-radius: 0; }
+
+
+/* Keep this after the shell declarations: reduced-motion must win the cascade. */
+@media (prefers-reduced-motion: reduce) {
+  .app-workspace,
+  .app-sidebar {
+    transition: none;
+  }
+}

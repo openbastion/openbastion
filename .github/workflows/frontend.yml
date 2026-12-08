@@ -1,4 +1,4 @@
-# Admin UI and shared icon package validation (ADR-0077).
+# Admin UI, User Portal and shared frontend package validation (ADR-0077).
 name: Frontend checks
 on:
   workflow_call:
@@ -8,7 +8,7 @@ env:
   NODE_VERSION: "24.21.0"
 jobs:
   ui:
-    name: Admin UI — Vitest and build
+    name: Admin UI + User Portal — Vitest and build
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
