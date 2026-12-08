@@ -106,9 +106,20 @@ func (s *PostgresStore) CreateTrustedDevice(ctx context.Context, d domain.Truste
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	// Serialize the per-account cap across service replicas.
+	// Serialize the per-account cap across service replicas. A monotonic microsecond tie-break
+	// preserves insertion order when callers share a fixed clock (e.g. deterministic tests).
 	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`, d.UserID); err != nil {
 		return err
+	}
+	var latest sql.NullTime
+	if err := tx.QueryRowContext(ctx, `SELECT MAX(created_at) FROM trusted_devices WHERE user_id = $1`, d.UserID).Scan(&latest); err != nil {
+		return err
+	}
+	if latest.Valid && !d.CreatedAt.After(latest.Time) {
+		d.CreatedAt = latest.Time.Add(time.Microsecond)
+	}
+	if !d.ExpiresAt.After(d.CreatedAt) {
+		return errors.New("trusted device expiry must follow its creation time")
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO trusted_devices (id, user_id, token_hash, name, created_at, expires_at, last_used_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7)`, d.ID, d.UserID, d.TokenHash, d.Name, d.CreatedAt.UTC(), d.ExpiresAt.UTC(), d.LastUsedAt); err != nil {
