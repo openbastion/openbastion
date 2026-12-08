@@ -39,6 +39,7 @@ export function PortalShell({ who, destination, onNavigate, theme, onTheme, onSi
       skipLink={<a className="skip-link" href="#main-content">{text.skip}</a>}
       sidebar={(
         <AppSidebar
+          id="portal-navigation"
           label={text.nav.label}
           collapsed={collapsed}
           brand={(
