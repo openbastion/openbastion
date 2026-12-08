@@ -44,9 +44,9 @@ export function validCatalogue(v: unknown): { accounts: UsableAccount[]; truncat
   return { accounts, truncated: c.truncated };
 }
 
-export async function loadCatalogue(api: Api, signal: AbortSignal): Promise<Catalogue> {
+export async function loadCatalogue(api: Api, token: string, signal: AbortSignal): Promise<Catalogue> {
   try {
-    const valid = validCatalogue(await api.request<unknown>("GET", "/me/accounts", undefined, signal));
+    const valid = validCatalogue(await api.requestWithToken<unknown>(token, "GET", "/me/accounts", undefined, signal));
     return valid ? { status: "ready", ...valid } : { status: "unavailable" };
   } catch (err) {
     if (err instanceof ApiError && err.status === 401) return { status: "expired" };

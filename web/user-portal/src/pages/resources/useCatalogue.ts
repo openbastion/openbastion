@@ -18,7 +18,7 @@ export function useCatalogue(api: Api, token: string | null): { catalogue: Catal
     const ctl = new AbortController();
     inFlight.current = ctl;
     setHeld({ token, catalogue: loading });
-    void loadCatalogue(api, ctl.signal).then((catalogue) => {
+    void loadCatalogue(api, token, ctl.signal).then((catalogue) => {
       if (!ctl.signal.aborted) setHeld({ token, catalogue });
     });
   }, [api, token]);
