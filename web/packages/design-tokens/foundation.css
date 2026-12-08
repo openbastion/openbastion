@@ -403,8 +403,6 @@
   --ob-palette-red-800: #FFAAA3;
 
   --ob-palette-chrome-background: #17222D;
-  /* Keep the secondary-text role explicit in dark mode for rendered application text. */
-  --ob-color-text-secondary: #B4C0CB;
   --ob-palette-chrome-background-raised: #1D2B38;
   --ob-palette-chrome-text: #F3F6F9;
   --ob-palette-chrome-muted: #B4C0CB;
