@@ -189,7 +189,7 @@ func TestUserPortal_BilingualAndAddressableRoutesInARealBrowser(t *testing.T) {
 	page.waitTrue("the browser exposes reduced-motion and forced-colors preferences",
 		`matchMedia("(prefers-reduced-motion: reduce)").matches && matchMedia("(forced-colors: active)").matches`, 5*time.Second)
 	page.waitTrue("the shell suppresses motion when requested",
-		`["0s", "0.01ms"].includes(getComputedStyle(document.querySelector(".app-workspace")).transitionDuration)`, 5*time.Second)
+		`(() => { const style = getComputedStyle(document.querySelector(".app-workspace")); if (style.transitionProperty === "none") return true; return style.transitionDuration.split(",").every((raw) => { const value = raw.trim(); const amount = Number.parseFloat(value); return Number.isFinite(amount) && (value.endsWith("ms") ? amount <= 0.01 : value.endsWith("s") ? amount <= 0.00001 : amount === 0); }); })()`, 5*time.Second)
 	page.eval(`document.activeElement && document.activeElement.blur(); true`)
 	page.press(cdpKey{"Tab", "Tab", 9})
 	page.waitTrue("forced-colors keeps the keyboard focus indicator visible",
