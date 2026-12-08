@@ -1,6 +1,8 @@
 # ADR-0075 — Architecture du User Portal et socle frontend partagé
 
-**Statut** `Accepté` · 4 décembre 2026 · proposé le 6 novembre 2026, accepté par le propriétaire du projet le 4 décembre 2026 (« Accepté ADR-0075 et créer web/user-portal/ »).
+**Statut** `Remplacé par ADR-0185` · 4 décembre 2026 · proposé le 6 novembre 2026, accepté par le propriétaire du projet le 4 décembre 2026 (« Accepté ADR-0075 et créer web/user-portal/ »).
+
+**Note de remplacement (8 décembre 2026)** — La décision du § 7 sur l'absence du User Portal dans la prévisualisation Base44 est remplacée par [ADR-0185](0185-le-user-portal-est-servable-par-la-gateway-dans-la-previsualisation-base44.md). Le reste de l'ADR-0075 demeure applicable.
 
 **Note à l'acceptation (4 décembre 2026)** — Le texte ci-dessous est celui du 6 novembre. Ce qui a changé depuis :
 

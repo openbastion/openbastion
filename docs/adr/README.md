@@ -25,7 +25,7 @@ Les ADR sont regroupés par domaine. Dans chaque domaine, ils sont rangés dans 
 | 11 | [Chaîne d'audit](#11-chaîne-daudit) | 11 |
 | 12 | [Lectures auditées](#12-lectures-auditées) | 5 |
 | 13 | [Enregistrement et relecture](#13-enregistrement-et-relecture) | 5 |
-| 14 | [Interfaces et notifications](#14-interfaces-et-notifications) | 17 |
+| 14 | [Interfaces et notifications](#14-interfaces-et-notifications) | 18 |
 | 15 | [Déploiement, CI et chaîne d'approvisionnement](#15-déploiement-ci-et-chaîne-dapprovisionnement) | 12 |
 | 16 | [Agents distribués](#16-agents-distribués) | 9 |
 | 17 | [Posture de sécurité](#17-posture-de-sécurité) | 3 |
@@ -272,6 +272,7 @@ Admin UI, portail utilisateur, système de conception, notifications vers les me
 | 15 | [ADR-0169](0169-le-user-portal-recoit-sa-propre-url-de-retour-oidc-enregistree-dans-la-tentative.md) | Le User Portal reçoit sa propre URL de retour OIDC, enregistrée dans la tentative de connexion | Accepté |
 | 16 | [ADR-0098](0098-le-client-desktop-est-natif-go-et-construit-avec-fyne.md) | Le client Desktop OpenBastion est une application native Go construite avec Fyne | Proposé |
 | 17 | [ADR-0074](0074-slack-et-teams-recoivent-les-notifications-dans-leur-format-sans-nouveau-service.md) | Slack et Teams reçoivent les notifications dans leur format, sans nouveau service | Accepté |
+| 18 | [ADR-0185](0185-le-user-portal-est-servable-par-la-gateway-dans-la-previsualisation-base44.md) | Le User Portal est servi par la Gateway dans la prévisualisation Base44 | Accepté |
 ### 15. Déploiement, CI et chaîne d'approvisionnement
 
 Installer, vérifier à chaque commit, épingler, analyser et mettre à jour les dépendances.
@@ -427,7 +428,7 @@ Dans l'ordre des numéros, c'est-à-dire l'ordre où les décisions ont été pr
 | [ADR-0072](0072-la-cli-cobra-et-une-version-homogene-pour-chaque-binaire.md) | Les exécutables OpenBastion adoptent Cobra et exposent une version de build homogène | Accepté | Fondations du code |
 | [ADR-0073](0073-l-admin-ui-adopte-un-systeme-de-conception-et-une-experience-operateur-progressive.md) | L'Admin UI adopte un système de conception cohérent et une expérience opérateur progressive | Accepté, mise en œuvre en cours | Interfaces et notifications |
 | [ADR-0074](0074-slack-et-teams-recoivent-les-notifications-dans-leur-format-sans-nouveau-service.md) | Slack et Teams reçoivent les notifications dans leur format, sans nouveau service | Accepté | Interfaces et notifications |
-| [ADR-0075](0075-architecture-du-user-portal-et-socle-frontend-partage.md) | Architecture du User Portal et socle frontend partagé | Accepté | Interfaces et notifications |
+| [ADR-0075](0075-architecture-du-user-portal-et-socle-frontend-partage.md) | Architecture du User Portal et socle frontend partagé | Remplacé par ADR-0185 | Interfaces et notifications |
 | [ADR-0076](0076-plusieurs-fournisseurs-d-identite-chaque-compte-lie-au-sien.md) | Plusieurs fournisseurs d'identité à la fois, chaque compte lié au sien | Accepté | Identité et authentification |
 | [ADR-0077](0077-modulariser-les-workflows-github-actions-derriere-une-porte-de-validation-stable.md) | Modulariser les workflows GitHub Actions derrière une porte de validation stable | Accepté | Déploiement, CI et chaîne d'approvisionnement |
 | [ADR-0078](0078-chaque-fournisseur-oidc-garde-son-emetteur-un-changement-se-declare.md) | Chaque fournisseur OIDC garde son émetteur ; un changement se déclare | Accepté | Identité et authentification |
@@ -541,3 +542,4 @@ Dans l'ordre des numéros, c'est-à-dire l'ordre où les décisions ont été pr
 | [ADR-0182](0182-les-agents-travaillent-chacun-dans-un-worktree-et-une-microvm-sbx.md) | Les agents travaillent chacun dans un worktree et une microVM sbx, sous un hook de périmètre qui refuse en cas de doute | Accepté | Déploiement, CI et chaîne d'approvisionnement |
 | [ADR-0183](0183-le-user-portal-utilise-react-router-pour-une-navigation-adressable.md) | Le User Portal utilise `react-router` pour une navigation adressable et protégée | Accepté | Interfaces et notifications |
 | [ADR-0184](0184-le-user-portal-prend-en-charge-le-francais-et-l-anglais.md) | Le User Portal prend en charge le français et l’anglais, avec une préférence locale | Accepté | Interfaces et notifications |
+| [ADR-0185](0185-le-user-portal-est-servable-par-la-gateway-dans-la-previsualisation-base44.md) | Le User Portal est servi par la Gateway dans la prévisualisation Base44 | Accepté | Interfaces et notifications |

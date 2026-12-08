@@ -27,7 +27,14 @@ export class Api {
 
   // signal: a read the page no longer needs is cancelled, not left to land (ADR-0075 § 8).
   request<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
-    return this.send<T>(method, path, body, signal, "omit");
+    return this.send<T>(method, path, body, signal, "omit", this.token);
+  }
+
+  // A read belongs to the identity that started it, even if sign-out or another sign-in changes
+  // the client's current token before React runs the effect. Never let a delayed read inherit a
+  // different identity's credentials.
+  requestWithToken<T>(token: string, method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+    return this.send<T>(method, path, body, signal, "omit", token);
   }
 
   // POST /sessions/{id}/connect for a screen (ADR-0162): its answer sets the HttpOnly cookie that
@@ -35,12 +42,12 @@ export class Api {
   // Set-Cookie on a call made with credentials "omit": this one, and only this one, lets it land.
   // The page never reads that cookie; it is the browser that gives it back to the WebSocket.
   connectScreen<T>(sessionId: string): Promise<T> {
-    return this.send<T>("POST", `/sessions/${encodeURIComponent(sessionId)}/connect`, undefined, undefined, "same-origin");
+    return this.send<T>("POST", `/sessions/${encodeURIComponent(sessionId)}/connect`, undefined, undefined, "same-origin", this.token);
   }
 
-  private async send<T>(method: string, path: string, body: unknown, signal: AbortSignal | undefined, credentials: RequestCredentials): Promise<T> {
+  private async send<T>(method: string, path: string, body: unknown, signal: AbortSignal | undefined, credentials: RequestCredentials, token: string | null): Promise<T> {
     const headers: Record<string, string> = {};
-    if (this.token) headers["Authorization"] = `Bearer ${this.token}`;
+    if (token) headers["Authorization"] = `Bearer ${token}`;
     if (body !== undefined) headers["Content-Type"] = "application/json";
     const resp = await this.fetchFn(path, {
       method,
