@@ -1648,7 +1648,9 @@ button:disabled:active {
   :focus-visible,
   .skip-link:focus-visible,
   .screen-canvas:focus-visible {
-    outline-color: Highlight;
+    /* Set the complete outline: forced-colors must not inherit a reset/none style. */
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
   }
 
   input:focus-visible,
