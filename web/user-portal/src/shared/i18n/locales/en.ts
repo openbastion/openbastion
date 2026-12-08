@@ -90,6 +90,11 @@ export const en: Record<string, string> = {
   "Un des dix codes que vous avez générés depuis votre profil. Chacun ne sert qu'une fois.": "One of the ten codes generated from your profile. Each code can only be used once.",
   "Revenir à mon second facteur": "Back to my second factor",
   "Nom de cet appareil (facultatif)": "Device name (optional)",
+  "Approbation": "Approval",
+  "Approuvez cette connexion depuis une autre session déjà ouverte sur votre compte. Recopiez le nombre affiché dans cette fenêtre.": "Approve this sign-in from another session already open on your account. Enter the number shown in this window.",
+  "Demander une approbation": "Request approval",
+  "En attente de votre approbation…": "Waiting for approval…",
+  "La demande d'approbation a expiré. Recommencez la connexion.": "The approval request expired. Sign in again.",
   "Navigateur de confiance": "Trusted browser",
   "Par exemple « Ordinateur du bureau ». 64 caractères au plus.": "For example, “Office computer”. 64 characters at most.",
   "Vous n'avez plus accès à votre second facteur ?": "No longer have access to your second factor?",
@@ -153,7 +158,6 @@ export const en: Record<string, string> = {
   "Comptes utilisables, triés par identifiant": "Available accounts, sorted by identifier",
   "Nom": "Name",
   "Protocole": "Protocol",
-  "Approbation": "Approval",
   "Requise": "Required",
   "Non requise": "Not required",
   "Mes sessions": "My sessions",
@@ -347,6 +351,14 @@ export const en: Record<string, string> = {
 
 
 Object.assign(en, {
+  "Une connexion attend votre approbation": "A sign-in is waiting for your approval",
+  "Nombre affiché sur l'autre appareil": "Number shown on the other device",
+  "Deux chiffres": "Two digits",
+  "Approuver": "Approve",
+  "Refuser": "Deny",
+  "La décision n'a pas pu être enregistrée. Actualisez et réessayez.": "The decision could not be recorded. Refresh and try again.",
+  "Connexion approuvée.": "Sign-in approved.",
+  "Connexion refusée.": "Sign-in denied.",
   "Ce qui est gardé : avant que le fichier parte, son nom, sa taille et son empreinte (SHA-256) sont enregistrés avec la session (SFTP et scp). Pour rsync, le dossier, les options, puis le résultat, sans le détail des fichiers. Le contenu n'est jamais gardé. Un auditeur peut relire ces transferts ; ils ne figurent pas dans « Mon activité ».": "What is retained: before a file is sent, its name, size and SHA-256 digest are recorded with the session (SFTP and scp). For rsync, the folder, options and result are recorded, not individual files. File contents are never retained. An auditor can review these transfers; they do not appear in “My activity”.",
   "Ce qui est gardé : avant que le fichier parte, son nom, sa taille et son empreinte (SHA-256) sont enregistrés avec la session (SFTP et scp). Pour rsync, le dossier, les options, puis le résultat, sans le détail des fichiers. Le contenu n'est jamais gardé. Un auditeur peut relire ces transferts ; ils ne figurent pas dans « Mon activité ». ": "What is retained: before a file is sent, its name, size and SHA-256 digest are recorded with the session (SFTP and scp). For rsync, the folder, options and result are recorded, not individual files. File contents are never retained. An auditor can review these transfers; they do not appear in “My activity”.",
   "<chemin>": "<path>", "<dossier>": "<folder>", "<fichier>": "<file>",
@@ -358,6 +370,7 @@ Object.assign(en, {
 });
 
 export const dynamic: Partial<Record<string, (args: unknown[], french: unknown) => unknown>> = {
+  "auth.loginApproval.description": ([application, sourceAddress]) => "Sign-in from " + String(application) + ", source address " + String(sourceAddress) + ". Make sure you initiated this request.",
   "auth.oidc.withProvider": ([provider]) => `Sign in with ${String(provider)}`,
   "auth.enroll.progress": ([step, total]) => `Step ${step} of ${total}`,
   "auth.secondFactor.trustDevice": ([days]) => `Trust this browser for ${days} days`,

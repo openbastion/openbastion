@@ -210,6 +210,8 @@ func (g *GatewayServer) Routes() *http.ServeMux {
 	mux.HandleFunc("/auth/ldap", g.handleLDAPInfo)
 	// The second factor (ADR-0062): each step is public and in the login budget.
 	mux.HandleFunc("/auth/mfa/verify", g.handleMFA("/auth/v1/mfa/verify", "challenge", "code", "trustDevice", "deviceName"))
+	mux.HandleFunc("/auth/mfa/push/start", g.handleLoginApprovalStart)                                            // ADR-0179
+	mux.HandleFunc("/auth/mfa/push/poll", g.handleLoginApprovalPoll)                                              // ADR-0179
 	mux.HandleFunc("/auth/mfa/recovery/verify", g.handleMFA("/auth/v1/mfa/recovery/verify", "challenge", "code")) // ADR-0177
 	mux.HandleFunc("/auth/mfa/enroll", g.handleMFA("/auth/v1/mfa/enroll", "challenge", "enrollmentCode", "factor", "kind"))
 	mux.HandleFunc("/auth/mfa/enroll/confirm", g.handleMFA("/auth/v1/mfa/enroll/confirm", "challenge", "code"))
@@ -223,15 +225,17 @@ func (g *GatewayServer) Routes() *http.ServeMux {
 	mux.HandleFunc("/auth/passkey", g.handlePasskeyInfo) // whether the login page offers it, public, from a short cache
 	mux.HandleFunc("/auth/passkey/start", g.handleMFA("/auth/v1/passkey/start"))
 	mux.HandleFunc("/auth/passkey/verify", g.handleMFA("/auth/v1/passkey/verify", "challenge", "{credential}"))
-	mux.HandleFunc("/auth/me/capabilities", g.requireAuth(g.handleCapabilities))            // ADR-0131
-	mux.HandleFunc("/auth/me/devices", g.requireAuth(g.handleMeDevices))                    // ADR-0175
-	mux.HandleFunc("/auth/me/devices/", g.requireAuth(g.handleMeDevice))                    // ADR-0175
-	mux.HandleFunc("/auth/me/recovery-codes/start", g.requireAuth(g.handleMeRecoveryStart)) // ADR-0177
-	mux.HandleFunc("/auth/me/recovery-codes", g.requireAuth(g.handleMeRecoveryCodes))       // ADR-0177
-	mux.HandleFunc("/me/accounts", g.requireAuth(g.handleMeAccounts))                       // ADR-0161
-	mux.HandleFunc("/me/sessions", g.requireAuth(g.handleMeSessions))                       // ADR-0161
-	mux.HandleFunc("/me/activity", g.requireAuth(g.handleMeActivity))                       // ADR-0163
-	mux.HandleFunc("/me/profile", g.requireAuth(g.handleMeProfile))                         // ADR-0163
+	mux.HandleFunc("/auth/me/capabilities", g.requireAuth(g.handleCapabilities))                // ADR-0131
+	mux.HandleFunc("/auth/me/login-approvals", g.requireAuth(g.handleMeLoginApprovals))         // ADR-0179
+	mux.HandleFunc("/auth/me/login-approvals/", g.requireAuth(g.handleMeLoginApprovalDecision)) // ADR-0179
+	mux.HandleFunc("/auth/me/devices", g.requireAuth(g.handleMeDevices))                        // ADR-0175
+	mux.HandleFunc("/auth/me/devices/", g.requireAuth(g.handleMeDevice))                        // ADR-0175
+	mux.HandleFunc("/auth/me/recovery-codes/start", g.requireAuth(g.handleMeRecoveryStart))     // ADR-0177
+	mux.HandleFunc("/auth/me/recovery-codes", g.requireAuth(g.handleMeRecoveryCodes))           // ADR-0177
+	mux.HandleFunc("/me/accounts", g.requireAuth(g.handleMeAccounts))                           // ADR-0161
+	mux.HandleFunc("/me/sessions", g.requireAuth(g.handleMeSessions))                           // ADR-0161
+	mux.HandleFunc("/me/activity", g.requireAuth(g.handleMeActivity))                           // ADR-0163
+	mux.HandleFunc("/me/profile", g.requireAuth(g.handleMeProfile))                             // ADR-0163
 	mux.HandleFunc("/sessions", g.requireAuth(g.handleSessionsCollection))
 	mux.HandleFunc("/approval-hierarchy", g.requireAuth(g.handleApprovalHierarchyCollection))
 	mux.HandleFunc("/approval-hierarchy/", g.requireAuth(g.handleApprovalHierarchyItem))

@@ -2,6 +2,8 @@ import { useMemo, useState } from "react";
 import { BrowserRouter, MemoryRouter, Navigate, Route, Routes, useLocation, useNavigate } from "react-router";
 import { useAppTheme, type AppThemePreference } from "@openbastion/ui";
 import { Api, who as whoOf } from "../shared/api";
+import { text } from "../shared/text";
+import { LoginApprovalInbox } from "@openbastion/auth-ui";
 import { useLanguage } from "../shared/i18n/language";
 import { Login } from "../pages/login/Login";
 import { OidcCallback } from "../pages/login/OidcCallback";
@@ -27,7 +29,8 @@ const pageRoutes: ReadonlyArray<{ path: string; destination: Destination }> = [
   { path: "/profile", destination: "profile" },
 ];
 
-function PortalPage({ destination, who, theme, onTheme, onSignOut, onNavigate, children }: {
+function PortalPage({ api, destination, who, theme, onTheme, onSignOut, onNavigate, children }: {
+  api: Api;
   destination: Destination;
   who: ReturnType<typeof whoOf>;
   theme: AppThemePreference;
@@ -36,7 +39,7 @@ function PortalPage({ destination, who, theme, onTheme, onSignOut, onNavigate, c
   onNavigate: (destination: Destination) => void;
   children: React.ReactNode;
 }) {
-  return <PortalShell who={who} destination={destination} onNavigate={onNavigate} theme={theme} onTheme={onTheme} onSignOut={onSignOut}>{children}</PortalShell>;
+  return <PortalShell who={who} destination={destination} onNavigate={onNavigate} theme={theme} onTheme={onTheme} onSignOut={onSignOut}><LoginApprovalInbox api={api} text={text.auth.loginApproval} />{children}</PortalShell>;
 }
 
 export function AppRouter({ api, navigate: externalNavigate }: { api: Api; navigate?: (url: string) => void }) {
@@ -75,7 +78,7 @@ export function AppRouter({ api, navigate: externalNavigate }: { api: Api; navig
   }
 
   const frame = (destination: Destination, children: React.ReactNode) => (
-    <PortalPage destination={destination} who={who} theme={theme} onTheme={chooseTheme} onSignOut={signOut} onNavigate={onNavigate}>{children}</PortalPage>
+    <PortalPage api={api} destination={destination} who={who} theme={theme} onTheme={chooseTheme} onSignOut={signOut} onNavigate={onNavigate}>{children}</PortalPage>
   );
 
   const pageElements: Record<Destination, React.ReactNode> = {

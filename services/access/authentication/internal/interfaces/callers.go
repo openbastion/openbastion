@@ -36,7 +36,11 @@ func CallerRules() []mtls.Rule {
 		// The second factor (ADR-0062): the user's steps through the Gateway; the administrator's
 		// gestures from the CLI only.
 		{Method: http.MethodPost, Path: "/auth/v1/mfa/verify", Callers: []string{mtls.APIGateway}},
-		{Method: http.MethodPost, Path: "/auth/v1/mfa/recovery/verify", Callers: []string{mtls.APIGateway}}, // ADR-0177
+		{Method: http.MethodPost, Path: "/auth/v1/mfa/push/start", Callers: []string{mtls.APIGateway}},                                                         // ADR-0179
+		{Method: http.MethodPost, Path: "/auth/v1/mfa/push/poll", Callers: []string{mtls.APIGateway}},                                                          // ADR-0179
+		{Method: http.MethodGet, Path: "/auth/v1/internal/users/{user_id}/login-approvals", Template: true, Callers: []string{mtls.APIGateway}},                // ADR-0179
+		{Method: http.MethodPost, Path: "/auth/v1/internal/users/{user_id}/login-approvals/{approval_id}", Template: true, Callers: []string{mtls.APIGateway}}, // ADR-0179
+		{Method: http.MethodPost, Path: "/auth/v1/mfa/recovery/verify", Callers: []string{mtls.APIGateway}},                                                    // ADR-0177
 		{Method: http.MethodPost, Path: "/auth/v1/mfa/enroll", Callers: []string{mtls.APIGateway}},
 		{Method: http.MethodPost, Path: "/auth/v1/mfa/enroll/confirm", Callers: []string{mtls.APIGateway}},
 		{Method: http.MethodPost, Path: "/auth/v1/mfa/webauthn/verify", Callers: []string{mtls.APIGateway}},

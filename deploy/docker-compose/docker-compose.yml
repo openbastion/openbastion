@@ -91,6 +91,7 @@ services:
       DB_POOL_MAX_IDLE_CONNS: ${AUTHENTICATION_DB_POOL_MAX_IDLE_CONNS-10}
       TOKEN_SIGNING_KEY_HEX: ${TOKEN_SIGNING_KEY_HEX:?}
       MFA_TRUST_DEVICE_DAYS: ${MFA_TRUST_DEVICE_DAYS:-0} # ADR-0178; disabled by default
+      MFA_PUSH_APPROVAL: ${MFA_PUSH_APPROVAL:-off} # ADR-0179; disabled by default
       # Every login is written to the audit before its token is issued (ADR-0064).
       AUDIT_URL: https://audit-service:8082
     volumes:

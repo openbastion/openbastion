@@ -51,7 +51,11 @@ func (s *HTTPServer) Routes() *http.ServeMux {
 	mux.HandleFunc("/auth/v1/ldap", s.handleLDAPInfo)
 	mux.HandleFunc("/auth/v1/ldap/login", s.handleLDAPLogin)
 	mux.HandleFunc("/auth/v1/mfa/verify", s.handleMFAVerify)
-	mux.HandleFunc("/auth/v1/mfa/recovery/verify", s.handleRecoveryVerify) // ADR-0177
+	mux.HandleFunc("/auth/v1/mfa/push/start", s.handleLoginApprovalStart)                                               // ADR-0179
+	mux.HandleFunc("/auth/v1/mfa/push/poll", s.handleLoginApprovalPoll)                                                 // ADR-0179
+	mux.HandleFunc("GET /auth/v1/internal/users/{user_id}/login-approvals", s.handleGetLoginApprovals)                  // ADR-0179
+	mux.HandleFunc("POST /auth/v1/internal/users/{user_id}/login-approvals/{approval_id}", s.handleDecideLoginApproval) // ADR-0179
+	mux.HandleFunc("/auth/v1/mfa/recovery/verify", s.handleRecoveryVerify)                                              // ADR-0177
 	mux.HandleFunc("/auth/v1/mfa/enroll", s.handleMFAEnroll)
 	mux.HandleFunc("/auth/v1/mfa/enroll/confirm", s.handleMFAConfirm)
 	mux.HandleFunc("/auth/v1/mfa/webauthn/verify", s.handleWebAuthnVerify)

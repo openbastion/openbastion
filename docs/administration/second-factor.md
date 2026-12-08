@@ -64,6 +64,18 @@ C'est un moyen de plus de passer le second facteur, **qui ne résiste pas à l'h
 
 **Risque accepté :** un malware qui vole à la fois le mot de passe et le cookie du profil peut contourner le second facteur pendant la période restante. N'activez cette option que si ce compromis est acceptable ; elle reste désactivée par défaut et n'est jamais offerte aux rôles stricts.
 
+## Approbation de connexion depuis une session ouverte (ADR-0179)
+
+**Désactivée par défaut.** `MFA_PUSH_APPROVAL=on` (Authentication Service) ajoute `push` aux facteurs proposés pour une connexion locale ou LDAP déjà enrôlée. Le titulaire peut demander à une autre session authentifiée du même compte d'approuver la connexion en recopiant le nombre à deux chiffres.
+
+- La Gateway déduit l'application depuis le `Referer` same-origin (`/ui/` ou `/portal/`) et ajoute l'adresse source observée ; le client ne fournit ni identité, ni adresse IP.
+- La demande expire au bout de deux minutes ; trois demandes au plus par défi et une seule demande en attente par compte. Une nouvelle demande remplace la précédente.
+- L'Admin UI et le User Portal recherchent les demandes du compte courant toutes les dix secondes. L'approbation exige la bonne valeur numérique ; une valeur erronée devient un refus. Le refus et l'approbation sont audités avant la décision.
+- La page de connexion interroge le résultat au plus une fois par seconde. Le jeton n'est émis qu'après l'événement `auth.login` avec `second_factor=push` et `approved_by`, puis la demande approuvée est consommée atomiquement.
+- Les rôles `MFA_PHISHING_RESISTANT_ROLES` n'acceptent jamais ce facteur. Il faut une session déjà ouverte du même compte ; une connexion sans session existante ne peut pas être approuvée par ce mécanisme.
+
+Cette fonction n'est pas une notification externe : aucun push mobile, email, Slack ou Teams n'est envoyé. Elle reste désactivée par défaut.
+
 ## Connexion par passkey (ADR-0176)
 
 **Désactivée par défaut.** `WEBAUTHN_PASSKEY_LOGIN=on` (Authentication Service, avec `WEBAUTHN_RP_ID` et `WEBAUTHN_ORIGINS`) permet à une **passkey** de connecter sans mot de passe : l'authentificateur propose lui-même le compte, et son code PIN ou sa biométrie prouve le second facteur. Une seule cérémonie, qui résiste à l'hameçonnage : elle satisfait `MFA_REQUIRED_ROLES` **et** `MFA_PHISHING_RESISTANT_ROLES`.

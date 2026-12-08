@@ -54,10 +54,11 @@ describe("User Portal — UP-01", () => {
     // The login page's readings (directories, providers) carry no token.
     expect(calls.filter((c) => c.path === "/auth/ldap" || c.path === "/auth/oidc").every((c) => c.auth === undefined)).toBe(true);
     // The login carries no token; the one read that follows (the catalogue, UP-02) carries it.
-    expect(calls.filter((c) => c.path !== "/auth/ldap" && c.path !== "/auth/oidc" && c.path !== "/auth/passkey")).toEqual([
+    expect(calls.filter((c) => c.path !== "/auth/ldap" && c.path !== "/auth/oidc" && c.path !== "/auth/passkey" && c.path !== "/auth/me/login-approvals")).toEqual([
       { method: "POST", path: "/auth/login", body: { username: "alice", password: "pw-alice" }, auth: undefined },
       { method: "GET", path: "/me/accounts", body: undefined, auth: `Bearer ${token}` },
     ]);
+    expect(calls.find((c) => c.path === "/auth/me/login-approvals")?.auth).toBe(`Bearer ${token}`);
     // Nothing of the token, nor of the password, in any storage of the browser.
     for (const store of [window.localStorage, window.sessionStorage]) {
       for (let i = 0; i < store.length; i++) {
@@ -102,7 +103,7 @@ describe("User Portal — UP-01", () => {
   });
 
   it.each([
-    [{ status: 401, body: { mfa: "required", challenge: "ch", factors: ["push"] } }, /^Identifiant ou mot de passe refusé\.$/], // a factor no client knows
+    [{ status: 401, body: { mfa: "required", challenge: "ch", factors: ["future-factor"] } }, /^Identifiant ou mot de passe refusé\.$/], // a factor no client knows
     [{ status: 401, body: "invalid credentials" }, /^Identifiant ou mot de passe refusé\.$/],
     [{ status: 429, body: "slow down" }, /Trop de tentatives/],
     [{ status: 502, body: "upstream unavailable at 10.0.0.3" }, /ne répond pas/],

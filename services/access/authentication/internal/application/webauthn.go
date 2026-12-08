@@ -23,6 +23,7 @@ const MaxWebAuthnKeys = 5
 const (
 	FactorTOTP     = "totp"
 	FactorWebAuthn = "webauthn"
+	FactorPush     = "push" // ADR-0179: approval from an already authenticated session
 )
 
 // WebAuthnUser is what a ceremony needs of an account.

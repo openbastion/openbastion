@@ -22,6 +22,8 @@ import { CapabilityGate, NotFound, RouteBoundary, ViewGate } from "./RouteStates
 import type { TokenClaims } from "../shared/api";
 import { readOperatorPreferences } from "../shared/operatorPreferences";
 import { Capabilities, CapabilitiesContext, capabilitiesFrom, parseCapabilities } from "../shared/capabilities";
+import { LoginApprovalInbox } from "@openbastion/auth-ui";
+import { useAppTranslation } from "../shared/i18n";
 
 export function App({
   api: given,
@@ -80,7 +82,7 @@ export function App({
     <Router initialEntries={initialEntries}>
       <SignedInContext.Provider value={{ api, who, signOut }}>
         <CapabilitiesContext.Provider value={capabilities}>
-          <SignedInRoutes who={who} capabilities={capabilities} onSignOut={signOut} />
+          <SignedInRoutes api={api} who={who} capabilities={capabilities} onSignOut={signOut} />
         </CapabilitiesContext.Provider>
       </SignedInContext.Provider>
     </Router>
@@ -96,7 +98,19 @@ function Router({ initialEntries, children }: { initialEntries?: string[]; child
 // The destination lives in the URL, not in React state: it can be shared, survives a reload (after
 // the sign-in, which returns to the SAME address because the sign-in screen is not a route) and
 // the Back/Forward buttons walk it.
-function SignedInRoutes({ who, capabilities, onSignOut }: { who: TokenClaims | null; capabilities: Capabilities; onSignOut: () => void }) {
+function SignedInRoutes({ api, who, capabilities, onSignOut }: { api: Api; who: TokenClaims | null; capabilities: Capabilities; onSignOut: () => void }) {
+  const { t } = useAppTranslation();
+  const approvalText = {
+    title: t("loginApproval.title"),
+    description: (application: string, sourceAddress: string) => t("loginApproval.description", { application, sourceAddress }),
+    numberLabel: t("loginApproval.numberLabel"),
+    numberHint: t("loginApproval.numberHint"),
+    approve: t("loginApproval.approve"),
+    deny: t("loginApproval.deny"),
+    unavailable: t("loginApproval.unavailable"),
+    approved: t("loginApproval.approved"),
+    denied: t("loginApproval.denied"),
+  };
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const [sessionLookup, setSessionLookup] = useState<string | null>(null);
@@ -147,6 +161,7 @@ function SignedInRoutes({ who, capabilities, onSignOut }: { who: TokenClaims | n
       onSignOut={onSignOut}
       onFindSession={findSession}
     >
+      <LoginApprovalInbox api={api} text={approvalText} />
       <Routes>
         <Route path="/" element={<Navigate to={tabPath(landing)} replace />} />
         {destinations.map((destination) =>

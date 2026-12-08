@@ -32,6 +32,7 @@ type MFAChallenge struct {
 	// challenge is made, or the registration's once an enrollment code started one.
 	WebAuthnSession []byte
 	Attempts        int
+	PushRequests    int // ADR-0179: at most three approval requests per login challenge
 	ExpiresAt       time.Time
 }
 

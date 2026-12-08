@@ -61,7 +61,12 @@ export type SecondFactorText = {
   tabsAria: string;
   tabKey: string;
   tabCode: string;
+  tabPush: string;
   keyHint: string;
+  pushHint: string;
+  pushStart: string;
+  pushWaiting: string;
+  pushExpired: string;
   codeFormAria: string;
   codeLabel: string;
   codeHint: string;

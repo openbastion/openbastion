@@ -67,6 +67,7 @@ func runService() {
 		domain.RecoveryCodeRepository
 		domain.PasskeyChallengeRepository
 		domain.TrustedDeviceRepository
+		domain.LoginApprovalRepository
 	}
 	if dsn != "" {
 		ctx := context.Background()
@@ -441,8 +442,20 @@ func configureMFA(svc *application.AuthenticationService, repo interface {
 	domain.RecoveryCodeRepository
 	domain.PasskeyChallengeRepository
 	domain.TrustedDeviceRepository
+	domain.LoginApprovalRepository
 }) {
 	recovery := os.Getenv("MFA_RECOVERY_CODES")
+	rolesVar := os.Getenv("MFA_REQUIRED_ROLES")
+	pushApproval := os.Getenv("MFA_PUSH_APPROVAL")
+	if pushApproval == "" {
+		pushApproval = "off"
+	}
+	if pushApproval != "on" && pushApproval != "off" {
+		log.Fatalf("authentication: MFA_PUSH_APPROVAL is %q: on or off (ADR-0179) — refusing to start", pushApproval)
+	}
+	if pushApproval == "on" && rolesVar == "" {
+		log.Fatalf("authentication: MFA_PUSH_APPROVAL=on requires MFA_REQUIRED_ROLES — refusing to start")
+	}
 	// ADR-0176: off unless on; on needs WebAuthn, whose relying party it signs in for.
 	passkey := os.Getenv("WEBAUTHN_PASSKEY_LOGIN")
 	if passkey != "" && passkey != "on" && passkey != "off" {
@@ -466,6 +479,9 @@ func configureMFA(svc *application.AuthenticationService, repo interface {
 	rpID, originsVar := os.Getenv("WEBAUTHN_RP_ID"), os.Getenv("WEBAUTHN_ORIGINS")
 	switch {
 	case rolesVar == "" && strictVar == "" && keyHex == "" && rpID == "" && originsVar == "":
+		if pushApproval == "on" {
+			log.Fatalf("authentication: MFA_PUSH_APPROVAL=on requires native MFA configuration — refusing to start")
+		}
 		if trustDays > 0 {
 			log.Fatalf("authentication: MFA_TRUST_DEVICE_DAYS requires MFA_REQUIRED_ROLES or MFA_PHISHING_RESISTANT_ROLES — refusing to start")
 		}
@@ -478,6 +494,7 @@ func configureMFA(svc *application.AuthenticationService, repo interface {
 			log.Fatalf("authentication: MFA_RECOVERY_CODES=on, and the second factor is off: a recovery code stands in for a second factor (ADR-0177) — refusing to start")
 		}
 		log.Printf("authentication: second factor off — no role requires it (MFA_REQUIRED_ROLES, MFA_PHISHING_RESISTANT_ROLES not set)")
+		svc.WithLoginApprovals(repo, false)
 		return
 	case rolesVar == "" && strictVar == "":
 		log.Fatalf("authentication: MFA_SECRET_KEY_HEX or WEBAUTHN_* is set but neither MFA_REQUIRED_ROLES nor MFA_PHISHING_RESISTANT_ROLES is: no role would require the second factor — refusing to start")
@@ -504,7 +521,7 @@ func configureMFA(svc *application.AuthenticationService, repo interface {
 	if err != nil {
 		log.Fatalf("authentication: %v — refusing to start", err)
 	}
-	svc.WithMFA(roles, repo, sealer).WithMFAAction(repo)
+	svc.WithMFA(roles, repo, sealer).WithMFAAction(repo).WithLoginApprovals(repo, pushApproval == "on")
 	if err := svc.WithTrustedDevices(repo, trustDays); err != nil {
 		log.Fatalf("authentication: %v — refusing to start", err)
 	}

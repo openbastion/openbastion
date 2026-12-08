@@ -7,7 +7,7 @@ import { Credentials, register, sign, WebAuthnError } from "./webauthn";
 
 // "recovery" (ADR-0177) is never a factor of its own: the server lists it beside a factor the
 // account holds, when the account has generated recovery codes and its roles admit one.
-export type Factor = "totp" | "webauthn" | "recovery";
+export type Factor = "totp" | "webauthn" | "recovery" | "push";
 
 // A challenge the server answered a login with. "required": the account holds a factor its roles
 // admit; "enrollment_required": it holds none yet, and an administrator's enrollment code opens
@@ -30,9 +30,9 @@ export function readChallenge(status: number, body: unknown): Challenge | null {
   // Before ADR-0065 a challenge did not list its factors: TOTP was the only one.
   const listed: unknown[] = Array.isArray(b.factors) ? b.factors : ["totp"];
   // A recovery code ends a login; it never opens an enrollment.
-  const known = (f: unknown): f is Factor => f === "totp" || f === "webauthn" || (f === "recovery" && b.mfa === "required");
+  const known = (f: unknown): f is Factor => f === "totp" || f === "webauthn" || (f === "recovery" && b.mfa === "required") || (f === "push" && b.mfa === "required");
   const factors = listed.filter(known);
-  if (!factors.includes("totp") && !factors.includes("webauthn")) return null;
+  if (!factors.includes("totp") && !factors.includes("webauthn") && !factors.includes("push")) return null;
   const trustDeviceDays = typeof b.trustDeviceDays === "number" && Number.isInteger(b.trustDeviceDays) && b.trustDeviceDays >= 1 && b.trustDeviceDays <= 30 ? b.trustDeviceDays : undefined;
   return { kind: b.mfa, challenge: b.challenge, factors, webauthn: b.webauthn, trustDeviceDays };
 }
@@ -54,6 +54,8 @@ export const authPaths = {
   verifyRecovery: "/auth/mfa/recovery/verify",
   passkeyStart: "/auth/passkey/start",
   passkeyVerify: "/auth/passkey/verify",
+  pushStart: "/auth/mfa/push/start",
+  pushPoll: "/auth/mfa/push/poll",
 } as const;
 
 // The kind of key an enrollment asks for (ADR-0176): a security key is a second factor after the
@@ -171,4 +173,22 @@ export async function signInWithPasskey(post: AuthPost, credentials?: Credential
   if (typeof start?.challenge !== "string" || start.challenge === "") throw new WebAuthnError("no-options");
   const credential = await sign(start.webauthn, credentials);
   return token(await post<TokenPair>(authPaths.passkeyVerify, { challenge: start.challenge, credential }));
+}
+
+// Request approval from an already authenticated session (ADR-0179). The Gateway derives the
+// application from the same-origin Referer and adds the source address; neither is client input.
+export async function startPushApproval(post: AuthPost, challenge: Challenge): Promise<{ number: string; expiresIn: number }> {
+  if (challenge.kind !== "required") throw new CeremonyError("factor-not-offered");
+  offers(challenge, "push");
+  const result = await post<{ number?: unknown; expiresIn?: unknown }>(authPaths.pushStart, { challenge: challenge.challenge });
+  if (typeof result?.number !== "string" || !/^[0-9]{2}$/.test(result.number) || typeof result.expiresIn !== "number" || !Number.isInteger(result.expiresIn) || result.expiresIn < 1 || result.expiresIn > 120) throw new Error("invalid login approval response");
+  return { number: result.number, expiresIn: result.expiresIn };
+}
+
+// null means the request is still pending; a token means an existing session approved it.
+export async function pollPushApproval(post: AuthPost, challenge: Challenge): Promise<TokenPair | null> {
+  offers(challenge, "push");
+  const result = await post<TokenPair | { status?: unknown }>(authPaths.pushPoll, { challenge: challenge.challenge });
+  if ((result as { status?: unknown })?.status === "pending") return null;
+  return token(result as TokenPair);
 }
