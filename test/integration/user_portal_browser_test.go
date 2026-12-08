@@ -160,6 +160,42 @@ func TestUserPortal_BilingualAndAddressableRoutesInARealBrowser(t *testing.T) {
 	page.choose(`select[aria-label="Langue"]`, "en")
 	page.waitTrue("the English authenticated shell", `document.documentElement.lang === "en"`, 10*time.Second)
 
+	// Keyboard users can bypass the persistent navigation and land on the main landmark.
+	// Drive physical Tab and Enter events through CDP rather than invoking click() in the page.
+	page.eval(`document.activeElement && document.activeElement.blur(); true`)
+	page.press(cdpKey{"Tab", "Tab", 9})
+	page.waitTrue("the skip link receives keyboard focus",
+		`document.activeElement.matches("a.skip-link") && document.activeElement.getAttribute("href") === "#main-content"`, 5*time.Second)
+	page.press(cdpKey{"Enter", "Enter", 13})
+	page.waitTrue("the skip link moves focus to the main landmark",
+		`location.hash === "#main-content" && document.activeElement.id === "main-content"`, 5*time.Second)
+
+	// A 640 CSS-pixel viewport approximates 200% zoom from a 1280px desktop; 320px
+	// approximates 400%. Assert the rendered document does not force page-level horizontal scroll.
+	for _, width := range []int{640, 320} {
+		page.viewport(width, 900)
+		page.waitTrue(fmt.Sprintf("the %dpx viewport is applied", width), fmt.Sprintf(`window.innerWidth === %d`, width), 5*time.Second)
+		page.waitTrue(fmt.Sprintf("the portal has no horizontal page overflow at %dpx", width),
+			`document.documentElement.scrollWidth <= window.innerWidth && document.body.scrollWidth <= window.innerWidth`, 5*time.Second)
+	}
+	page.viewport(1400, 1000)
+
+	// Emulate OS accessibility preferences. Reduced motion must suppress shell transitions; forced
+	// colors must be recognized by the browser and preserve a visible keyboard focus indicator.
+	page.call("Emulation.setEmulatedMedia", map[string]any{"features": []map[string]string{
+		{"name": "prefers-reduced-motion", "value": "reduce"},
+		{"name": "forced-colors", "value": "active"},
+	}})
+	page.waitTrue("the browser exposes reduced-motion and forced-colors preferences",
+		`matchMedia("(prefers-reduced-motion: reduce)").matches && matchMedia("(forced-colors: active)").matches`, 5*time.Second)
+	page.waitTrue("the shell suppresses motion when requested",
+		`["0s", "0.01ms"].includes(getComputedStyle(document.querySelector(".app-workspace")).transitionDuration)`, 5*time.Second)
+	page.eval(`document.activeElement && document.activeElement.blur(); true`)
+	page.press(cdpKey{"Tab", "Tab", 9})
+	page.waitTrue("forced-colors keeps the keyboard focus indicator visible",
+		`document.activeElement.matches("a.skip-link") && getComputedStyle(document.activeElement).outlineStyle !== "none" && parseFloat(getComputedStyle(document.activeElement).outlineWidth) >= 2`, 5*time.Second)
+	page.call("Emulation.setEmulatedMedia", map[string]any{"features": []any{}})
+
 	// A user-visible navigation action must update the address, not only component state.
 	page.clickButton("Sessions")
 	page.waitTrue("the addressable Sessions route",
