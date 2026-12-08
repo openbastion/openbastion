@@ -278,7 +278,10 @@ describe("User Portal — UP-05, the screen of a session (ADR-0162)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Terminer la session" }));
     await screen.findByText("La session s1 est terminée.");
     expect(screen.queryByRole("heading", { name: /Écran de la session/ })).toBeNull();
-    expect(FakeSocket.opened[0].closed).toBe(true);
+    // React runs the ScreenView effect cleanup as the committed removal is flushed. Wait for the
+    // socket side effect as well as the notice: the notice and passive cleanup need not be observed
+    // in the same scheduler turn on a loaded CI runner.
+    await waitFor(() => expect(FakeSocket.opened[0].closed).toBe(true));
   });
 
   it("closes the screen on request", async () => {
