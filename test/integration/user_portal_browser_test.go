@@ -22,9 +22,9 @@ func injectPortalAxe(t *testing.T, page *cdpPage, root string) {
 	if err != nil {
 		t.Fatalf("read axe-core browser bundle: %v (run npm --prefix web/user-portal ci)", err)
 	}
-	page.call("Page.addScriptToEvaluateOnNewDocument", map[string]any{"source": string(source)})
-	page.call("Page.reload", map[string]any{"ignoreCache": true})
-	page.waitTrue("the login form after installing axe-core", `!!document.querySelector('input[name="username"]')`, 30*time.Second)
+	// Evaluate the bundled UMD source in the current page context. Registering a new-document
+	// script and reloading is unnecessary here and can race the page's navigation lifecycle.
+	page.eval("(() => {\n" + string(source) + "\n; return typeof axe === \"object\" && typeof axe.run === \"function\"; })()")
 	page.waitTrue("axe-core to load in the browser", `typeof axe === "object" && typeof axe.run === "function"`, 10*time.Second)
 }
 
