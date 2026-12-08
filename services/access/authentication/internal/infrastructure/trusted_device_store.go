@@ -126,7 +126,8 @@ func (s *PostgresStore) CreateTrustedDevice(ctx context.Context, d domain.Truste
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM trusted_devices WHERE user_id = $1 AND id IN (
-		SELECT id FROM trusted_devices WHERE user_id = $1 ORDER BY created_at ASC, id ASC OFFSET $2
+		SELECT id FROM trusted_devices WHERE user_id = $1 ORDER BY created_at ASC, id ASC
+		LIMIT (SELECT GREATEST(COUNT(*) - $2, 0) FROM trusted_devices WHERE user_id = $1)
 	)`, d.UserID, max); err != nil {
 		return err
 	}
