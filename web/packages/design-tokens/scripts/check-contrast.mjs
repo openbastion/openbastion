@@ -81,7 +81,8 @@ const loginPairs = [
   ["texte secondaire de connexion", "--ob-color-login-muted", "--ob-color-login-surface", 4.5],
   ["accroche du panneau", "--ob-color-login-panel-accent", "--ob-color-login-panel", 4.5],
   ["texte du panneau", "--ob-color-login-panel-muted", "--ob-color-login-panel", 4.5],
-  ["pied du panneau", "--ob-color-login-panel-body", "--ob-color-login-panel", 4.5],
+  ["pied du panneau", "--ob-color-login-panel-footer", "--ob-color-login-panel", 4.5],
+  ["corps du panneau", "--ob-color-login-panel-body", "--ob-color-login-panel", 4.5],
   ["garanties sur leur carte", "--ob-color-login-panel-body", "--ob-color-login-panel-raised", 4.5],
   ["texte d'assurance", "--ob-color-login-assurance-text", "--ob-color-login-assurance", 4.5],
 ];

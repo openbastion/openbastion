@@ -155,7 +155,7 @@
   --ob-color-login-panel-text: var(--ob-palette-neutral-0);
   --ob-color-login-panel-muted: var(--ob-palette-login-neutral-400);
   --ob-color-login-panel-body: var(--ob-palette-login-neutral-300);
-  --ob-color-login-panel-footer: var(--ob-palette-login-neutral-500);
+  --ob-color-login-panel-footer: var(--ob-palette-login-neutral-400);
   --ob-color-login-panel-mark-accent: var(--ob-palette-cyan-400);
   --ob-color-login-panel-accent: var(--ob-palette-cyan-600);
   --ob-color-login-text: var(--ob-palette-login-neutral-900);
@@ -403,6 +403,8 @@
   --ob-palette-red-800: #FFAAA3;
 
   --ob-palette-chrome-background: #17222D;
+  /* Keep the secondary-text role explicit in dark mode for rendered application text. */
+  --ob-color-text-secondary: #B4C0CB;
   --ob-palette-chrome-background-raised: #1D2B38;
   --ob-palette-chrome-text: #F3F6F9;
   --ob-palette-chrome-muted: #B4C0CB;
