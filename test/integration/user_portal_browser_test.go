@@ -7,12 +7,54 @@ package integration_test
 // the language preference survives while the access token deliberately does not.
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
+
+func injectPortalAxe(t *testing.T, page *cdpPage, root string) {
+	t.Helper()
+	source, err := os.ReadFile(filepath.Join(root, "web", "user-portal", "node_modules", "axe-core", "axe.min.js"))
+	if err != nil {
+		t.Fatalf("read axe-core browser bundle: %v (run npm --prefix web/user-portal ci)", err)
+	}
+	page.call("Page.addScriptToEvaluateOnNewDocument", map[string]any{"source": string(source)})
+	page.call("Page.reload", map[string]any{"ignoreCache": true})
+	page.waitTrue("the login form after installing axe-core", `!!document.querySelector('input[name="username"]')`, 30*time.Second)
+	page.waitTrue("axe-core to load in the browser", `typeof axe === "object" && typeof axe.run === "function"`, 10*time.Second)
+}
+
+func auditPortalA11y(t *testing.T, page *cdpPage, screen string) {
+	t.Helper()
+	raw := page.eval(`(async () => {
+		const result = await axe.run(document, { runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"] } });
+		return result.violations.map((violation) => ({
+			id: violation.id, impact: violation.impact, help: violation.help,
+			nodes: violation.nodes.map((node) => ({ target: node.target, summary: node.failureSummary })),
+		}));
+	})()`)
+	var violations []struct {
+		ID     string `json:"id"`
+		Impact string `json:"impact"`
+		Help   string `json:"help"`
+		Nodes  []struct {
+			Target  []string `json:"target"`
+			Summary string   `json:"summary"`
+		} `json:"nodes"`
+	}
+	if err := json.Unmarshal(raw, &violations); err != nil {
+		t.Fatalf("decode axe-core results for %s: %v; raw=%s", screen, err, raw)
+	}
+	if len(violations) != 0 {
+		report, _ := json.MarshalIndent(violations, "", "  ")
+		page.screenshot(page.dump, "accessibility-"+strings.ReplaceAll(screen, " ", "-")+".png")
+		t.Errorf("axe-core found %d accessibility violation(s) on %s:\n%s", len(violations), screen, report)
+	}
+}
 
 func TestUserPortal_BilingualAndAddressableRoutesInARealBrowser(t *testing.T) {
 	root := repoRoot(t)
@@ -44,6 +86,8 @@ func TestUserPortal_BilingualAndAddressableRoutesInARealBrowser(t *testing.T) {
 	page.waitTrue("the login form on a deep link", `!!document.querySelector('input[name="username"]')`, 30*time.Second)
 	page.waitTrue("the French default locale and preserved deep URL",
 		`location.pathname === "/portal/sessions" && document.documentElement.lang === "fr" && !!document.querySelector('select[aria-label="Langue"]')`, 10*time.Second)
+	injectPortalAxe(t, page, root)
+	auditPortalA11y(t, page, "login (fr)")
 
 	// The language control is present before authentication; switching updates the document and
 	// every translated string without reloading the page.
@@ -53,6 +97,7 @@ func TestUserPortal_BilingualAndAddressableRoutesInARealBrowser(t *testing.T) {
 	if got := evalString(t, page, `document.querySelector('select[aria-label="Language"]').value`); got != "en" {
 		t.Fatalf("language selector holds %q, want en", got)
 	}
+	auditPortalA11y(t, page, "login (en)")
 
 	// Authentication is real: the browser posts to the Gateway, which delegates to Authentication.
 	page.fill(`input[name="username"]`, username)
@@ -61,6 +106,59 @@ func TestUserPortal_BilingualAndAddressableRoutesInARealBrowser(t *testing.T) {
 	page.fill(`input[name="password"]`, "portal-password-123")
 	page.clickButton("Sign in")
 	page.waitTrue("the authenticated English navigation", `!!document.querySelector('nav[aria-label="Sections"]')`, 30*time.Second)
+	auditPortalA11y(t, page, "home (en)")
+
+	// Axe runs in the real Chromium rendering engine here, so color contrast is included. Exercise
+	// every delivered route in both locales rather than inferring accessibility from jsdom alone.
+	routes := []struct{ label, path, screen string }{
+		{"Resources", "/portal/resources", "resources"},
+		{"Requests", "/portal/requests", "requests"},
+		{"Sessions", "/portal/sessions", "sessions"},
+		{"Approvals", "/portal/approvals", "approvals"},
+		{"Activity", "/portal/activity", "activity"},
+		{"Profile", "/portal/profile", "profile"},
+	}
+	for _, route := range routes {
+		page.clickButton(route.label)
+		page.waitTrue("the English "+route.screen+" route", fmt.Sprintf(`location.pathname === %q`, route.path), 15*time.Second)
+		auditPortalA11y(t, page, route.screen+" (en)")
+	}
+
+	page.choose(`select[aria-label="Language"]`, "fr")
+	page.waitTrue("the French authenticated shell", `document.documentElement.lang === "fr"`, 10*time.Second)
+	for _, route := range routes {
+		page.clickButton(map[string]string{"Resources": "Ressources", "Requests": "Demandes", "Sessions": "Sessions", "Approvals": "Approbations", "Activity": "Activité", "Profile": "Profil"}[route.label])
+		page.waitTrue("the French "+route.screen+" route", fmt.Sprintf(`location.pathname === %q`, route.path), 15*time.Second)
+		auditPortalA11y(t, page, route.screen+" (fr, light)")
+	}
+
+	// Repeat the route audit in dark mode. This checks actual rendered foreground/background
+	// pairs rather than only the design-token palette.
+	page.choose(`select[aria-label="Langue"]`, "en")
+	page.waitTrue("the English dark-theme locale", `document.documentElement.lang === "en"`, 10*time.Second)
+	page.choose(`label.portal-theme select`, "dark")
+	page.waitTrue("the dark theme", `document.documentElement.dataset.theme === "dark"`, 10*time.Second)
+	page.clickButton("Home")
+	page.waitTrue("the English home route in dark mode", `location.pathname === "/portal/" || location.pathname === "/portal"`, 15*time.Second)
+	auditPortalA11y(t, page, "home (en, dark)")
+	for _, route := range routes {
+		page.clickButton(route.label)
+		page.waitTrue("the English "+route.screen+" route in dark mode", fmt.Sprintf(`location.pathname === %q`, route.path), 15*time.Second)
+		auditPortalA11y(t, page, route.screen+" (en, dark)")
+	}
+	page.choose(`select[aria-label="Language"]`, "fr")
+	page.waitTrue("the French dark theme", `document.documentElement.lang === "fr" && document.documentElement.dataset.theme === "dark"`, 10*time.Second)
+	for _, route := range routes {
+		page.clickButton(map[string]string{"Resources": "Ressources", "Requests": "Demandes", "Sessions": "Sessions", "Approvals": "Approbations", "Activity": "Activité", "Profile": "Profil"}[route.label])
+		page.waitTrue("the French "+route.screen+" route in dark mode", fmt.Sprintf(`location.pathname === %q`, route.path), 15*time.Second)
+		auditPortalA11y(t, page, route.screen+" (fr, dark)")
+	}
+
+	// Return to the light theme and English for the final deep-link reload assertion.
+	page.choose(`label.portal-theme select`, "light")
+	page.waitTrue("the light theme", `document.documentElement.dataset.theme === "light"`, 10*time.Second)
+	page.choose(`select[aria-label="Langue"]`, "en")
+	page.waitTrue("the English authenticated shell", `document.documentElement.lang === "en"`, 10*time.Second)
 
 	// A user-visible navigation action must update the address, not only component state.
 	page.clickButton("Sessions")
