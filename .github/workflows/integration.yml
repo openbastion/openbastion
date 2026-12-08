@@ -24,18 +24,20 @@ jobs:
           node-version: "24.21.0"
       # Integration tests build services with GOPROXY=off; the module cache is populated first.
       - run: make proto-tools proto-lint build
-      # A real Chromium exercises the React/Vite Admin UI. The API is stubbed at the browser
-      # boundary; the real-process integration suite below separately proves service behavior.
-      - name: Prepare Admin UI browser test
+      # A real Chromium exercises both frontends. The User Portal journey goes through the real
+      # Gateway and Authentication processes; the Admin UI browser tests retain their API fixtures.
+      - name: Prepare Admin UI and User Portal browser tests
         run: |
           make ui-icons
           npm --prefix web/admin-ui ci --no-audit --no-fund
-      - name: Admin UI secret injection, screen end, and OpenSSH with a WebAuthn step-up (ADR-0134) in headless Chrome
+          npm --prefix web/user-portal ci --no-audit --no-fund
+          npm --prefix web/user-portal run build
+      - name: Admin UI and User Portal journeys in headless Chrome
         shell: bash
         run: |
           chrome="$(command -v google-chrome || command -v google-chrome-stable || command -v chromium || command -v chromium-browser || true)"
-          if [[ -z "$chrome" ]]; then echo "A Chromium/Chrome binary is required for the Admin UI browser test" >&2; exit 1; fi
-          GOWORK=$PWD/go.work CHROME="$chrome" go test ./test/integration -run '^(TestAdminUI_(SecretInjectionStepUp|ScreenEndIsSeen|OperatorPasteIsOpenedByTheProxysCode)InAHeadlessBrowser|TestADR0134_OpenSSHAndAWebAuthnStepUpInARealBrowser)$' -count=1 -v -timeout=600s
+          if [[ -z "$chrome" ]]; then echo "A Chromium/Chrome binary is required for the frontend browser tests" >&2; exit 1; fi
+          GOWORK=$PWD/go.work CHROME="$chrome" go test ./test/integration -run '^(TestAdminUI_(SecretInjectionStepUp|ScreenEndIsSeen|OperatorPasteIsOpenedByTheProxysCode)InAHeadlessBrowser|TestADR0134_OpenSSHAndAWebAuthnStepUpInARealBrowser|TestUserPortal_BilingualAndAddressableRoutesInARealBrowser)$' -count=1 -v -timeout=600s
       - run: GOWORK=$PWD/go.work go test -v ./test/integration/... -count=1 -timeout=900s
       # rsync against a real OpenSSH sshd, Debian and Alpine in Docker: two rsync versions (ADR-0082).
       - name: rsync against real OpenSSH targets
