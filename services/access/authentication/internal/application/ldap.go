@@ -130,7 +130,11 @@ func (s *AuthenticationService) directoryBySource(source string) bool {
 // among several, or an unknown one, is refused and no directory is asked. An empty password is
 // refused before the directory is asked: to LDAP, a bind with one is an anonymous bind, which
 // succeeds (RFC 4513 §5.1.2). No mapped role: ErrNoRole, and no account is made.
-func (s *AuthenticationService) LoginLDAP(ctx context.Context, directory, username, password string) (token string, expiresIn time.Duration, err error) {
+func (s *AuthenticationService) LoginLDAP(ctx context.Context, directory, username, password string) (string, time.Duration, error) {
+	return s.LoginLDAPWithTrustedDevice(ctx, directory, username, password, "")
+}
+
+func (s *AuthenticationService) LoginLDAPWithTrustedDevice(ctx context.Context, directory, username, password, trustedCookie string) (token string, expiresIn time.Duration, err error) {
 	d, err := s.directoryFor(directory)
 	if err != nil {
 		return "", 0, err
@@ -168,7 +172,7 @@ func (s *AuthenticationService) LoginLDAP(ctx context.Context, directory, userna
 	}
 	// The enrollment code of a directory account is issued for its login name (ADR-0062 §4), at
 	// its directory (ADR-0076).
-	return s.tokenOrChallenge(ctx, u, roles, d.source(), strings.ToLower(username))
+	return s.tokenOrChallengeWithTrustedDevice(ctx, u, roles, d.source(), strings.ToLower(username), trustedCookie)
 }
 
 // directoryUsername: 1 to MaxDirectoryUsername characters, none a control character.

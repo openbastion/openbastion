@@ -52,6 +52,18 @@ Le secret, les clés et les **codes de récupération** sont oubliés ; l'utilis
 
 C'est un moyen de plus de passer le second facteur, **qui ne résiste pas à l'hameçonnage** : qui obtient un mot de passe et un code obtient une session. Ne l'activez que si l'attente d'un administrateur coûte plus que ce risque.
 
+## Appareils de confiance (ADR-0178)
+
+**Désactivés par défaut.** `MFA_TRUST_DEVICE_DAYS` (Authentication Service) vaut `0` par défaut. Une valeur de `1` à `30` autorise le titulaire à faire confiance au profil de navigateur utilisé, après une preuve TOTP ou WebAuthn réussie. Toute autre valeur empêche le service de démarrer. Cette option exige un second facteur natif configuré (`MFA_REQUIRED_ROLES` ou `MFA_PHISHING_RESISTANT_ROLES`, et `MFA_SECRET_KEY_HEX` pour TOTP).
+
+- La case « Faire confiance à ce navigateur » apparaît uniquement sur un défi MFA de connexion non strict. Le nom est facultatif ; le défaut est « Trusted browser ». Le service génère un jeton aléatoire de 256 bits et ne conserve que son SHA-256. Au plus dix appareils par compte ; le plus ancien est remplacé au-delà.
+- Le jeton est transmis à la Gateway sur le canal interne mTLS, puis posé uniquement dans le cookie `ob_trusted_device` (`HttpOnly`, `SameSite=Strict`, `Path=/auth`, `Secure` en HTTPS). Il n'est jamais présent dans le JSON, le JavaScript, le stockage navigateur accessible au script, ni un journal.
+- À la connexion locale ou LDAP, le mot de passe reste obligatoire. La confiance ne dispense que du second facteur, si le jeton appartient au compte et n'a pas expiré. L'expiration est fixe : un usage ne la prolonge pas. OIDC ne passe jamais par ce mécanisme.
+- **Jamais pour un rôle strict** (`MFA_PHISHING_RESISTANT_ROLES`) : WebAuthn reste obligatoire. À sa prochaine connexion, un compte devenu strict perd ses appareils de confiance.
+- Le titulaire voit les appareils et leur expiration dans `Profil` et peut retirer chacun. `openbastion-cli mfa reset` efface aussi les appareils de confiance. La création, la révocation et la suppression liée à un rôle strict sont auditées avant mutation ; si l'audit échoue, l'action échoue.
+
+**Risque accepté :** un malware qui vole à la fois le mot de passe et le cookie du profil peut contourner le second facteur pendant la période restante. N'activez cette option que si ce compromis est acceptable ; elle reste désactivée par défaut et n'est jamais offerte aux rôles stricts.
+
 ## Connexion par passkey (ADR-0176)
 
 **Désactivée par défaut.** `WEBAUTHN_PASSKEY_LOGIN=on` (Authentication Service, avec `WEBAUTHN_RP_ID` et `WEBAUTHN_ORIGINS`) permet à une **passkey** de connecter sans mot de passe : l'authentificateur propose lui-même le compte, et son code PIN ou sa biométrie prouve le second facteur. Une seule cérémonie, qui résiste à l'hameçonnage : elle satisfait `MFA_REQUIRED_ROLES` **et** `MFA_PHISHING_RESISTANT_ROLES`.

@@ -209,12 +209,12 @@ func (g *GatewayServer) Routes() *http.ServeMux {
 	mux.HandleFunc("/auth/ldap/login", g.handleLDAPLogin)
 	mux.HandleFunc("/auth/ldap", g.handleLDAPInfo)
 	// The second factor (ADR-0062): each step is public and in the login budget.
-	mux.HandleFunc("/auth/mfa/verify", g.handleMFA("/auth/v1/mfa/verify", "challenge", "code"))
+	mux.HandleFunc("/auth/mfa/verify", g.handleMFA("/auth/v1/mfa/verify", "challenge", "code", "trustDevice", "deviceName"))
 	mux.HandleFunc("/auth/mfa/recovery/verify", g.handleMFA("/auth/v1/mfa/recovery/verify", "challenge", "code")) // ADR-0177
 	mux.HandleFunc("/auth/mfa/enroll", g.handleMFA("/auth/v1/mfa/enroll", "challenge", "enrollmentCode", "factor", "kind"))
 	mux.HandleFunc("/auth/mfa/enroll/confirm", g.handleMFA("/auth/v1/mfa/enroll/confirm", "challenge", "code"))
 	// WebAuthn (ADR-0065): the browser's answer is an object, forwarded as it is, bounded.
-	mux.HandleFunc("/auth/mfa/webauthn/verify", g.handleMFA("/auth/v1/mfa/webauthn/verify", "challenge", "{credential}"))
+	mux.HandleFunc("/auth/mfa/webauthn/verify", g.handleMFA("/auth/v1/mfa/webauthn/verify", "challenge", "{credential}", "trustDevice", "deviceName"))
 	mux.HandleFunc("/auth/mfa/webauthn/enroll/confirm", g.handleMFA("/auth/v1/mfa/webauthn/enroll/confirm", "challenge", "{credential}", "deviceName"))
 	// One more key (ADR-0066): the current key's signature and an administrator's code.
 	mux.HandleFunc("/auth/mfa/webauthn/keys/add", g.handleMFA("/auth/v1/mfa/webauthn/keys/add", "challenge", "{credential}", "enrollmentCode", "kind"))
@@ -267,6 +267,7 @@ func (g *GatewayServer) handleHealthz(w http.ResponseWriter, r *http.Request) {
 // -- POST /auth/login (public, mirrors docs/api/rest/openapi.yaml) ------------------------
 
 func (g *GatewayServer) handleLogin(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
@@ -287,6 +288,7 @@ func (g *GatewayServer) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req.Header.Set("Content-Type", "application/json")
+	forwardTrustedDeviceCookie(r, req)
 	resp, err := g.httpClient.Do(req)
 	if err != nil {
 		http.Error(w, "upstream unavailable", http.StatusServiceUnavailable)
@@ -294,6 +296,10 @@ func (g *GatewayServer) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	defer resp.Body.Close()
 	if rejectUpstreamError(w, resp) {
+		return
+	}
+	if !g.setTrustedDeviceCookie(w, resp.Header) {
+		http.Error(w, "upstream unavailable", http.StatusServiceUnavailable)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")

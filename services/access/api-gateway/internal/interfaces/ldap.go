@@ -105,6 +105,7 @@ func (g *GatewayServer) serveProviders(w http.ResponseWriter, r *http.Request, c
 // directory's own lockout. Only the directory, username and password are forwarded, rebuilt, never
 // the raw body.
 func (g *GatewayServer) handleLDAPLogin(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
@@ -130,6 +131,7 @@ func (g *GatewayServer) handleLDAPLogin(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	req.Header.Set("Content-Type", "application/json")
+	forwardTrustedDeviceCookie(r, req)
 	resp, err := g.httpClient.Do(req)
 	if err != nil {
 		http.Error(w, "upstream unavailable", http.StatusServiceUnavailable)
@@ -137,6 +139,10 @@ func (g *GatewayServer) handleLDAPLogin(w http.ResponseWriter, r *http.Request) 
 	}
 	defer resp.Body.Close()
 	if rejectUpstreamError(w, resp) {
+		return
+	}
+	if !g.setTrustedDeviceCookie(w, resp.Header) {
+		http.Error(w, "upstream unavailable", http.StatusServiceUnavailable)
 		return
 	}
 	w.Header().Set("Content-Type", resp.Header.Get("Content-Type"))

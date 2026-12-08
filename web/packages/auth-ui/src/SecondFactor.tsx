@@ -1,5 +1,5 @@
 import { FormEvent, KeyboardEvent, ReactNode, useId, useRef, useState } from "react";
-import { Button, Form, Input, Label } from "@openbastion/ui";
+import { Button, Checkbox, Form, Input, Label } from "@openbastion/ui";
 import { AuthPost, Challenge, signWithKey, submitCode, submitRecoveryCode } from "./ceremonies";
 import { CodeForm } from "./CodeForm";
 import { EnrollWizard } from "./EnrollWizard";
@@ -37,6 +37,9 @@ export function SecondFactor({ post, challenge, text, enrollText, renderError, o
   const [adding, setAdding] = useState(false);
   const [recovering, setRecovering] = useState(false);
   const [recoveryCode, setRecoveryCode] = useState("");
+  const [trustDevice, setTrustDevice] = useState(false);
+  const [trustedDeviceName, setTrustedDeviceName] = useState(text.trustedDeviceNameDefault);
+  const canTrustDevice = challenge.kind === "required" && typeof challenge.trustDeviceDays === "number";
   const recovery = challenge.kind === "required" && challenge.factors.includes("recovery");
   const [error, setError] = useState<unknown>();
   const [busy, setBusy] = useState(false);
@@ -82,8 +85,8 @@ export function SecondFactor({ post, challenge, text, enrollText, renderError, o
     }
   }
 
-  const withKey = () => run(async () => onToken((await signWithKey(post, challenge, credentials)).accessToken));
-  const withCode = (code: string) => run(async () => onToken((await submitCode(post, challenge, code)).accessToken));
+  const withKey = () => run(async () => onToken((await signWithKey(post, challenge, credentials, trustDevice, trustedDeviceName)).accessToken));
+  const withCode = (code: string) => run(async () => onToken((await submitCode(post, challenge, code, trustDevice, trustedDeviceName)).accessToken));
 
   // The recovery code leaves the form as soon as it is sent, right or wrong: the server consumes it
   // only when it is right, and a code typed twice is not worth keeping on the screen.
@@ -124,6 +127,20 @@ export function SecondFactor({ post, challenge, text, enrollText, renderError, o
       <StepMark />
       <Heading title={text.title} description={key && !totp ? text.keyOnly : text.description} />
       {account}
+      {canTrustDevice && !recovering ? (
+        <div className="mb-4 grid gap-2 rounded-login-control border border-login-border bg-login-surface p-3">
+          <Label className="flex cursor-pointer items-center gap-2 text-sm font-medium text-login-text">
+            <Checkbox checked={trustDevice} onChange={(e) => setTrustDevice(e.currentTarget.checked)} disabled={busy} />
+            {text.trustDevice(challenge.trustDeviceDays!)}
+          </Label>
+          {trustDevice ? (
+            <div className="grid gap-1">
+              <Label htmlFor={`${ids}-trusted-device-name`} className="text-xs font-medium text-login-text">{text.trustedDeviceName}</Label>
+              <Input id={`${ids}-trusted-device-name`} value={trustedDeviceName} onChange={(e) => setTrustedDeviceName(e.currentTarget.value)} maxLength={64} autoComplete="off" placeholder={text.trustedDeviceNameHint} disabled={busy} />
+            </div>
+          ) : null}
+        </div>
+      ) : null}
       {recovering ? (
         <Form className="grid gap-2" onSubmit={withRecovery} aria-label={text.recoveryFormAria}>
           <Label htmlFor={`${ids}-recovery`} className="text-sm font-semibold text-login-text">{text.recoveryLabel}</Label>

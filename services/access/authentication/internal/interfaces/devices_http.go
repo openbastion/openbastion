@@ -36,6 +36,7 @@ type userDeviceRecord struct {
 	Name       string     `json:"name"`
 	CreatedAt  time.Time  `json:"created_at"`
 	LastUsedAt *time.Time `json:"last_used_at,omitempty"`
+	ExpiresAt  *time.Time `json:"expires_at,omitempty"`
 	// ADR-0176: the authenticator's BE and BS flags — a key its provider may copy, or has copied.
 	BackupEligible bool `json:"backup_eligible"`
 	BackedUp       bool `json:"backed_up"`
@@ -81,6 +82,10 @@ func (s *HTTPServer) handleGetUserDevices(w http.ResponseWriter, r *http.Request
 			if !dev.LastUsedAt.IsZero() {
 				last := dev.LastUsedAt
 				rec.LastUsedAt = &last
+			}
+			if !dev.ExpiresAt.IsZero() {
+				expires := dev.ExpiresAt
+				rec.ExpiresAt = &expires
 			}
 			list = append(list, rec)
 		}

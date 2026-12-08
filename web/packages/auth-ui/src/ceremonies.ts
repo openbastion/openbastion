@@ -17,6 +17,7 @@ export type Challenge = {
   challenge: string;
   factors: Factor[];
   webauthn?: unknown;
+  trustDeviceDays?: number;
 };
 
 // readChallenge reads the body of a 401 refusal of a login: the challenge when it carries one,
@@ -24,7 +25,7 @@ export type Challenge = {
 // Factors the package does not know are dropped; a challenge left with none is not one.
 export function readChallenge(status: number, body: unknown): Challenge | null {
   if (status !== 401) return null;
-  const b = body as { mfa?: unknown; challenge?: unknown; factors?: unknown; webauthn?: unknown } | null | undefined;
+  const b = body as { mfa?: unknown; challenge?: unknown; factors?: unknown; webauthn?: unknown; trustDeviceDays?: unknown } | null | undefined;
   if ((b?.mfa !== "required" && b?.mfa !== "enrollment_required") || typeof b.challenge !== "string" || b.challenge === "") return null;
   // Before ADR-0065 a challenge did not list its factors: TOTP was the only one.
   const listed: unknown[] = Array.isArray(b.factors) ? b.factors : ["totp"];
@@ -32,7 +33,8 @@ export function readChallenge(status: number, body: unknown): Challenge | null {
   const known = (f: unknown): f is Factor => f === "totp" || f === "webauthn" || (f === "recovery" && b.mfa === "required");
   const factors = listed.filter(known);
   if (!factors.includes("totp") && !factors.includes("webauthn")) return null;
-  return { kind: b.mfa, challenge: b.challenge, factors, webauthn: b.webauthn };
+  const trustDeviceDays = typeof b.trustDeviceDays === "number" && Number.isInteger(b.trustDeviceDays) && b.trustDeviceDays >= 1 && b.trustDeviceDays <= 30 ? b.trustDeviceDays : undefined;
+  return { kind: b.mfa, challenge: b.challenge, factors, webauthn: b.webauthn, trustDeviceDays };
 }
 
 // The application's own client: it sends a JSON body to the public API, same origin, and rejects
@@ -86,11 +88,12 @@ function token(r: TokenPair): TokenPair {
 
 // submitCode: the authenticator application's code ends the login (required), or activates the
 // secret just received (enrollment_required).
-export async function submitCode(post: AuthPost, challenge: Challenge, code: string): Promise<TokenPair> {
+export async function submitCode(post: AuthPost, challenge: Challenge, code: string, trustDevice = false, deviceName = ""): Promise<TokenPair> {
   offers(challenge, "totp");
   if (!sixDigits.test(code)) throw new CeremonyError("bad-code");
   const path = challenge.kind === "required" ? authPaths.verifyCode : authPaths.confirmCode;
-  return token(await post<TokenPair>(path, { challenge: challenge.challenge, code }));
+  const trust = challenge.kind === "required" && trustDevice && challenge.trustDeviceDays ? { trustDevice: true, ...(deviceName.trim() ? { deviceName: deviceName.trim() } : {}) } : {};
+  return token(await post<TokenPair>(path, { challenge: challenge.challenge, code, ...trust }));
 }
 
 // A recovery code as the portal shows it (ADR-0177): sixteen characters of Crockford's base32, in
@@ -112,11 +115,12 @@ export async function submitRecoveryCode(post: AuthPost, challenge: Challenge, c
 }
 
 // signWithKey: one of the account's keys signs the challenge's request options.
-export async function signWithKey(post: AuthPost, challenge: Challenge, credentials?: Credentials): Promise<TokenPair> {
+export async function signWithKey(post: AuthPost, challenge: Challenge, credentials?: Credentials, trustDevice = false, deviceName = ""): Promise<TokenPair> {
   if (challenge.kind !== "required") throw new CeremonyError("factor-not-offered");
   offers(challenge, "webauthn");
   const credential = await sign(challenge.webauthn, credentials);
-  return token(await post<TokenPair>(authPaths.verifyKey, { challenge: challenge.challenge, credential }));
+  const trust = trustDevice && challenge.trustDeviceDays ? { trustDevice: true, ...(deviceName.trim() ? { deviceName: deviceName.trim() } : {}) } : {};
+  return token(await post<TokenPair>(authPaths.verifyKey, { challenge: challenge.challenge, credential, ...trust }));
 }
 
 // keyName is the name the holder gives the new key (ADR-0175): optional, sent only when given; the

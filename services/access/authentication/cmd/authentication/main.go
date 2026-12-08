@@ -10,6 +10,7 @@ import (
 	"log"
 	"os"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -65,6 +66,7 @@ func runService() {
 		domain.LoginFailureRepository
 		domain.RecoveryCodeRepository
 		domain.PasskeyChallengeRepository
+		domain.TrustedDeviceRepository
 	}
 	if dsn != "" {
 		ctx := context.Background()
@@ -438,6 +440,7 @@ func configureMFA(svc *application.AuthenticationService, repo interface {
 	domain.MFAActionRepository
 	domain.RecoveryCodeRepository
 	domain.PasskeyChallengeRepository
+	domain.TrustedDeviceRepository
 }) {
 	recovery := os.Getenv("MFA_RECOVERY_CODES")
 	// ADR-0176: off unless on; on needs WebAuthn, whose relying party it signs in for.
@@ -452,9 +455,25 @@ func configureMFA(svc *application.AuthenticationService, repo interface {
 		log.Fatalf("authentication: MFA_RECOVERY_CODES is %q: on or off (ADR-0177) — refusing to start", recovery)
 	}
 	rolesVar, strictVar, keyHex := os.Getenv("MFA_REQUIRED_ROLES"), os.Getenv("MFA_PHISHING_RESISTANT_ROLES"), os.Getenv("MFA_SECRET_KEY_HEX")
+	trustDays := 0
+	if raw := os.Getenv("MFA_TRUST_DEVICE_DAYS"); raw != "" {
+		parsed, parseErr := strconv.Atoi(raw)
+		if parseErr != nil || parsed < 0 || parsed > 30 {
+			log.Fatalf("authentication: MFA_TRUST_DEVICE_DAYS must be 0 to 30 (ADR-0178) — refusing to start")
+		}
+		trustDays = parsed
+	}
 	rpID, originsVar := os.Getenv("WEBAUTHN_RP_ID"), os.Getenv("WEBAUTHN_ORIGINS")
 	switch {
 	case rolesVar == "" && strictVar == "" && keyHex == "" && rpID == "" && originsVar == "":
+		if trustDays > 0 {
+			log.Fatalf("authentication: MFA_TRUST_DEVICE_DAYS requires MFA_REQUIRED_ROLES or MFA_PHISHING_RESISTANT_ROLES — refusing to start")
+		}
+		// Disabling native MFA also invalidates all browser-trust records so a later re-enable
+		// cannot resurrect an old cookie.
+		if err := repo.ResetAllTrustedDevices(context.Background()); err != nil {
+			log.Fatalf("authentication: cannot clear disabled trusted devices: %v — refusing to start", err)
+		}
 		if recovery == "on" {
 			log.Fatalf("authentication: MFA_RECOVERY_CODES=on, and the second factor is off: a recovery code stands in for a second factor (ADR-0177) — refusing to start")
 		}
@@ -486,6 +505,17 @@ func configureMFA(svc *application.AuthenticationService, repo interface {
 		log.Fatalf("authentication: %v — refusing to start", err)
 	}
 	svc.WithMFA(roles, repo, sealer).WithMFAAction(repo)
+	if err := svc.WithTrustedDevices(repo, trustDays); err != nil {
+		log.Fatalf("authentication: %v — refusing to start", err)
+	}
+	if trustDays == 0 {
+		if err := repo.ResetAllTrustedDevices(context.Background()); err != nil {
+			log.Fatalf("authentication: cannot clear disabled trusted devices: %v — refusing to start", err)
+		}
+	}
+	if trustDays > 0 {
+		log.Printf("authentication: trusted browser devices enabled for %d days (MFA_TRUST_DEVICE_DAYS)", trustDays)
+	}
 	// ADR-0177: off unless on; a reset erases the codes kept from a time they were on, either way.
 	svc.WithRecoveryCodeStore(repo)
 	if recovery == "on" {

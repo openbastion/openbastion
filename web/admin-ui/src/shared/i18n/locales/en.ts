@@ -326,6 +326,10 @@ export default {
     recoveryLabel: "Recovery code",
     recoveryHint: "One of the ten codes you generated from your profile. Each works once.",
     recoveryBack: "Back to my second factor",
+    trustDevice: "Trust this browser for {{days}} days",
+    trustedDeviceName: "Device name (optional)",
+    trustedDeviceNameDefault: "Trusted browser",
+    trustedDeviceNameHint: "For example, “Office computer”. 64 characters at most.",
   },
   legal: {
     aria: "Legal information",

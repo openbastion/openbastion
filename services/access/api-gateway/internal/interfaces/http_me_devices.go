@@ -46,6 +46,7 @@ type myDeviceUpstreamRecord struct {
 	Name       *string    `json:"name"`
 	CreatedAt  time.Time  `json:"created_at"`
 	LastUsedAt *time.Time `json:"last_used_at"`
+	ExpiresAt  *time.Time `json:"expires_at"`
 	// ADR-0176: the authenticator's BE and BS flags, both always said.
 	BackupEligible *bool `json:"backup_eligible"`
 	BackedUp       *bool `json:"backed_up"`
@@ -71,6 +72,7 @@ type MyDeviceJSON struct {
 	Name       string     `json:"name"`
 	CreatedAt  time.Time  `json:"createdAt"`
 	LastUsedAt *time.Time `json:"lastUsedAt,omitempty"`
+	ExpiresAt  *time.Time `json:"expiresAt,omitempty"`
 	// BackupEligible and BackedUp (ADR-0176): its provider may copy it, or has copied it, to other
 	// devices — a synced passkey. Said, never decisive.
 	BackupEligible bool `json:"backupEligible"`
@@ -78,11 +80,11 @@ type MyDeviceJSON struct {
 }
 
 // knownDeviceKinds are the kinds this Gateway relays; another is out of the contract.
-var knownDeviceKinds = map[string]bool{"security-key": true, "passkey": true}
+var knownDeviceKinds = map[string]bool{"security-key": true, "passkey": true, "trusted-device": true}
 
 // validDeviceID is the Authentication Service's opaque form: "k_" and 22 base64url characters.
 func validDeviceID(v string) bool {
-	if len(v) != 24 || !strings.HasPrefix(v, "k_") {
+	if len(v) != 24 || (!strings.HasPrefix(v, "k_") && !strings.HasPrefix(v, "t_")) {
 		return false
 	}
 	for i := 2; i < len(v); i++ {
@@ -177,9 +179,16 @@ func myDevicesOf(data []byte, userID string) (*MyDevicesJSON, int) {
 			d.BackupEligible == nil || d.BackedUp == nil || (*d.BackedUp && !*d.BackupEligible) {
 			return nil, http.StatusServiceUnavailable
 		}
+		if d.Kind == "trusted-device" {
+			if !strings.HasPrefix(d.ID, "t_") || d.ExpiresAt == nil || !d.ExpiresAt.After(d.CreatedAt) || !d.ExpiresAt.After(time.Now()) || *d.BackupEligible || *d.BackedUp {
+				return nil, http.StatusServiceUnavailable
+			}
+		} else if !strings.HasPrefix(d.ID, "k_") || d.ExpiresAt != nil {
+			return nil, http.StatusServiceUnavailable
+		}
 		seen[d.ID] = true
 		out.Devices = append(out.Devices, MyDeviceJSON{ID: d.ID, Kind: d.Kind, Name: *d.Name, CreatedAt: d.CreatedAt.UTC(), LastUsedAt: d.LastUsedAt,
-			BackupEligible: *d.BackupEligible, BackedUp: *d.BackedUp})
+			ExpiresAt: d.ExpiresAt, BackupEligible: *d.BackupEligible, BackedUp: *d.BackedUp})
 	}
 	if rc := in.RecoveryCodes; rc != nil {
 		if rc.Remaining == nil || *rc.Remaining < 0 || *rc.Remaining > recoveryCodeCount || rc.CreatedAt.IsZero() {
@@ -197,6 +206,46 @@ func (g *GatewayServer) handleMeDevice(w http.ResponseWriter, r *http.Request, i
 	deviceID, ok := strings.CutPrefix(r.URL.Path, "/auth/me/devices/")
 	if !ok || !validDeviceID(deviceID) {
 		http.Error(w, "not found", http.StatusNotFound)
+		return
+	}
+	if r.Method == http.MethodDelete {
+		if !strings.HasPrefix(deviceID, "t_") {
+			http.Error(w, "no such device", http.StatusNotFound)
+			return
+		}
+		if r.URL.RawQuery != "" {
+			http.Error(w, "no parameter is accepted", http.StatusBadRequest)
+			return
+		}
+		if id.UserID == "" {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		if g.authenticationURL == "" {
+			http.Error(w, "devices unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), myDevicesTimeout)
+		defer cancel()
+		upstream, err := http.NewRequestWithContext(ctx, http.MethodDelete, g.devicesURL(id.UserID)+"/"+deviceID, nil)
+		if err != nil {
+			http.Error(w, "devices unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		resp, err := g.httpClient.Do(upstream)
+		if err != nil {
+			http.Error(w, "devices unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		defer resp.Body.Close()
+		switch resp.StatusCode {
+		case http.StatusNoContent:
+			w.WriteHeader(http.StatusNoContent)
+		case http.StatusNotFound:
+			http.Error(w, "no such device", http.StatusNotFound)
+		default:
+			http.Error(w, "devices unavailable", http.StatusServiceUnavailable)
+		}
 		return
 	}
 	if r.Method != http.MethodPatch {

@@ -51,6 +51,18 @@ describe("WebAuthn in the login (ADR-0065)", () => {
     });
   });
 
+  it("a non-strict account may trust this browser after a WebAuthn assertion (ADR-0178)", async () => {
+    const { api, calls } = fakeApi({ "POST /auth/mfa/webauthn/verify": { body: { accessToken: "trusted-key", expiresIn: 3600 } } });
+    const { credentials } = fakeCredentials();
+    const onToken = vi.fn();
+    render(<SecondFactor api={api} challenge={{ kind: "required", challenge: "ch-trust", factors: ["webauthn"], trustDeviceDays: 7, webauthn: { publicKey: { challenge: "AQ" } } }} onToken={onToken} onCancel={vi.fn()} credentials={credentials} />);
+    fireEvent.click(screen.getByRole("checkbox", { name: "Faire confiance à ce navigateur pendant 7 jours" }));
+    fireEvent.change(screen.getByLabelText("Nom de cet appareil (facultatif)"), { target: { value: "Clé du bureau" } });
+    fireEvent.click(screen.getByText("Utiliser ma clé de sécurité"));
+    await waitFor(() => expect(onToken).toHaveBeenCalledWith("trusted-key"));
+    expect(calls[0]).toMatchObject({ path: "/auth/mfa/webauthn/verify", body: { challenge: "ch-trust", trustDevice: true, deviceName: "Clé du bureau" } });
+  });
+
   it("a key is enrolled with the administrator's code, the browser's new key sent to confirm", async () => {
     const { api, calls } = fakeApi({
       "POST /auth/mfa/enroll": { body: { webauthn: { publicKey: { challenge: "BwgJ", rp: { id: "localhost", name: "OpenBastion" }, user: { id: "dXNlcl8x", name: "root", displayName: "Root" } } } } },

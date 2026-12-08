@@ -271,6 +271,10 @@ paths:
       responses:
         "200":
           description: Le jeton OpenBastion, comme `/auth/login`
+          headers:
+            Set-Cookie:
+              description: "Présent uniquement si trustDevice=true : cookie ob_trusted_device HttpOnly, SameSite=Strict, Path=/auth, Secure en HTTPS, durée bornée par MFA_TRUST_DEVICE_DAYS."
+              schema: { type: string }
           content:
             application/json:
               schema: { $ref: "#/components/schemas/TokenPair" }
@@ -355,9 +359,15 @@ paths:
               properties:
                 challenge: { type: string }
                 credential: { type: object, description: "PublicKeyCredential en JSON (base64url)" }
+                trustDevice: { type: boolean, default: false, description: "ADR-0178 : après vérification réussie, demander à la Gateway le cookie HttpOnly ob_trusted_device" }
+                deviceName: { type: string, maxLength: 64, description: "Nom facultatif du navigateur de confiance" }
       responses:
         "200":
           description: Le jeton OpenBastion
+          headers:
+            Set-Cookie:
+              description: "Présent uniquement si trustDevice=true : cookie ob_trusted_device HttpOnly, SameSite=Strict, Path=/auth, Secure en HTTPS, durée bornée par MFA_TRUST_DEVICE_DAYS."
+              schema: { type: string }
           content:
             application/json:
               schema: { $ref: "#/components/schemas/TokenPair" }
@@ -778,14 +788,15 @@ paths:
       tags: [auth]
       summary: Les moyens de connexion du compte de l'appelant (ADR-0175)
       description: >
-        Livré (ADR-0175) pour les clés de sécurité (`security-key`), de la plus ancienne à la
-        plus récente ; `id` est opaque (une empreinte), jamais l'identifiant de la clé.
+        Livré (ADR-0175, ADR-0178) pour les clés de sécurité (`security-key`), passkeys et appareils
+        de confiance (`trusted-device`), de la plus ancienne à la plus récente ; `id` est opaque,
+        jamais un secret ni l'identifiant WebAuthn.
         `recoveryCodes` (ADR-0177, livré) : le nombre restant et la date de génération, jamais
         un code ; présent seulement quand `MFA_RECOVERY_CODES=on` et que le compte en a déjà
         généré. `passkey` (ADR-0176, livré) avec ses drapeaux `backupEligible` et `backedUp` —
         une passkey synchronisée par son fournisseur se montre comme telle ; une réponse interne
-        où `backedUp` est vrai sans `backupEligible` est hors contrat. Planifié :
-        `trusted-device` (ADR-0178). Le compte est toujours celui du jeton ;
+        où `backedUp` est vrai sans `backupEligible` est hors contrat. Pour un appareil de confiance,
+        `expiresAt` est présent et fixe. Le compte est toujours celui du jeton ;
         un compte désactivé ou supprimé depuis reçoit 401. Toute réponse interne hors contrat
         (la liste d'un autre compte comprise) est un 503, jamais une liste partielle.
       responses:
@@ -802,7 +813,7 @@ paths:
                     type: array
                     items:
                       type: object
-                      required: [id, kind, name, createdAt]
+                      required: [id, kind, name, createdAt, backupEligible, backedUp]
                       properties:
                         id: { type: string, description: opaque }
                         kind: { type: string, enum: [security-key, passkey, trusted-device] }
@@ -810,14 +821,19 @@ paths:
                         createdAt: { type: string, format: date-time }
                         lastUsedAt: { type: string, format: date-time }
                         expiresAt: { type: string, format: date-time, description: Appareil de confiance seulement }
-                        backupEligible: { type: boolean, description: "Clé WebAuthn : drapeau BE (synchronisable), lu à l'enrôlement" }
-                        backedUp: { type: boolean, description: "Clé WebAuthn : drapeau BS (synchronisée), relu à chaque connexion" }
+                        backupEligible: { type: boolean, description: "WebAuthn : drapeau BE lu à l'enrôlement ; false pour un appareil de confiance" }
+                        backedUp: { type: boolean, description: "WebAuthn : drapeau BS relu à chaque connexion ; false pour un appareil de confiance" }
                       allOf:
                         - if:
                             properties:
-                              kind: { type: string, enum: [security-key, passkey] }
+                              kind: { type: string, enum: [security-key, passkey, trusted-device] }
                           then:
                             required: [backupEligible, backedUp]
+                        - if:
+                            properties:
+                              kind: { type: string, enum: [trusted-device] }
+                          then:
+                            required: [expiresAt]
                   recoveryCodes:
                     type: object
                     required: [remaining, createdAt]
@@ -856,17 +872,17 @@ paths:
         "503": { description: L'audit refuse ; rien n'est renommé }
     delete:
       tags: [auth]
-      summary: Retire la confiance d'un appareil (ADR-0178, planifié)
+      summary: Retire la confiance d'un appareil (ADR-0178)
       description: >
-        Planifié (ADR-0178, Accepté). Seulement un appareil de confiance : une clé ou une
-        passkey se révoque par l'administrateur (ADR-0066). Écrit à l'audit avant d'agir.
+        Livré (ADR-0178). Seulement un appareil de confiance dont l'identifiant porte le préfixe t_ ;
+        une clé ou une passkey se révoque par l'administrateur (ADR-0066). L'identité vient du jeton
+        vérifié, jamais du corps ou d'un paramètre de requête. Écrit à l'audit avant d'agir.
       parameters:
-        - { name: deviceId, in: path, required: true, schema: { type: string } }
+        - { name: deviceId, in: path, required: true, schema: { type: string, pattern: "^t_[A-Za-z0-9_-]{22}$" } }
       responses:
         "204": { description: Confiance retirée }
         "401": { description: Jeton absent ou invalide }
         "404": { description: Aucun appareil de confiance de cet identifiant pour ce compte }
-        "409": { description: "C'est une clé ou une passkey : l'administrateur seul la révoque" }
         "503": { description: L'audit refuse ; rien n'est retiré }
 
   /auth/me/recovery-codes/start:
@@ -3462,14 +3478,15 @@ components:
             inutilisé. Planifié : `push` (ADR-0179). Jamais pour un rôle strict.
           items: { type: string, enum: [totp, webauthn, recovery, push] }
         webauthn: { type: object, description: Les options de `navigator.credentials.get`, quand le compte a une clé }
+        trustDeviceDays: { type: integer, minimum: 1, maximum: 30, description: "ADR-0178 : durée proposée au titulaire, uniquement pour une connexion non stricte et quand MFA_TRUST_DEVICE_DAYS est activé" }
     MFACodeRequest:
       type: object
       required: [challenge, code]
       properties:
         challenge: { type: string }
         code: { type: string, pattern: "^[0-9]{6}$" }
-        trustDevice: { type: boolean, default: false, description: "Planifié (ADR-0178) : la Gateway pose le cookie `ob_trusted_device` ; jamais pour un rôle strict" }
-        deviceName: { type: string, maxLength: 64, description: "Planifié (ADR-0175) : le nom de l'appareil de confiance" }
+        trustDevice: { type: boolean, default: false, description: "ADR-0178 : après vérification réussie, la Gateway pose le cookie HttpOnly ob_trusted_device ; jamais pour un rôle strict" }
+        deviceName: { type: string, maxLength: 64, description: "ADR-0175/0178 : nom facultatif du navigateur de confiance" }
     SecretActionStepUpChallenge:
       type: object
       required: [challenge, expires_in, factors]

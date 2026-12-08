@@ -60,6 +60,10 @@ type AuthenticationService struct {
 	passkeys    domain.PasskeyChallengeRepository
 	strictRoles map[string]bool
 
+	// Trusted browser profiles (ADR-0178); zero days disables the feature.
+	trustedDevices    domain.TrustedDeviceRepository
+	trustedDeviceDays int
+
 	// The audit (ADR-0064); nil writes nothing.
 	audit    AuditEmitter
 	refusals RefusalBudget
@@ -108,7 +112,12 @@ func (s *AuthenticationService) CreateUser(ctx context.Context, username, displa
 // ErrInvalidCredentials whether the username doesn't exist or the
 // password is wrong — never revealing which, a basic enumeration
 // defense.
-func (s *AuthenticationService) Login(ctx context.Context, username, password string) (token string, expiresIn time.Duration, err error) {
+func (s *AuthenticationService) Login(ctx context.Context, username, password string) (string, time.Duration, error) {
+	return s.LoginWithTrustedDevice(ctx, username, password, "")
+}
+
+// LoginWithTrustedDevice checks a browser cookie only after the password has been verified.
+func (s *AuthenticationService) LoginWithTrustedDevice(ctx context.Context, username, password, trustedCookie string) (token string, expiresIn time.Duration, err error) {
 	// A locked identifier is refused before its account is looked up (ADR-0181 §4): the same answer
 	// with or without one, and a right password changes nothing.
 	if err := s.checkLock(ctx, domain.SourceLocal, username); err != nil {
@@ -130,7 +139,7 @@ func (s *AuthenticationService) Login(ctx context.Context, username, password st
 		return "", 0, s.refuse(ctx, domain.SourceLocal, username, u.Username, ErrInvalidCredentials)
 	}
 	// A role that requires the second factor: a challenge, not a token (ADR-0062).
-	return s.tokenOrChallenge(ctx, u, u.Roles, domain.SourceLocal, u.Username)
+	return s.tokenOrChallengeWithTrustedDevice(ctx, u, u.Roles, domain.SourceLocal, u.Username, trustedCookie)
 }
 
 // VerifyToken is what the API Gateway calls on every authenticated

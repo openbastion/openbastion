@@ -327,6 +327,10 @@ export default {
     recoveryLabel: "Code de récupération",
     recoveryHint: "Un des dix codes que vous avez générés depuis votre profil. Chacun ne sert qu'une fois.",
     recoveryBack: "Revenir à mon second facteur",
+    trustDevice: "Faire confiance à ce navigateur pendant {{days}} jours",
+    trustedDeviceName: "Nom de cet appareil (facultatif)",
+    trustedDeviceNameDefault: "Navigateur de confiance",
+    trustedDeviceNameHint: "Par exemple « Ordinateur du bureau ». 64 caractères au plus.",
   },
   legal: {
     aria: "Informations légales",

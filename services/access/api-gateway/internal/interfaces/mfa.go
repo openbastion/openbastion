@@ -17,6 +17,7 @@ import (
 // object (the browser's WebAuthn answer, ADR-0065), forwarded as it is.
 func (g *GatewayServer) handleMFA(upstream string, fields ...string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
 		if r.Method != http.MethodPost {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
@@ -33,6 +34,23 @@ func (g *GatewayServer) handleMFA(upstream string, fields ...string) http.Handle
 		}
 		out := make(map[string]any, len(fields))
 		for _, f := range fields {
+			if f == "trustDevice" {
+				raw, ok := in[f]
+				if !ok {
+					continue
+				}
+				if string(raw) != "true" && string(raw) != "false" {
+					http.Error(w, "the body cannot be read", http.StatusBadRequest)
+					return
+				}
+				var value bool
+				if json.Unmarshal(raw, &value) != nil {
+					http.Error(w, "the body cannot be read", http.StatusBadRequest)
+					return
+				}
+				out[f] = value
+				continue
+			}
 			if strings.HasPrefix(f, "{") {
 				name := strings.Trim(f, "{}")
 				raw := in[name]
@@ -64,6 +82,10 @@ func (g *GatewayServer) handleMFA(upstream string, fields ...string) http.Handle
 		}
 		defer resp.Body.Close()
 		if rejectUpstreamError(w, resp) {
+			return
+		}
+		if !g.setTrustedDeviceCookie(w, resp.Header) {
+			http.Error(w, "upstream unavailable", http.StatusServiceUnavailable)
 			return
 		}
 		w.Header().Set("Content-Type", resp.Header.Get("Content-Type"))
