@@ -155,7 +155,7 @@
   --ob-color-login-panel-text: var(--ob-palette-neutral-0);
   --ob-color-login-panel-muted: var(--ob-palette-login-neutral-400);
   --ob-color-login-panel-body: var(--ob-palette-login-neutral-300);
-  --ob-color-login-panel-footer: var(--ob-palette-login-neutral-500);
+  --ob-color-login-panel-footer: var(--ob-palette-login-neutral-400);
   --ob-color-login-panel-mark-accent: var(--ob-palette-cyan-400);
   --ob-color-login-panel-accent: var(--ob-palette-cyan-600);
   --ob-color-login-text: var(--ob-palette-login-neutral-900);

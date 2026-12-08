@@ -6,6 +6,8 @@
 .portal-identity dt { font-weight: 600; }
 .portal-identity dd { margin: 0; overflow-wrap: anywhere; }
 .portal-sidebar-footer { display: grid; gap: var(--ob-space-2, 0.5rem); }
+.portal-sidebar-footer label > span,
+.portal-sidebar-footer [data-variant="ghost"] { color: var(--ob-color-chrome-muted); }
 .portal-theme { display: grid; gap: var(--ob-space-1, 0.25rem); }
 .portal-resources { display: grid; gap: var(--ob-space-4, 1rem); }
 .portal-section-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ob-space-2, 0.5rem); }
@@ -26,4 +28,4 @@
 .portal-timeline [aria-current="step"] { font-weight: 600; }
 .portal-request-title { margin: 0; font-size: 1.05rem; }
 .portal-language { display: grid; gap: var(--ob-space-1, 0.25rem); }
-.portal-language span { font-size: 0.78rem; color: var(--ob-color-text-tertiary); }
+.portal-language span { font-size: 0.78rem; }

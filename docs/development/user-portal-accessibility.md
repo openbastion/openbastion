@@ -25,3 +25,6 @@ Avant toute revendication de conformité WCAG 2.2 AA, vérifier dans un navigate
 - écran distant : alternative textuelle, commandes clavier et annonces de connexion/déconnexion, sans prétendre que le canevas transmet l'image à un lecteur d'écran.
 
 Les résultats doivent être consignés par écran, langue, thème, navigateur et technologie d'assistance. Toute anomalie doit être corrigée et couverte par un test de non-régression lorsqu'elle est automatisable.
+
+
+Le test d'intégration `TestUserPortal_BilingualAndAddressableRoutesInARealBrowser` injecte également axe-core dans Chromium via le Chrome DevTools Protocol et exécute les règles WCAG 2.2 AA, y compris le contraste calculé sur le rendu réel, sur la connexion et les routes en français et en anglais. Il s'exécute dans l'étape navigateur dédiée de la CI après `npm ci` et le build du portail. Il complète les tests jsdom ; il ne remplace pas les essais clavier, lecteur d'écran, zoom et contraste forcé ci-dessus.
