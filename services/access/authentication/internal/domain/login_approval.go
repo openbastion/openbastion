@@ -7,9 +7,10 @@ import (
 )
 
 var (
-	ErrLoginApprovalLimit = errors.New("login approval request limit reached")
-	ErrLoginApprovalPoll  = errors.New("login approval poll is too frequent")
-	ErrLoginApprovalGone  = errors.New("login approval is no longer pending")
+	ErrLoginApprovalLimit              = errors.New("login approval request limit reached")
+	ErrLoginApprovalPoll               = errors.New("login approval poll is too frequent")
+	ErrLoginApprovalGone               = errors.New("login approval is no longer pending")
+	ErrLoginApprovalDecisionInProgress = errors.New("a login approval decision is in progress")
 )
 
 // LoginApproval is a short-lived second-factor request. The number is never stored, only its

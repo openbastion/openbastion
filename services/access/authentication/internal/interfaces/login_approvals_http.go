@@ -76,6 +76,8 @@ func loginApprovalError(w http.ResponseWriter, err error) {
 		http.Error(w, "poll too frequent", 429)
 	case errors.Is(err, domain.ErrLoginApprovalLimit):
 		http.Error(w, "too many approval requests", 429)
+	case errors.Is(err, domain.ErrLoginApprovalDecisionInProgress):
+		http.Error(w, "an approval decision is already in progress", 409)
 	case errors.Is(err, application.ErrMFAOff):
 		http.Error(w, "login approval is not enabled", 404)
 	case errors.Is(err, application.ErrMFARejected), errors.Is(err, application.ErrLoginApprovalRejected), errors.Is(err, domain.ErrLoginApprovalGone), errors.Is(err, domain.ErrChallengeNotFound):

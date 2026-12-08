@@ -8,6 +8,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/lib/pq"
 	"github.com/openbastion/openbastion/services/access/authentication/internal/domain"
 )
 
@@ -29,13 +30,19 @@ func (s *InMemoryStore) CreateLoginApproval(_ context.Context, a domain.LoginApp
 	if c.PushRequests >= max {
 		return domain.ErrLoginApprovalLimit
 	}
-	c.PushRequests++
-	s.mfa.challenges[key] = c
 	for id, old := range s.mfa.loginApprovals {
-		if old.UserID == a.UserID && (old.Status == "pending" || old.Status == "deciding") {
+		if old.UserID != a.UserID {
+			continue
+		}
+		if old.Status == "deciding" {
+			return domain.ErrLoginApprovalDecisionInProgress
+		}
+		if old.Status == "pending" || bytes.Equal(old.ChallengeHash, a.ChallengeHash) {
 			delete(s.mfa.loginApprovals, id)
 		}
 	}
+	c.PushRequests++
+	s.mfa.challenges[key] = c
 	a.Status = "pending"
 	s.mfa.loginApprovals[a.ID] = cloneLoginApproval(a)
 	return nil
@@ -162,11 +169,25 @@ func (s *PostgresStore) CreateLoginApproval(ctx context.Context, a domain.LoginA
 	if _, err = tx.ExecContext(ctx, `UPDATE mfa_challenges SET push_requests = push_requests + 1 WHERE challenge_hash = $1`, a.ChallengeHash); err != nil {
 		return err
 	}
-	if _, err = tx.ExecContext(ctx, `DELETE FROM mfa_login_approvals WHERE user_id = $1 AND status IN ('pending','deciding')`, a.UserID); err != nil {
+	var deciding bool
+	if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM mfa_login_approvals WHERE user_id=$1 AND status='deciding')`, a.UserID).Scan(&deciding); err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO mfa_login_approvals (id,user_id,challenge_hash,number_hash,application,source_address,requested_at,expires_at,status) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'pending')`, a.ID, a.UserID, a.ChallengeHash, a.NumberHash, a.Application, a.SourceAddress, a.RequestedAt.UTC(), a.ExpiresAt.UTC())
+	if deciding {
+		return domain.ErrLoginApprovalDecisionInProgress
+	}
+	if _, err = tx.ExecContext(ctx, `DELETE FROM mfa_login_approvals WHERE user_id = $1 AND status = 'pending' AND challenge_hash <> $2`, a.UserID, a.ChallengeHash); err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO mfa_login_approvals (id,user_id,challenge_hash,number_hash,application,source_address,requested_at,expires_at,status) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'pending')
+		ON CONFLICT (challenge_hash) DO UPDATE SET id=EXCLUDED.id, user_id=EXCLUDED.user_id, number_hash=EXCLUDED.number_hash,
+		application=EXCLUDED.application, source_address=EXCLUDED.source_address, requested_at=EXCLUDED.requested_at,
+		expires_at=EXCLUDED.expires_at, last_polled_at=NULL, status='pending', decision_claim=NULL, approved_by=NULL`, a.ID, a.UserID, a.ChallengeHash, a.NumberHash, a.Application, a.SourceAddress, a.RequestedAt.UTC(), a.ExpiresAt.UTC())
 	if err != nil {
+		var pgErr *pq.Error
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+			return domain.ErrLoginApprovalDecisionInProgress
+		}
 		return err
 	}
 	return tx.Commit()

@@ -90,6 +90,29 @@ func TestLoginApprovalStore_ThrottlesPolls_ClaimsDecisions_ConsumesOnce_AndCapsR
 			if err := repo.CreateLoginApproval(ctx, approval, 3); !errors.Is(err, domain.ErrLoginApprovalLimit) {
 				t.Fatalf("fourth request: %v", err)
 			}
+			challenge3 := sha256.Sum256([]byte(user + "-challenge-3"))
+			if err := repo.SaveChallenge(ctx, domain.MFAChallenge{Hash: challenge3[:], UserID: user, Roles: []string{"operator"}, Kind: domain.MFAVerify, LoginSource: domain.SourceLocal, LoginName: user, ExpiresAt: now.Add(5 * time.Minute)}); err != nil {
+				t.Fatal(err)
+			}
+			approval.ID, approval.ChallengeHash = "la_"+user+"_decision", challenge3[:]
+			if err := repo.CreateLoginApproval(ctx, approval, 3); err != nil {
+				t.Fatal(err)
+			}
+			claim2 := []byte("fedcba9876543210")
+			if _, err := repo.ClaimLoginApprovalDecision(ctx, user, approval.ID, claim2, now); err != nil {
+				t.Fatal(err)
+			}
+			challenge4 := sha256.Sum256([]byte(user + "-challenge-4"))
+			if err := repo.SaveChallenge(ctx, domain.MFAChallenge{Hash: challenge4[:], UserID: user, Roles: []string{"operator"}, Kind: domain.MFAVerify, LoginSource: domain.SourceLocal, LoginName: user, ExpiresAt: now.Add(5 * time.Minute)}); err != nil {
+				t.Fatal(err)
+			}
+			approval.ID, approval.ChallengeHash = "la_"+user+"_blocked", challenge4[:]
+			if err := repo.CreateLoginApproval(ctx, approval, 3); !errors.Is(err, domain.ErrLoginApprovalDecisionInProgress) {
+				t.Fatalf("request during decision: %v", err)
+			}
+			if err := repo.ReleaseLoginApprovalDecision(ctx, "la_"+user+"_decision", claim2); err != nil {
+				t.Fatal(err)
+			}
 		})
 	}
 }

@@ -701,6 +701,7 @@ paths:
                   expiresIn: { type: integer, description: secondes }
         "401": { description: Défi inconnu, expiré ou épuisé, ou rôle strict }
         "404": { description: Approbation de connexion désactivée }
+        "409": { description: Une décision d'approbation est déjà en cours pour ce compte }
         "429": { description: Budget de connexion de l'adresse ou trois demandes par défi épuisés (`Retry-After`) }
         "503": { description: Audit ou stockage indisponible ; aucune demande active }
 
