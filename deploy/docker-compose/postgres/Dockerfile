@@ -9,7 +9,7 @@ FROM golang:1.27.4-alpine@sha256:0a5f7fe796599ff487605987432e7619ae45beeb2fba4c2
 ARG GOSU_VERSION=v0.0.0-20261025094355-29b939aa5bd4
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
-    GOBIN=/out CGO_ENABLED=0 go install -trimpath "github.com/tianon/gosu@\${GOSU_VERSION}"
+    GOBIN=/out CGO_ENABLED=0 go install -trimpath "github.com/tianon/gosu@${GOSU_VERSION}"
 
 FROM postgres:16-bookworm@sha256:ce3efec6bc404f6b15ebf5d9bed6b45a9d4655aea238d7dacc3467ccb05a1175
 COPY --from=gosu-build /out/gosu /usr/local/bin/gosu
@@ -50,5 +50,5 @@ RUN apt-get -o Acquire::Retries=5 update \
     && dpkg --compare-versions "$libc_version" ge 2.36-9+deb12u15 \
     && dpkg --compare-versions "$libc_bin_version" ge 2.36-9+deb12u15 \
     && dpkg --compare-versions "$util_linux_version" ge 2.38.1-5+deb12u4 \
-    && printf 'apt=%s libapt-pkg6.0=%s libpam=%s libzstd1=%s zstd=%s zlib1g=%s libc6=%s libc-bin=%s util-linux=%s\\n' "$apt_version" "$libapt_version" "$pam_version" "$libzstd_version" "$zstd_version" "$zlib_version" "$libc_version" "$libc_bin_version" "$util_linux_version" \
+    && printf 'apt=%s libapt-pkg6.0=%s libpam=%s libzstd1=%s zstd=%s zlib1g=%s libc6=%s libc-bin=%s util-linux=%s\n' "$apt_version" "$libapt_version" "$pam_version" "$libzstd_version" "$zstd_version" "$zlib_version" "$libc_version" "$libc_bin_version" "$util_linux_version" \
     && rm -rf /var/lib/apt/lists/*
