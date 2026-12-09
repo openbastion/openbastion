@@ -74,7 +74,7 @@ type AuthenticationService struct {
 	lockoutPolicy domain.LockoutPolicy
 
 	// ADR-0179: an existing session may approve a number-matched login.
-	loginApprovals domain.LoginApprovalRepository
+	loginApprovals      domain.LoginApprovalRepository
 	pushApprovalEnabled bool
 }
 
