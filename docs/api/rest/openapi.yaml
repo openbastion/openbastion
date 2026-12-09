@@ -764,6 +764,7 @@ paths:
                         application: { type: string, enum: [admin, user, unknown] }
                         sourceAddress: { type: string, description: "L'adresse d'où vient la connexion, telle que la Gateway la voit" }
         "401": { description: Jeton absent ou invalide }
+        "503": { description: "Réponse interne absente, refusée ou hors forme (champ inconnu, plus d'une demande, valeur JSON en trop) ; c'est aussi la réponse quand MFA_PUSH_APPROVAL n'est pas activé" }
 
   /auth/me/login-approvals/{approvalId}:
     post:
@@ -3482,7 +3483,7 @@ components:
             pour `enrollment_required`, ceux qu'il peut enrôler. Un rôle strict
             (`MFA_PHISHING_RESISTANT_ROLES`) n'admet que `webauthn`. `recovery` (ADR-0177, livré) :
             pour `required` seulement, à côté d'un facteur détenu, quand le compte a un code
-            inutilisé. Planifié : `push` (ADR-0179). Jamais pour un rôle strict.
+            inutilisé. `push` (ADR-0179, livré) : quand `MFA_PUSH_APPROVAL=on`, pour `required` seulement. Jamais pour un rôle strict.
           items: { type: string, enum: [totp, webauthn, recovery, push] }
         webauthn: { type: object, description: Les options de `navigator.credentials.get`, quand le compte a une clé }
         trustDeviceDays: { type: integer, minimum: 1, maximum: 30, description: "ADR-0178 : durée proposée au titulaire, uniquement pour une connexion non stricte et quand MFA_TRUST_DEVICE_DAYS est activé" }

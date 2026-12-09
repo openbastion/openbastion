@@ -37,3 +37,9 @@ La prévisualisation utilise actuellement le serveur Vite de l'Admin UI sur `htt
 - **Ajouter un serveur Vite dédié au portail** : écarté ; il créerait une origine supplémentaire, un nouveau port exposé et un comportement différent du déploiement standard.
 - **Construire le portail dans l'image Go de développement** : écarté ; cela mélangerait les toolchains frontend et backend, alourdirait l'image de développement et compliquerait la reconstruction indépendante des artefacts.
 - **Ne pas servir le portail dans Base44** : écarté ; cela empêcherait de vérifier le parcours User Portal complet dans la prévisualisation utilisée pour le développement.
+
+## Mise en œuvre
+
+8 décembre 2026, commit `ba14c9a`, PR openbastion/openbastion#440 : cibles `user-portal-assets` et `user-portal-build` dans `deploy/base44/Dockerfile`, volume monté en lecture seule et `USER_PORTAL_DIR` sur la Gateway, qui attend `user-portal-build` (`service_completed_successfully`).
+
+**Preuves et limite** : `test/integration/base44_preview_test.go` (`TestBase44Preview_UserPortalIsServedByTheGateway`) vérifie `/portal/`, les assets et le fallback SPA, mais demande la pile Base44 en marche (`BASE44_GATEWAY_URL`) : il n'est joué par aucun workflow de CI, et ne l'a pas été dans la session du 9 décembre 2026, qui n'avait pas Docker.
