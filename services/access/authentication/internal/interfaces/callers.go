@@ -21,6 +21,7 @@ func CallerRules() []mtls.Rule {
 		// verified token's sub.
 		{Method: http.MethodGet, Path: "/auth/v1/internal/users/{user_id}/devices", Template: true, Callers: []string{mtls.APIGateway}},
 		{Method: http.MethodPatch, Path: "/auth/v1/internal/users/{user_id}/devices/{device_id}", Template: true, Callers: []string{mtls.APIGateway}},
+		{Method: http.MethodDelete, Path: "/auth/v1/internal/users/{user_id}/devices/{device_id}", Template: true, Callers: []string{mtls.APIGateway}}, // ADR-0178
 		// ADR-0177: the holder's recovery codes, through the Gateway only.
 		{Method: http.MethodPost, Path: "/auth/v1/internal/users/{user_id}/recovery-codes/start", Template: true, Callers: []string{mtls.APIGateway}},
 		{Method: http.MethodPost, Path: "/auth/v1/internal/users/{user_id}/recovery-codes", Template: true, Callers: []string{mtls.APIGateway}},

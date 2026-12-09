@@ -3,7 +3,7 @@ import { Alert, Badge, Button, Form, Input, Label, Table, TableBody, TableCaptio
 import { ApiError, type Api } from "../../shared/api";
 import { text } from "../../shared/text";
 import { localeCode } from "../../shared/i18n/language";
-import { type Device, loadDevices, maxDeviceName, renameDevice } from "./devices";
+import { type Device, loadDevices, maxDeviceName, renameDevice, revokeTrustedDevice } from "./devices";
 
 // The holder's security keys and their names (ADR-0175): the one gesture the portal offers on a
 // second factor is to name a key. A name is shown as text; one never given shows the key's rank.
@@ -62,6 +62,22 @@ export function MyDevices({ api, onSignOut }: { api: Api; onSignOut: () => void 
     }
   }
 
+  async function revoke(id: string) {
+    setBusy(true);
+    setRefusal(null);
+    try {
+      await revokeTrustedDevice(api, id);
+      setRefusal(null);
+      load();
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) setView({ phase: "expired" });
+      else if (err instanceof ApiError && err.status === 404) { setRefusal(t.gone); load(); }
+      else setRefusal(t.revokeFailed);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   if (view.phase === "loading") return <p role="status">{t.loading}</p>;
   if (view.phase === "expired") {
     return <Alert tone="warning">{text.catalogue.expired}{" "}<Button type="button" variant="ghost" onClick={onSignOut}>{text.catalogue.signInAgain}</Button></Alert>;
@@ -73,7 +89,7 @@ export function MyDevices({ api, onSignOut }: { api: Api; onSignOut: () => void 
       {refusal ? <Alert tone="danger">{refusal}</Alert> : null}
       <Table>
         <TableCaption>{t.caption}</TableCaption>
-        <TableHeader><TableRow><TableHead>{t.name}</TableHead><TableHead>{text.profile.createdAt}</TableHead><TableHead>{text.profile.lastUsedAt}</TableHead><TableHead>{t.actions}</TableHead></TableRow></TableHeader>
+        <TableHeader><TableRow><TableHead>{t.name}</TableHead><TableHead>{text.profile.createdAt}</TableHead><TableHead>{text.profile.lastUsedAt}</TableHead><TableHead>{t.expiresAt}</TableHead><TableHead>{t.actions}</TableHead></TableRow></TableHeader>
         <TableBody>
           {view.devices.map((d, i) => (
             <TableRow key={d.id}>
@@ -90,15 +106,18 @@ export function MyDevices({ api, onSignOut }: { api: Api; onSignOut: () => void 
                 ) : (
                   <span className="inline-flex flex-wrap items-center gap-2">
                     {d.name || <span className="ob-muted">{text.profile.keyN(i + 1)}</span>}
-                    <Badge tone="neutral">{d.kind === "passkey" ? t.passkey : t.securityKey}</Badge>
+                    <Badge tone="neutral">{d.kind === "trusted-device" ? t.trustedDevice : d.kind === "passkey" ? t.passkey : t.securityKey}</Badge>
                     {d.kind === "passkey" && d.backedUp ? <Badge tone="success">{t.synchronized}</Badge> : d.kind === "passkey" && d.backupEligible ? <Badge tone="neutral">{t.synchronizable}</Badge> : null}
                   </span>
                 )}
               </TableCell>
               <TableCell><time dateTime={d.createdAt}>{when().format(new Date(d.createdAt))}</time></TableCell>
               <TableCell>{d.lastUsedAt ? <time dateTime={d.lastUsedAt}>{when().format(new Date(d.lastUsedAt))}</time> : text.profile.neverUsed}</TableCell>
+              <TableCell>{d.expiresAt ? <time dateTime={d.expiresAt}>{when().format(new Date(d.expiresAt))}</time> : "—"}</TableCell>
               <TableCell>
-                {editing === d.id ? null : (
+                {editing === d.id ? null : d.kind === "trusted-device" ? (
+                  <Button type="button" variant="secondary" disabled={busy || editing !== null} onClick={() => revoke(d.id)} aria-label={t.revokeAria(d.name)}>{t.revoke}</Button>
+                ) : (
                   <Button type="button" variant="secondary" disabled={busy || editing !== null} onClick={() => edit(d)} aria-label={t.renameAria(d.name || text.profile.keyN(i + 1))}>{t.rename}</Button>
                 )}
               </TableCell>

@@ -70,6 +70,7 @@ type Device struct {
 	Name       string
 	CreatedAt  time.Time
 	LastUsedAt time.Time // zero: never used
+	ExpiresAt  time.Time // trusted browser only; the fixed expiry is never extended by use
 	// BackupEligible and BackedUp: its provider may copy it, or has copied it, to other devices
 	// (a synced passkey, ADR-0176). Shown, never decisive.
 	BackupEligible, BackedUp bool
@@ -124,7 +125,17 @@ func (s *AuthenticationService) MyDevices(ctx context.Context, userID string) (D
 		return Devices{UserID: userID, Exists: exists}, nil
 	}
 	out := Devices{UserID: userID, Exists: true, Active: true, Devices: []Device{}}
+	if s.trustedDevices != nil && s.trustedDeviceDays > 0 {
+		trusted, err := s.trustedDevices.ListTrustedDevices(ctx, userID, s.clock())
+		if err != nil {
+			return Devices{}, err
+		}
+		for _, d := range trusted {
+			out.Devices = append(out.Devices, trustedDeviceAsDevice(d))
+		}
+	}
 	if s.mfa == nil {
+		sort.SliceStable(out.Devices, func(i, j int) bool { return out.Devices[i].CreatedAt.Before(out.Devices[j].CreatedAt) })
 		return out, nil
 	}
 	keys, err := s.mfa.WebAuthnCredentials(ctx, userID)

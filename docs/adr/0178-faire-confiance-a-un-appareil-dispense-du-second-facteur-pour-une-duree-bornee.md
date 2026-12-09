@@ -44,3 +44,12 @@
 - **Une empreinte du navigateur** (`User-Agent`, résolution, polices) : écarté ; falsifiable, instable, et c'est du pistage.
 - **Une confiance qui se prolonge à chaque usage** : écarté ; un appareil utilisé chaque jour resterait dispensé indéfiniment.
 - **Lier la confiance à l'adresse IP** : écarté ; les adresses changent (réseau mobile, VPN), et l'adresse vue dépend des relais de confiance (ADR-0014).
+
+
+## Trace d'implémentation
+
+- La migration livrée est `016_trusted_devices.sql`, et non `014_trusted_devices.sql` : les migrations `014_recovery_codes.sql` et `015_passkeys.sql` occupent déjà ces numéros sur `main`. Aucun historique de migration existant n'est renommé ni réécrit.
+- Le jeton est généré dans Authentication, le hash seul est stocké, et la Gateway est l'unique composant qui transforme l'en-tête interne mTLS en cookie navigateur. Le cookie n'est jamais renvoyé dans un corps JSON.
+- Les connexions locales et LDAP vérifient le mot de passe avant de consulter la confiance. Le compte strict efface ses appareils à sa prochaine connexion ; OIDC ne passe pas par cette voie.
+- L'API du portail expose le listing et la révocation par identifiant opaque. L'interface de connexion ne propose la confiance que sur un défi de vérification MFA, jamais pendant l'enrôlement ou pour un rôle strict.
+- Vérifications locales ciblées : tests Go Authentication et Gateway, y compris stockage mémoire/PostgreSQL, expiration, limite de dix, liaison au compte, révocation audit-first et attributs du cookie. Les tests UI et les gates CI restent à valider avant de déclarer l'ADR terminé.

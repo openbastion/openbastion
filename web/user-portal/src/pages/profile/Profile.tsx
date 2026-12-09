@@ -59,7 +59,7 @@ export function Profile({ api, me, onSignOut }: { api: Api; me: string; onSignOu
             <dt>{t.totp}</dt><dd>{view.profile.mfa.totp ? <Badge tone="success">{t.configured}</Badge> : <Badge tone="neutral">{t.notConfigured}</Badge>}</dd>
             <dt>{t.keys}</dt><dd>{view.profile.mfa.securityKeys.length === 0 ? t.noKey : t.keyCount(view.profile.mfa.securityKeys.length)}</dd>
           </dl>
-          {view.profile.mfa.securityKeys.length > 0 ? <MyDevices api={api} onSignOut={onSignOut} /> : null}
+          {view.profile.mfa.totp || view.profile.mfa.securityKeys.length > 0 ? <MyDevices api={api} onSignOut={onSignOut} /> : null}
           {view.profile.mfa.totp || view.profile.mfa.securityKeys.length > 0 ? <MyRecoveryCodes api={api} onSignOut={onSignOut} /> : null}
           <p className="ob-muted">{t.where}</p>
         </>

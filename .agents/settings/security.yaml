@@ -35,6 +35,7 @@ strict_defaults:
   ROTATION_WINDOW_UTC:     {default: "à toute heure", format: "HH:MM-HH:MM", service: password-vault, note: "ADR-0041 ; illisible ou nulle : fatal"}
   ROTATION_ALERT_AFTER_FAILURES: {default: 3, min: 1, max: 100, service: password-vault, note: "ADR-0041"}
   AUDIT_RETENTION_MONTHS:  {default: "désactivé", min: 1, max: 120, note: "ADR-0032, avec AUDIT_ARCHIVE_DIR"}
+  MFA_TRUST_DEVICE_DAYS:   {default: 0, min: 0, max: 30, service: authentication, note: "ADR-0178 ; 0 désactivé ; positif exige MFA natif, jamais pour un rôle strict ni OIDC"}
 startup_keys:              # obligatoires avec DATABASE_URL ; jamais dans le dépôt
   - KMS_KEY_HEX             # password-vault, command-recorder — ou Transit (ADR-0049) : TRANSIT_ADDR + TRANSIT_KEY + TRANSIT_TOKEN_FILE (fichier 0600) ou AppRole TRANSIT_ROLE_ID_FILE + TRANSIT_SECRET_ID_FILE (fichiers 0600, ADR-0058 ; jamais les deux), aller-retour au démarrage ; avec les deux, KMS_KEY_HEX ne fait plus que lire
   - TRANSIT                 # video-recorder (ADR-0070 en déploiement ; clé locale réservée au développement) : TRANSIT_ADDR + TRANSIT_KEY + TRANSIT_TOKEN_FILE ou AppRole, TLS CA, aller-retour au démarrage

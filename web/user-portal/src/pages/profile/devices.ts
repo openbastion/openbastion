@@ -1,17 +1,18 @@
 import type { Api } from "../../shared/api";
 
-// The holder's means of signing in, and their names (GET and PATCH /auth/me/devices, ADR-0175).
+// The holder's means of signing in, and their names (GET and PATCH /auth/me/devices, ADR-0175/0178).
 // Read strictly: anything out of the contract rejects the whole list. A name is the holder's own
 // text: shown as text, never as markup, and it decides nothing.
 
 export interface Device {
   id: string;
-  kind: "security-key" | "passkey";
+  kind: "security-key" | "passkey" | "trusted-device";
   name: string;
   backupEligible: boolean;
   backedUp: boolean;
   createdAt: string;
   lastUsedAt?: string;
+  expiresAt?: string;
 }
 
 // The server's bound, after its normalization (ADR-0175 § 2); the field stops the typing there.
@@ -50,14 +51,18 @@ export function validDevices(v: unknown): Device[] | null {
   const out: Device[] = [];
   const seen = new Set<string>();
   for (const d of v.devices) {
-    if (!isObject(d) || !validID(d.id) || seen.has(d.id) || (d.kind !== "security-key" && d.kind !== "passkey")) return null;
+    if (!isObject(d) || seen.has(String(d.id)) || (d.kind !== "security-key" && d.kind !== "passkey" && d.kind !== "trusted-device")) return null;
+    const trusted = d.kind === "trusted-device";
+    if (typeof d.id !== "string" || !(trusted ? /^t_[A-Za-z0-9_-]{22}$/.test(d.id) : validID(d.id))) return null;
     if (typeof d.name !== "string" || [...d.name].length > maxDeviceName || !isDate(d.createdAt)) return null;
     const used = "lastUsedAt" in d;
+    const expires = "expiresAt" in d;
     if (typeof d.backupEligible !== "boolean" || typeof d.backedUp !== "boolean" || (d.backedUp && !d.backupEligible)) return null;
-    const keys = ["id", "kind", "name", "createdAt", "backupEligible", "backedUp", ...(used ? ["lastUsedAt"] : [])];
+    if (trusted ? (!expires || !isDate(d.expiresAt) || Date.parse(d.expiresAt) <= Date.parse(d.createdAt) || d.backupEligible || d.backedUp) : expires) return null;
+    const keys = ["id", "kind", "name", "createdAt", "backupEligible", "backedUp", ...(used ? ["lastUsedAt"] : []), ...(expires ? ["expiresAt"] : [])];
     if (!exactKeys(d, keys) || (used && !isDate(d.lastUsedAt))) return null;
     seen.add(d.id);
-    out.push({ id: d.id, kind: d.kind, name: d.name, createdAt: d.createdAt, backupEligible: d.backupEligible, backedUp: d.backedUp, ...(used ? { lastUsedAt: d.lastUsedAt as string } : {}) });
+    out.push({ id: d.id, kind: d.kind, name: d.name, createdAt: d.createdAt, backupEligible: d.backupEligible, backedUp: d.backedUp, ...(used ? { lastUsedAt: d.lastUsedAt as string } : {}), ...(expires ? { expiresAt: d.expiresAt as string } : {}) });
   }
   return out;
 }
@@ -70,4 +75,11 @@ export async function loadDevices(api: Api, signal: AbortSignal): Promise<Device
 // refuses one out of bounds (400).
 export async function renameDevice(api: Api, id: string, name: string): Promise<void> {
   await api.request<void>("PATCH", `/auth/me/devices/${encodeURIComponent(id)}`, { name });
+}
+
+// revokeTrustedDevice removes only a browser trust record (ADR-0178); the server binds ownership
+// to the authenticated subject and returns the same 404 for another account's identifier.
+export async function revokeTrustedDevice(api: Api, id: string): Promise<void> {
+  if (!/^t_[A-Za-z0-9_-]{22}$/.test(id)) throw new Error("invalid trusted device id");
+  await api.request<void>("DELETE", `/auth/me/devices/${encodeURIComponent(id)}`);
 }

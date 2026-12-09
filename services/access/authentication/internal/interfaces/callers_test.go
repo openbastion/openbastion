@@ -20,10 +20,11 @@ func TestCallerRules(t *testing.T) {
 		mtlstest.Deny("workflow-service", "GET", "/auth/v1/internal/users/user_123/profile"),
 		mtlstest.Deny("session-broker", "GET", "/auth/v1/internal/users/user_123/profile"),
 		mtlstest.Deny("api-gateway", "GET", "/auth/v1/internal/users/user_123/profile/extra"),
-		// A user's own means of signing in (ADR-0175): the Gateway alone, GET and PATCH only.
+		// A user's own means of signing in (ADR-0175, ADR-0178): the Gateway alone.
 		mtlstest.Allow("api-gateway", "GET", "/auth/v1/internal/users/user_123/devices"),
 		mtlstest.Allow("api-gateway", "PATCH", "/auth/v1/internal/users/user_123/devices/k_AAAAAAAAAAAAAAAAAAAAAA"),
-		mtlstest.Deny("api-gateway", "DELETE", "/auth/v1/internal/users/user_123/devices/k_AAAAAAAAAAAAAAAAAAAAAA"),
+		mtlstest.Allow("api-gateway", "DELETE", "/auth/v1/internal/users/user_123/devices/t_AAAAAAAAAAAAAAAAAAAAAA"),
+		mtlstest.Deny("admin-cli", "DELETE", "/auth/v1/internal/users/user_123/devices/t_AAAAAAAAAAAAAAAAAAAAAA"),
 		mtlstest.Deny("api-gateway", "PATCH", "/auth/v1/internal/users/user_123/devices"),
 		mtlstest.Deny("api-gateway", "GET", "/auth/v1/internal/users/user_123/devices/k_AAAAAAAAAAAAAAAAAAAAAA/extra"),
 		mtlstest.Deny("admin-cli", "GET", "/auth/v1/internal/users/user_123/devices"),
@@ -108,6 +109,7 @@ func TestEveryRegisteredRouteHasACaller(t *testing.T) {
 		{Method: "GET", Path: "/auth/v1/internal/users/user_123/profile"},
 		{Method: "GET", Path: "/auth/v1/internal/users/user_123/devices"},
 		{Method: "PATCH", Path: "/auth/v1/internal/users/user_123/devices/k_AAAAAAAAAAAAAAAAAAAAAA"},
+		{Method: "DELETE", Path: "/auth/v1/internal/users/user_123/devices/t_AAAAAAAAAAAAAAAAAAAAAA"},
 		{Method: "GET", Path: "/auth/v1/oidc"},
 		{Method: "POST", Path: "/auth/v1/oidc/start"},
 		{Method: "POST", Path: "/auth/v1/discover"},

@@ -38,11 +38,12 @@ func (s *HTTPServer) Routes() *http.ServeMux {
 	mux.HandleFunc("/auth/v1/login", s.handleLogin)
 	mux.HandleFunc("/auth/v1/verify", s.handleVerify)
 	mux.HandleFunc("GET /auth/v1/internal/users/{user_id}/authorization-context", s.handleGetAuthorizationContext)
-	mux.HandleFunc("GET /auth/v1/internal/users/{user_id}/profile", s.handleGetUserProfile)                 // ADR-0163
-	mux.HandleFunc("GET /auth/v1/internal/users/{user_id}/devices", s.handleGetUserDevices)                 // ADR-0175
-	mux.HandleFunc("PATCH /auth/v1/internal/users/{user_id}/devices/{device_id}", s.handleRenameUserDevice) // ADR-0175
-	mux.HandleFunc("POST /auth/v1/internal/users/{user_id}/recovery-codes/start", s.handleRecoveryStart)    // ADR-0177
-	mux.HandleFunc("POST /auth/v1/internal/users/{user_id}/recovery-codes", s.handleRecoveryGenerate)       // ADR-0177
+	mux.HandleFunc("GET /auth/v1/internal/users/{user_id}/profile", s.handleGetUserProfile)                     // ADR-0163
+	mux.HandleFunc("GET /auth/v1/internal/users/{user_id}/devices", s.handleGetUserDevices)                     // ADR-0175
+	mux.HandleFunc("PATCH /auth/v1/internal/users/{user_id}/devices/{device_id}", s.handleRenameUserDevice)     // ADR-0175
+	mux.HandleFunc("DELETE /auth/v1/internal/users/{user_id}/devices/{device_id}", s.handleRevokeTrustedDevice) // ADR-0178
+	mux.HandleFunc("POST /auth/v1/internal/users/{user_id}/recovery-codes/start", s.handleRecoveryStart)        // ADR-0177
+	mux.HandleFunc("POST /auth/v1/internal/users/{user_id}/recovery-codes", s.handleRecoveryGenerate)           // ADR-0177
 	mux.HandleFunc("/auth/v1/oidc", s.handleOIDCInfo)
 	mux.HandleFunc("/auth/v1/oidc/start", s.handleOIDCStart)
 	mux.HandleFunc("/auth/v1/discover", s.handleDiscover) // ADR-0180
@@ -172,7 +173,7 @@ func (s *HTTPServer) handleLogin(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	token, ttl, err := s.svc.Login(r.Context(), req.Username, req.Password)
+	token, ttl, err := s.svc.LoginWithTrustedDevice(r.Context(), req.Username, req.Password, r.Header.Get(trustedDeviceHeader))
 	if writeMFAChallenge(w, err) || writeLockout(w, err) {
 		return
 	}
@@ -350,7 +351,7 @@ func (s *HTTPServer) handleLDAPLogin(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "the body is not a login", http.StatusBadRequest)
 		return
 	}
-	token, ttl, err := s.svc.LoginLDAP(r.Context(), req.Directory, req.Username, req.Password)
+	token, ttl, err := s.svc.LoginLDAPWithTrustedDevice(r.Context(), req.Directory, req.Username, req.Password, r.Header.Get(trustedDeviceHeader))
 	if err != nil {
 		ldapError(w, err)
 		return
@@ -384,11 +385,12 @@ func ldapError(w http.ResponseWriter, err error) {
 // -- the second factor (ADR-0062) -------------------------------------------------------
 
 type mfaChallengeResponse struct {
-	MFA       string          `json:"mfa"` // "required" or "enrollment_required"
-	Challenge string          `json:"challenge"`
-	ExpiresIn int             `json:"expiresIn"`
-	Factors   []string        `json:"factors"`            // ADR-0065: "totp", "webauthn"
-	WebAuthn  json.RawMessage `json:"webauthn,omitempty"` // the assertion options, for navigator.credentials.get
+	MFA             string          `json:"mfa"` // "required" or "enrollment_required"
+	Challenge       string          `json:"challenge"`
+	ExpiresIn       int             `json:"expiresIn"`
+	Factors         []string        `json:"factors"`            // ADR-0065: "totp", "webauthn"
+	WebAuthn        json.RawMessage `json:"webauthn,omitempty"` // the assertion options, for navigator.credentials.get
+	TrustDeviceDays int             `json:"trustDeviceDays,omitempty"`
 }
 
 // writeMFAChallenge answers a login whose password was right but whose roles require a second
@@ -400,13 +402,15 @@ func writeMFAChallenge(w http.ResponseWriter, err error) bool {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusUnauthorized)
-	_ = json.NewEncoder(w).Encode(mfaChallengeResponse{MFA: c.Kind, Challenge: c.Challenge, ExpiresIn: int(c.ExpiresIn.Seconds()), Factors: c.Factors, WebAuthn: c.WebAuthn})
+	_ = json.NewEncoder(w).Encode(mfaChallengeResponse{MFA: c.Kind, Challenge: c.Challenge, ExpiresIn: int(c.ExpiresIn.Seconds()), Factors: c.Factors, WebAuthn: c.WebAuthn, TrustDeviceDays: c.TrustDeviceDays})
 	return true
 }
 
 type mfaCodeRequest struct {
-	Challenge string `json:"challenge"`
-	Code      string `json:"code"`
+	Challenge   string `json:"challenge"`
+	Code        string `json:"code"`
+	TrustDevice bool   `json:"trustDevice,omitempty"`
+	DeviceName  string `json:"deviceName,omitempty"`
 }
 
 type mfaEnrollRequest struct {
@@ -424,8 +428,10 @@ type mfaEnrollResponse struct {
 
 // webauthnRequest is a challenge and the browser's answer, as it sent it.
 type webauthnRequest struct {
-	Challenge  string          `json:"challenge"`
-	Credential json.RawMessage `json:"credential"`
+	Challenge   string          `json:"challenge"`
+	Credential  json.RawMessage `json:"credential"`
+	TrustDevice bool            `json:"trustDevice,omitempty"`
+	DeviceName  string          `json:"deviceName,omitempty"`
 }
 
 func decodePost(w http.ResponseWriter, r *http.Request, into any) bool {
@@ -456,6 +462,8 @@ func mfaError(w http.ResponseWriter, err error) {
 		http.Error(w, "the second factor was refused", http.StatusUnauthorized)
 	case errors.Is(err, application.ErrDeviceName):
 		http.Error(w, "the device name is out of bounds", http.StatusBadRequest)
+	case errors.Is(err, application.ErrTrustedDevicesOff):
+		http.Error(w, "trusted devices are not enabled", http.StatusNotFound)
 	case errors.Is(err, application.ErrPasskeyOff):
 		http.Error(w, "passkey login is not configured", http.StatusNotFound)
 	case errors.Is(err, application.ErrKind):
@@ -468,6 +476,7 @@ func mfaError(w http.ResponseWriter, err error) {
 
 func writeToken(w http.ResponseWriter, token string, ttl time.Duration) {
 	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
 	_ = json.NewEncoder(w).Encode(loginResponse{AccessToken: token, ExpiresIn: int(ttl.Seconds())})
 }
 
@@ -476,12 +485,12 @@ func (s *HTTPServer) handleMFAVerify(w http.ResponseWriter, r *http.Request) {
 	if !decodePost(w, r, &req) {
 		return
 	}
-	token, ttl, err := s.svc.VerifyMFA(r.Context(), req.Challenge, req.Code)
+	token, ttl, trustedCookie, err := s.svc.VerifyMFAWithTrustedDevice(r.Context(), req.Challenge, req.Code, req.TrustDevice, req.DeviceName)
 	if err != nil {
 		mfaError(w, err)
 		return
 	}
-	writeToken(w, token, ttl)
+	writeTokenWithTrustedCookie(w, token, ttl, trustedCookie, s.svc.TrustedDeviceMaxAgeSeconds())
 }
 
 func (s *HTTPServer) handleMFAEnroll(w http.ResponseWriter, r *http.Request) {
@@ -504,12 +513,12 @@ func (s *HTTPServer) handleWebAuthnVerify(w http.ResponseWriter, r *http.Request
 	if !decodePost(w, r, &req) {
 		return
 	}
-	token, ttl, err := s.svc.VerifyWebAuthn(r.Context(), req.Challenge, req.Credential)
+	token, ttl, trustedCookie, err := s.svc.VerifyWebAuthnWithTrustedDevice(r.Context(), req.Challenge, req.Credential, req.TrustDevice, req.DeviceName)
 	if err != nil {
 		mfaError(w, err)
 		return
 	}
-	writeToken(w, token, ttl)
+	writeTokenWithTrustedCookie(w, token, ttl, trustedCookie, s.svc.TrustedDeviceMaxAgeSeconds())
 }
 
 // webauthnConfirmRequest ends an enrollment, with the key's optional name (ADR-0175).

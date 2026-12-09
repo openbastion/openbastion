@@ -74,6 +74,10 @@ export type SecondFactorText = {
   recoveryLabel: string;
   recoveryHint: string;
   recoveryBack: string;
+  trustDevice: (days: number) => string;
+  trustedDeviceName: string;
+  trustedDeviceNameDefault: string;
+  trustedDeviceNameHint: string;
   helpTitle?: string;
   helpBody?: string;
 };

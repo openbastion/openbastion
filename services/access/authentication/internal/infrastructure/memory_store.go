@@ -21,11 +21,13 @@ type InMemoryStore struct {
 	failures   map[string]loginFailure // ADR-0181, in login_failure_store.go
 	// ADR-0177, in recovery_code_store.go: by user id.
 	recoveryCodes map[string][]memoryRecoveryCode
+	// ADR-0178: trusted browser profiles, by account.
+	trustedDevices map[string][]domain.TrustedDevice
 }
 
 func NewInMemoryStore() *InMemoryStore {
 	return &InMemoryStore{byID: map[string]*domain.User{}, byUsername: map[string]*domain.User{}, attempts: map[string]domain.LoginAttempt{},
-		mfa: memoryMFA{challenges: map[string]domain.MFAChallenge{}, totp: map[string]totpState{}, codes: map[string]enrollmentCode{}, keys: map[string][]domain.WebAuthnCredential{}, actionGrants: map[string]memoryActionGrant{}, actionChallenges: map[string]memoryActionChallenge{}, passkeyChallenges: map[string]domain.PasskeyChallenge{}}}
+		mfa: memoryMFA{challenges: map[string]domain.MFAChallenge{}, totp: map[string]totpState{}, codes: map[string]enrollmentCode{}, keys: map[string][]domain.WebAuthnCredential{}, actionGrants: map[string]memoryActionGrant{}, actionChallenges: map[string]memoryActionChallenge{}, passkeyChallenges: map[string]domain.PasskeyChallenge{}}, trustedDevices: map[string][]domain.TrustedDevice{}}
 }
 
 func (s *InMemoryStore) Create(ctx context.Context, u *domain.User) error {

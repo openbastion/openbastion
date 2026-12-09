@@ -581,6 +581,24 @@ ALTER TABLE mfa_challenges ADD CONSTRAINT mfa_challenges_kind_check
 
 Une génération remplace la série dans une transaction (suppression, puis insertion des dix). Un code se consomme par `UPDATE … SET used_at = $3 WHERE user_id = $1 AND code_hash = $2 AND used_at IS NULL` : deux connexions au même instant n'en usent qu'une. La réinitialisation du second facteur (`mfa reset`) supprime les lignes du compte, que la fonction soit active ou non.
 
+`016_trusted_devices.sql` (ADR-0178) : les profils de navigateur auxquels le titulaire a accordé une dispense MFA temporaire. Le jeton brut ne traverse jamais la base ; seul son SHA-256 est stocké. L'identifiant de révocation est un aléa distinct de 128 bits, préfixé `t_` et encodé base64url. L'expiration est absolue et n'est jamais repoussée à l'usage.
+
+```sql
+CREATE TABLE IF NOT EXISTS trusted_devices (
+    id            BYTEA PRIMARY KEY CHECK (octet_length(id) = 16),
+    user_id       TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    token_hash    BYTEA NOT NULL UNIQUE CHECK (octet_length(token_hash) = 32),
+    name          TEXT NOT NULL,
+    created_at    TIMESTAMPTZ NOT NULL,
+    expires_at    TIMESTAMPTZ NOT NULL CHECK (expires_at > created_at),
+    last_used_at  TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS trusted_devices_user_created_idx ON trusted_devices (user_id, created_at, id);
+CREATE INDEX IF NOT EXISTS trusted_devices_expiry_idx ON trusted_devices (expires_at);
+```
+
+La création tient un verrou consultatif par compte, insère le nouvel appareil puis évince les plus anciens au-delà de dix. La validation est un `UPDATE … RETURNING` atomique lié au compte et à une expiration encore future. Le listing ne retourne jamais le hash. Le retrait et le reset sont bornés par `user_id`.
+
 `012_device_names.sql` (ADR-0175) ajoute `name TEXT NOT NULL DEFAULT ''` : le nom que le titulaire donne à sa clé, à l'enrôlement ou par `PATCH /auth/me/devices/{id}`. Une connexion ne le touche pas (elle n'écrit que `credential`, `sign_count` et `last_used_at`). Le nom ne décide rien : aucune requête ne le lit pour autoriser. Le titulaire désigne une clé par un identifiant opaque (`k_` et 22 caractères base64url, une empreinte SHA-256 de `credential_id`), jamais par `credential_id` lui-même.
 
 `services/access/authentication/migrations/007_identity_provider_bindings.sql` (ADR-0078) : l'émetteur de chaque fournisseur OIDC, retenu à son premier démarrage. Lue et écrite au démarrage seulement, dans une transaction qui tient les lignes (`SELECT … FOR UPDATE`) : deux réplicas qui démarrent ensemble en retiennent un seul. Une ligne ne change que sur un changement déclaré, écrit à l'audit avant.

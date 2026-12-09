@@ -56,8 +56,9 @@ type MFAChallengeRequired struct {
 	ExpiresIn time.Duration
 	// Factors are those that may answer it (ADR-0065): to verify, those the account holds and its
 	// roles accept; to enroll, those its roles accept. WebAuthn are the assertion options.
-	Factors  []string
-	WebAuthn json.RawMessage
+	Factors         []string
+	WebAuthn        json.RawMessage
+	TrustDeviceDays int
 }
 
 func (e *MFAChallengeRequired) Error() string { return "a second factor is required: " + e.Kind }
@@ -85,12 +86,29 @@ func (s *AuthenticationService) mfaRequired(roles []string) bool {
 // tokenOrChallenge ends a login whose password was right: a token, or — when one of the roles
 // requires it — a challenge, and no token.
 func (s *AuthenticationService) tokenOrChallenge(ctx context.Context, u *domain.User, roles []string, source, loginName string) (string, time.Duration, error) {
+	return s.tokenOrChallengeWithTrustedDevice(ctx, u, roles, source, loginName, "")
+}
+
+func (s *AuthenticationService) tokenOrChallengeWithTrustedDevice(ctx context.Context, u *domain.User, roles []string, source, loginName, trustedCookie string) (string, time.Duration, error) {
 	if s.mfa == nil || !s.mfaRequired(roles) {
 		token, ttl, err := s.issue(ctx, u, roles, ActionLogin)
 		if err == nil {
 			s.clearFailures(ctx, source, loginName)
 		}
 		return token, ttl, err
+	}
+	if s.trustedDevices != nil && s.trustedDeviceDays > 0 {
+		device, trusted, err := s.UseTrustedDevice(ctx, u.ID, trustedCookie)
+		if err != nil {
+			return "", 0, err
+		}
+		if trusted {
+			token, ttl, err := s.issueWith(ctx, u, roles, ActionLogin, map[string]string{"second_factor": "trusted_device", "device": trustedDeviceID(device.ID)})
+			if err == nil {
+				s.clearFailures(ctx, source, loginName)
+			}
+			return token, ttl, err
+		}
 	}
 	sealed, _, err := s.mfa.TOTP(ctx, u.ID)
 	if err != nil {
@@ -147,7 +165,11 @@ func (s *AuthenticationService) tokenOrChallenge(ctx context.Context, u *domain.
 	if err := s.mfa.SaveChallenge(ctx, c); err != nil {
 		return "", 0, err
 	}
-	return "", 0, &MFAChallengeRequired{Kind: kind, Challenge: challenge, ExpiresIn: ChallengeTTL, Factors: factors, WebAuthn: options}
+	trustDays := 0
+	if kind == domain.MFAVerify && !strict {
+		trustDays = s.trustedDeviceDays
+	}
+	return "", 0, &MFAChallengeRequired{Kind: kind, Challenge: challenge, ExpiresIn: ChallengeTTL, Factors: factors, WebAuthn: options, TrustDeviceDays: trustDays}
 }
 
 // issue writes the login to the audit, then issues the token: no audit, no token (ADR-0064).
@@ -461,6 +483,11 @@ func (s *AuthenticationService) ResetMFA(ctx context.Context, actor, username st
 	}
 	if s.recoveryStore != nil { // the codes go with the factors they stood in for (ADR-0177 §8)
 		if err := s.recoveryStore.ResetRecoveryCodes(ctx, u.ID); err != nil {
+			return err
+		}
+	}
+	if s.trustedDevices != nil {
+		if err := s.trustedDevices.ResetTrustedDevices(ctx, u.ID); err != nil {
 			return err
 		}
 	}

@@ -81,6 +81,21 @@ describe("User Portal — UP-06, profile", () => {
     expect(calls.filter((c) => c.path === "/me/profile").map((c) => c.method)).toEqual(["GET"]);
   });
 
+  it("shows a trusted browser's fixed expiry and lets the holder revoke it (ADR-0178)", async () => {
+    const trustedID = "t_AAAAAAAAAAAAAAAAAAAAAA";
+    const trusted = { id: trustedID, kind: "trusted-device", name: "Laptop du bureau", createdAt: "2026-12-01T09:00:00Z", lastUsedAt: "2026-12-08T08:30:00Z", expiresAt: "2026-12-15T09:00:00Z", backupEligible: false, backedUp: false };
+    const { calls } = await openProfile({ body: profile() }, {
+      "GET /auth/me/devices": { body: { devices: [trusted] } },
+      [`DELETE /auth/me/devices/${trustedID}`]: { status: 204 },
+    });
+    const row = within(await screen.findByRole("table")).getAllByRole("row")[1];
+    expect(row.textContent).toContain("Appareil de confiance");
+    expect(row.textContent).toContain("Laptop du bureau");
+    expect(row.querySelectorAll("time")[2]?.getAttribute("dateTime")).toBe("2026-12-15T09:00:00Z");
+    fireEvent.click(within(row).getByRole("button", { name: "Révoquer la confiance de Laptop du bureau" }));
+    await waitFor(() => expect(calls.some((c) => c.method === "DELETE" && c.path === `/auth/me/devices/${trustedID}`)).toBe(true));
+  });
+
   it("distinguishes a passkey from a security key and shows when the provider synchronized it", async () => {
     const passkey = { id: keyA, kind: "passkey", name: "iCloud", createdAt: "2026-10-01T09:00:00Z", backupEligible: true, backedUp: true };
     await openProfile({ body: profile() }, { "GET /auth/me/devices": { body: { devices: [passkey] } } });
@@ -118,7 +133,7 @@ describe("User Portal — UP-06, profile", () => {
 
   for (const [status, message] of [
     [400, /Ce nom n'est pas accepté/],
-    [404, /Cette clé n'existe plus/],
+    [404, /Ce moyen de connexion n'existe plus/],
     [503, /ne peut pas être renommée pour l'instant/],
   ] as const) {
     it(`says why a rename is refused (${status})`, async () => {
@@ -132,7 +147,7 @@ describe("User Portal — UP-06, profile", () => {
 
   it("a list out of contract is not shown, and the profile stays", async () => {
     await openProfile({ body: profile() }, { "GET /auth/me/devices": { body: { devices: [{ id: "credential-1", kind: "security-key", name: "x", createdAt: "2026-10-01T09:00:00Z", backupEligible: false, backedUp: false }] } } });
-    expect(await screen.findByText(/Vos clés ne peuvent pas être lues/)).toBeTruthy();
+    expect(await screen.findByText(/Vos moyens de connexion ne peuvent pas être lus/)).toBeTruthy();
     expect(screen.getByText("Alice A.")).toBeTruthy();
     expect(screen.queryByRole("table")).toBeNull();
   });
