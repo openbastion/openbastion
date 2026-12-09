@@ -42,5 +42,5 @@ RUN apt-get update \
         dpkg --compare-versions "$version" ge 1.5.4+dfsg2-5+deb12u1; \
     done \
     && dpkg --compare-versions "$zlib_version" ge 1:1.2.13.dfsg-1+deb12u1 \
-    && printf 'apt=%s libapt-pkg6.0=%s libpam=%s libzstd1=%s zstd=%s zlib1g=%s\n' "$apt_version" "$libapt_version" "$pam_version" "$libzstd_version" "$zstd_version" "$zlib_version" \
+    && printf 'apt=%s libapt-pkg6.0=%s libpam=%s libzstd1=%s zstd=%s zlib1g=%s libc6=%s libc-bin=%s util-linux=%s\n' "$apt_version" "$libapt_version" "$pam_version" "$libzstd_version" "$zstd_version" "$zlib_version" "$libc_version" "$libc_bin_version" "$util_linux_version" \
     && rm -rf /var/lib/apt/lists/*
