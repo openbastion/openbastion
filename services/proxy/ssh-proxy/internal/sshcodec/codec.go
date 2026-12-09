@@ -258,6 +258,13 @@ func (c *Codec) passShellExit(ctx context.Context, client io.ReadWriter, session
 	if !ok {
 		return
 	}
+	// The target's output has ended. Finish the operator's SSH channel explicitly,
+	// after the optional exit-status request, so the client sees a clean EOF/close
+	// rather than the proxy connection disappearing underneath it.
+	defer func() {
+		_ = ch.CloseWrite()
+		_ = ch.Close()
+	}()
 	waited := make(chan error, 1)
 	go func() { waited <- session.Wait() }()
 	var err error
