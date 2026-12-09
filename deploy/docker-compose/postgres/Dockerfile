@@ -23,7 +23,7 @@ RUN apt-get update \
     && apt-get install --no-install-recommends --yes --only-upgrade \
         apt libapt-pkg6.0 \
         libpam-modules libpam-modules-bin libpam-runtime libpam0g \
-        libzstd1 zstd zlib1g \
+        libzstd1 zstd zlib1g \\\n        libc-bin libc6 locales \\\n        bsdutils libblkid1 libfdisk1 libmount1 libsmartcols1 libuuid1 mount util-linux util-linux-extra \\
     && apt_version="$(dpkg-query -W -f='${Version}' apt)" \
     && libapt_version="$(dpkg-query -W -f='${Version}' libapt-pkg6.0)" \
     && pam_modules_version="$(dpkg-query -W -f='${Version}' libpam-modules)" \
@@ -32,7 +32,7 @@ RUN apt-get update \
     && pam_version="$(dpkg-query -W -f='${Version}' libpam0g)" \
     && libzstd_version="$(dpkg-query -W -f='${Version}' libzstd1)" \
     && zstd_version="$(dpkg-query -W -f='${Version}' zstd)" \
-    && zlib_version="$(dpkg-query -W -f='${Version}' zlib1g)" \
+    && zlib_version="$(dpkg-query -W -f='${Version}' zlib1g)" \\\n    && libc_version="$(dpkg-query -W -f='${Version}' libc6)" \\\n    && libc_bin_version="$(dpkg-query -W -f='${Version}' libc-bin)" \\\n    && util_linux_version="$(dpkg-query -W -f='${Version}' util-linux)" \\
     && dpkg --compare-versions "$apt_version" ge 2.6.2 \
     && dpkg --compare-versions "$libapt_version" ge 2.6.2 \
     && for version in "$pam_modules_version" "$pam_modules_bin_version" "$pam_runtime_version" "$pam_version"; do \
@@ -41,6 +41,6 @@ RUN apt-get update \
     && for version in "$libzstd_version" "$zstd_version"; do \
         dpkg --compare-versions "$version" ge 1.5.4+dfsg2-5+deb12u1; \
     done \
-    && dpkg --compare-versions "$zlib_version" ge 1:1.2.13.dfsg-1+deb12u1 \
+    && dpkg --compare-versions "$zlib_version" ge 1:1.2.13.dfsg-1+deb12u1 \\\n    && dpkg --compare-versions "$libc_version" ge 2.36-9+deb12u15 \\\n    && dpkg --compare-versions "$libc_bin_version" ge 2.36-9+deb12u15 \\\n    && dpkg --compare-versions "$util_linux_version" ge 2.38.1-5+deb12u4 \\
     && printf 'apt=%s libapt-pkg6.0=%s libpam=%s libzstd1=%s zstd=%s zlib1g=%s libc6=%s libc-bin=%s util-linux=%s\n' "$apt_version" "$libapt_version" "$pam_version" "$libzstd_version" "$zstd_version" "$zlib_version" "$libc_version" "$libc_bin_version" "$util_linux_version" \
     && rm -rf /var/lib/apt/lists/*
