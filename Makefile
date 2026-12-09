@@ -3,7 +3,7 @@ export GOWORK := $(CURDIR)/go.work
 # golang.org/x/crypto, golang.org/x/sys, github.com/lib/pq — voir
 # NOTES_SANDBOX.md. Prefer the public module proxy, then fall back to direct VCS
 # access on any proxy error (including transient 5xx responses).
-GOPROXY ?= https://proxy.golang.org;direct
+GOPROXY ?= https://proxy.golang.org|direct
 export GOPROXY
 export GOFLAGS :=
 
