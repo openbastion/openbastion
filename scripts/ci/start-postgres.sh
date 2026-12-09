@@ -1,45 +1,35 @@
 #!/usr/bin/env bash
-# Start the ephemeral CI PostgreSQL instance without storing credentials in workflow YAML.
+# Start an isolated CI PostgreSQL instance over a peer-authenticated Unix socket.
 set -Eeuo pipefail
 
 : "${RUNNER_TEMP:?RUNNER_TEMP must be set by GitHub Actions}"
-work="$RUNNER_TEMP/openbastion-postgres"
-auth_file="$work/auth-token"
-container_env="$work/container.env"
+: "${GITHUB_WORKSPACE:?GITHUB_WORKSPACE must be set by GitHub Actions}"
+
+socket_dir="$RUNNER_TEMP/openbastion-postgres-socket"
 test_env="$RUNNER_TEMP/postgres-test-env.sh"
+entrypoint="$GITHUB_WORKSPACE/scripts/ci/postgres-peer-entrypoint.sh"
 
-umask 077
-mkdir -p "$work"
-openssl rand -hex 32 > "$auth_file"
-auth_token="$(cat "$auth_file")"
-echo "::add-mask::$auth_token"
-unset auth_token
+mkdir -p "$socket_dir"
+chmod 0777 "$socket_dir"
+chmod 0755 "$entrypoint"
 
-cat > "$container_env" <<'EOF'
-POSTGRES_USER=openbastion
-POSTGRES_PASSWORD_FILE=/run/secrets/postgres-auth
-POSTGRES_DB=openbastion
-EOF
-chmod 600 "$container_env"
+docker run -d --name openbastion-postgres --network none \
+  -e CI_HOST_UID="$(id -u)" -e CI_HOST_USER="$(id -un)" \
+  -v "$socket_dir:/var/run/postgresql" \
+  -v "$entrypoint:/usr/local/bin/openbastion-postgres-entrypoint:ro" \
+  --entrypoint bash \
+  --health-cmd='pg_isready -h /var/run/postgresql -U postgres' \
+  --health-interval=2s --health-timeout=5s --health-retries=30 \
+  openbastion-postgres:ci /usr/local/bin/openbastion-postgres-entrypoint
 
 cat > "$test_env" <<'EOF'
-pg_auth_token="$(cat "$RUNNER_TEMP/openbastion-postgres/auth-token")"
-export PGPASSWORD="$pg_auth_token"
-unset pg_auth_token
-export TEST_DATABASE_URL="postgres://openbastion@127.0.0.1:5432/openbastion?sslmode=disable"
-export ADR0138_WORKFLOW_DATABASE_URL="postgres://openbastion@127.0.0.1:5432/adr0138_workflow_e2e?sslmode=disable"
-export ADR0138_BROKER_DATABASE_URL="postgres://openbastion@127.0.0.1:5432/adr0138_broker_e2e?sslmode=disable"
-export ADR0138_AUDIT_DATABASE_URL="postgres://openbastion@127.0.0.1:5432/adr0138_audit_e2e?sslmode=disable"
+socket_dir="$RUNNER_TEMP/openbastion-postgres-socket"
+export TEST_DATABASE_URL="postgres://openbastion@/openbastion?host=$socket_dir&sslmode=disable"
+export ADR0138_WORKFLOW_DATABASE_URL="postgres://openbastion@/adr0138_workflow_e2e?host=$socket_dir&sslmode=disable"
+export ADR0138_BROKER_DATABASE_URL="postgres://openbastion@/adr0138_broker_e2e?host=$socket_dir&sslmode=disable"
+export ADR0138_AUDIT_DATABASE_URL="postgres://openbastion@/adr0138_audit_e2e?host=$socket_dir&sslmode=disable"
 EOF
 chmod 600 "$test_env"
-
-docker run -d --name openbastion-postgres \
-  --env-file "$container_env" \
-  --mount "type=bind,src=$auth_file,dst=/run/secrets/postgres-auth,readonly" \
-  -p 127.0.0.1:5432:5432 \
-  --health-cmd='pg_isready -U openbastion' \
-  --health-interval=2s --health-timeout=5s --health-retries=30 \
-  openbastion-postgres:ci
 
 for attempt in $(seq 1 60); do
   status="$(docker inspect --format='{{.State.Health.Status}}' openbastion-postgres)"
