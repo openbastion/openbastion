@@ -25,32 +25,7 @@ jobs:
       - name: Start hardened PostgreSQL 16
         run: |
           docker build -f deploy/docker-compose/postgres/Dockerfile -t openbastion-postgres:ci .
-          umask 077
-          password_file="$RUNNER_TEMP/openbastion-postgres-password"
-          openssl rand -hex 32 > "$password_file"
-          echo "::add-mask::$(cat "$password_file")"
-          cat > "$RUNNER_TEMP/postgres-test-env.sh" <<'EOF'
-          db_password="$(cat "$RUNNER_TEMP/openbastion-postgres-password")"
-          export TEST_DATABASE_URL="postgres://openbastion:${db_password}@127.0.0.1:5432/openbastion?sslmode=disable"
-          export ADR0138_WORKFLOW_DATABASE_URL="postgres://openbastion:${db_password}@127.0.0.1:5432/adr0138_workflow_e2e?sslmode=disable"
-          export ADR0138_BROKER_DATABASE_URL="postgres://openbastion:${db_password}@127.0.0.1:5432/adr0138_broker_e2e?sslmode=disable"
-          export ADR0138_AUDIT_DATABASE_URL="postgres://openbastion:${db_password}@127.0.0.1:5432/adr0138_audit_e2e?sslmode=disable"
-          unset db_password
-          EOF
-          chmod 600 "$RUNNER_TEMP/postgres-test-env.sh"
-          docker run -d --name openbastion-postgres -e POSTGRES_USER=openbastion \
-            -e POSTGRES_PASSWORD_FILE=/run/secrets/postgres-password \
-            -v "$password_file:/run/secrets/postgres-password:ro" -e POSTGRES_DB=openbastion \
-            -p 127.0.0.1:5432:5432 --health-cmd='pg_isready -U openbastion' \
-            --health-interval=2s --health-timeout=5s --health-retries=30 openbastion-postgres:ci
-          for attempt in $(seq 1 60); do
-            status=$(docker inspect --format='{{.State.Health.Status}}' openbastion-postgres)
-            [ "$status" = healthy ] && exit 0
-            [ "$status" = unhealthy ] && { docker logs openbastion-postgres; exit 1; }
-            sleep 2
-          done
-          docker logs openbastion-postgres
-          exit 1
+          bash scripts/ci/start-postgres.sh
       - name: psql
         run: command -v psql || (sudo apt-get -o Acquire::Retries=5 update && sudo apt-get -o Acquire::Retries=5 install -y postgresql-client)
       - name: Provision isolated ADR-0138 service databases
