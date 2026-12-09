@@ -138,9 +138,8 @@ jobs:
         if: ${{ !cancelled() && steps.base.outputs.image == 'clone' }}
         env:
           REF: ${{ steps.base.outputs.ref }}
-          TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           (
             start=$(date +%s)
             if bash test/integration/testdata/rdp/windows/image.sh unpack "$REF" "$RUNNER_TEMP/windows/storage"; then
@@ -153,7 +152,7 @@ jobs:
               # access the package does not give this repository; "manifest unknown" with the tag
               # listed is a digest the registry does not hold. The token is masked, never printed.
               repo=${REF#ghcr.io/}; repo=${repo%@*}
-              bearer=$(curl -s -u "$GITHUB_ACTOR:$TOKEN" "https://ghcr.io/token?service=ghcr.io&scope=repository:$repo:pull" | jq -r '.token // empty')
+              bearer=$(curl -s -u "$GITHUB_ACTOR:${{ secrets.GITHUB_TOKEN }}" "https://ghcr.io/token?service=ghcr.io&scope=repository:$repo:pull" | jq -r '.token // empty')
               echo "::add-mask::$bearer"
               for path in "manifests/${REF#*@}" tags/list; do
                 code=$(curl -s -o "$RUNNER_TEMP/registry.json" -w '%{http_code}' -H "Authorization: Bearer $bearer" \
