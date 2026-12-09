@@ -57,8 +57,8 @@ jobs:
           # Keep the real target's PAM password within its practical input bound.
           # SI-02 creates a 128-character in-flight key stream and gates the TCP
           # relay after a 64-byte chunk; it does not need a 4 KiB PAM password.
-          export VNC_PLAIN_PASSWORD="$(openssl rand -hex 64)"
-          echo "::add-mask::$VNC_PLAIN_PASSWORD"
+          export VNC_PLAIN_AUTH="$(openssl rand -hex 64)"
+          echo "::add-mask::$VNC_PLAIN_AUTH"
           test/integration/testdata/vnc/target.sh "$work" X509Plain >"$work/server.log" 2>&1 &
           echo "$!" > "$work/pid"
           ready=0
@@ -70,7 +70,8 @@ jobs:
           if [[ "$ready" != 1 ]]; then cat "$work/server.log"; exit 1; fi
           # GITHUB_ENV takes NAME=value lines: "export NAME=value" would name the variable
           # "export NAME", and the tests would never see the real target (found 19 Nov. 2026).
-          test/integration/testdata/vnc/target.sh "$work" --env | sed 's/^export //' >> "$GITHUB_ENV"
+          test/integration/testdata/vnc/target.sh "$work" --env > "$RUNNER_TEMP/vnc-target.env"
+          chmod 600 "$RUNNER_TEMP/vnc-target.env"
       # TestScreenFlow_VNCInAHeadlessBrowser drives the built Admin UI, served by the Gateway, in
       # the runner's Chrome, against the real TigerVNC target above: without the build it skips.
       - uses: ./.github/actions/setup-node
@@ -85,6 +86,9 @@ jobs:
           OPENBASTION_VNC_REQUIRED: "1"
         run: |
           source "$RUNNER_TEMP/postgres-test-env.sh"
+          set -a
+          source "$RUNNER_TEMP/vnc-target.env"
+          set +a
           psql "$TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -q -c "$PURGE"
           GOWORK=$PWD/go.work go test -v ./test/integration/... -count=1 -timeout=900s
       - name: Stop real TigerVNC target

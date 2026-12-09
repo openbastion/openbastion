@@ -824,7 +824,7 @@ func realVNCTargetFromEnv(t *testing.T) *realVNCTarget {
 		t.Fatal("OPENBASTION_VNC_INPUT_LOG is required for the real-target input oracle")
 	}
 	return &realVNCTarget{
-		address: address, user: os.Getenv("OPENBASTION_VNC_USER"), password: os.Getenv("OPENBASTION_VNC_PASSWORD"),
+		address: address, user: os.Getenv("OPENBASTION_VNC_USER"), password: os.Getenv("OPENBASTION_VNC_AUTH"),
 		certPEM: certPEM, fingerprint: os.Getenv("OPENBASTION_VNC_PIN"), domain: os.Getenv("OPENBASTION_VNC_SERVER_NAME"), inputLogPath: inputLogPath,
 	}
 }

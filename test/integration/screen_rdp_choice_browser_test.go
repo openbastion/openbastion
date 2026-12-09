@@ -47,7 +47,7 @@ func TestScreenFlow_RDPScreenChoiceInAHeadlessBrowser(t *testing.T) {
 		t.Fatalf("RDP_WINDOWS_CA_FILE: %v", err)
 	}
 	target := rdpStackTarget{address: os.Getenv("RDP_WINDOWS_ADDRESS"), pin: os.Getenv("RDP_WINDOWS_PIN"), certPEM: certPEM,
-		user: os.Getenv("RDP_WINDOWS_USER"), password: os.Getenv("RDP_WINDOWS_PASSWORD"), serverName: os.Getenv("RDP_WINDOWS_SERVER_NAME")}
+		user: os.Getenv("RDP_WINDOWS_USER"), password: os.Getenv("RDP_WINDOWS_AUTH"), serverName: os.Getenv("RDP_WINDOWS_SERVER_NAME")}
 	dump := os.Getenv("RDP_WINDOWS_DUMP")
 	freshWindowsSession(t)
 	// The pipeline is on at the proxy (the default): it is the account's profile that keeps it out.

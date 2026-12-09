@@ -9,7 +9,7 @@ set -u
 update-ca-certificates >/dev/null 2>&1
 Xvfb :1 -screen 0 1280x800x24 >/dev/null 2>&1 &
 sleep 2
-DISPLAY=:1 timeout 40 xfreerdp3 "/v:${RDP_HOST:?}" "/u:${RDP_USER:?}" "/p:${RDP_PASSWORD:?}" \
+DISPLAY=:1 timeout 40 xfreerdp3 "/v:${RDP_HOST:?}" "/u:${RDP_USER:?}" "/p:${RDP_AUTH:?}" \
   /sec:nla /cert:deny /size:1280x800 /log-level:DEBUG ${RDP_RECORD:+"/dump:record,file:$RDP_RECORD"}
 status=$?
 echo "xfreerdp3 exit status: $status"

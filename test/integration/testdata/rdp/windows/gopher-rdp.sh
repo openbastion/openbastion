@@ -26,7 +26,7 @@ CGO_ENABLED=0 GOFLAGS=-mod=readonly go build -trimpath -o "$work/gopher-rdp" ./c
 host=${RDP_WINDOWS_ADDRESS%:*}
 port=${RDP_WINDOWS_ADDRESS##*:}
 status=0
-timeout 40 "$work/gopher-rdp" -host "$host" -port "$port" -user "$RDP_WINDOWS_USER" -pass "$RDP_WINDOWS_PASSWORD" \
+timeout 40 "$work/gopher-rdp" -host "$host" -port "$port" -user "$RDP_WINDOWS_USER" -pass "$RDP_WINDOWS_AUTH" \
   -no-clipboard -auto-reconnect=false -heartbeat 0 -log -log-level=debug -log-file="$work/gopher-rdp.log" \
   > "$work/gopher-rdp.out" 2>&1 || status=$?
 {

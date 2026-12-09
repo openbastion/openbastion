@@ -461,7 +461,7 @@ func recordingWindowsTarget(t *testing.T) recordingRDPTarget {
 		t.Fatalf("RDP_WINDOWS_CA_FILE: %v", err)
 	}
 	target := recordingRDPTarget{address: os.Getenv("RDP_WINDOWS_ADDRESS"), pin: os.Getenv("RDP_WINDOWS_PIN"),
-		user: os.Getenv("RDP_WINDOWS_USER"), password: os.Getenv("RDP_WINDOWS_PASSWORD"), name: os.Getenv("RDP_WINDOWS_SERVER_NAME"),
+		user: os.Getenv("RDP_WINDOWS_USER"), password: os.Getenv("RDP_WINDOWS_AUTH"), name: os.Getenv("RDP_WINDOWS_SERVER_NAME"),
 		roots: x509.NewCertPool(), askWidth: 1280, askHeight: 800, keyPace: 50 * time.Millisecond}
 	if !target.roots.AppendCertsFromPEM(raw) || target.address == "" || target.pin == "" || target.user == "" || target.password == "" || target.name == "" {
 		t.Fatal("RDP_WINDOWS_ADDRESS, _USER, _PASSWORD, _PIN, _SERVER_NAME and _CA_FILE are all needed")
