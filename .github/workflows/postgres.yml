@@ -42,7 +42,7 @@ jobs:
           docker logs openbastion-postgres
           exit 1
       - name: psql
-        run: command -v psql || (sudo apt-get update && sudo apt-get install -y postgresql-client)
+        run: command -v psql || (sudo apt-get -o Acquire::Retries=5 update && sudo apt-get -o Acquire::Retries=5 install -y postgresql-client)
       - name: Provision isolated ADR-0138 service databases
         run: |
           psql "$TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -q -c 'CREATE DATABASE adr0138_workflow_e2e OWNER openbastion'
