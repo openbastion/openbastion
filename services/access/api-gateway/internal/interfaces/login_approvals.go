@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/url"
@@ -144,7 +145,9 @@ func (g *GatewayServer) handleMeLoginApprovals(w http.ResponseWriter, r *http.Re
 	var out loginApprovalListResponse
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
-	if err := dec.Decode(&out); err != nil || out.Items == nil || len(out.Items) > 1 {
+	// The answer is relayed as read, so nothing may follow the one value checked here (ADR-0179):
+	// a second value would reach the approving session unread.
+	if err := dec.Decode(&out); err != nil || !errors.Is(dec.Decode(&struct{}{}), io.EOF) || out.Items == nil || len(out.Items) > 1 {
 		http.Error(w, "approvals unavailable", 503)
 		return
 	}
