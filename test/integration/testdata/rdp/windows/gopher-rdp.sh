@@ -26,9 +26,11 @@ CGO_ENABLED=0 GOFLAGS=-mod=readonly go build -trimpath -o "$work/gopher-rdp" ./c
 host=${RDP_WINDOWS_ADDRESS%:*}
 port=${RDP_WINDOWS_ADDRESS##*:}
 status=0
-timeout 40 "$work/gopher-rdp" -host "$host" -port "$port" -user "$RDP_WINDOWS_USER" -pass "$RDP_WINDOWS_AUTH" \
+auth="$(cat "${RDP_WINDOWS_AUTH_FILE:?}")"
+timeout 40 "$work/gopher-rdp" -host "$host" -port "$port" -user "$RDP_WINDOWS_USER" -pass "$auth" \
   -no-clipboard -auto-reconnect=false -heartbeat 0 -log -log-level=debug -log-file="$work/gopher-rdp.log" \
   > "$work/gopher-rdp.out" 2>&1 || status=$?
+unset auth
 {
   grep -a -v -i -E 'pass|credential|key|hash|nonce|secret|cookie|verifier' "$work/gopher-rdp.log" "$work/gopher-rdp.out" || true
   echo "gopher-rdp exit status: $status (124: still connected after 40 s)"

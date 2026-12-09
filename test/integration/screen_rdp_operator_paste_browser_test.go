@@ -49,7 +49,7 @@ func TestScreenFlow_RDPOperatorPasteInAHeadlessBrowser(t *testing.T) {
 		t.Fatalf("RDP_WINDOWS_CA_FILE: %v", err)
 	}
 	target := rdpStackTarget{address: os.Getenv("RDP_WINDOWS_ADDRESS"), pin: os.Getenv("RDP_WINDOWS_PIN"), certPEM: certPEM,
-		user: os.Getenv("RDP_WINDOWS_USER"), password: os.Getenv("RDP_WINDOWS_AUTH"), serverName: os.Getenv("RDP_WINDOWS_SERVER_NAME")}
+		user: os.Getenv("RDP_WINDOWS_USER"), password: windowsCredentialForTest(t), serverName: os.Getenv("RDP_WINDOWS_SERVER_NAME")}
 	dump := os.Getenv("RDP_WINDOWS_DUMP")
 	freshWindowsSession(t)
 	stack := startRDPScreenStack(t, root, dsn, target, []string{"SCREEN_CLIPBOARD=true"}, []string{"ADMIN_UI_DIR=" + ui})

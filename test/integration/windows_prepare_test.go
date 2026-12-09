@@ -111,7 +111,7 @@ func TestWindowsPrepare_EachCloneGetsItsOwnSecrets_OnTheShareAlone(t *testing.T)
 		run := filepath.Join(dir, "shared", "run")
 		test := envFile(t, filepath.Join(dir, "test.env"))
 		password := readFile(t, filepath.Join(run, "operator-password"))
-		if password == "" || password != test["RDP_WINDOWS_AUTH"] {
+		if password == "" || password != readFile(t, test["RDP_WINDOWS_AUTH_FILE"]) {
 			t.Fatalf("%v: the share's password is not the one the test logs on with", c)
 		}
 		// A clone's wait is bounded once it presents the certificate (readyWatch); an installation's is not.

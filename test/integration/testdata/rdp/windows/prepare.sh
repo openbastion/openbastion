@@ -86,13 +86,17 @@ if [ "$domain" = kerberos ]; then
   printf '%s' openbastion.test > oem/domain
   cp "$here/oem/kerberos-dc.ps1" "$here/oem/kerberos-ready.ps1" oem/
   # The password of the domain's test user; Windows deletes its copy once the user is made.
-  kerberos_password="Kb-$(openssl rand -hex 12)-K1"
-  printf '%s' "$kerberos_password" > oem/kerberos.pass
+  kerberos_auth="Kb-$(openssl rand -hex 12)-K1"
+  printf '%s' "$kerberos_auth" > oem/kerberos.pass
+  printf '%s' "$kerberos_auth" > kerberos-auth
+  chmod 600 kerberos-auth
 fi
 
 pin=$(openssl x509 -in rdp.pem -outform DER | openssl dgst -sha256 | awk '{print $NF}')
 # Windows rejects a password without three of: lower, upper, digit, symbol.
-password="Ob-$(openssl rand -hex 12)-W1"
+operator_auth="Ob-$(openssl rand -hex 12)-W1"
+printf '%s' "$operator_auth" > operator-auth
+chmod 600 operator-auth
 case "$image" in
 base)
   # No secret in the image: no certificate; the installation's password (compose.env) goes with the
@@ -105,7 +109,7 @@ clone)
   # This run's secrets, for run-setup.ps1 in the started image; it removes them from the share.
   mkdir -p shared/run
   mv oem/rdp.pfx oem/rdp.pfx.pass shared/run/
-  printf '%s' "$password" > shared/run/operator-password
+  printf '%s' "$operator_auth" > shared/run/operator-password
   printf '%s' "$depth" > shared/run/color-depth
   chmod 755 shared/run
   chmod 644 shared/run/*
@@ -115,7 +119,7 @@ chmod 755 oem storage shared
 chmod 644 oem/*
 
 cat > compose.env <<ENV
-WINDOWS_PASSWORD=$password
+WINDOWS_PASSWORD=$operator_auth
 WINDOWS_STORAGE_DIR=$dir/storage
 WINDOWS_OEM_DIR=$dir/oem
 WINDOWS_SHARED_DIR=$dir/shared
@@ -126,7 +130,7 @@ cat > test.env <<ENV
 RDP_WINDOWS=1
 RDP_WINDOWS_ADDRESS=127.0.0.1:3389
 RDP_WINDOWS_USER=operator
-RDP_WINDOWS_AUTH=$password
+RDP_WINDOWS_AUTH_FILE=$dir/operator-auth
 RDP_WINDOWS_CA_FILE=$dir/ca.pem
 RDP_WINDOWS_PIN=$pin
 RDP_WINDOWS_SERVER_NAME=$name
@@ -153,7 +157,7 @@ RDP_WINDOWS_KERBEROS=1
 RDP_WINDOWS_KERBEROS_REALM=OPENBASTION.TEST
 RDP_WINDOWS_KERBEROS_KDC=127.0.0.1:88
 RDP_WINDOWS_KERBEROS_USER=krbop
-RDP_WINDOWS_KERBEROS_AUTH=$kerberos_password
+RDP_WINDOWS_KERBEROS_AUTH_FILE=$dir/kerberos-auth
 ENV
 fi
 echo "prepared $dir: the RDP certificate of $name, pin $pin"

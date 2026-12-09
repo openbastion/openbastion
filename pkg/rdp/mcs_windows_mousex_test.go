@@ -14,7 +14,7 @@ func TestRDPWindowsIsolation_MouseXSlowPath(t *testing.T) {
 	if os.Getenv("RDP_WINDOWS") == "" {
 		t.Skip("RDP_WINDOWS not set: this test needs a Windows target (test/integration/testdata/rdp/windows)")
 	}
-	address, user, password := os.Getenv("RDP_WINDOWS_ADDRESS"), os.Getenv("RDP_WINDOWS_USER"), os.Getenv("RDP_WINDOWS_AUTH")
+	address, user, password := os.Getenv("RDP_WINDOWS_ADDRESS"), os.Getenv("RDP_WINDOWS_USER"), windowsCredentialForTest(t)
 	pin, name := os.Getenv("RDP_WINDOWS_PIN"), os.Getenv("RDP_WINDOWS_SERVER_NAME")
 	raw, err := os.ReadFile(os.Getenv("RDP_WINDOWS_CA_FILE"))
 	if err != nil {
@@ -65,7 +65,7 @@ func TestRDPWindowsIsolation_MouseRelativeFastAndSlowPath(t *testing.T) {
 	if os.Getenv("RDP_WINDOWS") == "" {
 		t.Skip("RDP_WINDOWS not set: this test needs a Windows target")
 	}
-	address, user, password := os.Getenv("RDP_WINDOWS_ADDRESS"), os.Getenv("RDP_WINDOWS_USER"), os.Getenv("RDP_WINDOWS_AUTH")
+	address, user, password := os.Getenv("RDP_WINDOWS_ADDRESS"), os.Getenv("RDP_WINDOWS_USER"), windowsCredentialForTest(t)
 	pin, name := os.Getenv("RDP_WINDOWS_PIN"), os.Getenv("RDP_WINDOWS_SERVER_NAME")
 	raw, err := os.ReadFile(os.Getenv("RDP_WINDOWS_CA_FILE"))
 	if err != nil {
