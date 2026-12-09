@@ -175,7 +175,7 @@ describe("User Portal — UP-02, home and resources", () => {
     expect(await screen.findByText("Votre connexion a expiré.")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Se reconnecter" }));
     expect(await screen.findByRole("heading", { name: "Connexion au portail" })).toBeTruthy();
-    expect(calls.filter((c) => c.path !== "/auth/ldap" && c.path !== "/auth/oidc" && c.path !== "/auth/passkey")).toHaveLength(2); // the page's directories and providers aside
+    expect(calls.filter((c) => c.path !== "/auth/ldap" && c.path !== "/auth/oidc" && c.path !== "/auth/passkey" && c.path !== "/auth/me/login-approvals")).toHaveLength(2); // the page's directories and providers aside
   });
 
   it("reads again on demand, and shows nothing while it reads", async () => {

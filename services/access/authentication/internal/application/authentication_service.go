@@ -72,6 +72,10 @@ type AuthenticationService struct {
 	lockout       domain.LoginFailureRepository
 	lockoutKey    []byte
 	lockoutPolicy domain.LockoutPolicy
+
+	// ADR-0179: an existing session may approve a number-matched login.
+	loginApprovals      domain.LoginApprovalRepository
+	pushApprovalEnabled bool
 }
 
 // WithClock replaces the clock; for tests.

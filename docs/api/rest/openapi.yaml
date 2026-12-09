@@ -669,9 +669,11 @@ paths:
   /auth/mfa/push/start:
     post:
       tags: [auth]
-      summary: Demande l'approbation de la connexion à une session ouverte du même compte (ADR-0179, planifié)
+      summary: Demande l'approbation de la connexion à une session ouverte du même compte (ADR-0179)
       description: >
-        Planifié (ADR-0179, Accepté ; `MFA_PUSH_APPROVAL=on`). Quand le défi annonce `push`.
+        Livré (ADR-0179 ; `MFA_PUSH_APPROVAL=on`). Quand le défi annonce `push`. L'application
+        est déduite par la Gateway du Referer same-origin (`/portal/` pour le portail, sinon Admin UI) ; l'adresse source
+        est ajoutée par la Gateway, jamais par le client.
         Rend le nombre de deux chiffres à afficher. La demande vaut 2 minutes ; au plus 3
         par défi, une seule en attente par compte. Budget de connexion par adresse.
       security: []
@@ -697,16 +699,20 @@ paths:
                 properties:
                   number: { type: string, pattern: "^[0-9]{2}$" }
                   expiresIn: { type: integer, description: secondes }
-        "401": { description: Défi inconnu, expiré ou épuisé ; trois demandes déjà faites ; rôle strict }
-        "429": { description: Budget de connexion de l'adresse épuisé (`Retry-After`) }
+        "401": { description: Défi inconnu, expiré ou épuisé, ou rôle strict }
+        "404": { description: Approbation de connexion désactivée }
+        "409": { description: Une décision d'approbation est déjà en cours pour ce compte }
+        "429": { description: Budget de connexion de l'adresse ou trois demandes par défi épuisés (`Retry-After`) }
+        "503": { description: Audit ou stockage indisponible ; aucune demande active }
 
   /auth/mfa/push/poll:
     post:
       tags: [auth]
-      summary: Attend la décision sur une demande d'approbation (ADR-0179, planifié)
+      summary: Attend la décision sur une demande d'approbation (ADR-0179)
       description: >
-        Planifié (ADR-0179, Accepté). Au plus une interrogation par seconde et par défi.
-        L'audit (`auth.login`, `second_factor: push`) avant le jeton.
+        Livré (ADR-0179). Au plus une interrogation par seconde et par défi. Le jeton est
+        émis seulement après audit (`auth.login`, `second_factor: push`, approbateur) ; une
+        décision approuvée ne peut être consommée qu'une fois.
       security: []
       requestBody:
         required: true
@@ -730,9 +736,9 @@ paths:
   /auth/me/login-approvals:
     get:
       tags: [auth]
-      summary: La demande d'approbation en attente pour le compte de l'appelant (ADR-0179, planifié)
+      summary: La demande d'approbation en attente pour le compte de l'appelant (ADR-0179)
       description: >
-        Planifié (ADR-0179, Accepté). Le compte vient du jeton vérifié. Jamais le nombre.
+        Livré (ADR-0179). Le compte vient du jeton vérifié. Jamais le nombre.
         L'Admin UI et le portail l'interrogent toutes les 10 secondes.
       responses:
         "200":
@@ -743,27 +749,28 @@ paths:
             application/json:
               schema:
                 type: object
+                required: [items]
                 properties:
                   items:
                     type: array
                     maxItems: 1
                     items:
                       type: object
-                      required: [id, requestedAt, expiresAt, application]
+                      required: [id, requestedAt, expiresAt, application, sourceAddress]
                       properties:
                         id: { type: string }
                         requestedAt: { type: string, format: date-time }
                         expiresAt: { type: string, format: date-time }
-                        application: { type: string, enum: [admin, user] }
+                        application: { type: string, enum: [admin, user, unknown] }
                         sourceAddress: { type: string, description: "L'adresse d'où vient la connexion, telle que la Gateway la voit" }
         "401": { description: Jeton absent ou invalide }
 
   /auth/me/login-approvals/{approvalId}:
     post:
       tags: [auth]
-      summary: Approuve ou refuse une connexion en recopiant son nombre (ADR-0179, planifié)
+      summary: Approuve ou refuse une connexion en recopiant son nombre (ADR-0179)
       description: >
-        Planifié (ADR-0179, Accepté). Une approbation exige le bon nombre ; un nombre faux
+        Livré (ADR-0179). Une approbation exige le bon nombre ; un nombre faux
         vaut un refus et clôt la demande. Écrit à l'audit avant d'agir.
       parameters:
         - { name: approvalId, in: path, required: true, schema: { type: string } }
@@ -780,7 +787,7 @@ paths:
       responses:
         "204": { description: Décision prise }
         "401": { description: Jeton absent ou invalide }
-        "404": { description: Aucune demande en attente de cet identifiant pour ce compte }
+        "404": { description: Aucune demande en attente de cet identifiant pour ce compte, ou approbation désactivée }
         "503": { description: L'audit refuse ; rien n'est décidé }
 
   /auth/me/devices:

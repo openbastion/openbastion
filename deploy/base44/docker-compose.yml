@@ -128,6 +128,7 @@ services:
       DB_POOL_MAX_IDLE_CONNS: ${AUTHENTICATION_DB_POOL_MAX_IDLE_CONNS-10}
       TOKEN_SIGNING_KEY_HEX: 2239acb116a20ab72fe698d0fbf018a7180072508ab7ce0ab7e9040615956892
       MFA_TRUST_DEVICE_DAYS: ${MFA_TRUST_DEVICE_DAYS:-0} # ADR-0178; disabled by default
+      MFA_PUSH_APPROVAL: ${MFA_PUSH_APPROVAL:-off} # ADR-0179; disabled by default
       # Every login is written to the audit before its token is issued (ADR-0064).
       AUDIT_URL: https://audit-service:8082
       # No demonstration user (ADR-0033): `seed` makes the operator. Its account has a known password,

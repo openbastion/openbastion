@@ -4,6 +4,7 @@
 export { AuthFlow, type AuthFlowProps, type LoginSources, type RememberIdentifier } from "./AuthFlow";
 export { AuthShell, portalAttribute, type AuthShellProps } from "./AuthShell";
 export { SecondFactor, type SecondFactorProps } from "./SecondFactor";
+export { LoginApprovalInbox, type LoginApprovalApi, type LoginApprovalInboxText } from "./LoginApprovalInbox";
 export { EnrollWizard, type EnrollWizardProps } from "./EnrollWizard";
 export { CodeForm, type CodeFormText } from "./CodeForm";
 export type { AuthText, EnrollText, LoginText, PanelText, PortalKind, SecondFactorText, ShellText } from "./text";
@@ -19,6 +20,8 @@ export {
   submitCode,
   submitRecoveryCode,
   signInWithPasskey,
+  startPushApproval,
+  pollPushApproval,
   type KeyKind,
   type AuthPost,
   type Challenge,

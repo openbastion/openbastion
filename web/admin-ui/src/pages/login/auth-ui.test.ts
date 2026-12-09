@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, type Mock } from "vitest";
-import { addBackupKey, type AuthPost, CeremonyError, Challenge, enrollKey, enrollTotp, readChallenge, signInWithPasskey, signWithKey, submitCode, WebAuthnError } from "@openbastion/auth-ui";
+import { addBackupKey, type AuthPost, CeremonyError, Challenge, enrollKey, enrollTotp, readChallenge, signInWithPasskey, signWithKey, submitCode, startPushApproval, pollPushApproval, WebAuthnError } from "@openbastion/auth-ui";
 
 // The ceremonies of @openbastion/auth-ui (ADR-0165), apart from any screen: what is read from a
 // refusal, what is sent, and what is refused before anything is sent. The package is consumed in
@@ -28,8 +28,8 @@ describe("readChallenge", () => {
   });
 
   it("drops factors it does not know, and a challenge left with none is not one", () => {
-    expect(readChallenge(401, { mfa: "required", challenge: "c", factors: ["push", "totp"] })?.factors).toEqual(["totp"]);
-    expect(readChallenge(401, { mfa: "required", challenge: "c", factors: ["push"] })).toBeNull();
+    expect(readChallenge(401, { mfa: "required", challenge: "c", factors: ["push", "totp"] })?.factors).toEqual(["push", "totp"]);
+    expect(readChallenge(401, { mfa: "required", challenge: "c", factors: ["push"] })?.factors).toEqual(["push"]);
   });
 });
 
@@ -73,6 +73,19 @@ describe("the ceremonies send nothing the challenge does not accept", () => {
   it("an answer without a token or a secret is an error, not a login", async () => {
     await expect(submitCode(fakePost({}), required(["totp"]), "123456")).rejects.toThrow("no access token");
     await expect(enrollTotp(fakePost({ otpauthUri: "otpauth://x" }), enrolling(["totp"]), "code")).rejects.toThrow("no secret");
+  });
+});
+
+describe("number-matched login approval (ADR-0179)", () => {
+  it("starts only when push is offered and polls pending or approved results", async () => {
+    const post = vi.fn(async (path: string, _body: Record<string, unknown>): Promise<unknown> => path === "/auth/mfa/push/start" ? { number: "42", expiresIn: 120 } : { status: "pending" });
+    await expect(startPushApproval(post as AuthPost, required(["totp"]))).rejects.toBeInstanceOf(CeremonyError);
+    expect(post).not.toHaveBeenCalled();
+    await expect(startPushApproval(post as AuthPost, required(["push", "totp"]))).resolves.toEqual({ number: "42", expiresIn: 120 });
+    expect(post).toHaveBeenLastCalledWith("/auth/mfa/push/start", { challenge: "ch" });
+    await expect(pollPushApproval(post as AuthPost, required(["push"]))).resolves.toBeNull();
+    post.mockImplementationOnce(async () => ({ accessToken: "approved-token", expiresIn: 3600 }));
+    await expect(pollPushApproval(post as AuthPost, required(["push"]))).resolves.toMatchObject({ accessToken: "approved-token" });
   });
 });
 

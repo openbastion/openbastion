@@ -1,6 +1,6 @@
 import { FormEvent, KeyboardEvent, ReactNode, useId, useRef, useState } from "react";
 import { Button, Checkbox, Form, Input, Label } from "@openbastion/ui";
-import { AuthPost, Challenge, signWithKey, submitCode, submitRecoveryCode } from "./ceremonies";
+import { AuthPost, Challenge, pollPushApproval, signWithKey, startPushApproval, submitCode, submitRecoveryCode } from "./ceremonies";
 import { CodeForm } from "./CodeForm";
 import { EnrollWizard } from "./EnrollWizard";
 import { fieldClass, ghostHoverClass, Heading, hintClass, Icon, join, linkClass, StepMark, submitClass } from "./parts";
@@ -23,7 +23,7 @@ export type SecondFactorProps = {
   passkey?: boolean;
 };
 
-type Method = "webauthn" | "totp";
+type Method = "webauthn" | "totp" | "push";
 
 // SecondFactor: the second step of a login whose password was right (ADR-0062, ADR-0065,
 // ADR-0066). The factors are the challenge's, never the page's choice: a strict role sees its key
@@ -33,12 +33,14 @@ export function SecondFactor({ post, challenge, text, enrollText, renderError, o
   const ids = useId();
   const key = challenge.factors.includes("webauthn");
   const totp = challenge.factors.includes("totp");
-  const [method, setMethod] = useState<Method>(key ? "webauthn" : "totp");
+  const push = challenge.factors.includes("push");
+  const [method, setMethod] = useState<Method>(key ? "webauthn" : push ? "push" : "totp");
   const [adding, setAdding] = useState(false);
   const [recovering, setRecovering] = useState(false);
   const [recoveryCode, setRecoveryCode] = useState("");
   const [trustDevice, setTrustDevice] = useState(false);
   const [trustedDeviceName, setTrustedDeviceName] = useState(text.trustedDeviceNameDefault);
+  const [pushNumber, setPushNumber] = useState<string>();
   const canTrustDevice = challenge.kind === "required" && typeof challenge.trustDeviceDays === "number";
   const recovery = challenge.kind === "required" && challenge.factors.includes("recovery");
   const [error, setError] = useState<unknown>();
@@ -87,6 +89,21 @@ export function SecondFactor({ post, challenge, text, enrollText, renderError, o
 
   const withKey = () => run(async () => onToken((await signWithKey(post, challenge, credentials, trustDevice, trustedDeviceName)).accessToken));
   const withCode = (code: string) => run(async () => onToken((await submitCode(post, challenge, code, trustDevice, trustedDeviceName)).accessToken));
+  const withPush = () => run(async () => {
+    const started = await startPushApproval(post, challenge);
+    setPushNumber(started.number);
+    const deadline = Date.now() + started.expiresIn * 1000;
+    while (Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 1100));
+      const approved = await pollPushApproval(post, challenge);
+      if (approved) {
+        onToken(approved.accessToken);
+        return;
+      }
+    }
+    setPushNumber(undefined);
+    throw new Error(text.pushExpired);
+  });
 
   // The recovery code leaves the form as soon as it is sent, right or wrong: the server consumes it
   // only when it is right, and a code typed twice is not worth keeping on the screen.
@@ -97,7 +114,7 @@ export function SecondFactor({ post, challenge, text, enrollText, renderError, o
     run(async () => onToken((await submitRecoveryCode(post, challenge, sent)).accessToken));
   }
 
-  const methods: Method[] = [...(key ? (["webauthn"] as const) : []), ...(totp ? (["totp"] as const) : [])];
+  const methods: Method[] = [...(key ? (["webauthn"] as const) : []), ...(push ? (["push"] as const) : []), ...(totp ? (["totp"] as const) : [])];
   // Arrow keys move between tabs (WAI-ARIA tabs pattern).
   function onTabKey(e: KeyboardEvent, index: number) {
     if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
@@ -117,6 +134,16 @@ export function SecondFactor({ post, challenge, text, enrollText, renderError, o
     </div>
   );
   const codePanel = <CodeForm text={text} busy={busy} onCode={withCode} />;
+  const pushPanel = (
+    <div className="grid gap-4 rounded-login-control border border-login-border bg-login-surface p-5 text-center">
+      <Icon glyph="phone" className="mx-auto size-6 text-login-accent" />
+      <p className={hintClass}>{text.pushHint}</p>
+      {pushNumber ? <p className="m-0 font-mono text-4xl font-semibold tracking-[0.3em] text-login-text" aria-label={text.pushWaiting}>{pushNumber}</p> : null}
+      <Button variant="primary" className={submitClass} onClick={withPush} disabled={busy}>
+        {pushNumber ? text.pushWaiting : text.pushStart}
+      </Button>
+    </div>
+  );
 
   return (
     <section className={join("grid w-full", className)} aria-label={text.aria} aria-busy={busy}>
@@ -168,7 +195,7 @@ export function SecondFactor({ post, challenge, text, enrollText, renderError, o
         </Form>
       ) : methods.length > 1 ? (
         <>
-          <div role="tablist" aria-label={text.tabsAria} className="mb-4 grid grid-cols-2 gap-1 rounded-login-control border border-login-border bg-login-surface p-1">
+          <div role="tablist" aria-label={text.tabsAria} className={join("mb-4 grid gap-1 rounded-login-control border border-login-border bg-login-surface p-1", methods.length === 3 ? "grid-cols-3" : "grid-cols-2")}>
             {methods.map((m, i) => (
               <button
                 key={m}
@@ -189,16 +216,18 @@ export function SecondFactor({ post, challenge, text, enrollText, renderError, o
                 )}
               >
                 <Icon glyph={m === "webauthn" ? "key" : "phone"} />
-                {m === "webauthn" ? text.tabKey : text.tabCode}
+                {m === "webauthn" ? text.tabKey : m === "push" ? text.tabPush : text.tabCode}
               </button>
             ))}
           </div>
           <div role="tabpanel" id={`${ids}-panel-${method}`} aria-labelledby={`${ids}-tab-${method}`}>
-            {method === "webauthn" ? keyPanel : codePanel}
+            {method === "webauthn" ? keyPanel : method === "push" ? pushPanel : codePanel}
           </div>
         </>
       ) : key ? (
         keyPanel
+      ) : push ? (
+        pushPanel
       ) : (
         codePanel
       )}

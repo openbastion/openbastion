@@ -35,6 +35,7 @@ type memoryMFA struct {
 	actionChallenges map[string]memoryActionChallenge       // by hex hash (ADR-0097)
 	// passkeyChallenges are the passkey logins under way (ADR-0176), by hex hash.
 	passkeyChallenges map[string]domain.PasskeyChallenge
+	loginApprovals    map[string]domain.LoginApproval // ADR-0179, by opaque ID
 }
 
 func codeKey(source, name string) string { return source + "\x00" + name }
@@ -313,9 +314,9 @@ func (s *PostgresStore) SaveChallenge(ctx context.Context, c domain.MFAChallenge
 
 func (s *PostgresStore) GetChallenge(ctx context.Context, hash []byte) (domain.MFAChallenge, error) {
 	c := domain.MFAChallenge{Hash: hash}
-	err := s.db.QueryRowContext(ctx, `SELECT user_id, roles, kind, login_source, login_name, pending_secret_enc, enrollment_code_hash, webauthn_session, attempts, expires_at
+	err := s.db.QueryRowContext(ctx, `SELECT user_id, roles, kind, login_source, login_name, pending_secret_enc, enrollment_code_hash, webauthn_session, attempts, push_requests, expires_at
 		FROM mfa_challenges WHERE challenge_hash = $1`, hash).Scan(&c.UserID, pq.Array(&c.Roles), &c.Kind, &c.LoginSource, &c.LoginName,
-		&c.PendingSecret, &c.EnrollmentCodeHash, &c.WebAuthnSession, &c.Attempts, &c.ExpiresAt)
+		&c.PendingSecret, &c.EnrollmentCodeHash, &c.WebAuthnSession, &c.Attempts, &c.PushRequests, &c.ExpiresAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return c, domain.ErrChallengeNotFound
 	}

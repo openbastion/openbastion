@@ -146,6 +146,9 @@ func (s *AuthenticationService) tokenOrChallengeWithTrustedDevice(ctx context.Co
 			held = append(held, FactorRecovery)
 		}
 	}
+	if len(held) > 0 && s.pushApprovalEnabled && !strict {
+		held = append(held, FactorPush)
+	}
 	kind, factors := domain.MFAVerify, held
 	if len(held) == 0 { // nothing the roles accept: enroll one, with an administrator's code
 		kind, factors = domain.MFAEnroll, accepted
