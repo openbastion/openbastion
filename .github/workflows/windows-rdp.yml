@@ -259,7 +259,6 @@ jobs:
       # Video Recorder on PostgreSQL: what the operator saw is, to the byte, what an auditor replays.
       - name: RDP recording against Windows
         if: ${{ !cancelled() }}
-        env:
         run: |
           set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
           go test ./services/proxy/rdp-vnc-proxy/internal/interfaces/ -run TestRDPRecording -v -count=1 -timeout=15m
@@ -269,7 +268,6 @@ jobs:
       # remote desktop must follow. Its screenshots join the dump (browser-resize-*.png).
       - name: The resize in a headless browser
         if: ${{ !cancelled() }}
-        env:
         run: |
           set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
           go test ./test/integration/ -run TestScreenFlow_RDPResizeInAHeadlessBrowser -v -count=1 -timeout=20m
@@ -278,7 +276,6 @@ jobs:
       # then both transfers found in the replay and in the audit (browser-clipboard-*.png).
       - name: The clipboard in a headless browser
         if: ${{ !cancelled() }}
-        env:
         run: |
           set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
           go test ./test/integration/ -run TestScreenFlow_RDPClipboardInAHeadlessBrowser -v -count=1 -timeout=20m
@@ -287,7 +284,6 @@ jobs:
       # the recording keeps only its salted fingerprint (browser-paste-*.png).
       - name: An operator's password typed from the page
         if: ${{ !cancelled() }}
-        env:
         run: |
           set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
           go test ./test/integration/ -run TestScreenFlow_RDPOperatorPasteInAHeadlessBrowser -v -count=1 -timeout=20m
@@ -296,7 +292,6 @@ jobs:
       # how many frames it carried, then the replay through the public API (browser-graphics-*.png).
       - name: The graphics pipeline in a headless browser
         if: ${{ !cancelled() }}
-        env:
         run: |
           set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
           go test ./test/integration/ -run TestScreenFlow_RDPGraphicsPipelineInAHeadlessBrowser -v -count=1 -timeout=20m
@@ -306,7 +301,6 @@ jobs:
       # then the replay through the public API (browser-choice-*.png).
       - name: The screen choice in a headless browser
         if: ${{ !cancelled() }}
-        env:
         run: |
           set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
           go test ./test/integration/ -run TestScreenFlow_RDPScreenChoiceInAHeadlessBrowser -v -count=1 -timeout=20m
