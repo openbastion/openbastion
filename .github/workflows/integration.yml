@@ -24,7 +24,7 @@ jobs:
           node-version: "24.21.0"
       # Makefile defaults to direct module fetches; use the public Go proxy with direct fallback
       # for this network-dependent bootstrap step, then the integration tests use the populated cache.
-      - run: make GOPROXY=https://proxy.golang.org,direct proto-tools proto-lint build
+      - run: make proto-tools proto-lint build
       # A real Chromium exercises both frontends. The User Portal journey goes through the real
       # Gateway and Authentication processes; the Admin UI browser tests retain their API fixtures.
       - name: Prepare Admin UI and User Portal browser tests
