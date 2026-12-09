@@ -7,7 +7,7 @@ permissions:
 env:
   GO_VERSION: "1.27.4"
   NODE_VERSION: "24.21.0"
-  GOPROXY: "https://proxy.golang.org;direct"
+  GOPROXY: "https://proxy.golang.org|direct"
 jobs:
   vulnerabilities:
     name: govulncheck and npm audit
