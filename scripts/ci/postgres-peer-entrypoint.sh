@@ -42,9 +42,6 @@ gosu postgres pg_ctl -D "$PGDATA" -o "-c unix_socket_directories=$socket_dir" -w
 gosu postgres psql -h "$socket_dir" -U postgres -v ON_ERROR_STOP=1 <<'SQL'
 CREATE ROLE openbastion WITH LOGIN SUPERUSER;
 CREATE DATABASE openbastion OWNER openbastion;
-CREATE DATABASE adr0138_workflow_e2e OWNER openbastion;
-CREATE DATABASE adr0138_broker_e2e OWNER openbastion;
-CREATE DATABASE adr0138_audit_e2e OWNER openbastion;
 SQL
 gosu postgres pg_ctl -D "$PGDATA" -m fast -w stop
 

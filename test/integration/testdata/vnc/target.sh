@@ -16,8 +16,16 @@ mode=${2:-X509Plain}
 display=${VNC_DISPLAY:-77}
 port=${VNC_PORT:-15977}
 user=operator
-plain_auth=${VNC_PLAIN_AUTH:-}
-if [ -z "$plain_auth" ]; then plain_auth="$(openssl rand -hex 64)"; fi
+plain_auth_file="$work/plain-auth"
+if [ -n "${VNC_PLAIN_AUTH:-}" ]; then
+  plain_auth="$VNC_PLAIN_AUTH"
+elif [ -s "$plain_auth_file" ]; then
+  plain_auth=$(cat "$plain_auth_file")
+else
+  plain_auth="$(openssl rand -hex 64)"
+fi
+printf '%s' "$plain_auth" > "$plain_auth_file"
+chmod 600 "$plain_auth_file"
 vnc_auth_file="$work/vnc-auth"
 if [ -s "$vnc_auth_file" ]; then
   vnc_auth=$(cat "$vnc_auth_file")
