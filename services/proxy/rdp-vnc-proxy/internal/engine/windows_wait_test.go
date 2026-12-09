@@ -166,6 +166,24 @@ func windowsWatchConfig() (container, storage, shared string, stall time.Duratio
 // (RDP_WINDOWS_READY_GRACE).
 const windowsCloneReadyGrace = 10 * time.Minute
 
+// windowsCloneSessionSettle is the time to let Winlogon finish tearing down the
+// console session after the clone's readiness marker. The marker is written just
+// after TermService restarts; it does not prove that the old session is gone.
+// In run 48268515465, the 16-bpp clone was first used about 20 s after the marker
+// and every logon ended with ERRINFO_LOGOFF_BY_USER. The same image at 32 bpp was
+// first used about 178 s after the marker and logged on successfully.
+const windowsCloneSessionSettle = 3 * time.Minute
+
+func windowsCloneSessionSettleDelay() time.Duration {
+	if os.Getenv("RDP_WINDOWS_CLONE") == "" {
+		return 0
+	}
+	if v, err := time.ParseDuration(os.Getenv("RDP_WINDOWS_CLONE_SETTLE")); err == nil && v > 0 {
+		return v
+	}
+	return windowsCloneSessionSettle
+}
+
 // readyWatch ends the wait for a target that presents the pinned certificate and stays unready for
 // grace, counted from the first time it presented it: the certificate can vanish for a moment while
 // Remote Desktop Services restarts, and that must not start the count again. A zero grace never ends

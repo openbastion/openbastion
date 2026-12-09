@@ -97,6 +97,10 @@ func windowsTarget(t *testing.T) rdpWindowsTarget {
 			}
 			if err == nil && (readyFile == "" || readyErr == nil) {
 				t.Logf("the target presents the pinned certificate, its restart over")
+				if delay := windowsCloneSessionSettleDelay(); delay > 0 {
+					t.Logf("the clone is ready; waiting %v for the startup logoff to settle before the first RDP session", delay)
+					time.Sleep(delay)
+				}
 				return
 			}
 			if err == nil {
