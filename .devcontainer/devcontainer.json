@@ -2,9 +2,23 @@
   "name": "OpenBastion Codespace",
   "image": "mcr.microsoft.com/devcontainers/universal:2",
   "features": {
+    "ghcr.io/devcontainers/features/go:1": {
+      "version": "latest",
+      "golangciLintVersion": "latest"
+    },
     "ghcr.io/devcontainers/features/docker-in-docker:4.1.4": {
       "moby": true,
       "azureDnsAutoDetection": true
+    },
+    "ghcr.io/devcontainers/features/docker-compose:2.17.3": {},
+    "ghcr.io/devcontainers/features/git-lfs:1": {}
+  },
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "golang.go",
+        "ms-azuretools.vscode-docker"
+      ]
     }
   },
   "postStartCommand": "sudo bash .devcontainer/use-ephemeral-dind-storage.sh"
