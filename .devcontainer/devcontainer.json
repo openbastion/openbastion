@@ -1,0 +1,11 @@
+{
+  "name": "OpenBastion Codespace",
+  "image": "mcr.microsoft.com/devcontainers/universal:2",
+  "features": {
+    "ghcr.io/devcontainers/features/docker-in-docker:2": {
+      "moby": true,
+      "azureDnsAutoDetection": true
+    }
+  },
+  "postStartCommand": "sudo bash .devcontainer/use-ephemeral-dind-storage.sh"
+}

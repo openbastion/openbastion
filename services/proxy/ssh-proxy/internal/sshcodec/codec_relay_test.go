@@ -191,11 +191,22 @@ func (f *fakeVault) FetchCredential(ctx context.Context, scopeToken, callingProx
 	return proxycore.Fetched{Type: "password", Material: []byte(f.secret), TargetHost: f.targetHost, HostKey: key}, nil
 }
 
-type fakeAudit struct{ events []string }
+type fakeAudit struct {
+	mu     sync.Mutex
+	events []string
+}
 
 func (f *fakeAudit) EmitEvent(ctx context.Context, action, resourceType, resourceID string, success bool) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.events = append(f.events, action)
 	return nil
+}
+
+func (f *fakeAudit) snapshot() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.events...)
 }
 
 // -- the test -------------------------------------------------------------

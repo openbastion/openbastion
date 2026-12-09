@@ -31,7 +31,7 @@ func windowsKerberos(t *testing.T) (rdpWindowsTarget, rdpWindowsKerberos) {
 	}
 	target := windowsTarget(t)
 	k := rdpWindowsKerberos{realm: os.Getenv("RDP_WINDOWS_KERBEROS_REALM"), kdc: os.Getenv("RDP_WINDOWS_KERBEROS_KDC"),
-		user: os.Getenv("RDP_WINDOWS_KERBEROS_USER"), password: os.Getenv("RDP_WINDOWS_KERBEROS_PASSWORD")}
+		user: os.Getenv("RDP_WINDOWS_KERBEROS_USER"), password: windowsKerberosCredentialForTest(t)}
 	if k.realm == "" || k.kdc == "" || k.user == "" || k.password == "" {
 		t.Fatal("RDP_WINDOWS_KERBEROS_REALM, _KDC, _USER and _PASSWORD are all needed")
 	}

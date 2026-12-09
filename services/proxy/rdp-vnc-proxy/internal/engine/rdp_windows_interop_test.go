@@ -57,7 +57,7 @@ func windowsTarget(t *testing.T) rdpWindowsTarget {
 	// If this test fails, the virtual machine's state at that moment (guest_state_test.go).
 	captureGuestStateOnFailure(t)
 	target := rdpWindowsTarget{address: os.Getenv("RDP_WINDOWS_ADDRESS"), user: os.Getenv("RDP_WINDOWS_USER"),
-		password: os.Getenv("RDP_WINDOWS_PASSWORD"), pin: os.Getenv("RDP_WINDOWS_PIN"), name: os.Getenv("RDP_WINDOWS_SERVER_NAME")}
+		password: windowsCredentialForTest(t), pin: os.Getenv("RDP_WINDOWS_PIN"), name: os.Getenv("RDP_WINDOWS_SERVER_NAME")}
 	raw, err := os.ReadFile(os.Getenv("RDP_WINDOWS_CA_FILE"))
 	if err != nil {
 		t.Fatalf("RDP_WINDOWS_CA_FILE: %v", err)
@@ -97,6 +97,10 @@ func windowsTarget(t *testing.T) rdpWindowsTarget {
 			}
 			if err == nil && (readyFile == "" || readyErr == nil) {
 				t.Logf("the target presents the pinned certificate, its restart over")
+				if delay := windowsCloneSessionSettleDelay(); delay > 0 {
+					t.Logf("the clone is ready; waiting %v for the startup logoff to settle before the first RDP session", delay)
+					time.Sleep(delay)
+				}
 				return
 			}
 			if err == nil {

@@ -1,9 +1,10 @@
 GO ?= go
 export GOWORK := $(CURDIR)/go.work
 # golang.org/x/crypto, golang.org/x/sys, github.com/lib/pq — voir
-# NOTES_SANDBOX.md. GOPROXY=direct fonctionne dans tout environnement ;
-# go.sum est committé.
-export GOPROXY := direct
+# NOTES_SANDBOX.md. Prefer the public module proxy, then fall back to direct VCS
+# access on any proxy error (including transient 5xx responses).
+GOPROXY ?= https://proxy.golang.org|direct
+export GOPROXY
 export GOFLAGS :=
 
 ## La version (ADR-0063) : VERSION est la source, en Semantic Versioning. Une construction est

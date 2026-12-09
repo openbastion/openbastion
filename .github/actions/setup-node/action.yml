@@ -16,3 +16,11 @@ runs:
         cache-dependency-path: |
           web/admin-ui/package-lock.json
           web/packages/icons/package-lock.json
+    - name: Configure retries for transient npm registry failures
+      shell: bash
+      run: |
+        {
+          echo "npm_config_fetch_retries=5"
+          echo "npm_config_fetch_retry_mintimeout=20000"
+          echo "npm_config_fetch_retry_maxtimeout=120000"
+        } >> "$GITHUB_ENV"

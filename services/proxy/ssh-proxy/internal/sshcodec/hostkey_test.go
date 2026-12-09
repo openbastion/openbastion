@@ -239,7 +239,7 @@ func throughTheProxy(t *testing.T, vault *fakeVault, sessionHost string) (string
 	case <-done:
 	case <-time.After(5 * time.Second):
 	}
-	return out.String(), audit.events
+	return out.String(), audit.snapshot()
 }
 
 // The address the Broker names reaches the codec from the real SSHServer: a session for an

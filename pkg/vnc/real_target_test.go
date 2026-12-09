@@ -21,7 +21,7 @@ import (
 //	OPENBASTION_VNC_CA_FILE       PEM roots that validate the target's certificate
 //	OPENBASTION_VNC_PIN           SHA-256 of its leaf certificate, in hexadecimal
 //	OPENBASTION_VNC_SERVER_NAME   the name its certificate is valid for
-//	OPENBASTION_VNC_USER, OPENBASTION_VNC_PASSWORD
+//	OPENBASTION_VNC_USER, OPENBASTION_VNC_AUTH
 //
 // test/integration/testdata/vnc/target.sh starts such a target and prints these variables;
 // docs/development/testing.md says how.
@@ -134,7 +134,7 @@ func realTargetConfig(t *testing.T) Config {
 	return Config{
 		Address:        address,
 		Username:       os.Getenv("OPENBASTION_VNC_USER"),
-		Password:       []byte(os.Getenv("OPENBASTION_VNC_PASSWORD")),
+		Password:       []byte(os.Getenv("OPENBASTION_VNC_AUTH")),
 		TLSFingerprint: os.Getenv("OPENBASTION_VNC_PIN"),
 		TLSRoots:       roots,
 		TLSServerName:  os.Getenv("OPENBASTION_VNC_SERVER_NAME"),

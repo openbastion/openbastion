@@ -6,7 +6,7 @@ permissions:
   contents: read
 env:
   GO_VERSION: "1.27.4"
-  GOPROXY: direct
+  GOPROXY: "https://proxy.golang.org|direct"
 jobs:
   version:
     name: version — VERSION is SemVer, a tag is its release

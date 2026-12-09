@@ -16,8 +16,24 @@ mode=${2:-X509Plain}
 display=${VNC_DISPLAY:-77}
 port=${VNC_PORT:-15977}
 user=operator
-plain_password=${VNC_PLAIN_PASSWORD:-long-vault-password-42}
-vnc_password=secret78
+plain_auth_file="$work/plain-auth"
+if [ -n "${VNC_PLAIN_AUTH:-}" ]; then
+  plain_auth="$VNC_PLAIN_AUTH"
+elif [ -s "$plain_auth_file" ]; then
+  plain_auth=$(cat "$plain_auth_file")
+else
+  plain_auth="$(openssl rand -hex 64)"
+fi
+printf '%s' "$plain_auth" > "$plain_auth_file"
+chmod 600 "$plain_auth_file"
+vnc_auth_file="$work/vnc-auth"
+if [ -s "$vnc_auth_file" ]; then
+  vnc_auth=$(cat "$vnc_auth_file")
+else
+  vnc_auth="$(openssl rand -hex 32)"
+  printf '%s' "$vnc_auth" > "$vnc_auth_file"
+  chmod 600 "$vnc_auth_file"
+fi
 pam_service=openbastion-vnc
 server_pid=
 xev_pid=
@@ -32,15 +48,15 @@ install_privileged() {
 }
 
 if [ "$mode" = --env ]; then
-  password=$plain_password
-  [ "$(cat "$work/mode" 2>/dev/null)" = X509Vnc ] && password=$vnc_password
+  auth=$plain_auth
+  [ "$(cat "$work/mode" 2>/dev/null)" = X509Vnc ] && auth=$vnc_auth
   cat <<ENV
 export OPENBASTION_VNC_TARGET=127.0.0.1:$port
 export OPENBASTION_VNC_CA_FILE=$work/cert.pem
 export OPENBASTION_VNC_PIN=$(openssl x509 -in "$work/cert.pem" -outform der | sha256sum | cut -d' ' -f1)
 export OPENBASTION_VNC_SERVER_NAME=vnc-target.test
 export OPENBASTION_VNC_USER=$user
-export OPENBASTION_VNC_PASSWORD=$password
+export OPENBASTION_VNC_AUTH=$auth
 export OPENBASTION_VNC_INPUT_LOG=$work/input.log
 ENV
   exit 0
@@ -65,13 +81,13 @@ if [ ! -s "$work/cert.pem" ]; then
     -keyout "$work/key.pem" -out "$work/cert.pem" -subj /CN=vnc-target.test \
     -addext subjectAltName=DNS:vnc-target.test,DNS:localhost 2>/dev/null
 fi
-printf '%s' "$vnc_password" | tigervncpasswd -f >"$work/passwd"
+printf '%s' "$vnc_auth" | tigervncpasswd -f >"$work/passwd"
 
 cat >"$work/checkpw.sh" <<CHECK
 #!/bin/sh
 # pam_exec gives the password on stdin.
 IFS= read -r given || true
-[ "\$PAM_USER" = "$user" ] && [ "\$given" = "$plain_password" ]
+[ "\$PAM_USER" = "$user" ] && [ "\$given" = "$plain_auth" ]
 CHECK
 chmod 0700 "$work/checkpw.sh"
 cat >"$work/pam-service" <<PAM

@@ -186,7 +186,7 @@ func TestRDPWindowsIsolation_ConnectInitialBisect(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	address, user, password := os.Getenv("RDP_WINDOWS_ADDRESS"), os.Getenv("RDP_WINDOWS_USER"), os.Getenv("RDP_WINDOWS_PASSWORD")
+	address, user, password := os.Getenv("RDP_WINDOWS_ADDRESS"), os.Getenv("RDP_WINDOWS_USER"), windowsCredentialForTest(t)
 	pin, name := os.Getenv("RDP_WINDOWS_PIN"), os.Getenv("RDP_WINDOWS_SERVER_NAME")
 	raw, err := os.ReadFile(os.Getenv("RDP_WINDOWS_CA_FILE"))
 	if err != nil {

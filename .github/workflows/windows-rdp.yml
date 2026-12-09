@@ -50,7 +50,7 @@ env:
   GO_VERSION: "1.27.4"
   # The Admin UI, built for the headless browser step (ADR-0095): the version frontend.yml uses.
   NODE_VERSION: "24.21.0"
-  GOPROXY: direct
+  GOPROXY: "https://proxy.golang.org|direct"
 jobs:
   windows:
     # 16: Windows as installed, the real case (ADR-0086). 32: 32 bpp allowed by policy, the 32-bpp
@@ -138,9 +138,8 @@ jobs:
         if: ${{ !cancelled() && steps.base.outputs.image == 'clone' }}
         env:
           REF: ${{ steps.base.outputs.ref }}
-          TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           (
             start=$(date +%s)
             if bash test/integration/testdata/rdp/windows/image.sh unpack "$REF" "$RUNNER_TEMP/windows/storage"; then
@@ -153,7 +152,7 @@ jobs:
               # access the package does not give this repository; "manifest unknown" with the tag
               # listed is a digest the registry does not hold. The token is masked, never printed.
               repo=${REF#ghcr.io/}; repo=${repo%@*}
-              bearer=$(curl -s -u "$GITHUB_ACTOR:$TOKEN" "https://ghcr.io/token?service=ghcr.io&scope=repository:$repo:pull" | jq -r '.token // empty')
+              bearer=$(curl -s -u "$GITHUB_ACTOR:${{ secrets.GITHUB_TOKEN }}" "https://ghcr.io/token?service=ghcr.io&scope=repository:$repo:pull" | jq -r '.token // empty')
               echo "::add-mask::$bearer"
               for path in "manifests/${REF#*@}" tags/list; do
                 code=$(curl -s -o "$RUNNER_TEMP/registry.json" -w '%{http_code}' -H "Authorization: Bearer $bearer" \
@@ -181,17 +180,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           docker build -f deploy/docker-compose/postgres/Dockerfile -t openbastion-postgres:ci .
-          docker run -d --name openbastion-postgres -e POSTGRES_USER=openbastion -e POSTGRES_PASSWORD=openbastion \
-            -e POSTGRES_DB=openbastion -p 127.0.0.1:5432:5432 \
-            --health-cmd="pg_isready -U openbastion" --health-interval=2s --health-timeout=5s --health-retries=30 openbastion-postgres:ci
-          for attempt in $(seq 1 60); do
-            status=$(docker inspect --format='{{.State.Health.Status}}' openbastion-postgres)
-            [ "$status" = healthy ] && exit 0
-            [ "$status" = unhealthy ] && break
-            sleep 2
-          done
-          docker logs openbastion-postgres
-          exit 1
+          bash scripts/ci/start-postgres.sh
       - uses: ./.github/actions/setup-node
         if: ${{ !cancelled() }}
         with:
@@ -253,9 +242,8 @@ jobs:
       # Video Recorder on PostgreSQL: what the operator saw is, to the byte, what an auditor replays.
       - name: RDP recording against Windows
         if: ${{ !cancelled() }}
-        env:
-          TEST_DATABASE_URL: postgres://openbastion:openbastion@127.0.0.1:5432/openbastion?sslmode=disable
         run: |
+          source "$RUNNER_TEMP/postgres-test-env.sh"
           set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
           go test ./services/proxy/rdp-vnc-proxy/internal/interfaces/ -run TestRDPRecording -v -count=1 -timeout=15m
       # ADR-0095, increment 5: the resize in a real browser. The eight services on real processes,
@@ -264,9 +252,8 @@ jobs:
       # remote desktop must follow. Its screenshots join the dump (browser-resize-*.png).
       - name: The resize in a headless browser
         if: ${{ !cancelled() }}
-        env:
-          TEST_DATABASE_URL: postgres://openbastion:openbastion@127.0.0.1:5432/openbastion?sslmode=disable
         run: |
+          source "$RUNNER_TEMP/postgres-test-env.sh"
           set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
           go test ./test/integration/ -run TestScreenFlow_RDPResizeInAHeadlessBrowser -v -count=1 -timeout=20m
       # ADR-0096, increment 5: the clipboard in a real browser. SCREEN_CLIPBOARD on, both rights for
@@ -274,9 +261,8 @@ jobs:
       # then both transfers found in the replay and in the audit (browser-clipboard-*.png).
       - name: The clipboard in a headless browser
         if: ${{ !cancelled() }}
-        env:
-          TEST_DATABASE_URL: postgres://openbastion:openbastion@127.0.0.1:5432/openbastion?sslmode=disable
         run: |
+          source "$RUNNER_TEMP/postgres-test-env.sh"
           set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
           go test ./test/integration/ -run TestScreenFlow_RDPClipboardInAHeadlessBrowser -v -count=1 -timeout=20m
       # ADR-0133 over RDP: an operator's password, made up and worthless, typed by the proxy from the
@@ -284,9 +270,8 @@ jobs:
       # the recording keeps only its salted fingerprint (browser-paste-*.png).
       - name: An operator's password typed from the page
         if: ${{ !cancelled() }}
-        env:
-          TEST_DATABASE_URL: postgres://openbastion:openbastion@127.0.0.1:5432/openbastion?sslmode=disable
         run: |
+          source "$RUNNER_TEMP/postgres-test-env.sh"
           set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
           go test ./test/integration/ -run TestScreenFlow_RDPOperatorPasteInAHeadlessBrowser -v -count=1 -timeout=20m
       # ADR-0101, before SCREEN_RDPGFX is on by default: the graphics pipeline in a real browser. The
@@ -294,9 +279,8 @@ jobs:
       # how many frames it carried, then the replay through the public API (browser-graphics-*.png).
       - name: The graphics pipeline in a headless browser
         if: ${{ !cancelled() }}
-        env:
-          TEST_DATABASE_URL: postgres://openbastion:openbastion@127.0.0.1:5432/openbastion?sslmode=disable
         run: |
+          source "$RUNNER_TEMP/postgres-test-env.sh"
           set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
           go test ./test/integration/ -run TestScreenFlow_RDPGraphicsPipelineInAHeadlessBrowser -v -count=1 -timeout=20m
       # ADR-0132, increment 4: the operator's screen choice in a real browser. The account allows the
@@ -305,9 +289,8 @@ jobs:
       # then the replay through the public API (browser-choice-*.png).
       - name: The screen choice in a headless browser
         if: ${{ !cancelled() }}
-        env:
-          TEST_DATABASE_URL: postgres://openbastion:openbastion@127.0.0.1:5432/openbastion?sslmode=disable
         run: |
+          source "$RUNNER_TEMP/postgres-test-env.sh"
           set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
           go test ./test/integration/ -run TestScreenFlow_RDPScreenChoiceInAHeadlessBrowser -v -count=1 -timeout=20m
       # ADR-0150: extended side buttons use MOUSEX independently from Fast-Path Input2;
@@ -341,8 +324,9 @@ jobs:
           mkdir -p "$RUNNER_TEMP/windows/freerdp"
           docker run --rm --network host --add-host "$RDP_WINDOWS_SERVER_NAME:127.0.0.1" \
             -v "$RDP_WINDOWS_CA_FILE:/usr/local/share/ca-certificates/rdp-test.crt:ro" \
+            -v "$RDP_WINDOWS_AUTH_FILE:/run/secrets/rdp-auth:ro" \
             -v "$RUNNER_TEMP/windows/freerdp:/out" -e RDP_RECORD=/out/freerdp.dump \
-            -e RDP_HOST="$RDP_WINDOWS_SERVER_NAME:3389" -e RDP_USER="$RDP_WINDOWS_USER" -e RDP_PASSWORD="$RDP_WINDOWS_PASSWORD" \
+            -e RDP_HOST="$RDP_WINDOWS_SERVER_NAME:3389" -e RDP_USER="$RDP_WINDOWS_USER" -e RDP_AUTH_FILE=/run/secrets/rdp-auth \
             openbastion-rdp-reference-client > "$RDP_WINDOWS_DUMP/freerdp-client.log" 2>&1 || true
           sudo chmod -R a+rX "$RUNNER_TEMP/windows/freerdp"
           grep -v -i "password" "$RDP_WINDOWS_DUMP/freerdp-client.log" | grep -E -i "error|fail|connect|mcs|gcc|nego|nla|credssp|exit status" | head -80

@@ -148,6 +148,22 @@ func TestReadyWatch_AClonePresentingTheCertificateWithoutBeingReadyEndsTheWait(t
 	}
 }
 
+func TestWindowsCloneSessionSettleDelay(t *testing.T) {
+	t.Setenv("RDP_WINDOWS_CLONE", "")
+	if got := windowsCloneSessionSettleDelay(); got != 0 {
+		t.Fatalf("a non-clone target: settle delay %v, want none", got)
+	}
+	t.Setenv("RDP_WINDOWS_CLONE", "1")
+	t.Setenv("RDP_WINDOWS_CLONE_SETTLE", "")
+	if got := windowsCloneSessionSettleDelay(); got != windowsCloneSessionSettle {
+		t.Fatalf("a clone: settle delay %v, want %v", got, windowsCloneSessionSettle)
+	}
+	t.Setenv("RDP_WINDOWS_CLONE_SETTLE", "45s")
+	if got := windowsCloneSessionSettleDelay(); got != 45*time.Second {
+		t.Fatalf("a clone, 45s asked: settle delay %v", got)
+	}
+}
+
 func TestReadyWatch_OnlyAClonesWaitIsBounded(t *testing.T) {
 	w := readyWatch{} // a fresh installation: no grace
 	start := time.Now()
