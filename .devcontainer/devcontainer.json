@@ -2,7 +2,7 @@
   "name": "OpenBastion Codespace",
   "image": "mcr.microsoft.com/devcontainers/universal:2",
   "features": {
-    "ghcr.io/devcontainers/features/docker-in-docker:2": {
+    "ghcr.io/devcontainers/features/docker-in-docker:4.1.4": {
       "moby": true,
       "azureDnsAutoDetection": true
     }
