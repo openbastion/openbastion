@@ -50,7 +50,7 @@ env:
   GO_VERSION: "1.27.4"
   # The Admin UI, built for the headless browser step (ADR-0095): the version frontend.yml uses.
   NODE_VERSION: "24.21.0"
-  GOPROXY: "https://proxy.golang.org;direct"
+  GOPROXY: "https://proxy.golang.org|direct"
 jobs:
   windows:
     # 16: Windows as installed, the real case (ADR-0086). 32: 32 bpp allowed by policy, the 32-bpp
