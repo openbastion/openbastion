@@ -24,7 +24,7 @@ Les ADR sont regroupés par domaine. Dans chaque domaine, ils sont rangés dans 
 | 10 | [Proxy base de données](#10-proxy-base-de-données) | 2 |
 | 11 | [Chaîne d'audit](#11-chaîne-daudit) | 13 |
 | 12 | [Lectures auditées](#12-lectures-auditées) | 5 |
-| 13 | [Enregistrement et relecture](#13-enregistrement-et-relecture) | 6 |
+| 13 | [Enregistrement et relecture](#13-enregistrement-et-relecture) | 7 |
 | 14 | [Interfaces et notifications](#14-interfaces-et-notifications) | 18 |
 | 15 | [Déploiement, CI et chaîne d'approvisionnement](#15-déploiement-ci-et-chaîne-dapprovisionnement) | 12 |
 | 16 | [Agents distribués](#16-agents-distribués) | 9 |
@@ -253,6 +253,7 @@ Le stockage des sessions enregistrées, leur relecture et leur recherche.
 | 4 | [ADR-0111](0111-les-marqueurs-de-relecture-video-sont-des-evenements-lateraux.md) | Les marqueurs de relecture vidéo sont des événements latéraux, indépendants des images | Accepté |
 | 5 | [ADR-0080](0080-la-recherche-plein-texte-dechiffre-a-la-volee-dans-une-fenetre-bornee.md) | La recherche plein texte déchiffre à la volée, dans une fenêtre bornée, sans index en clair | Accepté, mise en œuvre en cours |
 | 6 | [ADR-0187](0187-seaweedfs-n-expose-que-s3-et-le-video-recorder-n-a-de-droits-que-sur-son-bucket.md) | SeaweedFS n'expose que S3 au réseau, et le Video Recorder n'a de droits que sur les objets de son bucket | Accepté |
+| 7 | [ADR-0188](0188-postgresql-cree-lui-meme-le-role-du-video-recorder-sans-transmettre-le-mot-de-passe-superutilisateur.md) | PostgreSQL crée lui-même le rôle du Video Recorder ; le mot de passe superutilisateur ne quitte pas son conteneur | Accepté |
 
 ### 14. Interfaces et notifications
 
@@ -545,3 +546,4 @@ Dans l'ordre des numéros, c'est-à-dire l'ordre où les décisions ont été pr
 | [ADR-0185](0185-le-user-portal-est-servable-par-la-gateway-dans-la-previsualisation-base44.md) | Le User Portal est servi par la Gateway dans la prévisualisation Base44 | Accepté | Interfaces et notifications |
 | [ADR-0186](0186-les-refus-d-une-connexion-federee-sont-ecrits-a-l-audit.md) | Les refus d'une connexion fédérée sont écrits à l'audit, sous un nom que l'attaquant ne choisit pas | Accepté | Identité et authentification |
 | [ADR-0187](0187-seaweedfs-n-expose-que-s3-et-le-video-recorder-n-a-de-droits-que-sur-son-bucket.md) | SeaweedFS n'expose que S3 au réseau, et le Video Recorder n'a de droits que sur les objets de son bucket | Accepté | Enregistrement et relecture |
+| [ADR-0188](0188-postgresql-cree-lui-meme-le-role-du-video-recorder-sans-transmettre-le-mot-de-passe-superutilisateur.md) | PostgreSQL crée lui-même le rôle du Video Recorder ; le mot de passe superutilisateur ne quitte pas son conteneur | Accepté | Enregistrement et relecture |
