@@ -118,6 +118,8 @@ func TestBreakGlassApproval_TwoPeopleForAnEmergencyAccess_AcrossEightRealProcess
 	gateway := startService(t, root, gatewayBin, "18718",
 		"AUTHENTICATION_URL=http://127.0.0.1:18717", "SESSION_BROKER_URL="+broker.baseURL,
 		"COMMAND_RECORDER_URL=http://127.0.0.1:18719",
+		// The Admin UI's capabilities are asked of the Authorization Service (ADR-0131).
+		"AUTHORIZATION_URL=http://127.0.0.1:18713",
 		// Six people log in from one address: the default burst of five would refuse the sixth.
 		"CLIENT_LOGIN_BURST=20")
 
@@ -353,6 +355,31 @@ func TestBreakGlassApproval_TwoPeopleForAnEmergencyAccess_AcrossEightRealProcess
 		dan := login("auditor-dan", "dan-password-123")
 		danID := userIDOf(t, dan)
 		review := `{"outcome":"justified","note":"recorder outage confirmed; commands match INC-4521"}`
+
+		// The Admin UI's picture of the same policies (ADR-0131): the review queue is shown to the
+		// reviewer only, and reviewing is not approving, nor the reverse.
+		for name, c := range map[string]struct {
+			token            string
+			review, approval bool
+		}{"the reviewer": {dan, true, false}, "the approver": {bob, false, true}, "the requester": {oncall, false, false}} {
+			req, _ := http.NewRequest(http.MethodGet, gateway.baseURL+"/auth/me/capabilities", nil)
+			req.Header.Set("Authorization", "Bearer "+c.token)
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var caps struct {
+				Capabilities map[string]bool `json:"capabilities"`
+			}
+			decodeErr := json.NewDecoder(resp.Body).Decode(&caps)
+			resp.Body.Close()
+			if resp.StatusCode != http.StatusOK || decodeErr != nil {
+				t.Fatalf("%s's capabilities: %d %v", name, resp.StatusCode, decodeErr)
+			}
+			if review, ok := caps.Capabilities["sessions.reviewBreakGlass"]; !ok || review != c.review || caps.Capabilities["sessions.approve"] != c.approval {
+				t.Fatalf("%s: sessions.reviewBreakGlass=%v (present %v), sessions.approve=%v; want %v, %v", name, review, ok, caps.Capabilities["sessions.approve"], c.review, c.approval)
+			}
+		}
 
 		// The approval wrote the debt; a running session is not reviewed yet.
 		got := gatewayGetSession(t, gateway.baseURL, oncall, s1)

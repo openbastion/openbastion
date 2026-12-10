@@ -88,7 +88,7 @@ func TestCapabilities_AsksForTheVerifiedRolesAndAnswersEachName(t *testing.T) {
 	want := map[string]bool{
 		"accounts.list": false, "accounts.onboard": false, "accounts.rotate": true, "accounts.disable": false,
 		"accounts.pin": false, "accounts.approval": false, "accounts.screenProfile": false, "accounts.kerberos": false, "policies.create": false, "sessions.create": false,
-		"sessions.breakglass": false, "sessions.approve": true, "sessions.read": false, "sessions.terminate": false,
+		"sessions.breakglass": false, "sessions.approve": true, "sessions.reviewBreakGlass": false, "sessions.read": false, "sessions.terminate": false,
 		"secrets.inject": false, "secrets.paste": false, "recordings.read": false, "audit.secretInjections": false, "audit.activityReport": false,
 		"approvalHierarchy.read": false, "approvalHierarchy.manage": false, "approvalHierarchy.reports": false,
 	}
@@ -105,10 +105,38 @@ func TestCapabilities_AsksForTheVerifiedRolesAndAnswersEachName(t *testing.T) {
 	for _, q := range authz.queries {
 		asked[q["resource"].(string)+" "+q["action"].(string)] = true
 	}
-	for _, q := range []string{"vault:account-admin:* vault:account:list", "authz:policy-admin authz:policy:create", "recording:session: recording:session:read", "audit:secret-injections:all audit:secret-injections:read", "audit:activity-report:all audit:activity-report:read", "approval-hierarchy:user: approval-hierarchy:read", "approval-hierarchy:all approval-hierarchy:read", "approval-hierarchy:user: approval-hierarchy:manage", "approval-hierarchy:all approval-hierarchy:manage", "approval-hierarchy:reports: approval-hierarchy:read", "approval-hierarchy:all approval-hierarchy:read"} {
+	for _, q := range []string{"vault:account-admin:* vault:account:list", "authz:policy-admin authz:policy:create", "recording:session: recording:session:read", "audit:secret-injections:all audit:secret-injections:read", "audit:activity-report:all audit:activity-report:read", "approval-hierarchy:user: approval-hierarchy:read", "approval-hierarchy:all approval-hierarchy:read", "approval-hierarchy:user: approval-hierarchy:manage", "approval-hierarchy:all approval-hierarchy:manage", "approval-hierarchy:reports: approval-hierarchy:read", "approval-hierarchy:all approval-hierarchy:read", "breakglass-review:account: session:review"} {
 		if !asked[q] {
 			t.Fatalf("question %q not asked: %v", q, asked)
 		}
+	}
+}
+
+// ADR-0193: the review policy shows the review queue and nothing else; approving and reviewing
+// a break-glass are two authorities, and the UI must not merge them.
+func TestCapabilities_TheReviewPolicyShowsTheReviewAndNotTheApproval(t *testing.T) {
+	authz := &capabilitiesAuthz{answer: func(q map[string]any) bool {
+		return q["resource"] == "breakglass-review:account:" && q["action"] == "session:review" && q["prefix"] == true
+	}}
+	gw, done := capabilitiesGateway(t, authz)
+	defer done()
+	rec := getCapabilities(gw, http.MethodGet, "/auth/me/capabilities", "good-token")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("response %d %s", rec.Code, rec.Body.String())
+	}
+	var got struct {
+		Capabilities map[string]bool `json:"capabilities"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	for name, allowed := range got.Capabilities {
+		if allowed != (name == "sessions.reviewBreakGlass") {
+			t.Fatalf("%s = %v with the review policy only: %v", name, allowed, got.Capabilities)
+		}
+	}
+	if !got.Capabilities["sessions.reviewBreakGlass"] {
+		t.Fatalf("the review policy does not show the review: %v", got.Capabilities)
 	}
 }
 

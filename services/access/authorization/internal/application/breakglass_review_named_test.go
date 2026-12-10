@@ -9,6 +9,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/openbastion/openbastion/services/access/authorization/internal/application"
 	"github.com/openbastion/openbastion/services/access/authorization/internal/domain"
 )
 
@@ -51,5 +52,20 @@ func TestCreatePolicy_RefusesAnAllowThatWouldCoverTheReviewWithoutNamingIt(t *te
 	}
 	if _, err := svc.CreatePolicy(ctx, []string{testAdminRole}, "reviewers", "ops", "breakglass-review:account:*", "session:review", domain.EffectAllow, "admin1"); err != nil {
 		t.Fatalf("the named review policy is refused: %v", err)
+	}
+}
+
+// The Admin UI's picture follows the same rule (ADR-0131, sessions.reviewBreakGlass): an allow on
+// "*" shows no review queue; one that names the prefix does.
+func TestCapabilities_ABroadAllowShowsNoReview(t *testing.T) {
+	ctx := context.Background()
+	queries := []application.CapabilityQuery{{Resource: "breakglass-review:account:", Action: "session:review", Prefix: true}}
+	got, err := storedPolicies(t, allow("broad", "ops", "*", "*")).Capabilities(ctx, []string{"ops"}, queries)
+	if err != nil || got[0] {
+		t.Fatalf("review capability under an allow on *: %v %v, want false", got, err)
+	}
+	got, err = storedPolicies(t, allow("named", "ops", "breakglass-review:account:*", "session:review")).Capabilities(ctx, []string{"ops"}, queries)
+	if err != nil || !got[0] {
+		t.Fatalf("review capability under a named allow: %v %v, want true", got, err)
 	}
 }

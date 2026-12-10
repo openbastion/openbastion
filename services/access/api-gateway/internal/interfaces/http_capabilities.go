@@ -51,6 +51,9 @@ var capabilityCatalogue = []struct {
 		{"session-approve:account:", "session:approve", true},
 		{"breakglass-approve:account:", "session:approve", true},
 	}},
+	// ADR-0193: the review of a break-glass is its own authority, never folded into approve: a
+	// reviewer is the third person, not the approver.
+	{"sessions.reviewBreakGlass", []capabilityCheck{{"breakglass-review:account:", "session:review", true}}},
 	{"sessions.read", []capabilityCheck{{"session-read:account:", "session:read", true}}},
 	{"sessions.terminate", []capabilityCheck{{"session-terminate:account:", "session:terminate", true}}},
 	{"secrets.inject", []capabilityCheck{{"secret:inject:account:", "secret:inject", true}}},

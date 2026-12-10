@@ -24,6 +24,7 @@ export const capabilityNames = [
   "sessions.create",
   "sessions.breakglass",
   "sessions.approve",
+  "sessions.reviewBreakGlass",
   "sessions.read",
   "sessions.terminate",
   "secrets.inject",
