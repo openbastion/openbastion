@@ -199,6 +199,7 @@ services:
     environment:
       VIDEO_RECORDER_S3_ACCESS_KEY: ${VIDEO_RECORDER_S3_ACCESS_KEY:-}
       VIDEO_RECORDER_S3_SECRET_KEY: ${VIDEO_RECORDER_S3_SECRET_KEY:-}
+      SEAWEEDFS_BUCKET: openbastion-recordings
     volumes:
       - seaweedfs-config:/config
       - ./seaweedfs-config.sh:/deploy/seaweedfs-config.sh:ro
@@ -238,11 +239,19 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
+    # Master, volume and filer on the container's loopback; S3 alone on the network, under mTLS.
+    # The entrypoint makes the recordings bucket through the loopback (ADR-0187).
+    entrypoint: ["/bin/sh", "/deploy/seaweedfs-start.sh"]
+    environment:
+      SEAWEEDFS_BUCKET: openbastion-recordings
     command:
       - server
       - -dir=/data
       - -volume.max=0
+      - -ip=127.0.0.1
+      - -ip.bind=127.0.0.1
       - -s3
+      - -s3.ip.bind=0.0.0.0
       - -s3.config=/config/s3.json
       - -s3.port=0
       - -s3.port.https=8333
@@ -254,9 +263,11 @@ services:
       - seaweedfs-data:/data
       - {type: volume, source: seaweedfs-config, target: /config, read_only: true}
       - {type: volume, source: pki, target: /pki, read_only: true, volume: {subpath: seaweedfs}}
+      - ./seaweedfs-start.sh:/deploy/seaweedfs-start.sh:ro
     tmpfs: ["/tmp"]
     healthcheck:
-      test: ["CMD", "curl", "--fail", "--silent", "--max-time", "2", "http://127.0.0.1:9333/cluster/status"]
+      # Healthy once the bucket exists: the Video Recorder's identity cannot make it.
+      test: ["CMD-SHELL", "curl --fail --silent --max-time 2 -o /dev/null http://127.0.0.1:9333/cluster/status && curl --fail --silent --max-time 2 -o /dev/null http://127.0.0.1:8888/buckets/openbastion-recordings/"]
       interval: 5s
       timeout: 3s
       retries: 24
@@ -287,7 +298,8 @@ services:
       S3_SECRET_KEY: ${VIDEO_RECORDER_S3_SECRET_KEY:-}
       S3_CA_FILE: /pki/ca.pem
       S3_TLS_SERVICE: seaweedfs
-      S3_CREATE_BUCKET: "true"
+      # Made by SeaweedFS itself (ADR-0187): this identity has no right to make a bucket.
+      S3_CREATE_BUCKET: "false"
       TRANSIT_ADDR: ${VIDEO_RECORDER_TRANSIT_ADDR:-}
       TRANSIT_KEY: ${VIDEO_RECORDER_TRANSIT_KEY:-}
       TRANSIT_TOKEN_FILE: /run/secrets/video-recorder-transit-token

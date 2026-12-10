@@ -107,6 +107,64 @@ func TestCompose_AVNCSessionOnTheRealStackWithItsProfiles(t *testing.T) {
 		}
 	})
 
+	// ADR-0187: the master, volume and filer of SeaweedFS take no credential — whoever reaches them
+	// deletes every recording — so they listen on its loopback only; S3 alone is on the network, and
+	// the Video Recorder's identity reads, writes and lists its bucket but neither makes nor deletes
+	// one. Probed from a container on the internal network, with the recorder's S3 credentials.
+	t.Run("the object store answers only S3 on the network, and the recorder's identity makes and deletes no bucket", func(t *testing.T) {
+		raw, err := os.ReadFile(envFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var accessKey, secretKey string
+		for _, line := range strings.Split(string(raw), "\n") {
+			if v, ok := strings.CutPrefix(line, "VIDEO_RECORDER_S3_ACCESS_KEY="); ok {
+				accessKey = strings.TrimSpace(v)
+			}
+			if v, ok := strings.CutPrefix(line, "VIDEO_RECORDER_S3_SECRET_KEY="); ok {
+				secretKey = strings.TrimSpace(v)
+			}
+		}
+		if accessKey == "" || secretKey == "" {
+			t.Fatal("init.sh drew no S3 credentials for the Video Recorder")
+		}
+		const probe = `
+for p in 9333 19333 8080 18080 8888 18888; do
+  curl -s -o /dev/null -m 3 "http://seaweedfs:$p/"; echo "port$p $?"
+done
+curl -s -o /dev/null -m 3 -k "https://seaweedfs:8333/"; echo "s3port $?"
+s3() { curl -s -o /dev/null -w '%{http_code}' -m 5 --aws-sigv4 "aws:amz:us-east-1:s3" --user "$AK:$SK" \
+  --cacert /pki/ca.pem --cert /pki/cert.pem --key /pki/key.pem "$@"; }
+echo "head-own $(s3 -I https://seaweedfs:8333/openbastion-recordings)"
+echo "make-other $(s3 -X PUT https://seaweedfs:8333/ob-intruder)"
+echo "delete-own $(s3 -X DELETE https://seaweedfs:8333/openbastion-recordings)"
+echo "head-own-after $(s3 -I https://seaweedfs:8333/openbastion-recordings)"
+`
+		out := run(t, "", "run", "--rm", "--no-deps", "-T", "-e", "AK="+accessKey, "-e", "SK="+secretKey,
+			"--entrypoint", "sh", "seaweedfs", "-c", probe)
+		got := map[string]string{}
+		for _, line := range strings.Split(out, "\n") {
+			if f := strings.Fields(line); len(f) == 2 {
+				got[f[0]] = f[1]
+			}
+		}
+		// curl's 7: the connection was refused — nothing listens there for the network.
+		for _, port := range []string{"9333", "19333", "8080", "18080", "8888", "18888"} {
+			if got["port"+port] != "7" {
+				t.Errorf("SeaweedFS port %s from the network: curl exit %q, want 7 (refused)\n%s", port, got["port"+port], out)
+			}
+		}
+		if c := got["s3port"]; c == "" || c == "7" {
+			t.Errorf("S3 itself is not reachable (curl exit %q): the probe proves nothing\n%s", c, out)
+		}
+		want := map[string]string{"head-own": "200", "make-other": "403", "delete-own": "403", "head-own-after": "200"}
+		for k, v := range want {
+			if got[k] != v {
+				t.Errorf("%s: %q, want %s\n%s", k, got[k], v, out)
+			}
+		}
+	})
+
 	cliUser := func(name, password, roles string) {
 		t.Helper()
 		out := run(t, password+"\n", "run", "--rm", "-T", "cli", "user", "create",
