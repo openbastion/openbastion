@@ -6741,3 +6741,20 @@ Validation de l'incrément 65 :
   - `make ui-test ui-build` vert (Admin UI 465, portail 264). Sept mutations tuées par les gardes.
 - **Non vérifié ici** : la borne exacte de 48rem ; `prefers-reduced-motion`, que le banc n'émule pas ; le portail en navigateur ; les écrans avec données.
 - **Suite** : la famille contenu et utilitaires (calendrier, graphiques, redimensionnement, toasts, tables).
+
+## 10 décembre 2026 — ADR-0167, famille 6 : contenu, notifications et tables
+
+- **Fait** : `Calendar`, `Carousel`, `Chart`, `Resizable`, `Toaster`, `Toast` et `Table` sont écrits en utilitaires (`@openbastion/ui`, `lib/content-classes.ts`), avec `data-slot`. Les sections 02.9 à 02.11 de `primitives.css` sont retirées (78 règles), sauf cinq règles descendantes réécrites par attribut (légende et dessin du graphique, dernière rangée et survol de rangée de table). Les composants de `components/` n'ont plus de classe `ob-*`. Il reste 33 classes `ob-*`, portées par le shell, les composants applicatifs et les écrans.
+- **Constaté** :
+  - Les pas de `Resizable` s'écrivent en 26 classes entières, sous `[&:is([data-axis=horizontal],[data-axis=both])]`, à la spécificité (0,3,0) de la règle d'origine. Le pas l'emporte toujours sur la largeur d'un appelant.
+  - La bordure du toast s'écrit `border border-edge border-l-[3px] border-l-accent` : la couleur de bordure d'un appelant remplace aussi le bord d'accent, comme dans la cascade.
+  - Tailwind lit les commentaires : un utilitaire nommé dans un commentaire était produit ; le commentaire est reformulé.
+  - En couleurs forcées, la ligne d'un graphique (`fill="none"`) est remplie, comme avant la conversion. Le corriger est un choix visible, hors de cette famille.
+- **Vérifié** :
+  - Planche de contenu, 25 cas, quatre modes et 500 px pour les toasters, la table et le carrousel : 20 570 relevés d'éléments, 0 écart (72 527 sur `--tw-*`, ignorés). Contre-épreuve : la règle de la dernière rangée retirée donne 15 208 écarts.
+  - Routes de l'Admin UI (qui ne rend aucune de ces primitives), en non-régression : 0 écart sur 94 287 relevés.
+  - Moitié statique : 78 règles retirées dans chaque application, 90 ajoutées dans l'Admin UI et 88 dans le portail ; ordre commun identique.
+  - CSS de l'Admin UI 154,57 → 155,27 ko, du portail 155,52 → 156,16 ko : les sélecteurs des pas de `Resizable` sont plus longs.
+  - `make ui-test ui-build` vert (Admin UI 467, portail 264). Cinq mutations tuées par les gardes.
+- **Non vérifié ici** : le portail en navigateur avec données (ses quatre écrans à table ont la structure de la planche, sans utilitaire d'appelant) ; `prefers-reduced-motion`.
+- **Suite** : le shell et les composants applicatifs de `@openbastion/ui` (`AppPage`, `AppConfirmDialog`, `AppLoadingState`, `AppCapabilityButton`).

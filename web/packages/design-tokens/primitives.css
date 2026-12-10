@@ -438,95 +438,15 @@
 [data-slot="navigation-menu-viewport"] [data-radix-navigation-menu-viewport] { position: absolute; top: 0; left: 0; width: var(--radix-navigation-menu-viewport-width); height: var(--radix-navigation-menu-viewport-height); overflow: hidden; }
 [data-slot="sidebar"][data-collapsed] [data-slot="sidebar-group-label"] { display: none; }
 
-/* 02.9 Content and utility: media, charts, scrolling, resizing and toggles */
-.ob-calendar { min-height: 2.5rem; max-width: 100%; padding: 0.45rem 0.65rem; color: var(--ob-color-text-primary); background: var(--ob-color-bg-surface); border: 1px solid var(--ob-color-border-control); border-radius: var(--ob-radius-sm); font: inherit; }
-.ob-carousel { display: grid; min-width: 0; gap: 0.65rem; }
-.ob-carousel-viewport { min-width: 0; overflow: hidden; }
-.ob-carousel-slide { min-width: 0; }
-.ob-carousel-controls { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; color: var(--ob-color-text-tertiary); font-size: 0.78rem; }
-.ob-carousel-control { min-height: 2.1rem; padding: 0.35rem 0.65rem; color: var(--ob-color-text-secondary); background: var(--ob-color-bg-surface); border: 1px solid var(--ob-color-border-control); border-radius: var(--ob-radius-sm); font: inherit; cursor: pointer; }
-.ob-carousel-control:disabled { opacity: 0.45; cursor: not-allowed; }
-.ob-chart { display: grid; min-width: 0; gap: 0.5rem; margin: 0; padding: 0.9rem; background: var(--ob-color-bg-surface); border: 1px solid var(--ob-color-border-subtle); border-radius: var(--ob-radius-md); }
-.ob-chart figcaption { display: grid; gap: 0.2rem; color: var(--ob-color-text-primary); font-size: 0.88rem; }
-.ob-chart figcaption span { color: var(--ob-color-text-tertiary); font-size: 0.78rem; }
-.ob-chart svg { display: block; width: 100%; height: auto; overflow: visible; }
-.ob-chart-bar { fill: var(--ob-color-accent); }
-.ob-chart-line { stroke: var(--ob-color-accent); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
-.ob-chart-label { fill: var(--ob-color-text-tertiary); font-size: 8px; }
-.ob-resizable { min-width: 4rem; min-height: var(--ob-login-submit-height); max-width: 100%; max-height: 80vh; overflow: auto; resize: both; border: 1px solid var(--ob-color-border-control); border-radius: var(--ob-radius-sm); }
-.ob-resizable[data-axis="horizontal"] { resize: horizontal; }
-.ob-resizable[data-axis="vertical"] { resize: vertical; }
-.ob-resizable:focus-visible { outline: 2px solid var(--ob-color-focus); outline-offset: 2px; }
+/* 02.9 Content and utility: written in Tailwind utilities, in @openbastion/ui (lib/content-classes.ts, ADR-0166).
+   A chart's caption and drawing are descendants and stay here, by attribute, at the specificity of the class rules they replace (ADR-0167). */
+[data-slot="chart"] figcaption { display: grid; gap: 0.2rem; color: var(--ob-color-text-primary); font-size: 0.88rem; }
+[data-slot="chart"] figcaption span { color: var(--ob-color-text-tertiary); font-size: 0.78rem; }
+[data-slot="chart"] svg { display: block; width: 100%; height: auto; overflow: visible; }
 
-@media (forced-colors: active) { .ob-chart, .ob-resizable, .ob-calendar { border-color: CanvasText; } .ob-chart-bar, .ob-chart-line { fill: Highlight; stroke: Highlight; } }
+/* 02.10 Notifications: written in Tailwind utilities, in @openbastion/ui (lib/content-classes.ts, ADR-0166) */
 
-.ob-resizable[data-axis="horizontal"][data-size="0"], .ob-resizable[data-axis="both"][data-size="0"] { width: 20rem; }
-.ob-resizable[data-axis="vertical"][data-size="0"], .ob-resizable[data-axis="both"][data-size="0"] { height: 12rem; }
-
-.ob-resizable[data-axis="horizontal"][data-size="1"], .ob-resizable[data-axis="both"][data-size="1"] { width: calc(20rem + 1rem); }
-.ob-resizable[data-axis="vertical"][data-size="1"], .ob-resizable[data-axis="both"][data-size="1"] { height: calc(12rem + 1rem); }
-
-.ob-resizable[data-axis="horizontal"][data-size="2"], .ob-resizable[data-axis="both"][data-size="2"] { width: calc(20rem + 2rem); }
-.ob-resizable[data-axis="vertical"][data-size="2"], .ob-resizable[data-axis="both"][data-size="2"] { height: calc(12rem + 2rem); }
-
-.ob-resizable[data-axis="horizontal"][data-size="3"], .ob-resizable[data-axis="both"][data-size="3"] { width: calc(20rem + 3rem); }
-.ob-resizable[data-axis="vertical"][data-size="3"], .ob-resizable[data-axis="both"][data-size="3"] { height: calc(12rem + 3rem); }
-
-.ob-resizable[data-axis="horizontal"][data-size="4"], .ob-resizable[data-axis="both"][data-size="4"] { width: calc(20rem + 4rem); }
-.ob-resizable[data-axis="vertical"][data-size="4"], .ob-resizable[data-axis="both"][data-size="4"] { height: calc(12rem + 4rem); }
-
-.ob-resizable[data-axis="horizontal"][data-size="5"], .ob-resizable[data-axis="both"][data-size="5"] { width: calc(20rem + 5rem); }
-.ob-resizable[data-axis="vertical"][data-size="5"], .ob-resizable[data-axis="both"][data-size="5"] { height: calc(12rem + 5rem); }
-
-.ob-resizable[data-axis="horizontal"][data-size="6"], .ob-resizable[data-axis="both"][data-size="6"] { width: calc(20rem + 6rem); }
-.ob-resizable[data-axis="vertical"][data-size="6"], .ob-resizable[data-axis="both"][data-size="6"] { height: calc(12rem + 6rem); }
-
-.ob-resizable[data-axis="horizontal"][data-size="7"], .ob-resizable[data-axis="both"][data-size="7"] { width: calc(20rem + 7rem); }
-.ob-resizable[data-axis="vertical"][data-size="7"], .ob-resizable[data-axis="both"][data-size="7"] { height: calc(12rem + 7rem); }
-
-.ob-resizable[data-axis="horizontal"][data-size="8"], .ob-resizable[data-axis="both"][data-size="8"] { width: calc(20rem + 8rem); }
-.ob-resizable[data-axis="vertical"][data-size="8"], .ob-resizable[data-axis="both"][data-size="8"] { height: calc(12rem + 8rem); }
-
-.ob-resizable[data-axis="horizontal"][data-size="9"], .ob-resizable[data-axis="both"][data-size="9"] { width: calc(20rem + 9rem); }
-.ob-resizable[data-axis="vertical"][data-size="9"], .ob-resizable[data-axis="both"][data-size="9"] { height: calc(12rem + 9rem); }
-
-.ob-resizable[data-axis="horizontal"][data-size="10"], .ob-resizable[data-axis="both"][data-size="10"] { width: calc(20rem + 10rem); }
-.ob-resizable[data-axis="vertical"][data-size="10"], .ob-resizable[data-axis="both"][data-size="10"] { height: calc(12rem + 10rem); }
-
-.ob-resizable[data-axis="horizontal"][data-size="11"], .ob-resizable[data-axis="both"][data-size="11"] { width: calc(20rem + 11rem); }
-.ob-resizable[data-axis="vertical"][data-size="11"], .ob-resizable[data-axis="both"][data-size="11"] { height: calc(12rem + 11rem); }
-
-.ob-resizable[data-axis="horizontal"][data-size="12"], .ob-resizable[data-axis="both"][data-size="12"] { width: calc(20rem + 12rem); }
-.ob-resizable[data-axis="vertical"][data-size="12"], .ob-resizable[data-axis="both"][data-size="12"] { height: calc(12rem + 12rem); }
-
-/* 02.10 Notifications: toaster and toast states */
-.ob-toaster { position: fixed; z-index: 1100; display: grid; width: min(24rem, calc(100vw - 2rem)); max-height: min(70vh, 32rem); gap: 0.55rem; overflow: auto; pointer-events: none; }
-.ob-toaster[data-position="top-left"] { top: 1rem; left: 1rem; }
-.ob-toaster[data-position="top-right"] { top: 1rem; right: 1rem; }
-.ob-toaster[data-position="bottom-left"] { bottom: 1rem; left: 1rem; }
-.ob-toaster[data-position="bottom-right"] { right: 1rem; bottom: 1rem; }
-.ob-toaster[data-position="top-center"] { top: 1rem; left: 50%; transform: translateX(-50%); }
-.ob-toaster[data-position="bottom-center"] { bottom: 1rem; left: 50%; transform: translateX(-50%); }
-.ob-toast { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.8rem; padding: 0.85rem 0.95rem; color: var(--ob-color-text-primary); background: var(--ob-color-bg-surface); border: 1px solid var(--ob-color-border-subtle); border-left: 3px solid var(--ob-color-accent); border-radius: var(--ob-radius-md); box-shadow: var(--ob-shadow-overlay); pointer-events: auto; }
-.ob-toast[data-variant="success"] { border-left-color: var(--ob-color-status-success); }
-.ob-toast[data-variant="warning"] { border-left-color: var(--ob-color-status-warning); }
-.ob-toast[data-variant="danger"] { border-left-color: var(--ob-color-status-danger); }
-.ob-toast-copy { display: grid; min-width: 0; gap: 0.25rem; }
-.ob-toast-title { color: var(--ob-color-text-primary); font-size: 0.86rem; font-weight: 650; }
-.ob-toast-description { margin: 0; color: var(--ob-color-text-secondary); font-size: 0.8rem; line-height: 1.4; }
-.ob-toast-close { display: inline-flex; align-items: center; justify-content: center; width: 1.8rem; height: 1.8rem; flex: 0 0 auto; color: var(--ob-color-text-tertiary); background: transparent; border: 0; border-radius: var(--ob-radius-sm); font: inherit; cursor: pointer; }
-.ob-toast-close:hover { color: var(--ob-color-text-primary); background: var(--ob-color-bg-surface-muted); }
-.ob-toast-close:focus-visible { outline: 2px solid var(--ob-color-focus); outline-offset: 2px; }
-@media (max-width: 36rem) { .ob-toaster[data-position^="top-"] { top: 0.5rem; } .ob-toaster[data-position^="bottom-"] { bottom: 0.5rem; } .ob-toaster[data-position$="left"] { left: 0.5rem; } .ob-toaster[data-position$="right"] { right: 0.5rem; } }
-@media (forced-colors: active) { .ob-toast { border-color: CanvasText; } .ob-toast-close:focus-visible { outline-color: Highlight; } }
-
-/* 02.11 Semantic table primitives */
-.ob-table-container { width: 100%; max-width: 100%; overflow-x: auto; border: 1px solid var(--ob-color-border-subtle); border-radius: var(--ob-radius-md); }
-.ob-table { width: 100%; border-collapse: separate; border-spacing: 0; color: var(--ob-color-text-primary); font-size: 0.84rem; text-align: left; }
-.ob-table-head { padding: 0.7rem 0.8rem; color: var(--ob-color-text-secondary); background: var(--ob-color-bg-surface-muted); border-bottom: 1px solid var(--ob-color-border-subtle); font-size: 0.75rem; font-weight: 650; white-space: nowrap; }
-.ob-table-cell { padding: 0.7rem 0.8rem; border-bottom: 1px solid var(--ob-color-border-subtle); vertical-align: middle; }
-.ob-table-row:last-child .ob-table-cell { border-bottom: 0; }
-.ob-table-body .ob-table-row:hover { background: var(--ob-color-bg-surface-muted); }
-.ob-table-footer { color: var(--ob-color-text-secondary); background: var(--ob-color-bg-surface-muted); font-weight: 600; }
-.ob-table-caption { padding: 0.65rem 0.8rem; color: var(--ob-color-text-tertiary); font-size: 0.78rem; text-align: left; caption-side: bottom; }
-@media (forced-colors: active) { .ob-table-container, .ob-table-head, .ob-table-cell { border-color: CanvasText; } }
+/* 02.11 Semantic table primitives: written in Tailwind utilities, in @openbastion/ui (lib/content-classes.ts, ADR-0166).
+   Two rules reach a descendant and stay here, by attribute, at the specificity of the class rules they replace (ADR-0167). */
+[data-slot="table-row"]:last-child [data-slot="table-cell"] { border-bottom: 0; }
+[data-slot="table-body"] [data-slot="table-row"]:hover { background: var(--ob-color-bg-surface-muted); }

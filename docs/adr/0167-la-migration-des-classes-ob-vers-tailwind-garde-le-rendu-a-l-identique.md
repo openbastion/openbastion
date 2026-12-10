@@ -139,3 +139,30 @@
 - La CSS construite de l'Admin UI passe de 157,55 à 154,59 ko, et celle du portail de 158,50 à 155,52 ko.
 - `make ui-test ui-build` est vert : 465 tests pour l'Admin UI, 264 pour le portail.
 - Non couvert : la borne exacte de 48rem (le banc mesure à 700 et 1 280 px) ; le portail en navigateur ; les écrans avec données.
+
+**Note du 10 décembre 2026 (famille 6, contenu, notifications et tables)** — Sixième famille, mesurée le 10 décembre 2026 :
+- `Calendar`, `Carousel`, `Chart`, `Resizable`, `Toaster`, `Toast` et `Table` (conteneur, table, en-tête, corps, pied, rangée, cellules, légende) sont écrits en utilitaires, dans `@openbastion/ui` (`lib/content-classes.ts`). Chaque partie porte `data-slot` (`toast-close`, `chart-bar`, `table-cell`…).
+- Trois classes rendues sans aucune règle propre ne le sont plus : `ob-table-header`, `ob-table-body` et `ob-table-row`. Leur `data-slot` les remplace.
+- Cinq règles atteignent un descendant. Elles restent dans `primitives.css`, réécrites par attribut, à la spécificité des règles qu'elles remplacent :
+  - la légende, son texte secondaire et le dessin d'un graphique, sous `[data-slot="chart"]` ;
+  - les cellules de la dernière rangée, `[data-slot="table-row"]:last-child [data-slot="table-cell"]` (0,3,0) ;
+  - la rangée de corps sous le pointeur, `[data-slot="table-body"] [data-slot="table-row"]:hover` (0,3,0).
+- 25 classes retirées des feuilles, et les sections 02.9 à 02.11 de `primitives.css` (78 règles, dont celles de 4 blocs `@media`). Il reste 33 classes `ob-*`. Elles sont portées par le shell et les composants applicatifs de `@openbastion/ui` (`AppPage`, `AppConfirmDialog`, `AppLoadingState`…) et par les écrans (`ob-data-table`, `ob-stat-card`, `ob-filter-bar`…). Les composants de `components/` n'en portent plus.
+- **Trois conversions, mesurées en compilant** :
+  - La bordure du toast (`border: 1px solid …; border-left: 3px solid …`) s'écrit `border border-edge border-l-[3px] border-l-accent`. Tailwind écrit le côté après la bordure entière. `tailwind-merge` laisse la couleur de bordure d'un appelant remplacer les deux, comme la cascade le faisait. Une garde le vérifie.
+  - Un toaster centré garde `[transform:translateX(-50%)]` : les utilitaires de translation de Tailwind posent `translate`, une autre propriété.
+  - Les 13 pas de `Resizable` s'écrivent en une classe par largeur et une par hauteur, en entier pour le scanner. La variante `[&:is([data-axis=horizontal],[data-axis=both])]` reprend la liste d'axes de la règle à sa spécificité : `.ob-resizable[data-axis][data-size]` était à (0,3,0), chaque classe l'est aussi. Le pas l'emporte donc toujours sur la largeur d'un appelant, comme avant. Une garde le vérifie, et la garde de scan échoue si les pas sont de nouveau produits par une boucle.
+- **Constaté en compilant** : Tailwind lit aussi les commentaires. Un utilitaire nommé dans un commentaire de `content-classes.ts` était produit, avec ses variables de repli dans `@layer properties` ; le commentaire est reformulé. Les noms de `data-slot` `table-cell`, `table-row` et `table-caption` sont aussi des utilitaires `display`. Tailwind les produit, mais aucune classe de ce nom n'est portée.
+- **Conservé tel quel** : en couleurs forcées, la règle d'origine posait `fill` et `stroke` sur les deux marques. La ligne, dessinée `fill="none"`, y est remplie. La conversion garde ce rendu ; le corriger est un changement visible, hors de cette famille.
+- Banc : 0 écart.
+  - Planche de contenu, 25 cas, dans les quatre modes et à 500 px pour les toasters, la table et le carrousel. Les cas : chaque primitive seule et avec des utilitaires d'un appelant, les six positions du toaster, les quatre variantes du toast, `Resizable` aux pas 0, 2, 3, 7 et 12 sur chaque axe, un graphique en barres, en ligne et à une valeur, le carrousel au début, au milieu en boucle, à la fin et vide. Au total, 20 570 relevés d'éléments : avant contre après 0 écart, avec 72 527 écarts sur `--tw-*`, ignorés.
+  - Le mode à 500 px passe sous la borne de 36rem du toaster.
+  - Moitié statique : l'Admin UI retire 78 règles et en ajoute 90, le portail en retire 78 et en ajoute 88. L'ordre commun est identique. Les seules règles retirées sont les `ob-*` de la famille. Les ajouts sont les utilitaires, les cinq règles par attribut et quelques classes que l'application trouve dans les tests.
+  - Routes de l'Admin UI, en non-régression : 96 relevés et 27 300 éléments au repos, 9 342 couples élément-état ; 0 écart sur 94 287 relevés.
+  - L'Admin UI ne rend aucune de ces primitives. Le portail rend `Table` dans quatre écrans (activité, appareils, sessions, ressources), sans utilitaire d'appelant, et `portal.css` ne vise aucun élément de table : la planche « table » reproduit leur structure.
+- Contre-épreuves :
+  - au banc, la règle de la dernière rangée retirée donne 15 208 écarts ;
+  - aux gardes, cinq mutations font chacune échouer un test : `data-slot` retiré du toast, faute dans un nom du thème, pas de `Resizable` produits par une boucle, bordure du toast en deux shorthands, classe `ob-*` laissée sur une cellule.
+- La CSS construite (même construction, sans planche) grossit : l'Admin UI passe de 154,57 à 155,27 ko, le portail de 155,52 à 156,16 ko. Les 26 sélecteurs des pas de `Resizable` sont plus longs que les règles qu'ils remplacent.
+- `make ui-test ui-build` est vert : 467 tests pour l'Admin UI, 264 pour le portail.
+- Non couvert : le portail en navigateur avec données ; `prefers-reduced-motion`, que le banc n'émule pas.
