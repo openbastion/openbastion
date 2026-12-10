@@ -6,7 +6,7 @@ import { menuContentClass, menuItemClass, menuLabelClass, menuSeparatorClass } f
 export type ContextMenuProps = { children: ReactNode; onOpenChange?: (open: boolean) => void };
 export function ContextMenu({ children, onOpenChange }: ContextMenuProps) { return <Primitive.Root onOpenChange={onOpenChange}>{children}</Primitive.Root>; }
 export type ContextMenuTriggerProps = HTMLAttributes<HTMLDivElement>;
-export const ContextMenuTrigger = forwardRef<HTMLDivElement, ContextMenuTriggerProps>(function ContextMenuTrigger({ className, ...props }, ref) { return <Primitive.Trigger {...props} ref={ref} className={cn("ob-context-menu-trigger", className)} />; });
+export const ContextMenuTrigger = forwardRef<HTMLDivElement, ContextMenuTriggerProps>(function ContextMenuTrigger({ className, ...props }, ref) { return <Primitive.Trigger {...props} ref={ref} data-slot="context-menu-trigger" className={className} />; });
 ContextMenuTrigger.displayName = "ContextMenuTrigger";
 export type ContextMenuContentProps = HTMLAttributes<HTMLDivElement> & { sideOffset?: number };
 export const ContextMenuContent = forwardRef<HTMLDivElement, ContextMenuContentProps>(function ContextMenuContent({ className, sideOffset = 4, ...props }, ref) { return <Primitive.Portal><Primitive.Content {...props} ref={ref} sideOffset={sideOffset} data-slot="menu-content" className={cn(menuContentClass, className)} /></Primitive.Portal>; });

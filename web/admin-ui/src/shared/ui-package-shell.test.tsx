@@ -150,7 +150,7 @@ describe("@openbastion/ui — AppShell structure (ADR-0137 §8, incrément 3)", 
     const link = within(trail).getByRole("link", { name: "Espace de travail" });
     expect(link.getAttribute("href")).toBe("/ui/");
     expect(within(trail).getByText("Vue d’ensemble").getAttribute("aria-current")).toBe("page");
-    expect(trail.querySelectorAll(".ob-breadcrumb-separator")).toHaveLength(1);
+    expect(trail.querySelectorAll('[data-slot="breadcrumb-separator"]')).toHaveLength(1);
   });
 
   it("puts the header actions in their own cluster and can be inert behind a modal", () => {
