@@ -44,3 +44,18 @@
 - **Un fournisseur de push tiers** (Duo, Okta Verify, une application mobile) : écarté ; un service externe et ses identifiants à protéger.
 - **Approuver d'un clic, sans nombre** : écarté ; c'est la forme que la fatigue fait céder.
 - **Afficher trois nombres et en faire choisir un** : écarté ; une chance sur trois de deviner, contre une sur cent.
+
+**Mise en œuvre** (9 décembre 2026, PR openbastion/openbastion#442 ; tests complétés le même jour)
+
+- **Serveur** : `internal/application/login_approval.go` ; dépôt en mémoire et PostgreSQL (`017_login_approvals.sql`), dont la prise atomique de la demande approuvée ; routes `/auth/v1/mfa/push/start` et `/poll`, et les deux routes internes réservées à la Gateway.
+- **Gateway** : `/auth/mfa/push/start` (dans le budget de connexion) et `/poll` (hors budget, `Retry-After` du serveur relayé) ; `/auth/me/login-approvals` et `/auth/me/login-approvals/{id}` pour le compte du jeton vérifié.
+- **Interface** : `LoginApprovalInbox` dans `@openbastion/auth-ui`, utilisé par l'Admin UI et le portail.
+- **Écarts avec le texte ci-dessus** :
+  - §3 et §5 : l'application est tirée par la Gateway du `Referer` de son propre hôte (`/portal/…` → `user`, sinon `admin`) ; sans `Referer` de ce même hôte, elle vaut `unknown`. Le client ne la nomme pas, ni son adresse : un champ de plus est un `400`.
+  - §6 : désactivée, la liste répond `503` par la Gateway (l'Authentication Service répond `404`, que la Gateway ne relaie pas) ; l'interface l'ignore, mais l'interroge quand même toutes les 10 secondes.
+  - Correctif du 9 décembre 2026 : la Gateway relayait la réponse interne telle quelle après n'en avoir vérifié que la première valeur JSON ; une seconde valeur (par exemple `{"number":"42"}`) aurait atteint la session qui approuve. Elle répond maintenant `503` à toute donnée qui suit.
+- **Preuves** :
+  - service : `login_approval_test.go` (nombre, refus, plafonds) et `login_approval_race_test.go` : deux interrogations qui se chevauchent sur une approbation ne donnent qu'un jeton ;
+  - routes HTTP de l'Authentication Service (`login_approvals_http_test.go`) et de la Gateway (`login_approvals_test.go`) ;
+  - processus réels (`test/integration/login_approval_flow_test.go`) : refus de démarrer hors bornes, nombre faux → `401`, autre compte → ni vue ni décision, une approbation → un jeton une fois, rythme d'une interrogation par seconde, audit `auth.push_requested`, `auth.push_denied`, `auth.push_approved`, aucun défi dans un journal ; désactivée, le défi n'annonce pas `push` ;
+  - contre-épreuves : huit mutations, huit tuées (seconde valeur relayée, `Referer` d'un autre hôte, champs du client admis au départ et dans la liste, `/` dans l'identifiant de décision, départ hors budget, nombre faux accepté, approbation prise sans contrôle). Cette dernière n'est tuée que par le test de chevauchement : la suppression du défi la masque dans tout test séquentiel.

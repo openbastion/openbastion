@@ -39,3 +39,8 @@
 - `language.ts` gère la préférence locale et l'abonnement React ; `LanguageSwitcher` est rendu sur la connexion, le retour OIDC et la coque authentifiée.
 - Le formatage localisé des dates/heures et la recherche du catalogue suivent `fr-FR` ou `en-GB`.
 - Validation locale : `make ui-test` (Admin UI 433/433, User Portal 244/244) et `make ui-build` (Admin UI et User Portal réussis).
+
+**Mise en œuvre** (7 décembre 2026, commit `371cb1e`, PR openbastion/openbastion#435)
+
+- Catalogues `web/user-portal/src/shared/i18n/locales/fr.ts` et `en.ts`, préférence `openbastion.user-portal.language.v1`, sélecteur `LanguageSwitcher`.
+- **Preuves** : `i18n.test.tsx` (parité des catalogues, changement de langue, persistance, messages calculés) ; le même test en navigateur réel qu'ADR-0183.

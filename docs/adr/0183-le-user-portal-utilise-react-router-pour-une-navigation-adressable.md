@@ -38,3 +38,8 @@
 - `BrowserApp` monte `BrowserRouter` avec le préfixe `/portal`; `AppRouter` porte les routes et les gardes. Les tests emploient `MemoryRouter` et vérifient également le changement d'URL avec `BrowserRouter`.
 - Le callback OIDC utilise le `useLocation` du routeur ; les URL externes du fournisseur restent des navigations externes.
 - La livraison de la route `/portal/*` dans la Gateway est volontairement hors périmètre de cette PR. L'application n'est donc pas encore exposée en production par cette seule modification.
+
+**Mise en œuvre** (7 décembre 2026, commit `371cb1e`, PR openbastion/openbastion#435)
+
+- `BrowserRouter` avec `basename="/portal"` dans `web/user-portal/src/app/App.tsx` ; `MemoryRouter` dans les tests.
+- **Preuves** : tests Vitest du portail (`app.test.tsx`) ; `test/integration` `TestUserPortal_BilingualAndAddressableRoutesInARealBrowser` dans un vrai Chromium, joué en CI (`integration.yml`) et passé dans cette session le 9 décembre 2026.

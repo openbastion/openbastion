@@ -54,5 +54,5 @@ openbastion-cli auth unlock -authn https://authentication:8086 -directory alice 
   - le seuil et la durée ;
   - l'alerte sur `auth.identifier_locked` ;
   - la levée par un administrateur.
-- **La sortie prévue n'existe pas encore** : une passkey (ADR-0176) ou un appareil de confiance (ADR-0178) doit passer le verrou, et aucun des deux n'est livré.
+- **Une seule des deux sorties prévues existe** : une passkey (ADR-0176, `WEBAUTHN_PASSKEY_LOGIN=on`) passe le verrou. Un appareil de confiance (ADR-0178), livré, ne le passe pas encore, contrairement à ADR-0181 §5 : un identifiant verrouillé est refusé même avec le bon mot de passe et un appareil de confiance de ce compte.
 - **Le compte des échecs est partagé**, entre l'annuaire et ses répliques comme entre les réplicas du service, par la base. **Sans base**, en mémoire, chaque processus a le sien.

@@ -66,7 +66,7 @@
   - §1 : « espaces retirés » s'entend des espaces des deux bouts. Une source d'annuaire s'écrit `ldap` ou `ldap:<id>` (la forme des codes d'enrôlement, ADR-0076), et non `ldap:<annuaire>:<nom>`.
   - §2 : un code d'enrôlement faux compte aussi, parce qu'il passe par le même refus (`fail`). Un annuaire qui ne répond pas ne compte pas.
   - §3 : au seuil, le verrou remet le compte à zéro. À sa fin, l'identifiant a de nouveau `LOGIN_LOCKOUT_THRESHOLD` essais : la tentative qui atteint le seuil répond `401`, et la suivante `429`. Les fenêtres admises vont de 1 min à 24 h.
-  - §5 : la passkey (ADR-0176) passe le verrou depuis sa mise en œuvre (7 décembre 2026) : `POST /auth/passkey/verify` ne prend aucun identifiant, et un test (`TestPasskey_PassesTheLockOfItsIdentifier`) connecte par passkey un compte dont l'identifiant est verrouillé. L'appareil de confiance (ADR-0178) n'est pas livré.
+  - §5 : la passkey (ADR-0176) passe le verrou depuis sa mise en œuvre (7 décembre 2026) : `POST /auth/passkey/verify` ne prend aucun identifiant, et un test (`TestPasskey_PassesTheLockOfItsIdentifier`) connecte par passkey un compte dont l'identifiant est verrouillé. L'appareil de confiance (ADR-0178), livré depuis, **ne passe pas** le verrou : un identifiant verrouillé est refusé même avec le bon mot de passe et un appareil de confiance de ce compte (mesuré le 9 décembre 2026, voir ADR-0178). Écart plus strict que le texte, à combler.
   - §6 : un identifiant sans compte est nommé dans l'événement comme dans `auth.login_refused` (ADR-0064), c'est-à-dire en clair et borné. Le verrou tient même si l'audit ne répond pas.
   - §7 : le drapeau est `-username` pour un identifiant local, `-directory` pour un identifiant d'annuaire.
 - **Preuves** :
