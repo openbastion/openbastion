@@ -6686,3 +6686,9 @@ Validation de l'incrément 65 :
   - la fin affichée est la fin prévue (`expiresAt`) : l'API ne donne pas l'heure de terminaison ;
   - la note n'est pas relue par l'écran : elle est dans l'audit seulement (ADR-0193 §5).
 - **Choix renversables** : un onglet de Sessions plutôt qu'un onglet d'Accès privilégiés ; une liste déroulante plutôt que des boutons radio ; pas de recherche locale dans la file (au plus 100 lignes).
+
+## 10 décembre 2026 — suivi corrigé : ADR-0135 et ADR-0159 étaient déjà livrés
+
+- **Constat** : deux lignes du backlog présentaient comme à faire des travaux livrés. La ligne d'ADR-0116 (§1.2) demandait encore de « concevoir des limites de pool configurables » : c'est ADR-0135, livré par la PR #285 (la §2.3 le disait déjà). La ligne P1 du codec RDP (§3.1) attendait l'implémentation d'ADR-0159 : elle est dans `main` depuis la PR #368, fusionnée le 4 décembre.
+- **Vérifié avant de corriger** : 26 tests `LineTo`/`Polyline` de `pkg/rdp` passent ; 7 mutations du clipping, dont 6 tuées (clipping retiré, ligne invisible dessinée, budget non compté avant clipping, pour chacun des deux ordres) et 1 équivalente (zero-delta sans bornes, refusé aussi par `resolveRDPPrimaryOrderClip`).
+- **Corrigé** : les deux lignes du backlog ; une note datée dans ADR-0159 et dans ADR-0135 (dont un point « (−) » disait encore le validateur et les métriques à venir). Aucun code modifié.
