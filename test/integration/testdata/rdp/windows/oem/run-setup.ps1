@@ -87,8 +87,33 @@ $ts = Get-CimInstance -Namespace root\cimv2\TerminalServices -ClassName Win32_TS
 Set-CimInstance -InputObject $ts -Property @{ SSLCertificateSHA1Hash = $cert.Thumbprint }
 Say "certificate $($cert.Thumbprint) on RDP-Tcp; restarting Remote Desktop Services"
 $step = 'restarting Remote Desktop Services'
-Restart-Service TermService -Force
-Say "Remote Desktop Services restarted: $((Get-Service TermService).Status)"
+# Restart-Service stops TermService with the services that depend on it, then starts TermService,
+# then them. Windows has refused to start one of them, UmRdpService (the port redirector), on a 2022
+# clone (PR #461, run 48634477665, first run and rerun): under 'Stop' that error ended this script
+# before rdp-ready.txt while TermService served RDP. rdp-ready.ps1, on a fresh installation, runs the
+# same restart without 'Stop', and goes on. What serves RDP, and takes the pinned certificate, is
+# TermService: it must run within a minute, or the script stops. The redirector, which carries
+# drives, printers and ports, none of which a test redirects, is started again for a minute and its
+# state said. A clone is still taken for ready only once it presents this run's certificate
+# (windows_wait_test.go). windows_run_setup_test.go runs this function against stand-ins.
+function Restart-RemoteDesktop {
+  try { Restart-Service TermService -Force } catch { Say "the restart said: $_" }
+  $term = (Get-Service TermService).Status
+  for ($i = 0; $i -lt 12 -and $term -ne 'Running'; $i++) {
+    if ($term -eq 'Stopped') { try { Start-Service TermService } catch { Say "TermService did not start: $_" } }
+    Start-Sleep -Seconds 5
+    $term = (Get-Service TermService).Status
+  }
+  if ($term -ne 'Running') { throw "Remote Desktop Services is $term a minute after its restart" }
+  $um = (Get-Service UmRdpService -ErrorAction SilentlyContinue).Status
+  for ($i = 0; $i -lt 12 -and $um -and $um -ne 'Running'; $i++) {
+    if ($um -eq 'Stopped') { try { Start-Service UmRdpService } catch { Say "UmRdpService did not start: $_" } }
+    Start-Sleep -Seconds 5
+    $um = (Get-Service UmRdpService -ErrorAction SilentlyContinue).Status
+  }
+  Say "Remote Desktop Services restarted: TermService $term, UmRdpService $um"
+}
+Restart-RemoteDesktop
 $step = 'writing rdp-ready.txt'
 # The restart is over: the export loop copies rdp-events to the share within 30 s.
 "ready $(Get-Date -Format o)" | Out-File (Join-Path $events 'rdp-ready.txt') -Encoding utf8
