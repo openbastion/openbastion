@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert, Badge, Button } from "@openbastion/ui";
+import { Alert, Badge, Button, surfaceClass } from "@openbastion/ui";
 import { ApiError, type Api } from "../../shared/api";
 import { text } from "../../shared/text";
 import { MyDevices } from "./MyDevices";
@@ -34,7 +34,7 @@ export function Profile({ api, me, onSignOut }: { api: Api; me: string; onSignOu
 
   const t = text.profile;
   return (
-    <section className="ob-surface portal-resources" aria-labelledby="portal-profile-title" aria-busy={view.phase === "loading"}>
+    <section className={`${surfaceClass} portal-resources`} aria-labelledby="portal-profile-title" aria-busy={view.phase === "loading"}>
       <div className="portal-section-head">
         <h1 id="portal-profile-title">{t.title}</h1>
         <Button type="button" variant="secondary" disabled={view.phase === "loading"} onClick={load}>{text.resources.reload}</Button>

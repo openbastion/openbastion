@@ -1,5 +1,5 @@
 import { FormEvent, ReactNode } from "react";
-import { Form, formActionsClass, hintClass } from "@openbastion/ui";
+import { Form, formActionsClass, formCardClass, formFieldsClass, hintClass, surfaceClass } from "@openbastion/ui";
 import { Notice } from "../Notice";
 import { Button } from "./Button";
 
@@ -39,11 +39,12 @@ export function FormCard({
   ok?: string;
   children: ReactNode;
 }) {
+  // The form's own gap came after the card's rule and won (ADR-0167, family 8): it stays after it.
   return (
-    <Form onSubmit={onSubmit} aria-label={label} aria-busy={submitting || undefined} noValidate={noValidate} className="ob-surface ob-form-card">
+    <Form onSubmit={onSubmit} aria-label={label} aria-busy={submitting || undefined} noValidate={noValidate} className={`${surfaceClass} ${formCardClass} gap-4`}>
       {title ? <h3>{title}</h3> : null}
       {hint ? <p data-slot="hint" className={hintClass}>{hint}</p> : null}
-      <div className="ob-form-fields">{children}</div>
+      <div className={formFieldsClass}>{children}</div>
       <Notice error={error} ok={ok} />
       {footer}
       <div className={formActionsClass}>

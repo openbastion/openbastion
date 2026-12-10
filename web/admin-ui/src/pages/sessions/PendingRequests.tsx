@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { Page, Session } from "../../shared/api";
 import { StatusBadge } from "../../shared/ui/StatusBadge";
 import { useAppTranslation } from "../../shared/i18n";
-import { Alert, Badge, Button, Input, Label, visuallyHiddenClass } from "@openbastion/ui";
+import { Alert, Badge, Button, Input, Label, emptyStateClass, panelClass, sectionHeadingClass, surfaceClass, visuallyHiddenClass } from "@openbastion/ui";
 
 // The requests waiting for this user's decision — break-glass (ADR-0012) and approval (ADR-0067).
 // Search is deliberately local to the bounded page returned by the Broker; the table never
@@ -35,12 +35,12 @@ export function PendingRequests({
     : "—";
 
   return (
-    <section className="ob-surface ob-panel pending-requests" aria-labelledby="pending-requests-title">
-      <div className="ob-section-heading">
+    <section className={`${surfaceClass} ${panelClass} pending-requests`} aria-labelledby="pending-requests-title">
+      <div data-slot="section-heading" className={sectionHeadingClass}>
         <h3 id="pending-requests-title">{t("sessions.pending.title")}</h3>
       </div>
-      {loading ? <p className="ob-empty-state" role="status">{t("sessions.pending.loading")}</p> : null}
-      {!loading && pending && pending.items.length === 0 ? <p className="ob-empty-state">{t("sessions.pending.empty")}</p> : null}
+      {loading ? <p data-slot="empty-state" className={emptyStateClass} role="status">{t("sessions.pending.loading")}</p> : null}
+      {!loading && pending && pending.items.length === 0 ? <p data-slot="empty-state" className={emptyStateClass}>{t("sessions.pending.empty")}</p> : null}
       {!loading && pending && pending.items.length > 0 ? (
         <>
           <div className="reference-table-toolbar">
@@ -57,7 +57,7 @@ export function PendingRequests({
               {t("sessions.pending.scope", { shown: visibleItems.length, total: pending.items.length })}
             </p>
           </div>
-          {visibleItems.length === 0 ? <p className="ob-empty-state">{t("sessions.pending.noMatch")}</p> : null}
+          {visibleItems.length === 0 ? <p data-slot="empty-state" className={emptyStateClass}>{t("sessions.pending.noMatch")}</p> : null}
           {visibleItems.length > 0 ? (
             <div className="ob-table-wrap">
               <table className="ob-data-table">

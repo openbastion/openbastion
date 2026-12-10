@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ScreenView } from "@openbastion/screen";
-import { Alert, Badge, Button, Select, Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow, type BadgeTone } from "@openbastion/ui";
+import { Alert, Badge, Button, Select, Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow, surfaceClass, type BadgeTone } from "@openbastion/ui";
 import { ApiError, type Api } from "../../shared/api";
 import { text } from "../../shared/text";
 import { localeCode } from "../../shared/i18n/language";
@@ -164,7 +164,7 @@ export function Sessions({ api, requester, accountNames, onSignOut }: {
   const name = (s: MySession) => accountNames.get(s.privilegedAccountId);
 
   return (
-    <section className="ob-surface portal-resources" aria-labelledby="portal-sessions-title" aria-busy={list.phase === "loading"}>
+    <section className={`${surfaceClass} portal-resources`} aria-labelledby="portal-sessions-title" aria-busy={list.phase === "loading"}>
       <div className="portal-section-head">
         <h1 id="portal-sessions-title">{text.sessions.title}</h1>
         <Button type="button" variant="secondary" onClick={reload} disabled={list.phase === "loading"}>{text.resources.reload}</Button>

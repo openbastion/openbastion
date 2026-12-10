@@ -185,3 +185,28 @@
   - aux gardes, cinq mutations font chacune échouer un test : une consigne d'écran sans `data-slot`, une faute dans un nom du thème, `ob-hint` laissée dans un écran, `data-slot` retiré du repli de consignes, la variante `@media` de la ligne de titre jointe par interpolation.
 - La CSS construite baisse : l'Admin UI passe de 155,27 à 155,04 ko, le portail de 156,16 à 155,94 ko.
 - `make ui-test ui-build` est vert : 468 tests pour l'Admin UI, 264 pour le portail.
+
+**Note du 10 décembre 2026 (famille 8, surfaces, formulaires, panneaux et indicateurs)** — Huitième famille, mesurée le 10 décembre 2026 :
+- Les classes des sections 02.2 et 02.3 de `primitives.css` sont écrites en utilitaires dans `@openbastion/ui` (`lib/screen-classes.ts`) : surface, carte et champs de formulaire, pagination, panneau, grille et carte d'indicateurs (libellé, valeur, total, détail), état vide, note, titre de section. Elles sont exportées pour les écrans, comme `hintClass`. 16 écrans de l'Admin UI, `FormCard`, `Pager` et 7 écrans du portail les utilisent.
+- Une partie qu'une règle atteint de l'extérieur porte `data-slot` partout où elle est rendue : l'état vide (un historique de sessions, un panneau de référence), la pagination et le titre de section (la carte des commandes). Ces règles restent dans `styles.css` et la sélectionnent par attribut, à la spécificité des règles qu'elles remplacent.
+- **Exception : les champs de formulaire.** Un champ `.wide` occupe toute la ligne des champs. Or les champs peuvent être un `Form`, qui pose son propre `data-slot="form"`. Une règle par attribut ne l'atteindrait plus : la planche l'a montré (un champ large dans un `Form` revenait à une colonne). La règle devient une variante de la classe des champs, `[&_.wide]:col-[1/-1]`. Sa spécificité est (0,2,0), celle de la règle remplacée, et elle tient aussi sur un `Form`.
+- **Constaté en compilant :**
+  - Sur un `Form`, l'utilitaire `gap-4` du composant passait après `.ob-form-card` et `.ob-form-fields`, et l'emportait. Avec `cn`, la classe de l'appelant l'emporterait. Un `Form` qui porte ces classes garde donc `gap-4` après elles : `FormCard` et les trois formulaires de la hiérarchie d'approbation.
+  - `content-start` de Tailwind ne pose pas `align-content: start` : la planche l'a montré. La carte d'indicateur écrit la propriété telle quelle, comme `Form`.
+  - Le bloc `forced-colors` de la section 02.4 posait `border-color: CanvasText` sur la surface, la carte d'indicateur, l'état vide, la note et la pagination. Leurs classes portent la variante.
+- La carte de formulaire de la demande d'accès (`.request-access-dialog .ob-form-card`) est sélectionnée par `[data-slot="form"]` : le dialogue ne contient qu'un formulaire, celui de la carte.
+- Règles retirées sans remplaçant, car aucune source ne les rend : `.ob-stat-unavailable`, `button.ob-stat-card`, `.ob-stat-card-action` (survol et focus) et `.session-request-disclosure .ob-form-card`.
+- Seize classes `ob-*` retirées. Il en reste 11, celles des tables de données, des filtres et des vues enregistrées (section 02.4). `ob-stat-link`, `ob-filter-count` et `ob-filter-grid` n'ont aucun usage dans les sources.
+- **Gardes :**
+  - La garde des sources exige `data-slot` sur l'état vide, la pagination et le titre de section, comme sur la consigne. Elle refuse les classes converties.
+  - Trois tests de plus : la bordure en couleurs forcées des cinq classes concernées, le `gap` du `Form` conservé, la variante du champ large compilée à (0,2,0).
+  - Les classes des écrans sont rendues dans les tests de compilation et de balayage.
+- Banc : 0 écart.
+  - Planche des écrans, 12 cas : panneau, panneau nommé, surface, panneau de référence, historique, carte des commandes, pagination, carte de formulaire seule et dans le dialogue de demande, champs dans un `div` et dans un `Form`, indicateurs avec note et limites. Au total, 10 960 relevés d'éléments, 0 écart (1 812 sur `--tw-*`, ignorés).
+  - Moitié statique : 28 règles retirées et 26 ajoutées, dans l'Admin UI comme dans le portail, ordre commun identique.
+  - Routes de l'Admin UI : 96 relevés et 27 300 éléments au repos, 9 342 couples élément-état ; 0 écart sur 94 287 relevés (44 sur `--tw-*`, ignorés). Les écrans y rendent leurs états sans données : chargement, vide, erreur, permission requise.
+- Contre-épreuves :
+  - au banc, les parties privées de `data-slot` donnent 5 142 écarts ;
+  - aux gardes, sept mutations font chacune échouer un test : un état vide sans `data-slot`, `ob-empty-state` laissée, une note sans couleurs forcées, `FormCard` sans le `gap` du `Form`, les champs sans la variante du champ large, une faute dans un nom du thème, une pagination sans `data-slot`.
+- La CSS construite baisse : de 155,04 à 153,48 ko pour l'Admin UI, de 155,94 à 154,37 ko pour le portail.
+- `make ui-test ui-build` est vert : 471 tests pour l'Admin UI, 264 pour le portail.

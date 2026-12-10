@@ -6,7 +6,7 @@ import { AdminPage } from "../../shared/ui/AdminPage";
 import { Badge } from "../../shared/ui/Badge";
 import { useAppTranslation } from "../../shared/i18n";
 import type { TFunction } from "i18next";
-import { hintClass } from "@openbastion/ui";
+import { emptyStateClass, hintClass, noteClass, panelClass, sectionHeadingClass, statCardClass, statDetailClass, statGridClass, statLabelClass, statTotalClass, statValueClass, surfaceClass } from "@openbastion/ui";
 
 // `rotation` marks the reasons that concern a rotation: the "rotations in anomaly" counter reads
 // that flag instead of searching a translated sentence, which a translation would break.
@@ -62,28 +62,28 @@ export function SecurityCenter() {
   return (
     <AdminPage title={t("security.title")} hints={[t("security.hint")]}>
       <Notice error={error instanceof ApiError ? `${error.status} — ${error.message}` : error ? String((error as Error)?.message ?? error) : undefined} />
-      {loading ? <p className="ob-empty-state" role="status">{t("security.analysing")}</p> : null}
+      {loading ? <p data-slot="empty-state" className={emptyStateClass} role="status">{t("security.analysing")}</p> : null}
       {!loading && data ? (
         <>
-          <div className="ob-stat-grid" role="group" aria-label={t("security.metricsAria")}>
-            <article className="ob-stat-card">
-              <p className="ob-stat-label">{t("security.examined.label")}</p>
-              <p className="ob-stat-value">{data.items.length}<span className="ob-stat-total"> / {data.totalItems}</span></p>
-              <p className="ob-stat-detail">{incomplete ? t("security.examined.partial") : t("security.examined.complete")}</p>
+          <div className={statGridClass} role="group" aria-label={t("security.metricsAria")}>
+            <article className={statCardClass}>
+              <p className={statLabelClass}>{t("security.examined.label")}</p>
+              <p className={statValueClass}>{data.items.length}<span className={statTotalClass}> / {data.totalItems}</span></p>
+              <p className={statDetailClass}>{incomplete ? t("security.examined.partial") : t("security.examined.complete")}</p>
             </article>
-            <article className="ob-stat-card">
-              <p className="ob-stat-label">{t("security.toFix.label")}</p>
-              <p className="ob-stat-value">{findings.length}</p>
-              <p className="ob-stat-detail">{t("security.toFix.detail")}</p>
+            <article className={statCardClass}>
+              <p className={statLabelClass}>{t("security.toFix.label")}</p>
+              <p className={statValueClass}>{findings.length}</p>
+              <p className={statDetailClass}>{t("security.toFix.detail")}</p>
             </article>
-            <article className="ob-stat-card">
-              <p className="ob-stat-label">{t("security.rotation.label")}</p>
-              <p className="ob-stat-value">{findings.filter((finding) => finding.reasons.some((reason) => reason.rotation)).length}</p>
-              <p className="ob-stat-detail">{t("security.rotation.detail")}</p>
+            <article className={statCardClass}>
+              <p className={statLabelClass}>{t("security.rotation.label")}</p>
+              <p className={statValueClass}>{findings.filter((finding) => finding.reasons.some((reason) => reason.rotation)).length}</p>
+              <p className={statDetailClass}>{t("security.rotation.detail")}</p>
             </article>
           </div>
-          <section className="ob-surface ob-panel" aria-labelledby="security-findings-title">
-            <div className="ob-section-heading">
+          <section className={`${surfaceClass} ${panelClass}`} aria-labelledby="security-findings-title">
+            <div data-slot="section-heading" className={sectionHeadingClass}>
               <div>
                 <h3 id="security-findings-title">{t("security.findings.title")}</h3>
                 <p data-slot="hint" className={hintClass}>{t("security.findings.hint")}</p>
@@ -103,16 +103,16 @@ export function SecurityCenter() {
                   </li>
                 ))}
               </ul>
-            ) : <p className="ob-empty-state">{t("security.findings.none")}</p>}
+            ) : <p data-slot="empty-state" className={emptyStateClass}>{t("security.findings.none")}</p>}
           </section>
-          {incomplete ? <p className="ob-note" role="note">{t("security.incomplete", { loaded: data.items.length, total: data.totalItems })}</p> : null}
-          <section className="ob-surface ob-panel security-limitations">
+          {incomplete ? <p className={noteClass} role="note">{t("security.incomplete", { loaded: data.items.length, total: data.totalItems })}</p> : null}
+          <section className={`${surfaceClass} ${panelClass} security-limitations`}>
             <h3>{t("security.limitations.title")}</h3>
             <p>{t("security.limitations.body")}</p>
           </section>
         </>
       ) : null}
-      {!loading && !data && !error ? <p className="ob-empty-state">{t("security.noData")}</p> : null}
+      {!loading && !data && !error ? <p data-slot="empty-state" className={emptyStateClass}>{t("security.noData")}</p> : null}
     </AdminPage>
   );
 }

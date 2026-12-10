@@ -17,9 +17,12 @@ import {
   SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarMenuLink, Tabs, TabsContent, TabsList, TabsTrigger,
   Calendar, Carousel, Chart, Resizable, Table, TableBody, TableCaption, TableCell, TableFooter, TableHead, TableHeader, TableRow, Toast, ToastProvider, Toaster,
   AppCapabilityButton, AppConfirmDialog, AppPage,
+  emptyStateClass, formCardClass, formFieldsClass, noteClass, pagerClass, panelClass, sectionHeadingClass, statCardClass, statDetailClass,
+  statGridClass, statLabelClass, statTotalClass, statValueClass, surfaceClass,
 } from "@openbastion/ui";
+import { FormCard } from "./ui/FormCard";
 
-// ADR-0166, ADR-0167: the form, feedback, surface, overlay, navigation, content and page primitives of @openbastion/ui are written in Tailwind utilities on the token
+// ADR-0166, ADR-0167: the form, feedback, surface, overlay, navigation, content, page and screen primitives of @openbastion/ui are written in Tailwind utilities on the token
 // theme. Two guarantees the rendering bench cannot give on its own: every class they render is a
 // utility Tailwind produces (a typo would silently draw nothing), and `cn` arbitrates a caller's
 // utilities against the primitive's the way the cascade used to.
@@ -43,6 +46,9 @@ const overlays = [
 ];
 
 const renderedSlots = new Set<string>();
+// The screens' classes (family 8), rendered here so the theme and the build's scan check them too.
+const screenClasses = [surfaceClass, formCardClass, formFieldsClass, pagerClass, panelClass, statGridClass, statCardClass, statLabelClass,
+  statValueClass, statTotalClass, statDetailClass, emptyStateClass, noteClass, sectionHeadingClass];
 
 function renderedClasses(): string[] {
   render(
@@ -89,6 +95,8 @@ function renderedClasses(): string[] {
       <AppPage title="p" subtitle="s" hints={["a"]} actions={<Button>a</Button>}>c</AppPage>
       <AppPage title="q" hints={["a", "b"]} hintsLabel="h">c</AppPage>
       <AppCapabilityButton allowed={false} reason="r">b</AppCapabilityButton>
+      {screenClasses.map((c) => <div key={c} className={c}>s</div>)}
+      <FormCard label="f" title="t" hint="h" submitLabel="s" onSubmit={() => {}}>w</FormCard>
       <Table><TableCaption>c</TableCaption><TableHeader><TableRow><TableHead>h</TableHead></TableRow></TableHeader><TableBody><TableRow><TableCell>c</TableCell></TableRow></TableBody><TableFooter><TableRow><TableCell>f</TableCell></TableRow></TableFooter></Table>
     </>,
   );
@@ -104,7 +112,7 @@ function renderedClasses(): string[] {
   return [...names];
 }
 
-describe("form, feedback, surface, overlay, navigation, content and page primitives in Tailwind utilities (ADR-0166, ADR-0167)", () => {
+describe("form, feedback, surface, overlay, navigation, content, page and screen primitives in Tailwind utilities (ADR-0166, ADR-0167)", () => {
   it("render no .ob-* class, and each control carries its data-slot", () => {
     const names = renderedClasses();
     expect(names.filter((c) => c.startsWith("ob-"))).toEqual([]);
@@ -246,9 +254,11 @@ describe("form, feedback, surface, overlay, navigation, content and page primiti
     }
   });
 
-  it("give every hint of the sources its data-slot, which the rules reaching it from outside select, and no source a converted ob-* class", async () => {
-    // A dashboard page, a screen choice and a hint's code reach the hint by `[data-slot="hint"]`
-    // (styles.css, primitives.css): a hint rendered with `hintClass` alone would lose them.
+  it("give every part the rules reach from outside its data-slot in the sources, and no source a converted ob-* class", async () => {
+    // A dashboard page, a screen choice and a hint's code reach the hint by `[data-slot="hint"]`; a
+    // commands card, a session history and a reference panel reach the pager, the section heading and
+    // the empty state by attribute (styles.css, primitives.css). A part rendered with its class alone
+    // would lose them.
     type Fs = { readFileSync(p: string, e: "utf8"): string; readdirSync(p: string, o: { recursive: true }): string[] };
     const fsModule = "node:fs";
     const fs = (await import(/* @vite-ignore */ fsModule)) as Fs;
@@ -256,17 +266,37 @@ describe("form, feedback, surface, overlay, navigation, content and page primiti
     const sources = roots.flatMap((root) => fs.readdirSync(root, { recursive: true })
       .filter((f) => f.endsWith(".tsx") && !f.includes(".test.")).map((f) => [`${root}/${f}`, fs.readFileSync(`${root}/${f}`, "utf8")] as const));
     expect(sources.length).toBeGreaterThan(100);
+    const slotted = [["hintClass", "hint"], ["emptyStateClass", "empty-state"], ["pagerClass", "pager"], ["sectionHeadingClass", "section-heading"]] as const;
     const unslotted: string[] = [];
     const converted: string[] = [];
     for (const [file, text] of sources) {
-      for (const m of text.matchAll(/hintClass\b/g)) {
-        const tag = text.slice(text.lastIndexOf("<", m.index), m.index);
-        if (/^<[a-z]/.test(tag) && !tag.includes('data-slot="hint"')) unslotted.push(`${file}:${text.slice(0, m.index).split("\n").length}`);
+      for (const [name, slot] of slotted) {
+        for (const m of text.matchAll(new RegExp(`\\b${name}\\b`, "g"))) {
+          const tag = text.slice(text.lastIndexOf("<", m.index), m.index);
+          if (/^<[a-z]/.test(tag) && !tag.includes(`data-slot="${slot}"`)) unslotted.push(`${file}:${text.slice(0, m.index).split("\n").length}`);
+        }
       }
-      if (/["'` ]ob-(page|page-header|page-subtitle|hint|form-actions|visually-hidden|gated-action)["'` ]/.test(text)) converted.push(file);
+      if (/["'` ]ob-(page|page-header|page-subtitle|hint|form-actions|visually-hidden|gated-action|surface|form-card|form-fields|pager|panel|stat-(grid|card|label|value|total|detail|unavailable)|empty-state|note|section-heading)["'` ]/.test(text)) converted.push(file);
     }
     expect(unslotted).toEqual([]);
     expect(converted).toEqual([]);
+  });
+
+  it("draw the border of the surface, the stat card, the empty state, the note and the pager in CanvasText in forced colors, as the block they leave did", () => {
+    for (const c of [surfaceClass, statCardClass, emptyStateClass, noteClass, pagerClass]) expect(c.split(" ")).toContain("forced-colors:border-[color:CanvasText]");
+  });
+
+  it("keep a Form's own gap after the card's and the fields' classes, as the Form's utility won over those rules", () => {
+    const { container } = render(<FormCard label="f" submitLabel="s" onSubmit={() => {}}>c</FormCard>);
+    const form = container.querySelector("form")!;
+    expect(form.classList.contains("gap-4")).toBe(true);
+    expect(form.classList.contains("gap-[0.85rem]")).toBe(false);
+    expect(cn("grid gap-4 min-w-0", `${formFieldsClass} gap-4`).split(" ")).toContain("gap-4");
+  });
+
+  it("span a wide field over the row of the fields from the fields' own class, at the (0,2,0) of the rule it replaces, so a Form carries it too", async () => {
+    const css = (await postcss([tailwind()]).process(`@import "./tailwind.css";\n@source not "../..";\n@source inline(${JSON.stringify(formFieldsClass)});\n`, { from: entry })).css;
+    expect(css).toMatch(/\.\\\[\\&_\\\.wide\\\]\\:col-\\\[1\\\/-1\\\] \.wide \{\s*grid-column: 1\/-1;/);
   });
 
   it("keep the line height when a caller sets only the size: the tokens' text-* has none", () => {

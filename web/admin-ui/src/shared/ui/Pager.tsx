@@ -1,3 +1,4 @@
+import { pagerClass } from "@openbastion/ui";
 import { Button } from "./Button";
 import { useAppTranslation } from "../i18n";
 
@@ -18,7 +19,7 @@ export function Pager({
 }) {
   const { t } = useAppTranslation();
   return (
-    <p className="ob-pager">
+    <p data-slot="pager" className={pagerClass}>
       <Button disabled={page <= 1} onClick={() => onPage(page - 1)}>
         {t("common.pager.previous")}
       </Button>

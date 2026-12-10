@@ -7,7 +7,7 @@ import { ScreenProfileDialog } from "./ScreenProfileDialog";
 import { KerberosDialog } from "./KerberosDialog";
 import { ReferenceMetric } from "../../shared/ui/ReferenceMetric";
 import { ReferencePager } from "../../shared/ui/ReferencePager";
-import { Alert, AppConfirmDialog, Button, Form, Input, Label, Select, Tabs, TabsContent, TabsList, TabsTrigger } from "@openbastion/ui";
+import { Alert, AppConfirmDialog, Button, Form, Input, Label, Select, Tabs, TabsContent, TabsList, TabsTrigger, emptyStateClass, surfaceClass } from "@openbastion/ui";
 import { ChevronDown, ChevronUp, Download, Filter, Plus, Search } from "@openbastion/icons";
 import { PolicyForm } from "../policies/Policies";
 import { AccountActions, AccountTable } from "./AccountTable";
@@ -429,15 +429,15 @@ export function Accounts({
         </TabsList>
 
         <TabsContent value="resources">
-          <section className="ob-surface reference-panel" aria-label={t("accounts.inventoryAria")}>
+          <section className={`${surfaceClass} reference-panel`} aria-label={t("accounts.inventoryAria")}>
             {toolbar}
-            {loading ? <p className="ob-empty-state" role="status">{t("accounts.loading")}</p> : null}
-            {!loading && data && data.items.length === 0 ? <p className="ob-empty-state">{t("accounts.empty")}</p> : null}
+            {loading ? <p data-slot="empty-state" className={emptyStateClass} role="status">{t("accounts.loading")}</p> : null}
+            {!loading && data && data.items.length === 0 ? <p data-slot="empty-state" className={emptyStateClass}>{t("accounts.empty")}</p> : null}
             {!loading && data && data.items.length > 0 && filteredAccounts.length > 0
               ? <ResourceTable accounts={filteredAccounts} onOpen={openAccount} />
               : null}
             {!loading && data && data.items.length > 0 && filteredAccounts.length === 0
-              ? <p className="ob-empty-state">{t("accounts.noMatch")}</p>
+              ? <p data-slot="empty-state" className={emptyStateClass}>{t("accounts.noMatch")}</p>
               : null}
             {!loading && data ? (
               <ReferencePager page={data.page} pageSize={pageSize} totalItems={data.totalItems} noun={t("accounts.noun")} onPage={setPage} />
@@ -446,10 +446,10 @@ export function Accounts({
         </TabsContent>
 
         <TabsContent value="accounts">
-          <section className="ob-surface reference-panel account-inventory" aria-label={t("accounts.inventoryAria")}>
+          <section className={`${surfaceClass} reference-panel account-inventory`} aria-label={t("accounts.inventoryAria")}>
             {toolbar}
-            {loading ? <p className="ob-empty-state" role="status">{t("accounts.loading")}</p> : null}
-            {!loading && data && data.items.length === 0 ? <p className="ob-empty-state">{t("accounts.empty")}</p> : null}
+            {loading ? <p data-slot="empty-state" className={emptyStateClass} role="status">{t("accounts.loading")}</p> : null}
+            {!loading && data && data.items.length === 0 ? <p data-slot="empty-state" className={emptyStateClass}>{t("accounts.empty")}</p> : null}
             {!loading && data && data.items.length > 0 ? (
               <div className="ob-filter-bar account-filter-bar">
                 <div className="account-filter-toolbar-actions">
@@ -569,7 +569,7 @@ export function Accounts({
               </div>
             ) : null}
             {!loading && data && filteredAccounts.length > 0 ? <AccountTable accounts={filteredAccounts} actions={actions} /> : null}
-            {!loading && data && data.items.length > 0 && filteredAccounts.length === 0 ? <p className="ob-empty-state">{t("accounts.noMatch")}</p> : null}
+            {!loading && data && data.items.length > 0 && filteredAccounts.length === 0 ? <p data-slot="empty-state" className={emptyStateClass}>{t("accounts.noMatch")}</p> : null}
             {!loading && data ? (
               <ReferencePager page={data.page} pageSize={pageSize} totalItems={data.totalItems} noun={t("accounts.noun")} onPage={setPage} />
             ) : null}
@@ -577,7 +577,7 @@ export function Accounts({
         </TabsContent>
 
         <TabsContent value="policies">
-          <section className="ob-surface reference-panel accounts-policies" aria-label={t("accounts.tabs.policies")}>
+          <section className={`${surfaceClass} reference-panel accounts-policies`} aria-label={t("accounts.tabs.policies")}>
             <div className="reference-panel-heading">
               <div>
                 <h3>{t("policies.title")}</h3>
@@ -593,7 +593,7 @@ export function Accounts({
         </TabsContent>
 
         <TabsContent value="requests">
-          <section className="ob-surface reference-panel" aria-label={t("accounts.tabs.requests")}>
+          <section className={`${surfaceClass} reference-panel`} aria-label={t("accounts.tabs.requests")}>
             <div className="reference-panel-heading">
               <div>
                 <h3>{t("accounts.approvals.title")}</h3>

@@ -1,5 +1,5 @@
 import { FormEvent, useRef, useState } from "react";
-import { Form, FormField, Input, formActionsClass } from "@openbastion/ui";
+import { Form, FormField, Input, formActionsClass, formFieldsClass } from "@openbastion/ui";
 import { ApiError, SecretActionStepUpChallenge, sessionPath } from "../../shared/api";
 import { useSignedIn } from "../../shared/session";
 import { Button } from "../../shared/ui/Button";
@@ -128,7 +128,7 @@ export function OperatorPaste({ sessionId, protocol, pasteKey, send, credentials
               </div>
             </Form>
           ) : (
-            <div className="ob-form-fields" aria-busy={busy}>
+            <div className={formFieldsClass} aria-busy={busy}>
               {challenge.factors.includes("totp") ? (
                 <Form onSubmit={submitTOTP} aria-label={t("sessions.secretInjection.totpForm")}>
                   <FormField id="operator-paste-totp" label={t("secondFactor.codeLabel")} required>
