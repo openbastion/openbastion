@@ -7,7 +7,7 @@ export type ImageProps = Omit<ImgHTMLAttributes<HTMLImageElement>, "src"> & { sr
 // Tailwind utilities on the design tokens (ADR-0166, ADR-0167): data-slot="image", or
 // "image-placeholder" when no safe source is left.
 const imageClass = "block max-w-full h-auto object-contain";
-const placeholderClass = "inline-flex items-center justify-center min-w-[3rem] min-h-[var(--ob-login-submit-height)] p-[0.5rem] text-fg-tertiary bg-surface-muted border border-dashed border-edge-control rounded-sm text-[0.78rem] text-center forced-colors:[border-color:CanvasText]";
+const placeholderClass = "inline-flex items-center justify-center min-w-[3rem] min-h-[var(--ob-login-submit-height)] p-[0.5rem] text-fg-tertiary bg-surface-muted border border-dashed border-edge-control rounded-sm text-[0.78rem] text-center forced-colors:border-[color:CanvasText]";
 
 export const Image = forwardRef<HTMLImageElement, ImageProps>(function Image({ src, fallback, placeholder = "Image indisponible", alt = "", className, onError, ...props }, ref) {
   const [failedSources, setFailedSources] = useState<string[]>([]);

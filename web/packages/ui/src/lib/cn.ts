@@ -25,6 +25,23 @@ const merge = extendTailwindMerge({
   },
 });
 
+// A primitive's forced-colors adjustment used to be a rule of primitives.css, loaded before the
+// utilities: any later utility of the same property won over it, in forced colours too. As a
+// `forced-colors:` utility it would now win, Tailwind writing variants after plain utilities, and
+// tailwind-merge keeps both (different variants). So a later class that replaces it once the
+// variant is set aside also removes it (ADR-0167, decision 4; found by the overlay bench, a
+// caller's `opacity-[0.5]` on the dialog overlay).
+const forced = "forced-colors:";
+function dropOverriddenForcedColors(merged: string): string {
+  const classes = merged.split(" ");
+  if (!classes.some((c) => c.startsWith(forced))) return merged;
+  return classes.filter((c, i) => {
+    if (!c.startsWith(forced)) return true;
+    const plain = c.slice(forced.length);
+    return !classes.slice(i + 1).some((later) => !later.startsWith(forced) && !merge(`${plain} ${later}`).split(" ").includes(plain));
+  }).join(" ");
+}
+
 export function cn(...values: Array<string | false | null | undefined>): string {
-  return merge(values.filter(Boolean).join(" "));
+  return dropOverriddenForcedColors(merge(values.filter(Boolean).join(" ")));
 }

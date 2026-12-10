@@ -8,7 +8,7 @@ const group = "flex flex-col gap-2 min-w-0 m-0 p-0 border-0";
 const orientations = { horizontal: "flex-row flex-wrap gap-x-4", vertical: "" } as const;
 const legend = "mb-1 text-fg-secondary text-[0.84rem] font-[600]";
 const item = "inline-flex items-center gap-2 min-h-[2rem] text-fg text-[0.88rem] cursor-pointer [&:has(input:disabled)]:opacity-[0.55] [&:has(input:disabled)]:cursor-not-allowed";
-const control = "focus-visible:[outline:2px_solid_var(--ob-color-focus)] focus-visible:[outline-offset:2px] w-[1rem] h-[1rem] m-0 [accent-color:var(--ob-color-accent)] forced-colors:[border-color:CanvasText]";
+const control = "focus-visible:[outline:2px_solid_var(--ob-color-focus)] focus-visible:[outline-offset:2px] w-[1rem] h-[1rem] m-0 [accent-color:var(--ob-color-accent)] forced-colors:border-[color:CanvasText]";
 
 type RadioGroupContextValue = {
   name: string;

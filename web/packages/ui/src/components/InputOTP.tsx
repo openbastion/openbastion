@@ -4,7 +4,7 @@ import { Input } from "./Input";
 
 // Tailwind utilities on the design tokens (ADR-0166), after those of Input: of two that set the
 // same property, this component's win, as its rules followed .ob-input in the cascade.
-const own = "focus-visible:[outline:2px_solid_var(--ob-color-focus)] focus-visible:[outline-offset:2px] disabled:opacity-[0.55] disabled:cursor-not-allowed w-[min(100%,_20rem)] min-h-[2.75rem] py-[0.5rem] px-[0.75rem] text-fg bg-surface border border-edge-control rounded-sm inherit-font font-[weight:inherit] leading-[inherit] text-[1.2rem] tabular-nums tracking-[0.45em] text-center forced-colors:[border-color:CanvasText]";
+const own = "focus-visible:[outline:2px_solid_var(--ob-color-focus)] focus-visible:[outline-offset:2px] disabled:opacity-[0.55] disabled:cursor-not-allowed w-[min(100%,_20rem)] min-h-[2.75rem] py-[0.5rem] px-[0.75rem] text-fg bg-surface border border-edge-control rounded-sm inherit-font font-[weight:inherit] leading-[inherit] text-[1.2rem] tabular-nums tracking-[0.45em] text-center forced-colors:border-[color:CanvasText]";
 
 export type InputOTPProps = Omit<InputHTMLAttributes<HTMLInputElement>, "type" | "maxLength"> & {
   length?: number;
