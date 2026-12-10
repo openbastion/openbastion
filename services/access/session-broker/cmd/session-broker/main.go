@@ -204,6 +204,18 @@ func runService() {
 		approvalWindow = time.Duration(minutes) * time.Minute
 	}
 	svc.WithBreakGlassApprovalWindow(approvalWindow)
+	// How long a break-glass that is over may wait for its review before the alert (ADR-0193 §7).
+	// There is no value for "never": a number out of range stops the start.
+	reviewDue := application.DefaultBreakGlassReviewDue
+	if v := os.Getenv("BREAKGLASS_REVIEW_DUE_HOURS"); v != "" {
+		hours, err := strconv.Atoi(v)
+		if err != nil || hours < 1 || hours > 720 {
+			log.Fatalf("session-broker: BREAKGLASS_REVIEW_DUE_HOURS must be a number of hours between 1 and 720, got %q", v)
+		}
+		reviewDue = time.Duration(hours) * time.Hour
+	}
+	svc.WithBreakGlassReviewDue(reviewDue)
+	log.Printf("session-broker: a break-glass not reviewed %s after its end is written to the audit as late, once (BREAKGLASS_REVIEW_DUE_HOURS, ADR-0193)", reviewDue)
 	// How many requests one requester may have waiting (ADR-0013). There is no value
 	// for "unlimited": a number out of range is a mistake to be found at start-up,
 	// not a way to switch the protection off.
@@ -326,7 +338,7 @@ func redactDSN(dsn string) string {
 // expireEvery runs the expiry sweep at every tick (ADR-0034). A failure is written once per
 // episode: what is expired stays expired, the expiries not written wait for the next sweep.
 func expireEvery(svc *application.SessionBrokerService, every time.Duration) {
-	failing := false
+	failing, overdueFailing := false, false
 	for range time.Tick(every) {
 		// Notices of sessions that ended, owed to the Vault and not yet delivered (ADR-0044).
 		if delivered, failed, err := svc.DeliverAfterUse(context.Background()); delivered > 0 || failed > 0 || err != nil {
@@ -343,6 +355,19 @@ func expireEvery(svc *application.SessionBrokerService, every time.Duration) {
 		case err == nil && failing:
 			log.Printf("session-broker: writing expiries to the audit works again")
 			failing = false
+		}
+		// Break-glass sessions over and still not reviewed (ADR-0193 §7).
+		raised, err := svc.RaiseOverdueReviews(context.Background())
+		if raised > 0 {
+			log.Printf("session-broker: %d late break-glass review alert(s) written to the audit", raised)
+		}
+		switch {
+		case err != nil && !overdueFailing:
+			log.Printf("session-broker: writing late-review alerts to the audit failed, they wait for the next sweep (written once until it works again): %v", err)
+			overdueFailing = true
+		case err == nil && overdueFailing:
+			log.Printf("session-broker: writing late-review alerts to the audit works again")
+			overdueFailing = false
 		}
 	}
 }

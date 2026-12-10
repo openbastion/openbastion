@@ -242,6 +242,15 @@ func TestBreakGlassQuotaConfig_AWrongLimitOrSecretStopsTheBroker_AndWhatIsSaidAt
 		}
 	})
 
+	t.Run("the review delay must be a number of hours between 1 and 720 (ADR-0193)", func(t *testing.T) {
+		for _, bad := range []string{"0", "-1", "721", "abc", "1.5", "72h"} {
+			out := runUntilExit(t, root, bin, "PORT=18755", "BREAKGLASS_REVIEW_DUE_HOURS="+bad)
+			if !strings.Contains(out, "BREAKGLASS_REVIEW_DUE_HOURS") {
+				t.Fatalf("delay %q: expected an error naming the variable, got:\n%s", bad, out)
+			}
+		}
+	})
+
 	t.Run("a secret needs a channel, and enough bytes — and is never repeated", func(t *testing.T) {
 		const shortSecret = "SECRETVALUE-0123456789-abcdefg" // 30 bytes: too short
 		out := runUntilExit(t, root, bin, "PORT=18756", "BREAKGLASS_NOTIFY_SECRET=SECRETVALUE-0123456789-abcdefghijklmnopqrstuvwxyz")
@@ -262,7 +271,9 @@ func TestBreakGlassQuotaConfig_AWrongLimitOrSecretStopsTheBroker_AndWhatIsSaidAt
 			notWant    []string
 		}{
 			{"the defaults", "18757", []string{"BREAKGLASS_MAX_MINUTES=30"},
-				[]string{"at most 3 waiting"}, []string{"SECRET"}},
+				[]string{"at most 3 waiting", "not reviewed 72h0m0s after its end"}, []string{"SECRET"}},
+			{"a review delay of 24 hours", "18751", []string{"BREAKGLASS_MAX_MINUTES=30", "BREAKGLASS_REVIEW_DUE_HOURS=24"},
+				[]string{"not reviewed 24h0m0s after its end"}, []string{"72h0m0s"}},
 			{"a limit of 5", "18758", []string{"BREAKGLASS_MAX_MINUTES=30", "BREAKGLASS_MAX_PENDING_PER_REQUESTER=5"},
 				[]string{"at most 5 waiting"}, []string{"at most 3 waiting"}},
 			{"a channel without a secret", "18759", []string{"BREAKGLASS_MAX_MINUTES=30", "BREAKGLASS_NOTIFY_URL=https://hooks.example.com/services/SECRETPATH"},

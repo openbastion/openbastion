@@ -666,6 +666,95 @@ func (s *PostgresStore) ListReviewsDue(ctx context.Context, now time.Time, limit
 	return out, false, nil
 }
 
+// ClaimReviewsOverdue is domain.SessionRepository.ClaimReviewsOverdue. The rows are locked and
+// claimed in one transaction (SKIP LOCKED: two replicas claim different rows); every row read is
+// claimed, so that a row that does not verify — written by someone without the key — cannot stand
+// at the head of the queue for ever: it is claimed with nothing to write, and logged.
+func (s *PostgresStore) ClaimReviewsOverdue(ctx context.Context, endedBefore, now time.Time, limit int) ([]*domain.Session, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	rows, err := tx.QueryContext(ctx, `
+		SELECT `+sessionColumns+` FROM sessions
+		WHERE breakglass_review_owed AND reviewed_at IS NULL AND break_glass AND NOT legacy_unverified
+		  AND breakglass_review_overdue_at IS NULL
+		  AND status IN ($1, $2) AND COALESCE(terminated_at, expired_at, expires_at) < $3
+		ORDER BY COALESCE(terminated_at, expired_at, expires_at), id
+		LIMIT $4
+		FOR UPDATE SKIP LOCKED`, string(domain.StatusTerminated), string(domain.StatusExpired), endedBefore, limit)
+	if err != nil {
+		return nil, err
+	}
+	var claimed []*domain.Session
+	var forged []string
+	err = func() error {
+		defer rows.Close()
+		for rows.Next() {
+			r, err := scanRow(rows)
+			if err != nil {
+				return err
+			}
+			sess, err := s.verified(r)
+			if err != nil {
+				log.Printf("session-broker: the late-review alert of session %q is not raised: %v", r.sess.ID, err)
+				forged = append(forged, r.sess.ID)
+				continue
+			}
+			claimed = append(claimed, sess)
+		}
+		return rows.Err()
+	}()
+	if err != nil {
+		return nil, err
+	}
+	for _, sess := range claimed {
+		if _, err := tx.ExecContext(ctx, `UPDATE sessions SET breakglass_review_overdue_at = $2, breakglass_review_overdue_audited = FALSE WHERE id = $1`, sess.ID, now); err != nil {
+			return nil, err
+		}
+	}
+	for _, id := range forged {
+		if _, err := tx.ExecContext(ctx, `UPDATE sessions SET breakglass_review_overdue_at = $2, breakglass_review_overdue_audited = TRUE WHERE id = $1`, id, now); err != nil {
+			return nil, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return claimed, nil
+}
+
+// ReviewOverduesToAudit is domain.SessionRepository.ReviewOverduesToAudit; the partial index of
+// 011_breakglass_review_overdue.sql serves it.
+func (s *PostgresStore) ReviewOverduesToAudit(ctx context.Context, before time.Time, limit int) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT id FROM sessions
+		WHERE breakglass_review_overdue_at < $1 AND NOT breakglass_review_overdue_audited
+		ORDER BY breakglass_review_overdue_at, id
+		LIMIT $2`, before, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
+// MarkReviewOverdueAudited is domain.SessionRepository.MarkReviewOverdueAudited. The flag is the
+// bookkeeping of the alert's delivery and grants nothing: it is not under the MAC.
+func (s *PostgresStore) MarkReviewOverdueAudited(ctx context.Context, id string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE sessions SET breakglass_review_overdue_audited = TRUE WHERE id = $1`, id)
+	return err
+}
+
 // likePattern makes text a substring pattern for ILIKE … ESCAPE '\': no character of the text
 // is a wildcard (ADR-0080).
 func likePattern(text string) string {

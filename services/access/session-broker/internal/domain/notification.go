@@ -7,6 +7,10 @@ const (
 	NotifyBreakGlassRequested = "breakglass.requested"
 	NotifyBreakGlassApproved  = "breakglass.approved"
 	NotifyBreakGlassRejected  = "breakglass.rejected"
+	// A break-glass over and still not reviewed after BREAKGLASS_REVIEW_DUE_HOURS (ADR-0193 §7).
+	// DecidedBy is its approver, empty when it was granted without approval; ExpiresAt the end
+	// it was granted.
+	NotifyBreakGlassReviewOverdue = "breakglass.review_overdue"
 
 	// The events of an ordinary session on an account that requires approval (ADR-0067).
 	NotifyApprovalRequested = "approval.requested"

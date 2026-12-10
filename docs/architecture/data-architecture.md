@@ -202,6 +202,8 @@ CREATE TABLE sessions (
     reviewed_by               TEXT NOT NULL DEFAULT '',        -- ADR-0193 : la troisième personne qui a fait la revue
     reviewed_at               TIMESTAMPTZ,                     -- ADR-0193 : NULL tant que la revue est due
     review_outcome            TEXT NOT NULL DEFAULT '',        -- ADR-0193 : justified | unjustified ; la note est dans l'audit seulement
+    breakglass_review_overdue_at      TIMESTAMPTZ,                     -- ADR-0193 §7 : l'alerte de retard réclamée par une réplique, quand ; hors MAC (comptabilité)
+    breakglass_review_overdue_audited BOOLEAN NOT NULL DEFAULT FALSE,  -- ADR-0193 §7 : l'alerte est écrite à l'audit (ou il n'y avait rien à écrire) ; hors MAC
     metadata_revision         BIGINT NOT NULL DEFAULT 0,       -- ADR-0116 : 1 à la création, +1 à chaque changement (compare-and-swap)
     metadata_key_id           TEXT NOT NULL DEFAULT '',        -- ADR-0116 : la clé HMAC qui a signé la ligne
     metadata_mac              BYTEA,                           -- ADR-0116 : HMAC-SHA-256 de la forme canonique ; la clé n'est jamais dans la base
@@ -500,6 +502,16 @@ ALTER TABLE sessions ADD COLUMN IF NOT EXISTS reviewed_at TIMESTAMPTZ;
 ALTER TABLE sessions ADD COLUMN IF NOT EXISTS review_outcome TEXT NOT NULL DEFAULT '';
 CREATE INDEX IF NOT EXISTS sessions_breakglass_review_due_idx ON sessions (id)
   WHERE breakglass_review_owed AND reviewed_at IS NULL;
+```
+
+`services/access/session-broker/migrations/011_breakglass_review_overdue.sql` (ADR-0193 §7) : la **comptabilité de l'alerte de retard**, comme `expiry_audited` (ADR-0034). Une réplique réclame l'alerte d'une session (`breakglass_review_overdue_at`) dans une transaction (`FOR UPDATE SKIP LOCKED`) : une seule la réclame. Elle l'écrit à l'audit, puis la note (`breakglass_review_overdue_audited`). Une alerte réclamée et pas encore écrite est reprise par n'importe quelle réplique après la grâce du balayage (30 s). Ces deux colonnes n'accordent rien et ne sont pas sous le MAC. Une ligne qui ne se vérifie pas est réclamée sans rien à écrire, et journalisée : une dette forgée ne déclenche pas d'alerte et ne reste pas en tête de la file. Quelqu'un qui écrit en base peut faire taire une alerte en posant ces colonnes, mais la dette, sous le MAC, reste dans la file.
+
+```sql
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS breakglass_review_overdue_at TIMESTAMPTZ;
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS breakglass_review_overdue_audited BOOLEAN NOT NULL DEFAULT FALSE;
+CREATE INDEX IF NOT EXISTS sessions_breakglass_review_overdue_unaudited_idx
+  ON sessions (breakglass_review_overdue_at, id)
+  WHERE breakglass_review_overdue_at IS NOT NULL AND NOT breakglass_review_overdue_audited;
 ```
 
 ### Connexion fédérée OIDC (ADR-0035)
