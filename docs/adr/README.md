@@ -92,6 +92,7 @@ Qui se connecte, par quel fournisseur, avec quel second facteur ; l'audit des co
 | 15 | [ADR-0179](0179-une-connexion-s-approuve-depuis-une-session-ouverte-en-recopiant-un-nombre.md) | Une connexion s'approuve depuis une session déjà ouverte du même compte, en recopiant le nombre affiché ; la notification reste dans l'application | Accepté |
 | 16 | [ADR-0180](0180-un-domaine-declare-oriente-l-identifiant-vers-son-fournisseur-oidc.md) | Un domaine déclaré oriente l'identifiant vers son fournisseur OIDC ; la réponse ne dépend que de la configuration | Accepté |
 | 17 | [ADR-0181](0181-le-serveur-verrouille-un-identifiant-apres-trop-d-echecs-le-client-affiche-la-duree.md) | Le serveur verrouille un identifiant après trop d'échecs ; le client n'en affiche que la durée | Accepté |
+| 18 | [ADR-0186](0186-les-refus-d-une-connexion-federee-sont-ecrits-a-l-audit.md) | Les refus d'une connexion fédérée sont écrits à l'audit, sous un nom que l'attaquant ne choisit pas | Accepté |
 
 ### 5. Coffre, secrets et confiance dans les cibles
 
@@ -539,3 +540,4 @@ Dans l'ordre des numéros, c'est-à-dire l'ordre où les décisions ont été pr
 | [ADR-0183](0183-le-user-portal-utilise-react-router-pour-une-navigation-adressable.md) | Le User Portal utilise `react-router` pour une navigation adressable et protégée | Accepté | Interfaces et notifications |
 | [ADR-0184](0184-le-user-portal-prend-en-charge-le-francais-et-l-anglais.md) | Le User Portal prend en charge le français et l’anglais, avec une préférence locale | Accepté | Interfaces et notifications |
 | [ADR-0185](0185-le-user-portal-est-servable-par-la-gateway-dans-la-previsualisation-base44.md) | Le User Portal est servi par la Gateway dans la prévisualisation Base44 | Accepté | Interfaces et notifications |
+| [ADR-0186](0186-les-refus-d-une-connexion-federee-sont-ecrits-a-l-audit.md) | Les refus d'une connexion fédérée sont écrits à l'audit, sous un nom que l'attaquant ne choisit pas | Accepté | Identité et authentification |

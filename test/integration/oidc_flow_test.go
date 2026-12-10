@@ -266,8 +266,18 @@ func TestPostgresFlow_FederatedLoginWithOIDC_RolesFromTheDeclaredMapOnly(t *test
 		}
 	})
 
+	federatedRefusals := func() (n int) {
+		for _, e := range sunk("oidc") {
+			if e.Action == "auth.login_refused" && e.ResourceType == "login" && !e.Success {
+				n++
+			}
+		}
+		return n
+	}
+
 	t.Run("a callback replayed is refused", func(t *testing.T) {
 		idp.as(adminSub, "dbas")
+		before := federatedRefusals()
 		status, _, code, state := federatedLogin(t, gateway.baseURL)
 		if status != http.StatusOK {
 			t.Fatalf("first: %d", status)
@@ -277,6 +287,13 @@ func TestPostgresFlow_FederatedLoginWithOIDC_RolesFromTheDeclaredMapOnly(t *test
 		}
 		if status, _ := oidcCallback(t, gateway.baseURL, "code-forged", "state-forged"); status != http.StatusUnauthorized {
 			t.Fatalf("a forged state: %d, want 401", status)
+		}
+		// ADR-0186: both refusals are in the audit, under "oidc" — not under what the callback said.
+		if refused := federatedRefusals() - before; refused != 2 {
+			t.Fatalf("%d federated refusals in the audit, want the replay and the forgery", refused)
+		}
+		if len(sunk("state-forged")) != 0 || len(sunk("code-forged")) != 0 {
+			t.Fatal("the audit names a refusal by what the callback carried")
 		}
 	})
 
@@ -303,6 +320,10 @@ func TestPostgresFlow_FederatedLoginWithOIDC_RolesFromTheDeclaredMapOnly(t *test
 		_ = db.QueryRow(`SELECT count(*) FROM users WHERE external_subject = $1`, outsider).Scan(&n)
 		if n != 0 {
 			t.Fatal("an account was made for an identity with no role")
+		}
+		// ADR-0186: the refusal is in the audit, named as the account would have been.
+		if events := sunk("oidc:" + outsider); len(events) != 1 || events[0].Action != "auth.login_refused" || events[0].Success {
+			t.Fatalf("audit for the outsider: %+v, want one auth.login_refused", events)
 		}
 	})
 
