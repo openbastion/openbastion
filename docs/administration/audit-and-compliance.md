@@ -88,6 +88,14 @@ L'Audit Service écrit périodiquement une **ancre** — l'identifiant et le has
 - Les deux vont ensemble (l'une sans l'autre : refus de démarrer), et demandent `AUDIT_ANCHOR_FILE` (les points de contrôle y sont gardés).
 - **Si la chaîne ne se vérifie pas, rien n'est archivé ni supprimé** : une ligne de journal par épisode (« archiving stopped, nothing more leaves the database »), réessai à l'heure suivante.
 - **Détruire une archive** à la fin de la durée légale se fait par le stockage (cycle de vie, rétention WORM), jamais par le service. La chaîne en base reste vérifiable sans elle ; ce qu'elle contenait n'est plus consultable.
+- **Vérifier une archive hors ligne** (ADR-0192) — sur une copie des archives et du fichier d'ancres, sans base ni réseau, avec la clé de chaîne dans l'environnement (jamais en argument) :
+
+  ```sh
+  AUDIT_CHAIN_KEY_HEX=… AUDIT_CHAIN_PREVIOUS_KEYS_HEX=… \
+    audit-service verify-archive --anchors /copie/anchors.jsonl --dir /copie/archives [--archive audit-2025-01.jsonl]
+  ```
+
+  Une ligne `verified …` par archive vérifiée (nombre d'événements, premier et dernier identifiant, SHA-256), sortie 0 ; sinon le refus, sortie 1, et rien n'est dit vérifié. Une archive se vérifie sans les précédentes : celles détruites à la fin de leur durée légale ne manquent pas. L'outil n'écrit rien, pas même le fichier d'ancres s'il est absent.
 - **Un retour à un binaire d'avant ADR-0032** sur un fichier d'ancres qui contient des points de contrôle fait répondre `verify-chain` en `409` (« not an anchor ») : ce binaire ne connaît pas ces lignes.
 
 ## Les connexions (ADR-0064)

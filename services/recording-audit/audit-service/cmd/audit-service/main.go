@@ -271,6 +271,7 @@ func main() {
 	root.AddCommand(command.NewProbeCommand(func(ctx context.Context, port int, path string) error {
 		return mtls.ProbeSelf(ctx, mtls.AuditService, port, path)
 	}))
+	root.AddCommand(newVerifyArchiveCommand()) // ADR-0192
 	if err := root.Execute(); err != nil {
 		log.Fatalf("audit-service: %v", err)
 	}

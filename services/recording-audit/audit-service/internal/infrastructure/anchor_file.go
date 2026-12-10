@@ -71,6 +71,16 @@ func NewFileAnchorSink(path string) (*FileAnchorSink, error) {
 	return &FileAnchorSink{path: path}, nil
 }
 
+// ReadAnchorFile reads the anchors and checkpoints of the anchor file at path without creating,
+// opening for writing or changing it: the offline verifier (ADR-0192) may read a copy on
+// read-only media. A missing file is an error.
+func ReadAnchorFile(path string) ([]domain.Anchor, []domain.Checkpoint, error) {
+	if path == "" || !filepath.IsAbs(path) {
+		return nil, nil, errors.New("the anchor file must be an absolute path")
+	}
+	return (&FileAnchorSink{path: path}).read()
+}
+
 // Append adds one anchor at the end of the file and syncs it to disk before returning.
 func (s *FileAnchorSink) Append(ctx context.Context, a domain.Anchor) error {
 	return s.appendLine(anchorLine{EventID: a.EventID, Hash: hex.EncodeToString(a.Hash), At: a.At, KeyID: a.KeyID, MAC: hex.EncodeToString(a.MAC)})

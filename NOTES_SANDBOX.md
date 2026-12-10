@@ -6590,3 +6590,29 @@ Validation de l'incrément 65 :
   - le refus porte sur la ressource, pas sur l'action ;
   - les préfixes sont en double des constantes du Broker.
 - **Choix renversables** : le refus selon la ressource seule, plutôt que selon l'action ; les préfixes `breakglass:` et `breakglass-approve:`, plutôt que `…:account:`.
+
+## 10 décembre 2026 — ADR-0192 : une archive d'audit se vérifie hors ligne
+
+- **Constat** :
+  - le point 10 d'ADR-0032 promettait un outil de vérification hors ligne d'une archive (« incrément suivant ») : il n'existait pas ;
+  - seul l'Audit Service en marche, avec sa base, relisait les archives ;
+  - cette lecture ne comparait pas les ancres couvertes par une archive à ses événements (couverture comptée, ni MAC ni hash vérifiés).
+- **Livré** (ADR-0192, `Accepté` par Bony Kiss le 10 décembre 2026) :
+  - `audit-service verify-archive --anchors … --dir … [--archive …]`, clés lues dans `AUDIT_CHAIN_KEY_HEX` et `AUDIT_CHAIN_PREVIOUS_KEYS_HEX` ;
+  - sans base ni réseau, en lecture seule (`ReadAnchorFile` ne crée rien) ;
+  - une archive se vérifie sans les précédentes ;
+  - une seule fonction, `verifyArchive`, sert au service et à l'outil, et contrôle les ancres couvertes.
+- **Preuves** :
+  - tests d'application sur de vrais fichiers : succès, destruction de janvier, huit attaques refusées ;
+  - cinq forgeries de détenteur de clé refusées en boîte blanche ;
+  - 11 mutations sur 11 tuées (quatre survivaient d'abord : trois tests ajoutés, un contrôle redondant retiré) ;
+  - deux mutations de la sous-commande tuées ;
+  - vrai binaire sur des fichiers en lecture seule : sortie 0 pour le cas sain, sortie 1 pour une archive réécrite et pour une clé étrangère ;
+  - processus réels avec PostgreSQL : les archives du vrai service se vérifient avec la clé seule, et une copie réécrite est refusée (sortie 1) ; rouge sans la sous-commande ;
+  - les tests existants de l'archivage passent inchangés.
+- **Limites** :
+  - le détenteur de la clé peut toujours forger un ensemble cohérent ;
+  - la partie encore en base relève de `verify-chain` ;
+  - en mode « une seule archive », l'absence d'une autre archive n'est pas signalée ;
+  - le préfixe « archiving refused » des refus.
+- **Choix renversables** : une sous-commande plutôt qu'un binaire à part ; la sortie texte, une ligne par archive.

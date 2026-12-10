@@ -11,16 +11,19 @@ package integration_test
 
 import (
 	"bufio"
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -146,6 +149,43 @@ func TestPostgresFlow_OldMonthsAreArchivedOutOfTheDatabase_AndArchivedInjections
 		}
 		if !strings.Contains(audit.out.String(), "archived audit-2025-01.jsonl") {
 			t.Fatalf("the archiving is not in the log:\n%s", audit.out.String())
+		}
+	})
+
+	// ADR-0192: the archives the running service wrote verify offline, with the key in the
+	// environment and nothing else — no database, no network — and a rewritten copy does not.
+	t.Run("the archives verify offline with the key alone, and a rewritten copy does not (ADR-0192)", func(t *testing.T) {
+		offline := func(dir string) (string, error) {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, auditBin, "verify-archive", "--anchors", anchors, "--dir", dir)
+			cmd.Env = []string{"AUDIT_CHAIN_KEY_HEX=" + key} // nothing else: no DATABASE_URL, no TLS identity
+			out, err := cmd.CombinedOutput()
+			return string(out), err
+		}
+		out, err := offline(archives)
+		if err != nil || strings.Count(out, "verified audit-2025-0") != 2 ||
+			!strings.Contains(out, "verified audit-2025-01.jsonl: 3 events") || !strings.Contains(out, "verified audit-2025-02.jsonl: 2 events") {
+			t.Fatalf("offline verification of the service's archives: %v\n%s", err, out)
+		}
+		copyDir := t.TempDir()
+		for _, name := range []string{"audit-2025-01.jsonl", "audit-2025-02.jsonl"} {
+			raw, err := os.ReadFile(filepath.Join(archives, name))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if name == "audit-2025-02.jsonl" {
+				raw = []byte(strings.Replace(string(raw), "user_a", "user_b", 1))
+			}
+			if err := os.WriteFile(filepath.Join(copyDir, name), raw, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		out, err = offline(copyDir)
+		var exit *exec.ExitError
+		if !errors.As(err, &exit) || exit.ExitCode() != 1 || strings.Contains(out, "verified audit-2025-02") ||
+			!strings.Contains(out, "audit-2025-02.jsonl does not match its checkpoint SHA-256") {
+			t.Fatalf("a rewritten February must be refused with exit 1: %v\n%s", err, out)
 		}
 	})
 
