@@ -3979,7 +3979,12 @@ components:
             seconde personne, émise **avant** d'agir ; `result = failure` pour un
             refus — soi-même, politique absente), `session.breakglass` (proxy : la
             dérogation a réellement servi — émis avant la récupération du
-            credential, et sa défaillance refuse la session) et, pour toute
+            credential, et sa défaillance refuse la session),
+            `session.breakglass_reviewed` (Broker, ADR-0193 : la revue d'une
+            troisième personne, émise **avant** d'être enregistrée ; conclusion et
+            note), `session.breakglass_review_overdue` (Broker, ADR-0193 §7 : une
+            revue toujours pas faite `BREAKGLASS_REVIEW_DUE_HOURS` après la fin,
+            action du système, une fois par session) et, pour toute
             session, `session.expire` (le proxy a coupé la session à
             l'échéance — une fin normale, `result = success`).
         resourceType: { type: string }

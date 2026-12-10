@@ -6645,3 +6645,25 @@ Validation de l'incrément 65 :
   - aucun blocage d'une nouvelle demande par une revue en retard ;
   - le relecteur distinct de l'approbateur ;
   - le filtre `status=breakglass_review` sur `GET /sessions` plutôt qu'une route à part.
+
+## 10 décembre 2026 — ADR-0193, incrément 2 : une revue de break-glass en retard se voit
+
+- **Constat** : depuis l'incrément 1, un break-glass accordé doit une revue, mais rien ne signalait une revue qui ne venait pas ; il fallait consulter la file.
+- **Livré** (ADR-0193 §7, `Accepté`) :
+  - `BREAKGLASS_REVIEW_DUE_HOURS` (72 par défaut, de 1 à 720, pas de valeur « désactivé », hors bornes : arrêt au démarrage ; le délai est annoncé au démarrage) ;
+  - à chaque balayage (`SESSION_EXPIRY_SWEEP_SECONDS`), une réplique réclame l'alerte d'un break-glass terminé depuis plus longtemps que le délai et toujours sans revue (`FOR UPDATE SKIP LOCKED`), écrit `session.breakglass_review_overdue` (sans acteur ; `requestedBy`, `approvedBy` s'il existe, `dueHours`), la note, puis prévient le webhook (`breakglass.review_overdue`) ; une fois par session ;
+  - une alerte réclamée et pas écrite (audit indisponible, réplique arrêtée) est reprise au balayage suivant par la même réplique, ou après la grâce de 30 s par une autre ; personne n'est prévenu avant que l'alerte soit dans l'audit ;
+  - la session est relue avant l'écriture : revue entre-temps ou invérifiable, rien n'est écrit ;
+  - migration `011_breakglass_review_overdue.sql` : deux colonnes de comptabilité **hors du MAC**, comme `expiry_audited` ; une ligne invérifiable est réclamée sans rien à écrire, et journalisée.
+- **Preuves** :
+  - application : 7 tests (délai, une seule fois, rien pour ce qui ne doit rien, sans approbateur, délai réglé et non désactivable, audit en panne, deux Broker sur un même magasin et réclamation abandonnée reprise après la grâce, revue entre la réclamation et l'écriture) ;
+  - magasins mémoire et PostgreSQL 16 réel : réclamation unique, ordre, 8 réclamations concurrentes dont une seule gagne, lignes falsifiées jamais alertées ni revenues, une ligne falsifiée en tête ne bloque pas la file ;
+  - webhook : le texte nomme la session, le demandeur, le compte et l'approbateur (ou dit qu'il n'y en a pas) ;
+  - vrai binaire : six valeurs hors bornes arrêtent le Broker en nommant la variable, le délai par défaut et un délai de 24 h sont annoncés ;
+  - 28 mutations : 26 tuées d'emblée ; une survivait (une ligne falsifiée qui n'est plus réclamée) : test ajouté, tuée ; une était équivalente (garde redondante de `WithBreakGlassReviewDue`) : garde retirée.
+- **Limites** :
+  - l'alerte n'est pas éprouvée sur processus réels : le délai minimal est d'une heure et le Broker n'a pas d'horloge réglable ;
+  - quelqu'un qui écrit en base peut faire taire une alerte (sa comptabilité n'est pas sous le MAC) ; la dette reste dans la file ;
+  - l'alerte ne se répète pas ;
+  - pas d'écran (incrément 3).
+- **Choix renversables** : la comptabilité hors du MAC plutôt que sous lui ; une alerte unique plutôt qu'un rappel périodique ; le délai compté depuis la fin de la session ; le même balayage que les expirations plutôt qu'un balayage à part.

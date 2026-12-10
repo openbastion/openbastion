@@ -21,10 +21,15 @@ type InMemoryStore struct {
 	expiredAt      map[string]time.Time
 	toAudit        map[string]bool
 	workflowOutbox map[string]domain.WorkflowDispatch
+	// overdueAt holds, for each session whose late-review alert was claimed, when;
+	// overdueToAudit those whose alert is not yet in the trail (ADR-0193 §7).
+	overdueAt      map[string]time.Time
+	overdueToAudit map[string]bool
 }
 
 func NewInMemoryStore() *InMemoryStore {
-	return &InMemoryStore{sessions: map[string]*domain.Session{}, expiredAt: map[string]time.Time{}, toAudit: map[string]bool{}, workflowOutbox: map[string]domain.WorkflowDispatch{}}
+	return &InMemoryStore{sessions: map[string]*domain.Session{}, expiredAt: map[string]time.Time{}, toAudit: map[string]bool{}, workflowOutbox: map[string]domain.WorkflowDispatch{},
+		overdueAt: map[string]time.Time{}, overdueToAudit: map[string]bool{}}
 }
 
 // ExpireDue is domain.SessionRepository.ExpireDue, under the store's lock.
@@ -154,6 +159,83 @@ func (s *InMemoryStore) SaveReviewIfDue(ctx context.Context, sess *domain.Sessio
 	return true, nil
 }
 
+// endedAt is when sess ended: terminated, expired by the sweep, or its granted end. The caller
+// holds the lock.
+func (s *InMemoryStore) endedAt(sess *domain.Session) time.Time {
+	if sess.TerminatedAt != nil {
+		return *sess.TerminatedAt
+	}
+	if at, ok := s.expiredAt[sess.ID]; ok {
+		return at
+	}
+	return sess.ExpiresAt
+}
+
+// ClaimReviewsOverdue is domain.SessionRepository.ClaimReviewsOverdue, under the store's lock.
+func (s *InMemoryStore) ClaimReviewsOverdue(ctx context.Context, endedBefore, now time.Time, limit int) ([]*domain.Session, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var due []*domain.Session
+	for _, sess := range s.sessions {
+		if _, claimed := s.overdueAt[sess.ID]; claimed {
+			continue
+		}
+		if sess.Status != domain.StatusTerminated && sess.Status != domain.StatusExpired {
+			continue
+		}
+		if sess.ReviewDue() && s.endedAt(sess).Before(endedBefore) {
+			due = append(due, sess)
+		}
+	}
+	sort.Slice(due, func(i, j int) bool {
+		if a, b := s.endedAt(due[i]), s.endedAt(due[j]); !a.Equal(b) {
+			return a.Before(b)
+		}
+		return due[i].ID < due[j].ID
+	})
+	if len(due) > limit {
+		due = due[:limit]
+	}
+	out := make([]*domain.Session, 0, len(due))
+	for _, sess := range due {
+		s.overdueAt[sess.ID] = now
+		s.overdueToAudit[sess.ID] = true
+		cp := *sess
+		out = append(out, &cp)
+	}
+	return out, nil
+}
+
+// ReviewOverduesToAudit is domain.SessionRepository.ReviewOverduesToAudit.
+func (s *InMemoryStore) ReviewOverduesToAudit(ctx context.Context, before time.Time, limit int) ([]string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []string
+	for id := range s.overdueToAudit {
+		if s.overdueAt[id].Before(before) {
+			out = append(out, id)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if a, b := s.overdueAt[out[i]], s.overdueAt[out[j]]; !a.Equal(b) {
+			return a.Before(b)
+		}
+		return out[i] < out[j]
+	})
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
+}
+
+// MarkReviewOverdueAudited is domain.SessionRepository.MarkReviewOverdueAudited.
+func (s *InMemoryStore) MarkReviewOverdueAudited(ctx context.Context, id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.overdueToAudit, id)
+	return nil
+}
+
 // ListReviewsDue is domain.SessionRepository.ListReviewsDue over the map.
 func (s *InMemoryStore) ListReviewsDue(ctx context.Context, now time.Time, limit int) ([]*domain.Session, bool, error) {
 	s.mu.Lock()
@@ -167,15 +249,8 @@ func (s *InMemoryStore) ListReviewsDue(ctx context.Context, now time.Time, limit
 		if !sess.CanBeReviewed(now) {
 			continue
 		}
-		ended := sess.ExpiresAt
-		if at, ok := s.expiredAt[sess.ID]; ok {
-			ended = at
-		}
-		if sess.TerminatedAt != nil {
-			ended = *sess.TerminatedAt
-		}
 		cp := *sess
-		all = append(all, due{&cp, ended})
+		all = append(all, due{&cp, s.endedAt(sess)})
 	}
 	sort.Slice(all, func(i, j int) bool {
 		if !all[i].ended.Equal(all[j].ended) {

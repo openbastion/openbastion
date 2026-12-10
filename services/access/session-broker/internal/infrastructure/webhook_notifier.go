@@ -123,6 +123,12 @@ func toWebhookMessage(n domain.ApprovalNotification) webhookMessage {
 		text = fmt.Sprintf("OpenBastion break-glass request %s APPROVED by %s: %s has %d min on account %s, until %s UTC.", id, dec, by, n.DurationMinutes, acc, deadline)
 	case domain.NotifyBreakGlassRejected:
 		text = fmt.Sprintf("OpenBastion break-glass request %s REJECTED by %s: %s asked for %d min on account %s.", id, dec, by, n.DurationMinutes, acc)
+	case domain.NotifyBreakGlassReviewOverdue:
+		approver := dec
+		if approver == "" {
+			approver = "nobody (granted without approval)"
+		}
+		text = fmt.Sprintf("OpenBastion break-glass %s is over and still not reviewed: %s had account %s, approved by %s. A third person must review it (POST /sessions/%s/review).", id, by, acc, approver, id)
 	case domain.NotifyApprovalRequested:
 		text = fmt.Sprintf("OpenBastion access request %s: %s asks for %d min on account %s, ticket %s. It waits for an approver until %s UTC.", id, by, n.DurationMinutes, acc, ticket, deadline)
 	case domain.NotifyApprovalApproved:

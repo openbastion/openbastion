@@ -132,6 +132,25 @@ type SessionRepository interface {
 	// (Session.CanBeReviewed), oldest end first, ties by id; at most limit, and more says there were
 	// others. Only rows that verify are returned. Who may review which is the service's question.
 	ListReviewsDue(ctx context.Context, now time.Time, limit int) (sessions []*Session, more bool, err error)
+
+	// The alert of a review that is late (ADR-0193 §7). Its bookkeeping — claimed when, written to
+	// the trail or not — grants nothing and is not under the MAC, like the expiry's (ADR-0034).
+
+	// ClaimReviewsOverdue claims the alert of the break-glass sessions whose review is due and that
+	// ended before endedBefore, whose alert nobody claimed yet: at most limit, oldest end first. It
+	// is ONE atomic step: an alert is claimed by exactly one call, whichever Broker replica made it.
+	// It returns the claimed sessions that verify; a claimed row that does not verify is claimed and
+	// left with nothing to write — a forged debt raises no alert, and never comes back. What it
+	// returns is left "to be written" until MarkReviewOverdueAudited.
+	ClaimReviewsOverdue(ctx context.Context, endedBefore, now time.Time, limit int) ([]*Session, error)
+
+	// ReviewOverduesToAudit returns the ids of the sessions whose alert was claimed before `before`
+	// and is not yet in the trail, at most limit, oldest claim first.
+	ReviewOverduesToAudit(ctx context.Context, before time.Time, limit int) ([]string, error)
+
+	// MarkReviewOverdueAudited records that the alert of session id is in the trail, or that there
+	// is nothing to write.
+	MarkReviewOverdueAudited(ctx context.Context, id string) error
 }
 
 // AfterUseNotice is what the Vault is told when a session ends (ADR-0044).

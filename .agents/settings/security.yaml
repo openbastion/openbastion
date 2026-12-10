@@ -8,6 +8,7 @@ strict_defaults:
   BREAKGLASS_APPROVAL:     {default: required, weak: disabled, note: "ADR-0011"}
   BREAKGLASS_APPROVAL_WINDOW_MINUTES: {min: 1, max: 1440}
   BREAKGLASS_MAX_PENDING_PER_REQUESTER: {default: 3, min: 1, max: 100}
+  BREAKGLASS_REVIEW_DUE_HOURS: {default: 72, min: 1, max: 720, note: "ADR-0193 §7 ; pas de valeur « désactivé »"}
   BREAKGLASS_NOTIFY_URL:   {default: "absente = pas de notification (annoncé)", secret: true}
   BREAKGLASS_NOTIFY_SECRET: {min_bytes: 32, note: "sans URL : fatal", secret: true}
   ALERT_NOTIFY_URL:        {default: "absente = pas de poussée (annoncé)", service: audit-service, secret: true, note: "ADR-0045 ; sans ALERT_NOTIFY_SECRET : fatal"}

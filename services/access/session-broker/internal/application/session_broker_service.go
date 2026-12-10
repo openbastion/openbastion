@@ -192,6 +192,10 @@ type SessionBrokerService struct {
 
 	// unwritten are the expiries this process made and could not yet write (ADR-0034).
 	unwritten unwrittenExpiries
+	// unwrittenOverdue are the late-review alerts this process claimed and could not yet write,
+	// and reviewDue how long a break-glass may wait for its review once over (ADR-0193 §7).
+	unwrittenOverdue unwrittenExpiries
+	reviewDue        time.Duration
 
 	// rotator is told when a granted session ends, for a rotation after use (ADR-0037);
 	// nil: nobody is.

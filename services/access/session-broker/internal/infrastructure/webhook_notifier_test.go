@@ -447,3 +447,25 @@ func TestWebhook_GenericIsTheDefault_AndKeepsItsFields(t *testing.T) {
 		t.Fatalf("%s\n%s", byDefault.raw, asked.raw)
 	}
 }
+
+// A late review (ADR-0193 §7) names the break-glass, its requester, its approver — or says nobody
+// approved it — and that a third person must review it.
+func TestWebhook_ALateReviewNamesTheBreakGlassAndWhoMustLookAtIt(t *testing.T) {
+	for decidedBy, want := range map[string]string{"user-lead": "approved by user-lead", "": "approved by nobody (granted without approval)"} {
+		srv, got := receiver(t)
+		n, _ := infrastructure.NewWebhookNotifier(srv.URL + "/hook")
+		late := requested
+		late.Event, late.DecidedBy = domain.NotifyBreakGlassReviewOverdue, decidedBy
+		n.Notify(context.Background(), late)
+		d := wait(t, got)
+		text, _ := d.body["text"].(string)
+		if d.body["event"] != "breakglass.review_overdue" {
+			t.Fatalf("event: %s", d.raw)
+		}
+		for _, w := range []string{"session_ab12", "user-oncall", "acc-prod-db", want, "not reviewed", "/sessions/session_ab12/review"} {
+			if !strings.Contains(text, w) {
+				t.Errorf("the text %q does not say %q", text, w)
+			}
+		}
+	}
+}
