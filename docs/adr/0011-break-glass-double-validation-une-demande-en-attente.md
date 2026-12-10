@@ -42,4 +42,4 @@ Mise en œuvre dans le Session Broker, pas dans un service nouveau : l'état d'u
 - *Faire courir la durée dès la demande* : rejeté — une approbation tardive rognerait, voire annulerait, la durée accordée.
 - *Approbation désactivable par service ou par compte* : rejeté — un seul interrupteur global, annoncé, plutôt qu'une exception par compte que l'on oublie.
 
-**Note du 10 décembre 2026 (ADR-0193, `Proposé`)** — La revue après l'incident, dite « non implémentée » dans les conséquences ci-dessus, a son premier incrément : tout break-glass accordé doit une revue, faite après la fin par une troisième personne (ni le demandeur, ni l'approbateur), sous la politique `breakglass-review:account:{id}`. Cette décision reste inchangée.
+**Note du 10 décembre 2026 (ADR-0193)** — La revue après l'incident, dite « non implémentée » dans les conséquences ci-dessus, a son premier incrément : tout break-glass accordé doit une revue, faite après la fin par une troisième personne (ni le demandeur, ni l'approbateur), sous la politique `breakglass-review:account:{id}`. Cette décision reste inchangée.

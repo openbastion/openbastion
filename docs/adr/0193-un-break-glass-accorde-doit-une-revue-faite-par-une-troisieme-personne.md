@@ -1,6 +1,6 @@
 # ADR-0193 — Un break-glass accordé doit une revue, faite par une troisième personne
 
-**Statut** `Proposé` · 10 décembre 2026 · referme la limite « pas de revue obligatoire après l'incident » d'ADR-0011 (`docs/security/known-limitations.md`, ligne du break-glass). `Accepté` seulement avec le go du propriétaire du projet.
+**Statut** `Accepté` · 10 décembre 2026 · referme la limite « pas de revue obligatoire après l'incident » d'ADR-0011 (`docs/security/known-limitations.md`, ligne du break-glass). Accepté par Bony Kiss le 10 décembre 2026 (« Oui, ADR-0193 accepté »).
 
 **Contexte** — Depuis ADR-0011, un break-glass attend l'approbation d'une autre personne. ADR-0011 l'écrit pourtant : « une approbation à deux ne remplace pas la revue après l'incident ». Deux complices, ou un approbateur trop complaisant, obtiennent une session qui peut tourner sans enregistrement (ADR-0009). Personne n'est ensuite tenu de regarder ce qui s'est passé. Aujourd'hui, la seule défense est une consigne : relire `session.breakglass_*` après chaque usage. Rien ne dit qu'une revue manque, ni qui devait la faire.
 

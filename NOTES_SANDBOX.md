@@ -6620,7 +6620,7 @@ Validation de l'incrément 65 :
 ## 10 décembre 2026 — ADR-0193 : un break-glass accordé doit une revue, faite par une troisième personne (incrément 1)
 
 - **Constat** : la limite d'ADR-0011, « pas de revue obligatoire après l'incident ». Deux complices obtenaient une session qui peut tourner sans enregistrement, et rien ne disait qu'une revue manquait.
-- **Livré** (ADR-0193, `Proposé`) :
+- **Livré** (ADR-0193, `Accepté` par Bony Kiss le 10 décembre 2026) :
   - **La dette.** Tout break-glass accordé doit une revue : approuvé, ou créé sous `BREAKGLASS_APPROVAL=disabled`. La dette est écrite par l'octroi même. Elle est sous le MAC de la ligne (ADR-0116), en fin facultative de la forme canonique : une ligne sans dette s'encode comme avant, et rien n'est ré-attesté. Migration `010_breakglass_review.sql`, additive.
   - **La revue.** `POST /sessions/{id}/review` (`outcome` `justified`|`unjustified`, `note` de 256 octets au plus). Elle se fait une fois la session terminée ou expirée, par ni le demandeur ni l'approbateur, avec la politique `breakglass-review:account:{id}` (action `session:review`). Elle est auditée (`session.breakglass_reviewed`) avant d'être enregistrée, et une seule fois (comparaison-échange).
   - **La file.** `GET /sessions?status=breakglass_review` montre à chacun ce qu'il peut revoir ; chaque session servie écrit `session.listed`.
