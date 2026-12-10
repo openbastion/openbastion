@@ -77,7 +77,7 @@ curl -X POST https://bastion.example.com/api/v1/policies \
        "actionPattern": "session:approve", "effect": "allow"}'
 ```
 
-Évitez `*` et `breakglass*` : ces motifs couvrent **à la fois** la demande et l'approbation, et annulent la double validation. Le moteur compare des rôles et des motifs, pas des personnes : veillez à ce que personne ne détienne les deux rôles sur un même compte — et, de toute façon, **personne n'approuve sa propre demande** (la comparaison porte sur l'identifiant d'utilisateur, pas sur le rôle).
+Un `allow` n'accorde le break-glass que s'il le **nomme** (ADR-0191) : son motif de ressource commence par `breakglass:` ou `breakglass-approve:`. Un motif qui couvrirait la demande ou l'approbation sans les nommer (`*`, `b*`, `breakglass*`, `breakglass-*`) est refusé à la création (`400`). Si une telle politique est déjà en base (écrite avant cette règle), elle n'accorde ni la demande ni l'approbation, et continue d'accorder tout le reste. Au démarrage, Authorization nomme chacune d'elles dans son journal (`WARNING policy … grants no break-glass`) : après une mise à jour, cherchez cette ligne et remplacez la politique par une politique `breakglass:…` nommée si l'urgence en dépendait. Un `deny` sur `*` refuse toujours le break-glass. Le moteur compare des rôles et des motifs, pas des personnes : veillez à ce que personne ne détienne les deux rôles sur un même compte — et, de toute façon, **personne n'approuve sa propre demande** (la comparaison porte sur l'identifiant d'utilisateur, pas sur le rôle).
 
 Demande par l'opérateur (justification d'au moins 10 caractères, durée de 1 à `BREAKGLASS_MAX_MINUTES`) :
 

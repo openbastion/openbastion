@@ -35,4 +35,4 @@ Chaque service reçoit `<dir>/<service>/cert.pem` et `key.pem` (clé en 0600) et
 
 **La Gateway** garde son listener public en HTTP (le TLS se termine chez Traefik) : elle a une identité pour ses appels vers les autres services, pas pour ceux qu'elle reçoit.
 
-**Sondes Kubernetes.** Les sondes HTTP du kubelet ne présentent pas de certificat client : utiliser des sondes `tcpSocket` sur les ports internes (la santé applicative se vérifie par la supervision, avec une identité de service). Voir le `docs/deployment/high-availability.md`.
+**Sondes Kubernetes.** Les sondes HTTP du kubelet ne présentent pas de certificat client. Utiliser une sonde `exec` du binaire du service, qui interroge son port sous sa propre identité (ADR-0190) : `["/usr/local/bin/session-broker", "probe", "--port", "8084", "--path", "/healthz"]` (`/readyz` pour le Command Recorder et le Video Recorder). N'ouvrir aucun port de santé sans mTLS. Voir `docs/deployment/high-availability.md`.

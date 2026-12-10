@@ -245,7 +245,13 @@ func rewrapEvery(store *infrastructure.PostgresStore, every time.Duration, previ
 
 // main dispatches version before entering the recorder lifecycle.
 func main() {
-	if err := command.NewServiceCommand("command-recorder", runService).Execute(); err != nil {
+	root := command.NewServiceCommand("command-recorder", runService)
+	// The healthcheck of the distroless image and the exec probe of a pod: probe the running
+	// service under its own identity, over mutual TLS (ADR-0072, ADR-0190).
+	root.AddCommand(command.NewProbeCommand(func(ctx context.Context, port int, path string) error {
+		return mtls.ProbeSelf(ctx, mtls.CommandRecorder, port, path)
+	}))
+	if err := root.Execute(); err != nil {
 		log.Fatalf("command-recorder: %v", err)
 	}
 }

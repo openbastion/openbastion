@@ -3109,7 +3109,12 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Policy" }
-
+        "400":
+          description: >-
+            Le corps est invalide (le corps dit pourquoi). En particulier, un `allow` dont le motif
+            de ressource couvrirait le break-glass sans le nommer (`*`, `b*`, `breakglass*`,
+            `breakglass-*`) est refusé : un `allow` accorde le break-glass seulement si son motif
+            commence par `breakglass:` ou `breakglass-approve:` (ADR-0191).
         "403":
           description: L'appelant ne peut pas créer de politique ; le corps dit pourquoi.
         "409":

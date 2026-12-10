@@ -198,8 +198,20 @@ services:
       DB_POOL_MAX_OPEN_CONNS: ${COMMAND_RECORDER_DB_POOL_MAX_OPEN_CONNS-10}
       DB_POOL_MAX_IDLE_CONNS: ${COMMAND_RECORDER_DB_POOL_MAX_IDLE_CONNS-10}
       KMS_KEY_HEX: ${RECORDER_KMS_KEY_HEX:?}
+    depends_on:
+      pki: {condition: service_completed_successfully}
+      postgres: {condition: service_healthy}
+      authorization: {condition: service_healthy}
+      audit-service: {condition: service_healthy}
     volumes:
       - {type: volume, source: pki, target: /pki, read_only: true, volume: {subpath: command-recorder}}
+    # Ready means it could record a session now (ADR-0008); probed under its own identity (ADR-0190).
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/command-recorder", "probe", "--port", "8087", "--path", "/readyz"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 10s
 
   seaweedfs-config:
     profiles: [recording]
@@ -329,6 +341,9 @@ services:
       AUDIT_URL: https://audit-service:8082
       RECORDER_URL: https://command-recorder:8087
       RECORDING_POLICY: required
+    # Recording is required: the proxy waits for a recorder that could record (ADR-0008, ADR-0190).
+    depends_on:
+      command-recorder: {condition: service_healthy}
     ports:
       - "${OB_BIND:-127.0.0.1}:${OB_SSH_PORT:-2222}:2222"
     volumes:
@@ -436,6 +451,12 @@ services:
       workflow-service: {condition: service_healthy}
     volumes:
       - {type: volume, source: pki, target: /pki, read_only: true, volume: {subpath: session-broker}}
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/session-broker", "probe", "--port", "8084", "--path", "/healthz"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 10s
 
   api-gateway:
     <<: *service
@@ -458,6 +479,7 @@ services:
     depends_on:
       audit-service: {condition: service_healthy}
       workflow-service: {condition: service_healthy}
+      session-broker: {condition: service_healthy}
     ports:
       - "${OB_BIND:-127.0.0.1}:${OB_GATEWAY_PORT:-8080}:8080"
     volumes:

@@ -28,6 +28,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os/exec"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -717,6 +718,39 @@ func TestMTLS_TheWholeProductOverMutualTLS_AndItsAttackers_AcrossNineRealProcess
 	// ---------------------------------------------------------------------
 	// Attackers who cannot even complete a handshake.
 	// ---------------------------------------------------------------------
+	// ADR-0190: every internal service answers its own probe — the binary, run beside it with its
+	// identity, asks its port under that identity and expects that identity on the other side. That
+	// is the healthcheck of the Compose images and the exec probe of a Kubernetes pod; it needs no
+	// port without mutual TLS. Under any other identity the same probe fails.
+	t.Run("every internal service answers its own probe, under its own identity only", func(t *testing.T) {
+		probes := []struct {
+			bin, service, port, path string
+		}{
+			{vaultBin, mtls.PasswordVault, "18801", "/healthz"},
+			{auditBin, mtls.AuditService, "18802", "/healthz"},
+			{authzBin, mtls.Authorization, "18803", "/healthz"},
+			{brokerBin, mtls.SessionBroker, "18804", "/healthz"},
+			{sshProxyBin, mtls.SSHProxy, "18805", "/healthz"},
+			{authnBin, mtls.Authentication, "18807", "/healthz"},
+			{recorderBin, mtls.CommandRecorder, "18809", "/readyz"},
+			{workflowBin, mtls.WorkflowService, "18811", "/healthz"},
+		}
+		probe := func(bin, identity, port, path string) ([]byte, error) {
+			cmd := exec.Command(bin, "probe", "--port", port, "--path", path)
+			cmd.Env = append(buildEnv(root), p.env(identity)...)
+			return cmd.CombinedOutput()
+		}
+		for _, pr := range probes {
+			if out, err := probe(pr.bin, pr.service, pr.port, pr.path); err != nil {
+				t.Errorf("%s probe %s: %v\n%s", pr.service, pr.path, err, out)
+			}
+			// The same binary under another service's identity: the peer is not who it expects.
+			if out, err := probe(pr.bin, mtls.AdminCLI, pr.port, pr.path); err == nil {
+				t.Errorf("%s probe under the admin-cli identity succeeded:\n%s", pr.service, out)
+			}
+		}
+	})
+
 	t.Run("a peer without a certificate is refused by every internal listener", func(t *testing.T) {
 		for _, u := range []string{vaultURL, auditURL, authzURL, brokerURL, proxyURL, authnURL, recorderURL} {
 			status, raw, err := call(newMTLSClient(p.roots(), nil), http.MethodGet, u+"/healthz", nil)
@@ -796,9 +830,9 @@ func TestMTLS_TheWholeProductOverMutualTLS_AndItsAttackers_AcrossNineRealProcess
 	attacks := []attack{
 		// Who may say who a user is, and what roles they hold.
 		{"the broker forges roles to create an authorization policy", mtls.SessionBroker, http.MethodPost, authzURL + "/authz/v1/policies",
-			map[string]any{"name": "evil", "role": "attacker", "resourcePattern": "*", "effect": "allow", "createdBy": "root-admin", "actorRoles": []string{"platform-admin"}}, "a policy"},
+			map[string]any{"name": "evil", "role": "attacker", "resourcePattern": "vault:account:*", "effect": "allow", "createdBy": "root-admin", "actorRoles": []string{"platform-admin"}}, "a policy"},
 		{"the operator tooling forges roles to create an authorization policy", mtls.AdminCLI, http.MethodPost, authzURL + "/authz/v1/policies",
-			map[string]any{"name": "evil", "role": "attacker", "resourcePattern": "*", "effect": "allow", "actorRoles": []string{"platform-admin"}}, "a policy"},
+			map[string]any{"name": "evil", "role": "attacker", "resourcePattern": "vault:account:*", "effect": "allow", "actorRoles": []string{"platform-admin"}}, "a policy"},
 		{"the SSH proxy asks what a role may do", mtls.SSHProxy, http.MethodPost, authzURL + "/authz/v1/check-access",
 			map[string]any{"actor_roles": []string{"dba"}, "resource": "vault:account:" + accountID, "action": "read"}, "a probe of the policy set"},
 		{"a compromised Gateway creates users", mtls.APIGateway, http.MethodPost, authnURL + "/auth/v1/users",

@@ -2,6 +2,7 @@ package infrastructure
 
 import (
 	"context"
+	"strings"
 	"sync"
 
 	"github.com/openbastion/openbastion/services/access/authorization/internal/domain"
@@ -37,6 +38,18 @@ func (s *InMemoryStore) ForRoles(ctx context.Context, roles []string) ([]*domain
 	var out []*domain.Policy
 	for _, p := range s.policies {
 		if roleSet[p.Role] {
+			out = append(out, p)
+		}
+	}
+	return out, nil
+}
+
+func (s *InMemoryStore) WildcardAllows(ctx context.Context) ([]*domain.Policy, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []*domain.Policy
+	for _, p := range s.policies {
+		if p.Effect == domain.EffectAllow && strings.HasSuffix(p.ResourcePattern, "*") {
 			out = append(out, p)
 		}
 	}

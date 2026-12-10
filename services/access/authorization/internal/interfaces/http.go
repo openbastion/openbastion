@@ -93,6 +93,8 @@ func (s *HTTPServer) handleCreatePolicy(w http.ResponseWriter, r *http.Request) 
 			http.Error(w, domain.ErrAlreadyExists.Error(), http.StatusConflict)
 		case errors.Is(err, domain.ErrInvalidPolicyPattern):
 			http.Error(w, domain.ErrInvalidPolicyPattern.Error(), http.StatusBadRequest)
+		case errors.Is(err, domain.ErrBreakGlassNotNamed): // ADR-0191
+			http.Error(w, domain.ErrBreakGlassNotNamed.Error(), http.StatusBadRequest)
 		default:
 			log.Printf("authorization: creating a policy failed: %v", err)
 			http.Error(w, "the policy was not created: a dependency is unavailable, try again shortly", http.StatusServiceUnavailable)

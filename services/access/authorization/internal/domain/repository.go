@@ -22,4 +22,12 @@ type PolicyRepository interface {
 	// is AuthorizationService.BootstrapAdminPolicy, which must act only
 	// on a truly empty store — see that method's doc comment.
 	Count(ctx context.Context) (int, error)
+	// WildcardAllows returns every allow policy whose resource pattern ends with the wildcard,
+	// whatever its role. Its only consumer is AuthorizationService.InertBreakGlassAllows, read
+	// once at startup (ADR-0191): never on the hot path.
+	WildcardAllows(ctx context.Context) ([]*Policy, error)
 }
+
+// ErrBreakGlassNotNamed refuses an allow policy whose resource pattern would cover a break-glass
+// session or its approval without naming it (ADR-0191).
+var ErrBreakGlassNotNamed = errors.New("an allow policy grants break-glass only by naming it: its resource pattern must start with breakglass: or breakglass-approve:")

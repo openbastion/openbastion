@@ -391,7 +391,13 @@ func hostOf(raw string) string {
 
 // main dispatches the common version command before entering the service lifecycle.
 func main() {
-	if err := command.NewServiceCommand("session-broker", runService).Execute(); err != nil {
+	root := command.NewServiceCommand("session-broker", runService)
+	// The healthcheck of the distroless image and the exec probe of a pod: probe the running
+	// service under its own identity, over mutual TLS (ADR-0072, ADR-0190).
+	root.AddCommand(command.NewProbeCommand(func(ctx context.Context, port int, path string) error {
+		return mtls.ProbeSelf(ctx, mtls.SessionBroker, port, path)
+	}))
+	if err := root.Execute(); err != nil {
 		log.Fatalf("session-broker: %v", err)
 	}
 }

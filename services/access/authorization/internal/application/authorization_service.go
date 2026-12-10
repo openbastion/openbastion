@@ -65,6 +65,11 @@ func (s *AuthorizationService) CreatePolicy(ctx context.Context, actorRoles []st
 	if !domain.ValidPattern(resourcePattern) || !domain.ValidPattern(actionPattern) {
 		return nil, domain.ErrInvalidPolicyPattern
 	}
+	// ADR-0191: such an allow would grant no break-glass (AllowGrants); refused rather than
+	// written, so that its author does not believe otherwise.
+	if effect == domain.EffectAllow && domain.CoversBreakGlassUnnamed(resourcePattern) {
+		return nil, domain.ErrBreakGlassNotNamed
+	}
 	if err := s.requirePolicyAdmin(ctx, actorRoles); err != nil {
 		return nil, err
 	}
@@ -121,6 +126,25 @@ type Decision struct {
 	Reason           string
 }
 
+// InertBreakGlassAllows returns the stored allow policies that ADR-0191 makes inert for
+// break-glass: their wildcard covers a break-glass resource without naming it, so they still grant
+// everything else they match, never that. Creation refuses them now; these were written before
+// (or straight into the database). The caller says so at startup, since whoever relied on one has
+// silently lost emergency access.
+func (s *AuthorizationService) InertBreakGlassAllows(ctx context.Context) ([]*domain.Policy, error) {
+	candidates, err := s.policies.WildcardAllows(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var out []*domain.Policy
+	for _, p := range candidates {
+		if p.Effect == domain.EffectAllow && domain.CoversBreakGlassUnnamed(p.ResourcePattern) {
+			out = append(out, p)
+		}
+	}
+	return out, nil
+}
+
 // CheckAccess evaluates every policy attached to any of the caller's roles
 // against BOTH resource and action. A match on only one dimension grants nothing. The rule, in order:
 //
@@ -150,6 +174,11 @@ func decide(policies []*domain.Policy, resource, action string) Decision {
 	allowed := false
 	for _, p := range policies {
 		if !p.Matches(resource, action) {
+			continue
+		}
+		// ADR-0191: an allow grants a break-glass resource only by naming it; a deny denies
+		// whatever it matches.
+		if p.Effect == domain.EffectAllow && !p.AllowGrants(resource, action) {
 			continue
 		}
 		matched = true

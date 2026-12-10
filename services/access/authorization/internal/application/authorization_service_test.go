@@ -44,6 +44,9 @@ func (erroringPolicyRepository) ForRoles(ctx context.Context, roles []string) ([
 func (erroringPolicyRepository) Count(ctx context.Context) (int, error) {
 	return 0, errors.New("store unreachable")
 }
+func (erroringPolicyRepository) WildcardAllows(ctx context.Context) ([]*domain.Policy, error) {
+	return nil, errors.New("store unreachable")
+}
 
 func TestCheckAccess_DeniesByDefaultWithNoPolicy(t *testing.T) {
 	svc := newTestService()
