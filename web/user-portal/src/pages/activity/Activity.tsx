@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert, Badge, Button, Select, Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@openbastion/ui";
+import { Alert, Badge, Button, Select, Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow, surfaceClass } from "@openbastion/ui";
 import { ApiError, type Api } from "../../shared/api";
 import { text } from "../../shared/text";
 import { localeCode } from "../../shared/i18n/language";
@@ -46,7 +46,7 @@ export function Activity({ api, onSignOut, now = systemNow }: { api: Api; onSign
 
   const t = text.activity;
   return (
-    <section className="ob-surface portal-resources" aria-labelledby="portal-activity-title" aria-busy={view.phase === "loading"}>
+    <section className={`${surfaceClass} portal-resources`} aria-labelledby="portal-activity-title" aria-busy={view.phase === "loading"}>
       <div className="portal-section-head">
         <h1 id="portal-activity-title">{t.title}</h1>
         <Button type="button" variant="secondary" disabled={view.phase === "loading"} onClick={() => load(span)}>{text.resources.reload}</Button>

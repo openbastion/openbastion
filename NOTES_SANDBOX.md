@@ -6773,3 +6773,24 @@ Validation de l'incrément 65 :
   - `make ui-test ui-build` vert (Admin UI 468, portail 264). Cinq mutations tuées par les gardes.
 - **Non vérifié ici** : le portail en navigateur (il ne rend pas `AppPage`, et ses feuilles ne changent que par les règles retirées) ; les écrans de l'Admin UI avec données.
 - **Suite** : les classes des écrans, sections 02.2 à 02.4 de `primitives.css` (surfaces et formulaires, données opérationnelles, tables de données et filtres).
+
+## 10 décembre 2026 — ADR-0167, famille 8 : surfaces, formulaires, panneaux et indicateurs
+
+- **Fait** :
+  - Les classes des sections 02.2 et 02.3 de `primitives.css` sont écrites en utilitaires (`@openbastion/ui`, `lib/screen-classes.ts`) et exportées pour les écrans : surface, carte et champs de formulaire, pagination, panneau, indicateurs, état vide, note, titre de section.
+  - 16 écrans de l'Admin UI, `FormCard`, `Pager` et 7 écrans du portail les utilisent.
+  - Seize classes `ob-*` retirées, dont trois mortes (`ob-stat-unavailable`, `ob-stat-card` en bouton, `ob-stat-card-action`). Il en reste 11, celles de la section 02.4.
+- **Constaté** :
+  - Un champ `.wide` dans un `Form` qui porte la classe des champs ne s'étendait plus : le `Form` pose son propre `data-slot`, qu'une règle par attribut ne peut pas viser. La règle devient une variante de la classe des champs, `[&_.wide]:col-[1/-1]`, à (0,2,0) comme avant.
+  - Sur un `Form`, son `gap-4` gagnait sur `.ob-form-card` et `.ob-form-fields`. Les sites qui posent ces classes sur un `Form` gardent `gap-4` après elles.
+  - `content-start` ne pose pas `align-content: start` : la propriété est écrite telle quelle.
+  - Le bloc `forced-colors` de la section 02.4 visait cinq des classes converties : elles portent la variante.
+- **Vérifié** :
+  - Planche des écrans, 12 cas, 10 960 relevés : 0 écart (1 812 sur `--tw-*`, ignorés). Contre-épreuve : des parties privées de `data-slot` donnent 5 142 écarts.
+  - Moitié statique, Admin UI et portail : 28 règles retirées, 26 ajoutées, ordre commun identique. CSS de l'Admin UI 155,04 → 153,48 ko, du portail 155,94 → 154,37 ko.
+  - Routes de l'Admin UI, qui rendent les écrans dans leurs états sans données : 0 écart sur 94 287 relevés (44 sur `--tw-*`, ignorés).
+  - `make ui-test ui-build` vert (Admin UI 471, portail 264). Sept mutations tuées par les gardes.
+- **Non vérifié ici** :
+  - le portail en navigateur : ses écrans ne portent que la surface, que la planche rend ;
+  - les écrans de l'Admin UI avec données (indicateurs du centre de sécurité, hiérarchie d'approbation).
+- **Suite** : la section 02.4 de `primitives.css` (tables de données, filtres, vues enregistrées), puis les classes applicatives de `styles.css`.

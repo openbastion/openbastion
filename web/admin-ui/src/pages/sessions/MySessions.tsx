@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Button, Label, Select, noticeClass, visuallyHiddenClass } from "@openbastion/ui";
+import { Button, Label, Select, emptyStateClass, noticeClass, pagerClass, sectionHeadingClass, surfaceClass, visuallyHiddenClass } from "@openbastion/ui";
 import { ApiError, Session, SessionSearchResult } from "../../shared/api";
 import { useSignedIn } from "../../shared/session";
 import { useAppTranslation } from "../../shared/i18n";
@@ -53,8 +53,8 @@ export function MySessions({ onOpen }: { onOpen: (sessionId: string) => void }) 
   useEffect(() => { void load("", status); }, [load, status]);
 
   return (
-    <section className="ob-surface reference-panel my-sessions" aria-labelledby="my-sessions-title">
-      <div className="ob-section-heading">
+    <section className={`${surfaceClass} reference-panel my-sessions`} aria-labelledby="my-sessions-title">
+      <div data-slot="section-heading" className={sectionHeadingClass}>
         <div>
           <h3 id="my-sessions-title">{t("sessions.mine.title")}</h3>
           <p>{t("sessions.mine.description")}</p>
@@ -68,9 +68,9 @@ export function MySessions({ onOpen }: { onOpen: (sessionId: string) => void }) 
           </Select>
         </Label>
       </div>
-      {loading && sessions.length === 0 ? <p role="status" className="ob-empty-state">{t("sessions.mine.loading")}</p> : null}
+      {loading && sessions.length === 0 ? <p role="status" data-slot="empty-state" className={emptyStateClass}>{t("sessions.mine.loading")}</p> : null}
       {error ? <div role="alert" className={noticeClass}><p>{error}</p><Button onClick={() => void load("", status)}>{t("common.actions.retry")}</Button></div> : null}
-      {!loading && !error && sessions.length === 0 ? <p className="ob-empty-state">{status ? t("sessions.mine.emptyFiltered") : t("sessions.mine.empty")}</p> : null}
+      {!loading && !error && sessions.length === 0 ? <p data-slot="empty-state" className={emptyStateClass}>{status ? t("sessions.mine.emptyFiltered") : t("sessions.mine.empty")}</p> : null}
       {sessions.length > 0 ? (
         <div className="ob-table-wrap">
           <table className="ob-data-table">
@@ -100,7 +100,7 @@ export function MySessions({ onOpen }: { onOpen: (sessionId: string) => void }) 
           </table>
         </div>
       ) : null}
-      {next && !error ? <div className="ob-pager"><Button disabled={loading} onClick={() => void load(next, status)}>{t("sessions.mine.more")}</Button></div> : null}
+      {next && !error ? <div data-slot="pager" className={pagerClass}><Button disabled={loading} onClick={() => void load(next, status)}>{t("sessions.mine.more")}</Button></div> : null}
     </section>
   );
 }

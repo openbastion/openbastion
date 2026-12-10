@@ -8,6 +8,7 @@ import { Recording } from "./audit/Recording";
 import { Sessions } from "./sessions/Sessions";
 import { PolicyForm } from "./policies/Policies";
 import { fakeApi } from "../test-helpers";
+import { surfaceClass } from "@openbastion/ui";
 
 const signedIn = (api: Api, node: ReactNode) => render(<SignedInContext.Provider value={{ api, who: null, signOut: () => {} }}>{node}</SignedInContext.Provider>);
 
@@ -373,7 +374,7 @@ describe("Policies", () => {
   it("creates a policy with what the form says — the creator is the Gateway's business", async () => {
     const { api, calls } = fakeApi({ "POST /policies": { status: 201, body: {} } });
     signedIn(api, <PolicyForm />);
-    expect((await screen.findByRole("form", { name: "Créer une politique" })).className).toContain("ob-surface");
+    expect((await screen.findByRole("form", { name: "Créer une politique" })).className.split(" ")).toEqual(expect.arrayContaining(surfaceClass.split(" ")));
     expect((screen.getByLabelText("Motif d’action") as HTMLInputElement).required).toBe(true);
     const field = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
     field("Nom", "dba-on-prod");

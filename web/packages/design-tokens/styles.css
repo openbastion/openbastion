@@ -198,7 +198,7 @@ main {
   overflow: hidden;
 }
 
-.commands-card .ob-section-heading {
+.commands-card [data-slot="section-heading"] {
   padding: 1rem 1.25rem;
   border-bottom: 1px solid var(--ob-color-border-subtle);
 }
@@ -208,7 +208,7 @@ main {
   max-height: 30rem;
 }
 
-.commands-card .ob-pager {
+.commands-card [data-slot="pager"] {
   border-radius: 0 0 var(--ob-radius-lg) var(--ob-radius-lg);
 }
 
@@ -1994,25 +1994,6 @@ button:disabled:active {
   font-variant-numeric: tabular-nums;
 }
 
-/* Une carte d'indicateur qui ouvre son écran garde l'apparence d'une carte, pas d'un bouton. */
-button.ob-stat-card {
-  width: 100%;
-  text-align: left;
-  font: inherit;
-  color: inherit;
-  cursor: pointer;
-}
-
-.ob-stat-card-action:hover {
-  border-color: var(--ob-color-accent);
-  background: var(--ob-color-accent-subtle);
-}
-
-.ob-stat-card-action:focus-visible {
-  outline: 2px solid var(--ob-color-focus);
-  outline-offset: 2px;
-}
-
 .ob-stat-link {
   color: var(--ob-color-accent);
   font-size: 0.8rem;
@@ -2320,7 +2301,7 @@ button.ob-stat-card {
 
 /* History keeps the reference columns readable before the page scrolls sideways. */
 .session-history-table { min-width: 52rem; }
-.session-history .ob-empty-state { margin: 1rem var(--ob-reference-card-padding-x); }
+.session-history [data-slot="empty-state"] { margin: 1rem var(--ob-reference-card-padding-x); }
 
 /* Recordings: the library on the left, the selected recording on the right. */
 .session-recordings-layout {
@@ -2438,7 +2419,6 @@ button.ob-stat-card {
 .session-request-disclosure { margin-top: 1rem; padding: 0.9rem 1rem; background: var(--surface); border: 1px solid var(--line); border-radius: 0.65rem; }
 .session-request-disclosure > summary { color: var(--ink-1); cursor: pointer; font-size: 0.78rem; font-weight: 650; }
 .session-request-disclosure[open] > summary { margin-bottom: 0.8rem; }
-.session-request-disclosure .ob-form-card { margin: 0; box-shadow: none; }
 @media (max-width: 1080px) {
   .sessions-live-workspace { grid-template-columns: minmax(15rem, 0.85fr) minmax(0, 1.5fr); gap: 1rem; }
   .session-recordings-layout { grid-template-columns: minmax(0, 1fr); }
@@ -3190,7 +3170,7 @@ button.ob-stat-card {
 }
 
 .reference-panel > .approval-cards,
-.reference-panel > .ob-empty-state { margin: 1rem var(--ob-reference-card-padding-x); }
+.reference-panel > [data-slot="empty-state"] { margin: 1rem var(--ob-reference-card-padding-x); }
 
 @media (max-width: 1080px) {
   .reference-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.85rem; }
@@ -3553,9 +3533,10 @@ button.ob-stat-card {
 .reference-search [data-slot="input"],
 .session-toolbar-date [data-slot="input"] { min-height: 0; height: 100%; }
 
-/* The new-access request opens in the design system's modal; the form keeps the reference card. */
+/* The new-access request opens in the design system's modal; the form keeps the reference card.
+   The dialog holds one form, the card's: it is selected by the form's slot (ADR-0167). */
 .request-access-dialog { width: min(46rem, calc(100vw - 2rem)); }
-.request-access-dialog .ob-form-card { margin: 0; padding: 0; background: transparent; border: 0; box-shadow: none; }
+.request-access-dialog [data-slot="form"] { margin: 0; padding: 0; background: transparent; border: 0; box-shadow: none; }
 
 /* The screen profile of an RDP account and the operator's screen choice (ADR-0132). */
 .screen-profile-dialog { width: min(32rem, calc(100vw - 2rem)); }

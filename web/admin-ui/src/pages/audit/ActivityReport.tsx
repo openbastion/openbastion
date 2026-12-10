@@ -3,7 +3,7 @@ import { useCapabilities } from "../../shared/capabilities";
 import { ActivityDecisionCounts, ActivitySeverityCounts, ApiError, ServedPrivilegedActivityReport } from "../../shared/api";
 import { useSignedIn } from "../../shared/session";
 import { useAppTranslation } from "../../shared/i18n";
-import { Badge, Button, Input, Label, noticeClass, visuallyHiddenClass } from "@openbastion/ui";
+import { Badge, Button, Input, Label, emptyStateClass, noticeClass, sectionHeadingClass, surfaceClass, visuallyHiddenClass } from "@openbastion/ui";
 
 // The privileged-activity report (ADR-0160): what happened on privileged access over a closed
 // period, counted by the Audit Service on the verified audit history. Each read is written to
@@ -82,7 +82,7 @@ export function ActivityReport({ now = () => Date.now() }: { now?: () => number 
   // ADR-0131: for those whose policies open the report; for the others, the tab says why.
   if (!visible("audit.activityReport")) {
     return (
-      <section className="ob-surface reference-panel reference-unavailable" aria-label={t("activityReport.title")}>
+      <section className={`${surfaceClass} reference-panel reference-unavailable`} aria-label={t("activityReport.title")}>
         <h3>{t("activityReport.title")}</h3>
         <p>{t("activityReport.notGranted")}</p>
       </section>
@@ -120,8 +120,8 @@ export function ActivityReport({ now = () => Date.now() }: { now?: () => number 
   );
 
   return (
-    <section className="ob-surface reference-panel activity-report" aria-labelledby="activity-report-title">
-      <div className="ob-section-heading">
+    <section className={`${surfaceClass} reference-panel activity-report`} aria-labelledby="activity-report-title">
+      <div data-slot="section-heading" className={sectionHeadingClass}>
         <h3 id="activity-report-title">{t("activityReport.title")}</h3>
         <Badge>{t("activityReport.readOnly")}</Badge>
       </div>
@@ -136,7 +136,7 @@ export function ActivityReport({ now = () => Date.now() }: { now?: () => number 
         <Button type="submit" variant="primary" disabled={loading}>{t("activityReport.generate")}</Button>
       </form>
       <p className="ob-muted">{t("activityReport.recorded", { days: maxReportDays })}</p>
-      {loading ? <p role="status" className="ob-empty-state">{t("activityReport.loading")}</p> : null}
+      {loading ? <p role="status" data-slot="empty-state" className={emptyStateClass}>{t("activityReport.loading")}</p> : null}
       {!loading && error ? <div role="alert" className={noticeClass}><p>{error}</p></div> : null}
       {!loading && result && r ? (
         <div className="activity-report-result">
@@ -151,7 +151,7 @@ export function ActivityReport({ now = () => Date.now() }: { now?: () => number 
             {r.last_event_id ? <><dt>{t("activityReport.lastEvent")}</dt><dd><code>{r.last_event_id}</code></dd></> : null}
           </dl>
           <p className="ob-muted">{t("activityReport.digestNote")}</p>
-          {r.events_in_period === 0 ? <p className="ob-empty-state">{t("activityReport.empty")}</p> : null}
+          {r.events_in_period === 0 ? <p data-slot="empty-state" className={emptyStateClass}>{t("activityReport.empty")}</p> : null}
 
           <h4>{t("activityReport.sessions.title")}</h4>
           {r.sessions.length === 0 ? <p className="ob-muted">{t("activityReport.none")}</p> : (

@@ -1,4 +1,4 @@
-import { Button } from "@openbastion/ui";
+import { Button, surfaceClass } from "@openbastion/ui";
 import { Who } from "../../shared/api";
 import { text } from "../../shared/text";
 import type { Catalogue } from "../resources/catalogue";
@@ -9,7 +9,7 @@ import { CatalogueProblem } from "../resources/CatalogueProblem";
 // figure, nothing simulated (ADR-0075 § 9).
 export function Home({ who, catalogue, onResources, onSignOut }: { who: Who | null; catalogue: Catalogue; onResources: () => void; onSignOut: () => void }) {
   return (
-    <section className="ob-surface portal-home" aria-labelledby="portal-home-title">
+    <section className={`${surfaceClass} portal-home`} aria-labelledby="portal-home-title">
       <h1 id="portal-home-title">{text.home.title}</h1>
       <dl className="portal-identity">
         <dt>{text.home.signedInAs}</dt>

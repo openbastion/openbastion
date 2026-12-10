@@ -4,7 +4,7 @@ import { useSignedIn } from "../../shared/session";
 import { useAppTranslation } from "../../shared/i18n";
 import { Notice } from "../../shared/Notice";
 import { StatusBadge } from "../../shared/ui/StatusBadge";
-import { Badge, Button, Form, Input, Label, Select, visuallyHiddenClass } from "@openbastion/ui";
+import { Badge, Button, Form, Input, Label, Select, emptyStateClass, surfaceClass, visuallyHiddenClass } from "@openbastion/ui";
 import { ChevronDown, Search } from "@openbastion/icons";
 
 function datePart(date: Date): string {
@@ -112,7 +112,7 @@ export function SessionHistory() {
   }
 
   return (
-    <section className="ob-surface reference-panel session-history" aria-labelledby="session-history-title">
+    <section className={`${surfaceClass} reference-panel session-history`} aria-labelledby="session-history-title">
       <div className="reference-panel-heading">
         <div>
           <h3 id="session-history-title">{t("sessions.history.title")}</h3>
@@ -159,8 +159,8 @@ export function SessionHistory() {
         <Button type="submit" variant="primary" disabled={loading}>{t("sessions.history.search")}</Button>
       </Form>
       <Notice error={error} />
-      {loading ? <p className="ob-empty-state" role="status">{t("sessions.history.loading")}</p> : null}
-      {!loading && page && page.sessions.length === 0 ? <p className="ob-empty-state">{t("sessions.history.empty")}</p> : null}
+      {loading ? <p data-slot="empty-state" className={emptyStateClass} role="status">{t("sessions.history.loading")}</p> : null}
+      {!loading && page && page.sessions.length === 0 ? <p data-slot="empty-state" className={emptyStateClass}>{t("sessions.history.empty")}</p> : null}
       {!loading && page && page.sessions.length > 0 ? (
         <div className="reference-table-wrap">
           <table className="reference-table session-history-table">

@@ -3,6 +3,7 @@ import { render, screen } from "@testing-library/react";
 import { SecurityCenter } from "./SecurityCenter";
 import { SignedInContext } from "../../shared/session";
 import { fakeApi, fakeToken } from "../../test-helpers";
+import { statGridClass } from "@openbastion/ui";
 
 function renderSecurity(routes: Parameters<typeof fakeApi>[0]) {
   const { api, calls } = fakeApi(routes);
@@ -20,7 +21,7 @@ describe("Security Center — ADR-0073 UX-04", () => {
         { id: "rdp-incomplete", name: "Windows", protocol: "rdp", targetHost: "host-b:3389", rotationPolicy: "scheduled", createdAt: "2026-11-01T00:00:00Z", tlsCertificateSha256: "", targetDomain: "", rotationFailures: 2 },
       ] } },
     });
-    expect((await screen.findByRole("group", { name: "Indicateurs de sécurité" })).className).toContain("ob-stat-grid");
+    expect((await screen.findByRole("group", { name: "Indicateurs de sécurité" })).className).toBe(statGridClass);
     expect(await screen.findByText("Clé d’hôte SSH non épinglée")).toBeTruthy();
     expect(screen.getByText("Identité TLS de la cible incomplète")).toBeTruthy();
     expect(screen.getByText("Échecs de rotation consécutifs : 2")).toBeTruthy();

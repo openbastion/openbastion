@@ -1,5 +1,5 @@
 import { useId, useState } from "react";
-import { Alert, Badge, Button, Input, Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@openbastion/ui";
+import { Alert, Badge, Button, Input, Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow, surfaceClass } from "@openbastion/ui";
 import { text } from "../../shared/text";
 import { matches, type Catalogue } from "./catalogue";
 import { CatalogueProblem } from "./CatalogueProblem";
@@ -12,7 +12,7 @@ export function Resources({ catalogue, onReload, onSignOut }: { catalogue: Catal
   const searchId = useId();
   const loading = catalogue.status === "loading";
   return (
-    <section className="ob-surface portal-resources" aria-labelledby="portal-resources-title" aria-busy={loading}>
+    <section className={`${surfaceClass} portal-resources`} aria-labelledby="portal-resources-title" aria-busy={loading}>
       <div className="portal-section-head">
         <h1 id="portal-resources-title">{text.resources.title}</h1>
         <Button type="button" variant="secondary" onClick={onReload} disabled={loading}>{text.resources.reload}</Button>

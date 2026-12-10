@@ -11,14 +11,6 @@
 /* 02.1 Actions and feedback: written in Tailwind utilities, in @openbastion/ui (ADR-0166, ADR-0167) */
 
 /* 02.2 Surfaces, page structure and inline guidance */
-.ob-surface {
-  min-width: 0;
-  background: var(--ob-color-bg-surface);
-  border: 1px solid var(--ob-color-border-subtle);
-  border-radius: var(--ob-radius-lg);
-  box-shadow: var(--ob-shadow-sm);
-}
-
 /* The page, its header, hints and form actions are written in Tailwind utilities, in @openbastion/ui
    (lib/page-classes.ts, ADR-0166). A hint's code is a descendant and stays here, by attribute, at the
    specificity of the class rule it replaces (ADR-0167). */
@@ -26,138 +18,12 @@
   font-size: 0.84em;
 }
 
-.ob-form-card {
-  display: grid;
-  gap: 0.85rem;
-  padding: clamp(1rem, 2.5vw, 1.5rem);
-}
+/* The surface, the form card, its fields and the pager are written in Tailwind utilities, in
+   @openbastion/ui (lib/screen-classes.ts, ADR-0166). A wide field spans the row of the fields by a
+   variant of their class: the fields can be a Form, which sets its own slot (ADR-0167). */
 
-.ob-form-fields {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr));
-  gap: 0.85rem;
-  min-width: 0;
-}
-
-.ob-form-fields .wide {
-  grid-column: 1 / -1;
-}
-
-.ob-pager {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  margin: 0;
-  padding: 0.7rem 0.85rem;
-  color: var(--ob-color-text-tertiary);
-  background: var(--ob-color-bg-surface-muted);
-  border-top: 1px solid var(--ob-color-border-subtle);
-  border-radius: 0 0 var(--ob-radius-lg) var(--ob-radius-lg);
-  font-size: 0.84rem;
-  font-variant-numeric: tabular-nums;
-}
-
-/* 02.3 Operational data: panels, metrics and empty states */
-.ob-panel {
-  display: grid;
-  gap: 0.9rem;
-  padding: clamp(1rem, 2.5vw, 1.5rem);
-}
-
-.ob-stat-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr));
-  gap: 0.85rem;
-  min-width: 0;
-}
-
-.ob-stat-card {
-  display: grid;
-  align-content: start;
-  gap: 0.45rem;
-  min-width: 0;
-  min-height: 8.5rem;
-  padding: 1.1rem;
-  background: var(--ob-color-bg-surface);
-  border: 1px solid var(--ob-color-border-subtle);
-  border-radius: var(--ob-radius-lg);
-  box-shadow: var(--ob-shadow-sm);
-}
-
-.ob-stat-label {
-  color: var(--ob-color-text-secondary);
-  font-size: 0.78rem;
-  font-weight: 650;
-  letter-spacing: 0.025em;
-}
-
-.ob-stat-value {
-  color: var(--ob-color-text-primary);
-  font-size: clamp(1.8rem, 3vw, 2.35rem);
-  font-weight: 700;
-  line-height: 1.1;
-  font-variant-numeric: tabular-nums;
-}
-
-.ob-stat-total {
-  color: var(--ob-color-text-tertiary);
-  font-size: 1rem;
-  font-weight: 500;
-}
-
-.ob-stat-detail {
-  color: var(--ob-color-text-tertiary);
-  font-size: 0.82rem;
-}
-
-.ob-stat-unavailable {
-  color: var(--ob-color-status-danger);
-  font-size: 1rem;
-  font-weight: 650;
-}
-
-.ob-empty-state {
-  display: grid;
-  place-items: center;
-  min-width: 0;
-  padding: 1.6rem 1rem;
-  color: var(--ob-color-text-secondary);
-  background: var(--ob-color-bg-surface-muted);
-  border: 1px dashed var(--ob-color-border-subtle);
-  border-radius: var(--ob-radius-lg);
-  font-size: 0.9rem;
-  text-align: center;
-}
-
-.ob-note {
-  padding: 0.75rem 0.9rem;
-  color: var(--ob-color-text-secondary);
-  background: var(--ob-color-bg-surface-muted);
-  border: 1px solid var(--ob-color-border-subtle);
-  border-inline-start: 3px solid var(--ob-color-accent);
-  border-radius: var(--ob-radius-sm);
-  font-size: 0.84rem;
-}
-
-.ob-section-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  min-width: 0;
-}
-
-@media (max-width: 760px) {
-  .ob-stat-card {
-    min-height: 0;
-  }
-
-  .ob-section-heading {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-}
+/* 02.3 Operational data: panels, metrics and empty states are written in Tailwind utilities, in
+   @openbastion/ui (lib/screen-classes.ts, ADR-0166) */
 
 /* 02.4 Data tables, filters, saved views and detail lists */
 .ob-table-wrap {
@@ -378,15 +244,10 @@
 }
 
 @media (forced-colors: active) {
-  .ob-surface,
-  .ob-stat-card,
   .ob-detail-list,
-  .ob-empty-state,
-  .ob-note,
   .ob-data-table thead th,
   .ob-data-table tbody td,
-  .ob-filter-bar,
-  .ob-pager {
+  .ob-filter-bar {
     border-color: CanvasText;
   }
 

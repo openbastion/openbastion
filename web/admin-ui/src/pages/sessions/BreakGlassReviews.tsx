@@ -1,5 +1,5 @@
 import { FormEvent, useCallback, useEffect, useState } from "react";
-import { Alert, Badge, Button, FormField, Select, Textarea, noticeClass, visuallyHiddenClass } from "@openbastion/ui";
+import { Alert, Badge, Button, FormField, Select, Textarea, emptyStateClass, noticeClass, sectionHeadingClass, surfaceClass, visuallyHiddenClass } from "@openbastion/ui";
 import { ApiError, Page, Session, sessionPath } from "../../shared/api";
 import { useSignedIn } from "../../shared/session";
 import { useAppTranslation } from "../../shared/i18n";
@@ -71,22 +71,22 @@ export function BreakGlassReviews() {
   };
 
   return (
-    <section className="ob-surface reference-panel breakglass-reviews" aria-labelledby="breakglass-reviews-title">
-      <div className="ob-section-heading">
+    <section className={`${surfaceClass} reference-panel breakglass-reviews`} aria-labelledby="breakglass-reviews-title">
+      <div data-slot="section-heading" className={sectionHeadingClass}>
         <div>
           <h3 id="breakglass-reviews-title">{t("sessions.reviews.title")}</h3>
           <p>{t("sessions.reviews.description")}</p>
         </div>
       </div>
       <Notice error={gone} ok={ok} />
-      {loading ? <p role="status" className="ob-empty-state">{t("sessions.reviews.loading")}</p> : null}
+      {loading ? <p role="status" data-slot="empty-state" className={emptyStateClass}>{t("sessions.reviews.loading")}</p> : null}
       {!loading && loadError ? (
         <div role="alert" className={noticeClass}>
           <p>{loadError}</p>
           <Button onClick={() => void load()}>{t("common.actions.retry")}</Button>
         </div>
       ) : null}
-      {!loading && !loadError && page && page.items.length === 0 ? <p className="ob-empty-state">{t("sessions.reviews.empty")}</p> : null}
+      {!loading && !loadError && page && page.items.length === 0 ? <p data-slot="empty-state" className={emptyStateClass}>{t("sessions.reviews.empty")}</p> : null}
       {!loading && !loadError && page && page.items.length > 0 ? (
         <div className="ob-table-wrap">
           <table className="ob-data-table">
