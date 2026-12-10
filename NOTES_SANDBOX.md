@@ -6548,3 +6548,25 @@ Validation de l'incrément 65 :
   - Base44 reste en clair ;
   - pas de certificat client : le rôle se prouve encore par mot de passe ;
   - le relevé toutes les 60 s.
+
+## 10 décembre 2026 — ADR-0190 : un service se sonde par son propre binaire, sous son identité
+
+- **Constat** :
+  - `session-broker` et `command-recorder` n'avaient pas de sous-commande `probe` (« unknown flag: --port ») ;
+  - leurs conteneurs Compose n'avaient donc aucun contrôle de santé ;
+  - la Gateway n'attendait pas le Broker, et le proxy SSH, qui exige l'enregistrement, n'attendait pas un Recorder prêt ;
+  - la limite « sondes du kubelet » renvoyait à des sondes `tcpSocket`, avec une décision ouverte d'ADR-0010 (port de santé distinct).
+- **Livré** (ADR-0190, `Accepté` par le propriétaire le 10 décembre 2026) :
+  - sous-commande `probe` pour ces deux binaires ;
+  - `healthcheck` Compose : `/healthz` pour le Broker, `/readyz` pour le Recorder ;
+  - ordre de démarrage : le Recorder attend `pki`, PostgreSQL, Authorization et Audit ; le proxy SSH attend un Recorder prêt ; la Gateway attend un Broker sain ;
+  - en Kubernetes, la même commande en sonde `exec`, et aucun port de santé sans mTLS.
+- **Preuves** :
+  - sous-test de `TestMTLS_TheWholeProductOverMutualTLS_…`, la sonde de chacun des huit services internes contre le service vivant :
+    - rouge avant pour les deux services ;
+    - vert après ;
+    - échec sous l'identité `admin-cli` pour les huit ;
+    - mutant (Broker sondé sous l'identité de l'Audit Service) tué ;
+  - `TestCompose_EveryInternalServiceIsProbedUnderItsOwnIdentity` (hermétique) : rouge sur l'ancien fichier Compose, pour ces deux services exactement ; vert après.
+- **Non vérifié ici** : la pile Compose réelle (pas de Docker) ; un vrai kubelet (aucun manifeste dans le dépôt).
+- **Choix renversables** : `/readyz` plutôt que `/healthz` pour le Recorder ; Base44 garde ses tests de socket.

@@ -72,6 +72,8 @@ The Session Broker routes a session based on its stored protocol. The Gateway re
 
 `up --wait` vouches for the recording: `video-recorder` is healthy only when its `/readyz` answers (PostgreSQL, the object store and the key wrapper ready), and `rdp-vnc-proxy` starts after it and is healthy when its `/healthz` answers. The images have no shell: each binary probes itself under its own identity (`video-recorder probe --port 8088 --path /readyz`). A recorder that refuses its Transit configuration now makes `up --wait` fail; `logs video-recorder` says why.
 
+Every internal service is probed the same way (ADR-0190): `command-recorder` is healthy when its `/readyz` answers (it could record a session now), and `ssh-proxy`, which requires recording, starts after it; `api-gateway` starts once `session-broker` answers. No port is opened without mutual TLS for a probe; on Kubernetes, use the same command as an `exec` probe.
+
 ## What lives where
 
 | Volume | Holds | Mounted in |
