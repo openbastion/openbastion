@@ -43,6 +43,8 @@ Ces mesures locales ne sont ni un SLO ni une capacité de production. Elles just
 - (−) L'instrumentation des métriques et le validateur de manifeste ne sont pas encore implémentés ; cet ADR définit leur contrat.
 - (−) PgBouncer, le dimensionnement des workers et la limite de connexions par rôle PostgreSQL restent hors de cette décision.
 
+**Note du 10 décembre 2026 (suivi)** — Le point « (−) l'instrumentation des métriques et le validateur de manifeste ne sont pas encore implémentés » ne vaut plus : la PR #285 a livré les parseurs des huit services, le manifeste `deploy/postgresql/capacity.yaml`, le validateur (`make db-pool-budget-check`, exécuté en CI) et les métriques `DB.Stats()` sous mTLS (`docs/architecture/postgresql-connection-budget.md`). Restent le renseignement du manifeste pour un cluster réel et le benchmark multi-hôte, différé à la demande du propriétaire.
+
 **Alternatives envisagées**
 
 - **Augmenter les sept pools à 20.** Rejeté : 140 connexions pour une seule instance de chaque service dépassent déjà le défaut PostgreSQL de 100, sans réserve ni réplicas.

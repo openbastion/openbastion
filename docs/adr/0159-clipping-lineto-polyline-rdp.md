@@ -44,6 +44,10 @@ Les ADR-0152 à ADR-0158 ont étendu le contrat de clipping aux ordres rectangle
 - **Appliquer automatiquement les dernières bornes à chaque ligne** : écartée, car seul `TS_BOUNDS` demande l'application du rectangle mémorisé à l'ordre courant.
 - **Activer ou modifier les index 8/22 dans cet incrément** : écartée, car le clipping n'est ni une preuve d'interopérabilité ni une décision d'élargissement des capacités.
 
+## Note du 10 décembre 2026 (mise en œuvre)
+
+Mis en œuvre par la PR #368 (fusionnée le 4 décembre 2026), sans que le suivi le dise jusqu'ici. Vérifié le 10 décembre : 26 tests `LineTo`/`Polyline` de `pkg/rdp` (bornes absolues et delta, zero-delta, ordre sans bornes, contrôles inconnus, troncature, inversion, rollback, pixels conservés après rasterisation) ; 7 mutations : retirer le clipping, dessiner une ligne invisible ou ne plus compter le budget avant clipping, pour chacun des deux ordres, sont tuées ; accepter `TS_ZERO_BOUNDS_DELTAS` sans `TS_BOUNDS` dans le contrôle des drapeaux est équivalent, `resolveRDPPrimaryOrderClip` refusant le même cas. Les sept cibles Windows de la CI sont vertes sur ce code (PR #455).
+
 ## Références
 
 - [MS-RDPEGDI — Primary Drawing Order](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-rdpegdi/23f766d4-8343-4e6b-8281-071ddccc0272)
