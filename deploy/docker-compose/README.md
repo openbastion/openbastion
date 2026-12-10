@@ -90,7 +90,7 @@ certificates (`OB_CERT_TTL`, 720 h by default) — run `up` again before they ex
 ## Video recordings
 
 The default stack does not enable video storage. The separate profile requires an external
-Transit endpoint and an operator-provided token/CA; it uses SeaweedFS 4.51 over HTTPS with
+Transit endpoint and an operator-provided token/CA; it uses SeaweedFS 4.56 over HTTPS with
 client-certificate verification and stores object data in the persistent `seaweedfs-data`
 volume. Video segments are encrypted by the Recorder before they reach S3.
 
@@ -123,9 +123,11 @@ volume. Video segments are encrypted by the Recorder before they reach S3.
    For a fresh installation, use the standard command with no `--env-file` options.
 
 `init.sh` creates dedicated S3 credentials in `.env`; they are mounted only into the Recorder and
-the SeaweedFS configuration job. The identity currently has `Admin` because the Recorder creates
-the bucket on startup; keep this SeaweedFS instance and its generated credentials dedicated to
-recordings. A compromised Recorder could delete or reconfigure buckets on this instance. The
+the SeaweedFS configuration job. The identity reads, writes and lists the objects of its bucket
+and nothing else: it can neither make, delete nor reconfigure a bucket. SeaweedFS makes the bucket
+itself at startup, through `weed shell` on its own loopback; its master, volume and filer, whose
+APIs take no credential, listen on that loopback only, and S3 alone is reachable from the
+network (ADR-0187). Keep this SeaweedFS instance dedicated to recordings. The
 Recorder refuses to start if PostgreSQL, Authorization,
 Audit, Transit, the S3 bucket or its TLS identity is unavailable. The production Compose profile
 does not fall back to a local KEK. Back up `seaweedfs-data` together with the Video Recorder
