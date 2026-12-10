@@ -107,6 +107,7 @@ func TestBreakGlass_AnEmergencyAccessWithoutARecorder_AcrossEightRealProcesses(t
 		"AUTHENTICATION_URL=http://127.0.0.1:18707",
 		"SESSION_BROKER_URL="+broker.baseURL,
 		"COMMAND_RECORDER_URL=http://127.0.0.1:18709",
+		"AUTHORIZATION_URL=http://127.0.0.1:18703", // the policy routes below go through the Gateway, as an administrator would
 	)
 
 	const targetSecret = "break-glass-target-secret"
@@ -137,6 +138,7 @@ func TestBreakGlass_AnEmergencyAccessWithoutARecorder_AcrossEightRealProcesses(t
 	authCreateUser(t, authn.baseURL, "dba-alice", "Alice (DBA)", "alice-password-1", []string{"dba"})
 	authCreateUser(t, authn.baseURL, "sre-oncall", "On-call SRE", "oncall-password-1", []string{"sre"})
 	authCreateUser(t, authn.baseURL, "auditor", "Auditor", "aud-password-123", []string{"session-auditor"})
+	authCreateUser(t, authn.baseURL, "policy-admin", "Policy admin", "policy-password-1", []string{"platform-admin"})
 	login := func(user, pw string) string {
 		tok, status := gatewayLogin(t, gateway.baseURL, user, pw)
 		if status != http.StatusOK {
@@ -147,6 +149,7 @@ func TestBreakGlass_AnEmergencyAccessWithoutARecorder_AcrossEightRealProcesses(t
 	aliceToken := login("dba-alice", "alice-password-1")
 	oncallToken := login("sre-oncall", "oncall-password-1")
 	auditorToken := login("auditor", "aud-password-123")
+	policyAdminToken := login("policy-admin", "policy-password-1")
 	settle := func() { time.Sleep(400 * time.Millisecond) } // for assertions that something did NOT happen
 
 	// ---- A. a healthy recorder: break-glass changes nothing ---------------------------
@@ -197,6 +200,25 @@ func TestBreakGlass_AnEmergencyAccessWithoutARecorder_AcrossEightRealProcesses(t
 		}
 		if spy.anyEvent("session.breakglass_requested", false) <= before {
 			t.Fatal("the refused request was not audited")
+		}
+	})
+
+	// ADR-0191: a policy grants break-glass only by naming it. An administrator who writes an
+	// allow on "*" (or "breakglass*", which would also cover the approvals) for the DBAs is told so, through the Gateway, and nothing is
+	// written: the DBA still gets no break-glass.
+	t.Run("an allow that would cover break-glass without naming it is refused, and grants nothing", func(t *testing.T) {
+		for _, pattern := range []string{"*", "breakglass*", "breakglass-*"} {
+			if status := gatewayCreatePolicy(t, gateway.baseURL, policyAdminToken, "broad-"+pattern, "dba", pattern, "allow", "policy-admin"); status != http.StatusBadRequest {
+				t.Errorf("an allow on %q for dba through the Gateway: status %d, want 400", pattern, status)
+			}
+		}
+		// The same administrator still writes a broad deny: only an allow must name break-glass.
+		if status := gatewayCreatePolicy(t, gateway.baseURL, policyAdminToken, "deny-nothing", "nobody", "*", "deny", "policy-admin"); status != http.StatusCreated {
+			t.Fatalf("a deny on * for an unused role: status %d, want 201", status)
+		}
+		status, body, _ := gatewayCreateWith(t, gateway.baseURL, aliceToken, accountID, true, reason, 10)
+		if status != http.StatusForbidden {
+			t.Fatalf("after the refused broad allows, a DBA asking for break-glass got %d %s", status, body)
 		}
 	})
 

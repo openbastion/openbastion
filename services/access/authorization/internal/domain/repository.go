@@ -23,3 +23,7 @@ type PolicyRepository interface {
 	// on a truly empty store — see that method's doc comment.
 	Count(ctx context.Context) (int, error)
 }
+
+// ErrBreakGlassNotNamed refuses an allow policy whose resource pattern would cover a break-glass
+// session or its approval without naming it (ADR-0191).
+var ErrBreakGlassNotNamed = errors.New("an allow policy grants break-glass only by naming it: its resource pattern must start with breakglass: or breakglass-approve:")

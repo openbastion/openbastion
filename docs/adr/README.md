@@ -18,7 +18,7 @@ Les ADR sont regroupés par domaine. Dans chaque domaine, ils sont rangés dans 
 | 4 | [Identité et authentification](#4-identité-et-authentification) | 18 |
 | 5 | [Coffre, secrets et confiance dans les cibles](#5-coffre-secrets-et-confiance-dans-les-cibles) | 13 |
 | 6 | [Sessions : cycle de vie et contrôle](#6-sessions--cycle-de-vie-et-contrôle) | 10 |
-| 7 | [Break-glass](#7-break-glass) | 4 |
+| 7 | [Break-glass](#7-break-glass) | 5 |
 | 8 | [Proxy SSH](#8-proxy-ssh) | 7 |
 | 9 | [Proxy écran RDP et VNC](#9-proxy-écran-rdp-et-vnc) | 37 |
 | 10 | [Proxy base de données](#10-proxy-base-de-données) | 2 |
@@ -142,6 +142,7 @@ La dérogation d'urgence à « enregistrer ou refuser », bornée et validée.
 | 2 | [ADR-0011](0011-break-glass-double-validation-une-demande-en-attente.md) | Break-glass : double validation — une demande en attente, approuvée par une autre personne | Accepté |
 | 3 | [ADR-0012](0012-break-glass-l-approbateur-decouvre-les-demandes-en-attente.md) | Break-glass : l'approbateur découvre les demandes en attente (liste filtrée par son droit) et en est prévenu (webhook, au mieux) | Accepté |
 | 4 | [ADR-0013](0013-break-glass-un-plafond-de-demandes-en-attente-par-demandeur.md) | Break-glass : un plafond de demandes en attente par demandeur (atomique) et un message de notification signé (HMAC) | Accepté |
+| 5 | [ADR-0191](0191-un-allow-n-accorde-le-break-glass-que-s-il-le-nomme.md) | Un `allow` n'accorde le break-glass que s'il le nomme | Accepté |
 
 ### 8. Proxy SSH
 
@@ -551,3 +552,4 @@ Dans l'ordre des numéros, c'est-à-dire l'ordre où les décisions ont été pr
 | [ADR-0188](0188-postgresql-cree-lui-meme-le-role-du-video-recorder-sans-transmettre-le-mot-de-passe-superutilisateur.md) | PostgreSQL crée lui-même le rôle du Video Recorder ; le mot de passe superutilisateur ne quitte pas son conteneur | Accepté | Enregistrement et relecture |
 | [ADR-0189](0189-postgresql-n-accepte-du-reseau-que-tls-et-chaque-service-le-verifie-par-son-nom.md) | PostgreSQL n'accepte du réseau que TLS, et chaque service le vérifie par son nom | Accepté | Déploiement, CI et chaîne d'approvisionnement |
 | [ADR-0190](0190-un-service-se-sonde-par-son-propre-binaire-sous-son-identite-sans-port-de-sante-en-clair.md) | Un service se sonde par son propre binaire, sous son identité ; aucun port de santé sans mTLS | Accepté | Communication entre services |
+| [ADR-0191](0191-un-allow-n-accorde-le-break-glass-que-s-il-le-nomme.md) | Un `allow` n'accorde le break-glass que s'il le nomme | Accepté | Break-glass |

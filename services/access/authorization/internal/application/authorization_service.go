@@ -65,6 +65,11 @@ func (s *AuthorizationService) CreatePolicy(ctx context.Context, actorRoles []st
 	if !domain.ValidPattern(resourcePattern) || !domain.ValidPattern(actionPattern) {
 		return nil, domain.ErrInvalidPolicyPattern
 	}
+	// ADR-0191: such an allow would grant no break-glass (AllowGrants); refused rather than
+	// written, so that its author does not believe otherwise.
+	if effect == domain.EffectAllow && domain.CoversBreakGlassUnnamed(resourcePattern) {
+		return nil, domain.ErrBreakGlassNotNamed
+	}
 	if err := s.requirePolicyAdmin(ctx, actorRoles); err != nil {
 		return nil, err
 	}
@@ -150,6 +155,11 @@ func decide(policies []*domain.Policy, resource, action string) Decision {
 	allowed := false
 	for _, p := range policies {
 		if !p.Matches(resource, action) {
+			continue
+		}
+		// ADR-0191: an allow grants a break-glass resource only by naming it; a deny denies
+		// whatever it matches.
+		if p.Effect == domain.EffectAllow && !p.AllowGrants(resource, action) {
 			continue
 		}
 		matched = true

@@ -6570,3 +6570,23 @@ Validation de l'incrément 65 :
   - `TestCompose_EveryInternalServiceIsProbedUnderItsOwnIdentity` (hermétique) : rouge sur l'ancien fichier Compose, pour ces deux services exactement ; vert après.
 - **Non vérifié ici** : la pile Compose réelle (pas de Docker) ; un vrai kubelet (aucun manifeste dans le dépôt).
 - **Choix renversables** : `/readyz` plutôt que `/healthz` pour le Recorder ; Base44 garde ses tests de socket.
+
+## 10 décembre 2026 — ADR-0191 : un `allow` n'accorde le break-glass que s'il le nomme
+
+- **Constat**, mesuré sur processus réels : un administrateur crée par la Gateway un `allow` sur `*` (ou `breakglass*`, ou `breakglass-*`) pour le rôle `dba` et obtient `201`. Un DBA ouvre ensuite une session break-glass `active`. Seule la convention de nommage séparait l'urgence du reste (limite « À décider » de `known-limitations`).
+- **Livré** (ADR-0191, `Accepté` par le propriétaire le 10 décembre 2026) :
+  - un `allow` n'accorde `breakglass:…` que si son motif commence par `breakglass:`, et `breakglass-approve:…` que si son motif commence par `breakglass-approve:` ; la convention `breakglass:*` d'ADR-0009 reste valable ;
+  - la création refuse (`400`) un `allow` qui couvrirait le break-glass sans le nommer ;
+  - l'évaluation (`decide()`, et `AllowsSomeUnder` pour les capacités) ignore pour lui un tel `allow` déjà stocké ;
+  - un `deny` n'est pas concerné.
+- **Preuves** :
+  - tests unitaires (application, HTTP) : rouge avant, vert après ; 11 mutations sur 11 tuées (une survivait d'abord : le joker final non exigé ; le cas d'un motif exact `breakglass` la tue) ;
+  - `TestBreakGlass_AnEmergencyAccessWithoutARecorder_…`, sur processus réels : rouge sans le correctif (`201` aux créations, puis une session break-glass) ; vert avec (`400`, puis `403`) ;
+  - la Gateway de ce test n'avait pas `AUTHORIZATION_URL` : les routes de politiques répondaient `502`, c'est corrigé ;
+  - `TestMTLS_…` crée maintenant sa politique interdite sur `vault:account:*`, pour que le refus de l'ADR-0191 ne masque pas le contrôle par identité.
+- **Limites** :
+  - une politique `*` déjà en base perd le break-glass à la mise à jour, sans aucun signal à l'exécution ;
+  - `breakglass:account:*` reste permis ;
+  - le refus porte sur la ressource, pas sur l'action ;
+  - les préfixes sont en double des constantes du Broker.
+- **Choix renversables** : le refus selon la ressource seule, plutôt que selon l'action ; les préfixes `breakglass:` et `breakglass-approve:`, plutôt que `…:account:`.

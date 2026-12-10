@@ -830,9 +830,9 @@ func TestMTLS_TheWholeProductOverMutualTLS_AndItsAttackers_AcrossNineRealProcess
 	attacks := []attack{
 		// Who may say who a user is, and what roles they hold.
 		{"the broker forges roles to create an authorization policy", mtls.SessionBroker, http.MethodPost, authzURL + "/authz/v1/policies",
-			map[string]any{"name": "evil", "role": "attacker", "resourcePattern": "*", "effect": "allow", "createdBy": "root-admin", "actorRoles": []string{"platform-admin"}}, "a policy"},
+			map[string]any{"name": "evil", "role": "attacker", "resourcePattern": "vault:account:*", "effect": "allow", "createdBy": "root-admin", "actorRoles": []string{"platform-admin"}}, "a policy"},
 		{"the operator tooling forges roles to create an authorization policy", mtls.AdminCLI, http.MethodPost, authzURL + "/authz/v1/policies",
-			map[string]any{"name": "evil", "role": "attacker", "resourcePattern": "*", "effect": "allow", "actorRoles": []string{"platform-admin"}}, "a policy"},
+			map[string]any{"name": "evil", "role": "attacker", "resourcePattern": "vault:account:*", "effect": "allow", "actorRoles": []string{"platform-admin"}}, "a policy"},
 		{"the SSH proxy asks what a role may do", mtls.SSHProxy, http.MethodPost, authzURL + "/authz/v1/check-access",
 			map[string]any{"actor_roles": []string{"dba"}, "resource": "vault:account:" + accountID, "action": "read"}, "a probe of the policy set"},
 		{"a compromised Gateway creates users", mtls.APIGateway, http.MethodPost, authnURL + "/auth/v1/users",

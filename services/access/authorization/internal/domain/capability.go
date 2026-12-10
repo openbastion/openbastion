@@ -31,7 +31,8 @@ func AllowsSomeUnder(policies []*Policy, prefix, action string) bool {
 				return false
 			}
 		case EffectAllow:
-			if overlapsPrefix(p.ResourcePattern, prefix) {
+			// ADR-0191: under a break-glass prefix, only an allow that names it counts.
+			if overlapsPrefix(p.ResourcePattern, prefix) && grantsByName(p.ResourcePattern, prefix) {
 				allowed = true
 			}
 		}

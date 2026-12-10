@@ -160,3 +160,14 @@ type failingStore struct{ store }
 func (failingStore) ForRoles(context.Context, []string) ([]*domain.Policy, error) {
 	return nil, errors.New("policy store unreachable")
 }
+
+// ADR-0191: an allow that would cover break-glass without naming it is refused with a 400 that
+// says why; the Gateway relays it to the administrator.
+func TestCreatePolicy_AnUnnamedBreakGlassAllowIs400AndSaysWhy(t *testing.T) {
+	b, _ := json.Marshal(map[string]any{"name": "broad", "role": "ops", "resourcePattern": "*", "actionPattern": "*", "effect": "allow", "actorRoles": []string{"platform-admin"}})
+	rec := httptest.NewRecorder()
+	interfaces.NewHTTPServer(application.NewAuthorizationService(store{})).Routes().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/authz/v1/policies", bytes.NewReader(b)))
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "breakglass-approve:") {
+		t.Fatalf("status=%d body=%q", rec.Code, rec.Body.String())
+	}
+}
