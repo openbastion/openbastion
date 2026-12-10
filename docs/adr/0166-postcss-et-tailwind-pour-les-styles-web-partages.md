@@ -1,6 +1,6 @@
 # ADR-0166 — Tailwind, par PostCSS, sert les styles web ; son thème est exclusivement celui des design tokens
 
-**Statut** `Proposé` · 5 décembre 2026 · mis en œuvre dans la même pull request, à la demande explicite du propriétaire du 5 décembre 2026 (« Le `@openbastion/design-tokens` doit se baser sur le design system de tailwindcss, postcss […] utiliser les variables de couleurs, les espacements et les typographies définis dans le design tokens »), puis « Migre toutes les classes ob-* vers les classes tailwindcss ». `Accepté` seulement avec son go.
+**Statut** `Accepté` · 5 décembre 2026 · mis en œuvre dans la même pull request, à la demande explicite du propriétaire du 5 décembre 2026 (« Le `@openbastion/design-tokens` doit se baser sur le design system de tailwindcss, postcss […] utiliser les variables de couleurs, les espacements et les typographies définis dans le design tokens »), puis « Migre toutes les classes ob-* vers les classes tailwindcss ». Accepté par Bony Kiss le 10 décembre 2026 (« Oui, ADR-0166 et ADR-0167 acceptés »).
 
 **Contexte**
 

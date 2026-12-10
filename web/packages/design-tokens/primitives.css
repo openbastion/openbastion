@@ -427,14 +427,7 @@
   }
 }
 
-/* 02.5 Display primitives: cards, separators, skeletons and labels */
-.ob-card { min-width: 0; padding: 1rem; color: var(--ob-color-text-primary); background: var(--ob-color-bg-surface); border: 1px solid var(--ob-color-border-subtle); border-radius: var(--ob-radius-lg); box-shadow: var(--ob-shadow-sm); }
-.ob-separator { flex: none; background: var(--ob-color-border-subtle); }
-.ob-separator--horizontal { width: 100%; height: 1px; }
-.ob-separator--vertical { width: 1px; min-height: 1rem; align-self: stretch; }
-.ob-skeleton { display: block; min-height: 1rem; border-radius: var(--ob-radius-sm); background: var(--ob-color-bg-surface-muted); }
-
-@media (forced-colors: active) { .ob-card { border-color: CanvasText; } .ob-separator { background: CanvasText; } }
+/* 02.5 Display primitives: cards, separators and skeletons are written in Tailwind utilities, in @openbastion/ui (ADR-0166) */
 
 /* 02.6 Form controls: written in Tailwind utilities, in @openbastion/ui (ADR-0166) */
 
@@ -520,17 +513,6 @@
 @media (forced-colors: active) { .ob-tabs-trigger[data-state="active"], .ob-sidebar-menu-button[data-active], .ob-sidebar-menu-link[data-active], .ob-pagination-link[data-active] { outline: 1px solid Highlight; } }
 
 /* 02.9 Content and utility: media, charts, scrolling, resizing and toggles */
-.ob-aspect-ratio { position: relative; width: 100%; overflow: hidden; }
-.ob-aspect-ratio[data-ratio="square"] { aspect-ratio: 1 / 1; }
-.ob-aspect-ratio[data-ratio="video"] { aspect-ratio: 16 / 9; }
-.ob-aspect-ratio[data-ratio="photo"] { aspect-ratio: 4 / 3; }
-.ob-aspect-ratio[data-ratio="portrait"] { aspect-ratio: 3 / 4; }
-.ob-aspect-ratio > * { width: 100%; height: 100%; object-fit: cover; }
-.ob-avatar { display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; overflow: hidden; color: var(--ob-color-text-primary); background: var(--ob-color-bg-surface-muted); border: 1px solid var(--ob-color-border-subtle); border-radius: 50%; font-weight: 650; }
-.ob-avatar--sm { width: 1.75rem; height: 1.75rem; font-size: 0.65rem; }
-.ob-avatar--md { width: 2.5rem; height: 2.5rem; font-size: 0.8rem; }
-.ob-avatar--lg { width: 3.25rem; height: 3.25rem; font-size: 0.95rem; }
-.ob-avatar img { width: 100%; height: 100%; object-fit: cover; }
 .ob-calendar { min-height: 2.5rem; max-width: 100%; padding: 0.45rem 0.65rem; color: var(--ob-color-text-primary); background: var(--ob-color-bg-surface); border: 1px solid var(--ob-color-border-control); border-radius: var(--ob-radius-sm); font: inherit; }
 .ob-carousel { display: grid; min-width: 0; gap: 0.65rem; }
 .ob-carousel-viewport { min-width: 0; overflow: hidden; }
@@ -545,19 +527,12 @@
 .ob-chart-bar { fill: var(--ob-color-accent); }
 .ob-chart-line { stroke: var(--ob-color-accent); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
 .ob-chart-label { fill: var(--ob-color-text-tertiary); font-size: 8px; }
-.ob-image { display: block; max-width: 100%; height: auto; object-fit: contain; }
-.ob-image-placeholder { display: inline-flex; align-items: center; justify-content: center; min-width: 3rem; min-height: var(--ob-login-submit-height); padding: 0.5rem; color: var(--ob-color-text-tertiary); background: var(--ob-color-bg-surface-muted); border: 1px dashed var(--ob-color-border-control); border-radius: var(--ob-radius-sm); font-size: 0.78rem; text-align: center; }
-.ob-progress { display: block; width: 100%; height: 0.65rem; overflow: hidden; accent-color: var(--ob-color-accent); border-radius: 999px; }
 .ob-resizable { min-width: 4rem; min-height: var(--ob-login-submit-height); max-width: 100%; max-height: 80vh; overflow: auto; resize: both; border: 1px solid var(--ob-color-border-control); border-radius: var(--ob-radius-sm); }
 .ob-resizable[data-axis="horizontal"] { resize: horizontal; }
 .ob-resizable[data-axis="vertical"] { resize: vertical; }
-.ob-resizable:focus-visible, .ob-scroll-area:focus-visible { outline: 2px solid var(--ob-color-focus); outline-offset: 2px; }
-.ob-scroll-area { max-width: 100%; max-height: 100%; overflow: auto; overscroll-behavior: contain; scrollbar-color: var(--ob-color-border-control) transparent; scrollbar-width: thin; }
-.ob-scroll-area[data-axis="horizontal"] { overflow-x: auto; overflow-y: hidden; }
-.ob-scroll-area[data-axis="vertical"] { overflow-x: hidden; overflow-y: auto; }
-.ob-scroll-area[data-axis="both"] { overflow: auto; }
+.ob-resizable:focus-visible { outline: 2px solid var(--ob-color-focus); outline-offset: 2px; }
 
-@media (forced-colors: active) { .ob-avatar, .ob-image-placeholder, .ob-chart, .ob-resizable, .ob-scroll-area, .ob-calendar { border-color: CanvasText; } .ob-chart-bar, .ob-chart-line { fill: Highlight; stroke: Highlight; } }
+@media (forced-colors: active) { .ob-chart, .ob-resizable, .ob-calendar { border-color: CanvasText; } .ob-chart-bar, .ob-chart-line { fill: Highlight; stroke: Highlight; } }
 
 .ob-resizable[data-axis="horizontal"][data-size="0"], .ob-resizable[data-axis="both"][data-size="0"] { width: 20rem; }
 .ob-resizable[data-axis="vertical"][data-size="0"], .ob-resizable[data-axis="both"][data-size="0"] { height: 12rem; }
