@@ -47,6 +47,10 @@ services:
       context: ../..
       dockerfile: deploy/docker-compose/postgres/Dockerfile
     restart: unless-stopped
+    # The upstream entrypoint, then the Video Recorder's role and database made through the local
+    # socket: the superuser password stays in this container (ADR-0188).
+    entrypoint: ["/bin/sh", "/deploy/postgres-start.sh"]
+    command: ["postgres"]
     environment:
       POSTGRES_USER: openbastion
       POSTGRES_PASSWORD: ${PG_SUPERUSER_PASSWORD:?run deploy/docker-compose/init.sh first}
@@ -62,10 +66,12 @@ services:
     volumes:
       - postgres:/var/lib/postgresql/data
       - ./postgres-init.sh:/docker-entrypoint-initdb.d/10-databases.sh:ro
+      - ./postgres-start.sh:/deploy/postgres-start.sh:ro
     # Force TCP: the official image's temporary init server accepts Unix sockets before init
-    # scripts finish, but dependent services must wait for the final server to listen on TCP.
+    # scripts finish, but dependent services must wait for the final server to listen on TCP —
+    # and for postgres-start.sh to have made the Video Recorder's role and database (ADR-0188).
     healthcheck:
-      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "openbastion", "-d", "postgres"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U openbastion -d postgres && test -f /var/run/postgresql/openbastion-roles-ready"]
       interval: 2s
       timeout: 3s
       retries: 30
@@ -208,29 +214,6 @@ services:
       pki:
         condition: service_completed_successfully
 
-  video-recorder-db-init:
-    profiles: [recording]
-    image: openbastion-postgres:16
-    restart: "no"
-    entrypoint: ["/bin/sh", "/deploy/video-recorder-db-init.sh"]
-    read_only: true
-    cap_drop: [ALL]
-    security_opt: [no-new-privileges:true]
-    environment:
-      PGHOST: postgres
-      PGPORT: "5432"
-      PGCONNECT_TIMEOUT: "5"
-      PGUSER: openbastion
-      PGDATABASE: postgres
-      PGPASSWORD: ${PG_SUPERUSER_PASSWORD:-}
-      PG_PASSWORD_VIDEO_RECORDER: ${PG_PASSWORD_VIDEO_RECORDER:-}
-    volumes:
-      - ./video-recorder-db-init.sh:/deploy/video-recorder-db-init.sh:ro
-    networks: [internal]
-    depends_on:
-      postgres:
-        condition: service_healthy
-
   seaweedfs:
     profiles: [recording]
     image: chrislusf/seaweedfs:4.56@sha256:01e431db4f26c46be5c9a038e52931e7a067066b4d1fa3cbf08f720481f8466d
@@ -318,8 +301,8 @@ services:
       retries: 24
       start_period: 10s
     depends_on:
-      video-recorder-db-init:
-        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
       authorization:
         condition: service_started
       audit-service:

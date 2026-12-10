@@ -6510,3 +6510,10 @@ Validation de l'incrément 65 :
 - **Preuves** : sur le binaire 4.56, la même sonde avant/après (avant : création et suppression permises, ports joignables ; après : `HEAD` 200, création 403, suppression 403, bucket toujours là, six ports refusés, mauvaise clé 403) ; entrée éprouvée (création, redémarrage, `SIGTERM` en 11 s, nom invalide refusé, HOME non inscriptible). Sous-test ajouté à `TestCompose_AVNCSession…`.
 - **Non vérifié ici** : la pile Compose elle-même (pas de Docker) ; la CI la joue.
 - **Choix renversables** : boucle locale plutôt que `security.toml` (JWT, mTLS gRPC) ; le Recorder garde la suppression d'objets de son bucket (WORM : à décider).
+
+## 10 décembre 2026 — ADR-0188 : le mot de passe superutilisateur PostgreSQL ne quitte plus son conteneur
+
+- **Livré** (ADR-0188, `Accepté` par le propriétaire le 10 décembre 2026) : `deploy/docker-compose/postgres-start.sh` lance l'entrée de l'image, attend le serveur définitif (TCP), puis crée ou met à jour le rôle et la base du Video Recorder par la socket locale ; santé = témoin écrit après cette étape (base détenue par un autre rôle ou erreur : non sain). Le job `video-recorder-db-init` et son script sont retirés ; aucun autre service ne reçoit `PG_SUPERUSER_PASSWORD`.
+- **Preuves** : sur PostgreSQL 16 local, avec une émulation de l'entrée de l'image — création, changement de mot de passe au redémarrage (l'ancien refusé), `SIGTERM` sans arrêt anormal, sain sans profil d'enregistrement, base usurpée → non sain, serveur arrêté avant d'être prêt → l'entrée s'arrête. `TestComposeRecordingDatabaseUpgradeOnExistingVolume` vérifie en CI qu'aucun service hormis `postgres` ne reçoit le mot de passe et que la mise à jour crée le rôle.
+- **Non vérifié ici** : l'image réelle et la pile Compose (pas de Docker).
+- **Choix renversable** : une erreur sur ce rôle rend toute la pile indisponible (plus strict qu'avant).

@@ -14,22 +14,22 @@ Les ADR sont regroupés par domaine. Dans chaque domaine, ils sont rangés dans 
 |---|---|---|
 | 1 | [Fondations du code](#1-fondations-du-code) | 7 |
 | 2 | [Communication entre services](#2-communication-entre-services) | 3 |
-| 3 | [Invariants de sécurité transverses](#3-invariants-de-sécurité-transverses) | 5 |
-| 4 | [Identité et authentification](#4-identité-et-authentification) | 10 |
+| 3 | [Invariants de sécurité transverses](#3-invariants-de-sécurité-transverses) | 6 |
+| 4 | [Identité et authentification](#4-identité-et-authentification) | 18 |
 | 5 | [Coffre, secrets et confiance dans les cibles](#5-coffre-secrets-et-confiance-dans-les-cibles) | 13 |
-| 6 | [Sessions : cycle de vie et contrôle](#6-sessions--cycle-de-vie-et-contrôle) | 9 |
+| 6 | [Sessions : cycle de vie et contrôle](#6-sessions--cycle-de-vie-et-contrôle) | 10 |
 | 7 | [Break-glass](#7-break-glass) | 4 |
-| 8 | [Proxy SSH](#8-proxy-ssh) | 5 |
-| 9 | [Proxy écran RDP et VNC](#9-proxy-écran-rdp-et-vnc) | 28 |
-| 10 | [Proxy base de données](#10-proxy-base-de-données) | 1 |
-| 11 | [Chaîne d'audit](#11-chaîne-daudit) | 11 |
+| 8 | [Proxy SSH](#8-proxy-ssh) | 7 |
+| 9 | [Proxy écran RDP et VNC](#9-proxy-écran-rdp-et-vnc) | 34 |
+| 10 | [Proxy base de données](#10-proxy-base-de-données) | 2 |
+| 11 | [Chaîne d'audit](#11-chaîne-daudit) | 13 |
 | 12 | [Lectures auditées](#12-lectures-auditées) | 5 |
-| 13 | [Enregistrement et relecture](#13-enregistrement-et-relecture) | 5 |
+| 13 | [Enregistrement et relecture](#13-enregistrement-et-relecture) | 7 |
 | 14 | [Interfaces et notifications](#14-interfaces-et-notifications) | 18 |
 | 15 | [Déploiement, CI et chaîne d'approvisionnement](#15-déploiement-ci-et-chaîne-dapprovisionnement) | 12 |
 | 16 | [Agents distribués](#16-agents-distribués) | 9 |
 | 17 | [Posture de sécurité](#17-posture-de-sécurité) | 3 |
-| 18 | [Alignement UI, contrats et roadmap](#18-alignement-ui-contrats-et-roadmap) | 10 |
+| 18 | [Alignement UI, contrats et roadmap](#18-alignement-ui-contrats-et-roadmap) | 14 |
 | 19 | [Gouvernance et workflows](#19-gouvernance-et-workflows) | 1 |
 
 ### 1. Fondations du code
@@ -93,7 +93,6 @@ Qui se connecte, par quel fournisseur, avec quel second facteur ; l'audit des co
 | 16 | [ADR-0180](0180-un-domaine-declare-oriente-l-identifiant-vers-son-fournisseur-oidc.md) | Un domaine déclaré oriente l'identifiant vers son fournisseur OIDC ; la réponse ne dépend que de la configuration | Accepté |
 | 17 | [ADR-0181](0181-le-serveur-verrouille-un-identifiant-apres-trop-d-echecs-le-client-affiche-la-duree.md) | Le serveur verrouille un identifiant après trop d'échecs ; le client n'en affiche que la durée | Accepté |
 | 18 | [ADR-0186](0186-les-refus-d-une-connexion-federee-sont-ecrits-a-l-audit.md) | Les refus d'une connexion fédérée sont écrits à l'audit, sous un nom que l'attaquant ne choisit pas | Accepté |
-| [ADR-0187](0187-seaweedfs-n-expose-que-s3-et-le-video-recorder-n-a-de-droits-que-sur-son-bucket.md) | SeaweedFS n'expose que S3 au réseau, et le Video Recorder n'a de droits que sur les objets de son bucket | Accepté | Enregistrement et relecture |
 
 ### 5. Coffre, secrets et confiance dans les cibles
 
@@ -251,6 +250,7 @@ Le stockage des sessions enregistrées, leur relecture et leur recherche.
 | 4 | [ADR-0111](0111-les-marqueurs-de-relecture-video-sont-des-evenements-lateraux.md) | Les marqueurs de relecture vidéo sont des événements latéraux, indépendants des images | Accepté |
 | 5 | [ADR-0080](0080-la-recherche-plein-texte-dechiffre-a-la-volee-dans-une-fenetre-bornee.md) | La recherche plein texte déchiffre à la volée, dans une fenêtre bornée, sans index en clair | Accepté, mise en œuvre en cours |
 | 6 | [ADR-0187](0187-seaweedfs-n-expose-que-s3-et-le-video-recorder-n-a-de-droits-que-sur-son-bucket.md) | SeaweedFS n'expose que S3 au réseau, et le Video Recorder n'a de droits que sur les objets de son bucket | Accepté |
+| 7 | [ADR-0188](0188-postgresql-cree-lui-meme-le-role-du-video-recorder-sans-transmettre-le-mot-de-passe-superutilisateur.md) | PostgreSQL crée lui-même le rôle du Video Recorder ; le mot de passe superutilisateur ne quitte pas son conteneur | Accepté |
 
 ### 14. Interfaces et notifications
 
@@ -543,3 +543,5 @@ Dans l'ordre des numéros, c'est-à-dire l'ordre où les décisions ont été pr
 | [ADR-0184](0184-le-user-portal-prend-en-charge-le-francais-et-l-anglais.md) | Le User Portal prend en charge le français et l’anglais, avec une préférence locale | Accepté | Interfaces et notifications |
 | [ADR-0185](0185-le-user-portal-est-servable-par-la-gateway-dans-la-previsualisation-base44.md) | Le User Portal est servi par la Gateway dans la prévisualisation Base44 | Accepté | Interfaces et notifications |
 | [ADR-0186](0186-les-refus-d-une-connexion-federee-sont-ecrits-a-l-audit.md) | Les refus d'une connexion fédérée sont écrits à l'audit, sous un nom que l'attaquant ne choisit pas | Accepté | Identité et authentification |
+| [ADR-0187](0187-seaweedfs-n-expose-que-s3-et-le-video-recorder-n-a-de-droits-que-sur-son-bucket.md) | SeaweedFS n'expose que S3 au réseau, et le Video Recorder n'a de droits que sur les objets de son bucket | Accepté | Enregistrement et relecture |
+| [ADR-0188](0188-postgresql-cree-lui-meme-le-role-du-video-recorder-sans-transmettre-le-mot-de-passe-superutilisateur.md) | PostgreSQL crée lui-même le rôle du Video Recorder ; le mot de passe superutilisateur ne quitte pas son conteneur | Accepté | Enregistrement et relecture |
