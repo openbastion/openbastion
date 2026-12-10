@@ -15,6 +15,7 @@ import { SessionHistory } from "./SessionHistory";
 import { MySessions } from "./MySessions";
 import { SessionRecordings } from "./SessionRecordings";
 import { SessionAlerts } from "./SessionAlerts";
+import { BreakGlassReviews } from "./BreakGlassReviews";
 import { RecordingPanel } from "../audit/Recording";
 import { useRoutedView } from "../../shared/useRoutedView";
 import { useAppTranslation } from "../../shared/i18n";
@@ -22,7 +23,7 @@ import { useCapabilities } from "../../shared/capabilities";
 import { SimulatedSessions } from "../mockup/SimulatedSessions";
 import { GatedButton } from "../../shared/ui/GatedButton";
 
-export type View = "live" | "mine" | "history" | "recordings" | "alerts";
+export type View = "live" | "mine" | "history" | "recordings" | "alerts" | "reviews";
 
 function formatExpiry(value: string, locale: string): string {
   const date = new Date(value);
@@ -65,8 +66,10 @@ export function Sessions({
   const { visible } = useCapabilities();
   // ADR-0131: the recordings tab is for those who may replay; the others stay on the live view.
   const recordingsShown = visible("recordings.read");
+  // ADR-0193: the review queue is for those who hold a review policy; nobody else has one to see.
+  const reviewsShown = visible("sessions.reviewBreakGlass");
   const [chosenView, setView] = useRoutedView<View>(initialView, routedView, onViewChange);
-  const view: View = chosenView === "recordings" && !recordingsShown ? "live" : chosenView;
+  const view: View = (chosenView === "recordings" && !recordingsShown) || (chosenView === "reviews" && !reviewsShown) ? "live" : chosenView;
   const [requestFormOpen, setRequestFormOpen] = useState(false);
   // The recording screen lives in this page's "Enregistrements" tab: the library opens its
   // replay here instead of sending the operator to another page.
@@ -196,7 +199,9 @@ export function Sessions({
         ? { title: t("sessions.titles.recordings"), subtitle: t("sessions.subtitles.recordings") }
         : view === "alerts"
           ? { title: t("sessions.alerts.title"), subtitle: t("sessions.subtitles.alerts") }
-          : { title: t("sessions.title"), subtitle: t("sessions.subtitles.live") };
+          : view === "reviews"
+            ? { title: t("sessions.reviews.title"), subtitle: t("sessions.subtitles.reviews") }
+            : { title: t("sessions.title"), subtitle: t("sessions.subtitles.live") };
 
   const exportAction = (
     <Button type="button" variant="secondary" disabled title={t("sessions.exportUnavailable")}>
@@ -268,6 +273,7 @@ export function Sessions({
             {t("sessions.tabs.alerts")}
             {alertSummary && alertSummary.unacknowledged_count > 0 ? <Badge tone="warning" className="session-alert-tab-badge">{alertSummary.unacknowledged_count}</Badge> : null}
           </TabsTrigger>
+          {reviewsShown ? <TabsTrigger value="reviews">{t("sessions.tabs.reviews")}</TabsTrigger> : null}
         </TabsList>
 
         <TabsContent value="live">
@@ -400,6 +406,7 @@ export function Sessions({
           ) : null}
         </TabsContent>
         <TabsContent value="alerts"><SessionAlerts onSummaryChange={setAlertSummary} /></TabsContent>
+        {reviewsShown ? <TabsContent value="reviews"><BreakGlassReviews /></TabsContent> : null}
       </Tabs>
       {decision ? (
         <AppConfirmDialog

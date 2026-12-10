@@ -3658,6 +3658,7 @@ components:
             sessions.create: true
             sessions.breakglass: false
             sessions.approve: false
+            sessions.reviewBreakGlass: false
             sessions.read: false
             sessions.terminate: false
             secrets.inject: false

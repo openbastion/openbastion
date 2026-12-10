@@ -6667,3 +6667,22 @@ Validation de l'incrément 65 :
   - l'alerte ne se répète pas ;
   - pas d'écran (incrément 3).
 - **Choix renversables** : la comptabilité hors du MAC plutôt que sous lui ; une alerte unique plutôt qu'un rappel périodique ; le délai compté depuis la fin de la session ; le même balayage que les expirations plutôt qu'un balayage à part.
+
+## 10 décembre 2026 — ADR-0193, incrément 3 : la file et le formulaire de revue dans l'Admin UI
+
+- **Constat** : la file des revues dues et la revue n'existaient que par l'API.
+- **Livré** (ADR-0193 §7, `Accepté`) :
+  - Gateway : capacité `sessions.reviewBreakGlass` (`breakglass-review:account:`, `session:review`), distincte de `sessions.approve` ;
+  - Admin UI : onglet `Revues d'urgence` de Sessions (`/sessions/reviews`), absent sans la capacité, `403` explicite à l'adresse directe ; tableau (demandeur, approbateur ou « personne », compte, justification, ticket, fin prévue) ; formulaire de revue : conclusion à choisir, note d'une ligne de 256 octets au plus, corps limité à `outcome` et `note` ; `409` : formulaire fermé, file relue ; une ligne du demandeur ou de l'approbateur ne propose pas la revue ;
+  - le banc break-glass sur huit processus donne enfin `AUTHORIZATION_URL` à la Gateway, pour poser la question des capacités.
+- **Preuves** :
+  - Gateway : le catalogue compte la capacité et pose la question au bon préfixe et à la bonne action ; la politique de revue seule n'ouvre qu'elle ;
+  - Authorization : un `allow` sur `*` ne montre pas la capacité de revue, un `allow` qui nomme le préfixe la montre ; rouge sans `breakglass-review:` dans les préfixes à nommer ;
+  - processus réels (`TestBreakGlassApproval_…`) : le relecteur a `sessions.reviewBreakGlass` et pas `sessions.approve`, l'approbateur l'inverse, le demandeur aucune ; rouge mesuré sans l'entrée du catalogue (`present false`) ;
+  - Vitest : 17 tests (file, vide, `503`, page invalide, troncature, demandeur et approbateur, conclusion absente, note trop longue en octets et caractère de contrôle, corps envoyé, `409`, `403`, règle de la note, onglet absent ou présent, retour à la vue en direct, `403` et file à l'adresse) ;
+  - 18 mutations (16 Admin UI, 2 Gateway) : 17 tuées d'emblée ; une survivait (la condition de navigation de la vue) : test d'adresse ajouté, tuée.
+- **Limites** :
+  - pendant le chargement des capacités, la page reste visible (ADR-0131) et peut lire la file une fois : le Broker répond une liste vide, sans audit, à qui n'a pas de politique ;
+  - la fin affichée est la fin prévue (`expiresAt`) : l'API ne donne pas l'heure de terminaison ;
+  - la note n'est pas relue par l'écran : elle est dans l'audit seulement (ADR-0193 §5).
+- **Choix renversables** : un onglet de Sessions plutôt qu'un onglet d'Accès privilégiés ; une liste déroulante plutôt que des boutons radio ; pas de recherche locale dans la file (au plus 100 lignes).

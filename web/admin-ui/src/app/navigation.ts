@@ -61,7 +61,7 @@ export const destinations: readonly Destination[] = [
     path: "/sessions",
     icon: Session,
     group: "workspace",
-    views: [{ id: "live" }, { id: "mine" }, { id: "history" }, { id: "recordings", needs: ["recordings.read"] }, { id: "alerts" }],
+    views: [{ id: "live" }, { id: "mine" }, { id: "history" }, { id: "recordings", needs: ["recordings.read"] }, { id: "alerts" }, { id: "reviews", needs: ["sessions.reviewBreakGlass"] }],
   },
   { id: "infrastructure", path: "/infrastructure", icon: Infrastructure, group: "workspace" },
   {
