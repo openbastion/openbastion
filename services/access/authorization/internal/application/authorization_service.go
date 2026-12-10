@@ -134,6 +134,25 @@ type Decision struct {
 //  2. Any matching policy with Effect == deny -> deny, even if another
 //     matching policy allows it. An explicit deny always wins.
 //  3. Otherwise, any matching policy with Effect == allow -> allow.
+// InertBreakGlassAllows returns the stored allow policies that ADR-0191 makes inert for
+// break-glass: their wildcard covers a break-glass resource without naming it, so they still grant
+// everything else they match, never that. Creation refuses them now; these were written before
+// (or straight into the database). The caller says so at startup, since whoever relied on one has
+// silently lost emergency access.
+func (s *AuthorizationService) InertBreakGlassAllows(ctx context.Context) ([]*domain.Policy, error) {
+	candidates, err := s.policies.WildcardAllows(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var out []*domain.Policy
+	for _, p := range candidates {
+		if p.Effect == domain.EffectAllow && domain.CoversBreakGlassUnnamed(p.ResourcePattern) {
+			out = append(out, p)
+		}
+	}
+	return out, nil
+}
+
 func (s *AuthorizationService) CheckAccess(ctx context.Context, actorRoles []string, resource, action string) (Decision, error) {
 	if resource == "" || action == "" {
 		return Decision{Allowed: false, Reason: "resource and action are required"}, nil

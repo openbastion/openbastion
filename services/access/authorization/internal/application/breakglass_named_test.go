@@ -133,3 +133,33 @@ func TestCreatePolicy_RefusesAnAllowThatWouldCoverBreakGlassWithoutNamingIt(t *t
 		}
 	}
 }
+
+// An allow already stored that the rule makes inert for break-glass is found, so that startup can
+// say so; nothing else is: not a named one, not a deny, not an allow on another prefix.
+func TestInertBreakGlassAllows_FindsExactlyTheStoredAllowsTheRuleMakesInert(t *testing.T) {
+	deny := allow("deny-all", "ops", "*", "*")
+	deny.Effect = domain.EffectDeny
+	svc := storedPolicies(t,
+		allow("everything", "ops", "*", "*"),
+		allow("both-sides", "dba", "breakglass*", "*"),
+		allow("requesters", "oncall", "breakglass:*", "session:breakglass"),
+		allow("approvers", "lead", "breakglass-approve:account:*", "session:approve"),
+		allow("vault", "ops", "vault:account:*", "*"),
+		allow("exact", "ops", "breakglass", "*"),
+		deny,
+	)
+	got, err := svc.InertBreakGlassAllows(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, p := range got {
+		names = append(names, p.Name)
+	}
+	if len(names) != 2 || names[0] != "everything" || names[1] != "both-sides" {
+		t.Fatalf("inert allows: %v, want [everything both-sides]", names)
+	}
+	if _, err := application.NewAuthorizationService(erroringPolicyRepository{}).InertBreakGlassAllows(context.Background()); err == nil {
+		t.Fatal("an unreachable store reported no inert allow instead of an error")
+	}
+}

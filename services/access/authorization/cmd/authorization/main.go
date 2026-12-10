@@ -78,6 +78,8 @@ func runService() {
 		log.Printf("authorization: policy store already initialized, bootstrap is a no-op")
 	}
 
+	warnInertBreakGlassAllows(context.Background(), svc, log.Printf)
+
 	srv := interfaces.NewHTTPServer(svc)
 	if poolDB != nil {
 		srv.WithMetrics(dbpool.MetricsHandler("authorization", poolDB, poolConfig))
@@ -111,5 +113,20 @@ func main() {
 	}))
 	if err := root.Execute(); err != nil {
 		log.Fatalf("authorization: %v", err)
+	}
+}
+
+// warnInertBreakGlassAllows names, once at startup, each stored allow that ADR-0191 makes inert
+// for break-glass: whoever relied on an allow on "*" for emergency access has lost it on upgrade,
+// and this line is how they learn it. Never fatal: the decision is already safe, only its
+// explanation is missing; a store that cannot answer is said so.
+func warnInertBreakGlassAllows(ctx context.Context, svc *application.AuthorizationService, logf func(string, ...any)) {
+	inert, err := svc.InertBreakGlassAllows(ctx)
+	if err != nil {
+		logf("authorization: WARNING could not look for allow policies that grant no break-glass (ADR-0191): %v", err)
+		return
+	}
+	for _, p := range inert {
+		logf("authorization: WARNING policy %q (id %s, role %q, resource %q) grants no break-glass: an allow must name it, breakglass: or breakglass-approve: (ADR-0191); it still grants everything else it matches", p.Name, p.ID, p.Role, p.ResourcePattern)
 	}
 }

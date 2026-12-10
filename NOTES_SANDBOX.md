@@ -6585,7 +6585,7 @@ Validation de l'incrément 65 :
   - la Gateway de ce test n'avait pas `AUTHORIZATION_URL` : les routes de politiques répondaient `502`, c'est corrigé ;
   - `TestMTLS_…` crée maintenant sa politique interdite sur `vault:account:*`, pour que le refus de l'ADR-0191 ne masque pas le contrôle par identité.
 - **Limites** :
-  - une politique `*` déjà en base perd le break-glass à la mise à jour, sans aucun signal à l'exécution ;
+  - une politique `*` déjà en base perd le break-glass à la mise à jour ; le démarrage d'Authorization la nomme dans son journal (un avertissement par politique ; mesuré sur le vrai binaire avec PostgreSQL, deux mutations tuées, et `WildcardAllows` éprouvé sur une vraie base) ;
   - `breakglass:account:*` reste permis ;
   - le refus porte sur la ressource, pas sur l'action ;
   - les préfixes sont en double des constantes du Broker.

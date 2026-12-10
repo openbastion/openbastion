@@ -32,6 +32,7 @@ func (store) ForRoles(_ context.Context, roles []string) ([]*domain.Policy, erro
 	return nil, nil
 }
 func (store) Count(context.Context) (int, error) { return 1, nil }
+func (store) WildcardAllows(context.Context) ([]*domain.Policy, error) { return nil, nil }
 
 func post(t *testing.T, s domain.PolicyRepository, roles []string) *httptest.ResponseRecorder {
 	t.Helper()

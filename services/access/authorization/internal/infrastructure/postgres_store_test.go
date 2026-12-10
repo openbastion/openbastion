@@ -198,3 +198,41 @@ func TestMigration003_RequiresExplicitActionPattern(t *testing.T) {
 		t.Fatalf("explicit wildcard policy should remain possible: %v", err)
 	}
 }
+
+// WildcardAllows reads, across roles, every allow whose resource pattern ends with "*", and nothing
+// else (ADR-0191's startup warning reads it).
+func TestPostgresStore_WildcardAllows_ReadsEveryWildcardAllowAndNothingElse(t *testing.T) {
+	db := testDB(t)
+	store := infrastructure.NewPostgresStore(db)
+	ctx := context.Background()
+	stem := uniqueID("wild")
+	fixtures := []domain.Policy{
+		{Name: "broad", Role: stem + "-a", ResourcePattern: "*", Effect: domain.EffectAllow},
+		{Name: "prefix", Role: stem + "-b", ResourcePattern: "vault:account:" + stem + "*", Effect: domain.EffectAllow},
+		{Name: "exact", Role: stem + "-a", ResourcePattern: "vault:account:" + stem, Effect: domain.EffectAllow},
+		{Name: "deny", Role: stem + "-a", ResourcePattern: "*", Effect: domain.EffectDeny},
+	}
+	for i := range fixtures {
+		p := fixtures[i]
+		p.ID, p.ActionPattern, p.CreatedBy = uniqueID("policy"), "*", "it-admin"
+		if err := store.Create(ctx, &p); err != nil {
+			t.Fatalf("Create %s: %v", p.Name, err)
+		}
+	}
+	got, err := store.WildcardAllows(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for _, p := range got {
+		if p.Effect != domain.EffectAllow || p.ResourcePattern == "" || p.ResourcePattern[len(p.ResourcePattern)-1] != '*' {
+			t.Fatalf("not a wildcard allow: %+v", p)
+		}
+		if p.Role == stem+"-a" || p.Role == stem+"-b" {
+			seen[p.Name] = true
+		}
+	}
+	if !seen["broad"] || !seen["prefix"] || seen["exact"] || seen["deny"] || len(seen) != 2 {
+		t.Fatalf("this run's policies read: %v, want broad and prefix", seen)
+	}
+}

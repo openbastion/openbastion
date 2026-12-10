@@ -76,8 +76,23 @@ func (s *PostgresStore) ForRoles(ctx context.Context, roles []string) ([]*domain
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	return scanPolicies(rows)
+}
 
+// WildcardAllows reads every allow whose resource pattern ends with "*" ("*" is not special to
+// LIKE). Read once at startup (ADR-0191), so a sequential scan is acceptable.
+func (s *PostgresStore) WildcardAllows(ctx context.Context) ([]*domain.Policy, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT id, name, role, resource_pattern, action_pattern, effect, created_by, created_at
+		FROM policies WHERE effect = 'allow' AND resource_pattern LIKE '%*'`)
+	if err != nil {
+		return nil, err
+	}
+	return scanPolicies(rows)
+}
+
+func scanPolicies(rows *sql.Rows) ([]*domain.Policy, error) {
+	defer rows.Close()
 	var out []*domain.Policy
 	for rows.Next() {
 		var p domain.Policy
