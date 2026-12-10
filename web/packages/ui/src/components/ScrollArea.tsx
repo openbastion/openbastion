@@ -5,7 +5,7 @@ export type ScrollAreaProps = HTMLAttributes<HTMLDivElement> & { label: string; 
 
 // Tailwind utilities on the design tokens (ADR-0166, ADR-0167): data-slot="scroll-area" and
 // data-axis. Tailwind writes the overflow shorthand before its longhands, as the old rules did.
-const base = "max-w-full max-h-full overflow-auto overscroll-contain [scrollbar-color:var(--ob-color-border-control)_transparent] [scrollbar-width:thin] focus-visible:[outline:2px_solid_var(--ob-color-focus)] focus-visible:[outline-offset:2px] forced-colors:[border-color:CanvasText]";
+const base = "max-w-full max-h-full overflow-auto overscroll-contain [scrollbar-color:var(--ob-color-border-control)_transparent] [scrollbar-width:thin] focus-visible:[outline:2px_solid_var(--ob-color-focus)] focus-visible:[outline-offset:2px] forced-colors:border-[color:CanvasText]";
 const axes = {
   horizontal: "overflow-x-auto overflow-y-hidden",
   vertical: "overflow-x-hidden overflow-y-auto",

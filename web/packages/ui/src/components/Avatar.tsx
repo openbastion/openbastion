@@ -6,7 +6,7 @@ export type AvatarProps = HTMLAttributes<HTMLSpanElement> & { src?: string; alt?
 
 // Tailwind utilities on the design tokens (ADR-0166, ADR-0167): data-slot="avatar" and data-size.
 // The image keeps the weight of the old `.ob-avatar img` rule (`[&_img]:`).
-const base = "inline-flex flex-[0_0_auto] items-center justify-center overflow-hidden text-fg bg-surface-muted border border-edge rounded-[50%] font-[650] [&_img]:w-full [&_img]:h-full [&_img]:object-cover forced-colors:[border-color:CanvasText]";
+const base = "inline-flex flex-[0_0_auto] items-center justify-center overflow-hidden text-fg bg-surface-muted border border-edge rounded-[50%] font-[650] [&_img]:w-full [&_img]:h-full [&_img]:object-cover forced-colors:border-[color:CanvasText]";
 const sizes = {
   sm: "w-[1.75rem] h-[1.75rem] text-[0.65rem]",
   md: "w-[2.5rem] h-[2.5rem] text-[0.8rem]",

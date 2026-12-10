@@ -6710,3 +6710,19 @@ Validation de l'incrément 65 :
 - **Non vérifié ici** : le portail en navigateur, couvert par la moitié statique seule ; les routes avec données réelles (l'API simulée ne sert que des erreurs).
 - **Décision** : ADR-0166 et ADR-0167 acceptés par le propriétaire le 10 décembre 2026 (« Oui, ADR-0166 et ADR-0167 acceptés »).
 - **Suite** : prochaine famille, les superpositions.
+
+## 10 décembre 2026 — ADR-0167, famille 4 : superpositions
+
+- **Fait** : `Dialog`, `AlertDialog`, `Sheet`, `Drawer`, `Popover`, `HoverCard`, `Tooltip`, `DropdownMenu`, `ContextMenu` et `Menubar` sont écrits en utilitaires (`@openbastion/ui`, `lib/overlay-classes.ts`), avec `data-slot`. `AlertDialog`, `Sheet` et `Drawer` gardent `data-slot="dialog-content"` et posent `data-variant`. La section 02.7 de `primitives.css` (24 règles, 13 classes) est retirée ; il reste 99 classes `ob-*`. Le tiroir simulé de l'Admin UI vise `[data-variant="sheet"]`, à la même spécificité.
+- **Constaté** :
+  - Une superposition modale ferme la superposition non modale ouverte à côté. La planche ouvre donc chaque cas seul (`overlays.html?case=…`, 19 cas), et la garde de compilation rend les superpositions une par une.
+  - Premier passage du banc : 5 écarts. En couleurs forcées, le voile d'un appelant (`opacity-[0.5]`) passait à 0,8. L'ajustement `forced-colors`, autrefois écrit dans `primitives.css` avant les utilitaires, perdait contre l'appelant. Devenu utilitaire, il sort après lui. `cn` retire maintenant l'ajustement d'une primitive quand une classe plus tardive le remplacerait sans le préfixe, et les ajustements s'écrivent en utilitaires typés (`forced-colors:border-[color:CanvasText]`), que `tailwind-merge` sait arbitrer. Ceux des familles 1 à 3 sont réécrits ainsi : la déclaration produite est la même.
+  - La garde de compilation ne voit pas une faute dans une valeur arbitraire (`text-[0.86rm]` compile), ni une valeur changée mais valide (`z-[1002]`) : seul le banc les voit.
+- **Vérifié** :
+  - Planche des superpositions, 4 952 relevés d'éléments (clair, sombre, 700 px, `forced-colors`, au repos et en états forcés) : référence contre elle-même 0 écart ; avant contre après 0 écart (6 684 sur `--tw-*`, ignorés). Contre-épreuves : le fond de l'élément de menu mis en évidence changé donne 27 écarts ; la faute `text-[0.86rm]` en donne 2 436.
+  - Planche des surfaces, repassée pour la réécriture des ajustements : 7 752 relevés d'éléments, 0 écart (7 752 sur `--tw-*`, ignorés : `--tw-outline-style`, que Tailwind enregistre pour `outline-[color:Highlight]`, apparaît sur chaque élément).
+  - Routes de l'Admin UI : 96 relevés et 27 300 éléments au repos, 9 342 couples élément-état ; 0 écart, avec 94 287 écarts sur `--tw-outline-style`, ignorés. Aucune route n'ouvre de superposition : elles vérifient que rien d'autre ne bouge.
+  - Moitié statique, Admin UI et portail : 30 règles retirées, 60 ajoutées, ordre commun identique. CSS de l'Admin UI 157,95 → 157,55 ko, du portail 158,90 → 158,50 ko.
+  - `make ui-test ui-build` vert (Admin UI 462, portail 264). Cinq mutations tuées par les gardes : `data-slot` du popover retiré, `data-variant` du drawer retiré, ordre de `cn` inversé dans `DialogContent` et dans `AlertDialog`, `cn` sans l'arbitrage `forced-colors`.
+- **Non vérifié ici** : le portail en navigateur, couvert par la moitié statique seule ; les écrans avec données.
+- **Suite** : la famille navigation (onglets, barre de menus, menu contextuel, menus de navigation, pagination…).

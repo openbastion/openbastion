@@ -49,10 +49,15 @@ describe("@openbastion/ui Radix-backed overlays", () => {
     const sheet = render(<Sheet defaultOpen><SheetContent side="left"><SheetTitle>Paramètres</SheetTitle></SheetContent></Sheet>);
     const sheetDialog = screen.getByRole("dialog", { name: "Paramètres" });
     expect(sheetDialog.getAttribute("data-side")).toBe("left");
+    // A sheet is a dialog content (ADR-0167 §3): the base's data-slot, its own data-variant.
+    expect(sheetDialog.getAttribute("data-slot")).toBe("dialog-content");
+    expect(sheetDialog.getAttribute("data-variant")).toBe("sheet");
     sheet.unmount();
     cleanup();
 
     render(<Drawer defaultOpen><DrawerContent><DrawerTitle>Filtres</DrawerTitle></DrawerContent></Drawer>);
-    expect(screen.getByRole("dialog", { name: "Filtres" }).className).toContain("ob-drawer-content");
+    const drawer = screen.getByRole("dialog", { name: "Filtres" });
+    expect(drawer.getAttribute("data-slot")).toBe("dialog-content");
+    expect(drawer.getAttribute("data-variant")).toBe("drawer");
   });
 });

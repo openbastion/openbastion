@@ -1,6 +1,7 @@
 import { forwardRef, type HTMLAttributes, type ReactElement, type ReactNode } from "react";
 import * as Primitive from "@radix-ui/react-dialog";
 import { cn } from "../lib/cn";
+import { overlayClass, dialogContentClass, dialogTitleClass, dialogDescriptionClass } from "../lib/overlay-classes";
 
 export type DialogProps = { open?: boolean; defaultOpen?: boolean; onOpenChange?: (open: boolean) => void; modal?: boolean; children: ReactNode };
 export function Dialog({ open, defaultOpen, onOpenChange, modal = true, children }: DialogProps) {
@@ -18,19 +19,19 @@ export type DialogContentProps = HTMLAttributes<HTMLDivElement> & { overlayClass
 export const DialogContent = forwardRef<HTMLDivElement, DialogContentProps>(function DialogContent({ className, overlayClassName, children, ...props }, ref) {
   return (
     <Primitive.Portal>
-      <Primitive.Overlay className={cn("ob-overlay", overlayClassName)} />
-      <Primitive.Content {...props} ref={ref} className={cn("ob-dialog-content", className)}>{children}</Primitive.Content>
+      <Primitive.Overlay data-slot="dialog-overlay" className={cn(overlayClass, overlayClassName)} />
+      <Primitive.Content data-slot="dialog-content" {...props} ref={ref} className={cn(dialogContentClass, className)}>{children}</Primitive.Content>
     </Primitive.Portal>
   );
 });
 DialogContent.displayName = "DialogContent";
 export type DialogTitleProps = HTMLAttributes<HTMLHeadingElement>;
 export const DialogTitle = forwardRef<HTMLHeadingElement, DialogTitleProps>(function DialogTitle({ className, ...props }, ref) {
-  return <Primitive.Title {...props} ref={ref} className={cn("ob-dialog-title", className)} />;
+  return <Primitive.Title {...props} ref={ref} data-slot="dialog-title" className={cn(dialogTitleClass, className)} />;
 });
 DialogTitle.displayName = "DialogTitle";
 export type DialogDescriptionProps = HTMLAttributes<HTMLParagraphElement>;
 export const DialogDescription = forwardRef<HTMLParagraphElement, DialogDescriptionProps>(function DialogDescription({ className, ...props }, ref) {
-  return <Primitive.Description {...props} ref={ref} className={cn("ob-dialog-description", className)} />;
+  return <Primitive.Description {...props} ref={ref} data-slot="dialog-description" className={cn(dialogDescriptionClass, className)} />;
 });
 DialogDescription.displayName = "DialogDescription";
