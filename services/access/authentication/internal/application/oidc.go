@@ -300,23 +300,33 @@ func (s *AuthenticationService) FinishOIDCFor(ctx context.Context, code, state, 
 		return "", 0, ErrOIDCOff
 	}
 	if code == "" || state == "" {
+		s.oidcRefused(ctx, oidcRefusal{reason: "malformed_callback"})
 		return "", 0, ErrOIDCRejected
 	}
 	a, err := s.attempts.TakeAttempt(ctx, state)
 	if err != nil {
 		if errors.Is(err, domain.ErrAttemptNotFound) {
+			s.oidcRefused(ctx, oidcRefusal{reason: "unknown_attempt"})
 			return "", 0, ErrOIDCRejected
 		}
 		return "", 0, err
 	}
-	if !s.clock().Before(a.ExpiresAt) {
-		return "", 0, ErrOIDCRejected
-	}
-	// Taken before this check: a callback from the wrong page burns the attempt.
+	// Taken before these checks: a callback from the wrong page burns the attempt.
 	if a.Application == "" {
 		a.Application = ApplicationAdminUI // an attempt kept before ADR-0169
 	}
+	refusal := oidcRefusal{provider: a.Provider, application: a.Application}
+	if !s.clock().Before(a.ExpiresAt) {
+		s.oidcRefused(ctx, refusal.because("expired_attempt"))
+		return "", 0, ErrOIDCRejected
+	}
 	if a.Application != application {
+		r := refusal.because("wrong_application")
+		r.callbackApplication = application
+		if !KnownApplication(application) {
+			r.callbackApplication = "unknown" // the callback's words never reach the chain
+		}
+		s.oidcRefused(ctx, r)
 		return "", 0, fmt.Errorf("%w: the attempt was started for %s, its callback came from %s", ErrOIDCRejected, a.Application, application)
 	}
 	var p *oidcEntry
@@ -326,14 +336,17 @@ func (s *AuthenticationService) FinishOIDCFor(ctx context.Context, code, state, 
 		}
 	}
 	if p == nil {
+		s.oidcRefused(ctx, refusal.because("provider_removed"))
 		return "", 0, ErrOIDCRejected
 	}
 	raw, err := p.provider.Exchange(ctx, code, a.Verifier, a.Application)
 	if err != nil {
+		s.oidcRefused(ctx, refusal.because("exchange_refused"))
 		return "", 0, fmt.Errorf("%w: %v", ErrOIDCRejected, err)
 	}
 	id, err := p.provider.VerifyIDToken(ctx, raw, a.Nonce)
 	if err != nil {
+		s.oidcRefused(ctx, refusal.because("id_token_refused"))
 		if errors.Is(err, ErrOIDCRejected) {
 			return "", 0, err
 		}
@@ -341,6 +354,10 @@ func (s *AuthenticationService) FinishOIDCFor(ctx context.Context, code, state, 
 	}
 	roles := p.roles.Roles(id.Groups)
 	if len(roles) == 0 {
+		// The identity is the provider's, signed: its subject names the refusal, as its account.
+		r := refusal.because("no_role")
+		r.name = externalName(domain.SourceOIDC, p.accounts, id.Subject)
+		s.oidcRefused(ctx, r)
 		return "", 0, ErrNoRole
 	}
 	u, err := s.federatedUser(ctx, p.accounts, id, roles)
@@ -352,6 +369,40 @@ func (s *AuthenticationService) FinishOIDCFor(ctx context.Context, code, state, 
 	return s.issueWith(ctx, u, roles, ActionLogin, map[string]string{"application": a.Application})
 }
 
+// oidcRefusal is a refused federated callback as the audit keeps it (ADR-0186): never the code,
+// the state, a token or what the provider answered — a reason from a fixed list, and the name of
+// what is known. Before the attempt is found nothing is: the name is "oidc", whatever the callback
+// claimed, so that forged callbacks share one refusal budget and choose no name in the chain.
+type oidcRefusal struct {
+	reason, provider, application, callbackApplication string
+	name                                               string // the identity's account name, once the provider vouched for it
+}
+
+func (r oidcRefusal) because(reason string) oidcRefusal { r.reason = reason; return r }
+
+// oidcRefused writes a refused federated login, at best and within the refusal budget, like any
+// refused login (ADR-0064 §5): the answer does not depend on it.
+func (s *AuthenticationService) oidcRefused(ctx context.Context, r oidcRefusal) {
+	name := r.name
+	if name == "" {
+		name = domain.SourceOIDC
+		if r.provider != "" {
+			name += ":" + r.provider
+		}
+	}
+	details := map[string]string{"identity_source": domain.SourceOIDC, "reason": r.reason}
+	if r.provider != "" {
+		details["identity_provider"] = r.provider
+	}
+	if r.application != "" {
+		details["application"] = r.application
+	}
+	if r.callbackApplication != "" {
+		details["callback_application"] = r.callbackApplication
+	}
+	s.refused(ctx, name, details)
+}
+
 // federatedUser finds the account of id's subject at the provider whose accounts are kept under
 // accounts, and gives it today's roles, or makes it.
 func (s *AuthenticationService) federatedUser(ctx context.Context, accounts string, id OIDCIdentity, roles []string) (*domain.User, error) {
@@ -360,6 +411,14 @@ func (s *AuthenticationService) federatedUser(ctx context.Context, accounts stri
 		display = id.Subject
 	}
 	return s.externalUser(ctx, domain.SourceOIDC, accounts, id.Subject, display, roles)
+}
+
+// externalName is the name of the account that provider of source vouches for as subject.
+func externalName(source, provider, subject string) string {
+	if provider == "" {
+		return source + ":" + subject
+	}
+	return source + ":" + provider + ":" + subject
 }
 
 // externalUser finds the account that provider of source vouches for as subject and gives it
@@ -377,11 +436,7 @@ func (s *AuthenticationService) externalUser(ctx context.Context, source, provid
 		u.DisplayName, u.Roles = display, roles
 		return u, nil
 	}
-	name := source + ":" + subject
-	if provider != "" {
-		name = source + ":" + provider + ":" + subject
-	}
-	u = &domain.User{ID: randomID("user"), Username: name, DisplayName: display, Roles: roles,
+	u = &domain.User{ID: randomID("user"), Username: externalName(source, provider, subject), DisplayName: display, Roles: roles,
 		IdentitySource: source, IdentityProvider: provider, ExternalSubject: subject}
 	if err := s.users.Create(ctx, u); err != nil {
 		// Two first logins at once: the other made it.
