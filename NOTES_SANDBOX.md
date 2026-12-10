@@ -6703,8 +6703,8 @@ Validation de l'incrément 65 :
   - `shadow-sm` compile en cinq ombres composées (`--tw-inset-shadow`…) : l'ombre de la carte reste `[box-shadow:var(--ob-shadow-sm)]`.
   - La garde qui compile chaque classe cherchait le sélecteur comme sous-chaîne : une faute `bg-surfac` passait, contenue dans `.bg-surface`. Elle exige maintenant le sélecteur entier.
 - **Vérifié** :
-  - Planche, 153 éléments par relevé (clair, sombre, 700 px, `forced-colors`) et 604 couples élément-état par mode : référence contre elle-même 0 écart ; avant contre après 0 écart (400 sur `--tw-*`, ignorés).
-  - Routes de l'Admin UI, construction réelle connectée à une API simulée (connexion, capacités ; toute autre lecture répond 503) : mesure en cours, complétée au commit suivant.
+  - Planche, 153 éléments par relevé (clair, sombre, 700 px, `forced-colors`) et 604 couples élément-état par mode : référence contre elle-même 0 écart ; avant contre après 0 écart (400 sur `--tw-*`, ignorés). Contre-épreuve : le poids de l'avatar passé de 650 à 600 donne 2 036 écarts.
+  - Routes de l'Admin UI, construction réelle connectée à une API simulée (connexion, capacités ; toute autre lecture répond 503)  24 routes (et la page introuvable), au repos en clair, en sombre et à 700 px (96 relevés, 27 300 éléments), et en états forcés sur chaque contrôle en clair, en sombre et en `forced-colors` (9 342 couples élément-état). Référence contre elle-même 0 écart ; avant contre après 0 écart, sans aucune variable `--tw-*` à ignorer.
   - Moitié statique, Admin UI et portail : 28 règles retirées, 48 ajoutées, ordre des règles communes identique ; aucun des 47 utilitaires ajoutés ne figure dans une autre source.
   - `make ui-test ui-build` vert (Admin UI 459, portail 264) ; `tsc` propre. Cinq mutations des primitives tuées par `ui-tailwind-primitives.test.tsx` : faute dans un utilitaire, `data-slot` retiré, lignes de chargement sans `skeletonClass`, axe de `ScrollArea` amputé, ordre de `cn` inversé.
 - **Non vérifié ici** : le portail en navigateur, couvert par la moitié statique seule ; les routes avec données réelles (l'API simulée ne sert que des erreurs).

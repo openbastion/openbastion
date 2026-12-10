@@ -65,6 +65,9 @@
   - 24 règles retirées de `primitives.css` ; deux listes de sélecteurs réduites aux classes qui restent (`.ob-resizable:focus-visible`, et la liste `forced-colors` de `.ob-chart`, `.ob-resizable`, `.ob-calendar`). Aucune règle de `styles.css` ne les visait. Il reste 112 classes `ob-*`.
   - `box-shadow: var(--ob-shadow-sm)` s'écrit `[box-shadow:var(--ob-shadow-sm)]`, pas `shadow-sm` : l'utilitaire de Tailwind compile en `box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow)` (mesuré), et la valeur calculée changerait.
   - La CSS construite de l'Admin UI passe de 158,70 à 158,06 ko (celle du portail de 159,53 à 158,90 ko).
+  - Banc : 0 écart. Planche : 153 éléments par relevé, 604 couples élément-état par mode ; 400 écarts sur `--tw-*`, ignorés, aucun sur `font-weight` ni `border-style`. Routes de l'Admin UI, API simulée : 96 relevés et 27 300 éléments au repos, 9 342 couples élément-état. Moitié statique, Admin UI et portail : 28 règles retirées, 48 ajoutées, ordre commun identique.
+  - Contre-épreuves : le poids de l'avatar passé de 650 à 600 donne 2 036 écarts à la planche ; cinq mutations des primitives font chacune échouer une garde, dont une faute préfixe (`bg-surfac`), qui passait avant que la garde exige le sélecteur entier.
+  - Non couvert : le portail en navigateur (moitié statique seule) ; les écrans avec données, l'API simulée ne servant que la connexion et des erreurs.
 - (+) Banc : 0 écart.
   - Au repos : 69 relevés et 14 877 éléments pour l'Admin UI, 21 relevés et 1 207 éléments pour le portail.
   - En états forcés : 7 767 et 1 035 couples élément-état.
