@@ -54,6 +54,21 @@ func (s *InMemoryStore) UseTrustedDevice(_ context.Context, userID string, token
 	return domain.TrustedDevice{}, false, nil
 }
 
+func (s *InMemoryStore) TrustedDeviceOwner(_ context.Context, tokenHash []byte, now time.Time) (domain.TrustedDevice, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, devices := range s.trustedDevices {
+		for _, d := range devices {
+			if len(tokenHash) == 32 && bytes.Equal(d.TokenHash, tokenHash) && d.ExpiresAt.After(now) {
+				found := copyTrustedDevice(d)
+				found.TokenHash = nil
+				return found, true, nil
+			}
+		}
+	}
+	return domain.TrustedDevice{}, false, nil
+}
+
 func (s *InMemoryStore) ListTrustedDevices(_ context.Context, userID string, now time.Time) ([]domain.TrustedDevice, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -146,6 +161,24 @@ func (s *PostgresStore) UseTrustedDevice(ctx context.Context, userID string, tok
 	}
 	if err != nil {
 		return domain.TrustedDevice{}, false, err
+	}
+	return d, true, nil
+}
+
+func (s *PostgresStore) TrustedDeviceOwner(ctx context.Context, tokenHash []byte, now time.Time) (domain.TrustedDevice, bool, error) {
+	var d domain.TrustedDevice
+	var lastUsed sql.NullTime
+	err := s.db.QueryRowContext(ctx, `SELECT id, user_id, name, created_at, expires_at, last_used_at
+		FROM trusted_devices WHERE token_hash = $1 AND expires_at > $2`, tokenHash, now.UTC()).
+		Scan(&d.ID, &d.UserID, &d.Name, &d.CreatedAt, &d.ExpiresAt, &lastUsed)
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.TrustedDevice{}, false, nil
+	}
+	if err != nil {
+		return domain.TrustedDevice{}, false, err
+	}
+	if lastUsed.Valid {
+		d.LastUsedAt = lastUsed.Time
 	}
 	return d, true, nil
 }

@@ -4,7 +4,8 @@ package integration_test
 // SameSite=Strict cookie bounded by MFA_TRUST_DEVICE_DAYS, never in the JSON; with it, the right
 // password alone signs in, for that account only; an altered cookie, a wrong password or another
 // account gets no token; the holder lists and revokes the device through the Gateway, and the
-// revoked cookie spares nothing. A configuration out of its bounds stops the service. The cookie
+// revoked cookie spares nothing. While its identifier is locked (ADR-0181 §5), the right password
+// with the account's own device still signs in, and nothing else does. A configuration out of its bounds stops the service. The cookie
 // is never in a log.
 
 import (
@@ -86,12 +87,12 @@ func TestTrustedDevice_ASecondFactorSparedOnlyForItsAccount_UntilItsHolderRevoke
 		}
 	})
 
-	authn := startService(t, root, authnBin, "19510", append(append([]string{}, withMFA...), "MFA_TRUST_DEVICE_DAYS=7")...)
+	authn := startService(t, root, authnBin, "19510", append(append([]string{}, withMFA...), "MFA_TRUST_DEVICE_DAYS=7", "LOGIN_LOCKOUT_THRESHOLD=3")...)
 	gateway := startService(t, root, gatewayBin, "19511", "AUTHENTICATION_URL="+authn.baseURL, "CLIENT_LOGIN_BURST=100")
 	alice := fmt.Sprintf("dba-a-%d", time.Now().UnixNano())
 	bob := fmt.Sprintf("dba-b-%d", time.Now().UnixNano())
 	secret, token := enrollTOTPThroughGateway(t, authn.baseURL, gateway.baseURL, alice, "dba")
-	_, bobToken := enrollTOTPThroughGateway(t, authn.baseURL, gateway.baseURL, bob, "dba")
+	bobSecret, bobToken := enrollTOTPThroughGateway(t, authn.baseURL, gateway.baseURL, bob, "dba")
 
 	login := func(user, password, cookie string) (int, map[string]any) {
 		t.Helper()
@@ -146,6 +147,38 @@ func TestTrustedDevice_ASecondFactorSparedOnlyForItsAccount_UntilItsHolderRevoke
 		if s, out := login(alice, "pw-"+alice, "ob_trusted_device="+string(altered)); s != http.StatusUnauthorized || out["challenge"] == nil {
 			t.Fatalf("an altered cookie: %d %v", s, out)
 		}
+	})
+
+	t.Run("a locked identifier is passed by the right password with the account's own device only (ADR-0181 §5)", func(t *testing.T) {
+		s, out := login(bob, "pw-"+bob, "")
+		resp, raw := gatewayDo(t, http.MethodPost, gateway.baseURL+"/auth/mfa/verify", "", "", "",
+			fmt.Sprintf(`{"challenge":%q,"code":%q,"trustDevice":true}`, out["challenge"], totpCode(t, bobSecret, time.Now().Add(30*time.Second))))
+		m := regexp.MustCompile(`^ob_trusted_device=([A-Za-z0-9_-]{43});`).FindStringSubmatch(resp.Header.Get("Set-Cookie"))
+		if s != http.StatusUnauthorized || resp.StatusCode != http.StatusOK || m == nil {
+			t.Fatalf("bob's trusted device: %d, %d %s", s, resp.StatusCode, raw)
+		}
+		bobCookie := "ob_trusted_device=" + m[1]
+		for i := 0; i < 3; i++ {
+			login(bob, "wrong", "")
+		}
+		locked := func(what, password, cookie string) {
+			t.Helper()
+			resp, raw := gatewayDo(t, http.MethodPost, gateway.baseURL+"/auth/login", "", cookie, "", fmt.Sprintf(`{"username":%q,"password":%q}`, bob, password))
+			if resp.StatusCode != http.StatusTooManyRequests || resp.Header.Get("Retry-After") == "" || !strings.Contains(raw, `"locked"`) {
+				t.Fatalf("%s: %d %q %s, want the lock's answer", what, resp.StatusCode, resp.Header.Get("Retry-After"), raw)
+			}
+		}
+		locked("the right password alone", "pw-"+bob, "")
+		locked("a wrong password with bob's device", "wrong", bobCookie)
+		locked("the right password with alice's device", "pw-"+bob, cookie)
+		s, out = login(bob, "pw-"+bob, bobCookie)
+		if s != http.StatusOK || out["accessToken"] == nil {
+			t.Fatalf("bob with his own device: %d %v", s, out)
+		}
+		if username, _ := whoIs(t, authn.baseURL, out["accessToken"].(string)); username != bob {
+			t.Fatalf("the token is %s's", username)
+		}
+		locked("after bob's own login, the right password alone", "pw-"+bob, "")
 	})
 
 	t.Run("the holder sees and revokes the device; the revoked cookie spares nothing", func(t *testing.T) {
