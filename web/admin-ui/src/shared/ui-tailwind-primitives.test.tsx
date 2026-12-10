@@ -9,9 +9,15 @@ import {
   Alert, AppLoadingState, AspectRatio, Avatar, Badge, Button, Card, Checkbox, Form, FormDescription, FormField, Image, Input,
   InputOTP, Label, Progress, RadioGroup, RadioGroupItem, ScrollArea, Select, Separator, Skeleton, Slider, Switch, Textarea,
   Toggle, ToggleGroup, ToggleGroupItem, cn, noticeClass,
+  Accordion, AccordionContent, AccordionItem, AccordionTrigger, Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage,
+  BreadcrumbSeparator, Collapsible, CollapsibleContent, CollapsibleTrigger, Command, CommandEmpty, CommandGroup, CommandInput, CommandItem,
+  CommandList, CommandSeparator, ContextMenu, ContextMenuTrigger, Menubar, MenubarMenu, MenubarTrigger, NavigationMenu, NavigationMenuContent,
+  NavigationMenuItem, NavigationMenuLink, NavigationMenuList, NavigationMenuTrigger, NavigationMenuViewport, Pagination, PaginationContent,
+  PaginationEllipsis, PaginationItem, PaginationLink, Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupLabel, SidebarHeader,
+  SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarMenuLink, Tabs, TabsContent, TabsList, TabsTrigger,
 } from "@openbastion/ui";
 
-// ADR-0166, ADR-0167: the form, feedback, surface and overlay primitives of @openbastion/ui are written in Tailwind utilities on the token
+// ADR-0166, ADR-0167: the form, feedback, surface, overlay and navigation primitives of @openbastion/ui are written in Tailwind utilities on the token
 // theme. Two guarantees the rendering bench cannot give on its own: every class they render is a
 // utility Tailwind produces (a typo would silently draw nothing), and `cn` arbitrates a caller's
 // utilities against the primitive's the way the cascade used to.
@@ -20,6 +26,8 @@ const entry = `${cwd}/src/app/tailwind-probe.css`;
 
 // CSS.escape for class names (jsdom has none): every character outside [A-Za-z0-9_-] is escaped.
 const selectorOf = (name: string) => "." + name.replace(/[^A-Za-z0-9_-]/g, (c) => `\\${c}`);
+// The whole selector, not a prefix of a longer one: `.bg-surfac` is inside `.bg-surface`.
+const compiledIn = (css: string, name: string) => new RegExp(selectorOf(name).replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?![A-Za-z0-9_\\\\-])").test(css);
 
 const overlays = [
   <Dialog defaultOpen><DialogContent><DialogTitle>t</DialogTitle><DialogDescription>d</DialogDescription></DialogContent></Dialog>,
@@ -51,6 +59,24 @@ function renderedClasses(): string[] {
       <Avatar src="/a.png" fallback="A" />
       {(["vertical", "horizontal", "both"] as const).map((a) => <ScrollArea key={a} label={a} axis={a}>s</ScrollArea>)}
       <Image src="/i.png" alt="i" /><Image /><Progress label="p" value={1} />
+      <Accordion type="single" defaultValue="a"><AccordionItem value="a"><AccordionTrigger>a</AccordionTrigger><AccordionContent>c</AccordionContent></AccordionItem></Accordion>
+      <Collapsible defaultOpen><CollapsibleTrigger><button type="button">t</button></CollapsibleTrigger><CollapsibleContent>c</CollapsibleContent></Collapsible>
+      <Breadcrumb><BreadcrumbList><BreadcrumbItem><BreadcrumbLink href="/">a</BreadcrumbLink></BreadcrumbItem><BreadcrumbSeparator /><BreadcrumbItem><BreadcrumbPage>b</BreadcrumbPage></BreadcrumbItem></BreadcrumbList></Breadcrumb>
+      <Tabs defaultValue="a"><TabsList><TabsTrigger value="a">a</TabsTrigger><TabsTrigger value="b">b</TabsTrigger></TabsList><TabsContent value="a">c</TabsContent></Tabs>
+      <Menubar><MenubarMenu><MenubarTrigger>m</MenubarTrigger></MenubarMenu></Menubar>
+      <NavigationMenu defaultValue="a"><NavigationMenuList><NavigationMenuItem value="a"><NavigationMenuTrigger>n</NavigationMenuTrigger><NavigationMenuContent><NavigationMenuLink href="/">l</NavigationMenuLink></NavigationMenuContent></NavigationMenuItem></NavigationMenuList></NavigationMenu>
+      {/* Closed: an open viewport measures its content with ResizeObserver, which jsdom lacks. */}
+      <NavigationMenu><NavigationMenuViewport /></NavigationMenu>
+      <ContextMenu><ContextMenuTrigger>c</ContextMenuTrigger></ContextMenu>
+      {(["left", "right"] as const).map((side) => (
+        <Sidebar key={side} side={side} collapsed={side === "right"} label={side}>
+          <SidebarHeader>h</SidebarHeader>
+          <SidebarContent><SidebarGroup><SidebarGroupLabel>g</SidebarGroupLabel><SidebarMenu><SidebarMenuItem><SidebarMenuButton active>b</SidebarMenuButton></SidebarMenuItem><SidebarMenuItem><SidebarMenuLink href="/">l</SidebarMenuLink></SidebarMenuItem></SidebarMenu></SidebarGroup></SidebarContent>
+          <SidebarFooter>f</SidebarFooter>
+        </Sidebar>
+      ))}
+      <Pagination><PaginationContent><PaginationItem><PaginationLink isActive>1</PaginationLink></PaginationItem><PaginationItem><PaginationEllipsis /></PaginationItem></PaginationContent></Pagination>
+      <Command><CommandInput aria-label="q" /><CommandList><CommandGroup><CommandItem value="a">a</CommandItem></CommandGroup><CommandSeparator /><CommandEmpty /></CommandList></Command>
     </>,
   );
   const names = new Set<string>();
@@ -65,14 +91,22 @@ function renderedClasses(): string[] {
   return [...names];
 }
 
-describe("form, feedback, surface and overlay primitives in Tailwind utilities (ADR-0166, ADR-0167)", () => {
+describe("form, feedback, surface, overlay and navigation primitives in Tailwind utilities (ADR-0166, ADR-0167)", () => {
   it("render no .ob-* class, and each control carries its data-slot", () => {
     const names = renderedClasses();
     expect(names.filter((c) => c.startsWith("ob-"))).toEqual([]);
     for (const slot of ["button", "input", "textarea", "label", "checkbox", "select", "form", "form-field", "radio-group", "toggle-group", "alert", "badge",
       "card", "separator", "skeleton", "aspect-ratio", "avatar", "scroll-area", "image", "image-placeholder", "progress",
       "dialog-overlay", "dialog-content", "dialog-title", "dialog-description", "popover-content", "tooltip-content",
-      "menu-content", "menu-item", "menu-label", "menu-separator"]) {
+      "menu-content", "menu-item", "menu-label", "menu-separator",
+      "accordion", "accordion-item", "accordion-header", "accordion-trigger", "accordion-content", "collapsible", "collapsible-content",
+      "breadcrumb", "breadcrumb-list", "breadcrumb-item", "breadcrumb-link", "breadcrumb-page", "breadcrumb-separator",
+      "tabs", "tabs-list", "tabs-trigger", "tabs-content", "menubar", "menubar-trigger", "navigation-menu", "navigation-menu-list",
+      "navigation-menu-item", "navigation-menu-trigger", "navigation-menu-content", "navigation-menu-link", "navigation-menu-viewport",
+      "context-menu-trigger", "sidebar", "sidebar-header", "sidebar-content", "sidebar-footer", "sidebar-group", "sidebar-group-label",
+      "sidebar-menu", "sidebar-menu-item", "sidebar-menu-button", "sidebar-menu-link", "pagination", "pagination-content", "pagination-item",
+      "pagination-link", "pagination-ellipsis", "command", "command-input", "command-list", "command-group", "command-item",
+      "command-separator", "command-empty"]) {
       expect(renderedSlots.has(slot), slot).toBe(true);
     }
   });
@@ -82,10 +116,16 @@ describe("form, feedback, surface and overlay primitives in Tailwind utilities (
     expect(names.length).toBeGreaterThan(150);
     const source = `@import "./tailwind.css";\n@source not "../..";\n@source inline(${JSON.stringify(names.join(" "))});\n`;
     const css = (await postcss([tailwind()]).process(source, { from: entry })).css;
-    // The whole selector, not a prefix of a longer one: `.bg-surfac` is inside `.bg-surface`.
-    const compiled = (n: string) => new RegExp(selectorOf(n).replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?![A-Za-z0-9_\\\\-])").test(css);
-    const missing = names.filter((n) => !compiled(n));
-    expect(missing).toEqual([]);
+    expect(names.filter((n) => !compiledIn(css, n))).toEqual([]);
+  });
+
+  it("render only classes the application's build finds by scanning the sources", async () => {
+    // The test above hands Tailwind each rendered class whole. The build does not: it scans the
+    // sources, and a class assembled by interpolation (`${narrow}flex-wrap`) is never seen whole
+    // there, so never built (found by the navigation bench at 700 px).
+    const names = renderedClasses();
+    const css = (await postcss([tailwind()]).process('@import "./tailwind.css";\n', { from: entry })).css;
+    expect(names.filter((n) => !compiledIn(css, n))).toEqual([]);
   });
 
   it("let a caller's utility replace the primitive's, as an application rule used to win", () => {
@@ -147,6 +187,25 @@ describe("form, feedback, surface and overlay primitives in Tailwind utilities (
     // Untouched by the caller, the adjustment stays.
     const { container: plain } = render(<Card className="p-2">c</Card>);
     expect((plain.firstElementChild as HTMLElement).className.split(" ")).toContain("forced-colors:border-[color:CanvasText]");
+  });
+
+  it("let a caller's width win over the sidebar's narrow-viewport width, as it won over the @media rule", () => {
+    const { getByRole } = render(<Sidebar label="s" className="w-[20rem]">s</Sidebar>);
+    const classes = getByRole("complementary").className.split(" ");
+    expect(classes).toContain("w-[20rem]");
+    expect(classes).not.toContain("[@media(max-width:48rem)]:w-[min(18rem,85vw)]");
+    expect(classes).toContain("data-collapsed:w-[4rem]"); // (0,2,0) beat the caller's utility, and still does
+    const { getAllByRole } = render(<Sidebar label="t">t</Sidebar>);
+    expect(getAllByRole("complementary")[1].className.split(" ")).toContain("[@media(max-width:48rem)]:w-[min(18rem,85vw)]");
+  });
+
+  it("write `border: 0` followed by one side as three properties, never two competing shorthands", () => {
+    // Tailwind sorts arbitrary properties by class name: `[border-bottom:…]` would come out before
+    // `[border:0]` and be reset by it. `border-0` would leave the style `solid` where `border: 0` set `none`.
+    const { getByRole } = render(<Tabs defaultValue="a"><TabsList><TabsTrigger value="a">a</TabsTrigger></TabsList></Tabs>);
+    const classes = getByRole("tab").className.split(" ");
+    expect(classes).toEqual(expect.arrayContaining(["[border-width:0_0_2px]", "[border-style:none_none_solid]", "[border-color:currentcolor_currentcolor_transparent]", "data-[state=active]:border-b-accent"]));
+    expect(classes.filter((c) => /^\[border(-bottom)?:/.test(c) || c === "border-0")).toEqual([]);
   });
 
   it("keep the line height when a caller sets only the size: the tokens' text-* has none", () => {

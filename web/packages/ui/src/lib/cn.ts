@@ -25,23 +25,26 @@ const merge = extendTailwindMerge({
   },
 });
 
-// A primitive's forced-colors adjustment used to be a rule of primitives.css, loaded before the
-// utilities: any later utility of the same property won over it, in forced colours too. As a
-// `forced-colors:` utility it would now win, Tailwind writing variants after plain utilities, and
-// tailwind-merge keeps both (different variants). So a later class that replaces it once the
-// variant is set aside also removes it (ADR-0167, decision 4; found by the overlay bench, a
-// caller's `opacity-[0.5]` on the dialog overlay).
-const forced = "forced-colors:";
-function dropOverriddenForcedColors(merged: string): string {
+// A primitive's rule inside `@media` (forced colours, reduced motion, a narrow viewport) used to sit in
+// primitives.css, loaded before the utilities, at the specificity of its base rule: any later utility
+// of the same property won over it, under that media condition too. As a `forced-colors:`,
+// `motion-reduce:` or `[@media(…)]:` utility it would now win, Tailwind writing variants after plain
+// utilities, and tailwind-merge keeps both (different variants). So a later class that replaces it
+// once the media condition is set aside also removes it (ADR-0167, decision 4; found by the overlay
+// bench, a caller's `opacity-[0.5]` on the dialog overlay, then by the navigation bench, a caller's
+// sidebar width at 700 px).
+const mediaOnly = /^(?:forced-colors:|motion-reduce:|\[@media[^\]]*\]:)/;
+function dropOverriddenMediaAdjustments(merged: string): string {
   const classes = merged.split(" ");
-  if (!classes.some((c) => c.startsWith(forced))) return merged;
+  if (!classes.some((c) => mediaOnly.test(c))) return merged;
   return classes.filter((c, i) => {
-    if (!c.startsWith(forced)) return true;
-    const plain = c.slice(forced.length);
-    return !classes.slice(i + 1).some((later) => !later.startsWith(forced) && !merge(`${plain} ${later}`).split(" ").includes(plain));
+    const prefix = mediaOnly.exec(c)?.[0];
+    if (!prefix) return true;
+    const plain = c.slice(prefix.length);
+    return !classes.slice(i + 1).some((later) => !mediaOnly.test(later) && !merge(`${plain} ${later}`).split(" ").includes(plain));
   }).join(" ");
 }
 
 export function cn(...values: Array<string | false | null | undefined>): string {
-  return dropOverriddenForcedColors(merge(values.filter(Boolean).join(" ")));
+  return dropOverriddenMediaAdjustments(merge(values.filter(Boolean).join(" ")));
 }

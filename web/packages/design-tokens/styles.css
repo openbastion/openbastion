@@ -2885,14 +2885,14 @@ button.ob-stat-card {
 }
 
 /* Tabs: 13px labels, a 2.5px indicator, counts beside the active label. */
-.reference-tabs .ob-tabs-list {
+.reference-tabs [data-slot="tabs-list"] {
   gap: 0;
   min-height: 2rem;
   overflow-x: auto;
   border-bottom: 1px solid var(--ob-color-border-subtle);
 }
 
-.reference-tabs .ob-tabs-trigger {
+.reference-tabs [data-slot="tabs-trigger"] {
   display: inline-flex;
   align-items: baseline;
   gap: 0.45rem;
@@ -2905,15 +2905,15 @@ button.ob-stat-card {
   white-space: nowrap;
 }
 
-.reference-tabs .ob-tabs-trigger[data-state="active"] {
+.reference-tabs [data-slot="tabs-trigger"][data-state="active"] {
   color: var(--ob-color-accent);
   border-bottom-color: var(--ob-color-accent);
   font-weight: 600;
 }
 
 .reference-tab-count { color: var(--ob-color-text-tertiary); font-size: 0.75rem; font-weight: 600; }
-.reference-tabs .ob-tabs-trigger[data-state="active"] .reference-tab-count { color: var(--ob-color-accent); }
-.reference-tabs .ob-tabs-content { padding-top: 1.25rem; }
+.reference-tabs [data-slot="tabs-trigger"][data-state="active"] .reference-tab-count { color: var(--ob-color-accent); }
+.reference-tabs [data-slot="tabs-content"] { padding-top: 1.25rem; }
 
 /* One card holds the filters, the table and the pagination line. */
 .reference-panel {

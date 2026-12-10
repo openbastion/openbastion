@@ -6726,3 +6726,18 @@ Validation de l'incrément 65 :
   - `make ui-test ui-build` vert (Admin UI 462, portail 264). Cinq mutations tuées par les gardes : `data-slot` du popover retiré, `data-variant` du drawer retiré, ordre de `cn` inversé dans `DialogContent` et dans `AlertDialog`, `cn` sans l'arbitrage `forced-colors`.
 - **Non vérifié ici** : le portail en navigateur, couvert par la moitié statique seule ; les écrans avec données.
 - **Suite** : la famille navigation (onglets, barre de menus, menu contextuel, menus de navigation, pagination…).
+
+## 10 décembre 2026 — ADR-0167, famille 5 : navigation
+
+- **Fait** : `Accordion`, `Collapsible`, `Breadcrumb`, `Tabs`, `Menubar`, `NavigationMenu`, le déclencheur de `ContextMenu`, `Sidebar`, `Pagination` et `Command` sont écrits en utilitaires (`@openbastion/ui`, `lib/navigation-classes.ts`), avec `data-slot`. La section 02.8 de `primitives.css` est retirée (52 règles), sauf deux règles descendantes réécrites par attribut. Les cinq règles `.reference-tabs .ob-tabs-*` visent `[data-slot="tabs-*"]`. Il reste 58 classes `ob-*`.
+- **Constaté** :
+  - Conversions mesurées en compilant. Tailwind range les propriétés arbitraires par nom de classe, et `border-0` laisse le style `solid` : `border: 0` suivi d'un côté s'écrit en trois propriétés. `max-md:` exclut la borne de 48rem : la variante est `[@media(max-width:48rem)]:`.
+  - Premier passage du banc, 214 écarts à 700 px : la variante `@media` était jointe par interpolation. Tailwind, qui scanne les sources, ne voyait jamais la classe entière et ne la produisait pas. La garde de compilation, qui reçoit les classes rendues entières, passait quand même. Les classes sont écrites en entier, et une nouvelle garde compile l'entrée réelle de l'application, comme la construction.
+  - Second passage : la largeur d'un appelant cédait devant la variante `@media` de la barre latérale. `cn` arbitre désormais toutes les variantes qui n'ajoutent qu'une condition `@media` (`forced-colors:`, `motion-reduce:`, `[@media(…)]:`), comme il le faisait pour `forced-colors:` depuis la famille 4.
+- **Vérifié** :
+  - Planche de navigation, 22 cas, 18 940 relevés d'éléments : référence contre elle-même 0 écart ; avant contre après 0 écart (11 996 sur `--tw-*`, ignorés). Contre-épreuve : la bordure de l'onglet actif changée donne 172 écarts.
+  - Routes de l'Admin UI : 96 relevés et 27 300 éléments au repos, 9 342 couples élément-état ; 0 écart, avec 6 324 écarts sur `--tw-*`, ignorés. Les routes rendent les onglets (sessions, comptes, audit, réglages), la barre latérale et le fil d'Ariane.
+  - Moitié statique, Admin UI et portail : 61 règles retirées, 70 et 71 ajoutées, ordre commun identique. CSS de l'Admin UI 157,55 → 154,59 ko, du portail 158,50 → 155,52 ko.
+  - `make ui-test ui-build` vert (Admin UI 465, portail 264). Sept mutations tuées par les gardes.
+- **Non vérifié ici** : la borne exacte de 48rem ; `prefers-reduced-motion`, que le banc n'émule pas ; le portail en navigateur ; les écrans avec données.
+- **Suite** : la famille contenu et utilitaires (calendrier, graphiques, redimensionnement, toasts, tables).
