@@ -100,6 +100,10 @@ func TruncateMetadataTimes(s *Session) {
 		t := s.DecidedAt.UTC().Truncate(time.Microsecond)
 		s.DecidedAt = &t
 	}
+	if s.ReviewedAt != nil {
+		t := s.ReviewedAt.UTC().Truncate(time.Microsecond)
+		s.ReviewedAt = &t
+	}
 }
 
 // CanonicalMetadata is the canonical form of the session's protected fields (ADR-0116 §1): a version
@@ -108,8 +112,9 @@ func TruncateMetadataTimes(s *Session) {
 //
 // Covered: identity (ID, requester), target (account, protocol), purpose (justification, ticket),
 // lifecycle (status, creation, end, termination), approval (required, decider, decision time),
-// rights (break-glass, clipboard), and the debt of telling the Vault the session ended (ADR-0044),
-// whose loss would skip a rotation. Not covered: the bookkeeping of the expiry's audit delivery,
+// rights (break-glass, clipboard), the debt of telling the Vault the session ended (ADR-0044),
+// whose loss would skip a rotation, and the review a break-glass owes (ADR-0193), whose loss would
+// let one pass unreviewed. Not covered: the bookkeeping of the expiry's audit delivery,
 // which grants nothing.
 func CanonicalMetadata(s *Session) []byte {
 	b := make([]byte, 0, 256)
@@ -150,8 +155,23 @@ func CanonicalMetadata(s *Session) []byte {
 	flag(s.ClipboardToTarget)
 	flag(s.ClipboardFromTarget)
 	flag(s.AfterUseOwed)
+	// The review of a break-glass (ADR-0193 §2) is a tail, written only when there is one: a row
+	// without it encodes exactly as before, so that every row signed before still verifies. A row
+	// with it is strictly longer, every field before being length-prefixed or fixed: the two never
+	// encode alike. Clearing the review's fields of a row that has them drops the tail, and the MAC
+	// no longer verifies.
+	if s.ReviewOwed || s.ReviewedBy != "" || s.ReviewedAt != nil || s.ReviewOutcome != "" {
+		b = append(b, reviewTail)
+		flag(s.ReviewOwed)
+		str(s.ReviewedBy)
+		optTime(s.ReviewedAt)
+		str(s.ReviewOutcome)
+	}
 	return b
 }
+
+// reviewTail marks the optional tail of the canonical form (ADR-0193 §2).
+const reviewTail = 0x01
 
 // MetadataDigest is the SHA-256 of the canonical form: what the Audit Service will hold as the head
 // of each revision (ADR-0116 §3), never the metadata itself.

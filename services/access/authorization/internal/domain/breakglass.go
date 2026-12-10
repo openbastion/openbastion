@@ -9,7 +9,10 @@ import "strings"
 // still grants, and still does not approve (ADR-0011). A wildcard written for something else
 // ("*", "b*", "breakglass*", "breakglass-*") must not reach them: before this rule, the naming
 // convention was their only frontier (docs/security/known-limitations.md).
-var namedOnlyPrefixes = []string{"breakglass:", "breakglass-approve:"}
+//
+// The review of a break-glass ("breakglass-review:account:{id}", ADR-0193 §4) joins them: being
+// trusted with everything else is not being the third person who accounts for an emergency.
+var namedOnlyPrefixes = []string{"breakglass:", "breakglass-approve:", "breakglass-review:"}
 
 // namedOnlyPrefix returns the prefix resource falls under, if it is one an allow must name.
 func namedOnlyPrefix(resource string) (string, bool) {

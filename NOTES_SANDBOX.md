@@ -6616,3 +6616,32 @@ Validation de l'incrément 65 :
   - en mode « une seule archive », l'absence d'une autre archive n'est pas signalée ;
   - le préfixe « archiving refused » des refus.
 - **Choix renversables** : une sous-commande plutôt qu'un binaire à part ; la sortie texte, une ligne par archive.
+
+## 10 décembre 2026 — ADR-0193 : un break-glass accordé doit une revue, faite par une troisième personne (incrément 1)
+
+- **Constat** : la limite d'ADR-0011, « pas de revue obligatoire après l'incident ». Deux complices obtenaient une session qui peut tourner sans enregistrement, et rien ne disait qu'une revue manquait.
+- **Livré** (ADR-0193, `Proposé`) :
+  - **La dette.** Tout break-glass accordé doit une revue : approuvé, ou créé sous `BREAKGLASS_APPROVAL=disabled`. La dette est écrite par l'octroi même. Elle est sous le MAC de la ligne (ADR-0116), en fin facultative de la forme canonique : une ligne sans dette s'encode comme avant, et rien n'est ré-attesté. Migration `010_breakglass_review.sql`, additive.
+  - **La revue.** `POST /sessions/{id}/review` (`outcome` `justified`|`unjustified`, `note` de 256 octets au plus). Elle se fait une fois la session terminée ou expirée, par ni le demandeur ni l'approbateur, avec la politique `breakglass-review:account:{id}` (action `session:review`). Elle est auditée (`session.breakglass_reviewed`) avant d'être enregistrée, et une seule fois (comparaison-échange).
+  - **La file.** `GET /sessions?status=breakglass_review` montre à chacun ce qu'il peut revoir ; chaque session servie écrit `session.listed`.
+  - **La Gateway** ne relaie que la conclusion, sous l'identité vérifiée. Un champ inconnu donne `400`.
+  - **Authorization.** `breakglass-review:` rejoint les préfixes qu'un `allow` doit nommer (ADR-0191). Une note datée est ajoutée à ADR-0191 et à ADR-0011.
+- **Preuves** :
+  - Broker : domaine, application, magasins mémoire et PostgreSQL 16 réel, HTTP ;
+  - Gateway, Authorization (rouge sans le préfixe : 2 tests) ;
+  - sous-test sur huit processus réels : rouge sans la route de la Gateway (`404`), vert avec. `CLIENT_LOGIN_BURST=20` est ajouté à ce test, où six personnes se connectent maintenant depuis une même adresse ;
+  - 26 mutations sur 26 tuées. Deux survivaient d'abord : un test de couverture qui sautait les changements sans effet (corrigé), et une re-vérification redondante de la file PostgreSQL (retirée) ;
+  - un test fige l'empreinte et le MAC d'une ligne sans dette, calculés par le code d'avant.
+- **Limites** :
+  - pas d'alerte de retard (incrément 2 : `BREAKGLASS_REVIEW_DUE_HOURS`, `session.breakglass_review_overdue`) ni d'écran (incrément 3) ;
+  - la revue est une déclaration ;
+  - les break-glass d'avant ne doivent rien ;
+  - une dette effacée en SQL rend la ligne invérifiable mais la fait sortir de la file ;
+  - pas de quorum ;
+  - la capacité `sessions.reviewBreakGlass` n'est pas encore dans `/auth/me/capabilities` (incrément 3, avec l'écran).
+- **Choix renversables** :
+  - la note dans l'audit seulement ;
+  - aucune revue avant la fin de la session ;
+  - aucun blocage d'une nouvelle demande par une revue en retard ;
+  - le relecteur distinct de l'approbateur ;
+  - le filtre `status=breakglass_review` sur `GET /sessions` plutôt qu'une route à part.

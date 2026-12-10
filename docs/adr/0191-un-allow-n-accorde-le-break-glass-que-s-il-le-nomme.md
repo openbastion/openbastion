@@ -43,3 +43,5 @@ Mesuré sur processus réels, sans cette décision :
 - **Contrôle à la création seulement** : les politiques déjà stockées, ou écrites directement en base, continueraient d'accorder le break-glass. Écarté : la règle doit tenir à l'évaluation, où se prend la décision.
 - **Préfixes nommés `breakglass:account:` et `breakglass-approve:account:`** : refuserait `breakglass:*`, la politique que prescrit ADR-0009. Écarté.
 - **Garder la convention et l'avertissement** : c'était l'état d'avant, et le test sur processus réels montre qu'il laisse un DBA ouvrir une session d'urgence avec un `allow` sur `*`. Écarté.
+
+**Note du 10 décembre 2026 (ADR-0193, `Proposé`)** — Un troisième préfixe rejoint la liste : `breakglass-review:`, la revue d'un break-glass terminé (action `session:review`). Un `allow` ne l'accorde que s'il le nomme, et la création refuse un joker qui le couvrirait sans le nommer (`breakglass-r*`, `breakglass-review*`). Les politiques `breakglass:*` et `breakglass-approve:*` ne l'accordent pas. Cette décision reste inchangée ; seule la liste s'allonge.

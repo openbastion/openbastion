@@ -117,6 +117,21 @@ type SessionRepository interface {
 	AfterUseOwed(ctx context.Context, endedBefore time.Time, limit int) ([]AfterUseNotice, error)
 	// MarkAfterUseDelivered records that the Vault has the end of session id.
 	MarkAfterUseDelivered(ctx context.Context, id string) error
+
+	// The review a granted break-glass owes (ADR-0193). ReviewOwed is set by the write that grants
+	// — SaveIfStatus at approval, Save at a creation without approval — and no write ever clears
+	// it; ReviewedBy, ReviewedAt and ReviewOutcome are written by SaveReviewIfDue and by nothing
+	// else, so that a write from a stale copy can neither drop the debt nor undo a review.
+
+	// SaveReviewIfDue records the review that s carries (ReviewedBy, ReviewedAt, ReviewOutcome) only
+	// if the stored session still owes one, and says whether it did — an atomic compare-and-swap: of
+	// two reviews racing for the same session, exactly one is recorded. An unknown id swaps nothing.
+	SaveReviewIfDue(ctx context.Context, s *Session) (saved bool, err error)
+
+	// ListReviewsDue returns the break-glass sessions whose review is due and that are over at now
+	// (Session.CanBeReviewed), oldest end first, ties by id; at most limit, and more says there were
+	// others. Only rows that verify are returned. Who may review which is the service's question.
+	ListReviewsDue(ctx context.Context, now time.Time, limit int) (sessions []*Session, more bool, err error)
 }
 
 // AfterUseNotice is what the Vault is told when a session ends (ADR-0044).

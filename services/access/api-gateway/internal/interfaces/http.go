@@ -627,6 +627,8 @@ func (g *GatewayServer) handleListPending(w http.ResponseWriter, r *http.Request
 //	                               (ADR-0017); charged to the user's action budget
 //	POST       …/connect           the Gateway states who is asking (callerId)
 //	POST       …/approve|reject    the Gateway states who decides, and with which roles
+//	POST       …/review            the Gateway states who reviews a break-glass, and with which
+//	                               roles; the client says only its outcome and note (ADR-0193)
 //	GET        …/recording         served by the Command Recorder
 //	GET        …/recording/video/segments/{sequence} served by the Video Recorder
 //	GET        …/recording/video/events served by the Video Recorder
@@ -803,6 +805,37 @@ func (g *GatewayServer) handleSessionItem(w http.ResponseWriter, r *http.Request
 		// as someone else, nor grant itself the approval role (ADR-0011, rule 5).
 		g.forwardJSON(w, r.Context(), http.MethodPost, brokerPath+"/"+action,
 			map[string]any{"decidedBy": id.UserID, "actorRoles": id.Roles})
+
+	case "review":
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		// A refused review is an audit event, like a refused decision: charged first (ADR-0193).
+		if !g.admitSessionAction(w, id) {
+			return
+		}
+		// The client says what it concludes, and nothing else: an unknown field — a reviewedBy
+		// or actorRoles of its own — is refused, and the reviewer is the verified user, with the
+		// roles of the verified token (ADR-0193 §5, as ADR-0011 rule 5).
+		var review struct {
+			Outcome string `json:"outcome"`
+			Note    string `json:"note"`
+		}
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&review); err != nil {
+			http.Error(w, "invalid review", http.StatusBadRequest)
+			return
+		}
+		var extra any
+		if err := dec.Decode(&extra); err != io.EOF {
+			http.Error(w, "invalid review", http.StatusBadRequest)
+			return
+		}
+		g.forwardJSON(w, r.Context(), http.MethodPost, brokerPath+"/review", map[string]any{
+			"reviewedBy": id.UserID, "actorRoles": id.Roles, "outcome": review.Outcome, "note": review.Note,
+		})
 
 	default:
 		http.NotFound(w, r)

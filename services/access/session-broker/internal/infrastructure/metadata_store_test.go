@@ -55,9 +55,14 @@ func TestMetadataStore_ASQLWriteToAnyProtectedColumnIsSeen(t *testing.T) {
 		"clipboard_to_target":   "clipboard_to_target = false",
 		"clipboard_from_target": "clipboard_from_target = true",
 		"after_use_owed":        "after_use_owed = true",
-		"metadata_revision":     "metadata_revision = metadata_revision + 1",
-		"metadata_key_id":       "metadata_key_id = 'other'",
-		"metadata_mac":          "metadata_mac = sha256(metadata_mac)",
+		// ADR-0193: a debt or a review written in SQL onto a row that has none.
+		"breakglass_review_owed": "breakglass_review_owed = true",
+		"reviewed_by":            "reviewed_by = 'mallory'",
+		"reviewed_at":            "reviewed_at = now()",
+		"review_outcome":         "review_outcome = 'justified'",
+		"metadata_revision":      "metadata_revision = metadata_revision + 1",
+		"metadata_key_id":        "metadata_key_id = 'other'",
+		"metadata_mac":           "metadata_mac = sha256(metadata_mac)",
 	} {
 		t.Run(column, func(t *testing.T) {
 			sess := attestedSession(t, store, domain.StatusPendingApproval)

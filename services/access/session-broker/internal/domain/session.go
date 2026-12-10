@@ -68,6 +68,15 @@ type Session struct {
 	// was actually used, and it says so in the audit trail (session.breakglass).
 	BreakGlass bool
 
+	// The review a granted break-glass owes (ADR-0193). ReviewOwed is set by the write that makes
+	// the break-glass active — its approval, or its creation when approval is disabled — and never
+	// cleared: it says the session must be reviewed. ReviewedBy, ReviewedAt and ReviewOutcome say
+	// by whom, when and with which conclusion it was; ReviewedAt nil is a review still due.
+	ReviewOwed    bool
+	ReviewedBy    string
+	ReviewedAt    *time.Time
+	ReviewOutcome string
+
 	// MetadataRevision is the row's revision (ADR-0116 §2): 1 at creation, one more at every change,
 	// covered by the row's MAC. Integrity is what the store established when it read the row; set
 	// by the store, never by a caller.
@@ -86,6 +95,29 @@ func (s Session) EffectiveStatus(now time.Time) SessionStatus {
 		return StatusExpired
 	}
 	return s.Status
+}
+
+// Review outcomes (ADR-0193 §5).
+const (
+	ReviewJustified   = "justified"
+	ReviewUnjustified = "unjustified"
+)
+
+// ReviewDue says the session is a granted break-glass whose review is still owed — whether or not
+// it has ended; CanBeReviewed adds the end.
+func (s Session) ReviewDue() bool { return s.BreakGlass && s.ReviewOwed && s.ReviewedAt == nil }
+
+// CanBeReviewed says the review is due and the session over at now (ADR-0193 §3): terminated, or
+// expired whether the expiry was written or only read.
+func (s Session) CanBeReviewed(now time.Time) bool {
+	if !s.ReviewDue() {
+		return false
+	}
+	switch s.EffectiveStatus(now) {
+	case StatusTerminated, StatusExpired:
+		return true
+	}
+	return false
 }
 
 // ClipboardRights are what a session may do with the clipboard of an RDP target (ADR-0096),

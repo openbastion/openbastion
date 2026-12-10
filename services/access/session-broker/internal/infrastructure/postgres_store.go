@@ -146,6 +146,7 @@ type querier interface {
 
 const sessionColumns = `id, status, protocol, requested_by, privileged_account_id, justification, created_at, expires_at, terminated_at, break_glass,
 		       duration_minutes, decided_by, decided_at, after_use_owed, approval_required, ticket, clipboard_to_target, clipboard_from_target,
+		       breakglass_review_owed, reviewed_by, reviewed_at, review_outcome,
 		       metadata_revision, metadata_key_id, metadata_mac, legacy_unverified`
 
 // storedRow is a row as read, before its MAC is checked.
@@ -161,12 +162,14 @@ type scanner interface{ Scan(dest ...any) error }
 func scanRow(sc scanner, extra ...any) (*storedRow, error) {
 	var r storedRow
 	var status string
-	var terminatedAt, decidedAt sql.NullTime
+	var terminatedAt, decidedAt, reviewedAt sql.NullTime
 	var revision int64
 	dest := []any{&r.sess.ID, &status, &r.sess.Protocol, &r.sess.RequestedBy, &r.sess.PrivilegedAccountID,
 		&r.sess.Justification, &r.sess.CreatedAt, &r.sess.ExpiresAt, &terminatedAt, &r.sess.BreakGlass,
 		&r.sess.DurationMinutes, &r.sess.DecidedBy, &decidedAt, &r.sess.AfterUseOwed, &r.sess.ApprovalRequired, &r.sess.Ticket,
-		&r.sess.ClipboardToTarget, &r.sess.ClipboardFromTarget, &revision, &r.keyID, &r.mac, &r.legacy}
+		&r.sess.ClipboardToTarget, &r.sess.ClipboardFromTarget,
+		&r.sess.ReviewOwed, &r.sess.ReviewedBy, &reviewedAt, &r.sess.ReviewOutcome,
+		&revision, &r.keyID, &r.mac, &r.legacy}
 	if err := sc.Scan(append(dest, extra...)...); err != nil {
 		return nil, err
 	}
@@ -176,6 +179,9 @@ func scanRow(sc scanner, extra ...any) (*storedRow, error) {
 	}
 	if decidedAt.Valid {
 		r.sess.DecidedAt = &decidedAt.Time
+	}
+	if reviewedAt.Valid {
+		r.sess.ReviewedAt = &reviewedAt.Time
 	}
 	if revision > 0 {
 		r.sess.MetadataRevision = uint64(revision)
@@ -232,9 +238,11 @@ func (s *PostgresStore) update(ctx context.Context, q querier, next *domain.Sess
 	key := s.keys[0]
 	mac := domain.SignMetadata(key, next, revision)
 	args := []any{next.ID, int64(read), string(next.Status), next.ExpiresAt, next.TerminatedAt, next.DecidedBy, next.DecidedAt,
-		next.AfterUseOwed, int64(revision), key.ID, mac}
+		next.AfterUseOwed, int64(revision), key.ID, mac,
+		next.ReviewOwed, next.ReviewedBy, next.ReviewedAt, next.ReviewOutcome}
 	set := `status = $3, expires_at = $4, terminated_at = $5, decided_by = $6, decided_at = $7, after_use_owed = $8,
-			metadata_revision = $9, metadata_key_id = $10, metadata_mac = $11`
+			metadata_revision = $9, metadata_key_id = $10, metadata_mac = $11,
+			breakglass_review_owed = $12, reviewed_by = $13, reviewed_at = $14, review_outcome = $15`
 	if extraSet != "" {
 		for i := range extra {
 			extraSet = strings.ReplaceAll(extraSet, fmt.Sprintf("?%d", i+1), fmt.Sprintf("$%d", len(args)+i+1))
@@ -263,12 +271,14 @@ func (s *PostgresStore) insert(ctx context.Context, q querier, sess *domain.Sess
 	_, err := q.ExecContext(ctx, `
 		INSERT INTO sessions (id, status, protocol, requested_by, privileged_account_id, justification, created_at, expires_at, terminated_at, break_glass,
 			duration_minutes, decided_by, decided_at, approval_required, ticket, clipboard_to_target, clipboard_from_target, after_use_owed,
+			breakglass_review_owed, reviewed_by, reviewed_at, review_outcome,
 			metadata_revision, metadata_key_id, metadata_mac, legacy_unverified)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, 1, $19, $20, false)`,
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, 1, $23, $24, false)`,
 		sess.ID, string(sess.Status), sess.Protocol, sess.RequestedBy, sess.PrivilegedAccountID,
 		sess.Justification, sess.CreatedAt, sess.ExpiresAt, sess.TerminatedAt, sess.BreakGlass,
 		sess.DurationMinutes, sess.DecidedBy, sess.DecidedAt, sess.ApprovalRequired, sess.Ticket,
-		sess.ClipboardToTarget, sess.ClipboardFromTarget, sess.AfterUseOwed, key.ID, mac)
+		sess.ClipboardToTarget, sess.ClipboardFromTarget, sess.AfterUseOwed,
+		sess.ReviewOwed, sess.ReviewedBy, sess.ReviewedAt, sess.ReviewOutcome, key.ID, mac)
 	if err != nil {
 		return err
 	}
@@ -514,6 +524,8 @@ func (s *PostgresStore) SaveIfStatus(ctx context.Context, sess *domain.Session, 
 	next := *stored
 	next.Status, next.ExpiresAt, next.TerminatedAt = sess.Status, sess.ExpiresAt, sess.TerminatedAt
 	next.DecidedBy, next.DecidedAt, next.AfterUseOwed = sess.DecidedBy, sess.DecidedAt, sess.AfterUseOwed
+	// The debt of a review is set, never cleared, and the review itself is SaveReviewIfDue's (ADR-0193).
+	next.ReviewOwed = stored.ReviewOwed || sess.ReviewOwed
 	if err := s.update(ctx, tx, &next, ""); err != nil {
 		return false, err
 	}
@@ -578,6 +590,69 @@ func (s *PostgresStore) ListPending(ctx context.Context, now time.Time, limit in
 		WHERE status = $1 AND expires_at >= $2 AND break_glass = TRUE AND NOT legacy_unverified
 		ORDER BY expires_at, id
 		LIMIT $3`, string(domain.StatusPendingApproval), now, limit+1)
+	if err != nil {
+		return nil, false, err
+	}
+	out, err := s.list(rows, false)
+	if err != nil {
+		return nil, false, err
+	}
+	if len(out) > limit {
+		return out[:limit], true, nil
+	}
+	return out, false, nil
+}
+
+// SaveReviewIfDue is domain.SessionRepository.SaveReviewIfDue: the row is locked, verified, and
+// changed only if it still owes its review, as its next signed revision (ADR-0193, ADR-0116).
+func (s *PostgresStore) SaveReviewIfDue(ctx context.Context, sess *domain.Session) (bool, error) {
+	if sess.ReviewedAt == nil {
+		return false, nil
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	r, err := s.lockRow(ctx, tx, sess.ID)
+	if err != nil || r == nil {
+		return false, err
+	}
+	stored, err := s.writable(r)
+	if err != nil {
+		return false, err
+	}
+	if !stored.ReviewDue() {
+		return false, nil
+	}
+	next := *stored
+	at := *sess.ReviewedAt
+	next.ReviewedBy, next.ReviewedAt, next.ReviewOutcome = sess.ReviewedBy, &at, sess.ReviewOutcome
+	if err := s.update(ctx, tx, &next, ""); err != nil {
+		return false, err
+	}
+	if err := tx.Commit(); err != nil {
+		return false, err
+	}
+	sess.MetadataRevision, sess.Integrity = next.MetadataRevision, next.Integrity
+	if err := s.attest(ctx, &next); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// ListReviewsDue is domain.SessionRepository.ListReviewsDue; the partial index of
+// 010_breakglass_review.sql serves it. The predicate is Session.CanBeReviewed's, in SQL, on columns
+// that are all under the MAC: a row whose columns were changed does not verify, and the whole read
+// fails rather than serve or omit it silently.
+func (s *PostgresStore) ListReviewsDue(ctx context.Context, now time.Time, limit int) ([]*domain.Session, bool, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT `+sessionColumns+`
+		FROM sessions
+		WHERE breakglass_review_owed AND reviewed_at IS NULL AND break_glass AND NOT legacy_unverified
+		  AND (status IN ($1, $2) OR (status = $3 AND expires_at < $4))
+		ORDER BY COALESCE(terminated_at, expired_at, expires_at), id
+		LIMIT $5`, string(domain.StatusTerminated), string(domain.StatusExpired), string(domain.StatusActive), now, limit+1)
 	if err != nil {
 		return nil, false, err
 	}

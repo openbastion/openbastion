@@ -549,6 +549,9 @@ func (s *SessionBrokerService) createSession(ctx context.Context, requestedBy st
 	}
 
 	sess.Status = domain.StatusActive
+	// A break-glass granted without a second person owes its review all the more (ADR-0193 §1):
+	// the debt is written by the very write that grants.
+	sess.ReviewOwed = breakGlass
 	if err := s.emitAudit(ctx, requestedBy, "session.create", "session", sess.ID, protocolDetail(protocol), true); err != nil {
 		sess.Status = domain.StatusDenied
 		_ = s.sessions.Save(ctx, sess)
@@ -957,6 +960,8 @@ func (s *SessionBrokerService) decide(ctx context.Context, sessionID, decidedBy 
 	if approve {
 		decided.Status = domain.StatusActive
 		decided.ExpiresAt = now.Add(time.Duration(sess.DurationMinutes) * time.Minute)
+		// The grant and the debt of its review are one write (ADR-0193 §1).
+		decided.ReviewOwed = sess.BreakGlass
 	} else {
 		decided.Status = domain.StatusDenied
 	}

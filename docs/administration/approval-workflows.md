@@ -94,7 +94,7 @@ curl "https://bastion.example.com/api/v1/sessions?status=pending_approval" -H "A
 # {"items":[{"id":"…","status":"pending_approval","requestedBy":"…","privilegedAccountId":"…","justification":"…","breakGlass":true,"expiresAt":"…"}],"page":1,"pageSize":20,"totalItems":1}
 ```
 
-La liste ne montre **que ce que l'appelant peut approuver maintenant** : pas ses propres demandes, pas les comptes que sa politique `breakglass-approve:` ne couvre pas. Elle est **vide**, jamais en erreur, pour qui n'a aucune autorité : un utilisateur ne peut pas s'en servir pour apprendre quels comptes sont sensibles. Les demandes les plus proches de leur échéance viennent d'abord ; au-delà de 100 demandes en attente la réponse porte `"truncated": true`. Seul `status=pending_approval` est servi (autre chose : `400`). Une dépendance qui ne répond pas donne `503`, jamais une liste partielle : si vous obtenez `503`, ne concluez pas qu'il n'y a rien à décider. L'approbateur relit alors la demande puis décide :
+La liste ne montre **que ce que l'appelant peut approuver maintenant** : pas ses propres demandes, pas les comptes que sa politique `breakglass-approve:` ne couvre pas. Elle est **vide**, jamais en erreur, pour qui n'a aucune autorité : un utilisateur ne peut pas s'en servir pour apprendre quels comptes sont sensibles. Les demandes les plus proches de leur échéance viennent d'abord ; au-delà de 100 demandes en attente la réponse porte `"truncated": true`. `status=pending_approval` sert cette liste, `status=breakglass_review` la file des revues (ci-dessous) ; autre chose : `400`. Une dépendance qui ne répond pas donne `503`, jamais une liste partielle : si vous obtenez `503`, ne concluez pas qu'il n'y a rien à décider. L'approbateur relit alors la demande puis décide :
 
 ```sh
 curl https://bastion.example.com/api/v1/sessions/<id> -H "Authorization: Bearer $APPROVER_TOKEN"   # qui, quel compte, pourquoi, échéance
@@ -108,4 +108,31 @@ Après `approve`, la session est `active` et la durée demandée court **à part
 
 **La notification est une courtoisie, pas un contrôle.** Elle part après coup, en arrière-plan, sans nouvelle tentative (5 s, 16 envois simultanés au plus) : un canal en panne, lent ou hostile ne retarde ni ne bloque aucune demande ni aucune décision, il laisse une ligne dans le journal du Broker (`notification … not delivered`). La liste est le filet. Le message nomme la session, le compte, le demandeur, la durée et l'échéance ; il **ne contient ni la justification ni rien de la cible** — le détail s'obtient en s'authentifiant, par la liste. Au démarrage le Broker dit où il notifie, ou qu'il n'a « no notification channel ». Le message n'est pas signé ; l'URL est le seul secret que le destinataire ait pour croire qu'il vient du Broker.
 
-Ce que la double validation ne fait **pas** : elle ne détecte pas deux comptes tenus par la même personne, ne remplace pas la revue après l'incident (non implémentée), n'a qu'un approbateur (pas de quorum), et n'audite pas l'expiration d'une demande non décidée (le statut se lit `expired`).
+Ce que la double validation ne fait **pas** : elle ne détecte pas deux comptes tenus par la même personne, ne remplace pas la revue après l'incident (section suivante), n'a qu'un approbateur (pas de quorum), et n'audite pas l'expiration d'une demande non décidée (le statut se lit `expired`).
+
+### La revue après l'incident (ADR-0193, `Proposé`)
+
+Tout break-glass **accordé** doit une revue : celui qu'un approbateur a approuvé, et celui créé sous `BREAKGLASS_APPROVAL=disabled`. La dette est écrite par l'octroi même, sous le MAC de la ligne (ADR-0116) : personne ne l'efface en base sans rendre la ligne invérifiable. Une demande rejetée ou périmée sans décision ne doit rien. La réponse d'une session porte `breakGlassReview` : `{"owed": true}` tant que la revue est due, puis `reviewedBy`, `reviewedAt` et `outcome`.
+
+**Qui revoit.** Une troisième personne : ni le demandeur ni l'approbateur (comparaison des identifiants), avec sa propre politique, qui doit nommer son préfixe (ADR-0191) :
+
+```sh
+curl -X POST https://bastion.example.com/api/v1/policies -H "Authorization: Bearer $ADMIN_TOKEN" \
+  -d '{"name": "bg-review-prod-db-01", "role": "security-reviewer",
+       "resourcePattern": "breakglass-review:account:<id-de-prod-db-01>",
+       "actionPattern": "session:review", "effect": "allow"}'
+```
+
+Ni `breakglass:*` ni `breakglass-approve:*` ne l'accordent, et un `allow` sur `*` non plus.
+
+**Quand.** Une fois la session terminée ou expirée ; avant : `409`. La file du relecteur ne montre que ce qu'il peut revoir, la fin la plus ancienne d'abord, et chaque session servie est un événement `session.listed` :
+
+```sh
+curl "https://bastion.example.com/api/v1/sessions?status=breakglass_review" -H "Authorization: Bearer $REVIEWER_TOKEN"
+curl -X POST https://bastion.example.com/api/v1/sessions/<id>/review -H "Authorization: Bearer $REVIEWER_TOKEN" \
+  -d '{"outcome": "justified", "note": "panne du recorder confirmée ; commandes conformes à INC-4521"}'
+```
+
+`outcome` vaut `justified` ou `unjustified` ; `note` fait de 1 à 256 octets, sans saut de ligne. `session.breakglass_reviewed` (conclusion et note) est écrit **avant** que la revue soit enregistrée ; une seule revue par session (`409` ensuite). Relisez l'enregistrement de la session avant de conclure : la revue est une déclaration, l'audit dit qui l'a faite, pas avec quel soin.
+
+**Ce qui n'est pas encore là.** Rien ne prévient encore qu'une revue est en retard : l'alerte (`session.breakglass_review_overdue`, après `BREAKGLASS_REVIEW_DUE_HOURS`) est l'incrément 2, l'écran de l'Admin UI l'incrément 3. D'ici là, consultez la file. Une revue en retard ne bloque aucune demande de break-glass.
