@@ -6711,6 +6711,18 @@ Validation de l'incrément 65 :
 - **Décision** : ADR-0166 et ADR-0167 acceptés par le propriétaire le 10 décembre 2026 (« Oui, ADR-0166 et ADR-0167 acceptés »).
 - **Suite** : prochaine famille, les superpositions.
 
+## 10 décembre 2026 — le clone Windows ne s'arrête plus sur le redirecteur de ports (ADR-0173)
+
+- **Constat** (#461, exécution 48634477665, premier passage et relance) : le clone 2022 en 16 bpp a posé le certificat épinglé, puis `run-setup.log` dit `stopped while restarting Remote Desktop Services : Failed to start service 'Remote Desktop Services UserMode Port Redirector (UmRdpService)'`. `Restart-Service TermService -Force` relance aussi les services qui en dépendent, et Windows a refusé de redémarrer `UmRdpService`. Sous `$ErrorActionPreference = 'Stop'`, cette erreur a arrêté le script avant `rdp-ready.txt`, alors que `TermService` servait le RDP. Les tests du moteur ont attendu 10 minutes, puis échoué ; les cinq parcours en navigateur, joués ensuite, étaient verts. Une installation complète fait le même redémarrage sans `Stop` (`rdp-ready.ps1`) et continue. Le même job était vert à 13:12, avec la même image : le refus est intermittent.
+- **Fait** : dans `run-setup.ps1`, le redémarrage devient la fonction `Restart-RemoteDesktop`.
+  - L'erreur du redémarrage est notée dans le journal.
+  - `TermService` doit tourner dans la minute, sinon le script s'arrête comme avant.
+  - `UmRdpService` est relancé pendant une minute, et son état final est noté. Il porte les lecteurs, imprimantes et ports redirigés, qu'aucun test ne redirige ; son échec n'empêche plus le clone d'être prêt.
+  - Un clone n'est toujours pris pour prêt qu'une fois qu'il présente le certificat de son exécution.
+- **Vérifié** : `TestWindowsRunSetup_*`, six cas, lancent la fonction extraite du script dans PowerShell 7 contre des doublures des cmdlets de service. Rouge avec l'ancien redémarrage : les trois cas où `Restart-Service` échoue s'arrêtent, et un `TermService` qui ne tourne jamais passe. Sept mutations tuées. Sans `pwsh`, le test est sauté en local, et il échoue en CI, où les runners l'ont.
+- **Images reconstruites** : `run-setup.ps1` est dans l'image de base. Les images 2022 et 2019 sont reconstruites par `openbastion/iso-windows` (exécutions 48657536666 et 48657541241, à la demande du propriétaire) depuis le commit du correctif, `8f0d6211`, puis épinglées dans `base-image.ref` dans la même PR : les jobs Windows de cette PR clonent déjà l'image corrigée.
+- **Renversable** : la minute d'attente de chaque service.
+
 ## 10 décembre 2026 — ADR-0167, famille 4 : superpositions
 
 - **Fait** : `Dialog`, `AlertDialog`, `Sheet`, `Drawer`, `Popover`, `HoverCard`, `Tooltip`, `DropdownMenu`, `ContextMenu` et `Menubar` sont écrits en utilitaires (`@openbastion/ui`, `lib/overlay-classes.ts`), avec `data-slot`. `AlertDialog`, `Sheet` et `Drawer` gardent `data-slot="dialog-content"` et posent `data-variant`. La section 02.7 de `primitives.css` (24 règles, 13 classes) est retirée ; il reste 99 classes `ob-*`. Le tiroir simulé de l'Admin UI vise `[data-variant="sheet"]`, à la même spécificité.
