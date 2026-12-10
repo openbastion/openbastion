@@ -1,6 +1,6 @@
 # ADR-0167 — La migration des classes `ob-*` vers Tailwind garde le rendu à l'identique : ordre des feuilles, `data-slot`, `tailwind-merge` et banc d'équivalence
 
-**Statut** `Proposé` · 6 décembre 2026 · mis en œuvre, pour la première famille, dans la même pull request, à la demande explicite du propriétaire du 5 décembre 2026 (« Remplace toutes les classes css `ob-*` par des classes natives tailwindcss »). Le propriétaire a choisi le même jour : des utilitaires sur les tokens, pas la palette de Tailwind ; un rendu identique à l'existant, prouvé par comparaison des styles calculés, livré par familles ; `tailwind-merge` pour arbitrer les classes d'une primitive et celles de son appelant. `Accepté` seulement avec son go. Prolonge ADR-0166, qui reste la décision sur le thème.
+**Statut** `Accepté` · 6 décembre 2026 · mis en œuvre, pour la première famille, dans la même pull request, à la demande explicite du propriétaire du 5 décembre 2026 (« Remplace toutes les classes css `ob-*` par des classes natives tailwindcss »). Le propriétaire a choisi le même jour : des utilitaires sur les tokens, pas la palette de Tailwind ; un rendu identique à l'existant, prouvé par comparaison des styles calculés, livré par familles ; `tailwind-merge` pour arbitrer les classes d'une primitive et celles de son appelant. Accepté par Bony Kiss le 10 décembre 2026 (« Oui, ADR-0166 et ADR-0167 acceptés »). Prolonge ADR-0166, qui reste la décision sur le thème.
 
 **Contexte**
 

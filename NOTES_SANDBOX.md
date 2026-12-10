@@ -6708,4 +6708,5 @@ Validation de l'incrément 65 :
   - Moitié statique, Admin UI et portail : 28 règles retirées, 48 ajoutées, ordre des règles communes identique ; aucun des 47 utilitaires ajoutés ne figure dans une autre source.
   - `make ui-test ui-build` vert (Admin UI 459, portail 264) ; `tsc` propre. Cinq mutations des primitives tuées par `ui-tailwind-primitives.test.tsx` : faute dans un utilitaire, `data-slot` retiré, lignes de chargement sans `skeletonClass`, axe de `ScrollArea` amputé, ordre de `cn` inversé.
 - **Non vérifié ici** : le portail en navigateur, couvert par la moitié statique seule ; les routes avec données réelles (l'API simulée ne sert que des erreurs).
-- **Suite** : ADR-0166 et ADR-0167 sont `Proposé` ; cette PR attend leur acceptation. Prochaine famille : les superpositions.
+- **Décision** : ADR-0166 et ADR-0167 acceptés par le propriétaire le 10 décembre 2026 (« Oui, ADR-0166 et ADR-0167 acceptés »).
+- **Suite** : prochaine famille, les superpositions.
