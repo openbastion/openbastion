@@ -1,7 +1,7 @@
 # The Windows Server base images the CI clones (ADR-0173), one line per version: the version, then
 # the image pinned by its digest. Built by openbastion/iso-windows (build.yml), whose run summary
 # gives the line to put here. A version without a line is installed by each run, as before.
-# 2022: built on 2026-12-07 from a378bfe1 (openbastion/iso-windows run 47754431156), dockur 6.06.
-2022 ghcr.io/openbastion/iso-windows@sha256:48a9d5700dbc855b4aec1dace7ace0179100933629d1810a5f6b27e584eab2e2
-# 2019: built on 2026-12-07 from a378bfe1 (openbastion/iso-windows run 47754436147), dockur 6.06.
-2019 ghcr.io/openbastion/iso-windows@sha256:ee006e1c8682c5e3bb833c2d20786baf4b25d7c21080121641a75cb88b65cbfd
+# 2022: built on 2026-12-10 from 8f0d6211 (openbastion/iso-windows run 48657536666), dockur 6.06.
+2022 ghcr.io/openbastion/iso-windows@sha256:b0d78453034f35a25e1b264a030a954cdc2939a526e1447eec0c18a1084fe4f5
+# 2019: built on 2026-12-10 from 8f0d6211 (openbastion/iso-windows run 48657541241), dockur 6.06.
+2019 ghcr.io/openbastion/iso-windows@sha256:a4dcbd9f16d0820317102f56d0aba560438e316c6111e381bb8d03c8eba6d535

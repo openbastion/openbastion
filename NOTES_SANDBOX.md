@@ -6720,7 +6720,7 @@ Validation de l'incrément 65 :
   - `UmRdpService` est relancé pendant une minute, et son état final est noté. Il porte les lecteurs, imprimantes et ports redirigés, qu'aucun test ne redirige ; son échec n'empêche plus le clone d'être prêt.
   - Un clone n'est toujours pris pour prêt qu'une fois qu'il présente le certificat de son exécution.
 - **Vérifié** : `TestWindowsRunSetup_*`, six cas, lancent la fonction extraite du script dans PowerShell 7 contre des doublures des cmdlets de service. Rouge avec l'ancien redémarrage : les trois cas où `Restart-Service` échoue s'arrêtent, et un `TermService` qui ne tourne jamais passe. Sept mutations tuées. Sans `pwsh`, le test est sauté en local, et il échoue en CI, où les runners l'ont.
-- **Pas encore en effet** : `run-setup.ps1` est dans l'image de base. Le clone ne prend le correctif qu'après la reconstruction des images 2022 et 2019 par `openbastion/iso-windows`, depuis un commit qui le contient, puis la mise à jour de `base-image.ref`.
+- **Images reconstruites** : `run-setup.ps1` est dans l'image de base. Les images 2022 et 2019 sont reconstruites par `openbastion/iso-windows` (exécutions 48657536666 et 48657541241, à la demande du propriétaire) depuis le commit du correctif, `8f0d6211`, puis épinglées dans `base-image.ref` dans la même PR : les jobs Windows de cette PR clonent déjà l'image corrigée.
 - **Renversable** : la minute d'attente de chaque service.
 
 ## 10 décembre 2026 — ADR-0167, famille 4 : superpositions
