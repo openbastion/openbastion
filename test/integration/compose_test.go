@@ -12,6 +12,7 @@ package integration_test
 
 import (
 	"bufio"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -465,7 +466,37 @@ func TestComposeRecordingDatabaseUpgradeOnExistingVolume(t *testing.T) {
 		return string(out)
 	}
 	run(compose(false, []string{oldEnv}, "up", "-d", "--wait", "--wait-timeout", "120", "postgres"))
-	run(compose(true, []string{oldEnv, recordingEnv}, "run", "--rm", "video-recorder-db-init"))
+	// ADR-0188: no other container is given the superuser password; PostgreSQL itself makes the
+	// Video Recorder's role and database once the recording credentials reach it.
+	cfg := run(compose(true, []string{oldEnv, recordingEnv}, "config", "--format", "json"))
+	var config struct {
+		Services map[string]struct {
+			Environment map[string]*string `json:"environment"`
+		} `json:"services"`
+	}
+	if err := json.Unmarshal([]byte(cfg[strings.Index(cfg, "{"):]), &config); err != nil {
+		t.Fatalf("compose config: %v", err)
+	}
+	superuser := ""
+	for line := range strings.SplitSeq(string(full), "\n") {
+		if v, ok := strings.CutPrefix(line, "PG_SUPERUSER_PASSWORD="); ok {
+			superuser = strings.TrimSpace(v)
+		}
+	}
+	if superuser == "" {
+		t.Fatal("init.sh drew no superuser password")
+	}
+	for name, svc := range config.Services {
+		for key, v := range svc.Environment {
+			if v != nil && *v == superuser && !(name == "postgres" && key == "POSTGRES_PASSWORD") {
+				t.Errorf("service %s is given the superuser password (%s)", name, key)
+			}
+		}
+	}
+	if _, ok := config.Services["video-recorder-db-init"]; ok {
+		t.Error("the superuser bootstrap job is still declared")
+	}
+	run(compose(true, []string{oldEnv, recordingEnv}, "up", "-d", "--wait", "--wait-timeout", "120", "postgres"))
 	got := strings.TrimSpace(run(compose(true, []string{oldEnv, recordingEnv}, "exec", "-T", "postgres", "psql",
 		"--no-password", "-U", "openbastion", "-d", "postgres", "-Atc",
 		"SELECT (SELECT rolname FROM pg_roles WHERE rolname='video_recorder') || ':' || (SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname='video_recorder')")))
