@@ -6597,7 +6597,7 @@ Validation de l'incrément 65 :
   - le point 10 d'ADR-0032 promettait un outil de vérification hors ligne d'une archive (« incrément suivant ») : il n'existait pas ;
   - seul l'Audit Service en marche, avec sa base, relisait les archives ;
   - cette lecture ne comparait pas les ancres couvertes par une archive à ses événements (couverture comptée, ni MAC ni hash vérifiés).
-- **Livré** (ADR-0192, `Proposé`) :
+- **Livré** (ADR-0192, `Accepté` par Bony Kiss le 10 décembre 2026) :
   - `audit-service verify-archive --anchors … --dir … [--archive …]`, clés lues dans `AUDIT_CHAIN_KEY_HEX` et `AUDIT_CHAIN_PREVIOUS_KEYS_HEX` ;
   - sans base ni réseau, en lecture seule (`ReadAnchorFile` ne crée rien) ;
   - une archive se vérifie sans les précédentes ;

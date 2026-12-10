@@ -1,6 +1,6 @@
 # ADR-0192 — Une archive d'audit se vérifie hors ligne, avec la clé, le fichier d'ancres et rien d'autre
 
-**Statut** `Proposé` · 10 décembre 2026 · met en œuvre le point 10 d'ADR-0032 (« une archive se vérifie hors ligne avec la clé […] (un outil, incrément suivant) ») et referme la limite correspondante de `docs/security/known-limitations.md`. `Accepté` seulement avec le go du propriétaire du projet.
+**Statut** `Accepté` · 10 décembre 2026 · Accepté par Bony Kiss le 10 décembre 2026 (« Oui, ADR-0192 accepté ») · met en œuvre le point 10 d'ADR-0032 (« une archive se vérifie hors ligne avec la clé […] (un outil, incrément suivant) ») et referme la limite correspondante de `docs/security/known-limitations.md`.
 
 **Contexte** — Depuis ADR-0032, les mois anciens de la chaîne d'audit quittent la base. Ils deviennent des archives `audit-AAAA-MM.jsonl`, et un point de contrôle sous la clé de chaîne, ajouté au fichier d'ancres, se porte garant de chacune. Seul l'Audit Service en marche savait relire et vérifier ces archives, pour ses projections (ADR-0112, ADR-0160). Il le faisait à travers `readVerifiedArchives`, qui exige sa configuration complète et une base.
 
