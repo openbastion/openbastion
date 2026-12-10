@@ -126,14 +126,6 @@ type Decision struct {
 	Reason           string
 }
 
-// CheckAccess evaluates every policy attached to any of the caller's roles
-// against BOTH resource and action. A match on only one dimension grants nothing. The rule, in order:
-//
-//  1. No matching policy at all -> deny (deny-by-default, docs/security/authorization-rbac-abac.md:
-//     "un rôle sans politique associée n'ouvre l'accès à rien").
-//  2. Any matching policy with Effect == deny -> deny, even if another
-//     matching policy allows it. An explicit deny always wins.
-//  3. Otherwise, any matching policy with Effect == allow -> allow.
 // InertBreakGlassAllows returns the stored allow policies that ADR-0191 makes inert for
 // break-glass: their wildcard covers a break-glass resource without naming it, so they still grant
 // everything else they match, never that. Creation refuses them now; these were written before
@@ -153,6 +145,14 @@ func (s *AuthorizationService) InertBreakGlassAllows(ctx context.Context) ([]*do
 	return out, nil
 }
 
+// CheckAccess evaluates every policy attached to any of the caller's roles
+// against BOTH resource and action. A match on only one dimension grants nothing. The rule, in order:
+//
+//  1. No matching policy at all -> deny (deny-by-default, docs/security/authorization-rbac-abac.md:
+//     "un rôle sans politique associée n'ouvre l'accès à rien").
+//  2. Any matching policy with Effect == deny -> deny, even if another
+//     matching policy allows it. An explicit deny always wins.
+//  3. Otherwise, any matching policy with Effect == allow -> allow.
 func (s *AuthorizationService) CheckAccess(ctx context.Context, actorRoles []string, resource, action string) (Decision, error) {
 	if resource == "" || action == "" {
 		return Decision{Allowed: false, Reason: "resource and action are required"}, nil

@@ -125,7 +125,7 @@ func TestCreatePolicy_RefusesAnAllowThatWouldCoverBreakGlassWithoutNamingIt(t *t
 		{"breakglass-approve:account:acc_1", domain.EffectAllow},
 		{"breakglass-approve:*", domain.EffectAllow},
 		{"vault:account:*", domain.EffectAllow},
-		{"*", domain.EffectDeny}, // a broad deny takes nothing away from the rule
+		{"*", domain.EffectDeny},           // a broad deny takes nothing away from the rule
 		{"breakglass", domain.EffectAllow}, // exact, no wildcard: it covers only the resource "breakglass"
 	} {
 		if _, err := svc.CreatePolicy(ctx, []string{testAdminRole}, "ok-"+ok.pattern, "ops", ok.pattern, "*", ok.effect, "admin1"); err != nil {
