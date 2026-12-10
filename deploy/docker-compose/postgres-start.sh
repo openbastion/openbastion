@@ -65,4 +65,30 @@ if [ -n "${PG_PASSWORD_VIDEO_RECORDER:-}" ]; then
   echo "postgres-start: the Video Recorder's role and database are ready"
 fi
 touch "$ready"
+
+# ADR-0189: the pki job renews the server certificate at every `up`, but PostgreSQL reads it only
+# at start and on SIGHUP. Reload once the certificate or key has changed and then stayed the same
+# for a whole check (60 s), so the server never keeps one that expires, and never reloads a copy
+# caught half-written or before pki.sh has handed the key back to PostgreSQL. A reload that cannot
+# load the files keeps the previous certificate; owner and mode are part of what is compared, so a
+# key handed back later is reloaded then.
+fingerprint() {
+  { stat -c '%u %g %a' /pki/cert.pem /pki/key.pem; cat /pki/cert.pem /pki/key.pem; } 2>/dev/null | cksum
+}
+watch_certificate() {
+  loaded=$(fingerprint)
+  previous=$loaded
+  while kill -0 "$pid" 2>/dev/null; do
+    sleep 60
+    now=$(fingerprint)
+    if [ "$now" = "$previous" ] && [ "$now" != "$loaded" ]; then
+      if kill -HUP "$pid" 2>/dev/null; then
+        echo "postgres-start: the server certificate changed: configuration reloaded"
+      fi
+      loaded=$now
+    fi
+    previous=$now
+  done
+}
+watch_certificate &
 wait "$pid"

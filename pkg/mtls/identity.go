@@ -35,8 +35,11 @@ const (
 	CommandRecorder = "command-recorder"
 	VideoRecorder   = "video-recorder"
 	SeaweedFS       = "seaweedfs"
-	RDPVNCProxy     = "rdp-vnc-proxy"
-	DatabaseProxy   = "database-proxy"
+	// PostgreSQL is the platform's database server: its certificate lets each service verify, by
+	// name, the server it gives its password to (ADR-0189). It calls no service.
+	PostgreSQL    = "postgres"
+	RDPVNCProxy   = "rdp-vnc-proxy"
+	DatabaseProxy = "database-proxy"
 
 	// AdminCLI is the operator's tooling. It is allowed on the few routes that
 	// have no public surface (creating a local user, verifying the audit chain)

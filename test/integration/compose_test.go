@@ -131,7 +131,7 @@ func TestCompose_TheMVPJourneyOnARealDockerComposeStack(t *testing.T) {
 		out := run("", "run", "--rm", "--no-deps", "-T", "--entrypoint", "sh", "-v", "obcompose-test_pki:/look:ro", "pki",
 			"-c", "cd /look && find . -type f | sort")
 		want := ""
-		for _, svc := range []string{"admin-cli", "api-gateway", "audit-service", "authentication", "authorization", "command-recorder", "database-proxy", "password-vault", "rdp-vnc-proxy", "seaweedfs", "session-broker", "ssh-proxy", "video-recorder", "workflow-service"} {
+		for _, svc := range []string{"admin-cli", "api-gateway", "audit-service", "authentication", "authorization", "command-recorder", "database-proxy", "password-vault", "postgres", "rdp-vnc-proxy", "seaweedfs", "session-broker", "ssh-proxy", "video-recorder", "workflow-service"} {
 			want += "./" + svc + "/ca.pem\n./" + svc + "/cert.pem\n./" + svc + "/key.pem\n"
 			if svc == "session-broker" {
 				// ADR-0116: the HMAC key of the session metadata, the Broker's alone, drawn once.
@@ -157,6 +157,63 @@ func TestCompose_TheMVPJourneyOnARealDockerComposeStack(t *testing.T) {
 			if err := psql("session_broker", secrets["PG_PASSWORD_SESSION_BROKER"], db); err == nil {
 				t.Fatalf("the Broker's role opens the %s database", db)
 			}
+		}
+	})
+
+	// ADR-0189: every service reaches PostgreSQL over TLS, the server verified by name; the network
+	// takes nothing else.
+	t.Run("every service speaks to PostgreSQL over TLS, and a connection without it is refused", func(t *testing.T) {
+		out := strings.TrimSpace(run("", "exec", "-T", "postgres", "psql", "-U", "openbastion", "-d", "postgres", "-Atc",
+			"SELECT count(*) FILTER (WHERE s.ssl AND s.version = 'TLSv1.3') || ':' || count(*) FILTER (WHERE NOT s.ssl) "+
+				"FROM pg_stat_activity a JOIN pg_stat_ssl s USING (pid) WHERE a.client_addr IS NOT NULL AND a.usename <> 'openbastion'"))
+		var tls, clear int
+		if _, err := fmt.Sscanf(out, "%d:%d", &tls, &clear); err != nil {
+			t.Fatalf("pg_stat_ssl: %q: %v", out, err)
+		}
+		if clear != 0 || tls == 0 {
+			t.Fatalf("service connections: %d over TLS 1.3, %d in clear — want all over TLS 1.3", tls, clear)
+		}
+		// From another container on the network: without TLS, refused before any password; with TLS
+		// but an authority PostgreSQL's certificate does not chain to, refused by the client.
+		probe := `
+psql "host=postgres dbname=session_broker user=session_broker sslmode=disable" -c "SELECT 1" 2>&1; echo "clear $?"
+PGPASSWORD="$PW" psql "host=postgres dbname=session_broker user=session_broker sslmode=verify-full sslrootcert=/pki/ca.pem" -Atc "SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()" 2>&1; echo "verified $?"
+`
+		got := run("", "run", "--rm", "--no-deps", "-T", "-e", "PW="+secrets["PG_PASSWORD_SESSION_BROKER"],
+			"--entrypoint", "sh", "postgres", "-c", probe)
+		if !strings.Contains(got, "no encryption") || !strings.Contains(got, "clear 2") {
+			t.Errorf("a connection without TLS was not refused by pg_hba:\n%s", got)
+		}
+		if !strings.Contains(got, "t\nverified 0") {
+			t.Errorf("a verified TLS connection failed:\n%s", got)
+		}
+
+		// The pki job renews the certificates at every `up`, but PostgreSQL reads its own only at
+		// start and on SIGHUP: postgres-start.sh sends it once the files have changed and stayed the same
+		// for a check (60 s). Without that, the server would keep the old certificate until it expired, and
+		// every service, verifying it, would lose its database.
+		served := func() (string, string) {
+			out := run("", "run", "--rm", "--no-deps", "-T", "--entrypoint", "sh", "postgres", "-c",
+				`openssl x509 -noout -serial -in /pki/cert.pem; openssl s_client -starttls postgres -connect postgres:5432 </dev/null 2>/dev/null | openssl x509 -noout -serial`)
+			lines := strings.Split(strings.TrimSpace(out), "\n")
+			if len(lines) < 2 || !strings.HasPrefix(lines[len(lines)-2], "serial=") {
+				t.Fatalf("reading the certificate on disk and the one PostgreSQL serves:\n%s", out)
+			}
+			return lines[len(lines)-2], lines[len(lines)-1]
+		}
+		onDisk, before := served()
+		if onDisk != before {
+			t.Fatalf("PostgreSQL serves %s, the certificate on disk is %s", before, onDisk)
+		}
+		run("", "run", "--rm", "--no-deps", "-T", "pki")
+		waitUntil(t, 200*time.Second, "PostgreSQL to serve its renewed certificate", func() bool {
+			onDisk, now := served()
+			return onDisk != before && now == onDisk
+		})
+		got = run("", "run", "--rm", "--no-deps", "-T", "-e", "PW="+secrets["PG_PASSWORD_SESSION_BROKER"],
+			"--entrypoint", "sh", "postgres", "-c", probe)
+		if !strings.Contains(got, "t\nverified 0") {
+			t.Errorf("a verified TLS connection failed after the renewal:\n%s", got)
 		}
 	})
 

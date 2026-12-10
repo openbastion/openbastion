@@ -5,7 +5,7 @@
 # `docker compose up`: the authority is kept, the services' certificates are renewed.
 set -eu
 openbastion-pki all --dir /ca --ttl "${OB_CERT_TTL:-720h}"
-for svc in api-gateway authentication authorization session-broker workflow-service ssh-proxy rdp-vnc-proxy database-proxy password-vault audit-service command-recorder video-recorder seaweedfs admin-cli; do
+for svc in api-gateway authentication authorization session-broker workflow-service ssh-proxy rdp-vnc-proxy database-proxy password-vault audit-service command-recorder video-recorder seaweedfs postgres admin-cli; do
   mkdir -p "/pki/$svc"
   cp "/ca/$svc/cert.pem" "/ca/$svc/key.pem" "/ca/ca.pem" "/pki/$svc/"
 done
@@ -17,6 +17,8 @@ if [ ! -s /pki/session-broker/session-metadata.key ]; then
 fi
 chown -R 65532:65532 /pki
 chown -R 1000:1000 /pki/seaweedfs
+# PostgreSQL's key belongs to its server process (uid 999 in the image), mode 0600, or it refuses it.
+chown -R 999:999 /pki/postgres
 chmod 700 /pki/*
 chmod 600 /pki/*/key.pem /pki/session-broker/session-metadata.key
 chmod 700 /pki/seaweedfs
