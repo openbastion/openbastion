@@ -15,9 +15,10 @@ import {
   NavigationMenuItem, NavigationMenuLink, NavigationMenuList, NavigationMenuTrigger, NavigationMenuViewport, Pagination, PaginationContent,
   PaginationEllipsis, PaginationItem, PaginationLink, Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupLabel, SidebarHeader,
   SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarMenuLink, Tabs, TabsContent, TabsList, TabsTrigger,
+  Calendar, Carousel, Chart, Resizable, Table, TableBody, TableCaption, TableCell, TableFooter, TableHead, TableHeader, TableRow, Toast, ToastProvider, Toaster,
 } from "@openbastion/ui";
 
-// ADR-0166, ADR-0167: the form, feedback, surface, overlay and navigation primitives of @openbastion/ui are written in Tailwind utilities on the token
+// ADR-0166, ADR-0167: the form, feedback, surface, overlay, navigation and content primitives of @openbastion/ui are written in Tailwind utilities on the token
 // theme. Two guarantees the rendering bench cannot give on its own: every class they render is a
 // utility Tailwind produces (a typo would silently draw nothing), and `cn` arbitrates a caller's
 // utilities against the primitive's the way the cascade used to.
@@ -77,6 +78,13 @@ function renderedClasses(): string[] {
       ))}
       <Pagination><PaginationContent><PaginationItem><PaginationLink isActive>1</PaginationLink></PaginationItem><PaginationItem><PaginationEllipsis /></PaginationItem></PaginationContent></Pagination>
       <Command><CommandInput aria-label="q" /><CommandList><CommandGroup><CommandItem value="a">a</CommandItem></CommandGroup><CommandSeparator /><CommandEmpty /></CommandList></Command>
+      <Calendar aria-label="d" />
+      <Carousel label="c" items={["a", "b"]} />
+      {(["bar", "line"] as const).map((t) => <Chart key={t} type={t} title={t} description="d" data={[{ label: "a", value: 1 }, { label: "b", value: 2 }]} />)}
+      {(["horizontal", "vertical", "both"] as const).map((a) => <Resizable key={a} axis={a} label={a}>r</Resizable>)}
+      <ToastProvider><Toaster /></ToastProvider>
+      {(["default", "success", "warning", "danger"] as const).map((v) => <Toast key={v} variant={v} title={v} description="d" onDismiss={() => {}} duration={0} />)}
+      <Table><TableCaption>c</TableCaption><TableHeader><TableRow><TableHead>h</TableHead></TableRow></TableHeader><TableBody><TableRow><TableCell>c</TableCell></TableRow></TableBody><TableFooter><TableRow><TableCell>f</TableCell></TableRow></TableFooter></Table>
     </>,
   );
   const names = new Set<string>();
@@ -91,7 +99,7 @@ function renderedClasses(): string[] {
   return [...names];
 }
 
-describe("form, feedback, surface, overlay and navigation primitives in Tailwind utilities (ADR-0166, ADR-0167)", () => {
+describe("form, feedback, surface, overlay, navigation and content primitives in Tailwind utilities (ADR-0166, ADR-0167)", () => {
   it("render no .ob-* class, and each control carries its data-slot", () => {
     const names = renderedClasses();
     expect(names.filter((c) => c.startsWith("ob-"))).toEqual([]);
@@ -106,7 +114,10 @@ describe("form, feedback, surface, overlay and navigation primitives in Tailwind
       "context-menu-trigger", "sidebar", "sidebar-header", "sidebar-content", "sidebar-footer", "sidebar-group", "sidebar-group-label",
       "sidebar-menu", "sidebar-menu-item", "sidebar-menu-button", "sidebar-menu-link", "pagination", "pagination-content", "pagination-item",
       "pagination-link", "pagination-ellipsis", "command", "command-input", "command-list", "command-group", "command-item",
-      "command-separator", "command-empty"]) {
+      "command-separator", "command-empty", "calendar", "carousel", "carousel-viewport", "carousel-slide", "carousel-controls",
+      "carousel-control", "chart", "chart-bar", "chart-line", "chart-label", "resizable", "toaster", "toast", "toast-copy", "toast-title",
+      "toast-description", "toast-close", "table-container", "table", "table-caption", "table-header", "table-body", "table-footer",
+      "table-row", "table-head", "table-cell"]) {
       expect(renderedSlots.has(slot), slot).toBe(true);
     }
   });
@@ -206,6 +217,27 @@ describe("form, feedback, surface, overlay and navigation primitives in Tailwind
     const classes = getByRole("tab").className.split(" ");
     expect(classes).toEqual(expect.arrayContaining(["[border-width:0_0_2px]", "[border-style:none_none_solid]", "[border-color:currentcolor_currentcolor_transparent]", "data-[state=active]:border-b-accent"]));
     expect(classes.filter((c) => /^\[border(-bottom)?:/.test(c) || c === "border-0")).toEqual([]);
+  });
+
+  it("let a caller's border colour replace the toast's on every side, its accent edge included, as the cascade did", () => {
+    const { getAllByRole } = render(<><Toast title="t" variant="success" className="border-edge-control" /><Toast title="u" /></>);
+    const [custom, plain] = getAllByRole("status").map((el) => el.className.split(" "));
+    expect(custom).toEqual(expect.arrayContaining(["border", "border-l-[3px]", "border-edge-control", "data-[variant=success]:border-l-success"]));
+    expect(custom).not.toContain("border-edge");
+    expect(custom).not.toContain("border-l-accent"); // `.ob-toast { border-left: … }` lost to the caller's border colour
+    expect(plain).toEqual(expect.arrayContaining(["border", "border-edge", "border-l-[3px]", "border-l-accent"]));
+  });
+
+  it("keep the resizable's steps over a caller's width, as their (0,3,0) rules won, each step written whole", () => {
+    const { getByRole } = render(<Resizable label="r" axis="horizontal" className="w-[30rem]">r</Resizable>);
+    const classes = getByRole("region").className.split(" ");
+    expect(classes).toContain("w-[30rem]");
+    for (let step = 0; step <= 12; step++) {
+      const width = step === 0 ? "w-[20rem]" : `w-[calc(20rem+${step}rem)]`;
+      const height = step === 0 ? "h-[12rem]" : `h-[calc(12rem+${step}rem)]`;
+      expect(classes).toContain(`[&:is([data-axis=horizontal],[data-axis=both])]:data-[size=${step}]:${width}`);
+      expect(classes).toContain(`[&:is([data-axis=vertical],[data-axis=both])]:data-[size=${step}]:${height}`);
+    }
   });
 
   it("keep the line height when a caller sets only the size: the tokens' text-* has none", () => {

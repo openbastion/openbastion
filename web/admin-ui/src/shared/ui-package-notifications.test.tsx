@@ -39,7 +39,7 @@ describe("@openbastion/ui notification primitives", () => {
     }
     render(<Sonner position="top-center"><Burst /></Sonner>);
     fireEvent.click(screen.getByRole("button", { name: "Envoyer" }));
-    expect(screen.getByLabelText("Notifications").querySelectorAll(".ob-toast")).toHaveLength(5);
+    expect(screen.getByLabelText("Notifications").querySelectorAll('[data-slot="toast"]')).toHaveLength(5);
     expect(screen.getByText("Notification 7")).not.toBeNull();
     expect(screen.queryByText("Notification 1")).toBeNull();
   });
