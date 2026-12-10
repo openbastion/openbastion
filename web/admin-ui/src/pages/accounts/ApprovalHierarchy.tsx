@@ -4,7 +4,10 @@ import { useSignedIn } from "../../shared/session";
 import { useCapabilities } from "../../shared/capabilities";
 import { useAppTranslation } from "../../shared/i18n";
 import { ReferencePager } from "../../shared/ui/ReferencePager";
-import { Alert, AppConfirmDialog, Button, Form, Input, Label, formActionsClass, visuallyHiddenClass } from "@openbastion/ui";
+import { Alert, AppConfirmDialog, Button, Form, Input, Label, emptyStateClass, formActionsClass, formFieldsClass, panelClass, sectionHeadingClass, surfaceClass, visuallyHiddenClass } from "@openbastion/ui";
+
+// On a Form, the form's own gap came after the fields' rule and won (ADR-0167, family 8): it stays after it.
+const fieldsFormClass = `${formFieldsClass} gap-4`;
 
 type ManagerView = { userId: string; manager: { userId: string; updatedAt: string } | null; revision: number };
 type ReportsPage = { items: { userId: string; updatedAt: string }[]; page: number; pageSize: number; totalItems: number; revision: number };
@@ -115,8 +118,8 @@ export function ApprovalHierarchy() {
   }
 
   return (
-    <section className="ob-surface ob-panel" aria-labelledby="approval-hierarchy-title">
-      <div className="ob-section-heading">
+    <section className={`${surfaceClass} ${panelClass}`} aria-labelledby="approval-hierarchy-title">
+      <div data-slot="section-heading" className={sectionHeadingClass}>
         <div>
           <h3 id="approval-hierarchy-title">{t("accounts.hierarchy.title")}</h3>
           <p>{t("accounts.hierarchy.description")}</p>
@@ -126,9 +129,9 @@ export function ApprovalHierarchy() {
       {error ? <Alert tone="danger" role="alert">{errorText(error)}</Alert> : null}
       {success ? <Alert tone="success" role="status">{success}</Alert> : null}
 
-      <section className="ob-surface ob-panel" aria-labelledby="hierarchy-manager-title">
+      <section className={`${surfaceClass} ${panelClass}`} aria-labelledby="hierarchy-manager-title">
         <h4 id="hierarchy-manager-title">{t("accounts.hierarchy.managerLookup")}</h4>
-        <Form className="ob-form-fields" onSubmit={readManager}>
+        <Form className={fieldsFormClass} onSubmit={readManager}>
           <Label>
             {t("accounts.hierarchy.userId")}
             <Input value={userId} onChange={(event) => { setUserId(event.target.value); setManagerView(undefined); }} maxLength={128} required autoComplete="off" />
@@ -137,13 +140,13 @@ export function ApprovalHierarchy() {
             <Button type="submit" disabled={loading || !mayRead}>{loading ? t("common.actions.working") : t("accounts.hierarchy.lookup")}</Button>
           </div>
         </Form>
-        {!mayRead ? <p className="ob-empty-state">{t("accounts.hierarchy.readPermissionRequired")}</p> : null}
+        {!mayRead ? <p data-slot="empty-state" className={emptyStateClass}>{t("accounts.hierarchy.readPermissionRequired")}</p> : null}
         {managerView ? (
           <>
             <p>{t("accounts.hierarchy.currentManager", { manager: managerView.manager?.userId ?? t("accounts.hierarchy.noManager") })}</p>
             <p className="ob-filter-help">{t("accounts.hierarchy.revision", { revision: managerView.revision })}</p>
             {mayManage ? (
-              <Form className="ob-form-fields" onSubmit={(event) => { event.preventDefault(); proposeChange("set"); }}>
+              <Form className={fieldsFormClass} onSubmit={(event) => { event.preventDefault(); proposeChange("set"); }}>
                 <Label>
                   {t("accounts.hierarchy.newManagerId")}
                   <Input value={managerUserId} onChange={(event) => setManagerUserId(event.target.value)} maxLength={128} required autoComplete="off" />
@@ -153,14 +156,14 @@ export function ApprovalHierarchy() {
                   {managerView.manager ? <Button type="button" variant="danger" onClick={() => proposeChange("remove")}>{t("accounts.hierarchy.remove")}</Button> : null}
                 </div>
               </Form>
-            ) : <p className="ob-empty-state">{t("accounts.hierarchy.managePermissionRequired")}</p>}
+            ) : <p data-slot="empty-state" className={emptyStateClass}>{t("accounts.hierarchy.managePermissionRequired")}</p>}
           </>
         ) : null}
       </section>
 
-      <section className="ob-surface ob-panel" aria-labelledby="hierarchy-reports-title">
+      <section className={`${surfaceClass} ${panelClass}`} aria-labelledby="hierarchy-reports-title">
         <h4 id="hierarchy-reports-title">{t("accounts.hierarchy.reportsTitle")}</h4>
-        <Form className="ob-form-fields" onSubmit={(event) => void readReports(event, 1)}>
+        <Form className={fieldsFormClass} onSubmit={(event) => void readReports(event, 1)}>
           <Label>
             {t("accounts.hierarchy.managerId")}
             <Input value={reportsManagerId} onChange={(event) => { setReportsManagerId(event.target.value); setReports(undefined); }} maxLength={128} required autoComplete="off" />
@@ -169,9 +172,9 @@ export function ApprovalHierarchy() {
             <Button type="submit" disabled={reportsLoading || !mayReadReports}>{reportsLoading ? t("common.actions.working") : t("accounts.hierarchy.showReports")}</Button>
           </div>
         </Form>
-        {!mayReadReports ? <p className="ob-empty-state">{t("accounts.hierarchy.reportsPermissionRequired")}</p> : null}
-        {reportsLoading ? <p className="ob-empty-state" role="status">{t("common.loading")}</p> : null}
-        {!reportsLoading && reports && reports.items.length === 0 ? <p className="ob-empty-state">{t("accounts.hierarchy.noReports")}</p> : null}
+        {!mayReadReports ? <p data-slot="empty-state" className={emptyStateClass}>{t("accounts.hierarchy.reportsPermissionRequired")}</p> : null}
+        {reportsLoading ? <p data-slot="empty-state" className={emptyStateClass} role="status">{t("common.loading")}</p> : null}
+        {!reportsLoading && reports && reports.items.length === 0 ? <p data-slot="empty-state" className={emptyStateClass}>{t("accounts.hierarchy.noReports")}</p> : null}
         {!reportsLoading && reports && reports.items.length > 0 ? (
           <div className="ob-table-wrap">
             <table className="ob-data-table">

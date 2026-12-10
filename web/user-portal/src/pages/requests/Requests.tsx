@@ -1,5 +1,5 @@
 import { FormEvent, useCallback, useEffect, useId, useRef, useState } from "react";
-import { Alert, Badge, Button, Input, Select, Textarea } from "@openbastion/ui";
+import { Alert, Badge, Button, Input, Select, Textarea, surfaceClass } from "@openbastion/ui";
 import { ApiError, type Api } from "../../shared/api";
 import { text } from "../../shared/text";
 import { localeCode } from "../../shared/i18n/language";
@@ -70,7 +70,7 @@ export function Requests({ api, requester, catalogue, onSignOut, onSessions }: {
 
   return (
     <div className="portal-requests">
-      <section className="ob-surface portal-resources" aria-labelledby="portal-request-title">
+      <section className={`${surfaceClass} portal-resources`} aria-labelledby="portal-request-title">
         <h1 id="portal-request-title">{text.requests.title}</h1>
         <p className="ob-muted">{text.requests.intro}</p>
         {catalogue.status === "loading" ? <p role="status">{text.resources.loading}</p> : null}
@@ -81,7 +81,7 @@ export function Requests({ api, requester, catalogue, onSignOut, onSessions }: {
         {catalogue.status !== "loading" && catalogue.status !== "ready" ? <CatalogueProblem status={catalogue.status} onSignOut={onSignOut} /> : null}
       </section>
 
-      <section className="ob-surface portal-resources" aria-labelledby="portal-requests-list-title" aria-busy={list.phase === "loading"}>
+      <section className={`${surfaceClass} portal-resources`} aria-labelledby="portal-requests-list-title" aria-busy={list.phase === "loading"}>
         <div className="portal-section-head">
           <h2 id="portal-requests-list-title">{text.requests.listTitle}</h2>
           <Button type="button" variant="secondary" disabled={list.phase === "loading"} onClick={() => load(filter)}>{text.resources.reload}</Button>

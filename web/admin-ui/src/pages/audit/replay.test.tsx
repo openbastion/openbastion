@@ -6,6 +6,7 @@ import { SignedInContext } from "../../shared/session";
 import { fakeApi } from "../../test-helpers";
 import { ReplayDeps, VideoReplay } from "./VideoReplay";
 import { Recording } from "./Recording";
+import { surfaceClass } from "@openbastion/ui";
 
 const signedIn = (api: Api, node: ReactNode) => render(<SignedInContext.Provider value={{ api, who: null, signOut: () => {} }}>{node}</SignedInContext.Provider>);
 
@@ -70,7 +71,7 @@ describe("recorded terminal commands", () => {
     fireEvent.change(screen.getByLabelText("Session"), { target: { value: "sess_r" } });
     fireEvent.submit(screen.getByRole("form", { name: "Relire un enregistrement" }));
     expect(await screen.findByText("whoami")).toBeTruthy();
-    expect((await screen.findByRole("region", { name: /Commandes de la session/ })).className).toContain("ob-surface");
+    expect((await screen.findByRole("region", { name: /Commandes de la session/ })).className.split(" ")).toEqual(expect.arrayContaining(surfaceClass.split(" ")));
   });
 });
 
@@ -140,7 +141,7 @@ describe("the replay of a screen recording", () => {
     await open(api, d);
     await waitFor(() => expect(d.drawn).toEqual([11]));
     // Two frames loaded is within the read-ahead: the next segment comes, then the 404 that ends it.
-    expect((await screen.findByRole("region", { name: "Relecture vidéo de la session" })).className).toContain("ob-surface");
+    expect((await screen.findByRole("region", { name: "Relecture vidéo de la session" })).className.split(" ")).toEqual(expect.arrayContaining(surfaceClass.split(" ")));
     expect(await screen.findByText(/Fin de l'enregistrement, scellé/)).toBeTruthy();
     expect(screen.getByRole("status").textContent).toContain("1 sur 3 chargées");
     fireEvent.click(screen.getByText("Image suivante"));

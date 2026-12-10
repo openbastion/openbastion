@@ -3,7 +3,7 @@ import { RecordingSearchResult } from "../../shared/api";
 import { useSignedIn } from "../../shared/session";
 import { useAppTranslation } from "../../shared/i18n";
 import { Notice } from "../../shared/Notice";
-import { Badge, Button, Form, Input, Label, hintClass } from "@openbastion/ui";
+import { Badge, Button, Form, Input, Label, emptyStateClass, hintClass, surfaceClass } from "@openbastion/ui";
 import { Search } from "@openbastion/icons";
 
 function datePart(date: Date): string {
@@ -79,7 +79,7 @@ export function SessionRecordings({ onOpenRecording }: { onOpenRecording: (sessi
   const current = result?.sessions.find((session) => session.sessionId === selected);
 
   return (
-    <section className="ob-surface reference-panel session-recordings" aria-labelledby="session-recordings-title">
+    <section className={`${surfaceClass} reference-panel session-recordings`} aria-labelledby="session-recordings-title">
       <div className="reference-panel-heading">
         <div>
           <h3 id="session-recordings-title">{t("sessions.recordings.libraryTitle")}</h3>
@@ -113,9 +113,9 @@ export function SessionRecordings({ onOpenRecording }: { onOpenRecording: (sessi
       <Notice error={error} />
       <div className="session-recordings-layout">
         <div className="session-recordings-list" aria-label={t("sessions.recordings.libraryTitle")}>
-          {loading ? <p className="ob-empty-state" role="status">{t("sessions.recordings.loading")}</p> : null}
-          {!loading && !searched ? <p className="ob-empty-state">{t("sessions.recordings.scope")}</p> : null}
-          {!loading && searched && result && result.sessions.length === 0 ? <p className="ob-empty-state">{t("sessions.recordings.empty")}</p> : null}
+          {loading ? <p data-slot="empty-state" className={emptyStateClass} role="status">{t("sessions.recordings.loading")}</p> : null}
+          {!loading && !searched ? <p data-slot="empty-state" className={emptyStateClass}>{t("sessions.recordings.scope")}</p> : null}
+          {!loading && searched && result && result.sessions.length === 0 ? <p data-slot="empty-state" className={emptyStateClass}>{t("sessions.recordings.empty")}</p> : null}
           {!loading && result && result.sessions.length > 0 ? (
             <ul className="session-recordings-rows">
               {result.sessions.map((session) => (
@@ -163,7 +163,7 @@ export function SessionRecordings({ onOpenRecording }: { onOpenRecording: (sessi
               </footer>
             </>
           ) : (
-            <p className="ob-empty-state">{t("sessions.recordings.previewEmpty")}</p>
+            <p data-slot="empty-state" className={emptyStateClass}>{t("sessions.recordings.previewEmpty")}</p>
           )}
         </aside>
       </div>

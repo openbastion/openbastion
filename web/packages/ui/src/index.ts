@@ -1,5 +1,6 @@
 export { cn } from "./lib/cn";
 export { formActionsClass, hintClass, pageActionsClass, pageClass, pageHeaderClass, pageHeadingClass, pageHintsClass, pageSubtitleClass, visuallyHiddenClass } from "./lib/page-classes";
+export { emptyStateClass, formCardClass, formFieldsClass, noteClass, pagerClass, panelClass, sectionHeadingClass, statCardClass, statDetailClass, statGridClass, statLabelClass, statTotalClass, statValueClass, surfaceClass } from "./lib/screen-classes";
 export { Alert, noticeClass, type AlertProps, type AlertTone } from "./components/Alert";
 export { Badge, type BadgeProps, type BadgeTone } from "./components/Badge";
 export { Button, type ButtonProps, type ButtonVariant } from "./components/Button";

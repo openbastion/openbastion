@@ -1,7 +1,7 @@
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, VideoRecordingEvent, VideoRecordingEventPage, VideoRecordingSegment } from "../../shared/api";
 import { useSignedIn } from "../../shared/session";
-import { FormField, Input } from "@openbastion/ui";
+import { FormField, Input, emptyStateClass, panelClass, surfaceClass } from "@openbastion/ui";
 import { FormCard } from "../../shared/ui/FormCard";
 import { Frame, framesOf, paintFrame, ReplayPainter, UnreadableSegment } from "./replayFrames";
 import { ReplayControls } from "./ReplayControls";
@@ -242,9 +242,9 @@ export function VideoReplay({ deps = browserDeps }: { deps?: ReplayDeps }) {
           <Input value={sessionId} onChange={(e) => setSessionId(e.target.value)} />
         </FormField>
       </FormCard>
-      {loading && !frame ? <p className="ob-empty-state" role="status">{t("replay.loading")}</p> : null}
+      {loading && !frame ? <p data-slot="empty-state" className={emptyStateClass} role="status">{t("replay.loading")}</p> : null}
       {frame ? (
-        <section className="ob-surface ob-panel video-replay-card" aria-label={t("replay.cardAria")}>
+        <section className={`${surfaceClass} ${panelClass} video-replay-card`} aria-label={t("replay.cardAria")}>
           <canvas ref={canvas} className="screen-canvas" role="img" aria-label={t("replay.canvasAria")} />
           {transfers.length > 0 ? (
             <section className="screen-clipboard" aria-label={t("replay.clipboardAria")}>

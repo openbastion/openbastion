@@ -3,7 +3,7 @@ import { ApiError, SessionAlert, SessionAlertPage, SessionAlertSummary } from ".
 import { useSignedIn } from "../../shared/session";
 import { useAppTranslation } from "../../shared/i18n";
 import { Notice } from "../../shared/Notice";
-import { AppConfirmDialog, Badge, Button, Form, Label, Select, hintClass, visuallyHiddenClass } from "@openbastion/ui";
+import { AppConfirmDialog, Badge, Button, Form, Label, Select, emptyStateClass, hintClass, surfaceClass, visuallyHiddenClass } from "@openbastion/ui";
 
 const PAGE_SIZE = 50;
 
@@ -135,7 +135,7 @@ export function SessionAlerts({ onSummaryChange }: { onSummaryChange?: (summary:
   }
 
   return (
-    <section className="ob-surface reference-panel session-alerts" aria-labelledby="session-alerts-title">
+    <section className={`${surfaceClass} reference-panel session-alerts`} aria-labelledby="session-alerts-title">
       <div className="reference-panel-heading">
         <div>
           <h3 id="session-alerts-title">{t("sessions.alerts.recentTitle")}</h3>
@@ -170,8 +170,8 @@ export function SessionAlerts({ onSummaryChange }: { onSummaryChange?: (summary:
         <Button type="submit" variant="primary" disabled={loading}>{t("sessions.alerts.applyFilters")}</Button>
       </Form>
 
-      {loading ? <p className="ob-empty-state" role="status">{t("sessions.alerts.loading")}</p> : null}
-      {!loading && page && page.alerts.length === 0 ? <p className="ob-empty-state">{t("sessions.alerts.empty")}</p> : null}
+      {loading ? <p data-slot="empty-state" className={emptyStateClass} role="status">{t("sessions.alerts.loading")}</p> : null}
+      {!loading && page && page.alerts.length === 0 ? <p data-slot="empty-state" className={emptyStateClass}>{t("sessions.alerts.empty")}</p> : null}
       {!loading && page && page.alerts.length > 0 ? (
         <div className="reference-table-wrap">
           <table className="reference-table session-alerts-table">
