@@ -18,7 +18,7 @@ Les ADR sont regroupés par domaine. Dans chaque domaine, ils sont rangés dans 
 | 4 | [Identité et authentification](#4-identité-et-authentification) | 18 |
 | 5 | [Coffre, secrets et confiance dans les cibles](#5-coffre-secrets-et-confiance-dans-les-cibles) | 13 |
 | 6 | [Sessions : cycle de vie et contrôle](#6-sessions--cycle-de-vie-et-contrôle) | 10 |
-| 7 | [Break-glass](#7-break-glass) | 5 |
+| 7 | [Break-glass](#7-break-glass) | 6 |
 | 8 | [Proxy SSH](#8-proxy-ssh) | 7 |
 | 9 | [Proxy écran RDP et VNC](#9-proxy-écran-rdp-et-vnc) | 37 |
 | 10 | [Proxy base de données](#10-proxy-base-de-données) | 2 |
@@ -143,6 +143,7 @@ La dérogation d'urgence à « enregistrer ou refuser », bornée et validée.
 | 3 | [ADR-0012](0012-break-glass-l-approbateur-decouvre-les-demandes-en-attente.md) | Break-glass : l'approbateur découvre les demandes en attente (liste filtrée par son droit) et en est prévenu (webhook, au mieux) | Accepté |
 | 4 | [ADR-0013](0013-break-glass-un-plafond-de-demandes-en-attente-par-demandeur.md) | Break-glass : un plafond de demandes en attente par demandeur (atomique) et un message de notification signé (HMAC) | Accepté |
 | 5 | [ADR-0191](0191-un-allow-n-accorde-le-break-glass-que-s-il-le-nomme.md) | Un `allow` n'accorde le break-glass que s'il le nomme | Accepté |
+| 6 | [ADR-0193](0193-un-break-glass-accorde-doit-une-revue-faite-par-une-troisieme-personne.md) | Un break-glass accordé doit une revue, faite par une troisième personne | Accepté |
 
 ### 8. Proxy SSH
 
@@ -555,3 +556,4 @@ Dans l'ordre des numéros, c'est-à-dire l'ordre où les décisions ont été pr
 | [ADR-0190](0190-un-service-se-sonde-par-son-propre-binaire-sous-son-identite-sans-port-de-sante-en-clair.md) | Un service se sonde par son propre binaire, sous son identité ; aucun port de santé sans mTLS | Accepté | Communication entre services |
 | [ADR-0191](0191-un-allow-n-accorde-le-break-glass-que-s-il-le-nomme.md) | Un `allow` n'accorde le break-glass que s'il le nomme | Accepté | Break-glass |
 | [ADR-0192](0192-une-archive-d-audit-se-verifie-hors-ligne-avec-la-cle-le-fichier-d-ancres-et-rien-d-autre.md) | Une archive d'audit se vérifie hors ligne, avec la clé, le fichier d'ancres et rien d'autre | Accepté | Chaîne d'audit |
+| [ADR-0193](0193-un-break-glass-accorde-doit-une-revue-faite-par-une-troisieme-personne.md) | Un break-glass accordé doit une revue, faite par une troisième personne | Accepté | Break-glass |

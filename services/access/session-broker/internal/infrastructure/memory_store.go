@@ -93,6 +93,7 @@ func (s *InMemoryStore) Save(ctx context.Context, sess *domain.Session) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	cp := *sess
+	s.keepReview(&cp)
 	s.attest(&cp)
 	s.sessions[sess.ID] = &cp
 	return nil
@@ -119,9 +120,78 @@ func (s *InMemoryStore) SaveIfStatus(ctx context.Context, sess *domain.Session, 
 		return false, nil
 	}
 	cp := *sess
+	s.keepReview(&cp)
 	s.attest(&cp)
 	s.sessions[sess.ID] = &cp
 	return true, nil
+}
+
+// keepReview carries the stored review onto a write (ADR-0193): the debt is never dropped, and a
+// review is written by SaveReviewIfDue only. The caller holds the lock.
+func (s *InMemoryStore) keepReview(cp *domain.Session) {
+	prev, ok := s.sessions[cp.ID]
+	if !ok {
+		return
+	}
+	cp.ReviewOwed = prev.ReviewOwed || cp.ReviewOwed
+	cp.ReviewedBy, cp.ReviewedAt, cp.ReviewOutcome = prev.ReviewedBy, prev.ReviewedAt, prev.ReviewOutcome
+}
+
+// SaveReviewIfDue is domain.SessionRepository.SaveReviewIfDue, under the store's lock.
+func (s *InMemoryStore) SaveReviewIfDue(ctx context.Context, sess *domain.Session) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	current, ok := s.sessions[sess.ID]
+	if !ok || !current.ReviewDue() || sess.ReviewedAt == nil {
+		return false, nil
+	}
+	cp := *current
+	at := *sess.ReviewedAt
+	cp.ReviewedBy, cp.ReviewedAt, cp.ReviewOutcome = sess.ReviewedBy, &at, sess.ReviewOutcome
+	s.attest(&cp)
+	s.sessions[sess.ID] = &cp
+	sess.MetadataRevision, sess.Integrity = cp.MetadataRevision, cp.Integrity
+	return true, nil
+}
+
+// ListReviewsDue is domain.SessionRepository.ListReviewsDue over the map.
+func (s *InMemoryStore) ListReviewsDue(ctx context.Context, now time.Time, limit int) ([]*domain.Session, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	type due struct {
+		sess  *domain.Session
+		ended time.Time
+	}
+	var all []due
+	for _, sess := range s.sessions {
+		if !sess.CanBeReviewed(now) {
+			continue
+		}
+		ended := sess.ExpiresAt
+		if at, ok := s.expiredAt[sess.ID]; ok {
+			ended = at
+		}
+		if sess.TerminatedAt != nil {
+			ended = *sess.TerminatedAt
+		}
+		cp := *sess
+		all = append(all, due{&cp, ended})
+	}
+	sort.Slice(all, func(i, j int) bool {
+		if !all[i].ended.Equal(all[j].ended) {
+			return all[i].ended.Before(all[j].ended)
+		}
+		return all[i].sess.ID < all[j].sess.ID
+	})
+	more := false
+	if limit >= 0 && len(all) > limit {
+		all, more = all[:limit], true
+	}
+	out := make([]*domain.Session, 0, len(all))
+	for _, d := range all {
+		out = append(out, d.sess)
+	}
+	return out, more, nil
 }
 
 // pendingOf counts the requests of requestedBy waiting at now. The caller holds the lock.

@@ -1113,10 +1113,22 @@ paths:
   /sessions:
     get:
       tags: [sessions]
-      summary: Liste les demandes en attente que l'appelant peut décider (ADR-0012, ADR-0138)
+      summary: Liste les demandes en attente que l'appelant peut décider (ADR-0012, ADR-0138), ou les revues break-glass dues (ADR-0193)
       description: >
-        **Un seul statut est servi : `status=pending_approval`.** Sans `status`,
-        ou avec un autre statut : `400`.
+        **Deux listes sont servies : `status=pending_approval` et
+        `status=breakglass_review`.** Sans `status`, ou avec un autre : `400`.
+
+        `status=breakglass_review` (ADR-0193 §6) est la file d'un relecteur :
+        les break-glass accordés, terminés ou expirés, dont la revue est due,
+        qui ne sont ni sa demande ni son approbation, sur un compte dont il
+        détient `breakglass-review:account:{id}` (action `session:review`).
+        Fin la plus ancienne d'abord ; au plus 100 lues (`truncated`). Mêmes
+        règles que la liste des demandes : liste vide plutôt que `403` pour qui
+        n'a aucune autorité, `session.listed` écrit pour chaque session servie
+        avant la page, `503` sans page partielle. Ce n'est pas un statut de
+        session : c'est un filtre.
+
+        Ce qui suit décrit `status=pending_approval`.
 
         La liste est celle de **ce que l'appelant peut décider maintenant** —
         jamais une liste de toutes les demandes existantes. Pour une demande
@@ -1157,10 +1169,10 @@ paths:
         - name: status
           in: query
           required: true
-          schema: { type: string, enum: [pending_approval] }
+          schema: { type: string, enum: [pending_approval, breakglass_review] }
       responses:
         "200":
-          description: Page de demandes en attente (éventuellement vide)
+          description: Page de demandes en attente, ou de revues dues (éventuellement vide)
           content:
             application/json:
               schema:
@@ -1178,7 +1190,7 @@ paths:
                           Présent, et vrai, seulement si la lecture a été coupée
                           à 100 demandes en attente : il y en avait d'autres.
         "400":
-          description: "`status` absent, ou autre que `pending_approval`."
+          description: "`status` absent, ou autre que `pending_approval` et `breakglass_review`."
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
@@ -2005,6 +2017,79 @@ paths:
         "404": { description: Session inconnue. }
         "409": { description: Pas une demande en attente. }
         "503": { description: Une dépendance ne répond pas ; la décision n'a pas été prise. }
+
+  /sessions/{sessionId}/review:
+    parameters:
+      - $ref: "#/components/parameters/SessionId"
+    post:
+      tags: [sessions]
+      summary: Revue d'un break-glass terminé, par une troisième personne (ADR-0193)
+      description: >
+        Tout break-glass accordé (approuvé, ou créé sous
+        `BREAKGLASS_APPROVAL=disabled`) doit une revue, écrite avec l'octroi
+        sous le MAC de la ligne (ADR-0116). La revue se fait **une fois la
+        session terminée ou expirée**, par un utilisateur qui n'est **ni le
+        demandeur ni l'approbateur** (comparaison d'identifiants) et qui détient
+        `breakglass-review:account:{targetAccountId}` (action `session:review`).
+        Cette politique doit nommer son préfixe : un `allow` sur `*` ou
+        `breakglass*` ne l'accorde pas (ADR-0191, étendu par ADR-0193).
+
+        Le corps ne porte que la conclusion : `outcome` (`justified` ou
+        `unjustified`) et `note` (1 à 256 octets UTF-8, sans caractère de
+        contrôle). Tout autre champ, une identité ou des rôles en particulier,
+        est refusé (`400`) : le relecteur et ses rôles sont ceux du jeton vérifié.
+        `session.breakglass_reviewed` (`outcome`, `note`) est écrit **avant** que
+        la revue soit enregistrée ; si l'audit ne répond pas, la dette reste.
+        Un refus qui dit quelque chose de l'appelant est le même événement, en
+        échec, sous son nom. Coûte un jeton du seau d'actions de l'utilisateur,
+        comme `approve` (ADR-0016).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [outcome, note]
+              properties:
+                outcome: { type: string, enum: [justified, unjustified] }
+                note: { type: string, minLength: 1, maxLength: 256 }
+      responses:
+        "200":
+          description: Revue enregistrée.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Session" }
+        "400":
+          description: Corps invalide, champ inconnu, conclusion ou note hors règle.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "403":
+          description: >
+            Le demandeur, l'approbateur, ou un appelant sans politique de revue.
+            Audité (`session.breakglass_reviewed`, échec).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "404":
+          description: Session inconnue.
+        "409":
+          description: >
+            Pas un break-glass accordé, revue déjà faite (une seule, par
+            comparaison-échange), ou session encore active.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "429":
+          description: Débit d'actions de l'utilisateur (ADR-0016).
+        "503":
+          description: >
+            Authorization Service, audit ou base ne répond pas ; la revue n'est
+            pas enregistrée. Corps générique, cause dans le journal du Broker.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
 
   /sessions/{sessionId}/screen:
     parameters:
@@ -3665,6 +3750,17 @@ components:
             Qui a approuvé ou rejeté une demande break-glass (ADR-0011) ; absent
             pour toute session qui n'a pas fait l'objet d'une décision.
         decidedAt: { type: string, format: date-time }
+        breakGlassReview:
+          type: object
+          description: >
+            La revue que doit un break-glass accordé (ADR-0193) ; absent pour
+            toute autre session, et pour un break-glass accordé avant ADR-0193.
+          required: [owed]
+          properties:
+            owed: { type: boolean, description: Toujours vrai quand l'objet est présent. }
+            reviewedBy: { type: string, description: Le relecteur ; absent tant que la revue est due. }
+            reviewedAt: { type: string, format: date-time }
+            outcome: { type: string, enum: [justified, unjustified] }
 
     ConnectionTicket:
       type: object

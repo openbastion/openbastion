@@ -117,7 +117,9 @@ func TestBreakGlassApproval_TwoPeopleForAnEmergencyAccess_AcrossEightRealProcess
 		"SSH_PROXY_URL=http://127.0.0.1:18715", "BREAKGLASS_MAX_MINUTES=30")
 	gateway := startService(t, root, gatewayBin, "18718",
 		"AUTHENTICATION_URL=http://127.0.0.1:18717", "SESSION_BROKER_URL="+broker.baseURL,
-		"COMMAND_RECORDER_URL=http://127.0.0.1:18719")
+		"COMMAND_RECORDER_URL=http://127.0.0.1:18719",
+		// Six people log in from one address: the default burst of five would refuse the sixth.
+		"CLIENT_LOGIN_BURST=20")
 
 	const targetSecret = "approval-target-secret"
 	var (
@@ -145,12 +147,15 @@ func TestBreakGlassApproval_TwoPeopleForAnEmergencyAccess_AcrossEightRealProcess
 	authzCreatePolicy(t, authz.baseURL, []string{"platform-admin"}, "sre", "vault:account:"+accountID, "allow")
 	authzCreatePolicy(t, authz.baseURL, []string{"platform-admin"}, "sre", "breakglass:account:"+accountID, "allow")
 	authzCreatePolicy(t, authz.baseURL, []string{"platform-admin"}, "incident-lead", "breakglass-approve:account:"+accountID, "allow")
+	// A fourth: to review a break-glass once it is over (ADR-0193).
+	authzCreatePolicy(t, authz.baseURL, []string{"platform-admin"}, "bg-reviewer", "breakglass-review:account:"+accountID, "allow")
 	authCreateUser(t, authn.baseURL, "sre-oncall", "On-call SRE", "oncall-password-1", []string{"sre"})
 	authCreateUser(t, authn.baseURL, "sre-second", "Second SRE", "second-password-1", []string{"sre"})
 	authCreateUser(t, authn.baseURL, "lead-bob", "Incident lead", "bob-password-123", []string{"incident-lead"})
 	authCreateUser(t, authn.baseURL, "dba-alice", "Alice (DBA)", "alice-password-1", []string{"dba"})
 	// Carol holds BOTH authorities — the worst case for self-approval.
 	authCreateUser(t, authn.baseURL, "sre-lead-carol", "SRE and incident lead", "carol-password-1", []string{"sre", "incident-lead"})
+	authCreateUser(t, authn.baseURL, "auditor-dan", "Dan (break-glass reviewer)", "dan-password-123", []string{"bg-reviewer"})
 	login := func(user, pw string) string {
 		tok, status := gatewayLogin(t, gateway.baseURL, user, pw)
 		if status != http.StatusOK {
@@ -341,6 +346,70 @@ func TestBreakGlassApproval_TwoPeopleForAnEmergencyAccess_AcrossEightRealProcess
 		settle()
 		if len(targetSaw()) != before {
 			t.Fatal("the target received something from a rejected request")
+		}
+	})
+
+	t.Run("once over, the break-glass is reviewed by a third person, as himself, once (ADR-0193)", func(t *testing.T) {
+		dan := login("auditor-dan", "dan-password-123")
+		danID := userIDOf(t, dan)
+		review := `{"outcome":"justified","note":"recorder outage confirmed; commands match INC-4521"}`
+
+		// The approval wrote the debt; a running session is not reviewed yet.
+		got := gatewayGetSession(t, gateway.baseURL, oncall, s1)
+		if r, _ := got["breakGlassReview"].(map[string]any); r == nil || r["owed"] != true || r["reviewedBy"] != nil {
+			t.Fatalf("the approved break-glass owes no review: %v", got)
+		}
+		if st, body := gatewayDecide(t, gateway.baseURL, dan, s1, "review", review); st != http.StatusConflict {
+			t.Fatalf("a review of a running break-glass: %d %s", st, body)
+		}
+
+		// The requester ends it.
+		req, _ := http.NewRequest(http.MethodDelete, gateway.baseURL+"/sessions/"+s1, nil)
+		req.Header.Set("Authorization", "Bearer "+oncall)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("terminate: %d", resp.StatusCode)
+		}
+
+		// In the reviewer's queue; not in the approver's nor the requester's.
+		if st, body := gatewayList(t, gateway.baseURL, dan, "status=breakglass_review"); st != http.StatusOK || !strings.Contains(body, s1) {
+			t.Fatalf("the reviewer's queue: %d %s", st, body)
+		}
+		for name, token := range map[string]string{"the approver": bob, "the requester": oncall} {
+			if st, body := gatewayList(t, gateway.baseURL, token, "status=breakglass_review"); st != http.StatusOK || strings.Contains(body, s1) {
+				t.Fatalf("%s's queue: %d %s", name, st, body)
+			}
+		}
+
+		// Neither the requester nor the approver; and a body naming someone else is refused.
+		for name, token := range map[string]string{"the requester": oncall, "the approver": bob, "a bystander": alice} {
+			if st, body := gatewayDecide(t, gateway.baseURL, token, s1, "review", review); st != http.StatusForbidden {
+				t.Fatalf("%s reviewed: %d %s", name, st, body)
+			}
+		}
+		spy.waitFor(t, "session.breakglass_reviewed", s1, false)
+		forgedReview := fmt.Sprintf(`{"outcome":"justified","note":"n","reviewedBy":%q}`, bobID)
+		if st, body := gatewayDecide(t, gateway.baseURL, dan, s1, "review", forgedReview); st != http.StatusBadRequest {
+			t.Fatalf("a review naming its reviewer: %d %s", st, body)
+		}
+
+		st, body := gatewayDecide(t, gateway.baseURL, dan, s1, "review", review)
+		if st != http.StatusOK || !strings.Contains(body, `"reviewedBy":"`+danID+`"`) || !strings.Contains(body, `"outcome":"justified"`) {
+			t.Fatalf("review: %d %s", st, body)
+		}
+		spy.waitFor(t, "session.breakglass_reviewed", s1, true)
+		if actor, _ := spy.actorOf("session.breakglass_reviewed", s1, true); actor != danID {
+			t.Fatalf("the review is on the record under %q, want %q", actor, danID)
+		}
+		if st, body := gatewayDecide(t, gateway.baseURL, dan, s1, "review", review); st != http.StatusConflict {
+			t.Fatalf("a second review: %d %s", st, body)
+		}
+		if st, body := gatewayList(t, gateway.baseURL, dan, "status=breakglass_review"); st != http.StatusOK || strings.Contains(body, s1) {
+			t.Fatalf("a reviewed break-glass is still queued: %d %s", st, body)
 		}
 	})
 

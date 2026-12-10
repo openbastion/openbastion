@@ -198,6 +198,10 @@ CREATE TABLE sessions (
     duration_minutes          INT NOT NULL DEFAULT 0,          -- ADR-0011 : durée demandée ; l'horloge d'un break-glass part de l'approbation
     decided_by                UUID REFERENCES users(id),       -- ADR-0011 : qui a approuvé ou rejeté ; NULL sans décision (implémentation : TEXT '' sans FK, une base par service)
     decided_at                TIMESTAMPTZ,
+    breakglass_review_owed    BOOLEAN NOT NULL DEFAULT FALSE,  -- ADR-0193 : break-glass accordé, revue due ; écrit par l'octroi, jamais effacé
+    reviewed_by               TEXT NOT NULL DEFAULT '',        -- ADR-0193 : la troisième personne qui a fait la revue
+    reviewed_at               TIMESTAMPTZ,                     -- ADR-0193 : NULL tant que la revue est due
+    review_outcome            TEXT NOT NULL DEFAULT '',        -- ADR-0193 : justified | unjustified ; la note est dans l'audit seulement
     metadata_revision         BIGINT NOT NULL DEFAULT 0,       -- ADR-0116 : 1 à la création, +1 à chaque changement (compare-and-swap)
     metadata_key_id           TEXT NOT NULL DEFAULT '',        -- ADR-0116 : la clé HMAC qui a signé la ligne
     metadata_mac              BYTEA,                           -- ADR-0116 : HMAC-SHA-256 de la forme canonique ; la clé n'est jamais dans la base
@@ -483,6 +487,19 @@ ALTER TABLE privileged_accounts ADD COLUMN IF NOT EXISTS rotation_owed_since TIM
 -- Broker : la fin d'une session active doit encore être dite au Vault.
 ALTER TABLE sessions ADD COLUMN IF NOT EXISTS after_use_owed BOOLEAN NOT NULL DEFAULT FALSE;
 CREATE INDEX IF NOT EXISTS sessions_after_use_owed_idx ON sessions (id) WHERE after_use_owed;
+```
+
+### Revue d'un break-glass accordé (ADR-0193)
+
+`services/access/session-broker/migrations/010_breakglass_review.sql` : quatre colonnes additives, sous le MAC de la ligne (ADR-0116) en **fin facultative** de la forme canonique — une ligne sans dette s'encode exactement comme avant, aucune n'est ré-attestée. La dette est écrite par la comparaison-échange de l'approbation, ou par l'insertion d'un break-glass accordé sans approbation ; la revue, par sa propre comparaison-échange (`reviewed_at IS NULL`), une seule fois.
+
+```sql
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS breakglass_review_owed BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS reviewed_by TEXT NOT NULL DEFAULT '';
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS reviewed_at TIMESTAMPTZ;
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS review_outcome TEXT NOT NULL DEFAULT '';
+CREATE INDEX IF NOT EXISTS sessions_breakglass_review_due_idx ON sessions (id)
+  WHERE breakglass_review_owed AND reviewed_at IS NULL;
 ```
 
 ### Connexion fédérée OIDC (ADR-0035)

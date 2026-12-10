@@ -116,6 +116,17 @@ type sessionResponse struct {
 	// and when. Absent for every session that was not decided on.
 	DecidedBy string `json:"decidedBy,omitempty"`
 	DecidedAt string `json:"decidedAt,omitempty"`
+
+	// BreakGlassReview is the review a granted break-glass owes (ADR-0193): absent for every
+	// other session.
+	BreakGlassReview *breakGlassReviewResponse `json:"breakGlassReview,omitempty"`
+}
+
+type breakGlassReviewResponse struct {
+	Owed       bool   `json:"owed"`
+	ReviewedBy string `json:"reviewedBy,omitempty"`
+	ReviewedAt string `json:"reviewedAt,omitempty"`
+	Outcome    string `json:"outcome,omitempty"`
 }
 
 func toSessionResponse(s *domain.Session) sessionResponse {
@@ -128,6 +139,12 @@ func toSessionResponse(s *domain.Session) sessionResponse {
 	}
 	if s.DecidedAt != nil {
 		r.DecidedAt = s.DecidedAt.UTC().Format(time.RFC3339)
+	}
+	if s.ReviewOwed {
+		r.BreakGlassReview = &breakGlassReviewResponse{Owed: true, ReviewedBy: s.ReviewedBy, Outcome: s.ReviewOutcome}
+		if s.ReviewedAt != nil {
+			r.BreakGlassReview.ReviewedAt = s.ReviewedAt.UTC().Format(time.RFC3339)
+		}
 	}
 	return r
 }
@@ -218,10 +235,16 @@ type listSessionsResponse struct {
 // query itself, and only an internal caller can reach it (ADR-0010).
 func (s *HTTPServer) handleListPending(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	// Only one listing is served so far (ADR-0012, rule 2): saying so is better than
+	// Two listings are served: the requests waiting for a decision (ADR-0012, rule 2) and the
+	// break-glass reviews due (ADR-0193 §6). Any other status is refused: saying so is better than
 	// answering a different question than the one that was asked.
-	if q.Get("status") != string(domain.StatusPendingApproval) {
-		http.Error(w, "only status=pending_approval is served", http.StatusBadRequest)
+	list := s.svc.ListPendingApprovals
+	switch q.Get("status") {
+	case string(domain.StatusPendingApproval):
+	case StatusFilterBreakGlassReview:
+		list = s.svc.ListReviewsDue
+	default:
+		http.Error(w, "only status=pending_approval and status=breakglass_review are served", http.StatusBadRequest)
 		return
 	}
 	var roles []string
@@ -231,7 +254,7 @@ func (s *HTTPServer) handleListPending(w http.ResponseWriter, r *http.Request) {
 	page, _ := strconv.Atoi(q.Get("page"))
 	pageSize, _ := strconv.Atoi(q.Get("pageSize"))
 
-	items, total, truncated, err := s.svc.ListPendingApprovals(r.Context(), q.Get("callerId"), roles, page, pageSize)
+	items, total, truncated, err := list(r.Context(), q.Get("callerId"), roles, page, pageSize)
 	if writeMetadataError(w, err) {
 		return
 	}
@@ -268,6 +291,7 @@ func (s *HTTPServer) handleSessionItem(w http.ResponseWriter, r *http.Request) {
 		"/connect":                  s.handleConnect,
 		"/approve":                  s.handleApprove,
 		"/reject":                   s.handleReject,
+		"/review":                   s.handleReview,
 		"/secret-injection-step-up": s.handleSecretInjectionStepUp,
 		"/secret-injection":         s.handleSecretInjection,
 		"/secret-paste-step-up":     s.handleSecretPasteStepUp,
@@ -616,6 +640,51 @@ func (s *HTTPServer) decide(w http.ResponseWriter, r *http.Request, sessionID st
 		// in this process's log, not in what a client reads (it can name an address).
 		log.Printf("session-broker: decision on %s not taken: %v", sessionID, err)
 		http.Error(w, "the decision was not taken: a dependency is unavailable, try again shortly", http.StatusServiceUnavailable)
+	}
+}
+
+// -- POST /sessions/{id}/review (ADR-0193) -------------------------------------
+
+// StatusFilterBreakGlassReview is the listing of the break-glass reviews due (ADR-0193 §6). It is
+// a filter of GET /sessions, not a status a session has.
+const StatusFilterBreakGlassReview = "breakglass_review"
+
+// reviewRequest is what the Gateway sends: the verified user and the roles of the verified token,
+// with the client's outcome and note. Whatever identity the client put in its own body never gets
+// this far.
+type reviewRequest struct {
+	ReviewedBy string   `json:"reviewedBy"`
+	ActorRoles []string `json:"actorRoles"`
+	Outcome    string   `json:"outcome"`
+	Note       string   `json:"note"`
+}
+
+func (s *HTTPServer) handleReview(w http.ResponseWriter, r *http.Request, sessionID string) {
+	var req reviewRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&req); err != nil {
+		http.Error(w, "invalid review request", http.StatusBadRequest)
+		return
+	}
+	sess, err := s.svc.ReviewBreakGlass(r.Context(), sessionID, req.ReviewedBy, req.ActorRoles, req.Outcome, req.Note)
+	if writeMetadataError(w, err) {
+		return
+	}
+	switch {
+	case err == nil:
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(toSessionResponse(sess))
+	case errors.Is(err, application.ErrInvalidReview):
+		http.Error(w, application.ErrInvalidReview.Error(), http.StatusBadRequest)
+	case errors.Is(err, domain.ErrNotFound):
+		http.Error(w, "session not found", http.StatusNotFound)
+	case errors.Is(err, domain.ErrForbidden):
+		http.Error(w, err.Error(), http.StatusForbidden)
+	case errors.Is(err, domain.ErrConflict):
+		http.Error(w, err.Error(), http.StatusConflict)
+	default:
+		// The review was not recorded; the cause stays in this process's log.
+		log.Printf("session-broker: review of %s not recorded: %v", sessionID, err)
+		http.Error(w, "the review was not recorded: a dependency is unavailable, try again shortly", http.StatusServiceUnavailable)
 	}
 }
 
