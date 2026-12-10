@@ -123,8 +123,13 @@ func (s *AuthenticationService) Login(ctx context.Context, username, password st
 // LoginWithTrustedDevice checks a browser cookie only after the password has been verified.
 func (s *AuthenticationService) LoginWithTrustedDevice(ctx context.Context, username, password, trustedCookie string) (token string, expiresIn time.Duration, err error) {
 	// A locked identifier is refused before its account is looked up (ADR-0181 §4): the same answer
-	// with or without one, and a right password changes nothing.
+	// with or without one, and a right password alone changes nothing. Only a trusted device of the
+	// account it names passes the lock, with the right password (§5, lockout_trusted.go).
 	if err := s.checkLock(ctx, domain.SourceLocal, username); err != nil {
+		var locked *LockedError
+		if errors.As(err, &locked) && trustedCookie != "" {
+			return s.loginLocalThroughLock(ctx, username, password, trustedCookie, locked) // ADR-0181 §5
+		}
 		return "", 0, err
 	}
 	u, err := s.users.GetByUsername(ctx, username)

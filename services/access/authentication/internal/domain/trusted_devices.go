@@ -23,6 +23,9 @@ type TrustedDeviceRepository interface {
 	CreateTrustedDevice(ctx context.Context, d TrustedDevice, max int) error
 	// UseTrustedDevice validates account binding and fixed expiry, then updates last use.
 	UseTrustedDevice(ctx context.Context, userID string, tokenHash []byte, now time.Time) (TrustedDevice, bool, error)
+	// TrustedDeviceOwner finds the live device a token hash names, whatever its account, without
+	// using it. ADR-0181 §5: a locked identifier is passed only when this device is the account's.
+	TrustedDeviceOwner(ctx context.Context, tokenHash []byte, now time.Time) (TrustedDevice, bool, error)
 	ListTrustedDevices(ctx context.Context, userID string, now time.Time) ([]TrustedDevice, error)
 	RevokeTrustedDevice(ctx context.Context, userID string, id []byte) (bool, error)
 	ResetTrustedDevices(ctx context.Context, userID string) error

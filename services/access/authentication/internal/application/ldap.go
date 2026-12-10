@@ -141,6 +141,10 @@ func (s *AuthenticationService) LoginLDAPWithTrustedDevice(ctx context.Context, 
 	}
 	// A locked identifier is refused before the directory is asked (ADR-0181 §4).
 	if err := s.checkLock(ctx, d.source(), username); err != nil {
+		var locked *LockedError
+		if errors.As(err, &locked) && trustedCookie != "" {
+			return s.loginLDAPThroughLock(ctx, d, username, password, trustedCookie, locked) // ADR-0181 §5
+		}
 		return "", 0, err
 	}
 	if !directoryUsername(username) || password == "" {
