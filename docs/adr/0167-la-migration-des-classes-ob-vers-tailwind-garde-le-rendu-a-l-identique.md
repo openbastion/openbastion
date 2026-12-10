@@ -36,7 +36,11 @@
 6. **Chaque incrément passe un banc d'équivalence à zéro écart.** Le banc tourne sur les builds avant et après :
    - **Au repos** : connexion, puis chaque route de l'Admin UI (22) et chaque rubrique du portail. Il relève chaque propriété calculée de chaque élément, en thème clair, en thème sombre, et à 700 px.
    - **États forcés** : sur chaque contrôle, il force `:hover`, `:focus-visible` et `:active` par le protocole de Chrome (`CSS.forcePseudoState`), transitions coupées. Il tourne en clair, en sombre, et en `forced-colors: active`.
-   - **Une seule normalisation** : `background-position` est ignoré quand l'élément n'a pas d'image de fond. `background: var(--x)` le calcule `0px 0px` et `background-color` le laisse à `0% 0%`, et il ne dessine rien.
+   - **Deux normalisations, pas plus** :
+     - `background-position` est ignoré quand l'élément n'a pas d'image de fond. `background: var(--x)` le calcule `0px 0px` et `background-color` le laisse à `0% 0%`, et il ne dessine rien.
+     - Les variables `--tw-*` de Tailwind sont ignorées (ajouté le 10 décembre 2026, famille 3). Tailwind les déclare `@property … { inherits: false }` : elles ne passent pas aux enfants, et ne servent qu'à calculer une vraie propriété du même élément (`font-[650]` pose `--tw-font-weight` et `font-weight`), qui, elle, est comparée. Le comparateur compte à part les écarts qu'il ignore ainsi.
+   - **Une primitive qu'aucun écran ne rend** passe sur une planche : une page construite comme l'Admin UI (mêmes feuilles, même ordre), qui rend chaque variante, seule et avec un utilitaire de l'appelant. Elle passe par le même relevé, au repos et en états forcés.
+   - **Moitié statique** : les règles des deux CSS construites sont comparées une à une, avec leur contexte (`@media`). Celles qui restent gardent le même ordre ; chaque règle retirée vise une classe de la famille, et chaque règle ajoutée est un utilitaire qu'aucune source ne portait jusqu'ici, ou une liste de sélecteurs réduite des classes migrées.
    - Le banc attend `document.fonts.ready` et deux images stables avant chaque relevé ; ses builds ne chargent aucune police par le réseau. Constaté le 6 décembre 2026 : une police Google présente dans un `index.html` local, non commité, rendait les largeurs de texte aléatoires. Les références ont été reconstruites depuis les commits, et la famille 1 revérifiée à 0 écart.
    - Le banc est un outil de migration, hors du dépôt.
 7. **Gardes permanentes**, dans les tests de l'Admin UI (`src/shared/ui-tailwind-primitives.test.tsx`) :
@@ -55,6 +59,12 @@
   - `Alert` (avec `data-tone`) et `Badge` (avec `data-tone`) ; `noticeClass` est exporté pour les quatre avis d'erreur que l'application dessine encore en élément simple.
   - Ces quatre avis portaient `ob-notice--error`, une classe qu'aucune règle ne définissait : ils restent sans teinte, à l'identique. Les passer en `danger` est un changement visible, laissé au propriétaire.
   - 12 sélecteurs retirés de `primitives.css` ; 5 réécrits dans `styles.css` (`[data-slot="badge"]`, `[data-tone="…"]`). Il reste 126 classes `ob-*`.
+- (+) Troisième famille, mesurée le 10 décembre 2026 : surfaces.
+  - `Card`, `Separator`, `Skeleton` (et les lignes d'`AppLoadingState`, par `skeletonClass`), `AspectRatio`, `Avatar`, `ScrollArea`, `Image` et `Progress`. Chacune porte `data-slot` ; `AspectRatio` garde `data-ratio`, `ScrollArea` `data-axis`, et `Avatar` pose `data-size`.
+  - Aucune route de l'Admin UI ni du portail ne rend ces primitives : leur preuve est la planche du point 6, et les routes vérifient que rien d'autre ne bouge.
+  - 24 règles retirées de `primitives.css` ; deux listes de sélecteurs réduites aux classes qui restent (`.ob-resizable:focus-visible`, et la liste `forced-colors` de `.ob-chart`, `.ob-resizable`, `.ob-calendar`). Aucune règle de `styles.css` ne les visait. Il reste 112 classes `ob-*`.
+  - `box-shadow: var(--ob-shadow-sm)` s'écrit `[box-shadow:var(--ob-shadow-sm)]`, pas `shadow-sm` : l'utilitaire de Tailwind compile en `box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow)` (mesuré), et la valeur calculée changerait.
+  - La CSS construite de l'Admin UI passe de 158,70 à 158,06 ko (celle du portail de 159,53 à 158,90 ko).
 - (+) Banc : 0 écart.
   - Au repos : 69 relevés et 14 877 éléments pour l'Admin UI, 21 relevés et 1 207 éléments pour le portail.
   - En états forcés : 7 767 et 1 035 couples élément-état.

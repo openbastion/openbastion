@@ -1,4 +1,5 @@
 import { cn } from "../lib/cn";
+import { skeletonClass } from "../components/Skeleton";
 
 export type AppLoadingStateProps = {
   // Announced to assistive technology, in the application's language.
@@ -14,7 +15,7 @@ export function AppLoadingState({ label, lines = 3, className }: AppLoadingState
     <div className={cn("app-loading-state", className)} role="status" aria-busy="true" aria-live="polite">
       <span className="ob-visually-hidden">{label}</span>
       {Array.from({ length: lines }, (_, index) => (
-        <span key={index} className="ob-skeleton" aria-hidden="true" />
+        <span key={index} data-slot="skeleton" className={skeletonClass} aria-hidden="true" />
       ))}
     </div>
   );

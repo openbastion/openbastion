@@ -6692,3 +6692,20 @@ Validation de l'incrément 65 :
 - **Constat** : deux lignes du backlog présentaient comme à faire des travaux livrés. La ligne d'ADR-0116 (§1.2) demandait encore de « concevoir des limites de pool configurables » : c'est ADR-0135, livré par la PR #285 (la §2.3 le disait déjà). La ligne P1 du codec RDP (§3.1) attendait l'implémentation d'ADR-0159 : elle est dans `main` depuis la PR #368, fusionnée le 4 décembre.
 - **Vérifié avant de corriger** : 26 tests `LineTo`/`Polyline` de `pkg/rdp` passent ; 7 mutations du clipping, dont 6 tuées (clipping retiré, ligne invisible dessinée, budget non compté avant clipping, pour chacun des deux ordres) et 1 équivalente (zero-delta sans bornes, refusé aussi par `resolveRDPPrimaryOrderClip`).
 - **Corrigé** : les deux lignes du backlog ; une note datée dans ADR-0159 et dans ADR-0135 (dont un point « (−) » disait encore le validateur et les métriques à venir). Aucun code modifié.
+
+## 10 décembre 2026 — ADR-0167, famille 3 : surfaces
+
+- **Fait** : `Card`, `Separator`, `Skeleton`, `AspectRatio`, `Avatar`, `ScrollArea`, `Image` et `Progress` sont écrits en utilitaires sur le thème des tokens, avec `data-slot` (et `data-ratio`, `data-axis`, `data-size`). Les lignes d'`AppLoadingState` reprennent `skeletonClass`. 24 règles retirées de `primitives.css`, deux listes de sélecteurs réduites ; il reste 112 classes `ob-*`.
+- **Constaté** :
+  - Aucune route de l'Admin UI ni du portail ne rend ces primitives. Le banc des routes ne les voit donc pas : elles passent sur une planche (chaque variante, seule et avec un utilitaire de l'appelant), construite comme l'Admin UI.
+  - Le banc avait disparu avec l'ancien bac à sable ; il est reconstruit, toujours hors du dépôt.
+  - `font-[650]` et `border-dashed` posent `--tw-font-weight` et `--tw-border-style`, des variables `inherits: false` que Chrome énumère dans les styles calculés : 400 écarts sur la planche, aucun sur `font-weight` ni `border-style`. Elles sont désormais ignorées et comptées à part (ADR-0167, point 6).
+  - `shadow-sm` compile en cinq ombres composées (`--tw-inset-shadow`…) : l'ombre de la carte reste `[box-shadow:var(--ob-shadow-sm)]`.
+  - La garde qui compile chaque classe cherchait le sélecteur comme sous-chaîne : une faute `bg-surfac` passait, contenue dans `.bg-surface`. Elle exige maintenant le sélecteur entier.
+- **Vérifié** :
+  - Planche, 153 éléments par relevé (clair, sombre, 700 px, `forced-colors`) et 604 couples élément-état par mode : référence contre elle-même 0 écart ; avant contre après 0 écart (400 sur `--tw-*`, ignorés).
+  - Routes de l'Admin UI, construction réelle connectée à une API simulée (connexion, capacités ; toute autre lecture répond 503) : mesure en cours, complétée au commit suivant.
+  - Moitié statique, Admin UI et portail : 28 règles retirées, 48 ajoutées, ordre des règles communes identique ; aucun des 47 utilitaires ajoutés ne figure dans une autre source.
+  - `make ui-test ui-build` vert (Admin UI 459, portail 264) ; `tsc` propre. Cinq mutations des primitives tuées par `ui-tailwind-primitives.test.tsx` : faute dans un utilitaire, `data-slot` retiré, lignes de chargement sans `skeletonClass`, axe de `ScrollArea` amputé, ordre de `cn` inversé.
+- **Non vérifié ici** : le portail en navigateur, couvert par la moitié statique seule ; les routes avec données réelles (l'API simulée ne sert que des erreurs).
+- **Suite** : ADR-0166 et ADR-0167 sont `Proposé` ; cette PR attend leur acceptation. Prochaine famille : les superpositions.
