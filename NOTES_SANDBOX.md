@@ -6517,3 +6517,34 @@ Validation de l'incrément 65 :
 - **Preuves** : sur PostgreSQL 16 local, avec une émulation de l'entrée de l'image — création, changement de mot de passe au redémarrage (l'ancien refusé), `SIGTERM` sans arrêt anormal, sain sans profil d'enregistrement, base usurpée → non sain, serveur arrêté avant d'être prêt → l'entrée s'arrête. `TestComposeRecordingDatabaseUpgradeOnExistingVolume` vérifie en CI qu'aucun service hormis `postgres` ne reçoit le mot de passe et que la mise à jour crée le rôle.
 - **Non vérifié ici** : l'image réelle et la pile Compose (pas de Docker).
 - **Choix renversable** : une erreur sur ce rôle rend toute la pile indisponible (plus strict qu'avant).
+
+## 10 décembre 2026 — ADR-0189 : PostgreSQL n'accepte du réseau que TLS, chaque service le vérifie par son nom
+
+- **Constat** : les huit `DATABASE_URL` du Compose portaient `sslmode=disable` (limite d'ADR-0033). Rôles, preuves SCRAM, requêtes et résultats passaient en clair sur le réseau interne, et aucun service ne vérifiait à qui il parlait.
+- **Livré** (ADR-0189, `Accepté` par le propriétaire le 10 décembre 2026) :
+  - identité `postgres` dans l'autorité interne (`mtls.PostgreSQL`, `pki.StandardServices`), copiée par `pki.sh` dans `/pki/postgres` (uid 999, clé 0600) ;
+  - serveur en `ssl=on`, TLS 1.3 minimum ;
+  - `deploy/docker-compose/postgres/pg_hba.conf` : socket locale `trust`, `hostssl` en `scram-sha-256`, tout `host` sans TLS rejeté ;
+  - services en `sslmode=verify-full&sslrootcert=/pki/ca.pem` ;
+  - `postgres-start.sh` envoie `SIGHUP` quand le certificat ou la clé ont changé (contenu, propriétaire, mode), puis sont restés stables pendant un relevé de 60 s ;
+  - `postgres` dépend de `pki`.
+- **Preuves** :
+  - PostgreSQL 16 local avec le certificat d'`openbastion-pki` :
+    - `lib/pq` en `verify-full` : TLS 1.3 ;
+    - `disable` : refus « no encryption » ;
+    - autre autorité : refus ; autre nom : refus ;
+    - `pg_isready` : toujours vrai.
+  - Renouvellement, mesuré au numéro de série servi :
+    - le certificat renouvelé est servi ;
+    - une copie tronquée garde l'ancien ;
+    - une clé rendue plus tard est rechargée.
+  - Contre-épreuves :
+    - sans la boucle, l'ancien certificat reste servi ;
+    - avec une empreinte du contenu seul (mutant), la clé rendue plus tard n'est jamais rechargée ;
+    - sans `postgres` dans `StandardServices`, `TestStandardServices_AreTheWholeDeployment` échoue.
+  - Sous-test Compose : `pg_stat_ssl` sans connexion en clair, sonde sans TLS refusée et `verify-full` acceptée, renouvellement par un nouveau passage de `pki`.
+- **Non vérifié ici** : l'image réelle et la pile Compose (pas de Docker), ni la présence du binaire `openssl` dans l'image PostgreSQL, que le sous-test utilise.
+- **Choix renversables** :
+  - Base44 reste en clair ;
+  - pas de certificat client : le rôle se prouve encore par mot de passe ;
+  - le relevé toutes les 60 s.

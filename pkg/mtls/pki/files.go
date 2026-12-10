@@ -14,7 +14,7 @@ import (
 var StandardServices = []string{
 	mtls.APIGateway, mtls.Authentication, mtls.Authorization, mtls.SessionBroker, mtls.WorkflowService,
 	mtls.SSHProxy, mtls.RDPVNCProxy, mtls.DatabaseProxy, mtls.PasswordVault, mtls.AuditService, mtls.CommandRecorder,
-	mtls.VideoRecorder, mtls.SeaweedFS, mtls.AdminCLI,
+	mtls.VideoRecorder, mtls.SeaweedFS, mtls.PostgreSQL, mtls.AdminCLI,
 }
 
 // The layout of a PKI directory:

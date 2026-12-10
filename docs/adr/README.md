@@ -26,7 +26,7 @@ Les ADR sont regroupés par domaine. Dans chaque domaine, ils sont rangés dans 
 | 12 | [Lectures auditées](#12-lectures-auditées) | 5 |
 | 13 | [Enregistrement et relecture](#13-enregistrement-et-relecture) | 7 |
 | 14 | [Interfaces et notifications](#14-interfaces-et-notifications) | 18 |
-| 15 | [Déploiement, CI et chaîne d'approvisionnement](#15-déploiement-ci-et-chaîne-dapprovisionnement) | 12 |
+| 15 | [Déploiement, CI et chaîne d'approvisionnement](#15-déploiement-ci-et-chaîne-dapprovisionnement) | 13 |
 | 16 | [Agents distribués](#16-agents-distribués) | 9 |
 | 17 | [Posture de sécurité](#17-posture-de-sécurité) | 3 |
 | 18 | [Alignement UI, contrats et roadmap](#18-alignement-ui-contrats-et-roadmap) | 13 |
@@ -297,6 +297,7 @@ Installer, vérifier à chaque commit, épingler, analyser et mettre à jour les
 | 10 | [ADR-0173](0173-la-ci-windows-pourrait-cloner-une-image-preinstallee-versionnee.md) | La CI Windows démarre d'une image préinstallée, versionnée et maîtrisée, clonée pour chaque job | Accepté |
 | 11 | [ADR-0174](0174-la-ci-ne-tourne-pas-pour-un-changement-de-documentation-seule.md) | La CI ne rejoue pas la vérification pour un changement de documentation seule | Accepté |
 | 12 | [ADR-0182](0182-les-agents-travaillent-chacun-dans-un-worktree-et-une-microvm-sbx.md) | Les agents travaillent chacun dans un worktree et une microVM sbx, sous un hook de périmètre qui refuse en cas de doute | Accepté |
+| 13 | [ADR-0189](0189-postgresql-n-accepte-du-reseau-que-tls-et-chaque-service-le-verifie-par-son-nom.md) | PostgreSQL n'accepte du réseau que TLS, et chaque service le vérifie par son nom | Accepté |
 
 ### 16. Agents distribués
 
@@ -547,3 +548,4 @@ Dans l'ordre des numéros, c'est-à-dire l'ordre où les décisions ont été pr
 | [ADR-0186](0186-les-refus-d-une-connexion-federee-sont-ecrits-a-l-audit.md) | Les refus d'une connexion fédérée sont écrits à l'audit, sous un nom que l'attaquant ne choisit pas | Accepté | Identité et authentification |
 | [ADR-0187](0187-seaweedfs-n-expose-que-s3-et-le-video-recorder-n-a-de-droits-que-sur-son-bucket.md) | SeaweedFS n'expose que S3 au réseau, et le Video Recorder n'a de droits que sur les objets de son bucket | Accepté | Enregistrement et relecture |
 | [ADR-0188](0188-postgresql-cree-lui-meme-le-role-du-video-recorder-sans-transmettre-le-mot-de-passe-superutilisateur.md) | PostgreSQL crée lui-même le rôle du Video Recorder ; le mot de passe superutilisateur ne quitte pas son conteneur | Accepté | Enregistrement et relecture |
+| [ADR-0189](0189-postgresql-n-accepte-du-reseau-que-tls-et-chaque-service-le-verifie-par-son-nom.md) | PostgreSQL n'accepte du réseau que TLS, et chaque service le vérifie par son nom | Accepté | Déploiement, CI et chaîne d'approvisionnement |

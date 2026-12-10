@@ -85,7 +85,8 @@ The Session Broker routes a session based on its stored protocol. The Gateway re
 | `seaweedfs-config` | generated S3 identities (with `--profile recording`) | `seaweedfs-config`, `seaweedfs` |
 
 The `pki` job runs at every `up`: it keeps the authority and renews the services'
-certificates (`OB_CERT_TTL`, 720 h by default) — run `up` again before they expire.
+certificates (`OB_CERT_TTL`, 720 h by default) — run `up` again before they expire. PostgreSQL
+picks up its renewed certificate without a restart (ADR-0189).
 
 ## Video recordings
 
@@ -146,8 +147,11 @@ PostgreSQL metadata and retain the Transit key independently.
 
 ## Limits
 
-- PostgreSQL is reached in clear on the Compose network (`sslmode=disable`): fine on one host,
-  not for a database elsewhere.
+- PostgreSQL takes TLS 1.3 only from the network (`postgres/pg_hba.conf`), under the certificate
+  the internal authority issues to `postgres`; each service verifies it by name
+  (`sslmode=verify-full`, ADR-0189). The services still prove their role by password, not by a
+  client certificate. `postgres-start.sh` reloads PostgreSQL (`SIGHUP`) within two minutes of the
+  `pki` job renewing its certificate.
 - Base images are pinned by digest (ADR-0051), which means they are not updated by themselves: to
   update one, read its new index digest (`docker buildx imagetools inspect <name>:<tag>`), replace it
   in the `Dockerfile` or here, build, and run `make test-compose`. `test/integration/images_test.go`
