@@ -19,25 +19,10 @@
   box-shadow: var(--ob-shadow-sm);
 }
 
-.ob-page {
-  display: grid;
-  gap: 1rem;
-  min-width: 0;
-}
-
-.ob-page-header {
-  display: grid;
-  gap: 0.35rem;
-  min-width: 0;
-}
-
-.ob-hint {
-  max-width: 68ch;
-  color: var(--ob-color-text-tertiary);
-  font-size: 0.88rem;
-}
-
-.ob-hint code {
+/* The page, its header, hints and form actions are written in Tailwind utilities, in @openbastion/ui
+   (lib/page-classes.ts, ADR-0166). A hint's code is a descendant and stays here, by attribute, at the
+   specificity of the class rule it replaces (ADR-0167). */
+[data-slot="hint"] code {
   font-size: 0.84em;
 }
 
@@ -56,13 +41,6 @@
 
 .ob-form-fields .wide {
   grid-column: 1 / -1;
-}
-
-.ob-form-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  justify-content: flex-end;
 }
 
 .ob-pager {
@@ -262,17 +240,7 @@
   white-space: nowrap;
 }
 
-.ob-visually-hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
-  border: 0;
-}
+/* Visually hidden text: visuallyHiddenClass, in @openbastion/ui (lib/page-classes.ts, ADR-0166). */
 
 .ob-filter-bar {
   display: grid;

@@ -1,0 +1,21 @@
+// The frame of a screen and the classes screens share with it, in Tailwind utilities on the design
+// tokens (ADR-0166, ADR-0167, family 7). Each string is the rule it replaces, declaration for
+// declaration: `.ob-page`, `.ob-page-header`, `.ob-hint`, `.ob-form-actions` and
+// `.ob-visually-hidden` of primitives.css, and `.ob-page-subtitle` and the heading classes of styles.css.
+// Exported for the screens, as `noticeClass` is. A hint carries `data-slot="hint"` wherever it is
+// rendered: the rules that reach it from outside (its `code`, a dashboard page, a screen choice)
+// select it by attribute, as they select the page (`data-slot="page"`) and its header
+// (`data-slot="page-header"`).
+export const pageClass = "grid gap-[1rem] min-w-0";
+export const pageHeaderClass = "grid gap-[0.35rem] min-w-0";
+// `.page-heading`, `.page-actions` and `.page-hints` of styles.css, the heading line and the hint
+// disclosure; its summary is a child and stays in styles.css, by attribute (`data-slot="page-hints"`).
+export const pageHeadingClass = "flex items-center justify-between flex-wrap gap-[0.6rem_1rem] min-w-0 [@media(max-width:760px)]:items-start [@media(max-width:760px)]:flex-col";
+export const pageActionsClass = "flex flex-wrap gap-[0.5rem]";
+export const pageHintsClass = "grid gap-[0.35rem] min-w-0";
+export const pageSubtitleClass = "max-w-[68ch] text-fg-secondary text-[length:var(--ob-reference-page-subtitle-size)] leading-[1.45]";
+export const hintClass = "max-w-[68ch] text-fg-tertiary text-[0.88rem]";
+export const formActionsClass = "flex flex-wrap gap-[0.5rem] justify-end";
+// `clip` and `border: 0`, as the rule it replaces: Tailwind's own screen-reader utility sets
+// `clip-path` and `border-width` instead (a utility named here would be built: the scanner reads comments).
+export const visuallyHiddenClass = "absolute w-px h-px p-0 m-[-1px] overflow-hidden [clip:rect(0,0,0,0)] whitespace-nowrap [border:0]";

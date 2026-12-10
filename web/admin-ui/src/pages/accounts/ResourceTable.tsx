@@ -1,7 +1,7 @@
 import { Account } from "../../shared/api";
 import { useAppTranslation } from "../../shared/i18n";
 import { AccountStatePill, EnvironmentCell } from "./AccountTable";
-import { Badge, Button } from "@openbastion/ui";
+import { Badge, Button, visuallyHiddenClass } from "@openbastion/ui";
 
 // The same accounts, read as access points: which target, over which protocol, under which
 // access rule, and whether that access point can actually open a session. Opening one hands the
@@ -11,7 +11,7 @@ export function ResourceTable({ accounts, onOpen }: { accounts: Account[]; onOpe
   return (
     <div className="ob-table-wrap reference-table-wrap">
       <table className="ob-data-table reference-table resource-table">
-        <caption className="ob-visually-hidden">{t("accounts.reference.resourcesCaption")}</caption>
+        <caption className={visuallyHiddenClass}>{t("accounts.reference.resourcesCaption")}</caption>
         <thead>
           <tr>
             <th scope="col">{t("accounts.reference.columns.resource")}</th>
@@ -20,7 +20,7 @@ export function ResourceTable({ accounts, onOpen }: { accounts: Account[]; onOpe
             <th scope="col">{t("accounts.reference.columns.environment")}</th>
             <th scope="col">{t("accounts.reference.columns.access")}</th>
             <th scope="col">{t("accounts.reference.columns.state")}</th>
-            <th scope="col"><span className="ob-visually-hidden">{t("accounts.reference.columns.open")}</span></th>
+            <th scope="col"><span className={visuallyHiddenClass}>{t("accounts.reference.columns.open")}</span></th>
           </tr>
         </thead>
         <tbody>

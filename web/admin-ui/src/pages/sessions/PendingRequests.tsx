@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { Page, Session } from "../../shared/api";
 import { StatusBadge } from "../../shared/ui/StatusBadge";
 import { useAppTranslation } from "../../shared/i18n";
-import { Alert, Badge, Button, Input, Label } from "@openbastion/ui";
+import { Alert, Badge, Button, Input, Label, visuallyHiddenClass } from "@openbastion/ui";
 
 // The requests waiting for this user's decision — break-glass (ADR-0012) and approval (ADR-0067).
 // Search is deliberately local to the bounded page returned by the Broker; the table never
@@ -61,7 +61,7 @@ export function PendingRequests({
           {visibleItems.length > 0 ? (
             <div className="ob-table-wrap">
               <table className="ob-data-table">
-                <caption className="ob-visually-hidden">{t("sessions.pending.caption")}</caption>
+                <caption className={visuallyHiddenClass}>{t("sessions.pending.caption")}</caption>
                 <thead>
                   <tr>
                     <th scope="col">{t("sessions.columns.session")}</th>

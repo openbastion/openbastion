@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Button, Label, Select, noticeClass } from "@openbastion/ui";
+import { Button, Label, Select, noticeClass, visuallyHiddenClass } from "@openbastion/ui";
 import { ApiError, Session, SessionSearchResult } from "../../shared/api";
 import { useSignedIn } from "../../shared/session";
 import { useAppTranslation } from "../../shared/i18n";
@@ -74,7 +74,7 @@ export function MySessions({ onOpen }: { onOpen: (sessionId: string) => void }) 
       {sessions.length > 0 ? (
         <div className="ob-table-wrap">
           <table className="ob-data-table">
-            <caption className="ob-visually-hidden">{t("sessions.mine.title")}</caption>
+            <caption className={visuallyHiddenClass}>{t("sessions.mine.title")}</caption>
             <thead>
               <tr>
                 <th scope="col">{t("sessions.mine.columns.session")}</th>
@@ -82,7 +82,7 @@ export function MySessions({ onOpen }: { onOpen: (sessionId: string) => void }) 
                 <th scope="col">{t("sessions.mine.columns.protocol")}</th>
                 <th scope="col">{t("sessions.mine.columns.status")}</th>
                 <th scope="col">{t("sessions.mine.columns.expires")}</th>
-                <th scope="col"><span className="ob-visually-hidden">{t("sessions.mine.open")}</span></th>
+                <th scope="col"><span className={visuallyHiddenClass}>{t("sessions.mine.open")}</span></th>
               </tr>
             </thead>
             <tbody>

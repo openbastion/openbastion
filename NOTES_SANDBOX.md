@@ -6758,3 +6758,18 @@ Validation de l'incrément 65 :
   - `make ui-test ui-build` vert (Admin UI 467, portail 264). Cinq mutations tuées par les gardes.
 - **Non vérifié ici** : le portail en navigateur avec données (ses quatre écrans à table ont la structure de la planche, sans utilitaire d'appelant) ; `prefers-reduced-motion`.
 - **Suite** : le shell et les composants applicatifs de `@openbastion/ui` (`AppPage`, `AppConfirmDialog`, `AppLoadingState`, `AppCapabilityButton`).
+
+## 10 décembre 2026 — ADR-0167, famille 7 : cadre de page et classes partagées
+
+- **Fait** : la page, son en-tête, la ligne du titre et des actions, le sous-titre, les consignes et leur repli sont écrits en utilitaires (`@openbastion/ui`, `lib/page-classes.ts`), avec `data-slot`, dans `AppPage` et dans l'`AdminPage` de l'Admin UI. Les classes partagées avec les écrans (consigne, actions de formulaire, texte masqué) sont exportées, comme `noticeClass`. 27 fichiers de l'Admin UI les utilisent. Six classes `ob-*` et trois classes de `styles.css` (`page-heading`, `page-actions`, `page-hints`) sont retirées. `@openbastion/ui` ne porte plus aucune classe `ob-*`. Il reste 27 classes `ob-*`, toutes dans les écrans.
+- **Constaté** :
+  - Les règles contextuelles (`.ob-page:has(.dashboard-welcome)`, `.ob-page:has(.reference-metrics)`, `.screen-choice .ob-hint`, le `code` d'une consigne, le résumé du repli) sont réécrites par attribut, à spécificité égale. Une consigne doit donc porter `data-slot="hint"` partout : une garde lit les sources et l'exige.
+  - L'utilitaire de Tailwind pour le texte masqué pose `clip-path` et `border-width` ; `visuallyHiddenClass` reprend `clip` et `border: 0`.
+  - `AppPage` rendait aussi `page-heading`, `page-actions` et `page-hints`, de `styles.css` : la garde de compilation l'a montré, et elles sont converties avec le reste.
+- **Vérifié** :
+  - Planche de page, 11 cas, 6 972 relevés d'éléments : 0 écart (384 sur `--tw-*`, ignorés). Contre-épreuve : des consignes sans `data-slot` donnent 3 672 écarts.
+  - Moitié statique, Admin UI et portail : 22 règles retirées, 21 ajoutées, ordre commun identique. CSS de l'Admin UI 155,27 → 155,04 ko, du portail 156,16 → 155,94 ko.
+  - Routes de l'Admin UI, qui rendent `AdminPage` sur chaque écran : 0 écart sur 94 287 relevés (273 sur `--tw-*`, ignorés).
+  - `make ui-test ui-build` vert (Admin UI 468, portail 264). Cinq mutations tuées par les gardes.
+- **Non vérifié ici** : le portail en navigateur (il ne rend pas `AppPage`, et ses feuilles ne changent que par les règles retirées) ; les écrans de l'Admin UI avec données.
+- **Suite** : les classes des écrans, sections 02.2 à 02.4 de `primitives.css` (surfaces et formulaires, données opérationnelles, tables de données et filtres).

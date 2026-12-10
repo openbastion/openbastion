@@ -1940,31 +1940,10 @@ button:disabled:active {
    10. INVENTORY ERGONOMICS — page heading, guidance and account list
    ========================================================================== */
 
-/* Le titre et l'action principale de la page sur une même ligne, action à la portée du regard. */
-.page-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 0.6rem 1rem;
-  min-width: 0;
-}
-
-.page-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-}
-
-/* Plusieurs consignes ne repoussent plus les données sous la ligne de flottaison : elles se
-   déplient à la demande, sans rien retirer à ce qu'un opérateur doit savoir avant d'agir. */
-.page-hints {
-  display: grid;
-  gap: 0.35rem;
-  min-width: 0;
-}
-
-.page-hints > summary {
+/* Le titre, l'action principale et les consignes repliables de la page : pageHeadingClass,
+   pageActionsClass et pageHintsClass, dans @openbastion/ui (lib/page-classes.ts, ADR-0167). Le résumé
+   des consignes, enfant du repli, reste ici, par attribut, à la spécificité de la règle qu'il remplace. */
+[data-slot="page-hints"] > summary {
   width: fit-content;
   padding: 0.15rem 0;
   color: var(--ob-color-accent);
@@ -1973,11 +1952,11 @@ button:disabled:active {
   cursor: pointer;
 }
 
-.page-hints > summary:hover {
+[data-slot="page-hints"] > summary:hover {
   text-decoration: underline;
 }
 
-.page-hints > summary:focus-visible {
+[data-slot="page-hints"] > summary:focus-visible {
   outline: 2px solid var(--ob-color-focus);
   outline-offset: 2px;
   border-radius: var(--radius-sm);
@@ -2038,13 +2017,6 @@ button.ob-stat-card {
   color: var(--ob-color-accent);
   font-size: 0.8rem;
   font-weight: 600;
-}
-
-@media (max-width: 760px) {
-  .page-heading {
-    align-items: flex-start;
-    flex-direction: column;
-  }
 }
 
 /* ==========================================================================
@@ -2224,11 +2196,11 @@ button.ob-stat-card {
 /* ==========================================================================
    13. REFERENCE DASHBOARD — overview (1440 × 1080)
    ========================================================================== */
-.ob-page:has(.dashboard-welcome) { display: grid; gap: 1.25rem; }
-.ob-page:has(.dashboard-welcome) .ob-page-header { margin-bottom: 0; }
+[data-slot="page"]:has(.dashboard-welcome) { display: grid; gap: 1.25rem; }
+[data-slot="page"]:has(.dashboard-welcome) [data-slot="page-header"] { margin-bottom: 0; }
 /* Reference page title: 26px, 700, -0.5px tracking (SVG Layer_Page_Header). */
-.ob-page:has(.dashboard-welcome) .ob-page-header h2 { font-size: 1.625rem; font-weight: var(--ob-font-weight-bold); }
-.ob-page:has(.dashboard-welcome) .ob-hint { max-width: 62rem; font-size: 0.78rem; }
+[data-slot="page"]:has(.dashboard-welcome) [data-slot="page-header"] h2 { font-size: 1.625rem; font-weight: var(--ob-font-weight-bold); }
+[data-slot="page"]:has(.dashboard-welcome) [data-slot="hint"] { max-width: 62rem; font-size: 0.78rem; }
 .dashboard-welcome {
   display: flex;
   align-items: center;
@@ -2315,7 +2287,7 @@ button.ob-stat-card {
 /* ==========================================================================
    14. REFERENCE SESSIONS — two-pane workspace
    ========================================================================== */
-.ob-page:has(.reference-metrics) { display: grid; gap: 1.1rem; }
+[data-slot="page"]:has(.reference-metrics) { display: grid; gap: 1.1rem; }
 .session-tabs { min-width: 0; }
 .session-alert-tab-badge { font-size: 0.66rem; line-height: 1.2; }
 
@@ -2822,21 +2794,14 @@ button.ob-stat-card {
    16. REFERENCE PRIVILEGED ACCESS — resources, accounts and approvals
    (docs/ui/reference-screens/openbastion-acces-privilegies.svg, 1440 × 1080)
    ========================================================================== */
-/* Reference page head: 26px/700 title, 13.5px subtitle, actions on the same line. */
-.ob-page-subtitle {
-  max-width: 68ch;
-  color: var(--ob-color-text-secondary);
-  font-size: var(--ob-reference-page-subtitle-size);
-  line-height: 1.45;
-}
-
-.ob-page:has(.reference-metrics) .ob-page-header h2 {
+/* Reference page head: 26px/700 title, 13.5px subtitle (pageSubtitleClass, @openbastion/ui, ADR-0167), actions on the same line. */
+[data-slot="page"]:has(.reference-metrics) [data-slot="page-header"] h2 {
   font-size: var(--ob-reference-page-title-size);
   font-weight: var(--ob-font-weight-bold);
   letter-spacing: var(--ob-reference-page-title-tracking);
 }
 
-.ob-page:has(.reference-metrics) .ob-page-header { margin-bottom: 0; }
+[data-slot="page"]:has(.reference-metrics) [data-slot="page-header"] { margin-bottom: 0; }
 
 /* Indicator cards: 271 × 108, 12px radius, one figure and what it covers. */
 .reference-metrics {
@@ -3600,7 +3565,7 @@ button.ob-stat-card {
 .screen-choice { grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); margin-block: var(--ob-space-3); }
 .screen-choice legend,
 .screen-profile-form legend { padding-inline: 0.25rem; font-weight: 600; }
-.screen-choice .ob-hint { grid-column: 1 / -1; margin: 0; }
+.screen-choice [data-slot="hint"] { grid-column: 1 / -1; margin: 0; }
 
 @media (max-width: 760px) {
   .settings-fields { grid-template-columns: minmax(0, 1fr); }

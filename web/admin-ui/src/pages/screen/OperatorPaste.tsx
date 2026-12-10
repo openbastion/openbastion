@@ -1,5 +1,5 @@
 import { FormEvent, useRef, useState } from "react";
-import { Form, FormField, Input } from "@openbastion/ui";
+import { Form, FormField, Input, formActionsClass } from "@openbastion/ui";
 import { ApiError, SecretActionStepUpChallenge, sessionPath } from "../../shared/api";
 import { useSignedIn } from "../../shared/session";
 import { Button } from "../../shared/ui/Button";
@@ -120,7 +120,7 @@ export function OperatorPaste({ sessionId, protocol, pasteKey, send, credentials
                 <Input type="password" autoComplete="off" spellCheck={false} value={password} disabled={busy}
                   onChange={(event) => setPassword(event.target.value)} />
               </FormField>
-              <div className="ob-form-actions">
+              <div className={formActionsClass}>
                 <Button type="button" onClick={close} disabled={busy}>{t("common.actions.cancel")}</Button>
                 <Button type="submit" variant="primary" disabled={busy || password === ""}>
                   {busy ? t("common.actions.working") : t("screen.paste.continue")}

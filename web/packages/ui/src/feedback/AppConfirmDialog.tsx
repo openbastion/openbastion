@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogTitle } from "../components/AlertDialog";
 import { Alert } from "../components/Alert";
 import { Button } from "../components/Button";
+import { formActionsClass } from "../lib/page-classes";
 
 export type AppConfirmDialogProps = {
   title: string;
@@ -59,7 +60,7 @@ export function AppConfirmDialog({
         <AlertDialogTitle>{title}</AlertDialogTitle>
         <AlertDialogDescription>{description}</AlertDialogDescription>
         {error ? <Alert tone="danger">{error}</Alert> : null}
-        <div className="ob-form-actions">
+        <div data-slot="form-actions" className={formActionsClass}>
           <AlertDialogCancel><Button disabled={working} onClick={onCancel}>{cancelLabel}</Button></AlertDialogCancel>
           <Button variant={danger ? "danger" : "primary"} disabled={working} onClick={() => void submit()}>
             {working ? workingLabel : confirmLabel}

@@ -1,5 +1,5 @@
 import { FormEvent, ReactNode } from "react";
-import { Form } from "@openbastion/ui";
+import { Form, formActionsClass, hintClass } from "@openbastion/ui";
 import { Notice } from "../Notice";
 import { Button } from "./Button";
 
@@ -42,11 +42,11 @@ export function FormCard({
   return (
     <Form onSubmit={onSubmit} aria-label={label} aria-busy={submitting || undefined} noValidate={noValidate} className="ob-surface ob-form-card">
       {title ? <h3>{title}</h3> : null}
-      {hint ? <p className="ob-hint">{hint}</p> : null}
+      {hint ? <p data-slot="hint" className={hintClass}>{hint}</p> : null}
       <div className="ob-form-fields">{children}</div>
       <Notice error={error} ok={ok} />
       {footer}
-      <div className="ob-form-actions">
+      <div className={formActionsClass}>
         {secondaryAction}
         <Button type="submit" variant="primary" disabled={submitting}>
           {submitting && submittingLabel ? submittingLabel : submitLabel}

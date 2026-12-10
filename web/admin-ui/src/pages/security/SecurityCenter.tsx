@@ -6,6 +6,7 @@ import { AdminPage } from "../../shared/ui/AdminPage";
 import { Badge } from "../../shared/ui/Badge";
 import { useAppTranslation } from "../../shared/i18n";
 import type { TFunction } from "i18next";
+import { hintClass } from "@openbastion/ui";
 
 // `rotation` marks the reasons that concern a rotation: the "rotations in anomaly" counter reads
 // that flag instead of searching a translated sentence, which a translation would break.
@@ -85,7 +86,7 @@ export function SecurityCenter() {
             <div className="ob-section-heading">
               <div>
                 <h3 id="security-findings-title">{t("security.findings.title")}</h3>
-                <p className="ob-hint">{t("security.findings.hint")}</p>
+                <p data-slot="hint" className={hintClass}>{t("security.findings.hint")}</p>
               </div>
               <Badge>{t("security.findings.count", { count: findings.length })}</Badge>
             </div>

@@ -16,9 +16,10 @@ import {
   PaginationEllipsis, PaginationItem, PaginationLink, Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupLabel, SidebarHeader,
   SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarMenuLink, Tabs, TabsContent, TabsList, TabsTrigger,
   Calendar, Carousel, Chart, Resizable, Table, TableBody, TableCaption, TableCell, TableFooter, TableHead, TableHeader, TableRow, Toast, ToastProvider, Toaster,
+  AppCapabilityButton, AppConfirmDialog, AppPage,
 } from "@openbastion/ui";
 
-// ADR-0166, ADR-0167: the form, feedback, surface, overlay, navigation and content primitives of @openbastion/ui are written in Tailwind utilities on the token
+// ADR-0166, ADR-0167: the form, feedback, surface, overlay, navigation, content and page primitives of @openbastion/ui are written in Tailwind utilities on the token
 // theme. Two guarantees the rendering bench cannot give on its own: every class they render is a
 // utility Tailwind produces (a typo would silently draw nothing), and `cn` arbitrates a caller's
 // utilities against the primitive's the way the cascade used to.
@@ -37,6 +38,7 @@ const overlays = [
   <Drawer defaultOpen><DrawerContent><DrawerTitle>d</DrawerTitle></DrawerContent></Drawer>,
   <Popover defaultOpen><PopoverContent>p</PopoverContent></Popover>,
   <TooltipProvider><Tooltip defaultOpen><TooltipContent>t</TooltipContent></Tooltip></TooltipProvider>,
+  <AppConfirmDialog title="t" description="d" confirmLabel="c" cancelLabel="a" workingLabel="w" onConfirm={async () => true} onCancel={() => {}} />,
   <DropdownMenu defaultOpen modal={false}><DropdownMenuContent><DropdownMenuLabel>l</DropdownMenuLabel><DropdownMenuItem>i</DropdownMenuItem><DropdownMenuSeparator /></DropdownMenuContent></DropdownMenu>,
 ];
 
@@ -84,6 +86,9 @@ function renderedClasses(): string[] {
       {(["horizontal", "vertical", "both"] as const).map((a) => <Resizable key={a} axis={a} label={a}>r</Resizable>)}
       <ToastProvider><Toaster /></ToastProvider>
       {(["default", "success", "warning", "danger"] as const).map((v) => <Toast key={v} variant={v} title={v} description="d" onDismiss={() => {}} duration={0} />)}
+      <AppPage title="p" subtitle="s" hints={["a"]} actions={<Button>a</Button>}>c</AppPage>
+      <AppPage title="q" hints={["a", "b"]} hintsLabel="h">c</AppPage>
+      <AppCapabilityButton allowed={false} reason="r">b</AppCapabilityButton>
       <Table><TableCaption>c</TableCaption><TableHeader><TableRow><TableHead>h</TableHead></TableRow></TableHeader><TableBody><TableRow><TableCell>c</TableCell></TableRow></TableBody><TableFooter><TableRow><TableCell>f</TableCell></TableRow></TableFooter></Table>
     </>,
   );
@@ -99,7 +104,7 @@ function renderedClasses(): string[] {
   return [...names];
 }
 
-describe("form, feedback, surface, overlay, navigation and content primitives in Tailwind utilities (ADR-0166, ADR-0167)", () => {
+describe("form, feedback, surface, overlay, navigation, content and page primitives in Tailwind utilities (ADR-0166, ADR-0167)", () => {
   it("render no .ob-* class, and each control carries its data-slot", () => {
     const names = renderedClasses();
     expect(names.filter((c) => c.startsWith("ob-"))).toEqual([]);
@@ -117,7 +122,8 @@ describe("form, feedback, surface, overlay, navigation and content primitives in
       "command-separator", "command-empty", "calendar", "carousel", "carousel-viewport", "carousel-slide", "carousel-controls",
       "carousel-control", "chart", "chart-bar", "chart-line", "chart-label", "resizable", "toaster", "toast", "toast-copy", "toast-title",
       "toast-description", "toast-close", "table-container", "table", "table-caption", "table-header", "table-body", "table-footer",
-      "table-row", "table-head", "table-cell"]) {
+      "table-row", "table-head", "table-cell", "page", "page-header", "page-heading", "page-actions", "page-hints", "page-subtitle", "hint", "gated-action",
+      "form-actions"]) {
       expect(renderedSlots.has(slot), slot).toBe(true);
     }
   });
@@ -238,6 +244,29 @@ describe("form, feedback, surface, overlay, navigation and content primitives in
       expect(classes).toContain(`[&:is([data-axis=horizontal],[data-axis=both])]:data-[size=${step}]:${width}`);
       expect(classes).toContain(`[&:is([data-axis=vertical],[data-axis=both])]:data-[size=${step}]:${height}`);
     }
+  });
+
+  it("give every hint of the sources its data-slot, which the rules reaching it from outside select, and no source a converted ob-* class", async () => {
+    // A dashboard page, a screen choice and a hint's code reach the hint by `[data-slot="hint"]`
+    // (styles.css, primitives.css): a hint rendered with `hintClass` alone would lose them.
+    type Fs = { readFileSync(p: string, e: "utf8"): string; readdirSync(p: string, o: { recursive: true }): string[] };
+    const fsModule = "node:fs";
+    const fs = (await import(/* @vite-ignore */ fsModule)) as Fs;
+    const roots = [`${cwd}/src`, `${cwd}/../user-portal/src`, `${cwd}/../packages/ui/src`];
+    const sources = roots.flatMap((root) => fs.readdirSync(root, { recursive: true })
+      .filter((f) => f.endsWith(".tsx") && !f.includes(".test.")).map((f) => [`${root}/${f}`, fs.readFileSync(`${root}/${f}`, "utf8")] as const));
+    expect(sources.length).toBeGreaterThan(100);
+    const unslotted: string[] = [];
+    const converted: string[] = [];
+    for (const [file, text] of sources) {
+      for (const m of text.matchAll(/hintClass\b/g)) {
+        const tag = text.slice(text.lastIndexOf("<", m.index), m.index);
+        if (/^<[a-z]/.test(tag) && !tag.includes('data-slot="hint"')) unslotted.push(`${file}:${text.slice(0, m.index).split("\n").length}`);
+      }
+      if (/["'` ]ob-(page|page-header|page-subtitle|hint|form-actions|visually-hidden|gated-action)["'` ]/.test(text)) converted.push(file);
+    }
+    expect(unslotted).toEqual([]);
+    expect(converted).toEqual([]);
   });
 
   it("keep the line height when a caller sets only the size: the tokens' text-* has none", () => {

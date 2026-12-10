@@ -1,5 +1,5 @@
 import { FormEvent, useCallback, useEffect, useState } from "react";
-import { Alert, Badge, Button, FormField, Select, Textarea, noticeClass } from "@openbastion/ui";
+import { Alert, Badge, Button, FormField, Select, Textarea, noticeClass, visuallyHiddenClass } from "@openbastion/ui";
 import { ApiError, Page, Session, sessionPath } from "../../shared/api";
 import { useSignedIn } from "../../shared/session";
 import { useAppTranslation } from "../../shared/i18n";
@@ -90,7 +90,7 @@ export function BreakGlassReviews() {
       {!loading && !loadError && page && page.items.length > 0 ? (
         <div className="ob-table-wrap">
           <table className="ob-data-table">
-            <caption className="ob-visually-hidden">{t("sessions.reviews.caption")}</caption>
+            <caption className={visuallyHiddenClass}>{t("sessions.reviews.caption")}</caption>
             <thead>
               <tr>
                 <th scope="col">{t("sessions.columns.session")}</th>

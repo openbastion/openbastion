@@ -1,5 +1,5 @@
 import { FormEvent, useState } from "react";
-import { Checkbox, FormField, Input, Label, Select, Textarea } from "@openbastion/ui";
+import { Checkbox, FormField, Input, Label, Select, Textarea, hintClass } from "@openbastion/ui";
 import { useSignedIn } from "../../shared/session";
 import { FormCard } from "../../shared/ui/FormCard";
 import { useAppTranslation } from "../../shared/i18n";
@@ -100,7 +100,7 @@ export function OnboardAccount({ onDone }: { onDone: (id: string) => void }) {
           <Textarea value={f.hostKey} onChange={set("hostKey")} rows={2} spellCheck={false} placeholder="ssh-ed25519 AAAA…" />
         </FormField>
       ) : (
-        <p className="ob-hint wide">{t("accounts.onboard.tlsHint")}</p>
+        <p data-slot="hint" className={`${hintClass} wide`}>{t("accounts.onboard.tlsHint")}</p>
       )}
       <Label className="check">
         <Checkbox checked={approvalRequired} onChange={(e) => setApprovalRequired(e.target.checked)} />

@@ -1,5 +1,5 @@
 import { FormEvent, useState } from "react";
-import { Alert, Button, Checkbox, FormField, Label, Select } from "@openbastion/ui";
+import { Alert, Button, Checkbox, FormField, Label, Select, formActionsClass, hintClass } from "@openbastion/ui";
 import { Account, ScreenChannel, ScreenColorDepth, ScreenProfile } from "../../shared/api";
 import { Modal } from "../../shared/ui/Modal";
 import { useAppTranslation } from "../../shared/i18n";
@@ -101,10 +101,10 @@ export function ScreenProfileDialog({
             {screenColorDepths.map((depth) => <option key={depth} value={depth}>{t(`screen.depth.d${depth}`)}</option>)}
           </Select>
         </FormField>
-        <p className="ob-hint">{t("accounts.screenProfile.hint")}</p>
+        <p data-slot="hint" className={hintClass}>{t("accounts.screenProfile.hint")}</p>
         {problem ? <Alert tone="warning">{t(`accounts.screenProfile.problems.${problem}`)}</Alert> : null}
         {error ? <Alert tone="danger">{error}</Alert> : null}
-        <div className="ob-form-actions">
+        <div className={formActionsClass}>
           <Button type="button" disabled={working} onClick={onCancel}>{t("common.actions.cancel")}</Button>
           {account.screenProfile ? (
             <Button type="button" disabled={working} onClick={() => void save(null)}>{t("accounts.screenProfile.remove")}</Button>

@@ -169,16 +169,16 @@ describe("@openbastion/ui — AppShell structure (ADR-0137 §8, incrément 3)", 
     );
     const heading = screen.getByRole("heading", { level: 2, name: "Comptes" });
     expect(heading.getAttribute("tabindex")).toBe("-1");
-    expect(screen.getByText("Les comptes du coffre").className).toBe("ob-page-subtitle");
-    expect(screen.getByText("Le secret n’est jamais rendu").className).toBe("ob-hint");
+    expect(screen.getByText("Les comptes du coffre").getAttribute("data-slot")).toBe("page-subtitle");
+    expect(screen.getByText("Le secret n’est jamais rendu").getAttribute("data-slot")).toBe("hint");
     expect(screen.queryByText("Consignations")).toBeNull();
-    expect(screen.getByRole("button", { name: "Enregistrer" }).parentElement?.classList.contains("page-actions")).toBe(true);
+    expect(screen.getByRole("button", { name: "Enregistrer" }).parentElement?.getAttribute("data-slot")).toBe("page-actions");
   });
 
   it("folds several hints into one disclosure whose label the application supplies", () => {
     render(<AppPageHead title="Sessions" hints={["Un", "Deux", "Trois"]} hintsLabel="À savoir avant d’agir (3)" />);
     const disclosure = screen.getByText("À savoir avant d’agir (3)").closest("details");
-    expect(disclosure?.classList.contains("page-hints")).toBe(true);
+    expect(disclosure?.getAttribute("data-slot")).toBe("page-hints");
     expect(within(disclosure as HTMLElement).getAllByText(/^(Un|Deux|Trois)$/)).toHaveLength(3);
   });
 });

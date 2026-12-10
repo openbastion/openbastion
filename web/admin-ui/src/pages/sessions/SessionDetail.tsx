@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Button, FormField, Select } from "@openbastion/ui";
+import { Button, FormField, Select, formActionsClass, hintClass } from "@openbastion/ui";
 import { ScreenChannel, ScreenChoice, ScreenColorDepth, Session } from "../../shared/api";
 import { useAppTranslation } from "../../shared/i18n";
 import { SecretInjection } from "./SecretInjection";
@@ -103,10 +103,10 @@ export function SessionDetail({
                   <option value="32">{t("screen.depth.d32")}</option>
                 </Select>
               </FormField>
-              <p className="ob-hint" id={`screen-choice-hint-${session.id}`}>{t("screen.choice.hint")}</p>
+              <p data-slot="hint" className={hintClass} id={`screen-choice-hint-${session.id}`}>{t("screen.choice.hint")}</p>
             </fieldset>
           ) : null}
-          <div className="ob-form-actions">
+          <div className={formActionsClass}>
             {session.protocol === "vnc" || session.protocol === "rdp" ? (
               <span title={mayOpen ? undefined : t("sessions.detail.screenRequesterOnly")}>
                 <Button
