@@ -1,8 +1,5 @@
 import { useState } from "react";
-import {
-  AppConfirmDialog, Badge, Button, Dialog, DialogContent, DialogDescription, DialogTitle,
-  Sheet, SheetContent, SheetDescription, SheetTitle,
-} from "@openbastion/ui";
+import { AppConfirmDialog, Badge, Button, Dialog, DialogContent, DialogDescription, DialogTitle, Sheet, SheetContent, SheetDescription, SheetTitle, visuallyHiddenClass } from "@openbastion/ui";
 import { useAppTranslation } from "../../shared/i18n";
 import { simulatedSessions, type SimulatedSession, type TakeOverMode } from "./simulatedData";
 import { SimulatedBadge } from "./SimulatedBadge";
@@ -42,7 +39,7 @@ export function SimulatedSessions() {
 
       <div className="ob-table-wrap reference-table-wrap">
         <table className="ob-data-table reference-table simulated-sessions-table">
-          <caption className="ob-visually-hidden">{t("simulated.sessions.title")}</caption>
+          <caption className={visuallyHiddenClass}>{t("simulated.sessions.title")}</caption>
           <thead>
             <tr>
               {["session", "user", "target", "duration", "rtt", "state", "actions"].map((key) => (

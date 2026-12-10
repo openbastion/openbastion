@@ -1,5 +1,6 @@
 import { type ReactNode } from "react";
 import { cn } from "../lib/cn";
+import { hintClass, pageActionsClass, pageClass, pageHeaderClass, pageHeadingClass, pageHintsClass, pageSubtitleClass } from "../lib/page-classes";
 
 export type AppPageHeadProps = {
   title: string;
@@ -13,22 +14,22 @@ export type AppPageHeadProps = {
 
 export function AppPageHead({ title, subtitle, hints = [], hintsLabel = "Consignations", actions }: AppPageHeadProps) {
   return (
-    <header className="ob-page-header">
-      <div className="page-heading">
+    <header data-slot="page-header" className={pageHeaderClass}>
+      <div data-slot="page-heading" className={pageHeadingClass}>
         <h2 tabIndex={-1} data-confirm-focus-fallback>{title}</h2>
-        {actions ? <div className="page-actions">{actions}</div> : null}
+        {actions ? <div data-slot="page-actions" className={pageActionsClass}>{actions}</div> : null}
       </div>
-      {subtitle ? <p className="ob-page-subtitle">{subtitle}</p> : null}
+      {subtitle ? <p data-slot="page-subtitle" className={pageSubtitleClass}>{subtitle}</p> : null}
       {hints.length > 1 ? (
-        <details className="page-hints">
+        <details data-slot="page-hints" className={pageHintsClass}>
           <summary>{hintsLabel}</summary>
           {hints.map((hint, index) => (
-            <p className="ob-hint" key={index}>{hint}</p>
+            <p data-slot="hint" className={hintClass} key={index}>{hint}</p>
           ))}
         </details>
       ) : (
         hints.map((hint, index) => (
-          <p className="ob-hint" key={index}>{hint}</p>
+          <p data-slot="hint" className={hintClass} key={index}>{hint}</p>
         ))
       )}
     </header>
@@ -44,7 +45,7 @@ export type AppPageProps = AppPageHeadProps & {
 // operator must know before acting, then the screen itself.
 export function AppPage({ children, className, ...head }: AppPageProps) {
   return (
-    <section className={cn("ob-page", className)}>
+    <section data-slot="page" className={cn(pageClass, className)}>
       <AppPageHead {...head} />
       {children}
     </section>

@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
-import { Checkbox, Form, Label, Select } from "@openbastion/ui";
+import { Checkbox, Form, Label, Select, formActionsClass, hintClass } from "@openbastion/ui";
 import { AdminTab, DensityPreference, OperatorPreferences, ThemePreference } from "../operatorPreferences";
 import { Button } from "./Button";
 import { useAppTranslation } from "../i18n";
@@ -70,7 +70,7 @@ export function OperatorPreferencesDialog({
         <header className="preferences-dialog-head">
           <div>
             <h2 id="operator-preferences-title">{t("preferences.title")}</h2>
-            <p className="ob-hint">{t("preferences.intro")}</p>
+            <p data-slot="hint" className={hintClass}>{t("preferences.intro")}</p>
           </div>
           <Button variant="icon" className="preferences-close" aria-label={t("preferences.close")} onClick={onClose}>×</Button>
         </header>
@@ -124,10 +124,10 @@ export function OperatorPreferencesDialog({
               <div><dt>{t("preferences.shortcuts.section")}</dt><dd><kbd>Alt</kbd> + <kbd>{t("preferences.shortcuts.shiftKey")}</kbd> + <kbd>1–6</kbd></dd></div>
               <div><dt>{t("preferences.shortcuts.close")}</dt><dd><kbd>{t("preferences.shortcuts.escapeKey")}</kbd></dd></div>
             </dl>
-            <p className="ob-hint">{t("preferences.shortcuts.hint")}</p>
+            <p data-slot="hint" className={hintClass}>{t("preferences.shortcuts.hint")}</p>
           </section>
           {storageError ? <p className="preferences-storage-error" role="alert">{t("preferences.storageError")}</p> : null}
-          <div className="ob-form-actions">
+          <div className={formActionsClass}>
             <Button onClick={onClose}>{t("common.actions.cancel")}</Button>
             <Button type="submit" variant="primary">{t("preferences.save")}</Button>
           </div>

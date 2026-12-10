@@ -1,4 +1,4 @@
-import { Button, Label, Select, Slider } from "@openbastion/ui";
+import { Button, Label, Select, Slider, formActionsClass, hintClass } from "@openbastion/ui";
 import { useAppTranslation } from "../../shared/i18n";
 
 // The controls of a replay, under its frame (ADR-0088): play or pause, step, position, speed, and
@@ -31,7 +31,7 @@ export function ReplayControls({
   const { t, i18n } = useAppTranslation();
   return (
     <>
-      <div className="ob-form-actions replay-controls">
+      <div className={`${formActionsClass} replay-controls`}>
         <Button variant="primary" onClick={onPlay}>
           {playing ? t("replay.pause") : t("replay.play")}
         </Button>
@@ -54,7 +54,7 @@ export function ReplayControls({
           </Select>
         </Label>
       </div>
-      <p className="ob-hint" role="status">
+      <p data-slot="hint" className={hintClass} role="status">
         {t("replay.status", { sequence, position: position + 1, loaded })}{" "}
         <time dateTime={at.toISOString()}>{at.toLocaleString(i18n.language)}</time>. {endText}
       </p>

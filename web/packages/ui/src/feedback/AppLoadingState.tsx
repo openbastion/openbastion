@@ -1,4 +1,5 @@
 import { cn } from "../lib/cn";
+import { visuallyHiddenClass } from "../lib/page-classes";
 import { skeletonClass } from "../components/Skeleton";
 
 export type AppLoadingStateProps = {
@@ -13,7 +14,7 @@ export type AppLoadingStateProps = {
 export function AppLoadingState({ label, lines = 3, className }: AppLoadingStateProps) {
   return (
     <div className={cn("app-loading-state", className)} role="status" aria-busy="true" aria-live="polite">
-      <span className="ob-visually-hidden">{label}</span>
+      <span className={visuallyHiddenClass}>{label}</span>
       {Array.from({ length: lines }, (_, index) => (
         <span key={index} data-slot="skeleton" className={skeletonClass} aria-hidden="true" />
       ))}

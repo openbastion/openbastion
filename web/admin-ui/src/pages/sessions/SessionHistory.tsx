@@ -4,7 +4,7 @@ import { useSignedIn } from "../../shared/session";
 import { useAppTranslation } from "../../shared/i18n";
 import { Notice } from "../../shared/Notice";
 import { StatusBadge } from "../../shared/ui/StatusBadge";
-import { Badge, Button, Form, Input, Label, Select } from "@openbastion/ui";
+import { Badge, Button, Form, Input, Label, Select, visuallyHiddenClass } from "@openbastion/ui";
 import { ChevronDown, Search } from "@openbastion/icons";
 
 function datePart(date: Date): string {
@@ -164,7 +164,7 @@ export function SessionHistory() {
       {!loading && page && page.sessions.length > 0 ? (
         <div className="reference-table-wrap">
           <table className="reference-table session-history-table">
-            <caption className="ob-visually-hidden">{t("sessions.history.caption")}</caption>
+            <caption className={visuallyHiddenClass}>{t("sessions.history.caption")}</caption>
             <thead><tr>
               <th scope="col">{t("sessions.columns.user")}</th>
               <th scope="col">{t("sessions.columns.target")}</th>

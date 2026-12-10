@@ -2,7 +2,7 @@ import { FormEvent, useRef, useState } from "react";
 import { ApiError, SecretActionStepUpChallenge, Session, sessionPath } from "../../shared/api";
 import { Notice } from "../../shared/Notice";
 import { useSignedIn } from "../../shared/session";
-import { AppConfirmDialog, Button, Form, FormField, Input } from "@openbastion/ui";
+import { AppConfirmDialog, Button, Form, FormField, Input, hintClass } from "@openbastion/ui";
 import { GatedButton } from "../../shared/ui/GatedButton";
 import { Credentials, sign } from "@openbastion/auth-ui";
 import { useAppTranslation } from "../../shared/i18n";
@@ -135,14 +135,14 @@ export function SecretInjection({ session, credentials, onConflict }: { session:
   return (
     <section className="ob-surface ob-panel secret-injection" aria-labelledby={`secret-injection-${session.id}`}>
       <h3 id={`secret-injection-${session.id}`}>{t("sessions.secretInjection.title")}</h3>
-      <p className="ob-hint">{t("sessions.secretInjection.account", { account: session.privilegedAccountId })}</p>
+      <p data-slot="hint" className={hintClass}>{t("sessions.secretInjection.account", { account: session.privilegedAccountId })}</p>
       {!challenge ? (
         <GatedButton capability="secrets.inject" variant="primary" onClick={() => { setStartError(undefined); setConfirming(true); }}>
           {t("sessions.secretInjection.start")}
         </GatedButton>
       ) : (
         <div className="ob-form-fields" aria-busy={busy}>
-          <p className="ob-hint">{t("sessions.secretInjection.challengeExpires", { seconds: challenge.expires_in })}</p>
+          <p data-slot="hint" className={hintClass}>{t("sessions.secretInjection.challengeExpires", { seconds: challenge.expires_in })}</p>
           {challenge.factors.includes("totp") ? (
             <Form onSubmit={submitTOTP} aria-label={t("sessions.secretInjection.totpForm")}>
               <FormField id="secret-injection-totp" label={t("secondFactor.codeLabel")} required>

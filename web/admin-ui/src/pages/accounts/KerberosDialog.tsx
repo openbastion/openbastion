@@ -1,5 +1,5 @@
 import { FormEvent, useState } from "react";
-import { Alert, Button, FormField, Input, Textarea } from "@openbastion/ui";
+import { Alert, Button, FormField, Input, Textarea, formActionsClass, hintClass } from "@openbastion/ui";
 import { Account, KerberosSettings } from "../../shared/api";
 import { Modal } from "../../shared/ui/Modal";
 import { useAppTranslation } from "../../shared/i18n";
@@ -85,15 +85,15 @@ export function KerberosDialog({
         <FormField id="kerberos-kdcs" label={t("accounts.kerberos.kdcs")} description={t("accounts.kerberos.kdcsHint", { max: maxKerberosKDCs })}>
           <Textarea value={kdcText} onChange={(e) => setKdcText(e.target.value)} rows={4} spellCheck={false} />
         </FormField>
-        <p className="ob-hint">
+        <p data-slot="hint" className={hintClass}>
           {account.targetDomain
             ? t("accounts.kerberos.principal", { principal: `TERMSRV/${account.targetDomain}` })
             : t("accounts.kerberos.notPinned")}
         </p>
-        <p className="ob-hint">{t("accounts.kerberos.hint")}</p>
+        <p data-slot="hint" className={hintClass}>{t("accounts.kerberos.hint")}</p>
         {problem ? <Alert tone="warning">{t(`accounts.kerberos.problems.${problem}`, { max: maxKerberosKDCs })}</Alert> : null}
         {error ? <Alert tone="danger">{error}</Alert> : null}
-        <div className="ob-form-actions">
+        <div className={formActionsClass}>
           <Button type="button" disabled={working} onClick={onCancel}>{t("common.actions.cancel")}</Button>
           {account.kerberos ? (
             <Button type="button" disabled={working} onClick={() => void save(null)}>{t("accounts.kerberos.remove")}</Button>

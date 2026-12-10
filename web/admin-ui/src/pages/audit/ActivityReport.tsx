@@ -3,7 +3,7 @@ import { useCapabilities } from "../../shared/capabilities";
 import { ActivityDecisionCounts, ActivitySeverityCounts, ApiError, ServedPrivilegedActivityReport } from "../../shared/api";
 import { useSignedIn } from "../../shared/session";
 import { useAppTranslation } from "../../shared/i18n";
-import { Badge, Button, Input, Label, noticeClass } from "@openbastion/ui";
+import { Badge, Button, Input, Label, noticeClass, visuallyHiddenClass } from "@openbastion/ui";
 
 // The privileged-activity report (ADR-0160): what happened on privileged access over a closed
 // period, counted by the Audit Service on the verified audit history. Each read is written to
@@ -163,7 +163,7 @@ export function ActivityReport({ now = () => Date.now() }: { now?: () => number 
 
           <h4>{t("activityReport.decisions.title")}</h4>
           <div className="ob-table-wrap"><table className="ob-data-table">
-            <thead><tr><th scope="col"><span className="ob-visually-hidden">{t("activityReport.decisions.kind")}</span></th><th scope="col">{t("activityReport.decisions.requested")}</th><th scope="col">{t("activityReport.decisions.approved")}</th><th scope="col">{t("activityReport.decisions.rejected")}</th></tr></thead>
+            <thead><tr><th scope="col"><span className={visuallyHiddenClass}>{t("activityReport.decisions.kind")}</span></th><th scope="col">{t("activityReport.decisions.requested")}</th><th scope="col">{t("activityReport.decisions.approved")}</th><th scope="col">{t("activityReport.decisions.rejected")}</th></tr></thead>
             <tbody>{decisions(t("activityReport.decisions.approvals"), r.approvals)}{decisions(t("activityReport.decisions.breakGlass"), r.break_glass)}</tbody>
           </table></div>
 
@@ -172,7 +172,7 @@ export function ActivityReport({ now = () => Date.now() }: { now?: () => number 
 
           <h4>{t("activityReport.alerts.title")}</h4>
           <div className="ob-table-wrap"><table className="ob-data-table">
-            <thead><tr><th scope="col"><span className="ob-visually-hidden">{t("activityReport.alerts.kind")}</span></th>{severities.map((s) => <th scope="col" key={s}>{t(`activityReport.alerts.severity.${s}`)}</th>)}</tr></thead>
+            <thead><tr><th scope="col"><span className={visuallyHiddenClass}>{t("activityReport.alerts.kind")}</span></th>{severities.map((s) => <th scope="col" key={s}>{t(`activityReport.alerts.severity.${s}`)}</th>)}</tr></thead>
             <tbody>{severityRow(t("activityReport.alerts.detected"), r.alerts.detected)}{severityRow(t("activityReport.alerts.acknowledged"), r.alerts.acknowledged)}</tbody>
           </table></div>
 

@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
-import { Button, FormField, Input, Select, Textarea } from "@openbastion/ui";
+import { Button, FormField, Input, Select, Textarea, hintClass } from "@openbastion/ui";
 import { ApiError, Session, UsableAccount, UsableAccounts } from "../../shared/api";
 import { useSignedIn } from "../../shared/session";
 import { useAppTranslation } from "../../shared/i18n";
@@ -122,8 +122,8 @@ export function SessionRequest({ onDone, onCancel }: { onDone: (s: Session) => v
       footer={
         <>
           {hasProblems ? <p className="text-danger text-[0.8rem] leading-[1.4]" role="alert">{t("sessions.request.errors.summary")}</p> : null}
-          <p className="ob-hint">{t("sessions.request.notApproval")}</p>
-          <p className="ob-hint">{t("sessions.request.requiredNote")}</p>
+          <p data-slot="hint" className={hintClass}>{t("sessions.request.notApproval")}</p>
+          <p data-slot="hint" className={hintClass}>{t("sessions.request.requiredNote")}</p>
         </>
       }
       secondaryAction={onCancel ? <Button type="button" onClick={onCancel}>{t("sessions.request.cancel")}</Button> : undefined}

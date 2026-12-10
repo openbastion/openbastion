@@ -1,4 +1,5 @@
 import { ReactNode } from "react";
+import { visuallyHiddenClass } from "@openbastion/ui";
 
 // The cards of the reference screens that pair a capability list with a side panel
 // (docs/ui/reference-screens/openbastion-parametres*.svg, openbastion-infrastructure.svg):
@@ -28,7 +29,7 @@ export function ReferenceCard({
     <section className={`reference-card reference-card--${tone}` + (className ? ` ${className}` : "")} aria-label={title}>
       <header className="reference-card-head">
         <div className="reference-card-heading">
-          <h3 className={hideTitle ? "ob-visually-hidden" : undefined}>{title}</h3>
+          <h3 className={hideTitle ? visuallyHiddenClass : undefined}>{title}</h3>
           {subtitle ? <p className="reference-card-subtitle">{subtitle}</p> : null}
         </div>
         {badge}

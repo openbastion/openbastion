@@ -1,4 +1,4 @@
-import { Button, Input, Label } from "@openbastion/ui";
+import { Button, Input, Label, visuallyHiddenClass } from "@openbastion/ui";
 import { useAppTranslation } from "../../shared/i18n";
 import { ReferenceCard, ReferenceFact, ReferenceFacts, ReferenceState, ReferenceSwitch } from "../../shared/ui/ReferenceCard";
 
@@ -68,7 +68,7 @@ export function GeneralSettings({ onOpenIdentities }: { onOpenIdentities?: () =>
             </div>
             <ReferenceSwitch checked label={t("settings.general.defaultSecurity.approval.state")} />
           </div>
-          <p className="ob-visually-hidden">{t("settings.general.defaultSecurity.readonly")}</p>
+          <p className={visuallyHiddenClass}>{t("settings.general.defaultSecurity.readonly")}</p>
         </ReferenceCard>
 
         <p className="settings-footnote">{t("settings.general.lastChange")}</p>

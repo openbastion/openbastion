@@ -10,7 +10,7 @@ import { useAppTranslation } from "../../shared/i18n";
 import { SimulatedAuditEvents } from "../mockup/SimulatedAuditEvents";
 import { useCapabilities } from "../../shared/capabilities";
 import { ActivityReport } from "./ActivityReport";
-import { Button, Input, Label, Select, Tabs, TabsContent, TabsList, TabsTrigger } from "@openbastion/ui";
+import { Button, Input, Label, Select, Tabs, TabsContent, TabsList, TabsTrigger, visuallyHiddenClass } from "@openbastion/ui";
 import { ChevronDown, Download, Search } from "@openbastion/icons";
 import { countByKind, findingsFor } from "./posture";
 
@@ -193,7 +193,7 @@ export function AuditCompliance({
             </div>
             <div className="ob-table-wrap reference-table-wrap">
               <table className="ob-data-table reference-table audit-journal-table">
-                <caption className="ob-visually-hidden">{t("auditCompliance.journal.title")}</caption>
+                <caption className={visuallyHiddenClass}>{t("auditCompliance.journal.title")}</caption>
                 <thead>
                   <tr>
                     <th scope="col">{t("auditCompliance.journal.columns.timestamp")}</th>
@@ -201,7 +201,7 @@ export function AuditCompliance({
                     <th scope="col">{t("auditCompliance.journal.columns.event")}</th>
                     <th scope="col">{t("auditCompliance.journal.columns.resource")}</th>
                     <th scope="col">{t("auditCompliance.journal.columns.result")}</th>
-                    <th scope="col"><span className="ob-visually-hidden">{t("auditCompliance.journal.columns.details")}</span></th>
+                    <th scope="col"><span className={visuallyHiddenClass}>{t("auditCompliance.journal.columns.details")}</span></th>
                   </tr>
                 </thead>
                 <tbody>

@@ -7,7 +7,7 @@ import { ScreenViewer } from "../screen/ScreenViewer";
 import { AttachedScreen, SessionDetail } from "./SessionDetail";
 import { SessionRequest } from "./SessionRequest";
 import { StatusBadge } from "../../shared/ui/StatusBadge";
-import { AppConfirmDialog, Badge, Button, Form, Input, Label, Tabs, TabsContent, TabsList, TabsTrigger } from "@openbastion/ui";
+import { AppConfirmDialog, Badge, Button, Form, Input, Label, Tabs, TabsContent, TabsList, TabsTrigger, hintClass } from "@openbastion/ui";
 import { Download, Search } from "@openbastion/icons";
 import { ReferenceMetric } from "../../shared/ui/ReferenceMetric";
 import { Modal } from "../../shared/ui/Modal";
@@ -343,7 +343,7 @@ export function Sessions({
                     // do and nothing else; an unknown caller sees both, and the Broker decides.
                     who?.sub && who.sub === found.requestedBy ? (
                       <div className="sessions-live-decision-actions">
-                        <p className="ob-hint">{t("sessions.pending.ownRequest")}</p>
+                        <p data-slot="hint" className={hintClass}>{t("sessions.pending.ownRequest")}</p>
                         {found.breakGlass ? (
                           <Button variant="danger" aria-label={t("sessions.pending.withdrawAria", { id: found.id })} onClick={() => askDecision("reject", found)}>{t("sessions.pending.withdraw")}</Button>
                         ) : null}

@@ -1,7 +1,8 @@
 import { ReactNode } from "react";
 import { useAppTranslation } from "../i18n";
+import { hintClass, pageActionsClass, pageClass, pageHeaderClass, pageHeadingClass, pageHintsClass, pageSubtitleClass } from "@openbastion/ui";
 
-// The frame of every signed-in screen (@openbastion/design-tokens/styles.css: `.page`, `.page-head`, `.hint`). Hints
+// The frame of every signed-in screen (@openbastion/ui page classes, `data-slot="page"`, `"page-header"`, `"hint"`). Hints
 // are what an operator must know before acting on the screen, never a tour of it.
 export function AdminPage({
   title,
@@ -19,7 +20,7 @@ export function AdminPage({
   children?: ReactNode;
 }) {
   return (
-    <section className="ob-page">
+    <section data-slot="page" className={pageClass}>
       <PageHead title={title} subtitle={subtitle} hints={hints} actions={actions} />
       {children}
     </section>
@@ -41,24 +42,24 @@ export function PageHead({
 }) {
   const { t } = useAppTranslation();
   return (
-    <header className="ob-page-header">
-      <div className="page-heading">
+    <header data-slot="page-header" className={pageHeaderClass}>
+      <div data-slot="page-heading" className={pageHeadingClass}>
         <h2 tabIndex={-1} data-confirm-focus-fallback>{title}</h2>
-        {actions ? <div className="page-actions">{actions}</div> : null}
+        {actions ? <div data-slot="page-actions" className={pageActionsClass}>{actions}</div> : null}
       </div>
-      {subtitle ? <p className="ob-page-subtitle">{subtitle}</p> : null}
+      {subtitle ? <p data-slot="page-subtitle" className={pageSubtitleClass}>{subtitle}</p> : null}
       {hints.length > 1 ? (
-        <details className="page-hints">
+        <details data-slot="page-hints" className={pageHintsClass}>
           <summary>{t("common.hints", { count: hints.length })}</summary>
           {hints.map((hint, i) => (
-            <p className="ob-hint" key={i}>
+            <p data-slot="hint" className={hintClass} key={i}>
               {hint}
             </p>
           ))}
         </details>
       ) : (
         hints.map((hint, i) => (
-          <p className="ob-hint" key={i}>
+          <p data-slot="hint" className={hintClass} key={i}>
             {hint}
           </p>
         ))

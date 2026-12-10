@@ -4,7 +4,7 @@ import { useSignedIn } from "../../shared/session";
 import { useCapabilities } from "../../shared/capabilities";
 import { useAppTranslation } from "../../shared/i18n";
 import { ReferencePager } from "../../shared/ui/ReferencePager";
-import { Alert, AppConfirmDialog, Button, Form, Input, Label } from "@openbastion/ui";
+import { Alert, AppConfirmDialog, Button, Form, Input, Label, formActionsClass, visuallyHiddenClass } from "@openbastion/ui";
 
 type ManagerView = { userId: string; manager: { userId: string; updatedAt: string } | null; revision: number };
 type ReportsPage = { items: { userId: string; updatedAt: string }[]; page: number; pageSize: number; totalItems: number; revision: number };
@@ -133,7 +133,7 @@ export function ApprovalHierarchy() {
             {t("accounts.hierarchy.userId")}
             <Input value={userId} onChange={(event) => { setUserId(event.target.value); setManagerView(undefined); }} maxLength={128} required autoComplete="off" />
           </Label>
-          <div className="ob-form-actions">
+          <div className={formActionsClass}>
             <Button type="submit" disabled={loading || !mayRead}>{loading ? t("common.actions.working") : t("accounts.hierarchy.lookup")}</Button>
           </div>
         </Form>
@@ -148,7 +148,7 @@ export function ApprovalHierarchy() {
                   {t("accounts.hierarchy.newManagerId")}
                   <Input value={managerUserId} onChange={(event) => setManagerUserId(event.target.value)} maxLength={128} required autoComplete="off" />
                 </Label>
-                <div className="ob-form-actions">
+                <div className={formActionsClass}>
                   <Button type="submit">{t("accounts.hierarchy.save")}</Button>
                   {managerView.manager ? <Button type="button" variant="danger" onClick={() => proposeChange("remove")}>{t("accounts.hierarchy.remove")}</Button> : null}
                 </div>
@@ -165,7 +165,7 @@ export function ApprovalHierarchy() {
             {t("accounts.hierarchy.managerId")}
             <Input value={reportsManagerId} onChange={(event) => { setReportsManagerId(event.target.value); setReports(undefined); }} maxLength={128} required autoComplete="off" />
           </Label>
-          <div className="ob-form-actions">
+          <div className={formActionsClass}>
             <Button type="submit" disabled={reportsLoading || !mayReadReports}>{reportsLoading ? t("common.actions.working") : t("accounts.hierarchy.showReports")}</Button>
           </div>
         </Form>
@@ -175,7 +175,7 @@ export function ApprovalHierarchy() {
         {!reportsLoading && reports && reports.items.length > 0 ? (
           <div className="ob-table-wrap">
             <table className="ob-data-table">
-              <caption className="ob-visually-hidden">{t("accounts.hierarchy.reportsCaption", { manager: reportsManagerId })}</caption>
+              <caption className={visuallyHiddenClass}>{t("accounts.hierarchy.reportsCaption", { manager: reportsManagerId })}</caption>
               <thead><tr><th scope="col">{t("accounts.hierarchy.userId")}</th><th scope="col">{t("accounts.hierarchy.updatedAt")}</th></tr></thead>
               <tbody>{reports.items.map((item) => <tr key={item.userId}><td><code>{item.userId}</code></td><td>{new Intl.DateTimeFormat(i18n.language, { dateStyle: "medium", timeStyle: "short" }).format(new Date(item.updatedAt))}</td></tr>)}</tbody>
             </table>

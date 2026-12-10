@@ -14,7 +14,7 @@ export const AppCapabilityButton = forwardRef<HTMLButtonElement, AppCapabilityBu
   function AppCapabilityButton({ allowed, reason, disabled, ...props }, ref) {
     if (allowed) return <Button {...props} ref={ref} disabled={disabled} />;
     return (
-      <span className="ob-gated-action" title={reason}>
+      <span data-slot="gated-action" title={reason}>
         <Button {...props} ref={ref} disabled aria-description={reason} />
       </span>
     );

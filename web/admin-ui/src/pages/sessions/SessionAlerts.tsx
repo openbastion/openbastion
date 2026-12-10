@@ -3,7 +3,7 @@ import { ApiError, SessionAlert, SessionAlertPage, SessionAlertSummary } from ".
 import { useSignedIn } from "../../shared/session";
 import { useAppTranslation } from "../../shared/i18n";
 import { Notice } from "../../shared/Notice";
-import { AppConfirmDialog, Badge, Button, Form, Label, Select } from "@openbastion/ui";
+import { AppConfirmDialog, Badge, Button, Form, Label, Select, hintClass, visuallyHiddenClass } from "@openbastion/ui";
 
 const PAGE_SIZE = 50;
 
@@ -146,7 +146,7 @@ export function SessionAlerts({ onSummaryChange }: { onSummaryChange?: (summary:
         </Button>
       </div>
 
-      {summary && !summary.durable ? <p className="ob-hint" role="status">{t("sessions.alerts.notDurable")}</p> : null}
+      {summary && !summary.durable ? <p data-slot="hint" className={hintClass} role="status">{t("sessions.alerts.notDurable")}</p> : null}
       <Notice error={error} ok={success} />
 
       <Form className="reference-table-toolbar session-alerts-toolbar" onSubmit={applyFilters} aria-label={t("sessions.alerts.filtersAria")}>
@@ -175,14 +175,14 @@ export function SessionAlerts({ onSummaryChange }: { onSummaryChange?: (summary:
       {!loading && page && page.alerts.length > 0 ? (
         <div className="reference-table-wrap">
           <table className="reference-table session-alerts-table">
-            <caption className="ob-visually-hidden">{t("sessions.alerts.caption")}</caption>
+            <caption className={visuallyHiddenClass}>{t("sessions.alerts.caption")}</caption>
             <thead><tr>
               <th scope="col">{t("sessions.alerts.columns.severity")}</th>
               <th scope="col">{t("sessions.alerts.columns.alert")}</th>
               <th scope="col">{t("sessions.alerts.columns.session")}</th>
               <th scope="col">{t("sessions.alerts.columns.detected")}</th>
               <th scope="col">{t("sessions.alerts.columns.status")}</th>
-              <th scope="col"><span className="ob-visually-hidden">{t("sessions.alerts.columns.actions")}</span></th>
+              <th scope="col"><span className={visuallyHiddenClass}>{t("sessions.alerts.columns.actions")}</span></th>
             </tr></thead>
             <tbody>{page.alerts.map((alert) => (
               <tr key={alert.id}>

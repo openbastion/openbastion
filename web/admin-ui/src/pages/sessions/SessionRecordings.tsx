@@ -3,7 +3,7 @@ import { RecordingSearchResult } from "../../shared/api";
 import { useSignedIn } from "../../shared/session";
 import { useAppTranslation } from "../../shared/i18n";
 import { Notice } from "../../shared/Notice";
-import { Badge, Button, Form, Input, Label } from "@openbastion/ui";
+import { Badge, Button, Form, Input, Label, hintClass } from "@openbastion/ui";
 import { Search } from "@openbastion/icons";
 
 function datePart(date: Date): string {
@@ -173,7 +173,7 @@ export function SessionRecordings({ onOpenRecording }: { onOpenRecording: (sessi
           {" · "}{t("sessions.recordings.hitCount", { count: hitCount })}
         </p>
       ) : null}
-      {!loading && result?.truncated ? <p className="ob-hint session-recording-truncated" role="status">{t("sessions.recordings.truncated")}</p> : null}
+      {!loading && result?.truncated ? <p data-slot="hint" className={`${hintClass} session-recording-truncated`} role="status">{t("sessions.recordings.truncated")}</p> : null}
     </section>
   );
 }
