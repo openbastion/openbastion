@@ -6921,3 +6921,8 @@ Validation de l'incrément 65 :
   - La garde échoue quand `command-trigger` revient ; `make ui-test ui-build` vert (476, 264).
 - **Suite** : l'en-tête du shell.
 
+## 11 décembre 2026 — Coins du filtre des comptes arrondis à 6 px (choix du propriétaire)
+
+- **Fait** : les règles du filtre des comptes et leurs listes passent de coins carrés (variable jamais définie, famille 13) à `rounded-md` (6 px), à la demande du propriétaire.
+- **Vérifié** : planche de la famille 13 reconstruite avec ce seul changement : 19 104 écarts sur 60 900 relevés, tous sur les huit propriétés `border-*-radius`, sur les règles et leurs listes seulement.
+

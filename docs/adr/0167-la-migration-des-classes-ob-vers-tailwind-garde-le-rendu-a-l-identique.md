@@ -306,3 +306,6 @@
 - Contre-épreuves : au banc, l'ancien balisage sur la nouvelle feuille donne 268 296 écarts ; sans la bordure réaffirmée au focus, 8 (les quatre côtés du champ prennent la couleur de l’accent) ; à la garde, `command-trigger` remise sur le déclencheur fait échouer le test.
 - CSS construite : Admin UI de 149,92 à 150,84 ko, portail de 141,62 à 141,53 ko.
 - `make ui-test ui-build` est vert : 476 tests pour l'Admin UI, 264 pour le portail.
+
+**Note du 11 décembre 2026 (choix du propriétaire, coins du filtre des comptes)** — Seul changement visible voulu depuis la famille 13 : le propriétaire a choisi d'arrondir à 6 px (`rounded-md`, le jeton `--ob-radius-md`) les coins des règles du filtre des comptes et de leurs listes, carrés jusque-là parce que la variable qu'elles demandaient n'était pas définie. Mesure : la planche de la famille 13, reconstruite avec ce seul changement, donne 19 104 écarts sur 60 900 relevés, tous sur les huit propriétés de rayon (`border-*-radius`), et seulement sur les règles et leurs listes déroulantes ; aucune autre propriété ne change.
+
