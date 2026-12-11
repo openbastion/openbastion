@@ -6909,3 +6909,20 @@ Validation de l'incrément 65 :
   - `make ui-test ui-build` : vert (Admin UI 476, portail 264).
 - **Non vérifié ici** : les états survolés au pointeur réel (la planche force `:hover` par CDP, comme les familles précédentes).
 - **Suite** : le shell (sections 03, 04, 12, 15 et le reste de la 08).
+
+## 11 décembre 2026 — ADR-0167, famille 14 : palette de commandes (première tranche du shell)
+
+- **Fait** : le shell migre par composant (la palette de commandes, puis l'en-tête, la barre latérale et la mise en page). La palette (`AppCommandPalette`, `@openbastion/ui`) et son déclencheur (`app/shell-classes.ts`) sont écrits en utilitaires, avec ce que les quatre passes du déclencheur (sections 05, 08, 12 et 15) calculaient. Section 05 retirée. Le texte masqué reprend `visuallyHiddenClass`. `account-inventory` ne faisait rien (même `overflow` que `.reference-panel`) : retirée.
+- **Constaté** : `input:hover`, `input:focus` et `button:hover` (0,1,1) restent dans `styles.css` et perdaient contre les règles de la palette, qui venaient après. Écrites avant, en utilitaires, la bordure du champ est réaffirmée sous ces états, et les survols s'écrivent `[&:hover]` (0,2,0).
+- **Vérifié** :
+  - Planche, la palette elle-même, 3 cas en 6 modes : 9 366 relevés, 0 écart (un écart de minutage d'une transition au premier passage, absent du second). Contre-épreuve : 268 296 écarts ; sans la bordure réaffirmée au focus : 8.
+  - Routes de l'Admin UI : 0 écart sur 94 287 relevés. Nouveau mode à 400 px au banc des routes : 0 écart sur 6 825.
+  - Moitié statique : Admin UI 1 583 → 1 615 règles, portail 1 463 → 1 480, ordre identique. CSS de l'Admin UI 149,92 → 150,84 ko, du portail 141,62 → 141,53 ko.
+  - La garde échoue quand `command-trigger` revient ; `make ui-test ui-build` vert (476, 264).
+- **Suite** : l'en-tête du shell.
+
+## 11 décembre 2026 — Coins du filtre des comptes arrondis à 6 px (choix du propriétaire)
+
+- **Fait** : les règles du filtre des comptes et leurs listes passent de coins carrés (variable jamais définie, famille 13) à `rounded-md` (6 px), à la demande du propriétaire.
+- **Vérifié** : planche de la famille 13 reconstruite avec ce seul changement : 19 104 écarts sur 60 900 relevés, tous sur les huit propriétés `border-*-radius`, sur les règles et leurs listes seulement.
+

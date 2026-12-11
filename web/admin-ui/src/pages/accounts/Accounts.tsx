@@ -452,7 +452,7 @@ export function Accounts({
         </TabsContent>
 
         <TabsContent value="accounts">
-          <section className={`${surfaceClass} reference-panel account-inventory`} aria-label={t("accounts.inventoryAria")}>
+          <section className={`${surfaceClass} reference-panel`} aria-label={t("accounts.inventoryAria")}>
             {toolbar}
             {loading ? <p data-slot="empty-state" className={emptyStateClass} role="status">{t("accounts.loading")}</p> : null}
             {!loading && data && data.items.length === 0 ? <p data-slot="empty-state" className={emptyStateClass}>{t("accounts.empty")}</p> : null}

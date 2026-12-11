@@ -311,6 +311,8 @@ describe("form, feedback, surface, overlay, navigation, content, page and screen
       if (/["'` ]ob-(page|page-header|page-subtitle|hint|form-actions|visually-hidden|gated-action|surface|form-card|form-fields|pager|panel|stat-(grid|card|label|value|total|detail|unavailable|link)|empty-state|note|section-heading|table-wrap|data-table|table-actions|filter-(bar|grid|help|count)|saved-views|saved-view-form|detail-list)["'` ]/.test(text)) converted.push(file);
       // Application classes of styles.css written in utilities (families 11 to 13): no rule draws them any more.
       if (/["'` ](request-kind|security-(findings|finding-title|limitations)|preferences-(backdrop|dialog|dialog-head|close|fields|checkbox|storage-error)|shortcut-help)["'` ]/.test(text)) converted.push(file);
+      // The command palette and its trigger (family 14); its ids and the Command's data-slot are not classes.
+      if (/(?<!(\bid|aria-controls|data-slot)=)["'` ](command-(trigger|palette|palette-backdrop|palette-results|palette-footer|option|enter|empty|close)|visually-hidden|account-inventory)["'` ]/.test(text)) converted.push(file);
       // The builder's id (`account-filter-builder`, its trigger's aria-controls) is not a class.
       if (/(?<!(\bid|aria-controls)=)["'` ]account-filter-(bar|trigger|trigger-icon|chevron|count|toolbar-actions|scope|builder|rules|rule|join-control|join-placeholder|field|operator|value|remove|actions|builder-footer)["'` ]/.test(text)) converted.push(file);
       // The saved view form is a Form: the form's display and gap won over the rule's, and stay after its class.

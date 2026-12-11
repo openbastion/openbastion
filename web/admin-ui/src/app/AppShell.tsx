@@ -45,6 +45,7 @@ import { LegalNotice } from "../shared/LegalNotice";
 import { useCapabilities } from "../shared/capabilities";
 import { destinationOf, groups, tabAllowed, tabOrder, type Tab } from "./navigation";
 import { InlineNotice } from "../shared/ui/InlineNotice";
+import { commandTriggerClass } from "./shell-classes";
 
 export type { Tab };
 
@@ -346,7 +347,7 @@ export function AppShell({
               <button
                 ref={paletteButton}
                 type="button"
-                className="command-trigger"
+                className={commandTriggerClass}
                 aria-label={t("shell.search.open")}
                 onClick={() => setPaletteOpen(true)}
               >
