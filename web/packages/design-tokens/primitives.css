@@ -1,11 +1,13 @@
 /*
- * OpenBastion design system — 2/3 primitives: the .ob-* classes not yet written in Tailwind
- * utilities (ADR-0166). Loaded after foundation.css, before the application's Tailwind entry.
- * A primitive written in utilities leaves this file in the same change.
+ * OpenBastion design system — 2/3 primitives. Every primitive is written in Tailwind utilities, in
+ * @openbastion/ui (ADR-0166, ADR-0167); this file keeps only the rules a utility cannot carry: a
+ * primitive's descendants and its forced-colors cases, selected by [data-slot="…"] at the
+ * specificity of the class rules they replace. Loaded after foundation.css, before the
+ * application's Tailwind entry. No .ob-* class is defined here any more.
  */
 
 /* ==========================================================================
-   02. SHARED PRIMITIVES — framework-neutral .ob-* public API
+   02. SHARED PRIMITIVES — descendants and contexts, by data-slot
    ========================================================================== */
 
 /* 02.1 Actions and feedback: written in Tailwind utilities, in @openbastion/ui (ADR-0166, ADR-0167) */
@@ -25,27 +27,16 @@
 /* 02.3 Operational data: panels, metrics and empty states are written in Tailwind utilities, in
    @openbastion/ui (lib/screen-classes.ts, ADR-0166) */
 
-/* 02.4 Data tables, filters, saved views and detail lists */
-.ob-table-wrap {
-  min-width: 0;
-  overflow-x: auto;
-  border-radius: var(--ob-radius-lg);
-}
-
-.ob-data-table {
-  width: 100%;
-  min-width: 68rem;
-  border-collapse: separate;
-  border-spacing: 0;
-  background: transparent;
-  font-size: 0.86rem;
-}
-
-.ob-data-table caption {
+/* 02.4 Data tables, filters, saved views and detail lists: written in Tailwind utilities, in
+   @openbastion/ui (lib/data-classes.ts, ADR-0166). The rules that reach a descendant (a data
+   table's cells, caption and actions cell, a filter bar's label and field, the saved views' label,
+   select and button, a detail list's terms and descriptions) stay here, by attribute, at the
+   specificity of the class rules they replace (ADR-0167). */
+[data-slot="data-table"] caption {
   caption-side: top;
 }
 
-.ob-data-table thead th {
+[data-slot="data-table"] thead th {
   position: sticky;
   z-index: 1;
   top: 0;
@@ -61,45 +52,45 @@
   white-space: nowrap;
 }
 
-.ob-data-table thead th:first-child {
+[data-slot="data-table"] thead th:first-child {
   border-top-left-radius: var(--ob-radius-lg);
 }
 
-.ob-data-table thead th:last-child {
+[data-slot="data-table"] thead th:last-child {
   border-top-right-radius: var(--ob-radius-lg);
 }
 
-.ob-data-table tbody td {
+[data-slot="data-table"] tbody td {
   padding: 0.68rem 0.8rem;
   color: var(--ob-color-text-secondary);
   border-bottom: 1px solid var(--ob-color-border-subtle);
   vertical-align: middle;
 }
 
-.ob-data-table tbody tr:last-child td {
+[data-slot="data-table"] tbody tr:last-child td {
   border-bottom: 0;
 }
 
-.ob-data-table tbody tr:hover {
+[data-slot="data-table"] tbody tr:hover {
   background: var(--ob-color-bg-surface-muted);
 }
 
-.ob-data-table td code {
+[data-slot="data-table"] td code {
   white-space: nowrap;
 }
 
-.ob-data-table td.ob-table-actions {
+[data-slot="data-table"] td[data-slot="table-actions"] {
   min-width: 20rem;
 }
 
-.ob-data-table td.ob-table-actions > div {
+[data-slot="data-table"] td[data-slot="table-actions"] > div {
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 0.35rem;
 }
 
-.ob-data-table td.ob-table-actions [data-slot="button"] {
+[data-slot="data-table"] td[data-slot="table-actions"] [data-slot="button"] {
   min-height: 2.5rem;
   padding: 0.35rem 0.55rem;
   font-size: 0.78rem;
@@ -108,16 +99,8 @@
 
 /* Visually hidden text: visuallyHiddenClass, in @openbastion/ui (lib/page-classes.ts, ADR-0166). */
 
-.ob-filter-bar {
-  display: grid;
-  gap: 0.55rem;
-  padding: 1rem 1.1rem;
-  border-bottom: 1px solid var(--ob-color-border-subtle);
-}
-
-.ob-filter-bar > label,
-.ob-filter-grid label,
-.ob-saved-views label {
+[data-slot="filter-bar"] > label,
+[data-slot="saved-views"] label {
   display: grid;
   align-content: start;
   gap: 0.35rem;
@@ -127,97 +110,22 @@
   font-weight: 650;
 }
 
-.ob-filter-bar > input {
+[data-slot="filter-bar"] > input {
   width: 100%;
   max-width: 34rem;
 }
 
-.ob-filter-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 0.75rem;
-  padding-top: 0.75rem;
-}
-
-.ob-filter-grid select,
-.ob-saved-views select,
-.ob-saved-view-form input {
+[data-slot="saved-views"] select {
   width: 100%;
   min-width: 0;
 }
 
-.ob-filter-help,
-.ob-filter-count {
-  color: var(--ob-color-text-tertiary);
-  font-size: 0.76rem;
-}
-
-.ob-filter-count {
-  font-variant-numeric: tabular-nums;
-}
-
-.ob-saved-views {
-  display: grid;
-  grid-template-columns: minmax(10rem, 1fr) minmax(14rem, 1.4fr) auto;
-  align-items: end;
-  gap: 0.75rem;
-  padding-top: 0.75rem;
-  border-top: 1px solid var(--ob-color-border-subtle);
-}
-
-.ob-saved-view-form {
-  display: flex;
-  align-items: end;
-  gap: 0.5rem;
-  min-width: 0;
-}
-
-.ob-saved-view-form label {
-  flex: 1;
-}
-
-.ob-saved-view-form > [data-slot="button"],
-.ob-saved-views > [data-slot="button"] {
+[data-slot="saved-views"] > [data-slot="button"] {
   min-height: 2.5rem;
   white-space: nowrap;
 }
 
-@media (max-width: 760px) {
-  .ob-filter-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .ob-saved-views {
-    grid-template-columns: 1fr;
-    align-items: stretch;
-  }
-
-  .ob-saved-view-form {
-    align-items: stretch;
-    flex-direction: column;
-  }
-}
-
-@media (max-width: 420px) {
-  .ob-filter-grid {
-    grid-template-columns: 1fr;
-  }
-}
-
-.ob-detail-list {
-  display: grid;
-  grid-template-columns: minmax(7.5rem, 0.35fr) minmax(0, 1fr);
-  gap: 0.55rem 1rem;
-  min-width: 0;
-  margin: 0;
-  padding: 1rem;
-  background: var(--ob-color-bg-surface-muted);
-  border: 1px solid var(--ob-color-border-subtle);
-  border-radius: var(--ob-radius-md);
-  font-size: 0.9rem;
-}
-
-.ob-detail-list dt {
+[data-slot="detail-list"] dt {
   padding-top: 0.12rem;
   color: var(--ob-color-text-tertiary);
   font-size: 0.76rem;
@@ -225,7 +133,7 @@
   letter-spacing: 0.045em;
 }
 
-.ob-detail-list dd {
+[data-slot="detail-list"] dd {
   min-width: 0;
   margin: 0;
   color: var(--ob-color-text-primary);
@@ -233,21 +141,14 @@
 }
 
 @media (max-width: 420px) {
-  .ob-detail-list {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 0.2rem;
-  }
-
-  .ob-detail-list dd {
+  [data-slot="detail-list"] dd {
     padding-bottom: 0.5rem;
   }
 }
 
 @media (forced-colors: active) {
-  .ob-detail-list,
-  .ob-data-table thead th,
-  .ob-data-table tbody td,
-  .ob-filter-bar {
+  [data-slot="data-table"] thead th,
+  [data-slot="data-table"] tbody td {
     border-color: CanvasText;
   }
 

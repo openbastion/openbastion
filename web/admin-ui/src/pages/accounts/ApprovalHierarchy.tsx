@@ -4,7 +4,7 @@ import { useSignedIn } from "../../shared/session";
 import { useCapabilities } from "../../shared/capabilities";
 import { useAppTranslation } from "../../shared/i18n";
 import { ReferencePager } from "../../shared/ui/ReferencePager";
-import { Alert, AppConfirmDialog, Button, Form, Input, Label, emptyStateClass, formActionsClass, formFieldsClass, panelClass, sectionHeadingClass, surfaceClass, visuallyHiddenClass } from "@openbastion/ui";
+import { Alert, AppConfirmDialog, Button, Form, Input, Label, dataTableClass, emptyStateClass, filterHelpClass, formActionsClass, formFieldsClass, panelClass, sectionHeadingClass, surfaceClass, tableWrapClass, visuallyHiddenClass } from "@openbastion/ui";
 
 // On a Form, the form's own gap came after the fields' rule and won (ADR-0167, family 8): it stays after it.
 const fieldsFormClass = `${formFieldsClass} gap-4`;
@@ -144,7 +144,7 @@ export function ApprovalHierarchy() {
         {managerView ? (
           <>
             <p>{t("accounts.hierarchy.currentManager", { manager: managerView.manager?.userId ?? t("accounts.hierarchy.noManager") })}</p>
-            <p className="ob-filter-help">{t("accounts.hierarchy.revision", { revision: managerView.revision })}</p>
+            <p className={filterHelpClass}>{t("accounts.hierarchy.revision", { revision: managerView.revision })}</p>
             {mayManage ? (
               <Form className={fieldsFormClass} onSubmit={(event) => { event.preventDefault(); proposeChange("set"); }}>
                 <Label>
@@ -176,8 +176,8 @@ export function ApprovalHierarchy() {
         {reportsLoading ? <p data-slot="empty-state" className={emptyStateClass} role="status">{t("common.loading")}</p> : null}
         {!reportsLoading && reports && reports.items.length === 0 ? <p data-slot="empty-state" className={emptyStateClass}>{t("accounts.hierarchy.noReports")}</p> : null}
         {!reportsLoading && reports && reports.items.length > 0 ? (
-          <div className="ob-table-wrap">
-            <table className="ob-data-table">
+          <div className={tableWrapClass}>
+            <table data-slot="data-table" className={dataTableClass}>
               <caption className={visuallyHiddenClass}>{t("accounts.hierarchy.reportsCaption", { manager: reportsManagerId })}</caption>
               <thead><tr><th scope="col">{t("accounts.hierarchy.userId")}</th><th scope="col">{t("accounts.hierarchy.updatedAt")}</th></tr></thead>
               <tbody>{reports.items.map((item) => <tr key={item.userId}><td><code>{item.userId}</code></td><td>{new Intl.DateTimeFormat(i18n.language, { dateStyle: "medium", timeStyle: "short" }).format(new Date(item.updatedAt))}</td></tr>)}</tbody>

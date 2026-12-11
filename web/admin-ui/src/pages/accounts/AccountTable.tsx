@@ -1,7 +1,7 @@
 import { Account } from "../../shared/api";
 import { GatedButton } from "../../shared/ui/GatedButton";
 import { useAppTranslation } from "../../shared/i18n";
-import { Badge, visuallyHiddenClass } from "@openbastion/ui";
+import { Badge, dataTableClass, tableWrapClass, visuallyHiddenClass } from "@openbastion/ui";
 
 // What a row can ask of its account. The screen owns the calls and the notices; the table only
 // says which account each button names.
@@ -42,8 +42,8 @@ export function AccountStatePill({ account }: { account: Account }) {
 export function AccountTable({ accounts, actions }: { accounts: Account[]; actions: AccountActions }) {
   const { t } = useAppTranslation();
   return (
-    <div className="ob-table-wrap reference-table-wrap">
-      <table className="ob-data-table reference-table account-table">
+    <div className={`${tableWrapClass} reference-table-wrap`}>
+      <table data-slot="data-table" className={`${dataTableClass} reference-table account-table`}>
         <caption className={visuallyHiddenClass}>{t("accounts.table.caption")}</caption>
         <thead>
           <tr>
@@ -79,7 +79,7 @@ export function AccountTable({ accounts, actions }: { accounts: Account[]; actio
                 <AccountStatePill account={a} />
                 <span className="reference-cell-note"><Rotation account={a} /></span>
               </td>
-              <td className="ob-table-actions">
+              <td data-slot="table-actions">
                 <div className="reference-row-actions">
                   {a.protocol === "ssh" ? (
                     <GatedButton capability="accounts.pin" onClick={() => actions.pinKey(a)}>

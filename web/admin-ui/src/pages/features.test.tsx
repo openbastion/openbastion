@@ -8,7 +8,7 @@ import { Recording } from "./audit/Recording";
 import { Sessions } from "./sessions/Sessions";
 import { PolicyForm } from "./policies/Policies";
 import { fakeApi } from "../test-helpers";
-import { surfaceClass } from "@openbastion/ui";
+import { dataTableClass, surfaceClass } from "@openbastion/ui";
 
 const signedIn = (api: Api, node: ReactNode) => render(<SignedInContext.Provider value={{ api, who: null, signOut: () => {} }}>{node}</SignedInContext.Provider>);
 
@@ -129,7 +129,9 @@ describe("Accounts — host key (ADR-0039)", () => {
     const { api } = fakeApi({ "GET /vault/accounts": { body: { items: [pinned, unpinned], page: 1, pageSize: 20, totalItems: 2 } } });
     signedIn(api, <Accounts />);
     openAccountsTab();
-    expect((await screen.findByRole("table")).className).toContain("ob-data-table");
+    const table = await screen.findByRole("table");
+    expect(table.getAttribute("data-slot")).toBe("data-table");
+    expect(table.className.split(" ")).toEqual(expect.arrayContaining(dataTableClass.split(" ")));
     expect(await screen.findByText("SHA256:old")).toBeTruthy();
     expect(screen.getByText("non épinglée")).toBeTruthy();
     expect(screen.getByText("Épingler la clé d'hôte")).toBeTruthy();

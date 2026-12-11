@@ -1,5 +1,5 @@
 import { FormEvent, useCallback, useEffect, useState } from "react";
-import { Alert, Badge, Button, FormField, Select, Textarea, emptyStateClass, noticeClass, sectionHeadingClass, surfaceClass, visuallyHiddenClass } from "@openbastion/ui";
+import { Alert, Badge, Button, FormField, Select, Textarea, dataTableClass, emptyStateClass, noticeClass, sectionHeadingClass, surfaceClass, tableWrapClass, visuallyHiddenClass } from "@openbastion/ui";
 import { ApiError, Page, Session, sessionPath } from "../../shared/api";
 import { useSignedIn } from "../../shared/session";
 import { useAppTranslation } from "../../shared/i18n";
@@ -88,8 +88,8 @@ export function BreakGlassReviews() {
       ) : null}
       {!loading && !loadError && page && page.items.length === 0 ? <p data-slot="empty-state" className={emptyStateClass}>{t("sessions.reviews.empty")}</p> : null}
       {!loading && !loadError && page && page.items.length > 0 ? (
-        <div className="ob-table-wrap">
-          <table className="ob-data-table">
+        <div className={tableWrapClass}>
+          <table data-slot="data-table" className={dataTableClass}>
             <caption className={visuallyHiddenClass}>{t("sessions.reviews.caption")}</caption>
             <thead>
               <tr>
@@ -120,7 +120,7 @@ export function BreakGlassReviews() {
                     <td>{session.justification}</td>
                     <td>{session.ticket ? <code>{session.ticket}</code> : "—"}</td>
                     <td>{dateTime(session.expiresAt)}</td>
-                    <td className="ob-table-actions">
+                    <td data-slot="table-actions">
                       {involved ? <Alert tone="warning">{t("sessions.reviews.involved")}</Alert> : (
                         <Button
                           variant="primary"

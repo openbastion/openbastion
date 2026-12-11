@@ -6806,3 +6806,26 @@ Validation de l'incrément 65 :
   - le portail en navigateur : ses écrans ne portent que la surface, que la planche rend ;
   - les écrans de l'Admin UI avec données (indicateurs du centre de sécurité, hiérarchie d'approbation).
 - **Suite** : la section 02.4 de `primitives.css` (tables de données, filtres, vues enregistrées), puis les classes applicatives de `styles.css`.
+
+## 10 décembre 2026 — ADR-0167, famille 9 : tables de données, filtres, vues enregistrées et listes de détails
+
+- **Fait** :
+  - Les classes de la section 02.4 de `primitives.css` sont écrites en utilitaires (`@openbastion/ui`, `lib/data-classes.ts`) et exportées pour les écrans. 12 écrans de l'Admin UI les utilisent.
+  - Les descendants et les contextes restent en CSS, par `[data-slot="…"]`. La cellule d'actions n'a que son `data-slot="table-actions"`.
+  - Plus aucune classe `ob-*` n'a de règle. `ob-filter-grid`, `ob-filter-count` et `ob-stat-link`, sans usage, sont retirées.
+  - **Régression corrigée** : `ScreenView` (écran distant, Admin UI et portail) portait encore `ob-hint` et `ob-form-actions`, sans style depuis la famille 7. Il passe aux classes exportées. La garde des sources lit désormais `packages/screen` et `packages/auth-ui`.
+- **Constaté** :
+  - `items-end` ne pose pas `align-items: end` : la propriété est écrite telle quelle.
+  - Le formulaire des vues enregistrées est un `Form` : ses descendants passent en variantes de sa classe, et son `grid gap-4` reste après elle.
+  - `ob-muted` (33 emplois) n'a jamais eu de règle. Elle est laissée en place : la retirer ou la teinter revient au propriétaire.
+- **Vérifié** :
+  - Planche des données, 9 cas en 5 modes : 23 202 relevés, 0 écart. Cas de l'écran distant : 1 147 relevés, 0 écart.
+  - Contre-épreuves au banc : 50 146 et 1 444 écarts.
+  - Moitié statique : 38 règles retirées, 40 ajoutées, ordre identique. CSS de l'Admin UI 153,48 → 153,13 ko, du portail 154,37 → 154,02 ko.
+  - Routes de l'Admin UI : 0 écart sur 94 287 relevés.
+  - `make ui-test ui-build` vert (Admin UI 472, portail 264). Sept mutations tuées par les gardes.
+- **Non vérifié ici** :
+  - les tables avec lignes dans les routes : l'API simulée ne sert pas de données, seule la planche les rend ;
+  - l'écran distant en session réelle : seul son balisage est reproduit sur la planche.
+- **Suite** : les classes applicatives de `styles.css`, une famille par PR.
+

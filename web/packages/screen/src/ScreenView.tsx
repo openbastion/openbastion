@@ -1,7 +1,7 @@
 import { KeyboardEvent, MouseEvent, PointerEvent, ReactNode, WheelEvent, useCallback, useEffect, useId, useRef, useState } from "react";
 import { MAX_CLIPBOARD_TEXT_LENGTH, SUBPROTOCOL, clampResize, decodeScreenMessage, encodeClipboard, encodeKey, encodePointer, encodePointerRelative, encodeReleaseAll, encodeResize, encodeScancode } from "./protocol";
 import { keysymOf, rfbButtons, scancodeOf } from "./keys";
-import { Alert as InlineNotice, Button, Label, Textarea } from "@openbastion/ui";
+import { Alert as InlineNotice, Button, Label, Textarea, formActionsClass, hintClass } from "@openbastion/ui";
 
 // What the screen says, given by the application (ADR-0162 §2): each keeps its words and language.
 export interface ScreenText {
@@ -519,7 +519,7 @@ export function ScreenView({ attach, text, onReconnect, onClose, renderPaste, de
 
   return (
     <div className="screen" ref={area}>
-      <div className="ob-form-actions">
+      <div className={formActionsClass}>
         <Button onClick={onClose}>{text.close}</Button>
         {phase.name === "live" && isRDP ? <Button onClick={ctrlAltDel}>{text.ctrlAltDel}</Button> : null}
         {phase.name === "live" && isRDP && hasFrame ? <Button onClick={toggleRelativePointer}>{relativePointerLocked ? text.relativePointerExit : text.relativePointerEnter}</Button> : null}
@@ -528,7 +528,7 @@ export function ScreenView({ attach, text, onReconnect, onClose, renderPaste, de
       {phase.name === "connecting" ? <InlineNotice tone="info">{text.connecting}</InlineNotice> : null}
       {phase.name === "live" && !hasFrame ? <InlineNotice tone="success">{text.waitingFirstFrame}</InlineNotice> : null}
       {phase.name === "live" && hasFrame ? (
-        <p className="ob-hint" role="status" id={hintId}>
+        <p data-slot="hint" className={hintClass} role="status" id={hintId}>
           {phase.expiresAt
             ? text.liveUntil(phase.expiresAt)
             : text.live}
@@ -539,14 +539,14 @@ export function ScreenView({ attach, text, onReconnect, onClose, renderPaste, de
       ) : null}
       {phase.name === "ended" ? <InlineNotice tone="danger">{phase.message}</InlineNotice> : null}
       {phase.name === "live" && paste && renderPaste ? (
-        <div className="ob-form-actions screen-operator-paste">
+        <div className={`${formActionsClass} screen-operator-paste`}>
           {renderPaste({ sessionId: paste.sessionId, protocol: paste.protocol, key: paste.key, send })}
         </div>
       ) : null}
       {phase.name === "live" && (clipboardTo || clipboardFrom) ? (
         <section className="screen-clipboard" aria-label={text.clipboard.aria}>
-          <p className="ob-hint">{text.clipboard.hint}</p>
-          <div className="ob-form-actions">
+          <p data-slot="hint" className={hintClass}>{text.clipboard.hint}</p>
+          <div className={formActionsClass}>
             {clipboardTo && pasteDraft === null ? <Button onClick={startPaste}>{text.clipboard.pasteToTarget}</Button> : null}
             {clipboardFrom && lastCopied ? <Button onClick={() => copyFromTarget(lastCopied.text)}>{text.clipboard.copyFromTarget}</Button> : null}
           </div>
@@ -556,10 +556,10 @@ export function ScreenView({ attach, text, onReconnect, onClose, renderPaste, de
                 {text.clipboard.pasteLabel}
                 <Textarea value={pasteDraft} onChange={(e) => setPasteDraft(e.target.value)} rows={4} />
               </Label>
-              <p className="ob-hint">
+              <p data-slot="hint" className={hintClass}>
                 {text.clipboard.counter(pasteDraft.length, MAX_CLIPBOARD_TEXT_LENGTH)}
               </p>
-              <div className="ob-form-actions">
+              <div className={formActionsClass}>
                 <Button variant="primary" onClick={sendPaste}>{text.clipboard.send}</Button>
                 <Button onClick={() => setPasteDraft(null)}>{text.clipboard.cancel}</Button>
               </div>
