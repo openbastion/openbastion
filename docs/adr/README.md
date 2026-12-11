@@ -15,21 +15,21 @@ Les ADR sont regroupés par domaine. Dans chaque domaine, ils sont rangés dans 
 | 1 | [Fondations du code](#1-fondations-du-code) | 7 |
 | 2 | [Communication entre services](#2-communication-entre-services) | 4 |
 | 3 | [Invariants de sécurité transverses](#3-invariants-de-sécurité-transverses) | 6 |
-| 4 | [Identité et authentification](#4-identité-et-authentification) | 18 |
+| 4 | [Identité et authentification](#4-identité-et-authentification) | 19 |
 | 5 | [Coffre, secrets et confiance dans les cibles](#5-coffre-secrets-et-confiance-dans-les-cibles) | 13 |
-| 6 | [Sessions : cycle de vie et contrôle](#6-sessions--cycle-de-vie-et-contrôle) | 10 |
+| 6 | [Sessions : cycle de vie et contrôle](#6-sessions--cycle-de-vie-et-contrôle) | 13 |
 | 7 | [Break-glass](#7-break-glass) | 6 |
-| 8 | [Proxy SSH](#8-proxy-ssh) | 7 |
-| 9 | [Proxy écran RDP et VNC](#9-proxy-écran-rdp-et-vnc) | 37 |
+| 8 | [Proxy SSH](#8-proxy-ssh) | 11 |
+| 9 | [Proxy écran RDP et VNC](#9-proxy-écran-rdp-et-vnc) | 40 |
 | 10 | [Proxy base de données](#10-proxy-base-de-données) | 2 |
 | 11 | [Chaîne d'audit](#11-chaîne-daudit) | 14 |
-| 12 | [Lectures auditées](#12-lectures-auditées) | 5 |
+| 12 | [Lectures auditées](#12-lectures-auditées) | 6 |
 | 13 | [Enregistrement et relecture](#13-enregistrement-et-relecture) | 7 |
 | 14 | [Interfaces et notifications](#14-interfaces-et-notifications) | 18 |
 | 15 | [Déploiement, CI et chaîne d'approvisionnement](#15-déploiement-ci-et-chaîne-dapprovisionnement) | 13 |
 | 16 | [Agents distribués](#16-agents-distribués) | 9 |
 | 17 | [Posture de sécurité](#17-posture-de-sécurité) | 3 |
-| 18 | [Alignement UI, contrats et roadmap](#18-alignement-ui-contrats-et-roadmap) | 13 |
+| 18 | [Alignement UI, contrats et roadmap](#18-alignement-ui-contrats-et-roadmap) | 20 |
 | 19 | [Gouvernance et workflows](#19-gouvernance-et-workflows) | 1 |
 
 ### 1. Fondations du code
@@ -94,6 +94,7 @@ Qui se connecte, par quel fournisseur, avec quel second facteur ; l'audit des co
 | 16 | [ADR-0180](0180-un-domaine-declare-oriente-l-identifiant-vers-son-fournisseur-oidc.md) | Un domaine déclaré oriente l'identifiant vers son fournisseur OIDC ; la réponse ne dépend que de la configuration | Accepté |
 | 17 | [ADR-0181](0181-le-serveur-verrouille-un-identifiant-apres-trop-d-echecs-le-client-affiche-la-duree.md) | Le serveur verrouille un identifiant après trop d'échecs ; le client n'en affiche que la durée | Accepté |
 | 18 | [ADR-0186](0186-les-refus-d-une-connexion-federee-sont-ecrits-a-l-audit.md) | Les refus d'une connexion fédérée sont écrits à l'audit, sous un nom que l'attaquant ne choisit pas | Accepté |
+| 19 | [ADR-0200](0200-l-enrolement-webauthn-se-fait-en-quatre-etapes.md) | L'enrôlement WebAuthn se fait en quatre étapes, avec le contrat existant | Proposé |
 
 ### 5. Coffre, secrets et confiance dans les cibles
 
@@ -132,6 +133,9 @@ Créer, approuver, borner, lire, terminer une session ; limiter les demandes.
 | 9 | [ADR-0116](0116-attester-les-metadonnees-de-session-hors-de-postgresql.md) | Attester les métadonnées de session hors de PostgreSQL | Accepté |
 
 | 10 | [ADR-0117](0117-les-alertes-de-session-sont-durables-autorisees-et-acquittees-dans-la-chaine.md) | Les alertes de session sont durables, autorisées et acquittées dans la chaîne d’audit | Accepté |
+| 11 | [ADR-0205](0205-une-session-s-observe-en-lecture-seule-par-le-proxy.md) | Une session s'observe en lecture seule, par le proxy, avec audit avant la première image | Proposé |
+| 12 | [ADR-0206](0206-la-prise-en-main-d-une-session-est-explicite-visible-et-bornee.md) | La prise en main d'une session est explicite, visible, attribuée et bornée | Proposé |
+| 13 | [ADR-0207](0207-une-session-ouverte-par-un-administrateur-pour-un-tiers-garde-les-deux-identites.md) | Une session ouverte par un administrateur pour un tiers garde les deux identités | Proposé |
 ### 7. Break-glass
 
 La dérogation d'urgence à « enregistrer ou refuser », bornée et validée.
@@ -158,6 +162,10 @@ Le pipeline proxy partagé, les transferts, la mise à l'échelle et la biblioth
 | 5 | [ADR-0082](0082-rsync-distant-passe-par-le-proxy-ssh-sans-shell-arbitraire.md) | rsync distant passe par le proxy SSH, sans shell arbitraire | Accepté |
 | 6 | [ADR-0134](0134-client-ssh-standard-et-mfa-lie-a-la-session.md) | Le client SSH standard ouvre une session à ticket ; le step-up MFA reste lié à l’action dans l’Admin UI | Accepté |
 | 7 | [ADR-0172](0172-le-proxy-ssh-borne-le-debit-de-chaque-session.md) | Le proxy SSH borne le débit de chaque session, dans chaque sens, si l'installation le demande | Accepté |
+| 8 | [ADR-0201](0201-le-terminal-web-ssh-passe-par-la-gateway.md) | Le terminal web SSH passe par la Gateway et le proxy SSH, avec le même enregistrement | Proposé |
+| 9 | [ADR-0202](0202-l-explorateur-sftp-du-navigateur-passe-par-le-proxy-et-s-audite.md) | L'explorateur SFTP du navigateur passe par le proxy SSH, et chaque fichier s'enregistre | Proposé |
+| 10 | [ADR-0203](0203-les-snippets-sont-gardes-cote-serveur-et-ne-s-executent-jamais-seuls.md) | Les snippets sont gardés côté serveur et ne s'exécutent jamais seuls | Proposé |
+| 11 | [ADR-0204](0204-les-tunnels-ssh-s-ouvrent-par-politique-de-compte-et-le-bastion-reste-le-seul-saut.md) | Un tunnel SSH ne s'ouvre que par politique de compte, et le bastion reste le seul saut | Proposé |
 
 ### 9. Proxy écran RDP et VNC
 
@@ -202,6 +210,9 @@ Terminer la cible graphique, servir un flux acquitté, ouvrir RDP, puis l'étend
 | 35 | [ADR-0157](0157-clipping-multidstblt-rdp.md) | MultiDstBlt respecte les bornes de clipping RDP | Accepté |
 | 36 | [ADR-0158](0158-clipping-polygonsc-ellipsesc-rdp.md) | PolygonSC et EllipseSC respectent les bornes de clipping RDP | Accepté |
 | 37 | [ADR-0159](0159-clipping-lineto-polyline-rdp.md) | LineTo et Polyline respectent les bornes de clipping RDP | Accepté |
+| 38 | [ADR-0208](0208-la-latence-de-l-ecran-se-mesure-par-un-message-du-protocole.md) | La latence de l'écran se mesure par un message du protocole, du navigateur au proxy | Proposé |
+| 39 | [ADR-0209](0209-chaque-redirection-rdp-est-fermee-par-defaut-et-s-ouvre-par-son-propre-adr.md) | Chaque redirection RDP est fermée par défaut et s'ouvre par son propre ADR | Proposé |
+| 40 | [ADR-0210](0210-le-multi-ecran-rdp-porte-une-disposition-de-moniteurs-bornee.md) | Le multi-écran RDP porte une disposition de moniteurs bornée, dans un seul enregistrement | Proposé |
 
 ### 10. Proxy base de données
 
@@ -244,6 +255,7 @@ Toute lecture servie (session, enregistrement, demandes) est écrite avant d'êt
 | 3 | [ADR-0022](0022-chaque-page-d-un-enregistrement-servie-s-enregistre-avant-d.md) | Chaque page d'un enregistrement du Command Recorder servie s'enregistre avant d'être servie, au nom de celui que le Gateway a vérifié — et sans enregistrement, elle n'est pas servie | Accepté (règle 6 amendée par ADR-0024) |
 | 4 | [ADR-0023](0023-chaque-demande-servie-par-la-liste-des-demandes-en-attente-s.md) | Chaque demande servie par la liste des demandes en attente s'enregistre avant d'être servie — et sans enregistrement, la liste n'est pas servie | Accepté |
 | 5 | [ADR-0024](0024-auditer-les-refus-de-lecture-d-un-enregistrement-dans-un.md) | Auditer les refus de lecture d'un enregistrement, dans un budget par identité — et un seul seau à jetons, partagé (`pkg/refusalbudget`) | Accepté |
+| 6 | [ADR-0212](0212-le-journal-d-audit-se-lit-par-la-gateway.md) | Le journal d'audit se lit par la Gateway, vérifié, borné et lui-même audité | Proposé |
 
 ### 13. Enregistrement et relecture
 
@@ -349,6 +361,13 @@ Traçabilité des écrans, supervision, workflow, secrets dynamiques, alertes et
 | 11 | [ADR-0131](0131-admin-ui-capacites-appelant.md) | L'Admin UI s'adapte aux capacités que les politiques ouvrent à l'appelant | Accepté |
 | 12 | [ADR-0132](0132-profil-ecran-rdp-par-compte-et-choix-operateur.md) | Le profil d'écran RDP se règle par compte, et l'opérateur choisit dans ses limites | Accepté |
 | 13 | [ADR-0164](0164-les-elements-de-maquette-sans-contrat-d-api-sont-simules-et-signales.md) | Les éléments de maquette sans contrat d'API sont simulés, signalés et isolés | Proposé |
+| 14 | [ADR-0194](0194-la-palette-et-les-polices-des-ecrans-de-reference-deviennent-les-tokens.md) | La palette et les polices des écrans de référence deviennent les tokens | Proposé |
+| 15 | [ADR-0195](0195-la-construction-de-production-ne-contient-aucun-ecran-simule.md) | La construction de production ne contient aucun écran simulé | Proposé |
+| 16 | [ADR-0196](0196-le-portail-accueille-par-les-ressources-les-favoris-locaux-et-la-reprise.md) | Le portail accueille par la reprise de session, les ressources et des favoris locaux | Proposé |
+| 17 | [ADR-0197](0197-l-ecran-distant-a-un-hud-et-jusqu-a-quatre-sessions-ouvertes.md) | L'écran distant a une barre flottante, garde le clavier et accepte jusqu'à quatre sessions ouvertes | Proposé |
+| 18 | [ADR-0198](0198-les-sessions-actives-se-lisent-dans-la-recherche-et-s-inspectent-dans-un-tiroir.md) | Les sessions actives se lisent dans la recherche auditée et s'inspectent dans un tiroir | Proposé |
+| 19 | [ADR-0199](0199-l-admin-ui-demande-une-session-depuis-une-ressource-ticket-et-break-glass-compris.md) | L'Admin UI demande une session depuis une ressource, ticket SSH et Break-Glass compris | Proposé |
+| 20 | [ADR-0211](0211-le-catalogue-porte-l-etat-et-les-tags-des-cibles-mesures-cote-serveur.md) | Le catalogue porte l'état et les tags des cibles, mesurés et déclarés côté serveur | Proposé |
 
 ### 19. Gouvernance et workflows
 
@@ -557,3 +576,22 @@ Dans l'ordre des numéros, c'est-à-dire l'ordre où les décisions ont été pr
 | [ADR-0191](0191-un-allow-n-accorde-le-break-glass-que-s-il-le-nomme.md) | Un `allow` n'accorde le break-glass que s'il le nomme | Accepté | Break-glass |
 | [ADR-0192](0192-une-archive-d-audit-se-verifie-hors-ligne-avec-la-cle-le-fichier-d-ancres-et-rien-d-autre.md) | Une archive d'audit se vérifie hors ligne, avec la clé, le fichier d'ancres et rien d'autre | Accepté | Chaîne d'audit |
 | [ADR-0193](0193-un-break-glass-accorde-doit-une-revue-faite-par-une-troisieme-personne.md) | Un break-glass accordé doit une revue, faite par une troisième personne | Accepté | Break-glass |
+| [ADR-0194](0194-la-palette-et-les-polices-des-ecrans-de-reference-deviennent-les-tokens.md) | La palette et les polices des écrans de référence deviennent les tokens | Proposé | Alignement UI, contrats et roadmap |
+| [ADR-0195](0195-la-construction-de-production-ne-contient-aucun-ecran-simule.md) | La construction de production ne contient aucun écran simulé | Proposé | Alignement UI, contrats et roadmap |
+| [ADR-0196](0196-le-portail-accueille-par-les-ressources-les-favoris-locaux-et-la-reprise.md) | Le portail accueille par la reprise de session, les ressources et des favoris locaux | Proposé | Alignement UI, contrats et roadmap |
+| [ADR-0197](0197-l-ecran-distant-a-un-hud-et-jusqu-a-quatre-sessions-ouvertes.md) | L'écran distant a une barre flottante, garde le clavier et accepte jusqu'à quatre sessions ouvertes | Proposé | Alignement UI, contrats et roadmap |
+| [ADR-0198](0198-les-sessions-actives-se-lisent-dans-la-recherche-et-s-inspectent-dans-un-tiroir.md) | Les sessions actives se lisent dans la recherche auditée et s'inspectent dans un tiroir | Proposé | Alignement UI, contrats et roadmap |
+| [ADR-0199](0199-l-admin-ui-demande-une-session-depuis-une-ressource-ticket-et-break-glass-compris.md) | L'Admin UI demande une session depuis une ressource, ticket SSH et Break-Glass compris | Proposé | Alignement UI, contrats et roadmap |
+| [ADR-0200](0200-l-enrolement-webauthn-se-fait-en-quatre-etapes.md) | L'enrôlement WebAuthn se fait en quatre étapes, avec le contrat existant | Proposé | Identité et authentification |
+| [ADR-0201](0201-le-terminal-web-ssh-passe-par-la-gateway.md) | Le terminal web SSH passe par la Gateway et le proxy SSH, avec le même enregistrement | Proposé | Proxy SSH |
+| [ADR-0202](0202-l-explorateur-sftp-du-navigateur-passe-par-le-proxy-et-s-audite.md) | L'explorateur SFTP du navigateur passe par le proxy SSH, et chaque fichier s'enregistre | Proposé | Proxy SSH |
+| [ADR-0203](0203-les-snippets-sont-gardes-cote-serveur-et-ne-s-executent-jamais-seuls.md) | Les snippets sont gardés côté serveur et ne s'exécutent jamais seuls | Proposé | Proxy SSH |
+| [ADR-0204](0204-les-tunnels-ssh-s-ouvrent-par-politique-de-compte-et-le-bastion-reste-le-seul-saut.md) | Un tunnel SSH ne s'ouvre que par politique de compte, et le bastion reste le seul saut | Proposé | Proxy SSH |
+| [ADR-0205](0205-une-session-s-observe-en-lecture-seule-par-le-proxy.md) | Une session s'observe en lecture seule, par le proxy, avec audit avant la première image | Proposé | Sessions : cycle de vie et contrôle |
+| [ADR-0206](0206-la-prise-en-main-d-une-session-est-explicite-visible-et-bornee.md) | La prise en main d'une session est explicite, visible, attribuée et bornée | Proposé | Sessions : cycle de vie et contrôle |
+| [ADR-0207](0207-une-session-ouverte-par-un-administrateur-pour-un-tiers-garde-les-deux-identites.md) | Une session ouverte par un administrateur pour un tiers garde les deux identités | Proposé | Sessions : cycle de vie et contrôle |
+| [ADR-0208](0208-la-latence-de-l-ecran-se-mesure-par-un-message-du-protocole.md) | La latence de l'écran se mesure par un message du protocole, du navigateur au proxy | Proposé | Proxy écran RDP et VNC |
+| [ADR-0209](0209-chaque-redirection-rdp-est-fermee-par-defaut-et-s-ouvre-par-son-propre-adr.md) | Chaque redirection RDP est fermée par défaut et s'ouvre par son propre ADR | Proposé | Proxy écran RDP et VNC |
+| [ADR-0210](0210-le-multi-ecran-rdp-porte-une-disposition-de-moniteurs-bornee.md) | Le multi-écran RDP porte une disposition de moniteurs bornée, dans un seul enregistrement | Proposé | Proxy écran RDP et VNC |
+| [ADR-0211](0211-le-catalogue-porte-l-etat-et-les-tags-des-cibles-mesures-cote-serveur.md) | Le catalogue porte l'état et les tags des cibles, mesurés et déclarés côté serveur | Proposé | Alignement UI, contrats et roadmap |
+| [ADR-0212](0212-le-journal-d-audit-se-lit-par-la-gateway.md) | Le journal d'audit se lit par la Gateway, vérifié, borné et lui-même audité | Proposé | Lectures auditées |

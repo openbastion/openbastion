@@ -21,6 +21,7 @@ Une page de cette documentation décrit ce que fait le code. Ce qui est prévu s
 | [`architecture/`](architecture/README.md) | Vue d'ensemble, principes et invariant, C4 (contexte, conteneurs, composants), déploiement, modèle de données |
 | [`adr/`](adr/README.md) | Les décisions d'architecture, un fichier par ADR (ADR-0001 à ADR-0072) |
 | [`api/`](api/README.md) | Conventions, spécification OpenAPI de l'API publique, contrats entre services |
+| [`ui/proposition-ui-ux/`](ui/proposition-ui-ux/README.md) | Proposition UI/UX validée : maquettes, spécifications par écran, ADR proposés |
 | [`security/`](security/README.md) | Modèle de menace, sécurité par domaine, limites connues |
 | [`development/`](development/README.md) | Prérequis, environnement local, arborescence, tests, contribution |
 | [`deployment/`](deployment/README.md) | Installation, configuration, mTLS interne, haute disponibilité, sauvegardes, reprise, mise à jour, dépannage |

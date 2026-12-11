@@ -1,0 +1,23 @@
+# ADR-0208 — La latence de l'écran se mesure par un message du protocole, du navigateur au proxy
+
+**Statut** `Proposé` · 11 décembre 2026 · en attente du go du propriétaire. La conception a été validée sur maquettes le 11 décembre 2026 ([proposition](../ui/proposition-ui-ux/README.md)) ; cet ADR n'autorise pas à lui seul la mise en œuvre.
+
+**Contexte** — Le protocole d'écran connaît les messages `Frame`, `Hello`, `End`, `FrameDelta` et `Clipboard` ; aucun ne mesure l'aller-retour. Les prototypes affichent une latence tirée au hasard. Touche ADR-0121 (métriques de contrats vérifiés). Écran [04](../ui/proposition-ui-ux/ecrans/04-portail-ecran-rdp-vnc.md).
+
+**Décision**
+
+1. Le navigateur envoie un message de sonde avec un compteur, au plus une fois toutes les 5 s ; le proxy le renvoie aussitôt.
+2. `Hello` annonce la capacité. Sans elle, le navigateur n'envoie rien et n'affiche rien : les versions anciennes continuent de fonctionner.
+3. La valeur affichée est libellée « navigateur ↔ OpenBastion » ; elle ne dit rien du trajet vers la cible.
+4. Les sondes ne sont ni enregistrées ni auditées ; hors débit prévu, la session est coupée comme pour une saisie invalide.
+5. Refusé : seuil ou couleur de qualité sans mesure ayant fixé le seuil.
+
+**Conséquences**
+
+- (+) Rien n'est mesuré : non mis en œuvre.
+- (−) Mesure partielle, que l'on peut prendre pour la latence totale. Un message de plus à valider et à fuzzer dans le proxy.
+
+**Alternatives envisagées**
+
+- **Mesurer depuis les acquittements d'images** : dépend du rythme de la cible, pas du réseau seul.
+- **Sonde HTTP vers la Gateway** : ne suit pas le chemin du flux.
