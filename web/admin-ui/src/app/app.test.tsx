@@ -37,7 +37,7 @@ describe("App", () => {
     const navigation = screen.getByRole("navigation", { name: "Sections" });
     expect(within(navigation).getByRole("button", { name: "Vue d’ensemble" }).getAttribute("aria-current")).toBe("page");
     expect(screen.getByRole("link", { name: "Aller au contenu principal" }).getAttribute("href")).toBe("#main-content");
-    expect(screen.getByRole("main").parentElement?.classList.contains("app-content")).toBe(true);
+    expect(screen.getByRole("main").parentElement?.getAttribute("data-slot")).toBe("app-content");
     for (const label of ["Vue d’ensemble", "Accès privilégiés", "Sessions", "Infrastructure", "Sécurité", "Audit & conformité", "Paramètres"]) {
       const button = within(navigation).getByRole("button", { name: label });
       expect(button.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
@@ -104,12 +104,12 @@ describe("App", () => {
 
     const legalFooter = screen.getByRole("contentinfo", { name: "Informations légales" });
     const shellGrid = legalFooter.parentElement;
-    expect(shellGrid?.classList.contains("app-workspace")).toBe(true);
+    expect(shellGrid?.getAttribute("data-slot")).toBe("app-workspace");
     expect(legalFooter.classList.contains("legal-notice")).toBe(true);
     const sidebar = screen.getByRole("complementary", { name: "Navigation principale" });
     expect(sidebar.parentElement).toBe(shellGrid);
-    expect(screen.getByRole("main").parentElement?.classList.contains("app-content")).toBe(true);
-    expect(legalFooter.parentElement?.classList.contains("app-workspace")).toBe(true);
+    expect(screen.getByRole("main").parentElement?.getAttribute("data-slot")).toBe("app-content");
+    expect(legalFooter.parentElement?.getAttribute("data-slot")).toBe("app-workspace");
     expect(legalFooter.parentElement?.children).toContain(legalFooter); // footer remains a direct shell grid item
     expect(legalFooter.classList.contains("legal-notice")).toBe(true);
     expect(screen.getByRole("link", { name: /Code source/ }).getAttribute("href")).toContain("github.com/openbastion/openbastion");

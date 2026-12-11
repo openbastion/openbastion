@@ -23,6 +23,15 @@ export type AppShellProps = {
   className?: string;
 };
 
+// The workspace grid (ADR-0167, family 18). Its two states stay as classes, `sidebar-collapsed` and
+// `mobile-navigation-open`: the sidebar, the navigation and the menus read them as ancestor variants.
+// The collapsed columns follow the prop, the element's own state. On a phone the grid is a block: the
+// sidebar is a drawer over the content. Reduced motion stops the animation (motion-reduce: a media
+// variant, after the base utilities).
+export const workspaceClass =
+  "grid grid-cols-[14.5rem_minmax(0,1fr)] grid-rows-[auto_auto] min-h-[100vh] [transition:grid-template-columns_180ms_var(--ease)] motion-reduce:[transition:none] [@media(max-width:760px)]:block";
+export const workspaceCollapsedClass = "grid-cols-[4.5rem_minmax(0,1fr)]";
+
 // The workspace grid: the sidebar landmark, the scrolling content column and the footer. It
 // renders structure only — no router, no translation, no application state (ADR-0137 §8). The
 // application owns every interaction and passes the slots already wired.
@@ -45,8 +54,10 @@ export function AppShell({
     <>
       {skipLink}
       <div
+        data-slot="app-workspace"
         className={cn(
-          "app-workspace",
+          workspaceClass,
+          collapsed && workspaceCollapsedClass,
           collapsed && "sidebar-collapsed",
           mobileOpen && "mobile-navigation-open",
           className,

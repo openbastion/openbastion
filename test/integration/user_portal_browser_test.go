@@ -195,7 +195,7 @@ func TestUserPortal_BilingualAndAddressableRoutesInARealBrowser(t *testing.T) {
 	page.waitTrue("the browser exposes reduced-motion preference",
 		`matchMedia("(prefers-reduced-motion: reduce)").matches`, 5*time.Second)
 	page.waitTrue("the shell suppresses motion when requested",
-		`(() => { const style = getComputedStyle(document.querySelector(".app-workspace")); if (style.transitionProperty === "none") return true; return style.transitionDuration.split(",").every((raw) => { const value = raw.trim(); const amount = Number.parseFloat(value); return Number.isFinite(amount) && (value.endsWith("ms") ? amount <= 0.01 : value.endsWith("s") ? amount <= 0.00001 : amount === 0); }); })()`, 5*time.Second)
+		`(() => { const style = getComputedStyle(document.querySelector('[data-slot="app-workspace"]')); if (style.transitionProperty === "none") return true; return style.transitionDuration.split(",").every((raw) => { const value = raw.trim(); const amount = Number.parseFloat(value); return Number.isFinite(amount) && (value.endsWith("ms") ? amount <= 0.01 : value.endsWith("s") ? amount <= 0.00001 : amount === 0); }); })()`, 5*time.Second)
 	page.call("Emulation.setEmulatedMedia", map[string]any{"features": []any{}})
 
 	// A user-visible navigation action must update the address, not only component state.

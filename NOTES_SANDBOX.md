@@ -6981,6 +6981,24 @@ Validation de l'incrément 65 :
   - `make ui-test ui-build` vert (476, 264).
 - **Suite** : la mise en page du shell (famille 18).
 
+## 11 décembre 2026 — ADR-0167, famille 18 : mise en page du shell
+
+- **Fait** : la grille de l'espace, le cadre de la barre latérale, la colonne du contenu et le `main` sont en utilitaires dans `@openbastion/ui` (`AppShell`, `AppSidebar`, `AppContent`), avec des `data-slot`. 32 règles et quatre blocs `@media` sont retirés de `styles.css` ; `.app-sidebar :focus-visible` et le pied légal de la grille sont réécrits par attribut.
+- **Constaté** :
+  - la grille avait trois passes (sections 04, 12 et 15) : seules les valeurs qui l'emportaient sont écrites, et le bloc `min-width: 761px` ne faisait que les redire ;
+  - dans le tiroir mobile, une barre repliée garde 4,5 rem (0,3,0 l'emportait sur la largeur du téléphone) : c'est conservé ;
+  - sans `motion-reduce:[transition:none]`, le premier passage a donné 4 écarts (`transition-property` passait de `none` à `all`) ;
+  - `test/integration/user_portal_browser_test.go` visait `.app-workspace` (mouvement réduit) : la garde des sources ne lit que `web/`, et la CI l'a trouvé ; il vise `[data-slot="app-workspace"]` (rouge reproduit en local, puis vert). Retirer `motion-reduce:[transition:none]` laisse ce test vert : la règle globale de mouvement réduit (`0.01ms !important`) suffit à son seuil ;
+  - le mot « transition », seul dans un commentaire, générait l'utilitaire `.transition` (le scan lit les commentaires) : reformulé ;
+  - `cn` (décision 4) écarte déjà la variante média de la primitive `Sidebar` : la réécrire était sans effet (deux contre-épreuves à 0 écart), les deux utilitaires sont retirés, et une règle est ajoutée à `frontend.md`.
+- **Vérifié** :
+  - Planche (sept états du shell, en 10 modes, dont le mouvement réduit) : 154 110 relevés, 0 écart.
+  - Routes : 0 écart sur 94 287 relevés ; 0 sur 6 825 à 400 px.
+  - Contre-épreuves : ancien balisage, 15 972 écarts ; tiroir animé sans la garde du mouvement, 16 ; barre repliée sans sa largeur, 1 472 ; la garde échoue quand `app-main` revient.
+  - Moitié statique : Admin UI 1 683 → 1 693 règles, portail 1 479 → 1 489, ordre identique. CSS : Admin UI 149,32 → 148,93 ko, portail 136,15 → 135,76 ko.
+  - `make ui-test ui-build` vert (476, 264).
+- **Suite** : le shell n'a plus de règle de mise en page dans `styles.css` ; restent le voile mobile, le lien d'évitement et le pied légal (partagé avec la connexion), puis les autres classes applicatives.
+
 ## 11 décembre 2026 — Chrome qui n'ouvre pas son port DevTools : l'échec dit pourquoi
 
 - **Constaté** : `TestScreenFlow_RDPResizeInAHeadlessBrowser` a échoué deux fois sur « Chrome did not open its DevTools port » : le 20 novembre (job 2022 32 bpp de `feat/kerberos-credssp-2`) et le 11 décembre (job fr-FR de #471, ancienne tête). C'est le seul cas de ce genre parmi les 40 derniers runs Windows en échec. La cause est inconnue : `startHeadlessChrome` jetait la sortie de Chrome et ne regardait pas s'il était mort. Elle attendait donc les 30 s dans les deux cas.
