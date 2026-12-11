@@ -2289,6 +2289,16 @@ func rdpShareDataIsLogonNotification(data []byte) bool {
 	return binary.LittleEndian.Uint32(data[18:22]) <= 2
 }
 
+// rdpShareDataErrorInfo reads, in a Share Data PDU already found to be of this share, the code of a
+// Set Error Info PDU (MS-RDPBCGR 2.2.5.1.1): why the server is about to end the connection, for
+// example ERRINFO_CLOSE_STACK_ON_DRIVER_NOT_READY (0xF). A PDU too short to hold it says nothing.
+func rdpShareDataErrorInfo(data []byte) (uint32, bool) {
+	if len(data) < 22 || data[14] != 0x2f {
+		return 0, false
+	}
+	return binary.LittleEndian.Uint32(data[18:22]), true
+}
+
 // decodeRDPBitmapRaw converts bottom-up BGRX wire pixels to top-down RGBA.
 func decodeRDPBitmapRaw(src []byte, width, height int) []byte {
 	rowBytes := width * 4 // 32-bpp rows are already DWORD aligned.
@@ -2876,6 +2886,11 @@ readUpdate:
 		if rdpShareDataIsLogonNotification(assembled) {
 			s.mu.Lock()
 			s.logonNotified = true
+			s.mu.Unlock()
+		}
+		if code, ok := rdpShareDataErrorInfo(assembled); ok {
+			s.mu.Lock()
+			s.errorInfo, s.errorInfoReceived = code, true
 			s.mu.Unlock()
 		}
 		clear(assembled)

@@ -435,6 +435,96 @@ func TestReadBitmapUpdateRecordsTheLogonNotification(t *testing.T) {
 	}
 }
 
+// Windows says why it is about to close the connection in a Set Error Info PDU (MS-RDPBCGR
+// 2.2.5.1.1): the session records the last code, so that a stream that only ends can be told
+// apart (CI of PR #470: 0xF, the session's display driver not ready in time). A PDU too short to
+// hold a code says nothing; without one, nothing is recorded.
+func TestReadBitmapUpdateRecordsTheSetErrorInfo(t *testing.T) {
+	setErrorInfo := func(code uint32, body int) []byte {
+		share := make([]byte, 18+body)
+		binary.LittleEndian.PutUint16(share[:2], uint16(len(share)))
+		binary.LittleEndian.PutUint16(share[2:4], rdpShareDataPDU)
+		binary.LittleEndian.PutUint16(share[4:6], rdpServerChannelID)
+		binary.LittleEndian.PutUint32(share[6:10], 0x000103ea)
+		share[11] = 2
+		binary.LittleEndian.PutUint16(share[12:14], uint16(len(share)))
+		share[14] = 0x2f
+		if body >= 4 {
+			binary.LittleEndian.PutUint32(share[18:22], code)
+		}
+		mcs := []byte{mcsSendDataIndication, 0, 1, 0x03, 0xeb, 0x70}
+		mcs = appendPERLength(mcs, len(share))
+		mcs = append(mcs, share...)
+		packet := make([]byte, 7+len(mcs))
+		packet[0] = 3
+		binary.BigEndian.PutUint16(packet[2:4], uint16(len(packet)))
+		copy(packet[4:7], []byte{2, 0xf0, 0x80})
+		copy(packet[7:], mcs)
+		return packet
+	}
+	bitmap := mcsTestBitmapUpdatePacket(0x000103ea, mcsTestBitmapRectangle(1, 2, 1, 1, 32, 0, []byte{0, 0, 0xff, 0}))
+	for _, c := range []struct {
+		name     string
+		before   []byte
+		code     uint32
+		received bool
+	}{
+		{"display driver not ready", setErrorInfo(0x0f, 4), 0x0f, true},
+		{"the last one", append(setErrorInfo(0x12, 4), setErrorInfo(0x0f, 4)...), 0x0f, true},
+		{"none (ERRINFO_NONE)", setErrorInfo(0, 4), 0, true},
+		{"too short to hold a code", setErrorInfo(0x0f, 0), 0, false},
+		{"nothing", nil, 0, false},
+	} {
+		certificate, roots, _ := rdpTestCertificate(t)
+		listener, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		go func(stream []byte) {
+			conn, acceptErr := listener.Accept()
+			if acceptErr != nil {
+				return
+			}
+			defer conn.Close()
+			tlsConn := tls.Server(conn, &tls.Config{Certificates: []tls.Certificate{certificate}, MinVersion: tls.VersionTLS12})
+			defer tlsConn.Close()
+			if tlsConn.Handshake() == nil {
+				_ = writeFull(tlsConn, stream)
+				var one [1]byte
+				_, _ = tlsConn.Read(one[:])
+			}
+		}(append(append([]byte(nil), c.before...), bitmap...))
+		conn, err := net.Dial("tcp", listener.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		tlsConn := tls.Client(conn, &tls.Config{RootCAs: roots, ServerName: "rdp.test", MinVersion: tls.VersionTLS12})
+		if err := tlsConn.Handshake(); err != nil {
+			t.Fatal(err)
+		}
+		session := &CredSSPClientSession{
+			transport: &Transport{Conn: tlsConn}, connectionFinalized: true, capabilitiesExchanged: true,
+			mcsResponse:        MCSConnectResponse{IOChannelID: mcsGlobalChannelID},
+			serverCapabilities: RDPServerCapabilities{ShareID: 0x000103ea, DesktopWidth: 8, DesktopHeight: 8, PreferredBitsPerPixel: 32},
+		}
+		if _, ok := session.ErrorInfo(); ok {
+			t.Fatalf("%s: recorded before any packet", c.name)
+		}
+		if _, err := session.ReadBitmapUpdate(context.Background(), time.Second); err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if code, received := session.ErrorInfo(); code != c.code || received != c.received {
+			t.Errorf("%s: ErrorInfo 0x%X %v, want 0x%X %v", c.name, code, received, c.code, c.received)
+		}
+		session.Close()
+		listener.Close()
+	}
+	var none *CredSSPClientSession
+	if _, ok := none.ErrorInfo(); ok {
+		t.Error("a nil session reports a Set Error Info")
+	}
+}
+
 // A Fast-Path PDU is up to 0x7fff bytes (MS-RDPBCGR 2.2.9.1.2: a 15-bit length). Windows' 16-bpp
 // raw tiles fill it past 16 383 (CI run #46); the read bounded it there, and refused the update.
 // Past 0x7fff, the length cannot be said, and a TPKT of the stream stays bounded where it was.

@@ -6996,3 +6996,15 @@ Validation de l'incrément 65 :
   - Contre-épreuves, quatre mutations toutes tuées : sans le cas de la sortie (20 s), un `io.Writer` à la place du tube (20 s), le message sans la sortie, la sortie qui garde son début.
   - En réel, avec le Chromium de la machine : il démarre et répond en 0,9 s. Un Chromium dont le profil n'est pas inscriptible (`/proc`) reste en vie sans port : l'échec le dit après 30 s, avec ses lignes.
 - **Suite** : lire ce que Chrome écrit au prochain échec sur le runner Windows.
+
+## 11 décembre 2026 — `Reactivation` nomme le Set Error Info
+
+- **Constaté** : sur #472, `TestRDPWindowsIsolation_Reactivation` a échoué sur Windows Server 2019 (run 48766128909). Windows a fermé la première connexion 5 s après son ouverture (« the target closed the connection »), et la seconde a passé. L'artefact du job, qui contient les journaux Windows, est sur un hôte de stockage que le réseau de la session refuse : la cause n'a pas été lue. Pour `Reconnect`, la même fermeture venait de `ERRINFO_CLOSE_STACK_ON_DRIVER_NOT_READY` (0xF), mais `Reactivation` lit le flux par le codec, qui jetait ce PDU.
+- **Fait** :
+  - Le codec retient le dernier Set Error Info reçu, sans rien changer à la lecture : le PDU reste ignoré comme avant (`rdpShareDataErrorInfo` dans `mcs_bitmap.go`, `CredSSPClientSession.ErrorInfo` dans `credssp_client.go`). Un PDU trop court pour porter un code n'inscrit rien.
+  - `Reactivation` cite ce code pour chaque connexion et dans son échec, par le même `errorInfoText` que `Reconnect`. Il ne retente rien.
+- **Vérifié** :
+  - `TestReadBitmapUpdateRecordsTheSetErrorInfo` : 0xF retenu ; de deux codes, le dernier ; ERRINFO_NONE (0) retenu comme reçu ; un PDU trop court n'inscrit rien ; rien sans PDU.
+  - Contre-épreuves : sans l'inscription, trois cas rouges ; la borne de longueur ramenée à 18 octets, rouge ; le premier code gardé au lieu du dernier, rouge.
+  - `go test ./pkg/rdp` vert (9,7 s).
+- **Non vérifié** : le test réel, qui demande la cible Windows de la CI. Le prochain échec de `Reactivation` dira si Windows a envoyé un Set Error Info, et lequel.
