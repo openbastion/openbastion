@@ -232,3 +232,17 @@
   - aux gardes, sept mutations font chacune échouer un test : une table sans `data-slot` (dans la planche et dans la table des comptes), une barre de filtres sans couleurs forcées, le formulaire des vues sans `grid gap-4` (deux formes), `[&_label]:grow` à la place de `flex-1`, `ob-detail-list` remise dans un écran, une faute dans un nom du thème. Le retour de `ob-hint` dans `ScreenView` fait aussi échouer la garde.
 - La CSS construite baisse : de 153,48 à 153,13 ko pour l'Admin UI, de 154,37 à 154,02 ko pour le portail.
 - `make ui-test ui-build` est vert : 472 tests pour l'Admin UI, 264 pour le portail.
+
+**Note du 11 décembre 2026 (famille 10, règles mortes de `styles.css`)** — Dixième incrément, mesuré le 11 décembre 2026. Avant de migrer les classes applicatives de `styles.css`, il retire celles qu'aucune source ne rend, pour ne pas migrer du code mort :
+- Un inventaire des sélecteurs (classes de chaque sélecteur, hors `:not(…)` et hors `@keyframes`) comparé aux sources (`.ts`, `.tsx`, `.js`, `.jsx` hors tests, et les deux `index.html`) trouve 22 classes de `styles.css` qu'aucune source ne nomme : la barre de filtres des comptes d'avant la famille 9 (`account-filter-chip`, `-context`, `-join`, `-search`, `-toolbar`, `-where`), l'ancienne marque (`brand-name`, `brand-tag`), `card-head`, l'ancienne confirmation (`confirm-backdrop`, `confirm-dialog`, et son `@keyframes confirm-enter`), `overview-guidance`, `preferences-trigger`, `session-chip`, `session-request-disclosure`, les anciens titres et notes de la barre latérale (`sidebar-heading`, `-heading-label`, `-resource-note`, `-status-label`), l'ancien bouton de thème (`theme-toggle`, `-label`) et `user-menu`.
+- Une classe composée dans une source (`` `reference-state--${tone}` ``, `` `dashboard-metric-${tone}` ``…) n'est pas morte : le préfixe qui précède `${` couvre toutes les classes qui commencent par lui. Quatre familles de règles sont ainsi gardées.
+- Retrait : 42 règles entières, 14 listes de sélecteurs raccourcies (seul le sélecteur mort part, le reste de la règle est intact), le `@keyframes confirm-enter` et le `@media (prefers-reduced-motion: no-preference)` qui ne contenait plus que lui. `styles.css` passe de 3 626 à 3 388 lignes. `primitives.css` et `portal.css` n'ont aucun sélecteur mort.
+- **Garde :** `web/admin-ui/src/shared/styles-dead-selectors.test.ts` refuse tout sélecteur de `styles.css`, `primitives.css` et `portal.css` dont une classe n'est rendue par aucune source. Un second test fixe le contrat sur un exemple : préfixe dynamique, `:not(…)`, frontière de mot, `@keyframes`.
+- Mesures :
+  - Moitié statique : 58 règles retirées et 14 ajoutées (les listes raccourcies), ordre commun identique, dans les deux applications : de 1 573 à 1 529 règles pour l'Admin UI, de 1 586 à 1 542 pour le portail.
+  - Routes de l'Admin UI : 0 écart sur 94 287 relevés, au repos ; les règles retirées ne sélectionnaient aucun élément rendu.
+- Contre-épreuves :
+  - la garde, lancée sur `styles.css` non élagué, échoue et nomme 61 sélecteurs morts ;
+  - trois mutations du détecteur sont tuées : sans les préfixes dynamiques, sans le retrait des `:not(…)`, sans les frontières de mot.
+- La CSS construite baisse : de 153,13 à 148,83 ko pour l'Admin UI, de 154,02 à 149,72 ko pour le portail.
+- `make ui-test ui-build` est vert : 474 tests pour l'Admin UI, 264 pour le portail.

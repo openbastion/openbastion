@@ -6837,3 +6837,18 @@ Validation de l'incrément 65 :
 - **Vérifié** : `make agent-tooling-test` (versions des kits alignées sur la CI). Le scan rouge sous 1.27.4 est le run 48678338432.
 - **Puis** : sous 1.27.5, la bibliothèque standard est propre, mais GO-2026-7051 touche aussi `golang.org/x/net` v0.62.0 (corrigé en v0.64.0), atteint par la Gateway (`AuthenticationHTTPClient.VerifyToken`) ; run 48678972996. `x/net` passe en v0.64.0 dans les quatre modules qui le requièrent (`proto`, `api-gateway`, `rdp-vnc-proxy`, `video-recorder`), par `go get` seul : `go mod tidy` hors de l'espace de travail ajoutait des modules internes en pseudo-versions distantes. Sélection minimale de Go : `x/sys` v0.50.0, `x/text` v0.44.0, et pour les deux derniers `x/crypto` v0.60.0 (et `go-krb5/x` v0.4.1 pour le proxy). `make build vet` et les tests des quatre modules passent sous 1.27.5, `make license-check` aussi.
 - **Non vérifié en local** : `govulncheck` n'atteint pas `vuln.go.dev` depuis ce sandbox (403 du proxy). La preuve du vert est le job Security de la PR.
+
+
+## 11 décembre 2026 — ADR-0167, famille 10 : règles mortes de `styles.css`
+
+- **Fait** :
+  - Avant de migrer les classes applicatives de `styles.css`, celles qu'aucune source ne rend sont retirées : 22 classes (ancienne barre de filtres des comptes, ancienne marque, ancienne confirmation et son `@keyframes`, anciens titres de la barre latérale, ancien bouton de thème, `user-menu`…). 42 règles entières partent, 14 listes de sélecteurs sont raccourcies. `styles.css` passe de 3 626 à 3 388 lignes.
+  - Garde `web/admin-ui/src/shared/styles-dead-selectors.test.ts` : tout sélecteur de `styles.css`, `primitives.css` ou `portal.css` dont une classe n'est nommée par aucune source échoue. Une classe composée (`` `reference-state--${tone}` ``) est couverte par son préfixe.
+- **Constaté** : `primitives.css` et `portal.css` n'ont aucun sélecteur mort ; quatre familles de règles (`reference-state--*`, `reference-card--*`, `reference-metric--*`, `dashboard-metric-*`) ne sont nommées que par composition et restent.
+- **Vérifié** :
+  - Moitié statique : 58 règles retirées, 14 ajoutées (listes raccourcies), ordre identique ; Admin UI 1 573 → 1 529 règles, portail 1 586 → 1 542. CSS de l'Admin UI 153,13 → 148,83 ko, du portail 154,02 → 149,72 ko.
+  - Routes de l'Admin UI : 0 écart sur 94 287 relevés, au repos ; les règles retirées ne sélectionnaient aucun élément rendu.
+  - La garde échoue sur `styles.css` non élagué (61 sélecteurs morts) ; trois mutations du détecteur tuées.
+  - `make ui-test ui-build` : vert (Admin UI 474, dont les 2 de la garde ; portail 264).
+- **Non vérifié ici** : une classe nommée seulement dans une chaîne que le détecteur ne lit pas (fichier hors des sources listées) serait signalée à tort ; la garde échoue alors, elle ne retire rien.
+- **Suite** : les classes applicatives vivantes de `styles.css`, une famille par PR (sections 06-07 : demandes, sécurité).
