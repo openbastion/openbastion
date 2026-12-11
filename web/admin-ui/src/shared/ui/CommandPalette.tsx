@@ -5,6 +5,7 @@ import { ArrowRight } from "@openbastion/icons";
 import { useAppTranslation } from "../i18n";
 import { useCapabilities } from "../capabilities";
 import { tabAllowed } from "../../app/tabAccess";
+import { commandEnterClass } from "../../app/shell-classes";
 
 type Command = {
   id: string;
@@ -65,7 +66,7 @@ export function CommandPalette({
       query={query}
       onQueryChange={setQuery}
       onClose={onClose}
-      optionIcon={<ArrowRight className="command-enter" size={15} />}
+      optionIcon={<ArrowRight className={commandEnterClass} size={15} />}
       labels={{
         title: t("palette.title"),
         query: t("palette.queryLabel"),
