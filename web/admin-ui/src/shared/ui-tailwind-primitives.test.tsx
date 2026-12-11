@@ -317,6 +317,8 @@ describe("form, feedback, surface, overlay, navigation, content, page and screen
       if (/(?<!(\bid|aria-controls|data-slot)=)["'` ](app-header|header-actions|topbar-breadcrumb|icon-button|header-help-link|mobile-menu-toggle|environment-badge|workspace-environment-mark|notifications-(menu|panel|panel-heading|empty))["'` ]/.test(text)) converted.push(file);
       // The sidebar's brand, navigation and footer (family 16); their data-slots are not classes.
       if (/(?<!(\bid|aria-controls|data-slot)=)["'` ](brand-mark|sidebar-(brand|brand-copy|collapse-toggle|resource-link|footer|footer-heading|status-dot)|nav-(group|group-title|item|item-label|entry|favorite-toggle|resources))["'` ]/.test(text)) converted.push(file);
+      // The workspace selector and the operator menu (family 17); `workspace-menu` is also an id, and their data-slots are not classes.
+      if (/(?<!(\bid|aria-controls|data-slot)=)["'` ](avatar|(sidebar-)?user-menu(-(trigger|panel|identity|chevron|summary|section|item|signout))?|sidebar-workspace-(selector|label|card|copy)|workspace-(menu|menu-caption|menu-current|selector-chevron))["'` ]/.test(text)) converted.push(file);
       // The builder's id (`account-filter-builder`, its trigger's aria-controls) is not a class.
       if (/(?<!(\bid|aria-controls)=)["'` ]account-filter-(bar|trigger|trigger-icon|chevron|count|toolbar-actions|scope|builder|rules|rule|join-control|join-placeholder|field|operator|value|remove|actions|builder-footer)["'` ]/.test(text)) converted.push(file);
       // The saved view form is a Form: the form's display and gap won over the rule's, and stay after its class.

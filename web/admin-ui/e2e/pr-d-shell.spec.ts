@@ -72,7 +72,7 @@ test("mobile navigation: choosing a destination navigates and closes", async () 
 });
 
 test("the user menu is a slot of the sidebar and signs out last", async () => {
-  await page.locator("aside#admin-navigation .user-menu-trigger, aside#admin-navigation [aria-haspopup]").first().click();
+  await page.locator('aside#admin-navigation [data-slot="app-user-menu-trigger"]').click();
   await expect(page.getByRole("button", { name: /Se déconnecter|Déconnexion/, exact: true })).toBeVisible();
   await page.keyboard.press("Escape");
 });

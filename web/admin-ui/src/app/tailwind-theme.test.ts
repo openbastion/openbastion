@@ -31,7 +31,10 @@ describe("the Tailwind theme is the design tokens (ADR-0166)", () => {
     const css = await compile("bg-red-500 text-blue-600 p-11 text-base shadow-lg rounded-2xl font-black");
     for (const c of ["bg-red-500", "text-blue-600", "p-11", "text-base", "shadow-lg", "rounded-2xl", "font-black"]) expect(css).not.toContain(`.${c}`);
     expect(css).not.toMatch(/oklch|#[0-9a-f]{6}\b/i); // no colour of Tailwind's, only tokens
-    expect(css).not.toContain("box-sizing: border-box"); // preflight is not loaded: styles.css is the base
+    // Preflight is not loaded: styles.css is the base. Its marks are its universal reset and its root rule;
+    // `box-sizing: border-box` alone is not one, a utility (`box-border`, family 17) writes it too.
+    expect(css).not.toContain("::file-selector-button");
+    expect(css).not.toContain("-webkit-text-size-adjust");
   });
 
   it("scans the shared authentication package, which lives outside the application", async () => {

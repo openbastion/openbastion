@@ -6964,3 +6964,19 @@ Validation de l'incrément 65 :
 - **Fait** : le lecteur du test lit le Set Error Info (décodeur existant de `mcs_windows_confirm_test.go`) et le nomme dans chaque échec. Après une reprise, seule cette cause déclarée par Windows permet une nouvelle tentative, dans les 3 existantes ; toute autre fin du flux reste un échec immédiat (`reattachMayRetry`).
 - **Vérifié** : tests unitaires du décodage et de la décision ; contre-épreuves : sans nouvelle tentative pour le pilote, le cas du run 48741263209 échoue ; avec une nouvelle tentative pour tout, trois cas échouent (fin sans motif, motif 5, motif 0x12). `go test ./pkg/rdp` vert. Non vérifié ici : le test réel, qui demande une cible Windows (CI seulement), et l'échec de #471, dont l'artefact est sur un hôte de stockage que le réseau de la session refuse.
 - **Limite** : le proxy ignore encore le Set Error Info ; dire ce motif à l'opérateur quand Windows ferme une session reste à faire.
+
+## 11 décembre 2026 — ADR-0167, famille 17 : sélecteur d'espace et menu de l'opérateur
+
+- **Fait** : le cadre du menu de l'opérateur (`AppUserMenu`) est en utilitaires dans `@openbastion/ui`, avec des `data-slot` ; le sélecteur d'espace et le contenu du menu sont dans `app/shell-classes.ts`. 51 règles retirées de `styles.css`. Le clic extérieur du sélecteur d'espace vise `[data-slot="workspace-selector"]`.
+- **Constaté** :
+  - le panneau d'une barre repliée sort de la barre à partir de 761 px ; sous 760 px, une seconde règle le remettait à sa place : une seule variante bornée suffit ;
+  - `border-0` ne calcule pas comme `border: 0` (style `solid`) : `[border:0]` ;
+  - `.user-menu-item kbd` et `[data-slot="button"].user-menu-item` étaient mortes ;
+  - le test du thème prouvait l'absence de la préflight par l'absence de `box-sizing: border-box`, que `box-border` écrit désormais légitimement : il vise maintenant `::file-selector-button` et `-webkit-text-size-adjust` (contre-épreuve : rouge quand la préflight est importée).
+- **Vérifié** :
+  - Planche (six états des deux menus, barre dépliée, repliée et mobile), en 6 modes : 135 900 relevés, 0 écart au premier passage.
+  - Routes : 0 écart sur 94 287 relevés ; 0 sur 6 825 à 400 px.
+  - Contre-épreuves : ancien balisage, 59 066 écarts ; panneau replié sans la borne `min-width: 761px`, 309 ; `border-0` au lieu de `[border:0]`, 432 ; la garde échoue quand `user-menu-summary` revient.
+  - Moitié statique : Admin UI 1 668 → 1 683 règles, portail 1 506 → 1 479, ordre identique. CSS de l'Admin UI 151,14 → 149,32 ko, du portail 140,23 → 136,15 ko.
+  - `make ui-test ui-build` vert (476, 264).
+- **Suite** : la mise en page du shell (famille 18).
