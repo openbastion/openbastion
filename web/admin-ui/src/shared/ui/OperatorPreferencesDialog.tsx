@@ -2,6 +2,7 @@ import { FormEvent, useEffect, useRef, useState } from "react";
 import { Checkbox, Form, Label, Select, formActionsClass, hintClass } from "@openbastion/ui";
 import { AdminTab, DensityPreference, OperatorPreferences, ThemePreference } from "../operatorPreferences";
 import { Button } from "./Button";
+import { preferencesBackdropClass, preferencesCloseClass, preferencesDialogClass, preferencesDialogHeadClass, preferencesFieldsClass, preferencesStorageErrorClass, shortcutHelpClass } from "./preferences-classes";
 import { useAppTranslation } from "../i18n";
 
 const destinations: AdminTab[] = [
@@ -59,23 +60,23 @@ export function OperatorPreferencesDialog({
   }
 
   return (
-    <div className="preferences-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+    <div className={preferencesBackdropClass} onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
       <section
-        className="preferences-dialog"
+        className={preferencesDialogClass}
         role="dialog"
         aria-modal="true"
         aria-labelledby="operator-preferences-title"
         onKeyDown={handleKeyDown}
       >
-        <header className="preferences-dialog-head">
+        <header className={preferencesDialogHeadClass}>
           <div>
             <h2 id="operator-preferences-title">{t("preferences.title")}</h2>
             <p data-slot="hint" className={hintClass}>{t("preferences.intro")}</p>
           </div>
-          <Button variant="icon" className="preferences-close" aria-label={t("preferences.close")} onClick={onClose}>×</Button>
+          <Button variant="icon" className={preferencesCloseClass} aria-label={t("preferences.close")} onClick={onClose}>×</Button>
         </header>
         <Form onSubmit={submit}>
-          <div className="preferences-fields">
+          <div className={preferencesFieldsClass}>
             <Label>
               {t("preferences.theme")}
               <Select
@@ -109,7 +110,7 @@ export function OperatorPreferencesDialog({
                 ))}
               </Select>
             </Label>
-            <Label className="preferences-checkbox">
+            <Label>
               <Checkbox
                 checked={draft.sidebarCollapsed}
                 onChange={(event) => setDraft((current) => ({ ...current, sidebarCollapsed: event.target.checked }))}
@@ -117,7 +118,7 @@ export function OperatorPreferencesDialog({
               {t("preferences.sidebarCollapsed")}
             </Label>
           </div>
-          <section className="shortcut-help" aria-labelledby="shortcut-help-title">
+          <section className={shortcutHelpClass} aria-labelledby="shortcut-help-title">
             <h3 id="shortcut-help-title">{t("preferences.shortcuts.title")}</h3>
             <dl>
               <div><dt>{t("preferences.shortcuts.palette")}</dt><dd><kbd>Ctrl</kbd> / <kbd>⌘</kbd> + <kbd>K</kbd></dd></div>
@@ -126,7 +127,7 @@ export function OperatorPreferencesDialog({
             </dl>
             <p data-slot="hint" className={hintClass}>{t("preferences.shortcuts.hint")}</p>
           </section>
-          {storageError ? <p className="preferences-storage-error" role="alert">{t("preferences.storageError")}</p> : null}
+          {storageError ? <p className={preferencesStorageErrorClass} role="alert">{t("preferences.storageError")}</p> : null}
           <div className={formActionsClass}>
             <Button onClick={onClose}>{t("common.actions.cancel")}</Button>
             <Button type="submit" variant="primary">{t("preferences.save")}</Button>

@@ -262,3 +262,17 @@
   - à la garde, `security-limitations` remise dans le centre de sécurité fait échouer le test.
 - La CSS construite baisse : de 148,83 à 148,73 ko pour l'Admin UI, de 149,72 à 149,11 ko pour le portail.
 - `make ui-test ui-build` est vert : 474 tests pour l'Admin UI, 264 pour le portail.
+
+**Note du 11 décembre 2026 (famille 12, dialogue des préférences)** — Douzième famille, mesurée le 11 décembre 2026 :
+- Le dialogue des préférences de l'opérateur et son aide des raccourcis (section 08 de `styles.css`) sont écrits en utilitaires, dans `shared/ui/preferences-classes.ts`, à côté du composant : fond, dialogue, en-tête, bouton de fermeture, champs, case à cocher, raccourcis, erreur d'enregistrement. 22 blocs retirés, dont trois `@media`. Le reste de la section 08 (favoris de la navigation, densité compacte, en-tête à 420 px, couleurs forcées du shell) appartient au shell et migrera avec lui.
+- **Les règles de descendants restent des variantes de descendants** de la classe de leur conteneur (`[&_label]:…`, `[&_dl>div]:…`, `[&_kbd]:…`), à la spécificité des règles remplacées. Elles atteignent des primitives (`Label`, `Select`, `Checkbox`) qui portent leurs propres utilitaires, et une règle de descendant l'emportait sur eux. Le libellé de la case à cocher est le libellé qui contient une case (`[&_label:has(>[data-slot=checkbox])]`), plus spécifique que les autres libellés, comme `.preferences-fields .preferences-checkbox` l'était. Il perd sa classe.
+- **Constaté au banc : deux variantes `@media` arbitraires sur une même propriété ne gardent pas leur ordre.** Tailwind place `[@media(max-width:420px)]` avant `[@media(max-width:760px)]`, si bien que la seconde l'emportait sous 420 px (280 écarts, dont un formulaire d'une seule colonne rendu sur deux). La règle de 420 px est imbriquée dans celle de 760 px (`[@media(max-width:760px)]:[@media(max-width:420px)]:…`) : une variante composée passe après la simple, et la condition reste la même. Le banc a désormais un mode à 400 px.
+- Autres constats : `content-start` ne pose pas `align-content: start` (famille 8), et les libellés l'écrivent tel quel (936 écarts sinon) ; `font: inherit` puis `font-size` s'écrit `inherit-font` puis la taille, car `[font:inherit]` passe après la taille et l'écrase (41 679 écarts).
+- **Garde :** la garde des sources refuse aussi les sept classes converties (`preferences-backdrop`, `-dialog`, `-dialog-head`, `-close`, `-fields`, `-checkbox`, `-storage-error`) et `shortcut-help`.
+- Mesures :
+  - Planche, 3 cas rendus par le composant lui-même (le dialogue, l'erreur d'enregistrement après un envoi refusé, une case cochée), en six modes : clair, sombre et couleurs forcées à 1 280 px, clair à 700, 500 et 400 px. Au total, 14 052 relevés, 0 écart.
+  - Moitié statique : Admin UI de 1 531 à 1 567 règles, 24 retirées et 60 ajoutées, ordre commun identique ; portail de 1 534 à 1 512 règles, 22 retirées, aucune ajoutée.
+  - Routes de l'Admin UI : 0 écart sur 94 287 relevés, comparés à la famille 11.
+- Contre-épreuves : au banc, les anciennes classes sur la nouvelle feuille donnent 271 471 écarts ; à la garde, `preferences-checkbox` remise sur un libellé fait échouer le test.
+- La CSS construite de l'Admin UI **grossit** de 148,73 à 150,19 ko : les variantes de descendants s'écrivent avec des sélecteurs longs, une déclaration par utilitaire. Celle du portail baisse de 149,11 à 146,78 ko.
+- `make ui-test ui-build` est vert : 474 tests pour l'Admin UI, 264 pour le portail.
