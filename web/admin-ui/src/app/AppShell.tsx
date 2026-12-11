@@ -8,6 +8,7 @@ import {
   AppSidebarBrand,
   AppSidebarFooter,
   AppUserMenu,
+  breadcrumbTrailClass,
   useAppDismissable,
   useAppShortcuts,
   useAppTheme,
@@ -45,7 +46,18 @@ import { LegalNotice } from "../shared/LegalNotice";
 import { useCapabilities } from "../shared/capabilities";
 import { destinationOf, groups, tabAllowed, tabOrder, type Tab } from "./navigation";
 import { InlineNotice } from "../shared/ui/InlineNotice";
-import { commandTriggerClass } from "./shell-classes";
+import {
+  commandTriggerClass,
+  environmentBadgeClass,
+  environmentBadgeMarkClass,
+  environmentMarkClass,
+  iconButtonClass,
+  mobileMenuToggleClass,
+  notificationsEmptyClass,
+  notificationsHeadingClass,
+  notificationsMenuClass,
+  notificationsPanelClass,
+} from "./shell-classes";
 
 export type { Tab };
 
@@ -253,7 +265,7 @@ export function AppShell({
               aria-controls="workspace-menu"
               onClick={() => setWorkspaceMenuOpen((open) => !open)}
             >
-              <span className="workspace-environment-mark" aria-hidden="true" />
+              <span className={environmentMarkClass} aria-hidden="true" />
               <span className="sidebar-workspace-copy">
                 <strong>{t("shell.environment.production")}</strong>
                 <small>{t("shell.sidebar.workspaceContext")}</small>
@@ -263,7 +275,7 @@ export function AppShell({
             {workspaceMenuOpen ? (
               <div className="workspace-menu" id="workspace-menu" role="region" aria-label={t("shell.environment.menuLabel")}>
                 <span className="workspace-menu-caption">{t("shell.environment.configured")}</span>
-                <span className="workspace-menu-current"><span className="workspace-environment-mark" aria-hidden="true" />{t("shell.environment.production")}<Check size={15} /></span>
+                <span className="workspace-menu-current"><span className={environmentMarkClass} aria-hidden="true" />{t("shell.environment.production")}<Check size={15} /></span>
                 <p>{t("shell.environment.singleWorkspace")}</p>
               </div>
             ) : null}
@@ -337,7 +349,7 @@ export function AppShell({
           <AppHeader
             inert={mobileOpen}
             breadcrumbs={(
-              <div className="topbar-breadcrumb" aria-label={t("shell.breadcrumb.aria")}>
+              <div className={breadcrumbTrailClass} aria-label={t("shell.breadcrumb.aria")}>
                 <span>{t("shell.breadcrumb.workspace")}</span>
                 <span aria-hidden="true">/</span>
                 <strong>{t(`shell.nav.${tab}.label`)}</strong>
@@ -358,12 +370,12 @@ export function AppShell({
             )}
             actions={(
               <>
-                <span className="environment-badge"><span className="workspace-environment-mark" aria-hidden="true" />{t("shell.environment.production")}</span>
-              <div className="notifications-menu" ref={notificationsRef}>
+                <span className={environmentBadgeClass}><span className={environmentBadgeMarkClass} aria-hidden="true" />{t("shell.environment.production")}</span>
+              <div className={notificationsMenuClass} ref={notificationsRef}>
                 <button
                   ref={notificationsButton}
                   type="button"
-                  className="icon-button"
+                  className={iconButtonClass}
                   aria-label={t("shell.notifications.open")}
                   aria-haspopup="true"
                   aria-expanded={notificationsOpen}
@@ -373,12 +385,12 @@ export function AppShell({
                   <Notifications size={18} />
                 </button>
                 {notificationsOpen ? (
-                  <section className="notifications-panel" id="global-notifications" aria-label={t("shell.notifications.title")}>
-                    <div className="notifications-panel-heading">
+                  <section className={notificationsPanelClass} id="global-notifications" aria-label={t("shell.notifications.title")}>
+                    <div className={notificationsHeadingClass}>
                       <strong>{t("shell.notifications.title")}</strong>
                       <span>{t("shell.notifications.all")}</span>
                     </div>
-                    <div className="notifications-empty" role="status">
+                    <div className={notificationsEmptyClass} role="status">
                       <Notifications size={22} />
                       <strong>{t("shell.notifications.emptyTitle")}</strong>
                       <p>{t("shell.notifications.unavailable")}</p>
@@ -386,13 +398,13 @@ export function AppShell({
                   </section>
                 ) : null}
               </div>
-              <a className="icon-button header-help-link" href="https://github.com/openbastion/openbastion/tree/main/docs" target="_blank" rel="noreferrer" aria-label={t("shell.help.open")} title={t("shell.help.open")}>
+              <a className={iconButtonClass} href="https://github.com/openbastion/openbastion/tree/main/docs" target="_blank" rel="noreferrer" aria-label={t("shell.help.open")} title={t("shell.help.open")}>
                 <ApiDocumentation size={18} />
               </a>
               <button
                 ref={menuButton}
                 type="button"
-                className="icon-button mobile-menu-toggle"
+                className={mobileMenuToggleClass}
                 aria-label={mobileOpen ? t("shell.menu.close") : t("shell.menu.open")}
                 aria-expanded={mobileOpen}
                 aria-controls="admin-navigation"

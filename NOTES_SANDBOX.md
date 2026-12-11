@@ -6926,3 +6926,17 @@ Validation de l'incrément 65 :
 - **Fait** : les règles du filtre des comptes et leurs listes passent de coins carrés (variable jamais définie, famille 13) à `rounded-md` (6 px), à la demande du propriétaire.
 - **Vérifié** : planche de la famille 13 reconstruite avec ce seul changement : 19 104 écarts sur 60 900 relevés, tous sur les huit propriétés `border-*-radius`, sur les règles et leurs listes seulement.
 
+## 11 décembre 2026 — ADR-0167, famille 15 : en-tête du shell
+
+- **Fait** : l'en-tête (`AppHeader`) et son fil d'Ariane (`AppBreadcrumbs`, `breadcrumbTrailClass` exportée) sont en utilitaires dans `@openbastion/ui`. Les boutons carrés, le badge d'environnement et sa pastille (reprise par la barre latérale), ainsi que les notifications, sont dans `app/shell-classes.ts`. 48 règles retirées de `styles.css`, dont le bloc 420 px de la section 08. La grappe d'actions porte `data-slot="app-header-actions"`. Trois tests visaient des classes de style : ils visent un `data-slot`, un rôle ou un libellé.
+- **Constaté** :
+  - la dernière passe fait de l'en-tête une grille ; ses règles étroites, placées avant, ne s'appliquaient jamais ;
+  - `.app-header button.ghost` et `.app-header nav button` étaient mortes : retirées sans équivalent. `.app-header nav` reste en variantes de descendant, pour le fil d'Ariane du paquet ;
+  - `shadow-*` ne calcule pas la même ombre que `[box-shadow:…]` (règle ajoutée à `.agents/rules/frontend.md`).
+- **Vérifié** :
+  - Planche (shell réel au repos, panneau des notifications ouvert, en-tête du paquet avec son fil), en 6 modes : 38 316 relevés, 0 écart. Le premier passage a trouvé deux erreurs de conversion, corrigées : `justify-self-end` (`flex-end`), et un survol qui changeait la couleur, que `.app-header .icon-button` remettait au gris.
+  - Routes : 0 écart sur 94 287 relevés ; 0 sur 6 825 à 400 px.
+  - Contre-épreuves : ancien balisage, 154 340 écarts ; sans `justify-between`, 138 ; la garde échoue quand `header-actions` revient.
+  - Moitié statique : Admin UI 1 614 → 1 632 règles, portail 1 480 → 1 467, ordre identique. CSS de l'Admin UI 150,81 → 149,81 ko, du portail 141,53 → 138,78 ko.
+  - `make ui-test ui-build` vert (476, 264).
+- **Suite** : la barre latérale du shell.
