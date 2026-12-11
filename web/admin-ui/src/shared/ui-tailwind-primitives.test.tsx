@@ -156,6 +156,28 @@ describe("form, feedback, surface, overlay, navigation, content, page and screen
     expect(names.filter((n) => !compiledIn(css, n))).toEqual([]);
   });
 
+  it("build every class of the screens' class modules by scanning the sources, none assembled from a prefix", async () => {
+    // A screen's classes live in a module next to it (`*-classes.ts`). A class assembled there by
+    // interpolation (`${prefix}[grid-column:3]`) is never seen whole by the scan, so never built:
+    // the account filter's `@media` variants were all missing at 500 px (ADR-0167, family 13).
+    const modules = import.meta.glob<Record<string, unknown>>("../**/*-classes.ts", { eager: true });
+    const names = [...new Set(Object.values(modules).flatMap((m) => Object.values(m))
+      .filter((v): v is string => typeof v === "string").flatMap((v) => v.split(/\s+/)).filter(Boolean))];
+    expect(Object.keys(modules).length).toBeGreaterThanOrEqual(4);
+    expect(names.length).toBeGreaterThan(100);
+    const css = (await postcss([tailwind()]).process('@import "./tailwind.css";\n', { from: entry })).css;
+    expect(names.filter((n) => !compiledIn(css, n))).toEqual([]);
+  });
+
+  it("write no variable of the Tailwind theme on :root: a source names none, not even in a comment", async () => {
+    // `@theme inline` writes no theme variable; but a source that names one (a class's
+    // `var(--…)`, or a comment) makes Tailwind write it on `:root, :host`. That defined the medium
+    // radius foundation.css never defined, and rounded the account filter rules' square corners
+    // (ADR-0167, family 13, found by the bench); it would also redefine foundation.css's legacy aliases.
+    const css = (await postcss([tailwind()]).process('@import "./tailwind.css";\n', { from: entry })).css;
+    expect(css.match(/:root,\s*:host\s*\{[^}]*\}/g) ?? []).toEqual([]);
+  });
+
   it("let a caller's utility replace the primitive's, as an application rule used to win", () => {
     const { getByRole } = render(<Button variant="primary" className="px-1 text-sm text-login-accent">go</Button>);
     const classes = getByRole("button").className.split(" ");
@@ -287,8 +309,10 @@ describe("form, feedback, surface, overlay, navigation, content, page and screen
         }
       }
       if (/["'` ]ob-(page|page-header|page-subtitle|hint|form-actions|visually-hidden|gated-action|surface|form-card|form-fields|pager|panel|stat-(grid|card|label|value|total|detail|unavailable|link)|empty-state|note|section-heading|table-wrap|data-table|table-actions|filter-(bar|grid|help|count)|saved-views|saved-view-form|detail-list)["'` ]/.test(text)) converted.push(file);
-      // Application classes of styles.css written in utilities (families 11 and 12): no rule draws them any more.
+      // Application classes of styles.css written in utilities (families 11 to 13): no rule draws them any more.
       if (/["'` ](request-kind|security-(findings|finding-title|limitations)|preferences-(backdrop|dialog|dialog-head|close|fields|checkbox|storage-error)|shortcut-help)["'` ]/.test(text)) converted.push(file);
+      // The builder's id (`account-filter-builder`, its trigger's aria-controls) is not a class.
+      if (/(?<!(\bid|aria-controls)=)["'` ]account-filter-(bar|trigger|trigger-icon|chevron|count|toolbar-actions|scope|builder|rules|rule|join-control|join-placeholder|field|operator|value|remove|actions|builder-footer)["'` ]/.test(text)) converted.push(file);
       // The saved view form is a Form: the form's display and gap won over the rule's, and stay after its class.
       for (const m of text.matchAll(/\bsavedViewFormClass\b/g)) {
         const line = text.slice(text.lastIndexOf("\n", m.index) + 1, m.index);

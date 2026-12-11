@@ -6891,3 +6891,21 @@ Validation de l'incrément 65 :
   - `make ui-test ui-build` : vert (Admin UI 474, portail 264).
 - **Non vérifié ici** : le dialogue ouvert depuis le shell (les routes ne l'ouvrent pas) : la planche le rend seul, hors du shell.
 - **Suite** : le shell (sections 03, 04, 12, 15 et le reste de la 08), ou une section d'écran plus petite d'abord.
+
+## 11 décembre 2026 — ADR-0167, famille 13 : constructeur de filtres des comptes
+
+- **Fait** : le constructeur de filtres des comptes (section 09 de `styles.css`) et ses règles liées (sections 10 et 11) sont écrits en utilitaires dans `pages/accounts/account-filter-classes.ts`, avec les valeurs que la cascade calculait après la passe 09.2 ; les déclarations qui n'ont jamais gagné ne sont pas reprises. Section 09 retirée (250 lignes), garde des sources étendue aux dix-huit classes, deux gardes nouvelles (pas de bloc `:root` ; chaque classe des modules d'écran construite par le scan).
+- **Constaté** :
+  - nommer une variable du thème Tailwind (`var(--radius-md)`), même dans un commentaire, la fait écrire sur `:root` : les coins des règles, carrés jusqu'ici car la variable n'était pas définie, s'arrondissaient. Les classes nomment le jeton `--ob-*` ; une garde refuse tout bloc `:root, :host` dans la CSS de l'application ;
+  - les coins carrés des règles et de leurs listes viennent de cette variable non définie : les arrondir (6 px) est un choix du propriétaire ;
+  - `self-end` pose `flex-end`, pas `end` : `[align-self:end]`.
+  - une classe assemblée par interpolation (`${prefix}[grid-column:3]`) n'est jamais construite : toutes les variantes `@media` manquaient sous 760 px (avec le constat suivant, 2 212 écarts au premier passage) ; elles sont écrites en toutes lettres, et une garde exige que le scan construise chaque classe des modules `*-classes.ts` ;
+  - `select:focus` (styles.css) l'emportait sur la bordure des listes du constructeur, écrite avant en utilitaire : `[&_select:focus]:…`.
+- **Vérifié** :
+  - Planche, l'écran réel des comptes, 3 cas en 6 modes : 60 900 relevés, 0 écart. Contre-épreuve : 353 703 écarts ; mutations : `self-end` 12, 420 px non imbriqué 468 (à 400 px seulement).
+  - Moitié statique : Admin UI 1 567 → 1 583 règles (51 retirées, 67 ajoutées), portail 1 512 → 1 463 (51 retirées, 2 ajoutées), ordre identique. CSS de l'Admin UI 150,19 → 149,92 ko, du portail 146,78 → 141,62 ko.
+  - Routes de l'Admin UI : 0 écart sur 94 287 relevés, comparés à la famille 12.
+  - Les trois gardes échouent sur leur contre-épreuve (`account-filter-rule` remise ; `var(--radius-md)` en commentaire ; une classe assemblée d'un préfixe).
+  - `make ui-test ui-build` : vert (Admin UI 476, portail 264).
+- **Non vérifié ici** : les états survolés au pointeur réel (la planche force `:hover` par CDP, comme les familles précédentes).
+- **Suite** : le shell (sections 03, 04, 12, 15 et le reste de la 08).
