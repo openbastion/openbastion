@@ -6940,3 +6940,19 @@ Validation de l'incrément 65 :
   - Moitié statique : Admin UI 1 614 → 1 632 règles, portail 1 480 → 1 467, ordre identique. CSS de l'Admin UI 150,81 → 149,81 ko, du portail 141,53 → 138,78 ko.
   - `make ui-test ui-build` vert (476, 264).
 - **Suite** : la barre latérale du shell.
+
+## 11 décembre 2026 — ADR-0167, famille 16 : barre latérale du shell
+
+- **Fait** : le contenu de la barre latérale est en utilitaires dans `@openbastion/ui` : la marque et le bouton de repli (`AppSidebarBrand`), la navigation (`AppNavigation`), le pied (`AppSidebarFooter`) ; la marque carrée devient `brandMarkClass`, exportée. Le thème gagne les rôles `chrome` (sept couleurs, chacune sur son jeton `--ob-color-chrome-*`). 61 règles retirées de `styles.css`, avec les blocs `@media` qu'elles vidaient ; trois listes de sélecteurs réduites. Les tests de navigateur et le clic extérieur d'`AppShell` visent des `data-slot`.
+- **Constaté** :
+  - les états de la barre viennent d'un ancêtre (`sidebar-collapsed`, `mobile-navigation-open`, densité compacte) : variantes arbitraires de même spécificité, et les classes d'état restent sur `app-workspace` pour la mise en page ;
+  - deux paires d'états de même poids n'étaient départagées que par l'ordre des règles (survol et page courante ; barre repliée et navigation mobile ouverte) : l'un des deux est rendu exclusif par `:not(…)` (règle ajoutée à `.agents/rules/frontend.md`) ;
+  - `border-transparent` effaçait la bordure de départ de la page courante : côtés écrits à part ;
+  - `.brand` et `.nav-item.active` étaient mortes : retirées sans équivalent.
+- **Vérifié** :
+  - Planche (shell réel ouvert, replié, compact, mobile ouvert, mobile replié), en 6 modes : 105 174 relevés, 0 écart au premier passage.
+  - Routes : 0 écart sur 94 287 relevés ; 0 sur 6 825 à 400 px.
+  - Contre-épreuves : ancien balisage, 337 098 écarts (cas ouvert, trois modes) ; mobile sans `:not(.sidebar-collapsed)`, 72 ; survol sans `:not([aria-current=page])`, 270 ; la garde échoue quand `sidebar-footer` revient.
+  - Moitié statique : Admin UI 1 632 → 1 668 règles, portail 1 467 → 1 506, ordre identique. CSS de l'Admin UI 149,81 → 151,14 ko, du portail 138,78 → 140,22 ko (les variantes d'ancêtre sont plus longues que les sélecteurs retirés).
+  - `make ui-test ui-build` vert (476, 264).
+- **Suite** : le sélecteur d'espace et le menu de l'opérateur (famille 17), puis la mise en page (famille 18).

@@ -107,6 +107,8 @@ Relevé sur cette branche (`admin-ui-baseline`), avant tout changement de code, 
 
 Contrat à conserver : le shell extrait rend les **mêmes** classes et rôles que l'actuel (`.app-workspace`, `.app-sidebar`, `.app-content`, `.app-header`, `.app-main`, `.nav-item`, `.nav-group`, `.sidebar-*`, `.legal-notice`, `role="complementary"` nommé, `role="navigation"` nommé, `main#main-content` en `tabIndex=-1`). C'est ce contrat que les tests existants pinent (voir §9.3), et c'est lui qui rend l'incrément 6 réversible.
 
+*Note du 11 décembre 2026 (ADR-0167, famille 16)* : ce contrat valait pour l'extraction du shell. Depuis la migration vers Tailwind, `.nav-item`, `.nav-group` et les classes `.sidebar-*` du contenu de la barre ne sont plus rendues ; les tests visent les rôles et les `data-slot` (`app-navigation-group`, `app-navigation-entry`, `sidebar-collapse-toggle`).
+
 ### 8.2 Composants génériques de `shared/ui` et `shared/`
 
 | Fichier | Lignes | Contenu | Décision |

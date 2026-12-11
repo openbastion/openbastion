@@ -1,6 +1,8 @@
+import { brandMarkClass } from "@openbastion/ui";
+
 // The OpenBastion shield, shared by the application header and the login card so the two stay
 // identical. Decorative: the brand name is always spelled out next to it.
-export function BrandMark({ className = "brand-mark" }: { className?: string }) {
+export function BrandMark({ className = brandMarkClass }: { className?: string }) {
   return (
     <span className={className} aria-hidden="true">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">

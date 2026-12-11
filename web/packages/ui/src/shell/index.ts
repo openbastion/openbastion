@@ -7,7 +7,7 @@ export { AppHeader, type AppHeaderProps } from "./AppHeader";
 export { AppBreadcrumbs, breadcrumbTrailClass, type AppBreadcrumbsProps } from "./AppBreadcrumbs";
 export { AppContent, type AppContentProps } from "./AppContent";
 export { AppPage, AppPageHead, type AppPageProps, type AppPageHeadProps } from "./AppPage";
-export { AppBrandMark } from "./AppBrandMark";
+export { AppBrandMark, brandMarkClass } from "./AppBrandMark";
 export type {
   AppNavigationIcon,
   AppNavigationItemDescriptor,
