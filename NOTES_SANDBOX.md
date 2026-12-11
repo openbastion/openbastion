@@ -6956,3 +6956,11 @@ Validation de l'incrément 65 :
   - Moitié statique : Admin UI 1 632 → 1 668 règles, portail 1 467 → 1 506, ordre identique. CSS de l'Admin UI 149,81 → 151,14 ko, du portail 138,78 → 140,22 ko (les variantes d'ancêtre sont plus longues que les sélecteurs retirés).
   - `make ui-test ui-build` vert (476, 264).
 - **Suite** : le sélecteur d'espace et le menu de l'opérateur (famille 17), puis la mise en page (famille 18).
+
+## 11 décembre 2026 — `TestRDPWindowsIsolation_Reconnect` : la seconde connexion fermée par Windows
+
+- **Constaté** : sur #470 (2022 32 bpp, run 48741263209) puis #471 (2022 16 bpp console), la seconde connexion récupère la session (même identifiant, écran reçu), puis Windows ferme le flux.
+- **Cause établie** (journaux Windows de l'artefact de #470) : session 8 rendue à 08:33:24.918 (`LocalSessionManager` 25), fermée à 08:33:26.994 (`LocalSessionManager` 40, motif 15) ; `RdpCoreTS` dit `PreDisconnect(15)` et `SetErrorInfo(0xf)`, soit `ERRINFO_CLOSE_STACK_ON_DRIVER_NOT_READY` : le pilote d'affichage de la session ne s'est pas déclaré prêt dans le délai de Windows. Le client n'avait rien envoyé. La première connexion du même test, qui reprenait la même session, et les cinq autres jobs du run passent avec la même séquence.
+- **Fait** : le lecteur du test lit le Set Error Info (décodeur existant de `mcs_windows_confirm_test.go`) et le nomme dans chaque échec. Après une reprise, seule cette cause déclarée par Windows permet une nouvelle tentative, dans les 3 existantes ; toute autre fin du flux reste un échec immédiat (`reattachMayRetry`).
+- **Vérifié** : tests unitaires du décodage et de la décision ; contre-épreuves : sans nouvelle tentative pour le pilote, le cas du run 48741263209 échoue ; avec une nouvelle tentative pour tout, trois cas échouent (fin sans motif, motif 5, motif 0x12). `go test ./pkg/rdp` vert. Non vérifié ici : le test réel, qui demande une cible Windows (CI seulement), et l'échec de #471, dont l'artefact est sur un hôte de stockage que le réseau de la session refuse.
+- **Limite** : le proxy ignore encore le Set Error Info ; dire ce motif à l'opérateur quand Windows ferme une session reste à faire.
