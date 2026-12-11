@@ -114,8 +114,8 @@ export function Login({ api, onToken, navigate, credentials }: { api: Api; onTok
         footer: [t("login.brand.footerContext"), t("login.brand.footerDeployment"), t("login.brand.footer")],
       }}
       language={
-        // label select: one element more than .language-switcher select, which styles.css sets after the utilities.
-        <div className="[&_.language-switcher-label]:hidden [&_label]:flex [&_label]:items-center [&_label]:gap-1 [&_label_select]:min-h-0 [&_label_select]:w-auto [&_label_select]:border-0 [&_label_select]:bg-transparent [&_label_select]:px-[0.3rem] [&_label_select]:py-[0.2rem] [&_label_select]:text-[0.76rem] [&_label_select]:text-login-muted">
+        // label select: one element more than the switcher's own `[&_select]` (its hover and focus keep their class more).
+        <div className="[&_[data-language-switcher-label]]:hidden [&_label]:flex [&_label]:items-center [&_label]:gap-1 [&_label_select]:min-h-0 [&_label_select]:w-auto [&_label_select]:border-0 [&_label_select]:bg-transparent [&_label_select]:px-[0.3rem] [&_label_select]:py-[0.2rem] [&_label_select]:text-[0.76rem] [&_label_select]:text-login-muted">
           <LanguageSwitcher />
         </div>
       }

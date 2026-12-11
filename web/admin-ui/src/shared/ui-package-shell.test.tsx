@@ -29,7 +29,7 @@ const sections: AppNavigationSection[] = [
 function Shell() {
   return (
     <AppShell
-      skipLink={<a className="skip-link" href="#main-content">Aller au contenu principal</a>}
+      skipLink={<a data-slot="skip-link" href="#main-content">Aller au contenu principal</a>}
       sidebar={
         <AppSidebar
           brand={

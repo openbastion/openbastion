@@ -58,7 +58,7 @@ export { ToastProvider, useToast, type ToastProviderProps, type ToastOptions, ty
 export { Table, TableHeader, TableBody, TableFooter, TableRow, TableHead, TableCell, TableCaption, type TableProps, type TableHeaderProps, type TableBodyProps, type TableFooterProps, type TableRowProps, type TableHeadProps, type TableCellProps, type TableCaptionProps } from "./components/Table";
 
 export {
-  AppShell, type AppShellProps,
+  AppShell, skipLinkClass, type AppShellProps,
   AppSidebar, type AppSidebarProps,
   AppSidebarBrand, type AppSidebarBrandProps,
   AppSidebarFooter, type AppSidebarFooterProps,
@@ -78,6 +78,6 @@ export {
 
 export { AppThemeProvider, useAppTheme, useEffectiveTheme, type AppEffectiveTheme, type AppThemePreference, type AppThemeProviderProps, type AppThemeSettings } from "./theme";
 export { useAppShortcuts, isTextEntry, type AppShortcutsOptions } from "./hooks/use-app-shortcuts";
-export { AppMobileNavigation, AppUserMenu, AppCommandPalette, type AppMobileNavigationProps, type AppUserMenuProps, type AppCommand, type AppCommandPaletteProps } from "./shell";
+export { AppMobileNavigation, navigationBackdropClass, AppUserMenu, AppCommandPalette, type AppMobileNavigationProps, type AppUserMenuProps, type AppCommand, type AppCommandPaletteProps } from "./shell";
 export { useAppDismissable, type AppDismissableOptions } from "./hooks/use-app-dismissable";
 export * from "./feedback";

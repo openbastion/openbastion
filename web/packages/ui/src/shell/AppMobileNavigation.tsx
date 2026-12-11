@@ -12,6 +12,16 @@ export interface AppMobileNavigationProps {
   className?: string;
 }
 
+// The backdrop of the phone navigation (ADR-0167, family 19): it exists only on a phone, where the
+// sidebar is a drawer under the header. Its hover keeps the overlay over the native button's hover
+// (an attribute-weight variant, as the rule it replaces).
+export const navigationBackdropClass = [
+  "[@media(max-width:760px)]:fixed [@media(max-width:760px)]:z-[40] [@media(max-width:760px)]:[inset:4rem_0_0]",
+  "[@media(max-width:760px)]:w-full [@media(max-width:760px)]:h-[calc(100vh-4rem)] [@media(max-width:760px)]:p-0",
+  "[@media(max-width:760px)]:bg-overlay [@media(max-width:760px)]:[border:0] [@media(max-width:760px)]:[border-radius:0]",
+  "[@media(max-width:760px)]:[&:hover]:bg-overlay",
+].join(" ");
+
 const focusableSelector =
   'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
@@ -20,7 +30,7 @@ const focusableSelector =
  * container, Escape and the backdrop close, and the focus returns to the opening control. Renders the
  * backdrop only; the application keeps its own container markup (`role="dialog"` while open).
  */
-export function AppMobileNavigation({ open, onClose, containerRef, returnFocusRef, excludeSelector, className = "navigation-backdrop" }: AppMobileNavigationProps) {
+export function AppMobileNavigation({ open, onClose, containerRef, returnFocusRef, excludeSelector, className = navigationBackdropClass }: AppMobileNavigationProps) {
   const wasOpen = useRef(false);
   const latestClose = useRef(onClose);
   latestClose.current = onClose;
@@ -64,5 +74,5 @@ export function AppMobileNavigation({ open, onClose, containerRef, returnFocusRe
   }, [open, containerRef, excludeSelector]);
 
   if (!open) return null;
-  return <button type="button" className={className} aria-hidden="true" tabIndex={-1} onClick={onClose} />;
+  return <button type="button" data-slot="navigation-backdrop" className={className} aria-hidden="true" tabIndex={-1} onClick={onClose} />;
 }

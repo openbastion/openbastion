@@ -105,13 +105,13 @@ describe("App", () => {
     const legalFooter = screen.getByRole("contentinfo", { name: "Informations légales" });
     const shellGrid = legalFooter.parentElement;
     expect(shellGrid?.getAttribute("data-slot")).toBe("app-workspace");
-    expect(legalFooter.classList.contains("legal-notice")).toBe(true);
+    expect(legalFooter.getAttribute("data-slot")).toBe("legal-notice");
     const sidebar = screen.getByRole("complementary", { name: "Navigation principale" });
     expect(sidebar.parentElement).toBe(shellGrid);
     expect(screen.getByRole("main").parentElement?.getAttribute("data-slot")).toBe("app-content");
     expect(legalFooter.parentElement?.getAttribute("data-slot")).toBe("app-workspace");
     expect(legalFooter.parentElement?.children).toContain(legalFooter); // footer remains a direct shell grid item
-    expect(legalFooter.classList.contains("legal-notice")).toBe(true);
+    expect(legalFooter.getAttribute("data-slot")).toBe("legal-notice");
     expect(screen.getByRole("link", { name: /Code source/ }).getAttribute("href")).toContain("github.com/openbastion/openbastion");
     expect(screen.getByRole("link", { name: "Texte de la licence" }).getAttribute("href")).toContain("/LICENSE");
     fireEvent.click(screen.getByRole("button", { name: /alice.*platform-admin/ }));

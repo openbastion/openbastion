@@ -1,4 +1,4 @@
-export { AppShell, type AppShellProps } from "./AppShell";
+export { AppShell, skipLinkClass, type AppShellProps } from "./AppShell";
 export { AppSidebar, type AppSidebarProps } from "./AppSidebar";
 export { AppSidebarBrand, type AppSidebarBrandProps } from "./AppSidebarBrand";
 export { AppSidebarFooter, type AppSidebarFooterProps } from "./AppSidebarFooter";
@@ -15,6 +15,6 @@ export type {
   AppNavigationSection,
   AppBreadcrumbItem,
 } from "./types";
-export { AppMobileNavigation, type AppMobileNavigationProps } from "./AppMobileNavigation";
+export { AppMobileNavigation, navigationBackdropClass, type AppMobileNavigationProps } from "./AppMobileNavigation";
 export { AppUserMenu, type AppUserMenuProps } from "./AppUserMenu";
 export { AppCommandPalette, type AppCommand, type AppCommandPaletteProps } from "./AppCommandPalette";

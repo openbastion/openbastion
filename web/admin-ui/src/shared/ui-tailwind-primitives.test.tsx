@@ -321,6 +321,8 @@ describe("form, feedback, surface, overlay, navigation, content, page and screen
       if (/(?<!(\bid|aria-controls|data-slot)=)["'` ](avatar|(sidebar-)?user-menu(-(trigger|panel|identity|chevron|summary|section|item|signout))?|sidebar-workspace-(selector|label|card|copy)|workspace-(menu|menu-caption|menu-current|selector-chevron))["'` ]/.test(text)) converted.push(file);
       // The shell's layout (family 18): the workspace grid, the sidebar's frame, the content column and the main landmark; their data-slots are not classes.
       if (/(?<!(\bid|aria-controls|data-slot)=)["'` ]app-(workspace|sidebar|content|main)["'` ]/.test(text)) converted.push(file);
+      // The rest of the shell (family 19): the skip link, the phone navigation's backdrop, the legal footer and the language switcher; their data-slots and data-* attributes are not classes.
+      if (/(?<!(\bid|aria-controls|data-slot)=)["'` ](skip-link|navigation-backdrop|legal-notice|language-switcher(-label)?)["'` ]/.test(text)) converted.push(file);
       // The builder's id (`account-filter-builder`, its trigger's aria-controls) is not a class.
       if (/(?<!(\bid|aria-controls)=)["'` ]account-filter-(bar|trigger|trigger-icon|chevron|count|toolbar-actions|scope|builder|rules|rule|join-control|join-placeholder|field|operator|value|remove|actions|builder-footer)["'` ]/.test(text)) converted.push(file);
       // The saved view form is a Form: the form's display and gap won over the rule's, and stay after its class.

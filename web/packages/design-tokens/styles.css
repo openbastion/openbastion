@@ -17,16 +17,7 @@
    03. ADMIN UI FOUNDATION — application-level patterns
    ========================================================================== */
 
-/* 03.1 Application header */
-
-.who {
-  font-size: 0.84rem;
-  color: var(--ink-2);
-  max-width: 18rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
+/* 03.1 Application header: the shell's (ADR-0167, families 14 to 19). */
 
 /* 03.2 Page layout and responsive content constraints */
 
@@ -246,11 +237,6 @@ button:disabled:active {
 /* 03.8 Base application responsive rules */
 
 @media (max-width: 760px) {
-
-  .who {
-    display: none;
-  }
-
   main {
     padding-bottom: 3rem;
   }
@@ -392,36 +378,7 @@ button:disabled:active {
   gap: 0.5rem;
 }
 
-/* AGPL network-source and licence notice, visible on login and authenticated screens. */
-.legal-notice {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 0.5rem 1rem;
-  padding: 0.75rem clamp(1rem, 3vw, 2rem);
-  border-top: 1px solid var(--line);
-  color: var(--ink-3);
-  background: var(--surface);
-  font-size: 0.76rem;
-}
-
-.legal-notice nav {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.35rem 1rem;
-}
-
-.legal-notice a {
-  color: var(--brand-strong);
-}
-
-@media (max-width: 600px) {
-  .legal-notice {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-}
+/* The AGPL source and licence notice is LegalNotice's (ADR-0167, family 19). */
 
 /* ==========================================================================
    04. OPERATOR SHELL — ADR-0073 UX-01
@@ -430,101 +387,10 @@ button:disabled:active {
   background: var(--canvas);
 }
 
-.skip-link {
-  position: fixed;
-  z-index: 100;
-  top: 0.5rem;
-  left: 0.5rem;
-  padding: 0.65rem 0.9rem;
-  color: var(--ob-color-chrome-text);
-  background: var(--navy);
-  border-radius: var(--radius-sm);
-  transform: translateY(-160%);
-}
-
-.skip-link:focus {
-  transform: translateY(0);
-}
-
-.skip-link:focus-visible {
-  outline-color: var(--ob-color-chrome-accent);
-}
-
-.language-switcher {
-  display: inline-flex;
-  align-items: center;
-}
-
-.language-switcher-label {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
-  border: 0;
-}
-
-.language-switcher select {
-  min-height: 2.5rem;
-  padding: 0.4rem 0.55rem;
-  color: var(--ink-2);
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  font: inherit;
-  font-size: 0.82rem;
-}
-
-.language-switcher select:hover {
-  color: var(--ink-1);
-  background: var(--surface-2);
-  border-color: var(--line-strong);
-}
-
-.language-switcher select:focus-visible {
-  outline: 2px solid var(--ob-color-focus);
-  outline-offset: 2px;
-}
-
 /* The sidebar's focus outlines take the chrome's accent: by attribute (AppSidebar), at the weight
    and the place of .app-sidebar :focus-visible (ADR-0167, family 18). */
 [data-app-sidebar] :focus-visible {
   outline-color: var(--ob-color-chrome-accent);
-}
-
-:root[data-theme="dark"] .legal-notice {
-  background: var(--surface);
-  border-color: var(--line);
-}
-
-:root[data-theme="dark"] .legal-notice a {
-  color: var(--brand);
-}
-
-@media (max-width: 760px) {
-
-  .navigation-backdrop {
-    position: fixed;
-    z-index: 40;
-    inset: 4rem 0 0;
-    width: 100%;
-    height: calc(100vh - 4rem);
-    padding: 0;
-    background: var(--ob-color-overlay);
-    border: 0;
-    border-radius: 0;
-  }
-
-  .navigation-backdrop:hover {
-    background: var(--ob-color-overlay);
-  }
-
-  .who {
-    display: none;
-  }
 }
 
 /* ==========================================================================
@@ -547,7 +413,6 @@ button:disabled:active {
 
 @media (forced-colors: active) {
   :focus-visible,
-  .skip-link:focus-visible,
   .screen-canvas:focus-visible {
     /* Set the complete outline: forced-colors must not inherit a reset/none style. */
     outline: 2px solid Highlight;
@@ -861,33 +726,7 @@ button:disabled:active {
   .session-toolbar-date { flex-basis: 100%; }
 }
 
-/* ==========================================================================
-   15. SHARED REFERENCE SHELL — the legal footer in the workspace grid
-   ========================================================================== */
-
-/* The legal footer belongs to the content column, in the grid's second row. The grid itself is
-   AppShell's (ADR-0167, family 18): by its data-slot, at the weight of the rule it replaces. */
-[data-slot="app-workspace"] > .legal-notice {
-  grid-column: 2 / -1;
-  grid-row: 2;
-  align-self: stretch;
-  justify-self: stretch;
-  box-sizing: border-box;
-  width: 100%;
-  max-width: none;
-  min-width: 0;
-  min-height: 3.5rem;
-  padding: 0.75rem clamp(1rem, 2.25vw, 2rem);
-  color: var(--ink-3);
-  background: var(--surface);
-  border-top: 1px solid var(--line);
-}
-[data-slot="app-workspace"] > .legal-notice a { color: var(--brand-strong); }
-[data-slot="app-workspace"] > .legal-notice nav { min-width: 0; }
-
-@media (max-width: 760px) {
-  [data-slot="app-workspace"] > .legal-notice { width: 100%; }
-}
+/* 15. SHARED REFERENCE SHELL: the legal footer in the workspace grid is LegalNotice's (ADR-0167, family 19). */
 
 /* ==========================================================================
    16. REFERENCE PRIVILEGED ACCESS — resources, accounts and approvals
