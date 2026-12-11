@@ -246,3 +246,19 @@
   - trois mutations du détecteur sont tuées : sans les préfixes dynamiques, sans le retrait des `:not(…)`, sans les frontières de mot.
 - La CSS construite baisse : de 153,13 à 148,83 ko pour l'Admin UI, de 154,02 à 149,72 ko pour le portail.
 - `make ui-test ui-build` est vert : 474 tests pour l'Admin UI, 264 pour le portail.
+
+**Note du 11 décembre 2026 (famille 11, demandes et centre de sécurité)** — Onzième famille, la première des classes applicatives de `styles.css`, mesurée le 11 décembre 2026 :
+- Les sections 06 et 07 de `styles.css` sont écrites en utilitaires : le type d'une demande en attente (`request-kind`) et le centre de sécurité (`security-findings`, `security-finding-title`, `security-limitations`). Les deux sections sont retirées : 9 blocs, dont un `@media`.
+- **Une classe propre à un écran vit à côté de lui**, dans un module de classes (`pages/security/security-classes.ts`, `pages/sessions/request-classes.ts`), et non dans `@openbastion/ui`, qui ne garde que les classes partagées. Le module rend la classe importable par la planche, qui éprouve ainsi les chaînes que l'écran rend.
+- Les règles de descendants (`.security-findings > li`, `.security-findings ul`, `.security-finding-title code`) deviennent des classes posées sur chaque élément : l'écran rend lui-même la liste, chaque constat, son titre, l'identifiant du compte et la liste des raisons. Aucune règle d'attribut n'est nécessaire : rien d'autre ne les atteint.
+- **Constaté au banc :** `last:border-b-0` ne remplace pas `border-bottom: 0`. L'utilitaire ne pose que la largeur et laisse le style et la couleur que la règle remettait à zéro : 218 écarts. Le dernier constat garde le raccourci (`last:[border-bottom:0]`). En revanche, `list-none` et `list-disc` rendent comme `list-style: none` et `list-style: disc` (mutant équivalent, 0 écart), et `border-b border-b-edge` comme `border-bottom: 1px solid var(--line)`.
+- **Garde :** la garde des sources refuse aussi `request-kind`, `security-findings`, `security-finding-title` et `security-limitations` dans une source ; la garde des sélecteurs morts (famille 10) refuse leur règle sans source.
+- Mesures :
+  - Planche, 3 cas (les constats, avec un identifiant sans coupure et un état vide ; les limites ; deux demandes dans une table de données), en cinq modes : clair, sombre et couleurs forcées à 1 280 px, clair à 700 et 500 px (le titre d'un constat passe en colonne sous 760 px). Au total, 5 148 relevés, 0 écart.
+  - Moitié statique : Admin UI de 1 529 à 1 531 règles, 10 retirées et 12 ajoutées, ordre commun identique ; portail de 1 542 à 1 534 règles, 8 retirées, aucune ajoutée (le portail ne rend pas ces écrans).
+  - Routes de l'Admin UI : 0 écart sur 94 287 relevés, au repos et en états forcés, comparés à la famille 10.
+- Contre-épreuves :
+  - au banc, les anciennes classes sur la nouvelle feuille donnent 48 226 écarts ; `last:border-b-0` en donne 218, et le retrait de la variante `@media` du titre 12 ;
+  - à la garde, `security-limitations` remise dans le centre de sécurité fait échouer le test.
+- La CSS construite baisse : de 148,83 à 148,73 ko pour l'Admin UI, de 149,72 à 149,11 ko pour le portail.
+- `make ui-test ui-build` est vert : 474 tests pour l'Admin UI, 264 pour le portail.

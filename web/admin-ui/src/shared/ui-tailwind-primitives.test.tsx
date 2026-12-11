@@ -257,7 +257,7 @@ describe("form, feedback, surface, overlay, navigation, content, page and screen
     }
   });
 
-  it("give every part the rules reach from outside its data-slot in the sources, and no source a converted ob-* class", async () => {
+  it("give every part the rules reach from outside its data-slot in the sources, and no source a converted class", async () => {
     // A dashboard page, a screen choice and a hint's code reach the hint by `[data-slot="hint"]`; a
     // commands card, a session history and a reference panel reach the pager, the section heading and
     // the empty state by attribute (styles.css, primitives.css). A data table's cells, a filter bar's
@@ -287,6 +287,8 @@ describe("form, feedback, surface, overlay, navigation, content, page and screen
         }
       }
       if (/["'` ]ob-(page|page-header|page-subtitle|hint|form-actions|visually-hidden|gated-action|surface|form-card|form-fields|pager|panel|stat-(grid|card|label|value|total|detail|unavailable|link)|empty-state|note|section-heading|table-wrap|data-table|table-actions|filter-(bar|grid|help|count)|saved-views|saved-view-form|detail-list)["'` ]/.test(text)) converted.push(file);
+      // Application classes of styles.css written in utilities (family 11): no rule draws them any more.
+      if (/["'` ](request-kind|security-(findings|finding-title|limitations))["'` ]/.test(text)) converted.push(file);
       // The saved view form is a Form: the form's display and gap won over the rule's, and stay after its class.
       for (const m of text.matchAll(/\bsavedViewFormClass\b/g)) {
         const line = text.slice(text.lastIndexOf("\n", m.index) + 1, m.index);

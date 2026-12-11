@@ -1121,62 +1121,6 @@ button:disabled:active {
 }
 
 /* ==========================================================================
-   06. WORKFLOWS AND CONFIRMATIONS — ADR-0073 UX-03
-   ========================================================================== */
-
-.request-kind {
-  display: grid;
-  justify-items: start;
-  gap: 0.3rem;
-}
-
-/* ==========================================================================
-   07. OVERVIEW AND SECURITY CENTER — ADR-0073 UX-04
-   ========================================================================== */
-.security-limitations {
-  color: var(--ink-2);
-  font-size: 0.9rem;
-}
-
-.security-findings,
-.security-findings ul {
-  display: grid;
-  gap: 0.65rem;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.security-findings > li {
-  display: grid;
-  gap: 0.35rem;
-  padding: 0.9rem 0;
-  border-bottom: 1px solid var(--line);
-}
-
-.security-findings > li:last-child {
-  border-bottom: 0;
-}
-
-.security-findings ul {
-  padding-left: 1.1rem;
-  list-style: disc;
-  color: var(--danger-strong);
-  font-size: 0.86rem;
-}
-
-.security-finding-title code {
-  overflow-wrap: anywhere;
-}
-
-@media (max-width: 760px) {
-  .security-finding-title {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-}
-
-/* ==========================================================================
    08. OPERATOR PREFERENCES AND SAVED VIEWS — ADR-0073 UX-05
    ========================================================================== */
 

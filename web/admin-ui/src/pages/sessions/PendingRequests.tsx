@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { Page, Session } from "../../shared/api";
+import { requestKindClass } from "./request-classes";
 import { StatusBadge } from "../../shared/ui/StatusBadge";
 import { useAppTranslation } from "../../shared/i18n";
 import { Alert, Badge, Button, Input, Label, dataTableClass, emptyStateClass, panelClass, sectionHeadingClass, surfaceClass, tableWrapClass, visuallyHiddenClass } from "@openbastion/ui";
@@ -82,7 +83,7 @@ export function PendingRequests({
                       <tr key={session.id}>
                         <td><code>{session.id}</code></td>
                         <td>
-                          <div className="request-kind">
+                          <div className={requestKindClass}>
                             <StatusBadge status={session.status} />
                             {session.breakGlass
                               ? <Badge tone="warning">{t("sessions.pending.emergency")}</Badge>
