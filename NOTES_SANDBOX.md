@@ -6829,3 +6829,10 @@ Validation de l'incrément 65 :
   - l'écran distant en session réelle : seul son balisage est reproduit sur la planche.
 - **Suite** : les classes applicatives de `styles.css`, une famille par PR.
 
+
+## 11 décembre 2026 — Go 1.27.5 : GO-2026-7038, 7049, 7051 et 7052
+
+- **Constaté** : sur la PR openbastion/openbastion#464, `make vuln` (job Security) échoue sous Go 1.27.4. Quatre vulnérabilités de la bibliothèque standard (`net/http`, `net/http/internal/http2`, `encoding/json`), corrigées en 1.27.5, sont atteintes par la CLI (`fetchSecretInjections`, `userCreate`). Elles ont été publiées après `main` : elles ne viennent pas du changement de la PR.
+- **Fait** : comme pour 1.27.4 (11 novembre 2026), la chaîne passe en 1.27.5 partout où 1.27.4 était épinglée : `GO_VERSION` des workflows, l'action `setup-go`, le kit backend, les images `golang:1.27.5-alpine` de `deploy/docker-compose` (dont `postgres`) et de `deploy/base44`, épinglées au digest Docker Hub du 11 décembre (`sha256:373193bc…`), et la documentation des prérequis. ADR-0182 garde 1.27.4, version de son essai.
+- **Vérifié** : `make agent-tooling-test` (versions des kits alignées sur la CI). Le scan rouge sous 1.27.4 est le run 48678338432.
+- **Non vérifié en local** : `govulncheck` n'atteint pas `vuln.go.dev` depuis ce sandbox (403 du proxy). La preuve du vert est le job Security de la PR.

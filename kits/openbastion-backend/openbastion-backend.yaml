@@ -28,7 +28,7 @@ args:
     description: "Chemins (relatifs à la racine du dépôt, séparés par « : ») que l'agent peut modifier"
     env: CLAUDE_ALLOWED_PATHS
   goVersion:
-    default: "1.27.4"
+    default: "1.27.5"
     pattern: '^[0-9]+\.[0-9]+\.[0-9]+$'
     description: Version de Go ; égale à GO_VERSION de .github/workflows/go.yml
     buildArg: GO_VERSION

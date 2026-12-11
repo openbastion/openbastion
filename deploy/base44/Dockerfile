@@ -8,7 +8,7 @@
 # The Protobuf contracts are not generated in git (`make proto-gen`, .gitignore keeps *.pb.go
 # out): buf and its two plugins are installed here, and the `proto` service generated the
 # packages into the bind-mounted source before the Go services start.
-FROM golang:1.27.4-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS warm
+FROM golang:1.27.5-alpine@sha256:373193bcdbf03ded14f4fce730caddd5fd877bebf719d7829c50a75589e45c8d AS warm
 ARG BUF_VERSION=v1.75.0
 ARG PROTOBUF_GO_VERSION=v1.36.4
 ARG PROTOBUF_GRPC_VERSION=v1.5.1
@@ -26,7 +26,7 @@ RUN set -e; buf generate; for m in $(awk '/^[[:space:]]+\.\//{print $1}' go.work
 
 # The preview's VNC target (vnc-target.sh), on the same pinned base. The volumes take the owner of
 # the directories they are mounted on, so an unprivileged user can write them.
-FROM golang:1.27.4-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS vnc-target
+FROM golang:1.27.5-alpine@sha256:373193bcdbf03ded14f4fce730caddd5fd877bebf719d7829c50a75589e45c8d AS vnc-target
 RUN apk add --no-cache bash openssl tigervnc xterm font-misc-misc \
  && mkdir -p /key /trust && chown 1000:1000 /key /trust
 USER 1000:1000
@@ -56,7 +56,7 @@ RUN mkdir -p /out && chown 65532:65532 /out
 USER 65532:65532
 CMD ["sh", "-ec", "rm -rf /out/* /out/.[!.]* /out/..?* && cp -R /usr/local/share/openbastion/user-portal/. /out/"]
 
-FROM golang:1.27.4-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280
+FROM golang:1.27.5-alpine@sha256:373193bcdbf03ded14f4fce730caddd5fd877bebf719d7829c50a75589e45c8d
 RUN apk add --no-cache bash curl openssl
 ENV CGO_ENABLED=0 GOWORK=/src/go.work
 COPY --from=warm /go/bin/buf /go/bin/protoc-gen-go /go/bin/protoc-gen-go-grpc /usr/local/bin/
