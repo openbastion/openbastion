@@ -6852,3 +6852,25 @@ Validation de l'incrément 65 :
   - `make ui-test ui-build` : vert (Admin UI 474, dont les 2 de la garde ; portail 264).
 - **Non vérifié ici** : une classe nommée seulement dans une chaîne que le détecteur ne lit pas (fichier hors des sources listées) serait signalée à tort ; la garde échoue alors, elle ne retire rien.
 - **Suite** : les classes applicatives vivantes de `styles.css`, une famille par PR (sections 06-07 : demandes, sécurité).
+
+
+## 11 décembre 2026 — ADR-0167, famille 11 : demandes et centre de sécurité
+
+- **Fait** : les sections 06 et 07 de `styles.css` (type d'une demande en attente, constats et limites du centre de sécurité) sont écrites en utilitaires, dans des modules de classes voisins des écrans (`pages/security/security-classes.ts`, `pages/sessions/request-classes.ts`). Les règles de descendants deviennent des classes posées sur chaque élément. Les deux sections sont retirées (9 blocs). La garde des sources refuse les quatre classes converties.
+- **Constaté** : `last:border-b-0` ne pose que la largeur et laisse le style et la couleur que `border-bottom: 0` remettait à zéro (218 écarts au banc) : le raccourci reste. `list-none`, `list-disc` et `border-b border-b-edge` sont équivalents aux déclarations remplacées.
+- **Vérifié** :
+  - Planche, 3 cas en 5 modes : 5 148 relevés, 0 écart. Contre-épreuves : 48 226 écarts sans les utilitaires, 218 avec `last:border-b-0`, 12 sans la variante `@media`.
+  - Moitié statique : Admin UI 1 529 → 1 531 règles (10 retirées, 12 ajoutées), portail 1 542 → 1 534 (8 retirées), ordre identique. CSS de l'Admin UI 148,83 → 148,73 ko, du portail 149,72 → 149,11 ko.
+  - Routes de l'Admin UI : 0 écart sur 94 287 relevés, au repos et en états forcés, comparés à la famille 10.
+  - La garde échoue quand `security-limitations` revient dans un écran.
+  - `make ui-test ui-build` : vert (Admin UI 474, portail 264).
+- **Non vérifié ici** : les constats et les demandes dans les routes, l'API simulée ne servant pas de comptes ni de sessions en attente : seule la planche les rend.
+- **Suite** : la section 08 de `styles.css` (préférences et vues enregistrées), puis les suivantes, une famille par PR.
+
+
+## 11 décembre 2026 — `klauspost/compress` v1.20.2 : CVE-2026-116591
+
+- **Constaté** : sur la PR openbastion/openbastion#466 (famille 11, web seul), le job Trivy échoue sur l'image `openbastion` : CVE-2026-116591 (HIGH, `klauspost/compress/zstd`) dans `github.com/klauspost/compress` v1.18.7, corrigée en 1.20.2. Le Video Recorder l'embarque par `minio-go` (`go mod why`). Le scan de `main` passait au 11 décembre à 01 h 36 UTC (PR #465) : l'avis est postérieur, il ne vient pas du changement de la PR.
+- **Fait** : `klauspost/compress` passe en v1.20.2 dans `services/recording-audit/video-recorder`, par `go get` seul, comme `x/net` le même jour. Aucune exception n'est ajoutée à `.trivyignore.yaml`.
+- **Vérifié** : `go build`, `go vet` et `go test` du module ; `make build vet` sous Go 1.27.5 ; `go version -m` du binaire construit donne v1.20.2.
+- **Non vérifié en local** : le scan Trivy lui-même (pas de Docker ni de Trivy dans ce sandbox). La preuve du vert est le job Trivy de la PR.
