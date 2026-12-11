@@ -230,7 +230,7 @@ export function AppShell({
             onClose={() => setMobileOpen(false)}
             containerRef={sidebarRef}
             returnFocusRef={menuButton}
-            excludeSelector=".sidebar-collapse-toggle"
+            excludeSelector='[data-slot="sidebar-collapse-toggle"]'
           />
         )}
         banner={capabilities.status === "unavailable" ? <InlineNotice tone="warning">{t("capabilities.unavailableBanner")}</InlineNotice> : null}

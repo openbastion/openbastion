@@ -35,15 +35,15 @@ test("the shell is not rebuilt between destinations (same sidebar node)", async 
 test("a favorite is toggled from the package navigation and listed in the Favoris group", async () => {
   const nav = page.getByRole("navigation", { name: "Sections" });
   await nav.getByRole("button", { name: "Ajouter Sessions aux favoris" }).click();
-  const favorites = nav.locator(".nav-group", { has: page.getByRole("heading", { name: "Favoris" }) });
+  const favorites = nav.locator('[data-slot="app-navigation-group"]', { has: page.getByRole("heading", { name: "Favoris" }) });
   await expect(favorites.getByRole("button", { name: "Sessions", exact: true })).toBeVisible();
-  await favorites.locator(".nav-entry").hover();
+  await favorites.locator('[data-slot="app-navigation-entry"]').hover();
   await favorites.getByRole("button", { name: "Retirer Sessions des favoris" }).click(); // restore the stored preference
   await expect(nav.getByRole("heading", { name: "Favoris" })).toHaveCount(0);
 });
 
 test("the sidebar collapses and the collapse control reports it", async () => {
-  const toggle = page.locator(".sidebar-collapse-toggle");
+  const toggle = page.locator('[data-slot="sidebar-collapse-toggle"]');
   await toggle.click();
   await expect(page.locator(".app-workspace")).toHaveClass(/sidebar-collapsed/);
   await expect(toggle).toHaveAttribute("aria-expanded", "false");

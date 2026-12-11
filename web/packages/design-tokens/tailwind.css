@@ -72,6 +72,14 @@
   --color-login-panel: var(--ob-color-login-panel);
   --color-login-panel-text: var(--ob-color-login-panel-text);
   --color-login-panel-muted: var(--ob-color-login-panel-muted);
+  /* The operator shell's dark chrome (sidebar), the same in both themes' roles (ADR-0167, family 16). */
+  --color-chrome: var(--ob-color-chrome-background);
+  --color-chrome-raised: var(--ob-color-chrome-background-raised);
+  --color-chrome-fg: var(--ob-color-chrome-text);
+  --color-chrome-muted: var(--ob-color-chrome-muted);
+  --color-chrome-edge: var(--ob-color-chrome-border);
+  --color-chrome-accent: var(--ob-color-chrome-accent);
+  --color-chrome-accent-subtle: var(--ob-color-chrome-accent-subtle);
 
   /* Spacing: the --ob-space scale, then the second-factor layout (ADR-0062, ADR-0065). */
   --spacing-0: 0px;

@@ -68,6 +68,7 @@ export {
   AppContent, type AppContentProps,
   AppPage, AppPageHead, type AppPageProps, type AppPageHeadProps,
   AppBrandMark,
+  brandMarkClass,
   type AppNavigationIcon,
   type AppNavigationItemDescriptor,
   type AppNavigationResource,
