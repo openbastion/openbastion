@@ -7,7 +7,7 @@ import { ScreenProfileDialog } from "./ScreenProfileDialog";
 import { KerberosDialog } from "./KerberosDialog";
 import { ReferenceMetric } from "../../shared/ui/ReferenceMetric";
 import { ReferencePager } from "../../shared/ui/ReferencePager";
-import { Alert, AppConfirmDialog, Button, Form, Input, Label, Select, Tabs, TabsContent, TabsList, TabsTrigger, emptyStateClass, filterBarClass, filterHelpClass, savedViewFormClass, savedViewsClass, surfaceClass } from "@openbastion/ui";
+import { Alert, AppConfirmDialog, Button, Form, Input, Label, Select, Tabs, TabsContent, TabsList, TabsTrigger, cn, emptyStateClass, filterBarClass, filterHelpClass, savedViewFormClass, savedViewsClass, surfaceClass } from "@openbastion/ui";
 import { ChevronDown, ChevronUp, Download, Filter, Plus, Search } from "@openbastion/icons";
 import { PolicyForm } from "../policies/Policies";
 import { AccountActions, AccountTable } from "./AccountTable";
@@ -18,6 +18,12 @@ import { PendingRequests } from "../sessions/PendingRequests";
 import { OnboardAccount } from "./OnboardAccount";
 import { askHostKey, askTlsPin } from "./pinPrompts";
 import { useRoutedView } from "../../shared/useRoutedView";
+import {
+  accountFilterActionsClass, accountFilterBarClass, accountFilterBuilderClass, accountFilterChevronClass, accountFilterCountClass,
+  accountFilterFieldClass, accountFilterFooterClass, accountFilterJoinControlClass, accountFilterJoinPlaceholderClass,
+  accountFilterOperatorClass, accountFilterRemoveClass, accountFilterRuleClass, accountFilterRulesClass, accountFilterScopeClass,
+  accountFilterToolbarActionsClass, accountFilterTriggerClass, accountFilterTriggerIconClass, accountFilterValueClass,
+} from "./account-filter-classes";
 import { useAppTranslation } from "../../shared/i18n";
 import { useCapabilities } from "../../shared/capabilities";
 import { GatedButton } from "../../shared/ui/GatedButton";
@@ -336,15 +342,15 @@ export function Accounts({
       {view === "accounts" ? (
         <Button
           variant="ghost"
-          className="account-filter-trigger"
+          className={accountFilterTriggerClass}
           aria-expanded={filtersOpen}
           aria-controls="account-filter-builder"
           onClick={() => setFiltersOpen((open) => !open)}
         >
-          <Filter className="account-filter-trigger-icon" size={16} />
+          <Filter className={accountFilterTriggerIconClass} size={16} />
           <span>{t("accounts.filter.advanced")}</span>
-          <span className="account-filter-count" aria-label={t("accounts.filter.activeCount", { count: activeFilterCount })}>{activeFilterCount}</span>
-          <span className="account-filter-chevron">{filtersOpen ? <ChevronUp size={15} /> : <ChevronDown size={15} />}</span>
+          <span className={accountFilterCountClass} aria-label={t("accounts.filter.activeCount", { count: activeFilterCount })}>{activeFilterCount}</span>
+          <span className={accountFilterChevronClass}>{filtersOpen ? <ChevronUp size={15} /> : <ChevronDown size={15} />}</span>
         </Button>
       ) : null}
     </div>
@@ -451,28 +457,28 @@ export function Accounts({
             {loading ? <p data-slot="empty-state" className={emptyStateClass} role="status">{t("accounts.loading")}</p> : null}
             {!loading && data && data.items.length === 0 ? <p data-slot="empty-state" className={emptyStateClass}>{t("accounts.empty")}</p> : null}
             {!loading && data && data.items.length > 0 ? (
-              <div data-slot="filter-bar" className={`${filterBarClass} account-filter-bar`}>
-                <div className="account-filter-toolbar-actions">
+              <div data-slot="filter-bar" className={cn(filterBarClass, accountFilterBarClass)}>
+                <div className={accountFilterToolbarActionsClass}>
                   {activeFilterCount > 0 ? (
                     <Button type="button" onClick={() => { setFilter(""); setProtocol(""); setFilterRules([]); setSelectedSavedView(""); }}>
                       {t("accounts.filter.reset")}
                     </Button>
                   ) : null}
                 </div>
-                <p className="account-filter-scope">
+                <p className={accountFilterScopeClass}>
                   <span aria-live="polite" aria-atomic="true">
                     {t("accounts.filter.scopeCount", { shown: filteredAccounts.length, total: data.items.length })}
                   </span>
                   {" — "}{t("accounts.filter.scopeNote")}
                 </p>
                 {filtersOpen ? (
-                  <div id="account-filter-builder" className="account-filter-builder" aria-label={t("accounts.filter.builderAria")}>
+                  <div id="account-filter-builder" className={accountFilterBuilderClass} aria-label={t("accounts.filter.builderAria")}>
                     <p className={filterHelpClass}>{t("accounts.filter.help", { count: data.items.length })}</p>
-                    <div className="account-filter-rules" aria-label={t("accounts.filter.rulesAria")}>
+                    <div className={accountFilterRulesClass} aria-label={t("accounts.filter.rulesAria")}>
                       {filterRules.map((rule, index) => (
-                        <div className="account-filter-rule" key={index}>
+                        <div className={accountFilterRuleClass} key={index}>
                           {index > 0 ? (
-                            <Label className="account-filter-join-control">
+                            <Label className={accountFilterJoinControlClass}>
                               <span>{t("accounts.filter.combination")}</span>
                               <Select
                                 aria-label={t("accounts.filter.combinationAria", { position: index + 1 })}
@@ -483,8 +489,8 @@ export function Accounts({
                                 <option value="OR">{t("accounts.filter.or")}</option>
                               </Select>
                             </Label>
-                          ) : <span className="account-filter-join-placeholder" aria-hidden="true">{t("accounts.filter.where")}</span>}
-                          <Label className="account-filter-field">
+                          ) : <span className={accountFilterJoinPlaceholderClass} aria-hidden="true">{t("accounts.filter.where")}</span>}
+                          <Label className={accountFilterFieldClass}>
                             <span>{t("accounts.filter.field")}</span>
                             <Select
                               aria-label={t("accounts.filter.fieldAria", { position: index + 1 })}
@@ -500,7 +506,7 @@ export function Accounts({
                               <option value="rotation" disabled={filterRules.some((other, position) => position !== index && other.field === "rotation")}>{t("accounts.filter.fields.rotation")}</option>
                             </Select>
                           </Label>
-                          <Label className="account-filter-operator">
+                          <Label className={accountFilterOperatorClass}>
                             <span>{t("accounts.filter.operator")}</span>
                             <Select
                               aria-label={t("accounts.filter.operatorAria", { position: index + 1 })}
@@ -511,7 +517,7 @@ export function Accounts({
                               <option value="is-not">{t("accounts.filter.isNot")}</option>
                             </Select>
                           </Label>
-                          <Label className="account-filter-value">
+                          <Label className={accountFilterValueClass}>
                             <span>{t("accounts.filter.value")}</span>
                             <Select
                               aria-label={t("accounts.filter.valueAria", { position: index + 1 })}
@@ -532,17 +538,17 @@ export function Accounts({
                               </> : null}
                             </Select>
                           </Label>
-                          <Button variant="ghost" className="account-filter-remove" aria-label={t("accounts.filter.removeAria", { position: index + 1 })} onClick={() => removeFilterRule(index)}>×</Button>
+                          <Button variant="ghost" className={accountFilterRemoveClass} aria-label={t("accounts.filter.removeAria", { position: index + 1 })} onClick={() => removeFilterRule(index)}>×</Button>
                         </div>
                       ))}
                     </div>
-                    <div className="account-filter-actions">
+                    <div className={accountFilterActionsClass}>
                       <Button type="button" disabled={filterRules.length >= maxAccountFilterRules} onClick={addFilterRule}>{t("accounts.filter.add")}</Button>
                       {filterRules.length > 0
                         ? <span className={filterHelpClass}>{t("accounts.filter.maxNote")}</span>
                         : <span className={filterHelpClass}>{t("accounts.filter.addHint")}</span>}
                     </div>
-                    <div className="account-filter-builder-footer">
+                    <div className={accountFilterFooterClass}>
                       <span className={filterHelpClass}>{t("accounts.filter.textAlwaysAnd")}</span>
                     </div>
                     <div data-slot="saved-views" className={savedViewsClass}>
