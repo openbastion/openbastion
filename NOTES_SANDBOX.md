@@ -6866,3 +6866,11 @@ Validation de l'incrément 65 :
   - `make ui-test ui-build` : vert (Admin UI 474, portail 264).
 - **Non vérifié ici** : les constats et les demandes dans les routes, l'API simulée ne servant pas de comptes ni de sessions en attente : seule la planche les rend.
 - **Suite** : la section 08 de `styles.css` (préférences et vues enregistrées), puis les suivantes, une famille par PR.
+
+
+## 11 décembre 2026 — `klauspost/compress` v1.20.2 : CVE-2026-116591
+
+- **Constaté** : sur la PR openbastion/openbastion#466 (famille 11, web seul), le job Trivy échoue sur l'image `openbastion` : CVE-2026-116591 (HIGH, `klauspost/compress/zstd`) dans `github.com/klauspost/compress` v1.18.7, corrigée en 1.20.2. Le Video Recorder l'embarque par `minio-go` (`go mod why`). Le scan de `main` passait au 11 décembre à 01 h 36 UTC (PR #465) : l'avis est postérieur, il ne vient pas du changement de la PR.
+- **Fait** : `klauspost/compress` passe en v1.20.2 dans `services/recording-audit/video-recorder`, par `go get` seul, comme `x/net` le même jour. Aucune exception n'est ajoutée à `.trivyignore.yaml`.
+- **Vérifié** : `go build`, `go vet` et `go test` du module ; `make build vet` sous Go 1.27.5 ; `go version -m` du binaire construit donne v1.20.2.
+- **Non vérifié en local** : le scan Trivy lui-même (pas de Docker ni de Trivy dans ce sandbox). La preuve du vert est le job Trivy de la PR.
