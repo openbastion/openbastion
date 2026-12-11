@@ -1,6 +1,6 @@
 import { ReactNode } from "react";
 import { useAppTranslation } from "../i18n";
-import { hintClass, pageActionsClass, pageClass, pageHeaderClass, pageHeadingClass, pageHintsClass, pageSubtitleClass } from "@openbastion/ui";
+import { cn, hintClass, pageActionsClass, pageClass, pageHeaderClass, pageHeadingClass, pageHintsClass, pageSubtitleClass } from "@openbastion/ui";
 
 // The frame of every signed-in screen (@openbastion/ui page classes, `data-slot="page"`, `"page-header"`, `"hint"`). Hints
 // are what an operator must know before acting on the screen, never a tour of it.
@@ -10,6 +10,7 @@ export function AdminPage({
   hints = [],
   actions,
   children,
+  className,
 }: {
   title: string;
   // The reference screens put one sentence under the title: what the screen is, in the product's
@@ -18,9 +19,12 @@ export function AdminPage({
   hints?: ReactNode[];
   actions?: ReactNode;
   children?: ReactNode;
+  // A screen's own layout of the frame (the dashboard's spacing, title and hint): `cn` drops the
+  // frame's utilities it replaces.
+  className?: string;
 }) {
   return (
-    <section data-slot="page" className={pageClass}>
+    <section data-slot="page" className={cn(pageClass, className)}>
       <PageHead title={title} subtitle={subtitle} hints={hints} actions={actions} />
       {children}
     </section>

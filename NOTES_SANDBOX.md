@@ -7015,6 +7015,21 @@ Validation de l'incrément 65 :
   - `make ui-test ui-build` vert (476, 264).
 - **Suite** : les classes applicatives des écrans (sections 03, 08, 10, 11, 13 à 19 de `styles.css`).
 
+## 11 décembre 2026 — ADR-0167, famille 20 : tableau de bord
+
+- **Fait** : la section 13 de `styles.css` (le tableau de bord, `Overview`) est écrite en utilitaires dans `pages/overview/overview-classes.ts`. Les règles de page `:has(.dashboard-welcome)` passent sur la page par une `className` d'`AdminPage`, composée avec `cn`. Les trois boutons du tableau de bord quittent la liste `[data-slot="button"].…` du chrome de référence. 75 blocs retirés, dont trois `@media`.
+- **Constaté** :
+  - `content-start` et `justify-self-start` posent `flex-start`, et non `start` : 1 352 écarts au premier passage, tous sur ces deux propriétés ; elles s'écrivent en propriétés, et une règle est ajoutée à `frontend.md` ;
+  - deux variantes `@media` sur les mêmes colonnes donnaient 0 écart sans être imbriquées : l'ordre tenait au hasard, elles sont imbriquées comme le veut la règle ;
+  - `.dashboard-table td:first-child { display: table-cell; }` redisait la valeur par défaut : sans elle, 0 écart ; retirée sans équivalent.
+- **Vérifié** :
+  - Planche (trois états, huit modes) : 31 560 relevés, 0 écart.
+  - Routes : 0 écart sur 94 287 relevés ; 0 sur 6 825 à 400 px.
+  - Contre-épreuves : ancien balisage, 767 562 écarts ; titre de posture sans sa variante, 4 209 ; boutons sans `min-h-0 leading-[inherit]`, 38 571 ; la garde échoue quand `dashboard-welcome` revient.
+  - Moitié statique : Admin UI 1 723 → 1 766 règles, portail 1 483 → 1 411, ordre identique. CSS : Admin UI 151,13 → 151,10 ko, portail 134,45 → 127,00 ko.
+  - `make ui-test ui-build` vert (476, 264).
+- **Suite** : les autres écrans de référence (sections 14 à 19 de `styles.css`), un par famille.
+
 ## 11 décembre 2026 — Chrome qui n'ouvre pas son port DevTools : l'échec dit pourquoi
 
 - **Constaté** : `TestScreenFlow_RDPResizeInAHeadlessBrowser` a échoué deux fois sur « Chrome did not open its DevTools port » : le 20 novembre (job 2022 32 bpp de `feat/kerberos-credssp-2`) et le 11 décembre (job fr-FR de #471, ancienne tête). C'est le seul cas de ce genre parmi les 40 derniers runs Windows en échec. La cause est inconnue : `startHeadlessChrome` jetait la sortie de Chrome et ne regardait pas s'il était mort. Elle attendait donc les 30 s dans les deux cas.
