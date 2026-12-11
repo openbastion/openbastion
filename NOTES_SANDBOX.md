@@ -6873,4 +6873,21 @@ Validation de l'incrément 65 :
 - **Constaté** : sur la PR openbastion/openbastion#466 (famille 11, web seul), le job Trivy échoue sur l'image `openbastion` : CVE-2026-116591 (HIGH, `klauspost/compress/zstd`) dans `github.com/klauspost/compress` v1.18.7, corrigée en 1.20.2. Le Video Recorder l'embarque par `minio-go` (`go mod why`). Le scan de `main` passait au 11 décembre à 01 h 36 UTC (PR #465) : l'avis est postérieur, il ne vient pas du changement de la PR.
 - **Fait** : `klauspost/compress` passe en v1.20.2 dans `services/recording-audit/video-recorder`, par `go get` seul, comme `x/net` le même jour. Aucune exception n'est ajoutée à `.trivyignore.yaml`.
 - **Vérifié** : `go build`, `go vet` et `go test` du module ; `make build vet` sous Go 1.27.5 ; `go version -m` du binaire construit donne v1.20.2.
-- **Non vérifié en local** : le scan Trivy lui-même (pas de Docker ni de Trivy dans ce sandbox). La preuve du vert est le job Trivy de la PR.
+- **Non vérifié en local** : le scan Trivy lui-même (pas de Docker ni de Trivy dans ce sandbox). La preuve du vert est le job Trivy de la PR : vert sur `8909a27` (PR #466).
+
+
+## 11 décembre 2026 — ADR-0167, famille 12 : dialogue des préférences
+
+- **Fait** : le dialogue des préférences et son aide des raccourcis (section 08 de `styles.css`, hors shell) sont écrits en utilitaires dans `shared/ui/preferences-classes.ts`. Les règles qui atteignent une primitive (`Label`, `Select`, `Checkbox`) restent des variantes de descendants de leur conteneur, à la même spécificité. 22 blocs retirés. La garde des sources refuse les huit classes converties.
+- **Constaté** :
+  - deux variantes `@media` arbitraires sur une même propriété ne gardent pas leur ordre (420 px passait avant 760 px : 280 écarts) ; la seconde est imbriquée dans la première ;
+  - `[font:inherit]` passe après la taille et l'écrase (41 679 écarts) : `inherit-font` ;
+  - la CSS de l'Admin UI grossit de 1,46 ko (variantes de descendants).
+- **Vérifié** :
+  - Planche, le composant lui-même, 3 cas en 6 modes (dont 400 px, ajouté au banc) : 14 052 relevés, 0 écart. Contre-épreuve : 271 471 écarts.
+  - Moitié statique : Admin UI 1 531 → 1 567 règles (24 retirées, 60 ajoutées), portail 1 534 → 1 512 (22 retirées), ordre identique. CSS de l'Admin UI 148,73 → 150,19 ko, du portail 149,11 → 146,78 ko.
+  - Routes de l'Admin UI : 0 écart sur 94 287 relevés, comparés à la famille 11.
+  - La garde échoue quand `preferences-checkbox` revient.
+  - `make ui-test ui-build` : vert (Admin UI 474, portail 264).
+- **Non vérifié ici** : le dialogue ouvert depuis le shell (les routes ne l'ouvrent pas) : la planche le rend seul, hors du shell.
+- **Suite** : le shell (sections 03, 04, 12, 15 et le reste de la 08), ou une section d'écran plus petite d'abord.
