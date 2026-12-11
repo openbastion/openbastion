@@ -6846,7 +6846,7 @@ Validation de l'incrément 65 :
   - Garde `web/admin-ui/src/shared/styles-dead-selectors.test.ts` : tout sélecteur de `styles.css`, `primitives.css` ou `portal.css` dont une classe n'est nommée par aucune source échoue. Une classe composée (`` `reference-state--${tone}` ``) est couverte par son préfixe.
 - **Constaté** : `primitives.css` et `portal.css` n'ont aucun sélecteur mort ; quatre familles de règles (`reference-state--*`, `reference-card--*`, `reference-metric--*`, `dashboard-metric-*`) ne sont nommées que par composition et restent.
 - **Vérifié** :
-  - Moitié statique : 1 573 → 1 529 règles, 58 retirées, 14 ajoutées (listes raccourcies), ordre identique, Admin UI et portail. CSS de l'Admin UI 153,13 → 148,83 ko, du portail 154,02 → 149,72 ko.
+  - Moitié statique : 58 règles retirées, 14 ajoutées (listes raccourcies), ordre identique ; Admin UI 1 573 → 1 529 règles, portail 1 586 → 1 542. CSS de l'Admin UI 153,13 → 148,83 ko, du portail 154,02 → 149,72 ko.
   - Routes de l'Admin UI : 0 écart sur 94 287 relevés, au repos ; les règles retirées ne sélectionnaient aucun élément rendu.
   - La garde échoue sur `styles.css` non élagué (61 sélecteurs morts) ; trois mutations du détecteur tuées.
   - `make ui-test ui-build` : vert (Admin UI 474, dont les 2 de la garde ; portail 264).

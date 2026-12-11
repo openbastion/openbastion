@@ -239,7 +239,7 @@
 - Retrait : 42 règles entières, 14 listes de sélecteurs raccourcies (seul le sélecteur mort part, le reste de la règle est intact), le `@keyframes confirm-enter` et le `@media (prefers-reduced-motion: no-preference)` qui ne contenait plus que lui. `styles.css` passe de 3 626 à 3 388 lignes. `primitives.css` et `portal.css` n'ont aucun sélecteur mort.
 - **Garde :** `web/admin-ui/src/shared/styles-dead-selectors.test.ts` refuse tout sélecteur de `styles.css`, `primitives.css` et `portal.css` dont une classe n'est rendue par aucune source. Un second test fixe le contrat sur un exemple : préfixe dynamique, `:not(…)`, frontière de mot, `@keyframes`.
 - Mesures :
-  - Moitié statique : de 1 573 à 1 529 règles, 58 retirées et 14 ajoutées (les listes raccourcies), ordre commun identique, dans l'Admin UI comme dans le portail.
+  - Moitié statique : 58 règles retirées et 14 ajoutées (les listes raccourcies), ordre commun identique, dans les deux applications : de 1 573 à 1 529 règles pour l'Admin UI, de 1 586 à 1 542 pour le portail.
   - Routes de l'Admin UI : 0 écart sur 94 287 relevés, au repos ; les règles retirées ne sélectionnaient aucun élément rendu.
 - Contre-épreuves :
   - la garde, lancée sur `styles.css` non élagué, échoue et nomme 61 sélecteurs morts ;
