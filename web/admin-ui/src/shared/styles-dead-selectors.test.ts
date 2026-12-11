@@ -1,0 +1,60 @@
+import { describe, expect, it } from "vitest";
+import postcss from "postcss";
+
+// A stylesheet rule that needs a class no source renders draws nothing: it only weighs on the next
+// migration family, which has to prove it equivalent before removing it (ADR-0167, family 10). The
+// sheets are read with every source the two applications are built from; a class counts as rendered
+// when a source names it, or names a prefix of it followed by an interpolation (`reference-state--${tone}`).
+// A class inside :not() is not needed for the rule to match, so it does not make the selector dead.
+
+type Fs = { readFileSync(p: string, e: "utf8"): string; readdirSync(p: string, o: { recursive: true }): string[]; existsSync(p: string): boolean };
+
+const cwd = (globalThis as unknown as { process: { cwd(): string } }).process.cwd();
+const sheets = [`${cwd}/../packages/design-tokens/styles.css`, `${cwd}/../packages/design-tokens/primitives.css`, `${cwd}/../user-portal/src/app/portal.css`];
+const roots = [`${cwd}/src`, `${cwd}/../user-portal/src`, `${cwd}/../packages/ui/src`, `${cwd}/../packages/screen/src`, `${cwd}/../packages/auth-ui/src`, `${cwd}/../packages/icons/src`];
+const pages = [`${cwd}/index.html`, `${cwd}/../user-portal/index.html`];
+
+const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+export function deadSelectors(css: string, sources: string): string[] {
+  const prefixes = [...sources.matchAll(/([A-Za-z][\w-]*?-{1,2})\$\{/g)].map((m) => m[1]);
+  const rendered = new Map<string, boolean>();
+  const isRendered = (name: string) => {
+    let known = rendered.get(name);
+    if (known === undefined) {
+      known = new RegExp(`(?<![\\w-])${escapeRegExp(name)}(?![\\w-])`).test(sources) || prefixes.some((p) => name.startsWith(p) && name.length > p.length);
+      rendered.set(name, known);
+    }
+    return known;
+  };
+  const dead: string[] = [];
+  postcss.parse(css).walkRules((rule) => {
+    if (rule.parent?.type === "atrule" && /keyframes$/.test((rule.parent as postcss.AtRule).name)) return;
+    for (const selector of rule.selectors) {
+      const needed = selector.replace(/:not\((?:[^()]|\([^()]*\))*\)/g, "");
+      const missing = [...needed.matchAll(/\.([A-Za-z][\w-]*)/g)].map((m) => m[1]).filter((name) => !isRendered(name));
+      if (missing.length) dead.push(`${selector}  (line ${rule.source?.start?.line}: ${missing.join(", ")})`);
+    }
+  });
+  return dead;
+}
+
+describe("stylesheets", () => {
+  it("hold no selector that needs a class no source renders", async () => {
+    const fsModule = "node:fs";
+    const fs = (await import(/* @vite-ignore */ fsModule)) as Fs;
+    const files = roots.flatMap((root) => fs.readdirSync(root, { recursive: true })
+      .filter((f) => /\.(tsx?|jsx?)$/.test(f) && !/\.test\.|\.spec\./.test(f)).map((f) => `${root}/${f}`));
+    expect(files.length).toBeGreaterThan(100);
+    const sources = [...files, ...pages.filter((p) => fs.existsSync(p))].map((f) => fs.readFileSync(f, "utf8")).join("\n");
+    for (const sheet of sheets) expect(deadSelectors(fs.readFileSync(sheet, "utf8"), sources), sheet).toEqual([]);
+  });
+
+  it("tell a rendered class, an interpolated one and one inside :not() from a class nothing renders", () => {
+    // `card-heading` is rendered; `card-head`, a prefix of it, is not.
+    const sources = 'className="card card-heading" className={`state state--${tone}`}';
+    expect(deadSelectors(".card, .state--accent, .card:not(.gone) {}", sources)).toEqual([]);
+    expect(deadSelectors(".card .gone, .card-head {}", sources)).toEqual([".card .gone  (line 1: gone)", ".card-head  (line 1: card-head)"]);
+    expect(deadSelectors("@keyframes enter { from { opacity: 0 } } .state {}", sources)).toEqual([]);
+  });
+});
