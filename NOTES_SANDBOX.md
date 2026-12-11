@@ -6806,3 +6806,34 @@ Validation de l'incrément 65 :
   - le portail en navigateur : ses écrans ne portent que la surface, que la planche rend ;
   - les écrans de l'Admin UI avec données (indicateurs du centre de sécurité, hiérarchie d'approbation).
 - **Suite** : la section 02.4 de `primitives.css` (tables de données, filtres, vues enregistrées), puis les classes applicatives de `styles.css`.
+
+## 10 décembre 2026 — ADR-0167, famille 9 : tables de données, filtres, vues enregistrées et listes de détails
+
+- **Fait** :
+  - Les classes de la section 02.4 de `primitives.css` sont écrites en utilitaires (`@openbastion/ui`, `lib/data-classes.ts`) et exportées pour les écrans. 12 écrans de l'Admin UI les utilisent.
+  - Les descendants et les contextes restent en CSS, par `[data-slot="…"]`. La cellule d'actions n'a que son `data-slot="table-actions"`.
+  - Plus aucune classe `ob-*` n'a de règle. `ob-filter-grid`, `ob-filter-count` et `ob-stat-link`, sans usage, sont retirées.
+  - **Régression corrigée** : `ScreenView` (écran distant, Admin UI et portail) portait encore `ob-hint` et `ob-form-actions`, sans style depuis la famille 7. Il passe aux classes exportées. La garde des sources lit désormais `packages/screen` et `packages/auth-ui`.
+- **Constaté** :
+  - `items-end` ne pose pas `align-items: end` : la propriété est écrite telle quelle.
+  - Le formulaire des vues enregistrées est un `Form` : ses descendants passent en variantes de sa classe, et son `grid gap-4` reste après elle.
+  - `ob-muted` (33 emplois) n'a jamais eu de règle. Elle est laissée en place : la retirer ou la teinter revient au propriétaire.
+- **Vérifié** :
+  - Planche des données, 9 cas en 5 modes : 23 202 relevés, 0 écart. Cas de l'écran distant : 1 147 relevés, 0 écart.
+  - Contre-épreuves au banc : 50 146 et 1 444 écarts.
+  - Moitié statique : 38 règles retirées, 40 ajoutées, ordre identique. CSS de l'Admin UI 153,48 → 153,13 ko, du portail 154,37 → 154,02 ko.
+  - Routes de l'Admin UI : 0 écart sur 94 287 relevés.
+  - `make ui-test ui-build` vert (Admin UI 472, portail 264). Sept mutations tuées par les gardes.
+- **Non vérifié ici** :
+  - les tables avec lignes dans les routes : l'API simulée ne sert pas de données, seule la planche les rend ;
+  - l'écran distant en session réelle : seul son balisage est reproduit sur la planche.
+- **Suite** : les classes applicatives de `styles.css`, une famille par PR.
+
+
+## 11 décembre 2026 — Go 1.27.5 : GO-2026-7038, 7049, 7051 et 7052
+
+- **Constaté** : sur la PR openbastion/openbastion#464, `make vuln` (job Security) échoue sous Go 1.27.4. Quatre vulnérabilités de la bibliothèque standard (`net/http`, `net/http/internal/http2`, `encoding/json`), corrigées en 1.27.5, sont atteintes par la CLI (`fetchSecretInjections`, `userCreate`). Elles ont été publiées après `main` : elles ne viennent pas du changement de la PR.
+- **Fait** : comme pour 1.27.4 (11 novembre 2026), la chaîne passe en 1.27.5 partout où 1.27.4 était épinglée : `GO_VERSION` des workflows, l'action `setup-go`, le kit backend, les images `golang:1.27.5-alpine` de `deploy/docker-compose` (dont `postgres`) et de `deploy/base44`, épinglées au digest Docker Hub du 11 décembre (`sha256:373193bc…`), et la documentation des prérequis. ADR-0182 garde 1.27.4, version de son essai.
+- **Vérifié** : `make agent-tooling-test` (versions des kits alignées sur la CI). Le scan rouge sous 1.27.4 est le run 48678338432.
+- **Puis** : sous 1.27.5, la bibliothèque standard est propre, mais GO-2026-7051 touche aussi `golang.org/x/net` v0.62.0 (corrigé en v0.64.0), atteint par la Gateway (`AuthenticationHTTPClient.VerifyToken`) ; run 48678972996. `x/net` passe en v0.64.0 dans les quatre modules qui le requièrent (`proto`, `api-gateway`, `rdp-vnc-proxy`, `video-recorder`), par `go get` seul : `go mod tidy` hors de l'espace de travail ajoutait des modules internes en pseudo-versions distantes. Sélection minimale de Go : `x/sys` v0.50.0, `x/text` v0.44.0, et pour les deux derniers `x/crypto` v0.60.0 (et `go-krb5/x` v0.4.1 pour le proxy). `make build vet` et les tests des quatre modules passent sous 1.27.5, `make license-check` aussi.
+- **Non vérifié en local** : `govulncheck` n'atteint pas `vuln.go.dev` depuis ce sandbox (403 du proxy). La preuve du vert est le job Security de la PR.

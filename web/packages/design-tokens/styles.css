@@ -1994,12 +1994,6 @@ button:disabled:active {
   font-variant-numeric: tabular-nums;
 }
 
-.ob-stat-link {
-  color: var(--ob-color-accent);
-  font-size: 0.8rem;
-  font-weight: 600;
-}
-
 /* ==========================================================================
    11. REFERENCE SCREENS — the sign-in page is @openbastion/auth-ui's AuthShell (ADR-0168)
    ========================================================================== */
@@ -2410,7 +2404,7 @@ button:disabled:active {
 .sessions-live-detail-heading { align-items: center; margin-bottom: 1.1rem; padding-bottom: 0.95rem; border-bottom: 1px solid var(--line); }
 .sessions-live-detail-heading h3 { font-size: 1.05rem; }
 .sessions-live-detail-heading p code { color: var(--ink-3); font-size: 0.65rem; }
-.sessions-live-detail .ob-detail-list { max-width: 42rem; }
+.sessions-live-detail [data-slot="detail-list"] { max-width: 42rem; }
 .sessions-live-decision-actions { display: flex; flex-wrap: wrap; gap: 0.65rem; margin-top: 1.1rem; padding-top: 1rem; border-top: 1px solid var(--line); }
 .sessions-live-empty { display: grid; justify-items: center; align-content: center; min-height: 34rem; padding: 2rem; text-align: center; }
 .sessions-live-empty-icon { display: grid; place-items: center; width: 2.8rem; height: 2.8rem; margin-bottom: 0.85rem; color: var(--ob-color-accent); background: var(--ob-color-accent-subtle); border-radius: 0.7rem; }
@@ -3064,7 +3058,7 @@ button:disabled:active {
 
 /* The account view keeps its four actions in a narrow column that wraps, so the reference
    columns stay readable without scrolling the table sideways. */
-.account-table td.ob-table-actions { min-width: 0; width: 1%; }
+.account-table td[data-slot="table-actions"] { min-width: 0; width: 1%; }
 
 .reference-row-actions [data-slot="button"] { min-height: 1.9rem; padding: 0.25rem 0.55rem; font-size: 0.7rem; }
 
@@ -3603,7 +3597,7 @@ button:disabled:active {
 .simulated-badge { border: 1px dashed var(--ob-color-status-warning); }
 .simulated-muted { color: var(--ob-color-text-secondary); }
 .simulated-origin { margin-left: 0.4rem; }
-.simulated-sessions-table .ob-table-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; justify-content: flex-end; }
+.simulated-sessions-table [data-slot="table-actions"] { display: flex; flex-wrap: wrap; gap: 0.4rem; justify-content: flex-end; }
 .simulated-event-list { display: grid; gap: 0.5rem; margin: 0; padding: 0; list-style: none; }
 .simulated-event { padding: 0.7rem 0.9rem; background: var(--ob-color-bg-surface-muted); border: 1px solid var(--ob-color-border-subtle); border-radius: 0.6rem; font-family: var(--ob-mock-mono, ui-monospace, monospace); font-size: 0.72rem; }
 .simulated-event p { margin: 0.25rem 0 0; color: var(--ob-color-text-primary); }

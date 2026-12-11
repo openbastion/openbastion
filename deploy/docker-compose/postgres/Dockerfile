@@ -5,7 +5,7 @@
 # upstream utility from its immutable Go module pseudo-version with the patched toolchain so
 # Trivy does not leave a HIGH stdlib finding in the runtime image. The Go module proxy and
 # checksum database avoid a direct git fetch from GitHub during container builds.
-FROM golang:1.27.4-alpine@sha256:0a5f7fe796599ff487605987432e7619ae45beeb2fba4c2ce0b907879932aebf AS gosu-build
+FROM golang:1.27.5-alpine@sha256:373193bcdbf03ded14f4fce730caddd5fd877bebf719d7829c50a75589e45c8d AS gosu-build
 ARG GOSU_VERSION=v0.0.0-20261025094355-29b939aa5bd4
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \

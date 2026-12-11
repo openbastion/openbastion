@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { AppConfirmDialog, Badge, Button, Dialog, DialogContent, DialogDescription, DialogTitle, Sheet, SheetContent, SheetDescription, SheetTitle, visuallyHiddenClass } from "@openbastion/ui";
+import { AppConfirmDialog, Badge, Button, Dialog, DialogContent, DialogDescription, DialogTitle, Sheet, SheetContent, SheetDescription, SheetTitle, dataTableClass, tableWrapClass, visuallyHiddenClass } from "@openbastion/ui";
 import { useAppTranslation } from "../../shared/i18n";
 import { simulatedSessions, type SimulatedSession, type TakeOverMode } from "./simulatedData";
 import { SimulatedBadge } from "./SimulatedBadge";
@@ -37,8 +37,8 @@ export function SimulatedSessions() {
         </div>
       </header>
 
-      <div className="ob-table-wrap reference-table-wrap">
-        <table className="ob-data-table reference-table simulated-sessions-table">
+      <div className={`${tableWrapClass} reference-table-wrap`}>
+        <table data-slot="data-table" className={`${dataTableClass} reference-table simulated-sessions-table`}>
           <caption className={visuallyHiddenClass}>{t("simulated.sessions.title")}</caption>
           <thead>
             <tr>
@@ -56,7 +56,7 @@ export function SimulatedSessions() {
                 <td><code>{s.duration}</code></td>
                 <td><code>{s.rttMs} ms{s.fps === null ? "" : ` · ${s.fps} fps`}</code></td>
                 <td><Badge>{t(`simulated.sessions.states.${s.state}`)}{s.takeOver ? ` · ${t(`simulated.takeOver.modes.${s.takeOver}`)}` : ""}</Badge></td>
-                <td className="ob-table-actions">
+                <td data-slot="table-actions">
                   {(["shared", "exclusive"] as const).map((mode) => (
                     <Button key={mode} variant="secondary" aria-label={t("simulated.takeOver.openAria", { id: s.id, mode: t(`simulated.takeOver.modes.${mode}`) })} onClick={() => setTakeOver({ id: s.id, mode })}>{t(`simulated.takeOver.modes.${mode}`)}</Button>
                   ))}

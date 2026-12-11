@@ -47,7 +47,7 @@ concurrency:
   group: windows-rdp-${{ github.ref }}
   cancel-in-progress: true
 env:
-  GO_VERSION: "1.27.4"
+  GO_VERSION: "1.27.5"
   # The Admin UI, built for the headless browser step (ADR-0095): the version frontend.yml uses.
   NODE_VERSION: "24.21.0"
   GOPROXY: "https://proxy.golang.org|direct"

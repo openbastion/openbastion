@@ -19,6 +19,7 @@ import {
   AppCapabilityButton, AppConfirmDialog, AppPage,
   emptyStateClass, formCardClass, formFieldsClass, noteClass, pagerClass, panelClass, sectionHeadingClass, statCardClass, statDetailClass,
   statGridClass, statLabelClass, statTotalClass, statValueClass, surfaceClass,
+  dataTableClass, detailListClass, filterBarClass, filterHelpClass, savedViewFormClass, savedViewsClass, tableWrapClass,
 } from "@openbastion/ui";
 import { FormCard } from "./ui/FormCard";
 
@@ -48,7 +49,9 @@ const overlays = [
 const renderedSlots = new Set<string>();
 // The screens' classes (family 8), rendered here so the theme and the build's scan check them too.
 const screenClasses = [surfaceClass, formCardClass, formFieldsClass, pagerClass, panelClass, statGridClass, statCardClass, statLabelClass,
-  statValueClass, statTotalClass, statDetailClass, emptyStateClass, noteClass, sectionHeadingClass];
+  statValueClass, statTotalClass, statDetailClass, emptyStateClass, noteClass, sectionHeadingClass,
+  // The data tables', filters' and detail lists' classes (family 9).
+  tableWrapClass, dataTableClass, filterBarClass, filterHelpClass, savedViewsClass, savedViewFormClass, detailListClass];
 
 function renderedClasses(): string[] {
   render(
@@ -257,33 +260,46 @@ describe("form, feedback, surface, overlay, navigation, content, page and screen
   it("give every part the rules reach from outside its data-slot in the sources, and no source a converted ob-* class", async () => {
     // A dashboard page, a screen choice and a hint's code reach the hint by `[data-slot="hint"]`; a
     // commands card, a session history and a reference panel reach the pager, the section heading and
-    // the empty state by attribute (styles.css, primitives.css). A part rendered with its class alone
-    // would lose them.
+    // the empty state by attribute (styles.css, primitives.css). A data table's cells, a filter bar's
+    // field, the saved views' select and a detail list's terms are reached through their part's slot
+    // (primitives.css). A part rendered with its class alone would lose them.
     type Fs = { readFileSync(p: string, e: "utf8"): string; readdirSync(p: string, o: { recursive: true }): string[] };
     const fsModule = "node:fs";
     const fs = (await import(/* @vite-ignore */ fsModule)) as Fs;
-    const roots = [`${cwd}/src`, `${cwd}/../user-portal/src`, `${cwd}/../packages/ui/src`];
+    // Every package a screen is built from: the screen view (packages/screen) kept two classes of
+    // family 7 that no rule drew any more, unseen, while it was left out of this list.
+    const roots = [`${cwd}/src`, `${cwd}/../user-portal/src`, `${cwd}/../packages/ui/src`, `${cwd}/../packages/screen/src`, `${cwd}/../packages/auth-ui/src`];
     const sources = roots.flatMap((root) => fs.readdirSync(root, { recursive: true })
       .filter((f) => f.endsWith(".tsx") && !f.includes(".test.")).map((f) => [`${root}/${f}`, fs.readFileSync(`${root}/${f}`, "utf8")] as const));
     expect(sources.length).toBeGreaterThan(100);
-    const slotted = [["hintClass", "hint"], ["emptyStateClass", "empty-state"], ["pagerClass", "pager"], ["sectionHeadingClass", "section-heading"]] as const;
+    const slotted = [["hintClass", "hint"], ["emptyStateClass", "empty-state"], ["pagerClass", "pager"], ["sectionHeadingClass", "section-heading"],
+      ["dataTableClass", "data-table"], ["filterBarClass", "filter-bar"], ["savedViewsClass", "saved-views"], ["detailListClass", "detail-list"]] as const;
     const unslotted: string[] = [];
     const converted: string[] = [];
+    const formless: string[] = [];
     for (const [file, text] of sources) {
       for (const [name, slot] of slotted) {
+        // @openbastion/auth-ui names its own hint class `hintClass` (parts.tsx): not this one.
+        if (new RegExp(`(const ${name}\\b|import \\{[^}]*\\b${name}\\b[^}]*\\} from "\\./)`).test(text)) continue;
         for (const m of text.matchAll(new RegExp(`\\b${name}\\b`, "g"))) {
           const tag = text.slice(text.lastIndexOf("<", m.index), m.index);
           if (/^<[a-z]/.test(tag) && !tag.includes(`data-slot="${slot}"`)) unslotted.push(`${file}:${text.slice(0, m.index).split("\n").length}`);
         }
       }
-      if (/["'` ]ob-(page|page-header|page-subtitle|hint|form-actions|visually-hidden|gated-action|surface|form-card|form-fields|pager|panel|stat-(grid|card|label|value|total|detail|unavailable)|empty-state|note|section-heading)["'` ]/.test(text)) converted.push(file);
+      if (/["'` ]ob-(page|page-header|page-subtitle|hint|form-actions|visually-hidden|gated-action|surface|form-card|form-fields|pager|panel|stat-(grid|card|label|value|total|detail|unavailable|link)|empty-state|note|section-heading|table-wrap|data-table|table-actions|filter-(bar|grid|help|count)|saved-views|saved-view-form|detail-list)["'` ]/.test(text)) converted.push(file);
+      // The saved view form is a Form: the form's display and gap won over the rule's, and stay after its class.
+      for (const m of text.matchAll(/\bsavedViewFormClass\b/g)) {
+        const line = text.slice(text.lastIndexOf("\n", m.index) + 1, m.index);
+        if (!line.startsWith("import") && !text.startsWith("savedViewFormClass} grid gap-4`", m.index)) formless.push(`${file}:${text.slice(0, m.index).split("\n").length}`);
+      }
     }
     expect(unslotted).toEqual([]);
     expect(converted).toEqual([]);
+    expect(formless).toEqual([]);
   });
 
-  it("draw the border of the surface, the stat card, the empty state, the note and the pager in CanvasText in forced colors, as the block they leave did", () => {
-    for (const c of [surfaceClass, statCardClass, emptyStateClass, noteClass, pagerClass]) expect(c.split(" ")).toContain("forced-colors:border-[color:CanvasText]");
+  it("draw the border of the surface, the stat card, the empty state, the note, the pager, the filter bar and the detail list in CanvasText in forced colors, as the block they leave did", () => {
+    for (const c of [surfaceClass, statCardClass, emptyStateClass, noteClass, pagerClass, filterBarClass, detailListClass]) expect(c.split(" ")).toContain("forced-colors:border-[color:CanvasText]");
   });
 
   it("keep a Form's own gap after the card's and the fields' classes, as the Form's utility won over those rules", () => {
@@ -297,6 +313,16 @@ describe("form, feedback, surface, overlay, navigation, content, page and screen
   it("span a wide field over the row of the fields from the fields' own class, at the (0,2,0) of the rule it replaces, so a Form carries it too", async () => {
     const css = (await postcss([tailwind()]).process(`@import "./tailwind.css";\n@source not "../..";\n@source inline(${JSON.stringify(formFieldsClass)});\n`, { from: entry })).css;
     expect(css).toMatch(/\.\\\[\\&_\\\.wide\\\]\\:col-\\\[1\\\/-1\\\] \.wide \{\s*grid-column: 1\/-1;/);
+  });
+
+  it("reach the saved view form's label, field and buttons from its own class, at the specificity of the rules it replaces, as it is a Form", async () => {
+    const css = (await postcss([tailwind()]).process(`@import "./tailwind.css";\n@source not "../..";\n@source inline(${JSON.stringify(savedViewFormClass)});\n`, { from: entry })).css;
+    expect(css).toMatch(/\.\\\[\\&_label\\\]\\:flex-1 label \{\s*flex: 1;/);
+    expect(css).toMatch(/\.\\\[\\&_input\\\]\\:min-w-0 input \{\s*min-width: 0/);
+    expect(css).toContain(String.raw`.\[\&\>\[data-slot\=button\]\]\:min-h-\[2\.5rem\] > [data-slot=button] {`);
+    const merged = cn("grid gap-4 min-w-0", `${savedViewFormClass} grid gap-4`).split(" ");
+    expect(merged).toEqual(expect.arrayContaining(["grid", "gap-4", "[align-items:end]"]));
+    expect(merged).not.toContain("flex");
   });
 
   it("keep the line height when a caller sets only the size: the tokens' text-* has none", () => {

@@ -4,7 +4,7 @@ Source CSS canonique de la charte OpenBastion Infrastructure (ADR-0073 et ADR-00
 
 - Trois feuilles, chargées dans cet ordre par l'Admin UI et le User Portal (ADR-0167) :
   1. `foundation.css` : tokens primitifs et sémantiques, thèmes clair/sombre, défauts des éléments ;
-  2. `primitives.css` : les classes `ob-*` pas encore écrites en utilitaires ;
+  2. `primitives.css` : plus aucune classe `ob-*` ; seulement les règles qu'un utilitaire ne porte pas (descendants d'une primitive, couleurs forcées), sélectionnées par `[data-slot="…"]` ;
   3. l'entrée Tailwind de l'application (`src/app/tailwind.css`), à la place des primitives migrées ;
   4. `styles.css` : les motifs d'application et le shell, qui atteignent une primitive par `[data-slot="…"]`.
 - Aucun stylesheet applicatif global parallèle ne doit être ajouté : les styles partagés sont centralisés ici (le portail ajoute seulement `portal.css`).

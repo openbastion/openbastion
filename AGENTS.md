@@ -125,7 +125,7 @@ make up-backend BRANCH=feat/x     # un agent dans sa microVM sbx et son worktree
 
 ## Tenir ce dossier à jour
 
-`.agents/` décrit le projet tel qu'il est. Quand ton changement rend un de ses fichiers faux (nouveau service, nouvelle route, nouveau port, nouvelle variable, nouvel invariant, nouvelle commande, limite refermée), **corrige le fichier dans le même commit**. Un fichier d'instructions périmé est pire que pas de fichier. Un sujet nouveau va dans le dossier qui lui correspond, un fichier par sujet ; pas de fichier fourre-tout.
+`.agents/` décrit le projet tel qu'il est. Quand ton changement rend un de ses fichiers faux (nouveau service, nouvelle route, nouveau port, nouvelle variable, nouvel invariant, nouvelle commande, limite refermée), **corrige le fichier dans le même commit**. Un fichier d'instructions périmé est pire que pas de fichier. Un sujet nouveau va dans le dossier qui lui correspond, un fichier par sujet ; pas de fichier fourre-tout. Un `SKILL.md` modifié change son empreinte : mets à jour son `skillMdSha256` dans `docs/licensing/skills-provenance.json` dans le même commit (`make license-check` le vérifie, en CI dans le job Trivy).
 
 ## Environnement Base44 (sandbox de prévisualisation)
 

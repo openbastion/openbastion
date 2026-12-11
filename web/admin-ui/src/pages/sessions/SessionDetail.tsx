@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Button, FormField, Select, formActionsClass, hintClass } from "@openbastion/ui";
+import { Button, FormField, Select, detailListClass, formActionsClass, hintClass } from "@openbastion/ui";
 import { ScreenChannel, ScreenChoice, ScreenColorDepth, Session } from "../../shared/api";
 import { useAppTranslation } from "../../shared/i18n";
 import { SecretInjection } from "./SecretInjection";
@@ -45,7 +45,7 @@ export function SessionDetail({
   const mayOpen = isRequester || unknownCaller;
   return (
     <>
-      <dl className="ob-detail-list" aria-label={t("sessions.detail.aria")}>
+      <dl data-slot="detail-list" className={detailListClass} aria-label={t("sessions.detail.aria")}>
         <dt>{t("sessions.columns.protocol")}</dt>
         <dd>{session.protocol}</dd>
         <dt>{t("sessions.columns.requester")}</dt>

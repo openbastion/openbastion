@@ -3,7 +3,7 @@ import { useCapabilities } from "../../shared/capabilities";
 import { ApiError, SecretInjectionReconciliation as Result, SecretInjectionOutcome } from "../../shared/api";
 import { useSignedIn } from "../../shared/session";
 import { useAppTranslation } from "../../shared/i18n";
-import { Badge, Button, emptyStateClass, noticeClass, pagerClass, sectionHeadingClass, surfaceClass } from "@openbastion/ui";
+import { Badge, Button, emptyStateClass, noticeClass, pagerClass, sectionHeadingClass, surfaceClass, tableWrapClass } from "@openbastion/ui";
 
 const limit = 100;
 
@@ -77,7 +77,7 @@ export function SecretInjectionReconciliation() {
       {!loading && result ? <>
         <p className="ob-muted">{t("auditInjections.coverage", { coverage: result.coverage, archived: result.archived_events, scanned: result.scanned_events })}</p>
         {result.outcomes.length === 0 ? <p data-slot="empty-state" className={emptyStateClass}>{t("auditInjections.empty")}</p> :
-          <div className="ob-table-wrap"><table>
+          <div className={tableWrapClass}><table>
             <thead><tr><th>{t("auditInjections.columns.started")}</th><th>{t("auditInjections.columns.session")}</th><th>{t("auditInjections.columns.account")}</th><th>{t("auditInjections.columns.protocol")}</th><th>{t("auditInjections.columns.status")}</th></tr></thead>
             <tbody>{result.outcomes.map((item: SecretInjectionOutcome) => <tr key={item.injection_id}>
               <td>{item.started_at ? <time dateTime={item.started_at}>{new Date(item.started_at).toLocaleString()}</time> : t("auditInjections.unknownTime")}</td>

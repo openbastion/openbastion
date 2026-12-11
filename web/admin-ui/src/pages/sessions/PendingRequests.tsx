@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { Page, Session } from "../../shared/api";
 import { StatusBadge } from "../../shared/ui/StatusBadge";
 import { useAppTranslation } from "../../shared/i18n";
-import { Alert, Badge, Button, Input, Label, emptyStateClass, panelClass, sectionHeadingClass, surfaceClass, visuallyHiddenClass } from "@openbastion/ui";
+import { Alert, Badge, Button, Input, Label, dataTableClass, emptyStateClass, panelClass, sectionHeadingClass, surfaceClass, tableWrapClass, visuallyHiddenClass } from "@openbastion/ui";
 
 // The requests waiting for this user's decision — break-glass (ADR-0012) and approval (ADR-0067).
 // Search is deliberately local to the bounded page returned by the Broker; the table never
@@ -59,8 +59,8 @@ export function PendingRequests({
           </div>
           {visibleItems.length === 0 ? <p data-slot="empty-state" className={emptyStateClass}>{t("sessions.pending.noMatch")}</p> : null}
           {visibleItems.length > 0 ? (
-            <div className="ob-table-wrap">
-              <table className="ob-data-table">
+            <div className={tableWrapClass}>
+              <table data-slot="data-table" className={dataTableClass}>
                 <caption className={visuallyHiddenClass}>{t("sessions.pending.caption")}</caption>
                 <thead>
                   <tr>
@@ -95,7 +95,7 @@ export function PendingRequests({
                         <td>{session.justification}</td>
                         <td>{session.ticket ? <code>{session.ticket}</code> : "—"}</td>
                         <td>{dateTime(session.expiresAt)}</td>
-                        <td className="ob-table-actions">
+                        <td data-slot="table-actions">
                           {ownRequest ? <Alert tone="warning">{t("sessions.pending.ownRequest")}</Alert> : (
                             <div>
                               <Button aria-label={t("sessions.pending.approveAria", { id: session.id })} onClick={() => onApprove(session)}>

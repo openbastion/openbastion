@@ -7,7 +7,7 @@ import { ScreenProfileDialog } from "./ScreenProfileDialog";
 import { KerberosDialog } from "./KerberosDialog";
 import { ReferenceMetric } from "../../shared/ui/ReferenceMetric";
 import { ReferencePager } from "../../shared/ui/ReferencePager";
-import { Alert, AppConfirmDialog, Button, Form, Input, Label, Select, Tabs, TabsContent, TabsList, TabsTrigger, emptyStateClass, surfaceClass } from "@openbastion/ui";
+import { Alert, AppConfirmDialog, Button, Form, Input, Label, Select, Tabs, TabsContent, TabsList, TabsTrigger, emptyStateClass, filterBarClass, filterHelpClass, savedViewFormClass, savedViewsClass, surfaceClass } from "@openbastion/ui";
 import { ChevronDown, ChevronUp, Download, Filter, Plus, Search } from "@openbastion/icons";
 import { PolicyForm } from "../policies/Policies";
 import { AccountActions, AccountTable } from "./AccountTable";
@@ -451,7 +451,7 @@ export function Accounts({
             {loading ? <p data-slot="empty-state" className={emptyStateClass} role="status">{t("accounts.loading")}</p> : null}
             {!loading && data && data.items.length === 0 ? <p data-slot="empty-state" className={emptyStateClass}>{t("accounts.empty")}</p> : null}
             {!loading && data && data.items.length > 0 ? (
-              <div className="ob-filter-bar account-filter-bar">
+              <div data-slot="filter-bar" className={`${filterBarClass} account-filter-bar`}>
                 <div className="account-filter-toolbar-actions">
                   {activeFilterCount > 0 ? (
                     <Button type="button" onClick={() => { setFilter(""); setProtocol(""); setFilterRules([]); setSelectedSavedView(""); }}>
@@ -467,7 +467,7 @@ export function Accounts({
                 </p>
                 {filtersOpen ? (
                   <div id="account-filter-builder" className="account-filter-builder" aria-label={t("accounts.filter.builderAria")}>
-                    <p className="ob-filter-help">{t("accounts.filter.help", { count: data.items.length })}</p>
+                    <p className={filterHelpClass}>{t("accounts.filter.help", { count: data.items.length })}</p>
                     <div className="account-filter-rules" aria-label={t("accounts.filter.rulesAria")}>
                       {filterRules.map((rule, index) => (
                         <div className="account-filter-rule" key={index}>
@@ -539,13 +539,13 @@ export function Accounts({
                     <div className="account-filter-actions">
                       <Button type="button" disabled={filterRules.length >= maxAccountFilterRules} onClick={addFilterRule}>{t("accounts.filter.add")}</Button>
                       {filterRules.length > 0
-                        ? <span className="ob-filter-help">{t("accounts.filter.maxNote")}</span>
-                        : <span className="ob-filter-help">{t("accounts.filter.addHint")}</span>}
+                        ? <span className={filterHelpClass}>{t("accounts.filter.maxNote")}</span>
+                        : <span className={filterHelpClass}>{t("accounts.filter.addHint")}</span>}
                     </div>
                     <div className="account-filter-builder-footer">
-                      <span className="ob-filter-help">{t("accounts.filter.textAlwaysAnd")}</span>
+                      <span className={filterHelpClass}>{t("accounts.filter.textAlwaysAnd")}</span>
                     </div>
-                    <div className="ob-saved-views">
+                    <div data-slot="saved-views" className={savedViewsClass}>
                       <Label>
                         {t("accounts.views.label")}
                         <Select value={selectedSavedView} onChange={(event) => applySavedView(event.target.value)}>
@@ -553,7 +553,8 @@ export function Accounts({
                           {savedViews.map((view) => <option key={view.name} value={view.name}>{view.name}</option>)}
                         </Select>
                       </Label>
-                      <Form className="ob-saved-view-form" onSubmit={saveCurrentView}>
+                      {/* The form's display and gap came after the rule and won (ADR-0167, family 9): they stay after it. */}
+                      <Form className={`${savedViewFormClass} grid gap-4`} onSubmit={saveCurrentView}>
                         <Label>
                           {t("accounts.views.name")}
                           <Input value={newViewName} onChange={(event) => setNewViewName(event.target.value)} maxLength={32} minLength={2} required placeholder={t("accounts.views.namePlaceholder")} />
@@ -563,7 +564,7 @@ export function Accounts({
                       <Button disabled={!selectedSavedView} onClick={deleteSavedView}>{t("accounts.views.delete")}</Button>
                     </div>
                     {viewNotice ? <Alert tone="success">{viewNotice}</Alert> : null}
-                    <p className="ob-filter-help">{t("accounts.views.help")}</p>
+                    <p className={filterHelpClass}>{t("accounts.views.help")}</p>
                   </div>
                 ) : null}
               </div>
