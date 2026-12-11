@@ -7030,6 +7030,22 @@ Validation de l'incrément 65 :
   - `make ui-test ui-build` vert (476, 264).
 - **Suite** : les autres écrans de référence (sections 14 à 19 de `styles.css`), un par famille.
 
+## 11 décembre 2026 — ADR-0167, famille 21 : sessions en direct
+
+- **Fait** : l'espace des sessions en direct (`Sessions` : la file des demandes, la recherche, le détail, l'état vide, les onglets et leur pastille d'alertes) est écrit en utilitaires dans `pages/sessions/sessions-classes.ts`. Le bouton de la file, la pastille et le formulaire reçoivent leurs utilitaires par leur `className`, composés par `cn`. L'élément de la file quitte la liste `[data-slot="button"].…` du chrome de référence, et l'espace quitte la liste de la maquette (section 09) qui lui donnait sa pile monospace. 44 lignes de règles retirées de la section 14, plus les doublons de la section 11.3.
+- **Constaté** :
+  - `.sessions-live-item:hover` (0,2,0) ne s'appliquait jamais : le survol du bouton fantôme (0,3,0) l'emportait. Retiré sans équivalent ;
+  - `font: inherit`, écrit en variante sur le champ de recherche, passait après sa taille (16 px au lieu de 11,68) : retiré, le `Input` hérite déjà de sa police ;
+  - l'ancienne règle du champ battait `input:hover` et `input:focus` par l'ordre de `styles.css`, à poids égal ; la couleur de bordure s'écrit `[&_div_input]:` (0,1,2) ;
+  - `--ob-mock-mono` perdait ses espaces après les virgules : ils s'écrivent `_`.
+- **Vérifié** :
+  - Planche (six états, huit modes) : 103 192 relevés, 0 écart.
+  - Routes : 0 écart sur 94 287 relevés ; 0 sur 6 825 à 400 px.
+  - Contre-épreuves : ancien balisage, 548 510 écarts ; élément de la file sans `min-h-0 leading-[inherit] text-[length:inherit]`, 24 814 ; sans le fond de l'élément courant, 1 640 ; bordure du champ en `[&_input]:`, 160 ; la garde échoue quand `sessions-live-item` revient.
+  - Moitié statique : Admin UI 1 766 → 1 790 règles, portail 1 411 → 1 365, ordre identique. CSS : Admin UI 151,10 → 151,31 ko, portail 127,00 → 122,39 ko.
+  - `make ui-test ui-build` vert (476, 264).
+- **Suite** : l'historique, les enregistrements et les alertes (reste de la section 14), puis les classes `reference-*` partagées.
+
 ## 11 décembre 2026 — Chrome qui n'ouvre pas son port DevTools : l'échec dit pourquoi
 
 - **Constaté** : `TestScreenFlow_RDPResizeInAHeadlessBrowser` a échoué deux fois sur « Chrome did not open its DevTools port » : le 20 novembre (job 2022 32 bpp de `feat/kerberos-credssp-2`) et le 11 décembre (job fr-FR de #471, ancienne tête). C'est le seul cas de ce genre parmi les 40 derniers runs Windows en échec. La cause est inconnue : `startHeadlessChrome` jetait la sortie de Chrome et ne regardait pas s'il était mort. Elle attendait donc les 30 s dans les deux cas.

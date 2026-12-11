@@ -361,7 +361,7 @@ describe("Approval with a ticket (ADR-0067)", () => {
     const req = { id: "sess_9", status: "pending_approval", protocol: "ssh", requestedBy: "alice", privilegedAccountId: "acc_1", justification: "patch", breakGlass: false, approvalRequired: true, ticket: "CHG0001234", expiresAt: "2026-10-30T11:15:00Z" };
     const { api, calls } = fakeApi({ "GET /sessions": { body: { items: [req], page: 1, pageSize: 20, totalItems: 1 } }, "POST /sessions/sess_9/reject": { body: req } });
     signedIn(api, <Sessions />);
-    expect((await screen.findByRole("region", { name: "Demandes à décider" })).className).toContain("sessions-live-queue");
+    expect((await screen.findByRole("region", { name: "Demandes à décider" })).getAttribute("data-slot")).toBe("sessions-live-queue");
     expect(await screen.findByText("CHG0001234")).toBeTruthy();
     expect(screen.getByText("Approbation")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Refuser la session sess_9" }));
@@ -517,7 +517,7 @@ describe("Graphical accounts and sessions (ADR-0071)", () => {
     fireEvent.submit(form);
     fireEvent.click(await screen.findByText("Ouvrir l'écran"));
     await waitFor(() => expect(socketOpen).toHaveBeenCalledOnce());
-    expect(document.querySelector(".sessions-live-workspace")?.classList.contains("sessions-live-workspace--screen")).toBe(true);
+    expect(document.querySelector('[data-slot="sessions-live-workspace"]')?.getAttribute("data-screen")).toBe("true");
     expect(calls.find((c) => c.path === "/sessions")?.body).toMatchObject({ protocol: "rdp" });
     vi.unstubAllGlobals();
   });
