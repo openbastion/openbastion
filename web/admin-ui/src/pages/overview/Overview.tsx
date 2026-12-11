@@ -7,6 +7,14 @@ import { Button } from "../../shared/ui/Button";
 import { StatusBadge } from "../../shared/ui/StatusBadge";
 import { useAppTranslation } from "../../shared/i18n";
 import { AccessControl as AccessControlIcon, ArrowRight, Metrics } from '@openbastion/icons';
+import {
+  activityPanelClass, approvalsPanelClass, contentGridClass, emptyIconClass, metricDetailClass, metricLabelClass,
+  metricLinkClass, metricMarkClass, metricsClass, metricToneClass, metricToplineClass, metricUnavailableClass,
+  metricValueClass, overviewPageClass, panelHeadingClass, panelNoteClass, panelTagClass, posturePanelClass,
+  postureActionClass, postureDotClasses, postureHeadingClass, postureListClass, postureNoteClass, postureRowClass,
+  postureTagClass, protocolClass, tableClass, tableStateClass, tableWrapClass, textLinkClass, unavailableStateClass,
+  welcomeClass, welcomeCopyClass,
+} from "./overview-classes";
 
 type Widget<T> = { data?: Page<T>; error?: unknown; loading: boolean };
 
@@ -29,17 +37,17 @@ function Metric({
 }) {
   const { t } = useAppTranslation();
   return (
-    <article className={`dashboard-metric dashboard-metric-${tone}`}>
-      <div className="dashboard-metric-topline">
-        <p className="dashboard-metric-label">{label}</p>
-        <span className="dashboard-metric-mark" aria-hidden="true" />
+    <article className={metricToneClass(tone)}>
+      <div className={metricToplineClass}>
+        <p className={metricLabelClass}>{label}</p>
+        <span className={metricMarkClass} aria-hidden="true" />
       </div>
-      {loading ? <p className="dashboard-metric-value" role="status">…</p>
-        : error ? <p className="dashboard-metric-unavailable">{t("common.unavailable")}</p>
-        : <p className="dashboard-metric-value">{value ?? "—"}</p>}
-      <p className="dashboard-metric-detail">{error ? t("overview.apiUnavailable") : detail}</p>
+      {loading ? <p className={metricValueClass} role="status">…</p>
+        : error ? <p className={metricUnavailableClass}>{t("common.unavailable")}</p>
+        : <p className={metricValueClass}>{value ?? "—"}</p>}
+      <p className={metricDetailClass}>{error ? t("overview.apiUnavailable") : detail}</p>
       {action && !loading && !error ? (
-        <Button variant="ghost" className="dashboard-metric-link" onClick={action.onClick}>
+        <Button variant="ghost" className={metricLinkClass} onClick={action.onClick}>
           {action.label}<ArrowRight size={15} />
         </Button>
       ) : null}
@@ -101,85 +109,86 @@ export function Overview({ onNavigate }: { onNavigate?: (tab: "accounts" | "sess
 
   return (
     <AdminPage
+      className={overviewPageClass}
       title={t("overview.title")}
       hints={[t("overview.hint")]}
       actions={<Button variant="secondary" onClick={() => setRefreshKey((key) => key + 1)}>{t("overview.refresh")}</Button>}
     >
-      <section className="dashboard-welcome" aria-label={t("overview.welcome.aria")}>
+      <section className={welcomeClass} aria-label={t("overview.welcome.aria")}>
         <AccessControlIcon />
-        <div className="dashboard-welcome-copy">
+        <div className={welcomeCopyClass}>
           <h3>{t("overview.welcome.title")}</h3>
           <p>{t("overview.welcome.body")}</p>
         </div>
-        {onNavigate ? <Button variant="ghost" className="dashboard-metric-link" onClick={() => onNavigate("policies")}>{t("overview.welcome.action")} <ArrowRight size={15} /></Button> : null}
+        {onNavigate ? <Button variant="ghost" className={metricLinkClass} onClick={() => onNavigate("policies")}>{t("overview.welcome.action")} <ArrowRight size={15} /></Button> : null}
       </section>
 
-      <div className="dashboard-metrics" role="group" aria-label={t("overview.metricsAria")}>
+      <div data-slot="dashboard-metrics" className={metricsClass} role="group" aria-label={t("overview.metricsAria")}>
         <Metric label={t("overview.accounts.label")} value={accounts.data?.totalItems} detail={t("overview.accounts.detail")} loading={accounts.loading} error={accounts.error} tone="blue" action={onNavigate ? { label: t("overview.accounts.action"), onClick: () => onNavigate("accounts") } : undefined} />
         <Metric label={t("overview.approvals.label")} value={approvals.data?.totalItems} detail={t("overview.approvals.detail")} loading={approvals.loading} error={approvals.error} tone="cyan" action={onNavigate ? { label: t("overview.approvals.action"), onClick: () => onNavigate("sessions") } : undefined} />
         <Metric label={t("overview.rotations.label")} value={rotationAttention} detail={t("overview.rotations.detail")} loading={accounts.loading} error={accounts.error} tone="amber" action={onNavigate ? { label: t("overview.accounts.action"), onClick: () => onNavigate("accounts") } : undefined} />
         <Metric label={t("overview.unpinned.label")} value={unpinnedTargets} detail={t("overview.unpinned.detail")} loading={accounts.loading} error={accounts.error} tone="violet" action={onNavigate ? { label: t("overview.security.action"), onClick: () => onNavigate("security") } : undefined} />
       </div>
 
-      <div className="dashboard-content-grid">
-        <section className="dashboard-panel dashboard-activity" aria-labelledby="dashboard-activity-title">
-          <div className="dashboard-panel-heading">
+      <div className={contentGridClass}>
+        <section className={activityPanelClass} aria-labelledby="dashboard-activity-title">
+          <div className={panelHeadingClass}>
             <div>
               <h3 id="dashboard-activity-title">{t("overview.activity.title")}</h3>
               <p>{t("overview.activity.subtitle")}</p>
             </div>
-            <span className="dashboard-panel-tag">{t("overview.activity.tag")}</span>
+            <span className={panelTagClass}>{t("overview.activity.tag")}</span>
           </div>
-          <div className="dashboard-unavailable-state">
-            <span className="dashboard-empty-icon"><Metrics size={18} /></span>
+          <div className={unavailableStateClass}>
+            <span className={emptyIconClass}><Metrics size={18} /></span>
             <strong>{t("overview.activity.unavailableTitle")}</strong>
             <p>{t("overview.activity.unavailableBody")}</p>
           </div>
         </section>
 
-        <section className="dashboard-panel dashboard-posture" aria-labelledby="dashboard-posture-title">
-          <div className="dashboard-panel-heading">
+        <section className={posturePanelClass} aria-labelledby="dashboard-posture-title">
+          <div className={postureHeadingClass}>
             <div>
               <h3 id="dashboard-posture-title">{t("overview.posture.title")}</h3>
               <p>{t("overview.posture.subtitle")}</p>
             </div>
-            <span className="dashboard-posture-tag">{t("overview.posture.tag")}</span>
+            <span className={postureTagClass}>{t("overview.posture.tag")}</span>
           </div>
-          <div className="dashboard-posture-list">
-            <div className="dashboard-posture-row">
-              <span><i className="dashboard-posture-dot dashboard-dot-blue" />{t("overview.posture.accounts")}</span>
+          <div className={postureListClass}>
+            <div className={postureRowClass}>
+              <span><i className={postureDotClasses.blue} />{t("overview.posture.accounts")}</span>
               <strong>{accounts.loading ? "…" : accounts.error ? "—" : accounts.data?.totalItems ?? 0}</strong>
             </div>
-            <div className="dashboard-posture-row">
-              <span><i className="dashboard-posture-dot dashboard-dot-amber" />{t("overview.posture.rotations")}</span>
+            <div className={postureRowClass}>
+              <span><i className={postureDotClasses.amber} />{t("overview.posture.rotations")}</span>
               <strong>{accounts.loading ? "…" : accounts.error ? "—" : rotationAttention}</strong>
             </div>
-            <div className="dashboard-posture-row">
-              <span><i className="dashboard-posture-dot dashboard-dot-violet" />{t("overview.posture.unpinned")}</span>
+            <div className={postureRowClass}>
+              <span><i className={postureDotClasses.violet} />{t("overview.posture.unpinned")}</span>
               <strong>{accounts.loading ? "…" : accounts.error ? "—" : unpinnedTargets}</strong>
             </div>
           </div>
           {accounts.data && accounts.data.totalItems > accountItems.length ? (
-            <p className="dashboard-panel-note">{t("overview.scope.rotationNote", { loaded: accountItems.length, total: accounts.data.totalItems })}</p>
+            <p className={postureNoteClass}>{t("overview.scope.rotationNote", { loaded: accountItems.length, total: accounts.data.totalItems })}</p>
           ) : null}
-          {onNavigate ? <Button variant="ghost" className="dashboard-posture-action" onClick={() => onNavigate("security")}>{t("overview.posture.action")} <ArrowRight size={15} /></Button> : null}
+          {onNavigate ? <Button variant="ghost" className={postureActionClass} onClick={() => onNavigate("security")}>{t("overview.posture.action")} <ArrowRight size={15} /></Button> : null}
         </section>
       </div>
 
-      <section className="dashboard-panel dashboard-approvals" aria-labelledby="dashboard-approvals-title">
-        <div className="dashboard-panel-heading">
+      <section className={approvalsPanelClass} aria-labelledby="dashboard-approvals-title">
+        <div className={panelHeadingClass}>
           <div>
             <h3 id="dashboard-approvals-title">{t("overview.recent.title")}</h3>
             <p>{t("overview.recent.subtitle")}</p>
           </div>
-          {onNavigate ? <Button variant="ghost" className="dashboard-text-link" onClick={() => onNavigate("sessions")}>{t("overview.recent.action")} <ArrowRight size={15} /></Button> : null}
+          {onNavigate ? <Button variant="ghost" className={textLinkClass} onClick={() => onNavigate("sessions")}>{t("overview.recent.action")} <ArrowRight size={15} /></Button> : null}
         </div>
-        {approvals.loading ? <p className="dashboard-table-state" role="status">{t("common.loading")}</p> : null}
-        {approvals.error ? <p className="dashboard-table-state" role="alert">{t("overview.apiUnavailable")}</p> : null}
-        {!approvals.loading && !approvals.error && pendingItems.length === 0 ? <p className="dashboard-table-state">{t("overview.recent.empty")}</p> : null}
+        {approvals.loading ? <p className={tableStateClass} role="status">{t("common.loading")}</p> : null}
+        {approvals.error ? <p className={tableStateClass} role="alert">{t("overview.apiUnavailable")}</p> : null}
+        {!approvals.loading && !approvals.error && pendingItems.length === 0 ? <p className={tableStateClass}>{t("overview.recent.empty")}</p> : null}
         {!approvals.loading && !approvals.error && pendingItems.length > 0 ? (
-          <div className="dashboard-table-wrap">
-            <table className="dashboard-table">
+          <div className={tableWrapClass}>
+            <table className={tableClass}>
               <thead><tr>
                 <th>{t("overview.recent.requester")}</th><th>{t("overview.recent.account")}</th><th>{t("overview.recent.protocol")}</th><th>{t("overview.recent.started")}</th><th>{t("overview.recent.status")}</th>
               </tr></thead>
@@ -187,7 +196,7 @@ export function Overview({ onNavigate }: { onNavigate?: (tab: "accounts" | "sess
                 <tr key={session.id}>
                   <td><strong>{session.requestedBy}</strong><small>{session.id}</small></td>
                   <td>{session.privilegedAccountId}</td>
-                  <td><span className="dashboard-protocol">{session.protocol.toUpperCase()}</span></td>
+                  <td><span className={protocolClass}>{session.protocol.toUpperCase()}</span></td>
                   <td><time dateTime={session.createdAt}>{formatTime(session.createdAt, locale)}</time></td>
                   <td><StatusBadge status={session.status} /></td>
                 </tr>
@@ -195,7 +204,7 @@ export function Overview({ onNavigate }: { onNavigate?: (tab: "accounts" | "sess
             </table>
           </div>
         ) : null}
-        {approvals.data?.truncated ? <p className="dashboard-panel-note">{t("overview.scope.truncated")}</p> : null}
+        {approvals.data?.truncated ? <p className={panelNoteClass}>{t("overview.scope.truncated")}</p> : null}
       </section>
     </AdminPage>
   );
