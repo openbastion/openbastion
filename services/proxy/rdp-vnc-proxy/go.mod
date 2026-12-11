@@ -16,21 +16,21 @@ require (
 require (
 	github.com/go-crypt/x v0.4.12 // indirect
 	github.com/go-krb5/krb5 v0.1.0 // indirect
-	github.com/go-krb5/x v0.3.2 // indirect
+	github.com/go-krb5/x v0.4.1 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/inconshreveable/mousetrap v1.1.0 // indirect
 	github.com/spf13/cobra v1.10.2 // indirect
 	github.com/spf13/pflag v1.0.9 // indirect
-	golang.org/x/crypto v0.58.0 // indirect
+	golang.org/x/crypto v0.60.0 // indirect
 )
 
 require (
 	github.com/coder/websocket v1.8.14
 	github.com/openbastion/openbastion/pkg/buildinfo v0.0.0
 	github.com/openbastion/openbastion/pkg/tlspin v0.0.0 // indirect
-	golang.org/x/net v0.62.0 // indirect
-	golang.org/x/sys v0.49.0 // indirect
-	golang.org/x/text v0.43.0 // indirect
+	golang.org/x/net v0.64.0 // indirect
+	golang.org/x/sys v0.50.0 // indirect
+	golang.org/x/text v0.44.0 // indirect
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20260526163538-3dc84a4a5aaa // indirect
 )
 
