@@ -118,6 +118,9 @@ type CredSSPClientSession struct {
 	primaryOrderState       rdpPrimaryOrderState
 	logonNotified           bool
 	reactivations           int
+	// The last Set Error Info the server sent (ErrorInfo).
+	errorInfo         uint32
+	errorInfoReceived bool
 	// The static channels (ADR-0095): one assembler each, in the order of mcsResponse's IDs, the
 	// packets that came during the finalization, kept for ReadBitmapUpdate, and who reads the messages.
 	channelAssemblers     []rdpChannelAssembler
@@ -155,6 +158,18 @@ func (s *CredSSPClientSession) LogonNotified() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.logonNotified
+}
+
+// ErrorInfo is the code of the last Set Error Info PDU the server sent (MS-RDPBCGR 2.2.5.1.1), and
+// whether it sent one: Windows says there why it is about to close the connection, for example that
+// the session's display driver was not ready in time (0xF). The stream itself only ends.
+func (s *CredSSPClientSession) ErrorInfo() (uint32, bool) {
+	if s == nil {
+		return 0, false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.errorInfo, s.errorInfoReceived
 }
 
 func (s *CredSSPClientSession) Close() {

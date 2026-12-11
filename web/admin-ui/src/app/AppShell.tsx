@@ -51,6 +51,21 @@ import {
   environmentBadgeClass,
   environmentBadgeMarkClass,
   environmentMarkClass,
+  operatorAvatarClass,
+  operatorChevronClass,
+  operatorIdentityClass,
+  userMenuItemClass,
+  userMenuSectionClass,
+  userMenuSignoutClass,
+  userMenuSummaryClass,
+  workspaceCardClass,
+  workspaceChevronClass,
+  workspaceCopyClass,
+  workspaceLabelClass,
+  workspaceMenuCaptionClass,
+  workspaceMenuClass,
+  workspaceMenuCurrentClass,
+  workspaceSelectorClass,
   iconButtonClass,
   mobileMenuToggleClass,
   notificationsEmptyClass,
@@ -163,7 +178,7 @@ export function AppShell({
       if (event.key === "Escape") setWorkspaceMenuOpen(false);
     };
     const closeOnOutsidePointer = (event: PointerEvent) => {
-      if (event.target instanceof Element && !event.target.closest(".sidebar-workspace-selector")) setWorkspaceMenuOpen(false);
+      if (event.target instanceof Element && !event.target.closest('[data-slot="workspace-selector"]')) setWorkspaceMenuOpen(false);
     };
     document.addEventListener("keydown", closeOnEscape);
     document.addEventListener("pointerdown", closeOnOutsidePointer);
@@ -256,26 +271,26 @@ export function AppShell({
               />
             )}
             context={(
-              <div className="sidebar-workspace-selector">
-            <span className="sidebar-workspace-label">{t("shell.sidebar.workspace")}</span>
+              <div className={workspaceSelectorClass} data-slot="workspace-selector">
+            <span className={workspaceLabelClass}>{t("shell.sidebar.workspace")}</span>
             <button
               type="button"
-              className="sidebar-workspace-card"
+              className={workspaceCardClass}
               aria-expanded={workspaceMenuOpen}
               aria-controls="workspace-menu"
               onClick={() => setWorkspaceMenuOpen((open) => !open)}
             >
               <span className={environmentMarkClass} aria-hidden="true" />
-              <span className="sidebar-workspace-copy">
+              <span className={workspaceCopyClass}>
                 <strong>{t("shell.environment.production")}</strong>
                 <small>{t("shell.sidebar.workspaceContext")}</small>
               </span>
-              <ChevronDown className="workspace-selector-chevron" size={16} />
+              <ChevronDown className={workspaceChevronClass} size={16} />
             </button>
             {workspaceMenuOpen ? (
-              <div className="workspace-menu" id="workspace-menu" role="region" aria-label={t("shell.environment.menuLabel")}>
-                <span className="workspace-menu-caption">{t("shell.environment.configured")}</span>
-                <span className="workspace-menu-current"><span className={environmentMarkClass} aria-hidden="true" />{t("shell.environment.production")}<Check size={15} /></span>
+              <div className={workspaceMenuClass} id="workspace-menu" role="region" aria-label={t("shell.environment.menuLabel")}>
+                <span className={workspaceMenuCaptionClass}>{t("shell.environment.configured")}</span>
+                <span className={workspaceMenuCurrentClass}><span className={environmentMarkClass} aria-hidden="true" />{t("shell.environment.production")}<Check size={15} /></span>
                 <p>{t("shell.environment.singleWorkspace")}</p>
               </div>
             ) : null}
@@ -291,34 +306,34 @@ export function AppShell({
             label={t("shell.user.menuLabel")}
             trigger={(
               <>
-                <span className="avatar" aria-hidden="true">{initials}</span>
-                <span className="user-menu-identity">
+                <span className={operatorAvatarClass} aria-hidden="true">{initials}</span>
+                <span className={operatorIdentityClass}>
                   <strong>{who?.username}</strong>
                   <small>{who?.roles[0] ?? t("shell.user.defaultRole")}</small>
                 </span>
-                <ChevronDown className="user-menu-chevron" size={16} />
+                <ChevronDown className={operatorChevronClass} size={16} />
               </>
             )}
           >
-            <div className="user-menu-summary">
+            <div className={userMenuSummaryClass}>
               <strong>{who?.username}</strong>
               <span>{who?.roles.join(", ") || t("shell.user.defaultRole")}</span>
             </div>
-            <div className="user-menu-section">
+            <div className={userMenuSectionClass}>
               <span>{t("common.language.label")}</span>
               <LanguageSwitcher />
             </div>
-            <div className="user-menu-section">
+            <div className={userMenuSectionClass}>
               <span>{t("shell.theme.label")}</span>
-              <button type="button" className="user-menu-item" aria-label={theme === "light" ? t("shell.theme.enableDark") : t("shell.theme.enableLight")} onClick={() => updatePreferences({ ...preferences, theme: theme === "light" ? "dark" : "light" })}>
+              <button type="button" className={userMenuItemClass} aria-label={theme === "light" ? t("shell.theme.enableDark") : t("shell.theme.enableLight")} onClick={() => updatePreferences({ ...preferences, theme: theme === "light" ? "dark" : "light" })}>
                 {theme === "light" ? <Moon size={17} /> : <Sun size={17} />}
                 {theme === "light" ? t("shell.theme.dark") : t("shell.theme.light")}
               </button>
             </div>
-            <button type="button" className="user-menu-item" onClick={() => { setPreferencesOpen(true); setUserMenuOpen(false); }}>
+            <button type="button" className={userMenuItemClass} onClick={() => { setPreferencesOpen(true); setUserMenuOpen(false); }}>
               <Settings size={17} />{t("shell.preferences.label")}
             </button>
-            <button type="button" className="user-menu-item user-menu-signout" onClick={() => { setUserMenuOpen(false); onSignOut(); }}>
+            <button type="button" className={userMenuSignoutClass} onClick={() => { setUserMenuOpen(false); onSignOut(); }}>
               {t("shell.signOut")}
             </button>
           </AppUserMenu>

@@ -5,11 +5,13 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -46,43 +48,22 @@ type cdpPage struct {
 // startHeadlessChrome starts chrome with nothing of the user's, and returns its first page.
 func startHeadlessChrome(t *testing.T, chrome string) *cdpPage {
 	t.Helper()
-	// Not t.TempDir: Chrome's children keep writing to the profile for a moment after it dies, and
-	// t.TempDir's own removal then fails the test (CI of PR #157, fr-FR: "directory not empty").
-	profile, err := os.MkdirTemp("", "ob-chrome-")
+	proc, port, err := launchChrome(chrome, 30*time.Second)
+	launched := err == nil
+	if proc != nil {
+		t.Cleanup(func() {
+			// What Chrome wrote, when the test failed after it started: a crash in the middle of a
+			// test says why there (a failed start already says it in its own message).
+			if launched && t.Failed() {
+				t.Logf("Chrome wrote, at the end of the test:\n%s", proc.output.text())
+			}
+			if !proc.stop() {
+				t.Logf("Chrome's profile %s left behind", proc.profile)
+			}
+		})
+	}
 	if err != nil {
 		t.Fatal(err)
-	}
-	cmd := exec.Command(chrome, "--headless=new", "--no-first-run", "--no-default-browser-check", "--disable-gpu",
-		"--disable-extensions", "--no-proxy-server", "--remote-debugging-port=0", "--user-data-dir="+profile, "--window-size=1400,1000", "about:blank")
-	if os.Getuid() == 0 {
-		cmd.Args = append(cmd.Args, "--no-sandbox")
-	}
-	// Its own process group, so that its children die with it.
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	if err := cmd.Start(); err != nil {
-		t.Fatalf("starting %s: %v", chrome, err)
-	}
-	t.Cleanup(func() {
-		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-		_ = cmd.Wait()
-		for attempt := 0; attempt < 20; attempt++ {
-			if os.RemoveAll(profile) == nil {
-				return
-			}
-			time.Sleep(250 * time.Millisecond)
-		}
-		t.Logf("Chrome's profile %s left behind", profile)
-	})
-	// Chrome writes the port it took, then the browser's path, in its profile.
-	var port string
-	for deadline := time.Now().Add(30 * time.Second); port == ""; {
-		if raw, err := os.ReadFile(filepath.Join(profile, "DevToolsActivePort")); err == nil {
-			port = strings.TrimSpace(strings.Split(string(raw), "\n")[0])
-		}
-		if port == "" && time.Now().After(deadline) {
-			t.Fatal("Chrome did not open its DevTools port")
-		}
-		time.Sleep(100 * time.Millisecond)
 	}
 	var targets []struct{ Type, WebSocketDebuggerURL string }
 	for deadline := time.Now().Add(15 * time.Second); ; {
@@ -107,6 +88,137 @@ func startHeadlessChrome(t *testing.T, chrome string) *cdpPage {
 		}
 		time.Sleep(200 * time.Millisecond)
 	}
+}
+
+// chromeProcess is a Chrome started by launchChrome: its process group, its profile, and the tail of
+// what it wrote on its standard output and error.
+type chromeProcess struct {
+	cmd     *exec.Cmd
+	profile string
+	output  *outputTail
+	// exited is closed once Chrome itself has exited; waitErr is then how.
+	exited  chan struct{}
+	waitErr error
+	// drained is closed once nothing holds Chrome's output pipe open any more.
+	drained chan struct{}
+}
+
+// launchChrome starts chrome headless with a profile of its own, and waits at most portWithin for
+// the port of its DevTools. When Chrome exits first, it says so at once, with its exit status and
+// what it wrote, instead of waiting out the delay: "Chrome did not open its DevTools port" alone
+// left the cause unknown (CI of PR #471, fr-FR, and of 20 November, 2022 32 bpp). The returned
+// process, when not nil, is the caller's to stop, error or not.
+func launchChrome(chrome string, portWithin time.Duration) (*chromeProcess, string, error) {
+	// Not t.TempDir: Chrome's children keep writing to the profile for a moment after it dies, and
+	// t.TempDir's own removal then fails the test (CI of PR #157, fr-FR: "directory not empty").
+	profile, err := os.MkdirTemp("", "ob-chrome-")
+	if err != nil {
+		return nil, "", err
+	}
+	cmd := exec.Command(chrome, "--headless=new", "--no-first-run", "--no-default-browser-check", "--disable-gpu",
+		"--disable-extensions", "--no-proxy-server", "--remote-debugging-port=0", "--user-data-dir="+profile, "--window-size=1400,1000", "about:blank")
+	if os.Getuid() == 0 {
+		cmd.Args = append(cmd.Args, "--no-sandbox")
+	}
+	// Its own process group, so that its children die with it.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	// A pipe of our own rather than an io.Writer: with a Writer, cmd.Wait would also wait for every
+	// child that inherited the pipe, and a Chrome that died would not be seen to die.
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		_ = os.RemoveAll(profile)
+		return nil, "", err
+	}
+	cmd.Stdout, cmd.Stderr = writer, writer
+	if err := cmd.Start(); err != nil {
+		_ = reader.Close()
+		_ = writer.Close()
+		_ = os.RemoveAll(profile)
+		return nil, "", fmt.Errorf("starting %s: %w", chrome, err)
+	}
+	_ = writer.Close()
+	proc := &chromeProcess{cmd: cmd, profile: profile, output: &outputTail{limit: 16 << 10},
+		exited: make(chan struct{}), drained: make(chan struct{})}
+	go func() {
+		_, _ = io.Copy(proc.output, reader)
+		_ = reader.Close()
+		close(proc.drained)
+	}()
+	go func() {
+		proc.waitErr = cmd.Wait()
+		close(proc.exited)
+	}()
+
+	// Chrome writes the port it took, then the browser's path, in its profile.
+	deadline := time.NewTimer(portWithin)
+	defer deadline.Stop()
+	tick := time.NewTicker(100 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		if raw, err := os.ReadFile(filepath.Join(profile, "DevToolsActivePort")); err == nil {
+			if port := strings.TrimSpace(strings.Split(string(raw), "\n")[0]); port != "" {
+				return proc, port, nil
+			}
+		}
+		select {
+		case <-proc.exited:
+			// What it wrote before dying, once read: its children may hold the pipe a little longer.
+			select {
+			case <-proc.drained:
+			case <-time.After(2 * time.Second):
+			}
+			return proc, "", fmt.Errorf("Chrome exited before opening its DevTools port (%v); it wrote:\n%s",
+				proc.waitErr, proc.output.text())
+		case <-deadline.C:
+			return proc, "", fmt.Errorf("Chrome did not open its DevTools port within %s, and is still running (pid %d); it wrote:\n%s",
+				portWithin, cmd.Process.Pid, proc.output.text())
+		case <-tick.C:
+		}
+	}
+}
+
+// stop kills Chrome's process group and removes its profile; false when the profile stayed.
+func (p *chromeProcess) stop() bool {
+	_ = syscall.Kill(-p.cmd.Process.Pid, syscall.SIGKILL)
+	<-p.exited
+	for attempt := 0; attempt < 20; attempt++ {
+		if os.RemoveAll(p.profile) == nil {
+			return true
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+	return false
+}
+
+// outputTail keeps the last limit bytes written to it, for a message: Chrome can write a lot.
+type outputTail struct {
+	mu      sync.Mutex
+	limit   int
+	buf     []byte
+	dropped int
+}
+
+func (o *outputTail) Write(b []byte) (int, error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.buf = append(o.buf, b...)
+	if extra := len(o.buf) - o.limit; extra > 0 {
+		o.dropped += extra
+		o.buf = append(o.buf[:0], o.buf[extra:]...)
+	}
+	return len(b), nil
+}
+
+func (o *outputTail) text() string {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if len(o.buf) == 0 {
+		return "(nothing)"
+	}
+	if o.dropped > 0 {
+		return fmt.Sprintf("(%d bytes before)\n%s", o.dropped, o.buf)
+	}
+	return string(o.buf)
 }
 
 // call sends one command and returns its result; the events in between are not read for.

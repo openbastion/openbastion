@@ -19,20 +19,6 @@
 
 /* 03.1 Application header */
 
-.avatar {
-  display: grid;
-  place-items: center;
-  width: 1.9rem;
-  height: 1.9rem;
-  border-radius: 999px;
-  font-size: 0.7rem;
-  font-weight: 700;
-  letter-spacing: 0.02em;
-  color: var(--brand-ink);
-  background: var(--brand-soft);
-  border: 1px solid var(--line);
-}
-
 .who {
   font-size: 0.84rem;
   color: var(--ink-2);
@@ -703,75 +689,6 @@ button:disabled:active {
    12. REFERENCE SHELL — sidebar identity, workspace and operator menu
    ========================================================================== */
 
-
-.user-menu-trigger {
-  display: flex;
-  align-items: center;
-  gap: 0.65rem;
-  min-height: 2.55rem;
-  padding: 0.2rem 0.35rem;
-  color: var(--ink-1);
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: var(--ob-login-control-radius);
-  text-align: left;
-}
-
-.user-menu-trigger:hover,
-.user-menu-trigger[aria-expanded="true"] {
-  background: var(--surface-2);
-  border-color: var(--line);
-}
-
-.user-menu-trigger .avatar { width: 2.15rem; height: 2.15rem; }
-.user-menu-identity { display: grid; gap: 0.12rem; min-width: 0; }
-.user-menu-identity strong { max-width: 11rem; overflow: hidden; font-size: 0.8rem; text-overflow: ellipsis; white-space: nowrap; }
-.user-menu-identity small { color: var(--ink-3); font-size: 0.7rem; }
-.user-menu-chevron { flex: 0 0 auto; color: var(--ink-3); }
-
-.user-menu-panel {
-  position: absolute;
-  z-index: 50;
-  top: calc(100% + 0.6rem);
-  right: 0;
-  display: grid;
-  gap: 0.35rem;
-  width: min(18rem, calc(100vw - 2rem));
-  max-height: min(80vh, 34rem);
-  padding: 0.6rem;
-  overflow: auto;
-  overscroll-behavior: contain;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 0.75rem;
-  box-shadow: var(--shadow);
-}
-
-.user-menu-summary { display: grid; gap: 0.2rem; padding: 0.55rem 0.65rem 0.7rem; border-bottom: 1px solid var(--line); }
-.user-menu-summary strong { color: var(--ink-1); font-size: 0.85rem; }
-.user-menu-summary span { color: var(--ink-3); font-size: 0.72rem; overflow-wrap: anywhere; }
-.user-menu-section { display: grid; gap: 0.45rem; padding: 0.5rem 0.65rem; }
-.user-menu-section > span { color: var(--ink-3); font-size: 0.7rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }
-.user-menu-section .language-switcher { width: 100%; }
-.user-menu-section .language-switcher select { width: 100%; }
-.user-menu-item {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-  width: 100%;
-  min-height: 2.4rem;
-  padding: 0.45rem 0.65rem;
-  color: var(--ink-2);
-  background: transparent;
-  border: 0;
-  border-radius: 0.4rem;
-  text-align: left;
-  font-size: 0.8rem;
-}
-.user-menu-item:hover { color: var(--ink-1); background: var(--surface-2); }
-.user-menu-item kbd { margin-inline-start: auto; color: var(--ink-3); font-size: 0.68rem; }
-.user-menu-signout { border-top: 1px solid var(--line); border-radius: 0; margin-top: 0.2rem; padding-top: 0.65rem; }
-
 .app-workspace { grid-template-columns: 14.5rem minmax(0, 1fr); min-height: calc(100vh - 4rem); }
 .app-workspace.sidebar-collapsed { grid-template-columns: 4.5rem minmax(0, 1fr); }
 .app-sidebar {
@@ -780,13 +697,7 @@ button:disabled:active {
   padding: 1.1rem 1rem 0.85rem;
   background: var(--ob-color-chrome-background);
 }
-.sidebar-workspace-card { display: grid; gap: 0.22rem; margin: 0 0 1.35rem; padding: 0.75rem 0.8rem; background: var(--ob-color-chrome-background-raised); border: 1px solid var(--ob-color-chrome-border); border-radius: 0.6rem; }
-.sidebar-workspace-label { color: var(--ob-color-chrome-muted); font-size: 0.58rem; font-weight: 700; letter-spacing: 0.1em; }
-.sidebar-workspace-card strong { color: var(--ob-color-chrome-text); font-size: 0.82rem; }
-.sidebar-workspace-card small { color: var(--ob-color-chrome-muted); font-size: 0.68rem; }
 .app-main { max-width: none; padding: 1.75rem clamp(1.25rem, 2.8vw, 2.6rem) 3.5rem; }
-
-.sidebar-collapsed .sidebar-workspace-card { display: none; }
 
 /* ==========================================================================
    13. REFERENCE DASHBOARD — overview (1440 × 1080)
@@ -1105,51 +1016,6 @@ button:disabled:active {
   padding: 1.75rem clamp(1.25rem, 2.8vw, 2.6rem) 3.5rem;
   background: var(--canvas);
 }
-.sidebar-user-menu {
-  position: relative;
-  margin-top: 0.75rem;
-  padding-top: 0.65rem;
-  border-top: 1px solid var(--ob-color-chrome-border);
-}
-.sidebar-user-menu-trigger {
-  width: 100%;
-  justify-content: flex-start;
-  padding: 0.35rem 0.25rem;
-  color: var(--ob-color-chrome-text);
-}
-.sidebar-user-menu-trigger:hover,
-.sidebar-user-menu-trigger[aria-expanded="true"] {
-  background: var(--ob-color-chrome-background-raised);
-  border-color: var(--ob-color-chrome-border);
-}
-.sidebar-user-menu-trigger .avatar {
-  color: var(--ob-color-chrome-text);
-  background: var(--ob-color-chrome-background-raised);
-  border-color: var(--ob-color-chrome-border);
-}
-.sidebar-user-menu-trigger .user-menu-identity small { color: var(--ob-color-chrome-muted); }
-.sidebar-user-menu-panel {
-  top: auto;
-  right: 0;
-  bottom: calc(100% + 0.6rem);
-  left: 0;
-  box-sizing: border-box;
-  width: auto;
-  max-width: none;
-}
-
-.sidebar-collapsed .sidebar-user-menu-trigger .user-menu-identity,
-.sidebar-collapsed .sidebar-user-menu-trigger .user-menu-chevron { display: none; }
-.sidebar-collapsed .sidebar-user-menu-trigger { justify-content: center; }
-.sidebar-collapsed .sidebar-user-menu-panel {
-  position: fixed;
-  top: auto;
-  right: auto;
-  bottom: 0.75rem;
-  left: calc(4.5rem + 0.5rem);
-  width: min(18rem, calc(100vw - 6rem));
-  max-width: calc(100vw - 6rem);
-}
 
 @media (max-width: 760px) {
   .app-workspace,
@@ -1193,20 +1059,6 @@ button:disabled:active {
 
 @media (max-width: 760px) {
   .app-workspace > .legal-notice { width: 100%; }
-  .sidebar-user-menu-panel {
-    right: 0;
-    left: 0;
-    width: auto;
-    max-width: none;
-  }
-  .sidebar-collapsed .sidebar-user-menu-panel {
-    position: absolute;
-    right: 0;
-    bottom: calc(100% + 0.6rem);
-    left: 0;
-    width: auto;
-    max-width: none;
-  }
 }
 
 /* The reference sidebar measures 232px (14.5rem) when expanded. */
@@ -1216,46 +1068,6 @@ button:disabled:active {
   .app-workspace.sidebar-collapsed { grid-template-columns: 4.5rem minmax(0, 1fr); }
   .app-sidebar { width: 14.5rem; }
   .app-workspace.sidebar-collapsed > .app-sidebar { width: 4.5rem; }
-}
-.sidebar-workspace-selector { position: relative; display: grid; gap: 0.45rem; margin: 0 0 1.25rem; }
-.sidebar-workspace-label { padding-inline: 0.15rem; }
-.sidebar-workspace-card {
-  display: flex;
-  align-items: center;
-  gap: 0.65rem;
-  width: 100%;
-  min-height: 3.45rem;
-  margin: 0;
-  padding: 0.55rem 0.65rem;
-  color: var(--ob-color-chrome-text);
-  text-align: start;
-  cursor: pointer;
-}
-.sidebar-workspace-copy { display: grid; gap: 0.15rem; min-width: 0; flex: 1; }
-.sidebar-workspace-copy strong { color: var(--ob-color-chrome-text); font-size: 0.82rem; }
-.sidebar-workspace-copy small { color: var(--ob-color-chrome-muted); font-size: 0.66rem; }
-.workspace-selector-chevron { flex: 0 0 auto; color: var(--ob-color-chrome-muted); }
-.workspace-menu {
-  position: absolute;
-  z-index: 30;
-  inset-inline: 0;
-  top: calc(100% + 0.35rem);
-  display: grid;
-  gap: 0.55rem;
-  padding: 0.7rem;
-  color: var(--ob-color-chrome-text);
-  background: var(--ob-color-chrome-background-raised);
-  border: 1px solid var(--ob-color-chrome-border);
-  border-radius: var(--ob-login-control-radius);
-  box-shadow: var(--shadow);
-}
-.workspace-menu-caption { color: var(--ob-color-chrome-muted); font-size: 0.58rem; font-weight: 700; letter-spacing: 0.08em; }
-.workspace-menu-current { display: flex; align-items: center; gap: 0.55rem; font-size: 0.76rem; font-weight: 650; }
-.workspace-menu-current > svg { margin-inline-start: auto; color: var(--ob-color-chrome-accent); }
-.workspace-menu p { margin: 0; color: var(--ob-color-chrome-muted); font-size: 0.66rem; line-height: 1.45; }
-.sidebar-collapsed .sidebar-workspace-selector { display: none; }
-@media (max-width: 760px) {
-  .sidebar-workspace-selector { margin-bottom: 1rem; }
 }
 
 /* ==========================================================================
@@ -2008,10 +1820,8 @@ button:disabled:active {
 [data-slot="button"].dashboard-metric-link,
 [data-slot="button"].dashboard-posture-action,
 [data-slot="button"].dashboard-text-link,
-[data-slot="button"].user-menu-item,
 [data-slot="button"].sessions-live-item,
 [data-slot="button"].session-recording-row { min-height: 0; line-height: inherit; }
-[data-slot="button"].user-menu-item { justify-content: flex-start; }
 [data-slot="button"].sessions-live-item,
 [data-slot="button"].session-recording-row { font-size: inherit; }
 .reference-pager [data-slot="button"] { min-height: 0; line-height: 1; }

@@ -4,8 +4,8 @@
 
 ## 1. Fonctionnement actuel (`web/admin-ui/src/app/AppShell.tsx`)
 
-- Un bouton `sidebar-workspace-card` (`aria-expanded`, `aria-controls="workspace-menu"`) affiche la marque d'environnement, le libellé **« Production »** et le sous-titre « Console d'administration » (clés i18n `shell.environment.production`, `shell.sidebar.workspaceContext`), plus un `ChevronDown`.
-- Au clic, `workspaceMenuOpen` ouvre une région `workspace-menu` : légende « configuré », une seule entrée cochée (`Production`) et le texte `shell.environment.singleWorkspace`. Échap et clic extérieur (`.sidebar-workspace-selector`) le ferment.
+- Un bouton (`workspaceCardClass`, `app/shell-classes.ts`, ADR-0167 famille 17 ; `aria-expanded`, `aria-controls="workspace-menu"`) affiche la marque d'environnement, le libellé **« Production »** et le sous-titre « Console d'administration » (clés i18n `shell.environment.production`, `shell.sidebar.workspaceContext`), plus un `ChevronDown`.
+- Au clic, `workspaceMenuOpen` ouvre une région `workspace-menu` : légende « configuré », une seule entrée cochée (`Production`) et le texte `shell.environment.singleWorkspace`. Échap et clic extérieur (hors de `[data-slot="workspace-selector"]`) le ferment.
 - **Aucun espace de travail réel** : « Production » est un libellé en dur côté i18n. Aucun appel API, aucun contexte, aucune préférence, aucun filtrage des données par espace. Le badge d’environnement de l’en-tête (`environmentBadgeClass`, `app/shell-classes.ts`) répète la même chaîne.
 - Test : `app.test.tsx` l'ouvre via son nom accessible (`Production … Console d'administration`).
 

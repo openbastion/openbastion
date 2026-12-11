@@ -9,7 +9,8 @@ package rdp
 //
 // Two connections, each read by the codec's own ReadBitmapUpdate, which follows reactivations: the
 // first opens the session, waits for its screen, and leaves it disconnected; the second takes it
-// back. Each writes what it saw (reactivations, logon notification, size, how the stream ended) and
+// back. Each writes what it saw (reactivations, logon notification, size, how the stream ended, and
+// the Set Error Info by which Windows said why, read by the codec: ErrorInfo) and
 // its last screen, as a PNG to judge by eye. Nothing is typed: no secret reaches a screen.
 //
 //	RDP_WINDOWS=1 … go test ./pkg/rdp -run TestRDPWindowsIsolation_Reactivation -v
@@ -97,6 +98,14 @@ func (r *reactivationRun) watch(quiet, limit time.Duration) error {
 	}
 }
 
+// errorInfoOf is the session's last Set Error Info, as errorInfoText reads it: -1 when none came.
+func errorInfoOf(s *CredSSPClientSession) int64 {
+	if code, ok := s.ErrorInfo(); ok {
+		return int64(code)
+	}
+	return -1
+}
+
 func (r *reactivationRun) state() string {
 	r.session.mu.Lock()
 	defer r.session.mu.Unlock()
@@ -138,7 +147,10 @@ func TestRDPWindowsIsolation_Reactivation(t *testing.T) {
 			t.Fatalf("connection %d: %v", i, err)
 		}
 		werr := run.watch(10*time.Second, 120*time.Second)
-		logf("connection %d: %s; stream: %v", i, run.state(), werr)
+		// Why Windows ended the stream, when it said so (CI of PR #472, 2019: connection 1 closed
+		// 5 s in, the cause unread; for Reconnect, the same closing was 0xF, the display driver).
+		why := errorInfoText(errorInfoOf(run.session))
+		logf("connection %d: %s; stream: %v; %s", i, run.state(), werr, why)
 		if dir != "" && run.last != nil {
 			_ = os.WriteFile(filepath.Join(dir, fmt.Sprintf("reactivation-%d.png", i)), run.last, 0o644)
 		}
@@ -154,7 +166,7 @@ func TestRDPWindowsIsolation_Reactivation(t *testing.T) {
 		// subsequent connection proves that this is not a logoff; treat this protocol
 		// end as orderly, while retaining failures for EOF, truncation and malformed PDUs.
 		if werr != nil && !errors.Is(werr, ErrSessionEnded) {
-			failures = append(failures, fmt.Sprintf("connection %d: %v", i, werr))
+			failures = append(failures, fmt.Sprintf("connection %d: %v (%s)", i, werr, why))
 		}
 		time.Sleep(5 * time.Second)
 	}

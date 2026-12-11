@@ -6964,3 +6964,47 @@ Validation de l'incrément 65 :
 - **Fait** : le lecteur du test lit le Set Error Info (décodeur existant de `mcs_windows_confirm_test.go`) et le nomme dans chaque échec. Après une reprise, seule cette cause déclarée par Windows permet une nouvelle tentative, dans les 3 existantes ; toute autre fin du flux reste un échec immédiat (`reattachMayRetry`).
 - **Vérifié** : tests unitaires du décodage et de la décision ; contre-épreuves : sans nouvelle tentative pour le pilote, le cas du run 48741263209 échoue ; avec une nouvelle tentative pour tout, trois cas échouent (fin sans motif, motif 5, motif 0x12). `go test ./pkg/rdp` vert. Non vérifié ici : le test réel, qui demande une cible Windows (CI seulement), et l'échec de #471, dont l'artefact est sur un hôte de stockage que le réseau de la session refuse.
 - **Limite** : le proxy ignore encore le Set Error Info ; dire ce motif à l'opérateur quand Windows ferme une session reste à faire.
+
+## 11 décembre 2026 — ADR-0167, famille 17 : sélecteur d'espace et menu de l'opérateur
+
+- **Fait** : le cadre du menu de l'opérateur (`AppUserMenu`) est en utilitaires dans `@openbastion/ui`, avec des `data-slot` ; le sélecteur d'espace et le contenu du menu sont dans `app/shell-classes.ts`. 51 règles retirées de `styles.css`. Le clic extérieur du sélecteur d'espace vise `[data-slot="workspace-selector"]`.
+- **Constaté** :
+  - le panneau d'une barre repliée sort de la barre à partir de 761 px ; sous 760 px, une seconde règle le remettait à sa place : une seule variante bornée suffit ;
+  - `border-0` ne calcule pas comme `border: 0` (style `solid`) : `[border:0]` ;
+  - `.user-menu-item kbd` et `[data-slot="button"].user-menu-item` étaient mortes ;
+  - le test du thème prouvait l'absence de la préflight par l'absence de `box-sizing: border-box`, que `box-border` écrit désormais légitimement : il vise maintenant `::file-selector-button` et `-webkit-text-size-adjust` (contre-épreuve : rouge quand la préflight est importée).
+- **Vérifié** :
+  - Planche (six états des deux menus, barre dépliée, repliée et mobile), en 6 modes : 135 900 relevés, 0 écart au premier passage.
+  - Routes : 0 écart sur 94 287 relevés ; 0 sur 6 825 à 400 px.
+  - Contre-épreuves : ancien balisage, 59 066 écarts ; panneau replié sans la borne `min-width: 761px`, 309 ; `border-0` au lieu de `[border:0]`, 432 ; la garde échoue quand `user-menu-summary` revient.
+  - Moitié statique : Admin UI 1 668 → 1 683 règles, portail 1 506 → 1 479, ordre identique. CSS de l'Admin UI 151,14 → 149,32 ko, du portail 140,23 → 136,15 ko.
+  - `make ui-test ui-build` vert (476, 264).
+- **Suite** : la mise en page du shell (famille 18).
+
+## 11 décembre 2026 — Chrome qui n'ouvre pas son port DevTools : l'échec dit pourquoi
+
+- **Constaté** : `TestScreenFlow_RDPResizeInAHeadlessBrowser` a échoué deux fois sur « Chrome did not open its DevTools port » : le 20 novembre (job 2022 32 bpp de `feat/kerberos-credssp-2`) et le 11 décembre (job fr-FR de #471, ancienne tête). C'est le seul cas de ce genre parmi les 40 derniers runs Windows en échec. La cause est inconnue : `startHeadlessChrome` jetait la sortie de Chrome et ne regardait pas s'il était mort. Elle attendait donc les 30 s dans les deux cas.
+- **Fait** : le lancement passe dans `launchChrome` (`test/integration/cdp_test.go`). Il renvoie une erreur au lieu d'appeler `t.Fatal`, et `startHeadlessChrome` garde sa signature (15 appelants).
+  - La sortie standard et la sortie d'erreur de Chrome passent par un tube que le test lit lui-même. Il en garde les 16 derniers Kio.
+  - Un tube et non un `io.Writer` : avec un `Writer`, `cmd.Wait` attendrait aussi chaque enfant qui a hérité du tube, et la mort de Chrome ne se verrait pas.
+  - Un Chrome mort avant d'écrire son port est signalé aussitôt, avec son statut de sortie et ce qu'il a écrit.
+  - Un Chrome encore en vie après 30 s est signalé comme tel, avec son pid et ce qu'il a écrit.
+  - Un test qui échoue après le démarrage de Chrome journalise aussi ce que Chrome a écrit.
+  - Le délai de 30 s n'a pas changé, faute de cause établie.
+- **Vérifié** :
+  - Quatre tests hermétiques, avec un faux Chrome écrit en shell (`cdp_launch_test.go`) : un Chrome mort (statut 3, un enfant qui garde le tube ouvert) est vu en 2 s au lieu de 20 s ; un Chrome sans port reste en vie et ce qu'il a écrit apparaît ; un vrai port est lu ; la sortie garde bien sa fin.
+  - Contre-épreuves, quatre mutations toutes tuées : sans le cas de la sortie (20 s), un `io.Writer` à la place du tube (20 s), le message sans la sortie, la sortie qui garde son début.
+  - En réel, avec le Chromium de la machine : il démarre et répond en 0,9 s. Un Chromium dont le profil n'est pas inscriptible (`/proc`) reste en vie sans port : l'échec le dit après 30 s, avec ses lignes.
+- **Suite** : lire ce que Chrome écrit au prochain échec sur le runner Windows.
+
+## 11 décembre 2026 — `Reactivation` nomme le Set Error Info
+
+- **Constaté** : sur #472, `TestRDPWindowsIsolation_Reactivation` a échoué sur Windows Server 2019 (run 48766128909). Windows a fermé la première connexion 5 s après son ouverture (« the target closed the connection »), et la seconde a passé. L'artefact du job, qui contient les journaux Windows, est sur un hôte de stockage que le réseau de la session refuse : la cause n'a pas été lue. Pour `Reconnect`, la même fermeture venait de `ERRINFO_CLOSE_STACK_ON_DRIVER_NOT_READY` (0xF), mais `Reactivation` lit le flux par le codec, qui jetait ce PDU.
+- **Fait** :
+  - Le codec retient le dernier Set Error Info reçu, sans rien changer à la lecture : le PDU reste ignoré comme avant (`rdpShareDataErrorInfo` dans `mcs_bitmap.go`, `CredSSPClientSession.ErrorInfo` dans `credssp_client.go`). Un PDU trop court pour porter un code n'inscrit rien.
+  - `Reactivation` cite ce code pour chaque connexion et dans son échec, par le même `errorInfoText` que `Reconnect`. Il ne retente rien.
+- **Vérifié** :
+  - `TestReadBitmapUpdateRecordsTheSetErrorInfo` : 0xF retenu ; de deux codes, le dernier ; ERRINFO_NONE (0) retenu comme reçu ; un PDU trop court n'inscrit rien ; rien sans PDU.
+  - Contre-épreuves : sans l'inscription, trois cas rouges ; la borne de longueur ramenée à 18 octets, rouge ; le premier code gardé au lieu du dernier, rouge.
+  - `go test ./pkg/rdp` vert (9,7 s).
+- **Non vérifié** : le test réel, qui demande la cible Windows de la CI. Le prochain échec de `Reactivation` dira si Windows a envoyé un Set Error Info, et lequel.
