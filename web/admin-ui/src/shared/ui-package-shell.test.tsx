@@ -63,8 +63,8 @@ describe("@openbastion/ui — AppShell structure (ADR-0137 §8, incrément 3)", 
     const main = screen.getByRole("main");
     const footer = screen.getByRole("contentinfo", { name: "Informations légales" });
     const grid = sidebar.parentElement;
-    expect(grid?.classList.contains("app-workspace")).toBe(true);
-    expect(main.parentElement?.classList.contains("app-content")).toBe(true);
+    expect(grid?.getAttribute("data-slot")).toBe("app-workspace");
+    expect(main.parentElement?.getAttribute("data-slot")).toBe("app-content");
     expect(main.getAttribute("id")).toBe("main-content");
     expect(main.getAttribute("tabindex")).toBe("-1");
     expect(footer.parentElement).toBe(grid);

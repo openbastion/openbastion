@@ -489,48 +489,10 @@ button:disabled:active {
   outline-offset: 2px;
 }
 
-.app-workspace {
-  display: grid;
-  grid-template-columns: 17.5rem minmax(0, 1fr);
-  min-height: calc(100vh - 4rem - 3.25rem);
-  transition: grid-template-columns 180ms var(--ease);
-}
-
-.app-workspace.sidebar-collapsed {
-  grid-template-columns: 4.5rem minmax(0, 1fr);
-}
-
-.app-workspace.sidebar-collapsed > .app-sidebar {
-  width: 4.5rem;
-}
-
-.app-sidebar {
-  position: sticky;
-  top: 4rem;
-  display: flex;
-  flex-direction: column;
-  align-self: start;
-  width: 100%;
-  height: calc(100vh - 4rem);
-  min-height: 0;
-  padding: 1.1rem 0.8rem 0.85rem;
-  overflow-y: auto;
-  color: var(--ob-color-chrome-muted);
-  background: var(--ob-color-chrome-background);
-  border-right: 1px solid var(--ob-color-chrome-border);
-}
-
-.app-sidebar :focus-visible {
+/* The sidebar's focus outlines take the chrome's accent: by attribute (AppSidebar), at the weight
+   and the place of .app-sidebar :focus-visible (ADR-0167, family 18). */
+[data-app-sidebar] :focus-visible {
   outline-color: var(--ob-color-chrome-accent);
-}
-
-.app-main {
-  width: 100%;
-  max-width: 88rem;
-  min-width: 0;
-  margin: 0 auto;
-  padding: clamp(1.25rem, 3vw, 2.5rem) clamp(1rem, 3vw, 2.5rem) 4rem;
-  background: var(--canvas);
 }
 
 :root[data-theme="dark"] .legal-notice {
@@ -543,33 +505,6 @@ button:disabled:active {
 }
 
 @media (max-width: 760px) {
-
-  .app-workspace,
-  .app-workspace.sidebar-collapsed {
-    display: block;
-    min-height: calc(100vh - 4rem - 4.5rem);
-  }
-
-  .app-sidebar {
-    position: fixed;
-    z-index: 41;
-    top: 4rem;
-    bottom: 0;
-    left: 0;
-    width: min(19rem, calc(100vw - 3rem));
-    height: auto;
-    min-height: 0;
-    padding: 1rem 0.8rem;
-    box-shadow: var(--shadow);
-    visibility: hidden;
-    transform: translateX(-105%);
-    transition: transform 180ms var(--ease), visibility 180ms;
-  }
-
-  .mobile-navigation-open .app-sidebar {
-    visibility: visible;
-    transform: translateX(0);
-  }
 
   .navigation-backdrop {
     position: fixed;
@@ -587,23 +522,8 @@ button:disabled:active {
     background: var(--ob-color-overlay);
   }
 
-  .sidebar-collapsed .app-sidebar {
-    width: min(19rem, calc(100vw - 3rem));
-  }
-
-  .app-main {
-    padding: 1.25rem 0.9rem 3rem;
-  }
-
   .who {
     display: none;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .app-workspace,
-  .app-sidebar {
-    transition: none;
   }
 }
 
@@ -615,10 +535,6 @@ button:disabled:active {
    longest navigation labels to an ellipsis. */
 
 /* L'étoile reste accessible au clavier, mais discrète tant que l'entrée n'est pas ciblée. */
-
-:root[data-density="compact"] .app-sidebar {
-  padding-block: 0.65rem;
-}
 
 :root[data-density="compact"] .page {
   gap: 0.75rem;
@@ -644,10 +560,6 @@ button:disabled:active {
     outline: 2px solid Highlight;
     outline-offset: 2px;
     box-shadow: none;
-  }
-
-  .app-sidebar {
-    border-color: CanvasText;
   }
 }
 
@@ -685,19 +597,8 @@ button:disabled:active {
 .session-alert-tab-badge { font-size: 0.68rem; line-height: 1.2; }
 .session-history, .session-recordings, .session-alerts { min-width: 0; }
 
-/* ==========================================================================
-   12. REFERENCE SHELL — sidebar identity, workspace and operator menu
-   ========================================================================== */
-
-.app-workspace { grid-template-columns: 14.5rem minmax(0, 1fr); min-height: calc(100vh - 4rem); }
-.app-workspace.sidebar-collapsed { grid-template-columns: 4.5rem minmax(0, 1fr); }
-.app-sidebar {
-  top: 4rem;
-  height: calc(100vh - 4rem);
-  padding: 1.1rem 1rem 0.85rem;
-  background: var(--ob-color-chrome-background);
-}
-.app-main { max-width: none; padding: 1.75rem clamp(1.25rem, 2.8vw, 2.6rem) 3.5rem; }
+/* 12. REFERENCE SHELL: the sidebar, the workspace selector, the operator menu and the workspace grid
+   are utilities of @openbastion/ui and app/shell-classes.ts (ADR-0167, families 16 to 18). */
 
 /* ==========================================================================
    13. REFERENCE DASHBOARD — overview (1440 × 1080)
@@ -961,85 +862,12 @@ button:disabled:active {
 }
 
 /* ==========================================================================
-   15. SHARED REFERENCE SHELL — content-height sidebar and full-width footer
+   15. SHARED REFERENCE SHELL — the legal footer in the workspace grid
    ========================================================================== */
-.app-workspace,
-.app-workspace.sidebar-collapsed {
-  grid-template-columns: 14.5rem minmax(0, 1fr);
-  grid-template-rows: auto auto;
-  min-height: 100vh;
-}
 
-.app-workspace.sidebar-collapsed {
-  grid-template-columns: 4.5rem minmax(0, 1fr);
-}
-
-.app-sidebar {
-  grid-column: 1;
-  grid-row: 1;
-  position: fixed;
-  top: 0;
-  bottom: 0;
-  left: 0;
-  align-self: initial;
-  width: 14.5rem;
-  height: auto;
-  min-height: 0;
-  overflow-x: hidden;
-  overflow-y: auto;
-  color: var(--ob-color-chrome-muted);
-  background: var(--ob-color-chrome-background);
-  border-right: 1px solid var(--ob-color-chrome-border);
-  z-index: 2;
-}
-
-.app-workspace.sidebar-collapsed > .app-sidebar {
-  width: 4.5rem;
-}
-
-.app-content {
-  grid-column: 2;
-  grid-row: 1;
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-  background: var(--canvas);
-}
-
-.app-main {
-  flex: 1 0 auto;
-  width: 100%;
-  max-width: none;
-  min-width: 0;
-  margin: 0;
-  padding: 1.75rem clamp(1.25rem, 2.8vw, 2.6rem) 3.5rem;
-  background: var(--canvas);
-}
-
-@media (max-width: 760px) {
-  .app-workspace,
-  .app-workspace.sidebar-collapsed { display: block; min-height: 100vh; }
-  .app-sidebar {
-    position: fixed;
-    z-index: 41; /* above .navigation-backdrop (40): the later base rule set z-index 2 and hid the drawer behind it */
-    top: 4rem;
-    right: auto;
-    bottom: 0;
-    left: 0;
-    width: min(19rem, calc(100vw - 3rem));
-    height: auto;
-    max-height: calc(100vh - 4rem);
-    min-height: 0;
-    margin: 0;
-    overflow-y: auto;
-  }
-  .sidebar-collapsed .app-sidebar { width: min(19rem, calc(100vw - 3rem)); }
-  .app-main { padding: 1.25rem 1rem 3rem; }
-}
-
-/* The legal footer belongs to the content column; the sidebar keeps its own full-height footer area. */
-.app-workspace > .legal-notice {
+/* The legal footer belongs to the content column, in the grid's second row. The grid itself is
+   AppShell's (ADR-0167, family 18): by its data-slot, at the weight of the rule it replaces. */
+[data-slot="app-workspace"] > .legal-notice {
   grid-column: 2 / -1;
   grid-row: 2;
   align-self: stretch;
@@ -1054,20 +882,11 @@ button:disabled:active {
   background: var(--surface);
   border-top: 1px solid var(--line);
 }
-.app-workspace > .legal-notice a { color: var(--brand-strong); }
-.app-workspace > .legal-notice nav { min-width: 0; }
+[data-slot="app-workspace"] > .legal-notice a { color: var(--brand-strong); }
+[data-slot="app-workspace"] > .legal-notice nav { min-width: 0; }
 
 @media (max-width: 760px) {
-  .app-workspace > .legal-notice { width: 100%; }
-}
-
-/* The reference sidebar measures 232px (14.5rem) when expanded. */
-@media (min-width: 761px) {
-  .app-workspace,
-  .app-workspace.sidebar-collapsed { grid-template-columns: 14.5rem minmax(0, 1fr); }
-  .app-workspace.sidebar-collapsed { grid-template-columns: 4.5rem minmax(0, 1fr); }
-  .app-sidebar { width: 14.5rem; }
-  .app-workspace.sidebar-collapsed > .app-sidebar { width: 4.5rem; }
+  [data-slot="app-workspace"] > .legal-notice { width: 100%; }
 }
 
 /* ==========================================================================
@@ -1916,12 +1735,3 @@ button:disabled:active {
 .route-error { max-width: 32rem; margin: 3rem auto; padding: 1.5rem; text-align: center; color: var(--ob-color-text-primary); background: var(--ob-color-bg-surface); border: 1px solid var(--ob-color-status-danger); border-radius: 0.75rem; }
 .route-error p { color: var(--ob-color-text-secondary); }
 .simulated-drawer[data-variant="sheet"][data-side="right"] { top: 0; right: 0; bottom: 0; left: auto; width: min(28rem, calc(100vw - 1.5rem)); max-height: none; height: 100%; transform: none; border-radius: 0; }
-
-
-/* Keep this after the shell declarations: reduced-motion must win the cascade. */
-@media (prefers-reduced-motion: reduce) {
-  .app-workspace,
-  .app-sidebar {
-    transition: none;
-  }
-}

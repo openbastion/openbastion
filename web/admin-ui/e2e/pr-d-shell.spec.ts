@@ -45,10 +45,10 @@ test("a favorite is toggled from the package navigation and listed in the Favori
 test("the sidebar collapses and the collapse control reports it", async () => {
   const toggle = page.locator('[data-slot="sidebar-collapse-toggle"]');
   await toggle.click();
-  await expect(page.locator(".app-workspace")).toHaveClass(/sidebar-collapsed/);
+  await expect(page.locator('[data-slot="app-workspace"]')).toHaveClass(/sidebar-collapsed/);
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
   await toggle.click();
-  await expect(page.locator(".app-workspace")).not.toHaveClass(/sidebar-collapsed/);
+  await expect(page.locator('[data-slot="app-workspace"]')).not.toHaveClass(/sidebar-collapsed/);
 });
 
 test("mobile navigation: one backdrop, modal dialog, Escape closes and returns the focus", async () => {
