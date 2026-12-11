@@ -6,7 +6,7 @@
 
 - Un bouton `sidebar-workspace-card` (`aria-expanded`, `aria-controls="workspace-menu"`) affiche la marque d'environnement, le libellé **« Production »** et le sous-titre « Console d'administration » (clés i18n `shell.environment.production`, `shell.sidebar.workspaceContext`), plus un `ChevronDown`.
 - Au clic, `workspaceMenuOpen` ouvre une région `workspace-menu` : légende « configuré », une seule entrée cochée (`Production`) et le texte `shell.environment.singleWorkspace`. Échap et clic extérieur (`.sidebar-workspace-selector`) le ferment.
-- **Aucun espace de travail réel** : « Production » est un libellé en dur côté i18n. Aucun appel API, aucun contexte, aucune préférence, aucun filtrage des données par espace. Le badge `environment-badge` de l'en-tête répète la même chaîne.
+- **Aucun espace de travail réel** : « Production » est un libellé en dur côté i18n. Aucun appel API, aucun contexte, aucune préférence, aucun filtrage des données par espace. Le badge d’environnement de l’en-tête (`environmentBadgeClass`, `app/shell-classes.ts`) répète la même chaîne.
 - Test : `app.test.tsx` l'ouvre via son nom accessible (`Production … Console d'administration`).
 
 ## 2. Écart avec le produit

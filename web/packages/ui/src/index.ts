@@ -64,7 +64,7 @@ export {
   AppSidebarFooter, type AppSidebarFooterProps,
   AppNavigation, type AppNavigationProps,
   AppHeader, type AppHeaderProps,
-  AppBreadcrumbs, type AppBreadcrumbsProps,
+  AppBreadcrumbs, breadcrumbTrailClass, type AppBreadcrumbsProps,
   AppContent, type AppContentProps,
   AppPage, AppPageHead, type AppPageProps, type AppPageHeadProps,
   AppBrandMark,

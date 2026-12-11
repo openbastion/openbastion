@@ -53,7 +53,7 @@ test("the sidebar collapses and the collapse control reports it", async () => {
 
 test("mobile navigation: one backdrop, modal dialog, Escape closes and returns the focus", async () => {
   await page.setViewportSize({ width: 390, height: 800 });
-  const opener = page.locator(".mobile-menu-toggle");
+  const opener = page.getByRole("banner").getByRole("button", { name: "Ouvrir la navigation" });
   await opener.click();
   await expect(page.locator("aside#admin-navigation")).toHaveAttribute("role", "dialog");
   await expect(page.locator(".navigation-backdrop")).toHaveCount(1);
@@ -65,7 +65,7 @@ test("mobile navigation: one backdrop, modal dialog, Escape closes and returns t
 
 test("mobile navigation: choosing a destination navigates and closes", async () => {
   await page.setViewportSize({ width: 390, height: 800 });
-  await page.locator(".mobile-menu-toggle").click();
+  await page.getByRole("banner").getByRole("button", { name: "Ouvrir la navigation" }).click();
   await page.getByRole("navigation", { name: "Sections" }).getByRole("button", { name: "Sessions", exact: true }).click();
   await expect.poll(() => pathnameOf(page, basePath)).toBe("/sessions/live");
   await expect(page.locator(".navigation-backdrop")).toHaveCount(0);

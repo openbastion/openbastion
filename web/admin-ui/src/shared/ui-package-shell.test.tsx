@@ -158,7 +158,7 @@ describe("@openbastion/ui — AppShell structure (ADR-0137 §8, incrément 3)", 
     const header = screen.getByRole("banner");
     expect(header.hasAttribute("inert")).toBe(true);
     expect(within(header).getByRole("button", { name: "Rechercher" })).toBeTruthy();
-    expect(within(header).getByText("Production").parentElement?.classList.contains("header-actions")).toBe(true);
+    expect(within(header).getByText("Production").parentElement?.getAttribute("data-slot")).toBe("app-header-actions");
   });
 
   it("frames a screen with its heading, subtitle, a single hint and the action that belongs to it", () => {

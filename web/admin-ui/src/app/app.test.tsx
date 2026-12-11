@@ -44,7 +44,7 @@ describe("App", () => {
     }
     expect(window.localStorage.length + window.sessionStorage.length).toBe(0);
     expect(screen.getByRole("button", { name: "Ouvrir la recherche et les commandes" })).toBeTruthy();
-    expect(screen.getByText("Production", { selector: ".environment-badge" })).toBeTruthy();
+    expect(within(screen.getByRole("button", { name: "Ouvrir la recherche et les commandes" }).closest("header")!).getByText("Production")).toBeTruthy();
     const workspaceSelector = screen.getByRole("button", { name: /Production.*Console d’administration/ });
     fireEvent.click(workspaceSelector);
     expect(screen.getByRole("region", { name: "Espaces de travail disponibles" })).toBeTruthy();

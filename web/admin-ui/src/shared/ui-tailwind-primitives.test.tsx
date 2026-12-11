@@ -313,6 +313,8 @@ describe("form, feedback, surface, overlay, navigation, content, page and screen
       if (/["'` ](request-kind|security-(findings|finding-title|limitations)|preferences-(backdrop|dialog|dialog-head|close|fields|checkbox|storage-error)|shortcut-help)["'` ]/.test(text)) converted.push(file);
       // The command palette and its trigger (family 14); its ids and the Command's data-slot are not classes.
       if (/(?<!(\bid|aria-controls|data-slot)=)["'` ](command-(trigger|palette|palette-backdrop|palette-results|palette-footer|option|enter|empty|close)|visually-hidden|account-inventory)["'` ]/.test(text)) converted.push(file);
+      // The shell's header (family 15); `app-header-actions` is a data-slot, not a class.
+      if (/(?<!(\bid|aria-controls|data-slot)=)["'` ](app-header|header-actions|topbar-breadcrumb|icon-button|header-help-link|mobile-menu-toggle|environment-badge|workspace-environment-mark|notifications-(menu|panel|panel-heading|empty))["'` ]/.test(text)) converted.push(file);
       // The builder's id (`account-filter-builder`, its trigger's aria-controls) is not a class.
       if (/(?<!(\bid|aria-controls)=)["'` ]account-filter-(bar|trigger|trigger-icon|chevron|count|toolbar-actions|scope|builder|rules|rule|join-control|join-placeholder|field|operator|value|remove|actions|builder-footer)["'` ]/.test(text)) converted.push(file);
       // The saved view form is a Form: the form's display and gap won over the rule's, and stay after its class.

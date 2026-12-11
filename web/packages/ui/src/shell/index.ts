@@ -4,7 +4,7 @@ export { AppSidebarBrand, type AppSidebarBrandProps } from "./AppSidebarBrand";
 export { AppSidebarFooter, type AppSidebarFooterProps } from "./AppSidebarFooter";
 export { AppNavigation, type AppNavigationProps } from "./AppNavigation";
 export { AppHeader, type AppHeaderProps } from "./AppHeader";
-export { AppBreadcrumbs, type AppBreadcrumbsProps } from "./AppBreadcrumbs";
+export { AppBreadcrumbs, breadcrumbTrailClass, type AppBreadcrumbsProps } from "./AppBreadcrumbs";
 export { AppContent, type AppContentProps } from "./AppContent";
 export { AppPage, AppPageHead, type AppPageProps, type AppPageHeadProps } from "./AppPage";
 export { AppBrandMark } from "./AppBrandMark";
