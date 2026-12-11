@@ -1,0 +1,24 @@
+# ADR-0205 — Une session s'observe en lecture seule, par le proxy, avec audit avant la première image
+
+**Statut** `Proposé` · 11 décembre 2026 · en attente du go du propriétaire. La conception a été validée sur maquettes le 11 décembre 2026 ([proposition](../ui/proposition-ui-ux/README.md)) ; cet ADR n'autorise pas à lui seul la mise en œuvre.
+
+**Contexte** — Aucune capacité côté serveur ne permet de regarder une session en cours. Les prototypes ne changent qu'un état dans la page. Le flux d'écran a un seul lecteur, le demandeur (ADR-0071). Écran [12](../ui/proposition-ui-ux/ecrans/12-admin-observation-prise-en-main.md).
+
+**Décision**
+
+1. Le proxy rattache un observateur en lecture seule à une session enregistrée, par la Gateway. Toute entrée venant de lui est rejetée et ferme son rattachement. RDP et VNC d'abord ; SSH dans un second incrément.
+2. Droit propre sur la ressource (ADR-0114), step-up MFA, motif et ticket obligatoires, durée maximale. Nul n'observe sa propre demande à ce titre.
+3. `session.shadow_started` est écrit avant la première image, `session.shadow_ended` à la fin ; audit indisponible : refus ou fin immédiate.
+4. La politique du compte dit si le consentement est demandé ou si la notification suffit. Le consentement est le défaut. Le demandeur voit une bannière non masquable : mode, administrateur, motif.
+5. L'observateur ne ralentit pas le demandeur : s'il ne suit pas, c'est lui qui est coupé.
+6. Éteint par défaut. Aucun élément d'interface en production avant livraison.
+
+**Conséquences**
+
+- (+) Rien n'est mesuré : non mis en œuvre.
+- (−) L'observateur voit tout ce que le demandeur affiche, données personnelles comprises : le cadre juridique est à établir par l'exploitant. Un demandeur qui utilise un client SSH natif n'a pas de bannière web ; la notification devra passer par le terminal. Charge supplémentaire sur le proxy.
+
+**Alternatives envisagées**
+
+- **Rejeu seul** : livré, mais après coup.
+- **Observation sans information du demandeur** : refusée par défaut ; seule une politique explicite pourrait s'en tenir à une notification.
