@@ -6988,6 +6988,7 @@ Validation de l'incrément 65 :
   - la grille avait trois passes (sections 04, 12 et 15) : seules les valeurs qui l'emportaient sont écrites, et le bloc `min-width: 761px` ne faisait que les redire ;
   - dans le tiroir mobile, une barre repliée garde 4,5 rem (0,3,0 l'emportait sur la largeur du téléphone) : c'est conservé ;
   - sans `motion-reduce:[transition:none]`, le premier passage a donné 4 écarts (`transition-property` passait de `none` à `all`) ;
+  - `test/integration/user_portal_browser_test.go` visait `.app-workspace` (mouvement réduit) : la garde des sources ne lit que `web/`, et la CI l'a trouvé ; il vise `[data-slot="app-workspace"]` (rouge reproduit en local, puis vert). Retirer `motion-reduce:[transition:none]` laisse ce test vert : la règle globale de mouvement réduit (`0.01ms !important`) suffit à son seuil ;
   - le mot « transition », seul dans un commentaire, générait l'utilitaire `.transition` (le scan lit les commentaires) : reformulé ;
   - `cn` (décision 4) écarte déjà la variante média de la primitive `Sidebar` : la réécrire était sans effet (deux contre-épreuves à 0 écart), les deux utilitaires sont retirés, et une règle est ajoutée à `frontend.md`.
 - **Vérifié** :
