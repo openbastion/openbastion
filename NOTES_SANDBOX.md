@@ -6980,3 +6980,19 @@ Validation de l'incrément 65 :
   - Moitié statique : Admin UI 1 668 → 1 683 règles, portail 1 506 → 1 479, ordre identique. CSS de l'Admin UI 151,14 → 149,32 ko, du portail 140,23 → 136,15 ko.
   - `make ui-test ui-build` vert (476, 264).
 - **Suite** : la mise en page du shell (famille 18).
+
+## 11 décembre 2026 — Chrome qui n'ouvre pas son port DevTools : l'échec dit pourquoi
+
+- **Constaté** : `TestScreenFlow_RDPResizeInAHeadlessBrowser` a échoué deux fois sur « Chrome did not open its DevTools port » : le 20 novembre (job 2022 32 bpp de `feat/kerberos-credssp-2`) et le 11 décembre (job fr-FR de #471, ancienne tête). C'est le seul cas de ce genre parmi les 40 derniers runs Windows en échec. La cause est inconnue : `startHeadlessChrome` jetait la sortie de Chrome et ne regardait pas s'il était mort. Elle attendait donc les 30 s dans les deux cas.
+- **Fait** : le lancement passe dans `launchChrome` (`test/integration/cdp_test.go`). Il renvoie une erreur au lieu d'appeler `t.Fatal`, et `startHeadlessChrome` garde sa signature (15 appelants).
+  - La sortie standard et la sortie d'erreur de Chrome passent par un tube que le test lit lui-même. Il en garde les 16 derniers Kio.
+  - Un tube et non un `io.Writer` : avec un `Writer`, `cmd.Wait` attendrait aussi chaque enfant qui a hérité du tube, et la mort de Chrome ne se verrait pas.
+  - Un Chrome mort avant d'écrire son port est signalé aussitôt, avec son statut de sortie et ce qu'il a écrit.
+  - Un Chrome encore en vie après 30 s est signalé comme tel, avec son pid et ce qu'il a écrit.
+  - Un test qui échoue après le démarrage de Chrome journalise aussi ce que Chrome a écrit.
+  - Le délai de 30 s n'a pas changé, faute de cause établie.
+- **Vérifié** :
+  - Quatre tests hermétiques, avec un faux Chrome écrit en shell (`cdp_launch_test.go`) : un Chrome mort (statut 3, un enfant qui garde le tube ouvert) est vu en 2 s au lieu de 20 s ; un Chrome sans port reste en vie et ce qu'il a écrit apparaît ; un vrai port est lu ; la sortie garde bien sa fin.
+  - Contre-épreuves, quatre mutations toutes tuées : sans le cas de la sortie (20 s), un `io.Writer` à la place du tube (20 s), le message sans la sortie, la sortie qui garde son début.
+  - En réel, avec le Chromium de la machine : il démarre et répond en 0,9 s. Un Chromium dont le profil n'est pas inscriptible (`/proc`) reste en vie sans port : l'échec le dit après 30 s, avec ses lignes.
+- **Suite** : lire ce que Chrome écrit au prochain échec sur le runner Windows.
