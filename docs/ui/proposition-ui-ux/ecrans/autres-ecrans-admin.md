@@ -1,0 +1,50 @@
+# Admin UI : autres écrans
+
+**Statut** [Livré] sauf mention. Les routes ne changent pas.
+
+## Coque
+
+- Navigation, favoris de destinations, thème, densité, onglet par défaut, `Alt+Maj+1` à `6`, palette `Ctrl/Cmd+K`.
+- Défaut à corriger : ces raccourcis s'exécutent aussi quand l'écran distant a le focus ([ADR-0197](../../../adr/0197-l-ecran-distant-a-un-hud-et-jusqu-a-quatre-sessions-ouvertes.md)).
+
+## `/overview` — Vue d'ensemble
+
+- Indicateurs et table issus de l'API publique ; chaque carte a ses propres états.
+- Une carte sans source dit ce qui manque et n'affiche jamais zéro à la place d'une donnée absente.
+- Carte des alertes de session pour qui peut les lire [Interface].
+- Compteur temps réel du parc, latence, débit, santé des passerelles, courbes [Cible].
+
+## `/sessions/:view` — autres vues
+
+| Vue | Comportement | Droit |
+| --- | --- | --- |
+| `mine` | Ses sessions ; en ouvrir une renvoie vers `live` | Les siennes |
+| `history` | Recherche filtrée et paginée | Sessions lisibles, lectures par politique auditées |
+| `recordings` | Rejeu des commandes et de la vidéo | `recordings.read`, sinon vue absente |
+| `alerts` | Alertes et acquittement | Contrôlé par le serveur |
+| `reviews` | Revue des Break-Glass | `sessions.reviewBreakGlass`, sinon vue absente |
+
+## `/access/:view` et `/infrastructure`
+
+- Ressources et comptes : adresse, protocole, approbation, état du compte.
+- Droits par vue : `resources` et `accounts` (`accounts.list`), `policies` (`policies.create`), `requests` (`sessions.approve`), `hierarchy` (`approvalHierarchy.*`). Une vue sans droit est absente.
+- Politiques : lister et créer. La modification et la suppression ne sont pas au contrat.
+- Santé, charge, passerelles, maintenance, bases de données, Kubernetes, utilisateurs et groupes, matrice à priorités, simulateur de politique [Cible].
+
+## `/audit/:view`
+
+- Rapport d'activité privilégiée ; l'onglet Preuves renvoie aux enregistrements ; l'onglet Rétention dit que la durée n'est pas exposée.
+- Le journal affiche « indisponible » : la route n'est pas servie ([ADR-0212](../../../adr/0212-le-journal-d-audit-se-lit-par-la-gateway.md)).
+
+## `/security` et `/settings/:view`
+
+- Posture des comptes, paramètres, thème, densité, langue.
+- Statut de disponibilité, IP source, changement de tenant, renouvellement de certificat, préférences RDP globales [Cible]. Le réglage d'écran RDP reste **par compte** (ADR-0132).
+
+## Écrans simulés existants
+
+Les écrans de `pages/mockup/` sortent de la version de production : [ADR-0195](../../../adr/0195-la-construction-de-production-ne-contient-aucun-ecran-simule.md).
+
+## États et erreurs
+
+[Table commune](10-etats-et-erreurs.md).

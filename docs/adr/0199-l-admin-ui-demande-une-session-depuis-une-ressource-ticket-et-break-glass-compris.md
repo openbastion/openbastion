@@ -1,0 +1,23 @@
+# ADR-0199 — L'Admin UI demande une session depuis une ressource, ticket SSH et Break-Glass compris
+
+**Statut** `Proposé` · 11 décembre 2026 · en attente du go du propriétaire. La conception a été validée sur maquettes le 11 décembre 2026 ([proposition](../ui/proposition-ui-ux/README.md)) ; cet ADR n'autorise pas à lui seul la mise en œuvre.
+
+**Contexte** — Le formulaire de demande de l'Admin UI envoie compte, protocole, justification, durée et référence, mais pas `breakGlass`, alors que le contrat `POST /sessions` le prévoit et que le guide utilisateur le dit disponible. Ce formulaire s'ouvre par « Nouvelle demande » dans les sessions, pas depuis la liste des ressources. Le ticket SSH et ses commandes ne sont présentés que dans le portail. Touche ADR-0009, 0011, 0191, 0193 (break-glass), ADR-0067, ADR-0134. Écran [07](../ui/proposition-ui-ux/ecrans/07-admin-demande-de-session.md).
+
+**Décision**
+
+1. « Demander une session » depuis une ressource ou un compte ouvre le formulaire, compte et protocole verrouillés. La durée est bornée côté navigateur à 480 minutes.
+2. Après accord, l'administrateur, qui est le **demandeur**, ouvre son écran ou obtient un ticket. Le panneau de ticket du portail passe dans un paquet partagé.
+3. Le champ Break-Glass est proposé avec `sessions.breakglass`, jamais pour RDP ni VNC ; justification de 10 caractères au moins ; la durée suit `BREAKGLASS_MAX_MINUTES` et l'approbation `BREAKGLASS_APPROVAL`, tous deux appliqués par le serveur.
+4. Aucun contrat serveur nouveau.
+5. Refusé : session au nom d'un tiers (ADR-0207), connexion directe, test de connectivité depuis le navigateur.
+
+**Conséquences**
+
+- (+) Rien n'est mesuré : non mis en œuvre.
+- (−) Le formulaire ne connaît pas `BREAKGLASS_MAX_MINUTES` : un dépassement ne se découvre qu'à la réponse. La capacité globale ne dit pas pour quels comptes la dérogation sera permise ; le serveur peut refuser après saisie.
+
+**Alternatives envisagées**
+
+- **Retirer la mention du guide utilisateur** au lieu d'ajouter le champ : écartée par la validation, qui retient la correction.
+- **Connexion immédiate depuis la ressource** : contournerait justification et approbation.
