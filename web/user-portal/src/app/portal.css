@@ -1,6 +1,4 @@
 /* The portal's own layout (ADR-0075 § 3.1): semantic tokens only, from @openbastion/design-tokens. */
-.skip-link { position: absolute; left: -9999px; }
-.skip-link:focus { left: var(--ob-space-4, 1rem); top: var(--ob-space-4, 1rem); z-index: 10; }
 .portal-home { display: grid; gap: var(--ob-space-4, 1rem); max-width: 48rem; }
 .portal-identity { display: grid; grid-template-columns: max-content 1fr; gap: var(--ob-space-2, 0.5rem) var(--ob-space-4, 1rem); margin: 0; }
 .portal-identity dt { font-weight: 600; }

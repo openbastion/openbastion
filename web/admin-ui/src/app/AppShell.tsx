@@ -14,6 +14,7 @@ import {
   useAppTheme,
   type AppNavigationItemDescriptor,
   type AppNavigationSection,
+  skipLinkClass,
 } from "@openbastion/ui";
 import {
   ApiDocumentation,
@@ -238,7 +239,7 @@ export function AppShell({
         collapsed={collapsed}
         mobileOpen={mobileOpen}
         mainRef={mainRef}
-        skipLink={<a className="skip-link" href="#main-content" inert={mobileOpen}>{t("shell.skipToContent")}</a>}
+        skipLink={<a data-slot="skip-link" className={skipLinkClass} href="#main-content" inert={mobileOpen}>{t("shell.skipToContent")}</a>}
         mobileBehavior={(
           <AppMobileNavigation
             open={mobileOpen}

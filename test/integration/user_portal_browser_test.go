@@ -171,9 +171,9 @@ func TestUserPortal_BilingualAndAddressableRoutesInARealBrowser(t *testing.T) {
 	page.eval(`document.activeElement && document.activeElement.blur(); true`)
 	page.press(cdpKey{"Tab", "Tab", 9})
 	page.waitTrue("the skip link receives keyboard focus",
-		`document.activeElement.matches("a.skip-link") && document.activeElement.getAttribute("href") === "#main-content"`, 5*time.Second)
+		`document.activeElement.matches("a[data-slot='skip-link']") && document.activeElement.getAttribute("href") === "#main-content"`, 5*time.Second)
 	page.waitTrue("forced-colors keeps the keyboard focus indicator visible",
-		`document.activeElement.matches("a.skip-link") && getComputedStyle(document.activeElement).outlineStyle !== "none" && parseFloat(getComputedStyle(document.activeElement).outlineWidth) >= 2`, 5*time.Second)
+		`document.activeElement.matches("a[data-slot='skip-link']") && getComputedStyle(document.activeElement).outlineStyle !== "none" && parseFloat(getComputedStyle(document.activeElement).outlineWidth) >= 2`, 5*time.Second)
 	page.press(cdpKey{"Enter", "Enter", 13})
 	page.waitTrue("the skip link moves focus to the main landmark",
 		`location.hash === "#main-content" && document.activeElement.id === "main-content"`, 5*time.Second)

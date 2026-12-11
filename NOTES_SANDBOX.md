@@ -6999,6 +6999,22 @@ Validation de l'incrément 65 :
   - `make ui-test ui-build` vert (476, 264).
 - **Suite** : le shell n'a plus de règle de mise en page dans `styles.css` ; restent le voile mobile, le lien d'évitement et le pied légal (partagé avec la connexion), puis les autres classes applicatives.
 
+## 11 décembre 2026 — ADR-0167, famille 19 : restes du shell
+
+- **Fait** : le lien d'évitement et le voile de la navigation mobile sont des classes de `@openbastion/ui` (`skipLinkClass`, `navigationBackdropClass`), avec des `data-slot`. Le portail compose son propre placement du lien, autrefois dans `portal.css`. Le pied légal et le sélecteur de langue sont en utilitaires dans l'Admin UI ; le menu de l'opérateur et la page de connexion atteignent le sélecteur par attribut. 23 règles retirées de `styles.css`, plus trois blocs `@media` et les deux règles `.skip-link` de `portal.css` : `styles.css` n'a plus de règle du shell.
+- **Constaté** :
+  - `.who` était mort : la garde des règles mortes l'ignorait, car le mot « who » apparaît dans le code ;
+  - `.skip-link:focus-visible` dans la liste des couleurs forcées était sans effet : le navigateur impose la couleur du contour (contour mesuré identique avec et sans, 0 écart) ;
+  - le sélecteur de langue venait après `select:focus` à poids égal et gardait sa bordure neutre au focus : une variante `[&_select:focus:not(:hover)]:` le redit (le premier passage montrait la bordure d'accent) ; son `font: inherit` était redondant avec la primitive `Select` et la règle des contrôles, et Tailwind le rangeait après la taille, qu'il écrasait : retiré ;
+  - le libellé masqué du sélecteur reprend `visuallyHiddenClass` (valeurs identiques).
+- **Vérifié** :
+  - Planches (Admin UI : six cas ; portail : deux cas ; six modes) : 109 794 relevés (Admin UI 91 050, portail 18 744), 0 écart.
+  - Routes : 0 écart sur 94 287 relevés ; 0 sur 6 825 à 400 px.
+  - Contre-épreuves : ancien balisage, 1 525 écarts (Admin UI) et 72 (portail) ; pied sombre sans sa couleur de lien, 576 ; sélecteur sans sa bordure de focus, 8 ; la garde échoue quand `legal-notice` revient.
+  - Moitié statique : Admin UI 1 693 → 1 723 règles, portail 1 489 → 1 483, ordre identique. CSS : Admin UI 148,93 → 151,13 ko, portail 135,76 → 134,45 ko.
+  - `make ui-test ui-build` vert (476, 264).
+- **Suite** : les classes applicatives des écrans (sections 03, 08, 10, 11, 13 à 19 de `styles.css`).
+
 ## 11 décembre 2026 — Chrome qui n'ouvre pas son port DevTools : l'échec dit pourquoi
 
 - **Constaté** : `TestScreenFlow_RDPResizeInAHeadlessBrowser` a échoué deux fois sur « Chrome did not open its DevTools port » : le 20 novembre (job 2022 32 bpp de `feat/kerberos-credssp-2`) et le 11 décembre (job fr-FR de #471, ancienne tête). C'est le seul cas de ce genre parmi les 40 derniers runs Windows en échec. La cause est inconnue : `startHeadlessChrome` jetait la sortie de Chrome et ne regardait pas s'il était mort. Elle attendait donc les 30 s dans les deux cas.

@@ -1,9 +1,13 @@
 import { ReactNode, useState } from "react";
-import { AppNavigation, AppShell, AppSidebar, AppSidebarBrand, Button, Select, type AppNavigationSection, type AppThemePreference } from "@openbastion/ui";
+import { AppNavigation, AppShell, AppSidebar, AppSidebarBrand, Button, Select, cn, skipLinkClass, type AppNavigationSection, type AppThemePreference } from "@openbastion/ui";
 import { Approval, AuditTrail, ChevronLeft, SessionApproval as Decide, ChevronRight, Dashboard, PrivilegedAccess, Session, Shield, User } from "@openbastion/icons";
 import { Who } from "../shared/api";
 import { text } from "../shared/text";
 import { LanguageSwitcher } from "../shared/i18n/LanguageSwitcher";
+
+// The portal places its skip link out of the viewport to the left, and brings it in on focus, under the
+// shared link's colours (ADR-0167, family 19; these were the portal's own .skip-link rules).
+const portalSkipLinkClass = cn(skipLinkClass, "absolute left-[-9999px] [&:focus]:left-[var(--ob-space-4,1rem)] [&:focus]:top-[var(--ob-space-4,1rem)] [&:focus]:z-[10]");
 
 export type Destination = "home" | "resources" | "requests" | "sessions" | "approvals" | "activity" | "profile";
 
@@ -36,7 +40,7 @@ export function PortalShell({ who, destination, onNavigate, theme, onTheme, onSi
   return (
     <AppShell
       collapsed={collapsed}
-      skipLink={<a className="skip-link" href="#main-content">{text.skip}</a>}
+      skipLink={<a data-slot="skip-link" className={portalSkipLinkClass} href="#main-content">{text.skip}</a>}
       sidebar={(
         <AppSidebar
           id="portal-navigation"

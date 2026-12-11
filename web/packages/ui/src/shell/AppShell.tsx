@@ -1,6 +1,7 @@
 import { type ReactNode, type Ref } from "react";
 import { cn } from "../lib/cn";
 import { AppContent } from "./AppContent";
+import { navigationBackdropClass } from "./AppMobileNavigation";
 
 export type AppShellProps = {
   sidebar: ReactNode;
@@ -31,6 +32,14 @@ export type AppShellProps = {
 export const workspaceClass =
   "grid grid-cols-[14.5rem_minmax(0,1fr)] grid-rows-[auto_auto] min-h-[100vh] [transition:grid-template-columns_180ms_var(--ease)] motion-reduce:[transition:none] [@media(max-width:760px)]:block";
 export const workspaceCollapsedClass = "grid-cols-[4.5rem_minmax(0,1fr)]";
+
+// The "skip to content" link (ADR-0167, family 19), which the application renders (skipLink): above the
+// viewport until it takes the focus. Under forced colours the browser forces the outline's colour, so the
+// accent needs no forced-colours counterpart.
+export const skipLinkClass = [
+  "fixed z-[100] top-[0.5rem] left-[0.5rem] py-[0.65rem] px-[0.9rem] text-chrome-fg bg-chrome rounded-sm [transform:translateY(-160%)]",
+  "[&:focus]:[transform:translateY(0)] [&:focus-visible]:outline-chrome-accent",
+].join(" ");
 
 // The workspace grid: the sidebar landmark, the scrolling content column and the footer. It
 // renders structure only — no router, no translation, no application state (ADR-0137 §8). The
@@ -66,7 +75,8 @@ export function AppShell({
         {mobileBehavior ?? (mobileOpen ? (
           <button
             type="button"
-            className="navigation-backdrop"
+            data-slot="navigation-backdrop"
+            className={navigationBackdropClass}
             aria-hidden="true"
             tabIndex={-1}
             onClick={onMobileClose}

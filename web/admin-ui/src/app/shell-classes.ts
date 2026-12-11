@@ -104,12 +104,12 @@ export const userMenuSummaryClass = [
   "grid gap-[0.2rem] pt-[0.55rem] px-[0.65rem] pb-[0.7rem] [border-bottom:1px_solid_var(--ob-color-border-subtle)]",
   "[&_strong]:text-fg [&_strong]:text-[0.85rem] [&_span]:text-fg-tertiary [&_span]:text-[0.72rem] [&_span]:[overflow-wrap:anywhere]",
 ].join(" ");
-// The language switcher keeps its own classes (it is also on the sign-in page): the section only
-// widens it, at the weight of the rules it replaces (0,2,0 and 0,2,1).
+// The section widens the language switcher, by its attribute, at the weight of the rules it replaces
+// (0,2,0 and 0,2,1).
 export const userMenuSectionClass = [
   "grid gap-[0.45rem] py-[0.5rem] px-[0.65rem]",
   "[&>span]:text-fg-tertiary [&>span]:text-[0.7rem] [&>span]:font-[700] [&>span]:tracking-[0.06em] [&>span]:uppercase",
-  "[&_.language-switcher]:w-full [&_.language-switcher_select]:w-full",
+  "[&_[data-language-switcher]]:w-full [&_[data-language-switcher]_select]:w-full",
 ].join(" ");
 // Items: `border: 0` is written as such (Tailwind's `border-0` would set a solid style). The
 // sign-out item draws a top border instead and drops the corners; its border is written side by

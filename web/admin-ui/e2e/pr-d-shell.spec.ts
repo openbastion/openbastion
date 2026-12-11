@@ -17,7 +17,7 @@ test.beforeEach(async () => {
 });
 
 test("one skip link, one navigation, one main landmark, one legal footer", async () => {
-  await expect(page.locator("a.skip-link")).toHaveCount(1);
+  await expect(page.locator('a[data-slot="skip-link"]')).toHaveCount(1);
   await expect(page.getByRole("navigation", { name: "Sections" })).toHaveCount(1);
   await expect(page.locator("main#main-content")).toHaveCount(1);
   await expect(page.getByRole("contentinfo")).toHaveCount(1);
@@ -56,10 +56,10 @@ test("mobile navigation: one backdrop, modal dialog, Escape closes and returns t
   const opener = page.getByRole("banner").getByRole("button", { name: "Ouvrir la navigation" });
   await opener.click();
   await expect(page.locator("aside#admin-navigation")).toHaveAttribute("role", "dialog");
-  await expect(page.locator(".navigation-backdrop")).toHaveCount(1);
+  await expect(page.locator('[data-slot="navigation-backdrop"]')).toHaveCount(1);
   await expect(page.locator("main#main-content")).toHaveAttribute("inert", "");
   await page.keyboard.press("Escape");
-  await expect(page.locator(".navigation-backdrop")).toHaveCount(0);
+  await expect(page.locator('[data-slot="navigation-backdrop"]')).toHaveCount(0);
   await expect(opener).toBeFocused();
 });
 
@@ -68,7 +68,7 @@ test("mobile navigation: choosing a destination navigates and closes", async () 
   await page.getByRole("banner").getByRole("button", { name: "Ouvrir la navigation" }).click();
   await page.getByRole("navigation", { name: "Sections" }).getByRole("button", { name: "Sessions", exact: true }).click();
   await expect.poll(() => pathnameOf(page, basePath)).toBe("/sessions/live");
-  await expect(page.locator(".navigation-backdrop")).toHaveCount(0);
+  await expect(page.locator('[data-slot="navigation-backdrop"]')).toHaveCount(0);
 });
 
 test("the user menu is a slot of the sidebar and signs out last", async () => {

@@ -33,7 +33,7 @@ describe("AppMobileNavigation", () => {
     fireEvent.keyDown(document, { key: "Tab", shiftKey: true });
     expect(document.activeElement).toBe(screen.getByText("Dernier"));
     fireEvent.keyDown(document, { key: "Escape" });
-    expect(document.querySelector(".navigation-backdrop")).toBeNull();
+    expect(document.querySelector('[data-slot="navigation-backdrop"]')).toBeNull();
     expect(document.activeElement).toBe(opener);
   });
 
@@ -43,8 +43,8 @@ describe("AppMobileNavigation", () => {
     screen.getByText("Dernier").focus();
     fireEvent.keyDown(document, { key: "Tab" });
     expect(document.activeElement).not.toBe(screen.getByText("Réduire"));
-    fireEvent.click(document.querySelector(".navigation-backdrop")!);
-    expect(document.querySelector(".navigation-backdrop")).toBeNull();
+    fireEvent.click(document.querySelector('[data-slot="navigation-backdrop"]')!);
+    expect(document.querySelector('[data-slot="navigation-backdrop"]')).toBeNull();
   });
 });
 
