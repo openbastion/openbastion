@@ -313,7 +313,12 @@ func recordAndReplay(t *testing.T, partial bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	grpcConn, err := grpc.NewClient("127.0.0.1:"+grpcPort, grpc.WithTransportCredentials(credentials.NewTLS(gatewayTLS)))
+	// The Gateway's receive limit (api-gateway, video_recorder_grpc.go): a read carries up to 4 MiB
+	// of frame data (MaxReadBytes) plus its protobuf framing, more than gRPC's default 4 MiB. With
+	// the default, a read that fills its bound is refused (ResourceExhausted) and the recording
+	// looks unsealed: 168 frames of 4 MiB in all make a 4 198 883-byte message.
+	grpcConn, err := grpc.NewClient("127.0.0.1:"+grpcPort, grpc.WithTransportCredentials(credentials.NewTLS(gatewayTLS)),
+		grpc.WithDefaultCallOptions(grpc.MaxCallRecvMsgSize(5<<20)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -322,6 +327,13 @@ func recordAndReplay(t *testing.T, partial bool) {
 	replayed := map[uint64]*recordingv1.VideoFrameData{}
 	var complete bool
 	reads := 0 // the reads a replay of the whole session takes (ADR-0093)
+	// What the last attempt saw, said if the wait fails: a refused read is not an unsealed recording.
+	lastRead := "no read"
+	t.Cleanup(func() {
+		if t.Failed() {
+			t.Logf("the last read of the recording: %s", lastRead)
+		}
+	})
 	waitFor(t, 30*time.Second, "the sealed recording", video, func() bool {
 		replayed, complete, reads = map[uint64]*recordingv1.VideoFrameData{}, false, 0
 		// Segment after segment, until there is none: the last one says whether it is sealed.
@@ -329,9 +341,11 @@ func recordAndReplay(t *testing.T, partial bool) {
 			segment, err := reader.GetVideoSegment(ctx, &recordingv1.GetVideoSegmentRequest{
 				SessionId: sessionID, FirstSequence: first, ActorUserId: "auditor-1", ActorRoles: []string{"session-auditor"}})
 			if status.Code(err) == codes.NotFound && first > 1 {
+				lastRead = fmt.Sprintf("%d frame(s) in %d read(s), sealed: %v", len(replayed), reads, complete)
 				return complete
 			}
 			if err != nil {
+				lastRead = fmt.Sprintf("read %d, from sequence %d: %v", reads+1, first, err)
 				return false
 			}
 			reads++

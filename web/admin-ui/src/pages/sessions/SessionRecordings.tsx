@@ -3,7 +3,11 @@ import { RecordingSearchResult } from "../../shared/api";
 import { useSignedIn } from "../../shared/session";
 import { useAppTranslation } from "../../shared/i18n";
 import { Notice } from "../../shared/Notice";
-import { Badge, Button, Form, Input, Label, emptyStateClass, hintClass, surfaceClass } from "@openbastion/ui";
+import { Badge, Button, Form, Input, Label, cn, emptyStateClass, hintClass, surfaceClass } from "@openbastion/ui";
+import {
+  recordingFooterClass, recordingPreviewClass, recordingPreviewFooterClass, recordingPreviewHeadingClass, recordingRowClass, recordingRowIdClass,
+  recordingRowMetaClass, recordingTruncatedClass, recordingsLayoutClass, recordingsListClass, recordingsRowsClass, toolbarDateClass,
+} from "./sessions-classes";
 import { Search } from "@openbastion/icons";
 
 function datePart(date: Date): string {
@@ -79,14 +83,14 @@ export function SessionRecordings({ onOpenRecording }: { onOpenRecording: (sessi
   const current = result?.sessions.find((session) => session.sessionId === selected);
 
   return (
-    <section className={`${surfaceClass} reference-panel session-recordings`} aria-labelledby="session-recordings-title">
+    <section className={`${surfaceClass} reference-panel`} aria-labelledby="session-recordings-title">
       <div className="reference-panel-heading">
         <div>
           <h3 id="session-recordings-title">{t("sessions.recordings.libraryTitle")}</h3>
           <p>{t("sessions.recordings.libraryDescription")}</p>
         </div>
       </div>
-      <Form className="reference-table-toolbar session-recording-search" onSubmit={search} aria-label={t("sessions.recordings.formAria")}>
+      <Form className="reference-table-toolbar" onSubmit={search} aria-label={t("sessions.recordings.formAria")}>
         <Label className="reference-search">
           <Search size={15} aria-hidden="true" />
           <Input
@@ -100,38 +104,38 @@ export function SessionRecordings({ onOpenRecording }: { onOpenRecording: (sessi
             required
           />
         </Label>
-        <Label className="session-toolbar-date">
+        <Label className={toolbarDateClass}>
           <span>{t("sessions.history.from")}</span>
           <Input type="date" value={from} onChange={(event) => setFrom(event.target.value)} required />
         </Label>
-        <Label className="session-toolbar-date">
+        <Label className={toolbarDateClass}>
           <span>{t("sessions.history.to")}</span>
           <Input type="date" value={to} onChange={(event) => setTo(event.target.value)} required />
         </Label>
         <Button type="submit" variant="primary" disabled={loading}>{t("sessions.recordings.search")}</Button>
       </Form>
       <Notice error={error} />
-      <div className="session-recordings-layout">
-        <div className="session-recordings-list" aria-label={t("sessions.recordings.libraryTitle")}>
+      <div className={recordingsLayoutClass}>
+        <div className={recordingsListClass} aria-label={t("sessions.recordings.libraryTitle")}>
           {loading ? <p data-slot="empty-state" className={emptyStateClass} role="status">{t("sessions.recordings.loading")}</p> : null}
           {!loading && !searched ? <p data-slot="empty-state" className={emptyStateClass}>{t("sessions.recordings.scope")}</p> : null}
           {!loading && searched && result && result.sessions.length === 0 ? <p data-slot="empty-state" className={emptyStateClass}>{t("sessions.recordings.empty")}</p> : null}
           {!loading && result && result.sessions.length > 0 ? (
-            <ul className="session-recordings-rows">
+            <ul className={recordingsRowsClass}>
               {result.sessions.map((session) => (
                 <li key={session.sessionId}>
                   <Button
                     variant="ghost"
-                    className="session-recording-row"
+                    className={recordingRowClass}
                     aria-current={selected === session.sessionId ? "true" : undefined}
                     aria-label={t("sessions.recordings.selectAria", { id: session.sessionId })}
                     onClick={() => setSelected(session.sessionId)}
                   >
-                    <span className="session-recording-row-id">
+                    <span className={recordingRowIdClass}>
                       <span className="reference-identifier"><code>{session.sessionId}</code></span>
                       <span className="reference-cell-note">{t("sessions.recordings.hitsCount", { count: session.hits.length })}</span>
                     </span>
-                    <span className="session-recording-row-meta">
+                    <span className={recordingRowMetaClass}>
                       <Badge className="reference-pill">{t("sessions.recordings.terminal")}</Badge>
                       <span className="reference-cell-muted" title={t("sessions.recordings.storageUnavailable")}>{t("sessions.recordings.storageUnavailable")}</span>
                     </span>
@@ -142,14 +146,14 @@ export function SessionRecordings({ onOpenRecording }: { onOpenRecording: (sessi
           ) : null}
         </div>
 
-        <aside className="session-recording-preview" aria-label={t("sessions.recordings.previewTitle")}>
-          <header className="session-recording-preview-heading">
+        <aside className={recordingPreviewClass} aria-label={t("sessions.recordings.previewTitle")}>
+          <header className={recordingPreviewHeadingClass}>
             <h4>{t("sessions.recordings.previewTitle")}</h4>
             <p>{t("sessions.recordings.previewKind")}</p>
           </header>
           {current ? (
             <>
-              <ol className="commands session-recording-preview-commands">
+              <ol className="commands">
                 {current.hits.map((hit, index) => (
                   <li key={`${hit.timestamp ?? ""}-${index}`}>
                     {hit.timestamp ? <time dateTime={hit.timestamp}>{new Date(hit.timestamp).toLocaleString(i18n.language)}</time> : null}
@@ -157,7 +161,7 @@ export function SessionRecordings({ onOpenRecording }: { onOpenRecording: (sessi
                   </li>
                 ))}
               </ol>
-              <footer className="session-recording-preview-footer">
+              <footer className={recordingPreviewFooterClass}>
                 <span className="reference-cell-note"><code>{current.sessionId}</code></span>
                 <Button variant="primary" onClick={() => onOpenRecording(current.sessionId)}>{t("sessions.recordings.play")}</Button>
               </footer>
@@ -168,12 +172,12 @@ export function SessionRecordings({ onOpenRecording }: { onOpenRecording: (sessi
         </aside>
       </div>
       {result ? (
-        <p className="session-recording-footer">
+        <p className={recordingFooterClass}>
           {t("sessions.recordings.shown", { count: result.sessions.length })}
           {" · "}{t("sessions.recordings.hitCount", { count: hitCount })}
         </p>
       ) : null}
-      {!loading && result?.truncated ? <p data-slot="hint" className={`${hintClass} session-recording-truncated`} role="status">{t("sessions.recordings.truncated")}</p> : null}
+      {!loading && result?.truncated ? <p data-slot="hint" className={cn(hintClass, recordingTruncatedClass)} role="status">{t("sessions.recordings.truncated")}</p> : null}
     </section>
   );
 }
