@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
-import { Alert, Badge, Button, Input, Select, Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@openbastion/ui";
+import { Alert, Badge, Button, surfaceClass, Input, Select, Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@openbastion/ui";
 import { text } from "../../shared/text";
 import { matches, type Catalogue } from "./catalogue";
 import { CatalogueProblem } from "./CatalogueProblem";
@@ -85,7 +85,7 @@ export function Resources({ api, requester, catalogue, onReload, onSignOut }: { 
   };
 
   return (
-    <section className="ob-surface portal-resources" aria-labelledby="portal-resources-title" aria-busy={loading}>
+    <section className={`${surfaceClass} portal-resources`} aria-labelledby="portal-resources-title" aria-busy={loading}>
       <div className="portal-section-head">
         <h1 id="portal-resources-title">{text.resources.title}</h1>
         <Button type="button" variant="secondary" onClick={onReload} disabled={loading}>{text.resources.reload}</Button>

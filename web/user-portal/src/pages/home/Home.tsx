@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ScreenView } from "@openbastion/screen";
-import { Alert, Badge, Button } from "@openbastion/ui";
+import { Alert, Badge, Button, surfaceClass } from "@openbastion/ui";
 import { useNavigate } from "react-router";
 import { ApiError, type Api, type Who } from "../../shared/api";
 import { text } from "../../shared/text";
@@ -75,7 +75,7 @@ export function Home({ api, who, catalogue, accountNames, onResources, onSignOut
 
   return (
     <div className="portal-home-layout">
-      <section className="ob-surface portal-home" aria-labelledby="portal-home-title">
+      <section className={`${surfaceClass} portal-home`} aria-labelledby="portal-home-title">
         <h1 id="portal-home-title">{text.home.title}</h1>
         <dl className="portal-identity">
           <dt>{text.home.signedInAs}</dt><dd>{who?.username || "—"}</dd>
@@ -88,7 +88,7 @@ export function Home({ api, who, catalogue, accountNames, onResources, onSignOut
         <p className="ob-muted">{text.home.decides}</p>
       </section>
 
-      <section className="ob-surface portal-resources" aria-labelledby="portal-resume-title" aria-busy={read.status === "loading"}>
+      <section className={`${surfaceClass} portal-resources`} aria-labelledby="portal-resume-title" aria-busy={read.status === "loading"}>
         <div className="portal-section-head"><h2 id="portal-resume-title">{text.home.activeSessions}</h2><Button type="button" variant="secondary" onClick={() => navigate("/sessions")}>{text.home.manageSessions}</Button></div>
         {read.status === "loading" ? <p role="status">{text.sessions.loading}</p> : null}
         {read.status === "expired" ? <Alert tone="warning">{text.catalogue.expired} <Button type="button" variant="ghost" onClick={onSignOut}>{text.catalogue.signInAgain}</Button></Alert> : null}
