@@ -89,57 +89,8 @@ func recordAndReplay(t *testing.T, partial bool) {
 		target = startRecordingRDPTarget(t, root)
 	}
 
-	// The deployment's identities, as make pki makes them.
-	pkiDir := t.TempDir()
-	ca, err := pki.InitDir(pkiDir, recordingTrustDomain, 24*time.Hour)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, service := range []string{mtls.VideoRecorder, mtls.RDPVNCProxy, mtls.APIGateway, mtls.Authorization, mtls.AuditService} {
-		if _, err := pki.IssueToDir(ca, pkiDir, service, pki.IssueOptions{TTL: time.Hour}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	identity := func(service string) *mtls.Runtime {
-		rt, err := mtls.SetupWith(service, mtls.Settings{Mode: mtls.Required, TrustDomain: recordingTrustDomain,
-			CertFile: pki.CertFile(pkiDir, service), KeyFile: pki.KeyFile(pkiDir, service), CAFile: pki.CAFile(pkiDir)})
-		if err != nil {
-			t.Fatal(err)
-		}
-		return rt
-	}
-
-	// What stands around the recorder: an object store, the audit service, the authorization.
-	store := newRecordingObjectStore(t)
-	audit := &recordingAuditSpy{}
-	auditURL := serveAs(t, identity(mtls.AuditService), http.MethodPost, "/audit/v1/emit-event", audit.ServeHTTP)
-	// Only an auditor reads a recording (the policy VNC's flow creates: recording:session:*).
-	authzURL := serveAs(t, identity(mtls.Authorization), http.MethodPost, "/authz/v1/check-access", func(w http.ResponseWriter, r *http.Request) {
-		var req struct {
-			ActorRoles []string `json:"actor_roles"`
-			Resource   string   `json:"resource"`
-			Action     string   `json:"action"`
-		}
-		_ = json.NewDecoder(r.Body).Decode(&req)
-		allowed := strings.HasPrefix(req.Resource, "recording:session:") && req.Action == "recording:session:read" && contains(req.ActorRoles, "session-auditor")
-		_ = json.NewEncoder(w).Encode(map[string]any{"allowed": allowed, "decision_reason": "test policy"})
-	})
-
-	httpPort, grpcPort := freePort(t), freePort(t)
-	recorderURL := "https://127.0.0.1:" + grpcPort
-	video := startVideoRecorder(t, root, pkiDir, httpPort, grpcPort, dsn, store.URL, authzURL, auditURL)
-
-	// The proxy, as cmd/rdp-vnc-proxy builds it.
-	recorder, err := infrastructure.NewVideoRecorderClient(identity(mtls.RDPVNCProxy), recorderURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = recorder.Close() })
-	waitFor(t, 60*time.Second, "the Video Recorder to be ready", video, func() bool {
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		defer cancel()
-		return recorder.Ready(ctx) == nil
-	})
+	stack := startRecordingStack(t, root, dsn)
+	identity, audit, video, recorder, recorderURL, grpcPort := stack.identity, stack.audit, stack.video, stack.recorder, stack.recorderURL, stack.grpcPort
 	vault := recordingVault{fetched: proxycore.Fetched{
 		Type: "password", Material: []byte(target.password), TargetHost: target.address,
 		TargetUser: target.user, TLSCertificateSHA256: target.pin, TargetDomain: target.name,
@@ -309,52 +260,14 @@ func recordAndReplay(t *testing.T, partial bool) {
 	_ = conn.Close(websocket.StatusNormalClosure, "operator left")
 
 	// The auditor, as the Gateway asks for them: the recorder authorizes the actor's roles.
-	gatewayTLS, err := identity(mtls.APIGateway).GRPCClientTLS(mtls.Peer{URL: recorderURL, Service: mtls.VideoRecorder})
-	if err != nil {
-		t.Fatal(err)
-	}
-	// The Gateway's receive limit (api-gateway, video_recorder_grpc.go): a read carries up to 4 MiB
-	// of frame data (MaxReadBytes) plus its protobuf framing, more than gRPC's default 4 MiB. With
-	// the default, a read that fills its bound is refused (ResourceExhausted) and the recording
-	// looks unsealed: 168 frames of 4 MiB in all make a 4 198 883-byte message.
-	grpcConn, err := grpc.NewClient("127.0.0.1:"+grpcPort, grpc.WithTransportCredentials(credentials.NewTLS(gatewayTLS)),
-		grpc.WithDefaultCallOptions(grpc.MaxCallRecvMsgSize(5<<20)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = grpcConn.Close() })
-	reader := recordingv1.NewVideoRecordingClient(grpcConn)
-	replayed := map[uint64]*recordingv1.VideoFrameData{}
+	reader := stack.auditorReader(t)
+	var replayed map[uint64]*recordingv1.VideoFrameData
 	var complete bool
 	reads := 0 // the reads a replay of the whole session takes (ADR-0093)
-	// What the last attempt saw, said if the wait fails: a refused read is not an unsealed recording.
-	lastRead := "no read"
-	t.Cleanup(func() {
-		if t.Failed() {
-			t.Logf("the last read of the recording: %s", lastRead)
-		}
-	})
-	waitFor(t, 30*time.Second, "the sealed recording", video, func() bool {
-		replayed, complete, reads = map[uint64]*recordingv1.VideoFrameData{}, false, 0
-		// Segment after segment, until there is none: the last one says whether it is sealed.
-		for first := int64(1); ; {
-			segment, err := reader.GetVideoSegment(ctx, &recordingv1.GetVideoSegmentRequest{
-				SessionId: sessionID, FirstSequence: first, ActorUserId: "auditor-1", ActorRoles: []string{"session-auditor"}})
-			if status.Code(err) == codes.NotFound && first > 1 {
-				lastRead = fmt.Sprintf("%d frame(s) in %d read(s), sealed: %v", len(replayed), reads, complete)
-				return complete
-			}
-			if err != nil {
-				lastRead = fmt.Sprintf("read %d, from sequence %d: %v", reads+1, first, err)
-				return false
-			}
-			reads++
-			for i, frame := range segment.GetFrames() {
-				replayed[uint64(segment.GetFirstSequence())+uint64(i)] = frame
-			}
-			complete = segment.GetComplete()
-			first = segment.GetLastSequence() + 1
-		}
+	waitForState(t, 30*time.Second, "the sealed recording", video, func() (bool, string) {
+		got := readRecording(ctx, reader, sessionID)
+		replayed, complete, reads = got.frames, got.complete, got.reads
+		return got.done, got.state
 	})
 	if !complete {
 		t.Fatal("the recording of an ended session is not sealed")
@@ -453,6 +366,137 @@ func recordAndReplay(t *testing.T, partial bool) {
 		SessionId: sessionID, FirstSequence: 1, ActorUserId: "auditor-1", ActorRoles: []string{"session-auditor"}})
 	if status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("the proxy read a recording: %v", err)
+	}
+}
+
+// -- the stack around the Video Recorder, and its reader ------------------------------------------
+
+// recordingStack is what the recording tests share: the deployment's identities, what stands
+// around the recorder (object store, audit, authorization), the real Video Recorder as its own
+// process, and the proxy's client of it, ready.
+type recordingStack struct {
+	identity    func(service string) *mtls.Runtime
+	audit       *recordingAuditSpy
+	video       *recorderProcess
+	recorder    *infrastructure.VideoRecorderClient
+	recorderURL string
+	grpcPort    string
+}
+
+func startRecordingStack(t *testing.T, root, dsn string) recordingStack {
+	t.Helper()
+	// The deployment's identities, as make pki makes them.
+	pkiDir := t.TempDir()
+	ca, err := pki.InitDir(pkiDir, recordingTrustDomain, 24*time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, service := range []string{mtls.VideoRecorder, mtls.RDPVNCProxy, mtls.APIGateway, mtls.Authorization, mtls.AuditService} {
+		if _, err := pki.IssueToDir(ca, pkiDir, service, pki.IssueOptions{TTL: time.Hour}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	identity := func(service string) *mtls.Runtime {
+		rt, err := mtls.SetupWith(service, mtls.Settings{Mode: mtls.Required, TrustDomain: recordingTrustDomain,
+			CertFile: pki.CertFile(pkiDir, service), KeyFile: pki.KeyFile(pkiDir, service), CAFile: pki.CAFile(pkiDir)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rt
+	}
+
+	// What stands around the recorder: an object store, the audit service, the authorization.
+	store := newRecordingObjectStore(t)
+	audit := &recordingAuditSpy{}
+	auditURL := serveAs(t, identity(mtls.AuditService), http.MethodPost, "/audit/v1/emit-event", audit.ServeHTTP)
+	// Only an auditor reads a recording (the policy VNC's flow creates: recording:session:*).
+	authzURL := serveAs(t, identity(mtls.Authorization), http.MethodPost, "/authz/v1/check-access", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			ActorRoles []string `json:"actor_roles"`
+			Resource   string   `json:"resource"`
+			Action     string   `json:"action"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		allowed := strings.HasPrefix(req.Resource, "recording:session:") && req.Action == "recording:session:read" && contains(req.ActorRoles, "session-auditor")
+		_ = json.NewEncoder(w).Encode(map[string]any{"allowed": allowed, "decision_reason": "test policy"})
+	})
+
+	httpPort, grpcPort := freePort(t), freePort(t)
+	recorderURL := "https://127.0.0.1:" + grpcPort
+	video := startVideoRecorder(t, root, pkiDir, httpPort, grpcPort, dsn, store.URL, authzURL, auditURL)
+
+	// The proxy's client, as cmd/rdp-vnc-proxy builds it.
+	recorder, err := infrastructure.NewVideoRecorderClient(identity(mtls.RDPVNCProxy), recorderURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = recorder.Close() })
+	waitFor(t, 60*time.Second, "the Video Recorder to be ready", video, func() bool {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		return recorder.Ready(ctx) == nil
+	})
+	return recordingStack{identity: identity, audit: audit, video: video, recorder: recorder, recorderURL: recorderURL, grpcPort: grpcPort}
+}
+
+// gatewayRecorderReceiveBytes is what the Gateway's client of the Video Recorder receives at most
+// (services/access/api-gateway/internal/infrastructure/video_recorder_grpc.go): 4 MiB of frame data
+// a read may serve (ADR-0093), and the envelope around them. gRPC's default, 4 MiB, is not enough.
+const gatewayRecorderReceiveBytes = 5 << 20
+
+// auditorReader reads the recorder as the Gateway does: its identity, and its client.
+func (s recordingStack) auditorReader(t *testing.T) recordingv1.VideoRecordingClient {
+	t.Helper()
+	gatewayTLS, err := s.identity(mtls.APIGateway).GRPCClientTLS(mtls.Peer{URL: s.recorderURL, Service: mtls.VideoRecorder})
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, err := grpc.NewClient("127.0.0.1:"+s.grpcPort, grpc.WithTransportCredentials(credentials.NewTLS(gatewayTLS)),
+		grpc.WithDefaultCallOptions(grpc.MaxCallRecvMsgSize(gatewayRecorderReceiveBytes)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	return recordingv1.NewVideoRecordingClient(conn)
+}
+
+// recordingRead is one replay of a whole recording, and what it last saw: a wait that gives up
+// says whether nothing was written, frames were written and not sealed, or a read was refused.
+type recordingRead struct {
+	frames   map[uint64]*recordingv1.VideoFrameData
+	complete bool
+	reads    int
+	done     bool   // the replay reached the end of the recording, sealed
+	state    string // what the replay last saw, for a wait that gives up
+}
+
+// readRecording replays the recording, segment after segment, until there is none: the last one
+// says whether it is sealed.
+func readRecording(ctx context.Context, reader recordingv1.VideoRecordingClient, sessionID string) recordingRead {
+	got := recordingRead{frames: map[uint64]*recordingv1.VideoFrameData{}}
+	for first := int64(1); ; {
+		segment, err := reader.GetVideoSegment(ctx, &recordingv1.GetVideoSegmentRequest{
+			SessionId: sessionID, FirstSequence: first, ActorUserId: "auditor-1", ActorRoles: []string{"session-auditor"}})
+		if status.Code(err) == codes.NotFound && first > 1 {
+			got.done = got.complete
+			sealed := "sealed"
+			if !got.complete {
+				sealed = "not sealed"
+			}
+			got.state = fmt.Sprintf("%d frame(s) in %d read(s), %s", len(got.frames), got.reads, sealed)
+			return got
+		}
+		if err != nil {
+			got.state = fmt.Sprintf("%s at segment %d, after %d frame(s) in %d read(s): %s",
+				status.Code(err), first, len(got.frames), got.reads, status.Convert(err).Message())
+			return got
+		}
+		got.reads++
+		for i, frame := range segment.GetFrames() {
+			got.frames[uint64(segment.GetFirstSequence())+uint64(i)] = frame
+		}
+		got.complete = segment.GetComplete()
+		first = segment.GetLastSequence() + 1
 	}
 }
 
@@ -721,10 +765,23 @@ func freePort(t *testing.T) string {
 
 func waitFor(t *testing.T, limit time.Duration, what string, p *recorderProcess, ok func() bool) {
 	t.Helper()
+	waitForState(t, limit, what, p, func() (bool, string) { return ok(), "" })
+}
+
+// waitForState waits as waitFor does, and says, when it gives up, the last state it saw.
+func waitForState(t *testing.T, limit time.Duration, what string, p *recorderProcess, ok func() (bool, string)) {
+	t.Helper()
 	deadline := time.Now().Add(limit)
-	for !ok() {
+	for {
+		done, state := ok()
+		if done {
+			return
+		}
 		if time.Now().After(deadline) {
-			t.Fatalf("waited %s for %s\n%s", limit, what, p.out.String())
+			if state != "" {
+				state = "; last state: " + state
+			}
+			t.Fatalf("waited %s for %s%s\n%s", limit, what, state, p.out.String())
 		}
 		time.Sleep(250 * time.Millisecond)
 	}

@@ -13,6 +13,11 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 )
 
+// maxVideoRecorderAnswerBytes bounds what the Gateway receives from the Video Recorder. A read
+// serves up to 4 MiB of frame data (ADR-0093), in an envelope of a few tens of bytes per frame: the
+// answer passes 4 MiB, gRPC's default, and a client left at it refuses a read near the bound.
+const maxVideoRecorderAnswerBytes = 5 << 20
+
 // VideoRecorderGRPCClient reads replay data only from the mTLS-pinned Video Recorder.
 type VideoRecorderGRPCClient struct {
 	client recordingv1.VideoRecordingClient
@@ -47,7 +52,7 @@ func NewVideoRecorderGRPCClient(runtime *mtls.Runtime, endpoint string) (*VideoR
 	conn, err := grpc.NewClient(
 		u.Host,
 		grpc.WithTransportCredentials(transport),
-		grpc.WithDefaultCallOptions(grpc.MaxCallRecvMsgSize(5<<20)),
+		grpc.WithDefaultCallOptions(grpc.MaxCallRecvMsgSize(maxVideoRecorderAnswerBytes)),
 	)
 	if err != nil {
 		return nil, fmt.Errorf("creating Video Recorder gRPC connection: %w", err)
