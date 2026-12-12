@@ -7073,3 +7073,21 @@ Validation de l'incrément 65 :
   - Contre-épreuves : sans l'inscription, trois cas rouges ; la borne de longueur ramenée à 18 octets, rouge ; le premier code gardé au lieu du dernier, rouge.
   - `go test ./pkg/rdp` vert (9,7 s).
 - **Non vérifié** : le test réel, qui demande la cible Windows de la CI. Le prochain échec de `Reactivation` dira si Windows a envoyé un Set Error Info, et lequel.
+
+## 12 décembre 2026 — Enregistrement « non scellé » en 32 bpp : la lecture de l'auditeur refusée par sa propre limite gRPC
+
+- **Constaté** : `TestRDPRecording_WhatTheOperatorSawIsWhatAnAuditorReplays` échoue par intermittence sur le job Windows Server 2022 32 bpp (runs 48741263209, tentative 2, et 48948277494, tentative 1) : « waited 30s for the sealed recording », 75,1 s au total. Le journal ne disait rien : la condition de l'attente rendait `false` sur toute erreur de `GetVideoSegment`.
+- **Cause établie** :
+  - Le scellement n'est pas en cause. Dans les deux échecs, le proxy journalise « graphical session ended: proxycore: screen input transport closed » sans « recording lost » : `Seal` a reçu son acquittement complet. Si `Seal` avait échoué, `relayScreen` aurait ajouté `ErrRecordingLost` à l'erreur journalisée.
+  - Ce qui échouait, c'était la relecture. Le Recorder sert jusqu'à 4 Mio de **données d'images** par lecture (ADR-0093). L'enveloppe protobuf (horodatage, codec, longueurs) ajoute environ 27,6 octets par image. Le client « auditeur » du test gardait la limite de réception par défaut de gRPC, 4 Mio enveloppe comprise, alors que la Gateway en accepte 5 (`video_recorder_grpc.go`).
+  - En 32 bpp, le test relit de 147 à 173 images entières d'environ 25 Ko, soit un total qui tombe juste autour de 4 Mio : 1 ou 2 lectures sur les 13 jobs réussis relus. Si la première lecture tombe à quelques Ko sous la borne (environ 4,4 Ko pour 160 images), la réponse dépasse 4 194 304 octets. Le client la refuse alors à chaque essai, `ResourceExhausted`, jusqu'à la fin des 30 s. Les images partielles et le 16 bpp pèsent bien moins et n'atteignent pas la borne.
+- **Fait** :
+  - Le test et le nouveau test de borne partagent une pile commune (`startRecordingStack`) et un lecteur configuré comme la Gateway (`auditorReader`, `MaxCallRecvMsgSize` de 5 Mio, `gatewayRecorderReceiveBytes`).
+  - La relecture (`readRecording`) rapporte son dernier état, et `waitForState` le met dans le message d'échec. Exemples : « NotFound at segment 1, … », « 64 frame(s) in 1 read(s), not sealed », « ResourceExhausted at segment 1, after 0 frame(s) in 0 read(s): grpc: received message larger than max (4196068 vs. 4194304) ».
+  - Gateway : la limite devient la constante `maxVideoRecorderAnswerBytes`, avec son pourquoi. Le délai d'attente n'a pas changé.
+- **Vérifié** :
+  - `TestRecordingRead_AReadAtTheBoundReachesTheAuditor` (PostgreSQL, vrai Video Recorder, sans RDP) : 64 images de 64 Kio enregistrées par le client du proxy, puis scellées, soit 4 Mio exactement, servis en une lecture. Rouge avant le correctif, avec le message ci-dessus ; vert après (2,5 s). Le test vérifie aussi les états « NotFound at segment 1 » (rien d'écrit) et « non scellé » (écrit, pas encore scellé).
+  - `TestVideoRecorderGRPCClient_ReceivesAReadAtTheRecorderBound` (Gateway) : 600 images pour 4 Mio de données, soit le maximum d'enveloppe, 4 214 120 octets. Vert ; contre-épreuve avec la limite ramenée à 4 Mio : rouge, `ResourceExhausted`.
+  - `go test` des modules rdp-vnc-proxy, api-gateway et video-recorder : vert.
+  - Non vérifié ici : le test réel contre Windows (CI seulement).
+- **Limite** : la limite de 5 Mio est écrite deux fois, dans la Gateway et dans le test du proxy : un paquet `internal` ne s'importe pas d'un autre module. Le test de la Gateway protège la sienne.
