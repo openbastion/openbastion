@@ -1,5 +1,10 @@
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { ApiError, Page, ScreenChoice, Session, SessionAlertSummary, sessionPath } from "../../shared/api";
+import {
+  alertTabBadgeClass, decisionActionsClass, detailClass, detailHeadingClass, emptyClass, emptyIconClass, itemAccountClass, itemClass,
+  itemMetaClass, itemTopClass, listClass, listStateClass, panelHeadingClass, queueClass, searchClass, searchRowClass, sessionTabsClass,
+  truncatedClass, workspaceClass,
+} from "./sessions-classes";
 import { Notice } from "../../shared/Notice";
 import { useSignedIn } from "../../shared/session";
 import { AdminPage } from "../../shared/ui/AdminPage";
@@ -260,7 +265,7 @@ export function Sessions({
         ) : null}
       </div>
 
-      <Tabs value={view} onValueChange={(next) => setView(next as View)} className="reference-tabs session-tabs">
+      <Tabs value={view} onValueChange={(next) => setView(next as View)} className={`reference-tabs ${sessionTabsClass}`}>
         <TabsList aria-label={t("sessions.tabs.aria")}>
           <TabsTrigger value="live" aria-label={t("sessions.tabs.live")}>
             {t("sessions.tabs.live")}
@@ -271,23 +276,23 @@ export function Sessions({
           {recordingsShown ? <TabsTrigger value="recordings">{t("sessions.tabs.recordings")}</TabsTrigger> : null}
           <TabsTrigger value="alerts" aria-label={t("sessions.tabs.alerts")}>
             {t("sessions.tabs.alerts")}
-            {alertSummary && alertSummary.unacknowledged_count > 0 ? <Badge tone="warning" className="session-alert-tab-badge">{alertSummary.unacknowledged_count}</Badge> : null}
+            {alertSummary && alertSummary.unacknowledged_count > 0 ? <Badge tone="warning" className={alertTabBadgeClass}>{alertSummary.unacknowledged_count}</Badge> : null}
           </TabsTrigger>
           {reviewsShown ? <TabsTrigger value="reviews">{t("sessions.tabs.reviews")}</TabsTrigger> : null}
         </TabsList>
 
         <TabsContent value="live">
-          <div className={screen ? "sessions-live-workspace sessions-live-workspace--screen" : "sessions-live-workspace"}>
-            <section className="sessions-live-queue" aria-labelledby="sessions-live-queue-title">
-              <div className="sessions-live-panel-heading">
+          <div data-slot="sessions-live-workspace" data-screen={screen ? "true" : undefined} className={workspaceClass}>
+            <section data-slot="sessions-live-queue" className={queueClass} aria-labelledby="sessions-live-queue-title">
+              <div className={panelHeadingClass}>
                 <div>
                   <h3 id="sessions-live-queue-title">{t("sessions.live.queueTitle")}</h3>
                   <p>{pendingLoading ? t("sessions.pending.loading") : t("sessions.live.queueCount", { count: pendingCount ?? 0 })}</p>
                 </div>
               </div>
-              <Form className="sessions-live-search" onSubmit={find} aria-label={t("sessions.lookup.formAria")}>
+              <Form className={searchClass} onSubmit={find} aria-label={t("sessions.lookup.formAria")}>
                 <Label htmlFor="session-lookup">{t("sessions.lookup.identifier")}</Label>
-                <div>
+                <div className={searchRowClass}>
                   <Input
                     id="session-lookup"
                     type="search"
@@ -299,37 +304,37 @@ export function Sessions({
                   <Button type="submit" variant="primary">{t("sessions.lookup.show")}</Button>
                 </div>
               </Form>
-              <div className="sessions-live-list" aria-label={t("sessions.live.queueAria")}>
-                {pendingLoading ? <p className="sessions-live-state" role="status">{t("sessions.pending.loading")}</p> : null}
-                {!pendingLoading && !error && pending?.items.length === 0 ? <p className="sessions-live-state">{t("sessions.pending.empty")}</p> : null}
+              <div className={listClass} aria-label={t("sessions.live.queueAria")}>
+                {pendingLoading ? <p className={listStateClass} role="status">{t("sessions.pending.loading")}</p> : null}
+                {!pendingLoading && !error && pending?.items.length === 0 ? <p className={listStateClass}>{t("sessions.pending.empty")}</p> : null}
                 {!pendingLoading && pending?.items.map((session) => (
                   <Button
                     variant="ghost"
                     key={session.id}
-                    className="sessions-live-item"
+                    className={itemClass}
                     aria-current={found?.id === session.id ? "true" : undefined}
                     aria-label={t("sessions.live.selectRequestAria", { requester: session.requestedBy, account: session.privilegedAccountId })}
                     onClick={() => selectPending(session)}
                   >
-                    <span className="sessions-live-item-top">
+                    <span className={itemTopClass}>
                       <strong>{session.requestedBy}</strong>
                       <Badge className="reference-pill">{session.protocol.toUpperCase()}</Badge>
                     </span>
-                    <span className="sessions-live-item-account">{session.privilegedAccountId}</span>
-                    <span className="sessions-live-item-meta">
+                    <span className={itemAccountClass}>{session.privilegedAccountId}</span>
+                    <span className={itemMetaClass}>
                       <code>{session.id}</code>
                       <time dateTime={session.expiresAt}>{formatExpiry(session.expiresAt, i18n.language)}</time>
                     </span>
                   </Button>
                 ))}
               </div>
-              {pending?.truncated ? <p className="sessions-live-truncated">{t("sessions.pending.truncated")}</p> : null}
+              {pending?.truncated ? <p className={truncatedClass}>{t("sessions.pending.truncated")}</p> : null}
             </section>
 
-            <section className="sessions-live-detail" aria-labelledby="sessions-live-detail-title">
+            <section className={detailClass(Boolean(screen))} aria-labelledby="sessions-live-detail-title">
               {found ? (
                 <>
-                  <header className="sessions-live-detail-heading">
+                  <header className={detailHeadingClass}>
                     <div>
                       <h3 id="sessions-live-detail-title">{found.privilegedAccountId}</h3>
                       <p>{found.requestedBy} <span aria-hidden="true">/</span> {found.protocol.toUpperCase()} <span aria-hidden="true">/</span> <code>{found.id}</code></p>
@@ -342,14 +347,14 @@ export function Sessions({
                     // and may only withdraw a break-glass one. The page offers what the caller may
                     // do and nothing else; an unknown caller sees both, and the Broker decides.
                     who?.sub && who.sub === found.requestedBy ? (
-                      <div className="sessions-live-decision-actions">
+                      <div className={decisionActionsClass}>
                         <p data-slot="hint" className={hintClass}>{t("sessions.pending.ownRequest")}</p>
                         {found.breakGlass ? (
                           <Button variant="danger" aria-label={t("sessions.pending.withdrawAria", { id: found.id })} onClick={() => askDecision("reject", found)}>{t("sessions.pending.withdraw")}</Button>
                         ) : null}
                       </div>
                     ) : (
-                      <div className="sessions-live-decision-actions">
+                      <div className={decisionActionsClass}>
                         <GatedButton capability="sessions.approve" variant="primary" aria-label={t("sessions.pending.approveAria", { id: found.id })} onClick={() => askDecision("approve", found)}>{t("sessions.pending.approve")}</GatedButton>
                         <GatedButton capability="sessions.approve" variant="danger" aria-label={t("sessions.pending.rejectAria", { id: found.id })} onClick={() => askDecision("reject", found)}>{t("sessions.pending.reject")}</GatedButton>
                       </div>
@@ -365,8 +370,8 @@ export function Sessions({
                   ) : null}
                 </>
               ) : (
-                <div className="sessions-live-empty">
-                  <span className="sessions-live-empty-icon"><Search size={20} /></span>
+                <div className={emptyClass}>
+                  <span className={emptyIconClass}><Search size={20} /></span>
                   <h3 id="sessions-live-detail-title">{t("sessions.live.selectTitle")}</h3>
                   <p>{t("sessions.live.selectDescription")}</p>
                 </div>

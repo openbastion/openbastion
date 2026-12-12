@@ -457,9 +457,8 @@ button:disabled:active {
 /* ==========================================================================
    11. REFERENCE SCREENS — the sign-in page is @openbastion/auth-ui's AuthShell (ADR-0168)
    ========================================================================== */
-/* 11.3 Sessions workspace: navigation and the reference panels */
-.session-tabs { min-width: 0; }
-.session-alert-tab-badge { font-size: 0.68rem; line-height: 1.2; }
+/* 11.3 Sessions workspace: the reference panels. The tabs and the live workspace are utilities of
+   pages/sessions/sessions-classes.ts (ADR-0167, family 21). */
 .session-history, .session-recordings, .session-alerts { min-width: 0; }
 
 /* 12. REFERENCE SHELL: the sidebar, the workspace selector, the operator menu and the workspace grid
@@ -474,8 +473,8 @@ button:disabled:active {
    14. REFERENCE SESSIONS — two-pane workspace
    ========================================================================== */
 [data-slot="page"]:has(.reference-metrics) { display: grid; gap: 1.1rem; }
-.session-tabs { min-width: 0; }
-.session-alert-tab-badge { font-size: 0.66rem; line-height: 1.2; }
+/* The live workspace (the queue and the detail) is utilities of pages/sessions/sessions-classes.ts
+   (ADR-0167, family 21). */
 
 /* The filter row of the reference screens keeps its date fields on the control height. */
 .session-toolbar-date {
@@ -587,56 +586,14 @@ button:disabled:active {
 
 /* Alerts: the reference split screen without an invented queue. */
 .session-alerts .reference-unavailable { padding-top: 0.5rem; }
-.sessions-live-workspace { display: grid; grid-template-columns: minmax(17rem, 318fr) minmax(0, 798fr); gap: 1.75rem; align-items: stretch; margin-top: 1.1rem; }
-.sessions-live-workspace--screen .sessions-live-detail { grid-column: 1 / -1; }
-.sessions-live-queue, .sessions-live-detail { min-width: 0; min-height: 39.5rem; background: var(--surface); border: 1px solid var(--line); border-radius: 0.75rem; box-shadow: var(--shadow-sm); }
-.sessions-live-queue { display: flex; flex-direction: column; padding: 1rem; }
-.sessions-live-panel-heading, .sessions-live-detail-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.8rem; }
-.sessions-live-panel-heading h3, .sessions-live-detail-heading h3 { margin: 0; color: var(--ink-1); font-size: 0.9rem; letter-spacing: -0.015em; }
-.sessions-live-panel-heading p, .sessions-live-detail-heading p { margin: 0.25rem 0 0; color: var(--ink-3); font-size: 0.7rem; }
-.sessions-live-search { display: grid; gap: 0.35rem; margin: 1rem 0 0.75rem; }
-.sessions-live-search label { color: var(--ink-2); font-size: 0.68rem; font-weight: 650; }
-.sessions-live-search > div { display: flex; gap: 0.4rem; min-width: 0; }
-.sessions-live-search input { width: 100%; min-width: 0; min-height: 2.3rem; padding: 0.45rem 0.6rem; color: var(--ink-1); background: var(--canvas); border: 1px solid var(--line); border-radius: 0.45rem; font: inherit; font-size: 0.73rem; }
-.sessions-live-search [data-slot="button"] { flex: 0 0 auto; min-height: 2.3rem; padding-inline: 0.65rem; font-size: 0.7rem; }
-.sessions-live-list { display: grid; align-content: start; gap: 0.55rem; min-height: 0; overflow-y: auto; }
-.sessions-live-item { display: grid; gap: 0.4rem; width: 100%; min-width: 0; padding: 0.8rem; color: var(--ink-2); background: var(--surface); border: 1px solid var(--line); border-radius: var(--ob-login-control-radius); text-align: left; }
-.sessions-live-item:hover { background: var(--surface-2); border-color: var(--line-strong); }
-.sessions-live-item[aria-current="true"] { background: var(--ob-color-accent-subtle); border-color: var(--ob-color-accent); box-shadow: inset 3px 0 0 var(--ob-color-accent); }
-.sessions-live-item-top { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
-.sessions-live-item-top strong { overflow: hidden; color: var(--ink-1); font-size: 0.78rem; text-overflow: ellipsis; white-space: nowrap; }
-.sessions-live-item-account { overflow: hidden; color: var(--ink-2); font-size: 0.72rem; text-overflow: ellipsis; white-space: nowrap; }
-.sessions-live-item-meta { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; color: var(--ink-3); font-size: 0.62rem; }
-.sessions-live-item-meta code { overflow: hidden; text-overflow: ellipsis; }
-.sessions-live-item-meta time { flex: 0 0 auto; }
-.sessions-live-state { margin: 0; padding: 1rem 0.35rem; color: var(--ink-3); text-align: center; font-size: 0.72rem; }
-.sessions-live-truncated { margin: 0.65rem 0 0; color: var(--ob-color-status-warning); font-size: 0.68rem; line-height: 1.4; }
-.sessions-live-detail { padding: 1.35rem 1.5rem; }
-.sessions-live-detail-heading { align-items: center; margin-bottom: 1.1rem; padding-bottom: 0.95rem; border-bottom: 1px solid var(--line); }
-.sessions-live-detail-heading h3 { font-size: 1.05rem; }
-.sessions-live-detail-heading p code { color: var(--ink-3); font-size: 0.65rem; }
-.sessions-live-detail [data-slot="detail-list"] { max-width: 42rem; }
-.sessions-live-decision-actions { display: flex; flex-wrap: wrap; gap: 0.65rem; margin-top: 1.1rem; padding-top: 1rem; border-top: 1px solid var(--line); }
-.sessions-live-empty { display: grid; justify-items: center; align-content: center; min-height: 34rem; padding: 2rem; text-align: center; }
-.sessions-live-empty-icon { display: grid; place-items: center; width: 2.8rem; height: 2.8rem; margin-bottom: 0.85rem; color: var(--ob-color-accent); background: var(--ob-color-accent-subtle); border-radius: 0.7rem; }
-.sessions-live-empty h3 { margin: 0; color: var(--ink-1); font-size: 0.95rem; }
-.sessions-live-empty p { max-width: 27rem; margin: 0.5rem 0 0; color: var(--ink-3); font-size: 0.75rem; line-height: 1.55; }
 @media (max-width: 1080px) {
-  .sessions-live-workspace { grid-template-columns: minmax(15rem, 0.85fr) minmax(0, 1.5fr); gap: 1rem; }
   .session-recordings-layout { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 760px) {
-  .sessions-live-workspace { grid-template-columns: minmax(0, 1fr); gap: 0.8rem; }
-  .sessions-live-queue, .sessions-live-detail { min-height: 0; }
-  .sessions-live-list { max-height: 22rem; }
-  .sessions-live-empty { min-height: 16rem; }
-  .sessions-live-detail { padding: 1rem; }
   .session-recordings-layout { padding-inline: 1rem; }
   .session-toolbar-date { flex: 1 1 12rem; }
 }
 @media (max-width: 430px) {
-  .sessions-live-search > div { flex-wrap: wrap; }
-  .sessions-live-search [data-slot="button"] { width: 100%; }
   .session-toolbar-date { flex-basis: 100%; }
 }
 
@@ -1389,9 +1346,7 @@ button:disabled:active {
 [data-slot="button"].reference-link,
 [data-slot="button"].audit-recommendations-link,
 [data-slot="button"].reference-toolbar-action,
-[data-slot="button"].sessions-live-item,
 [data-slot="button"].session-recording-row { min-height: 0; line-height: inherit; }
-[data-slot="button"].sessions-live-item,
 [data-slot="button"].session-recording-row { font-size: inherit; }
 .reference-pager [data-slot="button"] { min-height: 0; line-height: 1; }
 .reference-search [data-slot="input"],
@@ -1430,7 +1385,7 @@ button:disabled:active {
    identifiers, mono table headers, row hover, rounded technical pills) expressed with the
    existing light theme tokens. No palette change: colours stay the semantic roles above.
    ========================================================================== */
-.account-table, .session-history-table, .audit-journal-table, .sessions-live-workspace {
+.account-table, .session-history-table, .audit-journal-table {
   --ob-mock-mono: "JetBrains Mono", "Fira Code", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 .account-table thead th, .session-history-table thead th, .audit-journal-table thead th {
@@ -1445,15 +1400,12 @@ button:disabled:active {
 .account-table tbody tr:hover, .session-history-table tbody tr:hover, .audit-journal-table tbody tr:hover {
   background: var(--ob-color-bg-surface-muted);
 }
-.account-table code, .session-history-table code, .audit-journal-table code,
-.sessions-live-item-meta code, .sessions-live-detail-heading code, .sessions-live-item-account {
+.account-table code, .session-history-table code, .audit-journal-table code {
   font-family: var(--ob-mock-mono);
   font-weight: 600;
   color: var(--ob-color-accent-ink);
 }
-.sessions-live-item-account, .sessions-live-item-meta time { font-family: var(--ob-mock-mono); }
-.sessions-live-item-meta code { font-size: 0.66rem; }
-.sessions-live-item .reference-pill, .session-history-table [data-slot="badge"], .audit-journal-table [data-slot="badge"] {
+.session-history-table [data-slot="badge"], .audit-journal-table [data-slot="badge"] {
   font-family: var(--ob-mock-mono);
   border-radius: 0.35rem;
 }
