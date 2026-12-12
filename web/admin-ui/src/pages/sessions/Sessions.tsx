@@ -27,6 +27,7 @@ import { useAppTranslation } from "../../shared/i18n";
 import { useCapabilities } from "../../shared/capabilities";
 import { SimulatedSessions } from "../mockup/SimulatedSessions";
 import { GatedButton } from "../../shared/ui/GatedButton";
+import { referenceMetricsClass, referenceTabCountClass, referenceTabsClass } from "../../shared/ui/reference-classes";
 
 export type View = "live" | "mine" | "history" | "recordings" | "alerts" | "reviews";
 
@@ -230,7 +231,7 @@ export function Sessions({
     >
       <Notice error={decision ? undefined : error} ok={decision ? undefined : ok} />
 
-      <div className="reference-metrics" role="group" aria-label={t("sessions.metrics.aria")}>
+      <div data-slot="reference-metrics" className={referenceMetricsClass} role="group" aria-label={t("sessions.metrics.aria")}>
         {view === "live" ? (
           <>
             <ReferenceMetric label={t("sessions.metrics.active")} detail={t("sessions.metrics.activeDetail")} />
@@ -265,11 +266,11 @@ export function Sessions({
         ) : null}
       </div>
 
-      <Tabs value={view} onValueChange={(next) => setView(next as View)} className={`reference-tabs ${sessionTabsClass}`}>
+      <Tabs value={view} onValueChange={(next) => setView(next as View)} className={`${referenceTabsClass} ${sessionTabsClass}`}>
         <TabsList aria-label={t("sessions.tabs.aria")}>
           <TabsTrigger value="live" aria-label={t("sessions.tabs.live")}>
             {t("sessions.tabs.live")}
-            <span className="reference-tab-count">{pendingCountLabel}</span>
+            <span className={referenceTabCountClass}>{pendingCountLabel}</span>
           </TabsTrigger>
           <TabsTrigger value="mine">{t("sessions.tabs.mine")}</TabsTrigger>
           <TabsTrigger value="history">{t("sessions.tabs.history")}</TabsTrigger>

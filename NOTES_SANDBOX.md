@@ -7109,3 +7109,15 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
   - `go test` des modules rdp-vnc-proxy, api-gateway et video-recorder : vert.
   - Non vérifié ici : le test réel contre Windows (CI seulement).
 - **Limite** : la limite de 5 Mio est écrite deux fois, dans la Gateway et dans le test du proxy : un paquet `internal` ne s'importe pas d'un autre module. Le test de la Gateway protège la sienne.
+
+## 12 décembre 2026 — ADR-0167, famille 23 : indicateurs, onglets et pagination de référence
+
+- **Fait** : les cartes d'indicateurs et leur grille, les onglets de référence et leurs compteurs, et la ligne de pagination (section 16 de `styles.css`) sont écrits en utilitaires dans `shared/ui/reference-classes.ts`. La tête de page trouve la grille par `data-slot="reference-metrics"` ; 27 règles quittent la feuille, 4 sont réécrites par attribut.
+- **Constaté** : `button:hover` de `styles.css` atteint aussi un bouton désactivé. `.reference-pager button`, placée après, le masquait par l'ordre ; l'utilitaire, placé avant, perdait (57 écarts au premier passage, survol des boutons désactivés du pager). Corrigé par `[&_button:hover:disabled]:` (0,3,1) ; `frontend.md` le dit.
+- **Vérifié** :
+  - Planche (indicateurs, onglets, trois pagers, page Comptes ; huit modes) : 12 172 relevés, 0 écart.
+  - Routes : 0 écart sur 94 287 relevés, et 0 sur 6 825 à 400 px.
+  - Contre-épreuves : ancien balisage, 221 465 écarts ; tête de page sur l'ancienne classe, 5 702 ; poids des boutons du pager, 880 ; sans le cran du survol désactivé, 57 ; la garde échoue quand `reference-pager` revient.
+  - Moitié statique : Admin UI 1 793 → 1 823 règles, portail 1 334 → 1 307, ordre identique. CSS : Admin UI 150,46 → 152,99 ko, portail 118,89 → 115,46 ko.
+  - `make ui-test ui-build` vert (476, 264).
+- **Suite** : le reste des classes `reference-*` (barre de filtres, recherche, sélecteur, tableau, pastilles, liens, sections, cartes) et les tableaux de la maquette (section 09), puis les sections 17 à 19.

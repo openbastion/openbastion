@@ -1,5 +1,6 @@
 import { Button } from "./Button";
 import { useAppTranslation } from "../i18n";
+import { referencePagerClass, referencePagerGapClass, referenceTableFooterClass, referenceTableRangeClass } from "./reference-classes";
 
 // The pagination line of the reference tables: the range shown, then numbered pages around the
 // current one. It pages exactly what the API pages — the screen never claims a complete list.
@@ -33,18 +34,18 @@ export function ReferencePager({
   const first = totalItems === 0 ? 0 : (page - 1) * pageSize + 1;
   const last = Math.min(page * pageSize, totalItems);
   return (
-    <div className="reference-table-footer">
-      <p className="reference-table-range">
+    <div className={referenceTableFooterClass}>
+      <p className={referenceTableRangeClass}>
         {totalItems === 0
           ? t("common.pager.empty", { noun })
           : t("common.pager.range", { first, last, total: totalItems, noun })}
       </p>
-      <nav className="reference-pager" aria-label={t("common.pager.aria")}>
+      <nav className={referencePagerClass} aria-label={t("common.pager.aria")}>
         <Button variant="ghost" aria-label={t("common.pager.previous")} disabled={page <= 1} onClick={() => onPage(page - 1)}>
           ‹
         </Button>
         {pageWindow(page, pageCount).map((entry, index) => entry === "gap"
-          ? <span key={`gap-${index}`} className="reference-pager-gap" aria-hidden="true">…</span>
+          ? <span key={`gap-${index}`} className={referencePagerGapClass} aria-hidden="true">…</span>
           : (
             <Button
               key={entry}

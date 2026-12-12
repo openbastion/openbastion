@@ -3,6 +3,7 @@ import { ApiError, SessionAlert, SessionAlertPage, SessionAlertSummary } from ".
 import { useSignedIn } from "../../shared/session";
 import { useAppTranslation } from "../../shared/i18n";
 import { Notice } from "../../shared/Notice";
+import { referencePagerClass, referenceTableFooterClass, referenceTableRangeClass } from "../../shared/ui/reference-classes";
 import { AppConfirmDialog, Badge, Button, Form, Label, Select, emptyStateClass, hintClass, surfaceClass, visuallyHiddenClass } from "@openbastion/ui";
 
 const PAGE_SIZE = 50;
@@ -213,9 +214,9 @@ export function SessionAlerts({ onSummaryChange }: { onSummaryChange?: (summary:
       ) : null}
 
       {!loading && page ? (
-        <div className="reference-table-footer">
-          <p className="reference-table-range">{t("sessions.alerts.page", { count: page.alerts.length, page: cursorStack.length + 1 })}</p>
-          <nav className="reference-pager" aria-label={t("common.pager.aria")}>
+        <div className={referenceTableFooterClass}>
+          <p className={referenceTableRangeClass}>{t("sessions.alerts.page", { count: page.alerts.length, page: cursorStack.length + 1 })}</p>
+          <nav className={referencePagerClass} aria-label={t("common.pager.aria")}>
             <Button variant="ghost" aria-label={t("sessions.alerts.previous")} disabled={cursorStack.length === 0} onClick={previousPage}>‹</Button>
             <Button variant="ghost" aria-current="page">{cursorStack.length + 1}</Button>
             <Button variant="ghost" aria-label={t("sessions.alerts.next")} disabled={!page.has_more || !page.next_cursor} onClick={nextPage}>›</Button>

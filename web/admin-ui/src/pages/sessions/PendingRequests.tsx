@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { Page, Session } from "../../shared/api";
 import { requestKindClass } from "./request-classes";
 import { StatusBadge } from "../../shared/ui/StatusBadge";
+import { referenceTableRangeClass } from "../../shared/ui/reference-classes";
 import { useAppTranslation } from "../../shared/i18n";
 import { Alert, Badge, Button, Input, Label, dataTableClass, emptyStateClass, panelClass, sectionHeadingClass, surfaceClass, tableWrapClass, visuallyHiddenClass } from "@openbastion/ui";
 
@@ -54,7 +55,7 @@ export function PendingRequests({
                 placeholder={t("sessions.pending.searchPlaceholder")}
               />
             </Label>
-            <p className="reference-table-range" aria-live="polite">
+            <p className={referenceTableRangeClass} aria-live="polite">
               {t("sessions.pending.scope", { shown: visibleItems.length, total: pending.items.length })}
             </p>
           </div>

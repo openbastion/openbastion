@@ -9,6 +9,7 @@ import { Button } from "../../shared/ui/Button";
 import { ReferenceMetric } from "../../shared/ui/ReferenceMetric";
 import { ReferenceCard, ReferenceFact, ReferenceFacts, ReferenceState } from "../../shared/ui/ReferenceCard";
 import { useAppTranslation } from "../../shared/i18n";
+import { referenceMetricsClass } from "../../shared/ui/reference-classes";
 
 // Infrastructure (docs/ui/reference-screens/openbastion-infrastructure.svg). The Vault is the only
 // system of this deployment the public API describes: the resource count and the topology's
@@ -50,7 +51,7 @@ export function Infrastructure({ onNavigate }: { onNavigate?: (tab: "accounts") 
         error={error instanceof ApiError ? `${error.status} — ${error.message}` : error ? String((error as Error)?.message ?? error) : undefined}
       />
 
-      <div className="reference-metrics infrastructure-metrics" role="group" aria-label={t("infrastructure.metricsAria")}>
+      <div data-slot="reference-metrics" className={`${referenceMetricsClass} infrastructure-metrics`} role="group" aria-label={t("infrastructure.metricsAria")}>
         <ReferenceMetric
           label={t("infrastructure.metrics.resources")}
           value={data?.totalItems}

@@ -17,7 +17,7 @@ describe("Infrastructure — référence openbastion-infrastructure.svg", () => 
     renderInfrastructure({
       "GET /vault/accounts": { body: { page: 1, pageSize: 1, totalItems: 128, items: [] } },
     });
-    expect((await screen.findByRole("group", { name: "Indicateurs d’infrastructure" })).className).toContain("reference-metrics");
+    expect((await screen.findByRole("group", { name: "Indicateurs d’infrastructure" })).getAttribute("data-slot")).toBe("reference-metrics");
     expect(await screen.findByText("128")).toBeTruthy();
     expect(screen.getByText("Comptes privilégiés du Password Vault")).toBeTruthy();
     expect(screen.getByText("Aucun contrat public de connecteurs")).toBeTruthy();

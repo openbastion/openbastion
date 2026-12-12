@@ -8,6 +8,7 @@ import { SecuritySettings } from "./SecuritySettings";
 import { IdentitySettings } from "./IdentitySettings";
 import { IntegrationSettings } from "./IntegrationSettings";
 import { NotificationSettings } from "./NotificationSettings";
+import { referenceTabsClass } from "../../shared/ui/reference-classes";
 
 export type SettingsTab = "general" | "security" | "identities" | "integrations" | "notifications";
 
@@ -40,7 +41,7 @@ export function Settings({ view, onViewChange }: {
         ) : undefined
       }
     >
-      <Tabs value={tab} onValueChange={(value) => setTab(value as SettingsTab)} className="reference-tabs settings-tabs">
+      <Tabs value={tab} onValueChange={(value) => setTab(value as SettingsTab)} className={`${referenceTabsClass} settings-tabs`}>
         <TabsList aria-label={t("settings.tabsAria")}>
           <TabsTrigger value="general">{t("settings.tabs.general")}</TabsTrigger>
           <TabsTrigger value="security">{t("settings.tabs.security")}</TabsTrigger>
