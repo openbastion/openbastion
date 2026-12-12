@@ -93,3 +93,55 @@ export const emptyClass = [
   "[&_p]:max-w-[27rem] [&_p]:[margin:0.5rem_0_0] [&_p]:text-fg-tertiary [&_p]:text-[0.75rem] [&_p]:leading-[1.55]",
 ].join(" ");
 export const emptyIconClass = "grid place-items-center w-[2.8rem] h-[2.8rem] mb-[0.85rem] text-accent bg-accent-subtle rounded-[0.7rem]";
+
+// The history, recordings and alerts tabs (the rest of section 14, ADR-0167, family 22).
+
+// A date field of a filter row, on a Label: the field keeps the control height. The Input inside is
+// reached as `[&_[data-slot=input]]:` (0,2,0), as the chrome rule did. Its `border: 0` is written
+// `[&_span~input]:` (0,1,2): the old rule (0,1,1) won over `input:hover` and `input:focus` (0,1,1) by
+// coming after them in styles.css, which a utility never does.
+export const toolbarDateClass = [
+  "inline-flex items-center gap-[0.45rem] h-[2.25rem] py-0 px-[0.75rem] bg-surface border border-edge rounded-[var(--ob-reference-control-radius)]",
+  "text-fg-secondary text-[0.72rem] font-[500]",
+  "[&:focus-within]:border-focus [&:focus-within]:[box-shadow:var(--ob-color-focus-shadow)]",
+  "[&_input]:p-0 [&_input]:text-fg [&_input]:bg-transparent [&_span~input]:[border:0] [&_input]:text-[0.78rem]",
+  "[&_[data-slot=input]]:min-h-0 [&_[data-slot=input]]:h-full",
+  "[@media(max-width:760px)]:flex-[1_1_12rem] [@media(max-width:760px)]:[@media(max-width:430px)]:basis-full",
+].join(" ");
+
+// Recordings: the library on the left, the selected recording on the right.
+export const recordingsLayoutClass = [
+  "grid grid-cols-[minmax(0,1.75fr)_minmax(16rem,1fr)] gap-[1.25rem] [padding:0_var(--ob-reference-card-padding-x)_1.1rem]",
+  "[@media(max-width:1080px)]:grid-cols-[minmax(0,1fr)] [@media(max-width:760px)]:px-[1rem]",
+].join(" ");
+export const recordingsListClass = "min-w-0";
+export const recordingsRowsClass = "grid gap-[0.4rem] m-0 p-0 list-none";
+// On a ghost Button, as the live queue's item. Its own hover (0,2,0) never applied: the primitive's
+// (0,3,0) outweighs it.
+export const recordingRowClass = [
+  "flex items-center justify-between gap-[0.8rem] w-full py-[0.65rem] px-[0.8rem] text-fg-secondary bg-surface border border-edge",
+  "rounded-[var(--ob-reference-control-radius)] text-start cursor-pointer",
+  "min-h-0 leading-[inherit] text-[length:inherit]",
+  "[&[aria-current=true]]:bg-accent-subtle [&[aria-current=true]]:border-accent",
+].join(" ");
+export const recordingRowIdClass = "grid gap-[0.1rem] min-w-0 [&_code]:overflow-hidden [&_code]:text-ellipsis";
+export const recordingRowMetaClass = "inline-flex items-center gap-[0.5rem] flex-[0_0_auto] text-[0.7rem]";
+
+// The preview reaches its command list (`.commands`, an earlier rule of styles.css that the old
+// `.session-recording-preview-commands` beat by order) one step heavier: `[&_.commands]:` (0,2,0),
+// and its lines `[&_.commands_li]:` (0,2,1).
+export const recordingPreviewClass = [
+  "grid [align-content:start] gap-[0.65rem] min-w-0 p-[0.9rem] bg-surface border border-edge rounded-[var(--ob-reference-card-radius)]",
+  "[&_.commands]:max-h-[15rem] [&_.commands]:m-0 [&_.commands]:[padding:0.85rem_0.9rem_0.85rem_1.9rem] [&_.commands]:rounded-[var(--ob-reference-control-radius)]",
+  "[&_.commands_li]:text-chrome-fg",
+  "[&_.commands_time]:block [&_.commands_time]:text-chrome-muted [&_.commands_time]:text-[0.62rem]",
+  "[&_.commands_code]:text-chrome-fg [&_.commands_code]:text-[0.72rem]",
+].join(" ");
+export const recordingPreviewHeadingClass = [
+  "[&_h4]:m-0 [&_h4]:text-fg [&_h4]:text-[0.82rem] [&_h4]:font-[700]",
+  "[&_p]:[margin:0.15rem_0_0] [&_p]:text-fg-tertiary [&_p]:text-[0.65rem] [&_p]:tracking-[0.06em]",
+].join(" ");
+export const recordingPreviewFooterClass = "flex items-center justify-between gap-[0.6rem]";
+export const recordingFooterClass = "m-0 [padding:0.7rem_var(--ob-reference-card-padding-x)_0] text-fg-secondary border-t border-t-edge text-[0.72rem]";
+// On the hint: `cn` replaces its padding.
+export const recordingTruncatedClass = "pt-0 px-[var(--ob-reference-card-padding-x)] pb-[1rem]";

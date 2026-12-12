@@ -5,6 +5,7 @@ import { useAppTranslation } from "../../shared/i18n";
 import { Notice } from "../../shared/Notice";
 import { StatusBadge } from "../../shared/ui/StatusBadge";
 import { Badge, Button, Form, Input, Label, Select, emptyStateClass, surfaceClass, visuallyHiddenClass } from "@openbastion/ui";
+import { toolbarDateClass } from "./sessions-classes";
 import { ChevronDown, Search } from "@openbastion/icons";
 
 function datePart(date: Date): string {
@@ -112,14 +113,14 @@ export function SessionHistory() {
   }
 
   return (
-    <section className={`${surfaceClass} reference-panel session-history`} aria-labelledby="session-history-title">
+    <section className={`${surfaceClass} reference-panel`} aria-labelledby="session-history-title">
       <div className="reference-panel-heading">
         <div>
           <h3 id="session-history-title">{t("sessions.history.title")}</h3>
           <p>{t("sessions.history.description")}</p>
         </div>
       </div>
-      <Form className="reference-table-toolbar session-history-toolbar" onSubmit={search} aria-label={t("sessions.history.filtersAria")}>
+      <Form className="reference-table-toolbar" onSubmit={search} aria-label={t("sessions.history.filtersAria")}>
         <Label className="reference-search">
           <Search size={15} aria-hidden="true" />
           <Input
@@ -148,11 +149,11 @@ export function SessionHistory() {
           </Select>
           <ChevronDown size={14} aria-hidden="true" />
         </Label>
-        <Label className="session-toolbar-date">
+        <Label className={toolbarDateClass}>
           <span>{t("sessions.history.from")}</span>
           <Input type="date" value={from} onChange={(event) => setFrom(event.target.value)} required />
         </Label>
-        <Label className="session-toolbar-date">
+        <Label className={toolbarDateClass}>
           <span>{t("sessions.history.to")}</span>
           <Input type="date" value={to} onChange={(event) => setTo(event.target.value)} required />
         </Label>

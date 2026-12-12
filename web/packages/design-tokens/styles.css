@@ -457,9 +457,8 @@ button:disabled:active {
 /* ==========================================================================
    11. REFERENCE SCREENS — the sign-in page is @openbastion/auth-ui's AuthShell (ADR-0168)
    ========================================================================== */
-/* 11.3 Sessions workspace: the reference panels. The tabs and the live workspace are utilities of
-   pages/sessions/sessions-classes.ts (ADR-0167, family 21). */
-.session-history, .session-recordings, .session-alerts { min-width: 0; }
+/* 11.3 Sessions workspace: the tabs, the live workspace and the history, recordings and alerts tabs are
+   utilities of pages/sessions/sessions-classes.ts (ADR-0167, families 21 and 22). */
 
 /* 12. REFERENCE SHELL: the sidebar, the workspace selector, the operator menu and the workspace grid
    are utilities of @openbastion/ui and app/shell-classes.ts (ADR-0167, families 16 to 18). */
@@ -476,126 +475,9 @@ button:disabled:active {
 /* The live workspace (the queue and the detail) is utilities of pages/sessions/sessions-classes.ts
    (ADR-0167, family 21). */
 
-/* The filter row of the reference screens keeps its date fields on the control height. */
-.session-toolbar-date {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.45rem;
-  height: 2.25rem;
-  padding: 0 0.75rem;
-  background: var(--ob-color-bg-surface);
-  border: 1px solid var(--ob-color-border-subtle);
-  border-radius: var(--ob-reference-control-radius);
-  color: var(--ob-color-text-secondary);
-  font-size: 0.72rem;
-  font-weight: 500;
-}
-
-.session-toolbar-date input {
-  height: 100%;
-  padding: 0;
-  color: var(--ob-color-text-primary);
-  background: transparent;
-  border: 0;
-  font: inherit;
-  font-size: 0.78rem;
-}
-
-.session-toolbar-date:focus-within { border-color: var(--ob-color-focus); box-shadow: var(--ob-color-focus-shadow); }
-
-/* History keeps the reference columns readable before the page scrolls sideways. */
-.session-history-table { min-width: 52rem; }
-.session-history [data-slot="empty-state"] { margin: 1rem var(--ob-reference-card-padding-x); }
-
-/* Recordings: the library on the left, the selected recording on the right. */
-.session-recordings-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1.75fr) minmax(16rem, 1fr);
-  gap: 1.25rem;
-  padding: 0 var(--ob-reference-card-padding-x) 1.1rem;
-}
-
-.session-recordings-list { min-width: 0; }
-.session-recordings-rows { display: grid; gap: 0.4rem; margin: 0; padding: 0; list-style: none; }
-
-.session-recording-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.8rem;
-  width: 100%;
-  padding: 0.65rem 0.8rem;
-  color: var(--ob-color-text-secondary);
-  background: var(--ob-color-bg-surface);
-  border: 1px solid var(--ob-color-border-subtle);
-  border-radius: var(--ob-reference-control-radius);
-  text-align: start;
-  cursor: pointer;
-}
-
-.session-recording-row:hover { background: var(--ob-color-bg-surface-muted); }
-.session-recording-row[aria-current="true"] {
-  background: var(--ob-color-accent-subtle);
-  border-color: var(--ob-color-accent);
-}
-.session-recording-row-id { display: grid; gap: 0.1rem; min-width: 0; }
-.session-recording-row-id code { overflow: hidden; text-overflow: ellipsis; }
-.session-recording-row-meta { display: inline-flex; align-items: center; gap: 0.5rem; flex: 0 0 auto; font-size: 0.7rem; }
-
-.session-recording-preview {
-  display: grid;
-  align-content: start;
-  gap: 0.65rem;
-  min-width: 0;
-  padding: 0.9rem;
-  background: var(--ob-color-bg-surface);
-  border: 1px solid var(--ob-color-border-subtle);
-  border-radius: var(--ob-reference-card-radius);
-}
-
-.session-recording-preview-heading h4 { margin: 0; color: var(--ob-color-text-primary); font-size: 0.82rem; font-weight: 700; }
-.session-recording-preview-heading p { margin: 0.15rem 0 0; color: var(--ob-color-text-tertiary); font-size: 0.65rem; letter-spacing: 0.06em; }
-
-.session-recording-preview-commands {
-  max-height: 15rem;
-  margin: 0;
-  padding: 0.85rem 0.9rem 0.85rem 1.9rem;
-  border-radius: var(--ob-reference-control-radius);
-}
-
-.session-recording-preview-commands li { color: var(--ob-color-chrome-text); }
-.session-recording-preview-commands time { display: block; color: var(--ob-color-chrome-muted); font-size: 0.62rem; }
-.session-recording-preview-commands code { color: var(--ob-color-chrome-text); font-size: 0.72rem; }
-
-.session-recording-preview-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.6rem;
-}
-
-.session-recording-footer {
-  margin: 0;
-  padding: 0.7rem var(--ob-reference-card-padding-x) 0;
-  color: var(--ob-color-text-secondary);
-  border-top: 1px solid var(--ob-color-border-subtle);
-  font-size: 0.72rem;
-}
-
-.session-recording-truncated { padding: 0 var(--ob-reference-card-padding-x) 1rem; }
-
-/* Alerts: the reference split screen without an invented queue. */
-.session-alerts .reference-unavailable { padding-top: 0.5rem; }
-@media (max-width: 1080px) {
-  .session-recordings-layout { grid-template-columns: minmax(0, 1fr); }
-}
-@media (max-width: 760px) {
-  .session-recordings-layout { padding-inline: 1rem; }
-  .session-toolbar-date { flex: 1 1 12rem; }
-}
-@media (max-width: 430px) {
-  .session-toolbar-date { flex-basis: 100%; }
-}
+/* The history, the recordings and the alerts are utilities of pages/sessions/sessions-classes.ts
+   (ADR-0167, family 22). The history table keeps `session-history-table`, a class of the mockup's
+   shared table rules (section 09). */
 
 /* 15. SHARED REFERENCE SHELL: the legal footer in the workspace grid is LegalNotice's (ADR-0167, family 19). */
 
@@ -1345,12 +1227,9 @@ button:disabled:active {
    changing the shared component defaults. */
 [data-slot="button"].reference-link,
 [data-slot="button"].audit-recommendations-link,
-[data-slot="button"].reference-toolbar-action,
-[data-slot="button"].session-recording-row { min-height: 0; line-height: inherit; }
-[data-slot="button"].session-recording-row { font-size: inherit; }
+[data-slot="button"].reference-toolbar-action { min-height: 0; line-height: inherit; }
 .reference-pager [data-slot="button"] { min-height: 0; line-height: 1; }
-.reference-search [data-slot="input"],
-.session-toolbar-date [data-slot="input"] { min-height: 0; height: 100%; }
+.reference-search [data-slot="input"] { min-height: 0; height: 100%; }
 
 /* The new-access request opens in the design system's modal; the form keeps the reference card.
    The dialog holds one form, the card's: it is selected by the form's slot (ADR-0167). */

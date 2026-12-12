@@ -135,7 +135,7 @@ export function SessionAlerts({ onSummaryChange }: { onSummaryChange?: (summary:
   }
 
   return (
-    <section className={`${surfaceClass} reference-panel session-alerts`} aria-labelledby="session-alerts-title">
+    <section className={`${surfaceClass} reference-panel`} aria-labelledby="session-alerts-title">
       <div className="reference-panel-heading">
         <div>
           <h3 id="session-alerts-title">{t("sessions.alerts.recentTitle")}</h3>
@@ -149,7 +149,7 @@ export function SessionAlerts({ onSummaryChange }: { onSummaryChange?: (summary:
       {summary && !summary.durable ? <p data-slot="hint" className={hintClass} role="status">{t("sessions.alerts.notDurable")}</p> : null}
       <Notice error={error} ok={success} />
 
-      <Form className="reference-table-toolbar session-alerts-toolbar" onSubmit={applyFilters} aria-label={t("sessions.alerts.filtersAria")}>
+      <Form className="reference-table-toolbar" onSubmit={applyFilters} aria-label={t("sessions.alerts.filtersAria")}>
         <Label className="reference-select">
           <span>{t("sessions.alerts.statusLabel")}</span>
           <Select aria-label={t("sessions.alerts.statusLabel")} value={filters.status} onChange={(event) => setFilters((current) => ({ ...current, status: event.target.value }))}>
@@ -174,7 +174,7 @@ export function SessionAlerts({ onSummaryChange }: { onSummaryChange?: (summary:
       {!loading && page && page.alerts.length === 0 ? <p data-slot="empty-state" className={emptyStateClass}>{t("sessions.alerts.empty")}</p> : null}
       {!loading && page && page.alerts.length > 0 ? (
         <div className="reference-table-wrap">
-          <table className="reference-table session-alerts-table">
+          <table className="reference-table">
             <caption className={visuallyHiddenClass}>{t("sessions.alerts.caption")}</caption>
             <thead><tr>
               <th scope="col">{t("sessions.alerts.columns.severity")}</th>
