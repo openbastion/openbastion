@@ -7046,6 +7046,20 @@ Validation de l'incrément 65 :
   - `make ui-test ui-build` vert (476, 264).
 - **Suite** : l'historique, les enregistrements et les alertes (reste de la section 14), puis les classes `reference-*` partagées.
 
+## 12 décembre 2026 — ADR-0167, famille 22 : historique, enregistrements et alertes
+
+- **Fait** : le reste de la section 14 de `styles.css` (les champs de date des barres de filtres, la bibliothèque des enregistrements et son aperçu) et la dernière ligne de la section 11.3 sont écrits en utilitaires dans `pages/sessions/sessions-classes.ts`. La ligne d'enregistrement et le champ de date quittent les listes du chrome de référence. Huit classes sans règle quittent le balisage ; `session-history-table` reste, car c'est une classe des tableaux partagés de la maquette (section 09).
+- **Constaté** :
+  - deux règles battaient une règle antérieure par l'ordre seulement : `border: 0` du champ de date contre `input:hover`/`input:focus`, et la liste de l'aperçu contre `.commands`. Elles s'écrivent un cran plus lourd (`[&_span~input]:`, `[&_.commands]:`), et la règle de `frontend.md` couvre maintenant les classes partagées ;
+  - cinq règles ne s'appliquaient jamais ou redisaient une règle plus tardive (`min-width` de l'historique, marge de l'état vide, `.session-alerts .reference-unavailable`, `min-width: 0` des trois panneaux, survol de la ligne) : retirées sans équivalent.
+- **Vérifié** :
+  - Planche (cinq états, huit modes) : 55 372 relevés, 0 écart, dès le premier passage.
+  - Routes : 0 écart sur 94 287 relevés, et 0 sur 6 825 à 400 px.
+  - Contre-épreuves : ancien balisage sur la nouvelle feuille, 214 159 écarts ; bordure du champ de date en `[&_input]:[border:0]` (0,1,1), 152 (la couleur de bordure au survol, reprise par `input:hover`) ; heure des commandes en `[&_time]:`, 8 356 ; la garde échoue quand `session-recordings-layout` revient.
+  - Moitié statique : Admin UI 1 790 → 1 793 règles, portail 1 365 → 1 334, ordre identique. CSS : Admin UI 151,31 → 150,46 ko, portail 122,39 → 118,89 ko.
+  - `make ui-test ui-build` vert (476, 264).
+- **Suite** : les classes `reference-*` partagées et les tableaux de la maquette (sections 09 et 16), puis les sections 17 à 19.
+
 ## 11 décembre 2026 — Chrome qui n'ouvre pas son port DevTools : l'échec dit pourquoi
 
 - **Constaté** : `TestScreenFlow_RDPResizeInAHeadlessBrowser` a échoué deux fois sur « Chrome did not open its DevTools port » : le 20 novembre (job 2022 32 bpp de `feat/kerberos-credssp-2`) et le 11 décembre (job fr-FR de #471, ancienne tête). C'est le seul cas de ce genre parmi les 40 derniers runs Windows en échec. La cause est inconnue : `startHeadlessChrome` jetait la sortie de Chrome et ne regardait pas s'il était mort. Elle attendait donc les 30 s dans les deux cas.

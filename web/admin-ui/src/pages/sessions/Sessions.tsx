@@ -405,7 +405,7 @@ export function Sessions({
         <TabsContent value="recordings">
           <SessionRecordings onOpenRecording={onOpenRecording ?? setReplaySessionId} />
           {!onOpenRecording && replaySessionId ? (
-            <div className="session-recording-replay">
+            <div>
               <RecordingPanel key={replaySessionId} requestedSessionId={replaySessionId} />
             </div>
           ) : null}
