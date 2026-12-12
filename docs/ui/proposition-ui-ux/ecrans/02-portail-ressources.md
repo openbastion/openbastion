@@ -9,8 +9,8 @@
 | Fonctionnalité | Statut |
 | --- | --- |
 | Catalogue en tableau, recherche par nom, identifiant et protocole | [Livré] |
-| Vue en cartes, filtres Tous, Favoris, SSH, RDP, VNC | [Interface] |
-| Favoris | [Interface] |
+| Vue en cartes ou tableau, filtres Tous, Favoris, SSH, RDP, VNC et recherche dans l’URL | [Livré] |
+| Favoris locaux limités aux identifiants de comptes | [Livré] |
 | État, latence et tags des cibles | [Cible], [ADR-0211](../../../adr/0211-le-catalogue-porte-l-etat-et-les-tags-des-cibles-mesures-cote-serveur.md) |
 | Fichier `.rdp`, adresse de la cible | [Écarté] |
 

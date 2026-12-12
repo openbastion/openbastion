@@ -216,6 +216,112 @@ describe("User Portal — UP-02, home and resources", () => {
     expect(calls.filter((c) => c.path === "/me/accounts").map((c) => c.auth)).toEqual([`Bearer ${tokenOf("alice")}`, `Bearer ${tokenOf("bob")}`]);
   });
 
+  it("puts the soonest active session first, shows pending requests and favourites, and resumes SSH", async () => {
+    const soon = { id: "session_soon", status: "active", protocol: "ssh", requestedBy: "u_alice", privilegedAccountId: "acc_db1", justification: "maintenance", breakGlass: false, expiresAt: new Date(Date.now() + 60_000).toISOString() };
+    const later = { ...soon, id: "session_later", protocol: "rdp", privilegedAccountId: "acc_win", expiresAt: new Date(Date.now() + 120_000).toISOString() };
+    const pending = { ...soon, id: "session_pending", status: "pending_approval", privilegedAccountId: "acc_web" };
+    window.localStorage.setItem("openbastion.portal.favorites.v1:u_alice", '["acc_db1"]');
+    const { api, calls } = fakeApi({
+      ...login,
+      "GET /me/accounts": { body: catalogue },
+      "GET /me/sessions?limit=50&status=active": { body: { sessions: [later, soon], next: "" } },
+      "GET /me/sessions?limit=50&status=pending_approval": { body: { sessions: [pending], next: "" } },
+      "POST /sessions/session_soon/connect": { body: { protocol: "ssh", proxyEndpoint: "bastion.example:22", ticket: "home-ticket", expiresAt: new Date(Date.now() + 30_000).toISOString() } },
+    });
+    render(<App api={api} />);
+    signIn();
+    await screen.findByText(/3 comptes utilisables/);
+    expect(await screen.findByRole("heading", { name: "Reprendre une session" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Base de prod" })).toBeTruthy();
+    const headings = screen.getAllByRole("heading", { level: 3 }).map((heading) => heading.textContent);
+    expect(headings.slice(0, 2)).toEqual(["Base de prod", "Poste d'admin"]);
+    expect(screen.getByText("Demandes en attente")).toBeTruthy();
+    expect(screen.getByText("Favoris")).toBeTruthy();
+    const firstSession = screen.getAllByRole("article")[0];
+    fireEvent.click(within(firstSession).getByRole("button", { name: "Se connecter" }));
+    expect(await screen.findByText("home-ticket")).toBeTruthy();
+    expect(calls.some((call) => call.path === "/sessions/session_soon/connect" && call.method === "POST")).toBe(true);
+  });
+
+  it("keeps favourites as account identifiers and applies URL-backed filters and both views", async () => {
+    window.localStorage.clear();
+    const emptySessions = { sessions: [], next: "" };
+    const { api } = fakeApi({
+      ...login,
+      "GET /me/accounts": { body: catalogue },
+      "GET /me/sessions?limit=50&status=active": { body: emptySessions },
+      "GET /me/sessions?limit=50&status=pending_approval": { body: emptySessions },
+    });
+    render(<App api={api} />);
+    signIn();
+    await screen.findByText(/3 comptes utilisables/);
+    openResources();
+    await screen.findByRole("table");
+
+    const dbRow = screen.getAllByRole("row")[1];
+    fireEvent.click(within(dbRow).getByRole("button", { name: "Ajouter aux favoris" }));
+    expect(window.localStorage.getItem("openbastion.portal.favorites.v1:u_alice")).toBe('["acc_db1"]');
+    expect(window.localStorage.getItem("openbastion.portal.favorites.v1:u_alice")).not.toContain("Base de prod");
+
+    fireEvent.change(screen.getByLabelText("Protocole"), { target: { value: "rdp" } });
+    expect(rowNames()).toEqual(["Poste d'admin"]);
+    fireEvent.change(screen.getByLabelText("Protocole"), { target: { value: "" } });
+    fireEvent.click(screen.getByRole("checkbox", { name: "Favoris" }));
+    expect(rowNames()).toEqual(["Base de prod"]);
+    fireEvent.change(screen.getByRole("searchbox", { name: "Rechercher un compte" }), { target: { value: "acc_db" } });
+    expect(rowNames()).toEqual(["Base de prod"]);
+    fireEvent.click(screen.getByRole("button", { name: "Cartes" }));
+    expect(screen.getByRole("article")).toBeTruthy();
+    expect(screen.queryByRole("table")).toBeNull();
+  });
+
+  it("resumes an active SSH session from its resource with a one-time ticket", async () => {
+    const active = {
+      id: "session_db1", status: "active", protocol: "ssh", requestedBy: "u_alice", privilegedAccountId: "acc_db1",
+      justification: "maintenance", breakGlass: false, expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    };
+    const emptySessions = { sessions: [], next: "" };
+    const { api, calls } = fakeApi({
+      ...login,
+      "GET /me/accounts": { body: catalogue },
+      "GET /me/sessions?limit=50&status=active": { body: { sessions: [active], next: "" } },
+      "GET /me/sessions?limit=50&status=pending_approval": { body: emptySessions },
+      "POST /sessions/session_db1/connect": { body: { protocol: "ssh", proxyEndpoint: "bastion.example:22", ticket: "one-time-ticket", expiresAt: new Date(Date.now() + 30_000).toISOString() } },
+    });
+    render(<App api={api} />);
+    signIn();
+    await screen.findByText(/3 comptes utilisables/);
+    openResources();
+    await screen.findByRole("table");
+    const dbRow = screen.getAllByRole("row").find((row) => row.textContent?.includes("acc_db1"))!;
+    const connect = await within(dbRow).findByRole("button", { name: "Se connecter à la session sur Base de prod" });
+    fireEvent.click(connect);
+    expect(await screen.findByText("one-time-ticket")).toBeTruthy();
+    expect(calls.some((call) => call.path === "/sessions/session_db1/connect" && call.method === "POST")).toBe(true);
+    expect(window.localStorage.getItem("openbastion.portal.favorites.v1:u_alice")).toBeNull();
+  });
+
+  it("prefills the access request from the selected resource without putting secrets in the URL", async () => {
+    const emptySessions = { sessions: [], next: "" };
+    const { api } = fakeApi({
+      ...login,
+      "GET /me/accounts": { body: catalogue },
+      "GET /me/sessions?limit=50&status=active": { body: emptySessions },
+      "GET /me/sessions?limit=50&status=pending_approval": { body: emptySessions },
+    });
+    render(<App api={api} />);
+    signIn();
+    await screen.findByText(/3 comptes utilisables/);
+    openResources();
+    await screen.findByRole("table");
+    await waitFor(() => expect((screen.getAllByRole("button", { name: "Demander l'accès" })[0] as HTMLButtonElement).disabled).toBe(false));
+    const dbRow = screen.getAllByRole("row").find((row) => row.textContent?.includes("acc_db1"))!;
+    fireEvent.click(within(dbRow).getByRole("button", { name: "Demander l'accès" }));
+    expect(await screen.findByRole("heading", { name: "Demander un accès" })).toBeTruthy();
+    expect((screen.getByLabelText("Compte") as HTMLSelectElement).value).toBe("acc_db1");
+    expect(window.location.search).not.toMatch(/ticket|token|secret|password/i);
+  });
+
   it("never renders, even once, the catalogue read under another token", async () => {
     const { api } = fakeApi({
       "GET /me/accounts": [{ body: { accounts: [acc("acc_alice", "Compte d'Alice")], truncated: false } }, () => new Promise<Answer>(() => {})],

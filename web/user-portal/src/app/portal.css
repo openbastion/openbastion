@@ -27,3 +27,18 @@
 .portal-request-title { margin: 0; font-size: 1.05rem; }
 .portal-language { display: grid; gap: var(--ob-space-1, 0.25rem); }
 .portal-language span { font-size: 0.78rem; }
+.portal-resource-controls { display: flex; flex-wrap: wrap; align-items: end; gap: var(--ob-space-3, 0.75rem); }
+.portal-favorite-filter { display: inline-flex; align-items: center; gap: var(--ob-space-2, 0.5rem); min-height: 2.5rem; }
+.portal-resource-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: var(--ob-space-3, 0.75rem); }
+.portal-resource-card { display: grid; align-content: start; gap: var(--ob-space-3, 0.75rem); min-width: 0; padding: var(--ob-space-4, 1rem); border: 1px solid var(--ob-color-border-subtle); border-radius: var(--ob-radius-md, 0.5rem); }
+.portal-resource-card h2 { margin: 0; font-size: 1rem; }
+.portal-resource-card code { overflow-wrap: anywhere; }
+.portal-resource-card-head { display: flex; align-items: start; justify-content: space-between; gap: var(--ob-space-2, 0.5rem); }
+
+.portal-home-layout { display: grid; gap: var(--ob-space-4, 1rem); align-items: start; }
+.portal-resume-card { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ob-space-3, 0.75rem); padding: var(--ob-space-3, 0.75rem); border: 1px solid var(--ob-color-border-subtle); border-radius: var(--ob-radius-md, 0.5rem); }
+.portal-resume-card h3, .portal-resume-card p { margin: 0; }
+.portal-home-favorites { margin: 0; padding-left: 1.25rem; }
+.portal-home-favorites button { color: var(--ob-color-text-link); text-decoration: underline; }
+
+.portal-resume-action { display: grid; gap: var(--ob-space-2, 0.5rem); min-width: 0; }

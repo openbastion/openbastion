@@ -1,18 +1,91 @@
-import { useId, useState } from "react";
-import { Alert, Badge, Button, Input, Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow, surfaceClass } from "@openbastion/ui";
+import { useEffect, useMemo, useState } from "react";
+import { useNavigate, useSearchParams } from "react-router";
+import { Alert, Badge, Button, Input, Select, Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@openbastion/ui";
 import { text } from "../../shared/text";
 import { matches, type Catalogue } from "./catalogue";
 import { CatalogueProblem } from "./CatalogueProblem";
+import { useFavorites } from "./favorites";
+import { loadPage, type MySession } from "../sessions/sessions";
+import type { UsableAccount } from "./catalogue";
+import type { Api } from "../../shared/api";
+import { ResumeSessionAction } from "../sessions/ResumeSessionAction";
 
-// The portal's resources (ADR-0075, UP-02): the caller's catalogue, and a search over what it
-// exposes. Every value is rendered as text. Nothing here grants anything: the server decides each
-// session, and a catalogue account can still be refused (ADR-0161).
-export function Resources({ catalogue, onReload, onSignOut }: { catalogue: Catalogue; onReload: () => void; onSignOut: () => void }) {
-  const [query, setQuery] = useState("");
-  const searchId = useId();
+const protocols = ["ssh", "rdp", "vnc"] as const;
+type View = "cards" | "table";
+
+export function Resources({ api, requester, catalogue, onReload, onSignOut }: { api: Api; requester: string; catalogue: Catalogue; onReload: () => void; onSignOut: () => void }) {
+  const [params, setParams] = useSearchParams();
+  const navigate = useNavigate();
+  const favorites = useFavorites(requester);
+  const [view, setView] = useState<View>("table");
+  const [sessions, setSessions] = useState<MySession[]>([]);
+  const [sessionRead, setSessionRead] = useState<"loading" | "ready" | "unavailable">("loading");
+  const query = params.get("q") ?? "";
+  const protocol = params.get("protocol") ?? "";
+  const favoritesOnly = params.get("favorites") === "true";
   const loading = catalogue.status === "loading";
+
+  useEffect(() => {
+    if (catalogue.status !== "ready") return;
+    const catalogueIds = new Set(catalogue.accounts.map((a) => a.id));
+    favorites.reconcile(catalogueIds, !catalogue.truncated);
+  }, [catalogue, favorites.reconcile]);
+
+  useEffect(() => {
+    const ctl = new AbortController();
+    setSessionRead("loading");
+    Promise.all([
+      loadPage(api, requester, "active", "", ctl.signal),
+      loadPage(api, requester, "pending_approval", "", ctl.signal),
+    ]).then((pages) => {
+      if (ctl.signal.aborted) return;
+      if (pages.some((p) => p === null)) { setSessionRead("unavailable"); return; }
+      setSessions(pages.flatMap((p) => p?.sessions ?? []));
+      setSessionRead("ready");
+    }).catch(() => { if (!ctl.signal.aborted) setSessionRead("unavailable"); });
+    return () => ctl.abort();
+  }, [api, requester]);
+
+  const sessionByAccount = useMemo(() => {
+    const result = new Map<string, MySession>();
+    for (const s of sessions) {
+      const previous = result.get(s.privilegedAccountId);
+      if (!previous || (s.status === "active" && previous.status !== "active")) result.set(s.privilegedAccountId, s);
+    }
+    return result;
+  }, [sessions]);
+
+  const shown = useMemo(() => catalogue.status === "ready" ? catalogue.accounts.filter((a) =>
+    matches(a, query) && (!protocol || a.protocol === protocol) && (!favoritesOnly || favorites.ids.has(a.id)),
+  ) : [], [catalogue, query, protocol, favoritesOnly, favorites.ids]);
+
+  const updateParam = (name: string, value: string) => {
+    const next = new URLSearchParams(params);
+    if (value) next.set(name, value); else next.delete(name);
+    setParams(next, { replace: false });
+  };
+  const clearFilters = () => setParams(new URLSearchParams(), { replace: false });
+  const actionFor = (account: UsableAccount) => {
+    const session = sessionByAccount.get(account.id);
+    if (session?.status === "active") {
+      if (session.protocol === account.protocol && ["ssh", "rdp", "vnc"].includes(account.protocol)) {
+        return { kind: "resume" as const, label: text.resources.resume, session };
+      }
+      return { kind: "none" as const, label: text.resources.actionUnavailable };
+    }
+    if (session?.status === "pending_approval") return { kind: "navigate" as const, label: text.resources.viewRequest, path: "/requests" };
+    return { kind: "navigate" as const, label: text.resources.requestAccess, path: `/requests?account=${encodeURIComponent(account.id)}` };
+  };
+  const renderAction = (account: UsableAccount) => {
+    const action = actionFor(account);
+    if (sessionRead !== "ready") return <Button type="button" variant="primary" disabled>{action.label}</Button>;
+    if (action.kind === "resume") return <ResumeSessionAction api={api} session={action.session} accountName={account.name || account.id} />;
+    if (action.kind === "none") return <span className="ob-muted">{action.label}</span>;
+    return <Button type="button" variant="primary" onClick={() => navigate(action.path)}>{action.label}</Button>;
+  };
+
   return (
-    <section className={`${surfaceClass} portal-resources`} aria-labelledby="portal-resources-title" aria-busy={loading}>
+    <section className="ob-surface portal-resources" aria-labelledby="portal-resources-title" aria-busy={loading}>
       <div className="portal-section-head">
         <h1 id="portal-resources-title">{text.resources.title}</h1>
         <Button type="button" variant="secondary" onClick={onReload} disabled={loading}>{text.resources.reload}</Button>
@@ -22,61 +95,69 @@ export function Resources({ catalogue, onReload, onSignOut }: { catalogue: Catal
       {catalogue.status === "ready" ? (
         <>
           {catalogue.truncated ? <Alert tone="warning">{text.resources.truncated}</Alert> : null}
-          {catalogue.accounts.length === 0 ? (
-            <p role="status">{text.resources.empty}</p>
-          ) : (
-            <CatalogueTable accounts={catalogue.accounts} query={query} setQuery={setQuery} searchId={searchId} />
+          {!favorites.persistent ? <p className="ob-muted" role="status">{text.resources.storageMemory}</p> : null}
+          {catalogue.accounts.length === 0 ? <p role="status">{text.resources.empty}</p> : (
+            <>
+              <div className="portal-resource-controls">
+                <div className="portal-search" role="search">
+                  <label htmlFor="portal-resource-search">{text.resources.search}</label>
+                  <Input id="portal-resource-search" type="search" value={query} maxLength={200} autoComplete="off" spellCheck={false} onChange={(e) => updateParam("q", e.target.value)} />
+                </div>
+                <label className="portal-search">
+                  <span>{text.resources.protocol}</span>
+                  <Select value={protocol} onChange={(e) => updateParam("protocol", e.target.value)}>
+                    <option value="">{text.resources.all}</option>
+                    {protocols.map((p) => <option key={p} value={p}>{p.toUpperCase()}</option>)}
+                  </Select>
+                </label>
+                <label className="portal-favorite-filter">
+                  <input type="checkbox" checked={favoritesOnly} onChange={(e) => updateParam("favorites", e.target.checked ? "true" : "")} />
+                  {text.resources.favoritesOnly}
+                </label>
+                <div className="portal-actions" role="group" aria-label={text.resources.viewTable}>
+                  <Button type="button" variant={view === "cards" ? "primary" : "secondary"} aria-pressed={view === "cards"} onClick={() => setView("cards")}>{text.resources.viewCards}</Button>
+                  <Button type="button" variant={view === "table" ? "primary" : "secondary"} aria-pressed={view === "table"} onClick={() => setView("table")}>{text.resources.viewTable}</Button>
+                </div>
+              </div>
+              <p role="status" className="ob-muted">{text.resources.shown(shown.length, catalogue.accounts.length)}</p>
+              {shown.length === 0 ? <div><p role="status">{query ? text.resources.noMatch : text.resources.noResults}</p><Button type="button" variant="ghost" onClick={clearFilters}>{text.resources.clearFilters}</Button></div> : null}
+              {view === "cards" && shown.length > 0 ? (
+                <div className="portal-resource-grid">
+                  {shown.map((account) => {
+                    const favorite = favorites.ids.has(account.id);
+                    return <article className="portal-resource-card" key={account.id}>
+                      <div className="portal-resource-card-head">
+                        <h2>{account.name || account.id}</h2>
+                        <Button type="button" variant="ghost" aria-pressed={favorite} aria-label={favorite ? text.resources.unfavorite : text.resources.favorite} onClick={() => favorites.toggle(account.id)}>{favorite ? "★" : "☆"}</Button>
+                      </div>
+                      <p><Badge tone="neutral">{account.protocol.toUpperCase()}</Badge>{" "}{account.approvalRequired ? <Badge tone="warning">{text.resources.approvalRequired}</Badge> : <Badge tone="neutral">{text.resources.approvalNone}</Badge>}</p>
+                      <code>{account.id}</code>
+                      {renderAction(account)}
+                    </article>;
+                  })}
+                </div>
+              ) : null}
+              {view === "table" && shown.length > 0 ? (
+                <Table>
+                  <TableCaption>{text.resources.caption}</TableCaption>
+                  <TableHeader><TableRow><TableHead>{text.resources.name}</TableHead><TableHead>{text.resources.id}</TableHead><TableHead>{text.resources.protocol}</TableHead><TableHead>{text.resources.approval}</TableHead><TableHead>{text.resources.favorite}</TableHead><TableHead>{text.sessions.actions}</TableHead></TableRow></TableHeader>
+                  <TableBody>{shown.map((a) => {
+                    const favorite = favorites.ids.has(a.id);
+                    return <TableRow key={a.id}>
+                      <TableCell>{a.name || "—"}</TableCell><TableCell><code>{a.id}</code></TableCell><TableCell>{a.protocol}</TableCell>
+                      <TableCell>{a.approvalRequired ? <Badge tone="warning">{text.resources.approvalRequired}</Badge> : <Badge tone="neutral">{text.resources.approvalNone}</Badge>}</TableCell>
+                      <TableCell><Button type="button" variant="ghost" aria-pressed={favorite} aria-label={favorite ? text.resources.unfavorite : text.resources.favorite} onClick={() => favorites.toggle(a.id)}>{favorite ? "★" : "☆"}</Button></TableCell>
+                      <TableCell>{renderAction(a)}</TableCell>
+                    </TableRow>;
+                  })}</TableBody>
+                </Table>
+              ) : null}
+              {sessionRead === "unavailable" ? <p className="ob-muted">{text.resources.actionUnavailable}</p> : null}
+            </>
           )}
         </>
       ) : null}
       {catalogue.status !== "loading" && catalogue.status !== "ready" ? <CatalogueProblem status={catalogue.status} onSignOut={onSignOut} /> : null}
     </section>
-  );
-}
-
-function CatalogueTable({ accounts, query, setQuery, searchId }: {
-  accounts: Extract<Catalogue, { status: "ready" }>["accounts"];
-  query: string;
-  setQuery: (q: string) => void;
-  searchId: string;
-}) {
-  const shown = accounts.filter((a) => matches(a, query));
-  return (
-    <>
-      <div className="portal-search" role="search">
-        <label htmlFor={searchId}>{text.resources.search}</label>
-        <Input id={searchId} type="search" value={query} maxLength={200} autoComplete="off" spellCheck={false} onChange={(e) => setQuery(e.target.value)} />
-      </div>
-      <p role="status" className="ob-muted">{text.resources.shown(shown.length, accounts.length)}</p>
-      {shown.length === 0 ? (
-        <p>{text.resources.noMatch}</p>
-      ) : (
-        <Table>
-          <TableCaption>{text.resources.caption}</TableCaption>
-          <TableHeader>
-            <TableRow>
-              <TableHead>{text.resources.name}</TableHead>
-              <TableHead>{text.resources.id}</TableHead>
-              <TableHead>{text.resources.protocol}</TableHead>
-              <TableHead>{text.resources.approval}</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {shown.map((a) => (
-              <TableRow key={a.id}>
-                <TableCell>{a.name || "—"}</TableCell>
-                <TableCell><code>{a.id}</code></TableCell>
-                <TableCell>{a.protocol}</TableCell>
-                <TableCell>
-                  {a.approvalRequired
-                    ? <Badge tone="warning">{text.resources.approvalRequired}</Badge>
-                    : <Badge tone="neutral">{text.resources.approvalNone}</Badge>}
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      )}
-    </>
   );
 }
