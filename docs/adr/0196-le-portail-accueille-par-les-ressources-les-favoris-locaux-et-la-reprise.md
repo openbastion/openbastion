@@ -1,6 +1,6 @@
 # ADR-0196 — Le portail accueille par la reprise de session, les ressources et des favoris locaux
 
-**Statut** `Proposé` · 11 décembre 2026 · en attente du go du propriétaire. La conception a été validée sur maquettes le 11 décembre 2026 ([proposition](../ui/proposition-ui-ux/README.md)) ; cet ADR n'autorise pas à lui seul la mise en œuvre.
+**Statut** `Accepté` · 12 décembre 2026. La conception a été validée sur maquettes le 11 décembre 2026 ([proposition](../ui/proposition-ui-ux/README.md)) ; le propriétaire a autorisé la mise en œuvre le 12 décembre 2026.
 
 **Contexte** — Le portail liste le catalogue (`GET /me/accounts` : `id`, `name`, `protocol`, `approvalRequired`, `truncated`, 500 au plus) et les sessions (`GET /me/sessions`). Reprendre un travail demande de passer par la liste des sessions ; rien ne met en avant les comptes habituels. Le navigateur ne garde que des préférences non sensibles (thème, langue). Touche ADR-0161 (lectures en libre-service), ADR-0183 (routes), ADR-0184 (catalogue FR/EN). Écrans [01](../ui/proposition-ui-ux/ecrans/01-portail-accueil.md) et [02](../ui/proposition-ui-ux/ecrans/02-portail-ressources.md).
 

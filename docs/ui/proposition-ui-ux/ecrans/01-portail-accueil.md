@@ -9,9 +9,9 @@
 | Fonctionnalité | Statut |
 | --- | --- |
 | Identité, rôles et compteurs de comptes | [Livré] |
-| Reprise rapide des sessions actives | [Interface] |
-| Rappel des demandes en attente | [Interface] |
-| Section Favoris | [Interface] |
+| Reprise rapide des sessions actives | [Livré] |
+| Rappel des demandes en attente | [Livré] |
+| Section Favoris | [Livré] |
 
 ## Comportements et interactions
 
