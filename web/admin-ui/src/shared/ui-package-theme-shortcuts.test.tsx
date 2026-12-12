@@ -60,6 +60,23 @@ describe("useAppShortcuts", () => {
     expect(onPalette).toHaveBeenCalledTimes(2);
   });
 
+  it("does not reinterpret a key already handled by a remote screen", () => {
+    const onPalette = vi.fn();
+    const onDestination = vi.fn();
+    render(
+      <>
+        <Shortcuts onPalette={onPalette} onDestination={onDestination} />
+        <div data-testid="remote-screen" onKeyDown={(event) => event.preventDefault()} tabIndex={0} />
+      </>,
+    );
+    const remoteScreen = screen.getByTestId("remote-screen");
+    expect(fireEvent.keyDown(remoteScreen, { key: "k", code: "KeyK", ctrlKey: true })).toBe(false);
+    expect(fireEvent.keyDown(remoteScreen, { key: "k", code: "KeyK", metaKey: true })).toBe(false);
+    expect(fireEvent.keyDown(remoteScreen, { key: "2", code: "Digit2", altKey: true, shiftKey: true })).toBe(false);
+    expect(onPalette).not.toHaveBeenCalled();
+    expect(onDestination).not.toHaveBeenCalled();
+  });
+
   it("maps Alt+Shift+1…6 to a destination index, but not 7 or a bare digit", () => {
     const onDestination = vi.fn();
     render(<Shortcuts onPalette={vi.fn()} onDestination={onDestination} />);
