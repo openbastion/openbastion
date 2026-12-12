@@ -329,6 +329,9 @@ describe("form, feedback, surface, overlay, navigation, content, page and screen
       // The live sessions workspace (family 21): its headings' ids, the regions that point at them and the
       // workspace's and the queue's data-slot are not classes.
       if (/(?<!(\bid|aria-labelledby|data-slot)=)["'` ](sessions-live-[a-z-]+|session-tabs|session-alert-tab-badge)["'` ]/.test(text)) converted.push(file);
+      // The history, recordings and alerts tabs (family 22): no class of their own; the history table keeps
+      // `session-history-table`, a class of the mockup's shared table rules.
+      if (/(?<!(\bid|aria-labelledby)=)["'` ](session-(history|recordings|alerts|toolbar-date|history-toolbar|alerts-toolbar|alerts-table)|session-recordings-(layout|list|rows)|session-recording-(row|row-id|row-meta|preview|preview-heading|preview-commands|preview-footer|footer|truncated|search|replay))["'` ]/.test(text)) converted.push(file);
       // The builder's id (`account-filter-builder`, its trigger's aria-controls) is not a class.
       if (/(?<!(\bid|aria-controls)=)["'` ]account-filter-(bar|trigger|trigger-icon|chevron|count|toolbar-actions|scope|builder|rules|rule|join-control|join-placeholder|field|operator|value|remove|actions|builder-footer)["'` ]/.test(text)) converted.push(file);
       // The saved view form is a Form: the form's display and gap won over the rule's, and stay after its class.
