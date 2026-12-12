@@ -82,8 +82,8 @@ export function AppRouter({ api, navigate: externalNavigate }: { api: Api; navig
   );
 
   const pageElements: Record<Destination, React.ReactNode> = {
-    home: <Home who={who} catalogue={catalogue} onResources={() => onNavigate("resources")} onSignOut={signOut} />,
-    resources: <Resources catalogue={catalogue} onReload={reload} onSignOut={signOut} />,
+    home: <Home api={api} who={who} catalogue={catalogue} accountNames={accountNames} onResources={() => onNavigate("resources")} onSignOut={signOut} />,
+    resources: who ? <Resources api={api} requester={who.sub} catalogue={catalogue} onReload={reload} onSignOut={signOut} /> : <Navigate to="/" replace />,
     requests: who ? <Requests api={api} requester={who.sub} catalogue={catalogue} onSignOut={signOut} onSessions={() => onNavigate("sessions")} /> : <Navigate to="/" replace />,
     approvals: who ? <Approvals api={api} me={who.sub} onSignOut={signOut} /> : <Navigate to="/" replace />,
     activity: <Activity api={api} onSignOut={signOut} />,
