@@ -7060,6 +7060,17 @@ Validation de l'incrément 65 :
   - `make ui-test ui-build` vert (476, 264).
 - **Suite** : les classes `reference-*` partagées et les tableaux de la maquette (sections 09 et 16), puis les sections 17 à 19.
 
+## 12 décembre 2026 — Le test d'enregistrement RDP lit comme la Gateway
+
+`TestRDPRecording_WhatTheOperatorSawIsWhatAnAuditorReplays` (`services/proxy/rdp-vnc-proxy/internal/interfaces/rdp_recording_test.go`) échouait par intermittence dans le job Windows Server 2022 en 32 bpp, avec `waited 30s for the sealed recording`. Échecs constatés : run 48741263209 du 11 décembre, puis run 48948277494, tentatives 1 et 2 (PR #478).
+
+- **Cause probable : la limite de réception du client du test.** Le client gRPC du test lisait avec la limite par défaut, 4 Mio. Or une lecture du Video Recorder porte jusqu'à 4 Mio d'images (`MaxReadBytes`), plus leur enveloppe protobuf (environ 27 octets par image).
+  - Mesure : 168 images totalisant 4 Mio font un message de 4 198 883 octets.
+  - Sur un vrai serveur gRPC, ce message est refusé par un client à la limite par défaut (`ResourceExhausted: received message larger than max (4198883 vs. 4194304)`). Il est reçu en entier avec la limite de la Gateway, 5 Mio (`api-gateway`, `video_recorder_grpc.go`).
+  - Une lecture qui remplit sa borne à quelques kilo-octets près était donc refusée. La boucle d'attente jetait l'erreur, et l'enregistrement, pourtant scellé, paraissait ne pas l'être : le proxy n'a journalisé aucun `sealing screen recording`.
+- **Correctif, dans le test seul.** Le client du test reçoit la limite de la Gateway. La boucle d'attente garde la dernière lecture et la journalise si le test échoue : l'erreur gRPC, ou le nombre d'images et l'état du scellement. Le produit n'est pas touché : seule la Gateway lit des segments, et sa limite couvre la borne du Recorder.
+- **Ce qui n'est pas prouvé.** La cause est déduite du mécanisme mesuré, pas lue dans un journal Windows : les journaux des échecs ne portaient pas l'erreur. Si l'échec revient, le test dit maintenant ce que la lecture a vu.
+
 ## 11 décembre 2026 — Chrome qui n'ouvre pas son port DevTools : l'échec dit pourquoi
 
 - **Constaté** : `TestScreenFlow_RDPResizeInAHeadlessBrowser` a échoué deux fois sur « Chrome did not open its DevTools port » : le 20 novembre (job 2022 32 bpp de `feat/kerberos-credssp-2`) et le 11 décembre (job fr-FR de #471, ancienne tête). C'est le seul cas de ce genre parmi les 40 derniers runs Windows en échec. La cause est inconnue : `startHeadlessChrome` jetait la sortie de Chrome et ne regardait pas s'il était mort. Elle attendait donc les 30 s dans les deux cas.
