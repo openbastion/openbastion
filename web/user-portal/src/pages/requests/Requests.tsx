@@ -1,4 +1,5 @@
 import { FormEvent, useCallback, useEffect, useId, useRef, useState } from "react";
+import { useSearchParams } from "react-router";
 import { Alert, Badge, Button, Input, Select, Textarea, surfaceClass } from "@openbastion/ui";
 import { ApiError, type Api } from "../../shared/api";
 import { text } from "../../shared/text";
@@ -133,8 +134,11 @@ function RequestForm({ api, requester, accounts, truncated, onRecorded, onSessio
   onRecorded: () => void;
   onSessions: () => void;
 }) {
+  const [searchParams] = useSearchParams();
+  const requestedAccount = searchParams.get("account") ?? "";
+  const initialAccount = accounts.some((a) => a.id === requestedAccount) ? requestedAccount : "";
   const ids = { account: useId(), justification: useId(), duration: useId(), ticket: useId() };
-  const [f, setF] = useState({ account: "", justification: "", duration: "60", ticket: "" });
+  const [f, setF] = useState({ account: initialAccount, justification: "", duration: "60", ticket: "" });
   const [invalid, setInvalid] = useState<Partial<Record<Field, string>>>({});
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [sending, setSending] = useState(false);
