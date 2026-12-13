@@ -149,7 +149,7 @@ type Phase = { name: "connecting" } | { name: "live"; expiresAt?: Date } | { nam
 // Nothing typed is kept, logged or shown. The attach is single use: a lost connection does not come
 // back on its own, the person asks for a new one (onReconnect, another POST /connect). The screen
 // knows no route but the attach it is given, holds no token and stores nothing (ADR-0162 §2).
-export function ScreenView({ attach, text, onReconnect, onClose, renderPaste, deps = browserDeps, hud }: {
+export function ScreenView({ attach, text, onReconnect, onClose, renderPaste, deps = browserDeps, hud, active = true, onPhaseChange }: {
   attach: string;
   text: ScreenText;
   onReconnect: () => void;
@@ -157,11 +157,15 @@ export function ScreenView({ attach, text, onReconnect, onClose, renderPaste, de
   renderPaste?: (offer: PasteOffer) => ReactNode;
   deps?: ScreenDeps;
   hud?: { account: string; protocol: "rdp" | "vnc"; expiresAt: string; onTerminate: () => Promise<void> | void };
+  active?: boolean;
+  onPhaseChange?: (phase: "connecting" | "live" | "ended") => void;
 }) {
   // The words of the moment, read where the socket's handlers need them: a new text object at each
   // render must not open the screen again.
   const words = useRef(text);
   words.current = text;
+  const phaseChange = useRef(onPhaseChange);
+  phaseChange.current = onPhaseChange;
   const canvas = useRef<HTMLCanvasElement>(null);
   const area = useRef<HTMLDivElement>(null);
   const hudElement = useRef<HTMLDivElement>(null);
@@ -214,6 +218,7 @@ export function ScreenView({ attach, text, onReconnect, onClose, renderPaste, de
     const url = attachUrl(attach, window.location);
     if (!url) {
       setPhase({ name: "ended", message: words.current.unreadable });
+      phaseChange.current?.("ended");
       return;
     }
     const ws = deps.open(url, SUBPROTOCOL);
@@ -237,6 +242,7 @@ export function ScreenView({ attach, text, onReconnect, onClose, renderPaste, de
       setRelativePointerLocked(false);
       socket.current = null;
       setPhase({ name: "ended", message });
+      phaseChange.current?.("ended");
       ws.close();
     };
     ws.onmessage = (event) => {
@@ -257,6 +263,7 @@ export function ScreenView({ attach, text, onReconnect, onClose, renderPaste, de
         setClipboardFrom(message.clipboardFromTarget);
         setPaste(message.pasteKey ? { sessionId: message.sessionId, protocol: message.protocol, key: message.pasteKey } : null);
         setPhase({ name: "live", expiresAt: message.expiresAt });
+        phaseChange.current?.("live");
       } else if (message.type === "end") {
         finish(words.current.end(message.text));
       } else {
@@ -349,7 +356,7 @@ export function ScreenView({ attach, text, onReconnect, onClose, renderPaste, de
   // A resizable session (ADR-0095) is asked for the size of the room the page has: once it says it
   // resizes, then each time the window has stopped changing size, and only when that size changes.
   useEffect(() => {
-    if (!resizable) return;
+    if (!resizable || !active) return;
     let last = "";
     let timer: ReturnType<typeof setTimeout> | null = null;
     const ask = () => {
@@ -372,11 +379,12 @@ export function ScreenView({ attach, text, onReconnect, onClose, renderPaste, de
       window.removeEventListener("resize", later);
       if (timer !== null) clearTimeout(timer);
     };
-  }, [resizable, deps, send]);
+  }, [resizable, active, deps, send]);
 
   // Keyed by physical key: the release must name what the press named, even if Shift went up first.
   // RDP takes the physical key itself, VNC the character it gives here; before the HELLO, nothing.
   function onKeyDown(e: KeyboardEvent) {
+    if (!active) return;
     e.preventDefault();
     // The way out of the screen, by the keyboard alone (WCAG 2.1.2): Ctrl+Alt+Shift+Esc gives the
     // keyboard back to the page. Esc is not sent; the blur releases what the target holds down.
@@ -395,6 +403,7 @@ export function ScreenView({ attach, text, onReconnect, onClose, renderPaste, de
   }
 
   function onKeyUp(e: KeyboardEvent) {
+    if (!active) return;
     e.preventDefault();
     const key = pressed.current.get(e.code);
     if (key === undefined) return;
@@ -513,6 +522,11 @@ export function ScreenView({ attach, text, onReconnect, onClose, renderPaste, de
   }
 
   // Frame coordinates, inside the frame: the proxy closes the session on anything outside.
+  useEffect(() => {
+    if (active) return;
+    onBlur();
+  }, [active]);
+
   function position(e: { clientX: number; clientY: number }): { x: number; y: number } | null {
     const f = frame.current;
     const c = canvas.current;
@@ -560,6 +574,7 @@ export function ScreenView({ attach, text, onReconnect, onClose, renderPaste, de
   }
 
   function onPointerMove(e: PointerEvent) {
+    if (!active) return;
     if (document.pointerLockElement === canvas.current) return; // relative deltas arrive as mousemove
     const at = position(e);
     if (!at) return;
@@ -568,6 +583,7 @@ export function ScreenView({ attach, text, onReconnect, onClose, renderPaste, de
   }
 
   function onMouseMove(e: MouseEvent<HTMLCanvasElement>) {
+    if (!active) return;
     if (document.pointerLockElement !== canvas.current) return;
     if ((e.buttons & ~0x07) !== 0) { document.exitPointerLock?.(); return; } // side buttons are not part of MOUSEREL
     buttons.current = e.buttons; // standard DOM primary, secondary and auxiliary buttons
@@ -575,6 +591,7 @@ export function ScreenView({ attach, text, onReconnect, onClose, renderPaste, de
   }
 
   function onPointerButtons(e: PointerEvent) {
+    if (!active) return;
     e.preventDefault();
     canvas.current?.focus();
     if (document.pointerLockElement === canvas.current) {
@@ -592,6 +609,7 @@ export function ScreenView({ attach, text, onReconnect, onClose, renderPaste, de
   }
 
   function onWheel(e: WheelEvent) {
+    if (!active) return;
     if (document.pointerLockElement === canvas.current) { e.preventDefault(); return; }
     const at = position(e);
     if (!at || e.deltaY === 0) return;
@@ -696,7 +714,7 @@ export function ScreenView({ attach, text, onReconnect, onClose, renderPaste, de
       <canvas
         ref={canvas}
         className={`${pointerDrawn ? "screen-canvas pointer-drawn" : "screen-canvas"}${displayMode === "actual" ? " screen-canvas-actual" : ""}`}
-        tabIndex={0}
+        tabIndex={active ? 0 : -1}
         role="application"
         aria-roledescription={text.roleDescription}
         aria-label={text.canvasAria}

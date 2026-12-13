@@ -284,6 +284,14 @@ const fr = {
   },
   // What the screen says (@openbastion/screen, ADR-0162): the portal's own words. The paste of a
   // secret (ADR-0133) is not offered here: it needs a security key, which the portal does not take.
+  screenWorkspace: {
+    title: "Espace des écrans distants",
+    tabs: "Sessions distantes ouvertes",
+    backgroundRecorded: "Enregistrée en arrière-plan",
+    count: (count: number, max: number) => `${count} / ${max} écrans`,
+    closeTab: (account: string) => `Fermer l'écran de ${account}`,
+    limitReached: "Quatre écrans sont déjà ouverts. Fermez-en un avant d'en ouvrir un autre.",
+  },
   screen: {
     close: "Fermer l'écran",
     ctrlAltDel: "Ctrl+Alt+Suppr",

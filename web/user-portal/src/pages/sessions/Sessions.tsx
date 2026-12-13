@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ScreenView } from "@openbastion/screen";
 import { Alert, Badge, Button, Select, Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow, surfaceClass, type BadgeTone } from "@openbastion/ui";
 import { ApiError, type Api } from "../../shared/api";
 import { text } from "../../shared/text";
 import { localeCode } from "../../shared/i18n/language";
-import { isScreenProtocol, loadPage, remainingMinutes, sessionStatuses, validScreenAttach, validSession, validTicket, type MySession, type SessionStatus, type SshTicket } from "./sessions";
+import { isScreenProtocol, loadPage, remainingMinutes, sessionStatuses, validSession, validTicket, type MySession, type SessionStatus, type SshTicket } from "./sessions";
 import { TicketPanel } from "./TicketPanel";
+import { useScreenWorkspace } from "../../app/ScreenWorkspace";
 
 // The portal's sessions (ADR-0075, UP-04): the caller's history from GET /me/sessions, and the
 // requester's actions — connecting an SSH session (a one-time ticket, shown and never kept),
@@ -58,10 +58,11 @@ export function Sessions({ api, requester, accountNames, onSignOut }: {
   const [ticket, setTicket] = useState<{ sessionId: string; ticket: SshTicket } | null>(null);
   // The screen shown: the session and its attach path. Opening one first takes the previous screen
   // away, so that a reopened screen is a new one, on a new socket (the attach is single use).
-  const [screen, setScreen] = useState<{ session: MySession; attach: string } | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const inFlight = useRef<AbortController | null>(null);
   const acting = useRef(false);
+  const { openScreen: openInWorkspace, closeScreen, terminatedSessionIds } = useScreenWorkspace();
+  const seenTerminations = useRef(terminatedSessionIds.size);
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 30_000);
@@ -92,6 +93,12 @@ export function Sessions({ api, requester, accountNames, onSignOut }: {
     return () => inFlight.current?.abort();
   }, [load, status]);
 
+  useEffect(() => {
+    if (terminatedSessionIds.size <= seenTerminations.current) return;
+    seenTerminations.current = terminatedSessionIds.size;
+    load("", status, []);
+  }, [terminatedSessionIds, load, status]);
+
   const reload = () => load("", status, []);
   const hideTicket = useCallback(() => setTicket(null), []);
 
@@ -121,11 +128,8 @@ export function Sessions({ api, requester, accountNames, onSignOut }: {
     setBusy(s.id);
     setNotice(null);
     setTicket(null);
-    setScreen(null);
     try {
-      const a = validScreenAttach(await api.connectScreen<unknown>(s.id), s);
-      if (a) setScreen({ session: s, attach: a.attach });
-      else setNotice({ tone: "danger", message: text.sessions.errors.unexpectedAttach });
+      await openInWorkspace(s, name(s) ?? s.privilegedAccountId);
     } catch (err) {
       setNotice(actionProblem(err, "connect"));
     } finally {
@@ -133,7 +137,6 @@ export function Sessions({ api, requester, accountNames, onSignOut }: {
       setBusy(null);
     }
   }
-  const closeScreen = useCallback(() => setScreen(null), []);
 
   async function terminate(s: MySession) {
     if (acting.current) return;
@@ -144,7 +147,7 @@ export function Sessions({ api, requester, accountNames, onSignOut }: {
       const ended = validSession(await api.request<unknown>("DELETE", `/sessions/${encodeURIComponent(s.id)}`));
       setConfirming(null);
       if (ticket?.sessionId === s.id) setTicket(null);
-      if (screen?.session.id === s.id) setScreen(null);
+      closeScreen(s.id);
       setNotice({ tone: "success", message: text.sessions.terminated(s.id) });
       if (ended && ended.id === s.id && ended.requestedBy === requester) {
         setList((l) => (l.phase === "ready" ? { ...l, sessions: l.sessions.map((x) => (x.id === s.id ? ended : x)) } : l));
@@ -180,19 +183,6 @@ export function Sessions({ api, requester, accountNames, onSignOut }: {
       {notice ? <Alert tone={notice.tone}>{notice.message}</Alert> : null}
       {ticket ? (
         <TicketPanel sessionId={ticket.sessionId} ticket={ticket.ticket} onDone={hideTicket} />
-      ) : null}
-      {screen ? (
-        <section className="portal-screen" aria-labelledby="portal-screen-title">
-          <h2 id="portal-screen-title">{text.sessions.screenTitle(name(screen.session) ?? screen.session.privilegedAccountId)}</h2>
-          <ScreenView
-            attach={screen.attach}
-            text={text.screen}
-            onReconnect={() => void openScreen(screen.session)}
-            onClose={closeScreen}
-            hud={{ account: name(screen.session) ?? screen.session.privilegedAccountId, protocol: screen.session.protocol as "rdp" | "vnc", expiresAt: screen.session.expiresAt, onTerminate: () => terminate(screen.session) }}
-          />
-          <p className="ob-muted">{text.sessions.screenNoTransfer}</p>
-        </section>
       ) : null}
       {list.phase === "loading" ? <p role="status">{text.sessions.loading}</p> : null}
       {list.phase === "expired" ? (

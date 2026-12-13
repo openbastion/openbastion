@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ScreenView } from "@openbastion/screen";
 import { Alert, Badge, Button, surfaceClass } from "@openbastion/ui";
 import { useNavigate } from "react-router";
 import { ApiError, type Api, type Who } from "../../shared/api";
@@ -8,8 +7,9 @@ import { localeCode } from "../../shared/i18n/language";
 import type { Catalogue } from "../resources/catalogue";
 import { CatalogueProblem } from "../resources/CatalogueProblem";
 import { useFavorites } from "../resources/favorites";
-import { loadPage, remainingMinutes, validScreenAttach, validTicket, type MySession, type SshTicket } from "../sessions/sessions";
+import { loadPage, remainingMinutes, validTicket, type MySession, type SshTicket } from "../sessions/sessions";
 import { TicketPanel } from "../sessions/TicketPanel";
+import { useScreenWorkspace } from "../../app/ScreenWorkspace";
 
 type SessionRead = { status: "loading" } | { status: "ready"; active: MySession[]; pending: MySession[] } | { status: "expired" | "unavailable" };
 const dateTime = () => new Intl.DateTimeFormat(localeCode(), { dateStyle: "short", timeStyle: "short" });
@@ -19,10 +19,20 @@ export function Home({ api, who, catalogue, accountNames, onResources, onSignOut
   const [read, setRead] = useState<SessionRead>({ status: "loading" });
   const [now, setNow] = useState(Date.now());
   const [ticket, setTicket] = useState<{ sessionId: string; value: SshTicket } | null>(null);
-  const [screen, setScreen] = useState<{ session: MySession; attach: string } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const acting = useRef(false);
+  const { openScreen: openInWorkspace, terminatedSessionIds } = useScreenWorkspace();
+
+  useEffect(() => {
+    if (terminatedSessionIds.size === 0) return;
+    setRead((current) => {
+      if (current.status !== "ready") return current;
+      const active = current.active.filter((session) => !terminatedSessionIds.has(session.id));
+      const pending = current.pending.filter((session) => !terminatedSessionIds.has(session.id));
+      return active.length === current.active.length && pending.length === current.pending.length ? current : { ...current, active, pending };
+    });
+  }, [terminatedSessionIds, read]);
 
   useEffect(() => {
     // Let the catalogue and primary shell paint first; if the user immediately navigates away,
@@ -54,25 +64,17 @@ export function Home({ api, who, catalogue, accountNames, onResources, onSignOut
   const favoriteState = useFavorites(who?.sub ?? "");
   const favorites = useMemo(() => catalogue.status === "ready" ? catalogue.accounts.filter((a) => favoriteState.ids.has(a.id)) : [], [catalogue, favoriteState.ids]);
 
-  async function terminateScreenSession(session: MySession) {
-    await api.request<unknown>("DELETE", `/sessions/${encodeURIComponent(session.id)}`);
-    setScreen(null);
-    setRead((current) => current.status === "ready" ? { ...current, active: current.active.filter((item) => item.id !== session.id) } : current);
-  }
-
   async function connect(session: MySession) {
     if (acting.current) return;
     acting.current = true;
-    setBusy(session.id); setProblem(null); setTicket(null); setScreen(null);
+    setBusy(session.id); setProblem(null); setTicket(null);
     try {
       if (session.protocol === "ssh") {
         const value = validTicket(await api.request<unknown>("POST", `/sessions/${encodeURIComponent(session.id)}/connect`));
         if (value) setTicket({ sessionId: session.id, value });
         else setProblem(text.sessions.errors.unexpectedTicket);
       } else if (session.protocol === "rdp" || session.protocol === "vnc") {
-        const value = validScreenAttach(await api.connectScreen<unknown>(session.id), session);
-        if (value) setScreen({ session, attach: value.attach });
-        else setProblem(text.sessions.errors.unexpectedAttach);
+        await openInWorkspace(session, accountNames.get(session.privilegedAccountId) || session.privilegedAccountId);
       }
     } catch (err) {
       setProblem(err instanceof ApiError && err.status === 401 ? text.catalogue.expired : text.sessions.errors.connectUnavailable);
@@ -111,7 +113,6 @@ export function Home({ api, who, catalogue, accountNames, onResources, onSignOut
         {<div><h3>{text.home.favorites}</h3>{favorites.length === 0 ? <p>{text.home.noFavorites}</p> : <ul className="portal-home-favorites">{favorites.map((a) => <li key={a.id}><button type="button" onClick={() => navigate(`/resources?q=${encodeURIComponent(a.id)}&favorites=true`)}>{a.name || a.id}</button> <Badge>{a.protocol.toUpperCase()}</Badge></li>)}</ul>}{!favoriteState.persistent ? <p className="ob-muted">{text.home.storageMemory}</p> : null}</div>}
         {problem ? <Alert tone="danger">{problem}</Alert> : null}
         {ticket ? <TicketPanel sessionId={ticket.sessionId} ticket={ticket.value} onDone={() => setTicket(null)} /> : null}
-        {screen ? <section className="portal-screen" aria-label={text.sessions.screenTitle(accountNames.get(screen.session.privilegedAccountId) || screen.session.privilegedAccountId)}><ScreenView attach={screen.attach} text={text.screen} onReconnect={() => void connect(screen.session)} onClose={() => setScreen(null)} hud={{ account: accountNames.get(screen.session.privilegedAccountId) || screen.session.privilegedAccountId, protocol: screen.session.protocol as "rdp" | "vnc", expiresAt: screen.session.expiresAt, onTerminate: () => terminateScreenSession(screen.session) }} /></section> : null}
       </section>
     </div>
   );
