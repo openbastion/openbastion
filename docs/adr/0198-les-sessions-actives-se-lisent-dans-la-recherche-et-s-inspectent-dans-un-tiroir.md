@@ -31,3 +31,9 @@ La vue `live` ajoute une liste obtenue par `GET /sessions/search?status=active`,
 Le contrat `Session` est réaligné : le Broker émet `createdAt` depuis les métadonnées de session ; `targetHost` est retiré du schéma OpenAPI, car le Broker ne le sert pas et l'écran affiche le compte cible, pas l'hôte.
 
 L'incrément 2 couvrira le tiroir `?inspect=<id>` et ses quatre onglets, avec lectures à l'ouverture, instantané d'activité et contrôle des capacités.
+
+## Précisions contractuelles — recherche et inspection
+
+La route, les paramètres et le schéma OpenAPI doivent décrire exactement la réponse effectivement émise par le Session Broker. En particulier, aucun champ tel que `targetHost` ne doit rester documenté s'il n'est pas produit et autorisé ; `createdAt` doit avoir une source serveur définie et un format stable. Le test de contrat compare le JSON réel à OpenAPI, et non seulement le schéma isolément.
+
+Les filtres visibles (état, fenêtre temporelle, pagination et recherche) sont transmis au serveur ; les valeurs partageables sont reflétées dans l'URL sans secret, jeton ni donnée sensible. La fenêtre maximale de 31 jours, la page de 50 résultats et la limite d'examen de 500 sessions par page restent celles du contrat ADR-0080 et sont validées côté serveur. La recherche conserve la règle d'autorisation existante : les lectures servies au titre d'une politique sont auditées avant réponse et échouent sans réponse si l'événement ne peut être écrit ; les lectures du demandeur et du décideur suivent les exemptions déjà définies par le contrat, sans leur ajouter artificiellement une obligation d'audit. L'ouverture du tiroir déclenche une seule lecture ; l'onglet Activité ne charge qu'un instantané autorisé par `recording:session:read`, jamais le contenu d'enregistrement complet par simple ouverture.

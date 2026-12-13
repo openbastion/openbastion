@@ -22,3 +22,8 @@
 
 - **Le bénéficiaire fait sa demande, l'administrateur approuve** : livré aujourd'hui, et suffisant dans la plupart des cas.
 - **L'administrateur ouvre et utilise la session d'un autre** : mêle les responsabilités.
+
+
+## Précisions contractuelles — identité et attribution
+
+Les champs `requestedBy` et `onBehalfOf` sont obligatoires et immuables après création ; ils proviennent respectivement du jeton vérifié et d'une sélection de bénéficiaire résolue côté serveur, jamais de valeurs libres acceptées sans contrôle. Les deux identités sont présentes dans les événements de création, d'approbation, de connexion, de transfert, de terminaison, de révocation et de rapport. Conformément à la décision, seul le bénéficiaire obtient le rattachement de session et le ticket ; l'administrateur demandeur ne peut pas les récupérer au titre de son rôle et doit utiliser une demande ordinaire pour son propre accès. L'interface ne doit pas déduire un droit de rattachement du seul rôle d'administrateur. Une identité éphémère n'est activée que si le connecteur cible sait réellement créer le compte, appliquer le profil et confirmer la suppression ; sinon l'option est indisponible et la session n'est pas présentée comme utilisant une identité éphémère. Une suppression non confirmée déclenche une alerte et une tâche de réconciliation auditée.

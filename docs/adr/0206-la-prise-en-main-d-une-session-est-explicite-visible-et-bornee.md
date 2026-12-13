@@ -22,3 +22,8 @@
 
 - **Terminer la session et ouvrir la sienne** : possible aujourd'hui, perd le contexte de l'utilisateur.
 - **Mode exclusif seul** : plus simple à attribuer, mais empêche l'assistance conjointe.
+
+
+## Précisions contractuelles — attribution et durée de prise en main
+
+La durée maximale de 15 minutes est un plafond serveur non extensible par le client ; une politique peut imposer une durée plus courte. Le consentement du demandeur est explicite et renouvelé pour chaque prise en main, sauf politique de notification préalablement configurée et autorisée. Chaque événement d'entrée porte l'identité de l'acteur réel (demandeur ou administrateur) en plus de l'identité technique de la session. Le format d'enregistrement et les exports/replays préservent cette attribution sans fusionner les deux acteurs. La perte de l'audit ou de l'enregistrement interrompt immédiatement la prise en main et restitue le contrôle au demandeur. Le retour de contrôle est confirmé par le serveur, jamais déduit de la seule fermeture du panneau UI.
