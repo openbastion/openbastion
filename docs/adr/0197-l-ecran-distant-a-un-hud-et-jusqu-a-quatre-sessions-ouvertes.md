@@ -32,8 +32,8 @@ La mise en œuvre est autorisée par incréments, en commençant par la correcti
 
 La mention de ces mesures reste explicite : elles sont observées côté navigateur, ne sont ni estimées ni extrapolées en FPS ou en débit réseau. Les valeurs sont localisées en français et en anglais. Le HUD replié conserve son comportement antérieur et masque la ligne de mesures.
 
-## 2026-12-13 — incrément 5 : validation multi-écrans sur Gateway réelle
+## 2026-12-13 — incrément 5 : test multi-écrans ajouté
 
 Le test `TestScreenFlow_VNCInAHeadlessBrowser` ouvre deux sessions VNC distinctes depuis le User Portal servi par une Gateway réelle, avec les services Gateway, Broker, Vault, Authorization, Authentication, proxy écran et Video Recorder démarrés comme processus réels. Chrome ouvre les deux écrans depuis la liste des sessions. Le test vérifie deux onglets et deux canevas montés, l'exclusivité du panneau visible, le maintien des deux connexions à l'état `live` après bascule, l'acheminement d'une frappe depuis l'écran actif vers la cible, puis la réception de la terminaison des deux sessions. Les deux comptes Vault sont distincts et pointent vers la cible RFB de test ; les deux sessions passent chacune par leur propre demande de connexion et leur propre rattachement d'écran.
 
-Ce test lève la condition de livraison du point 5 de la décision : les onglets multi-écrans sont validés de bout en bout avec deux écrans sur une Gateway réelle. Il s'exécute dans la phase d'intégration PostgreSQL, avec le portail construit et Chrome disponible.
+Ce test est la preuve attendue pour lever la condition de livraison du point 5. La décision ne sera considérée validée qu'après son succès dans le job PostgreSQL de la CI, qui construit les deux interfaces, exige Chrome et impose une cible TigerVNC réelle au lieu d'autoriser un saut silencieux.
