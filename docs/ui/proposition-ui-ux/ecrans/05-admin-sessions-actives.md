@@ -1,6 +1,6 @@
 # 05 — Admin : sessions actives consultables
 
-**Statut** [Interface] · **Route** `/sessions/live` sous `/ui` · **Décision** [ADR-0198](../../../adr/0198-les-sessions-actives-se-lisent-dans-la-recherche-et-s-inspectent-dans-un-tiroir.md)
+**Statut** [Livré] pour la liste active (incrément 1), [Interface] pour le tiroir · **Route** `/sessions/live` sous `/ui` · **Décision** [ADR-0198](../../../adr/0198-les-sessions-actives-se-lisent-dans-la-recherche-et-s-inspectent-dans-un-tiroir.md)
 
 ![Liste des sessions actives que l'appelant peut consulter](../images/05-admin-sessions-actives.png)
 
@@ -9,7 +9,7 @@
 | Fonctionnalité | Statut |
 | --- | --- |
 | Terminer une session | [Livré] |
-| Liste lisible des sessions actives | [Interface] |
+| Liste lisible des sessions actives | [Livré] (recherche auditée, fenêtre bornée, actualisation manuelle) |
 | Inspecter | [Interface], [écran 06](06-admin-inspection.md) |
 | Latence, FPS, inactivité, IP source | Aucune colonne |
 | Verrouiller, déconnecter sans terminer, mise à jour en direct | [Cible] |

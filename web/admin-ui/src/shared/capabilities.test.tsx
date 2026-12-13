@@ -101,7 +101,7 @@ describe("capabilities in the Admin UI", () => {
   });
 
   it("greys the session request and the decisions, and leaves out the recordings, for a caller without them", async () => {
-    const pending = { id: "sess_9", status: "pending_approval", protocol: "ssh", requestedBy: "user_alice", privilegedAccountId: "acc_1", justification: "patch", breakGlass: false, approvalRequired: true, expiresAt: "2030-01-01T00:00:00Z" };
+    const pending = { id: "sess_9", status: "pending_approval", protocol: "ssh", requestedBy: "user_alice", privilegedAccountId: "acc_1", justification: "patch", breakGlass: false, approvalRequired: true, createdAt: "2026-11-15T08:00:00Z", expiresAt: "2030-01-01T00:00:00Z" };
     const { api } = fakeApi({ "GET /sessions": { body: { items: [pending], page: 1, pageSize: 20, totalItems: 1 } } });
     within_({}, <Sessions />, api, "user_bob");
     expect(((await screen.findByRole("button", { name: "Approuver la session sess_9" })) as HTMLButtonElement).disabled).toBe(true);
@@ -110,7 +110,7 @@ describe("capabilities in the Admin UI", () => {
   });
 
   it("lets the requester end and open their own session, and greys both for someone else without the right", () => {
-    const active = { id: "sess_1", status: "active", protocol: "rdp", requestedBy: "user_alice", privilegedAccountId: "acc_1", justification: "patch", breakGlass: false, expiresAt: "2030-01-01T00:00:00Z" };
+    const active = { id: "sess_1", status: "active", protocol: "rdp", requestedBy: "user_alice", privilegedAccountId: "acc_1", justification: "patch", breakGlass: false, createdAt: "2026-11-15T08:00:00Z", expiresAt: "2030-01-01T00:00:00Z" };
     const { api } = fakeApi({});
     const mine = within_({}, <SessionDetail session={active} onOpenScreen={vi.fn()} onTerminate={vi.fn()} />, api, "user_alice");
     expect((screen.getByRole("button", { name: "Mettre fin" }) as HTMLButtonElement).disabled).toBe(false);

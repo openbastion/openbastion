@@ -13,6 +13,7 @@ const session: Session = {
   privilegedAccountId: "account-1",
   justification: "maintenance",
   breakGlass: false,
+  createdAt: "2026-11-15T08:00:00Z",
   expiresAt: "2026-11-15T09:00:00Z",
 };
 

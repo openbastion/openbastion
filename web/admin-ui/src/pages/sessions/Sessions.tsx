@@ -20,6 +20,7 @@ import { SessionHistory } from "./SessionHistory";
 import { MySessions } from "./MySessions";
 import { SessionRecordings } from "./SessionRecordings";
 import { SessionAlerts } from "./SessionAlerts";
+import { ActiveSessions } from "./ActiveSessions";
 import { BreakGlassReviews } from "./BreakGlassReviews";
 import { RecordingPanel } from "../audit/Recording";
 import { useRoutedView } from "../../shared/useRoutedView";
@@ -379,6 +380,8 @@ export function Sessions({
               )}
             </section>
           </div>
+
+          {!pendingLoading ? <ActiveSessions /> : null}
 
           <Modal
             open={requestFormOpen}
