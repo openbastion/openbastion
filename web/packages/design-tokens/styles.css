@@ -264,7 +264,9 @@ button:disabled:active {
 .screen-canvas {
   display: block;
   max-width: 100%;
+  max-height: calc(100vh - 10rem);
   height: auto;
+  object-fit: contain;
   margin-top: 0.75rem;
   background: var(--navy);
   border: 1px solid var(--line-strong);
@@ -281,6 +283,134 @@ button:disabled:active {
 
 .screen-canvas[hidden] {
   display: none;
+}
+
+/* ADR-0197 increment 2: compact floating controls over the remote desktop. The recorded state
+   remains visible in the collapsed state; the toolbar never intercepts the remote canvas below. */
+.screen-hud {
+  position: sticky;
+  z-index: 20;
+  top: 0.65rem;
+  display: grid;
+  justify-items: center;
+  width: fit-content;
+  max-width: min(100%, 76rem);
+  margin: 0 auto -3.2rem;
+  padding: 0.35rem;
+  color: var(--ob-color-text-primary);
+  background: color-mix(in srgb, var(--ob-color-bg-surface) 94%, transparent);
+  border: 1px solid var(--ob-color-border-subtle);
+  border-radius: 999px;
+  box-shadow: var(--ob-shadow-overlay);
+  backdrop-filter: blur(14px);
+  transition: opacity 180ms ease, transform 180ms ease;
+}
+
+.screen-hud.is-collapsed {
+  transform: translateY(-0.2rem);
+}
+
+.screen-hud-main,
+.screen-hud-panel,
+.screen-hud-confirm {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+
+.screen-hud-main > [data-slot="button"],
+.screen-hud-panel > [data-slot="button"],
+.screen-hud-confirm > [data-slot="button"] {
+  min-height: 2rem;
+  padding: 0.3rem 0.55rem;
+  font-size: 0.76rem;
+  white-space: nowrap;
+}
+
+.screen-hud-identity {
+  display: grid;
+  gap: 0.05rem;
+  min-width: 5rem;
+  padding: 0 0.45rem;
+  font-size: 0.76rem;
+}
+
+.screen-hud-identity span,
+.screen-hud-remaining {
+  color: var(--ob-color-text-secondary);
+  font-size: 0.68rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.screen-hud-recorded {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.35rem 0.55rem;
+  color: var(--ob-color-status-success-text, var(--ob-color-text-primary));
+  background: var(--ob-color-bg-surface-subtle);
+  border: 1px solid var(--ob-color-border-subtle);
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.screen-hud-recorded > span {
+  color: var(--ob-color-status-success, #16834a);
+  font-size: 0.62rem;
+}
+
+.screen-hud-panel,
+.screen-hud-confirm {
+  max-width: 100%;
+  padding: 0.35rem 0.2rem 0.1rem;
+}
+
+.screen-hud.is-collapsed .screen-hud-identity,
+.screen-hud.is-collapsed .screen-hud-remaining,
+.screen-hud.is-collapsed .screen-hud-main > [data-slot="button"]:not(.screen-hud-pin) {
+  display: none;
+}
+
+.screen-hud.is-collapsed .screen-hud-main {
+  justify-content: center;
+}
+
+.screen-display-actual .screen-canvas-actual {
+  max-width: none;
+  max-height: none;
+  width: auto;
+  height: auto;
+}
+
+.screen-display-actual {
+  overflow-x: auto;
+}
+
+.screen-toolbar-fallback {
+  margin-bottom: 0.5rem;
+}
+
+@media (max-width: 760px) {
+  .screen-hud {
+    position: sticky;
+    top: 0.25rem;
+    max-width: calc(100vw - 1rem);
+    border-radius: var(--radius-md);
+  }
+  .screen-hud-main {
+    gap: 0.15rem;
+  }
+  .screen-hud-identity {
+    min-width: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .screen-hud { transition: none; }
 }
 
 /* The clipboard (ADR-0096): what crossed it, as text, never larger than its own box. */
@@ -1316,3 +1446,21 @@ button:disabled:active {
 .route-error { max-width: 32rem; margin: 3rem auto; padding: 1.5rem; text-align: center; color: var(--ob-color-text-primary); background: var(--ob-color-bg-surface); border: 1px solid var(--ob-color-status-danger); border-radius: 0.75rem; }
 .route-error p { color: var(--ob-color-text-secondary); }
 .simulated-drawer[data-variant="sheet"][data-side="right"] { top: 0; right: 0; bottom: 0; left: auto; width: min(28rem, calc(100vw - 1.5rem)); max-height: none; height: 100%; transform: none; border-radius: 0; }
+
+.screen:fullscreen {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  width: 100vw;
+  height: 100vh;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 1rem;
+  background: var(--ob-color-bg-canvas);
+}
+
+.screen:fullscreen .screen-canvas {
+  max-width: 100%;
+  max-height: calc(100vh - 7rem);
+  margin-inline: auto;
+}

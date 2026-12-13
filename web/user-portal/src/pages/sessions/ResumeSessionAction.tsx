@@ -11,12 +11,20 @@ export function ResumeSessionAction({ api, session, accountName }: { api: Api; s
   const [ticket, setTicket] = useState<SshTicket | null>(null);
   const [attach, setAttach] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  const [terminated, setTerminated] = useState(false);
   const acting = useRef(false);
+
+  async function terminateScreenSession() {
+    await api.request<unknown>("DELETE", `/sessions/${encodeURIComponent(session.id)}`);
+    setAttach(null);
+    setProblem(null);
+    setTerminated(true);
+  }
 
   async function resume() {
     if (acting.current) return;
     acting.current = true;
-    setBusy(true); setProblem(null); setTicket(null); setAttach(null);
+    setBusy(true); setProblem(null); setTerminated(false); setTicket(null); setAttach(null);
     try {
       if (session.protocol === "ssh") {
         const value = validTicket(await api.request<unknown>("POST", `/sessions/${encodeURIComponent(session.id)}/connect`));
@@ -32,12 +40,13 @@ export function ResumeSessionAction({ api, session, accountName }: { api: Api; s
 
   return (
     <div className="portal-resume-action">
-      <Button type="button" variant="primary" disabled={busy} aria-label={session.protocol === "ssh" ? text.sessions.connectLabel(accountName) : text.sessions.openScreenLabel(accountName)} onClick={() => void resume()}>
+      <Button type="button" variant="primary" disabled={busy || terminated} aria-label={session.protocol === "ssh" ? text.sessions.connectLabel(accountName) : text.sessions.openScreenLabel(accountName)} onClick={() => void resume()}>
         {busy ? text.sessions.connecting : session.protocol === "ssh" ? text.sessions.connect : text.sessions.openScreen}
       </Button>
       {problem ? <Alert tone="danger">{problem}</Alert> : null}
+      {terminated ? <Alert tone="success">{text.sessions.terminated(session.id)}</Alert> : null}
       {ticket ? <TicketPanel sessionId={session.id} ticket={ticket} onDone={() => setTicket(null)} /> : null}
-      {attach ? <section className="portal-screen" aria-label={text.sessions.screenTitle(accountName)}><ScreenView attach={attach} text={text.screen} onReconnect={() => void resume()} onClose={() => setAttach(null)} /></section> : null}
+      {attach ? <section className="portal-screen" aria-label={text.sessions.screenTitle(accountName)}><ScreenView attach={attach} text={text.screen} onReconnect={() => void resume()} onClose={() => setAttach(null)} hud={{ account: accountName, protocol: session.protocol as "rdp" | "vnc", expiresAt: session.expiresAt, onTerminate: terminateScreenSession }} /></section> : null}
     </div>
   );
 }

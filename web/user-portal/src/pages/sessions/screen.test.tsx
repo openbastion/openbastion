@@ -196,9 +196,12 @@ describe("User Portal — UP-05, the screen of a session (ADR-0162)", () => {
     expect(FakeSocket.opened[0].url).toBe(`ws://${window.location.host}/sessions/s1/screen`);
     expect(FakeSocket.opened[0].protocol).toBe("openbastion.screen.v1");
     // In the portal's words.
-    expect(screen.getByText("Connexion à la cible…")).toBeTruthy();
+    expect(screen.getByText("Connexion à la cible…", { selector: "[data-slot=alert]" })).toBeTruthy();
     FakeSocket.opened[0].receive(hello("s1", "rdp"));
     expect(screen.getByText("Connecté. En attente de la première image enregistrée…")).toBeTruthy();
+    expect(screen.getByText("Enregistrée")).toBeTruthy();
+    expect(screen.getByText("Serveur Windows", { selector: "strong" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Saisie" }));
     expect(screen.getByRole("button", { name: "Ctrl+Alt+Suppr" })).toBeTruthy();
     // No file transfer by a screen (ADR-0170): said, rather than left for the user to look for.
     expect(screen.getByText(/Pas de transfert de fichiers par un écran RDP ou VNC/)).toBeTruthy();
@@ -221,7 +224,7 @@ describe("User Portal — UP-05, the screen of a session (ADR-0162)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Rouvrir l'écran" }));
     await waitFor(() => expect(FakeSocket.opened).toHaveLength(2));
     expect(connects(calls)).toHaveLength(2);
-    expect(screen.getByText("Connexion à la cible…")).toBeTruthy();
+    expect(screen.getByText("Connexion à la cible…", { selector: "[data-slot=alert]" })).toBeTruthy();
   });
 
   it("says an unknown end in its own words, never the proxy's text", async () => {
@@ -278,6 +281,23 @@ describe("User Portal — UP-05, the screen of a session (ADR-0162)", () => {
     FakeSocket.opened[0].receive(hello("s1", "rdp", true));
     expect(screen.getByText("Connecté. En attente de la première image enregistrée…")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /mot de passe/i })).toBeNull();
+  });
+
+  it("keeps recording status visible in the HUD and requires confirmation to terminate", async () => {
+    const { calls } = await openSessions([session("s1")], {
+      "POST /sessions/s1/connect": { body: attach("s1") },
+      "DELETE /sessions/s1": { body: session("s1", { status: "terminated" }) },
+    });
+    fireEvent.click(openButton()!);
+    await socketOpened();
+    FakeSocket.opened[0].receive(hello("s1", "rdp"));
+    expect(screen.getByText("Enregistrée")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Terminer la session distante" }));
+    expect(calls.filter((call) => call.method === "DELETE")).toHaveLength(0);
+    expect(screen.getByRole("group", { name: /Confirmer la terminaison de cette session/ })).toBeTruthy();
+    fireEvent.click(within(screen.getByRole("group", { name: /Confirmer la terminaison de cette session/ })).getByRole("button", { name: "Terminer la session" }));
+    await screen.findByText("La session s1 est terminée.");
+    expect(calls.filter((call) => call.method === "DELETE")).toHaveLength(1);
   });
 
   it("closes the screen when its session is terminated", async () => {

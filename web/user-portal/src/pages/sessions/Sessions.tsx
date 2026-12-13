@@ -189,6 +189,7 @@ export function Sessions({ api, requester, accountNames, onSignOut }: {
             text={text.screen}
             onReconnect={() => void openScreen(screen.session)}
             onClose={closeScreen}
+            hud={{ account: name(screen.session) ?? screen.session.privilegedAccountId, protocol: screen.session.protocol as "rdp" | "vnc", expiresAt: screen.session.expiresAt, onTerminate: () => terminate(screen.session) }}
           />
           <p className="ob-muted">{text.sessions.screenNoTransfer}</p>
         </section>
