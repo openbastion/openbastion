@@ -39,7 +39,7 @@ Invariants touchés : ADR-0003 (les secrets ne traversent jamais le control plan
 - (+) Les profils PuTTY (import Windows `.reg`) et Remmina (`.remmina`) sont explicitement pris en compte, sans confondre leur format de configuration avec un conteneur de credentials ou avec le format propriétaire WALLIX `.puttywab`.
 - (−) Un profil seul ne garantit pas un lancement « un clic » : certains clients exigent une saisie interactive ou le Desktop Client pour recevoir le ticket sans le persister.
 - (−) Le format `.rdp` ne sera pas activé tant que l'authentification à ticket du RDP Proxy et son handoff natif ne sont pas prouvés de bout en bout ; aucune insertion du ticket dans les champs de mot de passe n'est admise.
-- (−) Le format `.obconn` (et non une extension ambiguë ou non spécifiée telle que `.obcom`) et le client Desktop Flutter nécessitent une spécification de schéma, une politique de mise à jour et une validation stricte des entrées avant leur livraison.
+- (−) Le format `.obconn` et le client Desktop Flutter nécessitent une spécification de schéma, une politique de mise à jour et une validation stricte des entrées avant leur livraison.
 - (−) Les profils natifs et les paramètres de proxy varient selon les versions de clients ; la matrice de compatibilité doit être maintenue.
 - (−) Cet ADR ne crée pas un nouveau service, ne définit pas encore les routes exactes ni les migrations PostgreSQL et ne rend pas disponibles des protocoles dont les proxies ou mécanismes d'authentification ne sont pas implémentés.
 - (−) Les tests doivent prouver l'absence de secrets dans les fichiers, arguments, variables, logs et fichiers temporaires, ainsi que l'impossibilité d'atteindre directement une cible.
