@@ -44,6 +44,7 @@ describe("remote screen workspace (ADR-0197 increment 3)", () => {
       fireEvent.click(screen.getByRole("button", { name: `open-${id}` }));
       await screen.findByTestId(`screen-s${id.slice(1)}`);
     }
+    expect(screen.getByRole("heading", { name: /écran de la session sur Server s4|session screen on Server s4/i })).toBeTruthy();
     expect(screen.getAllByRole("tab")).toHaveLength(4);
     expect(calls).toHaveLength(4);
     expect(screen.getByTestId("screen-s1").getAttribute("data-active")).toBe("false");

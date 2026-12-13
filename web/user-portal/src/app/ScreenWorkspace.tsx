@@ -138,6 +138,7 @@ export function ScreenWorkspaceProvider({ api, children }: { api: Api; children:
             const selected = activeId === item.session.id;
             return (
               <div className="screen-workspace-panel" key={item.session.id} id={`screen-panel-${item.session.id}`} role="tabpanel" aria-labelledby={`screen-tab-${item.session.id}`} hidden={!selected}>
+                <h2 id={selected ? "portal-screen-title" : undefined}>{text.sessions.screenTitle(item.accountName)}</h2>
                 <ScreenView
                   key={`${item.session.id}:${item.generation}`}
                   attach={item.attach}
