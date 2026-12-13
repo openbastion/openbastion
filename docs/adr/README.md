@@ -292,7 +292,7 @@ Admin UI, portail utilisateur, système de conception, notifications vers les me
 | 13 | [ADR-0167](0167-la-migration-des-classes-ob-vers-tailwind-garde-le-rendu-a-l-identique.md) | La migration des classes `ob-*` vers Tailwind garde le rendu à l'identique : ordre des feuilles, `data-slot`, `tailwind-merge` et banc d'équivalence | Accepté |
 | 14 | [ADR-0168](0168-l-admin-ui-et-le-user-portal-partagent-la-meme-page-de-connexion.md) | L'Admin UI et le User Portal partagent la même page de connexion ; l'accent de chaque application vient des tokens | Accepté |
 | 15 | [ADR-0169](0169-le-user-portal-recoit-sa-propre-url-de-retour-oidc-enregistree-dans-la-tentative.md) | Le User Portal reçoit sa propre URL de retour OIDC, enregistrée dans la tentative de connexion | Accepté |
-| 16 | [ADR-0098](0098-le-client-desktop-est-natif-go-et-construit-avec-fyne.md) | Le client Desktop OpenBastion est une application native Go construite avec Fyne | Proposé |
+| 16 | [ADR-0098](0098-le-client-desktop-utilise-flutter.md) | Le client Desktop OpenBastion utilise Flutter | Accepté |
 | 17 | [ADR-0074](0074-slack-et-teams-recoivent-les-notifications-dans-leur-format-sans-nouveau-service.md) | Slack et Teams reçoivent les notifications dans leur format, sans nouveau service | Accepté |
 | 18 | [ADR-0185](0185-le-user-portal-est-servable-par-la-gateway-dans-la-previsualisation-base44.md) | Le User Portal est servi par la Gateway dans la prévisualisation Base44 | Accepté |
 | 19 | [ADR-0213](0213-profils-de-connexion-natifs-et-lancement-securise-des-sessions.md) | Les profils de connexion natifs ne contiennent aucun ticket et le lancement réutilise le Broker | Proposé |
@@ -481,7 +481,7 @@ Dans l'ordre des numéros, c'est-à-dire l'ordre où les décisions ont été pr
 | [ADR-0095](0095-le-proxy-rdp-ouvre-les-canaux-virtuels-d-une-liste-fermee-en-commencant-par-le-redimensionnement.md) | Le proxy RDP ouvre les canaux virtuels d'une liste fermée, en commençant par le redimensionnement | Accepté | Proxy écran RDP et VNC |
 | [ADR-0096](0096-le-presse-papiers-rdp-texte-par-sens-enregistre-et-audite.md) | Le presse-papiers RDP passe du texte, dans chaque sens selon une politique, enregistré et audité | Accepté | Proxy écran RDP et VNC |
 | [ADR-0097](0097-un-secret-du-vault-est-saisi-dans-la-session-par-le-proxy-jamais-par-le-presse-papiers.md) | Un secret est saisi dans la session par le proxy, pour tous les protocoles, sans passer par le presse-papiers ni par l'enregistrement | Accepté | Proxy écran RDP et VNC |
-| [ADR-0098](0098-le-client-desktop-est-natif-go-et-construit-avec-fyne.md) | Le client Desktop OpenBastion est une application native Go construite avec Fyne | Proposé | Interfaces et notifications |
+| [ADR-0098](0098-le-client-desktop-utilise-flutter.md) | Le client Desktop OpenBastion utilise Flutter | Accepté | Interfaces et notifications |
 | [ADR-0099](0099-la-licence-rds-complete-est-geree-sans-consommer-une-cal-par-connexion.md) | Le client RDP gère la licence RDS complète, sans consommer une licence d'accès par connexion | Accepté | Proxy écran RDP et VNC |
 | [ADR-0100](0100-credssp-accepte-kerberos-a-cote-de-ntlmv2-pour-les-domaines-sans-ntlm.md) | CredSSP accepte Kerberos à côté de NTLMv2, pour les domaines qui ferment NTLM | Accepté | Proxy écran RDP et VNC |
 | [ADR-0101](0101-le-proxy-rdp-annonce-le-pipeline-graphique-avec-des-codecs-sans-perte.md) | Le proxy RDP annonce le pipeline graphique (RDPGFX) avec des codecs sans perte seulement | Accepté | Proxy écran RDP et VNC |
