@@ -22,3 +22,10 @@
 
 - **Client natif seul** : sûr et livré, mais impose un logiciel sur le poste.
 - **SSH dans le navigateur (WebAssembly)** : le navigateur détiendrait la session SSH et il faudrait lui ouvrir un tunnel vers le proxy.
+
+
+## Précisions contractuelles — transport WebSocket
+
+Le rattachement WebSocket est authentifié et autorisé côté Gateway à partir de l'identité vérifiée ; aucun identifiant fourni par le navigateur ne peut se substituer à cette identité. La Gateway vérifie l'origine contre une liste autorisée, la session active, le demandeur, le protocole et le droit de rattachement avant d'ouvrir le flux vers le proxy SSH. L'ADR doit préciser le mécanisme d'authentification compatible avec l'API WebSocket du navigateur avant implémentation ; aucun jeton Bearer, ticket de session ou secret ne doit être placé dans l'URL, les paramètres de requête ou les journaux. Si un ticket de rattachement dédié est nécessaire, il doit être éphémère, à usage unique, lié à la session et au protocole, et consommé côté Gateway.
+
+Les limites de connexions simultanées, de taille de message, de débit entrant et sortant sont imposées côté serveur et configurables ; elles ne reposent pas sur le seul client. Les messages hors du sous-ensemble terminal / saisie / redimensionnement sont rejetés et ferment le rattachement. La déconnexion, révocation, expiration ou perte de l'enregistrement coupe le WebSocket. Aucun secret cible ni ticket réutilisable n'est envoyé au navigateur.

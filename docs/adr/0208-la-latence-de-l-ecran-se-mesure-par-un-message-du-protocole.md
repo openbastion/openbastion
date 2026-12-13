@@ -21,3 +21,8 @@
 
 - **Mesurer depuis les acquittements d'images** : dépend du rythme de la cible, pas du réseau seul.
 - **Sonde HTTP vers la Gateway** : ne suit pas le chemin du flux.
+
+
+## Précisions contractuelles — intégrité et limitation des sondes
+
+Le compteur de sonde est associé au rattachement d'écran courant ; le proxy rejette les compteurs inattendus, répétés ou hors séquence et ne renvoie qu'une réponse correspondant à une sonde reçue. L'intervalle minimal de cinq secondes est appliqué côté serveur également, afin qu'un client modifié ne puisse pas saturer le canal. La mesure utilise une horloge monotone du navigateur pour calculer l'aller-retour et ne compare pas les horloges du navigateur et du proxy. Une reconnexion réinitialise le compteur ; les messages de sonde ne sont jamais interprétés comme des entrées utilisateur, enregistrés ou audités. Le libellé demeure « navigateur ↔ OpenBastion » et la valeur n'est ni une mesure de latence cible ni un indicateur de disponibilité.

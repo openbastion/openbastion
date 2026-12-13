@@ -22,3 +22,8 @@
 
 - **Rejeu seul** : livré, mais après coup.
 - **Observation sans information du demandeur** : refusée par défaut ; seule une politique explicite pourrait s'en tenir à une notification.
+
+
+## Précisions contractuelles — contrôle de l'observateur
+
+La durée maximale d'observation est une limite de politique appliquée par le serveur, indépendante de l'horloge du navigateur ; sa valeur et son unité doivent être fixées dans la politique avant activation. La demande comporte une justification et une référence de ticket non secrète ; le serveur vérifie séparément le droit d'observer, le step-up MFA et la politique de consentement du compte. Le consentement reste le défaut ; une politique de notification seule doit être explicite, visible et autorisée. L'observateur ne reçoit aucun canal d'entrée : tout message clavier, souris, presse-papiers, redimensionnement ou contrôle provenant de son rattachement est rejeté et ce rattachement est fermé. Les événements de début et de fin sont corrélés à l'observateur, au demandeur, à la session et au motif. Une perte de l'audit, de l'enregistrement ou du flux autorisé met fin à l'observation sans affecter la session du demandeur.

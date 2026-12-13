@@ -21,3 +21,8 @@
 
 - **Garder deux étapes** : les échecs de la cérémonie et du nommage restent mêlés.
 - **Nommer après l'enregistrement** par `PATCH /auth/me/devices/{id}` : deux appels, et pas de session pendant l'enrôlement à la connexion.
+
+
+## Précisions contractuelles — expiration du défi
+
+Le défi serveur de cinq minutes reste l'unique autorité temporelle ; l'interface ne prolonge jamais sa validité et ne doit pas annoncer un enrôlement réussi avant la réponse positive de `enroll/confirm`. Le nom de l'appareil étant facultatif, l'utilisateur doit pouvoir le laisser vide pour terminer la cérémonie dans le délai. Si le contrat expose une échéance serveur, l'interface peut afficher un compte à rebours informatif sans en faire une preuve de validité ; sinon elle ne doit pas calculer une échéance à partir d'une horloge locale. À expiration, le parcours recommence avec un nouveau défi. Un échec après `navigator.credentials.create` doit être présenté comme un état potentiellement incomplet : la clé locale peut exister sans être enregistrée côté serveur et ne doit pas être présentée comme utilisable par OpenBastion.

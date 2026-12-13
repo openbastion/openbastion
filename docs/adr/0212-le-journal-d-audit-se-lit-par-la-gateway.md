@@ -21,3 +21,8 @@
 
 - **Interroger l'index de recherche** (OpenSearch) : rapide, mais sans preuve d'intégrité.
 - **Retirer les routes du contrat** : cohérent avec le code, mais laisse l'audit sans lecture dans l'interface.
+
+
+## Précisions contractuelles — lecture fail-closed
+
+La Gateway vérifie l'identité, la capacité propre définie par l'ADR et les filtres avant de demander la lecture au composant d'audit. Les événements retournés proviennent de la chaîne vérifiée, jamais d'une projection ou d'un index non vérifié présenté comme source de preuve. L'événement décrivant la lecture est acquitté avant la réponse HTTP ; si cet événement ne peut pas être écrit, si la chaîne ne peut pas être vérifiée ou si une dépendance nécessaire à cette vérification est indisponible, la Gateway retourne `503` sans corps partiel ni curseur réutilisable. Les champs exposés sont une liste blanche versionnée ; les valeurs brutes, secrets, contenus de session, tickets, jetons et données sensibles sont exclus. La même autorisation dédiée s'applique à la liste et au détail dans le périmètre de cet ADR ; toute séparation future des droits nécessite une décision explicite et une mise à jour OpenAPI. Chaque page est bornée côté serveur.

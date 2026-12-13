@@ -33,3 +33,10 @@
 - **Favoris côté serveur** : pas de fuite locale et synchronisation, mais une route, une table et des règles d'accès nouvelles. À reprendre si le stockage local est jugé trop exposé.
 - **Stocker les noms des comptes** : plus lisible hors catalogue, mais renseigne davantage.
 - **Connexion directe en un clic** : contournerait la justification et la durée.
+
+
+## Précisions contractuelles — profils natifs (alignement ADR-0213)
+
+Le point 4 (« Aucun contrat serveur nouveau ») concerne le catalogue, les favoris et la navigation de cet ADR ; il ne supprime pas le contrat de téléchargement de profil explicitement prévu par ADR-0213. Ce téléchargement porte sur une session existante dont la création et l'autorisation ont déjà été acceptées par le Session Broker. Une simple visibilité de la ressource ou le libellé « Autorisé » ne constitue pas à lui seul une session ni un droit de connexion.
+
+Le profil est un artefact de configuration non secret ; il ne contient ni ticket ni identifiant de session réutilisable comme capacité d'accès. Le téléchargement est distinct de « Accès immédiat », qui déclenche le parcours de lancement et l'émission d'un nouveau ticket éphémère. Le portail ne présente les actions que si la combinaison protocole / client / système est déclarée compatible ; une combinaison non validée reste indisponible.

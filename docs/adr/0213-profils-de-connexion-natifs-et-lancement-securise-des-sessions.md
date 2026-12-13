@@ -72,3 +72,20 @@ Invariants touchés : ADR-0003 (les secrets ne traversent jamais le control plan
 - ADR-0196 — Accueil du User Portal par les ressources, favoris et reprise ; son point 5 est clarifié par le présent ADR pour autoriser les profils natifs non secrets.
 - `docs/api/rest/openapi.yaml`
 - `docs/api/grpc/README.md`
+
+
+## Contrats de profil et critères d'interopérabilité
+
+### Format `.obconn`
+
+Le format `.obconn` est un document JSON versionné avec un champ de version de schéma obligatoire et une liste blanche de propriétés. Le contrat initial se limite aux identifiants opaques OpenBastion nécessaires à la résolution serveur, au protocole, à l'identifiant de format/client et aux préférences de présentation explicitement autorisées. Il n'accepte ni adresse IP/hostname cible, ni URL ou endpoint fourni par l'utilisateur, ni port arbitraire, ni chemin de commande, ni argument de processus, ni option de désactivation TLS/validation de clé d'hôte. Les champs inconnus, doublons de clés, types inattendus, versions non supportées, documents surdimensionnés et encodages invalides sont rejetés ; aucun comportement n'est inféré d'un champ absent. Le document est validé avant toute résolution ou action et reste purement déclaratif : son import ne crée pas de session, ne demande pas de ticket et ne lance pas de processus automatiquement.
+
+La taille maximale, la version initiale du schéma et les valeurs exactes de l'énumération des clients doivent être fixées dans la spécification normative du format avant d'activer l'import en production. En attendant, le téléchargement/import `.obconn` et toute ouverture automatique sont indisponibles ; aucun parseur permissif ou fallback ne doit être livré.
+
+### Contrat de téléchargement et lancement
+
+Le contrat REST est ajouté à OpenAPI avant le code applicatif. Il distingue explicitement : (a) la lecture des formats compatibles pour une session existante ; (b) le téléchargement d'un profil sans ticket ; (c) le lancement, qui repasse par `POST /sessions/{sessionId}/connect` et reçoit un ticket à usage unique via le canal éphémère validé. Le serveur choisit le nom de fichier et le type MIME à partir d'une liste blanche ; la réponse de téléchargement utilise `Cache-Control: no-store` et `Content-Disposition: attachment`, sans URL signée réutilisable ni ticket dans les en-têtes. Le contrat refuse les sessions expirées, révoquées, non autorisées ou appartenant à un autre demandeur. L'endpoint exact, les schémas de requête/réponse et les codes d'erreur sont publiés dans OpenAPI et la collection Postman avant implémentation.
+
+### Audit et tests obligatoires
+
+La corrélation d'audit distingue au minimum la demande de profil, le refus, le téléchargement, la demande de connexion, l'émission du ticket, sa consommation, son expiration et sa révocation. Chaque événement porte l'identité vérifiée, la session, la ressource, le protocole, le format/client et l'identifiant de corrélation ; aucun contenu de profil sensible, ticket, jeton ou secret n'est journalisé. L'événement préalable est acquitté avant le téléchargement ou le lancement. Les tests d'interopérabilité par couple protocole/client/OS vérifient le routage exclusif vers le proxy, l'absence de secrets dans le fichier, le registre, les arguments, l'environnement, les fichiers temporaires, les journaux et le stockage du client, ainsi que l'échec du rejeu et l'expiration du ticket. Les capacités non couvertes par ces tests restent désactivées.
