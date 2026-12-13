@@ -54,6 +54,12 @@ export function Home({ api, who, catalogue, accountNames, onResources, onSignOut
   const favoriteState = useFavorites(who?.sub ?? "");
   const favorites = useMemo(() => catalogue.status === "ready" ? catalogue.accounts.filter((a) => favoriteState.ids.has(a.id)) : [], [catalogue, favoriteState.ids]);
 
+  async function terminateScreenSession(session: MySession) {
+    await api.request<unknown>("DELETE", `/sessions/${encodeURIComponent(session.id)}`);
+    setScreen(null);
+    setRead((current) => current.status === "ready" ? { ...current, active: current.active.filter((item) => item.id !== session.id) } : current);
+  }
+
   async function connect(session: MySession) {
     if (acting.current) return;
     acting.current = true;
@@ -105,7 +111,7 @@ export function Home({ api, who, catalogue, accountNames, onResources, onSignOut
         {<div><h3>{text.home.favorites}</h3>{favorites.length === 0 ? <p>{text.home.noFavorites}</p> : <ul className="portal-home-favorites">{favorites.map((a) => <li key={a.id}><button type="button" onClick={() => navigate(`/resources?q=${encodeURIComponent(a.id)}&favorites=true`)}>{a.name || a.id}</button> <Badge>{a.protocol.toUpperCase()}</Badge></li>)}</ul>}{!favoriteState.persistent ? <p className="ob-muted">{text.home.storageMemory}</p> : null}</div>}
         {problem ? <Alert tone="danger">{problem}</Alert> : null}
         {ticket ? <TicketPanel sessionId={ticket.sessionId} ticket={ticket.value} onDone={() => setTicket(null)} /> : null}
-        {screen ? <section className="portal-screen" aria-label={text.sessions.screenTitle(accountNames.get(screen.session.privilegedAccountId) || screen.session.privilegedAccountId)}><ScreenView attach={screen.attach} text={text.screen} onReconnect={() => void connect(screen.session)} onClose={() => setScreen(null)} /></section> : null}
+        {screen ? <section className="portal-screen" aria-label={text.sessions.screenTitle(accountNames.get(screen.session.privilegedAccountId) || screen.session.privilegedAccountId)}><ScreenView attach={screen.attach} text={text.screen} onReconnect={() => void connect(screen.session)} onClose={() => setScreen(null)} hud={{ account: accountNames.get(screen.session.privilegedAccountId) || screen.session.privilegedAccountId, protocol: screen.session.protocol as "rdp" | "vnc", expiresAt: screen.session.expiresAt, onTerminate: () => terminateScreenSession(screen.session) }} /></section> : null}
       </section>
     </div>
   );

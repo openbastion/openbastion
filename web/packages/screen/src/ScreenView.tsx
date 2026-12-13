@@ -42,6 +42,26 @@ export interface ScreenText {
     pastedToTarget: string;
     copiedFromTarget: string;
   };
+  hud?: {
+    recorded: string;
+    pin: string;
+    unpin: string;
+    display: string;
+    fullscreen: string;
+    exitFullscreen: string;
+    fit: string;
+    actualSize: string;
+    input: string;
+    clipboard: string;
+    releaseKeyboard: string;
+    terminate: string;
+    terminateLabel: string;
+    confirmTerminate: string;
+    cancel: string;
+    terminating: string;
+    terminateFailed: string;
+    remaining: (minutes: number) => string;
+  };
 }
 
 // The proxy's key for a person's secret paste (ADR-0133), as the HELLO gives it: an application
@@ -129,13 +149,14 @@ type Phase = { name: "connecting" } | { name: "live"; expiresAt?: Date } | { nam
 // Nothing typed is kept, logged or shown. The attach is single use: a lost connection does not come
 // back on its own, the person asks for a new one (onReconnect, another POST /connect). The screen
 // knows no route but the attach it is given, holds no token and stores nothing (ADR-0162 §2).
-export function ScreenView({ attach, text, onReconnect, onClose, renderPaste, deps = browserDeps }: {
+export function ScreenView({ attach, text, onReconnect, onClose, renderPaste, deps = browserDeps, hud }: {
   attach: string;
   text: ScreenText;
   onReconnect: () => void;
   onClose: () => void;
   renderPaste?: (offer: PasteOffer) => ReactNode;
   deps?: ScreenDeps;
+  hud?: { account: string; protocol: "rdp" | "vnc"; expiresAt: string; onTerminate: () => Promise<void> | void };
 }) {
   // The words of the moment, read where the socket's handlers need them: a new text object at each
   // render must not open the screen again.
@@ -143,6 +164,7 @@ export function ScreenView({ attach, text, onReconnect, onClose, renderPaste, de
   words.current = text;
   const canvas = useRef<HTMLCanvasElement>(null);
   const area = useRef<HTMLDivElement>(null);
+  const hudElement = useRef<HTMLDivElement>(null);
   const hintId = useId();
   const socket = useRef<ScreenSocket | null>(null);
   const frame = useRef<{ width: number; height: number } | null>(null);
@@ -169,6 +191,19 @@ export function ScreenView({ attach, text, onReconnect, onClose, renderPaste, de
   // The proxy's key for an operator's password (ADR-0133), and the session it belongs to, as the HELLO says.
   const [paste, setPaste] = useState<{ sessionId: string; protocol: "rdp" | "vnc"; key: Uint8Array } | null>(null);
   const [clipboardNotice, setClipboardNotice] = useState<{ tone: "info" | "danger" | "success"; text: string } | null>(null);
+  const [hudPinned, setHudPinned] = useState(false);
+  const [hudVisible, setHudVisible] = useState(true);
+  const [hudFocused, setHudFocused] = useState(false);
+  const [hudHovered, setHudHovered] = useState(false);
+  const [hudActivity, setHudActivity] = useState(0);
+  const [inputOpen, setInputOpen] = useState(false);
+  const [clipboardOpen, setClipboardOpen] = useState(false);
+  const [displayMode, setDisplayMode] = useState<"fit" | "actual">("fit");
+  const [fullscreen, setFullscreen] = useState(false);
+  const [confirmingTermination, setConfirmingTermination] = useState(false);
+  const [terminating, setTerminating] = useState(false);
+  const [hudError, setHudError] = useState<string | null>(null);
+  const [hudNow, setHudNow] = useState(() => Date.now());
 
   const send = useCallback((message: Uint8Array<ArrayBuffer>) => {
     const ws = socket.current;
@@ -405,6 +440,56 @@ export function ScreenView({ attach, text, onReconnect, onClose, renderPaste, de
 
   const lastCopied = clipboardEntries.find((entry) => entry.direction === "from-target");
 
+  // The HUD stays available at the top edge. A near expiry deliberately keeps it visible so the
+  // operator cannot miss the session deadline; no synthetic session state is inferred.
+  useEffect(() => {
+    if (!hud) return;
+    const interval = window.setInterval(() => setHudNow(Date.now()), 10_000);
+    return () => window.clearInterval(interval);
+  }, [hud]);
+
+  const remainingMs = hud ? Date.parse(hud.expiresAt) - hudNow : Number.POSITIVE_INFINITY;
+  const expiryNear = remainingMs <= 5 * 60_000;
+  useEffect(() => {
+    if (!hud || phase.name === "ended") return;
+    if (hudPinned || hudFocused || hudHovered || inputOpen || clipboardOpen || confirmingTermination || expiryNear) {
+      setHudVisible(true);
+      return;
+    }
+    setHudVisible(true);
+    const timer = window.setTimeout(() => setHudVisible(false), 3_000);
+    return () => window.clearTimeout(timer);
+  }, [hud, phase.name, hudPinned, hudFocused, hudHovered, hudActivity, inputOpen, clipboardOpen, confirmingTermination, expiryNear]);
+
+  useEffect(() => {
+    if (!hud) return;
+    const changed = () => setFullscreen(document.fullscreenElement === area.current);
+    document.addEventListener("fullscreenchange", changed);
+    return () => document.removeEventListener("fullscreenchange", changed);
+  }, [hud]);
+
+  async function toggleFullscreen() {
+    if (!area.current) return;
+    try {
+      if (document.fullscreenElement === area.current) await document.exitFullscreen?.();
+      else await area.current.requestFullscreen?.();
+    } catch { /* Fullscreen is optional and may be refused by browser policy. */ }
+  }
+
+  async function terminateSession() {
+    if (!hud || terminating) return;
+    setTerminating(true);
+    setHudError(null);
+    try {
+      await hud.onTerminate();
+      setConfirmingTermination(false);
+    } catch {
+      setHudError(text.hud?.terminateFailed ?? text.closedWithoutEnd);
+    } finally {
+      setTerminating(false);
+    }
+  }
+
   // Ctrl+Alt+Del, which the browser keeps for itself (ADR-0071, consequences): pressed and released
   // in order, as scancodes, for an RDP session only.
   function ctrlAltDel() {
@@ -518,13 +603,43 @@ export function ScreenView({ attach, text, onReconnect, onClose, renderPaste, de
   }
 
   return (
-    <div className="screen" ref={area}>
-      <div className={formActionsClass}>
-        <Button onClick={onClose}>{text.close}</Button>
-        {phase.name === "live" && isRDP ? <Button onClick={ctrlAltDel}>{text.ctrlAltDel}</Button> : null}
-        {phase.name === "live" && isRDP && hasFrame ? <Button onClick={toggleRelativePointer}>{relativePointerLocked ? text.relativePointerExit : text.relativePointerEnter}</Button> : null}
-        {phase.name === "ended" ? <Button variant="primary" onClick={onReconnect}>{text.reconnect}</Button> : null}
-      </div>
+    <div className={displayMode === "actual" ? "screen screen-display-actual" : "screen"} ref={area} onMouseMove={(event) => { if (event.clientY <= 48) { setHudVisible(true); setHudActivity((value) => value + 1); } }}>
+      {hud && text.hud ? (
+        <div
+          ref={hudElement}
+          className={`screen-hud${hudVisible ? " is-visible" : " is-collapsed"}`}
+          onMouseEnter={() => { setHudHovered(true); setHudVisible(true); setHudActivity((value) => value + 1); }}
+          onMouseLeave={() => setHudHovered(false)}
+          onFocusCapture={() => { setHudFocused(true); setHudVisible(true); setHudActivity((value) => value + 1); }}
+          onBlurCapture={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setHudFocused(false); }}
+          aria-label={`${hud.account} · ${hud.protocol.toUpperCase()}`}
+        >
+          <div className="screen-hud-main">
+            <Button variant="ghost" className="screen-hud-pin" aria-pressed={hudPinned} aria-label={hudPinned ? text.hud.unpin : text.hud.pin} onClick={() => { setHudPinned((value) => !value); setHudVisible(true); }}>{hudPinned ? "◆" : "◇"}</Button>
+            <span className="screen-hud-identity"><strong>{hud.account}</strong><span>{hud.protocol.toUpperCase()}</span></span>
+            <span className="screen-hud-recorded" role="status"><span aria-hidden="true">●</span> {phase.name === "live" ? text.hud.recorded : text.connecting}</span>
+            <span className="screen-hud-remaining">{text.hud.remaining(Math.max(0, Math.ceil(remainingMs / 60_000)))}</span>
+            <Button variant="ghost" onClick={() => setInputOpen((value) => !value)} aria-expanded={inputOpen}>{text.hud.input}</Button>
+            <Button variant="ghost" title={text.hud.display} onClick={() => setDisplayMode((value) => value === "fit" ? "actual" : "fit")}>{displayMode === "fit" ? text.hud.actualSize : text.hud.fit}</Button>
+            <Button variant="ghost" onClick={() => void toggleFullscreen()} aria-pressed={fullscreen}>{fullscreen ? text.hud.exitFullscreen : text.hud.fullscreen}</Button>
+            <Button variant="ghost" onClick={onClose}>{text.close}</Button>
+            {!confirmingTermination ? <Button variant="danger" aria-label={text.hud.terminateLabel} onClick={() => setConfirmingTermination(true)}>{text.hud.terminate}</Button> : null}
+          </div>
+          {confirmingTermination ? <div className="screen-hud-confirm" role="group" aria-label={text.hud.confirmTerminate}><span>{text.hud.confirmTerminate}</span><Button variant="danger" disabled={terminating} onClick={() => void terminateSession()}>{terminating ? text.hud.terminating : text.hud.terminate}</Button><Button variant="ghost" disabled={terminating} onClick={() => setConfirmingTermination(false)}>{text.hud.cancel}</Button></div> : null}
+          {hudError ? <InlineNotice tone="danger">{hudError}</InlineNotice> : null}
+          {inputOpen ? <div className="screen-hud-panel" role="group" aria-label={text.hud.input}><Button disabled={phase.name !== "live" || !isRDP} onClick={ctrlAltDel}>{text.ctrlAltDel}</Button><Button disabled={phase.name !== "live" || !hasFrame || !isRDP} onClick={toggleRelativePointer}>{relativePointerLocked ? text.relativePointerExit : text.relativePointerEnter}</Button><Button disabled={phase.name !== "live" || (!clipboardTo && !clipboardFrom)} onClick={() => setClipboardOpen((value) => !value)} aria-expanded={clipboardOpen}>{text.hud.clipboard}</Button><Button onClick={() => { canvas.current?.blur(); const next = hudElement.current?.querySelector<HTMLElement>("button"); next?.focus(); }}>{text.hud.releaseKeyboard}</Button></div> : null}
+        </div>
+      ) : (
+        <div className="screen-toolbar-fallback">
+          <div className={formActionsClass}>
+            <Button onClick={onClose}>{text.close}</Button>
+            {phase.name === "live" && isRDP ? <Button onClick={ctrlAltDel}>{text.ctrlAltDel}</Button> : null}
+            {phase.name === "live" && isRDP && hasFrame ? <Button onClick={toggleRelativePointer}>{relativePointerLocked ? text.relativePointerExit : text.relativePointerEnter}</Button> : null}
+            {phase.name === "ended" ? <Button variant="primary" onClick={onReconnect}>{text.reconnect}</Button> : null}
+          </div>
+        </div>
+      )}
+      {hud && text.hud && phase.name === "ended" ? <div className={formActionsClass}><Button variant="primary" onClick={onReconnect}>{text.reconnect}</Button></div> : null}
       {phase.name === "connecting" ? <InlineNotice tone="info">{text.connecting}</InlineNotice> : null}
       {phase.name === "live" && !hasFrame ? <InlineNotice tone="success">{text.waitingFirstFrame}</InlineNotice> : null}
       {phase.name === "live" && hasFrame ? (
@@ -543,7 +658,7 @@ export function ScreenView({ attach, text, onReconnect, onClose, renderPaste, de
           {renderPaste({ sessionId: paste.sessionId, protocol: paste.protocol, key: paste.key, send })}
         </div>
       ) : null}
-      {phase.name === "live" && (clipboardTo || clipboardFrom) ? (
+      {phase.name === "live" && (clipboardTo || clipboardFrom) && (!hud || clipboardOpen) ? (
         <section className="screen-clipboard" aria-label={text.clipboard.aria}>
           <p data-slot="hint" className={hintClass}>{text.clipboard.hint}</p>
           <div className={formActionsClass}>
@@ -580,7 +695,7 @@ export function ScreenView({ attach, text, onReconnect, onClose, renderPaste, de
       ) : null}
       <canvas
         ref={canvas}
-        className={pointerDrawn ? "screen-canvas pointer-drawn" : "screen-canvas"}
+        className={`${pointerDrawn ? "screen-canvas pointer-drawn" : "screen-canvas"}${displayMode === "actual" ? " screen-canvas-actual" : ""}`}
         tabIndex={0}
         role="application"
         aria-roledescription={text.roleDescription}
