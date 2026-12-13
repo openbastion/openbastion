@@ -27,6 +27,7 @@ import {
 import { useAppTranslation } from "../../shared/i18n";
 import { useCapabilities } from "../../shared/capabilities";
 import { GatedButton } from "../../shared/ui/GatedButton";
+import { referenceMetricsClass, referenceTabCountClass, referenceTabsClass } from "../../shared/ui/reference-classes";
 import {
   AccountFilterRule,
   accountFilterFields,
@@ -388,7 +389,7 @@ export function Accounts({
         </div>
       ) : null}
 
-      <div className="reference-metrics" role="group" aria-label={t("accounts.metricsAria")}>
+      <div data-slot="reference-metrics" className={referenceMetricsClass} role="group" aria-label={t("accounts.metricsAria")}>
         <ReferenceMetric
           label={t("accounts.metrics.resources")}
           value={data ? distinctTargets : undefined}
@@ -413,23 +414,23 @@ export function Accounts({
         />
       </div>
 
-      <Tabs value={view} onValueChange={(next) => setView(next as View)} className="reference-tabs">
+      <Tabs value={view} onValueChange={(next) => setView(next as View)} className={referenceTabsClass}>
         <TabsList aria-label={t("accounts.tabsAria")}>
           {viewShown.resources ? <TabsTrigger value="resources">
             {t("accounts.tabs.resources")}
-            <span className="reference-tab-count">{loading || !data ? "…" : data.totalItems}</span>
+            <span className={referenceTabCountClass}>{loading || !data ? "…" : data.totalItems}</span>
           </TabsTrigger> : null}
           {viewShown.accounts ? <TabsTrigger value="accounts">
             {t("accounts.tabs.accounts")}
-            <span className="reference-tab-count">{loading || !data ? "…" : data.totalItems}</span>
+            <span className={referenceTabCountClass}>{loading || !data ? "…" : data.totalItems}</span>
           </TabsTrigger> : null}
           {viewShown.policies ? <TabsTrigger value="policies">
             {t("accounts.tabs.policies")}
-            <span className="reference-tab-count">—</span>
+            <span className={referenceTabCountClass}>—</span>
           </TabsTrigger> : null}
           {viewShown.requests ? <TabsTrigger value="requests">
             {t("accounts.tabs.requests")}
-            <span className="reference-tab-count">{approvalsUnavailable ? "—" : approvals?.totalItems ?? "…"}</span>
+            <span className={referenceTabCountClass}>{approvalsUnavailable ? "—" : approvals?.totalItems ?? "…"}</span>
           </TabsTrigger> : null}
           {viewShown.hierarchy ? <TabsTrigger value="hierarchy">{t("accounts.tabs.hierarchy")}</TabsTrigger> : null}
         </TabsList>

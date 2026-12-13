@@ -105,16 +105,16 @@ jobs:
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
           df -h / "$RUNNER_TEMP"
-      # ADR-0173: a target with no session and the en-US keyboard starts from the base image of its
-      # version, pinned by digest, when there is one; the console session and another keyboard are
-      # made while Windows installs, so those targets are installed. Either way the certificate and
-      # the passwords are this run's.
+      # ADR-0173: the 16-bpp, no-session, en-US target may start from the pinned base image.
+      # The 32-bpp case is installed from scratch: its maximum-depth policy must be present before
+      # the first RDP session, not applied to an already-booted clone.
+      # The console session and another keyboard are installed too. Secrets are always per-run.
       - name: Installed or cloned
         id: base
         run: |
           ref=$(awk -v v="$WINDOWS_VERSION" '!/^#/ && $1 == v {print $2; exit}' test/integration/testdata/rdp/windows/base-image.ref)
           image=
-          if [ -n "$ref" ] && [ "$SESSION" = none ] && [ "$KEYBOARD" = en-US ]; then image=clone; fi
+          if [ -n "$ref" ] && [ "$DEPTH" = 16 ] && [ "$SESSION" = none ] && [ "$KEYBOARD" = en-US ]; then image=clone; fi
           echo "image=$image" >> "$GITHUB_OUTPUT"
           echo "ref=$ref" >> "$GITHUB_OUTPUT"
           if [ -n "$image" ]; then echo "Windows Server $WINDOWS_VERSION cloned from $ref"; else echo "Windows Server $WINDOWS_VERSION installed by this run"; fi

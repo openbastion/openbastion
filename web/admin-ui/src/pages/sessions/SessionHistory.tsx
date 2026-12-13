@@ -6,6 +6,7 @@ import { Notice } from "../../shared/Notice";
 import { StatusBadge } from "../../shared/ui/StatusBadge";
 import { Badge, Button, Form, Input, Label, Select, emptyStateClass, surfaceClass, visuallyHiddenClass } from "@openbastion/ui";
 import { toolbarDateClass } from "./sessions-classes";
+import { referencePagerClass, referenceTableFooterClass, referenceTableRangeClass } from "../../shared/ui/reference-classes";
 import { ChevronDown, Search } from "@openbastion/icons";
 
 function datePart(date: Date): string {
@@ -193,12 +194,12 @@ export function SessionHistory() {
         </div>
       ) : null}
       {!loading && page ? (
-        <div className="reference-table-footer">
-          <p className="reference-table-range">
+        <div className={referenceTableFooterClass}>
+          <p className={referenceTableRangeClass}>
             {t("sessions.history.resultsOnPage", { count: page.sessions.length })}
             {" · "}{t("sessions.history.page", { page: pageNumber })}
           </p>
-          <nav className="reference-pager" aria-label={t("common.pager.aria")}>
+          <nav className={referencePagerClass} aria-label={t("common.pager.aria")}>
             <Button variant="ghost" aria-label={t("sessions.history.previous")} disabled={cursorStack.length === 0} onClick={previousPage}>‹</Button>
             <Button variant="ghost" aria-current="page">{pageNumber}</Button>
             <Button variant="ghost" aria-label={t("sessions.history.next")} disabled={!page.next} onClick={nextPage}>›</Button>
