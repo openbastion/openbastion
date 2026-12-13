@@ -421,9 +421,11 @@ func vncTwoScreensInThePortal(t *testing.T, stack *rdpScreenStack, chrome, dump 
 	page.waitTrue("the portal password step", `!!document.querySelector('input[autocomplete="current-password"]')`, 10*time.Second)
 	page.fill(`input[autocomplete="current-password"]`, "op-password-123")
 	page.clickButton("Se connecter")
-	// The navigation landmark keeps the accessible name "Sections" in both locales;
-	// click the visible route button rather than depending on a translated landmark selector.
-	page.clickButton("Sessions")
+	// Authentication completes before the portal shell necessarily mounts. Wait for the
+	// destination's stable accessible name, then click it without relying on innerText
+	// (which can be empty while the navigation is still rendering).
+	page.waitTrue("the portal sessions navigation", `!!document.querySelector('button[aria-label="Sessions"]')`, 30*time.Second)
+	page.eval(`document.querySelector('button[aria-label="Sessions"]').click(), true`)
 	page.waitTrue("the portal sessions route", `location.pathname === "/portal/sessions"`, 10*time.Second)
 	buttons := `document.querySelectorAll("button[aria-label^=\"Ouvrir l'écran de la session\"]")`
 	page.waitTrue("both active sessions", buttons+`.length === 2`, 30*time.Second)
