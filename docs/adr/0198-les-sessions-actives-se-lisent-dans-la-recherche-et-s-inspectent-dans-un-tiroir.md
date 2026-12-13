@@ -30,4 +30,15 @@ La vue `live` ajoute une liste obtenue par `GET /sessions/search?status=active`,
 
 Le contrat `Session` est réaligné : le Broker émet `createdAt` depuis les métadonnées de session ; `targetHost` est retiré du schéma OpenAPI, car le Broker ne le sert pas et l'écran affiche le compte cible, pas l'hôte.
 
-L'incrément 2 couvrira le tiroir `?inspect=<id>` et ses quatre onglets, avec lectures à l'ouverture, instantané d'activité et contrôle des capacités.
+L'incrément 2 implémente le tiroir `?inspect=<id>` et ses quatre onglets. La navigation est pilotée par le paramètre d'URL : le lien est partageable, mais le destinataire ne voit que les données que ses propres droits lui permettent de lire. L'ouverture appelle une fois `GET /sessions/{id}` ; une erreur ou un refus n'affiche aucun détail résiduel. Le composant de dialogue restaure le focus à la fermeture et répond à `Échap`.
+
+L'onglet Activité n'est proposé que lorsque la capacité UI `recordings.read` est accordée. Cette capacité est une indication de visibilité calculée sur le préfixe `recording:session:` ; elle ne constitue jamais une autorisation pour la session inspectée. Chaque appel à `GET /sessions/{id}/recording?page=N&pageSize=20` reste autorisé sur la ressource exacte `recording:session:{id}` par le Command Recorder, qui écrit l'événement d'audit avant de répondre. Un refus `403` est explicite et aucun résultat antérieur n'est conservé. Les pages sont chargées à la demande, 20 commandes par page (maximum contractuel 100), avec actualisation manuelle seulement. L'heure de lecture est affichée ; les commandes restent du texte inerte.
+
+L'onglet Contrôle réutilise `SessionDetail` et ses actions existantes, avec une barre d'actions fixe en bas du tiroir ; les routes du Gateway et les services restent seuls arbitres des droits. L'ouverture d'un écran ferme le tiroir avant d'afficher le viewer existant. L'onglet Sécurité ne présente que les métadonnées réellement servies par le contrat (Break-Glass, approbation et décision), avec des liens vers les alertes et, si la capacité est accordée, les revues d'accès d'urgence. Il n'invente ni politique effective, ni télémétrie, ni statut de revue absent du contrat.
+
+
+## 2026-12-14 — incrément 2 : tiroir d'inspection
+
+L'Admin UI ouvre le tiroir depuis une ligne de la liste active ou depuis `?inspect=<id>`. Le tiroir comporte Résumé, Activité, Contrôle et Sécurité. Les détails sont chargés à l'ouverture ; les commandes ne sont lues qu'à l'activation de l'onglet Activité et chaque pagination/actualisation déclenche une nouvelle lecture auditée. Aucun polling n'est ajouté. Le contrôle réutilise les actions existantes, sans nouvelle route ni autorisation côté client. Les onglets de sécurité se limitent aux champs du contrat et aux navigations déjà disponibles.
+
+Validation locale de l'incrément : `npm run typecheck` réussi ; `npm test` réussi (60 fichiers, 488 tests) ; `npm run build` réussi (avertissement existant de chunk JavaScript supérieur à 500 kB). Les tests ciblés couvrent la lecture unique à l'ouverture, l'absence de lecture anticipée de l'activité, la pagination, le refus `403`, l'échec de lecture du détail, l'ouverture par URL, la réouverture depuis la ligne et la restauration du focus. Aucun contrat serveur ni aucune migration n'est ajouté par cet incrément.

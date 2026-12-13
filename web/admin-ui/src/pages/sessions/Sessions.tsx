@@ -1,4 +1,4 @@
-import { FormEvent, useCallback, useEffect, useState } from "react";
+import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, Page, ScreenChoice, Session, SessionAlertSummary, sessionPath } from "../../shared/api";
 import {
   alertTabBadgeClass, decisionActionsClass, detailClass, detailHeadingClass, emptyClass, emptyIconClass, itemAccountClass, itemClass,
@@ -21,6 +21,7 @@ import { MySessions } from "./MySessions";
 import { SessionRecordings } from "./SessionRecordings";
 import { SessionAlerts } from "./SessionAlerts";
 import { ActiveSessions } from "./ActiveSessions";
+import { SessionInspectionDrawer } from "./SessionInspectionDrawer";
 import { BreakGlassReviews } from "./BreakGlassReviews";
 import { RecordingPanel } from "../audit/Recording";
 import { useRoutedView } from "../../shared/useRoutedView";
@@ -50,10 +51,16 @@ export function Sessions({
   view: routedView,
   onViewChange,
   onOpenRecording,
+  inspectionSessionId,
+  onInspectSession,
+  onCloseInspection,
 }: {
   requestedSessionId?: string | null;
   onSessionLookupComplete?: () => void;
   onOpenRecording?: (sessionId: string) => void;
+  inspectionSessionId?: string | null;
+  onInspectSession?: (sessionId: string) => void;
+  onCloseInspection?: () => void;
   initialView?: View;
   // ADR-0137: when the application gives them, the tab is the address (`/sessions/<view>`).
   view?: View;
@@ -81,6 +88,42 @@ export function Sessions({
   // The recording screen lives in this page's "Enregistrements" tab: the library opens its
   // replay here instead of sending the operator to another page.
   const [replaySessionId, setReplaySessionId] = useState<string>();
+  const [localInspectionId, setLocalInspectionId] = useState<string | null | undefined>(undefined);
+  const activeInspectionId = localInspectionId !== undefined ? localInspectionId : inspectionSessionId ?? null;
+  const inspectionTrigger = useRef<HTMLElement | null>(null);
+  const inspectionWasOpen = useRef(false);
+
+  useEffect(() => {
+    if (activeInspectionId) {
+      inspectionWasOpen.current = true;
+      return;
+    }
+    if (inspectionWasOpen.current) {
+      inspectionWasOpen.current = false;
+      if (inspectionTrigger.current?.isConnected) inspectionTrigger.current.focus();
+      else document.querySelector<HTMLElement>("[data-confirm-focus-fallback]")?.focus();
+      inspectionTrigger.current = null;
+    }
+  }, [activeInspectionId]);
+
+  function inspectSession(sessionId: string, trigger?: HTMLButtonElement) {
+    inspectionTrigger.current = trigger ?? null;
+    if (onInspectSession) onInspectSession(sessionId);
+    else setLocalInspectionId(sessionId);
+  }
+
+  function closeInspection() {
+    if (onCloseInspection) {
+      setLocalInspectionId(undefined);
+      onCloseInspection();
+    } else setLocalInspectionId(null);
+  }
+
+  function openInspectionScreen(session: Session, choice?: ScreenChoice) {
+    closeInspection();
+    setFound(session);
+    void openScreen(session.id, choice);
+  }
 
   const load = useCallback(() => {
     setPendingLoading(true);
@@ -113,8 +156,8 @@ export function Sessions({
   // was ended or expired elsewhere (ADR-0134 recette: the detail stayed "Active" while the Broker
   // refused the injection). The session is read again, so its status and its buttons are the true
   // ones, and the page says why nothing was done.
-  const refreshAfterConflict = useCallback(async (sessionId: string, err: unknown) => {
-    if (!(err instanceof ApiError) || err.status !== 409) return;
+  const refreshAfterConflict = useCallback(async (sessionId: string, err: unknown): Promise<Session | undefined> => {
+    if (!(err instanceof ApiError) || err.status !== 409) return undefined;
     try {
       const fresh = await api.request<Session>("GET", sessionPath(sessionId));
       setFound((current) => (current && current.id === sessionId ? fresh : current));
@@ -122,8 +165,10 @@ export function Sessions({
         setScreen(undefined);
         setError(new Error(t("sessions.detail.noLongerActive", { id: sessionId })));
       }
+      return fresh;
     } catch {
       // The session cannot be read again: the conflict already shown stays the message.
+      return undefined;
     }
   }, [api, t]);
 
@@ -185,6 +230,7 @@ export function Sessions({
       setDecision(undefined);
       setFound(undefined);
       setScreen(undefined);
+      if (activeInspectionId === session.id) closeInspection();
       load();
       return true;
     } catch (err) {
@@ -381,7 +427,7 @@ export function Sessions({
             </section>
           </div>
 
-          {!pendingLoading ? <ActiveSessions /> : null}
+          {!pendingLoading ? <ActiveSessions onInspect={inspectSession} /> : null}
 
           <Modal
             open={requestFormOpen}
@@ -417,6 +463,20 @@ export function Sessions({
         <TabsContent value="alerts"><SessionAlerts onSummaryChange={setAlertSummary} /></TabsContent>
         {reviewsShown ? <TabsContent value="reviews"><BreakGlassReviews /></TabsContent> : null}
       </Tabs>
+      <SessionInspectionDrawer
+        sessionId={activeInspectionId ?? null}
+        onClose={closeInspection}
+        onOpenScreen={openInspectionScreen}
+        onTerminate={askDecision.bind(null, "terminate")}
+        onConflict={refreshAfterConflict}
+        onOpenRecording={(sessionId) => {
+          closeInspection();
+          if (onOpenRecording) onOpenRecording(sessionId);
+          else { setReplaySessionId(sessionId); setView("recordings"); }
+        }}
+        onOpenAlerts={() => { closeInspection(); setView("alerts"); }}
+        onOpenReviews={() => { closeInspection(); setView("reviews"); }}
+      />
       {decision ? (
         <AppConfirmDialog
           cancelLabel={t("common.actions.cancel")}
