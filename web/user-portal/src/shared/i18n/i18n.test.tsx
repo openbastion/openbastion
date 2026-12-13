@@ -37,6 +37,9 @@ describe("User Portal internationalisation", () => {
     expect(text.sessions.remaining(4)).toBe("4 minutes remaining");
     expect(text.sessions.connectLabel("db-01")).toBe("Connect to the session on db-01");
     expect(text.sessions.openScreenLabel("db-01")).toBe("Open the session screen on db-01");
+    expect(text.screenWorkspace.count(2, 4)).toBe("2 / 4 screens");
+    expect(text.screenWorkspace.backgroundRecorded).toBe("Recording in background");
+    expect(text.screenWorkspace.closeTab("db-01")).toBe("Close db-01 screen");
     expect(text.sessions.screenTitle("db-01")).toBe("Session screen on db-01");
     expect(text.sessions.terminateLabel("db-01")).toBe("Terminate the session on db-01");
     expect(text.sessions.confirmLabel("s-123")).toBe("Confirm termination of the session on s-123");

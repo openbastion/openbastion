@@ -17,6 +17,7 @@ import { Activity } from "../pages/activity/Activity";
 import { Profile } from "../pages/profile/Profile";
 import { Destination, PortalShell } from "./PortalShell";
 import { readTheme, storeTheme } from "./theme";
+import { ScreenWorkspaceProvider } from "./ScreenWorkspace";
 
 const oidcCallbackPath = "/oidc/callback";
 const pageRoutes: ReadonlyArray<{ path: string; destination: Destination }> = [
@@ -92,12 +93,14 @@ export function AppRouter({ api, navigate: externalNavigate }: { api: Api; navig
   };
 
   return (
-    <Routes>
-      {pageRoutes.map(({ path, destination }) => (
-        <Route key={path} path={path} element={frame(destination, pageElements[destination])} />
-      ))}
-      <Route path="*" element={<Navigate to="/" replace />} />
-    </Routes>
+    <ScreenWorkspaceProvider api={api}>
+      <Routes>
+        {pageRoutes.map(({ path, destination }) => (
+          <Route key={path} path={path} element={frame(destination, pageElements[destination])} />
+        ))}
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </ScreenWorkspaceProvider>
   );
 }
 

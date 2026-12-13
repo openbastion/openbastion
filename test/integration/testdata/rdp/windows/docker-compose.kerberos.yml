@@ -5,5 +5,9 @@
 #   docker compose --env-file "$DIR/compose.env" -f docker-compose.yml -f docker-compose.kerberos.yml up -d
 services:
   windows:
+    # AD DS promotion reboots the guest. dockur/windows exits QEMU on the guest shutdown,
+    # so let Compose restart the container and boot the promoted domain controller.
+    # `docker compose down` in CI still stops and removes it explicitly.
+    restart: unless-stopped
     ports:
       - 127.0.0.1:88:88/tcp

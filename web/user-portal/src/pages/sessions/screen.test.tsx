@@ -3,6 +3,8 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { Api } from "../../shared/api";
 import { App } from "../../app/App";
 import { validScreenAttach } from "./sessions";
+import { ScreenView } from "@openbastion/screen";
+import { text as portalText } from "../../shared/text";
 
 // UP-05 (ADR-0162): the screen of an RDP or VNC session, opened from "Mes sessions". One click is
 // one POST /sessions/{id}/connect, the only call that lets the browser keep a cookie (the
@@ -30,9 +32,9 @@ function fakeApi(routes: Record<string, Answer | Answer[]>) {
 class FakeSocket {
   static opened: FakeSocket[] = [];
   sent: unknown[] = [];
-  readyState = 1;
+  readyState: 0 | 1 | 2 | 3 = 1;
   closed = false;
-  binaryType = "blob";
+  binaryType: BinaryType = "blob";
   onopen: ((e: Event) => void) | null = null;
   onmessage: ((e: MessageEvent) => void) | null = null;
   onclose: ((e: CloseEvent) => void) | null = null;
@@ -70,12 +72,12 @@ function header(type: number, sequence: bigint, payload: ArrayLike<number>): Arr
   return out.buffer;
 }
 // A HELLO for session id; with a key, it offers the paste of a secret (ADR-0133).
-function hello(id: string, protocol: "rdp" | "vnc", withKey = false): ArrayBuffer {
+function hello(id: string, protocol: "rdp" | "vnc", withKey = false, resizable = false): ArrayBuffer {
   const bytes = [...new TextEncoder().encode(id)];
   const p = new Uint8Array(14 + bytes.length + (withKey ? 65 : 0));
   const v = new DataView(p.buffer);
   p[0] = protocol === "rdp" ? 1 : 2;
-  p[1] = withKey ? 0x10 : 0;
+  p[1] = (withKey ? 0x10 : 0) | (resizable ? 0x02 : 0);
   v.setBigUint64(2, 1893456000n);
   v.setUint32(10, bytes.length);
   p.set(bytes, 14);
@@ -187,7 +189,7 @@ describe("User Portal — UP-05, the screen of a session (ADR-0162)", () => {
   it("opens the screen on this session's own attach: one request, the only one that keeps a cookie", async () => {
     const { calls } = await openSessions([session("s1")], { "POST /sessions/s1/connect": { body: attach("s1") } });
     fireEvent.click(openButton()!);
-    await screen.findByRole("heading", { name: "Écran de la session sur Serveur Windows" });
+    await screen.findByRole("tab", { name: /Serveur Windows/ });
     await socketOpened();
     expect(connects(calls)).toEqual([{ method: "POST", path: "/sessions/s1/connect", credentials: "same-origin", body: undefined }]);
     // Every other call leaves cookies out (ADR-0075 § 6).
@@ -206,6 +208,38 @@ describe("User Portal — UP-05, the screen of a session (ADR-0162)", () => {
     // No file transfer by a screen (ADR-0170): said, rather than left for the user to look for.
     expect(screen.getByText(/Pas de transfert de fichiers par un écran RDP ou VNC/)).toBeTruthy();
     expect(screen.queryByText(/sftp|scp|rsync/)).toBeNull();
+  });
+
+  it("keeps the connected screen above route changes and marks a hidden screen as recording", async () => {
+    await openSessions([session("s1"), session("s2", { privilegedAccountId: "acc_win_2" })], {
+      "POST /sessions/s1/connect": { body: attach("s1") },
+      "POST /sessions/s2/connect": { body: attach("s2") },
+    });
+    const buttons = screen.getAllByRole("button", { name: /Ouvrir l'écran/ });
+    fireEvent.click(buttons[0]);
+    await socketOpened();
+    FakeSocket.opened[0].receive(hello("s1", "rdp"));
+    fireEvent.click(screen.getAllByRole("button", { name: /Ouvrir l'écran/ })[1]);
+    await waitFor(() => expect(FakeSocket.opened).toHaveLength(2));
+    FakeSocket.opened[1].receive(hello("s2", "rdp"));
+    expect(screen.getByRole("tab", { name: /Serveur Windows/ }).getAttribute("data-phase")).toBe("live");
+    expect(screen.getByText(/Enregistrée en arrière-plan/)).toBeTruthy();
+    fireEvent.click(within(screen.getByRole("navigation", { name: "Rubriques" })).getByText("Accueil"));
+    expect(screen.getByRole("tab", { name: /Serveur Windows/ })).toBeTruthy();
+    expect(FakeSocket.opened[0].closed).toBe(false);
+    expect(FakeSocket.opened[1].closed).toBe(false);
+    fireEvent.click(within(screen.getByRole("navigation", { name: "Rubriques" })).getByText("Sessions"));
+    expect(screen.getAllByRole("tab")).toHaveLength(2);
+  });
+
+  it("closes every remote screen when the operator signs out", async () => {
+    await openSessions([session("s1")], { "POST /sessions/s1/connect": { body: attach("s1") } });
+    fireEvent.click(openButton()!);
+    await socketOpened();
+    FakeSocket.opened[0].receive(hello("s1", "rdp"));
+    fireEvent.click(screen.getByRole("button", { name: "Se déconnecter" }));
+    await waitFor(() => expect(FakeSocket.opened[0].closed).toBe(true));
+    expect(screen.queryByRole("tab", { name: /Serveur Windows/ })).toBeNull();
   });
 
   it("says why the screen ended, and reopens it only on a click", async () => {
@@ -252,7 +286,7 @@ describe("User Portal — UP-05, the screen of a session (ADR-0162)", () => {
       expect(await screen.findByText("Le serveur a répondu sans rattachement d'écran lisible : aucun écran n'est ouvert.")).toBeTruthy();
       expect(connects(calls)).toHaveLength(1);
       expect(FakeSocket.opened).toHaveLength(0);
-      expect(screen.queryByRole("heading", { name: /Écran de la session/ })).toBeNull();
+      expect(screen.queryByRole("tab", { name: /Serveur Windows/ })).toBeNull();
       document.body.innerHTML = "";
     }
   });
@@ -310,7 +344,7 @@ describe("User Portal — UP-05, the screen of a session (ADR-0162)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Terminer la session sur Serveur Windows" }));
     fireEvent.click(screen.getByRole("button", { name: "Terminer la session" }));
     await screen.findByText("La session s1 est terminée.");
-    expect(screen.queryByRole("heading", { name: /Écran de la session/ })).toBeNull();
+    expect(screen.queryByRole("tab", { name: /Serveur Windows/ })).toBeNull();
     // React runs the ScreenView effect cleanup as the committed removal is flushed. Wait for the
     // socket side effect as well as the notice: the notice and passive cleanup need not be observed
     // in the same scheduler turn on a loaded CI runner.
@@ -322,8 +356,40 @@ describe("User Portal — UP-05, the screen of a session (ADR-0162)", () => {
     fireEvent.click(openButton()!);
     await socketOpened();
     fireEvent.click(screen.getByRole("button", { name: "Fermer l'écran" }));
-    expect(screen.queryByRole("heading", { name: /Écran de la session/ })).toBeNull();
+    expect(screen.queryByRole("tab", { name: /Serveur Windows/ })).toBeNull();
     expect(FakeSocket.opened[0].closed).toBe(true);
+  });
+});
+
+describe("ScreenView multi-screen ownership", () => {
+  it("does not resize or accept keyboard input while hidden, then resizes on activation", async () => {
+    const measure = vi.fn(() => ({ width: 900, height: 600 }));
+    const deps = {
+      open: (url: string, protocol: string) => new FakeSocket(url, protocol),
+      decode: vi.fn(),
+      draw: vi.fn(),
+      patch: vi.fn(),
+      measure,
+    };
+    const view = render(<ScreenView attach="/sessions/s1/screen" text={portalText.screen} onReconnect={() => undefined} onClose={() => undefined} deps={deps} active={false} />);
+    await waitFor(() => expect(FakeSocket.opened).toHaveLength(1));
+    const socket = FakeSocket.opened[0];
+    socket.receive(hello("s1", "rdp", false, true));
+    expect(measure).not.toHaveBeenCalled();
+    const canvas = view.container.querySelector("canvas")!;
+    expect(canvas.tabIndex).toBe(-1);
+    const sentBefore = socket.sent.length;
+    fireEvent.keyDown(canvas, { key: "a", code: "KeyA" });
+    expect(socket.sent).toHaveLength(sentBefore);
+
+    view.rerender(<ScreenView attach="/sessions/s1/screen" text={portalText.screen} onReconnect={() => undefined} onClose={() => undefined} deps={deps} active />);
+    await waitFor(() => expect(measure).toHaveBeenCalledTimes(1));
+    view.rerender(<ScreenView attach="/sessions/s1/screen" text={portalText.screen} onReconnect={() => undefined} onClose={() => undefined} deps={deps} active={false} />);
+    fireEvent(window, new Event("resize"));
+    await new Promise((resolve) => setTimeout(resolve, 550));
+    expect(measure).toHaveBeenCalledTimes(1);
+    view.rerender(<ScreenView attach="/sessions/s1/screen" text={portalText.screen} onReconnect={() => undefined} onClose={() => undefined} deps={deps} active />);
+    await waitFor(() => expect(measure).toHaveBeenCalledTimes(2));
   });
 });
 
