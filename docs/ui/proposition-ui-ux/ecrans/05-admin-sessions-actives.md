@@ -46,4 +46,4 @@ Lecture : ses sessions, celles qu'il a décidées, celles d'un compte où il dé
 
 ## Limite de la maquette
 
-La maquette montre des noms et une recherche « Demandeur ou compte » que le contrat actuel ne fournit pas. Elle ne montre que la nouvelle liste : la file des demandes et la recherche par identifiant ne sont pas retirées.
+Les noms de comptes sont résolus depuis le Vault uniquement si `accounts.list` est accordé ; sinon l'identifiant est affiché. Le texte de recherche interroge les champs du Session Broker (dont l'identifiant de compte), pas le nom Vault résolu côté client. La maquette ne montre que la nouvelle liste : la file des demandes et la recherche par identifiant ne sont pas retirées.

@@ -26,7 +26,7 @@
 
 ## 2026-12-13 — incrément 1 : liste des sessions actives
 
-La vue `live` ajoute une liste obtenue par `GET /sessions/search?status=active`, avec fenêtre glissante de 24 heures par défaut, filtres manuels et pagination par curseur. L'actualisation est exclusivement déclenchée par l'opérateur. Chaque réponse reste soumise aux règles d'autorisation et d'audit du Session Broker ; une erreur (notamment `503`) efface les résultats et ne laisse aucune ligne partielle ou périmée affichée. Le nom du compte est résolu via `GET /vault/accounts` uniquement lorsque `accounts.list` est accordé ; sinon l'identifiant du compte est affiché.
+La vue `live` ajoute une liste obtenue par `GET /sessions/search?status=active`, avec fenêtre glissante de 24 heures par défaut, filtres manuels et pagination par curseur. L'actualisation est exclusivement déclenchée par l'opérateur. Chaque réponse reste soumise aux règles d'autorisation et d'audit du Session Broker ; une erreur (notamment `503`) efface les résultats et ne laisse aucune ligne partielle ou périmée affichée. Le nom du compte est résolu via `GET /vault/accounts` uniquement lorsque `accounts.list` est accordé ; sinon l'identifiant du compte est affiché. Le filtre `q` porte sur les champs indexés du Broker, dont l'identifiant de compte, pas sur le nom Vault résolu côté client.
 
 Le contrat `Session` est réaligné : le Broker émet `createdAt` depuis les métadonnées de session ; `targetHost` est retiré du schéma OpenAPI, car le Broker ne le sert pas et l'écran affiche le compte cible, pas l'hôte.
 
