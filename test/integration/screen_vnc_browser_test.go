@@ -35,10 +35,16 @@ func TestScreenFlow_VNCInAHeadlessBrowser(t *testing.T) {
 	root := repoRoot(t)
 	ui := filepath.Join(root, "web", "admin-ui", "dist")
 	if _, err := os.Stat(filepath.Join(ui, "index.html")); err != nil {
+		if os.Getenv("OPENBASTION_SCREEN_BROWSER_REQUIRED") != "" {
+			t.Fatalf("the Admin UI is required for the VNC browser test: %v", err)
+		}
 		t.Skip("the Admin UI is not built (make ui-build)")
 	}
 	chrome := findChrome()
 	if chrome == "" {
+		if os.Getenv("OPENBASTION_SCREEN_BROWSER_REQUIRED") != "" {
+			t.Fatal("Chrome/Chromium is required for the VNC browser test")
+		}
 		t.Skip("no Chrome: set CHROME, or put google-chrome or chromium on PATH")
 	}
 
@@ -66,6 +72,9 @@ func TestScreenFlow_VNCInAHeadlessBrowser(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(portal, "index.html")); err == nil {
 		gatewayEnv = append(gatewayEnv, "USER_PORTAL_DIR="+portal)
 	} else {
+		if os.Getenv("OPENBASTION_SCREEN_BROWSER_REQUIRED") != "" {
+			t.Fatalf("the User Portal is required for the multi-screen browser test: %v", err)
+		}
 		portal = ""
 	}
 	stack := startRDPScreenStack(t, root, dsn, rdpStackTarget{address: "127.0.0.1:9", pin: pin.fingerprint, serverName: pin.domain,
@@ -135,6 +144,12 @@ func TestScreenFlow_VNCInAHeadlessBrowser(t *testing.T) {
 			t.Skip("the User Portal is not built (make ui-build)")
 		}
 		vncScreenInThePortal(t, stack, chrome, dump, keys)
+	})
+	t.Run("two simultaneous screens in the User Portal (ADR-0197 increment 5)", func(t *testing.T) {
+		if portal == "" {
+			t.Skip("the User Portal is not built (make ui-build)")
+		}
+		vncTwoScreensInThePortal(t, stack, chrome, dump, keys, address, user, secret, pin)
 	})
 }
 
@@ -362,4 +377,95 @@ func evalString(t *testing.T, page *cdpPage, expression string) string {
 		t.Fatalf("%s: not a string: %v", expression, err)
 	}
 	return out
+}
+
+// vncTwoScreensInThePortal proves ADR-0197 increment 5 end to end against the real Gateway and
+// real service processes. Two independent sessions are opened in the browser; both canvases stay
+// mounted and live while tabs are switched, and keyboard input reaches the target from the active
+// screen. The two Vault accounts are distinct even though they point to the same test RFB target.
+func vncTwoScreensInThePortal(t *testing.T, stack *rdpScreenStack, chrome, dump string, keys func() []uint32, address, user, secret string, pin *pinnedTarget) {
+	status, raw := stack.api.call(stack.adminToken, http.MethodPost, "/vault/accounts", map[string]any{
+		"id": "acc_vnc_second", "name": "acc_vnc_second", "username": user, "targetHost": address,
+		"protocol": "vnc", "rotationPolicy": "manual", "initialSecret": []byte(secret),
+	})
+	if status != http.StatusCreated {
+		t.Fatalf("onboarding second VNC account: %d %s", status, raw)
+	}
+	status, raw = stack.api.call(stack.adminToken, http.MethodPut, "/vault/accounts/acc_vnc_second/tls-pin", map[string]any{
+		"tlsCertificateSha256": pin.fingerprint, "targetDomain": pin.domain,
+	})
+	if status != http.StatusOK {
+		t.Fatalf("pinning second VNC account: %d %s", status, raw)
+	}
+
+	ids := make([]string, 0, 2)
+	for _, account := range []string{"acc_vnc", "acc_vnc_second"} {
+		status, raw = stack.api.call(stack.operatorToken, http.MethodPost, "/sessions", map[string]any{
+			"targetAccountId": account, "protocol": "vnc", "justification": "ADR-0197 two-screen browser test", "durationMinutes": 10,
+		})
+		if status != http.StatusCreated {
+			t.Fatalf("VNC session on %s: %d %s", account, status, raw)
+		}
+		id := jsonField(t, raw, "id")
+		ids = append(ids, id)
+		defer func(id string) { _, _ = stack.api.call(stack.operatorToken, http.MethodDelete, "/sessions/"+id, nil) }(id)
+	}
+
+	page := startHeadlessChrome(t, chrome)
+	page.dump = dump
+	page.viewport(1400, 1000)
+	page.call("Page.navigate", map[string]any{"url": stack.gatewayURL + "/portal/"})
+	page.waitTrue("the portal login form", `!!document.querySelector('input[autocomplete="username"]')`, 30*time.Second)
+	page.fill(`input[autocomplete="username"]`, "rdp-operator")
+	page.clickButton("Continuer")
+	page.waitTrue("the portal password step", `!!document.querySelector('input[autocomplete="current-password"]')`, 10*time.Second)
+	page.fill(`input[autocomplete="current-password"]`, "op-password-123")
+	page.clickButton("Se connecter")
+	// Authentication completes before the portal shell necessarily mounts. Wait for the
+	// destination's stable accessible name, then click it without relying on innerText
+	// (which can be empty while the navigation is still rendering).
+	page.waitTrue("the portal sessions navigation", `!!document.querySelector('button[aria-label="Sessions"]')`, 30*time.Second)
+	page.eval(`document.querySelector('button[aria-label="Sessions"]').click(), true`)
+	page.waitTrue("the portal sessions route", `location.pathname === "/portal/sessions"`, 10*time.Second)
+	buttons := `document.querySelectorAll("button[aria-label^=\"Ouvrir l'écran de la session\"]")`
+	page.waitTrue("both active sessions", buttons+`.length === 2`, 30*time.Second)
+	page.eval(buttons + `[0].click(), true`)
+	page.waitTrue("the first live screen tab", `document.querySelectorAll('[role="tab"][data-phase="live"]').length === 1`, 60*time.Second)
+	page.eval(buttons + `[1].click(), true`)
+	page.waitTrue("two live screen tabs", `document.querySelectorAll('[role="tab"][data-phase="live"]').length === 2`, 60*time.Second)
+	page.waitTrue("two mounted canvases", `document.querySelectorAll('.screen-workspace-panel canvas.screen-canvas').length === 2`, 10*time.Second)
+	if got := evalString(t, page, `JSON.stringify([...document.querySelectorAll('[role="tab"]')].map((tab) => tab.getAttribute('aria-selected')))`); got != `["false","true"]` {
+		page.screenshot(dump, "portal-vnc-two-screens-tabs.png")
+		t.Fatalf("the second screen should be the only active tab: %s", got)
+	}
+	if got := evalString(t, page, `JSON.stringify([...document.querySelectorAll('.screen-workspace-panel')].map((panel) => panel.hidden))`); got != `[true,false]` {
+		page.screenshot(dump, "portal-vnc-two-screens-panels.png")
+		t.Fatalf("only the selected screen panel should be visible: %s", got)
+	}
+	page.screenshot(dump, "portal-vnc-two-screens-second-active.png")
+
+	// Switch back: the second screen remains connected and recorded in the background.
+	page.eval(`document.querySelectorAll('[role="tab"]')[0].click(), true`)
+	page.waitTrue("the first tab selected", `document.querySelectorAll('[role="tab"]')[0].getAttribute('aria-selected') === "true"`, 10*time.Second)
+	page.waitTrue("the first panel visible and the second hidden", `!document.querySelectorAll('.screen-workspace-panel')[0].hidden && document.querySelectorAll('.screen-workspace-panel')[1].hidden`, 10*time.Second)
+	page.waitTrue("both screen connections remain live after switching", `document.querySelectorAll('[role="tab"][data-phase="live"]').length === 2`, 10*time.Second)
+
+	var at []float64
+	if err := json.Unmarshal(page.eval(`(() => { const c = document.querySelector('.screen-workspace-panel:not([hidden]) canvas.screen-canvas'); const r = c.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`), &at); err != nil || len(at) != 2 {
+		t.Fatalf("the selected screen canvas is not available: %v %v", at, err)
+	}
+	before := len(keys())
+	page.clickAt(at[0], at[1])
+	page.press(cdpKeyA)
+	waitUntil(t, 15*time.Second, "keyboard input from the selected screen to reach the VNC target", func() bool { return len(keys()) > before })
+	page.screenshot(dump, "portal-vnc-two-screens-first-active.png")
+
+	// End both sessions through the Gateway. Each screen must receive its END message.
+	for _, id := range ids {
+		status, raw = stack.api.call(stack.operatorToken, http.MethodDelete, "/sessions/"+id, nil)
+		if status/100 != 2 {
+			t.Fatalf("terminate %s: %d %s", id, status, raw)
+		}
+	}
+	page.waitTrue("both remote screens report termination", `document.querySelectorAll('.screen-workspace-panel [role="alert"]').length === 2`, 30*time.Second)
 }

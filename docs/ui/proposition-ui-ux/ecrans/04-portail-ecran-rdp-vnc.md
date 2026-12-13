@@ -1,6 +1,6 @@
 # 04 — Portail : écran RDP et VNC, HUD et multi-sessions
 
-**Statut** [Livré] pour l'écran, [Interface] pour le HUD enrichi et les onglets · **Décisions** [ADR-0197](../../../adr/0197-l-ecran-distant-a-un-hud-et-jusqu-a-quatre-sessions-ouvertes.md), [ADR-0208](../../../adr/0208-la-latence-de-l-ecran-se-mesure-par-un-message-du-protocole.md), [ADR-0209](../../../adr/0209-chaque-redirection-rdp-est-fermee-par-defaut-et-s-ouvre-par-son-propre-adr.md), [ADR-0210](../../../adr/0210-le-multi-ecran-rdp-porte-une-disposition-de-moniteurs-bornee.md)
+**Statut** [Livré] pour l'écran et le HUD, [Interface] pour les onglets (validation E2E de l'incrément 5 en cours) · **Décisions** [ADR-0197](../../../adr/0197-l-ecran-distant-a-un-hud-et-jusqu-a-quatre-sessions-ouvertes.md), [ADR-0208](../../../adr/0208-la-latence-de-l-ecran-se-mesure-par-un-message-du-protocole.md), [ADR-0209](../../../adr/0209-chaque-redirection-rdp-est-fermee-par-defaut-et-s-ouvre-par-son-propre-adr.md), [ADR-0210](../../../adr/0210-le-multi-ecran-rdp-porte-une-disposition-de-moniteurs-bornee.md)
 
 ![Écran RDP avec onglets de sessions, barre flottante et panneau des redirections](../images/04-portail-ecran-hud.png)
 
@@ -10,9 +10,9 @@
 | --- | --- |
 | Écran RDP et VNC, Ctrl+Alt+Suppr, souris relative, `Ctrl+Alt+Maj+Échap` | [Livré] |
 | Presse-papiers texte et redimensionnement (RDP) | [Livré], selon le compte |
-| Barre flottante repliable et épinglable, plein écran, ajusté ou 1:1 | [Interface] |
-| Résolution, images et octets reçus par le navigateur | [Interface] (incrément 4 : HUD, mesures du flux WebSocket navigateur) |
-| Plusieurs sessions en onglets, 4 au plus | [Interface], après un test de bout en bout |
+| Barre flottante repliable et épinglable, plein écran, ajusté ou 1:1 | [Livré] |
+| Résolution, images et octets reçus par le navigateur | [Livré] (incrément 4 : mesures du flux WebSocket navigateur) |
+| Plusieurs sessions en onglets, 4 au plus | [Interface] (incrément 5 : test E2E sur Gateway réelle ajouté, validation CI en cours) |
 | Latence (RTT) | [Cible], ADR-0208 |
 | Audio, disques, imprimantes, SmartCard, USB, transfert de fichiers | [Cible], ADR-0209 |
 | Plusieurs moniteurs | [Cible], ADR-0210 |
