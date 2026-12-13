@@ -118,7 +118,8 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 mkdir -p /tmp/.X11-unix
-Xtigervnc ":$display" -rfbport "$port" -geometry 800x600 -depth 24 -localhost=1 \
+# ADR-0197: allow two independent proxy sessions to share this test desktop concurrently.
+Xtigervnc ":$display" -rfbport "$port" -geometry 800x600 -depth 24 -localhost=1 -AlwaysShared \
   -xkbdir /usr/share/X11/xkb -SecurityTypes "$mode" \
   -X509Cert "$work/cert.pem" -X509Key "$work/key.pem" -PasswordFile "$work/passwd" \
   -PlainUsers="$user" -pam_service="$pam_service" &
