@@ -22,3 +22,8 @@
 - **Garder les écrans avec le badge** (ADR-0164) : une capture sans le badge, ou une lecture rapide, fait croire à une capacité.
 - **Interrupteur à l'exécution** : le code et les données fictives partent quand même en production.
 - **Supprimer le code** : possible ; la démonstration garde une utilité pour discuter les cibles.
+
+
+## Critères de conformité de la construction
+
+L'exclusion des maquettes est réalisée à la compilation et au tree-shaking de la construction de production, jamais par un simple drapeau d'exécution ou un masquage CSS. La variable de démonstration est une variable de build dédiée, désactivée par défaut et non configurable au démarrage d'une image de production. Le contrôle CI inspecte les bundles JavaScript/CSS, les chunks dynamiques, les source maps publiées et le manifeste Vite ; il recherche les marqueurs et modules mock connus, et vérifie aussi que les routes de production ne peuvent pas les importer. Les tests E2E de production confirment que les emplacements sans donnée réelle affichent « indisponible » ou restent absents, sans compteur, événement, session ou état fictif. La construction de démonstration conserve obligatoirement le badge « Données simulées ». Le statut reste `Proposé` jusqu'à acceptation explicite du propriétaire.

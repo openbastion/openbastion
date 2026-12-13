@@ -21,3 +21,10 @@
 
 - **Clients natifs seuls** (état actuel) : aucun chemin nouveau, mais pas de transfert depuis un poste sans client.
 - **SFTP côté navigateur dans le terminal web** : même problème que SSH en WebAssembly (ADR-0201).
+
+
+## Précisions contractuelles — audit de transfert par fichier
+
+Chaque transfert produit au minimum deux événements corrélés à l'identité vérifiée, à la session, au compte cible, au sens (`upload` / `download`) et à un identifiant d'opération : un événement d'intention/acquittement avant le premier octet, puis un événement de résultat après la fin ou l'interruption. L'événement préalable ne prétend pas connaître le SHA-256 du contenu complet. Le digest est calculé sur les octets effectivement transférés et ajouté à l'événement final uniquement lorsque le calcul est complet ; un transfert interrompu est marqué comme incomplet et ne reçoit pas un digest présenté comme celui du fichier intégral. Taille réelle, résultat, durée et éventuel digest sont ainsi distincts des valeurs annoncées par le client.
+
+Les chemins et noms sont normalisés, bornés et traités comme des données non fiables ; traversée, chemins absolus hors racine, séparateurs ambigus et noms invalides sont refusés. L'enregistrement de session couvre le début, la fin et le résultat du transfert, sans enregistrer le contenu par défaut. Les quotas de taille, de concurrence et de durée sont appliqués côté serveur. Les octets temporaires ne sont pas conservés après la réponse.

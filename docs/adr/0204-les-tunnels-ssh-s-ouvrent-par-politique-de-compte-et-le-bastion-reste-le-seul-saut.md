@@ -21,3 +21,8 @@
 
 - **Garder le refus** : l'invariant reste entier ; les services annexes passent par leur propre accès.
 - **Déclarer chaque service comme une cible de proxy dédié** : enregistrement propre au protocole, au prix d'un proxy par protocole.
+
+
+## Précisions contractuelles — confinement des destinations
+
+La destination d'un tunnel provient exclusivement de la liste fermée administrée sur le compte ; l'hôte et le port demandés par le client sont comparés à cette liste côté proxy et ne sont jamais interprétés comme une autorisation. La résolution DNS est effectuée côté serveur. Pour éviter le DNS rebinding, le proxy valide toutes les adresses résolues et se connecte à une adresse validée sans refaire une résolution implicite après contrôle. Les destinations loopback, link-local, multicast et les endpoints de métadonnées d'infrastructure sont refusés par défaut ; les adresses privées d'entreprise restent possibles si elles sont explicitement déclarées. Les règles réseau egress doivent limiter le proxy aux seules plages nécessaires. Chaque ouverture et fermeture reste corrélée à la session ; l'événement préalable doit être acquitté avant l'ouverture du canal. Le contenu du tunnel demeure hors enregistrement et hors inspection, conformément à la limite explicitement reconnue par cet ADR.

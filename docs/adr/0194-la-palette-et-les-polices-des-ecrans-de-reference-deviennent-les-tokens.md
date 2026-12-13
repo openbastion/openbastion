@@ -34,3 +34,8 @@
 - **Garder les tokens actuels** : écartée par la décision D1 et D2 de la validation.
 - **Polices d'un CDN** : appel à un tiers depuis un bastion, et CSP à élargir.
 - **Polices du système** : rendu différent selon le poste, identifiants moins lisibles (0 et O, 1 et l).
+
+
+## Critères de conformité UI
+
+Les tokens sémantiques de `@openbastion/design-tokens` constituent l'unique source de vérité pour les couleurs et les familles typographiques des deux applications. Les valeurs hexadécimales et les noms de polices ne sont admis dans les applications que dans le paquet de tokens, les feuilles de reset nécessaires ou les déclarations de chargement des fontes ; les composants et feuilles locales consomment les variables sémantiques. Un contrôle CI dédié doit analyser les deux applications (Admin UI et User Portal), leurs styles compilés et les variantes clair/sombre, et échouer en cas de valeur locale divergente. Son nom et son implémentation sont à définir dans le pipeline ; cet ADR ne présume pas de l'existence d'une cible Make. La conformité comprend les états focus-visible, disabled, hover, erreur et contraste du texte, pas seulement les couples de couleurs de la table. Les tests visuels doivent couvrir les deux applications et les deux thèmes avant adoption. Le statut reste `Proposé` tant que le propriétaire n'a pas explicitement accepté la décision.
