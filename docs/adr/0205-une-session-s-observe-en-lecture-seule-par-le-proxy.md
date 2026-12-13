@@ -26,7 +26,7 @@
 
 ## Précisions contractuelles — contrôle de l'observateur et durée Shadow
 
-La durée Shadow est configurable par politique et imposée côté serveur, indépendamment de l'horloge du navigateur. La durée par défaut est de **30 minutes** ; la configuration peut retenir une durée inférieure ou égale à cette valeur par défaut. Le plafond absolu est de **60 minutes par session observée**, toutes prolongations et tous rattachements successifs de cette observation compris. Une déconnexion/reconnexion de l'observateur ou une nouvelle demande pendant la même session cible ne remet pas ce budget à zéro. Une valeur de politique supérieure à 60 minutes est rejetée.
+La durée Shadow est configurable par politique et imposée côté serveur, indépendamment de l'horloge du navigateur. La durée par défaut est de **30 minutes** ; la politique peut configurer une durée de 1 à 60 minutes. Le plafond absolu est de **60 minutes par session observée**, toutes prolongations et tous rattachements successifs de cette observation compris. Une déconnexion/reconnexion de l'observateur ou une nouvelle demande pendant la même session cible ne remet pas ce budget à zéro. Une valeur de politique supérieure à 60 minutes est rejetée.
 
 Une prolongation n'est jamais automatique : elle exige une nouvelle autorisation explicite, une nouvelle vérification des droits, du step-up MFA et de la politique de consentement, ainsi qu'un événement d'audit dédié avant de poursuivre. Elle ne peut dépasser le temps restant avant le plafond global de 60 minutes. À épuisement du plafond, l'observation prend fin ; une nouvelle observation ne peut pas servir à contourner le plafond sur la même session cible.
 
