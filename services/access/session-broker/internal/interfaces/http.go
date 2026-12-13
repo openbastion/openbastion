@@ -135,7 +135,7 @@ func toSessionResponse(s *domain.Session) sessionResponse {
 		ID: s.ID, Status: string(s.Status), Protocol: s.Protocol,
 		RequestedBy: s.RequestedBy, PrivilegedAccountID: s.PrivilegedAccountID,
 		Justification: s.Justification, BreakGlass: s.BreakGlass,
-		CreatedAt: s.CreatedAt.UTC().Format(time.RFC3339Nano),
+		CreatedAt:        s.CreatedAt.UTC().Format(time.RFC3339Nano),
 		ApprovalRequired: s.ApprovalRequired, Ticket: s.Ticket,
 		ExpiresAt: s.ExpiresAt.UTC().Format(time.RFC3339), DecidedBy: s.DecidedBy,
 	}
