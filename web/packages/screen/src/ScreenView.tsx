@@ -61,6 +61,7 @@ export interface ScreenText {
     terminating: string;
     terminateFailed: string;
     remaining: (minutes: number) => string;
+    metrics: (width: number, height: number, frames: number, bytes: number) => string;
   };
 }
 
@@ -186,6 +187,7 @@ export function ScreenView({ attach, text, onReconnect, onClose, renderPaste, de
   const [pointerDrawn, setPointerDrawn] = useState(false);
   const [resizable, setResizable] = useState(false);
   const [hasFrame, setHasFrame] = useState(false);
+  const [screenMetrics, setScreenMetrics] = useState({ width: 0, height: 0, frames: 0, bytes: 0 });
   // The clipboard's directions the HELLO allows, the transfers shown, and a text being pasted: shown
   // to the operator, and sent only when they confirm.
   const [clipboardTo, setClipboardTo] = useState(false);
@@ -226,6 +228,11 @@ export function ScreenView({ attach, text, onReconnect, onClose, renderPaste, de
     socket.current = ws;
     let ended = false;
     let lastReceived = 0n;
+    let receivedFrames = 0;
+    let receivedBytes = 0;
+    let lastMetricsPublishedAt = 0;
+    let lastMetricsSize = "";
+    setScreenMetrics({ width: 0, height: 0, frames: 0, bytes: 0 });
     // The size of the screen the last key frame set, and that key frame's sequence: a partial frame
     // applies to the frame just before it, on that screen, and to nothing else (ADR-0092 §1).
     let screen: { width: number; height: number } | null = null;
@@ -291,6 +298,19 @@ export function ScreenView({ attach, text, onReconnect, onClose, renderPaste, de
           latestKey = message.sequence;
         }
         lastReceived = message.sequence;
+        // Count only accepted screen-image messages (key frames and deltas), not HELLO, END,
+        // clipboard or client input. The byte count is the exact WebSocket message size observed
+        // by this browser, including the screen protocol header; it is not a network-interface
+        // or transport-overhead measurement.
+        receivedFrames += 1;
+        receivedBytes += (event.data as ArrayBuffer).byteLength;
+        const metricsSize = `${message.width}x${message.height}`;
+        const now = Date.now();
+        if (lastMetricsSize !== metricsSize || now - lastMetricsPublishedAt >= 1_000) {
+          setScreenMetrics({ width: message.width, height: message.height, frames: receivedFrames, bytes: receivedBytes });
+          lastMetricsPublishedAt = now;
+          lastMetricsSize = metricsSize;
+        }
         const received = message;
         painting = painting.then(async () => {
           if (ended || received.sequence < latestKey) return;
@@ -643,6 +663,9 @@ export function ScreenView({ attach, text, onReconnect, onClose, renderPaste, de
             <Button variant="ghost" onClick={onClose}>{text.close}</Button>
             {!confirmingTermination ? <Button variant="danger" aria-label={text.hud.terminateLabel} onClick={() => setConfirmingTermination(true)}>{text.hud.terminate}</Button> : null}
           </div>
+          {hasFrame ? <p className="screen-hud-metrics" aria-label={text.hud.metrics(screenMetrics.width, screenMetrics.height, screenMetrics.frames, screenMetrics.bytes)}>
+            {text.hud.metrics(screenMetrics.width, screenMetrics.height, screenMetrics.frames, screenMetrics.bytes)}
+          </p> : null}
           {confirmingTermination ? <div className="screen-hud-confirm" role="group" aria-label={text.hud.confirmTerminate}><span>{text.hud.confirmTerminate}</span><Button variant="danger" disabled={terminating} onClick={() => void terminateSession()}>{terminating ? text.hud.terminating : text.hud.terminate}</Button><Button variant="ghost" disabled={terminating} onClick={() => setConfirmingTermination(false)}>{text.hud.cancel}</Button></div> : null}
           {hudError ? <InlineNotice tone="danger">{hudError}</InlineNotice> : null}
           {inputOpen ? <div className="screen-hud-panel" role="group" aria-label={text.hud.input}><Button disabled={phase.name !== "live" || !isRDP} onClick={ctrlAltDel}>{text.ctrlAltDel}</Button><Button disabled={phase.name !== "live" || !hasFrame || !isRDP} onClick={toggleRelativePointer}>{relativePointerLocked ? text.relativePointerExit : text.relativePointerEnter}</Button><Button disabled={phase.name !== "live" || (!clipboardTo && !clipboardFrom)} onClick={() => setClipboardOpen((value) => !value)} aria-expanded={clipboardOpen}>{text.hud.clipboard}</Button><Button onClick={() => { canvas.current?.blur(); const next = hudElement.current?.querySelector<HTMLElement>("button"); next?.focus(); }}>{text.hud.releaseKeyboard}</Button></div> : null}

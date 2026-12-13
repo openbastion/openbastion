@@ -67,6 +67,8 @@ function header(type: number, sequence: bigint, payload: ArrayLike<number>): Arr
   out[1] = type;
   view.setBigUint64(4, sequence);
   view.setBigInt64(12, 1_000_000_000n);
+  view.setUint32(20, 0);
+  view.setUint32(24, 0);
   view.setUint32(28, payload.length);
   out.set(payload, 32);
   return out.buffer;
@@ -88,6 +90,45 @@ function hello(id: string, protocol: "rdp" | "vnc", withKey = false, resizable =
   }
   return header(2, 0n, p);
 }
+function screenFrame(sequence: bigint, width: number, height: number): ArrayBuffer {
+  const png = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2];
+  const out = new Uint8Array(32 + png.length);
+  const view = new DataView(out.buffer);
+  out[0] = 1;
+  out[1] = 1;
+  view.setBigUint64(4, sequence);
+  view.setBigInt64(12, 1_000_000_000n);
+  view.setUint32(20, width);
+  view.setUint32(24, height);
+  view.setUint32(28, png.length);
+  out.set(png, 32);
+  return out.buffer;
+}
+
+function screenDelta(sequence: bigint, width: number, height: number): ArrayBuffer {
+  const png = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2];
+  const payload = new Uint8Array(2 + 20 + png.length);
+  const fields = new DataView(payload.buffer);
+  fields.setUint16(0, 1);
+  fields.setUint32(2, 0);
+  fields.setUint32(6, 0);
+  fields.setUint32(10, 1);
+  fields.setUint32(14, 1);
+  fields.setUint32(18, png.length);
+  payload.set(png, 22);
+  const out = new Uint8Array(32 + payload.length);
+  const view = new DataView(out.buffer);
+  out[0] = 1;
+  out[1] = 4;
+  view.setBigUint64(4, sequence);
+  view.setBigInt64(12, 1_000_000_000n);
+  view.setUint32(20, width);
+  view.setUint32(24, height);
+  view.setUint32(28, payload.length);
+  out.set(payload, 32);
+  return out.buffer;
+}
+
 function end(code: string): ArrayBuffer {
   const bytes = [...new TextEncoder().encode(code)];
   const p = new Uint8Array(4 + bytes.length);
@@ -137,6 +178,27 @@ const connects = (calls: Call[]) => calls.filter((c) => c.method === "POST" && c
 const openButton = (name = "Serveur Windows") => screen.queryByRole("button", { name: `Ouvrir l'écran de la session sur ${name}` });
 
 describe("User Portal — UP-05, the screen of a session (ADR-0162)", () => {
+  it("shows the resolution and exact screen-message bytes received by this browser", async () => {
+    const socket = new FakeSocket("ws://localhost/sessions/s1/screen", "openbastion.screen.v1");
+    const deps = {
+      open: () => socket,
+      decode: async () => ({ width: 1, height: 1, close: vi.fn() }) as unknown as ImageBitmap,
+      draw: vi.fn(),
+      patch: vi.fn(),
+    };
+    render(<ScreenView attach="/sessions/s1/screen" text={portalText.screen} onReconnect={vi.fn()} onClose={vi.fn()} deps={deps}
+      hud={{ account: "Serveur Windows", protocol: "rdp", expiresAt: inAnHour, onTerminate: vi.fn() }} />);
+    await waitFor(() => expect(socket.onmessage).not.toBeNull());
+    socket.receive(hello("s1", "rdp"));
+    socket.receive(screenFrame(1n, 1024, 768));
+    await waitFor(() => expect(screen.getByText("1024 × 768 · 1 image · 42 o reçus par le navigateur")).toBeTruthy());
+    await new Promise((resolve) => setTimeout(resolve, 1_010));
+    socket.receive(screenDelta(2n, 1024, 768));
+    await waitFor(() => expect(screen.getByText("1024 × 768 · 2 images · 106 o reçus par le navigateur")).toBeTruthy());
+    expect(deps.draw).toHaveBeenCalledTimes(1);
+    expect(deps.patch).toHaveBeenCalledTimes(1);
+  });
+
   it("keeps shell shortcuts inside the remote screen keyboard", async () => {
     await openSessions([session("s1")], { "POST /sessions/s1/connect": { body: attach("s1") } });
     fireEvent.click(openButton()!);

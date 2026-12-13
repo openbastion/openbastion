@@ -455,6 +455,13 @@ export const dynamic: Partial<Record<string, (args: unknown[], french: unknown) 
   "screenWorkspace.count": ([count, max]) => `${count} / ${max} screens`,
   "screenWorkspace.closeTab": ([account]) => `Close ${account} screen`,
   "screen.hud.remaining": ([minutes]) => Number(minutes) <= 1 ? "less than a minute" : `${minutes} min remaining`,
+  "screen.hud.metrics": ([width, height, frames, bytes]) => {
+    const count = Number(bytes);
+    const size = count < 1024 ? `${count} B` : count < 1_048_576
+      ? `${new Intl.NumberFormat("en-GB", { maximumFractionDigits: 1 }).format(count / 1024)} KiB`
+      : `${new Intl.NumberFormat("en-GB", { maximumFractionDigits: 1 }).format(count / 1_048_576)} MiB`;
+    return `${width} × ${height} · ${frames} frame${Number(frames) === 1 ? "" : "s"} · ${size} received by browser`;
+  },
   "screen.clipboard.counter": ([count, max]) => `${count} / ${max} characters. A password pasted here will be included in the recording.`,
   "screen.clipboard.invalid": ([max]) => `This text cannot be sent: ${max} characters maximum, with no null character.`,
   "screen.end": ([code]) => ({ session_ended: "The session has ended.", session_revoked: "The session was revoked.", session_expired: "The session expired.", recording_unavailable: "The recording is unavailable: the session was not opened.", recording_lost: "The recording was lost: the session was disconnected.", input_invalid: "An input was rejected: the session was disconnected.", target_unreachable: "The target did not respond or refused the connection.", pin_missing: "The target is not recognised for this account: no secret was sent. Contact your account administrator.", pin_mismatch: "The target did not present the expected certificate: no secret was sent. Contact your account administrator.", tls_required: "The target does not accept an encrypted connection. Contact your account administrator.", nla_required: "The target does not accept the required authentication. Contact your account administrator.", protocol_version_unsupported: "The target protocol version is not supported.", codec_unsupported: "The target uses an unsupported encoding.", ticket_invalid: "This attachment is no longer valid: reopen the screen.", target_auth_failed: "The target rejected the account credentials. Contact your account administrator.", kerberos_failed: "Kerberos authentication failed. Contact your account administrator." } as Record<string, string>)[String(code)] ?? "The session ended.",

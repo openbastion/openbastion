@@ -25,3 +25,9 @@ La mise en œuvre est autorisée par incréments, en commençant par la correcti
 - **Un onglet de navigateur par session** : le jeton reste en mémoire, chaque onglet redemande la connexion.
 - **Aucun plafond** : consommation mémoire non bornée dans le navigateur.
 - **Barre toujours visible** : masque le haut du bureau distant.
+
+## 2026-12-13 — incrément 4 : mesures observées par le navigateur
+
+`ScreenView` expose dans le HUD la résolution du dernier message image accepté, le nombre de messages image reçus (images clés et mises à jour partielles) et la somme de leurs tailles WebSocket. Le compteur d'octets inclut l'en-tête du protocole écran et le contenu du message tel que livré au navigateur ; il exclut HELLO, END, presse-papiers et messages d'entrée. Il ne représente ni les octets Ethernet/IP/TCP/TLS ni le trafic réseau total. Les compteurs repartent à zéro à chaque nouveau rattachement d'écran et leur publication visuelle est limitée à une fois par seconde, sauf première image ou changement de résolution.
+
+La mention de ces mesures reste explicite : elles sont observées côté navigateur, ne sont ni estimées ni extrapolées en FPS ou en débit réseau. Les valeurs sont localisées en français et en anglais. Le HUD replié conserve son comportement antérieur et masque la ligne de mesures.

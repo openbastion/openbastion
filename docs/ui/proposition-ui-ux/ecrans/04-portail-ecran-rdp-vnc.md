@@ -11,7 +11,7 @@
 | Écran RDP et VNC, Ctrl+Alt+Suppr, souris relative, `Ctrl+Alt+Maj+Échap` | [Livré] |
 | Presse-papiers texte et redimensionnement (RDP) | [Livré], selon le compte |
 | Barre flottante repliable et épinglable, plein écran, ajusté ou 1:1 | [Interface] |
-| Résolution, images et octets reçus par le navigateur | [Interface] (`ScreenView` doit exposer ces compteurs) |
+| Résolution, images et octets reçus par le navigateur | [Interface] (incrément 4 : HUD, mesures du flux WebSocket navigateur) |
 | Plusieurs sessions en onglets, 4 au plus | [Interface], après un test de bout en bout |
 | Latence (RTT) | [Cible], ADR-0208 |
 | Audio, disques, imprimantes, SmartCard, USB, transfert de fichiers | [Cible], ADR-0209 |
