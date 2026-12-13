@@ -36,7 +36,7 @@ describe("Audit & conformité", () => {
 
   it("leaves every figure the public API cannot produce empty, and says so", async () => {
     renderAudit({ "GET /vault/accounts": { body: { page: 1, pageSize: 100, totalItems: 0, items: [] } } });
-    expect((await screen.findByRole("group", { name: "Indicateurs d’audit et de conformité" })).className).toContain("reference-metrics");
+    expect((await screen.findByRole("group", { name: "Indicateurs d’audit et de conformité" })).getAttribute("data-slot")).toBe("reference-metrics");
     // The one figure the product guarantees: every admitted session is recorded or refused (ADR-0008).
     expect(screen.getByText("Sessions journalisées")).toBeTruthy();
     expect(await screen.findByText("100 %")).toBeTruthy();

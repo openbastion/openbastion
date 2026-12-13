@@ -13,6 +13,7 @@ import { ActivityReport } from "./ActivityReport";
 import { Button, Input, Label, Select, Tabs, TabsContent, TabsList, TabsTrigger, dataTableClass, surfaceClass, tableWrapClass, visuallyHiddenClass } from "@openbastion/ui";
 import { ChevronDown, Download, Search } from "@openbastion/icons";
 import { countByKind, findingsFor } from "./posture";
+import { referenceMetricsClass, referenceTabsClass } from "../../shared/ui/reference-classes";
 
 const frameworks = ["ISO 27001", "SOC 2", "NIS2"] as const;
 const pageSize = 20;
@@ -83,7 +84,7 @@ export function AuditCompliance({
         error={error instanceof ApiError ? `${error.status} — ${error.message}` : error ? String((error as Error)?.message ?? error) : undefined}
       />
 
-      <div className="reference-metrics" role="group" aria-label={t("auditCompliance.metricsAria")}>
+      <div data-slot="reference-metrics" className={referenceMetricsClass} role="group" aria-label={t("auditCompliance.metricsAria")}>
         <ReferenceMetric
           size="compact"
           label={t("auditCompliance.metrics.events")}
@@ -153,7 +154,7 @@ export function AuditCompliance({
         </section>
       </div>
 
-      <Tabs value={view} onValueChange={(next) => setView(next as View)} className="reference-tabs audit-tabs">
+      <Tabs value={view} onValueChange={(next) => setView(next as View)} className={`${referenceTabsClass} audit-tabs`}>
         <TabsList aria-label={t("auditCompliance.tabsAria")}>
           <TabsTrigger value="journal">{t("auditCompliance.tabs.journal")}</TabsTrigger>
           <TabsTrigger value="reports">{t("auditCompliance.tabs.reports")}</TabsTrigger>
