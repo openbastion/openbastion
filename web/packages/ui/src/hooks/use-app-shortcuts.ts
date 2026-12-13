@@ -26,6 +26,9 @@ export function useAppShortcuts(options: AppShortcutsOptions): void {
 
   useLayoutEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      // A focused remote screen owns its keyboard. Its React handler prevents the default
+      // before this document listener runs; never reinterpret that input as a shell shortcut.
+      if (event.defaultPrevented) return;
       const { onCommandPalette, onDestination, destinationCount = 6, suspended } = latest.current;
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();

@@ -1,10 +1,12 @@
 # ADR-0197 — L'écran distant a une barre flottante, garde le clavier et accepte jusqu'à quatre sessions ouvertes
 
-**Statut** `Proposé` · 11 décembre 2026 · en attente du go du propriétaire. La conception a été validée sur maquettes le 11 décembre 2026 ([proposition](../ui/proposition-ui-ux/README.md)) ; cet ADR n'autorise pas à lui seul la mise en œuvre.
+**Statut** `Accepté` · 12 décembre 2026 · accepté par le propriétaire du projet (« Go prochaine étape »). La conception a été validée sur maquettes le 11 décembre 2026 ([proposition](../ui/proposition-ui-ux/README.md)).
 
 **Contexte** — Le portail affiche un seul écran à la fois. Dans l'Admin UI, un test des composants réels (`ScreenViewer` et `useAppShortcuts`, sous jsdom, pas dans un navigateur) montre que `Ctrl+K` et `Alt+Maj+2`, saisis dans l'écran distant, sont envoyés à la cible **et** déclenchent la palette et le changement de destination, ce qui quitterait la page. Touche ADR-0162 (paquet `screen`), ADR-0132 (profil d'écran par compte). Écran [04](../ui/proposition-ui-ux/ecrans/04-portail-ecran-rdp-vnc.md).
 
 **Décision**
+
+La mise en œuvre est autorisée par incréments, en commençant par la correction clavier. Les incréments d’interface et de multi-écrans restent soumis à leurs tests de non-régression et de bout en bout décrits ci-dessous.
 
 1. Les raccourcis globaux ignorent tout événement venant de l'écran distant ou déjà traité, `Ctrl/Cmd+K` compris. Un test de non-régression couvre les deux applications. Ce point est un correctif et peut être livré seul.
 2. Une barre flottante porte identité, mention « Enregistrée » (visible même repliée), affichage, saisie, « Fermer l'écran » et « Terminer la session » (confirmé). Elle se replie après 3 s si elle n'est ni épinglée, ni focalisée, ni accompagnée d'un panneau, et si l'expiration n'est pas proche.

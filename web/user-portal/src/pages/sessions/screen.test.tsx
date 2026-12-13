@@ -135,6 +135,19 @@ const connects = (calls: Call[]) => calls.filter((c) => c.method === "POST" && c
 const openButton = (name = "Serveur Windows") => screen.queryByRole("button", { name: `Ouvrir l'écran de la session sur ${name}` });
 
 describe("User Portal — UP-05, the screen of a session (ADR-0162)", () => {
+  it("keeps shell shortcuts inside the remote screen keyboard", async () => {
+    await openSessions([session("s1")], { "POST /sessions/s1/connect": { body: attach("s1") } });
+    fireEvent.click(openButton()!);
+    const socket = await socketOpened();
+    socket.receive(hello("s1", "rdp"));
+    await waitFor(() => expect(document.querySelector("canvas.screen-canvas")).not.toBeNull());
+    const canvas = document.querySelector("canvas.screen-canvas")!;
+    expect(fireEvent.keyDown(canvas, { key: "k", code: "KeyK", ctrlKey: true })).toBe(false);
+    expect(fireEvent.keyDown(canvas, { key: "k", code: "KeyK", metaKey: true })).toBe(false);
+    expect(fireEvent.keyDown(canvas, { key: "2", code: "Digit2", altKey: true, shiftKey: true })).toBe(false);
+    expect(socket.sent).toHaveLength(3); // All key-downs are sent to the RDP target, not the shell.
+  });
+
   it("offers the screen for an active RDP or VNC session only", async () => {
     await openSessions([
       session("s1"),
