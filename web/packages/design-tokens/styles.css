@@ -295,7 +295,7 @@ button:disabled:active {
   justify-items: center;
   width: fit-content;
   max-width: min(100%, 76rem);
-  margin: 0 auto -3.2rem;
+  margin: 0 auto -4.25rem;
   padding: 0.35rem;
   color: var(--ob-color-text-primary);
   background: color-mix(in srgb, var(--ob-color-bg-surface) 94%, transparent);
@@ -307,6 +307,7 @@ button:disabled:active {
 }
 
 .screen-hud.is-collapsed {
+  margin-bottom: -3.2rem;
   transform: translateY(-0.2rem);
 }
 
@@ -363,12 +364,23 @@ button:disabled:active {
   font-size: 0.62rem;
 }
 
+.screen-hud-metrics {
+  margin: 0.05rem 0 0;
+  padding: 0 0.55rem 0.1rem;
+  color: var(--ob-color-text-secondary);
+  font-size: 0.66rem;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  white-space: nowrap;
+}
+
 .screen-hud-panel,
 .screen-hud-confirm {
   max-width: 100%;
   padding: 0.35rem 0.2rem 0.1rem;
 }
 
+.screen-hud.is-collapsed .screen-hud-metrics,
 .screen-hud.is-collapsed .screen-hud-identity,
 .screen-hud.is-collapsed .screen-hud-remaining,
 .screen-hud.is-collapsed .screen-hud-main > [data-slot="button"]:not(.screen-hud-pin) {
@@ -403,6 +415,11 @@ button:disabled:active {
   }
   .screen-hud-main {
     gap: 0.15rem;
+  }
+  .screen-hud-metrics {
+    max-width: calc(100vw - 2rem);
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .screen-hud-identity {
     min-width: 0;

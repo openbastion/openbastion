@@ -329,6 +329,12 @@ const fr = {
       terminating: "Terminaison…",
       terminateFailed: "La terminaison de la session a échoué. Vérifiez son état avant de réessayer.",
       remaining: (minutes: number) => minutes <= 1 ? "moins d'une minute" : `${minutes} min restantes`,
+      metrics: (width: number, height: number, frames: number, bytes: number) => {
+        const size = bytes < 1024 ? `${bytes} o` : bytes < 1_048_576
+          ? `${new Intl.NumberFormat(localeCode(), { maximumFractionDigits: 1 }).format(bytes / 1024)} Kio`
+          : `${new Intl.NumberFormat(localeCode(), { maximumFractionDigits: 1 }).format(bytes / 1_048_576)} Mio`;
+        return `${width} × ${height} · ${frames} image${frames === 1 ? "" : "s"} · ${size} reçus par le navigateur`;
+      },
     },
     clipboard: {
       aria: "Presse-papiers",
