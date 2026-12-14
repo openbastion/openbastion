@@ -15,6 +15,8 @@ func TestCallerRules(t *testing.T) {
 		mtlstest.Deny("session-broker", "GET", "/auth/v1/internal/users/user_123/authorization-context"),
 		// A user's own profile (ADR-0163): the Gateway alone.
 		mtlstest.Allow("api-gateway", "GET", "/auth/v1/internal/users/user_123/profile"),
+		mtlstest.Allow("api-gateway", "POST", "/auth/v1/internal/users/profiles/resolve"),
+		mtlstest.Deny("admin-cli", "POST", "/auth/v1/internal/users/profiles/resolve"),
 		mtlstest.Deny("api-gateway", "POST", "/auth/v1/internal/users/user_123/profile"),
 		mtlstest.Deny("admin-cli", "GET", "/auth/v1/internal/users/user_123/profile"),
 		mtlstest.Deny("workflow-service", "GET", "/auth/v1/internal/users/user_123/profile"),
@@ -107,6 +109,7 @@ func TestEveryRegisteredRouteHasACaller(t *testing.T) {
 		{Method: "POST", Path: "/auth/v1/verify"},
 		{Method: "GET", Path: "/auth/v1/internal/users/user_123/authorization-context"},
 		{Method: "GET", Path: "/auth/v1/internal/users/user_123/profile"},
+		{Method: "POST", Path: "/auth/v1/internal/users/profiles/resolve"},
 		{Method: "GET", Path: "/auth/v1/internal/users/user_123/devices"},
 		{Method: "PATCH", Path: "/auth/v1/internal/users/user_123/devices/k_AAAAAAAAAAAAAAAAAAAAAA"},
 		{Method: "DELETE", Path: "/auth/v1/internal/users/user_123/devices/t_AAAAAAAAAAAAAAAAAAAAAA"},

@@ -100,6 +100,31 @@ func (s *PostgresStore) GetByID(ctx context.Context, id string) (*domain.User, e
 	return scanUser(row)
 }
 
+// GetActiveDisplayNames resolves a bounded ID set in one SQL query. Only the two public
+// projection columns are selected; unknown, disabled, and nameless users are omitted.
+func (s *PostgresStore) GetActiveDisplayNames(ctx context.Context, ids []string) ([]domain.UserDisplayName, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT id, display_name
+		FROM users
+		WHERE id = ANY($1) AND disabled_at IS NULL AND btrim(display_name) <> ''`, pq.Array(ids))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]domain.UserDisplayName, 0, len(ids))
+	for rows.Next() {
+		var item domain.UserDisplayName
+		if err := rows.Scan(&item.ID, &item.DisplayName); err != nil {
+			return nil, err
+		}
+		out = append(out, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func scanUser(row *sql.Row) (*domain.User, error) {
 	var u domain.User
 	var disabledAt sql.NullTime

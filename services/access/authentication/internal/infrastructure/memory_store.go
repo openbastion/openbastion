@@ -3,6 +3,7 @@ package infrastructure
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 
 	"github.com/openbastion/openbastion/services/access/authentication/internal/domain"
@@ -67,6 +68,22 @@ func (s *InMemoryStore) GetByID(ctx context.Context, id string) (*domain.User, e
 		return nil, ErrUserNotFound
 	}
 	return copyUser(u), nil
+}
+
+// GetActiveDisplayNames resolves all requested IDs under one lock and returns only active,
+// named identities. Unknown, disabled, and nameless users are deliberately indistinguishable.
+func (s *InMemoryStore) GetActiveDisplayNames(ctx context.Context, ids []string) ([]domain.UserDisplayName, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]domain.UserDisplayName, 0, len(ids))
+	for _, id := range ids {
+		u, ok := s.byID[id]
+		if !ok || u.DisabledAt != nil || strings.TrimSpace(u.DisplayName) == "" {
+			continue
+		}
+		out = append(out, domain.UserDisplayName{ID: u.ID, DisplayName: u.DisplayName})
+	}
+	return out, nil
 }
 
 // GetByExternalSubject is domain.UserRepository.GetByExternalSubject.

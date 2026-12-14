@@ -30,11 +30,13 @@ describe("Active sessions in the live workspace (ADR-0198)", () => {
     const { api, calls } = fakeApi({
       "GET /sessions": { body: pending },
       "GET /sessions/search": { body: { sessions: [active], next: "next-active" } },
+      "GET /directory/users": { body: { users: [{ id: "alice", displayName: "Alice A." }] } },
       "GET /vault/accounts": { body: { items: [{ id: "acc_prod", name: "Production database" }], page: 1, pageSize: 100, totalItems: 1 } },
     });
     renderSessions(api, true);
 
     expect(await screen.findByText("Production database")).toBeTruthy();
+    expect(await screen.findByText("Alice A.")).toBeTruthy();
     expect(screen.getByText("CHG-42")).toBeTruthy();
     expect(screen.getByText("Oui")).toBeTruthy();
     const first = calls.find((call) => call.path.startsWith("/sessions/search?"));
@@ -44,12 +46,29 @@ describe("Active sessions in the live workspace (ADR-0198)", () => {
     expect(params.get("from")).toBeTruthy();
     expect(params.get("to")).toBeTruthy();
     expect(calls.some((call) => call.path === "/vault/accounts?page=1&pageSize=100")).toBe(true);
+    const directoryCall = calls.find((call) => call.path.startsWith("/directory/users?"));
+    expect(directoryCall?.method).toBe("GET");
+    expect(new URL(directoryCall!.path, "http://localhost").searchParams.getAll("ids")).toEqual(["alice"]);
 
     fireEvent.click(screen.getByRole("button", { name: "Page suivante" }));
     await waitFor(() => {
       const requests = calls.filter((call) => call.path.startsWith("/sessions/search?"));
       expect(new URL(requests[requests.length - 1].path, "http://localhost").searchParams.get("cursor")).toBe("next-active");
     });
+  });
+
+  it("resolves a full 50-session page with exactly one bounded directory request", async () => {
+    const sessions = Array.from({ length: 50 }, (_, index) => ({ ...active, id: `sess_active_${index}`, requestedBy: `user_${index}` }));
+    const { api, calls } = fakeApi({
+      "GET /sessions": { body: pending },
+      "GET /sessions/search": { body: { sessions, next: "" } },
+      "GET /directory/users": { body: { users: [] } },
+    });
+    renderSessions(api, false);
+    expect(await screen.findByText("sess_active_49")).toBeTruthy();
+    const directoryCalls = calls.filter((call) => call.path.startsWith("/directory/users?"));
+    expect(directoryCalls).toHaveLength(1);
+    expect(new URL(directoryCalls[0].path, "http://localhost").searchParams.getAll("ids")).toHaveLength(50);
   });
 
   it("falls back to the account identifier without accounts.list", async () => {
@@ -60,6 +79,17 @@ describe("Active sessions in the live workspace (ADR-0198)", () => {
     renderSessions(api, false);
     expect(await screen.findByText("acc_prod")).toBeTruthy();
     expect(calls.some((call) => call.path.startsWith("/vault/accounts"))).toBe(false);
+  });
+
+  it("keeps the active session visible and falls back to its stable requester ID when directory access is denied", async () => {
+    const { api } = fakeApi({
+      "GET /sessions": { body: pending },
+      "GET /sessions/search": { body: { sessions: [active], next: "" } },
+      "GET /directory/users": { status: 403, body: "forbidden" },
+    });
+    renderSessions(api, false);
+    expect(await screen.findByText("alice")).toBeTruthy();
+    expect(screen.getByText("sess_active_1")).toBeTruthy();
   });
 
   it("fails closed and removes rows when the audited search is unavailable", async () => {

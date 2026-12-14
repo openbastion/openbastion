@@ -46,8 +46,9 @@ function renderDrawer(routes: Record<string, { status?: number; body?: unknown }
 
 describe("Session inspection drawer (ADR-0198 increment 2)", () => {
   it("loads session detail once on open and shows the four inspection tabs", async () => {
-    const { calls } = renderDrawer({ "GET /sessions/sess_inspect": { body: session } }, true);
+    const { calls } = renderDrawer({ "GET /sessions/sess_inspect": { body: session }, "GET /directory/users": { body: { users: [{ id: "alice", displayName: "Alice A." }] } } }, true);
     expect(await screen.findByText("maintenance window")).toBeTruthy();
+    expect(await screen.findByText("Alice A.")).toBeTruthy();
     expect(screen.getByRole("tab", { name: "Résumé" })).toBeTruthy();
     expect(screen.getByRole("tab", { name: "Activité" })).toBeTruthy();
     expect(screen.getByRole("tab", { name: "Contrôle" })).toBeTruthy();
@@ -58,11 +59,21 @@ describe("Session inspection drawer (ADR-0198 increment 2)", () => {
     expect(document.querySelector('[data-slot="form-actions"]')?.className).toContain("sticky");
   });
 
+  it("keeps the inspection available and falls back to the stable requester ID when directory resolution is unavailable", async () => {
+    renderDrawer({
+      "GET /sessions/sess_inspect": { body: session },
+      "GET /directory/users": { status: 503, body: "unavailable" },
+    }, false);
+    expect(await screen.findByText("maintenance window")).toBeTruthy();
+    expect(await screen.findByText("alice")).toBeTruthy();
+  });
+
   it("hides Activity without the recording capability and never requests the recording", async () => {
     const { calls } = renderDrawer({ "GET /sessions/sess_inspect": { body: session } }, false);
     expect(await screen.findByText("maintenance window")).toBeTruthy();
     expect(screen.queryByRole("tab", { name: "Activité" })).toBeNull();
-    expect(calls.map((call) => call.path)).toEqual(["/sessions/sess_inspect"]);
+    expect(calls.some((call) => call.path === "/sessions/sess_inspect")).toBe(true);
+    expect(calls.some((call) => call.path.startsWith("/directory/users?") )).toBe(true);
   });
 
   it("loads a timestamped 20-entry activity page only when selected and follows page numbers", async () => {

@@ -23,6 +23,7 @@ security:
 
 tags:
   - name: auth
+  - name: identity
   - name: sessions
   - name: approval-hierarchy
   - name: vault
@@ -2681,6 +2682,52 @@ paths:
         '400': { description: Un paramètre de requête, quel qu'il soit }
         '401': { description: Jeton absent ou invalide, ou compte désactivé ou supprimé depuis }
         '503': { description: Authentication Service indisponible, ou réponse hors contrat }
+  /directory/users:
+    get:
+      tags: [identity]
+      summary: Résout les noms d'affichage des demandeurs (ADR-0214)
+      description: >-
+        Projection d'annuaire strictement bornée pour les pages de sessions. Requiert la
+        permission explicite `directory:users:read` sur `directory:users:*`, évaluée côté
+        serveur à partir des rôles du jeton vérifié. Accepte de 1 à 50 identifiants distincts
+        (`ids` répété), chacun limité à 256 octets. Aucun filtre, recherche, export, pagination
+        ou énumération d'annuaire. La Gateway résout le lot auprès d'Authentication sous mTLS ;
+        seuls `id` et `displayName` non vides des comptes actifs sont renvoyés. Les identifiants
+        inconnus, désactivés ou sans nom sont omis sans distinction. La lecture `directory.users.read`
+        est inscrite dans la chaîne d'audit avant la réponse ; seul le nombre d'identifiants est
+        enregistré, jamais les attributs de profil. Échec d'autorisation, d'Authentication ou
+        d'audit : aucun nom n'est renvoyé (503 ou 403). `Cache-Control: no-store`, aucune mise
+        en cache.
+      operationId: resolveDirectoryUsers
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: ids
+          required: true
+          style: form
+          explode: true
+          description: 1 à 50 identifiants distincts, répétés sous forme ids=id1&ids=id2.
+          schema:
+            type: array
+            minItems: 1
+            maxItems: 50
+            uniqueItems: true
+            items: { type: string, minLength: 1, maxLength: 256, pattern: '^[A-Za-z0-9_-]+$' }
+      responses:
+        '200':
+          description: Profils actifs trouvés ; les profils absents ou inactifs sont omis.
+          headers:
+            Cache-Control:
+              schema: { type: string, enum: [no-store] }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DirectoryUsers' }
+        '400': { description: Paramètres inconnus, identifiants invalides, doublons ou lot hors limites }
+        '401': { description: Jeton absent ou invalide }
+        '403': { description: Permission directory:users:read absente }
+        '429': { description: Limite de requêtes de la Gateway atteinte ; réessayer après Retry-After }
+        '503': { description: Authorization, Authentication ou Audit indisponible, ou réponse amont hors contrat }
   /reports/privileged-activity:
     get:
       summary: Relevé d'activité privilégiée sur une période fermée (ADR-0160)
@@ -3317,6 +3364,21 @@ components:
                 properties:
                   createdAt: { type: string, format: date-time }
                   lastUsedAt: { type: string, format: date-time, description: Absent si la clé n'a jamais signé de connexion }
+    DirectoryUsers:
+      type: object
+      additionalProperties: false
+      required: [users]
+      properties:
+        users:
+          type: array
+          maxItems: 50
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, displayName]
+            properties:
+              id: { type: string, minLength: 1, maxLength: 256 }
+              displayName: { type: string, minLength: 1, maxLength: 1024 }
     MyActivity:
       type: object
       additionalProperties: false

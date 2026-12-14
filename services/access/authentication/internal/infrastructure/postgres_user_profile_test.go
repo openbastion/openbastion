@@ -49,3 +49,28 @@ func TestPostgresUserProfile_ReadsWhatTheDatabaseHolds(t *testing.T) {
 		t.Fatalf("disabled: %+v %v", p, err)
 	}
 }
+
+// TestPostgresUserDirectory_ResolvesActiveNamesWithOneBatchQuery is ADR-0214's storage contract.
+func TestPostgresUserDirectory_ResolvesActiveNamesWithOneBatchQuery(t *testing.T) {
+	db := testDB(t)
+	store := infrastructure.NewPostgresStore(db)
+	ctx := context.Background()
+	disabledAt := time.Now().UTC()
+	users := []*domain.User{
+		{ID: uniqueID("user"), Username: uniqueUsername("directory-active"), DisplayName: "Active User", PasswordHash: "x"},
+		{ID: uniqueID("user"), Username: uniqueUsername("directory-disabled"), DisplayName: "Disabled User", PasswordHash: "x", DisabledAt: &disabledAt},
+		{ID: uniqueID("user"), Username: uniqueUsername("directory-nameless"), PasswordHash: "x"},
+	}
+	for _, user := range users {
+		if err := store.Create(ctx, user); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := store.GetActiveDisplayNames(ctx, []string{users[0].ID, users[1].ID, users[2].ID, uniqueID("missing")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].ID != users[0].ID || got[0].DisplayName != "Active User" {
+		t.Fatalf("batch projection = %#v", got)
+	}
+}
