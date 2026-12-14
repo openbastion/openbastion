@@ -38,7 +38,10 @@ jobs:
           \gexec
           SQL
           done
-      - run: make proto-tools build
+      - uses: ./.github/actions/setup-proto-tools
+        with:
+          go-version: ${{ env.GO_VERSION }}
+      - run: make build
       # The tables exist once a service has migrated them; the unit tests of each store do.
       - name: unit tests with the database
         run: |

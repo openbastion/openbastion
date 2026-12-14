@@ -1,0 +1,30 @@
+name: Setup Protobuf tools
+description: Restore or install the Makefile-pinned buf and protoc Go plugins.
+inputs:
+  go-version:
+    description: Go version used to build the pinned tools.
+    required: false
+    default: "1.27.5"
+runs:
+  using: composite
+  steps:
+    - name: Protobuf tool versions
+      id: versions
+      shell: bash
+      run: |
+        key=$(grep -E '^(BUF_VERSION|PROTOBUF_GO_VERSION|PROTOBUF_GRPC_VERSION) :=' Makefile | awk '{print $1 "@" $3}' | sort | paste -sd- -)
+        test -n "$key"
+        echo "key=$key" >> "$GITHUB_OUTPUT"
+    - name: Restore pinned Protobuf tools
+      id: cache
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/go/bin/buf
+          ~/go/bin/protoc-gen-go
+          ~/go/bin/protoc-gen-go-grpc
+        key: proto-tools-${{ runner.os }}-go${{ inputs.go-version }}-${{ steps.versions.outputs.key }}
+    - name: Install Protobuf tools on cache miss
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: make proto-tools

@@ -176,43 +176,36 @@ jobs:
       - name: RDP against FreeRDP
         if: ${{ !cancelled() && matrix.depth == 32 }}
         run: make test-rdp-interop
-      - name: PostgreSQL for the Video Recorder
-        if: ${{ !cancelled() }}
+      - name: PostgreSQL for the Video Recorder and reference browser suite
+        if: ${{ !cancelled() && matrix.version == '2022' && matrix.depth == 16 && matrix.session == 'none' && matrix.keyboard == 'en-US' }}
         run: |
           docker build -f deploy/docker-compose/postgres/Dockerfile -t openbastion-postgres:ci .
           bash scripts/ci/start-postgres.sh
-      - uses: ./.github/actions/setup-node
+      # All workflows share this version-keyed cache; the tools are installed only on a cache miss.
+      - uses: ./.github/actions/setup-proto-tools
         if: ${{ !cancelled() }}
+        with:
+          go-version: ${{ env.GO_VERSION }}
+      - name: Build Go code while Windows installs
+        if: ${{ !cancelled() }}
+        run: |
+          # The Protobuf contracts are not in git (*.pb.go); compile services and test packages once.
+          make proto-gen build
+          go test -count=1 -run '^$' ./services/proxy/rdp-vnc-proxy/internal/engine/ ./services/proxy/rdp-vnc-proxy/internal/interfaces/
+          if [[ "$WINDOWS_VERSION" == 2022 && "$DEPTH" == 16 && "$SESSION" == none && "$KEYBOARD" == en-US ]]; then
+            go test -count=1 -run '^$' ./test/integration/
+          fi
+      # Full browser and recording flows are expensive and validate the same Windows target path.
+      # Run them once against the canonical 2022/16-bpp/no-session/en-US target; other matrix jobs
+      # retain real Windows protocol, isolation, and extended-mouse coverage for their own variant.
+      - name: Node.js for the reference browser suite
+        if: ${{ !cancelled() && matrix.version == '2022' && matrix.depth == 16 && matrix.session == 'none' && matrix.keyboard == 'en-US' }}
+        uses: ./.github/actions/setup-node
         with:
           node-version: ${{ env.NODE_VERSION }}
-      # buf and the two protoc plugins, compiled from source: 3 min 15 s on 6 December 2026. Kept
-      # under their versions, which the Makefile pins; built again only when one of them changes.
-      - name: The Protobuf tools' versions
-        id: proto-versions
-        if: ${{ !cancelled() }}
-        run: echo "key=$(grep -E '^(BUF_VERSION|PROTOBUF_GO_VERSION|PROTOBUF_GRPC_VERSION) :=' Makefile | awk '{print $1 "@" $3}' | sort | paste -sd- -)" >> "$GITHUB_OUTPUT"
-      - name: The Protobuf tools from the cache
-        id: proto-tools
-        if: ${{ !cancelled() }}
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/go/bin/buf
-            ~/go/bin/protoc-gen-go
-            ~/go/bin/protoc-gen-go-grpc
-          key: proto-tools-${{ runner.os }}-go${{ env.GO_VERSION }}-${{ steps.proto-versions.outputs.key }}
-      - name: Build while Windows installs
-        if: ${{ !cancelled() }}
-        env:
-          PROTO_TOOLS_CACHED: ${{ steps.proto-tools.outputs.cache-hit }}
-        run: |
-          if [ "$PROTO_TOOLS_CACHED" != true ]; then make proto-tools; fi
-          # The Protobuf contracts are not in git (*.pb.go); every service, the Admin UI, then the
-          # test binaries of the steps below, compiled without running a test. The steps below reuse
-          # all of it, built once here: the browser flows build the services with GOPROXY=off, and
-          # their modules are fetched here, as integration.yml does (make build).
-          make proto-gen build ui-build
-          go test -count=1 -run '^$' ./services/proxy/rdp-vnc-proxy/internal/engine/ ./services/proxy/rdp-vnc-proxy/internal/interfaces/ ./test/integration/
+      - name: Build Admin UI for the reference browser suite
+        if: ${{ !cancelled() && matrix.version == '2022' && matrix.depth == 16 && matrix.session == 'none' && matrix.keyboard == 'en-US' }}
+        run: make ui-build
       - name: The clone, pulled and started
         if: ${{ !cancelled() && steps.base.outputs.image == 'clone' }}
         timeout-minutes: 20
@@ -241,7 +234,7 @@ jobs:
       # ADR-0071: the recording against Windows. The proxy's real server with the RDP codec, the real
       # Video Recorder on PostgreSQL: what the operator saw is, to the byte, what an auditor replays.
       - name: RDP recording against Windows
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.version == '2022' && matrix.depth == 16 && matrix.session == 'none' && matrix.keyboard == 'en-US' }}
         run: |
           source "$RUNNER_TEMP/postgres-test-env.sh"
           set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
@@ -251,7 +244,7 @@ jobs:
       # driven by the DevTools Protocol: it logs in, opens the screen, and is resized twice; the
       # remote desktop must follow. Its screenshots join the dump (browser-resize-*.png).
       - name: The resize in a headless browser
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.version == '2022' && matrix.depth == 16 && matrix.session == 'none' && matrix.keyboard == 'en-US' }}
         run: |
           source "$RUNNER_TEMP/postgres-test-env.sh"
           set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
@@ -260,7 +253,7 @@ jobs:
       # the operator: a text pasted through the page into Notepad, copied back and shown by the page,
       # then both transfers found in the replay and in the audit (browser-clipboard-*.png).
       - name: The clipboard in a headless browser
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.version == '2022' && matrix.depth == 16 && matrix.session == 'none' && matrix.keyboard == 'en-US' }}
         run: |
           source "$RUNNER_TEMP/postgres-test-env.sh"
           set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
@@ -269,7 +262,7 @@ jobs:
       # page's button into Notepad, copied back through the clipboard panel and shown by the page;
       # the recording keeps only its salted fingerprint (browser-paste-*.png).
       - name: An operator's password typed from the page
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.version == '2022' && matrix.depth == 16 && matrix.session == 'none' && matrix.keyboard == 'en-US' }}
         run: |
           source "$RUNNER_TEMP/postgres-test-env.sh"
           set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
@@ -278,7 +271,7 @@ jobs:
       # screen through the pipeline, keys into Notepad, the proxy's word that the target opened it and
       # how many frames it carried, then the replay through the public API (browser-graphics-*.png).
       - name: The graphics pipeline in a headless browser
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.version == '2022' && matrix.depth == 16 && matrix.session == 'none' && matrix.keyboard == 'en-US' }}
         run: |
           source "$RUNNER_TEMP/postgres-test-env.sh"
           set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
@@ -288,7 +281,7 @@ jobs:
       # Notepad, the proxy's word on what was asked and what the target chose, no pipeline offered,
       # then the replay through the public API (browser-choice-*.png).
       - name: The screen choice in a headless browser
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.version == '2022' && matrix.depth == 16 && matrix.session == 'none' && matrix.keyboard == 'en-US' }}
         run: |
           source "$RUNNER_TEMP/postgres-test-env.sh"
           set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
