@@ -1,6 +1,7 @@
 package infrastructure
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
@@ -39,11 +40,11 @@ type SSHTerminalSessionRegistry struct {
 	sessions   map[string]sshTerminalSession // opaque cookie -> session identity
 	byIdentity map[string]string             // session + user -> cookie
 	pending    map[string]sshTerminalPending // attach ticket -> proxy connection
-	active     map[string]map[string]struct{}
+	active     map[string]map[string]context.CancelFunc
 }
 
 func NewSSHTerminalSessionRegistry() *SSHTerminalSessionRegistry {
-	return &SSHTerminalSessionRegistry{sessions: map[string]sshTerminalSession{}, byIdentity: map[string]string{}, pending: map[string]sshTerminalPending{}, active: map[string]map[string]struct{}{}}
+	return &SSHTerminalSessionRegistry{sessions: map[string]sshTerminalSession{}, byIdentity: map[string]string{}, pending: map[string]sshTerminalPending{}, active: map[string]map[string]context.CancelFunc{}}
 }
 
 func opaqueSSHToken() (string, error) {
@@ -161,7 +162,7 @@ func (r *SSHTerminalSessionRegistry) Consume(cookie, ticket, sessionID string, n
 		return SSHTerminalAttach{}, ErrSSHTerminalSessionInvalid
 	}
 	if r.active[sessionID] == nil {
-		r.active[sessionID] = map[string]struct{}{}
+		r.active[sessionID] = map[string]context.CancelFunc{}
 	}
 	if len(r.active[sessionID]) >= terminalstream.MaxConcurrentAttachesPerSession {
 		delete(r.pending, ticket)
@@ -172,9 +173,60 @@ func (r *SSHTerminalSessionRegistry) Consume(cookie, ticket, sessionID string, n
 		return SSHTerminalAttach{}, ErrSSHTerminalSessionInvalid
 	}
 	delete(r.pending, ticket)
-	r.active[sessionID][p.Attach.AttachID] = struct{}{}
+	r.active[sessionID][p.Attach.AttachID] = nil
 	return p.Attach, nil
 }
+
+// BindActive installs the cancellation function after Consume reserved the slot.
+// It returns false when a concurrent session revocation already removed that slot.
+func (r *SSHTerminalSessionRegistry) BindActive(sessionID, attachID string, cancel context.CancelFunc) bool {
+	if r == nil || sessionID == "" || attachID == "" || cancel == nil {
+		return false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	attaches, ok := r.active[sessionID]
+	if !ok {
+		return false
+	}
+	if _, ok := attaches[attachID]; !ok {
+		return false
+	}
+	attaches[attachID] = cancel
+	return true
+}
+
+// RevokeSession atomically invalidates the browser cookie and pending tickets,
+// removes all active slots, then cancels their relays outside the registry lock.
+func (r *SSHTerminalSessionRegistry) RevokeSession(sessionID string) {
+	if r == nil || sessionID == "" {
+		return
+	}
+	r.mu.Lock()
+	var cancels []context.CancelFunc
+	for token, session := range r.sessions {
+		if session.SessionID == sessionID {
+			delete(r.sessions, token)
+			delete(r.byIdentity, sshSessionKey(session.SessionID, session.UserID))
+		}
+	}
+	for token, pending := range r.pending {
+		if pending.Attach.SessionID == sessionID {
+			delete(r.pending, token)
+		}
+	}
+	for _, cancel := range r.active[sessionID] {
+		if cancel != nil {
+			cancels = append(cancels, cancel)
+		}
+	}
+	delete(r.active, sessionID)
+	r.mu.Unlock()
+	for _, cancel := range cancels {
+		cancel()
+	}
+}
+
 func (r *SSHTerminalSessionRegistry) Release(sessionID, attachID string) {
 	if r == nil {
 		return
@@ -197,10 +249,25 @@ func (r *SSHTerminalSessionRegistry) pendingCountLocked(sessionID string) int {
 }
 
 func (r *SSHTerminalSessionRegistry) pruneLocked(now time.Time) {
+	expiredSessions := make(map[string]struct{})
 	for token, s := range r.sessions {
 		if !now.Before(s.ExpiresAt) {
 			delete(r.sessions, token)
 			delete(r.byIdentity, sshSessionKey(s.SessionID, s.UserID))
+			expiredSessions[s.SessionID] = struct{}{}
+		}
+	}
+	for sessionID := range expiredSessions {
+		for _, cancel := range r.active[sessionID] {
+			if cancel != nil {
+				cancel()
+			}
+		}
+		delete(r.active, sessionID)
+		for token, pending := range r.pending {
+			if pending.Attach.SessionID == sessionID {
+				delete(r.pending, token)
+			}
 		}
 	}
 	for token, p := range r.pending {

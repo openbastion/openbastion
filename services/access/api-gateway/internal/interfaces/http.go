@@ -466,18 +466,24 @@ func (g *GatewayServer) clientKey(r *http.Request) string {
 // forwardJSON marshals body itself, letting a handler rewrite fields
 // (identity injection) before anything is sent downstream.
 func (g *GatewayServer) forwardJSON(w http.ResponseWriter, ctx context.Context, method, url string, body any) {
+	_ = g.forwardJSONStatus(w, ctx, method, url, body)
+}
+
+// forwardJSONStatus is used by lifecycle operations whose successful completion
+// must trigger local cleanup only after the authoritative Broker accepts the change.
+func (g *GatewayServer) forwardJSONStatus(w http.ResponseWriter, ctx context.Context, method, url string, body any) int {
 	encoded, err := json.Marshal(body)
 	if err != nil {
 		internalError(w, err)
-		return
+		return http.StatusInternalServerError
 	}
 	req, err := http.NewRequestWithContext(ctx, method, url, bytes.NewReader(encoded))
 	if err != nil {
 		internalError(w, err)
-		return
+		return http.StatusInternalServerError
 	}
 	req.Header.Set("Content-Type", "application/json")
-	g.doAndRelay(w, req)
+	return g.doAndRelayStatus(w, req)
 }
 
 // forwardPassthrough relays a request's method/body as-is to url — used
@@ -502,20 +508,25 @@ func internalError(w http.ResponseWriter, err error) {
 }
 
 func (g *GatewayServer) doAndRelay(w http.ResponseWriter, req *http.Request) {
+	_ = g.doAndRelayStatus(w, req)
+}
+
+func (g *GatewayServer) doAndRelayStatus(w http.ResponseWriter, req *http.Request) int {
 	resp, err := g.httpClient.Do(req)
 	if err != nil {
 		// A transport failure is a Bad Gateway, not an upstream HTTP response.
 		// Keep the public body generic so the internal address is never exposed.
 		http.Error(w, "upstream unavailable", http.StatusBadGateway)
-		return
+		return http.StatusBadGateway
 	}
 	defer resp.Body.Close()
 	if rejectUpstreamError(w, resp) {
-		return
+		return resp.StatusCode
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(resp.StatusCode)
 	_, _ = io.Copy(w, resp.Body)
+	return resp.StatusCode
 }
 
 // admitSessionRequest charges one request to the budget of the user the token
@@ -695,8 +706,11 @@ func (g *GatewayServer) handleSessionItem(w http.ResponseWriter, r *http.Request
 			// Who ends a session is the verified user, with the roles of that token: the
 			// body is built here from nothing the client sent, so a client cannot end a
 			// session as somebody else, nor give itself the role that may (ADR-0017).
-			g.forwardJSON(w, r.Context(), http.MethodDelete, brokerPath,
+			status := g.forwardJSONStatus(w, r.Context(), http.MethodDelete, brokerPath,
 				map[string]any{"callerId": id.UserID, "actorRoles": id.Roles})
+			if status >= http.StatusOK && status < http.StatusMultipleChoices && g.sshTerminalSessions != nil {
+				g.sshTerminalSessions.RevokeSession(sessionID)
+			}
 		default:
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		}

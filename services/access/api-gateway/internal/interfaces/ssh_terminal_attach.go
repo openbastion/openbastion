@@ -111,8 +111,14 @@ func (g *GatewayServer) handleSSHTerminalAttach(w http.ResponseWriter, r *http.R
 		_ = client.Close(websocket.StatusPolicyViolation, "invalid attach ticket")
 		return
 	}
+	sessionCtx, sessionCancel := context.WithDeadline(r.Context(), attach.ExpiresAt)
+	defer sessionCancel()
+	if !g.sshTerminalSessions.BindActive(sessionID, attach.AttachID, sessionCancel) {
+		_ = client.Close(websocket.StatusPolicyViolation, "session no longer active")
+		return
+	}
 	defer g.sshTerminalSessions.Release(sessionID, attach.AttachID)
-	dialCtx, dialCancel := context.WithTimeout(r.Context(), terminalstream.HandshakeTimeoutSeconds*time.Second)
+	dialCtx, dialCancel := context.WithTimeout(sessionCtx, terminalstream.HandshakeTimeoutSeconds*time.Second)
 	upstream, err := g.sshTerminalDialer.Dial(dialCtx, attach.Endpoint, attach.Ticket)
 	dialCancel()
 	if err != nil {
@@ -121,7 +127,7 @@ func (g *GatewayServer) handleSSHTerminalAttach(w http.ResponseWriter, r *http.R
 	}
 	defer upstream.Close(websocket.StatusNormalClosure, "gateway relay ended")
 	upstream.SetReadLimit(terminalstream.MaxControlBytes)
-	readyCtx, readyCancel := context.WithTimeout(r.Context(), terminalstream.ProxyReadyTimeoutSeconds*time.Second)
+	readyCtx, readyCancel := context.WithTimeout(sessionCtx, terminalstream.ProxyReadyTimeoutSeconds*time.Second)
 	defer readyCancel()
 	readyType, readyData, err := upstream.Read(readyCtx)
 	if err != nil || readyType != websocket.MessageText {
@@ -134,12 +140,12 @@ func (g *GatewayServer) handleSSHTerminalAttach(w http.ResponseWriter, r *http.R
 		return
 	}
 	ack, _ := json.Marshal(terminalAttachAck{Type: "attached", Protocol: "ssh", Channel: "terminal", AttachID: attach.AttachID})
-	if err := client.Write(r.Context(), websocket.MessageText, ack); err != nil {
+	if err := client.Write(sessionCtx, websocket.MessageText, ack); err != nil {
 		return
 	}
 	client.SetReadLimit(terminalstream.MaxFrameBytes)
 	upstream.SetReadLimit(terminalstream.MaxFrameBytes)
-	_ = relaySSHTerminalWebSockets(r.Context(), client, upstream) // never log tickets or terminal payloads
+	_ = relaySSHTerminalWebSockets(sessionCtx, client, upstream) // never log tickets or terminal payloads
 }
 
 // decodeTerminalJSON rejects duplicate object keys, unknown fields and trailing JSON.

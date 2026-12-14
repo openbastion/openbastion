@@ -1,0 +1,74 @@
+package interfaces
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	gatewayinfra "github.com/openbastion/openbastion/services/access/api-gateway/internal/infrastructure"
+)
+
+func activeTerminalForLifecycleTest(t *testing.T, registry *gatewayinfra.SSHTerminalSessionRegistry) (<-chan struct{}, context.CancelFunc) {
+	t.Helper()
+	now := time.Now()
+	expires := now.Add(time.Minute)
+	cookie, _, err := registry.EnsureSessionCookie("session-1", "operator", expires)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := registry.RegisterConnection(gatewayinfra.SSHTerminalAttach{SessionID: "session-1", UserID: "operator", Endpoint: "proxy:8085", Ticket: "private-proxy-ticket", ExpiresAt: expires})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ticket, _, err := registry.IssueAttachTicket(cookie, "session-1", "operator", id, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := registry.Consume(cookie, ticket, "session-1", now); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	if !registry.BindActive("session-1", id, cancel) {
+		t.Fatal("could not bind active relay")
+	}
+	return ctx.Done(), cancel
+}
+
+func TestSessionDeleteRevokesWebTerminalOnlyAfterBrokerSuccess(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		status        int
+		wantCancelled bool
+	}{
+		{name: "broker accepted termination", status: http.StatusNoContent, wantCancelled: true},
+		{name: "broker refused termination", status: http.StatusForbidden, wantCancelled: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			broker := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(tc.status) }))
+			defer broker.Close()
+			registry := gatewayinfra.NewSSHTerminalSessionRegistry()
+			done, cancel := activeTerminalForLifecycleTest(t, registry)
+			defer cancel()
+			g := NewGatewayServer(nil, nil, nil, "", broker.URL, "", "", "")
+			g.sshTerminalSessions = registry
+			rec := httptest.NewRecorder()
+			req := httptest.NewRequest(http.MethodDelete, "/sessions/session-1", nil)
+			g.handleSessionItem(rec, req, identity{UserID: "operator", Roles: []string{"platform-admin"}})
+			if rec.Code != tc.status {
+				t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+			}
+			select {
+			case <-done:
+				if !tc.wantCancelled {
+					t.Fatal("relay cancelled although Broker refused termination")
+				}
+			default:
+				if tc.wantCancelled {
+					t.Fatal("relay remained active after successful Broker termination")
+				}
+			}
+		})
+	}
+}
