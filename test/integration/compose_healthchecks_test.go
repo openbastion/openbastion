@@ -60,6 +60,22 @@ func TestCompose_EveryInternalServiceIsProbedUnderItsOwnIdentity(t *testing.T) {
 			continue
 		}
 		checked++
+		if name == mtls.Redis {
+			// Redis is an upstream image, not an OpenBastion Go service with a `probe` subcommand.
+			// Its native redis-cli healthcheck must authenticate with the dedicated ACL user and
+			// verify the Redis certificate while presenting its own client identity (ADR-0215).
+			var hasAuthenticatedTLSProbe bool
+			for _, l := range lines {
+				hasAuthenticatedTLSProbe = hasAuthenticatedTLSProbe ||
+					(strings.HasPrefix(l, `test: ["CMD-SHELL", "REDISCLI_AUTH=$$SSH_TERMINAL_REDIS_PASSWORD redis-cli`) &&
+						strings.Contains(l, `--tls --cacert /pki/ca.pem --cert /pki/cert.pem --key /pki/key.pem`) &&
+						strings.Contains(l, `--user $$SSH_TERMINAL_REDIS_USERNAME`) && strings.Contains(l, `ping | grep -q PONG`))
+			}
+			if !hasAuthenticatedTLSProbe {
+				t.Errorf("redis has no healthcheck authenticating its ACL user over mutual TLS with its own certificate")
+			}
+			continue
+		}
 		entrypoint := `entrypoint: ["/usr/local/bin/` + name + `"]`
 		probe := `test: ["CMD", "/usr/local/bin/` + name + `", "probe", "--port", `
 		var hasEntrypoint, hasProbe bool
