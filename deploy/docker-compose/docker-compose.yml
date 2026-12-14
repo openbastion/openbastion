@@ -1,4 +1,4 @@
-# OpenBastion on one host (ADR-0033): eight services under mutual TLS, one database per service,
+# OpenBastion on one host (ADR-0033): internal services and the ephemeral Redis registry under mutual TLS,
 # two ports published on 127.0.0.1. See deploy/docker-compose/README.md.
 #
 #   deploy/docker-compose/init.sh                       # once: draws the secrets into .env
@@ -40,6 +40,88 @@ services:
       - pki:/pki
       - ./pki.sh:/deploy/pki.sh:ro
     network_mode: none
+
+  # Redis is dedicated to ephemeral Gateway SSH Web attach state (ADR-0215): TLS only, client
+  # certificates required, a restricted ACL identity, and no RDB/AOF persistence. A restart
+  # invalidates all browser attach cookies/tickets; users must reconnect.
+  redis-acl:
+    image: openbastion-tools:dev
+    entrypoint: ["/bin/sh", "/deploy/redis-acl.sh"]
+    restart: "no"
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [CHOWN]
+    security_opt: [no-new-privileges:true]
+    environment:
+      SSH_TERMINAL_REDIS_USERNAME: openbastion
+      SSH_TERMINAL_REDIS_PASSWORD: ${SSH_TERMINAL_REDIS_PASSWORD:?run init.sh or init-redis.sh first}
+      SSH_TERMINAL_REDIS_NAMESPACE: ${SSH_TERMINAL_REDIS_NAMESPACE:-openbastion:gateway:ssh-terminal}
+    volumes:
+      - redis-acl:/acl
+      - ./redis-acl.sh:/deploy/redis-acl.sh:ro
+    depends_on:
+      pki:
+        condition: service_completed_successfully
+    network_mode: none
+
+  redis:
+    image: redis:7.4-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+    restart: unless-stopped
+    user: "999:1000"
+    mem_limit: 256m
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    networks: [internal]
+    environment:
+      SSH_TERMINAL_REDIS_USERNAME: openbastion
+      SSH_TERMINAL_REDIS_PASSWORD: ${SSH_TERMINAL_REDIS_PASSWORD:?run init.sh or init-redis.sh first}
+      SSH_TERMINAL_REDIS_NAMESPACE: ${SSH_TERMINAL_REDIS_NAMESPACE:-openbastion:gateway:ssh-terminal}
+    command:
+      - redis-server
+      - --port
+      - "0"
+      - --tls-port
+      - "6379"
+      - --tls-cert-file
+      - /pki/cert.pem
+      - --tls-key-file
+      - /pki/key.pem
+      - --tls-ca-cert-file
+      - /pki/ca.pem
+      - --tls-auth-clients
+      - "yes"
+      - --tls-protocols
+      - TLSv1.3
+      - --aclfile
+      - /acl/users.acl
+      - --save
+      - ""
+      - --appendonly
+      - "no"
+      - --maxmemory
+      - 192mb
+      - --maxmemory-policy
+      - noeviction
+      - --dir
+      - /data
+    tmpfs:
+      - /data:rw,noexec,nosuid,size=64m
+      - /tmp:rw,noexec,nosuid,size=16m
+    volumes:
+      - {type: volume, source: pki, target: /pki, read_only: true, volume: {subpath: redis}}
+      - {type: volume, source: redis-acl, target: /acl, read_only: true}
+    depends_on:
+      pki:
+        condition: service_completed_successfully
+      redis-acl:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=$$SSH_TERMINAL_REDIS_PASSWORD redis-cli --tls --cacert /pki/ca.pem --cert /pki/cert.pem --key /pki/key.pem --user $$SSH_TERMINAL_REDIS_USERNAME -h redis -p 6379 ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 5s
 
   postgres:
     image: openbastion-postgres:16
@@ -472,6 +554,17 @@ services:
       COMMAND_RECORDER_URL: https://command-recorder:8087
       VIDEO_RECORDER_GRPC_URL: https://video-recorder:8089
       AUDIT_URL: https://audit-service:8082
+      WEB_SSH_TERMINAL_ENABLED: ${WEB_SSH_TERMINAL_ENABLED:-false}
+      WEB_SSH_TERMINAL_STORE: redis
+      SSH_TERMINAL_REDIS_ADDR: redis:6379
+      SSH_TERMINAL_REDIS_USERNAME: openbastion
+      SSH_TERMINAL_REDIS_PASSWORD: ${SSH_TERMINAL_REDIS_PASSWORD:?run init.sh or init-redis.sh first}
+      SSH_TERMINAL_REDIS_NAMESPACE: ${SSH_TERMINAL_REDIS_NAMESPACE:-openbastion:gateway:ssh-terminal}
+      SSH_TERMINAL_REDIS_TLS_SERVER_NAME: redis
+      SSH_TERMINAL_REDIS_TLS_CA_FILE: /pki/ca.pem
+      SSH_TERMINAL_REDIS_TLS_CERT_FILE: /pki/cert.pem
+      SSH_TERMINAL_REDIS_TLS_KEY_FILE: /pki/key.pem
+      SSH_TERMINAL_REDIS_ENCRYPTION_KEY: ${SSH_TERMINAL_REDIS_ENCRYPTION_KEY:?run init.sh or init-redis.sh first}
       # The Admin UI under /ui/, same origin as the API (ADR-0036).
       ADMIN_UI_DIR: /usr/local/share/openbastion/admin-ui
       # The User Portal under /portal/, same origin and same policy (ADR-0075 § 7).
@@ -480,6 +573,7 @@ services:
       audit-service: {condition: service_healthy}
       workflow-service: {condition: service_healthy}
       session-broker: {condition: service_healthy}
+      redis: {condition: service_healthy}
     ports:
       - "${OB_BIND:-127.0.0.1}:${OB_GATEWAY_PORT:-8080}:8080"
     volumes:
@@ -514,6 +608,7 @@ volumes:
   archives:
   seaweedfs-config:
   seaweedfs-data:
+  redis-acl:
 
 networks:
   internal:

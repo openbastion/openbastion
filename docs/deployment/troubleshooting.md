@@ -162,3 +162,11 @@
 - **Saturation** : la limite initiale est de 4 096 éléments en attente. L’Audit Service refuse alors l’ajout d’un événement source candidat dans la même transaction ; l’opération dépendante échoue fermée. Ne pas supprimer manuellement des lignes de l’outbox ou de la chaîne.
 - **Reprise** : les éléments en erreur sont conservés avec une échéance de nouvelle tentative. Une reprise après redémarrage est automatique ; ne pas purger `session_alert_detection_outbox` ni `session_alerts`.
 - **Mode mémoire** : il ne survit pas au redémarrage et reste réservé au développement/tests. Il ne constitue pas un déploiement durable conforme à ADR-0117.
+
+### Registre des rattachements SSH Web (ADR-0215)
+
+| Symptôme | Cause probable | Action |
+|---|---|---|
+| Le Gateway refuse de démarrer avec « SSH terminal Redis script/ACL/PubSub preflight failed » | Redis est injoignable, le certificat serveur ne correspond pas au nom attendu, le certificat client est expiré, l'ACL n'autorise pas une commande Lua ou le canal de révocation, ou le marqueur de scripts est incompatible | Vérifier `/readyz` et les journaux du Gateway sans afficher de secrets ; contrôler les certificats `redis`/`api-gateway`, l'utilisateur ACL et son namespace ; exécuter `deploy/docker-compose/redis-acl.sh` via le job `redis-acl` puis recréer Redis. Ne pas élargir l'ACL à `+@all` et ne pas désactiver la validation TLS |
+| Les terminaux SSH Web se ferment et les nouvelles attaches répondent `503` lorsque Redis est en panne | Le registre partagé est indisponible ou le bail n'a pas pu être renouvelé (ADR-0215) | Rétablir Redis TLS/mTLS et l'ACL ; les watchers se réabonnent et réconcilient l'état. Les rattachements fermés ne sont pas repris : demander une nouvelle connexion et un nouveau ticket. Les transports SSH natifs ne dépendent pas de ce registre |
+| Après le redémarrage Redis, le cookie `ob_session_attach` ne permet plus d'ouvrir un terminal | Redis Compose ne persiste volontairement ni tickets, ni slots, ni baux | Refaire `POST /sessions/{id}/connect` puis `POST /sessions/{id}/attach-ticket` ; ne pas restaurer une ancienne base Redis et ne pas réutiliser un ticket consommé |

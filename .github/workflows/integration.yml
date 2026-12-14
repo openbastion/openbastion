@@ -74,6 +74,8 @@ jobs:
           go-version: ${{ env.GO_VERSION }}
       - name: Warm workspace Go module cache
         run: GOWORK=$PWD/go.work go mod download
+      - name: Verify Compose Redis ACL and secret bootstrap
+        run: deploy/docker-compose/test-redis-config.sh
       - name: Redis-backed attach lifecycle across independent Gateway stores
         env:
           OPENBASTION_REDIS_TEST_ADDR: 127.0.0.1:6379
@@ -113,19 +115,30 @@ jobs:
           cp "$dir/client.crt" "$dir/client/client.crt"
           cp "$dir/client.key" "$dir/client/client.key"
           chmod 644 "$dir/server/server.key" "$dir/client/client.key"
-          password="openbastion-redis-ci-test-password"
-          docker run -d --name openbastion-redis-mtls -p 6380:6380 -v "$dir/server:/tls:ro" redis:7.4-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe redis-server --port 0 --tls-port 6380 --tls-cert-file /tls/server.crt --tls-key-file /tls/server.key --tls-ca-cert-file /tls/ca.crt --tls-auth-clients yes --requirepass "$password"
-          sleep 3
+          password="$(openssl rand -hex 32)"
+          encryption_key="$(openssl rand -base64 32 | tr -d '\n')"
+          echo "::add-mask::$password"
+          echo "::add-mask::$encryption_key"
+          namespace="openbastion:gateway:ssh-terminal:mtls-ci"
+          mkdir -p "$dir/acl"
+          sudo env REDIS_ACL_DIR="$dir/acl" SSH_TERMINAL_REDIS_PASSWORD="$password" SSH_TERMINAL_REDIS_NAMESPACE="$namespace" deploy/docker-compose/redis-acl.sh
+          docker run -d --name openbastion-redis-mtls -p 6380:6380 --user 999:1000 -v "$dir/server:/tls:ro" -v "$dir/acl:/acl:ro" redis:7.4-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe redis-server --port 0 --tls-port 6380 --tls-cert-file /tls/server.crt --tls-key-file /tls/server.key --tls-ca-cert-file /tls/ca.crt --tls-auth-clients yes --tls-protocols TLSv1.3 --aclfile /acl/users.acl --save "" --appendonly no --dir /tmp
+          ready=false
+          for attempt in $(seq 1 30); do
+            if docker run --rm --network container:openbastion-redis-mtls -v "$dir/client:/client:ro" redis:7.4-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe redis-cli --tls --cacert /client/ca.crt --cert /client/client.crt --key /client/client.key --user openbastion -h 127.0.0.1 -p 6380 -a "$password" ping 2>/dev/null | grep -q PONG; then ready=true; break; fi
+            sleep 1
+          done
+          if [ "$ready" != true ]; then docker logs openbastion-redis-mtls; exit 1; fi
           {
             echo "SSH_TERMINAL_REDIS_ADDR=127.0.0.1:6380"
-            echo "SSH_TERMINAL_REDIS_USERNAME=default"
+            echo "SSH_TERMINAL_REDIS_USERNAME=openbastion"
             echo "SSH_TERMINAL_REDIS_PASSWORD=$password"
-            echo "SSH_TERMINAL_REDIS_NAMESPACE=openbastion:gateway:ssh-terminal:mtls-ci"
+            echo "SSH_TERMINAL_REDIS_NAMESPACE=$namespace"
             echo "SSH_TERMINAL_REDIS_TLS_SERVER_NAME=redis.test"
             echo "SSH_TERMINAL_REDIS_TLS_CA_FILE=$dir/client/ca.crt"
             echo "SSH_TERMINAL_REDIS_TLS_CERT_FILE=$dir/client/client.crt"
             echo "SSH_TERMINAL_REDIS_TLS_KEY_FILE=$dir/client/client.key"
-            echo "SSH_TERMINAL_REDIS_ENCRYPTION_KEY=$(openssl rand -base64 32)"
+            echo "SSH_TERMINAL_REDIS_ENCRYPTION_KEY=$encryption_key"
           } >> "$GITHUB_ENV"
       - name: Verify production mTLS Redis and cross-replica Gateway lifecycle
         run: GOWORK=$PWD/go.work go test -race ./services/access/api-gateway/internal/infrastructure ./services/access/api-gateway/internal/interfaces -run '^(TestSSHTerminalRedisStoreMutualTLSLifecycle|TestGatewaySSHTerminalRedisCrossReplicaRevocation)$' -count=1 -v -timeout=90s

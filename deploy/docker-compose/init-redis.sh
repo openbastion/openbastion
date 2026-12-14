@@ -1,0 +1,24 @@
+#!/bin/sh
+# Adds only missing Redis attach-registry secrets to an existing Compose .env file.
+set -eu
+out="${1:-$(dirname "$0")/.env}"
+if [ ! -f "$out" ]; then echo "init-redis.sh: $out does not exist; run init.sh first" >&2; exit 1; fi
+hex32() { od -An -N32 -tx1 /dev/urandom | tr -d ' \n'; }
+base64_32() { head -c 32 /dev/urandom | base64 | tr -d '\n'; }
+append_if_missing() {
+  name="$1" value="$2"
+  if ! grep -Eq "^${name}=.+$" "$out"; then printf '%s=%s\n' "$name" "$value" >> "$out"; fi
+}
+umask 077
+append_if_missing SSH_TERMINAL_REDIS_PASSWORD "$(hex32)"
+append_if_missing SSH_TERMINAL_REDIS_NAMESPACE "openbastion:gateway:ssh-terminal"
+append_if_missing SSH_TERMINAL_REDIS_ENCRYPTION_KEY "$(base64_32)"
+password="$(sed -n 's/^SSH_TERMINAL_REDIS_PASSWORD=//p' "$out" | tail -n 1)"
+namespace="$(sed -n 's/^SSH_TERMINAL_REDIS_NAMESPACE=//p' "$out" | tail -n 1)"
+encryption_key="$(sed -n 's/^SSH_TERMINAL_REDIS_ENCRYPTION_KEY=//p' "$out" | tail -n 1)"
+case "$password" in *[!a-fA-F0-9]*|'') echo "init-redis.sh: SSH_TERMINAL_REDIS_PASSWORD must be a hex secret" >&2; exit 1 ;; esac
+if [ "${#password}" -ne 64 ]; then echo "init-redis.sh: SSH_TERMINAL_REDIS_PASSWORD must contain 32 random bytes encoded as hex" >&2; exit 1; fi
+case "$namespace" in *[!a-zA-Z0-9:_-]*|'') echo "init-redis.sh: SSH_TERMINAL_REDIS_NAMESPACE contains invalid characters" >&2; exit 1 ;; esac
+if [ "$(printf '%s' "$encryption_key" | base64 -d 2>/dev/null | wc -c)" -ne 32 ]; then echo "init-redis.sh: SSH_TERMINAL_REDIS_ENCRYPTION_KEY must encode exactly 32 bytes" >&2; exit 1; fi
+chmod 600 "$out"
+echo "init-redis.sh: Redis attach-registry secrets are present in $out (mode 0600)"

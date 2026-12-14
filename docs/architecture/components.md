@@ -17,7 +17,7 @@ C4Component
     Container(proxy, "Couche Proxy")
     Container(sec, "Sécurité & Intelligence")
     Container(fed, "Fédération d'identité")
-    ContainerDb(redis, "Redis")
+    ContainerDb(redis, "Redis — instances dédiées : cache / registre SSH Web éphémère")
 
     Rel(gw, authn, "Authentifie")
     Rel(gw, authz, "Vérifie l'autorisation")
@@ -27,6 +27,7 @@ C4Component
     Rel(broker, sec, "Demande un score de risque")
     Rel(broker, proxy, "Établit la session")
     Rel(authz, redis, "Cache des décisions")
+    Rel(gw, redis, "Cookies, tickets one-shot, slots et révocations SSH Web (ADR-0215)")
 ```
 
 ## Conteneur « Couche Proxy »

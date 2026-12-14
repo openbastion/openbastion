@@ -51,7 +51,7 @@ func TestGatewaySSHTerminalRedisCrossReplicaRevocation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg.Namespace += ":" + strings.ReplaceAll(suffix, ":", "-")
+	sessionID := "session-gateway-cross-replica-" + strings.ReplaceAll(suffix, ":", "-")
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	clientA, err := gatewayinfra.NewSSHTerminalRedisClient(ctx, cfg)
@@ -79,7 +79,6 @@ func TestGatewaySSHTerminalRedisCrossReplicaRevocation(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	const sessionID = "session-gateway-cross-replica"
 	const userID = "operator"
 	const proxyEndpoint = "ssh-proxy.internal:8085"
 	const brokerTicket = "broker-ticket-private-to-gateway-and-proxy"

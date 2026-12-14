@@ -35,6 +35,8 @@ const (
 	CommandRecorder = "command-recorder"
 	VideoRecorder   = "video-recorder"
 	SeaweedFS       = "seaweedfs"
+	// Redis is the ephemeral, TLS-only Gateway attachment registry (ADR-0215).
+	Redis = "redis"
 	// PostgreSQL is the platform's database server: its certificate lets each service verify, by
 	// name, the server it gives its password to (ADR-0189). It calls no service.
 	PostgreSQL    = "postgres"

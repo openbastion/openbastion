@@ -563,11 +563,11 @@ func TestSSHTerminalRedisStoreMutualTLSLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load mTLS Redis configuration: %v", err)
 	}
-	namespaceSuffix, err := opaqueSSHToken()
+	sessionSuffix, err := opaqueSSHToken()
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg.Namespace += ":" + namespaceSuffix[:12]
+	sessionID := "session-mtls-lifecycle-" + sessionSuffix[:12]
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	missingIdentityTLS := cfg.TLS.Clone()
@@ -600,29 +600,29 @@ func TestSSHTerminalRedisStoreMutualTLSLifecycle(t *testing.T) {
 		t.Fatalf("mTLS Redis script/ACL/PubSub preflight: %v", err)
 	}
 	expires := time.Now().Add(time.Minute)
-	cookie, _, err := store.EnsureSessionCookie(ctx, "session-mtls-lifecycle", "operator", expires)
+	cookie, _, err := store.EnsureSessionCookie(ctx, sessionID, "operator", expires)
 	if err != nil {
 		t.Fatal(err)
 	}
-	attachID, err := store.RegisterConnection(ctx, SSHTerminalAttach{SessionID: "session-mtls-lifecycle", UserID: "operator", Endpoint: "ssh-proxy.internal:8085", Ticket: "broker-ticket-mtls", ExpiresAt: expires})
+	attachID, err := store.RegisterConnection(ctx, SSHTerminalAttach{SessionID: sessionID, UserID: "operator", Endpoint: "ssh-proxy.internal:8085", Ticket: "broker-ticket-mtls", ExpiresAt: expires})
 	if err != nil {
 		t.Fatal(err)
 	}
-	ticket, _, err := store.IssueAttachTicket(ctx, cookie, "session-mtls-lifecycle", "operator", attachID, time.Now())
+	ticket, _, err := store.IssueAttachTicket(ctx, cookie, sessionID, "operator", attachID, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
-	attach, err := store.Consume(ctx, cookie, ticket, "session-mtls-lifecycle", time.Now())
+	attach, err := store.Consume(ctx, cookie, ticket, sessionID, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.ConfirmActive(ctx, "session-mtls-lifecycle", attachID, attach.Generation, "gateway-mtls-test", 30*time.Second); err != nil {
+	if err := store.ConfirmActive(ctx, sessionID, attachID, attach.Generation, "gateway-mtls-test", 30*time.Second); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.RevokeSession(ctx, "session-mtls-lifecycle"); err != nil {
+	if _, err := store.RevokeSession(ctx, sessionID); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.ConfirmActive(ctx, "session-mtls-lifecycle", attachID, attach.Generation, "gateway-mtls-test", 30*time.Second); err == nil {
+	if err := store.ConfirmActive(ctx, sessionID, attachID, attach.Generation, "gateway-mtls-test", 30*time.Second); err == nil {
 		t.Fatal("active lease remained valid after revocation")
 	}
 }
