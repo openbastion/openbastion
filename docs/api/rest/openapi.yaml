@@ -1786,9 +1786,13 @@ paths:
       tags: [sessions]
       summary: Prépare une connexion SSH, VNC ou RDP
       description: >
-        Ne retourne jamais de secret cible. SSH renvoie une adresse de proxy et un ticket à usage unique.
-        VNC et RDP renvoient un chemin d'attachement WebSocket ; le ticket reste côté Gateway dans un cookie
-        HttpOnly, SameSite=Strict et à usage unique, et n'est jamais exposé au navigateur (ADR-0071, ADR-0088).
+        Ne retourne jamais de secret cible. SSH natif renvoie une adresse de proxy et un ticket à usage unique.
+        Le navigateur SSH demande `transport: web_terminal` : la Gateway conserve le ticket proxy et renvoie
+        seulement un chemin d'attachement. Chaque volet SSH effectue son propre POST /connect. VNC et RDP
+        renvoient également un chemin d'attachement. Pour ces trois protocoles, la Gateway pose un cookie
+        opaque HttpOnly, Secure, SameSite=Strict, limité à
+        `/sessions/{sessionId}`. Le cookie ne suffit pas à ouvrir un flux : chaque WebSocket exige un ticket
+        de rattachement distinct obtenu par POST /sessions/{sessionId}/attach-ticket (ADR-0201).
         RDP est ouvert par défaut (depuis le 13 novembre 2026) ; une installation qui met `RDP_ENABLED=false` au Broker ou au proxy écran le ferme
         (ADR-0088) : sinon `409`, avant qu'aucun scope Vault ne soit émis.
 
@@ -1840,17 +1844,19 @@ paths:
                 oneOf:
                   - { $ref: "#/components/schemas/ConnectionTicket" }
                   - { $ref: "#/components/schemas/ScreenAttach" }
+                  - { $ref: "#/components/schemas/TerminalAttach" }
           headers:
             Set-Cookie:
               description: >
-                Pour VNC et RDP uniquement : ob_screen_attach, HttpOnly, SameSite=Strict, limité au chemin
-                /sessions/{sessionId}/screen et valable au plus 30 secondes. Le ticket proxy n'est
-                pas présent dans le corps de la réponse.
+                Pour VNC/RDP et SSH navigateur : ob_session_attach, HttpOnly, Secure, SameSite=Strict, limité
+                au chemin /sessions/{sessionId}. Le cookie est lié à l'utilisateur et à la session ; il ne
+                remplace ni le Bearer token REST ni le ticket de rattachement à usage unique. Aucun ticket
+                proxy n'est présent dans le corps de la réponse.
               schema: { type: string }
         "400":
           description: >
-            Corps illisible, ou choix d'écran inconnu, ou choix d'écran pour une
-            session qui n'est pas RDP (ADR-0132).
+            Corps illisible, transport inconnu, `web_terminal` utilisé pour un protocole autre que SSH,
+            ou choix d'écran inconnu / utilisé pour une session qui n'est pas RDP (ADR-0132, ADR-0201).
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
@@ -2092,6 +2098,42 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
 
+  /sessions/{sessionId}/attach-ticket:
+    parameters:
+      - $ref: "#/components/parameters/SessionId"
+    post:
+      tags: [sessions]
+      summary: Émet un ticket WebSocket à usage unique
+      description: >
+        Contrat commun aux flux écran RDP/VNC et au terminal SSH (ADR-0201). Requiert le Bearer token
+        de l'utilisateur authentifié et le cookie ob_session_attach posé par POST /sessions/{sessionId}/connect.
+        La Gateway vérifie que l'appelant est le demandeur de la session, que celle-ci est active, que le
+        cookie appartient à cette session et à cet utilisateur, et que le canal lié à cet attachId correspond
+        au protocole. Le ticket est lié à l'utilisateur, la session, le protocole, le canal et à l'attachId ; il
+        expire au plus tard 30 secondes après émission et sa consommation est atomique. Un ticket ne peut
+        ouvrir qu'un seul WebSocket. Le cookie seul ne donne jamais accès au proxy. Aucun ticket ou cookie
+        n'est écrit dans les journaux ou les traces.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WebSocketAttachTicketRequest" }
+      responses:
+        "200":
+          description: Ticket de rattachement créé
+          headers:
+            Cache-Control: { schema: { type: string, const: no-store } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WebSocketAttachTicket" }
+        "400": { description: Identifiant de connexion attachId invalide ou inconnu. }
+        "401": { description: Bearer token ou cookie d'attachement absent, expiré ou invalide. }
+        "403": { description: L'appelant n'est pas le demandeur de la session ou le canal ne correspond pas au protocole. }
+        "404": { description: Session inconnue. }
+        "409": { description: Session inactive ou cookie d'attachement non initialisé par POST /connect. }
+        "429": { description: Limite de création de tickets atteinte. }
+        "503": { description: Gateway, Session Broker ou dépendance de sécurité indisponible. }
+
   /sessions/{sessionId}/screen:
     parameters:
       - $ref: "#/components/parameters/SessionId"
@@ -2099,10 +2141,11 @@ paths:
       tags: [sessions]
       summary: Relais WebSocket du flux écran VNC
       description: >
-        Upgrade WebSocket même origine, sous-protocole openbastion.screen.v1. Cette route utilise le
-        cookie HttpOnly à usage unique posé par POST /sessions/{sessionId}/connect et n'accepte pas
-        de bearer token ni de ticket dans l'URL. La Gateway consomme le cookie puis relaie le flux
-        binaire vers le proxy sous mTLS ; le proxy n'envoie une frame qu'après son acquittement
+        Upgrade WebSocket même origine, sous-protocole openbastion.screen.v1. Le handshake utilise le
+        cookie HttpOnly ob_session_attach posé par POST /sessions/{sessionId}/connect ; aucun bearer token
+        ni ticket n'est accepté dans l'URL. Après l'Upgrade, le premier message texte JSON doit contenir
+        le ticket à usage unique obtenu par POST /sessions/{sessionId}/attach-ticket. La Gateway le
+        consomme atomiquement avant de joindre le proxy sous mTLS ; le proxy n'envoie une frame qu'après son acquittement
         durable par Video Recorder (ADR-0071). Les frames sont limitées à 4 Mio et l'entrée à 16 octets.
         Le bit 1 des drapeaux du HELLO dit que la session suit le redimensionnement (ADR-0095,
         SCREEN_RESIZE, RDP) : le client peut alors envoyer une entrée de type 4 (InputResize), sa
@@ -2121,10 +2164,33 @@ paths:
         avant l'envoi, et n'écrit dans le presse-papiers du poste que sur sa demande.
       security: []
       responses:
-        "101": { description: Connexion WebSocket établie ; le flux transporte HELLO, FRAME, FRAME_DELTA, CLIPBOARD et END binaires }
-        "401": { description: Cookie d'attachement absent, expiré ou déjà consommé }
+        "101": { description: Connexion WebSocket établie après validation du premier message d'attachement ; le flux transporte HELLO, FRAME, FRAME_DELTA, CLIPBOARD et END binaires }
+        "401": { description: Cookie d'attachement absent ou invalide }
         "403": { description: Origine WebSocket refusée }
         "503": { description: Le proxy graphique est indisponible }
+
+  /sessions/{sessionId}/terminal:
+    parameters:
+      - $ref: "#/components/parameters/SessionId"
+    get:
+      tags: [sessions]
+      summary: Relais WebSocket du terminal SSH
+      description: >
+        Contrat planifié ADR-0201 ; route désactivée par défaut. Upgrade WebSocket même origine avec le
+        sous-protocole openbastion.terminal.v1. Le handshake utilise ob_session_attach ; le premier
+        message texte JSON contient le ticket à usage unique obtenu par POST /sessions/{sessionId}/attach-ticket.
+        La Gateway valide le ticket avant tout dial du SSH Proxy. Le flux n'accepte ensuite que terminal,
+        saisie et redimensionnement ; toute autre trame ferme le rattachement. Quatre rattachements SSH
+        simultanés au plus par session, un par volet. Aucun bearer token, ticket proxy, secret cible ou
+        ticket de rattachement n'est accepté dans l'URL, un sous-protocole ou un en-tête. Le flux est
+        relayé par la Gateway au SSH Proxy sous mTLS ; le SSH Proxy reste le seul composant qui joint
+        la cible, injecte le credential et écrit les commandes dans le Command Recorder.
+      responses:
+        "101": { description: Connexion WebSocket établie après validation du premier message d'attachement ; trames terminal binaires }
+        "401": { description: Cookie d'attachement absent ou invalide }
+        "403": { description: Origine refusée ou ticket lié à un autre utilisateur/session/canal/volet }
+        "409": { description: Session inactive, enregistrement indisponible ou limite de volets atteinte }
+        "503": { description: SSH Proxy ou Command Recorder indisponible }
 
   /sessions/{sessionId}/recording:
     parameters:
@@ -3837,11 +3903,38 @@ components:
 
     ScreenAttach:
       type: object
-      required: [protocol, attach, expiresAt]
+      required: [protocol, attach, attachId, expiresAt]
       properties:
         protocol: { type: string, enum: [vnc, rdp] }
-        attach: { type: string, example: "/sessions/session-id/screen", description: "Chemin WebSocket même origine ; l'authentification est le cookie HttpOnly d'attachement, pas le bearer token" }
+        attach: { type: string, example: "/sessions/session-id/screen", description: "Chemin WebSocket même origine ; cookie HttpOnly au handshake puis ticket à usage unique dans le premier message applicatif" }
+        attachId: { type: string, minLength: 32, maxLength: 64, description: "Identifiant opaque de cette connexion, généré par la Gateway." }
         expiresAt: { type: string, format: date-time }
+
+    TerminalAttach:
+      type: object
+      required: [protocol, attach, attachId, expiresAt]
+      properties:
+        protocol: { type: string, const: ssh }
+        attach: { type: string, example: "/sessions/session-id/terminal", description: "Chemin WebSocket même origine ; cookie HttpOnly au handshake puis ticket à usage unique dans le premier message applicatif" }
+        attachId: { type: string, minLength: 32, maxLength: 64, description: "Identifiant opaque de cette connexion, généré par la Gateway." }
+        expiresAt: { type: string, format: date-time, description: "Expiration de l'autorisation de connexion proxy ; le ticket de rattachement reste limité à 30 secondes." }
+
+    WebSocketAttachTicketRequest:
+      type: object
+      additionalProperties: false
+      required: [attachId]
+      properties:
+        attachId: { type: string, minLength: 32, maxLength: 64, description: "Identifiant opaque généré par la Gateway pour une connexion et un volet ; il n'est pas un secret d'authentification." }
+
+    WebSocketAttachTicket:
+      type: object
+      required: [ticket, attachId, protocol, channel, expiresAt]
+      properties:
+        ticket: { type: string, minLength: 43, maxLength: 128, description: "Ticket opaque, à usage unique, non journalisé et non réutilisable." }
+        attachId: { type: string, minLength: 32, maxLength: 64 }
+        protocol: { type: string, enum: [ssh, vnc, rdp] }
+        channel: { type: string, enum: [screen, terminal] }
+        expiresAt: { type: string, format: date-time, description: "Au plus 30 secondes après l'émission." }
 
     CommandRecording:
       type: object
@@ -3928,8 +4021,13 @@ components:
 
     ConnectRequest:
       type: object
-      description: Corps facultatif de POST /sessions/{sessionId}/connect (ADR-0132).
+      description: Corps facultatif de POST /sessions/{sessionId}/connect (ADR-0132, ADR-0201).
       properties:
+        transport:
+          type: string
+          enum: [native, web_terminal]
+          default: native
+          description: "web_terminal est réservé au SSH dans le navigateur ; la Gateway ne retourne alors jamais le ticket proxy."
         screen:
           type: object
           description: Choix d'écran de l'opérateur, RDP seulement ; un champ absent prend le défaut du compte.
