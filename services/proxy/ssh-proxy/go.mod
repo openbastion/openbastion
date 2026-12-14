@@ -7,7 +7,7 @@ require (
 	github.com/openbastion/openbastion/pkg/processsecurity v0.0.0-20261123171932-2a177f4763d3
 	github.com/openbastion/openbastion/pkg/proxycore v0.0.0
 	github.com/openbastion/openbastion/pkg/securemem v0.0.0-20261123171932-2a177f4763d3
-	golang.org/x/crypto v0.59.0
+	golang.org/x/crypto v0.60.0
 )
 
 require (
