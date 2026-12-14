@@ -144,7 +144,7 @@ func runService() {
 	switch os.Getenv("WEB_SSH_TERMINAL_ENABLED") {
 	case "", "false":
 	case "true":
-		srv.WithSSHTerminalAttach(&infrastructure.SSHTerminalWebSocketDialer{Runtime: rt}, screenCookieSecure)
+		log.Fatal("api-gateway: WEB_SSH_TERMINAL_ENABLED=true is refused until the shared Redis-backed SSH terminal store is wired; refusing an in-memory production fallback")
 	default:
 		log.Fatal("api-gateway: WEB_SSH_TERMINAL_ENABLED must be true or false")
 	}

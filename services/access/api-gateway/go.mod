@@ -10,14 +10,17 @@ require github.com/openbastion/openbastion/pkg/mtls v0.0.0
 require (
 	github.com/coder/websocket v1.8.14
 	github.com/openbastion/openbastion/proto v0.0.0
+	github.com/redis/go-redis/v9 v9.24.1
 	google.golang.org/grpc v1.83.2
 	google.golang.org/protobuf v1.36.11
 )
 
 require (
+	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/inconshreveable/mousetrap v1.1.0 // indirect
 	github.com/spf13/cobra v1.10.2 // indirect
 	github.com/spf13/pflag v1.0.9 // indirect
+	go.uber.org/atomic v1.12.0 // indirect
 	golang.org/x/net v0.64.0 // indirect
 	golang.org/x/sys v0.50.0 // indirect
 	golang.org/x/text v0.44.0 // indirect
@@ -38,7 +41,12 @@ replace github.com/openbastion/openbastion/proto => ../../../proto
 
 replace github.com/openbastion/openbastion/pkg/screenstream => ../../../pkg/screenstream
 
-// Racine Cobra et commande version communes (ADR-0072).
-require github.com/openbastion/openbastion/pkg/command v0.0.0
+require (
+	// Racine Cobra et commande version communes (ADR-0072).
+	github.com/openbastion/openbastion/pkg/command v0.0.0
+	github.com/openbastion/openbastion/pkg/terminalstream v0.0.0
+)
 
 replace github.com/openbastion/openbastion/pkg/command => ../../../pkg/command
+
+replace github.com/openbastion/openbastion/pkg/terminalstream => ../../../pkg/terminalstream
