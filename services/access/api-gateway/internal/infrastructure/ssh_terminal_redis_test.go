@@ -16,6 +16,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/redis/go-redis/v9"
 )
 
 func redisTLSFixture(t *testing.T) (string, string, string) {
@@ -140,5 +142,81 @@ func TestNewSSHTerminalRedisClientHonorsCancelledContext(t *testing.T) {
 			_ = client.Close()
 		}
 		t.Fatal("cancelled context accepted")
+	}
+}
+
+func TestNewSSHTerminalRedisStoreRequiresVerifiedMutualTLS(t *testing.T) {
+	client := redis.NewClient(&redis.Options{Addr: "127.0.0.1:1"})
+	defer client.Close()
+	if store, err := NewSSHTerminalRedisStore(client, SSHTerminalRedisConfig{Namespace: "openbastion:test", EncryptionKey: [32]byte{1}}); err == nil {
+		if store != nil {
+			t.Fatal("store was created over a plaintext Redis client")
+		}
+		t.Fatal("plaintext Redis client was accepted")
+	}
+}
+
+func TestNewSSHTerminalRedisStoreAcceptsVerifiedMutualTLS(t *testing.T) {
+	ca, cert, key := redisTLSFixture(t)
+	cfg, err := LoadSSHTerminalRedisConfig(validRedisLookup(ca, cert, key))
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := redis.NewClient(&redis.Options{Addr: cfg.Address, Username: cfg.Username, Password: cfg.Password, TLSConfig: cfg.TLS})
+	defer client.Close()
+	store, err := NewSSHTerminalRedisStore(client, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if store == nil {
+		t.Fatal("verified mutual-TLS Redis store was not created")
+	}
+}
+
+func TestNewSSHTerminalRedisStoreRejectsTLSClientWithoutConfiguredACL(t *testing.T) {
+	ca, cert, key := redisTLSFixture(t)
+	cfg, err := LoadSSHTerminalRedisConfig(validRedisLookup(ca, cert, key))
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := redis.NewClient(&redis.Options{Addr: cfg.Address, TLSConfig: cfg.TLS})
+	defer client.Close()
+	if _, err := NewSSHTerminalRedisStore(client, cfg); err == nil {
+		t.Fatal("mTLS client without the configured Redis ACL identity was accepted")
+	}
+}
+
+func TestNewSSHTerminalRedisStoreRejectsMismatchedACLIdentity(t *testing.T) {
+	ca, cert, key := redisTLSFixture(t)
+	cfg, err := LoadSSHTerminalRedisConfig(validRedisLookup(ca, cert, key))
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := redis.NewClient(&redis.Options{Addr: cfg.Address, Username: "other-user", Password: cfg.Password, TLSConfig: cfg.TLS})
+	defer client.Close()
+	if _, err := NewSSHTerminalRedisStore(client, cfg); err == nil {
+		t.Fatal("Redis client with a mismatched ACL identity was accepted")
+	}
+}
+
+func TestNewSSHTerminalOwnerIsProcessUnique(t *testing.T) {
+	first, err := NewSSHTerminalOwner("gateway-pod-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := NewSSHTerminalOwner("gateway-pod-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first == second || !strings.HasPrefix(first, "gateway-pod-1:") || len(strings.TrimPrefix(first, "gateway-pod-1:")) != 32 {
+		t.Fatal("Gateway owner identity is not unique and well-formed")
+	}
+}
+
+func TestNewSSHTerminalOwnerRejectsInvalidInstanceLabel(t *testing.T) {
+	for _, value := range []string{"", "  ", strings.Repeat("x", 129), "gateway\nattacker"} {
+		if _, err := NewSSHTerminalOwner(value); err == nil {
+			t.Fatalf("invalid instance label %q accepted", value)
+		}
 	}
 }

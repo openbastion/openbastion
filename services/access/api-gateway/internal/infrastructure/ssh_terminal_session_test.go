@@ -167,8 +167,8 @@ func TestSSHTerminalSessionRevocationCancelsRelaysAndInvalidatesPendingTickets(t
 	if _, err := r.Consume(context.Background(), cookie, pendingTicket, "session", now); err == nil {
 		t.Fatal("pending attach survived revocation")
 	}
-	if _, _, err := r.EnsureSessionCookie(context.Background(), "session", "user", expires); err != nil {
-		t.Fatalf("new attach cookie after revocation should be possible: %v", err)
+	if _, _, err := r.EnsureSessionCookie(context.Background(), "session", "user", expires); err == nil {
+		t.Fatal("revoked session was allowed to create a replacement cookie")
 	}
 }
 

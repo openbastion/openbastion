@@ -2,9 +2,11 @@ package infrastructure
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net"
@@ -138,4 +140,19 @@ func NewSSHTerminalRedisClient(ctx context.Context, cfg SSHTerminalRedisConfig) 
 		return nil, fmt.Errorf("SSH terminal Redis connectivity or TLS verification failed")
 	}
 	return client, nil
+}
+
+// NewSSHTerminalOwner creates a process-unique lease identity. The instance
+// label aids operations, while the random suffix prevents a restarted Pod from
+// inheriting an old process owner's still-live lease during split-brain windows.
+func NewSSHTerminalOwner(instance string) (string, error) {
+	instance = strings.TrimSpace(instance)
+	if instance == "" || len(instance) > 128 || strings.ContainsAny(instance, "\x00\r\n") {
+		return "", errors.New("SSH terminal Gateway instance identity is invalid")
+	}
+	random := make([]byte, 16)
+	if _, err := rand.Read(random); err != nil {
+		return "", errors.New("SSH terminal Gateway owner identity could not be generated")
+	}
+	return instance + ":" + hex.EncodeToString(random), nil
 }

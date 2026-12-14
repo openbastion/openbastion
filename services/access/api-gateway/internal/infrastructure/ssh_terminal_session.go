@@ -65,10 +65,11 @@ type SSHTerminalSessionRegistry struct {
 	pending     map[string]sshTerminalPending // attach ticket -> proxy connection
 	active      map[string]map[string]sshTerminalActive
 	generations map[string]uint64
+	revoked     map[string]bool
 }
 
 func NewSSHTerminalSessionRegistry() *SSHTerminalSessionRegistry {
-	return &SSHTerminalSessionRegistry{sessions: map[string]sshTerminalSession{}, byIdentity: map[string]string{}, pending: map[string]sshTerminalPending{}, active: map[string]map[string]sshTerminalActive{}, generations: make(map[string]uint64)}
+	return &SSHTerminalSessionRegistry{sessions: map[string]sshTerminalSession{}, byIdentity: map[string]string{}, pending: map[string]sshTerminalPending{}, active: map[string]map[string]sshTerminalActive{}, generations: make(map[string]uint64), revoked: make(map[string]bool)}
 }
 
 func opaqueSSHToken() (string, error) {
@@ -95,6 +96,9 @@ func (r *SSHTerminalSessionRegistry) EnsureSessionCookie(ctx context.Context, se
 	}
 	now := time.Now()
 	r.pruneLocked(now)
+	if r.revoked[sessionID] {
+		return "", time.Time{}, ErrSSHTerminalSessionInvalid
+	}
 	key := sshSessionKey(sessionID, userID)
 	if token := r.byIdentity[key]; token != "" {
 		s, ok := r.sessions[token]
@@ -137,10 +141,17 @@ func (r *SSHTerminalSessionRegistry) RegisterConnection(ctx context.Context, a S
 		return "", ctx.Err()
 	}
 	r.pruneLocked(time.Now())
+	if r.revoked[a.SessionID] {
+		return "", ErrSSHTerminalSessionInvalid
+	}
 	if len(r.active[a.SessionID])+r.pendingCountLocked(a.SessionID) >= terminalstream.MaxConcurrentAttachesPerSession {
 		return "", ErrSSHTerminalSessionInvalid
 	}
-	r.pending["connection:"+id] = sshTerminalPending{Attach: a, ExpiresAt: a.ExpiresAt}
+	pendingExpires := time.Now().Add(30 * time.Second)
+	if a.ExpiresAt.Before(pendingExpires) {
+		pendingExpires = a.ExpiresAt
+	}
+	r.pending["connection:"+id] = sshTerminalPending{Attach: a, ExpiresAt: pendingExpires}
 	return id, nil
 }
 
@@ -282,6 +293,7 @@ func (r *SSHTerminalSessionRegistry) RevokeSession(ctx context.Context, sessionI
 		}
 	}
 	delete(r.active, sessionID)
+	r.revoked[sessionID] = true
 	r.generations[sessionID]++
 	generation := r.generations[sessionID]
 	r.mu.Unlock()
@@ -351,10 +363,11 @@ type SSHTerminalRelayRegistry struct {
 	mu                sync.Mutex
 	active            map[string]map[string]sshTerminalLocalRelay
 	minimumGeneration map[string]uint64
+	sessionByHash     map[string]string
 }
 
 func NewSSHTerminalRelayRegistry() *SSHTerminalRelayRegistry {
-	return &SSHTerminalRelayRegistry{active: make(map[string]map[string]sshTerminalLocalRelay), minimumGeneration: make(map[string]uint64)}
+	return &SSHTerminalRelayRegistry{active: make(map[string]map[string]sshTerminalLocalRelay), minimumGeneration: make(map[string]uint64), sessionByHash: make(map[string]string)}
 }
 
 // BindActive associates a locally-owned relay with a previously reserved store slot.
@@ -364,6 +377,7 @@ func (r *SSHTerminalRelayRegistry) BindActive(sessionID, attachID string, genera
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.sessionByHash[redisDigest(sessionID)] = sessionID
 	if generation < r.minimumGeneration[sessionID] {
 		return false
 	}
@@ -385,8 +399,90 @@ func (r *SSHTerminalRelayRegistry) Release(sessionID, attachID string) {
 	delete(r.active[sessionID], attachID)
 	if len(r.active[sessionID]) == 0 {
 		delete(r.active, sessionID)
+		delete(r.sessionByHash, redisDigest(sessionID))
 	}
 	r.mu.Unlock()
+}
+
+// ObserveSession records the local identity before the distributed active
+// reservation is confirmed, closing the Pub/Sub race with concurrent revocation.
+func (r *SSHTerminalRelayRegistry) ObserveSession(sessionID string) {
+	if r == nil || sessionID == "" {
+		return
+	}
+	r.mu.Lock()
+	r.sessionByHash[redisDigest(sessionID)] = sessionID
+	r.mu.Unlock()
+}
+
+// ActiveSessionGenerations returns a snapshot for periodic Redis reconciliation.
+func (r *SSHTerminalRelayRegistry) ActiveSessionGenerations() map[string]uint64 {
+	result := make(map[string]uint64)
+	if r == nil {
+		return result
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for sessionID, relays := range r.active {
+		for _, relay := range relays {
+			result[sessionID] = relay.generation
+			break
+		}
+	}
+	return result
+}
+
+type SSHTerminalLocalRelay struct {
+	SessionID, AttachID string
+	Generation          uint64
+}
+
+func (r *SSHTerminalRelayRegistry) ActiveRelays() []SSHTerminalLocalRelay {
+	if r == nil {
+		return nil
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	result := make([]SSHTerminalLocalRelay, 0)
+	for sessionID, relays := range r.active {
+		for attachID, relay := range relays {
+			result = append(result, SSHTerminalLocalRelay{SessionID: sessionID, AttachID: attachID, Generation: relay.generation})
+		}
+	}
+	return result
+}
+
+func (r *SSHTerminalRelayRegistry) CancelAttach(sessionID, attachID string) {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	relay, ok := r.active[sessionID][attachID]
+	if ok {
+		delete(r.active[sessionID], attachID)
+	}
+	if len(r.active[sessionID]) == 0 {
+		delete(r.active, sessionID)
+		delete(r.sessionByHash, redisDigest(sessionID))
+	}
+	r.mu.Unlock()
+	if ok {
+		relay.cancel()
+	}
+}
+
+// RevokeSessionHash resolves a non-reversible Redis session identifier to a
+// locally observed session and cancels relays below the announced generation.
+func (r *SSHTerminalRelayRegistry) RevokeSessionHash(sessionHash string, generation uint64) {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	sessionID := r.sessionByHash[sessionHash]
+	r.mu.Unlock()
+	if sessionID != "" {
+		r.RevokeSession(sessionID, generation)
+	}
 }
 
 // RevokeAll cancels every relay owned by this process. It is the fail-safe
@@ -401,6 +497,7 @@ func (r *SSHTerminalRelayRegistry) RevokeAll(sessionID string) {
 		cancels = append(cancels, relay.cancel)
 	}
 	delete(r.active, sessionID)
+	delete(r.sessionByHash, redisDigest(sessionID))
 	r.mu.Unlock()
 	for _, cancel := range cancels {
 		cancel()
@@ -426,6 +523,7 @@ func (r *SSHTerminalRelayRegistry) RevokeSession(sessionID string, generation ui
 	}
 	if len(r.active[sessionID]) == 0 {
 		delete(r.active, sessionID)
+		delete(r.sessionByHash, redisDigest(sessionID))
 	}
 	r.mu.Unlock()
 	for _, cancel := range cancels {

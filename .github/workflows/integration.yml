@@ -50,3 +50,31 @@ jobs:
       # rsync against a real OpenSSH sshd, Debian and Alpine in Docker: two rsync versions (ADR-0082).
       - name: rsync against real OpenSSH targets
         run: make test-rsync-interop
+
+  ssh-terminal-redis:
+    name: SSH terminal Redis store — atomic cross-replica integration
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      redis:
+        image: redis:7.4-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-go
+        with:
+          go-version: ${{ env.GO_VERSION }}
+      - name: Warm workspace Go module cache
+        run: GOWORK=$PWD/go.work go mod download
+      - name: Redis-backed attach lifecycle across independent Gateway stores
+        env:
+          OPENBASTION_REDIS_TEST_ADDR: 127.0.0.1:6379
+        run: GOWORK=$PWD/go.work go test -race ./services/access/api-gateway/internal/infrastructure -run '^TestSSHTerminalRedis' -count=1 -v -timeout=180s

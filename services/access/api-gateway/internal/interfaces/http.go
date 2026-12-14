@@ -205,6 +205,15 @@ func (g *GatewayServer) WithSSHTerminalSessionStore(store gatewayinfra.SSHTermin
 }
 
 // WithSSHTerminalAttach enables the browser SSH relay only when explicitly configured.
+// WithSSHTerminalRedisMonitor starts fail-closed cross-replica revocation delivery
+// and periodic owner-lease/generation reconciliation for this Gateway process.
+func (g *GatewayServer) WithSSHTerminalRedisMonitor(ctx context.Context, store *gatewayinfra.SSHTerminalRedisStore, owner string) *GatewayServer {
+	if ctx != nil && store != nil && owner != "" {
+		go gatewayinfra.RunSSHTerminalRedisMonitor(ctx, store, g.sshTerminalRelays, owner)
+	}
+	return g
+}
+
 // WithSSHTerminalOwner identifies this Gateway replica in shared attach leases.
 func (g *GatewayServer) WithSSHTerminalOwner(owner string) *GatewayServer {
 	if owner != "" {
