@@ -16,6 +16,7 @@ use (
 	./pkg/screenstream
 	./pkg/securemem
 	./pkg/tlspin
+	./pkg/terminalstream
 	./pkg/transit
 	./pkg/vnc
 	./pkg/webhook

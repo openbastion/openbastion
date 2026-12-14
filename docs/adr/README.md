@@ -19,7 +19,7 @@ Les ADR sont regroupés par domaine. Dans chaque domaine, ils sont rangés dans 
 | 5 | [Coffre, secrets et confiance dans les cibles](#5-coffre-secrets-et-confiance-dans-les-cibles) | 13 |
 | 6 | [Sessions : cycle de vie et contrôle](#6-sessions--cycle-de-vie-et-contrôle) | 13 |
 | 7 | [Break-glass](#7-break-glass) | 6 |
-| 8 | [Proxy SSH](#8-proxy-ssh) | 11 |
+| 8 | [Proxy SSH](#8-proxy-ssh) | 12 |
 | 9 | [Proxy écran RDP et VNC](#9-proxy-écran-rdp-et-vnc) | 40 |
 | 10 | [Proxy base de données](#10-proxy-base-de-données) | 2 |
 | 11 | [Chaîne d'audit](#11-chaîne-daudit) | 14 |
@@ -163,6 +163,7 @@ Le pipeline proxy partagé, les transferts, la mise à l'échelle et la biblioth
 | 6 | [ADR-0134](0134-client-ssh-standard-et-mfa-lie-a-la-session.md) | Le client SSH standard ouvre une session à ticket ; le step-up MFA reste lié à l’action dans l’Admin UI | Accepté |
 | 7 | [ADR-0172](0172-le-proxy-ssh-borne-le-debit-de-chaque-session.md) | Le proxy SSH borne le débit de chaque session, dans chaque sens, si l'installation le demande | Accepté |
 | 8 | [ADR-0201](0201-le-terminal-web-ssh-passe-par-la-gateway.md) | Le terminal web SSH passe par la Gateway et le proxy SSH, avec le même enregistrement | Proposé |
+| 9 | [ADR-0215](0215-le-registre-des-rattachements-ssh-web-est-partage-et-les-revocations-sont-diffusees.md) | Le registre des rattachements SSH Web est partagé et les révocations sont diffusées entre réplicas Gateway | Proposé |
 | 9 | [ADR-0202](0202-l-explorateur-sftp-du-navigateur-passe-par-le-proxy-et-s-audite.md) | L'explorateur SFTP du navigateur passe par le proxy SSH, et chaque fichier s'enregistre | Proposé |
 | 10 | [ADR-0203](0203-les-snippets-sont-gardes-cote-serveur-et-ne-s-executent-jamais-seuls.md) | Les snippets sont gardés côté serveur et ne s'exécutent jamais seuls | Proposé |
 | 11 | [ADR-0204](0204-les-tunnels-ssh-s-ouvrent-par-politique-de-compte-et-le-bastion-reste-le-seul-saut.md) | Un tunnel SSH ne s'ouvre que par politique de compte, et le bastion reste le seul saut | Proposé |
@@ -599,3 +600,4 @@ Dans l'ordre des numéros, c'est-à-dire l'ordre où les décisions ont été pr
 | [ADR-0212](0212-le-journal-d-audit-se-lit-par-la-gateway.md) | Le journal d'audit se lit par la Gateway, vérifié, borné et lui-même audité | Proposé | Lectures auditées |
 | [ADR-0213](0213-profils-de-connexion-natifs-et-lancement-securise-des-sessions.md) | Les profils de connexion natifs ne contiennent aucun ticket et le lancement réutilise le Broker | Proposé | Interfaces et notifications |
 | [ADR-0214](0214-les-demandeurs-de-session-sont-resolus-par-une-lecture-d-annuaire-bornee-et-auditee.md) | Les demandeurs de session sont résolus par une lecture d'annuaire bornée et auditée | Proposé | Alignement UI, contrats et roadmap |
+| [ADR-0215](0215-le-registre-des-rattachements-ssh-web-est-partage-et-les-revocations-sont-diffusees.md) | Le registre des rattachements SSH Web est partagé et les révocations sont diffusées entre réplicas Gateway | Proposé | Proxy SSH |

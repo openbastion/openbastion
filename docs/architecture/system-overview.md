@@ -228,7 +228,7 @@ sequenceDiagram
 | UI Web (Admin UI, User Portal) | React, TypeScript, Vite |
 | Client desktop | Tauri |
 | Base de données relationnelle | PostgreSQL |
-| Cache | Redis |
+| Cache et coordination éphémère | Redis (instances dédiées par usage : cache d'une part, registre partagé SSH Web éphémère d'autre part, ADR-0215) |
 | Recherche | Déchiffrement à la volée, borné (ADR-0080) ; pas d'OpenSearch |
 | Bus temps réel | NATS |
 | Streaming durable | Kafka |
@@ -243,7 +243,7 @@ sequenceDiagram
 ## Exigences non fonctionnelles (aperçu)
 
 Ces points seront détaillés dans les guides `docs/deployment/high-availability.md` et `docs/deployment/disaster-recovery.md` ; à ce stade, ils orientent déjà des choix structurants :
-- **Haute disponibilité** : tous les microservices sont conçus stateless-first, état externalisé (PostgreSQL, Redis, stockage objet S3-compatible), permettant réplication horizontale.
+- **Haute disponibilité** : tous les microservices sont conçus stateless-first, état externalisé (PostgreSQL, Redis, stockage objet S3-compatible), permettant réplication horizontale. Redis porte aussi le registre éphémère des rattachements SSH Web ; une perte de ce registre ferme les relais navigateur et bloque les nouveaux rattachements (ADR-0215).
 - **Scalabilité** : la couche proxy est le composant le plus consommateur en ressources (sessions actives) — dimensionnement indépendant du reste du système.
 - **Reprise d'activité** : la séparation Vault / Audit / Session store permet des stratégies de sauvegarde et de restauration différenciées selon la criticité.
 

@@ -43,11 +43,13 @@ function actionProblem(err: unknown, kind: "connect" | "terminate"): Notice {
   }
 }
 
-export function Sessions({ api, requester, accountNames, onSignOut }: {
+export function Sessions({ api, requester, accountNames, onSignOut, onOpenTerminal, terminalEnabled }: {
   api: Api;
   requester: string;
   accountNames: ReadonlyMap<string, string>;
   onSignOut: () => void;
+  onOpenTerminal: (sessionId: string) => void;
+  terminalEnabled: boolean;
 }) {
   const [status, setStatus] = useState("");
   const [list, setList] = useState<List>({ phase: "loading" });
@@ -232,6 +234,8 @@ export function Sessions({ api, requester, accountNames, onSignOut }: {
                     busy={busy}
                     confirming={confirming === s.id}
                     onConnect={() => void connect(s)}
+                    onOpenTerminal={() => onOpenTerminal(s.id)}
+                    terminalEnabled={terminalEnabled}
                     onOpenScreen={() => void openScreen(s)}
                     onAskTerminate={() => { setConfirming(s.id); setNotice(null); }}
                     onCancel={() => setConfirming(null)}
@@ -253,11 +257,13 @@ export function Sessions({ api, requester, accountNames, onSignOut }: {
   );
 }
 
-function SessionActions({ s, busy, confirming, onConnect, onOpenScreen, onAskTerminate, onCancel, onTerminate, label }: {
+function SessionActions({ s, busy, confirming, onConnect, onOpenTerminal, terminalEnabled, onOpenScreen, onAskTerminate, onCancel, onTerminate, label }: {
   s: MySession;
   busy: string | null;
   confirming: boolean;
   onConnect: () => void;
+  onOpenTerminal: () => void;
+  terminalEnabled: boolean;
   onOpenScreen: () => void;
   onAskTerminate: () => void;
   onCancel: () => void;
@@ -278,9 +284,12 @@ function SessionActions({ s, busy, confirming, onConnect, onOpenScreen, onAskTer
   return (
     <div className="portal-actions">
       {s.protocol === "ssh" ? (
-        <Button type="button" variant="primary" disabled={working} aria-label={text.sessions.connectLabel(label)} onClick={onConnect}>
+        <>
+        {terminalEnabled ? <Button type="button" variant="primary" disabled={working} aria-label={text.terminal.open} onClick={onOpenTerminal}>{text.terminal.open}</Button> : null}
+        <Button type="button" variant="secondary" disabled={working} aria-label={text.sessions.connectLabel(label)} onClick={onConnect}>
           {busy === s.id ? text.sessions.connecting : text.sessions.connect}
         </Button>
+        </>
       ) : isScreenProtocol(s.protocol) ? (
         <Button type="button" variant="primary" disabled={working} aria-label={text.sessions.openScreenLabel(label)} onClick={onOpenScreen}>
           {busy === s.id ? text.sessions.openingScreen : text.sessions.openScreen}

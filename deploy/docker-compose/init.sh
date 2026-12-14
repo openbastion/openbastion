@@ -1,8 +1,8 @@
 #!/bin/sh
 # Draws the secrets of a docker-compose installation into an env file (ADR-0033):
 #   deploy/docker-compose/init.sh [path]        (default: deploy/docker-compose/.env)
-# It refuses to overwrite an existing file: the keys in it are what makes the audit chain, the
-# vault and the recordings readable — draw new ones and yesterday's data is lost for good.
+# It refuses to overwrite an existing file: the keys in it protect the audit chain, vault,
+# recordings and encrypted Redis attach state — drawing replacements invalidates existing data.
 # Keep a copy of this file outside the host (docs/deployment/backup-restore.md), never in git.
 set -eu
 out="${1:-$(dirname "$0")/.env}"
@@ -11,6 +11,7 @@ if [ -e "$out" ]; then
   exit 1
 fi
 hex32() { od -An -N32 -tx1 /dev/urandom | tr -d ' \n'; }
+base64_32() { head -c 32 /dev/urandom | base64 | tr -d '\n'; }
 umask 077
 {
   echo "# OpenBastion docker-compose secrets — generated $(date -u +%Y-%m-%dT%H:%M:%SZ) by init.sh."
@@ -25,6 +26,9 @@ umask 077
   echo "VIDEO_RECORDER_S3_SECRET_KEY=$(hex32)"
   echo "TOKEN_SIGNING_KEY_HEX=$(hex32)"
   echo "AUDIT_CHAIN_KEY_HEX=$(hex32)"
+  echo "SSH_TERMINAL_REDIS_PASSWORD=$(hex32)"
+  echo "SSH_TERMINAL_REDIS_NAMESPACE=openbastion:gateway:ssh-terminal"
+  echo "SSH_TERMINAL_REDIS_ENCRYPTION_KEY=$(base64_32)"
   echo "# The demonstration target's password (profile demo) — what the Vault holds and no one sees."
   echo "DEMO_TARGET_PASSWORD=$(hex32)"
 } > "$out"

@@ -35,7 +35,16 @@ import (
 // Codec relays one interactive SSH shell session. A new Codec is
 // constructed per connection by the connection handler, once the
 // connection ticket has resolved which target/account it belongs to.
+type TerminalResize struct{ Columns, Rows int }
+
+type terminalResizeSource interface{ TerminalResizes() <-chan TerminalResize }
+
 type Codec struct {
+	// OnReady is called only after the target SSH shell and PTY are established.
+	// It lets the internal WebSocket peer acknowledge readiness without exposing
+	// a partially initialized session to the Gateway.
+	OnReady func()
+
 	// TargetUser is the account username to authenticate as on the
 	// target — privileged_accounts.username (docs/architecture/data-architecture.md
 	// §3) and proto/proxy/v1/proxy_control.proto's
@@ -192,6 +201,26 @@ func (c *Codec) Relay(ctx context.Context, client, target io.ReadWriter, credent
 	}
 	if err := session.Shell(); err != nil {
 		return fmt.Errorf("target shell: %w", err)
+	}
+	if c.OnReady != nil {
+		c.OnReady()
+	}
+	if source, ok := client.(terminalResizeSource); ok {
+		go func() {
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case size, open := <-source.TerminalResizes():
+					if !open {
+						return
+					}
+					if err := session.WindowChange(size.Rows, size.Columns); err != nil {
+						return
+					}
+				}
+			}
+		}()
 	}
 
 	// Both ordinary operator input and privileged secret injection share one

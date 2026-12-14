@@ -124,21 +124,23 @@ func (f *fakeAccountLookup) GetAccount(ctx context.Context, accountID string) (s
 }
 
 type fakeProxyClient struct {
-	calls             int
-	lastScopeToken    string
-	lastTargetHost    string
-	lastTargetUser    string
-	lastBreakGlass    bool
-	lastClipboard     domain.ClipboardRights
-	lastScreen        domain.ScreenChoice
-	connectionTicket  string
-	proxyEndpoint     string
-	establishErr      error
-	injectCalls       int
-	injectErr         error
-	lastInjectSession string
-	lastInjectAccount string
-	lastInjectScope   string
+	calls                int
+	lastScopeToken       string
+	lastTargetHost       string
+	lastTargetUser       string
+	lastBreakGlass       bool
+	lastClipboard        domain.ClipboardRights
+	lastScreen           domain.ScreenChoice
+	connectionTicket     string
+	proxyEndpoint        string
+	proxyControlEndpoint string
+	proxyControlErr      error
+	establishErr         error
+	injectCalls          int
+	injectErr            error
+	lastInjectSession    string
+	lastInjectAccount    string
+	lastInjectScope      string
 
 	// revoke records what the Broker told the proxy about ended sessions (ADR-0018).
 	revokeCalls     int
@@ -146,6 +148,10 @@ type fakeProxyClient struct {
 	revokedFor      []time.Duration
 	revokeErr       error
 	onRevoke        func(sessionID string) // runs inside the call, before it answers
+}
+
+func (f *fakeProxyClient) ProxyControlEndpoint(protocol, sessionID string) (string, error) {
+	return f.proxyControlEndpoint, f.proxyControlErr
 }
 
 func (f *fakeProxyClient) RevokeSession(ctx context.Context, protocol, sessionID string, remaining time.Duration) error {
@@ -381,6 +387,38 @@ func TestConnect_RDPWhenEnabled(t *testing.T) {
 	}
 	if protocol != "rdp" || vault.calls != 1 || vault.lastProxyID != "rdp-vnc-proxy" || proxy.calls != 1 {
 		t.Fatalf("protocol %q, %d scope(s) for %q, %d proxy call(s)", protocol, vault.calls, vault.lastProxyID, proxy.calls)
+	}
+}
+
+func TestConnectDetailsWithProxyControlReturnsPrivateEndpointSeparately(t *testing.T) {
+	proxy := &fakeProxyClient{proxyEndpoint: "ssh-public.internal:2222", proxyControlEndpoint: "ssh-control.internal:8085", connectionTicket: "opaque-ticket"}
+	broker := newTestBroker(&fakeAuthz{allowed: true}, &fakeVaultAuthorizer{}, &fakeAudit{}, &fakeAccountLookup{}, proxy)
+	sess, err := broker.CreateSession(context.Background(), "operator", []string{"dba"}, "acc1", "ssh", "justification", "", 60)
+	if err != nil {
+		t.Fatal(err)
+	}
+	publicEndpoint, ticket, protocol, expires, controlEndpoint, err := broker.ConnectDetailsWithProxyControl(context.Background(), sess.ID, sess.RequestedBy, domain.ScreenChoice{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if publicEndpoint != "ssh-public.internal:2222" || controlEndpoint != "ssh-control.internal:8085" || ticket != "opaque-ticket" || protocol != "ssh" || !expires.After(time.Now()) {
+		t.Fatalf("public=%q control=%q ticket=%q protocol=%q expires=%s", publicEndpoint, controlEndpoint, ticket, protocol, expires)
+	}
+}
+
+func TestConnectDetailsWithProxyControlRefusesInvalidRouteBeforeIssuingTicket(t *testing.T) {
+	vault := &fakeVaultAuthorizer{}
+	proxy := &fakeProxyClient{proxyControlErr: errors.New("invalid internal proxy URL")}
+	broker := newTestBroker(&fakeAuthz{allowed: true}, vault, &fakeAudit{}, &fakeAccountLookup{}, proxy)
+	sess, err := broker.CreateSession(context.Background(), "operator", []string{"dba"}, "acc1", "ssh", "justification", "", 60)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, _, _, err := broker.ConnectDetailsWithProxyControl(context.Background(), sess.ID, sess.RequestedBy, domain.ScreenChoice{}); err == nil {
+		t.Fatal("invalid internal proxy endpoint was accepted")
+	}
+	if vault.calls != 0 || proxy.calls != 0 {
+		t.Fatalf("invalid control endpoint issued scope/ticket: vault=%d proxy=%d", vault.calls, proxy.calls)
 	}
 }
 

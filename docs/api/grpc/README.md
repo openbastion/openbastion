@@ -235,6 +235,12 @@ message HealthStatus {
 
 **Plusieurs instances (ADR-0046).** Les routes ne changent pas. Le Broker appelle `establish-session` sur **une** instance (à tour de rôle, la suivante si elle échoue ; un refus d'enregistrer, ADR-0008, l'emporte sur les autres échecs) et rend à l'opérateur le `proxy_endpoint` de celle-ci, qui vient de son `SSH_PUBLIC_ENDPOINT`. Il appelle `revoke-session` sur **toutes**, en parallèle ; la terminaison n'est faite que si toutes répondent `200`.
 
+## 4 bis. API Gateway ↔ SSH Proxy — flux terminal navigateur (ADR-0201)
+
+Ce flux n'est pas un RPC gRPC : il transporte un flux PTY bidirectionnel et utilise WebSocket sur HTTP Upgrade sous mTLS. La Gateway appelle `GET /internal/v1/terminal` sur `SSH_PROXY_URL`, avec l'identité mTLS `api-gateway` ; le SSH Proxy n'autorise que cet appelant sur cette route. Le sous-protocole est `openbastion.ssh-terminal.v1`. L'en-tête `Authorization: Bearer <connection_ticket>` transporte le ticket émis par `EstablishSession`, qui est consommé atomiquement par le même registre que le listener SSH natif. Le ticket ne vient jamais du navigateur et ne figure ni dans l'URL ni dans les trames.
+
+Le Proxy ne répond `ready` qu'après admission d'enregistrement, récupération du credential via Vault, vérification de la clé hôte, authentification SSH cible et ouverture du PTY. Le message `ready` est un texte JSON strict ; ensuite, les deux sens transportent les octets PTY en trames binaires et le contrôle `resize` en texte JSON strict. Les deux services réappliquent les limites décrites dans ADR-0201 et `pkg/terminalstream`. La fermeture, la révocation, l'expiration ou la perte de l'enregistrement annule le flux et ferme la connexion cible. Le chemin natif SSH TCP demeure inchangé.
+
 ## 5. Proxy ↔ Vault — le contrat le plus sensible
 
 Modélisé en **deux services distincts** pour matérialiser la séparation d'autorité posée par ADR-0003 : le Broker autorise un *scope*, seul le proxy peut l'échanger contre un secret.

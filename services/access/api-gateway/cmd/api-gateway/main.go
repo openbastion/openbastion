@@ -8,10 +8,12 @@
 package main
 
 import (
+	"context"
 	"log"
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/openbastion/openbastion/pkg/buildinfo"
 	"github.com/openbastion/openbastion/pkg/command"
@@ -140,6 +142,63 @@ func runService() {
 		WithAuditServiceURL(auditURL).
 		WithWorkflowServiceURL(workflowServiceURL)
 
+	// Browser SSH remains disabled unless an operator explicitly enables the ADR-0201 route.
+	switch os.Getenv("WEB_SSH_TERMINAL_ENABLED") {
+	case "", "false":
+	case "true":
+		storeMode := os.Getenv("WEB_SSH_TERMINAL_STORE")
+		switch storeMode {
+		case "memory":
+			if !allowInMemoryWebSSHTerminal(os.Getenv("OPENBASTION_ENV"), storeMode) {
+				log.Fatal("api-gateway: the in-memory SSH terminal store is permitted only with OPENBASTION_ENV=test|development")
+			}
+			log.Printf("api-gateway: WARNING SSH Web terminal uses the process-local memory store; test/development only, never for HA or production")
+		case "redis":
+			redisConfig, err := infrastructure.LoadSSHTerminalRedisConfig(os.Getenv)
+			if err != nil {
+				log.Fatalf("api-gateway: SSH terminal Redis configuration: %v", err)
+			}
+			redisClient, err := infrastructure.NewSSHTerminalRedisClient(context.Background(), redisConfig)
+			if err != nil {
+				log.Fatalf("api-gateway: SSH terminal Redis connection unavailable (TLS/mTLS or ACL verification failed)")
+			}
+			redisStore, err := infrastructure.NewSSHTerminalRedisStore(redisClient, redisConfig)
+			if err != nil {
+				_ = redisClient.Close()
+				log.Fatalf("api-gateway: SSH terminal Redis store configuration: %v", err)
+			}
+			verifyCtx, verifyCancel := context.WithTimeout(context.Background(), 3*time.Second)
+			err = redisStore.Verify(verifyCtx)
+			verifyCancel()
+			if err != nil {
+				_ = redisClient.Close()
+				log.Fatalf("api-gateway: SSH terminal Redis script/ACL/PubSub preflight failed")
+			}
+			instance := strings.TrimSpace(os.Getenv("POD_NAME"))
+			if instance == "" {
+				instance = strings.TrimSpace(os.Getenv("HOSTNAME"))
+			}
+			if instance == "" {
+				instance, _ = os.Hostname()
+			}
+			owner, ownerErr := infrastructure.NewSSHTerminalOwner(instance)
+			if ownerErr != nil {
+				_ = redisClient.Close()
+				log.Fatalf("api-gateway: SSH terminal process owner identity: %v", ownerErr)
+			}
+			defer redisClient.Close()
+			monitorCtx, stopMonitor := context.WithCancel(context.Background())
+			srv.WithSSHTerminalSessionStore(redisStore).WithSSHTerminalOwner(owner).WithSSHTerminalActiveLease(redisConfig.ActiveLease).WithSSHTerminalRedisMonitor(monitorCtx, redisStore, owner)
+			defer srv.WaitSSHTerminalRedisMonitor()
+			defer stopMonitor()
+		default:
+			log.Fatal("api-gateway: WEB_SSH_TERMINAL_ENABLED=true requires WEB_SSH_TERMINAL_STORE=redis (or explicit memory for test/development)")
+		}
+		srv.WithSSHTerminalAttach(&infrastructure.SSHTerminalWebSocketDialer{Runtime: rt}, screenCookieSecure)
+	default:
+		log.Fatal("api-gateway: WEB_SSH_TERMINAL_ENABLED must be true or false")
+	}
+
 	// The Admin UI (ADR-0036), same origin as the API: served only when given.
 	if dir := os.Getenv("ADMIN_UI_DIR"); dir != "" {
 		ui, err := interfaces.NewUIHandler(dir)
@@ -215,4 +274,10 @@ func screenOrigins(value string) []string {
 		patterns = append(patterns, pattern)
 	}
 	return patterns
+}
+
+// allowInMemoryWebSSHTerminal is deliberately an explicit test/development opt-in.
+// A production Gateway must never silently fall back from Redis to process memory.
+func allowInMemoryWebSSHTerminal(environment, store string) bool {
+	return store == "memory" && (environment == "test" || environment == "development")
 }

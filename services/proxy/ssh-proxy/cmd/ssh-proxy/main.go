@@ -23,6 +23,7 @@ import (
 	"github.com/openbastion/openbastion/pkg/mtls"
 	"github.com/openbastion/openbastion/pkg/processsecurity"
 	"github.com/openbastion/openbastion/pkg/proxycore"
+	"github.com/openbastion/openbastion/pkg/terminalstream"
 	"github.com/openbastion/openbastion/services/proxy/ssh-proxy/internal/infrastructure"
 	"github.com/openbastion/openbastion/services/proxy/ssh-proxy/internal/interfaces"
 	"github.com/openbastion/openbastion/services/proxy/ssh-proxy/internal/sshcodec"
@@ -120,11 +121,6 @@ func runService() {
 
 	pending := infrastructure.NewPendingSessions()
 
-	ln, err := net.Listen("tcp", ":"+sshPort)
-	if err != nil {
-		log.Fatalf("ssh listen: %v", err)
-	}
-
 	// The throughput of each session, each way (ADR-0172): absent or 0, no limit; a value written
 	// wrong stops the proxy rather than becoming no limit.
 	maxBytesPerSecond, err := sshcodec.ParseSessionRate(os.Getenv("SSH_SESSION_MAX_BYTES_PER_SECOND"))
@@ -138,13 +134,24 @@ func runService() {
 	}
 
 	secretInputs := infrastructure.NewSecretInputRegistry()
+	webTerminalRate, err := terminalstream.ParseWebTerminalRate(os.Getenv("SSH_WEB_TERMINAL_MAX_BYTES_PER_SECOND"))
+	if err != nil {
+		log.Fatalf("ssh-proxy: %v — refusing to start", err)
+	}
+	log.Printf("ssh-proxy: web terminal is bounded to %d bytes/s each way per attach", webTerminalRate)
+	ln, err := net.Listen("tcp", ":"+sshPort)
+	if err != nil {
+		log.Fatalf("ssh listen: %v", err)
+	}
+
 	server := &interfaces.SSHServer{
-		HostSigner:        hostSigner,
-		Pending:           pending,
-		Listener:          listener,
-		DialTimeout:       10 * time.Second,
-		MaxBytesPerSecond: maxBytesPerSecond,
-		SecretTyperReady:  secretInputs.Register,
+		WebTerminalMaxBytesPerSecond: webTerminalRate,
+		HostSigner:                   hostSigner,
+		Pending:                      pending,
+		Listener:                     listener,
+		DialTimeout:                  10 * time.Second,
+		MaxBytesPerSecond:            maxBytesPerSecond,
+		SecretTyperReady:             secretInputs.Register,
 	}
 
 	var asyncRecorder *infrastructure.AsyncRecorder
@@ -197,6 +204,7 @@ func runService() {
 
 	log.Printf("ssh-proxy: tickets issued here send the operator to %s (SSH_PUBLIC_ENDPOINT)", endpoint)
 	httpServer := interfaces.NewHTTPServer(pending, endpoint)
+	httpServer.SSH = server
 	httpServer.SecretInputs = secretInputs
 	httpServer.Fetcher = fetcher
 	httpServer.SecretAuditor = auditClient

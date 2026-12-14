@@ -67,7 +67,7 @@ func newCapturingSessionBroker(t *testing.T) *capturingSessionBroker {
 	})
 	mux.HandleFunc("/sessions/session-fake/connect", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"proxyEndpoint": "127.0.0.1:2222", "ticket": "tix-fake"})
+		_ = json.NewEncoder(w).Encode(map[string]any{"proxyEndpoint": "127.0.0.1:2222", "proxyControlEndpoint": "ssh-proxy.internal:8085", "ticket": "tix-fake", "protocol": "ssh", "expiresAt": time.Now().Add(time.Minute)})
 	})
 	c.srv = httptest.NewServer(mux)
 	return c
@@ -324,6 +324,9 @@ func TestHandleSessionItem_PassthroughForwardsToSessionBroker(t *testing.T) {
 	_ = json.Unmarshal(rec.Body.Bytes(), &out)
 	if out.Ticket != "tix-fake" {
 		t.Fatalf("expected the connection ticket to be relayed from Session Broker, got %q", out.Ticket)
+	}
+	if strings.Contains(rec.Body.String(), "proxyControlEndpoint") || strings.Contains(rec.Body.String(), "ssh-proxy.internal") {
+		t.Fatalf("private proxy control endpoint leaked to the native client: %s", rec.Body.String())
 	}
 }
 

@@ -66,12 +66,20 @@ type GatewayServer struct {
 	vaultURL           string
 	authorizationURL   string
 	// commandRecorderURL is where GET /sessions/{id}/recording is routed.
-	commandRecorderURL string
-	auditURL           string
-	videoRecorder      VideoRecorderClient
-	httpClient         *http.Client
-	screenAttaches     *gatewayinfra.ScreenAttachRegistry
-	screenDialer       interface {
+	commandRecorderURL     string
+	auditURL               string
+	videoRecorder          VideoRecorderClient
+	httpClient             *http.Client
+	screenAttaches         *gatewayinfra.ScreenAttachRegistry
+	sshTerminalSessions    gatewayinfra.SSHTerminalSessionStore
+	sshTerminalRelays      *gatewayinfra.SSHTerminalRelayRegistry
+	sshTerminalOwner       string
+	sshTerminalActiveLease time.Duration
+	sshTerminalMonitorDone chan struct{}
+	sshTerminalDialer      interface {
+		Dial(context.Context, string, string) (*websocket.Conn, error)
+	}
+	screenDialer interface {
 		Dial(context.Context, string, string) (*websocket.Conn, error)
 	}
 	screenCookieSecure bool
@@ -94,7 +102,7 @@ func NewGatewayServer(authClient application.TokenVerifier, requestLimiter, logi
 		authenticationURL:         authenticationURL, sessionBrokerURL: sessionBrokerURL,
 		vaultURL: vaultURL, authorizationURL: authorizationURL, commandRecorderURL: commandRecorderURL,
 		httpClient:     http.DefaultClient,
-		screenAttaches: gatewayinfra.NewScreenAttachRegistry(), screenCookieSecure: true,
+		screenAttaches: gatewayinfra.NewScreenAttachRegistry(), sshTerminalSessions: gatewayinfra.NewSSHTerminalSessionRegistry(), sshTerminalRelays: gatewayinfra.NewSSHTerminalRelayRegistry(), sshTerminalOwner: "gateway-single-process", sshTerminalActiveLease: gatewayinfra.SSHTerminalRedisDefaultActiveLease, screenCookieSecure: true,
 	}
 }
 
@@ -188,10 +196,73 @@ func (g *GatewayServer) WithScreenAttach(d interface {
 	return g
 }
 
+// WithSSHTerminalSessionStore installs the attach-state store. Production HA
+// deployments must provide a shared implementation; the default in-memory
+// registry exists for unit tests and single-process development only.
+func (g *GatewayServer) WithSSHTerminalSessionStore(store gatewayinfra.SSHTerminalSessionStore) *GatewayServer {
+	if store != nil {
+		g.sshTerminalSessions = store
+	}
+	return g
+}
+
+// WithSSHTerminalAttach enables the browser SSH relay only when explicitly configured.
+// WithSSHTerminalRedisMonitor starts fail-closed cross-replica revocation delivery
+// and periodic owner-lease/generation reconciliation for this Gateway process.
+func (g *GatewayServer) WithSSHTerminalRedisMonitor(ctx context.Context, store *gatewayinfra.SSHTerminalRedisStore, owner string) *GatewayServer {
+	if ctx != nil && store != nil && owner != "" {
+		done := make(chan struct{})
+		g.sshTerminalMonitorDone = done
+		go func() {
+			defer close(done)
+			gatewayinfra.RunSSHTerminalRedisMonitor(ctx, store, g.sshTerminalRelays, owner)
+		}()
+	}
+	return g
+}
+
+// WaitSSHTerminalRedisMonitor waits until the revocation watcher has closed its
+// Pub/Sub connection after the monitor context is cancelled.
+func (g *GatewayServer) WaitSSHTerminalRedisMonitor() {
+	if g != nil && g.sshTerminalMonitorDone != nil {
+		<-g.sshTerminalMonitorDone
+	}
+}
+
+// WithSSHTerminalActiveLease configures the shared active-owner lease duration.
+func (g *GatewayServer) WithSSHTerminalActiveLease(lease time.Duration) *GatewayServer {
+	if lease >= 15*time.Second && lease <= 2*time.Minute {
+		g.sshTerminalActiveLease = lease
+	}
+	return g
+}
+
+// WithSSHTerminalOwner identifies this Gateway replica in shared attach leases.
+func (g *GatewayServer) WithSSHTerminalOwner(owner string) *GatewayServer {
+	if owner != "" {
+		g.sshTerminalOwner = owner
+	}
+	return g
+}
+
+func (g *GatewayServer) WithSSHTerminalAttach(d interface {
+	Dial(context.Context, string, string) (*websocket.Conn, error)
+}, secureCookie bool) *GatewayServer {
+	g.sshTerminalDialer = d
+	g.screenCookieSecure = secureCookie
+	return g
+}
+
 func (g *GatewayServer) handleSessionRoute(w http.ResponseWriter, r *http.Request) {
-	if sessionID, action, ok := splitSessionPath(r.URL.Path); ok && action == "screen" {
-		g.handleScreenAttach(w, r, sessionID)
-		return
+	if sessionID, action, ok := splitSessionPath(r.URL.Path); ok {
+		if action == "screen" {
+			g.handleScreenAttach(w, r, sessionID)
+			return
+		}
+		if action == "terminal" {
+			g.handleSSHTerminalAttach(w, r, sessionID)
+			return
+		}
 	}
 	g.requireAuth(g.handleSessionItem)(w, r)
 }
@@ -447,18 +518,54 @@ func (g *GatewayServer) clientKey(r *http.Request) string {
 // forwardJSON marshals body itself, letting a handler rewrite fields
 // (identity injection) before anything is sent downstream.
 func (g *GatewayServer) forwardJSON(w http.ResponseWriter, ctx context.Context, method, url string, body any) {
+	_ = g.forwardJSONStatus(w, ctx, method, url, body)
+}
+
+// forwardJSONStatus is used by lifecycle operations whose successful completion
+// must trigger local cleanup only after the authoritative Broker accepts the change.
+func (g *GatewayServer) forwardJSONStatus(w http.ResponseWriter, ctx context.Context, method, url string, body any) int {
 	encoded, err := json.Marshal(body)
 	if err != nil {
 		internalError(w, err)
-		return
+		return http.StatusInternalServerError
 	}
 	req, err := http.NewRequestWithContext(ctx, method, url, bytes.NewReader(encoded))
 	if err != nil {
 		internalError(w, err)
-		return
+		return http.StatusInternalServerError
 	}
 	req.Header.Set("Content-Type", "application/json")
-	g.doAndRelay(w, req)
+	return g.doAndRelayStatus(w, req)
+}
+
+// forwardJSONStatusBuffered obtains the Broker response without committing it to the
+// caller. Session termination uses it so shared Redis revocation must succeed before
+// a Broker 2xx can be reported as a completed operation.
+func (g *GatewayServer) forwardJSONStatusBuffered(w http.ResponseWriter, ctx context.Context, method, url string, body any) (*http.Response, bool) {
+	encoded, err := json.Marshal(body)
+	if err != nil {
+		internalError(w, err)
+		return nil, false
+	}
+	req, err := http.NewRequestWithContext(ctx, method, url, bytes.NewReader(encoded))
+	if err != nil {
+		internalError(w, err)
+		return nil, false
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := g.httpClient.Do(req)
+	if err != nil {
+		http.Error(w, "upstream unavailable", http.StatusBadGateway)
+		return nil, false
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	if err != nil {
+		http.Error(w, "upstream unavailable", http.StatusBadGateway)
+		return nil, false
+	}
+	resp.Body = io.NopCloser(bytes.NewReader(data))
+	return resp, true
 }
 
 // forwardPassthrough relays a request's method/body as-is to url — used
@@ -483,20 +590,25 @@ func internalError(w http.ResponseWriter, err error) {
 }
 
 func (g *GatewayServer) doAndRelay(w http.ResponseWriter, req *http.Request) {
+	_ = g.doAndRelayStatus(w, req)
+}
+
+func (g *GatewayServer) doAndRelayStatus(w http.ResponseWriter, req *http.Request) int {
 	resp, err := g.httpClient.Do(req)
 	if err != nil {
 		// A transport failure is a Bad Gateway, not an upstream HTTP response.
 		// Keep the public body generic so the internal address is never exposed.
 		http.Error(w, "upstream unavailable", http.StatusBadGateway)
-		return
+		return http.StatusBadGateway
 	}
 	defer resp.Body.Close()
 	if rejectUpstreamError(w, resp) {
-		return
+		return resp.StatusCode
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(resp.StatusCode)
 	_, _ = io.Copy(w, resp.Body)
+	return resp.StatusCode
 }
 
 // admitSessionRequest charges one request to the budget of the user the token
@@ -676,14 +788,53 @@ func (g *GatewayServer) handleSessionItem(w http.ResponseWriter, r *http.Request
 			// Who ends a session is the verified user, with the roles of that token: the
 			// body is built here from nothing the client sent, so a client cannot end a
 			// session as somebody else, nor give itself the role that may (ADR-0017).
-			g.forwardJSON(w, r.Context(), http.MethodDelete, brokerPath,
+			upstream, ok := g.forwardJSONStatusBuffered(w, r.Context(), http.MethodDelete, brokerPath,
 				map[string]any{"callerId": id.UserID, "actorRoles": id.Roles})
+			if !ok {
+				return
+			}
+			defer upstream.Body.Close()
+			if rejectUpstreamError(w, upstream) {
+				return
+			}
+			if g.sshTerminalSessions == nil {
+				if g.sshTerminalRelays != nil {
+					g.sshTerminalRelays.RevokeAll(sessionID)
+				}
+				log.Printf("api-gateway: session termination succeeded at Broker but shared SSH terminal revocation is unavailable")
+				http.Error(w, "session termination is pending access revocation", http.StatusServiceUnavailable)
+				return
+			}
+			revokeCtx, cancelRevoke := context.WithTimeout(context.WithoutCancel(r.Context()), 3*time.Second)
+			generation, revokeErr := g.sshTerminalSessions.RevokeSession(revokeCtx, sessionID)
+			cancelRevoke()
+			if revokeErr != nil {
+				if g.sshTerminalRelays != nil {
+					g.sshTerminalRelays.RevokeAll(sessionID)
+				}
+				log.Printf("api-gateway: Broker terminated a session but shared SSH terminal revocation failed")
+				http.Error(w, "session termination is pending access revocation", http.StatusServiceUnavailable)
+				return
+			}
+			if g.sshTerminalRelays != nil {
+				g.sshTerminalRelays.RevokeSession(sessionID, generation)
+			}
+			if contentType := upstream.Header.Get("Content-Type"); contentType != "" {
+				w.Header().Set("Content-Type", contentType)
+			}
+			w.WriteHeader(upstream.StatusCode)
+			if upstream.StatusCode != http.StatusNoContent && upstream.StatusCode != http.StatusNotModified {
+				_, _ = io.Copy(w, upstream.Body)
+			}
 		default:
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		}
 
 	case "recording":
 		g.handleSessionRecording(w, r, id, sessionID)
+
+	case "attach-ticket":
+		g.handleSSHTerminalAttachTicket(w, r, id, sessionID)
 
 	case "connect":
 		if r.Method != http.MethodPost {
@@ -696,9 +847,9 @@ func (g *GatewayServer) handleSessionItem(w http.ResponseWriter, r *http.Request
 		if !g.admitSessionAction(w, id) {
 			return
 		}
-		// Only the requester may connect (ADR-0011, rule 7). The Broker believes the
-		// callerId because only the Gateway may send it (ADR-0010); the client's own
-		// body is not read, so it cannot name another caller.
+		// Only the requester may connect (ADR-0011, rule 7). The Gateway parses only
+		// transport/screen choices; callerId and roles are always injected from the
+		// verified token and are never accepted from the client's body.
 		g.handleConnectAction(w, r, brokerPath+"/connect", sessionID, id.UserID)
 
 	case "secret-injection-step-up":
@@ -1172,10 +1323,11 @@ func writeVideoRecordingAPIError(w http.ResponseWriter, statusCode int, code, me
 // splitSessionPath splits "/sessions/{id}" or "/sessions/{id}/{action}". Any other
 // shape — an empty id, a third segment — is not a session route.
 type brokerConnectionTicket struct {
-	ProxyEndpoint string    `json:"proxyEndpoint"`
-	Ticket        string    `json:"ticket"`
-	Protocol      string    `json:"protocol"`
-	ExpiresAt     time.Time `json:"expiresAt"`
+	ProxyEndpoint        string    `json:"proxyEndpoint"`
+	ProxyControlEndpoint string    `json:"proxyControlEndpoint"`
+	Ticket               string    `json:"ticket"`
+	Protocol             string    `json:"protocol"`
+	ExpiresAt            time.Time `json:"expiresAt"`
 }
 
 type secretInjectionProofRequest struct {
@@ -1193,6 +1345,12 @@ type secretInjectionBrokerRequest struct {
 	TOTPCode         string          `json:"totp_code,omitempty"`
 	WebAuthnResponse json.RawMessage `json:"webauthn_response,omitempty"`
 }
+type terminalAttachResponse struct {
+	Protocol  string    `json:"protocol"`
+	Attach    string    `json:"attach"`
+	AttachID  string    `json:"attachId"`
+	ExpiresAt time.Time `json:"expiresAt"`
+}
 type screenAttachResponse struct {
 	Protocol  string    `json:"protocol"`
 	Attach    string    `json:"attach"`
@@ -1203,7 +1361,8 @@ type screenAttachResponse struct {
 // operator's screen choice for an RDP session. The Broker resolves it against the account's
 // profile; the Gateway only checks its shape.
 type connectBody struct {
-	Screen *connectScreenChoice `json:"screen,omitempty"`
+	Screen    *connectScreenChoice `json:"screen,omitempty"`
+	Transport string               `json:"transport,omitempty"`
 }
 
 type connectScreenChoice struct {
@@ -1246,6 +1405,14 @@ func (g *GatewayServer) handleConnectAction(w http.ResponseWriter, r *http.Reque
 		http.Error(w, "invalid connect request", http.StatusBadRequest)
 		return
 	}
+	if choice.Transport != "" && choice.Transport != "native" && choice.Transport != "web_terminal" {
+		http.Error(w, "unsupported connect transport", http.StatusBadRequest)
+		return
+	}
+	if choice.Transport == "web_terminal" && (choice.Screen != nil || g.sshTerminalSessions == nil || g.sshTerminalDialer == nil) {
+		http.Error(w, "SSH web terminal unavailable", http.StatusServiceUnavailable)
+		return
+	}
 	body, _ := json.Marshal(brokerConnectRequest{CallerID: callerID, Screen: choice.Screen})
 	req, err := http.NewRequestWithContext(r.Context(), http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
@@ -1277,12 +1444,54 @@ func (g *GatewayServer) handleConnectAction(w http.ResponseWriter, r *http.Reque
 		http.Error(w, "invalid connection response", http.StatusBadGateway)
 		return
 	}
-	// A screen ticket (VNC, and RDP since ADR-0088) never reaches the browser: only SSH's answer
-	// goes through as it came.
+	if choice.Transport == "web_terminal" {
+		if ticket.Protocol != "ssh" || g.sshTerminalSessions == nil || g.sshTerminalDialer == nil || ticket.Ticket == "" || ticket.ProxyControlEndpoint == "" || !ticket.ExpiresAt.After(time.Now()) {
+			http.Error(w, "SSH web terminal unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		attachID, err := g.sshTerminalSessions.RegisterConnection(r.Context(), gatewayinfra.SSHTerminalAttach{SessionID: sessionID, UserID: callerID, Endpoint: ticket.ProxyControlEndpoint, Ticket: ticket.Ticket, ExpiresAt: ticket.ExpiresAt})
+		if err != nil {
+			http.Error(w, "SSH web terminal unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		cookieExpires := ticket.ExpiresAt
+		cookie, cookieExpires, err := g.sshTerminalSessions.EnsureSessionCookie(r.Context(), sessionID, callerID, cookieExpires)
+		if err != nil {
+			http.Error(w, "SSH web terminal unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		attachPath := "/sessions/" + neturl.PathEscape(sessionID) + "/terminal"
+		w.Header().Set("Cache-Control", "no-store")
+		maxAge := int(time.Until(cookieExpires).Seconds())
+		if maxAge < 1 {
+			http.Error(w, "SSH connection expired", http.StatusConflict)
+			return
+		}
+		http.SetCookie(w, &http.Cookie{Name: "ob_session_attach", Value: cookie, Path: "/sessions/" + neturl.PathEscape(sessionID), Expires: cookieExpires, MaxAge: maxAge, HttpOnly: true, Secure: g.screenCookieSecure, SameSite: http.SameSiteStrictMode})
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(terminalAttachResponse{Protocol: "ssh", Attach: attachPath, AttachID: attachID, ExpiresAt: ticket.ExpiresAt})
+		return
+	}
+	// The internal proxy-control endpoint is never returned to a native client. A native SSH
+	// client receives only its public TCP endpoint and one-use SSH ticket.
 	if ticket.Protocol != "vnc" && ticket.Protocol != "rdp" {
+		// Preserve the Broker's public response contract while removing the one
+		// internal routing field that must never cross the Gateway boundary.
+		var publicResponse map[string]json.RawMessage
+		if err := json.Unmarshal(data, &publicResponse); err != nil || publicResponse == nil {
+			http.Error(w, "invalid connection response", http.StatusBadGateway)
+			return
+		}
+		delete(publicResponse, "proxyControlEndpoint")
+		sanitized, err := json.Marshal(publicResponse)
+		if err != nil {
+			http.Error(w, "invalid connection response", http.StatusBadGateway)
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(resp.StatusCode)
-		_, _ = w.Write(data)
+		_, _ = w.Write(sanitized)
 		return
 	}
 	if g.screenAttaches == nil || g.screenDialer == nil || ticket.Ticket == "" || ticket.ProxyEndpoint == "" || !ticket.ExpiresAt.After(time.Now()) {

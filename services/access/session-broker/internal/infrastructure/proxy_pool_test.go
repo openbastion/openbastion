@@ -59,7 +59,7 @@ func pool(t *testing.T, fs ...*fakeInstance) *infrastructure.ProxyPool {
 	t.Helper()
 	var in []infrastructure.ProxyInstance
 	for _, f := range fs {
-		in = append(in, infrastructure.ProxyInstance{Name: "https://" + f.name, Client: f})
+		in = append(in, infrastructure.ProxyInstance{Name: "https://" + f.name + ":8085", Client: f})
 	}
 	p, err := infrastructure.NewProxyPool(in)
 	if err != nil {
@@ -90,7 +90,7 @@ func TestProxyPool_OneInstanceThatDoesNotConfirm_IsNoRevocation(t *testing.T) {
 		if err == nil {
 			t.Fatalf("instance %d did not confirm, and the revocation was called done", failing)
 		}
-		if !strings.Contains(err.Error(), "1 of 3") || !strings.Contains(err.Error(), "https://"+fs[failing].name) {
+		if !strings.Contains(err.Error(), "1 of 3") || !strings.Contains(err.Error(), "https://"+fs[failing].name+":8085") {
 			t.Fatalf("the error does not say which instance failed: %v", err)
 		}
 		for _, f := range fs {
@@ -135,7 +135,7 @@ func sessionForOwner(names []string, owner int) string {
 }
 
 func TestProxyPool_AssignsSessionsDeterministicallyAcrossBrokerReplicas(t *testing.T) {
-	names := []string{"https://a", "https://b", "https://c"}
+	names := []string{"https://a:8085", "https://b:8085", "https://c:8085"}
 	instancesA := []*fakeInstance{{name: "a"}, {name: "b"}, {name: "c"}}
 	instancesB := []*fakeInstance{{name: "c"}, {name: "b"}, {name: "a"}}
 	p1, p2 := pool(t, instancesA...), pool(t, instancesB...)
@@ -147,7 +147,7 @@ func TestProxyPool_AssignsSessionsDeterministicallyAcrossBrokerReplicas(t *testi
 			t.Fatal(err)
 		}
 		owner := ownerIndex(sessionID, names)
-		want := strings.TrimPrefix(names[owner], "https://") + ":2222"
+		want := strings.TrimSuffix(strings.TrimPrefix(names[owner], "https://"), ":8085") + ":2222"
 		if endpoint != want {
 			t.Fatalf("session %s endpoint=%s want deterministic owner %s", sessionID, endpoint, want)
 		}
@@ -161,11 +161,11 @@ func TestProxyPool_AssignsSessionsDeterministicallyAcrossBrokerReplicas(t *testi
 		}
 		for j, in := range instancesB {
 			wantCalls := before[j]
-			if in.name == strings.TrimPrefix(names[owner], "https://") {
+			if in.name == strings.TrimSuffix(strings.TrimPrefix(names[owner], "https://"), ":8085") {
 				wantCalls++
 			}
 			if in.injections != wantCalls {
-				t.Fatalf("replica B routed session %s to %s (%d calls), owner %s; want %d", sessionID, in.name, in.injections, strings.TrimPrefix(names[owner], "https://"), wantCalls)
+				t.Fatalf("replica B routed session %s to %s (%d calls), owner %s; want %d", sessionID, in.name, in.injections, strings.TrimSuffix(strings.TrimPrefix(names[owner], "https://"), ":8085"), wantCalls)
 			}
 		}
 	}
@@ -177,7 +177,7 @@ func TestProxyPool_AssignsSessionsDeterministicallyAcrossBrokerReplicas(t *testi
 }
 
 func TestProxyPool_DoesNotFailOverToAnotherInstanceForAControlBoundSession(t *testing.T) {
-	names := []string{"https://a", "https://b", "https://c"}
+	names := []string{"https://a:8085", "https://b:8085", "https://c:8085"}
 	owner := ownerIndex(sessionForOwner(names, 0), names)
 	if owner != 0 {
 		t.Fatal("test helper failed to select instance a")
@@ -195,7 +195,7 @@ func TestProxyPool_DoesNotFailOverToAnotherInstanceForAControlBoundSession(t *te
 func TestProxyPool_ARefusalToRecordIsWhatTheCallerIsTold(t *testing.T) {
 	rec := fmt.Errorf("%w: establish-session refused by the proxy", domain.ErrRecordingUnavailable)
 	fs := []*fakeInstance{{name: "a", establishEr: rec}, {name: "b", establishEr: errors.New("dial tcp: refused")}}
-	sessionID := sessionForOwner([]string{"https://a", "https://b"}, 0)
+	sessionID := sessionForOwner([]string{"https://a:8085", "https://b:8085"}, 0)
 	_, _, err := pool(t, fs...).EstablishSession(context.Background(), sessionID, "ssh", "h", "u", "scope", time.Minute, false, domain.ClipboardRights{}, domain.ScreenChoice{})
 	if !errors.Is(err, domain.ErrRecordingUnavailable) {
 		t.Fatalf("err = %v, want the refusal to record (ADR-0008)", err)
@@ -219,7 +219,7 @@ func TestProxyPool_HoldsOneToSixteenInstances(t *testing.T) {
 }
 
 func TestProxyPool_SecretInjectionUsesTheDeterministicSessionOwner(t *testing.T) {
-	names := []string{"https://a", "https://b"}
+	names := []string{"https://a:8085", "https://b:8085"}
 	a, b := &fakeInstance{name: "a"}, &fakeInstance{name: "b"}
 	sessionID := sessionForOwner(names, 1)
 	p1 := pool(t, a, b)
@@ -234,5 +234,34 @@ func TestProxyPool_SecretInjectionUsesTheDeterministicSessionOwner(t *testing.T)
 	}
 	if c.injections != 1 || d.injections != 0 {
 		t.Fatalf("injection routed to b=%d a=%d", c.injections, d.injections)
+	}
+}
+
+func TestProxyPool_ControlEndpointIsTheSameDeterministicOwnerAsTheTicket(t *testing.T) {
+	names := []string{"https://a:8085", "https://b:8085", "https://c:8085"}
+	first := pool(t, &fakeInstance{name: "a"}, &fakeInstance{name: "b"}, &fakeInstance{name: "c"})
+	second := pool(t, &fakeInstance{name: "c"}, &fakeInstance{name: "a"}, &fakeInstance{name: "b"})
+	for i := 0; i < 60; i++ {
+		sessionID := fmt.Sprintf("terminal-session-%d", i)
+		owner := ownerIndex(sessionID, names)
+		want := strings.TrimPrefix(names[owner], "https://")
+		got, err := first.ControlEndpoint(sessionID)
+		if err != nil || got != want {
+			t.Fatalf("first owner=%q want=%q err=%v", got, want, err)
+		}
+		got, err = second.ControlEndpoint(sessionID)
+		if err != nil || got != want {
+			t.Fatalf("second owner=%q want=%q err=%v", got, want, err)
+		}
+	}
+}
+
+func TestProxyPool_ControlEndpointRejectsNonURLInstanceName(t *testing.T) {
+	p, err := infrastructure.NewProxyPool([]infrastructure.ProxyInstance{{Name: "ssh-proxy:8085", Client: &fakeInstance{name: "ssh"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.ControlEndpoint("session"); err == nil {
+		t.Fatal("a host:port without a configured scheme was accepted as an internal control endpoint")
 	}
 }

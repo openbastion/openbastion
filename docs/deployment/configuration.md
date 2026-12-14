@@ -71,6 +71,7 @@ Les limites **par adresse** (login et requêtes authentifiées) ont besoin de l'
 | Service | Variable | Rôle |
 |---|---|---|
 | SSH Proxy | `SSH_PUBLIC_ENDPOINT` | L'adresse (`hôte:port`) où les opérateurs joignent **cette** instance ; elle est rendue avec chaque ticket. Absente : `127.0.0.1:SSH_PORT`. Illisible, ou port hors de 1 à 65535 : le proxy refuse de démarrer. |
+| SSH Proxy | `SSH_WEB_TERMINAL_MAX_BYTES_PER_SECOND` | Débit de chaque rattachement SSH depuis le navigateur, par sens (ADR-0201). Absente : 1048576 octets/s (1 Mio/s). Sinon, entier de 65536 à 10737418240 ; `0` et toute valeur invalide **arrêtent le proxy**. Chaque rattachement a ses propres budgets et la limite est inscrite dans son enregistrement avant l’ouverture du shell. |
 | SSH Proxy | `SSH_SESSION_MAX_BYTES_PER_SECOND` | Le débit maximal de chaque session, dans chaque sens, en octets par seconde, pour tous les modes (shell, SFTP, scp, rsync) (ADR-0172). Absente ou `0` : aucune limite. Sinon, un entier de 65536 (64 Kio/s) à 10737418240 (10 Gio/s) ; toute autre valeur **arrête le proxy**. La limite est écrite dans l'enregistrement de chaque session, à son ouverture. |
 | Session Broker | `SSH_PROXY_URLS` | Les URL de contrôle de toutes les instances (`https://ssh-proxy-0:8085,https://ssh-proxy-1:8085`), chacune adressée directement, 1 à 16, sans doublon. Remplace `SSH_PROXY_URL` (une instance) ; les deux ensemble : le Broker refuse de démarrer. |
 

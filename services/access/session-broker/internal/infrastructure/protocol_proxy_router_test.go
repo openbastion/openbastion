@@ -2,6 +2,7 @@ package infrastructure_test
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -37,5 +38,34 @@ func TestProtocolProxyRouterRoutesVNCWithoutSSHFallback(t *testing.T) {
 	}
 	if vnc.establishes != 2 || ssh.establishes != 0 {
 		t.Fatalf("RDP: VNC calls=%d SSH calls=%d", vnc.establishes, ssh.establishes)
+	}
+}
+
+func TestProtocolProxyRouterResolvesPrivateSSHControlEndpoint(t *testing.T) {
+	sshPool, err := infrastructure.NewProxyPool([]infrastructure.ProxyInstance{{Name: "https://ssh-a.internal:8085", Client: &fakeInstance{name: "ssh-a"}}, {Name: "https://ssh-b.internal:8085", Client: &fakeInstance{name: "ssh-b"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	vncPool, err := infrastructure.NewProxyPool([]infrastructure.ProxyInstance{{Name: "https://screen.internal:8090", Client: &fakeInstance{name: "screen"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	router, err := infrastructure.NewProtocolProxyRouter(map[string]*infrastructure.ProxyPool{"ssh": sshPool, "vnc": vncPool})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 40; i++ {
+		sessionID := fmt.Sprintf("ssh-session-%d", i)
+		got, err := router.ProxyControlEndpoint("ssh", sessionID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != "ssh-a.internal:8085" && got != "ssh-b.internal:8085" {
+			t.Fatalf("unexpected SSH control endpoint %q", got)
+		}
+	}
+	got, err := router.ProxyControlEndpoint("rdp", "screen-session")
+	if err != nil || got != "screen.internal:8090" {
+		t.Fatalf("RDP control endpoint=%q err=%v", got, err)
 	}
 }

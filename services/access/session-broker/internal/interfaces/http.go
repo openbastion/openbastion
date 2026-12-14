@@ -393,10 +393,11 @@ func (s *HTTPServer) handleTerminate(w http.ResponseWriter, r *http.Request, ses
 // -- POST /sessions/{id}/connect (mirrors docs/api/rest/openapi.yaml, ConnectionTicket) --
 
 type connectionTicketResponse struct {
-	ProxyEndpoint string    `json:"proxyEndpoint"`
-	Ticket        string    `json:"ticket"`
-	Protocol      string    `json:"protocol"`
-	ExpiresAt     time.Time `json:"expiresAt"`
+	ProxyEndpoint        string    `json:"proxyEndpoint"`
+	ProxyControlEndpoint string    `json:"proxyControlEndpoint,omitempty"`
+	Ticket               string    `json:"ticket"`
+	Protocol             string    `json:"protocol"`
+	ExpiresAt            time.Time `json:"expiresAt"`
 }
 
 // connectRequest is what the Gateway sends: who is asking, from the verified token.
@@ -425,7 +426,7 @@ func (s *HTTPServer) handleConnect(w http.ResponseWriter, r *http.Request, sessi
 	if req.Screen != nil {
 		choice = domain.ScreenChoice{Channel: req.Screen.Channel, ColorDepth: req.Screen.ColorDepth}
 	}
-	proxyEndpoint, ticket, protocol, expiresAt, err := s.svc.ConnectDetails(r.Context(), sessionID, req.CallerID, choice)
+	proxyEndpoint, ticket, protocol, expiresAt, proxyControlEndpoint, err := s.svc.ConnectDetailsWithProxyControl(r.Context(), sessionID, req.CallerID, choice)
 	if err != nil {
 		if writeMetadataError(w, err) {
 			return
@@ -461,7 +462,7 @@ func (s *HTTPServer) handleConnect(w http.ResponseWriter, r *http.Request, sessi
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(connectionTicketResponse{ProxyEndpoint: proxyEndpoint, Ticket: ticket, Protocol: protocol, ExpiresAt: expiresAt})
+	_ = json.NewEncoder(w).Encode(connectionTicketResponse{ProxyEndpoint: proxyEndpoint, ProxyControlEndpoint: proxyControlEndpoint, Ticket: ticket, Protocol: protocol, ExpiresAt: expiresAt})
 }
 
 // -- POST /sessions/{id}/secret-injection-step-up and /secret-injection (ADR-0097) --

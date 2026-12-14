@@ -21,6 +21,10 @@ func TestCallerRules(t *testing.T) {
 		// end somebody's session, and the Broker's own route does not answer a GET.
 		mtlstest.Allow("session-broker", "POST", "/internal/v1/revoke-session"),
 		mtlstest.Allow("session-broker", "POST", "/internal/v1/inject-vault-secret"),
+		mtlstest.Allow("api-gateway", "GET", "/internal/v1/terminal"),
+		mtlstest.Deny("session-broker", "GET", "/internal/v1/terminal"),
+		mtlstest.Deny("command-recorder", "GET", "/internal/v1/terminal"),
+		mtlstest.Deny("api-gateway", "POST", "/internal/v1/terminal"),
 		mtlstest.Deny("api-gateway", "POST", "/internal/v1/inject-vault-secret"),
 		mtlstest.Deny("command-recorder", "POST", "/internal/v1/inject-vault-secret"),
 		mtlstest.Deny("password-vault", "POST", "/internal/v1/inject-vault-secret"),
@@ -40,6 +44,7 @@ func TestEveryRegisteredRouteHasACaller(t *testing.T) {
 	mtlstest.CheckRoutes(t, NewHTTPServer(nil, "").Routes(), CallerRules(), []mtlstest.Route{
 		{Method: "POST", Path: "/internal/v1/establish-session"}, {Method: "POST", Path: "/internal/v1/revoke-session"},
 		{Method: "POST", Path: "/internal/v1/inject-vault-secret"},
+		{Method: "GET", Path: "/internal/v1/terminal"},
 		{Method: "GET", Path: "/healthz"},
 	})
 }

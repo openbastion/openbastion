@@ -317,6 +317,7 @@ license-check: ## Déclarations de licence et notices tierces conservées
 ## Construit et démarre la pile docker-compose réelle (deploy/docker-compose, ADR-0033) et
 ## y joue le parcours du MVP sur les seuls ports publiés. Docker requis ; quelques minutes.
 test-compose: proto-gen ## Pile docker-compose réelle et parcours du MVP (Docker requis, ADR-0033)
+	deploy/docker-compose/test-redis-config.sh
 	COMPOSE_TEST=1 $(GO) test ./test/integration/ -run TestCompose -v -count=1 -timeout=900s
 
 ## Lance les tests PostgreSQL réels (postgres_store_test.go +
