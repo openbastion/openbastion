@@ -367,7 +367,7 @@ Traçabilité des écrans, supervision, workflow, secrets dynamiques, alertes et
 | 16 | [ADR-0196](0196-le-portail-accueille-par-les-ressources-les-favoris-locaux-et-la-reprise.md) | Le portail accueille par la reprise de session, les ressources et des favoris locaux | Proposé |
 | 17 | [ADR-0197](0197-l-ecran-distant-a-un-hud-et-jusqu-a-quatre-sessions-ouvertes.md) | L'écran distant a une barre flottante, garde le clavier et accepte jusqu'à quatre sessions ouvertes | Accepté |
 | 18 | [ADR-0198](0198-les-sessions-actives-se-lisent-dans-la-recherche-et-s-inspectent-dans-un-tiroir.md) | Les sessions actives se lisent dans la recherche auditée et s'inspectent dans un tiroir | Proposé |
-| 19 | [ADR-0199](0199-l-admin-ui-demande-une-session-depuis-une-ressource-ticket-et-break-glass-compris.md) | L'Admin UI demande une session depuis une ressource, ticket SSH et Break-Glass compris | Proposé |
+| 19 | [ADR-0199](0199-l-admin-ui-demande-une-session-depuis-une-ressource-ticket-et-break-glass-compris.md) | L'Admin UI demande une session depuis une ressource, ticket SSH et Break-Glass compris | Accepté |
 | 20 | [ADR-0211](0211-le-catalogue-porte-l-etat-et-les-tags-des-cibles-mesures-cote-serveur.md) | Le catalogue porte l'état et les tags des cibles, mesurés et déclarés côté serveur | Proposé |
 | 21 | [ADR-0214](0214-les-demandeurs-de-session-sont-resolus-par-une-lecture-d-annuaire-bornee-et-auditee.md) | Les demandeurs de session sont résolus par une lecture d'annuaire bornée et auditée | Proposé |
 
@@ -583,7 +583,7 @@ Dans l'ordre des numéros, c'est-à-dire l'ordre où les décisions ont été pr
 | [ADR-0196](0196-le-portail-accueille-par-les-ressources-les-favoris-locaux-et-la-reprise.md) | Le portail accueille par la reprise de session, les ressources, les favoris locaux et les profils natifs (ADR-0213) | Accepté | Alignement UI, contrats et roadmap |
 | [ADR-0197](0197-l-ecran-distant-a-un-hud-et-jusqu-a-quatre-sessions-ouvertes.md) | L'écran distant a une barre flottante, garde le clavier et accepte jusqu'à quatre sessions ouvertes | Accepté | Alignement UI, contrats et roadmap |
 | [ADR-0198](0198-les-sessions-actives-se-lisent-dans-la-recherche-et-s-inspectent-dans-un-tiroir.md) | Les sessions actives se lisent dans la recherche auditée et s'inspectent dans un tiroir | Proposé | Alignement UI, contrats et roadmap |
-| [ADR-0199](0199-l-admin-ui-demande-une-session-depuis-une-ressource-ticket-et-break-glass-compris.md) | L'Admin UI demande une session depuis une ressource, ticket SSH et Break-Glass compris | Proposé | Alignement UI, contrats et roadmap |
+| [ADR-0199](0199-l-admin-ui-demande-une-session-depuis-une-ressource-ticket-et-break-glass-compris.md) | L'Admin UI demande une session depuis une ressource, ticket SSH et Break-Glass compris | Accepté | Alignement UI, contrats et roadmap |
 | [ADR-0200](0200-l-enrolement-webauthn-se-fait-en-quatre-etapes.md) | L'enrôlement WebAuthn se fait en quatre étapes, avec le contrat existant | Proposé | Identité et authentification |
 | [ADR-0201](0201-le-terminal-web-ssh-passe-par-la-gateway.md) | Le terminal web SSH passe par la Gateway et le proxy SSH, avec le même enregistrement | Proposé | Proxy SSH |
 | [ADR-0202](0202-l-explorateur-sftp-du-navigateur-passe-par-le-proxy-et-s-audite.md) | L'explorateur SFTP du navigateur passe par le proxy SSH, et chaque fichier s'enregistre | Proposé | Proxy SSH |

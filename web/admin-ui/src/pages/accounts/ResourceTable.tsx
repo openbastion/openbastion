@@ -2,11 +2,12 @@ import { Account } from "../../shared/api";
 import { useAppTranslation } from "../../shared/i18n";
 import { AccountStatePill, EnvironmentCell } from "./AccountTable";
 import { Badge, Button, dataTableClass, tableWrapClass, visuallyHiddenClass } from "@openbastion/ui";
+import { GatedButton } from "../../shared/ui/GatedButton";
 
 // The same accounts, read as access points: which target, over which protocol, under which
-// access rule, and whether that access point can actually open a session. Opening one hands the
-// operator to the account view, where the identity, the rotation and the actions live.
-export function ResourceTable({ accounts, onOpen }: { accounts: Account[]; onOpen: (account: Account) => void }) {
+// access rule, and whether that access point can actually open a session. The operator can start
+// a request from this row or open the account view for its identity, rotation and administration.
+export function ResourceTable({ accounts, onOpen, onRequest }: { accounts: Account[]; onOpen: (account: Account) => void; onRequest: (account: Account) => void }) {
   const { t } = useAppTranslation();
   return (
     <div className={`${tableWrapClass} reference-table-wrap`}>
@@ -20,7 +21,7 @@ export function ResourceTable({ accounts, onOpen }: { accounts: Account[]; onOpe
             <th scope="col">{t("accounts.reference.columns.environment")}</th>
             <th scope="col">{t("accounts.reference.columns.access")}</th>
             <th scope="col">{t("accounts.reference.columns.state")}</th>
-            <th scope="col"><span className={visuallyHiddenClass}>{t("accounts.reference.columns.open")}</span></th>
+            <th scope="col"><span className={visuallyHiddenClass}>{t("accounts.table.actions")}</span></th>
           </tr>
         </thead>
         <tbody>
@@ -37,9 +38,12 @@ export function ResourceTable({ accounts, onOpen }: { accounts: Account[]; onOpe
               </td>
               <td><AccountStatePill account={account} /></td>
               <td className="reference-open-cell">
-                <Button variant="ghost" className="reference-link" onClick={() => onOpen(account)}>
-                  {t("accounts.reference.open")} <span aria-hidden="true">↗</span>
-                </Button>
+                <div className="reference-row-actions">
+                  <GatedButton capability="sessions.create" onClick={() => onRequest(account)}>{t("accounts.table.requestSession")}</GatedButton>
+                  <Button variant="ghost" className="reference-link" onClick={() => onOpen(account)}>
+                    {t("accounts.reference.open")} <span aria-hidden="true">↗</span>
+                  </Button>
+                </div>
               </td>
             </tr>
           ))}

@@ -81,3 +81,4 @@ export { useAppShortcuts, isTextEntry, type AppShortcutsOptions } from "./hooks/
 export { AppMobileNavigation, navigationBackdropClass, AppUserMenu, AppCommandPalette, type AppMobileNavigationProps, type AppUserMenuProps, type AppCommand, type AppCommandPaletteProps } from "./shell";
 export { useAppDismissable, type AppDismissableOptions } from "./hooks/use-app-dismissable";
 export * from "./feedback";
+export { SessionTicketPanel, type SessionConnectionTicket, type SessionTicketLabels } from "./SessionTicketPanel";

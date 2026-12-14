@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { ApiError, claims } from "./api";
+import { ApiError, claims, validSshTicket } from "./api";
 import { fakeApi, fakeToken } from "../test-helpers";
 
 describe("Api", () => {
@@ -27,6 +27,16 @@ describe("Api", () => {
     const err = (await api.request("GET", "/big").catch((e) => e)) as ApiError;
     expect(err.status).toBe(500);
     expect(err.message.length).toBeLessThan(320);
+  });
+
+  it("accepts only a well-formed SSH connection ticket", () => {
+    const good = { protocol: "ssh", proxyEndpoint: "bastion.example:2222", ticket: "one-time", expiresAt: "2030-01-01T00:00:00Z" };
+    expect(validSshTicket(good)).toEqual({ host: "bastion.example", port: 2222, ticket: "one-time", expiresAt: good.expiresAt });
+    expect(validSshTicket({ ...good, protocol: "rdp" })).toBeNull();
+    expect(validSshTicket({ ...good, proxyEndpoint: "https://evil.example" })).toBeNull();
+    expect(validSshTicket({ ...good, proxyEndpoint: "bastion.example:0" })).toBeNull();
+    expect(validSshTicket({ ...good, ticket: "" })).toBeNull();
+    expect(validSshTicket({ ...good, expiresAt: "invalid" })).toBeNull();
   });
 
   it("reads the claims of a token for display, and nothing of something else", () => {
