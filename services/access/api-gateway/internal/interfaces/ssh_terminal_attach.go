@@ -114,7 +114,7 @@ func (g *GatewayServer) handleSSHTerminalAttach(w http.ResponseWriter, r *http.R
 	if g.sshTerminalRelays != nil {
 		g.sshTerminalRelays.ObserveSession(sessionID)
 	}
-	if err := g.sshTerminalSessions.ConfirmActive(r.Context(), sessionID, attach.AttachID, attach.Generation, g.sshTerminalOwner, 30*time.Second); err != nil {
+	if err := g.sshTerminalSessions.ConfirmActive(r.Context(), sessionID, attach.AttachID, attach.Generation, g.sshTerminalOwner, g.sshTerminalActiveLease); err != nil {
 		_ = g.sshTerminalSessions.Release(r.Context(), sessionID, attach.AttachID)
 		_ = client.Close(websocket.StatusPolicyViolation, "session no longer active")
 		return

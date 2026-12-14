@@ -81,7 +81,7 @@ func TestLoadSSHTerminalRedisConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Address != "redis.internal:6380" || cfg.Namespace != "openbastion:gateway:ssh-terminal:v1" || cfg.TLS.MinVersion != tls.VersionTLS13 || cfg.TLS.ServerName != "redis.internal" || cfg.TLS.RootCAs == nil || cfg.TLS.InsecureSkipVerify || cfg.TLS.GetClientCertificate == nil {
+	if cfg.Address != "redis.internal:6380" || cfg.Namespace != "openbastion:gateway:ssh-terminal:v1" || cfg.TLS.MinVersion != tls.VersionTLS13 || cfg.TLS.ServerName != "redis.internal" || cfg.TLS.RootCAs == nil || cfg.TLS.InsecureSkipVerify || cfg.TLS.GetClientCertificate == nil || cfg.ActiveLease != SSHTerminalRedisDefaultActiveLease || cfg.ReconcileInterval != SSHTerminalRedisDefaultReconcileInterval {
 		t.Fatalf("unexpected TLS/Redis config: %#v", cfg)
 	}
 	if cert, err := cfg.TLS.GetClientCertificate(&tls.CertificateRequestInfo{}); err != nil || cert == nil || cert.PrivateKey == nil {
@@ -104,6 +104,11 @@ func TestLoadSSHTerminalRedisConfigRejectsInvalidInputs(t *testing.T) {
 		{"missing client key", "SSH_TERMINAL_REDIS_TLS_KEY_FILE", ""},
 		{"invalid encryption key", "SSH_TERMINAL_REDIS_ENCRYPTION_KEY", "not-base64"},
 		{"short encryption key", "SSH_TERMINAL_REDIS_ENCRYPTION_KEY", base64.StdEncoding.EncodeToString([]byte("short"))},
+		{"active lease too short", "SSH_TERMINAL_REDIS_ACTIVE_LEASE", "5s"},
+		{"active lease too long", "SSH_TERMINAL_REDIS_ACTIVE_LEASE", "3m"},
+		{"reconciliation too short", "SSH_TERMINAL_REDIS_RECONCILIATION_INTERVAL", "500ms"},
+		{"reconciliation too long", "SSH_TERMINAL_REDIS_RECONCILIATION_INTERVAL", "31s"},
+		{"reconciliation too slow for lease", "SSH_TERMINAL_REDIS_RECONCILIATION_INTERVAL", "11s"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -218,5 +223,27 @@ func TestNewSSHTerminalOwnerRejectsInvalidInstanceLabel(t *testing.T) {
 		if _, err := NewSSHTerminalOwner(value); err == nil {
 			t.Fatalf("invalid instance label %q accepted", value)
 		}
+	}
+}
+
+func TestLoadSSHTerminalRedisConfigAcceptsBoundedLeaseTuning(t *testing.T) {
+	ca, cert, key := redisTLSFixture(t)
+	base := validRedisLookup(ca, cert, key)
+	lookup := func(name string) string {
+		switch name {
+		case "SSH_TERMINAL_REDIS_ACTIVE_LEASE":
+			return "60s"
+		case "SSH_TERMINAL_REDIS_RECONCILIATION_INTERVAL":
+			return "10s"
+		default:
+			return base(name)
+		}
+	}
+	cfg, err := LoadSSHTerminalRedisConfig(lookup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.ActiveLease != time.Minute || cfg.ReconcileInterval != 10*time.Second {
+		t.Fatalf("unexpected lease tuning: %s / %s", cfg.ActiveLease, cfg.ReconcileInterval)
 	}
 }

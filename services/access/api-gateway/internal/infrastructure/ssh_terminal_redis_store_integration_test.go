@@ -353,3 +353,26 @@ func TestSSHTerminalRedisMonitorFailsClosedWhenRedisIsUnavailable(t *testing.T) 
 		t.Fatal("Redis outage did not fail-close the local relay")
 	}
 }
+
+func TestSSHTerminalRedisStoreReclaimsExpiredActiveLease(t *testing.T) {
+	store, _, client := redisStoreIntegrationPair(t)
+	expires := time.Now().Add(time.Minute)
+	cookie, attachID, ticket := registerRedisAttach(t, store, "session-lease-expiry", "operator", expires)
+	attach, err := store.Consume(context.Background(), cookie, ticket, "session-lease-expiry", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.ConfirmActive(context.Background(), "session-lease-expiry", attachID, attach.Generation, "gateway-crashed", 5*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(5200 * time.Millisecond)
+	if _, err := store.RegisterConnection(context.Background(), SSHTerminalAttach{SessionID: "session-lease-expiry", UserID: "operator", Endpoint: "proxy:8085", Ticket: "replacement", ExpiresAt: expires}); err != nil {
+		t.Fatalf("expired active lease still occupied a slot: %v", err)
+	}
+	if _, err := client.HGet(context.Background(), store.sessionKey("attach", store.sessionHash("session-lease-expiry"), attachID), "state").Result(); err != redis.Nil {
+		t.Fatalf("expired active reservation was not removed: %v", err)
+	}
+	if err := store.ConfirmActive(context.Background(), "session-lease-expiry", attachID, attach.Generation, "gateway-crashed", 5*time.Second); err == nil {
+		t.Fatal("expired active reservation was renewed after its slot was reclaimed")
+	}
+}

@@ -66,15 +66,16 @@ type GatewayServer struct {
 	vaultURL           string
 	authorizationURL   string
 	// commandRecorderURL is where GET /sessions/{id}/recording is routed.
-	commandRecorderURL  string
-	auditURL            string
-	videoRecorder       VideoRecorderClient
-	httpClient          *http.Client
-	screenAttaches      *gatewayinfra.ScreenAttachRegistry
-	sshTerminalSessions gatewayinfra.SSHTerminalSessionStore
-	sshTerminalRelays   *gatewayinfra.SSHTerminalRelayRegistry
-	sshTerminalOwner    string
-	sshTerminalDialer   interface {
+	commandRecorderURL     string
+	auditURL               string
+	videoRecorder          VideoRecorderClient
+	httpClient             *http.Client
+	screenAttaches         *gatewayinfra.ScreenAttachRegistry
+	sshTerminalSessions    gatewayinfra.SSHTerminalSessionStore
+	sshTerminalRelays      *gatewayinfra.SSHTerminalRelayRegistry
+	sshTerminalOwner       string
+	sshTerminalActiveLease time.Duration
+	sshTerminalDialer      interface {
 		Dial(context.Context, string, string) (*websocket.Conn, error)
 	}
 	screenDialer interface {
@@ -100,7 +101,7 @@ func NewGatewayServer(authClient application.TokenVerifier, requestLimiter, logi
 		authenticationURL:         authenticationURL, sessionBrokerURL: sessionBrokerURL,
 		vaultURL: vaultURL, authorizationURL: authorizationURL, commandRecorderURL: commandRecorderURL,
 		httpClient:     http.DefaultClient,
-		screenAttaches: gatewayinfra.NewScreenAttachRegistry(), sshTerminalSessions: gatewayinfra.NewSSHTerminalSessionRegistry(), sshTerminalRelays: gatewayinfra.NewSSHTerminalRelayRegistry(), sshTerminalOwner: "gateway-single-process", screenCookieSecure: true,
+		screenAttaches: gatewayinfra.NewScreenAttachRegistry(), sshTerminalSessions: gatewayinfra.NewSSHTerminalSessionRegistry(), sshTerminalRelays: gatewayinfra.NewSSHTerminalRelayRegistry(), sshTerminalOwner: "gateway-single-process", sshTerminalActiveLease: gatewayinfra.SSHTerminalRedisDefaultActiveLease, screenCookieSecure: true,
 	}
 }
 
@@ -210,6 +211,14 @@ func (g *GatewayServer) WithSSHTerminalSessionStore(store gatewayinfra.SSHTermin
 func (g *GatewayServer) WithSSHTerminalRedisMonitor(ctx context.Context, store *gatewayinfra.SSHTerminalRedisStore, owner string) *GatewayServer {
 	if ctx != nil && store != nil && owner != "" {
 		go gatewayinfra.RunSSHTerminalRedisMonitor(ctx, store, g.sshTerminalRelays, owner)
+	}
+	return g
+}
+
+// WithSSHTerminalActiveLease configures the shared active-owner lease duration.
+func (g *GatewayServer) WithSSHTerminalActiveLease(lease time.Duration) *GatewayServer {
+	if lease >= 15*time.Second && lease <= 2*time.Minute {
+		g.sshTerminalActiveLease = lease
 	}
 	return g
 }

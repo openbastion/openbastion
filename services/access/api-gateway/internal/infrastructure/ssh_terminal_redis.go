@@ -19,21 +19,29 @@ import (
 )
 
 const (
-	sshTerminalRedisDialTimeout  = 3 * time.Second
-	sshTerminalRedisReadTimeout  = 2 * time.Second
-	sshTerminalRedisWriteTimeout = 2 * time.Second
-	sshTerminalRedisPoolTimeout  = 2 * time.Second
+	sshTerminalRedisDialTimeout              = 3 * time.Second
+	sshTerminalRedisReadTimeout              = 2 * time.Second
+	sshTerminalRedisWriteTimeout             = 2 * time.Second
+	sshTerminalRedisPoolTimeout              = 2 * time.Second
+	SSHTerminalRedisDefaultActiveLease       = 30 * time.Second
+	SSHTerminalRedisDefaultReconcileInterval = 5 * time.Second
+	sshTerminalRedisMinActiveLease           = 15 * time.Second
+	sshTerminalRedisMaxActiveLease           = 2 * time.Minute
+	sshTerminalRedisMinReconcileInterval     = time.Second
+	sshTerminalRedisMaxReconcileInterval     = 30 * time.Second
 )
 
 // SSHTerminalRedisConfig contains only validated Redis connection material.
 // The encryption key is independent from Redis and must come from a deployment secret.
 type SSHTerminalRedisConfig struct {
-	Address       string
-	Username      string
-	Password      string
-	Namespace     string
-	EncryptionKey [32]byte
-	TLS           *tls.Config
+	Address           string
+	Username          string
+	Password          string
+	Namespace         string
+	EncryptionKey     [32]byte
+	ActiveLease       time.Duration
+	ReconcileInterval time.Duration
+	TLS               *tls.Config
 }
 
 // LoadSSHTerminalRedisConfig reads strict, non-defaulting configuration. Redis
@@ -85,10 +93,21 @@ func LoadSSHTerminalRedisConfig(lookup func(string) string) (SSHTerminalRedisCon
 	if encryptionKey == zeroKey {
 		return SSHTerminalRedisConfig{}, errors.New("SSH_TERMINAL_REDIS_ENCRYPTION_KEY must not be all zeroes")
 	}
+	activeLease, err := boundedRedisDuration(get("SSH_TERMINAL_REDIS_ACTIVE_LEASE"), SSHTerminalRedisDefaultActiveLease, sshTerminalRedisMinActiveLease, sshTerminalRedisMaxActiveLease)
+	if err != nil {
+		return SSHTerminalRedisConfig{}, errors.New("SSH_TERMINAL_REDIS_ACTIVE_LEASE must be between 15s and 2m")
+	}
+	reconcileInterval, err := boundedRedisDuration(get("SSH_TERMINAL_REDIS_RECONCILIATION_INTERVAL"), SSHTerminalRedisDefaultReconcileInterval, sshTerminalRedisMinReconcileInterval, sshTerminalRedisMaxReconcileInterval)
+	if err != nil {
+		return SSHTerminalRedisConfig{}, errors.New("SSH_TERMINAL_REDIS_RECONCILIATION_INTERVAL must be between 1s and 30s")
+	}
+	if reconcileInterval > activeLease/3 {
+		return SSHTerminalRedisConfig{}, errors.New("SSH terminal Redis reconciliation interval must not exceed one third of the active lease")
+	}
 
 	return SSHTerminalRedisConfig{
 		Address: address, Username: username, Password: password, Namespace: namespace,
-		EncryptionKey: encryptionKey,
+		EncryptionKey: encryptionKey, ActiveLease: activeLease, ReconcileInterval: reconcileInterval,
 		TLS: &tls.Config{
 			MinVersion: tls.VersionTLS13, ServerName: serverName, RootCAs: roots,
 			GetClientCertificate: func(*tls.CertificateRequestInfo) (*tls.Certificate, error) {
@@ -100,6 +119,27 @@ func LoadSSHTerminalRedisConfig(lookup func(string) string) (SSHTerminalRedisCon
 			},
 		},
 	}, nil
+}
+
+func boundedRedisDuration(value string, fallback, minimum, maximum time.Duration) (time.Duration, error) {
+	if value == "" {
+		return fallback, nil
+	}
+	duration, err := time.ParseDuration(value)
+	if err != nil || duration < minimum || duration > maximum {
+		return 0, errors.New("duration is outside the permitted range")
+	}
+	return duration, nil
+}
+
+func validSSHTerminalRedisTiming(activeLease, reconcileInterval time.Duration) bool {
+	if activeLease == 0 {
+		activeLease = SSHTerminalRedisDefaultActiveLease
+	}
+	if reconcileInterval == 0 {
+		reconcileInterval = SSHTerminalRedisDefaultReconcileInterval
+	}
+	return activeLease >= sshTerminalRedisMinActiveLease && activeLease <= sshTerminalRedisMaxActiveLease && reconcileInterval >= sshTerminalRedisMinReconcileInterval && reconcileInterval <= sshTerminalRedisMaxReconcileInterval && reconcileInterval <= activeLease/3
 }
 
 // NewSSHTerminalRedisClient creates and verifies the TLS-protected Redis connection.
@@ -121,7 +161,7 @@ func NewSSHTerminalRedisClient(ctx context.Context, cfg SSHTerminalRedisConfig) 
 	var zeroKey [32]byte
 	_, port, addressErr := net.SplitHostPort(cfg.Address)
 	portNumber, portErr := strconv.Atoi(port)
-	if ctx == nil || addressErr != nil || portErr != nil || portNumber < 1 || portNumber > 65535 || cfg.Username == "" || strings.TrimSpace(cfg.Password) == "" || !validSSHTerminalRedisNamespace(cfg.Namespace) || cfg.EncryptionKey == zeroKey || cfg.TLS == nil || cfg.TLS.MinVersion < tls.VersionTLS13 || cfg.TLS.ServerName == "" || cfg.TLS.RootCAs == nil || cfg.TLS.InsecureSkipVerify || cfg.TLS.GetClientCertificate == nil && len(cfg.TLS.Certificates) == 0 {
+	if ctx == nil || addressErr != nil || portErr != nil || portNumber < 1 || portNumber > 65535 || cfg.Username == "" || strings.TrimSpace(cfg.Password) == "" || !validSSHTerminalRedisNamespace(cfg.Namespace) || cfg.EncryptionKey == zeroKey || cfg.TLS == nil || cfg.TLS.MinVersion < tls.VersionTLS13 || cfg.TLS.ServerName == "" || cfg.TLS.RootCAs == nil || cfg.TLS.InsecureSkipVerify || cfg.TLS.GetClientCertificate == nil && len(cfg.TLS.Certificates) == 0 || !validSSHTerminalRedisTiming(cfg.ActiveLease, cfg.ReconcileInterval) {
 		return nil, errors.New("SSH terminal Redis configuration is incomplete or insecure")
 	}
 	client := redis.NewClient(&redis.Options{

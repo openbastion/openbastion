@@ -181,7 +181,7 @@ func runService() {
 			defer redisClient.Close()
 			monitorCtx, stopMonitor := context.WithCancel(context.Background())
 			defer stopMonitor()
-			srv.WithSSHTerminalSessionStore(redisStore).WithSSHTerminalOwner(owner).WithSSHTerminalRedisMonitor(monitorCtx, redisStore, owner)
+			srv.WithSSHTerminalSessionStore(redisStore).WithSSHTerminalOwner(owner).WithSSHTerminalActiveLease(redisConfig.ActiveLease).WithSSHTerminalRedisMonitor(monitorCtx, redisStore, owner)
 		default:
 			log.Fatal("api-gateway: WEB_SSH_TERMINAL_ENABLED=true requires WEB_SSH_TERMINAL_STORE=redis (or explicit memory for test/development)")
 		}

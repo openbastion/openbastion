@@ -25,6 +25,7 @@ const (
 	sshTerminalRedisGenerationRetention = 24 * time.Hour
 	sshTerminalRedisActiveLeaseMin      = 5 * time.Second
 	sshTerminalRedisActiveLeaseMax      = 2 * time.Minute
+	sshTerminalRedisReservationLease    = 30 * time.Second
 )
 
 var _ SSHTerminalSessionStore = (*SSHTerminalRedisStore)(nil)
@@ -32,14 +33,16 @@ var _ SSHTerminalSessionStore = (*SSHTerminalRedisStore)(nil)
 // SSHTerminalRedisStore persists only opaque-token hashes and AES-GCM sealed
 // proxy connection material. All multi-key state transitions are Lua-atomic.
 type SSHTerminalRedisStore struct {
-	client        *redis.Client
-	namespace     string
-	encryptionKey [32]byte
-	cookieKey     [32]byte
+	client            *redis.Client
+	namespace         string
+	encryptionKey     [32]byte
+	cookieKey         [32]byte
+	activeLease       time.Duration
+	reconcileInterval time.Duration
 }
 
 func NewSSHTerminalRedisStore(client *redis.Client, cfg SSHTerminalRedisConfig) (*SSHTerminalRedisStore, error) {
-	if client == nil || !validRedisMutualTLS(client.Options().TLSConfig) || client.Options().Addr != cfg.Address || client.Options().Username != cfg.Username || client.Options().Password != cfg.Password || cfg.Username == "" || strings.TrimSpace(cfg.Password) == "" {
+	if client == nil || !validRedisMutualTLS(client.Options().TLSConfig) || client.Options().Addr != cfg.Address || client.Options().Username != cfg.Username || client.Options().Password != cfg.Password || cfg.Username == "" || strings.TrimSpace(cfg.Password) == "" || !validSSHTerminalRedisTiming(cfg.ActiveLease, cfg.ReconcileInterval) {
 		return nil, errors.New("SSH terminal Redis store requires the configured ACL identity and verified mutual TLS")
 	}
 	return newSSHTerminalRedisStore(client, cfg)
@@ -50,14 +53,21 @@ func NewSSHTerminalRedisStore(client *redis.Client, cfg SSHTerminalRedisConfig) 
 // public constructor and NewSSHTerminalRedisClient.
 func newSSHTerminalRedisStore(client *redis.Client, cfg SSHTerminalRedisConfig) (*SSHTerminalRedisStore, error) {
 	var zero [32]byte
-	if client == nil || !validSSHTerminalRedisNamespace(cfg.Namespace) || cfg.EncryptionKey == zero {
+	if client == nil || !validSSHTerminalRedisNamespace(cfg.Namespace) || cfg.EncryptionKey == zero || !validSSHTerminalRedisTiming(cfg.ActiveLease, cfg.ReconcileInterval) {
 		return nil, errors.New("SSH terminal Redis store configuration is incomplete")
 	}
 	mac := hmac.New(sha256.New, cfg.EncryptionKey[:])
 	_, _ = mac.Write([]byte("OpenBastion SSH terminal cookie derivation v1"))
 	var cookieKey [32]byte
 	copy(cookieKey[:], mac.Sum(nil))
-	return &SSHTerminalRedisStore{client: client, namespace: cfg.Namespace, encryptionKey: cfg.EncryptionKey, cookieKey: cookieKey}, nil
+	activeLease, reconcileInterval := cfg.ActiveLease, cfg.ReconcileInterval
+	if activeLease == 0 {
+		activeLease = SSHTerminalRedisDefaultActiveLease
+	}
+	if reconcileInterval == 0 {
+		reconcileInterval = SSHTerminalRedisDefaultReconcileInterval
+	}
+	return &SSHTerminalRedisStore{client: client, namespace: cfg.Namespace, encryptionKey: cfg.EncryptionKey, cookieKey: cookieKey, activeLease: activeLease, reconcileInterval: reconcileInterval}, nil
 }
 
 func validRedisMutualTLS(config *tls.Config) bool {
@@ -249,7 +259,8 @@ if not redis.call('ZSCORE', KEYS[4], attachID) then return {0} end
 local sealed = redis.call('HGET', attachKey, 'sealed')
 if not sealed then return {0} end
 redis.call('HSET', attachKey, 'state', 'consumed')
-redis.call('ZADD', KEYS[4], tonumber(redis.call('HGET', attachKey, 'expiresAt')), attachID)
+local reservationUntil = math.min(now + tonumber(ARGV[4]), tonumber(redis.call('HGET', attachKey, 'expiresAt')))
+redis.call('ZADD', KEYS[4], reservationUntil, attachID)
 redis.call('HDEL', attachKey, 'ticketHash', 'ticketExpiresAt')
 redis.call('DEL', KEYS[2])
 return {1, attachID, sealed, generation}
@@ -270,6 +281,7 @@ local previousLease = tonumber(redis.call('HGET', KEYS[2], 'leaseUntil') or '0')
 if owner and owner ~= ARGV[4] and previousLease > now then return 0 end
 local leaseUntil = math.min(now + tonumber(ARGV[5]), expires)
 redis.call('HSET', KEYS[2], 'state', 'active', 'owner', ARGV[4], 'leaseUntil', leaseUntil)
+redis.call('ZADD', KEYS[3], leaseUntil, ARGV[3])
 return 1
 `)
 
@@ -384,7 +396,7 @@ func (s *SSHTerminalRedisStore) Consume(ctx context.Context, cookie, ticket, ses
 		return SSHTerminalAttach{}, ErrSSHTerminalSessionInvalid
 	}
 	cookieHash, ticketHash, sessionHash := redisDigest(cookie), redisDigest(ticket), s.sessionHash(sessionID)
-	result, err := consumeSSHAttachTicketScript.Run(ctx, s.client, []string{s.sessionKey("cookie", sessionHash, cookieHash), s.sessionKey("ticket", sessionHash, ticketHash), s.sessionKey("session", sessionHash, "generation"), s.sessionKey("session", sessionHash, "slots"), s.sessionKey("session", sessionHash, "revoked")}, sessionHash, ticketHash, s.sessionKey("attach", sessionHash)).Slice()
+	result, err := consumeSSHAttachTicketScript.Run(ctx, s.client, []string{s.sessionKey("cookie", sessionHash, cookieHash), s.sessionKey("ticket", sessionHash, ticketHash), s.sessionKey("session", sessionHash, "generation"), s.sessionKey("session", sessionHash, "slots"), s.sessionKey("session", sessionHash, "revoked")}, sessionHash, ticketHash, s.sessionKey("attach", sessionHash), sshTerminalRedisReservationLease.Milliseconds()).Slice()
 	if err != nil {
 		return SSHTerminalAttach{}, redisOperationError(err)
 	}
@@ -465,8 +477,8 @@ type sshTerminalRevocationEvent struct {
 
 // WatchRevocations consumes best-effort wakeups. Redis generation reads remain
 // authoritative; callers must reconcile active relays periodically as well.
-func (s *SSHTerminalRedisStore) WatchRevocations(ctx context.Context, onRevocation func(string, uint64)) error {
-	if ctx == nil || onRevocation == nil {
+func (s *SSHTerminalRedisStore) WatchRevocations(ctx context.Context, onRevocation func(string, uint64), onSubscribed func()) error {
+	if ctx == nil || onRevocation == nil || onSubscribed == nil {
 		return ErrSSHTerminalSessionInvalid
 	}
 	pubsub := s.client.Subscribe(ctx, s.key("revocations"))
@@ -474,6 +486,7 @@ func (s *SSHTerminalRedisStore) WatchRevocations(ctx context.Context, onRevocati
 	if _, err := pubsub.Receive(ctx); err != nil {
 		return redisOperationError(err)
 	}
+	onSubscribed()
 	messages := pubsub.Channel()
 	for {
 		select {
@@ -505,7 +518,7 @@ func RunSSHTerminalRedisMonitor(ctx context.Context, store *SSHTerminalRedisStor
 	}
 	go func() {
 		for ctx.Err() == nil {
-			err := store.WatchRevocations(ctx, relays.RevokeSessionHash)
+			err := store.WatchRevocations(ctx, relays.RevokeSessionHash, func() { reconcileSSHTerminalRelays(ctx, store, relays, owner) })
 			if ctx.Err() != nil {
 				return
 			}
@@ -523,26 +536,30 @@ func RunSSHTerminalRedisMonitor(ctx context.Context, store *SSHTerminalRedisStor
 			}
 		}
 	}()
-	ticker := time.NewTicker(5 * time.Second)
+	ticker := time.NewTicker(store.reconcileInterval)
 	defer ticker.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			for _, relay := range relays.ActiveRelays() {
-				checkCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
-				generation, err := store.CurrentGeneration(checkCtx, relay.SessionID)
-				if err == nil && generation == relay.Generation {
-					err = store.ConfirmActive(checkCtx, relay.SessionID, relay.AttachID, relay.Generation, owner, 30*time.Second)
-				} else if err == nil {
-					err = ErrSSHTerminalSessionInvalid
-				}
-				cancel()
-				if err != nil {
-					relays.CancelAttach(relay.SessionID, relay.AttachID)
-				}
-			}
+			reconcileSSHTerminalRelays(ctx, store, relays, owner)
+		}
+	}
+}
+
+func reconcileSSHTerminalRelays(ctx context.Context, store *SSHTerminalRedisStore, relays *SSHTerminalRelayRegistry, owner string) {
+	for _, relay := range relays.ActiveRelays() {
+		checkCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		generation, err := store.CurrentGeneration(checkCtx, relay.SessionID)
+		if err == nil && generation == relay.Generation {
+			err = store.ConfirmActive(checkCtx, relay.SessionID, relay.AttachID, relay.Generation, owner, store.activeLease)
+		} else if err == nil {
+			err = ErrSSHTerminalSessionInvalid
+		}
+		cancel()
+		if err != nil {
+			relays.CancelAttach(relay.SessionID, relay.AttachID)
 		}
 	}
 }
