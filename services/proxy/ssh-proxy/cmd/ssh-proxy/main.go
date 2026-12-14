@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"fmt"
 	"log"
 	"net"
 	"net/http"
@@ -143,18 +144,16 @@ func runService() {
 	if err != nil {
 		log.Fatalf("ssh-proxy: %v — refusing to start", err)
 	}
-	// Browser SFTP stays hard-disabled until the next increment installs its
-	// operation allowlist, path confinement and transfer quotas. Refuse an
-	// operator's attempt to enable the incomplete transport.
-	webSFTPEnabled := false
-	if os.Getenv("SSH_WEB_SFTP_ENABLED") == "true" {
-		log.Fatal("ssh-proxy: browser SFTP cannot be enabled before its operation policy and transfer limits are installed")
-	}
-	if value := os.Getenv("SSH_WEB_SFTP_ENABLED"); value != "" && value != "false" {
-		log.Fatal("ssh-proxy: SSH_WEB_SFTP_ENABLED must be false until browser SFTP policy is available")
+	webSFTPEnabled, err := browserSSHSFTPEnabled(os.Getenv("SSH_WEB_SFTP_ENABLED"))
+	if err != nil {
+		log.Fatalf("ssh-proxy: %v — refusing to start", err)
 	}
 	log.Printf("ssh-proxy: web terminal is bounded to %d bytes/s each way per attach", webTerminalRate)
-	log.Printf("ssh-proxy: browser SFTP transport is installed but hard-disabled pending policy enforcement (rate ceiling %d bytes/s)", webSFTPRate)
+	if webSFTPEnabled {
+		log.Printf("ssh-proxy: browser SFTP is enabled; per-account direction grants and %d bytes/s per attach are enforced", webSFTPRate)
+	} else {
+		log.Printf("ssh-proxy: browser SFTP is disabled (SSH_WEB_SFTP_ENABLED=false)")
+	}
 	ln, err := net.Listen("tcp", ":"+sshPort)
 	if err != nil {
 		log.Fatalf("ssh listen: %v", err)
@@ -283,5 +282,16 @@ func main() {
 	}))
 	if err := root.Execute(); err != nil {
 		log.Fatalf("ssh-proxy: %v", err)
+	}
+}
+
+func browserSSHSFTPEnabled(value string) (bool, error) {
+	switch value {
+	case "", "false":
+		return false, nil
+	case "true":
+		return true, nil
+	default:
+		return false, fmt.Errorf("SSH_WEB_SFTP_ENABLED must be true or false")
 	}
 }

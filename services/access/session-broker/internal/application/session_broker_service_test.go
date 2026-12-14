@@ -93,12 +93,18 @@ type fakeAccountLookup struct {
 	protocol         string
 
 	// screenProfile is the account's screen profile (ADR-0132); screenErr, the Vault failing.
-	screenProfile *domain.ScreenProfile
-	screenErr     error
+	screenProfile        *domain.ScreenProfile
+	screenErr            error
+	browserSFTPPolicy    domain.BrowserSFTPPolicy
+	browserSFTPPolicyErr error
 }
 
 func (f *fakeAccountLookup) GetScreenProfile(context.Context, string) (*domain.ScreenProfile, error) {
 	return f.screenProfile, f.screenErr
+}
+
+func (f *fakeAccountLookup) GetBrowserSFTPPolicy(context.Context, string) (domain.BrowserSFTPPolicy, error) {
+	return f.browserSFTPPolicy, f.browserSFTPPolicyErr
 }
 
 func (f *fakeAccountLookup) CheckAccount(context.Context, string) (bool, string, error) {
@@ -124,23 +130,25 @@ func (f *fakeAccountLookup) GetAccount(ctx context.Context, accountID string) (s
 }
 
 type fakeProxyClient struct {
-	calls                int
-	lastScopeToken       string
-	lastTargetHost       string
-	lastTargetUser       string
-	lastBreakGlass       bool
-	lastClipboard        domain.ClipboardRights
-	lastScreen           domain.ScreenChoice
-	connectionTicket     string
-	proxyEndpoint        string
-	proxyControlEndpoint string
-	proxyControlErr      error
-	establishErr         error
-	injectCalls          int
-	injectErr            error
-	lastInjectSession    string
-	lastInjectAccount    string
-	lastInjectScope      string
+	calls                      int
+	lastScopeToken             string
+	lastTargetHost             string
+	lastTargetUser             string
+	lastBrowserSFTPPolicy      domain.BrowserSFTPPolicy
+	browserSFTPPolicySupported *bool
+	lastBreakGlass             bool
+	lastClipboard              domain.ClipboardRights
+	lastScreen                 domain.ScreenChoice
+	connectionTicket           string
+	proxyEndpoint              string
+	proxyControlEndpoint       string
+	proxyControlErr            error
+	establishErr               error
+	injectCalls                int
+	injectErr                  error
+	lastInjectSession          string
+	lastInjectAccount          string
+	lastInjectScope            string
 
 	// revoke records what the Broker told the proxy about ended sessions (ADR-0018).
 	revokeCalls     int
@@ -148,6 +156,10 @@ type fakeProxyClient struct {
 	revokedFor      []time.Duration
 	revokeErr       error
 	onRevoke        func(sessionID string) // runs inside the call, before it answers
+}
+
+func (f *fakeProxyClient) SupportsBrowserSFTPPolicy(string) bool {
+	return f.browserSFTPPolicySupported == nil || *f.browserSFTPPolicySupported
 }
 
 func (f *fakeProxyClient) ProxyControlEndpoint(protocol, sessionID string) (string, error) {
@@ -168,6 +180,11 @@ func (f *fakeProxyClient) InjectVaultSecret(_ context.Context, protocol, session
 	f.injectCalls++
 	f.lastInjectSession, f.lastInjectAccount, f.lastInjectScope = sessionID, accountID, scopeToken
 	return f.injectErr
+}
+
+func (f *fakeProxyClient) EstablishSessionWithBrowserSFTPPolicy(ctx context.Context, sessionID, protocol, targetHost, targetUser, scopeToken string, ttl time.Duration, breakGlass bool, clipboard domain.ClipboardRights, screen domain.ScreenChoice, policy domain.BrowserSFTPPolicy) (string, string, error) {
+	f.lastBrowserSFTPPolicy = policy
+	return f.EstablishSession(ctx, sessionID, protocol, targetHost, targetUser, scopeToken, ttl, breakGlass, clipboard, screen)
 }
 
 func (f *fakeProxyClient) EstablishSession(ctx context.Context, sessionID, protocol, targetHost, targetUser, scopeToken string, ttl time.Duration, breakGlass bool, clipboard domain.ClipboardRights, screen domain.ScreenChoice) (string, string, error) {
@@ -387,6 +404,63 @@ func TestConnect_RDPWhenEnabled(t *testing.T) {
 	}
 	if protocol != "rdp" || vault.calls != 1 || vault.lastProxyID != "rdp-vnc-proxy" || proxy.calls != 1 {
 		t.Fatalf("protocol %q, %d scope(s) for %q, %d proxy call(s)", protocol, vault.calls, vault.lastProxyID, proxy.calls)
+	}
+}
+
+func TestConnectDetailsWithBrowserSFTPRequiresAccountGrantAndPropagatesIt(t *testing.T) {
+	policy := domain.BrowserSFTPPolicy{UploadEnabled: true, DownloadEnabled: false}
+	accounts := &fakeAccountLookup{browserSFTPPolicy: policy}
+	vault := &fakeVaultAuthorizer{}
+	proxy := &fakeProxyClient{proxyEndpoint: "ssh-public.internal:2222", proxyControlEndpoint: "ssh-control.internal:8085", connectionTicket: "opaque-ticket"}
+	broker := newTestBroker(&fakeAuthz{allowed: true}, vault, &fakeAudit{}, accounts, proxy)
+	sess, err := broker.CreateSession(context.Background(), "operator", []string{"dba"}, "acc1", "ssh", "justification", "", 60)
+	if err != nil {
+		t.Fatal(err)
+	}
+	public, ticket, protocol, expires, control, gotPolicy, err := broker.ConnectDetailsWithBrowserSFTP(context.Background(), sess.ID, sess.RequestedBy, domain.ScreenChoice{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if public != "ssh-public.internal:2222" || control != "ssh-control.internal:8085" || ticket != "opaque-ticket" || protocol != "ssh" || !expires.After(time.Now()) {
+		t.Fatalf("connection public=%q control=%q ticket=%q protocol=%q expires=%s", public, control, ticket, protocol, expires)
+	}
+	if gotPolicy != policy || proxy.lastBrowserSFTPPolicy != policy || proxy.calls != 1 || vault.calls != 1 {
+		t.Fatalf("policy=%+v proxyPolicy=%+v proxyCalls=%d vaultCalls=%d", gotPolicy, proxy.lastBrowserSFTPPolicy, proxy.calls, vault.calls)
+	}
+}
+
+func TestConnectDetailsWithBrowserSFTPRefusesProxyWithoutPolicySupportBeforeVaultScope(t *testing.T) {
+	allowed := true
+	accounts := &fakeAccountLookup{browserSFTPPolicy: domain.BrowserSFTPPolicy{UploadEnabled: true}}
+	vault := &fakeVaultAuthorizer{}
+	proxy := &fakeProxyClient{browserSFTPPolicySupported: &allowed}
+	allowed = false
+	broker := newTestBroker(&fakeAuthz{allowed: true}, vault, &fakeAudit{}, accounts, proxy)
+	sess, err := broker.CreateSession(context.Background(), "operator", []string{"dba"}, "acc1", "ssh", "justification", "", 60)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, _, _, _, err := broker.ConnectDetailsWithBrowserSFTP(context.Background(), sess.ID, sess.RequestedBy, domain.ScreenChoice{}); !errors.Is(err, domain.ErrUnavailable) {
+		t.Fatalf("unsupported proxy error=%v", err)
+	}
+	if vault.calls != 0 || proxy.calls != 0 {
+		t.Fatalf("unsupported proxy issued scope/ticket: vault=%d proxy=%d", vault.calls, proxy.calls)
+	}
+}
+
+func TestConnectDetailsWithBrowserSFTPRefusesDefaultPolicyBeforeVaultScope(t *testing.T) {
+	vault := &fakeVaultAuthorizer{}
+	proxy := &fakeProxyClient{}
+	broker := newTestBroker(&fakeAuthz{allowed: true}, vault, &fakeAudit{}, &fakeAccountLookup{}, proxy)
+	sess, err := broker.CreateSession(context.Background(), "operator", []string{"dba"}, "acc1", "ssh", "justification", "", 60)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, _, _, _, err := broker.ConnectDetailsWithBrowserSFTP(context.Background(), sess.ID, sess.RequestedBy, domain.ScreenChoice{}); !errors.Is(err, domain.ErrBrowserSFTPDisabled) {
+		t.Fatalf("default policy error=%v", err)
+	}
+	if vault.calls != 0 || proxy.calls != 0 {
+		t.Fatalf("disabled policy issued scope/ticket: vault=%d proxy=%d", vault.calls, proxy.calls)
 	}
 }
 

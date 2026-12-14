@@ -36,6 +36,24 @@ func (r *ProtocolProxyRouter) EstablishSession(ctx context.Context, sessionID, p
 	return pool.EstablishSession(ctx, sessionID, protocol, targetHost, targetUser, scopeToken, ttl, breakGlass, clipboard, screen)
 }
 
+// SupportsBrowserSFTPPolicy checks the SSH pool's deterministic owner.
+func (r *ProtocolProxyRouter) SupportsBrowserSFTPPolicy(sessionID string) bool {
+	pool := r.pools["ssh"]
+	return pool != nil && pool.SupportsBrowserSFTPPolicy(sessionID)
+}
+
+// EstablishSessionWithBrowserSFTPPolicy routes the direction grant through the SSH pool only.
+func (r *ProtocolProxyRouter) EstablishSessionWithBrowserSFTPPolicy(ctx context.Context, sessionID, protocol, targetHost, targetUser, scopeToken string, ttl time.Duration, breakGlass bool, clipboard domain.ClipboardRights, screen domain.ScreenChoice, policy domain.BrowserSFTPPolicy) (string, string, error) {
+	if protocol != "ssh" {
+		return "", "", fmt.Errorf("browser SFTP policy is only valid for SSH")
+	}
+	pool := r.pools[protocol]
+	if pool == nil {
+		return "", "", fmt.Errorf("no proxy pool for protocol %q", protocol)
+	}
+	return pool.EstablishSessionWithBrowserSFTPPolicy(ctx, sessionID, protocol, targetHost, targetUser, scopeToken, ttl, breakGlass, clipboard, screen, policy)
+}
+
 // ProxyControlEndpoint returns the internal HTTP host:port of the exact
 // deterministic proxy instance that owns the session ticket.
 func (r *ProtocolProxyRouter) ProxyControlEndpoint(protocol, sessionID string) (string, error) {

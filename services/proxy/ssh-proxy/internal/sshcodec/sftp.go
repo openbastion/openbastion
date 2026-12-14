@@ -125,8 +125,10 @@ type pendingWrite struct {
 
 // sftpWatch is the state shared by the two directions of one SFTP session.
 type sftpWatch struct {
-	events  EventRecorder
-	browser bool
+	events          EventRecorder
+	browser         bool
+	uploadEnabled   bool
+	downloadEnabled bool
 
 	mu            sync.Mutex
 	opening       map[uint32]*sftpFile // request id -> file being opened
@@ -148,9 +150,11 @@ func newSFTPWatch(events EventRecorder) *sftpWatch {
 	return &sftpWatch{events: events, opening: map[uint32]*sftpFile{}, files: map[string]*sftpFile{}, reads: map[uint32]pendingRead{}}
 }
 
-func newBrowserSFTPWatch(events EventRecorder) *sftpWatch {
+func newBrowserSFTPWatch(events EventRecorder, uploadEnabled, downloadEnabled bool) *sftpWatch {
 	w := newSFTPWatch(events)
 	w.browser = true
+	w.uploadEnabled = uploadEnabled
+	w.downloadEnabled = downloadEnabled
 	w.openingDirs = map[uint32]struct{}{}
 	w.closing = map[uint32]string{}
 	w.closingDirs = map[uint32]string{}
@@ -624,6 +628,9 @@ func (w *sftpWatch) request(ctx context.Context, p []byte) error {
 			}
 			if f.reading == f.writes {
 				return fmt.Errorf("sftp: browser file open must be read-only or write-only")
+			}
+			if f.reading && !w.downloadEnabled || f.writes && !w.uploadEnabled {
+				return fmt.Errorf("sftp: browser transfer direction is disabled by account policy")
 			}
 			if f.reading && flags != fxfRead || f.writes && flags&^(fxfWrite|fxfCreate|fxfTruncate|fxfExclusive) != 0 || f.writes && flags&fxfCreate == 0 || f.writes && flags&fxfTruncate == 0 {
 				return fmt.Errorf("sftp: browser file open flags are not allowed")

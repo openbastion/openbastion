@@ -23,7 +23,9 @@ type PendingSession struct {
 
 	// BreakGlass is the Session Broker's authorisation for a recording waiver
 	// (ADR-0009). The proxy honours it only if it was itself configured to.
-	BreakGlass bool
+	BreakGlass                 bool
+	BrowserSFTPUploadEnabled   bool
+	BrowserSFTPDownloadEnabled bool
 }
 
 // PendingSessions maps a single-use connection ticket to the session it

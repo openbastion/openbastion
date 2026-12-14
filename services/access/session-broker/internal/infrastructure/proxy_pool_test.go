@@ -19,15 +19,16 @@ import (
 )
 
 type fakeInstance struct {
-	name        string
-	mu          sync.Mutex
-	establishes int
-	revokes     []string
-	establishEr error
-	revokeErr   error
-	injections  int
-	injectErr   error
-	revokeDelay time.Duration
+	name              string
+	mu                sync.Mutex
+	establishes       int
+	revokes           []string
+	establishEr       error
+	revokeErr         error
+	injections        int
+	injectErr         error
+	browserSFTPPolicy domain.BrowserSFTPPolicy
+	revokeDelay       time.Duration
 }
 
 func (f *fakeInstance) EstablishSession(_ context.Context, sessionID, _, _, _, _ string, _ time.Duration, _ bool, _ domain.ClipboardRights, _ domain.ScreenChoice) (string, string, error) {
@@ -38,6 +39,11 @@ func (f *fakeInstance) EstablishSession(_ context.Context, sessionID, _, _, _, _
 		return "", "", f.establishEr
 	}
 	return f.name + ":2222", "ticket-from-" + f.name, nil
+}
+
+func (f *fakeInstance) EstablishSessionWithBrowserSFTPPolicy(ctx context.Context, sessionID, protocol, targetHost, targetUser, scopeToken string, ttl time.Duration, breakGlass bool, clipboard domain.ClipboardRights, screen domain.ScreenChoice, policy domain.BrowserSFTPPolicy) (string, string, error) {
+	f.browserSFTPPolicy = policy
+	return f.EstablishSession(ctx, sessionID, protocol, targetHost, targetUser, scopeToken, ttl, breakGlass, clipboard, screen)
 }
 
 func (f *fakeInstance) InjectVaultSecret(_ context.Context, sessionID, accountID, scopeToken string) error {
@@ -263,5 +269,17 @@ func TestProxyPool_ControlEndpointRejectsNonURLInstanceName(t *testing.T) {
 	}
 	if _, err := p.ControlEndpoint("session"); err == nil {
 		t.Fatal("a host:port without a configured scheme was accepted as an internal control endpoint")
+	}
+}
+
+func TestProxyPoolPropagatesBrowserSFTPPolicyToItsSelectedInstance(t *testing.T) {
+	f := &fakeInstance{name: "proxy-one"}
+	p := pool(t, f)
+	want := domain.BrowserSFTPPolicy{UploadEnabled: true, DownloadEnabled: false}
+	if _, _, err := p.EstablishSessionWithBrowserSFTPPolicy(context.Background(), "session-sftp", "ssh", "h", "u", "scope", time.Minute, false, domain.ClipboardRights{}, domain.ScreenChoice{}, want); err != nil {
+		t.Fatal(err)
+	}
+	if f.browserSFTPPolicy != want || f.establishes != 1 {
+		t.Fatalf("policy=%+v establishes=%d", f.browserSFTPPolicy, f.establishes)
 	}
 }

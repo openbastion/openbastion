@@ -27,6 +27,10 @@ type InstanceClient interface {
 	InjectVaultSecret(ctx context.Context, sessionID, accountID, scopeToken string) error
 }
 
+type BrowserSFTPInstanceClient interface {
+	EstablishSessionWithBrowserSFTPPolicy(ctx context.Context, sessionID, protocol, targetHost, targetUser, scopeToken string, ttl time.Duration, breakGlass bool, clipboard domain.ClipboardRights, screen domain.ScreenChoice, policy domain.BrowserSFTPPolicy) (string, string, error)
+}
+
 // ProxyInstance is one proxy, addressed directly. Name is its stable identity within the pool
 // (normally https://host:port), Client is the pinned-mTLS client.
 type ProxyInstance struct {
@@ -83,6 +87,33 @@ func (p *ProxyPool) selected(sessionID string) ProxyInstance {
 func (p *ProxyPool) EstablishSession(ctx context.Context, sessionID, protocol, targetHost, targetUser, scopeToken string, ttl time.Duration, breakGlass bool, clipboard domain.ClipboardRights, screen domain.ScreenChoice) (string, string, error) {
 	in := p.selected(sessionID)
 	endpoint, ticket, err := in.Client.EstablishSession(ctx, sessionID, protocol, targetHost, targetUser, scopeToken, ttl, breakGlass, clipboard, screen)
+	if err != nil {
+		if errors.Is(err, domain.ErrRecordingUnavailable) {
+			return "", "", err
+		}
+		return "", "", fmt.Errorf("%s: %w", in.Name, err)
+	}
+	return endpoint, ticket, nil
+}
+
+// SupportsBrowserSFTPPolicy reports whether the deterministic owner can enforce direction grants.
+func (p *ProxyPool) SupportsBrowserSFTPPolicy(sessionID string) bool {
+	in := p.selected(sessionID)
+	if in.Client == nil {
+		return false
+	}
+	_, ok := in.Client.(BrowserSFTPInstanceClient)
+	return ok
+}
+
+// EstablishSessionWithBrowserSFTPPolicy sends the account grant only to the deterministic owner.
+func (p *ProxyPool) EstablishSessionWithBrowserSFTPPolicy(ctx context.Context, sessionID, protocol, targetHost, targetUser, scopeToken string, ttl time.Duration, breakGlass bool, clipboard domain.ClipboardRights, screen domain.ScreenChoice, policy domain.BrowserSFTPPolicy) (string, string, error) {
+	in := p.selected(sessionID)
+	client, ok := in.Client.(BrowserSFTPInstanceClient)
+	if !ok {
+		return "", "", fmt.Errorf("%s: proxy cannot enforce browser SFTP account policy", in.Name)
+	}
+	endpoint, ticket, err := client.EstablishSessionWithBrowserSFTPPolicy(ctx, sessionID, protocol, targetHost, targetUser, scopeToken, ttl, breakGlass, clipboard, screen, policy)
 	if err != nil {
 		if errors.Is(err, domain.ErrRecordingUnavailable) {
 			return "", "", err

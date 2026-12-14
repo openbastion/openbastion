@@ -1337,12 +1337,18 @@ func writeVideoRecordingAPIError(w http.ResponseWriter, statusCode int, code, me
 
 // splitSessionPath splits "/sessions/{id}" or "/sessions/{id}/{action}". Any other
 // shape — an empty id, a third segment — is not a session route.
+type browserSFTPPolicy struct {
+	UploadEnabled   bool `json:"uploadEnabled"`
+	DownloadEnabled bool `json:"downloadEnabled"`
+}
+
 type brokerConnectionTicket struct {
-	ProxyEndpoint        string    `json:"proxyEndpoint"`
-	ProxyControlEndpoint string    `json:"proxyControlEndpoint"`
-	Ticket               string    `json:"ticket"`
-	Protocol             string    `json:"protocol"`
-	ExpiresAt            time.Time `json:"expiresAt"`
+	ProxyEndpoint        string             `json:"proxyEndpoint"`
+	ProxyControlEndpoint string             `json:"proxyControlEndpoint"`
+	Ticket               string             `json:"ticket"`
+	Protocol             string             `json:"protocol"`
+	ExpiresAt            time.Time          `json:"expiresAt"`
+	BrowserSFTPPolicy    *browserSFTPPolicy `json:"browserSftpPolicy,omitempty"`
 }
 
 type secretInjectionProofRequest struct {
@@ -1361,11 +1367,12 @@ type secretInjectionBrokerRequest struct {
 	WebAuthnResponse json.RawMessage `json:"webauthn_response,omitempty"`
 }
 type terminalAttachResponse struct {
-	Protocol  string    `json:"protocol"`
-	Channel   string    `json:"channel"`
-	Attach    string    `json:"attach"`
-	AttachID  string    `json:"attachId"`
-	ExpiresAt time.Time `json:"expiresAt"`
+	Protocol          string             `json:"protocol"`
+	Channel           string             `json:"channel"`
+	Attach            string             `json:"attach"`
+	AttachID          string             `json:"attachId"`
+	ExpiresAt         time.Time          `json:"expiresAt"`
+	BrowserSFTPPolicy *browserSFTPPolicy `json:"browserSftpPolicy,omitempty"`
 }
 type screenAttachResponse struct {
 	Protocol  string    `json:"protocol"`
@@ -1389,8 +1396,9 @@ type connectScreenChoice struct {
 // brokerConnectRequest is what the Broker reads: the caller from the verified token, never
 // from the body, and the screen choice as it came.
 type brokerConnectRequest struct {
-	CallerID string               `json:"callerId"`
-	Screen   *connectScreenChoice `json:"screen,omitempty"`
+	CallerID  string               `json:"callerId"`
+	Transport string               `json:"transport,omitempty"`
+	Screen    *connectScreenChoice `json:"screen,omitempty"`
 }
 
 // readConnectBody reads the optional body: none, or one JSON object. Other fields are ignored, as
@@ -1438,7 +1446,7 @@ func (g *GatewayServer) handleConnectAction(w http.ResponseWriter, r *http.Reque
 			return
 		}
 	}
-	body, _ := json.Marshal(brokerConnectRequest{CallerID: callerID, Screen: choice.Screen})
+	body, _ := json.Marshal(brokerConnectRequest{CallerID: callerID, Transport: choice.Transport, Screen: choice.Screen})
 	req, err := http.NewRequestWithContext(r.Context(), http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
 		internalError(w, err)
@@ -1473,6 +1481,10 @@ func (g *GatewayServer) handleConnectAction(w http.ResponseWriter, r *http.Reque
 		channel := "terminal"
 		if choice.Transport == "web_sftp" {
 			channel = "sftp"
+			if ticket.BrowserSFTPPolicy == nil || (!ticket.BrowserSFTPPolicy.UploadEnabled && !ticket.BrowserSFTPPolicy.DownloadEnabled) {
+				http.Error(w, "SSH browser SFTP unavailable", http.StatusServiceUnavailable)
+				return
+			}
 		}
 		if ticket.Protocol != "ssh" || g.sshTerminalSessions == nil || g.sshTerminalDialer == nil || ticket.Ticket == "" || ticket.ProxyControlEndpoint == "" || !ticket.ExpiresAt.After(time.Now()) {
 			http.Error(w, "SSH browser channel unavailable", http.StatusServiceUnavailable)
@@ -1499,7 +1511,7 @@ func (g *GatewayServer) handleConnectAction(w http.ResponseWriter, r *http.Reque
 		http.SetCookie(w, &http.Cookie{Name: "ob_session_attach", Value: cookie, Path: "/sessions/" + neturl.PathEscape(sessionID), Expires: cookieExpires, MaxAge: maxAge, HttpOnly: true, Secure: g.screenCookieSecure, SameSite: http.SameSiteStrictMode})
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(terminalAttachResponse{Protocol: "ssh", Channel: channel, Attach: attachPath, AttachID: attachID, ExpiresAt: ticket.ExpiresAt})
+		_ = json.NewEncoder(w).Encode(terminalAttachResponse{Protocol: "ssh", Channel: channel, Attach: attachPath, AttachID: attachID, ExpiresAt: ticket.ExpiresAt, BrowserSFTPPolicy: ticket.BrowserSFTPPolicy})
 		return
 	}
 	// The internal proxy-control endpoint is never returned to a native client. A native SSH
@@ -1898,6 +1910,38 @@ func (g *GatewayServer) handleVaultAccountItem(w http.ResponseWriter, r *http.Re
 		}
 		g.forwardJSON(w, r.Context(), http.MethodPut, g.vaultURL+"/vault/v1/accounts/"+neturl.PathEscape(accountID)+"/screen-profile", map[string]any{
 			"screenProfile": body.ScreenProfile, "actorRoles": id.Roles, "actorId": id.UserID,
+		})
+		return
+	}
+
+	// PUT /vault/accounts/{id}/browser-sftp-policy grants browser uploads/downloads independently.
+	// Only the two booleans are client-controlled; actor identity and roles come from the verified token.
+	if accountID, ok := strings.CutSuffix(rest, "/browser-sftp-policy"); ok {
+		if r.Method != http.MethodPut {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		if accountID == "" || strings.Contains(accountID, "/") {
+			http.NotFound(w, r)
+			return
+		}
+		if !g.admitVaultAccountAction(w, id) {
+			return
+		}
+		var body struct {
+			BrowserSFTPPolicy *struct {
+				UploadEnabled   *bool `json:"uploadEnabled"`
+				DownloadEnabled *bool `json:"downloadEnabled"`
+			} `json:"browserSftpPolicy"`
+		}
+		dec := json.NewDecoder(io.LimitReader(r.Body, 16<<10))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&body); err != nil || body.BrowserSFTPPolicy == nil || body.BrowserSFTPPolicy.UploadEnabled == nil || body.BrowserSFTPPolicy.DownloadEnabled == nil {
+			http.Error(w, "the body requires browserSftpPolicy.uploadEnabled and browserSftpPolicy.downloadEnabled booleans", http.StatusBadRequest)
+			return
+		}
+		g.forwardJSON(w, r.Context(), http.MethodPut, g.vaultURL+"/vault/v1/accounts/"+neturl.PathEscape(accountID)+"/browser-sftp-policy", map[string]any{
+			"browserSftpPolicy": body.BrowserSFTPPolicy, "actorRoles": id.Roles, "actorId": id.UserID,
 		})
 		return
 	}

@@ -81,9 +81,11 @@ type Codec struct {
 	Mode Mode
 	// BrowserSFTP enables the stricter allowlist, quotas and correlated audit
 	// records used only by the browser SFTP transport (ADR-0202).
-	BrowserSFTP bool
-	SCP         SCPCommand
-	Rsync       RsyncCommand // ModeRsync: the accepted rsync server command (ADR-0082)
+	BrowserSFTP                bool
+	BrowserSFTPUploadEnabled   bool
+	BrowserSFTPDownloadEnabled bool
+	SCP                        SCPCommand
+	Rsync                      RsyncCommand // ModeRsync: the accepted rsync server command (ADR-0082)
 
 	// MaxBytesPerSecond bounds the session's bytes, each way, in every mode (ADR-0172); 0 is no
 	// limit. When set, the limit is recorded once, before anything is relayed.
@@ -343,7 +345,7 @@ func (c *Codec) relayTransfer(ctx context.Context, client io.ReadWriter, session
 		}
 		w := newSFTPWatch(c.Events)
 		if c.BrowserSFTP {
-			w = newBrowserSFTPWatch(c.Events)
+			w = newBrowserSFTPWatch(c.Events, c.BrowserSFTPUploadEnabled, c.BrowserSFTPDownloadEnabled)
 			defer func() {
 				if err := w.finishIncomplete(ctx); err != nil {
 					retErr = errors.Join(retErr, err)

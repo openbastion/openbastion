@@ -129,7 +129,7 @@ func (s *sshSFTPStream) Write(p []byte) (int, error) {
 }
 
 func (s *SSHServer) serveWebSFTP(ctx context.Context, ws *websocket.Conn, pending *infrastructure.PendingSession) {
-	if pending == nil || s.Listener == nil || s.Pending == nil || s.WebSFTPMaxBytesPerSecond < sftpstream.MinMaxBytesPerSecond || s.WebSFTPMaxBytesPerSecond > sftpstream.MaxMaxBytesPerSecond {
+	if pending == nil || (!pending.BrowserSFTPUploadEnabled && !pending.BrowserSFTPDownloadEnabled) || s.Listener == nil || s.Pending == nil || s.WebSFTPMaxBytesPerSecond < sftpstream.MinMaxBytesPerSecond || s.WebSFTPMaxBytesPerSecond > sftpstream.MaxMaxBytesPerSecond {
 		_ = ws.Close(websocket.StatusPolicyViolation, "invalid SFTP session")
 		return
 	}
@@ -164,6 +164,7 @@ func (s *SSHServer) serveWebSFTP(ctx context.Context, ws *websocket.Conn, pendin
 		TargetUser: pending.TargetUser, SessionID: pending.SessionID,
 		Recorder: tap, Events: tap, DialTimeout: s.DialTimeout, TargetHost: pending.TargetHost,
 		MaxBytesPerSecond: s.WebSFTPMaxBytesPerSecond, Mode: sshcodec.ModeSFTP, BrowserSFTP: true,
+		BrowserSFTPUploadEnabled: pending.BrowserSFTPUploadEnabled, BrowserSFTPDownloadEnabled: pending.BrowserSFTPDownloadEnabled,
 		OnReady: func() {
 			msg, _ := json.Marshal(sshSFTPReady{Type: "ready", Protocol: "ssh", Channel: "sftp"})
 			writeCtx, writeCancel := context.WithTimeout(streamCtx, 2*time.Second)

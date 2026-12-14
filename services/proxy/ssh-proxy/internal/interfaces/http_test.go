@@ -123,3 +123,44 @@ func TestEstablishSession_CarriesTheBreakGlassRequestToTheAdmissionAndTheTicket(
 		})
 	}
 }
+
+func TestEstablishSession_EnforcesAndCarriesBrowserSFTPAccountPolicy(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		enabled    bool
+		wantStatus int
+	}{
+		{name: "proxy feature disabled", enabled: false, wantStatus: http.StatusServiceUnavailable},
+		{name: "proxy feature enabled", enabled: true, wantStatus: http.StatusOK},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			pending := infrastructure.NewPendingSessions()
+			srv := newServer(pending)
+			srv.SSH = &interfaces.SSHServer{WebSFTPEnabled: tc.enabled}
+			srv.Admit = func(context.Context, string, bool) error { return nil }
+			rec := establishWith(srv, `,"browser_sftp_upload_enabled":true,"browser_sftp_download_enabled":false`)
+			if rec.Code != tc.wantStatus {
+				t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+			}
+			if !tc.enabled {
+				if strings.Contains(rec.Body.String(), "ticket_") {
+					t.Fatal("disabled SFTP feature issued a ticket")
+				}
+				return
+			}
+			var response struct {
+				ConnectionTicket string `json:"connection_ticket"`
+			}
+			if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil {
+				t.Fatal(err)
+			}
+			ps, err := pending.Consume(response.ConnectionTicket)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !ps.BrowserSFTPUploadEnabled || ps.BrowserSFTPDownloadEnabled {
+				t.Fatalf("pending policy=%+v", ps)
+			}
+		})
+	}
+}

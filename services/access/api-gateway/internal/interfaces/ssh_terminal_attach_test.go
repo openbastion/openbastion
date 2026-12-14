@@ -110,10 +110,10 @@ func TestConnectWebSFTPUsesChannelBoundTicketAndPrivateProxyRoute(t *testing.T) 
 	broker := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body map[string]any
 		_ = json.NewDecoder(r.Body).Decode(&body)
-		if body["callerId"] != "operator" {
-			t.Errorf("caller=%v", body["callerId"])
+		if body["callerId"] != "operator" || body["transport"] != "web_sftp" {
+			t.Errorf("broker request=%v", body)
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"proxyEndpoint": "ssh-proxy:2222", "proxyControlEndpoint": "ssh-proxy.internal:8085", "ticket": "private-sftp-proxy-ticket", "protocol": "ssh", "expiresAt": expires})
+		_ = json.NewEncoder(w).Encode(map[string]any{"proxyEndpoint": "ssh-proxy:2222", "proxyControlEndpoint": "ssh-proxy.internal:8085", "ticket": "private-sftp-proxy-ticket", "protocol": "ssh", "expiresAt": expires, "browserSftpPolicy": map[string]bool{"uploadEnabled": true, "downloadEnabled": false}})
 	}))
 	defer broker.Close()
 	dialer := &unusedSSHChannelDialer{}

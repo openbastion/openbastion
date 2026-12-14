@@ -37,7 +37,7 @@ func (s *VaultService) SetBrowserSFTPPolicy(ctx context.Context, actorID string,
 		return ErrNotSSH
 	}
 	if s.audit == nil {
-		return ErrRotationOff
+		return ErrAuditUnavailable
 	}
 	if err := s.audit.EmitEvent(ctx, actorID, "vault.browser_sftp_policy_set", "account", accountID, true); err != nil {
 		return fmt.Errorf("%w (the browser SFTP policy was not changed): %w", ErrAuditUnavailable, err)

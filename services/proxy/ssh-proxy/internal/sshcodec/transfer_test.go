@@ -269,7 +269,7 @@ func (o *orderWriter) Write(p []byte) (int, error) {
 
 func TestBrowserSFTPRecordsCorrelatedIntentAndCompletedTransfer(t *testing.T) {
 	j := &journal{}
-	w := newBrowserSFTPWatch(j)
+	w := newBrowserSFTPWatch(j, true, true)
 	open := pkt(fxpOpen, 11, "reports/daily.txt", uint32(fxfWrite|fxfCreate|fxfTruncate), uint32(0))
 	if err := w.request(context.Background(), open); err != nil {
 		t.Fatal(err)
@@ -325,7 +325,7 @@ func TestBrowserSFTPRejectsMutationsAndUnsafePaths(t *testing.T) {
 		{"extended", pkt(fxpExtended, 7, "posix-rename@openssh.com", "a", "b")},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			w := newBrowserSFTPWatch(&journal{})
+			w := newBrowserSFTPWatch(&journal{}, true, true)
 			if err := w.request(context.Background(), tc.pkt); err == nil {
 				t.Fatal("browser SFTP accepted a forbidden operation or path")
 			}
@@ -333,8 +333,30 @@ func TestBrowserSFTPRejectsMutationsAndUnsafePaths(t *testing.T) {
 	}
 }
 
+func TestBrowserSFTPEnforcesAccountDirectionPolicy(t *testing.T) {
+	for _, tc := range []struct {
+		name             string
+		upload, download bool
+		request          []byte
+		wantAllowed      bool
+	}{
+		{name: "upload denied", upload: false, download: true, request: pkt(fxpOpen, 1, "upload.txt", uint32(fxfWrite|fxfCreate|fxfTruncate), uint32(0))},
+		{name: "download denied", upload: true, download: false, request: pkt(fxpOpen, 2, "download.txt", uint32(fxfRead), uint32(0))},
+		{name: "upload allowed", upload: true, download: false, request: pkt(fxpOpen, 3, "upload.txt", uint32(fxfWrite|fxfCreate|fxfTruncate), uint32(0)), wantAllowed: true},
+		{name: "download allowed", upload: false, download: true, request: pkt(fxpOpen, 4, "download.txt", uint32(fxfRead), uint32(0)), wantAllowed: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := newBrowserSFTPWatch(&journal{}, tc.upload, tc.download)
+			err := w.request(context.Background(), tc.request)
+			if (err == nil) != tc.wantAllowed {
+				t.Fatalf("request allowed=%v, err=%v; want allowed=%v", err == nil, err, tc.wantAllowed)
+			}
+		})
+	}
+}
+
 func TestBrowserSFTPBoundsFileBytesAndOpenHandles(t *testing.T) {
-	w := newBrowserSFTPWatch(&journal{})
+	w := newBrowserSFTPWatch(&journal{}, true, true)
 	ctx := context.Background()
 	if err := w.request(ctx, pkt(fxpOpen, 1, "upload.bin", uint32(fxfWrite|fxfCreate|fxfTruncate), uint32(0))); err != nil {
 		t.Fatal(err)
@@ -361,7 +383,7 @@ func TestBrowserSFTPBoundsFileBytesAndOpenHandles(t *testing.T) {
 
 func TestBrowserSFTPBoundsDirectoryEntriesAndAuditsInterruptedTransfer(t *testing.T) {
 	j := &journal{}
-	w := newBrowserSFTPWatch(j)
+	w := newBrowserSFTPWatch(j, true, true)
 	ctx := context.Background()
 	if err := w.request(ctx, pkt(fxpOpendir, 1, ".")); err != nil {
 		t.Fatal(err)
@@ -394,7 +416,7 @@ func TestBrowserSFTPBoundsDirectoryEntriesAndAuditsInterruptedTransfer(t *testin
 
 func browserPathResolutionTest(t *testing.T, value string, creating bool) error {
 	t.Helper()
-	w := newBrowserSFTPWatch(&journal{})
+	w := newBrowserSFTPWatch(&journal{}, true, true)
 	targetReader, toTarget := io.Pipe()
 	responseReader, toClient := io.Pipe()
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
@@ -460,7 +482,7 @@ func TestBrowserSFTPResolvesPathsWithinTargetHome(t *testing.T) {
 
 func TestBrowserSFTPDownloadDigestFollowsBytesDeliveredToBrowser(t *testing.T) {
 	j := &journal{}
-	w := newBrowserSFTPWatch(j)
+	w := newBrowserSFTPWatch(j, true, true)
 	ctx := context.Background()
 	if err := w.request(ctx, pkt(fxpOpen, 21, "report.txt", uint32(fxfRead), uint32(0))); err != nil {
 		t.Fatal(err)
@@ -504,7 +526,7 @@ func (w browserSFTPRequestWriter) Write(p []byte) (int, error) {
 }
 
 func TestBrowserSFTPInternalRequestIDsAvoidClientRequests(t *testing.T) {
-	w := newBrowserSFTPWatch(&journal{})
+	w := newBrowserSFTPWatch(&journal{}, true, true)
 	w.reads[0x80000000] = pendingRead{handle: "active", offset: 0}
 	packets := make(browserSFTPRequestWriter, 1)
 	result := make(chan error, 1)
@@ -526,7 +548,7 @@ func TestBrowserSFTPInternalRequestIDsAvoidClientRequests(t *testing.T) {
 }
 
 func TestBrowserSFTPRejectsClientRequestIDUsedByInternalRequest(t *testing.T) {
-	w := newBrowserSFTPWatch(&journal{})
+	w := newBrowserSFTPWatch(&journal{}, true, true)
 	w.internal[0x80000000] = make(chan []byte, 1)
 	if err := w.request(context.Background(), pkt(fxpOpen, 0x80000000, "report.txt", uint32(fxfRead), uint32(0))); err == nil {
 		t.Fatal("browser request collided with an internal SFTP request")
@@ -535,7 +557,7 @@ func TestBrowserSFTPRejectsClientRequestIDUsedByInternalRequest(t *testing.T) {
 
 func TestBrowserSFTPIntentAuditFailurePreventsOpeningFile(t *testing.T) {
 	j := &journal{refuse: "transfer intent"}
-	w := newBrowserSFTPWatch(j)
+	w := newBrowserSFTPWatch(j, true, true)
 	if err := w.request(context.Background(), pkt(fxpOpen, 41, "report.txt", uint32(fxfRead), uint32(0))); err == nil {
 		t.Fatal("file open continued while the intent audit was unavailable")
 	}
@@ -546,7 +568,7 @@ func TestBrowserSFTPIntentAuditFailurePreventsOpeningFile(t *testing.T) {
 
 func TestBrowserSFTPResultAuditFailureBlocksCloseAcknowledgement(t *testing.T) {
 	j := &journal{}
-	w := newBrowserSFTPWatch(j)
+	w := newBrowserSFTPWatch(j, true, true)
 	ctx := context.Background()
 	if err := w.request(ctx, pkt(fxpOpen, 51, "upload.txt", uint32(fxfWrite|fxfCreate|fxfTruncate), uint32(0))); err != nil {
 		t.Fatal(err)
@@ -576,7 +598,7 @@ func TestBrowserSFTPResultAuditFailureBlocksCloseAcknowledgement(t *testing.T) {
 
 func TestBrowserSFTPFailedWriteAcknowledgementProducesFailedResult(t *testing.T) {
 	j := &journal{}
-	w := newBrowserSFTPWatch(j)
+	w := newBrowserSFTPWatch(j, true, true)
 	ctx := context.Background()
 	if err := w.request(ctx, pkt(fxpOpen, 31, "failed.bin", uint32(fxfWrite|fxfCreate|fxfTruncate), uint32(0))); err != nil {
 		t.Fatal(err)
