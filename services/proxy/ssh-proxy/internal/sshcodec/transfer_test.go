@@ -496,6 +496,84 @@ func TestBrowserSFTPDownloadDigestFollowsBytesDeliveredToBrowser(t *testing.T) {
 	}
 }
 
+type browserSFTPRequestWriter chan []byte
+
+func (w browserSFTPRequestWriter) Write(p []byte) (int, error) {
+	w <- append([]byte(nil), p...)
+	return len(p), nil
+}
+
+func TestBrowserSFTPInternalRequestIDsAvoidClientRequests(t *testing.T) {
+	w := newBrowserSFTPWatch(&journal{})
+	w.reads[0x80000000] = pendingRead{handle: "active", offset: 0}
+	packets := make(browserSFTPRequestWriter, 1)
+	result := make(chan error, 1)
+	go func() {
+		_, err := w.requestInternal(context.Background(), packets, fxpRealpath, ".")
+		result <- err
+	}()
+	request := <-packets
+	internalID := binary.BigEndian.Uint32(request[5:9])
+	if internalID == 0x80000000 {
+		t.Fatal("internal SFTP request reused an in-flight browser request identifier")
+	}
+	if !w.routeInternal(pkt(fxpName, internalID, uint32(1), "/home/operator", "/home/operator", uint32(0))) {
+		t.Fatal("internal response was not routed to its waiter")
+	}
+	if err := <-result; err != nil {
+		t.Fatalf("internal request failed: %v", err)
+	}
+}
+
+func TestBrowserSFTPRejectsClientRequestIDUsedByInternalRequest(t *testing.T) {
+	w := newBrowserSFTPWatch(&journal{})
+	w.internal[0x80000000] = make(chan []byte, 1)
+	if err := w.request(context.Background(), pkt(fxpOpen, 0x80000000, "report.txt", uint32(fxfRead), uint32(0))); err == nil {
+		t.Fatal("browser request collided with an internal SFTP request")
+	}
+}
+
+func TestBrowserSFTPIntentAuditFailurePreventsOpeningFile(t *testing.T) {
+	j := &journal{refuse: "transfer intent"}
+	w := newBrowserSFTPWatch(j)
+	if err := w.request(context.Background(), pkt(fxpOpen, 41, "report.txt", uint32(fxfRead), uint32(0))); err == nil {
+		t.Fatal("file open continued while the intent audit was unavailable")
+	}
+	if len(w.opening) != 0 || len(j.relayed.Bytes()) != 0 {
+		t.Fatal("file was opened or relayed without an acknowledged intent event")
+	}
+}
+
+func TestBrowserSFTPResultAuditFailureBlocksCloseAcknowledgement(t *testing.T) {
+	j := &journal{}
+	w := newBrowserSFTPWatch(j)
+	ctx := context.Background()
+	if err := w.request(ctx, pkt(fxpOpen, 51, "upload.txt", uint32(fxfWrite|fxfCreate|fxfTruncate), uint32(0))); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.answer(pkt(fxpHandle, 51, "upload-handle")); err != nil {
+		t.Fatal(err)
+	}
+	data := []byte("acknowledged bytes")
+	if err := w.request(ctx, pkt(fxpWrite, 52, "upload-handle", uint64(0), data)); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.targetToClient(ctx, bytes.NewReader(pkt(fxpStatus, 52, uint32(0), "", "")), &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.request(ctx, pkt(fxpClose, 53, "upload-handle")); err != nil {
+		t.Fatal(err)
+	}
+	j.refuse = "transfer result"
+	var client bytes.Buffer
+	if err := w.targetToClient(ctx, bytes.NewReader(pkt(fxpStatus, 53, uint32(0), "", "")), &client); err == nil {
+		t.Fatal("target CLOSE acknowledgement was delivered without an acknowledged result audit")
+	}
+	if client.Len() != 0 {
+		t.Fatalf("relayed %d response bytes while result audit was unavailable", client.Len())
+	}
+}
+
 func TestBrowserSFTPFailedWriteAcknowledgementProducesFailedResult(t *testing.T) {
 	j := &journal{}
 	w := newBrowserSFTPWatch(j)

@@ -304,7 +304,20 @@ func makePathRequest(typ byte, id uint32, value string) []byte {
 func (w *sftpWatch) requestInternal(ctx context.Context, to io.Writer, typ byte, value string) ([]byte, error) {
 	w.mu.Lock()
 	id := w.nextInternal
-	w.nextInternal++
+	for attempts := 0; attempts < 1<<16; attempts++ {
+		if !w.requestIDInUseLocked(id) && w.internal[id] == nil {
+			break
+		}
+		id++
+		if id < 0x80000000 {
+			id = 0x80000000
+		}
+	}
+	if w.requestIDInUseLocked(id) || w.internal[id] != nil {
+		w.mu.Unlock()
+		return nil, fmt.Errorf("sftp: no free internal request identifier")
+	}
+	w.nextInternal = id + 1
 	if w.nextInternal < 0x80000000 {
 		w.nextInternal = 0x80000000
 	}
@@ -581,6 +594,14 @@ func (w *sftpWatch) request(ctx context.Context, p []byte) error {
 	}
 	r := &reader{b: p[5:]}
 	id := r.uint32()
+	if w.browser {
+		w.mu.Lock()
+		inUse := w.requestIDInUseLocked(id) || w.internal[id] != nil
+		w.mu.Unlock()
+		if inUse {
+			return fmt.Errorf("sftp: browser request identifier is already in use")
+		}
+	}
 	var event string
 	switch typ {
 	case fxpOpen:
@@ -837,7 +858,15 @@ func (w *sftpWatch) request(ctx context.Context, p []byte) error {
 	if event == "" {
 		return nil
 	}
-	return w.events.RecordEvent(ctx, event)
+	if err := w.events.RecordEvent(ctx, event); err != nil {
+		if w.browser && typ == fxpOpen {
+			w.mu.Lock()
+			delete(w.opening, id)
+			w.mu.Unlock()
+		}
+		return err
+	}
+	return nil
 }
 
 // targetToClient relays the target's answers, learning the handles of opened files and the
