@@ -127,8 +127,11 @@ jobs:
             echo "SSH_TERMINAL_REDIS_TLS_KEY_FILE=$dir/client/client.key"
             echo "SSH_TERMINAL_REDIS_ENCRYPTION_KEY=$(openssl rand -base64 32)"
           } >> "$GITHUB_ENV"
-      - name: Verify the production mTLS Redis lifecycle
-        run: GOWORK=$PWD/go.work go test -race ./services/access/api-gateway/internal/infrastructure -run '^TestSSHTerminalRedisStoreMutualTLSLifecycle$' -count=1 -v -timeout=90s
+      - name: Verify production mTLS Redis and cross-replica Gateway lifecycle
+        run: GOWORK=$PWD/go.work go test -race ./services/access/api-gateway/internal/infrastructure ./services/access/api-gateway/internal/interfaces -run '^(TestSSHTerminalRedisStoreMutualTLSLifecycle|TestGatewaySSHTerminalRedisCrossReplicaRevocation)$' -count=1 -v -timeout=90s
+      - name: Show ephemeral Redis diagnostics on failure
+        if: failure()
+        run: docker logs openbastion-redis-mtls || true
       - name: Remove the ephemeral Redis test server
         if: always()
         run: docker rm -f openbastion-redis-mtls || true

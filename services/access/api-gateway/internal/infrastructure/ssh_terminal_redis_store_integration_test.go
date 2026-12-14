@@ -254,7 +254,6 @@ func TestSSHTerminalRedisStoreExpiresUnconsumedPendingReservations(t *testing.T)
 func TestSSHTerminalRedisMonitorCancelsLocalRelayOnRemoteRevocation(t *testing.T) {
 	store, _, client := redisStoreIntegrationPair(t)
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
 	expires := time.Now().Add(time.Minute)
 	cookie, attachID, ticket := registerRedisAttach(t, store, "session-monitor", "operator", expires)
 	attach, err := store.Consume(ctx, cookie, ticket, "session-monitor", time.Now())
@@ -270,7 +269,9 @@ func TestSSHTerminalRedisMonitorCancelsLocalRelayOnRemoteRevocation(t *testing.T
 	if !registry.BindActive("session-monitor", attachID, attach.Generation, func() { close(cancelled) }) {
 		t.Fatal("could not bind local relay")
 	}
-	go RunSSHTerminalRedisMonitor(ctx, store, registry, "gateway-monitor")
+	monitorDone := make(chan struct{})
+	go func() { defer close(monitorDone); RunSSHTerminalRedisMonitor(ctx, store, registry, "gateway-monitor") }()
+	defer func() { cancel(); <-monitorDone }()
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		subscribers, err := client.PubSubNumSub(ctx, store.key("revocations")).Result()
@@ -308,7 +309,12 @@ func TestSSHTerminalRedisMonitorReconcilesGeneration(t *testing.T) {
 	if !registry.BindActive("session-reconcile", attachID, attach.Generation, func() { close(cancelled) }) {
 		t.Fatal("could not bind local relay")
 	}
-	go RunSSHTerminalRedisMonitor(ctx, store, registry, "gateway-reconcile")
+	monitorDone := make(chan struct{})
+	go func() {
+		defer close(monitorDone)
+		RunSSHTerminalRedisMonitor(ctx, store, registry, "gateway-reconcile")
+	}()
+	defer func() { cancel(); <-monitorDone }()
 	generationKey := store.sessionKey("session", store.sessionHash("session-reconcile"), "generation")
 	if err := client.Incr(ctx, generationKey).Err(); err != nil {
 		t.Fatal(err)
@@ -339,7 +345,9 @@ func TestSSHTerminalRedisMonitorFailsClosedWhenRedisIsUnavailable(t *testing.T) 
 	if !registry.BindActive("session-outage", attachID, attach.Generation, func() { close(cancelled) }) {
 		t.Fatal("could not bind local relay")
 	}
-	go RunSSHTerminalRedisMonitor(ctx, store, registry, "gateway-outage")
+	monitorDone := make(chan struct{})
+	go func() { defer close(monitorDone); RunSSHTerminalRedisMonitor(ctx, store, registry, "gateway-outage") }()
+	defer func() { cancel(); <-monitorDone }()
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		subscribers, err := client.PubSubNumSub(ctx, store.key("revocations")).Result()

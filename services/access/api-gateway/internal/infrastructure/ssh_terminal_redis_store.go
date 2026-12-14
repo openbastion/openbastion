@@ -598,7 +598,9 @@ func RunSSHTerminalRedisMonitor(ctx context.Context, store *SSHTerminalRedisStor
 	if ctx == nil || store == nil || relays == nil || owner == "" {
 		return
 	}
+	watchDone := make(chan struct{})
 	go func() {
+		defer close(watchDone)
 		for ctx.Err() == nil {
 			err := store.WatchRevocations(ctx, relays.RevokeSessionHash, func() { reconcileSSHTerminalRelays(ctx, store, relays, owner) })
 			if ctx.Err() != nil {
@@ -623,6 +625,7 @@ func RunSSHTerminalRedisMonitor(ctx context.Context, store *SSHTerminalRedisStor
 	for {
 		select {
 		case <-ctx.Done():
+			<-watchDone
 			return
 		case <-ticker.C:
 			reconcileSSHTerminalRelays(ctx, store, relays, owner)

@@ -75,6 +75,7 @@ type GatewayServer struct {
 	sshTerminalRelays      *gatewayinfra.SSHTerminalRelayRegistry
 	sshTerminalOwner       string
 	sshTerminalActiveLease time.Duration
+	sshTerminalMonitorDone chan struct{}
 	sshTerminalDialer      interface {
 		Dial(context.Context, string, string) (*websocket.Conn, error)
 	}
@@ -210,9 +211,22 @@ func (g *GatewayServer) WithSSHTerminalSessionStore(store gatewayinfra.SSHTermin
 // and periodic owner-lease/generation reconciliation for this Gateway process.
 func (g *GatewayServer) WithSSHTerminalRedisMonitor(ctx context.Context, store *gatewayinfra.SSHTerminalRedisStore, owner string) *GatewayServer {
 	if ctx != nil && store != nil && owner != "" {
-		go gatewayinfra.RunSSHTerminalRedisMonitor(ctx, store, g.sshTerminalRelays, owner)
+		done := make(chan struct{})
+		g.sshTerminalMonitorDone = done
+		go func() {
+			defer close(done)
+			gatewayinfra.RunSSHTerminalRedisMonitor(ctx, store, g.sshTerminalRelays, owner)
+		}()
 	}
 	return g
+}
+
+// WaitSSHTerminalRedisMonitor waits until the revocation watcher has closed its
+// Pub/Sub connection after the monitor context is cancelled.
+func (g *GatewayServer) WaitSSHTerminalRedisMonitor() {
+	if g != nil && g.sshTerminalMonitorDone != nil {
+		<-g.sshTerminalMonitorDone
+	}
 }
 
 // WithSSHTerminalActiveLease configures the shared active-owner lease duration.
