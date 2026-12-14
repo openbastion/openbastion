@@ -380,6 +380,76 @@ func TestGatewayFlow_LoginThroughRealSSHConnection_AcrossSevenRealProcesses(t *t
 	}
 	_ = replayConn.Close(websocket.StatusNormalClosure, "replay test")
 
+	// A normal browser-tab close ends only that attachment, not the privileged
+	// session. A fresh connect/attach ticket must be able to open a new pane.
+	_ = webTerminal.Close(websocket.StatusNormalClosure, "browser tab closed")
+	if state, _ := gatewayGetSession(t, gateway.baseURL, token, webSession.ID)["status"].(string); state != "active" {
+		t.Fatalf("closing the browser terminal changed session status to %q", state)
+	}
+	reconnectReq, _ := http.NewRequest(http.MethodPost, gateway.baseURL+"/sessions/"+webSession.ID+"/connect", bytes.NewBufferString(`{"transport":"web_terminal"}`))
+	reconnectReq.Header.Set("Authorization", "Bearer "+token)
+	reconnectReq.Header.Set("Content-Type", "application/json")
+	reconnectResp, err := http.DefaultClient.Do(reconnectReq)
+	if err != nil {
+		t.Fatalf("reconnect browser terminal: %v", err)
+	}
+	if reconnectResp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(reconnectResp.Body)
+		reconnectResp.Body.Close()
+		t.Fatalf("reconnect browser terminal: %d %s", reconnectResp.StatusCode, body)
+	}
+	var reconnectAttach struct {
+		Attach   string `json:"attach"`
+		AttachID string `json:"attachId"`
+		Protocol string `json:"protocol"`
+	}
+	if err := json.NewDecoder(reconnectResp.Body).Decode(&reconnectAttach); err != nil {
+		reconnectResp.Body.Close()
+		t.Fatal(err)
+	}
+	reconnectCookies := reconnectResp.Cookies()
+	reconnectResp.Body.Close()
+	if reconnectAttach.Protocol != "ssh" || reconnectAttach.AttachID == attach.AttachID || len(reconnectCookies) != 1 || reconnectCookies[0].Value != cookies[0].Value {
+		t.Fatalf("reconnect did not reuse the session cookie with a fresh attach ID: attach=%+v cookies=%+v", reconnectAttach, reconnectCookies)
+	}
+	reconnectTicketReq, _ := http.NewRequest(http.MethodPost, gateway.baseURL+"/sessions/"+webSession.ID+"/attach-ticket", bytes.NewBufferString(`{"attachId":"`+reconnectAttach.AttachID+`"}`))
+	reconnectTicketReq.Header.Set("Authorization", "Bearer "+token)
+	reconnectTicketReq.AddCookie(reconnectCookies[0])
+	reconnectTicketReq.Header.Set("Content-Type", "application/json")
+	reconnectTicketResp, err := http.DefaultClient.Do(reconnectTicketReq)
+	if err != nil {
+		t.Fatalf("issue reconnect attach ticket: %v", err)
+	}
+	if reconnectTicketResp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(reconnectTicketResp.Body)
+		reconnectTicketResp.Body.Close()
+		t.Fatalf("issue reconnect attach ticket: %d %s", reconnectTicketResp.StatusCode, body)
+	}
+	var reconnectTicket struct {
+		Ticket string `json:"ticket"`
+	}
+	if err := json.NewDecoder(reconnectTicketResp.Body).Decode(&reconnectTicket); err != nil {
+		reconnectTicketResp.Body.Close()
+		t.Fatal(err)
+	}
+	reconnectTicketResp.Body.Close()
+	reconnectHeaders := make(http.Header)
+	reconnectHeaders.Set("Cookie", reconnectCookies[0].Name+"="+reconnectCookies[0].Value)
+	reconnectHeaders.Set("Origin", gateway.baseURL)
+	reconnectedTerminal, reconnectWSResponse, err := websocket.Dial(wsCtx, "ws"+strings.TrimPrefix(gateway.baseURL, "http")+reconnectAttach.Attach, &websocket.DialOptions{HTTPHeader: reconnectHeaders, Subprotocols: []string{"openbastion.terminal.v1"}})
+	if err != nil {
+		t.Fatalf("reconnect public Gateway WebSocket (response=%v): %v", reconnectWSResponse, err)
+	}
+	defer reconnectedTerminal.Close(websocket.StatusNormalClosure, "integration test complete")
+	reconnectMessage, _ := json.Marshal(map[string]string{"type": "attach", "ticket": reconnectTicket.Ticket})
+	if err := reconnectedTerminal.Write(wsCtx, websocket.MessageText, reconnectMessage); err != nil {
+		t.Fatalf("send reconnect attach ticket: %v", err)
+	}
+	msgType, reconnectAck, err := reconnectedTerminal.Read(wsCtx)
+	if err != nil || msgType != websocket.MessageText || !strings.Contains(string(reconnectAck), `"type":"attached"`) {
+		t.Fatalf("reconnect attach acknowledgement: type=%v ack=%q err=%v", msgType, reconnectAck, err)
+	}
+
 	// Terminate the active SSH session through the public Gateway. The Broker
 	// revokes the proxy ticket first; after its successful response, Gateway
 	// revokes the browser registry and cancels the relay context as well.
@@ -396,10 +466,10 @@ func TestGatewayFlow_LoginThroughRealSSHConnection_AcrossSevenRealProcesses(t *t
 	}
 	closeCtx, closeCancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer closeCancel()
-	if _, _, err := webTerminal.Read(closeCtx); err == nil {
-		t.Fatal("browser WebSocket remained readable after successful session termination")
+	if _, _, err := reconnectedTerminal.Read(closeCtx); err == nil {
+		t.Fatal("reconnected browser WebSocket remained readable after successful session termination")
 	}
-	postRevokeReq, _ := http.NewRequest(http.MethodPost, gateway.baseURL+"/sessions/"+webSession.ID+"/attach-ticket", bytes.NewBufferString(`{"attachId":"`+attach.AttachID+`"}`))
+	postRevokeReq, _ := http.NewRequest(http.MethodPost, gateway.baseURL+"/sessions/"+webSession.ID+"/attach-ticket", bytes.NewBufferString(`{"attachId":"`+reconnectAttach.AttachID+`"}`))
 	postRevokeReq.Header.Set("Authorization", "Bearer "+token)
 	postRevokeReq.AddCookie(cookies[0])
 	postRevokeReq.Header.Set("Content-Type", "application/json")
