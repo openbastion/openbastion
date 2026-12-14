@@ -368,3 +368,34 @@ func TestSSHTerminalSessionReleaseReturnsPaneCapacity(t *testing.T) {
 		t.Fatalf("slot was not released after relay close: %v", err)
 	}
 }
+
+func TestSSHTerminalAttachTicketIsBoundToRegisteredChannel(t *testing.T) {
+	r := NewSSHTerminalSessionRegistry()
+	now := time.Now()
+	expires := now.Add(time.Minute)
+	cookie, _, err := r.EnsureSessionCookie(context.Background(), "session-sftp", "operator", expires)
+	if err != nil {
+		t.Fatal(err)
+	}
+	attachID, err := r.RegisterConnection(context.Background(), SSHTerminalAttach{SessionID: "session-sftp", UserID: "operator", Channel: SSHSFTPAttachChannel, Endpoint: "ssh-proxy:8085", Ticket: "broker-sftp-ticket", ExpiresAt: expires})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := r.IssueAttachTicket(context.Background(), cookie, "session-sftp", "operator", attachID, now); err == nil {
+		t.Fatal("terminal channel issued a ticket for an SFTP connection")
+	}
+	ticket, _, err := r.IssueAttachTicketForChannel(context.Background(), cookie, "session-sftp", "operator", attachID, SSHSFTPAttachChannel, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	attach, err := r.Consume(context.Background(), cookie, ticket, "session-sftp", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if attach.Channel != SSHSFTPAttachChannel || attach.Ticket != "broker-sftp-ticket" {
+		t.Fatalf("consumed attach channel=%q ticket=%q", attach.Channel, attach.Ticket)
+	}
+	if _, err := r.RegisterConnection(context.Background(), SSHTerminalAttach{SessionID: "session-sftp", UserID: "operator", Channel: "unknown", Endpoint: "ssh-proxy:8085", Ticket: "ticket", ExpiresAt: expires}); err == nil {
+		t.Fatal("unknown attach channel accepted")
+	}
+}
