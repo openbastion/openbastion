@@ -27,7 +27,7 @@ func TestConnectWebTerminalKeepsBrokerTicketAndIssuesSharedHttpOnlyCookie(t *tes
 		if body["callerId"] != "operator" {
 			t.Errorf("caller=%v", body["callerId"])
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"proxyEndpoint": "ssh-proxy:8085", "ticket": "proxy-secret-never-return", "protocol": "ssh", "expiresAt": expires})
+		_ = json.NewEncoder(w).Encode(map[string]any{"proxyEndpoint": "ssh-proxy:2222", "proxyControlEndpoint": "ssh-proxy.internal:8085", "ticket": "proxy-secret-never-return", "protocol": "ssh", "expiresAt": expires})
 	}))
 	defer broker.Close()
 	g := NewGatewayServer(nil, nil, nil, "", "", "", "", "").WithSSHTerminalAttach(unusedSSHTerminalDialer{}, false)
@@ -80,6 +80,13 @@ func TestConnectWebTerminalKeepsBrokerTicketAndIssuesSharedHttpOnlyCookie(t *tes
 	if ticket.Protocol != "ssh" || ticket.Channel != "terminal" || ticket.AttachID != attach.AttachID || ticket.Ticket == "" {
 		t.Fatalf("ticket=%#v", ticket)
 	}
+	privateAttach, err := g.sshTerminalSessions.Consume(c.Value, ticket.Ticket, "s", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if privateAttach.Endpoint != "ssh-proxy.internal:8085" || privateAttach.Ticket != "proxy-secret-never-return" {
+		t.Fatalf("Gateway retained wrong proxy route: endpoint=%q ticket=%q", privateAttach.Endpoint, privateAttach.Ticket)
+	}
 }
 
 func TestConnectWebTerminalDisabledFailsBeforeBroker(t *testing.T) {
@@ -108,5 +115,22 @@ func TestDecodeTerminalJSONRejectsDuplicateUnknownAndTrailingFields(t *testing.T
 	var valid terminalAttachMessage
 	if err := decodeTerminalJSON([]byte(`{"type":"attach","ticket":"`+strings.Repeat("a", 64)+`"}`), &valid); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestConnectWebTerminalRefusesNativeEndpointWithoutPrivateControlEndpoint(t *testing.T) {
+	expires := time.Now().Add(time.Minute)
+	broker := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"proxyEndpoint": "ssh-proxy.internal:2222", "ticket": "opaque-proxy-ticket", "protocol": "ssh", "expiresAt": expires})
+	}))
+	defer broker.Close()
+	g := NewGatewayServer(nil, nil, nil, "", "", "", "", "").WithSSHTerminalAttach(unusedSSHTerminalDialer{}, false)
+	w := httptest.NewRecorder()
+	g.handleConnectAction(w, httptest.NewRequest(http.MethodPost, "/sessions/s/connect", strings.NewReader(`{"transport":"web_terminal"}`)), broker.URL, "s", "operator")
+	if w.Code != http.StatusServiceUnavailable {
+		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+	}
+	if strings.Contains(w.Body.String(), "ssh-proxy") {
+		t.Fatalf("internal endpoint leaked in refusal: %s", w.Body.String())
 	}
 }

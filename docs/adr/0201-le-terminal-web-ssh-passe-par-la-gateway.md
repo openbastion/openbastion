@@ -82,7 +82,7 @@ Le relais interne est distinct du WebSocket public. Le navigateur ne connaît ni
 
 `pkg/terminalstream` porte les constantes et le décodeur strict du contrôle `resize`, partagés par les deux services. Il définit les deux sous-protocoles, les limites de trames et les délais du contrat. Les transports restent WebSocket sur HTTP Upgrade : le projet n'introduit pas un faux RPC gRPC pour transporter un flux interactif.
 
-**Conséquence de mise en œuvre :** le prochain incrément ajoute le dialer mTLS de la Gateway et le handler WebSocket interne du SSH Proxy, en réutilisant `PendingSessions`, `proxycore.Listener`, `RecordingTap` et `sshcodec.Codec`. L'endpoint TCP SSH natif et ses clients ne changent pas.
+**Conséquence de mise en œuvre :** le dialer mTLS de la Gateway et le handler WebSocket interne du SSH Proxy sont implémentés. Le ticket de connexion conserve deux adresses distinctes : `proxyEndpoint` est l'écoute TCP SSH native, tandis que `proxyControlEndpoint` est l'hôte:port HTTP interne du même proxy sélectionné par le pool déterministe du Broker. Seul le Gateway reçoit `proxyControlEndpoint` ; il ne le renvoie jamais au navigateur ni au client SSH natif. Le routage WebSocket ne doit jamais être dérivé de `proxyEndpoint`.
 
 
 ## Implémentation Gateway — cycle de vie des rattachements
@@ -116,3 +116,15 @@ Le SSH Proxy expose désormais `GET /internal/v1/terminal` sur son listener HTTP
 - les dimensions de redimensionnement sont appliquées avec `ssh.Session.WindowChange`. Les erreurs de setup ferment le canal sans envoyer d'acquittement `ready`.
 
 L'acceptation WebSocket interne ne vérifie pas `Origin` : ce endpoint n'est pas une surface navigateur et son contrôle d'accès est l'identité mTLS `api-gateway` imposée par le serveur HTTP. Le Gateway reste le seul point d'entrée navigateur et valide lui-même l'Origin.
+
+
+## Contrat de routage privé — deux endpoints distincts
+
+Le Session Broker renvoie au Gateway, dans sa réponse interne de connexion, `proxyControlEndpoint` en plus de `proxyEndpoint`. Après vérification de l'identité du demandeur et de l'état actif de la session, il résout cet endpoint avant d'émettre un scope Vault ou un ticket ; une configuration invalide échoue donc sans créer de ticket orphelin. Le premier est dérivé de l'URL de contrôle de l'instance déterministe sélectionnée par `ProxyPool` (même hachage de rendez-vous que l'émission du ticket) ; le second reste l'adresse publique du listener SSH TCP. Le Gateway utilise exclusivement `proxyControlEndpoint` pour le dialer mTLS `/internal/v1/terminal`. Il retire ce champ de toute réponse native destinée à un client. L'absence de ce champ rend le transport `web_terminal` indisponible : aucun repli sur le port SSH natif n'est autorisé.
+
+## Tests d'intégration
+
+- Le test de processus `TestSSHWebTerminal_RealProxyProcessToRealTarget` démarre le binaire SSH Proxy, un faux Vault HTTP, un faux Audit HTTP et une véritable cible SSH. Il vérifie l'établissement du ticket, le `ready` après ouverture du shell cible, le flux terminal bidirectionnel et le rejet du rejeu. Il ne nécessite pas PostgreSQL ni Command Recorder (politique best-effort explicitement réservée à ce test de transport).
+- Le test mTLS du SSH Proxy démarre un vrai listener TLS avec certificats de test et vérifie que seul `api-gateway` peut ouvrir le WebSocket, que le ticket est consommé une seule fois et qu'un appelant `session-broker` est refusé avant consommation.
+- Le test du dialer Gateway vérifie l'identité mTLS du pair, le chemin privé, le sous-protocole et le ticket exclusivement dans l'en-tête Authorization.
+- Les tests du pool vérifient que l'endpoint de contrôle correspond au même propriétaire déterministe que le ticket, même avec un ordre d'instances différent entre deux réplicas Broker.

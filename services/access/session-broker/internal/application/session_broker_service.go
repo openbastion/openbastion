@@ -764,6 +764,33 @@ func (s *SessionBrokerService) Connect(ctx context.Context, sessionID, callerID 
 	return
 }
 
+// ProxyControlEndpointResolver exposes the selected proxy's private HTTP
+// listener separately from the native protocol endpoint returned to clients.
+// A Gateway must use this endpoint for the private WebSocket relay (ADR-0201).
+type ProxyControlEndpointResolver interface {
+	ProxyControlEndpoint(protocol, sessionID string) (string, error)
+}
+
+// ConnectDetailsWithProxyControl is ConnectDetails plus the private HTTP
+// endpoint of the same deterministic proxy instance that issued the ticket.
+// The public/native endpoint remains unchanged for SSH clients.
+func (s *SessionBrokerService) ConnectDetailsWithProxyControl(ctx context.Context, sessionID, callerID string, choice domain.ScreenChoice) (proxyEndpoint, connectionTicket, protocol string, expiresAt time.Time, proxyControlEndpoint string, err error) {
+	// Resolve the private route before ConnectDetails issues a Vault scope or proxy ticket.
+	// A malformed pool entry must not leave an otherwise valid, unreachable ticket behind.
+	if sess, lookupErr := s.sessions.Get(ctx, sessionID); lookupErr == nil && sess.Protocol == "ssh" &&
+		sess.RequireAttested() == nil && callerID != "" && callerID == sess.RequestedBy && sess.EffectiveStatus(s.clock()) == domain.StatusActive {
+		if resolver, ok := s.proxy.(ProxyControlEndpointResolver); ok {
+			proxyControlEndpoint, err = resolver.ProxyControlEndpoint(sess.Protocol, sessionID)
+			if err != nil {
+				err = fmt.Errorf("resolving SSH proxy control endpoint: %w", err)
+				return
+			}
+		}
+	}
+	proxyEndpoint, connectionTicket, protocol, expiresAt, err = s.ConnectDetails(ctx, sessionID, callerID, choice)
+	return
+}
+
 // ConnectDetails is Connect with the stored protocol included for the Gateway's
 // screen-attach contract. Protocol is read from the persisted session, never the request.
 //

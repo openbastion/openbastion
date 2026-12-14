@@ -1194,9 +1194,17 @@ func writeVideoRecordingAPIError(w http.ResponseWriter, statusCode int, code, me
 // splitSessionPath splits "/sessions/{id}" or "/sessions/{id}/{action}". Any other
 // shape — an empty id, a third segment — is not a session route.
 type brokerConnectionTicket struct {
+	ProxyEndpoint        string    `json:"proxyEndpoint"`
+	ProxyControlEndpoint string    `json:"proxyControlEndpoint"`
+	Ticket               string    `json:"ticket"`
+	Protocol             string    `json:"protocol"`
+	ExpiresAt            time.Time `json:"expiresAt"`
+}
+
+type gatewayConnectionTicketResponse struct {
 	ProxyEndpoint string    `json:"proxyEndpoint"`
 	Ticket        string    `json:"ticket"`
-	Protocol      string    `json:"protocol"`
+	Protocol      string    `json:"protocol,omitempty"`
 	ExpiresAt     time.Time `json:"expiresAt"`
 }
 
@@ -1315,11 +1323,11 @@ func (g *GatewayServer) handleConnectAction(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	if choice.Transport == "web_terminal" {
-		if ticket.Protocol != "ssh" || g.sshTerminalSessions == nil || g.sshTerminalDialer == nil || ticket.Ticket == "" || ticket.ProxyEndpoint == "" || !ticket.ExpiresAt.After(time.Now()) {
+		if ticket.Protocol != "ssh" || g.sshTerminalSessions == nil || g.sshTerminalDialer == nil || ticket.Ticket == "" || ticket.ProxyControlEndpoint == "" || !ticket.ExpiresAt.After(time.Now()) {
 			http.Error(w, "SSH web terminal unavailable", http.StatusServiceUnavailable)
 			return
 		}
-		attachID, err := g.sshTerminalSessions.RegisterConnection(gatewayinfra.SSHTerminalAttach{SessionID: sessionID, UserID: callerID, Endpoint: ticket.ProxyEndpoint, Ticket: ticket.Ticket, ExpiresAt: ticket.ExpiresAt})
+		attachID, err := g.sshTerminalSessions.RegisterConnection(gatewayinfra.SSHTerminalAttach{SessionID: sessionID, UserID: callerID, Endpoint: ticket.ProxyControlEndpoint, Ticket: ticket.Ticket, ExpiresAt: ticket.ExpiresAt})
 		if err != nil {
 			http.Error(w, "SSH web terminal unavailable", http.StatusServiceUnavailable)
 			return
@@ -1343,12 +1351,12 @@ func (g *GatewayServer) handleConnectAction(w http.ResponseWriter, r *http.Reque
 		_ = json.NewEncoder(w).Encode(terminalAttachResponse{Protocol: "ssh", Attach: attachPath, AttachID: attachID, ExpiresAt: ticket.ExpiresAt})
 		return
 	}
-	// A screen ticket (VNC, and RDP since ADR-0088) never reaches the browser: only SSH's answer
-	// goes through as it came.
+	// The internal proxy-control endpoint is never returned to a native client. A native SSH
+	// client receives only its public TCP endpoint and one-use SSH ticket.
 	if ticket.Protocol != "vnc" && ticket.Protocol != "rdp" {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(resp.StatusCode)
-		_, _ = w.Write(data)
+		_ = json.NewEncoder(w).Encode(gatewayConnectionTicketResponse{ProxyEndpoint: ticket.ProxyEndpoint, Ticket: ticket.Ticket, Protocol: ticket.Protocol, ExpiresAt: ticket.ExpiresAt})
 		return
 	}
 	if g.screenAttaches == nil || g.screenDialer == nil || ticket.Ticket == "" || ticket.ProxyEndpoint == "" || !ticket.ExpiresAt.After(time.Now()) {

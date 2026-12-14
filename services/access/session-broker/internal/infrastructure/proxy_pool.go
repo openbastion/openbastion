@@ -6,6 +6,9 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"net"
+	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -87,6 +90,24 @@ func (p *ProxyPool) EstablishSession(ctx context.Context, sessionID, protocol, t
 		return "", "", fmt.Errorf("%s: %w", in.Name, err)
 	}
 	return endpoint, ticket, nil
+}
+
+// ControlEndpoint returns the HTTP listener host:port of the deterministic
+// owner of sessionID. ProxyInstance.Name is the configured internal URL
+// (scheme://host:port), while EstablishSession's public endpoint is the native
+// protocol listener and must never be used for Gateway WebSocket dialing.
+func (p *ProxyPool) ControlEndpoint(sessionID string) (string, error) {
+	in := p.selected(sessionID)
+	u, err := url.Parse(in.Name)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" {
+		return "", fmt.Errorf("proxy instance %q has no valid internal control endpoint", in.Name)
+	}
+	host, port, err := net.SplitHostPort(u.Host)
+	portNumber, portErr := strconv.Atoi(port)
+	if err != nil || host == "" || portErr != nil || portNumber < 1 || portNumber > 65535 {
+		return "", fmt.Errorf("proxy instance %q has no valid internal host:port", in.Name)
+	}
+	return u.Host, nil
 }
 
 // InjectVaultSecret sends the scope to the same deterministic instance that owns

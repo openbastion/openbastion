@@ -35,6 +35,20 @@ func (r *ProtocolProxyRouter) EstablishSession(ctx context.Context, sessionID, p
 	}
 	return pool.EstablishSession(ctx, sessionID, protocol, targetHost, targetUser, scopeToken, ttl, breakGlass, clipboard, screen)
 }
+
+// ProxyControlEndpoint returns the internal HTTP host:port of the exact
+// deterministic proxy instance that owns the session ticket.
+func (r *ProtocolProxyRouter) ProxyControlEndpoint(protocol, sessionID string) (string, error) {
+	if protocol == "rdp" {
+		protocol = "vnc"
+	}
+	pool := r.pools[protocol]
+	if pool == nil {
+		return "", fmt.Errorf("no proxy pool for protocol %q", protocol)
+	}
+	return pool.ControlEndpoint(sessionID)
+}
+
 func (r *ProtocolProxyRouter) RevokeSession(ctx context.Context, protocol, sessionID string, remaining time.Duration) error {
 	if protocol == "rdp" {
 		protocol = "vnc"
