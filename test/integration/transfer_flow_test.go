@@ -7,10 +7,12 @@ package integration_test
 // server on the target, refused before ADR-0082.
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -23,14 +25,20 @@ import (
 	"testing"
 	"time"
 
+	"github.com/coder/websocket"
+	"github.com/openbastion/openbastion/pkg/sftpstream"
 	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
 )
 
 // startTransferTarget serves, for user/password, the sftp subsystem and execs, both on the local
 // filesystem. An exec is run as an sshd runs it, by `sh -c`, and its real exit status is sent.
-func startTransferTarget(t *testing.T, user, password string) string {
+func startTransferTarget(t *testing.T, user, password string, roots ...string) string {
 	t.Helper()
+	root := ""
+	if len(roots) > 0 {
+		root = roots[0]
+	}
 	signer := targetHostSigner // the key every account is pinned to (ADR-0039)
 	cfg := &ssh.ServerConfig{PasswordCallback: func(m ssh.ConnMetadata, p []byte) (*ssh.Permissions, error) {
 		if m.User() == user && string(p) == password {
@@ -68,7 +76,13 @@ func startTransferTarget(t *testing.T, user, password string) string {
 							switch r.Type {
 							case "subsystem":
 								_ = r.Reply(true, nil)
-								srv, err := sftp.NewServer(ch)
+								var srv *sftp.Server
+								var err error
+								if root == "" {
+									srv, err = sftp.NewServer(ch)
+								} else {
+									srv, err = sftp.NewServer(ch, sftp.WithServerWorkingDirectory(root))
+								}
 								if err == nil {
 									_ = srv.Serve()
 								}
@@ -174,22 +188,37 @@ func TestTransferFlow_SFTPAndSCPThroughTheProxy_EachTransferRecordedWithItsHash(
 	authz := startService(t, root, bins["authz"], "19603")
 	authn := startService(t, root, bins["authn"], "19607", "SKIP_DEMO_SEED=1")
 	startService(t, root, bins["recorder"], "19609", "AUTHORIZATION_URL="+authz.baseURL, "AUDIT_URL="+audit.baseURL)
-	startServiceWithExtraPort(t, root, bins["proxy"], "19605", "19606", "VAULT_URL="+vault.baseURL, "AUDIT_URL="+audit.baseURL,
-		"PROXY_SERVICE_ID=ssh-proxy", "RECORDER_URL=http://127.0.0.1:19609", "RECORDING_POLICY=required")
+	proxy := startServiceWithExtraPort(t, root, bins["proxy"], "19605", "19606", "VAULT_URL="+vault.baseURL, "AUDIT_URL="+audit.baseURL,
+		"PROXY_SERVICE_ID=ssh-proxy", "RECORDER_URL=http://127.0.0.1:19609", "RECORDING_POLICY=required", "SSH_WEB_SFTP_ENABLED=true")
 	broker := startService(t, root, bins["broker"], "19604", "AUTHORIZATION_URL="+authz.baseURL, "VAULT_URL="+vault.baseURL,
 		"AUDIT_URL="+audit.baseURL, "SSH_PROXY_URL=http://127.0.0.1:19605")
 	gateway := startService(t, root, bins["gateway"], "19608", "AUTHENTICATION_URL="+authn.baseURL, "SESSION_BROKER_URL="+broker.baseURL,
 		"COMMAND_RECORDER_URL=http://127.0.0.1:19609", "VAULT_URL="+vault.baseURL, "AUTHORIZATION_URL="+authz.baseURL,
 		// One ticket per connection, and this scenario opens eleven: more than the default burst
 		// (10), which the refill does not make up for on a fast machine.
-		"SESSION_ACTION_BURST=50", "SESSION_ACTION_RATE_PER_MINUTE=60")
+		"SESSION_ACTION_BURST=50", "SESSION_ACTION_RATE_PER_MINUTE=60",
+		"OPENBASTION_ENV=test", "WEB_SSH_TERMINAL_ENABLED=true", "WEB_SSH_TERMINAL_STORE=memory", "WEB_SSH_SFTP_ENABLED=true")
 
 	const accountID = "acc_transfer"
-	targetAddr := startTransferTarget(t, "app", "app-pw")
+	remote := t.TempDir() // SFTP subsystem root for both native and browser transfers.
+	targetAddr := startTransferTarget(t, "app", "app-pw", remote)
 	authzCreatePolicy(t, authz.baseURL, []string{"platform-admin"}, "vault-admin", "vault:account-admin:*", "allow")
 	authzCreatePolicy(t, authz.baseURL, []string{"platform-admin"}, "dba", "vault:account:"+accountID, "allow")
 	authzCreatePolicy(t, authz.baseURL, []string{"platform-admin"}, "session-auditor", "recording:session:*", "allow")
 	onboardAccountFull(t, vault.baseURL, accountID, "transfer", "app", targetAddr, "app-pw", []string{"vault-admin"})
+	policyBody, _ := json.Marshal(map[string]any{"browserSftpPolicy": map[string]bool{"uploadEnabled": true, "downloadEnabled": false}, "actorId": "it-admin", "actorRoles": []string{"vault-admin"}})
+	policyReq, _ := http.NewRequest(http.MethodPut, vault.baseURL+"/vault/v1/accounts/"+accountID+"/browser-sftp-policy", bytes.NewReader(policyBody))
+	policyReq.Header.Set("Content-Type", "application/json")
+	policyResp, policyErr := http.DefaultClient.Do(policyReq)
+	if policyErr != nil {
+		t.Fatalf("set browser SFTP policy: %v", policyErr)
+	}
+	if policyResp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(policyResp.Body)
+		policyResp.Body.Close()
+		t.Fatalf("set browser SFTP policy: %d %s", policyResp.StatusCode, body)
+	}
+	policyResp.Body.Close()
 	authCreateUser(t, authn.baseURL, "operator", "Operator", "op-password-123", []string{"dba"})
 	authCreateUser(t, authn.baseURL, "auditor", "Auditor", "aud-password-123", []string{"session-auditor"})
 	operatorToken, _ := gatewayLogin(t, gateway.baseURL, "operator", "op-password-123")
@@ -208,7 +237,6 @@ func TestTransferFlow_SFTPAndSCPThroughTheProxy_EachTransferRecordedWithItsHash(
 	}
 
 	work := t.TempDir()
-	remote := t.TempDir() // the target's filesystem is this machine's: the target serves it
 	upload := filepath.Join(work, "report.txt")
 	content := []byte("the quarterly figures\n" + strings.Repeat("x", 100000))
 	if err := os.WriteFile(upload, content, 0o600); err != nil {
@@ -319,6 +347,123 @@ func TestTransferFlow_SFTPAndSCPThroughTheProxy_EachTransferRecordedWithItsHash(
 		out, err := openssh(t, ticket(t), "ssh", "-p", "19606", "operator@127.0.0.1", "id")
 		if err == nil {
 			t.Fatalf("ssh … id went through:\n%s", out)
+		}
+	})
+
+	t.Run("browser SFTP traverses Gateway and Broker, and the proxy enforces the account's upload-only grant", func(t *testing.T) {
+		webSession, status := gatewayCreateSession(t, gateway.baseURL, operatorToken, "", nil, accountID)
+		if status != http.StatusCreated {
+			t.Fatalf("create browser SFTP session: %d", status)
+		}
+		connectReq, _ := http.NewRequest(http.MethodPost, gateway.baseURL+"/sessions/"+webSession.ID+"/connect", strings.NewReader(`{"transport":"web_sftp"}`))
+		connectReq.Header.Set("Authorization", "Bearer "+operatorToken)
+		connectReq.Header.Set("Content-Type", "application/json")
+		connectResp, err := http.DefaultClient.Do(connectReq)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if connectResp.StatusCode != http.StatusOK {
+			body, _ := io.ReadAll(connectResp.Body)
+			connectResp.Body.Close()
+			t.Fatalf("browser SFTP connect: %d %s", connectResp.StatusCode, body)
+		}
+		var attach struct {
+			Protocol          string `json:"protocol"`
+			Channel           string `json:"channel"`
+			Attach            string `json:"attach"`
+			AttachID          string `json:"attachId"`
+			BrowserSFTPPolicy struct {
+				UploadEnabled   bool `json:"uploadEnabled"`
+				DownloadEnabled bool `json:"downloadEnabled"`
+			} `json:"browserSftpPolicy"`
+		}
+		if err := json.NewDecoder(connectResp.Body).Decode(&attach); err != nil {
+			connectResp.Body.Close()
+			t.Fatal(err)
+		}
+		cookies := connectResp.Cookies()
+		connectResp.Body.Close()
+		if attach.Protocol != "ssh" || attach.Channel != "sftp" || attach.Attach != "/sessions/"+webSession.ID+"/sftp" || !attach.BrowserSFTPPolicy.UploadEnabled || attach.BrowserSFTPPolicy.DownloadEnabled || len(cookies) != 1 || !cookies[0].HttpOnly {
+			t.Fatalf("unsafe or incorrect SFTP attach response: %+v cookies=%+v", attach, cookies)
+		}
+		ticketReq, _ := http.NewRequest(http.MethodPost, gateway.baseURL+"/sessions/"+webSession.ID+"/sftp/attach-ticket", strings.NewReader(`{"attachId":"`+attach.AttachID+`"}`))
+		ticketReq.Header.Set("Authorization", "Bearer "+operatorToken)
+		ticketReq.Header.Set("Content-Type", "application/json")
+		ticketReq.AddCookie(cookies[0])
+		ticketResp, err := http.DefaultClient.Do(ticketReq)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ticketResp.StatusCode != http.StatusOK {
+			body, _ := io.ReadAll(ticketResp.Body)
+			ticketResp.Body.Close()
+			t.Fatalf("SFTP attach ticket: %d %s", ticketResp.StatusCode, body)
+		}
+		var oneShot struct {
+			Ticket   string `json:"ticket"`
+			Channel  string `json:"channel"`
+			AttachID string `json:"attachId"`
+		}
+		if err := json.NewDecoder(ticketResp.Body).Decode(&oneShot); err != nil {
+			ticketResp.Body.Close()
+			t.Fatal(err)
+		}
+		ticketResp.Body.Close()
+		if oneShot.Ticket == "" || oneShot.Channel != "sftp" || oneShot.AttachID != attach.AttachID {
+			t.Fatalf("invalid SFTP ticket: %+v", oneShot)
+		}
+		wsURL := "ws://" + strings.TrimPrefix(gateway.baseURL, "http://") + attach.Attach
+		wsHeaders := make(http.Header)
+		wsHeaders.Set("Cookie", cookies[0].Name+"="+cookies[0].Value)
+		wsHeaders.Set("Origin", gateway.baseURL)
+		ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+		defer cancel()
+		ws, response, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{HTTPHeader: wsHeaders, Subprotocols: []string{sftpstream.BrowserSubprotocol}})
+		if err != nil {
+			t.Fatalf("Gateway SFTP WebSocket attach (response=%v): %v", response, err)
+		}
+		defer ws.Close(websocket.StatusNormalClosure, "integration complete")
+		attachMessage, _ := json.Marshal(map[string]string{"type": "attach", "ticket": oneShot.Ticket})
+		if err := ws.Write(ctx, websocket.MessageText, attachMessage); err != nil {
+			t.Fatal(err)
+		}
+		typ, ack, err := ws.Read(ctx)
+		if err != nil || typ != websocket.MessageText || !strings.Contains(string(ack), `"type":"attached"`) || strings.Contains(string(ack), oneShot.Ticket) {
+			t.Fatalf("SFTP attach ack type=%v data=%q err=%v", typ, ack, err)
+		}
+		pipe := &browserSFTPWebSocketPipe{ctx: ctx, ws: ws}
+		client, err := sftp.NewClientPipe(pipe, pipe)
+		if err != nil {
+			t.Fatalf("SFTP v3 negotiation through Gateway: %v", err)
+		}
+		content := []byte("browser SFTP through Gateway\n" + strings.Repeat("upload-only-", 2048))
+		file, err := client.OpenFile("browser-upload.txt", os.O_WRONLY|os.O_CREATE|os.O_TRUNC)
+		if err != nil {
+			t.Fatalf("browser upload open: %v\nGateway logs:\n%s\nBroker logs:\n%s\nProxy logs:\n%s", err, gateway.out.String(), broker.out.String(), proxy.out.String())
+		}
+		if _, err := io.Copy(file, bytes.NewReader(content)); err != nil {
+			t.Fatalf("browser upload: %v", err)
+		}
+		if err := file.Close(); err != nil {
+			t.Fatalf("browser upload close: %v", err)
+		}
+		if got, err := os.ReadFile(filepath.Join(remote, "browser-upload.txt")); err != nil || !bytes.Equal(got, content) {
+			t.Fatalf("target browser upload mismatch: %v", err)
+		}
+		if _, err := client.Open("report.txt"); err == nil {
+			t.Fatal("browser download succeeded despite the account's downloadEnabled=false policy")
+		}
+		_ = client.Close()
+		var commands []string
+		waitUntil(t, 10*time.Second, "browser SFTP transfer recording", func() bool {
+			_, _, page := gatewayGetRecording(t, gateway.baseURL, auditorToken, webSession.ID, "?pageSize=100")
+			commands = page.commands()
+			return strings.Contains(strings.Join(commands, "\n"), "sftp browser transfer result")
+		})
+		all := strings.Join(commands, "\n")
+		sum := shaHex(content)
+		if !strings.Contains(all, "sftp browser transfer intent") || !strings.Contains(all, "direction=upload") || !strings.Contains(all, "status=complete") || !strings.Contains(all, "sha256 "+sum) || strings.Contains(all, string(content)) {
+			t.Fatalf("browser SFTP recording missing metadata or exposed content: %s", all)
 		}
 	})
 

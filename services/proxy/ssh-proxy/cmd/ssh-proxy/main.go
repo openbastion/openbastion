@@ -163,6 +163,7 @@ func runService() {
 		WebTerminalMaxBytesPerSecond: webTerminalRate,
 		WebSFTPMaxBytesPerSecond:     webSFTPRate,
 		WebSFTPEnabled:               webSFTPEnabled,
+		SFTPTransferAudit:            auditClient,
 		HostSigner:                   hostSigner,
 		Pending:                      pending,
 		Listener:                     listener,

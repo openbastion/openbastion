@@ -25,10 +25,50 @@ import (
 	"github.com/openbastion/openbastion/pkg/sftpstream"
 )
 
+// MaxBrowserSFTPPathBytes keeps transfer paths within Audit Service detail bounds.
+const MaxBrowserSFTPPathBytes = 256
+
 // EventRecorder records one event of a session before it is relayed (proxycore.RecordingTap):
 // an error means the event was not acknowledged, and the session must end.
 type EventRecorder interface {
 	RecordEvent(ctx context.Context, event string) error
+}
+
+// BrowserSFTPTransferEvent is the structured, content-free audit record for a
+// browser file transfer. The proxy emits intent before forwarding OPEN and a
+// result before acknowledging CLOSE (ADR-0202).
+type BrowserSFTPTransferEvent struct {
+	SessionID   string
+	OperationID string
+	Phase       string // intent or result
+	Direction   string // upload or download
+	Path        string
+	Status      string // complete, failed or incomplete (result only)
+	Reason      string // optional bounded failure reason
+	Bytes       int64
+	SHA256      string
+	DurationMS  int64
+}
+
+// BrowserSFTPTransferAuditor is optional for protocol unit tests. Production
+// browser SFTP attaches a fail-closed implementation backed by Audit Service.
+type BrowserSFTPTransferAuditor interface {
+	RecordBrowserSFTPTransfer(ctx context.Context, event BrowserSFTPTransferEvent) error
+}
+
+func (e BrowserSFTPTransferEvent) String() string {
+	if e.Phase == "intent" {
+		return fmt.Sprintf("sftp browser transfer intent id=%s direction=%s path=%s", e.OperationID, e.Direction, q(e.Path))
+	}
+	measured := fmt.Sprintf("%d bytes, sha256 %s", e.Bytes, e.SHA256)
+	if e.SHA256 == "" {
+		measured = fmt.Sprintf("%d bytes, sha256 not computed", e.Bytes)
+	}
+	result := fmt.Sprintf("sftp browser transfer result id=%s direction=%s status=%s path=%s %s duration_ms=%d", e.OperationID, e.Direction, e.Status, q(e.Path), measured, e.DurationMS)
+	if e.Reason != "" {
+		result += " reason=" + q(e.Reason)
+	}
+	return result
 }
 
 // MaxSFTPPacket bounds an SFTP packet: OpenSSH uses at most 256 KiB.
@@ -119,8 +159,6 @@ type pendingRead struct {
 
 type pendingWrite struct {
 	handle string
-	offset int64
-	data   []byte
 }
 
 // sftpWatch is the state shared by the two directions of one SFTP session.
@@ -178,7 +216,7 @@ func browserTransferID() (string, error) {
 // validateBrowserSFTPPath accepts only canonical relative paths. The SFTP
 // subsystem's initial working directory is the browser's virtual root.
 func validateBrowserSFTPPath(value string) error {
-	if value == "" || !utf8.ValidString(value) || strings.ContainsAny(value, "\\\x00") || path.IsAbs(value) || path.Clean(value) != value {
+	if value == "" || len(value) > MaxBrowserSFTPPathBytes || !utf8.ValidString(value) || strings.ContainsAny(value, "\\\x00") || path.IsAbs(value) || path.Clean(value) != value {
 		return fmt.Errorf("sftp: browser path is invalid")
 	}
 	for _, r := range value {
@@ -237,19 +275,39 @@ func (w *sftpWatch) handleClosingLocked(handle string) bool {
 	return false
 }
 
-func (w *sftpWatch) browserTransferEvent(f *sftpFile, status string) string {
-	direction, measured := "download", f.down.summary()
+func (w *sftpWatch) browserTransferRecord(f *sftpFile, phase, status string) BrowserSFTPTransferEvent {
+	direction, measured := "download", f.down
 	if f.writes {
-		direction, measured = "upload", f.up.summary()
+		direction, measured = "upload", f.up
 	}
-	if status != "complete" {
-		if f.writes {
-			measured = fmt.Sprintf("%d bytes", f.up.size)
-		} else {
-			measured = fmt.Sprintf("%d bytes", f.down.size)
-		}
+	digest := ""
+	if phase == "result" && measured != nil && measured.sequential && measured.next == measured.size {
+		digest = hex.EncodeToString(measured.sum.Sum(nil))
 	}
-	return fmt.Sprintf("sftp browser transfer result id=%s direction=%s status=%s path=%s %s duration_ms=%d", f.operationID, direction, status, q(f.path), measured, time.Since(f.openedAt).Milliseconds())
+	record := BrowserSFTPTransferEvent{
+		OperationID: f.operationID, Phase: phase, Direction: direction, Path: f.path,
+		Status: status, DurationMS: time.Since(f.openedAt).Milliseconds(),
+	}
+	if measured != nil {
+		record.Bytes = measured.size
+	}
+	record.SHA256 = digest
+	return record
+}
+
+func (w *sftpWatch) recordBrowserTransfer(ctx context.Context, f *sftpFile, phase, status string) error {
+	return w.recordBrowserTransferRecord(ctx, w.browserTransferRecord(f, phase, status))
+}
+
+func (w *sftpWatch) recordBrowserTransferRecord(ctx context.Context, record BrowserSFTPTransferEvent) error {
+	if auditor, ok := w.events.(BrowserSFTPTransferAuditor); ok {
+		return auditor.RecordBrowserSFTPTransfer(ctx, record)
+	}
+	return w.events.RecordEvent(ctx, record.String())
+}
+
+func (w *sftpWatch) browserTransferEvent(f *sftpFile, status string) string {
+	return w.browserTransferRecord(f, "result", status).String()
 }
 
 // finishIncomplete closes the audit record for every file interrupted before
@@ -284,7 +342,7 @@ func (w *sftpWatch) finishIncomplete(ctx context.Context) error {
 		if f.failed {
 			status = "failed"
 		}
-		if err := w.events.RecordEvent(recordCtx, w.browserTransferEvent(f, status)); err != nil {
+		if err := w.recordBrowserTransfer(recordCtx, f, "result", status); err != nil {
 			return fmt.Errorf("sftp: incomplete transfer result was not recorded: %w", err)
 		}
 	}
@@ -607,6 +665,7 @@ func (w *sftpWatch) request(ctx context.Context, p []byte) error {
 		}
 	}
 	var event string
+	var browserTransferFile *sftpFile
 	switch typ {
 	case fxpOpen:
 		filePath := r.string()
@@ -620,6 +679,7 @@ func (w *sftpWatch) request(ctx context.Context, p []byte) error {
 		}
 		f := &sftpFile{path: filePath, reading: flags&fxfRead != 0, writes: flags&fxfWrite != 0, up: newDirection(), down: newDirection(), openedAt: time.Now()}
 		if w.browser {
+			browserTransferFile = f
 			if attributes != 0 {
 				return fmt.Errorf("sftp: browser file attributes are not allowed")
 			}
@@ -629,9 +689,6 @@ func (w *sftpWatch) request(ctx context.Context, p []byte) error {
 			if f.reading == f.writes {
 				return fmt.Errorf("sftp: browser file open must be read-only or write-only")
 			}
-			if f.reading && !w.downloadEnabled || f.writes && !w.uploadEnabled {
-				return fmt.Errorf("sftp: browser transfer direction is disabled by account policy")
-			}
 			if f.reading && flags != fxfRead || f.writes && flags&^(fxfWrite|fxfCreate|fxfTruncate|fxfExclusive) != 0 || f.writes && flags&fxfCreate == 0 || f.writes && flags&fxfTruncate == 0 {
 				return fmt.Errorf("sftp: browser file open flags are not allowed")
 			}
@@ -640,6 +697,17 @@ func (w *sftpWatch) request(ctx context.Context, p []byte) error {
 				return fmt.Errorf("sftp: cannot create transfer identifier")
 			}
 			f.operationID = operationID
+			if f.reading && !w.downloadEnabled || f.writes && !w.uploadEnabled {
+				if err := w.recordBrowserTransfer(ctx, f, "intent", ""); err != nil {
+					return err
+				}
+				denied := w.browserTransferRecord(f, "result", "failed")
+				denied.Reason = "account_policy_denied"
+				if err := w.recordBrowserTransferRecord(ctx, denied); err != nil {
+					return err
+				}
+				return fmt.Errorf("sftp: browser transfer direction is disabled by account policy")
+			}
 			w.mu.Lock()
 			if w.openHandleCountLocked() >= sftpstream.MaxOpenHandles {
 				w.mu.Unlock()
@@ -679,7 +747,11 @@ func (w *sftpWatch) request(ctx context.Context, p []byte) error {
 					return fmt.Errorf("sftp: browser upload acknowledgement is still pending")
 				}
 			}
-			w.pendingWrites[id] = pendingWrite{handle: handle, offset: int64(offset), data: data}
+			// Hash bytes as they enter the proxy, before forwarding. A failed or
+			// interrupted target acknowledgement still has a precise attempted
+			// payload digest in the audit result.
+			f.up.add(int64(offset), data)
+			w.pendingWrites[id] = pendingWrite{handle: handle}
 		} else if f != nil {
 			f.up.add(int64(offset), data)
 		}
@@ -865,13 +937,19 @@ func (w *sftpWatch) request(ctx context.Context, p []byte) error {
 	if event == "" {
 		return nil
 	}
-	if err := w.events.RecordEvent(ctx, event); err != nil {
+	var recordErr error
+	if w.browser && typ == fxpOpen {
+		recordErr = w.recordBrowserTransfer(ctx, browserTransferFile, "intent", "")
+	} else {
+		recordErr = w.events.RecordEvent(ctx, event)
+	}
+	if recordErr != nil {
 		if w.browser && typ == fxpOpen {
 			w.mu.Lock()
 			delete(w.opening, id)
 			w.mu.Unlock()
 		}
-		return err
+		return recordErr
 	}
 	return nil
 }
@@ -933,12 +1011,8 @@ func (w *sftpWatch) targetToClient(ctx context.Context, from io.Reader, to io.Wr
 			w.mu.Lock()
 			if pending, ok := w.pendingWrites[id]; ok {
 				delete(w.pendingWrites, id)
-				if pendingFile := w.files[pending.handle]; pendingFile != nil {
-					if statusCode == 0 {
-						pendingFile.up.add(pending.offset, pending.data)
-					} else {
-						pendingFile.failed = true
-					}
+				if pendingFile := w.files[pending.handle]; pendingFile != nil && statusCode != 0 {
+					pendingFile.failed = true
 				}
 			}
 			if pendingRead, ok := w.reads[id]; ok && statusCode != 1 {
@@ -948,7 +1022,7 @@ func (w *sftpWatch) targetToClient(ctx context.Context, from io.Reader, to io.Wr
 			}
 			w.mu.Unlock()
 			if f != nil {
-				if err := w.events.RecordEvent(ctx, w.browserTransferEvent(f, "failed")); err != nil {
+				if err := w.recordBrowserTransfer(ctx, f, "result", "failed"); err != nil {
 					return err
 				}
 			}
@@ -957,7 +1031,7 @@ func (w *sftpWatch) targetToClient(ctx context.Context, from io.Reader, to io.Wr
 				if statusCode != 0 || file.failed {
 					status = "failed"
 				}
-				if err := w.events.RecordEvent(ctx, w.browserTransferEvent(file, status)); err != nil {
+				if err := w.recordBrowserTransfer(ctx, file, "result", status); err != nil {
 					return err
 				}
 				w.mu.Lock()

@@ -3,21 +3,31 @@ package infrastructure
 import (
 	"bytes"
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/openbastion/openbastion/pkg/proxycore"
+	"github.com/openbastion/openbastion/services/proxy/ssh-proxy/internal/sshcodec"
 )
 
 const (
-	auditDetailProtocol    = "protocol"
-	auditDetailAccountID   = "account_id"
-	auditDetailBytes       = "bytes"
-	auditDetailSHA256      = "sha256" // salted (ADR-0133 §4): SHA-256(salt || text)
-	auditDetailSalt        = "salt"
-	auditDetailInjectionID = "injection_id"
+	auditDetailProtocol       = "protocol"
+	auditDetailAccountID      = "account_id"
+	auditDetailBytes          = "bytes"
+	auditDetailSHA256         = "sha256" // salted (ADR-0133 §4): SHA-256(salt || text)
+	auditDetailTransferSHA256 = "sha256" // raw SHA-256 of transferred bytes (ADR-0202)
+	auditDetailSalt           = "salt"
+	auditDetailInjectionID    = "injection_id"
+	auditDetailTransferID     = "transfer_id"
+	auditDetailDirection      = "direction"
+	auditDetailPath           = "path"
+	auditDetailStatus         = "status"
+	auditDetailDurationMS     = "duration_ms"
+	auditDetailReason         = "reason"
 )
 
 type AuditHTTPClient struct {
@@ -29,8 +39,15 @@ type AuditHTTPClient struct {
 }
 
 func (c *AuditHTTPClient) EmitEvent(ctx context.Context, action, resourceType, resourceID string, success bool) error {
-	body, _ := json.Marshal(emitEventRequestBody{Action: action, ResourceType: resourceType, ResourceID: resourceID, Success: success})
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"/audit/v1/emit-event", bytes.NewReader(body))
+	return c.emit(ctx, emitEventRequestBody{Action: action, ResourceType: resourceType, ResourceID: resourceID, Success: success})
+}
+
+func (c *AuditHTTPClient) emit(ctx context.Context, body emitEventRequestBody) error {
+	payload, err := json.Marshal(body)
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"/audit/v1/emit-event", bytes.NewReader(payload))
 	if err != nil {
 		return err
 	}
@@ -44,6 +61,66 @@ func (c *AuditHTTPClient) EmitEvent(ctx context.Context, action, resourceType, r
 		return fmt.Errorf("emit-event: status %d", resp.StatusCode)
 	}
 	return nil
+}
+
+// RecordBrowserSFTPTransfer sends content-free transfer metadata to the Audit Service.
+// Intent is acknowledged before the proxy forwards OPEN; result is acknowledged before
+// CLOSE is acknowledged to the browser. An audit failure therefore stops the channel.
+func (c *AuditHTTPClient) RecordBrowserSFTPTransfer(ctx context.Context, event sshcodec.BrowserSFTPTransferEvent) error {
+	if ctx == nil || event.SessionID == "" || len(event.SessionID) > 128 ||
+		len(event.OperationID) != 32 || event.Path == "" || len(event.Path) > sshcodec.MaxBrowserSFTPPathBytes ||
+		(event.Direction != "upload" && event.Direction != "download") {
+		return fmt.Errorf("invalid browser SFTP transfer audit event")
+	}
+	if _, err := hex.DecodeString(event.OperationID); err != nil {
+		return fmt.Errorf("invalid browser SFTP transfer identifier")
+	}
+	details := map[string]string{
+		auditDetailTransferID: event.OperationID,
+		auditDetailDirection:  event.Direction,
+		auditDetailPath:       event.Path,
+	}
+	action, success := "", false
+	switch event.Phase {
+	case "intent":
+		if event.Status != "" || event.Bytes != 0 || event.SHA256 != "" {
+			return fmt.Errorf("invalid browser SFTP transfer intent")
+		}
+		action, success = "session.sftp_transfer_started", true
+	case "result":
+		if event.Bytes < 0 || event.Bytes > 100<<20 || event.DurationMS < 0 {
+			return fmt.Errorf("invalid browser SFTP transfer result bounds")
+		}
+		if len(event.SHA256) != 64 {
+			return fmt.Errorf("browser SFTP transfer result requires SHA-256")
+		}
+		if _, err := hex.DecodeString(event.SHA256); err != nil {
+			return fmt.Errorf("invalid browser SFTP transfer SHA-256")
+		}
+		details[auditDetailStatus] = event.Status
+		if event.Reason != "" {
+			if len(event.Reason) > 128 || strings.ContainsAny(event.Reason, "\x00\r\n") {
+				return fmt.Errorf("invalid browser SFTP transfer reason")
+			}
+			details[auditDetailReason] = event.Reason
+		}
+		details[auditDetailBytes] = strconv.FormatInt(event.Bytes, 10)
+		details[auditDetailTransferSHA256] = event.SHA256
+		details[auditDetailDurationMS] = strconv.FormatInt(event.DurationMS, 10)
+		switch event.Status {
+		case "complete":
+			action, success = "session.sftp_transfer_completed", true
+		case "failed":
+			action = "session.sftp_transfer_failed"
+		case "incomplete":
+			action = "session.sftp_transfer_incomplete"
+		default:
+			return fmt.Errorf("invalid browser SFTP transfer status")
+		}
+	default:
+		return fmt.Errorf("invalid browser SFTP transfer phase")
+	}
+	return c.emit(ctx, emitEventRequestBody{Action: action, ResourceType: "session", ResourceID: event.SessionID, Details: details, Success: success})
 }
 
 // The body of the Audit Service's emit-event, with the field names of AuditIngestion's message
@@ -137,3 +214,4 @@ func (c *AuditHTTPClient) AuditSecretInputResult(ctx context.Context, evidence p
 }
 
 var _ proxycore.SecretInputAuditor = (*AuditHTTPClient)(nil)
+var _ sshcodec.BrowserSFTPTransferAuditor = (*AuditHTTPClient)(nil)

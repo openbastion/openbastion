@@ -73,6 +73,15 @@ describe("ADR-0202 browser SFTP contract", () => {
     expect(sftpWebSocketURL("/sessions/s-1/sftp?ticket=secret")).toBeNull();
   });
 
+  it("refuses paths larger than the Audit Service detail bound before sending SFTP requests", async () => {
+    const socket = new FakeSocket();
+    const client = new SFTPClient(socket as unknown as WebSocket);
+    const init = client.init(); socket.emit(packet(2, u32(3))); await init;
+    await expect(client.list("x".repeat(257))).rejects.toThrow("invalid path");
+    expect(socket.sent).toHaveLength(1); // INIT only.
+    await client.close();
+  });
+
   it("interrupts an active request without sending a concurrent CLOSE", async () => {
     const socket = new FakeSocket();
     const client = new SFTPClient(socket as unknown as WebSocket);

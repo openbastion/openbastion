@@ -171,7 +171,7 @@ function safeName(name: string): boolean {
   return name !== "" && name !== "." && name !== ".." && !/[\\/\x00-\x1f\x7f\p{Cf}]/u.test(name) && name.length <= 255;
 }
 function safeRelativePath(value: string): boolean {
-  return value === "." || (value.length > 0 && value.length <= 4096 && !value.startsWith("/") && !value.includes("\\") && !/[\x00-\x1f\x7f\p{Cf}]/u.test(value) && value.split("/").every((part) => part !== "" && part !== "." && part !== ".."));
+  return value === "." || (value.length > 0 && encoder.encode(value).length <= 256 && !value.startsWith("/") && !value.includes("\\") && !/[\x00-\x1f\x7f\p{Cf}]/u.test(value) && value.split("/").every((part) => part !== "" && part !== "." && part !== ".."));
 }
 function childPath(parent: string, name: string): string {
   if (!safeName(name)) throw new Error("invalid filename returned by SFTP server");
@@ -299,7 +299,10 @@ export class SFTPClient {
             result.reader.string(); // longname is display-only and not trusted
             const attrs = readAttributes(result.reader);
             if (name === "." || name === "..") continue;
-            entries.push({ name, path: childPath(path, name), kind: attrs.kind, size: attrs.size });
+            if (!safeName(name)) throw new Error("invalid directory entry name");
+            const entryPath = childPath(path, name);
+            if (!safeRelativePath(entryPath)) throw new Error("directory entry path exceeds the audit limit");
+            entries.push({ name, path: entryPath, kind: attrs.kind, size: attrs.size });
           }
         }
       } finally { await this.closeHandle(handle); }

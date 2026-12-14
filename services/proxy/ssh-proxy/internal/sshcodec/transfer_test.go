@@ -409,8 +409,8 @@ func TestBrowserSFTPBoundsDirectoryEntriesAndAuditsInterruptedTransfer(t *testin
 	if err := w.finishIncomplete(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(strings.Join(j.log, "\n"), "status=incomplete") || strings.Contains(j.log[len(j.log)-1], "sha256") {
-		t.Fatalf("interrupted transfer was not recorded without a full digest: %v", j.log)
+	if !strings.Contains(strings.Join(j.log, "\n"), "status=incomplete") || !strings.Contains(j.log[len(j.log)-1], "7 bytes, sha256 "+sha([]byte("partial"))) {
+		t.Fatalf("interrupted transfer was not recorded with its attempted-byte digest: %v", j.log)
 	}
 }
 
@@ -596,6 +596,50 @@ func TestBrowserSFTPResultAuditFailureBlocksCloseAcknowledgement(t *testing.T) {
 	}
 }
 
+func TestBrowserSFTPPathMustFitAuditDetailBound(t *testing.T) {
+	path := strings.Repeat("x", MaxBrowserSFTPPathBytes+1)
+	if err := validateBrowserSFTPPath(path); err == nil {
+		t.Fatal("path exceeding audit detail limit must be refused")
+	}
+}
+
+type failingSFTPEventRecorder struct{ events []string }
+
+func (r *failingSFTPEventRecorder) RecordEvent(_ context.Context, event string) error {
+	r.events = append(r.events, event)
+	return errors.New("audit unavailable")
+}
+
+func TestBrowserSFTPAuditFailureStopsBeforeTargetOpen(t *testing.T) {
+	recorder := &failingSFTPEventRecorder{}
+	w := newBrowserSFTPWatch(recorder, true, true)
+	err := w.request(context.Background(), pkt(fxpOpen, 90, "upload.txt", uint32(fxfWrite|fxfCreate|fxfTruncate), uint32(0)))
+	if err == nil || !strings.Contains(err.Error(), "audit unavailable") {
+		t.Fatalf("expected fail-closed audit error, got %v", err)
+	}
+	if len(recorder.events) != 1 || !strings.Contains(recorder.events[0], "transfer intent") {
+		t.Fatalf("intent was not the only recorded event: %v", recorder.events)
+	}
+	if len(w.opening) != 0 || len(w.files) != 0 {
+		t.Fatalf("target OPEN remained pending after audit failure: opening=%d files=%d", len(w.opening), len(w.files))
+	}
+}
+
+func TestBrowserSFTPDeniedDirectionIsAuditedBeforeRejectingOpen(t *testing.T) {
+	j := &journal{}
+	w := newBrowserSFTPWatch(j, true, false)
+	err := w.request(context.Background(), pkt(fxpOpen, 91, "private.txt", uint32(fxfRead), uint32(0)))
+	if err == nil || !strings.Contains(err.Error(), "disabled by account policy") {
+		t.Fatalf("download should be denied by account policy: %v", err)
+	}
+	if len(j.log) != 2 || !strings.Contains(j.log[0], "transfer intent") || !strings.Contains(j.log[1], "status=failed") || !strings.Contains(j.log[1], "reason=\"account_policy_denied\"") {
+		t.Fatalf("denied direction was not fully audited: %v", j.log)
+	}
+	if _, ok := w.opening[91]; ok {
+		t.Fatal("denied open was left pending for forwarding")
+	}
+}
+
 func TestBrowserSFTPFailedWriteAcknowledgementProducesFailedResult(t *testing.T) {
 	j := &journal{}
 	w := newBrowserSFTPWatch(j, true, true)
@@ -618,7 +662,7 @@ func TestBrowserSFTPFailedWriteAcknowledgementProducesFailedResult(t *testing.T)
 	if err := w.targetToClient(ctx, bytes.NewReader(pkt(fxpStatus, 33, uint32(0), "", "")), &bytes.Buffer{}); err != nil {
 		t.Fatal(err)
 	}
-	if len(j.log) != 2 || !strings.Contains(j.log[1], "status=failed") || !strings.Contains(j.log[1], "0 bytes") || strings.Contains(j.log[1], "sha256") {
-		t.Fatalf("failed upload was not recorded accurately: %v", j.log)
+	if len(j.log) != 2 || !strings.Contains(j.log[1], "status=failed") || !strings.Contains(j.log[1], "13 bytes, sha256 "+sha([]byte("not committed"))) {
+		t.Fatalf("failed upload was not recorded with its attempted-byte digest: %v", j.log)
 	}
 }

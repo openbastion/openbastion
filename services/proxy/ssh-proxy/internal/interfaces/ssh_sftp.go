@@ -129,7 +129,7 @@ func (s *sshSFTPStream) Write(p []byte) (int, error) {
 }
 
 func (s *SSHServer) serveWebSFTP(ctx context.Context, ws *websocket.Conn, pending *infrastructure.PendingSession) {
-	if pending == nil || (!pending.BrowserSFTPUploadEnabled && !pending.BrowserSFTPDownloadEnabled) || s.Listener == nil || s.Pending == nil || s.WebSFTPMaxBytesPerSecond < sftpstream.MinMaxBytesPerSecond || s.WebSFTPMaxBytesPerSecond > sftpstream.MaxMaxBytesPerSecond {
+	if pending == nil || (!pending.BrowserSFTPUploadEnabled && !pending.BrowserSFTPDownloadEnabled) || s.Listener == nil || s.Pending == nil || s.SFTPTransferAudit == nil || s.WebSFTPMaxBytesPerSecond < sftpstream.MinMaxBytesPerSecond || s.WebSFTPMaxBytesPerSecond > sftpstream.MaxMaxBytesPerSecond {
 		_ = ws.Close(websocket.StatusPolicyViolation, "invalid SFTP session")
 		return
 	}
@@ -145,6 +145,7 @@ func (s *SSHServer) serveWebSFTP(ctx context.Context, ws *websocket.Conn, pendin
 		_ = ws.Close(websocket.StatusPolicyViolation, "recording unavailable")
 		return
 	}
+	events := &browserSFTPEventRecorder{sessionID: pending.SessionID, recording: tap, auditor: s.SFTPTransferAudit}
 	dialer := net.Dialer{Timeout: 10 * time.Second}
 	target, err := dialer.DialContext(ctx, "tcp", pending.TargetHost)
 	if err != nil {
@@ -162,7 +163,7 @@ func (s *SSHServer) serveWebSFTP(ctx context.Context, ws *websocket.Conn, pendin
 	stream := newSSHSFTPStream(streamCtx, ws)
 	codec := &sshcodec.Codec{
 		TargetUser: pending.TargetUser, SessionID: pending.SessionID,
-		Recorder: tap, Events: tap, DialTimeout: s.DialTimeout, TargetHost: pending.TargetHost,
+		Recorder: tap, Events: events, DialTimeout: s.DialTimeout, TargetHost: pending.TargetHost,
 		MaxBytesPerSecond: s.WebSFTPMaxBytesPerSecond, Mode: sshcodec.ModeSFTP, BrowserSFTP: true,
 		BrowserSFTPUploadEnabled: pending.BrowserSFTPUploadEnabled, BrowserSFTPDownloadEnabled: pending.BrowserSFTPDownloadEnabled,
 		OnReady: func() {
@@ -185,3 +186,37 @@ func (s *SSHServer) serveWebSFTP(ctx context.Context, ws *websocket.Conn, pendin
 }
 
 var _ io.ReadWriter = (*sshSFTPStream)(nil)
+
+// browserSFTPEventRecorder sends transfer intent/results to Audit Service and also keeps the
+// human-readable event in the session recording. Audit is authoritative and fail-closed.
+type browserSFTPEventRecorder struct {
+	sessionID string
+	recording sshcodec.EventRecorder
+	auditor   sshcodec.BrowserSFTPTransferAuditor
+}
+
+func (r *browserSFTPEventRecorder) RecordEvent(ctx context.Context, event string) error {
+	return r.recording.RecordEvent(ctx, event)
+}
+
+func (r *browserSFTPEventRecorder) RecordBrowserSFTPTransfer(ctx context.Context, event sshcodec.BrowserSFTPTransferEvent) error {
+	event.SessionID = r.sessionID
+	if err := r.auditor.RecordBrowserSFTPTransfer(ctx, event); err != nil {
+		return err
+	}
+	if err := r.recording.RecordEvent(ctx, event.String()); err != nil {
+		// An intent whose session recording was refused never reaches the target. Close its
+		// audit lifecycle with a failed result so it cannot be mistaken for a completed transfer.
+		if event.Phase == "intent" {
+			failed := event
+			failed.Phase = "result"
+			failed.Status = "failed"
+			failed.Bytes = 0
+			failed.DurationMS = 0
+			failed.SHA256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+			_ = r.auditor.RecordBrowserSFTPTransfer(ctx, failed)
+		}
+		return err
+	}
+	return nil
+}

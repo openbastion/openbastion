@@ -35,6 +35,8 @@ type SSHServer struct {
 	WebTerminalMaxBytesPerSecond int64
 	WebSFTPMaxBytesPerSecond     int64
 	WebSFTPEnabled               bool
+	// SFTPTransferAudit is mandatory for browser SFTP; missing audit means no file channel.
+	SFTPTransferAudit sshcodec.BrowserSFTPTransferAuditor
 
 	// SecretTyperReady registers the active SSH target input stream for the
 	// authenticated session-control path (ADR-0097). It is deliberately a
