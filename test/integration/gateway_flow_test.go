@@ -380,6 +380,38 @@ func TestGatewayFlow_LoginThroughRealSSHConnection_AcrossSevenRealProcesses(t *t
 	}
 	_ = replayConn.Close(websocket.StatusNormalClosure, "replay test")
 
+	// Terminate the active SSH session through the public Gateway. The Broker
+	// revokes the proxy ticket first; after its successful response, Gateway
+	// revokes the browser registry and cancels the relay context as well.
+	terminateReq, _ := http.NewRequest(http.MethodDelete, gateway.baseURL+"/sessions/"+webSession.ID, nil)
+	terminateReq.Header.Set("Authorization", "Bearer "+token)
+	terminateResp, err := http.DefaultClient.Do(terminateReq)
+	if err != nil {
+		t.Fatalf("terminate browser SSH session: %v", err)
+	}
+	terminateBody, _ := io.ReadAll(terminateResp.Body)
+	terminateResp.Body.Close()
+	if terminateResp.StatusCode != http.StatusOK {
+		t.Fatalf("terminate browser SSH session: status=%d body=%s", terminateResp.StatusCode, terminateBody)
+	}
+	closeCtx, closeCancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer closeCancel()
+	if _, _, err := webTerminal.Read(closeCtx); err == nil {
+		t.Fatal("browser WebSocket remained readable after successful session termination")
+	}
+	postRevokeReq, _ := http.NewRequest(http.MethodPost, gateway.baseURL+"/sessions/"+webSession.ID+"/attach-ticket", bytes.NewBufferString(`{"attachId":"`+attach.AttachID+`"}`))
+	postRevokeReq.Header.Set("Authorization", "Bearer "+token)
+	postRevokeReq.AddCookie(cookies[0])
+	postRevokeReq.Header.Set("Content-Type", "application/json")
+	postRevokeResp, err := http.DefaultClient.Do(postRevokeReq)
+	if err != nil {
+		t.Fatalf("request attach ticket after revocation: %v", err)
+	}
+	postRevokeResp.Body.Close()
+	if postRevokeResp.StatusCode != http.StatusConflict && postRevokeResp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("revoked browser cookie/attach was accepted: status=%d", postRevokeResp.StatusCode)
+	}
+
 	t.Run("audit chain is intact after the full seven-process flow", func(t *testing.T) {
 		resp, err := http.Get(audit.baseURL + "/audit/v1/verify-chain")
 		if err != nil {
