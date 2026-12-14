@@ -19,6 +19,8 @@ Les invariants à conserver sont ceux d'ADR-0003, ADR-0008, ADR-0010, ADR-0018 e
 9. **Sécuriser le transport Redis.** TLS avec vérification du nom du serveur, authentification dédiée et ACL limitées aux clés/canaux du registre Gateway ; aucun accès public. Les commandes de lecture/écriture nécessaires seulement sont accordées. Les identifiants et la clé AES-GCM proviennent de secrets de déploiement. Les erreurs Redis ne révèlent ni tickets ni données privées au client.
 10. **Garder l'activation explicite.** Tant que Redis partagé, les scripts atomiques et la réconciliation ne sont pas opérationnels, le terminal SSH Web reste désactivé par défaut. Un mode HA ne peut pas être annoncé sur la seule présence d'une URL Redis.
 
+Le port de persistance ne transporte aucune `context.CancelFunc`. Chaque processus Gateway conserve séparément les seuls cancel funcs de ses propres relais. La consommation retourne la génération de session réservée ; le registre local refuse toute liaison d'une génération antérieure au dernier événement de révocation observé. Les événements dupliqués d'une même génération sont idempotents et ne ferment pas les relais créés après cette révocation. Le store partagé reste responsable de la réservation et de la libération du slot ; le registre local ne décide jamais de la capacité globale.
+
 **Contrats et bornes à figer avant implémentation**
 
 - Namespace versionné et préfixé par environnement/service ; clés par session, cookie, ticket et slot, avec TTL strictement bornés par l'expiration Broker et la durée maximale de session.

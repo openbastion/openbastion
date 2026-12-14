@@ -113,11 +113,13 @@ func (g *GatewayServer) handleSSHTerminalAttach(w http.ResponseWriter, r *http.R
 	}
 	sessionCtx, sessionCancel := context.WithDeadline(r.Context(), attach.ExpiresAt)
 	defer sessionCancel()
-	if !g.sshTerminalSessions.BindActive(sessionID, attach.AttachID, sessionCancel) {
+	if g.sshTerminalRelays == nil || !g.sshTerminalRelays.BindActive(sessionID, attach.AttachID, attach.Generation, sessionCancel) {
+		g.sshTerminalSessions.Release(sessionID, attach.AttachID)
 		_ = client.Close(websocket.StatusPolicyViolation, "session no longer active")
 		return
 	}
 	defer g.sshTerminalSessions.Release(sessionID, attach.AttachID)
+	defer g.sshTerminalRelays.Release(sessionID, attach.AttachID)
 	dialCtx, dialCancel := context.WithTimeout(sessionCtx, terminalstream.HandshakeTimeoutSeconds*time.Second)
 	upstream, err := g.sshTerminalDialer.Dial(dialCtx, attach.Endpoint, attach.Ticket)
 	dialCancel()

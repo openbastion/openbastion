@@ -72,6 +72,7 @@ type GatewayServer struct {
 	httpClient          *http.Client
 	screenAttaches      *gatewayinfra.ScreenAttachRegistry
 	sshTerminalSessions gatewayinfra.SSHTerminalSessionStore
+	sshTerminalRelays   *gatewayinfra.SSHTerminalRelayRegistry
 	sshTerminalDialer   interface {
 		Dial(context.Context, string, string) (*websocket.Conn, error)
 	}
@@ -98,7 +99,7 @@ func NewGatewayServer(authClient application.TokenVerifier, requestLimiter, logi
 		authenticationURL:         authenticationURL, sessionBrokerURL: sessionBrokerURL,
 		vaultURL: vaultURL, authorizationURL: authorizationURL, commandRecorderURL: commandRecorderURL,
 		httpClient:     http.DefaultClient,
-		screenAttaches: gatewayinfra.NewScreenAttachRegistry(), sshTerminalSessions: gatewayinfra.NewSSHTerminalSessionRegistry(), screenCookieSecure: true,
+		screenAttaches: gatewayinfra.NewScreenAttachRegistry(), sshTerminalSessions: gatewayinfra.NewSSHTerminalSessionRegistry(), sshTerminalRelays: gatewayinfra.NewSSHTerminalRelayRegistry(), screenCookieSecure: true,
 	}
 }
 
@@ -718,8 +719,14 @@ func (g *GatewayServer) handleSessionItem(w http.ResponseWriter, r *http.Request
 			// session as somebody else, nor give itself the role that may (ADR-0017).
 			status := g.forwardJSONStatus(w, r.Context(), http.MethodDelete, brokerPath,
 				map[string]any{"callerId": id.UserID, "actorRoles": id.Roles})
-			if status >= http.StatusOK && status < http.StatusMultipleChoices && g.sshTerminalSessions != nil {
-				g.sshTerminalSessions.RevokeSession(sessionID)
+			if status >= http.StatusOK && status < http.StatusMultipleChoices {
+				generation := uint64(0)
+				if g.sshTerminalSessions != nil {
+					generation = g.sshTerminalSessions.RevokeSession(sessionID)
+				}
+				if g.sshTerminalRelays != nil {
+					g.sshTerminalRelays.RevokeSession(sessionID, generation)
+				}
 			}
 		default:
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)

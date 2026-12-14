@@ -16,12 +16,13 @@ var ErrSSHTerminalSessionInvalid = errors.New("SSH terminal session or attach ti
 // SSHTerminalAttach holds private proxy connection data; neither endpoint nor
 // broker ticket may be serialized into a browser response.
 type SSHTerminalAttach struct {
-	SessionID string
-	UserID    string
-	AttachID  string
-	Endpoint  string
-	Ticket    string
-	ExpiresAt time.Time
+	SessionID  string
+	UserID     string
+	AttachID   string
+	Endpoint   string
+	Ticket     string
+	ExpiresAt  time.Time
+	Generation uint64
 }
 
 // SSHTerminalSessionStore is the persistence boundary for browser SSH attach state.
@@ -32,8 +33,8 @@ type SSHTerminalSessionStore interface {
 	RegisterConnection(attach SSHTerminalAttach) (string, error)
 	IssueAttachTicket(cookie, sessionID, userID, attachID string, now time.Time) (string, time.Time, error)
 	Consume(cookie, ticket, sessionID string, now time.Time) (SSHTerminalAttach, error)
-	BindActive(sessionID, attachID string, cancel context.CancelFunc) bool
-	RevokeSession(sessionID string)
+	// RevokeSession atomically advances the generation and returns its new value.
+	RevokeSession(sessionID string) uint64
 	Release(sessionID, attachID string)
 }
 
@@ -51,15 +52,16 @@ type sshTerminalPending struct {
 var _ SSHTerminalSessionStore = (*SSHTerminalSessionRegistry)(nil)
 
 type SSHTerminalSessionRegistry struct {
-	mu         sync.Mutex
-	sessions   map[string]sshTerminalSession // opaque cookie -> session identity
-	byIdentity map[string]string             // session + user -> cookie
-	pending    map[string]sshTerminalPending // attach ticket -> proxy connection
-	active     map[string]map[string]context.CancelFunc
+	mu          sync.Mutex
+	sessions    map[string]sshTerminalSession // opaque cookie -> session identity
+	byIdentity  map[string]string             // session + user -> cookie
+	pending     map[string]sshTerminalPending // attach ticket -> proxy connection
+	active      map[string]map[string]struct{}
+	generations map[string]uint64
 }
 
 func NewSSHTerminalSessionRegistry() *SSHTerminalSessionRegistry {
-	return &SSHTerminalSessionRegistry{sessions: map[string]sshTerminalSession{}, byIdentity: map[string]string{}, pending: map[string]sshTerminalPending{}, active: map[string]map[string]context.CancelFunc{}}
+	return &SSHTerminalSessionRegistry{sessions: map[string]sshTerminalSession{}, byIdentity: map[string]string{}, pending: map[string]sshTerminalPending{}, active: map[string]map[string]struct{}{}, generations: make(map[string]uint64)}
 }
 
 func opaqueSSHToken() (string, error) {
@@ -177,7 +179,7 @@ func (r *SSHTerminalSessionRegistry) Consume(cookie, ticket, sessionID string, n
 		return SSHTerminalAttach{}, ErrSSHTerminalSessionInvalid
 	}
 	if r.active[sessionID] == nil {
-		r.active[sessionID] = map[string]context.CancelFunc{}
+		r.active[sessionID] = map[string]struct{}{}
 	}
 	if len(r.active[sessionID]) >= terminalstream.MaxConcurrentAttachesPerSession {
 		delete(r.pending, ticket)
@@ -188,37 +190,18 @@ func (r *SSHTerminalSessionRegistry) Consume(cookie, ticket, sessionID string, n
 		return SSHTerminalAttach{}, ErrSSHTerminalSessionInvalid
 	}
 	delete(r.pending, ticket)
-	r.active[sessionID][p.Attach.AttachID] = nil
+	r.active[sessionID][p.Attach.AttachID] = struct{}{}
+	p.Attach.Generation = r.generations[sessionID]
 	return p.Attach, nil
 }
 
-// BindActive installs the cancellation function after Consume reserved the slot.
-// It returns false when a concurrent session revocation already removed that slot.
-func (r *SSHTerminalSessionRegistry) BindActive(sessionID, attachID string, cancel context.CancelFunc) bool {
-	if r == nil || sessionID == "" || attachID == "" || cancel == nil {
-		return false
-	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	attaches, ok := r.active[sessionID]
-	if !ok {
-		return false
-	}
-	if _, ok := attaches[attachID]; !ok {
-		return false
-	}
-	attaches[attachID] = cancel
-	return true
-}
-
-// RevokeSession atomically invalidates the browser cookie and pending tickets,
-// removes all active slots, then cancels their relays outside the registry lock.
-func (r *SSHTerminalSessionRegistry) RevokeSession(sessionID string) {
+// RevokeSession atomically invalidates the browser cookie, pending tickets and
+// active reservations, then advances the session generation.
+func (r *SSHTerminalSessionRegistry) RevokeSession(sessionID string) uint64 {
 	if r == nil || sessionID == "" {
-		return
+		return 0
 	}
 	r.mu.Lock()
-	var cancels []context.CancelFunc
 	for token, session := range r.sessions {
 		if session.SessionID == sessionID {
 			delete(r.sessions, token)
@@ -230,16 +213,11 @@ func (r *SSHTerminalSessionRegistry) RevokeSession(sessionID string) {
 			delete(r.pending, token)
 		}
 	}
-	for _, cancel := range r.active[sessionID] {
-		if cancel != nil {
-			cancels = append(cancels, cancel)
-		}
-	}
 	delete(r.active, sessionID)
+	r.generations[sessionID]++
+	generation := r.generations[sessionID]
 	r.mu.Unlock()
-	for _, cancel := range cancels {
-		cancel()
-	}
+	return generation
 }
 
 func (r *SSHTerminalSessionRegistry) Release(sessionID, attachID string) {
@@ -273,11 +251,6 @@ func (r *SSHTerminalSessionRegistry) pruneLocked(now time.Time) {
 		}
 	}
 	for sessionID := range expiredSessions {
-		for _, cancel := range r.active[sessionID] {
-			if cancel != nil {
-				cancel()
-			}
-		}
 		delete(r.active, sessionID)
 		for token, pending := range r.pending {
 			if pending.Attach.SessionID == sessionID {
@@ -289,5 +262,80 @@ func (r *SSHTerminalSessionRegistry) pruneLocked(now time.Time) {
 		if !now.Before(p.ExpiresAt) {
 			delete(r.pending, token)
 		}
+	}
+}
+
+// SSHTerminalRelayRegistry tracks only relay cancellation functions owned by
+// this Gateway process. It must never be persisted or shared between replicas.
+type sshTerminalLocalRelay struct {
+	generation uint64
+	cancel     context.CancelFunc
+}
+
+type SSHTerminalRelayRegistry struct {
+	mu                sync.Mutex
+	active            map[string]map[string]sshTerminalLocalRelay
+	minimumGeneration map[string]uint64
+}
+
+func NewSSHTerminalRelayRegistry() *SSHTerminalRelayRegistry {
+	return &SSHTerminalRelayRegistry{active: make(map[string]map[string]sshTerminalLocalRelay), minimumGeneration: make(map[string]uint64)}
+}
+
+// BindActive associates a locally-owned relay with a previously reserved store slot.
+func (r *SSHTerminalRelayRegistry) BindActive(sessionID, attachID string, generation uint64, cancel context.CancelFunc) bool {
+	if r == nil || sessionID == "" || attachID == "" || cancel == nil {
+		return false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if generation < r.minimumGeneration[sessionID] {
+		return false
+	}
+	if r.active[sessionID] == nil {
+		r.active[sessionID] = make(map[string]sshTerminalLocalRelay)
+	}
+	if _, exists := r.active[sessionID][attachID]; exists {
+		return false
+	}
+	r.active[sessionID][attachID] = sshTerminalLocalRelay{generation: generation, cancel: cancel}
+	return true
+}
+
+func (r *SSHTerminalRelayRegistry) Release(sessionID, attachID string) {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	delete(r.active[sessionID], attachID)
+	if len(r.active[sessionID]) == 0 {
+		delete(r.active, sessionID)
+	}
+	r.mu.Unlock()
+}
+
+// RevokeSession cancels only relays owned by this process. Shared attach state
+// is revoked separately through SSHTerminalSessionStore.
+func (r *SSHTerminalRelayRegistry) RevokeSession(sessionID string, generation uint64) {
+	if r == nil || sessionID == "" {
+		return
+	}
+	r.mu.Lock()
+	if generation > r.minimumGeneration[sessionID] {
+		r.minimumGeneration[sessionID] = generation
+	}
+	cancels := make([]context.CancelFunc, 0, len(r.active[sessionID]))
+	for attachID, relay := range r.active[sessionID] {
+		if relay.generation < generation {
+			cancels = append(cancels, relay.cancel)
+			delete(r.active[sessionID], attachID)
+		}
+	}
+	if len(r.active[sessionID]) == 0 {
+		delete(r.active, sessionID)
+	}
+	r.mu.Unlock()
+	for _, cancel := range cancels {
+		cancel()
 	}
 }

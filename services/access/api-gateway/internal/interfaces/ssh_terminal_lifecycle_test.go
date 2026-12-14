@@ -10,7 +10,7 @@ import (
 	gatewayinfra "github.com/openbastion/openbastion/services/access/api-gateway/internal/infrastructure"
 )
 
-func activeTerminalForLifecycleTest(t *testing.T, registry *gatewayinfra.SSHTerminalSessionRegistry) (<-chan struct{}, context.CancelFunc) {
+func activeTerminalForLifecycleTest(t *testing.T, registry *gatewayinfra.SSHTerminalSessionRegistry, relays *gatewayinfra.SSHTerminalRelayRegistry) (<-chan struct{}, context.CancelFunc) {
 	t.Helper()
 	now := time.Now()
 	expires := now.Add(time.Minute)
@@ -30,7 +30,7 @@ func activeTerminalForLifecycleTest(t *testing.T, registry *gatewayinfra.SSHTerm
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	if !registry.BindActive("session-1", id, cancel) {
+	if !relays.BindActive("session-1", id, 0, cancel) {
 		t.Fatal("could not bind active relay")
 	}
 	return ctx.Done(), cancel
@@ -49,10 +49,12 @@ func TestSessionDeleteRevokesWebTerminalOnlyAfterBrokerSuccess(t *testing.T) {
 			broker := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(tc.status) }))
 			defer broker.Close()
 			registry := gatewayinfra.NewSSHTerminalSessionRegistry()
-			done, cancel := activeTerminalForLifecycleTest(t, registry)
+			relays := gatewayinfra.NewSSHTerminalRelayRegistry()
+			done, cancel := activeTerminalForLifecycleTest(t, registry, relays)
 			defer cancel()
 			g := NewGatewayServer(nil, nil, nil, "", broker.URL, "", "", "")
 			g.sshTerminalSessions = registry
+			g.sshTerminalRelays = relays
 			rec := httptest.NewRecorder()
 			req := httptest.NewRequest(http.MethodDelete, "/sessions/session-1", nil)
 			g.handleSessionItem(rec, req, identity{UserID: "operator", Roles: []string{"platform-admin"}})

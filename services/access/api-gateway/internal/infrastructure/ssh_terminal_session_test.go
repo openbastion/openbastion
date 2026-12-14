@@ -147,10 +147,12 @@ func TestSSHTerminalSessionRevocationCancelsRelaysAndInvalidatesPendingTickets(t
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	if !r.BindActive("session", activeID, cancel) {
-		t.Fatal("could not bind active relay")
+	relays := NewSSHTerminalRelayRegistry()
+	if !relays.BindActive("session", activeID, 0, cancel) {
+		t.Fatal("could not bind process-local relay")
 	}
-	r.RevokeSession("session")
+	generation := r.RevokeSession("session")
+	relays.RevokeSession("session", generation)
 	select {
 	case <-ctx.Done():
 	case <-time.After(time.Second):
@@ -164,7 +166,7 @@ func TestSSHTerminalSessionRevocationCancelsRelaysAndInvalidatesPendingTickets(t
 	}
 }
 
-func TestSSHTerminalSessionExpiryCancelsActiveRelaysAndReleasesCapacity(t *testing.T) {
+func TestSSHTerminalSessionExpiryReleasesAttachCapacity(t *testing.T) {
 	r := NewSSHTerminalSessionRegistry()
 	now := time.Now()
 	expires := now.Add(time.Minute)
@@ -182,62 +184,80 @@ func TestSSHTerminalSessionExpiryCancelsActiveRelaysAndReleasesCapacity(t *testi
 	}
 	if _, err := r.Consume(cookie, ticket, "session", now); err != nil {
 		t.Fatal(err)
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	if !r.BindActive("session", id, cancel) {
-		t.Fatal("could not bind active relay")
 	}
 	// Force the expiration boundary deterministically under the registry lock.
 	r.mu.Lock()
 	r.pruneLocked(expires)
 	r.mu.Unlock()
-	select {
-	case <-ctx.Done():
-	case <-time.After(time.Second):
-		t.Fatal("expired session did not cancel relay")
-	}
 	if _, err := r.RegisterConnection(SSHTerminalAttach{SessionID: "session", UserID: "user", Endpoint: "proxy:1", Ticket: "new-ticket", ExpiresAt: now.Add(2 * time.Minute)}); err != nil {
 		t.Fatalf("expired session retained attach capacity: %v", err)
 	}
 }
 
-func TestSSHTerminalSessionRevocationWinsRaceWithActiveBinding(t *testing.T) {
-	r := NewSSHTerminalSessionRegistry()
-	now := time.Now()
-	expires := now.Add(time.Minute)
-	cookie, _, err := r.EnsureSessionCookie("session", "user", expires)
-	if err != nil {
-		t.Fatal(err)
-	}
-	id, err := r.RegisterConnection(SSHTerminalAttach{SessionID: "session", UserID: "user", Endpoint: "proxy:1", Ticket: "proxy-ticket", ExpiresAt: expires})
-	if err != nil {
-		t.Fatal(err)
-	}
-	ticket, _, err := r.IssueAttachTicket(cookie, "session", "user", id, now)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := r.Consume(cookie, ticket, "session", now); err != nil {
-		t.Fatal(err)
-	}
+func TestSSHTerminalRelayRegistryRevocationWinsRaceWithActiveBinding(t *testing.T) {
+	r := NewSSHTerminalRelayRegistry()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	start := make(chan struct{})
 	bound := make(chan bool, 1)
-	go func() { <-start; bound <- r.BindActive("session", id, cancel) }()
-	go func() { <-start; r.RevokeSession("session") }()
+	go func() { <-start; bound <- r.BindActive("session", "attach", 0, cancel) }()
+	go func() { <-start; r.RevokeSession("session", 1) }()
 	close(start)
 	wasBound := <-bound
 	if wasBound {
 		select {
 		case <-ctx.Done():
 		case <-time.After(time.Second):
-			t.Fatal("revocation raced past bound active relay")
+			t.Fatal("local revocation raced past bound active relay")
 		}
 	}
-	if _, err := r.Consume(cookie, ticket, "session", time.Now()); err == nil {
-		t.Fatal("ticket remained usable after concurrent revocation")
+}
+
+func TestSSHTerminalRelayRegistryRejectsAttachConsumedBeforeRevocation(t *testing.T) {
+	store := NewSSHTerminalSessionRegistry()
+	relays := NewSSHTerminalRelayRegistry()
+	now := time.Now()
+	expires := now.Add(time.Minute)
+	cookie, _, err := store.EnsureSessionCookie("session", "user", expires)
+	if err != nil {
+		t.Fatal(err)
+	}
+	attachID, err := store.RegisterConnection(SSHTerminalAttach{SessionID: "session", UserID: "user", Endpoint: "proxy:1", Ticket: "broker-ticket", ExpiresAt: expires})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ticket, _, err := store.IssueAttachTicket(cookie, "session", "user", attachID, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	attach, err := store.Consume(cookie, ticket, "session", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	generation := store.RevokeSession("session")
+	relays.RevokeSession("session", generation)
+	cancel := context.CancelFunc(func() {})
+	if relays.BindActive("session", attach.AttachID, attach.Generation, cancel) {
+		t.Fatal("attach consumed before revocation was bound afterwards")
+	}
+}
+
+func TestSSHTerminalRelayRegistryRejectsBindFromRevokedGeneration(t *testing.T) {
+	r := NewSSHTerminalRelayRegistry()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	r.RevokeSession("session", 1)
+	if r.BindActive("session", "stale", 0, cancel) {
+		t.Fatal("relay from a pre-revocation generation was accepted")
+	}
+	if !r.BindActive("session", "fresh", 1, cancel) {
+		t.Fatal("relay from the current generation was rejected")
+	}
+	r.RevokeSession("session", 1) // Duplicate notification must be idempotent.
+	select {
+	case <-ctx.Done():
+		t.Fatal("duplicate notification cancelled a current-generation relay")
+	default:
 	}
 }
 
