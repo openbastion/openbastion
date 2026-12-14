@@ -1201,13 +1201,6 @@ type brokerConnectionTicket struct {
 	ExpiresAt            time.Time `json:"expiresAt"`
 }
 
-type gatewayConnectionTicketResponse struct {
-	ProxyEndpoint string    `json:"proxyEndpoint"`
-	Ticket        string    `json:"ticket"`
-	Protocol      string    `json:"protocol,omitempty"`
-	ExpiresAt     time.Time `json:"expiresAt"`
-}
-
 type secretInjectionProofRequest struct {
 	Challenge        string          `json:"challenge"`
 	Factor           string          `json:"factor"`
@@ -1354,9 +1347,22 @@ func (g *GatewayServer) handleConnectAction(w http.ResponseWriter, r *http.Reque
 	// The internal proxy-control endpoint is never returned to a native client. A native SSH
 	// client receives only its public TCP endpoint and one-use SSH ticket.
 	if ticket.Protocol != "vnc" && ticket.Protocol != "rdp" {
+		// Preserve the Broker's public response contract while removing the one
+		// internal routing field that must never cross the Gateway boundary.
+		var publicResponse map[string]json.RawMessage
+		if err := json.Unmarshal(data, &publicResponse); err != nil || publicResponse == nil {
+			http.Error(w, "invalid connection response", http.StatusBadGateway)
+			return
+		}
+		delete(publicResponse, "proxyControlEndpoint")
+		sanitized, err := json.Marshal(publicResponse)
+		if err != nil {
+			http.Error(w, "invalid connection response", http.StatusBadGateway)
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(resp.StatusCode)
-		_ = json.NewEncoder(w).Encode(gatewayConnectionTicketResponse{ProxyEndpoint: ticket.ProxyEndpoint, Ticket: ticket.Ticket, Protocol: ticket.Protocol, ExpiresAt: ticket.ExpiresAt})
+		_, _ = w.Write(sanitized)
 		return
 	}
 	if g.screenAttaches == nil || g.screenDialer == nil || ticket.Ticket == "" || ticket.ProxyEndpoint == "" || !ticket.ExpiresAt.After(time.Now()) {

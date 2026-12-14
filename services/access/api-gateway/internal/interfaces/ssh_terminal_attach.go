@@ -11,7 +11,6 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/openbastion/openbastion/pkg/terminalstream"
-	gatewayinfra "github.com/openbastion/openbastion/services/access/api-gateway/internal/infrastructure"
 )
 
 type terminalAttachTicketRequest struct {

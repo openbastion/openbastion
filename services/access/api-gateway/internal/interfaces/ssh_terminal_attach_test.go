@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	gatewayinfra "github.com/openbastion/openbastion/services/access/api-gateway/internal/infrastructure"
 )
 
 type unusedSSHTerminalDialer struct{}
@@ -95,7 +94,7 @@ func TestConnectWebTerminalDisabledFailsBeforeBroker(t *testing.T) {
 	defer broker.Close()
 	g := NewGatewayServer(nil, nil, nil, "", "", "", "", "")
 	w := httptest.NewRecorder()
-	g.handleConnectAction(w, httptest.NewRequest(http.MethodPost, "/sessions/s/connect", strings.NewReader(`{"transport":"web_terminal"}`)), broker.URL, "u")
+	g.handleConnectAction(w, httptest.NewRequest(http.MethodPost, "/sessions/s/connect", strings.NewReader(`{"transport":"web_terminal"}`)), broker.URL, "s", "u")
 	if w.Code != http.StatusServiceUnavailable || called {
 		t.Fatalf("status=%d brokerCalled=%v", w.Code, called)
 	}
