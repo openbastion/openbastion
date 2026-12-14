@@ -12,11 +12,15 @@
 4. Route `/sessions/:sessionId/terminal` : un onglet par session, 2 à 4 volets, une connexion par volet. Collage multiligne confirmé. Aucune reconnexion automatique.
 5. Éteint par défaut par une variable de déploiement.
 6. Refusé : connexion du navigateur à la cible ou au proxy, hôte saisi à la main, saisie diffusée à plusieurs sessions, secret remis au navigateur.
+7. La bibliothèque de terminal retenue est `@xterm/xterm`, avec les extensions officielles `@xterm/addon-fit`, `@xterm/addon-attach`, `@xterm/addon-clipboard`, `@xterm/addon-program-status`, `@xterm/addon-web-fonts`, `@xterm/addon-web-links` et `@xterm/addon-search`. Toutes sont sous licence MIT ; les versions sont épinglées dans `web/user-portal/package.json` et son lockfile.
+8. Les extensions ne contournent jamais le protocole de sécurité OpenBastion : `addon-attach` n'est activé qu'après validation du premier message d'attachement et ne construit ni URL ni ticket ; `addon-clipboard` passe par un fournisseur contrôlé par OpenBastion et les opérations sensibles restent soumises à la politique et à l'audit ; `addon-program-status` ne produit que des indications UI non fiables, jamais des décisions d'autorisation ; `addon-web-fonts` charge exclusivement des polices locales empaquetées, sans URL distante ; `addon-web-links` n'ouvre aucun lien automatiquement et impose une validation des destinations ; `addon-search` ne recherche que dans le tampon local du terminal ; `addon-fit` ne provoque que des demandes de redimensionnement bornées et limitées en fréquence.
 
 **Conséquences**
 
 - (+) Rien n'est mesuré : non mis en œuvre.
-- (−) Une bibliothèque de terminal tierce est nécessaire, soumise à l'accord du propriétaire au moment du choix. Les séquences d'échappement de la cible sont interprétées dans la page : surface d'attaque nouvelle, à borner (liens, titre, presse-papiers). L'accessibilité d'un terminal reste limitée. La Gateway porte un trafic long.
+- (+) L'écosystème xterm.js apporte rendu terminal, attachement WebSocket, adaptation de taille, presse-papiers, état de programme, polices, liens et recherche, sans réimplémenter l'émulation VT.
+- (−) Les extensions sont tierces et leur comportement doit rester encadré par les politiques OpenBastion. Les séquences d'échappement de la cible sont interprétées dans la page : surface d'attaque à borner (liens, titre, presse-papiers, état de programme). L'accessibilité d'un terminal reste limitée. La Gateway porte un trafic long.
+- (−) `@xterm/addon-program-status` et `@xterm/addon-web-fonts` déclarent une dépendance peer sur `@xterm/xterm` 6.1.0-beta ; le User Portal épingle donc `@xterm/xterm` à `6.1.0-beta.340` pour satisfaire ces contrats. Cette préversion est un risque de stabilité explicite : elle devra être remplacée par une version stable compatible dès sa publication, après validation des tests du terminal.
 
 **Alternatives envisagées**
 
