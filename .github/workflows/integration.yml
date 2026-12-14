@@ -78,3 +78,57 @@ jobs:
         env:
           OPENBASTION_REDIS_TEST_ADDR: 127.0.0.1:6379
         run: GOWORK=$PWD/go.work go test -race ./services/access/api-gateway/internal/infrastructure -run '^TestSSHTerminalRedis' -count=1 -v -timeout=180s
+
+  ssh-terminal-redis-mtls:
+    name: SSH terminal Redis — TLS 1.3 and mutual certificate authentication
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-go
+        with:
+          go-version: ${{ env.GO_VERSION }}
+      - name: Warm workspace Go module cache
+        run: GOWORK=$PWD/go.work go mod download
+      - name: Generate an ephemeral Redis mTLS test identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/openbastion-redis-mtls"
+          mkdir -p "$dir"
+          openssl req -x509 -newkey rsa:2048 -nodes -keyout "$dir/ca.key" -out "$dir/ca.crt" -days 1 -subj "/CN=OpenBastion Redis Integration CA"
+          openssl req -newkey rsa:2048 -nodes -keyout "$dir/server.key" -out "$dir/server.csr" -subj "/CN=redis.test"
+          printf 'subjectAltName=DNS:redis.test,IP:127.0.0.1\nextendedKeyUsage=serverAuth\n' > "$dir/server.ext"
+          openssl x509 -req -in "$dir/server.csr" -CA "$dir/ca.crt" -CAkey "$dir/ca.key" -CAcreateserial -out "$dir/server.crt" -days 1 -sha256 -extfile "$dir/server.ext"
+          openssl req -newkey rsa:2048 -nodes -keyout "$dir/client.key" -out "$dir/client.csr" -subj "/CN=api-gateway"
+          printf 'extendedKeyUsage=clientAuth\n' > "$dir/client.ext"
+          openssl x509 -req -in "$dir/client.csr" -CA "$dir/ca.crt" -CAkey "$dir/ca.key" -CAcreateserial -out "$dir/client.crt" -days 1 -sha256 -extfile "$dir/client.ext"
+          mkdir -p "$dir/server" "$dir/client"
+          cp "$dir/ca.crt" "$dir/server/ca.crt"
+          cp "$dir/server.crt" "$dir/server/server.crt"
+          cp "$dir/server.key" "$dir/server/server.key"
+          cp "$dir/ca.crt" "$dir/client/ca.crt"
+          cp "$dir/client.crt" "$dir/client/client.crt"
+          cp "$dir/client.key" "$dir/client/client.key"
+          chmod 644 "$dir/server/server.key" "$dir/client/client.key"
+          password="openbastion-redis-ci-test-password"
+          docker run -d --name openbastion-redis-mtls -p 6380:6380 -v "$dir/server:/tls:ro" redis:7.4-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe redis-server --port 0 --tls-port 6380 --tls-cert-file /tls/server.crt --tls-key-file /tls/server.key --tls-ca-cert-file /tls/ca.crt --tls-auth-clients yes --requirepass "$password"
+          sleep 3
+          {
+            echo "SSH_TERMINAL_REDIS_ADDR=127.0.0.1:6380"
+            echo "SSH_TERMINAL_REDIS_USERNAME=default"
+            echo "SSH_TERMINAL_REDIS_PASSWORD=$password"
+            echo "SSH_TERMINAL_REDIS_NAMESPACE=openbastion:gateway:ssh-terminal:mtls-ci"
+            echo "SSH_TERMINAL_REDIS_TLS_SERVER_NAME=redis.test"
+            echo "SSH_TERMINAL_REDIS_TLS_CA_FILE=$dir/client/ca.crt"
+            echo "SSH_TERMINAL_REDIS_TLS_CERT_FILE=$dir/client/client.crt"
+            echo "SSH_TERMINAL_REDIS_TLS_KEY_FILE=$dir/client/client.key"
+            echo "SSH_TERMINAL_REDIS_ENCRYPTION_KEY=$(openssl rand -base64 32)"
+          } >> "$GITHUB_ENV"
+      - name: Verify the production mTLS Redis lifecycle
+        run: GOWORK=$PWD/go.work go test -race ./services/access/api-gateway/internal/infrastructure -run '^TestSSHTerminalRedisStoreMutualTLSLifecycle$' -count=1 -v -timeout=90s
+      - name: Remove the ephemeral Redis test server
+        if: always()
+        run: docker rm -f openbastion-redis-mtls || true

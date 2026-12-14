@@ -546,3 +546,75 @@ func TestSSHTerminalRedisPreflightRejectsMissingPublishPermission(t *testing.T) 
 		t.Fatal("Redis preflight accepted an ACL user without PUBLISH permission")
 	}
 }
+
+func TestSSHTerminalRedisStoreMutualTLSLifecycle(t *testing.T) {
+	if os.Getenv("SSH_TERMINAL_REDIS_ADDR") == "" {
+		t.Skip("SSH_TERMINAL_REDIS_ADDR is not configured")
+	}
+	cfg, err := LoadSSHTerminalRedisConfig(os.Getenv)
+	if err != nil {
+		t.Fatalf("load mTLS Redis configuration: %v", err)
+	}
+	namespaceSuffix, err := opaqueSSHToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Namespace += ":" + namespaceSuffix[:12]
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	missingIdentityTLS := cfg.TLS.Clone()
+	missingIdentityTLS.GetClientCertificate = nil
+	missingIdentityTLS.Certificates = nil
+	missingIdentityClient := redis.NewClient(&redis.Options{Addr: cfg.Address, Username: cfg.Username, Password: cfg.Password, TLSConfig: missingIdentityTLS, DialTimeout: 3 * time.Second, ContextTimeoutEnabled: true})
+	if err := missingIdentityClient.Ping(ctx).Err(); err == nil {
+		_ = missingIdentityClient.Close()
+		t.Fatal("Redis TLS endpoint did not require a client identity")
+	}
+	_ = missingIdentityClient.Close()
+	wrongNameTLS := cfg.TLS.Clone()
+	wrongNameTLS.ServerName = "wrong.redis.test"
+	wrongNameClient := redis.NewClient(&redis.Options{Addr: cfg.Address, Username: cfg.Username, Password: cfg.Password, TLSConfig: wrongNameTLS, DialTimeout: 3 * time.Second, ContextTimeoutEnabled: true})
+	if err := wrongNameClient.Ping(ctx).Err(); err == nil {
+		_ = wrongNameClient.Close()
+		t.Fatal("Redis TLS endpoint accepted a mismatched server name")
+	}
+	_ = wrongNameClient.Close()
+	client, err := NewSSHTerminalRedisClient(ctx, cfg)
+	if err != nil {
+		t.Fatalf("verified mTLS Redis connection: %v", err)
+	}
+	defer client.Close()
+	store, err := NewSSHTerminalRedisStore(client, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Verify(ctx); err != nil {
+		t.Fatalf("mTLS Redis script/ACL/PubSub preflight: %v", err)
+	}
+	expires := time.Now().Add(time.Minute)
+	cookie, _, err := store.EnsureSessionCookie(ctx, "session-mtls-lifecycle", "operator", expires)
+	if err != nil {
+		t.Fatal(err)
+	}
+	attachID, err := store.RegisterConnection(ctx, SSHTerminalAttach{SessionID: "session-mtls-lifecycle", UserID: "operator", Endpoint: "ssh-proxy.internal:8085", Ticket: "broker-ticket-mtls", ExpiresAt: expires})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ticket, _, err := store.IssueAttachTicket(ctx, cookie, "session-mtls-lifecycle", "operator", attachID, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	attach, err := store.Consume(ctx, cookie, ticket, "session-mtls-lifecycle", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.ConfirmActive(ctx, "session-mtls-lifecycle", attachID, attach.Generation, "gateway-mtls-test", 30*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.RevokeSession(ctx, "session-mtls-lifecycle"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.ConfirmActive(ctx, "session-mtls-lifecycle", attachID, attach.Generation, "gateway-mtls-test", 30*time.Second); err == nil {
+		t.Fatal("active lease remained valid after revocation")
+	}
+}
