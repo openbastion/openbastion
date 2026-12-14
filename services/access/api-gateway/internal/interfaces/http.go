@@ -66,12 +66,16 @@ type GatewayServer struct {
 	vaultURL           string
 	authorizationURL   string
 	// commandRecorderURL is where GET /sessions/{id}/recording is routed.
-	commandRecorderURL string
-	auditURL           string
-	videoRecorder      VideoRecorderClient
-	httpClient         *http.Client
-	screenAttaches     *gatewayinfra.ScreenAttachRegistry
-	screenDialer       interface {
+	commandRecorderURL  string
+	auditURL            string
+	videoRecorder       VideoRecorderClient
+	httpClient          *http.Client
+	screenAttaches      *gatewayinfra.ScreenAttachRegistry
+	sshTerminalSessions *gatewayinfra.SSHTerminalSessionRegistry
+	sshTerminalDialer   interface {
+		Dial(context.Context, string, string) (*websocket.Conn, error)
+	}
+	screenDialer interface {
 		Dial(context.Context, string, string) (*websocket.Conn, error)
 	}
 	screenCookieSecure bool
@@ -94,7 +98,7 @@ func NewGatewayServer(authClient application.TokenVerifier, requestLimiter, logi
 		authenticationURL:         authenticationURL, sessionBrokerURL: sessionBrokerURL,
 		vaultURL: vaultURL, authorizationURL: authorizationURL, commandRecorderURL: commandRecorderURL,
 		httpClient:     http.DefaultClient,
-		screenAttaches: gatewayinfra.NewScreenAttachRegistry(), screenCookieSecure: true,
+		screenAttaches: gatewayinfra.NewScreenAttachRegistry(), sshTerminalSessions: gatewayinfra.NewSSHTerminalSessionRegistry(), screenCookieSecure: true,
 	}
 }
 
@@ -188,10 +192,25 @@ func (g *GatewayServer) WithScreenAttach(d interface {
 	return g
 }
 
+// WithSSHTerminalAttach enables the browser SSH relay only when explicitly configured.
+func (g *GatewayServer) WithSSHTerminalAttach(d interface {
+	Dial(context.Context, string, string) (*websocket.Conn, error)
+}, secureCookie bool) *GatewayServer {
+	g.sshTerminalDialer = d
+	g.screenCookieSecure = secureCookie
+	return g
+}
+
 func (g *GatewayServer) handleSessionRoute(w http.ResponseWriter, r *http.Request) {
-	if sessionID, action, ok := splitSessionPath(r.URL.Path); ok && action == "screen" {
-		g.handleScreenAttach(w, r, sessionID)
-		return
+	if sessionID, action, ok := splitSessionPath(r.URL.Path); ok {
+		if action == "screen" {
+			g.handleScreenAttach(w, r, sessionID)
+			return
+		}
+		if action == "terminal" {
+			g.handleSSHTerminalAttach(w, r, sessionID)
+			return
+		}
 	}
 	g.requireAuth(g.handleSessionItem)(w, r)
 }
@@ -685,6 +704,9 @@ func (g *GatewayServer) handleSessionItem(w http.ResponseWriter, r *http.Request
 	case "recording":
 		g.handleSessionRecording(w, r, id, sessionID)
 
+	case "attach-ticket":
+		g.handleSSHTerminalAttachTicket(w, r, id, sessionID)
+
 	case "connect":
 		if r.Method != http.MethodPost {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -696,9 +718,9 @@ func (g *GatewayServer) handleSessionItem(w http.ResponseWriter, r *http.Request
 		if !g.admitSessionAction(w, id) {
 			return
 		}
-		// Only the requester may connect (ADR-0011, rule 7). The Broker believes the
-		// callerId because only the Gateway may send it (ADR-0010); the client's own
-		// body is not read, so it cannot name another caller.
+		// Only the requester may connect (ADR-0011, rule 7). The Gateway parses only
+		// transport/screen choices; callerId and roles are always injected from the
+		// verified token and are never accepted from the client's body.
 		g.handleConnectAction(w, r, brokerPath+"/connect", sessionID, id.UserID)
 
 	case "secret-injection-step-up":
@@ -1193,6 +1215,12 @@ type secretInjectionBrokerRequest struct {
 	TOTPCode         string          `json:"totp_code,omitempty"`
 	WebAuthnResponse json.RawMessage `json:"webauthn_response,omitempty"`
 }
+type terminalAttachResponse struct {
+	Protocol  string    `json:"protocol"`
+	Attach    string    `json:"attach"`
+	AttachID  string    `json:"attachId"`
+	ExpiresAt time.Time `json:"expiresAt"`
+}
 type screenAttachResponse struct {
 	Protocol  string    `json:"protocol"`
 	Attach    string    `json:"attach"`
@@ -1203,7 +1231,8 @@ type screenAttachResponse struct {
 // operator's screen choice for an RDP session. The Broker resolves it against the account's
 // profile; the Gateway only checks its shape.
 type connectBody struct {
-	Screen *connectScreenChoice `json:"screen,omitempty"`
+	Screen    *connectScreenChoice `json:"screen,omitempty"`
+	Transport string               `json:"transport,omitempty"`
 }
 
 type connectScreenChoice struct {
@@ -1246,6 +1275,14 @@ func (g *GatewayServer) handleConnectAction(w http.ResponseWriter, r *http.Reque
 		http.Error(w, "invalid connect request", http.StatusBadRequest)
 		return
 	}
+	if choice.Transport != "" && choice.Transport != "native" && choice.Transport != "web_terminal" {
+		http.Error(w, "unsupported connect transport", http.StatusBadRequest)
+		return
+	}
+	if choice.Transport == "web_terminal" && (choice.Screen != nil || g.sshTerminalSessions == nil || g.sshTerminalDialer == nil) {
+		http.Error(w, "SSH web terminal unavailable", http.StatusServiceUnavailable)
+		return
+	}
 	body, _ := json.Marshal(brokerConnectRequest{CallerID: callerID, Screen: choice.Screen})
 	req, err := http.NewRequestWithContext(r.Context(), http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
@@ -1275,6 +1312,35 @@ func (g *GatewayServer) handleConnectAction(w http.ResponseWriter, r *http.Reque
 	var ticket brokerConnectionTicket
 	if err := json.Unmarshal(data, &ticket); err != nil {
 		http.Error(w, "invalid connection response", http.StatusBadGateway)
+		return
+	}
+	if choice.Transport == "web_terminal" {
+		if ticket.Protocol != "ssh" || g.sshTerminalSessions == nil || g.sshTerminalDialer == nil || ticket.Ticket == "" || ticket.ProxyEndpoint == "" || !ticket.ExpiresAt.After(time.Now()) {
+			http.Error(w, "SSH web terminal unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		attachID, err := g.sshTerminalSessions.RegisterConnection(gatewayinfra.SSHTerminalAttach{SessionID: sessionID, UserID: callerID, Endpoint: ticket.ProxyEndpoint, Ticket: ticket.Ticket, ExpiresAt: ticket.ExpiresAt})
+		if err != nil {
+			http.Error(w, "SSH web terminal unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		cookieExpires := ticket.ExpiresAt
+		cookie, cookieExpires, err := g.sshTerminalSessions.EnsureSessionCookie(sessionID, callerID, cookieExpires)
+		if err != nil {
+			http.Error(w, "SSH web terminal unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		attachPath := "/sessions/" + neturl.PathEscape(sessionID) + "/terminal"
+		w.Header().Set("Cache-Control", "no-store")
+		maxAge := int(time.Until(cookieExpires).Seconds())
+		if maxAge < 1 {
+			http.Error(w, "SSH connection expired", http.StatusConflict)
+			return
+		}
+		http.SetCookie(w, &http.Cookie{Name: "ob_session_attach", Value: cookie, Path: "/sessions/" + neturl.PathEscape(sessionID), Expires: cookieExpires, MaxAge: maxAge, HttpOnly: true, Secure: g.screenCookieSecure, SameSite: http.SameSiteStrictMode})
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(terminalAttachResponse{Protocol: "ssh", Attach: attachPath, AttachID: attachID, ExpiresAt: ticket.ExpiresAt})
 		return
 	}
 	// A screen ticket (VNC, and RDP since ADR-0088) never reaches the browser: only SSH's answer

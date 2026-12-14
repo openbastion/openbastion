@@ -1,0 +1,250 @@
+package interfaces
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"time"
+	"unicode/utf8"
+
+	"github.com/coder/websocket"
+	"github.com/openbastion/openbastion/pkg/terminalstream"
+	gatewayinfra "github.com/openbastion/openbastion/services/access/api-gateway/internal/infrastructure"
+)
+
+type terminalAttachTicketRequest struct {
+	AttachID string `json:"attachId"`
+}
+type terminalAttachTicketResponse struct {
+	Ticket    string    `json:"ticket"`
+	AttachID  string    `json:"attachId"`
+	Protocol  string    `json:"protocol"`
+	Channel   string    `json:"channel"`
+	ExpiresAt time.Time `json:"expiresAt"`
+}
+type terminalAttachMessage struct {
+	Type   string `json:"type"`
+	Ticket string `json:"ticket"`
+}
+type terminalProxyReady struct {
+	Type     string `json:"type"`
+	Protocol string `json:"protocol"`
+	Channel  string `json:"channel"`
+}
+type terminalAttachAck struct {
+	Type     string `json:"type"`
+	Protocol string `json:"protocol"`
+	Channel  string `json:"channel"`
+	AttachID string `json:"attachId"`
+}
+
+func (g *GatewayServer) handleSSHTerminalAttachTicket(w http.ResponseWriter, r *http.Request, id identity, sessionID string) {
+	w.Header().Set("Cache-Control", "no-store")
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if g.sshTerminalSessions == nil || g.sshTerminalDialer == nil {
+		http.Error(w, "SSH web terminal unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	cookie, err := r.Cookie("ob_session_attach")
+	if err != nil || cookie.Value == "" {
+		http.Error(w, "attach cookie unavailable", http.StatusUnauthorized)
+		return
+	}
+	data, readErr := io.ReadAll(http.MaxBytesReader(w, r.Body, 1024))
+	var body terminalAttachTicketRequest
+	if readErr != nil || decodeTerminalJSON(data, &body) != nil || len(body.AttachID) < 32 || len(body.AttachID) > 64 {
+		http.Error(w, "invalid attach ticket request", http.StatusBadRequest)
+		return
+	}
+	ticket, expires, err := g.sshTerminalSessions.IssueAttachTicket(cookie.Value, sessionID, id.UserID, body.AttachID, time.Now())
+	if err != nil {
+		http.Error(w, "attach ticket unavailable", http.StatusConflict)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(terminalAttachTicketResponse{Ticket: ticket, AttachID: body.AttachID, Protocol: "ssh", Channel: "terminal", ExpiresAt: expires})
+}
+
+func (g *GatewayServer) handleSSHTerminalAttach(w http.ResponseWriter, r *http.Request, sessionID string) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if r.URL.RawQuery != "" {
+		http.Error(w, "query parameters are not accepted", http.StatusBadRequest)
+		return
+	}
+	if g.sshTerminalSessions == nil || g.sshTerminalDialer == nil {
+		http.Error(w, "SSH web terminal unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	cookie, err := r.Cookie("ob_session_attach")
+	if err != nil || cookie.Value == "" {
+		http.Error(w, "attach cookie unavailable", http.StatusUnauthorized)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	client, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{terminalstream.BrowserSubprotocol}, OriginPatterns: g.screenOrigins})
+	if err != nil {
+		return
+	}
+	defer client.Close(websocket.StatusNormalClosure, "terminal session ended")
+	client.SetReadLimit(terminalstream.MaxControlBytes)
+	ctx, cancel := context.WithTimeout(r.Context(), terminalstream.HandshakeTimeoutSeconds*time.Second)
+	defer cancel()
+	typ, data, err := client.Read(ctx)
+	if err != nil || typ != websocket.MessageText {
+		_ = client.Close(websocket.StatusPolicyViolation, "invalid attach message")
+		return
+	}
+	var msg terminalAttachMessage
+	if decodeTerminalJSON(data, &msg) != nil || msg.Type != "attach" || len(msg.Ticket) < 43 || len(msg.Ticket) > 128 {
+		_ = client.Close(websocket.StatusPolicyViolation, "invalid attach message")
+		return
+	}
+	attach, err := g.sshTerminalSessions.Consume(cookie.Value, msg.Ticket, sessionID, time.Now())
+	if err != nil {
+		_ = client.Close(websocket.StatusPolicyViolation, "invalid attach ticket")
+		return
+	}
+	defer g.sshTerminalSessions.Release(sessionID, attach.AttachID)
+	dialCtx, dialCancel := context.WithTimeout(r.Context(), terminalstream.HandshakeTimeoutSeconds*time.Second)
+	upstream, err := g.sshTerminalDialer.Dial(dialCtx, attach.Endpoint, attach.Ticket)
+	dialCancel()
+	if err != nil {
+		_ = client.Close(websocket.StatusTryAgainLater, "SSH proxy unavailable")
+		return
+	}
+	defer upstream.Close(websocket.StatusNormalClosure, "gateway relay ended")
+	upstream.SetReadLimit(terminalstream.MaxControlBytes)
+	readyCtx, readyCancel := context.WithTimeout(r.Context(), terminalstream.ProxyReadyTimeoutSeconds*time.Second)
+	defer readyCancel()
+	readyType, readyData, err := upstream.Read(readyCtx)
+	if err != nil || readyType != websocket.MessageText {
+		_ = client.Close(websocket.StatusTryAgainLater, "SSH proxy not ready")
+		return
+	}
+	var ready terminalProxyReady
+	if decodeTerminalJSON(readyData, &ready) != nil || ready.Type != "ready" || ready.Protocol != "ssh" || ready.Channel != "terminal" {
+		_ = client.Close(websocket.StatusTryAgainLater, "SSH proxy not ready")
+		return
+	}
+	ack, _ := json.Marshal(terminalAttachAck{Type: "attached", Protocol: "ssh", Channel: "terminal", AttachID: attach.AttachID})
+	if err := client.Write(r.Context(), websocket.MessageText, ack); err != nil {
+		return
+	}
+	client.SetReadLimit(terminalstream.MaxFrameBytes)
+	upstream.SetReadLimit(terminalstream.MaxFrameBytes)
+	_ = relaySSHTerminalWebSockets(r.Context(), client, upstream) // never log tickets or terminal payloads
+}
+
+// decodeTerminalJSON rejects duplicate object keys, unknown fields and trailing JSON.
+func decodeTerminalJSON(data []byte, target any) error {
+	if len(data) == 0 || len(data) > terminalstream.MaxControlBytes {
+		return terminalstream.ErrMalformedControl
+	}
+	keys := json.NewDecoder(bytes.NewReader(data))
+	tok, err := keys.Token()
+	if err != nil || tok != json.Delim('{') {
+		return terminalstream.ErrMalformedControl
+	}
+	seen := map[string]struct{}{}
+	for keys.More() {
+		tok, err = keys.Token()
+		key, ok := tok.(string)
+		if err != nil || !ok {
+			return terminalstream.ErrMalformedControl
+		}
+		if _, exists := seen[key]; exists {
+			return terminalstream.ErrMalformedControl
+		}
+		seen[key] = struct{}{}
+		var value json.RawMessage
+		if err := keys.Decode(&value); err != nil {
+			return terminalstream.ErrMalformedControl
+		}
+	}
+	if _, err := keys.Token(); err != nil {
+		return terminalstream.ErrMalformedControl
+	}
+	var extra any
+	if err := keys.Decode(&extra); err != io.EOF {
+		return terminalstream.ErrMalformedControl
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(target); err != nil {
+		return terminalstream.ErrMalformedControl
+	}
+	if err := dec.Decode(&extra); err != io.EOF {
+		return terminalstream.ErrMalformedControl
+	}
+	return nil
+}
+
+func relaySSHTerminalWebSockets(ctx context.Context, client, upstream *websocket.Conn) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	errs := make(chan error, 2)
+	go func() {
+		lastResize := time.Time{}
+		for {
+			typ, data, err := client.Read(ctx)
+			if err != nil {
+				errs <- err
+				return
+			}
+			switch typ {
+			case websocket.MessageBinary:
+				if terminalstream.ValidateBinaryFrame(data) != nil || !utf8.Valid(data) {
+					errs <- terminalstream.ErrUnsupportedFrame
+					return
+				}
+			case websocket.MessageText:
+				if _, err := terminalstream.DecodeResize(data); err != nil {
+					errs <- err
+					return
+				}
+				now := time.Now()
+				if !lastResize.IsZero() && now.Sub(lastResize) < time.Second {
+					errs <- terminalstream.ErrUnsupportedFrame
+					return
+				}
+				lastResize = now
+			default:
+				errs <- terminalstream.ErrUnsupportedFrame
+				return
+			}
+			if err := upstream.Write(ctx, typ, data); err != nil {
+				errs <- err
+				return
+			}
+		}
+	}()
+	go func() {
+		for {
+			typ, data, err := upstream.Read(ctx)
+			if err != nil {
+				errs <- err
+				return
+			}
+			if typ != websocket.MessageBinary || terminalstream.ValidateBinaryFrame(data) != nil {
+				errs <- terminalstream.ErrUnsupportedFrame
+				return
+			}
+			if err := client.Write(ctx, websocket.MessageBinary, data); err != nil {
+				errs <- err
+				return
+			}
+		}
+	}()
+	err := <-errs
+	cancel()
+	<-errs // join the opposite direction after cancellation before releasing the slot
+	return err
+}

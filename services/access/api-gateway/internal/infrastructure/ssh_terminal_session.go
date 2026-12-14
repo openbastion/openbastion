@@ -1,0 +1,211 @@
+package infrastructure
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"sync"
+	"time"
+
+	"github.com/openbastion/openbastion/pkg/terminalstream"
+)
+
+var ErrSSHTerminalSessionInvalid = errors.New("SSH terminal session or attach ticket is invalid")
+
+// SSHTerminalAttach holds private proxy connection data; neither endpoint nor
+// broker ticket may be serialized into a browser response.
+type SSHTerminalAttach struct {
+	SessionID string
+	UserID    string
+	AttachID  string
+	Endpoint  string
+	Ticket    string
+	ExpiresAt time.Time
+}
+
+type sshTerminalSession struct {
+	SessionID, UserID string
+	ExpiresAt         time.Time
+}
+type sshTerminalPending struct {
+	Attach    SSHTerminalAttach
+	ExpiresAt time.Time
+}
+
+// SSHTerminalSessionRegistry keeps one stable browser cookie per user/session,
+// while connection tickets remain independent and single-use per terminal pane.
+type SSHTerminalSessionRegistry struct {
+	mu         sync.Mutex
+	sessions   map[string]sshTerminalSession // opaque cookie -> session identity
+	byIdentity map[string]string             // session + user -> cookie
+	pending    map[string]sshTerminalPending // attach ticket -> proxy connection
+	active     map[string]map[string]struct{}
+}
+
+func NewSSHTerminalSessionRegistry() *SSHTerminalSessionRegistry {
+	return &SSHTerminalSessionRegistry{sessions: map[string]sshTerminalSession{}, byIdentity: map[string]string{}, pending: map[string]sshTerminalPending{}, active: map[string]map[string]struct{}{}}
+}
+
+func opaqueSSHToken() (string, error) {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(b), nil
+}
+func sshSessionKey(sessionID, userID string) string { return sessionID + "\x00" + userID }
+
+// EnsureSessionCookie returns a stable opaque cookie for all panes of one session.
+func (r *SSHTerminalSessionRegistry) EnsureSessionCookie(sessionID, userID string, expires time.Time) (string, time.Time, error) {
+	if r == nil || sessionID == "" || userID == "" || !expires.After(time.Now()) {
+		return "", time.Time{}, ErrSSHTerminalSessionInvalid
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	now := time.Now()
+	r.pruneLocked(now)
+	key := sshSessionKey(sessionID, userID)
+	if token := r.byIdentity[key]; token != "" {
+		s, ok := r.sessions[token]
+		if ok && s.ExpiresAt.After(now) {
+			if expires.After(s.ExpiresAt) {
+				s.ExpiresAt = expires
+				r.sessions[token] = s
+			}
+			return token, s.ExpiresAt, nil
+		}
+	}
+	token, err := opaqueSSHToken()
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	if old := r.byIdentity[key]; old != "" {
+		delete(r.sessions, old)
+	}
+	r.sessions[token] = sshTerminalSession{SessionID: sessionID, UserID: userID, ExpiresAt: expires}
+	r.byIdentity[key] = token
+	return token, expires, nil
+}
+
+// RegisterConnection stores the broker ticket and returns a fresh per-pane attach ID.
+func (r *SSHTerminalSessionRegistry) RegisterConnection(a SSHTerminalAttach) (string, error) {
+	if r == nil || a.SessionID == "" || a.UserID == "" || a.Endpoint == "" || a.Ticket == "" || !a.ExpiresAt.After(time.Now()) {
+		return "", ErrSSHTerminalSessionInvalid
+	}
+	id, err := opaqueSSHToken()
+	if err != nil {
+		return "", err
+	}
+	a.AttachID = id
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.pruneLocked(time.Now())
+	if len(r.active[a.SessionID])+r.pendingCountLocked(a.SessionID) >= terminalstream.MaxConcurrentAttachesPerSession {
+		return "", ErrSSHTerminalSessionInvalid
+	}
+	r.pending["connection:"+id] = sshTerminalPending{Attach: a, ExpiresAt: a.ExpiresAt}
+	return id, nil
+}
+
+// IssueAttachTicket binds the authenticated cookie owner to one pending connection.
+func (r *SSHTerminalSessionRegistry) IssueAttachTicket(cookie, sessionID, userID, attachID string, now time.Time) (string, time.Time, error) {
+	if r == nil || cookie == "" || sessionID == "" || userID == "" || attachID == "" {
+		return "", time.Time{}, ErrSSHTerminalSessionInvalid
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.pruneLocked(now)
+	s, ok := r.sessions[cookie]
+	if !ok || s.SessionID != sessionID || s.UserID != userID || !now.Before(s.ExpiresAt) {
+		return "", time.Time{}, ErrSSHTerminalSessionInvalid
+	}
+	key := "connection:" + attachID
+	p, ok := r.pending[key]
+	if !ok || p.Attach.SessionID != sessionID || p.Attach.UserID != userID || !now.Before(p.ExpiresAt) {
+		return "", time.Time{}, ErrSSHTerminalSessionInvalid
+	}
+	if active := r.active[sessionID]; len(active) >= terminalstream.MaxConcurrentAttachesPerSession {
+		return "", time.Time{}, ErrSSHTerminalSessionInvalid
+	}
+	ticket, err := opaqueSSHToken()
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	expires := now.Add(30 * time.Second)
+	if p.ExpiresAt.Before(expires) {
+		expires = p.ExpiresAt
+	}
+	if s.ExpiresAt.Before(expires) {
+		expires = s.ExpiresAt
+	}
+	p.ExpiresAt = expires
+	r.pending[ticket] = p
+	delete(r.pending, key)
+	return ticket, expires, nil
+}
+
+// Consume validates the shared session cookie and atomically consumes a pane ticket.
+func (r *SSHTerminalSessionRegistry) Consume(cookie, ticket, sessionID string, now time.Time) (SSHTerminalAttach, error) {
+	if r == nil || cookie == "" || ticket == "" || sessionID == "" {
+		return SSHTerminalAttach{}, ErrSSHTerminalSessionInvalid
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.pruneLocked(now)
+	s, ok := r.sessions[cookie]
+	if !ok || s.SessionID != sessionID || !now.Before(s.ExpiresAt) {
+		return SSHTerminalAttach{}, ErrSSHTerminalSessionInvalid
+	}
+	p, ok := r.pending[ticket]
+	if !ok || p.Attach.SessionID != sessionID || p.Attach.UserID != s.UserID || !now.Before(p.ExpiresAt) {
+		return SSHTerminalAttach{}, ErrSSHTerminalSessionInvalid
+	}
+	if r.active[sessionID] == nil {
+		r.active[sessionID] = map[string]struct{}{}
+	}
+	if len(r.active[sessionID]) >= terminalstream.MaxConcurrentAttachesPerSession {
+		delete(r.pending, ticket)
+		return SSHTerminalAttach{}, ErrSSHTerminalSessionInvalid
+	}
+	if _, exists := r.active[sessionID][p.Attach.AttachID]; exists {
+		delete(r.pending, ticket)
+		return SSHTerminalAttach{}, ErrSSHTerminalSessionInvalid
+	}
+	delete(r.pending, ticket)
+	r.active[sessionID][p.Attach.AttachID] = struct{}{}
+	return p.Attach, nil
+}
+func (r *SSHTerminalSessionRegistry) Release(sessionID, attachID string) {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delete(r.active[sessionID], attachID)
+	if len(r.active[sessionID]) == 0 {
+		delete(r.active, sessionID)
+	}
+}
+func (r *SSHTerminalSessionRegistry) pendingCountLocked(sessionID string) int {
+	count := 0
+	for _, pending := range r.pending {
+		if pending.Attach.SessionID == sessionID {
+			count++
+		}
+	}
+	return count
+}
+
+func (r *SSHTerminalSessionRegistry) pruneLocked(now time.Time) {
+	for token, s := range r.sessions {
+		if !now.Before(s.ExpiresAt) {
+			delete(r.sessions, token)
+			delete(r.byIdentity, sshSessionKey(s.SessionID, s.UserID))
+		}
+	}
+	for token, p := range r.pending {
+		if !now.Before(p.ExpiresAt) {
+			delete(r.pending, token)
+		}
+	}
+}

@@ -140,6 +140,15 @@ func runService() {
 		WithAuditServiceURL(auditURL).
 		WithWorkflowServiceURL(workflowServiceURL)
 
+	// Browser SSH remains disabled unless an operator explicitly enables the ADR-0201 route.
+	switch os.Getenv("WEB_SSH_TERMINAL_ENABLED") {
+	case "", "false":
+	case "true":
+		srv.WithSSHTerminalAttach(&infrastructure.SSHTerminalWebSocketDialer{Runtime: rt}, screenCookieSecure)
+	default:
+		log.Fatal("api-gateway: WEB_SSH_TERMINAL_ENABLED must be true or false")
+	}
+
 	// The Admin UI (ADR-0036), same origin as the API: served only when given.
 	if dir := os.Getenv("ADMIN_UI_DIR"); dir != "" {
 		ui, err := interfaces.NewUIHandler(dir)
