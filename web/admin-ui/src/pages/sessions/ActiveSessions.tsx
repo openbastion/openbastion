@@ -45,7 +45,7 @@ interface Criteria {
 
 // ADR-0198: the Broker's audited search is the only source of active sessions. No separate
 // unscoped feed is introduced; a failed/partial read never leaves stale rows on screen.
-export function ActiveSessions() {
+export function ActiveSessions({ onInspect }: { onInspect?: (sessionId: string, trigger: HTMLButtonElement) => void } = {}) {
   const { t, i18n } = useAppTranslation();
   const { api } = useSignedIn();
   const { can } = useCapabilities();
@@ -196,7 +196,11 @@ export function ActiveSessions() {
             </tr></thead>
             <tbody>{page.sessions.map((session: Session) => (
               <tr key={session.id}>
-                <td><span className="reference-identifier">{session.requestedBy}</span><span className="reference-cell-note"><code>{session.id}</code></span></td>
+                <td>
+                  <span className="reference-identifier">{session.requestedBy}</span>
+                  <span className="reference-cell-note"><code>{session.id}</code></span>
+                  {onInspect ? <Button type="button" variant="ghost" aria-label={t("sessions.inspect.openFor", { id: session.id })} onClick={(event) => onInspect(session.id, event.currentTarget)}>{t("sessions.inspect.open")}</Button> : null}
+                </td>
                 <td><span className="reference-address">{accountNames[session.privilegedAccountId] ?? session.privilegedAccountId}</span></td>
                 <td><Badge className="reference-pill">{session.protocol.toUpperCase()}</Badge></td>
                 <td><StatusBadge status={session.status} /></td>
