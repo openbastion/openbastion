@@ -56,6 +56,15 @@ export class Api {
     return this.send<T>("POST", `/sessions/${encodeURIComponent(sessionId)}/attach-ticket`, { attachId }, undefined, "same-origin", this.token);
   }
 
+  // Browser SFTP uses a separate channel and one-use attach ticket (ADR-0202).
+  connectSFTP<T>(sessionId: string): Promise<T> {
+    return this.send<T>("POST", `/sessions/${encodeURIComponent(sessionId)}/connect`, { transport: "web_sftp" }, undefined, "same-origin", this.token);
+  }
+
+  createSFTPAttachTicket<T>(sessionId: string, attachId: string): Promise<T> {
+    return this.send<T>("POST", `/sessions/${encodeURIComponent(sessionId)}/sftp/attach-ticket`, { attachId }, undefined, "same-origin", this.token);
+  }
+
   private async send<T>(method: string, path: string, body: unknown, signal: AbortSignal | undefined, credentials: RequestCredentials, token: string | null): Promise<T> {
     const headers: Record<string, string> = {};
     if (token) headers["Authorization"] = `Bearer ${token}`;

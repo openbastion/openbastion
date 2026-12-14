@@ -44,6 +44,11 @@
 .portal-resume-action { display: grid; gap: var(--ob-space-2, 0.5rem); min-width: 0; }
 
 .portal-terminal { display: grid; gap: var(--ob-space-3, 0.75rem); min-width: 0; }
+.portal-sftp { display: grid; gap: var(--ob-space-3, 0.75rem); min-width: 0; }
+.portal-sftp h1, .portal-sftp p { margin: 0; }
+.portal-sftp-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ob-space-2, 0.5rem); }
+.portal-sftp-path { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--ob-space-2, 0.5rem); min-width: 0; overflow-wrap: anywhere; }
+.portal-sftp-path code { color: var(--ob-color-text-muted); }
 .portal-terminal h1, .portal-terminal p { margin: 0; }
 .portal-terminal-toolbar { display: flex; flex-wrap: wrap; align-items: end; gap: var(--ob-space-2, 0.5rem); }
 .portal-terminal-toolbar label { display: grid; gap: var(--ob-space-1, 0.25rem); min-width: min(100%, 18rem); }

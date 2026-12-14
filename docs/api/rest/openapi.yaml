@@ -3183,6 +3183,48 @@ paths:
               schema: { type: integer, minimum: 1 }
         "503": { description: L'audit ou une dépendance du Vault ne répond pas ; aucun changement non audité n'est appliqué. }
 
+  /vault/accounts/{accountId}/browser-sftp-policy:
+    parameters:
+      - name: accountId
+        in: path
+        required: true
+        schema: { type: string }
+    put:
+      tags: [vault]
+      summary: Configure les directions SFTP autorisées dans le navigateur (ADR-0202)
+      description: >
+        Active séparément l'envoi et la réception depuis le navigateur pour un compte SSH.
+        Les deux directions sont désactivées par défaut. Le Session Broker vérifie cette
+        politique avant de délivrer un ticket ; le SSH Proxy la reçoit dans la session et
+        refuse les opérations non autorisées. Le changement est réservé à l'administrateur
+        du compte (`vault:account-admin:{accountId}`, action `vault:account:browser-sftp-policy`)
+        et est audité avant persistance. L'identité et les rôles viennent du jeton vérifié.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [browserSftpPolicy]
+              properties:
+                browserSftpPolicy: { $ref: "#/components/schemas/BrowserSFTPPolicy" }
+      responses:
+        "200":
+          description: Politique mise à jour
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [browserSftpPolicy]
+                properties:
+                  browserSftpPolicy: { $ref: "#/components/schemas/BrowserSFTPPolicy" }
+        "400": { description: Le compte n'est pas SSH ou la politique est mal formée. }
+        "403": { description: L'appelant n'administre pas ce compte. }
+        "404": { description: Compte inconnu ou désactivé. }
+        "429": { description: Le budget de modification du compte est épuisé. }
+        "503": { description: Audit ou Vault indisponible ; la politique n'est pas modifiée. }
+
   /vault/accounts/{accountId}/screen-profile:
     parameters:
       - name: accountId
@@ -3987,13 +4029,22 @@ components:
     SFTPAttach:
       type: object
       additionalProperties: false
-      required: [protocol, channel, attach, attachId, expiresAt]
+      required: [protocol, channel, attach, attachId, expiresAt, browserSftpPolicy]
       properties:
         protocol: { type: string, const: ssh }
         channel: { type: string, const: sftp }
         attach: { type: string, example: "/sessions/session-id/sftp", description: "Chemin WebSocket même origine ; cookie HttpOnly au handshake puis ticket à usage unique dans le premier message applicatif" }
         attachId: { type: string, minLength: 32, maxLength: 64, description: "Identifiant opaque de cette connexion SFTP, généré par la Gateway." }
         expiresAt: { type: string, format: date-time, description: "Expiration de l'autorisation de connexion proxy ; le ticket de rattachement reste limité à 30 secondes." }
+        browserSftpPolicy: { $ref: "#/components/schemas/BrowserSFTPPolicy" }
+
+    BrowserSFTPPolicy:
+      type: object
+      additionalProperties: false
+      required: [uploadEnabled, downloadEnabled]
+      properties:
+        uploadEnabled: { type: boolean, description: "Autorise uniquement l'envoi depuis le navigateur ; false par défaut sur chaque compte." }
+        downloadEnabled: { type: boolean, description: "Autorise uniquement la réception dans le navigateur ; false par défaut sur chaque compte." }
 
     WebSocketAttachTicketRequest:
       type: object
@@ -4192,6 +4243,9 @@ components:
             screenProfile:
               $ref: "#/components/schemas/ScreenProfile"
               description: Compte RDP seulement (ADR-0132) ; absent, tout est permis, `graphics` et 32 bits par défaut.
+            browserSftpPolicy:
+              $ref: "#/components/schemas/BrowserSFTPPolicy"
+              description: Compte SSH seulement (ADR-0202) ; les deux directions sont désactivées par défaut.
             kerberos:
               $ref: "#/components/schemas/KerberosSettings"
               description: Compte RDP seulement (ADR-0100) ; absent, NTLMv2. Posé, Kerberos seul, sans repli vers NTLM.
