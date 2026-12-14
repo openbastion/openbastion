@@ -335,6 +335,9 @@ func (c *Codec) relayTransfer(ctx context.Context, client io.ReadWriter, session
 		if err := session.RequestSubsystem("sftp"); err != nil {
 			return fmt.Errorf("target sftp subsystem: %w", err)
 		}
+		if c.OnReady != nil {
+			c.OnReady()
+		}
 		w := newSFTPWatch(c.Events)
 		up = func() error { return w.clientToTarget(ctx, client, stdin) }
 		down = func() error { return w.targetToClient(stdout, client) }

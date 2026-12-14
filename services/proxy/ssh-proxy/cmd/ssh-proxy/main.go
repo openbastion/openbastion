@@ -23,6 +23,7 @@ import (
 	"github.com/openbastion/openbastion/pkg/mtls"
 	"github.com/openbastion/openbastion/pkg/processsecurity"
 	"github.com/openbastion/openbastion/pkg/proxycore"
+	"github.com/openbastion/openbastion/pkg/sftpstream"
 	"github.com/openbastion/openbastion/pkg/terminalstream"
 	"github.com/openbastion/openbastion/services/proxy/ssh-proxy/internal/infrastructure"
 	"github.com/openbastion/openbastion/services/proxy/ssh-proxy/internal/interfaces"
@@ -138,7 +139,22 @@ func runService() {
 	if err != nil {
 		log.Fatalf("ssh-proxy: %v — refusing to start", err)
 	}
+	webSFTPRate, err := sftpstream.ParseMaxBytesPerSecond(os.Getenv("SSH_WEB_SFTP_MAX_BYTES_PER_SECOND"))
+	if err != nil {
+		log.Fatalf("ssh-proxy: %v — refusing to start", err)
+	}
+	// Browser SFTP stays hard-disabled until the next increment installs its
+	// operation allowlist, path confinement and transfer quotas. Refuse an
+	// operator's attempt to enable the incomplete transport.
+	webSFTPEnabled := false
+	if os.Getenv("SSH_WEB_SFTP_ENABLED") == "true" {
+		log.Fatal("ssh-proxy: browser SFTP cannot be enabled before its operation policy and transfer limits are installed")
+	}
+	if value := os.Getenv("SSH_WEB_SFTP_ENABLED"); value != "" && value != "false" {
+		log.Fatal("ssh-proxy: SSH_WEB_SFTP_ENABLED must be false until browser SFTP policy is available")
+	}
 	log.Printf("ssh-proxy: web terminal is bounded to %d bytes/s each way per attach", webTerminalRate)
+	log.Printf("ssh-proxy: browser SFTP transport is installed but hard-disabled pending policy enforcement (rate ceiling %d bytes/s)", webSFTPRate)
 	ln, err := net.Listen("tcp", ":"+sshPort)
 	if err != nil {
 		log.Fatalf("ssh listen: %v", err)
@@ -146,6 +162,8 @@ func runService() {
 
 	server := &interfaces.SSHServer{
 		WebTerminalMaxBytesPerSecond: webTerminalRate,
+		WebSFTPMaxBytesPerSecond:     webSFTPRate,
+		WebSFTPEnabled:               webSFTPEnabled,
 		HostSigner:                   hostSigner,
 		Pending:                      pending,
 		Listener:                     listener,

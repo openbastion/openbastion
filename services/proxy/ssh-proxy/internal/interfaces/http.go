@@ -73,6 +73,7 @@ func (s *HTTPServer) Routes() *http.ServeMux {
 	mux.HandleFunc("/internal/v1/revoke-session", s.handleRevokeSession)
 	mux.HandleFunc("/internal/v1/inject-vault-secret", s.handleInjectVaultSecret)
 	mux.HandleFunc("/internal/v1/terminal", s.handleSSHTerminal)
+	mux.HandleFunc("/internal/v1/sftp", s.handleSSHSFTP)
 	mux.HandleFunc("/healthz", s.handleHealthz)
 	return mux
 }

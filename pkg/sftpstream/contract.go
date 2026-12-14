@@ -2,7 +2,11 @@
 // User Portal, API Gateway and SSH Proxy for browser SFTP (ADR-0202).
 package sftpstream
 
-import "errors"
+import (
+	"errors"
+	"fmt"
+	"strconv"
+)
 
 const (
 	// BrowserSubprotocol is negotiated between the browser and API Gateway.
@@ -18,6 +22,10 @@ const (
 
 	HandshakeTimeoutSeconds  = 5
 	ProxyReadyTimeoutSeconds = 5
+
+	DefaultMaxBytesPerSecond int64 = 1 << 20
+	MinMaxBytesPerSecond     int64 = 1 << 16
+	MaxMaxBytesPerSecond     int64 = 10 << 30
 )
 
 var (
@@ -35,4 +43,18 @@ func ValidateBinaryFrame(data []byte) error {
 		return ErrFrameTooLarge
 	}
 	return nil
+}
+
+// ParseMaxBytesPerSecond parses SSH_WEB_SFTP_MAX_BYTES_PER_SECOND. An absent
+// value selects the bounded default; malformed, zero and out-of-range values
+// are startup errors rather than an accidental unlimited transfer rate.
+func ParseMaxBytesPerSecond(raw string) (int64, error) {
+	if raw == "" {
+		return DefaultMaxBytesPerSecond, nil
+	}
+	n, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || n < MinMaxBytesPerSecond || n > MaxMaxBytesPerSecond {
+		return 0, fmt.Errorf("SSH_WEB_SFTP_MAX_BYTES_PER_SECOND must be an integer from %d to %d bytes/s", MinMaxBytesPerSecond, MaxMaxBytesPerSecond)
+	}
+	return n, nil
 }

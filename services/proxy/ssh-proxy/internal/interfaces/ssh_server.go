@@ -33,6 +33,8 @@ type SSHServer struct {
 	// MaxBytesPerSecond bounds each session's bytes, each way (ADR-0172); 0 is no limit.
 	MaxBytesPerSecond            int64
 	WebTerminalMaxBytesPerSecond int64
+	WebSFTPMaxBytesPerSecond     int64
+	WebSFTPEnabled               bool
 
 	// SecretTyperReady registers the active SSH target input stream for the
 	// authenticated session-control path (ADR-0097). It is deliberately a
