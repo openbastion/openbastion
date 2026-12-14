@@ -74,6 +74,13 @@ jobs:
         with:
           node-version: "24.21.0"
       - uses: ./.github/actions/setup-postgres-test
+      - uses: ./.github/actions/setup-proto-tools
+        with:
+          go-version: "${{ env.GO_VERSION }}"
+      # Generated protobuf Go sources are intentionally not committed. The VNC journeys
+      # build the Video Recorder in child processes, so generate contracts on this runner.
+      - name: Generate Protobuf contracts
+        run: make proto-gen
       # The browser scenario needs both built applications, served by the real Gateway.
       - name: Build Admin UI and User Portal for the VNC browser test
         run: make ui-build
