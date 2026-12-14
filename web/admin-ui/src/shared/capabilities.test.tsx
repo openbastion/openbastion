@@ -92,6 +92,7 @@ describe("capabilities in the Admin UI", () => {
     expect((screen.getByRole("button", { name: "Désactiver" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
+
   it("opens Accès privilégiés on the policies when that is all the caller may do", async () => {
     const { api, calls } = fakeApi({ "GET /sessions": { body: emptyPage } });
     within_({ "policies.create": true }, <Accounts />, api);
@@ -120,6 +121,22 @@ describe("capabilities in the Admin UI", () => {
     within_({}, <SessionDetail session={active} onOpenScreen={vi.fn()} onTerminate={vi.fn()} />, api, "user_bob");
     expect((screen.getByRole("button", { name: "Mettre fin" }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole("button", { name: "Ouvrir l'écran" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("offers an SSH ticket only to the requester and renders it without persisting it", () => {
+    const active = { id: "sess_ssh", status: "active", protocol: "ssh", requestedBy: "user_alice", privilegedAccountId: "acc_ssh", justification: "maintenance", breakGlass: false, createdAt: "2026-11-15T08:00:00Z", expiresAt: "2030-01-01T00:00:00Z" };
+    const { api } = fakeApi({});
+    const connect = vi.fn();
+    const ticket = { host: "bastion.example", port: 2222, ticket: "one-time-secret", expiresAt: "2030-01-01T00:00:00Z" };
+    const hide = vi.fn();
+    const mine = within_({}, <SessionDetail session={active} onOpenScreen={vi.fn()} onConnectSsh={connect} onTerminate={vi.fn()} />, api, "user_alice");
+    fireEvent.click(screen.getByRole("button", { name: "Se connecter en SSH" }));
+    expect(connect).toHaveBeenCalledWith("sess_ssh");
+    mine.unmount();
+    within_({}, <SessionDetail session={active} onOpenScreen={vi.fn()} onConnectSsh={connect} sshTicket={{ sessionId: "sess_ssh", ticket }} onHideSshTicket={hide} onTerminate={vi.fn()} />, api, "user_alice");
+    expect(screen.getByTestId("ssh-ticket").textContent).toBe("one-time-secret");
+    fireEvent.click(screen.getByRole("button", { name: "Masquer le ticket" }));
+    expect(hide).toHaveBeenCalledTimes(1);
   });
 
   it("takes nothing from the server's answer but known names with boolean values", () => {

@@ -15,6 +15,7 @@ export interface AccountActions {
   kerberos: (account: Account) => void;
   rotate: (account: Account) => void;
   disable: (account: Account) => void;
+  requestSession: (account: Account) => void;
 }
 
 // The state of an access point, as the Vault's fields alone allow it: an account that cannot
@@ -81,6 +82,7 @@ export function AccountTable({ accounts, actions }: { accounts: Account[]; actio
               </td>
               <td data-slot="table-actions">
                 <div className="reference-row-actions">
+                  <GatedButton capability="sessions.create" onClick={() => actions.requestSession(a)}>{t("accounts.table.requestSession")}</GatedButton>
                   {a.protocol === "ssh" ? (
                     <GatedButton capability="accounts.pin" onClick={() => actions.pinKey(a)}>
                       {a.hostKeyFingerprint ? t("accounts.table.changeHostKey") : t("accounts.table.pinHostKey")}

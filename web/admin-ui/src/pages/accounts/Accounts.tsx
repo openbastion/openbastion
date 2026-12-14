@@ -16,6 +16,7 @@ import { ApprovalCards } from "./ApprovalCards";
 import { ApprovalHierarchy } from "./ApprovalHierarchy";
 import { PendingRequests } from "../sessions/PendingRequests";
 import { OnboardAccount } from "./OnboardAccount";
+import { SessionRequest } from "../sessions/SessionRequest";
 import { askHostKey, askTlsPin } from "./pinPrompts";
 import { useRoutedView } from "../../shared/useRoutedView";
 import {
@@ -28,6 +29,7 @@ import { useAppTranslation } from "../../shared/i18n";
 import { useCapabilities } from "../../shared/capabilities";
 import { GatedButton } from "../../shared/ui/GatedButton";
 import { referenceMetricsClass, referenceTabCountClass, referenceTabsClass } from "../../shared/ui/reference-classes";
+import { Modal } from "../../shared/ui/Modal";
 import {
   AccountFilterRule,
   accountFilterFields,
@@ -107,6 +109,7 @@ export function Accounts({
   const [approvalsError, setApprovalsError] = useState<unknown>();
   const [approvalsLoading, setApprovalsLoading] = useState(true);
   const [approvalDecision, setApprovalDecision] = useState<{ kind: "approve" | "reject"; session: Session }>();
+  const [requestingAccount, setRequestingAccount] = useState<Account>();
 
   const load = useCallback(() => {
     // The inventory waits for the caller's capabilities, and is not asked for without the right
@@ -308,6 +311,11 @@ export function Accounts({
       setOk(undefined);
       setAccountAction({ kind: "disable", account: a });
     },
+    requestSession(a) {
+      setError(undefined);
+      setOk(undefined);
+      setRequestingAccount(a);
+    },
   };
 
   const toolbar = (
@@ -441,7 +449,7 @@ export function Accounts({
             {loading ? <p data-slot="empty-state" className={emptyStateClass} role="status">{t("accounts.loading")}</p> : null}
             {!loading && data && data.items.length === 0 ? <p data-slot="empty-state" className={emptyStateClass}>{t("accounts.empty")}</p> : null}
             {!loading && data && data.items.length > 0 && filteredAccounts.length > 0
-              ? <ResourceTable accounts={filteredAccounts} onOpen={openAccount} />
+              ? <ResourceTable accounts={filteredAccounts} onOpen={openAccount} onRequest={actions.requestSession} />
               : null}
             {!loading && data && data.items.length > 0 && filteredAccounts.length === 0
               ? <p data-slot="empty-state" className={emptyStateClass}>{t("accounts.noMatch")}</p>
@@ -678,6 +686,26 @@ export function Accounts({
             }
           }}
         />
+      ) : null}
+      {requestingAccount ? (
+        <Modal
+          open
+          onOpenChange={(open) => { if (!open) setRequestingAccount(undefined); }}
+          title={t("sessions.live.newRequest")}
+          description={t("sessions.live.requestModalDescription")}
+          className="request-access-dialog"
+        >
+          <SessionRequest
+            initialAccount={requestingAccount}
+            onCancel={() => setRequestingAccount(undefined)}
+            onDone={(session) => {
+              setRequestingAccount(undefined);
+              setOk(session.status === "pending_approval"
+                ? t("sessions.request.pendingApproval", { id: session.id, expiresAt: session.expiresAt })
+                : t("sessions.request.status", { id: session.id, status: session.status }));
+            }}
+          />
+        </Modal>
       ) : null}
       {approvalDecision ? (
         <AppConfirmDialog

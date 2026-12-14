@@ -4,6 +4,7 @@ import { ReactNode } from "react";
 import { Api } from "../shared/api";
 import { SignedInContext } from "../shared/session";
 import { Accounts } from "./accounts/Accounts";
+import { ResourceTable } from "./accounts/ResourceTable";
 import { Recording } from "./audit/Recording";
 import { Sessions } from "./sessions/Sessions";
 import { PolicyForm } from "./policies/Policies";
@@ -20,6 +21,13 @@ function openAccountsTab() {
 describe("Accounts", () => {
   const account = { id: "acc_1", name: "prod db", username: "root", targetHost: "db:22", protocol: "ssh", rotationPolicy: "manual", createdAt: "2026-10-30T10:00:00Z" };
 
+  it("starts a session request from the resource row", () => {
+    const request = vi.fn();
+    render(<ResourceTable accounts={[account]} onOpen={vi.fn()} onRequest={request} />);
+    fireEvent.click(screen.getByRole("button", { name: "Demander une session" }));
+    expect(request).toHaveBeenCalledWith(account);
+  });
+
   it("lists the accounts, and rotates one on its target", async () => {
     const { api, calls } = fakeApi({ "GET /vault/accounts": { body: { items: [account], page: 1, pageSize: 20, totalItems: 1 } }, "POST /vault/accounts/acc_1/rotate": { status: 202, body: "" } });
     signedIn(api, <Accounts />);
@@ -31,6 +39,18 @@ describe("Accounts", () => {
     fireEvent.click(screen.getByText("Renouveler le secret", { selector: "[role=alertdialog] button" }));
     expect((await screen.findByRole("status")).textContent).toContain("Secret de acc_1 renouvelé sur la cible");
     expect(calls.some((c) => c.method === "POST" && c.path === "/vault/accounts/acc_1/rotate")).toBe(true);
+  });
+
+
+  it("opens a session request from an account with its account and protocol locked (ADR-0199)", async () => {
+    const { api } = fakeApi({ "GET /vault/accounts": { body: { items: [account], page: 1, pageSize: 20, totalItems: 1 } } });
+    signedIn(api, <Accounts />);
+    openAccountsTab();
+    fireEvent.click(await screen.findByRole("button", { name: "Demander une session" }));
+    expect((screen.getByLabelText("Compte") as HTMLInputElement).value).toBe("acc_1");
+    expect((screen.getByLabelText("Compte") as HTMLInputElement).disabled).toBe(true);
+    expect((screen.getByLabelText("Protocole du compte") as HTMLSelectElement).value).toBe("ssh");
+    expect((screen.getByLabelText("Protocole du compte") as HTMLSelectElement).disabled).toBe(true);
   });
 
   it("requires explicit confirmation before disabling a privileged account", async () => {

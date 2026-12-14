@@ -157,6 +157,24 @@ export interface KerberosSettings {
 export type ScreenChannel = "graphics" | "bitmap";
 export type ScreenColorDepth = 16 | 32;
 
+export interface SshTicket { host: string; port: number; ticket: string; expiresAt: string }
+
+// The SSH ConnectionTicket returned by POST /sessions/{id}/connect. A malformed response must
+// never be shown as a credential or used to build a command.
+export function validSshTicket(value: unknown): SshTicket | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const ticket = value as Record<string, unknown>;
+  if (ticket.protocol !== undefined && ticket.protocol !== "ssh") return null;
+  if (typeof ticket.ticket !== "string" || ticket.ticket === "" || ticket.ticket.length > 512) return null;
+  if (typeof ticket.expiresAt !== "string" || ticket.expiresAt === "" || Number.isNaN(Date.parse(ticket.expiresAt))) return null;
+  if (typeof ticket.proxyEndpoint !== "string") return null;
+  const endpoint = /^(\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9.-]+):(\d{1,5})$/.exec(ticket.proxyEndpoint);
+  if (!endpoint) return null;
+  const port = Number(endpoint[2]);
+  if (port < 1 || port > 65535) return null;
+  return { host: endpoint[1], port, ticket: ticket.ticket, expiresAt: ticket.expiresAt };
+}
+
 // What an RDP account lets its operators choose for their screen (ADR-0132).
 export interface ScreenProfile {
   channels: ScreenChannel[];

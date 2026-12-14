@@ -1,5 +1,5 @@
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
-import { ApiError, Page, ScreenChoice, Session, SessionAlertSummary, sessionPath } from "../../shared/api";
+import { ApiError, Page, ScreenChoice, Session, SessionAlertSummary, SshTicket, sessionPath, validSshTicket } from "../../shared/api";
 import {
   alertTabBadgeClass, decisionActionsClass, detailClass, detailHeadingClass, emptyClass, emptyIconClass, itemAccountClass, itemClass,
   itemMetaClass, itemTopClass, listClass, listStateClass, panelHeadingClass, queueClass, searchClass, searchRowClass, sessionTabsClass,
@@ -77,6 +77,14 @@ export function Sessions({
   const [lookup, setLookup] = useState("");
   const [found, setFound] = useState<Session>();
   const [screen, setScreen] = useState<AttachedScreen>();
+  const [sshTicket, setSshTicket] = useState<{ sessionId: string; ticket: SshTicket }>();
+  const [sshTicketBusy, setSshTicketBusy] = useState(false);
+  const sshTicketBusyRef = useRef(false);
+  const sshTicketGeneration = useRef(0);
+  const discardSshTicket = useCallback(() => {
+    sshTicketGeneration.current += 1;
+    setSshTicket(undefined);
+  }, []);
   const { visible } = useCapabilities();
   // ADR-0131: the recordings tab is for those who may replay; the others stay on the live view.
   const recordingsShown = visible("recordings.read");
@@ -144,13 +152,14 @@ export function Sessions({
     setLookup(id);
     setFound(undefined);
     setScreen(undefined);
+    discardSshTicket();
     setError(undefined);
     try {
       setFound(await api.request<Session>("GET", sessionPath(id)));
     } catch (err) {
       setError(err);
     }
-  }, [api]);
+  }, [api, discardSshTicket]);
 
   // A 409 on an action of the session shown says the session is no longer what the page shows: it
   // was ended or expired elsewhere (ADR-0134 recette: the detail stayed "Active" while the Broker
@@ -180,6 +189,7 @@ export function Sessions({
   }, [findById, onSessionLookupComplete, requestedSessionId]);
 
   function selectPending(session: Session) {
+    discardSshTicket();
     // The approval list is already scoped to this caller. Do not make an additional GET that
     // would cross the distinct session-read policy boundary for a pending approval.
     setFound(session);
@@ -194,7 +204,27 @@ export function Sessions({
     void findById(lookup);
   }
 
+  async function openSshTicket(sessionId: string) {
+    if (sshTicketBusyRef.current) return;
+    sshTicketBusyRef.current = true;
+    setSshTicketBusy(true);
+    discardSshTicket();
+    const generation = sshTicketGeneration.current;
+    setError(undefined);
+    try {
+      const ticket = validSshTicket(await api.request<unknown>("POST", `${sessionPath(sessionId)}/connect`));
+      if (!ticket) throw new Error(t("sessions.detail.unexpectedSshTicket"));
+      if (generation === sshTicketGeneration.current) setSshTicket({ sessionId, ticket });
+    } catch (err) {
+      if (generation === sshTicketGeneration.current) setError(err);
+    } finally {
+      sshTicketBusyRef.current = false;
+      setSshTicketBusy(false);
+    }
+  }
+
   async function openScreen(sessionId: string, choice?: ScreenChoice) {
+    discardSshTicket();
     setError(undefined);
     setOk(undefined);
     setScreen(undefined);
@@ -230,6 +260,7 @@ export function Sessions({
       setDecision(undefined);
       setFound(undefined);
       setScreen(undefined);
+      discardSshTicket();
       if (activeInspectionId === session.id) closeInspection();
       load();
       return true;
@@ -389,7 +420,7 @@ export function Sessions({
                     </div>
                     <StatusBadge status={found.status} />
                   </header>
-                  <SessionDetail session={found} onOpenScreen={openScreen} onTerminate={askDecision.bind(null, "terminate")} onConflict={(err) => void refreshAfterConflict(found.id, err)} />
+                  <SessionDetail session={found} onOpenScreen={openScreen} onConnectSsh={openSshTicket} connectingSsh={sshTicketBusy} sshTicket={sshTicket} onHideSshTicket={discardSshTicket} onTerminate={askDecision.bind(null, "terminate")} onConflict={(err) => void refreshAfterConflict(found.id, err)} />
                   {found.status === "pending_approval" ? (
                     // The Broker's rule (decide): the requester never approves their own request,
                     // and may only withdraw a break-glass one. The page offers what the caller may

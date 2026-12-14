@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Button, FormField, Select, detailListClass, formActionsClass, hintClass } from "@openbastion/ui";
-import { ScreenChannel, ScreenChoice, ScreenColorDepth, Session } from "../../shared/api";
+import { ScreenChannel, ScreenChoice, ScreenColorDepth, Session, SshTicket } from "../../shared/api";
+import { SessionTicketPanel } from "@openbastion/ui";
 import { useAppTranslation } from "../../shared/i18n";
 import { SecretInjection } from "./SecretInjection";
 import { GatedButton } from "../../shared/ui/GatedButton";
@@ -22,12 +23,20 @@ export interface AttachedScreen {
 export function SessionDetail({
   session,
   onOpenScreen,
+  onConnectSsh,
+  connectingSsh = false,
+  sshTicket,
+  onHideSshTicket,
   onTerminate,
   onConflict,
   actionsClassName,
 }: {
   session: Session;
   onOpenScreen: (sessionId: string, choice?: ScreenChoice) => void;
+  onConnectSsh?: (sessionId: string) => void;
+  connectingSsh?: boolean;
+  sshTicket?: { sessionId: string; ticket: SshTicket };
+  onHideSshTicket?: () => void;
   onTerminate: (session: Session) => void;
   // An action refused because the session changed elsewhere (409): the page reads it again.
   onConflict?: (err: unknown) => void;
@@ -109,6 +118,9 @@ export function SessionDetail({
             </fieldset>
           ) : null}
           <div data-slot="form-actions" className={actionsClassName ? `${formActionsClass} ${actionsClassName}` : formActionsClass}>
+            {session.protocol === "ssh" && isRequester && onConnectSsh ? (
+              <Button variant="primary" disabled={connectingSsh || sshTicket?.sessionId === session.id} onClick={() => onConnectSsh(session.id)}>{connectingSsh ? t("sessions.detail.connectingSsh") : t("sessions.detail.connectSsh")}</Button>
+            ) : null}
             {session.protocol === "vnc" || session.protocol === "rdp" ? (
               <span title={mayOpen ? undefined : t("sessions.detail.screenRequesterOnly")}>
                 <Button
@@ -125,6 +137,36 @@ export function SessionDetail({
             </GatedButton>
           </div>
         </>
+      ) : null}
+      {session.status === "active" && sshTicket?.sessionId === session.id ? (
+        <SessionTicketPanel
+          sessionId={session.id}
+          ticket={sshTicket.ticket}
+          labels={{
+            title: t("sessions.ticket.title"),
+            intro: (id) => t("sessions.ticket.intro", { id }),
+            command: t("sessions.ticket.command"),
+            password: t("sessions.ticket.password"),
+            until: t("sessions.ticket.until"),
+            once: t("sessions.ticket.once"),
+            hide: t("sessions.ticket.hide"),
+            transfers: {
+              title: t("sessions.ticket.transfers.title"),
+              intro: t("sessions.ticket.transfers.intro"),
+              sftp: t("sessions.ticket.transfers.sftp"),
+              scpUp: t("sessions.ticket.transfers.scpUp"),
+              scpDown: t("sessions.ticket.transfers.scpDown"),
+              rsync: t("sessions.ticket.transfers.rsync"),
+              file: t("sessions.ticket.transfers.file"),
+              path: t("sessions.ticket.transfers.path"),
+              folder: t("sessions.ticket.transfers.folder"),
+              kept: t("sessions.ticket.transfers.kept"),
+            },
+          }}
+          locale={i18n.language}
+          detailsClassName={detailListClass}
+          onDone={onHideSshTicket ?? (() => undefined)}
+        />
       ) : null}
     </>
   );

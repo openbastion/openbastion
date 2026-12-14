@@ -1,13 +1,17 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
-import { Button, FormField, Input, Select, Textarea, hintClass } from "@openbastion/ui";
+import { Button, Checkbox, FormField, Input, Select, Textarea, hintClass } from "@openbastion/ui";
 import { ApiError, Session, UsableAccount, UsableAccounts } from "../../shared/api";
 import { useSignedIn } from "../../shared/session";
 import { useAppTranslation } from "../../shared/i18n";
 import { FormCard } from "../../shared/ui/FormCard";
+import { useCapabilities } from "../../shared/capabilities";
+import type { Account } from "../../shared/api";
 
 const TICKET_MAX = 128;
 
 type Field = "targetAccountId" | "justification" | "durationMinutes";
+
+type LockedAccount = Pick<Account, "id" | "protocol">;
 
 // A session request (POST /sessions), as docs/ui/reference-screens/openbastion-sessions-nouvelle-
 // demande-*.svg draws it. The ticket is what an account that requires approval asks for
@@ -34,10 +38,12 @@ function validCatalogue(v: unknown): v is UsableAccounts {
   });
 }
 
-export function SessionRequest({ onDone, onCancel }: { onDone: (s: Session) => void; onCancel?: () => void }) {
+export function SessionRequest({ onDone, onCancel, initialAccount }: { onDone: (s: Session) => void; onCancel?: () => void; initialAccount?: LockedAccount }) {
   const { t } = useAppTranslation();
   const { api } = useSignedIn();
-  const [f, setF] = useState({ targetAccountId: "", protocol: "ssh", justification: "", durationMinutes: "30", ticket: "" });
+  const { can } = useCapabilities();
+  const mayBreakGlass = can("sessions.breakglass");
+  const [f, setF] = useState({ targetAccountId: initialAccount?.id ?? "", protocol: initialAccount?.protocol ?? "ssh", justification: "", durationMinutes: "30", ticket: "", breakGlass: false });
   const [error, setError] = useState<unknown>();
   const [invalid, setInvalid] = useState<Partial<Record<Field, string>>>({});
   const [submitting, setSubmitting] = useState(false);
@@ -45,12 +51,13 @@ export function SessionRequest({ onDone, onCancel }: { onDone: (s: Session) => v
   const [catalogue, setCatalogue] = useState<Catalogue>({ status: "loading" });
   const [typing, setTyping] = useState(false);
   useEffect(() => {
+    if (initialAccount) return;
     let current = true;
     api.request<unknown>("GET", "/me/accounts")
       .then((v) => { if (current) setCatalogue(validCatalogue(v) ? { status: "ready", accounts: v.accounts, truncated: v.truncated } : { status: "unavailable" }); })
       .catch(() => { if (current) setCatalogue({ status: "unavailable" }); });
     return () => { current = false; };
-  }, [api]);
+  }, [api, initialAccount]);
   const offered = catalogue.status === "ready" && catalogue.accounts.length > 0 && !typing ? catalogue.accounts : undefined;
   const chosen = offered?.find((a) => a.id === f.targetAccountId);
   const choose = (id: string) => {
@@ -64,7 +71,7 @@ export function SessionRequest({ onDone, onCancel }: { onDone: (s: Session) => v
         : catalogue.status === "ready" && catalogue.truncated ? t("sessions.request.catalogueTruncated")
           : undefined;
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => {
-    setF({ ...f, [k]: e.target.value });
+    setF({ ...f, [k]: e.target.value, ...(k === "protocol" && e.target.value.toLowerCase() !== "ssh" ? { breakGlass: false } : {}) });
     if (k in invalid) setInvalid(({ [k as Field]: _gone, ...rest }) => rest);
   };
 
@@ -72,8 +79,9 @@ export function SessionRequest({ onDone, onCancel }: { onDone: (s: Session) => v
     const problems: Partial<Record<Field, string>> = {};
     if (!f.targetAccountId.trim()) problems.targetAccountId = t("sessions.request.errors.account");
     if (!f.justification.trim()) problems.justification = t("sessions.request.errors.justification");
+    if (mayBreakGlass && f.breakGlass && f.protocol.toLowerCase() === "ssh" && f.justification.trim().length < 10) problems.justification = t("sessions.request.errors.breakGlassJustification");
     const minutes = Number(f.durationMinutes);
-    if (!Number.isInteger(minutes) || minutes < 1) problems.durationMinutes = t("sessions.request.errors.duration");
+    if (!Number.isInteger(minutes) || minutes < 1 || minutes > 480) problems.durationMinutes = t("sessions.request.errors.duration");
     return problems;
   }
 
@@ -90,14 +98,18 @@ export function SessionRequest({ onDone, onCancel }: { onDone: (s: Session) => v
     setSubmitting(true);
     setError(undefined);
     try {
-      const { ticket, ...rest } = f;
+      const { ticket, breakGlass: _breakGlass, ...rest } = f;
+      const requestBreakGlass = mayBreakGlass && f.breakGlass && f.protocol.toLowerCase() === "ssh";
       // The protocol must be the account's: the Broker refuses any other, and routes on its own.
+      // Break-Glass is a request flag, never a client-side grant: the Broker rechecks policy,
+      // justification, duration and the independent approval requirement.
       const s = await api.request<Session>("POST", "/sessions", {
         ...rest,
         ...(ticket ? { ticket } : {}),
+        ...(requestBreakGlass ? { breakGlass: true } : {}),
         durationMinutes: Number(f.durationMinutes),
       });
-      setF({ ...f, justification: "", ticket: "" });
+      setF({ ...f, justification: "", ticket: "", breakGlass: false });
       onDone(s);
     } catch (err) {
       const detail = err instanceof ApiError ? `${err.status} — ${err.message}` : String((err as Error)?.message ?? err);
@@ -135,7 +147,9 @@ export function SessionRequest({ onDone, onCancel }: { onDone: (s: Session) => v
         error={invalid.targetAccountId}
         required
       >
-        {offered ? (
+        {initialAccount ? (
+          <Input value={`${initialAccount.id}`} readOnly disabled aria-label={t("sessions.request.account")} />
+        ) : offered ? (
           <Select value={chosen ? f.targetAccountId : ""} onChange={(e) => choose(e.target.value)}>
             <option value="">{t("sessions.request.accountChoice")}</option>
             {offered.map((a) => (
@@ -148,17 +162,25 @@ export function SessionRequest({ onDone, onCancel }: { onDone: (s: Session) => v
           <Input value={f.targetAccountId} onChange={set("targetAccountId")} autoComplete="off" />
         )}
       </FormField>
-      {offered ? <Button type="button" variant="ghost" onClick={() => setTyping(true)}>{t("sessions.request.typeId")}</Button> : null}
+      {!initialAccount && offered ? <Button type="button" variant="ghost" onClick={() => setTyping(true)}>{t("sessions.request.typeId")}</Button> : null}
       <FormField id="session-request-protocol" label={t("sessions.request.protocol")} description={t("sessions.request.protocolHelp")}>
-        <Select value={f.protocol} onChange={set("protocol")} disabled={!!chosen}>
+        <Select value={f.protocol} onChange={set("protocol")} disabled={!!chosen || !!initialAccount}>
           <option value="ssh">SSH</option>
           <option value="vnc">VNC</option>
           <option value="rdp">RDP</option>
         </Select>
       </FormField>
       <FormField id="session-request-duration" label={t("sessions.request.duration")} description={t("sessions.request.durationHelp")} error={invalid.durationMinutes} required>
-        <Input type="number" min={1} step={1} value={f.durationMinutes} onChange={set("durationMinutes")} />
+        <Input type="number" min={1} max={480} step={1} value={f.durationMinutes} onChange={set("durationMinutes")} />
       </FormField>
+      {mayBreakGlass && f.protocol.toLowerCase() === "ssh" ? (
+        <FormField id="session-request-break-glass" label={t("sessions.request.breakGlass")}>
+          <div className="flex items-start gap-2">
+            <Checkbox aria-label={t("sessions.request.breakGlass")} checked={f.breakGlass} onChange={(event) => setF({ ...f, breakGlass: event.target.checked })} />
+            <span>{t("sessions.request.breakGlassHelp")}</span>
+          </div>
+        </FormField>
+      ) : null}
       <FormField id="session-request-justification" label={t("sessions.columns.justification")} description={t("sessions.request.justificationHelp")} error={invalid.justification} required className="wide">
         <Textarea value={f.justification} onChange={set("justification")} rows={3} />
       </FormField>

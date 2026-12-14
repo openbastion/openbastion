@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { Api } from "../../shared/api";
 import { SignedInContext } from "../../shared/session";
 import { SessionRequest } from "./SessionRequest";
+import { CapabilitiesContext, capabilitiesFrom } from "../../shared/capabilities";
 
 // The session request form (docs/ui/reference-screens/openbastion-sessions-nouvelle-demande-*.svg):
 // one request per click, errors where the field is, nothing sent while a field is missing, and the
@@ -25,10 +26,12 @@ function heldApi(catalogue?: unknown) {
   return { api, posts, answer: (r: Response) => answer(r) };
 }
 
-function renderForm(api: Api, onDone = vi.fn(), onCancel = vi.fn()) {
+function renderForm(api: Api, onDone = vi.fn(), onCancel = vi.fn(), initialAccount?: { id: string; protocol: string }, mayBreakGlass = true) {
   render(
     <SignedInContext.Provider value={{ api, who: null, signOut: () => {} }}>
-      <SessionRequest onDone={onDone} onCancel={onCancel} />
+      <CapabilitiesContext.Provider value={capabilitiesFrom("ready", { "sessions.breakglass": mayBreakGlass })}>
+        <SessionRequest onDone={onDone} onCancel={onCancel} initialAccount={initialAccount as never} />
+      </CapabilitiesContext.Provider>
     </SignedInContext.Provider>,
   );
   return { onDone, onCancel, form: screen.getByRole("form", { name: "Demander une session" }) };
@@ -81,7 +84,7 @@ describe("SessionRequest", () => {
     fill("acc_1", "patch");
     fireEvent.change(screen.getByLabelText("Durée (minutes)"), { target: { value: "0" } });
     fireEvent.submit(form);
-    expect(await screen.findByText("Une durée d'au moins une minute est requise.")).toBeTruthy();
+    expect(await screen.findByText("Une durée de 1 à 480 minutes est requise.")).toBeTruthy();
     expect(held.posts).toHaveLength(0);
   });
 
@@ -110,6 +113,59 @@ describe("SessionRequest", () => {
     expect(screen.getByText("La création ne vaut ni approbation ni ouverture de session.")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Annuler" }));
     expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends Break-Glass only for SSH with a ten-character justification", async () => {
+    const held = heldApi();
+    const { form } = renderForm(held.api);
+    fill("acc_ssh", "incident");
+    fireEvent.click(screen.getByRole("checkbox", { name: "Demande Break-Glass (urgence)" }));
+    fireEvent.submit(form);
+    expect(await screen.findByText("Une justification d’au moins 10 caractères est requise pour le Break-Glass.")).toBeTruthy();
+    expect(held.posts).toHaveLength(0);
+    fireEvent.change(screen.getByLabelText("Justification"), { target: { value: "incident P1" } });
+    fireEvent.submit(form);
+    await waitFor(() => expect(held.posts).toHaveLength(1));
+    expect(held.posts[0]).toMatchObject({ breakGlass: true, justification: "incident P1", protocol: "ssh" });
+  });
+
+  it("does not offer or send Break-Glass without the dedicated capability", async () => {
+    const held = heldApi();
+    const { form } = renderForm(held.api, vi.fn(), vi.fn(), undefined, false);
+    fill("acc_ssh", "maintenance");
+    expect(screen.queryByRole("checkbox", { name: "Demande Break-Glass (urgence)" })).toBeNull();
+    fireEvent.submit(form);
+    await waitFor(() => expect(held.posts).toHaveLength(1));
+    expect(held.posts[0]).not.toHaveProperty("breakGlass");
+  });
+
+  it("never offers Break-Glass for an account whose protocol is not SSH", () => {
+    const held = heldApi();
+    renderForm(held.api, vi.fn(), vi.fn(), { id: "acc_fixed", protocol: "rdp" });
+    expect(screen.queryByRole("checkbox", { name: "Demande Break-Glass (urgence)" })).toBeNull();
+  });
+
+  it("locks the resource account and protocol when opened from a resource", async () => {
+    const held = heldApi();
+    const { form } = renderForm(held.api, vi.fn(), vi.fn(), { id: "acc_fixed", protocol: "rdp" });
+    expect((screen.getByLabelText("Compte") as HTMLInputElement).value).toBe("acc_fixed");
+    expect((screen.getByLabelText("Compte") as HTMLInputElement).disabled).toBe(true);
+    expect((screen.getByLabelText("Protocole du compte") as HTMLSelectElement).value).toBe("rdp");
+    expect((screen.getByLabelText("Protocole du compte") as HTMLSelectElement).disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText("Justification"), { target: { value: "maintenance" } });
+    fireEvent.submit(form);
+    await waitFor(() => expect(held.posts).toHaveLength(1));
+    expect(held.posts[0]).toMatchObject({ targetAccountId: "acc_fixed", protocol: "rdp" });
+  });
+
+  it("bounds the requested duration to 480 minutes in the browser", async () => {
+    const held = heldApi();
+    const { form } = renderForm(held.api);
+    fill("acc_1", "patch");
+    fireEvent.change(screen.getByLabelText("Durée (minutes)"), { target: { value: "481" } });
+    fireEvent.submit(form);
+    expect(await screen.findByText("Une durée de 1 à 480 minutes est requise.")).toBeTruthy();
+    expect(held.posts).toHaveLength(0);
   });
 
   describe("the caller's catalogue (ADR-0161)", () => {
