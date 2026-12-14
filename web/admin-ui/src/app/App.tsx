@@ -112,7 +112,8 @@ function SignedInRoutes({ api, who, capabilities, onSignOut }: { api: Api; who: 
     denied: t("loginApproval.denied"),
   };
   const navigate = useNavigate();
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
+  const inspectionSessionId = new URLSearchParams(search).get("inspect");
   const [sessionLookup, setSessionLookup] = useState<string | null>(null);
   const goTo = useCallback((next: Tab | "policies") => {
     if (next === "policies") {
@@ -126,6 +127,17 @@ function SignedInRoutes({ api, who, capabilities, onSignOut }: { api: Api; who: 
     setSessionLookup(id);
   }, [navigate]);
   const clearSessionLookup = useCallback(() => setSessionLookup(null), []);
+  const openSessionInspection = useCallback((sessionId: string) => {
+    const params = new URLSearchParams(search);
+    params.set("inspect", sessionId);
+    navigate({ pathname, search: `?${params.toString()}` });
+  }, [navigate, pathname, search]);
+  const closeSessionInspection = useCallback(() => {
+    const params = new URLSearchParams(search);
+    params.delete("inspect");
+    const query = params.toString();
+    navigate({ pathname, search: query ? `?${query}` : "" }, { replace: true });
+  }, [navigate, pathname, search]);
 
   // ADR-0137 §4: the tabs of Accès privilégiés, Sessions and Audit & conformité are sub-routes;
   // the tab shown is the address, and choosing one navigates.
@@ -142,7 +154,15 @@ function SignedInRoutes({ api, who, capabilities, onSignOut }: { api: Api; who: 
   const screens: Record<Tab, (view?: string) => ReactNode> = {
     overview: () => <Overview onNavigate={goTo} />,
     accounts: (view) => <Accounts onNavigate={goTo} view={view as AccountsView} onViewChange={toView("accounts")} />,
-    sessions: (view) => <Sessions requestedSessionId={sessionLookup} onSessionLookupComplete={clearSessionLookup} view={view as SessionsView} onViewChange={toView("sessions")} />,
+    sessions: (view) => <Sessions
+      requestedSessionId={sessionLookup}
+      onSessionLookupComplete={clearSessionLookup}
+      inspectionSessionId={view === "live" ? inspectionSessionId : null}
+      onInspectSession={openSessionInspection}
+      onCloseInspection={closeSessionInspection}
+      view={view as SessionsView}
+      onViewChange={toView("sessions")}
+    />,
     infrastructure: () => <Infrastructure onNavigate={goTo} />,
     security: (view) => <AuditCompliance onNavigate={goTo} view={view as AuditView} onViewChange={toView("security")} />,
     posture: () => <SecurityCenter />,

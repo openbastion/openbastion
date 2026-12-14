@@ -25,8 +25,8 @@
 | 02 | [Hub de ressources](ecrans/02-portail-ressources.md) | Portail | [Interface] |
 | 03 | [Mes sessions et ticket SSH](ecrans/03-portail-sessions.md) | Portail | [Livré] |
 | 04 | [Écran RDP/VNC, HUD, multi-sessions](ecrans/04-portail-ecran-rdp-vnc.md) | Portail | [Livré] et [Interface] |
-| 05 | [Sessions actives consultables](ecrans/05-admin-sessions-actives.md) | Admin | [Interface] |
-| 06, 13 | [Tiroir d'inspection](ecrans/06-admin-inspection.md) | Admin | [Interface] |
+| 05 | [Sessions actives consultables](ecrans/05-admin-sessions-actives.md) | Admin | [Livré] |
+| 06, 13 | [Tiroir d'inspection](ecrans/06-admin-inspection.md) | Admin | [Livré] pour 06 ; [Interface] pour 13 |
 | 07 | [Demande de session depuis une ressource](ecrans/07-admin-demande-de-session.md) | Admin | [Interface] |
 | 08 | [Assistant WebAuthn](ecrans/08-authentification-webauthn.md) | Les deux | [Interface] |
 | 09 | [Palette et typographie](ecrans/09-charte.md) | Les deux | [Interface] |

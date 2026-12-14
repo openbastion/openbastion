@@ -24,12 +24,14 @@ export function SessionDetail({
   onOpenScreen,
   onTerminate,
   onConflict,
+  actionsClassName,
 }: {
   session: Session;
   onOpenScreen: (sessionId: string, choice?: ScreenChoice) => void;
   onTerminate: (session: Session) => void;
   // An action refused because the session changed elsewhere (409): the page reads it again.
   onConflict?: (err: unknown) => void;
+  actionsClassName?: string;
 }) {
   const { t, i18n } = useAppTranslation();
   const { who } = useSignedIn();
@@ -106,7 +108,7 @@ export function SessionDetail({
               <p data-slot="hint" className={hintClass} id={`screen-choice-hint-${session.id}`}>{t("screen.choice.hint")}</p>
             </fieldset>
           ) : null}
-          <div className={formActionsClass}>
+          <div data-slot="form-actions" className={actionsClassName ? `${formActionsClass} ${actionsClassName}` : formActionsClass}>
             {session.protocol === "vnc" || session.protocol === "rdp" ? (
               <span title={mayOpen ? undefined : t("sessions.detail.screenRequesterOnly")}>
                 <Button
