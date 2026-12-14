@@ -569,26 +569,28 @@ func (s *SSHTerminalRedisStore) WatchRevocations(ctx context.Context, onRevocati
 		return redisOperationError(err)
 	}
 	onSubscribed()
-	messages := pubsub.Channel()
-	for {
-		select {
-		case <-ctx.Done():
-			_ = pubsub.Close()
-			return ctx.Err()
-		case message, ok := <-messages:
-			if !ok {
-				return errors.New("SSH terminal Redis revocation subscription closed")
+	for ctx.Err() == nil {
+		reply, err := pubsub.ReceiveTimeout(ctx, time.Second)
+		if err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
 			}
-			if message == nil {
+			if errors.Is(err, redis.Nil) {
 				continue
 			}
-			var event sshTerminalRevocationEvent
-			if json.Unmarshal([]byte(message.Payload), &event) != nil || len(event.Session) != sha256.Size*2 || strings.Trim(event.Session, "0123456789abcdef") != "" || event.Generation == 0 {
-				continue
-			}
-			onRevocation(event.Session, event.Generation)
+			return redisOperationError(err)
 		}
+		message, ok := reply.(*redis.Message)
+		if !ok || message == nil {
+			continue
+		}
+		var event sshTerminalRevocationEvent
+		if json.Unmarshal([]byte(message.Payload), &event) != nil || len(event.Session) != sha256.Size*2 || strings.Trim(event.Session, "0123456789abcdef") != "" || event.Generation == 0 {
+			continue
+		}
+		onRevocation(event.Session, event.Generation)
 	}
+	return ctx.Err()
 }
 
 // RunSSHTerminalRedisMonitor delivers Pub/Sub revocations and reconciles every

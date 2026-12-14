@@ -761,19 +761,19 @@ func TestSSHTerminalRedisMonitorReconcilesAfterPubSubReconnect(t *testing.T) {
 	first, second, _ := redisStoreIntegrationPair(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	expires := time.Now().Add(time.Minute)
-	cookie, attachID, ticket := registerRedisAttach(t, first, "session-pubsub-reconnect", "operator", expires)
-	attach, err := first.Consume(ctx, cookie, ticket, "session-pubsub-reconnect", time.Now())
+	cookie, attachID, ticket := registerRedisAttach(t, first, "session-pubsub-before", "operator", expires)
+	attach, err := first.Consume(ctx, cookie, ticket, "session-pubsub-before", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
 	registry := NewSSHTerminalRelayRegistry()
-	registry.ObserveSession("session-pubsub-reconnect")
-	if err := first.ConfirmActive(ctx, "session-pubsub-reconnect", attachID, attach.Generation, "gateway-reconnect", 30*time.Second); err != nil {
+	registry.ObserveSession("session-pubsub-before")
+	if err := first.ConfirmActive(ctx, "session-pubsub-before", attachID, attach.Generation, "gateway-reconnect", 30*time.Second); err != nil {
 		t.Fatal(err)
 	}
-	cancelled := make(chan struct{})
-	if !registry.BindActive("session-pubsub-reconnect", attachID, attach.Generation, func() { close(cancelled) }) {
-		t.Fatal("could not bind local relay")
+	beforeCancelled := make(chan struct{})
+	if !registry.BindActive("session-pubsub-before", attachID, attach.Generation, func() { close(beforeCancelled) }) {
+		t.Fatal("could not bind pre-reconnect relay")
 	}
 	monitorDone := make(chan struct{})
 	go func() {
@@ -797,6 +797,11 @@ func TestSSHTerminalRedisMonitorReconcilesAfterPubSubReconnect(t *testing.T) {
 	if killed < 1 {
 		t.Fatal("test did not interrupt the Redis Pub/Sub connection")
 	}
+	select {
+	case <-beforeCancelled:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Gateway did not fail-close its relay when Pub/Sub disconnected")
+	}
 	deadline = time.Now().Add(3 * time.Second)
 	reconnected := false
 	for time.Now().Before(deadline) {
@@ -810,12 +815,25 @@ func TestSSHTerminalRedisMonitorReconcilesAfterPubSubReconnect(t *testing.T) {
 	if !reconnected {
 		t.Fatal("Redis Pub/Sub subscriber did not reconnect")
 	}
-	if err := second.client.Incr(ctx, first.sessionKey("session", first.sessionHash("session-pubsub-reconnect"), "generation")).Err(); err != nil {
+	newCookie, newAttachID, newTicket := registerRedisAttach(t, first, "session-pubsub-after", "operator", expires)
+	newAttach, err := second.Consume(ctx, newCookie, newTicket, "session-pubsub-after", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	registry.ObserveSession("session-pubsub-after")
+	if err := first.ConfirmActive(ctx, "session-pubsub-after", newAttachID, newAttach.Generation, "gateway-reconnect", 30*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	afterCancelled := make(chan struct{})
+	if !registry.BindActive("session-pubsub-after", newAttachID, newAttach.Generation, func() { close(afterCancelled) }) {
+		t.Fatal("could not bind post-reconnect relay")
+	}
+	if _, err := second.RevokeSession(ctx, "session-pubsub-after"); err != nil {
 		t.Fatal(err)
 	}
 	select {
-	case <-cancelled:
-	case <-time.After(7 * time.Second):
-		t.Fatal("periodic reconciliation did not close the relay after a missed revocation event")
+	case <-afterCancelled:
+	case <-time.After(2 * time.Second):
+		t.Fatal("reconnected Pub/Sub did not deliver the next revocation")
 	}
 }

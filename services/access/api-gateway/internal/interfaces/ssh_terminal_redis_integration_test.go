@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -83,7 +84,13 @@ func TestGatewaySSHTerminalRedisCrossReplicaRevocation(t *testing.T) {
 	const proxyEndpoint = "ssh-proxy.internal:8085"
 	const brokerTicket = "broker-ticket-private-to-gateway-and-proxy"
 	expires := time.Now().Add(2 * time.Minute)
+	var deleteStatus atomic.Int32
+	deleteStatus.Store(http.StatusForbidden)
 	broker := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodDelete {
+			w.WriteHeader(int(deleteStatus.Load()))
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{"proxyEndpoint": "ssh-proxy:2222", "proxyControlEndpoint": proxyEndpoint, "ticket": brokerTicket, "protocol": "ssh", "expiresAt": expires})
 	}))
@@ -114,7 +121,7 @@ func TestGatewaySSHTerminalRedisCrossReplicaRevocation(t *testing.T) {
 	defer proxy.Close()
 
 	dialer := &redisIntegrationTerminalDialer{proxyURL: "ws" + strings.TrimPrefix(proxy.URL, "http"), endpoint: proxyEndpoint, ticket: brokerTicket, called: make(chan struct{}, 1)}
-	gatewayA := NewGatewayServer(nil, nil, nil, "", "", "", "", "").WithSSHTerminalSessionStore(storeA).WithSSHTerminalAttach(dialer, false)
+	gatewayA := NewGatewayServer(nil, nil, nil, "", broker.URL, "", "", "").WithSSHTerminalSessionStore(storeA).WithSSHTerminalAttach(dialer, false)
 	ownerB, err := gatewayinfra.NewSSHTerminalOwner("gateway-b")
 	if err != nil {
 		t.Fatal(err)
@@ -193,8 +200,24 @@ func TestGatewaySSHTerminalRedisCrossReplicaRevocation(t *testing.T) {
 		t.Fatal("Gateway B did not dial the selected private SSH Proxy endpoint")
 	}
 
-	if _, err := storeA.RevokeSession(ctx, sessionID); err != nil {
-		t.Fatal(err)
+	deleteRequest := httptest.NewRequest(http.MethodDelete, "/sessions/"+sessionID, nil)
+	deleteResponse := httptest.NewRecorder()
+	gatewayA.handleSessionItem(deleteResponse, deleteRequest, identity{UserID: userID})
+	if deleteResponse.Code != http.StatusForbidden {
+		t.Fatalf("Broker refusal status=%d body=%s", deleteResponse.Code, deleteResponse.Body.String())
+	}
+	if generation, err := storeA.CurrentGeneration(ctx, sessionID); err != nil || generation != 0 {
+		t.Fatalf("Gateway revoked Redis state after Broker refusal: generation=%d err=%v", generation, err)
+	}
+	if err := storeB.ConfirmActive(ctx, sessionID, attach.AttachID, 0, ownerB, cfg.ActiveLease); err != nil {
+		t.Fatalf("Broker refusal closed the remote relay: %v", err)
+	}
+	deleteStatus.Store(http.StatusNoContent)
+	deleteRequest = httptest.NewRequest(http.MethodDelete, "/sessions/"+sessionID, nil)
+	deleteResponse = httptest.NewRecorder()
+	gatewayA.handleSessionItem(deleteResponse, deleteRequest, identity{UserID: userID})
+	if deleteResponse.Code != http.StatusNoContent {
+		t.Fatalf("Broker success status=%d body=%s", deleteResponse.Code, deleteResponse.Body.String())
 	}
 	closeCtx, closeCancel := context.WithTimeout(context.Background(), 7*time.Second)
 	defer closeCancel()
