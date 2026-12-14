@@ -444,3 +444,44 @@ func TestApproval_OverHTTP(t *testing.T) {
 		t.Fatalf("an unknown account: %d", rec.Code)
 	}
 }
+
+// ADR-0202 over HTTP: the two browser SFTP directions are independent, disabled by default,
+// and visible on the account read model after an audited update.
+func TestBrowserSFTPPolicy_OverHTTP(t *testing.T) {
+	const key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIC4DoGHWLAW6lDc2nUPEk0OinOIhont/UMnJzJUQCiKK"
+	kms, _ := infrastructure.NewLocalKMS()
+	store := infrastructure.NewInMemoryStore()
+	svc := application.NewVaultService(store, store, store, kms, allowAll{}).WithRotation(noTarget{}, &okAudit{})
+	if err := svc.OnboardPinned(context.Background(), []string{"vault-admin"}, application.OnboardInput{ID: "ssh-acc", Name: "ssh", Username: "root", TargetHost: "10.0.0.1:22", Protocol: "ssh", Policy: domain.RotationManual, InitialSecret: []byte("pw"), HostKey: key}); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.OnboardPinned(context.Background(), []string{"vault-admin"}, application.OnboardInput{ID: "rdp-acc", Name: "rdp", Username: "Administrator", TargetHost: "10.0.0.2:3389", Protocol: "rdp", Policy: domain.RotationManual, InitialSecret: []byte("pw")}); err != nil {
+		t.Fatal(err)
+	}
+	srv := interfaces.NewHTTPServer(svc)
+	call := func(method, path, body string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		srv.Routes().ServeHTTP(rec, httptest.NewRequest(method, path, strings.NewReader(body)))
+		return rec
+	}
+	var account map[string]any
+	if rec := call(http.MethodGet, "/vault/v1/accounts/ssh-acc", ""); rec.Code != http.StatusOK {
+		t.Fatalf("GET account: %d %s", rec.Code, rec.Body.String())
+	} else if err := json.Unmarshal(rec.Body.Bytes(), &account); err != nil {
+		t.Fatal(err)
+	}
+	policy, _ := account["browserSftpPolicy"].(map[string]any)
+	if policy["uploadEnabled"] != false || policy["downloadEnabled"] != false {
+		t.Fatalf("new account policy=%v", policy)
+	}
+	body := `{"browserSftpPolicy":{"uploadEnabled":true,"downloadEnabled":false},"actorId":"operator","actorRoles":["vault-admin"]}`
+	if rec := call(http.MethodPut, "/vault/v1/accounts/ssh-acc/browser-sftp-policy", body); rec.Code != http.StatusOK {
+		t.Fatalf("PUT policy: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := call(http.MethodPut, "/vault/v1/accounts/rdp-acc/browser-sftp-policy", body); rec.Code != http.StatusBadRequest {
+		t.Fatalf("RDP policy: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := call(http.MethodPut, "/vault/v1/accounts/ssh-acc/browser-sftp-policy", `{"browserSftpPolicy":{"uploadEnabled":true}}`); rec.Code != http.StatusBadRequest {
+		t.Fatalf("Vault accepted a partial policy: %d %s", rec.Code, rec.Body.String())
+	}
+}

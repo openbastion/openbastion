@@ -642,9 +642,12 @@ func (s *HTTPServer) handleSetScreenProfile(w http.ResponseWriter, r *http.Reque
 // -- PUT /vault/v1/accounts/{id}/browser-sftp-policy (ADR-0202) ---------------------
 
 type setBrowserSFTPPolicyRequest struct {
-	BrowserSFTPPolicy domain.BrowserSFTPPolicy `json:"browserSftpPolicy"`
-	ActorRoles        []string                 `json:"actorRoles"`
-	ActorID           string                   `json:"actorId"`
+	BrowserSFTPPolicy *struct {
+		UploadEnabled   *bool `json:"uploadEnabled"`
+		DownloadEnabled *bool `json:"downloadEnabled"`
+	} `json:"browserSftpPolicy"`
+	ActorRoles []string `json:"actorRoles"`
+	ActorID    string   `json:"actorId"`
 }
 
 func (s *HTTPServer) handleSetBrowserSFTPPolicy(w http.ResponseWriter, r *http.Request, accountID string) {
@@ -655,15 +658,16 @@ func (s *HTTPServer) handleSetBrowserSFTPPolicy(w http.ResponseWriter, r *http.R
 	var req setBrowserSFTPPolicyRequest
 	dec := json.NewDecoder(io.LimitReader(r.Body, 16<<10))
 	dec.DisallowUnknownFields()
-	if err := dec.Decode(&req); err != nil {
-		http.Error(w, "the body is {\"browserSftpPolicy\": {\"uploadEnabled\": bool, \"downloadEnabled\": bool}}", http.StatusBadRequest)
+	if err := dec.Decode(&req); err != nil || req.BrowserSFTPPolicy == nil || req.BrowserSFTPPolicy.UploadEnabled == nil || req.BrowserSFTPPolicy.DownloadEnabled == nil {
+		http.Error(w, "the body requires browserSftpPolicy.uploadEnabled and browserSftpPolicy.downloadEnabled booleans", http.StatusBadRequest)
 		return
 	}
-	if err := s.svc.SetBrowserSFTPPolicy(r.Context(), req.ActorID, req.ActorRoles, accountID, req.BrowserSFTPPolicy); err != nil {
+	policy := domain.BrowserSFTPPolicy{UploadEnabled: *req.BrowserSFTPPolicy.UploadEnabled, DownloadEnabled: *req.BrowserSFTPPolicy.DownloadEnabled}
+	if err := s.svc.SetBrowserSFTPPolicy(r.Context(), req.ActorID, req.ActorRoles, accountID, policy); err != nil {
 		writeAdminError(w, "setting the browser SFTP policy of account "+accountID, err)
 		return
 	}
-	writeJSON(w, map[string]domain.BrowserSFTPPolicy{"browserSftpPolicy": req.BrowserSFTPPolicy})
+	writeJSON(w, map[string]domain.BrowserSFTPPolicy{"browserSftpPolicy": policy})
 }
 
 // -- PUT /vault/v1/accounts/{id}/kerberos (ADR-0100), from the Gateway --------------
