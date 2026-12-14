@@ -1,4 +1,6 @@
 # PostgreSQL-backed unit, dedicated and integration tests (ADR-0077).
+# Independent suites run on separate runners and isolated databases. Only the VNC browser suite
+# installs TigerVNC; RDP recording uses its own FreeRDP target and never needs TigerVNC.
 name: PostgreSQL tests
 on:
   workflow_call:
@@ -7,11 +9,10 @@ permissions:
 env:
   GO_VERSION: "1.27.5"
   GOPROXY: "https://proxy.golang.org|direct"
-  OPENBASTION_ADR0138_BROWSER_REQUIRED: "1"
   PURGE: TRUNCATE policies, privileged_accounts, vault_secrets, vault_scope_grants, users, oidc_login_attempts, sessions, session_alerts, session_alert_detection_outbox, audit_events, alert_outbox, mfa_challenges, mfa_enrollment_codes, mfa_webauthn_credentials, identity_provider_bindings RESTART IDENTITY CASCADE;
 jobs:
-  postgres:
-    name: PostgreSQL 16 — unit, dedicated, integration
+  postgres-core:
+    name: PostgreSQL unit + dedicated + integration (no TigerVNC)
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -21,28 +22,11 @@ jobs:
       - uses: ./.github/actions/setup-go
         with:
           go-version: ${{ env.GO_VERSION }}
-      # Use the same patched, digest-pinned PostgreSQL image as the Compose deployment.
-      - name: Start hardened PostgreSQL 16
-        run: |
-          docker build -f deploy/docker-compose/postgres/Dockerfile -t openbastion-postgres:ci .
-          bash scripts/ci/start-postgres.sh
-      - name: psql
-        run: command -v psql || (sudo apt-get -o Acquire::Retries=5 update && sudo apt-get -o Acquire::Retries=5 install -y postgresql-client)
-      - name: Provision isolated ADR-0138 service databases
-        run: |
-          source "$RUNNER_TEMP/postgres-test-env.sh"
-          for database in adr0138_workflow_e2e adr0138_broker_e2e adr0138_audit_e2e; do
-            psql "$TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -v database="$database" <<'SQL'
-          SELECT format('CREATE DATABASE %I OWNER openbastion', :'database')
-          WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = :'database')
-          \gexec
-          SQL
-          done
+      - uses: ./.github/actions/setup-postgres-test
       - uses: ./.github/actions/setup-proto-tools
         with:
           go-version: ${{ env.GO_VERSION }}
-      - run: make build
-      # The tables exist once a service has migrated them; the unit tests of each store do.
+      # The unit and dedicated database suites need no browser or VNC target.
       - name: unit tests with the database
         run: |
           source "$RUNNER_TEMP/postgres-test-env.sh"
@@ -51,10 +35,44 @@ jobs:
         run: |
           source "$RUNNER_TEMP/postgres-test-env.sh"
           make test-postgres
+      # The full database integration suite needs Chromium and built frontends, but its VNC
+      # journeys use the fake RFB target. The real TigerVNC proof is isolated in postgres-vnc.
+      - uses: ./.github/actions/setup-node
+        with:
+          node-version: "24.21.0"
+      - name: Build Admin UI and User Portal for browser integration tests
+        run: make ui-build
+      - name: PostgreSQL integration on real processes (fake VNC target)
+        env:
+          OPENBASTION_ADR0138_BROWSER_REQUIRED: "1"
+          OPENBASTION_SCREEN_BROWSER_REQUIRED: "1"
+        run: |
+          source "$RUNNER_TEMP/postgres-test-env.sh"
+          psql "$TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -q -c "$PURGE"
+          GOWORK=$PWD/go.work go test -v ./test/integration/... -count=1 -timeout=900s
+
+  postgres-vnc:
+    name: PostgreSQL real TigerVNC + browser
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-go
+        with:
+          go-version: ${{ env.GO_VERSION }}
+      - uses: ./.github/actions/setup-node
+        with:
+          node-version: "24.21.0"
+      - uses: ./.github/actions/setup-postgres-test
+      # The browser scenario needs both built applications, served by the real Gateway.
+      - name: Build Admin UI and User Portal for the VNC browser test
+        run: make ui-build
       - name: Install TigerVNC and X11 input oracle
         run: |
-          sudo apt-get update
-          sudo apt-get install --no-install-recommends -y \
+          sudo apt-get -o Acquire::Retries=5 update
+          sudo apt-get -o Acquire::Retries=5 install --no-install-recommends -y \
             tigervnc-standalone-server tigervnc-common tigervnc-tools x11-utils openssl
       - name: Start real TigerVNC target with an independent X11 input oracle
         shell: bash
@@ -75,20 +93,11 @@ jobs:
             sleep 0.25
           done
           if [[ "$ready" != 1 ]]; then cat "$work/server.log"; exit 1; fi
-          # GITHUB_ENV takes NAME=value lines: "export NAME=value" would name the variable
-          # "export NAME", and the tests would never see the real target (found 19 Nov. 2026).
           test/integration/testdata/vnc/target.sh "$work" --env > "$RUNNER_TEMP/vnc-target.env"
           chmod 600 "$RUNNER_TEMP/vnc-target.env"
-      # TestScreenFlow_VNCInAHeadlessBrowser drives the built Admin UI, served by the Gateway, in
-      # the runner's Chrome, against the real TigerVNC target above: without the build it skips.
-      - uses: ./.github/actions/setup-node
-        with:
-          node-version: "24.21.0"
-      - name: Admin UI for the VNC browser test
-        run: make ui-build
-      - name: integration with the database (purged first)
-        # The real target is required here: without it, the real-target tests fail instead of
-        # quietly running against the fake one.
+      # Run only the two VNC journeys against the real target. The full database integration
+      # suite and the RDP recording tests run in sibling jobs without installing TigerVNC.
+      - name: VNC protocol and browser journeys against real TigerVNC
         env:
           OPENBASTION_VNC_REQUIRED: "1"
           OPENBASTION_SCREEN_BROWSER_REQUIRED: "1"
@@ -98,7 +107,9 @@ jobs:
           source "$RUNNER_TEMP/vnc-target.env"
           set +a
           psql "$TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -q -c "$PURGE"
-          GOWORK=$PWD/go.work go test -v ./test/integration/... -count=1 -timeout=900s
+          GOWORK=$PWD/go.work go test -v ./test/integration \
+            -run '^(TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses|TestScreenFlow_VNCInAHeadlessBrowser)$' \
+            -count=1 -timeout=900s
       - name: Stop real TigerVNC target
         if: always()
         shell: bash
@@ -113,7 +124,46 @@ jobs:
             done
           fi
           sudo rm -f /etc/pam.d/openbastion-vnc
-      # ADR-0071: what an operator saw of an RDP session is, to the byte, what an auditor replays,
-      # sealed, across a size change; FreeRDP 3 in Docker, the real Video Recorder on this database.
+
+  postgres-rdp-recording:
+    name: PostgreSQL RDP recording (FreeRDP, no VNC)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-go
+        with:
+          go-version: ${{ env.GO_VERSION }}
+      - uses: ./.github/actions/setup-postgres-test
+      # RDP recording provisions its own FreeRDP target in Docker; TigerVNC is unrelated.
       - name: RDP recording, end to end
-        run: make test-rdp-recording
+        run: |
+          source "$RUNNER_TEMP/postgres-test-env.sh"
+          make test-rdp-recording
+
+  # Keep the existing required status-check name stable (ADR-0077). This gate fails closed if
+  # any parallel suite fails, is cancelled, or is skipped.
+  postgres:
+    name: PostgreSQL 16 — unit, dedicated, integration
+    needs:
+      - postgres-core
+      - postgres-vnc
+      - postgres-rdp-recording
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require every PostgreSQL suite to succeed
+        env:
+          CORE_RESULT: ${{ needs.postgres-core.result }}
+          VNC_RESULT: ${{ needs.postgres-vnc.result }}
+          RDP_RESULT: ${{ needs.postgres-rdp-recording.result }}
+        run: |
+          printf 'PostgreSQL unit + dedicated + integration: %s\n' "$CORE_RESULT"
+          printf 'PostgreSQL real TigerVNC: %s\n' "$VNC_RESULT"
+          printf 'PostgreSQL RDP recording: %s\n' "$RDP_RESULT"
+          test "$CORE_RESULT" = success
+          test "$VNC_RESULT" = success
+          test "$RDP_RESULT" = success
