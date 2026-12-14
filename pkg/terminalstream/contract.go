@@ -1,0 +1,120 @@
+// Package terminalstream defines the bounded WebSocket wire contract shared by
+// the API Gateway and SSH Proxy for browser terminal sessions (ADR-0201).
+package terminalstream
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"io"
+)
+
+const (
+	// BrowserSubprotocol is negotiated between the browser and API Gateway.
+	BrowserSubprotocol = "openbastion.terminal.v1"
+	// ProxySubprotocol is negotiated only between API Gateway and SSH Proxy.
+	ProxySubprotocol = "openbastion.ssh-terminal.v1"
+
+	// MaxFrameBytes bounds each binary PTY frame in either direction.
+	MaxFrameBytes = 64 << 10
+	// MaxControlBytes bounds a text control frame, independently of WebSocket limits.
+	MaxControlBytes = 256
+
+	MinColumns = 20
+	MaxColumns = 300
+	MinRows    = 5
+	MaxRows    = 100
+
+	MaxConcurrentAttachesPerSession = 4
+	HandshakeTimeoutSeconds         = 5
+	ProxyReadyTimeoutSeconds        = 5
+)
+
+var (
+	ErrMalformedControl = errors.New("terminalstream: malformed control message")
+	ErrUnsupportedFrame = errors.New("terminalstream: unsupported frame")
+	ErrFrameTooLarge    = errors.New("terminalstream: frame too large")
+	ErrOutOfBounds      = errors.New("terminalstream: value outside allowed bounds")
+)
+
+// Resize is the only client-to-server text control frame after attach.
+type Resize struct {
+	Type string `json:"type"`
+	Cols int    `json:"cols"`
+	Rows int    `json:"rows"`
+}
+
+// DecodeResize accepts exactly one bounded JSON object, with no unknown fields,
+// duplicate/trailing JSON values, or out-of-range dimensions.
+func DecodeResize(data []byte) (Resize, error) {
+	if len(data) == 0 || len(data) > MaxControlBytes {
+		return Resize{}, ErrFrameTooLarge
+	}
+	if err := rejectDuplicateKeys(data); err != nil {
+		return Resize{}, ErrMalformedControl
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	var resize Resize
+	if err := dec.Decode(&resize); err != nil {
+		return Resize{}, ErrMalformedControl
+	}
+	var extra any
+	if err := dec.Decode(&extra); err != io.EOF {
+		return Resize{}, ErrMalformedControl
+	}
+	if resize.Type != "resize" {
+		return Resize{}, ErrUnsupportedFrame
+	}
+	if resize.Cols < MinColumns || resize.Cols > MaxColumns || resize.Rows < MinRows || resize.Rows > MaxRows {
+		return Resize{}, ErrOutOfBounds
+	}
+	return resize, nil
+}
+
+// ValidateBinaryFrame enforces the maximum payload size for terminal input/output.
+// A zero-length frame is rejected: it carries no PTY data and can be used to
+// consume unbounded relay work without advancing the terminal stream.
+func ValidateBinaryFrame(data []byte) error {
+	if len(data) == 0 {
+		return ErrUnsupportedFrame
+	}
+	if len(data) > MaxFrameBytes {
+		return ErrFrameTooLarge
+	}
+	return nil
+}
+
+// rejectDuplicateKeys rejects repeated top-level JSON object keys. encoding/json
+// otherwise silently keeps the last value, which is unsafe for protocol controls.
+func rejectDuplicateKeys(data []byte) error {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	tok, err := dec.Token()
+	if err != nil || tok != json.Delim('{') {
+		return ErrMalformedControl
+	}
+	seen := make(map[string]struct{}, 3)
+	for dec.More() {
+		tok, err = dec.Token()
+		key, ok := tok.(string)
+		if err != nil || !ok {
+			return ErrMalformedControl
+		}
+		if _, exists := seen[key]; exists {
+			return ErrMalformedControl
+		}
+		seen[key] = struct{}{}
+		var value json.RawMessage
+		if err := dec.Decode(&value); err != nil {
+			return ErrMalformedControl
+		}
+	}
+	if _, err := dec.Token(); err != nil {
+		return ErrMalformedControl
+	}
+	var extra any
+	if err := dec.Decode(&extra); err != io.EOF {
+		return ErrMalformedControl
+	}
+	return nil
+}
