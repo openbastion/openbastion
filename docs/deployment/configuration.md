@@ -1,5 +1,24 @@
 # Configuration de la Gateway
 
+## Explorateur SFTP navigateur (ADR-0202)
+
+La fonction est désactivée par défaut. Elle exige le terminal SSH navigateur et trois réglages cohérents :
+
+| Service / build | Variable | Défaut | Rôle |
+|---|---|---:|---|
+| Gateway | `WEB_SSH_TERMINAL_ENABLED` | `false` | installe le rattachement SSH navigateur et son registre partagé Redis ; prérequis obligatoire |
+| Gateway | `WEB_SSH_SFTP_ENABLED` | `false` | active la route SFTP navigateur ; exige `WEB_SSH_TERMINAL_ENABLED=true` |
+| SSH Proxy | `SSH_WEB_SFTP_ENABLED` | `false` | active le sous-système SFTP privé du proxy |
+| SSH Proxy | `SSH_WEB_SFTP_MAX_BYTES_PER_SECOND` | `1048576` | débit maximal par direction, borné côté proxy |
+| Build User Portal | `VITE_OPENBASTION_WEB_TERMINAL` | `false` | inclut le terminal web dans le build |
+| Build User Portal | `VITE_OPENBASTION_WEB_SFTP` | `false` | inclut l'explorateur SFTP dans le build |
+
+Le terminal web et SFTP sont deux opt-in distincts. Pour rendre l'explorateur visible et utilisable, activez les deux flags Gateway, le flag SSH Proxy et les deux flags de build, puis reconstruisez et redéployez le User Portal. La politique de compte SSH reste obligatoire : `uploadEnabled` et `downloadEnabled` sont indépendants et faux par défaut. Un bouton visible dans le portail ne remplace jamais l'autorisation vérifiée par le Vault et le SSH Proxy.
+
+Les limites initiales sont de 100 Mio par fichier, 1 000 entrées par répertoire, 4 handles, 15 minutes par transfert, 30 minutes par rattachement et 256 octets par chemin (limite des détails d'audit). Les transferts passent exclusivement par le SSH Proxy ; l'intention et le résultat sont acquittés par l'Audit Service. Si l'audit n'est pas disponible, l'ouverture est refusée ou le canal est fermé. Le contenu n'est pas conservé ; le SHA-256 intégral n'est publié que pour un transfert complet.
+
+Pour Docker Compose, voir [`../../deploy/docker-compose/README.md`](../../deploy/docker-compose/README.md) (initialisation Redis et exemple de configuration).
+
 ## Limitation de débit du Gateway (ADR-0014, ADR-0016, ADR-0067)
 
 Le Gateway applique cinq limites, de natures différentes. **Aucune n'a de valeur « illimité ».**
