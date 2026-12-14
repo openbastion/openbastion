@@ -3,6 +3,7 @@ package infrastructure
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"strings"
 	"sync"
@@ -374,5 +375,129 @@ func TestSSHTerminalRedisStoreReclaimsExpiredActiveLease(t *testing.T) {
 	}
 	if err := store.ConfirmActive(context.Background(), "session-lease-expiry", attachID, attach.Generation, "gateway-crashed", 5*time.Second); err == nil {
 		t.Fatal("expired active reservation was renewed after its slot was reclaimed")
+	}
+}
+
+func TestSSHTerminalRedisStoreSurvivesGatewayClientRestart(t *testing.T) {
+	first, _, client := redisStoreIntegrationPair(t)
+	ctx := context.Background()
+	expires := time.Now().Add(time.Minute)
+	cookie, attachID, ticket := registerRedisAttach(t, first, "session-restart", "operator", expires)
+	attach, err := first.Consume(ctx, cookie, ticket, "session-restart", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := first.ConfirmActive(ctx, "session-restart", attachID, attach.Generation, "gateway-before-restart", 5*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.Close(); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(5200 * time.Millisecond)
+	restartedClient := redis.NewClient(&redis.Options{Addr: os.Getenv("OPENBASTION_REDIS_TEST_ADDR"), Username: os.Getenv("OPENBASTION_REDIS_TEST_USERNAME"), Password: os.Getenv("OPENBASTION_REDIS_TEST_PASSWORD"), ContextTimeoutEnabled: true})
+	defer restartedClient.Close()
+	if err := restartedClient.Ping(ctx).Err(); err != nil {
+		t.Fatal(err)
+	}
+	restarted, err := newSSHTerminalRedisStore(restartedClient, SSHTerminalRedisConfig{Namespace: first.namespace, EncryptionKey: first.encryptionKey, ActiveLease: first.activeLease, ReconcileInterval: first.reconcileInterval})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reusedCookie, _, err := restarted.EnsureSessionCookie(ctx, "session-restart", "operator", expires)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reusedCookie != cookie {
+		t.Fatal("browser cookie changed across a Gateway process restart")
+	}
+	if err := restarted.ConfirmActive(ctx, "session-restart", attachID, attach.Generation, "gateway-after-restart", 5*time.Second); err != nil {
+		t.Fatalf("new Gateway could not take over the expired owner lease: %v", err)
+	}
+}
+
+func TestSSHTerminalRedisStoreRevocationWinsConcurrentConsumeAndConfirm(t *testing.T) {
+	first, second, _ := redisStoreIntegrationPair(t)
+	expires := time.Now().Add(time.Minute)
+	cookie, attachID, ticket := registerRedisAttach(t, first, "session-revoke-race", "operator", expires)
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	var consumed SSHTerminalAttach
+	var consumeErr, revokeErr error
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		<-start
+		consumed, consumeErr = second.Consume(context.Background(), cookie, ticket, "session-revoke-race", time.Now())
+		if consumeErr == nil {
+			_ = second.ConfirmActive(context.Background(), "session-revoke-race", attachID, consumed.Generation, "gateway-race", 5*time.Second)
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		<-start
+		_, revokeErr = first.RevokeSession(context.Background(), "session-revoke-race")
+	}()
+	close(start)
+	wg.Wait()
+	if revokeErr != nil {
+		t.Fatal(revokeErr)
+	}
+	if err := second.ConfirmActive(context.Background(), "session-revoke-race", attachID, 0, "gateway-race", 5*time.Second); err == nil {
+		t.Fatal("a consumed reservation remained confirmable after concurrent revocation")
+	}
+	if _, err := first.Consume(context.Background(), cookie, ticket, "session-revoke-race", time.Now()); err == nil {
+		t.Fatal("ticket remained consumable after concurrent revocation")
+	}
+	if _, _, err := first.IssueAttachTicket(context.Background(), cookie, "session-revoke-race", "operator", attachID, time.Now()); err == nil {
+		t.Fatal("revoked cookie issued a new ticket")
+	}
+}
+
+func TestSSHTerminalRedisStoreRevocationWinsConcurrentRegistrations(t *testing.T) {
+	first, second, client := redisStoreIntegrationPair(t)
+	expires := time.Now().Add(time.Minute)
+	if _, _, err := first.EnsureSessionCookie(context.Background(), "session-register-race", "operator", expires); err != nil {
+		t.Fatal(err)
+	}
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	results := make(chan error, 17)
+	for i := 0; i < 16; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			<-start
+			store := first
+			if i%2 == 1 {
+				store = second
+			}
+			_, err := store.RegisterConnection(context.Background(), SSHTerminalAttach{SessionID: "session-register-race", UserID: "operator", Endpoint: "proxy:8085", Ticket: "ticket", ExpiresAt: expires})
+			results <- err
+		}(i)
+	}
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		<-start
+		_, err := second.RevokeSession(context.Background(), "session-register-race")
+		results <- err
+	}()
+	close(start)
+	wg.Wait()
+	close(results)
+	for err := range results {
+		if err != nil && !errors.Is(err, ErrSSHTerminalSessionInvalid) {
+			t.Fatalf("unexpected registration/revocation error: %v", err)
+		}
+	}
+	if _, err := first.RegisterConnection(context.Background(), SSHTerminalAttach{SessionID: "session-register-race", UserID: "operator", Endpoint: "proxy:8085", Ticket: "after-revoke", ExpiresAt: expires}); err == nil {
+		t.Fatal("registration succeeded after revocation")
+	}
+	slots, err := client.ZCard(context.Background(), first.sessionKey("session", first.sessionHash("session-register-race"), "slots")).Result()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if slots != 0 {
+		t.Fatalf("revocation left %d capacity slots", slots)
 	}
 }
