@@ -9,9 +9,11 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
+	"io"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // journal is both sides of the relay: what was recorded and what was relayed, in order.
@@ -80,7 +82,7 @@ func run(t *testing.T, w *sftpWatch, j *journal, toTarget [][]byte, toClient [][
 			return err
 		}
 		if i < len(toClient) && toClient[i] != nil {
-			if err := w.targetToClient(bytes.NewReader(toClient[i]), &bytes.Buffer{}); err != nil {
+			if err := w.targetToClient(context.Background(), bytes.NewReader(toClient[i]), &bytes.Buffer{}); err != nil {
 				return err
 			}
 		}
@@ -263,4 +265,260 @@ func (o *orderWriter) Write(p []byte) (int, error) {
 	o.j.log = append(o.j.log, "relay: "+string(p))
 	o.j.mu.Unlock()
 	return o.w.Write(p)
+}
+
+func TestBrowserSFTPRecordsCorrelatedIntentAndCompletedTransfer(t *testing.T) {
+	j := &journal{}
+	w := newBrowserSFTPWatch(j)
+	open := pkt(fxpOpen, 11, "reports/daily.txt", uint32(fxfWrite|fxfCreate|fxfTruncate), uint32(0))
+	if err := w.request(context.Background(), open); err != nil {
+		t.Fatal(err)
+	}
+	if len(j.log) != 1 || !strings.Contains(j.log[0], "sftp browser transfer intent") {
+		t.Fatalf("intent was not acknowledged before open: %v", j.log)
+	}
+	if err := w.answer(pkt(fxpHandle, 11, "browser-handle")); err != nil {
+		t.Fatal(err)
+	}
+	data := []byte("browser upload bytes")
+	if err := w.request(context.Background(), pkt(fxpWrite, 12, "browser-handle", uint64(0), data)); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.targetToClient(context.Background(), bytes.NewReader(pkt(fxpStatus, 12, uint32(0), "", "")), &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.request(context.Background(), pkt(fxpClose, 13, "browser-handle")); err != nil {
+		t.Fatal(err)
+	}
+	if len(j.log) != 1 {
+		t.Fatalf("result was recorded before target CLOSE acknowledgement: %v", j.log)
+	}
+	if err := w.targetToClient(context.Background(), bytes.NewReader(pkt(fxpStatus, 13, uint32(0), "", "")), &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	if len(j.log) != 2 || !strings.Contains(j.log[1], "status=complete") || !strings.Contains(j.log[1], sha(data)) {
+		t.Fatalf("completed transfer result=%v", j.log)
+	}
+	intentID := strings.Split(strings.Split(j.log[0], "id=")[1], " ")[0]
+	resultID := strings.Split(strings.Split(j.log[1], "id=")[1], " ")[0]
+	if intentID == "" || intentID != resultID {
+		t.Fatalf("transfer correlation mismatch: intent=%q result=%q", intentID, resultID)
+	}
+}
+
+func TestBrowserSFTPRejectsMutationsAndUnsafePaths(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		pkt  []byte
+	}{
+		{"absolute", pkt(fxpOpen, 1, "/etc/passwd", uint32(fxfRead), uint32(0))},
+		{"open attributes", pkt(fxpOpen, 1, "file.txt", uint32(fxfRead), uint32(1))},
+		{"parent traversal", pkt(fxpOpen, 1, "../etc/passwd", uint32(fxfRead), uint32(0))},
+		{"nested traversal", pkt(fxpOpen, 1, "a/../../etc/passwd", uint32(fxfRead), uint32(0))},
+		{"non canonical", pkt(fxpOpen, 1, "a//b", uint32(fxfRead), uint32(0))},
+		{"backslash", pkt(fxpOpen, 1, `a\\b`, uint32(fxfRead), uint32(0))},
+		{"remove", pkt(fxpRemove, 2, "file.txt")},
+		{"rename", pkt(fxpRename, 3, "a", "b")},
+		{"mkdir", pkt(fxpMkdir, 4, "dir", uint32(0))},
+		{"setstat", pkt(fxpSetstat, 5, "file", uint32(0))},
+		{"symlink", pkt(fxpSymlink, 6, "link", "target")},
+		{"extended", pkt(fxpExtended, 7, "posix-rename@openssh.com", "a", "b")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := newBrowserSFTPWatch(&journal{})
+			if err := w.request(context.Background(), tc.pkt); err == nil {
+				t.Fatal("browser SFTP accepted a forbidden operation or path")
+			}
+		})
+	}
+}
+
+func TestBrowserSFTPBoundsFileBytesAndOpenHandles(t *testing.T) {
+	w := newBrowserSFTPWatch(&journal{})
+	ctx := context.Background()
+	if err := w.request(ctx, pkt(fxpOpen, 1, "upload.bin", uint32(fxfWrite|fxfCreate|fxfTruncate), uint32(0))); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.answer(pkt(fxpHandle, 1, "h1")); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.request(ctx, pkt(fxpWrite, 2, "h1", uint64(100<<20), []byte("x"))); err == nil {
+		t.Fatal("browser upload beyond the file limit was accepted")
+	}
+	for i := 0; i < 3; i++ {
+		id := uint32(10 + i)
+		if err := w.request(ctx, pkt(fxpOpendir, id, ".")); err != nil {
+			t.Fatal(err)
+		}
+		if err := w.answer(pkt(fxpHandle, id, "dir"+string(rune('a'+i)))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := w.request(ctx, pkt(fxpOpendir, 20, ".")); err == nil {
+		t.Fatal("browser SFTP exceeded the open-handle limit")
+	}
+}
+
+func TestBrowserSFTPBoundsDirectoryEntriesAndAuditsInterruptedTransfer(t *testing.T) {
+	j := &journal{}
+	w := newBrowserSFTPWatch(j)
+	ctx := context.Background()
+	if err := w.request(ctx, pkt(fxpOpendir, 1, ".")); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.answer(pkt(fxpHandle, 1, "dir")); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.request(ctx, pkt(fxpReaddir, 2, "dir")); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.answer(pkt(fxpName, 2, uint32(1001))); err == nil {
+		t.Fatal("browser directory listing exceeded the entry limit")
+	}
+	if err := w.request(ctx, pkt(fxpOpen, 3, "partial.bin", uint32(fxfWrite|fxfCreate|fxfTruncate), uint32(0))); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.answer(pkt(fxpHandle, 3, "partial")); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.request(ctx, pkt(fxpWrite, 4, "partial", uint64(0), []byte("partial"))); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.finishIncomplete(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(strings.Join(j.log, "\n"), "status=incomplete") || strings.Contains(j.log[len(j.log)-1], "sha256") {
+		t.Fatalf("interrupted transfer was not recorded without a full digest: %v", j.log)
+	}
+}
+
+func browserPathResolutionTest(t *testing.T, value string, creating bool) error {
+	t.Helper()
+	w := newBrowserSFTPWatch(&journal{})
+	targetReader, toTarget := io.Pipe()
+	responseReader, toClient := io.Pipe()
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	go func() { _ = w.targetToClient(ctx, responseReader, io.Discard) }()
+	targetDone := make(chan struct{})
+	go func() {
+		defer close(targetDone)
+		defer toClient.Close()
+		for {
+			request, err := readPacket(targetReader)
+			if err != nil {
+				return
+			}
+			r := &reader{b: request[5:]}
+			id, pathValue := r.uint32(), r.string()
+			var response []byte
+			if request[4] == fxpRealpath {
+				switch pathValue {
+				case ".":
+					response = pkt(fxpName, id, uint32(1), "/home/operator", "/home/operator", uint32(0))
+				case "folder":
+					response = pkt(fxpName, id, uint32(1), "/home/operator/folder", "/home/operator/folder", uint32(0))
+				case "folder/file.txt":
+					response = pkt(fxpName, id, uint32(1), "/home/operator/folder/file.txt", "/home/operator/folder/file.txt", uint32(0))
+				case "escape":
+					response = pkt(fxpName, id, uint32(1), "/etc", "/etc", uint32(0))
+				case "outside-link":
+					response = pkt(fxpName, id, uint32(1), "/etc/passwd", "/etc/passwd", uint32(0))
+				default:
+					response = pkt(fxpStatus, id, uint32(2), "no such file", "en")
+				}
+			} else if request[4] == fxpLstat && pathValue == "dangling" {
+				response = pkt(fxpAttrs, id, uint32(0))
+			} else {
+				response = pkt(fxpStatus, id, uint32(2), "no such file", "en")
+			}
+			if _, err := toClient.Write(response); err != nil {
+				return
+			}
+		}
+	}()
+	err := w.validateBrowserPathOnTarget(ctx, toTarget, value, creating)
+	_ = toTarget.Close()
+	_ = targetReader.Close()
+	<-targetDone
+	return err
+}
+
+func TestBrowserSFTPResolvesPathsWithinTargetHome(t *testing.T) {
+	if err := browserPathResolutionTest(t, "folder/file.txt", false); err != nil {
+		t.Fatalf("existing file inside SFTP root refused: %v", err)
+	}
+	if err := browserPathResolutionTest(t, "folder/new.txt", true); err != nil {
+		t.Fatalf("new file with parent inside SFTP root refused: %v", err)
+	}
+	for _, value := range []string{"outside-link", "escape/new.txt", "dangling"} {
+		if err := browserPathResolutionTest(t, value, value != "outside-link" && value != "dangling"); err == nil {
+			t.Errorf("path %q escaped or ambiguously resolved outside SFTP root", value)
+		}
+	}
+}
+
+func TestBrowserSFTPDownloadDigestFollowsBytesDeliveredToBrowser(t *testing.T) {
+	j := &journal{}
+	w := newBrowserSFTPWatch(j)
+	ctx := context.Background()
+	if err := w.request(ctx, pkt(fxpOpen, 21, "report.txt", uint32(fxfRead), uint32(0))); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.answer(pkt(fxpHandle, 21, "download-handle")); err != nil {
+		t.Fatal(err)
+	}
+	data := []byte("download bytes")
+	if err := w.request(ctx, pkt(fxpRead, 22, "download-handle", uint64(0), uint32(len(data)))); err != nil {
+		t.Fatal(err)
+	}
+	var delivered bytes.Buffer
+	if err := w.targetToClient(ctx, bytes.NewReader(pkt(fxpData, 22, data)), &delivered); err != nil {
+		t.Fatal(err)
+	}
+	if delivered.Len() == 0 {
+		t.Fatal("download bytes were not relayed")
+	}
+	if err := w.request(ctx, pkt(fxpRead, 23, "download-handle", uint64(len(data)), uint32(16))); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.targetToClient(ctx, bytes.NewReader(pkt(fxpStatus, 23, uint32(1), "EOF", "en")), &delivered); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.request(ctx, pkt(fxpClose, 24, "download-handle")); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.targetToClient(ctx, bytes.NewReader(pkt(fxpStatus, 24, uint32(0), "", "")), &delivered); err != nil {
+		t.Fatal(err)
+	}
+	if len(j.log) != 2 || !strings.Contains(j.log[1], "direction=download status=complete") || !strings.Contains(j.log[1], sha(data)) {
+		t.Fatalf("download audit result=%v", j.log)
+	}
+}
+
+func TestBrowserSFTPFailedWriteAcknowledgementProducesFailedResult(t *testing.T) {
+	j := &journal{}
+	w := newBrowserSFTPWatch(j)
+	ctx := context.Background()
+	if err := w.request(ctx, pkt(fxpOpen, 31, "failed.bin", uint32(fxfWrite|fxfCreate|fxfTruncate), uint32(0))); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.answer(pkt(fxpHandle, 31, "failed-handle")); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.request(ctx, pkt(fxpWrite, 32, "failed-handle", uint64(0), []byte("not committed"))); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.targetToClient(ctx, bytes.NewReader(pkt(fxpStatus, 32, uint32(4), "failure", "en")), &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.request(ctx, pkt(fxpClose, 33, "failed-handle")); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.targetToClient(ctx, bytes.NewReader(pkt(fxpStatus, 33, uint32(0), "", "")), &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	if len(j.log) != 2 || !strings.Contains(j.log[1], "status=failed") || !strings.Contains(j.log[1], "0 bytes") || strings.Contains(j.log[1], "sha256") {
+		t.Fatalf("failed upload was not recorded accurately: %v", j.log)
+	}
 }

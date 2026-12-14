@@ -153,13 +153,17 @@ func (s *SSHServer) serveWebSFTP(ctx context.Context, ws *websocket.Conn, pendin
 		return
 	}
 	defer target.Close()
-	streamCtx, cancel := context.WithCancel(ctx)
+	deadline := time.Now().Add(sftpstream.MaxSessionDuration)
+	if pending.ExpiresAt.Before(deadline) {
+		deadline = pending.ExpiresAt
+	}
+	streamCtx, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
 	stream := newSSHSFTPStream(streamCtx, ws)
 	codec := &sshcodec.Codec{
 		TargetUser: pending.TargetUser, SessionID: pending.SessionID,
 		Recorder: tap, Events: tap, DialTimeout: s.DialTimeout, TargetHost: pending.TargetHost,
-		MaxBytesPerSecond: s.WebSFTPMaxBytesPerSecond, Mode: sshcodec.ModeSFTP,
+		MaxBytesPerSecond: s.WebSFTPMaxBytesPerSecond, Mode: sshcodec.ModeSFTP, BrowserSFTP: true,
 		OnReady: func() {
 			msg, _ := json.Marshal(sshSFTPReady{Type: "ready", Protocol: "ssh", Channel: "sftp"})
 			writeCtx, writeCancel := context.WithTimeout(streamCtx, 2*time.Second)

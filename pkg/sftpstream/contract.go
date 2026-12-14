@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"time"
 )
 
 const (
@@ -26,6 +27,14 @@ const (
 	DefaultMaxBytesPerSecond int64 = 1 << 20
 	MinMaxBytesPerSecond     int64 = 1 << 16
 	MaxMaxBytesPerSecond     int64 = 10 << 30
+
+	MaxFileBytes             int64 = 100 << 20
+	MaxDirectoryEntries            = 1000
+	MaxOpenHandles                 = 4
+	MaxPendingReads                = 16
+	MaxPendingDirectoryReads       = 4
+	MaxTransferDuration            = 15 * time.Minute
+	MaxSessionDuration             = 30 * time.Minute
 )
 
 var (
