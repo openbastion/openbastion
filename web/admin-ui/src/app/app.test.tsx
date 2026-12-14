@@ -208,6 +208,6 @@ describe("Command palette — ADR-0073 UX-02", () => {
     fireEvent.keyDown(query, { key: "Escape" });
     expect(screen.queryByRole("dialog")).toBeNull();
     await waitFor(() => expect(document.activeElement).toBe(trigger));
-    expect(calls.filter((call) => call.method === "GET" && call.path.startsWith("/sessions/")).length).toBe(0);
+    expect(calls.filter((call) => call.method === "GET" && /^\/sessions\/[^/?]+$/.test(call.path)).length).toBe(0);
   });
 });

@@ -102,6 +102,7 @@ type sessionResponse struct {
 	PrivilegedAccountID string `json:"privilegedAccountId"`
 	Justification       string `json:"justification"`
 	BreakGlass          bool   `json:"breakGlass"`
+	CreatedAt           string `json:"createdAt"`
 
 	// ApprovalRequired and Ticket: an ordinary session that waited, or waits, for another
 	// person's approval (ADR-0067), and the reference it was asked with.
@@ -134,6 +135,7 @@ func toSessionResponse(s *domain.Session) sessionResponse {
 		ID: s.ID, Status: string(s.Status), Protocol: s.Protocol,
 		RequestedBy: s.RequestedBy, PrivilegedAccountID: s.PrivilegedAccountID,
 		Justification: s.Justification, BreakGlass: s.BreakGlass,
+		CreatedAt:        s.CreatedAt.UTC().Format(time.RFC3339Nano),
 		ApprovalRequired: s.ApprovalRequired, Ticket: s.Ticket,
 		ExpiresAt: s.ExpiresAt.UTC().Format(time.RFC3339), DecidedBy: s.DecidedBy,
 	}

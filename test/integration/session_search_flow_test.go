@@ -67,6 +67,7 @@ func TestSessionSearch_ByJustification_OnlyWhatTheCallerMayRead_EachReadRecorded
 		Sessions []struct {
 			ID                  string `json:"id"`
 			PrivilegedAccountID string `json:"privilegedAccountId"`
+			CreatedAt           string `json:"createdAt"`
 		} `json:"sessions"`
 		Next string `json:"next"`
 	}
@@ -97,6 +98,9 @@ func TestSessionSearch_ByJustification_OnlyWhatTheCallerMayRead_EachReadRecorded
 		for _, s := range p.Sessions {
 			if s.PrivilegedAccountID != accRead {
 				t.Fatalf("a session of %s was served to Carol", s.PrivilegedAccountID)
+			}
+			if _, err := time.Parse(time.RFC3339Nano, s.CreatedAt); err != nil {
+				t.Fatalf("%s has no valid createdAt in the public search response: %q (%v)", s.ID, s.CreatedAt, err)
 			}
 			// No waiting: each read is in the chain the moment the answer is back.
 			if reads[s.ID] != 1 {

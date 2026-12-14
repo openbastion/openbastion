@@ -182,7 +182,7 @@ export function SessionHistory() {
                   <span className="reference-identifier">{session.requestedBy}</span>
                   <span className="reference-cell-note"><code>{session.id}</code></span>
                 </td>
-                <td><span className="reference-address">{session.targetHost ?? session.privilegedAccountId}</span></td>
+                <td><span className="reference-address">{session.privilegedAccountId}</span></td>
                 <td><Badge className="reference-pill">{session.protocol.toUpperCase()}</Badge></td>
                 <td>{session.createdAt ? <time dateTime={session.createdAt}>{startedAt(session.createdAt)}</time> : "—"}</td>
                 <td><span className="reference-cell-muted" title={t("sessions.history.durationUnavailable")}>—</span></td>
