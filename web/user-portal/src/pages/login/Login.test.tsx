@@ -86,12 +86,20 @@ describe("portal login — the shared second factor (ADR-0165)", () => {
     expect(screen.queryByRole("button", { name: "Recevoir le secret" })).toBeNull(); // a key, only
     fireEvent.change(field, { target: { value: "admin-code" } });
     fireEvent.click(screen.getByRole("button", { name: "Continuer" }));
-    expect(field.isConnected).toBe(false); // step 2: the code field is gone, its value held until sent
-    fireEvent.click(screen.getByRole("button", { name: "Enrôler une clé de sécurité" }));
-    await waitFor(() => expect(onToken).toHaveBeenCalledWith("enrolled"));
-    expect(calls.map((c) => c.path)).toEqual(["/auth/login", "/auth/mfa/enroll", "/auth/mfa/webauthn/enroll/confirm"]);
+    expect(field.isConnected).toBe(false); // step 2: preparation is complete, the code stays in memory until sent
+    expect(screen.getByText("Étape 2 sur 4")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Enregistrer la clé" }));
+    await waitFor(() => expect(screen.getByText("Étape 3 sur 4")).toBeTruthy());
+    expect(calls.map((c) => c.path)).toEqual(["/auth/login", "/auth/mfa/enroll"]);
     expect(calls[1].body).toEqual({ challenge: "ch-e", enrollmentCode: "admin-code", factor: "webauthn" });
+    fireEvent.click(screen.getByRole("button", { name: "Continuer" }));
+    expect(screen.getByText("Étape 4 sur 4")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Confirmer l’enregistrement" }));
+    await screen.findByText("Votre clé de sécurité est enregistrée");
+    expect(onToken).not.toHaveBeenCalled();
     expect(calls[2].body).toMatchObject({ challenge: "ch-e", credential: { response: { clientDataJSON: "BQ", attestationObject: "Bg" } } });
+    fireEvent.click(screen.getByRole("button", { name: "Continuer vers OpenBastion" }));
+    await waitFor(() => expect(onToken).toHaveBeenCalledWith("enrolled"));
   });
 
   it("a key that gives nothing is said in the portal's words, and nothing is sent", async () => {
@@ -171,9 +179,15 @@ describe("portal login — the shared second factor (ADR-0165)", () => {
     fireEvent.change(code, { target: { value: "admin-code" } });
     fireEvent.click(screen.getByRole("button", { name: "Continuer" }));
     fireEvent.click(await screen.findByRole("radio", { name: /Passkey/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Enrôler une clé de sécurité" }));
-    await waitFor(() => expect(onToken).toHaveBeenCalledWith("enrolled-passkey"));
+    fireEvent.click(screen.getByRole("button", { name: "Enregistrer la clé" }));
+    await screen.findByLabelText("Nom de la clé (facultatif)");
+    fireEvent.click(screen.getByRole("button", { name: "Continuer" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirmer l’enregistrement" }));
+    await screen.findByText("Votre clé de sécurité est enregistrée");
+    expect(onToken).not.toHaveBeenCalled();
     expect(calls.find((c) => c.path === "/auth/mfa/enroll")?.body).toMatchObject({ kind: "passkey", factor: "webauthn" });
+    fireEvent.click(screen.getByRole("button", { name: "Continuer vers OpenBastion" }));
+    await waitFor(() => expect(onToken).toHaveBeenCalledWith("enrolled-passkey"));
   });
 });
 

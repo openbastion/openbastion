@@ -28,6 +28,16 @@ CHROME=/path/to/chrome go test ./test/integration -run TestADR0138WorkflowApprov
 
 Le test vérifie aussi le snapshot immuable de l'approbateur après changement de hiérarchie, le refus d'une décision par le demandeur ou le nouveau supérieur, l'achèvement de l'outbox durable, les événements Workflow signés et la vérification de la chaîne d'audit. Le job PostgreSQL CI crée ces trois bases éphémères avant la suite d'intégration. La cible `make test-integration` autorise quinze minutes pour l'ensemble des scénarios multi-processus.
 
+## CI PostgreSQL : suites parallèles et isolation
+
+Le workflow `.github/workflows/postgres.yml` répartit les validations PostgreSQL sur trois runners indépendants :
+
+- **Cœur sans TigerVNC** : `make test`, `make test-postgres`, puis la suite complète `test/integration/...` avec PostgreSQL, Chromium et les deux frontends construits. Les parcours VNC utilisent la cible RFB factice.
+- **VNC réel** : uniquement les deux parcours qui exigent TigerVNC (`TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses` et `TestScreenFlow_VNCInAHeadlessBrowser`), avec le vrai serveur et l'oracle X11.
+- **Enregistrement RDP** : `make test-rdp-recording`, avec son serveur FreeRDP en Docker et PostgreSQL, sans installer TigerVNC.
+
+Chaque runner démarre sa propre instance PostgreSQL 16 durcie : les tests dédiés et les tests d'intégration purgent des tables et ne doivent donc pas partager une base mutable entre jobs. Le bootstrap commun est l'action composite `.github/actions/setup-postgres-test`. Les jobs réutilisent les caches déjà centralisés : modules et build cache Go via `setup-go`, outils Protobuf via `setup-proto-tools`, et paquets npm via `setup-node`. La porte `PostgreSQL 16 — unit, dedicated, integration` conserve son nom de check et échoue si l'une des trois suites parallèles échoue, est annulée ou est ignorée.
+
 ## Cible VNC réelle (ADR-0071)
 
 Les refus de `pkg/vnc` se prouvent contre le serveur factice de ses tests ; l'interopérabilité, contre un vrai serveur. `test/integration/testdata/vnc/target.sh` démarre un TigerVNC réel sans Docker et sans rien installer (paquets Debian/Ubuntu dépaquetés dans un répertoire de travail, espace de noms utilisateur non privilégié) :

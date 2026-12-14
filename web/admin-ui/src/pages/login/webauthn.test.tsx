@@ -72,17 +72,25 @@ describe("WebAuthn in the login (ADR-0065)", () => {
     const onToken = vi.fn();
     render(<SecondFactor api={api} challenge={{ kind: "enrollment_required", challenge: "ch-e", factors: ["webauthn"] }} onToken={onToken} onCancel={vi.fn()} credentials={credentials} />);
     expect(screen.queryByText("Recevoir le secret")).toBeNull();
-    expect(screen.getByText("Étape 1 sur 2")).toBeTruthy();
+    expect(screen.getByText("Étape 1 sur 4")).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Code d'enrôlement"), { target: { value: "abcd" } });
     fireEvent.click(screen.getByRole("button", { name: "Continuer" }));
-    expect(screen.getByText("Étape 2 sur 2")).toBeTruthy();
-    expect(calls).toHaveLength(0); // nothing is sent before the ceremony
-    fireEvent.click(screen.getByText("Enrôler une clé de sécurité"));
-    await waitFor(() => expect(onToken).toHaveBeenCalledWith("enrolled-key"));
+    expect(screen.getByText("Étape 2 sur 4")).toBeTruthy();
+    expect(calls).toHaveLength(0); // no challenge starts while the preparation screen is shown
+    fireEvent.click(screen.getByRole("button", { name: "Enregistrer la clé" }));
+    await waitFor(() => expect(screen.getByText("Étape 3 sur 4")).toBeTruthy());
     expect(calls[0].body).toEqual({ challenge: "ch-e", enrollmentCode: "abcd", factor: "webauthn" });
     expect(new TextDecoder().decode(asked.create!.publicKey!.user.id as ArrayBuffer)).toBe("user_1");
+    fireEvent.click(screen.getByRole("button", { name: "Continuer" }));
+    expect(screen.getByText("Étape 4 sur 4")).toBeTruthy();
+    expect(calls).toHaveLength(1); // confirmation waits for the explicit final step
+    fireEvent.click(screen.getByRole("button", { name: "Confirmer l’enregistrement" }));
+    await waitFor(() => expect(screen.getByText("Votre clé de sécurité est enregistrée")).toBeTruthy());
+    expect(onToken).not.toHaveBeenCalled(); // the token is handed to the app only after the user continues
     expect(calls[1].body).toMatchObject({ challenge: "ch-e", credential: { response: { clientDataJSON: "BQ", attestationObject: "Bg" } } });
-    expect(calls[1].body).not.toHaveProperty("deviceName"); // no name given, none sent
+    expect(calls[1].body).not.toHaveProperty("deviceName");
+    fireEvent.click(screen.getByRole("button", { name: "Continuer vers OpenBastion" }));
+    expect(onToken).toHaveBeenCalledWith("enrolled-key");
   });
 
   it("the name given to the new key travels with the enrollment's end (ADR-0175)", async () => {
@@ -95,13 +103,67 @@ describe("WebAuthn in the login (ADR-0065)", () => {
     render(<SecondFactor api={api} challenge={{ kind: "enrollment_required", challenge: "ch-e", factors: ["webauthn"] }} onToken={onToken} onCancel={vi.fn()} credentials={credentials} />);
     fireEvent.change(screen.getByLabelText("Code d'enrôlement"), { target: { value: "abcd" } });
     fireEvent.click(screen.getByRole("button", { name: "Continuer" }));
-    const name = screen.getByLabelText("Nom de la clé (facultatif)") as HTMLInputElement;
+    fireEvent.click(screen.getByRole("button", { name: "Enregistrer la clé" }));
+    const name = await screen.findByLabelText("Nom de la clé (facultatif)") as HTMLInputElement;
     expect(name.maxLength).toBe(64);
-    fireEvent.change(name, { target: { value: "YubiKey du bureau" } });
-    fireEvent.click(screen.getByText("Enrôler une clé de sécurité"));
-    await waitFor(() => expect(onToken).toHaveBeenCalledWith("enrolled-key"));
+    fireEvent.click(screen.getByRole("button", { name: "Étape précédente" }));
+    expect(screen.getByText("Étape 2 sur 4")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Continuer" }));
+    expect(screen.getByText("Étape 3 sur 4")).toBeTruthy();
+    expect(credentials.create).toHaveBeenCalledTimes(1); // returning to registration never creates a second credential
+    const nameAgain = screen.getByLabelText("Nom de la clé (facultatif)") as HTMLInputElement;
+    fireEvent.change(nameAgain, { target: { value: "YubiKey du bureau" } });
+    fireEvent.click(screen.getByRole("button", { name: "Continuer" }));
+    expect(calls[1]).toBeUndefined(); // naming does not confirm the credential
+    fireEvent.click(screen.getByRole("button", { name: "Confirmer l’enregistrement" }));
+    await screen.findByText("Votre clé de sécurité est enregistrée");
     expect(calls[0].body).not.toHaveProperty("deviceName"); // the name is not the enrollment's start
     expect(calls[1].body).toMatchObject({ challenge: "ch-e", deviceName: "YubiKey du bureau" });
+    fireEvent.click(screen.getByRole("button", { name: "Continuer vers OpenBastion" }));
+    await waitFor(() => expect(onToken).toHaveBeenCalledWith("enrolled-key"));
+  });
+
+  it("does not report a key as registered when server confirmation fails", async () => {
+    const { api, calls } = fakeApi({
+      "POST /auth/mfa/enroll": { body: { webauthn: { publicKey: { challenge: "BwgJ", rp: { id: "localhost" }, user: { id: "dXNlcl8x", name: "root", displayName: "Root" } } } } },
+      "POST /auth/mfa/webauthn/enroll/confirm": { status: 503, body: "confirmation unavailable" },
+    });
+    const onToken = vi.fn();
+    render(<SecondFactor api={api} challenge={{ kind: "enrollment_required", challenge: "ch-confirm-fail", factors: ["webauthn"] }} onToken={onToken} onCancel={vi.fn()} credentials={fakeCredentials().credentials} />);
+    fireEvent.change(screen.getByLabelText("Code d'enrôlement"), { target: { value: "abcd" } });
+    fireEvent.click(screen.getByRole("button", { name: "Continuer" }));
+    fireEvent.click(screen.getByRole("button", { name: "Enregistrer la clé" }));
+    await screen.findByLabelText("Nom de la clé (facultatif)");
+    fireEvent.click(screen.getByRole("button", { name: "Continuer" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirmer l’enregistrement" }));
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    expect(screen.queryByText("Votre clé de sécurité est enregistrée")).toBeNull();
+    expect(onToken).not.toHaveBeenCalled();
+    expect(calls.at(-1)?.path).toBe("/auth/mfa/webauthn/enroll/confirm");
+    expect(screen.getByRole("button", { name: "Recommencer avec un nouveau code" })).toBeTruthy();
+  });
+
+  it("retries a cancelled browser prompt with the same server challenge", async () => {
+    const { api, calls } = fakeApi({ "POST /auth/mfa/enroll": { body: { webauthn: { publicKey: { challenge: "BwgJ", rp: { id: "localhost" }, user: { id: "dXNlcl8x", name: "root", displayName: "Root" } } } } } });
+    const { credentials } = fakeCredentials();
+    credentials.create.mockImplementationOnce(async () => null as unknown as Credential);
+    render(<SecondFactor api={api} challenge={{ kind: "enrollment_required", challenge: "ch-retry", factors: ["webauthn"] }} onToken={vi.fn()} onCancel={vi.fn()} credentials={credentials} />);
+    fireEvent.change(screen.getByLabelText("Code d'enrôlement"), { target: { value: "abcd" } });
+    fireEvent.click(screen.getByRole("button", { name: "Continuer" }));
+    fireEvent.click(screen.getByRole("button", { name: "Enregistrer la clé" }));
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    expect(calls.filter((call) => call.path === "/auth/mfa/enroll")).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Réessayer l’enregistrement" }));
+    await waitFor(() => expect(screen.getByText("Étape 3 sur 4")).toBeTruthy());
+    expect(calls.filter((call) => call.path === "/auth/mfa/enroll")).toHaveLength(1);
+  });
+
+  it("does not start an enrollment when the browser cannot create WebAuthn credentials", () => {
+    const { api, calls } = fakeApi({});
+    render(<SecondFactor api={api} challenge={{ kind: "enrollment_required", challenge: "ch-unsupported", factors: ["webauthn"] }} onToken={vi.fn()} onCancel={vi.fn()} />);
+    expect(screen.getByRole("alert").textContent).toContain("Ce navigateur ou cette origine");
+    expect((screen.getByRole("button", { name: "Continuer" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(calls).toHaveLength(0);
   });
 
   it("a key the browser does not give is an error, and nothing is sent", async () => {
