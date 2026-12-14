@@ -1,6 +1,6 @@
 # ADR-0202 — L'explorateur SFTP du navigateur passe par le proxy SSH, et chaque fichier s'enregistre
 
-**Statut** `Proposé` · 11 décembre 2026 · en attente du go du propriétaire. La conception a été validée sur maquettes le 11 décembre 2026 ([proposition](../ui/proposition-ui-ux/README.md)) ; cet ADR n'autorise pas à lui seul la mise en œuvre.
+**Statut** `Accepté` · 14 décembre 2026, sur le go explicite du propriétaire du projet (« Oui, accepté », le 14 décembre 2026). La conception a été validée sur maquettes le 11 décembre 2026 ([proposition](../ui/proposition-ui-ux/README.md)).
 
 **Contexte** — Les transferts se font par `sftp`, `scp` et `rsync` à travers le proxy SSH, avec un client natif. ADR-0170 a écarté l'envoi et la réception par le navigateur via la Gateway pour cet incrément et demande un ADR propre ; c'est celui-ci. Écran [11](../ui/proposition-ui-ux/ecrans/11-portail-terminal-ssh.md).
 
