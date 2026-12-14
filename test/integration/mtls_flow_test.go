@@ -91,7 +91,7 @@ func TestMTLS_TheWholeProductOverMutualTLS_AndItsAttackers_AcrossNineRealProcess
 		"AUTHENTICATION_URL="+authnURL, "SESSION_BROKER_URL="+brokerURL, "VAULT_URL="+vaultURL,
 		"AUTHORIZATION_URL="+authzURL, "COMMAND_RECORDER_URL="+recorderURL, "AUDIT_URL="+auditURL,
 		"WORKFLOW_SERVICE_URL="+workflowURL,
-		"CLIENT_REQUEST_BURST=1000", "CLIENT_REQUEST_RATE_PER_MINUTE=6000", "CLIENT_LOGIN_BURST=20", "WEB_SSH_TERMINAL_ENABLED=true")...)
+		"CLIENT_REQUEST_BURST=1000", "CLIENT_REQUEST_RATE_PER_MINUTE=6000", "CLIENT_LOGIN_BURST=20", "WEB_SSH_TERMINAL_ENABLED=true", "WEB_SSH_TERMINAL_STORE=memory", "OPENBASTION_ENV=test")...)
 
 	const targetSecret = "mtls-it-target-secret"
 	targetAddr := startInteractiveTargetSSHServer(t, targetSecret)

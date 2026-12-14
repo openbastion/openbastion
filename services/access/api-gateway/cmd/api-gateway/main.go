@@ -144,7 +144,11 @@ func runService() {
 	switch os.Getenv("WEB_SSH_TERMINAL_ENABLED") {
 	case "", "false":
 	case "true":
-		log.Fatal("api-gateway: WEB_SSH_TERMINAL_ENABLED=true is refused until the shared Redis-backed SSH terminal store is wired; refusing an in-memory production fallback")
+		if !allowInMemoryWebSSHTerminal(os.Getenv("OPENBASTION_ENV"), os.Getenv("WEB_SSH_TERMINAL_STORE")) {
+			log.Fatal("api-gateway: WEB_SSH_TERMINAL_ENABLED=true requires the shared Redis-backed store; the in-memory store is allowed only with WEB_SSH_TERMINAL_STORE=memory and OPENBASTION_ENV=test|development")
+		}
+		srv.WithSSHTerminalAttach(&infrastructure.SSHTerminalWebSocketDialer{Runtime: rt}, screenCookieSecure)
+		log.Printf("api-gateway: WARNING SSH Web terminal uses the process-local memory store; test/development only, never for HA or production")
 	default:
 		log.Fatal("api-gateway: WEB_SSH_TERMINAL_ENABLED must be true or false")
 	}
@@ -224,4 +228,10 @@ func screenOrigins(value string) []string {
 		patterns = append(patterns, pattern)
 	}
 	return patterns
+}
+
+// allowInMemoryWebSSHTerminal is deliberately an explicit test/development opt-in.
+// A production Gateway must never silently fall back from Redis to process memory.
+func allowInMemoryWebSSHTerminal(environment, store string) bool {
+	return store == "memory" && (environment == "test" || environment == "development")
 }

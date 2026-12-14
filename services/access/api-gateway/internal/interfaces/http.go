@@ -73,6 +73,7 @@ type GatewayServer struct {
 	screenAttaches      *gatewayinfra.ScreenAttachRegistry
 	sshTerminalSessions gatewayinfra.SSHTerminalSessionStore
 	sshTerminalRelays   *gatewayinfra.SSHTerminalRelayRegistry
+	sshTerminalOwner    string
 	sshTerminalDialer   interface {
 		Dial(context.Context, string, string) (*websocket.Conn, error)
 	}
@@ -99,7 +100,7 @@ func NewGatewayServer(authClient application.TokenVerifier, requestLimiter, logi
 		authenticationURL:         authenticationURL, sessionBrokerURL: sessionBrokerURL,
 		vaultURL: vaultURL, authorizationURL: authorizationURL, commandRecorderURL: commandRecorderURL,
 		httpClient:     http.DefaultClient,
-		screenAttaches: gatewayinfra.NewScreenAttachRegistry(), sshTerminalSessions: gatewayinfra.NewSSHTerminalSessionRegistry(), sshTerminalRelays: gatewayinfra.NewSSHTerminalRelayRegistry(), screenCookieSecure: true,
+		screenAttaches: gatewayinfra.NewScreenAttachRegistry(), sshTerminalSessions: gatewayinfra.NewSSHTerminalSessionRegistry(), sshTerminalRelays: gatewayinfra.NewSSHTerminalRelayRegistry(), sshTerminalOwner: "gateway-single-process", screenCookieSecure: true,
 	}
 }
 
@@ -204,6 +205,14 @@ func (g *GatewayServer) WithSSHTerminalSessionStore(store gatewayinfra.SSHTermin
 }
 
 // WithSSHTerminalAttach enables the browser SSH relay only when explicitly configured.
+// WithSSHTerminalOwner identifies this Gateway replica in shared attach leases.
+func (g *GatewayServer) WithSSHTerminalOwner(owner string) *GatewayServer {
+	if owner != "" {
+		g.sshTerminalOwner = owner
+	}
+	return g
+}
+
 func (g *GatewayServer) WithSSHTerminalAttach(d interface {
 	Dial(context.Context, string, string) (*websocket.Conn, error)
 }, secureCookie bool) *GatewayServer {

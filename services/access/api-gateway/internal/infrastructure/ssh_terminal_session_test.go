@@ -251,6 +251,49 @@ func TestSSHTerminalRelayRegistryRejectsAttachConsumedBeforeRevocation(t *testin
 	}
 }
 
+func TestSSHTerminalSessionConfirmActiveRequiresCurrentGenerationAndOwner(t *testing.T) {
+	store := NewSSHTerminalSessionRegistry()
+	now := time.Now()
+	expires := now.Add(time.Minute)
+	cookie, _, err := store.EnsureSessionCookie(context.Background(), "session", "user", expires)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := store.RegisterConnection(context.Background(), SSHTerminalAttach{SessionID: "session", UserID: "user", Endpoint: "proxy:1", Ticket: "broker-ticket", ExpiresAt: expires})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ticket, _, err := store.IssueAttachTicket(context.Background(), cookie, "session", "user", id, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	attach, err := store.Consume(context.Background(), cookie, ticket, "session", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.ConfirmActive(context.Background(), "session", id, attach.Generation, "gateway-a", 30*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.ConfirmActive(context.Background(), "session", id, attach.Generation, "gateway-b", 30*time.Second); err == nil {
+		t.Fatal("second Gateway owner replaced active lease")
+	}
+	if _, err := store.RevokeSession(context.Background(), "session"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.ConfirmActive(context.Background(), "session", id, attach.Generation, "gateway-a", 30*time.Second); err == nil {
+		t.Fatal("stale generation was confirmed after revocation")
+	}
+}
+
+func TestSSHTerminalSessionConfirmActiveRejectsInvalidLease(t *testing.T) {
+	store := NewSSHTerminalSessionRegistry()
+	for _, lease := range []time.Duration{0, time.Second, 3 * time.Minute} {
+		if err := store.ConfirmActive(context.Background(), "s", "a", 0, "gateway", lease); err == nil {
+			t.Fatalf("accepted lease %s", lease)
+		}
+	}
+}
+
 func TestSSHTerminalSessionStoreHonorsCancelledContexts(t *testing.T) {
 	store := NewSSHTerminalSessionRegistry()
 	ctx, cancel := context.WithCancel(context.Background())

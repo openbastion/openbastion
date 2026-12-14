@@ -33,6 +33,7 @@ type SSHTerminalSessionStore interface {
 	RegisterConnection(ctx context.Context, attach SSHTerminalAttach) (string, error)
 	IssueAttachTicket(ctx context.Context, cookie, sessionID, userID, attachID string, now time.Time) (string, time.Time, error)
 	Consume(ctx context.Context, cookie, ticket, sessionID string, now time.Time) (SSHTerminalAttach, error)
+	ConfirmActive(ctx context.Context, sessionID, attachID string, generation uint64, owner string, lease time.Duration) error
 	// RevokeSession atomically advances the generation and returns its new value.
 	RevokeSession(ctx context.Context, sessionID string) (uint64, error)
 	Release(ctx context.Context, sessionID, attachID string) error
@@ -47,6 +48,12 @@ type sshTerminalPending struct {
 	ExpiresAt time.Time
 }
 
+type sshTerminalActive struct {
+	Generation uint64
+	Owner      string
+	LeaseUntil time.Time
+}
+
 // SSHTerminalSessionRegistry keeps one stable browser cookie per user/session,
 // while connection tickets remain independent and single-use per terminal pane.
 var _ SSHTerminalSessionStore = (*SSHTerminalSessionRegistry)(nil)
@@ -56,12 +63,12 @@ type SSHTerminalSessionRegistry struct {
 	sessions    map[string]sshTerminalSession // opaque cookie -> session identity
 	byIdentity  map[string]string             // session + user -> cookie
 	pending     map[string]sshTerminalPending // attach ticket -> proxy connection
-	active      map[string]map[string]struct{}
+	active      map[string]map[string]sshTerminalActive
 	generations map[string]uint64
 }
 
 func NewSSHTerminalSessionRegistry() *SSHTerminalSessionRegistry {
-	return &SSHTerminalSessionRegistry{sessions: map[string]sshTerminalSession{}, byIdentity: map[string]string{}, pending: map[string]sshTerminalPending{}, active: map[string]map[string]struct{}{}, generations: make(map[string]uint64)}
+	return &SSHTerminalSessionRegistry{sessions: map[string]sshTerminalSession{}, byIdentity: map[string]string{}, pending: map[string]sshTerminalPending{}, active: map[string]map[string]sshTerminalActive{}, generations: make(map[string]uint64)}
 }
 
 func opaqueSSHToken() (string, error) {
@@ -203,7 +210,7 @@ func (r *SSHTerminalSessionRegistry) Consume(ctx context.Context, cookie, ticket
 		return SSHTerminalAttach{}, ErrSSHTerminalSessionInvalid
 	}
 	if r.active[sessionID] == nil {
-		r.active[sessionID] = map[string]struct{}{}
+		r.active[sessionID] = map[string]sshTerminalActive{}
 	}
 	if len(r.active[sessionID]) >= terminalstream.MaxConcurrentAttachesPerSession {
 		delete(r.pending, ticket)
@@ -214,9 +221,39 @@ func (r *SSHTerminalSessionRegistry) Consume(ctx context.Context, cookie, ticket
 		return SSHTerminalAttach{}, ErrSSHTerminalSessionInvalid
 	}
 	delete(r.pending, ticket)
-	r.active[sessionID][p.Attach.AttachID] = struct{}{}
 	p.Attach.Generation = r.generations[sessionID]
+	r.active[sessionID][p.Attach.AttachID] = sshTerminalActive{Generation: p.Attach.Generation}
 	return p.Attach, nil
+}
+
+// ConfirmActive binds a consumed reservation to the Gateway owner before any proxy dial.
+// Redis implementations use server time for the lease; the in-memory implementation
+// mirrors the state transition for deterministic tests.
+func (r *SSHTerminalSessionRegistry) ConfirmActive(ctx context.Context, sessionID, attachID string, generation uint64, owner string, lease time.Duration) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if r == nil || sessionID == "" || attachID == "" || owner == "" || lease < 5*time.Second || lease > 2*time.Minute {
+		return ErrSSHTerminalSessionInvalid
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if generation != r.generations[sessionID] {
+		return ErrSSHTerminalSessionInvalid
+	}
+	active, ok := r.active[sessionID][attachID]
+	if !ok {
+		return ErrSSHTerminalSessionInvalid
+	}
+	if active.Owner != "" && active.Owner != owner {
+		return ErrSSHTerminalSessionInvalid
+	}
+	active.Generation, active.Owner, active.LeaseUntil = generation, owner, time.Now().Add(lease)
+	r.active[sessionID][attachID] = active
+	return nil
 }
 
 // RevokeSession atomically invalidates the browser cookie, pending tickets and

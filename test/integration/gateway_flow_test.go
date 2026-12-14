@@ -141,7 +141,7 @@ func TestGatewayFlow_LoginThroughRealSSHConnection_AcrossSevenRealProcesses(t *t
 	gateway := startService(t, root, gatewayBin, "18208",
 		"AUTHENTICATION_URL=http://127.0.0.1:18207",
 		"SESSION_BROKER_URL="+broker.baseURL,
-		"WEB_SSH_TERMINAL_ENABLED=true",
+		"WEB_SSH_TERMINAL_ENABLED=true", "WEB_SSH_TERMINAL_STORE=memory", "OPENBASTION_ENV=test",
 	)
 
 	const secretValue = "gateway-it-secret-77"

@@ -26,7 +26,11 @@ func activeTerminalForLifecycleTest(t *testing.T, registry *gatewayinfra.SSHTerm
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := registry.Consume(context.Background(), cookie, ticket, "session-1", now); err != nil {
+	attach, err := registry.Consume(context.Background(), cookie, ticket, "session-1", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := registry.ConfirmActive(context.Background(), "session-1", attach.AttachID, attach.Generation, "gateway-test", 30*time.Second); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
