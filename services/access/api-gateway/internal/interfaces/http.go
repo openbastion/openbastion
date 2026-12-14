@@ -805,7 +805,9 @@ func (g *GatewayServer) handleSessionItem(w http.ResponseWriter, r *http.Request
 				http.Error(w, "session termination is pending access revocation", http.StatusServiceUnavailable)
 				return
 			}
-			generation, revokeErr := g.sshTerminalSessions.RevokeSession(r.Context(), sessionID)
+			revokeCtx, cancelRevoke := context.WithTimeout(context.WithoutCancel(r.Context()), 3*time.Second)
+			generation, revokeErr := g.sshTerminalSessions.RevokeSession(revokeCtx, sessionID)
+			cancelRevoke()
 			if revokeErr != nil {
 				if g.sshTerminalRelays != nil {
 					g.sshTerminalRelays.RevokeAll(sessionID)
