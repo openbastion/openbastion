@@ -66,6 +66,9 @@ describe("Active sessions in the live workspace (ADR-0198)", () => {
     });
     renderSessions(api, false);
     expect(await screen.findByText("sess_active_49")).toBeTruthy();
+    // The session rows render before the directory lookup effect is scheduled. Wait for that
+    // independent bounded request instead of racing the effect under a loaded full-suite run.
+    await waitFor(() => expect(calls.filter((call) => call.path.startsWith("/directory/users?")).length).toBe(1));
     const directoryCalls = calls.filter((call) => call.path.startsWith("/directory/users?"));
     expect(directoryCalls).toHaveLength(1);
     expect(new URL(directoryCalls[0].path, "http://localhost").searchParams.getAll("ids")).toHaveLength(50);

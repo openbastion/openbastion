@@ -143,15 +143,29 @@ export async function addBackupKey(post: AuthPost, challenge: Challenge, enrollm
   return token(await post<TokenPair>(authPaths.confirmKey, named({ challenge: challenge.challenge, credential: created }, keyName)));
 }
 
-// enrollKey: an account with no factor yet registers its first security key, with the code an
-// administrator gave it (ADR-0065).
-export async function enrollKey(post: AuthPost, challenge: Challenge, enrollmentCode: string, credentials?: Credentials, keyName?: string, kind?: KeyKind): Promise<TokenPair> {
+// Start the first-key ceremony. The five-minute server challenge begins here, not while the
+// operator is reading the preparation step or entering an optional device name (ADR-0200).
+export async function startKeyEnrollment(post: AuthPost, challenge: Challenge, enrollmentCode: string, kind?: KeyKind): Promise<unknown> {
   if (challenge.kind !== "enrollment_required") throw new CeremonyError("factor-not-offered");
   offers(challenge, "webauthn");
   if (enrollmentCode.trim() === "") throw new CeremonyError("no-enrollment-code");
   const r = await post<{ webauthn?: unknown }>(authPaths.enroll, kinded({ challenge: challenge.challenge, enrollmentCode, factor: "webauthn" }, kind));
-  const credential = await register(r.webauthn, credentials);
-  return token(await post<TokenPair>(authPaths.confirmKey, named({ challenge: challenge.challenge, credential }, keyName)));
+  if (!r?.webauthn || typeof r.webauthn !== "object") throw new WebAuthnError("no-options");
+  return r.webauthn;
+}
+
+// Finish only after the browser has created a credential. The server remains the authority that
+// validates the challenge and persists the key; a name is optional and travels with confirmation.
+export async function confirmKeyEnrollment(post: AuthPost, challenge: Challenge, credential: Record<string, unknown>, keyName?: string): Promise<TokenPair> {
+  if (challenge.kind !== "enrollment_required") throw new CeremonyError("factor-not-offered");
+  return token(await post<TokenPair>(authPaths.confirmKey, named({ challenge: challenge.challenge, credential }, keyName?.trim())));
+}
+
+// Convenience for callers that do not need to expose the individual WebAuthn steps.
+export async function enrollKey(post: AuthPost, challenge: Challenge, enrollmentCode: string, credentials?: Credentials, keyName?: string, kind?: KeyKind): Promise<TokenPair> {
+  const options = await startKeyEnrollment(post, challenge, enrollmentCode, kind);
+  const credential = await register(options, credentials);
+  return confirmKeyEnrollment(post, challenge, credential, keyName);
 }
 
 // enrollTotp: the secret of the authenticator application, given once; submitCode activates it.
