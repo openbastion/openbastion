@@ -543,7 +543,7 @@ Relevés dans le code au commit `b68f1d8`, en rédigeant les spécifications. Le
 
 | Maquettes | L'image montre | Contrat actuel | Conséquence |
 | --- | --- | --- | --- |
-| 05, 06, 12, 13 | Le nom du demandeur (`camille.martin`) | `requestedBy` est un identifiant ; il n'existe pas de route d'annuaire | Afficher l'identifiant. Le nom demande un ajout serveur ([ADR-0198](../../adr/0198-les-sessions-actives-se-lisent-dans-la-recherche-et-s-inspectent-dans-un-tiroir.md)) |
+| 05, 06, 12, 13 | Le nom du demandeur (`camille.martin`) | `requestedBy` est un identifiant ; la résolution est définie par une projection Gateway bornée et auditée, sous permission dédiée ([ADR-0214](../../adr/0214-les-demandeurs-de-session-sont-resolus-par-une-lecture-d-annuaire-bornee-et-auditee.md)) | Afficher `displayName` si la résolution est autorisée et disponible ; sinon afficher l'identifiant stable |
 | 05, 06, 12, 13 | Le nom de la cible | La réponse porte `privilegedAccountId`. OpenAPI décrit aussi `targetHost`, que le Session Broker n'envoie pas | Résoudre le nom par `GET /vault/accounts` avec le droit `accounts.list`, sinon afficher l'identifiant |
 | 06, 13 | L'heure de la demande | OpenAPI décrit `createdAt`, que le Session Broker n'envoie pas | Retirer la ligne tant que le champ n'est pas servi |
 | 05 | La liste des sessions actives seule | La vue `live` a déjà la file des demandes en attente, une recherche par identifiant et un panneau de détail | Ils restent ; la liste s'ajoute |
