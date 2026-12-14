@@ -14,19 +14,19 @@ func activeTerminalForLifecycleTest(t *testing.T, registry *gatewayinfra.SSHTerm
 	t.Helper()
 	now := time.Now()
 	expires := now.Add(time.Minute)
-	cookie, _, err := registry.EnsureSessionCookie("session-1", "operator", expires)
+	cookie, _, err := registry.EnsureSessionCookie(context.Background(), "session-1", "operator", expires)
 	if err != nil {
 		t.Fatal(err)
 	}
-	id, err := registry.RegisterConnection(gatewayinfra.SSHTerminalAttach{SessionID: "session-1", UserID: "operator", Endpoint: "proxy:8085", Ticket: "private-proxy-ticket", ExpiresAt: expires})
+	id, err := registry.RegisterConnection(context.Background(), gatewayinfra.SSHTerminalAttach{SessionID: "session-1", UserID: "operator", Endpoint: "proxy:8085", Ticket: "private-proxy-ticket", ExpiresAt: expires})
 	if err != nil {
 		t.Fatal(err)
 	}
-	ticket, _, err := registry.IssueAttachTicket(cookie, "session-1", "operator", id, now)
+	ticket, _, err := registry.IssueAttachTicket(context.Background(), cookie, "session-1", "operator", id, now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := registry.Consume(cookie, ticket, "session-1", now); err != nil {
+	if _, err := registry.Consume(context.Background(), cookie, ticket, "session-1", now); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())

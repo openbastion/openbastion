@@ -60,7 +60,7 @@ func (g *GatewayServer) handleSSHTerminalAttachTicket(w http.ResponseWriter, r *
 		http.Error(w, "invalid attach ticket request", http.StatusBadRequest)
 		return
 	}
-	ticket, expires, err := g.sshTerminalSessions.IssueAttachTicket(cookie.Value, sessionID, id.UserID, body.AttachID, time.Now())
+	ticket, expires, err := g.sshTerminalSessions.IssueAttachTicket(r.Context(), cookie.Value, sessionID, id.UserID, body.AttachID, time.Now())
 	if err != nil {
 		http.Error(w, "attach ticket unavailable", http.StatusConflict)
 		return
@@ -106,7 +106,7 @@ func (g *GatewayServer) handleSSHTerminalAttach(w http.ResponseWriter, r *http.R
 		_ = client.Close(websocket.StatusPolicyViolation, "invalid attach message")
 		return
 	}
-	attach, err := g.sshTerminalSessions.Consume(cookie.Value, msg.Ticket, sessionID, time.Now())
+	attach, err := g.sshTerminalSessions.Consume(r.Context(), cookie.Value, msg.Ticket, sessionID, time.Now())
 	if err != nil {
 		_ = client.Close(websocket.StatusPolicyViolation, "invalid attach ticket")
 		return
@@ -114,11 +114,17 @@ func (g *GatewayServer) handleSSHTerminalAttach(w http.ResponseWriter, r *http.R
 	sessionCtx, sessionCancel := context.WithDeadline(r.Context(), attach.ExpiresAt)
 	defer sessionCancel()
 	if g.sshTerminalRelays == nil || !g.sshTerminalRelays.BindActive(sessionID, attach.AttachID, attach.Generation, sessionCancel) {
-		g.sshTerminalSessions.Release(sessionID, attach.AttachID)
+		_ = g.sshTerminalSessions.Release(r.Context(), sessionID, attach.AttachID)
 		_ = client.Close(websocket.StatusPolicyViolation, "session no longer active")
 		return
 	}
-	defer g.sshTerminalSessions.Release(sessionID, attach.AttachID)
+	defer func() {
+		// The WebSocket request context is cancelled on peer disconnect. Slot
+		// cleanup must still get a short, bounded chance to reach the shared store.
+		releaseCtx, releaseCancel := context.WithTimeout(context.WithoutCancel(r.Context()), 2*time.Second)
+		defer releaseCancel()
+		_ = g.sshTerminalSessions.Release(releaseCtx, sessionID, attach.AttachID)
+	}()
 	defer g.sshTerminalRelays.Release(sessionID, attach.AttachID)
 	dialCtx, dialCancel := context.WithTimeout(sessionCtx, terminalstream.HandshakeTimeoutSeconds*time.Second)
 	upstream, err := g.sshTerminalDialer.Dial(dialCtx, attach.Endpoint, attach.Ticket)

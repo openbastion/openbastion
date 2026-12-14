@@ -21,6 +21,8 @@ Les invariants à conserver sont ceux d'ADR-0003, ADR-0008, ADR-0010, ADR-0018 e
 
 Le port de persistance ne transporte aucune `context.CancelFunc`. Chaque processus Gateway conserve séparément les seuls cancel funcs de ses propres relais. La consommation retourne la génération de session réservée ; le registre local refuse toute liaison d'une génération antérieure au dernier événement de révocation observé. Les événements dupliqués d'une même génération sont idempotents et ne ferment pas les relais créés après cette révocation. Le store partagé reste responsable de la réservation et de la libération du slot ; le registre local ne décide jamais de la capacité globale.
 
+Toutes les opérations du port de persistance reçoivent le `context.Context` de la requête appelante et retournent les erreurs d'annulation et d'expiration. Les adaptateurs doivent appliquer des délais bornés aux commandes Redis et ne doivent pas créer de contexte détaché. Le nettoyage d’un slot après fermeture WebSocket est l’exception côté appelant : il utilise un contexte de nettoyage dérivé sans annulation du peer, strictement borné à deux secondes. Si le Broker confirme une terminaison mais que la révocation partagée échoue, le Gateway ferme immédiatement tous ses relais locaux ; l'état partagé reste à réconcilier et l'opération ne peut pas être considérée comme convergée en HA.
+
 **Contrats et bornes à figer avant implémentation**
 
 - Namespace versionné et préfixé par environnement/service ; clés par session, cookie, ticket et slot, avec TTL strictement bornés par l'expiration Broker et la durée maximale de session.

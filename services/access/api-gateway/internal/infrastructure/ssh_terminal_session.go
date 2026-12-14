@@ -29,13 +29,13 @@ type SSHTerminalAttach struct {
 // Implementations must make each state transition atomic across Gateway replicas.
 // The in-memory implementation below is intended for tests and single-process use.
 type SSHTerminalSessionStore interface {
-	EnsureSessionCookie(sessionID, userID string, expires time.Time) (string, time.Time, error)
-	RegisterConnection(attach SSHTerminalAttach) (string, error)
-	IssueAttachTicket(cookie, sessionID, userID, attachID string, now time.Time) (string, time.Time, error)
-	Consume(cookie, ticket, sessionID string, now time.Time) (SSHTerminalAttach, error)
+	EnsureSessionCookie(ctx context.Context, sessionID, userID string, expires time.Time) (string, time.Time, error)
+	RegisterConnection(ctx context.Context, attach SSHTerminalAttach) (string, error)
+	IssueAttachTicket(ctx context.Context, cookie, sessionID, userID, attachID string, now time.Time) (string, time.Time, error)
+	Consume(ctx context.Context, cookie, ticket, sessionID string, now time.Time) (SSHTerminalAttach, error)
 	// RevokeSession atomically advances the generation and returns its new value.
-	RevokeSession(sessionID string) uint64
-	Release(sessionID, attachID string)
+	RevokeSession(ctx context.Context, sessionID string) (uint64, error)
+	Release(ctx context.Context, sessionID, attachID string) error
 }
 
 type sshTerminalSession struct {
@@ -74,12 +74,18 @@ func opaqueSSHToken() (string, error) {
 func sshSessionKey(sessionID, userID string) string { return sessionID + "\x00" + userID }
 
 // EnsureSessionCookie returns a stable opaque cookie for all panes of one session.
-func (r *SSHTerminalSessionRegistry) EnsureSessionCookie(sessionID, userID string, expires time.Time) (string, time.Time, error) {
+func (r *SSHTerminalSessionRegistry) EnsureSessionCookie(ctx context.Context, sessionID, userID string, expires time.Time) (string, time.Time, error) {
+	if err := ctx.Err(); err != nil {
+		return "", time.Time{}, ctx.Err()
+	}
 	if r == nil || sessionID == "" || userID == "" || !expires.After(time.Now()) {
 		return "", time.Time{}, ErrSSHTerminalSessionInvalid
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return "", time.Time{}, ctx.Err()
+	}
 	now := time.Now()
 	r.pruneLocked(now)
 	key := sshSessionKey(sessionID, userID)
@@ -106,7 +112,10 @@ func (r *SSHTerminalSessionRegistry) EnsureSessionCookie(sessionID, userID strin
 }
 
 // RegisterConnection stores the broker ticket and returns a fresh per-pane attach ID.
-func (r *SSHTerminalSessionRegistry) RegisterConnection(a SSHTerminalAttach) (string, error) {
+func (r *SSHTerminalSessionRegistry) RegisterConnection(ctx context.Context, a SSHTerminalAttach) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", ctx.Err()
+	}
 	if r == nil || a.SessionID == "" || a.UserID == "" || a.Endpoint == "" || a.Ticket == "" || !a.ExpiresAt.After(time.Now()) {
 		return "", ErrSSHTerminalSessionInvalid
 	}
@@ -117,6 +126,9 @@ func (r *SSHTerminalSessionRegistry) RegisterConnection(a SSHTerminalAttach) (st
 	a.AttachID = id
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return "", ctx.Err()
+	}
 	r.pruneLocked(time.Now())
 	if len(r.active[a.SessionID])+r.pendingCountLocked(a.SessionID) >= terminalstream.MaxConcurrentAttachesPerSession {
 		return "", ErrSSHTerminalSessionInvalid
@@ -126,12 +138,18 @@ func (r *SSHTerminalSessionRegistry) RegisterConnection(a SSHTerminalAttach) (st
 }
 
 // IssueAttachTicket binds the authenticated cookie owner to one pending connection.
-func (r *SSHTerminalSessionRegistry) IssueAttachTicket(cookie, sessionID, userID, attachID string, now time.Time) (string, time.Time, error) {
+func (r *SSHTerminalSessionRegistry) IssueAttachTicket(ctx context.Context, cookie, sessionID, userID, attachID string, now time.Time) (string, time.Time, error) {
+	if err := ctx.Err(); err != nil {
+		return "", time.Time{}, ctx.Err()
+	}
 	if r == nil || cookie == "" || sessionID == "" || userID == "" || attachID == "" {
 		return "", time.Time{}, ErrSSHTerminalSessionInvalid
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return "", time.Time{}, ctx.Err()
+	}
 	r.pruneLocked(now)
 	s, ok := r.sessions[cookie]
 	if !ok || s.SessionID != sessionID || s.UserID != userID || !now.Before(s.ExpiresAt) {
@@ -163,12 +181,18 @@ func (r *SSHTerminalSessionRegistry) IssueAttachTicket(cookie, sessionID, userID
 }
 
 // Consume validates the shared session cookie and atomically consumes a pane ticket.
-func (r *SSHTerminalSessionRegistry) Consume(cookie, ticket, sessionID string, now time.Time) (SSHTerminalAttach, error) {
+func (r *SSHTerminalSessionRegistry) Consume(ctx context.Context, cookie, ticket, sessionID string, now time.Time) (SSHTerminalAttach, error) {
+	if err := ctx.Err(); err != nil {
+		return SSHTerminalAttach{}, ctx.Err()
+	}
 	if r == nil || cookie == "" || ticket == "" || sessionID == "" {
 		return SSHTerminalAttach{}, ErrSSHTerminalSessionInvalid
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return SSHTerminalAttach{}, ctx.Err()
+	}
 	r.pruneLocked(now)
 	s, ok := r.sessions[cookie]
 	if !ok || s.SessionID != sessionID || !now.Before(s.ExpiresAt) {
@@ -197,11 +221,18 @@ func (r *SSHTerminalSessionRegistry) Consume(cookie, ticket, sessionID string, n
 
 // RevokeSession atomically invalidates the browser cookie, pending tickets and
 // active reservations, then advances the session generation.
-func (r *SSHTerminalSessionRegistry) RevokeSession(sessionID string) uint64 {
+func (r *SSHTerminalSessionRegistry) RevokeSession(ctx context.Context, sessionID string) (uint64, error) {
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
 	if r == nil || sessionID == "" {
-		return 0
+		return 0, ErrSSHTerminalSessionInvalid
 	}
 	r.mu.Lock()
+	if err := ctx.Err(); err != nil {
+		r.mu.Unlock()
+		return 0, err
+	}
 	for token, session := range r.sessions {
 		if session.SessionID == sessionID {
 			delete(r.sessions, token)
@@ -217,19 +248,26 @@ func (r *SSHTerminalSessionRegistry) RevokeSession(sessionID string) uint64 {
 	r.generations[sessionID]++
 	generation := r.generations[sessionID]
 	r.mu.Unlock()
-	return generation
+	return generation, nil
 }
 
-func (r *SSHTerminalSessionRegistry) Release(sessionID, attachID string) {
+func (r *SSHTerminalSessionRegistry) Release(ctx context.Context, sessionID, attachID string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if r == nil {
-		return
+		return ErrSSHTerminalSessionInvalid
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	delete(r.active[sessionID], attachID)
 	if len(r.active[sessionID]) == 0 {
 		delete(r.active, sessionID)
 	}
+	return nil
 }
 func (r *SSHTerminalSessionRegistry) pendingCountLocked(sessionID string) int {
 	count := 0
@@ -312,6 +350,24 @@ func (r *SSHTerminalRelayRegistry) Release(sessionID, attachID string) {
 		delete(r.active, sessionID)
 	}
 	r.mu.Unlock()
+}
+
+// RevokeAll cancels every relay owned by this process. It is the fail-safe
+// local action when shared revocation cannot be confirmed after Broker success.
+func (r *SSHTerminalRelayRegistry) RevokeAll(sessionID string) {
+	if r == nil || sessionID == "" {
+		return
+	}
+	r.mu.Lock()
+	cancels := make([]context.CancelFunc, 0, len(r.active[sessionID]))
+	for _, relay := range r.active[sessionID] {
+		cancels = append(cancels, relay.cancel)
+	}
+	delete(r.active, sessionID)
+	r.mu.Unlock()
+	for _, cancel := range cancels {
+		cancel()
+	}
 }
 
 // RevokeSession cancels only relays owned by this process. Shared attach state

@@ -720,12 +720,16 @@ func (g *GatewayServer) handleSessionItem(w http.ResponseWriter, r *http.Request
 			status := g.forwardJSONStatus(w, r.Context(), http.MethodDelete, brokerPath,
 				map[string]any{"callerId": id.UserID, "actorRoles": id.Roles})
 			if status >= http.StatusOK && status < http.StatusMultipleChoices {
-				generation := uint64(0)
+				generation, revokeErr := uint64(0), error(nil)
 				if g.sshTerminalSessions != nil {
-					generation = g.sshTerminalSessions.RevokeSession(sessionID)
+					generation, revokeErr = g.sshTerminalSessions.RevokeSession(r.Context(), sessionID)
 				}
 				if g.sshTerminalRelays != nil {
-					g.sshTerminalRelays.RevokeSession(sessionID, generation)
+					if revokeErr != nil {
+						g.sshTerminalRelays.RevokeAll(sessionID)
+					} else {
+						g.sshTerminalRelays.RevokeSession(sessionID, generation)
+					}
 				}
 			}
 		default:
@@ -1351,13 +1355,13 @@ func (g *GatewayServer) handleConnectAction(w http.ResponseWriter, r *http.Reque
 			http.Error(w, "SSH web terminal unavailable", http.StatusServiceUnavailable)
 			return
 		}
-		attachID, err := g.sshTerminalSessions.RegisterConnection(gatewayinfra.SSHTerminalAttach{SessionID: sessionID, UserID: callerID, Endpoint: ticket.ProxyControlEndpoint, Ticket: ticket.Ticket, ExpiresAt: ticket.ExpiresAt})
+		attachID, err := g.sshTerminalSessions.RegisterConnection(r.Context(), gatewayinfra.SSHTerminalAttach{SessionID: sessionID, UserID: callerID, Endpoint: ticket.ProxyControlEndpoint, Ticket: ticket.Ticket, ExpiresAt: ticket.ExpiresAt})
 		if err != nil {
 			http.Error(w, "SSH web terminal unavailable", http.StatusServiceUnavailable)
 			return
 		}
 		cookieExpires := ticket.ExpiresAt
-		cookie, cookieExpires, err := g.sshTerminalSessions.EnsureSessionCookie(sessionID, callerID, cookieExpires)
+		cookie, cookieExpires, err := g.sshTerminalSessions.EnsureSessionCookie(r.Context(), sessionID, callerID, cookieExpires)
 		if err != nil {
 			http.Error(w, "SSH web terminal unavailable", http.StatusServiceUnavailable)
 			return

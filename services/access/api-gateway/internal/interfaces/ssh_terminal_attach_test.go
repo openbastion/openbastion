@@ -79,7 +79,7 @@ func TestConnectWebTerminalKeepsBrokerTicketAndIssuesSharedHttpOnlyCookie(t *tes
 	if ticket.Protocol != "ssh" || ticket.Channel != "terminal" || ticket.AttachID != attach.AttachID || ticket.Ticket == "" {
 		t.Fatalf("ticket=%#v", ticket)
 	}
-	privateAttach, err := g.sshTerminalSessions.Consume(c.Value, ticket.Ticket, "s", time.Now())
+	privateAttach, err := g.sshTerminalSessions.Consume(context.Background(), c.Value, ticket.Ticket, "s", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}

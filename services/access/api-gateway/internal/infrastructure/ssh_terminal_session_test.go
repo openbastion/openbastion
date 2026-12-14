@@ -2,6 +2,7 @@ package infrastructure
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 )
@@ -10,78 +11,80 @@ func TestSSHTerminalSessionCookieSharedAndAttachTicketsSingleUse(t *testing.T) {
 	r := NewSSHTerminalSessionRegistry()
 	now := time.Now()
 	expires := now.Add(5 * time.Minute)
-	cookie, _, err := r.EnsureSessionCookie("s1", "u1", expires)
+	cookie, _, err := r.EnsureSessionCookie(context.Background(), "s1", "u1", expires)
 	if err != nil {
 		t.Fatal(err)
 	}
-	cookie2, _, err := r.EnsureSessionCookie("s1", "u1", expires.Add(-time.Minute))
+	cookie2, _, err := r.EnsureSessionCookie(context.Background(), "s1", "u1", expires.Add(-time.Minute))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if cookie != cookie2 {
 		t.Fatal("session cookie changed between panes")
 	}
-	id, err := r.RegisterConnection(SSHTerminalAttach{SessionID: "s1", UserID: "u1", Endpoint: "ssh-proxy:8085", Ticket: "broker-secret", ExpiresAt: expires})
+	id, err := r.RegisterConnection(context.Background(), SSHTerminalAttach{SessionID: "s1", UserID: "u1", Endpoint: "ssh-proxy:8085", Ticket: "broker-secret", ExpiresAt: expires})
 	if err != nil {
 		t.Fatal(err)
 	}
-	ticket, expiry, err := r.IssueAttachTicket(cookie, "s1", "u1", id, now)
+	ticket, expiry, err := r.IssueAttachTicket(context.Background(), cookie, "s1", "u1", id, now)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !expiry.After(now) || expiry.After(now.Add(30*time.Second)) {
 		t.Fatalf("expiry=%v", expiry)
 	}
-	attach, err := r.Consume(cookie, ticket, "s1", now)
+	attach, err := r.Consume(context.Background(), cookie, ticket, "s1", now)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if attach.Ticket != "broker-secret" || attach.AttachID != id {
 		t.Fatalf("attach=%#v", attach)
 	}
-	if _, err := r.Consume(cookie, ticket, "s1", now); err == nil {
+	if _, err := r.Consume(context.Background(), cookie, ticket, "s1", now); err == nil {
 		t.Fatal("ticket reused")
 	}
-	if _, err := r.Consume(cookie, ticket, "s2", now); err == nil {
+	if _, err := r.Consume(context.Background(), cookie, ticket, "s2", now); err == nil {
 		t.Fatal("cross-session cookie accepted")
 	}
-	r.Release("s1", id)
+	if err := r.Release(context.Background(), "s1", id); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestSSHTerminalSessionRegistryRejectsCrossUserAndLimitsFourPanes(t *testing.T) {
 	r := NewSSHTerminalSessionRegistry()
 	now := time.Now()
 	expires := now.Add(time.Minute)
-	cookie, _, err := r.EnsureSessionCookie("s", "u", expires)
+	cookie, _, err := r.EnsureSessionCookie(context.Background(), "s", "u", expires)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for i := 0; i < 4; i++ {
-		id, e := r.RegisterConnection(SSHTerminalAttach{SessionID: "s", UserID: "u", Endpoint: "proxy:1", Ticket: "t", ExpiresAt: expires})
+		id, e := r.RegisterConnection(context.Background(), SSHTerminalAttach{SessionID: "s", UserID: "u", Endpoint: "proxy:1", Ticket: "t", ExpiresAt: expires})
 		if e != nil {
 			t.Fatal(e)
 		}
-		ticket, _, e := r.IssueAttachTicket(cookie, "s", "u", id, now)
+		ticket, _, e := r.IssueAttachTicket(context.Background(), cookie, "s", "u", id, now)
 		if e != nil {
 			t.Fatal(e)
 		}
-		if _, e = r.Consume(cookie, ticket, "s", now); e != nil {
+		if _, e = r.Consume(context.Background(), cookie, ticket, "s", now); e != nil {
 			t.Fatal(e)
 		}
 	}
-	if _, err := r.RegisterConnection(SSHTerminalAttach{SessionID: "s", UserID: "u", Endpoint: "proxy:1", Ticket: "fifth", ExpiresAt: expires}); err == nil {
+	if _, err := r.RegisterConnection(context.Background(), SSHTerminalAttach{SessionID: "s", UserID: "u", Endpoint: "proxy:1", Ticket: "fifth", ExpiresAt: expires}); err == nil {
 		t.Fatal("fifth pane connection registered")
 	}
 	other := NewSSHTerminalSessionRegistry()
-	otherCookie, _, err := other.EnsureSessionCookie("s", "u", expires)
+	otherCookie, _, err := other.EnsureSessionCookie(context.Background(), "s", "u", expires)
 	if err != nil {
 		t.Fatal(err)
 	}
-	id, err := other.RegisterConnection(SSHTerminalAttach{SessionID: "s", UserID: "u", Endpoint: "proxy:1", Ticket: "ticket", ExpiresAt: expires})
+	id, err := other.RegisterConnection(context.Background(), SSHTerminalAttach{SessionID: "s", UserID: "u", Endpoint: "proxy:1", Ticket: "ticket", ExpiresAt: expires})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err = other.IssueAttachTicket(otherCookie, "s", "other", id, now); err == nil {
+	if _, _, err = other.IssueAttachTicket(context.Background(), otherCookie, "s", "other", id, now); err == nil {
 		t.Fatal("cross-user attach ticket issued")
 	}
 }
@@ -90,22 +93,22 @@ func TestSSHTerminalAttachTicketConsumptionIsAtomic(t *testing.T) {
 	r := NewSSHTerminalSessionRegistry()
 	now := time.Now()
 	expires := now.Add(time.Minute)
-	cookie, _, err := r.EnsureSessionCookie("session", "user", expires)
+	cookie, _, err := r.EnsureSessionCookie(context.Background(), "session", "user", expires)
 	if err != nil {
 		t.Fatal(err)
 	}
-	id, err := r.RegisterConnection(SSHTerminalAttach{SessionID: "session", UserID: "user", Endpoint: "proxy:1", Ticket: "broker-ticket", ExpiresAt: expires})
+	id, err := r.RegisterConnection(context.Background(), SSHTerminalAttach{SessionID: "session", UserID: "user", Endpoint: "proxy:1", Ticket: "broker-ticket", ExpiresAt: expires})
 	if err != nil {
 		t.Fatal(err)
 	}
-	ticket, _, err := r.IssueAttachTicket(cookie, "session", "user", id, now)
+	ticket, _, err := r.IssueAttachTicket(context.Background(), cookie, "session", "user", id, now)
 	if err != nil {
 		t.Fatal(err)
 	}
 	const workers = 32
 	results := make(chan error, workers)
 	for i := 0; i < workers; i++ {
-		go func() { _, e := r.Consume(cookie, ticket, "session", now); results <- e }()
+		go func() { _, e := r.Consume(context.Background(), cookie, ticket, "session", now); results <- e }()
 	}
 	successes := 0
 	for i := 0; i < workers; i++ {
@@ -122,27 +125,27 @@ func TestSSHTerminalSessionRevocationCancelsRelaysAndInvalidatesPendingTickets(t
 	r := NewSSHTerminalSessionRegistry()
 	now := time.Now()
 	expires := now.Add(time.Minute)
-	cookie, _, err := r.EnsureSessionCookie("session", "user", expires)
+	cookie, _, err := r.EnsureSessionCookie(context.Background(), "session", "user", expires)
 	if err != nil {
 		t.Fatal(err)
 	}
-	pendingID, err := r.RegisterConnection(SSHTerminalAttach{SessionID: "session", UserID: "user", Endpoint: "proxy:1", Ticket: "pending-proxy-ticket", ExpiresAt: expires})
+	pendingID, err := r.RegisterConnection(context.Background(), SSHTerminalAttach{SessionID: "session", UserID: "user", Endpoint: "proxy:1", Ticket: "pending-proxy-ticket", ExpiresAt: expires})
 	if err != nil {
 		t.Fatal(err)
 	}
-	pendingTicket, _, err := r.IssueAttachTicket(cookie, "session", "user", pendingID, now)
+	pendingTicket, _, err := r.IssueAttachTicket(context.Background(), cookie, "session", "user", pendingID, now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	activeID, err := r.RegisterConnection(SSHTerminalAttach{SessionID: "session", UserID: "user", Endpoint: "proxy:1", Ticket: "active-proxy-ticket", ExpiresAt: expires})
+	activeID, err := r.RegisterConnection(context.Background(), SSHTerminalAttach{SessionID: "session", UserID: "user", Endpoint: "proxy:1", Ticket: "active-proxy-ticket", ExpiresAt: expires})
 	if err != nil {
 		t.Fatal(err)
 	}
-	activeTicket, _, err := r.IssueAttachTicket(cookie, "session", "user", activeID, now)
+	activeTicket, _, err := r.IssueAttachTicket(context.Background(), cookie, "session", "user", activeID, now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.Consume(cookie, activeTicket, "session", now); err != nil {
+	if _, err := r.Consume(context.Background(), cookie, activeTicket, "session", now); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -151,17 +154,20 @@ func TestSSHTerminalSessionRevocationCancelsRelaysAndInvalidatesPendingTickets(t
 	if !relays.BindActive("session", activeID, 0, cancel) {
 		t.Fatal("could not bind process-local relay")
 	}
-	generation := r.RevokeSession("session")
+	generation, err := r.RevokeSession(context.Background(), "session")
+	if err != nil {
+		t.Fatal(err)
+	}
 	relays.RevokeSession("session", generation)
 	select {
 	case <-ctx.Done():
 	case <-time.After(time.Second):
 		t.Fatal("active relay was not cancelled")
 	}
-	if _, err := r.Consume(cookie, pendingTicket, "session", now); err == nil {
+	if _, err := r.Consume(context.Background(), cookie, pendingTicket, "session", now); err == nil {
 		t.Fatal("pending attach survived revocation")
 	}
-	if _, _, err := r.EnsureSessionCookie("session", "user", expires); err != nil {
+	if _, _, err := r.EnsureSessionCookie(context.Background(), "session", "user", expires); err != nil {
 		t.Fatalf("new attach cookie after revocation should be possible: %v", err)
 	}
 }
@@ -170,26 +176,26 @@ func TestSSHTerminalSessionExpiryReleasesAttachCapacity(t *testing.T) {
 	r := NewSSHTerminalSessionRegistry()
 	now := time.Now()
 	expires := now.Add(time.Minute)
-	cookie, _, err := r.EnsureSessionCookie("session", "user", expires)
+	cookie, _, err := r.EnsureSessionCookie(context.Background(), "session", "user", expires)
 	if err != nil {
 		t.Fatal(err)
 	}
-	id, err := r.RegisterConnection(SSHTerminalAttach{SessionID: "session", UserID: "user", Endpoint: "proxy:1", Ticket: "proxy-ticket", ExpiresAt: expires})
+	id, err := r.RegisterConnection(context.Background(), SSHTerminalAttach{SessionID: "session", UserID: "user", Endpoint: "proxy:1", Ticket: "proxy-ticket", ExpiresAt: expires})
 	if err != nil {
 		t.Fatal(err)
 	}
-	ticket, _, err := r.IssueAttachTicket(cookie, "session", "user", id, now)
+	ticket, _, err := r.IssueAttachTicket(context.Background(), cookie, "session", "user", id, now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.Consume(cookie, ticket, "session", now); err != nil {
+	if _, err := r.Consume(context.Background(), cookie, ticket, "session", now); err != nil {
 		t.Fatal(err)
 	}
 	// Force the expiration boundary deterministically under the registry lock.
 	r.mu.Lock()
 	r.pruneLocked(expires)
 	r.mu.Unlock()
-	if _, err := r.RegisterConnection(SSHTerminalAttach{SessionID: "session", UserID: "user", Endpoint: "proxy:1", Ticket: "new-ticket", ExpiresAt: now.Add(2 * time.Minute)}); err != nil {
+	if _, err := r.RegisterConnection(context.Background(), SSHTerminalAttach{SessionID: "session", UserID: "user", Endpoint: "proxy:1", Ticket: "new-ticket", ExpiresAt: now.Add(2 * time.Minute)}); err != nil {
 		t.Fatalf("expired session retained attach capacity: %v", err)
 	}
 }
@@ -218,27 +224,55 @@ func TestSSHTerminalRelayRegistryRejectsAttachConsumedBeforeRevocation(t *testin
 	relays := NewSSHTerminalRelayRegistry()
 	now := time.Now()
 	expires := now.Add(time.Minute)
-	cookie, _, err := store.EnsureSessionCookie("session", "user", expires)
+	cookie, _, err := store.EnsureSessionCookie(context.Background(), "session", "user", expires)
 	if err != nil {
 		t.Fatal(err)
 	}
-	attachID, err := store.RegisterConnection(SSHTerminalAttach{SessionID: "session", UserID: "user", Endpoint: "proxy:1", Ticket: "broker-ticket", ExpiresAt: expires})
+	attachID, err := store.RegisterConnection(context.Background(), SSHTerminalAttach{SessionID: "session", UserID: "user", Endpoint: "proxy:1", Ticket: "broker-ticket", ExpiresAt: expires})
 	if err != nil {
 		t.Fatal(err)
 	}
-	ticket, _, err := store.IssueAttachTicket(cookie, "session", "user", attachID, now)
+	ticket, _, err := store.IssueAttachTicket(context.Background(), cookie, "session", "user", attachID, now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	attach, err := store.Consume(cookie, ticket, "session", now)
+	attach, err := store.Consume(context.Background(), cookie, ticket, "session", now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	generation := store.RevokeSession("session")
+	generation, err := store.RevokeSession(context.Background(), "session")
+	if err != nil {
+		t.Fatal(err)
+	}
 	relays.RevokeSession("session", generation)
 	cancel := context.CancelFunc(func() {})
 	if relays.BindActive("session", attach.AttachID, attach.Generation, cancel) {
 		t.Fatal("attach consumed before revocation was bound afterwards")
+	}
+}
+
+func TestSSHTerminalSessionStoreHonorsCancelledContexts(t *testing.T) {
+	store := NewSSHTerminalSessionRegistry()
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	expires := time.Now().Add(time.Minute)
+	if _, _, err := store.EnsureSessionCookie(ctx, "session", "user", expires); !errors.Is(err, context.Canceled) {
+		t.Fatalf("EnsureSessionCookie error=%v", err)
+	}
+	if _, err := store.RegisterConnection(ctx, SSHTerminalAttach{SessionID: "session", UserID: "user", Endpoint: "proxy:1", Ticket: "ticket", ExpiresAt: expires}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("RegisterConnection error=%v", err)
+	}
+	if _, _, err := store.IssueAttachTicket(ctx, "cookie", "session", "user", "attach", time.Now()); !errors.Is(err, context.Canceled) {
+		t.Fatalf("IssueAttachTicket error=%v", err)
+	}
+	if _, err := store.Consume(ctx, "cookie", "ticket", "session", time.Now()); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Consume error=%v", err)
+	}
+	if _, err := store.RevokeSession(ctx, "session"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("RevokeSession error=%v", err)
+	}
+	if err := store.Release(ctx, "session", "attach"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Release error=%v", err)
 	}
 }
 
@@ -265,27 +299,29 @@ func TestSSHTerminalSessionReleaseReturnsPaneCapacity(t *testing.T) {
 	r := NewSSHTerminalSessionRegistry()
 	now := time.Now()
 	expires := now.Add(time.Minute)
-	cookie, _, err := r.EnsureSessionCookie("session", "user", expires)
+	cookie, _, err := r.EnsureSessionCookie(context.Background(), "session", "user", expires)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var ids []string
 	for i := 0; i < 4; i++ {
-		id, err := r.RegisterConnection(SSHTerminalAttach{SessionID: "session", UserID: "user", Endpoint: "proxy:1", Ticket: "proxy-ticket", ExpiresAt: expires})
+		id, err := r.RegisterConnection(context.Background(), SSHTerminalAttach{SessionID: "session", UserID: "user", Endpoint: "proxy:1", Ticket: "proxy-ticket", ExpiresAt: expires})
 		if err != nil {
 			t.Fatal(err)
 		}
-		ticket, _, err := r.IssueAttachTicket(cookie, "session", "user", id, now)
+		ticket, _, err := r.IssueAttachTicket(context.Background(), cookie, "session", "user", id, now)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := r.Consume(cookie, ticket, "session", now); err != nil {
+		if _, err := r.Consume(context.Background(), cookie, ticket, "session", now); err != nil {
 			t.Fatal(err)
 		}
 		ids = append(ids, id)
 	}
-	r.Release("session", ids[0])
-	if _, err := r.RegisterConnection(SSHTerminalAttach{SessionID: "session", UserID: "user", Endpoint: "proxy:1", Ticket: "replacement", ExpiresAt: expires}); err != nil {
+	if err := r.Release(context.Background(), "session", ids[0]); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.RegisterConnection(context.Background(), SSHTerminalAttach{SessionID: "session", UserID: "user", Endpoint: "proxy:1", Ticket: "replacement", ExpiresAt: expires}); err != nil {
 		t.Fatalf("slot was not released after relay close: %v", err)
 	}
 }
