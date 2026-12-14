@@ -176,6 +176,9 @@ var contractPairs = []contractPair{
 	{"services/access/api-gateway/internal/interfaces/http.go", "secretInjectionBrokerRequest", "proto/authentication/v1/action_step_up.proto", "VerifyMFAActionStepUpRequest",
 		map[string]string{"callerId": "verified actor identity, flattened by the Gateway", "actorRoles": "verified roles are flattened for Broker authorization"},
 		map[string]string{"context": "the Broker reconstructs RequestContext from the verified caller and mTLS identity", "session_id": "derived from the route and stored session", "account_id": "derived from the stored session", "protocol": "derived from the stored session", "action": "fixed to secret:inject by the Broker"}},
+	{"services/access/api-gateway/internal/interfaces/http_directory_users.go", "directoryUsersAuditRequest", "proto/audit/v1/audit.proto", "EmitEventRequest",
+		map[string]string{"actor_id": "the Gateway derives actor_id from the verified bearer token and flattens RequestContext.actor_user_id"},
+		map[string]string{"context": "the Audit Service derives emitter provenance from the Gateway mTLS certificate; actor identity is flattened as actor_id", "signature": "the Audit Service signs the appended event using its own chain key"}},
 }
 
 // notMirrored are internal JSON structs with no message in proto/, each with its reason.
@@ -184,6 +187,10 @@ var notMirrored = map[string]string{
 		"client and server agree field for field across real processes (TestPostgresFlow_AChangeOfASessionMovesItsHeadInTheAuditService)",
 	"audit-service/attestRequest":                            "idem — the Audit Service's side",
 	"api-gateway/approvalHierarchyAccessRequest":             "Authorization CheckAccess HTTP/JSON request; the authorization service contract is documented in docs/api/grpc/README.md §8 and has no Protobuf message",
+	"api-gateway/directoryUsersAccessRequest":                "ADR-0214 Gateway-to-Authorization CheckAccess HTTP/JSON request; same documented authorization contract in docs/api/grpc/README.md §8, no Protobuf message",
+	"api-gateway/directoryUsersAccessResponse":               "ADR-0214 Gateway-to-Authorization CheckAccess HTTP/JSON response; bounded decision DTO for the documented HTTP contract, no Protobuf message",
+	"api-gateway/directoryUserUpstream":                      "ADR-0214 Gateway-to-Authentication batch profile response; allowlisted id/display_name projection over the dedicated mTLS HTTP route, not a Protobuf RPC",
+	"authentication/resolveUserProfile":                      "ADR-0214 Authentication batch profile HTTP response; allowlisted id/display_name projection, deliberately separate from UserAuthorizationContext and not a Protobuf RPC",
 	"api-gateway/approvalHierarchyAccessResponse":            "Authorization CheckAccess HTTP/JSON response; the authorization service contract is documented in docs/api/grpc/README.md §8 and has no Protobuf message",
 	"api-gateway/activityReportUpstreamRequest":              "requête HTTP/JSON interne du relevé d'activité (ADR-0160) vers l'Audit Service, décrite dans docs/api/internal/audit-service.md ; actor_id vient du jeton vérifié ; pas de RPC Protobuf ajouté",
 	"api-gateway/myActivityUpstreamRequest":                  "requête HTTP/JSON interne de l'activité d'un utilisateur (ADR-0163) vers l'Audit Service, décrite dans docs/api/internal/audit-service.md ; actor_id et login_name viennent du jeton vérifié ; pas de RPC Protobuf ajouté",
@@ -352,6 +359,7 @@ var anonymousAllowed = map[string]string{
 	"services/access/workflow-service/internal/infrastructure/memory_approval.go":       "dynamic audit detail map stored in AuditOutboxEvent.Details; it is nested under EmitEventRequest.details, not a standalone request body",
 	"services/access/workflow-service/internal/infrastructure/postgres_approval.go":     "dynamic audit detail map stored in AuditOutboxEvent.Details; it is nested under EmitEventRequest.details, not a standalone request body",
 	"services/access/workflow-service/internal/interfaces/http.go":                      "the snake_case map literal is the strict allowlist of HTTP query parameter names, not a JSON body",
+	"services/access/api-gateway/internal/interfaces/http_directory_users.go":           "the snake_case map literal is requested_count nested in EmitEventRequest.details; the enclosing directoryUsersAuditRequest is paired with the Audit Protobuf contract",
 	"services/access/authentication/internal/infrastructure/oidc_provider.go":           "the OIDC provider's discovery document and token response (ADR-0035)",
 	"services/access/authentication/internal/infrastructure/providers_file.go":          "the required fields of IDENTITY_PROVIDERS_FILE, named in its errors (ADR-0076): no body is built there",
 	"services/proxy/rdp-vnc-proxy/internal/infrastructure/audit_client.go":              "protocol and account_id are keys in the nested audit details map, not standalone JSON request bodies; auditEventRequest is covered above",
