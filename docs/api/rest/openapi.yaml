@@ -3887,6 +3887,7 @@ components:
             accounts.pin: true
             accounts.approval: false
             accounts.screenProfile: false
+            accounts.browserSFTPPolicy: false
             accounts.kerberos: false
             policies.create: false
             sessions.create: true

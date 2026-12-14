@@ -145,6 +145,13 @@ export interface Account {
   // An RDP account's realm and KDCs (ADR-0100): set, its sessions authenticate with Kerberos alone,
   // never NTLM; absent, NTLMv2.
   kerberos?: KerberosSettings;
+  // Per-account browser SFTP direction grants (ADR-0202); both default to false.
+  browserSftpPolicy?: BrowserSFTPPolicy;
+}
+
+export interface BrowserSFTPPolicy {
+  uploadEnabled: boolean;
+  downloadEnabled: boolean;
 }
 
 // The realm and KDCs of an RDP account (ADR-0100), as the Vault stores them: the realm in upper case,
