@@ -141,6 +141,14 @@ func TestADR0134_OpenSSHAndAWebAuthnStepUpInARealBrowser(t *testing.T) {
 	page.clickButton("Continuer") // the wizard's second step: the ceremony (ADR-0165)
 	page.waitTrue("the key ceremony step", `[...document.querySelectorAll("button")].some((b) => b.innerText.trim() === "Enregistrer la clé")`, 10*time.Second)
 	page.clickButton("Enregistrer la clé")
+	// ADR-0200 adds explicit naming and server-confirmation steps after the browser
+	// creates the credential. Complete both before expecting the authenticated app.
+	page.waitTrue("the key naming step", `!!document.querySelector('input[name="keyName"]')`, 10*time.Second)
+	page.clickButton("Continuer")
+	page.waitTrue("the key confirmation step", `[...document.querySelectorAll("button")].some((b) => b.innerText.trim() === "Confirmer l’enregistrement")`, 10*time.Second)
+	page.clickButton("Confirmer l’enregistrement")
+	page.waitTrue("the enrollment confirmation", `document.body.innerText.includes("Votre clé de sécurité est enregistrée")`, 30*time.Second)
+	page.clickButton("Continuer vers OpenBastion")
 	page.waitTrue("the signed-in page", `[...document.querySelectorAll("nav button")].some((b) => b.innerText.trim() === "Sessions")`, 30*time.Second)
 	page.screenshot(page.dump, "adr0134-1-signed-in.png")
 	var credentials struct {

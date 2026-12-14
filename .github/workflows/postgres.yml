@@ -22,6 +22,10 @@ jobs:
       - uses: ./.github/actions/setup-go
         with:
           go-version: ${{ env.GO_VERSION }}
+      # Integration helpers deliberately set GOPROXY=off for child-process builds.
+      # Populate the complete workspace module graph first on this isolated runner.
+      - name: Warm workspace Go module cache for hermetic child builds
+        run: GOWORK=$PWD/go.work go mod download
       - uses: ./.github/actions/setup-postgres-test
       - uses: ./.github/actions/setup-proto-tools
         with:
@@ -62,6 +66,10 @@ jobs:
       - uses: ./.github/actions/setup-go
         with:
           go-version: ${{ env.GO_VERSION }}
+      # Integration helpers deliberately set GOPROXY=off for child-process builds.
+      # Populate the complete workspace module graph first on this isolated runner.
+      - name: Warm workspace Go module cache for hermetic child builds
+        run: GOWORK=$PWD/go.work go mod download
       - uses: ./.github/actions/setup-node
         with:
           node-version: "24.21.0"
@@ -137,6 +145,10 @@ jobs:
       - uses: ./.github/actions/setup-go
         with:
           go-version: ${{ env.GO_VERSION }}
+      # Integration helpers deliberately set GOPROXY=off for child-process builds.
+      # Populate the complete workspace module graph first on this isolated runner.
+      - name: Warm workspace Go module cache for hermetic child builds
+        run: GOWORK=$PWD/go.work go mod download
       - uses: ./.github/actions/setup-postgres-test
       - uses: ./.github/actions/setup-proto-tools
         with:
