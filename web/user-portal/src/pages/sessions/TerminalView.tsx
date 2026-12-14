@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Alert, Button, Input } from "@openbastion/ui";
+// xterm.js creates its own `.xterm-viewport` element; portal.css scopes its scroll behavior here.
 import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { AttachAddon } from "@xterm/addon-attach";
