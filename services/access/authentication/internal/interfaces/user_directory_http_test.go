@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -117,5 +118,81 @@ func TestUserDirectoryAuthorizationContext_RejectsWrongMethodAndMalformedID(t *t
 		if res.StatusCode != tc.want {
 			t.Errorf("%s %s: status = %d, want %d", tc.method, tc.path, res.StatusCode, tc.want)
 		}
+	}
+}
+
+func TestUserDirectoryProfiles_ResolvesOnlyActiveNamedUsersInOneBatch(t *testing.T) {
+	ts, store := userDirectoryServer(t)
+	ctx := context.Background()
+	disabledAt := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	for _, user := range []*domain.User{
+		{ID: "user_alice", Username: "private-alice", DisplayName: "Alice A.", Roles: []string{"platform-admin"}},
+		{ID: "user_bob", Username: "private-bob", DisplayName: "Bob B."},
+		{ID: "user_disabled", Username: "private-disabled", DisplayName: "Disabled", DisabledAt: &disabledAt},
+		{ID: "user_nameless", Username: "private-nameless"},
+		{ID: "user_control", Username: "private-control", DisplayName: "Alice\nAdmin"},
+		{ID: "user_whitespace", Username: "private-whitespace", DisplayName: "   "},
+	} {
+		if err := store.Create(ctx, user); err != nil {
+			t.Fatal(err)
+		}
+	}
+	body, _ := json.Marshal(map[string]any{"ids": []string{"user_alice", "user_bob", "user_disabled", "user_nameless", "user_control", "user_whitespace", "user_unknown"}})
+	req, _ := http.NewRequest(http.MethodPost, ts.URL+"/auth/v1/internal/users/profiles/resolve", strings.NewReader(string(body)))
+	req.Header.Set("Content-Type", "application/json")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	var got map[string]any
+	if err := json.NewDecoder(res.Body).Decode(&got); err != nil {
+		t.Fatal(err)
+	}
+	users, _ := got["users"].([]any)
+	if res.StatusCode != http.StatusOK || res.Header.Get("Cache-Control") != "no-store" || len(users) != 2 {
+		t.Fatalf("status=%d headers=%v body=%#v", res.StatusCode, res.Header, got)
+	}
+	for _, raw := range users {
+		user, _ := raw.(map[string]any)
+		if len(user) != 2 || user["display_name"] == nil {
+			t.Fatalf("non-allowlisted fields: %#v", user)
+		}
+	}
+	serialized, _ := json.Marshal(got)
+	for _, secret := range []string{"private-alice", "platform-admin", "Disabled", "private-disabled", "private-nameless", "private-control", "private-whitespace", "Admin"} {
+		if strings.Contains(string(serialized), secret) {
+			t.Fatalf("response leaked %q: %s", secret, serialized)
+		}
+	}
+}
+
+func TestUserDirectoryProfiles_RejectsMalformedAndUnboundedRequests(t *testing.T) {
+	tooMany := make([]string, 51)
+	for i := range tooMany {
+		tooMany[i] = "user_" + string(rune('a'+i%26)) + string(rune('A'+i/26))
+	}
+	for _, tc := range []struct {
+		body string
+		want int
+	}{
+		{`{"ids":[]}`, http.StatusBadRequest},
+		{`{"ids":["user_a","user_a"]}`, http.StatusBadRequest},
+		{`{"ids":["user.bad"]}`, http.StatusBadRequest},
+		{`{"ids":["user_a"],"extra":true}`, http.StatusBadRequest},
+	} {
+		req := httptest.NewRequest(http.MethodPost, "/auth/v1/internal/users/profiles/resolve", strings.NewReader(tc.body))
+		rec := httptest.NewRecorder()
+		NewHTTPServer(application.NewAuthenticationService(infrastructure.NewInMemoryStore(), infrastructure.Argon2Hasher{}, infrastructure.NewTokenIssuer(make([]byte, 32)), time.Hour)).Routes().ServeHTTP(rec, req)
+		if rec.Code != tc.want {
+			t.Fatalf("body %s: got %d want %d", tc.body, rec.Code, tc.want)
+		}
+	}
+	body, _ := json.Marshal(map[string]any{"ids": tooMany})
+	req := httptest.NewRequest(http.MethodPost, "/auth/v1/internal/users/profiles/resolve", strings.NewReader(string(body)))
+	rec := httptest.NewRecorder()
+	NewHTTPServer(application.NewAuthenticationService(infrastructure.NewInMemoryStore(), infrastructure.Argon2Hasher{}, infrastructure.NewTokenIssuer(make([]byte, 32)), time.Hour)).Routes().ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("51 IDs: got %d", rec.Code)
 	}
 }

@@ -7,6 +7,7 @@ import { Notice } from "../../shared/Notice";
 import { StatusBadge } from "../../shared/ui/StatusBadge";
 import { Badge, Button, Form, Input, Label, Select, emptyStateClass, surfaceClass, visuallyHiddenClass } from "@openbastion/ui";
 import { toolbarDateClass } from "./sessions-classes";
+import { useDirectoryDisplayNames } from "./useDirectoryDisplayNames";
 import { referenceTableFooterClass, referenceTableRangeClass, referencePagerClass } from "../../shared/ui/reference-classes";
 
 const MAX_WINDOW_MS = 31 * 24 * 60 * 60 * 1000;
@@ -62,6 +63,8 @@ export function ActiveSessions({ onInspect }: { onInspect?: (sessionId: string, 
   const [error, setError] = useState<unknown>();
   const [lastRead, setLastRead] = useState<string>();
   const [accountNames, setAccountNames] = useState<Record<string, string>>({});
+  const [directoryRefreshKey, setDirectoryRefreshKey] = useState(0);
+  const requesterName = useDirectoryDisplayNames(page?.sessions.map((session) => session.requestedBy) ?? [], directoryRefreshKey);
 
   useEffect(() => {
     if (!page?.sessions.length || !can("accounts.list")) return;
@@ -86,6 +89,7 @@ export function ActiveSessions({ onInspect }: { onInspect?: (sessionId: string, 
       if (cursor) params.set("cursor", cursor);
       const result = await api.request<SessionSearchResult>("GET", `/sessions/search?${params.toString()}`);
       setPage(result);
+      setDirectoryRefreshKey((value) => value + 1);
       setLastRead(new Date().toISOString());
     } catch (err) {
       // A 503 means the audit or authorization prerequisite did not complete. Do not retain or
@@ -197,7 +201,7 @@ export function ActiveSessions({ onInspect }: { onInspect?: (sessionId: string, 
             <tbody>{page.sessions.map((session: Session) => (
               <tr key={session.id}>
                 <td>
-                  <span className="reference-identifier">{session.requestedBy}</span>
+                  <span className="reference-identifier">{requesterName(session.requestedBy)}</span>
                   <span className="reference-cell-note"><code>{session.id}</code></span>
                   {onInspect ? <Button type="button" variant="ghost" aria-label={t("sessions.inspect.openFor", { id: session.id })} onClick={(event) => onInspect(session.id, event.currentTarget)}>{t("sessions.inspect.open")}</Button> : null}
                 </td>

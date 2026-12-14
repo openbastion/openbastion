@@ -47,6 +47,19 @@ const (
 	SourceLDAP  = "ldap" // a directory (LDAP or Active Directory) checks the password, ADR-0061
 )
 
+// UserDisplayName is the minimal directory projection returned to trusted callers.
+// It intentionally carries neither login names nor authorization or federation data.
+type UserDisplayName struct {
+	ID          string
+	DisplayName string
+}
+
+// UserDirectoryReader resolves a bounded set of active users in one storage operation.
+// Implementations must omit unknown, disabled, and nameless users.
+type UserDirectoryReader interface {
+	GetActiveDisplayNames(ctx context.Context, ids []string) ([]UserDisplayName, error)
+}
+
 type UserRepository interface {
 	Create(ctx context.Context, u *User) error
 	GetByUsername(ctx context.Context, username string) (*User, error)

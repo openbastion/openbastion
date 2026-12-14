@@ -24,7 +24,8 @@ func TestCallerRules(t *testing.T) {
 		mtlstest.Allow("video-recorder", "POST", "/audit/v1/emit-event"),
 		mtlstest.Deny("command-recorder", "GET", "/audit/v1/emit-event"),
 		mtlstest.Deny("command-recorder", "GET", "/audit/v1/verify-chain"),
-		mtlstest.Deny("api-gateway", "POST", "/audit/v1/emit-event"),
+		mtlstest.Allow("api-gateway", "POST", "/audit/v1/emit-event"), // ADR-0214: the Gateway audits directory reads
+		mtlstest.Deny("api-gateway", "GET", "/audit/v1/emit-event"),
 		mtlstest.Deny("admin-cli", "POST", "/audit/v1/emit-event"),
 		mtlstest.Deny("agent", "POST", "/audit/v1/emit-event"),
 		mtlstest.Deny("session-broker", "GET", "/audit/v1/emit-event"),
