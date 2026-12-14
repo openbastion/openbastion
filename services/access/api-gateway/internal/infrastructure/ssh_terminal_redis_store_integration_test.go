@@ -618,3 +618,53 @@ func TestSSHTerminalRedisStoreMutualTLSLifecycle(t *testing.T) {
 		t.Fatal("active lease remained valid after revocation")
 	}
 }
+
+func TestSSHTerminalRedisRevocationRacesLocalBind(t *testing.T) {
+	first, second, _ := redisStoreIntegrationPair(t)
+	expires := time.Now().Add(time.Minute)
+	cookie, attachID, ticket := registerRedisAttach(t, first, "session-bind-revoke-race", "operator", expires)
+	attach, err := second.Consume(context.Background(), cookie, ticket, "session-bind-revoke-race", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	registry := NewSSHTerminalRelayRegistry()
+	registry.ObserveSession("session-bind-revoke-race")
+	if err := first.ConfirmActive(context.Background(), "session-bind-revoke-race", attachID, attach.Generation, "gateway-bind-race", 30*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	start := make(chan struct{})
+	cancelled := make(chan struct{})
+	var wg sync.WaitGroup
+	var bound bool
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		<-start
+		bound = registry.BindActive("session-bind-revoke-race", attachID, attach.Generation, func() { close(cancelled) })
+	}()
+	go func() {
+		defer wg.Done()
+		<-start
+		generation, err := second.RevokeSession(context.Background(), "session-bind-revoke-race")
+		if err != nil {
+			t.Errorf("revoke: %v", err)
+			return
+		}
+		registry.RevokeSessionHash(first.sessionHash("session-bind-revoke-race"), generation)
+	}()
+	close(start)
+	wg.Wait()
+	if bound {
+		select {
+		case <-cancelled:
+		default:
+			t.Fatal("revocation raced after local bind but did not cancel the relay")
+		}
+	}
+	if active := registry.ActiveRelays(); len(active) != 0 {
+		t.Fatalf("revocation race left %d local relays active", len(active))
+	}
+	if err := first.ConfirmActive(context.Background(), "session-bind-revoke-race", attachID, attach.Generation, "gateway-bind-race", 30*time.Second); err == nil {
+		t.Fatal("revoked reservation remained confirmable")
+	}
+}
