@@ -6,7 +6,9 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"strconv"
 )
 
 const (
@@ -25,9 +27,12 @@ const (
 	MinRows    = 5
 	MaxRows    = 100
 
-	MaxConcurrentAttachesPerSession = 4
-	HandshakeTimeoutSeconds         = 5
-	ProxyReadyTimeoutSeconds        = 5
+	DefaultMaxBytesPerSecond        int64 = 1 << 20
+	MinMaxBytesPerSecond            int64 = 1 << 16
+	MaxMaxBytesPerSecond            int64 = 10 << 30
+	MaxConcurrentAttachesPerSession       = 4
+	HandshakeTimeoutSeconds               = 5
+	ProxyReadyTimeoutSeconds              = 5
 )
 
 var (
@@ -117,4 +122,17 @@ func rejectDuplicateKeys(data []byte) error {
 		return ErrMalformedControl
 	}
 	return nil
+}
+
+// ParseWebTerminalRate parses SSH_WEB_TERMINAL_MAX_BYTES_PER_SECOND. An absent
+// value selects the bounded default; zero and malformed values are rejected.
+func ParseWebTerminalRate(raw string) (int64, error) {
+	if raw == "" {
+		return DefaultMaxBytesPerSecond, nil
+	}
+	n, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || n < MinMaxBytesPerSecond || n > MaxMaxBytesPerSecond {
+		return 0, fmt.Errorf("SSH_WEB_TERMINAL_MAX_BYTES_PER_SECOND must be an integer from %d to %d bytes/s, got %q", MinMaxBytesPerSecond, MaxMaxBytesPerSecond, raw)
+	}
+	return n, nil
 }

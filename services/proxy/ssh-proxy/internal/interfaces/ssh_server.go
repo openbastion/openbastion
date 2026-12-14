@@ -31,7 +31,8 @@ type SSHServer struct {
 	Listener    *proxycore.Listener // owns credential fetch + purge + audit (docs/architecture/components.md)
 	DialTimeout time.Duration
 	// MaxBytesPerSecond bounds each session's bytes, each way (ADR-0172); 0 is no limit.
-	MaxBytesPerSecond int64
+	MaxBytesPerSecond            int64
+	WebTerminalMaxBytesPerSecond int64
 
 	// SecretTyperReady registers the active SSH target input stream for the
 	// authenticated session-control path (ADR-0097). It is deliberately a

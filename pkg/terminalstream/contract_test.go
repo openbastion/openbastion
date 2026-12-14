@@ -62,3 +62,16 @@ func TestValidateBinaryFrame(t *testing.T) {
 		t.Fatalf("oversized: %v", err)
 	}
 }
+
+func TestParseWebTerminalRate(t *testing.T) {
+	for _, tc := range []struct {
+		raw  string
+		want int64
+		ok   bool
+	}{{"", DefaultMaxBytesPerSecond, true}, {"65536", 65536, true}, {"10737418240", 10737418240, true}, {"0", 0, false}, {"65535", 0, false}, {"10737418241", 0, false}, {"invalid", 0, false}} {
+		got, err := ParseWebTerminalRate(tc.raw)
+		if (err == nil) != tc.ok || (err == nil && got != tc.want) {
+			t.Errorf("ParseWebTerminalRate(%q)=(%d,%v)", tc.raw, got, err)
+		}
+	}
+}

@@ -102,3 +102,17 @@ Le registre serveur sépare explicitement le cookie de session, les connexions p
 
 
 **Limite opérationnelle de cet incrément.** Le registre de rattachement est actuellement en mémoire dans un processus Gateway. En déploiement multi-réplicas, le routage de `POST /connect`, `POST /attach-ticket` et de l'Upgrade WebSocket doit donc conserver le même affinité vers le même pod ; un redémarrage ou un basculement invalide les cookies/tickets en attente et impose une nouvelle action de connexion. Le partage du registre via Redis ou un service de coordination est un prérequis distinct avant une activation HA sans affinité ; aucune cohérence distribuée n'est simulée par cette implémentation.
+
+
+## Implémentation SSH Proxy — point d'entrée WebSocket interne
+
+Le SSH Proxy expose désormais `GET /internal/v1/terminal` sur son listener HTTP interne :
+
+- la règle mTLS n'autorise que `api-gateway` en `GET` ; les routes d'établissement et de révocation restent réservées à `session-broker` ;
+- le handshake exige le sous-protocole `openbastion.ssh-terminal.v1`, refuse toute query string et consomme le `connection_ticket` uniquement depuis `Authorization: Bearer` ;
+- le ticket est consommé par le même `PendingSessions` que le listener SSH natif. Aucun identifiant, cible, compte ou scope n'est accepté dans la requête ;
+- l'admission d'enregistrement et la création du `RecordingTap` réutilisent `proxycore.Listener`. Le credential est ensuite récupéré par `CredentialFetcher`, et `sshcodec.Codec` conserve le contrôle de clé hôte épinglée, l'authentification cible et le PTY ;
+- le proxy n'envoie `ready` qu'après l'ouverture du shell SSH cible. Les trames PTY sont binaires, les contrôles texte sont exclusivement `resize` et sont décodés par `pkg/terminalstream` ; `SSH_SESSION_MAX_BYTES_PER_SECOND` n'est pas réutilisé : `SSH_WEB_TERMINAL_MAX_BYTES_PER_SECOND` est distinct, obligatoire à une valeur positive, défaut 1 MiB/s par sens et par attachement, bornes 64 KiB/s à 10 GiB/s. La limite est appliquée par le token bucket déjà utilisé par `sshcodec` et enregistrée dans le flux d'audit avant le démarrage du shell ;
+- les dimensions de redimensionnement sont appliquées avec `ssh.Session.WindowChange`. Les erreurs de setup ferment le canal sans envoyer d'acquittement `ready`.
+
+L'acceptation WebSocket interne ne vérifie pas `Origin` : ce endpoint n'est pas une surface navigateur et son contrôle d'accès est l'identité mTLS `api-gateway` imposée par le serveur HTTP. Le Gateway reste le seul point d'entrée navigateur et valide lui-même l'Origin.

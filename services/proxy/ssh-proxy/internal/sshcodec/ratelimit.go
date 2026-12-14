@@ -111,6 +111,15 @@ func (l *limitedClient) Read(p []byte) (int, error) {
 	return n, err
 }
 
+// TerminalResizes preserves the terminal control side channel when a WebSocket
+// stream is wrapped by the normal per-session byte limiter.
+func (l *limitedClient) TerminalResizes() <-chan TerminalResize {
+	if source, ok := l.inner.(terminalResizeSource); ok {
+		return source.TerminalResizes()
+	}
+	return nil
+}
+
 func (l *limitedClient) Write(p []byte) (int, error) {
 	written := 0
 	for len(p) > 0 {

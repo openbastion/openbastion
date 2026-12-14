@@ -20,6 +20,7 @@ func CallerRules() []mtls.Rule {
 		// by the route could keep a revoked one alive by never being told.
 		{Method: http.MethodPost, Path: "/internal/v1/revoke-session", Callers: []string{mtls.SessionBroker}},
 		{Method: http.MethodPost, Path: "/internal/v1/inject-vault-secret", Callers: []string{mtls.SessionBroker}},
+		{Method: http.MethodGet, Path: "/internal/v1/terminal", Callers: []string{mtls.APIGateway}},
 		{Path: "/healthz", Callers: []string{mtls.Any}},
 	}
 }

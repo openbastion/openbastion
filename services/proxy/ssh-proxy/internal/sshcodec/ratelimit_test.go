@@ -135,3 +135,25 @@ func TestLimitClient_NoLimit_TheClientUntouched(t *testing.T) {
 		t.Fatalf("rate 0 wrapped the client: %T", got)
 	}
 }
+
+type resizeReadWriter struct {
+	io.ReadWriter
+	events chan TerminalResize
+}
+
+func (r resizeReadWriter) TerminalResizes() <-chan TerminalResize { return r.events }
+
+func TestLimitedClientPreservesTerminalResizeEvents(t *testing.T) {
+	events := make(chan TerminalResize, 1)
+	inner := resizeReadWriter{ReadWriter: bytes.NewBuffer(nil), events: events}
+	limited := limitClient(context.Background(), inner, MinSessionBytesPerSecond)
+	source, ok := limited.(terminalResizeSource)
+	if !ok {
+		t.Fatal("rate-limited client lost terminal resize interface")
+	}
+	events <- TerminalResize{Columns: 100, Rows: 30}
+	got := <-source.TerminalResizes()
+	if got.Columns != 100 || got.Rows != 30 {
+		t.Fatalf("resize=%+v", got)
+	}
+}

@@ -26,6 +26,7 @@ type secretInjectionOutcomeUnknownResponse struct {
 }
 
 type HTTPServer struct {
+	SSH           *SSHServer
 	pending       *infrastructure.PendingSessions
 	proxyEndpoint string
 	SecretInputs  *infrastructure.SecretInputRegistry
@@ -71,6 +72,7 @@ func (s *HTTPServer) Routes() *http.ServeMux {
 	mux.HandleFunc("/internal/v1/establish-session", s.handleEstablishSession)
 	mux.HandleFunc("/internal/v1/revoke-session", s.handleRevokeSession)
 	mux.HandleFunc("/internal/v1/inject-vault-secret", s.handleInjectVaultSecret)
+	mux.HandleFunc("/internal/v1/terminal", s.handleSSHTerminal)
 	mux.HandleFunc("/healthz", s.handleHealthz)
 	return mux
 }
