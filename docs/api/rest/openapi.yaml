@@ -1847,6 +1847,7 @@ paths:
                   - { $ref: "#/components/schemas/ConnectionTicket" }
                   - { $ref: "#/components/schemas/ScreenAttach" }
                   - { $ref: "#/components/schemas/TerminalAttach" }
+                  - { $ref: "#/components/schemas/SFTPAttach" }
           headers:
             Set-Cookie:
               description: >
@@ -1858,7 +1859,7 @@ paths:
               schema: { type: string }
         "400":
           description: >
-            Corps illisible, transport inconnu, `web_terminal` utilisé pour un protocole autre que SSH,
+            Corps illisible, transport inconnu, `web_terminal` ou `web_sftp` utilisé pour un protocole autre que SSH,
             ou choix d'écran inconnu / utilisé pour une session qui n'est pas RDP (ADR-0132, ADR-0201).
           content:
             application/json:
@@ -2136,6 +2137,57 @@ paths:
         "409": { description: Cookie expiré, session ou attachId non associé à une connexion SSH valide, ou connexion déjà convertie en ticket. }
         "429": { description: Limite de création de tickets atteinte. }
         "503": { description: Gateway, Session Broker ou dépendance de sécurité indisponible. }
+
+  /sessions/{sessionId}/sftp/attach-ticket:
+    parameters:
+      - $ref: "#/components/parameters/SessionId"
+    post:
+      tags: [sessions]
+      summary: Émet un ticket à usage unique pour le canal SFTP navigateur
+      description: >
+        Réservé au canal SFTP navigateur (ADR-0202), désactivé par défaut et soumis aux opt-ins
+        de déploiement et du compte cible. Requiert le Bearer token vérifié et le cookie HttpOnly
+        ob_session_attach. Le ticket est lié à l'utilisateur, à la session, au canal sftp et à
+        l'attachId ; il est à usage unique, expire au plus tard 30 secondes après émission et
+        n'est jamais placé dans une URL, un journal ou une trace.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WebSocketAttachTicketRequest" }
+      responses:
+        "200":
+          description: Ticket SFTP à usage unique créé
+          headers:
+            Cache-Control: { schema: { type: string, const: no-store } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WebSocketAttachTicket" }
+        "400": { description: Corps JSON invalide ou attachId mal formé. }
+        "401": { description: Bearer token absent/invalide ou cookie absent. }
+        "409": { description: Cookie expiré, session ou attachId non associé au canal SFTP. }
+        "429": { description: Limite de création de tickets atteinte. }
+        "503": { description: Fonction désactivée ou dépendance de sécurité indisponible. }
+
+  /sessions/{sessionId}/sftp:
+    parameters:
+      - $ref: "#/components/parameters/SessionId"
+    get:
+      tags: [sessions]
+      summary: Relais WebSocket du canal SFTP navigateur
+      description: >
+        Canal WebSocket même origine avec le sous-protocole openbastion.sftp.v1. Requiert le cookie
+        HttpOnly ob_session_attach puis, après Upgrade, un premier message texte JSON contenant le
+        ticket à usage unique obtenu par POST /sessions/{sessionId}/sftp/attach-ticket. La Gateway
+        consomme le ticket avant tout dial du seul endpoint privé du SSH Proxy, sous mTLS. Après
+        l'acquittement attached, seules des trames binaires SFTP bornées sont relayées sans
+        interprétation par la Gateway. Aucun accès direct à la cible, contenu de fichier dans la
+        page, bearer token ou secret dans l'URL. Désactivé par défaut.
+      responses:
+        "101": { description: Connexion WebSocket établie ; contrôle initial JSON puis trames SFTP binaires uniquement. }
+        "401": { description: Cookie d'attachement absent ou invalide. }
+        "403": { description: Origine WebSocket refusée. }
+        "503": { description: Fonction désactivée ou SSH Proxy indisponible. }
 
   /sessions/{sessionId}/screen:
     parameters:
@@ -3932,6 +3984,17 @@ components:
         attachId: { type: string, minLength: 32, maxLength: 64, description: "Identifiant opaque de cette connexion, généré par la Gateway." }
         expiresAt: { type: string, format: date-time, description: "Expiration de l'autorisation de connexion proxy ; le ticket de rattachement reste limité à 30 secondes." }
 
+    SFTPAttach:
+      type: object
+      additionalProperties: false
+      required: [protocol, channel, attach, attachId, expiresAt]
+      properties:
+        protocol: { type: string, const: ssh }
+        channel: { type: string, const: sftp }
+        attach: { type: string, example: "/sessions/session-id/sftp", description: "Chemin WebSocket même origine ; cookie HttpOnly au handshake puis ticket à usage unique dans le premier message applicatif" }
+        attachId: { type: string, minLength: 32, maxLength: 64, description: "Identifiant opaque de cette connexion SFTP, généré par la Gateway." }
+        expiresAt: { type: string, format: date-time, description: "Expiration de l'autorisation de connexion proxy ; le ticket de rattachement reste limité à 30 secondes." }
+
     WebSocketAttachTicketRequest:
       type: object
       additionalProperties: false
@@ -3947,7 +4010,7 @@ components:
         ticket: { type: string, minLength: 43, maxLength: 128, description: "Ticket opaque, à usage unique, non journalisé et non réutilisable." }
         attachId: { type: string, minLength: 32, maxLength: 64 }
         protocol: { type: string, enum: [ssh, vnc, rdp] }
-        channel: { type: string, enum: [screen, terminal] }
+        channel: { type: string, enum: [screen, terminal, sftp] }
         expiresAt: { type: string, format: date-time, description: "Au plus 30 secondes après l'émission." }
 
     TerminalAttachAck:
@@ -3958,6 +4021,16 @@ components:
         type: { type: string, const: attached }
         protocol: { type: string, const: ssh }
         channel: { type: string, const: terminal }
+        attachId: { type: string, minLength: 32, maxLength: 64 }
+
+    SFTPAttachAck:
+      type: object
+      additionalProperties: false
+      required: [type, protocol, channel, attachId]
+      properties:
+        type: { type: string, const: attached }
+        protocol: { type: string, const: ssh }
+        channel: { type: string, const: sftp }
         attachId: { type: string, minLength: 32, maxLength: 64 }
 
     TerminalResize:
@@ -4058,9 +4131,9 @@ components:
       properties:
         transport:
           type: string
-          enum: [native, web_terminal]
+          enum: [native, web_terminal, web_sftp]
           default: native
-          description: "web_terminal est réservé au SSH dans le navigateur ; la Gateway ne retourne alors jamais le ticket proxy."
+          description: "web_terminal et web_sftp sont réservés au SSH dans le navigateur ; web_sftp exige les opt-ins de déploiement et du compte cible. La Gateway ne retourne jamais le ticket proxy."
         screen:
           type: object
           description: Choix d'écran de l'opérateur, RDP seulement ; un champ absent prend le défaut du compte.

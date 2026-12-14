@@ -11,6 +11,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/openbastion/openbastion/pkg/mtls"
 	"github.com/openbastion/openbastion/pkg/mtls/pki"
+	"github.com/openbastion/openbastion/pkg/sftpstream"
 	"github.com/openbastion/openbastion/pkg/terminalstream"
 )
 
@@ -113,5 +114,74 @@ func TestSSHTerminalDialerUsesAuthenticatedPeerAndPrivateBearerHeader(t *testing
 	}
 	if typ != websocket.MessageText || string(payload) != `{"type":"ready","protocol":"ssh","channel":"terminal"}` {
 		t.Fatalf("ready frame type=%v payload=%q", typ, payload)
+	}
+}
+
+func TestSSHTerminalDialerUsesDedicatedSFTPPathAndSubprotocol(t *testing.T) {
+	const trustDomain = "gateway-sftp.integration"
+	pkiDir := t.TempDir()
+	ca, err := pki.InitDir(pkiDir, trustDomain, 24*time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, service := range []string{mtls.SSHProxy, mtls.APIGateway} {
+		if _, err := pki.IssueToDir(ca, pkiDir, service, pki.IssueOptions{TTL: time.Hour}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	identity := func(service string) *mtls.Runtime {
+		t.Helper()
+		rt, err := mtls.SetupWith(service, mtls.Settings{Mode: mtls.Required, TrustDomain: trustDomain, CertFile: pki.CertFile(pkiDir, service), KeyFile: pki.KeyFile(pkiDir, service), CAFile: pki.CAFile(pkiDir)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rt
+	}
+	proxyIdentity := identity(mtls.SSHProxy)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := make(chan struct{}, 1)
+	mux := http.NewServeMux()
+	mux.HandleFunc("/internal/v1/sftp", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.RawQuery != "" || r.Header.Get("Authorization") != "Bearer opaque-sftp-proxy-ticket" || r.Header.Get("Sec-WebSocket-Protocol") != sftpstream.ProxySubprotocol {
+			http.Error(w, "invalid private SFTP handshake", http.StatusBadRequest)
+			return
+		}
+		conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{sftpstream.ProxySubprotocol}})
+		if err != nil {
+			return
+		}
+		defer conn.Close(websocket.StatusNormalClosure, "")
+		seen <- struct{}{}
+		_ = conn.Write(r.Context(), websocket.MessageText, []byte(`{"type":"ready","protocol":"ssh","channel":"sftp"}`))
+	})
+	rules := []mtls.Rule{{Method: http.MethodGet, Path: "/internal/v1/sftp", Callers: []string{mtls.APIGateway}}}
+	srv := proxyIdentity.Server(ln.Addr().String(), mux, rules)
+	go func() { _ = srv.ServeTLS(ln, "", "") }()
+	t.Cleanup(func() { _ = srv.Close() })
+	d := &SSHTerminalWebSocketDialer{Runtime: identity(mtls.APIGateway)}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	conn, err := d.DialChannel(ctx, ln.Addr().String(), "opaque-sftp-proxy-ticket", "sftp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(websocket.StatusNormalClosure, "")
+	select {
+	case <-seen:
+	case <-ctx.Done():
+		t.Fatal("SSH Proxy did not receive SFTP handshake")
+	}
+	typ, payload, err := conn.Read(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if typ != websocket.MessageText || string(payload) != `{"type":"ready","protocol":"ssh","channel":"sftp"}` {
+		t.Fatalf("ready frame type=%v payload=%q", typ, payload)
+	}
+	if _, err := d.DialChannel(ctx, ln.Addr().String(), "ticket", "unsupported"); !errors.Is(err, ErrSSHTerminalDialInvalid) {
+		t.Fatalf("unsupported channel error=%v", err)
 	}
 }

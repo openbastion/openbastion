@@ -76,6 +76,7 @@ type GatewayServer struct {
 	sshTerminalOwner       string
 	sshTerminalActiveLease time.Duration
 	sshTerminalMonitorDone chan struct{}
+	sshSFTPEnabled         bool
 	sshTerminalDialer      interface {
 		Dial(context.Context, string, string) (*websocket.Conn, error)
 	}
@@ -253,6 +254,13 @@ func (g *GatewayServer) WithSSHTerminalAttach(d interface {
 	return g
 }
 
+// WithSSHSFTPEnabled explicitly enables the browser SFTP channel. It is off
+// by default and remains independent from the browser terminal feature flag.
+func (g *GatewayServer) WithSSHSFTPEnabled(enabled bool) *GatewayServer {
+	g.sshSFTPEnabled = enabled
+	return g
+}
+
 func (g *GatewayServer) handleSessionRoute(w http.ResponseWriter, r *http.Request) {
 	if sessionID, action, ok := splitSessionPath(r.URL.Path); ok {
 		if action == "screen" {
@@ -260,7 +268,11 @@ func (g *GatewayServer) handleSessionRoute(w http.ResponseWriter, r *http.Reques
 			return
 		}
 		if action == "terminal" {
-			g.handleSSHTerminalAttach(w, r, sessionID)
+			g.handleSSHTerminalAttach(w, r, sessionID, "terminal")
+			return
+		}
+		if action == "sftp" {
+			g.handleSSHTerminalAttach(w, r, sessionID, "sftp")
 			return
 		}
 	}
@@ -834,7 +846,10 @@ func (g *GatewayServer) handleSessionItem(w http.ResponseWriter, r *http.Request
 		g.handleSessionRecording(w, r, id, sessionID)
 
 	case "attach-ticket":
-		g.handleSSHTerminalAttachTicket(w, r, id, sessionID)
+		g.handleSSHTerminalAttachTicket(w, r, id, sessionID, "terminal")
+
+	case "sftp/attach-ticket":
+		g.handleSSHTerminalAttachTicket(w, r, id, sessionID, "sftp")
 
 	case "connect":
 		if r.Method != http.MethodPost {
@@ -1347,6 +1362,7 @@ type secretInjectionBrokerRequest struct {
 }
 type terminalAttachResponse struct {
 	Protocol  string    `json:"protocol"`
+	Channel   string    `json:"channel"`
 	Attach    string    `json:"attach"`
 	AttachID  string    `json:"attachId"`
 	ExpiresAt time.Time `json:"expiresAt"`
@@ -1405,13 +1421,22 @@ func (g *GatewayServer) handleConnectAction(w http.ResponseWriter, r *http.Reque
 		http.Error(w, "invalid connect request", http.StatusBadRequest)
 		return
 	}
-	if choice.Transport != "" && choice.Transport != "native" && choice.Transport != "web_terminal" {
+	if choice.Transport != "" && choice.Transport != "native" && choice.Transport != "web_terminal" && choice.Transport != "web_sftp" {
 		http.Error(w, "unsupported connect transport", http.StatusBadRequest)
 		return
 	}
 	if choice.Transport == "web_terminal" && (choice.Screen != nil || g.sshTerminalSessions == nil || g.sshTerminalDialer == nil) {
 		http.Error(w, "SSH web terminal unavailable", http.StatusServiceUnavailable)
 		return
+	}
+	if choice.Transport == "web_sftp" {
+		_, supportsChannel := g.sshTerminalDialer.(interface {
+			DialChannel(context.Context, string, string, string) (*websocket.Conn, error)
+		})
+		if !g.sshSFTPEnabled || choice.Screen != nil || g.sshTerminalSessions == nil || g.sshTerminalDialer == nil || !supportsChannel {
+			http.Error(w, "SSH browser SFTP unavailable", http.StatusServiceUnavailable)
+			return
+		}
 	}
 	body, _ := json.Marshal(brokerConnectRequest{CallerID: callerID, Screen: choice.Screen})
 	req, err := http.NewRequestWithContext(r.Context(), http.MethodPost, url, bytes.NewReader(body))
@@ -1444,12 +1469,16 @@ func (g *GatewayServer) handleConnectAction(w http.ResponseWriter, r *http.Reque
 		http.Error(w, "invalid connection response", http.StatusBadGateway)
 		return
 	}
-	if choice.Transport == "web_terminal" {
+	if choice.Transport == "web_terminal" || choice.Transport == "web_sftp" {
+		channel := "terminal"
+		if choice.Transport == "web_sftp" {
+			channel = "sftp"
+		}
 		if ticket.Protocol != "ssh" || g.sshTerminalSessions == nil || g.sshTerminalDialer == nil || ticket.Ticket == "" || ticket.ProxyControlEndpoint == "" || !ticket.ExpiresAt.After(time.Now()) {
-			http.Error(w, "SSH web terminal unavailable", http.StatusServiceUnavailable)
+			http.Error(w, "SSH browser channel unavailable", http.StatusServiceUnavailable)
 			return
 		}
-		attachID, err := g.sshTerminalSessions.RegisterConnection(r.Context(), gatewayinfra.SSHTerminalAttach{SessionID: sessionID, UserID: callerID, Endpoint: ticket.ProxyControlEndpoint, Ticket: ticket.Ticket, ExpiresAt: ticket.ExpiresAt})
+		attachID, err := g.sshTerminalSessions.RegisterConnection(r.Context(), gatewayinfra.SSHTerminalAttach{SessionID: sessionID, UserID: callerID, Channel: channel, Endpoint: ticket.ProxyControlEndpoint, Ticket: ticket.Ticket, ExpiresAt: ticket.ExpiresAt})
 		if err != nil {
 			http.Error(w, "SSH web terminal unavailable", http.StatusServiceUnavailable)
 			return
@@ -1460,7 +1489,7 @@ func (g *GatewayServer) handleConnectAction(w http.ResponseWriter, r *http.Reque
 			http.Error(w, "SSH web terminal unavailable", http.StatusServiceUnavailable)
 			return
 		}
-		attachPath := "/sessions/" + neturl.PathEscape(sessionID) + "/terminal"
+		attachPath := "/sessions/" + neturl.PathEscape(sessionID) + "/" + channel
 		w.Header().Set("Cache-Control", "no-store")
 		maxAge := int(time.Until(cookieExpires).Seconds())
 		if maxAge < 1 {
@@ -1470,7 +1499,7 @@ func (g *GatewayServer) handleConnectAction(w http.ResponseWriter, r *http.Reque
 		http.SetCookie(w, &http.Cookie{Name: "ob_session_attach", Value: cookie, Path: "/sessions/" + neturl.PathEscape(sessionID), Expires: cookieExpires, MaxAge: maxAge, HttpOnly: true, Secure: g.screenCookieSecure, SameSite: http.SameSiteStrictMode})
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(terminalAttachResponse{Protocol: "ssh", Attach: attachPath, AttachID: attachID, ExpiresAt: ticket.ExpiresAt})
+		_ = json.NewEncoder(w).Encode(terminalAttachResponse{Protocol: "ssh", Channel: channel, Attach: attachPath, AttachID: attachID, ExpiresAt: ticket.ExpiresAt})
 		return
 	}
 	// The internal proxy-control endpoint is never returned to a native client. A native SSH
@@ -1654,7 +1683,7 @@ func splitSessionPath(path string) (sessionID, action string, ok bool) {
 	rest := strings.TrimPrefix(path, "/sessions/")
 	sessionID, action, hasAction := strings.Cut(rest, "/")
 	// "/sessions/s1/" has a slash and no action: not a route either.
-	if sessionID == "" || strings.Contains(action, "/") || (hasAction && action == "") {
+	if sessionID == "" || (strings.Contains(action, "/") && action != "sftp/attach-ticket") || (hasAction && action == "") {
 		return "", "", false
 	}
 	return sessionID, action, true

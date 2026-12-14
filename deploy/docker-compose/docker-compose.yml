@@ -555,6 +555,7 @@ services:
       VIDEO_RECORDER_GRPC_URL: https://video-recorder:8089
       AUDIT_URL: https://audit-service:8082
       WEB_SSH_TERMINAL_ENABLED: ${WEB_SSH_TERMINAL_ENABLED:-false}
+      WEB_SSH_SFTP_ENABLED: ${WEB_SSH_SFTP_ENABLED:-false}
       WEB_SSH_TERMINAL_STORE: redis
       SSH_TERMINAL_REDIS_ADDR: redis:6379
       SSH_TERMINAL_REDIS_USERNAME: openbastion
