@@ -2177,16 +2177,24 @@ paths:
       summary: Relais WebSocket du terminal SSH
       description: >
         Contrat planifié ADR-0201 ; route désactivée par défaut. Upgrade WebSocket même origine avec le
-        sous-protocole openbastion.terminal.v1. Le handshake utilise ob_session_attach ; le premier
-        message texte JSON contient le ticket à usage unique obtenu par POST /sessions/{sessionId}/attach-ticket.
-        La Gateway valide le ticket avant tout dial du SSH Proxy. Le flux n'accepte ensuite que terminal,
-        saisie et redimensionnement ; toute autre trame ferme le rattachement. Quatre rattachements SSH
-        simultanés au plus par session, un par volet. Aucun bearer token, ticket proxy, secret cible ou
-        ticket de rattachement n'est accepté dans l'URL, un sous-protocole ou un en-tête. Le flux est
-        relayé par la Gateway au SSH Proxy sous mTLS ; le SSH Proxy reste le seul composant qui joint
-        la cible, injecte le credential et écrit les commandes dans le Command Recorder.
+        sous-protocole openbastion.terminal.v1. Le handshake utilise ob_session_attach. Après l'Upgrade,
+        le premier message texte JSON client doit être {"type":"attach","ticket":"…"}, avec le ticket
+        à usage unique obtenu par POST /sessions/{sessionId}/attach-ticket. La Gateway valide le ticket
+        avant tout dial du SSH Proxy et répond
+        par le message `TerminalAttachAck` (texte JSON) ;
+        le portail vérifie cet acquittement avant de charger l'addon xterm d'attachement. Après cet
+        acquittement, les sorties PTY sont exclusivement des trames binaires ; les entrées clavier sont
+        exclusivement des trames binaires UTF-8. Les seules trames texte client autorisées sont les
+        contrôles texte JSON conformes à `TerminalResize`, bornés à 20–300 colonnes et
+        5–100 lignes, au plus une fois par seconde. Toute autre trame texte ferme le rattachement.
+        Quatre rattachements SSH simultanés au plus par session, un par volet. Aucun bearer token,
+        ticket proxy, secret cible ou ticket de rattachement n'est accepté dans l'URL, un sous-protocole
+        ou un en-tête. Le flux est relayé par la Gateway au SSH Proxy sous mTLS ; le SSH Proxy reste le
+        seul composant qui joint la cible, injecte le credential et écrit les commandes dans le Command
+        Recorder. Les limites binaires exactes de taille et de débit sont définies par la configuration
+        du relais et doivent être publiées avant son activation.
       responses:
-        "101": { description: Connexion WebSocket établie après validation du premier message d'attachement ; trames terminal binaires }
+        "101": { description: Connexion WebSocket établie après validation du ticket et acquittement `attached` ; sorties PTY binaires et contrôles resize JSON bornés }
         "401": { description: Cookie d'attachement absent ou invalide }
         "403": { description: Origine refusée ou ticket lié à un autre utilisateur/session/canal/volet }
         "409": { description: Session inactive, enregistrement indisponible ou limite de volets atteinte }
@@ -3912,6 +3920,7 @@ components:
 
     TerminalAttach:
       type: object
+      additionalProperties: false
       required: [protocol, attach, attachId, expiresAt]
       properties:
         protocol: { type: string, const: ssh }
@@ -3928,6 +3937,7 @@ components:
 
     WebSocketAttachTicket:
       type: object
+      additionalProperties: false
       required: [ticket, attachId, protocol, channel, expiresAt]
       properties:
         ticket: { type: string, minLength: 43, maxLength: 128, description: "Ticket opaque, à usage unique, non journalisé et non réutilisable." }
@@ -3935,6 +3945,25 @@ components:
         protocol: { type: string, enum: [ssh, vnc, rdp] }
         channel: { type: string, enum: [screen, terminal] }
         expiresAt: { type: string, format: date-time, description: "Au plus 30 secondes après l'émission." }
+
+    TerminalAttachAck:
+      type: object
+      additionalProperties: false
+      required: [type, protocol, channel, attachId]
+      properties:
+        type: { type: string, const: attached }
+        protocol: { type: string, const: ssh }
+        channel: { type: string, const: terminal }
+        attachId: { type: string, minLength: 32, maxLength: 64 }
+
+    TerminalResize:
+      type: object
+      additionalProperties: false
+      required: [type, cols, rows]
+      properties:
+        type: { type: string, const: resize }
+        cols: { type: integer, minimum: 20, maximum: 300 }
+        rows: { type: integer, minimum: 5, maximum: 100 }
 
     CommandRecording:
       type: object

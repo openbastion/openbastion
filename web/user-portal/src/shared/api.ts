@@ -45,6 +45,17 @@ export class Api {
     return this.send<T>("POST", `/sessions/${encodeURIComponent(sessionId)}/connect`, undefined, undefined, "same-origin", this.token);
   }
 
+  // Browser SSH: the Gateway retains the proxy ticket and sets its opaque HttpOnly attach cookie.
+  // The bearer remains in memory and is never placed in the WebSocket URL or subprotocol.
+  connectTerminal<T>(sessionId: string): Promise<T> {
+    return this.send<T>("POST", `/sessions/${encodeURIComponent(sessionId)}/connect`, { transport: "web_terminal" }, undefined, "same-origin", this.token);
+  }
+
+  // The cookie from connectTerminal and the in-memory Bearer are both required by the Gateway.
+  createTerminalAttachTicket<T>(sessionId: string, attachId: string): Promise<T> {
+    return this.send<T>("POST", `/sessions/${encodeURIComponent(sessionId)}/attach-ticket`, { attachId }, undefined, "same-origin", this.token);
+  }
+
   private async send<T>(method: string, path: string, body: unknown, signal: AbortSignal | undefined, credentials: RequestCredentials, token: string | null): Promise<T> {
     const headers: Record<string, string> = {};
     if (token) headers["Authorization"] = `Bearer ${token}`;

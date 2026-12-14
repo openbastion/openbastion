@@ -42,3 +42,12 @@
 .portal-home-favorites button { color: var(--ob-color-text-link); text-decoration: underline; }
 
 .portal-resume-action { display: grid; gap: var(--ob-space-2, 0.5rem); min-width: 0; }
+
+.portal-terminal { display: grid; gap: var(--ob-space-3, 0.75rem); min-width: 0; }
+.portal-terminal h1, .portal-terminal p { margin: 0; }
+.portal-terminal-toolbar { display: flex; flex-wrap: wrap; align-items: end; gap: var(--ob-space-2, 0.5rem); }
+.portal-terminal-toolbar label { display: grid; gap: var(--ob-space-1, 0.25rem); min-width: min(100%, 18rem); }
+.portal-terminal-status { overflow-wrap: anywhere; color: var(--ob-color-text-muted); }
+.portal-terminal-host { min-width: 0; height: min(68vh, 52rem); min-height: 20rem; overflow: hidden; padding: var(--ob-space-2, 0.5rem); border: 1px solid var(--ob-color-border-subtle); border-radius: var(--ob-radius-md, 0.5rem); background: #101820; }
+.portal-terminal-host .xterm { height: 100%; }
+.portal-terminal-host .xterm-viewport { overscroll-behavior: contain; }
