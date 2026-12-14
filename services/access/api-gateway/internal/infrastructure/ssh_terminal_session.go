@@ -24,6 +24,19 @@ type SSHTerminalAttach struct {
 	ExpiresAt time.Time
 }
 
+// SSHTerminalSessionStore is the persistence boundary for browser SSH attach state.
+// Implementations must make each state transition atomic across Gateway replicas.
+// The in-memory implementation below is intended for tests and single-process use.
+type SSHTerminalSessionStore interface {
+	EnsureSessionCookie(sessionID, userID string, expires time.Time) (string, time.Time, error)
+	RegisterConnection(attach SSHTerminalAttach) (string, error)
+	IssueAttachTicket(cookie, sessionID, userID, attachID string, now time.Time) (string, time.Time, error)
+	Consume(cookie, ticket, sessionID string, now time.Time) (SSHTerminalAttach, error)
+	BindActive(sessionID, attachID string, cancel context.CancelFunc) bool
+	RevokeSession(sessionID string)
+	Release(sessionID, attachID string)
+}
+
 type sshTerminalSession struct {
 	SessionID, UserID string
 	ExpiresAt         time.Time
@@ -35,6 +48,8 @@ type sshTerminalPending struct {
 
 // SSHTerminalSessionRegistry keeps one stable browser cookie per user/session,
 // while connection tickets remain independent and single-use per terminal pane.
+var _ SSHTerminalSessionStore = (*SSHTerminalSessionRegistry)(nil)
+
 type SSHTerminalSessionRegistry struct {
 	mu         sync.Mutex
 	sessions   map[string]sshTerminalSession // opaque cookie -> session identity

@@ -71,7 +71,7 @@ type GatewayServer struct {
 	videoRecorder       VideoRecorderClient
 	httpClient          *http.Client
 	screenAttaches      *gatewayinfra.ScreenAttachRegistry
-	sshTerminalSessions *gatewayinfra.SSHTerminalSessionRegistry
+	sshTerminalSessions gatewayinfra.SSHTerminalSessionStore
 	sshTerminalDialer   interface {
 		Dial(context.Context, string, string) (*websocket.Conn, error)
 	}
@@ -189,6 +189,16 @@ func (g *GatewayServer) WithScreenAttach(d interface {
 }, secureCookie bool) *GatewayServer {
 	g.screenDialer = d
 	g.screenCookieSecure = secureCookie
+	return g
+}
+
+// WithSSHTerminalSessionStore installs the attach-state store. Production HA
+// deployments must provide a shared implementation; the default in-memory
+// registry exists for unit tests and single-process development only.
+func (g *GatewayServer) WithSSHTerminalSessionStore(store gatewayinfra.SSHTerminalSessionStore) *GatewayServer {
+	if store != nil {
+		g.sshTerminalSessions = store
+	}
 	return g
 }
 
