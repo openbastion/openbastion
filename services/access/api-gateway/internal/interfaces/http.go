@@ -538,6 +538,36 @@ func (g *GatewayServer) forwardJSONStatus(w http.ResponseWriter, ctx context.Con
 	return g.doAndRelayStatus(w, req)
 }
 
+// forwardJSONStatusBuffered obtains the Broker response without committing it to the
+// caller. Session termination uses it so shared Redis revocation must succeed before
+// a Broker 2xx can be reported as a completed operation.
+func (g *GatewayServer) forwardJSONStatusBuffered(w http.ResponseWriter, ctx context.Context, method, url string, body any) (*http.Response, bool) {
+	encoded, err := json.Marshal(body)
+	if err != nil {
+		internalError(w, err)
+		return nil, false
+	}
+	req, err := http.NewRequestWithContext(ctx, method, url, bytes.NewReader(encoded))
+	if err != nil {
+		internalError(w, err)
+		return nil, false
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := g.httpClient.Do(req)
+	if err != nil {
+		http.Error(w, "upstream unavailable", http.StatusBadGateway)
+		return nil, false
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	if err != nil {
+		http.Error(w, "upstream unavailable", http.StatusBadGateway)
+		return nil, false
+	}
+	resp.Body = io.NopCloser(bytes.NewReader(data))
+	return resp, true
+}
+
 // forwardPassthrough relays a request's method/body as-is to url — used
 // where there is nothing for the Gateway to inject, only a valid token to
 // have required to reach this far.
@@ -758,20 +788,41 @@ func (g *GatewayServer) handleSessionItem(w http.ResponseWriter, r *http.Request
 			// Who ends a session is the verified user, with the roles of that token: the
 			// body is built here from nothing the client sent, so a client cannot end a
 			// session as somebody else, nor give itself the role that may (ADR-0017).
-			status := g.forwardJSONStatus(w, r.Context(), http.MethodDelete, brokerPath,
+			upstream, ok := g.forwardJSONStatusBuffered(w, r.Context(), http.MethodDelete, brokerPath,
 				map[string]any{"callerId": id.UserID, "actorRoles": id.Roles})
-			if status >= http.StatusOK && status < http.StatusMultipleChoices {
-				generation, revokeErr := uint64(0), error(nil)
-				if g.sshTerminalSessions != nil {
-					generation, revokeErr = g.sshTerminalSessions.RevokeSession(r.Context(), sessionID)
-				}
+			if !ok {
+				return
+			}
+			defer upstream.Body.Close()
+			if rejectUpstreamError(w, upstream) {
+				return
+			}
+			if g.sshTerminalSessions == nil {
 				if g.sshTerminalRelays != nil {
-					if revokeErr != nil {
-						g.sshTerminalRelays.RevokeAll(sessionID)
-					} else {
-						g.sshTerminalRelays.RevokeSession(sessionID, generation)
-					}
+					g.sshTerminalRelays.RevokeAll(sessionID)
 				}
+				log.Printf("api-gateway: session termination succeeded at Broker but shared SSH terminal revocation is unavailable")
+				http.Error(w, "session termination is pending access revocation", http.StatusServiceUnavailable)
+				return
+			}
+			generation, revokeErr := g.sshTerminalSessions.RevokeSession(r.Context(), sessionID)
+			if revokeErr != nil {
+				if g.sshTerminalRelays != nil {
+					g.sshTerminalRelays.RevokeAll(sessionID)
+				}
+				log.Printf("api-gateway: Broker terminated a session but shared SSH terminal revocation failed")
+				http.Error(w, "session termination is pending access revocation", http.StatusServiceUnavailable)
+				return
+			}
+			if g.sshTerminalRelays != nil {
+				g.sshTerminalRelays.RevokeSession(sessionID, generation)
+			}
+			if contentType := upstream.Header.Get("Content-Type"); contentType != "" {
+				w.Header().Set("Content-Type", contentType)
+			}
+			w.WriteHeader(upstream.StatusCode)
+			if upstream.StatusCode != http.StatusNoContent && upstream.StatusCode != http.StatusNotModified {
+				_, _ = io.Copy(w, upstream.Body)
 			}
 		default:
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
