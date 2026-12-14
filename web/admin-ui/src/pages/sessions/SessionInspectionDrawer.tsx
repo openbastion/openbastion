@@ -8,6 +8,7 @@ import { Badge, Button, Sheet, SheetContent, SheetDescription, SheetTitle, Tabs,
 import { Close } from "@openbastion/icons";
 import { StatusBadge } from "../../shared/ui/StatusBadge";
 import { SessionDetail } from "./SessionDetail";
+import { useDirectoryDisplayNames } from "./useDirectoryDisplayNames";
 
 const ACTIVITY_PAGE_SIZE = 20;
 
@@ -39,6 +40,7 @@ export function SessionInspectionDrawer({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<unknown>();
   const [detailRevision, setDetailRevision] = useState(0);
+  const requesterName = useDirectoryDisplayNames(session ? [session.requestedBy] : [], `${sessionId ?? "closed"}:${detailRevision}`);
   const [tab, setTab] = useState("summary");
   const [activity, setActivity] = useState<RecordingPage>();
   const [activityPage, setActivityPage] = useState(1);
@@ -170,7 +172,7 @@ export function SessionInspectionDrawer({
               <dl className="grid grid-cols-[minmax(8rem,0.7fr)_minmax(0,1.3fr)] gap-x-4 gap-y-3 text-sm">
                 <dt className="text-fg-secondary">{t("sessions.columns.account")}</dt><dd className="break-words">{session.privilegedAccountId}</dd>
                 <dt className="text-fg-secondary">{t("sessions.columns.protocol")}</dt><dd>{session.protocol.toUpperCase()}</dd>
-                <dt className="text-fg-secondary">{t("sessions.columns.requester")}</dt><dd className="break-words">{session.requestedBy}</dd>
+                <dt className="text-fg-secondary">{t("sessions.columns.requester")}</dt><dd className="break-words">{requesterName(session.requestedBy)}</dd>
                 <dt className="text-fg-secondary">{t("sessions.columns.justification")}</dt><dd className="break-words">{session.justification || "—"}</dd>
                 <dt className="text-fg-secondary">{t("sessions.columns.ticket")}</dt><dd>{session.ticket ? <code>{session.ticket}</code> : "—"}</dd>
                 <dt className="text-fg-secondary">{t("sessions.inspect.createdAt")}</dt><dd><time dateTime={session.createdAt}>{new Date(session.createdAt).toLocaleString(i18n.language)}</time></dd>

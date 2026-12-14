@@ -39,6 +39,7 @@ func (s *HTTPServer) Routes() *http.ServeMux {
 	mux.HandleFunc("/auth/v1/verify", s.handleVerify)
 	mux.HandleFunc("GET /auth/v1/internal/users/{user_id}/authorization-context", s.handleGetAuthorizationContext)
 	mux.HandleFunc("GET /auth/v1/internal/users/{user_id}/profile", s.handleGetUserProfile)                     // ADR-0163
+	mux.HandleFunc("POST /auth/v1/internal/users/profiles/resolve", s.handleResolveUserProfiles)                // ADR-0214
 	mux.HandleFunc("GET /auth/v1/internal/users/{user_id}/devices", s.handleGetUserDevices)                     // ADR-0175
 	mux.HandleFunc("PATCH /auth/v1/internal/users/{user_id}/devices/{device_id}", s.handleRenameUserDevice)     // ADR-0175
 	mux.HandleFunc("DELETE /auth/v1/internal/users/{user_id}/devices/{device_id}", s.handleRevokeTrustedDevice) // ADR-0178
