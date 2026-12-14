@@ -51,6 +51,11 @@ require github.com/openbastion/openbastion/pkg/screenstream v0.0.0 // indirect
 replace github.com/openbastion/openbastion/pkg/screenstream => ../../../pkg/screenstream
 
 // Shared bounded terminal WebSocket wire contract (ADR-0201).
-require github.com/openbastion/openbastion/pkg/terminalstream v0.0.0
+require (
+	github.com/openbastion/openbastion/pkg/terminalstream v0.0.0
+	github.com/openbastion/openbastion/pkg/sftpstream v0.0.0
+)
 
 replace github.com/openbastion/openbastion/pkg/terminalstream => ../../../pkg/terminalstream
+
+replace github.com/openbastion/openbastion/pkg/sftpstream => ../../../pkg/sftpstream

@@ -45,8 +45,11 @@ require (
 	// Racine Cobra et commande version communes (ADR-0072).
 	github.com/openbastion/openbastion/pkg/command v0.0.0
 	github.com/openbastion/openbastion/pkg/terminalstream v0.0.0
+	github.com/openbastion/openbastion/pkg/sftpstream v0.0.0
 )
 
 replace github.com/openbastion/openbastion/pkg/command => ../../../pkg/command
 
 replace github.com/openbastion/openbastion/pkg/terminalstream => ../../../pkg/terminalstream
+
+replace github.com/openbastion/openbastion/pkg/sftpstream => ../../../pkg/sftpstream
