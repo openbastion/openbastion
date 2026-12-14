@@ -47,6 +47,7 @@ Tous `Proposé` : chacun attend le go du propriétaire avant mise en œuvre.
 | [0196](../../adr/0196-le-portail-accueille-par-les-ressources-les-favoris-locaux-et-la-reprise.md) | Hub, favoris, reprise | Non |
 | [0197](../../adr/0197-l-ecran-distant-a-un-hud-et-jusqu-a-quatre-sessions-ouvertes.md) | HUD, multi-sessions, clavier | Non |
 | [0198](../../adr/0198-les-sessions-actives-se-lisent-dans-la-recherche-et-s-inspectent-dans-un-tiroir.md) | Sessions actives et inspection | Non (noms : oui) |
+| [0214](../../adr/0214-les-demandeurs-de-session-sont-resolus-par-une-lecture-d-annuaire-bornee-et-auditee.md) | Résolution du nom du demandeur | Oui, sous permission et audit |
 | [0199](../../adr/0199-l-admin-ui-demande-une-session-depuis-une-ressource-ticket-et-break-glass-compris.md) | Demande depuis une ressource | Non |
 | [0200](../../adr/0200-l-enrolement-webauthn-se-fait-en-quatre-etapes.md) | Assistant WebAuthn | Non |
 | [0201](../../adr/0201-le-terminal-web-ssh-passe-par-la-gateway.md) | Terminal web SSH | Oui |

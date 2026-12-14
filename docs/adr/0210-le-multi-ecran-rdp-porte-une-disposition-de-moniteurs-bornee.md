@@ -21,3 +21,8 @@
 
 - **Un enregistrement par moniteur** : relecture désynchronisée, preuve plus fragile.
 - **Un grand bureau étiré** : sans notion de moniteurs, les fenêtres se placent à cheval.
+
+
+## Précisions contractuelles — bornes de disposition
+
+Le proxy valide côté serveur chaque moniteur avant allocation ou redimensionnement : identifiant distinct, dimensions strictement positives et bornées, coordonnées signées dans les limites du protocole et surface totale bornée. Les coordonnées négatives ne sont pas rejetées par principe : elles peuvent représenter un moniteur placé à gauche ou au-dessus de l'écran principal. Les dimensions et positions invalides sont rejetées sans modifier l'état courant. Le profil de compte reste la borne supérieure ; le client ne peut demander qu'une disposition autorisée et plus restrictive. Les dimensions, positions et changements acceptés sont inclus dans les métadonnées d'enregistrement afin que le replay restitue la même disposition. Les limites de mémoire, débit et taille d'image sont couvertes par des tests de bornes et de fuzzing ; les valeurs numériques maximales doivent être fixées à partir des capacités du proxy et de l'encodeur, pas inventées par l'interface.

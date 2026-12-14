@@ -36,7 +36,10 @@ jobs:
         with:
           go-version: ${{ env.GO_VERSION }}
       - run: make db-pool-budget-check
-      - run: make proto-tools proto-lint build vet
+      - uses: ./.github/actions/setup-proto-tools
+        with:
+          go-version: ${{ env.GO_VERSION }}
+      - run: make proto-lint build vet
       - name: gofmt -l (must print nothing)
         run: |
           unformatted=$(git ls-files '*.go' | xargs gofmt -l)
@@ -56,4 +59,7 @@ jobs:
       - uses: ./.github/actions/setup-go
         with:
           go-version: ${{ env.GO_VERSION }}
-      - run: make proto-tools test GOFLAGS=-race
+      - uses: ./.github/actions/setup-proto-tools
+        with:
+          go-version: ${{ env.GO_VERSION }}
+      - run: make test GOFLAGS=-race

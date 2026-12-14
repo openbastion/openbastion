@@ -16,6 +16,7 @@ runs:
         cache-dependency-path: |
           web/admin-ui/package-lock.json
           web/packages/icons/package-lock.json
+          web/user-portal/package-lock.json
     - name: Configure retries for transient npm registry failures
       shell: bash
       run: |

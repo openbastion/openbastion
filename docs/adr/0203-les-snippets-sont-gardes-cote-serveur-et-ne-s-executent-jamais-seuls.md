@@ -21,3 +21,8 @@
 
 - **Stockage local du navigateur** : sans serveur, mais lisible sur le poste et non gouverné.
 - **Pas de snippets** : le poste de l'utilisateur garde ses propres notes.
+
+
+## Précisions contractuelles — propriété et rendu des snippets
+
+La propriété est vérifiée côté serveur à chaque lecture, modification et suppression ; connaître ou deviner un identifiant ne confère aucun droit de lecture. Les limites de nombre et de taille sont appliquées côté serveur, y compris en cas de requêtes concurrentes. Le texte est rendu comme texte brut, jamais comme HTML interprétable, et les caractères de contrôle refusés à l'écriture le sont également lors d'un import ou d'une migration. Les événements d'audit décrivent l'action, le propriétaire et l'identifiant du snippet, sans son contenu. L'insertion ne déclenche ni validation, ni envoi automatique, ni exécution ; seul un geste explicite de l'utilisateur dans le terminal peut envoyer la commande. L'interface rappelle qu'un snippet peut contenir des secrets et qu'il ne doit pas servir de coffre-fort.
