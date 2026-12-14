@@ -44,10 +44,9 @@ func TestAuditHTTPClientRecordsBrowserSFTPTransferMetadataOnly(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	emptyDigest := sha256.Sum256(nil)
 	if err := client.RecordBrowserSFTPTransfer(context.Background(), sshcodec.BrowserSFTPTransferEvent{
 		SessionID: "session-1", OperationID: strings.Repeat("c", 32), Phase: "result", Direction: "download", Status: "failed",
-		Reason: "account_policy_denied", Path: "private.txt", Bytes: 0, SHA256: hex.EncodeToString(emptyDigest[:]),
+		Reason: "account_policy_denied", Path: "private.txt", Bytes: 0,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +64,7 @@ func TestAuditHTTPClientRecordsBrowserSFTPTransferMetadataOnly(t *testing.T) {
 		t.Fatalf("unexpected result event: %#v", result)
 	}
 	denied := events[2]
-	if denied.Action != "session.sftp_transfer_failed" || denied.Success || denied.Details[auditDetailReason] != "account_policy_denied" || denied.Details[auditDetailDirection] != "download" {
+	if denied.Action != "session.sftp_transfer_failed" || denied.Success || denied.Details[auditDetailReason] != "account_policy_denied" || denied.Details[auditDetailDirection] != "download" || denied.Details[auditDetailTransferSHA256] != "" {
 		t.Fatalf("unexpected denied-transfer event: %#v", denied)
 	}
 	encoded, _ := json.Marshal(events)

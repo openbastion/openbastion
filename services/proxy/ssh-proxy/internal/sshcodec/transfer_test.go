@@ -409,8 +409,8 @@ func TestBrowserSFTPBoundsDirectoryEntriesAndAuditsInterruptedTransfer(t *testin
 	if err := w.finishIncomplete(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(strings.Join(j.log, "\n"), "status=incomplete") || !strings.Contains(j.log[len(j.log)-1], "7 bytes, sha256 "+sha([]byte("partial"))) {
-		t.Fatalf("interrupted transfer was not recorded with its attempted-byte digest: %v", j.log)
+	if !strings.Contains(strings.Join(j.log, "\n"), "status=incomplete") || !strings.Contains(j.log[len(j.log)-1], "0 bytes, sha256 not computed") {
+		t.Fatalf("interrupted transfer was not recorded without a full-file digest: %v", j.log)
 	}
 }
 
@@ -662,7 +662,7 @@ func TestBrowserSFTPFailedWriteAcknowledgementProducesFailedResult(t *testing.T)
 	if err := w.targetToClient(ctx, bytes.NewReader(pkt(fxpStatus, 33, uint32(0), "", "")), &bytes.Buffer{}); err != nil {
 		t.Fatal(err)
 	}
-	if len(j.log) != 2 || !strings.Contains(j.log[1], "status=failed") || !strings.Contains(j.log[1], "13 bytes, sha256 "+sha([]byte("not committed"))) {
-		t.Fatalf("failed upload was not recorded with its attempted-byte digest: %v", j.log)
+	if len(j.log) != 2 || !strings.Contains(j.log[1], "status=failed") || !strings.Contains(j.log[1], "0 bytes, sha256 not computed") {
+		t.Fatalf("failed upload was not recorded without a full-file digest: %v", j.log)
 	}
 }

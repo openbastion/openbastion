@@ -298,6 +298,12 @@ func TestSSHWebSFTP_RealProxyProcessToRealTarget_EnforcesAccountDirectionAndAudi
 		!strings.Contains(auditEvents, `"reason":"account_policy_denied"`) {
 		t.Fatalf("Audit Service is missing the transfer intent/result, direction or SHA-256: %s", auditEvents)
 	}
+	startedAt := strings.Index(auditEvents, `"action":"session.sftp_transfer_started"`)
+	completedAt := strings.Index(auditEvents, `"action":"session.sftp_transfer_completed"`)
+	failedAt := strings.Index(auditEvents, `"action":"session.sftp_transfer_failed"`)
+	if startedAt < 0 || completedAt <= startedAt || failedAt <= completedAt {
+		t.Fatalf("transfer audit lifecycle is out of order: %s", auditEvents)
+	}
 	if strings.Contains(auditEvents, string(content)) {
 		t.Fatal("Audit Service event contains file contents")
 	}

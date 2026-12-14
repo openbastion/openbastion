@@ -159,6 +159,8 @@ type pendingRead struct {
 
 type pendingWrite struct {
 	handle string
+	offset int64
+	data   []byte
 }
 
 // sftpWatch is the state shared by the two directions of one SFTP session.
@@ -281,7 +283,7 @@ func (w *sftpWatch) browserTransferRecord(f *sftpFile, phase, status string) Bro
 		direction, measured = "upload", f.up
 	}
 	digest := ""
-	if phase == "result" && measured != nil && measured.sequential && measured.next == measured.size {
+	if phase == "result" && status == "complete" && measured != nil && measured.sequential && measured.next == measured.size {
 		digest = hex.EncodeToString(measured.sum.Sum(nil))
 	}
 	record := BrowserSFTPTransferEvent{
@@ -747,11 +749,7 @@ func (w *sftpWatch) request(ctx context.Context, p []byte) error {
 					return fmt.Errorf("sftp: browser upload acknowledgement is still pending")
 				}
 			}
-			// Hash bytes as they enter the proxy, before forwarding. A failed or
-			// interrupted target acknowledgement still has a precise attempted
-			// payload digest in the audit result.
-			f.up.add(int64(offset), data)
-			w.pendingWrites[id] = pendingWrite{handle: handle}
+			w.pendingWrites[id] = pendingWrite{handle: handle, offset: int64(offset), data: data}
 		} else if f != nil {
 			f.up.add(int64(offset), data)
 		}
@@ -1011,8 +1009,12 @@ func (w *sftpWatch) targetToClient(ctx context.Context, from io.Reader, to io.Wr
 			w.mu.Lock()
 			if pending, ok := w.pendingWrites[id]; ok {
 				delete(w.pendingWrites, id)
-				if pendingFile := w.files[pending.handle]; pendingFile != nil && statusCode != 0 {
-					pendingFile.failed = true
+				if pendingFile := w.files[pending.handle]; pendingFile != nil {
+					if statusCode == 0 {
+						pendingFile.up.add(pending.offset, pending.data)
+					} else {
+						pendingFile.failed = true
+					}
 				}
 			}
 			if pendingRead, ok := w.reads[id]; ok && statusCode != 1 {

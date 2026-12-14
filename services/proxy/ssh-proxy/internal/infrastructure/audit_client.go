@@ -91,11 +91,15 @@ func (c *AuditHTTPClient) RecordBrowserSFTPTransfer(ctx context.Context, event s
 		if event.Bytes < 0 || event.Bytes > 100<<20 || event.DurationMS < 0 {
 			return fmt.Errorf("invalid browser SFTP transfer result bounds")
 		}
-		if len(event.SHA256) != 64 {
-			return fmt.Errorf("browser SFTP transfer result requires SHA-256")
-		}
-		if _, err := hex.DecodeString(event.SHA256); err != nil {
-			return fmt.Errorf("invalid browser SFTP transfer SHA-256")
+		if event.Status == "complete" {
+			if len(event.SHA256) != 64 {
+				return fmt.Errorf("completed browser SFTP transfer requires SHA-256")
+			}
+			if _, err := hex.DecodeString(event.SHA256); err != nil {
+				return fmt.Errorf("invalid browser SFTP transfer SHA-256")
+			}
+		} else if event.SHA256 != "" {
+			return fmt.Errorf("incomplete browser SFTP transfer must not claim a full-file SHA-256")
 		}
 		details[auditDetailStatus] = event.Status
 		if event.Reason != "" {
@@ -105,7 +109,9 @@ func (c *AuditHTTPClient) RecordBrowserSFTPTransfer(ctx context.Context, event s
 			details[auditDetailReason] = event.Reason
 		}
 		details[auditDetailBytes] = strconv.FormatInt(event.Bytes, 10)
-		details[auditDetailTransferSHA256] = event.SHA256
+		if event.SHA256 != "" {
+			details[auditDetailTransferSHA256] = event.SHA256
+		}
 		details[auditDetailDurationMS] = strconv.FormatInt(event.DurationMS, 10)
 		switch event.Status {
 		case "complete":
