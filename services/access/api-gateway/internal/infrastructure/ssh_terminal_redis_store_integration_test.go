@@ -40,6 +40,9 @@ func redisStoreIntegrationPair(t *testing.T) (*SSHTerminalRedisStore, *SSHTermin
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := first.Verify(ctx); err != nil {
+		t.Fatalf("Redis preflight failed: %v", err)
+	}
 	return first, second, client1
 }
 
@@ -403,6 +406,9 @@ func TestSSHTerminalRedisStoreSurvivesGatewayClientRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := restarted.Verify(ctx); err != nil {
+		t.Fatalf("restarted Gateway Redis preflight failed: %v", err)
+	}
 	reusedCookie, _, err := restarted.EnsureSessionCookie(ctx, "session-restart", "operator", expires)
 	if err != nil {
 		t.Fatal(err)
@@ -499,5 +505,44 @@ func TestSSHTerminalRedisStoreRevocationWinsConcurrentRegistrations(t *testing.T
 	}
 	if slots != 0 {
 		t.Fatalf("revocation left %d capacity slots", slots)
+	}
+}
+
+func TestSSHTerminalRedisStoreRejectsIncompatibleScriptVersion(t *testing.T) {
+	store, _, client := redisStoreIntegrationPair(t)
+	if err := client.Set(context.Background(), store.key("metadata", "script-version"), "unsupported-script-version", 0).Err(); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Verify(context.Background()); err == nil {
+		t.Fatal("incompatible Redis script version was accepted")
+	}
+}
+
+func TestSSHTerminalRedisPreflightRejectsMissingPublishPermission(t *testing.T) {
+	addr := os.Getenv("OPENBASTION_REDIS_TEST_ADDR")
+	if addr == "" {
+		t.Skip("OPENBASTION_REDIS_TEST_ADDR is not configured")
+	}
+	admin := redis.NewClient(&redis.Options{Addr: addr, Username: os.Getenv("OPENBASTION_REDIS_TEST_USERNAME"), Password: os.Getenv("OPENBASTION_REDIS_TEST_PASSWORD"), ContextTimeoutEnabled: true})
+	defer admin.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	suffix, err := opaqueSSHToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	namespace := "openbastion:gateway:ssh-terminal:acl:" + suffix
+	username, password := "ob-gateway-test-"+suffix[:12], "test-acl-password-"+suffix[:12]
+	if err := admin.Do(ctx, "ACL", "SETUSER", username, "reset", "on", ">"+password, "~"+namespace+":*", "&"+namespace+":revocations", "+@all", "-publish").Err(); err != nil {
+		t.Fatalf("create restricted Redis ACL user: %v", err)
+	}
+	client := redis.NewClient(&redis.Options{Addr: addr, Username: username, Password: password, ContextTimeoutEnabled: true})
+	defer client.Close()
+	store, err := newSSHTerminalRedisStore(client, SSHTerminalRedisConfig{Namespace: namespace, EncryptionKey: [32]byte{9, 8, 7, 6}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Verify(ctx); err == nil {
+		t.Fatal("Redis preflight accepted an ACL user without PUBLISH permission")
 	}
 }

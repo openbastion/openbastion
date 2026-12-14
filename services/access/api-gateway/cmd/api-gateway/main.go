@@ -13,6 +13,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/openbastion/openbastion/pkg/buildinfo"
 	"github.com/openbastion/openbastion/pkg/command"
@@ -165,6 +166,13 @@ func runService() {
 			if err != nil {
 				_ = redisClient.Close()
 				log.Fatalf("api-gateway: SSH terminal Redis store configuration: %v", err)
+			}
+			verifyCtx, verifyCancel := context.WithTimeout(context.Background(), 3*time.Second)
+			err = redisStore.Verify(verifyCtx)
+			verifyCancel()
+			if err != nil {
+				_ = redisClient.Close()
+				log.Fatalf("api-gateway: SSH terminal Redis script/ACL/PubSub preflight failed")
 			}
 			instance := strings.TrimSpace(os.Getenv("POD_NAME"))
 			if instance == "" {

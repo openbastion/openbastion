@@ -26,6 +26,8 @@ const (
 	sshTerminalRedisActiveLeaseMin      = 5 * time.Second
 	sshTerminalRedisActiveLeaseMax      = 2 * time.Minute
 	sshTerminalRedisReservationLease    = 30 * time.Second
+	// Bump this marker whenever persisted Lua semantics or key layout become incompatible.
+	sshTerminalRedisScriptVersion = "ssh-terminal-registry-v1"
 )
 
 var _ SSHTerminalSessionStore = (*SSHTerminalRedisStore)(nil)
@@ -314,6 +316,86 @@ redis.call('ZREM', KEYS[2], ARGV[2])
 redis.call('SREM', KEYS[3], ARGV[2])
 return 1
 `)
+
+var verifySSHTerminalRedisVersionScript = redis.NewScript(`
+local current = redis.call('GET', KEYS[1])
+if current and current ~= ARGV[1] then return 0 end
+if not current then redis.call('SET', KEYS[1], ARGV[1], 'NX') end
+return 1
+`)
+
+const verifySSHTerminalRedisCommandsSource = `
+local now = redis.call('TIME')
+redis.call('SET', KEYS[1], ARGV[1], 'PX', 5000)
+if redis.call('GET', KEYS[1]) ~= ARGV[1] then return -1 end
+redis.call('PEXPIRE', KEYS[1], 5000)
+redis.call('PTTL', KEYS[1])
+redis.call('HSET', KEYS[2], 'field', ARGV[1])
+redis.call('PEXPIRE', KEYS[2], 5000)
+redis.call('HGET', KEYS[2], 'field')
+redis.call('HDEL', KEYS[2], 'field')
+redis.call('EXISTS', KEYS[2])
+redis.call('INCR', KEYS[3])
+redis.call('PEXPIRE', KEYS[3], 5000)
+redis.call('ZADD', KEYS[4], tonumber(now[1]), ARGV[1])
+redis.call('PEXPIRE', KEYS[4], 5000)
+redis.call('ZCARD', KEYS[4])
+redis.call('ZSCORE', KEYS[4], ARGV[1])
+redis.call('ZRANGEBYSCORE', KEYS[4], '-inf', '+inf')
+redis.call('ZREM', KEYS[4], ARGV[1])
+redis.call('ZREMRANGEBYSCORE', KEYS[4], '-inf', '+inf')
+redis.call('SADD', KEYS[5], ARGV[1])
+redis.call('PEXPIRE', KEYS[5], 5000)
+redis.call('SMEMBERS', KEYS[5])
+redis.call('SREM', KEYS[5], ARGV[1])
+redis.call('PUBLISH', ARGV[2], ARGV[3])
+redis.call('DEL', KEYS[1], KEYS[2], KEYS[3], KEYS[4], KEYS[5])
+return 1
+`
+
+var verifySSHTerminalRedisCommandsScript = redis.NewScript(verifySSHTerminalRedisCommandsSource)
+
+// Verify checks the persisted script contract, every Redis command used by
+// the adapter, and the dedicated Pub/Sub channel before SSH Web is enabled.
+func (s *SSHTerminalRedisStore) Verify(ctx context.Context) error {
+	if ctx == nil {
+		return ErrSSHTerminalSessionInvalid
+	}
+	version, err := verifySSHTerminalRedisVersionScript.Run(ctx, s.client, []string{s.key("metadata", "script-version")}, sshTerminalRedisScriptVersion).Int64()
+	if err != nil || version != 1 {
+		return errors.New("SSH terminal Redis script version is incompatible or unavailable")
+	}
+	probe, err := opaqueSSHToken()
+	if err != nil {
+		return errors.New("SSH terminal Redis compatibility probe could not be generated")
+	}
+	probeHash := redisDigest(probe)
+	channel := s.key("revocations")
+	payload := `{"session":"0000000000000000000000000000000000000000000000000000000000000000","generation":0}`
+	keys := []string{s.sessionKey("probe", probeHash, "string"), s.sessionKey("probe", probeHash, "hash"), s.sessionKey("probe", probeHash, "counter"), s.sessionKey("probe", probeHash, "zset"), s.sessionKey("probe", probeHash, "set")}
+	args := []any{probe, channel, payload}
+	result, err := s.client.Eval(ctx, verifySSHTerminalRedisCommandsSource, keys, args...).Int64()
+	if err != nil || result != 1 {
+		return errors.New("SSH terminal Redis EVAL/ACL command verification failed")
+	}
+	result, err = s.client.EvalSha(ctx, verifySSHTerminalRedisCommandsScript.Hash(), keys, args...).Int64()
+	if err != nil || result != 1 {
+		return errors.New("SSH terminal Redis EVALSHA/ACL command verification failed")
+	}
+	pubsub := s.client.Subscribe(ctx, channel)
+	defer pubsub.Close()
+	if _, err := pubsub.Receive(ctx); err != nil {
+		return errors.New("SSH terminal Redis revocation subscription is unavailable")
+	}
+	if err := s.client.Publish(ctx, channel, payload).Err(); err != nil {
+		return errors.New("SSH terminal Redis revocation publication is unavailable")
+	}
+	message, err := pubsub.ReceiveMessage(ctx)
+	if err != nil || message == nil || message.Payload != payload {
+		return errors.New("SSH terminal Redis revocation channel verification failed")
+	}
+	return nil
+}
 
 func (s *SSHTerminalRedisStore) EnsureSessionCookie(ctx context.Context, sessionID, userID string, expires time.Time) (string, time.Time, error) {
 	if ctx == nil || sessionID == "" || userID == "" || !expires.After(time.Now()) {
