@@ -100,6 +100,9 @@ func TestSSHTerminalStreamSeparatesBinaryInputAndResize(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "resize rate") {
 		t.Fatalf("expected resize rate rejection, got %v", err)
 	}
+	// This unit test exercises the post-handshake stream contract; the
+	// proxy's handler opens this gate only after writing the ready frame.
+	stream.MarkReady()
 	if n, err := stream.Write([]byte("output")); err != nil || n != 6 {
 		t.Fatalf("write n=%d err=%v", n, err)
 	}
@@ -310,5 +313,46 @@ func TestSSHTerminalEndpointUsesRealMTLSIdentityAndConsumesTicketOnce(t *testing
 	}
 	if replayResponse == nil || replayResponse.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("replay response=%v err=%v", replayResponse, replayErr)
+	}
+}
+
+func TestSSHTerminalStreamDoesNotSendPTYOutputBeforeReadyControlFrame(t *testing.T) {
+	streamCh := make(chan *sshTerminalStream, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
+		if err != nil {
+			return
+		}
+		streamCh <- newSSHTerminalStream(r.Context(), conn)
+		<-r.Context().Done()
+	}))
+	defer server.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	client, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(server.URL, "http"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close(websocket.StatusNormalClosure, "test complete")
+	stream := <-streamCh
+	written := make(chan error, 1)
+	go func() { _, err := stream.Write([]byte("initial prompt")); written <- err }()
+	select {
+	case err := <-written:
+		t.Fatalf("PTY output escaped before ready acknowledgement: %v", err)
+	case <-time.After(50 * time.Millisecond):
+	}
+	stream.MarkReady()
+	select {
+	case err := <-written:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("PTY output remained blocked after ready acknowledgement")
+	}
+	typ, data, err := client.Read(ctx)
+	if err != nil || typ != websocket.MessageBinary || string(data) != "initial prompt" {
+		t.Fatalf("type=%v data=%q err=%v", typ, data, err)
 	}
 }

@@ -19,6 +19,7 @@ package integration_test
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"crypto/tls"
 	"encoding/hex"
@@ -34,6 +35,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/coder/websocket"
 	"github.com/openbastion/openbastion/pkg/mtls"
 	"github.com/openbastion/openbastion/pkg/mtls/pki"
 )
@@ -72,24 +74,24 @@ func TestMTLS_TheWholeProductOverMutualTLS_AndItsAttackers_AcrossNineRealProcess
 	startMTLSService(t, root, workflowBin, "18811", p, mtls.WorkflowService,
 		"AUTHENTICATION_URL="+authnURL, "AUTHORIZATION_URL="+authzURL, "AUDIT_URL="+auditURL)
 	startMTLSService(t, root, recorderBin, "18809", p, mtls.CommandRecorder, "AUTHORIZATION_URL="+authzURL, "AUDIT_URL="+auditURL)
-	startMTLSService(t, root, sshProxyBin, "18805", p, mtls.SSHProxy,
+	sshProxyProc := startMTLSService(t, root, sshProxyBin, "18805", p, mtls.SSHProxy,
 		"SSH_PORT=18806",
 		"VAULT_URL="+vaultURL, "AUDIT_URL="+auditURL, "RECORDER_URL="+recorderURL,
 		"RECORDING_POLICY=required",
 		// No PROXY_SERVICE_ID: under mutual TLS the proxy's identity is its certificate's.
 	)
-	startMTLSService(t, root, brokerBin, "18804", p, mtls.SessionBroker,
+	brokerProc := startMTLSService(t, root, brokerBin, "18804", p, mtls.SessionBroker,
 		"AUTHORIZATION_URL="+authzURL, "VAULT_URL="+vaultURL, "AUDIT_URL="+auditURL,
 		"SSH_PROXY_URL="+proxyURL, "WORKFLOW_SERVICE_URL="+workflowURL)
 	// This scenario exercises many independent routes from one loopback client. Keep the
 	// production per-address limiter enabled, but give this integration harness a bounded
 	// budget large enough that unrelated route coverage cannot mask the authorization
 	// status under test with a 429. Dedicated rate-limit tests exercise the production defaults.
-	startService(t, root, gatewayBin, "18808", p.env(mtls.APIGateway,
+	gatewayProc := startService(t, root, gatewayBin, "18808", p.env(mtls.APIGateway,
 		"AUTHENTICATION_URL="+authnURL, "SESSION_BROKER_URL="+brokerURL, "VAULT_URL="+vaultURL,
 		"AUTHORIZATION_URL="+authzURL, "COMMAND_RECORDER_URL="+recorderURL, "AUDIT_URL="+auditURL,
 		"WORKFLOW_SERVICE_URL="+workflowURL,
-		"CLIENT_REQUEST_BURST=1000", "CLIENT_REQUEST_RATE_PER_MINUTE=6000", "CLIENT_LOGIN_BURST=20")...)
+		"CLIENT_REQUEST_BURST=1000", "CLIENT_REQUEST_RATE_PER_MINUTE=6000", "CLIENT_LOGIN_BURST=20", "WEB_SSH_TERMINAL_ENABLED=true")...)
 
 	const targetSecret = "mtls-it-target-secret"
 	targetAddr := startInteractiveTargetSSHServer(t, targetSecret)
@@ -1171,4 +1173,108 @@ func TestMTLS_TheWholeProductOverMutualTLS_AndItsAttackers_AcrossNineRealProcess
 		}
 		waitUntil(t, 5*time.Second, "the identity pin to be in the broker's log", func() bool { return strings.Contains(victim.out.String(), pin) })
 	})
+
+	// Browser terminal through the same nine real services, this time with
+	// INTERNAL_TLS=required on every service-to-service hop, including the
+	// Gateway-to-SSH-Proxy WebSocket control channel.
+	webSession, webStatus := gatewayCreateSession(t, gatewayURL, operatorToken, "forged-requester", []string{"platform-admin"}, accountID)
+	if webStatus != http.StatusCreated {
+		t.Fatalf("create mTLS web-terminal session: %d", webStatus)
+	}
+	connectReq, _ := http.NewRequest(http.MethodPost, gatewayURL+"/sessions/"+webSession.ID+"/connect", strings.NewReader(`{"transport":"web_terminal"}`))
+	connectReq.Header.Set("Authorization", "Bearer "+operatorToken)
+	connectReq.Header.Set("Content-Type", "application/json")
+	connectResp, err := http.DefaultClient.Do(connectReq)
+	if err != nil {
+		t.Fatalf("mTLS web-terminal connect: %v", err)
+	}
+	if connectResp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(connectResp.Body)
+		connectResp.Body.Close()
+		t.Fatalf("mTLS web-terminal connect: %d %s", connectResp.StatusCode, body)
+	}
+	var browserAttach struct {
+		Attach   string `json:"attach"`
+		AttachID string `json:"attachId"`
+		Protocol string `json:"protocol"`
+	}
+	if err := json.NewDecoder(connectResp.Body).Decode(&browserAttach); err != nil {
+		connectResp.Body.Close()
+		t.Fatal(err)
+	}
+	cookies := connectResp.Cookies()
+	connectResp.Body.Close()
+	if browserAttach.Protocol != "ssh" || browserAttach.AttachID == "" || len(cookies) != 1 || cookies[0].Name != "ob_session_attach" || !cookies[0].Secure || !cookies[0].HttpOnly {
+		t.Fatalf("mTLS browser attach response/cookie invalid: attach=%+v cookies=%+v", browserAttach, cookies)
+	}
+	ticketReq, _ := http.NewRequest(http.MethodPost, gatewayURL+"/sessions/"+webSession.ID+"/attach-ticket", strings.NewReader(`{"attachId":"`+browserAttach.AttachID+`"}`))
+	ticketReq.Header.Set("Authorization", "Bearer "+operatorToken)
+	ticketReq.AddCookie(cookies[0])
+	ticketReq.Header.Set("Content-Type", "application/json")
+	ticketResp, err := http.DefaultClient.Do(ticketReq)
+	if err != nil {
+		t.Fatalf("mTLS browser attach-ticket: %v", err)
+	}
+	if ticketResp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(ticketResp.Body)
+		ticketResp.Body.Close()
+		t.Fatalf("mTLS browser attach-ticket: %d %s", ticketResp.StatusCode, body)
+	}
+	var browserTicket struct {
+		Ticket string `json:"ticket"`
+	}
+	if err := json.NewDecoder(ticketResp.Body).Decode(&browserTicket); err != nil {
+		ticketResp.Body.Close()
+		t.Fatal(err)
+	}
+	ticketResp.Body.Close()
+	wsCtx, wsCancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer wsCancel()
+	wsHeaders := make(http.Header)
+	wsHeaders.Set("Cookie", cookies[0].Name+"="+cookies[0].Value)
+	wsHeaders.Set("Origin", gatewayURL)
+	wsURL := "ws://127.0.0.1:18808" + browserAttach.Attach
+	terminal, wsResponse, err := websocket.Dial(wsCtx, wsURL, &websocket.DialOptions{HTTPHeader: wsHeaders, Subprotocols: []string{"openbastion.terminal.v1"}})
+	if err != nil {
+		t.Fatalf("mTLS public browser WebSocket (response=%v): %v", wsResponse, err)
+	}
+	attachMessage, _ := json.Marshal(map[string]string{"type": "attach", "ticket": browserTicket.Ticket})
+	if err := terminal.Write(wsCtx, websocket.MessageText, attachMessage); err != nil {
+		t.Fatal(err)
+	}
+	msgType, ack, err := terminal.Read(wsCtx)
+	if err != nil || msgType != websocket.MessageText || !strings.Contains(string(ack), `"type":"attached"`) {
+		t.Fatalf("mTLS browser attach ack: type=%v ack=%q err=%v\n--- SSH PROXY ---\n%s\n--- BROKER ---\n%s\n--- GATEWAY ---\n%s", msgType, ack, err, sshProxyProc.out.String(), brokerProc.out.String(), gatewayProc.out.String())
+	}
+	if err := terminal.Write(wsCtx, websocket.MessageBinary, []byte("whoami\r")); err != nil {
+		t.Fatal(err)
+	}
+	gotWebOutput := false
+	for !gotWebOutput {
+		msgType, data, err := terminal.Read(wsCtx)
+		if err != nil {
+			t.Fatalf("mTLS browser PTY output: %v", err)
+		}
+		if msgType == websocket.MessageBinary && strings.Contains(string(data), "out:whoami") {
+			gotWebOutput = true
+		}
+	}
+	terminateReq, _ := http.NewRequest(http.MethodDelete, gatewayURL+"/sessions/"+webSession.ID, nil)
+	terminateReq.Header.Set("Authorization", "Bearer "+operatorToken)
+	terminateResp, err := http.DefaultClient.Do(terminateReq)
+	if err != nil {
+		t.Fatalf("terminate mTLS browser session: %v", err)
+	}
+	terminateBody, _ := io.ReadAll(terminateResp.Body)
+	terminateResp.Body.Close()
+	if terminateResp.StatusCode != http.StatusOK {
+		t.Fatalf("terminate mTLS browser session: %d %s", terminateResp.StatusCode, terminateBody)
+	}
+	closeCtx, closeCancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer closeCancel()
+	if _, _, err := terminal.Read(closeCtx); err == nil {
+		t.Fatal("mTLS browser WebSocket stayed open after session termination")
+	}
+	_ = terminal.Close(websocket.StatusNormalClosure, "mTLS session terminated")
+
 }

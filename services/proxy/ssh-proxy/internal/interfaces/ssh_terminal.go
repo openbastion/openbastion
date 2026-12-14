@@ -73,12 +73,18 @@ type sshTerminalStream struct {
 	mu         sync.Mutex
 	pending    []byte
 	resizes    chan sshcodec.TerminalResize
+	ready      chan struct{}
+	readyOnce  sync.Once
 	lastResize time.Time
 }
 
 func newSSHTerminalStream(ctx context.Context, conn *websocket.Conn) *sshTerminalStream {
-	return &sshTerminalStream{ctx: ctx, conn: conn, resizes: make(chan sshcodec.TerminalResize, 1)}
+	return &sshTerminalStream{ctx: ctx, conn: conn, resizes: make(chan sshcodec.TerminalResize, 1), ready: make(chan struct{})}
 }
+
+// MarkReady opens the outbound PTY gate only after the Gateway-facing ready
+// control frame has been written successfully.
+func (s *sshTerminalStream) MarkReady()                                      { s.readyOnce.Do(func() { close(s.ready) }) }
 func (s *sshTerminalStream) TerminalResizes() <-chan sshcodec.TerminalResize { return s.resizes }
 func (s *sshTerminalStream) Read(p []byte) (int, error) {
 	for {
@@ -127,6 +133,11 @@ func (s *sshTerminalStream) Read(p []byte) (int, error) {
 	}
 }
 func (s *sshTerminalStream) Write(p []byte) (int, error) {
+	select {
+	case <-s.ready:
+	case <-s.ctx.Done():
+		return 0, s.ctx.Err()
+	}
 	if len(p) == 0 {
 		return 0, nil
 	}
@@ -176,7 +187,10 @@ func (s *SSHServer) serveWebTerminal(ctx context.Context, ws *websocket.Conn, pe
 	stream := newSSHTerminalStream(ctx, ws)
 	ready := make(chan struct{})
 	var readyOnce sync.Once
-	codec := &sshcodec.Codec{TargetUser: pending.TargetUser, SessionID: pending.SessionID, SecretInputRecorder: tap, SecretTyperReady: s.SecretTyperReady, Recorder: tap, OutputObserver: tap.Output(), DialTimeout: s.DialTimeout, TargetHost: pending.TargetHost, MaxBytesPerSecond: s.WebTerminalMaxBytesPerSecond, Events: tap, OnReady: func() { readyOnce.Do(func() { close(ready) }) }}
+	codec := &sshcodec.Codec{TargetUser: pending.TargetUser, SessionID: pending.SessionID, SecretInputRecorder: tap, SecretTyperReady: s.SecretTyperReady, Recorder: tap, OutputObserver: tap.Output(), DialTimeout: s.DialTimeout, TargetHost: pending.TargetHost, MaxBytesPerSecond: s.WebTerminalMaxBytesPerSecond, Events: tap, OnReady: func() {
+		log.Printf("ssh-proxy: web terminal session %s target shell ready", pending.SessionID)
+		readyOnce.Do(func() { close(ready) })
+	}}
 	meta := proxycore.SessionMetadata{SessionID: pending.SessionID, TargetHost: pending.TargetHost, ScopeToken: pending.ScopeToken, ExpiresAt: pending.ExpiresAt, BreakGlass: pending.BreakGlass, Admission: admission}
 	serveDone := make(chan error, 1)
 	go func() { serveDone <- s.Listener.Serve(ctx, meta, codec, stream, target) }()
@@ -190,6 +204,7 @@ func (s *SSHServer) serveWebTerminal(ctx context.Context, ws *websocket.Conn, pe
 			_ = ws.Close(websocket.StatusInternalError, "terminal attach failed")
 			return
 		}
+		stream.MarkReady()
 	case err = <-serveDone:
 		if err != nil {
 			log.Printf("ssh-proxy: web terminal session %s failed before ready: %v", pending.SessionID, err)
