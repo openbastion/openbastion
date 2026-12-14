@@ -676,3 +676,146 @@ func TestSSHTerminalRedisRevocationRacesLocalBind(t *testing.T) {
 		t.Fatal("revoked reservation remained confirmable")
 	}
 }
+
+func TestSSHTerminalRedisStoreEnforcesFourSlotsUnderConcurrentLoad(t *testing.T) {
+	first, second, client := redisStoreIntegrationPair(t)
+	expires := time.Now().Add(time.Minute)
+	if _, _, err := first.EnsureSessionCookie(context.Background(), "session-slot-load", "operator", expires); err != nil {
+		t.Fatal(err)
+	}
+	start := make(chan struct{})
+	results := make(chan error, 64)
+	var wg sync.WaitGroup
+	for i := 0; i < 64; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			<-start
+			store := first
+			if i%2 == 1 {
+				store = second
+			}
+			_, err := store.RegisterConnection(context.Background(), SSHTerminalAttach{SessionID: "session-slot-load", UserID: "operator", Endpoint: "proxy:8085", Ticket: "ticket", ExpiresAt: expires})
+			results <- err
+		}(i)
+	}
+	close(start)
+	wg.Wait()
+	close(results)
+	successes := 0
+	for err := range results {
+		if err == nil {
+			successes++
+		}
+	}
+	if successes != 4 {
+		t.Fatalf("concurrent registration successes=%d, want exactly four", successes)
+	}
+	slots, err := client.ZCard(context.Background(), first.sessionKey("session", first.sessionHash("session-slot-load"), "slots")).Result()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if slots != 4 {
+		t.Fatalf("shared Redis slot count=%d, want 4", slots)
+	}
+}
+
+func TestSSHTerminalRedisRevocationCancelsPendingRelaySetup(t *testing.T) {
+	first, second, _ := redisStoreIntegrationPair(t)
+	expires := time.Now().Add(time.Minute)
+	cookie, attachID, ticket := registerRedisAttach(t, first, "session-relay-setup", "operator", expires)
+	attach, err := second.Consume(context.Background(), cookie, ticket, "session-relay-setup", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	registry := NewSSHTerminalRelayRegistry()
+	registry.ObserveSession("session-relay-setup")
+	if err := first.ConfirmActive(context.Background(), "session-relay-setup", attachID, attach.Generation, "gateway-setup", 30*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	setupCtx, cancelSetup := context.WithCancel(context.Background())
+	defer cancelSetup()
+	if !registry.BindActive("session-relay-setup", attachID, attach.Generation, cancelSetup) {
+		t.Fatal("could not bind pending relay setup cancellation")
+	}
+	setupStarted := make(chan struct{})
+	setupCancelled := make(chan struct{})
+	go func() { close(setupStarted); <-setupCtx.Done(); close(setupCancelled) }()
+	<-setupStarted
+	generation, err := second.RevokeSession(context.Background(), "session-relay-setup")
+	if err != nil {
+		t.Fatal(err)
+	}
+	registry.RevokeSessionHash(first.sessionHash("session-relay-setup"), generation)
+	select {
+	case <-setupCancelled:
+	case <-time.After(2 * time.Second):
+		t.Fatal("revocation did not cancel pending relay setup")
+	}
+	if err := first.ConfirmActive(context.Background(), "session-relay-setup", attachID, attach.Generation, "gateway-setup", 30*time.Second); err == nil {
+		t.Fatal("revoked relay reservation remained valid")
+	}
+}
+
+func TestSSHTerminalRedisMonitorReconcilesAfterPubSubReconnect(t *testing.T) {
+	first, second, _ := redisStoreIntegrationPair(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	expires := time.Now().Add(time.Minute)
+	cookie, attachID, ticket := registerRedisAttach(t, first, "session-pubsub-reconnect", "operator", expires)
+	attach, err := first.Consume(ctx, cookie, ticket, "session-pubsub-reconnect", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	registry := NewSSHTerminalRelayRegistry()
+	registry.ObserveSession("session-pubsub-reconnect")
+	if err := first.ConfirmActive(ctx, "session-pubsub-reconnect", attachID, attach.Generation, "gateway-reconnect", 30*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	cancelled := make(chan struct{})
+	if !registry.BindActive("session-pubsub-reconnect", attachID, attach.Generation, func() { close(cancelled) }) {
+		t.Fatal("could not bind local relay")
+	}
+	monitorDone := make(chan struct{})
+	go func() {
+		defer close(monitorDone)
+		RunSSHTerminalRedisMonitor(ctx, first, registry, "gateway-reconnect")
+	}()
+	defer func() { cancel(); <-monitorDone }()
+	channel := first.key("revocations")
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		subs, err := second.client.PubSubNumSub(ctx, channel).Result()
+		if err == nil && subs[channel] > 0 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	killed, err := second.client.Do(ctx, "CLIENT", "KILL", "TYPE", "PUBSUB", "SKIPME", "yes").Int64()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if killed < 1 {
+		t.Fatal("test did not interrupt the Redis Pub/Sub connection")
+	}
+	deadline = time.Now().Add(3 * time.Second)
+	reconnected := false
+	for time.Now().Before(deadline) {
+		subs, err := second.client.PubSubNumSub(ctx, channel).Result()
+		if err == nil && subs[channel] > 0 {
+			reconnected = true
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if !reconnected {
+		t.Fatal("Redis Pub/Sub subscriber did not reconnect")
+	}
+	if err := second.client.Incr(ctx, first.sessionKey("session", first.sessionHash("session-pubsub-reconnect"), "generation")).Err(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-cancelled:
+	case <-time.After(7 * time.Second):
+		t.Fatal("periodic reconciliation did not close the relay after a missed revocation event")
+	}
+}
