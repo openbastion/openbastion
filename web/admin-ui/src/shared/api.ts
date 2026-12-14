@@ -195,8 +195,7 @@ export interface Session {
   privilegedAccountId: string;
   justification: string;
   breakGlass: boolean;
-  targetHost?: string;
-  createdAt?: string;
+  createdAt: string;
   // An ordinary session that waits, or waited, for another person's approval, and its ticket (ADR-0067).
   approvalRequired?: boolean;
   ticket?: string;

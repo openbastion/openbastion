@@ -16,7 +16,11 @@ export function fakeApi(routes: Record<string, { status?: number; body?: unknown
     const method = init?.method ?? "GET";
     const headers = (init?.headers ?? {}) as Record<string, string>;
     calls.push({ method, path: input, body: init?.body ? JSON.parse(String(init.body)) : undefined, auth: headers["Authorization"], credentials: init?.credentials, headers });
-    const r = routes[`${method} ${input}`] ?? routes[`${method} ${input.split("?")[0]}`];
+    const r = routes[`${method} ${input}`] ?? routes[`${method} ${input.split("?")[0]}`]
+      // A mounted Sessions workspace reads the active-session list by default (ADR-0198).
+      // Unspecified search fixtures represent an empty, successful page; tests of refusals
+      // provide an explicit status/body and therefore retain their exact failure semantics.
+      ?? (method === "GET" && input.startsWith("/sessions/search?") ? { body: { sessions: [], next: "" } } : undefined);
     if (!r) return new Response("not found", { status: 404 });
     const body = r.body === undefined ? "" : typeof r.body === "string" ? r.body : JSON.stringify(r.body);
     const status = r.status ?? 200;

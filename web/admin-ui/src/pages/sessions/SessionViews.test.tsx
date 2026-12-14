@@ -16,7 +16,7 @@ describe("Sessions workspace tabs", () => {
   it("loads authorized session history through the bounded public search contract", async () => {
     const session = {
       id: "sess_history", status: "terminated", protocol: "ssh", requestedBy: "alice",
-      privilegedAccountId: "acc_prod", targetHost: "db-prod:22", justification: "maintenance window",
+      privilegedAccountId: "acc_prod", justification: "maintenance window",
       breakGlass: false, expiresAt: "2026-11-17T09:00:00Z", createdAt: "2026-11-17T08:00:00Z",
     };
     const { api, calls } = fakeApi({
@@ -26,7 +26,7 @@ describe("Sessions workspace tabs", () => {
     signedIn(api, <Sessions />);
     fireEvent.mouseDown(screen.getByRole("tab", { name: "Historique" }), { button: 0 });
     expect(await screen.findByText("sess_history")).toBeTruthy();
-    expect(screen.getByText("db-prod:22")).toBeTruthy();
+    expect(screen.getByText("acc_prod")).toBeTruthy();
     const request = calls.find((call) => call.path.startsWith("/sessions/search?"));
     expect(request?.method).toBe("GET");
     expect(request?.path).toContain("from=");
@@ -37,7 +37,7 @@ describe("Sessions workspace tabs", () => {
   it("submits session text and structured filters, then follows opaque page cursors", async () => {
     const session = {
       id: "sess_filtered", status: "terminated", protocol: "ssh", requestedBy: "alice",
-      privilegedAccountId: "acc_prod", targetHost: "db-prod:22", justification: "maintenance window",
+      privilegedAccountId: "acc_prod", justification: "maintenance window",
       breakGlass: false, expiresAt: "2026-11-17T09:00:00Z", createdAt: "2026-11-17T08:00:00Z",
     };
     const { api, calls } = fakeApi({

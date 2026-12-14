@@ -3716,12 +3716,13 @@ components:
 
     Session:
       type: object
+      required: [id, status, protocol, requestedBy, privilegedAccountId, justification, breakGlass, createdAt, expiresAt]
       properties:
         id: { type: string, format: uuid }
         status: { $ref: "#/components/schemas/SessionStatus" }
         protocol: { type: string }
-        targetHost: { type: string }
         requestedBy: { type: string, format: uuid }
+        privilegedAccountId: { type: string, format: uuid }
         justification: { type: string }
         breakGlass:
           type: boolean
@@ -3736,7 +3737,7 @@ components:
         ticket:
           type: string
           description: Référence de la demande d'approbation (ADR-0067).
-        createdAt: { type: string, format: date-time }
+        createdAt: { type: string, format: date-time, description: "Horodatage de création, renvoyé par le Session Broker (ADR-0198)." }
         expiresAt:
           type: string
           format: date-time
