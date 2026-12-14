@@ -106,7 +106,8 @@ jobs:
           set -a
           source "$RUNNER_TEMP/vnc-target.env"
           set +a
-          psql "$TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -q -c "$PURGE"
+          # The isolated database is intentionally empty here. The real services apply their
+          # own migrations during startup; purging before that would reference nonexistent tables.
           GOWORK=$PWD/go.work go test -v ./test/integration \
             -run '^(TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses|TestScreenFlow_VNCInAHeadlessBrowser)$' \
             -count=1 -timeout=900s
@@ -137,6 +138,13 @@ jobs:
         with:
           go-version: ${{ env.GO_VERSION }}
       - uses: ./.github/actions/setup-postgres-test
+      - uses: ./.github/actions/setup-proto-tools
+        with:
+          go-version: "${{ env.GO_VERSION }}"
+      # Generated protobuf Go sources are intentionally not committed. The recording test
+      # imports them, so generate them on this independent runner before compiling the suite.
+      - name: Generate Protobuf contracts
+        run: make proto-gen
       # RDP recording provisions its own FreeRDP target in Docker; TigerVNC is unrelated.
       - name: RDP recording, end to end
         run: |

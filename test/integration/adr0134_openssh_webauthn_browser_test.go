@@ -139,8 +139,8 @@ func TestADR0134_OpenSSHAndAWebAuthnStepUpInARealBrowser(t *testing.T) {
 	}
 	page.fill(`input[name="enrollmentCode"]`, issued["enrollmentCode"].(string))
 	page.clickButton("Continuer") // the wizard's second step: the ceremony (ADR-0165)
-	page.waitTrue("the key ceremony step", `[...document.querySelectorAll("button")].some((b) => b.innerText.trim() === "Enrôler une clé de sécurité")`, 10*time.Second)
-	page.clickButton("Enrôler une clé de sécurité")
+	page.waitTrue("the key ceremony step", `[...document.querySelectorAll("button")].some((b) => b.innerText.trim() === "Enregistrer la clé")`, 10*time.Second)
+	page.clickButton("Enregistrer la clé")
 	page.waitTrue("the signed-in page", `[...document.querySelectorAll("nav button")].some((b) => b.innerText.trim() === "Sessions")`, 30*time.Second)
 	page.screenshot(page.dump, "adr0134-1-signed-in.png")
 	var credentials struct {
