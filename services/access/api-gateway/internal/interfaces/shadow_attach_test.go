@@ -74,7 +74,7 @@ func TestGatewayShadowAttachTicketExchangesProxyCapabilityForBrowserTicket(t *te
 	if len(cookies) != 1 || cookies[0].Name != "ob_shadow_attach" || !cookies[0].HttpOnly || cookies[0].Path != "/sessions/session-1/shadow" || cookies[0].SameSite != http.SameSiteStrictMode {
 		t.Fatalf("unsafe Shadow cookie: %+v", cookies)
 	}
-	attach, err := g.shadowAttaches.Consume(cookies[0].Value, public.Ticket, "session-1", time.Now().UTC())
+	attach, err := g.shadowAttaches.ConsumeContext(context.Background(), cookies[0].Value, public.Ticket, "session-1", time.Now().UTC())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +118,7 @@ func TestGatewayShadowWebSocketRelaysFramesOneWayAndRejectsBrowserInput(t *testi
 	g.screenOrigins = []string{"example.test"}
 	dialer := &fakeShadowScreenDialer{upstreamURL: "ws" + strings.TrimPrefix(upstream.URL, "http")}
 	g.WithShadowAttach(dialer, infrastructure.NewShadowAttachRegistry(), false)
-	cookie, ticket, err := g.shadowAttaches.Register(infrastructure.ShadowAttach{SessionID: "session-2", UserID: "observer", RequestID: "shd_2", Endpoint: "proxy.internal:8090", ProxyTicket: "proxy-only-secret", ExpiresAt: time.Now().Add(time.Minute)})
+	cookie, ticket, err := g.shadowAttaches.RegisterContext(context.Background(), infrastructure.ShadowAttach{SessionID: "session-2", UserID: "observer", RequestID: "shd_2", Endpoint: "proxy.internal:8090", ProxyTicket: "proxy-only-secret", ExpiresAt: time.Now().Add(time.Minute)})
 	if err != nil {
 		t.Fatal(err)
 	}

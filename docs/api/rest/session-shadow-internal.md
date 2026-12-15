@@ -245,3 +245,10 @@ Le Session Broker appelle maintenant `establish-shadow` sur le propriétaire Pro
 - Le navigateur ne reçoit jamais `proxy_ticket` ni `proxy_endpoint`.
 
 **Limitation opérationnelle actuelle :** le registre de tickets Gateway est process-local, comme le registre d'attachement écran existant. `WEB_SHADOW_ATTACH_STORE` est désactivé par défaut ; `memory` est accepté uniquement en test/développement. Le mode `redis` échoue explicitement tant que le store partagé Shadow n'est pas livré. Ne pas activer Shadow en production multi-réplique avant cette étape HA.
+
+
+## Stockage HA des tickets applicatifs Gateway
+
+Le mode `WEB_SHADOW_ATTACH_STORE=redis` est le seul mode autorisé pour un déploiement multi-réplique. Le registre Redis Shadow est isolé du registre SSH : ACL `openbastion-shadow`, namespace `openbastion:gateway:shadow-attach`, mot de passe et clé AES-256-GCM dédiés (`SHADOW_ATTACH_REDIS_*`). Les données Redis ne contiennent que les SHA-256 du cookie et du ticket applicatifs ainsi que la capacité Proxy chiffrée par AES-256-GCM ; les clés sont hachées par session et les opérations multi-réplicas sont atomiques via Lua. Les tickets sont à usage unique, l'exclusion d'un second observateur actif est atomique et la limite d'upgrade WebSocket est partagée entre réplicas.
+
+La connexion Redis exige TLS 1.3, validation du nom serveur, CA de confiance, certificat client, ACL dédiée et pré-vol Lua. Une panne Redis, un refus ACL ou une incompatibilité de version empêche l'émission ou la consommation du ticket ; aucun repli mémoire n'est permis en production. `memory` reste réservé aux tests et au développement. Le profil Docker Compose mono-hôte n'est pas une haute disponibilité Redis : un déploiement HA doit fournir un endpoint Redis hautement disponible avec persistance/continuité conformes à sa politique opérationnelle et les mêmes contrôles TLS, ACL et namespace.

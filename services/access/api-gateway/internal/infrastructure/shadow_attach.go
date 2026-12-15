@@ -1,6 +1,7 @@
 package infrastructure
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -126,4 +127,66 @@ func (r *ShadowAttachRegistry) pruneLocked(now time.Time) {
 			delete(r.upgrades, user)
 		}
 	}
+}
+
+// ShadowAttachStore is the shared persistence boundary for one-shot browser
+// tickets. Implementations must make registration and consumption atomic across
+// Gateway replicas and must never persist raw browser or Proxy capabilities.
+type ShadowAttachStore interface {
+	RegisterContext(context.Context, ShadowAttach) (string, string, error)
+	ConsumeContext(context.Context, string, string, string, time.Time) (ShadowAttach, error)
+	ReleaseSessionContext(context.Context, string, string) error
+	AllowUpgradeContext(context.Context, string, time.Time) (bool, error)
+}
+
+func (r *ShadowAttachRegistry) RegisterContext(ctx context.Context, a ShadowAttach) (string, string, error) {
+	if ctx == nil {
+		return "", "", ErrShadowAttachInvalid
+	}
+	if err := ctx.Err(); err != nil {
+		return "", "", err
+	}
+	cookie, ticket, err := r.Register(a)
+	if err != nil {
+		return "", "", err
+	}
+	if err := ctx.Err(); err != nil {
+		r.mu.Lock()
+		for token, entry := range r.entries {
+			if entry.attach.SessionID == a.SessionID && entry.attach.RequestID == a.RequestID {
+				delete(r.entries, token)
+			}
+		}
+		r.mu.Unlock()
+		return "", "", err
+	}
+	return cookie, ticket, nil
+}
+func (r *ShadowAttachRegistry) ConsumeContext(ctx context.Context, cookie, ticket, session string, now time.Time) (ShadowAttach, error) {
+	if ctx == nil {
+		return ShadowAttach{}, ErrShadowAttachInvalid
+	}
+	if err := ctx.Err(); err != nil {
+		return ShadowAttach{}, err
+	}
+	return r.Consume(cookie, ticket, session, now)
+}
+func (r *ShadowAttachRegistry) ReleaseSessionContext(ctx context.Context, session, request string) error {
+	if ctx == nil {
+		return ErrShadowAttachInvalid
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	r.ReleaseSession(session, request)
+	return nil
+}
+func (r *ShadowAttachRegistry) AllowUpgradeContext(ctx context.Context, user string, now time.Time) (bool, error) {
+	if ctx == nil {
+		return false, ErrShadowAttachInvalid
+	}
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	return r.AllowUpgrade(user, now), nil
 }

@@ -13,6 +13,10 @@ umask 077
 append_if_missing SSH_TERMINAL_REDIS_PASSWORD "$(hex32)"
 append_if_missing SSH_TERMINAL_REDIS_NAMESPACE "openbastion:gateway:ssh-terminal"
 append_if_missing SSH_TERMINAL_REDIS_ENCRYPTION_KEY "$(base64_32)"
+append_if_missing SHADOW_ATTACH_REDIS_PASSWORD "$(hex32)"
+append_if_missing SHADOW_ATTACH_REDIS_USERNAME "openbastion-shadow"
+append_if_missing SHADOW_ATTACH_REDIS_NAMESPACE "openbastion:gateway:shadow-attach"
+append_if_missing SHADOW_ATTACH_REDIS_ENCRYPTION_KEY "$(base64_32)"
 password="$(sed -n 's/^SSH_TERMINAL_REDIS_PASSWORD=//p' "$out" | tail -n 1)"
 namespace="$(sed -n 's/^SSH_TERMINAL_REDIS_NAMESPACE=//p' "$out" | tail -n 1)"
 encryption_key="$(sed -n 's/^SSH_TERMINAL_REDIS_ENCRYPTION_KEY=//p' "$out" | tail -n 1)"
@@ -20,5 +24,17 @@ case "$password" in *[!a-fA-F0-9]*|'') echo "init-redis.sh: SSH_TERMINAL_REDIS_P
 if [ "${#password}" -ne 64 ]; then echo "init-redis.sh: SSH_TERMINAL_REDIS_PASSWORD must contain 32 random bytes encoded as hex" >&2; exit 1; fi
 case "$namespace" in *[!a-zA-Z0-9:_-]*|'') echo "init-redis.sh: SSH_TERMINAL_REDIS_NAMESPACE contains invalid characters" >&2; exit 1 ;; esac
 if [ "$(printf '%s' "$encryption_key" | base64 -d 2>/dev/null | wc -c)" -ne 32 ]; then echo "init-redis.sh: SSH_TERMINAL_REDIS_ENCRYPTION_KEY must encode exactly 32 bytes" >&2; exit 1; fi
+shadow_password="$(sed -n 's/^SHADOW_ATTACH_REDIS_PASSWORD=//p' "$out" | tail -n 1)"
+shadow_namespace="$(sed -n 's/^SHADOW_ATTACH_REDIS_NAMESPACE=//p' "$out" | tail -n 1)"
+shadow_username="$(sed -n 's/^SHADOW_ATTACH_REDIS_USERNAME=//p' "$out" | tail -n 1)"
+shadow_key="$(sed -n 's/^SHADOW_ATTACH_REDIS_ENCRYPTION_KEY=//p' "$out" | tail -n 1)"
+ssh_username="$(sed -n 's/^SSH_TERMINAL_REDIS_USERNAME=//p' "$out" | tail -n 1)"
+ssh_key="$(sed -n 's/^SSH_TERMINAL_REDIS_ENCRYPTION_KEY=//p' "$out" | tail -n 1)"
+case "$shadow_password" in *[!a-fA-F0-9]*|'') echo "init-redis.sh: SHADOW_ATTACH_REDIS_PASSWORD must be a hex secret" >&2; exit 1 ;; esac
+if [ "${#shadow_password}" -ne 64 ]; then echo "init-redis.sh: SHADOW_ATTACH_REDIS_PASSWORD must contain 32 random bytes encoded as hex" >&2; exit 1; fi
+case "$shadow_namespace" in *[!a-zA-Z0-9:_-]*|'') echo "init-redis.sh: SHADOW_ATTACH_REDIS_NAMESPACE contains invalid characters" >&2; exit 1 ;; esac
+if [ "$shadow_namespace" = "$(sed -n 's/^SSH_TERMINAL_REDIS_NAMESPACE=//p' "$out" | tail -n 1)" ] || [ "$shadow_username" = "$ssh_username" ]; then echo "init-redis.sh: Shadow ACL identity and namespace must be isolated from SSH terminal" >&2; exit 1; fi
+if [ "$shadow_password" = "$password" ] || [ "$shadow_key" = "$ssh_key" ]; then echo "init-redis.sh: Shadow password and encryption key must be independent from SSH terminal" >&2; exit 1; fi
+if [ "$(printf '%s' "$shadow_key" | base64 -d 2>/dev/null | wc -c)" -ne 32 ]; then echo "init-redis.sh: SHADOW_ATTACH_REDIS_ENCRYPTION_KEY must encode exactly 32 bytes" >&2; exit 1; fi
 chmod 600 "$out"
-echo "init-redis.sh: Redis attach-registry secrets are present in $out (mode 0600)"
+echo "init-redis.sh: Redis SSH and Shadow attach-registry secrets are present in $out (mode 0600)"

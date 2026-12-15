@@ -104,7 +104,7 @@ func (g *GatewayServer) handleShadowAttachTicket(w http.ResponseWriter, r *http.
 	if cap := now.Add(30 * time.Second); expires.After(cap) {
 		expires = cap
 	}
-	cookieToken, appTicket, err := g.shadowAttaches.Register(gatewayinfra.ShadowAttach{SessionID: sessionID, UserID: id.UserID, RequestID: ticket.RequestID, Endpoint: ticket.ProxyEndpoint, ProxyTicket: ticket.ProxyTicket, ExpiresAt: expires})
+	cookieToken, appTicket, err := g.shadowAttaches.RegisterContext(r.Context(), gatewayinfra.ShadowAttach{SessionID: sessionID, UserID: id.UserID, RequestID: ticket.RequestID, Endpoint: ticket.ProxyEndpoint, ProxyTicket: ticket.ProxyTicket, ExpiresAt: expires})
 	if err != nil {
 		http.Error(w, "Shadow attach unavailable", http.StatusServiceUnavailable)
 		return
@@ -165,15 +165,16 @@ func (g *GatewayServer) handleShadowAttach(w http.ResponseWriter, r *http.Reques
 		_ = client.Close(websocket.StatusPolicyViolation, "invalid Shadow ticket message")
 		return
 	}
-	attach, err := g.shadowAttaches.Consume(cookie.Value, first.Ticket, sessionID, time.Now().UTC())
+	attach, err := g.shadowAttaches.ConsumeContext(r.Context(), cookie.Value, first.Ticket, sessionID, time.Now().UTC())
 	if err != nil {
 		writeScreenEnd(client, screenstream.EndCodeTicketInvalid, "ticket_invalid")
 		_ = client.Close(websocket.StatusPolicyViolation, "invalid Shadow attach")
 		return
 	}
-	defer g.shadowAttaches.ReleaseSession(sessionID, attach.RequestID)
-	if !g.shadowAttaches.AllowUpgrade(attach.UserID, time.Now().UTC()) {
-		_ = client.Close(websocket.StatusTryAgainLater, "Shadow upgrade rate limit")
+	defer func() { _ = g.shadowAttaches.ReleaseSessionContext(context.Background(), sessionID, attach.RequestID) }()
+	allowed, rateErr := g.shadowAttaches.AllowUpgradeContext(r.Context(), attach.UserID, time.Now().UTC())
+	if rateErr != nil || !allowed {
+		_ = client.Close(websocket.StatusTryAgainLater, "Shadow upgrade rate limit or store unavailable")
 		return
 	}
 	upstream, err := g.shadowDialer.DialShadow(r.Context(), attach.Endpoint, attach.ProxyTicket)

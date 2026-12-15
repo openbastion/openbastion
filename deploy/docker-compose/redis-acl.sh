@@ -15,10 +15,23 @@ tmp="$(mktemp "$acl_dir/users.acl.XXXXXX")"
 trap 'rm -f "$tmp"' EXIT HUP INT TERM
 printf 'user default off\nuser %s on >%s ~%s:* &%s:revocations +ping +get +set +hset +hget +hdel +exists +pexpire +pttl +incr +zadd +zcard +zscore +zrangebyscore +zrem +zremrangebyscore +sadd +smembers +srem +del +time +eval +evalsha +publish +subscribe +hello +client|setinfo\n' \
   "$username" "$password" "$namespace" "$namespace" > "$tmp"
+# Shadow tickets use a separate ACL identity, key namespace and AES key.
+if [ -n "${SHADOW_ATTACH_REDIS_PASSWORD:-}" ] || [ -n "${SHADOW_ATTACH_REDIS_NAMESPACE:-}" ]; then
+  shadow_username="${SHADOW_ATTACH_REDIS_USERNAME:-openbastion-shadow}"
+  shadow_password="${SHADOW_ATTACH_REDIS_PASSWORD:?SHADOW_ATTACH_REDIS_PASSWORD is required}"
+  shadow_namespace="${SHADOW_ATTACH_REDIS_NAMESPACE:?SHADOW_ATTACH_REDIS_NAMESPACE is required}"
+  case "$shadow_username" in *[!a-zA-Z0-9_-]*|'') echo "redis-acl: invalid Shadow username" >&2; exit 1 ;; esac
+  case "$shadow_namespace" in *[!a-zA-Z0-9:_-]*|'') echo "redis-acl: invalid Shadow namespace" >&2; exit 1 ;; esac
+  case "$shadow_password" in *[!a-fA-F0-9]*|'') echo "redis-acl: Shadow password must be a non-empty hex secret" >&2; exit 1 ;; esac
+  if [ "${#shadow_password}" -ne 64 ]; then echo "redis-acl: Shadow password must contain exactly 32 random bytes encoded as hex" >&2; exit 1; fi
+  if [ "$shadow_username" = "$username" ] || [ "$shadow_namespace" = "$namespace" ] || [ "$shadow_password" = "$password" ]; then echo "redis-acl: Shadow ACL identity, password and namespace must be isolated from SSH terminal" >&2; exit 1; fi
+  printf 'user %s on >%s ~%s:* +ping +get +set +hget +hset +hdel +hexists +exists +pexpireat +incr +time +eval +evalsha +hello +client|setinfo\n' \
+    "$shadow_username" "$shadow_password" "$shadow_namespace" >> "$tmp"
+fi
 chmod 0440 "$tmp"
 if [ "$(id -u)" -eq 0 ]; then chown 0:1000 "$tmp"; fi
 mv -f "$tmp" "$acl_dir/users.acl"
 if [ "$(id -u)" -eq 0 ]; then chown 0:1000 "$acl_dir"; fi
 chmod 0750 "$acl_dir"
 trap - EXIT HUP INT TERM
-echo "redis-acl: dedicated Gateway identity generated for namespace $namespace"
+echo "redis-acl: dedicated Gateway identities generated for SSH and configured Shadow namespaces"

@@ -72,7 +72,7 @@ type GatewayServer struct {
 	videoRecorder          VideoRecorderClient
 	httpClient             *http.Client
 	screenAttaches         *gatewayinfra.ScreenAttachRegistry
-	shadowAttaches         *gatewayinfra.ShadowAttachRegistry
+	shadowAttaches         gatewayinfra.ShadowAttachStore
 	sshTerminalSessions    gatewayinfra.SSHTerminalSessionStore
 	sshTerminalRelays      *gatewayinfra.SSHTerminalRelayRegistry
 	sshTerminalOwner       string
@@ -209,7 +209,7 @@ func (g *GatewayServer) WithScreenAttach(d interface {
 // WithShadowAttach wires the server-side app-ticket exchange and read-only WebSocket relay.
 func (g *GatewayServer) WithShadowAttach(d interface {
 	DialShadow(context.Context, string, string) (*websocket.Conn, error)
-}, store *gatewayinfra.ShadowAttachRegistry, secureCookie bool) *GatewayServer {
+}, store gatewayinfra.ShadowAttachStore, secureCookie bool) *GatewayServer {
 	g.shadowDialer = d
 	g.shadowAttaches = store
 	g.screenCookieSecure = secureCookie
