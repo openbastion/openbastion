@@ -3,7 +3,10 @@ package infrastructure
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"database/sql"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -318,6 +321,10 @@ func (s *PostgresStore) CurrentShadowRequest(ctx context.Context, sessionID stri
 }
 
 func (s *PostgresStore) mutateShadowState(ctx context.Context, sessionID, requestID string, mutate func(*domain.Session, *domain.ShadowRequest, *domain.ShadowBudget) error) (bool, error) {
+	return s.mutateShadowStateWithAudit(ctx, sessionID, requestID, nil, mutate)
+}
+
+func (s *PostgresStore) mutateShadowStateWithAudit(ctx context.Context, sessionID, requestID string, event *domain.ShadowAuditOutboxEvent, mutate func(*domain.Session, *domain.ShadowRequest, *domain.ShadowBudget) error) (bool, error) {
 	verified, err := s.Get(ctx, sessionID)
 	if err != nil {
 		return false, err
@@ -354,6 +361,14 @@ func (s *PostgresStore) mutateShadowState(ctx context.Context, sessionID, reques
 	}
 	if err := s.writeShadowState(ctx, tx, sess, r, b); err != nil {
 		return false, err
+	}
+	if event != nil {
+		if event.ID == "" || event.ActorID == "" || event.Action == "" || event.ResourceType == "" || event.ResourceID == "" {
+			return false, fmt.Errorf("invalid Shadow audit outbox event")
+		}
+		if err := insertShadowAuditOutbox(ctx, tx, *event, time.Now().UTC()); err != nil {
+			return false, err
+		}
 	}
 	if err := s.commitShadowState(ctx, tx, sess); err != nil {
 		return false, err
@@ -401,8 +416,20 @@ func (s *PostgresStore) StartShadowObservation(ctx context.Context, sessionID, r
 var errShadowAlreadyEnded = errors.New("Shadow observation already ended")
 
 func (s *PostgresStore) EndShadowObservation(ctx context.Context, sessionID, requestID, terminalStatus, reasonCode string, at time.Time) (domain.ShadowEndResult, bool, error) {
+	return s.endShadowObservation(ctx, sessionID, requestID, terminalStatus, reasonCode, at, nil)
+}
+
+func (s *PostgresStore) EndShadowObservationWithAudit(ctx context.Context, sessionID, requestID, terminalStatus, reasonCode string, at time.Time, eventID string) (domain.ShadowEndResult, bool, error) {
+	if eventID == "" {
+		return domain.ShadowEndResult{}, false, fmt.Errorf("missing Shadow audit event id")
+	}
+	event := &domain.ShadowAuditOutboxEvent{ID: eventID, Action: "session.shadow_ended", ResourceType: "session", ResourceID: sessionID, Success: true, DueAt: time.Now().UTC()}
+	return s.endShadowObservation(ctx, sessionID, requestID, terminalStatus, reasonCode, at, event)
+}
+
+func (s *PostgresStore) endShadowObservation(ctx context.Context, sessionID, requestID, terminalStatus, reasonCode string, at time.Time, event *domain.ShadowAuditOutboxEvent) (domain.ShadowEndResult, bool, error) {
 	var result domain.ShadowEndResult
-	changed, err := s.mutateShadowState(ctx, sessionID, requestID, func(_ *domain.Session, r *domain.ShadowRequest, b *domain.ShadowBudget) error {
+	mutate := func(_ *domain.Session, r *domain.ShadowRequest, b *domain.ShadowBudget) error {
 		if r.EndedAt != nil && domain.ShadowStatusTerminal(r.Status) {
 			result = domain.ShadowEndResult{ConsumedSeconds: r.ConsumedSeconds, OverrunSeconds: r.OverrunSeconds}
 			return errShadowAlreadyEnded
@@ -421,12 +448,127 @@ func (s *PostgresStore) EndShadowObservation(ctx context.Context, sessionID, req
 		default:
 			// An approved but not yet attached request can be cancelled without consuming budget.
 		}
-		return r.End(terminalStatus, reasonCode, result, at)
-	})
+		if err := r.End(terminalStatus, reasonCode, result, at); err != nil {
+			return err
+		}
+		if event != nil {
+			event.ActorID = r.ObserverUserID
+			event.Details = map[string]string{"protocol": r.Protocol, "shadow_request_id": r.ID, "status": r.Status,
+				"reason_code": reasonCode, "consumed_seconds": fmt.Sprintf("%d", result.ConsumedSeconds), "overrun_seconds": fmt.Sprintf("%d", result.OverrunSeconds)}
+		}
+		return nil
+	}
+	var changed bool
+	var err error
+	if event == nil {
+		changed, err = s.mutateShadowState(ctx, sessionID, requestID, mutate)
+	} else {
+		changed, err = s.mutateShadowStateWithAudit(ctx, sessionID, requestID, event, mutate)
+	}
 	if errors.Is(err, errShadowAlreadyEnded) {
 		return result, false, nil
 	}
 	return result, changed, err
+}
+
+func insertShadowAuditOutbox(ctx context.Context, tx *sql.Tx, event domain.ShadowAuditOutboxEvent, now time.Time) error {
+	details, err := json.Marshal(event.Details)
+	if err != nil {
+		return err
+	}
+	dueAt := event.DueAt
+	if dueAt.IsZero() {
+		dueAt = now
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO session_shadow_audit_outbox
+		(event_id,actor_id,action,resource_type,resource_id,details,success,due_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`, event.ID, event.ActorID, event.Action, event.ResourceType, event.ResourceID, details, event.Success, dueAt)
+	return err
+}
+
+func (s *PostgresStore) ClaimShadowAuditEvents(ctx context.Context, now time.Time, lease time.Duration, limit int) ([]domain.ShadowAuditOutboxEvent, error) {
+	if lease <= 0 || limit < 1 {
+		return nil, fmt.Errorf("invalid Shadow audit lease or batch size")
+	}
+	if limit > 100 {
+		limit = 100
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	rows, err := tx.QueryContext(ctx, `SELECT event_id,actor_id,action,resource_type,resource_id,details,success,attempts
+		FROM session_shadow_audit_outbox WHERE due_at <= $1 AND (lease_until IS NULL OR lease_until <= $1)
+		ORDER BY due_at,event_id LIMIT $2 FOR UPDATE SKIP LOCKED`, now, limit)
+	if err != nil {
+		return nil, err
+	}
+	var out []domain.ShadowAuditOutboxEvent
+	for rows.Next() {
+		var event domain.ShadowAuditOutboxEvent
+		var details []byte
+		if err := rows.Scan(&event.ID, &event.ActorID, &event.Action, &event.ResourceType, &event.ResourceID, &details, &event.Success, &event.Attempts); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		if err := json.Unmarshal(details, &event.Details); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		out = append(out, event)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
+	}
+	rows.Close()
+	for i := range out {
+		var raw [16]byte
+		if _, err := rand.Read(raw[:]); err != nil {
+			return nil, err
+		}
+		token := hex.EncodeToString(raw[:])
+		until := now.Add(lease)
+		if _, err := tx.ExecContext(ctx, `UPDATE session_shadow_audit_outbox SET lease_until=$1,lease_token=$2,attempts=attempts+1 WHERE event_id=$3`, until, token, out[i].ID); err != nil {
+			return nil, err
+		}
+		out[i].LeaseUntil, out[i].LeaseToken, out[i].Attempts = &until, token, out[i].Attempts+1
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (s *PostgresStore) CompleteShadowAuditEvent(ctx context.Context, eventID, leaseToken string) error {
+	result, err := s.db.ExecContext(ctx, `DELETE FROM session_shadow_audit_outbox WHERE event_id=$1 AND lease_token=$2`, eventID, leaseToken)
+	if err != nil {
+		return err
+	}
+	count, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if count != 1 {
+		return domain.ErrConflict
+	}
+	return nil
+}
+
+func (s *PostgresStore) RetryShadowAuditEvent(ctx context.Context, eventID, leaseToken string, dueAt time.Time) error {
+	result, err := s.db.ExecContext(ctx, `UPDATE session_shadow_audit_outbox SET due_at=$1,lease_until=NULL,lease_token=NULL WHERE event_id=$2 AND lease_token=$3`, dueAt, eventID, leaseToken)
+	if err != nil {
+		return err
+	}
+	count, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if count != 1 {
+		return domain.ErrConflict
+	}
+	return nil
 }
 
 func (s *PostgresStore) ReleaseShadowReservation(ctx context.Context, sessionID, requestID string) (bool, error) {
@@ -436,3 +578,4 @@ func (s *PostgresStore) ReleaseShadowReservation(ctx context.Context, sessionID,
 }
 
 var _ domain.ShadowRepository = (*PostgresStore)(nil)
+var _ domain.ShadowAuditOutboxRepository = (*PostgresStore)(nil)

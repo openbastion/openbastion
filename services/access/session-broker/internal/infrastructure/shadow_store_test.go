@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -220,5 +221,94 @@ func TestPostgresShadowStore_ConcurrentRequestsAndReservationsAreSerialized(t *t
 	}
 	if successes != 1 || conflicts != 1 {
 		t.Fatalf("concurrent reservation successes=%d conflicts=%d", successes, conflicts)
+	}
+}
+
+func TestPostgresShadowAuditOutbox_EndAndAuditObligationCommitAtomically(t *testing.T) {
+	db := testDB(t)
+	store := infrastructure.NewPostgresStore(db, testMetadataKey)
+	ctx := context.Background()
+	if _, err := db.ExecContext(ctx, `DELETE FROM session_shadow_audit_outbox`); err != nil {
+		t.Fatal(err)
+	}
+	session, request := createShadowFixture(t, store)
+	if err := store.CreateShadowRequest(ctx, request); err != nil {
+		t.Fatal(err)
+	}
+	decidedAt := request.RequestedAt.Add(time.Second)
+	if changed, err := store.DecideShadowRequest(ctx, session.ID, request.ID, request.RequesterUserID, domain.ShadowDecisionApprove, decidedAt); err != nil || !changed {
+		t.Fatalf("approve: %v %v", changed, err)
+	}
+	if _, err := store.ReserveShadowBudget(ctx, session.ID, request.ID, 1800, decidedAt.Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	startedAt := decidedAt.Add(2 * time.Second)
+	if changed, err := store.StartShadowObservation(ctx, session.ID, request.ID, startedAt); err != nil || !changed {
+		t.Fatalf("start: %v %v", changed, err)
+	}
+	endedAt := startedAt.Add(17 * time.Minute)
+	eventID := uniqueID("shadow-audit-event")
+	result, changed, err := store.EndShadowObservationWithAudit(ctx, session.ID, request.ID, domain.ShadowEnded, "observer_closed", endedAt, eventID)
+	if err != nil || !changed || result.ConsumedSeconds != 1020 {
+		t.Fatalf("end with outbox: result=%+v changed=%v err=%v", result, changed, err)
+	}
+	var action, actor, resource string
+	var details []byte
+	if err := db.QueryRowContext(ctx, `SELECT action,actor_id,resource_id,details FROM session_shadow_audit_outbox WHERE event_id=$1`, eventID).Scan(&action, &actor, &resource, &details); err != nil {
+		t.Fatalf("outbox row missing after end: %v", err)
+	}
+	if action != "session.shadow_ended" || actor != request.ObserverUserID || resource != session.ID || !strings.Contains(string(details), "1020") {
+		t.Fatalf("wrong durable audit event: %s %s %s %s", action, actor, resource, details)
+	}
+
+	now := time.Now().UTC()
+	claimed, err := store.ClaimShadowAuditEvents(ctx, now, 30*time.Second, 10)
+	if err != nil || len(claimed) != 1 || claimed[0].LeaseToken == "" || claimed[0].Attempts != 1 {
+		t.Fatalf("claim: %+v %v", claimed, err)
+	}
+	retryAt := now.Add(time.Minute)
+	if err := store.RetryShadowAuditEvent(ctx, claimed[0].ID, claimed[0].LeaseToken, retryAt); err != nil {
+		t.Fatal(err)
+	}
+	if pending, err := store.ClaimShadowAuditEvents(ctx, now, 30*time.Second, 10); err != nil || len(pending) != 0 {
+		t.Fatalf("retried event was claimed before due time: %+v %v", pending, err)
+	}
+	reclaimed, err := store.ClaimShadowAuditEvents(ctx, retryAt.Add(time.Second), 30*time.Second, 10)
+	if err != nil || len(reclaimed) != 1 || reclaimed[0].Attempts != 2 || reclaimed[0].LeaseToken == claimed[0].LeaseToken {
+		t.Fatalf("reclaim after backoff: %+v %v", reclaimed, err)
+	}
+	if err := store.CompleteShadowAuditEvent(ctx, reclaimed[0].ID, reclaimed[0].LeaseToken); err != nil {
+		t.Fatal(err)
+	}
+	var count int
+	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM session_shadow_audit_outbox WHERE event_id=$1`, eventID).Scan(&count); err != nil || count != 0 {
+		t.Fatalf("completed outbox rows=%d err=%v", count, err)
+	}
+
+	// A duplicate event ID makes the whole end transaction fail; state cannot commit without
+	// its durable audit obligation.
+	duplicateEventID := uniqueID("shadow-audit-duplicate")
+	if _, err := db.ExecContext(ctx, `INSERT INTO session_shadow_audit_outbox (event_id,actor_id,action,resource_type,resource_id,details,success,due_at) VALUES ($1,$2,$3,$4,$5,'{}'::jsonb,TRUE,now())`, duplicateEventID, "observer", "session.shadow_ended", "session", "retained-event"); err != nil {
+		t.Fatal(err)
+	}
+	session2, request2 := createShadowFixture(t, store)
+	if err := store.CreateShadowRequest(ctx, request2); err != nil {
+		t.Fatal(err)
+	}
+	if changed, err := store.DecideShadowRequest(ctx, session2.ID, request2.ID, request2.RequesterUserID, domain.ShadowDecisionApprove, request2.RequestedAt.Add(time.Second)); err != nil || !changed {
+		t.Fatalf("approve second: %v %v", changed, err)
+	}
+	if _, err := store.ReserveShadowBudget(ctx, session2.ID, request2.ID, 1800, request2.RequestedAt.Add(2*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if changed, err := store.StartShadowObservation(ctx, session2.ID, request2.ID, request2.RequestedAt.Add(3*time.Second)); err != nil || !changed {
+		t.Fatalf("start second: %v %v", changed, err)
+	}
+	if _, _, err := store.EndShadowObservationWithAudit(ctx, session2.ID, request2.ID, domain.ShadowEnded, "observer_closed", request2.RequestedAt.Add(4*time.Second), duplicateEventID); err == nil {
+		t.Fatal("duplicate outbox id unexpectedly committed")
+	}
+	current, _, err := store.GetShadowRequest(ctx, session2.ID, request2.ID)
+	if err != nil || current.Status != domain.ShadowActive {
+		t.Fatalf("end state committed without outbox: request=%+v err=%v", current, err)
 	}
 }

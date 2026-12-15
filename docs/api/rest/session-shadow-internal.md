@@ -1,6 +1,6 @@
 # Contrats internes — Session Shadow (ADR-0205)
 
-**Statut :** contrat initial partiellement implémenté : politique Vault, domaine/persistance Broker, orchestration MFA/Authorization/audit et routes HTTP Broker de demande/décision sont livrés sur la PR #514. La façade Gateway pour le step-up, la demande, la lecture de l'état courant et la décision est également livrée. La lecture d’état, l’attachement proxy, la notification sur le flux existant et le worker de dette d’audit restent à réaliser. Transport HTTP/JSON sous mTLS (ADR-0050). Les DTO internes Broker utilisent le camelCase du contrat REST ; les réponses runtime du Vault conservent le snake_case explicite de leur contrat.
+**Statut :** contrat initial partiellement implémenté : politique Vault, domaine/persistance Broker, orchestration MFA/Authorization/audit et routes HTTP Broker de demande/décision sont livrés sur la PR #514. La façade Gateway pour le step-up, la demande, la lecture de l'état courant et la décision est également livrée. La lecture d’état et la façade de demande/décision sont livrées. Le worker durable d’audit Shadow est livré pour les événements post-transition ; l’attachement proxy, le callback de fermeture et la notification sur le flux existant restent à intégrer. Transport HTTP/JSON sous mTLS (ADR-0050). Les DTO internes Broker utilisent le camelCase du contrat REST ; les réponses runtime du Vault conservent le snake_case explicite de leur contrat.
 
 ## Identités et principes
 

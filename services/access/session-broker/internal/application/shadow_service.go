@@ -219,6 +219,21 @@ func (s *ShadowService) Current(ctx context.Context, actorID, sessionID string) 
 	return request, nil
 }
 
+// ReportEnded accepts only the proxy's closure fact. The Broker supplies the end timestamp,
+// calculates elapsed duration in the repository, and atomically persists the result with a
+// durable signed-audit delivery obligation. The callback has no duration or actor parameter.
+func (s *ShadowService) ReportEnded(ctx context.Context, sessionID, requestID, reasonCode string) (domain.ShadowEndResult, bool, error) {
+	outbox, ok := s.shadow.(domain.ShadowAuditOutboxRepository)
+	if !ok || sessionID == "" || requestID == "" {
+		return domain.ShadowEndResult{}, false, domain.ErrUnavailable
+	}
+	eventID, err := s.newID()
+	if err != nil {
+		return domain.ShadowEndResult{}, false, fmt.Errorf("%w: generating Shadow audit event id", domain.ErrUnavailable)
+	}
+	return outbox.EndShadowObservationWithAudit(ctx, sessionID, requestID, domain.ShadowEnded, reasonCode, s.now().UTC(), eventID)
+}
+
 // Decide is requester-only and uses the repository's atomic compare-and-swap. The audit
 // acknowledgement precedes the state transition; a racing/duplicate decision cannot win twice.
 func (s *ShadowService) Decide(ctx context.Context, actorID, sessionID, requestID, decision string) (bool, error) {

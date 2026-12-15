@@ -167,6 +167,11 @@ func runService() {
 	ctx, stopWorkflowDispatch := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stopWorkflowDispatch()
 	go svc.RunWorkflowDispatch(ctx)
+	if pgStore != nil {
+		shadowAuditOutbox := application.NewShadowAuditOutboxDispatcher(pgStore, audit)
+		go shadowAuditOutbox.Run(ctx)
+		log.Printf("session-broker: durable Shadow lifecycle audit outbox enabled (at-least-once delivery)")
+	}
 	log.Printf("session-broker: sessions and requests past their end are expired every %ds, each expiry written to the audit", sweep)
 
 	// What the refused reads of one user may write to the audit (ADR-0020): a burst, then a

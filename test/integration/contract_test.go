@@ -360,6 +360,7 @@ func TestContract_EveryInternalRouteCarriesTheFieldsOfItsProtoMessage_OrSaysWhyN
 var anonymousAllowed = map[string]string{
 	"services/proxy/ssh-proxy/internal/interfaces/ssh_tunnel.go":                        "bounded, signed Audit Service detail maps for ADR-0204 tunnel open/close/refusal events; not a client JSON DTO",
 	"services/access/workflow-service/internal/infrastructure/memory_approval.go":       "dynamic audit detail map stored in AuditOutboxEvent.Details; it is nested under EmitEventRequest.details, not a standalone request body",
+	"services/access/session-broker/internal/infrastructure/shadow_store.go":            "ADR-0205 signed audit detail map nested inside durable ShadowAuditOutboxEvent.Details; not a standalone JSON request/response DTO",
 	"services/access/workflow-service/internal/infrastructure/postgres_approval.go":     "dynamic audit detail map stored in AuditOutboxEvent.Details; it is nested under EmitEventRequest.details, not a standalone request body",
 	"services/access/workflow-service/internal/interfaces/http.go":                      "the snake_case map literal is the strict allowlist of HTTP query parameter names, not a JSON body",
 	"services/access/api-gateway/internal/interfaces/http_directory_users.go":           "the snake_case map literal is requested_count nested in EmitEventRequest.details; the enclosing gatewayAuditEventRequest is paired with the Audit Protobuf contract",
