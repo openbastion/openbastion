@@ -276,7 +276,7 @@ ports applicatifs Go et les appels internes sont détaillés dans
 | Flux | RPC | Garantie normative |
 |---|---|---|
 | Gateway → Broker | `StartShadowStepUp`, `CreateShadowRequest`, `GetCurrentShadowRequest`, `DecideShadowRequest`, `IssueShadowAttachTicket`, `RevokeShadowObservation` | Identité reconstruite dans `RequestContext`; MFA grant conservé dans le Broker; demande et budget atomiques. |
-| Proxy → Broker | `ReportShadowEnded` | Appel mTLS du proxy graphique uniquement ; rapporte la fermeture effective et le temps consommé. |
+| Proxy → Broker | `ReportShadowEnded` | Appel mTLS du proxy graphique uniquement ; confirme la fermeture. Le Broker calcule la durée depuis `active_since` avec son horloge serveur. |
 | Broker → Vault | `VaultShadowPolicy.GetShadowPolicy` | Politique de compte uniquement, jamais de secret ni de décision d'autorisation. |
 | Gateway → Vault Admin | `VaultAccountAdmin.GetShadowPolicy`, `SetShadowPolicy` | Lecture et configuration par un administrateur de compte ; `vault.shadow_policy_set` acquitté avant persistance. |
 | Broker → Proxy | `ShadowProxyControl.CreateShadowAttachment`, `RevokeShadowAttachment`, `NotifyShadowRequester` (contrats HTTP/JSON sous mTLS) | Capacité opaque one-shot liée à session/demande/observateur ; notification dans le flux existant du demandeur ; aucun `EstablishSession` ni scope Vault. |

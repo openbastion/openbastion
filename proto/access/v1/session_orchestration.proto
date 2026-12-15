@@ -172,7 +172,11 @@ message ShadowRequest {
   google.protobuf.Timestamp expires_at = 13;
   google.protobuf.Timestamp decided_at = 14;
   google.protobuf.Timestamp ended_at = 15;
-  int32 consumed_seconds = 16; // budget agrégé par session cible, jamais réinitialisé par reconnexion
+  int32 budget_consumed_seconds = 16; // budget agrégé par session cible, jamais réinitialisé par reconnexion
+  google.protobuf.Timestamp observation_expires_at = 17; // deadline serveur, fixée à l'attachement effectif
+  int32 consumed_seconds = 18; // durée de cette demande, calculée par le Broker
+  int32 overrun_seconds = 19; // dépassement du créneau réservé, mesuré par le Broker
+  string end_reason_code = 20;
 }
 enum ShadowRequestStatus {
   SHADOW_REQUEST_STATUS_UNSPECIFIED = 0;
@@ -211,7 +215,10 @@ message ReportShadowEndedRequest {
   openbastion.common.v1.RequestContext context = 1; // calling_service_id = proxy RDP/VNC ; actor_user_id vide
   string session_id = 2;
   string request_id = 3;
-  uint32 consumed_seconds = 4;
-  string reason_code = 5;
+  string reason_code = 4;
 }
-message ReportShadowEndedResponse { bool recorded = 1; }
+message ReportShadowEndedResponse {
+  bool recorded = 1;
+  uint32 consumed_seconds = 2; // calculé par le Broker depuis active_since et son horloge serveur
+  uint32 overrun_seconds = 3; // non nul si le proxy a dépassé le créneau réservé
+}

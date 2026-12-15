@@ -172,6 +172,14 @@ func CanonicalMetadata(s *Session) []byte {
 	if s.SSHTunnelAllowed {
 		b = append(b, tunnelTail)
 	}
+	// The current Shadow request and its budget are a security decision projection (ADR-0205).
+	// Keep the tail absent for every pre-ADR-0205 session so its existing MAC remains byte-for-byte.
+	if s.ShadowRequestID != "" || len(s.ShadowStateDigest) != 0 {
+		b = append(b, shadowTail)
+		str(s.ShadowRequestID)
+		b = binary.BigEndian.AppendUint32(b, uint32(len(s.ShadowStateDigest)))
+		b = append(b, s.ShadowStateDigest...)
+	}
 	return b
 }
 
@@ -179,6 +187,7 @@ func CanonicalMetadata(s *Session) []byte {
 const (
 	reviewTail = 0x01
 	tunnelTail = 0x02
+	shadowTail = 0x03
 )
 
 // MetadataDigest is the SHA-256 of the canonical form: what the Audit Service will hold as the head

@@ -77,7 +77,8 @@ sequenceDiagram
     P->>A: HELLO read-only + keyframe déjà acquittée
     P->>A: frames acquittées suivantes
     P->>R: enregistrement normal inchangé
-    P->>AU: session.shadow_ended (fin ou révocation)
+    P->>B: ReportShadowEnded (fermeture confirmée, sans durée déclarée)
+    B->>AU: session.shadow_ended (durée calculée depuis active_since par l'horloge du Broker)
 ```
 
 ## Hub de frames côté proxy
@@ -111,7 +112,7 @@ sequenceDiagram
 ### Proxy → Audit Service
 
 - `session.shadow_started` est acquitté avant HELLO et avant la première image.
-- `session.shadow_ended` est émis à la fermeture, à l'expiration, à la révocation ou à la perte d'une dépendance requise.
+- Le proxy confirme la fermeture au Broker ; celui-ci calcule la durée avec son horloge serveur, persiste le résultat par demande pour rendre le callback idempotent, et émet `session.shadow_ended` à la fermeture, à l'expiration, à la révocation ou à la perte d'une dépendance requise.
 - Les détails bornés corrèlent `sessionId`, `observerUserId`, `requesterUserId`, `requestId`, `protocol`, `reason` et `ticketReference`. Aucun contenu d'écran, secret ou contenu de presse-papiers n'est ajouté aux événements.
 
 ## Modèle de persistance à implémenter

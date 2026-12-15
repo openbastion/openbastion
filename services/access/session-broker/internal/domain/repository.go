@@ -153,6 +153,21 @@ type SessionRepository interface {
 	MarkReviewOverdueAudited(ctx context.Context, id string) error
 }
 
+// ShadowRepository persists the current Shadow request and its cumulative target-session budget.
+// Implementations serialize by session_id, verify the session's ADR-0116 MAC/head, and atomically
+// update the signed Shadow-state digest on every transition (ADR-0205).
+type ShadowRepository interface {
+	CreateShadowRequest(ctx context.Context, request *ShadowRequest) error
+	GetShadowRequest(ctx context.Context, sessionID, requestID string) (*ShadowRequest, *ShadowBudget, error)
+	CurrentShadowRequest(ctx context.Context, sessionID string) (*ShadowRequest, *ShadowBudget, error)
+	DecideShadowRequest(ctx context.Context, sessionID, requestID, requesterID, decision string, at time.Time) (bool, error)
+	MarkShadowNotificationDelivered(ctx context.Context, sessionID, requestID string, at time.Time) (bool, error)
+	ReserveShadowBudget(ctx context.Context, sessionID, requestID string, seconds int, at time.Time) (*ShadowBudget, error)
+	StartShadowObservation(ctx context.Context, sessionID, requestID string, at time.Time) (bool, error)
+	EndShadowObservation(ctx context.Context, sessionID, requestID, terminalStatus, reasonCode string, at time.Time) (ShadowEndResult, bool, error)
+	ReleaseShadowReservation(ctx context.Context, sessionID, requestID string) (bool, error)
+}
+
 // AfterUseNotice is what the Vault is told when a session ends (ADR-0044).
 type AfterUseNotice struct {
 	SessionID, AccountID string

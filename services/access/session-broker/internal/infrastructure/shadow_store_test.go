@@ -1,0 +1,224 @@
+package infrastructure_test
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/openbastion/openbastion/services/access/session-broker/internal/domain"
+	"github.com/openbastion/openbastion/services/access/session-broker/internal/infrastructure"
+)
+
+func createShadowFixture(t *testing.T, store *infrastructure.PostgresStore) (*domain.Session, *domain.ShadowRequest) {
+	t.Helper()
+	ctx := context.Background()
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	session := &domain.Session{
+		ID: uniqueID("shadow-session"), Status: domain.StatusActive, Protocol: domain.ShadowProtocolRDP,
+		RequestedBy: uniqueID("requester"), PrivilegedAccountID: uniqueID("account"),
+		Justification: "incident INC-205", CreatedAt: now, ExpiresAt: now.Add(2 * time.Hour),
+	}
+	if err := store.Save(ctx, session); err != nil {
+		t.Fatalf("save target session: %v", err)
+	}
+	request := &domain.ShadowRequest{
+		ID: fmt.Sprintf("shd_%032x", time.Now().UnixNano()), SessionID: session.ID,
+		ObserverUserID: uniqueID("observer"), RequesterUserID: session.RequestedBy,
+		AccountID: session.PrivilegedAccountID, Protocol: session.Protocol,
+		Status: domain.ShadowPendingConsent, ConsentMode: domain.ShadowConsentExplicit,
+		Justification: "Investigate incident INC-205", TicketReference: "INC-205",
+		DurationMinutes: 30, RequestedAt: now, ExpiresAt: session.ExpiresAt, Revision: 1,
+	}
+	return session, request
+}
+
+func TestPostgresShadowStore_LifecycleAndCumulativeBudgetAreBoundToSessionMAC(t *testing.T) {
+	db := testDB(t)
+	store := infrastructure.NewPostgresStore(db, testMetadataKey)
+	ctx := context.Background()
+	session, request := createShadowFixture(t, store)
+	if err := store.CreateShadowRequest(ctx, request); err != nil {
+		t.Fatalf("create Shadow request: %v", err)
+	}
+
+	got, budget, err := store.CurrentShadowRequest(ctx, session.ID)
+	if err != nil {
+		t.Fatalf("read pending request: %v", err)
+	}
+	if got.Status != domain.ShadowPendingConsent || budget.ConsumedSeconds != 0 || got.ID != request.ID {
+		t.Fatalf("unexpected initial Shadow state: request=%+v budget=%+v", got, budget)
+	}
+
+	decidedAt := request.RequestedAt.Add(time.Second)
+	if changed, err := store.DecideShadowRequest(ctx, session.ID, request.ID, request.RequesterUserID, domain.ShadowDecisionApprove, decidedAt); err != nil || !changed {
+		t.Fatalf("approve request: changed=%v err=%v", changed, err)
+	}
+	if _, err := store.ReserveShadowBudget(ctx, session.ID, request.ID, 1800, decidedAt.Add(time.Second)); err != nil {
+		t.Fatalf("reserve 30 minutes: %v", err)
+	}
+	startedAt := decidedAt.Add(2 * time.Second)
+	if changed, err := store.StartShadowObservation(ctx, session.ID, request.ID, startedAt); err != nil || !changed {
+		t.Fatalf("start observation: changed=%v err=%v", changed, err)
+	}
+	got, budget, err = store.GetShadowRequest(ctx, session.ID, request.ID)
+	if err != nil {
+		t.Fatalf("read active request: %v", err)
+	}
+	if got.Status != domain.ShadowActive || got.ObservationExpiresAt == nil || !got.ObservationExpiresAt.Equal(startedAt.Add(30*time.Minute)) || budget.ActiveRequestID != request.ID {
+		t.Fatalf("observation deadline or active budget missing: request=%+v budget=%+v", got, budget)
+	}
+
+	endedAt := startedAt.Add(20 * time.Minute)
+	endResult, changed, err := store.EndShadowObservation(ctx, session.ID, request.ID, domain.ShadowEnded, "observer_closed", endedAt)
+	if err != nil || !changed {
+		t.Fatalf("end observation: changed=%v result=%+v err=%v", changed, endResult, err)
+	}
+	if endResult.ConsumedSeconds != 1200 || endResult.OverrunSeconds != 0 {
+		t.Fatalf("server-measured end result: %+v", endResult)
+	}
+	retryResult, changed, err := store.EndShadowObservation(ctx, session.ID, request.ID, domain.ShadowEnded, "observer_closed", endedAt.Add(time.Second))
+	if err != nil || changed || retryResult != endResult {
+		t.Fatalf("idempotent close retry: changed=%v result=%+v err=%v", changed, retryResult, err)
+	}
+	got, budget, err = store.CurrentShadowRequest(ctx, session.ID)
+	if err != nil {
+		t.Fatalf("read ended request: %v", err)
+	}
+	if got.Status != domain.ShadowEnded || got.ConsumedSeconds != 1200 || got.OverrunSeconds != 0 || got.EndReasonCode != "observer_closed" || budget.ConsumedSeconds != 1200 || budget.ReservedSeconds != 0 || budget.ActiveRequestID != "" || budget.RemainingSeconds() != 2400 {
+		t.Fatalf("cumulative budget not committed: request=%+v budget=%+v", got, budget)
+	}
+
+	// A second request on the same target session inherits the already-consumed 20 minutes.
+	second := *request
+	second.ID = fmt.Sprintf("shd_%032x", time.Now().UnixNano()+2)
+	second.ObserverUserID = uniqueID("observer-second")
+	second.Status, second.DurationMinutes = domain.ShadowPendingConsent, 60
+	second.RequestedAt, second.ExpiresAt = endedAt.Add(time.Second), session.ExpiresAt
+	second.DecidedAt, second.EndedAt, second.ObservationExpiresAt = nil, nil, nil
+	second.ConsumedSeconds, second.OverrunSeconds, second.EndReasonCode = 0, 0, ""
+	second.Revision = 1
+	if err := store.CreateShadowRequest(ctx, &second); err != nil {
+		t.Fatalf("create second request: %v", err)
+	}
+	if changed, err := store.DecideShadowRequest(ctx, session.ID, second.ID, second.RequesterUserID, domain.ShadowDecisionApprove, second.RequestedAt.Add(time.Second)); err != nil || !changed {
+		t.Fatalf("approve second request: changed=%v err=%v", changed, err)
+	}
+	if _, err := store.ReserveShadowBudget(ctx, session.ID, second.ID, 2401, second.RequestedAt.Add(2*time.Second)); !errors.Is(err, domain.ErrShadowBudgetExceeded) {
+		t.Fatalf("second request exceeded the aggregate one-hour cap: %v", err)
+	}
+	reserved, err := store.ReserveShadowBudget(ctx, session.ID, second.ID, 2400, second.RequestedAt.Add(2*time.Second))
+	if err != nil || reserved.RemainingSeconds() != 0 {
+		t.Fatalf("reserve only the remaining aggregate budget: budget=%+v err=%v", reserved, err)
+	}
+}
+
+func TestPostgresShadowStore_TamperedProjectionFailsClosed(t *testing.T) {
+	db := testDB(t)
+	store := infrastructure.NewPostgresStore(db, testMetadataKey)
+	ctx := context.Background()
+	session, request := createShadowFixture(t, store)
+	if err := store.CreateShadowRequest(ctx, request); err != nil {
+		t.Fatalf("create Shadow request: %v", err)
+	}
+	if _, err := db.ExecContext(ctx, `UPDATE session_shadow_requests SET justification=$1 WHERE id=$2`, "Tampered but still valid justification", request.ID); err != nil {
+		t.Fatalf("tamper request projection: %v", err)
+	}
+	if _, _, err := store.CurrentShadowRequest(ctx, session.ID); !errors.Is(err, domain.ErrMetadataIntegrity) {
+		t.Fatalf("tampered request projection error = %v, want ErrMetadataIntegrity", err)
+	}
+}
+
+func TestPostgresShadowStore_TamperedBudgetFailsClosed(t *testing.T) {
+	db := testDB(t)
+	store := infrastructure.NewPostgresStore(db, testMetadataKey)
+	ctx := context.Background()
+	session, request := createShadowFixture(t, store)
+	if err := store.CreateShadowRequest(ctx, request); err != nil {
+		t.Fatalf("create Shadow request: %v", err)
+	}
+	if _, err := db.ExecContext(ctx, `UPDATE session_shadow_budgets SET consumed_seconds=1 WHERE session_id=$1`, session.ID); err != nil {
+		t.Fatalf("tamper budget projection: %v", err)
+	}
+	if _, _, err := store.CurrentShadowRequest(ctx, session.ID); !errors.Is(err, domain.ErrMetadataIntegrity) {
+		t.Fatalf("tampered budget projection error = %v, want ErrMetadataIntegrity", err)
+	}
+}
+
+func TestPostgresShadowStore_ConcurrentRequestsAndReservationsAreSerialized(t *testing.T) {
+	db := testDB(t)
+	first := infrastructure.NewPostgresStore(db, testMetadataKey)
+	second := infrastructure.NewPostgresStore(db, testMetadataKey)
+	ctx := context.Background()
+	session, request := createShadowFixture(t, first)
+
+	other := *request
+	other.ID = fmt.Sprintf("shd_%032x", time.Now().UnixNano()+1)
+	other.ObserverUserID = uniqueID("observer-racer")
+	var wg sync.WaitGroup
+	results := make(chan error, 2)
+	for _, candidate := range []*domain.ShadowRequest{request, &other} {
+		store := first
+		if candidate == &other {
+			store = second
+		}
+		wg.Add(1)
+		go func(store *infrastructure.PostgresStore, candidate *domain.ShadowRequest) {
+			defer wg.Done()
+			results <- store.CreateShadowRequest(ctx, candidate)
+		}(store, candidate)
+	}
+	wg.Wait()
+	close(results)
+	successes, conflicts := 0, 0
+	for err := range results {
+		if err == nil {
+			successes++
+			continue
+		}
+		if errors.Is(err, domain.ErrConflict) {
+			conflicts++
+			continue
+		}
+		t.Fatalf("concurrent create: %v", err)
+	}
+	if successes != 1 || conflicts != 1 {
+		t.Fatalf("concurrent create successes=%d conflicts=%d", successes, conflicts)
+	}
+	current, _, err := first.CurrentShadowRequest(ctx, session.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if changed, err := first.DecideShadowRequest(ctx, session.ID, current.ID, current.RequesterUserID, domain.ShadowDecisionApprove, current.RequestedAt.Add(time.Second)); err != nil || !changed {
+		t.Fatalf("approve current: changed=%v err=%v", changed, err)
+	}
+	var reserveWG sync.WaitGroup
+	reserveResults := make(chan error, 2)
+	for _, store := range []*infrastructure.PostgresStore{first, second} {
+		reserveWG.Add(1)
+		go func(store *infrastructure.PostgresStore) {
+			defer reserveWG.Done()
+			_, err := store.ReserveShadowBudget(ctx, session.ID, current.ID, 1800, current.RequestedAt.Add(2*time.Second))
+			reserveResults <- err
+		}(store)
+	}
+	reserveWG.Wait()
+	close(reserveResults)
+	successes, conflicts = 0, 0
+	for err := range reserveResults {
+		if err == nil {
+			successes++
+			continue
+		}
+		if errors.Is(err, domain.ErrShadowConflict) {
+			conflicts++
+			continue
+		}
+		t.Fatalf("concurrent reservation: %v", err)
+	}
+	if successes != 1 || conflicts != 1 {
+		t.Fatalf("concurrent reservation successes=%d conflicts=%d", successes, conflicts)
+	}
+}

@@ -4255,7 +4255,12 @@ components:
         ticketReference: { type: string, maxLength: 128 }
         durationMinutes: { type: integer, minimum: 1, maximum: 60 }
         requestedAt: { type: string, format: date-time }
-        expiresAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time, description: Échéance de la session cible. }
+        observationExpiresAt: { type: string, format: date-time, description: Deadline serveur fixée à l'attachement effectif ; au plus 60 minutes cumulées. }
+        budgetConsumedSeconds: { type: integer, minimum: 0, maximum: 3600, description: Budget cumulé consommé pour la session cible. }
+        consumedSeconds: { type: integer, minimum: 0, maximum: 3600, description: Durée de cette demande, calculée par le Broker. }
+        overrunSeconds: { type: integer, minimum: 0, maximum: 3600, description: Dépassement mesuré au-delà du créneau réservé. }
+        endReasonCode: { type: string, pattern: '^[a-z][a-z0-9_]{0,63}$' }
         decidedAt: { type: string, format: date-time }
         endedAt: { type: string, format: date-time }
     CurrentShadowRequest:

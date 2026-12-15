@@ -1,0 +1,438 @@
+package infrastructure
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/lib/pq"
+	"github.com/openbastion/openbastion/services/access/session-broker/internal/domain"
+)
+
+const shadowRequestColumns = `id, session_id, observer_user_id, requester_user_id, account_id, protocol,
+	status, consent_mode, justification, ticket_reference, duration_minutes,
+	requested_at, expires_at, observation_expires_at, decided_at, ended_at,
+	consumed_seconds, overrun_seconds, end_reason_code, revision`
+
+func scanShadowRequest(sc scanner) (*domain.ShadowRequest, error) {
+	var r domain.ShadowRequest
+	var observationExpiresAt, decidedAt, endedAt sql.NullTime
+	var endReason sql.NullString
+	var revision int64
+	if err := sc.Scan(&r.ID, &r.SessionID, &r.ObserverUserID, &r.RequesterUserID, &r.AccountID,
+		&r.Protocol, &r.Status, &r.ConsentMode, &r.Justification, &r.TicketReference,
+		&r.DurationMinutes, &r.RequestedAt, &r.ExpiresAt, &observationExpiresAt, &decidedAt, &endedAt,
+		&r.ConsumedSeconds, &r.OverrunSeconds, &endReason, &revision); err != nil {
+		return nil, err
+	}
+	r.RequestedAt, r.ExpiresAt = r.RequestedAt.UTC(), r.ExpiresAt.UTC()
+	if observationExpiresAt.Valid {
+		t := observationExpiresAt.Time.UTC()
+		r.ObservationExpiresAt = &t
+	}
+	if decidedAt.Valid {
+		t := decidedAt.Time.UTC()
+		r.DecidedAt = &t
+	}
+	if endedAt.Valid {
+		t := endedAt.Time.UTC()
+		r.EndedAt = &t
+	}
+	if endReason.Valid {
+		r.EndReasonCode = endReason.String
+	}
+	if revision > 0 {
+		r.Revision = uint64(revision)
+	}
+	return &r, nil
+}
+
+func scanShadowBudget(sc scanner) (*domain.ShadowBudget, error) {
+	var b domain.ShadowBudget
+	var activeSince sql.NullTime
+	var revision int64
+	if err := sc.Scan(&b.SessionID, &b.ConsumedSeconds, &b.ReservedSeconds, &b.ReservedRequestID,
+		&b.ActiveRequestID, &activeSince, &revision); err != nil {
+		return nil, err
+	}
+	if activeSince.Valid {
+		t := activeSince.Time.UTC()
+		b.ActiveSince = &t
+	}
+	if revision > 0 {
+		b.Revision = uint64(revision)
+	}
+	return &b, nil
+}
+
+func (s *PostgresStore) lockShadowSession(ctx context.Context, tx *sql.Tx, sessionID string, verified *domain.Session) (*domain.Session, error) {
+	r, err := s.lockRow(ctx, tx, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	if r == nil {
+		return nil, domain.ErrNotFound
+	}
+	// Verify the independent Audit head before opening the transaction. Once the row is locked,
+	// compare its exact attested revision/MAC to the snapshot; a concurrent writer yields a retryable
+	// conflict rather than holding a PostgreSQL lock while making an internal network call.
+	if verified == nil || r.sess.MetadataRevision != verified.MetadataRevision ||
+		!bytes.Equal(domain.CanonicalMetadata(&r.sess), domain.CanonicalMetadata(verified)) {
+		return nil, domain.ErrConflict
+	}
+	return s.writable(r)
+}
+
+func loadShadowRequest(ctx context.Context, q querier, sessionID, requestID string, lock bool) (*domain.ShadowRequest, error) {
+	query := `SELECT ` + shadowRequestColumns + ` FROM session_shadow_requests WHERE session_id=$1 AND id=$2`
+	if lock {
+		query += ` FOR UPDATE`
+	}
+	r, err := scanShadowRequest(q.QueryRowContext(ctx, query, sessionID, requestID))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, domain.ErrNotFound
+	}
+	return r, err
+}
+
+func loadShadowBudget(ctx context.Context, q querier, sessionID string, lock bool) (*domain.ShadowBudget, error) {
+	query := `SELECT session_id, consumed_seconds, reserved_seconds, COALESCE(reserved_request_id,''),
+		COALESCE(active_request_id,''), active_since, revision FROM session_shadow_budgets WHERE session_id=$1`
+	if lock {
+		query += ` FOR UPDATE`
+	}
+	b, err := scanShadowBudget(q.QueryRowContext(ctx, query, sessionID))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, domain.ErrMetadataIntegrity
+	}
+	return b, err
+}
+
+func ensureShadowBudget(ctx context.Context, tx *sql.Tx, sessionID string) (*domain.ShadowBudget, error) {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO session_shadow_budgets (session_id, revision) VALUES ($1,1) ON CONFLICT (session_id) DO NOTHING`, sessionID); err != nil {
+		return nil, err
+	}
+	return loadShadowBudget(ctx, tx, sessionID, true)
+}
+
+func verifyShadowProjection(sess *domain.Session, request *domain.ShadowRequest, budget *domain.ShadowBudget) error {
+	if sess.ShadowRequestID == "" || sess.ShadowRequestID != request.ID || len(sess.ShadowStateDigest) != 32 {
+		return domain.ErrMetadataIntegrity
+	}
+	if err := domain.ValidateShadowState(*request, *budget); err != nil {
+		return fmt.Errorf("%w: invalid Shadow projection: %v", domain.ErrMetadataIntegrity, err)
+	}
+	digest := domain.ShadowStateDigest(*request, *budget)
+	if !bytes.Equal(digest[:], sess.ShadowStateDigest) {
+		return domain.ErrMetadataIntegrity
+	}
+	return nil
+}
+
+func (s *PostgresStore) currentShadowState(ctx context.Context, q querier, sess *domain.Session, lock bool) (*domain.ShadowRequest, *domain.ShadowBudget, error) {
+	if sess.ShadowRequestID == "" {
+		return nil, nil, domain.ErrNotFound
+	}
+	r, err := loadShadowRequest(ctx, q, sess.ID, sess.ShadowRequestID, lock)
+	if err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
+			return nil, nil, domain.ErrMetadataIntegrity
+		}
+		return nil, nil, err
+	}
+	b, err := loadShadowBudget(ctx, q, sess.ID, lock)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := verifyShadowProjection(sess, r, b); err != nil {
+		return nil, nil, err
+	}
+	return r, b, nil
+}
+
+func (s *PostgresStore) writeShadowState(ctx context.Context, tx *sql.Tx, sess *domain.Session, request *domain.ShadowRequest, budget *domain.ShadowBudget) error {
+	if err := domain.ValidateShadowState(*request, *budget); err != nil {
+		return err
+	}
+	digest := domain.ShadowStateDigest(*request, *budget)
+	next := *sess
+	next.ShadowRequestID = request.ID
+	next.ShadowStateDigest = append([]byte(nil), digest[:]...)
+	if err := s.update(ctx, tx, &next, ""); err != nil {
+		return err
+	}
+	*sess = next
+	return nil
+}
+
+func persistShadowRequest(ctx context.Context, tx *sql.Tx, request *domain.ShadowRequest, expected uint64) error {
+	res, err := tx.ExecContext(ctx, `UPDATE session_shadow_requests SET status=$1, decided_at=$2, ended_at=$3,
+		observation_expires_at=$4, consumed_seconds=$5, overrun_seconds=$6, end_reason_code=$7,
+		revision=$8 WHERE session_id=$9 AND id=$10 AND revision=$11`,
+		request.Status, request.DecidedAt, request.EndedAt, request.ObservationExpiresAt,
+		request.ConsumedSeconds, request.OverrunSeconds, nullableString(request.EndReasonCode),
+		int64(request.Revision), request.SessionID, request.ID, int64(expected))
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return domain.ErrConflict
+	}
+	return nil
+}
+
+func nullableString(value string) any {
+	if value == "" {
+		return nil
+	}
+	return value
+}
+
+func persistShadowBudget(ctx context.Context, tx *sql.Tx, budget *domain.ShadowBudget, expected uint64) error {
+	var reservedID, activeID any
+	if budget.ReservedRequestID != "" {
+		reservedID = budget.ReservedRequestID
+	}
+	if budget.ActiveRequestID != "" {
+		activeID = budget.ActiveRequestID
+	}
+	res, err := tx.ExecContext(ctx, `UPDATE session_shadow_budgets SET consumed_seconds=$1, reserved_seconds=$2,
+		reserved_request_id=$3, active_request_id=$4, active_since=$5, revision=$6
+		WHERE session_id=$7 AND revision=$8`, budget.ConsumedSeconds, budget.ReservedSeconds,
+		reservedID, activeID, budget.ActiveSince, int64(budget.Revision), budget.SessionID, int64(expected))
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return domain.ErrConflict
+	}
+	return nil
+}
+
+func (s *PostgresStore) commitShadowState(ctx context.Context, tx *sql.Tx, sess *domain.Session) error {
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	return s.attest(ctx, sess)
+}
+
+func shadowStoreError(err error) error {
+	var pqErr *pq.Error
+	if errors.As(err, &pqErr) && (pqErr.Code == "23505" || pqErr.Code == "23503" || pqErr.Code == "23514") {
+		return domain.ErrConflict
+	}
+	return err
+}
+
+// CreateShadowRequest inserts the first state and its budget under the target session row lock.
+// A pending/active request is unique per target session across every Broker replica.
+func (s *PostgresStore) CreateShadowRequest(ctx context.Context, request *domain.ShadowRequest) error {
+	if request == nil {
+		return domain.ErrInvalidShadowRequest
+	}
+	if err := request.Validate(); err != nil {
+		return err
+	}
+	if (request.ConsentMode == domain.ShadowConsentExplicit && request.Status != domain.ShadowPendingConsent) ||
+		(request.ConsentMode == domain.ShadowConsentNotificationOnly && request.Status != domain.ShadowNotificationRequired) {
+		return domain.ErrInvalidShadowRequest
+	}
+	verified, err := s.Get(ctx, request.SessionID)
+	if err != nil {
+		return err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	sess, err := s.lockShadowSession(ctx, tx, request.SessionID, verified)
+	if err != nil {
+		return err
+	}
+	if sess.EffectiveStatus(request.RequestedAt) != domain.StatusActive || sess.Protocol != request.Protocol ||
+		sess.PrivilegedAccountID != request.AccountID || sess.RequestedBy != request.RequesterUserID ||
+		!request.ExpiresAt.After(request.RequestedAt) || request.ExpiresAt.After(sess.ExpiresAt) {
+		return domain.ErrConflict
+	}
+	budget, err := ensureShadowBudget(ctx, tx, request.SessionID)
+	if err != nil {
+		return err
+	}
+	if err := budget.Validate(); err != nil {
+		return domain.ErrMetadataIntegrity
+	}
+	if budget.ReservedRequestID != "" || budget.ActiveRequestID != "" {
+		return domain.ErrConflict
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO session_shadow_requests (`+shadowRequestColumns+`)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
+		request.ID, request.SessionID, request.ObserverUserID, request.RequesterUserID, request.AccountID,
+		request.Protocol, request.Status, request.ConsentMode, request.Justification, request.TicketReference,
+		request.DurationMinutes, request.RequestedAt, request.ExpiresAt, request.ObservationExpiresAt,
+		request.DecidedAt, request.EndedAt, request.ConsumedSeconds, request.OverrunSeconds,
+		nullableString(request.EndReasonCode), int64(request.Revision))
+	if err != nil {
+		return shadowStoreError(err)
+	}
+	if err := s.writeShadowState(ctx, tx, sess, request, budget); err != nil {
+		return err
+	}
+	if err := s.commitShadowState(ctx, tx, sess); err != nil {
+		return err
+	}
+	return nil
+}
+
+// GetShadowRequest returns only the current request. Historical requests are audit-search material;
+// a stale request ID cannot be used to mint a capability after a newer request replaced it.
+func (s *PostgresStore) GetShadowRequest(ctx context.Context, sessionID, requestID string) (*domain.ShadowRequest, *domain.ShadowBudget, error) {
+	sess, err := s.Get(ctx, sessionID)
+	if err != nil {
+		return nil, nil, err
+	}
+	if sess.ShadowRequestID == "" || sess.ShadowRequestID != requestID {
+		return nil, nil, domain.ErrNotFound
+	}
+	r, b, err := s.currentShadowState(ctx, s.db, sess, false)
+	return r, b, err
+}
+
+func (s *PostgresStore) CurrentShadowRequest(ctx context.Context, sessionID string) (*domain.ShadowRequest, *domain.ShadowBudget, error) {
+	sess, err := s.Get(ctx, sessionID)
+	if err != nil {
+		return nil, nil, err
+	}
+	return s.currentShadowState(ctx, s.db, sess, false)
+}
+
+func (s *PostgresStore) mutateShadowState(ctx context.Context, sessionID, requestID string, mutate func(*domain.Session, *domain.ShadowRequest, *domain.ShadowBudget) error) (bool, error) {
+	verified, err := s.Get(ctx, sessionID)
+	if err != nil {
+		return false, err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	sess, err := s.lockShadowSession(ctx, tx, sessionID, verified)
+	if err != nil {
+		return false, err
+	}
+	if sess.ShadowRequestID == "" || sess.ShadowRequestID != requestID {
+		return false, domain.ErrNotFound
+	}
+	r, b, err := s.currentShadowState(ctx, tx, sess, true)
+	if err != nil {
+		return false, err
+	}
+	oldRequestRevision, oldBudgetRevision := r.Revision, b.Revision
+	if err := mutate(sess, r, b); err != nil {
+		return false, err
+	}
+	if r.Revision != oldRequestRevision {
+		if err := persistShadowRequest(ctx, tx, r, oldRequestRevision); err != nil {
+			return false, err
+		}
+	}
+	if b.Revision != oldBudgetRevision {
+		if err := persistShadowBudget(ctx, tx, b, oldBudgetRevision); err != nil {
+			return false, err
+		}
+	}
+	if err := s.writeShadowState(ctx, tx, sess, r, b); err != nil {
+		return false, err
+	}
+	if err := s.commitShadowState(ctx, tx, sess); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func (s *PostgresStore) DecideShadowRequest(ctx context.Context, sessionID, requestID, requesterID, decision string, at time.Time) (bool, error) {
+	return s.mutateShadowState(ctx, sessionID, requestID, func(_ *domain.Session, r *domain.ShadowRequest, _ *domain.ShadowBudget) error {
+		return r.Decide(requesterID, decision, at)
+	})
+}
+
+func (s *PostgresStore) MarkShadowNotificationDelivered(ctx context.Context, sessionID, requestID string, at time.Time) (bool, error) {
+	return s.mutateShadowState(ctx, sessionID, requestID, func(_ *domain.Session, r *domain.ShadowRequest, _ *domain.ShadowBudget) error {
+		return r.NotificationDelivered(at)
+	})
+}
+
+func (s *PostgresStore) ReserveShadowBudget(ctx context.Context, sessionID, requestID string, seconds int, at time.Time) (*domain.ShadowBudget, error) {
+	var out *domain.ShadowBudget
+	_, err := s.mutateShadowState(ctx, sessionID, requestID, func(sess *domain.Session, r *domain.ShadowRequest, b *domain.ShadowBudget) error {
+		if r.Status != domain.ShadowApproved || at.IsZero() || !at.Before(r.ExpiresAt) || seconds > r.DurationMinutes*60 {
+			return domain.ErrShadowConflict
+		}
+		if err := b.Reserve(requestID, seconds); err != nil {
+			return err
+		}
+		copy := *b
+		out = &copy
+		return nil
+	})
+	return out, err
+}
+
+func (s *PostgresStore) StartShadowObservation(ctx context.Context, sessionID, requestID string, at time.Time) (bool, error) {
+	return s.mutateShadowState(ctx, sessionID, requestID, func(sess *domain.Session, r *domain.ShadowRequest, b *domain.ShadowBudget) error {
+		if err := r.Start(at, sess.ExpiresAt, b.ReservedSeconds); err != nil {
+			return err
+		}
+		return b.Start(requestID, at)
+	})
+}
+
+var errShadowAlreadyEnded = errors.New("Shadow observation already ended")
+
+func (s *PostgresStore) EndShadowObservation(ctx context.Context, sessionID, requestID, terminalStatus, reasonCode string, at time.Time) (domain.ShadowEndResult, bool, error) {
+	var result domain.ShadowEndResult
+	changed, err := s.mutateShadowState(ctx, sessionID, requestID, func(_ *domain.Session, r *domain.ShadowRequest, b *domain.ShadowBudget) error {
+		if r.EndedAt != nil && domain.ShadowStatusTerminal(r.Status) {
+			result = domain.ShadowEndResult{ConsumedSeconds: r.ConsumedSeconds, OverrunSeconds: r.OverrunSeconds}
+			return errShadowAlreadyEnded
+		}
+		switch {
+		case b.ActiveRequestID == requestID:
+			var finishErr error
+			result, finishErr = b.Finish(requestID, at)
+			if finishErr != nil {
+				return finishErr
+			}
+		case b.ReservedRequestID == requestID:
+			if err := b.ReleaseUnused(requestID); err != nil {
+				return err
+			}
+		default:
+			// An approved but not yet attached request can be cancelled without consuming budget.
+		}
+		return r.End(terminalStatus, reasonCode, result, at)
+	})
+	if errors.Is(err, errShadowAlreadyEnded) {
+		return result, false, nil
+	}
+	return result, changed, err
+}
+
+func (s *PostgresStore) ReleaseShadowReservation(ctx context.Context, sessionID, requestID string) (bool, error) {
+	return s.mutateShadowState(ctx, sessionID, requestID, func(_ *domain.Session, _ *domain.ShadowRequest, b *domain.ShadowBudget) error {
+		return b.ReleaseUnused(requestID)
+	})
+}
+
+var _ domain.ShadowRepository = (*PostgresStore)(nil)

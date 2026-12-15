@@ -22,7 +22,7 @@ Préfixe du Broker : `/sessions/{session_id}`. Les routes ne sont pas publiques 
 | `POST /sessions/{session_id}/shadow-requests/{request_id}/decision` | `DecideShadowRequestRequest` (`approve` ou `reject`) | `200 ShadowRequest` | Seul le demandeur de la session peut décider ; CAS depuis `pending_consent`, audit acquitté avant la transition. |
 | `POST /sessions/{session_id}/shadow-attach-ticket` | `{ "context": {…}, "request_id": "…" }` | `201 IssueShadowAttachTicketResponse` | Revalide la demande autorisée, la durée et le budget ; le Broker demande au proxy une capacité opaque one-shot et la remet au Gateway sous mTLS. Réservé au Gateway. |
 
-| `POST /sessions/{session_id}/shadow-ended` | `{ "context": {…}, "request_id": "…", "consumed_seconds": 123, "reason_code": "…" }` | `200 ReportShadowEndedResponse` | Callback du proxy graphique après fermeture effective ; le SAN mTLS du proxy est l'identité appelante, `actor_user_id` reste vide. Idempotent par request_id. |
+| `POST /sessions/{session_id}/shadow-ended` | `{ "context": {…}, "request_id": "…", "reason_code": "…" }` | `200 ReportShadowEndedResponse` | Callback du proxy graphique après fermeture effective ; le SAN mTLS du proxy est l'identité appelante, `actor_user_id` reste vide. Idempotent par request_id. |
 | `POST /sessions/{session_id}/shadow-requests/{request_id}/end` | `{ "context": {…}, "reason_code": "…" }` | `200 RevokeShadowObservationResponse` | L'observateur termine sa propre observation ; le demandeur révoque son consentement ; un tiers exige `session:observe:revoke`. La fermeture proxy est confirmée avant le succès. |
 
 `CreateShadowRequestRequest` (le Gateway construit `context` à partir du JWT vérifié) :
@@ -72,8 +72,12 @@ Préfixe du Broker : `/sessions/{session_id}`. Les routes ne sont pas publiques 
   "duration_minutes": 30,
   "requested_at": "…",
   "expires_at": "…",
+  "observation_expires_at": null,
   "decided_at": null,
-  "consumed_seconds": 0
+  "consumed_seconds": 0,
+  "overrun_seconds": 0,
+  "end_reason_code": null,
+  "budget_consumed_seconds": 0
 }
 ```
 
@@ -120,15 +124,15 @@ Le Vault possède la politique de compte. L'administrateur la lit et la modifie 
 
 - `POST /internal/v1/shadow/capabilities` (Broker → proxy, mTLS / `CreateShadowAttachment`) : enregistre une capacité aléatoire one-shot liée à `session_id`, `request_id`, `observer_user_id`, `protocol` et `expires_at`. Aucun `EstablishSession`, aucun scope Vault, aucune résolution de cible.
 - `POST /internal/v1/shadow/notice` (`NotifyShadowRequester`, Broker → proxy, mTLS) : publie demande, début, refus, fin ou révocation sur le flux écran déjà ouvert par le demandeur ; aucun nouveau canal réseau ou d’entrée n’est créé.
-- `POST /sessions/{session_id}/shadow-ended` (`ReportShadowEnded`, proxy → Broker, HTTP/JSON sous mTLS) : callback idempotent après fermeture effective, portant uniquement `request_id`, `consumed_seconds` et un `reason_code` borné. Seul le SAN SPIFFE du proxy graphique est admis ; `actor_user_id` doit rester vide.
+- `POST /sessions/{session_id}/shadow-ended` (`ReportShadowEnded`, proxy → Broker, HTTP/JSON sous mTLS) : callback idempotent après fermeture effective, portant uniquement `request_id` et un `reason_code` borné. La réponse renvoie les secondes consommées et le dépassement calculés par le Broker ; une répétition retourne les mêmes valeurs sans double comptabilisation. Le Broker calcule le temps consommé depuis `active_since` avec son horloge locale ; aucune durée déclarée par le proxy n'est acceptée. Seul le SAN SPIFFE du proxy graphique est admis ; `actor_user_id` doit rester vide.
 - `GET /internal/v1/shadow` (Gateway → proxy, WebSocket HTTP sous mTLS, sous-protocole `openbastion.shadow.v1`) : consomme atomiquement la capacité. Le proxy confirme `attached` puis émet `HELLO` assaini, dernière keyframe acquittée et deltas suivants.
 - Toute trame client autre qu'un contrôle de fermeture est refusée et ferme le seul rattachement. Aucun octet n'est remis à `ScreenSession.Input`. Le proxy n'accepte ni clavier, souris, clipboard, paste, resize, commandes, ni transfert de fichier.
 - Les messages d'écran proviennent du hub du flux RDP/VNC actif, après acquittement Video Recorder. Chaque abonné possède une file bornée indépendante ; dépassement, lenteur ou erreur coupe l'observateur seul.
-- Le proxy acquitte `session.shadow_started` à l'Audit Service avant `attached`, HELLO ou toute image. Audit ou recorder indisponible : aucune image, capacité consommée/révoquée et observation terminée. À la fin, le proxy écrit `session.shadow_ended` ; si l'audit est indisponible, l'observation est déjà fermée et le proxy garde une dette durable de livraison, sans toucher à la session cible.
+- Le proxy acquitte `session.shadow_started` à l'Audit Service avant `attached`, HELLO ou toute image. Audit ou recorder indisponible : aucune image, capacité consommée/révoquée et observation terminée. À la fin, le proxy confirme la fermeture au Broker ; celui-ci calcule la durée depuis `active_since`, écrit `session.shadow_ended` avec l'éventuel dépassement, puis finalise le budget. Si l'audit est indisponible, l'observation est déjà fermée et le Broker conserve une dette durable de livraison, sans toucher à la session cible.
 
 ### Audit Service
 
-Événements signés : `session.shadow_requested`, `session.shadow_decision`, `session.shadow_started`, `session.shadow_ended`, `session.shadow_refused`. L'acteur est l'observateur pour demande/début/fin et le demandeur pour consentement/refus. Détails bornés : `session_id`, `request_id`, `observer_user_id`, `requester_user_id`, `protocol`, `decision`/`reason_code`, `duration_seconds`, `ticket_reference` et `justification_sha256` (empreinte SHA-256, pas le texte complet). La justification et la référence de ticket ne doivent jamais contenir de secret ; le contenu d'écran, les preuves MFA, la capacité et les données de cible sont interdits dans l'audit. Le début est acquitté par le proxy avant toute image ; les demandes/décisions sont auditées avant la transition qui les rend effectives.
+Événements signés : `session.shadow_requested`, `session.shadow_decision`, `session.shadow_started`, `session.shadow_ended`, `session.shadow_refused`. L'acteur est l'observateur pour demande/début/fin et le demandeur pour consentement/refus. Détails bornés : `session_id`, `request_id`, `observer_user_id`, `requester_user_id`, `protocol`, `decision`/`reason_code`, `duration_seconds`, `overrun_seconds`, `ticket_reference` et `justification_sha256` (empreinte SHA-256, pas le texte complet). La justification et la référence de ticket ne doivent jamais contenir de secret ; le contenu d'écran, les preuves MFA, la capacité et les données de cible sont interdits dans l'audit. Le début est acquitté par le proxy avant toute image ; la fin est émise par le Broker après fermeture effective, avec durée mesurée par son horloge serveur. Les demandes/décisions sont auditées avant la transition qui les rend effectives.
 
 ## Codes d'erreur internes et publics
 
@@ -155,15 +159,18 @@ Le Vault possède la politique de compte. L'administrateur la lit et la modifie 
 Les interfaces vivent dans les couches `application` du Session Broker ; les adaptateurs HTTP/mTLS sont dans `infrastructure`. Les types de domaine ne dépendent ni de `net/http`, ni de PostgreSQL, ni des clients.
 
 ```go
+type ShadowEndResult struct { ConsumedSeconds int; OverrunSeconds int }
+
 type ShadowRepository interface {
-    CreateRequest(ctx context.Context, request *ShadowRequest) error
-    GetRequest(ctx context.Context, requestID string) (*ShadowRequest, error)
-    CurrentRequest(ctx context.Context, sessionID string) (*ShadowRequest, error)
-    DecideRequest(ctx context.Context, sessionID, requestID, requesterID, decision string, at time.Time) (bool, error)
-    ReserveBudget(ctx context.Context, sessionID, requestID string, seconds int, at time.Time) (remaining int, err error)
-    StartObservation(ctx context.Context, sessionID, requestID, observerID string, at time.Time, expiresAt time.Time) (bool, error)
-    EndObservation(ctx context.Context, sessionID, requestID string, consumedSeconds int, at time.Time, reason string) (bool, error)
-    RecordProxyEnded(ctx context.Context, sessionID, requestID string, consumedSeconds int, at time.Time, reason string) (bool, error)
+    CreateShadowRequest(ctx context.Context, request *ShadowRequest) error
+    GetShadowRequest(ctx context.Context, sessionID, requestID string) (*ShadowRequest, *ShadowBudget, error)
+    CurrentShadowRequest(ctx context.Context, sessionID string) (*ShadowRequest, *ShadowBudget, error)
+    DecideShadowRequest(ctx context.Context, sessionID, requestID, requesterID, decision string, at time.Time) (bool, error)
+    MarkShadowNotificationDelivered(ctx context.Context, sessionID, requestID string, at time.Time) (bool, error)
+    ReserveShadowBudget(ctx context.Context, sessionID, requestID string, seconds int, at time.Time) (*ShadowBudget, error)
+    StartShadowObservation(ctx context.Context, sessionID, requestID string, at time.Time) (bool, error)
+    EndShadowObservation(ctx context.Context, sessionID, requestID, terminalStatus, reasonCode string, at time.Time) (ShadowEndResult, bool, error)
+    ReleaseShadowReservation(ctx context.Context, sessionID, requestID string) (bool, error)
 }
 
 type ShadowAuthorization interface {
@@ -187,7 +194,7 @@ type ShadowAuditor interface {
 }
 ```
 
-`ReserveBudget`, `StartObservation`, `EndObservation` et `RecordProxyEnded` doivent être atomiques côté PostgreSQL et sérialisés par `session_id`, y compris entre réplicas. `CreateRequest` doit refuser une deuxième demande active/pending pour la même session. Le proxy est l'autorité de fermeture effective du flux ; le Broker conserve l'état métier et le budget, réconciliés via événements durables.
+`ReserveShadowBudget`, `StartShadowObservation`, `EndShadowObservation` et `ReleaseShadowReservation` doivent être atomiques côté PostgreSQL et sérialisés par `session_id`, y compris entre réplicas. Chaque mutation recalcule le digest canonique de la demande courante et du budget, met à jour `sessions.shadow_request_id` / `sessions.shadow_state_digest` dans la même transaction, signe la nouvelle révision via l'extension optionnelle ADR-0116, puis atteste la tête auprès de l'Audit Service. Chaque lecture utilisée pour une décision recalcule et compare le digest à la ligne `sessions` vérifiée ; aucune projection Shadow seule ne peut autoriser une observation. `CreateShadowRequest` doit refuser une deuxième demande active/pending pour la même session. Le proxy est l'autorité de fermeture effective du flux ; le Broker conserve l'état métier et le budget, mesure la durée depuis son horloge locale et réconcilie les callbacks via événements durables.
 
 ## Configuration Vault et autorité
 
