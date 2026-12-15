@@ -143,11 +143,13 @@ func runService() {
 	if err != nil {
 		log.Fatalf("session-broker: RDP_VNC_PROXY_URLS: %v", err)
 	}
-	proxy, err := infrastructure.NewProtocolProxyRouter(map[string]*infrastructure.ProxyPool{"ssh": sshPool, "vnc": vncPool})
+	// RDP and VNC share the same RDP/VNC Proxy fleet. The protocol key remains
+	// explicit so policy, audit and session metadata retain the negotiated protocol.
+	proxy, err := infrastructure.NewProtocolProxyRouter(map[string]*infrastructure.ProxyPool{"ssh": sshPool, "rdp": vncPool, "vnc": vncPool})
 	if err != nil {
 		log.Fatalf("session-broker: proxy router: %v", err)
 	}
-	log.Printf("session-broker: proxy pools configured: SSH=%d, VNC=%d; RDP is not exposed", sshPool.Size(), vncPool.Size())
+	log.Printf("session-broker: proxy pools configured: SSH=%d, RDP=%d, VNC=%d", sshPool.Size(), vncPool.Size(), vncPool.Size())
 
 	svc := application.NewSessionBrokerService(store, authz, vault, audit, accounts, proxy).
 		// A granted session ended: the Vault rotates the account if it is post_use (ADR-0037).

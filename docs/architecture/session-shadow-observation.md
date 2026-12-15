@@ -141,3 +141,8 @@ sequenceDiagram
 - Le demandeur conserve son contrôle ; un observateur lent ne bloque jamais sa session.
 - Consentement par défaut, notification seule uniquement sur politique explicite, bannière non masquable dans les deux cas.
 - Plafond de 60 minutes non contournable par reconnexion ou demandes successives.
+
+
+### RDP/VNC Proxy routing
+
+The Session Broker's protocol router maps both `rdp` and `vnc` to the same configured `RDP_VNC_PROXY_URLS` pool. The protocol remains explicit in session policy and audit metadata; the shared fleet is a transport implementation detail. SSH remains on its independent pool.

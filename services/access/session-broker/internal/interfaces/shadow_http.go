@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"net/http"
 	"time"
 
@@ -89,6 +90,7 @@ func (s *HTTPServer) handleShadowCurrentRequest(w http.ResponseWriter, r *http.R
 	actorID := r.URL.Query().Get("callerId")
 	request, err := s.shadow.Current(r.Context(), actorID, sessionID)
 	if err != nil {
+		log.Printf("session-broker: Shadow current request lookup failed: %v", err)
 		writeShadowError(w, err)
 		return
 	}
@@ -151,6 +153,7 @@ func (s *HTTPServer) handleShadowAttachTicket(w http.ResponseWriter, r *http.Req
 	}
 	capability, err := s.shadow.StartObservation(r.Context(), body.CallerID, body.ActorRoles, sessionID)
 	if err != nil {
+		log.Printf("session-broker: Shadow attach ticket could not be issued: %v", err)
 		writeShadowError(w, err)
 		return
 	}

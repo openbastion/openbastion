@@ -227,7 +227,10 @@ func (s *PostgresStore) commitShadowState(ctx context.Context, tx *sql.Tx, sess 
 	if err := tx.Commit(); err != nil {
 		return err
 	}
-	return s.attest(ctx, sess)
+	if err := s.attest(ctx, sess); err != nil {
+		return fmt.Errorf("attest Shadow metadata after commit: %w", err)
+	}
+	return nil
 }
 
 func shadowStoreError(err error) error {

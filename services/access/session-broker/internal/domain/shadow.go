@@ -334,7 +334,9 @@ func ShadowStateDigest(request ShadowRequest, budget ShadowBudget) [sha256.Size]
 		b = append(b, v...)
 	}
 	i64 := func(v int64) { b = binary.BigEndian.AppendUint64(b, uint64(v)) }
-	stamp := func(t time.Time) { i64(t.UTC().Truncate(time.Microsecond).UnixMicro()) }
+	// PostgreSQL timestamptz stores microsecond precision by rounding, not truncating.
+	// Round every timestamp before hashing so the persisted projection recomputes identically.
+	stamp := func(t time.Time) { i64(t.UTC().Round(time.Microsecond).UnixMicro()) }
 	optionalStamp := func(t *time.Time) {
 		if t == nil {
 			b = append(b, 0)

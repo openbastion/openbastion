@@ -203,3 +203,16 @@ func TestShadowBudget_FinishUsesServerElapsedTimeAndRecordsOverrun(t *testing.T)
 		t.Fatalf("under-reported proxy duration reset the budget: %+v", b)
 	}
 }
+
+func TestShadowStateDigestMatchesPostgresTimestampPrecision(t *testing.T) {
+	now := time.Date(2026, 12, 15, 12, 0, 0, 123456789, time.UTC)
+	request := domain.ShadowRequest{ID: "shd_1", SessionID: "session_1", ObserverUserID: "observer", RequesterUserID: "requester", AccountID: "acc_1", Protocol: domain.ShadowProtocolRDP, Status: domain.ShadowPendingConsent, ConsentMode: domain.ShadowConsentExplicit, Justification: "incident", TicketReference: "INC-1", DurationMinutes: 5, RequestedAt: now, ExpiresAt: now.Add(5 * time.Minute), Revision: 1}
+	budget := domain.ShadowBudget{SessionID: "session_1", Revision: 1}
+	before := domain.ShadowStateDigest(request, budget)
+	request.RequestedAt = request.RequestedAt.Round(time.Microsecond)
+	request.ExpiresAt = request.ExpiresAt.Round(time.Microsecond)
+	after := domain.ShadowStateDigest(request, budget)
+	if before != after {
+		t.Fatal("Shadow state digest changed after PostgreSQL microsecond timestamp normalization")
+	}
+}

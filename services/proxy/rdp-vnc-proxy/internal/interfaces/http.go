@@ -381,6 +381,11 @@ func (s *HTTPServer) screen(w http.ResponseWriter, r *http.Request) {
 	}
 	var screenSink proxycore.ScreenSink = sink
 	if s.shadowHub != nil {
+		// Seed the existing screen's HELLO in the observer hub before the frame sink starts.
+		// proxycore records/acks frames through ScreenSink, but its initial HELLO is sent
+		// directly to the primary WebSocket and is not a recorded frame. Shadow arming must
+		// still require this exact live session, never a new target connection.
+		s.shadowHub.Publish(pending.SessionID, screenstream.Message{Type: screenstream.TypeHello, SessionID: pending.SessionID, Protocol: pending.Protocol, Timestamp: time.Now().UTC(), ExpiresAt: meta.ExpiresAt})
 		screenSink = &shadowFanoutScreenSink{primary: sink, hub: s.shadowHub, sessionID: pending.SessionID}
 	}
 	if err := s.listener.ServeScreen(ctx, meta, codec, s.recorder, s.gate, screenSink); err != nil {

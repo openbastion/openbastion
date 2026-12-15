@@ -458,5 +458,8 @@ func (s *ShadowService) Decide(ctx context.Context, actorID, sessionID, requestI
 		map[string]string{"protocol": request.Protocol, "shadow_request_id": requestID, "decision": decision}, true); err != nil {
 		return false, fmt.Errorf("%w: auditing Shadow decision: %v", domain.ErrUnavailable, err)
 	}
-	return s.shadow.DecideShadowRequest(ctx, sessionID, requestID, actorID, decision, s.now().UTC())
+	changed, err := s.shadow.DecideShadowRequest(ctx, sessionID, requestID, actorID, decision, s.now().UTC())
+	if err != nil {
+	}
+	return changed, err
 }

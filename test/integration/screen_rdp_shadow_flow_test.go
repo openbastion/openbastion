@@ -1,0 +1,178 @@
+package integration_test
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"os"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+)
+
+// ADR-0205 end-to-end: a second identity observes the existing RDP screen read-only.
+func TestScreenFlow_RDPShadowObservationIsReadOnlyAndDoesNotOwnTheTarget(t *testing.T) {
+	if os.Getenv("RDP_INTEROP") == "" {
+		t.Skip("RDP_INTEROP not set: requires the real FreeRDP target")
+	}
+	dsn := os.Getenv("TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("TEST_DATABASE_URL not set: Video Recorder requires PostgreSQL")
+	}
+	root := repoRoot(t)
+	target := startFreeRDPTarget(t, root)
+	metadataKeyPath := t.TempDir() + "/session-metadata.key"
+	if err := os.WriteFile(metadataKeyPath, []byte(strings.Repeat("6b", 32)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stack := startRDPScreenStack(t, root, dsn, rdpStackTarget{address: target.address, pin: target.pin, certPEM: target.certPEM, user: freeRDPUser, password: freeRDPPassword, serverName: freeRDPName}, []string{"SESSION_BROKER_URL=https://127.0.0.1:18884", "SCREEN_PARTIAL_FRAMES=false"}, []string{"OPENBASTION_ENV=test", "WEB_SHADOW_ATTACH_STORE=memory"}, "DATABASE_URL="+dsn, "SESSION_METADATA_HMAC_KEY_FILE="+metadataKeyPath, "SESSION_METADATA_HMAC_KEY_ID=k1", "OPENBASTION_ENV=test")
+	mtlsCreateUser(t, stack.admin, stack.authnURL, "rdp-shadow-observer", "stepup-password-123", []string{"rdp-ops", "rdp-stepup"})
+	observerToken, observerSecret, observerEnrollment := mfaStepUpToken(t, stack.gatewayURL, stack.authnURL, stack.admin, "rdp-shadow-observer", "stepup-password-123")
+	if status := gatewayCreatePolicy(t, stack.gatewayURL, stack.adminToken, "rdp-shadow-observe", "rdp-ops", "session-observe:account:acc_rdp", "allow", "test"); status != http.StatusCreated {
+		t.Fatalf("Shadow observe policy: %d", status)
+	}
+	status, raw := stack.api.call(stack.adminToken, http.MethodPut, "/vault/accounts/acc_rdp/shadow-policy", map[string]any{"enabled": true, "consentRequired": true, "defaultDurationMinutes": 30})
+	if status != http.StatusOK {
+		t.Fatalf("enable Shadow policy: %d %s", status, raw)
+	}
+	status, raw = stack.api.call(stack.stepUpToken, http.MethodPost, "/sessions", map[string]any{"targetAccountId": "acc_rdp", "protocol": "rdp", "justification": "ADR-0205 Shadow integration", "durationMinutes": 10})
+	if status != http.StatusCreated {
+		t.Fatalf("create RDP session: %d %s", status, raw)
+	}
+	sessionID := jsonField(t, raw, "id")
+	ownerAttach := stack.api.connect(stack.stepUpToken, sessionID)
+	owner, err := tryDialScreen(stack.gatewayURL, ownerAttach.path, ownerAttach.cookie)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer owner.Close(websocket.StatusNormalClosure, "test complete")
+	if hello := readScreen(t, owner); hello.kind != 2 || hello.helloSession != sessionID {
+		t.Fatalf("owner HELLO: %+v", hello)
+	}
+	_ = readFrame(t, owner)
+
+	resp, raw := stack.api.do(observerToken, http.MethodPost, "/sessions/"+sessionID+"/shadow-step-up", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("Shadow step-up: %d %s", resp.StatusCode, raw)
+	}
+	var stepUp struct {
+		Challenge string   `json:"challenge"`
+		Factors   []string `json:"factors"`
+	}
+	if err := json.Unmarshal([]byte(raw), &stepUp); err != nil || stepUp.Challenge == "" {
+		t.Fatalf("step-up response: %s (%v)", raw, err)
+	}
+	proof := map[string]any{"challenge": stepUp.Challenge, "factor": "totp", "totp_code": totpCode(t, observerSecret, time.Unix((observerEnrollment+1)*30+1, 0))}
+	status, raw = stack.api.call(observerToken, http.MethodPost, "/sessions/"+sessionID+"/shadow-requests", map[string]any{"justification": "Observe incident without taking control", "ticketReference": "INC-ADR-0205", "durationMinutes": 5, "mfaProof": proof})
+	if status != http.StatusCreated {
+		t.Fatalf("create Shadow request: %d %s", status, raw)
+	}
+	shadowID := jsonField(t, raw, "id")
+	status, raw = stack.api.call(stack.stepUpToken, http.MethodPost, "/sessions/"+sessionID+"/shadow-requests/"+shadowID+"/decision", map[string]string{"decision": "approve"})
+	if status != http.StatusOK {
+		t.Fatalf("requester consent: %d %s", status, raw)
+	}
+
+	resp, raw = stack.api.do(observerToken, http.MethodPost, "/sessions/"+sessionID+"/shadow-attach-ticket", nil)
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("Shadow app ticket: %d %s", resp.StatusCode, raw)
+	}
+	if strings.Contains(raw, "proxy_ticket") || strings.Contains(raw, "proxy_endpoint") || strings.Contains(raw, "127.0.0.1:18885") {
+		t.Fatalf("Proxy capability leaked: %s", raw)
+	}
+	var ticket struct {
+		Ticket string `json:"ticket"`
+	}
+	if err := json.Unmarshal([]byte(raw), &ticket); err != nil || ticket.Ticket == "" {
+		t.Fatalf("app ticket: %s (%v)", raw, err)
+	}
+	setCookie := resp.Header.Get("Set-Cookie")
+	m := regexp.MustCompile(`ob_shadow_attach=([^;]+)`).FindStringSubmatch(setCookie)
+	if m == nil || !strings.Contains(setCookie, "HttpOnly") || !strings.Contains(setCookie, "SameSite=Strict") {
+		t.Fatalf("unsafe Shadow cookie: %q", setCookie)
+	}
+
+	wsURL := "ws" + strings.TrimPrefix(stack.gatewayURL, "http") + "/sessions/" + sessionID + "/shadow"
+	headers := http.Header{"Cookie": []string{"ob_shadow_attach=" + m[1]}, "Origin": []string{stack.gatewayURL}}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	observer, _, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{HTTPHeader: headers, Subprotocols: []string{"openbastion.shadow.v1"}})
+	if err != nil {
+		t.Fatalf("Shadow websocket: %v", err)
+	}
+	observer.SetReadLimit(8 << 20)
+	first, _ := json.Marshal(map[string]string{"ticket": ticket.Ticket})
+	if err := observer.Write(ctx, websocket.MessageText, first); err != nil {
+		t.Fatal(err)
+	}
+	hello := readScreenWithin(t, observer, 10*time.Second)
+	if hello.kind != 2 || hello.helloSession != sessionID || hello.helloPasteKey != nil || hello.helloFlags&helloPaste != 0 {
+		t.Fatalf("Shadow HELLO contains input capability: %+v", hello)
+	}
+	// Frames emitted before the Broker's signed session.shadow_started acknowledgement are
+	// intentionally discarded. Generate a fresh owner-side keyframe after the observer attaches.
+	writeScreen(t, owner, inputPointer(120, 120, 0))
+	writeScreen(t, owner, inputScancode(0x1e, true))
+	writeScreen(t, owner, inputScancode(0x1e, false))
+	if frame := readFrame(t, observer); frame.kind != 1 || len(frame.png) == 0 {
+		t.Fatalf("no existing screen frame: %+v", frame)
+	}
+	if err := observer.Write(ctx, websocket.MessageBinary, []byte{1, 2, 3}); err != nil {
+		t.Fatal(err)
+	}
+	_, _, readErr := observer.Read(ctx)
+	if websocket.CloseStatus(readErr) != websocket.StatusPolicyViolation {
+		t.Fatalf("observer input not rejected: %v", readErr)
+	}
+	_ = observer.Close(websocket.StatusNormalClosure, "observer done")
+
+	// The app ticket and cookie are one-shot across the Gateway boundary.
+	replay, _, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{HTTPHeader: headers, Subprotocols: []string{"openbastion.shadow.v1"}})
+	if err != nil {
+		t.Fatalf("replay handshake: %v", err)
+	}
+	if err := replay.Write(ctx, websocket.MessageText, first); err != nil {
+		t.Fatal(err)
+	}
+	replayEnd := readScreenWithin(t, replay, 2*time.Second)
+	if replayEnd.kind != 3 {
+		t.Fatalf("replayed ticket did not receive a ticket-invalid END: %+v", replayEnd)
+	}
+	_, _, replayErr := replay.Read(ctx)
+	if websocket.CloseStatus(replayErr) != websocket.StatusPolicyViolation {
+		t.Fatalf("replayed ticket was not closed with policy violation: %v", replayErr)
+	}
+	_ = replay.Close(websocket.StatusNormalClosure, "replay rejected")
+
+	status, raw = stack.api.call(stack.stepUpToken, http.MethodGet, "/sessions/"+sessionID, nil)
+	if status != http.StatusOK || !strings.Contains(raw, "active") {
+		t.Fatalf("observer changed owner session: %d %s", status, raw)
+	}
+	writeScreen(t, owner, inputPointer(100, 100, 0))
+	writeScreen(t, owner, inputScancode(0x1e, true))
+	writeScreen(t, owner, inputScancode(0x1e, false))
+	if frame := readFrame(t, owner); frame.kind != 1 {
+		t.Fatalf("owner stream did not continue: %+v", frame)
+	}
+	// The app ticket is issued only after session.shadow_started is acknowledged by Audit.
+	// After disconnect, verify the Proxy callback has closed the Broker request; durable
+	// outbox delivery/retry is covered by the Session Broker PostgreSQL integration tests.
+	waitUntil(t, 10*time.Second, "Proxy close callback to end the Shadow request", func() bool {
+		status, current := stack.api.call(observerToken, http.MethodGet, "/sessions/"+sessionID+"/shadow-requests", nil)
+		if status != http.StatusOK {
+			return false
+		}
+		var result struct {
+			Request struct {
+				Status string `json:"status"`
+			} `json:"request"`
+		}
+		if json.Unmarshal([]byte(current), &result) != nil {
+			return false
+		}
+		return result.Request.Status == "ended"
+	})
+}

@@ -2156,6 +2156,40 @@ func (g *GatewayServer) handleVaultAccountItem(w http.ResponseWriter, r *http.Re
 		return
 	}
 
+	// GET/PUT /vault/accounts/{id}/shadow-policy controls whether RDP/VNC sessions
+	// may be observed. The caller identity and roles are always reconstructed from the JWT.
+	if accountID, ok := strings.CutSuffix(rest, "/shadow-policy"); ok {
+		if accountID == "" || strings.Contains(accountID, "/") {
+			http.NotFound(w, r)
+			return
+		}
+		switch r.Method {
+		case http.MethodGet:
+			q := r.URL.Query()
+			q.Set("actorRoles", strings.Join(id.Roles, ","))
+			g.forwardPassthrough(w, r, http.MethodGet, g.vaultURL+"/vault/v1/accounts/"+neturl.PathEscape(accountID)+"/shadow-policy?"+q.Encode())
+		case http.MethodPut:
+			if !g.admitVaultAccountAction(w, id) {
+				return
+			}
+			var body struct {
+				Enabled                *bool `json:"enabled"`
+				ConsentRequired        *bool `json:"consentRequired"`
+				DefaultDurationMinutes *int  `json:"defaultDurationMinutes"`
+			}
+			dec := json.NewDecoder(io.LimitReader(r.Body, 16<<10))
+			dec.DisallowUnknownFields()
+			if err := dec.Decode(&body); err != nil || body.Enabled == nil || body.ConsentRequired == nil || body.DefaultDurationMinutes == nil {
+				http.Error(w, "the body requires enabled, consentRequired and defaultDurationMinutes", http.StatusBadRequest)
+				return
+			}
+			g.forwardJSON(w, r.Context(), http.MethodPut, g.vaultURL+"/vault/v1/accounts/"+neturl.PathEscape(accountID)+"/shadow-policy", map[string]any{"enabled": *body.Enabled, "consentRequired": *body.ConsentRequired, "defaultDurationMinutes": *body.DefaultDurationMinutes, "actorRoles": id.Roles, "actorId": id.UserID})
+		default:
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		}
+		return
+	}
+
 	// PUT /vault/accounts/{id}/approval says whether a session on the account waits for another
 	// person's approval (ADR-0067). The setting only is the client's; who sets it is the token's.
 	if accountID, ok := strings.CutSuffix(rest, "/approval"); ok {
