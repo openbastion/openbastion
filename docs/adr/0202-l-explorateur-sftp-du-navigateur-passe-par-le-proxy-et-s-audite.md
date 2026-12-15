@@ -52,3 +52,18 @@ Le SSH Proxy envoie également à l'Audit Service les événements `session.sftp
 Une intégration avec un processus SSH Proxy réel et une cible SSH/SFTP réelle valide l'upload, le refus d'un download interdit par la politique de compte, la corrélation des événements et l'empreinte SHA-256 sans contenu. Les tests unitaires, de rattachement, de politique, de présentation et de cette intégration sont présents ; la validation complète de la matrice d'exploitation reste à l'incrément 8.
 
 Chaque incrément est testé, signé DCO, commité et poussé sur la même branche. Une seule PR sera ouverte après le dernier incrément ; aucun merge n'est implicite.
+
+
+## Validation — incrément 8
+
+La validation locale de l'incrément couvre les parcours suivants :
+
+- `TestTransferFlow_SFTPAndSCPThroughTheProxy_EachTransferRecordedWithItsHash` : huit processus réels, dont Gateway, Session Broker, SSH Proxy, Vault, Audit Service et Command Recorder ; le scénario navigateur traverse Gateway et Broker, reçoit un ticket à usage unique, transfère vers une cible SFTP réelle, puis vérifie la politique directionnelle, l'enregistrement et le SHA-256. Le même test protège les parcours natifs SFTP, SCP et rsync.
+- `TestSSHWebSFTP_RealProxyProcessToRealTarget_EnforcesAccountDirectionAndAuditsHash` : SSH Proxy réel et cible SFTP réelle, avec vérification des événements d'audit, de l'ordre intention/résultat et de l'absence du contenu dans les enregistrements.
+- `TestPostgresFlow_AccountSurvivesPasswordVaultProcessRestart` : la politique de compte survit au redémarrage du Password Vault avec PostgreSQL 16.
+- `go test` et `go vet` sur les modules Go du workspace ; `go test -race` sur `pkg/sftpstream`, SSH Proxy, Gateway, Session Broker et Password Vault.
+- Fuzzing ciblé de `FuzzValidateBinaryFrame`, `FuzzReadSFTPPacket` et `FuzzValidateBrowserSFTPPath` (10 secondes par cible, sans nouveau défaut détecté).
+- Vitest : 306 tests User Portal et 507 tests Admin UI ; build de production et vérification TypeScript des deux applications.
+- `buf lint`, vérification des licences et notices, budget de capacité PostgreSQL, et contrôles npm audit et `govulncheck` sur tous les modules du workspace avec Go 1.27.5.
+
+La validation GitHub Actions complète reste la dernière porte avant clôture de l'incrément : notamment les parcours Compose, les tests d'intégration complets, PostgreSQL, les images et les contrôles de sécurité sur l'environnement CI épinglé.

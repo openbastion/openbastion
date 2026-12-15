@@ -23,7 +23,7 @@ Pour une session SSH active, le bouton **« Fichiers »** apparaît dans le User
 - Le transfert passe exclusivement par le sous-système SFTP du SSH Proxy, dans la session déjà ouverte. Le navigateur ne se connecte jamais directement à la cible.
 - Un fichier reçu est téléchargé par le navigateur (`application/octet-stream`) ; son contenu n'est jamais affiché dans la page. Les fichiers ne sont pas conservés par la Gateway.
 - La suppression, le renommage, la création de répertoires et le changement de permissions ne sont pas proposés.
-- Limites actuelles : 100 Mio par fichier, 1 000 entrées par répertoire, 256 octets par chemin. Un transfert peut être interrompu à l'expiration de la session ou si l'audit n'est pas disponible.
+- Limites actuelles : 100 Mio par fichier, 1 000 entrées par répertoire, 4 handles ouverts au total, 16 lectures en attente au maximum, 15 minutes par transfert, 30 minutes par rattachement et 256 octets par chemin. Le débit est limité à 1 Mio/s par direction par défaut. Ces limites sont appliquées par le proxy, pas seulement par l'interface. Un transfert peut être interrompu à l'expiration de la session ou si l'audit n'est pas disponible.
 - Chaque transfert laisse une trace signée avec le chemin, le sens, la taille et son résultat. Le SHA-256 intégral n'est publié que pour un transfert complet ; un échec ou une interruption est explicitement marqué et ne reçoit pas un hash présenté comme celui du fichier entier. Le contenu n'est pas enregistré.
 
 Si le bouton n'apparaît pas, le compte ou le déploiement n'autorise pas encore cette fonction : contactez l'administrateur plutôt que d'essayer un accès direct à la cible.
