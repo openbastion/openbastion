@@ -142,8 +142,11 @@ func runService() {
 		PartialFrames: partialFrames,
 	}
 	origins := splitOrigins(os.Getenv("SCREEN_ALLOWED_ORIGINS"))
+	shadowHub := infrastructure.NewShadowObserverHub()
+	shadowPending := infrastructure.NewPendingShadowSessions()
 	server := interfaces.NewHTTPServer(infrastructure.NewPendingScreenSessions(), listener, vncCodec, recorder, endpoint, origins).
-		WithSecretInputs(secretInputs, fetcher, audit)
+		WithSecretInputs(secretInputs, fetcher, audit).
+		WithShadowObservers(shadowPending, shadowHub)
 	// RDP (ADR-0088): on unless said "false" (the owner's decision, 13 November 2026); only "true"
 	// and "false", anything else stops the service. Off, the RDP codec is not built and
 	// establish-session refuses rdp.

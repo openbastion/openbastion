@@ -218,3 +218,19 @@ type ShadowAuditor interface {
 - Le budget est réservé atomiquement avant émission de capacité ; une capacité non consommée libère sa réservation sans créditer de temps consommé.
 - La fermeture du proxy et la fin d'audit doivent être réconciliables après crash sans maintenir une observation active non attestée.
 - Le format de capacité interne doit être un token aléatoire opaque (hash persisté), jamais un JWT autonome contenant les autorisations.
+
+## Proxy RDP/VNC — capability et flux observateur
+
+Ces routes sont internes et protégées par mTLS. Le ticket Proxy est une capacité serveur-à-serveur : il est retourné uniquement au Session Broker puis consommé par la Gateway lors du relais WebSocket. Il ne doit jamais être renvoyé au navigateur.
+
+| Route interne | Appelant mTLS | Contrat | Effet |
+|---|---|---|---|
+| `POST /internal/v1/establish-shadow` | Session Broker | `{ session_id, request_id, ttl_seconds }` → `{ proxy_ticket, expires_at }` | Arme l'abonnement sur une session écran déjà active ; TTL de 1 à 3 600 secondes ; aucun codec ni target connection n'est créé. |
+| `POST /internal/v1/revoke-shadow` | Session Broker | `{ session_id, request_id }` → `{ revoked_count }` | Révoque les tickets non consommés et ferme les abonnés de cette demande sans fermer la session principale. |
+| `GET /internal/v1/shadow-screen` | API Gateway | `Authorization: Bearer <proxy_ticket>` + sous-protocole `openbastion.shadow.v1` | Consomme une fois le ticket et reçoit uniquement HELLO/frames/END depuis le hub de la session existante. |
+
+Le hub est alimenté par le sink de la session principale après l'acquittement durable du Video Recorder. Il ne crée aucune connexion cible et ne lit aucun secret. Il ne diffuse que HELLO, keyframes, deltas et END ; les messages clipboard, paste et input sont exclus. Le HELLO observateur retire `PasteKey`, désactive les capacités clipboard et resize. Toute trame entrante du WebSocket Shadow entraîne une fermeture `PolicyViolation` ; aucun `ReceiveInput` n'est raccordé à ce flux.
+
+Le hub ne conserve un keyframe et au plus 32 deltas (4 MiB de deltas) que lorsqu'une demande Shadow est armée. Un abonné lent est resynchronisé au prochain keyframe ; sa file est bornée et n'exerce aucune backpressure sur le demandeur ou le flux cible. Une seule connexion observateur est admise par demande. Le proxy émet END lors d'une révocation ou de la fin de la session.
+
+La Gateway n'a pas encore son relais WebSocket vers cette route interne et le Session Broker n'a pas encore câblé l'appel `establish-shadow` après l'acquittement de `session.shadow_started` ; ces intégrations restent la prochaine étape.

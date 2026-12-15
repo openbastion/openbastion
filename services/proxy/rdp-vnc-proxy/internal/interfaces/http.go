@@ -19,6 +19,7 @@ import (
 )
 
 const screenSubprotocol = "openbastion.screen.v1"
+const shadowSubprotocol = "openbastion.shadow.v1"
 
 type secretInjectionOutcomeUnknownResponse struct {
 	Status      string `json:"status"`
@@ -36,6 +37,8 @@ type HTTPServer struct {
 	secretInputs   *infrastructure.SecretInputRegistry
 	secretFetcher  *proxycore.CredentialFetcher
 	secretAuditor  proxycore.SecretInputAuditor
+	shadowPending  *infrastructure.PendingShadowSessions
+	shadowHub      *infrastructure.ShadowObserverHub
 	endpoint       string
 	allowedOrigins []string
 }
@@ -56,6 +59,13 @@ func (s *HTTPServer) WithSecretInputs(registry *infrastructure.SecretInputRegist
 	return s
 }
 
+// WithShadowObservers enables the read-only observer path. It shares the active screen relay;
+// it does not create a codec, target connection, or credential scope.
+func (s *HTTPServer) WithShadowObservers(pending *infrastructure.PendingShadowSessions, hub *infrastructure.ShadowObserverHub) *HTTPServer {
+	s.shadowPending, s.shadowHub = pending, hub
+	return s
+}
+
 func (s *HTTPServer) Routes() *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) })
@@ -64,6 +74,9 @@ func (s *HTTPServer) Routes() *http.ServeMux {
 	mux.HandleFunc("/internal/v1/inject-vault-secret", s.injectVaultSecret)
 	mux.HandleFunc("/internal/v1/authorize-paste", s.authorizePaste)
 	mux.HandleFunc("/internal/v1/screen", s.screen)
+	mux.HandleFunc("/internal/v1/establish-shadow", s.establishShadow)
+	mux.HandleFunc("/internal/v1/revoke-shadow", s.revokeShadow)
+	mux.HandleFunc("/internal/v1/shadow-screen", s.shadowScreen)
 	return mux
 }
 
@@ -357,7 +370,11 @@ func (s *HTTPServer) screen(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if err := s.listener.ServeScreen(ctx, meta, codec, s.recorder, s.gate, sink); err != nil {
+	var screenSink proxycore.ScreenSink = sink
+	if s.shadowHub != nil {
+		screenSink = &shadowFanoutScreenSink{primary: sink, hub: s.shadowHub, sessionID: pending.SessionID}
+	}
+	if err := s.listener.ServeScreen(ctx, meta, codec, s.recorder, s.gate, screenSink); err != nil {
 		log.Printf("rdp-vnc-proxy: graphical session ended: %v", err)
 	}
 }

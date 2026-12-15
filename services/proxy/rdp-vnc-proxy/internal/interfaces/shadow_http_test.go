@@ -1,0 +1,157 @@
+package interfaces
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"image"
+	"image/color"
+	"image/png"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+	"github.com/openbastion/openbastion/pkg/screenstream"
+)
+
+func shadowTestPNG(t *testing.T) []byte {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, 1, 1))
+	img.Set(0, 0, color.RGBA{R: 20, G: 40, B: 60, A: 255})
+	var out bytes.Buffer
+	if err := png.Encode(&out, img); err != nil {
+		t.Fatal(err)
+	}
+	return out.Bytes()
+}
+
+func armShadowTest(t *testing.T, s *HTTPServer, sessionID, requestID string) string {
+	t.Helper()
+	now := time.Now().UTC()
+	s.shadowHub.Publish(sessionID, screenstream.Message{Type: screenstream.TypeHello, SessionID: sessionID, Protocol: screenstream.ProtocolRDP, Timestamp: now, ExpiresAt: now.Add(time.Hour), PasteKey: []byte("not-for-observer"), ClipboardToTarget: true, ClipboardFromTarget: true, Resizable: true})
+	ticket, err := s.shadowPending.Register(sessionID, requestID, time.Minute, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.shadowHub.Arm(sessionID, requestID); err != nil {
+		t.Fatal(err)
+	}
+	return ticket
+}
+
+func TestEstablishAndRevokeShadowAttachmentUseOneUseProxyOnlyTicket(t *testing.T) {
+	s := testHTTPServer(readyGate{})
+	now := time.Now().UTC()
+	s.shadowHub.Publish("s1", screenstream.Message{Type: screenstream.TypeHello, SessionID: "s1", Protocol: screenstream.ProtocolVNC, Timestamp: now, ExpiresAt: now.Add(time.Hour)})
+	w := httptest.NewRecorder()
+	s.establishShadow(w, httptest.NewRequest(http.MethodPost, "/internal/v1/establish-shadow", strings.NewReader(`{"session_id":"s1","request_id":"shd-1","ttl_seconds":60}`)))
+	if w.Code != http.StatusOK {
+		t.Fatalf("establish: %d %s", w.Code, w.Body.String())
+	}
+	var response establishShadowResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &response); err != nil {
+		t.Fatal(err)
+	}
+	if response.ProxyTicket == "" || !response.ExpiresAt.After(now) || strings.Contains(w.Body.String(), "vault") {
+		t.Fatalf("unsafe proxy capability response: %+v %s", response, w.Body.String())
+	}
+	if _, err := s.shadowPending.Consume(response.ProxyTicket, now.Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.shadowPending.Consume(response.ProxyTicket, now.Add(time.Second)); err == nil {
+		t.Fatal("proxy capability reused")
+	}
+
+	ticket := armShadowTest(t, s, "s2", "shd-2")
+	sub, err := s.shadowHub.Subscribe("s2", "shd-2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	w = httptest.NewRecorder()
+	s.revokeShadow(w, httptest.NewRequest(http.MethodPost, "/internal/v1/revoke-shadow", strings.NewReader(`{"session_id":"s2","request_id":"shd-2"}`)))
+	if w.Code != http.StatusOK {
+		t.Fatalf("revoke: %d %s", w.Code, w.Body.String())
+	}
+	var revoked revokeShadowResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &revoked); err != nil {
+		t.Fatal(err)
+	}
+	if revoked.RevokedCount != 2 {
+		t.Fatalf("revoked count=%d, want pending ticket + active observer", revoked.RevokedCount)
+	}
+	if _, err := s.shadowPending.Consume(ticket, now.Add(time.Second)); err == nil {
+		t.Fatal("revoked ticket still valid")
+	}
+	<-sub.Frames() // HELLO
+	if end, ok := <-sub.Frames(); !ok || end.Type != screenstream.TypeEnd || end.EndCode != screenstream.EndCodeSessionRevoked {
+		t.Fatalf("observer was not closed: %+v open=%v", end, ok)
+	}
+}
+
+func TestShadowScreenStreamsOnlyExistingFramesAndRejectsClientInput(t *testing.T) {
+	s := testHTTPServer(readyGate{})
+	s.allowedOrigins = []string{"example.test"}
+	ticket := armShadowTest(t, s, "existing-session", "request-1")
+	now := time.Now().UTC()
+	s.shadowHub.Publish("existing-session", screenstream.Message{Type: screenstream.TypeFrame, Sequence: 1, Timestamp: now, Width: 1, Height: 1, PNG: shadowTestPNG(t)})
+	// No Listener, codec, recorder, or credential fetcher is configured: the shadow route can still
+	// subscribe to the existing screen stream, proving it does not open a second target connection.
+	server := httptest.NewServer(s.Routes())
+	defer server.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	client, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(server.URL, "http")+"/internal/v1/shadow-screen", &websocket.DialOptions{HTTPHeader: http.Header{"Authorization": []string{"Bearer " + ticket}, "Origin": []string{"https://example.test"}}, Subprotocols: []string{shadowSubprotocol}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := func() screenstream.Message {
+		typ, data, err := client.Read(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if typ != websocket.MessageBinary {
+			t.Fatalf("message type=%v", typ)
+		}
+		message, err := screenstream.Decode(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return message
+	}
+	hello := read()
+	if hello.Type != screenstream.TypeHello || len(hello.PasteKey) != 0 || hello.ClipboardToTarget || hello.ClipboardFromTarget || hello.Resizable {
+		t.Fatalf("unsafe Shadow HELLO: %+v", hello)
+	}
+	frame := read()
+	if frame.Type != screenstream.TypeFrame || len(frame.PNG) == 0 {
+		t.Fatalf("frame: %+v", frame)
+	}
+	if err := client.Write(ctx, websocket.MessageBinary, []byte{1, 2, 3}); err != nil {
+		t.Fatal(err)
+	}
+	_, _, err = client.Read(ctx)
+	if websocket.CloseStatus(err) != websocket.StatusPolicyViolation {
+		t.Fatalf("observer input was not explicitly rejected: %v (status %d)", err, websocket.CloseStatus(err))
+	}
+	_ = client.Close(websocket.StatusNormalClosure, "test complete")
+}
+
+func TestEstablishShadowRequiresAnAlreadyActiveScreenAndStrictBody(t *testing.T) {
+	s := testHTTPServer(readyGate{})
+	w := httptest.NewRecorder()
+	s.establishShadow(w, httptest.NewRequest(http.MethodPost, "/internal/v1/establish-shadow", strings.NewReader(`{"session_id":"missing","request_id":"r","ttl_seconds":60,"extra":true}`)))
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("unknown field accepted: %d", w.Code)
+	}
+	w = httptest.NewRecorder()
+	s.establishShadow(w, httptest.NewRequest(http.MethodPost, "/internal/v1/establish-shadow", strings.NewReader(`{"session_id":"missing","request_id":"r","ttl_seconds":60}`)))
+	if w.Code != http.StatusConflict {
+		t.Fatalf("inactive session accepted: %d %s", w.Code, w.Body.String())
+	}
+	if _, err := s.shadowPending.Register("s", "r", time.Hour+time.Second, time.Now()); err == nil {
+		t.Fatal("proxy accepted a ticket longer than the hard 60-minute cap")
+	}
+}

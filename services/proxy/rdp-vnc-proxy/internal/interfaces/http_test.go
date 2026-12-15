@@ -26,7 +26,7 @@ type noopAudit struct{}
 func (noopAudit) EmitEvent(context.Context, string, string, string, bool) error { return nil }
 
 func testHTTPServer(gate readyGate) *HTTPServer {
-	return &HTTPServer{pending: infrastructure.NewPendingScreenSessions(), listener: proxycore.NewListener(nil, proxycore.NewTerminator(noopAudit{})), gate: gate, endpoint: "rdp-vnc-proxy:8090"}
+	return (&HTTPServer{pending: infrastructure.NewPendingScreenSessions(), listener: proxycore.NewListener(nil, proxycore.NewTerminator(noopAudit{})), gate: gate, endpoint: "rdp-vnc-proxy:8090"}).WithShadowObservers(infrastructure.NewPendingShadowSessions(), infrastructure.NewShadowObserverHub())
 }
 func TestEstablishSessionIssuesOneUseVNCOnlyTicket(t *testing.T) {
 	s := testHTTPServer(readyGate{})

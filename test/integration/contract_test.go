@@ -257,6 +257,10 @@ var notMirrored = map[string]string{
 	"database-proxy/establishSessionResponse":              "private Database Proxy HTTP/JSON response carrying only the proxy endpoint and opaque one-use ticket (ADR-0139); exact gRPC contract is intentionally deferred",
 	"database-proxy/revokeSessionRequest":                  "private Session Broker-to-Database Proxy HTTP/JSON revocation request (ADR-0139); exact gRPC contract is intentionally deferred",
 	"database-proxy/revokeSessionResponse":                 "private Database Proxy HTTP/JSON revocation counts (ADR-0139); exact gRPC contract is intentionally deferred",
+	"rdp-vnc-proxy/establishShadowRequest":                 "ADR-0205 Session Broker-to-Proxy mTLS HTTP/JSON request for a one-use read-only observer ticket; documented in docs/api/rest/session-shadow-internal.md, no Protobuf RPC added",
+	"rdp-vnc-proxy/establishShadowResponse":                "ADR-0205 Proxy-only capability response returned to Session Broker over mTLS; never returned to the browser or Gateway public API",
+	"rdp-vnc-proxy/revokeShadowRequest":                    "ADR-0205 Session Broker-to-Proxy mTLS HTTP/JSON revocation request; documented in docs/api/rest/session-shadow-internal.md, no Protobuf RPC added",
+	"rdp-vnc-proxy/revokeShadowResponse":                   "ADR-0205 bounded revocation count response for the internal Proxy mTLS route",
 	"rdp-vnc-proxy/secretInjectionOutcomeUnknownResponse":  "proxy HTTP error response DTO; an HTTP-facing status not represented by the empty gRPC success response",
 	"ssh-proxy/secretInjectionOutcomeUnknownResponse":      "proxy HTTP error response DTO; an HTTP-facing status not represented by the empty gRPC success response",
 }
