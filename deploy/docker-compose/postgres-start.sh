@@ -1,9 +1,8 @@
 #!/bin/sh
-# PostgreSQL for OpenBastion (ADR-0188). The upstream entrypoint runs as before; once the final
-# server listens on TCP — after the first-start init scripts — the Video Recorder's role and
-# database are made or brought up to date here, through the local socket, so that no other
-# container is ever given the superuser password. Healthy only once that is done: a database the
-# Video Recorder does not own, or any error, keeps PostgreSQL unhealthy and the stack waiting.
+# PostgreSQL for OpenBastion. The upstream entrypoint runs as before; once the final server
+# listens on TCP, the API Gateway and Video Recorder roles/databases are made or brought up to
+# date through the local socket. The superuser password stays inside this container. Healthy
+# only once both databases are ready and owned by their designated service roles.
 set -eu
 
 ready=/var/run/postgresql/openbastion-roles-ready
@@ -33,6 +32,29 @@ until pg_isready -q -h 127.0.0.1 -U "$POSTGRES_USER" -d postgres; do
   sleep 1
 done
 
+ensure_api_gateway() {
+  owner=$(psql --no-password -h /var/run/postgresql -U "$POSTGRES_USER" -d postgres \
+    --set=ON_ERROR_STOP=1 --tuples-only --no-align \
+    --command="SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname = 'api_gateway'") || return 1
+  if [ -n "$owner" ] && [ "$owner" != api_gateway ]; then
+    echo "postgres-start: the api_gateway database is owned by another role" >&2
+    return 1
+  fi
+  psql --no-password -h /var/run/postgresql -U "$POSTGRES_USER" -d postgres --set=ON_ERROR_STOP=1 --quiet <<'SQL'
+\getenv api_gateway_password PG_PASSWORD_API_GATEWAY
+SELECT format('ALTER ROLE api_gateway LOGIN PASSWORD %L', :'api_gateway_password')
+WHERE EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'api_gateway')
+\gexec
+SELECT format('CREATE ROLE api_gateway LOGIN PASSWORD %L', :'api_gateway_password')
+WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'api_gateway')
+\gexec
+SELECT format('CREATE DATABASE api_gateway OWNER api_gateway')
+WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'api_gateway')
+\gexec
+REVOKE ALL ON DATABASE api_gateway FROM PUBLIC;
+SQL
+}
+
 ensure_video_recorder() {
   owner=$(psql --no-password -h /var/run/postgresql -U "$POSTGRES_USER" -d postgres \
     --set=ON_ERROR_STOP=1 --tuples-only --no-align \
@@ -55,6 +77,13 @@ WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'video_recorder')
 REVOKE ALL ON DATABASE video_recorder FROM PUBLIC;
 SQL
 }
+
+if [ -z "${PG_PASSWORD_API_GATEWAY:-}" ] || ! ensure_api_gateway; then
+  echo "postgres-start: the API Gateway role and database could not be made: PostgreSQL stays unhealthy" >&2
+  wait "$pid"
+  exit 1
+fi
+echo "postgres-start: the API Gateway role and database are ready"
 
 if [ -n "${PG_PASSWORD_VIDEO_RECORDER:-}" ]; then
   if ! ensure_video_recorder; then

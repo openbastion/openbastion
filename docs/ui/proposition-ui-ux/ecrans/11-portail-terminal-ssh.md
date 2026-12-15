@@ -10,7 +10,7 @@
 | --- | --- |
 | Terminal dans le navigateur, un onglet par session, 2 à 4 volets | 0201 |
 | Explorateur SFTP | 0202 |
-| Snippets | 0203 |
+| Snippets [Livré] | 0203 |
 | Tunnels (non montrés sur la maquette) | 0204 |
 | Saisie diffusée à plusieurs serveurs, hôte saisi à la main, `ProxyJump` configurable, agent forwarding | [Écarté] |
 

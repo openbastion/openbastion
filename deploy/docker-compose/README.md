@@ -14,15 +14,12 @@ deploy/docker-compose/init.sh          # once: draws the secrets into deploy/doc
 SOURCE_REVISION=$(git rev-parse HEAD) docker compose -f deploy/docker-compose/docker-compose.yml up -d --build --wait
 ```
 
-Compose builds the shared Go runtime image once (on `authentication`), the tools image once (on `pki`) and a hardened PostgreSQL 16 image. Set `SOURCE_REVISION` to the full Git commit SHA as shown above: the Admin UI then links to the exact source tree and licence file embedded in that build. For a GitHub fork, also set `SOURCE_REPOSITORY=https://github.com/<owner>/<repo>`. If building from a source archive without Git metadata, provide the original full commit SHA explicitly; otherwise the UI marks the revision as unidentified. The PostgreSQL image starts from a pinned upstream multi-architecture digest and applies available Debian security updates during the build; the `postgres` service runs it (ADR-0188: it also creates the Video Recorder role itself, with no separate job).
+Compose builds the shared Go runtime image once (on `authentication`), the tools image once (on `pki`) and a hardened PostgreSQL 16 image. Set `SOURCE_REVISION` to the full Git commit SHA as shown above: the Admin UI then links to the exact source tree and licence file embedded in that build. For a GitHub fork, also set `SOURCE_REPOSITORY=https://github.com/<owner>/<repo>`. If building from a source archive without Git metadata, provide the original full commit SHA explicitly; otherwise the UI marks the revision as unidentified. The PostgreSQL image starts from a pinned upstream multi-architecture digest and applies available Debian security updates during the build; the `postgres` service runs it and ensures the API Gateway and Video Recorder roles/databases through its local socket (ADR-0188 and ADR-0203), with no separate production job.
 
 `init.sh` refuses to overwrite an existing `.env`: its keys protect the audit chain, vault,
-recordings and the encrypted Redis attach state. Existing installations created before ADR-0215
-can add only the new Redis secrets, without rotating older keys:
+recordings and the encrypted Redis attach state. Existing installations created before ADR-0203 must first add the Gateway database secret, without rotating older keys: `deploy/docker-compose/init-api-gateway.sh`.
 
-```sh
-deploy/docker-compose/init-redis.sh
-```
+Existing installations created before ADR-0215 can then add only the new Redis secrets with `deploy/docker-compose/init-redis.sh`.
 
 **Keep a copy of `.env` outside the host, encrypted, never in git.**
 
@@ -122,9 +119,9 @@ volume. Video segments are encrypted by the Recorder before they reach S3.
 
    Fresh installations already have these credentials in `.env` from `init.sh`; do not create a
    second credentials file for them. For an older installation, pass both files to Compose.
-   PostgreSQL itself creates the Video Recorder role and database on an existing volume, at its
-   start, through its local socket (`postgres-start.sh`), without changing other service
-   databases; it reports healthy only once that is done. No other container receives
+   PostgreSQL itself creates or updates the API Gateway and Video Recorder roles/databases on an
+   existing volume, at its start, through its local socket (`postgres-start.sh`), without changing
+   other service databases; it reports healthy only once that is done. No other container receives
    `PG_SUPERUSER_PASSWORD` (ADR-0188).
 3. Ensure the Transit policy allows encrypt/decrypt with that key, then start. For an older
    installation, include both env files:

@@ -18,6 +18,7 @@ import (
 
 	"github.com/openbastion/openbastion/pkg/buildinfo"
 	"github.com/openbastion/openbastion/pkg/command"
+	"github.com/openbastion/openbastion/pkg/dbpool"
 	"github.com/openbastion/openbastion/pkg/mtls"
 	"github.com/openbastion/openbastion/services/access/api-gateway/internal/application"
 	"github.com/openbastion/openbastion/services/access/api-gateway/internal/infrastructure"
@@ -68,6 +69,28 @@ func runService() {
 	videoRecorderClient, err := infrastructure.NewVideoRecorderGRPCClient(rt, videoRecorderGRPCURL)
 	if err != nil {
 		log.Fatalf("api-gateway: Video Recorder client: %v", err)
+	}
+
+	// Personal snippets are stored in the Gateway's own database (ADR-0203). When
+	// DATABASE_URL is absent the API remains unavailable rather than falling back to
+	// process-local or browser storage.
+	var snippetStore interfaces.SnippetStore
+	if dsn := os.Getenv("DATABASE_URL"); dsn != "" {
+		poolConfig, err := dbpool.ParseEnv(os.LookupEnv)
+		if err != nil {
+			log.Fatalf("api-gateway: database pool configuration: %v", err)
+		}
+		dbContext, cancelDB := context.WithTimeout(context.Background(), 30*time.Second)
+		snippetDB, err := infrastructure.OpenSnippetPostgres(dbContext, dsn, poolConfig)
+		cancelDB()
+		if err != nil {
+			log.Fatalf("api-gateway: PostgreSQL connection or schema migration failed")
+		}
+		defer snippetDB.Close()
+		snippetStore = infrastructure.NewPostgresSnippetStore(snippetDB)
+		log.Printf("api-gateway: personal snippets use PostgreSQL (pool max_open=%d max_idle=%d)", poolConfig.MaxOpenConns, poolConfig.MaxIdleConns)
+	} else {
+		log.Printf("api-gateway: DATABASE_URL not set; personal snippets are unavailable")
 	}
 
 	// One HTTP client for the five HTTP upstreams, each known by the identity it must
@@ -141,7 +164,8 @@ func runService() {
 		WithProxyTrust(trust).
 		WithVideoRecorderClient(videoRecorderClient).
 		WithAuditServiceURL(auditURL).
-		WithWorkflowServiceURL(workflowServiceURL)
+		WithWorkflowServiceURL(workflowServiceURL).
+		WithSnippetStore(snippetStore)
 
 	// Browser SFTP is an independent opt-in layered on the browser SSH attachment.
 	sftpEnabled, sftpErr := browserSSHSFTPEnabled(os.Getenv("WEB_SSH_SFTP_ENABLED"), os.Getenv("WEB_SSH_TERMINAL_ENABLED"))

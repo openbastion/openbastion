@@ -4,7 +4,7 @@ Ce document décrit l'implémentation de [ADR-0135](../adr/0135-borner-les-pools
 
 ## Périmètre
 
-Huit services possèdent un pool `database/sql` PostgreSQL : Authentication, Authorization, Session Broker, Workflow Service, Audit Service, Password Vault, Command Recorder et Video Recorder. `MaxIdleConns` est un sous-ensemble de `MaxOpenConns` : il ne s'ajoute jamais au budget de connexions ouvertes.
+Neuf services possèdent un pool `database/sql` PostgreSQL : API Gateway, Authentication, Authorization, Session Broker, Workflow Service, Audit Service, Password Vault, Command Recorder et Video Recorder. `MaxIdleConns` est un sous-ensemble de `MaxOpenConns` : il ne s'ajoute jamais au budget de connexions ouvertes.
 
 ## Configuration par processus
 
@@ -43,13 +43,14 @@ Après tout override, le manifeste de capacité du cluster doit être ajusté av
 
 ## Budget d'un cluster
 
-Le manifeste d'exemple versionné est [`deploy/postgresql/capacity.yaml`](../../deploy/postgresql/capacity.yaml). Il déclare les huit services et la capacité du serveur PostgreSQL :
+Le manifeste d'exemple versionné est [`deploy/postgresql/capacity.yaml`](../../deploy/postgresql/capacity.yaml). Il déclare les neuf services et la capacité du serveur PostgreSQL :
 
 ```yaml
 postgres:
-  max_connections: 100
+  max_connections: 120
   reserved_connections: 20 # exemple uniquement : à dimensionner pour le cluster réel
 services:
+  api-gateway: { max_instances: 1, max_open_per_instance: 10 }
   authentication: { max_instances: 1, max_open_per_instance: 10 }
   authorization: { max_instances: 1, max_open_per_instance: 10 }
   session-broker: { max_instances: 1, max_open_per_instance: 10 }
@@ -66,7 +67,7 @@ Le contrôle applique :
 Σ(max_instances × max_open_per_instance) + reserved_connections <= max_connections
 ```
 
-Pour l'exemple actuel : `8 × 10 + 20 = 100 <= 100`, soit aucune connexion restante dans cette topologie illustrative. L'exploitant doit augmenter `max_connections`, réduire les plafonds ou ajuster la réserve avant d'ajouter des réplicas. Les 20 connexions réservées sont illustratives, pas une valeur imposée. `reserved_connections` couvre les clients hors pools applicatifs et les besoins d'exploitation. Les bases séparées d'un même serveur PostgreSQL partagent le même budget.
+Pour l'exemple actuel : `9 × 10 + 20 = 110 <= 120`, soit 10 connexions restantes dans cette topologie illustrative. L'exploitant doit augmenter `max_connections`, réduire les plafonds ou ajuster la réserve avant d'ajouter des réplicas. Les 20 connexions réservées sont illustratives, pas une valeur imposée. `reserved_connections` couvre les clients hors pools applicatifs et les besoins d'exploitation. Les bases séparées d'un même serveur PostgreSQL partagent le même budget.
 
 `max_instances` doit inclure le maximum HPA, les réplicas temporaires du rollout (`maxSurge`), les jobs/migrations et les clients temporaires. L'exemple Compose suppose une instance de chaque service ; Video Recorder est compté même si son profil Compose `recording` n'est pas activé. Un manifeste distinct est nécessaire pour chaque cluster PostgreSQL.
 
@@ -81,7 +82,7 @@ make db-pool-budget-check
 Le validateur Go :
 
 - refuse les champs YAML inconnus, clés dupliquées et documents multiples ;
-- exige exactement les huit services PostgreSQL connus ;
+- exige exactement les neuf services PostgreSQL connus ;
 - vérifie les bornes et les débordements de multiplication/addition ;
 - refuse tout dépassement de `max_connections` après réserve ;
 - vérifie que les valeurs par défaut `DB_POOL_MAX_OPEN_CONNS` et `DB_POOL_MAX_IDLE_CONNS` injectées dans les services correspondent aux valeurs attendues dans les fichiers `deploy/docker-compose/docker-compose.yml` et `deploy/base44/docker-compose.yml` ;

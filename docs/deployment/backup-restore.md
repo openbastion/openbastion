@@ -2,7 +2,7 @@
 
 | Donnée | Où | Fréquence recommandée |
 |---|---|---|
-| PostgreSQL (comptes, politiques, sessions, audit et métadonnées vidéo) | Snapshot + WAL continu | Continu |
+| PostgreSQL (comptes, politiques, sessions, audit, métadonnées vidéo et snippets personnels de api_gateway — potentiellement sensibles si un utilisateur y a placé un secret) | Snapshot + WAL continu | Continu |
 | Stockage objet S3-compatible (segments vidéo chiffrés) | Réplication/sauvegarde du bucket ; restaurer les objets et les lignes `video_recording_segments` de façon cohérente | Continu |
 | Clé KMS/HSM | **Jamais dans la même sauvegarde que les données chiffrées** | Selon la politique du KMS externe |
 | Le fichier `deploy/docker-compose/.env` d'une installation Compose (ADR-0033) | **Hors de l'hôte**, chiffré, jamais dans git : il porte les clés du Vault, du Command Recorder, les identifiants S3, la chaîne et la signature des jetons, ainsi que la clé AES-256-GCM et le secret ACL du registre Redis SSH Web | À l'installation, puis à chaque rotation |

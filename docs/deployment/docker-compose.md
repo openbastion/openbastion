@@ -31,6 +31,8 @@ vault:
 deploy/docker-compose/init.sh       # une fois : tire les secrets dans deploy/docker-compose/.env (0600) ; refuse d'écraser
 # Idempotent : sur une installation antérieure à ADR-0215, ajoute les seuls secrets Redis manquants
 deploy/docker-compose/init-redis.sh
+# Mise à niveau d'une installation créée avant ADR-0203 : ajoute le secret DB propre à la Gateway.
+deploy/docker-compose/init-api-gateway.sh
 docker compose -f deploy/docker-compose/docker-compose.yml up -d --build --wait
 echo "$MOT_DE_PASSE" | docker compose -f deploy/docker-compose/docker-compose.yml run --rm -T cli \
   user create -authn https://authentication:8086 -username alice -roles platform-admin,vault-admin

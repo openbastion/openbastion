@@ -77,6 +77,7 @@ type GatewayServer struct {
 	sshTerminalActiveLease time.Duration
 	sshTerminalMonitorDone chan struct{}
 	sshSFTPEnabled         bool
+	snippets               SnippetStore
 	sshTerminalDialer      interface {
 		Dial(context.Context, string, string) (*websocket.Conn, error)
 	}
@@ -319,6 +320,8 @@ func (g *GatewayServer) Routes() *http.ServeMux {
 	mux.HandleFunc("/me/sessions", g.requireAuth(g.handleMeSessions))                           // ADR-0161
 	mux.HandleFunc("/me/activity", g.requireAuth(g.handleMeActivity))                           // ADR-0163
 	mux.HandleFunc("/me/profile", g.requireAuth(g.handleMeProfile))                             // ADR-0163
+	mux.HandleFunc("/snippets", g.requireAuth(g.handleSnippets))                                // ADR-0203
+	mux.HandleFunc("/snippets/", g.requireAuth(g.handleSnippet))                                // ADR-0203
 	mux.HandleFunc("/directory/users", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		g.requireAuth(g.handleDirectoryUsers)(w, r)
