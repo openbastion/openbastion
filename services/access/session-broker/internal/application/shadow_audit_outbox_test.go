@@ -20,6 +20,9 @@ type shadowAuditOutboxStub struct {
 func (s *shadowAuditOutboxStub) EndShadowObservationWithAudit(context.Context, string, string, string, string, time.Time, string) (domain.ShadowEndResult, bool, error) {
 	return domain.ShadowEndResult{}, false, errors.New("not used")
 }
+func (s *shadowAuditOutboxStub) ListDueShadowObservations(context.Context, time.Time, int) ([]domain.ShadowObservationRef, error) {
+	return nil, nil
+}
 func (s *shadowAuditOutboxStub) ClaimShadowAuditEvents(_ context.Context, now time.Time, lease time.Duration, limit int) ([]domain.ShadowAuditOutboxEvent, error) {
 	if s.claimErr != nil {
 		return nil, s.claimErr

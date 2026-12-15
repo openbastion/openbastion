@@ -460,6 +460,7 @@ services:
       PORT: "8090"
       VAULT_URL: https://password-vault:8081
       AUDIT_URL: https://audit-service:8082
+      SESSION_BROKER_URL: https://session-broker:8084
       VIDEO_RECORDER_GRPC_URL: https://video-recorder:8089
       RDP_VNC_PROXY_PUBLIC_ENDPOINT: rdp-vnc-proxy:8090
       TARGET_TLS_ROOTS_FILE: /run/secrets/screen-target-ca
@@ -488,6 +489,7 @@ services:
       postgres: {condition: service_healthy}
       password-vault: {condition: service_started}
       audit-service: {condition: service_started}
+      session-broker: {condition: service_healthy}
       video-recorder: {condition: service_healthy}
 
   workflow-service:

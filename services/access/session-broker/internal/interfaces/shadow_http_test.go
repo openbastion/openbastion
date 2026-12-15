@@ -15,12 +15,15 @@ import (
 )
 
 type shadowHTTPStub struct {
-	actorID   string
-	roles     []string
-	sessionID string
-	request   application.ShadowRequestInput
-	decision  string
-	requestID string
+	actorID         string
+	roles           []string
+	sessionID       string
+	request         application.ShadowRequestInput
+	decision        string
+	requestID       string
+	reportedSession string
+	reportedRequest string
+	reportedReason  string
 }
 
 func (s *shadowHTTPStub) StartStepUp(_ context.Context, actorID string, roles []string, sessionID string) (application.MFAActionStart, error) {
@@ -100,5 +103,27 @@ func TestShadowHTTP_RejectsUnknownRequestFieldsAndUnavailableService(t *testing.
 	unavailable.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/sessions/sess/shadow-step-up", strings.NewReader(`{"callerId":"observer"}`)))
 	if w.Code != http.StatusServiceUnavailable {
 		t.Fatalf("unwired Shadow service returned %d", w.Code)
+	}
+}
+
+func (s *shadowHTTPStub) ReportEnded(_ context.Context, sessionID, requestID, reason string) (domain.ShadowEndResult, bool, error) {
+	s.reportedSession = sessionID
+	s.reportedRequest = requestID
+	s.reportedReason = reason
+	return domain.ShadowEndResult{ConsumedSeconds: 42}, true, nil
+}
+
+func TestShadowHTTP_ProxyClosureReportHasNoDurationInput(t *testing.T) {
+	stub := &shadowHTTPStub{}
+	h := interfaces.NewHTTPServer(nil).WithShadowService(stub).Routes()
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/internal/v1/shadow-ended", strings.NewReader(`{"session_id":"session-1","request_id":"shd-1","reason_code":"observer_closed"}`)))
+	if w.Code != http.StatusOK || stub.reportedSession != "session-1" || stub.reportedRequest != "shd-1" || stub.reportedReason != "observer_closed" || !strings.Contains(w.Body.String(), `"consumedSeconds":42`) {
+		t.Fatalf("closure report status=%d stub=%+v body=%s", w.Code, stub, w.Body.String())
+	}
+	bad := httptest.NewRecorder()
+	h.ServeHTTP(bad, httptest.NewRequest(http.MethodPost, "/internal/v1/shadow-ended", strings.NewReader(`{"session_id":"session-1","request_id":"shd-1","reason_code":"observer_closed","duration_seconds":999}`)))
+	if bad.Code != http.StatusBadRequest {
+		t.Fatalf("duration field accepted: %d %s", bad.Code, bad.Body.String())
 	}
 }

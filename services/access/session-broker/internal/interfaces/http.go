@@ -64,6 +64,7 @@ func (s *HTTPServer) Routes() *http.ServeMux {
 	mux.HandleFunc("/sessions/mine", s.handleMine)     // ADR-0161; more specific than /sessions/
 	mux.HandleFunc("/sessions/", s.handleSessionItem)  // /sessions/{id}, /sessions/{id}/connect
 	mux.HandleFunc("/healthz", s.handleHealthz)
+	mux.HandleFunc("/internal/v1/shadow-ended", s.handleShadowEnded)
 	if s.metrics != nil {
 		mux.Handle("/metrics", s.metrics)
 	} else {

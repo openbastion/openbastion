@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log"
 	"time"
 
 	"github.com/openbastion/openbastion/services/access/session-broker/internal/domain"
@@ -334,6 +335,49 @@ func (s *ShadowService) ReportEnded(ctx context.Context, sessionID, requestID, r
 		return domain.ShadowEndResult{}, false, fmt.Errorf("%w: generating Shadow audit event id", domain.ErrUnavailable)
 	}
 	return outbox.EndShadowObservationWithAudit(ctx, sessionID, requestID, domain.ShadowEnded, reasonCode, s.now().UTC(), eventID)
+}
+
+// ExpireDueObservations is the durable fallback for lost Proxy callbacks. It uses the
+// Broker's observation deadline and server clock; each terminal transition and signed-audit
+// obligation are committed atomically by EndShadowObservationWithAudit.
+func (s *ShadowService) ExpireDueObservations(ctx context.Context, limit int) (int, error) {
+	outbox, ok := s.shadow.(domain.ShadowAuditOutboxRepository)
+	if !ok {
+		return 0, domain.ErrUnavailable
+	}
+	due, err := outbox.ListDueShadowObservations(ctx, s.now().UTC(), limit)
+	if err != nil {
+		return 0, err
+	}
+	ended := 0
+	for _, ref := range due {
+		_, changed, endErr := s.ReportEnded(ctx, ref.SessionID, ref.RequestID, "observation_deadline")
+		if endErr != nil {
+			return ended, endErr
+		}
+		if changed {
+			ended++
+		}
+	}
+	return ended, nil
+}
+
+func (s *ShadowService) RunExpiry(ctx context.Context) {
+	ticker := time.NewTicker(2 * time.Second)
+	defer ticker.Stop()
+	for {
+		passCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		n, err := s.ExpireDueObservations(passCtx, 50)
+		cancel()
+		if n > 0 || err != nil {
+			log.Printf("session-broker: Shadow deadline reconciliation ended %d observation(s): %v", n, err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
 }
 
 // Decide is requester-only and uses the repository's atomic compare-and-swap. The audit

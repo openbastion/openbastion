@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"net/http"
 	"strings"
 	"time"
@@ -121,6 +122,7 @@ func (s *HTTPServer) shadowScreen(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid Shadow ticket", http.StatusUnauthorized)
 		return
 	}
+	defer s.reportShadowEnded(pending.SessionID, pending.RequestID)
 	subscription, err := s.shadowHub.Subscribe(pending.SessionID, pending.RequestID)
 	if err != nil {
 		http.Error(w, "Shadow stream unavailable", http.StatusConflict)
@@ -183,3 +185,14 @@ func (s *shadowFanoutScreenSink) ReceiveInput(ctx context.Context) ([]byte, erro
 
 var _ proxycore.ScreenSink = (*shadowFanoutScreenSink)(nil)
 var _ proxycore.ScreenInputSource = (*shadowFanoutScreenSink)(nil)
+
+func (s *HTTPServer) reportShadowEnded(sessionID, requestID string) {
+	if s.shadowEndReporter == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	if err := s.shadowEndReporter.ReportShadowEnded(ctx, sessionID, requestID, "observer_closed"); err != nil {
+		log.Printf("rdp-vnc-proxy: Shadow closure acknowledgement unavailable; Broker expiry remains authoritative (session=%s)", sessionID)
+	}
+}

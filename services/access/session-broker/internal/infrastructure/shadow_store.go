@@ -415,6 +415,29 @@ func (s *PostgresStore) StartShadowObservation(ctx context.Context, sessionID, r
 
 var errShadowAlreadyEnded = errors.New("Shadow observation already ended")
 
+func (s *PostgresStore) ListDueShadowObservations(ctx context.Context, now time.Time, limit int) ([]domain.ShadowObservationRef, error) {
+	if ctx == nil || now.IsZero() || limit < 1 || limit > 500 {
+		return nil, domain.ErrInvalidShadowRequest
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT session_id,id FROM session_shadow_requests WHERE status='active' AND observation_expires_at <= $1 ORDER BY observation_expires_at,session_id,id LIMIT $2`, now.UTC(), limit)
+	if err != nil {
+		return nil, fmt.Errorf("list due Shadow observations: %w", err)
+	}
+	defer rows.Close()
+	out := make([]domain.ShadowObservationRef, 0, limit)
+	for rows.Next() {
+		var ref domain.ShadowObservationRef
+		if err := rows.Scan(&ref.SessionID, &ref.RequestID); err != nil {
+			return nil, fmt.Errorf("scan due Shadow observation: %w", err)
+		}
+		out = append(out, ref)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate due Shadow observations: %w", err)
+	}
+	return out, nil
+}
+
 func (s *PostgresStore) EndShadowObservation(ctx context.Context, sessionID, requestID, terminalStatus, reasonCode string, at time.Time) (domain.ShadowEndResult, bool, error) {
 	return s.endShadowObservation(ctx, sessionID, requestID, terminalStatus, reasonCode, at, nil)
 }

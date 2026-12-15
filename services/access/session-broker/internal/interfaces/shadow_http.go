@@ -20,6 +20,7 @@ type ShadowApplication interface {
 	Decide(ctx context.Context, actorID, sessionID, requestID, decision string) (bool, error)
 	Current(ctx context.Context, actorID, sessionID string) (*domain.ShadowRequest, error)
 	StartObservation(ctx context.Context, actorID string, actorRoles []string, sessionID string) (application.ShadowAttachCapability, error)
+	ReportEnded(ctx context.Context, sessionID, requestID, reasonCode string) (domain.ShadowEndResult, bool, error)
 }
 
 type shadowStepUpBody struct {
@@ -231,4 +232,43 @@ func writeShadowError(w http.ResponseWriter, err error) {
 	default:
 		http.Error(w, "Shadow operation unavailable", http.StatusServiceUnavailable)
 	}
+}
+
+type shadowEndedBody struct {
+	SessionID  string `json:"session_id"`
+	RequestID  string `json:"request_id"`
+	ReasonCode string `json:"reason_code"`
+}
+
+// handleShadowEnded is reachable only from the RDP/VNC Proxy's mTLS identity.
+// The proxy confirms closure, never a duration or user-supplied actor.
+func (s *HTTPServer) handleShadowEnded(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if s.shadow == nil {
+		http.Error(w, "Shadow closure reporting unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	var body shadowEndedBody
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&body); err != nil || body.SessionID == "" || body.RequestID == "" || body.ReasonCode != "observer_closed" {
+		http.Error(w, "invalid Shadow closure report", http.StatusBadRequest)
+		return
+	}
+	var extra any
+	if err := dec.Decode(&extra); err != io.EOF {
+		http.Error(w, "invalid Shadow closure report", http.StatusBadRequest)
+		return
+	}
+	result, changed, err := s.shadow.ReportEnded(r.Context(), body.SessionID, body.RequestID, body.ReasonCode)
+	if err != nil {
+		writeShadowError(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"changed": changed, "consumedSeconds": result.ConsumedSeconds, "overrunSeconds": result.OverrunSeconds})
 }

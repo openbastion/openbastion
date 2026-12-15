@@ -182,6 +182,8 @@ var contractPairs = []contractPair{
 
 // notMirrored are internal JSON structs with no message in proto/, each with its reason.
 var notMirrored = map[string]string{
+	"session-broker/shadowEndedBody":             "ADR-0205 private mTLS-only Proxy closure callback; Broker computes duration and persists signed audit outbox, no public API or Protobuf RPC",
+	"rdp-vnc-proxy/shadowEndedRequest":           "ADR-0205 private RDP/VNC Proxy-to-Broker mTLS closure callback; contains session/request/reason only, never duration",
 	"api-gateway/brokerShadowAttachTicket":       "ADR-0205 internal Broker-to-Gateway mTLS response; Gateway retains proxy_ticket and proxy_endpoint server-side and exposes only the one-shot application ticket",
 	"session-broker/establishShadowRequestBody":  "ADR-0205 internal HTTP/JSON adapter to the RDP/VNC Proxy mTLS endpoint; documented in docs/api/rest/session-shadow-internal.md, no Protobuf RPC added",
 	"session-broker/establishShadowResponseBody": "ADR-0205 proxy-only one-use capability returned to the Broker over mTLS and retained server-side by Gateway; not a public API or Protobuf response",
@@ -367,6 +369,7 @@ func TestContract_EveryInternalRouteCarriesTheFieldsOfItsProtoMessage_OrSaysWhyN
 
 // anonymousAllowed are files whose anonymous snake_case shapes are not routes between services.
 var anonymousAllowed = map[string]string{
+	"services/access/api-gateway/internal/infrastructure/shadow_attach_redis.go":        "environment-variable translation map used by the Shadow Redis configuration loader; not a JSON body",
 	"services/proxy/ssh-proxy/internal/interfaces/ssh_tunnel.go":                        "bounded, signed Audit Service detail maps for ADR-0204 tunnel open/close/refusal events; not a client JSON DTO",
 	"services/access/workflow-service/internal/infrastructure/memory_approval.go":       "dynamic audit detail map stored in AuditOutboxEvent.Details; it is nested under EmitEventRequest.details, not a standalone request body",
 	"services/access/session-broker/internal/infrastructure/shadow_store.go":            "ADR-0205 signed audit detail map nested inside durable ShadowAuditOutboxEvent.Details; not a standalone JSON request/response DTO",

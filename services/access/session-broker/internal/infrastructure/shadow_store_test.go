@@ -312,3 +312,33 @@ func TestPostgresShadowAuditOutbox_EndAndAuditObligationCommitAtomically(t *test
 		t.Fatalf("end state committed without outbox: request=%+v err=%v", current, err)
 	}
 }
+
+func TestPostgresShadowStore_ListsOnlyActiveObservationsPastTheirBrokerDeadline(t *testing.T) {
+	db := testDB(t)
+	store := infrastructure.NewPostgresStore(db, testMetadataKey)
+	ctx := context.Background()
+	session, request := createShadowFixture(t, store)
+	if err := store.CreateShadowRequest(ctx, request); err != nil {
+		t.Fatal(err)
+	}
+	decided := request.RequestedAt.Add(time.Second)
+	if changed, err := store.DecideShadowRequest(ctx, session.ID, request.ID, request.RequesterUserID, domain.ShadowDecisionApprove, decided); err != nil || !changed {
+		t.Fatalf("approve: %v %v", changed, err)
+	}
+	if _, err := store.ReserveShadowBudget(ctx, session.ID, request.ID, 60, decided.Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	started := decided.Add(2 * time.Second)
+	if changed, err := store.StartShadowObservation(ctx, session.ID, request.ID, started); err != nil || !changed {
+		t.Fatalf("start: %v %v", changed, err)
+	}
+	deadline := started.Add(time.Minute)
+	due, err := store.ListDueShadowObservations(ctx, deadline.Add(-time.Millisecond), 50)
+	if err != nil || len(due) != 0 {
+		t.Fatalf("observation expired early: %+v %v", due, err)
+	}
+	due, err = store.ListDueShadowObservations(ctx, deadline, 50)
+	if err != nil || len(due) != 1 || due[0] != (domain.ShadowObservationRef{SessionID: session.ID, RequestID: request.ID}) {
+		t.Fatalf("due observation missing: %+v %v", due, err)
+	}
+}

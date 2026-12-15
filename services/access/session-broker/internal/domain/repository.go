@@ -197,6 +197,11 @@ type SearchCursor struct {
 // ShadowAuditOutboxEvent is a signed-audit delivery obligation committed atomically with
 // the Shadow state transition that produced it. It contains metadata only, never credentials
 // or frame content.
+type ShadowObservationRef struct {
+	SessionID string
+	RequestID string
+}
+
 type ShadowAuditOutboxEvent struct {
 	ID, ActorID, Action, ResourceType, ResourceID string
 	Details                                       map[string]string
@@ -211,6 +216,7 @@ type ShadowAuditOutboxEvent struct {
 // to one dispatcher at a time. EndShadowObservationWithAudit couples closure and enqueue.
 type ShadowAuditOutboxRepository interface {
 	EndShadowObservationWithAudit(ctx context.Context, sessionID, requestID, terminalStatus, reasonCode string, at time.Time, eventID string) (ShadowEndResult, bool, error)
+	ListDueShadowObservations(ctx context.Context, now time.Time, limit int) ([]ShadowObservationRef, error)
 	ClaimShadowAuditEvents(ctx context.Context, now time.Time, lease time.Duration, limit int) ([]ShadowAuditOutboxEvent, error)
 	CompleteShadowAuditEvent(ctx context.Context, eventID, leaseToken string) error
 	RetryShadowAuditEvent(ctx context.Context, eventID, leaseToken string, dueAt time.Time) error

@@ -45,6 +45,7 @@ func runService() {
 	port := env("PORT", "8090")
 	vaultURL := env("VAULT_URL", rt.DefaultURL("127.0.0.1:8081"))
 	auditURL := env("AUDIT_URL", rt.DefaultURL("127.0.0.1:8082"))
+	sessionBrokerURL := env("SESSION_BROKER_URL", rt.DefaultURL("127.0.0.1:8084"))
 	recorderURL := env("VIDEO_RECORDER_GRPC_URL", rt.DefaultURL("127.0.0.1:8089"))
 	endpoint := env("RDP_VNC_PROXY_PUBLIC_ENDPOINT", "127.0.0.1:"+port)
 	if strings.Contains(endpoint, "://") {
@@ -59,6 +60,7 @@ func runService() {
 	}
 	vault := &infrastructure.VaultCredentialHTTPClient{BaseURL: vaultURL, Client: peer(vaultURL, mtls.PasswordVault)}
 	audit := &infrastructure.AuditHTTPClient{BaseURL: auditURL, Client: peer(auditURL, mtls.AuditService)}
+	shadowEndReporter := &infrastructure.ShadowEndHTTPClient{BaseURL: sessionBrokerURL, Client: peer(sessionBrokerURL, mtls.SessionBroker)}
 	recorder, err := infrastructure.NewVideoRecorderClient(rt, recorderURL)
 	if err != nil {
 		log.Fatal(err)
@@ -146,7 +148,8 @@ func runService() {
 	shadowPending := infrastructure.NewPendingShadowSessions()
 	server := interfaces.NewHTTPServer(infrastructure.NewPendingScreenSessions(), listener, vncCodec, recorder, endpoint, origins).
 		WithSecretInputs(secretInputs, fetcher, audit).
-		WithShadowObservers(shadowPending, shadowHub)
+		WithShadowObservers(shadowPending, shadowHub).
+		WithShadowEndReporter(shadowEndReporter)
 	// RDP (ADR-0088): on unless said "false" (the owner's decision, 13 November 2026); only "true"
 	// and "false", anything else stops the service. Off, the RDP codec is not built and
 	// establish-session refuses rdp.

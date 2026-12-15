@@ -31,14 +31,17 @@ type HTTPServer struct {
 	listener *proxycore.Listener
 	codec    proxycore.ScreenCodec
 	// rdpCodec is set only when RDP is on (ADR-0088, RDP_ENABLED): nil, RDP is refused.
-	rdpCodec       proxycore.ScreenCodec
-	recorder       *infrastructure.VideoRecorderClient
-	gate           proxycore.ScreenRecorderGate
-	secretInputs   *infrastructure.SecretInputRegistry
-	secretFetcher  *proxycore.CredentialFetcher
-	secretAuditor  proxycore.SecretInputAuditor
-	shadowPending  *infrastructure.PendingShadowSessions
-	shadowHub      *infrastructure.ShadowObserverHub
+	rdpCodec          proxycore.ScreenCodec
+	recorder          *infrastructure.VideoRecorderClient
+	gate              proxycore.ScreenRecorderGate
+	secretInputs      *infrastructure.SecretInputRegistry
+	secretFetcher     *proxycore.CredentialFetcher
+	secretAuditor     proxycore.SecretInputAuditor
+	shadowPending     *infrastructure.PendingShadowSessions
+	shadowHub         *infrastructure.ShadowObserverHub
+	shadowEndReporter interface {
+		ReportShadowEnded(context.Context, string, string, string) error
+	}
 	endpoint       string
 	allowedOrigins []string
 }
@@ -63,6 +66,12 @@ func (s *HTTPServer) WithSecretInputs(registry *infrastructure.SecretInputRegist
 // it does not create a codec, target connection, or credential scope.
 func (s *HTTPServer) WithShadowObservers(pending *infrastructure.PendingShadowSessions, hub *infrastructure.ShadowObserverHub) *HTTPServer {
 	s.shadowPending, s.shadowHub = pending, hub
+	return s
+}
+func (s *HTTPServer) WithShadowEndReporter(reporter interface {
+	ReportShadowEnded(context.Context, string, string, string) error
+}) *HTTPServer {
+	s.shadowEndReporter = reporter
 	return s
 }
 

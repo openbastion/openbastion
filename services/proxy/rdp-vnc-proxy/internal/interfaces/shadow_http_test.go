@@ -91,10 +91,19 @@ func TestEstablishAndRevokeShadowAttachmentUseOneUseProxyOnlyTicket(t *testing.T
 	}
 }
 
+type shadowEndReporterStub struct{ called chan [3]string }
+
+func (r shadowEndReporterStub) ReportShadowEnded(_ context.Context, session, request, reason string) error {
+	r.called <- [3]string{session, request, reason}
+	return nil
+}
+
 func TestShadowScreenStreamsOnlyExistingFramesAndRejectsClientInput(t *testing.T) {
 	s := testHTTPServer(readyGate{})
 	s.allowedOrigins = []string{"example.test"}
 	ticket := armShadowTest(t, s, "existing-session", "request-1")
+	reporter := shadowEndReporterStub{called: make(chan [3]string, 1)}
+	s.WithShadowEndReporter(reporter)
 	now := time.Now().UTC()
 	s.shadowHub.Publish("existing-session", screenstream.Message{Type: screenstream.TypeFrame, Sequence: 1, Timestamp: now, Width: 1, Height: 1, PNG: shadowTestPNG(t)})
 	// No Listener, codec, recorder, or credential fetcher is configured: the shadow route can still
@@ -137,6 +146,14 @@ func TestShadowScreenStreamsOnlyExistingFramesAndRejectsClientInput(t *testing.T
 		t.Fatalf("observer input was not explicitly rejected: %v (status %d)", err, websocket.CloseStatus(err))
 	}
 	_ = client.Close(websocket.StatusNormalClosure, "test complete")
+	select {
+	case reported := <-reporter.called:
+		if reported != [3]string{"existing-session", "request-1", "observer_closed"} {
+			t.Fatalf("unexpected callback: %v", reported)
+		}
+	case <-ctx.Done():
+		t.Fatal("Proxy did not report Shadow closure to Broker")
+	}
 }
 
 func TestEstablishShadowRequiresAnAlreadyActiveScreenAndStrictBody(t *testing.T) {

@@ -116,8 +116,8 @@ func TestPostgresFlow_ReplicasStartingTogetherOnAFreshDatabase_AllStart(t *testi
 		// 007_metadata_attestation.sql (ADR-0116), a no-op here: the columns are already there,
 		// then 008_session_workflow_outbox.sql (ADR-0138), then 009_requester_sessions.sql
 		// (ADR-0161), then 010_breakglass_review.sql and 011_breakglass_review_overdue.sql (ADR-0193),
-		// and 012_ssh_tunnel_capability.sql (ADR-0204), then 013_session_shadow_observation.sql (ADR-0205).
-		if !strings.Contains(broker.out.String(), "schema migrations [1 2 3 4 5 6 7 8 9 10 11 12 13] applied") {
+		// and 012_ssh_tunnel_capability.sql (ADR-0204), then 013_session_shadow_observation.sql, 014_shadow_audit_outbox.sql and 015_shadow_observation_expiry_index.sql (ADR-0205).
+		if !strings.Contains(broker.out.String(), "schema migrations [1 2 3 4 5 6 7 8 9 10 11 12 13 14 15] applied") {
 			t.Fatalf("the upgrade is not said:\n%s", broker.out.String())
 		}
 		stopService(t, broker)
