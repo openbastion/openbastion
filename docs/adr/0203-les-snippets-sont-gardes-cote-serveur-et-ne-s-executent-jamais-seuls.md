@@ -1,6 +1,6 @@
 # ADR-0203 — Les snippets sont gardés côté serveur et ne s'exécutent jamais seuls
 
-**Statut** `Proposé` · 11 décembre 2026 · en attente du go du propriétaire. La conception a été validée sur maquettes le 11 décembre 2026 ([proposition](../ui/proposition-ui-ux/README.md)) ; cet ADR n'autorise pas à lui seul la mise en œuvre.
+**Statut** `Accepté` · 15 décembre 2026. La conception a été validée sur maquettes le 11 décembre 2026 ([proposition](../ui/proposition-ui-ux/README.md)) ; la mise en œuvre suit les précisions contractuelles ci-dessous.
 
 **Contexte** — Aucun stockage ni contrat de commandes réutilisables n'existe. Les garder dans le navigateur risquerait d'y laisser des secrets et des noms d'infrastructure. Suppose ADR-0201. Écran [11](../ui/proposition-ui-ux/ecrans/11-portail-terminal-ssh.md).
 

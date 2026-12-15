@@ -314,9 +314,9 @@ Aujourd'hui, SSH passe par un client natif avec un ticket. Le futur ADR devra d�
 
 La **saisie diffusée** à plusieurs serveurs est à écarter au premier lot : une frappe agit sur toute une série de cibles.
 
-#### Snippets [Cible]
+#### Snippets [Livré]
 
-Ils demandent un terminal, un stockage serveur et un audit. Les stocker dans le navigateur risquerait d'y laisser des secrets. Un snippet n'exécute jamais rien sans action explicite et ne contient pas de secret.
+Ils sont conservés côté serveur, rattachés à l'identité vérifiée et audités. Le navigateur ne les stocke pas. Un snippet peut contenir un secret saisi volontairement : l'interface l'avertit qu'il ne remplace jamais le Vault. Son insertion place une seule ligne dans le terminal sans envoyer Entrée ; aucune exécution en un clic.
 
 #### Tunnels [Cible, refusés aujourd'hui par conception]
 

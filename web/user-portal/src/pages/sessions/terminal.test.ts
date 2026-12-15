@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { safeProgramStatusText, safeTerminalLink, terminalAttachSocket, terminalWebSocketURL, validTerminalAttach, validTerminalAttachAck, validTerminalAttachTicket } from "./terminal";
+import { safeProgramStatusText, safeTerminalLink, terminalAttachSocket, terminalWebSocketURL, validSnippet, validSnippetList, validSnippetListResponse, validTerminalAttach, validTerminalAttachAck, validTerminalAttachTicket } from "./terminal";
 
 const id = "a".repeat(32);
 const future = new Date(Date.now() + 10_000).toISOString();
@@ -82,5 +82,32 @@ describe("ADR-0201 terminal transport contract", () => {
     expect(safeTerminalLink("https://docs.example/path")).toBe("https://docs.example/path");
     expect(safeTerminalLink("javascript:alert(1)")).toBeNull();
     expect(safeTerminalLink("https://user:pass@example.com")).toBeNull();
+  });
+});
+
+describe("personal snippet response validation", () => {
+  const valid = {
+    id: "snp_" + "a".repeat(32),
+    title: "Deploy",
+    text: "kubectl get pods",
+    createdAt: "2026-12-15T12:00:00Z",
+    updatedAt: "2026-12-15T12:00:00Z",
+  };
+
+  it("accepts a bounded, single-line snippet and list", () => {
+    expect(validSnippet(valid)).toEqual(valid);
+    expect(validSnippetList([valid])).toEqual([valid]);
+    expect(validSnippetListResponse({ snippets: [valid] })).toEqual([valid]);
+    expect(validSnippetList([])).toEqual([]);
+  });
+
+  it("rejects malformed, multiline, oversized and duplicate records", () => {
+    expect(validSnippet({ ...valid, id: "not-an-id" })).toBeNull();
+    expect(validSnippet({ ...valid, text: "echo one\necho two" })).toBeNull();
+    expect(validSnippet({ ...valid, text: "x".repeat(4097) })).toBeNull();
+    expect(validSnippetList([valid, valid])).toBeNull();
+    expect(validSnippetList(new Array(51).fill(valid))).toBeNull();
+    expect(validSnippetListResponse({ snippets: [valid], ownerId: "attacker" })).toBeNull();
+    expect(validSnippetListResponse([valid])).toBeNull();
   });
 });
