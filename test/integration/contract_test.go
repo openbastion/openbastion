@@ -66,7 +66,7 @@ var contractPairs = []contractPair{
 		map[string]string{"ttl_seconds": whyTTL}, map[string]string{"context": whyContext, "expires_at": whyExpiresAt, "clipboard_to_target": whyNoClipboard, "clipboard_from_target": whyNoClipboard, "screen_channel": whyNoScreen, "color_depth": whyNoScreen}},
 	{"services/proxy/ssh-proxy/internal/interfaces/http.go", "establishSessionResponse", "proto/proxy/v1/proxy_control.proto", "EstablishSessionResponse", nil, nil},
 	{"services/proxy/rdp-vnc-proxy/internal/interfaces/http.go", "establishRequest", "proto/proxy/v1/proxy_control.proto", "EstablishSessionRequest",
-		map[string]string{"ttl_seconds": whyTTL}, map[string]string{"context": whyContext, "target_host": "the proxy resolves the target from the one-use Vault scope", "target_user": "the proxy resolves the username from the one-use Vault scope", "expires_at": "the HTTP request supplies ttl_seconds; the proxy computes the absolute expiry"}},
+		map[string]string{"ttl_seconds": whyTTL}, map[string]string{"context": whyContext, "target_host": "the proxy resolves the target from the one-use Vault scope", "target_user": "the proxy resolves the username from the one-use Vault scope", "expires_at": "the HTTP request supplies ttl_seconds; the proxy computes the absolute expiry", "browser_sftp_upload_enabled": whyBrowserSFTP, "browser_sftp_download_enabled": whyBrowserSFTP}},
 	{"services/proxy/rdp-vnc-proxy/internal/interfaces/http.go", "establishResponse", "proto/proxy/v1/proxy_control.proto", "EstablishSessionResponse", nil, nil},
 	{"services/proxy/rdp-vnc-proxy/internal/interfaces/http.go", "revokeRequest", "proto/proxy/v1/proxy_control.proto", "TerminateSessionRequest",
 		map[string]string{"ttl_seconds": "how long the proxy must remember the revocation (ADR-0018)"}, map[string]string{"context": whyContext}},
@@ -176,9 +176,8 @@ var contractPairs = []contractPair{
 	{"services/access/api-gateway/internal/interfaces/http.go", "secretInjectionBrokerRequest", "proto/authentication/v1/action_step_up.proto", "VerifyMFAActionStepUpRequest",
 		map[string]string{"callerId": "verified actor identity, flattened by the Gateway", "actorRoles": "verified roles are flattened for Broker authorization"},
 		map[string]string{"context": "the Broker reconstructs RequestContext from the verified caller and mTLS identity", "session_id": "derived from the route and stored session", "account_id": "derived from the stored session", "protocol": "derived from the stored session", "action": "fixed to secret:inject by the Broker"}},
-	{"services/access/api-gateway/internal/interfaces/http_directory_users.go", "directoryUsersAuditRequest", "proto/audit/v1/audit.proto", "EmitEventRequest",
-		map[string]string{"actor_id": "the Gateway derives actor_id from the verified bearer token and flattens RequestContext.actor_user_id"},
-		map[string]string{"context": "the Audit Service derives emitter provenance from the Gateway mTLS certificate; actor identity is flattened as actor_id", "signature": "the Audit Service signs the appended event using its own chain key"}},
+	{"services/access/api-gateway/internal/interfaces/http_audit.go", "gatewayAuditEventRequest", "proto/audit/v1/audit.proto", "EmitEventRequest",
+		map[string]string{"actor_id": whyActor}, map[string]string{"context": whyContext, "signature": whySignature}},
 }
 
 // notMirrored are internal JSON structs with no message in proto/, each with its reason.
@@ -318,6 +317,7 @@ func goJSONFields(t *testing.T, root, file string) map[string][]string {
 // whyKerberosRDP: Kerberos settings are set on RDP accounts only (ADR-0100); the Vault never hands
 // them for an SSH account, and the SSH proxy has nothing to do with them.
 const whyKerberosRDP = "Kerberos is for RDP accounts only (ADR-0100): the Vault never sets it on an SSH account"
+const whyBrowserSFTP = "Browser SFTP is SSH-only (ADR-0202): RDP/VNC proxies do not accept browser SFTP grants"
 
 func TestContract_EveryInternalRouteCarriesTheFieldsOfItsProtoMessage_OrSaysWhyNot(t *testing.T) {
 	root := repoRoot(t)
@@ -359,7 +359,7 @@ var anonymousAllowed = map[string]string{
 	"services/access/workflow-service/internal/infrastructure/memory_approval.go":       "dynamic audit detail map stored in AuditOutboxEvent.Details; it is nested under EmitEventRequest.details, not a standalone request body",
 	"services/access/workflow-service/internal/infrastructure/postgres_approval.go":     "dynamic audit detail map stored in AuditOutboxEvent.Details; it is nested under EmitEventRequest.details, not a standalone request body",
 	"services/access/workflow-service/internal/interfaces/http.go":                      "the snake_case map literal is the strict allowlist of HTTP query parameter names, not a JSON body",
-	"services/access/api-gateway/internal/interfaces/http_directory_users.go":           "the snake_case map literal is requested_count nested in EmitEventRequest.details; the enclosing directoryUsersAuditRequest is paired with the Audit Protobuf contract",
+	"services/access/api-gateway/internal/interfaces/http_directory_users.go":           "the snake_case map literal is requested_count nested in EmitEventRequest.details; the enclosing gatewayAuditEventRequest is paired with the Audit Protobuf contract",
 	"services/access/authentication/internal/infrastructure/oidc_provider.go":           "the OIDC provider's discovery document and token response (ADR-0035)",
 	"services/access/authentication/internal/infrastructure/providers_file.go":          "the required fields of IDENTITY_PROVIDERS_FILE, named in its errors (ADR-0076): no body is built there",
 	"services/proxy/rdp-vnc-proxy/internal/infrastructure/audit_client.go":              "protocol and account_id are keys in the nested audit details map, not standalone JSON request bodies; auditEventRequest is covered above",

@@ -55,6 +55,10 @@ type PrivilegedAccount struct {
 	// everything, DefaultScreenProfile.
 	ScreenProfile *ScreenProfile
 
+	// BrowserSFTPPolicy controls browser uploads/downloads for SSH accounts (ADR-0202);
+	// zero value disables both directions.
+	BrowserSFTPPolicy BrowserSFTPPolicy
+
 	// Kerberos, set on an RDP account, makes its sessions authenticate with Kerberos alone, never
 	// NTLM (ADR-0100); nil: NTLMv2, as before.
 	Kerberos *KerberosSettings

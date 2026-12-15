@@ -1,5 +1,36 @@
 # Configuration de la Gateway
 
+## Snippets SSH personnels (ADR-0203)
+
+Les snippets sont stockés côté serveur dans la base dédiée api_gateway ; le navigateur ne les conserve pas. La Gateway dérive toujours le propriétaire du jeton vérifié. Le quota est de 50 snippets par utilisateur, le titre est limité à 80 octets UTF-8 et le texte à 4096 octets UTF-8, sans caractère de contrôle ni retour à la ligne. Le texte peut contenir un secret : l'interface avertit l'utilisateur et ce mécanisme ne remplace jamais le Vault.
+
+| Variable Gateway | Rôle |
+|---|---|
+| DATABASE_URL | Connexion TLS vérifiée à la base api_gateway ; absente, les routes snippets répondent 503 et aucun stockage local de repli n'est utilisé. |
+| DB_POOL_MAX_OPEN_CONNS | Plafond du pool PostgreSQL ; défaut 10. |
+| DB_POOL_MAX_IDLE_CONNS | Plafond de connexions inactives ; défaut 10. Si le plafond ouvert est abaissé, régler aussi cette variable à une valeur inférieure ou égale. |
+
+Docker Compose configure cette base et son rôle dédié. AUDIT_URL doit désigner l'Audit Service mTLS : les écritures de snippets ne sont effectuées qu'après acceptation durable de leur événement d'audit ; si l'audit est indisponible, la mutation échoue fermée avec 503. Les événements contiennent l'identité vérifiée, l'action et l'identifiant du snippet, jamais son titre ni son texte. Pour une installation créée avant ADR-0203, ajouter d'abord PG_PASSWORD_API_GATEWAY avec deploy/docker-compose/init-api-gateway.sh (voir upgrades.md). La Gateway applique sa migration 001_snippets.sql au démarrage.
+
+## Explorateur SFTP navigateur (ADR-0202)
+
+La fonction est désactivée par défaut. Elle exige le terminal SSH navigateur et trois réglages cohérents :
+
+| Service / build | Variable | Défaut | Rôle |
+|---|---|---:|---|
+| Gateway | `WEB_SSH_TERMINAL_ENABLED` | `false` | installe le rattachement SSH navigateur et son registre partagé Redis ; prérequis obligatoire |
+| Gateway | `WEB_SSH_SFTP_ENABLED` | `false` | active la route SFTP navigateur ; exige `WEB_SSH_TERMINAL_ENABLED=true` |
+| SSH Proxy | `SSH_WEB_SFTP_ENABLED` | `false` | active le sous-système SFTP privé du proxy |
+| SSH Proxy | `SSH_WEB_SFTP_MAX_BYTES_PER_SECOND` | `1048576` | débit maximal par direction, borné côté proxy |
+| Build User Portal | `VITE_OPENBASTION_WEB_TERMINAL` | `false` | inclut le terminal web dans le build |
+| Build User Portal | `VITE_OPENBASTION_WEB_SFTP` | `false` | inclut l'explorateur SFTP dans le build |
+
+Le terminal web et SFTP sont deux opt-in distincts. Pour rendre l'explorateur visible et utilisable, activez les deux flags Gateway, le flag SSH Proxy et les deux flags de build, puis reconstruisez et redéployez le User Portal. La politique de compte SSH reste obligatoire : `uploadEnabled` et `downloadEnabled` sont indépendants et faux par défaut. Un bouton visible dans le portail ne remplace jamais l'autorisation vérifiée par le Vault et le SSH Proxy.
+
+Les limites initiales sont de 100 Mio par fichier, 1 000 entrées par répertoire, 4 handles, 15 minutes par transfert, 30 minutes par rattachement et 256 octets par chemin (limite des détails d'audit). Les transferts passent exclusivement par le SSH Proxy ; l'intention et le résultat sont acquittés par l'Audit Service. Si l'audit n'est pas disponible, l'ouverture est refusée ou le canal est fermé. Le contenu n'est pas conservé ; le SHA-256 intégral n'est publié que pour un transfert complet.
+
+Pour Docker Compose, voir [`../../deploy/docker-compose/README.md`](../../deploy/docker-compose/README.md) (initialisation Redis et exemple de configuration).
+
 ## Limitation de débit du Gateway (ADR-0014, ADR-0016, ADR-0067)
 
 Le Gateway applique cinq limites, de natures différentes. **Aucune n'a de valeur « illimité ».**

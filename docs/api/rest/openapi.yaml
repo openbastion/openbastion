@@ -29,6 +29,7 @@ tags:
   - name: vault
   - name: policies
   - name: audit
+  - name: snippets
 
 paths:
   /auth/login:
@@ -1847,6 +1848,7 @@ paths:
                   - { $ref: "#/components/schemas/ConnectionTicket" }
                   - { $ref: "#/components/schemas/ScreenAttach" }
                   - { $ref: "#/components/schemas/TerminalAttach" }
+                  - { $ref: "#/components/schemas/SFTPAttach" }
           headers:
             Set-Cookie:
               description: >
@@ -1858,7 +1860,7 @@ paths:
               schema: { type: string }
         "400":
           description: >
-            Corps illisible, transport inconnu, `web_terminal` utilisé pour un protocole autre que SSH,
+            Corps illisible, transport inconnu, `web_terminal` ou `web_sftp` utilisé pour un protocole autre que SSH,
             ou choix d'écran inconnu / utilisé pour une session qui n'est pas RDP (ADR-0132, ADR-0201).
           content:
             application/json:
@@ -2136,6 +2138,57 @@ paths:
         "409": { description: Cookie expiré, session ou attachId non associé à une connexion SSH valide, ou connexion déjà convertie en ticket. }
         "429": { description: Limite de création de tickets atteinte. }
         "503": { description: Gateway, Session Broker ou dépendance de sécurité indisponible. }
+
+  /sessions/{sessionId}/sftp/attach-ticket:
+    parameters:
+      - $ref: "#/components/parameters/SessionId"
+    post:
+      tags: [sessions]
+      summary: Émet un ticket à usage unique pour le canal SFTP navigateur
+      description: >
+        Réservé au canal SFTP navigateur (ADR-0202), désactivé par défaut et soumis aux opt-ins
+        de déploiement et du compte cible. Requiert le Bearer token vérifié et le cookie HttpOnly
+        ob_session_attach. Le ticket est lié à l'utilisateur, à la session, au canal sftp et à
+        l'attachId ; il est à usage unique, expire au plus tard 30 secondes après émission et
+        n'est jamais placé dans une URL, un journal ou une trace.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WebSocketAttachTicketRequest" }
+      responses:
+        "200":
+          description: Ticket SFTP à usage unique créé
+          headers:
+            Cache-Control: { schema: { type: string, const: no-store } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WebSocketAttachTicket" }
+        "400": { description: Corps JSON invalide ou attachId mal formé. }
+        "401": { description: Bearer token absent/invalide ou cookie absent. }
+        "409": { description: Cookie expiré, session ou attachId non associé au canal SFTP. }
+        "429": { description: Limite de création de tickets atteinte. }
+        "503": { description: Fonction désactivée ou dépendance de sécurité indisponible. }
+
+  /sessions/{sessionId}/sftp:
+    parameters:
+      - $ref: "#/components/parameters/SessionId"
+    get:
+      tags: [sessions]
+      summary: Relais WebSocket du canal SFTP navigateur
+      description: >
+        Canal WebSocket même origine avec le sous-protocole openbastion.sftp.v1. Requiert le cookie
+        HttpOnly ob_session_attach puis, après Upgrade, un premier message texte JSON contenant le
+        ticket à usage unique obtenu par POST /sessions/{sessionId}/sftp/attach-ticket. La Gateway
+        consomme le ticket avant tout dial du seul endpoint privé du SSH Proxy, sous mTLS. Après
+        l'acquittement attached, seules des trames binaires SFTP bornées sont relayées sans
+        interprétation par la Gateway. Aucun accès direct à la cible, contenu de fichier dans la
+        page, bearer token ou secret dans l'URL. Désactivé par défaut.
+      responses:
+        "101": { description: Connexion WebSocket établie ; contrôle initial JSON puis trames SFTP binaires uniquement. }
+        "401": { description: Cookie d'attachement absent ou invalide. }
+        "403": { description: Origine WebSocket refusée. }
+        "503": { description: Fonction désactivée ou SSH Proxy indisponible. }
 
   /sessions/{sessionId}/screen:
     parameters:
@@ -2916,6 +2969,102 @@ paths:
             l'audit : rien n'est servi, et la réponse ne dit rien des
             enregistrements.
 
+  /snippets:
+    get:
+      tags: [snippets]
+      summary: Liste les snippets de l'utilisateur authentifié
+      description: >-
+        Le propriétaire provient exclusivement du jeton vérifié par la Gateway.
+        Le texte est rendu comme texte brut. Réponse sans cache.
+      responses:
+        "200":
+          description: Bibliothèque personnelle
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [snippets]
+                properties:
+                  snippets:
+                    type: array
+                    maxItems: 50
+                    items: { $ref: "#/components/schemas/Snippet" }
+        "400": { description: Paramètres de requête interdits }
+        "401": { description: Jeton absent ou invalide }
+        "503": { description: Stockage indisponible }
+    post:
+      tags: [snippets]
+      summary: Crée un snippet personnel
+      description: >-
+        Refuse les caractères de contrôle et les retours à la ligne. Le quota
+        de 50 snippets par utilisateur est appliqué côté serveur.
+      requestBody:
+        required: true
+        description: Objet JSON strict, 16 Kio maximum ; seules les clés title et text sont acceptées.
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SnippetInput" }
+      responses:
+        "201":
+          description: Snippet créé
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Snippet" }
+        "400": { description: Corps invalide ou texte non conforme }
+        "401": { description: Jeton absent ou invalide }
+        "409": { description: Quota personnel atteint }
+        "413": { description: Corps trop volumineux }
+        "415": { description: Content-Type doit être application/json }
+        "503": { description: Stockage indisponible }
+  /snippets/{snippetId}:
+    parameters:
+      - name: snippetId
+        in: path
+        required: true
+        schema: { type: string, pattern: '^snp_[a-f0-9]{32}$' }
+    get:
+      tags: [snippets]
+      summary: Lit un snippet appartenant à l'utilisateur authentifié
+      responses:
+        "200":
+          description: Snippet
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Snippet" }
+        "400": { description: Paramètres de requête interdits }
+        "401": { description: Jeton absent ou invalide }
+        "404": { description: Snippet absent ou appartenant à un autre utilisateur }
+        "503": { description: Stockage indisponible }
+    put:
+      tags: [snippets]
+      summary: Remplace le titre et le texte d'un snippet personnel
+      requestBody:
+        required: true
+        description: Objet JSON strict, 16 Kio maximum ; seules les clés title et text sont acceptées.
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SnippetInput" }
+      responses:
+        "200":
+          description: Snippet modifié
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Snippet" }
+        "400": { description: Paramètres de requête interdits, corps invalide ou texte non conforme }
+        "401": { description: Jeton absent ou invalide }
+        "404": { description: Snippet absent ou appartenant à un autre utilisateur }
+        "413": { description: Corps trop volumineux }
+        "415": { description: Content-Type doit être application/json }
+        "503": { description: Stockage indisponible }
+    delete:
+      tags: [snippets]
+      summary: Supprime un snippet personnel
+      responses:
+        "204": { description: Snippet supprimé }
+        "400": { description: Paramètres de requête interdits }
+        "401": { description: Jeton absent ou invalide }
+        "404": { description: Snippet absent ou appartenant à un autre utilisateur }
+        "503": { description: Stockage indisponible }
   /vault/accounts:
     get:
       tags: [vault]
@@ -3130,6 +3279,48 @@ paths:
               description: Secondes avant le prochain jeton.
               schema: { type: integer, minimum: 1 }
         "503": { description: L'audit ou une dépendance du Vault ne répond pas ; aucun changement non audité n'est appliqué. }
+
+  /vault/accounts/{accountId}/browser-sftp-policy:
+    parameters:
+      - name: accountId
+        in: path
+        required: true
+        schema: { type: string }
+    put:
+      tags: [vault]
+      summary: Configure les directions SFTP autorisées dans le navigateur (ADR-0202)
+      description: >
+        Active séparément l'envoi et la réception depuis le navigateur pour un compte SSH.
+        Les deux directions sont désactivées par défaut. Le Session Broker vérifie cette
+        politique avant de délivrer un ticket ; le SSH Proxy la reçoit dans la session et
+        refuse les opérations non autorisées. Le changement est réservé à l'administrateur
+        du compte (`vault:account-admin:{accountId}`, action `vault:account:browser-sftp-policy`)
+        et est audité avant persistance. L'identité et les rôles viennent du jeton vérifié.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [browserSftpPolicy]
+              properties:
+                browserSftpPolicy: { $ref: "#/components/schemas/BrowserSFTPPolicy" }
+      responses:
+        "200":
+          description: Politique mise à jour
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [browserSftpPolicy]
+                properties:
+                  browserSftpPolicy: { $ref: "#/components/schemas/BrowserSFTPPolicy" }
+        "400": { description: Le compte n'est pas SSH ou la politique est mal formée. }
+        "403": { description: L'appelant n'administre pas ce compte. }
+        "404": { description: Compte inconnu ou désactivé. }
+        "429": { description: Le budget de modification du compte est épuisé. }
+        "503": { description: Audit ou Vault indisponible ; la politique n'est pas modifiée. }
 
   /vault/accounts/{accountId}/screen-profile:
     parameters:
@@ -3793,6 +3984,7 @@ components:
             accounts.pin: true
             accounts.approval: false
             accounts.screenProfile: false
+            accounts.browserSFTPPolicy: false
             accounts.kerberos: false
             policies.create: false
             sessions.create: true
@@ -3932,6 +4124,26 @@ components:
         attachId: { type: string, minLength: 32, maxLength: 64, description: "Identifiant opaque de cette connexion, généré par la Gateway." }
         expiresAt: { type: string, format: date-time, description: "Expiration de l'autorisation de connexion proxy ; le ticket de rattachement reste limité à 30 secondes." }
 
+    SFTPAttach:
+      type: object
+      additionalProperties: false
+      required: [protocol, channel, attach, attachId, expiresAt, browserSftpPolicy]
+      properties:
+        protocol: { type: string, const: ssh }
+        channel: { type: string, const: sftp }
+        attach: { type: string, example: "/sessions/session-id/sftp", description: "Chemin WebSocket même origine ; cookie HttpOnly au handshake puis ticket à usage unique dans le premier message applicatif" }
+        attachId: { type: string, minLength: 32, maxLength: 64, description: "Identifiant opaque de cette connexion SFTP, généré par la Gateway." }
+        expiresAt: { type: string, format: date-time, description: "Expiration de l'autorisation de connexion proxy ; le ticket de rattachement reste limité à 30 secondes." }
+        browserSftpPolicy: { $ref: "#/components/schemas/BrowserSFTPPolicy" }
+
+    BrowserSFTPPolicy:
+      type: object
+      additionalProperties: false
+      required: [uploadEnabled, downloadEnabled]
+      properties:
+        uploadEnabled: { type: boolean, description: "Autorise uniquement l'envoi depuis le navigateur ; false par défaut sur chaque compte." }
+        downloadEnabled: { type: boolean, description: "Autorise uniquement la réception dans le navigateur ; false par défaut sur chaque compte." }
+
     WebSocketAttachTicketRequest:
       type: object
       additionalProperties: false
@@ -3947,7 +4159,7 @@ components:
         ticket: { type: string, minLength: 43, maxLength: 128, description: "Ticket opaque, à usage unique, non journalisé et non réutilisable." }
         attachId: { type: string, minLength: 32, maxLength: 64 }
         protocol: { type: string, enum: [ssh, vnc, rdp] }
-        channel: { type: string, enum: [screen, terminal] }
+        channel: { type: string, enum: [screen, terminal, sftp] }
         expiresAt: { type: string, format: date-time, description: "Au plus 30 secondes après l'émission." }
 
     TerminalAttachAck:
@@ -3958,6 +4170,16 @@ components:
         type: { type: string, const: attached }
         protocol: { type: string, const: ssh }
         channel: { type: string, const: terminal }
+        attachId: { type: string, minLength: 32, maxLength: 64 }
+
+    SFTPAttachAck:
+      type: object
+      additionalProperties: false
+      required: [type, protocol, channel, attachId]
+      properties:
+        type: { type: string, const: attached }
+        protocol: { type: string, const: ssh }
+        channel: { type: string, const: sftp }
         attachId: { type: string, minLength: 32, maxLength: 64 }
 
     TerminalResize:
@@ -4039,6 +4261,24 @@ components:
             de l'image qui le précède. Taille brute maximale de 4 Mio par segment.
         codec: { type: string, enum: [png, png-delta-v1, clipboard-text-v1] }
 
+    SnippetInput:
+      type: object
+      additionalProperties: false
+      required: [title, text]
+      properties:
+        title: { type: string, minLength: 1, maxLength: 80, description: "Titre UTF-8 de 1 à 80 octets, sans caractère de contrôle." }
+        text: { type: string, minLength: 1, maxLength: 4096, description: "Texte UTF-8 de 1 à 4096 octets, monoligne et sans caractère de contrôle ; rendu en texte brut, jamais comme HTML." }
+    Snippet:
+      type: object
+      additionalProperties: false
+      required: [id, title, text, createdAt, updatedAt]
+      properties:
+        id: { type: string, pattern: '^snp_[a-f0-9]{32}$' }
+        title: { type: string, maxLength: 80 }
+        text: { type: string, maxLength: 4096 }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
     PrivilegedAccountInput:
       type: object
       required: [name, username, targetHost, protocol]
@@ -4058,9 +4298,9 @@ components:
       properties:
         transport:
           type: string
-          enum: [native, web_terminal]
+          enum: [native, web_terminal, web_sftp]
           default: native
-          description: "web_terminal est réservé au SSH dans le navigateur ; la Gateway ne retourne alors jamais le ticket proxy."
+          description: "web_terminal et web_sftp sont réservés au SSH dans le navigateur ; web_sftp exige les opt-ins de déploiement et du compte cible. La Gateway ne retourne jamais le ticket proxy."
         screen:
           type: object
           description: Choix d'écran de l'opérateur, RDP seulement ; un champ absent prend le défaut du compte.
@@ -4119,6 +4359,9 @@ components:
             screenProfile:
               $ref: "#/components/schemas/ScreenProfile"
               description: Compte RDP seulement (ADR-0132) ; absent, tout est permis, `graphics` et 32 bits par défaut.
+            browserSftpPolicy:
+              $ref: "#/components/schemas/BrowserSFTPPolicy"
+              description: Compte SSH seulement (ADR-0202) ; les deux directions sont désactivées par défaut.
             kerberos:
               $ref: "#/components/schemas/KerberosSettings"
               description: Compte RDP seulement (ADR-0100) ; absent, NTLMv2. Posé, Kerberos seul, sans repli vers NTLM.

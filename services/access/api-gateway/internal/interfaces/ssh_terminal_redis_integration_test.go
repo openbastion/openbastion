@@ -148,7 +148,7 @@ func TestGatewaySSHTerminalRedisCrossReplicaRevocation(t *testing.T) {
 	ticketResponse := httptest.NewRecorder()
 	ticketRequest := httptest.NewRequest(http.MethodPost, "/sessions/"+sessionID+"/attach-ticket", strings.NewReader(`{"attachId":"`+attach.AttachID+`"}`))
 	ticketRequest.AddCookie(cookies[0])
-	gatewayA.handleSSHTerminalAttachTicket(ticketResponse, ticketRequest, identity{UserID: userID}, sessionID)
+	gatewayA.handleSSHTerminalAttachTicket(ticketResponse, ticketRequest, identity{UserID: userID}, sessionID, "terminal")
 	if ticketResponse.Code != http.StatusOK || strings.Contains(ticketResponse.Body.String(), brokerTicket) || strings.Contains(ticketResponse.Body.String(), proxyEndpoint) {
 		t.Fatalf("attach-ticket response leaked private proxy data: status=%d body=%s", ticketResponse.Code, ticketResponse.Body.String())
 	}
@@ -167,7 +167,7 @@ func TestGatewaySSHTerminalRedisCrossReplicaRevocation(t *testing.T) {
 		if strings.Contains(r.Header.Get("Cookie"), brokerTicket) {
 			t.Errorf("browser cookie exposed Broker ticket")
 		}
-		gatewayB.handleSSHTerminalAttach(w, r, sessionID)
+		gatewayB.handleSSHTerminalAttach(w, r, sessionID, "terminal")
 	}))
 	defer gatewayHTTP.Close()
 	browserURL := "ws" + strings.TrimPrefix(gatewayHTTP.URL, "http")

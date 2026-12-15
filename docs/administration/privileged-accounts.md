@@ -68,6 +68,33 @@ scp -P 2222 rapport.pdf operator@bastion:/srv/depot/
 
 **Chaque transfert est enregistré avant d'être transmis**, dans l'enregistrement de la session (le même que les commandes, relu par `GET /sessions/{id}/recording`) : l'ouverture d'un fichier (`sftp open "…" for writing`), chaque modification (`remove`, `rename`, `mkdir`, `rmdir`, `setstat`, `symlink`, `hardlink`, requêtes étendues), et à la fermeture le sens, la taille et le **SHA-256** du contenu (`sftp upload "…" (n bytes, sha256 …)`). Le **contenu n'est pas gardé**. Si le Command Recorder n'acquitte pas, le paquet n'est pas transmis et la session s'arrête. Toute autre commande (`ssh bastion id`…) est refusée.
 
+## Explorateur SFTP du User Portal (ADR-0202)
+
+L'explorateur navigateur est distinct du SFTP/SCP natif décrit ci-dessus. Il est désactivé par défaut et nécessite les trois interrupteurs de déploiement :
+
+- `WEB_SSH_TERMINAL_ENABLED=true` et `WEB_SSH_SFTP_ENABLED=true` sur la Gateway ;
+- `SSH_WEB_SFTP_ENABLED=true` sur le SSH Proxy ;
+- `VITE_OPENBASTION_WEB_TERMINAL=true` et `VITE_OPENBASTION_WEB_SFTP=true` dans le build du User Portal.
+
+Voir [`deploy/docker-compose/README.md`](../../deploy/docker-compose/README.md) pour l'initialisation Redis et la recréation de la stack. Le terminal web doit être activé avant SFTP. Si un seul interrupteur manque, la fonction reste indisponible.
+
+Dans l'Admin UI, ouvrez un compte **SSH** puis **« Transferts SFTP navigateur »**. Les deux autorisations sont indépendantes et désactivées par défaut :
+
+- **Envoyer des fichiers vers la cible** (`uploadEnabled`) ;
+- **Télécharger des fichiers depuis la cible** (`downloadEnabled`).
+
+L'action est protégée par la capacité `accounts.browserSFTPPolicy` et par l'autorisation Vault `vault:account:browser-sftp-policy`. Le Vault revérifie les rôles et écrit l'événement d'audit avant de persister la politique. L'API équivalente est :
+
+```sh
+curl -X PUT https://bastion.example.com/api/v1/vault/accounts/{accountId}/browser-sftp-policy \
+  -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
+  -d '{"browserSftpPolicy":{"uploadEnabled":true,"downloadEnabled":false}}'
+```
+
+La politique est appliquée une seconde fois dans le SSH Proxy : masquer un bouton dans le portail n'est jamais une autorisation. Chaque transfert utilise le ticket à usage unique de la session, passe par le proxy et produit des événements signés `session.sftp_transfer_started` puis `session.sftp_transfer_completed`, `session.sftp_transfer_failed` ou `session.sftp_transfer_incomplete`. L'intention est acquittée avant l'ouverture du fichier cible ; le résultat avant l'acquittement de fermeture au navigateur. Une panne de l'Audit Service bloque le début du transfert ou ferme le canal.
+
+Limites par défaut : 100 Mio par fichier, 1 000 entrées par répertoire, 4 handles ouverts, 16 lectures en attente, 15 minutes par transfert, 30 minutes par rattachement, 256 octets par chemin et 1 Mio/s par direction (`SSH_WEB_SFTP_MAX_BYTES_PER_SECOND`). Les limites de handles, de lectures en attente, de taille, de durée et de chemin sont imposées par le SSH Proxy ; elles ne sont pas négociables par le navigateur. Le proxy ne conserve pas le contenu. Il ne propose ni suppression, ni renommage, ni création de répertoire, ni changement de permissions. Le SHA-256 intégral n'est publié que si le transfert est complet ; un transfert échoué ou interrompu garde son statut et le nombre d'octets confirmés sans hash intégral trompeur.
+
 ## rsync (ADR-0082)
 
 `rsync` passe par le proxy, dans les deux sens, avec le même ticket :

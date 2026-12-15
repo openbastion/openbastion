@@ -147,6 +147,18 @@ func (s *InMemoryStore) SetScreenProfile(ctx context.Context, id string, profile
 	return nil
 }
 
+// SetBrowserSFTPPolicy is domain.AccountRepository.SetBrowserSFTPPolicy.
+func (s *InMemoryStore) SetBrowserSFTPPolicy(ctx context.Context, id string, policy domain.BrowserSFTPPolicy) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	a, ok := s.accounts[id]
+	if !ok {
+		return domain.ErrNotFound
+	}
+	a.BrowserSFTPPolicy = policy
+	return nil
+}
+
 // SetKerberos is domain.AccountRepository.SetKerberos.
 func (s *InMemoryStore) SetKerberos(ctx context.Context, id string, settings *domain.KerberosSettings) error {
 	s.mu.Lock()

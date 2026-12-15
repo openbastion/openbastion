@@ -40,6 +40,7 @@ x-go: &go
     TLS_CA_FILE: /pki/ca.pem
 
 x-db-passwords: &db-passwords
+  PG_PASSWORD_API_GATEWAY: ob-dev-api-gateway
   PG_PASSWORD_AUTHENTICATION: ob-dev-authentication
   PG_PASSWORD_AUTHORIZATION: ob-dev-authorization
   PG_PASSWORD_SESSION_BROKER: ob-dev-session-broker
@@ -83,6 +84,7 @@ services:
 
   postgres:
     image: openbastion-postgres:16
+    command: ["postgres", "-c", "max_connections=120"]
     build:
       context: ../..
       dockerfile: deploy/docker-compose/postgres/Dockerfile
@@ -101,7 +103,7 @@ services:
         - >
           for user in authentication authorization session_broker workflow_service password_vault audit_service command_recorder video_recorder; do
             case "$$user" in
-              authentication) pw='ob-dev-authentication' ;;
+            authentication) pw='ob-dev-authentication' ;;
               authorization) pw='ob-dev-authorization' ;;
               session_broker) pw='ob-dev-session-broker' ;;
               workflow_service) pw='ob-dev-workflow-service' ;;
@@ -116,6 +118,19 @@ services:
       timeout: 5s
       retries: 30
     networks: [internal]
+
+  postgres-api-gateway-init:
+    image: openbastion-postgres:16
+    restart: "no"
+    networks: [internal]
+    entrypoint: ["/bin/sh", "/deploy/postgres-api-gateway-init.sh"]
+    environment:
+      POSTGRES_PASSWORD: ob-dev-superuser
+      PG_PASSWORD_API_GATEWAY: ob-dev-api-gateway
+    volumes:
+      - ../../deploy/base44/postgres-api-gateway-init.sh:/deploy/postgres-api-gateway-init.sh:ro
+    depends_on:
+      postgres: {condition: service_healthy}
 
   authentication:
     <<: *go
@@ -562,6 +577,9 @@ services:
       PORT: "8080"
       AUTHENTICATION_URL: https://authentication:8086
       AUTHORIZATION_URL: https://authorization:8083
+      DATABASE_URL: postgres://api_gateway:ob-dev-api-gateway@postgres:5432/api_gateway?sslmode=disable
+      DB_POOL_MAX_OPEN_CONNS: ${API_GATEWAY_DB_POOL_MAX_OPEN_CONNS-10}
+      DB_POOL_MAX_IDLE_CONNS: ${API_GATEWAY_DB_POOL_MAX_IDLE_CONNS-10}
       SESSION_BROKER_URL: https://session-broker:8084
       WORKFLOW_SERVICE_URL: https://workflow-service:8091
       VAULT_URL: https://password-vault:8081
@@ -581,6 +599,8 @@ services:
     depends_on:
       proto: {condition: service_completed_successfully}
       pki: {condition: service_completed_successfully}
+      postgres: {condition: service_healthy}
+      postgres-api-gateway-init: {condition: service_completed_successfully}
       user-portal-build: {condition: service_completed_successfully}
       authentication: {condition: service_healthy}
       authorization: {condition: service_healthy}

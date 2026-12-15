@@ -49,6 +49,11 @@ message EstablishSessionRequest {
   // RDP seulement.
   string screen_channel = 11;
   int32 color_depth = 12;
+  // Droits directionnels de l'explorateur SFTP navigateur (ADR-0202), résolus
+  // par le Broker depuis la politique du compte. Faux par défaut ; consommés
+  // uniquement par SSH Proxy, jamais interprétés comme une autorisation globale.
+  bool browser_sftp_upload_enabled = 13;
+  bool browser_sftp_download_enabled = 14;
 }
 
 message EstablishSessionResponse {

@@ -13,11 +13,21 @@ import (
 
 var ErrSSHTerminalSessionInvalid = errors.New("SSH terminal session or attach ticket is invalid")
 
+const (
+	SSHTerminalAttachChannel = "terminal"
+	SSHSFTPAttachChannel     = "sftp"
+)
+
+func validSSHAttachChannel(channel string) bool {
+	return channel == SSHTerminalAttachChannel || channel == SSHSFTPAttachChannel
+}
+
 // SSHTerminalAttach holds private proxy connection data; neither endpoint nor
 // broker ticket may be serialized into a browser response.
 type SSHTerminalAttach struct {
 	SessionID  string
 	UserID     string
+	Channel    string
 	AttachID   string
 	Endpoint   string
 	Ticket     string
@@ -32,6 +42,7 @@ type SSHTerminalSessionStore interface {
 	EnsureSessionCookie(ctx context.Context, sessionID, userID string, expires time.Time) (string, time.Time, error)
 	RegisterConnection(ctx context.Context, attach SSHTerminalAttach) (string, error)
 	IssueAttachTicket(ctx context.Context, cookie, sessionID, userID, attachID string, now time.Time) (string, time.Time, error)
+	IssueAttachTicketForChannel(ctx context.Context, cookie, sessionID, userID, attachID, channel string, now time.Time) (string, time.Time, error)
 	Consume(ctx context.Context, cookie, ticket, sessionID string, now time.Time) (SSHTerminalAttach, error)
 	ConfirmActive(ctx context.Context, sessionID, attachID string, generation uint64, owner string, lease time.Duration) error
 	// RevokeSession atomically advances the generation and returns its new value.
@@ -127,7 +138,10 @@ func (r *SSHTerminalSessionRegistry) RegisterConnection(ctx context.Context, a S
 	if err := ctx.Err(); err != nil {
 		return "", ctx.Err()
 	}
-	if r == nil || a.SessionID == "" || a.UserID == "" || a.Endpoint == "" || a.Ticket == "" || !a.ExpiresAt.After(time.Now()) {
+	if a.Channel == "" {
+		a.Channel = SSHTerminalAttachChannel
+	}
+	if r == nil || a.SessionID == "" || a.UserID == "" || !validSSHAttachChannel(a.Channel) || a.Endpoint == "" || a.Ticket == "" || !a.ExpiresAt.After(time.Now()) {
 		return "", ErrSSHTerminalSessionInvalid
 	}
 	id, err := opaqueSSHToken()
@@ -157,10 +171,16 @@ func (r *SSHTerminalSessionRegistry) RegisterConnection(ctx context.Context, a S
 
 // IssueAttachTicket binds the authenticated cookie owner to one pending connection.
 func (r *SSHTerminalSessionRegistry) IssueAttachTicket(ctx context.Context, cookie, sessionID, userID, attachID string, now time.Time) (string, time.Time, error) {
+	return r.IssueAttachTicketForChannel(ctx, cookie, sessionID, userID, attachID, SSHTerminalAttachChannel, now)
+}
+
+// IssueAttachTicketForChannel binds a one-shot browser ticket to its registered
+// channel; a terminal ticket cannot be replayed as an SFTP attachment.
+func (r *SSHTerminalSessionRegistry) IssueAttachTicketForChannel(ctx context.Context, cookie, sessionID, userID, attachID, channel string, now time.Time) (string, time.Time, error) {
 	if err := ctx.Err(); err != nil {
 		return "", time.Time{}, ctx.Err()
 	}
-	if r == nil || cookie == "" || sessionID == "" || userID == "" || attachID == "" {
+	if r == nil || cookie == "" || sessionID == "" || userID == "" || attachID == "" || !validSSHAttachChannel(channel) {
 		return "", time.Time{}, ErrSSHTerminalSessionInvalid
 	}
 	r.mu.Lock()
@@ -175,7 +195,7 @@ func (r *SSHTerminalSessionRegistry) IssueAttachTicket(ctx context.Context, cook
 	}
 	key := "connection:" + attachID
 	p, ok := r.pending[key]
-	if !ok || p.Attach.SessionID != sessionID || p.Attach.UserID != userID || !now.Before(p.ExpiresAt) {
+	if !ok || p.Attach.SessionID != sessionID || p.Attach.UserID != userID || p.Attach.Channel != channel || !now.Before(p.ExpiresAt) {
 		return "", time.Time{}, ErrSSHTerminalSessionInvalid
 	}
 	if active := r.active[sessionID]; len(active) >= terminalstream.MaxConcurrentAttachesPerSession {

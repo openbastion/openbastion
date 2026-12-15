@@ -150,3 +150,20 @@ func TestProxyClient_AuthorizePasteSendsOnlyTheToken(t *testing.T) {
 		t.Fatal("a refused grant taken for a success")
 	}
 }
+
+func TestProxyClient_SendsBrowserSFTPAccountDirections(t *testing.T) {
+	want := domain.BrowserSFTPPolicy{UploadEnabled: true, DownloadEnabled: false}
+	var got map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&got)
+		_, _ = w.Write([]byte(`{"proxy_endpoint":"127.0.0.1:2222","connection_ticket":"ticket_x"}`))
+	}))
+	defer srv.Close()
+	_, _, err := (&infrastructure.ProxyClientHTTPClient{BaseURL: srv.URL}).EstablishSessionWithBrowserSFTPPolicy(context.Background(), "s", "ssh", "h", "u", "scope", time.Minute, false, domain.ClipboardRights{}, domain.ScreenChoice{}, want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got["browser_sftp_upload_enabled"] != true || got["browser_sftp_download_enabled"] != false {
+		t.Fatalf("account policy was not propagated: %v", got)
+	}
+}

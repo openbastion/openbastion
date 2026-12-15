@@ -3,11 +3,11 @@ module github.com/openbastion/openbastion/services/proxy/ssh-proxy
 go 1.26.0
 
 require (
-	github.com/coder/websocket v1.8.14
+	github.com/coder/websocket v1.8.16
 	github.com/openbastion/openbastion/pkg/processsecurity v0.0.0-20261123171932-2a177f4763d3
 	github.com/openbastion/openbastion/pkg/proxycore v0.0.0
 	github.com/openbastion/openbastion/pkg/securemem v0.0.0-20261123171932-2a177f4763d3
-	golang.org/x/crypto v0.59.0
+	golang.org/x/crypto v0.60.0
 )
 
 require (
@@ -51,6 +51,11 @@ require github.com/openbastion/openbastion/pkg/screenstream v0.0.0 // indirect
 replace github.com/openbastion/openbastion/pkg/screenstream => ../../../pkg/screenstream
 
 // Shared bounded terminal WebSocket wire contract (ADR-0201).
-require github.com/openbastion/openbastion/pkg/terminalstream v0.0.0
+require (
+	github.com/openbastion/openbastion/pkg/terminalstream v0.0.0
+	github.com/openbastion/openbastion/pkg/sftpstream v0.0.0
+)
 
 replace github.com/openbastion/openbastion/pkg/terminalstream => ../../../pkg/terminalstream
+
+replace github.com/openbastion/openbastion/pkg/sftpstream => ../../../pkg/sftpstream

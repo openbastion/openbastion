@@ -58,3 +58,19 @@ func TestAccountLookup_CheckAccount(t *testing.T) {
 		t.Fatalf("an unreadable answer: %v", err)
 	}
 }
+
+func TestAccountLookup_GetBrowserSFTPPolicy(t *testing.T) {
+	var got domain.BrowserSFTPPolicy
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.EscapedPath() != "/vault/v1/accounts/acc%2F1" {
+			t.Errorf("asked %s", r.URL.EscapedPath())
+		}
+		_, _ = w.Write([]byte(`{"browserSftpPolicy":{"uploadEnabled":true,"downloadEnabled":false}}`))
+	}))
+	defer srv.Close()
+	var err error
+	got, err = (&infrastructure.AccountLookupHTTPClient{BaseURL: srv.URL}).GetBrowserSFTPPolicy(context.Background(), "acc/1")
+	if err != nil || got != (domain.BrowserSFTPPolicy{UploadEnabled: true}) {
+		t.Fatalf("policy=%+v err=%v", got, err)
+	}
+}

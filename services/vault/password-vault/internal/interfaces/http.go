@@ -198,7 +198,7 @@ func writeAdminError(w http.ResponseWriter, what string, err error) {
 		errors.Is(err, domain.ErrRotationInProgress), errors.Is(err, application.ErrRotationOff),
 		// What the target answered: an administrator configured it, and needs it to act.
 		errors.Is(err, application.ErrRotationRefused), errors.Is(err, application.ErrRotationUnverified),
-		errors.Is(err, domain.ErrInvalidScreenProfile), errors.Is(err, application.ErrNotRDP),
+		errors.Is(err, domain.ErrInvalidScreenProfile), errors.Is(err, application.ErrNotRDP), errors.Is(err, application.ErrNotSSH),
 		errors.Is(err, domain.ErrInvalidKerberos), errors.Is(err, application.ErrKerberosNotRDP), errors.Is(err, application.ErrKerberosNeedsName):
 		msg = err.Error()
 	default:
@@ -233,7 +233,7 @@ func adminErrorStatus(err error) int {
 	case errors.Is(err, domain.ErrAlreadyExists):
 		return http.StatusConflict
 	case errors.Is(err, application.ErrBadHostKey), errors.Is(err, application.ErrBadTLSPin), errors.Is(err, application.ErrBadTargetDomain), errors.Is(err, application.ErrUnsupportedProtocol), errors.Is(err, application.ErrBadRotationInterval),
-		errors.Is(err, domain.ErrInvalidScreenProfile), errors.Is(err, application.ErrNotRDP),
+		errors.Is(err, domain.ErrInvalidScreenProfile), errors.Is(err, application.ErrNotRDP), errors.Is(err, application.ErrNotSSH),
 		errors.Is(err, domain.ErrInvalidKerberos), errors.Is(err, application.ErrKerberosNotRDP):
 		return http.StatusBadRequest
 	case errors.Is(err, application.ErrAccessDenied):
@@ -391,6 +391,8 @@ type accountResponse struct {
 	// ScreenProfile: what a session on an RDP account may use for its screen (ADR-0132); absent:
 	// everything, the graphics pipeline and 32 bits by default.
 	ScreenProfile *domain.ScreenProfile `json:"screenProfile,omitempty"`
+	// BrowserSFTPPolicy: per-direction browser SFTP opt-ins (ADR-0202); both false by default.
+	BrowserSFTPPolicy domain.BrowserSFTPPolicy `json:"browserSftpPolicy"`
 	// Kerberos: the realm and KDCs of an RDP account that authenticates with Kerberos alone
 	// (ADR-0100); absent: NTLMv2.
 	Kerberos *domain.KerberosSettings `json:"kerberos,omitempty"`
@@ -411,7 +413,7 @@ func toAccountResponse(a *domain.PrivilegedAccount) accountResponse {
 		HostKey: a.HostKey, HostKeyFingerprint: application.HostKeyFingerprint(a.HostKey),
 		TLSCertificateSHA256: a.TLSCertificateSHA256, TargetDomain: a.TargetDomain,
 		RotationIntervalDays: a.RotationIntervalDays, NextRotationAt: a.RotationDueAt(), RotationFailures: a.RotationFailures, RotationOwedSince: a.RotationOwedSince,
-		ApprovalRequired: a.ApprovalRequired, ScreenProfile: a.ScreenProfile, Kerberos: a.Kerberos,
+		ApprovalRequired: a.ApprovalRequired, ScreenProfile: a.ScreenProfile, BrowserSFTPPolicy: a.BrowserSFTPPolicy, Kerberos: a.Kerberos,
 	}
 }
 
@@ -431,6 +433,10 @@ func (s *HTTPServer) handleAccountItem(w http.ResponseWriter, r *http.Request) {
 	}
 	if accountID, ok := strings.CutSuffix(id, "/screen-profile"); ok {
 		s.handleSetScreenProfile(w, r, accountID)
+		return
+	}
+	if accountID, ok := strings.CutSuffix(id, "/browser-sftp-policy"); ok {
+		s.handleSetBrowserSFTPPolicy(w, r, accountID)
 		return
 	}
 	if accountID, ok := strings.CutSuffix(id, "/kerberos"); ok {
@@ -631,6 +637,37 @@ func (s *HTTPServer) handleSetScreenProfile(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	writeJSON(w, map[string]*domain.ScreenProfile{"screenProfile": req.ScreenProfile})
+}
+
+// -- PUT /vault/v1/accounts/{id}/browser-sftp-policy (ADR-0202) ---------------------
+
+type setBrowserSFTPPolicyRequest struct {
+	BrowserSFTPPolicy *struct {
+		UploadEnabled   *bool `json:"uploadEnabled"`
+		DownloadEnabled *bool `json:"downloadEnabled"`
+	} `json:"browserSftpPolicy"`
+	ActorRoles []string `json:"actorRoles"`
+	ActorID    string   `json:"actorId"`
+}
+
+func (s *HTTPServer) handleSetBrowserSFTPPolicy(w http.ResponseWriter, r *http.Request, accountID string) {
+	if r.Method != http.MethodPut {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var req setBrowserSFTPPolicyRequest
+	dec := json.NewDecoder(io.LimitReader(r.Body, 16<<10))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&req); err != nil || req.BrowserSFTPPolicy == nil || req.BrowserSFTPPolicy.UploadEnabled == nil || req.BrowserSFTPPolicy.DownloadEnabled == nil {
+		http.Error(w, "the body requires browserSftpPolicy.uploadEnabled and browserSftpPolicy.downloadEnabled booleans", http.StatusBadRequest)
+		return
+	}
+	policy := domain.BrowserSFTPPolicy{UploadEnabled: *req.BrowserSFTPPolicy.UploadEnabled, DownloadEnabled: *req.BrowserSFTPPolicy.DownloadEnabled}
+	if err := s.svc.SetBrowserSFTPPolicy(r.Context(), req.ActorID, req.ActorRoles, accountID, policy); err != nil {
+		writeAdminError(w, "setting the browser SFTP policy of account "+accountID, err)
+		return
+	}
+	writeJSON(w, map[string]domain.BrowserSFTPPolicy{"browserSftpPolicy": policy})
 }
 
 // -- PUT /vault/v1/accounts/{id}/kerberos (ADR-0100), from the Gateway --------------

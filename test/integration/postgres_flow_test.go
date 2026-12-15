@@ -116,6 +116,25 @@ func TestPostgresFlow_AccountSurvivesPasswordVaultProcessRestart(t *testing.T) {
 		"reconciliationAccountId": accountID + "_rec"}); s != http.StatusCreated {
 		t.Fatalf("onboard: %d", s)
 	}
+	// ADR-0202: a direction-specific browser SFTP policy is durable account metadata,
+	// not process memory. Set it through the audited Vault API before restarting.
+	policyBody, _ := json.Marshal(map[string]any{
+		"browserSftpPolicy": map[string]bool{"uploadEnabled": true, "downloadEnabled": false},
+		"actorId":           "postgres-sftp-policy-it", "actorRoles": []string{"vault-admin"},
+	})
+	policyReq, err := http.NewRequest(http.MethodPut, vault1.baseURL+"/vault/v1/accounts/"+accountID+"/browser-sftp-policy", bytes.NewReader(policyBody))
+	if err != nil {
+		t.Fatal(err)
+	}
+	policyReq.Header.Set("Content-Type", "application/json")
+	policyResp, err := http.DefaultClient.Do(policyReq)
+	if err != nil {
+		t.Fatalf("set browser SFTP policy: %v", err)
+	}
+	policyResp.Body.Close()
+	if policyResp.StatusCode != http.StatusOK {
+		t.Fatalf("set browser SFTP policy: status %d", policyResp.StatusCode)
+	}
 
 	scopeToken := authorizeScope(t, vault1.baseURL, "pg-restart-session-1", accountID, "ssh-proxy")
 	fetcher1 := proxycore.NewCredentialFetcher(&httpVaultClient{baseURL: vault1.baseURL}, "ssh-proxy")
@@ -133,6 +152,22 @@ func TestPostgresFlow_AccountSurvivesPasswordVaultProcessRestart(t *testing.T) {
 	stopService(t, vault1)
 
 	vault2 := startService(t, root, vaultBin, "18403", "AUTHORIZATION_URL="+authz.baseURL, "DATABASE_URL="+dsn, "KMS_KEY_HEX="+kmsKeyHex, "SKIP_DEMO_SEED=1", "AUDIT_URL="+audit.baseURL)
+	if status, body := getJSON(t, vault2.baseURL+"/vault/v1/accounts/"+accountID); status != http.StatusOK {
+		t.Fatalf("read account after restart: status %d: %s", status, body)
+	} else {
+		var persisted struct {
+			BrowserSFTPPolicy struct {
+				UploadEnabled   bool `json:"uploadEnabled"`
+				DownloadEnabled bool `json:"downloadEnabled"`
+			} `json:"browserSftpPolicy"`
+		}
+		if err := json.Unmarshal([]byte(body), &persisted); err != nil {
+			t.Fatalf("decode persisted account policy: %v", err)
+		}
+		if !persisted.BrowserSFTPPolicy.UploadEnabled || persisted.BrowserSFTPPolicy.DownloadEnabled {
+			t.Fatalf("browser SFTP policy did not survive Vault restart: %+v", persisted.BrowserSFTPPolicy)
+		}
+	}
 
 	scopeToken2 := authorizeScope(t, vault2.baseURL, "pg-restart-session-2", accountID, "ssh-proxy")
 	fetcher2 := proxycore.NewCredentialFetcher(&httpVaultClient{baseURL: vault2.baseURL}, "ssh-proxy")

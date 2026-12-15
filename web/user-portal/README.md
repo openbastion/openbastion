@@ -52,3 +52,10 @@ npm run build             # tsc --noEmit, puis vite build dans dist/ — ce que 
 
 - UP-05, la suite : transferts de fichiers.
 - Gestes sur le second facteur depuis le portail (enrôlement, révocation) : chacun aura son ADR (ADR-0163 § 5).
+
+
+### Explorateur SFTP navigateur (ADR-0202)
+
+Le navigateur utilise le sous-système SFTP du SSH Proxy via la Gateway ; il n'ouvre jamais de connexion directe à la cible. Le client intégré parle SFTP v3 et ne permet que la liste, l'envoi et la réception. La réception déclenche une pièce jointe sans prévisualisation. Chaque sens doit être autorisé séparément sur le compte cible dans le Vault (`browserSftpPolicy.uploadEnabled` / `downloadEnabled`).
+
+L'interface reste cachée par défaut. Pour la construire, définir `VITE_OPENBASTION_WEB_SFTP=true`. L'exécution exige également `WEB_SSH_TERMINAL_ENABLED=true`, `WEB_SSH_SFTP_ENABLED=true` sur la Gateway et `SSH_WEB_SFTP_ENABLED=true` sur le SSH Proxy. Les trois interrupteurs sont désactivés par défaut ; aucun ne remplace la politique du compte.

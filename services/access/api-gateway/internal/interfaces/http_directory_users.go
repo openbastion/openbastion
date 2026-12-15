@@ -49,15 +49,6 @@ type directoryUserUpstream struct {
 	DisplayName string `json:"display_name"`
 }
 
-type directoryUsersAuditRequest struct {
-	ActorID      string            `json:"actor_id"`
-	Action       string            `json:"action"`
-	ResourceType string            `json:"resource_type"`
-	ResourceID   string            `json:"resource_id"`
-	Details      map[string]string `json:"details"`
-	Success      bool              `json:"success"`
-}
-
 type DirectoryUserJSON struct {
 	ID          string `json:"id"`
 	DisplayName string `json:"displayName"`
@@ -152,7 +143,7 @@ func (g *GatewayServer) authorizeDirectoryUsers(ctx context.Context, roles []str
 		return false, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := g.doDirectoryUsersRequest(req)
+	resp, err := g.doInternalRequest(req)
 	if err != nil {
 		return false, err
 	}
@@ -195,7 +186,7 @@ func (g *GatewayServer) resolveDirectoryUsers(ctx context.Context, ids []string)
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := g.doDirectoryUsersRequest(req)
+	resp, err := g.doInternalRequest(req)
 	if err != nil {
 		return nil, err
 	}
@@ -240,37 +231,8 @@ func (g *GatewayServer) resolveDirectoryUsers(ctx context.Context, ids []string)
 }
 
 func (g *GatewayServer) auditDirectoryUsersRead(ctx context.Context, actorID string, count int) error {
-	if g.auditURL == "" || g.httpClient == nil {
-		return errors.New("audit unavailable")
-	}
-	body, err := json.Marshal(directoryUsersAuditRequest{ActorID: actorID, Action: "directory.users.read", ResourceType: "directory", ResourceID: "users", Details: map[string]string{"requested_count": strconv.Itoa(count)}, Success: true})
-	if err != nil {
-		return err
-	}
-	ctx, cancel := context.WithTimeout(ctx, directoryUsersTimeout)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, g.auditURL+"/audit/v1/emit-event", bytes.NewReader(body))
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := g.doDirectoryUsersRequest(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return errors.New("audit event was not durably appended")
-	}
-	return nil
-}
-
-func (g *GatewayServer) doDirectoryUsersRequest(req *http.Request) (*http.Response, error) {
-	client := g.httpClient
-	if client == nil {
-		return nil, errors.New("upstream client unavailable")
-	}
-	redirectFree := *client
-	redirectFree.CheckRedirect = func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }
-	return redirectFree.Do(req)
+	return g.emitAuditEvent(ctx, gatewayAuditEventRequest{
+		ActorID: actorID, Action: "directory.users.read", ResourceType: "directory", ResourceID: "users",
+		Details: map[string]string{"requested_count": strconv.Itoa(count)}, Success: true,
+	})
 }

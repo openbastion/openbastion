@@ -14,15 +14,12 @@ deploy/docker-compose/init.sh          # once: draws the secrets into deploy/doc
 SOURCE_REVISION=$(git rev-parse HEAD) docker compose -f deploy/docker-compose/docker-compose.yml up -d --build --wait
 ```
 
-Compose builds the shared Go runtime image once (on `authentication`), the tools image once (on `pki`) and a hardened PostgreSQL 16 image. Set `SOURCE_REVISION` to the full Git commit SHA as shown above: the Admin UI then links to the exact source tree and licence file embedded in that build. For a GitHub fork, also set `SOURCE_REPOSITORY=https://github.com/<owner>/<repo>`. If building from a source archive without Git metadata, provide the original full commit SHA explicitly; otherwise the UI marks the revision as unidentified. The PostgreSQL image starts from a pinned upstream multi-architecture digest and applies available Debian security updates during the build; the `postgres` service runs it (ADR-0188: it also creates the Video Recorder role itself, with no separate job).
+Compose builds the shared Go runtime image once (on `authentication`), the tools image once (on `pki`) and a hardened PostgreSQL 16 image. Set `SOURCE_REVISION` to the full Git commit SHA as shown above: the Admin UI then links to the exact source tree and licence file embedded in that build. For a GitHub fork, also set `SOURCE_REPOSITORY=https://github.com/<owner>/<repo>`. If building from a source archive without Git metadata, provide the original full commit SHA explicitly; otherwise the UI marks the revision as unidentified. The PostgreSQL image starts from a pinned upstream multi-architecture digest and applies available Debian security updates during the build; the `postgres` service runs it and ensures the API Gateway and Video Recorder roles/databases through its local socket (ADR-0188 and ADR-0203), with no separate production job.
 
 `init.sh` refuses to overwrite an existing `.env`: its keys protect the audit chain, vault,
-recordings and the encrypted Redis attach state. Existing installations created before ADR-0215
-can add only the new Redis secrets, without rotating older keys:
+recordings and the encrypted Redis attach state. Existing installations created before ADR-0203 must first add the Gateway database secret, without rotating older keys: `deploy/docker-compose/init-api-gateway.sh`.
 
-```sh
-deploy/docker-compose/init-redis.sh
-```
+Existing installations created before ADR-0215 can then add only the new Redis secrets with `deploy/docker-compose/init-redis.sh`.
 
 **Keep a copy of `.env` outside the host, encrypted, never in git.**
 
@@ -122,9 +119,9 @@ volume. Video segments are encrypted by the Recorder before they reach S3.
 
    Fresh installations already have these credentials in `.env` from `init.sh`; do not create a
    second credentials file for them. For an older installation, pass both files to Compose.
-   PostgreSQL itself creates the Video Recorder role and database on an existing volume, at its
-   start, through its local socket (`postgres-start.sh`), without changing other service
-   databases; it reports healthy only once that is done. No other container receives
+   PostgreSQL itself creates or updates the API Gateway and Video Recorder roles/databases on an
+   existing volume, at its start, through its local socket (`postgres-start.sh`), without changing
+   other service databases; it reports healthy only once that is done. No other container receives
    `PG_SUPERUSER_PASSWORD` (ADR-0188).
 3. Ensure the Transit policy allows encrypt/decrypt with that key, then start. For an older
    installation, include both env files:
@@ -167,11 +164,16 @@ installations must add only the missing secrets without rotating their existing 
 deploy/docker-compose/init-redis.sh
 ```
 
-The browser terminal remains disabled by default. To enable it, set this in
+The browser SSH terminal and SFTP explorer remain disabled by default. Enable the terminal first;
+SFTP is a separate opt-in and cannot be enabled without the terminal. Set these in
 `deploy/docker-compose/.env` and recreate the stack:
 
 ```sh
 WEB_SSH_TERMINAL_ENABLED=true
+WEB_SSH_SFTP_ENABLED=true
+SSH_WEB_SFTP_ENABLED=true
+VITE_OPENBASTION_WEB_TERMINAL=true
+VITE_OPENBASTION_WEB_SFTP=true
 ```
 
 ```sh
@@ -196,6 +198,11 @@ available Redis endpoint with the same TLS, ACL, namespace and no-fallback guara
 | `OB_CERT_TTL` | `720h` | lifetime of the services' certificates |
 | `AUDIT_ARCHIVE_DIR`, `AUDIT_RETENTION_MONTHS` | off | audit retention (ADR-0032): `/var/lib/openbastion/archives` and a number of months |
 | `WEB_SSH_TERMINAL_ENABLED` | `false` | enable the browser SSH terminal after Redis secrets are initialized |
+| `WEB_SSH_SFTP_ENABLED` | `false` | enable the browser SFTP route in Gateway; requires `WEB_SSH_TERMINAL_ENABLED=true` |
+| `SSH_WEB_SFTP_ENABLED` | `false` | enable the private SFTP subsystem in SSH Proxy; per-account direction grants remain required |
+| `SSH_WEB_SFTP_MAX_BYTES_PER_SECOND` | `1048576` | maximum transfer throughput per SFTP direction, bounded by the proxy |
+| `VITE_OPENBASTION_WEB_TERMINAL` | `false` | expose the browser SSH terminal in the User Portal build |
+| `VITE_OPENBASTION_WEB_SFTP` | `false` | expose the browser SFTP explorer in the User Portal build |
 | `SSH_TERMINAL_REDIS_NAMESPACE` | `openbastion:gateway:ssh-terminal` | Redis key/channel namespace; generated in `.env` and shared by every Gateway |
 | `SSH_TERMINAL_REDIS_PASSWORD`, `SSH_TERMINAL_REDIS_ENCRYPTION_KEY` | generated by `init.sh` / `init-redis.sh` | dedicated Redis ACL password and AES-256-GCM sealing key; never rotate by replacing the `.env` blindly |
 | `VIDEO_RECORDER_TRANSIT_ADDR`, `VIDEO_RECORDER_TRANSIT_KEY`, `VIDEO_RECORDER_TRANSIT_TOKEN_FILE`, `VIDEO_RECORDER_TRANSIT_CA_FILE` | required with `--profile recording` | Transit wrapping key and credentials for the Video Recorder (ADR-0070) |

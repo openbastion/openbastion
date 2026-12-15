@@ -10,9 +10,10 @@ import (
 )
 
 const validManifest = `postgres:
-  max_connections: 100
+  max_connections: 120
   reserved_connections: 20
 services:
+  api-gateway: {max_instances: 1, max_open_per_instance: 10}
   authentication: {max_instances: 1, max_open_per_instance: 10}
   authorization: {max_instances: 1, max_open_per_instance: 10}
   session-broker: {max_instances: 1, max_open_per_instance: 10}
@@ -37,7 +38,7 @@ func TestRunRejectsUnknownFieldsAndMultipleDocuments(t *testing.T) {
 	}{
 		{
 			name: "unknown field",
-			body: strings.Replace(validManifest, "max_connections: 100", "max_connections: 100\n  typo: 1", 1),
+			body: strings.Replace(validManifest, "max_connections: 120", "max_connections: 120\n  typo: 1", 1),
 			want: "field typo not found",
 		},
 		{
@@ -47,12 +48,12 @@ func TestRunRejectsUnknownFieldsAndMultipleDocuments(t *testing.T) {
 		},
 		{
 			name: "duplicate key",
-			body: strings.Replace(validManifest, "  max_connections: 100", "  max_connections: 100\n  max_connections: 200", 1),
+			body: strings.Replace(validManifest, "  max_connections: 120", "  max_connections: 120\n  max_connections: 200", 1),
 			want: "already defined",
 		},
 		{
 			name: "over budget",
-			body: strings.Replace(validManifest, "max_connections: 100", "max_connections: 80", 1),
+			body: strings.Replace(validManifest, "max_connections: 120", "max_connections: 100", 1),
 			want: "budget exceeded",
 		},
 	}

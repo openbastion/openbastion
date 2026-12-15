@@ -54,6 +54,37 @@ func (a *approvalAudit) EmitEventWithDetails(_ context.Context, _, action, _, _ 
 	return nil
 }
 
+type browserSFTPAccount struct{ policy domain.BrowserSFTPPolicy }
+
+func (browserSFTPAccount) CheckAccount(context.Context, string) (bool, string, error) {
+	return false, "ssh", nil
+}
+func (browserSFTPAccount) GetScreenProfile(context.Context, string) (*domain.ScreenProfile, error) {
+	return nil, nil
+}
+func (a browserSFTPAccount) GetBrowserSFTPPolicy(context.Context, string) (domain.BrowserSFTPPolicy, error) {
+	return a.policy, nil
+}
+func (browserSFTPAccount) GetAccount(context.Context, string) (string, string, error) {
+	return "10.0.0.5:22", "root", nil
+}
+
+type browserSFTPProxy struct{ policy domain.BrowserSFTPPolicy }
+
+func (p *browserSFTPProxy) InjectVaultSecret(context.Context, string, string, string, string) error {
+	return nil
+}
+func (p *browserSFTPProxy) EstablishSession(context.Context, string, string, string, string, string, time.Duration, bool, domain.ClipboardRights, domain.ScreenChoice) (string, string, error) {
+	return "", "", errors.New("native path should not be used")
+}
+func (p *browserSFTPProxy) EstablishSessionWithBrowserSFTPPolicy(_ context.Context, _, _, _, _, _ string, _ time.Duration, _ bool, _ domain.ClipboardRights, _ domain.ScreenChoice, policy domain.BrowserSFTPPolicy) (string, string, error) {
+	p.policy = policy
+	return "ssh-proxy:2222", "opaque-ticket", nil
+}
+func (p *browserSFTPProxy) RevokeSession(context.Context, string, string, time.Duration) error {
+	return nil
+}
+
 type oneAccount struct{}
 
 func (oneAccount) CheckAccount(context.Context, string) (bool, string, error) {
@@ -62,6 +93,9 @@ func (oneAccount) CheckAccount(context.Context, string) (bool, string, error) {
 
 func (oneAccount) GetScreenProfile(context.Context, string) (*domain.ScreenProfile, error) {
 	return nil, nil
+}
+func (oneAccount) GetBrowserSFTPPolicy(context.Context, string) (domain.BrowserSFTPPolicy, error) {
+	return domain.BrowserSFTPPolicy{}, nil
 }
 
 func (oneAccount) GetAccount(context.Context, string) (string, string, error) {
@@ -350,6 +384,9 @@ type vncAccount struct{}
 func (vncAccount) GetScreenProfile(context.Context, string) (*domain.ScreenProfile, error) {
 	return nil, nil
 }
+func (vncAccount) GetBrowserSFTPPolicy(context.Context, string) (domain.BrowserSFTPPolicy, error) {
+	return domain.BrowserSFTPPolicy{}, nil
+}
 
 func (vncAccount) CheckAccount(context.Context, string) (bool, string, error) {
 	return false, "vnc", nil
@@ -368,5 +405,42 @@ func TestCreateSession_ABreakGlassOnAScreenIsA409(t *testing.T) {
 	interfaces.NewHTTPServer(svc).Routes().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/sessions", strings.NewReader(body)))
 	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "recording cannot be waived") {
 		t.Fatalf("got %d %q", rec.Code, rec.Body.String())
+	}
+}
+
+func TestConnectWebSFTPRequiresAccountPolicyAndReturnsGrantedDirections(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		policy     domain.BrowserSFTPPolicy
+		wantStatus int
+	}{
+		{name: "default deny", policy: domain.BrowserSFTPPolicy{}, wantStatus: http.StatusConflict},
+		{name: "upload only", policy: domain.BrowserSFTPPolicy{UploadEnabled: true}, wantStatus: http.StatusOK},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			proxy := &browserSFTPProxy{}
+			svc := application.NewSessionBrokerService(infrastructure.NewInMemoryStore(), allowAuthz{}, okVault{}, quietAudit{}, browserSFTPAccount{policy: tc.policy}, proxy)
+			sess, err := svc.CreateSession(context.Background(), "alice", []string{"dba"}, "acc1", "ssh", "incident", "", 60)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rec := httptest.NewRecorder()
+			request := httptest.NewRequest(http.MethodPost, "/sessions/"+sess.ID+"/connect", strings.NewReader(`{"callerId":"alice","transport":"web_sftp"}`))
+			interfaces.NewHTTPServer(svc).Routes().ServeHTTP(rec, request)
+			if rec.Code != tc.wantStatus {
+				t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+			}
+			if tc.wantStatus == http.StatusOK {
+				var response struct {
+					BrowserSFTPPolicy domain.BrowserSFTPPolicy `json:"browserSftpPolicy"`
+				}
+				if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil {
+					t.Fatal(err)
+				}
+				if response.BrowserSFTPPolicy != tc.policy || proxy.policy != tc.policy {
+					t.Fatalf("response policy=%+v proxy policy=%+v", response.BrowserSFTPPolicy, proxy.policy)
+				}
+			}
+		})
 	}
 }

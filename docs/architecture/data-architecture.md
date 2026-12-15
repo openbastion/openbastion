@@ -720,7 +720,7 @@ Chaque service porte son schéma en migrations numérotées (`services/<domaine>
 
 ```sql
 CREATE TABLE IF NOT EXISTS schema_migrations (
-    component  TEXT        NOT NULL,   -- authentication, authorization, session-broker, password-vault, audit-service, command-recorder, video-recorder
+    component  TEXT        NOT NULL,   -- api-gateway, authentication, authorization, session-broker, workflow-service, password-vault, audit-service, command-recorder, video-recorder
     version    INTEGER     NOT NULL,   -- NNN du fichier
     name       TEXT        NOT NULL,   -- nom du fichier, ex. 001_init.sql
     checksum   BYTEA       NOT NULL,   -- SHA-256 du texte appliqué : un fichier modifié ensuite est refusé
@@ -730,6 +730,10 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
 ```
 
 La clé inclut le service parce qu'une même base peut en porter plusieurs (c'est le cas en développement et en test). `001_init.sql` est figé tel qu'il était à ADR-0030 : il est idempotent et met à niveau les bases d'avant ; tout changement ultérieur est un nouveau fichier.
+
+### Snippets SSH personnels (ADR-0203)
+
+La migration `services/access/api-gateway/migrations/001_snippets.sql` crée la table `snippets` dans la base dédiée `api_gateway`. Chaque ligne appartient à l'identifiant utilisateur vérifié par la Gateway ; aucune clé étrangère vers la base Authentication n'est créée. L'index (`owner_id, created_at DESC, id`) sert les bibliothèques personnelles. Le quota de 50 créations par propriétaire est protégé entre réplicas par un verrou consultatif PostgreSQL transactionnel ; les contraintes SQL réappliquent les limites d'octets et le refus des caractères de contrôle même en cas d'import direct. Le texte est du contenu terminal brut, jamais du HTML.
 
 ## 4. Rationale des choix clés
 
@@ -749,6 +753,7 @@ Les tables déjà livrées sont conservées ici comme référence du schéma ré
 
 | Table (v0.0.1) | Service propriétaire | Objet |
 |---|---|---|
+| `snippets` | API Gateway | Snippets SSH personnels, propriété serveur, quota atomique et texte monoligne (ADR-0203) |
 | `session_workflow_outbox` | Session Broker | Dispatch durable, loué et idempotent des demandes ordinaires vers Workflow (ADR-0138) |
 | `approval_hierarchy_state`, `approver_hierarchy`, `workflow_requests`, `workflow_approvals`, `workflow_audit_outbox` | Workflow Service | Hiérarchie N+1, snapshot immuable, décisions optimistes, expiration et outbox d'audit (ADR-0138) |
 | `notification_log` | Notification Service | Traçabilité des envois Slack/Teams/email |

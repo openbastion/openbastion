@@ -65,7 +65,7 @@ services:
     network_mode: none
 
   redis:
-    image: redis:7.4-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+    image: redis:8.0-alpine@sha256:5f61955be8ab2ccee9372b84ae4d4da2e2b156f87281e3f218544055e7ee04d4
     restart: unless-stopped
     user: "999:1000"
     mem_limit: 256m
@@ -129,17 +129,19 @@ services:
       context: ../..
       dockerfile: deploy/docker-compose/postgres/Dockerfile
     restart: unless-stopped
-    # The upstream entrypoint, then the Video Recorder's role and database made through the local
-    # socket: the superuser password stays in this container (ADR-0188).
+    # The upstream entrypoint, then the API Gateway and Video Recorder roles/databases made through
+    # the local socket: the superuser password stays in this container (ADR-0188, ADR-0203).
     entrypoint: ["/bin/sh", "/deploy/postgres-start.sh"]
     # TLS 1.3 under the certificate the internal authority issues to "postgres"; the network takes
     # TLS or nothing (pg_hba.conf), and each service verifies the server by name (ADR-0189).
     command: ["postgres", "-c", "ssl=on", "-c", "ssl_cert_file=/pki/cert.pem", "-c", "ssl_key_file=/pki/key.pem",
-      "-c", "ssl_min_protocol_version=TLSv1.3", "-c", "hba_file=/deploy/pg_hba.conf"]
+      "-c", "ssl_min_protocol_version=TLSv1.3", "-c", "hba_file=/deploy/pg_hba.conf",
+      "-c", "max_connections=120"]
     environment:
       POSTGRES_USER: openbastion
       POSTGRES_PASSWORD: ${PG_SUPERUSER_PASSWORD:?run deploy/docker-compose/init.sh first}
       POSTGRES_DB: postgres
+      PG_PASSWORD_API_GATEWAY: ${PG_PASSWORD_API_GATEWAY:?run deploy/docker-compose/init-api-gateway.sh first}
       PG_PASSWORD_AUTHENTICATION: ${PG_PASSWORD_AUTHENTICATION:?}
       PG_PASSWORD_AUTHORIZATION: ${PG_PASSWORD_AUTHORIZATION:?}
       PG_PASSWORD_SESSION_BROKER: ${PG_PASSWORD_SESSION_BROKER:?}
@@ -177,6 +179,8 @@ services:
       args:
         SOURCE_REVISION: ${SOURCE_REVISION:-unknown}
         SOURCE_REPOSITORY: ${SOURCE_REPOSITORY:-https://github.com/openbastion/openbastion}
+        VITE_OPENBASTION_WEB_TERMINAL: ${VITE_OPENBASTION_WEB_TERMINAL:-false}
+        VITE_OPENBASTION_WEB_SFTP: ${VITE_OPENBASTION_WEB_SFTP:-false}
     entrypoint: ["/usr/local/bin/authentication"]
     environment:
       <<: *tls
@@ -423,6 +427,8 @@ services:
       AUDIT_URL: https://audit-service:8082
       RECORDER_URL: https://command-recorder:8087
       RECORDING_POLICY: required
+      SSH_WEB_SFTP_ENABLED: ${SSH_WEB_SFTP_ENABLED:-false}
+      SSH_WEB_SFTP_MAX_BYTES_PER_SECOND: ${SSH_WEB_SFTP_MAX_BYTES_PER_SECOND:-1048576}
     # Recording is required: the proxy waits for a recorder that could record (ADR-0008, ADR-0190).
     depends_on:
       command-recorder: {condition: service_healthy}
@@ -554,7 +560,11 @@ services:
       COMMAND_RECORDER_URL: https://command-recorder:8087
       VIDEO_RECORDER_GRPC_URL: https://video-recorder:8089
       AUDIT_URL: https://audit-service:8082
+      DATABASE_URL: postgres://api_gateway:${PG_PASSWORD_API_GATEWAY}@postgres:5432/api_gateway?sslmode=verify-full&sslrootcert=/pki/ca.pem
+      DB_POOL_MAX_OPEN_CONNS: ${API_GATEWAY_DB_POOL_MAX_OPEN_CONNS-10}
+      DB_POOL_MAX_IDLE_CONNS: ${API_GATEWAY_DB_POOL_MAX_IDLE_CONNS-10}
       WEB_SSH_TERMINAL_ENABLED: ${WEB_SSH_TERMINAL_ENABLED:-false}
+      WEB_SSH_SFTP_ENABLED: ${WEB_SSH_SFTP_ENABLED:-false}
       WEB_SSH_TERMINAL_STORE: redis
       SSH_TERMINAL_REDIS_ADDR: redis:6379
       SSH_TERMINAL_REDIS_USERNAME: openbastion

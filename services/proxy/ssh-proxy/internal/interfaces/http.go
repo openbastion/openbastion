@@ -73,6 +73,7 @@ func (s *HTTPServer) Routes() *http.ServeMux {
 	mux.HandleFunc("/internal/v1/revoke-session", s.handleRevokeSession)
 	mux.HandleFunc("/internal/v1/inject-vault-secret", s.handleInjectVaultSecret)
 	mux.HandleFunc("/internal/v1/terminal", s.handleSSHTerminal)
+	mux.HandleFunc("/internal/v1/sftp", s.handleSSHSFTP)
 	mux.HandleFunc("/healthz", s.handleHealthz)
 	return mux
 }
@@ -95,7 +96,9 @@ type establishSessionRequest struct {
 	TTLSeconds      int    `json:"ttl_seconds"`
 
 	// BreakGlass mirrors EstablishSessionRequest.break_glass (docs/api/grpc/README.md §4).
-	BreakGlass bool `json:"break_glass"`
+	BreakGlass                 bool `json:"break_glass"`
+	BrowserSFTPUploadEnabled   bool `json:"browser_sftp_upload_enabled"`
+	BrowserSFTPDownloadEnabled bool `json:"browser_sftp_download_enabled"`
 }
 
 type establishSessionResponse struct {
@@ -111,6 +114,10 @@ func (s *HTTPServer) handleEstablishSession(w http.ResponseWriter, r *http.Reque
 	}
 	if req.Protocol != "" && req.Protocol != "ssh" {
 		http.Error(w, "unsupported session protocol", http.StatusConflict)
+		return
+	}
+	if (req.BrowserSFTPUploadEnabled || req.BrowserSFTPDownloadEnabled) && (s.SSH == nil || !s.SSH.WebSFTPEnabled || req.Protocol != "ssh") {
+		http.Error(w, "browser SFTP policy unavailable for this proxy or protocol", http.StatusServiceUnavailable)
 		return
 	}
 	if s.Live == nil {
@@ -141,12 +148,13 @@ func (s *HTTPServer) handleEstablishSession(w http.ResponseWriter, r *http.Reque
 		ttl = 5 * time.Minute
 	}
 	ticket := s.pending.Register(&infrastructure.PendingSession{
-		SessionID:  req.SessionID,
-		TargetHost: req.TargetHost,
-		TargetUser: req.TargetUser,
-		ScopeToken: req.VaultScopeToken,
-		ExpiresAt:  time.Now().UTC().Add(ttl),
-		BreakGlass: req.BreakGlass,
+		SessionID:                req.SessionID,
+		TargetHost:               req.TargetHost,
+		TargetUser:               req.TargetUser,
+		ScopeToken:               req.VaultScopeToken,
+		ExpiresAt:                time.Now().UTC().Add(ttl),
+		BreakGlass:               req.BreakGlass,
+		BrowserSFTPUploadEnabled: req.BrowserSFTPUploadEnabled, BrowserSFTPDownloadEnabled: req.BrowserSFTPDownloadEnabled,
 	})
 	// The check above and the registration are not one step; a revocation that
 	// landed between them did not see this ticket. Look again, and take it back.

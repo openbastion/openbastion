@@ -8,6 +8,7 @@ import (
 
 // knownServices is the complete, immutable set of OpenBastion processes with a PostgreSQL pool.
 var knownServices = [...]string{
+	"api-gateway",
 	"audit-service",
 	"authentication",
 	"authorization",
@@ -43,7 +44,7 @@ type BudgetResult struct {
 	Remaining              int64
 }
 
-// ValidateBudget requires an exact declaration of all eight database services and
+// ValidateBudget requires an exact declaration of all nine database services and
 // checks every multiplication and addition before evaluating the cluster ceiling.
 func ValidateBudget(b CapacityBudget) (BudgetResult, error) {
 	if b.MaxConnections <= 0 {

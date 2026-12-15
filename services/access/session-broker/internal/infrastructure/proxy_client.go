@@ -33,11 +33,23 @@ type ProxyClientHTTPClient struct {
 }
 
 func (c *ProxyClientHTTPClient) EstablishSession(ctx context.Context, sessionID, protocol, targetHost, targetUser, scopeToken string, ttl time.Duration, breakGlass bool, clipboard domain.ClipboardRights, screen domain.ScreenChoice) (string, string, error) {
+	return c.establishSession(ctx, sessionID, protocol, targetHost, targetUser, scopeToken, ttl, breakGlass, clipboard, screen, domain.BrowserSFTPPolicy{})
+}
+
+func (c *ProxyClientHTTPClient) EstablishSessionWithBrowserSFTPPolicy(ctx context.Context, sessionID, protocol, targetHost, targetUser, scopeToken string, ttl time.Duration, breakGlass bool, clipboard domain.ClipboardRights, screen domain.ScreenChoice, policy domain.BrowserSFTPPolicy) (string, string, error) {
+	if protocol != "ssh" || (!policy.UploadEnabled && !policy.DownloadEnabled) {
+		return "", "", fmt.Errorf("invalid browser SFTP policy for proxy establishment")
+	}
+	return c.establishSession(ctx, sessionID, protocol, targetHost, targetUser, scopeToken, ttl, breakGlass, clipboard, screen, policy)
+}
+
+func (c *ProxyClientHTTPClient) establishSession(ctx context.Context, sessionID, protocol, targetHost, targetUser, scopeToken string, ttl time.Duration, breakGlass bool, clipboard domain.ClipboardRights, screen domain.ScreenChoice, policy domain.BrowserSFTPPolicy) (string, string, error) {
 	body, _ := json.Marshal(establishSessionRequestBody{
 		SessionID: sessionID, Protocol: protocol, TargetHost: targetHost, TargetUser: targetUser,
 		VaultScopeToken: scopeToken, TTLSeconds: int(ttl.Seconds()), BreakGlass: breakGlass,
 		ClipboardToTarget: clipboard.ToTarget, ClipboardFromTarget: clipboard.FromTarget,
 		ScreenChannel: screen.Channel, ColorDepth: screen.ColorDepth,
+		BrowserSFTPUploadEnabled: policy.UploadEnabled, BrowserSFTPDownloadEnabled: policy.DownloadEnabled,
 	})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"/internal/v1/establish-session", bytes.NewReader(body))
 	if err != nil {
@@ -144,8 +156,10 @@ type establishSessionRequestBody struct {
 	ClipboardToTarget   bool `json:"clipboard_to_target"`
 	ClipboardFromTarget bool `json:"clipboard_from_target"`
 	// The screen of an RDP session (ADR-0132), as the Broker resolved it; empty for any other.
-	ScreenChannel string `json:"screen_channel,omitempty"`
-	ColorDepth    int    `json:"color_depth,omitempty"`
+	ScreenChannel              string `json:"screen_channel,omitempty"`
+	ColorDepth                 int    `json:"color_depth,omitempty"`
+	BrowserSFTPUploadEnabled   bool   `json:"browser_sftp_upload_enabled"`
+	BrowserSFTPDownloadEnabled bool   `json:"browser_sftp_download_enabled"`
 }
 
 type establishSessionResponseBody struct {

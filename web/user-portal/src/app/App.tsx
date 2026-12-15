@@ -20,9 +20,11 @@ import { readTheme, storeTheme } from "./theme";
 import { ScreenWorkspaceProvider } from "./ScreenWorkspace";
 
 const TerminalView = lazy(() => import("../pages/sessions/TerminalView").then((module) => ({ default: module.TerminalView })));
+const SFTPExplorer = lazy(() => import("../pages/sessions/SFTPExplorer").then((module) => ({ default: module.SFTPExplorer })));
 
 const oidcCallbackPath = "/oidc/callback";
 const webTerminalEnabled = import.meta.env.VITE_OPENBASTION_WEB_TERMINAL === "true";
+const webSFTPEnabled = import.meta.env.VITE_OPENBASTION_WEB_SFTP === "true";
 const pageRoutes: ReadonlyArray<{ path: string; destination: Destination }> = [
   { path: "/", destination: "home" },
   { path: "/resources", destination: "resources" },
@@ -50,6 +52,12 @@ function TerminalRoute({ api }: { api: Api }) {
   const { sessionId } = useParams();
   const navigate = useNavigate();
   return sessionId ? <Suspense fallback={<p role="status">{text.terminal.connecting}</p>}><TerminalView api={api} sessionId={sessionId} onClose={() => navigate("/sessions")} /></Suspense> : <Navigate to="/sessions" replace />;
+}
+
+function SFTPRoute({ api }: { api: Api }) {
+  const { sessionId } = useParams();
+  const navigate = useNavigate();
+  return sessionId ? <Suspense fallback={<p role="status">{text.sftp.connecting}</p>}><SFTPExplorer api={api} sessionId={sessionId} onClose={() => navigate("/sessions")} /></Suspense> : <Navigate to="/sessions" replace />;
 }
 
 export function AppRouter({ api, navigate: externalNavigate }: { api: Api; navigate?: (url: string) => void }) {
@@ -98,7 +106,7 @@ export function AppRouter({ api, navigate: externalNavigate }: { api: Api; navig
     approvals: who ? <Approvals api={api} me={who.sub} onSignOut={signOut} /> : <Navigate to="/" replace />,
     activity: <Activity api={api} onSignOut={signOut} />,
     profile: who ? <Profile api={api} me={who.sub} onSignOut={signOut} /> : <Navigate to="/" replace />,
-    sessions: who ? <Sessions api={api} requester={who.sub} accountNames={accountNames} onSignOut={signOut} onOpenTerminal={(id) => routerNavigate(`/sessions/${encodeURIComponent(id)}/terminal`)} terminalEnabled={webTerminalEnabled} /> : <Navigate to="/" replace />,
+    sessions: who ? <Sessions api={api} requester={who.sub} accountNames={accountNames} onSignOut={signOut} onOpenTerminal={(id) => routerNavigate(`/sessions/${encodeURIComponent(id)}/terminal`)} terminalEnabled={webTerminalEnabled} onOpenSFTP={(id) => routerNavigate(`/sessions/${encodeURIComponent(id)}/sftp`)} sftpEnabled={webSFTPEnabled} /> : <Navigate to="/" replace />,
   };
 
   return (
@@ -108,6 +116,7 @@ export function AppRouter({ api, navigate: externalNavigate }: { api: Api; navig
           <Route key={path} path={path} element={frame(destination, pageElements[destination])} />
         ))}
         {webTerminalEnabled ? <Route path="/sessions/:sessionId/terminal" element={frame("sessions", <TerminalRoute api={api} />)} /> : null}
+        {webSFTPEnabled ? <Route path="/sessions/:sessionId/sftp" element={frame("sessions", <SFTPRoute api={api} />)} /> : null}
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </ScreenWorkspaceProvider>

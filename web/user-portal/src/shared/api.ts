@@ -13,6 +13,20 @@ export class ApiError extends Error {
 
 export type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
+export interface Snippet {
+  id: string;
+  title: string;
+  text: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SnippetInput {
+  title: string;
+  text: string;
+}
+
+
 export class Api {
   private token: string | null = null;
   private readonly fetchFn: Fetch;
@@ -54,6 +68,32 @@ export class Api {
   // The cookie from connectTerminal and the in-memory Bearer are both required by the Gateway.
   createTerminalAttachTicket<T>(sessionId: string, attachId: string): Promise<T> {
     return this.send<T>("POST", `/sessions/${encodeURIComponent(sessionId)}/attach-ticket`, { attachId }, undefined, "same-origin", this.token);
+  }
+
+  // Browser SFTP uses a separate channel and one-use attach ticket (ADR-0202).
+  connectSFTP<T>(sessionId: string): Promise<T> {
+    return this.send<T>("POST", `/sessions/${encodeURIComponent(sessionId)}/connect`, { transport: "web_sftp" }, undefined, "same-origin", this.token);
+  }
+
+  createSFTPAttachTicket<T>(sessionId: string, attachId: string): Promise<T> {
+    return this.send<T>("POST", `/sessions/${encodeURIComponent(sessionId)}/sftp/attach-ticket`, { attachId }, undefined, "same-origin", this.token);
+  }
+
+  // Personal snippets are server-owned by the verified Bearer identity (ADR-0203).
+  listSnippets(signal?: AbortSignal): Promise<{ snippets: Snippet[] }> {
+    return this.request<{ snippets: Snippet[] }>("GET", "/snippets", undefined, signal);
+  }
+
+  createSnippet(input: SnippetInput): Promise<Snippet> {
+    return this.request<Snippet>("POST", "/snippets", input);
+  }
+
+  updateSnippet(snippetId: string, input: SnippetInput): Promise<Snippet> {
+    return this.request<Snippet>("PUT", "/snippets/" + encodeURIComponent(snippetId), input);
+  }
+
+  deleteSnippet(snippetId: string): Promise<void> {
+    return this.request<void>("DELETE", "/snippets/" + encodeURIComponent(snippetId));
   }
 
   private async send<T>(method: string, path: string, body: unknown, signal: AbortSignal | undefined, credentials: RequestCredentials, token: string | null): Promise<T> {

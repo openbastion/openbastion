@@ -2,9 +2,10 @@
 # max_instances must include HPA maxima, rollout maxSurge, jobs and temporary clients.
 # reserved_connections covers every consumer not declared as an application pool below.
 postgres:
-  max_connections: 100
+  max_connections: 120
   reserved_connections: 20 # illustrative; size this for the actual cluster
 services:
+  api-gateway: { max_instances: 1, max_open_per_instance: 10 }
   authentication: { max_instances: 1, max_open_per_instance: 10 }
   authorization: { max_instances: 1, max_open_per_instance: 10 }
   session-broker: { max_instances: 1, max_open_per_instance: 10 }
