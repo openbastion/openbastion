@@ -720,6 +720,14 @@ type shadowPolicyRequest struct {
 	ActorID                string   `json:"actorId"`
 }
 
+type shadowPolicyRuntimeResponse struct {
+	AccountID              string `json:"account_id"`
+	Enabled                bool   `json:"enabled"`
+	ConsentRequired        bool   `json:"consent_required"`
+	DefaultDurationMinutes int    `json:"default_duration_minutes"`
+	MaxDurationMinutes     int    `json:"max_duration_minutes"`
+}
+
 func (s *HTTPServer) handleGetShadowPolicy(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -735,12 +743,9 @@ func (s *HTTPServer) handleGetShadowPolicy(w http.ResponseWriter, r *http.Reques
 		writeAdminError(w, "reading Shadow policy for account "+accountID, err)
 		return
 	}
-	writeJSON(w, map[string]any{
-		"account_id":               accountID,
-		"enabled":                  policy.Enabled,
-		"consent_required":         policy.ConsentRequired,
-		"default_duration_minutes": policy.DefaultDurationMinutes,
-		"max_duration_minutes":     domain.ShadowMaxDurationMinutes,
+	writeJSON(w, shadowPolicyRuntimeResponse{
+		AccountID: accountID, Enabled: policy.Enabled, ConsentRequired: policy.ConsentRequired,
+		DefaultDurationMinutes: policy.DefaultDurationMinutes, MaxDurationMinutes: domain.ShadowMaxDurationMinutes,
 	})
 }
 
