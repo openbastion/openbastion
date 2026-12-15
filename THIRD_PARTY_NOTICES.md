@@ -90,3 +90,15 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## Inter
+- Fichier livré : `web/packages/design-tokens/fonts/InterVariable.woff2`
+- Source figée : https://github.com/rsms/inter/releases/tag/v4.1
+- Licence : SIL Open Font License 1.1 (texte intégral dans `docs/ui/reference-screens/fonts/Inter-OFL.txt`)
+- Copyright 2020 The Inter Project Authors (https://github.com/rsms/inter)
+
+## IBM Plex Mono
+- Fichiers livrés : `web/packages/design-tokens/fonts/IBMPlexMono-{Regular,Medium,SemiBold}.woff2`
+- Source figée : https://github.com/IBM/plex/releases/tag/v6.4.0
+- Licence : SIL Open Font License 1.1 (texte intégral dans `docs/ui/reference-screens/fonts/IBMPlexMono-OFL.txt`)
+- Copyright © 2017 IBM Corp. with Reserved Font Name "Plex"

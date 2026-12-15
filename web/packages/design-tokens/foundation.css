@@ -12,38 +12,78 @@
  */
 
 /* ==========================================================================
+   00. FONTS — Inter and IBM Plex Mono (OFL 1.1, see docs/ui/reference-screens/fonts/)
+   ==========================================================================
+   Served from this package so each application loads them from its own origin, never from a
+   third party (ADR-0194). Inter is the variable font: every weight below 900 comes from one file. */
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("./fonts/InterVariable.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("./fonts/IBMPlexMono-Regular.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("./fonts/IBMPlexMono-Medium.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("./fonts/IBMPlexMono-SemiBold.woff2") format("woff2");
+}
+
+/* ==========================================================================
    01. DESIGN TOKENS — primitive values, semantic roles and foundations
    ========================================================================== */
 :root {
   color-scheme: light;
 
-  /* Neutral scale sampled from the approved SVG references. */
+  /* Neutral scale of the reference screens (ADR-0194): canvas #F4F7FB, text #0B1F3B, and a
+     secondary text darkened to #52627A (5.77:1 on the canvas, where #64748B gave 4.43:1). */
   --ob-palette-neutral-0: #FFFFFF;
-  --ob-palette-neutral-25: #F8FAFC;
+  --ob-palette-neutral-25: #F4F7FB;
   --ob-palette-neutral-50: #F8FAFC;
   --ob-palette-neutral-100: #F1F5F9;
   --ob-palette-surface: #FFFFFF;
+  /* Secondary surface: unchanged in the light theme (ADR-0194). */
   --ob-palette-surface-muted: #F8FAFC;
   --ob-palette-surface-subtle: #F8FAFC;
   --ob-palette-neutral-200: #E2E8F0;
   --ob-palette-neutral-300: #CBD5E1;
   --ob-palette-neutral-400: #94A3B8;
-  --ob-palette-neutral-500: #64748B;
+  --ob-palette-neutral-500: #52627A;
   --ob-palette-neutral-600: #475569;
   --ob-palette-neutral-700: #334155;
   --ob-palette-neutral-800: #1E293B;
-  --ob-palette-neutral-900: #0F172A;
+  --ob-palette-neutral-900: #0B1F3B;
   --ob-palette-neutral-950: #0F1720;
   --ob-palette-neutral-1000: #F3F6F9;
 
   /* Brand blues and cyan accents used by the shell, charts and actions. */
   --ob-palette-blue-50: #EFF6FF;
   --ob-palette-blue-100: #EFF6FF;
-  --ob-palette-blue-500: #2563EB;
-  --ob-palette-blue-600: #1D63DC;
-  --ob-palette-blue-700: #2563EB;
-  --ob-palette-blue-800: #1D4ED8;
-  --ob-palette-blue-900: #1E40AF;
+  --ob-palette-blue-500: #0B5ED7;
+  --ob-palette-blue-600: #0B5ED7;
+  /* Accent of the reference screens (ADR-0194): 5.84:1 with white on it. */
+  --ob-palette-blue-700: #0B5ED7;
+  --ob-palette-blue-800: #0A4FBF;
+  --ob-palette-blue-900: #083F99;
   --ob-palette-blue-login: #0F62FE;
   --ob-palette-blue-login-strong: #0043CE;
   /* The sign-in page stays light in both themes (ADR-0168): its neutrals are not redefined by
@@ -65,6 +105,9 @@
   --ob-palette-cyan-500: #06B6D4;
   --ob-palette-cyan-600: #0EA5E9;
   --ob-palette-cyan-400: #38BDF8;
+  /* The reference screens' cyan mark (ADR-0194): 9.08:1 on the navigation. It stays apart from
+     --ob-palette-cyan-400, which the sign-in panel keeps (ADR-0168). */
+  --ob-palette-cyan-accent: #00D1FF;
 
   /* Status colors: distinct foreground and subtle background roles. */
   --ob-palette-green-50: #ECFDF5;
@@ -87,7 +130,7 @@
   /* Navigation chrome and authentication brand panel. */
   --ob-palette-navy-950: #0B192C;
   --ob-palette-navy-900: #0B1E33;
-  --ob-palette-navy-800: #0D2137;
+  --ob-palette-navy-800: #0B1F3B;
   --ob-palette-navy-700: #13263E;
   --ob-palette-navy-600: #152E4D;
   --ob-palette-navy-500: #1E3A5F;
@@ -137,14 +180,14 @@
   --ob-color-chrome-text: var(--ob-palette-chrome-text);
   --ob-color-chrome-muted: var(--ob-palette-chrome-muted);
   --ob-color-chrome-border: var(--ob-palette-navy-500);
-  --ob-color-chrome-accent: var(--ob-palette-cyan-400);
+  --ob-color-chrome-accent: var(--ob-palette-cyan-accent);
   --ob-color-chrome-accent-subtle: #133356;
   --ob-color-shell-topbar-background: #FFFFFF;
   --ob-color-shell-topbar-border: #E2E8F0;
-  --ob-color-shell-topbar-text: #0F172A;
-  --ob-color-shell-topbar-muted: #64748B;
-  --ob-color-shell-topbar-link: #2563EB;
-  --ob-color-shell-topbar-field: #F8FAFC;
+  --ob-color-shell-topbar-text: #0B1F3B;
+  --ob-color-shell-topbar-muted: #52627A;
+  --ob-color-shell-topbar-link: #0B5ED7;
+  --ob-color-shell-topbar-field: #F4F7FB;
   --ob-color-overlay: var(--ob-palette-overlay);
 
   /* Authentication screen: deliberately keeps its light workspace in both themes. */
@@ -255,9 +298,10 @@
   --ob-color-audit-panel-muted: #94A3B8;
   --ob-color-audit-panel-accent: #38BDF8;
 
-  /* Typography. */
-  --ob-font-family-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  --ob-font-family-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+  /* Typography (ADR-0194): Inter for the interface, IBM Plex Mono for identifiers, hosts, ports,
+     tickets and commands. The system stacks stay as fallbacks while the files load. */
+  --ob-font-family-sans: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --ob-font-family-mono: "IBM Plex Mono", ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
   --ob-font-size-xs: 0.7rem;
   --ob-font-size-sm: 0.8rem;
   --ob-font-size-md: 0.875rem;
@@ -362,28 +406,29 @@
 :root[data-theme="dark"] {
   color-scheme: dark;
 
-  --ob-palette-neutral-25: #0F1720;
-  --ob-palette-neutral-50: #17222D;
-  --ob-palette-neutral-100: #1D2B38;
-  --ob-palette-surface: #17222D;
-  --ob-palette-surface-muted: #1A2734;
-  --ob-palette-surface-subtle: #1D2B38;
-  --ob-palette-neutral-200: #334353;
+  --ob-palette-neutral-25: #0B1726;
+  --ob-palette-neutral-50: #162A42;
+  --ob-palette-neutral-100: #1B2F49;
+  --ob-palette-surface: #101F32;
+  --ob-palette-surface-muted: #162A42;
+  --ob-palette-surface-subtle: #1B2F49;
+  --ob-palette-neutral-200: #26405E;
   --ob-palette-neutral-300: #536577;
   --ob-palette-neutral-400: #8D9EAF;
-  --ob-palette-neutral-500: #B4C0CB;
+  --ob-palette-neutral-500: #9EB0C7;
   --ob-palette-neutral-600: #C5CFD8;
   --ob-palette-neutral-700: #D6DEE5;
   --ob-palette-neutral-800: #E4EAF0;
-  --ob-palette-neutral-900: #F3F6F9;
-  --ob-palette-neutral-950: #0F1720;
+  --ob-palette-neutral-900: #EAF2FC;
+  --ob-palette-neutral-950: #0B1726;
 
   --ob-palette-blue-50: #18364E;
   --ob-palette-blue-100: #18364E;
-  --ob-palette-blue-500: #66B8FF;
-  --ob-palette-blue-600: #7FC4FF;
-  --ob-palette-blue-700: #66B8FF;
-  --ob-palette-blue-800: #93CEFF;
+  --ob-palette-blue-500: #00D1FF;
+  --ob-palette-blue-600: #00D1FF;
+  /* Dark accent (ADR-0194): 9.15:1 on the dark surface; text on it is the navigation navy. */
+  --ob-palette-blue-700: #00D1FF;
+  --ob-palette-blue-800: #3CD9FF;
   --ob-palette-blue-900: #B9DFFF;
   --ob-palette-green-50: #1E3A31;
   --ob-palette-green-100: #1E3A31;
@@ -402,18 +447,18 @@
   --ob-palette-red-700-alt: #FFAAA3;
   --ob-palette-red-800: #FFAAA3;
 
-  --ob-palette-chrome-background: #17222D;
-  --ob-palette-chrome-background-raised: #1D2B38;
-  --ob-palette-chrome-text: #F3F6F9;
-  --ob-palette-chrome-muted: #B4C0CB;
+  --ob-palette-chrome-background: #101F32;
+  --ob-palette-chrome-background-raised: #162A42;
+  --ob-palette-chrome-text: #EAF2FC;
+  --ob-palette-chrome-muted: #9EB0C7;
   --ob-color-border-accent-subtle: #2C4A6B;
   --ob-color-border-success-subtle: #2A4A3B;
   --ob-color-chrome-card: #17222D;
   --ob-color-chrome-card-raised: #1D2B38;
   --ob-palette-overlay: rgb(0 0 0 / 0.68);
-  --ob-palette-focus-ring: rgb(102 184 255 / 0.28);
+  --ob-palette-focus-ring: rgb(0 209 255 / 0.28);
 
-  --ob-color-text-on-accent: var(--ob-palette-neutral-950);
+  --ob-color-text-on-accent: #0B1F3B;
   --ob-color-focus: var(--ob-palette-blue-700);
   --ob-color-action-danger: var(--ob-palette-red-600);
   --ob-shadow-sm: 0 1px 2px rgb(0 0 0 / 0.24), 0 1px 3px rgb(0 0 0 / 0.2);
@@ -491,7 +536,7 @@ a {
 }
 
 code {
-  font-family: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--ob-font-family-mono);
   font-size: 0.86em;
   color: var(--brand-ink);
   background: var(--brand-soft);

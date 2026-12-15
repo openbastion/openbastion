@@ -88,7 +88,7 @@ Règles :
 
 ### Typographie
 
-Police système sans chargement distant : `system-ui`, `-apple-system`, `BlinkMacSystemFont`, `Segoe UI`, `Roboto`, sans-serif. Aucun téléchargement de police ni nouvelle dépendance n'est introduit par défaut.
+Inter pour l'interface et IBM Plex Mono pour les identifiants, hôtes, ports, tickets et commandes (ADR-0194). Les deux fichiers sont livrés dans `web/packages/design-tokens/fonts/` et chargés depuis la même origine que l'application — jamais depuis un tiers ; la pile système reste le repli pendant le chargement. Toute autre police est refusée.
 
 Échelle initiale : texte courant 14–16 px selon densité, aide 12–13 px, titres de section 18–20 px, titre de page 24–28 px. Les tailles restent fluides et ne doivent pas empêcher le zoom à 200 %.
 
