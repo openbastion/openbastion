@@ -212,3 +212,57 @@ func TestProxyClient_RejectsMalformedSSHTunnelMetadataBeforeSending(t *testing.T
 		}
 	}
 }
+
+func TestProxyClient_EstablishAndRevokeShadowAttachmentUseDedicatedRoutes(t *testing.T) {
+	expires := time.Date(2026, 12, 15, 12, 0, 30, 0, time.UTC)
+	var established, revoked map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			t.Errorf("method=%s", r.Method)
+		}
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+		}
+		switch r.URL.Path {
+		case "/internal/v1/establish-shadow":
+			established = body
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{"proxy_ticket": "shadow_proxy_only", "expires_at": expires})
+		case "/internal/v1/revoke-shadow":
+			revoked = body
+			w.WriteHeader(http.StatusOK)
+		default:
+			t.Errorf("unexpected path %s", r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	client := &infrastructure.ProxyClientHTTPClient{BaseURL: srv.URL}
+	ticket, gotExpiry, err := client.EstablishShadowAttachment(context.Background(), "session-1", "shd_0123456789abcdef0123456789abcdef", 30*time.Second)
+	if err != nil || ticket != "shadow_proxy_only" || !gotExpiry.Equal(expires) {
+		t.Fatalf("ticket=%q expiry=%v err=%v", ticket, gotExpiry, err)
+	}
+	if established["session_id"] != "session-1" || established["request_id"] != "shd_0123456789abcdef0123456789abcdef" || established["ttl_seconds"] != float64(30) {
+		t.Fatalf("establish body: %#v", established)
+	}
+	if err := client.RevokeShadowAttachment(context.Background(), "session-1", "shd_0123456789abcdef0123456789abcdef"); err != nil {
+		t.Fatal(err)
+	}
+	if revoked["session_id"] != "session-1" || revoked["request_id"] != "shd_0123456789abcdef0123456789abcdef" {
+		t.Fatalf("revoke body: %#v", revoked)
+	}
+}
+
+func TestProxyClient_EstablishShadowRejectsInvalidTTLAndMalformedCapability(t *testing.T) {
+	if _, _, err := (&infrastructure.ProxyClientHTTPClient{BaseURL: "http://127.0.0.1:1"}).EstablishShadowAttachment(context.Background(), "s", "r", 0); err == nil {
+		t.Fatal("zero TTL accepted")
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"proxy_ticket":"","expires_at":"0001-01-01T00:00:00Z"}`))
+	}))
+	defer srv.Close()
+	if _, _, err := (&infrastructure.ProxyClientHTTPClient{BaseURL: srv.URL}).EstablishShadowAttachment(context.Background(), "s", "r", time.Second); err == nil {
+		t.Fatal("malformed capability accepted")
+	}
+}

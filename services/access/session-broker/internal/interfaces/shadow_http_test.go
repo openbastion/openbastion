@@ -34,6 +34,12 @@ func (s *shadowHTTPStub) Request(_ context.Context, in application.ShadowRequest
 		ConsentMode: domain.ShadowConsentExplicit, Justification: in.Justification, TicketReference: in.TicketReference,
 		DurationMinutes: 30, RequestedAt: time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC), ExpiresAt: time.Date(2026, 12, 15, 13, 0, 0, 0, time.UTC)}, nil
 }
+func (s *shadowHTTPStub) StartObservation(_ context.Context, actorID string, actorRoles []string, sessionID string) (application.ShadowAttachCapability, error) {
+	s.actorID = actorID
+	s.roles = append([]string(nil), actorRoles...)
+	s.sessionID = sessionID
+	return application.ShadowAttachCapability{ProxyTicket: "proxy-only-capability", ExpiresAt: time.Date(2026, 12, 15, 12, 0, 30, 0, time.UTC)}, nil
+}
 func (s *shadowHTTPStub) Current(_ context.Context, actorID, sessionID string) (*domain.ShadowRequest, error) {
 	s.actorID, s.sessionID = actorID, sessionID
 	return nil, nil
@@ -61,6 +67,12 @@ func TestShadowHTTP_RoutesBindCallerAndSessionToBroker(t *testing.T) {
 	var response map[string]any
 	if err := json.Unmarshal(created.Body.Bytes(), &response); err != nil || response["id"] != "shd_0123456789abcdef0123456789abcdef" {
 		t.Fatalf("unexpected response: %v %v", response, err)
+	}
+
+	attach := httptest.NewRecorder()
+	h.ServeHTTP(attach, httptest.NewRequest(http.MethodPost, "/sessions/sess-1/shadow-attach-ticket", strings.NewReader(`{"callerId":"observer","actorRoles":["auditor"]}`)))
+	if attach.Code != http.StatusOK || attach.Header().Get("Cache-Control") != "no-store" || !strings.Contains(attach.Body.String(), "proxy_ticket") || stub.actorID != "observer" || stub.roles[0] != "auditor" {
+		t.Fatalf("attach ticket: status=%d actor=%q roles=%v body=%s", attach.Code, stub.actorID, stub.roles, attach.Body.String())
 	}
 
 	current := httptest.NewRecorder()

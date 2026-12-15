@@ -26,6 +26,8 @@ type InstanceClient interface {
 	EstablishSession(ctx context.Context, sessionID, protocol, targetHost, targetUser, scopeToken string, ttl time.Duration, breakGlass bool, clipboard domain.ClipboardRights, screen domain.ScreenChoice) (string, string, error)
 	RevokeSession(ctx context.Context, sessionID string, remaining time.Duration) error
 	InjectVaultSecret(ctx context.Context, sessionID, accountID, scopeToken string) error
+	EstablishShadowAttachment(ctx context.Context, sessionID, requestID string, ttl time.Duration) (string, time.Time, error)
+	RevokeShadowAttachment(ctx context.Context, sessionID, requestID string) error
 }
 
 type BrowserSFTPInstanceClient interface {
@@ -98,6 +100,25 @@ func (p *ProxyPool) EstablishSession(ctx context.Context, sessionID, protocol, t
 		return "", "", fmt.Errorf("%s: %w", in.Name, err)
 	}
 	return endpoint, ticket, nil
+}
+
+// EstablishShadowAttachment always targets the same rendezvous owner as the primary screen session.
+func (p *ProxyPool) EstablishShadowAttachment(ctx context.Context, sessionID, requestID string, ttl time.Duration) (string, time.Time, error) {
+	in := p.selected(sessionID)
+	ticket, expires, err := in.Client.EstablishShadowAttachment(ctx, sessionID, requestID, ttl)
+	if err != nil {
+		return "", time.Time{}, fmt.Errorf("%s: %w", in.Name, err)
+	}
+	return ticket, expires, nil
+}
+
+// RevokeShadowAttachment removes only the observer subscription on the deterministic owner.
+func (p *ProxyPool) RevokeShadowAttachment(ctx context.Context, sessionID, requestID string) error {
+	in := p.selected(sessionID)
+	if err := in.Client.RevokeShadowAttachment(ctx, sessionID, requestID); err != nil {
+		return fmt.Errorf("%s: %w", in.Name, err)
+	}
+	return nil
 }
 
 // SupportsBrowserSFTPPolicy reports whether the deterministic owner can enforce direction grants.

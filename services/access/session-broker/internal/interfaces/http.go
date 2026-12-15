@@ -318,6 +318,7 @@ func (s *HTTPServer) handleSessionItem(w http.ResponseWriter, r *http.Request) {
 		"/secret-paste":             s.handleSecretPaste,
 		"/shadow-step-up":           s.handleShadowStepUp,
 		"/shadow-requests":          s.handleShadowRequest,
+		"/shadow-attach-ticket":     s.handleShadowAttachTicket,
 	} {
 		if id, ok := strings.CutSuffix(rest, suffix); ok {
 			if suffix == "/shadow-requests" && r.Method == http.MethodGet {

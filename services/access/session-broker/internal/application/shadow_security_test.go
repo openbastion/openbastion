@@ -26,6 +26,8 @@ type shadowRepositoryStub struct {
 	current   *domain.ShadowRequest
 	createErr error
 	decided   bool
+	budget    *domain.ShadowBudget
+	released  bool
 }
 
 func (s *shadowRepositoryStub) CreateShadowRequest(_ context.Context, request *domain.ShadowRequest) error {
@@ -35,6 +37,7 @@ func (s *shadowRepositoryStub) CreateShadowRequest(_ context.Context, request *d
 	cp := *request
 	s.created = &cp
 	s.current = &cp
+	s.budget = &domain.ShadowBudget{SessionID: request.SessionID, Revision: 1}
 	return nil
 }
 func (s *shadowRepositoryStub) GetShadowRequest(context.Context, string, string) (*domain.ShadowRequest, *domain.ShadowBudget, error) {
@@ -42,14 +45,54 @@ func (s *shadowRepositoryStub) GetShadowRequest(context.Context, string, string)
 		return nil, nil, domain.ErrNotFound
 	}
 	cp := *s.current
-	return &cp, &domain.ShadowBudget{SessionID: cp.SessionID, Revision: 1}, nil
+	budget := domain.ShadowBudget{SessionID: cp.SessionID, Revision: 1}
+	if s.budget != nil {
+		budget = *s.budget
+	}
+	return &cp, &budget, nil
 }
 func (s *shadowRepositoryStub) CurrentShadowRequest(_ context.Context, _ string) (*domain.ShadowRequest, *domain.ShadowBudget, error) {
 	if s.current == nil {
 		return nil, nil, domain.ErrNotFound
 	}
 	cp := *s.current
-	return &cp, &domain.ShadowBudget{SessionID: cp.SessionID, Revision: 1}, nil
+	budget := domain.ShadowBudget{SessionID: cp.SessionID, Revision: 1}
+	if s.budget != nil {
+		budget = *s.budget
+	}
+	return &cp, &budget, nil
+}
+func (s *shadowRepositoryStub) ReserveShadowBudget(_ context.Context, sessionID, requestID string, seconds int, at time.Time) (*domain.ShadowBudget, error) {
+	if s.budget == nil {
+		s.budget = &domain.ShadowBudget{SessionID: sessionID, Revision: 1}
+	}
+	if err := s.budget.Reserve(requestID, seconds); err != nil {
+		return nil, err
+	}
+	cp := *s.budget
+	return &cp, nil
+}
+func (s *shadowRepositoryStub) StartShadowObservation(_ context.Context, sessionID, requestID string, at time.Time) (bool, error) {
+	if s.current == nil || s.budget == nil {
+		return false, domain.ErrNotFound
+	}
+	if err := s.current.Start(at, s.current.ExpiresAt, s.budget.ReservedSeconds); err != nil {
+		return false, err
+	}
+	if err := s.budget.Start(requestID, at); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+func (s *shadowRepositoryStub) ReleaseShadowReservation(_ context.Context, sessionID, requestID string) (bool, error) {
+	if s.budget == nil {
+		return false, nil
+	}
+	if err := s.budget.ReleaseUnused(requestID); err != nil {
+		return false, err
+	}
+	s.released = true
+	return true, nil
 }
 
 func (s *shadowRepositoryStub) DecideShadowRequest(_ context.Context, _, _, _, decision string, at time.Time) (bool, error) {
@@ -61,6 +104,81 @@ func (s *shadowRepositoryStub) DecideShadowRequest(_ context.Context, _, _, _, d
 	}
 	s.decided = true
 	return true, nil
+}
+
+type shadowProxyStub struct {
+	ticket                         string
+	expires                        time.Time
+	establishErr                   error
+	revokeErr                      error
+	establishCalls                 int
+	revokeCalls                    int
+	protocol, sessionID, requestID string
+	ttl                            time.Duration
+}
+
+func (s *shadowProxyStub) EstablishShadowAttachment(_ context.Context, protocol, sessionID, requestID string, ttl time.Duration) (string, time.Time, error) {
+	s.establishCalls++
+	s.protocol, s.sessionID, s.requestID, s.ttl = protocol, sessionID, requestID, ttl
+	if s.establishErr != nil {
+		return "", time.Time{}, s.establishErr
+	}
+	return s.ticket, s.expires, nil
+}
+func (s *shadowProxyStub) RevokeShadowAttachment(_ context.Context, protocol, sessionID, requestID string) error {
+	s.revokeCalls++
+	return s.revokeErr
+}
+
+func TestShadowService_StartObservationArmsExistingProxyAndAuditsBeforeReturningCapability(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
+	store := infrastructure.NewInMemoryStore()
+	if err := store.Save(ctx, &domain.Session{ID: "sess-start", Status: domain.StatusActive, Protocol: "rdp", RequestedBy: "requester", PrivilegedAccountID: "account-1", CreatedAt: now.Add(-time.Hour), ExpiresAt: now.Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	repo := &shadowRepositoryStub{current: &domain.ShadowRequest{ID: "shd_0123456789abcdef0123456789abcdef", SessionID: "sess-start", ObserverUserID: "observer", RequesterUserID: "requester", AccountID: "account-1", Protocol: "rdp", Status: domain.ShadowApproved, ConsentMode: domain.ShadowConsentExplicit, Justification: "Investigate INC-42", TicketReference: "INC-42", DurationMinutes: 30, RequestedAt: now.Add(-time.Minute), ExpiresAt: now.Add(time.Hour), Revision: 2}, budget: &domain.ShadowBudget{SessionID: "sess-start", Revision: 1}}
+	proxy := &shadowProxyStub{ticket: "proxy-only-ticket", expires: now.Add(application.ShadowProxyTicketTTL)}
+	audit := &fakeAudit{}
+	svc := application.NewShadowService(store, repo, shadowPolicyStub{policy: domain.ShadowPolicy{Enabled: true, ConsentRequired: true, DefaultDurationMinutes: 30}}, &fakeAuthz{allowed: true}, &fakeMFAActionClient{}, audit).WithProxy(proxy).WithClock(func() time.Time { return now })
+	capability, err := svc.StartObservation(ctx, "observer", []string{"auditor"}, "sess-start")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if capability.ProxyTicket != "proxy-only-ticket" || !capability.ExpiresAt.Equal(proxy.expires) {
+		t.Fatalf("capability=%+v", capability)
+	}
+	if proxy.establishCalls != 1 || proxy.protocol != "rdp" || proxy.sessionID != "sess-start" || proxy.requestID != repo.current.ID || proxy.ttl != application.ShadowProxyTicketTTL {
+		t.Fatalf("proxy attachment: %+v", proxy)
+	}
+	if repo.budget.ActiveRequestID != repo.current.ID || repo.current.Status != domain.ShadowActive || repo.budget.ReservedSeconds != 1800 {
+		t.Fatalf("budget/session not activated: request=%+v budget=%+v", repo.current, repo.budget)
+	}
+	if len(audit.events) != 1 || audit.events[0] != "session.shadow_started" {
+		t.Fatalf("start audit: %v", audit.events)
+	}
+	if _, leaked := audit.details["session.shadow_started"]["proxy_ticket"]; leaked {
+		t.Fatal("proxy capability leaked into audit details")
+	}
+}
+
+func TestShadowService_StartObservationAuditFailureRevokesProxyAndReleasesBudget(t *testing.T) {
+	ctx := context.Background()
+	now := time.Now().UTC()
+	store := infrastructure.NewInMemoryStore()
+	if err := store.Save(ctx, &domain.Session{ID: "sess-start-fail", Status: domain.StatusActive, Protocol: "vnc", RequestedBy: "requester", PrivilegedAccountID: "account-1", CreatedAt: now.Add(-time.Minute), ExpiresAt: now.Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	repo := &shadowRepositoryStub{current: &domain.ShadowRequest{ID: "shd_1123456789abcdef0123456789abcdef", SessionID: "sess-start-fail", ObserverUserID: "observer", RequesterUserID: "requester", AccountID: "account-1", Protocol: "vnc", Status: domain.ShadowApproved, ConsentMode: domain.ShadowConsentExplicit, Justification: "Investigate INC-43", TicketReference: "INC-43", DurationMinutes: 20, RequestedAt: now.Add(-time.Minute), ExpiresAt: now.Add(time.Hour), Revision: 2}, budget: &domain.ShadowBudget{SessionID: "sess-start-fail", Revision: 1}}
+	proxy := &shadowProxyStub{ticket: "proxy-ticket", expires: now.Add(application.ShadowProxyTicketTTL)}
+	audit := &fakeAudit{failing: true}
+	svc := application.NewShadowService(store, repo, shadowPolicyStub{policy: domain.ShadowPolicy{Enabled: true, ConsentRequired: true, DefaultDurationMinutes: 30}}, &fakeAuthz{allowed: true}, &fakeMFAActionClient{}, audit).WithProxy(proxy).WithClock(func() time.Time { return now })
+	if _, err := svc.StartObservation(ctx, "observer", []string{"auditor"}, "sess-start-fail"); !errors.Is(err, domain.ErrUnavailable) {
+		t.Fatalf("audit outage: %v", err)
+	}
+	if proxy.establishCalls != 1 || proxy.revokeCalls != 1 || !repo.released || repo.current.Status != domain.ShadowApproved || repo.budget.ReservedSeconds != 0 {
+		t.Fatalf("failed start left capability/budget active: proxy=%+v request=%+v budget=%+v released=%v", proxy, repo.current, repo.budget, repo.released)
+	}
 }
 
 func TestShadowService_RequestBindsMFAAndPersistsOnlyRDPVNCObservation(t *testing.T) {

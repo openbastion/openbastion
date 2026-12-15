@@ -20,6 +20,20 @@ import (
 // ProxyControl.EstablishSession (proto/proxy/v1/proxy_control.proto,
 // docs/api/grpc/README.md §4). MVP has exactly one proxy family (SSH), so one BaseURL is
 // enough; a registry keyed by proxyServiceID is a v0.0.1 concern.
+type establishShadowRequestBody struct {
+	SessionID  string `json:"session_id"`
+	RequestID  string `json:"request_id"`
+	TTLSeconds int    `json:"ttl_seconds"`
+}
+type establishShadowResponseBody struct {
+	ProxyTicket string    `json:"proxy_ticket"`
+	ExpiresAt   time.Time `json:"expires_at"`
+}
+type revokeShadowRequestBody struct {
+	SessionID string `json:"session_id"`
+	RequestID string `json:"request_id"`
+}
+
 type secretInjectionOutcomeUnknownBody struct {
 	Status      string `json:"status"`
 	InjectionID string `json:"injection_id"`
@@ -93,6 +107,60 @@ func (c *ProxyClientHTTPClient) establishSessionWithPolicies(ctx context.Context
 		return "", "", err
 	}
 	return out.ProxyEndpoint, out.ConnectionTicket, nil
+}
+
+// EstablishShadowAttachment arms the existing screen stream on its deterministic owner. It
+// returns a proxy-only one-use capability; the caller must keep it server-side.
+func (c *ProxyClientHTTPClient) EstablishShadowAttachment(ctx context.Context, sessionID, requestID string, ttl time.Duration) (string, time.Time, error) {
+	seconds := int(ttl.Seconds())
+	if sessionID == "" || requestID == "" || seconds < 1 || seconds > 3600 {
+		return "", time.Time{}, fmt.Errorf("invalid Shadow attachment request")
+	}
+	body, _ := json.Marshal(establishShadowRequestBody{SessionID: sessionID, RequestID: requestID, TTLSeconds: seconds})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"/internal/v1/establish-shadow", bytes.NewReader(body))
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Cache-Control", "no-store")
+	resp, err := orDefault(c.Client).Do(req)
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", time.Time{}, fmt.Errorf("establish-shadow: status %d", resp.StatusCode)
+	}
+	var out establishShadowResponseBody
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<10)).Decode(&out); err != nil {
+		return "", time.Time{}, err
+	}
+	if out.ProxyTicket == "" || out.ExpiresAt.IsZero() {
+		return "", time.Time{}, fmt.Errorf("establish-shadow: malformed capability response")
+	}
+	return out.ProxyTicket, out.ExpiresAt, nil
+}
+
+// RevokeShadowAttachment closes only the observer attachment; it never revokes the target session.
+func (c *ProxyClientHTTPClient) RevokeShadowAttachment(ctx context.Context, sessionID, requestID string) error {
+	if sessionID == "" || requestID == "" {
+		return fmt.Errorf("invalid Shadow revocation")
+	}
+	body, _ := json.Marshal(revokeShadowRequestBody{SessionID: sessionID, RequestID: requestID})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"/internal/v1/revoke-shadow", bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := orDefault(c.Client).Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("revoke-shadow: status %d", resp.StatusCode)
+	}
+	return nil
 }
 
 // InjectVaultSecret sends a one-use Vault scope to the proxy over its pinned mTLS

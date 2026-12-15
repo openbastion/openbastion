@@ -33,6 +33,11 @@ type fakeInstance struct {
 	sshTunnelAllowed                     bool
 	sshTunnelActorID, sshTunnelAccountID string
 	revokeDelay                          time.Duration
+	shadowTicket                         string
+	shadowExpires                        time.Time
+	shadowEstablishErr                   error
+	shadowRevokes                        []string
+	shadowEstablishes                    []string
 }
 
 func (f *fakeInstance) EstablishSession(_ context.Context, sessionID, _, _, _, _ string, _ time.Duration, _ bool, _ domain.ClipboardRights, _ domain.ScreenChoice) (string, string, error) {
@@ -62,6 +67,30 @@ func (f *fakeInstance) InjectVaultSecret(_ context.Context, sessionID, accountID
 	defer f.mu.Unlock()
 	f.injections++
 	return f.injectErr
+}
+
+func (f *fakeInstance) EstablishShadowAttachment(_ context.Context, sessionID, requestID string, ttl time.Duration) (string, time.Time, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.shadowEstablishes = append(f.shadowEstablishes, sessionID+":"+requestID)
+	if f.shadowEstablishErr != nil {
+		return "", time.Time{}, f.shadowEstablishErr
+	}
+	ticket := f.shadowTicket
+	if ticket == "" {
+		ticket = "shadow-ticket-" + f.name
+	}
+	expires := f.shadowExpires
+	if expires.IsZero() {
+		expires = time.Now().Add(ttl)
+	}
+	return ticket, expires, nil
+}
+func (f *fakeInstance) RevokeShadowAttachment(_ context.Context, sessionID, requestID string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.shadowRevokes = append(f.shadowRevokes, sessionID+":"+requestID)
+	return nil
 }
 
 func (f *fakeInstance) RevokeSession(_ context.Context, sessionID string, _ time.Duration) error {
@@ -310,5 +339,25 @@ func TestProxyPool_SSHTunnelPolicyIsSentOnlyToDeterministicOwner(t *testing.T) {
 	}
 	if a.establishes != 0 || b.establishes != 1 || !b.sshTunnelAllowed || b.sshTunnelActorID != "operator-1" || b.sshTunnelAccountID != "account-1" || len(b.sshTunnelPolicy.Destinations) != 1 {
 		t.Fatalf("policy was not bound to the deterministic owner: a=%+v b=%+v", a, b)
+	}
+}
+
+func TestProxyPool_ShadowAttachAndRevokeUseSameDeterministicOwner(t *testing.T) {
+	a, b := &fakeInstance{name: "a"}, &fakeInstance{name: "b"}
+	p := pool(t, a, b)
+	sessionID := "shadow-affinity-session"
+	ticket, _, err := p.EstablishShadowAttachment(context.Background(), sessionID, "request-1", 30*time.Second)
+	if err != nil || (ticket != "shadow-ticket-a" && ticket != "shadow-ticket-b") {
+		t.Fatalf("ticket=%q err=%v", ticket, err)
+	}
+	if err := p.RevokeShadowAttachment(context.Background(), sessionID, "request-1"); err != nil {
+		t.Fatal(err)
+	}
+	owner, other := a, b
+	if ticket == "shadow-ticket-b" {
+		owner, other = b, a
+	}
+	if len(owner.shadowEstablishes) != 1 || len(owner.shadowRevokes) != 1 || len(other.shadowEstablishes) != 0 || len(other.shadowRevokes) != 0 {
+		t.Fatalf("wrong proxy affinity: owner=%+v other=%+v", owner, other)
 	}
 }

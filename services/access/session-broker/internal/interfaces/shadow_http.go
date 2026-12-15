@@ -19,6 +19,7 @@ type ShadowApplication interface {
 	Request(ctx context.Context, input application.ShadowRequestInput) (*domain.ShadowRequest, error)
 	Decide(ctx context.Context, actorID, sessionID, requestID, decision string) (bool, error)
 	Current(ctx context.Context, actorID, sessionID string) (*domain.ShadowRequest, error)
+	StartObservation(ctx context.Context, actorID string, actorRoles []string, sessionID string) (application.ShadowAttachCapability, error)
 }
 
 type shadowStepUpBody struct {
@@ -38,6 +39,11 @@ type shadowRequestBody struct {
 type shadowDecisionBody struct {
 	CallerID string `json:"callerId"`
 	Decision string `json:"decision"`
+}
+
+type shadowAttachTicketResponse struct {
+	ProxyTicket string    `json:"proxy_ticket"`
+	ExpiresAt   time.Time `json:"expires_at"`
 }
 
 type shadowStepUpResponse struct {
@@ -121,6 +127,34 @@ func (s *HTTPServer) handleShadowStepUp(w http.ResponseWriter, r *http.Request, 
 	_ = json.NewEncoder(w).Encode(shadowStepUpResponse{Challenge: challenge.Challenge, ExpiresIn: challenge.ExpiresIn, Factors: challenge.Factors, WebAuthn: challenge.WebAuthn})
 }
 
+func (s *HTTPServer) handleShadowAttachTicket(w http.ResponseWriter, r *http.Request, sessionID string) {
+	w.Header().Set("Cache-Control", "no-store")
+	if s.shadow == nil {
+		http.Error(w, "Shadow observation unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	var body shadowStepUpBody
+	dec := json.NewDecoder(io.LimitReader(r.Body, 8<<10))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&body); err != nil || body.CallerID == "" {
+		http.Error(w, "invalid Shadow attachment request", http.StatusBadRequest)
+		return
+	}
+	var extra any
+	if err := dec.Decode(&extra); err != io.EOF {
+		http.Error(w, "invalid Shadow attachment request", http.StatusBadRequest)
+		return
+	}
+	capability, err := s.shadow.StartObservation(r.Context(), body.CallerID, body.ActorRoles, sessionID)
+	if err != nil {
+		writeShadowError(w, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(shadowAttachTicketResponse{ProxyTicket: capability.ProxyTicket, ExpiresAt: capability.ExpiresAt.UTC()})
+}
+
 func (s *HTTPServer) handleShadowRequest(w http.ResponseWriter, r *http.Request, sessionID string) {
 	if s.shadow == nil {
 		http.Error(w, "Shadow observation unavailable", http.StatusServiceUnavailable)
@@ -190,7 +224,7 @@ func writeShadowError(w http.ResponseWriter, err error) {
 		http.Error(w, "Shadow observation is disabled", http.StatusForbidden)
 	case errors.Is(err, domain.ErrUnsupportedProtocol), errors.Is(err, domain.ErrInvalidShadowRequest):
 		http.Error(w, "invalid Shadow request", http.StatusBadRequest)
-	case errors.Is(err, domain.ErrConflict), errors.Is(err, domain.ErrShadowConflict):
+	case errors.Is(err, domain.ErrConflict), errors.Is(err, domain.ErrShadowConflict), errors.Is(err, domain.ErrInvalidShadowBudget):
 		http.Error(w, "Shadow request state conflict", http.StatusConflict)
 	default:
 		http.Error(w, "Shadow operation unavailable", http.StatusServiceUnavailable)

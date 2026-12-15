@@ -313,7 +313,7 @@ func runService() {
 	srv := interfaces.NewHTTPServer(svc)
 	if pgStore != nil {
 		// Shadow observation is enabled only with the durable, attested PostgreSQL repository.
-		shadowSvc := application.NewShadowService(store, pgStore, accounts, authz, mfaAction, audit)
+		shadowSvc := application.NewShadowService(store, pgStore, accounts, authz, mfaAction, audit).WithProxy(proxy)
 		srv.WithShadowService(shadowSvc)
 		log.Printf("session-broker: ADR-0205 Shadow request and consent routes enabled (RDP/VNC only)")
 	}
