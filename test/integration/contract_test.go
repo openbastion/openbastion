@@ -182,6 +182,7 @@ var contractPairs = []contractPair{
 
 // notMirrored are internal JSON structs with no message in proto/, each with its reason.
 var notMirrored = map[string]string{
+	"session-broker/shadowNotificationAckBody":   "ADR-0205 private Gateway-to-Broker identity envelope; callerId is injected from verified JWT, not user-controlled JSON",
 	"session-broker/shadowEndedBody":             "ADR-0205 private mTLS-only Proxy closure callback; Broker computes duration and persists signed audit outbox, no public API or Protobuf RPC",
 	"rdp-vnc-proxy/shadowEndedRequest":           "ADR-0205 private RDP/VNC Proxy-to-Broker mTLS closure callback; contains session/request/reason only, never duration",
 	"api-gateway/brokerShadowAttachTicket":       "ADR-0205 internal Broker-to-Gateway mTLS response; Gateway retains proxy_ticket and proxy_endpoint server-side and exposes only the one-shot application ticket",

@@ -242,6 +242,52 @@ func (s *ShadowService) Current(ctx context.Context, actorID, sessionID string) 
 	return request, nil
 }
 
+// AcknowledgeNotification is called by the requester after the persistent User Portal
+// banner is rendered. It is not consent: policy explicitly permits notification-only mode.
+// The acknowledgement is audited before the signed request projection becomes actionable.
+func (s *ShadowService) AcknowledgeNotification(ctx context.Context, actorID, sessionID, requestID string) (bool, error) {
+	if actorID == "" || sessionID == "" || requestID == "" || s.sessions == nil || s.shadow == nil || s.policy == nil || s.audit == nil {
+		return false, domain.ErrForbidden
+	}
+	sess, err := s.sessions.Get(ctx, sessionID)
+	if err != nil {
+		return false, err
+	}
+	if err := sess.RequireAttested(); err != nil {
+		return false, err
+	}
+	request, _, err := s.shadow.GetShadowRequest(ctx, sessionID, requestID)
+	if err != nil {
+		return false, err
+	}
+	if request.SessionID != sess.ID || request.AccountID != sess.PrivilegedAccountID || request.Protocol != sess.Protocol || request.RequesterUserID != sess.RequestedBy || actorID != request.RequesterUserID {
+		return false, domain.ErrForbidden
+	}
+	if request.ConsentMode != domain.ShadowConsentNotificationOnly {
+		return false, domain.ErrConflict
+	}
+	if request.Status == domain.ShadowApproved && request.DecidedAt != nil {
+		return false, nil
+	}
+	if request.Status != domain.ShadowNotificationRequired {
+		return false, domain.ErrConflict
+	}
+	policy, err := s.policy.GetShadowPolicy(ctx, request.AccountID)
+	if err != nil {
+		return false, fmt.Errorf("%w: reading notification-only policy: %v", domain.ErrUnavailable, err)
+	}
+	if err := policy.Validate(); err != nil {
+		return false, fmt.Errorf("%w: invalid notification-only policy", domain.ErrUnavailable)
+	}
+	if !policy.Enabled || policy.ConsentRequired {
+		return false, domain.ErrShadowDisabled
+	}
+	if err := s.audit.EmitEventWithDetails(ctx, actorID, "session.shadow_notification_acknowledged", "session", sessionID, map[string]string{"protocol": request.Protocol, "shadow_request_id": request.ID, "delivery": "portal_banner_rendered"}, true); err != nil {
+		return false, fmt.Errorf("%w: auditing Shadow notification acknowledgement: %v", domain.ErrUnavailable, err)
+	}
+	return s.shadow.MarkShadowNotificationDelivered(ctx, sessionID, requestID, s.now().UTC())
+}
+
 // StartObservation reserves the cumulative budget, arms the existing screen proxy, and
 // acknowledges session.shadow_started before returning the proxy capability to Gateway. The
 // browser never receives this capability; Gateway exchanges it for its own one-shot app ticket.
@@ -263,7 +309,16 @@ func (s *ShadowService) StartObservation(ctx context.Context, actorID string, ac
 	if request.ObserverUserID != actorID {
 		return ShadowAttachCapability{}, domain.ErrForbidden
 	}
-	if request.Status != domain.ShadowApproved || request.ConsentMode != domain.ShadowConsentExplicit {
+	if request.Status != domain.ShadowApproved {
+		return ShadowAttachCapability{}, domain.ErrConflict
+	}
+	switch request.ConsentMode {
+	case domain.ShadowConsentExplicit:
+	case domain.ShadowConsentNotificationOnly:
+		if policy.ConsentRequired || request.DecidedAt == nil {
+			return ShadowAttachCapability{}, domain.ErrConflict
+		}
+	default:
 		return ShadowAttachCapability{}, domain.ErrConflict
 	}
 	if request.SessionID != sess.ID || request.AccountID != sess.PrivilegedAccountID || request.RequesterUserID != sess.RequestedBy || request.Protocol != sess.Protocol {

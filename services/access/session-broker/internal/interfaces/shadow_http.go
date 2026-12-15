@@ -21,6 +21,7 @@ type ShadowApplication interface {
 	Current(ctx context.Context, actorID, sessionID string) (*domain.ShadowRequest, error)
 	StartObservation(ctx context.Context, actorID string, actorRoles []string, sessionID string) (application.ShadowAttachCapability, error)
 	ReportEnded(ctx context.Context, sessionID, requestID, reasonCode string) (domain.ShadowEndResult, bool, error)
+	AcknowledgeNotification(ctx context.Context, actorID, sessionID, requestID string) (bool, error)
 }
 
 type shadowStepUpBody struct {
@@ -271,4 +272,38 @@ func (s *HTTPServer) handleShadowEnded(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{"changed": changed, "consumedSeconds": result.ConsumedSeconds, "overrunSeconds": result.OverrunSeconds})
+}
+
+type shadowNotificationAckBody struct {
+	CallerID string `json:"callerId"`
+}
+
+func (s *HTTPServer) handleShadowNotificationAck(w http.ResponseWriter, r *http.Request, sessionID, requestID string) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if s.shadow == nil {
+		http.Error(w, "Shadow notification acknowledgement unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	var body shadowNotificationAckBody
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2<<10))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&body); err != nil || body.CallerID == "" {
+		http.Error(w, "invalid Shadow notification acknowledgement", http.StatusBadRequest)
+		return
+	}
+	var extra any
+	if err := dec.Decode(&extra); err != io.EOF {
+		http.Error(w, "invalid Shadow notification acknowledgement", http.StatusBadRequest)
+		return
+	}
+	changed, err := s.shadow.AcknowledgeNotification(r.Context(), body.CallerID, sessionID, requestID)
+	if err != nil {
+		writeShadowError(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]bool{"changed": changed})
 }

@@ -24,6 +24,9 @@ type shadowHTTPStub struct {
 	reportedSession string
 	reportedRequest string
 	reportedReason  string
+	ackActor        string
+	ackSession      string
+	ackRequest      string
 }
 
 func (s *shadowHTTPStub) StartStepUp(_ context.Context, actorID string, roles []string, sessionID string) (application.MFAActionStart, error) {
@@ -125,5 +128,21 @@ func TestShadowHTTP_ProxyClosureReportHasNoDurationInput(t *testing.T) {
 	h.ServeHTTP(bad, httptest.NewRequest(http.MethodPost, "/internal/v1/shadow-ended", strings.NewReader(`{"session_id":"session-1","request_id":"shd-1","reason_code":"observer_closed","duration_seconds":999}`)))
 	if bad.Code != http.StatusBadRequest {
 		t.Fatalf("duration field accepted: %d %s", bad.Code, bad.Body.String())
+	}
+}
+
+func (s *shadowHTTPStub) AcknowledgeNotification(_ context.Context, actor, session, request string) (bool, error) {
+	s.ackActor = actor
+	s.ackSession = session
+	s.ackRequest = request
+	return true, nil
+}
+func TestShadowHTTP_NotificationAcknowledgementBindsVerifiedRequesterAndRequest(t *testing.T) {
+	stub := &shadowHTTPStub{}
+	h := interfaces.NewHTTPServer(nil).WithShadowService(stub).Routes()
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/sessions/session-1/shadow-requests/shd-1/notification-ack", strings.NewReader(`{"callerId":"requester"}`)))
+	if w.Code != http.StatusOK || stub.ackActor != "requester" || stub.ackSession != "session-1" || stub.ackRequest != "shd-1" || !strings.Contains(w.Body.String(), `"changed":true`) {
+		t.Fatalf("notification ack status=%d stub=%+v body=%s", w.Code, stub, w.Body.String())
 	}
 }

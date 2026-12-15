@@ -812,6 +812,30 @@ func (g *GatewayServer) handleSessionItem(w http.ResponseWriter, r *http.Request
 		return
 	}
 
+	if strings.HasPrefix(action, "shadow-requests/") && strings.HasSuffix(action, "/notification-ack") {
+		w.Header().Set("Cache-Control", "no-store")
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		if !g.admitSessionAction(w, id) {
+			return
+		}
+		parts := strings.Split(action, "/")
+		if len(parts) != 3 || parts[0] != "shadow-requests" || parts[1] == "" || parts[2] != "notification-ack" {
+			http.NotFound(w, r)
+			return
+		}
+		var empty map[string]any
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&empty); err != io.EOF {
+			http.Error(w, "notification acknowledgement body must be empty", http.StatusBadRequest)
+			return
+		}
+		g.forwardJSON(w, r.Context(), http.MethodPost, brokerPath+"/shadow-requests/"+neturl.PathEscape(parts[1])+"/notification-ack", map[string]any{"callerId": id.UserID})
+		return
+	}
 	if strings.HasPrefix(action, "shadow-requests/") && strings.HasSuffix(action, "/decision") {
 		w.Header().Set("Cache-Control", "no-store")
 		if r.Method != http.MethodPost {
@@ -1817,7 +1841,8 @@ func splitSessionPath(path string) (sessionID, action string, ok bool) {
 	sessionID, action, hasAction := strings.Cut(rest, "/")
 	// "/sessions/s1/" has a slash and no action: not a route either.
 	shadowDecisionPath := strings.HasPrefix(action, "shadow-requests/") && strings.HasSuffix(action, "/decision") && strings.Count(action, "/") == 2
-	if sessionID == "" || (strings.Contains(action, "/") && action != "sftp/attach-ticket" && !shadowDecisionPath) || (hasAction && action == "") {
+	shadowNotificationAckPath := strings.HasPrefix(action, "shadow-requests/") && strings.HasSuffix(action, "/notification-ack") && strings.Count(action, "/") == 2
+	if sessionID == "" || (strings.Contains(action, "/") && action != "sftp/attach-ticket" && !shadowDecisionPath && !shadowNotificationAckPath) || (hasAction && action == "") {
 		return "", "", false
 	}
 	return sessionID, action, true

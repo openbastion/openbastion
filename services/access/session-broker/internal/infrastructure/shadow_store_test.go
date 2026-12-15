@@ -342,3 +342,29 @@ func TestPostgresShadowStore_ListsOnlyActiveObservationsPastTheirBrokerDeadline(
 		t.Fatalf("due observation missing: %+v %v", due, err)
 	}
 }
+
+func TestPostgresShadowStore_NotificationOnlyRequiresPersistedBannerAcknowledgement(t *testing.T) {
+	db := testDB(t)
+	store := infrastructure.NewPostgresStore(db, testMetadataKey)
+	ctx := context.Background()
+	session, request := createShadowFixture(t, store)
+	request.Status, request.ConsentMode = domain.ShadowNotificationRequired, domain.ShadowConsentNotificationOnly
+	if err := store.CreateShadowRequest(ctx, request); err != nil {
+		t.Fatal(err)
+	}
+	ackAt := request.RequestedAt.Add(time.Second)
+	changed, err := store.MarkShadowNotificationDelivered(ctx, session.ID, request.ID, ackAt)
+	if err != nil || !changed {
+		t.Fatalf("mark banner acknowledgement changed=%v err=%v", changed, err)
+	}
+	got, _, err := store.GetShadowRequest(ctx, session.ID, request.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status != domain.ShadowApproved || got.DecidedAt == nil || !got.DecidedAt.Equal(ackAt) {
+		t.Fatalf("notification acknowledgement not persisted: %+v", got)
+	}
+	if changed, err := store.MarkShadowNotificationDelivered(ctx, session.ID, request.ID, ackAt.Add(time.Second)); !errors.Is(err, domain.ErrShadowConflict) || changed {
+		t.Fatalf("duplicate banner acknowledgement changed=%v err=%v", changed, err)
+	}
+}

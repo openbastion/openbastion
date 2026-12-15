@@ -2340,6 +2340,42 @@ paths:
         "404": { description: Session inconnue }
         "503": { description: Broker indisponible }
 
+  /sessions/{sessionId}/shadow-requests/{requestId}/notification-ack:
+    parameters:
+      - $ref: "#/components/parameters/SessionId"
+      - name: requestId
+        in: path
+        required: true
+        schema: { type: string, minLength: 1, maxLength: 128 }
+    post:
+      tags: [sessions]
+      operationId: acknowledgeSessionShadowNotification
+      summary: Confirme le rendu de la bannière Shadow persistante
+      description: >
+        Réservé au demandeur de la session et uniquement au mode notification-only
+        explicitement autorisé par la politique du compte. Le User Portal appelle cette
+        route après avoir rendu la bannière persistante ; la Gateway dérive callerId du
+        JWT vérifié. Ce n'est pas un consentement explicite. Le Broker relit la politique,
+        acquitte l'audit signé avant de passer la demande de notification_required à
+        approved. Aucune capacité proxy n'est émise par cette route.
+      responses:
+        "200":
+          description: Accusé de rendu enregistré ou déjà enregistré
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [changed]
+                properties:
+                  changed: { type: boolean }
+        "400": { description: Route ou corps invalide }
+        "403": { description: Seul le demandeur de la session peut acquitter la bannière }
+        "404": { description: Demande inconnue }
+        "409": { description: Demande hors du mode notification-only ou déjà terminée }
+        "429": { description: Budget d'actions de session épuisé (`Retry-After`) }
+        "503": { description: Vault, Audit ou Broker indisponible ; demande non activée }
+
   /sessions/{sessionId}/shadow-requests/{requestId}/decision:
     parameters:
       - $ref: "#/components/parameters/SessionId"

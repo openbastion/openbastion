@@ -62,6 +62,16 @@ func (s *shadowRepositoryStub) CurrentShadowRequest(_ context.Context, _ string)
 	}
 	return &cp, &budget, nil
 }
+func (s *shadowRepositoryStub) MarkShadowNotificationDelivered(_ context.Context, sessionID, requestID string, at time.Time) (bool, error) {
+	if s.current == nil || s.current.SessionID != sessionID || s.current.ID != requestID {
+		return false, domain.ErrNotFound
+	}
+	if err := s.current.NotificationDelivered(at); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
 func (s *shadowRepositoryStub) ReserveShadowBudget(_ context.Context, sessionID, requestID string, seconds int, at time.Time) (*domain.ShadowBudget, error) {
 	if s.budget == nil {
 		s.budget = &domain.ShadowBudget{SessionID: sessionID, Revision: 1}

@@ -190,3 +190,28 @@ func TestGatewayShadowAttachRejectsInvalidBrokerEndpointAndTicketMessage(t *test
 		t.Fatalf("untrusted proxy endpoint accepted: %d %s", w.Code, w.Body.String())
 	}
 }
+
+func TestGatewayShadowNotificationAckUsesVerifiedJWTIdentity(t *testing.T) {
+	var got map[string]string
+	broker := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/sessions/session-1/shadow-requests/shd-1/notification-ack" {
+			t.Errorf("broker route %s %s", r.Method, r.URL.Path)
+		}
+		_ = json.NewDecoder(r.Body).Decode(&got)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"changed":true}`))
+	}))
+	defer broker.Close()
+	g := NewGatewayServer(nil, nil, nil, "", broker.URL, "", "", "")
+	g.httpClient = broker.Client()
+	w := httptest.NewRecorder()
+	g.handleSessionItem(w, httptest.NewRequest(http.MethodPost, "/sessions/session-1/shadow-requests/shd-1/notification-ack", strings.NewReader("")), identity{UserID: "verified-requester"})
+	if w.Code != http.StatusOK || got["callerId"] != "verified-requester" {
+		t.Fatalf("notification ack status=%d body=%s forwarded=%v", w.Code, w.Body.String(), got)
+	}
+	bad := httptest.NewRecorder()
+	g.handleSessionItem(bad, httptest.NewRequest(http.MethodPost, "/sessions/session-1/shadow-requests/shd-1/notification-ack", strings.NewReader(`{"callerId":"forged"}`)), identity{UserID: "verified-requester"})
+	if bad.Code != http.StatusBadRequest {
+		t.Fatalf("client caller identity accepted: %d %s", bad.Code, bad.Body.String())
+	}
+}
