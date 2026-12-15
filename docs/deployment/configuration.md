@@ -10,7 +10,7 @@ Les snippets sont stockés côté serveur dans la base dédiée api_gateway ; le
 | DB_POOL_MAX_OPEN_CONNS | Plafond du pool PostgreSQL ; défaut 10. |
 | DB_POOL_MAX_IDLE_CONNS | Plafond de connexions inactives ; défaut 10. Si le plafond ouvert est abaissé, régler aussi cette variable à une valeur inférieure ou égale. |
 
-Docker Compose configure cette base et son rôle dédié. Pour une installation créée avant ADR-0203, ajouter d'abord PG_PASSWORD_API_GATEWAY avec deploy/docker-compose/init-api-gateway.sh (voir upgrades.md). La Gateway applique sa migration 001_snippets.sql au démarrage.
+Docker Compose configure cette base et son rôle dédié. AUDIT_URL doit désigner l'Audit Service mTLS : les écritures de snippets ne sont effectuées qu'après acceptation durable de leur événement d'audit ; si l'audit est indisponible, la mutation échoue fermée avec 503. Les événements contiennent l'identité vérifiée, l'action et l'identifiant du snippet, jamais son titre ni son texte. Pour une installation créée avant ADR-0203, ajouter d'abord PG_PASSWORD_API_GATEWAY avec deploy/docker-compose/init-api-gateway.sh (voir upgrades.md). La Gateway applique sa migration 001_snippets.sql au démarrage.
 
 ## Explorateur SFTP navigateur (ADR-0202)
 

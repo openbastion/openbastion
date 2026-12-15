@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -63,11 +64,20 @@ func (s *memorySnippetStore) Delete(_ context.Context, owner, id string) error {
 
 func snippetGateway(t *testing.T, store interfaces.SnippetStore) http.Handler {
 	t.Helper()
+	audit := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(audit.Close)
+	return snippetGatewayWithAudit(t, store, audit.URL)
+}
+
+func snippetGatewayWithAudit(t *testing.T, store interfaces.SnippetStore, auditURL string) http.Handler {
+	t.Helper()
 	auth := newFakeTokenVerifierServer(t, "good-token", "user-alice", "alice", []string{"operator"})
 	t.Cleanup(auth.Close)
 	gw := interfaces.NewGatewayServer(&infrastructure.AuthenticationHTTPClient{BaseURL: auth.URL},
 		application.NewRateLimiter(100, time.Minute), application.NewRateLimiter(100, time.Minute),
-		auth.URL, "", "", "", "").WithSnippetStore(store)
+		auth.URL, "", "", "", "").WithSnippetStore(store).WithAuditServiceURL(auditURL)
 	return gw.Routes()
 }
 
@@ -171,5 +181,81 @@ func TestSnippets_RejectsWrongMediaTypeAndOversizeBody(t *testing.T) {
 	oversize := strings.Repeat("x", 17<<10)
 	if got := snippetRequest(h, http.MethodPost, "/snippets", oversize); got.Code != http.StatusRequestEntityTooLarge {
 		t.Fatalf("oversize body: %d", got.Code)
+	}
+}
+
+func TestSnippets_AuditsMutationsWithoutSnippetContent(t *testing.T) {
+	store := newMemorySnippetStore()
+	var events []map[string]any
+	var bodies []string
+	audit := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/audit/v1/emit-event" {
+			t.Errorf("unexpected audit request %s %s", r.Method, r.URL.Path)
+		}
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Errorf("read audit body: %v", err)
+		}
+		bodies = append(bodies, string(body))
+		var event map[string]any
+		if err := json.Unmarshal(body, &event); err != nil {
+			t.Errorf("decode audit body: %v", err)
+		}
+		events = append(events, event)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer audit.Close()
+	h := snippetGatewayWithAudit(t, store, audit.URL)
+
+	created := snippetRequest(h, http.MethodPost, "/snippets", `{"title":"Sensitive label","text":"echo secret-value-123"}`)
+	if created.Code != http.StatusCreated {
+		t.Fatalf("create: %d %s", created.Code, created.Body)
+	}
+	var item struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(created.Body.Bytes(), &item); err != nil || item.ID == "" {
+		t.Fatalf("created response: %s (%v)", created.Body, err)
+	}
+	updated := snippetRequest(h, http.MethodPut, "/snippets/"+item.ID, `{"title":"Updated label","text":"echo another-secret-value"}`)
+	if updated.Code != http.StatusOK {
+		t.Fatalf("update: %d %s", updated.Code, updated.Body)
+	}
+	deleted := snippetRequest(h, http.MethodDelete, "/snippets/"+item.ID, "")
+	if deleted.Code != http.StatusNoContent {
+		t.Fatalf("delete: %d %s", deleted.Code, deleted.Body)
+	}
+	if len(events) != 3 {
+		t.Fatalf("got %d audit events, want 3: %#v", len(events), events)
+	}
+	wantActions := []string{"snippet.create", "snippet.update", "snippet.delete"}
+	for i, event := range events {
+		if event["actor_id"] != "user-alice" || event["action"] != wantActions[i] || event["resource_type"] != "snippet" || event["resource_id"] != item.ID || event["success"] != true {
+			t.Fatalf("audit event %d has wrong metadata: %#v", i, event)
+		}
+		if len(event) != 5 {
+			t.Fatalf("audit event %d contains unexpected fields: %#v", i, event)
+		}
+	}
+	for _, body := range bodies {
+		if strings.Contains(body, "secret-value") || strings.Contains(body, "Sensitive label") || strings.Contains(body, "Updated label") || strings.Contains(body, "\"text\"") || strings.Contains(body, "\"title\"") {
+			t.Fatalf("snippet content leaked into audit event: %s", body)
+		}
+	}
+}
+
+func TestSnippets_AuditFailurePreventsMutation(t *testing.T) {
+	store := newMemorySnippetStore()
+	audit := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "unavailable", http.StatusServiceUnavailable)
+	}))
+	defer audit.Close()
+	h := snippetGatewayWithAudit(t, store, audit.URL)
+	if got := snippetRequest(h, http.MethodPost, "/snippets", `{"title":"Deploy","text":"kubectl apply -f prod.yaml"}`); got.Code != http.StatusServiceUnavailable {
+		t.Fatalf("audit failure status: %d %s", got.Code, got.Body)
+	}
+	items, err := store.List(context.Background(), "user-alice")
+	if err != nil || len(items) != 0 {
+		t.Fatalf("snippet was persisted without its audit event: %#v, %v", items, err)
 	}
 }

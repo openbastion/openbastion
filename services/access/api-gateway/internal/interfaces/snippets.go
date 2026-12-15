@@ -2,6 +2,7 @@ package interfaces
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -75,6 +76,12 @@ func (g *GatewayServer) WithSnippetStore(store SnippetStore) *GatewayServer {
 	return g
 }
 
+func (g *GatewayServer) auditSnippetMutation(ctx context.Context, ownerID, action, snippetID string) error {
+	return g.emitAuditEvent(ctx, gatewayAuditEventRequest{
+		ActorID: ownerID, Action: action, ResourceType: "snippet", ResourceID: snippetID, Success: true,
+	})
+}
+
 func (g *GatewayServer) handleSnippets(w http.ResponseWriter, r *http.Request, id identity) {
 	w.Header().Set("Cache-Control", "no-store")
 	if id.UserID == "" {
@@ -114,8 +121,21 @@ func (g *GatewayServer) handleSnippets(w http.ResponseWriter, r *http.Request, i
 			http.Error(w, "snippets unavailable", http.StatusServiceUnavailable)
 			return
 		}
+		items, err := g.snippets.List(r.Context(), id.UserID)
+		if err != nil {
+			http.Error(w, "snippets unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		if len(items) >= application.MaxSnippetsPerUser {
+			http.Error(w, "snippet limit reached", http.StatusConflict)
+			return
+		}
 		now := time.Now().UTC()
 		item := Snippet{ID: snippetID, Title: strings.TrimSpace(input.Title), Text: input.Text, CreatedAt: now, UpdatedAt: now}
+		if err := g.auditSnippetMutation(r.Context(), id.UserID, "snippet.create", snippetID); err != nil {
+			http.Error(w, "snippets unavailable", http.StatusServiceUnavailable)
+			return
+		}
 		if err := g.snippets.Create(r.Context(), id.UserID, item); err != nil {
 			if errors.Is(err, ErrSnippetLimit) {
 				http.Error(w, "snippet limit reached", http.StatusConflict)
@@ -180,6 +200,10 @@ func (g *GatewayServer) handleSnippet(w http.ResponseWriter, r *http.Request, id
 			http.Error(w, "snippets unavailable", http.StatusServiceUnavailable)
 			return
 		}
+		if err := g.auditSnippetMutation(r.Context(), id.UserID, "snippet.update", snippetID); err != nil {
+			http.Error(w, "snippets unavailable", http.StatusServiceUnavailable)
+			return
+		}
 		item.Title, item.Text, item.UpdatedAt = strings.TrimSpace(input.Title), input.Text, time.Now().UTC()
 		if err := g.snippets.Update(r.Context(), id.UserID, item); err != nil {
 			if errors.Is(err, ErrSnippetNotFound) {
@@ -191,6 +215,17 @@ func (g *GatewayServer) handleSnippet(w http.ResponseWriter, r *http.Request, id
 		}
 		writeGatewayJSON(w, http.StatusOK, item)
 	case http.MethodDelete:
+		if _, err := g.snippets.Get(r.Context(), id.UserID, snippetID); errors.Is(err, ErrSnippetNotFound) {
+			http.NotFound(w, r)
+			return
+		} else if err != nil {
+			http.Error(w, "snippets unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		if err := g.auditSnippetMutation(r.Context(), id.UserID, "snippet.delete", snippetID); err != nil {
+			http.Error(w, "snippets unavailable", http.StatusServiceUnavailable)
+			return
+		}
 		if err := g.snippets.Delete(r.Context(), id.UserID, snippetID); err != nil {
 			if errors.Is(err, ErrSnippetNotFound) {
 				http.NotFound(w, r)
