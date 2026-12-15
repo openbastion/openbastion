@@ -29,6 +29,7 @@ tags:
   - name: vault
   - name: policies
   - name: audit
+  - name: snippets
 
 paths:
   /auth/login:
@@ -2968,6 +2969,95 @@ paths:
             l'audit : rien n'est servi, et la réponse ne dit rien des
             enregistrements.
 
+  /snippets:
+    get:
+      tags: [snippets]
+      summary: Liste les snippets de l'utilisateur authentifié
+      description: >-
+        Le propriétaire provient exclusivement du jeton vérifié par la Gateway.
+        Le texte est rendu comme texte brut. Réponse sans cache.
+      responses:
+        "200":
+          description: Bibliothèque personnelle
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [snippets]
+                properties:
+                  snippets:
+                    type: array
+                    maxItems: 50
+                    items: { $ref: "#/components/schemas/Snippet" }
+        "401": { description: Jeton absent ou invalide }
+        "503": { description: Stockage indisponible }
+    post:
+      tags: [snippets]
+      summary: Crée un snippet personnel
+      description: >-
+        Refuse les caractères de contrôle et les retours à la ligne. Le quota
+        de 50 snippets par utilisateur est appliqué côté serveur.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SnippetInput" }
+      responses:
+        "201":
+          description: Snippet créé
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Snippet" }
+        "400": { description: Corps invalide ou texte non conforme }
+        "401": { description: Jeton absent ou invalide }
+        "409": { description: Quota personnel atteint }
+        "413": { description: Corps trop volumineux }
+        "503": { description: Stockage indisponible }
+  /snippets/{snippetId}:
+    parameters:
+      - name: snippetId
+        in: path
+        required: true
+        schema: { type: string, pattern: '^snp_[a-f0-9]{32}$' }
+    get:
+      tags: [snippets]
+      summary: Lit un snippet appartenant à l'utilisateur authentifié
+      responses:
+        "200":
+          description: Snippet
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Snippet" }
+        "401": { description: Jeton absent ou invalide }
+        "404": { description: Snippet absent ou appartenant à un autre utilisateur }
+        "503": { description: Stockage indisponible }
+    put:
+      tags: [snippets]
+      summary: Remplace le titre et le texte d'un snippet personnel
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SnippetInput" }
+      responses:
+        "200":
+          description: Snippet modifié
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Snippet" }
+        "400": { description: Corps invalide ou texte non conforme }
+        "401": { description: Jeton absent ou invalide }
+        "404": { description: Snippet absent ou appartenant à un autre utilisateur }
+        "413": { description: Corps trop volumineux }
+        "503": { description: Stockage indisponible }
+    delete:
+      tags: [snippets]
+      summary: Supprime un snippet personnel
+      responses:
+        "204": { description: Snippet supprimé }
+        "401": { description: Jeton absent ou invalide }
+        "404": { description: Snippet absent ou appartenant à un autre utilisateur }
+        "503": { description: Stockage indisponible }
   /vault/accounts:
     get:
       tags: [vault]
@@ -4163,6 +4253,24 @@ components:
             sans NUL, de 32 763 unités UTF-16 au plus) ; ce n'est pas une image, l'écran reste celui
             de l'image qui le précède. Taille brute maximale de 4 Mio par segment.
         codec: { type: string, enum: [png, png-delta-v1, clipboard-text-v1] }
+
+    SnippetInput:
+      type: object
+      additionalProperties: false
+      required: [title, text]
+      properties:
+        title: { type: string, minLength: 1, maxLength: 80, description: "Titre sans caractère de contrôle." }
+        text: { type: string, minLength: 1, maxLength: 4096, description: "Texte terminal monoligne sans caractère de contrôle ; rendu en texte brut, jamais comme HTML." }
+    Snippet:
+      type: object
+      additionalProperties: false
+      required: [id, title, text, createdAt, updatedAt]
+      properties:
+        id: { type: string, pattern: '^snp_[a-f0-9]{32}$' }
+        title: { type: string, maxLength: 80 }
+        text: { type: string, maxLength: 4096 }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
 
     PrivilegedAccountInput:
       type: object
