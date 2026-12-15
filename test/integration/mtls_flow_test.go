@@ -1272,8 +1272,13 @@ func TestMTLS_TheWholeProductOverMutualTLS_AndItsAttackers_AcrossNineRealProcess
 	}
 	closeCtx, closeCancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer closeCancel()
-	if _, _, err := terminal.Read(closeCtx); err == nil {
-		t.Fatal("mTLS browser WebSocket stayed open after session termination")
+	for {
+		if _, _, err := terminal.Read(closeCtx); err != nil {
+			if closeCtx.Err() != nil {
+				t.Fatal("mTLS browser WebSocket stayed open after session termination")
+			}
+			break
+		}
 	}
 	_ = terminal.Close(websocket.StatusNormalClosure, "mTLS session terminated")
 
