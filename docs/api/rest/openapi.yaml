@@ -2989,6 +2989,7 @@ paths:
                     type: array
                     maxItems: 50
                     items: { $ref: "#/components/schemas/Snippet" }
+        "400": { description: Paramètres de requête interdits }
         "401": { description: Jeton absent ou invalide }
         "503": { description: Stockage indisponible }
     post:
@@ -2999,6 +3000,7 @@ paths:
         de 50 snippets par utilisateur est appliqué côté serveur.
       requestBody:
         required: true
+        description: Objet JSON strict, 16 Kio maximum ; seules les clés title et text sont acceptées.
         content:
           application/json:
             schema: { $ref: "#/components/schemas/SnippetInput" }
@@ -3012,6 +3014,7 @@ paths:
         "401": { description: Jeton absent ou invalide }
         "409": { description: Quota personnel atteint }
         "413": { description: Corps trop volumineux }
+        "415": { description: Content-Type doit être application/json }
         "503": { description: Stockage indisponible }
   /snippets/{snippetId}:
     parameters:
@@ -3028,6 +3031,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Snippet" }
+        "400": { description: Paramètres de requête interdits }
         "401": { description: Jeton absent ou invalide }
         "404": { description: Snippet absent ou appartenant à un autre utilisateur }
         "503": { description: Stockage indisponible }
@@ -3036,6 +3040,7 @@ paths:
       summary: Remplace le titre et le texte d'un snippet personnel
       requestBody:
         required: true
+        description: Objet JSON strict, 16 Kio maximum ; seules les clés title et text sont acceptées.
         content:
           application/json:
             schema: { $ref: "#/components/schemas/SnippetInput" }
@@ -3045,16 +3050,18 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Snippet" }
-        "400": { description: Corps invalide ou texte non conforme }
+        "400": { description: Paramètres de requête interdits, corps invalide ou texte non conforme }
         "401": { description: Jeton absent ou invalide }
         "404": { description: Snippet absent ou appartenant à un autre utilisateur }
         "413": { description: Corps trop volumineux }
+        "415": { description: Content-Type doit être application/json }
         "503": { description: Stockage indisponible }
     delete:
       tags: [snippets]
       summary: Supprime un snippet personnel
       responses:
         "204": { description: Snippet supprimé }
+        "400": { description: Paramètres de requête interdits }
         "401": { description: Jeton absent ou invalide }
         "404": { description: Snippet absent ou appartenant à un autre utilisateur }
         "503": { description: Stockage indisponible }
@@ -4259,8 +4266,8 @@ components:
       additionalProperties: false
       required: [title, text]
       properties:
-        title: { type: string, minLength: 1, maxLength: 80, description: "Titre sans caractère de contrôle." }
-        text: { type: string, minLength: 1, maxLength: 4096, description: "Texte terminal monoligne sans caractère de contrôle ; rendu en texte brut, jamais comme HTML." }
+        title: { type: string, minLength: 1, maxLength: 80, description: "Titre UTF-8 de 1 à 80 octets, sans caractère de contrôle." }
+        text: { type: string, minLength: 1, maxLength: 4096, description: "Texte UTF-8 de 1 à 4096 octets, monoligne et sans caractère de contrôle ; rendu en texte brut, jamais comme HTML." }
     Snippet:
       type: object
       additionalProperties: false

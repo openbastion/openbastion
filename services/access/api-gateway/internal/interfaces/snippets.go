@@ -1,49 +1,35 @@
 package interfaces
 
 import (
-	"context"
+	"bytes"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
+	"mime"
 	"net/http"
 	"strings"
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/openbastion/openbastion/services/access/api-gateway/internal/application"
 )
 
 const (
-	maxSnippetsPerUser = 50
-	maxSnippetTitle    = 80
-	maxSnippetText     = 4096
-	maxSnippetBody     = 8 << 10
+	maxSnippetTitle = 80
+	maxSnippetText  = 4096
+	maxSnippetBody  = 16 << 10
 )
+
+type Snippet = application.Snippet
+type SnippetStore = application.SnippetStore
 
 var (
-	ErrSnippetNotFound = errors.New("snippet not found")
-	ErrSnippetLimit    = errors.New("snippet limit reached")
+	ErrSnippetNotFound = application.ErrSnippetNotFound
+	ErrSnippetLimit    = application.ErrSnippetLimit
 )
-
-// Snippet is returned only to its owner. Text is plain terminal input, never HTML.
-type Snippet struct {
-	ID        string    `json:"id"`
-	Title     string    `json:"title"`
-	Text      string    `json:"text"`
-	CreatedAt time.Time `json:"createdAt"`
-	UpdatedAt time.Time `json:"updatedAt"`
-}
-
-// SnippetStore implementations must scope every operation by ownerID. Create must
-// enforce maxSnippetsPerUser atomically with insertion, including concurrent calls.
-type SnippetStore interface {
-	List(ctx context.Context, ownerID string) ([]Snippet, error)
-	Get(ctx context.Context, ownerID, snippetID string) (Snippet, error)
-	Create(ctx context.Context, ownerID string, snippet Snippet, maxPerUser int) error
-	Update(ctx context.Context, ownerID string, snippet Snippet) error
-	Delete(ctx context.Context, ownerID, snippetID string) error
-}
 
 type snippetInput struct {
 	Title string `json:"title"`
@@ -58,8 +44,10 @@ func validSnippetInput(in snippetInput) bool {
 	if title == "" || len(title) > maxSnippetTitle || len(in.Text) == 0 || len(in.Text) > maxSnippetText || strings.TrimSpace(in.Text) == "" {
 		return false
 	}
-	for _, value := range []string{title, in.Text} {
-		if strings.IndexFunc(value, unicode.IsControl) >= 0 {
+	for _, value := range []string{in.Title, in.Text} {
+		if strings.IndexFunc(value, func(r rune) bool {
+			return unicode.IsControl(r) || r == '\u2028' || r == '\u2029'
+		}) >= 0 {
 			return false
 		}
 	}
@@ -128,7 +116,7 @@ func (g *GatewayServer) handleSnippets(w http.ResponseWriter, r *http.Request, i
 		}
 		now := time.Now().UTC()
 		item := Snippet{ID: snippetID, Title: strings.TrimSpace(input.Title), Text: input.Text, CreatedAt: now, UpdatedAt: now}
-		if err := g.snippets.Create(r.Context(), id.UserID, item, maxSnippetsPerUser); err != nil {
+		if err := g.snippets.Create(r.Context(), id.UserID, item); err != nil {
 			if errors.Is(err, ErrSnippetLimit) {
 				http.Error(w, "snippet limit reached", http.StatusConflict)
 				return
@@ -219,18 +207,60 @@ func (g *GatewayServer) handleSnippet(w http.ResponseWriter, r *http.Request, id
 }
 
 func decodeSnippetInput(w http.ResponseWriter, r *http.Request, out *snippetInput) bool {
+	mediaType, _, mediaErr := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if mediaErr != nil || mediaType != "application/json" {
+		http.Error(w, "content type must be application/json", http.StatusUnsupportedMediaType)
+		return false
+	}
 	if r.ContentLength > maxSnippetBody {
 		http.Error(w, "snippet body too large", http.StatusRequestEntityTooLarge)
 		return false
 	}
 	data, err := io.ReadAll(io.LimitReader(r.Body, maxSnippetBody+1))
-	if err != nil || len(data) > maxSnippetBody {
+	if err != nil {
 		http.Error(w, "invalid snippet body", http.StatusBadRequest)
 		return false
 	}
-	dec := json.NewDecoder(strings.NewReader(string(data)))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(out); err != nil {
+	if len(data) > maxSnippetBody {
+		http.Error(w, "snippet body too large", http.StatusRequestEntityTooLarge)
+		return false
+	}
+	if !utf8.Valid(data) {
+		http.Error(w, "invalid snippet body", http.StatusBadRequest)
+		return false
+	}
+
+	// Parse the object explicitly: encoding/json's struct decoder accepts
+	// case-insensitive field names and duplicate keys, neither of which belongs
+	// in this small, security-sensitive write contract.
+	dec := json.NewDecoder(bytes.NewReader(data))
+	opening, err := dec.Token()
+	if err != nil || opening != json.Delim('{') {
+		http.Error(w, "invalid snippet body", http.StatusBadRequest)
+		return false
+	}
+	seen := map[string]bool{}
+	for dec.More() {
+		token, err := dec.Token()
+		key, ok := token.(string)
+		if err != nil || !ok || (key != "title" && key != "text") || seen[key] {
+			http.Error(w, "invalid snippet body", http.StatusBadRequest)
+			return false
+		}
+		seen[key] = true
+		var value string
+		if err := dec.Decode(&value); err != nil {
+			http.Error(w, "invalid snippet body", http.StatusBadRequest)
+			return false
+		}
+		if key == "title" {
+			out.Title = value
+		} else {
+			out.Text = value
+		}
+	}
+	closing, err := dec.Token()
+	if err != nil || closing != json.Delim('}') || !seen["title"] || !seen["text"] {
 		http.Error(w, "invalid snippet body", http.StatusBadRequest)
 		return false
 	}

@@ -9,6 +9,9 @@ require github.com/openbastion/openbastion/pkg/mtls v0.0.0
 
 require (
 	github.com/coder/websocket v1.8.14
+	github.com/lib/pq v1.12.3
+	github.com/openbastion/openbastion/pkg/dbpool v0.0.0
+	github.com/openbastion/openbastion/pkg/migrate v0.0.0
 	github.com/openbastion/openbastion/proto v0.0.0
 	github.com/redis/go-redis/v9 v9.24.1
 	google.golang.org/grpc v1.83.2
@@ -44,8 +47,8 @@ replace github.com/openbastion/openbastion/pkg/screenstream => ../../../pkg/scre
 require (
 	// Racine Cobra et commande version communes (ADR-0072).
 	github.com/openbastion/openbastion/pkg/command v0.0.0
-	github.com/openbastion/openbastion/pkg/terminalstream v0.0.0
 	github.com/openbastion/openbastion/pkg/sftpstream v0.0.0
+	github.com/openbastion/openbastion/pkg/terminalstream v0.0.0
 )
 
 replace github.com/openbastion/openbastion/pkg/command => ../../../pkg/command
@@ -53,3 +56,7 @@ replace github.com/openbastion/openbastion/pkg/command => ../../../pkg/command
 replace github.com/openbastion/openbastion/pkg/terminalstream => ../../../pkg/terminalstream
 
 replace github.com/openbastion/openbastion/pkg/sftpstream => ../../../pkg/sftpstream
+
+replace github.com/openbastion/openbastion/pkg/dbpool => ../../../pkg/dbpool
+
+replace github.com/openbastion/openbastion/pkg/migrate => ../../../pkg/migrate

@@ -36,11 +36,11 @@ func (s *memorySnippetStore) Get(_ context.Context, owner, id string) (interface
 	}
 	return item, nil
 }
-func (s *memorySnippetStore) Create(_ context.Context, owner string, item interfaces.Snippet, limit int) error {
+func (s *memorySnippetStore) Create(_ context.Context, owner string, item interfaces.Snippet) error {
 	if s.items[owner] == nil {
 		s.items[owner] = make(map[string]interfaces.Snippet)
 	}
-	if len(s.items[owner]) >= limit {
+	if len(s.items[owner]) >= application.MaxSnippetsPerUser {
 		return interfaces.ErrSnippetLimit
 	}
 	s.items[owner][item.ID] = item
@@ -122,13 +122,22 @@ func TestSnippets_RejectsMalformedAndMultilineInput(t *testing.T) {
 		`{"title":"","text":"echo ok"}`,
 		`{"title":"x","text":"echo one\necho two"}`,
 		`{"title":"x","text":"echo\tbad"}`,
+		`{"title":"\nX","text":"echo ok"}`,
+		`{"title":"x","text":"echo\u2028second"}`,
 		`{"title":"x","text":"echo ok","ownerId":"victim"}`,
+		`{"title":"x","text":"first","text":"second"}`,
+		`{"Title":"x","text":"echo ok"}`,
+		`{"title":"x"}`,
 		`{"title":"x","text":"echo ok"} {"extra":true}`,
-		"not-json",
+		`not-json`,
 	} {
 		if got := snippetRequest(h, http.MethodPost, "/snippets", body); got.Code != http.StatusBadRequest {
 			t.Errorf("%q: got %d %s", body, got.Code, got.Body)
 		}
+	}
+	invalidUTF8 := string([]byte{'{', '"', 't', 'i', 't', 'l', 'e', '"', ':', '"', 0xff, '"', '}'})
+	if got := snippetRequest(h, http.MethodPost, "/snippets", invalidUTF8); got.Code != http.StatusBadRequest {
+		t.Fatalf("invalid UTF-8 body: %d", got.Code)
 	}
 }
 
@@ -146,5 +155,21 @@ func TestSnippets_AuthenticationAndUnavailableStore(t *testing.T) {
 	}
 	if got := snippetRequest(h, http.MethodGet, "/snippets", ""); got.Code != http.StatusServiceUnavailable {
 		t.Fatalf("unconfigured store: %d", got.Code)
+	}
+}
+
+func TestSnippets_RejectsWrongMediaTypeAndOversizeBody(t *testing.T) {
+	h := snippetGateway(t, newMemorySnippetStore())
+	wrongType := httptest.NewRequest(http.MethodPost, "/snippets", strings.NewReader("{\"title\":\"x\",\"text\":\"echo ok\"}"))
+	wrongType.Header.Set("Authorization", "Bearer good-token")
+	wrongType.Header.Set("Content-Type", "text/plain")
+	wrongTypeResponse := httptest.NewRecorder()
+	h.ServeHTTP(wrongTypeResponse, wrongType)
+	if wrongTypeResponse.Code != http.StatusUnsupportedMediaType {
+		t.Fatalf("wrong media type: %d", wrongTypeResponse.Code)
+	}
+	oversize := strings.Repeat("x", 17<<10)
+	if got := snippetRequest(h, http.MethodPost, "/snippets", oversize); got.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("oversize body: %d", got.Code)
 	}
 }
