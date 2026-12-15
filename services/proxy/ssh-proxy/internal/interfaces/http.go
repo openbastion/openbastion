@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/openbastion/openbastion/pkg/proxycore"
+	"github.com/openbastion/openbastion/pkg/sshtunnel"
 	"github.com/openbastion/openbastion/services/proxy/ssh-proxy/internal/infrastructure"
 )
 
@@ -96,9 +97,13 @@ type establishSessionRequest struct {
 	TTLSeconds      int    `json:"ttl_seconds"`
 
 	// BreakGlass mirrors EstablishSessionRequest.break_glass (docs/api/grpc/README.md §4).
-	BreakGlass                 bool `json:"break_glass"`
-	BrowserSFTPUploadEnabled   bool `json:"browser_sftp_upload_enabled"`
-	BrowserSFTPDownloadEnabled bool `json:"browser_sftp_download_enabled"`
+	BreakGlass                 bool             `json:"break_glass"`
+	BrowserSFTPUploadEnabled   bool             `json:"browser_sftp_upload_enabled"`
+	BrowserSFTPDownloadEnabled bool             `json:"browser_sftp_download_enabled"`
+	ActorID                    string           `json:"actor_id,omitempty"`
+	AccountID                  string           `json:"account_id,omitempty"`
+	SSHTunnelAllowed           bool             `json:"ssh_tunnel_allowed"`
+	SSHTunnelPolicy            sshtunnel.Policy `json:"ssh_tunnel_policy"`
 }
 
 type establishSessionResponse struct {
@@ -118,6 +123,21 @@ func (s *HTTPServer) handleEstablishSession(w http.ResponseWriter, r *http.Reque
 	}
 	if (req.BrowserSFTPUploadEnabled || req.BrowserSFTPDownloadEnabled) && (s.SSH == nil || !s.SSH.WebSFTPEnabled || req.Protocol != "ssh") {
 		http.Error(w, "browser SFTP policy unavailable for this proxy or protocol", http.StatusServiceUnavailable)
+		return
+	}
+	if req.Protocol == "ssh" {
+		var err error
+		req.SSHTunnelPolicy, err = req.SSHTunnelPolicy.Normalized()
+		if err != nil {
+			http.Error(w, "invalid SSH tunnel policy", http.StatusBadRequest)
+			return
+		}
+	} else if req.SSHTunnelAllowed || len(req.SSHTunnelPolicy.Destinations) != 0 || req.ActorID != "" || req.AccountID != "" {
+		http.Error(w, "SSH tunnel metadata is only valid for SSH sessions", http.StatusConflict)
+		return
+	}
+	if (req.ActorID == "") != (req.AccountID == "") || ((req.SSHTunnelAllowed || len(req.SSHTunnelPolicy.Destinations) > 0) && req.ActorID == "") {
+		http.Error(w, "incomplete SSH tunnel session identity", http.StatusBadRequest)
 		return
 	}
 	if s.Live == nil {
@@ -155,6 +175,8 @@ func (s *HTTPServer) handleEstablishSession(w http.ResponseWriter, r *http.Reque
 		ExpiresAt:                time.Now().UTC().Add(ttl),
 		BreakGlass:               req.BreakGlass,
 		BrowserSFTPUploadEnabled: req.BrowserSFTPUploadEnabled, BrowserSFTPDownloadEnabled: req.BrowserSFTPDownloadEnabled,
+		ActorID: req.ActorID, AccountID: req.AccountID, TunnelAllowed: req.SSHTunnelAllowed,
+		TunnelPolicy: sshtunnel.Policy{Destinations: append([]sshtunnel.Destination(nil), req.SSHTunnelPolicy.Destinations...)},
 	})
 	// The check above and the registration are not one step; a revocation that
 	// landed between them did not see this ticket. Look again, and take it back.

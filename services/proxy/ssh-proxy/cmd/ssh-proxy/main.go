@@ -164,6 +164,7 @@ func runService() {
 		WebSFTPMaxBytesPerSecond:     webSFTPRate,
 		WebSFTPEnabled:               webSFTPEnabled,
 		SFTPTransferAudit:            auditClient,
+		TunnelAudit:                  auditClient,
 		HostSigner:                   hostSigner,
 		Pending:                      pending,
 		Listener:                     listener,

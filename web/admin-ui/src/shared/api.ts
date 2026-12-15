@@ -147,11 +147,17 @@ export interface Account {
   kerberos?: KerberosSettings;
   // Per-account browser SFTP direction grants (ADR-0202); both default to false.
   browserSftpPolicy?: BrowserSFTPPolicy;
+  // Exact destinations for local SSH forwarding (ADR-0204); empty by default.
+  sshTunnelPolicy?: SSHTunnelPolicy;
 }
 
 export interface BrowserSFTPPolicy {
   uploadEnabled: boolean;
   downloadEnabled: boolean;
+}
+
+export interface SSHTunnelPolicy {
+  destinations: { host: string; port: number }[];
 }
 
 // The realm and KDCs of an RDP account (ADR-0100), as the Vault stores them: the realm in upper case,

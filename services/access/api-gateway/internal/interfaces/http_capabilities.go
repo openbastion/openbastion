@@ -37,6 +37,7 @@ var capabilityCatalogue = []struct {
 	{"accounts.approval", []capabilityCheck{{"vault:account-admin:", "vault:account:approval", true}}},
 	{"accounts.screenProfile", []capabilityCheck{{"vault:account-admin:", "vault:account:screen-profile", true}}},          // ADR-0132
 	{"accounts.browserSFTPPolicy", []capabilityCheck{{"vault:account-admin:", "vault:account:browser-sftp-policy", true}}}, // ADR-0202
+	{"accounts.sshTunnelPolicy", []capabilityCheck{{"vault:account-admin:", "vault:account:ssh-tunnel-policy", true}}},     // ADR-0204
 	{"accounts.kerberos", []capabilityCheck{{"vault:account-admin:", "vault:account:kerberos", true}}},                     // ADR-0100
 	// Authorization (requirePolicyAdmin).
 	{"policies.create", []capabilityCheck{{"authz:policy-admin", "authz:policy:create", false}}},

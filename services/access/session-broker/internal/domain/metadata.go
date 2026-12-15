@@ -112,7 +112,7 @@ func TruncateMetadataTimes(s *Session) {
 //
 // Covered: identity (ID, requester), target (account, protocol), purpose (justification, ticket),
 // lifecycle (status, creation, end, termination), approval (required, decider, decision time),
-// rights (break-glass, clipboard), the debt of telling the Vault the session ended (ADR-0044),
+// rights (break-glass, clipboard, SSH tunnel capability), the debt of telling the Vault the session ended (ADR-0044),
 // whose loss would skip a rotation, and the review a break-glass owes (ADR-0193), whose loss would
 // let one pass unreviewed. Not covered: the bookkeeping of the expiry's audit delivery,
 // which grants nothing.
@@ -167,11 +167,19 @@ func CanonicalMetadata(s *Session) []byte {
 		optTime(s.ReviewedAt)
 		str(s.ReviewOutcome)
 	}
+	// The tunnel grant is another optional tail: false keeps every pre-ADR-0204 MAC byte-for-byte
+	// stable, while true is covered by the same signed session metadata (ADR-0116).
+	if s.SSHTunnelAllowed {
+		b = append(b, tunnelTail)
+	}
 	return b
 }
 
-// reviewTail marks the optional tail of the canonical form (ADR-0193 §2).
-const reviewTail = 0x01
+// Optional tails extend the canonical metadata without changing signatures of older rows.
+const (
+	reviewTail = 0x01
+	tunnelTail = 0x02
+)
 
 // MetadataDigest is the SHA-256 of the canonical form: what the Audit Service will hold as the head
 // of each revision (ADR-0116 §3), never the metadata itself.

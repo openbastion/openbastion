@@ -82,7 +82,8 @@ func TestPostgresStore_SaveThenGet_RoundTrips(t *testing.T) {
 	sess := &domain.Session{
 		ID: uniqueID("sess"), Status: domain.StatusActive, Protocol: "ssh",
 		RequestedBy: "jdupont", PrivilegedAccountID: uniqueID("acc"), Justification: "incident INC-1234",
-		CreatedAt: now, ExpiresAt: now.Add(time.Hour),
+		SSHTunnelAllowed: true,
+		CreatedAt:        now, ExpiresAt: now.Add(time.Hour),
 	}
 	if err := store.Save(ctx, sess); err != nil {
 		t.Fatalf("Save: %v", err)
@@ -92,7 +93,7 @@ func TestPostgresStore_SaveThenGet_RoundTrips(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
-	if got.Status != domain.StatusActive || got.Protocol != "ssh" || got.RequestedBy != "jdupont" || got.Justification != "incident INC-1234" {
+	if got.Status != domain.StatusActive || got.Protocol != "ssh" || got.RequestedBy != "jdupont" || got.Justification != "incident INC-1234" || !got.SSHTunnelAllowed {
 		t.Fatalf("unexpected round-tripped session: %+v", got)
 	}
 	if got.TerminatedAt != nil {

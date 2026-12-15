@@ -1,6 +1,6 @@
 # 11 — Portail : terminal web SSH (cible)
 
-**Statut** [Cible] : n'existe pas. Aucun élément en production avant livraison · **Route** `/sessions/:sessionId/terminal`, créée avec la fonction · **Décisions** [ADR-0201](../../../adr/0201-le-terminal-web-ssh-passe-par-la-gateway.md), [ADR-0202](../../../adr/0202-l-explorateur-sftp-du-navigateur-passe-par-le-proxy-et-s-audite.md), [ADR-0203](../../../adr/0203-les-snippets-sont-gardes-cote-serveur-et-ne-s-executent-jamais-seuls.md), [ADR-0204](../../../adr/0204-les-tunnels-ssh-s-ouvrent-par-politique-de-compte-et-le-bastion-reste-le-seul-saut.md)
+**Statut** [Cible] : n'existe pas. Aucun élément en production avant livraison · **Route** `/sessions/:sessionId/terminal`, créée avec la fonction · **Décisions** [ADR-0201](../../../adr/0201-le-terminal-web-ssh-passe-par-la-gateway.md), [ADR-0202](../../../adr/0202-l-explorateur-sftp-du-navigateur-passe-par-le-proxy-et-s-audite.md), [ADR-0203](../../../adr/0203-les-snippets-sont-gardes-cote-serveur-et-ne-s-executent-jamais-seuls.md), [ADR-0204](../../../adr/0204-les-tunnels-ssh-locaux-sont-bornes-par-une-politique-de-compte.md)
 
 ![Maquette cible : onglets, deux volets de terminal, explorateur SFTP et snippets](../images/11-cible-terminal-ssh.png)
 

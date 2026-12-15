@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/openbastion/openbastion/pkg/sshtunnel"
 	"github.com/openbastion/openbastion/services/access/session-broker/internal/domain"
 )
 
@@ -29,6 +30,9 @@ type InstanceClient interface {
 
 type BrowserSFTPInstanceClient interface {
 	EstablishSessionWithBrowserSFTPPolicy(ctx context.Context, sessionID, protocol, targetHost, targetUser, scopeToken string, ttl time.Duration, breakGlass bool, clipboard domain.ClipboardRights, screen domain.ScreenChoice, policy domain.BrowserSFTPPolicy) (string, string, error)
+}
+type SSHTunnelInstanceClient interface {
+	EstablishSessionWithSSHTunnelPolicy(ctx context.Context, sessionID, protocol, targetHost, targetUser, scopeToken string, ttl time.Duration, breakGlass bool, clipboard domain.ClipboardRights, screen domain.ScreenChoice, browserSFTP domain.BrowserSFTPPolicy, actorID, accountID string, allowed bool, policy sshtunnel.Policy) (string, string, error)
 }
 
 // ProxyInstance is one proxy, addressed directly. Name is its stable identity within the pool
@@ -104,6 +108,41 @@ func (p *ProxyPool) SupportsBrowserSFTPPolicy(sessionID string) bool {
 	}
 	_, ok := in.Client.(BrowserSFTPInstanceClient)
 	return ok
+}
+
+// SupportsSSHTunnelPolicy reports whether the deterministic owner can enforce ADR-0204.
+func (p *ProxyPool) SupportsSSHTunnelPolicy(sessionID string) bool {
+	in := p.selected(sessionID)
+	if in.Client == nil {
+		return false
+	}
+	_, ok := in.Client.(SSHTunnelInstanceClient)
+	return ok
+}
+
+// EstablishSessionWithSSHTunnelPolicy sends the session capability and exact allowlist only to
+// the deterministic owner; no fallback is safe because it would change ticket ownership.
+func (p *ProxyPool) EstablishSessionWithSSHTunnelPolicy(ctx context.Context, sessionID, protocol, targetHost, targetUser, scopeToken string, ttl time.Duration, breakGlass bool, clipboard domain.ClipboardRights, screen domain.ScreenChoice, browserSFTP domain.BrowserSFTPPolicy, actorID, accountID string, allowed bool, policy sshtunnel.Policy) (string, string, error) {
+	if protocol != "ssh" || actorID == "" || accountID == "" {
+		return "", "", fmt.Errorf("invalid SSH tunnel session metadata")
+	}
+	normalized, err := policy.Normalized()
+	if err != nil {
+		return "", "", err
+	}
+	in := p.selected(sessionID)
+	client, ok := in.Client.(SSHTunnelInstanceClient)
+	if !ok {
+		return "", "", fmt.Errorf("%s: proxy cannot enforce SSH tunnel account policy", in.Name)
+	}
+	endpoint, ticket, err := client.EstablishSessionWithSSHTunnelPolicy(ctx, sessionID, protocol, targetHost, targetUser, scopeToken, ttl, breakGlass, clipboard, screen, browserSFTP, actorID, accountID, allowed, normalized)
+	if err != nil {
+		if errors.Is(err, domain.ErrRecordingUnavailable) {
+			return "", "", err
+		}
+		return "", "", fmt.Errorf("%s: %w", in.Name, err)
+	}
+	return endpoint, ticket, nil
 }
 
 // EstablishSessionWithBrowserSFTPPolicy sends the account grant only to the deterministic owner.

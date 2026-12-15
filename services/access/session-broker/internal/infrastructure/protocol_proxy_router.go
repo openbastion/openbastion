@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/openbastion/openbastion/pkg/sshtunnel"
 	"github.com/openbastion/openbastion/services/access/session-broker/internal/domain"
 )
 
@@ -40,6 +41,25 @@ func (r *ProtocolProxyRouter) EstablishSession(ctx context.Context, sessionID, p
 func (r *ProtocolProxyRouter) SupportsBrowserSFTPPolicy(sessionID string) bool {
 	pool := r.pools["ssh"]
 	return pool != nil && pool.SupportsBrowserSFTPPolicy(sessionID)
+}
+
+// SupportsSSHTunnelPolicy checks the SSH pool's deterministic owner.
+func (r *ProtocolProxyRouter) SupportsSSHTunnelPolicy(sessionID string) bool {
+	pool := r.pools["ssh"]
+	return pool != nil && pool.SupportsSSHTunnelPolicy(sessionID)
+}
+
+// EstablishSessionWithSSHTunnelPolicy routes session-scoped tunnel rights and account allowlist
+// through the SSH pool only (ADR-0204).
+func (r *ProtocolProxyRouter) EstablishSessionWithSSHTunnelPolicy(ctx context.Context, sessionID, protocol, targetHost, targetUser, scopeToken string, ttl time.Duration, breakGlass bool, clipboard domain.ClipboardRights, screen domain.ScreenChoice, browserSFTP domain.BrowserSFTPPolicy, actorID, accountID string, allowed bool, policy sshtunnel.Policy) (string, string, error) {
+	if protocol != "ssh" {
+		return "", "", fmt.Errorf("SSH tunnel policy is only valid for SSH")
+	}
+	pool := r.pools[protocol]
+	if pool == nil {
+		return "", "", fmt.Errorf("no proxy pool for protocol %q", protocol)
+	}
+	return pool.EstablishSessionWithSSHTunnelPolicy(ctx, sessionID, protocol, targetHost, targetUser, scopeToken, ttl, breakGlass, clipboard, screen, browserSFTP, actorID, accountID, allowed, policy)
 }
 
 // EstablishSessionWithBrowserSFTPPolicy routes the direction grant through the SSH pool only.

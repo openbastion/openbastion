@@ -3322,6 +3322,56 @@ paths:
         "429": { description: Le budget de modification du compte est épuisé. }
         "503": { description: Audit ou Vault indisponible ; la politique n'est pas modifiée. }
 
+  /vault/accounts/{accountId}/ssh-tunnel-policy:
+    parameters:
+      - name: accountId
+        in: path
+        required: true
+        schema: { type: string }
+    put:
+      tags: [vault]
+      summary: Configure les destinations du transfert local SSH (ADR-0204)
+      description: >
+        Déclare une liste fermée de destinations TCP exactes accessibles par
+        transfert local SSH (`direct-tcpip`). La liste est vide par défaut et
+        limitée à 32 entrées ; chaque entrée est un nom DNS ASCII ou une IP
+        littérale et un port TCP explicite. Aucun wildcard ni plage de ports.
+        Le droit `session:tunnel:open` sur `ssh-tunnel:account:{accountId}` est
+        vérifié à la création de session ; le proxy vérifie ce droit lié à la
+        session et l'allowlist à chaque ouverture. Les ouvertures sont auditées
+        avant le premier octet, les fermetures avec volumes et durée. Le contenu
+        du tunnel n'est ni enregistré ni inspecté (dérogation explicite à ADR-0008).
+        Les adresses DNS sont résolues et filtrées par le proxy avant connexion.
+        `-D` reste limité à la même allowlist ; un endpoint SSH autorisé peut servir
+        de saut `ProxyJump`, que le proxy ne peut distinguer sans inspection.
+        Réservé à l'administrateur du compte (`vault:account:ssh-tunnel-policy`)
+        et audité avant persistance ; l'identité et les rôles viennent du jeton vérifié.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [sshTunnelPolicy]
+              properties:
+                sshTunnelPolicy: { $ref: "#/components/schemas/SSHTunnelPolicy" }
+      responses:
+        "200":
+          description: Politique mise à jour
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [sshTunnelPolicy]
+                properties:
+                  sshTunnelPolicy: { $ref: "#/components/schemas/SSHTunnelPolicy" }
+        "400": { description: Le compte n'est pas SSH ou la politique est mal formée. }
+        "403": { description: L'appelant n'administre pas ce compte. }
+        "404": { description: Compte inconnu ou désactivé. }
+        "429": { description: Le budget de modification du compte est épuisé. }
+        "503": { description: Audit ou Vault indisponible ; la politique n'est pas modifiée. }
+
   /vault/accounts/{accountId}/screen-profile:
     parameters:
       - name: accountId
@@ -4136,6 +4186,22 @@ components:
         expiresAt: { type: string, format: date-time, description: "Expiration de l'autorisation de connexion proxy ; le ticket de rattachement reste limité à 30 secondes." }
         browserSftpPolicy: { $ref: "#/components/schemas/BrowserSFTPPolicy" }
 
+    SSHTunnelPolicy:
+      type: object
+      additionalProperties: false
+      required: [destinations]
+      properties:
+        destinations:
+          type: array
+          maxItems: 32
+          items:
+            type: object
+            additionalProperties: false
+            required: [host, port]
+            properties:
+              host: { type: string, minLength: 1, maxLength: 253, description: "Nom DNS ASCII ou IP littérale normalisée ; pas de wildcard ni d'URL." }
+              port: { type: integer, minimum: 1, maximum: 65535 }
+
     BrowserSFTPPolicy:
       type: object
       additionalProperties: false
@@ -4362,6 +4428,9 @@ components:
             browserSftpPolicy:
               $ref: "#/components/schemas/BrowserSFTPPolicy"
               description: Compte SSH seulement (ADR-0202) ; les deux directions sont désactivées par défaut.
+            sshTunnelPolicy:
+              $ref: "#/components/schemas/SSHTunnelPolicy"
+              description: Compte SSH seulement (ADR-0204) ; destinations TCP exactes, liste vide par défaut.
             kerberos:
               $ref: "#/components/schemas/KerberosSettings"
               description: Compte RDP seulement (ADR-0100) ; absent, NTLMv2. Posé, Kerberos seul, sans repli vers NTLM.
@@ -4410,6 +4479,15 @@ components:
             (session terminée en cours de route parce qu'une commande n'a pas
             pu être enregistrée ; la commande n'a pas été exécutée). Ces deux
             événements portent `result = failure`.
+
+            Tunnels locaux SSH (ADR-0204) : `vault.ssh_tunnel_policy_set`
+            (changement de la liste de destinations, avec nombre et empreinte
+            SHA-256 de la politique), `session.tunnel_opened` (acteur, compte,
+            destination TCP et limite de débit), `session.tunnel_closed` (octets
+            dans chaque sens, durée et statut) et `session.tunnel_refused`
+            (motif du refus). Le contenu du tunnel n'est jamais présent dans
+            les événements. L'ouverture est fail-closed sur l'acquittement Audit ;
+            l'échec de l'événement de fermeture est journalisé localement.
 
             Break-glass (ADR-0009) : `session.breakglass_requested` (Broker :
             demande mise en attente, accordée ou refusée), `session.breakglass_approved`

@@ -4,6 +4,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openbastion/openbastion/pkg/sshtunnel"
+
 	"github.com/openbastion/openbastion/services/proxy/ssh-proxy/internal/infrastructure"
 )
 
@@ -38,5 +40,22 @@ func TestPendingSessions_ConsumeRejectsExpiredTicket(t *testing.T) {
 
 	if _, err := p.Consume(ticket); err == nil {
 		t.Fatal("expected an expired ticket to be rejected")
+	}
+}
+
+func TestPendingSessions_TunnelPolicyIsSnapshottedWithTheTicket(t *testing.T) {
+	p := infrastructure.NewPendingSessions()
+	policy := sshtunnel.Policy{Destinations: []sshtunnel.Destination{{Host: "db.internal", Port: 5432}}}
+	ticket := p.Register(&infrastructure.PendingSession{
+		SessionID: "s1", ExpiresAt: time.Now().UTC().Add(time.Minute), ActorID: "operator-1", AccountID: "account-1",
+		TunnelAllowed: true, TunnelPolicy: policy,
+	})
+	policy.Destinations[0].Host = "attacker.example"
+	got, err := p.Consume(ticket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.TunnelAllowed || got.ActorID != "operator-1" || got.AccountID != "account-1" || got.TunnelPolicy.Destinations[0].Host != "db.internal" {
+		t.Fatalf("pending session did not retain the ticket snapshot: %+v", got)
 	}
 }

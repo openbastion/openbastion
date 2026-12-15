@@ -95,6 +95,42 @@ La politique est appliquée une seconde fois dans le SSH Proxy : masquer un bout
 
 Limites par défaut : 100 Mio par fichier, 1 000 entrées par répertoire, 4 handles ouverts, 16 lectures en attente, 15 minutes par transfert, 30 minutes par rattachement, 256 octets par chemin et 1 Mio/s par direction (`SSH_WEB_SFTP_MAX_BYTES_PER_SECOND`). Les limites de handles, de lectures en attente, de taille, de durée et de chemin sont imposées par le SSH Proxy ; elles ne sont pas négociables par le navigateur. Le proxy ne conserve pas le contenu. Il ne propose ni suppression, ni renommage, ni création de répertoire, ni changement de permissions. Le SHA-256 intégral n'est publié que si le transfert est complet ; un transfert échoué ou interrompu garde son statut et le nombre d'octets confirmés sans hash intégral trompeur.
 
+## Tunnels locaux SSH (ADR-0204)
+
+Un compte SSH peut autoriser des tunnels TCP locaux vers une liste fermée de destinations. La liste est **vide par défaut**, limitée à 32 couples hôte/port exacts ; aucun joker, intervalle de ports ou destination libre. Dans l'Admin UI, ouvrez le compte SSH puis **« Tunnels SSH locaux »**. L'action exige `accounts.sshTunnelPolicy` et l'autorisation Vault `vault:account:ssh-tunnel-policy` sur `vault:account-admin:{id}`. Le seed `vault-admin` ajoute cette permission aux installations Base44 ; les autres déploiements doivent créer la politique correspondante.
+
+Exemple d'administration :
+
+```sh
+curl -X PUT https://bastion.example.com/api/v1/vault/accounts/acc_prod_db/ssh-tunnel-policy \
+  -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
+  -d '{"sshTunnelPolicy":{"destinations":[{"host":"db.internal","port":5432}]}}'
+```
+
+La politique du compte ne suffit pas à ouvrir un tunnel. L'opérateur doit aussi recevoir une autorisation distincte `session:tunnel:open` sur `ssh-tunnel:account:acc_prod_db`, en plus de `session:create` sur le compte Vault. Exemple de politique Authorization :
+
+```json
+{
+  "name": "database-operator-tunnel-prod-db",
+  "role": "database-operator",
+  "resourcePattern": "ssh-tunnel:account:acc_prod_db",
+  "actionPattern": "session:tunnel:open",
+  "effect": "allow"
+}
+```
+
+Après ouverture d'une session SSH, l'opérateur peut créer un tunnel local :
+
+```sh
+ssh -N -L 127.0.0.1:15432:db.internal:5432 -p 2222 operator@bastion
+```
+
+À l'invite de mot de passe SSH, fournir le `connection_ticket` à usage unique retourné par `POST /sessions/{id}/connect`. Ne pas placer ce ticket dans les arguments du processus, une URL ou un journal ; il est consommé au handshake SSH.
+
+Chaque canal `direct-tcpip` est revalidé par le proxy : capacité signée de session, hôte et port exacts, résolution DNS côté serveur et validation de **toutes** les adresses résolues avant de composer la connexion vers une IP. Les loopback, link-local, multicast, plages réservées et adresses de métadonnées cloud sont refusées ; les IP privées ne sont joignables que si elles figurent explicitement dans la liste. Huit canaux concurrents maximum par session ; ils partagent les mêmes buckets de débit par sens, `SSH_SESSION_MAX_BYTES_PER_SECOND`. Ils expirent avec la session et sont fermés après cinq minutes sans trafic.
+
+**Limite d'audit assumée :** le contenu du tunnel n'est ni enregistré ni inspecté. OpenBastion audite l'acteur, le compte, la destination, l'ouverture, la fermeture, les octets et la durée. L'ouverture est refusée si l'événement signé n'est pas acquitté. Si l'audit de fermeture échoue après coupure, l'échec apparaît dans les journaux du proxy mais n'est pas garanti par une outbox durable. Les transferts distants sont refusés ; `-D` reste borné à la même allowlist. Un opérateur peut utiliser une destination SSH explicitement autorisée comme saut `ProxyJump` : le protocole ne permet pas de distinguer ce flux TCP d'un autre sans inspecter son contenu. N'autorisez pas de serveur SSH dans l'allowlist si vous ne voulez pas cette possibilité. Une modification de politique s'applique aux tickets suivants ; révoquez la session pour couper un tunnel déjà ouvert.
+
 ## rsync (ADR-0082)
 
 `rsync` passe par le proxy, dans les deux sens, avec le même ticket :
@@ -115,7 +151,7 @@ Le proxy SSH peut borner le débit de chaque session, dans chaque sens, quel que
 - Au-delà de la limite, un transfert **ralentit** : il n'est ni coupé ni refusé. Une seconde de débit peut passer d'un coup.
 - Une révocation ou une expiration coupe la session sur-le-champ, même sous limite.
 - L'enregistrement de chaque session commence par `session rate limit: <n> bytes/s each way`. Un auditeur sait donc pourquoi un transfert a pris son temps.
-- Plusieurs sessions d'un même utilisateur additionnent leurs débits. La limite ne varie pas d'un compte à l'autre.
+- Les canaux de tunnel local d'une même session partagent les mêmes buckets agrégés par sens ; plusieurs sessions d'un même utilisateur additionnent leurs débits. La limite ne varie pas d'un compte à l'autre.
 
 ## Comptes RDP d'un domaine qui ferme NTLM : Kerberos (ADR-0100)
 

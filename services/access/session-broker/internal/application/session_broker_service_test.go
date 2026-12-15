@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openbastion/openbastion/pkg/sshtunnel"
 	"github.com/openbastion/openbastion/services/access/session-broker/internal/application"
 	"github.com/openbastion/openbastion/services/access/session-broker/internal/domain"
 	"github.com/openbastion/openbastion/services/access/session-broker/internal/infrastructure"
@@ -97,6 +98,8 @@ type fakeAccountLookup struct {
 	screenErr            error
 	browserSFTPPolicy    domain.BrowserSFTPPolicy
 	browserSFTPPolicyErr error
+	sshTunnelPolicy      sshtunnel.Policy
+	sshTunnelPolicyErr   error
 }
 
 func (f *fakeAccountLookup) GetScreenProfile(context.Context, string) (*domain.ScreenProfile, error) {
@@ -105,6 +108,10 @@ func (f *fakeAccountLookup) GetScreenProfile(context.Context, string) (*domain.S
 
 func (f *fakeAccountLookup) GetBrowserSFTPPolicy(context.Context, string) (domain.BrowserSFTPPolicy, error) {
 	return f.browserSFTPPolicy, f.browserSFTPPolicyErr
+}
+
+func (f *fakeAccountLookup) GetSSHTunnelPolicy(context.Context, string) (sshtunnel.Policy, error) {
+	return f.sshTunnelPolicy, f.sshTunnelPolicyErr
 }
 
 func (f *fakeAccountLookup) CheckAccount(context.Context, string) (bool, string, error) {
@@ -136,6 +143,11 @@ type fakeProxyClient struct {
 	lastTargetUser             string
 	lastBrowserSFTPPolicy      domain.BrowserSFTPPolicy
 	browserSFTPPolicySupported *bool
+	sshTunnelPolicy            sshtunnel.Policy
+	sshTunnelAllowed           bool
+	sshTunnelActorID           string
+	sshTunnelAccountID         string
+	sshTunnelPolicySupported   *bool
 	lastBreakGlass             bool
 	lastClipboard              domain.ClipboardRights
 	lastScreen                 domain.ScreenChoice
@@ -160,6 +172,32 @@ type fakeProxyClient struct {
 
 func (f *fakeProxyClient) SupportsBrowserSFTPPolicy(string) bool {
 	return f.browserSFTPPolicySupported == nil || *f.browserSFTPPolicySupported
+}
+func (f *fakeProxyClient) SupportsSSHTunnelPolicy(string) bool {
+	return f.sshTunnelPolicySupported == nil || *f.sshTunnelPolicySupported
+}
+
+func (f *fakeProxyClient) EstablishSessionWithSSHTunnelPolicy(_ context.Context, sessionID, protocol, targetHost, targetUser, scopeToken string, ttl time.Duration, breakGlass bool, clipboard domain.ClipboardRights, screen domain.ScreenChoice, browserSFTP domain.BrowserSFTPPolicy, actorID, accountID string, allowed bool, policy sshtunnel.Policy) (string, string, error) {
+	f.sshTunnelPolicy = policy
+	f.sshTunnelAllowed = allowed
+	f.sshTunnelActorID = actorID
+	f.sshTunnelAccountID = accountID
+	f.lastBrowserSFTPPolicy = browserSFTP
+	f.lastScreen, f.lastClipboard, f.lastBreakGlass = screen, clipboard, breakGlass
+	f.lastScopeToken, f.lastTargetHost, f.lastTargetUser = scopeToken, targetHost, targetUser
+	f.calls++
+	if f.establishErr != nil {
+		return "", "", f.establishErr
+	}
+	ticket := f.connectionTicket
+	if ticket == "" {
+		ticket = "connection-ticket-fake"
+	}
+	endpoint := f.proxyEndpoint
+	if endpoint == "" {
+		endpoint = "127.0.0.1:2222"
+	}
+	return endpoint, ticket, nil
 }
 
 func (f *fakeProxyClient) ProxyControlEndpoint(protocol, sessionID string) (string, error) {
@@ -209,7 +247,7 @@ func (f *fakeProxyClient) EstablishSession(ctx context.Context, sessionID, proto
 	return endpoint, ticket, nil
 }
 
-func newTestBroker(authz *fakeAuthz, vault *fakeVaultAuthorizer, audit *fakeAudit, accounts *fakeAccountLookup, proxy *fakeProxyClient) *application.SessionBrokerService {
+func newTestBroker(authz application.AuthorizationClient, vault *fakeVaultAuthorizer, audit *fakeAudit, accounts *fakeAccountLookup, proxy *fakeProxyClient) *application.SessionBrokerService {
 	store := infrastructure.NewInMemoryStore()
 	return application.NewSessionBrokerService(store, authz, vault, audit, accounts, proxy)
 }
@@ -655,4 +693,108 @@ func contains(list []string, v string) bool {
 		}
 	}
 	return false
+}
+
+type tunnelSelectiveAuthz struct {
+	allowTunnel bool
+	tunnelErr   error
+	asked       []string
+}
+
+func (a *tunnelSelectiveAuthz) CheckAccess(_ context.Context, _ []string, resource, action string) (bool, string, error) {
+	a.asked = append(a.asked, resource+"|"+action)
+	if action == "session:tunnel:open" {
+		return a.allowTunnel, "tunnel policy", a.tunnelErr
+	}
+	return true, "session policy", nil
+}
+
+func TestCreateAndConnect_SSHLocalTunnelCapabilityIsSignedAndBoundToTheAccount(t *testing.T) {
+	ctx := context.Background()
+	policy := sshtunnel.Policy{Destinations: []sshtunnel.Destination{{Host: "DB.INTERNAL.", Port: 5432}}}
+	authz := &tunnelSelectiveAuthz{allowTunnel: true}
+	accounts := &fakeAccountLookup{sshTunnelPolicy: policy}
+	proxy := &fakeProxyClient{proxyEndpoint: "ssh-proxy:2222", connectionTicket: "ticket-1"}
+	broker := newTestBroker(authz, &fakeVaultAuthorizer{}, &fakeAudit{}, accounts, proxy)
+	sess, err := broker.CreateSession(ctx, "operator-1", []string{"dba"}, "account-prod-1", "ssh", "maintenance", "", 30)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !sess.SSHTunnelAllowed {
+		t.Fatalf("Authorization granted the tunnel capability but the session did not retain it: %+v", sess)
+	}
+	stored, err := broker.GetSession(ctx, sess.ID, "operator-1", []string{"dba"})
+	if err != nil || !stored.SSHTunnelAllowed {
+		t.Fatalf("signed session did not preserve the tunnel capability: %+v err=%v", stored, err)
+	}
+	if _, _, _, err := broker.Connect(ctx, sess.ID, "operator-1"); err != nil {
+		t.Fatal(err)
+	}
+	if !proxy.sshTunnelAllowed || proxy.sshTunnelActorID != "operator-1" || proxy.sshTunnelAccountID != "account-prod-1" ||
+		len(proxy.sshTunnelPolicy.Destinations) != 1 || proxy.sshTunnelPolicy.Destinations[0] != (sshtunnel.Destination{Host: "db.internal", Port: 5432}) {
+		t.Fatalf("Broker did not bind the capability and normalized allowlist to the proxy ticket: %+v", proxy)
+	}
+	want := []string{"vault:account:account-prod-1|session:create", "ssh-tunnel:account:account-prod-1|session:tunnel:open"}
+	if len(authz.asked) != len(want) {
+		t.Fatalf("Authorization checks=%v, want %v", authz.asked, want)
+	}
+	for i := range want {
+		if authz.asked[i] != want[i] {
+			t.Fatalf("Authorization checks=%v, want %v", authz.asked, want)
+		}
+	}
+}
+
+func TestCreateSession_SSHStillWorksWhenTunnelPermissionIsDeniedOrUnavailable(t *testing.T) {
+	for name, authz := range map[string]*tunnelSelectiveAuthz{
+		"denied":      {allowTunnel: false},
+		"unavailable": {allowTunnel: true, tunnelErr: errors.New("Authorization unavailable")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			broker := newTestBroker(authz, &fakeVaultAuthorizer{}, &fakeAudit{}, &fakeAccountLookup{}, &fakeProxyClient{})
+			sess, err := broker.CreateSession(context.Background(), "operator-1", []string{"dba"}, "account-1", "ssh", "maintenance", "", 30)
+			if err != nil {
+				t.Fatalf("optional tunnel capability prevented the SSH session: %v", err)
+			}
+			if sess.SSHTunnelAllowed {
+				t.Fatal("tunnel capability was granted without an affirmative Authorization response")
+			}
+		})
+	}
+}
+
+func TestConnect_SSHWithoutTunnelPermissionDoesNotDependOnVaultTunnelPolicy(t *testing.T) {
+	ctx := context.Background()
+	authz := &tunnelSelectiveAuthz{allowTunnel: false}
+	accounts := &fakeAccountLookup{sshTunnelPolicyErr: errors.New("Vault tunnel policy endpoint unavailable")}
+	proxy := &fakeProxyClient{proxyEndpoint: "ssh-proxy:2222", connectionTicket: "ticket-1"}
+	broker := newTestBroker(authz, &fakeVaultAuthorizer{}, &fakeAudit{}, accounts, proxy)
+	sess, err := broker.CreateSession(ctx, "operator-1", []string{"dba"}, "account-prod-1", "ssh", "maintenance", "", 30)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := broker.Connect(ctx, sess.ID, "operator-1"); err != nil {
+		t.Fatalf("ordinary SSH session depended on optional tunnel policy lookup: %v", err)
+	}
+	if proxy.calls != 1 || proxy.sshTunnelAllowed || len(proxy.sshTunnelPolicy.Destinations) != 0 {
+		t.Fatalf("tunnel capability was not disabled: %+v", proxy)
+	}
+}
+
+func TestConnect_SSHWithTunnelPermissionFailsClosedWhenVaultPolicyCannotBeRead(t *testing.T) {
+	ctx := context.Background()
+	authz := &tunnelSelectiveAuthz{allowTunnel: true}
+	accounts := &fakeAccountLookup{sshTunnelPolicyErr: errors.New("Vault tunnel policy endpoint unavailable")}
+	proxy := &fakeProxyClient{proxyEndpoint: "ssh-proxy:2222", connectionTicket: "ticket-1"}
+	broker := newTestBroker(authz, &fakeVaultAuthorizer{}, &fakeAudit{}, accounts, proxy)
+	sess, err := broker.CreateSession(ctx, "operator-1", []string{"dba"}, "account-prod-1", "ssh", "maintenance", "", 30)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := broker.Connect(ctx, sess.ID, "operator-1"); !errors.Is(err, domain.ErrUnavailable) {
+		t.Fatalf("Connect error=%v, want fail-closed ErrUnavailable", err)
+	}
+	if proxy.calls != 0 {
+		t.Fatalf("proxy was called despite missing allowlist: %+v", proxy)
+	}
 }

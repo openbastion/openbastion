@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openbastion/openbastion/pkg/sshtunnel"
 	"github.com/openbastion/openbastion/services/vault/password-vault/internal/domain"
 	"github.com/openbastion/openbastion/services/vault/password-vault/internal/infrastructure"
 	"github.com/openbastion/openbastion/services/vault/password-vault/migrations"
@@ -805,5 +806,46 @@ func TestPostgresStore_ActiveSummaries_ExcludesDisabledAndHoldsNoTarget(t *testi
 	}
 	if bounded, err := store.ActiveSummaries(ctx, 1); err != nil || len(bounded) != 1 {
 		t.Fatalf("limit 1: %d, %v", len(bounded), err)
+	}
+}
+
+func TestPostgresStore_SSHTunnelPolicyRoundTripsAndCanBeCleared(t *testing.T) {
+	db := testDB(t)
+	store := infrastructure.NewPostgresStore(db)
+	ctx := context.Background()
+	id := uniqueID("ssh_tunnel")
+	if err := store.Create(ctx, &domain.PrivilegedAccount{ID: id, Name: id, Username: "root", TargetHost: id + ":22", Protocol: "ssh", RotationPolicy: domain.RotationManual}); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	initial, err := store.Get(ctx, id)
+	if err != nil || len(initial.SSHTunnelPolicy.Destinations) != 0 {
+		t.Fatalf("new account tunnel policy = %+v err=%v", initial, err)
+	}
+	policy := sshtunnel.Policy{Destinations: []sshtunnel.Destination{{Host: "DB.INTERNAL.", Port: 5432}, {Host: "10.20.30.40", Port: 8443}}}
+	normalized, err := policy.Normalized()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetSSHTunnelPolicy(ctx, id, normalized); err != nil {
+		t.Fatalf("SetSSHTunnelPolicy: %v", err)
+	}
+	got, err := store.Get(ctx, id)
+	if err != nil || len(got.SSHTunnelPolicy.Destinations) != 2 || got.SSHTunnelPolicy.Destinations[0].Host != "db.internal" {
+		t.Fatalf("round-trip policy = %+v err=%v", got, err)
+	}
+	if err := store.SetSSHTunnelPolicy(ctx, id, sshtunnel.Policy{Destinations: []sshtunnel.Destination{}}); err != nil {
+		t.Fatalf("clear policy: %v", err)
+	}
+	got, err = store.Get(ctx, id)
+	if err != nil || len(got.SSHTunnelPolicy.Destinations) != 0 {
+		t.Fatalf("cleared policy = %+v err=%v", got, err)
+	}
+	if err := store.SetSSHTunnelPolicy(ctx, "missing-account", sshtunnel.Policy{}); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("unknown account update = %v, want ErrNotFound", err)
+	}
+	for _, invalid := range []string{`{}`, `{"destinations":null}`, `{"destinations":[` + strings.Repeat(`{"host":"db.internal","port":5432},`, 32) + `{"host":"db.internal","port":5432}]}`} {
+		if _, err := db.ExecContext(ctx, `UPDATE privileged_accounts SET ssh_tunnel_policy=$1::jsonb WHERE id=$2`, invalid, id); err == nil {
+			t.Fatalf("database accepted malformed or oversized SSH tunnel policy: %s", invalid)
+		}
 	}
 }

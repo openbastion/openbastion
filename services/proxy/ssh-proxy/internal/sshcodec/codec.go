@@ -90,6 +90,9 @@ type Codec struct {
 	// MaxBytesPerSecond bounds the session's bytes, each way, in every mode (ADR-0172); 0 is no
 	// limit. When set, the limit is recorded once, before anything is relayed.
 	MaxBytesPerSecond int64
+	// SessionRateLimiter, when provided by SSHServer, shares the configured rate buckets with
+	// direct-tcpip channels for the same session (ADR-0204).
+	SessionRateLimiter *SessionRateLimiter
 	// Events records the transfers of an SFTP or SCP session before they are relayed;
 	// required for those modes.
 	Events EventRecorder
@@ -186,7 +189,15 @@ func (c *Codec) Relay(ctx context.Context, client, target io.ReadWriter, credent
 		if err := c.Events.RecordEvent(ctx, rateLimitLine(c.MaxBytesPerSecond)); err != nil {
 			return fmt.Errorf("sshcodec: the session's rate limit was not recorded: %w", err)
 		}
-		client = limitClient(ctx, client, c.MaxBytesPerSecond)
+		if c.SessionRateLimiter != nil {
+			if channel, ok := client.(ssh.Channel); ok {
+				client = c.SessionRateLimiter.LimitChannel(ctx, channel)
+			} else {
+				client = limitClient(ctx, client, c.MaxBytesPerSecond)
+			}
+		} else {
+			client = limitClient(ctx, client, c.MaxBytesPerSecond)
+		}
 	}
 
 	if c.Mode == ModeSFTP || c.Mode == ModeSCP || c.Mode == ModeRsync {

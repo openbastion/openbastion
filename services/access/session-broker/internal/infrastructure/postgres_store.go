@@ -145,7 +145,7 @@ type querier interface {
 }
 
 const sessionColumns = `id, status, protocol, requested_by, privileged_account_id, justification, created_at, expires_at, terminated_at, break_glass,
-		       duration_minutes, decided_by, decided_at, after_use_owed, approval_required, ticket, clipboard_to_target, clipboard_from_target,
+		       duration_minutes, decided_by, decided_at, after_use_owed, approval_required, ticket, clipboard_to_target, clipboard_from_target, ssh_tunnel_allowed,
 		       breakglass_review_owed, reviewed_by, reviewed_at, review_outcome,
 		       metadata_revision, metadata_key_id, metadata_mac, legacy_unverified`
 
@@ -167,7 +167,7 @@ func scanRow(sc scanner, extra ...any) (*storedRow, error) {
 	dest := []any{&r.sess.ID, &status, &r.sess.Protocol, &r.sess.RequestedBy, &r.sess.PrivilegedAccountID,
 		&r.sess.Justification, &r.sess.CreatedAt, &r.sess.ExpiresAt, &terminatedAt, &r.sess.BreakGlass,
 		&r.sess.DurationMinutes, &r.sess.DecidedBy, &decidedAt, &r.sess.AfterUseOwed, &r.sess.ApprovalRequired, &r.sess.Ticket,
-		&r.sess.ClipboardToTarget, &r.sess.ClipboardFromTarget,
+		&r.sess.ClipboardToTarget, &r.sess.ClipboardFromTarget, &r.sess.SSHTunnelAllowed,
 		&r.sess.ReviewOwed, &r.sess.ReviewedBy, &reviewedAt, &r.sess.ReviewOutcome,
 		&revision, &r.keyID, &r.mac, &r.legacy}
 	if err := sc.Scan(append(dest, extra...)...); err != nil {
@@ -270,14 +270,14 @@ func (s *PostgresStore) insert(ctx context.Context, q querier, sess *domain.Sess
 	mac := domain.SignMetadata(key, sess, 1)
 	_, err := q.ExecContext(ctx, `
 		INSERT INTO sessions (id, status, protocol, requested_by, privileged_account_id, justification, created_at, expires_at, terminated_at, break_glass,
-			duration_minutes, decided_by, decided_at, approval_required, ticket, clipboard_to_target, clipboard_from_target, after_use_owed,
+			duration_minutes, decided_by, decided_at, approval_required, ticket, clipboard_to_target, clipboard_from_target, ssh_tunnel_allowed, after_use_owed,
 			breakglass_review_owed, reviewed_by, reviewed_at, review_outcome,
 			metadata_revision, metadata_key_id, metadata_mac, legacy_unverified)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, 1, $23, $24, false)`,
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, 1, $24, $25, false)`,
 		sess.ID, string(sess.Status), sess.Protocol, sess.RequestedBy, sess.PrivilegedAccountID,
 		sess.Justification, sess.CreatedAt, sess.ExpiresAt, sess.TerminatedAt, sess.BreakGlass,
 		sess.DurationMinutes, sess.DecidedBy, sess.DecidedAt, sess.ApprovalRequired, sess.Ticket,
-		sess.ClipboardToTarget, sess.ClipboardFromTarget, sess.AfterUseOwed,
+		sess.ClipboardToTarget, sess.ClipboardFromTarget, sess.SSHTunnelAllowed, sess.AfterUseOwed,
 		sess.ReviewOwed, sess.ReviewedBy, sess.ReviewedAt, sess.ReviewOutcome, key.ID, mac)
 	if err != nil {
 		return err

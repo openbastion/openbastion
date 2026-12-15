@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/openbastion/openbastion/pkg/sshtunnel"
 	"github.com/openbastion/openbastion/services/vault/password-vault/internal/domain"
 )
 
@@ -44,6 +45,11 @@ func (s *InMemoryStore) Get(ctx context.Context, id string) (*domain.PrivilegedA
 // record — which another goroutine (the rotation sweep, ADR-0040) may change meanwhile.
 func copyAccount(a *domain.PrivilegedAccount) *domain.PrivilegedAccount {
 	cp := *a
+	if a.SSHTunnelPolicy.Destinations == nil {
+		cp.SSHTunnelPolicy.Destinations = []sshtunnel.Destination{}
+	} else {
+		cp.SSHTunnelPolicy.Destinations = append([]sshtunnel.Destination{}, a.SSHTunnelPolicy.Destinations...)
+	}
 	return &cp
 }
 
@@ -156,6 +162,18 @@ func (s *InMemoryStore) SetBrowserSFTPPolicy(ctx context.Context, id string, pol
 		return domain.ErrNotFound
 	}
 	a.BrowserSFTPPolicy = policy
+	return nil
+}
+
+// SetSSHTunnelPolicy is domain.AccountRepository.SetSSHTunnelPolicy.
+func (s *InMemoryStore) SetSSHTunnelPolicy(ctx context.Context, id string, policy sshtunnel.Policy) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	a, ok := s.accounts[id]
+	if !ok {
+		return domain.ErrNotFound
+	}
+	a.SSHTunnelPolicy = sshtunnel.Policy{Destinations: append([]sshtunnel.Destination(nil), policy.Destinations...)}
 	return nil
 }
 

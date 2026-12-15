@@ -14,10 +14,11 @@ use (
 	./pkg/rdp
 	./pkg/refusalbudget
 	./pkg/screenstream
-	./pkg/sftpstream
 	./pkg/securemem
-	./pkg/tlspin
+	./pkg/sftpstream
+	./pkg/sshtunnel
 	./pkg/terminalstream
+	./pkg/tlspin
 	./pkg/transit
 	./pkg/vnc
 	./pkg/webhook
@@ -27,8 +28,8 @@ use (
 	./services/access/authorization
 	./services/access/session-broker
 	./services/access/workflow-service
-	./services/proxy/rdp-vnc-proxy
 	./services/proxy/database-proxy
+	./services/proxy/rdp-vnc-proxy
 	./services/proxy/ssh-proxy
 	./services/recording-audit/audit-service
 	./services/recording-audit/command-recorder

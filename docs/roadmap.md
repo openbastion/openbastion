@@ -2,11 +2,12 @@
 
 Séquencement du périmètre fonctionnel, sans estimation calendaire. Les versions suivent Semantic Versioning (ADR-0063, [`development/versioning.md`](development/versioning.md)) : les anciens jalons « v1.0 » et « v2.0 » sont devenus **v0.0.1** et **v0.0.2**.
 
-## 0. État d'avancement — 24 novembre 2026
+## 0. État d'avancement — 15 décembre 2026
 
 La roadmap décrit les jalons de livraison ; elle ne signifie pas qu'une fonction inscrite dans une phase est déjà disponible.
 
 - **MVP SSH/SFTP/SCP** : parcours fonctionnel de référence, avec Gateway, Broker, Vault, proxy SSH, audit et replay texte.
+- **Tunnels locaux SSH (ADR-0204)** : ADR accepté ; implémentation en cours. Les limites d'inspection, de `ProxyJump` vers une destination explicitement autorisée et de durabilité de l'audit de fermeture sont documentées.
 - **Recherche plein texte (ADR-0080)** : les deux vues Admin UI sont livrées. `Sessions > Historique` recherche les métadonnées de session avec filtres et curseur ; `Sessions > Enregistrements` recherche les commandes SSH, annonce la troncature et ouvre le replay. La recherche reste bornée (31 jours, 200 sessions pour les commandes), sans index en clair ni OpenSearch.
 - **Sécurité de l'injection (ADR-0097/0115/0116/0133)** : ADR-0115 (durcissement des processus Linux), ADR-0116 (HMAC, tête Audit, contrôle de rollback, rotation et rôles séparés) et ADR-0133 (saisie opérateur VNC/RDP) ont leurs incréments livrés. La réconciliation `outcome_unknown` et l'archivage après redémarrage passent en CI. La révocation concurrente au milieu d'une frappe (SI-02) est clôturée par le test TigerVNC réel en CI (PR #279, run `45153071885`) ; les limites mémoire et focus restent explicites.
 - **VNC** : parcours de bout en bout validé avec TigerVNC 1.13.1, incluant Gateway, Broker, Vault, proxy écran et Video Recorder. Le replay est disponible par API et dans l'Admin UI (lecteur d'écran enregistré, page « Enregistrements ») ; plusieurs fonctions de redirection restent à faire.
@@ -32,7 +33,7 @@ Deux règles guident l'ordre de livraison :
 | Domaine | Composants inclus |
 |---|---|
 | Périmètre & Accès | API Gateway, Authentication Service, Authorization Service (RBAC simple), Session Broker |
-| Proxy | **SSH/SFTP/SCP Proxy** uniquement (rsync par SSH depuis ADR-0082) |
+| Proxy | **SSH/SFTP/SCP Proxy** (rsync par SSH depuis ADR-0082), avec tunnels TCP locaux bornés par allowlist de compte et capacité de session (ADR-0204) |
 | Vault | Password Vault (rotation manuelle, post-usage et planifiée — cette dernière par un balayage du Vault, ADR-0040, en attendant le Scheduler complet) |
 | Enregistrement & Audit | Session Recorder, Command Recorder, Audit Service |
 | Fédération d'identité | OIDC Connector uniquement (MFA délégué au fournisseur d'identité externe) |

@@ -9,6 +9,8 @@ import (
 	"errors"
 	"sync"
 	"time"
+
+	"github.com/openbastion/openbastion/pkg/sshtunnel"
 )
 
 // PendingSession is what EstablishSession (proto/proxy/v1/proxy_control.proto,
@@ -26,6 +28,11 @@ type PendingSession struct {
 	BreakGlass                 bool
 	BrowserSFTPUploadEnabled   bool
 	BrowserSFTPDownloadEnabled bool
+	// Actor and account are injected by the mTLS-authenticated Session Broker, never by the SSH client.
+	ActorID, AccountID string
+	// TunnelAllowed is the session-scoped capability granted by Authorization (ADR-0204).
+	TunnelAllowed bool
+	TunnelPolicy  sshtunnel.Policy
 }
 
 // PendingSessions maps a single-use connection ticket to the session it
@@ -47,7 +54,9 @@ func (p *PendingSessions) Register(ps *PendingSession) (ticket string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	ticket = randomTicket()
-	p.byTix[ticket] = ps
+	copySession := *ps
+	copySession.TunnelPolicy.Destinations = append([]sshtunnel.Destination(nil), ps.TunnelPolicy.Destinations...)
+	p.byTix[ticket] = &copySession
 	return ticket
 }
 

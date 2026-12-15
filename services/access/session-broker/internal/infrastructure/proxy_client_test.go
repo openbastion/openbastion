@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openbastion/openbastion/pkg/sshtunnel"
 	"github.com/openbastion/openbastion/services/access/session-broker/internal/domain"
 	"github.com/openbastion/openbastion/services/access/session-broker/internal/infrastructure"
 )
@@ -165,5 +166,49 @@ func TestProxyClient_SendsBrowserSFTPAccountDirections(t *testing.T) {
 	}
 	if got["browser_sftp_upload_enabled"] != true || got["browser_sftp_download_enabled"] != false {
 		t.Fatalf("account policy was not propagated: %v", got)
+	}
+}
+
+func TestProxyClient_SendsSSHTunnelCapabilityAndExactAccountPolicy(t *testing.T) {
+	var got map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Cache-Control") != "no-store" {
+			t.Errorf("Cache-Control=%q", r.Header.Get("Cache-Control"))
+		}
+		_ = json.NewDecoder(r.Body).Decode(&got)
+		_, _ = w.Write([]byte(`{"proxy_endpoint":"ssh-proxy:2222","connection_ticket":"ticket_x"}`))
+	}))
+	defer srv.Close()
+	policy := sshtunnel.Policy{Destinations: []sshtunnel.Destination{{Host: "DB.INTERNAL.", Port: 5432}}}
+	endpoint, ticket, err := (&infrastructure.ProxyClientHTTPClient{BaseURL: srv.URL}).EstablishSessionWithSSHTunnelPolicy(context.Background(), "session-1", "ssh", "target:22", "root", "opaque-scope", time.Minute, false, domain.ClipboardRights{}, domain.ScreenChoice{}, domain.BrowserSFTPPolicy{UploadEnabled: true}, "operator-1", "account-1", true, policy)
+	if err != nil || endpoint != "ssh-proxy:2222" || ticket != "ticket_x" {
+		t.Fatalf("endpoint=%q ticket=%q err=%v", endpoint, ticket, err)
+	}
+	if got["actor_id"] != "operator-1" || got["account_id"] != "account-1" || got["ssh_tunnel_allowed"] != true || got["browser_sftp_upload_enabled"] != true {
+		t.Fatalf("session identity or capability was not propagated: %v", got)
+	}
+	tunnelPolicy, ok := got["ssh_tunnel_policy"].(map[string]any)
+	destinations, _ := tunnelPolicy["destinations"].([]any)
+	if !ok || len(destinations) != 1 || destinations[0].(map[string]any)["host"] != "db.internal" {
+		t.Fatalf("tunnel policy = %v", got["ssh_tunnel_policy"])
+	}
+	if _, exists := got["password"]; exists {
+		t.Fatal("proxy request contains credential material")
+	}
+}
+
+func TestProxyClient_RejectsMalformedSSHTunnelMetadataBeforeSending(t *testing.T) {
+	for _, tc := range []struct {
+		actorID, accountID, protocol string
+		policy                       sshtunnel.Policy
+	}{
+		{actorID: "operator", accountID: "account", protocol: "rdp"},
+		{actorID: "operator", accountID: "account", protocol: "ssh", policy: sshtunnel.Policy{Destinations: []sshtunnel.Destination{{Host: "*", Port: 22}}}},
+		{actorID: "operator", accountID: "", protocol: "ssh"},
+	} {
+		_, _, err := (&infrastructure.ProxyClientHTTPClient{BaseURL: "http://127.0.0.1:1"}).EstablishSessionWithSSHTunnelPolicy(context.Background(), "s", tc.protocol, "h", "u", "scope", time.Minute, false, domain.ClipboardRights{}, domain.ScreenChoice{}, domain.BrowserSFTPPolicy{}, tc.actorID, tc.accountID, true, tc.policy)
+		if err == nil {
+			t.Fatalf("invalid metadata accepted: %+v", tc)
+		}
 	}
 }

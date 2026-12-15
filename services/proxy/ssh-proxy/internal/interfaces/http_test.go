@@ -164,3 +164,51 @@ func TestEstablishSession_EnforcesAndCarriesBrowserSFTPAccountPolicy(t *testing.
 		})
 	}
 }
+
+func TestEstablishSession_BindsSSHActorAndTunnelPolicyToPendingTicket(t *testing.T) {
+	pending := infrastructure.NewPendingSessions()
+	srv := newServer(pending)
+	srv.Admit = func(context.Context, string, bool) error { return nil }
+	body := `{"session_id":"s-tunnel","target_host":"10.0.0.5:22","target_user":"root","protocol":"ssh","vault_scope_token":"scope","ttl_seconds":60,"actor_id":"operator-17","account_id":"prod-ssh-01","ssh_tunnel_allowed":true,"ssh_tunnel_policy":{"destinations":[{"host":"DB.INTERNAL.","port":5432}]}}`
+	rec := httptest.NewRecorder()
+	srv.Routes().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/internal/v1/establish-session", strings.NewReader(body)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("establish: %d %s", rec.Code, rec.Body.String())
+	}
+	var response struct {
+		Ticket string `json:"connection_ticket"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil {
+		t.Fatal(err)
+	}
+	stored, err := pending.Consume(response.Ticket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stored.ActorID != "operator-17" || stored.AccountID != "prod-ssh-01" || !stored.TunnelAllowed || len(stored.TunnelPolicy.Destinations) != 1 || stored.TunnelPolicy.Destinations[0].Host != "db.internal" {
+		t.Fatalf("pending ticket metadata = %+v", stored)
+	}
+}
+
+func TestEstablishSession_RejectsInvalidOrCrossProtocolTunnelMetadata(t *testing.T) {
+	cases := []struct {
+		name, protocol, extra string
+		want                  int
+	}{
+		{"wildcard", "ssh", `,"actor_id":"operator","account_id":"acc","ssh_tunnel_policy":{"destinations":[{"host":"*","port":22}]}`, http.StatusBadRequest},
+		{"port zero", "ssh", `,"actor_id":"operator","account_id":"acc","ssh_tunnel_policy":{"destinations":[{"host":"db.internal","port":0}]}`, http.StatusBadRequest},
+		{"RDP with tunnel grant", "rdp", `,"actor_id":"operator","account_id":"acc","ssh_tunnel_allowed":true`, http.StatusConflict},
+		{"incomplete identity", "ssh", `,"actor_id":"operator","ssh_tunnel_allowed":true`, http.StatusBadRequest},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := newServer(infrastructure.NewPendingSessions())
+			body := `{"session_id":"s1","target_host":"10.0.0.5:22","target_user":"root","protocol":"` + tc.protocol + `","vault_scope_token":"scope","ttl_seconds":60` + tc.extra + `}`
+			rec := httptest.NewRecorder()
+			srv.Routes().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/internal/v1/establish-session", strings.NewReader(body)))
+			if rec.Code != tc.want {
+				t.Fatalf("got %d %s, want %d", rec.Code, rec.Body.String(), tc.want)
+			}
+		})
+	}
+}

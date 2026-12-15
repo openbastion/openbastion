@@ -45,6 +45,9 @@ type Session struct {
 	// other protocol.
 	ClipboardToTarget, ClipboardFromTarget bool
 
+	// SSHTunnelAllowed is the session-scoped capability granted by Authorization at creation (ADR-0204).
+	SSHTunnelAllowed bool
+
 	// DecidedBy is the user who approved or rejected a break-glass request, and
 	// DecidedAt when. Empty for every session that did not go through a decision —
 	// which is how the Broker tells an approved break-glass from one granted under
