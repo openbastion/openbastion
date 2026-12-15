@@ -235,3 +235,13 @@ Le hub est alimenté par le sink de la session principale après l'acquittement 
 Le hub ne conserve un keyframe et au plus 32 deltas (4 MiB de deltas) que lorsqu'une demande Shadow est armée. Un abonné lent est resynchronisé au prochain keyframe ; sa file est bornée et n'exerce aucune backpressure sur le demandeur ou le flux cible. Une seule connexion observateur est admise par demande. Le proxy émet END lors d'une révocation ou de la fin de la session.
 
 Le Session Broker appelle maintenant `establish-shadow` sur le propriétaire Proxy déterministe de la session, acquitte `session.shadow_started`, active le budget et retourne la capacité proxy uniquement à la Gateway. La Gateway doit encore convertir cette capacité en ticket applicatif one-shot et implémenter son relais WebSocket vers `shadow-screen`.
+
+
+## Gateway publique — ticket applicatif et relais
+
+- `POST /sessions/{session_id}/shadow-attach-ticket` est authentifié par JWT. La Gateway appelle le Broker en mTLS, conserve `proxy_ticket` et `proxy_endpoint` côté serveur, puis retourne uniquement un ticket applicatif one-shot et pose le cookie `ob_shadow_attach` (`HttpOnly`, `Secure`, `SameSite=Strict`, chemin limité à `/sessions/{session_id}/shadow`).
+- `GET /sessions/{session_id}/shadow` accepte le cookie et exige un premier message WebSocket texte `{ "ticket": "<app-ticket>" }`. Le ticket applicatif est consommé une seule fois ; il n'est jamais placé dans l'URL.
+- La Gateway ouvre elle-même le WebSocket mTLS vers Proxy et relaie uniquement HELLO, keyframes, deltas et END. Elle refuse tout message navigateur après le ticket initial et valide une seconde fois le protocole, le session ID et l'absence de capacité clipboard/paste/resize dans HELLO.
+- Le navigateur ne reçoit jamais `proxy_ticket` ni `proxy_endpoint`.
+
+**Limitation opérationnelle actuelle :** le registre de tickets Gateway est process-local, comme le registre d'attachement écran existant. `WEB_SHADOW_ATTACH_STORE` est désactivé par défaut ; `memory` est accepté uniquement en test/développement. Le mode `redis` échoue explicitement tant que le store partagé Shadow n'est pas livré. Ne pas activer Shadow en production multi-réplique avant cette étape HA.

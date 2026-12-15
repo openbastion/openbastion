@@ -24,16 +24,18 @@ type ShadowPolicyReader interface {
 // ShadowProxyClient attaches to an already-running RDP/VNC screen session. It has no
 // target-connect or credential-fetch operation; the returned ticket is server-side only.
 type ShadowProxyClient interface {
-	EstablishShadowAttachment(context.Context, string, string, string, time.Duration) (string, time.Time, error)
+	EstablishShadowAttachment(context.Context, string, string, string, time.Duration) (string, string, time.Time, error)
 	RevokeShadowAttachment(context.Context, string, string, string) error
 }
 
 type ShadowAttachCapability struct {
-	ProxyTicket string
-	ExpiresAt   time.Time
+	ProxyTicket   string
+	ProxyEndpoint string
+	RequestID     string
+	ExpiresAt     time.Time
 }
 
-const ShadowProxyTicketTTL = 30 * time.Second
+const ShadowProxyTicketTTL = 60 * time.Second
 
 type ShadowRequestInput struct {
 	ActorID         string
@@ -283,12 +285,12 @@ func (s *ShadowService) StartObservation(ctx context.Context, actorID string, ac
 		}
 		return ShadowAttachCapability{}, domain.ErrInvalidShadowBudget
 	}
-	proxyTicket, expiresAt, err := s.proxy.EstablishShadowAttachment(ctx, request.Protocol, sessionID, request.ID, ShadowProxyTicketTTL)
+	proxyTicket, proxyEndpoint, expiresAt, err := s.proxy.EstablishShadowAttachment(ctx, request.Protocol, sessionID, request.ID, ShadowProxyTicketTTL)
 	if err != nil {
 		_, _ = s.shadow.ReleaseShadowReservation(ctx, sessionID, request.ID)
 		return ShadowAttachCapability{}, fmt.Errorf("%w: arming existing screen stream: %v", domain.ErrUnavailable, err)
 	}
-	if proxyTicket == "" || !expiresAt.After(now) || expiresAt.After(now.Add(ShadowProxyTicketTTL+time.Second)) {
+	if proxyTicket == "" || proxyEndpoint == "" || !expiresAt.After(now) || expiresAt.After(now.Add(ShadowProxyTicketTTL+5*time.Second)) {
 		_ = s.proxy.RevokeShadowAttachment(ctx, request.Protocol, sessionID, request.ID)
 		_, _ = s.shadow.ReleaseShadowReservation(ctx, sessionID, request.ID)
 		return ShadowAttachCapability{}, domain.ErrUnavailable
@@ -298,6 +300,12 @@ func (s *ShadowService) StartObservation(ctx context.Context, actorID string, ac
 		_ = s.proxy.RevokeShadowAttachment(ctx, request.Protocol, sessionID, request.ID)
 		_, _ = s.shadow.ReleaseShadowReservation(ctx, sessionID, request.ID)
 		return ShadowAttachCapability{}, fmt.Errorf("%w: acknowledging Shadow start audit: %v", domain.ErrUnavailable, err)
+	}
+	if !s.now().UTC().Before(expiresAt) {
+		_ = s.proxy.RevokeShadowAttachment(ctx, request.Protocol, sessionID, request.ID)
+		_, _ = s.shadow.ReleaseShadowReservation(ctx, sessionID, request.ID)
+		_ = s.audit.EmitEventWithDetails(ctx, actorID, "session.shadow_start_failed", "session", sessionID, map[string]string{"protocol": request.Protocol, "shadow_request_id": request.ID, "reason_code": "proxy_ticket_expired"}, false)
+		return ShadowAttachCapability{}, domain.ErrConflict
 	}
 	started, startErr := s.shadow.StartShadowObservation(ctx, sessionID, request.ID, s.now().UTC())
 	if startErr != nil || !started {
@@ -310,7 +318,7 @@ func (s *ShadowService) StartObservation(ctx context.Context, actorID string, ac
 		}
 		return ShadowAttachCapability{}, domain.ErrConflict
 	}
-	return ShadowAttachCapability{ProxyTicket: proxyTicket, ExpiresAt: expiresAt.UTC()}, nil
+	return ShadowAttachCapability{ProxyTicket: proxyTicket, ProxyEndpoint: proxyEndpoint, RequestID: request.ID, ExpiresAt: expiresAt.UTC()}, nil
 }
 
 // ReportEnded accepts only the proxy's closure fact. The Broker supplies the end timestamp,

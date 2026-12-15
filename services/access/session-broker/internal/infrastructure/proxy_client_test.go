@@ -239,6 +239,9 @@ func TestProxyClient_EstablishAndRevokeShadowAttachmentUseDedicatedRoutes(t *tes
 	}))
 	defer srv.Close()
 	client := &infrastructure.ProxyClientHTTPClient{BaseURL: srv.URL}
+	if client.ScreenEndpoint() == "" {
+		t.Fatal("screen endpoint was not derived from configured proxy URL")
+	}
 	ticket, gotExpiry, err := client.EstablishShadowAttachment(context.Background(), "session-1", "shd_0123456789abcdef0123456789abcdef", 30*time.Second)
 	if err != nil || ticket != "shadow_proxy_only" || !gotExpiry.Equal(expires) {
 		t.Fatalf("ticket=%q expiry=%v err=%v", ticket, gotExpiry, err)

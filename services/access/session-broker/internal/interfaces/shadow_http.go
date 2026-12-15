@@ -42,8 +42,10 @@ type shadowDecisionBody struct {
 }
 
 type shadowAttachTicketResponse struct {
-	ProxyTicket string    `json:"proxy_ticket"`
-	ExpiresAt   time.Time `json:"expires_at"`
+	ProxyTicket   string    `json:"proxy_ticket"`
+	ProxyEndpoint string    `json:"proxy_endpoint"`
+	RequestID     string    `json:"request_id"`
+	ExpiresAt     time.Time `json:"expires_at"`
 }
 
 type shadowStepUpResponse struct {
@@ -152,7 +154,7 @@ func (s *HTTPServer) handleShadowAttachTicket(w http.ResponseWriter, r *http.Req
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(shadowAttachTicketResponse{ProxyTicket: capability.ProxyTicket, ExpiresAt: capability.ExpiresAt.UTC()})
+	_ = json.NewEncoder(w).Encode(shadowAttachTicketResponse{ProxyTicket: capability.ProxyTicket, ProxyEndpoint: capability.ProxyEndpoint, RequestID: capability.RequestID, ExpiresAt: capability.ExpiresAt.UTC()})
 }
 
 func (s *HTTPServer) handleShadowRequest(w http.ResponseWriter, r *http.Request, sessionID string) {

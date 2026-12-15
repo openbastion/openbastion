@@ -80,7 +80,7 @@ func TestProtocolProxyRouterShadowOnlyUsesScreenPoolForRDPAndVNC(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, protocol := range []string{"rdp", "vnc"} {
-		if _, _, err := router.EstablishShadowAttachment(context.Background(), protocol, "session-1", "request-1", 30*time.Second); err != nil {
+		if _, _, _, err := router.EstablishShadowAttachment(context.Background(), protocol, "session-1", "request-1", 30*time.Second); err != nil {
 			t.Fatal(err)
 		}
 		if err := router.RevokeShadowAttachment(context.Background(), protocol, "session-1", "request-1"); err != nil {
@@ -90,7 +90,7 @@ func TestProtocolProxyRouterShadowOnlyUsesScreenPoolForRDPAndVNC(t *testing.T) {
 	if len(screen.shadowEstablishes) != 2 || len(screen.shadowRevokes) != 2 || len(ssh.shadowEstablishes) != 0 || len(ssh.shadowRevokes) != 0 {
 		t.Fatalf("RDP/VNC Shadow used wrong pool: screen=%+v ssh=%+v", screen, ssh)
 	}
-	if _, _, err := router.EstablishShadowAttachment(context.Background(), "ssh", "session-1", "request-1", 30*time.Second); err == nil {
+	if _, _, _, err := router.EstablishShadowAttachment(context.Background(), "ssh", "session-1", "request-1", 30*time.Second); err == nil {
 		t.Fatal("SSH Shadow unexpectedly supported")
 	}
 }

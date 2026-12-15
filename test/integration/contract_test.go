@@ -182,6 +182,7 @@ var contractPairs = []contractPair{
 
 // notMirrored are internal JSON structs with no message in proto/, each with its reason.
 var notMirrored = map[string]string{
+	"api-gateway/brokerShadowAttachTicket":       "ADR-0205 internal Broker-to-Gateway mTLS response; Gateway retains proxy_ticket and proxy_endpoint server-side and exposes only the one-shot application ticket",
 	"session-broker/establishShadowRequestBody":  "ADR-0205 internal HTTP/JSON adapter to the RDP/VNC Proxy mTLS endpoint; documented in docs/api/rest/session-shadow-internal.md, no Protobuf RPC added",
 	"session-broker/establishShadowResponseBody": "ADR-0205 proxy-only one-use capability returned to the Broker over mTLS and retained server-side by Gateway; not a public API or Protobuf response",
 	"session-broker/revokeShadowRequestBody":     "ADR-0205 internal HTTP/JSON revocation adapter to the RDP/VNC Proxy mTLS endpoint; documented in docs/api/rest/session-shadow-internal.md, no Protobuf RPC added",

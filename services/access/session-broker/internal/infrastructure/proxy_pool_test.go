@@ -92,6 +92,7 @@ func (f *fakeInstance) RevokeShadowAttachment(_ context.Context, sessionID, requ
 	f.shadowRevokes = append(f.shadowRevokes, sessionID+":"+requestID)
 	return nil
 }
+func (f *fakeInstance) ScreenEndpoint() string { return f.name + ":8090" }
 
 func (f *fakeInstance) RevokeSession(_ context.Context, sessionID string, _ time.Duration) error {
 	time.Sleep(f.revokeDelay)
@@ -346,8 +347,8 @@ func TestProxyPool_ShadowAttachAndRevokeUseSameDeterministicOwner(t *testing.T) 
 	a, b := &fakeInstance{name: "a"}, &fakeInstance{name: "b"}
 	p := pool(t, a, b)
 	sessionID := "shadow-affinity-session"
-	ticket, _, err := p.EstablishShadowAttachment(context.Background(), sessionID, "request-1", 30*time.Second)
-	if err != nil || (ticket != "shadow-ticket-a" && ticket != "shadow-ticket-b") {
+	ticket, endpoint, _, err := p.EstablishShadowAttachment(context.Background(), sessionID, "request-1", 30*time.Second)
+	if err != nil || (ticket != "shadow-ticket-a" && ticket != "shadow-ticket-b") || endpoint == "" {
 		t.Fatalf("ticket=%q err=%v", ticket, err)
 	}
 	if err := p.RevokeShadowAttachment(context.Background(), sessionID, "request-1"); err != nil {

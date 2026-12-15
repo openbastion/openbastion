@@ -72,6 +72,7 @@ type GatewayServer struct {
 	videoRecorder          VideoRecorderClient
 	httpClient             *http.Client
 	screenAttaches         *gatewayinfra.ScreenAttachRegistry
+	shadowAttaches         *gatewayinfra.ShadowAttachRegistry
 	sshTerminalSessions    gatewayinfra.SSHTerminalSessionStore
 	sshTerminalRelays      *gatewayinfra.SSHTerminalRelayRegistry
 	sshTerminalOwner       string
@@ -84,6 +85,9 @@ type GatewayServer struct {
 	}
 	screenDialer interface {
 		Dial(context.Context, string, string) (*websocket.Conn, error)
+	}
+	shadowDialer interface {
+		DialShadow(context.Context, string, string) (*websocket.Conn, error)
 	}
 	screenCookieSecure bool
 	screenOrigins      []string
@@ -202,6 +206,16 @@ func (g *GatewayServer) WithScreenAttach(d interface {
 // WithSSHTerminalSessionStore installs the attach-state store. Production HA
 // deployments must provide a shared implementation; the default in-memory
 // registry exists for unit tests and single-process development only.
+// WithShadowAttach wires the server-side app-ticket exchange and read-only WebSocket relay.
+func (g *GatewayServer) WithShadowAttach(d interface {
+	DialShadow(context.Context, string, string) (*websocket.Conn, error)
+}, store *gatewayinfra.ShadowAttachRegistry, secureCookie bool) *GatewayServer {
+	g.shadowDialer = d
+	g.shadowAttaches = store
+	g.screenCookieSecure = secureCookie
+	return g
+}
+
 func (g *GatewayServer) WithSSHTerminalSessionStore(store gatewayinfra.SSHTerminalSessionStore) *GatewayServer {
 	if store != nil {
 		g.sshTerminalSessions = store
@@ -267,6 +281,10 @@ func (g *GatewayServer) handleSessionRoute(w http.ResponseWriter, r *http.Reques
 	if sessionID, action, ok := splitSessionPath(r.URL.Path); ok {
 		if action == "screen" {
 			g.handleScreenAttach(w, r, sessionID)
+			return
+		}
+		if action == "shadow" {
+			g.handleShadowAttach(w, r, sessionID)
 			return
 		}
 		if action == "terminal" {
@@ -788,6 +806,11 @@ func (g *GatewayServer) handleSessionItem(w http.ResponseWriter, r *http.Request
 		return
 	}
 	brokerPath := g.sessionBrokerURL + "/sessions/" + neturl.PathEscape(sessionID)
+
+	if action == "shadow-attach-ticket" {
+		g.handleShadowAttachTicket(w, r, id, sessionID)
+		return
+	}
 
 	if strings.HasPrefix(action, "shadow-requests/") && strings.HasSuffix(action, "/decision") {
 		w.Header().Set("Cache-Control", "no-store")

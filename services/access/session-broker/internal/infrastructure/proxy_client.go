@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -107,6 +108,16 @@ func (c *ProxyClientHTTPClient) establishSessionWithPolicies(ctx context.Context
 		return "", "", err
 	}
 	return out.ProxyEndpoint, out.ConnectionTicket, nil
+}
+
+// ScreenEndpoint returns only the configured RDP/VNC proxy host:port for Gateway's mTLS
+// WebSocket dialer. It never derives an endpoint from user-controlled input.
+func (c *ProxyClientHTTPClient) ScreenEndpoint() string {
+	u, err := url.Parse(c.BaseURL)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.User != nil || u.Fragment != "" {
+		return ""
+	}
+	return u.Host
 }
 
 // EstablishShadowAttachment arms the existing screen stream on its deterministic owner. It

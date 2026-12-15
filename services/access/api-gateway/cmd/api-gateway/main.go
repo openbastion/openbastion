@@ -167,6 +167,23 @@ func runService() {
 		WithWorkflowServiceURL(workflowServiceURL).
 		WithSnippetStore(snippetStore)
 
+	// Shadow attach state is process-local in this first Gateway slice. Keep it disabled by
+	// default and permit the memory implementation only in test/development; production HA
+	// must use the forthcoming shared Redis store before enabling the feature.
+	switch os.Getenv("WEB_SHADOW_ATTACH_STORE") {
+	case "", "disabled":
+	case "memory":
+		if !allowInMemoryWebSSHTerminal(os.Getenv("OPENBASTION_ENV"), "memory") {
+			log.Fatal("api-gateway: WEB_SHADOW_ATTACH_STORE=memory is permitted only with OPENBASTION_ENV=test|development")
+		}
+		log.Printf("api-gateway: WARNING Shadow attach uses process-local memory; test/development only, never for HA or production")
+		srv.WithShadowAttach(&infrastructure.ScreenWebSocketDialer{Runtime: rt}, infrastructure.NewShadowAttachRegistry(), screenCookieSecure)
+	case "redis":
+		log.Fatal("api-gateway: WEB_SHADOW_ATTACH_STORE=redis is not available yet; Shadow attach remains disabled until the shared Redis store is implemented")
+	default:
+		log.Fatalf("api-gateway: invalid WEB_SHADOW_ATTACH_STORE %q (expected disabled, memory, or redis)", os.Getenv("WEB_SHADOW_ATTACH_STORE"))
+	}
+
 	// Browser SFTP is an independent opt-in layered on the browser SSH attachment.
 	sftpEnabled, sftpErr := browserSSHSFTPEnabled(os.Getenv("WEB_SSH_SFTP_ENABLED"), os.Getenv("WEB_SSH_TERMINAL_ENABLED"))
 	if sftpErr != nil {

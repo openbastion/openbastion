@@ -27,6 +27,7 @@ type InstanceClient interface {
 	RevokeSession(ctx context.Context, sessionID string, remaining time.Duration) error
 	InjectVaultSecret(ctx context.Context, sessionID, accountID, scopeToken string) error
 	EstablishShadowAttachment(ctx context.Context, sessionID, requestID string, ttl time.Duration) (string, time.Time, error)
+	ScreenEndpoint() string
 	RevokeShadowAttachment(ctx context.Context, sessionID, requestID string) error
 }
 
@@ -103,13 +104,17 @@ func (p *ProxyPool) EstablishSession(ctx context.Context, sessionID, protocol, t
 }
 
 // EstablishShadowAttachment always targets the same rendezvous owner as the primary screen session.
-func (p *ProxyPool) EstablishShadowAttachment(ctx context.Context, sessionID, requestID string, ttl time.Duration) (string, time.Time, error) {
+func (p *ProxyPool) EstablishShadowAttachment(ctx context.Context, sessionID, requestID string, ttl time.Duration) (string, string, time.Time, error) {
 	in := p.selected(sessionID)
 	ticket, expires, err := in.Client.EstablishShadowAttachment(ctx, sessionID, requestID, ttl)
 	if err != nil {
-		return "", time.Time{}, fmt.Errorf("%s: %w", in.Name, err)
+		return "", "", time.Time{}, fmt.Errorf("%s: %w", in.Name, err)
 	}
-	return ticket, expires, nil
+	endpoint := in.Client.ScreenEndpoint()
+	if endpoint == "" {
+		return "", "", time.Time{}, fmt.Errorf("%s: missing configured screen endpoint", in.Name)
+	}
+	return ticket, endpoint, expires, nil
 }
 
 // RevokeShadowAttachment removes only the observer subscription on the deterministic owner.

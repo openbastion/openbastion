@@ -114,16 +114,17 @@ type shadowProxyStub struct {
 	establishCalls                 int
 	revokeCalls                    int
 	protocol, sessionID, requestID string
+	endpoint                       string
 	ttl                            time.Duration
 }
 
-func (s *shadowProxyStub) EstablishShadowAttachment(_ context.Context, protocol, sessionID, requestID string, ttl time.Duration) (string, time.Time, error) {
+func (s *shadowProxyStub) EstablishShadowAttachment(_ context.Context, protocol, sessionID, requestID string, ttl time.Duration) (string, string, time.Time, error) {
 	s.establishCalls++
 	s.protocol, s.sessionID, s.requestID, s.ttl = protocol, sessionID, requestID, ttl
 	if s.establishErr != nil {
-		return "", time.Time{}, s.establishErr
+		return "", "", time.Time{}, s.establishErr
 	}
-	return s.ticket, s.expires, nil
+	return s.ticket, s.endpoint, s.expires, nil
 }
 func (s *shadowProxyStub) RevokeShadowAttachment(_ context.Context, protocol, sessionID, requestID string) error {
 	s.revokeCalls++
@@ -138,14 +139,14 @@ func TestShadowService_StartObservationArmsExistingProxyAndAuditsBeforeReturning
 		t.Fatal(err)
 	}
 	repo := &shadowRepositoryStub{current: &domain.ShadowRequest{ID: "shd_0123456789abcdef0123456789abcdef", SessionID: "sess-start", ObserverUserID: "observer", RequesterUserID: "requester", AccountID: "account-1", Protocol: "rdp", Status: domain.ShadowApproved, ConsentMode: domain.ShadowConsentExplicit, Justification: "Investigate INC-42", TicketReference: "INC-42", DurationMinutes: 30, RequestedAt: now.Add(-time.Minute), ExpiresAt: now.Add(time.Hour), Revision: 2}, budget: &domain.ShadowBudget{SessionID: "sess-start", Revision: 1}}
-	proxy := &shadowProxyStub{ticket: "proxy-only-ticket", expires: now.Add(application.ShadowProxyTicketTTL)}
+	proxy := &shadowProxyStub{ticket: "proxy-only-ticket", endpoint: "rdp-vnc-proxy:8090", expires: now.Add(application.ShadowProxyTicketTTL)}
 	audit := &fakeAudit{}
 	svc := application.NewShadowService(store, repo, shadowPolicyStub{policy: domain.ShadowPolicy{Enabled: true, ConsentRequired: true, DefaultDurationMinutes: 30}}, &fakeAuthz{allowed: true}, &fakeMFAActionClient{}, audit).WithProxy(proxy).WithClock(func() time.Time { return now })
 	capability, err := svc.StartObservation(ctx, "observer", []string{"auditor"}, "sess-start")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if capability.ProxyTicket != "proxy-only-ticket" || !capability.ExpiresAt.Equal(proxy.expires) {
+	if capability.ProxyTicket != "proxy-only-ticket" || capability.ProxyEndpoint != proxy.endpoint || capability.RequestID != repo.current.ID || !capability.ExpiresAt.Equal(proxy.expires) {
 		t.Fatalf("capability=%+v", capability)
 	}
 	if proxy.establishCalls != 1 || proxy.protocol != "rdp" || proxy.sessionID != "sess-start" || proxy.requestID != repo.current.ID || proxy.ttl != application.ShadowProxyTicketTTL {
@@ -170,7 +171,7 @@ func TestShadowService_StartObservationAuditFailureRevokesProxyAndReleasesBudget
 		t.Fatal(err)
 	}
 	repo := &shadowRepositoryStub{current: &domain.ShadowRequest{ID: "shd_1123456789abcdef0123456789abcdef", SessionID: "sess-start-fail", ObserverUserID: "observer", RequesterUserID: "requester", AccountID: "account-1", Protocol: "vnc", Status: domain.ShadowApproved, ConsentMode: domain.ShadowConsentExplicit, Justification: "Investigate INC-43", TicketReference: "INC-43", DurationMinutes: 20, RequestedAt: now.Add(-time.Minute), ExpiresAt: now.Add(time.Hour), Revision: 2}, budget: &domain.ShadowBudget{SessionID: "sess-start-fail", Revision: 1}}
-	proxy := &shadowProxyStub{ticket: "proxy-ticket", expires: now.Add(application.ShadowProxyTicketTTL)}
+	proxy := &shadowProxyStub{ticket: "proxy-ticket", endpoint: "rdp-vnc-proxy:8090", expires: now.Add(application.ShadowProxyTicketTTL)}
 	audit := &fakeAudit{failing: true}
 	svc := application.NewShadowService(store, repo, shadowPolicyStub{policy: domain.ShadowPolicy{Enabled: true, ConsentRequired: true, DefaultDurationMinutes: 30}}, &fakeAuthz{allowed: true}, &fakeMFAActionClient{}, audit).WithProxy(proxy).WithClock(func() time.Time { return now })
 	if _, err := svc.StartObservation(ctx, "observer", []string{"auditor"}, "sess-start-fail"); !errors.Is(err, domain.ErrUnavailable) {

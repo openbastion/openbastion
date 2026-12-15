@@ -112,13 +112,13 @@ func (r *ProtocolProxyRouter) InjectVaultSecret(ctx context.Context, protocol, s
 }
 
 // EstablishShadowAttachment routes only to the existing RDP/VNC screen proxy owner.
-func (r *ProtocolProxyRouter) EstablishShadowAttachment(ctx context.Context, protocol, sessionID, requestID string, ttl time.Duration) (string, time.Time, error) {
+func (r *ProtocolProxyRouter) EstablishShadowAttachment(ctx context.Context, protocol, sessionID, requestID string, ttl time.Duration) (string, string, time.Time, error) {
 	if protocol != "rdp" && protocol != "vnc" {
-		return "", time.Time{}, fmt.Errorf("Shadow observation is not supported for protocol %q", protocol)
+		return "", "", time.Time{}, fmt.Errorf("Shadow observation is not supported for protocol %q", protocol)
 	}
 	pool := r.pools["vnc"]
 	if pool == nil {
-		return "", time.Time{}, fmt.Errorf("RDP/VNC screen proxy pool unavailable")
+		return "", "", time.Time{}, fmt.Errorf("RDP/VNC screen proxy pool unavailable")
 	}
 	return pool.EstablishShadowAttachment(ctx, sessionID, requestID, ttl)
 }
