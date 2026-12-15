@@ -186,7 +186,7 @@ var notMirrored = map[string]string{
 	"session-broker/establishShadowRequestBody":  "ADR-0205 internal HTTP/JSON adapter to the RDP/VNC Proxy mTLS endpoint; documented in docs/api/rest/session-shadow-internal.md, no Protobuf RPC added",
 	"session-broker/establishShadowResponseBody": "ADR-0205 proxy-only one-use capability returned to the Broker over mTLS and retained server-side by Gateway; not a public API or Protobuf response",
 	"session-broker/revokeShadowRequestBody":     "ADR-0205 internal HTTP/JSON revocation adapter to the RDP/VNC Proxy mTLS endpoint; documented in docs/api/rest/session-shadow-internal.md, no Protobuf RPC added",
-	"session-broker/shadowAttachTicketResponse":  "ADR-0205 internal Broker-to-Gateway mTLS response carrying a Proxy-only capability; Gateway must exchange it for an application ticket and never expose it to the browser",
+	"session-broker/shadowAttachTicketResponse":  "ADR-0205 internal Broker-to-Gateway mTLS response carrying proxy_ticket, proxy_endpoint and request_id; Gateway retains them server-side and exposes only the one-shot application ticket",
 	"session-broker/attestRequestBody": "the heads of the session metadata (ADR-0116), described in docs/api/internal/audit-service.md, not in proto/; " +
 		"client and server agree field for field across real processes (TestPostgresFlow_AChangeOfASessionMovesItsHeadInTheAuditService)",
 	"audit-service/attestRequest":                            "idem — the Audit Service's side",
