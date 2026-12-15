@@ -1,6 +1,6 @@
 # Contrats internes — Session Shadow (ADR-0205)
 
-**Statut :** proposition contractuelle initiale, sans implémentation applicative. Transport HTTP/JSON sous mTLS (ADR-0050). Les corps internes sont en `snake_case` et doivent être déclarés dans `test/integration/contract_test.go` dès leur implémentation.
+**Statut :** contrat interne initial ; la politique Vault est implémentée, les parcours Broker/Proxy restent à réaliser. Transport HTTP/JSON sous mTLS (ADR-0050). Les corps internes sont en `snake_case` et doivent être déclarés dans `test/integration/contract_test.go` dès leur implémentation.
 
 ## Identités et principes
 
@@ -106,7 +106,7 @@ Réutiliser le contrat action-step-up existant (`/auth/v1/internal/action-step-u
 
 ### Password Vault
 
-`GET /vault/v1/accounts/{account_id}/shadow-policy` — réponse :
+`GET /vault/v1/shadow-policy/{account_id}` — lecture runtime, appelant mTLS `session-broker` uniquement — réponse :
 
 ```json
 {
@@ -118,7 +118,7 @@ Réutiliser le contrat action-step-up existant (`/auth/v1/internal/action-step-u
 }
 ```
 
-Le Vault possède la politique de compte. L'administrateur la lit et la modifie via `GET/PUT /vault/accounts/{accountId}/shadow-policy`, sous `vault:account-admin:{accountId}` et l'action `vault:account:shadow-policy` ; le Vault émet `vault.shadow_policy_set` avant persistance. Le Broker reste l'autorité sur le droit d'observer et le cycle de vie. Politique absente = valeurs strictes (`enabled=false`, `consent_required=true`, `default_duration_minutes=30`, plafond 60). Toute durée invalide ou supérieure à 60 est une erreur de dépendance et bloque la demande.
+Le Vault possède la politique de compte. L'administrateur la lit et la modifie via `GET/PUT /vault/v1/accounts/{account_id}/shadow-policy` via Gateway, sous `vault:account-admin:{account_id}` et l’action `vault:account:shadow-policy` ; GET est Gateway-only et le Vault émet `vault.shadow_policy_set` avant persistance lors d’un PUT. Le Broker reste l'autorité sur le droit d'observer et le cycle de vie. Politique absente = valeurs strictes (`enabled=false`, `consent_required=true`, `default_duration_minutes=30`, plafond 60). Toute durée invalide ou supérieure à 60 est une erreur de dépendance et bloque la demande.
 
 ### RDP/VNC Proxy
 
@@ -198,7 +198,7 @@ type ShadowAuditor interface {
 
 ## Configuration Vault et autorité
 
-- Lecture runtime Broker : `GET /vault/v1/accounts/{account_id}/shadow-policy` via le service `VaultShadowPolicy`, appelant mTLS `session-broker` uniquement.
+- Lecture runtime Broker : `GET /vault/v1/shadow-policy/{account_id}` via le service `VaultShadowPolicy`, appelant mTLS `session-broker` uniquement.
 - Administration : `GET/PUT /vault/accounts/{accountId}/shadow-policy` via Gateway et `VaultAccountAdmin.GetShadowPolicy` / `SetShadowPolicy`, permission `vault:account-admin:{accountId}` + action `vault:account:shadow-policy`. Le Vault écrit `vault.shadow_policy_set` avant la mise à jour.
 - `enabled=false` par défaut. `consent_required=true` par défaut. `default_duration_minutes` est configurable entre 1 et 60 (défaut 30) ; `max_duration_minutes=60` est constant, non modifiable.
 

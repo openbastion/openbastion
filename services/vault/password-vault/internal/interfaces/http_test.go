@@ -552,3 +552,47 @@ func TestSSHTunnelPolicy_OverHTTP(t *testing.T) {
 		t.Fatalf("empty policy should disable tunnels: %d %s", rec.Code, rec.Body.String())
 	}
 }
+
+// ADR-0205: only the Broker's dedicated mTLS route reads the runtime policy;
+// administrators change it through the audited Gateway route.
+func TestShadowPolicy_OverHTTP(t *testing.T) {
+	kms, _ := infrastructure.NewLocalKMS()
+	store := infrastructure.NewInMemoryStore()
+	svc := application.NewVaultService(store, store, store, kms, allowAll{}).WithRotation(noTarget{}, &okAudit{})
+	ctx := context.Background()
+	if err := svc.OnboardPinned(ctx, []string{"vault-admin"}, application.OnboardInput{ID: "shadow-rdp", Name: "rdp", Username: "Administrator", TargetHost: "10.0.0.2:3389", Protocol: "rdp", Policy: domain.RotationManual, InitialSecret: []byte("pw")}); err != nil {
+		t.Fatal(err)
+	}
+	srv := interfaces.NewHTTPServer(svc)
+	call := func(method, path, body string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		srv.Routes().ServeHTTP(rec, httptest.NewRequest(method, path, strings.NewReader(body)))
+		return rec
+	}
+	if rec := call(http.MethodGet, "/vault/v1/shadow-policy/shadow-rdp", ""); rec.Code != http.StatusOK {
+		t.Fatalf("GET runtime policy: %d %s", rec.Code, rec.Body.String())
+	} else {
+		var got map[string]any
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+			t.Fatal(err)
+		}
+		if got["enabled"] != false || got["consent_required"] != true || got["default_duration_minutes"] != float64(30) || got["max_duration_minutes"] != float64(60) {
+			t.Fatalf("default policy = %v", got)
+		}
+	}
+	body := `{"enabled":true,"consentRequired":false,"defaultDurationMinutes":20,"actorId":"operator","actorRoles":["vault-admin"]}`
+	if rec := call(http.MethodPut, "/vault/v1/accounts/shadow-rdp/shadow-policy", body); rec.Code != http.StatusOK {
+		t.Fatalf("PUT policy: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := call(http.MethodGet, "/vault/v1/accounts/shadow-rdp/shadow-policy?actorRoles=vault-admin", ""); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"defaultDurationMinutes":20`) {
+		t.Fatalf("admin GET policy: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := call(http.MethodGet, "/vault/v1/shadow-policy/shadow-rdp", ""); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"enabled":true`) {
+		t.Fatalf("read updated policy: %d %s", rec.Code, rec.Body.String())
+	}
+	for _, invalid := range []string{`{"enabled":true}`, `{"enabled":true,"consentRequired":true,"defaultDurationMinutes":61}`, `{"enabled":true,"consentRequired":true,"defaultDurationMinutes":30,"unexpected":true}`} {
+		if rec := call(http.MethodPut, "/vault/v1/accounts/shadow-rdp/shadow-policy", invalid); rec.Code != http.StatusBadRequest {
+			t.Errorf("invalid policy accepted (%s): %d %s", invalid, rec.Code, rec.Body.String())
+		}
+	}
+}

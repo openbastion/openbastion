@@ -774,7 +774,7 @@ Les tables déjà livrées sont conservées ici comme référence du schéma ré
 
 ## Session Shadow — ADR-0205 (modèle de persistance proposé)
 
-Ces tables sont hébergées par le Session Broker ; la politique est hébergée par le Password Vault. Il s'agit du contrat de migration à implémenter, pas d'un schéma déjà livré.
+Ces tables sont hébergées par le Session Broker ; la politique est hébergée par le Password Vault. Les tables Shadow du Broker restent à implémenter ; la politique Vault est persistée depuis la migration `services/vault/password-vault/migrations/013_shadow_observation_policy.sql`.
 
 ### Password Vault — politique du compte
 
@@ -782,12 +782,12 @@ Ces tables sont hébergées par le Session Broker ; la politique est hébergée 
 ALTER TABLE privileged_accounts
     ADD COLUMN shadow_enabled BOOLEAN NOT NULL DEFAULT FALSE,
     ADD COLUMN shadow_consent_required BOOLEAN NOT NULL DEFAULT TRUE,
-    ADD COLUMN shadow_duration_minutes SMALLINT NOT NULL DEFAULT 30,
-    ADD CONSTRAINT privileged_accounts_shadow_duration_check
-        CHECK (shadow_duration_minutes BETWEEN 1 AND 60);
+    ADD COLUMN shadow_default_duration_minutes INTEGER NOT NULL DEFAULT 30,
+    ADD CONSTRAINT privileged_accounts_shadow_duration_range
+        CHECK (shadow_default_duration_minutes BETWEEN 1 AND 60);
 ```
 
-`shadow_enabled=false` désactive toute demande Shadow, même si une politique RBAC existe. `shadow_consent_required=true` est le défaut ; `false` n'est accepté que par une configuration explicite administrée et auditée. `shadow_duration_minutes` est la durée par défaut, pas un plafond configurable au-delà de 60 minutes. Le plafond dur est 3 600 secondes par session cible.
+`shadow_enabled=false` désactive toute demande Shadow, même si une politique RBAC existe. `shadow_consent_required=true` est le défaut ; `false` n'est accepté que par une configuration explicite administrée et auditée. `shadow_default_duration_minutes` est la durée par défaut, pas un plafond configurable au-delà de 60 minutes. Le plafond dur est 3 600 secondes par session cible.
 
 ### Session Broker — demandes et budget cumulatif
 
