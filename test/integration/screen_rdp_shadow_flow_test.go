@@ -176,3 +176,170 @@ func TestScreenFlow_RDPShadowObservationIsReadOnlyAndDoesNotOwnTheTarget(t *test
 		return result.Request.Status == "ended"
 	})
 }
+
+// ADR-0205 end-to-end: VNC Shadow reuses the active RFB target connection and stays read-only.
+func TestScreenFlow_VNCShadowObservationIsReadOnlyAndDoesNotOwnTheTarget(t *testing.T) {
+	dsn := os.Getenv("TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("TEST_DATABASE_URL not set: Video Recorder requires PostgreSQL")
+	}
+	root := repoRoot(t)
+	const targetPassword = "VNC-Shadow-Target-42"
+	target := newFakeRFBTarget(t, "vnc-shadow-target.test", targetPassword)
+	metadataKeyPath := t.TempDir() + "/session-metadata.key"
+	if err := os.WriteFile(metadataKeyPath, []byte(strings.Repeat("6b", 32)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stack := startRDPScreenStack(t, root, dsn, rdpStackTarget{
+		address: target.address, pin: target.pin().fingerprint, certPEM: target.certPEM,
+		user: "operator", password: targetPassword, serverName: target.domain,
+	}, []string{"SESSION_BROKER_URL=https://127.0.0.1:18884"}, []string{"OPENBASTION_ENV=test", "WEB_SHADOW_ATTACH_STORE=memory"},
+		"DATABASE_URL="+dsn, "SESSION_METADATA_HMAC_KEY_FILE="+metadataKeyPath,
+		"SESSION_METADATA_HMAC_KEY_ID=k1", "OPENBASTION_ENV=test")
+
+	status, raw := stack.api.call(stack.adminToken, http.MethodPost, "/vault/accounts", map[string]any{
+		"id": "acc_vnc_shadow", "name": "acc_vnc_shadow", "username": "operator", "targetHost": target.address,
+		"protocol": "vnc", "rotationPolicy": "manual", "initialSecret": []byte(targetPassword),
+	})
+	if status != http.StatusCreated {
+		t.Fatalf("onboard VNC Shadow account: %d %s", status, raw)
+	}
+	status, raw = stack.api.call(stack.adminToken, http.MethodPut, "/vault/accounts/acc_vnc_shadow/tls-pin", map[string]any{
+		"tlsCertificateSha256": target.pin().fingerprint, "targetDomain": target.domain,
+	})
+	if status != http.StatusOK {
+		t.Fatalf("pin VNC Shadow account: %d %s", status, raw)
+	}
+	status, raw = stack.api.call(stack.adminToken, http.MethodPut, "/vault/accounts/acc_vnc_shadow/shadow-policy", map[string]any{
+		"enabled": true, "consentRequired": true, "defaultDurationMinutes": 30,
+	})
+	if status != http.StatusOK {
+		t.Fatalf("enable VNC Shadow policy: %d %s", status, raw)
+	}
+	if status := gatewayCreatePolicy(t, stack.gatewayURL, stack.adminToken, "vnc-shadow-observe", "rdp-ops", "session-observe:account:acc_vnc_shadow", "allow", "test"); status != http.StatusCreated {
+		t.Fatalf("VNC Shadow observe policy: %d", status)
+	}
+	mtlsCreateUser(t, stack.admin, stack.authnURL, "vnc-shadow-observer", "stepup-password-123", []string{"rdp-ops", "rdp-stepup"})
+	observerToken, observerSecret, observerEnrollment := mfaStepUpToken(t, stack.gatewayURL, stack.authnURL, stack.admin, "vnc-shadow-observer", "stepup-password-123")
+
+	status, raw = stack.api.call(stack.stepUpToken, http.MethodPost, "/sessions", map[string]any{
+		"targetAccountId": "acc_vnc_shadow", "protocol": "vnc", "justification": "ADR-0205 VNC Shadow integration", "durationMinutes": 10,
+	})
+	if status != http.StatusCreated {
+		t.Fatalf("create VNC session: %d %s", status, raw)
+	}
+	sessionID := jsonField(t, raw, "id")
+	ownerAttach := stack.api.connect(stack.stepUpToken, sessionID)
+	owner, err := tryDialScreen(stack.gatewayURL, ownerAttach.path, ownerAttach.cookie)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer owner.Close(websocket.StatusNormalClosure, "test complete")
+	if hello := readScreen(t, owner); hello.kind != 2 || hello.helloSession != sessionID {
+		t.Fatalf("VNC owner HELLO: %+v", hello)
+	}
+	if frame := readFrame(t, owner); len(frame.png) == 0 {
+		t.Fatalf("VNC owner received no initial frame: %+v", frame)
+	}
+
+	resp, raw := stack.api.do(observerToken, http.MethodPost, "/sessions/"+sessionID+"/shadow-step-up", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("VNC Shadow step-up: %d %s", resp.StatusCode, raw)
+	}
+	var stepUp struct {
+		Challenge string `json:"challenge"`
+	}
+	if err := json.Unmarshal([]byte(raw), &stepUp); err != nil || stepUp.Challenge == "" {
+		t.Fatalf("VNC Shadow step-up response: %s (%v)", raw, err)
+	}
+	proof := map[string]any{
+		"challenge": stepUp.Challenge, "factor": "totp",
+		"totp_code": totpCode(t, observerSecret, time.Unix((observerEnrollment+1)*30+1, 0)),
+	}
+	status, raw = stack.api.call(observerToken, http.MethodPost, "/sessions/"+sessionID+"/shadow-requests", map[string]any{
+		"justification": "Observe VNC incident without taking control", "ticketReference": "INC-ADR-0205-VNC",
+		"durationMinutes": 5, "mfaProof": proof,
+	})
+	if status != http.StatusCreated {
+		t.Fatalf("create VNC Shadow request: %d %s", status, raw)
+	}
+	shadowID := jsonField(t, raw, "id")
+	status, raw = stack.api.call(stack.stepUpToken, http.MethodPost, "/sessions/"+sessionID+"/shadow-requests/"+shadowID+"/decision", map[string]string{"decision": "approve"})
+	if status != http.StatusOK {
+		t.Fatalf("VNC requester consent: %d %s", status, raw)
+	}
+	resp, raw = stack.api.do(observerToken, http.MethodPost, "/sessions/"+sessionID+"/shadow-attach-ticket", nil)
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("VNC Shadow app ticket: %d %s", resp.StatusCode, raw)
+	}
+	var ticket struct {
+		Ticket string `json:"ticket"`
+	}
+	if err := json.Unmarshal([]byte(raw), &ticket); err != nil || ticket.Ticket == "" {
+		t.Fatalf("VNC Shadow app ticket response: %s (%v)", raw, err)
+	}
+	cookie := regexp.MustCompile(`ob_shadow_attach=([^;]+)`).FindStringSubmatch(resp.Header.Get("Set-Cookie"))
+	if cookie == nil || !strings.Contains(resp.Header.Get("Set-Cookie"), "HttpOnly") || !strings.Contains(resp.Header.Get("Set-Cookie"), "SameSite=Strict") {
+		t.Fatalf("unsafe VNC Shadow cookie: %q", resp.Header.Get("Set-Cookie"))
+	}
+	wsURL := "ws" + strings.TrimPrefix(stack.gatewayURL, "http") + "/sessions/" + sessionID + "/shadow"
+	headers := http.Header{"Cookie": []string{"ob_shadow_attach=" + cookie[1]}, "Origin": []string{stack.gatewayURL}}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	observer, _, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{HTTPHeader: headers, Subprotocols: []string{"openbastion.shadow.v1"}})
+	if err != nil {
+		t.Fatalf("VNC Shadow websocket: %v", err)
+	}
+	observer.SetReadLimit(8 << 20)
+	first, _ := json.Marshal(map[string]string{"ticket": ticket.Ticket})
+	if err := observer.Write(ctx, websocket.MessageText, first); err != nil {
+		t.Fatal(err)
+	}
+	if hello := readScreenWithin(t, observer, 10*time.Second); hello.kind != 2 || hello.helloSession != sessionID || hello.helloPasteKey != nil || hello.helloFlags&helloPaste != 0 {
+		t.Fatalf("VNC Shadow HELLO contains input capability: %+v", hello)
+	}
+	target.change()
+	if frame := readFrame(t, observer); len(frame.png) == 0 {
+		t.Fatalf("VNC Shadow received no recorded frame: %+v", frame)
+	}
+	if got := target.connections(); got != 1 {
+		t.Fatalf("Shadow opened another VNC target connection: got %d, want 1", got)
+	}
+	if err := observer.Write(ctx, websocket.MessageBinary, inputKey(0x61, true)); err != nil {
+		t.Fatal(err)
+	}
+	_, _, readErr := observer.Read(ctx)
+	if websocket.CloseStatus(readErr) != websocket.StatusPolicyViolation {
+		t.Fatalf("VNC Shadow input was not rejected: %v", readErr)
+	}
+	if target.sawKey(0x61) {
+		t.Fatal("VNC target received forged observer keyboard input")
+	}
+	_ = observer.Close(websocket.StatusNormalClosure, "observer input rejected")
+
+	writeScreen(t, owner, inputKey(0x62, true))
+	writeScreen(t, owner, inputKey(0x62, false))
+	waitUntil(t, 5*time.Second, "owner VNC input to reach the target", func() bool { return target.sawKey(0x62) })
+	if target.connections() != 1 {
+		t.Fatalf("VNC target connection count changed: got %d, want 1", target.connections())
+	}
+	status, raw = stack.api.call(stack.stepUpToken, http.MethodGet, "/sessions/"+sessionID, nil)
+	if status != http.StatusOK || !strings.Contains(raw, "active") {
+		t.Fatalf("observer changed owner VNC session: %d %s", status, raw)
+	}
+	waitUntil(t, 10*time.Second, "VNC Proxy close callback to end the Shadow request", func() bool {
+		status, current := stack.api.call(observerToken, http.MethodGet, "/sessions/"+sessionID+"/shadow-requests", nil)
+		if status != http.StatusOK {
+			return false
+		}
+		var result struct {
+			Request struct {
+				Status string `json:"status"`
+			} `json:"request"`
+		}
+		if json.Unmarshal([]byte(current), &result) != nil {
+			return false
+		}
+		return result.Request.Status == "ended"
+	})
+}

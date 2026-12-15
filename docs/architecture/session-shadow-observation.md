@@ -146,3 +146,12 @@ sequenceDiagram
 ### RDP/VNC Proxy routing
 
 The Session Broker's protocol router maps both `rdp` and `vnc` to the same configured `RDP_VNC_PROXY_URLS` pool. The protocol remains explicit in session policy and audit metadata; the shared fleet is a transport implementation detail. SSH remains on its independent pool.
+
+## Preuves d'intégration ADR-0205
+
+Les parcours de bout en bout sont maintenus dans `test/integration/screen_rdp_shadow_flow_test.go` :
+
+- `TestScreenFlow_RDPShadowObservationIsReadOnlyAndDoesNotOwnTheTarget` : parcours RDP avec cible FreeRDP réelle, Video Recorder PostgreSQL, identités distinctes, step-up MFA, consentement, ticket/cookie à usage unique, refus des entrées observateur et callback de fermeture.
+- `TestScreenFlow_VNCShadowObservationIsReadOnlyAndDoesNotOwnTheTarget` : parcours VNC avec services réels, cible RFB de test et Video Recorder PostgreSQL ; vérifie qu'une seule connexion cible est ouverte, qu'une entrée clavier forgée par l'observateur est rejetée, que l'entrée du demandeur continue de fonctionner et que la fermeture termine la demande Shadow.
+
+Le parcours VNC est exécuté par la suite d'intégration PostgreSQL (`go test ./test/integration/...`). Le test ciblé VNC a été exécuté localement avec PostgreSQL et `-race`.
