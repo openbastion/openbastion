@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { Api } from "../../shared/api";
 import { App } from "../../app/App";
-import { validPage, validTicket } from "./sessions";
+import { validPage, validTicket, validShadowRequestNotice } from "./sessions";
 
 // UP-04 (ADR-0075): the caller's sessions from GET /me/sessions (ADR-0161), connecting an SSH
 // session (POST /sessions/{id}/connect: a one-time ticket, shown and never kept) and terminating
@@ -46,6 +46,7 @@ const session = (id: string, over: Record<string, unknown> = {}) => ({
 const base = {
   "POST /auth/login": { body: { accessToken: token } },
   "GET /me/accounts": { body: { accounts: [{ id: "acc_db1", name: "Base de prod", protocol: "ssh", approvalRequired: false }], truncated: false } },
+  "GET /me/sessions?limit=100&status=active": { body: { sessions: [], next: "" } },
 };
 
 async function openSessions(routes: Record<string, Handler | Answer | (Handler | Answer)[]>) {
@@ -62,7 +63,7 @@ async function openSessions(routes: Record<string, Handler | Answer | (Handler |
 }
 
 const rows = () => screen.queryAllByRole("row").slice(1);
-const sessionCalls = (calls: Call[]) => calls.filter((c) => c.path.startsWith("/me/sessions"));
+const sessionCalls = (calls: Call[]) => calls.filter((c) => c.path.startsWith("/me/sessions") && !c.path.includes("limit=100"));
 
 describe("User Portal — UP-04, sessions", () => {
   it("lists the caller's sessions, filters them by state, and pages back", async () => {
@@ -308,5 +309,36 @@ describe("User Portal — UP-04, sessions", () => {
     const { calls } = await openSessions({ "GET /me/sessions": () => new Promise<Answer>(() => {}) });
     fireEvent.click(within(screen.getByRole("navigation", { name: "Rubriques" })).getByText("Accueil"));
     expect(sessionCalls(calls)[0].signal?.aborted).toBe(true);
+  });
+});
+
+
+describe("User Portal — ADR-0205 notification-only Shadow banner",()=>{
+  const requestId="shd_"+"a".repeat(32);
+  const request={request:{id:requestId,sessionId:"s1",observerUserId:"u_bob",requesterUserId:me,accountId:"acc_db1",protocol:"rdp",status:"notification_required",consentMode:"notification_only",justification:"Investigate INC-52",ticketReference:"INC-52",durationMinutes:30,requestedAt:inAnHour,expiresAt:inAnHour}};
+  it("shows a persistent banner and acknowledges only after it is rendered",async()=>{
+    const {calls}=await openSessions({
+      "GET /me/sessions":{body:{sessions:[session("s1",{protocol:"rdp"})],next:""}},
+      "GET /me/sessions?limit=100&status=active":{body:{sessions:[session("s1",{protocol:"rdp"})],next:""}},
+      "GET /sessions/s1/shadow-requests":{body:request},
+      [`POST /sessions/s1/shadow-requests/${requestId}/notification-ack`]:{body:{changed:true}},
+    });
+    expect(await screen.findByText("Observation Shadow en lecture seule")).toBeTruthy();
+    expect(screen.getByText(/Investigate INC-52/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button",{name:"J'ai vu cette notification"}));
+    await screen.findByText(/Notification affichée/);
+    expect(screen.getByText("Observation Shadow en lecture seule")).toBeTruthy();
+    expect(screen.queryByRole("button",{name:"J'ai vu cette notification"})).toBeNull();
+    const ack=calls.find(c=>c.method==="POST"&&c.path===`/sessions/s1/shadow-requests/${requestId}/notification-ack`);
+    expect(ack).toBeTruthy();expect(ack?.body).toBeUndefined();
+  });
+
+  it("rejects malformed, explicit-consent, cross-requester and non-screen notices",()=>{
+    const target={id:"s1",protocol:"rdp"} as const;
+    expect(validShadowRequestNotice(request,target,me)?.status).toBe("notification_required");
+    expect(validShadowRequestNotice({...request,request:{...request.request,consentMode:"explicit"}},target,me)).toBeNull();
+    expect(validShadowRequestNotice({...request,request:{...request.request,requesterUserId:"u_eve"}},target,me)).toBeNull();
+    expect(validShadowRequestNotice(request,{id:"s1",protocol:"ssh"},me)).toBeNull();
+    expect(validShadowRequestNotice({request:null},target,me)).toBeNull();
   });
 });

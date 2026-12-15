@@ -3,7 +3,7 @@ import { Alert, Badge, Button, Select, Table, TableBody, TableCaption, TableCell
 import { ApiError, type Api } from "../../shared/api";
 import { text } from "../../shared/text";
 import { localeCode } from "../../shared/i18n/language";
-import { isScreenProtocol, loadPage, remainingMinutes, sessionStatuses, validSession, validTicket, type MySession, type SessionStatus, type SshTicket } from "./sessions";
+import { isScreenProtocol, loadPage, validPage, remainingMinutes, sessionStatuses, validSession, validTicket, validShadowRequestNotice, type ShadowRequestNotice, type MySession, type SessionStatus, type SshTicket } from "./sessions";
 import { TicketPanel } from "./TicketPanel";
 import { useScreenWorkspace } from "../../app/ScreenWorkspace";
 
@@ -60,6 +60,9 @@ export function Sessions({ api, requester, accountNames, onSignOut, onOpenTermin
   const [confirming, setConfirming] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [ticket, setTicket] = useState<{ sessionId: string; ticket: SshTicket } | null>(null);
+  const [shadowNotices,setShadowNotices]=useState<Record<string,ShadowRequestNotice>>({});
+  const [shadowAckBusy,setShadowAckBusy]=useState<string|null>(null);
+  const [shadowAckError,setShadowAckError]=useState<string|null>(null);
   // The screen shown: the session and its attach path. Opening one first takes the previous screen
   // away, so that a reopened screen is a new one, on a new socket (the attach is single use).
   const [now, setNow] = useState(() => Date.now());
@@ -96,6 +99,34 @@ export function Sessions({ api, requester, accountNames, onSignOut, onOpenTermin
     load("", status, []);
     return () => inFlight.current?.abort();
   }, [load, status]);
+
+  // A notification-only observation is shown persistently to the session requester. This
+  // independent active-session query is deliberately not tied to the visible status filter or
+  // current page: filtering/paging the table must never hide an active security notification.
+  useEffect(()=>{
+    let disposed=false;let controller:AbortController|null=null;
+    const refresh=()=>{
+      controller?.abort();controller=new AbortController();const signal=controller.signal;
+      void api.request<unknown>("GET","/me/sessions?limit=100&status=active",undefined,signal).then(async raw=>{const page=validPage(raw,requester,100);
+        if(!page||disposed||signal.aborted)return;
+        const eligible=page.sessions.filter(s=>s.status==="active"&&isScreenProtocol(s.protocol));
+        const results=await Promise.all(eligible.map(async session=>{
+          try{const raw=await api.request<unknown>("GET",`/sessions/${encodeURIComponent(session.id)}/shadow-requests`,undefined,signal);return [session.id,validShadowRequestNotice(raw,session,requester)] as const;}
+          catch{return [session.id,null] as const;}
+        }));
+        if(disposed||signal.aborted)return;const next:Record<string,ShadowRequestNotice>={};for(const [sessionId,notice] of results){if(notice)next[sessionId]=notice;}setShadowNotices(next);
+      }).catch(()=>{/* Keep the last verified banner during a transient read failure. */});
+    };
+    refresh();const timer=window.setInterval(refresh,15_000);
+    return()=>{disposed=true;window.clearInterval(timer);controller?.abort();};
+  },[api,requester]);
+
+  async function acknowledgeShadow(sessionId:string,requestId:string){
+    if(shadowAckBusy)return;setShadowAckBusy(sessionId);setShadowAckError(null);
+    try{const result=await api.acknowledgeShadowNotification<{changed:boolean}>(sessionId,requestId);if(!result||typeof result.changed!=="boolean")throw new Error("invalid acknowledgement response");setShadowNotices(previous=>{const notice=previous[sessionId];return notice?{...previous,[sessionId]:{...notice,status:"approved"}}:previous;});}
+    catch(err){setShadowAckError(err instanceof ApiError&&err.status===401?text.catalogue.expired:text.sessions.shadow.ackUnavailable);}
+    finally{setShadowAckBusy(null);}
+  }
 
   useEffect(() => {
     if (terminatedSessionIds.size <= seenTerminations.current) return;
@@ -185,6 +216,19 @@ export function Sessions({ api, requester, accountNames, onSignOut, onOpenTermin
         </Select>
       </label>
       {notice ? <Alert tone={notice.tone}>{notice.message}</Alert> : null}
+      {Object.values(shadowNotices).map(shadow=>(
+        <Alert key={shadow.id} tone="warning">
+          <div className="portal-shadow-notice" role={shadow.status==="notification_required"?"alert":"status"} aria-live={shadow.status==="notification_required"?"assertive":"polite"}>
+            <strong>{text.sessions.shadow.title}</strong>
+            <p>{shadow.status==="notification_required"?text.sessions.shadow.pending:text.sessions.shadow.acknowledged}</p>
+            <p>{text.sessions.shadow.observer}: <code>{shadow.observerUserId}</code></p>
+            <p>{text.sessions.shadow.justification}: {shadow.justification}</p>
+            <p>{text.sessions.shadow.ticket}: <code>{shadow.ticketReference}</code> · {text.sessions.shadow.duration}: {shadow.durationMinutes} min</p>
+            {shadowAckError?<p role="alert">{shadowAckError}</p>:null}
+            {shadow.status==="notification_required"?<Button type="button" variant="secondary" disabled={shadowAckBusy!==null} onClick={()=>void acknowledgeShadow(shadow.sessionId,shadow.id)}>{shadowAckBusy===shadow.sessionId?text.sessions.shadow.acknowledging:text.sessions.shadow.acknowledge}</Button>:null}
+          </div>
+        </Alert>
+      ))}
       {ticket ? (
         <TicketPanel sessionId={ticket.sessionId} ticket={ticket.ticket} onDone={hideTicket} />
       ) : null}
