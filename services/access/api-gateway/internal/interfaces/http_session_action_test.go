@@ -34,7 +34,7 @@ func actionGateway(t *testing.T, burst, perMinute, sessionBurst int) (http.Handl
 func doAs(gw http.Handler, token, method, path, remoteAddr string) *httptest.ResponseRecorder {
 	body := "{}"
 	switch {
-	case strings.HasSuffix(path, "/secret-injection-step-up"):
+	case strings.HasSuffix(path, "/secret-injection-step-up"), strings.HasSuffix(path, "/shadow-step-up"):
 		body = ""
 	case strings.HasSuffix(path, "/secret-injection"):
 		body = `{"challenge":"opaque","factor":"totp","totp_code":"123456"}`

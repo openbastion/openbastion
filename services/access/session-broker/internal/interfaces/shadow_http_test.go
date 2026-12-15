@@ -34,6 +34,10 @@ func (s *shadowHTTPStub) Request(_ context.Context, in application.ShadowRequest
 		ConsentMode: domain.ShadowConsentExplicit, Justification: in.Justification, TicketReference: in.TicketReference,
 		DurationMinutes: 30, RequestedAt: time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC), ExpiresAt: time.Date(2026, 12, 15, 13, 0, 0, 0, time.UTC)}, nil
 }
+func (s *shadowHTTPStub) Current(_ context.Context, actorID, sessionID string) (*domain.ShadowRequest, error) {
+	s.actorID, s.sessionID = actorID, sessionID
+	return nil, nil
+}
 func (s *shadowHTTPStub) Decide(_ context.Context, actorID, sessionID, requestID, decision string) (bool, error) {
 	s.actorID, s.sessionID, s.requestID, s.decision = actorID, sessionID, requestID, decision
 	return true, nil
@@ -42,16 +46,15 @@ func (s *shadowHTTPStub) Decide(_ context.Context, actorID, sessionID, requestID
 func TestShadowHTTP_RoutesBindCallerAndSessionToBroker(t *testing.T) {
 	stub := &shadowHTTPStub{}
 	h := interfaces.NewHTTPServer(nil).WithShadowService(stub).Routes()
-	q := "?callerId=observer&actorRoles=auditor,operator"
 	step := httptest.NewRecorder()
-	h.ServeHTTP(step, httptest.NewRequest(http.MethodPost, "/sessions/sess-1/shadow-step-up"+q, nil))
+	h.ServeHTTP(step, httptest.NewRequest(http.MethodPost, "/sessions/sess-1/shadow-step-up", strings.NewReader(`{"callerId":"observer","actorRoles":["auditor","operator"]}`)))
 	if step.Code != http.StatusOK || stub.actorID != "observer" || stub.sessionID != "sess-1" || len(stub.roles) != 2 {
 		t.Fatalf("step-up status=%d caller=%q session=%q roles=%v body=%s", step.Code, stub.actorID, stub.sessionID, stub.roles, step.Body.String())
 	}
 
 	body := `{"justification":"Investigate incident INC-42","ticketReference":"INC-42","durationMinutes":30,"mfaProof":{"challenge":"challenge","factor":"totp","totp_code":"123456"}}`
 	created := httptest.NewRecorder()
-	h.ServeHTTP(created, httptest.NewRequest(http.MethodPost, "/sessions/sess-1/shadow-requests"+q, strings.NewReader(body)))
+	h.ServeHTTP(created, httptest.NewRequest(http.MethodPost, "/sessions/sess-1/shadow-requests", strings.NewReader(strings.Replace(body, "{", `{"callerId":"observer","actorRoles":["auditor","operator"],`, 1))))
 	if created.Code != http.StatusCreated || stub.request.SessionID != "sess-1" || stub.request.ActorID != "observer" || stub.request.ActorRoles[0] != "auditor" || stub.request.Justification != "Investigate incident INC-42" {
 		t.Fatalf("create status=%d request=%+v body=%s", created.Code, stub.request, created.Body.String())
 	}
@@ -60,8 +63,14 @@ func TestShadowHTTP_RoutesBindCallerAndSessionToBroker(t *testing.T) {
 		t.Fatalf("unexpected response: %v %v", response, err)
 	}
 
+	current := httptest.NewRecorder()
+	h.ServeHTTP(current, httptest.NewRequest(http.MethodGet, "/sessions/sess-1/shadow-requests?callerId=observer", nil))
+	if current.Code != http.StatusOK || current.Header().Get("Cache-Control") != "no-store" || stub.actorID != "observer" || stub.sessionID != "sess-1" {
+		t.Fatalf("current request status=%d caller=%q session=%q body=%s", current.Code, stub.actorID, stub.sessionID, current.Body.String())
+	}
+
 	decision := httptest.NewRecorder()
-	h.ServeHTTP(decision, httptest.NewRequest(http.MethodPost, "/sessions/sess-1/shadow-requests/shd_0123456789abcdef0123456789abcdef/decision"+q, strings.NewReader(`{"decision":"approve"}`)))
+	h.ServeHTTP(decision, httptest.NewRequest(http.MethodPost, "/sessions/sess-1/shadow-requests/shd_0123456789abcdef0123456789abcdef/decision", strings.NewReader(`{"callerId":"observer","decision":"approve"}`)))
 	if decision.Code != http.StatusOK || stub.requestID != "shd_0123456789abcdef0123456789abcdef" || stub.decision != domain.ShadowDecisionApprove || stub.actorID != "observer" {
 		t.Fatalf("decision status=%d stub=%+v body=%s", decision.Code, stub, decision.Body.String())
 	}
@@ -70,13 +79,13 @@ func TestShadowHTTP_RoutesBindCallerAndSessionToBroker(t *testing.T) {
 func TestShadowHTTP_RejectsUnknownRequestFieldsAndUnavailableService(t *testing.T) {
 	h := interfaces.NewHTTPServer(nil).WithShadowService(&shadowHTTPStub{}).Routes()
 	bad := httptest.NewRecorder()
-	h.ServeHTTP(bad, httptest.NewRequest(http.MethodPost, "/sessions/sess/shadow-requests?callerId=observer", strings.NewReader(`{"justification":"ok","unknown":true}`)))
+	h.ServeHTTP(bad, httptest.NewRequest(http.MethodPost, "/sessions/sess/shadow-requests", strings.NewReader(`{"callerId":"observer","justification":"ok","unknown":true}`)))
 	if bad.Code != http.StatusBadRequest {
 		t.Fatalf("unknown field accepted: %d %s", bad.Code, bad.Body.String())
 	}
 	unavailable := interfaces.NewHTTPServer(nil).Routes()
 	w := httptest.NewRecorder()
-	unavailable.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/sessions/sess/shadow-step-up?callerId=observer", nil))
+	unavailable.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/sessions/sess/shadow-step-up", strings.NewReader(`{"callerId":"observer"}`)))
 	if w.Code != http.StatusServiceUnavailable {
 		t.Fatalf("unwired Shadow service returned %d", w.Code)
 	}

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/openbastion/openbastion/services/access/session-broker/internal/application"
@@ -19,9 +18,17 @@ type ShadowApplication interface {
 	StartStepUp(ctx context.Context, actorID string, actorRoles []string, sessionID string) (application.MFAActionStart, error)
 	Request(ctx context.Context, input application.ShadowRequestInput) (*domain.ShadowRequest, error)
 	Decide(ctx context.Context, actorID, sessionID, requestID, decision string) (bool, error)
+	Current(ctx context.Context, actorID, sessionID string) (*domain.ShadowRequest, error)
+}
+
+type shadowStepUpBody struct {
+	CallerID   string   `json:"callerId"`
+	ActorRoles []string `json:"actorRoles"`
 }
 
 type shadowRequestBody struct {
+	CallerID        string                     `json:"callerId"`
+	ActorRoles      []string                   `json:"actorRoles"`
 	Justification   string                     `json:"justification"`
 	TicketReference string                     `json:"ticketReference"`
 	DurationMinutes int                        `json:"durationMinutes"`
@@ -29,7 +36,15 @@ type shadowRequestBody struct {
 }
 
 type shadowDecisionBody struct {
+	CallerID string `json:"callerId"`
 	Decision string `json:"decision"`
+}
+
+type shadowStepUpResponse struct {
+	Challenge string          `json:"challenge"`
+	ExpiresIn int             `json:"expiresIn"`
+	Factors   []string        `json:"factors"`
+	WebAuthn  json.RawMessage `json:"webauthn,omitempty"`
 }
 
 type shadowRequestResponse struct {
@@ -56,13 +71,27 @@ func shadowResponse(request *domain.ShadowRequest) shadowRequestResponse {
 		RequestedAt: request.RequestedAt.UTC().Format(time.RFC3339Nano), ExpiresAt: request.ExpiresAt.UTC().Format(time.RFC3339Nano)}
 }
 
-func (s *HTTPServer) shadowCaller(r *http.Request) (string, []string) {
-	q := r.URL.Query()
-	roles := []string(nil)
-	if raw := q.Get("actorRoles"); raw != "" {
-		roles = strings.Split(raw, ",")
+func (s *HTTPServer) handleShadowCurrentRequest(w http.ResponseWriter, r *http.Request, sessionID string) {
+	if s.shadow == nil {
+		http.Error(w, "Shadow observation unavailable", http.StatusServiceUnavailable)
+		return
 	}
-	return q.Get("callerId"), roles
+	actorID := r.URL.Query().Get("callerId")
+	request, err := s.shadow.Current(r.Context(), actorID, sessionID)
+	if err != nil {
+		writeShadowError(w, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Type", "application/json")
+	response := struct {
+		Request *shadowRequestResponse `json:"request"`
+	}{}
+	if request != nil {
+		projection := shadowResponse(request)
+		response.Request = &projection
+	}
+	_ = json.NewEncoder(w).Encode(response)
 }
 
 func (s *HTTPServer) handleShadowStepUp(w http.ResponseWriter, r *http.Request, sessionID string) {
@@ -70,15 +99,26 @@ func (s *HTTPServer) handleShadowStepUp(w http.ResponseWriter, r *http.Request, 
 		http.Error(w, "Shadow observation unavailable", http.StatusServiceUnavailable)
 		return
 	}
-	actorID, roles := s.shadowCaller(r)
-	challenge, err := s.shadow.StartStepUp(r.Context(), actorID, roles, sessionID)
+	var body shadowStepUpBody
+	dec := json.NewDecoder(io.LimitReader(r.Body, 8<<10))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&body); err != nil || body.CallerID == "" {
+		http.Error(w, "invalid Shadow step-up request", http.StatusBadRequest)
+		return
+	}
+	var extra any
+	if err := dec.Decode(&extra); err != io.EOF {
+		http.Error(w, "invalid Shadow step-up request", http.StatusBadRequest)
+		return
+	}
+	challenge, err := s.shadow.StartStepUp(r.Context(), body.CallerID, body.ActorRoles, sessionID)
 	if err != nil {
 		writeShadowError(w, err)
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(challenge)
+	_ = json.NewEncoder(w).Encode(shadowStepUpResponse{Challenge: challenge.Challenge, ExpiresIn: challenge.ExpiresIn, Factors: challenge.Factors, WebAuthn: challenge.WebAuthn})
 }
 
 func (s *HTTPServer) handleShadowRequest(w http.ResponseWriter, r *http.Request, sessionID string) {
@@ -86,7 +126,6 @@ func (s *HTTPServer) handleShadowRequest(w http.ResponseWriter, r *http.Request,
 		http.Error(w, "Shadow observation unavailable", http.StatusServiceUnavailable)
 		return
 	}
-	actorID, roles := s.shadowCaller(r)
 	var body shadowRequestBody
 	dec := json.NewDecoder(io.LimitReader(r.Body, 16<<10))
 	dec.DisallowUnknownFields()
@@ -99,7 +138,11 @@ func (s *HTTPServer) handleShadowRequest(w http.ResponseWriter, r *http.Request,
 		http.Error(w, "invalid Shadow request body", http.StatusBadRequest)
 		return
 	}
-	request, err := s.shadow.Request(r.Context(), application.ShadowRequestInput{ActorID: actorID, ActorRoles: roles,
+	if body.CallerID == "" {
+		http.Error(w, "invalid Shadow request body", http.StatusBadRequest)
+		return
+	}
+	request, err := s.shadow.Request(r.Context(), application.ShadowRequestInput{ActorID: body.CallerID, ActorRoles: body.ActorRoles,
 		SessionID: sessionID, Justification: body.Justification, TicketReference: body.TicketReference,
 		DurationMinutes: body.DurationMinutes, MFAProof: body.MFAProof})
 	if err != nil {
@@ -117,7 +160,6 @@ func (s *HTTPServer) handleShadowDecision(w http.ResponseWriter, r *http.Request
 		http.Error(w, "Shadow observation unavailable", http.StatusServiceUnavailable)
 		return
 	}
-	actorID, _ := s.shadowCaller(r)
 	var body shadowDecisionBody
 	dec := json.NewDecoder(io.LimitReader(r.Body, 4<<10))
 	dec.DisallowUnknownFields()
@@ -125,7 +167,11 @@ func (s *HTTPServer) handleShadowDecision(w http.ResponseWriter, r *http.Request
 		http.Error(w, "invalid Shadow decision body", http.StatusBadRequest)
 		return
 	}
-	changed, err := s.shadow.Decide(r.Context(), actorID, sessionID, requestID, body.Decision)
+	if body.CallerID == "" {
+		http.Error(w, "invalid Shadow decision body", http.StatusBadRequest)
+		return
+	}
+	changed, err := s.shadow.Decide(r.Context(), body.CallerID, sessionID, requestID, body.Decision)
 	if err != nil {
 		writeShadowError(w, err)
 		return

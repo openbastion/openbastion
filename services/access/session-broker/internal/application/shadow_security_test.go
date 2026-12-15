@@ -44,6 +44,14 @@ func (s *shadowRepositoryStub) GetShadowRequest(context.Context, string, string)
 	cp := *s.current
 	return &cp, &domain.ShadowBudget{SessionID: cp.SessionID, Revision: 1}, nil
 }
+func (s *shadowRepositoryStub) CurrentShadowRequest(_ context.Context, _ string) (*domain.ShadowRequest, *domain.ShadowBudget, error) {
+	if s.current == nil {
+		return nil, nil, domain.ErrNotFound
+	}
+	cp := *s.current
+	return &cp, &domain.ShadowBudget{SessionID: cp.SessionID, Revision: 1}, nil
+}
+
 func (s *shadowRepositoryStub) DecideShadowRequest(_ context.Context, _, _, _, decision string, at time.Time) (bool, error) {
 	if s.current == nil {
 		return false, domain.ErrNotFound

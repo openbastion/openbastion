@@ -789,6 +789,36 @@ func (g *GatewayServer) handleSessionItem(w http.ResponseWriter, r *http.Request
 	}
 	brokerPath := g.sessionBrokerURL + "/sessions/" + neturl.PathEscape(sessionID)
 
+	if strings.HasPrefix(action, "shadow-requests/") && strings.HasSuffix(action, "/decision") {
+		w.Header().Set("Cache-Control", "no-store")
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		if !g.admitSessionAction(w, id) {
+			return
+		}
+		parts := strings.Split(action, "/")
+		if len(parts) != 3 || parts[0] != "shadow-requests" || parts[1] == "" || parts[2] != "decision" {
+			http.NotFound(w, r)
+			return
+		}
+		var decision shadowDecisionPublicRequest
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&decision); err != nil || (decision.Decision != "approve" && decision.Decision != "reject") {
+			http.Error(w, "invalid Shadow decision", http.StatusBadRequest)
+			return
+		}
+		var extra any
+		if err := dec.Decode(&extra); err != io.EOF {
+			http.Error(w, "invalid Shadow decision", http.StatusBadRequest)
+			return
+		}
+		g.forwardJSON(w, r.Context(), http.MethodPost, brokerPath+"/shadow-requests/"+neturl.PathEscape(parts[1])+"/decision", map[string]any{"callerId": id.UserID, "decision": decision.Decision})
+		return
+	}
+
 	switch action {
 	case "":
 		switch r.Method {
@@ -934,6 +964,52 @@ func (g *GatewayServer) handleSessionItem(w http.ResponseWriter, r *http.Request
 		}
 		g.forwardJSON(w, r.Context(), http.MethodPost, brokerPath+"/secret-paste-step-up",
 			map[string]any{"callerId": id.UserID, "actorRoles": id.Roles})
+
+	case "shadow-step-up":
+		w.Header().Set("Cache-Control", "no-store")
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		if !g.admitSessionAction(w, id) {
+			return
+		}
+		data, readErr := io.ReadAll(io.LimitReader(r.Body, 1))
+		if readErr != nil || len(data) != 0 {
+			http.Error(w, "step-up request body must be empty", http.StatusBadRequest)
+			return
+		}
+		g.forwardJSON(w, r.Context(), http.MethodPost, brokerPath+"/shadow-step-up", map[string]any{"callerId": id.UserID, "actorRoles": id.Roles})
+
+	case "shadow-requests":
+		w.Header().Set("Cache-Control", "no-store")
+		if r.Method == http.MethodGet {
+			g.forwardRead(w, r, brokerPath+"/shadow-requests", id)
+			return
+		}
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		if !g.admitSessionAction(w, id) {
+			return
+		}
+		var request shadowPublicRequest
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32<<10))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&request); err != nil || request.MFAProof.Challenge == "" || request.MFAProof.Factor == "" {
+			http.Error(w, "invalid Shadow request", http.StatusBadRequest)
+			return
+		}
+		var extra any
+		if err := dec.Decode(&extra); err != io.EOF {
+			http.Error(w, "invalid Shadow request", http.StatusBadRequest)
+			return
+		}
+		g.forwardJSON(w, r.Context(), http.MethodPost, brokerPath+"/shadow-requests", shadowBrokerRequest{
+			CallerID: id.UserID, ActorRoles: id.Roles, Justification: request.Justification,
+			TicketReference: request.TicketReference, DurationMinutes: request.DurationMinutes, MFAProof: request.MFAProof,
+		})
 
 	case "secret-paste":
 		// The proof of the factor only: no text crosses the Gateway here. The password goes later,
@@ -1370,6 +1446,24 @@ type secretInjectionBrokerRequest struct {
 	TOTPCode         string          `json:"totp_code,omitempty"`
 	WebAuthnResponse json.RawMessage `json:"webauthn_response,omitempty"`
 }
+
+type shadowPublicRequest struct {
+	Justification   string                      `json:"justification"`
+	TicketReference string                      `json:"ticketReference"`
+	DurationMinutes int                         `json:"durationMinutes"`
+	MFAProof        secretInjectionProofRequest `json:"mfaProof"`
+}
+type shadowBrokerRequest struct {
+	CallerID        string                      `json:"callerId"`
+	ActorRoles      []string                    `json:"actorRoles"`
+	Justification   string                      `json:"justification"`
+	TicketReference string                      `json:"ticketReference"`
+	DurationMinutes int                         `json:"durationMinutes"`
+	MFAProof        secretInjectionProofRequest `json:"mfaProof"`
+}
+type shadowDecisionPublicRequest struct {
+	Decision string `json:"decision"`
+}
 type terminalAttachResponse struct {
 	Protocol          string             `json:"protocol"`
 	Channel           string             `json:"channel"`
@@ -1699,7 +1793,8 @@ func splitSessionPath(path string) (sessionID, action string, ok bool) {
 	rest := strings.TrimPrefix(path, "/sessions/")
 	sessionID, action, hasAction := strings.Cut(rest, "/")
 	// "/sessions/s1/" has a slash and no action: not a route either.
-	if sessionID == "" || (strings.Contains(action, "/") && action != "sftp/attach-ticket") || (hasAction && action == "") {
+	shadowDecisionPath := strings.HasPrefix(action, "shadow-requests/") && strings.HasSuffix(action, "/decision") && strings.Count(action, "/") == 2
+	if sessionID == "" || (strings.Contains(action, "/") && action != "sftp/attach-ticket" && !shadowDecisionPath) || (hasAction && action == "") {
 		return "", "", false
 	}
 	return sessionID, action, true

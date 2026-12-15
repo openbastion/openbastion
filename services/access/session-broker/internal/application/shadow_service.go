@@ -190,6 +190,35 @@ func (s *ShadowService) Request(ctx context.Context, in ShadowRequestInput) (*do
 	return request, nil
 }
 
+// Current returns the signed current projection only to the session requester or the
+// observer. A missing Shadow request is an ordinary empty result, not a storage error.
+func (s *ShadowService) Current(ctx context.Context, actorID, sessionID string) (*domain.ShadowRequest, error) {
+	if actorID == "" || sessionID == "" || s.sessions == nil || s.shadow == nil {
+		return nil, domain.ErrForbidden
+	}
+	sess, err := s.sessions.Get(ctx, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	if err := sess.RequireAttested(); err != nil {
+		return nil, err
+	}
+	request, _, err := s.shadow.CurrentShadowRequest(ctx, sessionID)
+	if errors.Is(err, domain.ErrNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if request.SessionID != sess.ID || request.AccountID != sess.PrivilegedAccountID || request.Protocol != sess.Protocol || request.RequesterUserID != sess.RequestedBy {
+		return nil, domain.ErrMetadataIntegrity
+	}
+	if actorID != request.RequesterUserID && actorID != request.ObserverUserID {
+		return nil, domain.ErrForbidden
+	}
+	return request, nil
+}
+
 // Decide is requester-only and uses the repository's atomic compare-and-swap. The audit
 // acknowledgement precedes the state transition; a racing/duplicate decision cannot win twice.
 func (s *ShadowService) Decide(ctx context.Context, actorID, sessionID, requestID, decision string) (bool, error) {

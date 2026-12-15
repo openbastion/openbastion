@@ -21,6 +21,7 @@ func TestCallerRules(t *testing.T) {
 		mtlstest.Allow("api-gateway", "POST", "/sessions/s1/secret-injection"),
 		mtlstest.Allow("api-gateway", "POST", "/sessions/s1/shadow-step-up"),
 		mtlstest.Allow("api-gateway", "POST", "/sessions/s1/shadow-requests"),
+		mtlstest.Allow("api-gateway", "GET", "/sessions/s1/shadow-requests"),
 		mtlstest.Allow("api-gateway", "POST", "/sessions/s1/shadow-requests/shd_1/decision"),
 		mtlstest.Deny("password-vault", "POST", "/sessions/s1/shadow-requests"),
 		mtlstest.Deny("rdp-vnc-proxy", "POST", "/sessions/s1/shadow-requests/shd_1/decision"),
@@ -69,6 +70,7 @@ func TestEveryRegisteredRouteHasACaller(t *testing.T) {
 		{Method: "POST", Path: "/sessions/s1/secret-injection"},
 		{Method: "POST", Path: "/sessions/s1/shadow-step-up"},
 		{Method: "POST", Path: "/sessions/s1/shadow-requests"},
+		{Method: "GET", Path: "/sessions/s1/shadow-requests"},
 		{Method: "POST", Path: "/sessions/s1/shadow-requests/shd_1/decision"},
 		{Method: "GET", Path: "/healthz"},
 	})

@@ -1,6 +1,6 @@
 # Contrats internes — Session Shadow (ADR-0205)
 
-**Statut :** contrat initial partiellement implémenté : politique Vault, domaine/persistance Broker, orchestration MFA/Authorization/audit et routes HTTP Broker de demande/décision sont livrés sur la PR #514. La Gateway, l’attachement proxy, la notification sur le flux existant et le worker de dette d’audit restent à réaliser. Transport HTTP/JSON sous mTLS (ADR-0050). Les corps internes sont en `snake_case` et doivent être déclarés dans `test/integration/contract_test.go` dès leur implémentation.
+**Statut :** contrat initial partiellement implémenté : politique Vault, domaine/persistance Broker, orchestration MFA/Authorization/audit et routes HTTP Broker de demande/décision sont livrés sur la PR #514. La façade Gateway pour le step-up, la demande, la lecture de l'état courant et la décision est également livrée. La lecture d’état, l’attachement proxy, la notification sur le flux existant et le worker de dette d’audit restent à réaliser. Transport HTTP/JSON sous mTLS (ADR-0050). Les DTO internes Broker utilisent le camelCase du contrat REST ; les réponses runtime du Vault conservent le snake_case explicite de leur contrat.
 
 ## Identités et principes
 
@@ -16,19 +16,21 @@ Préfixe du Broker : `/sessions/{session_id}`. Les routes ne sont pas publiques 
 
 | Méthode / chemin | Corps JSON interne | Réponse | Rôle |
 |---|---|---|---|
-| `POST /sessions/{session_id}/shadow-step-up` | `{ "context": { "actor_user_id": "…", "actor_roles": ["…"] } }` | `200 ShadowStepUpStart` | Relit la session, vérifie protocole/état/attestation, interdit l'auto-observation, vérifie Authorization, puis démarre MFA lié à `{actor_user_id, session_id, account_id, protocol, action=session:observe}`. |
+| `POST /sessions/{session_id}/shadow-step-up` | `{ callerId, actorRoles }` | `200 ShadowStepUpStart` | Relit la session, vérifie protocole/état/attestation, interdit l'auto-observation, vérifie Authorization, puis démarre MFA lié à `{actor_user_id, session_id, account_id, protocol, action=session:observe}`. |
 | `POST /sessions/{session_id}/shadow-requests` | `{ justification, ticketReference, durationMinutes, mfaProof }` | `201 ShadowRequest` | Revalide toutes les autorités, vérifie puis consomme le challenge MFA, lit la politique Vault, crée la demande et écrit l'audit avant toute capacité. |
 | `GET /sessions/{session_id}/shadow-requests` | `RequestContext` via Gateway | `200 GetCurrentShadowRequestResponse` (`found=false` si aucune demande) | Sert uniquement à l'observateur concerné ou au demandeur de la session ; réponse filtrée, sans capacité ni données internes. |
-| `POST /sessions/{session_id}/shadow-requests/{request_id}/decision` | `{ decision }` (`approve` ou `reject`) | `200 { changed }` | Seul le demandeur de la session peut décider ; CAS depuis `pending_consent`, audit acquitté avant la transition. |
+| `POST /sessions/{session_id}/shadow-requests/{request_id}/decision` | `{ callerId, decision }` (`approve` ou `reject`) | `200 { changed }` | Seul le demandeur de la session peut décider ; CAS depuis `pending_consent`, audit acquitté avant la transition. |
 | `POST /sessions/{session_id}/shadow-attach-ticket` | `{ "context": {…}, "request_id": "…" }` | `201 IssueShadowAttachTicketResponse` | Revalide la demande autorisée, la durée et le budget ; le Broker demande au proxy une capacité opaque one-shot et la remet au Gateway sous mTLS. Réservé au Gateway. |
 
 | `POST /sessions/{session_id}/shadow-ended` | `{ "context": {…}, "request_id": "…", "reason_code": "…" }` | `200 ReportShadowEndedResponse` | Callback du proxy graphique après fermeture effective ; le SAN mTLS du proxy est l'identité appelante, `actor_user_id` reste vide. Idempotent par request_id. |
 | `POST /sessions/{session_id}/shadow-requests/{request_id}/end` | `{ "context": {…}, "reason_code": "…" }` | `200 RevokeShadowObservationResponse` | L'observateur termine sa propre observation ; le demandeur révoque son consentement ; un tiers exige `session:observe:revoke`. La fermeture proxy est confirmée avant le succès. |
 
-Le Gateway injecte `callerId` et `actorRoles` dans la query interne après validation du bearer token ; ils ne sont pas acceptés dans le corps. Le corps effectivement traité par le Broker :
+Le Gateway injecte `callerId` et `actorRoles` dans le corps interne après validation du bearer token ; ces champs ne sont jamais acceptés du client public. Le corps effectivement traité par le Broker :
 
 ```json
 {
+  "callerId": "user-123",
+  "actorRoles": ["operator"],
   "justification": "Diagnostic de l'incident INC-1234",
   "ticketReference": "INC-1234",
   "durationMinutes": 30,

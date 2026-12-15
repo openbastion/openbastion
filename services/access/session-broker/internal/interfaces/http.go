@@ -320,6 +320,10 @@ func (s *HTTPServer) handleSessionItem(w http.ResponseWriter, r *http.Request) {
 		"/shadow-requests":          s.handleShadowRequest,
 	} {
 		if id, ok := strings.CutSuffix(rest, suffix); ok {
+			if suffix == "/shadow-requests" && r.Method == http.MethodGet {
+				s.handleShadowCurrentRequest(w, r, id)
+				return
+			}
 			if r.Method != http.MethodPost {
 				http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 				return

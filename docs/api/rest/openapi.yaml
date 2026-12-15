@@ -2293,7 +2293,7 @@ paths:
       operationId: createSessionShadowRequest
       summary: Demande une observation Shadow
       description: >
-        Contrat planifié ADR-0205. Exige la justification, une référence de ticket
+        Implémentation initiale ADR-0205. Exige la justification, une référence de ticket
         non secrète, une durée de 1 à 60 minutes et la preuve du facteur MFA choisi.
         Le Gateway injecte l'identité vérifiée ; le Broker vérifie/consomme le
         challenge auprès d'Authentication, relit la politique du compte dans le
@@ -2373,7 +2373,12 @@ paths:
           description: Décision enregistrée
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/ShadowRequest" }
+              schema:
+                type: object
+                additionalProperties: false
+                required: [changed]
+                properties:
+                  changed: { type: boolean }
         "400": { description: Décision invalide }
         "403": { description: Seul le demandeur de la session peut décider }
         "404": { description: Demande inconnue }
@@ -4216,12 +4221,12 @@ components:
     CreateShadowRequest:
       type: object
       additionalProperties: false
-      required: [justification, ticketReference, durationMinutes, mfa]
+      required: [justification, ticketReference, mfaProof]
       properties:
         justification: { type: string, minLength: 10, maxLength: 1024, description: Motif non secret, sans donnée d'authentification }
         ticketReference: { type: string, minLength: 1, maxLength: 128, pattern: "^[A-Za-z0-9][A-Za-z0-9._:/-]*$", description: Référence ITSM non secrète }
-        defaultDurationMinutes: { type: integer, minimum: 1, maximum: 60, default: 30 }
-        mfa:
+        durationMinutes: { type: integer, minimum: 1, maximum: 60, description: Absent ou zéro sélectionne le défaut de la politique Vault }
+        mfaProof:
           type: object
           additionalProperties: false
           required: [challenge, factor]
@@ -4242,18 +4247,19 @@ components:
     ShadowRequest:
       type: object
       additionalProperties: false
-      required: [id, sessionId, observerUserId, requesterUserId, protocol, status, consentMode, durationMinutes, requestedAt, expiresAt]
+      required: [id, sessionId, observerUserId, requesterUserId, accountId, protocol, status, consentMode, durationMinutes, requestedAt, expiresAt]
       properties:
         id: { type: string, pattern: '^shd_[a-f0-9]{32}$' }
         sessionId: { type: string, format: uuid }
         observerUserId: { type: string, maxLength: 256 }
         requesterUserId: { type: string, maxLength: 256 }
+        accountId: { type: string, maxLength: 128 }
         protocol: { type: string, enum: [rdp, vnc] }
         status: { type: string, enum: [pending_consent, approved, rejected, notification_required, active, expired, revoked, ended] }
         consentMode: { type: string, enum: [explicit, notification_only] }
         justification: { type: string, maxLength: 1024 }
         ticketReference: { type: string, maxLength: 128 }
-        defaultDurationMinutes: { type: integer, minimum: 1, maximum: 60 }
+        durationMinutes: { type: integer, minimum: 1, maximum: 60 }
         requestedAt: { type: string, format: date-time }
         expiresAt: { type: string, format: date-time, description: Échéance de la session cible. }
         observationExpiresAt: { type: string, format: date-time, description: Deadline serveur fixée à l'attachement effectif ; au plus 60 minutes cumulées. }
