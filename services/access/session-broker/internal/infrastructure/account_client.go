@@ -23,6 +23,14 @@ type AccountLookupHTTPClient struct {
 	Client *http.Client
 }
 
+type shadowPolicyResponseBody struct {
+	AccountID              string `json:"account_id"`
+	Enabled                bool   `json:"enabled"`
+	ConsentRequired        bool   `json:"consent_required"`
+	DefaultDurationMinutes int    `json:"default_duration_minutes"`
+	MaxDurationMinutes     int    `json:"max_duration_minutes"`
+}
+
 func (c *AccountLookupHTTPClient) GetAccount(ctx context.Context, accountID string) (targetHost, targetUser string, err error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.BaseURL+"/vault/v1/accounts/"+accountID, nil)
 	if err != nil {
@@ -109,13 +117,7 @@ func (c *AccountLookupHTTPClient) GetShadowPolicy(ctx context.Context, accountID
 	if resp.StatusCode != http.StatusOK {
 		return domain.ShadowPolicy{}, fmt.Errorf("get-shadow-policy: status %d", resp.StatusCode)
 	}
-	var out struct {
-		AccountID              string `json:"account_id"`
-		Enabled                bool   `json:"enabled"`
-		ConsentRequired        bool   `json:"consent_required"`
-		DefaultDurationMinutes int    `json:"default_duration_minutes"`
-		MaxDurationMinutes     int    `json:"max_duration_minutes"`
-	}
+	var out shadowPolicyResponseBody
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<10)).Decode(&out); err != nil {
 		return domain.ShadowPolicy{}, err
 	}

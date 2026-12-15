@@ -36,6 +36,7 @@ type secretInjectionOutcomeUnknownResponse struct {
 
 type HTTPServer struct {
 	svc     *application.SessionBrokerService
+	shadow  ShadowApplication
 	metrics http.Handler
 }
 
@@ -47,6 +48,13 @@ func (s *HTTPServer) WithMetrics(handler http.Handler) *HTTPServer {
 
 func NewHTTPServer(svc *application.SessionBrokerService) *HTTPServer {
 	return &HTTPServer{svc: svc}
+}
+
+// WithShadowService installs the ADR-0205 application port. Shadow routes remain
+// unavailable when the deployment has no durable Shadow repository.
+func (s *HTTPServer) WithShadowService(service ShadowApplication) *HTTPServer {
+	s.shadow = service
+	return s
 }
 
 func (s *HTTPServer) Routes() *http.ServeMux {
@@ -289,6 +297,16 @@ func (s *HTTPServer) handleSessionItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if sessionID, tail, ok := strings.Cut(rest, "/shadow-requests/"); ok && strings.HasSuffix(tail, "/decision") {
+		requestID, valid := strings.CutSuffix(tail, "/decision")
+		if !valid || sessionID == "" || requestID == "" || r.Method != http.MethodPost {
+			http.Error(w, "invalid Shadow decision route", http.StatusBadRequest)
+			return
+		}
+		s.handleShadowDecision(w, r, sessionID, requestID)
+		return
+	}
+
 	for suffix, handle := range map[string]func(http.ResponseWriter, *http.Request, string){
 		"/connect":                  s.handleConnect,
 		"/approve":                  s.handleApprove,
@@ -298,6 +316,8 @@ func (s *HTTPServer) handleSessionItem(w http.ResponseWriter, r *http.Request) {
 		"/secret-injection":         s.handleSecretInjection,
 		"/secret-paste-step-up":     s.handleSecretPasteStepUp,
 		"/secret-paste":             s.handleSecretPaste,
+		"/shadow-step-up":           s.handleShadowStepUp,
+		"/shadow-requests":          s.handleShadowRequest,
 	} {
 		if id, ok := strings.CutSuffix(rest, suffix); ok {
 			if r.Method != http.MethodPost {

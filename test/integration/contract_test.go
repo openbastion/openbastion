@@ -236,6 +236,7 @@ var notMirrored = map[string]string{
 	"api-gateway/sessionAlertAcknowledgementRequestBody":     "strict public request DTO: expected_revision only; the user identity is not accepted from the public client",
 	"api-gateway/internalSessionAlertAcknowledgementRequest": "private Gateway-to-Audit Service HTTP/JSON DTO; actor_id is reconstructed from the verified bearer token and emitter comes from the Gateway mTLS certificate (ADR-0136)",
 	"session-broker/checkAccessRequestBody":                  "idem — the Broker's client of it",
+	"session-broker/shadowPolicyResponseBody":                "ADR-0205 strict response projection for the Broker-only Password Vault runtime Shadow policy route; documented in docs/api/rest/session-shadow-internal.md, no Protobuf RPC added",
 	"session-broker/checkAccessResponseBody":                 "idem",
 	"password-vault/shadowPolicyRuntimeResponse":             "ADR-0205 Session Broker-only runtime Shadow policy response; documented in docs/api/rest/session-shadow-internal.md and OpenAPI, no Protobuf RPC added",
 	"password-vault/checkAccessRequestBody":                  "idem — the Vault's client of it",

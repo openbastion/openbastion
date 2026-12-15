@@ -306,6 +306,12 @@ func runService() {
 		log.Printf("session-broker: no notification channel (BREAKGLASS_NOTIFY_URL is not set): approvers have to look at GET /sessions?status=pending_approval")
 	}
 	srv := interfaces.NewHTTPServer(svc)
+	if pgStore != nil {
+		// Shadow observation is enabled only with the durable, attested PostgreSQL repository.
+		shadowSvc := application.NewShadowService(store, pgStore, accounts, authz, mfaAction, audit)
+		srv.WithShadowService(shadowSvc)
+		log.Printf("session-broker: ADR-0205 Shadow request and consent routes enabled (RDP/VNC only)")
+	}
 
 	log.Printf("session-broker listening on :%s (HTTP/JSON — see /NOTES_SANDBOX.md)", port)
 	log.Printf("  -> authorization: %s", authzURL)
