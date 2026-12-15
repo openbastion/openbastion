@@ -1,6 +1,6 @@
 # ADR-0205 — Une session s'observe en lecture seule, par le proxy, avec audit avant la première image
 
-**Statut** `Proposé` · 11 décembre 2026 · en attente du go du propriétaire. La conception a été validée sur maquettes le 11 décembre 2026 ([proposition](../ui/proposition-ui-ux/README.md)) ; cet ADR n'autorise pas à lui seul la mise en œuvre.
+**Statut** `Accepté` · 15 décembre 2026. Décision approuvée par le propriétaire pour mise en œuvre. La conception a été validée sur maquettes le 11 décembre 2026 ([proposition](../ui/proposition-ui-ux/README.md)) ; la mise en œuvre suit le contrat de `docs/architecture/session-shadow-observation.md`.
 
 **Contexte** — Aucune capacité côté serveur ne permet de regarder une session en cours. Les prototypes ne changent qu'un état dans la page. Le flux d'écran a un seul lecteur, le demandeur (ADR-0071). Écran [12](../ui/proposition-ui-ux/ecrans/12-admin-observation-prise-en-main.md).
 

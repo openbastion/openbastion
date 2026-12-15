@@ -1,0 +1,142 @@
+# Session Shadow — architecture d'implémentation (ADR-0205)
+
+**Statut :** contrat d'implémentation initial, aligné sur l'ADR-0205 accepté le 15 décembre 2026.
+
+## Périmètre du premier incrément
+
+- Protocoles : RDP et VNC uniquement. SSH est explicitement reporté à un incrément ultérieur.
+- Un observateur supplémentaire, en lecture seule, sur une session graphique active et déjà enregistrée.
+- Aucun second `EstablishSession`, aucun nouveau scope Vault et aucune nouvelle connexion à la cible.
+- Le demandeur conserve son canal interactif normal. L'observateur ne reçoit ni entrée clavier/souris, ni presse-papiers, ni clé de collage de secret, ni droit de redimensionnement.
+- La fonctionnalité reste désactivée par défaut. Aucune action UI n'est affichée tant que le serveur ne confirme pas la disponibilité effective.
+
+## Autorités et responsabilités
+
+| Composant | Responsabilité | Données interdites |
+| --- | --- | --- |
+| API Gateway | Identité vérifiée, routes publiques, cookies HttpOnly à usage unique, relais WebSocket même origine | Ticket proxy, scope Vault, secret cible |
+| Session Broker | Vérification de session active et attestée, refus de l'auto-observation, Authorization, step-up MFA, justification/ticket, politique de consentement, durée et budget global | Credential cible, contenu des images |
+| Password Vault | Politique Shadow par compte : désactivée par défaut, consentement requis, durée par défaut 30 min ; plafond dur 60 min non configurable | Décision d'autorisation de session |
+| RDP/VNC Proxy | Hub de frames de la session existante, abonnement borné, refus de toute entrée observateur, audit avant première image et à la fin | Nouveau credential ou scope Vault pour l'observateur |
+| Video Recorder | Source durable des frames déjà acquittées ; le flux Shadow ne contourne jamais l'enregistrement | Canal d'entrée observateur |
+| Audit Service | Événements signés et corrélés : demande, refus/consentement, début et fin | Justification ou ticket contenant un secret |
+| Admin UI / User Portal | Demande, consentement, bannière persistante et visualiseur read-only | Autorité d'accès ou horloge de durée |
+
+## Contrôles d'autorisation
+
+1. Le Broker relit la session depuis son stockage et vérifie son MAC, son attestation, son état `active`, son échéance et son protocole (`rdp` ou `vnc`).
+2. L'observateur doit être différent de `RequestedBy`.
+3. Authorization vérifie l'action dédiée `session:observe` sur la ressource `session-observe:account:{accountId}`. Les droits d'administration du compte ou de connexion ne valent pas droit d'observation.
+4. Le step-up MFA est lié à `{actorUserId, sessionId, accountId, protocol, action=session:observe}`. Le grant MFA reste exclusivement dans le Broker et n'est jamais transmis au proxy ni au navigateur.
+5. La justification et la référence de ticket sont obligatoires, bornées, et ne doivent contenir aucun secret.
+6. Le Vault fournit la politique de compte. Le mode par défaut exige le consentement explicite du demandeur. Le mode notification seule doit être explicitement activé par un administrateur autorisé ; la bannière reste obligatoire et non masquable.
+7. Les décisions et changements de statut sont atomiques. Une requête expirée, refusée, déjà consommée ou associée à une session terminée ne peut pas produire de ticket d'observation.
+
+## Durée et budget anti-contournement
+
+- Durée par défaut : 30 minutes. Durée de politique : 1 à 60 minutes.
+- Plafond absolu : 60 minutes cumulées par session cible, tous observateurs, demandes, reconnexions et prolongations confondus.
+- Le budget est conservé côté serveur et persisté ; une reconnexion ne le remet jamais à zéro.
+- La durée réellement consommée est calculée par horloge serveur monotone/UTC contrôlée côté service, jamais par le navigateur.
+- Une prolongation exige une nouvelle demande, un nouveau step-up MFA, une nouvelle vérification Authorization et la politique de consentement applicable. Elle ne peut excéder le budget restant.
+- Une seule observation active par session cible dans le premier incrément. Cette règle évite les courses de budget et les ambiguïtés de consentement.
+
+## Flux de données
+
+```mermaid
+sequenceDiagram
+    participant A as Admin UI
+    participant G as API Gateway
+    participant B as Session Broker
+    participant Z as Authorization
+    participant M as Authentication / MFA
+    participant V as Password Vault
+    participant P as RDP/VNC Proxy
+    participant U as User Portal
+    participant R as Video Recorder
+    participant AU as Audit Service
+
+    A->>G: demande Shadow (motif, ticket, durée)
+    G->>B: identité vérifiée + rôles + demande
+    B->>B: relire session attestée/active, interdire auto-observation
+    B->>Z: session:observe sur compte
+    Z-->>B: décision
+    B->>M: démarrer/vérifier step-up lié à la session
+    M-->>B: grant MFA interne
+    B->>V: lire politique Shadow du compte
+    V-->>B: consentement requis par défaut / durée
+    B->>P: notifier le demandeur sur le flux existant
+    P-->>U: demande de consentement ou notification visible
+    U->>G: décision explicite (si consentement requis)
+    G->>B: décision avec identité vérifiée du demandeur
+    B->>AU: audit de la décision (fail-closed)
+    B->>P: émettre capacité observateur à usage unique
+    A->>G: attachement WebSocket Shadow
+    G->>P: attachement proxy privé sous mTLS
+    P->>AU: session.shadow_started (avant HELLO/première image)
+    P->>A: HELLO read-only + keyframe déjà acquittée
+    P->>A: frames acquittées suivantes
+    P->>R: enregistrement normal inchangé
+    P->>AU: session.shadow_ended (fin ou révocation)
+```
+
+## Hub de frames côté proxy
+
+- Le flux principal reste la seule session de protocole ouverte vers la cible.
+- Le proxy publie vers le hub uniquement les messages de session déjà admis par le pipeline d'enregistrement : HELLO, keyframe, deltas, END. Les frames ne sont jamais montrées à l'observateur avant l'acquittement durable du Video Recorder.
+- Le hub conserve un snapshot borné : dernière keyframe et deltas suivants, afin qu'un observateur puisse initialiser son écran sans ouvrir une seconde connexion cible.
+- Chaque abonné a sa propre file bornée. Une file pleine, un abonné lent ou une erreur d'écriture coupe uniquement cet observateur ; aucune écriture observateur ne bloque le demandeur, le codec ou l'enregistrement.
+- Un nouvel abonné reçoit un HELLO assaini : aucun `PasteKey`, aucun droit clipboard, aucune capacité de resize. Il reçoit ensuite une keyframe valide et les deltas dans l'ordre.
+- Le canal observateur est un sous-protocole distinct. Toute trame client autre qu'un contrôle de fermeture est refusée et ferme l'attachement. Aucun octet n'est transmis à `ScreenSession.Input`.
+- La perte de l'audit, de l'enregistrement ou du flux principal ferme tous les abonnements Shadow, mais ne provoque pas de fermeture artificielle de la session du demandeur au seul motif qu'un observateur est lent.
+
+## Contrats interservices à ajouter
+
+### Gateway → Session Broker
+
+- `POST /sessions/{sessionId}/shadow-step-up` : démarre le challenge MFA, sans champ contrôlé par le client.
+- `POST /sessions/{sessionId}/shadow-requests` : vérifie la preuve MFA, la justification, la référence de ticket et la durée ; crée une demande en attente ou un statut de notification selon la politique.
+- `GET /sessions/{sessionId}/shadow-requests` : lecture bornée de la demande courante par le demandeur ou l'observateur concerné (`request: null` si absente).
+- `POST /sessions/{sessionId}/shadow-requests/{requestId}/decision` : consentement/refus du seul demandeur, vérifié par le Gateway.
+- `POST /sessions/{sessionId}/shadow-requests/{requestId}/end` : fin par l'observateur ou révocation par le demandeur ; une autorité tierce doit avoir le droit dédié `session:observe:revoke`.
+- `POST /sessions/{sessionId}/shadow-attach-ticket` : émet une capacité proxy éphémère après autorisation finale ; la Gateway la conserve côté serveur et ne retourne qu'un ticket applicatif one-shot lié à un cookie HttpOnly.
+
+### Session Broker → Authorization / Authentication / Vault / Proxy
+
+- Authorization : `CheckAccess(actorRoles, "session-observe:account:" + accountId, "session:observe")`.
+- Authentication : `Start`, `Verify`, puis `Consume` d'un grant MFA lié à `session:observe` et à la session précise.
+- Vault : lecture de la politique Shadow par compte (`enabled=false`, consentement requis, durée par défaut 30 minutes) ; l'administration la configure via `PUT /vault/accounts/{accountId}/shadow-policy`, audit `vault.shadow_policy_set`. Le plafond cumulé de 60 minutes est dur et non configurable.
+- Proxy : création d'une capacité observer one-shot et notification du demandeur sur le flux principal ; aucune invocation de `EstablishSession` et aucun scope Vault.
+
+### Proxy → Audit Service
+
+- `session.shadow_started` est acquitté avant HELLO et avant la première image.
+- `session.shadow_ended` est émis à la fermeture, à l'expiration, à la révocation ou à la perte d'une dépendance requise.
+- Les détails bornés corrèlent `sessionId`, `observerUserId`, `requesterUserId`, `requestId`, `protocol`, `reason` et `ticketReference`. Aucun contenu d'écran, secret ou contenu de presse-papiers n'est ajouté aux événements.
+
+## Modèle de persistance à implémenter
+
+- Politique compte : `shadow_enabled BOOLEAN NOT NULL DEFAULT FALSE`, `shadow_consent_required BOOLEAN NOT NULL DEFAULT TRUE`, `shadow_duration_minutes SMALLINT NOT NULL DEFAULT 30`, contrainte `1 <= duration <= 60`.
+- Demande Shadow : identifiant opaque, session, observateur, demandeur, compte, protocole, mode de consentement, motif, référence de ticket, durée demandée, statut, dates de demande/expiration/décision/fin et révision.
+- Budget par session : secondes consommées, réservation de capacité, début actif éventuel, demande courante et verrou/version pour garantir une seule observation et un plafond atomique de 3 600 secondes.
+- Les transitions de demande et de budget doivent être transactionnelles ; les événements d'audit précèdent toute capacité d'accès ou toute image.
+
+## Découpage d'implémentation
+
+1. **Contrats et persistance** : modèle de domaine, migration Vault + Broker, OpenAPI, ports application, tests des règles de budget et des transitions atomiques.
+2. **Autorisation et consentement** : action Authorization dédiée, step-up MFA, politique Vault, API demande/décision et audit fail-closed.
+3. **Proxy** : hub de frames borné, capacité one-shot, sous-protocole Shadow distinct, audit avant la première image et refus absolu des entrées.
+4. **Gateway et interfaces** : cookies/relay, route Admin UI `/sessions/:sessionId/observe`, viewer read-only, consentement et bannière non masquable User Portal, FR/EN.
+5. **Preuves de bout en bout** : RDP et VNC réels, consentement et notification, MFA, audit indisponible, enregistrement indisponible, expiration, révocation, slow consumer, reconnect budget, fuzz et `-race`.
+
+## Critères de sécurité bloquants
+
+- Aucune nouvelle connexion cible et aucun nouveau scope Vault.
+- Aucune entrée observateur ne peut atteindre `ScreenSession.Input`, même si le client forge une trame clavier, souris, clipboard, paste ou resize.
+- Aucune image n'est envoyée avant l'acquittement de `session.shadow_started`.
+- Aucune image n'est envoyée avant l'acquittement durable du Video Recorder.
+- L'observateur ne reçoit pas la clé de collage, les capacités clipboard ou resize.
+- L'échec d'audit refuse le démarrage ou termine uniquement l'observation ; l'échec du flux d'enregistrement met fin à l'observation.
+- Le demandeur conserve son contrôle ; un observateur lent ne bloque jamais sa session.
+- Consentement par défaut, notification seule uniquement sur politique explicite, bannière non masquable dans les deux cas.
+- Plafond de 60 minutes non contournable par reconnexion ou demandes successives.

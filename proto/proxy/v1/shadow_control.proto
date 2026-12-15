@@ -1,0 +1,55 @@
+syntax = "proto3";
+package openbastion.proxy.v1;
+
+import "common/v1/common.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/openbastion/openbastion/proto/proxy/v1;proxyv1";
+
+// ADR-0205 — contrat de contrôle implémenté uniquement par RDP/VNC Proxy.
+// Le flux d'écran lui-même reste un WebSocket privé sous mTLS ; aucune RPC
+// de données n'est ajoutée au ProxyControl commun aux autres protocoles.
+service ShadowProxyControl {
+  rpc CreateShadowAttachment(CreateShadowAttachmentRequest) returns (CreateShadowAttachmentResponse);
+  rpc RevokeShadowAttachment(RevokeShadowAttachmentRequest) returns (RevokeShadowAttachmentResponse);
+  // Publie la demande/l'état Shadow sur le flux écran déjà ouvert par le demandeur.
+  rpc NotifyShadowRequester(NotifyShadowRequesterRequest) returns (NotifyShadowRequesterResponse);
+}
+
+message CreateShadowAttachmentRequest {
+  openbastion.common.v1.RequestContext context = 1;
+  string session_id = 2;
+  string request_id = 3;
+  string observer_user_id = 4;
+  google.protobuf.Timestamp expires_at = 5;
+}
+message CreateShadowAttachmentResponse {
+  string attachment_ticket = 1; // opaque, usage unique, lié à session + observateur + request
+  google.protobuf.Timestamp expires_at = 2;
+}
+message RevokeShadowAttachmentRequest {
+  openbastion.common.v1.RequestContext context = 1;
+  string session_id = 2;
+  string request_id = 3;
+  string observer_user_id = 4;
+}
+message RevokeShadowAttachmentResponse { bool revoked = 1; }
+message NotifyShadowRequesterRequest {
+  openbastion.common.v1.RequestContext context = 1;
+  string session_id = 2;
+  string request_id = 3;
+  string requester_user_id = 4;
+  string observer_display_name = 5;
+  string justification = 6;
+  ShadowNoticeType notice_type = 7;
+  google.protobuf.Timestamp expires_at = 8;
+}
+enum ShadowNoticeType {
+  SHADOW_NOTICE_TYPE_UNSPECIFIED = 0;
+  SHADOW_NOTICE_TYPE_REQUESTED = 1;
+  SHADOW_NOTICE_TYPE_STARTED = 2;
+  SHADOW_NOTICE_TYPE_ENDED = 3;
+  SHADOW_NOTICE_TYPE_REJECTED = 4;
+  SHADOW_NOTICE_TYPE_REVOKED = 5;
+}
+message NotifyShadowRequesterResponse { bool delivered = 1; }

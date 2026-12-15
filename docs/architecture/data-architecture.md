@@ -770,3 +770,73 @@ Les tables déjà livrées sont conservées ici comme référence du schéma ré
 | `mfa_factors` | MFA Service | Facteurs enrôlés par utilisateur (TOTP, WebAuthn, PKI) |
 | `identity_provider_configs` | Connecteurs de fédération | Configuration LDAP/AD/Entra ID/SAML |
 | `secrets_manager_dynamic` | Secrets Manager | Secrets applicatifs à durée de vie courte, distincts de `vault_secrets` (ADR-0005) |
+
+
+## Session Shadow — ADR-0205 (modèle de persistance proposé)
+
+Ces tables sont hébergées par le Session Broker ; la politique est hébergée par le Password Vault. Il s'agit du contrat de migration à implémenter, pas d'un schéma déjà livré.
+
+### Password Vault — politique du compte
+
+```sql
+ALTER TABLE privileged_accounts
+    ADD COLUMN shadow_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+    ADD COLUMN shadow_consent_required BOOLEAN NOT NULL DEFAULT TRUE,
+    ADD COLUMN shadow_duration_minutes SMALLINT NOT NULL DEFAULT 30,
+    ADD CONSTRAINT privileged_accounts_shadow_duration_check
+        CHECK (shadow_duration_minutes BETWEEN 1 AND 60);
+```
+
+`shadow_enabled=false` désactive toute demande Shadow, même si une politique RBAC existe. `shadow_consent_required=true` est le défaut ; `false` n'est accepté que par une configuration explicite administrée et auditée. `shadow_duration_minutes` est la durée par défaut, pas un plafond configurable au-delà de 60 minutes. Le plafond dur est 3 600 secondes par session cible.
+
+### Session Broker — demandes et budget cumulatif
+
+```sql
+CREATE TABLE session_shadow_requests (
+    id                  TEXT PRIMARY KEY CHECK (id ~ '^shd_[0-9a-f]{32}$'),
+    session_id          UUID NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+    observer_user_id    UUID NOT NULL REFERENCES users(id),
+    requester_user_id   UUID NOT NULL REFERENCES users(id),
+    account_id          UUID NOT NULL REFERENCES privileged_accounts(id),
+    protocol            TEXT NOT NULL CHECK (protocol IN ('rdp', 'vnc')),
+    status              TEXT NOT NULL CHECK (status IN (
+        'pending_consent', 'approved', 'rejected', 'notification_required',
+        'active', 'ended', 'expired', 'revoked'
+    )),
+    consent_mode        TEXT NOT NULL CHECK (consent_mode IN ('explicit', 'notification_only')),
+    justification       TEXT NOT NULL CHECK (octet_length(justification) BETWEEN 10 AND 1024),
+    ticket_reference    TEXT NOT NULL CHECK (octet_length(ticket_reference) BETWEEN 1 AND 128),
+    duration_minutes    SMALLINT NOT NULL CHECK (duration_minutes BETWEEN 1 AND 60),
+    requested_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
+    expires_at          TIMESTAMPTZ NOT NULL,
+    decided_at          TIMESTAMPTZ,
+    ended_at            TIMESTAMPTZ,
+    revision            BIGINT NOT NULL DEFAULT 1 CHECK (revision > 0)
+);
+
+CREATE UNIQUE INDEX session_shadow_one_pending_or_active_idx
+    ON session_shadow_requests (session_id)
+    WHERE status IN ('pending_consent', 'approved', 'notification_required', 'active');
+CREATE INDEX session_shadow_observer_recent_idx
+    ON session_shadow_requests (observer_user_id, requested_at DESC, id DESC);
+
+CREATE TABLE session_shadow_budgets (
+    session_id          UUID PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
+    consumed_seconds    INTEGER NOT NULL DEFAULT 0 CHECK (consumed_seconds BETWEEN 0 AND 3600),
+    reserved_seconds    INTEGER NOT NULL DEFAULT 0 CHECK (reserved_seconds BETWEEN 0 AND 3600),
+    reserved_request_id TEXT REFERENCES session_shadow_requests(id),
+    active_request_id   TEXT REFERENCES session_shadow_requests(id),
+    active_since        TIMESTAMPTZ,
+    revision            BIGINT NOT NULL DEFAULT 1 CHECK (revision > 0),
+    CHECK ((reserved_request_id IS NULL) = (reserved_seconds = 0)),
+    CHECK ((active_request_id IS NULL) = (active_since IS NULL)),
+    CHECK (active_request_id IS NULL OR active_request_id = reserved_request_id),
+    CHECK (consumed_seconds + reserved_seconds <= 3600)
+);
+```
+
+La migration réelle doit ajouter les FK/contraintes de cohérence inter-tables qui peuvent l'être sans créer de dépendance circulaire. `session_shadow_budgets` est la ligne de sérialisation par session cible : toutes les réservations, démarrages, fins, expirations et révocations la verrouillent (`SELECT … FOR UPDATE`) dans une transaction. Une seule réservation/observation existe à la fois. Une capacité émise réserve la durée autorisée ; si elle expire sans être consommée, la réservation est libérée. Pendant l'observation active, `reserved_seconds` reste réservé et `active_request_id`/`active_since` sont renseignés ; à la fermeture, le proxy rapporte le temps serveur réellement consommé, arrondi à la seconde supérieure, et le Broker augmente `consumed_seconds` puis libère la réservation inutilisée, sans jamais dépasser 3 600. Une reconnexion, une nouvelle demande ou un changement d'observateur ne réinitialise jamais ce compteur.
+
+Les transitions `pending_consent → approved|rejected`, `approved|notification_required → active`, puis `active → ended|expired|revoked` sont des CAS avec incrément de `revision`. Les événements d'audit qui rendent une transition effective sont acquittés avant le CAS correspondant ou avant toute émission de capacité/image, selon le point d'application décrit dans `docs/api/rest/session-shadow-internal.md`. Les callbacks proxy sont idempotents par `(session_id, request_id)` ; après crash, une tâche de réconciliation compare les demandes actives, les capacités proxy et les dettes d'audit. Aucun grant MFA ni ticket proxy en clair n'est persisté : seul le hash du ticket proxy peut être stocké côté Gateway, avec TTL et consommation atomique.
+
+Le champ `consumed_seconds` exposé dans le message `ShadowRequest` est une projection du budget agrégé `session_shadow_budgets.consumed_seconds`, pas une seconde valeur persistée. La demande conserve justification et référence de ticket non secrètes pour la bannière et l'audit ; les preuves MFA, les frames et tout secret cible sont exclus. Les tables Shadow ne remplacent ni `sessions`, ni le Video Recorder, ni la chaîne d'audit.

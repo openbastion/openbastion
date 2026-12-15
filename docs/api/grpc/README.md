@@ -264,6 +264,33 @@ Ce flux n'est pas un RPC gRPC : il transporte un flux PTY bidirectionnel et util
 
 Le Proxy ne répond `ready` qu'après admission d'enregistrement, récupération du credential via Vault, vérification de la clé hôte, authentification SSH cible et ouverture du PTY. Le message `ready` est un texte JSON strict ; ensuite, les deux sens transportent les octets PTY en trames binaires et le contrôle `resize` en texte JSON strict. Les deux services réappliquent les limites décrites dans ADR-0201 et `pkg/terminalstream`. La fermeture, la révocation, l'expiration ou la perte de l'enregistrement annule le flux et ferme la connexion cible. Le chemin natif SSH TCP demeure inchangé.
 
+## Session Shadow — ADR-0205 (contrat planifié)
+
+Le contrat d'observation est défini dans `proto/access/v1/session_orchestration.proto`,
+`proto/proxy/v1/shadow_control.proto`, `proto/vault/v1/vault.proto` et
+`proto/authentication/v1/action_step_up.proto`. La projection REST publique est dans
+`docs/api/rest/openapi.yaml` ; les routes HTTP/JSON privées Gateway → Broker, les
+ports applicatifs Go et les appels internes sont détaillés dans
+`docs/api/rest/session-shadow-internal.md`.
+
+| Flux | RPC | Garantie normative |
+|---|---|---|
+| Gateway → Broker | `StartShadowStepUp`, `CreateShadowRequest`, `GetCurrentShadowRequest`, `DecideShadowRequest`, `IssueShadowAttachTicket`, `RevokeShadowObservation` | Identité reconstruite dans `RequestContext`; MFA grant conservé dans le Broker; demande et budget atomiques. |
+| Proxy → Broker | `ReportShadowEnded` | Appel mTLS du proxy graphique uniquement ; rapporte la fermeture effective et le temps consommé. |
+| Broker → Vault | `VaultShadowPolicy.GetShadowPolicy` | Politique de compte uniquement, jamais de secret ni de décision d'autorisation. |
+| Gateway → Vault Admin | `VaultAccountAdmin.GetShadowPolicy`, `SetShadowPolicy` | Lecture et configuration par un administrateur de compte ; `vault.shadow_policy_set` acquitté avant persistance. |
+| Broker → Proxy | `ShadowProxyControl.CreateShadowAttachment`, `RevokeShadowAttachment`, `NotifyShadowRequester` (contrats HTTP/JSON sous mTLS) | Capacité opaque one-shot liée à session/demande/observateur ; notification dans le flux existant du demandeur ; aucun `EstablishSession` ni scope Vault. |
+| Gateway → Proxy | WebSocket privé `/internal/v1/shadow` sous mTLS (pas un RPC gRPC) | Ticket proxy présenté côté serveur ; frames seules, aucune trame d'entrée définie. Le transport reste HTTP/WebSocket conformément à ADR-0050. |
+| Broker → Authentication | `MFAActionStepUp` existant, action `session:observe` | Challenge lié à l'acteur, la session, le compte et le protocole ; grant à usage unique, jamais transmis au proxy. |
+
+Le proxy ne publie que des frames déjà acquittées durablement par Video Recorder. Il
+acquitte `session.shadow_started` à Audit Service avant HELLO/keyframe. Une erreur
+d'audit ou d'enregistrement interdit toute image. Le canal observateur est strictement
+unidirectionnel ; un abonné lent est coupé indépendamment du demandeur. RDP/VNC
+uniquement dans le premier incrément ; SSH est reporté.
+
+Ces messages et services Protobuf sont des contrats planifiés, non une déclaration d'implémentation disponible. À l'exception du flux Video Recorder déjà décidé, ils ne créent pas de nouveau transport gRPC : les appels interservices restent HTTP/JSON sous mTLS et le flux Shadow est WebSocket sous mTLS (ADR-0050).
+
 ## 5. Proxy ↔ Vault — le contrat le plus sensible
 
 Modélisé en **deux services distincts** pour matérialiser la séparation d'autorité posée par ADR-0003 : le Broker autorise un *scope*, seul le proxy peut l'échanger contre un secret.

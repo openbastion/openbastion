@@ -1,0 +1,213 @@
+# Contrats internes — Session Shadow (ADR-0205)
+
+**Statut :** proposition contractuelle initiale, sans implémentation applicative. Transport HTTP/JSON sous mTLS (ADR-0050). Les corps internes sont en `snake_case` et doivent être déclarés dans `test/integration/contract_test.go` dès leur implémentation.
+
+## Identités et principes
+
+- Toutes les routes du Session Broker ci-dessous sont appelables uniquement par `api-gateway`, identité issue du SAN SPIFFE mTLS. Le Gateway reconstruit `actor_user_id` et `actor_roles` depuis le jeton vérifié ; le client ne peut jamais fournir ces champs.
+- Les appels Broker → Authorization, Authentication, Password Vault, proxy et Audit utilisent des clients mTLS épinglés (`mtls.Peer`). Aucun secret cible, scope Vault, grant MFA ou capacité proxy ne revient au Gateway ou au navigateur.
+- La session cible est relue depuis le Broker, attestée (ADR-0116), active et d'un protocole `rdp` ou `vnc`. Son `requested_by`, compte, protocole et échéance sont la seule source d'autorité ; aucune donnée de cible n'est acceptée du client.
+- Action Authorization : `session:observe`, ressource exacte `session-observe:account:{privileged_account_id}`. Terminer sa propre observation ou révoquer son propre consentement suit les règles d’acteur ; un tiers exige l’action distincte `session:observe:revoke` sur cette ressource. Aucun droit `session:create`, `session:read`, `session:terminate`, `vault:*` ou rôle administrateur ne se substitue à ces droits.
+- Un seul observateur actif par session cible. L'observateur est distinct du demandeur. Toutes les transitions sont transactionnelles/CAS et fail-closed.
+
+## Gateway → Session Broker
+
+Préfixe du Broker : `/sessions/{session_id}`. Les routes ne sont pas publiques et n'acceptent aucun champ d'identité du client.
+
+| Méthode / chemin | Corps JSON interne | Réponse | Rôle |
+|---|---|---|---|
+| `POST /sessions/{session_id}/shadow-step-up` | `{ "context": { "actor_user_id": "…", "actor_roles": ["…"] } }` | `200 ShadowStepUpStart` | Relit la session, vérifie protocole/état/attestation, interdit l'auto-observation, vérifie Authorization, puis démarre MFA lié à `{actor_user_id, session_id, account_id, protocol, action=session:observe}`. |
+| `POST /sessions/{session_id}/shadow-requests` | `CreateShadowRequestRequest` | `201 ShadowRequest` (consentement) ou `201 ShadowRequest` (notification seule, status `notification_required`) | Revalide toutes les autorités, vérifie puis consomme le challenge MFA, lit la politique Vault, crée la demande et écrit l'audit avant toute capacité. |
+| `GET /sessions/{session_id}/shadow-requests` | `RequestContext` via Gateway | `200 GetCurrentShadowRequestResponse` (`found=false` si aucune demande) | Sert uniquement à l'observateur concerné ou au demandeur de la session ; réponse filtrée, sans capacité ni données internes. |
+| `POST /sessions/{session_id}/shadow-requests/{request_id}/decision` | `DecideShadowRequestRequest` (`approve` ou `reject`) | `200 ShadowRequest` | Seul le demandeur de la session peut décider ; CAS depuis `pending_consent`, audit acquitté avant la transition. |
+| `POST /sessions/{session_id}/shadow-attach-ticket` | `{ "context": {…}, "request_id": "…" }` | `201 IssueShadowAttachTicketResponse` | Revalide la demande autorisée, la durée et le budget ; le Broker demande au proxy une capacité opaque one-shot et la remet au Gateway sous mTLS. Réservé au Gateway. |
+
+| `POST /sessions/{session_id}/shadow-ended` | `{ "context": {…}, "request_id": "…", "consumed_seconds": 123, "reason_code": "…" }` | `200 ReportShadowEndedResponse` | Callback du proxy graphique après fermeture effective ; le SAN mTLS du proxy est l'identité appelante, `actor_user_id` reste vide. Idempotent par request_id. |
+| `POST /sessions/{session_id}/shadow-requests/{request_id}/end` | `{ "context": {…}, "reason_code": "…" }` | `200 RevokeShadowObservationResponse` | L'observateur termine sa propre observation ; le demandeur révoque son consentement ; un tiers exige `session:observe:revoke`. La fermeture proxy est confirmée avant le succès. |
+
+`CreateShadowRequestRequest` (le Gateway construit `context` à partir du JWT vérifié) :
+
+```json
+{
+  "context": {
+    "actor_user_id": "user-123",
+    "actor_roles": ["operator"]
+  },
+  "challenge": "opaque-mfa-challenge",
+  "factor": "totp",
+  "totp_code": "123456",
+  "justification": "Diagnostic de l'incident INC-1234",
+  "ticket_reference": "INC-1234",
+  "duration_minutes": 30
+}
+```
+
+`factor` est `totp` ou `webauthn`; exactement la preuve correspondante est fournie. `challenge` et la preuve ne sont jamais journalisés. `justification` (10–1024 octets UTF-8, sans caractère de contrôle) et `ticket_reference` (1–128 octets, format non secret, sans caractère de contrôle) sont obligatoires. `duration_minutes` est borné par la politique de compte et par le budget restant. L'identité et les rôles sont injectés par le Gateway, pas copiés du JSON client.
+
+`ShadowStepUpStart` :
+
+```json
+{
+  "challenge": "opaque",
+  "expires_in": 120,
+  "factors": ["totp", "webauthn"],
+  "webauthn": {}
+}
+```
+
+`ShadowRequest` (projection, champs sensibles internes omis) :
+
+```json
+{
+  "id": "shd_…",
+  "session_id": "…",
+  "observer_user_id": "…",
+  "requester_user_id": "…",
+  "account_id": "…",
+  "protocol": "rdp",
+  "status": "pending_consent",
+  "consent_mode": "explicit",
+  "justification": "Diagnostic de l'incident INC-1234",
+  "ticket_reference": "INC-1234",
+  "duration_minutes": 30,
+  "requested_at": "…",
+  "expires_at": "…",
+  "decided_at": null,
+  "consumed_seconds": 0
+}
+```
+
+Statuts autorisés : `pending_consent`, `approved`, `rejected`, `notification_required`, `active`, `ended`, `expired`, `revoked`. Une politique `notification_only` passe par `notification_required`, puis `approved` après acquittement technique de la livraison de la notification au flux du demandeur ; aucun consentement explicite n'est demandé, mais la bannière reste visible pendant toute l’observation.
+
+`IssueShadowAttachTicketResponse` est strictement interne :
+
+```json
+{
+  "proxy_attachment_ticket": "opaque-random-one-shot",
+  "expires_at": "…"
+}
+```
+
+La capacité proxy (champ `proxy_attachment_ticket` du contrat interne) est uniquement transmise au Gateway par mTLS, conservée côté serveur et présentée au proxy par le relais privé. Le ticket applicatif public reste distinct et opaque. Il ne figure jamais dans une réponse HTTP publique, un cookie lisible JavaScript, une URL, un log ou une trace.
+
+## Session Broker → dépendances
+
+### Authorization Service
+
+`POST /authz/v1/check-access` avec `actor_roles`, `resource = session-observe:account:{account_id}`, `action = session:observe`. Le Broker vérifie explicitement le résultat `allowed`; erreur ou réponse mal formée = `503`. Une décision positive n'est pas réutilisable pour une autre session, un autre compte ou une autre action.
+
+### Authentication Service
+
+Réutiliser le contrat action-step-up existant (`/auth/v1/internal/action-step-up/start`, `/verify`, `/consume`) avec action exacte `session:observe`. Binding complet : acteur, session, compte, protocole. Le grant est conservé exclusivement en mémoire du Broker le temps de l'opération, consommé une fois, jamais persisté ni transmis au proxy.
+
+### Password Vault
+
+`GET /vault/v1/accounts/{account_id}/shadow-policy` — réponse :
+
+```json
+{
+  "account_id": "…",
+  "enabled": false,
+  "consent_required": true,
+  "default_duration_minutes": 30,
+  "max_duration_minutes": 60
+}
+```
+
+Le Vault possède la politique de compte. L'administrateur la lit et la modifie via `GET/PUT /vault/accounts/{accountId}/shadow-policy`, sous `vault:account-admin:{accountId}` et l'action `vault:account:shadow-policy` ; le Vault émet `vault.shadow_policy_set` avant persistance. Le Broker reste l'autorité sur le droit d'observer et le cycle de vie. Politique absente = valeurs strictes (`enabled=false`, `consent_required=true`, `default_duration_minutes=30`, plafond 60). Toute durée invalide ou supérieure à 60 est une erreur de dépendance et bloque la demande.
+
+### RDP/VNC Proxy
+
+- `POST /internal/v1/shadow/capabilities` (Broker → proxy, mTLS / `CreateShadowAttachment`) : enregistre une capacité aléatoire one-shot liée à `session_id`, `request_id`, `observer_user_id`, `protocol` et `expires_at`. Aucun `EstablishSession`, aucun scope Vault, aucune résolution de cible.
+- `POST /internal/v1/shadow/notice` (`NotifyShadowRequester`, Broker → proxy, mTLS) : publie demande, début, refus, fin ou révocation sur le flux écran déjà ouvert par le demandeur ; aucun nouveau canal réseau ou d’entrée n’est créé.
+- `POST /sessions/{session_id}/shadow-ended` (`ReportShadowEnded`, proxy → Broker, HTTP/JSON sous mTLS) : callback idempotent après fermeture effective, portant uniquement `request_id`, `consumed_seconds` et un `reason_code` borné. Seul le SAN SPIFFE du proxy graphique est admis ; `actor_user_id` doit rester vide.
+- `GET /internal/v1/shadow` (Gateway → proxy, WebSocket HTTP sous mTLS, sous-protocole `openbastion.shadow.v1`) : consomme atomiquement la capacité. Le proxy confirme `attached` puis émet `HELLO` assaini, dernière keyframe acquittée et deltas suivants.
+- Toute trame client autre qu'un contrôle de fermeture est refusée et ferme le seul rattachement. Aucun octet n'est remis à `ScreenSession.Input`. Le proxy n'accepte ni clavier, souris, clipboard, paste, resize, commandes, ni transfert de fichier.
+- Les messages d'écran proviennent du hub du flux RDP/VNC actif, après acquittement Video Recorder. Chaque abonné possède une file bornée indépendante ; dépassement, lenteur ou erreur coupe l'observateur seul.
+- Le proxy acquitte `session.shadow_started` à l'Audit Service avant `attached`, HELLO ou toute image. Audit ou recorder indisponible : aucune image, capacité consommée/révoquée et observation terminée. À la fin, le proxy écrit `session.shadow_ended` ; si l'audit est indisponible, l'observation est déjà fermée et le proxy garde une dette durable de livraison, sans toucher à la session cible.
+
+### Audit Service
+
+Événements signés : `session.shadow_requested`, `session.shadow_decision`, `session.shadow_started`, `session.shadow_ended`, `session.shadow_refused`. L'acteur est l'observateur pour demande/début/fin et le demandeur pour consentement/refus. Détails bornés : `session_id`, `request_id`, `observer_user_id`, `requester_user_id`, `protocol`, `decision`/`reason_code`, `duration_seconds`, `ticket_reference` et `justification_sha256` (empreinte SHA-256, pas le texte complet). La justification et la référence de ticket ne doivent jamais contenir de secret ; le contenu d'écran, les preuves MFA, la capacité et les données de cible sont interdits dans l'audit. Le début est acquitté par le proxy avant toute image ; les demandes/décisions sont auditées avant la transition qui les rend effectives.
+
+## Codes d'erreur internes et publics
+
+| Condition | HTTP | Comportement |
+|---|---:|---|
+| Corps ou preuve invalide | 400 | Aucune mutation ; challenge non consommé sauf tentative MFA explicitement vérifiée par Authentication. |
+| Identité absente / MFA invalide | 401 | Pas de capacité ; réponse générique. |
+| Droit `session:observe` absent, auto-observation, mauvais décideur | 403 | Refus audité selon budget ; ne révèle pas l'existence d'une session à un tiers. |
+| Session/demande introuvable | 404 | Ne révèle pas l'existence à un appelant non autorisé. |
+| Session inactive, demande déjà décidée, observation concurrente, budget épuisé | 409 | Pas de capacité émise. |
+| Budget d'actions ou limite de débit dépassé | 429 | `Retry-After`, aucun traitement aval. |
+| Authorization, MFA, Vault, proxy, recorder, audit ou stockage indisponible | 503 | Fail-closed, aucun ticket/capacité/image ; cause uniquement dans le journal interne. |
+
+## Contrats de transport et sécurité
+
+- WebSocket public même origine uniquement, bearer token exigé pour créer le ticket d'attachement, cookie `ob_shadow_attach` HttpOnly, Secure en TLS, SameSite=Strict, Path limité à `/sessions/{session_id}/shadow`, TTL ≤ 30 s. Le ticket proxy reste en mémoire côté Gateway ; ni query string ni sous-protocole ni corps public.
+- Le cookie et l'attachement sont liés à l'utilisateur authentifié, à la session, à la demande, au protocole et à un identifiant d'attachement ; consommation atomique et one-shot.
+- Le Gateway ne relaie que les frames proxy → navigateur. Les messages navigateur → proxy sont rejetés par défaut ; seul un contrôle de fermeture est toléré. Le sous-protocole Shadow n'est pas le protocole interactif `openbastion.screen.v1`.
+- La Gateway applique la même politique d'origine que le flux écran et ne permet jamais un accès réseau direct au proxy depuis le navigateur.
+- Pas de cache : `Cache-Control: no-store`; tickets, cookies, challenges, grants et preuves exclus des logs, métriques à labels et traces.
+
+## Interfaces Go (ports applicatifs, proposition)
+
+Les interfaces vivent dans les couches `application` du Session Broker ; les adaptateurs HTTP/mTLS sont dans `infrastructure`. Les types de domaine ne dépendent ni de `net/http`, ni de PostgreSQL, ni des clients.
+
+```go
+type ShadowRepository interface {
+    CreateRequest(ctx context.Context, request *ShadowRequest) error
+    GetRequest(ctx context.Context, requestID string) (*ShadowRequest, error)
+    CurrentRequest(ctx context.Context, sessionID string) (*ShadowRequest, error)
+    DecideRequest(ctx context.Context, sessionID, requestID, requesterID, decision string, at time.Time) (bool, error)
+    ReserveBudget(ctx context.Context, sessionID, requestID string, seconds int, at time.Time) (remaining int, err error)
+    StartObservation(ctx context.Context, sessionID, requestID, observerID string, at time.Time, expiresAt time.Time) (bool, error)
+    EndObservation(ctx context.Context, sessionID, requestID string, consumedSeconds int, at time.Time, reason string) (bool, error)
+    RecordProxyEnded(ctx context.Context, sessionID, requestID string, consumedSeconds int, at time.Time, reason string) (bool, error)
+}
+
+type ShadowAuthorization interface {
+    CheckObserve(ctx context.Context, actorID string, roles []string, accountID string) (bool, error)
+}
+type ShadowStepUp interface {
+    Start(ctx context.Context, binding ShadowMFABinding) (ShadowMFAChallenge, error)
+    Verify(ctx context.Context, binding ShadowMFABinding, proof ShadowMFAProof) (ShadowMFAGrant, error)
+    Consume(ctx context.Context, binding ShadowMFABinding, grant string) error
+}
+type ShadowPolicyReader interface {
+    GetShadowPolicy(ctx context.Context, accountID string) (ShadowPolicy, error)
+}
+type ShadowProxy interface {
+    IssueShadowCapability(ctx context.Context, grant ShadowProxyGrant) (ShadowProxyCapability, error)
+    RevokeShadowCapability(ctx context.Context, sessionID, requestID string) error
+    NotifyRequester(ctx context.Context, notice ShadowNotice) error
+}
+type ShadowAuditor interface {
+    EmitShadowEvent(ctx context.Context, event ShadowAuditEvent) error
+}
+```
+
+`ReserveBudget`, `StartObservation`, `EndObservation` et `RecordProxyEnded` doivent être atomiques côté PostgreSQL et sérialisés par `session_id`, y compris entre réplicas. `CreateRequest` doit refuser une deuxième demande active/pending pour la même session. Le proxy est l'autorité de fermeture effective du flux ; le Broker conserve l'état métier et le budget, réconciliés via événements durables.
+
+## Configuration Vault et autorité
+
+- Lecture runtime Broker : `GET /vault/v1/accounts/{account_id}/shadow-policy` via le service `VaultShadowPolicy`, appelant mTLS `session-broker` uniquement.
+- Administration : `GET/PUT /vault/accounts/{accountId}/shadow-policy` via Gateway et `VaultAccountAdmin.GetShadowPolicy` / `SetShadowPolicy`, permission `vault:account-admin:{accountId}` + action `vault:account:shadow-policy`. Le Vault écrit `vault.shadow_policy_set` avant la mise à jour.
+- `enabled=false` par défaut. `consent_required=true` par défaut. `default_duration_minutes` est configurable entre 1 et 60 (défaut 30) ; `max_duration_minutes=60` est constant, non modifiable.
+
+## Séquence normative
+
+1. L'observateur demande le step-up ; Broker relit et atteste la session, vérifie protocole et propriétaire, puis Authorization et MFA binding.
+2. L'observateur soumet MFA + justification + ticket + durée ; Broker vérifie/consomme le grant, lit la politique Vault, réserve le budget et écrit `shadow_requested` avant de créer l'état en attente/autorisé.
+3. En mode consentement, le proxy publie une demande non masquable sur le canal de la session existante ; le demandeur approuve/refuse depuis le portail. En mode notification seule, la bannière est publiée avant l'attachement.
+4. À l'approbation, Broker écrit `shadow_decision` avant le CAS d'état. Le Gateway demande une capacité one-shot au Broker et la garde côté serveur.
+5. Le Gateway ouvre le WebSocket privé vers le proxy. Le proxy consomme la capacité, réserve le slot d'observation, acquitte `shadow_started`, puis seulement envoie HELLO et les frames déjà acquittées par le Recorder.
+6. Expiration, révocation, fin de session, perte du flux/recorder ou fermeture de socket terminent l'observation. Le proxy ferme l'abonné avant d'écrire/mettre en dette `shadow_ended`; la session du demandeur reste active sauf sa propre fin ou perte du pipeline d'enregistrement normal.
+
+## Points de validation avant implémentation
+
+- La notification/bannière du demandeur doit être visible aussi avec un client RDP/VNC natif. Un client natif ne comprend pas le sous-protocole WebSocket Shadow : le proxy doit prouver l'overlay dans le flux protocolaire existant ou utiliser un canal de notification déjà authentifié, sans créer de voie d'entrée. Ce point est un critère bloquant des tests réels RDP/VNC.
+- La durée consommée doit être calculée côté serveur et conservée après redémarrage/reconnexion ; le plafond de 3 600 secondes est commun à toutes les demandes et à tous les observateurs d'une session cible.
+- Le budget est réservé atomiquement avant émission de capacité ; une capacité non consommée libère sa réservation sans créditer de temps consommé.
+- La fermeture du proxy et la fin d'audit doivent être réconciliables après crash sans maintenir une observation active non attestée.
+- Le format de capacité interne doit être un token aléatoire opaque (hash persisté), jamais un JWT autonome contenant les autorisations.
