@@ -15,9 +15,10 @@ import (
 	"strings"
 )
 
-// uiPolicy lets the page load its own scripts, styles and images, and talk to its own origin
-// — nothing inline, nothing from elsewhere, never framed.
-const uiPolicy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+// uiPolicy lets the page load its own scripts, styles, fonts and images, and talk to its own
+// origin — nothing inline, nothing from elsewhere, never framed. font-src 'self' carries Inter and
+// IBM Plex Mono, served with the applications (ADR-0194).
+const uiPolicy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 
 type uiHandler struct {
 	prefix string // "/ui" or "/portal": the mount, without its trailing slash

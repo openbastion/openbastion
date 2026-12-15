@@ -30,7 +30,7 @@ func uiDir(t *testing.T) string {
 	return dir
 }
 
-const wantCSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+const wantCSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 
 func TestUI_EveryAnswerCarriesTheStrictPolicy_AndTheRoutesGetThePage(t *testing.T) {
 	h, err := interfaces.NewUIHandler(uiDir(t))

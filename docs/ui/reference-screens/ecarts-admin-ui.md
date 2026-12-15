@@ -79,6 +79,7 @@ Légende du sens de l'écart : **UI en retard** (la maquette décrit un comporte
   - La palette officielle de la planche (*Navy* `#0B1F3B`, *Cyan* `#00D1FF`, *Blue* `#0B5ED7`, *Dark* `#101F32`) n'est pas dans `@openbastion/design-tokens`, qui a des valeurs voisines (`--ob-palette-navy-900: #0B1E33`, `--ob-palette-cyan-500: #06B6D4`). Seul *Slate* `#64748B` y figure.
   - La marque de l'UI (`BrandMark.tsx`) est un bouclier dessiné à la main ; la planche définit un logo en quatre variantes (couleur et mono, clair et sombre), déjà présent dans `web/packages/icons/assets/logo/`.
   - Polices : la maquette utilise Inter ; les tokens déclarent la pile système (`system-ui, …`).
+  - **Mise à jour du 15 décembre 2026** : ADR-0194 accepté et mis en œuvre — `@openbastion/design-tokens` porte désormais la palette de la planche (`#0B1F3B`, `#00D1FF`, `#0B5ED7`, `#101F32`) et Inter/IBM Plex Mono servies depuis l'application. Les deux constats ci-dessus décrivent l'état antérieur.
 
 ## Priorités proposées
 

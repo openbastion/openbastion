@@ -29,7 +29,7 @@
 | 06, 13 | [Tiroir d'inspection](ecrans/06-admin-inspection.md) | Admin | [Livré] pour 06 ; [Interface] pour 13 |
 | 07 | [Demande de session depuis une ressource](ecrans/07-admin-demande-de-session.md) | Admin | [Interface] |
 | 08 | [Assistant WebAuthn](ecrans/08-authentification-webauthn.md) | Les deux | [Interface] |
-| 09 | [Palette et typographie](ecrans/09-charte.md) | Les deux | [Interface] |
+| 09 | [Palette et typographie](ecrans/09-charte.md) | Les deux | [Livré] |
 | 10 | [États et erreurs](ecrans/10-etats-et-erreurs.md) | Les deux | [Interface] |
 | 11 | [Terminal web SSH](ecrans/11-portail-terminal-ssh.md) | Portail | [Cible] |
 | 12 | [Observation et prise en main](ecrans/12-admin-observation-prise-en-main.md) | Admin | [Cible] |
@@ -38,7 +38,7 @@
 
 ## ADR
 
-Tous `Proposé` : chacun attend le go du propriétaire avant mise en œuvre.
+`0194` est `Accepté` et mis en œuvre (tokens et polices, 15 décembre 2026) ; les autres restent `Proposé` et attendent le go du propriétaire avant mise en œuvre.
 
 | ADR | Sujet | Serveur |
 | --- | --- | --- |
