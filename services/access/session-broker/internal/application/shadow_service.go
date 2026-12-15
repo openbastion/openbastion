@@ -1,0 +1,217 @@
+package application
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/openbastion/openbastion/services/access/session-broker/internal/domain"
+)
+
+const (
+	ShadowObserveResourcePrefix = "session-observe:account:"
+	ShadowObserveAction         = "session:observe"
+)
+
+// ShadowPolicyReader exposes only the account's Shadow policy; it cannot fetch credentials.
+type ShadowPolicyReader interface {
+	GetShadowPolicy(context.Context, string) (domain.ShadowPolicy, error)
+}
+
+type ShadowRequestInput struct {
+	ActorID         string
+	ActorRoles      []string
+	SessionID       string
+	Justification   string
+	TicketReference string
+	DurationMinutes int // zero selects the account's configured default
+	MFAProof        MFAActionProof
+}
+
+// ShadowService owns authorization and lifecycle decisions for read-only observation.
+// It has no target-connect, credential, or proxy-input capability.
+type ShadowService struct {
+	sessions domain.SessionRepository
+	shadow   domain.ShadowRepository
+	policy   ShadowPolicyReader
+	authz    AuthorizationClient
+	mfa      MFAActionClient
+	audit    AuditEmitter
+	now      func() time.Time
+	newID    func() (string, error)
+}
+
+func NewShadowService(sessions domain.SessionRepository, shadow domain.ShadowRepository, policy ShadowPolicyReader,
+	authz AuthorizationClient, mfa MFAActionClient, audit AuditEmitter) *ShadowService {
+	return &ShadowService{sessions: sessions, shadow: shadow, policy: policy, authz: authz, mfa: mfa, audit: audit,
+		now: time.Now, newID: newShadowID}
+}
+
+func (s *ShadowService) WithClock(now func() time.Time) *ShadowService {
+	if now != nil {
+		s.now = now
+	}
+	return s
+}
+
+func (s *ShadowService) WithIDGenerator(next func() (string, error)) *ShadowService {
+	if next != nil {
+		s.newID = next
+	}
+	return s
+}
+
+func newShadowID() (string, error) {
+	var raw [16]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		return "", err
+	}
+	return "shd_" + hex.EncodeToString(raw[:]), nil
+}
+
+func (s *ShadowService) binding(ctx context.Context, actorID string, actorRoles []string, sessionID string) (*domain.Session, MFAActionBinding, domain.ShadowPolicy, error) {
+	if actorID == "" || sessionID == "" {
+		return nil, MFAActionBinding{}, domain.ShadowPolicy{}, domain.ErrForbidden
+	}
+	if s.sessions == nil || s.shadow == nil || s.policy == nil || s.authz == nil || s.mfa == nil || s.audit == nil {
+		return nil, MFAActionBinding{}, domain.ShadowPolicy{}, domain.ErrUnavailable
+	}
+	sess, err := s.sessions.Get(ctx, sessionID)
+	if err != nil {
+		if errors.Is(err, domain.ErrNotFound) || errors.Is(err, domain.ErrMetadataIntegrity) {
+			return nil, MFAActionBinding{}, domain.ShadowPolicy{}, err
+		}
+		return nil, MFAActionBinding{}, domain.ShadowPolicy{}, fmt.Errorf("%w: reading target session: %v", domain.ErrUnavailable, err)
+	}
+	if err := sess.RequireAttested(); err != nil {
+		return nil, MFAActionBinding{}, domain.ShadowPolicy{}, err
+	}
+	if actorID == sess.RequestedBy {
+		return nil, MFAActionBinding{}, domain.ShadowPolicy{}, domain.ErrForbidden
+	}
+	if sess.EffectiveStatus(s.now()) != domain.StatusActive {
+		return nil, MFAActionBinding{}, domain.ShadowPolicy{}, domain.ErrConflict
+	}
+	if sess.Protocol != domain.ShadowProtocolRDP && sess.Protocol != domain.ShadowProtocolVNC {
+		return nil, MFAActionBinding{}, domain.ShadowPolicy{}, domain.ErrUnsupportedProtocol
+	}
+	policy, err := s.policy.GetShadowPolicy(ctx, sess.PrivilegedAccountID)
+	if err != nil {
+		return nil, MFAActionBinding{}, domain.ShadowPolicy{}, fmt.Errorf("%w: reading account Shadow policy: %v", domain.ErrUnavailable, err)
+	}
+	if err := policy.Validate(); err != nil {
+		return nil, MFAActionBinding{}, domain.ShadowPolicy{}, fmt.Errorf("%w: invalid account Shadow policy", domain.ErrUnavailable)
+	}
+	if !policy.Enabled {
+		return nil, MFAActionBinding{}, domain.ShadowPolicy{}, domain.ErrShadowDisabled
+	}
+	allowed, _, err := s.authz.CheckAccess(ctx, actorRoles, ShadowObserveResourcePrefix+sess.PrivilegedAccountID, ShadowObserveAction)
+	if err != nil {
+		return nil, MFAActionBinding{}, domain.ShadowPolicy{}, fmt.Errorf("%w: checking Shadow permission: %v", domain.ErrUnavailable, err)
+	}
+	if !allowed {
+		if err := s.audit.EmitEvent(ctx, actorID, "session.shadow_refused", "session", sess.ID, false); err != nil {
+			return nil, MFAActionBinding{}, domain.ShadowPolicy{}, fmt.Errorf("%w: auditing refused Shadow request: %v", domain.ErrUnavailable, err)
+		}
+		return nil, MFAActionBinding{}, domain.ShadowPolicy{}, domain.ErrForbidden
+	}
+	binding := MFAActionBinding{ActorUserID: actorID, SessionID: sess.ID, AccountID: sess.PrivilegedAccountID, Protocol: sess.Protocol, Action: ShadowObserveAction}
+	return sess, binding, policy, nil
+}
+
+// StartStepUp creates an action-bound MFA challenge. Its binding is derived only from the
+// verified caller and the attested target session, never from client-supplied account/protocol.
+func (s *ShadowService) StartStepUp(ctx context.Context, actorID string, actorRoles []string, sessionID string) (MFAActionStart, error) {
+	_, binding, _, err := s.binding(ctx, actorID, actorRoles, sessionID)
+	if err != nil {
+		return MFAActionStart{}, err
+	}
+	challenge, err := s.mfa.Start(ctx, binding)
+	if err != nil {
+		return MFAActionStart{}, fmt.Errorf("%w: starting Shadow step-up: %v", domain.ErrUnavailable, err)
+	}
+	return challenge, nil
+}
+
+// Request consumes a one-use MFA grant before persisting a bounded request. The only possible
+// protocols are RDP/VNC; no target reconnection, Vault scope, credential, or observer input is
+// created by this service.
+func (s *ShadowService) Request(ctx context.Context, in ShadowRequestInput) (*domain.ShadowRequest, error) {
+	sess, binding, policy, err := s.binding(ctx, in.ActorID, in.ActorRoles, in.SessionID)
+	if err != nil {
+		return nil, err
+	}
+	duration := in.DurationMinutes
+	if duration == 0 {
+		duration = policy.DefaultDurationMinutes
+	}
+	if duration < 1 || duration > domain.ShadowMaximumMinutes {
+		return nil, domain.ErrInvalidShadowRequest
+	}
+	id, err := s.newID()
+	if err != nil {
+		return nil, fmt.Errorf("%w: generating Shadow request id", domain.ErrUnavailable)
+	}
+	now := s.now().UTC()
+	consentMode, status := domain.ShadowConsentExplicit, domain.ShadowPendingConsent
+	if !policy.ConsentRequired {
+		consentMode, status = domain.ShadowConsentNotificationOnly, domain.ShadowNotificationRequired
+	}
+	request := &domain.ShadowRequest{
+		ID: id, SessionID: sess.ID, ObserverUserID: in.ActorID, RequesterUserID: sess.RequestedBy,
+		AccountID: sess.PrivilegedAccountID, Protocol: sess.Protocol, Status: status, ConsentMode: consentMode,
+		Justification: in.Justification, TicketReference: in.TicketReference, DurationMinutes: duration,
+		RequestedAt: now, ExpiresAt: sess.ExpiresAt.UTC(), Revision: 1,
+	}
+	if err := request.Validate(); err != nil {
+		return nil, err
+	}
+	grant, err := s.mfa.Verify(ctx, binding, in.MFAProof)
+	if err != nil {
+		return nil, fmt.Errorf("%w: verifying Shadow step-up: %v", domain.ErrUnavailable, err)
+	}
+	if grant.Grant == "" {
+		return nil, domain.ErrForbidden
+	}
+	if err := s.mfa.Consume(ctx, binding, grant.Grant); err != nil {
+		return nil, fmt.Errorf("%w: consuming Shadow step-up: %v", domain.ErrUnavailable, err)
+	}
+	// Audit is acknowledged before the request can become visible or actionable.
+	if err := s.audit.EmitEventWithDetails(ctx, in.ActorID, "session.shadow_requested", "session", sess.ID,
+		map[string]string{"protocol": sess.Protocol, "shadow_request_id": id, "consent_mode": consentMode}, true); err != nil {
+		return nil, fmt.Errorf("%w: auditing Shadow request: %v", domain.ErrUnavailable, err)
+	}
+	if err := s.shadow.CreateShadowRequest(ctx, request); err != nil {
+		return nil, fmt.Errorf("%w: persisting Shadow request: %v", domain.ErrUnavailable, err)
+	}
+	return request, nil
+}
+
+// Decide is requester-only and uses the repository's atomic compare-and-swap. The audit
+// acknowledgement precedes the state transition; a racing/duplicate decision cannot win twice.
+func (s *ShadowService) Decide(ctx context.Context, actorID, sessionID, requestID, decision string) (bool, error) {
+	if actorID == "" || sessionID == "" || requestID == "" {
+		return false, domain.ErrForbidden
+	}
+	if s.shadow == nil || s.audit == nil {
+		return false, domain.ErrUnavailable
+	}
+	request, _, err := s.shadow.GetShadowRequest(ctx, sessionID, requestID)
+	if err != nil {
+		return false, err
+	}
+	if request.RequesterUserID != actorID {
+		return false, domain.ErrForbidden
+	}
+	if decision != domain.ShadowDecisionApprove && decision != domain.ShadowDecisionReject {
+		return false, domain.ErrInvalidShadowRequest
+	}
+	if err := s.audit.EmitEventWithDetails(ctx, actorID, "session.shadow_decision", "session", sessionID,
+		map[string]string{"protocol": request.Protocol, "shadow_request_id": requestID, "decision": decision}, true); err != nil {
+		return false, fmt.Errorf("%w: auditing Shadow decision: %v", domain.ErrUnavailable, err)
+	}
+	return s.shadow.DecideShadowRequest(ctx, sessionID, requestID, actorID, decision, s.now().UTC())
+}
