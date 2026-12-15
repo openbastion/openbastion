@@ -4,6 +4,7 @@ import { Notice } from "../../shared/Notice";
 import { useSignedIn } from "../../shared/session";
 import { AdminPage } from "../../shared/ui/AdminPage";
 import { ScreenProfileDialog } from "./ScreenProfileDialog";
+import { BrowserSFTPPolicyDialog } from "./BrowserSFTPPolicyDialog";
 import { KerberosDialog } from "./KerberosDialog";
 import { ReferenceMetric } from "../../shared/ui/ReferenceMetric";
 import { ReferencePager } from "../../shared/ui/ReferencePager";
@@ -104,6 +105,7 @@ export function Accounts({
   const [viewNotice, setViewNotice] = useState<string>();
   const [accountAction, setAccountAction] = useState<{ kind: "disable" | "rotate"; account: Account }>();
   const [screenProfileFor, setScreenProfileFor] = useState<Account>();
+  const [browserSFTPPolicyFor, setBrowserSFTPPolicyFor] = useState<Account>();
   const [kerberosFor, setKerberosFor] = useState<Account>();
   const [approvals, setApprovals] = useState<Page<Session>>();
   const [approvalsError, setApprovalsError] = useState<unknown>();
@@ -296,6 +298,11 @@ export function Accounts({
       setOk(undefined);
       setScreenProfileFor(a);
     },
+    browserSFTPPolicy(a) {
+      setError(undefined);
+      setOk(undefined);
+      setBrowserSFTPPolicyFor(a);
+    },
     kerberos(a) {
       setError(undefined);
       setOk(undefined);
@@ -390,7 +397,7 @@ export function Accounts({
       }
       hints={[t("accounts.hints.rotation"), t("accounts.hints.hostKey"), t("accounts.hints.tls")]}
     >
-      <Notice error={accountAction || screenProfileFor || kerberosFor || approvalDecision ? undefined : error} ok={accountAction || screenProfileFor || kerberosFor || approvalDecision ? undefined : ok} />
+      <Notice error={accountAction || screenProfileFor || browserSFTPPolicyFor || kerberosFor || approvalDecision ? undefined : error} ok={accountAction || screenProfileFor || browserSFTPPolicyFor || kerberosFor || approvalDecision ? undefined : ok} />
       {onboardOpen && can("accounts.onboard") ? (
         <div id="onboard-account">
           <OnboardAccount onDone={(id) => act(t("accounts.notices.onboarded", { id }), async () => undefined)} />
@@ -657,6 +664,26 @@ export function Accounts({
             try {
               await api.request("PUT", `${accountPath(account.id)}/screen-profile`, { screenProfile });
               setOk(screenProfile ? t("accounts.notices.screenProfileSet", { id: account.id }) : t("accounts.notices.screenProfileRemoved", { id: account.id }));
+              setError(undefined);
+              load();
+              return true;
+            } catch (err) {
+              setError(err);
+              return false;
+            }
+          }}
+        />
+      ) : null}
+      {browserSFTPPolicyFor ? (
+        <BrowserSFTPPolicyDialog
+          account={browserSFTPPolicyFor}
+          error={error instanceof ApiError ? `${error.status} — ${error.message}` : error ? String((error as Error)?.message ?? error) : undefined}
+          onCancel={() => setBrowserSFTPPolicyFor(undefined)}
+          onSave={async (browserSftpPolicy) => {
+            const account = browserSFTPPolicyFor;
+            try {
+              await api.request("PUT", `${accountPath(account.id)}/browser-sftp-policy`, { browserSftpPolicy });
+              setOk(t("accounts.notices.browserSFTPPolicySet", { id: account.id }));
               setError(undefined);
               load();
               return true;

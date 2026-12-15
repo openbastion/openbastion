@@ -78,9 +78,14 @@ type Codec struct {
 
 	// Mode is what the client asked for on its session channel (ADR-0038): an interactive
 	// shell (the zero value), the SFTP subsystem, or a legacy scp sink or source (SCP).
-	Mode  Mode
-	SCP   SCPCommand
-	Rsync RsyncCommand // ModeRsync: the accepted rsync server command (ADR-0082)
+	Mode Mode
+	// BrowserSFTP enables the stricter allowlist, quotas and correlated audit
+	// records used only by the browser SFTP transport (ADR-0202).
+	BrowserSFTP                bool
+	BrowserSFTPUploadEnabled   bool
+	BrowserSFTPDownloadEnabled bool
+	SCP                        SCPCommand
+	Rsync                      RsyncCommand // ModeRsync: the accepted rsync server command (ADR-0082)
 
 	// MaxBytesPerSecond bounds the session's bytes, each way, in every mode (ADR-0172); 0 is no
 	// limit. When set, the limit is recorded once, before anything is relayed.
@@ -315,7 +320,7 @@ func (c *Codec) passShellExit(ctx context.Context, client io.ReadWriter, session
 
 // relayTransfer relays an SFTP or SCP session (ADR-0038), each transfer recorded before it is
 // relayed, or an rsync session (ADR-0082), recorded before the target starts it and when it ends. The target's exit status goes back to the client, as an SSH server would send it.
-func (c *Codec) relayTransfer(ctx context.Context, client io.ReadWriter, session *ssh.Session) error {
+func (c *Codec) relayTransfer(ctx context.Context, client io.ReadWriter, session *ssh.Session) (retErr error) {
 	if c.Events == nil {
 		return fmt.Errorf("sshcodec: a transfer session needs an event recorder")
 	}
@@ -335,9 +340,20 @@ func (c *Codec) relayTransfer(ctx context.Context, client io.ReadWriter, session
 		if err := session.RequestSubsystem("sftp"); err != nil {
 			return fmt.Errorf("target sftp subsystem: %w", err)
 		}
+		if c.OnReady != nil {
+			c.OnReady()
+		}
 		w := newSFTPWatch(c.Events)
+		if c.BrowserSFTP {
+			w = newBrowserSFTPWatch(c.Events, c.BrowserSFTPUploadEnabled, c.BrowserSFTPDownloadEnabled)
+			defer func() {
+				if err := w.finishIncomplete(ctx); err != nil {
+					retErr = errors.Join(retErr, err)
+				}
+			}()
+		}
 		up = func() error { return w.clientToTarget(ctx, client, stdin) }
-		down = func() error { return w.targetToClient(stdout, client) }
+		down = func() error { return w.targetToClient(ctx, stdout, client) }
 	case ModeSCP:
 		if err := c.Events.RecordEvent(ctx, fmt.Sprintf("scp %s %s", map[bool]string{true: "upload to", false: "download from"}[c.SCP.Upload], q(c.SCP.Path))); err != nil {
 			return err

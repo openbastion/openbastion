@@ -887,6 +887,44 @@ func TestHandleVaultAccountItem_SetScreenProfileTakesOnlyTheProfileFromTheClient
 	}
 }
 
+// PUT /vault/accounts/{id}/browser-sftp-policy (ADR-0202): only the two direction grants
+// come from the client; the Gateway supplies the actor from the verified token.
+func TestHandleVaultAccountItem_SetBrowserSFTPPolicyTakesOnlyDirectionGrants(t *testing.T) {
+	const validToken = "tok-admin"
+	authSrv := newFakeTokenVerifierServer(t, validToken, "user_admin", "admin1", []string{"operator"})
+	defer authSrv.Close()
+	broker := newCapturingSessionBroker(t)
+	defer broker.srv.Close()
+	vault := newCapturingVault(t)
+	defer vault.srv.Close()
+	gw := newTestGateway(t, authSrv.URL, broker.srv.URL, vault.srv.URL, "")
+	put := func(path, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPut, path, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+validToken)
+		rec := httptest.NewRecorder()
+		gw.Routes().ServeHTTP(rec, req)
+		return rec
+	}
+	if rec := put("/vault/accounts/acc1/browser-sftp-policy", `{"browserSftpPolicy":{"uploadEnabled":true}}`); rec.Code != http.StatusBadRequest || vault.lastPinPath != "" {
+		t.Fatalf("missing direction: %d forwarded=%q", rec.Code, vault.lastPinPath)
+	}
+	if rec := put("/vault/accounts/a/b/browser-sftp-policy", `{"browserSftpPolicy":{"uploadEnabled":true,"downloadEnabled":false}}`); rec.Code != http.StatusNotFound || vault.lastPinPath != "" {
+		t.Fatalf("nested path: %d forwarded=%q", rec.Code, vault.lastPinPath)
+	}
+	if rec := put("/vault/accounts/acc1/browser-sftp-policy", `{"browserSftpPolicy":{"uploadEnabled":true,"downloadEnabled":false},"actorId":"root","actorRoles":["vault-admin"],"targetHost":"evil"}`); rec.Code != http.StatusBadRequest || vault.lastPinPath != "" {
+		t.Fatalf("untrusted actor or extra field accepted: %d forwarded=%q", rec.Code, vault.lastPinPath)
+	}
+	rec := put("/vault/accounts/acc1/browser-sftp-policy", `{"browserSftpPolicy":{"uploadEnabled":true,"downloadEnabled":false}}`)
+	if rec.Code != http.StatusOK || vault.lastPinPath != "/vault/v1/accounts/acc1/browser-sftp-policy" {
+		t.Fatalf("%d forwarded to %q", rec.Code, vault.lastPinPath)
+	}
+	policy, _ := vault.lastPin["browserSftpPolicy"].(map[string]any)
+	roles, _ := vault.lastPin["actorRoles"].([]any)
+	if policy["uploadEnabled"] != true || policy["downloadEnabled"] != false || vault.lastPin["actorId"] != "user_admin" || len(roles) != 1 || roles[0] != "operator" {
+		t.Fatalf("forwarded %v", vault.lastPin)
+	}
+}
+
 // PUT /vault/accounts/{id}/kerberos (ADR-0100): the realm and KDCs are the client's, in their
 // known fields; the author and roles are the token's; a service principal never rides along.
 func TestHandleVaultAccountItem_SetKerberosTakesOnlyTheRealmAndKDCsFromTheClient(t *testing.T) {

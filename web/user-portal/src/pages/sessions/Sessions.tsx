@@ -43,13 +43,15 @@ function actionProblem(err: unknown, kind: "connect" | "terminate"): Notice {
   }
 }
 
-export function Sessions({ api, requester, accountNames, onSignOut, onOpenTerminal, terminalEnabled }: {
+export function Sessions({ api, requester, accountNames, onSignOut, onOpenTerminal, terminalEnabled, onOpenSFTP, sftpEnabled }: {
   api: Api;
   requester: string;
   accountNames: ReadonlyMap<string, string>;
   onSignOut: () => void;
   onOpenTerminal: (sessionId: string) => void;
   terminalEnabled: boolean;
+  onOpenSFTP: (sessionId: string) => void;
+  sftpEnabled: boolean;
 }) {
   const [status, setStatus] = useState("");
   const [list, setList] = useState<List>({ phase: "loading" });
@@ -236,6 +238,8 @@ export function Sessions({ api, requester, accountNames, onSignOut, onOpenTermin
                     onConnect={() => void connect(s)}
                     onOpenTerminal={() => onOpenTerminal(s.id)}
                     terminalEnabled={terminalEnabled}
+                    onOpenSFTP={() => onOpenSFTP(s.id)}
+                    sftpEnabled={sftpEnabled}
                     onOpenScreen={() => void openScreen(s)}
                     onAskTerminate={() => { setConfirming(s.id); setNotice(null); }}
                     onCancel={() => setConfirming(null)}
@@ -257,13 +261,15 @@ export function Sessions({ api, requester, accountNames, onSignOut, onOpenTermin
   );
 }
 
-function SessionActions({ s, busy, confirming, onConnect, onOpenTerminal, terminalEnabled, onOpenScreen, onAskTerminate, onCancel, onTerminate, label }: {
+function SessionActions({ s, busy, confirming, onConnect, onOpenTerminal, terminalEnabled, onOpenSFTP, sftpEnabled, onOpenScreen, onAskTerminate, onCancel, onTerminate, label }: {
   s: MySession;
   busy: string | null;
   confirming: boolean;
   onConnect: () => void;
   onOpenTerminal: () => void;
   terminalEnabled: boolean;
+  onOpenSFTP: () => void;
+  sftpEnabled: boolean;
   onOpenScreen: () => void;
   onAskTerminate: () => void;
   onCancel: () => void;
@@ -286,6 +292,7 @@ function SessionActions({ s, busy, confirming, onConnect, onOpenTerminal, termin
       {s.protocol === "ssh" ? (
         <>
         {terminalEnabled ? <Button type="button" variant="primary" disabled={working} aria-label={text.terminal.open} onClick={onOpenTerminal}>{text.terminal.open}</Button> : null}
+        {sftpEnabled ? <Button type="button" variant="secondary" disabled={working} aria-label={text.sftp.open} onClick={onOpenSFTP}>{text.sftp.open}</Button> : null}
         <Button type="button" variant="secondary" disabled={working} aria-label={text.sessions.connectLabel(label)} onClick={onConnect}>
           {busy === s.id ? text.sessions.connecting : text.sessions.connect}
         </Button>

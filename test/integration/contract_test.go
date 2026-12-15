@@ -66,7 +66,7 @@ var contractPairs = []contractPair{
 		map[string]string{"ttl_seconds": whyTTL}, map[string]string{"context": whyContext, "expires_at": whyExpiresAt, "clipboard_to_target": whyNoClipboard, "clipboard_from_target": whyNoClipboard, "screen_channel": whyNoScreen, "color_depth": whyNoScreen}},
 	{"services/proxy/ssh-proxy/internal/interfaces/http.go", "establishSessionResponse", "proto/proxy/v1/proxy_control.proto", "EstablishSessionResponse", nil, nil},
 	{"services/proxy/rdp-vnc-proxy/internal/interfaces/http.go", "establishRequest", "proto/proxy/v1/proxy_control.proto", "EstablishSessionRequest",
-		map[string]string{"ttl_seconds": whyTTL}, map[string]string{"context": whyContext, "target_host": "the proxy resolves the target from the one-use Vault scope", "target_user": "the proxy resolves the username from the one-use Vault scope", "expires_at": "the HTTP request supplies ttl_seconds; the proxy computes the absolute expiry"}},
+		map[string]string{"ttl_seconds": whyTTL}, map[string]string{"context": whyContext, "target_host": "the proxy resolves the target from the one-use Vault scope", "target_user": "the proxy resolves the username from the one-use Vault scope", "expires_at": "the HTTP request supplies ttl_seconds; the proxy computes the absolute expiry", "browser_sftp_upload_enabled": whyBrowserSFTP, "browser_sftp_download_enabled": whyBrowserSFTP}},
 	{"services/proxy/rdp-vnc-proxy/internal/interfaces/http.go", "establishResponse", "proto/proxy/v1/proxy_control.proto", "EstablishSessionResponse", nil, nil},
 	{"services/proxy/rdp-vnc-proxy/internal/interfaces/http.go", "revokeRequest", "proto/proxy/v1/proxy_control.proto", "TerminateSessionRequest",
 		map[string]string{"ttl_seconds": "how long the proxy must remember the revocation (ADR-0018)"}, map[string]string{"context": whyContext}},
@@ -318,6 +318,7 @@ func goJSONFields(t *testing.T, root, file string) map[string][]string {
 // whyKerberosRDP: Kerberos settings are set on RDP accounts only (ADR-0100); the Vault never hands
 // them for an SSH account, and the SSH proxy has nothing to do with them.
 const whyKerberosRDP = "Kerberos is for RDP accounts only (ADR-0100): the Vault never sets it on an SSH account"
+const whyBrowserSFTP = "Browser SFTP is SSH-only (ADR-0202): RDP/VNC proxies do not accept browser SFTP grants"
 
 func TestContract_EveryInternalRouteCarriesTheFieldsOfItsProtoMessage_OrSaysWhyNot(t *testing.T) {
 	root := repoRoot(t)

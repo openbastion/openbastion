@@ -70,6 +70,29 @@ func (c *AccountLookupHTTPClient) GetScreenProfile(ctx context.Context, accountI
 	return out.ScreenProfile, nil
 }
 
+// GetBrowserSFTPPolicy returns only the account's two browser-transfer grants (ADR-0202).
+func (c *AccountLookupHTTPClient) GetBrowserSFTPPolicy(ctx context.Context, accountID string) (domain.BrowserSFTPPolicy, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.BaseURL+"/vault/v1/accounts/"+url.PathEscape(accountID), nil)
+	if err != nil {
+		return domain.BrowserSFTPPolicy{}, err
+	}
+	resp, err := orDefault(c.Client).Do(req)
+	if err != nil {
+		return domain.BrowserSFTPPolicy{}, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return domain.BrowserSFTPPolicy{}, fmt.Errorf("get-account: status %d", resp.StatusCode)
+	}
+	var out struct {
+		BrowserSFTPPolicy domain.BrowserSFTPPolicy `json:"browserSftpPolicy"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&out); err != nil {
+		return domain.BrowserSFTPPolicy{}, err
+	}
+	return out.BrowserSFTPPolicy, nil
+}
+
 // CheckAccount is application.AccountLookup.CheckAccount: the same read of the account, its
 // pinned host key looked at — never the key itself, only whether there is one — and whether
 // it requires another person's approval (ADR-0067).

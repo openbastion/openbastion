@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/coder/websocket"
+	"github.com/openbastion/openbastion/pkg/sftpstream"
 	"github.com/openbastion/openbastion/pkg/terminalstream"
 )
 
@@ -39,14 +40,14 @@ type terminalAttachAck struct {
 	AttachID string `json:"attachId"`
 }
 
-func (g *GatewayServer) handleSSHTerminalAttachTicket(w http.ResponseWriter, r *http.Request, id identity, sessionID string) {
+func (g *GatewayServer) handleSSHTerminalAttachTicket(w http.ResponseWriter, r *http.Request, id identity, sessionID, channel string) {
 	w.Header().Set("Cache-Control", "no-store")
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	if g.sshTerminalSessions == nil || g.sshTerminalDialer == nil {
-		http.Error(w, "SSH web terminal unavailable", http.StatusServiceUnavailable)
+	if g.sshTerminalSessions == nil || g.sshTerminalDialer == nil || (channel == "sftp" && !g.sshSFTPEnabled) {
+		http.Error(w, "SSH browser channel unavailable", http.StatusServiceUnavailable)
 		return
 	}
 	cookie, err := r.Cookie("ob_session_attach")
@@ -60,16 +61,16 @@ func (g *GatewayServer) handleSSHTerminalAttachTicket(w http.ResponseWriter, r *
 		http.Error(w, "invalid attach ticket request", http.StatusBadRequest)
 		return
 	}
-	ticket, expires, err := g.sshTerminalSessions.IssueAttachTicket(r.Context(), cookie.Value, sessionID, id.UserID, body.AttachID, time.Now())
+	ticket, expires, err := g.sshTerminalSessions.IssueAttachTicketForChannel(r.Context(), cookie.Value, sessionID, id.UserID, body.AttachID, channel, time.Now())
 	if err != nil {
 		http.Error(w, "attach ticket unavailable", http.StatusConflict)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(terminalAttachTicketResponse{Ticket: ticket, AttachID: body.AttachID, Protocol: "ssh", Channel: "terminal", ExpiresAt: expires})
+	_ = json.NewEncoder(w).Encode(terminalAttachTicketResponse{Ticket: ticket, AttachID: body.AttachID, Protocol: "ssh", Channel: channel, ExpiresAt: expires})
 }
 
-func (g *GatewayServer) handleSSHTerminalAttach(w http.ResponseWriter, r *http.Request, sessionID string) {
+func (g *GatewayServer) handleSSHTerminalAttach(w http.ResponseWriter, r *http.Request, sessionID, channel string) {
 	if r.Method != http.MethodGet {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
@@ -78,8 +79,8 @@ func (g *GatewayServer) handleSSHTerminalAttach(w http.ResponseWriter, r *http.R
 		http.Error(w, "query parameters are not accepted", http.StatusBadRequest)
 		return
 	}
-	if g.sshTerminalSessions == nil || g.sshTerminalDialer == nil {
-		http.Error(w, "SSH web terminal unavailable", http.StatusServiceUnavailable)
+	if g.sshTerminalSessions == nil || g.sshTerminalDialer == nil || (channel == "sftp" && !g.sshSFTPEnabled) {
+		http.Error(w, "SSH browser channel unavailable", http.StatusServiceUnavailable)
 		return
 	}
 	cookie, err := r.Cookie("ob_session_attach")
@@ -88,7 +89,14 @@ func (g *GatewayServer) handleSSHTerminalAttach(w http.ResponseWriter, r *http.R
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	client, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{terminalstream.BrowserSubprotocol}, OriginPatterns: g.screenOrigins})
+	browserSubprotocol := terminalstream.BrowserSubprotocol
+	if channel == "sftp" {
+		browserSubprotocol = sftpstream.BrowserSubprotocol
+	} else if channel != "terminal" {
+		http.Error(w, "unsupported SSH channel", http.StatusNotFound)
+		return
+	}
+	client, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{browserSubprotocol}, OriginPatterns: g.screenOrigins})
 	if err != nil {
 		return
 	}
@@ -107,7 +115,10 @@ func (g *GatewayServer) handleSSHTerminalAttach(w http.ResponseWriter, r *http.R
 		return
 	}
 	attach, err := g.sshTerminalSessions.Consume(r.Context(), cookie.Value, msg.Ticket, sessionID, time.Now())
-	if err != nil {
+	if err != nil || attach.Channel != channel {
+		if err == nil {
+			_ = g.sshTerminalSessions.Release(r.Context(), sessionID, attach.AttachID)
+		}
 		_ = client.Close(websocket.StatusPolicyViolation, "invalid attach ticket")
 		return
 	}
@@ -135,7 +146,20 @@ func (g *GatewayServer) handleSSHTerminalAttach(w http.ResponseWriter, r *http.R
 	}()
 	defer g.sshTerminalRelays.Release(sessionID, attach.AttachID)
 	dialCtx, dialCancel := context.WithTimeout(sessionCtx, terminalstream.HandshakeTimeoutSeconds*time.Second)
-	upstream, err := g.sshTerminalDialer.Dial(dialCtx, attach.Endpoint, attach.Ticket)
+	var upstream *websocket.Conn
+	if channel == "sftp" {
+		dialer, ok := g.sshTerminalDialer.(interface {
+			DialChannel(context.Context, string, string, string) (*websocket.Conn, error)
+		})
+		if !ok {
+			dialCancel()
+			_ = client.Close(websocket.StatusTryAgainLater, "SSH proxy unavailable")
+			return
+		}
+		upstream, err = dialer.DialChannel(dialCtx, attach.Endpoint, attach.Ticket, channel)
+	} else {
+		upstream, err = g.sshTerminalDialer.Dial(dialCtx, attach.Endpoint, attach.Ticket)
+	}
 	dialCancel()
 	if err != nil {
 		_ = client.Close(websocket.StatusTryAgainLater, "SSH proxy unavailable")
@@ -151,17 +175,26 @@ func (g *GatewayServer) handleSSHTerminalAttach(w http.ResponseWriter, r *http.R
 		return
 	}
 	var ready terminalProxyReady
-	if decodeTerminalJSON(readyData, &ready) != nil || ready.Type != "ready" || ready.Protocol != "ssh" || ready.Channel != "terminal" {
+	if decodeTerminalJSON(readyData, &ready) != nil || ready.Type != "ready" || ready.Protocol != "ssh" || ready.Channel != channel {
 		_ = client.Close(websocket.StatusTryAgainLater, "SSH proxy not ready")
 		return
 	}
-	ack, _ := json.Marshal(terminalAttachAck{Type: "attached", Protocol: "ssh", Channel: "terminal", AttachID: attach.AttachID})
+	ack, _ := json.Marshal(terminalAttachAck{Type: "attached", Protocol: "ssh", Channel: channel, AttachID: attach.AttachID})
 	if err := client.Write(sessionCtx, websocket.MessageText, ack); err != nil {
 		return
 	}
-	client.SetReadLimit(terminalstream.MaxFrameBytes)
-	upstream.SetReadLimit(terminalstream.MaxFrameBytes)
-	_ = relaySSHTerminalWebSockets(sessionCtx, client, upstream) // never log tickets or terminal payloads
+	if channel == "sftp" {
+		client.SetReadLimit(sftpstream.MaxFrameBytes)
+		upstream.SetReadLimit(sftpstream.MaxFrameBytes)
+	} else {
+		client.SetReadLimit(terminalstream.MaxFrameBytes)
+		upstream.SetReadLimit(terminalstream.MaxFrameBytes)
+	}
+	if channel == "sftp" {
+		_ = relaySSHSFTPWebSockets(sessionCtx, client, upstream) // SFTP payloads are opaque binary protocol data.
+	} else {
+		_ = relaySSHTerminalWebSockets(sessionCtx, client, upstream) // never log tickets or terminal payloads.
+	}
 }
 
 // decodeTerminalJSON rejects duplicate object keys, unknown fields and trailing JSON.
@@ -206,6 +239,52 @@ func decodeTerminalJSON(data []byte, target any) error {
 		return terminalstream.ErrMalformedControl
 	}
 	return nil
+}
+
+// relaySSHSFTPWebSockets carries only opaque binary SFTP frames. Unlike the
+// terminal channel, SFTP payloads are not UTF-8 and have no resize messages.
+func relaySSHSFTPWebSockets(ctx context.Context, client, upstream *websocket.Conn) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	errs := make(chan error, 2)
+	go func() {
+		for {
+			typ, data, err := client.Read(ctx)
+			if err != nil {
+				errs <- err
+				return
+			}
+			if typ != websocket.MessageBinary || sftpstream.ValidateBinaryFrame(data) != nil {
+				errs <- sftpstream.ErrUnsupportedFrame
+				return
+			}
+			if err := upstream.Write(ctx, websocket.MessageBinary, data); err != nil {
+				errs <- err
+				return
+			}
+		}
+	}()
+	go func() {
+		for {
+			typ, data, err := upstream.Read(ctx)
+			if err != nil {
+				errs <- err
+				return
+			}
+			if typ != websocket.MessageBinary || sftpstream.ValidateBinaryFrame(data) != nil {
+				errs <- sftpstream.ErrUnsupportedFrame
+				return
+			}
+			if err := client.Write(ctx, websocket.MessageBinary, data); err != nil {
+				errs <- err
+				return
+			}
+		}
+	}()
+	err := <-errs
+	cancel()
+	<-errs // join the opposite direction before releasing the attach slot.
+	return err
 }
 
 func relaySSHTerminalWebSockets(ctx context.Context, client, upstream *websocket.Conn) error {

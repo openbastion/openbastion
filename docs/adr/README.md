@@ -164,7 +164,7 @@ Le pipeline proxy partagé, les transferts, la mise à l'échelle et la biblioth
 | 7 | [ADR-0172](0172-le-proxy-ssh-borne-le-debit-de-chaque-session.md) | Le proxy SSH borne le débit de chaque session, dans chaque sens, si l'installation le demande | Accepté |
 | 8 | [ADR-0201](0201-le-terminal-web-ssh-passe-par-la-gateway.md) | Le terminal web SSH passe par la Gateway et le proxy SSH, avec le même enregistrement | Proposé |
 | 9 | [ADR-0215](0215-le-registre-des-rattachements-ssh-web-est-partage-et-les-revocations-sont-diffusees.md) | Le registre des rattachements SSH Web est partagé et les révocations sont diffusées entre réplicas Gateway | Proposé |
-| 9 | [ADR-0202](0202-l-explorateur-sftp-du-navigateur-passe-par-le-proxy-et-s-audite.md) | L'explorateur SFTP du navigateur passe par le proxy SSH, et chaque fichier s'enregistre | Proposé |
+| 9 | [ADR-0202](0202-l-explorateur-sftp-du-navigateur-passe-par-le-proxy-et-s-audite.md) | L'explorateur SFTP du navigateur passe par le proxy SSH, et chaque fichier s'enregistre | Accepté |
 | 10 | [ADR-0203](0203-les-snippets-sont-gardes-cote-serveur-et-ne-s-executent-jamais-seuls.md) | Les snippets sont gardés côté serveur et ne s'exécutent jamais seuls | Proposé |
 | 11 | [ADR-0204](0204-les-tunnels-ssh-s-ouvrent-par-politique-de-compte-et-le-bastion-reste-le-seul-saut.md) | Un tunnel SSH ne s'ouvre que par politique de compte, et le bastion reste le seul saut | Proposé |
 
@@ -587,7 +587,7 @@ Dans l'ordre des numéros, c'est-à-dire l'ordre où les décisions ont été pr
 | [ADR-0199](0199-l-admin-ui-demande-une-session-depuis-une-ressource-ticket-et-break-glass-compris.md) | L'Admin UI demande une session depuis une ressource, ticket SSH et Break-Glass compris | Accepté | Alignement UI, contrats et roadmap |
 | [ADR-0200](0200-l-enrolement-webauthn-se-fait-en-quatre-etapes.md) | L'enrôlement WebAuthn se fait en quatre étapes, avec le contrat existant | Accepté | Identité et authentification |
 | [ADR-0201](0201-le-terminal-web-ssh-passe-par-la-gateway.md) | Le terminal web SSH passe par la Gateway et le proxy SSH, avec le même enregistrement | Proposé | Proxy SSH |
-| [ADR-0202](0202-l-explorateur-sftp-du-navigateur-passe-par-le-proxy-et-s-audite.md) | L'explorateur SFTP du navigateur passe par le proxy SSH, et chaque fichier s'enregistre | Proposé | Proxy SSH |
+| [ADR-0202](0202-l-explorateur-sftp-du-navigateur-passe-par-le-proxy-et-s-audite.md) | L'explorateur SFTP du navigateur passe par le proxy SSH, et chaque fichier s'enregistre | Accepté | Proxy SSH |
 | [ADR-0203](0203-les-snippets-sont-gardes-cote-serveur-et-ne-s-executent-jamais-seuls.md) | Les snippets sont gardés côté serveur et ne s'exécutent jamais seuls | Proposé | Proxy SSH |
 | [ADR-0204](0204-les-tunnels-ssh-s-ouvrent-par-politique-de-compte-et-le-bastion-reste-le-seul-saut.md) | Un tunnel SSH ne s'ouvre que par politique de compte, et le bastion reste le seul saut | Proposé | Proxy SSH |
 | [ADR-0205](0205-une-session-s-observe-en-lecture-seule-par-le-proxy.md) | Une session s'observe en lecture seule, par le proxy, avec audit avant la première image | Proposé | Sessions : cycle de vie et contrôle |

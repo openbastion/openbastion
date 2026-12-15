@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"fmt"
 	"log"
 	"net"
 	"net/http"
@@ -23,6 +24,7 @@ import (
 	"github.com/openbastion/openbastion/pkg/mtls"
 	"github.com/openbastion/openbastion/pkg/processsecurity"
 	"github.com/openbastion/openbastion/pkg/proxycore"
+	"github.com/openbastion/openbastion/pkg/sftpstream"
 	"github.com/openbastion/openbastion/pkg/terminalstream"
 	"github.com/openbastion/openbastion/services/proxy/ssh-proxy/internal/infrastructure"
 	"github.com/openbastion/openbastion/services/proxy/ssh-proxy/internal/interfaces"
@@ -138,7 +140,20 @@ func runService() {
 	if err != nil {
 		log.Fatalf("ssh-proxy: %v — refusing to start", err)
 	}
+	webSFTPRate, err := sftpstream.ParseMaxBytesPerSecond(os.Getenv("SSH_WEB_SFTP_MAX_BYTES_PER_SECOND"))
+	if err != nil {
+		log.Fatalf("ssh-proxy: %v — refusing to start", err)
+	}
+	webSFTPEnabled, err := browserSSHSFTPEnabled(os.Getenv("SSH_WEB_SFTP_ENABLED"))
+	if err != nil {
+		log.Fatalf("ssh-proxy: %v — refusing to start", err)
+	}
 	log.Printf("ssh-proxy: web terminal is bounded to %d bytes/s each way per attach", webTerminalRate)
+	if webSFTPEnabled {
+		log.Printf("ssh-proxy: browser SFTP is enabled; per-account direction grants and %d bytes/s per attach are enforced", webSFTPRate)
+	} else {
+		log.Printf("ssh-proxy: browser SFTP is disabled (SSH_WEB_SFTP_ENABLED=false)")
+	}
 	ln, err := net.Listen("tcp", ":"+sshPort)
 	if err != nil {
 		log.Fatalf("ssh listen: %v", err)
@@ -146,6 +161,9 @@ func runService() {
 
 	server := &interfaces.SSHServer{
 		WebTerminalMaxBytesPerSecond: webTerminalRate,
+		WebSFTPMaxBytesPerSecond:     webSFTPRate,
+		WebSFTPEnabled:               webSFTPEnabled,
+		SFTPTransferAudit:            auditClient,
 		HostSigner:                   hostSigner,
 		Pending:                      pending,
 		Listener:                     listener,
@@ -265,5 +283,16 @@ func main() {
 	}))
 	if err := root.Execute(); err != nil {
 		log.Fatalf("ssh-proxy: %v", err)
+	}
+}
+
+func browserSSHSFTPEnabled(value string) (bool, error) {
+	switch value {
+	case "", "false":
+		return false, nil
+	case "true":
+		return true, nil
+	default:
+		return false, fmt.Errorf("SSH_WEB_SFTP_ENABLED must be true or false")
 	}
 }

@@ -27,7 +27,7 @@ const (
 	sshTerminalRedisActiveLeaseMax      = 2 * time.Minute
 	sshTerminalRedisReservationLease    = 30 * time.Second
 	// Bump this marker whenever persisted Lua semantics or key layout become incompatible.
-	sshTerminalRedisScriptVersion = "ssh-terminal-registry-v1"
+	sshTerminalRedisScriptVersion = "ssh-terminal-registry-v2"
 )
 
 var _ SSHTerminalSessionStore = (*SSHTerminalRedisStore)(nil)
@@ -210,7 +210,7 @@ redis.call('ZREMRANGEBYSCORE', KEYS[2], '-inf', now)
 if redis.call('ZCARD', KEYS[2]) >= tonumber(ARGV[7]) then return -2 end
 local pendingExpires = math.min(expires, now + tonumber(ARGV[6]))
 local ttl = expires - now
-redis.call('HSET', KEYS[3], 'session', ARGV[1], 'user', ARGV[2], 'generation', generation, 'state', 'registered', 'expiresAt', expires, 'pendingExpiresAt', pendingExpires, 'sealed', ARGV[5])
+redis.call('HSET', KEYS[3], 'session', ARGV[1], 'user', ARGV[2], 'generation', generation, 'state', 'registered', 'expiresAt', expires, 'pendingExpiresAt', pendingExpires, 'sealed', ARGV[5], 'channel', ARGV[10])
 redis.call('PEXPIRE', KEYS[3], ttl)
 redis.call('ZADD', KEYS[2], pendingExpires, ARGV[3])
 redis.call('SADD', KEYS[4], ARGV[3])
@@ -229,7 +229,7 @@ if redis.call('EXISTS', KEYS[6]) == 1 then return -1 end
 if redis.call('HGET', KEYS[1], 'session') ~= ARGV[1] or redis.call('HGET', KEYS[1], 'user') ~= ARGV[2] then return -1 end
 if tonumber(redis.call('HGET', KEYS[1], 'generation') or '-1') ~= generation then return -1 end
 if tonumber(redis.call('HGET', KEYS[1], 'expiresAt') or '0') <= now then return -1 end
-if redis.call('HGET', KEYS[2], 'session') ~= ARGV[1] or redis.call('HGET', KEYS[2], 'user') ~= ARGV[2] or redis.call('HGET', KEYS[2], 'state') ~= 'registered' then return -1 end
+if redis.call('HGET', KEYS[2], 'session') ~= ARGV[1] or redis.call('HGET', KEYS[2], 'user') ~= ARGV[2] or redis.call('HGET', KEYS[2], 'channel') ~= ARGV[6] or redis.call('HGET', KEYS[2], 'state') ~= 'registered' then return -1 end
 if tonumber(redis.call('HGET', KEYS[2], 'generation') or '-1') ~= generation then return -1 end
 if tonumber(redis.call('HGET', KEYS[2], 'pendingExpiresAt') or '0') <= now then return -1 end
 if not redis.call('ZSCORE', KEYS[5], ARGV[5]) then return -1 end
@@ -430,7 +430,10 @@ func (s *SSHTerminalRedisStore) EnsureSessionCookie(ctx context.Context, session
 }
 
 func (s *SSHTerminalRedisStore) RegisterConnection(ctx context.Context, attach SSHTerminalAttach) (string, error) {
-	if ctx == nil || attach.SessionID == "" || attach.UserID == "" || attach.Endpoint == "" || attach.Ticket == "" || !attach.ExpiresAt.After(time.Now()) {
+	if attach.Channel == "" {
+		attach.Channel = SSHTerminalAttachChannel
+	}
+	if ctx == nil || attach.SessionID == "" || attach.UserID == "" || !validSSHAttachChannel(attach.Channel) || attach.Endpoint == "" || attach.Ticket == "" || !attach.ExpiresAt.After(time.Now()) {
 		return "", ErrSSHTerminalSessionInvalid
 	}
 	attachID, err := opaqueSSHToken()
@@ -443,7 +446,7 @@ func (s *SSHTerminalRedisStore) RegisterConnection(ctx context.Context, attach S
 		return "", err
 	}
 	sessionHash, userHash := s.sessionHash(attach.SessionID), s.userHash(attach.UserID)
-	result, err := registerSSHConnectionScript.Run(ctx, s.client, []string{s.sessionKey("session", sessionHash, "generation"), s.sessionKey("session", sessionHash, "slots"), s.sessionKey("attach", sessionHash, attachID), s.sessionKey("session", sessionHash, "attaches"), s.sessionKey("session", sessionHash, "revoked")}, sessionHash, userHash, attachID, attach.ExpiresAt.UnixMilli(), sealed, int64((30*time.Second)/time.Millisecond), terminalstream.MaxConcurrentAttachesPerSession, s.sessionKey("attach", sessionHash), s.sessionKey("ticket", sessionHash)).Int64()
+	result, err := registerSSHConnectionScript.Run(ctx, s.client, []string{s.sessionKey("session", sessionHash, "generation"), s.sessionKey("session", sessionHash, "slots"), s.sessionKey("attach", sessionHash, attachID), s.sessionKey("session", sessionHash, "attaches"), s.sessionKey("session", sessionHash, "revoked")}, sessionHash, userHash, attachID, attach.ExpiresAt.UnixMilli(), sealed, int64((30*time.Second)/time.Millisecond), terminalstream.MaxConcurrentAttachesPerSession, s.sessionKey("attach", sessionHash), s.sessionKey("ticket", sessionHash), attach.Channel).Int64()
 	if err != nil {
 		return "", redisOperationError(err)
 	}
@@ -454,7 +457,11 @@ func (s *SSHTerminalRedisStore) RegisterConnection(ctx context.Context, attach S
 }
 
 func (s *SSHTerminalRedisStore) IssueAttachTicket(ctx context.Context, cookie, sessionID, userID, attachID string, now time.Time) (string, time.Time, error) {
-	if ctx == nil || cookie == "" || sessionID == "" || userID == "" || attachID == "" {
+	return s.IssueAttachTicketForChannel(ctx, cookie, sessionID, userID, attachID, SSHTerminalAttachChannel, now)
+}
+
+func (s *SSHTerminalRedisStore) IssueAttachTicketForChannel(ctx context.Context, cookie, sessionID, userID, attachID, channel string, now time.Time) (string, time.Time, error) {
+	if ctx == nil || cookie == "" || sessionID == "" || userID == "" || attachID == "" || !validSSHAttachChannel(channel) {
 		return "", time.Time{}, ErrSSHTerminalSessionInvalid
 	}
 	ticket, err := opaqueSSHToken()
@@ -463,7 +470,7 @@ func (s *SSHTerminalRedisStore) IssueAttachTicket(ctx context.Context, cookie, s
 	}
 	cookieHash, ticketHash := redisDigest(cookie), redisDigest(ticket)
 	sessionHash, userHash := s.sessionHash(sessionID), s.userHash(userID)
-	ttl, err := issueSSHAttachTicketScript.Run(ctx, s.client, []string{s.sessionKey("cookie", sessionHash, cookieHash), s.sessionKey("attach", sessionHash, attachID), s.sessionKey("ticket", sessionHash, ticketHash), s.sessionKey("session", sessionHash, "generation"), s.sessionKey("session", sessionHash, "slots"), s.sessionKey("session", sessionHash, "revoked")}, sessionHash, userHash, ticketHash, int64((30*time.Second)/time.Millisecond), attachID).Int64()
+	ttl, err := issueSSHAttachTicketScript.Run(ctx, s.client, []string{s.sessionKey("cookie", sessionHash, cookieHash), s.sessionKey("attach", sessionHash, attachID), s.sessionKey("ticket", sessionHash, ticketHash), s.sessionKey("session", sessionHash, "generation"), s.sessionKey("session", sessionHash, "slots"), s.sessionKey("session", sessionHash, "revoked")}, sessionHash, userHash, ticketHash, int64((30*time.Second)/time.Millisecond), attachID, channel).Int64()
 	if err != nil {
 		return "", time.Time{}, redisOperationError(err)
 	}

@@ -72,10 +72,10 @@ func (s *PostgresStore) Get(ctx context.Context, id string) (*domain.PrivilegedA
 	var profile, kerberos []byte
 	row := s.db.QueryRowContext(ctx, `
 		SELECT id, name, username, target_host, protocol, rotation_policy, last_rotated_at, created_at, disabled_at, reconciliation_account_id, host_key,
-		       rotation_interval_days, rotation_attempted_at, rotation_failures, rotation_owed_since, approval_required, tls_certificate_sha256, target_domain, screen_profile, kerberos
+		       rotation_interval_days, rotation_attempted_at, rotation_failures, rotation_owed_since, approval_required, tls_certificate_sha256, target_domain, screen_profile, kerberos, browser_sftp_upload_enabled, browser_sftp_download_enabled
 		FROM privileged_accounts WHERE id = $1`, id)
 	if err := row.Scan(&a.ID, &a.Name, &a.Username, &a.TargetHost, &a.Protocol, &rotationPolicy, &lastRotatedAt, &a.CreatedAt, &disabledAt, &a.ReconciliationAccountID, &a.HostKey,
-		&a.RotationIntervalDays, &attemptedAt, &a.RotationFailures, &owedSince, &a.ApprovalRequired, &a.TLSCertificateSHA256, &a.TargetDomain, &profile, &kerberos); err != nil {
+		&a.RotationIntervalDays, &attemptedAt, &a.RotationFailures, &owedSince, &a.ApprovalRequired, &a.TLSCertificateSHA256, &a.TargetDomain, &profile, &kerberos, &a.BrowserSFTPPolicy.UploadEnabled, &a.BrowserSFTPPolicy.DownloadEnabled); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, domain.ErrNotFound
 		}
@@ -119,7 +119,7 @@ func (s *PostgresStore) List(ctx context.Context, page, pageSize int) ([]*domain
 
 	offset := (page - 1) * pageSize
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT id, name, username, target_host, protocol, rotation_policy, last_rotated_at, created_at, disabled_at, host_key, rotation_interval_days, rotation_failures, approval_required, tls_certificate_sha256, target_domain, screen_profile, kerberos
+		SELECT id, name, username, target_host, protocol, rotation_policy, last_rotated_at, created_at, disabled_at, host_key, rotation_interval_days, rotation_failures, approval_required, tls_certificate_sha256, target_domain, screen_profile, kerberos, browser_sftp_upload_enabled, browser_sftp_download_enabled
 		FROM privileged_accounts WHERE disabled_at IS NULL
 		ORDER BY id
 		LIMIT $1 OFFSET $2`, pageSize, offset)
@@ -134,7 +134,7 @@ func (s *PostgresStore) List(ctx context.Context, page, pageSize int) ([]*domain
 		var rotationPolicy string
 		var lastRotatedAt, disabledAt sql.NullTime
 		var profile, kerberos []byte
-		if err := rows.Scan(&a.ID, &a.Name, &a.Username, &a.TargetHost, &a.Protocol, &rotationPolicy, &lastRotatedAt, &a.CreatedAt, &disabledAt, &a.HostKey, &a.RotationIntervalDays, &a.RotationFailures, &a.ApprovalRequired, &a.TLSCertificateSHA256, &a.TargetDomain, &profile, &kerberos); err != nil {
+		if err := rows.Scan(&a.ID, &a.Name, &a.Username, &a.TargetHost, &a.Protocol, &rotationPolicy, &lastRotatedAt, &a.CreatedAt, &disabledAt, &a.HostKey, &a.RotationIntervalDays, &a.RotationFailures, &a.ApprovalRequired, &a.TLSCertificateSHA256, &a.TargetDomain, &profile, &kerberos, &a.BrowserSFTPPolicy.UploadEnabled, &a.BrowserSFTPPolicy.DownloadEnabled); err != nil {
 			return nil, 0, err
 		}
 		var err error
@@ -214,6 +214,18 @@ func (s *PostgresStore) SetScreenProfile(ctx context.Context, id string, profile
 		value = string(raw)
 	}
 	res, err := s.db.ExecContext(ctx, `UPDATE privileged_accounts SET screen_profile = $2::jsonb WHERE id = $1`, id, value)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return domain.ErrNotFound
+	}
+	return nil
+}
+
+// SetBrowserSFTPPolicy is domain.AccountRepository.SetBrowserSFTPPolicy.
+func (s *PostgresStore) SetBrowserSFTPPolicy(ctx context.Context, id string, policy domain.BrowserSFTPPolicy) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE privileged_accounts SET browser_sftp_upload_enabled = $2, browser_sftp_download_enabled = $3 WHERE id = $1`, id, policy.UploadEnabled, policy.DownloadEnabled)
 	if err != nil {
 		return err
 	}

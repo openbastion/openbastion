@@ -35,8 +35,9 @@ var capabilityCatalogue = []struct {
 	{"accounts.disable", []capabilityCheck{{"vault:account-admin:", "vault:account:delete", true}}},
 	{"accounts.pin", []capabilityCheck{{"vault:account-admin:", "vault:account:pin", true}}},
 	{"accounts.approval", []capabilityCheck{{"vault:account-admin:", "vault:account:approval", true}}},
-	{"accounts.screenProfile", []capabilityCheck{{"vault:account-admin:", "vault:account:screen-profile", true}}}, // ADR-0132
-	{"accounts.kerberos", []capabilityCheck{{"vault:account-admin:", "vault:account:kerberos", true}}},            // ADR-0100
+	{"accounts.screenProfile", []capabilityCheck{{"vault:account-admin:", "vault:account:screen-profile", true}}},          // ADR-0132
+	{"accounts.browserSFTPPolicy", []capabilityCheck{{"vault:account-admin:", "vault:account:browser-sftp-policy", true}}}, // ADR-0202
+	{"accounts.kerberos", []capabilityCheck{{"vault:account-admin:", "vault:account:kerberos", true}}},                     // ADR-0100
 	// Authorization (requirePolicyAdmin).
 	{"policies.create", []capabilityCheck{{"authz:policy-admin", "authz:policy:create", false}}},
 	// ADR-0138 — the UI uses these only to expose relevant controls; every targeted route

@@ -75,6 +75,8 @@ type AccountRepository interface {
 	SetApprovalRequired(ctx context.Context, id string, required bool) error
 	// SetScreenProfile sets the screen profile of an RDP account (ADR-0132); nil removes it.
 	SetScreenProfile(ctx context.Context, id string, profile *ScreenProfile) error
+	// SetBrowserSFTPPolicy sets the two independently controlled browser SFTP directions (ADR-0202).
+	SetBrowserSFTPPolicy(ctx context.Context, id string, policy BrowserSFTPPolicy) error
 	// SetKerberos sets the Kerberos settings of an RDP account (ADR-0100); nil removes them.
 	SetKerberos(ctx context.Context, id string, settings *KerberosSettings) error
 

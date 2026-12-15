@@ -393,11 +393,12 @@ func (s *HTTPServer) handleTerminate(w http.ResponseWriter, r *http.Request, ses
 // -- POST /sessions/{id}/connect (mirrors docs/api/rest/openapi.yaml, ConnectionTicket) --
 
 type connectionTicketResponse struct {
-	ProxyEndpoint        string    `json:"proxyEndpoint"`
-	ProxyControlEndpoint string    `json:"proxyControlEndpoint,omitempty"`
-	Ticket               string    `json:"ticket"`
-	Protocol             string    `json:"protocol"`
-	ExpiresAt            time.Time `json:"expiresAt"`
+	ProxyEndpoint        string                    `json:"proxyEndpoint"`
+	ProxyControlEndpoint string                    `json:"proxyControlEndpoint,omitempty"`
+	Ticket               string                    `json:"ticket"`
+	Protocol             string                    `json:"protocol"`
+	ExpiresAt            time.Time                 `json:"expiresAt"`
+	BrowserSFTPPolicy    *domain.BrowserSFTPPolicy `json:"browserSftpPolicy,omitempty"`
 }
 
 // connectRequest is what the Gateway sends: who is asking, from the verified token.
@@ -406,8 +407,9 @@ type connectionTicketResponse struct {
 // Screen is the operator's screen choice for an RDP session (ADR-0132), relayed by the Gateway
 // from the public body; absent, the account's default.
 type connectRequest struct {
-	CallerID string               `json:"callerId"`
-	Screen   *connectScreenChoice `json:"screen,omitempty"`
+	CallerID  string               `json:"callerId"`
+	Transport string               `json:"transport,omitempty"`
+	Screen    *connectScreenChoice `json:"screen,omitempty"`
 }
 
 type connectScreenChoice struct {
@@ -426,7 +428,24 @@ func (s *HTTPServer) handleConnect(w http.ResponseWriter, r *http.Request, sessi
 	if req.Screen != nil {
 		choice = domain.ScreenChoice{Channel: req.Screen.Channel, ColorDepth: req.Screen.ColorDepth}
 	}
-	proxyEndpoint, ticket, protocol, expiresAt, proxyControlEndpoint, err := s.svc.ConnectDetailsWithProxyControl(r.Context(), sessionID, req.CallerID, choice)
+	if req.Transport != "" && req.Transport != "native" && req.Transport != "web_terminal" && req.Transport != "web_sftp" {
+		http.Error(w, "unsupported connect transport", http.StatusBadRequest)
+		return
+	}
+	var proxyEndpoint, ticket, protocol string
+	var expiresAt time.Time
+	var proxyControlEndpoint string
+	var browserSFTPPolicy *domain.BrowserSFTPPolicy
+	var err error
+	if req.Transport == "web_sftp" {
+		var policy domain.BrowserSFTPPolicy
+		proxyEndpoint, ticket, protocol, expiresAt, proxyControlEndpoint, policy, err = s.svc.ConnectDetailsWithBrowserSFTP(r.Context(), sessionID, req.CallerID, choice)
+		if err == nil {
+			browserSFTPPolicy = &policy
+		}
+	} else {
+		proxyEndpoint, ticket, protocol, expiresAt, proxyControlEndpoint, err = s.svc.ConnectDetailsWithProxyControl(r.Context(), sessionID, req.CallerID, choice)
+	}
 	if err != nil {
 		if writeMetadataError(w, err) {
 			return
@@ -450,6 +469,8 @@ func (s *HTTPServer) handleConnect(w http.ResponseWriter, r *http.Request, sessi
 			http.Error(w, domain.ErrAccountTLSNotPinned.Error(), http.StatusConflict)
 		case errors.Is(err, domain.ErrUnsupportedProtocol):
 			http.Error(w, domain.ErrUnsupportedProtocol.Error(), http.StatusConflict)
+		case errors.Is(err, domain.ErrBrowserSFTPDisabled):
+			http.Error(w, "browser SFTP is not enabled for this account", http.StatusConflict)
 		case errors.Is(err, domain.ErrConflict):
 			http.Error(w, err.Error(), http.StatusConflict)
 		default:
@@ -462,7 +483,7 @@ func (s *HTTPServer) handleConnect(w http.ResponseWriter, r *http.Request, sessi
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(connectionTicketResponse{ProxyEndpoint: proxyEndpoint, ProxyControlEndpoint: proxyControlEndpoint, Ticket: ticket, Protocol: protocol, ExpiresAt: expiresAt})
+	_ = json.NewEncoder(w).Encode(connectionTicketResponse{ProxyEndpoint: proxyEndpoint, ProxyControlEndpoint: proxyControlEndpoint, Ticket: ticket, Protocol: protocol, ExpiresAt: expiresAt, BrowserSFTPPolicy: browserSFTPPolicy})
 }
 
 // -- POST /sessions/{id}/secret-injection-step-up and /secret-injection (ADR-0097) --

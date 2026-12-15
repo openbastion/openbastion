@@ -73,6 +73,10 @@ RUN npm run build
 
 # The User Portal: same shared packages, its own lockfile, built for /portal/.
 WORKDIR /portal
+ARG VITE_OPENBASTION_WEB_TERMINAL=false
+ARG VITE_OPENBASTION_WEB_SFTP=false
+ENV VITE_OPENBASTION_WEB_TERMINAL=${VITE_OPENBASTION_WEB_TERMINAL} \
+    VITE_OPENBASTION_WEB_SFTP=${VITE_OPENBASTION_WEB_SFTP}
 COPY web/user-portal/package.json web/user-portal/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY web/user-portal/ ./

@@ -84,12 +84,22 @@ type AccountLookup interface {
 	// GetScreenProfile is the screen profile of an RDP account (ADR-0132); nil: none, everything
 	// allowed.
 	GetScreenProfile(ctx context.Context, accountID string) (*domain.ScreenProfile, error)
+	// GetBrowserSFTPPolicy returns per-direction browser transfer grants (ADR-0202).
+	GetBrowserSFTPPolicy(ctx context.Context, accountID string) (domain.BrowserSFTPPolicy, error)
 }
 
 // ProxyClient is the port to a single proxy's ProxyControl.EstablishSession
 // (proto/proxy/v1/proxy_control.proto, docs/api/grpc/README.md §4). It returns a
 // connection_ticket — safe to hand to a client — never the scope token
 // that was used to obtain it.
+type BrowserSFTPProxyClient interface {
+	EstablishSessionWithBrowserSFTPPolicy(ctx context.Context, sessionID, protocol, targetHost, targetUser, scopeToken string, ttl time.Duration, breakGlass bool, clipboard domain.ClipboardRights, screen domain.ScreenChoice, policy domain.BrowserSFTPPolicy) (proxyEndpoint, connectionTicket string, err error)
+}
+
+type BrowserSFTPProxyPolicySupport interface {
+	SupportsBrowserSFTPPolicy(sessionID string) bool
+}
+
 type ProxyClient interface {
 	// breakGlass is the Broker's authorisation for a recording waiver (ADR-0009).
 	// The proxy honours it only if it was itself configured to.
@@ -775,6 +785,49 @@ type ProxyControlEndpointResolver interface {
 // endpoint of the same deterministic proxy instance that issued the ticket.
 // The public/native endpoint remains unchanged for SSH clients.
 func (s *SessionBrokerService) ConnectDetailsWithProxyControl(ctx context.Context, sessionID, callerID string, choice domain.ScreenChoice) (proxyEndpoint, connectionTicket, protocol string, expiresAt time.Time, proxyControlEndpoint string, err error) {
+	proxyEndpoint, connectionTicket, protocol, expiresAt, proxyControlEndpoint, _, err = s.connectDetailsWithProxyControl(ctx, sessionID, callerID, choice, false)
+	return
+}
+
+// ConnectDetailsWithBrowserSFTP requires an explicit per-account grant for at least one
+// direction, then carries that exact policy to the selected proxy before it issues a ticket.
+func (s *SessionBrokerService) ConnectDetailsWithBrowserSFTP(ctx context.Context, sessionID, callerID string, choice domain.ScreenChoice) (proxyEndpoint, connectionTicket, protocol string, expiresAt time.Time, proxyControlEndpoint string, policy domain.BrowserSFTPPolicy, err error) {
+	proxyEndpoint, connectionTicket, protocol, expiresAt, proxyControlEndpoint, policy, err = s.connectDetailsWithProxyControl(ctx, sessionID, callerID, choice, true)
+	return
+}
+
+func (s *SessionBrokerService) connectDetailsWithProxyControl(ctx context.Context, sessionID, callerID string, choice domain.ScreenChoice, browserSFTP bool) (proxyEndpoint, connectionTicket, protocol string, expiresAt time.Time, proxyControlEndpoint string, policy domain.BrowserSFTPPolicy, err error) {
+	// Resolve and validate the session before reading account policy: an unauthorised caller
+	// must not learn whether a target has browser transfers enabled.
+	if browserSFTP {
+		sess, lookupErr := s.sessions.Get(ctx, sessionID)
+		if lookupErr != nil {
+			err = lookupErr
+			return
+		}
+		if lookupErr = sess.RequireAttested(); lookupErr != nil {
+			err = lookupErr
+			return
+		}
+		if callerID == "" || callerID != sess.RequestedBy {
+			err = fmt.Errorf("%w: only the person who requested a session can connect to it", domain.ErrForbidden)
+			return
+		}
+		if status := sess.EffectiveStatus(s.clock()); status != domain.StatusActive {
+			err = fmt.Errorf("%w: cannot connect a session in status %q", domain.ErrConflict, status)
+			return
+		}
+		policy, err = s.accounts.GetBrowserSFTPPolicy(ctx, sess.PrivilegedAccountID)
+		if err != nil {
+			err = fmt.Errorf("%w (reading the account's browser SFTP policy: %v)", domain.ErrUnavailable, err)
+			return
+		}
+		if !policy.UploadEnabled && !policy.DownloadEnabled {
+			err = domain.ErrBrowserSFTPDisabled
+			return
+		}
+	}
+
 	// Resolve the private route before ConnectDetails issues a Vault scope or proxy ticket.
 	// A malformed pool entry must not leave an otherwise valid, unreachable ticket behind.
 	if sess, lookupErr := s.sessions.Get(ctx, sessionID); lookupErr == nil && sess.Protocol == "ssh" &&
@@ -787,7 +840,7 @@ func (s *SessionBrokerService) ConnectDetailsWithProxyControl(ctx context.Contex
 			}
 		}
 	}
-	proxyEndpoint, connectionTicket, protocol, expiresAt, err = s.ConnectDetails(ctx, sessionID, callerID, choice)
+	proxyEndpoint, connectionTicket, protocol, expiresAt, err = s.connectDetails(ctx, sessionID, callerID, choice, policy)
 	return
 }
 
@@ -800,6 +853,10 @@ func (s *SessionBrokerService) ConnectDetailsWithProxyControl(ctx context.Contex
 // carried to the proxy and written to the audit with the connection. Any other protocol takes no
 // choice.
 func (s *SessionBrokerService) ConnectDetails(ctx context.Context, sessionID, callerID string, choice domain.ScreenChoice) (proxyEndpoint, connectionTicket, protocol string, expiresAt time.Time, err error) {
+	return s.connectDetails(ctx, sessionID, callerID, choice, domain.BrowserSFTPPolicy{})
+}
+
+func (s *SessionBrokerService) connectDetails(ctx context.Context, sessionID, callerID string, choice domain.ScreenChoice, browserSFTPPolicy domain.BrowserSFTPPolicy) (proxyEndpoint, connectionTicket, protocol string, expiresAt time.Time, err error) {
 	sess, err := s.sessions.Get(ctx, sessionID)
 	if err != nil {
 		return "", "", "", time.Time{}, err
@@ -849,6 +906,17 @@ func (s *SessionBrokerService) ConnectDetails(ctx context.Context, sessionID, ca
 		return "", "", "", time.Time{}, fmt.Errorf("%w: session has no time remaining", domain.ErrConflict)
 	}
 
+	// Fail before issuing a Vault scope if the deterministic proxy cannot enforce the
+	// account's per-direction grant. Check the selected instance, not only the router type.
+	if browserSFTPPolicy.UploadEnabled || browserSFTPPolicy.DownloadEnabled {
+		if _, ok := s.proxy.(BrowserSFTPProxyClient); !ok {
+			return "", "", "", time.Time{}, fmt.Errorf("%w: proxy cannot enforce browser SFTP account policy", domain.ErrUnavailable)
+		}
+		if support, ok := s.proxy.(BrowserSFTPProxyPolicySupport); ok && !support.SupportsBrowserSFTPPolicy(sess.ID) {
+			return "", "", "", time.Time{}, fmt.Errorf("%w: selected proxy cannot enforce browser SFTP account policy", domain.ErrUnavailable)
+		}
+	}
+
 	scopeToken, _, err := s.vault.AuthorizeScope(ctx, sess.ID, sess.PrivilegedAccountID, proxyServiceID, ttl)
 	if err != nil {
 		return "", "", "", time.Time{}, fmt.Errorf("authorizing vault scope: %w", err)
@@ -862,7 +930,12 @@ func (s *SessionBrokerService) ConnectDetails(ctx context.Context, sessionID, ca
 	approved := !s.approvalRequired() || sess.DecidedBy != ""
 	waiver := sess.BreakGlass && s.breakGlassMaxMinutes > 0 && approved
 	clipboard := domain.ClipboardRights{ToTarget: sess.ClipboardToTarget, FromTarget: sess.ClipboardFromTarget}
-	proxyEndpoint, connectionTicket, err = s.proxy.EstablishSession(ctx, sess.ID, sess.Protocol, targetHost, targetUser, scopeToken, ttl, waiver, clipboard, screen)
+	if browserSFTPPolicy.UploadEnabled || browserSFTPPolicy.DownloadEnabled {
+		proxy := s.proxy.(BrowserSFTPProxyClient)
+		proxyEndpoint, connectionTicket, err = proxy.EstablishSessionWithBrowserSFTPPolicy(ctx, sess.ID, sess.Protocol, targetHost, targetUser, scopeToken, ttl, waiver, clipboard, screen, browserSFTPPolicy)
+	} else {
+		proxyEndpoint, connectionTicket, err = s.proxy.EstablishSession(ctx, sess.ID, sess.Protocol, targetHost, targetUser, scopeToken, ttl, waiver, clipboard, screen)
+	}
 	if err != nil {
 		return "", "", "", time.Time{}, fmt.Errorf("establishing session on proxy: %w", err)
 	}
@@ -872,6 +945,10 @@ func (s *SessionBrokerService) ConnectDetails(ctx context.Context, sessionID, ca
 	details := protocolDetail(sess.Protocol)
 	if screen != (domain.ScreenChoice{}) {
 		details["screen_channel"], details["color_depth"] = screen.Channel, strconv.Itoa(screen.ColorDepth)
+	}
+	if browserSFTPPolicy.UploadEnabled || browserSFTPPolicy.DownloadEnabled {
+		details["browser_sftp_upload"] = strconv.FormatBool(browserSFTPPolicy.UploadEnabled)
+		details["browser_sftp_download"] = strconv.FormatBool(browserSFTPPolicy.DownloadEnabled)
 	}
 	_ = s.emitAudit(ctx, sess.RequestedBy, "session.connect", "session", sess.ID, details, true)
 	return proxyEndpoint, connectionTicket, sess.Protocol, expiresAt, nil

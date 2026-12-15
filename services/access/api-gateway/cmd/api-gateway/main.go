@@ -9,6 +9,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"os"
 	"strconv"
@@ -142,6 +143,12 @@ func runService() {
 		WithAuditServiceURL(auditURL).
 		WithWorkflowServiceURL(workflowServiceURL)
 
+	// Browser SFTP is an independent opt-in layered on the browser SSH attachment.
+	sftpEnabled, sftpErr := browserSSHSFTPEnabled(os.Getenv("WEB_SSH_SFTP_ENABLED"), os.Getenv("WEB_SSH_TERMINAL_ENABLED"))
+	if sftpErr != nil {
+		log.Fatalf("api-gateway: %v", sftpErr)
+	}
+
 	// Browser SSH remains disabled unless an operator explicitly enables the ADR-0201 route.
 	switch os.Getenv("WEB_SSH_TERMINAL_ENABLED") {
 	case "", "false":
@@ -198,6 +205,8 @@ func runService() {
 	default:
 		log.Fatal("api-gateway: WEB_SSH_TERMINAL_ENABLED must be true or false")
 	}
+
+	srv.WithSSHSFTPEnabled(sftpEnabled)
 
 	// The Admin UI (ADR-0036), same origin as the API: served only when given.
 	if dir := os.Getenv("ADMIN_UI_DIR"); dir != "" {
@@ -274,6 +283,22 @@ func screenOrigins(value string) []string {
 		patterns = append(patterns, pattern)
 	}
 	return patterns
+}
+
+// browserSSHSFTPEnabled requires both an explicit SFTP opt-in and the browser SSH
+// attachment infrastructure. SFTP is never enabled implicitly with the terminal.
+func browserSSHSFTPEnabled(value, terminalValue string) (bool, error) {
+	switch value {
+	case "", "false":
+		return false, nil
+	case "true":
+		if terminalValue != "true" {
+			return false, fmt.Errorf("WEB_SSH_SFTP_ENABLED=true requires WEB_SSH_TERMINAL_ENABLED=true")
+		}
+		return true, nil
+	default:
+		return false, fmt.Errorf("WEB_SSH_SFTP_ENABLED must be true or false")
+	}
 }
 
 // allowInMemoryWebSSHTerminal is deliberately an explicit test/development opt-in.

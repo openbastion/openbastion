@@ -177,6 +177,8 @@ services:
       args:
         SOURCE_REVISION: ${SOURCE_REVISION:-unknown}
         SOURCE_REPOSITORY: ${SOURCE_REPOSITORY:-https://github.com/openbastion/openbastion}
+        VITE_OPENBASTION_WEB_TERMINAL: ${VITE_OPENBASTION_WEB_TERMINAL:-false}
+        VITE_OPENBASTION_WEB_SFTP: ${VITE_OPENBASTION_WEB_SFTP:-false}
     entrypoint: ["/usr/local/bin/authentication"]
     environment:
       <<: *tls
@@ -423,6 +425,8 @@ services:
       AUDIT_URL: https://audit-service:8082
       RECORDER_URL: https://command-recorder:8087
       RECORDING_POLICY: required
+      SSH_WEB_SFTP_ENABLED: ${SSH_WEB_SFTP_ENABLED:-false}
+      SSH_WEB_SFTP_MAX_BYTES_PER_SECOND: ${SSH_WEB_SFTP_MAX_BYTES_PER_SECOND:-1048576}
     # Recording is required: the proxy waits for a recorder that could record (ADR-0008, ADR-0190).
     depends_on:
       command-recorder: {condition: service_healthy}
@@ -555,6 +559,7 @@ services:
       VIDEO_RECORDER_GRPC_URL: https://video-recorder:8089
       AUDIT_URL: https://audit-service:8082
       WEB_SSH_TERMINAL_ENABLED: ${WEB_SSH_TERMINAL_ENABLED:-false}
+      WEB_SSH_SFTP_ENABLED: ${WEB_SSH_SFTP_ENABLED:-false}
       WEB_SSH_TERMINAL_STORE: redis
       SSH_TERMINAL_REDIS_ADDR: redis:6379
       SSH_TERMINAL_REDIS_USERNAME: openbastion

@@ -11,6 +11,8 @@ export interface AccountActions {
   toggleApproval: (account: Account) => void;
   // The screen profile of an RDP account (ADR-0132).
   screenProfile: (account: Account) => void;
+  // Per-direction browser SFTP grants for an SSH account (ADR-0202).
+  browserSFTPPolicy: (account: Account) => void;
   // The realm and KDCs of an RDP account (ADR-0100).
   kerberos: (account: Account) => void;
   rotate: (account: Account) => void;
@@ -98,6 +100,11 @@ export function AccountTable({ accounts, actions }: { accounts: Account[]; actio
                   {a.protocol === "rdp" ? (
                     <GatedButton capability="accounts.screenProfile" onClick={() => actions.screenProfile(a)}>
                       {t("accounts.table.screenProfile")}
+                    </GatedButton>
+                  ) : null}
+                  {a.protocol === "ssh" ? (
+                    <GatedButton capability="accounts.browserSFTPPolicy" onClick={() => actions.browserSFTPPolicy(a)}>
+                      {t("accounts.table.browserSFTPPolicy")}
                     </GatedButton>
                   ) : null}
                   {a.protocol === "rdp" ? (
