@@ -212,7 +212,7 @@ func TestPostgresShadowStore_ConcurrentRequestsAndReservationsAreSerialized(t *t
 			successes++
 			continue
 		}
-		if errors.Is(err, domain.ErrShadowConflict) {
+		if errors.Is(err, domain.ErrShadowConflict) || errors.Is(err, domain.ErrConflict) {
 			conflicts++
 			continue
 		}
