@@ -291,7 +291,10 @@ func (s *SSHServer) serveDirectTCPIP(parent context.Context, pending *infrastruc
 		_ = newChannel.Reject(ssh.ConnectionFailed, "audit unavailable")
 		return
 	}
-	if err := s.TunnelAudit.EmitEventWithDetails(tunnelCtx, pending.ActorID, "session.tunnel_opened", "session", pending.SessionID, details, true); err != nil {
+	auditCtx, auditCancel := context.WithTimeout(tunnelCtx, sshTunnelAuditTimeout)
+	auditErr := s.TunnelAudit.EmitEventWithDetails(auditCtx, pending.ActorID, "session.tunnel_opened", "session", pending.SessionID, details, true)
+	auditCancel()
+	if auditErr != nil {
 		_ = target.Close()
 		log.Printf("ssh-proxy: session %s: tunnel-open audit failed; channel refused", pending.SessionID)
 		_ = newChannel.Reject(ssh.ConnectionFailed, "audit unavailable")

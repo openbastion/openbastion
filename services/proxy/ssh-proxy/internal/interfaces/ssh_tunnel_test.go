@@ -27,14 +27,19 @@ type tunnelAuditEvent struct {
 }
 
 type tunnelTestAudit struct {
-	mu         sync.Mutex
-	events     []tunnelAuditEvent
-	failAction string
+	mu          sync.Mutex
+	events      []tunnelAuditEvent
+	failAction  string
+	blockAction string
 }
 
-func (a *tunnelTestAudit) EmitEventWithDetails(_ context.Context, actorID, action, _ string, resourceID string, details map[string]string, success bool) error {
+func (a *tunnelTestAudit) EmitEventWithDetails(ctx context.Context, actorID, action, _ string, resourceID string, details map[string]string, success bool) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if action == a.blockAction {
+		<-ctx.Done()
+		return ctx.Err()
+	}
 	if action == a.failAction {
 		return errors.New("audit unavailable")
 	}
@@ -231,6 +236,25 @@ func TestSSHLocalTunnel_AuditUnavailableFailsClosedBeforeChannelAccept(t *testin
 	}
 	if len(audit.snapshot()) != 0 {
 		t.Fatalf("failed audit was recorded as durable: %+v", audit.snapshot())
+	}
+}
+
+func TestSSHLocalTunnel_OpenAuditHasABoundedDeadlineAndFailsClosed(t *testing.T) {
+	policy := sshtunnel.Policy{Destinations: []sshtunnel.Destination{{Host: "db.internal", Port: 5432}}}
+	client, _, audit, dialer, _ := startSSHTunnelTest(t, true, policy, []net.IPAddr{{IP: net.ParseIP("10.20.30.40")}}, "")
+	audit.blockAction = "session.tunnel_opened"
+	started := time.Now()
+	if _, err := client.Dial("tcp", "db.internal:5432"); err == nil {
+		t.Fatal("channel accepted while the open audit was unresponsive")
+	}
+	if elapsed := time.Since(started); elapsed > sshTunnelAuditTimeout+time.Second {
+		t.Fatalf("open audit was not bounded: %s", elapsed)
+	}
+	if len(dialer.snapshot()) != 1 {
+		t.Fatalf("expected one pre-audit target connection, got %v", dialer.snapshot())
+	}
+	if len(audit.snapshot()) != 0 {
+		t.Fatalf("unacknowledged audit was recorded as durable: %+v", audit.snapshot())
 	}
 }
 
