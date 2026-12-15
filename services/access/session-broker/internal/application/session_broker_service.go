@@ -19,6 +19,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/openbastion/openbastion/pkg/refusalbudget"
+	"github.com/openbastion/openbastion/pkg/sshtunnel"
 	"github.com/openbastion/openbastion/services/access/session-broker/internal/domain"
 )
 
@@ -86,6 +87,8 @@ type AccountLookup interface {
 	GetScreenProfile(ctx context.Context, accountID string) (*domain.ScreenProfile, error)
 	// GetBrowserSFTPPolicy returns per-direction browser transfer grants (ADR-0202).
 	GetBrowserSFTPPolicy(ctx context.Context, accountID string) (domain.BrowserSFTPPolicy, error)
+	// GetSSHTunnelPolicy returns the account allowlist for SSH local forwarding (ADR-0204).
+	GetSSHTunnelPolicy(ctx context.Context, accountID string) (sshtunnel.Policy, error)
 }
 
 // ProxyClient is the port to a single proxy's ProxyControl.EstablishSession
@@ -98,6 +101,14 @@ type BrowserSFTPProxyClient interface {
 
 type BrowserSFTPProxyPolicySupport interface {
 	SupportsBrowserSFTPPolicy(sessionID string) bool
+}
+
+type SSHTunnelProxyClient interface {
+	EstablishSessionWithSSHTunnelPolicy(ctx context.Context, sessionID, protocol, targetHost, targetUser, scopeToken string, ttl time.Duration, breakGlass bool, clipboard domain.ClipboardRights, screen domain.ScreenChoice, browserSFTP domain.BrowserSFTPPolicy, actorID, accountID string, allowed bool, policy sshtunnel.Policy) (proxyEndpoint, connectionTicket string, err error)
+}
+
+type SSHTunnelProxyPolicySupport interface {
+	SupportsSSHTunnelPolicy(sessionID string) bool
 }
 
 type ProxyClient interface {
@@ -513,6 +524,17 @@ func (s *SessionBrokerService) createSession(ctx context.Context, requestedBy st
 		sess.ClipboardToTarget, sess.ClipboardFromTarget = s.clipboardRights(ctx, actorRoles, privilegedAccountID)
 	}
 
+	grantSSHTunnelCapability := func() {
+		if protocol != "ssh" {
+			return
+		}
+		allowed, _, authzErr := s.authz.CheckAccess(ctx, actorRoles, SSHTunnelResourcePrefix+privilegedAccountID, "session:tunnel:open")
+		sess.SSHTunnelAllowed = authzErr == nil && allowed
+		if authzErr != nil {
+			log.Printf("session-broker: SSH tunnel capability denied for session %s: Authorization unavailable", sess.ID)
+		}
+	}
+
 	// A screen's recording cannot be waived (ADR-0069 rule 5, ADR-0071 §8): a break-glass request
 	// on an RDP or VNC account could never start, so it is refused now, recorded and audited like
 	// any refused waiver, before anybody is asked to approve it (ADR-0043).
@@ -541,6 +563,7 @@ func (s *SessionBrokerService) createSession(ctx context.Context, requestedBy st
 			_ = s.audit.EmitEvent(ctx, requestedBy, "session.breakglass_requested", "session", sess.ID, false)
 			return nil, fmt.Errorf("break-glass refused: %w", err)
 		}
+		grantSSHTunnelCapability()
 		// Fail-closed like the grant itself: an emergency access that cannot be
 		// audited is not granted.
 		if err := s.audit.EmitEvent(ctx, requestedBy, "session.breakglass_requested", "session", sess.ID, true); err != nil {
@@ -559,14 +582,23 @@ func (s *SessionBrokerService) createSession(ctx context.Context, requestedBy st
 			return sess, nil
 		}
 	} else if accountRequiresApproval {
+		grantSSHTunnelCapability()
 		return s.requestApproval(ctx, sess, ticket, now)
+	}
+	if !breakGlass {
+		grantSSHTunnelCapability()
 	}
 
 	sess.Status = domain.StatusActive
 	// A break-glass granted without a second person owes its review all the more (ADR-0193 §1):
 	// the debt is written by the very write that grants.
 	sess.ReviewOwed = breakGlass
-	if err := s.emitAudit(ctx, requestedBy, "session.create", "session", sess.ID, protocolDetail(protocol), true); err != nil {
+	details := protocolDetail(protocol)
+	if protocol == "ssh" {
+		details["account_id"] = sess.PrivilegedAccountID
+		details["ssh_tunnel_allowed"] = strconv.FormatBool(sess.SSHTunnelAllowed)
+	}
+	if err := s.emitAudit(ctx, requestedBy, "session.create", "session", sess.ID, details, true); err != nil {
 		sess.Status = domain.StatusDenied
 		_ = s.sessions.Save(ctx, sess)
 		return nil, fmt.Errorf("%w: cannot grant session: audit emission failed (fail-closed, docs/deployment/high-availability.md §1): %w", domain.ErrUnavailable, err)
@@ -582,6 +614,7 @@ func (s *SessionBrokerService) createSession(ctx context.Context, requestedBy st
 // clipboard:to-target:{accountId} to paste on the target, clipboard:from-target:{accountId} to copy
 // from it.
 const (
+	SSHTunnelResourcePrefix           = "ssh-tunnel:account:"
 	ClipboardToTargetResourcePrefix   = "clipboard:to-target:"
 	ClipboardFromTargetResourcePrefix = "clipboard:from-target:"
 )
@@ -900,6 +933,27 @@ func (s *SessionBrokerService) connectDetails(ctx context.Context, sessionID, ca
 	if err != nil {
 		return "", "", "", time.Time{}, fmt.Errorf("resolving account: %w", err)
 	}
+	var sshTunnelPolicy sshtunnel.Policy
+	var sshTunnelPolicyDigest string
+	if sess.Protocol == "ssh" {
+		// Ordinary SSH sessions do not depend on the optional tunnel allowlist. Only fetch it
+		// when Authorization granted the separate session capability; a Vault outage must not
+		// disable an SSH session that has no tunnel permission.
+		if sess.SSHTunnelAllowed {
+			sshTunnelPolicy, err = s.accounts.GetSSHTunnelPolicy(ctx, sess.PrivilegedAccountID)
+			if err != nil {
+				return "", "", "", time.Time{}, fmt.Errorf("%w: reading the account's SSH tunnel policy: %v", domain.ErrUnavailable, err)
+			}
+		}
+		sshTunnelPolicy, err = sshTunnelPolicy.Normalized()
+		if err != nil {
+			return "", "", "", time.Time{}, fmt.Errorf("%w: stored SSH tunnel policy is invalid", domain.ErrUnavailable)
+		}
+		sshTunnelPolicyDigest, err = sshTunnelPolicy.Digest()
+		if err != nil {
+			return "", "", "", time.Time{}, fmt.Errorf("%w: cannot fingerprint the SSH tunnel policy", domain.ErrUnavailable)
+		}
+	}
 
 	ttl := sess.ExpiresAt.Sub(s.clock())
 	if ttl <= 0 {
@@ -916,6 +970,15 @@ func (s *SessionBrokerService) connectDetails(ctx context.Context, sessionID, ca
 			return "", "", "", time.Time{}, fmt.Errorf("%w: selected proxy cannot enforce browser SFTP account policy", domain.ErrUnavailable)
 		}
 	}
+	if sess.Protocol == "ssh" {
+		if _, ok := s.proxy.(SSHTunnelProxyClient); !ok {
+			return "", "", "", time.Time{}, fmt.Errorf("%w: proxy cannot enforce SSH tunnel policy", domain.ErrUnavailable)
+		}
+		support, ok := s.proxy.(SSHTunnelProxyPolicySupport)
+		if !ok || !support.SupportsSSHTunnelPolicy(sess.ID) {
+			return "", "", "", time.Time{}, fmt.Errorf("%w: selected proxy cannot enforce SSH tunnel policy", domain.ErrUnavailable)
+		}
+	}
 
 	scopeToken, _, err := s.vault.AuthorizeScope(ctx, sess.ID, sess.PrivilegedAccountID, proxyServiceID, ttl)
 	if err != nil {
@@ -930,7 +993,10 @@ func (s *SessionBrokerService) connectDetails(ctx context.Context, sessionID, ca
 	approved := !s.approvalRequired() || sess.DecidedBy != ""
 	waiver := sess.BreakGlass && s.breakGlassMaxMinutes > 0 && approved
 	clipboard := domain.ClipboardRights{ToTarget: sess.ClipboardToTarget, FromTarget: sess.ClipboardFromTarget}
-	if browserSFTPPolicy.UploadEnabled || browserSFTPPolicy.DownloadEnabled {
+	if sess.Protocol == "ssh" {
+		proxy := s.proxy.(SSHTunnelProxyClient)
+		proxyEndpoint, connectionTicket, err = proxy.EstablishSessionWithSSHTunnelPolicy(ctx, sess.ID, sess.Protocol, targetHost, targetUser, scopeToken, ttl, waiver, clipboard, screen, browserSFTPPolicy, sess.RequestedBy, sess.PrivilegedAccountID, sess.SSHTunnelAllowed, sshTunnelPolicy)
+	} else if browserSFTPPolicy.UploadEnabled || browserSFTPPolicy.DownloadEnabled {
 		proxy := s.proxy.(BrowserSFTPProxyClient)
 		proxyEndpoint, connectionTicket, err = proxy.EstablishSessionWithBrowserSFTPPolicy(ctx, sess.ID, sess.Protocol, targetHost, targetUser, scopeToken, ttl, waiver, clipboard, screen, browserSFTPPolicy)
 	} else {
@@ -943,6 +1009,12 @@ func (s *SessionBrokerService) connectDetails(ctx context.Context, sessionID, ca
 	expiresAt = s.clock().Add(ttl)
 	// The screen the session was opened with is on the record (ADR-0132).
 	details := protocolDetail(sess.Protocol)
+	if sess.Protocol == "ssh" {
+		details["account_id"] = sess.PrivilegedAccountID
+		details["ssh_tunnel_allowed"] = strconv.FormatBool(sess.SSHTunnelAllowed)
+		details["ssh_tunnel_destination_count"] = strconv.Itoa(len(sshTunnelPolicy.Destinations))
+		details["ssh_tunnel_policy_sha256"] = sshTunnelPolicyDigest
+	}
 	if screen != (domain.ScreenChoice{}) {
 		details["screen_channel"], details["color_depth"] = screen.Channel, strconv.Itoa(screen.ColorDepth)
 	}

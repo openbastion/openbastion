@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 
+	"github.com/openbastion/openbastion/pkg/sshtunnel"
 	"github.com/openbastion/openbastion/services/access/session-broker/internal/domain"
 )
 
@@ -91,6 +92,29 @@ func (c *AccountLookupHTTPClient) GetBrowserSFTPPolicy(ctx context.Context, acco
 		return domain.BrowserSFTPPolicy{}, err
 	}
 	return out.BrowserSFTPPolicy, nil
+}
+
+// GetSSHTunnelPolicy returns the account's exact SSH local-forwarding allowlist (ADR-0204).
+func (c *AccountLookupHTTPClient) GetSSHTunnelPolicy(ctx context.Context, accountID string) (sshtunnel.Policy, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.BaseURL+"/vault/v1/accounts/"+url.PathEscape(accountID), nil)
+	if err != nil {
+		return sshtunnel.Policy{}, err
+	}
+	resp, err := orDefault(c.Client).Do(req)
+	if err != nil {
+		return sshtunnel.Policy{}, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return sshtunnel.Policy{}, fmt.Errorf("get-account: status %d", resp.StatusCode)
+	}
+	var out struct {
+		SSHTunnelPolicy sshtunnel.Policy `json:"sshTunnelPolicy"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&out); err != nil {
+		return sshtunnel.Policy{}, err
+	}
+	return out.SSHTunnelPolicy.Normalized()
 }
 
 // CheckAccount is application.AccountLookup.CheckAccount: the same read of the account, its

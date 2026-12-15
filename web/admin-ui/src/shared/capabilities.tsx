@@ -20,6 +20,7 @@ export const capabilityNames = [
   "accounts.approval",
   "accounts.screenProfile",
   "accounts.browserSFTPPolicy",
+  "accounts.sshTunnelPolicy",
   "accounts.kerberos",
   "policies.create",
   "sessions.create",

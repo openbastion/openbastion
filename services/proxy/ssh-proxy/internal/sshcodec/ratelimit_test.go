@@ -157,3 +157,34 @@ func TestLimitedClientPreservesTerminalResizeEvents(t *testing.T) {
 		t.Fatalf("resize=%+v", got)
 	}
 }
+
+type resizeSSHChannel struct {
+	*testSSHChannel
+	events chan TerminalResize
+}
+
+func (r *resizeSSHChannel) TerminalResizes() <-chan TerminalResize { return r.events }
+
+type testSSHChannel struct {
+	bytes.Buffer
+	stderr bytes.Buffer
+}
+
+func (c *testSSHChannel) Close() error                                   { return nil }
+func (c *testSSHChannel) CloseWrite() error                              { return nil }
+func (c *testSSHChannel) SendRequest(string, bool, []byte) (bool, error) { return false, nil }
+func (c *testSSHChannel) Stderr() io.ReadWriter                          { return &c.stderr }
+
+func TestSessionRateLimiterPreservesTerminalResizeEventsForSSHChannel(t *testing.T) {
+	events := make(chan TerminalResize, 1)
+	channel := &resizeSSHChannel{testSSHChannel: &testSSHChannel{}, events: events}
+	limited := NewSessionRateLimiter(64<<10).LimitChannel(context.Background(), channel)
+	source, ok := limited.(terminalResizeSource)
+	if !ok {
+		t.Fatal("rate-limited SSH channel lost its terminal resize interface")
+	}
+	events <- TerminalResize{Rows: 24, Columns: 80}
+	if got := <-source.TerminalResizes(); got.Rows != 24 || got.Columns != 80 {
+		t.Fatalf("resize event = %+v", got)
+	}
+}

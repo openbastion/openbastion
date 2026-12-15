@@ -60,9 +60,10 @@ func (f *fakeTarget) has(host, user string) string {
 
 // fakeAudit records the events; down refuses them.
 type fakeAudit struct {
-	mu     sync.Mutex
-	events []string
-	down   bool
+	mu      sync.Mutex
+	events  []string
+	details []map[string]string
+	down    bool
 }
 
 func (a *fakeAudit) EmitEvent(_ context.Context, actorID, action, resourceType, resourceID string, success bool) error {
@@ -72,6 +73,20 @@ func (a *fakeAudit) EmitEvent(_ context.Context, actorID, action, resourceType, 
 		return errors.New("audit unreachable")
 	}
 	a.events = append(a.events, fmt.Sprintf("%s|%s|%s|%v", actorID, action, resourceID, success))
+	return nil
+}
+func (a *fakeAudit) EmitEventWithDetails(_ context.Context, actorID, action, resourceType, resourceID string, details map[string]string, success bool) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.down {
+		return errors.New("audit unreachable")
+	}
+	a.events = append(a.events, fmt.Sprintf("%s|%s|%s|%v", actorID, action, resourceID, success))
+	copyDetails := make(map[string]string, len(details))
+	for key, value := range details {
+		copyDetails[key] = value
+	}
+	a.details = append(a.details, copyDetails)
 	return nil
 }
 

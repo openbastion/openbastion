@@ -42,6 +42,20 @@ func (c *AuditHTTPClient) EmitEvent(ctx context.Context, action, resourceType, r
 	return c.emit(ctx, emitEventRequestBody{Action: action, ResourceType: resourceType, ResourceID: resourceID, Success: success})
 }
 
+// EmitEventWithDetails records a user-attributed event with bounded, content-free metadata.
+// SSH tunnel events use this path because the human actor comes from the Broker's pending ticket.
+func (c *AuditHTTPClient) EmitEventWithDetails(ctx context.Context, actorID, action, resourceType, resourceID string, details map[string]string, success bool) error {
+	if ctx == nil || actorID == "" || len(actorID) > 256 || action == "" || len(action) > 128 || resourceType == "" || resourceID == "" || len(resourceID) > 128 || len(details) > 16 {
+		return fmt.Errorf("invalid attributed audit event")
+	}
+	for key, value := range details {
+		if key == "" || len(key) > 64 || value == "" || len(value) > 256 || strings.ContainsAny(key+value, "\x00\r\n") {
+			return fmt.Errorf("invalid attributed audit detail")
+		}
+	}
+	return c.emit(ctx, emitEventRequestBody{ActorID: actorID, Action: action, ResourceType: resourceType, ResourceID: resourceID, Details: details, Success: success})
+}
+
 func (c *AuditHTTPClient) emit(ctx context.Context, body emitEventRequestBody) error {
 	payload, err := json.Marshal(body)
 	if err != nil {

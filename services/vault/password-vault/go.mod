@@ -53,6 +53,7 @@ require (
 	// Racine Cobra et commande version communes (ADR-0072).
 	github.com/openbastion/openbastion/pkg/command v0.0.0
 	github.com/openbastion/openbastion/pkg/dbpool v0.0.0
+	github.com/openbastion/openbastion/pkg/sshtunnel v0.0.0
 )
 
 replace github.com/openbastion/openbastion/pkg/command => ../../../pkg/command
@@ -60,3 +61,5 @@ replace github.com/openbastion/openbastion/pkg/command => ../../../pkg/command
 replace github.com/openbastion/openbastion/pkg/tlspin => ../../../pkg/tlspin
 
 replace github.com/openbastion/openbastion/pkg/dbpool => ../../../pkg/dbpool
+
+replace github.com/openbastion/openbastion/pkg/sshtunnel => ../../../pkg/sshtunnel

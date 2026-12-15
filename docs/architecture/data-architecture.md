@@ -150,6 +150,11 @@ CREATE TABLE privileged_accounts (
     approval_required BOOLEAN NOT NULL DEFAULT FALSE,             -- ADR-0067 : une autre personne approuve les sessions ordinaires
     screen_profile    JSONB,                                      -- ADR-0132 : RDP, canaux et profondeurs permis et leurs défauts ; NULL : tout permis
     kerberos          JSONB,                                      -- ADR-0100 : RDP, royaume et KDC (1 à 4) ; posé : Kerberos seul, sans repli NTLM ; NULL : NTLMv2
+    ssh_tunnel_policy JSONB NOT NULL DEFAULT '{"destinations": []}' CHECK (
+        CASE WHEN jsonb_typeof(ssh_tunnel_policy) = 'object'
+              AND jsonb_typeof(ssh_tunnel_policy->'destinations') = 'array'
+             THEN jsonb_array_length(ssh_tunnel_policy->'destinations') <= 32 ELSE FALSE END
+    ), -- ADR-0204 : SSH local uniquement ; destinations TCP exactes, vide = deny all
     tls_certificate_sha256 TEXT NOT NULL DEFAULT '',               -- ADR-0071 : pin SHA-256 du certificat feuille, vide pour SSH
     target_domain    TEXT NOT NULL DEFAULT '',                     -- ADR-0071 : nom DNS/IP vérifié, vide pour SSH
     rotation_policy  TEXT NOT NULL DEFAULT 'post_use'
@@ -191,6 +196,7 @@ CREATE TABLE sessions (
     ticket                    TEXT NOT NULL DEFAULT '',       -- ADR-0067 : référence non secrète, vide si aucune
     clipboard_to_target       BOOLEAN NOT NULL DEFAULT FALSE,  -- ADR-0096 : coller vers la cible accordé à la création (RDP seulement)
     clipboard_from_target     BOOLEAN NOT NULL DEFAULT FALSE,  -- ADR-0096 : copier depuis la cible accordé à la création (RDP seulement)
+    ssh_tunnel_allowed         BOOLEAN NOT NULL DEFAULT FALSE,  -- ADR-0204 : capacité séparée, sous le MAC ADR-0116 en fin facultative
     connection_ticket_hash    TEXT,              -- hash du ticket émis ; jamais le ticket en clair
     created_at                TIMESTAMPTZ NOT NULL DEFAULT now(),
     expires_at                TIMESTAMPTZ NOT NULL,   -- fin de session ; tant que la demande est pending_approval : échéance de la décision (ADR-0011)
@@ -490,6 +496,10 @@ ALTER TABLE privileged_accounts ADD COLUMN IF NOT EXISTS rotation_owed_since TIM
 ALTER TABLE sessions ADD COLUMN IF NOT EXISTS after_use_owed BOOLEAN NOT NULL DEFAULT FALSE;
 CREATE INDEX IF NOT EXISTS sessions_after_use_owed_idx ON sessions (id) WHERE after_use_owed;
 ```
+
+### Tunnels locaux SSH (ADR-0204)
+
+`services/vault/password-vault/migrations/012_ssh_tunnel_policy.sql` ajoute à `privileged_accounts` une politique JSONB `{ "destinations": [{"host": "db.internal", "port": 5432}] }`. La liste est vide par défaut, limitée à 32 destinations exactes et sans joker/plage. `services/access/session-broker/migrations/012_ssh_tunnel_capability.sql` ajoute `sessions.ssh_tunnel_allowed`, une capacité de session vérifiée par Authorization à la création et incluse comme queue facultative `0x02` dans le MAC ADR-0116 : `FALSE` conserve exactement l'encodage des anciennes lignes ; `TRUE` ajoute le marqueur signé. Le Broker transmet au ticket proxy l'acteur, le compte, le droit et l'instantané normalisé de la liste ; le proxy ne fait confiance ni au client SSH ni à une destination non présente dans cette liste.
 
 ### Revue d'un break-glass accordé (ADR-0193)
 

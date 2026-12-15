@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"time"
+
+	"github.com/openbastion/openbastion/pkg/sshtunnel"
 )
 
 // ErrNotFound is returned by any repository when the requested entity does
@@ -77,6 +79,8 @@ type AccountRepository interface {
 	SetScreenProfile(ctx context.Context, id string, profile *ScreenProfile) error
 	// SetBrowserSFTPPolicy sets the two independently controlled browser SFTP directions (ADR-0202).
 	SetBrowserSFTPPolicy(ctx context.Context, id string, policy BrowserSFTPPolicy) error
+	// SetSSHTunnelPolicy sets the account-scoped SSH local-forwarding allowlist (ADR-0204).
+	SetSSHTunnelPolicy(ctx context.Context, id string, policy sshtunnel.Policy) error
 	// SetKerberos sets the Kerberos settings of an RDP account (ADR-0100); nil removes them.
 	SetKerberos(ctx context.Context, id string, settings *KerberosSettings) error
 

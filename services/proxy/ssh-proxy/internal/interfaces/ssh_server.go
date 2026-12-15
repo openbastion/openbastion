@@ -25,6 +25,8 @@ import (
 // SSH password — determines which pending session an incoming connection
 // belongs to (ADR-0003: nothing here is a secret; the actual credential
 // is fetched later, inside sshcodec.Codec.Relay, by pkg/proxycore).
+var errClientClosedBeforeSession = errors.New("client closed connection before opening a session channel")
+
 type SSHServer struct {
 	HostSigner  ssh.Signer
 	Pending     *infrastructure.PendingSessions
@@ -37,6 +39,12 @@ type SSHServer struct {
 	WebSFTPEnabled               bool
 	// SFTPTransferAudit is mandatory for browser SFTP; missing audit means no file channel.
 	SFTPTransferAudit sshcodec.BrowserSFTPTransferAuditor
+	// TunnelAudit is mandatory for local forwarding: open audit is acknowledged before Accept.
+	TunnelAudit    SSHTunnelAuditor
+	TunnelResolver SSHTunnelResolver
+	TunnelDialer   SSHTunnelDialer
+	tunnelMu       sync.Mutex
+	tunnelStates   map[string]*sessionTunnelState
 
 	// SecretTyperReady registers the active SSH target input stream for the
 	// authenticated session-control path (ADR-0097). It is deliberately a
@@ -105,11 +113,23 @@ func (s *SSHServer) handleConnection(ctx context.Context, conn net.Conn) {
 		return
 	}
 	defer sshConn.Close()
+	connCtx, cancelConn := context.WithCancel(ctx)
+	defer cancelConn()
+	// Shutdown and handler completion close the SSH transport, which in turn closes both
+	// the optional session channel and every direct-tcpip channel on this connection.
+	go func() {
+		<-connCtx.Done()
+		_ = sshConn.Close()
+	}()
 	go ssh.DiscardRequests(reqs)
 
-	clientChannel, cleanup, shellRequested, starts, err := acceptSessionChannel(chans)
+	sessionChannels, tunnelChannels := dispatchClientChannels(chans)
+	go s.serveTunnelChannels(connCtx, resolved, tunnelChannels)
+	clientChannel, cleanup, shellRequested, starts, err := acceptSessionChannel(sessionChannels)
 	if err != nil {
-		log.Printf("ssh-proxy: %v", err)
+		if !errors.Is(err, errClientClosedBeforeSession) {
+			log.Printf("ssh-proxy: %v", err)
+		}
 		return
 	}
 	defer cleanup()
@@ -162,6 +182,13 @@ func (s *SSHServer) handleConnection(ctx context.Context, conn net.Conn) {
 		BreakGlass: resolved.BreakGlass,
 		Admission:  admission,
 	}
+	var sessionRateLimiter *sshcodec.SessionRateLimiter
+	if resolved.TunnelAllowed {
+		sessionRateLimiter = s.acquireSessionRateLimiter(resolved.SessionID, resolved.ExpiresAt)
+		if sessionRateLimiter != nil {
+			defer s.releaseSessionRateLimiter(resolved.SessionID)
+		}
+	}
 	codec := &sshcodec.Codec{
 		TargetUser:          resolved.TargetUser,
 		SessionID:           resolved.SessionID,
@@ -173,7 +200,8 @@ func (s *SSHServer) handleConnection(ctx context.Context, conn net.Conn) {
 		OutputObserver: recordingTap.Output(),
 		DialTimeout:    s.DialTimeout,
 		// The session's throughput, each way (ADR-0172).
-		MaxBytesPerSecond: s.MaxBytesPerSecond,
+		MaxBytesPerSecond:  s.MaxBytesPerSecond,
+		SessionRateLimiter: sessionRateLimiter,
 		// The address the session names: it must be the Vault's for this secret (ADR-0039).
 		TargetHost: resolved.TargetHost,
 		// SFTP and SCP: each transfer recorded before it is relayed (ADR-0038).
@@ -220,6 +248,38 @@ type sessionStart struct {
 	rsync sshcodec.RsyncCommand
 }
 
+// dispatchClientChannels separates interactive session channels from explicitly supported
+// direct-tcpip channels. Unknown channel types and a second session channel are refused.
+func dispatchClientChannels(channels <-chan ssh.NewChannel) (<-chan ssh.NewChannel, <-chan ssh.NewChannel) {
+	sessions := make(chan ssh.NewChannel, 1)
+	tunnels := make(chan ssh.NewChannel, maxSSHTunnelChannels)
+	go func() {
+		defer close(sessions)
+		defer close(tunnels)
+		sessionSeen := false
+		for ch := range channels {
+			switch ch.ChannelType() {
+			case "session":
+				if sessionSeen {
+					_ = ch.Reject(ssh.Prohibited, "only one session channel is supported")
+					continue
+				}
+				sessionSeen = true
+				sessions <- ch
+			case "direct-tcpip":
+				select {
+				case tunnels <- ch:
+				default:
+					_ = ch.Reject(ssh.ResourceShortage, "too many pending forwarded channels")
+				}
+			default:
+				_ = ch.Reject(ssh.UnknownChannelType, "channel type is not supported")
+			}
+		}
+	}()
+	return sessions, tunnels
+}
+
 // acceptSessionChannel accepts the first "session"-type channel the client opens and answers
 // its requests: pty-req, env and window-change are taken; the first of shell, the "sftp"
 // subsystem, an exec of exactly a legacy scp sink or source (sshcodec.ParseSCPCommand), or an
@@ -231,10 +291,6 @@ type sessionStart struct {
 // (tell waits on it).
 func acceptSessionChannel(chans <-chan ssh.NewChannel) (ssh.Channel, func(), <-chan struct{}, <-chan sessionStart, error) {
 	for newCh := range chans {
-		if newCh.ChannelType() != "session" {
-			_ = newCh.Reject(ssh.UnknownChannelType, "only session channels are supported")
-			continue
-		}
 		ch, requests, err := newCh.Accept()
 		if err != nil {
 			return nil, nil, nil, nil, fmt.Errorf("accepting session channel: %w", err)
@@ -290,5 +346,5 @@ func acceptSessionChannel(chans <-chan ssh.NewChannel) (ssh.Channel, func(), <-c
 		}()
 		return ch, func() { _ = ch.Close() }, shellRequested, start, nil
 	}
-	return nil, nil, nil, nil, fmt.Errorf("client closed connection before opening a session channel")
+	return nil, nil, nil, nil, errClientClosedBeforeSession
 }

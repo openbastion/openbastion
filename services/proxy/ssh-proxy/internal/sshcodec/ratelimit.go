@@ -150,16 +150,66 @@ type limitedChannel struct {
 func (l *limitedChannel) Read(p []byte) (int, error)  { return l.limited.Read(p) }
 func (l *limitedChannel) Write(p []byte) (int, error) { return l.limited.Write(p) }
 
+type limitedResizeChannel struct {
+	*limitedChannel
+	source terminalResizeSource
+}
+
+func (l *limitedResizeChannel) TerminalResizes() <-chan TerminalResize {
+	return l.source.TerminalResizes()
+}
+
+func wrapLimitedChannel(ctx context.Context, channel ssh.Channel, up, down *bucket) ssh.Channel {
+	limited := &limitedClient{ctx: ctx, inner: channel, up: up, down: down}
+	base := &limitedChannel{Channel: channel, limited: limited}
+	if source, ok := channel.(terminalResizeSource); ok {
+		return &limitedResizeChannel{limitedChannel: base, source: source}
+	}
+	return base
+}
+
+// SessionRateLimiter shares one upload and one download bucket across all channels belonging to
+// the same SSH session. Local forwarding can open several direct-tcpip channels, but their
+// aggregate throughput must remain bounded by SSH_SESSION_MAX_BYTES_PER_SECOND (ADR-0172).
+type SessionRateLimiter struct {
+	up, down *bucket
+	rate     int64
+}
+
+// NewSessionRateLimiter returns nil when rate is zero (no configured limit).
+func NewSessionRateLimiter(rate int64) *SessionRateLimiter {
+	if rate <= 0 {
+		return nil
+	}
+	return &SessionRateLimiter{up: newBucket(rate), down: newBucket(rate), rate: rate}
+}
+
+// Rate returns the configured per-direction rate, or zero when unlimited.
+func (r *SessionRateLimiter) Rate() int64 {
+	if r == nil {
+		return 0
+	}
+	return r.rate
+}
+
+// LimitChannel wraps a forwarded channel while preserving the ssh.Channel control methods.
+func (r *SessionRateLimiter) LimitChannel(ctx context.Context, channel ssh.Channel) ssh.Channel {
+	if r == nil || channel == nil {
+		return channel
+	}
+	return wrapLimitedChannel(ctx, channel, r.up, r.down)
+}
+
 // limitClient bounds client at rate bytes a second each way; rate 0 leaves it as it is.
 func limitClient(ctx context.Context, client io.ReadWriter, rate int64) io.ReadWriter {
 	if rate <= 0 {
 		return client
 	}
-	l := &limitedClient{ctx: ctx, inner: client, up: newBucket(rate), down: newBucket(rate)}
+	up, down := newBucket(rate), newBucket(rate)
 	if ch, ok := client.(ssh.Channel); ok {
-		return &limitedChannel{Channel: ch, limited: l}
+		return wrapLimitedChannel(ctx, ch, up, down)
 	}
-	return l
+	return &limitedClient{ctx: ctx, inner: client, up: up, down: down}
 }
 
 // rateLimitLine is what the recording says of the limit, once, when the session opens.

@@ -14,21 +14,25 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openbastion/openbastion/pkg/sshtunnel"
 	"github.com/openbastion/openbastion/services/access/session-broker/internal/domain"
 	"github.com/openbastion/openbastion/services/access/session-broker/internal/infrastructure"
 )
 
 type fakeInstance struct {
-	name              string
-	mu                sync.Mutex
-	establishes       int
-	revokes           []string
-	establishEr       error
-	revokeErr         error
-	injections        int
-	injectErr         error
-	browserSFTPPolicy domain.BrowserSFTPPolicy
-	revokeDelay       time.Duration
+	name                                 string
+	mu                                   sync.Mutex
+	establishes                          int
+	revokes                              []string
+	establishEr                          error
+	revokeErr                            error
+	injections                           int
+	injectErr                            error
+	browserSFTPPolicy                    domain.BrowserSFTPPolicy
+	sshTunnelPolicy                      sshtunnel.Policy
+	sshTunnelAllowed                     bool
+	sshTunnelActorID, sshTunnelAccountID string
+	revokeDelay                          time.Duration
 }
 
 func (f *fakeInstance) EstablishSession(_ context.Context, sessionID, _, _, _, _ string, _ time.Duration, _ bool, _ domain.ClipboardRights, _ domain.ScreenChoice) (string, string, error) {
@@ -43,6 +47,13 @@ func (f *fakeInstance) EstablishSession(_ context.Context, sessionID, _, _, _, _
 
 func (f *fakeInstance) EstablishSessionWithBrowserSFTPPolicy(ctx context.Context, sessionID, protocol, targetHost, targetUser, scopeToken string, ttl time.Duration, breakGlass bool, clipboard domain.ClipboardRights, screen domain.ScreenChoice, policy domain.BrowserSFTPPolicy) (string, string, error) {
 	f.browserSFTPPolicy = policy
+	return f.EstablishSession(ctx, sessionID, protocol, targetHost, targetUser, scopeToken, ttl, breakGlass, clipboard, screen)
+}
+func (f *fakeInstance) EstablishSessionWithSSHTunnelPolicy(ctx context.Context, sessionID, protocol, targetHost, targetUser, scopeToken string, ttl time.Duration, breakGlass bool, clipboard domain.ClipboardRights, screen domain.ScreenChoice, browserSFTP domain.BrowserSFTPPolicy, actorID, accountID string, allowed bool, policy sshtunnel.Policy) (string, string, error) {
+	f.browserSFTPPolicy = browserSFTP
+	f.sshTunnelPolicy = policy
+	f.sshTunnelAllowed = allowed
+	f.sshTunnelActorID, f.sshTunnelAccountID = actorID, accountID
 	return f.EstablishSession(ctx, sessionID, protocol, targetHost, targetUser, scopeToken, ttl, breakGlass, clipboard, screen)
 }
 
@@ -281,5 +292,23 @@ func TestProxyPoolPropagatesBrowserSFTPPolicyToItsSelectedInstance(t *testing.T)
 	}
 	if f.browserSFTPPolicy != want || f.establishes != 1 {
 		t.Fatalf("policy=%+v establishes=%d", f.browserSFTPPolicy, f.establishes)
+	}
+}
+
+func TestProxyPool_SSHTunnelPolicyIsSentOnlyToDeterministicOwner(t *testing.T) {
+	a, b := &fakeInstance{name: "a"}, &fakeInstance{name: "b"}
+	names := []string{"https://a:8085", "https://b:8085"}
+	sessionID := sessionForOwner(names, 1)
+	p := pool(t, a, b)
+	if !p.SupportsSSHTunnelPolicy(sessionID) {
+		t.Fatal("selected SSH proxy does not advertise tunnel policy support")
+	}
+	policy := sshtunnel.Policy{Destinations: []sshtunnel.Destination{{Host: "db.internal", Port: 5432}}}
+	endpoint, ticket, err := p.EstablishSessionWithSSHTunnelPolicy(context.Background(), sessionID, "ssh", "target:22", "root", "scope", time.Minute, false, domain.ClipboardRights{}, domain.ScreenChoice{}, domain.BrowserSFTPPolicy{}, "operator-1", "account-1", true, policy)
+	if err != nil || endpoint != "b:2222" || ticket != "ticket-from-b" {
+		t.Fatalf("endpoint=%q ticket=%q err=%v", endpoint, ticket, err)
+	}
+	if a.establishes != 0 || b.establishes != 1 || !b.sshTunnelAllowed || b.sshTunnelActorID != "operator-1" || b.sshTunnelAccountID != "account-1" || len(b.sshTunnelPolicy.Destinations) != 1 {
+		t.Fatalf("policy was not bound to the deterministic owner: a=%+v b=%+v", a, b)
 	}
 }

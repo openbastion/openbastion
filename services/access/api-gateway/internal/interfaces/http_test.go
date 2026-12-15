@@ -973,3 +973,45 @@ func TestHandleVaultAccountItem_SetKerberosTakesOnlyTheRealmAndKDCsFromTheClient
 		t.Fatalf("null: %d, forwarded %v", rec.Code, vault.lastPin)
 	}
 }
+
+// ADR-0204: the Gateway accepts only an explicit destination list and supplies the actor from the
+// verified token. Clients cannot choose the audit identity or authorization roles.
+func TestHandleVaultAccountItem_SetSSHTunnelPolicyTakesOnlyDestinationList(t *testing.T) {
+	const validToken = "tok-admin"
+	authSrv := newFakeTokenVerifierServer(t, validToken, "user_admin", "admin1", []string{"operator"})
+	defer authSrv.Close()
+	broker := newCapturingSessionBroker(t)
+	defer broker.srv.Close()
+	vault := newCapturingVault(t)
+	defer vault.srv.Close()
+	gw := newTestGateway(t, authSrv.URL, broker.srv.URL, vault.srv.URL, "")
+	put := func(path, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPut, path, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+validToken)
+		rec := httptest.NewRecorder()
+		gw.Routes().ServeHTTP(rec, req)
+		return rec
+	}
+	if rec := put("/vault/accounts/acc1/ssh-tunnel-policy", `{"sshTunnelPolicy":{}}`); rec.Code != http.StatusBadRequest || vault.lastPinPath != "" {
+		t.Fatalf("missing destinations: %d forwarded=%q", rec.Code, vault.lastPinPath)
+	}
+	if rec := put("/vault/accounts/a/b/ssh-tunnel-policy", `{"sshTunnelPolicy":{"destinations":[]}}`); rec.Code != http.StatusNotFound || vault.lastPinPath != "" {
+		t.Fatalf("nested path: %d forwarded=%q", rec.Code, vault.lastPinPath)
+	}
+	if rec := put("/vault/accounts/acc1/ssh-tunnel-policy", `{"sshTunnelPolicy":{"destinations":[]},"actorId":"root","actorRoles":["vault-admin"],"targetHost":"evil"}`); rec.Code != http.StatusBadRequest || vault.lastPinPath != "" {
+		t.Fatalf("untrusted actor or extra field accepted: %d forwarded=%q", rec.Code, vault.lastPinPath)
+	}
+	rec := put("/vault/accounts/acc1/ssh-tunnel-policy", `{"sshTunnelPolicy":{"destinations":[{"host":"db.internal","port":5432}]}}`)
+	if rec.Code != http.StatusOK || vault.lastPinPath != "/vault/v1/accounts/acc1/ssh-tunnel-policy" {
+		t.Fatalf("%d forwarded to %q", rec.Code, vault.lastPinPath)
+	}
+	policy, _ := vault.lastPin["sshTunnelPolicy"].(map[string]any)
+	destinations, _ := policy["destinations"].([]any)
+	roles, _ := vault.lastPin["actorRoles"].([]any)
+	if len(destinations) != 1 || destinations[0].(map[string]any)["host"] != "db.internal" || vault.lastPin["actorId"] != "user_admin" || len(roles) != 1 || roles[0] != "operator" {
+		t.Fatalf("forwarded %v", vault.lastPin)
+	}
+	if rec := put("/vault/accounts/acc1/ssh-tunnel-policy", `{"sshTunnelPolicy":{"destinations":[]}}`); rec.Code != http.StatusOK {
+		t.Fatalf("empty list must disable forwarding: %d %s", rec.Code, rec.Body.String())
+	}
+}

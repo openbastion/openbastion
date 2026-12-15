@@ -5,6 +5,7 @@ import { useSignedIn } from "../../shared/session";
 import { AdminPage } from "../../shared/ui/AdminPage";
 import { ScreenProfileDialog } from "./ScreenProfileDialog";
 import { BrowserSFTPPolicyDialog } from "./BrowserSFTPPolicyDialog";
+import { SSHTunnelPolicyDialog } from "./SSHTunnelPolicyDialog";
 import { KerberosDialog } from "./KerberosDialog";
 import { ReferenceMetric } from "../../shared/ui/ReferenceMetric";
 import { ReferencePager } from "../../shared/ui/ReferencePager";
@@ -106,6 +107,7 @@ export function Accounts({
   const [accountAction, setAccountAction] = useState<{ kind: "disable" | "rotate"; account: Account }>();
   const [screenProfileFor, setScreenProfileFor] = useState<Account>();
   const [browserSFTPPolicyFor, setBrowserSFTPPolicyFor] = useState<Account>();
+  const [sshTunnelPolicyFor, setSSHTunnelPolicyFor] = useState<Account>();
   const [kerberosFor, setKerberosFor] = useState<Account>();
   const [approvals, setApprovals] = useState<Page<Session>>();
   const [approvalsError, setApprovalsError] = useState<unknown>();
@@ -303,6 +305,11 @@ export function Accounts({
       setOk(undefined);
       setBrowserSFTPPolicyFor(a);
     },
+    sshTunnelPolicy(a) {
+      setError(undefined);
+      setOk(undefined);
+      setSSHTunnelPolicyFor(a);
+    },
     kerberos(a) {
       setError(undefined);
       setOk(undefined);
@@ -397,7 +404,7 @@ export function Accounts({
       }
       hints={[t("accounts.hints.rotation"), t("accounts.hints.hostKey"), t("accounts.hints.tls")]}
     >
-      <Notice error={accountAction || screenProfileFor || browserSFTPPolicyFor || kerberosFor || approvalDecision ? undefined : error} ok={accountAction || screenProfileFor || browserSFTPPolicyFor || kerberosFor || approvalDecision ? undefined : ok} />
+      <Notice error={accountAction || screenProfileFor || browserSFTPPolicyFor || sshTunnelPolicyFor || kerberosFor || approvalDecision ? undefined : error} ok={accountAction || screenProfileFor || browserSFTPPolicyFor || sshTunnelPolicyFor || kerberosFor || approvalDecision ? undefined : ok} />
       {onboardOpen && can("accounts.onboard") ? (
         <div id="onboard-account">
           <OnboardAccount onDone={(id) => act(t("accounts.notices.onboarded", { id }), async () => undefined)} />
@@ -684,6 +691,26 @@ export function Accounts({
             try {
               await api.request("PUT", `${accountPath(account.id)}/browser-sftp-policy`, { browserSftpPolicy });
               setOk(t("accounts.notices.browserSFTPPolicySet", { id: account.id }));
+              setError(undefined);
+              load();
+              return true;
+            } catch (err) {
+              setError(err);
+              return false;
+            }
+          }}
+        />
+      ) : null}
+      {sshTunnelPolicyFor ? (
+        <SSHTunnelPolicyDialog
+          account={sshTunnelPolicyFor}
+          error={error instanceof ApiError ? `${error.status} — ${error.message}` : error ? String((error as Error)?.message ?? error) : undefined}
+          onCancel={() => setSSHTunnelPolicyFor(undefined)}
+          onSave={async (sshTunnelPolicy) => {
+            const account = sshTunnelPolicyFor;
+            try {
+              await api.request("PUT", `${accountPath(account.id)}/ssh-tunnel-policy`, { sshTunnelPolicy });
+              setOk(t("accounts.notices.sshTunnelPolicySet", { id: account.id }));
               setError(undefined);
               load();
               return true;

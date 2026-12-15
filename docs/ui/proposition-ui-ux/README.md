@@ -53,7 +53,7 @@
 | [0201](../../adr/0201-le-terminal-web-ssh-passe-par-la-gateway.md) | Terminal web SSH | Oui |
 | [0202](../../adr/0202-l-explorateur-sftp-du-navigateur-passe-par-le-proxy-et-s-audite.md) | Explorateur SFTP | Oui |
 | [0203](../../adr/0203-les-snippets-sont-gardes-cote-serveur-et-ne-s-executent-jamais-seuls.md) | Snippets | Oui |
-| [0204](../../adr/0204-les-tunnels-ssh-s-ouvrent-par-politique-de-compte-et-le-bastion-reste-le-seul-saut.md) | Tunnels SSH | Oui |
+| [0204](../../adr/0204-les-tunnels-ssh-locaux-sont-bornes-par-une-politique-de-compte.md) | Tunnels SSH | Oui |
 | [0205](../../adr/0205-une-session-s-observe-en-lecture-seule-par-le-proxy.md) | Observation | Oui |
 | [0206](../../adr/0206-la-prise-en-main-d-une-session-est-explicite-visible-et-bornee.md) | Prise en main | Oui |
 | [0207](../../adr/0207-une-session-ouverte-par-un-administrateur-pour-un-tiers-garde-les-deux-identites.md) | Session pour un tiers | Oui |

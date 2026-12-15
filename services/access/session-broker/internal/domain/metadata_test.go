@@ -49,6 +49,7 @@ func TestMetadata_EveryProtectedFieldIsCovered(t *testing.T) {
 		"no decision time":      func(s *domain.Session) { s.DecidedAt = nil },
 		"clipboard to target":   func(s *domain.Session) { s.ClipboardToTarget = false },
 		"clipboard from target": func(s *domain.Session) { s.ClipboardFromTarget = true },
+		"SSH tunnel capability": func(s *domain.Session) { s.SSHTunnelAllowed = true },
 		"after-use debt":        func(s *domain.Session) { s.AfterUseOwed = true },
 	} {
 		s := sampleSession()

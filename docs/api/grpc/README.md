@@ -210,6 +210,20 @@ message EstablishSessionRequest {
   // uniquement par SSH Proxy, jamais interprétés comme une autorisation globale.
   bool browser_sftp_upload_enabled = 13;
   bool browser_sftp_download_enabled = 14;
+  // Actor/account identities and the tunnel grant are injected by Session Broker over mTLS.
+  string actor_id = 15;
+  string account_id = 16;
+  bool ssh_tunnel_allowed = 17;
+  SSHTunnelPolicy ssh_tunnel_policy = 18;
+}
+
+message SSHTunnelPolicy {
+  repeated SSHTunnelDestination destinations = 1;
+}
+
+message SSHTunnelDestination {
+  string host = 1; // DNS ASCII canonical or IP literal; no wildcard.
+  uint32 port = 2; // explicit TCP port, 1..65535.
 }
 
 message EstablishSessionResponse {
@@ -237,6 +251,8 @@ message HealthStatus {
 ```
 
 **Droits SFTP navigateur (ADR-0202).** `browser_sftp_upload_enabled` et `browser_sftp_download_enabled` sont résolus par le Session Broker depuis la politique persistée du compte ; ils sont faux si la fonctionnalité ou la direction n'est pas explicitement activée. Le Broker les transmet à l'instance SSH Proxy sélectionnée dans `EstablishSessionRequest`. Seul le SSH Proxy les consomme pour ouvrir le canal SFTP navigateur et appliquer les contrôles de direction ; les autres proxies les ignorent. Ils ne contiennent ni chemin, ni nom d'utilisateur cible, ni secret et ne remplacent jamais le ticket à usage unique de session.
+
+**Transfert local SSH (ADR-0204).** `ssh_tunnel_allowed` est un droit lié à la session, vérifié par Authorization sur `ssh-tunnel:account:{id}` / `session:tunnel:open` lors de la création, signé avec les métadonnées de session et transmis par le Broker. `ssh_tunnel_policy` est la liste exacte des destinations `{host, port}` issue du Vault ; elle est vide par défaut et limitée à 32 entrées. `actor_id` et `account_id` sont injectés par le Broker mTLS, jamais par le client SSH. Le proxy n'accepte `direct-tcpip` que si le droit et l'entrée exacte sont présents. Il résout le DNS côté serveur, valide toutes les adresses et se connecte à une IP validée. Il acquitte `session.tunnel_opened` avant `Accept`, refuse si l'audit est indisponible, puis émet `session.tunnel_closed` avec octets et durée. Le contenu du tunnel n'est pas enregistré ni inspecté ; les canaux autres que `session` et `direct-tcpip` ainsi que le forwarding distant restent refusés. Un proxy SOCKS (`-D`) peut ouvrir des canaux `direct-tcpip`, mais chacun reste borné à la même allowlist exacte. Limite de protocole : `ProxyJump` vers un serveur SSH explicitement présent dans l'allowlist est techniquement possible ; le proxy ne peut distinguer ce flux TCP d'un flux applicatif sans inspecter le contenu. La politique de compte et le droit sont figés au moment où le ticket est émis ; les changements s'appliquent aux connexions suivantes, la révocation de session coupe les canaux existants.
 
 **Révocation d'une session (ADR-0018).** `TerminateSession` est implémenté côté proxy SSH par une route HTTP interne, `POST /internal/v1/revoke-session`, **appelable par le seul Session Broker** (ADR-0010 : une règle par route ; Vault, Gateway et outil d'exploitation sont refusés à la porte). Corps : `{"session_id": "...", "ttl_seconds": N}` — `N` est le temps que la session avait encore, plus une marge d'une minute (`RevocationMargin`) : c'est la durée pendant laquelle le proxy se souvient de la révocation (plafonnée à 7 jours). Réponse `200` `{"tickets_revoked": n, "connections_cut": m}` **seulement quand plus aucune connexion de la session ne reste ouverte** ; `503` si une connexion ne s'est pas fermée dans les 5 secondes (ou si le proxy n'a pas de registre), `400` pour un corps invalide (identifiant vide, `ttl_seconds` nul ou négatif), `405` hors `POST`. Idempotente : une session inconnue du proxy est un `200` qui ne coupe rien. Dans cet ordre, le proxy se souvient de la révocation, signale l'arrêt à chaque connexion ouverte (cause `ErrSessionRevoked`), jette les tickets non utilisés (leur jeton de portée Vault avec eux), attend la fin des relais. Dès lors, `establish-session` répond `409` pour cette session, et `Serve` refuse d'enregistrer une connexion pour elle (`proxycore.LiveSessions`, partagé avec le pipeline). Le proxy audite `session.revoked` (succès) pour chaque connexion coupée, puis `session.terminate`. **Limites :** le proxy est en instance unique dans le MVP (tickets, connexions et mémoire des révocations sont en mémoire : avec plusieurs réplicas la révocation en atteindrait un) ; la mémoire est perdue au redémarrage (sans danger : le Broker n'émet plus de ticket pour une session terminée).
 

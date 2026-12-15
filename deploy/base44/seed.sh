@@ -107,7 +107,9 @@ seed_vault_admin_policies() {
     vault:account:pin \
     vault:account:approval \
     vault:account:screen-profile \
-    vault:account:kerberos; do
+    vault:account:kerberos \
+    vault:account:browser-sftp-policy \
+    vault:account:ssh-tunnel-policy; do
     suffix=${action##*:}
     step "vault-admin ${suffix} policy" POST /policies \
       "{\"name\":\"vault-admin-${suffix}\",\"role\":\"vault-admin\",\"resourcePattern\":\"vault:account-admin:*\",\"actionPattern\":\"${action}\",\"effect\":\"allow\"}"

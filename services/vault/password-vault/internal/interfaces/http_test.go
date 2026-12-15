@@ -474,6 +474,11 @@ func TestBrowserSFTPPolicy_OverHTTP(t *testing.T) {
 	if policy["uploadEnabled"] != false || policy["downloadEnabled"] != false {
 		t.Fatalf("new account policy=%v", policy)
 	}
+	tunnelPolicy, _ := account["sshTunnelPolicy"].(map[string]any)
+	tunnelDestinations, ok := tunnelPolicy["destinations"].([]any)
+	if !ok || len(tunnelDestinations) != 0 {
+		t.Fatalf("new account SSH tunnel policy must be an empty array, got %v", account["sshTunnelPolicy"])
+	}
 	body := `{"browserSftpPolicy":{"uploadEnabled":true,"downloadEnabled":false},"actorId":"operator","actorRoles":["vault-admin"]}`
 	if rec := call(http.MethodPut, "/vault/v1/accounts/ssh-acc/browser-sftp-policy", body); rec.Code != http.StatusOK {
 		t.Fatalf("PUT policy: %d %s", rec.Code, rec.Body.String())
@@ -483,5 +488,67 @@ func TestBrowserSFTPPolicy_OverHTTP(t *testing.T) {
 	}
 	if rec := call(http.MethodPut, "/vault/v1/accounts/ssh-acc/browser-sftp-policy", `{"browserSftpPolicy":{"uploadEnabled":true}}`); rec.Code != http.StatusBadRequest {
 		t.Fatalf("Vault accepted a partial policy: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+// ADR-0204: account tunnel destinations are an exact list, empty by default, validated and
+// audited by the Vault before they are stored. The GET account response exposes the policy
+// to the Session Broker, never any credential material.
+func TestSSHTunnelPolicy_OverHTTP(t *testing.T) {
+	const hostKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIC4DoGHWLAW6lDc2nUPEk0OinOIhont/UMnJzJUQCiKK"
+	kms, _ := infrastructure.NewLocalKMS()
+	store := infrastructure.NewInMemoryStore()
+	svc := application.NewVaultService(store, store, store, kms, allowAll{}).WithRotation(noTarget{}, &okAudit{})
+	if err := svc.OnboardPinned(context.Background(), []string{"vault-admin"}, application.OnboardInput{ID: "ssh-acc", Name: "ssh", Username: "root", TargetHost: "10.0.0.1:22", Protocol: "ssh", Policy: domain.RotationManual, InitialSecret: []byte("pw"), HostKey: hostKey}); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.OnboardPinned(context.Background(), []string{"vault-admin"}, application.OnboardInput{ID: "rdp-acc", Name: "rdp", Username: "Administrator", TargetHost: "10.0.0.2:3389", Protocol: "rdp", Policy: domain.RotationManual, InitialSecret: []byte("pw")}); err != nil {
+		t.Fatal(err)
+	}
+	srv := interfaces.NewHTTPServer(svc)
+	call := func(method, path, body string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		srv.Routes().ServeHTTP(rec, httptest.NewRequest(method, path, strings.NewReader(body)))
+		return rec
+	}
+	var account map[string]any
+	if rec := call(http.MethodGet, "/vault/v1/accounts/ssh-acc", ""); rec.Code != http.StatusOK {
+		t.Fatalf("GET account: %d %s", rec.Code, rec.Body.String())
+	} else if err := json.Unmarshal(rec.Body.Bytes(), &account); err != nil {
+		t.Fatal(err)
+	}
+	policy, _ := account["sshTunnelPolicy"].(map[string]any)
+	destinations, _ := policy["destinations"].([]any)
+	if len(destinations) != 0 {
+		t.Fatalf("new account tunnel policy = %v", policy)
+	}
+	body := `{"sshTunnelPolicy":{"destinations":[{"host":"DB.INTERNAL.","port":5432}]},"actorId":"operator","actorRoles":["vault-admin"]}`
+	if rec := call(http.MethodPut, "/vault/v1/accounts/ssh-acc/ssh-tunnel-policy", body); rec.Code != http.StatusOK {
+		t.Fatalf("PUT policy: %d %s", rec.Code, rec.Body.String())
+	}
+	var response map[string]any
+	if err := json.Unmarshal(call(http.MethodGet, "/vault/v1/accounts/ssh-acc", "").Body.Bytes(), &response); err != nil {
+		t.Fatal(err)
+	}
+	stored, _ := response["sshTunnelPolicy"].(map[string]any)
+	entries, _ := stored["destinations"].([]any)
+	if len(entries) != 1 || entries[0].(map[string]any)["host"] != "db.internal" {
+		t.Fatalf("stored policy was not normalized: %v", stored)
+	}
+	for _, invalid := range []string{
+		`{"sshTunnelPolicy":{"destinations":[{"host":"*","port":5432}]}}`,
+		`{"sshTunnelPolicy":{"destinations":[{"host":"db.internal","port":0}]}}`,
+		`{"sshTunnelPolicy":{"destinations":[]},"targetHost":"attacker"}`,
+		`{"sshTunnelPolicy":{}}`,
+	} {
+		if rec := call(http.MethodPut, "/vault/v1/accounts/ssh-acc/ssh-tunnel-policy", invalid); rec.Code != http.StatusBadRequest {
+			t.Errorf("invalid request accepted (%s): %d %s", invalid, rec.Code, rec.Body.String())
+		}
+	}
+	if rec := call(http.MethodPut, "/vault/v1/accounts/rdp-acc/ssh-tunnel-policy", body); rec.Code != http.StatusBadRequest {
+		t.Fatalf("RDP policy: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := call(http.MethodPut, "/vault/v1/accounts/ssh-acc/ssh-tunnel-policy", `{"sshTunnelPolicy":{"destinations":[]}}`); rec.Code != http.StatusOK {
+		t.Fatalf("empty policy should disable tunnels: %d %s", rec.Code, rec.Body.String())
 	}
 }

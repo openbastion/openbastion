@@ -3,7 +3,11 @@
 // those live in infrastructure/. See docs/development/repository-structure.md §3.
 package domain
 
-import "time"
+import (
+	"time"
+
+	"github.com/openbastion/openbastion/pkg/sshtunnel"
+)
 
 type RotationPolicy string
 
@@ -58,6 +62,9 @@ type PrivilegedAccount struct {
 	// BrowserSFTPPolicy controls browser uploads/downloads for SSH accounts (ADR-0202);
 	// zero value disables both directions.
 	BrowserSFTPPolicy BrowserSFTPPolicy
+
+	// SSHTunnelPolicy is the explicit local-forwarding destination allowlist (ADR-0204); empty denies all.
+	SSHTunnelPolicy sshtunnel.Policy
 
 	// Kerberos, set on an RDP account, makes its sessions authenticate with Kerberos alone, never
 	// NTLM (ADR-0100); nil: NTLMv2, as before.

@@ -30,6 +30,7 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/openbastion/openbastion/pkg/screenstream"
+	"github.com/openbastion/openbastion/pkg/sshtunnel"
 	recordingv1 "github.com/openbastion/openbastion/proto/recording/v1"
 	"github.com/openbastion/openbastion/services/access/api-gateway/internal/application"
 	gatewayinfra "github.com/openbastion/openbastion/services/access/api-gateway/internal/infrastructure"
@@ -1945,6 +1946,36 @@ func (g *GatewayServer) handleVaultAccountItem(w http.ResponseWriter, r *http.Re
 		}
 		g.forwardJSON(w, r.Context(), http.MethodPut, g.vaultURL+"/vault/v1/accounts/"+neturl.PathEscape(accountID)+"/browser-sftp-policy", map[string]any{
 			"browserSftpPolicy": body.BrowserSFTPPolicy, "actorRoles": id.Roles, "actorId": id.UserID,
+		})
+		return
+	}
+
+	// PUT /vault/accounts/{id}/ssh-tunnel-policy declares the exact destinations reachable by
+	// local SSH forwarding (ADR-0204). Only the allowlist is client-controlled; actor and roles
+	// are reconstructed from the verified token and the Vault audits before persisting.
+	if accountID, ok := strings.CutSuffix(rest, "/ssh-tunnel-policy"); ok {
+		if r.Method != http.MethodPut {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		if accountID == "" || strings.Contains(accountID, "/") {
+			http.NotFound(w, r)
+			return
+		}
+		if !g.admitVaultAccountAction(w, id) {
+			return
+		}
+		var body struct {
+			SSHTunnelPolicy *sshtunnel.Policy `json:"sshTunnelPolicy"`
+		}
+		dec := json.NewDecoder(io.LimitReader(r.Body, 16<<10))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&body); err != nil || body.SSHTunnelPolicy == nil || body.SSHTunnelPolicy.Destinations == nil {
+			http.Error(w, "the body requires sshTunnelPolicy.destinations (an empty list disables tunnels)", http.StatusBadRequest)
+			return
+		}
+		g.forwardJSON(w, r.Context(), http.MethodPut, g.vaultURL+"/vault/v1/accounts/"+neturl.PathEscape(accountID)+"/ssh-tunnel-policy", map[string]any{
+			"sshTunnelPolicy": body.SSHTunnelPolicy, "actorRoles": id.Roles, "actorId": id.UserID,
 		})
 		return
 	}
