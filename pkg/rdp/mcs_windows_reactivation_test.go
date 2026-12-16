@@ -13,6 +13,12 @@ package rdp
 // the Set Error Info by which Windows said why, read by the codec: ErrorInfo) and
 // its last screen, as a PNG to judge by eye. Nothing is typed: no secret reaches a screen.
 //
+// One case is tried again, and only it: Windows handed the user's session to neither connection
+// (windowsHandedNoSession), because a connection of an earlier test came during the user's first
+// logon and Windows still held the session (CI of 16 December 2026, Windows Server 2019, read in
+// Windows' own log). Up to reactivationMaxAttempts attempts, reactivationRetryWait apart; an attempt
+// that reached the session is judged once, by the same checks as before.
+//
 //	RDP_WINDOWS=1 … go test ./pkg/rdp -run TestRDPWindowsIsolation_Reactivation -v
 
 import (
@@ -140,37 +146,107 @@ func TestRDPWindowsIsolation_Reactivation(t *testing.T) {
 		}
 	}()
 
-	var failures []string
-	for i := 1; i <= 2; i++ {
-		run, err := openReactivationRun(address, pin, name, roots, user, password)
-		if err != nil {
-			t.Fatalf("connection %d: %v", i, err)
+	failures := reactivationAttempts(reactivationMaxAttempts, func(attempt int) [2]reactivationConnection {
+		var seen [2]reactivationConnection
+		for i := 1; i <= 2; i++ {
+			run, err := openReactivationRun(address, pin, name, roots, user, password)
+			if err != nil {
+				t.Fatalf("connection %d: %v", i, err)
+			}
+			werr := run.watch(10*time.Second, 120*time.Second)
+			// Why Windows ended the stream, when it said so (CI of PR #472, 2019: connection 1 closed
+			// 5 s in, the cause unread; for Reconnect, the same closing was 0xF, the display driver).
+			why := errorInfoText(errorInfoOf(run.session))
+			logf("attempt %d, connection %d: %s; stream: %v; %s", attempt, i, run.state(), werr, why)
+			if dir != "" && run.last != nil {
+				// reactivation-1.png and reactivation-2.png, then reactivation-2-1.png… for a second attempt.
+				png := fmt.Sprintf("reactivation-%d.png", i)
+				if attempt > 1 {
+					png = fmt.Sprintf("reactivation-%d-%d.png", attempt, i)
+				}
+				_ = os.WriteFile(filepath.Join(dir, png), run.last, 0o644)
+			}
+			run.done() // the session stays on the target, disconnected
+			run.session.mu.Lock()
+			seen[i-1] = reactivationConnection{logonNotified: run.session.logonNotified, reactivations: run.session.reactivations, stream: werr, errorInfo: errorInfoOf(run.session)}
+			run.session.mu.Unlock()
+			time.Sleep(5 * time.Second)
 		}
-		werr := run.watch(10*time.Second, 120*time.Second)
-		// Why Windows ended the stream, when it said so (CI of PR #472, 2019: connection 1 closed
-		// 5 s in, the cause unread; for Reconnect, the same closing was 0xF, the display driver).
-		why := errorInfoText(errorInfoOf(run.session))
-		logf("connection %d: %s; stream: %v; %s", i, run.state(), werr, why)
-		if dir != "" && run.last != nil {
-			_ = os.WriteFile(filepath.Join(dir, fmt.Sprintf("reactivation-%d.png", i)), run.last, 0o644)
-		}
-		run.done() // the session stays on the target, disconnected
-		// The initial logon is already proven by the desktop becoming readable.
-		// Windows Server 2022 does not consistently emit Save Session Info on that
-		// first connection; the reconnect must emit it when restoring the session.
-		if i == 2 && !run.session.LogonNotified() {
-			failures = append(failures, "connection 2: Windows did not notify the reactivated logon")
-		}
+		return seen
+	}, func(attempt int) {
+		logf("attempt %d: Windows handed no session to either connection (no logon notification, no reactivation, no Set Error Info: its \"Remote Desktop Services is currently busy\" screen); trying again in %s", attempt, reactivationRetryWait)
+		time.Sleep(reactivationRetryWait)
+	})
+	if len(failures) > 0 {
+		t.Fatalf("the reactivated session: %s", strings.Join(failures, "; "))
+	}
+}
+
+// reactivationConnection is what one connection of TestRDPWindowsIsolation_Reactivation saw.
+type reactivationConnection struct {
+	logonNotified bool
+	reactivations int
+	stream        error // how the stream ended: nil when it went quiet
+	errorInfo     int64 // the last Set Error Info, -1: none
+}
+
+// reactivationVerdict judges one attempt: two connections to the same session.
+func reactivationVerdict(seen [2]reactivationConnection) (retry bool, failures []string) {
+	// The initial logon is already proven by the desktop becoming readable.
+	// Windows Server 2022 does not consistently emit Save Session Info on that
+	// first connection; the reconnect must emit it when restoring the session.
+	if !seen[1].logonNotified {
+		failures = append(failures, "connection 2: Windows did not notify the reactivated logon")
+	}
+	for i, c := range seen {
 		// Windows Server 2019 can close an MCS transport with a Disconnect Provider
 		// Ultimatum while leaving the user's session disconnected and resumable. The
 		// subsequent connection proves that this is not a logoff; treat this protocol
 		// end as orderly, while retaining failures for EOF, truncation and malformed PDUs.
-		if werr != nil && !errors.Is(werr, ErrSessionEnded) {
-			failures = append(failures, fmt.Sprintf("connection %d: %v (%s)", i, werr, why))
+		if c.stream != nil && !errors.Is(c.stream, ErrSessionEnded) {
+			failures = append(failures, fmt.Sprintf("connection %d: %v (%s)", i+1, c.stream, errorInfoText(c.errorInfo)))
 		}
-		time.Sleep(5 * time.Second)
 	}
-	if len(failures) > 0 {
-		t.Fatalf("the codec's stream ended: %s", strings.Join(failures, "; "))
+	return windowsHandedNoSession(seen) && len(failures) > 0, failures
+}
+
+// windowsHandedNoSession says whether neither connection of an attempt reached the user's session:
+// both streams went quiet, with no logon notification, no reactivation and no Set Error Info. It is
+// what Windows Server 2019 did in runs 49738279802 and 49755337712: a connection made while the
+// user's first logon was still under way (here, those of the tests before) had its logon refused
+// ("transitioning from Connected in response to EvLogon", LocalSessionManager 36), Windows then
+// held the session for 31 s, and put every connection in that time in a temporary session whose
+// logon screen said "Remote Desktop Services is currently busy. Please try again in a few minutes"
+// (reactivation-1.png, reactivation-2.png). Nothing in the stream says so: no PDU, no error. Any
+// other outcome is the codec's, and never tried again.
+func windowsHandedNoSession(seen [2]reactivationConnection) bool {
+	for _, c := range seen {
+		if c.logonNotified || c.reactivations != 0 || c.stream != nil || c.errorInfo >= 0 {
+			return false
+		}
+	}
+	return true
+}
+
+// reactivationAttempts runs attempts until one passes, one fails for good, or limit is reached: then
+// the last attempt's failures, and that Windows handed no session in any. At least one attempt runs.
+func reactivationAttempts(limit int, attempt func(int) [2]reactivationConnection, wait func(int)) []string {
+	for n := 1; ; n++ {
+		retry, failures := reactivationVerdict(attempt(n))
+		if len(failures) == 0 || !retry {
+			return failures
+		}
+		if n >= limit {
+			return append(failures, fmt.Sprintf("Windows handed no session in %d attempt(s)", n))
+		}
+		wait(n)
 	}
 }
+
+// reactivationMaxAttempts bounds the attempts when Windows hands no session (windowsHandedNoSession),
+// each after reactivationRetryWait: Windows' busy time measured at 31 s, twice, and its screen asks
+// for "a few minutes". An attempt that reached the session is judged once.
+const (
+	reactivationMaxAttempts = 3
+	reactivationRetryWait   = 60 * time.Second
+)
