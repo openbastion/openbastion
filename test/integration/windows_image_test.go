@@ -115,16 +115,22 @@ func TestWindowsImage_TheRepositorysPinsAreWellFormed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	line := regexp.MustCompile(`^(2022|2019) ghcr\.io/openbastion/iso-windows@sha256:[0-9a-f]{64}$`)
+	line := regexp.MustCompile(`^(2022|2019) ghcr\.io/openbastion/iso-windows(/windows-server-(2019|2022))?@sha256:[0-9a-f]{64}$`)
 	seen := map[string]bool{}
 	for _, l := range strings.Split(string(b), "\n") {
 		if l == "" || strings.HasPrefix(l, "#") {
 			continue
 		}
-		if !line.MatchString(l) {
+		match := line.FindStringSubmatch(l)
+		if match == nil {
 			t.Fatalf("not a version and an image pinned by its digest: %q", l)
 		}
 		version := strings.Fields(l)[0]
+		// During the package cutover, existing digest pins may still use the legacy package.
+		// A version-specific package must name the same Windows Server version as the pin.
+		if packageVersion := match[3]; packageVersion != "" && packageVersion != version {
+			t.Fatalf("Windows Server %s points at the Windows Server %s package", version, packageVersion)
+		}
 		if seen[version] {
 			t.Fatalf("Windows Server %s pinned twice", version)
 		}
