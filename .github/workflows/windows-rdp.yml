@@ -352,6 +352,35 @@ jobs:
           for f in "$RUNNER_TEMP"/windows/dump/events/*RdpCoreTS_Operational.txt "$RUNNER_TEMP"/windows/dump/events/System-rdp.txt; do
             if [ -f "$f" ]; then echo "== $f"; head -c 6000 "$f"; fi
           done
+          # The logon that follows the logoff test, as Windows' session manager tells it (CI of 16
+          # December 2026): a connection closed while that logon runs leaves it half-done, the
+          # following ones get transition errors (event 36, "Connected <- EvLogon" among them) and
+          # Windows answers "currently busy" for about 31 s. Errors on the new session before its
+          # logon (event 21) are that window; 0 is a logon that completed first. Read here, in the
+          # job's log, whatever host holds the artifact.
+          lsm="$RUNNER_TEMP/windows/dump/events/Microsoft-Windows-TerminalServices-LocalSessionManager_Operational.xml"
+          if [ -f "$lsm" ]; then
+            echo "== LocalSessionManager since the last logoff (event 23): logons (21), transition errors (36)"
+            sed 's#</Event>#&\n#g' "$lsm" | grep -E '<EventID>(21|23|36)</EventID>' | while IFS= read -r e; do
+              id=$(sed -nE 's/.*<EventID>([0-9]+)<.*/\1/p' <<<"$e")
+              at=$(sed -nE "s/.*SystemTime='([^.']+\.[0-9]{3}).*/\1/p" <<<"$e")
+              session=$(sed -nE "s/.*(SessionId'>|<SessionID>|<Session>)([0-9]+).*/\2/p" <<<"$e")
+              state=$(sed -nE "s/.*StateName'>([^<]*)<.*EventName'>([^<]*)<.*/: \1 <- \2/p" <<<"$e")
+              echo "${at}Z event $id, session $session$state"
+            done | sort > "$RUNNER_TEMP/lsm.txt"
+            awk '/ event 23,/ {n = NR} {line[NR] = $0}
+              END {
+                for (i = (n ? n : 1); i <= NR; i++) print line[i]
+                for (i = (n ? n : 1); i <= NR; i++) if (line[i] ~ / event 21,/) {
+                  split(line[i], a, "session "); s = a[2]
+                  for (j = (n ? n : 1); j < i; j++) if (index(line[j], " event 36, session " s ":")) c++
+                  print "transition errors (36) on session " s " before its logon (21): " c + 0
+                  exit
+                }
+                print "no logon (21) since the last logoff"
+              }' "$RUNNER_TEMP/lsm.txt"
+            echo "event 36 on EvLogon since the last logoff: $(awk '/ event 23,/ {c = 0} /<- EvLogon$/ {c++} END {print c + 0}' "$RUNNER_TEMP/lsm.txt")"
+          fi
       # The virtual machine itself, whatever RDP says (ADR-0071, CI instability: Windows lost during
       # the measure or after the logoff, a session without a frame): its screen as QEMU's own VNC
       # console shows it (port 5900 inside the container, no authentication, never published), and
