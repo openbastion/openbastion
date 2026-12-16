@@ -1879,4 +1879,6 @@ Le drapeau `KBDFLAGS_EXTENDED` est donc bien transmis et lu. Seule la touche Win
 
 **Décidé** : `TestRDPWindows_ExtendedMouseButtons` attend que Windows notifie le logon, 90 s au plus, avant de cliquer et de fermer. Un logon jamais notifié est un échec. Ses clics vont désormais au bureau de l'utilisateur, plus à l'écran de logon. L'ordre des tests d'isolation ne change pas. Le nouvel essai de `Reactivation` reste, pour le cas où Windows ne rend la session à aucune connexion. L'étape « What Windows logged » imprime à chaque run les événements 21, 23 et 36 depuis la déconnexion, et compte les erreurs avant le logon.
 
-**Prouvé sans Windows** : `TestWaitForWindowsLogon` (4 cas), 5 mutations rouges. Le résultat contre Windows est dans NOTES_SANDBOX (16 décembre 2026).
+**Prouvé sans Windows** : `TestWaitForWindowsLogon` (4 cas), 5 mutations rouges.
+
+**Prouvé contre Windows** (run 49789890708, PR #519) : sur les 5 cibles de la matrice, 0 erreur 36 avant le logon et 0 événement 36 sur EvLogon ; avant le changement, ces erreurs touchaient 12 jobs sur 16. `Reactivation` passe à la première tentative sur les 5 cibles. Ce n'est qu'un run : le nouvel essai reste (NOTES_SANDBOX, 16 décembre 2026).
