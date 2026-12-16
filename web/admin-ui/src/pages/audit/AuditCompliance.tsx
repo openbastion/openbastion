@@ -13,7 +13,7 @@ import { ActivityReport } from "./ActivityReport";
 import { Button, Input, Label, Select, Tabs, TabsContent, TabsList, TabsTrigger, cn, dataTableClass, surfaceClass, tableWrapClass, visuallyHiddenClass } from "@openbastion/ui";
 import { ChevronDown, Download, Search } from "@openbastion/icons";
 import { countByKind, findingsFor } from "./posture";
-import { referenceMetricsClass, referenceSearchClass, referenceSelectClass, referenceSelectUnavailableClass, referenceTableClass, referenceTableToolbarClass, referenceTableWrapClass, referenceTabsClass, referenceToolbarActionClass } from "../../shared/ui/reference-classes";
+import { referenceMetricsClass, referencePanelClass, referenceSearchClass, referenceSelectClass, referenceSelectUnavailableClass, referenceTableClass, referenceTableToolbarClass, referenceTableWrapClass, referenceTabsClass, referenceToolbarActionClass, referenceUnavailableClass } from "../../shared/ui/reference-classes";
 
 const frameworks = ["ISO 27001", "SOC 2", "NIS2"] as const;
 const pageSize = 20;
@@ -109,7 +109,7 @@ export function AuditCompliance({
       </div>
 
       <div className="audit-panels">
-        <section className={`${surfaceClass} reference-panel audit-coverage`} aria-labelledby="audit-coverage-title">
+        <section className={cn(surfaceClass, referencePanelClass, "audit-coverage")} aria-labelledby="audit-coverage-title">
           <h3 id="audit-coverage-title">{t("auditCompliance.coverage.title")}</h3>
           <p className="audit-panel-note">{t("auditCompliance.coverage.note")}</p>
           <div className="audit-coverage-grid">
@@ -163,7 +163,7 @@ export function AuditCompliance({
         </TabsList>
 
         <TabsContent value="journal">
-          <section className={`${surfaceClass} reference-panel audit-journal`} aria-label={t("auditCompliance.journal.title")}>
+          <section className={cn(surfaceClass, referencePanelClass, "audit-journal")} aria-label={t("auditCompliance.journal.title")}>
             <div className={referenceTableToolbarClass}>
               <Label className={referenceSearchClass}>
                 <Search size={15} aria-hidden="true" />
@@ -225,7 +225,7 @@ export function AuditCompliance({
         </TabsContent>
 
         <TabsContent value="evidence">
-          <section className={`${surfaceClass} reference-panel reference-unavailable`} aria-label={t("auditCompliance.tabs.evidence")}>
+          <section className={cn(surfaceClass, referencePanelClass, referenceUnavailableClass)} aria-label={t("auditCompliance.tabs.evidence")}>
             <h3>{t("auditCompliance.evidence.title")}</h3>
             <p>{t("auditCompliance.evidence.body")}</p>
             {onNavigate
@@ -235,7 +235,7 @@ export function AuditCompliance({
         </TabsContent>
 
         <TabsContent value="retention">
-          <section className={`${surfaceClass} reference-panel reference-unavailable`} aria-label={t("auditCompliance.tabs.retention")}>
+          <section className={cn(surfaceClass, referencePanelClass, referenceUnavailableClass)} aria-label={t("auditCompliance.tabs.retention")}>
             <h3>{t("auditCompliance.retention.title")}</h3>
             <p>{t("auditCompliance.retention.body")}</p>
           </section>

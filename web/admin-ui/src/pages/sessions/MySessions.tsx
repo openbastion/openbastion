@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
-import { Button, Label, Select, dataTableClass, emptyStateClass, noticeClass, pagerClass, sectionHeadingClass, surfaceClass, tableWrapClass, visuallyHiddenClass } from "@openbastion/ui";
+import { Button, Label, Select, dataTableClass, cn, emptyStateClass, noticeClass, pagerClass, sectionHeadingClass, surfaceClass, tableWrapClass, visuallyHiddenClass } from "@openbastion/ui";
 import { ApiError, Session, SessionSearchResult } from "../../shared/api";
 import { useSignedIn } from "../../shared/session";
 import { useAppTranslation } from "../../shared/i18n";
-import { referenceSelectClass, referenceTableToolbarClass } from "../../shared/ui/reference-classes";
+import { referencePanelClass, referenceSelectClass, referenceTableToolbarClass } from "../../shared/ui/reference-classes";
 
 // The sessions the caller requested (GET /me/sessions, ADR-0161): granted or refused, newest
 // first, each with its status at the time of the read. The server returns the caller's own and
@@ -54,7 +54,7 @@ export function MySessions({ onOpen }: { onOpen: (sessionId: string) => void }) 
   useEffect(() => { void load("", status); }, [load, status]);
 
   return (
-    <section className={`${surfaceClass} reference-panel my-sessions`} aria-labelledby="my-sessions-title">
+    <section className={cn(surfaceClass, referencePanelClass, "my-sessions")} aria-labelledby="my-sessions-title">
       <div data-slot="section-heading" className={sectionHeadingClass}>
         <div>
           <h3 id="my-sessions-title">{t("sessions.mine.title")}</h3>

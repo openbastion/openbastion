@@ -342,6 +342,9 @@ describe("form, feedback, surface, overlay, navigation, content, page and screen
       // The reference tables, cells, pills, links and row actions (family 25): utilities of shared/ui/reference-classes.ts.
       // A descendant variant that names one of them (`[&_.reference-pill]:`) reaches it by its class too.
       if (/(["'` ]|_\.)(reference-(table-wrap|table|identifier|address|cell-note|cell-muted|cell-warning|pill|link|open-cell|row-actions))(["'` ]|\])/.test(text)) converted.push(file);
+      // The reference panels, their heading and badge, the unavailable panel, the requests section and the
+      // approval cards (family 26): utilities of shared/ui/reference-classes.ts.
+      if (/(["'` ]|_\.)(reference-(panel|panel-heading|panel-badge|unavailable|section|section-heading)|approval-(cards|card|card-time|card-account|card-reason))(["'` ]|\])/.test(text)) converted.push(file);
       // The reference filter bar (family 24): utilities of shared/ui/reference-classes.ts.
       if (/["'` ](reference-(table-toolbar|search|select|toolbar-action))["'` ]/.test(text)) converted.push(file);
       // The builder's id (`account-filter-builder`, its trigger's aria-controls) is not a class.

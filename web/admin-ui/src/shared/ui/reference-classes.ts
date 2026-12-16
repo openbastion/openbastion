@@ -158,3 +158,42 @@ export const referenceRowActionsClass = [
   "flex flex-wrap gap-[0.3rem] justify-end max-w-[13rem] ms-auto",
   "[&_[data-slot=button]]:min-h-[1.9rem] [&_[data-slot=button]]:[padding:0.25rem_0.55rem] [&_[data-slot=button]]:text-[0.7rem]",
 ].join(" ");
+
+// The panels, the sections and the approval cards of the reference screens (ADR-0167, family 26).
+// One card holds the filters, the table and the pagination line; an empty state that is its direct
+// child keeps the card's horizontal padding as a margin (`.reference-panel > [data-slot="empty-state"]`,
+// 0,2,0, the same weight as this child variant).
+export const referencePanelClass = "min-w-0 overflow-hidden [&>[data-slot=empty-state]]:[margin:1rem_var(--ob-reference-card-padding-x)]";
+// The heading line of a panel: a title and its note, and an action or a count on the right. The note
+// rule reaches every paragraph of the heading, the last-read hint included, as `.reference-panel-heading p`
+// (0,1,1) did.
+export const referencePanelHeadingClass = [
+  "flex items-start justify-between gap-[1rem] [padding:1rem_var(--ob-reference-card-padding-x)_0]",
+  "[&_h3]:text-[0.95rem] [&_p]:mt-[0.25rem] [&_p]:text-fg-tertiary [&_p]:text-[0.72rem]",
+].join(" ");
+export const referencePanelBadgeClass = "py-[0.2rem] px-[0.45rem] text-accent bg-accent-subtle rounded-[var(--ob-reference-pill-radius)] text-[0.7rem] font-[700]";
+// A panel whose data has no public contract says what is missing, and nothing else.
+export const referenceUnavailableClass = [
+  "grid gap-[0.6rem] justify-items-start [padding:1.5rem_var(--ob-reference-card-padding-x)]",
+  "[&_h3]:text-[0.95rem] [&_p]:max-w-[62ch] [&_p]:text-fg-secondary [&_p]:text-[0.8rem] [&_p]:leading-[1.55]",
+].join(" ");
+
+// Requests to approve: a heading line and up to three cards, two from 1080 px, one under 760 px.
+export const referenceSectionClass = "grid gap-[0.85rem] min-w-0";
+export const referenceSectionHeadingClass = [
+  "flex items-baseline justify-between gap-[1rem] [&_h3]:text-[1rem] [&_h3]:font-[700]",
+  "[@media(max-width:760px)]:items-start [@media(max-width:760px)]:flex-col [@media(max-width:760px)]:gap-[0.35rem]",
+].join(" ");
+export const approvalCardsClass = [
+  "grid grid-cols-[repeat(3,minmax(0,1fr))] gap-[1.25rem] m-0 p-0 [list-style:none]",
+  "[@media(max-width:1080px)]:grid-cols-[repeat(2,minmax(0,1fr))]",
+  "[@media(max-width:1080px)]:[@media(max-width:760px)]:grid-cols-[minmax(0,1fr)] [@media(max-width:760px)]:gap-[0.85rem]",
+].join(" ");
+export const approvalCardClass = [
+  "grid gap-[0.3rem] h-full [padding:1rem_1.1rem] bg-surface border border-edge rounded-[var(--ob-reference-card-radius)] [box-shadow:var(--ob-shadow-sm)]",
+  "[&_header]:flex [&_header]:items-baseline [&_header]:justify-between [&_header]:gap-[0.75rem]",
+  "[&_header_strong]:text-fg [&_header_strong]:text-[0.84rem] [&_header_strong]:font-[700]",
+].join(" ");
+export const approvalCardTimeClass = "text-fg-tertiary text-[0.688rem] whitespace-nowrap";
+export const approvalCardAccountClass = "p-0 text-fg-secondary bg-transparent font-mono text-[0.75rem]";
+export const approvalCardReasonClass = "text-fg-secondary text-[0.75rem] leading-[1.45]";

@@ -1,11 +1,12 @@
 import { FormEvent, useCallback, useEffect, useState } from "react";
-import { Alert, Badge, Button, FormField, Select, Textarea, dataTableClass, emptyStateClass, noticeClass, sectionHeadingClass, surfaceClass, tableWrapClass, visuallyHiddenClass } from "@openbastion/ui";
+import { Alert, Badge, Button, FormField, Select, Textarea, dataTableClass, cn, emptyStateClass, noticeClass, sectionHeadingClass, surfaceClass, tableWrapClass, visuallyHiddenClass } from "@openbastion/ui";
 import { ApiError, Page, Session, sessionPath } from "../../shared/api";
 import { useSignedIn } from "../../shared/session";
 import { useAppTranslation } from "../../shared/i18n";
 import { Modal } from "../../shared/ui/Modal";
 import { Notice } from "../../shared/Notice";
 import { FormCard } from "../../shared/ui/FormCard";
+import { referencePanelClass } from "../../shared/ui/reference-classes";
 
 // ADR-0193 §6: the break-glass sessions this caller may review — granted, over, not reviewed, not
 // theirs, not approved by them, on an account where they hold breakglass-review:account:{id}. The
@@ -71,7 +72,7 @@ export function BreakGlassReviews() {
   };
 
   return (
-    <section className={`${surfaceClass} reference-panel breakglass-reviews`} aria-labelledby="breakglass-reviews-title">
+    <section className={cn(surfaceClass, referencePanelClass, "breakglass-reviews")} aria-labelledby="breakglass-reviews-title">
       <div data-slot="section-heading" className={sectionHeadingClass}>
         <div>
           <h3 id="breakglass-reviews-title">{t("sessions.reviews.title")}</h3>

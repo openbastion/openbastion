@@ -644,11 +644,8 @@ button:disabled:active {
 /* The indicator cards and their grid, and the tabs, are utilities of shared/ui/reference-classes.ts
    (ADR-0167, family 23); the page head above finds the grid by its slot. */
 
-/* One card holds the filters, the table and the pagination line. */
-.reference-panel {
-  min-width: 0;
-  overflow: hidden;
-}
+/* The panels and their heading line, the unavailable panel, the requests section and the approval
+   cards are utilities of shared/ui/reference-classes.ts (ADR-0167, family 26). */
 
 /* The filter bar (the search, the selects and the action) is utilities of shared/ui/reference-classes.ts
    (ADR-0167, family 24). */
@@ -661,82 +658,6 @@ button:disabled:active {
 .account-table td[data-slot="table-actions"] { min-width: 0; width: 1%; }
 
 /* The pagination line is utilities of shared/ui/reference-classes.ts (ADR-0167, family 23). */
-
-/* Requests to approve: a heading line and up to three cards. */
-.reference-section { display: grid; gap: 0.85rem; min-width: 0; }
-.reference-section-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; }
-.reference-section-heading h3 { font-size: 1rem; font-weight: 700; }
-
-.approval-cards {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 1.25rem;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.approval-card {
-  display: grid;
-  gap: 0.3rem;
-  height: 100%;
-  padding: 1rem 1.1rem;
-  background: var(--ob-color-bg-surface);
-  border: 1px solid var(--ob-color-border-subtle);
-  border-radius: var(--ob-reference-card-radius);
-  box-shadow: var(--ob-shadow-sm);
-}
-
-.approval-card header { display: flex; align-items: baseline; justify-content: space-between; gap: 0.75rem; }
-.approval-card header strong { color: var(--ob-color-text-primary); font-size: 0.84rem; font-weight: 700; }
-.approval-card-time { color: var(--ob-color-text-tertiary); font-size: 0.688rem; white-space: nowrap; }
-
-.approval-card-account {
-  padding: 0;
-  color: var(--ob-color-text-secondary);
-  background: transparent;
-  font-family: var(--ob-font-family-mono);
-  font-size: 0.75rem;
-}
-
-.approval-card-reason { color: var(--ob-color-text-secondary); font-size: 0.75rem; line-height: 1.45; }
-
-/* A panel whose data has no public contract says what is missing, and nothing else. */
-.reference-unavailable { display: grid; gap: 0.6rem; justify-items: start; padding: 1.5rem var(--ob-reference-card-padding-x); }
-.reference-unavailable h3 { font-size: 0.95rem; }
-.reference-unavailable p { max-width: 62ch; color: var(--ob-color-text-secondary); font-size: 0.8rem; line-height: 1.55; }
-
-.reference-panel-heading {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 1rem;
-  padding: 1rem var(--ob-reference-card-padding-x) 0;
-}
-
-.reference-panel-heading h3 { font-size: 0.95rem; }
-.reference-panel-heading p { margin-top: 0.25rem; color: var(--ob-color-text-tertiary); font-size: 0.72rem; }
-
-.reference-panel-badge {
-  padding: 0.2rem 0.45rem;
-  color: var(--ob-color-accent);
-  background: var(--ob-color-accent-subtle);
-  border-radius: var(--ob-reference-pill-radius);
-  font-size: 0.7rem;
-  font-weight: 700;
-}
-
-.reference-panel > .approval-cards,
-.reference-panel > [data-slot="empty-state"] { margin: 1rem var(--ob-reference-card-padding-x); }
-
-@media (max-width: 1080px) {
-  .approval-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
-
-@media (max-width: 760px) {
-  .approval-cards { grid-template-columns: minmax(0, 1fr); gap: 0.85rem; }
-  .reference-section-heading { align-items: flex-start; flex-direction: column; gap: 0.35rem; }
-}
 
 /* ==========================================================================
    17. REFERENCE AUDIT & COMPLIANCE — coverage, recommendations and journal
