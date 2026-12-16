@@ -35,6 +35,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -510,6 +511,9 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 			writeScreen(t, owner, inputKey(0x61, true))
 			writeScreen(t, owner, inputKey(0x61, false))
 			waitUntil(t, 5*time.Second, "owner key to reach the real TigerVNC X11 input surface", func() bool { return len(real.keySequence()) > baselineKeys })
+			// xev proves that the owner key reached X11, but key events need not repaint any
+			// pixels. Change the root background so TigerVNC must publish a new framebuffer.
+			real.changeDesktop(t)
 			if frame := readFrame(t, observer); len(frame.png) == 0 {
 				t.Fatal("real VNC Shadow observer received no refreshed frame")
 			}
@@ -915,11 +919,28 @@ type realVNCTarget struct {
 	address, user, password string
 	certPEM                 []byte
 	fingerprint, domain     string
+	display                 string
 	inputLogPath            string
 }
 
 func (r *realVNCTarget) pin() *pinnedTarget {
 	return &pinnedTarget{fingerprint: r.fingerprint, domain: r.domain}
+}
+
+// changeDesktop forces a real, visible X11 root-window update. Keyboard input alone does not
+// guarantee a framebuffer change (xev observes keys without drawing anything).
+func (r *realVNCTarget) changeDesktop(t *testing.T) {
+	t.Helper()
+	if r == nil || r.display == "" {
+		t.Fatal("the real VNC target did not publish its X11 display")
+	}
+	for _, color := range []string{"#17324d", "#d14e27"} {
+		cmd := exec.Command("xsetroot", "-solid", color)
+		cmd.Env = append(os.Environ(), "DISPLAY="+r.display)
+		if output, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("changing the real TigerVNC desktop to %s: %v: %s", color, err, output)
+		}
+	}
 }
 
 // keySequence reads KeyPress keysyms observed by xev on the real TigerVNC server's X root window.
@@ -972,7 +993,8 @@ func realVNCTargetFromEnv(t *testing.T) *realVNCTarget {
 	}
 	return &realVNCTarget{
 		address: address, user: os.Getenv("OPENBASTION_VNC_USER"), password: os.Getenv("OPENBASTION_VNC_AUTH"),
-		certPEM: certPEM, fingerprint: os.Getenv("OPENBASTION_VNC_PIN"), domain: os.Getenv("OPENBASTION_VNC_SERVER_NAME"), inputLogPath: inputLogPath,
+		certPEM: certPEM, fingerprint: os.Getenv("OPENBASTION_VNC_PIN"), domain: os.Getenv("OPENBASTION_VNC_SERVER_NAME"),
+		display: os.Getenv("OPENBASTION_VNC_DISPLAY"), inputLogPath: inputLogPath,
 	}
 }
 
