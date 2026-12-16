@@ -10,10 +10,10 @@ import { useAppTranslation } from "../../shared/i18n";
 import { SimulatedAuditEvents } from "../mockup/SimulatedAuditEvents";
 import { useCapabilities } from "../../shared/capabilities";
 import { ActivityReport } from "./ActivityReport";
-import { Button, Input, Label, Select, Tabs, TabsContent, TabsList, TabsTrigger, dataTableClass, surfaceClass, tableWrapClass, visuallyHiddenClass } from "@openbastion/ui";
+import { Button, Input, Label, Select, Tabs, TabsContent, TabsList, TabsTrigger, cn, dataTableClass, surfaceClass, tableWrapClass, visuallyHiddenClass } from "@openbastion/ui";
 import { ChevronDown, Download, Search } from "@openbastion/icons";
 import { countByKind, findingsFor } from "./posture";
-import { referenceMetricsClass, referenceTabsClass } from "../../shared/ui/reference-classes";
+import { referenceMetricsClass, referenceSearchClass, referenceSelectClass, referenceSelectUnavailableClass, referenceTableToolbarClass, referenceTabsClass, referenceToolbarActionClass } from "../../shared/ui/reference-classes";
 
 const frameworks = ["ISO 27001", "SOC 2", "NIS2"] as const;
 const pageSize = 20;
@@ -164,8 +164,8 @@ export function AuditCompliance({
 
         <TabsContent value="journal">
           <section className={`${surfaceClass} reference-panel audit-journal`} aria-label={t("auditCompliance.journal.title")}>
-            <div className="reference-table-toolbar">
-              <Label className="reference-search is-unavailable">
+            <div className={referenceTableToolbarClass}>
+              <Label className={referenceSearchClass}>
                 <Search size={15} aria-hidden="true" />
                 <Input
                   type="search"
@@ -175,19 +175,19 @@ export function AuditCompliance({
                   placeholder={t("auditCompliance.journal.searchPlaceholder")}
                 />
               </Label>
-              <Label className="reference-select is-unavailable">
+              <Label className={cn(referenceSelectClass, referenceSelectUnavailableClass)}>
                 <Select disabled aria-label={t("auditCompliance.journal.period")} title={t("auditCompliance.journal.unavailable")}>
                   <option>{t("auditCompliance.journal.periodToday")}</option>
                 </Select>
                 <ChevronDown size={14} aria-hidden="true" />
               </Label>
-              <Label className="reference-select is-unavailable">
+              <Label className={cn(referenceSelectClass, referenceSelectUnavailableClass)}>
                 <Select disabled aria-label={t("auditCompliance.journal.eventType")} title={t("auditCompliance.journal.unavailable")}>
                   <option>{t("auditCompliance.journal.allEvents")}</option>
                 </Select>
                 <ChevronDown size={14} aria-hidden="true" />
               </Label>
-              <Button variant="ghost" className="reference-toolbar-action" disabled title={t("auditCompliance.journal.unavailable")}>
+              <Button variant="ghost" className={referenceToolbarActionClass} disabled title={t("auditCompliance.journal.unavailable")}>
                 <Download size={15} aria-hidden="true" />
                 {t("auditCompliance.journal.export")}
               </Button>

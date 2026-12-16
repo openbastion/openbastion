@@ -59,3 +59,39 @@ export const referencePagerClass = [
   "[&_button:focus-visible]:[outline:2px_solid_var(--ob-color-focus)] [&_button:focus-visible]:[outline-offset:1px]",
 ].join(" ");
 export const referencePagerGapClass = "text-fg-tertiary text-[0.72rem]";
+
+// Filter bar of a reference table (family 24): a search field, selects and one action on a line
+// that wraps. The search and the selects are Labels around a primitive Input or Select, and
+// styles.css's element rules (input:hover, input:focus, select:hover, select:focus, 0,1,1) came
+// before the old `.reference-search input` (0,1,1), which won by order only; the field's rules
+// take one more notch, the container's element (`[label&_input]`, `[:is(label,span)&_select]`,
+// 0,1,2), below the primitives' aria-invalid states (0,2,0).
+export const referenceTableToolbarClass = "flex flex-wrap items-center gap-[0.75rem] [padding:1rem_var(--ob-reference-card-padding-x)] [@media(max-width:760px)]:gap-[0.5rem]";
+export const referenceSearchClass = [
+  "relative flex items-center gap-[0.5rem] flex-[1_1_20rem] min-w-0 h-[2.25rem] [padding:0_0.75rem]",
+  "text-fg-tertiary bg-surface-muted border border-edge rounded-[var(--ob-reference-control-radius)]",
+  "focus-within:border-focus focus-within:[box-shadow:var(--ob-color-focus-shadow)]",
+  "[@media(max-width:760px)]:basis-full",
+  "[label&_input]:flex-[1_1_auto] [label&_input]:min-w-0 [label&_input]:min-h-0 [label&_input]:h-full [label&_input]:p-0",
+  "[label&_input]:text-fg [label&_input]:bg-transparent [label&_input]:[border:0] [label&_input]:text-[0.78rem]",
+  "[label&_input:focus-visible]:[outline:none]",
+].join(" ");
+// A select with its chevron: a Label, or a span when it sits in a card heading.
+export const referenceSelectClass = [
+  "relative inline-flex items-center flex-[0_0_auto] h-[2.25rem]",
+  "text-fg bg-surface border border-edge rounded-[var(--ob-reference-control-radius)]",
+  "focus-within:border-focus focus-within:[box-shadow:var(--ob-color-focus-shadow)]",
+  "[:is(label,span)&_select]:h-full [:is(label,span)&_select]:[padding:0_2rem_0_0.85rem] [:is(label,span)&_select]:text-[color:inherit]",
+  "[:is(label,span)&_select]:bg-transparent [:is(label,span)&_select]:[border:0] [:is(label,span)&_select]:text-[0.78rem]",
+  "[:is(label,span)&_select]:font-[500] [:is(label,span)&_select]:appearance-none",
+  "[:is(label,span)&_select:focus-visible]:[outline:none]",
+  "[&_svg]:absolute [&_svg]:right-[0.6rem] [&_svg]:text-fg-secondary [&_svg]:pointer-events-none",
+].join(" ");
+// A filter the API cannot serve yet: composed after referenceSelectClass with cn, which keeps these.
+export const referenceSelectUnavailableClass = "bg-surface-muted [:is(label,span)&_select]:text-fg-tertiary";
+// The bar's action, a ghost Button composed with cn: these replace the Button's own metrics.
+export const referenceToolbarActionClass = [
+  "inline-flex items-center gap-[0.45rem] h-[2.25rem] min-h-0 ms-auto px-[0.9rem] py-0",
+  "text-fg bg-surface border border-edge rounded-[var(--ob-reference-control-radius)]",
+  "text-[0.78rem] font-[600] leading-[inherit] disabled:text-fg-tertiary disabled:cursor-not-allowed",
+].join(" ");

@@ -8,7 +8,7 @@ import { StatusBadge } from "../../shared/ui/StatusBadge";
 import { Badge, Button, Form, Input, Label, Select, emptyStateClass, surfaceClass, visuallyHiddenClass } from "@openbastion/ui";
 import { toolbarDateClass } from "./sessions-classes";
 import { useDirectoryDisplayNames } from "./useDirectoryDisplayNames";
-import { referenceTableFooterClass, referenceTableRangeClass, referencePagerClass } from "../../shared/ui/reference-classes";
+import { referencePagerClass, referenceSearchClass, referenceSelectClass, referenceTableFooterClass, referenceTableRangeClass, referenceTableToolbarClass } from "../../shared/ui/reference-classes";
 
 const MAX_WINDOW_MS = 31 * 24 * 60 * 60 * 1000;
 
@@ -157,11 +157,11 @@ export function ActiveSessions({ onInspect }: { onInspect?: (sessionId: string, 
           {t("sessions.active.refresh")}
         </Button>
       </div>
-      <Form className="reference-table-toolbar" onSubmit={search} aria-label={t("sessions.active.filtersAria")}>
-        <Label className="reference-search">
+      <Form className={referenceTableToolbarClass} onSubmit={search} aria-label={t("sessions.active.filtersAria")}>
+        <Label className={referenceSearchClass}>
           <Input type="search" aria-label={t("sessions.active.query")} maxLength={256} value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t("sessions.active.queryPlaceholder")} />
         </Label>
-        <Label className="reference-select">
+        <Label className={referenceSelectClass}>
           <Select aria-label={t("sessions.active.protocol")} value={protocol} onChange={(event) => setProtocol(event.target.value)}>
             <option value="">{t("sessions.active.allProtocols")}</option>
             {(["ssh", "rdp", "vnc"] as const).map((value) => <option key={value} value={value}>{value.toUpperCase()}</option>)}
