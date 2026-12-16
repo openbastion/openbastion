@@ -52,6 +52,7 @@ if [ "$mode" = --env ]; then
   [ "$(cat "$work/mode" 2>/dev/null)" = X509Vnc ] && auth=$vnc_auth
   cat <<ENV
 export OPENBASTION_VNC_TARGET=127.0.0.1:$port
+export OPENBASTION_VNC_DISPLAY=:$display
 export OPENBASTION_VNC_CA_FILE=$work/cert.pem
 export OPENBASTION_VNC_PIN=$(openssl x509 -in "$work/cert.pem" -outform der | sha256sum | cut -d' ' -f1)
 export OPENBASTION_VNC_SERVER_NAME=vnc-target.test
@@ -63,7 +64,7 @@ ENV
 fi
 case "$mode" in X509Plain | X509Vnc) ;; *) echo "unknown mode: $mode" >&2; exit 2 ;; esac
 
-for command in Xtigervnc tigervncpasswd xev openssl; do
+for command in Xtigervnc tigervncpasswd xev xsetroot openssl; do
   command -v "$command" >/dev/null 2>&1 || {
     echo "required command '$command' is missing; install the TigerVNC and x11-utils runner packages" >&2
     exit 1
