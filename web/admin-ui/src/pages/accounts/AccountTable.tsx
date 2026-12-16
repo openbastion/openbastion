@@ -2,7 +2,7 @@ import { Account } from "../../shared/api";
 import { GatedButton } from "../../shared/ui/GatedButton";
 import { useAppTranslation } from "../../shared/i18n";
 import { Badge, cn, dataTableClass, tableWrapClass, visuallyHiddenClass } from "@openbastion/ui";
-import { referenceAddressClass, referenceCellMutedClass, referenceCellNoteClass, referenceCellWarningClass, referenceIdentifierClass, referenceNotePillClass, referencePillClass, referenceRowActionsClass, referenceTableClass, referenceTableWrapClass } from "../../shared/ui/reference-classes";
+import { referenceAccountTableClass, referenceAddressClass, referenceCellMutedClass, referenceCellNoteClass, referenceCellWarningClass, referenceIdentifierClass, referenceMockTableClass, referenceNotePillClass, referencePillClass, referenceRowActionsClass, referenceTableClass, referenceTableWrapClass } from "../../shared/ui/reference-classes";
 
 // What a row can ask of its account. The screen owns the calls and the notices; the table only
 // says which account each button names.
@@ -49,7 +49,7 @@ export function AccountTable({ accounts, actions }: { accounts: Account[]; actio
   const { t } = useAppTranslation();
   return (
     <div className={cn(tableWrapClass, referenceTableWrapClass)}>
-      <table data-slot="data-table" className={cn(dataTableClass, referenceTableClass, "account-table")}>
+      <table data-slot="data-table" className={cn(dataTableClass, referenceTableClass, referenceMockTableClass, referenceAccountTableClass)}>
         <caption className={visuallyHiddenClass}>{t("accounts.table.caption")}</caption>
         <thead>
           <tr>

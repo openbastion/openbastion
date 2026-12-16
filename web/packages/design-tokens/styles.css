@@ -623,8 +623,8 @@ button:disabled:active {
    (ADR-0167, family 21). */
 
 /* The history, the recordings and the alerts are utilities of pages/sessions/sessions-classes.ts
-   (ADR-0167, family 22). The history table keeps `session-history-table`, a class of the mockup's
-   shared table rules (section 09). */
+   (ADR-0167, family 22); the history table's mockup rules are utilities of
+   shared/ui/reference-classes.ts (family 29). */
 
 /* 15. SHARED REFERENCE SHELL: the legal footer in the workspace grid is LegalNotice's (ADR-0167, family 19). */
 
@@ -653,9 +653,8 @@ button:disabled:active {
 /* The tables, their cells, the pills, the links and the row actions are utilities of
    shared/ui/reference-classes.ts (ADR-0167, family 25). */
 
-/* The account view keeps its four actions in a narrow column that wraps, so the reference
-   columns stay readable without scrolling the table sideways. */
-.account-table td[data-slot="table-actions"] { min-width: 0; width: 1%; }
+/* The account view's narrow actions column is a utility of shared/ui/reference-classes.ts
+   (referenceAccountTableClass, ADR-0167, family 29). */
 
 /* The pagination line is utilities of shared/ui/reference-classes.ts (ADR-0167, family 23). */
 
@@ -854,30 +853,9 @@ button:disabled:active {
    identifiers, mono table headers, row hover, rounded technical pills) expressed with the
    existing light theme tokens. No palette change: colours stay the semantic roles above.
    ========================================================================== */
-.account-table, .session-history-table, .audit-journal-table {
-  --ob-mock-mono: "JetBrains Mono", "Fira Code", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-}
-.account-table thead th, .session-history-table thead th, .audit-journal-table thead th {
-  font-family: var(--ob-mock-mono);
-  font-size: 0.68rem;
-  letter-spacing: 0.02em;
-  text-transform: none;
-}
-.account-table tbody tr, .session-history-table tbody tr, .audit-journal-table tbody tr {
-  transition: background-color 120ms ease;
-}
-.account-table tbody tr:hover, .session-history-table tbody tr:hover, .audit-journal-table tbody tr:hover {
-  background: var(--ob-color-bg-surface-muted);
-}
-.account-table code, .session-history-table code, .audit-journal-table code {
-  font-family: var(--ob-mock-mono);
-  font-weight: 600;
-  color: var(--ob-color-accent-ink);
-}
-.session-history-table [data-slot="badge"], .audit-journal-table [data-slot="badge"] {
-  font-family: var(--ob-mock-mono);
-  border-radius: 0.35rem;
-}
+/* The tables of the accounts, the session history and the audit journal (mono headers, row hover,
+   accent identifiers, mono badges) and the monospace stack are utilities of
+   shared/ui/reference-classes.ts (referenceMockTableClass, ADR-0167, family 29). */
 
 /* Simulated mockup elements (ADR-0164): always marked, never mistaken for measured data. */
 .simulated-panel { margin-top: 1.1rem; padding: 1rem 1.25rem; background: var(--ob-color-bg-surface); border: 1px solid var(--ob-color-border-subtle); border-radius: 0.75rem; }

@@ -7275,3 +7275,18 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
   - Moitié statique : Admin UI 1 912 → 1 923 règles, portail 1 283 → 1 256, ordre identique. CSS : Admin UI 157,57 → 157,70 ko, portail 112,89 → 110,00 ko.
   - `make ui-test ui-build` vert (512, 314).
 - **Suite** : les tableaux de la maquette (section 09, avec `.account-table td[data-slot="table-actions"]`), puis les sections 17 et 19.
+
+## 16 décembre 2026 — ADR-0167, famille 29 : tableaux de la maquette (section 09)
+
+- **Fait** : les règles de tableau partagées de la maquette (tableau des comptes, historique des sessions, journal d'audit : pile monospace, en-têtes, survol de ligne, identifiants, badges) et la colonne d'actions des comptes sont écrites en utilitaires dans `shared/ui/reference-classes.ts`. 7 règles quittent `styles.css` ; `account-table`, `session-history-table` et `audit-journal-table` quittent le balisage.
+- **Constaté** :
+  - les en-têtes de la maquette ne battaient ceux du tableau de référence que par l'ordre des feuilles (même poids) ; la classe de la maquette se compose désormais après par `cn`, qui écarte les utilitaires remplacés, et le test des comptes vérifie cette composition ;
+  - `.account-table code` battait le code de la note de cellule par l'ordre ; la variante prend un cran de poids (`[table&_code]:`, 0,1,2).
+- **Décidé (renversable)** : la pile monospace est une constante partagée (`referenceMockMonoClass`), reprise par l'espace des sessions en direct, qui l'écrivait à l'identique.
+- **Vérifié** :
+  - Planche (composants réels, données fixes, quatre modes, combinaisons absentes des écrans) : 93 884 relevés, 0 écart.
+  - Routes : 0 écart sur 95 009 relevés, et 0 sur 6 848 à 400 px (sans lignes de tableau : la planche les couvre).
+  - Contre-épreuves : ancien balisage, 124 348 écarts ; identifiants à poids égal, 7 248 ; classe de la maquette composée avant la référence, 7 313 ; la garde échoue quand une classe convertie revient.
+  - Moitié statique : Admin UI 1 923 → 1 927 règles, portail 1 256 → 1 249, ordre identique. CSS : Admin UI 157,70 → 157,70 ko, portail 110,00 → 109,04 ko.
+  - `make ui-test ui-build` vert (512, 314).
+- **Suite** : le reste de la section 09 (éléments simulés de la maquette, `simulated-*`, et `route-error`), puis les sections 17 et 19.

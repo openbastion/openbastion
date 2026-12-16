@@ -10,7 +10,7 @@ import { Sessions } from "./sessions/Sessions";
 import { PolicyForm } from "./policies/Policies";
 import { fakeApi } from "../test-helpers";
 import { cn, dataTableClass, surfaceClass } from "@openbastion/ui";
-import { referenceTableClass } from "../shared/ui/reference-classes";
+import { referenceAccountTableClass, referenceMockTableClass, referenceTableClass } from "../shared/ui/reference-classes";
 
 const signedIn = (api: Api, node: ReactNode) => render(<SignedInContext.Provider value={{ api, who: null, signOut: () => {} }}>{node}</SignedInContext.Provider>);
 
@@ -153,8 +153,12 @@ describe("Accounts — host key (ADR-0039)", () => {
     const table = await screen.findByRole("table");
     expect(table.getAttribute("data-slot")).toBe("data-table");
     // The data table's classes, composed with the reference table's: `cn` keeps the reference width and
-    // size in place of the data table's, as the cascade did (ADR-0167, family 25).
-    expect(table.className.split(" ")).toEqual(expect.arrayContaining(cn(dataTableClass, referenceTableClass).split(" ")));
+    // size in place of the data table's, as the cascade did (ADR-0167, family 25). The mockup's table
+    // comes last (family 29): its header size, tracking and case replace the reference header's.
+    const classes = table.className.split(" ");
+    expect(classes).toEqual(cn(dataTableClass, referenceTableClass, referenceMockTableClass, referenceAccountTableClass).split(" "));
+    expect(classes).toEqual(expect.arrayContaining(["[&_thead_th]:text-[0.68rem]", "[&_thead_th]:tracking-[0.02em]", "[&_thead_th]:normal-case", "w-full", "min-w-[60rem]"]));
+    expect(classes).not.toContain("[&_thead_th]:uppercase");
     expect(await screen.findByText("SHA256:old")).toBeTruthy();
     expect(screen.getByText("non épinglée")).toBeTruthy();
     expect(screen.getByText("Épingler la clé d'hôte")).toBeTruthy();
