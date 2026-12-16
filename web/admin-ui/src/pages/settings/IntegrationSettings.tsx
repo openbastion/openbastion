@@ -1,5 +1,6 @@
 import { useAppTranslation } from "../../shared/i18n";
 import { ReferenceCard, ReferenceFact, ReferenceFacts, ReferenceRow, ReferenceState } from "../../shared/ui/ReferenceCard";
+import { settingsColumnClass, settingsLayoutClass, settingsPromoBodyClass } from "./settings-classes";
 
 // Paramètres — Intégrations. The connectors listed are the ones the services of this build
 // actually call; their URLs and keys live in protected files and a secret manager, never here.
@@ -7,8 +8,8 @@ export function IntegrationSettings() {
   const { t } = useAppTranslation();
 
   return (
-    <div className="settings-layout">
-      <div className="settings-column">
+    <div className={settingsLayoutClass}>
+      <div className={settingsColumnClass}>
         <ReferenceCard
           title={t("settings.integrations.secrets.title")}
           subtitle={t("settings.integrations.secrets.subtitle")}
@@ -54,11 +55,11 @@ export function IntegrationSettings() {
         </ReferenceCard>
 
         <ReferenceCard title={t("settings.integrations.others.title")} footer={t("settings.integrations.others.note")}>
-          <p className="settings-promo-body">{t("settings.integrations.others.body")}</p>
+          <p className={settingsPromoBodyClass} data-slot="settings-promo-body">{t("settings.integrations.others.body")}</p>
         </ReferenceCard>
       </div>
 
-      <div className="settings-column">
+      <div className={settingsColumnClass}>
         <ReferenceCard
           title={t("settings.integrations.exchange.title")}
           subtitle={t("settings.integrations.exchange.subtitle")}
@@ -79,8 +80,8 @@ export function IntegrationSettings() {
         </ReferenceCard>
 
         <ReferenceCard tone="accent" title={t("settings.integrations.webhooks.title")} footer={t("settings.integrations.webhooks.note")}>
-          <p className="settings-promo-body">{t("settings.integrations.webhooks.body1")}</p>
-          <p className="settings-promo-body">{t("settings.integrations.webhooks.body2")}</p>
+          <p className={settingsPromoBodyClass} data-slot="settings-promo-body">{t("settings.integrations.webhooks.body1")}</p>
+          <p className={settingsPromoBodyClass} data-slot="settings-promo-body">{t("settings.integrations.webhooks.body2")}</p>
         </ReferenceCard>
       </div>
     </div>

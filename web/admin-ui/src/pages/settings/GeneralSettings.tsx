@@ -2,6 +2,7 @@ import { Button, Input, Label, cn, visuallyHiddenClass } from "@openbastion/ui";
 import { referenceChromeLinkClass, referenceFactsActionClass, referenceLinkButtonClass, referenceLinkClass, referenceRowDescriptionClass, referenceRowTitleClass } from "../../shared/ui/reference-classes";
 import { useAppTranslation } from "../../shared/i18n";
 import { ReferenceCard, ReferenceFact, ReferenceFacts, ReferenceState, ReferenceSwitch } from "../../shared/ui/ReferenceCard";
+import { settingsColumnClass, settingsFieldClass, settingsFieldsClass, settingsFootnoteClass, settingsLayoutClass, settingsPromoBodyClass, settingsToggleClass, settingsToggleCopyClass } from "./settings-classes";
 
 const releaseNotesUrl = "https://github.com/openbastion/openbastion/releases";
 
@@ -16,27 +17,27 @@ export function GeneralSettings({ onOpenIdentities }: { onOpenIdentities?: () =>
   const unavailable = t("common.noApiContract");
 
   return (
-    <div className="settings-layout">
-      <div className="settings-column">
+    <div className={settingsLayoutClass}>
+      <div className={settingsColumnClass}>
         <ReferenceCard
           title={t("settings.general.workspace.title")}
           subtitle={t("settings.general.workspace.subtitle")}
           footer={t("settings.general.workspace.note")}
         >
-          <div className="settings-fields">
-            <Label className="settings-field">
+          <div className={settingsFieldsClass}>
+            <Label className={settingsFieldClass}>
               <span>{t("settings.general.workspace.organisation")}</span>
               <Input value={t("settings.general.unavailable")} readOnly title={unavailable} />
             </Label>
-            <Label className="settings-field">
+            <Label className={settingsFieldClass}>
               <span>{t("settings.general.workspace.space")}</span>
               <Input value={t("shell.environment.production")} readOnly />
             </Label>
-            <Label className="settings-field">
+            <Label className={settingsFieldClass}>
               <span>{t("settings.general.workspace.url")}</span>
               <Input value={origin} readOnly title={origin} />
             </Label>
-            <Label className="settings-field">
+            <Label className={settingsFieldClass}>
               <span>{t("settings.general.workspace.timezone")}</span>
               <Input value={timeZone} readOnly />
             </Label>
@@ -48,22 +49,22 @@ export function GeneralSettings({ onOpenIdentities }: { onOpenIdentities?: () =>
           subtitle={t("settings.general.defaultSecurity.subtitle")}
           footer={t("settings.general.defaultSecurity.note")}
         >
-          <div className="settings-toggle">
-            <div className="settings-toggle-copy">
+          <div className={settingsToggleClass}>
+            <div className={settingsToggleCopyClass}>
               <p className={referenceRowTitleClass}>{t("settings.general.defaultSecurity.mfa.title")}</p>
               <p className={referenceRowDescriptionClass}>{t("settings.general.defaultSecurity.mfa.description")}</p>
             </div>
             <ReferenceSwitch checked label={t("settings.general.defaultSecurity.mfa.state")} />
           </div>
-          <div className="settings-toggle">
-            <div className="settings-toggle-copy">
+          <div className={settingsToggleClass}>
+            <div className={settingsToggleCopyClass}>
               <p className={referenceRowTitleClass}>{t("settings.general.defaultSecurity.recording.title")}</p>
               <p className={referenceRowDescriptionClass}>{t("settings.general.defaultSecurity.recording.description")}</p>
             </div>
             <ReferenceSwitch checked label={t("settings.general.defaultSecurity.recording.state")} />
           </div>
-          <div className="settings-toggle">
-            <div className="settings-toggle-copy">
+          <div className={settingsToggleClass}>
+            <div className={settingsToggleCopyClass}>
               <p className={referenceRowTitleClass}>{t("settings.general.defaultSecurity.approval.title")}</p>
               <p className={referenceRowDescriptionClass}>{t("settings.general.defaultSecurity.approval.description")}</p>
             </div>
@@ -72,10 +73,10 @@ export function GeneralSettings({ onOpenIdentities }: { onOpenIdentities?: () =>
           <p className={visuallyHiddenClass}>{t("settings.general.defaultSecurity.readonly")}</p>
         </ReferenceCard>
 
-        <p className="settings-footnote">{t("settings.general.lastChange")}</p>
+        <p className={settingsFootnoteClass}>{t("settings.general.lastChange")}</p>
       </div>
 
-      <div className="settings-column">
+      <div className={settingsColumnClass}>
         <ReferenceCard
           tone="chrome"
           title={t("settings.general.instance.title")}
@@ -115,7 +116,7 @@ export function GeneralSettings({ onOpenIdentities }: { onOpenIdentities?: () =>
             {t("settings.general.design.action")} <span aria-hidden="true">↗</span>
           </a>
         }>
-          <p className="settings-promo-body">{t("settings.general.design.body")}</p>
+          <p className={settingsPromoBodyClass} data-slot="settings-promo-body">{t("settings.general.design.body")}</p>
         </ReferenceCard>
       </div>
     </div>
