@@ -148,7 +148,7 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 		"AUTHORIZATION_URL="+authzURL, "AUDIT_URL="+auditURL)
 	proxy := start("./services/proxy/rdp-vnc-proxy/cmd/rdp-vnc-proxy", "screen-proxy", "18845", mtls.RDPVNCProxy,
 		"VAULT_URL="+vaultURL, "AUDIT_URL="+audit.URL, "VIDEO_RECORDER_GRPC_URL="+videoGRPCURL,
-		"TARGET_TLS_ROOTS_FILE="+rootsFile, "RDP_VNC_PROXY_PUBLIC_ENDPOINT=127.0.0.1:18845")
+		"TARGET_TLS_ROOTS_FILE="+rootsFile, "SESSION_BROKER_URL="+brokerURL, "RDP_VNC_PROXY_PUBLIC_ENDPOINT=127.0.0.1:18845")
 	start("./services/proxy/ssh-proxy/cmd/ssh-proxy", "ssh-proxy", "18846", mtls.SSHProxy, "SSH_PORT=18852", "VAULT_URL="+vaultURL, "AUDIT_URL="+auditURL, "RECORDER_URL="+commandURL, "RECORDING_POLICY=required")
 	metadataKeyPath := testMetadataKeyFile()
 	start("./services/access/session-broker/cmd/session-broker", "broker", "18844", mtls.SessionBroker,
