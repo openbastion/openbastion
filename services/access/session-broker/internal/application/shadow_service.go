@@ -464,7 +464,7 @@ func (s *ShadowService) EndByActor(ctx context.Context, actorID string, actorRol
 	if err := sess.RequireAttested(); err != nil {
 		return false, err
 	}
-	if request.SessionID != sessionID || request.AccountID != sess.PrivilegedAccountID || request.Protocol != sess.Protocol {
+	if request.SessionID != sessionID || request.RequesterUserID != sess.RequestedBy || request.AccountID != sess.PrivilegedAccountID || request.Protocol != sess.Protocol {
 		return false, domain.ErrMetadataIntegrity
 	}
 	reason := "observer_closed"
@@ -486,6 +486,14 @@ func (s *ShadowService) EndByActor(ctx context.Context, actorID string, actorRol
 	if domain.ShadowStatusTerminal(request.Status) {
 		return false, nil
 	}
+	outbox, ok := s.shadow.(domain.ShadowAuditOutboxRepository)
+	if !ok {
+		return false, domain.ErrUnavailable
+	}
+	eventID, err := s.newID()
+	if err != nil {
+		return false, fmt.Errorf("%w: generating Shadow audit event id", domain.ErrUnavailable)
+	}
 	if err := s.audit.EmitEventWithDetails(ctx, actorID, "session.shadow_end_requested", "session", sessionID, map[string]string{
 		"protocol": request.Protocol, "shadow_request_id": request.ID, "reason_code": reason,
 	}, true); err != nil {
@@ -498,14 +506,6 @@ func (s *ShadowService) EndByActor(ctx context.Context, actorID string, actorRol
 		if err := s.proxy.RevokeShadowAttachment(ctx, request.Protocol, sessionID, requestID); err != nil {
 			return false, fmt.Errorf("%w: revoking Shadow proxy attachment: %v", domain.ErrUnavailable, err)
 		}
-	}
-	outbox, ok := s.shadow.(domain.ShadowAuditOutboxRepository)
-	if !ok {
-		return false, domain.ErrUnavailable
-	}
-	eventID, err := s.newID()
-	if err != nil {
-		return false, fmt.Errorf("%w: generating Shadow audit event id", domain.ErrUnavailable)
 	}
 	_, changed, err := outbox.EndShadowObservationWithAudit(ctx, sessionID, requestID, actorID, domain.ShadowRevoked, reason, s.now().UTC(), eventID)
 	if err != nil {

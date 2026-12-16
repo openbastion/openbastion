@@ -343,22 +343,24 @@ func TestProxyPool_SSHTunnelPolicyIsSentOnlyToDeterministicOwner(t *testing.T) {
 	}
 }
 
-func TestProxyPool_ShadowAttachAndRevokeUseSameDeterministicOwner(t *testing.T) {
-	a, b := &fakeInstance{name: "a"}, &fakeInstance{name: "b"}
-	p := pool(t, a, b)
+func TestProxyPool_ShadowAttachAndRevokeUseSameDeterministicOwnerAcrossBrokerReplicas(t *testing.T) {
+	a1, b1 := &fakeInstance{name: "a"}, &fakeInstance{name: "b"}
+	b2, a2 := &fakeInstance{name: "b"}, &fakeInstance{name: "a"}
+	brokerA, brokerB := pool(t, a1, b1), pool(t, b2, a2)
 	sessionID := "shadow-affinity-session"
-	ticket, endpoint, _, err := p.EstablishShadowAttachment(context.Background(), sessionID, "request-1", 30*time.Second)
+	ticket, endpoint, _, err := brokerA.EstablishShadowAttachment(context.Background(), sessionID, "request-1", 30*time.Second)
 	if err != nil || (ticket != "shadow-ticket-a" && ticket != "shadow-ticket-b") || endpoint == "" {
 		t.Fatalf("ticket=%q err=%v", ticket, err)
 	}
-	if err := p.RevokeShadowAttachment(context.Background(), sessionID, "request-1"); err != nil {
+	if err := brokerB.RevokeShadowAttachment(context.Background(), sessionID, "request-1"); err != nil {
 		t.Fatal(err)
 	}
-	owner, other := a, b
+	ownerA, otherA, ownerB, otherB := a1, b1, a2, b2
 	if ticket == "shadow-ticket-b" {
-		owner, other = b, a
+		ownerA, otherA, ownerB, otherB = b1, a1, b2, a2
 	}
-	if len(owner.shadowEstablishes) != 1 || len(owner.shadowRevokes) != 1 || len(other.shadowEstablishes) != 0 || len(other.shadowRevokes) != 0 {
-		t.Fatalf("wrong proxy affinity: owner=%+v other=%+v", owner, other)
+	if len(ownerA.shadowEstablishes) != 1 || len(ownerA.shadowRevokes) != 0 || len(otherA.shadowEstablishes) != 0 ||
+		len(ownerB.shadowEstablishes) != 0 || len(ownerB.shadowRevokes) != 1 || len(otherB.shadowEstablishes) != 0 || len(otherB.shadowRevokes) != 0 {
+		t.Fatalf("broker replicas did not preserve proxy affinity: A owner=%+v other=%+v; B owner=%+v other=%+v", ownerA, otherA, ownerB, otherB)
 	}
 }

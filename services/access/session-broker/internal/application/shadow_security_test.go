@@ -370,3 +370,39 @@ func TestShadowService_AvailabilityRequiresServerPolicyAuthorizationAndFreeBudge
 		t.Fatalf("active request incorrectly available: %v %v", available, err)
 	}
 }
+
+func TestShadowService_EndByActorFailsClosedOnAuditOrProxyPartition(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		auditFails     bool
+		proxyFails     bool
+		wantProxyCalls int
+	}{
+		{name: "audit unavailable", auditFails: true, wantProxyCalls: 0},
+		{name: "proxy unavailable", proxyFails: true, wantProxyCalls: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			now := time.Now().UTC()
+			store := infrastructure.NewInMemoryStore()
+			if err := store.Save(ctx, &domain.Session{ID: "sess-fail-close", Status: domain.StatusActive, Protocol: "vnc", RequestedBy: "requester", PrivilegedAccountID: "account-1", CreatedAt: now.Add(-time.Hour), ExpiresAt: now.Add(time.Hour)}); err != nil {
+				t.Fatal(err)
+			}
+			deadline, decided := now.Add(10*time.Minute), now.Add(-time.Minute)
+			base := &shadowRepositoryStub{current: &domain.ShadowRequest{ID: "shd_2123456789abcdef0123456789abcdef", SessionID: "sess-fail-close", ObserverUserID: "observer", RequesterUserID: "requester", AccountID: "account-1", Protocol: "vnc", Status: domain.ShadowActive, ConsentMode: domain.ShadowConsentExplicit, Justification: "Investigate INC-44", TicketReference: "INC-44", DurationMinutes: 10, RequestedAt: now.Add(-time.Minute), ExpiresAt: now.Add(time.Hour), ObservationExpiresAt: &deadline, DecidedAt: &decided, Revision: 3}}
+			repo := &shadowEndRepositoryStub{shadowRepositoryStub: base}
+			proxy := &shadowProxyStub{}
+			if tc.proxyFails {
+				proxy.revokeErr = errors.New("proxy partition")
+			}
+			audit := &fakeAudit{failing: tc.auditFails}
+			svc := application.NewShadowService(store, repo, shadowPolicyStub{}, &fakeAuthz{allowed: true}, &fakeMFAActionClient{}, audit).WithProxy(proxy).WithClock(func() time.Time { return now }).WithIDGenerator(func() (string, error) { return "event-revoke-failure", nil })
+			if changed, err := svc.EndByActor(ctx, "requester", nil, "sess-fail-close", base.current.ID); !errors.Is(err, domain.ErrUnavailable) || changed {
+				t.Fatalf("failure was reported as success: changed=%v err=%v", changed, err)
+			}
+			if proxy.revokeCalls != tc.wantProxyCalls || repo.actorID != "" {
+				t.Fatalf("fail-closed ordering violated: proxy calls=%d repository actor=%q", proxy.revokeCalls, repo.actorID)
+			}
+		})
+	}
+}
