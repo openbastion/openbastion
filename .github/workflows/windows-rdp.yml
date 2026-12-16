@@ -249,12 +249,9 @@ jobs:
           left=$(sudo ls -A "$RUNNER_TEMP/windows/shared/run" 2>/dev/null | tr '\n' ' ')
           if [ -n "$left" ]; then echo "::error::left on the share after clone readiness: $left"; exit 1; fi
           echo "nothing left on the share"
-      # Run the full Windows desktop suite first, on the clean post-boot session. Its final
-      # LogoffEndsTheSession test deliberately logs off that session. The reconnect/isolation suite
-      # then creates and tests a separate fresh session, before reference clients and browser flows.
-      # The Windows interop suite ends with TestRDPWindows_LogoffEndsTheSession, which deliberately
-      # logs the user off. Run it before reference clients and browser journeys; those also create
-      # and tear down sessions and must not leave the protocol tests on a half-logged-on desktop.
+      # Run the non-destructive Windows desktop suite first, on the clean post-boot session.
+      # Go orders tests by name, so the logoff test is gated out here and run as a separate final
+      # session journey below, after browser and reference-client tests have finished.
       - name: RDP against Windows
         if: ${{ !cancelled() }}
         run: |
@@ -362,6 +359,15 @@ jobs:
         run: |
           set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
           bash test/integration/testdata/rdp/windows/gopher-rdp.sh "$RUNNER_TEMP/windows/gopher-rdp" "$RDP_WINDOWS_DUMP"
+      # This test deliberately logs off the active user. Run it last: subsequent RDP journeys
+      # otherwise race Winlogon's next logon and inherit a half-initialized desktop.
+      - name: Log off the Windows session after all RDP journeys
+        if: ${{ !cancelled() }}
+        env:
+          RDP_WINDOWS_RUN_DESTRUCTIVE_LOGOFF: "1"
+        run: |
+          set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
+          go test ./services/proxy/rdp-vnc-proxy/internal/engine/ -run '^TestRDPWindows_LogoffEndsTheSession$' -v -count=1 -timeout=10m
       # ADR-0071: what Windows refuses after CredSSP — one case per fresh connection: blocks and
       # parameters of the Connect-Initial (MS-RDPBCGR §4.1.3), then authInfo (a refused one as the
       # counter-proof, the TSPasswordCreds domain, TLS 1.2). The tables are in the artifact.
@@ -384,12 +390,9 @@ jobs:
           for f in "$RUNNER_TEMP"/windows/dump/events/*RdpCoreTS_Operational.txt "$RUNNER_TEMP"/windows/dump/events/System-rdp.txt; do
             if [ -f "$f" ]; then echo "== $f"; head -c 6000 "$f"; fi
           done
-          # The logon that follows the logoff test, as Windows' session manager tells it (CI of 16
-          # December 2026): a connection closed while that logon runs leaves it half-done, the
-          # following ones get transition errors (event 36, "Connected <- EvLogon" among them) and
-          # Windows answers "currently busy" for about 31 s. Errors on the new session before its
-          # logon (event 21) are that window; 0 is a logon that completed first. Read here, in the
-          # job's log, whatever host holds the artifact.
+          # The destructive logoff is now the last session journey: after the last event 23,
+          # there must be no later logon (21) or EvLogon transition error (36). This verifies that
+          # no later test inherited a desktop while Winlogon was still tearing it down.
           lsm="$RUNNER_TEMP/windows/dump/events/Microsoft-Windows-TerminalServices-LocalSessionManager_Operational.xml"
           if [ -f "$lsm" ]; then
             echo "== LocalSessionManager since the last logoff (event 23): logons (21), transition errors (36)"

@@ -180,10 +180,21 @@ func TestRsync_AnEndThatCannotBeRecorded_IsAnError(t *testing.T) {
 	}
 }
 
-// blockingClient sends nothing and never ends, as an rsync client waiting on a slow transfer.
-type blockingClient struct{ rsyncClient }
+// blockingClient models an rsync client waiting on a slow transfer. It signals only after
+// Relay has started the client-to-target copy (and therefore after the target command was accepted),
+// then unblocks on revocation so the test leaves no goroutine behind.
+type blockingClient struct {
+	rsyncClient
+	started chan struct{}
+	done    <-chan struct{}
+	once    sync.Once
+}
 
-func (c *blockingClient) Read(p []byte) (int, error) { select {} }
+func (c *blockingClient) Read(p []byte) (int, error) {
+	c.once.Do(func() { close(c.started) })
+	<-c.done
+	return 0, io.EOF
+}
 
 func TestRsync_ACutTransfer_ItsEndIsStillRecorded_SaidCut(t *testing.T) {
 	log := &timeline{}
@@ -199,16 +210,20 @@ func TestRsync_ACutTransfer_ItsEndIsStillRecorded_SaidCut(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = conn.Close() })
 	ctx, cut := context.WithCancel(context.Background())
+	defer cut()
+	started := make(chan struct{})
 	done := make(chan error, 1)
 	go func() {
 		codec := &sshcodec.Codec{TargetUser: "root", DialTimeout: 3 * time.Second, Mode: sshcodec.ModeRsync, Rsync: rc, Events: log}
-		done <- codec.Relay(ctx, &blockingClient{}, conn, cred)
+		done <- codec.Relay(ctx, &blockingClient{started: started, done: ctx.Done()}, conn, cred)
 	}()
-	deadline := time.Now().Add(5 * time.Second)
-	for len(log.all()) < 2 && time.Now().Before(deadline) {
-		time.Sleep(10 * time.Millisecond)
+	select {
+	case <-started: // Relay passed Session.Start and began relaying the accepted command.
+	case <-time.After(5 * time.Second):
+		cut()
+		t.Fatal("the target rsync command did not start")
 	}
-	cut() // the session is revoked
+	cut() // the session is revoked only after the relay is ready to copy client data
 	select {
 	case <-done:
 	case <-time.After(5 * time.Second):
