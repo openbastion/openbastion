@@ -1,4 +1,5 @@
 import { cn } from "@openbastion/ui";
+import { referenceMockMonoClass } from "../../shared/ui/reference-classes";
 
 // The live sessions workspace (section 14 of styles.css, ADR-0167, family 21), in utilities. Each
 // constant keeps the weight of the rule it replaces: a child rule (`.sessions-live-search label`,
@@ -18,11 +19,10 @@ export const sessionTabsClass = "min-w-0";
 // The count of unacknowledged alerts in its tab, on a warning Badge.
 export const alertTabBadgeClass = "text-[0.66rem] leading-[1.2]";
 
-// The monospace stack of the mockup (section 09), which the identifiers in the queue and the
-// detail heading read from the workspace, as `.sessions-live-workspace` declared it. The spaces after
-// its commas are written `_`: without them, the property's computed value changes.
+// The monospace stack of the mockup (referenceMockMonoClass), which the identifiers in the queue and
+// the detail heading read from the workspace, as `.sessions-live-workspace` declared it.
 export const workspaceClass = [
-  `[--ob-mock-mono:"JetBrains_Mono",_"Fira_Code",_ui-monospace,_SFMono-Regular,_Menlo,_Monaco,_Consolas,_monospace]`,
+  referenceMockMonoClass,
   "grid grid-cols-[minmax(17rem,318fr)_minmax(0,798fr)] gap-[1.75rem] items-stretch mt-[1.1rem]",
   "[@media(max-width:1080px)]:grid-cols-[minmax(15rem,0.85fr)_minmax(0,1.5fr)] [@media(max-width:1080px)]:gap-[1rem]",
   "[@media(max-width:1080px)]:[@media(max-width:760px)]:grid-cols-[minmax(0,1fr)] [@media(max-width:1080px)]:[@media(max-width:760px)]:gap-[0.8rem]",
