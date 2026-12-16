@@ -424,7 +424,11 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 			if status != http.StatusOK {
 				t.Fatalf("enable real VNC Shadow policy: %d %s", status, raw)
 			}
-			observerToken, observerSecret, observerEnrollment := mfaStepUpToken(t, gatewayURL, authnURL, admin, "screen-stepup", "stepup-password-123")
+			// Use a dedicated, not-yet-enrolled observer identity. The earlier real-VNC
+			// secret-injection journeys enroll screen-stepup; reusing it here would turn
+			// the enrollment-only helper's expected 401 into mfa=required.
+			mtlsCreateUser(t, admin, authnURL, "screen-shadow-observer", "shadow-stepup-password-123", []string{"screen-stepup"})
+			observerToken, observerSecret, observerEnrollment := mfaStepUpToken(t, gatewayURL, authnURL, admin, "screen-shadow-observer", "shadow-stepup-password-123")
 			sessionID := newSession(t, "screen_real_shadow")
 			ownerAttach := api.connect(operatorToken, sessionID)
 			owner := dialScreen(t, gatewayURL, ownerAttach.path, ownerAttach.cookie)
