@@ -3,6 +3,7 @@ import { Button, Label, Select, dataTableClass, emptyStateClass, noticeClass, pa
 import { ApiError, Session, SessionSearchResult } from "../../shared/api";
 import { useSignedIn } from "../../shared/session";
 import { useAppTranslation } from "../../shared/i18n";
+import { referenceSelectClass, referenceTableToolbarClass } from "../../shared/ui/reference-classes";
 
 // The sessions the caller requested (GET /me/sessions, ADR-0161): granted or refused, newest
 // first, each with its status at the time of the read. The server returns the caller's own and
@@ -60,8 +61,8 @@ export function MySessions({ onOpen }: { onOpen: (sessionId: string) => void }) 
           <p>{t("sessions.mine.description")}</p>
         </div>
       </div>
-      <div className="reference-table-toolbar">
-        <Label className="reference-select">
+      <div className={referenceTableToolbarClass}>
+        <Label className={referenceSelectClass}>
           <Select aria-label={t("sessions.mine.status")} value={status} onChange={(e) => setStatus(e.target.value)}>
             <option value="">{t("sessions.mine.allStatuses")}</option>
             {statuses.map((s) => <option key={s} value={s}>{t(`common.status.${s}`)}</option>)}

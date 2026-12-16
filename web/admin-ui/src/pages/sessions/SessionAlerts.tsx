@@ -3,7 +3,7 @@ import { ApiError, SessionAlert, SessionAlertPage, SessionAlertSummary } from ".
 import { useSignedIn } from "../../shared/session";
 import { useAppTranslation } from "../../shared/i18n";
 import { Notice } from "../../shared/Notice";
-import { referencePagerClass, referenceTableFooterClass, referenceTableRangeClass } from "../../shared/ui/reference-classes";
+import { referencePagerClass, referenceSelectClass, referenceTableFooterClass, referenceTableRangeClass, referenceTableToolbarClass } from "../../shared/ui/reference-classes";
 import { AppConfirmDialog, Badge, Button, Form, Label, Select, emptyStateClass, hintClass, surfaceClass, visuallyHiddenClass } from "@openbastion/ui";
 
 const PAGE_SIZE = 50;
@@ -150,8 +150,8 @@ export function SessionAlerts({ onSummaryChange }: { onSummaryChange?: (summary:
       {summary && !summary.durable ? <p data-slot="hint" className={hintClass} role="status">{t("sessions.alerts.notDurable")}</p> : null}
       <Notice error={error} ok={success} />
 
-      <Form className="reference-table-toolbar" onSubmit={applyFilters} aria-label={t("sessions.alerts.filtersAria")}>
-        <Label className="reference-select">
+      <Form className={referenceTableToolbarClass} onSubmit={applyFilters} aria-label={t("sessions.alerts.filtersAria")}>
+        <Label className={referenceSelectClass}>
           <span>{t("sessions.alerts.statusLabel")}</span>
           <Select aria-label={t("sessions.alerts.statusLabel")} value={filters.status} onChange={(event) => setFilters((current) => ({ ...current, status: event.target.value }))}>
             <option value="unacknowledged">{t("sessions.alerts.status.unacknowledged")}</option>
@@ -159,7 +159,7 @@ export function SessionAlerts({ onSummaryChange }: { onSummaryChange?: (summary:
             <option value="">{t("sessions.alerts.status.all")}</option>
           </Select>
         </Label>
-        <Label className="reference-select">
+        <Label className={referenceSelectClass}>
           <span>{t("sessions.alerts.severityLabel")}</span>
           <Select aria-label={t("sessions.alerts.severityLabel")} value={filters.severity} onChange={(event) => setFilters((current) => ({ ...current, severity: event.target.value }))}>
             <option value="">{t("sessions.alerts.severity.all")}</option>

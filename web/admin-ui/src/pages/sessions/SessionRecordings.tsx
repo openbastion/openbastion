@@ -9,6 +9,7 @@ import {
   recordingRowMetaClass, recordingTruncatedClass, recordingsLayoutClass, recordingsListClass, recordingsRowsClass, toolbarDateClass,
 } from "./sessions-classes";
 import { Search } from "@openbastion/icons";
+import { referenceSearchClass, referenceTableToolbarClass } from "../../shared/ui/reference-classes";
 
 function datePart(date: Date): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
@@ -90,8 +91,8 @@ export function SessionRecordings({ onOpenRecording }: { onOpenRecording: (sessi
           <p>{t("sessions.recordings.libraryDescription")}</p>
         </div>
       </div>
-      <Form className="reference-table-toolbar" onSubmit={search} aria-label={t("sessions.recordings.formAria")}>
-        <Label className="reference-search">
+      <Form className={referenceTableToolbarClass} onSubmit={search} aria-label={t("sessions.recordings.formAria")}>
+        <Label className={referenceSearchClass}>
           <Search size={15} aria-hidden="true" />
           <Input
             type="search"

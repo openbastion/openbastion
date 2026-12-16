@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Select } from "@openbastion/ui";
+import { Select, cn } from "@openbastion/ui";
 import { ChevronDown, Search } from "@openbastion/icons";
 import { Account, ApiError, Page } from "../../shared/api";
 import { useSignedIn } from "../../shared/session";
@@ -9,7 +9,7 @@ import { Button } from "../../shared/ui/Button";
 import { ReferenceMetric } from "../../shared/ui/ReferenceMetric";
 import { ReferenceCard, ReferenceFact, ReferenceFacts, ReferenceState } from "../../shared/ui/ReferenceCard";
 import { useAppTranslation } from "../../shared/i18n";
-import { referenceMetricsClass } from "../../shared/ui/reference-classes";
+import { referenceMetricsClass, referenceSelectClass, referenceSelectUnavailableClass } from "../../shared/ui/reference-classes";
 
 // Infrastructure (docs/ui/reference-screens/openbastion-infrastructure.svg). The Vault is the only
 // system of this deployment the public API describes: the resource count and the topology's
@@ -68,7 +68,7 @@ export function Infrastructure({ onNavigate }: { onNavigate?: (tab: "accounts") 
           title={t("infrastructure.topology.title")}
           subtitle={t("infrastructure.topology.subtitle")}
           badge={
-            <span className="reference-select is-unavailable">
+            <span className={cn(referenceSelectClass, referenceSelectUnavailableClass)}>
               <Select disabled aria-label={t("infrastructure.topology.environment")} title={unavailable}>
                 <option>{t("shell.environment.production")}</option>
               </Select>
