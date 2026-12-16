@@ -2949,8 +2949,12 @@ readUpdate:
 // reason in the low bits): how a server ends a session (ADR-0071 §3, "Fin"). The whole TPKT is
 // that PDU and nothing else.
 func rdpIsDisconnectUltimatum(packet []byte) bool {
-	return len(packet) == 9 && packet[0] == 3 && packet[1] == 0 && int(binary.BigEndian.Uint16(packet[2:4])) == len(packet) &&
-		equalBytes(packet[4:7], []byte{2, 0xf0, 0x80}) && packet[7]&0xfc == 0x20
+	// Disconnect Provider Ultimatum is the complete X.224 data TPDU followed
+	// by the two-octet MCS choice/reason encoding. There is no padded payload.
+	return len(packet) == 9 && packet[0] == 3 && packet[1] == 0 &&
+		int(binary.BigEndian.Uint16(packet[2:4])) == len(packet) &&
+		equalBytes(packet[4:7], []byte{2, 0xf0, 0x80}) &&
+		packet[7]&0xfc == 0x20 && packet[8]&0x7f == 0
 }
 
 // describeRDPBitmapRectangles names the first rectangles of a TS_UPDATE_BITMAP_DATA, without their

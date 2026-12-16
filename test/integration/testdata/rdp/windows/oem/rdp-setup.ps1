@@ -277,9 +277,17 @@ while ($true) {
   $free = '?'
   try { $free = [math]::Round((Get-CimInstance Win32_OperatingSystem -ErrorAction Stop).FreePhysicalMemory / 1024) } catch {}
   $sessions = ((query session 2>$null) | Select-Object -Skip 1 | ForEach-Object { ($_ -replace '\s+', ' ').Trim() } | Where-Object { $_ }) -join '; '
+  # The RDP clipboard test records these two facts when Monitor Ready never arrives: whether
+  # rdpclip is running in the interactive session and whether policy disables clipboard redirection.
+  $clipProcesses = @(Get-Process rdpclip -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Id)/s$($_.SessionId)" }) -join ','
+  $clipPolicy = 'unset'
+  try {
+    $policy = Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services' -Name fDisableClip -ErrorAction Stop
+    $clipPolicy = [string]$policy.fDisableClip
+  } catch {}
   $export = (Get-Item (Join-Path $out 'export-status.txt') -ErrorAction SilentlyContinue).LastWriteTime
   $age = if ($export) { "$([int]($now - $export).TotalSeconds)s" } else { 'none' }
-  $line = "OBPULSE $($now.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')) cpu[$top] top-path[$topPath] TermService=$service 3389[$tcp] freeMB=$free sessions[$sessions] export-age=$age"
+  $line = "OBPULSE $($now.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')) cpu[$top] top-path[$topPath] TermService=$service 3389[$tcp] freeMB=$free sessions[$sessions] rdpclip[$clipProcesses] fDisableClip[$clipPolicy] export-age=$age"
   if ($port) { try { $port.WriteLine($line) } catch {} }
   Add-Content $file $line -ErrorAction SilentlyContinue
   # The file keeps the last 200 lines, about 17 minutes.
