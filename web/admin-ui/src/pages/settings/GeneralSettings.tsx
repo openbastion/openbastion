@@ -1,5 +1,5 @@
 import { Button, Input, Label, cn, visuallyHiddenClass } from "@openbastion/ui";
-import { referenceLinkButtonClass, referenceLinkClass } from "../../shared/ui/reference-classes";
+import { referenceChromeLinkClass, referenceFactsActionClass, referenceLinkButtonClass, referenceLinkClass, referenceRowDescriptionClass, referenceRowTitleClass } from "../../shared/ui/reference-classes";
 import { useAppTranslation } from "../../shared/i18n";
 import { ReferenceCard, ReferenceFact, ReferenceFacts, ReferenceState, ReferenceSwitch } from "../../shared/ui/ReferenceCard";
 
@@ -50,22 +50,22 @@ export function GeneralSettings({ onOpenIdentities }: { onOpenIdentities?: () =>
         >
           <div className="settings-toggle">
             <div className="settings-toggle-copy">
-              <p className="reference-row-title">{t("settings.general.defaultSecurity.mfa.title")}</p>
-              <p className="reference-row-description">{t("settings.general.defaultSecurity.mfa.description")}</p>
+              <p className={referenceRowTitleClass}>{t("settings.general.defaultSecurity.mfa.title")}</p>
+              <p className={referenceRowDescriptionClass}>{t("settings.general.defaultSecurity.mfa.description")}</p>
             </div>
             <ReferenceSwitch checked label={t("settings.general.defaultSecurity.mfa.state")} />
           </div>
           <div className="settings-toggle">
             <div className="settings-toggle-copy">
-              <p className="reference-row-title">{t("settings.general.defaultSecurity.recording.title")}</p>
-              <p className="reference-row-description">{t("settings.general.defaultSecurity.recording.description")}</p>
+              <p className={referenceRowTitleClass}>{t("settings.general.defaultSecurity.recording.title")}</p>
+              <p className={referenceRowDescriptionClass}>{t("settings.general.defaultSecurity.recording.description")}</p>
             </div>
             <ReferenceSwitch checked label={t("settings.general.defaultSecurity.recording.state")} />
           </div>
           <div className="settings-toggle">
             <div className="settings-toggle-copy">
-              <p className="reference-row-title">{t("settings.general.defaultSecurity.approval.title")}</p>
-              <p className="reference-row-description">{t("settings.general.defaultSecurity.approval.description")}</p>
+              <p className={referenceRowTitleClass}>{t("settings.general.defaultSecurity.approval.title")}</p>
+              <p className={referenceRowDescriptionClass}>{t("settings.general.defaultSecurity.approval.description")}</p>
             </div>
             <ReferenceSwitch checked label={t("settings.general.defaultSecurity.approval.state")} />
           </div>
@@ -81,7 +81,7 @@ export function GeneralSettings({ onOpenIdentities }: { onOpenIdentities?: () =>
           title={t("settings.general.instance.title")}
           badge={<ReferenceState tone="chrome">{t("settings.general.instance.status")}</ReferenceState>}
           footer={
-            <a className="reference-link--chrome" href={releaseNotesUrl} target="_blank" rel="noreferrer">
+            <a className={referenceChromeLinkClass} href={releaseNotesUrl} target="_blank" rel="noreferrer">
               {t("settings.general.instance.releaseNotes")} <span aria-hidden="true">↗</span>
             </a>
           }
@@ -104,7 +104,7 @@ export function GeneralSettings({ onOpenIdentities }: { onOpenIdentities?: () =>
             <ReferenceFact label={t("settings.general.identity.synced")} value={t("settings.general.unavailable")} unavailable />
           </ReferenceFacts>
           {onOpenIdentities ? (
-            <Button variant="ghost" className={cn(referenceLinkButtonClass, "reference-facts-action")} onClick={onOpenIdentities}>
+            <Button variant="ghost" className={cn(referenceLinkButtonClass, referenceFactsActionClass)} onClick={onOpenIdentities}>
               {t("settings.general.identity.configure")} <span aria-hidden="true">→</span>
             </Button>
           ) : null}

@@ -7246,3 +7246,16 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Reste, hors du créneau** : à chaque connexion brève sur la session déjà ouverte, Windows note encore deux erreurs 36 : « DisconnectedLoggedDesktopLocked <- EvConnected » sur la session, et « CsrConnected <- EvCsrInitialized » sur une session temporaire. Elles étaient déjà là dans les 4 jobs de référence où le logon était terminé. Elles n'ouvrent pas de créneau « currently busy » : `Reactivation` passe du premier coup juste après. Elles relèvent de la contention connue entre connexions (#413, `windowsSettle`).
 - **Limite** : un seul run après le changement. Avant, `Reactivation` échouait dans 4 runs sur 10 (mesure de #517). Ce run ne prouve donc pas la fin de ces échecs, seulement la disparition de leur cause dans les journaux de Windows. L'étape la recompte à chaque run.
 - **Le nouvel essai de #517 est gardé** : il ne s'ouvre que si Windows ne rend la session à aucune des deux connexions. Retirer ce nouvel essai demanderait de montrer que ce cas ne vient plus d'ailleurs. Quelques runs ne le montrent pas.
+
+## 16 décembre 2026 — ADR-0167, famille 27 : cartes, lignes, états et faits de référence
+
+- **Fait** : la carte de référence et ses tons, le lien de la carte sombre, la ligne de capacité, la pastille d'état et les paires libellé/valeur (première tranche de la section 18 de `styles.css`) sont écrits en utilitaires dans `shared/ui/reference-classes.ts`. 41 règles quittent la feuille.
+- **Décidé (renversable)** : le ton d'une carte et la disposition empilée des faits ne passent plus par des règles de descendant. Ce sont des props, portées jusqu'à `ReferenceFact` par un contexte React, et chaque état a sa classe complète. Les autres familles écrivaient l'état d'un ancêtre en variante de même poids (`[.x_&]:`). Ici, l'état appartient au composant, et trois règles de poids différents se disputaient la valeur d'un fait. La règle est consignée dans `.agents/rules/frontend.md`.
+- **Constaté** : `.reference-facts--stacked dd` ne battait `.reference-fact dd` que par l'ordre (0,1,1 contre 0,1,1) ; la carte des connecteurs reprend sa marge intérieure par des variantes d'enfant direct ; `is-unavailable` reste la classe d'état de la section 19 (topologie, santé du cluster).
+- **Vérifié** :
+  - Planche (composants réels, données fixes, cinq modes dont 765 px, combinaisons que les écrans ne rendent pas) : 114 788 relevés, 0 écart.
+  - Routes : 0 écart sur 95 009 relevés, et 0 sur 6 848 à 400 px.
+  - Contre-épreuves : ancien balisage, 251 850 écarts ; faits qui ignorent le ton, 9 760 ; faits sans variantes `@media`, 564 ; la garde échoue quand une classe convertie revient, nommée ou construite par son préfixe.
+  - Moitié statique : Admin UI 1 918 → 1 912 règles, portail 1 324 → 1 283, ordre identique. CSS : Admin UI 159,76 → 157,57 ko, portail 117,79 → 112,89 ko.
+  - `make ui-test ui-build` vert (512, 314).
+- **Suite** : le reste de la section 18 (champs déclarés, interrupteurs, règles du Général), les tableaux de la maquette (section 09, avec `.account-table td[data-slot="table-actions"]`), puis les sections 17 et 19.
