@@ -11,7 +11,7 @@
 services:
   windows:
     # dockurr/windows 6.06, pinned by its index digest (ADR-0051).
-    image: dockurr/windows:6.06@sha256:16fd7c39a3e48bb946d29c59dc6015942e5b900a1fa5d7e5552053bfc48ee2ea
+    image: ghcr.io/dockur/windows:6.06@sha256:16fd7c39a3e48bb946d29c59dc6015942e5b900a1fa5d7e5552053bfc48ee2ea
     container_name: openbastion-rdp-windows
     environment:
       # Windows Server 2022, or 2019 (prepare.sh VERSION, ADR-0071 increment 4).
