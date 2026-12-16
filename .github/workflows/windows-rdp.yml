@@ -96,17 +96,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Authenticate to Docker Hub
-        env:
-          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
-          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
-        shell: bash
-        run: |
-          if [[ -z "${DOCKERHUB_USERNAME:-}" || -z "${DOCKERHUB_TOKEN:-}" ]]; then
-            echo "::error::Configure the Actions secrets DOCKERHUB_USERNAME and DOCKERHUB_TOKEN (a Docker Hub access token) to pull CI images reliably."
-            exit 1
-          fi
-          printf '%s' "$DOCKERHUB_TOKEN" | docker login --username "$DOCKERHUB_USERNAME" --password-stdin
       - name: KVM
         run: |
           if [ ! -e /dev/kvm ]; then echo "::error::this runner has no /dev/kvm: dockur/windows cannot run here"; exit 1; fi
@@ -149,10 +138,10 @@ jobs:
         if: ${{ success() && steps.base.outputs.image == 'clone' }}
         env:
           REF: ${{ steps.base.outputs.ref }}
-          # GHCR_READ_TOKEN is a classic PAT with read:packages for private packages linked
-          # to another repository. GITHUB_TOKEN remains the least-privilege default.
-          GHCR_USERNAME: ${{ secrets.GHCR_USERNAME || github.actor }}
-          GHCR_TOKEN: ${{ secrets.GHCR_READ_TOKEN || secrets.GITHUB_TOKEN }}
+          # The package grants this repository Actions read access; use the job-scoped token
+          # instead of a separately managed PAT whose scopes can differ from the package grant.
+          GHCR_USERNAME: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USERNAME" --password-stdin
           (
