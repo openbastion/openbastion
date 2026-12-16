@@ -356,6 +356,10 @@ describe("form, feedback, surface, overlay, navigation, content, page and screen
       // The mockup's simulated elements and the route's error state (family 30): utilities of
       // pages/mockup/mockup-classes.ts and app/shell-classes.ts; their headings' and fields' ids are not classes.
       if (/(?<!(\bid|aria-labelledby|htmlFor)=)(["'` ]|_\.)(simulated-(panel(-heading|-note|-actions)?|badge|muted|origin|sessions-table|event(-list|-top|-details)?|drawer(-facts)?|stream|activity|dialog-actions)|route-error)(["'` ]|\]|\$)/.test(text)) converted.push(file);
+      // The audit screen's panels, recommendations card and link, and the journal's unavailable row (family 31):
+      // utilities of pages/audit/audit-classes.ts; the hooks without a rule (`audit-tabs`, `audit-journal`) are
+      // gone with them, and the panels' heading ids are not classes.
+      if (/(?<!(\bid|aria-labelledby)=)(["'` ]|_\.)(audit-(panels|coverage(-grid|-item|-label|-value|-track|-detail)?|panel-(note|footnote)|recommendations(-heading|-badge|-state|-link)?|recommendation|journal(-state)?|tabs))(["'` ]|\]|\$)/.test(text)) converted.push(file);
       // The reference filter bar (family 24): utilities of shared/ui/reference-classes.ts.
       if (/["'` ](reference-(table-toolbar|search|select|toolbar-action))["'` ]/.test(text)) converted.push(file);
       // The builder's id (`account-filter-builder`, its trigger's aria-controls) is not a class.
