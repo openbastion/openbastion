@@ -135,23 +135,34 @@ export interface ShadowRequestNotice {
   observerUserId: string;
   requesterUserId: string;
   protocol: "rdp" | "vnc";
-  status: "notification_required" | "approved" | "active";
-  consentMode: "notification_only";
+  status: "pending_consent" | "notification_required" | "approved" | "rejected" | "active";
+  consentMode: "explicit" | "notification_only";
   justification: string;
   ticketReference: string;
   durationMinutes: number;
 }
 
-// Only the requester-visible notification-only projection is accepted. A malformed response,
-// another session, another requester, or an explicit-consent request never becomes a banner.
-export function validShadowRequestNotice(value: unknown, session: Pick<MySession,"id"|"protocol">, requester: string): ShadowRequestNotice | null {
-  if(!value||typeof value!=="object"||Array.isArray(value))return null;
-  const envelope=value as Record<string,unknown>;const raw=envelope.request;
-  if(raw===null)return null;if(!raw||typeof raw!=="object"||Array.isArray(raw))return null;
-  const r=raw as Record<string,unknown>;
-  if(typeof r.id!=="string"||!/^shd_[a-f0-9]{32}$/.test(r.id)||r.sessionId!==session.id||r.requesterUserId!==requester||typeof r.observerUserId!=="string"||r.observerUserId===""||r.observerUserId===requester)return null;
-  if(r.protocol!==session.protocol||(r.protocol!=="rdp"&&r.protocol!=="vnc")||r.consentMode!=="notification_only")return null;
-  if(r.status!=="notification_required"&&r.status!=="approved"&&r.status!=="active")return null;
-  if(typeof r.justification!=="string"||typeof r.ticketReference!=="string"||typeof r.durationMinutes!=="number"||!Number.isInteger(r.durationMinutes)||r.durationMinutes<1||r.durationMinutes>60)return null;
-  return {id:r.id,sessionId:session.id,observerUserId:String(r.observerUserId),requesterUserId:requester,protocol:r.protocol,status:r.status,consentMode:"notification_only",justification:r.justification,ticketReference:r.ticketReference,durationMinutes:Number(r.durationMinutes)};
+// Only a request addressed to the signed-in requester for this exact active screen session is
+// eligible for a persistent banner. Consent mode and status must agree; malformed or cross-user
+// projections never become actionable UI.
+export function validShadowRequestNotice(value: unknown, session: Pick<MySession, "id" | "protocol">, requester: string): ShadowRequestNotice | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const raw = (value as Record<string, unknown>).request;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const r = raw as Record<string, unknown>;
+  if (typeof r.id !== "string" || !/^shd_[a-f0-9]{32}$/.test(r.id) || r.sessionId !== session.id ||
+      r.requesterUserId !== requester || typeof r.observerUserId !== "string" || r.observerUserId === "" || r.observerUserId === requester) return null;
+  if (r.protocol !== session.protocol || (r.protocol !== "rdp" && r.protocol !== "vnc")) return null;
+  if (r.consentMode !== "explicit" && r.consentMode !== "notification_only") return null;
+  const explicitStatuses = ["pending_consent", "approved", "rejected", "active"];
+  const notificationStatuses = ["notification_required", "approved", "active"];
+  if (typeof r.status !== "string" || !(r.consentMode === "explicit" ? explicitStatuses : notificationStatuses).includes(r.status)) return null;
+  if (typeof r.justification !== "string" || typeof r.ticketReference !== "string" ||
+      typeof r.durationMinutes !== "number" || !Number.isInteger(r.durationMinutes) || r.durationMinutes < 1 || r.durationMinutes > 60) return null;
+  return {
+    id: r.id, sessionId: session.id, observerUserId: r.observerUserId, requesterUserId: requester,
+    protocol: r.protocol, status: r.status as ShadowRequestNotice["status"],
+    consentMode: r.consentMode, justification: r.justification, ticketReference: r.ticketReference,
+    durationMinutes: r.durationMinutes,
+  };
 }

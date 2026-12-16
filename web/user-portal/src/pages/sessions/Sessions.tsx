@@ -100,8 +100,8 @@ export function Sessions({ api, requester, accountNames, onSignOut, onOpenTermin
     return () => inFlight.current?.abort();
   }, [load, status]);
 
-  // A notification-only observation is shown persistently to the session requester. This
-  // independent active-session query is deliberately not tied to the visible status filter or
+  // Shadow consent and notification notices are shown persistently to the session requester.
+  // This independent active-session query is deliberately not tied to the visible status filter or
   // current page: filtering/paging the table must never hide an active security notification.
   useEffect(()=>{
     let disposed=false;let controller:AbortController|null=null;
@@ -121,11 +121,34 @@ export function Sessions({ api, requester, accountNames, onSignOut, onOpenTermin
     return()=>{disposed=true;window.clearInterval(timer);controller?.abort();};
   },[api,requester]);
 
-  async function acknowledgeShadow(sessionId:string,requestId:string){
-    if(shadowAckBusy)return;setShadowAckBusy(sessionId);setShadowAckError(null);
-    try{const result=await api.acknowledgeShadowNotification<{changed:boolean}>(sessionId,requestId);if(!result||typeof result.changed!=="boolean")throw new Error("invalid acknowledgement response");setShadowNotices(previous=>{const notice=previous[sessionId];return notice?{...previous,[sessionId]:{...notice,status:"approved"}}:previous;});}
-    catch(err){setShadowAckError(err instanceof ApiError&&err.status===401?text.catalogue.expired:text.sessions.shadow.ackUnavailable);}
-    finally{setShadowAckBusy(null);}
+  async function acknowledgeShadow(sessionId: string, requestId: string) {
+    if (shadowAckBusy) return;
+    setShadowAckBusy(sessionId); setShadowAckError(null);
+    try {
+      const result = await api.acknowledgeShadowNotification<{ changed: boolean }>(sessionId, requestId);
+      if (!result || typeof result.changed !== "boolean") throw new Error("invalid acknowledgement response");
+      setShadowNotices(previous => {
+        const notice = previous[sessionId];
+        return notice ? { ...previous, [sessionId]: { ...notice, status: "approved" } } : previous;
+      });
+    } catch (err) {
+      setShadowAckError(err instanceof ApiError && err.status === 401 ? text.catalogue.expired : text.sessions.shadow.ackUnavailable);
+    } finally { setShadowAckBusy(null); }
+  }
+
+  async function decideShadow(sessionId: string, requestId: string, decision: "approve" | "reject") {
+    if (shadowAckBusy) return;
+    setShadowAckBusy(sessionId); setShadowAckError(null);
+    try {
+      const result = await api.decideShadowRequest<{ changed: boolean }>(sessionId, requestId, decision);
+      if (!result || typeof result.changed !== "boolean") throw new Error("invalid decision response");
+      setShadowNotices(previous => {
+        const notice = previous[sessionId];
+        return notice ? { ...previous, [sessionId]: { ...notice, status: decision === "approve" ? "approved" : "rejected" } } : previous;
+      });
+    } catch (err) {
+      setShadowAckError(err instanceof ApiError && err.status === 401 ? text.catalogue.expired : text.sessions.shadow.decisionUnavailable);
+    } finally { setShadowAckBusy(null); }
   }
 
   useEffect(() => {
@@ -216,19 +239,35 @@ export function Sessions({ api, requester, accountNames, onSignOut, onOpenTermin
         </Select>
       </label>
       {notice ? <Alert tone={notice.tone}>{notice.message}</Alert> : null}
-      {Object.values(shadowNotices).map(shadow=>(
-        <Alert key={shadow.id} tone="warning">
-          <div className="portal-shadow-notice" role={shadow.status==="notification_required"?"alert":"status"} aria-live={shadow.status==="notification_required"?"assertive":"polite"}>
-            <strong>{text.sessions.shadow.title}</strong>
-            <p>{shadow.status==="notification_required"?text.sessions.shadow.pending:text.sessions.shadow.acknowledged}</p>
-            <p>{text.sessions.shadow.observer}: <code>{shadow.observerUserId}</code></p>
-            <p>{text.sessions.shadow.justification}: {shadow.justification}</p>
-            <p>{text.sessions.shadow.ticket}: <code>{shadow.ticketReference}</code> · {text.sessions.shadow.duration}: {shadow.durationMinutes} min</p>
-            {shadowAckError?<p role="alert">{shadowAckError}</p>:null}
-            {shadow.status==="notification_required"?<Button type="button" variant="secondary" disabled={shadowAckBusy!==null} onClick={()=>void acknowledgeShadow(shadow.sessionId,shadow.id)}>{shadowAckBusy===shadow.sessionId?text.sessions.shadow.acknowledging:text.sessions.shadow.acknowledge}</Button>:null}
-          </div>
-        </Alert>
-      ))}
+      {Object.values(shadowNotices).map(shadow => {
+        const needsDecision = shadow.consentMode === "explicit" && shadow.status === "pending_consent";
+        const needsAcknowledgement = shadow.consentMode === "notification_only" && shadow.status === "notification_required";
+        const message = needsDecision ? text.sessions.shadow.consentPending
+          : needsAcknowledgement ? text.sessions.shadow.pending
+          : shadow.status === "rejected" ? text.sessions.shadow.rejected
+          : shadow.status === "active" ? text.sessions.shadow.active
+          : shadow.consentMode === "explicit" ? text.sessions.shadow.approved
+          : text.sessions.shadow.acknowledged;
+        return (
+          <Alert key={shadow.id} tone={needsDecision || needsAcknowledgement ? "warning" : shadow.status === "rejected" ? "danger" : "info"}>
+            <div className="portal-shadow-notice" role={needsDecision || needsAcknowledgement ? "alert" : "status"} aria-live={needsDecision || needsAcknowledgement ? "assertive" : "polite"}>
+              <strong>{text.sessions.shadow.title}</strong>
+              <p>{message}</p>
+              <p>{text.sessions.shadow.observer}: <code>{shadow.observerUserId}</code></p>
+              <p>{text.sessions.shadow.justification}: {shadow.justification}</p>
+              <p>{text.sessions.shadow.ticket}: <code>{shadow.ticketReference}</code> · {text.sessions.shadow.duration}: {shadow.durationMinutes} min</p>
+              {shadowAckError ? <p role="alert">{shadowAckError}</p> : null}
+              {needsDecision ? (
+                <div className="portal-shadow-actions">
+                  <Button type="button" variant="primary" disabled={shadowAckBusy !== null} onClick={() => void decideShadow(shadow.sessionId, shadow.id, "approve")}>{shadowAckBusy === shadow.sessionId ? text.sessions.shadow.deciding : text.sessions.shadow.approve}</Button>
+                  <Button type="button" variant="danger" disabled={shadowAckBusy !== null} onClick={() => void decideShadow(shadow.sessionId, shadow.id, "reject")}>{text.sessions.shadow.reject}</Button>
+                </div>
+              ) : null}
+              {needsAcknowledgement ? <Button type="button" variant="secondary" disabled={shadowAckBusy !== null} onClick={() => void acknowledgeShadow(shadow.sessionId, shadow.id)}>{shadowAckBusy === shadow.sessionId ? text.sessions.shadow.acknowledging : text.sessions.shadow.acknowledge}</Button> : null}
+            </div>
+          </Alert>
+        );
+      })}
       {ticket ? (
         <TicketPanel sessionId={ticket.sessionId} ticket={ticket.ticket} onDone={hideTicket} />
       ) : null}

@@ -333,12 +333,31 @@ describe("User Portal — ADR-0205 notification-only Shadow banner",()=>{
     expect(ack).toBeTruthy();expect(ack?.body).toBeUndefined();
   });
 
-  it("rejects malformed, explicit-consent, cross-requester and non-screen notices",()=>{
+  it("accepts explicit-consent notices but rejects cross-requester and non-screen projections",()=>{
     const target={id:"s1",protocol:"rdp"} as const;
     expect(validShadowRequestNotice(request,target,me)?.status).toBe("notification_required");
-    expect(validShadowRequestNotice({...request,request:{...request.request,consentMode:"explicit"}},target,me)).toBeNull();
-    expect(validShadowRequestNotice({...request,request:{...request.request,requesterUserId:"u_eve"}},target,me)).toBeNull();
-    expect(validShadowRequestNotice(request,{id:"s1",protocol:"ssh"},me)).toBeNull();
+    const explicit={request:{...request.request,consentMode:"explicit",status:"pending_consent"}};
+    expect(validShadowRequestNotice(explicit,target,me)?.status).toBe("pending_consent");
+    expect(validShadowRequestNotice({...explicit,request:{...explicit.request,requesterUserId:"u_eve"}},target,me)).toBeNull();
+    expect(validShadowRequestNotice(explicit,{id:"s1",protocol:"ssh"},me)).toBeNull();
     expect(validShadowRequestNotice({request:null},target,me)).toBeNull();
+    expect(validShadowRequestNotice({...explicit,request:{...explicit.request,status:"notification_required"}},target,me)).toBeNull();
+  });
+
+  it("requires the requester to explicitly approve or deny an observation",async()=>{
+    const explicit={request:{...request.request,consentMode:"explicit",status:"pending_consent"}};
+    const {calls}=await openSessions({
+      "GET /me/sessions":{body:{sessions:[session("s1",{protocol:"rdp"})],next:""}},
+      "GET /me/sessions?limit=100&status=active":{body:{sessions:[session("s1",{protocol:"rdp"})],next:""}},
+      "GET /sessions/s1/shadow-requests":{body:explicit},
+      [`POST /sessions/s1/shadow-requests/${requestId}/decision`]:{body:{changed:true}},
+    });
+    expect(await screen.findByText("Une observation en lecture seule est demandée. Elle ne commencera qu'après votre accord explicite.")).toBeTruthy();
+    expect(screen.getByRole("button",{name:"Autoriser l'observation"})).toBeTruthy();
+    expect(screen.getByRole("button",{name:"Refuser"})).toBeTruthy();
+    fireEvent.click(screen.getByRole("button",{name:"Autoriser l'observation"}));
+    expect(await screen.findByText("Vous avez autorisé cette observation en lecture seule. Elle peut maintenant commencer.")).toBeTruthy();
+    const decision=calls.find(c=>c.method==="POST"&&c.path===`/sessions/s1/shadow-requests/${requestId}/decision`);
+    expect(JSON.parse(String(decision?.body))).toEqual({decision:"approve"});
   });
 });

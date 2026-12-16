@@ -85,6 +85,10 @@ export class Api {
     return this.send<T>("POST",`/sessions/${encodeURIComponent(sessionId)}/shadow-requests/${encodeURIComponent(requestId)}/notification-ack`,undefined,undefined,"omit",this.token);
   }
 
+  decideShadowRequest<T>(sessionId: string, requestId: string, decision: "approve" | "reject"): Promise<T> {
+    return this.send<T>("POST", `/sessions/${encodeURIComponent(sessionId)}/shadow-requests/${encodeURIComponent(requestId)}/decision`, { decision }, undefined, "omit", this.token);
+  }
+
   // Personal snippets are server-owned by the verified Bearer identity (ADR-0203).
   listSnippets(signal?: AbortSignal): Promise<{ snippets: Snippet[] }> {
     return this.request<{ snippets: Snippet[] }>("GET", "/snippets", undefined, signal);
