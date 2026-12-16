@@ -73,7 +73,7 @@ export const itemClass = [
   "grid gap-[0.4rem] w-full min-w-0 p-[0.8rem] text-fg-secondary bg-surface border border-edge rounded-[var(--ob-login-control-radius)] text-left",
   "min-h-0 leading-[inherit] text-[length:inherit]",
   "[&[aria-current=true]]:bg-accent-subtle [&[aria-current=true]]:border-accent [&[aria-current=true]]:[box-shadow:inset_3px_0_0_var(--ob-color-accent)]",
-  "[&_.reference-pill]:font-[family-name:var(--ob-mock-mono)] [&_.reference-pill]:rounded-[0.35rem]",
+  "[&_[data-slot=badge]]:font-[family-name:var(--ob-mock-mono)] [&_[data-slot=badge]]:rounded-[0.35rem]",
 ].join(" ");
 export const itemTopClass = "flex items-center justify-between gap-[0.5rem] [&_strong]:overflow-hidden [&_strong]:text-fg [&_strong]:text-[0.78rem] [&_strong]:text-ellipsis [&_strong]:whitespace-nowrap";
 export const itemAccountClass = "overflow-hidden text-accent-ink font-[family-name:var(--ob-mock-mono)] font-[600] text-[0.72rem] text-ellipsis whitespace-nowrap";

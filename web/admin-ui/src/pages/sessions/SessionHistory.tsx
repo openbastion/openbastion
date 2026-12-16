@@ -4,9 +4,9 @@ import { useSignedIn } from "../../shared/session";
 import { useAppTranslation } from "../../shared/i18n";
 import { Notice } from "../../shared/Notice";
 import { StatusBadge } from "../../shared/ui/StatusBadge";
-import { Badge, Button, Form, Input, Label, Select, emptyStateClass, surfaceClass, visuallyHiddenClass } from "@openbastion/ui";
+import { Badge, Button, Form, Input, Label, Select, cn, emptyStateClass, surfaceClass, visuallyHiddenClass } from "@openbastion/ui";
 import { toolbarDateClass } from "./sessions-classes";
-import { referencePagerClass, referenceSearchClass, referenceSelectClass, referenceTableFooterClass, referenceTableRangeClass, referenceTableToolbarClass } from "../../shared/ui/reference-classes";
+import { referenceAddressClass, referenceCellMutedClass, referenceCellNoteClass, referenceIdentifierClass, referencePagerClass, referencePillClass, referenceSearchClass, referenceSelectClass, referenceTableClass, referenceTableFooterClass, referenceTableRangeClass, referenceTableToolbarClass, referenceTableWrapClass } from "../../shared/ui/reference-classes";
 import { ChevronDown, Search } from "@openbastion/icons";
 
 function datePart(date: Date): string {
@@ -164,8 +164,8 @@ export function SessionHistory() {
       {loading ? <p data-slot="empty-state" className={emptyStateClass} role="status">{t("sessions.history.loading")}</p> : null}
       {!loading && page && page.sessions.length === 0 ? <p data-slot="empty-state" className={emptyStateClass}>{t("sessions.history.empty")}</p> : null}
       {!loading && page && page.sessions.length > 0 ? (
-        <div className="reference-table-wrap">
-          <table className="reference-table session-history-table">
+        <div className={referenceTableWrapClass}>
+          <table className={cn(referenceTableClass, "session-history-table")}>
             <caption className={visuallyHiddenClass}>{t("sessions.history.caption")}</caption>
             <thead><tr>
               <th scope="col">{t("sessions.columns.user")}</th>
@@ -179,15 +179,15 @@ export function SessionHistory() {
             <tbody>{page.sessions.map((session) => (
               <tr key={session.id}>
                 <td>
-                  <span className="reference-identifier">{session.requestedBy}</span>
-                  <span className="reference-cell-note"><code>{session.id}</code></span>
+                  <span className={referenceIdentifierClass}>{session.requestedBy}</span>
+                  <span className={referenceCellNoteClass}><code>{session.id}</code></span>
                 </td>
-                <td><span className="reference-address">{session.privilegedAccountId}</span></td>
-                <td><Badge className="reference-pill">{session.protocol.toUpperCase()}</Badge></td>
+                <td><span className={referenceAddressClass}>{session.privilegedAccountId}</span></td>
+                <td><Badge className={referencePillClass}>{session.protocol.toUpperCase()}</Badge></td>
                 <td>{session.createdAt ? <time dateTime={session.createdAt}>{startedAt(session.createdAt)}</time> : "—"}</td>
-                <td><span className="reference-cell-muted" title={t("sessions.history.durationUnavailable")}>—</span></td>
+                <td><span className={referenceCellMutedClass} title={t("sessions.history.durationUnavailable")}>—</span></td>
                 <td><StatusBadge status={session.status} /></td>
-                <td><span className="reference-cell-muted" title={t("sessions.history.recordingUnavailable")}>—</span></td>
+                <td><span className={referenceCellMutedClass} title={t("sessions.history.recordingUnavailable")}>—</span></td>
               </tr>
             ))}</tbody>
           </table>

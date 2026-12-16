@@ -1,4 +1,5 @@
-import { Button, Input, Label, visuallyHiddenClass } from "@openbastion/ui";
+import { Button, Input, Label, cn, visuallyHiddenClass } from "@openbastion/ui";
+import { referenceLinkButtonClass, referenceLinkClass } from "../../shared/ui/reference-classes";
 import { useAppTranslation } from "../../shared/i18n";
 import { ReferenceCard, ReferenceFact, ReferenceFacts, ReferenceState, ReferenceSwitch } from "../../shared/ui/ReferenceCard";
 
@@ -103,14 +104,14 @@ export function GeneralSettings({ onOpenIdentities }: { onOpenIdentities?: () =>
             <ReferenceFact label={t("settings.general.identity.synced")} value={t("settings.general.unavailable")} unavailable />
           </ReferenceFacts>
           {onOpenIdentities ? (
-            <Button variant="ghost" className="reference-link reference-facts-action" onClick={onOpenIdentities}>
+            <Button variant="ghost" className={cn(referenceLinkButtonClass, "reference-facts-action")} onClick={onOpenIdentities}>
               {t("settings.general.identity.configure")} <span aria-hidden="true">→</span>
             </Button>
           ) : null}
         </ReferenceCard>
 
         <ReferenceCard tone="accent" title={t("settings.general.design.title")} footer={
-          <a className="reference-link" href="https://github.com/openbastion/openbastion/blob/main/docs/security/hardening.md" target="_blank" rel="noreferrer">
+          <a className={referenceLinkClass} href="https://github.com/openbastion/openbastion/blob/main/docs/security/hardening.md" target="_blank" rel="noreferrer">
             {t("settings.general.design.action")} <span aria-hidden="true">↗</span>
           </a>
         }>
