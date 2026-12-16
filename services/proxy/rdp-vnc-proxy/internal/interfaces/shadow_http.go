@@ -166,7 +166,10 @@ func (s *HTTPServer) shadowScreen(w http.ResponseWriter, r *http.Request) {
 // Recorder acknowledgement. The observer hub is non-blocking and bounded; its queue can never
 // backpressure the requester or the target relay.
 type shadowFanoutScreenSink struct {
-	primary   *websocketScreenSink
+	primary interface {
+		proxycore.ScreenSink
+		proxycore.ScreenInputSource
+	}
 	hub       *infrastructure.ShadowObserverHub
 	sessionID string
 }

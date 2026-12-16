@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"image"
 	"image/color"
 	"image/png"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/openbastion/openbastion/pkg/screenstream"
+	"github.com/openbastion/openbastion/services/proxy/rdp-vnc-proxy/internal/infrastructure"
 )
 
 func shadowTestPNG(t *testing.T) []byte {
@@ -40,6 +42,74 @@ func armShadowTest(t *testing.T, s *HTTPServer, sessionID, requestID string) str
 		t.Fatal(err)
 	}
 	return ticket
+}
+
+type shadowPrimarySinkStub struct {
+	messages []screenstream.Message
+	err      error
+}
+
+func (s *shadowPrimarySinkStub) Send(_ context.Context, message screenstream.Message) error {
+	if s.err != nil {
+		return s.err
+	}
+	s.messages = append(s.messages, message)
+	return nil
+}
+func (*shadowPrimarySinkStub) ReceiveInput(context.Context) ([]byte, error) {
+	return nil, context.Canceled
+}
+
+func TestShadowFanoutNeverPublishesUnacknowledgedFrameAndPropagatesRecordingLoss(t *testing.T) {
+	hub := infrastructure.NewShadowObserverHub()
+	now := time.Now().UTC()
+	hello := screenstream.Message{Type: screenstream.TypeHello, SessionID: "recorded-session", Protocol: screenstream.ProtocolVNC, Timestamp: now, ExpiresAt: now.Add(time.Hour)}
+	hub.Publish("recorded-session", hello)
+	if err := hub.Arm("recorded-session", "request-1"); err != nil {
+		t.Fatal(err)
+	}
+	subscription, err := hub.Subscribe("recorded-session", "request-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer subscription.Close()
+	if got := <-subscription.Frames(); got.Type != screenstream.TypeHello {
+		t.Fatalf("initial frame = %v, want HELLO", got.Type)
+	}
+
+	primary := &shadowPrimarySinkStub{err: context.DeadlineExceeded}
+	fanout := &shadowFanoutScreenSink{primary: primary, hub: hub, sessionID: "recorded-session"}
+	frame := screenstream.Message{Type: screenstream.TypeFrame, Sequence: 1, Timestamp: now, Width: 1, Height: 1, PNG: shadowTestPNG(t)}
+	if err := fanout.Send(context.Background(), frame); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("primary Send error = %v, want primary screen-sink delivery failure", err)
+	}
+	select {
+	case got := <-subscription.Frames():
+		t.Fatalf("observer received frame without primary acceptance: %+v", got)
+	default:
+	}
+
+	// The relay still publishes its terminal marker when the primary browser is gone. It carries
+	// the recording failure, not the unacknowledged screen content.
+	end := screenstream.Message{Type: screenstream.TypeEnd, Sequence: 1, Timestamp: now, EndCode: screenstream.EndCodeRecordingLost, Text: "recording_lost"}
+	if err := fanout.Send(context.Background(), end); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("terminal primary Send error = %v, want the closed primary transport", err)
+	}
+	select {
+	case got := <-subscription.Frames():
+		if got.Type != screenstream.TypeEnd || got.EndCode != screenstream.EndCodeRecordingLost {
+			t.Fatalf("observer received unexpected terminal marker: %+v", got)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("observer did not receive the recording-loss terminal marker")
+	}
+	select {
+	case got, open := <-subscription.Frames():
+		if open {
+			t.Fatalf("observer received unexpected content after recording loss: %+v", got)
+		}
+	default:
+	}
 }
 
 func TestEstablishAndRevokeShadowAttachmentUseOneUseProxyOnlyTicket(t *testing.T) {
