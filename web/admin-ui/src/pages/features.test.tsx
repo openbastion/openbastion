@@ -9,7 +9,8 @@ import { Recording } from "./audit/Recording";
 import { Sessions } from "./sessions/Sessions";
 import { PolicyForm } from "./policies/Policies";
 import { fakeApi } from "../test-helpers";
-import { dataTableClass, surfaceClass } from "@openbastion/ui";
+import { cn, dataTableClass, surfaceClass } from "@openbastion/ui";
+import { referenceTableClass } from "../shared/ui/reference-classes";
 
 const signedIn = (api: Api, node: ReactNode) => render(<SignedInContext.Provider value={{ api, who: null, signOut: () => {} }}>{node}</SignedInContext.Provider>);
 
@@ -151,7 +152,9 @@ describe("Accounts — host key (ADR-0039)", () => {
     openAccountsTab();
     const table = await screen.findByRole("table");
     expect(table.getAttribute("data-slot")).toBe("data-table");
-    expect(table.className.split(" ")).toEqual(expect.arrayContaining(dataTableClass.split(" ")));
+    // The data table's classes, composed with the reference table's: `cn` keeps the reference width and
+    // size in place of the data table's, as the cascade did (ADR-0167, family 25).
+    expect(table.className.split(" ")).toEqual(expect.arrayContaining(cn(dataTableClass, referenceTableClass).split(" ")));
     expect(await screen.findByText("SHA256:old")).toBeTruthy();
     expect(screen.getByText("non épinglée")).toBeTruthy();
     expect(screen.getByText("Épingler la clé d'hôte")).toBeTruthy();

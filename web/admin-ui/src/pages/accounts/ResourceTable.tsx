@@ -1,7 +1,8 @@
 import { Account } from "../../shared/api";
 import { useAppTranslation } from "../../shared/i18n";
 import { AccountStatePill, EnvironmentCell } from "./AccountTable";
-import { Badge, Button, dataTableClass, tableWrapClass, visuallyHiddenClass } from "@openbastion/ui";
+import { Badge, Button, cn, dataTableClass, tableWrapClass, visuallyHiddenClass } from "@openbastion/ui";
+import { referenceAddressClass, referenceCellMutedClass, referenceIdentifierClass, referenceLinkButtonClass, referenceOpenCellClass, referencePillClass, referenceRowActionsClass, referenceTableClass, referenceTableWrapClass } from "../../shared/ui/reference-classes";
 import { GatedButton } from "../../shared/ui/GatedButton";
 
 // The same accounts, read as access points: which target, over which protocol, under which
@@ -10,8 +11,8 @@ import { GatedButton } from "../../shared/ui/GatedButton";
 export function ResourceTable({ accounts, onOpen, onRequest }: { accounts: Account[]; onOpen: (account: Account) => void; onRequest: (account: Account) => void }) {
   const { t } = useAppTranslation();
   return (
-    <div className={`${tableWrapClass} reference-table-wrap`}>
-      <table data-slot="data-table" className={`${dataTableClass} reference-table resource-table`}>
+    <div className={cn(tableWrapClass, referenceTableWrapClass)}>
+      <table data-slot="data-table" className={cn(dataTableClass, referenceTableClass, "resource-table")}>
         <caption className={visuallyHiddenClass}>{t("accounts.reference.resourcesCaption")}</caption>
         <thead>
           <tr>
@@ -27,20 +28,20 @@ export function ResourceTable({ accounts, onOpen, onRequest }: { accounts: Accou
         <tbody>
           {accounts.map((account) => (
             <tr key={account.id}>
-              <td><strong className="reference-identifier">{account.name || account.id}</strong></td>
-              <td><code className="reference-address">{account.targetHost}</code></td>
-              <td><Badge className="reference-pill" tone="neutral">{account.protocol.toUpperCase()}</Badge></td>
+              <td><strong className={referenceIdentifierClass}>{account.name || account.id}</strong></td>
+              <td><code className={referenceAddressClass}>{account.targetHost}</code></td>
+              <td><Badge className={referencePillClass} tone="neutral">{account.protocol.toUpperCase()}</Badge></td>
               <td><EnvironmentCell /></td>
               <td>
                 {account.approvalRequired
-                  ? <Badge className="reference-pill" tone="neutral">{t("accounts.table.approvalRequired")}</Badge>
-                  : <span className="reference-cell-muted">{t("accounts.reference.directAccess")}</span>}
+                  ? <Badge className={referencePillClass} tone="neutral">{t("accounts.table.approvalRequired")}</Badge>
+                  : <span className={referenceCellMutedClass}>{t("accounts.reference.directAccess")}</span>}
               </td>
               <td><AccountStatePill account={account} /></td>
-              <td className="reference-open-cell">
-                <div className="reference-row-actions">
+              <td className={referenceOpenCellClass}>
+                <div className={referenceRowActionsClass}>
                   <GatedButton capability="sessions.create" onClick={() => onRequest(account)}>{t("accounts.table.requestSession")}</GatedButton>
-                  <Button variant="ghost" className="reference-link" onClick={() => onOpen(account)}>
+                  <Button variant="ghost" className={referenceLinkButtonClass} onClick={() => onOpen(account)}>
                     {t("accounts.reference.open")} <span aria-hidden="true">↗</span>
                   </Button>
                 </div>

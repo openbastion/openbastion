@@ -7156,6 +7156,21 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
   - `make ui-test ui-build` vert (512, 314).
 - **Suite** : les tableaux de référence (`reference-table` et ses cellules), les pastilles et les liens (famille 25), puis les sections, cartes et panneau, les tableaux de la maquette (section 09) et les sections 17 à 19.
 
+## 16 décembre 2026 — ADR-0167, famille 25 : tableaux, pastilles et liens de référence
+
+- **Fait** : les tableaux de référence et leurs cellules, les pastilles, le lien et les actions de ligne (section 16 de `styles.css`) sont écrits en utilitaires dans `shared/ui/reference-classes.ts`. 24 règles quittent la feuille, une liste perd un sélecteur. La table de données et la table de référence se composent par `cn`.
+- **Constaté** :
+  - le lien-bouton des actions de ligne ne gardait sa hauteur minimale nulle que par l'ordre ; il prend un attribut de plus (`[&[data-slot=button][data-variant]]:`, 0,3,0) ;
+  - la file de l'espace en direct visait encore `.reference-pill` depuis `sessions-classes.ts` (5 754 écarts au premier passage) ; corrigé par `[&_[data-slot=badge]]:` ;
+  - la garde des sources ne lisait pas les modules de classes `.ts` : elle les lit désormais.
+- **Vérifié** :
+  - Planche (composants réels, données fixes, cinq modes) : 148 714 relevés, 0 écart ; page Comptes : 22 788 relevés, 0 écart.
+  - Routes : 0 écart sur 95 009 relevés, et 0 sur 6 848 à 400 px.
+  - Contre-épreuves : ancien balisage, 195 675 écarts ; lien sans cran, 15 794 ; en-têtes en `[&_th]:`, 39 141 ; la garde échoue quand `reference-pill` revient, en `.tsx` comme en `.ts`.
+  - Moitié statique : Admin UI 1 895 → 1 919 règles, portail 1 370 → 1 346, ordre identique. CSS : Admin UI 159,75 → 160,60 ko, portail 122,96 → 120,05 ko.
+  - `make ui-test ui-build` vert (512, 314).
+- **Suite** : le reste de la section 16 (`reference-panel`, sections, cartes d'approbation, état indisponible, en-têtes de panneau), les tableaux de la maquette (section 09), puis les sections 17 à 19.
+
 ## 16 décembre 2026 — `TestRDPWindowsIsolation_Reactivation` : Windows 2019 « currently busy »
 
 - **Constaté** :
@@ -7178,14 +7193,3 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Non vérifié ici** : le test réel, qui demande la cible Windows de la CI.
 - **Limite** : en 22 runs, Windows n'a jamais envoyé de Deactivate All sur cette reprise. Ce test n'éprouve donc pas la réactivation elle-même, que couvrent les tests hermétiques.
 - **Suite possible** : supprimer le créneau à la source. `ExtendedMouseButtons` attendrait la fin du logon avant de fermer, ou les tests d'isolation brefs passeraient après `Reactivation`.
-
-## 16 décembre 2026 — Image PostgreSQL : CVE-2026-150246 (shadow-utils)
-
-- **Constaté** : sur #517, Trivy refuse l'image `openbastion-postgres`. Les paquets `login` et `passwd` sont en `1:4.13+dfsg1-1+deb12u2`, alors que Debian a publié le correctif `1:4.13.1+dfsg1-0+deb12u1` (HIGH). `main` était vert le même jour à 07:25 : l'avis est sorti entre-temps.
-- **Fait** :
-  - `login` et `passwd` rejoignent la mise à niveau `--only-upgrade` de `deploy/docker-compose/postgres/Dockerfile`, avec un contrôle de version minimale.
-  - Défaut trouvé au passage : une boucle shell rend le statut de sa dernière itération seulement. Un paquet PAM ou zstd resté vulnérable passait donc le contrôle si le dernier de sa liste était corrigé. Chaque contrôle en boucle sort maintenant en échec.
-- **Vérifié** :
-  - La chaîne de contrôles du `RUN`, exécutée avec un `dpkg-query` simulé : les versions corrigées passent ; un `login` ancien arrête le build (exit 1).
-  - L'ancienne forme de boucle acceptait ce même `login` ancien.
-- **Non vérifié ici** : la construction de l'image et le scan Trivy, car le proxy de la session refuse les dépôts Debian. La CI de #517 les exécute.

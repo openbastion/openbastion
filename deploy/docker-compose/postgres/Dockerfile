@@ -19,7 +19,6 @@ USER root
 # CVE fixes can land in Debian security between upstream PostgreSQL image builds.
 # Fail the build unless the fixed apt packages are installed; never silently keep
 # the vulnerable versions when the security repository is unavailable.
-# A shell loop returns its last iteration's status: each check in a loop exits on failure.
 RUN apt-get -o Acquire::Retries=5 update \
     && apt-get -o Acquire::Retries=5 install --no-install-recommends --yes --only-upgrade \
         apt libapt-pkg6.0 \
