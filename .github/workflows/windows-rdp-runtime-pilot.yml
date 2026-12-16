@@ -48,7 +48,6 @@ jobs:
     env:
       GO_VERSION: "1.27.5"
       GOPROXY: "https://proxy.golang.org|direct"
-      WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -74,6 +73,8 @@ jobs:
         run: |
           bash test/integration/testdata/rdp/windows/prepare.sh "$RUNNER_TEMP/windows" 16 none en-US 2022
       - name: Transfer the ephemeral setup material to the Windows service
+        env:
+          WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
         run: |
           set -euo pipefail
           docker inspect "$WINDOWS_SERVICE_ID" >/dev/null
@@ -89,6 +90,8 @@ jobs:
           make proto-gen build
           go test -count=1 -run '^$' ./services/proxy/rdp-vnc-proxy/internal/engine/
       - name: RDP interoperability against the runtime service
+        env:
+          WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
         run: |
           set -euo pipefail
           set -a
@@ -99,6 +102,8 @@ jobs:
           make test-rdp-windows
       - name: Verify the guest consumed its per-run secrets
         if: always()
+        env:
+          WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
         run: |
           if [ -n "${WINDOWS_SERVICE_ID:-}" ] && docker inspect "$WINDOWS_SERVICE_ID" >/dev/null 2>&1; then
             if docker exec "$WINDOWS_SERVICE_ID" sh -c 'test -d /shared/run && find /shared/run -mindepth 1 -maxdepth 1 -print -quit | grep -q .' ; then
@@ -114,6 +119,8 @@ jobs:
           fi
       - name: Capture the Windows service log
         if: always()
+        env:
+          WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
         run: |
           if [ -n "${WINDOWS_SERVICE_ID:-}" ]; then
             docker logs --timestamps --tail 300 "$WINDOWS_SERVICE_ID" > "$RUNNER_TEMP/windows/dump/windows-container.log" 2>&1 || true
