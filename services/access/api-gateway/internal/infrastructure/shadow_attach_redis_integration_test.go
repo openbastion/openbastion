@@ -148,6 +148,31 @@ func TestShadowAttachRedisStoreRateLimitIsSharedAcrossReplicas(t *testing.T) {
 	}
 }
 
+func TestShadowAttachRedisStoreUnavailableFailsClosedAcrossReplicas(t *testing.T) {
+	a, b, client := shadowRedisPair(t)
+	if err := client.Close(); err != nil {
+		t.Fatalf("close replica A Redis connection: %v", err)
+	}
+	if err := b.client.Close(); err != nil {
+		t.Fatalf("close replica B Redis connection: %v", err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	expires := time.Now().Add(time.Minute)
+	if _, _, err := a.RegisterContext(ctx, ShadowAttach{SessionID: "session-redis-partition", UserID: "observer", RequestID: "shadow-redis-partition", Endpoint: "proxy.internal:8090", ProxyTicket: "private-capability", ExpiresAt: expires}); err == nil {
+		t.Fatal("Gateway replica A registered an attachment while Redis was unavailable")
+	}
+	if _, err := b.ConsumeContext(ctx, "cookie", "ticket", "session-redis-partition", time.Now()); err == nil {
+		t.Fatal("Gateway replica B consumed an attachment while Redis was unavailable")
+	}
+	if err := b.ReleaseSessionContext(ctx, "session-redis-partition", "shadow-redis-partition"); err == nil {
+		t.Fatal("Gateway replica B acknowledged release while Redis was unavailable")
+	}
+	if allowed, err := a.AllowUpgradeContext(ctx, "observer", time.Now()); err == nil || allowed {
+		t.Fatalf("Gateway replica A bypassed the shared rate limit during Redis outage: allowed=%v err=%v", allowed, err)
+	}
+}
+
 func TestShadowAttachRedisStoreMutualTLSLifecycle(t *testing.T) {
 	if os.Getenv("SHADOW_ATTACH_REDIS_ADDR") == "" {
 		t.Skip("SHADOW_ATTACH_REDIS_ADDR is not configured")
