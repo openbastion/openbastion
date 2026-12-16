@@ -60,7 +60,7 @@ func runService() {
 	}
 	vault := &infrastructure.VaultCredentialHTTPClient{BaseURL: vaultURL, Client: peer(vaultURL, mtls.PasswordVault)}
 	audit := &infrastructure.AuditHTTPClient{BaseURL: auditURL, Client: peer(auditURL, mtls.AuditService)}
-	shadowEndReporter := &infrastructure.ShadowEndHTTPClient{BaseURL: sessionBrokerURL, Client: peer(sessionBrokerURL, mtls.RDPVNCProxy)}
+	shadowEndReporter := &infrastructure.ShadowEndHTTPClient{BaseURL: sessionBrokerURL, Client: peer(sessionBrokerURL, mtls.SessionBroker)}
 	recorder, err := infrastructure.NewVideoRecorderClient(rt, recorderURL)
 	if err != nil {
 		log.Fatal(err)
