@@ -330,8 +330,58 @@ func TestRDPWindows_Pointer(t *testing.T) {
 	})
 }
 
+// windowsLogonNotified is what Windows said of the user's session on this screen session: true once
+// its Save Session Info logon notification is read (MS-RDPBCGR 2.2.10.1.1). Not an RDP session of
+// this codec: the test stops, it does not go on as if the logon were known.
+func windowsLogonNotified(t *testing.T, session proxycore.ScreenSession) func() bool {
+	t.Helper()
+	adapter, ok := session.(*rdpScreenSessionAdapter)
+	if !ok {
+		t.Fatalf("not an RDP screen session: %T", session)
+	}
+	target, ok := adapter.target.(*rdpTargetSession)
+	if !ok {
+		t.Fatalf("not a session with a Windows target: %T", adapter.target)
+	}
+	return target.session.LogonNotified
+}
+
+// waitForWindowsLogon reads the stream until Windows says the user's session opened, and returns
+// the last frame read. The frames are read meanwhile: the reader hands each one over before it reads
+// the next PDU, the logon notification among them. An error if the stream ends or the limit passes
+// first.
+//
+// Why a test waits (CI of 16 December 2026, LocalSessionManager on Windows Server 2019): a connection
+// closed while the logon it started is still running leaves that logon half-done. The next short
+// connections then land on it ("transitioning from Connected in response to EvLogon", event 36),
+// Windows holds the session for about 31 s, and every connection in that window gets a temporary
+// session that says "Remote Desktop Services is currently busy".
+func waitForWindowsLogon(frames <-chan screenstream.Message, notified func() bool, limit time.Duration) (screenstream.Message, error) {
+	var last screenstream.Message
+	deadline := time.NewTimer(limit)
+	defer deadline.Stop()
+	poll := time.NewTicker(100 * time.Millisecond)
+	defer poll.Stop()
+	for !notified() {
+		select {
+		case message, ok := <-frames:
+			if !ok {
+				return last, errors.New("the stream ended before Windows said the session opened")
+			}
+			last = message
+		case <-poll.C:
+		case <-deadline.C:
+			return last, fmt.Errorf("Windows did not say the session opened within %v", limit)
+		}
+	}
+	return last, nil
+}
+
 // The extended pointer buttons (ADR-0150): Windows must negotiate MOUSEX independently
 // from Fast-Path and accept both side-button press/release pairs through the session adapter.
+// In CI this test runs right after the logoff, on a fresh logon: it waits for that logon to complete
+// before its clicks and its close (waitForWindowsLogon says why), and its clicks reach the user's
+// desktop, not the logon screen.
 func TestRDPWindows_ExtendedMouseButtons(t *testing.T) {
 	target := windowsTarget(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
@@ -358,6 +408,14 @@ func TestRDPWindows_ExtendedMouseButtons(t *testing.T) {
 	if frame.Width == 0 || frame.Height == 0 {
 		t.Fatalf("invalid initial Windows frame: %dx%d", frame.Width, frame.Height)
 	}
+	// 90 s, as the screen and Kerberos tests give the logon.
+	start := time.Now()
+	if last, err := waitForWindowsLogon(frames, windowsLogonNotified(t, session), 90*time.Second); err != nil {
+		t.Fatalf("%v: %v", err, session.Err())
+	} else if last.Width != 0 && last.Height != 0 {
+		frame = last
+	}
+	t.Logf("Windows said the session opened %v after the first frame", time.Since(start).Round(10*time.Millisecond))
 	x, y := notepadPoint(frame.Width, frame.Height)
 	for _, buttons := range []byte{0x08, 0x00, 0x10, 0x00} {
 		if err := session.Input(screenstream.InputEvent{Type: screenstream.InputPointer, X: x, Y: y, Buttons: buttons}); err != nil {
