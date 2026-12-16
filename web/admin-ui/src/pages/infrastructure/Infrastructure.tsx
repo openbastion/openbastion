@@ -9,7 +9,7 @@ import { Button } from "../../shared/ui/Button";
 import { ReferenceMetric } from "../../shared/ui/ReferenceMetric";
 import { ReferenceCard, ReferenceFact, ReferenceFacts, ReferenceState } from "../../shared/ui/ReferenceCard";
 import { useAppTranslation } from "../../shared/i18n";
-import { referenceLinkButtonClass, referenceMetricsClass, referenceSelectClass, referenceSelectUnavailableClass, referenceTableClass, referenceTableNarrowClass, referenceTableWrapClass } from "../../shared/ui/reference-classes";
+import { referenceCardInsetHeadAndFootClass, referenceLinkButtonClass, referenceMetricsClass, referenceSelectClass, referenceSelectUnavailableClass, referenceTableClass, referenceTableNarrowClass, referenceTableWrapClass } from "../../shared/ui/reference-classes";
 
 // Infrastructure (docs/ui/reference-screens/openbastion-infrastructure.svg). The Vault is the only
 // system of this deployment the public API describes: the resource count and the topology's
@@ -123,7 +123,7 @@ export function Infrastructure({ onNavigate }: { onNavigate?: (tab: "accounts") 
 
       <ReferenceCard
         title={t("infrastructure.connectors.title")}
-        className="infrastructure-connectors"
+        className={cn("infrastructure-connectors", referenceCardInsetHeadAndFootClass)}
         badge={
           onNavigate ? (
             <Button variant="ghost" className={referenceLinkButtonClass} onClick={() => onNavigate("accounts")}>
