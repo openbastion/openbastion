@@ -13,7 +13,7 @@ import { ActivityReport } from "./ActivityReport";
 import { Button, Input, Label, Select, Tabs, TabsContent, TabsList, TabsTrigger, cn, dataTableClass, surfaceClass, tableWrapClass, visuallyHiddenClass } from "@openbastion/ui";
 import { ChevronDown, Download, Search } from "@openbastion/icons";
 import { countByKind, findingsFor } from "./posture";
-import { referenceMetricsClass, referencePanelClass, referenceSearchClass, referenceSelectClass, referenceSelectUnavailableClass, referenceTableClass, referenceTableToolbarClass, referenceTableWrapClass, referenceTabsClass, referenceToolbarActionClass, referenceUnavailableClass } from "../../shared/ui/reference-classes";
+import { referenceMetricsClass, referenceMockTableBadgesClass, referenceMockTableClass, referencePanelClass, referenceSearchClass, referenceSelectClass, referenceSelectUnavailableClass, referenceTableClass, referenceTableToolbarClass, referenceTableWrapClass, referenceTabsClass, referenceToolbarActionClass, referenceUnavailableClass } from "../../shared/ui/reference-classes";
 
 const frameworks = ["ISO 27001", "SOC 2", "NIS2"] as const;
 const pageSize = 20;
@@ -193,7 +193,7 @@ export function AuditCompliance({
               </Button>
             </div>
             <div className={cn(tableWrapClass, referenceTableWrapClass)}>
-              <table data-slot="data-table" className={cn(dataTableClass, referenceTableClass, "audit-journal-table")}>
+              <table data-slot="data-table" className={cn(dataTableClass, referenceTableClass, referenceMockTableClass, referenceMockTableBadgesClass)}>
                 <caption className={visuallyHiddenClass}>{t("auditCompliance.journal.title")}</caption>
                 <thead>
                   <tr>

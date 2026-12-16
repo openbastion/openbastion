@@ -333,8 +333,7 @@ describe("form, feedback, surface, overlay, navigation, content, page and screen
       // The live sessions workspace (family 21): its headings' ids, the regions that point at them and the
       // workspace's and the queue's data-slot are not classes.
       if (/(?<!(\bid|aria-labelledby|data-slot)=)["'` ](sessions-live-[a-z-]+|session-tabs|session-alert-tab-badge)["'` ]/.test(text)) converted.push(file);
-      // The history, recordings and alerts tabs (family 22): no class of their own; the history table keeps
-      // `session-history-table`, a class of the mockup's shared table rules.
+      // The history, recordings and alerts tabs (family 22): no class of their own.
       if (/(?<!(\bid|aria-labelledby)=)["'` ](session-(history|recordings|alerts|toolbar-date|history-toolbar|alerts-toolbar|alerts-table)|session-recordings-(layout|list|rows)|session-recording-(row|row-id|row-meta|preview|preview-heading|preview-commands|preview-footer|footer|truncated|search|replay))["'` ]/.test(text)) converted.push(file);
       // The reference indicators, tabs and pagination line (family 23): utilities of shared/ui/reference-classes.ts;
       // the indicator grid's and card's data-slot are not classes.
@@ -352,6 +351,8 @@ describe("form, feedback, surface, overlay, navigation, content, page and screen
       // The settings layout, declared fields, notes, the Général rules and the switch (family 28): utilities of
       // pages/settings/settings-classes.ts and shared/ui/reference-classes.ts. The promo paragraph's data-slot is not a class.
       if (/(?<!data-slot=)(["'` ]|_\.)(settings-(tabs|layout|column|fields(--single)?|field|inline-note|inline-fact|footnote|promo-body|toggle|toggle-copy|facts-inline)|reference-switch(-knob)?)(["'` ]|\]|\$)/.test(text)) converted.push(file);
+      // The mockup's tables (family 29): utilities of shared/ui/reference-classes.ts (referenceMockTableClass).
+      if (/(["'` ]|_\.)(account-table|session-history-table|audit-journal-table)(["'` ]|\]|\$)/.test(text)) converted.push(file);
       // The reference filter bar (family 24): utilities of shared/ui/reference-classes.ts.
       if (/["'` ](reference-(table-toolbar|search|select|toolbar-action))["'` ]/.test(text)) converted.push(file);
       // The builder's id (`account-filter-builder`, its trigger's aria-controls) is not a class.
