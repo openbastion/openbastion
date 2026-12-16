@@ -413,6 +413,146 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 			testScreenOperatorPaste(t, gatewayURL, api, operatorToken, auditorToken, mfa, real, "screen_real", "Op-Paste-7e", audit, store, outputs)
 		})
 		t.Run("the journey, against a real target", func(t *testing.T) { journey(t, "screen_real", nil, relay.openConnections) })
+		t.Run("ADR-0205 Shadow reuses the real TigerVNC connection and cannot send input", func(t *testing.T) {
+			if status := gatewayCreatePolicy(t, gatewayURL, adminToken, "screen-shadow-observer", "screen-stepup", "session-observe:account:screen_real_shadow", "allow", "test"); status != http.StatusCreated {
+				t.Fatalf("Shadow observe policy: %d", status)
+			}
+			onboard(t, "screen_real_shadow", relay.address, real.user, real.password, real.pin())
+			status, raw := api.call(adminToken, http.MethodPut, "/vault/accounts/screen_real_shadow/shadow-policy", map[string]any{
+				"enabled": true, "consentRequired": true, "defaultDurationMinutes": 30,
+			})
+			if status != http.StatusOK {
+				t.Fatalf("enable real VNC Shadow policy: %d %s", status, raw)
+			}
+			observerToken, observerSecret, observerEnrollment := mfaStepUpToken(t, gatewayURL, authnURL, admin, "screen-stepup", "stepup-password-123")
+			sessionID := newSession(t, "screen_real_shadow")
+			ownerAttach := api.connect(operatorToken, sessionID)
+			owner := dialScreen(t, gatewayURL, ownerAttach.path, ownerAttach.cookie)
+			defer owner.Close(websocket.StatusNormalClosure, "Shadow integration complete")
+			if hello := readScreen(t, owner); hello.kind != 2 || hello.helloSession != sessionID {
+				t.Fatalf("real VNC owner HELLO: %+v", hello)
+			}
+			if frame := readFrame(t, owner); len(frame.png) == 0 {
+				t.Fatal("real VNC owner received no initial frame")
+			}
+			defer func() { _, _ = api.call(operatorToken, http.MethodDelete, "/sessions/"+sessionID, nil) }()
+
+			resp, raw := api.do(observerToken, http.MethodPost, "/sessions/"+sessionID+"/shadow-step-up", nil)
+			if resp.StatusCode != http.StatusOK {
+				t.Fatalf("real VNC Shadow step-up: %d %s", resp.StatusCode, raw)
+			}
+			var stepUp struct {
+				Challenge string `json:"challenge"`
+			}
+			if err := json.Unmarshal([]byte(raw), &stepUp); err != nil || stepUp.Challenge == "" {
+				t.Fatalf("real VNC Shadow step-up response: %s (%v)", raw, err)
+			}
+			proof := map[string]any{
+				"challenge": stepUp.Challenge, "factor": "totp",
+				"totp_code": totpCode(t, observerSecret, time.Unix((observerEnrollment+1)*30+1, 0)),
+			}
+			status, raw = api.call(observerToken, http.MethodPost, "/sessions/"+sessionID+"/shadow-requests", map[string]any{
+				"justification": "Observe real TigerVNC incident without taking control", "ticketReference": "INC-ADR-0205-VNC",
+				"durationMinutes": 5, "mfaProof": proof,
+			})
+			if status != http.StatusCreated {
+				t.Fatalf("create real VNC Shadow request: %d %s", status, raw)
+			}
+			shadowID := jsonField(t, raw, "id")
+			status, raw = api.call(operatorToken, http.MethodPost, "/sessions/"+sessionID+"/shadow-requests/"+shadowID+"/decision", map[string]string{"decision": "approve"})
+			if status != http.StatusOK {
+				t.Fatalf("real VNC requester consent: %d %s", status, raw)
+			}
+			resp, raw = api.do(observerToken, http.MethodPost, "/sessions/"+sessionID+"/shadow-attach-ticket", nil)
+			if resp.StatusCode != http.StatusCreated {
+				t.Fatalf("real VNC Shadow attach ticket: %d %s", resp.StatusCode, raw)
+			}
+			var ticket struct {
+				Ticket string `json:"ticket"`
+			}
+			if err := json.Unmarshal([]byte(raw), &ticket); err != nil || ticket.Ticket == "" {
+				t.Fatalf("real VNC Shadow ticket response: %s (%v)", raw, err)
+			}
+			cookie := regexp.MustCompile(`ob_shadow_attach=([^;]+)`).FindStringSubmatch(resp.Header.Get("Set-Cookie"))
+			if cookie == nil || !strings.Contains(resp.Header.Get("Set-Cookie"), "HttpOnly") || !strings.Contains(resp.Header.Get("Set-Cookie"), "SameSite=Strict") {
+				t.Fatalf("unsafe real VNC Shadow cookie: %q", resp.Header.Get("Set-Cookie"))
+			}
+			wsURL := "ws" + strings.TrimPrefix(gatewayURL, "http") + "/sessions/" + sessionID + "/shadow"
+			headers := http.Header{"Cookie": []string{"ob_shadow_attach=" + cookie[1]}, "Origin": []string{gatewayURL}}
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			defer cancel()
+			observer, _, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{HTTPHeader: headers, Subprotocols: []string{"openbastion.shadow.v1"}})
+			if err != nil {
+				t.Fatalf("real VNC Shadow websocket: %v", err)
+			}
+			observer.SetReadLimit(8 << 20)
+			first, _ := json.Marshal(map[string]string{"ticket": ticket.Ticket})
+			if err := observer.Write(ctx, websocket.MessageText, first); err != nil {
+				t.Fatal(err)
+			}
+			if hello := readScreenWithin(t, observer, 10*time.Second); hello.kind != 2 || hello.helloSession != sessionID || hello.helloPasteKey != nil || hello.helloFlags&helloPaste != 0 {
+				t.Fatalf("real VNC Shadow HELLO contains an input capability: %+v", hello)
+			}
+			if relay.openConnections() != 1 {
+				t.Fatalf("Shadow opened another TigerVNC connection: got %d, want 1", relay.openConnections())
+			}
+
+			// The owner changes the real X11 desktop. The observer receives the resulting frame
+			// from the existing RFB stream, after the Broker has approved the observation.
+			baselineKeys := len(real.keySequence())
+			writeScreen(t, owner, inputKey(0x61, true))
+			writeScreen(t, owner, inputKey(0x61, false))
+			waitUntil(t, 5*time.Second, "owner key to reach the real TigerVNC X11 input surface", func() bool { return len(real.keySequence()) > baselineKeys })
+			if frame := readFrame(t, observer); len(frame.png) == 0 {
+				t.Fatal("real VNC Shadow observer received no refreshed frame")
+			}
+			if relay.openConnections() != 1 {
+				t.Fatalf("Shadow changed the TigerVNC target connection count: got %d, want 1", relay.openConnections())
+			}
+
+			// A forged observer key is rejected at the Shadow WebSocket and never reaches X11.
+			beforeForgedInput := len(real.keySequence())
+			if err := observer.Write(ctx, websocket.MessageBinary, inputKey(0x64, true)); err != nil {
+				t.Fatal(err)
+			}
+			_, _, readErr := observer.Read(ctx)
+			if websocket.CloseStatus(readErr) != websocket.StatusPolicyViolation {
+				t.Fatalf("real VNC Shadow accepted an input message: %v", readErr)
+			}
+			_ = observer.Close(websocket.StatusNormalClosure, "observer input rejected")
+			time.Sleep(200 * time.Millisecond)
+			if got := len(real.keySequence()); got != beforeForgedInput {
+				t.Fatalf("forged observer key reached real TigerVNC: key count before=%d after=%d", beforeForgedInput, got)
+			}
+
+			// The requester still owns the original session and can continue typing.
+			ownerKeys := len(real.keySequence())
+			writeScreen(t, owner, inputKey(0x62, true))
+			writeScreen(t, owner, inputKey(0x62, false))
+			waitUntil(t, 5*time.Second, "owner input to continue after Shadow closes", func() bool { return len(real.keySequence()) > ownerKeys })
+			if relay.openConnections() != 1 {
+				t.Fatalf("Shadow close changed the owner target connection count: got %d, want 1", relay.openConnections())
+			}
+			waitUntil(t, 10*time.Second, "real VNC Proxy close callback to end the Shadow request", func() bool {
+				status, current := api.call(observerToken, http.MethodGet, "/sessions/"+sessionID+"/shadow-requests", nil)
+				if status != http.StatusOK {
+					return false
+				}
+				var result struct {
+					Request struct {
+						Status string `json:"status"`
+					} `json:"request"`
+				}
+				if json.Unmarshal([]byte(current), &result) != nil {
+					return false
+				}
+				return result.Request.Status == "ended"
+			})
+			status, raw = api.call(operatorToken, http.MethodGet, "/sessions/"+sessionID, nil)
+			if status != http.StatusOK || !strings.Contains(raw, "active") {
+				t.Fatalf("real VNC owner session ended with its observer: %d %s", status, raw)
+			}
+		})
 		t.Run("a real target refuses a wrong password, and the operator is told so without detail", func(t *testing.T) {
 			onboard(t, "screen_real_wrong", relay.address, real.user, wrongPasswordFor(real), real.pin())
 			if end := refused(t, "screen_real_wrong"); end != "target_auth_failed" {
