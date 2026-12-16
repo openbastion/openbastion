@@ -249,9 +249,20 @@ jobs:
           left=$(sudo ls -A "$RUNNER_TEMP/windows/shared/run" 2>/dev/null | tr '\n' ' ')
           if [ -n "$left" ]; then echo "::error::left on the share after clone readiness: $left"; exit 1; fi
           echo "nothing left on the share"
-      # Run the protocol isolation and full Windows interop suites before any reference client or
-      # browser journey. Those journeys deliberately log off sessions; running them first leaves
-      # the following RDP tests reconnecting to a just-torn-down Winlogon/display-driver session.
+      # Run the full Windows desktop suite first, on the clean post-boot session. Its final
+      # LogoffEndsTheSession test deliberately logs off that session. The reconnect/isolation suite
+      # then creates and tests a separate fresh session, before reference clients and browser flows.
+      # The Windows interop suite ends with TestRDPWindows_LogoffEndsTheSession, which deliberately
+      # logs the user off. Run it before reference clients and browser journeys; those also create
+      # and tear down sessions and must not leave the protocol tests on a half-logged-on desktop.
+      - name: RDP against Windows
+        if: ${{ !cancelled() }}
+        run: |
+          set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
+          # The virtual machine's state at the moment a test fails, not minutes later (CI instability
+          # "B", the target lost during the measure): guest_state_test.go calls it, three times at most.
+          export RDP_WINDOWS_GUEST_STATE="$GITHUB_WORKSPACE/test/integration/testdata/rdp/windows/guest-state.sh"
+          make test-rdp-windows
       # Runs #16 to #32 settled CredSSP, TLS, the Connect-Initial and the Confirm Active (ADR-0071):
       # only the connection sequence runs by default, before the reference clients (run #34: after
       # them, Windows answered no X.224 request); every TestRDPWindowsIsolation test stays in
@@ -264,17 +275,6 @@ jobs:
           set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
           RDP_WINDOWS_FREERDP_RECORD="$RUNNER_TEMP/windows/freerdp/freerdp.dump" \
             go test ./pkg/rdp -run "$RDP_WINDOWS_ISOLATION" -v -count=1 -timeout=30m
-      # The Windows interop suite ends with TestRDPWindows_LogoffEndsTheSession, which deliberately
-      # logs the user off. Run it before reference clients and browser journeys; those also create
-      # and tear down sessions and must not leave the protocol tests on a half-logged-on desktop.
-      - name: RDP against Windows
-        if: ${{ !cancelled() }}
-        run: |
-          set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
-          # The virtual machine's state at the moment a test fails, not minutes later (CI instability
-          # "B", the target lost during the measure): guest_state_test.go calls it, three times at most.
-          export RDP_WINDOWS_GUEST_STATE="$GITHUB_WORKSPACE/test/integration/testdata/rdp/windows/guest-state.sh"
-          make test-rdp-windows
       # ADR-0071: the recording against Windows. The proxy's real server with the RDP codec, the real
       # Video Recorder on PostgreSQL: what the operator saw is, to the byte, what an auditor replays.
       - name: RDP recording against Windows
