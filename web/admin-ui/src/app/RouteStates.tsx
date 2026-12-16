@@ -3,6 +3,7 @@ import { AppErrorBoundary, AppForbiddenPage, AppNotFoundPage, Button } from "@op
 import { useAppTranslation } from "../shared/i18n";
 import { useCapabilities } from "../shared/capabilities";
 import { tabAllowed, tabNeeds, viewOf, type Tab } from "./navigation";
+import { routeErrorClass } from "./shell-classes";
 
 // ADR-0137 §5: a destination the caller has no capability for answers with an explicit 403 that
 // names the capability, never with another screen. A route guard protects nothing: the server
@@ -51,7 +52,7 @@ export function RouteBoundary({ routeKey, children }: { routeKey: string; childr
     <AppErrorBoundary
       resetKeys={[routeKey]}
       fallback={(_error, reset) => (
-        <div role="alert" className="route-error">
+        <div role="alert" className={routeErrorClass}>
           <h2>{t("shell.routeError.title")}</h2>
           <p>{t("shell.routeError.detail")}</p>
           <Button onClick={reset}>{t("common.actions.retry")}</Button>
