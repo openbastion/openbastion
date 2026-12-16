@@ -26,6 +26,7 @@ RUN apt-get -o Acquire::Retries=5 update \
         libzstd1 zstd zlib1g \
         libc-bin libc6 locales \
         bsdutils libblkid1 libfdisk1 libmount1 libsmartcols1 libuuid1 mount util-linux util-linux-extra \
+        login passwd \
     && apt_version="$(dpkg-query -W -f='${Version}' apt)" \
     && libapt_version="$(dpkg-query -W -f='${Version}' libapt-pkg6.0)" \
     && pam_modules_version="$(dpkg-query -W -f='${Version}' libpam-modules)" \
@@ -38,6 +39,8 @@ RUN apt-get -o Acquire::Retries=5 update \
     && libc_version="$(dpkg-query -W -f='${Version}' libc6)" \
     && libc_bin_version="$(dpkg-query -W -f='${Version}' libc-bin)" \
     && util_linux_version="$(dpkg-query -W -f='${Version}' util-linux)" \
+    && login_version="$(dpkg-query -W -f='${Version}' login)" \
+    && passwd_version="$(dpkg-query -W -f='${Version}' passwd)" \
     && dpkg --compare-versions "$apt_version" ge 2.6.2 \
     && dpkg --compare-versions "$libapt_version" ge 2.6.2 \
     && for version in "$pam_modules_version" "$pam_modules_bin_version" "$pam_runtime_version" "$pam_version"; do \
@@ -50,5 +53,8 @@ RUN apt-get -o Acquire::Retries=5 update \
     && dpkg --compare-versions "$libc_version" ge 2.36-9+deb12u15 \
     && dpkg --compare-versions "$libc_bin_version" ge 2.36-9+deb12u15 \
     && dpkg --compare-versions "$util_linux_version" ge 2.38.1-5+deb12u4 \
-    && printf 'apt=%s libapt-pkg6.0=%s libpam=%s libzstd1=%s zstd=%s zlib1g=%s libc6=%s libc-bin=%s util-linux=%s\n' "$apt_version" "$libapt_version" "$pam_version" "$libzstd_version" "$zstd_version" "$zlib_version" "$libc_version" "$libc_bin_version" "$util_linux_version" \
+    && for version in "$login_version" "$passwd_version"; do \
+        dpkg --compare-versions "$version" ge 1:4.13.1+dfsg1-0+deb12u1; \
+    done \
+    && printf 'apt=%s libapt-pkg6.0=%s libpam=%s libzstd1=%s zstd=%s zlib1g=%s libc6=%s libc-bin=%s util-linux=%s login=%s passwd=%s\n' "$apt_version" "$libapt_version" "$pam_version" "$libzstd_version" "$zstd_version" "$zlib_version" "$libc_version" "$libc_bin_version" "$util_linux_version" "$login_version" "$passwd_version" \
     && rm -rf /var/lib/apt/lists/*
