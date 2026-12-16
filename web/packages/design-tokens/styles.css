@@ -756,78 +756,9 @@ button:disabled:active {
    18. REFERENCE SETTINGS — workspace, security, identities, integrations, notifications
    (docs/ui/reference-screens/openbastion-parametres*.svg, 1440 × 1080)
    ========================================================================== */
-.settings-tabs { min-width: 0; }
-
-.settings-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1.973fr) minmax(0, 1fr);
-  gap: 1.25rem;
-  align-items: start;
-  min-width: 0;
-}
-
-.settings-column { display: grid; gap: 1.25rem; align-content: start; min-width: 0; }
-
-/* The reference cards, their rows, state pills and label/value facts (.reference-card*,
-   .reference-row*, .reference-state*, .reference-facts*, .reference-link--chrome) are utilities of
-   shared/ui/reference-classes.ts, one complete class per tone and layout (ADR-0167, family 27). */
-
-/* Declared values are shown in the reference's field shape, never as an editable control. */
-.settings-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.25rem 1.5rem; margin-top: 0.85rem; }
-.settings-fields--single { grid-template-columns: minmax(0, 1fr); }
-.settings-field { display: grid; gap: 0.45rem; min-width: 0; }
-.settings-field > span { color: var(--ob-color-text-label); font-size: var(--ob-reference-card-subtitle-size); font-weight: 600; }
-.settings-field input {
-  width: 100%;
-  height: 2.5rem;
-  padding: 0 0.85rem;
-  color: var(--ob-color-text-primary);
-  background: var(--ob-color-bg-surface);
-  border: 1px solid var(--ob-color-border-subtle);
-  border-radius: var(--ob-reference-control-radius);
-  font: inherit;
-  font-size: 0.8125rem;
-}
-.settings-field input[readonly] { cursor: default; }
-.settings-field input[readonly]:focus-visible { outline: 2px solid var(--ob-color-focus); outline-offset: 1px; }
-.settings-field small { color: var(--ob-color-text-tertiary); font-size: var(--ob-reference-helper-size); line-height: 1.45; }
-
-.settings-inline-note { margin: 0.75rem 0 1.2rem; color: var(--ob-color-text-tertiary); font-size: var(--ob-reference-helper-size); line-height: 1.5; }
-.settings-inline-fact { display: flex; flex-wrap: wrap; gap: 0.35rem 1rem; align-items: baseline; margin: 0 0 1.2rem; font-size: var(--ob-reference-card-subtitle-size); }
-.settings-inline-fact > span { color: var(--ob-color-text-label); font-weight: 600; }
-.settings-inline-fact > strong { color: var(--ob-color-text-primary); font-weight: 400; }
-.settings-footnote { color: var(--ob-color-text-tertiary); font-size: var(--ob-reference-helper-size); line-height: 1.5; }
-.settings-promo-body { color: var(--ob-color-text-secondary); font-size: var(--ob-reference-row-description-size); line-height: 1.55; padding-bottom: 0.4rem; }
-.settings-promo-body + .settings-promo-body { padding-top: 0.35rem; }
-
-/* The rules of the Général section: shown in their reference position, declared at deployment. */
-.settings-toggle { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; padding: 0.9rem 0; border-bottom: 1px solid var(--ob-color-bg-surface-muted); }
-.settings-toggle:first-child { padding-top: 0.35rem; }
-.settings-toggle:last-of-type { border-bottom: 0; }
-.settings-toggle-copy { display: grid; gap: 0.3rem; min-width: 0; }
-.reference-switch {
-  position: relative;
-  display: inline-block;
-  flex: 0 0 auto;
-  width: 2.25rem;
-  height: 1.25rem;
-  margin-top: 0.15rem;
-  background: var(--ob-color-bg-surface-subtle);
-  border: 1px solid var(--ob-color-border-subtle);
-  border-radius: var(--ob-radius-pill);
-}
-.reference-switch[data-checked="true"] { background: var(--ob-color-accent-strong); border-color: var(--ob-color-accent-strong); }
-.reference-switch-knob {
-  position: absolute;
-  top: 50%;
-  left: 0.15rem;
-  width: 0.9rem;
-  height: 0.9rem;
-  background: var(--ob-color-bg-surface);
-  border-radius: 50%;
-  transform: translateY(-50%);
-}
-.reference-switch[data-checked="true"] .reference-switch-knob { transform: translate(0.9rem, -50%); }
+/* The settings screens (layout, declared fields, notes, the Général rules) are utilities of
+   pages/settings/settings-classes.ts; the cards, rows, facts, the inline note and the switch are
+   utilities of shared/ui/reference-classes.ts (ADR-0167, families 27 and 28). */
 
 /* ==========================================================================
    19. REFERENCE INFRASTRUCTURE — indicators, access topology, cluster health, connectors
@@ -884,7 +815,6 @@ button:disabled:active {
 .infrastructure-table-empty span { display: block; max-width: 62ch; margin-top: 0.35rem; color: var(--ob-color-text-secondary); font-size: 0.75rem; line-height: 1.5; }
 
 @media (max-width: 1100px) {
-  .settings-layout,
   .infrastructure-panels { grid-template-columns: minmax(0, 1fr); }
 }
 
@@ -910,7 +840,6 @@ button:disabled:active {
 .screen-choice [data-slot="hint"] { grid-column: 1 / -1; margin: 0; }
 
 @media (max-width: 760px) {
-  .settings-fields { grid-template-columns: minmax(0, 1fr); }
   .topology-flow { grid-template-columns: minmax(0, 1fr); gap: 0.6rem; }
   .topology-link,
   .topology-branch { display: none; }

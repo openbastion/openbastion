@@ -278,3 +278,19 @@ export function referenceFactValueClass({ chrome, stacked, unavailable }: { chro
   return `${color} ${weight}`;
 }
 export const referenceFactsActionClass = "inline-flex items-center gap-[0.4rem] [justify-self:start] mb-[1.2rem]";
+
+// A note under a card's content (Paramètres, Infrastructure).
+export const referenceInlineNoteClass = "[margin:0.75rem_0_1.2rem] text-fg-tertiary text-[length:var(--ob-reference-helper-size)] leading-[1.5]";
+
+// A switch drawn in its reference position (family 28): the state is the component's prop, so each
+// state has its complete class, the knob's position included.
+const referenceSwitchBaseClass = "relative inline-block flex-[0_0_auto] w-[2.25rem] h-[1.25rem] mt-[0.15rem] border rounded-[var(--ob-radius-pill)]";
+export const referenceSwitchClass = {
+  on: `${referenceSwitchBaseClass} bg-accent-strong border-accent-strong`,
+  off: `${referenceSwitchBaseClass} bg-surface-subtle border-edge`,
+};
+const referenceSwitchKnobBaseClass = "absolute top-[50%] left-[0.15rem] w-[0.9rem] h-[0.9rem] bg-surface rounded-[50%]";
+export const referenceSwitchKnobClass = {
+  on: `${referenceSwitchKnobBaseClass} [transform:translate(0.9rem,-50%)]`,
+  off: `${referenceSwitchKnobBaseClass} [transform:translateY(-50%)]`,
+};
