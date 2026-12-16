@@ -71,6 +71,7 @@ jobs:
     needs: changes
     if: ${{ needs.changes.outputs.code == 'true' }}
     uses: ./.github/workflows/integration.yml
+    secrets: inherit
     permissions:
       contents: read
   compose:
@@ -78,6 +79,7 @@ jobs:
     needs: changes
     if: ${{ needs.changes.outputs.code == 'true' }}
     uses: ./.github/workflows/compose.yml
+    secrets: inherit
     permissions:
       contents: read
   postgres:
@@ -85,6 +87,7 @@ jobs:
     needs: changes
     if: ${{ needs.changes.outputs.code == 'true' }}
     uses: ./.github/workflows/postgres.yml
+    secrets: inherit
     permissions:
       contents: read
   frontend:
@@ -106,6 +109,7 @@ jobs:
     needs: changes
     if: ${{ needs.changes.outputs.code == 'true' }}
     uses: ./.github/workflows/containers.yml
+    secrets: inherit
     permissions:
       contents: read
   required-checks:
