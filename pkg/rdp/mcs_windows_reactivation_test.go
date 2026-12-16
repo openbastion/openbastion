@@ -153,10 +153,10 @@ func TestRDPWindowsIsolation_Reactivation(t *testing.T) {
 			t.Fatalf("connection %d: %v", i, err)
 		}
 		werr := run.watch(10*time.Second, 120*time.Second)
-		// Windows Server 2019 can expose the desktop before its interactive shell has completed
-		// logon. Exercise the same benign desktop interaction as the reconnect proof (Notepad
-		// click, "rr", Enter) before disconnecting, so the second connection tests restoration
-		// of an established user session rather than an incompletely initialized desktop.
+		// Let Windows Server 2019 finish bringing up the interactive shell before
+		// disconnecting. A mouse click is sufficient to wake the desktop without
+		// injecting keystrokes into a possible logon or system dialog: in particular,
+		// Enter can be interpreted as a logoff action by the desktop being initialized.
 		if i == 1 && werr == nil {
 			caps := run.session.serverCapabilities
 			x, y := caps.DesktopWidth/2, caps.DesktopHeight/2
@@ -169,18 +169,8 @@ func TestRDPWindowsIsolation_Reactivation(t *testing.T) {
 					break
 				}
 			}
-			time.Sleep(time.Second)
-			for _, code := range []byte{0x13, 0x13, 0x1c} {
-				for _, released := range []bool{false, true} {
-					if err := run.send(RDPInputEvent{Type: RDPInputScancode, Scancode: code, Released: released}); err != nil {
-						failures = append(failures, fmt.Sprintf("connection 1: initialize interactive logon: %v", err))
-						break
-					}
-					time.Sleep(50 * time.Millisecond)
-				}
-			}
-			if err := run.watch(5*time.Second, 20*time.Second); err != nil {
-				failures = append(failures, fmt.Sprintf("connection 1 after desktop interaction: %v", err))
+			if err := run.watch(15*time.Second, 30*time.Second); err != nil {
+				failures = append(failures, fmt.Sprintf("connection 1 while the interactive shell initializes: %v", err))
 			}
 		}
 		// Why Windows ended the stream, when it said so (CI of PR #472, 2019: connection 1 closed
