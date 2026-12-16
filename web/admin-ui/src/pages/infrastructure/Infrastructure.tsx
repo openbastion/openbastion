@@ -9,7 +9,7 @@ import { Button } from "../../shared/ui/Button";
 import { ReferenceMetric } from "../../shared/ui/ReferenceMetric";
 import { ReferenceCard, ReferenceFact, ReferenceFacts, ReferenceState } from "../../shared/ui/ReferenceCard";
 import { useAppTranslation } from "../../shared/i18n";
-import { referenceMetricsClass, referenceSelectClass, referenceSelectUnavailableClass } from "../../shared/ui/reference-classes";
+import { referenceLinkButtonClass, referenceMetricsClass, referenceSelectClass, referenceSelectUnavailableClass, referenceTableClass, referenceTableNarrowClass, referenceTableWrapClass } from "../../shared/ui/reference-classes";
 
 // Infrastructure (docs/ui/reference-screens/openbastion-infrastructure.svg). The Vault is the only
 // system of this deployment the public API describes: the resource count and the topology's
@@ -126,15 +126,15 @@ export function Infrastructure({ onNavigate }: { onNavigate?: (tab: "accounts") 
         className="infrastructure-connectors"
         badge={
           onNavigate ? (
-            <Button variant="ghost" className="reference-link" onClick={() => onNavigate("accounts")}>
+            <Button variant="ghost" className={referenceLinkButtonClass} onClick={() => onNavigate("accounts")}>
               {t("infrastructure.connectors.action")} <span aria-hidden="true">→</span>
             </Button>
           ) : undefined
         }
         footer={t("infrastructure.connectors.note")}
       >
-        <div className="reference-table-wrap">
-          <table className="reference-table infrastructure-table">
+        <div className={referenceTableWrapClass}>
+          <table className={cn(referenceTableClass, referenceTableNarrowClass, "infrastructure-table")}>
             <thead>
               <tr>
                 <th scope="col">{t("infrastructure.connectors.columns.connector")}</th>

@@ -29,7 +29,7 @@ import { useAppTranslation } from "../../shared/i18n";
 import { useCapabilities } from "../../shared/capabilities";
 import { SimulatedSessions } from "../mockup/SimulatedSessions";
 import { GatedButton } from "../../shared/ui/GatedButton";
-import { referenceMetricsClass, referenceTabCountClass, referenceTabsClass } from "../../shared/ui/reference-classes";
+import { referenceMetricsClass, referencePillClass, referenceTabCountClass, referenceTabsClass } from "../../shared/ui/reference-classes";
 
 export type View = "live" | "mine" | "history" | "recordings" | "alerts" | "reviews";
 
@@ -397,7 +397,7 @@ export function Sessions({
                   >
                     <span className={itemTopClass}>
                       <strong>{session.requestedBy}</strong>
-                      <Badge className="reference-pill">{session.protocol.toUpperCase()}</Badge>
+                      <Badge className={referencePillClass}>{session.protocol.toUpperCase()}</Badge>
                     </span>
                     <span className={itemAccountClass}>{session.privilegedAccountId}</span>
                     <span className={itemMetaClass}>

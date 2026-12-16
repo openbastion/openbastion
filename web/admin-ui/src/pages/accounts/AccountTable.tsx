@@ -1,7 +1,8 @@
 import { Account } from "../../shared/api";
 import { GatedButton } from "../../shared/ui/GatedButton";
 import { useAppTranslation } from "../../shared/i18n";
-import { Badge, dataTableClass, tableWrapClass, visuallyHiddenClass } from "@openbastion/ui";
+import { Badge, cn, dataTableClass, tableWrapClass, visuallyHiddenClass } from "@openbastion/ui";
+import { referenceAddressClass, referenceCellMutedClass, referenceCellNoteClass, referenceCellWarningClass, referenceIdentifierClass, referenceNotePillClass, referencePillClass, referenceRowActionsClass, referenceTableClass, referenceTableWrapClass } from "../../shared/ui/reference-classes";
 
 // What a row can ask of its account. The screen owns the calls and the notices; the table only
 // says which account each button names.
@@ -36,7 +37,7 @@ export function AccountStatePill({ account }: { account: Account }) {
   const state = accountState(account);
   return (
     <Badge
-      className="reference-pill"
+      className={referencePillClass}
       tone={state === "available" ? "info" : state === "unpinned" ? "warning" : "neutral"}
     >
       {t(`accounts.state.${state}`)}
@@ -47,8 +48,8 @@ export function AccountStatePill({ account }: { account: Account }) {
 export function AccountTable({ accounts, actions }: { accounts: Account[]; actions: AccountActions }) {
   const { t } = useAppTranslation();
   return (
-    <div className={`${tableWrapClass} reference-table-wrap`}>
-      <table data-slot="data-table" className={`${dataTableClass} reference-table account-table`}>
+    <div className={cn(tableWrapClass, referenceTableWrapClass)}>
+      <table data-slot="data-table" className={cn(dataTableClass, referenceTableClass, "account-table")}>
         <caption className={visuallyHiddenClass}>{t("accounts.table.caption")}</caption>
         <thead>
           <tr>
@@ -65,27 +66,27 @@ export function AccountTable({ accounts, actions }: { accounts: Account[]; actio
           {accounts.map((a) => (
             <tr key={a.id}>
               <td>
-                <strong className="reference-identifier">{a.name || a.id}</strong>
-                <span className="reference-cell-note"><code>{a.id}</code></span>
+                <strong className={referenceIdentifierClass}>{a.name || a.id}</strong>
+                <span className={referenceCellNoteClass}><code>{a.id}</code></span>
               </td>
               <td>
-                <code className="reference-address">{a.targetHost}</code>
-                <span className="reference-cell-note"><TargetIdentity account={a} /></span>
+                <code className={referenceAddressClass}>{a.targetHost}</code>
+                <span className={referenceCellNoteClass}><TargetIdentity account={a} /></span>
               </td>
-              <td><Badge className="reference-pill" tone="neutral">{a.protocol.toUpperCase()}</Badge></td>
+              <td><Badge className={referencePillClass} tone="neutral">{a.protocol.toUpperCase()}</Badge></td>
               <td><EnvironmentCell /></td>
               <td>
                 {a.approvalRequired
-                  ? <Badge className="reference-pill" tone="neutral">{t("accounts.table.approvalRequired")}</Badge>
-                  : <span className="reference-cell-muted">{t("accounts.reference.directAccess")}</span>}
-                <span className="reference-cell-note">{a.username}</span>
+                  ? <Badge className={referencePillClass} tone="neutral">{t("accounts.table.approvalRequired")}</Badge>
+                  : <span className={referenceCellMutedClass}>{t("accounts.reference.directAccess")}</span>}
+                <span className={referenceCellNoteClass}>{a.username}</span>
               </td>
               <td>
                 <AccountStatePill account={a} />
-                <span className="reference-cell-note"><Rotation account={a} /></span>
+                <span className={referenceCellNoteClass}><Rotation account={a} /></span>
               </td>
               <td data-slot="table-actions">
-                <div className="reference-row-actions">
+                <div className={referenceRowActionsClass}>
                   <GatedButton capability="sessions.create" onClick={() => actions.requestSession(a)}>{t("accounts.table.requestSession")}</GatedButton>
                   {a.protocol === "ssh" ? (
                     <GatedButton capability="accounts.pin" onClick={() => actions.pinKey(a)}>
@@ -141,7 +142,7 @@ export function AccountTable({ accounts, actions }: { accounts: Account[]; actio
 // never a deployment stage. The reference column keeps its place and says so.
 export function EnvironmentCell() {
   const { t } = useAppTranslation();
-  return <span className="reference-cell-muted" title={t("accounts.reference.environmentUnavailable")}>—</span>;
+  return <span className={referenceCellMutedClass} title={t("accounts.reference.environmentUnavailable")}>—</span>;
 }
 
 // The pinned identity of the target: a host key for SSH (ADR-0039), a TLS certificate for a
@@ -151,11 +152,11 @@ function TargetIdentity({ account: a }: { account: Account }) {
   if (a.protocol === "ssh") {
     return a.hostKeyFingerprint
       ? <code title={a.hostKey}>{a.hostKeyFingerprint}</code>
-      : <span className="reference-cell-warning">{t("accounts.table.notPinned")}</span>;
+      : <span className={referenceCellWarningClass}>{t("accounts.table.notPinned")}</span>;
   }
   return a.tlsCertificateSha256
     ? <code title={a.targetDomain}>{a.tlsCertificateSha256}</code>
-    : <span className="reference-cell-warning">{t("accounts.table.notPinned")}</span>;
+    : <span className={referenceCellWarningClass}>{t("accounts.table.notPinned")}</span>;
 }
 
 // The rotation a secret is under, and what the Vault reports about it: a cadence (ADR-0040), a
@@ -170,7 +171,7 @@ function Rotation({ account: a }: { account: Account }) {
       ) : null}
       {a.rotationOwedSince ? (
         <Badge
-          className="reference-pill"
+          className={cn(referencePillClass, referenceNotePillClass)}
           tone="warning"
           title={t("accounts.table.rotationOwedTitle", { since: a.rotationOwedSince })}
         >
@@ -178,7 +179,7 @@ function Rotation({ account: a }: { account: Account }) {
         </Badge>
       ) : null}
       {a.rotationFailures ? (
-        <Badge className="reference-pill" tone="warning" title={t("accounts.table.rotationFailedTitle")}>
+        <Badge className={cn(referencePillClass, referenceNotePillClass)} tone="warning" title={t("accounts.table.rotationFailedTitle")}>
           {t("accounts.table.rotationFailed", { count: a.rotationFailures })}
         </Badge>
       ) : null}

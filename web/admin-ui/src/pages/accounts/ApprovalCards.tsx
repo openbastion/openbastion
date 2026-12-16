@@ -1,6 +1,7 @@
 import { Session } from "../../shared/api";
 import { useAppTranslation } from "../../shared/i18n";
-import { Button } from "@openbastion/ui";
+import { Button, cn } from "@openbastion/ui";
+import { referenceLinkButtonClass } from "../../shared/ui/reference-classes";
 
 // "Il y a 12 min": a request waits for a person, so the age of the request is what matters, not
 // the absolute timestamp. A date the browser cannot parse is shown as is.
@@ -35,7 +36,7 @@ export function ApprovalCards({ sessions, onOpen }: { sessions: Session[]; onOpe
             </header>
             <code className="approval-card-account">{session.privilegedAccountId}</code>
             <p className="approval-card-reason">{session.justification || t("accounts.approvals.noReason")}</p>
-            <Button variant="ghost" className="reference-link" onClick={onOpen}>
+            <Button variant="ghost" className={cn(referenceLinkButtonClass, "[justify-self:start] mt-[0.55rem]")} onClick={onOpen}>
               {t("accounts.approvals.open")} <span aria-hidden="true">→</span>
             </Button>
           </article>

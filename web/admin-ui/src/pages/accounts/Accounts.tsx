@@ -30,7 +30,7 @@ import {
 import { useAppTranslation } from "../../shared/i18n";
 import { useCapabilities } from "../../shared/capabilities";
 import { GatedButton } from "../../shared/ui/GatedButton";
-import { referenceMetricsClass, referenceSearchClass, referenceSelectClass, referenceSelectUnavailableClass, referenceTabCountClass, referenceTableToolbarClass, referenceTabsClass } from "../../shared/ui/reference-classes";
+import { referenceLinkButtonClass, referenceMetricsClass, referenceSearchClass, referenceSelectClass, referenceSelectUnavailableClass, referenceTabCountClass, referenceTableToolbarClass, referenceTabsClass } from "../../shared/ui/reference-classes";
 import { Modal } from "../../shared/ui/Modal";
 import {
   AccountFilterRule,
@@ -653,7 +653,7 @@ export function Accounts({
         <section className="reference-section" aria-labelledby="accounts-approvals-title">
           <div className="reference-section-heading">
             <h3 id="accounts-approvals-title">{t("accounts.approvals.title")}</h3>
-            <Button variant="ghost" className="reference-link" onClick={() => setView("requests")}>
+            <Button variant="ghost" className={referenceLinkButtonClass} onClick={() => setView("requests")}>
               {t("accounts.approvals.all", { count: approvals?.totalItems ?? pendingItems.length })} <span aria-hidden="true">→</span>
             </Button>
           </div>

@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { AppConfirmDialog, Badge, Button, Dialog, DialogContent, DialogDescription, DialogTitle, Sheet, SheetContent, SheetDescription, SheetTitle, dataTableClass, tableWrapClass, visuallyHiddenClass } from "@openbastion/ui";
+import { AppConfirmDialog, Badge, Button, Dialog, DialogContent, DialogDescription, DialogTitle, Sheet, SheetContent, SheetDescription, SheetTitle, cn, dataTableClass, tableWrapClass, visuallyHiddenClass } from "@openbastion/ui";
+import { referenceTableClass, referenceTableWrapClass } from "../../shared/ui/reference-classes";
 import { useAppTranslation } from "../../shared/i18n";
 import { simulatedSessions, type SimulatedSession, type TakeOverMode } from "./simulatedData";
 import { SimulatedBadge } from "./SimulatedBadge";
@@ -37,8 +38,8 @@ export function SimulatedSessions() {
         </div>
       </header>
 
-      <div className={`${tableWrapClass} reference-table-wrap`}>
-        <table data-slot="data-table" className={`${dataTableClass} reference-table simulated-sessions-table`}>
+      <div className={cn(tableWrapClass, referenceTableWrapClass)}>
+        <table data-slot="data-table" className={cn(dataTableClass, referenceTableClass, "simulated-sessions-table")}>
           <caption className={visuallyHiddenClass}>{t("simulated.sessions.title")}</caption>
           <thead>
             <tr>

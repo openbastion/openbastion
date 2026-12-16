@@ -653,113 +653,12 @@ button:disabled:active {
 /* The filter bar (the search, the selects and the action) is utilities of shared/ui/reference-classes.ts
    (ADR-0167, family 24). */
 
-.reference-table-wrap { overflow-x: auto; }
-
-.reference-table {
-  width: 100%;
-  min-width: 60rem;
-  border-collapse: separate;
-  border-spacing: 0;
-  font-size: var(--ob-reference-table-font-size);
-}
-
-.reference-table thead th {
-  height: var(--ob-reference-table-header-height);
-  padding: 0 var(--ob-reference-card-padding-x);
-  color: var(--ob-color-text-tertiary);
-  background: var(--ob-color-bg-surface-muted);
-  border-bottom: 1px solid var(--ob-color-border-subtle);
-  font-size: var(--ob-reference-table-header-size);
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-align: start;
-  text-transform: uppercase;
-  white-space: nowrap;
-}
-
-.reference-table tbody td {
-  height: var(--ob-reference-table-row-height);
-  padding: 0.5rem var(--ob-reference-card-padding-x);
-  color: var(--ob-color-text-secondary);
-  border-bottom: 1px solid var(--ob-color-bg-surface-muted);
-  vertical-align: middle;
-}
-
-.reference-table tbody tr:last-child td { border-bottom: 0; }
-.reference-identifier { display: block; color: var(--ob-color-text-primary); font-size: var(--ob-reference-table-font-size); font-weight: 600; }
-
-.reference-address {
-  display: block;
-  padding: 0;
-  color: var(--ob-color-text-secondary);
-  background: transparent;
-  font-family: var(--ob-font-family-mono);
-  font-size: 0.75rem;
-}
-
-.reference-cell-note {
-  display: block;
-  margin-top: 0.15rem;
-  color: var(--ob-color-text-tertiary);
-  font-size: var(--ob-reference-table-note-size);
-}
-
-.reference-cell-note code {
-  display: inline-block;
-  max-width: 11rem;
-  overflow: hidden;
-  padding: 0;
-  color: var(--ob-color-text-tertiary);
-  background: transparent;
-  text-overflow: ellipsis;
-  vertical-align: bottom;
-  white-space: nowrap;
-}
-.reference-cell-muted { color: var(--ob-color-text-tertiary); }
-.reference-cell-warning { color: var(--ob-color-status-warning); }
-
-/* The pills of the reference tables: 6px radius, no border. */
-.reference-pill {
-  min-height: 0;
-  padding: 0.2rem 0.5rem;
-  border: 0;
-  border-radius: var(--ob-reference-pill-radius);
-  font-size: 0.688rem;
-  font-weight: 600;
-}
-
-.reference-pill[data-tone="neutral"] { color: var(--ob-color-text-secondary); background: var(--ob-color-bg-surface-subtle); }
-.reference-pill[data-tone="info"] { color: var(--ob-color-accent); background: var(--ob-color-accent-subtle); }
-.reference-pill[data-tone="warning"] { color: var(--ob-color-status-warning); background: var(--ob-color-status-warning-subtle); }
-
-.reference-link {
-  padding: 0;
-  color: var(--ob-color-accent);
-  background: transparent;
-  border: 0;
-  font: inherit;
-  font-size: var(--ob-reference-table-font-size);
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.reference-link:hover { text-decoration: underline; }
-.reference-link:focus-visible { outline: 2px solid var(--ob-color-focus); outline-offset: 2px; border-radius: var(--ob-radius-xs); }
-.reference-open-cell { text-align: end; }
-.reference-row-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.3rem;
-  justify-content: flex-end;
-  max-width: 13rem;
-  margin-inline-start: auto;
-}
+/* The tables, their cells, the pills, the links and the row actions are utilities of
+   shared/ui/reference-classes.ts (ADR-0167, family 25). */
 
 /* The account view keeps its four actions in a narrow column that wraps, so the reference
    columns stay readable without scrolling the table sideways. */
 .account-table td[data-slot="table-actions"] { min-width: 0; width: 1%; }
-
-.reference-row-actions [data-slot="button"] { min-height: 1.9rem; padding: 0.25rem 0.55rem; font-size: 0.7rem; }
 
 /* The pagination line is utilities of shared/ui/reference-classes.ts (ADR-0167, family 23). */
 
@@ -801,7 +700,6 @@ button:disabled:active {
 }
 
 .approval-card-reason { color: var(--ob-color-text-secondary); font-size: 0.75rem; line-height: 1.45; }
-.approval-card .reference-link { justify-self: start; margin-top: 0.55rem; }
 
 /* A panel whose data has no public contract says what is missing, and nothing else. */
 .reference-unavailable { display: grid; gap: 0.6rem; justify-items: start; padding: 1.5rem var(--ob-reference-card-padding-x); }
@@ -932,9 +830,6 @@ button:disabled:active {
   .audit-coverage,
   .audit-recommendations { padding: 1rem; }
 }
-
-/* Rotation flags sit beside the account state, on the same note line. */
-.reference-cell-note .reference-pill { margin-inline-start: 0.3rem; }
 
 /* ==========================================================================
    18. REFERENCE SETTINGS — workspace, security, identities, integrations, notifications
@@ -1151,7 +1046,6 @@ button:disabled:active {
 .infrastructure-connectors { padding-inline: 0; }
 .infrastructure-connectors .reference-card-head,
 .infrastructure-connectors .reference-card-foot { padding-inline: var(--ob-reference-card-padding-x); }
-.infrastructure-connectors .reference-table { min-width: 44rem; }
 .infrastructure-table tbody td.infrastructure-table-empty { height: auto; padding: 1.5rem var(--ob-reference-card-padding-x); white-space: normal; }
 .infrastructure-table-empty strong { display: block; color: var(--ob-color-text-primary); font-size: 0.8rem; }
 .infrastructure-table-empty span { display: block; max-width: 62ch; margin-top: 0.35rem; color: var(--ob-color-text-secondary); font-size: 0.75rem; line-height: 1.5; }
@@ -1165,7 +1059,6 @@ button:disabled:active {
    Input carry their own base metrics; the reference screens place some of them in a control
    that already sets the shape, so these overrides keep the reference geometry without
    changing the shared component defaults. */
-[data-slot="button"].reference-link,
 [data-slot="button"].audit-recommendations-link { min-height: 0; line-height: inherit; }
 
 /* The new-access request opens in the design system's modal; the form keeps the reference card.

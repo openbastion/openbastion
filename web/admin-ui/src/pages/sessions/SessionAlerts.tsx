@@ -3,7 +3,7 @@ import { ApiError, SessionAlert, SessionAlertPage, SessionAlertSummary } from ".
 import { useSignedIn } from "../../shared/session";
 import { useAppTranslation } from "../../shared/i18n";
 import { Notice } from "../../shared/Notice";
-import { referencePagerClass, referenceSelectClass, referenceTableFooterClass, referenceTableRangeClass, referenceTableToolbarClass } from "../../shared/ui/reference-classes";
+import { referenceCellNoteClass, referenceIdentifierClass, referencePagerClass, referenceSelectClass, referenceTableClass, referenceTableFooterClass, referenceTableRangeClass, referenceTableToolbarClass, referenceTableWrapClass } from "../../shared/ui/reference-classes";
 import { AppConfirmDialog, Badge, Button, Form, Label, Select, emptyStateClass, hintClass, surfaceClass, visuallyHiddenClass } from "@openbastion/ui";
 
 const PAGE_SIZE = 50;
@@ -174,8 +174,8 @@ export function SessionAlerts({ onSummaryChange }: { onSummaryChange?: (summary:
       {loading ? <p data-slot="empty-state" className={emptyStateClass} role="status">{t("sessions.alerts.loading")}</p> : null}
       {!loading && page && page.alerts.length === 0 ? <p data-slot="empty-state" className={emptyStateClass}>{t("sessions.alerts.empty")}</p> : null}
       {!loading && page && page.alerts.length > 0 ? (
-        <div className="reference-table-wrap">
-          <table className="reference-table">
+        <div className={referenceTableWrapClass}>
+          <table className={referenceTableClass}>
             <caption className={visuallyHiddenClass}>{t("sessions.alerts.caption")}</caption>
             <thead><tr>
               <th scope="col">{t("sessions.alerts.columns.severity")}</th>
@@ -189,8 +189,8 @@ export function SessionAlerts({ onSummaryChange }: { onSummaryChange?: (summary:
               <tr key={alert.id}>
                 <td><Badge tone={severityTone(alert.severity)}>{t(`sessions.alerts.severity.${alert.severity}`)}</Badge></td>
                 <td>
-                  <span className="reference-identifier">{alert.summary}</span>
-                  <span className="reference-cell-note">{alert.rule_id} · <code>{alert.id}</code></span>
+                  <span className={referenceIdentifierClass}>{alert.summary}</span>
+                  <span className={referenceCellNoteClass}>{alert.rule_id} · <code>{alert.id}</code></span>
                 </td>
                 <td><code>{alert.session_id}</code></td>
                 <td><time dateTime={alert.detected_at}>{detectedAt(alert.detected_at)}</time></td>
@@ -198,7 +198,7 @@ export function SessionAlerts({ onSummaryChange }: { onSummaryChange?: (summary:
                   <Badge tone={alert.status === "acknowledged" ? "success" : "warning"}>
                     {t(`sessions.alerts.status.${alert.status}`)}
                   </Badge>
-                  {alert.acknowledged_at ? <span className="reference-cell-note">{t("sessions.alerts.acknowledgedBy", { actor: alert.acknowledged_by, date: detectedAt(alert.acknowledged_at) })}</span> : null}
+                  {alert.acknowledged_at ? <span className={referenceCellNoteClass}>{t("sessions.alerts.acknowledgedBy", { actor: alert.acknowledged_by, date: detectedAt(alert.acknowledged_at) })}</span> : null}
                 </td>
                 <td>
                   {alert.status === "unacknowledged" ? (

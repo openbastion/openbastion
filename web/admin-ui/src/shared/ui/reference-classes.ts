@@ -95,3 +95,66 @@ export const referenceToolbarActionClass = [
   "text-fg bg-surface border border-edge rounded-[var(--ob-reference-control-radius)]",
   "text-[0.78rem] font-[600] leading-[inherit] disabled:text-fg-tertiary disabled:cursor-not-allowed",
 ].join(" ");
+
+// The tables of the reference screens (ADR-0167, family 25). The table also carries the data-table
+// class (`dataTableClass`, @openbastion/ui) on some screens: `cn` keeps this width and this size. The
+// header and body cells are descendant variants of the table, `.x thead th` (0,1,2), of the weight of
+// `[data-slot="data-table"] thead th` in primitives.css, which they still follow; the section-09 rules
+// of styles.css (`.account-table thead th`, of the same weight) still come after them.
+export const referenceTableWrapClass = "overflow-x-auto";
+export const referenceTableClass = [
+  "w-full min-w-[60rem] [border-collapse:separate] [border-spacing:0] text-[length:var(--ob-reference-table-font-size)]",
+  "[&_thead_th]:h-[var(--ob-reference-table-header-height)] [&_thead_th]:[padding:0_var(--ob-reference-card-padding-x)]",
+  "[&_thead_th]:text-fg-tertiary [&_thead_th]:bg-surface-muted [&_thead_th]:border-b [&_thead_th]:border-b-edge",
+  "[&_thead_th]:text-[length:var(--ob-reference-table-header-size)] [&_thead_th]:font-[700] [&_thead_th]:tracking-[0.06em]",
+  "[&_thead_th]:text-start [&_thead_th]:uppercase [&_thead_th]:whitespace-nowrap",
+  "[&_tbody_td]:h-[var(--ob-reference-table-row-height)] [&_tbody_td]:[padding:0.5rem_var(--ob-reference-card-padding-x)]",
+  "[&_tbody_td]:text-fg-secondary [&_tbody_td]:border-b [&_tbody_td]:border-b-surface-muted [&_tbody_td]:align-middle",
+  "[&_tbody_tr:last-child_td]:[border-bottom:0]",
+].join(" ");
+// The connectors table of Infrastructure is narrower (44rem); `cn` puts it in place of 60rem.
+export const referenceTableNarrowClass = "min-w-[44rem]";
+
+// The cells: the identifier, the address, the note under them, and the muted or warning value.
+export const referenceIdentifierClass = "block text-fg text-[length:var(--ob-reference-table-font-size)] font-[600]";
+export const referenceAddressClass = "block p-0 text-fg-secondary bg-transparent font-mono text-[0.75rem]";
+export const referenceCellNoteClass = [
+  "block mt-[0.15rem] text-fg-tertiary text-[length:var(--ob-reference-table-note-size)]",
+  "[&_code]:inline-block [&_code]:max-w-[11rem] [&_code]:overflow-hidden [&_code]:p-0 [&_code]:text-fg-tertiary",
+  "[&_code]:bg-transparent [&_code]:text-ellipsis [&_code]:align-bottom [&_code]:whitespace-nowrap",
+].join(" ");
+export const referenceCellMutedClass = "text-fg-tertiary";
+export const referenceCellWarningClass = "text-warning";
+
+// The pills of the reference tables: a Badge with a 6px radius and no border. The tones are variants
+// of data-tone, `.x[data-tone="info"]` (0,2,0), the weight of `.reference-pill[data-tone="info"]`.
+export const referencePillClass = [
+  "min-h-0 py-[0.2rem] px-[0.5rem] [border:0] rounded-[var(--ob-reference-pill-radius)] text-[0.688rem] font-[600]",
+  "data-[tone=neutral]:text-fg-secondary data-[tone=neutral]:bg-surface-subtle",
+  "data-[tone=info]:text-accent data-[tone=info]:bg-accent-subtle",
+  "data-[tone=warning]:text-warning data-[tone=warning]:bg-warning-subtle",
+].join(" ");
+// Rotation flags sit beside the account state, on the same note line.
+export const referenceNotePillClass = "ms-[0.3rem]";
+
+// The text link of the reference screens, on an anchor or on a ghost Button. `font: inherit` is
+// `inherit-font` and the inherited line height; the hover decoration is `[&:hover]:` (0,2,0), not
+// `hover:`, which adds `@media (hover: hover)`.
+export const referenceLinkClass = [
+  "p-0 text-accent bg-transparent [border:0] inherit-font text-[length:var(--ob-reference-table-font-size)] font-[600] leading-[inherit] cursor-pointer",
+  "[&:hover]:underline focus-visible:[outline:2px_solid_var(--ob-color-focus)] focus-visible:[outline-offset:2px] focus-visible:rounded-[var(--ob-radius-xs)]",
+].join(" ");
+// On a Button, the link drops the button's minimum height (it was `[data-slot="button"].reference-link`,
+// placed after `.reference-row-actions [data-slot="button"]` and winning over it by order). Written
+// before styles.css, it takes one more attribute, `.x[data-slot=button][data-variant]` (0,3,0), to win
+// over the row actions' descendant variant (0,2,0); `[data-slot="data-table"] td[data-slot="table-actions"]
+// [data-slot="button"]` (0,3,1) of primitives.css still wins over both, as it did.
+export const referenceLinkButtonClass = `${referenceLinkClass} [&[data-slot=button][data-variant]]:min-h-0`;
+
+// The last cell and its actions: a narrow column that wraps, so the columns stay readable.
+export const referenceOpenCellClass = "text-end";
+// The row actions and their small buttons; a link button among them keeps its own minimum height (above).
+export const referenceRowActionsClass = [
+  "flex flex-wrap gap-[0.3rem] justify-end max-w-[13rem] ms-auto",
+  "[&_[data-slot=button]]:min-h-[1.9rem] [&_[data-slot=button]]:[padding:0.25rem_0.55rem] [&_[data-slot=button]]:text-[0.7rem]",
+].join(" ");

@@ -9,7 +9,7 @@ import {
   recordingRowMetaClass, recordingTruncatedClass, recordingsLayoutClass, recordingsListClass, recordingsRowsClass, toolbarDateClass,
 } from "./sessions-classes";
 import { Search } from "@openbastion/icons";
-import { referenceSearchClass, referenceTableToolbarClass } from "../../shared/ui/reference-classes";
+import { referenceCellMutedClass, referenceCellNoteClass, referenceIdentifierClass, referencePillClass, referenceSearchClass, referenceTableToolbarClass } from "../../shared/ui/reference-classes";
 
 function datePart(date: Date): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
@@ -133,12 +133,12 @@ export function SessionRecordings({ onOpenRecording }: { onOpenRecording: (sessi
                     onClick={() => setSelected(session.sessionId)}
                   >
                     <span className={recordingRowIdClass}>
-                      <span className="reference-identifier"><code>{session.sessionId}</code></span>
-                      <span className="reference-cell-note">{t("sessions.recordings.hitsCount", { count: session.hits.length })}</span>
+                      <span className={referenceIdentifierClass}><code>{session.sessionId}</code></span>
+                      <span className={referenceCellNoteClass}>{t("sessions.recordings.hitsCount", { count: session.hits.length })}</span>
                     </span>
                     <span className={recordingRowMetaClass}>
-                      <Badge className="reference-pill">{t("sessions.recordings.terminal")}</Badge>
-                      <span className="reference-cell-muted" title={t("sessions.recordings.storageUnavailable")}>{t("sessions.recordings.storageUnavailable")}</span>
+                      <Badge className={referencePillClass}>{t("sessions.recordings.terminal")}</Badge>
+                      <span className={referenceCellMutedClass} title={t("sessions.recordings.storageUnavailable")}>{t("sessions.recordings.storageUnavailable")}</span>
                     </span>
                   </Button>
                 </li>
@@ -163,7 +163,7 @@ export function SessionRecordings({ onOpenRecording }: { onOpenRecording: (sessi
                 ))}
               </ol>
               <footer className={recordingPreviewFooterClass}>
-                <span className="reference-cell-note"><code>{current.sessionId}</code></span>
+                <span className={referenceCellNoteClass}><code>{current.sessionId}</code></span>
                 <Button variant="primary" onClick={() => onOpenRecording(current.sessionId)}>{t("sessions.recordings.play")}</Button>
               </footer>
             </>

@@ -8,7 +8,7 @@ import { StatusBadge } from "../../shared/ui/StatusBadge";
 import { Badge, Button, Form, Input, Label, Select, emptyStateClass, surfaceClass, visuallyHiddenClass } from "@openbastion/ui";
 import { toolbarDateClass } from "./sessions-classes";
 import { useDirectoryDisplayNames } from "./useDirectoryDisplayNames";
-import { referencePagerClass, referenceSearchClass, referenceSelectClass, referenceTableFooterClass, referenceTableRangeClass, referenceTableToolbarClass } from "../../shared/ui/reference-classes";
+import { referenceAddressClass, referenceCellNoteClass, referenceIdentifierClass, referencePagerClass, referencePillClass, referenceSearchClass, referenceSelectClass, referenceTableClass, referenceTableFooterClass, referenceTableRangeClass, referenceTableToolbarClass, referenceTableWrapClass } from "../../shared/ui/reference-classes";
 
 const MAX_WINDOW_MS = 31 * 24 * 60 * 60 * 1000;
 
@@ -186,8 +186,8 @@ export function ActiveSessions({ onInspect }: { onInspect?: (sessionId: string, 
         </div>
       ) : null}
       {!loading && page && page.sessions.length > 0 ? (
-        <div className="reference-table-wrap">
-          <table className="reference-table">
+        <div className={referenceTableWrapClass}>
+          <table className={referenceTableClass}>
             <caption className={visuallyHiddenClass}>{t("sessions.active.caption")}</caption>
             <thead><tr>
               <th scope="col">{t("sessions.columns.requester")}</th>
@@ -201,12 +201,12 @@ export function ActiveSessions({ onInspect }: { onInspect?: (sessionId: string, 
             <tbody>{page.sessions.map((session: Session) => (
               <tr key={session.id}>
                 <td>
-                  <span className="reference-identifier">{requesterName(session.requestedBy)}</span>
-                  <span className="reference-cell-note"><code>{session.id}</code></span>
+                  <span className={referenceIdentifierClass}>{requesterName(session.requestedBy)}</span>
+                  <span className={referenceCellNoteClass}><code>{session.id}</code></span>
                   {onInspect ? <Button type="button" variant="ghost" aria-label={t("sessions.inspect.openFor", { id: session.id })} onClick={(event) => onInspect(session.id, event.currentTarget)}>{t("sessions.inspect.open")}</Button> : null}
                 </td>
-                <td><span className="reference-address">{accountNames[session.privilegedAccountId] ?? session.privilegedAccountId}</span></td>
-                <td><Badge className="reference-pill">{session.protocol.toUpperCase()}</Badge></td>
+                <td><span className={referenceAddressClass}>{accountNames[session.privilegedAccountId] ?? session.privilegedAccountId}</span></td>
+                <td><Badge className={referencePillClass}>{session.protocol.toUpperCase()}</Badge></td>
                 <td><StatusBadge status={session.status} /></td>
                 <td><time dateTime={session.expiresAt}>{formatDate(session.expiresAt, i18n.language)}</time></td>
                 <td>{session.breakGlass ? t("sessions.active.yes") : t("sessions.active.no")}</td>
