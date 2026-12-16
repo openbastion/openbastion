@@ -149,7 +149,9 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 		"VAULT_URL="+vaultURL, "AUDIT_URL="+audit.URL, "VIDEO_RECORDER_GRPC_URL="+videoGRPCURL,
 		"TARGET_TLS_ROOTS_FILE="+rootsFile, "RDP_VNC_PROXY_PUBLIC_ENDPOINT=127.0.0.1:18845")
 	start("./services/proxy/ssh-proxy/cmd/ssh-proxy", "ssh-proxy", "18846", mtls.SSHProxy, "SSH_PORT=18852", "VAULT_URL="+vaultURL, "AUDIT_URL="+auditURL, "RECORDER_URL="+commandURL, "RECORDING_POLICY=required")
+	metadataKeyPath := testMetadataKeyFile()
 	start("./services/access/session-broker/cmd/session-broker", "broker", "18844", mtls.SessionBroker,
+		"DATABASE_URL="+dsn, "SESSION_METADATA_HMAC_KEY_FILE="+metadataKeyPath, "SESSION_METADATA_HMAC_KEY_ID=k1",
 		"AUTHORIZATION_URL="+authzURL, "VAULT_URL="+vaultURL, "AUDIT_URL="+auditURL, "AUTHENTICATION_URL="+authnURL, "SSH_PROXY_URL=https://127.0.0.1:18846", "RDP_VNC_PROXY_URLS="+screenProxyURL)
 	gateway := startService(t, root, bin("./services/access/api-gateway/cmd/api-gateway", "gateway"), "18848", p.env(mtls.APIGateway,
 		"AUTHENTICATION_URL="+authnURL, "SESSION_BROKER_URL="+brokerURL, "VAULT_URL="+vaultURL,
