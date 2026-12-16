@@ -128,7 +128,7 @@ sequenceDiagram
 1. **Contrats et persistance** : modèle de domaine, migration Vault + Broker, OpenAPI, ports application, tests des règles de budget et des transitions atomiques.
 2. **Autorisation et consentement** : action Authorization dédiée, step-up MFA, politique Vault, API demande/décision et audit fail-closed.
 3. **Proxy** : hub de frames borné, capacité one-shot, sous-protocole Shadow distinct, audit avant la première image et refus absolu des entrées.
-4. **Gateway et interfaces** : cookies/relay, route Admin UI `/sessions/:sessionId/observe`, viewer read-only, consentement et bannière non masquable User Portal, FR/EN.
+4. **Gateway et interfaces** : cookies/relay, panneau d'observation intégré à la page Admin UI de détail de session (sans route de navigation parallèle), viewer read-only, consentement et bannière non masquable User Portal, FR/EN.
 5. **Preuves de bout en bout** : RDP et VNC réels, consentement et notification, MFA, audit indisponible, enregistrement indisponible, expiration, révocation, slow consumer, reconnect budget, fuzz et `-race`.
 
 ## Critères de sécurité bloquants
