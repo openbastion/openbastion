@@ -7143,3 +7143,15 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Non exécuté** : le test d'intégration PostgreSQL de la Gateway, faute de `TEST_DATABASE_URL` configurée ; aucun parcours E2E Compose n'a été exécuté depuis ce worktree isolé. La CI devra exécuter le test PostgreSQL dédié.
 - **Avertissement de build** : Vite signale toujours un chunk principal supérieur à 500 kB (795,48 kB avant gzip, 234,41 kB gzip). Le découpage du bundle n'a pas été modifié dans cet incrément.
 - **Suite** : commit DCO, push de `feat/adr-0203-snippets`, puis ouverture de la PR vers `main` ; attendre les contrôles CI requis avant toute fusion.
+
+## 16 décembre 2026 — ADR-0167, famille 24 : barre de filtres de référence
+
+- **Fait** : la barre de filtres des tableaux de référence (barre, recherche, sélecteur, action ; section 16 de `styles.css`) est écrite en utilitaires dans `shared/ui/reference-classes.ts`, employée par les pages Comptes, Infrastructure, Audit et conformité et Sessions. 17 règles quittent la feuille, une liste perd un sélecteur ; deux règles mortes (`.reference-search.is-unavailable`, `.reference-search input::placeholder`) disparaissent sans équivalent.
+- **Constaté** : `.reference-search input` et `.reference-select select` battaient `input:focus` et `select:focus` (0,1,1) par l'ordre seulement. La variante se pose sur l'élément du conteneur (`[label&_input]:`, `[:is(label,span)&_select]:`, 0,1,2), sous les états `aria-invalid` (0,2,0) ; `frontend.md` le dit.
+- **Vérifié** :
+  - Planche (deux barres, recherches, sélecteurs, action désactivée, focus tenu ; huit modes) : 12 384 relevés, 0 écart ; page Comptes : 63 856 relevés, 0 écart.
+  - Routes : 0 écart sur 95 009 relevés, et 0 sur 6 848 à 400 px.
+  - Contre-épreuves : ancien balisage, 291 682 écarts (planche) et 76 043 (page Comptes, trois modes) ; variante à `[&_input]:`, 696 ; sans la base de 100 % sous 760 px, 255 ; la garde échoue quand `reference-search` revient.
+  - Moitié statique : Admin UI 1 882 → 1 895 règles, portail 1 387 → 1 370, ordre identique. CSS : Admin UI 159,82 → 159,75 ko, portail 125,24 → 122,96 ko.
+  - `make ui-test ui-build` vert (512, 314).
+- **Suite** : les tableaux de référence (`reference-table` et ses cellules), les pastilles et les liens (famille 25), puis les sections, cartes et panneau, les tableaux de la maquette (section 09) et les sections 17 à 19.

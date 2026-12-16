@@ -6,7 +6,7 @@ import { Notice } from "../../shared/Notice";
 import { StatusBadge } from "../../shared/ui/StatusBadge";
 import { Badge, Button, Form, Input, Label, Select, emptyStateClass, surfaceClass, visuallyHiddenClass } from "@openbastion/ui";
 import { toolbarDateClass } from "./sessions-classes";
-import { referencePagerClass, referenceTableFooterClass, referenceTableRangeClass } from "../../shared/ui/reference-classes";
+import { referencePagerClass, referenceSearchClass, referenceSelectClass, referenceTableFooterClass, referenceTableRangeClass, referenceTableToolbarClass } from "../../shared/ui/reference-classes";
 import { ChevronDown, Search } from "@openbastion/icons";
 
 function datePart(date: Date): string {
@@ -121,8 +121,8 @@ export function SessionHistory() {
           <p>{t("sessions.history.description")}</p>
         </div>
       </div>
-      <Form className="reference-table-toolbar" onSubmit={search} aria-label={t("sessions.history.filtersAria")}>
-        <Label className="reference-search">
+      <Form className={referenceTableToolbarClass} onSubmit={search} aria-label={t("sessions.history.filtersAria")}>
+        <Label className={referenceSearchClass}>
           <Search size={15} aria-hidden="true" />
           <Input
             type="search"
@@ -133,7 +133,7 @@ export function SessionHistory() {
             placeholder={t("sessions.history.queryPlaceholder")}
           />
         </Label>
-        <Label className="reference-select">
+        <Label className={referenceSelectClass}>
           <Select aria-label={t("sessions.history.status")} value={status} onChange={(event) => setStatus(event.target.value)}>
             <option value="">{t("sessions.history.allStatuses")}</option>
             <option value="active">{t("common.status.active")}</option>
@@ -143,7 +143,7 @@ export function SessionHistory() {
           </Select>
           <ChevronDown size={14} aria-hidden="true" />
         </Label>
-        <Label className="reference-select">
+        <Label className={referenceSelectClass}>
           <Select aria-label={t("sessions.history.protocol")} value={protocol} onChange={(event) => setProtocol(event.target.value)}>
             <option value="">{t("sessions.history.allProtocols")}</option>
             {(["ssh", "rdp", "vnc"] as const).map((value) => <option key={value} value={value}>{value.toUpperCase()}</option>)}

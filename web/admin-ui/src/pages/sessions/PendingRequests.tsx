@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { Page, Session } from "../../shared/api";
 import { requestKindClass } from "./request-classes";
 import { StatusBadge } from "../../shared/ui/StatusBadge";
-import { referenceTableRangeClass } from "../../shared/ui/reference-classes";
+import { referenceSearchClass, referenceTableRangeClass, referenceTableToolbarClass } from "../../shared/ui/reference-classes";
 import { useAppTranslation } from "../../shared/i18n";
 import { Alert, Badge, Button, Input, Label, dataTableClass, emptyStateClass, panelClass, sectionHeadingClass, surfaceClass, tableWrapClass, visuallyHiddenClass } from "@openbastion/ui";
 
@@ -45,8 +45,8 @@ export function PendingRequests({
       {!loading && pending && pending.items.length === 0 ? <p data-slot="empty-state" className={emptyStateClass}>{t("sessions.pending.empty")}</p> : null}
       {!loading && pending && pending.items.length > 0 ? (
         <>
-          <div className="reference-table-toolbar">
-            <Label className="reference-search">
+          <div className={referenceTableToolbarClass}>
+            <Label className={referenceSearchClass}>
               <Input
                 type="search"
                 value={query}

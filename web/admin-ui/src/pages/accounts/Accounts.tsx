@@ -30,7 +30,7 @@ import {
 import { useAppTranslation } from "../../shared/i18n";
 import { useCapabilities } from "../../shared/capabilities";
 import { GatedButton } from "../../shared/ui/GatedButton";
-import { referenceMetricsClass, referenceTabCountClass, referenceTabsClass } from "../../shared/ui/reference-classes";
+import { referenceMetricsClass, referenceSearchClass, referenceSelectClass, referenceSelectUnavailableClass, referenceTabCountClass, referenceTableToolbarClass, referenceTabsClass } from "../../shared/ui/reference-classes";
 import { Modal } from "../../shared/ui/Modal";
 import {
   AccountFilterRule,
@@ -333,8 +333,8 @@ export function Accounts({
   };
 
   const toolbar = (
-    <div className="reference-table-toolbar">
-      <Label className="reference-search">
+    <div className={referenceTableToolbarClass}>
+      <Label className={referenceSearchClass}>
         <Search size={15} aria-hidden="true" />
         <Input
           id="account-page-filter"
@@ -345,7 +345,7 @@ export function Accounts({
           placeholder={t("accounts.filter.searchPlaceholder")}
         />
       </Label>
-      <Label className="reference-select">
+      <Label className={referenceSelectClass}>
         <Select aria-label={t("accounts.reference.allTypes")} value={protocol} onChange={(event) => setProtocol(event.target.value)}>
           <option value="">{t("accounts.reference.allTypes")}</option>
           <option value="ssh">SSH</option>
@@ -356,7 +356,7 @@ export function Accounts({
       </Label>
       {/* The reference screen filters on an environment the Vault does not store: the control
           keeps its place and says why it cannot filter anything. */}
-      <Label className="reference-select is-unavailable">
+      <Label className={cn(referenceSelectClass, referenceSelectUnavailableClass)}>
         <Select disabled aria-label={t("accounts.reference.environment")} title={t("accounts.reference.environmentUnavailable")}>
           <option>{t("accounts.reference.environment")}</option>
         </Select>
