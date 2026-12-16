@@ -245,7 +245,7 @@ func TestWindowsImage_TheRepositorysPinsAreWellFormed(t *testing.T) {
 		version := strings.Fields(l)[0]
 		// During the package cutover, existing digest pins may still use the legacy package.
 		// A version-specific package must name the same Windows Server version as the pin.
-		if packageVersion := match[2]; packageVersion != "" && packageVersion != version {
+		if packageVersion := match[3]; packageVersion != "" && packageVersion != version {
 			t.Fatalf("Windows Server %s points at the Windows Server %s package", version, packageVersion)
 		}
 		if seen[version] {
