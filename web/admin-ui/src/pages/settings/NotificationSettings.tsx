@@ -1,6 +1,7 @@
 import { Input, Label } from "@openbastion/ui";
 import { useAppTranslation } from "../../shared/i18n";
 import { ReferenceCard, ReferenceFact, ReferenceFacts, ReferenceRow, ReferenceState } from "../../shared/ui/ReferenceCard";
+import { settingsColumnClass, settingsFieldClass, settingsFieldsClass, settingsLayoutClass, settingsPromoBodyClass } from "./settings-classes";
 
 // Paramètres — Notifications. Outgoing channels are configured with environment variables in the
 // Audit Service and the Session Broker; this screen documents the contract and never displays a
@@ -9,8 +10,8 @@ export function NotificationSettings() {
   const { t } = useAppTranslation();
 
   return (
-    <div className="settings-layout">
-      <div className="settings-column">
+    <div className={settingsLayoutClass}>
+      <div className={settingsColumnClass}>
         <ReferenceCard
           title={t("settings.notifications.channels.title")}
           subtitle={t("settings.notifications.channels.subtitle")}
@@ -35,30 +36,30 @@ export function NotificationSettings() {
           subtitle={t("settings.notifications.config.subtitle")}
           footer={t("settings.notifications.config.note")}
         >
-          <div className="settings-fields">
-            <Label className="settings-field">
+          <div className={settingsFieldsClass}>
+            <Label className={settingsFieldClass}>
               <span>{t("settings.notifications.config.alert")}</span>
               <Input value={t("settings.notifications.config.alertValue")} readOnly />
               <small>{t("settings.notifications.config.alertNote")}</small>
             </Label>
-            <Label className="settings-field">
+            <Label className={settingsFieldClass}>
               <span>{t("settings.notifications.config.breakglass")}</span>
               <Input value={t("settings.notifications.config.breakglassValue")} readOnly />
               <small>{t("settings.notifications.config.breakglassNote")}</small>
             </Label>
           </div>
-          <ReferenceFacts className="settings-facts-inline">
+          <ReferenceFacts>
             <ReferenceFact label={t("settings.notifications.config.transport")} value={t("settings.notifications.config.transportValue")} />
             <ReferenceFact label={t("settings.notifications.config.retries")} value={t("settings.notifications.config.retriesValue")} />
           </ReferenceFacts>
         </ReferenceCard>
 
         <ReferenceCard title={t("settings.notifications.content.title")}>
-          <p className="settings-promo-body">{t("settings.notifications.content.body")}</p>
+          <p className={settingsPromoBodyClass} data-slot="settings-promo-body">{t("settings.notifications.content.body")}</p>
         </ReferenceCard>
       </div>
 
-      <div className="settings-column">
+      <div className={settingsColumnClass}>
         <ReferenceCard title={t("settings.notifications.supported.title")}>
           <ReferenceRow
             mark={t("settings.notifications.supported.webhook.mark")}
@@ -88,7 +89,7 @@ export function NotificationSettings() {
         </ReferenceCard>
 
         <ReferenceCard tone="accent" title={t("settings.notifications.limits.title")}>
-          <p className="settings-promo-body">{t("settings.notifications.limits.body")}</p>
+          <p className={settingsPromoBodyClass} data-slot="settings-promo-body">{t("settings.notifications.limits.body")}</p>
         </ReferenceCard>
       </div>
     </div>

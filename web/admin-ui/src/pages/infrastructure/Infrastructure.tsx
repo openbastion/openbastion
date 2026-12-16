@@ -9,7 +9,7 @@ import { Button } from "../../shared/ui/Button";
 import { ReferenceMetric } from "../../shared/ui/ReferenceMetric";
 import { ReferenceCard, ReferenceFact, ReferenceFacts, ReferenceState } from "../../shared/ui/ReferenceCard";
 import { useAppTranslation } from "../../shared/i18n";
-import { referenceCardInsetHeadAndFootClass, referenceLinkButtonClass, referenceMetricsClass, referenceSelectClass, referenceSelectUnavailableClass, referenceTableClass, referenceTableNarrowClass, referenceTableWrapClass } from "../../shared/ui/reference-classes";
+import { referenceCardInsetHeadAndFootClass, referenceInlineNoteClass, referenceLinkButtonClass, referenceMetricsClass, referenceSelectClass, referenceSelectUnavailableClass, referenceTableClass, referenceTableNarrowClass, referenceTableWrapClass } from "../../shared/ui/reference-classes";
 
 // Infrastructure (docs/ui/reference-screens/openbastion-infrastructure.svg). The Vault is the only
 // system of this deployment the public API describes: the resource count and the topology's
@@ -96,7 +96,7 @@ export function Infrastructure({ onNavigate }: { onNavigate?: (tab: "accounts") 
               ))}
             </div>
           </div>
-          <p className="settings-inline-note">{t("infrastructure.topology.note")}</p>
+          <p className={referenceInlineNoteClass}>{t("infrastructure.topology.note")}</p>
         </ReferenceCard>
 
         <ReferenceCard
@@ -117,7 +117,7 @@ export function Infrastructure({ onNavigate }: { onNavigate?: (tab: "accounts") 
           <ReferenceFacts className="cluster-health-latency">
             <ReferenceFact label={t("infrastructure.health.latency")} value={t("infrastructure.health.unavailableValue")} unavailable />
           </ReferenceFacts>
-          <p className="settings-inline-note">{t("infrastructure.health.note")}</p>
+          <p className={referenceInlineNoteClass}>{t("infrastructure.health.note")}</p>
         </ReferenceCard>
       </div>
 

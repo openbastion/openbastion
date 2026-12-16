@@ -1,6 +1,8 @@
 import { Input, Label } from "@openbastion/ui";
 import { useAppTranslation } from "../../shared/i18n";
 import { ReferenceCard, ReferenceFact, ReferenceFacts, ReferenceRow, ReferenceState } from "../../shared/ui/ReferenceCard";
+import { referenceInlineNoteClass } from "../../shared/ui/reference-classes";
+import { settingsColumnClass, settingsFieldClass, settingsFieldsSingleClass, settingsInlineFactClass, settingsLayoutClass, settingsPromoBodyClass } from "./settings-classes";
 
 // Paramètres — Identités & SSO. The identity sources are declared in one protected file read by
 // the Authentication service at startup; nothing here writes to it. The screen states what the
@@ -10,8 +12,8 @@ export function IdentitySettings() {
   const { t } = useAppTranslation();
 
   return (
-    <div className="settings-layout">
-      <div className="settings-column">
+    <div className={settingsLayoutClass}>
+      <div className={settingsColumnClass}>
         <ReferenceCard
           title={t("settings.identities.providers.title")}
           subtitle={t("settings.identities.providers.subtitle")}
@@ -44,25 +46,25 @@ export function IdentitySettings() {
         </ReferenceCard>
 
         <ReferenceCard title={t("settings.identities.mapping.title")} subtitle={t("settings.identities.mapping.subtitle")}>
-          <div className="settings-fields settings-fields--single">
-            <Label className="settings-field">
+          <div className={settingsFieldsSingleClass}>
+            <Label className={settingsFieldClass}>
               <span>{t("settings.identities.mapping.variable")}</span>
               <Input value={t("settings.identities.mapping.variableValue")} readOnly />
             </Label>
           </div>
-          <p className="settings-inline-note">{t("settings.identities.mapping.variableNote")}</p>
-          <p className="settings-inline-fact">
+          <p className={referenceInlineNoteClass}>{t("settings.identities.mapping.variableNote")}</p>
+          <p className={settingsInlineFactClass}>
             <span>{t("settings.identities.mapping.unmapped")}</span>
             <strong>{t("settings.identities.mapping.unmappedValue")}</strong>
           </p>
         </ReferenceCard>
 
         <ReferenceCard title={t("settings.identities.provisioning.title")} footer={t("settings.identities.provisioning.note")}>
-          <p className="settings-promo-body">{t("settings.identities.provisioning.body")}</p>
+          <p className={settingsPromoBodyClass} data-slot="settings-promo-body">{t("settings.identities.provisioning.body")}</p>
         </ReferenceCard>
       </div>
 
-      <div className="settings-column">
+      <div className={settingsColumnClass}>
         <ReferenceCard
           title={t("settings.identities.overview.title")}
           subtitle={t("settings.identities.overview.subtitle")}
@@ -96,7 +98,7 @@ export function IdentitySettings() {
         </ReferenceCard>
 
         <ReferenceCard tone="accent" title={t("settings.identities.limits.title")}>
-          <p className="settings-promo-body">{t("settings.identities.limits.body")}</p>
+          <p className={settingsPromoBodyClass} data-slot="settings-promo-body">{t("settings.identities.limits.body")}</p>
         </ReferenceCard>
       </div>
     </div>

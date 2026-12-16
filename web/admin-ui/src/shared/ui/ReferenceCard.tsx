@@ -18,6 +18,8 @@ import {
   referenceRowMarkClass,
   referenceRowTitleClass,
   referenceStateClass,
+  referenceSwitchClass,
+  referenceSwitchKnobClass,
   type ReferenceCardTone,
 } from "./reference-classes";
 
@@ -135,8 +137,8 @@ export function ReferenceFact({ label, value, unavailable = false }: { label: st
 // declared at deployment, so the screen exposes no state to toggle (no public write route).
 export function ReferenceSwitch({ checked, label }: { checked: boolean; label: string }) {
   return (
-    <span className="reference-switch" data-checked={checked ? "true" : "false"} role="img" aria-label={label}>
-      <span className="reference-switch-knob" aria-hidden="true" />
+    <span className={checked ? referenceSwitchClass.on : referenceSwitchClass.off} data-checked={checked ? "true" : "false"} role="img" aria-label={label}>
+      <span className={checked ? referenceSwitchKnobClass.on : referenceSwitchKnobClass.off} aria-hidden="true" />
     </span>
   );
 }
