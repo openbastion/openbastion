@@ -1,9 +1,6 @@
-# The Windows Server base images the CI clones (ADR-0173), one line per version: the version, then
-# the image pinned by its digest. Built by openbastion/iso-windows (build.yml), whose run summary
-# gives the line to put here. The legacy package pins stay until the version-specific packages
-# have been published and their digests verified; the test accepts both forms during this cutover.
-# A version without a line is installed by each run, as before.
-# 2022: built on 2026-12-10 from 8f0d6211 (openbastion/iso-windows run 48657536666), dockur 6.06.
-2022 ghcr.io/openbastion/iso-windows@sha256:b0d78453034f35a25e1b264a030a954cdc2939a526e1447eec0c18a1084fe4f5
-# 2019: built on 2026-12-10 from 8f0d6211 (openbastion/iso-windows run 48657541241), dockur 6.06.
-2019 ghcr.io/openbastion/iso-windows@sha256:a4dcbd9f16d0820317102f56d0aba560438e316c6111e381bb8d03c8eba6d535
+# Windows Server base images for CI (ADR-0173), pinned by immutable GHCR manifest digest.
+# Built on 2026-12-16 from openbastion/openbastion commit 1af0874c6cf86c2292f92a18f0d9c90cc8ca3bbf.
+# Build runs: Windows Server 2019 #49821154415; Windows Server 2022 #49821162752.
+# Digest verification runs: 2019 #49836548529; 2022 #49836555554.
+2022 ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:ebe4cc6401468af2f273b59f1cebfc710d4457c04be3f1aec11751b3f68b3b1e
+2019 ghcr.io/openbastion/iso-windows/windows-server-2019@sha256:1a27d8a0effd843ab7556f0a3515b5e7c48d24e877202377f5c65e8a19621717
