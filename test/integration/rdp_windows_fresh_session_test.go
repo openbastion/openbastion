@@ -31,19 +31,24 @@ func freshWindowsSession(t *testing.T) {
 		return
 	}
 	done := filepath.Join(shared, "logoff-done.txt")
+	failure := filepath.Join(shared, "logoff-error.txt")
+	_ = os.Remove(failure)
 	before, _ := os.ReadFile(done)
 	if err := os.WriteFile(filepath.Join(shared, "logoff-request"), []byte("logoff\n"), 0o644); err != nil {
 		t.Fatalf("asking Windows to log its sessions off: %v", err)
 	}
-	for deadline := time.Now().Add(150 * time.Second); ; {
+	for deadline := time.Now().Add(210 * time.Second); ; {
+		if message, err := os.ReadFile(failure); err == nil && len(message) > 0 {
+			t.Fatalf("Windows could not finish logging off its interactive sessions: %s", bytes.TrimSpace(message))
+		}
 		if now, err := os.ReadFile(done); err == nil && len(now) > 0 && !bytes.Equal(now, before) {
 			t.Logf("Windows logged its sessions off before this test: %s", bytes.TrimSpace(now))
-			// The logoff has run; the session's teardown, a moment more.
-			time.Sleep(5 * time.Second)
+			// The guest acknowledges only after query session reports no remaining interactive
+			// sessions, so Winlogon's teardown is complete before the next RDP connection.
 			return
 		}
 		if time.Now().After(deadline) {
-			t.Fatal("Windows did not log its sessions off within 150 s (no new logoff-done.txt on the share)")
+			t.Fatal("Windows did not confirm a complete session logoff within 210 s (no new logoff-done.txt on the share)")
 		}
 		time.Sleep(2 * time.Second)
 	}

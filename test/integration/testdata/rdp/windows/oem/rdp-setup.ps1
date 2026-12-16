@@ -191,10 +191,27 @@ while ($true) {
   # logs the user's sessions off; no key is needed (the Windows key did not reach the shell, PR #101).
   foreach ($share in $shares) {
     if (Test-Path (Join-Path $share 'logoff-request') -ErrorAction SilentlyContinue) {
+      Remove-Item (Join-Path $out 'logoff-error.txt') -Force -ErrorAction SilentlyContinue
       $ids = (query session) -split "`n" | ForEach-Object { if ($_ -match '\s(\d+)\s+(Active|Disc)') { [int]$Matches[1] } } | Where-Object { $_ -ge 1 -and $_ -lt 65536 }
       foreach ($id in $ids) { logoff $id }
+      # `logoff` requests session teardown; its return does not mean Winlogon and the display
+      # stack have finished releasing the old desktop. Do not acknowledge the request until the
+      # interactive sessions have actually disappeared from the session table.
+      $deadline = (Get-Date).AddSeconds(90)
+      do {
+        Start-Sleep -Seconds 2
+        $remaining = @( (query session) -split "`n" | ForEach-Object {
+          if ($_ -match '\s(\d+)\s+(Active|Disc)') { [int]$Matches[1] }
+        } | Where-Object { $_ -ge 1 -and $_ -lt 65536 } )
+      } while ($remaining.Count -gt 0 -and (Get-Date) -lt $deadline)
       Remove-Item (Join-Path $share 'logoff-request') -Force -ErrorAction SilentlyContinue
-      "$(Get-Date -Format o) logged off: $($ids -join ', ')" | Out-File (Join-Path $out 'logoff-done.txt') -Encoding utf8
+      if ($remaining.Count -gt 0) {
+        "$(Get-Date -Format o) logoff timed out; remaining sessions: $($remaining -join ', ')" | Out-File (Join-Path $out 'logoff-error.txt') -Encoding utf8
+        Copy-Item (Join-Path $out 'logoff-error.txt') (Join-Path $share 'logoff-error.txt') -Force -ErrorAction SilentlyContinue
+      } else {
+        Remove-Item (Join-Path $out 'logoff-error.txt') -Force -ErrorAction SilentlyContinue
+        "$(Get-Date -Format o) logged off: $($ids -join ', '); no interactive sessions remain" | Out-File (Join-Path $out 'logoff-done.txt') -Encoding utf8
+      }
       break
     }
   }
