@@ -505,8 +505,8 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 				t.Fatalf("Shadow opened another TigerVNC connection: got %d, want 1", relay.openConnections())
 			}
 
-			// The owner changes the real X11 desktop. The observer receives the resulting frame
-			// from the existing RFB stream, after the Broker has approved the observation.
+			// The owner sends input through the existing session; the independent X11 test driver
+			// then changes visible pixels. The observer must receive that frame from the same RFB stream.
 			baselineKeys := len(real.keySequence())
 			writeScreen(t, owner, inputKey(0x61, true))
 			writeScreen(t, owner, inputKey(0x61, false))
