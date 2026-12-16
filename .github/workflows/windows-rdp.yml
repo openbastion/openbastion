@@ -215,13 +215,39 @@ jobs:
           echo "waited $(( $(date +%s) - start )) s after the build"
           cat "$RUNNER_TEMP/clone.log"
           exit "$(cat "$RUNNER_TEMP/clone.rc")"
-      # ADR-0173: the clone took this run's certificate and passwords off the share (run-setup.ps1)
-      # before it said it was ready; anything left there is a secret the next reader of the share sees.
+      # A successful docker compose up only starts the VM; it does not mean Windows has booted.
+      # run-setup.ps1 consumes this run's secrets, installs the pinned certificate, restarts
+      # TermService and exports rdp-ready.txt only after the target is ready. Wait for that guest
+      # marker before checking the share or starting any RDP journey.
+      - name: The cloned Windows target is ready
+        if: ${{ !cancelled() && steps.base.outputs.image == 'clone' }}
+        timeout-minutes: 25
+        run: |
+          shared="$RUNNER_TEMP/windows/shared"
+          deadline=$((SECONDS + 1200))
+          while [ ! -s "$shared/rdp-ready.txt" ]; do
+            if (( SECONDS >= deadline )); then
+              echo "::error::the clone did not export rdp-ready.txt within 20 minutes"
+              for file in run-setup.log guest-pulse.txt export-status.txt; do
+                if [ -s "$shared/$file" ]; then echo "--- $file ---"; tail -n 80 "$shared/$file"; fi
+              done
+              exit 1
+            fi
+            sleep 10
+          done
+          echo "Windows exported its post-restart readiness marker:"
+          cat "$shared/rdp-ready.txt"
+          # Match windowsCloneSessionSettle in the Go interop target: TermService can be ready
+          # before Winlogon has finished tearing down the startup console session.
+          echo "letting the startup logoff settle for 3 minutes before the first RDP journey"
+          sleep 180
+      # ADR-0173: this check is deliberately after the guest's readiness marker, not after
+      # docker compose up. run-setup.ps1 removes the per-run secrets before publishing that marker.
       - name: The clone took its secrets off the share
         if: ${{ !cancelled() && steps.base.outputs.image == 'clone' }}
         run: |
           left=$(sudo ls -A "$RUNNER_TEMP/windows/shared/run" 2>/dev/null | tr '\n' ' ')
-          if [ -n "$left" ]; then echo "::error::left on the share by the clone's start: $left"; exit 1; fi
+          if [ -n "$left" ]; then echo "::error::left on the share after clone readiness: $left"; exit 1; fi
           echo "nothing left on the share"
       # ADR-0071: the recording against Windows. The proxy's real server with the RDP codec, the real
       # Video Recorder on PostgreSQL: what the operator saw is, to the byte, what an auditor replays.

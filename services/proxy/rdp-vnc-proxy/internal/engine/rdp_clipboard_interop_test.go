@@ -232,10 +232,11 @@ func clipboardAgainstWindows(t *testing.T, client *rdp.CredSSPClientSession, use
 			time.Sleep(250 * time.Millisecond)
 		}
 	}
+	// Windows can finish logon before its clipboard host opens the virtual channel. Wait for the
+	// protocol's Monitor Ready signal, bounded like the other target-side readiness checks, rather
+	// than treating a slow clipboard startup as a protocol failure after an arbitrary 10 seconds.
+	waitFor("Windows to open its clipboard (Monitor Ready)", client.ClipboardReady)
 	time.Sleep(10 * time.Second) // the desktop, settled
-	if !client.ClipboardReady() {
-		t.Fatal("Windows did not open its clipboard (no Monitor Ready) in 10 s")
-	}
 	// Into Notepad's text, found on the screen: earlier tests leave its window at different sizes
 	// and places (Windows Server 2022 at 16 bpp: 800 pixels wide at the top left, where the fixed
 	// notepadPoint, three quarters of the width, fell on the desktop). Then everything selected

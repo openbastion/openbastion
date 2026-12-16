@@ -307,6 +307,7 @@ func startRDPScreenStack(t *testing.T, root, dsn string, target rdpStackTarget, 
 		authnURL       = "https://127.0.0.1:18887"
 		commandURL     = "https://127.0.0.1:18889"
 		videoGRPCURL   = "https://127.0.0.1:18891"
+		workflowURL    = "https://127.0.0.1:18893"
 		gatewayURL     = "http://127.0.0.1:18888"
 	)
 	const rdpStepUpPassword = "stepup-password-123"
@@ -326,6 +327,8 @@ func startRDPScreenStack(t *testing.T, root, dsn string, target rdpStackTarget, 
 	start("./services/access/authorization/cmd/authorization", "authz", "18883", mtls.Authorization)
 	mfaKey := testKMSKeyHex(t)
 	start("./services/access/authentication/cmd/authentication", "authn", "18887", mtls.Authentication, "SKIP_DEMO_SEED=1", "AUDIT_URL="+auditURL, "MFA_REQUIRED_ROLES=rdp-stepup", "MFA_SECRET_KEY_HEX="+mfaKey)
+	start("./services/access/workflow-service/cmd/workflow-service", "workflow", "18893", mtls.WorkflowService,
+		"AUTHENTICATION_URL="+authnURL, "AUTHORIZATION_URL="+authzURL, "AUDIT_URL="+auditURL)
 	start("./services/recording-audit/command-recorder/cmd/command-recorder", "command", "18889", mtls.CommandRecorder, "AUTHORIZATION_URL="+authzURL, "AUDIT_URL="+auditURL)
 	video := start("./services/recording-audit/video-recorder/cmd/video-recorder", "video", "18890", mtls.VideoRecorder,
 		"GRPC_PORT=18891", "DATABASE_URL="+dsn, "VIDEO_RECORDER_KMS_KEY_HEX="+strings.Repeat("ab", 32),
@@ -335,11 +338,11 @@ func startRDPScreenStack(t *testing.T, root, dsn string, target rdpStackTarget, 
 		append([]string{"VAULT_URL=" + vaultURL, "AUDIT_URL=" + audit.URL, "VIDEO_RECORDER_GRPC_URL=" + videoGRPCURL,
 			"TARGET_TLS_ROOTS_FILE=" + rootsFile, "RDP_VNC_PROXY_PUBLIC_ENDPOINT=127.0.0.1:18885", "RDP_ENABLED=true"}, proxyEnv...)...)
 	start("./services/proxy/ssh-proxy/cmd/ssh-proxy", "ssh-proxy", "18886", mtls.SSHProxy, "SSH_PORT=18892", "VAULT_URL="+vaultURL, "AUDIT_URL="+auditURL, "RECORDER_URL="+commandURL, "RECORDING_POLICY=required")
-	brokerSettings := []string{"AUTHORIZATION_URL=" + authzURL, "VAULT_URL=" + vaultURL, "AUDIT_URL=" + auditURL, "AUTHENTICATION_URL=" + authnURL, "SSH_PROXY_URL=https://127.0.0.1:18886", "RDP_VNC_PROXY_URLS=" + screenProxyURL, "RDP_ENABLED=true"}
+	brokerSettings := []string{"AUTHORIZATION_URL=" + authzURL, "VAULT_URL=" + vaultURL, "AUDIT_URL=" + auditURL, "AUTHENTICATION_URL=" + authnURL, "WORKFLOW_SERVICE_URL=" + workflowURL, "SSH_PROXY_URL=https://127.0.0.1:18886", "RDP_VNC_PROXY_URLS=" + screenProxyURL, "RDP_ENABLED=true"}
 	broker := start("./services/access/session-broker/cmd/session-broker", "broker", "18884", mtls.SessionBroker, append(brokerSettings, brokerEnv...)...)
 	gateway := startService(t, root, bin("./services/access/api-gateway/cmd/api-gateway", "gateway"), "18888", append(append([]string(nil), p.env(mtls.APIGateway,
 		"AUTHENTICATION_URL="+authnURL, "SESSION_BROKER_URL="+brokerURL, "VAULT_URL="+vaultURL,
-		"AUTHORIZATION_URL="+authzURL, "COMMAND_RECORDER_URL="+commandURL, "VIDEO_RECORDER_GRPC_URL="+videoGRPCURL,
+		"AUTHORIZATION_URL="+authzURL, "WORKFLOW_SERVICE_URL="+workflowURL, "COMMAND_RECORDER_URL="+commandURL, "VIDEO_RECORDER_GRPC_URL="+videoGRPCURL,
 		"SESSION_REQUEST_BURST=100", "SESSION_ACTION_BURST=100", "VAULT_ACCOUNT_ACTION_BURST=100", "CLIENT_REQUEST_BURST=1000", "CLIENT_LOGIN_BURST=100")...), gatewayEnv...)...)
 	t.Cleanup(func() {
 		if t.Failed() {
