@@ -9,7 +9,7 @@ import {
   recordingRowMetaClass, recordingTruncatedClass, recordingsLayoutClass, recordingsListClass, recordingsRowsClass, toolbarDateClass,
 } from "./sessions-classes";
 import { Search } from "@openbastion/icons";
-import { referenceCellMutedClass, referenceCellNoteClass, referenceIdentifierClass, referencePillClass, referenceSearchClass, referenceTableToolbarClass } from "../../shared/ui/reference-classes";
+import { referenceCellMutedClass, referenceCellNoteClass, referenceIdentifierClass, referencePanelClass, referencePanelHeadingClass, referencePillClass, referenceSearchClass, referenceTableToolbarClass } from "../../shared/ui/reference-classes";
 
 function datePart(date: Date): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
@@ -84,8 +84,8 @@ export function SessionRecordings({ onOpenRecording }: { onOpenRecording: (sessi
   const current = result?.sessions.find((session) => session.sessionId === selected);
 
   return (
-    <section className={`${surfaceClass} reference-panel`} aria-labelledby="session-recordings-title">
-      <div className="reference-panel-heading">
+    <section className={cn(surfaceClass, referencePanelClass)} aria-labelledby="session-recordings-title">
+      <div className={referencePanelHeadingClass}>
         <div>
           <h3 id="session-recordings-title">{t("sessions.recordings.libraryTitle")}</h3>
           <p>{t("sessions.recordings.libraryDescription")}</p>

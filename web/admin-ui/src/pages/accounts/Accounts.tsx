@@ -30,7 +30,7 @@ import {
 import { useAppTranslation } from "../../shared/i18n";
 import { useCapabilities } from "../../shared/capabilities";
 import { GatedButton } from "../../shared/ui/GatedButton";
-import { referenceLinkButtonClass, referenceMetricsClass, referenceSearchClass, referenceSelectClass, referenceSelectUnavailableClass, referenceTabCountClass, referenceTableToolbarClass, referenceTabsClass } from "../../shared/ui/reference-classes";
+import { referenceLinkButtonClass, referenceMetricsClass, referencePanelBadgeClass, referencePanelClass, referencePanelHeadingClass, referenceSearchClass, referenceSectionClass, referenceSectionHeadingClass, referenceSelectClass, referenceSelectUnavailableClass, referenceTabCountClass, referenceTableToolbarClass, referenceTabsClass } from "../../shared/ui/reference-classes";
 import { Modal } from "../../shared/ui/Modal";
 import {
   AccountFilterRule,
@@ -458,7 +458,7 @@ export function Accounts({
         </TabsList>
 
         <TabsContent value="resources">
-          <section className={`${surfaceClass} reference-panel`} aria-label={t("accounts.inventoryAria")}>
+          <section className={cn(surfaceClass, referencePanelClass)} aria-label={t("accounts.inventoryAria")}>
             {toolbar}
             {loading ? <p data-slot="empty-state" className={emptyStateClass} role="status">{t("accounts.loading")}</p> : null}
             {!loading && data && data.items.length === 0 ? <p data-slot="empty-state" className={emptyStateClass}>{t("accounts.empty")}</p> : null}
@@ -475,7 +475,7 @@ export function Accounts({
         </TabsContent>
 
         <TabsContent value="accounts">
-          <section className={`${surfaceClass} reference-panel`} aria-label={t("accounts.inventoryAria")}>
+          <section className={cn(surfaceClass, referencePanelClass)} aria-label={t("accounts.inventoryAria")}>
             {toolbar}
             {loading ? <p data-slot="empty-state" className={emptyStateClass} role="status">{t("accounts.loading")}</p> : null}
             {!loading && data && data.items.length === 0 ? <p data-slot="empty-state" className={emptyStateClass}>{t("accounts.empty")}</p> : null}
@@ -607,8 +607,8 @@ export function Accounts({
         </TabsContent>
 
         <TabsContent value="policies">
-          <section className={`${surfaceClass} reference-panel accounts-policies`} aria-label={t("accounts.tabs.policies")}>
-            <div className="reference-panel-heading">
+          <section className={cn(surfaceClass, referencePanelClass, "accounts-policies")} aria-label={t("accounts.tabs.policies")}>
+            <div className={referencePanelHeadingClass}>
               <div>
                 <h3>{t("policies.title")}</h3>
                 <p>
@@ -623,13 +623,13 @@ export function Accounts({
         </TabsContent>
 
         <TabsContent value="requests">
-          <section className={`${surfaceClass} reference-panel`} aria-label={t("accounts.tabs.requests")}>
-            <div className="reference-panel-heading">
+          <section className={cn(surfaceClass, referencePanelClass)} aria-label={t("accounts.tabs.requests")}>
+            <div className={referencePanelHeadingClass}>
               <div>
                 <h3>{t("accounts.approvals.title")}</h3>
                 <p>{t("accounts.approvals.hint")}</p>
               </div>
-              {approvalsUnavailable ? null : <span className="reference-panel-badge">{approvals?.totalItems ?? "…"}</span>}
+              {approvalsUnavailable ? null : <span className={referencePanelBadgeClass}>{approvals?.totalItems ?? "…"}</span>}
             </div>
             {approvalsUnavailable ? <Notice error={approvalsError ?? new Error(t("accounts.approvals.unavailable"))} /> : null}
             {!approvalsUnavailable ? (
@@ -650,8 +650,8 @@ export function Accounts({
       </Tabs>
 
       {view !== "requests" && pendingItems.length > 0 ? (
-        <section className="reference-section" aria-labelledby="accounts-approvals-title">
-          <div className="reference-section-heading">
+        <section className={referenceSectionClass} aria-labelledby="accounts-approvals-title">
+          <div className={referenceSectionHeadingClass}>
             <h3 id="accounts-approvals-title">{t("accounts.approvals.title")}</h3>
             <Button variant="ghost" className={referenceLinkButtonClass} onClick={() => setView("requests")}>
               {t("accounts.approvals.all", { count: approvals?.totalItems ?? pendingItems.length })} <span aria-hidden="true">→</span>
