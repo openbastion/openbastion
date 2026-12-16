@@ -106,6 +106,12 @@ func errorInfoOf(s *CredSSPClientSession) int64 {
 	return -1
 }
 
+func (r *reactivationRun) send(events ...RDPInputEvent) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	return r.session.SendInput(ctx, events, 10*time.Second)
+}
+
 func (r *reactivationRun) state() string {
 	r.session.mu.Lock()
 	defer r.session.mu.Unlock()
@@ -147,6 +153,36 @@ func TestRDPWindowsIsolation_Reactivation(t *testing.T) {
 			t.Fatalf("connection %d: %v", i, err)
 		}
 		werr := run.watch(10*time.Second, 120*time.Second)
+		// Windows Server 2019 can expose the desktop before its interactive shell has completed
+		// logon. Exercise the same benign desktop interaction as the reconnect proof (Notepad
+		// click, "rr", Enter) before disconnecting, so the second connection tests restoration
+		// of an established user session rather than an incompletely initialized desktop.
+		if i == 1 && werr == nil {
+			caps := run.session.serverCapabilities
+			x, y := caps.DesktopWidth/2, caps.DesktopHeight/2
+			for _, event := range []RDPInputEvent{
+				{Type: RDPInputMouse, PointerFlags: rdpPtrFlagsButton1 | rdpPtrFlagsDown, X: x, Y: y},
+				{Type: RDPInputMouse, PointerFlags: rdpPtrFlagsButton1, X: x, Y: y},
+			} {
+				if err := run.send(event); err != nil {
+					failures = append(failures, fmt.Sprintf("connection 1: desktop click: %v", err))
+					break
+				}
+			}
+			time.Sleep(time.Second)
+			for _, code := range []byte{0x13, 0x13, 0x1c} {
+				for _, released := range []bool{false, true} {
+					if err := run.send(RDPInputEvent{Type: RDPInputScancode, Scancode: code, Released: released}); err != nil {
+						failures = append(failures, fmt.Sprintf("connection 1: initialize interactive logon: %v", err))
+						break
+					}
+					time.Sleep(50 * time.Millisecond)
+				}
+			}
+			if err := run.watch(5*time.Second, 20*time.Second); err != nil {
+				failures = append(failures, fmt.Sprintf("connection 1 after desktop interaction: %v", err))
+			}
+		}
 		// Why Windows ended the stream, when it said so (CI of PR #472, 2019: connection 1 closed
 		// 5 s in, the cause unread; for Reconnect, the same closing was 0xF, the display driver).
 		why := errorInfoText(errorInfoOf(run.session))
