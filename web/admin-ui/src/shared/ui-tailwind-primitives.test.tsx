@@ -291,8 +291,10 @@ describe("form, feedback, surface, overlay, navigation, content, page and screen
     // Every package a screen is built from: the screen view (packages/screen) kept two classes of
     // family 7 that no rule drew any more, unseen, while it was left out of this list.
     const roots = [`${cwd}/src`, `${cwd}/../user-portal/src`, `${cwd}/../packages/ui/src`, `${cwd}/../packages/screen/src`, `${cwd}/../packages/auth-ui/src`];
+    // The class modules (`*-classes.ts`) too: a variant there can still name a converted class
+    // (`[&_.reference-pill]:` in sessions-classes.ts, found by the family-25 bench).
     const sources = roots.flatMap((root) => fs.readdirSync(root, { recursive: true })
-      .filter((f) => f.endsWith(".tsx") && !f.includes(".test.")).map((f) => [`${root}/${f}`, fs.readFileSync(`${root}/${f}`, "utf8")] as const));
+      .filter((f) => /\.tsx?$/.test(f) && !f.endsWith(".d.ts") && !f.includes(".test.")).map((f) => [`${root}/${f}`, fs.readFileSync(`${root}/${f}`, "utf8")] as const));
     expect(sources.length).toBeGreaterThan(100);
     const slotted = [["hintClass", "hint"], ["emptyStateClass", "empty-state"], ["pagerClass", "pager"], ["sectionHeadingClass", "section-heading"],
       ["dataTableClass", "data-table"], ["filterBarClass", "filter-bar"], ["savedViewsClass", "saved-views"], ["detailListClass", "detail-list"]] as const;
@@ -300,7 +302,9 @@ describe("form, feedback, surface, overlay, navigation, content, page and screen
     const converted: string[] = [];
     const formless: string[] = [];
     for (const [file, text] of sources) {
-      for (const [name, slot] of slotted) {
+      // The slot and Form checks read JSX tags: a class module has none.
+      const jsx = file.endsWith(".tsx");
+      for (const [name, slot] of jsx ? slotted : []) {
         // @openbastion/auth-ui names its own hint class `hintClass` (parts.tsx): not this one.
         if (new RegExp(`(const ${name}\\b|import \\{[^}]*\\b${name}\\b[^}]*\\} from "\\./)`).test(text)) continue;
         for (const m of text.matchAll(new RegExp(`\\b${name}\\b`, "g"))) {
@@ -335,12 +339,15 @@ describe("form, feedback, surface, overlay, navigation, content, page and screen
       // The reference indicators, tabs and pagination line (family 23): utilities of shared/ui/reference-classes.ts;
       // the indicator grid's and card's data-slot are not classes.
       if (/(?<!data-slot=)["'` ](reference-(metrics|metric|metric--[a-z]+|metric-(label|value|detail)|tabs|tab-count|table-footer|table-range|pager|pager-gap))["'` ]/.test(text)) converted.push(file);
+      // The reference tables, cells, pills, links and row actions (family 25): utilities of shared/ui/reference-classes.ts.
+      // A descendant variant that names one of them (`[&_.reference-pill]:`) reaches it by its class too.
+      if (/(["'` ]|_\.)(reference-(table-wrap|table|identifier|address|cell-note|cell-muted|cell-warning|pill|link|open-cell|row-actions))(["'` ]|\])/.test(text)) converted.push(file);
       // The reference filter bar (family 24): utilities of shared/ui/reference-classes.ts.
       if (/["'` ](reference-(table-toolbar|search|select|toolbar-action))["'` ]/.test(text)) converted.push(file);
       // The builder's id (`account-filter-builder`, its trigger's aria-controls) is not a class.
       if (/(?<!(\bid|aria-controls)=)["'` ]account-filter-(bar|trigger|trigger-icon|chevron|count|toolbar-actions|scope|builder|rules|rule|join-control|join-placeholder|field|operator|value|remove|actions|builder-footer)["'` ]/.test(text)) converted.push(file);
       // The saved view form is a Form: the form's display and gap won over the rule's, and stay after its class.
-      for (const m of text.matchAll(/\bsavedViewFormClass\b/g)) {
+      for (const m of jsx ? text.matchAll(/\bsavedViewFormClass\b/g) : []) {
         const line = text.slice(text.lastIndexOf("\n", m.index) + 1, m.index);
         if (!line.startsWith("import") && !text.startsWith("savedViewFormClass} grid gap-4`", m.index)) formless.push(`${file}:${text.slice(0, m.index).split("\n").length}`);
       }

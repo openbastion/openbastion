@@ -7155,3 +7155,18 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
   - Moitié statique : Admin UI 1 882 → 1 895 règles, portail 1 387 → 1 370, ordre identique. CSS : Admin UI 159,82 → 159,75 ko, portail 125,24 → 122,96 ko.
   - `make ui-test ui-build` vert (512, 314).
 - **Suite** : les tableaux de référence (`reference-table` et ses cellules), les pastilles et les liens (famille 25), puis les sections, cartes et panneau, les tableaux de la maquette (section 09) et les sections 17 à 19.
+
+## 16 décembre 2026 — ADR-0167, famille 25 : tableaux, pastilles et liens de référence
+
+- **Fait** : les tableaux de référence et leurs cellules, les pastilles, le lien et les actions de ligne (section 16 de `styles.css`) sont écrits en utilitaires dans `shared/ui/reference-classes.ts`. 24 règles quittent la feuille, une liste perd un sélecteur. La table de données et la table de référence se composent par `cn`.
+- **Constaté** :
+  - le lien-bouton des actions de ligne ne gardait sa hauteur minimale nulle que par l'ordre ; il prend un attribut de plus (`[&[data-slot=button][data-variant]]:`, 0,3,0) ;
+  - la file de l'espace en direct visait encore `.reference-pill` depuis `sessions-classes.ts` (5 754 écarts au premier passage) ; corrigé par `[&_[data-slot=badge]]:` ;
+  - la garde des sources ne lisait pas les modules de classes `.ts` : elle les lit désormais.
+- **Vérifié** :
+  - Planche (composants réels, données fixes, cinq modes) : 148 714 relevés, 0 écart ; page Comptes : 22 788 relevés, 0 écart.
+  - Routes : 0 écart sur 95 009 relevés, et 0 sur 6 848 à 400 px.
+  - Contre-épreuves : ancien balisage, 195 675 écarts ; lien sans cran, 15 794 ; en-têtes en `[&_th]:`, 39 141 ; la garde échoue quand `reference-pill` revient, en `.tsx` comme en `.ts`.
+  - Moitié statique : Admin UI 1 895 → 1 919 règles, portail 1 370 → 1 346, ordre identique. CSS : Admin UI 159,75 → 160,60 ko, portail 122,96 → 120,05 ko.
+  - `make ui-test ui-build` vert (512, 314).
+- **Suite** : le reste de la section 16 (`reference-panel`, sections, cartes d'approbation, état indisponible, en-têtes de panneau), les tableaux de la maquette (section 09), puis les sections 17 à 19.
