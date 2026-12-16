@@ -298,6 +298,10 @@ func TestScreenFlow_VNCShadowObservationIsReadOnlyAndDoesNotOwnTheTarget(t *test
 	if hello := readScreenWithin(t, observer, 10*time.Second); hello.kind != 2 || hello.helloSession != sessionID || hello.helloPasteKey != nil || hello.helloFlags&helloPaste != 0 {
 		t.Fatalf("VNC Shadow HELLO contains input capability: %+v", hello)
 	}
+	// A newly attached observer deliberately receives no stale pre-consent frame.
+	// An owner-side key event makes the active RFB client request a fresh update.
+	writeScreen(t, owner, inputKey(0x63, true))
+	waitUntil(t, 5*time.Second, "owner VNC input to reach the target", func() bool { return target.sawKey(0x63) })
 	target.change()
 	if frame := readFrame(t, observer); len(frame.png) == 0 {
 		t.Fatalf("VNC Shadow received no recorded frame: %+v", frame)
