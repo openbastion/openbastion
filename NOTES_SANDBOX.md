@@ -7178,3 +7178,14 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Non vérifié ici** : le test réel, qui demande la cible Windows de la CI.
 - **Limite** : en 22 runs, Windows n'a jamais envoyé de Deactivate All sur cette reprise. Ce test n'éprouve donc pas la réactivation elle-même, que couvrent les tests hermétiques.
 - **Suite possible** : supprimer le créneau à la source. `ExtendedMouseButtons` attendrait la fin du logon avant de fermer, ou les tests d'isolation brefs passeraient après `Reactivation`.
+
+## 16 décembre 2026 — Image PostgreSQL : CVE-2026-150246 (shadow-utils)
+
+- **Constaté** : sur #517, Trivy refuse l'image `openbastion-postgres`. Les paquets `login` et `passwd` sont en `1:4.13+dfsg1-1+deb12u2`, alors que Debian a publié le correctif `1:4.13.1+dfsg1-0+deb12u1` (HIGH). `main` était vert le même jour à 07:25 : l'avis est sorti entre-temps.
+- **Fait** :
+  - `login` et `passwd` rejoignent la mise à niveau `--only-upgrade` de `deploy/docker-compose/postgres/Dockerfile`, avec un contrôle de version minimale.
+  - Défaut trouvé au passage : une boucle shell rend le statut de sa dernière itération seulement. Un paquet PAM ou zstd resté vulnérable passait donc le contrôle si le dernier de sa liste était corrigé. Chaque contrôle en boucle sort maintenant en échec.
+- **Vérifié** :
+  - La chaîne de contrôles du `RUN`, exécutée avec un `dpkg-query` simulé : les versions corrigées passent ; un `login` ancien arrête le build (exit 1).
+  - L'ancienne forme de boucle acceptait ce même `login` ancien.
+- **Non vérifié ici** : la construction de l'image et le scan Trivy, car le proxy de la session refuse les dépôts Debian. La CI de #517 les exécute.
