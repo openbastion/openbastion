@@ -360,4 +360,19 @@ describe("User Portal — ADR-0205 notification-only Shadow banner",()=>{
     const decision=calls.find(c=>c.method==="POST"&&c.path===`/sessions/s1/shadow-requests/${requestId}/decision`);
     expect(JSON.parse(String(decision?.body))).toEqual({decision:"approve"});
   });
+
+  it("records an explicit refusal without creating an observation",async()=>{
+    const explicit={request:{...request.request,consentMode:"explicit",status:"pending_consent"}};
+    const {calls}=await openSessions({
+      "GET /me/sessions":{body:{sessions:[session("s1",{protocol:"rdp"})],next:""}},
+      "GET /me/sessions?limit=100&status=active":{body:{sessions:[session("s1",{protocol:"rdp"})],next:""}},
+      "GET /sessions/s1/shadow-requests":{body:explicit},
+      [`POST /sessions/s1/shadow-requests/${requestId}/decision`]:{body:{changed:true}},
+    });
+    await screen.findByText("Une observation en lecture seule est demandée. Elle ne commencera qu'après votre accord explicite.");
+    fireEvent.click(screen.getByRole("button",{name:"Refuser"}));
+    expect(await screen.findByText("Vous avez refusé cette demande d'observation. Aucun écran n'a été partagé.")).toBeTruthy();
+    const decision=calls.find(c=>c.method==="POST"&&c.path===`/sessions/s1/shadow-requests/${requestId}/decision`);
+    expect(JSON.parse(String(decision?.body))).toEqual({decision:"reject"});
+  });
 });
