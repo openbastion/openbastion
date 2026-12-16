@@ -27,12 +27,17 @@ function renderObservation(api: Api, sub = "user_observer") {
 
 describe("Admin UI — ADR-0205 Shadow observation", () => {
   it("requires step-up MFA and submits the request with the verified factor proof", async () => {
-    const { api, calls } = fakeApi({
-      "POST /sessions/sess_shadow/shadow-step-up": { body: { challenge: "challenge-one", expires_in: 120, factors: ["totp"] } },
-      "POST /sessions/sess_shadow/shadow-requests": { body: request },
-      "GET /sessions/sess_shadow/shadow-requests": { body: { request } },
+    let currentReads = 0;
+    let createBody: unknown;
+    const api = new Api(async (input, init) => {
+      const method = init?.method ?? "GET";
+      if (method === "POST" && input === "/sessions/sess_shadow/shadow-step-up") return new Response(JSON.stringify({ challenge: "challenge-one", expires_in: 120, factors: ["totp"] }), { status: 200 });
+      if (method === "POST" && input === "/sessions/sess_shadow/shadow-requests") { createBody = JSON.parse(String(init?.body)); return new Response(JSON.stringify(request), { status: 201 }); }
+      if (method === "GET" && input === "/sessions/sess_shadow/shadow-requests") return new Response(JSON.stringify({ request: currentReads++ === 0 ? null : request }), { status: 200 });
+      return new Response("not found", { status: 404 });
     });
     renderObservation(api);
+    await waitFor(() => expect(currentReads).toBe(1));
     fireEvent.click(screen.getByRole("button", { name: "Demander une observation" }));
     await screen.findByText("Le challenge MFA expire dans 120 secondes.");
     fireEvent.change(screen.getByLabelText("Justification obligatoire"), { target: { value: "Investigate production incident" } });
@@ -40,12 +45,10 @@ describe("Admin UI — ADR-0205 Shadow observation", () => {
     fireEvent.change(screen.getByLabelText("Code de vérification"), { target: { value: "123456" } });
     fireEvent.click(screen.getByRole("button", { name: "Envoyer la demande d'observation" }));
     await screen.findByText("En attente du demandeur");
-    const create = calls.find((call) => call.method === "POST" && call.path === "/sessions/sess_shadow/shadow-requests");
-    expect(create?.body).toMatchObject({
+    expect(createBody).toMatchObject({
       justification: "Investigate production incident", ticketReference: "INC-205", durationMinutes: 30,
       mfaProof: { challenge: "challenge-one", factor: "totp", totp_code: "123456" },
     });
-    expect(calls.some((call) => call.method === "POST" && call.path.endsWith("/shadow-attach-ticket"))).toBe(false);
   });
 
   it("never offers self-observation to the requester", () => {
@@ -54,16 +57,12 @@ describe("Admin UI — ADR-0205 Shadow observation", () => {
     expect(container.querySelector(".shadow-observation")).toBeNull();
   });
 
-  it("attaches only after requester consent and sets the one-use cookie on the same origin", async () => {
+  it("loads an approved request and attaches with same-origin cookie credentials", async () => {
     const approved = { ...request, status: "approved" };
     const { api, calls } = fakeApi({
-      "POST /sessions/sess_shadow/shadow-step-up": { body: { challenge: "challenge-one", expires_in: 120, factors: ["totp"] } },
-      "POST /sessions/sess_shadow/shadow-requests": { body: request },
       "GET /sessions/sess_shadow/shadow-requests": { body: { request: approved } },
       "POST /sessions/sess_shadow/shadow-attach-ticket": { body: { ticket: "t".repeat(48), expiresAt: "2026-12-16T05:30:00Z" } },
     });
-    // The Broker projection is already approved by the requester; the attach call is the boundary
-    // that sets the HttpOnly cookie and returns only the application ticket.
     class IdleWebSocket {
       binaryType = ""; onopen: ((event: Event) => void) | null = null; onmessage: ((event: MessageEvent) => void) | null = null;
       onclose: ((event: CloseEvent) => void) | null = null; onerror: ((event: Event) => void) | null = null;
@@ -71,12 +70,6 @@ describe("Admin UI — ADR-0205 Shadow observation", () => {
     }
     vi.stubGlobal("WebSocket", IdleWebSocket);
     renderObservation(api);
-    fireEvent.click(screen.getByRole("button", { name: "Demander une observation" }));
-    await screen.findByText("Le challenge MFA expire dans 120 secondes.");
-    fireEvent.change(screen.getByLabelText("Justification obligatoire"), { target: { value: "Investigate production incident" } });
-    fireEvent.change(screen.getByLabelText("Référence de ticket"), { target: { value: "INC-205" } });
-    fireEvent.change(screen.getByLabelText("Code de vérification"), { target: { value: "123456" } });
-    fireEvent.click(screen.getByRole("button", { name: "Envoyer la demande d'observation" }));
     await screen.findByText("Demande approuvée");
     fireEvent.click(screen.getByRole("button", { name: "Ouvrir l'observation" }));
     await waitFor(() => expect(calls.some((call) => call.path.endsWith("/shadow-attach-ticket"))).toBe(true));

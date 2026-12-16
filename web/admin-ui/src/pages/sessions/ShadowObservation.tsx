@@ -1,4 +1,4 @@
-import { FormEvent, useRef, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import { sign } from "@openbastion/auth-ui";
 import { Button, Form, FormField, Input, Select, Textarea, hintClass, surfaceClass, panelClass } from "@openbastion/ui";
 import { ApiError, SecretActionStepUpChallenge, Session, sessionPath } from "../../shared/api";
@@ -68,6 +68,19 @@ export function ShadowObservation({ session }: { session: Session }) {
   const [error, setError] = useState<string>();
   const [notice, setNotice] = useState<string>();
   const inFlight = useRef(false);
+
+  useEffect(() => {
+    if (session.status !== "active" || (session.protocol !== "rdp" && session.protocol !== "vnc") || !who?.sub || who.sub === session.requestedBy) return;
+    let disposed = false;
+    void api.request<unknown>("GET", `${sessionPath(session.id)}/shadow-requests`).then((raw) => {
+      if (disposed) return;
+      const current = validRequest(raw, session, who.sub);
+      if (current) setRequest(current);
+    }).catch((err) => {
+      if (!disposed && !(err instanceof ApiError && err.status === 404)) setError(errorText(err));
+    });
+    return () => { disposed = true; };
+  }, [api, session.id, session.protocol, session.requestedBy, session.status, who?.sub]);
 
   if (session.status !== "active" || (session.protocol !== "rdp" && session.protocol !== "vnc") || !who?.sub || who.sub === session.requestedBy) return null;
 
