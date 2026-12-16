@@ -12,4 +12,4 @@
 .shadow-viewer { display: grid; gap: var(--ob-space-3, 0.75rem); margin-top: var(--ob-space-3, 0.75rem); }
 .shadow-viewer-heading { display: flex; align-items: center; justify-content: space-between; gap: var(--ob-space-3, 0.75rem); }
 .shadow-viewer-heading h3, .shadow-viewer-heading p { margin: 0; }
-.shadow-viewer-canvas { display: block; width: 100%; max-width: 100%; height: auto; min-height: 12rem; object-fit: contain; background: #101318; pointer-events: none; user-select: none; }
+.shadow-viewer-canvas { display: block; width: 100%; max-width: 100%; height: auto; min-height: 12rem; object-fit: contain; background: var(--ob-color-bg-surface-muted); pointer-events: none; user-select: none; }
