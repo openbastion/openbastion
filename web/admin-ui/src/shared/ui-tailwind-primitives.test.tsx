@@ -345,6 +345,10 @@ describe("form, feedback, surface, overlay, navigation, content, page and screen
       // The reference panels, their heading and badge, the unavailable panel, the requests section and the
       // approval cards (family 26): utilities of shared/ui/reference-classes.ts.
       if (/(["'` ]|_\.)(reference-(panel|panel-heading|panel-badge|unavailable|section|section-heading)|approval-(cards|card|card-time|card-account|card-reason))(["'` ]|\])/.test(text)) converted.push(file);
+      // The reference cards, rows, state pills, facts and the chrome link (family 27): utilities of
+      // shared/ui/reference-classes.ts, one class per tone and layout. A class once built from a prefix
+      // (`reference-card--${tone}`) is caught by its prefix.
+      if (/(["'` ]|_\.)(reference-(card(--[a-z]*|-head|-heading|-subtitle|-rows|-foot)?|row(-mark|-copy|-title|-description)?|state(--[a-z]*)?|facts(--stacked|-action)?|fact|link--chrome))(["'` ]|\]|\$)/.test(text)) converted.push(file);
       // The reference filter bar (family 24): utilities of shared/ui/reference-classes.ts.
       if (/["'` ](reference-(table-toolbar|search|select|toolbar-action))["'` ]/.test(text)) converted.push(file);
       // The builder's id (`account-filter-builder`, its trigger's aria-controls) is not a class.

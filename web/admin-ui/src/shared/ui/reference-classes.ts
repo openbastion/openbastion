@@ -197,3 +197,84 @@ export const approvalCardClass = [
 export const approvalCardTimeClass = "text-fg-tertiary text-[0.688rem] whitespace-nowrap";
 export const approvalCardAccountClass = "p-0 text-fg-secondary bg-transparent font-mono text-[0.75rem]";
 export const approvalCardReasonClass = "text-fg-secondary text-[0.75rem] leading-[1.45]";
+
+// The cards, rows, states and facts of the settings and infrastructure screens (ADR-0167,
+// family 27). A card's tone and a list's layout are props of ReferenceCard and ReferenceFacts:
+// each state has its own complete class, so no state depends on a descendant rule outweighing
+// the element's own rule, nor on the order Tailwind emits two rules of the same weight.
+export type ReferenceCardTone = "surface" | "chrome" | "accent";
+
+const referenceCardBaseClass = "grid [align-content:start] gap-0 min-w-0 [padding:1.35rem_var(--ob-reference-card-padding-x)_0] border rounded-[var(--ob-reference-card-radius)]";
+export const referenceCardClass: Record<ReferenceCardTone, string> = {
+  surface: `${referenceCardBaseClass} text-fg bg-surface border-edge [box-shadow:var(--ob-shadow-sm)]`,
+  chrome: `${referenceCardBaseClass} text-[color:var(--ob-color-chrome-text)] bg-[color:var(--ob-color-chrome-card)] border-[color:var(--ob-color-chrome-card)] [box-shadow:var(--ob-shadow-sm)]`,
+  accent: `${referenceCardBaseClass} text-fg bg-accent-subtle border-edge-accent [box-shadow:none]`,
+};
+export const referenceCardHeadClass = "flex items-start justify-between gap-[1rem] [@media(max-width:760px)]:flex-wrap";
+export const referenceCardHeadingClass = "grid gap-[0.35rem] min-w-0";
+const referenceCardTitleBaseClass = "m-0 font-[weight:var(--ob-font-weight-bold)] tracking-[-0.01em]";
+export const referenceCardTitleClass: Record<ReferenceCardTone, string> = {
+  surface: `${referenceCardTitleBaseClass} text-fg text-[length:var(--ob-reference-card-title-size)]`,
+  chrome: `${referenceCardTitleBaseClass} text-[color:var(--ob-color-chrome-text)] text-[length:var(--ob-reference-card-title-size)]`,
+  // The note cards of the reference carry a smaller title.
+  accent: `${referenceCardTitleBaseClass} text-fg text-[0.9rem]`,
+};
+const referenceCardSubtitleBaseClass = "text-[length:var(--ob-reference-card-subtitle-size)] leading-[1.45]";
+export const referenceCardSubtitleClass: Record<ReferenceCardTone, string> = {
+  surface: `${referenceCardSubtitleBaseClass} text-fg-secondary`,
+  chrome: `${referenceCardSubtitleBaseClass} text-[color:var(--ob-color-chrome-muted)]`,
+  accent: `${referenceCardSubtitleBaseClass} text-fg-secondary`,
+};
+export const referenceCardRowsClass = "grid gap-0 mt-[0.85rem]";
+const referenceCardFootBaseClass = "[margin:0.9rem_0_0] pb-[1.2rem] text-[length:var(--ob-reference-helper-size)] leading-[1.5] [&_a]:no-underline";
+export const referenceCardFootClass: Record<ReferenceCardTone, string> = {
+  surface: `${referenceCardFootBaseClass} text-fg-tertiary`,
+  chrome: `${referenceCardFootBaseClass} text-[color:var(--ob-color-chrome-muted)]`,
+  accent: `${referenceCardFootBaseClass} text-fg-tertiary`,
+};
+// A card whose table runs edge to edge (Connecteurs): its header and its note keep the inset.
+export const referenceCardInsetHeadAndFootClass = "[&>header]:px-[var(--ob-reference-card-padding-x)] [&>p]:px-[var(--ob-reference-card-padding-x)]";
+export const referenceChromeLinkClass = "inline-flex items-center gap-[0.4rem] text-[color:var(--ob-color-chrome-accent)] text-[length:var(--ob-reference-row-description-size)] font-[600] no-underline [&:hover]:underline";
+
+// A row: a round mark, a title, one line of detail, and the state on the right.
+export const referenceRowClass = "flex items-start gap-[0.9rem] [padding:0.85rem_0] border-b border-b-[color:var(--ob-color-bg-surface-muted)] first:pt-[0.35rem] last:[border-bottom:0] last:pb-[0.9rem]";
+export const referenceRowMarkClass = "grid place-items-center flex-[0_0_auto] w-[var(--ob-reference-row-mark-size)] h-[var(--ob-reference-row-mark-size)] text-accent bg-accent-subtle rounded-[50%] text-[0.8125rem] font-[700] leading-[1]";
+export const referenceRowCopyClass = "grid gap-[0.3rem] flex-[1_1_auto] min-w-0";
+export const referenceRowTitleClass = "text-fg text-[length:var(--ob-reference-row-title-size)] font-[600] leading-[1.35]";
+export const referenceRowDescriptionClass = "text-fg-secondary text-[length:var(--ob-reference-row-description-size)] leading-[1.45]";
+
+const referenceStateBaseClass = "inline-flex items-center justify-center flex-[0_0_auto] min-h-[1.5rem] [padding:0.15rem_0.65rem] border rounded-[var(--ob-reference-pill-radius)] text-[length:var(--ob-reference-state-size)] font-[600] whitespace-nowrap";
+export const referenceStateClass = {
+  accent: `${referenceStateBaseClass} text-accent bg-accent-subtle border-edge-accent`,
+  success: `${referenceStateBaseClass} text-success bg-success-subtle border-edge-success`,
+  quiet: `${referenceStateBaseClass} text-fg-tertiary bg-surface-muted border-edge`,
+  chrome: `${referenceStateBaseClass} text-[color:var(--ob-color-chrome-accent)] bg-[color:var(--ob-color-chrome-card-raised)] border-transparent`,
+};
+
+// Label/value pairs of the side panels; a stacked list puts the value under its label.
+export const referenceFactsClass = "grid gap-[1.1rem] [margin:0.9rem_0_1.2rem]";
+export const referenceFactClass = {
+  inline: "grid grid-cols-[8.75rem_minmax(0,1fr)] gap-[0.65rem] items-baseline [@media(max-width:760px)]:grid-cols-[minmax(0,1fr)] [@media(max-width:760px)]:gap-[0.15rem]",
+  stacked: "grid grid-cols-[minmax(0,1fr)] gap-[0.25rem] items-baseline",
+};
+export const referenceFactLabelClass = {
+  surface: "text-fg-secondary text-[length:var(--ob-reference-row-description-size)]",
+  chrome: "text-[color:var(--ob-color-chrome-muted)] text-[length:var(--ob-reference-row-description-size)]",
+};
+const referenceFactValueBaseClass = "m-0 text-[length:var(--ob-reference-row-description-size)] [overflow-wrap:anywhere]";
+const referenceFactValueClasses = {
+  chrome: `${referenceFactValueBaseClass} text-[color:var(--ob-color-chrome-text)]`,
+  chromeUnavailable: `${referenceFactValueBaseClass} text-[color:var(--ob-color-chrome-muted)]`,
+  inline: `${referenceFactValueBaseClass} text-fg`,
+  stacked: `${referenceFactValueBaseClass} text-fg-secondary`,
+  unavailable: `${referenceFactValueBaseClass} text-fg-tertiary`,
+};
+// A value the public API cannot produce is quieter, in every tone and layout.
+export function referenceFactValueClass({ chrome, stacked, unavailable }: { chrome: boolean; stacked: boolean; unavailable: boolean }): string {
+  const color = chrome
+    ? unavailable ? referenceFactValueClasses.chromeUnavailable : referenceFactValueClasses.chrome
+    : unavailable ? referenceFactValueClasses.unavailable : stacked ? referenceFactValueClasses.stacked : referenceFactValueClasses.inline;
+  const weight = unavailable ? "font-[500]" : stacked ? "font-[400]" : "font-[600]";
+  return `${color} ${weight}`;
+}
+export const referenceFactsActionClass = "inline-flex items-center gap-[0.4rem] [justify-self:start] mb-[1.2rem]";
