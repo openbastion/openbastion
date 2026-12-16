@@ -165,7 +165,7 @@ jobs:
             echo "SHADOW_ATTACH_REDIS_ENCRYPTION_KEY=$shadow_encryption_key"
           } >> "$GITHUB_ENV"
       - name: Verify production mTLS Redis and cross-replica Gateway lifecycle
-        run: GOWORK=$PWD/go.work go test -race ./services/access/api-gateway/internal/infrastructure ./services/access/api-gateway/internal/interfaces -run '^(TestSSHTerminalRedisStoreMutualTLSLifecycle|TestGatewaySSHTerminalRedisCrossReplicaRevocation|TestShadowAttachRedisStoreMutualTLSLifecycle)$' -count=1 -v -timeout=90s
+        run: GOWORK=$PWD/go.work go test -race ./services/access/api-gateway/internal/infrastructure ./services/access/api-gateway/internal/interfaces -run '^(TestSSHTerminalRedisStoreMutualTLSLifecycle|TestGatewaySSHTerminalRedisCrossReplicaRevocation|TestShadowAttachRedisStoreMutualTLSLifecycle|TestGatewayShadowAttachRedisCrossReplicaWebSocket)$' -count=1 -v -timeout=90s
       - name: Show ephemeral Redis diagnostics on failure
         if: failure()
         run: docker logs openbastion-redis-mtls || true
