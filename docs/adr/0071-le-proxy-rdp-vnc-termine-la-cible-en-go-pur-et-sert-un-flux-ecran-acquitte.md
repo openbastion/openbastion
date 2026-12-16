@@ -1872,3 +1872,13 @@ Le drapeau `KBDFLAGS_EXTENDED` est donc bien transmis et lu. Seule la touche Win
   - une notification de logon jamais vue rend `TestReadBitmapUpdateRecordsTheLogonNotification` rouge ; contre Windows, elle épuiserait les 3 tentatives.
 
 **Limite** : en 22 runs, Windows (2019 comme 2022) n'a jamais envoyé de Deactivate All sur cette reprise. Le suivi de la réactivation n'est donc éprouvé que par les tests hermétiques et par le serveur shadow de FreeRDP, pas par ce test Windows.
+
+## 2026-12-16 — Le créneau « currently busy » supprimé à la source
+
+**Constaté** : dans 12 des 16 jobs dont l'artefact était lisible (runs 49738279802, 49751097254 et 49755337712), la session ouverte après `LogoffEndsTheSession` reçoit des erreurs de transition (événement 36 du `LocalSessionManager`) avant son logon (événement 21). Le cas touche 2019 et 2022. L'étape `ExtendedMouseButtons` fermait ce logon 0,3 à 0,5 s après l'avoir ouvert ; les connexions brèves suivantes tombaient alors dessus, d'où le créneau de 31 s décrit ci-dessus.
+
+**Décidé** : `TestRDPWindows_ExtendedMouseButtons` attend que Windows notifie le logon, 90 s au plus, avant de cliquer et de fermer. Un logon jamais notifié est un échec. Ses clics vont désormais au bureau de l'utilisateur, plus à l'écran de logon. L'ordre des tests d'isolation ne change pas. Le nouvel essai de `Reactivation` reste, pour le cas où Windows ne rend la session à aucune connexion. L'étape « What Windows logged » imprime à chaque run les événements 21, 23 et 36 depuis la déconnexion, et compte les erreurs avant le logon.
+
+**Prouvé sans Windows** : `TestWaitForWindowsLogon` (4 cas), 5 mutations rouges.
+
+**Prouvé contre Windows** (run 49789890708, PR #519) : sur les 5 cibles de la matrice, 0 erreur 36 avant le logon et 0 événement 36 sur EvLogon ; avant le changement, ces erreurs touchaient 12 jobs sur 16. `Reactivation` passe à la première tentative sur les 5 cibles. Ce n'est qu'un run : le nouvel essai reste (NOTES_SANDBOX, 16 décembre 2026).
