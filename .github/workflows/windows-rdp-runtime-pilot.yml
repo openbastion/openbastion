@@ -14,7 +14,22 @@ concurrency:
   group: windows-rdp-runtime-service-pilot
   cancel-in-progress: false
 jobs:
+  validate:
+    name: Validate immutable Windows image reference
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Validate the immutable image reference before any image is pulled
+        env:
+          IMAGE_REF: ${{ inputs.image_ref }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$IMAGE_REF" =~ ^ghcr\.io/openbastion/iso-windows/windows-server-2022@sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::image_ref must be the published Windows Server 2022 package pinned by a full sha256 digest"
+            exit 1
+          fi
   pilot:
+    needs: validate
     name: RDP against preinstalled Windows Server 2022 service
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -52,15 +67,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Validate the immutable image reference and KVM
-        env:
-          IMAGE_REF: ${{ inputs.image_ref }}
+      - name: Verify KVM availability
         run: |
           set -euo pipefail
-          if [[ ! "$IMAGE_REF" =~ ^ghcr\.io/openbastion/iso-windows/windows-server-2022@sha256:[0-9a-f]{64}$ ]]; then
-            echo "::error::image_ref must be the published Windows Server 2022 package pinned by a full sha256 digest"
-            exit 1
-          fi
           if [ ! -e /dev/kvm ]; then
             echo "::error::this runner has no /dev/kvm"
             exit 1
