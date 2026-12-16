@@ -100,7 +100,7 @@ export function ShadowViewer({ sessionId, protocol, attach, ticket, onStop }: {
       <div className="shadow-viewer-heading">
         <div>
           <h3>{t("sessions.shadow.viewerTitle")}</h3>
-          <p className={hintClass} role="status">{status === "live" ? t("sessions.shadow.live") : status === "connecting" ? t("sessions.shadow.connecting") : problem ?? t("sessions.shadow.ended")}</p>
+          <p data-slot="hint" className={hintClass} role="status">{status === "live" ? t("sessions.shadow.live") : status === "connecting" ? t("sessions.shadow.connecting") : problem ?? t("sessions.shadow.ended")}</p>
         </div>
         <Button type="button" variant="danger" onClick={onStop}>{t("sessions.shadow.stop")}</Button>
       </div>

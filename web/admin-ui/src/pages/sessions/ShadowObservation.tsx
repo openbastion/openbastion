@@ -179,11 +179,11 @@ export function ShadowObservation({ session }: { session: Session }) {
   return (
     <section className={`${surfaceClass} ${panelClass} shadow-observation`} aria-labelledby={`shadow-observation-${session.id}`}>
       <h3 id={`shadow-observation-${session.id}`}>{t("sessions.shadow.title")}</h3>
-      <p className={hintClass}>{t("sessions.shadow.description")}</p>
+      <p data-slot="hint" className={hintClass}>{t("sessions.shadow.description")}</p>
       {!challenge && !request ? <Button type="button" variant="secondary" disabled={busy} onClick={() => void begin()}>{t("sessions.shadow.request")}</Button> : null}
       {challenge ? (
         <div className="shadow-observation-form" aria-busy={busy}>
-          <p className={hintClass}>{t("sessions.shadow.stepUpExpires", { seconds: challenge.expires_in })}</p>
+          <p data-slot="hint" className={hintClass}>{t("sessions.shadow.stepUpExpires", { seconds: challenge.expires_in })}</p>
             <FormField id={`shadow-justification-${session.id}`} label={t("sessions.shadow.justification")} required>
               <Textarea value={justification} maxLength={1024} onChange={(event) => setJustification(event.target.value)} required />
             </FormField>
@@ -195,7 +195,7 @@ export function ShadowObservation({ session }: { session: Session }) {
                 {[5, 10, 15, 30, 45, 60].map((minutes) => <option key={minutes} value={minutes}>{minutes} min</option>)}
               </Select>
             </FormField>
-            <p className={hintClass}>{t("sessions.shadow.mfaHint")}</p>
+            <p data-slot="hint" className={hintClass}>{t("sessions.shadow.mfaHint")}</p>
             {challenge.factors.includes("totp") ? (
               <Form onSubmit={submitTOTP} aria-label={t("sessions.shadow.totpForm")}>
                 <FormField id={`shadow-totp-${session.id}`} label={t("secondFactor.codeLabel")} required>
