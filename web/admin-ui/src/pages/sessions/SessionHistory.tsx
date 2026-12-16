@@ -6,7 +6,7 @@ import { Notice } from "../../shared/Notice";
 import { StatusBadge } from "../../shared/ui/StatusBadge";
 import { Badge, Button, Form, Input, Label, Select, cn, emptyStateClass, surfaceClass, visuallyHiddenClass } from "@openbastion/ui";
 import { toolbarDateClass } from "./sessions-classes";
-import { referenceAddressClass, referenceCellMutedClass, referenceCellNoteClass, referenceIdentifierClass, referencePagerClass, referencePanelClass, referencePanelHeadingClass, referencePillClass, referenceSearchClass, referenceSelectClass, referenceTableClass, referenceTableFooterClass, referenceTableRangeClass, referenceTableToolbarClass, referenceTableWrapClass } from "../../shared/ui/reference-classes";
+import { referenceAddressClass, referenceCellMutedClass, referenceCellNoteClass, referenceIdentifierClass, referenceMockTableBadgesClass, referenceMockTableClass, referencePagerClass, referencePanelClass, referencePanelHeadingClass, referencePillClass, referenceSearchClass, referenceSelectClass, referenceTableClass, referenceTableFooterClass, referenceTableRangeClass, referenceTableToolbarClass, referenceTableWrapClass } from "../../shared/ui/reference-classes";
 import { ChevronDown, Search } from "@openbastion/icons";
 
 function datePart(date: Date): string {
@@ -165,7 +165,7 @@ export function SessionHistory() {
       {!loading && page && page.sessions.length === 0 ? <p data-slot="empty-state" className={emptyStateClass}>{t("sessions.history.empty")}</p> : null}
       {!loading && page && page.sessions.length > 0 ? (
         <div className={referenceTableWrapClass}>
-          <table className={cn(referenceTableClass, "session-history-table")}>
+          <table className={cn(referenceTableClass, referenceMockTableClass, referenceMockTableBadgesClass)}>
             <caption className={visuallyHiddenClass}>{t("sessions.history.caption")}</caption>
             <thead><tr>
               <th scope="col">{t("sessions.columns.user")}</th>

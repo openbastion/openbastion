@@ -99,8 +99,8 @@ export const referenceToolbarActionClass = [
 // The tables of the reference screens (ADR-0167, family 25). The table also carries the data-table
 // class (`dataTableClass`, @openbastion/ui) on some screens: `cn` keeps this width and this size. The
 // header and body cells are descendant variants of the table, `.x thead th` (0,1,2), of the weight of
-// `[data-slot="data-table"] thead th` in primitives.css, which they still follow; the section-09 rules
-// of styles.css (`.account-table thead th`, of the same weight) still come after them.
+// `[data-slot="data-table"] thead th` in primitives.css, which they still follow. The mockup's tables
+// compose referenceMockTableClass after this one with cn (below).
 export const referenceTableWrapClass = "overflow-x-auto";
 export const referenceTableClass = [
   "w-full min-w-[60rem] [border-collapse:separate] [border-spacing:0] text-[length:var(--ob-reference-table-font-size)]",
@@ -114,6 +114,30 @@ export const referenceTableClass = [
 ].join(" ");
 // The connectors table of Infrastructure is narrower (44rem); `cn` puts it in place of 60rem.
 export const referenceTableNarrowClass = "min-w-[44rem]";
+
+// The monospace stack of the mockup (section 09 of styles.css, ADR-0164). The spaces after its commas
+// are written `_`: without them, the property's computed value changes.
+export const referenceMockMonoClass = `[--ob-mock-mono:"JetBrains_Mono",_"Fira_Code",_ui-monospace,_SFMono-Regular,_Menlo,_Monaco,_Consolas,_monospace]`;
+// The mockup's tables, the accounts, the session history and the audit journal (ADR-0167, family 29):
+// mono headers, a row hover and accent identifiers. Composed after referenceTableClass with cn, which
+// drops the header size, tracking and case of that class, as the section-09 rules (of the same weight,
+// later) replaced them. The row hover is `[&_tbody_tr:hover]:`, not `hover:`, which adds
+// `@media (hover: hover)`. The identifiers take one more element, `table.x code` (0,1,2): `.account-table
+// code` (0,1,1) won over the cell note's `[&_code]:` (0,1,1) by coming after it in styles.css, which a
+// utility never does.
+export const referenceMockTableClass = [
+  referenceMockMonoClass,
+  "[&_thead_th]:font-[family-name:var(--ob-mock-mono)] [&_thead_th]:text-[0.68rem] [&_thead_th]:tracking-[0.02em] [&_thead_th]:normal-case",
+  "[&_tbody_tr]:[transition:background-color_120ms_ease] [&_tbody_tr:hover]:bg-surface-muted",
+  "[table&_code]:font-[family-name:var(--ob-mock-mono)] [table&_code]:font-[600] [table&_code]:text-accent-ink",
+].join(" ");
+// The badges of the session history and of the audit journal: mono, with a 0.35rem radius,
+// `.x [data-slot=badge]` (0,2,0), the weight of the rule they replace.
+export const referenceMockTableBadgesClass = "[&_[data-slot=badge]]:font-[family-name:var(--ob-mock-mono)] [&_[data-slot=badge]]:rounded-[0.35rem]";
+// The accounts table keeps its actions in a narrow column that wraps, so the reference columns stay
+// readable without scrolling sideways: `.x td[data-slot=table-actions]` (0,2,1), after the 20rem minimum
+// of the data table in primitives.css, of the same weight.
+export const referenceAccountTableClass = "[&_td[data-slot=table-actions]]:min-w-0 [&_td[data-slot=table-actions]]:w-[1%]";
 
 // The cells: the identifier, the address, the note under them, and the muted or warning value.
 export const referenceIdentifierClass = "block text-fg text-[length:var(--ob-reference-table-font-size)] font-[600]";
