@@ -7193,3 +7193,8 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Non vérifié ici** : le test réel, qui demande la cible Windows de la CI.
 - **Limite** : en 22 runs, Windows n'a jamais envoyé de Deactivate All sur cette reprise. Ce test n'éprouve donc pas la réactivation elle-même, que couvrent les tests hermétiques.
 - **Suite possible** : supprimer le créneau à la source. `ExtendedMouseButtons` attendrait la fin du logon avant de fermer, ou les tests d'isolation brefs passeraient après `Reactivation`.
+- **Corrigé ensuite, défaut de cette PR** :
+  - Sur la CI de #517 (run 49769819904, 2022 fr-FR), le test a bloqué jusqu'au délai de 30 min, juste après la connexion 1 de la tentative 1.
+  - Cause : la lecture de la session tenait son verrou et appelait `ErrorInfo`, qui le reprend. Le verrou n'est pas réentrant. Ce chemin ne tourne que contre Windows : aucun test hermétique ne le parcourait.
+  - Fait : la lecture est extraite (`reactivationConnectionOf`) et lit le Set Error Info avant de prendre le verrou.
+  - Vérifié : `TestReactivationConnectionOf` est rouge avant (blocage détecté en 2 s), vert après. Quatre mutations sont rouges : retour sous le verrou, Set Error Info, logon ou fin du flux non lus. `go test ./pkg/rdp` vert (11,1 s).

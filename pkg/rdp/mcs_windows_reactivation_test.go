@@ -167,9 +167,7 @@ func TestRDPWindowsIsolation_Reactivation(t *testing.T) {
 				_ = os.WriteFile(filepath.Join(dir, png), run.last, 0o644)
 			}
 			run.done() // the session stays on the target, disconnected
-			run.session.mu.Lock()
-			seen[i-1] = reactivationConnection{logonNotified: run.session.logonNotified, reactivations: run.session.reactivations, stream: werr, errorInfo: errorInfoOf(run.session)}
-			run.session.mu.Unlock()
+			seen[i-1] = reactivationConnectionOf(run.session, werr)
 			time.Sleep(5 * time.Second)
 		}
 		return seen
@@ -188,6 +186,16 @@ type reactivationConnection struct {
 	reactivations int
 	stream        error // how the stream ended: nil when it went quiet
 	errorInfo     int64 // the last Set Error Info, -1: none
+}
+
+// reactivationConnectionOf reads what a connection saw, from its session and how its stream ended.
+// ErrorInfo takes the session's lock itself: read before it is held, never under it.
+func reactivationConnectionOf(s *CredSSPClientSession, stream error) reactivationConnection {
+	seen := reactivationConnection{stream: stream, errorInfo: errorInfoOf(s)}
+	s.mu.Lock()
+	seen.logonNotified, seen.reactivations = s.logonNotified, s.reactivations
+	s.mu.Unlock()
+	return seen
 }
 
 // reactivationVerdict judges one attempt: two connections to the same session.

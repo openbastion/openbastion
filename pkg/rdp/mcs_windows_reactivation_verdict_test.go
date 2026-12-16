@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The decision of TestRDPWindowsIsolation_Reactivation, without Windows: what each attempt saw, as
@@ -82,5 +83,26 @@ func TestReactivationAttempts(t *testing.T) {
 	calls := 0
 	if failures := reactivationAttempts(0, func(int) [2]reactivationConnection { calls++; return windowsBusyAttempt }, func(int) {}); len(failures) == 0 || calls != 1 {
 		t.Fatalf("bound 0: failures %q after %d attempt(s)", failures, calls)
+	}
+}
+
+// TestReactivationConnectionOf reads a session as the Windows test does after each connection. CI of
+// #517 (run 49769819904, Windows Server 2022 fr-FR): the read held the session's lock while asking
+// ErrorInfo for it again, and the test hung until its 30 min timeout. Here, a hang fails in 2 s.
+func TestReactivationConnectionOf(t *testing.T) {
+	s := &CredSSPClientSession{logonNotified: true, reactivations: 2, errorInfo: errInfoDriverNotReady, errorInfoReceived: true}
+	read := make(chan reactivationConnection, 1)
+	go func() { read <- reactivationConnectionOf(s, ErrSessionEnded) }()
+	select {
+	case got := <-read:
+		if !got.logonNotified || got.reactivations != 2 || got.errorInfo != errInfoDriverNotReady || !errors.Is(got.stream, ErrSessionEnded) {
+			t.Fatalf("read %+v", got)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the read did not return: the session's lock is taken twice")
+	}
+	empty := reactivationConnectionOf(&CredSSPClientSession{}, nil)
+	if empty.logonNotified || empty.reactivations != 0 || empty.errorInfo != -1 || empty.stream != nil {
+		t.Fatalf("empty session read %+v", empty)
 	}
 }
