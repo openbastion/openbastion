@@ -1849,3 +1849,26 @@ Le drapeau `KBDFLAGS_EXTENDED` est donc bien transmis et lu. Seule la touche Win
 
 **Non éprouvé** : on ne sait pas si les Windows de la CI envoient de l'AYCoCg à `CLL` 2 ou plus sur ce chemin. Les captures à 32 bpp le montreront s'ils le font.
 
+
+## 2026-12-16 — `Reactivation` : quand Windows ne rend la session à aucune connexion
+
+**Constaté** : sur Windows Server 2019, `TestRDPWindowsIsolation_Reactivation` a échoué 4 fois sur 10 depuis le 14 décembre (runs 49233568581, 49649141876, 49738279802, 49755337712). Chaque fois, les deux connexions ont le même bilan : flux calme, aucune notification de logon, aucune réactivation, aucun Set Error Info. Sur les 11 runs antérieurs, aucun échec.
+
+**Cause établie** :
+- Les deux écrans (`reactivation-1.png`, `reactivation-2.png`) affichent le refus de Windows : « Remote Desktop Services is currently busy. Please try again in a few minutes ».
+- Le journal `LocalSessionManager` de Windows donne le déroulé. Depuis le 14 décembre, le job 2019 enchaîne directement `LogoffEndsTheSession`, puis l'étape `ExtendedMouseButtons` : un nouveau logon, coupé 0,4 s après son ouverture. Viennent ensuite `MouseXSlowPath` et `MouseRelativeFastAndSlowPath`, deux connexions brèves.
+- L'une d'elles arrive pendant ce premier logon : « transitioning from Connected in response to EvLogon » (événement 36).
+- Windows garde alors la session de l'utilisateur 31 s (mesuré deux fois). Pendant ce temps, il place chaque connexion dans une session temporaire (4) qui affiche le message, sans logon.
+- Les deux connexions de `Reactivation` tombent dans cette fenêtre. Le test suivant, `Reconnect`, arrive après et retrouve la session 3.
+- Le flux n'en dit rien : ni PDU, ni erreur. Le codec n'est pas en cause.
+
+**Décidé** : le test réessaie dans ce seul cas, où Windows ne donne la session à aucune des deux connexions (`windowsHandedNoSession` : flux calme, sans logon, sans réactivation, sans Set Error Info, sur les deux connexions). Il fait 3 tentatives au plus, à 60 s d'intervalle. Une tentative qui a atteint la session est jugée une seule fois, par les mêmes contrôles qu'avant (logon notifié à la reprise, aucun flux refusé). Après la dernière tentative, l'échec dit que Windows n'a rendu aucune session.
+
+**Prouvé**, sans Windows :
+- `TestReactivationVerdict` et `TestReactivationAttempts` sont rouges avant le changement, sur le cas mesuré en CI.
+- Huit mutations de la décision sont rouges : un nouvel essai pour tout échec, le logon de la reprise non exigé, un essai malgré un logon, un flux arrêté, un Set Error Info ou une réactivation, des tentatives sans borne, et des tentatives épuisées qui passent.
+- Le codec reste couvert par ses tests hermétiques :
+  - une Deactivate All non suivie, ou une reprise qui garde l'ancien partage, rendent `TestReadBitmapUpdateReactivates` rouge ;
+  - une notification de logon jamais vue rend `TestReadBitmapUpdateRecordsTheLogonNotification` rouge ; contre Windows, elle épuiserait les 3 tentatives.
+
+**Limite** : en 22 runs, Windows (2019 comme 2022) n'a jamais envoyé de Deactivate All sur cette reprise. Le suivi de la réactivation n'est donc éprouvé que par les tests hermétiques et par le serveur shadow de FreeRDP, pas par ce test Windows.

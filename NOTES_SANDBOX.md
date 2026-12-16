@@ -7170,3 +7170,31 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
   - Moitié statique : Admin UI 1 895 → 1 919 règles, portail 1 370 → 1 346, ordre identique. CSS : Admin UI 159,75 → 160,60 ko, portail 122,96 → 120,05 ko.
   - `make ui-test ui-build` vert (512, 314).
 - **Suite** : le reste de la section 16 (`reference-panel`, sections, cartes d'approbation, état indisponible, en-têtes de panneau), les tableaux de la maquette (section 09), puis les sections 17 à 19.
+
+## 16 décembre 2026 — `TestRDPWindowsIsolation_Reactivation` : Windows 2019 « currently busy »
+
+- **Constaté** :
+  - Échecs intermittents sur Windows Server 2019 (runs 49738279802 et 49755337712 ; aussi 49233568581 et 49649141876). Les deux connexions n'ont ni logon notifié, ni réactivation, ni Set Error Info, et leur flux reste calme.
+  - Bilan : 4 échecs sur les 10 runs depuis le 14 décembre, aucun sur les 11 runs d'avant. Les jobs 2022 passent tous, avec la même suite.
+- **Cause établie** :
+  - Les écrans de l'artefact affichent le refus de Windows : « Remote Desktop Services is currently busy ».
+  - Le journal `LocalSessionManager` donne le déroulé. Le logon ouvert par l'étape `ExtendedMouseButtons` est coupé après 0,4 s. Une connexion brève de `MouseXSlowPath` ou `MouseRelativeFastAndSlowPath` arrive pendant ce logon (« transitioning from Connected in response to EvLogon »). Windows garde alors la session 3 pendant 31 s et place chaque connexion dans une session temporaire (4), sans logon.
+  - Ce créneau existe depuis le 14 décembre : le job 2019 n'a plus les parcours navigateur, et `LogoffEndsTheSession` précède directement le logon coupé.
+  - Le clic ajouté sur la branche `feat/adr-0205-session-shadow-observation` ne touche pas le bouton OK du message. Son passage (run 49751097254) tient au calendrier : la connexion 1 y a eu la session 3 dès son arrivée.
+- **Fait** :
+  - Le verdict du test est extrait en fonctions (`reactivationVerdict`, `windowsHandedNoSession`, `reactivationAttempts`).
+  - Le test réessaie dans ce seul cas : 3 tentatives au plus, à 60 s d'intervalle. Une tentative qui a atteint la session est jugée une seule fois, comme avant.
+  - L'échec final dit que Windows n'a rendu aucune session. Les écrans des tentatives suivantes sont gardés (`reactivation-2-1.png`…). ADR-0071 le dit.
+- **Vérifié** :
+  - Rouge d'abord : `TestReactivationVerdict` et `TestReactivationAttempts` sur le cas des runs.
+  - Contre-épreuves de la décision : 8 mutations, toutes rouges.
+  - Contre-épreuves du codec : une Deactivate All non suivie, une reprise qui garde l'ancien partage, une notification de logon jamais vue, ou le type 3 compté comme logon : toutes rouges.
+  - `go test ./pkg/rdp` vert (11,6 s), ciblé sous `-race` vert.
+- **Non vérifié ici** : le test réel, qui demande la cible Windows de la CI.
+- **Limite** : en 22 runs, Windows n'a jamais envoyé de Deactivate All sur cette reprise. Ce test n'éprouve donc pas la réactivation elle-même, que couvrent les tests hermétiques.
+- **Suite possible** : supprimer le créneau à la source. `ExtendedMouseButtons` attendrait la fin du logon avant de fermer, ou les tests d'isolation brefs passeraient après `Reactivation`.
+- **Corrigé ensuite, défaut de cette PR** :
+  - Sur la CI de #517 (run 49769819904, 2022 fr-FR), le test a bloqué jusqu'au délai de 30 min, juste après la connexion 1 de la tentative 1.
+  - Cause : la lecture de la session tenait son verrou et appelait `ErrorInfo`, qui le reprend. Le verrou n'est pas réentrant. Ce chemin ne tourne que contre Windows : aucun test hermétique ne le parcourait.
+  - Fait : la lecture est extraite (`reactivationConnectionOf`) et lit le Set Error Info avant de prendre le verrou.
+  - Vérifié : `TestReactivationConnectionOf` est rouge avant (blocage détecté en 2 s), vert après. Quatre mutations sont rouges : retour sous le verrou, Set Error Info, logon ou fin du flux non lus. `go test ./pkg/rdp` vert (11,1 s).
