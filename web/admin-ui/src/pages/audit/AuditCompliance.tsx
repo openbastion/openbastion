@@ -13,6 +13,7 @@ import { ActivityReport } from "./ActivityReport";
 import { Button, Input, Label, Select, Tabs, TabsContent, TabsList, TabsTrigger, cn, dataTableClass, surfaceClass, tableWrapClass, visuallyHiddenClass } from "@openbastion/ui";
 import { ChevronDown, Download, Search } from "@openbastion/icons";
 import { countByKind, findingsFor } from "./posture";
+import { auditCoverageClass, auditCoverageDetailClass, auditCoverageGridClass, auditCoverageItemClass, auditCoverageLabelClass, auditCoverageTrackClass, auditCoverageValueClass, auditJournalStateClass, auditPanelFootnoteClass, auditPanelNoteClass, auditPanelsClass, auditRecommendationClass, auditRecommendationsBadgeClass, auditRecommendationsClass, auditRecommendationsHeadingClass, auditRecommendationsLinkClass, auditRecommendationsStateClass } from "./audit-classes";
 import { referenceMetricsClass, referenceMockTableBadgesClass, referenceMockTableClass, referencePanelClass, referenceSearchClass, referenceSelectClass, referenceSelectUnavailableClass, referenceTableClass, referenceTableToolbarClass, referenceTableWrapClass, referenceTabsClass, referenceToolbarActionClass, referenceUnavailableClass } from "../../shared/ui/reference-classes";
 
 const frameworks = ["ISO 27001", "SOC 2", "NIS2"] as const;
@@ -108,53 +109,53 @@ export function AuditCompliance({
         />
       </div>
 
-      <div className="audit-panels">
-        <section className={cn(surfaceClass, referencePanelClass, "audit-coverage")} aria-labelledby="audit-coverage-title">
+      <div className={auditPanelsClass}>
+        <section className={cn(surfaceClass, referencePanelClass, auditCoverageClass)} aria-labelledby="audit-coverage-title">
           <h3 id="audit-coverage-title">{t("auditCompliance.coverage.title")}</h3>
-          <p className="audit-panel-note">{t("auditCompliance.coverage.note")}</p>
-          <div className="audit-coverage-grid">
+          <p className={auditPanelNoteClass}>{t("auditCompliance.coverage.note")}</p>
+          <div className={auditCoverageGridClass}>
             {frameworks.map((framework) => (
-              <div className="audit-coverage-item" key={framework}>
-                <span className="audit-coverage-label">{framework}</span>
-                <span className="audit-coverage-value">—</span>
-                <span className="audit-coverage-track" aria-hidden="true" />
-                <span className="audit-coverage-detail">{t("auditCompliance.coverage.notEvaluated")}</span>
+              <div className={auditCoverageItemClass} key={framework}>
+                <span className={auditCoverageLabelClass}>{framework}</span>
+                <span className={auditCoverageValueClass}>—</span>
+                <span className={auditCoverageTrackClass} aria-hidden="true" />
+                <span className={auditCoverageDetailClass}>{t("auditCompliance.coverage.notEvaluated")}</span>
               </div>
             ))}
           </div>
-          <p className="audit-panel-footnote">{t("auditCompliance.coverage.unavailable")}</p>
+          <p className={auditPanelFootnoteClass}>{t("auditCompliance.coverage.unavailable")}</p>
         </section>
 
-        <section className="audit-recommendations" aria-labelledby="audit-recommendations-title">
-          <div className="audit-recommendations-heading">
+        <section className={auditRecommendationsClass} aria-labelledby="audit-recommendations-title">
+          <div className={auditRecommendationsHeadingClass}>
             <h3 id="audit-recommendations-title">{t("auditCompliance.recommendations.title")}</h3>
-            <span className="audit-recommendations-badge">{String(recommendationCount).padStart(2, "0")}</span>
+            <span className={auditRecommendationsBadgeClass}>{String(recommendationCount).padStart(2, "0")}</span>
           </div>
-          {loading ? <p className="audit-recommendations-state" role="status">{t("common.loading")}</p> : null}
+          {loading ? <p className={auditRecommendationsStateClass} role="status">{t("common.loading")}</p> : null}
           {!loading && findings.length === 0 ? (
-            <p className="audit-recommendations-state">{error ? t("auditCompliance.recommendations.unavailable") : t("auditCompliance.recommendations.none")}</p>
+            <p className={auditRecommendationsStateClass}>{error ? t("auditCompliance.recommendations.unavailable") : t("auditCompliance.recommendations.none")}</p>
           ) : null}
           {!loading && counts.unpinned > 0 ? (
-            <div className="audit-recommendation">
+            <div className={auditRecommendationClass}>
               <strong>{t("auditCompliance.recommendations.unpinned", { count: counts.unpinned })}</strong>
               <span>{t("auditCompliance.recommendations.unpinnedDetail")}</span>
             </div>
           ) : null}
           {!loading && counts.rotation > 0 ? (
-            <div className="audit-recommendation">
+            <div className={auditRecommendationClass}>
               <strong>{t("auditCompliance.recommendations.rotation", { count: counts.rotation })}</strong>
               <span>{t("auditCompliance.recommendations.rotationDetail")}</span>
             </div>
           ) : null}
           {onNavigate ? (
-            <Button variant="ghost" className="audit-recommendations-link" onClick={() => onNavigate("accounts")}>
+            <Button variant="ghost" className={auditRecommendationsLinkClass} onClick={() => onNavigate("accounts")}>
               {t("auditCompliance.recommendations.action")} <span aria-hidden="true">→</span>
             </Button>
           ) : null}
         </section>
       </div>
 
-      <Tabs value={view} onValueChange={(next) => setView(next as View)} className={`${referenceTabsClass} audit-tabs`}>
+      <Tabs value={view} onValueChange={(next) => setView(next as View)} className={referenceTabsClass}>
         <TabsList aria-label={t("auditCompliance.tabsAria")}>
           <TabsTrigger value="journal">{t("auditCompliance.tabs.journal")}</TabsTrigger>
           <TabsTrigger value="reports">{t("auditCompliance.tabs.reports")}</TabsTrigger>
@@ -163,7 +164,7 @@ export function AuditCompliance({
         </TabsList>
 
         <TabsContent value="journal">
-          <section className={cn(surfaceClass, referencePanelClass, "audit-journal")} aria-label={t("auditCompliance.journal.title")}>
+          <section className={cn(surfaceClass, referencePanelClass)} aria-label={t("auditCompliance.journal.title")}>
             <div className={referenceTableToolbarClass}>
               <Label className={referenceSearchClass}>
                 <Search size={15} aria-hidden="true" />
@@ -207,7 +208,7 @@ export function AuditCompliance({
                 </thead>
                 <tbody>
                   <tr>
-                    <td colSpan={6} className="audit-journal-state">
+                    <td colSpan={6} className={auditJournalStateClass}>
                       <strong>{t("auditCompliance.journal.unavailableTitle")}</strong>
                       <p>{t("auditCompliance.journal.unavailable")}</p>
                     </td>
