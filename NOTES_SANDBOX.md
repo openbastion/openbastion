@@ -7198,3 +7198,29 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
   - Cause : la lecture de la session tenait son verrou et appelait `ErrorInfo`, qui le reprend. Le verrou n'est pas réentrant. Ce chemin ne tourne que contre Windows : aucun test hermétique ne le parcourait.
   - Fait : la lecture est extraite (`reactivationConnectionOf`) et lit le Set Error Info avant de prendre le verrou.
   - Vérifié : `TestReactivationConnectionOf` est rouge avant (blocage détecté en 2 s), vert après. Quatre mutations sont rouges : retour sous le verrou, Set Error Info, logon ou fin du flux non lus. `go test ./pkg/rdp` vert (11,1 s).
+
+## 16 décembre 2026 — Le créneau « currently busy » supprimé à la source : `ExtendedMouseButtons` attend le logon
+
+- **Constaté avant tout changement**, dans les journaux `LocalSessionManager` des artefacts :
+  - 16 jobs lisibles, de 3 runs (49738279802, 49751097254, 49755337712). Les artefacts des 7 autres runs du 14 au 16 décembre sont sur des hôtes de stockage que ce sandbox ne joint pas.
+  - Dans 12 jobs sur 16, la session ouverte après `LogoffEndsTheSession` reçoit 1 à 3 erreurs de transition (événement 36) avant son logon (événement 21). Ce sont les jobs où l'étape `ExtendedMouseButtons` suit directement la déconnexion : 2019, 2022 32 bpp, console et fr-FR.
+  - Les 4 jobs sans erreur ont un logon terminé avant la première fermeture : les 3 jobs de référence 2022, où les parcours navigateur ouvrent la session, et un job 2022 32 bpp.
+  - L'événement 36 sur EvLogon apparaît dans 3 jobs : les deux 2019 où `Reactivation` a échoué, et la console 2022 de 49755337712, passée de justesse. Le créneau touche donc aussi 2022.
+- **Cause** : `TestRDPWindows_ExtendedMouseButtons` ferme sa connexion 0,3 à 0,5 s après l'ouverture de l'écran (mesuré sur 2019 et 2022 32 bpp), avant la fin du logon qu'elle a ouvert.
+  - Exemple, job 2019 de 49738279802 : connexion à 07:10:07,79, fermeture à 07:10:08,09. Windows note la session 3 déconnectée à 07:10:08,095, puis ne note son logon qu'à 07:10:55,729.
+  - Entre les deux, les connexions brèves de `MouseXSlowPath` et `MouseRelativeFastAndSlowPath` tombent sur ce logon à moitié fait. La seconde reçoit « Connected <- EvLogon », et Windows tient la session 31 s.
+- **Choix** : l'option A, renversable. `ExtendedMouseButtons` attend que Windows notifie le logon (Save Session Info), 90 s au plus, comme les tests d'écran et Kerberos. Ensuite seulement, il clique et ferme.
+  - Option B écartée : faire passer `Reactivation` en premier, ou faire attendre les deux tests d'isolation brefs. Cela déplace les victimes, mais laisse le logon à moitié fait à la connexion suivante, quelle qu'elle soit.
+  - L'option A supprime ce logon là où il naît. Elle renforce aussi le test : ses clics vont au bureau de l'utilisateur, plus à l'écran de logon.
+  - Un logon jamais notifié, ou un flux fini avant, fait échouer le test ; il ne passe plus sans session.
+- **Fait** :
+  - `waitForWindowsLogon` lit les images pendant l'attente : le lecteur de l'adaptateur ne lit le PDU suivant qu'une fois l'image prise.
+  - `windowsLogonNotified` arrête le test si la session n'est pas une session RDP de ce codec, au lieu de supposer le logon.
+  - L'étape « What Windows logged » du job `windows` imprime, depuis la dernière déconnexion, les événements 21, 23 et 36 du `LocalSessionManager`. Elle compte les erreurs 36 sur la nouvelle session avant son logon, et les événements 36 sur EvLogon. La preuve se lit dans le journal du job, quel que soit l'hôte de l'artefact.
+- **Vérifié ici** :
+  - `TestWaitForWindowsLogon` (4 cas) vert, 3 fois sous `-race`.
+  - 5 mutations, toutes rouges : aucune attente ; images non lues ; fin du flux prise pour le logon ; pas de limite ; limite prise pour le logon.
+  - `go test -race ./services/proxy/rdp-vnc-proxy/internal/engine/` vert (23 s).
+  - Le script de l'étape, lancé sous `bash -e` sur les 16 artefacts, rend le même verdict que la lecture détaillée : erreurs avant le logon dans 12 jobs, aucune dans 4.
+- **Non vérifié ici** : l'effet contre Windows, qui demande la CI. Critère : 0 erreur 36 avant le logon et 0 sur EvLogon, dans chaque job.
+- **Le nouvel essai de #517 est gardé** : il ne s'ouvre que si Windows ne rend la session à aucune des deux connexions. Retirer ce nouvel essai demanderait de montrer que ce cas ne vient plus d'ailleurs. Quelques runs ne le montrent pas.
