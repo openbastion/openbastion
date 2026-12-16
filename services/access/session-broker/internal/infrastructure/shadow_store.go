@@ -479,7 +479,9 @@ func (s *PostgresStore) endShadowObservation(ctx context.Context, sessionID, req
 			return err
 		}
 		if event != nil {
-			event.ActorID = r.ObserverUserID
+			if event.ActorID == "" {
+				event.ActorID = r.ObserverUserID
+			}
 			event.Details = map[string]string{"protocol": r.Protocol, "shadow_request_id": r.ID, "status": r.Status,
 				"reason_code": reasonCode, "consumed_seconds": fmt.Sprintf("%d", result.ConsumedSeconds), "overrun_seconds": fmt.Sprintf("%d", result.OverrunSeconds)}
 		}

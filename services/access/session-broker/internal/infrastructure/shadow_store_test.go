@@ -248,7 +248,7 @@ func TestPostgresShadowAuditOutbox_EndAndAuditObligationCommitAtomically(t *test
 	}
 	endedAt := startedAt.Add(17 * time.Minute)
 	eventID := uniqueID("shadow-audit-event")
-	result, changed, err := store.EndShadowObservationWithAudit(ctx, session.ID, request.ID, request.ObserverUserID, domain.ShadowEnded, "observer_closed", endedAt, eventID)
+	result, changed, err := store.EndShadowObservationWithAudit(ctx, session.ID, request.ID, request.RequesterUserID, domain.ShadowRevoked, "requester_revoked", endedAt, eventID)
 	if err != nil || !changed || result.ConsumedSeconds != 1020 {
 		t.Fatalf("end with outbox: result=%+v changed=%v err=%v", result, changed, err)
 	}
@@ -257,7 +257,7 @@ func TestPostgresShadowAuditOutbox_EndAndAuditObligationCommitAtomically(t *test
 	if err := db.QueryRowContext(ctx, `SELECT action,actor_id,resource_id,details FROM session_shadow_audit_outbox WHERE event_id=$1`, eventID).Scan(&action, &actor, &resource, &details); err != nil {
 		t.Fatalf("outbox row missing after end: %v", err)
 	}
-	if action != "session.shadow_ended" || actor != request.ObserverUserID || resource != session.ID || !strings.Contains(string(details), "1020") {
+	if action != "session.shadow_ended" || actor != request.RequesterUserID || resource != session.ID || !strings.Contains(string(details), "1020") {
 		t.Fatalf("wrong durable audit event: %s %s %s %s", action, actor, resource, details)
 	}
 
