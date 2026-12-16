@@ -215,7 +215,7 @@ type ShadowAuditOutboxEvent struct {
 // ShadowAuditOutboxRepository persists post-transition audit obligations and leases them
 // to one dispatcher at a time. EndShadowObservationWithAudit couples closure and enqueue.
 type ShadowAuditOutboxRepository interface {
-	EndShadowObservationWithAudit(ctx context.Context, sessionID, requestID, terminalStatus, reasonCode string, at time.Time, eventID string) (ShadowEndResult, bool, error)
+	EndShadowObservationWithAudit(ctx context.Context, sessionID, requestID, actorID, terminalStatus, reasonCode string, at time.Time, eventID string) (ShadowEndResult, bool, error)
 	ListDueShadowObservations(ctx context.Context, now time.Time, limit int) ([]ShadowObservationRef, error)
 	ClaimShadowAuditEvents(ctx context.Context, now time.Time, lease time.Duration, limit int) ([]ShadowAuditOutboxEvent, error)
 	CompleteShadowAuditEvent(ctx context.Context, eventID, leaseToken string) error

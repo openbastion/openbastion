@@ -445,11 +445,12 @@ func (s *PostgresStore) EndShadowObservation(ctx context.Context, sessionID, req
 	return s.endShadowObservation(ctx, sessionID, requestID, terminalStatus, reasonCode, at, nil)
 }
 
-func (s *PostgresStore) EndShadowObservationWithAudit(ctx context.Context, sessionID, requestID, terminalStatus, reasonCode string, at time.Time, eventID string) (domain.ShadowEndResult, bool, error) {
+func (s *PostgresStore) EndShadowObservationWithAudit(ctx context.Context, sessionID, requestID, actorID, terminalStatus, reasonCode string, at time.Time, eventID string) (domain.ShadowEndResult, bool, error) {
 	if eventID == "" {
 		return domain.ShadowEndResult{}, false, fmt.Errorf("missing Shadow audit event id")
 	}
 	event := &domain.ShadowAuditOutboxEvent{ID: eventID, Action: "session.shadow_ended", ResourceType: "session", ResourceID: sessionID, Success: true, DueAt: time.Now().UTC()}
+	event.ActorID = actorID
 	return s.endShadowObservation(ctx, sessionID, requestID, terminalStatus, reasonCode, at, event)
 }
 

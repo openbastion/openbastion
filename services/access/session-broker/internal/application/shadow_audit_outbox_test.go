@@ -17,7 +17,7 @@ type shadowAuditOutboxStub struct {
 	claimErr  error
 }
 
-func (s *shadowAuditOutboxStub) EndShadowObservationWithAudit(context.Context, string, string, string, string, time.Time, string) (domain.ShadowEndResult, bool, error) {
+func (s *shadowAuditOutboxStub) EndShadowObservationWithAudit(context.Context, string, string, string, string, string, time.Time, string) (domain.ShadowEndResult, bool, error) {
 	return domain.ShadowEndResult{}, false, errors.New("not used")
 }
 func (s *shadowAuditOutboxStub) ListDueShadowObservations(context.Context, time.Time, int) ([]domain.ShadowObservationRef, error) {

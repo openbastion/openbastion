@@ -7,6 +7,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/openbastion/openbastion/services/access/session-broker/internal/application"
@@ -20,8 +21,10 @@ type ShadowApplication interface {
 	Request(ctx context.Context, input application.ShadowRequestInput) (*domain.ShadowRequest, error)
 	Decide(ctx context.Context, actorID, sessionID, requestID, decision string) (bool, error)
 	Current(ctx context.Context, actorID, sessionID string) (*domain.ShadowRequest, error)
+	Availability(ctx context.Context, actorID string, actorRoles []string, sessionID string) (bool, error)
 	StartObservation(ctx context.Context, actorID string, actorRoles []string, sessionID string) (application.ShadowAttachCapability, error)
 	ReportEnded(ctx context.Context, sessionID, requestID, reasonCode string) (domain.ShadowEndResult, bool, error)
+	EndByActor(ctx context.Context, actorID string, actorRoles []string, sessionID, requestID string) (bool, error)
 	AcknowledgeNotification(ctx context.Context, actorID, sessionID, requestID string) (bool, error)
 }
 
@@ -125,6 +128,7 @@ func (s *HTTPServer) handleShadowStepUp(w http.ResponseWriter, r *http.Request, 
 	}
 	challenge, err := s.shadow.StartStepUp(r.Context(), body.CallerID, body.ActorRoles, sessionID)
 	if err != nil {
+		log.Printf("session-broker: Shadow step-up failed for session %q: %v", sessionID, err)
 		writeShadowError(w, err)
 		return
 	}
@@ -281,6 +285,11 @@ type shadowNotificationAckBody struct {
 	CallerID string `json:"callerId"`
 }
 
+type shadowEndBody struct {
+	CallerID   string   `json:"callerId"`
+	ActorRoles []string `json:"actorRoles"`
+}
+
 func (s *HTTPServer) handleShadowNotificationAck(w http.ResponseWriter, r *http.Request, sessionID, requestID string) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -309,4 +318,60 @@ func (s *HTTPServer) handleShadowNotificationAck(w http.ResponseWriter, r *http.
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]bool{"changed": changed})
+}
+
+func (s *HTTPServer) handleShadowEnd(w http.ResponseWriter, r *http.Request, sessionID, requestID string) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if s.shadow == nil {
+		http.Error(w, "Shadow closure unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	var body shadowEndBody
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&body); err != nil || body.CallerID == "" {
+		http.Error(w, "invalid Shadow closure request", http.StatusBadRequest)
+		return
+	}
+	var extra any
+	if err := dec.Decode(&extra); err != io.EOF {
+		http.Error(w, "invalid Shadow closure request", http.StatusBadRequest)
+		return
+	}
+	changed, err := s.shadow.EndByActor(r.Context(), body.CallerID, body.ActorRoles, sessionID, requestID)
+	if err != nil {
+		writeShadowError(w, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]bool{"changed": changed})
+}
+
+func (s *HTTPServer) handleShadowAvailability(w http.ResponseWriter, r *http.Request, sessionID string) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if s.shadow == nil {
+		http.Error(w, "Shadow availability unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	actorID := r.URL.Query().Get("callerId")
+	var roles []string
+	if raw := r.URL.Query().Get("actorRoles"); raw != "" {
+		roles = strings.Split(raw, ",")
+	}
+	available, err := s.shadow.Availability(r.Context(), actorID, roles, sessionID)
+	if err != nil {
+		log.Printf("session-broker: Shadow availability check failed for session %q: %v", sessionID, err)
+		writeShadowError(w, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]bool{"available": available})
 }

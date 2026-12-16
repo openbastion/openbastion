@@ -15,18 +15,22 @@ import (
 )
 
 type shadowHTTPStub struct {
-	actorID         string
-	roles           []string
-	sessionID       string
-	request         application.ShadowRequestInput
-	decision        string
-	requestID       string
-	reportedSession string
-	reportedRequest string
-	reportedReason  string
-	ackActor        string
-	ackSession      string
-	ackRequest      string
+	actorID                          string
+	roles                            []string
+	sessionID                        string
+	request                          application.ShadowRequestInput
+	decision                         string
+	requestID                        string
+	reportedSession                  string
+	reportedRequest                  string
+	reportedReason                   string
+	ackActor                         string
+	ackSession                       string
+	ackRequest                       string
+	endActor, endSession, endRequest string
+	availabilityActor                string
+	availabilityRoles                []string
+	availabilitySession              string
 }
 
 func (s *shadowHTTPStub) StartStepUp(_ context.Context, actorID string, roles []string, sessionID string) (application.MFAActionStart, error) {
@@ -144,5 +148,42 @@ func TestShadowHTTP_NotificationAcknowledgementBindsVerifiedRequesterAndRequest(
 	h.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/sessions/session-1/shadow-requests/shd-1/notification-ack", strings.NewReader(`{"callerId":"requester"}`)))
 	if w.Code != http.StatusOK || stub.ackActor != "requester" || stub.ackSession != "session-1" || stub.ackRequest != "shd-1" || !strings.Contains(w.Body.String(), `"changed":true`) {
 		t.Fatalf("notification ack status=%d stub=%+v body=%s", w.Code, stub, w.Body.String())
+	}
+}
+
+func (s *shadowHTTPStub) Availability(_ context.Context, actor string, roles []string, session string) (bool, error) {
+	s.availabilityActor, s.availabilitySession = actor, session
+	s.availabilityRoles = append([]string(nil), roles...)
+	return true, nil
+}
+
+func TestShadowHTTP_AvailabilityBindsGatewayIdentityAndRoles(t *testing.T) {
+	stub := &shadowHTTPStub{}
+	h := interfaces.NewHTTPServer(nil).WithShadowService(stub).Routes()
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/sessions/session-1/shadow-availability?callerId=observer&actorRoles=auditor,operator", nil))
+	if w.Code != http.StatusOK || w.Header().Get("Cache-Control") != "no-store" || !strings.Contains(w.Body.String(), `"available":true`) || stub.availabilityActor != "observer" || stub.availabilitySession != "session-1" || len(stub.availabilityRoles) != 2 {
+		t.Fatalf("availability status=%d stub=%+v body=%s", w.Code, stub, w.Body.String())
+	}
+}
+
+func (s *shadowHTTPStub) EndByActor(_ context.Context, actor string, roles []string, session, request string) (bool, error) {
+	s.endActor, s.endSession, s.endRequest = actor, session, request
+	_ = roles
+	return true, nil
+}
+
+func TestShadowHTTP_EndBindsVerifiedActorSessionAndRequest(t *testing.T) {
+	stub := &shadowHTTPStub{}
+	h := interfaces.NewHTTPServer(nil).WithShadowService(stub).Routes()
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/sessions/session-1/shadow-requests/shd-1/end", strings.NewReader(`{"callerId":"requester"}`)))
+	if w.Code != http.StatusOK || stub.endActor != "requester" || stub.endSession != "session-1" || stub.endRequest != "shd-1" || !strings.Contains(w.Body.String(), `"changed":true`) {
+		t.Fatalf("end status=%d stub=%+v body=%s", w.Code, stub, w.Body.String())
+	}
+	bad := httptest.NewRecorder()
+	h.ServeHTTP(bad, httptest.NewRequest(http.MethodPost, "/sessions/session-1/shadow-requests/shd-1/end", strings.NewReader(`{"callerId":"requester","reason":"forged"}`)))
+	if bad.Code != http.StatusBadRequest {
+		t.Fatalf("caller supplied reason accepted: %d", bad.Code)
 	}
 }

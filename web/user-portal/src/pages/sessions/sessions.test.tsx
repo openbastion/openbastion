@@ -333,6 +333,22 @@ describe("User Portal — ADR-0205 notification-only Shadow banner",()=>{
     expect(ack).toBeTruthy();expect(ack?.body).toBeUndefined();
   });
 
+  it("lets the requester revoke an active observation without ending the target session",async()=>{
+    const active={request:{...request.request,status:"active",consentMode:"explicit"}};
+    const {calls}=await openSessions({
+      "GET /me/sessions":{body:{sessions:[session("s1",{protocol:"rdp"})],next:""}},
+      "GET /me/sessions?limit=100&status=active":{body:{sessions:[session("s1",{protocol:"rdp"})],next:""}},
+      "GET /sessions/s1/shadow-requests":{body:active},
+      [`POST /sessions/s1/shadow-requests/${requestId}/end`]:{body:{changed:true}},
+    });
+    expect(await screen.findByText(/Une observation en lecture seule est en cours/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button",{name:"Arrêter l'observation"}));
+    await waitFor(()=>expect(screen.queryByText("Observation Shadow en lecture seule")).toBeNull());
+    const end=calls.find(c=>c.method==="POST"&&c.path===`/sessions/s1/shadow-requests/${requestId}/end`);
+    expect(end).toBeTruthy();expect(end?.body).toBeUndefined();
+    expect(calls.some(c=>c.method==="DELETE"&&c.path==="/sessions/s1")).toBe(false);
+  });
+
   it("accepts explicit-consent notices but rejects cross-requester and non-screen projections",()=>{
     const target={id:"s1",protocol:"rdp"} as const;
     expect(validShadowRequestNotice(request,target,me)?.status).toBe("notification_required");

@@ -298,6 +298,15 @@ func (s *HTTPServer) handleSessionItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if sessionID, tail, ok := strings.Cut(rest, "/shadow-requests/"); ok && strings.HasSuffix(tail, "/end") {
+		requestID, valid := strings.CutSuffix(tail, "/end")
+		if !valid || sessionID == "" || requestID == "" || r.Method != http.MethodPost {
+			http.Error(w, "invalid Shadow end route", http.StatusBadRequest)
+			return
+		}
+		s.handleShadowEnd(w, r, sessionID, requestID)
+		return
+	}
 	if sessionID, tail, ok := strings.Cut(rest, "/shadow-requests/"); ok && strings.HasSuffix(tail, "/notification-ack") {
 		requestID, valid := strings.CutSuffix(tail, "/notification-ack")
 		if !valid || sessionID == "" || requestID == "" {
@@ -314,6 +323,11 @@ func (s *HTTPServer) handleSessionItem(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.handleShadowDecision(w, r, sessionID, requestID)
+		return
+	}
+
+	if id, ok := strings.CutSuffix(rest, "/shadow-availability"); ok {
+		s.handleShadowAvailability(w, r, id)
 		return
 	}
 

@@ -136,6 +136,22 @@ export function Sessions({ api, requester, accountNames, onSignOut, onOpenTermin
     } finally { setShadowAckBusy(null); }
   }
 
+  async function endShadow(sessionId: string, requestId: string) {
+    if (shadowAckBusy) return;
+    setShadowAckBusy(sessionId); setShadowAckError(null);
+    try {
+      const result = await api.endShadowObservation<{ changed: boolean }>(sessionId, requestId);
+      if (!result || typeof result.changed !== "boolean") throw new Error("invalid Shadow end response");
+      setShadowNotices(previous => {
+        const notice = previous[sessionId];
+        if (!notice) return previous;
+        const next = { ...previous }; delete next[sessionId]; return next;
+      });
+    } catch (err) {
+      setShadowAckError(err instanceof ApiError && err.status === 401 ? text.catalogue.expired : text.sessions.shadow.revokeUnavailable);
+    } finally { setShadowAckBusy(null); }
+  }
+
   async function decideShadow(sessionId: string, requestId: string, decision: "approve" | "reject") {
     if (shadowAckBusy) return;
     setShadowAckBusy(sessionId); setShadowAckError(null);
@@ -264,6 +280,7 @@ export function Sessions({ api, requester, accountNames, onSignOut, onOpenTermin
                 </div>
               ) : null}
               {needsAcknowledgement ? <Button type="button" variant="secondary" disabled={shadowAckBusy !== null} onClick={() => void acknowledgeShadow(shadow.sessionId, shadow.id)}>{shadowAckBusy === shadow.sessionId ? text.sessions.shadow.acknowledging : text.sessions.shadow.acknowledge}</Button> : null}
+              {shadow.status === "active" ? <Button type="button" variant="danger" disabled={shadowAckBusy !== null} onClick={() => void endShadow(shadow.sessionId, shadow.id)}>{shadowAckBusy === shadow.sessionId ? text.sessions.shadow.revoking : text.sessions.shadow.revoke}</Button> : null}
             </div>
           </Alert>
         );

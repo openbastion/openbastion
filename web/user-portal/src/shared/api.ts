@@ -85,6 +85,10 @@ export class Api {
     return this.send<T>("POST",`/sessions/${encodeURIComponent(sessionId)}/shadow-requests/${encodeURIComponent(requestId)}/notification-ack`,undefined,undefined,"omit",this.token);
   }
 
+  endShadowObservation<T>(sessionId: string, requestId: string): Promise<T> {
+    return this.send<T>("POST", `/sessions/${encodeURIComponent(sessionId)}/shadow-requests/${encodeURIComponent(requestId)}/end`, undefined, undefined, "omit", this.token);
+  }
+
   decideShadowRequest<T>(sessionId: string, requestId: string, decision: "approve" | "reject"): Promise<T> {
     return this.send<T>("POST", `/sessions/${encodeURIComponent(sessionId)}/shadow-requests/${encodeURIComponent(requestId)}/decision`, { decision }, undefined, "omit", this.token);
   }

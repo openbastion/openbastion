@@ -807,11 +807,44 @@ func (g *GatewayServer) handleSessionItem(w http.ResponseWriter, r *http.Request
 	}
 	brokerPath := g.sessionBrokerURL + "/sessions/" + neturl.PathEscape(sessionID)
 
+	if action == "shadow-availability" {
+		if r.Method != http.MethodGet {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		g.forwardRead(w, r, brokerPath+"/shadow-availability", id)
+		return
+	}
+
 	if action == "shadow-attach-ticket" {
 		g.handleShadowAttachTicket(w, r, id, sessionID)
 		return
 	}
 
+	if strings.HasPrefix(action, "shadow-requests/") && strings.HasSuffix(action, "/end") {
+		w.Header().Set("Cache-Control", "no-store")
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		if !g.admitSessionAction(w, id) {
+			return
+		}
+		parts := strings.Split(action, "/")
+		if len(parts) != 3 || parts[0] != "shadow-requests" || parts[1] == "" || parts[2] != "end" {
+			http.NotFound(w, r)
+			return
+		}
+		var empty map[string]any
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&empty); err != io.EOF {
+			http.Error(w, "Shadow end body must be empty", http.StatusBadRequest)
+			return
+		}
+		g.forwardJSON(w, r.Context(), http.MethodPost, brokerPath+"/shadow-requests/"+neturl.PathEscape(parts[1])+"/end", map[string]any{"callerId": id.UserID, "actorRoles": id.Roles})
+		return
+	}
 	if strings.HasPrefix(action, "shadow-requests/") && strings.HasSuffix(action, "/notification-ack") {
 		w.Header().Set("Cache-Control", "no-store")
 		if r.Method != http.MethodPost {
@@ -1842,7 +1875,8 @@ func splitSessionPath(path string) (sessionID, action string, ok bool) {
 	// "/sessions/s1/" has a slash and no action: not a route either.
 	shadowDecisionPath := strings.HasPrefix(action, "shadow-requests/") && strings.HasSuffix(action, "/decision") && strings.Count(action, "/") == 2
 	shadowNotificationAckPath := strings.HasPrefix(action, "shadow-requests/") && strings.HasSuffix(action, "/notification-ack") && strings.Count(action, "/") == 2
-	if sessionID == "" || (strings.Contains(action, "/") && action != "sftp/attach-ticket" && !shadowDecisionPath && !shadowNotificationAckPath) || (hasAction && action == "") {
+	shadowEndPath := strings.HasPrefix(action, "shadow-requests/") && strings.HasSuffix(action, "/end") && strings.Count(action, "/") == 2
+	if sessionID == "" || (strings.Contains(action, "/") && action != "sftp/attach-ticket" && !shadowDecisionPath && !shadowNotificationAckPath && !shadowEndPath) || (hasAction && action == "") {
 		return "", "", false
 	}
 	return sessionID, action, true

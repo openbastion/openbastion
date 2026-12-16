@@ -281,3 +281,92 @@ func TestShadowService_AuditFailureIsFailClosed(t *testing.T) {
 		t.Fatalf("audit outage was not fail-closed: err=%v persisted=%+v", err, repo.created)
 	}
 }
+
+type shadowEndRepositoryStub struct {
+	*shadowRepositoryStub
+	domain.ShadowAuditOutboxRepository
+	actorID, terminalStatus, reasonCode string
+}
+
+func (s *shadowEndRepositoryStub) EndShadowObservationWithAudit(_ context.Context, sessionID, requestID, actorID, terminalStatus, reasonCode string, _ time.Time, eventID string) (domain.ShadowEndResult, bool, error) {
+	s.actorID, s.terminalStatus, s.reasonCode = actorID, terminalStatus, reasonCode
+	if sessionID != s.current.SessionID || requestID != s.current.ID || eventID == "" {
+		return domain.ShadowEndResult{}, false, domain.ErrNotFound
+	}
+	return domain.ShadowEndResult{ConsumedSeconds: 30}, true, nil
+}
+
+func TestShadowService_EndByActorRevokesOnlyShadowAndAuditsTheInitiator(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 12, 16, 8, 0, 0, 0, time.UTC)
+	store := infrastructure.NewInMemoryStore()
+	if err := store.Save(ctx, &domain.Session{ID: "sess-revoke", Status: domain.StatusActive, Protocol: "vnc", RequestedBy: "requester", PrivilegedAccountID: "account-1", CreatedAt: now.Add(-time.Hour), ExpiresAt: now.Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	deadline := now.Add(20 * time.Minute)
+	decided := now.Add(-time.Minute)
+	base := &shadowRepositoryStub{current: &domain.ShadowRequest{ID: "shd_0123456789abcdef0123456789abcdef", SessionID: "sess-revoke", ObserverUserID: "observer", RequesterUserID: "requester", AccountID: "account-1", Protocol: "vnc", Status: domain.ShadowActive, ConsentMode: domain.ShadowConsentExplicit, Justification: "Investigate INC-42", TicketReference: "INC-42", DurationMinutes: 30, RequestedAt: now.Add(-time.Minute), ExpiresAt: now.Add(time.Hour), ObservationExpiresAt: &deadline, DecidedAt: &decided, Revision: 3}}
+	repo := &shadowEndRepositoryStub{shadowRepositoryStub: base}
+	proxy := &shadowProxyStub{}
+	audit := &fakeAudit{}
+	authz := &fakeAuthz{allowed: true}
+	svc := application.NewShadowService(store, repo, shadowPolicyStub{}, authz, &fakeMFAActionClient{}, audit).WithProxy(proxy).WithClock(func() time.Time { return now }).WithIDGenerator(func() (string, error) { return "event-revoke-1", nil })
+	changed, err := svc.EndByActor(ctx, "requester", nil, "sess-revoke", base.current.ID)
+	if err != nil || !changed {
+		t.Fatalf("requester revoke: changed=%v err=%v", changed, err)
+	}
+	if proxy.revokeCalls != 1 || repo.actorID != "requester" || repo.terminalStatus != domain.ShadowRevoked || repo.reasonCode != "requester_revoked" {
+		t.Fatalf("revocation state: proxy=%+v repo=%+v", proxy, repo)
+	}
+	if len(audit.events) != 1 || audit.events[0] != "session.shadow_end_requested" || audit.details[audit.events[0]]["shadow_request_id"] != base.current.ID {
+		t.Fatalf("revocation audit: %+v", audit)
+	}
+}
+
+func TestShadowService_EndByAuthorizedThirdPartyRequiresDedicatedPermission(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 12, 16, 8, 0, 0, 0, time.UTC)
+	store := infrastructure.NewInMemoryStore()
+	if err := store.Save(ctx, &domain.Session{ID: "sess-third-party", Status: domain.StatusActive, Protocol: "rdp", RequestedBy: "requester", PrivilegedAccountID: "account-1", CreatedAt: now.Add(-time.Hour), ExpiresAt: now.Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	deadline, decided := now.Add(10*time.Minute), now.Add(-time.Minute)
+	base := &shadowRepositoryStub{current: &domain.ShadowRequest{ID: "shd_1123456789abcdef0123456789abcdef", SessionID: "sess-third-party", ObserverUserID: "observer", RequesterUserID: "requester", AccountID: "account-1", Protocol: "rdp", Status: domain.ShadowActive, ConsentMode: domain.ShadowConsentExplicit, Justification: "Investigate INC-43", TicketReference: "INC-43", DurationMinutes: 10, RequestedAt: now.Add(-time.Minute), ExpiresAt: now.Add(time.Hour), ObservationExpiresAt: &deadline, DecidedAt: &decided, Revision: 3}}
+	repo := &shadowEndRepositoryStub{shadowRepositoryStub: base}
+	authz := &fakeAuthz{allowed: true}
+	svc := application.NewShadowService(store, repo, shadowPolicyStub{}, authz, &fakeMFAActionClient{}, &fakeAudit{}).WithProxy(&shadowProxyStub{}).WithClock(func() time.Time { return now }).WithIDGenerator(func() (string, error) { return "event-revoke-2", nil })
+	if changed, err := svc.EndByActor(ctx, "security-operator", []string{"security-operator"}, "sess-third-party", base.current.ID); err != nil || !changed {
+		t.Fatalf("authorized third-party revoke: %v %v", changed, err)
+	}
+	if len(authz.asked) != 1 || authz.asked[0] != "session:observe:revoke session-observe:account:account-1" {
+		t.Fatalf("dedicated permission not checked: %v", authz.asked)
+	}
+	if repo.actorID != "security-operator" || repo.reasonCode != "authorized_revoke" {
+		t.Fatalf("third-party provenance lost: %+v", repo)
+	}
+}
+
+func TestShadowService_AvailabilityRequiresServerPolicyAuthorizationAndFreeBudget(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 12, 16, 8, 0, 0, 0, time.UTC)
+	store := infrastructure.NewInMemoryStore()
+	if err := store.Save(ctx, &domain.Session{ID: "sess-available", Status: domain.StatusActive, Protocol: "vnc", RequestedBy: "requester", PrivilegedAccountID: "account-1", CreatedAt: now.Add(-time.Hour), ExpiresAt: now.Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	repo := &shadowRepositoryStub{}
+	authz := &fakeAuthz{allowed: true}
+	svc := application.NewShadowService(store, repo, shadowPolicyStub{policy: domain.ShadowPolicy{Enabled: true, ConsentRequired: true, DefaultDurationMinutes: 30}}, authz, &fakeMFAActionClient{}, &fakeAudit{}).WithClock(func() time.Time { return now })
+	available, err := svc.Availability(ctx, "observer", []string{"auditor"}, "sess-available")
+	if err != nil || !available {
+		t.Fatalf("eligible session unavailable: %v %v", available, err)
+	}
+	if len(authz.asked) != 1 || authz.asked[0] != "session:observe session-observe:account:account-1" {
+		t.Fatalf("availability skipped dedicated authorization: %v", authz.asked)
+	}
+	active := &domain.ShadowRequest{ID: "shd_0123456789abcdef0123456789abcdef", SessionID: "sess-available", ObserverUserID: "observer", RequesterUserID: "requester", AccountID: "account-1", Protocol: "vnc", Status: domain.ShadowActive, ConsentMode: domain.ShadowConsentExplicit, Justification: "Investigate INC-42", TicketReference: "INC-42", DurationMinutes: 30, RequestedAt: now.Add(-time.Minute), ExpiresAt: now.Add(time.Hour), Revision: 2}
+	repo.current = active
+	available, err = svc.Availability(ctx, "observer", []string{"auditor"}, "sess-available")
+	if err != nil || available {
+		t.Fatalf("active request incorrectly available: %v %v", available, err)
+	}
+}

@@ -213,6 +213,56 @@ func (s *ShadowService) Request(ctx context.Context, in ShadowRequestInput) (*do
 	return request, nil
 }
 
+// Availability is a read-only server decision used to hide the request action until
+// session, policy, authorization and cumulative budget checks all pass.
+func (s *ShadowService) Availability(ctx context.Context, actorID string, actorRoles []string, sessionID string) (bool, error) {
+	if actorID == "" || sessionID == "" || s.sessions == nil || s.shadow == nil || s.policy == nil || s.authz == nil {
+		return false, domain.ErrUnavailable
+	}
+	sess, err := s.sessions.Get(ctx, sessionID)
+	if errors.Is(err, domain.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("%w: reading Shadow availability session: %v", domain.ErrUnavailable, err)
+	}
+	if err := sess.RequireAttested(); err != nil {
+		return false, nil
+	}
+	if actorID == sess.RequestedBy || sess.EffectiveStatus(s.now()) != domain.StatusActive ||
+		(sess.Protocol != domain.ShadowProtocolRDP && sess.Protocol != domain.ShadowProtocolVNC) {
+		return false, nil
+	}
+	policy, err := s.policy.GetShadowPolicy(ctx, sess.PrivilegedAccountID)
+	if err != nil {
+		return false, fmt.Errorf("%w: reading Shadow availability policy: %v", domain.ErrUnavailable, err)
+	}
+	if err := policy.Validate(); err != nil {
+		return false, fmt.Errorf("%w: invalid Shadow availability policy", domain.ErrUnavailable)
+	}
+	if !policy.Enabled {
+		return false, nil
+	}
+	allowed, _, err := s.authz.CheckAccess(ctx, actorRoles, ShadowObserveResourcePrefix+sess.PrivilegedAccountID, ShadowObserveAction)
+	if err != nil {
+		return false, fmt.Errorf("%w: checking Shadow availability permission: %v", domain.ErrUnavailable, err)
+	}
+	if !allowed {
+		return false, nil
+	}
+	request, budget, err := s.shadow.CurrentShadowRequest(ctx, sessionID)
+	if err == nil && request != nil && !domain.ShadowStatusTerminal(request.Status) {
+		return false, nil
+	}
+	if err != nil && !errors.Is(err, domain.ErrNotFound) {
+		return false, fmt.Errorf("%w: reading Shadow availability state: %v", domain.ErrUnavailable, err)
+	}
+	if budget != nil && budget.ConsumedSeconds+budget.ReservedSeconds >= domain.ShadowMaximumSeconds {
+		return false, nil
+	}
+	return true, nil
+}
+
 // Current returns the signed current projection only to the session requester or the
 // observer. A missing Shadow request is an ordinary empty result, not a storage error.
 func (s *ShadowService) Current(ctx context.Context, actorID, sessionID string) (*domain.ShadowRequest, error) {
@@ -389,7 +439,79 @@ func (s *ShadowService) ReportEnded(ctx context.Context, sessionID, requestID, r
 	if err != nil {
 		return domain.ShadowEndResult{}, false, fmt.Errorf("%w: generating Shadow audit event id", domain.ErrUnavailable)
 	}
-	return outbox.EndShadowObservationWithAudit(ctx, sessionID, requestID, domain.ShadowEnded, reasonCode, s.now().UTC(), eventID)
+	request, _, err := s.shadow.GetShadowRequest(ctx, sessionID, requestID)
+	if err != nil {
+		return domain.ShadowEndResult{}, false, err
+	}
+	return outbox.EndShadowObservationWithAudit(ctx, sessionID, requestID, request.ObserverUserID, domain.ShadowEnded, reasonCode, s.now().UTC(), eventID)
+}
+
+// EndByActor lets the requester revoke an observation or the observer stop their own
+// attachment. A third party requires the dedicated session:observe:revoke authorization
+// contract and is deliberately not inferred from broad administrative roles.
+func (s *ShadowService) EndByActor(ctx context.Context, actorID string, actorRoles []string, sessionID, requestID string) (bool, error) {
+	if actorID == "" || sessionID == "" || requestID == "" || s.shadow == nil || s.audit == nil || s.sessions == nil || s.authz == nil {
+		return false, domain.ErrForbidden
+	}
+	request, _, err := s.shadow.GetShadowRequest(ctx, sessionID, requestID)
+	if err != nil {
+		return false, err
+	}
+	sess, err := s.sessions.Get(ctx, sessionID)
+	if err != nil {
+		return false, err
+	}
+	if err := sess.RequireAttested(); err != nil {
+		return false, err
+	}
+	if request.SessionID != sessionID || request.AccountID != sess.PrivilegedAccountID || request.Protocol != sess.Protocol {
+		return false, domain.ErrMetadataIntegrity
+	}
+	reason := "observer_closed"
+	if actorID == request.RequesterUserID {
+		reason = "requester_revoked"
+	} else if actorID != request.ObserverUserID {
+		allowed, _, authErr := s.authz.CheckAccess(ctx, actorRoles, ShadowObserveResourcePrefix+request.AccountID, "session:observe:revoke")
+		if authErr != nil {
+			return false, fmt.Errorf("%w: checking Shadow revoke permission: %v", domain.ErrUnavailable, authErr)
+		}
+		if !allowed {
+			if auditErr := s.audit.EmitEvent(ctx, actorID, "session.shadow_revoke_refused", "session", sessionID, false); auditErr != nil {
+				return false, fmt.Errorf("%w: auditing refused Shadow revocation: %v", domain.ErrUnavailable, auditErr)
+			}
+			return false, domain.ErrForbidden
+		}
+		reason = "authorized_revoke"
+	}
+	if domain.ShadowStatusTerminal(request.Status) {
+		return false, nil
+	}
+	if err := s.audit.EmitEventWithDetails(ctx, actorID, "session.shadow_end_requested", "session", sessionID, map[string]string{
+		"protocol": request.Protocol, "shadow_request_id": request.ID, "reason_code": reason,
+	}, true); err != nil {
+		return false, fmt.Errorf("%w: auditing Shadow end request: %v", domain.ErrUnavailable, err)
+	}
+	if request.Status == domain.ShadowActive {
+		if s.proxy == nil {
+			return false, domain.ErrUnavailable
+		}
+		if err := s.proxy.RevokeShadowAttachment(ctx, request.Protocol, sessionID, requestID); err != nil {
+			return false, fmt.Errorf("%w: revoking Shadow proxy attachment: %v", domain.ErrUnavailable, err)
+		}
+	}
+	outbox, ok := s.shadow.(domain.ShadowAuditOutboxRepository)
+	if !ok {
+		return false, domain.ErrUnavailable
+	}
+	eventID, err := s.newID()
+	if err != nil {
+		return false, fmt.Errorf("%w: generating Shadow audit event id", domain.ErrUnavailable)
+	}
+	_, changed, err := outbox.EndShadowObservationWithAudit(ctx, sessionID, requestID, actorID, domain.ShadowRevoked, reason, s.now().UTC(), eventID)
+	if err != nil {
+		return false, fmt.Errorf("%w: persisting Shadow revocation: %v", domain.ErrUnavailable, err)
+	}
+	return changed, nil
 }
 
 // ExpireDueObservations is the durable fallback for lost Proxy callbacks. It uses the

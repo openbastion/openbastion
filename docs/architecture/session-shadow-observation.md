@@ -98,8 +98,9 @@ sequenceDiagram
 - `POST /sessions/{sessionId}/shadow-step-up` : démarre le challenge MFA, sans champ contrôlé par le client.
 - `POST /sessions/{sessionId}/shadow-requests` : vérifie la preuve MFA, la justification, la référence de ticket et la durée ; crée une demande en attente ou un statut de notification selon la politique.
 - `GET /sessions/{sessionId}/shadow-requests` : lecture bornée de la demande courante par le demandeur ou l'observateur concerné (`request: null` si absente).
+- `GET /sessions/{sessionId}/shadow-availability` : projection `available` calculée par le Broker après vérification de la session attestée/active, du protocole, de la politique, de l'autorisation `session:observe` et du budget restant. La Gateway injecte l'identité et les rôles ; une erreur de dépendance ne doit jamais être convertie en disponibilité. L'Admin UI masque l'action tant que `available` n'est pas explicitement `true`.
 - `POST /sessions/{sessionId}/shadow-requests/{requestId}/decision` : consentement/refus du seul demandeur, vérifié par le Gateway.
-- `POST /sessions/{sessionId}/shadow-requests/{requestId}/end` : fin par l'observateur ou révocation par le demandeur ; une autorité tierce doit avoir le droit dédié `session:observe:revoke`.
+- `POST /sessions/{sessionId}/shadow-requests/{requestId}/end` : fin par l'observateur ou révocation par le demandeur ; une autorité tierce doit avoir le droit dédié `session:observe:revoke`. L'identité et les rôles viennent du JWT vérifié ; le motif de fin est déterminé côté Broker, jamais fourni par le navigateur.
 - `POST /sessions/{sessionId}/shadow-attach-ticket` : émet une capacité proxy éphémère après autorisation finale ; la Gateway la conserve côté serveur et ne retourne qu'un ticket applicatif one-shot lié à un cookie HttpOnly.
 
 ### Session Broker → Authorization / Authentication / Vault / Proxy

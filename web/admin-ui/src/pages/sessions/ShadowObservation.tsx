@@ -63,6 +63,7 @@ export function ShadowObservation({ session }: { session: Session }) {
   const [ticketReference, setTicketReference] = useState("");
   const [durationMinutes, setDurationMinutes] = useState(30);
   const [request, setRequest] = useState<ShadowRequestView | null>(null);
+  const [available, setAvailable] = useState(false);
   const [viewer, setViewer] = useState<ShadowAttach | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
@@ -72,12 +73,18 @@ export function ShadowObservation({ session }: { session: Session }) {
   useEffect(() => {
     if (session.status !== "active" || (session.protocol !== "rdp" && session.protocol !== "vnc") || !who?.sub || who.sub === session.requestedBy) return;
     let disposed = false;
-    void api.request<unknown>("GET", `${sessionPath(session.id)}/shadow-requests`).then((raw) => {
+    setAvailable(false);
+    void Promise.all([
+      api.request<unknown>("GET", `${sessionPath(session.id)}/shadow-availability`),
+      api.request<unknown>("GET", `${sessionPath(session.id)}/shadow-requests`),
+    ]).then(([availability, raw]) => {
       if (disposed) return;
+      const canRequest = Boolean(availability && typeof availability === "object" && !Array.isArray(availability) && (availability as Record<string, unknown>).available === true);
+      setAvailable(canRequest);
       const current = validRequest(raw, session, who.sub);
-      if (current) setRequest(current);
+      setRequest(current);
     }).catch((err) => {
-      if (!disposed && !(err instanceof ApiError && err.status === 404)) setError(errorText(err));
+      if (!disposed) { setAvailable(false); if (!(err instanceof ApiError && err.status === 404)) setError(errorText(err)); }
     });
     return () => { disposed = true; };
   }, [api, session.id, session.protocol, session.requestedBy, session.status, who?.sub]);
@@ -112,7 +119,9 @@ export function ShadowObservation({ session }: { session: Session }) {
       const current = validRequest(raw, session, who.sub);
       if (!current) throw new Error(t("sessions.shadow.invalidRequest"));
       setRequest(current);
-    } catch (err) { setError(errorText(err)); }
+      const availability = await api.request<unknown>("GET", `${sessionPath(session.id)}/shadow-availability`);
+      setAvailable(Boolean(availability && typeof availability === "object" && !Array.isArray(availability) && (availability as Record<string, unknown>).available === true));
+    } catch (err) { setAvailable(false); setError(errorText(err)); }
     finally { setBusy(false); }
   }
 
@@ -180,7 +189,7 @@ export function ShadowObservation({ session }: { session: Session }) {
     <section className={`${surfaceClass} ${panelClass} shadow-observation`} aria-labelledby={`shadow-observation-${session.id}`}>
       <h3 id={`shadow-observation-${session.id}`}>{t("sessions.shadow.title")}</h3>
       <p data-slot="hint" className={hintClass}>{t("sessions.shadow.description")}</p>
-      {!challenge && !request ? <Button type="button" variant="secondary" disabled={busy} onClick={() => void begin()}>{t("sessions.shadow.request")}</Button> : null}
+      {available && !challenge && !request ? <Button type="button" variant="secondary" disabled={busy} onClick={() => void begin()}>{t("sessions.shadow.request")}</Button> : null}
       {challenge ? (
         <div className="shadow-observation-form" aria-busy={busy}>
           <p data-slot="hint" className={hintClass}>{t("sessions.shadow.stepUpExpires", { seconds: challenge.expires_in })}</p>
@@ -214,7 +223,7 @@ export function ShadowObservation({ session }: { session: Session }) {
           <p>{t("sessions.shadow.consentMode", { mode: request.consentMode === "explicit" ? t("sessions.shadow.explicit") : t("sessions.shadow.notificationOnly") })}</p>
           {pending || request.status === "active" ? <Button type="button" variant="secondary" disabled={busy} onClick={() => void refreshRequest()}>{t("sessions.shadow.refresh")}</Button> : null}
           {request.status === "approved" && !viewer ? <Button type="button" variant="primary" disabled={busy} onClick={() => void attachObserver()}>{t("sessions.shadow.attach")}</Button> : null}
-          {terminal ? <Button type="button" variant="secondary" disabled={busy} onClick={() => { setRequest(null); setError(undefined); }}>{t("sessions.shadow.newRequest")}</Button> : null}
+          {terminal && available ? <Button type="button" variant="secondary" disabled={busy} onClick={() => { setRequest(null); setError(undefined); }}>{t("sessions.shadow.newRequest")}</Button> : null}
         </div>
       ) : null}
       {viewer ? <ShadowViewer sessionId={session.id} protocol={session.protocol as "rdp" | "vnc"} attach={`${sessionPath(session.id)}/shadow`} ticket={viewer.ticket} onStop={() => void stopObserver()} /> : null}

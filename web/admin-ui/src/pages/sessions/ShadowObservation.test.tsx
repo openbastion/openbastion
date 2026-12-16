@@ -33,6 +33,7 @@ describe("Admin UI — ADR-0205 Shadow observation", () => {
       const method = init?.method ?? "GET";
       if (method === "POST" && input === "/sessions/sess_shadow/shadow-step-up") return new Response(JSON.stringify({ challenge: "challenge-one", expires_in: 120, factors: ["totp"] }), { status: 200 });
       if (method === "POST" && input === "/sessions/sess_shadow/shadow-requests") { createBody = JSON.parse(String(init?.body)); return new Response(JSON.stringify(request), { status: 201 }); }
+      if (method === "GET" && input === "/sessions/sess_shadow/shadow-availability") return new Response(JSON.stringify({ available: true }), { status: 200 });
       if (method === "GET" && input === "/sessions/sess_shadow/shadow-requests") return new Response(JSON.stringify({ request: currentReads++ === 0 ? null : request }), { status: 200 });
       return new Response("not found", { status: 404 });
     });
@@ -51,6 +52,15 @@ describe("Admin UI — ADR-0205 Shadow observation", () => {
     });
   });
 
+  it("does not offer the request action until the Broker confirms availability", async () => {
+    const { api } = fakeApi({
+      "GET /sessions/sess_shadow/shadow-availability": { body: { available: false } },
+      "GET /sessions/sess_shadow/shadow-requests": { body: { request: null } },
+    });
+    renderObservation(api);
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Demander une observation" })).toBeNull());
+  });
+
   it("never offers self-observation to the requester", () => {
     const { api } = fakeApi({});
     const { container } = renderObservation(api, session.requestedBy);
@@ -60,6 +70,7 @@ describe("Admin UI — ADR-0205 Shadow observation", () => {
   it("loads an approved request and attaches with same-origin cookie credentials", async () => {
     const approved = { ...request, status: "approved" };
     const { api, calls } = fakeApi({
+      "GET /sessions/sess_shadow/shadow-availability": { body: { available: true } },
       "GET /sessions/sess_shadow/shadow-requests": { body: { request: approved } },
       "POST /sessions/sess_shadow/shadow-attach-ticket": { body: { ticket: "t".repeat(48), expiresAt: "2026-12-16T05:30:00Z" } },
     });

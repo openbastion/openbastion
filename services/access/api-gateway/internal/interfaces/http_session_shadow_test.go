@@ -97,3 +97,35 @@ func TestSessionShadowStepUp_UsesSharedSessionActionBudget(t *testing.T) {
 		t.Fatalf("%d attempts reached Broker; refused action must not", got)
 	}
 }
+
+func TestSessionShadowEnd_GatewayInjectsVerifiedIdentityAndRejectsClientBody(t *testing.T) {
+	gw, broker := sessionGateway(t)
+	path := "/sessions/s-1/shadow-requests/shd_0123456789abcdef0123456789abcdef/end"
+	rec := do(gw, http.MethodPost, path, "", true)
+	if rec.Code != http.StatusOK || rec.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("end: %d %q %s", rec.Code, rec.Header().Get("Cache-Control"), rec.Body.String())
+	}
+	got := broker.requests()
+	if len(got) != 1 || got[0].path != path || got[0].body["callerId"] != "u-alice" {
+		t.Fatalf("Broker requests: %+v", got)
+	}
+	if bad := do(gw, http.MethodPost, path, `{"callerId":"forged"}`, true); bad.Code != http.StatusBadRequest {
+		t.Fatalf("client body accepted: %d", bad.Code)
+	}
+}
+
+func TestSessionShadowAvailability_GatewayInjectsVerifiedIdentity(t *testing.T) {
+	gw, broker := sessionGateway(t)
+	rec := do(gw, http.MethodGet, "/sessions/s-1/shadow-availability?callerId=forged&actorRoles=admin", "", true)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("availability: %d %s", rec.Code, rec.Body.String())
+	}
+	got := broker.requests()
+	if len(got) != 1 || got[0].path != "/sessions/s-1/shadow-availability" {
+		t.Fatalf("Broker requests: %+v", got)
+	}
+	q, err := neturl.ParseQuery(got[0].query)
+	if err != nil || q.Get("callerId") != "u-alice" || q.Get("actorRoles") != "sre,breakglass-requester" {
+		t.Fatalf("Gateway forwarded unverified identity: %q %v", got[0].query, err)
+	}
+}

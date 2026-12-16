@@ -2257,6 +2257,32 @@ paths:
         "403": { description: Origine WebSocket refusée avant l'Upgrade }
         "503": { description: Fonction désactivée ou SSH Proxy indisponible ; après Upgrade, un ticket invalide ou une limite atteinte ferme le WebSocket avec le code de politique }
 
+  /sessions/{sessionId}/shadow-availability:
+    parameters:
+      - $ref: "#/components/parameters/SessionId"
+    get:
+      tags: [sessions]
+      operationId: getSessionShadowAvailability
+      summary: Vérifie si une demande Shadow peut être proposée
+      description: >
+        Projection sans secret, sans ticket et sans capacité. Le Broker vérifie la
+        session attestée/active, le protocole, la politique, le droit session:observe
+        et le budget cumulatif. La Gateway injecte l'identité et les rôles vérifiés.
+        Une erreur de dépendance ne doit jamais être interprétée comme disponible.
+      responses:
+        "200":
+          description: Disponibilité effective
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [available]
+                properties:
+                  available: { type: boolean }
+        "404": { description: Session inconnue }
+        "503": { description: Broker, Authorization ou Vault indisponible }
+
   /sessions/{sessionId}/shadow-step-up:
     parameters:
       - $ref: "#/components/parameters/SessionId"
@@ -2435,22 +2461,22 @@ paths:
       description: >
         L'observateur peut terminer sa propre observation ; le demandeur peut
         révoquer son consentement. Un tiers n'est admis qu'avec le droit distinct
-        `session:observe:revoke` sur le compte. La fermeture effective du flux proxy
-        précède la transition persistée. L'événement d'audit est signé et corrélé ;
+        `session:observe:revoke` sur le compte. Le motif est déterminé côté Broker,
+        jamais fourni par le navigateur. La fermeture effective du flux proxy précède
+        la transition persistée. L'événement d'audit est signé et corrélé ;
         une indisponibilité du proxy ou de l'audit n'est jamais présentée comme une
         révocation réussie. La session du demandeur reste active.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              additionalProperties: false
-              required: [reasonCode]
-              properties:
-                reasonCode: { type: string, minLength: 1, maxLength: 64, pattern: "^[a-z0-9_.-]+$" }
       responses:
-        "200": { description: Observation terminée ou révoquée }
+        "200":
+          description: Observation terminée ou révoquée ; la session cible reste active
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [changed]
+                properties:
+                  changed: { type: boolean }
         "400": { description: Motif invalide }
         "401": { description: Bearer token absent ou invalide }
         "403": { description: Acteur non autorisé à terminer cette observation }

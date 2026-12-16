@@ -248,7 +248,7 @@ func TestPostgresShadowAuditOutbox_EndAndAuditObligationCommitAtomically(t *test
 	}
 	endedAt := startedAt.Add(17 * time.Minute)
 	eventID := uniqueID("shadow-audit-event")
-	result, changed, err := store.EndShadowObservationWithAudit(ctx, session.ID, request.ID, domain.ShadowEnded, "observer_closed", endedAt, eventID)
+	result, changed, err := store.EndShadowObservationWithAudit(ctx, session.ID, request.ID, request.ObserverUserID, domain.ShadowEnded, "observer_closed", endedAt, eventID)
 	if err != nil || !changed || result.ConsumedSeconds != 1020 {
 		t.Fatalf("end with outbox: result=%+v changed=%v err=%v", result, changed, err)
 	}
@@ -304,7 +304,7 @@ func TestPostgresShadowAuditOutbox_EndAndAuditObligationCommitAtomically(t *test
 	if changed, err := store.StartShadowObservation(ctx, session2.ID, request2.ID, request2.RequestedAt.Add(3*time.Second)); err != nil || !changed {
 		t.Fatalf("start second: %v %v", changed, err)
 	}
-	if _, _, err := store.EndShadowObservationWithAudit(ctx, session2.ID, request2.ID, domain.ShadowEnded, "observer_closed", request2.RequestedAt.Add(4*time.Second), duplicateEventID); err == nil {
+	if _, _, err := store.EndShadowObservationWithAudit(ctx, session2.ID, request2.ID, request2.ObserverUserID, domain.ShadowEnded, "observer_closed", request2.RequestedAt.Add(4*time.Second), duplicateEventID); err == nil {
 		t.Fatal("duplicate outbox id unexpectedly committed")
 	}
 	current, _, err := store.GetShadowRequest(ctx, session2.ID, request2.ID)

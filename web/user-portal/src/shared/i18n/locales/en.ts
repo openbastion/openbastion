@@ -489,7 +489,10 @@ export const en: Record<string, string> = {
   "Votre connexion a expiré.": "Your sign-in has expired.",
   "Se reconnecter": "Sign in again",
   "Le catalogue dépasse la taille que le serveur accepte de parcourir. Contactez un administrateur.": "The catalogue exceeds the size the server allows to be searched. Contact an administrator.",
-  "Vos comptes ne peuvent pas être lus pour l'instant. Réessayez plus tard.": "Your accounts are temporarily unavailable. Try again later."
+  "Vos comptes ne peuvent pas être lus pour l'instant. Réessayez plus tard.": "Your accounts are temporarily unavailable. Try again later.",
+  "Arrêter l'observation": "Stop observation",
+  "Arrêt de l'observation…": "Stopping observation…",
+  "L'observation n'a pas pu être arrêtée. Actualisez et réessayez.": "The observation could not be stopped. Refresh and try again.",
 };
 
 
