@@ -6,7 +6,7 @@ import { Notice } from "../../shared/Notice";
 import { StatusBadge } from "../../shared/ui/StatusBadge";
 import { Badge, Button, Form, Input, Label, Select, cn, emptyStateClass, surfaceClass, visuallyHiddenClass } from "@openbastion/ui";
 import { toolbarDateClass } from "./sessions-classes";
-import { referenceAddressClass, referenceCellMutedClass, referenceCellNoteClass, referenceIdentifierClass, referencePagerClass, referencePillClass, referenceSearchClass, referenceSelectClass, referenceTableClass, referenceTableFooterClass, referenceTableRangeClass, referenceTableToolbarClass, referenceTableWrapClass } from "../../shared/ui/reference-classes";
+import { referenceAddressClass, referenceCellMutedClass, referenceCellNoteClass, referenceIdentifierClass, referencePagerClass, referencePanelClass, referencePanelHeadingClass, referencePillClass, referenceSearchClass, referenceSelectClass, referenceTableClass, referenceTableFooterClass, referenceTableRangeClass, referenceTableToolbarClass, referenceTableWrapClass } from "../../shared/ui/reference-classes";
 import { ChevronDown, Search } from "@openbastion/icons";
 
 function datePart(date: Date): string {
@@ -114,8 +114,8 @@ export function SessionHistory() {
   }
 
   return (
-    <section className={`${surfaceClass} reference-panel`} aria-labelledby="session-history-title">
-      <div className="reference-panel-heading">
+    <section className={cn(surfaceClass, referencePanelClass)} aria-labelledby="session-history-title">
+      <div className={referencePanelHeadingClass}>
         <div>
           <h3 id="session-history-title">{t("sessions.history.title")}</h3>
           <p>{t("sessions.history.description")}</p>

@@ -7198,3 +7198,17 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
   - Cause : la lecture de la session tenait son verrou et appelait `ErrorInfo`, qui le reprend. Le verrou n'est pas réentrant. Ce chemin ne tourne que contre Windows : aucun test hermétique ne le parcourait.
   - Fait : la lecture est extraite (`reactivationConnectionOf`) et lit le Set Error Info avant de prendre le verrou.
   - Vérifié : `TestReactivationConnectionOf` est rouge avant (blocage détecté en 2 s), vert après. Quatre mutations sont rouges : retour sous le verrou, Set Error Info, logon ou fin du flux non lus. `go test ./pkg/rdp` vert (11,1 s).
+
+## 16 décembre 2026 — ADR-0167, famille 26 : panneaux, sections et cartes d'approbation de référence
+
+- **Fait** : le panneau de référence, sa ligne de titre et son badge, le panneau indisponible, la section des demandes et les cartes d'approbation (section 16 de `styles.css`) sont écrits en utilitaires dans `shared/ui/reference-classes.ts`. 23 règles quittent la feuille. `cn` compose la surface et le panneau.
+- **Constaté** :
+  - `.reference-panel > .approval-cards` ne s'appliquait jamais (les cartes sont dans la section des demandes, pas dans un panneau) : sans équivalent ;
+  - les variantes `@media` des cartes posées à plat donnent 0 écart à 700 px : Tailwind les range bien ici ; l'imbrication reste, comme la règle le demande.
+- **Vérifié** :
+  - Planche (composants réels, données fixes, cinq modes dont 765 px) : 139 016 relevés, 0 écart.
+  - Routes : 0 écart sur 95 009 relevés, et 0 sur 6 848 à 400 px.
+  - Contre-épreuves : ancien balisage, 37 722 écarts ; panneau sans sa variante d'enfant direct, 2 104 ; la garde échoue quand une classe convertie revient, en `.tsx` comme en `.ts`.
+  - Moitié statique : Admin UI 1 919 → 1 918 règles, portail 1 346 → 1 324, ordre identique. CSS : Admin UI 160,60 → 159,76 ko, portail 120,05 → 117,79 ko.
+  - `make ui-test ui-build` vert (512, 314).
+- **Suite** : les cartes, lignes, états et faits de référence (section 18), les tableaux de la maquette (section 09, avec `.account-table td[data-slot="table-actions"]`), puis les sections 17 et 19.
