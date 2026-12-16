@@ -121,3 +121,9 @@ const userMenuItemBaseClass = [
 export const userMenuItemClass = `${userMenuItemBaseClass} pt-[0.45rem] [border:0] rounded-[0.4rem]`;
 export const userMenuSignoutClass =
   `${userMenuItemBaseClass} mt-[0.2rem] pt-[0.65rem] [border-inline:0] [border-bottom:0] [border-top:1px_solid_var(--ob-color-border-subtle)] [border-radius:0]`;
+
+// A screen's render error, inside the shell (ADR-0137 §5; section 09 of styles.css, ADR-0167, family 30).
+export const routeErrorClass = [
+  "max-w-[32rem] [margin:3rem_auto] p-[1.5rem] text-center text-fg bg-surface border border-danger rounded-[0.75rem]",
+  "[&_p]:text-fg-secondary",
+].join(" ");

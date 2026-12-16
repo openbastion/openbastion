@@ -7290,3 +7290,19 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
   - Moitié statique : Admin UI 1 923 → 1 927 règles, portail 1 256 → 1 249, ordre identique. CSS : Admin UI 157,70 → 157,70 ko, portail 110,00 → 109,04 ko.
   - `make ui-test ui-build` vert (512, 314).
 - **Suite** : le reste de la section 09 (éléments simulés de la maquette, `simulated-*`, et `route-error`), puis les sections 17 et 19.
+
+## 16 décembre 2026 — ADR-0167, famille 30 : éléments simulés de la maquette et état d'erreur de route
+
+- **Fait** : les éléments simulés de la maquette (ADR-0164 : panneau, badge « simulé », tableau des sessions simulées, événements d'audit, tiroir d'inspection, dialogue de session administrative) et l'état d'erreur d'une route sont écrits en utilitaires dans `pages/mockup/mockup-classes.ts` et `app/shell-classes.ts`. 26 règles quittent `styles.css` ; la section 09 n'a plus de règle.
+- **Constaté** :
+  - `.simulated-event-details` posait une couleur que `.simulated-event p` remplaçait toujours : la classe part sans équivalent ;
+  - le tiroir d'inspection, un `Sheet`, gardait sa hauteur pleine et ses angles droits par une règle à trois attributs (0,3,0) ; la variante garde ce poids, et la contre-épreuve à poids égal le montre (75 écarts) ;
+  - le badge « simulé » prend un cran de poids (0,2,0) que le banc ne distingue pas : à poids égal, l'ordre de génération de Tailwind et les couleurs forcées du navigateur donnent le même rendu ; le cran reste, car cet ordre n'est pas une garantie.
+  - un commentaire qui contenait le mot « transform » ajoutait une règle `.transform` à la CSS (le scan de Tailwind lit aussi les commentaires) : reformulé.
+- **Vérifié** :
+  - Planche (composants réels, quatre modes, tiroir avec et sans commandes, dialogue, session lancée, événements avec et sans pile monospace, route en erreur) : 47 340 relevés, 0 écart.
+  - Routes : 0 écart sur 95 009 relevés, et 0 sur 6 848 à 400 px.
+  - Contre-épreuves : ancien balisage, 44 999 écarts ; tiroir à poids égal, 75 ; badge à poids égal, 0 (voir plus haut) ; la garde échoue quand une classe convertie revient.
+  - Moitié statique : Admin UI 1 927 → 1 931 règles, portail 1 249 → 1 223, ordre identique. CSS : Admin UI 157,70 → 157,61 ko, portail 109,04 → 106,50 ko.
+  - `make ui-test ui-build` vert (512, 314).
+- **Suite** : les sections 17 (audit et conformité) et 19 (infrastructure), puis la décision du propriétaire sur `ob-muted`.
