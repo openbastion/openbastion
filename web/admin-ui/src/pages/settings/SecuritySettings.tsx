@@ -1,5 +1,6 @@
 import { useAppTranslation } from "../../shared/i18n";
 import { ReferenceCard, ReferenceFact, ReferenceFacts, ReferenceRow, ReferenceState } from "../../shared/ui/ReferenceCard";
+import { settingsColumnClass, settingsLayoutClass, settingsPromoBodyClass } from "./settings-classes";
 
 // Paramètres — Sécurité. The screens describe what this build enforces, not a set of editable
 // switches: the factors, the default-deny engine and the record-or-refuse rule are decided at
@@ -8,8 +9,8 @@ export function SecuritySettings() {
   const { t } = useAppTranslation();
 
   return (
-    <div className="settings-layout">
-      <div className="settings-column">
+    <div className={settingsLayoutClass}>
+      <div className={settingsColumnClass}>
         <ReferenceCard
           title={t("settings.security.auth.title")}
           subtitle={t("settings.security.auth.subtitle")}
@@ -64,7 +65,7 @@ export function SecuritySettings() {
         </ReferenceCard>
       </div>
 
-      <div className="settings-column">
+      <div className={settingsColumnClass}>
         <ReferenceCard title={t("settings.security.state.title")} subtitle={t("settings.security.state.subtitle")}>
           <ReferenceFacts>
             <ReferenceFact label={t("settings.security.state.auth")} value={t("settings.security.state.authValue")} />
@@ -97,7 +98,7 @@ export function SecuritySettings() {
         </ReferenceCard>
 
         <ReferenceCard tone="accent" title={t("settings.security.limits.title")} hideTitle>
-          <p className="settings-promo-body">{t("settings.security.limits.body")}</p>
+          <p className={settingsPromoBodyClass} data-slot="settings-promo-body">{t("settings.security.limits.body")}</p>
         </ReferenceCard>
       </div>
     </div>

@@ -7259,3 +7259,19 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
   - Moitié statique : Admin UI 1 918 → 1 912 règles, portail 1 324 → 1 283, ordre identique. CSS : Admin UI 159,76 → 157,57 ko, portail 117,79 → 112,89 ko.
   - `make ui-test ui-build` vert (512, 314).
 - **Suite** : le reste de la section 18 (champs déclarés, interrupteurs, règles du Général), les tableaux de la maquette (section 09, avec `.account-table td[data-slot="table-actions"]`), puis les sections 17 et 19.
+
+## 16 décembre 2026 — ADR-0167, famille 28 : reste de la section 18 (paramètres)
+
+- **Fait** : la mise en page des paramètres, les valeurs déclarées en forme de champ, les notes, le corps des cartes de note, les règles du Général et l'interrupteur sont écrits en utilitaires dans `pages/settings/settings-classes.ts` et `shared/ui/reference-classes.ts`. La section 18 de `styles.css` n'a plus de règle : 27 règles en partent.
+- **Constaté** :
+  - `.settings-field input` battait `input:hover` et `input:focus` par l'ordre ; sa variante se pose sur le label (`[label&_input]:`, 0,1,2) pour gagner par le poids ;
+  - `items-start` pose `flex-start`, que la grille des paramètres calcule autrement que `start` ; le banc l'a vu au premier passage, la classe s'écrit `[align-items:start]`, et la règle du frontend le nomme ;
+  - `settings-facts-inline` n'avait jamais eu de règle : retirée.
+- **Décidé (renversable)** : l'interrupteur suit les cartes de la famille 27, une classe complète par état ; le second corps de note se repère par `data-slot="settings-promo-body"`.
+- **Vérifié** :
+  - Planche (composants réels, données fixes, cinq modes, combinaisons absentes des écrans : champ modifiable, invalide, désactivé, aide, interrupteur éteint) : 107 084 relevés, 0 écart.
+  - Routes : 0 écart sur 95 009 relevés, et 0 sur 6 848 à 400 px.
+  - Contre-épreuves : ancien balisage, 120 244 écarts ; champ en variante de poids égal, 128 ; corps de note sans variante de voisin, 1 578 ; la garde échoue quand une classe convertie revient.
+  - Moitié statique : Admin UI 1 912 → 1 923 règles, portail 1 283 → 1 256, ordre identique. CSS : Admin UI 157,57 → 157,70 ko, portail 112,89 → 110,00 ko.
+  - `make ui-test ui-build` vert (512, 314).
+- **Suite** : les tableaux de la maquette (section 09, avec `.account-table td[data-slot="table-actions"]`), puis les sections 17 et 19.

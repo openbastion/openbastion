@@ -349,6 +349,9 @@ describe("form, feedback, surface, overlay, navigation, content, page and screen
       // shared/ui/reference-classes.ts, one class per tone and layout. A class once built from a prefix
       // (`reference-card--${tone}`) is caught by its prefix.
       if (/(["'` ]|_\.)(reference-(card(--[a-z]*|-head|-heading|-subtitle|-rows|-foot)?|row(-mark|-copy|-title|-description)?|state(--[a-z]*)?|facts(--stacked|-action)?|fact|link--chrome))(["'` ]|\]|\$)/.test(text)) converted.push(file);
+      // The settings layout, declared fields, notes, the Général rules and the switch (family 28): utilities of
+      // pages/settings/settings-classes.ts and shared/ui/reference-classes.ts. The promo paragraph's data-slot is not a class.
+      if (/(?<!data-slot=)(["'` ]|_\.)(settings-(tabs|layout|column|fields(--single)?|field|inline-note|inline-fact|footnote|promo-body|toggle|toggle-copy|facts-inline)|reference-switch(-knob)?)(["'` ]|\]|\$)/.test(text)) converted.push(file);
       // The reference filter bar (family 24): utilities of shared/ui/reference-classes.ts.
       if (/["'` ](reference-(table-toolbar|search|select|toolbar-action))["'` ]/.test(text)) converted.push(file);
       // The builder's id (`account-filter-builder`, its trigger's aria-controls) is not a class.
