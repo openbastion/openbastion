@@ -3,7 +3,8 @@ import { useCapabilities } from "../../shared/capabilities";
 import { ActivityDecisionCounts, ActivitySeverityCounts, ApiError, ServedPrivilegedActivityReport } from "../../shared/api";
 import { useSignedIn } from "../../shared/session";
 import { useAppTranslation } from "../../shared/i18n";
-import { Badge, Button, Input, Label, dataTableClass, emptyStateClass, noticeClass, sectionHeadingClass, surfaceClass, tableWrapClass, visuallyHiddenClass } from "@openbastion/ui";
+import { Badge, Button, Input, Label, dataTableClass, cn, emptyStateClass, noticeClass, sectionHeadingClass, surfaceClass, tableWrapClass, visuallyHiddenClass } from "@openbastion/ui";
+import { referencePanelClass, referenceUnavailableClass } from "../../shared/ui/reference-classes";
 
 // The privileged-activity report (ADR-0160): what happened on privileged access over a closed
 // period, counted by the Audit Service on the verified audit history. Each read is written to
@@ -82,7 +83,7 @@ export function ActivityReport({ now = () => Date.now() }: { now?: () => number 
   // ADR-0131: for those whose policies open the report; for the others, the tab says why.
   if (!visible("audit.activityReport")) {
     return (
-      <section className={`${surfaceClass} reference-panel reference-unavailable`} aria-label={t("activityReport.title")}>
+      <section className={cn(surfaceClass, referencePanelClass, referenceUnavailableClass)} aria-label={t("activityReport.title")}>
         <h3>{t("activityReport.title")}</h3>
         <p>{t("activityReport.notGranted")}</p>
       </section>
@@ -120,7 +121,7 @@ export function ActivityReport({ now = () => Date.now() }: { now?: () => number 
   );
 
   return (
-    <section className={`${surfaceClass} reference-panel activity-report`} aria-labelledby="activity-report-title">
+    <section className={cn(surfaceClass, referencePanelClass, "activity-report")} aria-labelledby="activity-report-title">
       <div data-slot="section-heading" className={sectionHeadingClass}>
         <h3 id="activity-report-title">{t("activityReport.title")}</h3>
         <Badge>{t("activityReport.readOnly")}</Badge>

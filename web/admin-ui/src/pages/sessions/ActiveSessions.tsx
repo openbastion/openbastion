@@ -5,10 +5,10 @@ import { useCapabilities } from "../../shared/capabilities";
 import { useAppTranslation } from "../../shared/i18n";
 import { Notice } from "../../shared/Notice";
 import { StatusBadge } from "../../shared/ui/StatusBadge";
-import { Badge, Button, Form, Input, Label, Select, emptyStateClass, surfaceClass, visuallyHiddenClass } from "@openbastion/ui";
+import { Badge, Button, Form, Input, Label, Select, cn, emptyStateClass, surfaceClass, visuallyHiddenClass } from "@openbastion/ui";
 import { toolbarDateClass } from "./sessions-classes";
 import { useDirectoryDisplayNames } from "./useDirectoryDisplayNames";
-import { referenceAddressClass, referenceCellNoteClass, referenceIdentifierClass, referencePagerClass, referencePillClass, referenceSearchClass, referenceSelectClass, referenceTableClass, referenceTableFooterClass, referenceTableRangeClass, referenceTableToolbarClass, referenceTableWrapClass } from "../../shared/ui/reference-classes";
+import { referenceAddressClass, referenceCellNoteClass, referenceIdentifierClass, referencePagerClass, referencePanelClass, referencePanelHeadingClass, referencePillClass, referenceSearchClass, referenceSelectClass, referenceTableClass, referenceTableFooterClass, referenceTableRangeClass, referenceTableToolbarClass, referenceTableWrapClass } from "../../shared/ui/reference-classes";
 
 const MAX_WINDOW_MS = 31 * 24 * 60 * 60 * 1000;
 
@@ -146,8 +146,8 @@ export function ActiveSessions({ onInspect }: { onInspect?: (sessionId: string, 
   const hasAdditionalFilters = Boolean(criteria.query.trim() || criteria.protocol || criteria.from !== initial.from || criteria.to !== initial.to);
 
   return (
-    <section className={`${surfaceClass} reference-panel`} aria-labelledby="active-sessions-title">
-      <div className="reference-panel-heading">
+    <section className={cn(surfaceClass, referencePanelClass)} aria-labelledby="active-sessions-title">
+      <div className={referencePanelHeadingClass}>
         <div>
           <h3 id="active-sessions-title">{t("sessions.active.title")}</h3>
           <p>{t("sessions.active.description")}</p>

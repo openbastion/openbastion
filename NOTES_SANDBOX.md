@@ -7170,3 +7170,17 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
   - Moitié statique : Admin UI 1 895 → 1 919 règles, portail 1 370 → 1 346, ordre identique. CSS : Admin UI 159,75 → 160,60 ko, portail 122,96 → 120,05 ko.
   - `make ui-test ui-build` vert (512, 314).
 - **Suite** : le reste de la section 16 (`reference-panel`, sections, cartes d'approbation, état indisponible, en-têtes de panneau), les tableaux de la maquette (section 09), puis les sections 17 à 19.
+
+## 16 décembre 2026 — ADR-0167, famille 26 : panneaux, sections et cartes d'approbation de référence
+
+- **Fait** : le panneau de référence, sa ligne de titre et son badge, le panneau indisponible, la section des demandes et les cartes d'approbation (section 16 de `styles.css`) sont écrits en utilitaires dans `shared/ui/reference-classes.ts`. 23 règles quittent la feuille. `cn` compose la surface et le panneau.
+- **Constaté** :
+  - `.reference-panel > .approval-cards` ne s'appliquait jamais (les cartes sont dans la section des demandes, pas dans un panneau) : sans équivalent ;
+  - les variantes `@media` des cartes posées à plat donnent 0 écart à 700 px : Tailwind les range bien ici ; l'imbrication reste, comme la règle le demande.
+- **Vérifié** :
+  - Planche (composants réels, données fixes, cinq modes dont 765 px) : 139 016 relevés, 0 écart.
+  - Routes : 0 écart sur 95 009 relevés, et 0 sur 6 848 à 400 px.
+  - Contre-épreuves : ancien balisage, 37 722 écarts ; panneau sans sa variante d'enfant direct, 2 104 ; la garde échoue quand une classe convertie revient, en `.tsx` comme en `.ts`.
+  - Moitié statique : Admin UI 1 919 → 1 918 règles, portail 1 346 → 1 324, ordre identique. CSS : Admin UI 160,60 → 159,76 ko, portail 120,05 → 117,79 ko.
+  - `make ui-test ui-build` vert (512, 314).
+- **Suite** : les cartes, lignes, états et faits de référence (section 18), les tableaux de la maquette (section 09, avec `.account-table td[data-slot="table-actions"]`), puis les sections 17 et 19.

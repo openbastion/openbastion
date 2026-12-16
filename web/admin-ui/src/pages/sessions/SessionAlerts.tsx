@@ -3,8 +3,8 @@ import { ApiError, SessionAlert, SessionAlertPage, SessionAlertSummary } from ".
 import { useSignedIn } from "../../shared/session";
 import { useAppTranslation } from "../../shared/i18n";
 import { Notice } from "../../shared/Notice";
-import { referenceCellNoteClass, referenceIdentifierClass, referencePagerClass, referenceSelectClass, referenceTableClass, referenceTableFooterClass, referenceTableRangeClass, referenceTableToolbarClass, referenceTableWrapClass } from "../../shared/ui/reference-classes";
-import { AppConfirmDialog, Badge, Button, Form, Label, Select, emptyStateClass, hintClass, surfaceClass, visuallyHiddenClass } from "@openbastion/ui";
+import { referenceCellNoteClass, referenceIdentifierClass, referencePagerClass, referencePanelClass, referencePanelHeadingClass, referenceSelectClass, referenceTableClass, referenceTableFooterClass, referenceTableRangeClass, referenceTableToolbarClass, referenceTableWrapClass } from "../../shared/ui/reference-classes";
+import { AppConfirmDialog, Badge, Button, Form, Label, Select, cn, emptyStateClass, hintClass, surfaceClass, visuallyHiddenClass } from "@openbastion/ui";
 
 const PAGE_SIZE = 50;
 
@@ -136,8 +136,8 @@ export function SessionAlerts({ onSummaryChange }: { onSummaryChange?: (summary:
   }
 
   return (
-    <section className={`${surfaceClass} reference-panel`} aria-labelledby="session-alerts-title">
-      <div className="reference-panel-heading">
+    <section className={cn(surfaceClass, referencePanelClass)} aria-labelledby="session-alerts-title">
+      <div className={referencePanelHeadingClass}>
         <div>
           <h3 id="session-alerts-title">{t("sessions.alerts.recentTitle")}</h3>
           <p>{t("sessions.alerts.description")}</p>

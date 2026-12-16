@@ -1,7 +1,7 @@
 import { Session } from "../../shared/api";
 import { useAppTranslation } from "../../shared/i18n";
 import { Button, cn } from "@openbastion/ui";
-import { referenceLinkButtonClass } from "../../shared/ui/reference-classes";
+import { approvalCardAccountClass, approvalCardClass, approvalCardReasonClass, approvalCardTimeClass, approvalCardsClass, referenceLinkButtonClass } from "../../shared/ui/reference-classes";
 
 // "Il y a 12 min": a request waits for a person, so the age of the request is what matters, not
 // the absolute timestamp. A date the browser cannot parse is shown as is.
@@ -24,18 +24,18 @@ export function ApprovalCards({ sessions, onOpen }: { sessions: Session[]; onOpe
   const { t, i18n } = useAppTranslation();
   const now = Date.now();
   return (
-    <ul className="approval-cards">
+    <ul className={approvalCardsClass}>
       {sessions.map((session) => (
         <li key={session.id}>
-          <article className="approval-card">
+          <article className={approvalCardClass}>
             <header>
               <strong>{session.requestedBy}</strong>
-              <span className="approval-card-time">
+              <span className={approvalCardTimeClass}>
                 {relativeTime(session.createdAt, i18n.language, now)}
               </span>
             </header>
-            <code className="approval-card-account">{session.privilegedAccountId}</code>
-            <p className="approval-card-reason">{session.justification || t("accounts.approvals.noReason")}</p>
+            <code className={approvalCardAccountClass}>{session.privilegedAccountId}</code>
+            <p className={approvalCardReasonClass}>{session.justification || t("accounts.approvals.noReason")}</p>
             <Button variant="ghost" className={cn(referenceLinkButtonClass, "[justify-self:start] mt-[0.55rem]")} onClick={onOpen}>
               {t("accounts.approvals.open")} <span aria-hidden="true">→</span>
             </Button>
