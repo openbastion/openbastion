@@ -119,13 +119,13 @@ jobs:
           echo "ref=$ref" >> "$GITHUB_OUTPUT"
           if [ -n "$image" ]; then echo "Windows Server $WINDOWS_VERSION cloned from $ref"; else echo "Windows Server $WINDOWS_VERSION installed by this run"; fi
       - name: "Prepare the target (authority, certificate, password: for this run only)"
-        if: ${{ !cancelled() }}
+        if: ${{ success() }}
         env:
           WINDOWS_IMAGE: ${{ steps.base.outputs.image }}
         run: bash test/integration/testdata/rdp/windows/prepare.sh "$RUNNER_TEMP/windows" "$DEPTH" "$SESSION" "$KEYBOARD" "$WINDOWS_VERSION"
       # The installation media from the cache, if it is the pinned one (ADR-0171).
       - name: Windows installation media from the cache
-        if: ${{ !cancelled() && steps.base.outputs.image != 'clone' }}
+        if: ${{ success() && steps.base.outputs.image != 'clone' }}
         uses: ./.github/actions/windows-iso
         with:
           mode: restore
@@ -135,11 +135,15 @@ jobs:
       # builds the code; the clone is ready about a minute after it starts, so the build, not
       # Windows, is what the tests wait for. "The clone, pulled and started" waits for it.
       - name: The base image, pulled by its digest and started, in the background
-        if: ${{ !cancelled() && steps.base.outputs.image == 'clone' }}
+        if: ${{ success() && steps.base.outputs.image == 'clone' }}
         env:
           REF: ${{ steps.base.outputs.ref }}
+          # The package grants this repository Actions read access; use the job-scoped token
+          # instead of a separately managed PAT whose scopes can differ from the package grant.
+          GHCR_USERNAME: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USERNAME" --password-stdin
           (
             start=$(date +%s)
             if bash test/integration/testdata/rdp/windows/image.sh unpack "$REF" "$RUNNER_TEMP/windows/storage"; then
@@ -152,7 +156,7 @@ jobs:
               # access the package does not give this repository; "manifest unknown" with the tag
               # listed is a digest the registry does not hold. The token is masked, never printed.
               repo=${REF#ghcr.io/}; repo=${repo%@*}
-              bearer=$(curl -s -u "$GITHUB_ACTOR:${{ secrets.GITHUB_TOKEN }}" "https://ghcr.io/token?service=ghcr.io&scope=repository:$repo:pull" | jq -r '.token // empty')
+              bearer=$(curl -s -u "$GHCR_USERNAME:$GHCR_TOKEN" "https://ghcr.io/token?service=ghcr.io&scope=repository:$repo:pull" | jq -r '.token // empty')
               echo "::add-mask::$bearer"
               for path in "manifests/${REF#*@}" tags/list; do
                 code=$(curl -s -o "$RUNNER_TEMP/registry.json" -w '%{http_code}' -H "Authorization: Bearer $bearer" \
@@ -164,7 +168,8 @@ jobs:
             fi
           ) > "$RUNNER_TEMP/clone.log" 2>&1 &
       - name: Start Windows
-        if: ${{ !cancelled() && steps.base.outputs.image != 'clone' }}
+        id: windows_start
+        if: ${{ success() && steps.base.outputs.image != 'clone' }}
         run: docker compose --env-file "$RUNNER_TEMP/windows/compose.env" -f test/integration/testdata/rdp/windows/docker-compose.yml up -d
       # Windows installs for about six minutes (measured on 6 December 2026): everything that does not
       # need it runs meanwhile, instead of before it (ADR-0071).
@@ -174,20 +179,20 @@ jobs:
       # The same client against FreeRDP 3 (ADR-0071): a change made for Windows must not break what
       # works already. It runs nowhere else in CI, and once per run is enough: in the 32-bpp job alone.
       - name: RDP against FreeRDP
-        if: ${{ !cancelled() && matrix.depth == 32 }}
+        if: ${{ !cancelled() && matrix.depth == 32 && steps.windows_start.outcome == 'success' }}
         run: make test-rdp-interop
       - name: PostgreSQL for the Video Recorder and reference browser suite
-        if: ${{ !cancelled() && matrix.version == '2022' && matrix.depth == 16 && matrix.session == 'none' && matrix.keyboard == 'en-US' }}
+        if: ${{ success() && matrix.version == '2022' && matrix.depth == 16 && matrix.session == 'none' && matrix.keyboard == 'en-US' }}
         run: |
           docker build -f deploy/docker-compose/postgres/Dockerfile -t openbastion-postgres:ci .
           bash scripts/ci/start-postgres.sh
       # All workflows share this version-keyed cache; the tools are installed only on a cache miss.
       - uses: ./.github/actions/setup-proto-tools
-        if: ${{ !cancelled() }}
+        if: ${{ success() }}
         with:
           go-version: ${{ env.GO_VERSION }}
       - name: Build Go code while Windows installs
-        if: ${{ !cancelled() }}
+        if: ${{ success() }}
         run: |
           # The Protobuf contracts are not in git (*.pb.go); compile services and test packages once.
           make proto-gen build
@@ -199,15 +204,16 @@ jobs:
       # Run them once against the canonical 2022/16-bpp/no-session/en-US target; other matrix jobs
       # retain real Windows protocol, isolation, and extended-mouse coverage for their own variant.
       - name: Node.js for the reference browser suite
-        if: ${{ !cancelled() && matrix.version == '2022' && matrix.depth == 16 && matrix.session == 'none' && matrix.keyboard == 'en-US' }}
+        if: ${{ success() && matrix.version == '2022' && matrix.depth == 16 && matrix.session == 'none' && matrix.keyboard == 'en-US' }}
         uses: ./.github/actions/setup-node
         with:
           node-version: ${{ env.NODE_VERSION }}
       - name: Build Admin UI for the reference browser suite
-        if: ${{ !cancelled() && matrix.version == '2022' && matrix.depth == 16 && matrix.session == 'none' && matrix.keyboard == 'en-US' }}
+        if: ${{ success() && matrix.version == '2022' && matrix.depth == 16 && matrix.session == 'none' && matrix.keyboard == 'en-US' }}
         run: make ui-build
       - name: The clone, pulled and started
-        if: ${{ !cancelled() && steps.base.outputs.image == 'clone' }}
+        id: clone_ready
+        if: ${{ success() && steps.base.outputs.image == 'clone' }}
         timeout-minutes: 20
         run: |
           start=$(date +%s)
@@ -253,29 +259,25 @@ jobs:
       # Go orders tests by name, so the logoff test is gated out here and run as a separate final
       # session journey below, after browser and reference-client tests have finished.
       - name: RDP against Windows
-        if: ${{ !cancelled() }}
+        if: ${{ success() }}
         run: |
           set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
           # The virtual machine's state at the moment a test fails, not minutes later (CI instability
           # "B", the target lost during the measure): guest_state_test.go calls it, three times at most.
           export RDP_WINDOWS_GUEST_STATE="$GITHUB_WORKSPACE/test/integration/testdata/rdp/windows/guest-state.sh"
           make test-rdp-windows
-      # Runs #16 to #32 settled CredSSP, TLS, the Connect-Initial and the Confirm Active (ADR-0071):
-      # only the connection sequence runs by default, before the reference clients (run #34: after
-      # them, Windows answered no X.224 request); every TestRDPWindowsIsolation test stays in
-      # pkg/rdp, for a dispatch with this pattern widened.
-      - name: Isolate what Windows refuses after CredSSP
-        if: ${{ !cancelled() }}
-        env:
-          RDP_WINDOWS_ISOLATION: ${{ inputs.isolation || 'TestRDPWindowsIsolation_(ConnectionSequence|Reconnect|Reactivation|MouseXSlowPath|MouseRelativeFastAndSlowPath)$' }}
+      # ADR-0173: inspect the share even when an RDP test failed; a secret left behind
+      # would be visible to the next reader of the shared runner volume.
+      - name: The clone took its secrets off the share after the RDP suite
+        if: ${{ always() && steps.base.outputs.image == 'clone' }}
         run: |
-          set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
-          RDP_WINDOWS_FREERDP_RECORD="$RUNNER_TEMP/windows/freerdp/freerdp.dump" \
-            go test ./pkg/rdp -run "$RDP_WINDOWS_ISOLATION" -v -count=1 -timeout=30m
+          left=$(sudo ls -A "$RUNNER_TEMP/windows/shared/run" 2>/dev/null | tr '\n' ' ')
+          if [ -n "$left" ]; then echo "::error::left on the share after the RDP suite: $left"; exit 1; fi
+          echo "nothing left on the share"
       # ADR-0071: the recording against Windows. The proxy's real server with the RDP codec, the real
       # Video Recorder on PostgreSQL: what the operator saw is, to the byte, what an auditor replays.
       - name: RDP recording against Windows
-        if: ${{ !cancelled() && matrix.version == '2022' && matrix.depth == 16 && matrix.session == 'none' && matrix.keyboard == 'en-US' }}
+        if: ${{ success() && matrix.version == '2022' && matrix.depth == 16 && matrix.session == 'none' && matrix.keyboard == 'en-US' }}
         run: |
           source "$RUNNER_TEMP/postgres-test-env.sh"
           set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
@@ -285,7 +287,7 @@ jobs:
       # driven by the DevTools Protocol: it logs in, opens the screen, and is resized twice; the
       # remote desktop must follow. Its screenshots join the dump (browser-resize-*.png).
       - name: The resize in a headless browser
-        if: ${{ !cancelled() && matrix.version == '2022' && matrix.depth == 16 && matrix.session == 'none' && matrix.keyboard == 'en-US' }}
+        if: ${{ success() && matrix.version == '2022' && matrix.depth == 16 && matrix.session == 'none' && matrix.keyboard == 'en-US' }}
         run: |
           source "$RUNNER_TEMP/postgres-test-env.sh"
           set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
@@ -294,7 +296,7 @@ jobs:
       # the operator: a text pasted through the page into Notepad, copied back and shown by the page,
       # then both transfers found in the replay and in the audit (browser-clipboard-*.png).
       - name: The clipboard in a headless browser
-        if: ${{ !cancelled() && matrix.version == '2022' && matrix.depth == 16 && matrix.session == 'none' && matrix.keyboard == 'en-US' }}
+        if: ${{ success() && matrix.version == '2022' && matrix.depth == 16 && matrix.session == 'none' && matrix.keyboard == 'en-US' }}
         run: |
           source "$RUNNER_TEMP/postgres-test-env.sh"
           set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
@@ -303,7 +305,7 @@ jobs:
       # page's button into Notepad, copied back through the clipboard panel and shown by the page;
       # the recording keeps only its salted fingerprint (browser-paste-*.png).
       - name: An operator's password typed from the page
-        if: ${{ !cancelled() && matrix.version == '2022' && matrix.depth == 16 && matrix.session == 'none' && matrix.keyboard == 'en-US' }}
+        if: ${{ success() && matrix.version == '2022' && matrix.depth == 16 && matrix.session == 'none' && matrix.keyboard == 'en-US' }}
         run: |
           source "$RUNNER_TEMP/postgres-test-env.sh"
           set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
@@ -312,7 +314,7 @@ jobs:
       # screen through the pipeline, keys into Notepad, the proxy's word that the target opened it and
       # how many frames it carried, then the replay through the public API (browser-graphics-*.png).
       - name: The graphics pipeline in a headless browser
-        if: ${{ !cancelled() && matrix.version == '2022' && matrix.depth == 16 && matrix.session == 'none' && matrix.keyboard == 'en-US' }}
+        if: ${{ success() && matrix.version == '2022' && matrix.depth == 16 && matrix.session == 'none' && matrix.keyboard == 'en-US' }}
         run: |
           source "$RUNNER_TEMP/postgres-test-env.sh"
           set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
@@ -322,24 +324,40 @@ jobs:
       # Notepad, the proxy's word on what was asked and what the target chose, no pipeline offered,
       # then the replay through the public API (browser-choice-*.png).
       - name: The screen choice in a headless browser
-        if: ${{ !cancelled() && matrix.version == '2022' && matrix.depth == 16 && matrix.session == 'none' && matrix.keyboard == 'en-US' }}
+        if: ${{ success() && matrix.version == '2022' && matrix.depth == 16 && matrix.session == 'none' && matrix.keyboard == 'en-US' }}
         run: |
           source "$RUNNER_TEMP/postgres-test-env.sh"
           set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
           go test ./test/integration/ -run TestScreenFlow_RDPScreenChoiceInAHeadlessBrowser -v -count=1 -timeout=20m
-      # ADR-0150: extended side buttons use MOUSEX independently from Fast-Path Input2;
-      # exercise the actual session adapter against every Windows Server/depth/session matrix target.
+      # ADR-0150: extended side buttons use MOUSEX independently from Fast-Path Input2.
+      # This is an independent diagnostic suite: it may run after the main RDP test fails, but only
+      # when the Windows VM actually started. A failed VM startup skips all Windows-dependent tests.
       - name: Extended mouse buttons against Windows
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && (steps.windows_start.outcome == 'success' || steps.clone_ready.outcome == 'success') }}
         run: |
           set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
           go test ./services/proxy/rdp-vnc-proxy/internal/engine/ -run '^TestRDPWindows_ExtendedMouseButtons$' -v -count=1 -timeout=20m
+      # Independent protocol-isolation diagnostics may run after the main RDP test fails, provided
+      # the Windows VM started; this separates a protocol regression from a target-startup failure.
+      # Runs #16 to #32 settled CredSSP, TLS, the Connect-Initial and the Confirm Active (ADR-0071):
+      # only the connection sequence runs by default, before the reference clients (run #34: after
+      # them, Windows answered no X.224 request); every TestRDPWindowsIsolation test stays in
+      # pkg/rdp, for a dispatch with this pattern widened.
+      - name: Isolate what Windows refuses after CredSSP
+        if: ${{ !cancelled() && (steps.windows_start.outcome == 'success' || steps.clone_ready.outcome == 'success') }}
+        env:
+          RDP_WINDOWS_ISOLATION: ${{ inputs.isolation || 'TestRDPWindowsIsolation_(ConnectionSequence|Reconnect|Reactivation|MouseXSlowPath|MouseRelativeFastAndSlowPath)$' }}
+        run: |
+          set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
+          RDP_WINDOWS_FREERDP_RECORD="$RUNNER_TEMP/windows/freerdp/freerdp.dump" \
+            go test ./pkg/rdp -run "$RDP_WINDOWS_ISOLATION" -v -count=1 -timeout=30m
+      # Reference clients are diagnostics: they run after an RDP test failure only if the VM started.
       # A reference client on the same machine (ADR-0071): run #21 had FreeRDP open a full session.
       # Its log is in the artifact; its PDUs, recorded in clear for the isolation that follows (it
       # sends FreeRDP's own Connect-Initial after this client's CredSSP), hold the password and
       # stay outside the artifact.
       - name: FreeRDP against Windows
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && (steps.windows_start.outcome == 'success' || steps.clone_ready.outcome == 'success') }}
         run: |
           set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
           docker build -q -t openbastion-rdp-reference-client test/integration/testdata/rdp/windows/client
@@ -355,7 +373,7 @@ jobs:
       # A second reference client, in Go like this one (ADR-0071): gopher-rdp, at a pinned commit,
       # read before being pinned. If it gets a session, Go's TLS stack is not the cause.
       - name: gopher-rdp against Windows
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && (steps.windows_start.outcome == 'success' || steps.clone_ready.outcome == 'success') }}
         run: |
           set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
           bash test/integration/testdata/rdp/windows/gopher-rdp.sh "$RUNNER_TEMP/windows/gopher-rdp" "$RDP_WINDOWS_DUMP"
