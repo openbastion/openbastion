@@ -65,6 +65,25 @@ func imageRefs(t *testing.T, root string) map[string][]string {
 	return refs
 }
 
+// workflowImageInputIsDigestPinned accepts the one supported dynamic image reference only
+// when a prerequisite job validates it against the immutable package and full digest before
+// the service job can start. A GitHub Actions expression alone is not proof of immutability.
+func workflowImageInputIsDigestPinned(root, file, ref string) bool {
+	if ref != "${{ inputs.image_ref }}" || filepath.Base(file) != "windows-rdp-runtime-pilot.yml" {
+		return false
+	}
+	b, err := os.ReadFile(filepath.Join(root, file))
+	if err != nil {
+		return false
+	}
+	const digestPattern = `^ghcr\.io/openbastion/iso-windows/windows-server-2022@sha256:[0-9a-f]{64}$`
+	content := string(b)
+	return strings.Contains(content, "jobs:\n  validate:") &&
+		strings.Contains(content, "  pilot:\n    needs: validate") &&
+		strings.Contains(content, "IMAGE_REF: ${{ inputs.image_ref }}") &&
+		strings.Contains(content, `if [[ ! "$IMAGE_REF" =~ `+digestPattern+` ]]`)
+}
+
 func TestImages_EveryPulledImageIsPinnedByItsDigest(t *testing.T) {
 	root := repoRoot(t)
 	total := 0
@@ -74,8 +93,8 @@ func TestImages_EveryPulledImageIsPinnedByItsDigest(t *testing.T) {
 				continue // built by Compose from this repository, never pulled
 			}
 			total++
-			if !pinned.MatchString(ref) {
-				t.Errorf("%s pulls %q, which is not pinned by a digest (name:tag@sha256:<64 hex>)", file, ref)
+			if !pinned.MatchString(ref) && !workflowImageInputIsDigestPinned(root, file, ref) {
+				t.Errorf("%s pulls %q, which is not pinned by a digest (name:tag@sha256:<64 hex>) or validated before service startup", file, ref)
 			}
 		}
 	}

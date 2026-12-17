@@ -1,0 +1,195 @@
+# A single, opt-in proof that the preinstalled runtime image works as a GitHub Actions service.
+# The image must be published by openbastion/iso-windows and pinned by its immutable manifest digest.
+name: Windows RDP runtime service pilot
+on:
+  workflow_dispatch:
+    inputs:
+      image_ref:
+        description: "Published Windows Server 2022 runtime image, pinned by @sha256 digest"
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: windows-rdp-runtime-service-pilot
+  cancel-in-progress: false
+jobs:
+  validate:
+    name: Validate immutable Windows image reference
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Validate the immutable image reference before any image is pulled
+        env:
+          IMAGE_REF: ${{ inputs.image_ref }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$IMAGE_REF" =~ ^ghcr\.io/openbastion/iso-windows/windows-server-2022@sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::image_ref must be the published Windows Server 2022 package pinned by a full sha256 digest"
+            exit 1
+          fi
+  pilot:
+    needs: validate
+    name: RDP against preinstalled Windows Server 2022 service
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: read
+    services:
+      windows:
+        image: ${{ inputs.image_ref }}
+        credentials:
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+        env:
+          VERSION: "2022"
+          USERNAME: operator
+          RAM_SIZE: 6G
+          CPU_CORES: 4
+          DISK_SIZE: 40G
+        ports:
+          - 3389:3389/tcp
+          - 3389:3389/udp
+        # A named volume keeps the guest's SMB share separate from the runner workspace.
+        # The job copies only the per-run material into it after checkout.
+        volumes:
+          - openbastion-windows-runtime-pilot-shared:/shared
+        options: >-
+          --device=/dev/kvm
+          --device=/dev/net/tun
+          --cap-add NET_ADMIN
+          --stop-timeout 120
+    env:
+      GO_VERSION: "1.27.5"
+      GOPROXY: "https://proxy.golang.org|direct"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify KVM availability
+        run: |
+          set -euo pipefail
+          if [ ! -e /dev/kvm ]; then
+            echo "::error::this runner has no /dev/kvm"
+            exit 1
+          fi
+          ls -l /dev/kvm
+          mkdir -p "$RUNNER_TEMP/windows"
+      - name: Prepare per-run RDP credentials and certificate
+        env:
+          WINDOWS_IMAGE: clone
+        run: |
+          bash test/integration/testdata/rdp/windows/prepare.sh "$RUNNER_TEMP/windows" 16 none en-US 2022
+      - name: Transfer the ephemeral setup material to the Windows service
+        env:
+          WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
+        run: |
+          set -euo pipefail
+          docker inspect "$WINDOWS_SERVICE_ID" >/dev/null
+          docker cp "$RUNNER_TEMP/windows/shared/." "$WINDOWS_SERVICE_ID:/shared/"
+      - uses: ./.github/actions/setup-go
+        with:
+          go-version: ${{ env.GO_VERSION }}
+      - uses: ./.github/actions/setup-proto-tools
+        with:
+          go-version: ${{ env.GO_VERSION }}
+      - name: Build the RDP proxy and test packages
+        run: |
+          make proto-gen build
+          go test -count=1 -run '^$' ./services/proxy/rdp-vnc-proxy/internal/engine/
+      - name: Install packet capture utility
+        run: |
+          set -euo pipefail
+          if ! command -v tcpdump >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo apt-get install -y tcpdump
+          fi
+          tcpdump --version
+      - name: RDP interoperability against the runtime service
+        env:
+          WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
+        run: |
+          set -euo pipefail
+          set -a
+          . "$RUNNER_TEMP/windows/test.env"
+          set +a
+          export RDP_WINDOWS_CONTAINER="$WINDOWS_SERVICE_ID"
+          export RDP_WINDOWS_GUEST_STATE="$GITHUB_WORKSPACE/test/integration/testdata/rdp/windows/guest-state.sh"
+
+          # Capture the unencrypted X.224 negotiation and TLS handshake metadata so a
+          # transport close can be distinguished from a Windows-side disconnect. RDP
+          # application data remains TLS-encrypted; this capture contains no plaintext credentials.
+          mkdir -p "$RUNNER_TEMP/windows/dump"
+          sudo tcpdump -i any -nn -s 0 -U \
+            -w "$RUNNER_TEMP/windows/dump/rdp-3389.pcap" \
+            '(tcp port 3389 or udp port 3389)' \
+            2>"$RUNNER_TEMP/windows/dump/rdp-3389-tcpdump.log" &
+          capture_pid=$!
+          for attempt in {1..20}; do
+            if grep -q 'listening on' "$RUNNER_TEMP/windows/dump/rdp-3389-tcpdump.log"; then
+              break
+            fi
+            sleep 0.25
+          done
+          if ! grep -q 'listening on' "$RUNNER_TEMP/windows/dump/rdp-3389-tcpdump.log"; then
+            cat "$RUNNER_TEMP/windows/dump/rdp-3389-tcpdump.log"
+            echo "::error::tcpdump did not start; refusing to run an undiagnosable pilot"
+            exit 1
+          fi
+
+          # The service uses a named volume, not the runner's workspace. Synchronize
+          # root-level share files in both directions while tests run; the helper never
+          # copies /shared/run, which contains per-run credentials.
+          bash .github/scripts/sync-windows-service-share.sh "$WINDOWS_SERVICE_ID" "$RDP_WINDOWS_SHARED" &
+          share_sync_pid=$!
+          stop_background_diagnostics() {
+            kill "$share_sync_pid" 2>/dev/null || true
+            wait "$share_sync_pid" 2>/dev/null || true
+            sudo kill -INT "$capture_pid" 2>/dev/null || true
+            wait "$capture_pid" 2>/dev/null || true
+          }
+          trap stop_background_diagnostics EXIT
+          make test-rdp-windows
+      - name: Verify the guest consumed its per-run secrets
+        if: always()
+        env:
+          WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
+        run: |
+          if [ -n "${WINDOWS_SERVICE_ID:-}" ] && docker inspect "$WINDOWS_SERVICE_ID" >/dev/null 2>&1; then
+            if docker exec "$WINDOWS_SERVICE_ID" sh -c 'test -d /shared/run && find /shared/run -mindepth 1 -maxdepth 1 -print -quit | grep -q .' ; then
+              echo "::error::per-run credentials remain on the Windows share"
+              exit 1
+            fi
+            mkdir -p "$RUNNER_TEMP/windows/dump/shared"
+            # Windows exports C:\\OEM\\rdp-events files to the share root. Copy only root-level
+            # files (never /shared/run, which contains this run's credentials) plus the event folder.
+            while IFS= read -r file; do
+              [ -n "$file" ] || continue
+              docker cp "$WINDOWS_SERVICE_ID:/shared/$file" "$RUNNER_TEMP/windows/dump/shared/$file" 2>/dev/null || true
+            done < <(docker exec "$WINDOWS_SERVICE_ID" sh -c 'find /shared -mindepth 1 -maxdepth 1 -type f -printf "%f\\n"')
+            docker cp "$WINDOWS_SERVICE_ID:/shared/rdp-events/." "$RUNNER_TEMP/windows/dump/shared/rdp-events/" 2>/dev/null || true
+          fi
+      - name: Capture the Windows service log
+        if: always()
+        env:
+          WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
+        run: |
+          if [ -n "${WINDOWS_SERVICE_ID:-}" ]; then
+            docker logs --timestamps --tail 300 "$WINDOWS_SERVICE_ID" > "$RUNNER_TEMP/windows/dump/windows-container.log" 2>&1 || true
+          fi
+      - name: Upload pilot diagnostics
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-rdp-runtime-service-pilot
+          path: ${{ runner.temp }}/windows/dump/
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Remove per-run secrets from the runner
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/windows/ca.key" "$RUNNER_TEMP/windows/rdp.key" "$RUNNER_TEMP/windows/operator-auth"
+          rm -f "$RUNNER_TEMP/windows/rdp.csr" "$RUNNER_TEMP/windows/rdp.pem" "$RUNNER_TEMP/windows/rdp.ext"
+          rm -f "$RUNNER_TEMP/windows/oem/rdp.pfx" "$RUNNER_TEMP/windows/oem/rdp.pfx.pass"
+          rm -rf "$RUNNER_TEMP/windows/shared/run"
