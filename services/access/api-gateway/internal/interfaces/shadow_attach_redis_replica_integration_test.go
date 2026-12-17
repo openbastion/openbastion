@@ -130,6 +130,10 @@ func TestGatewayShadowAttachRedisCrossReplicaWebSocket(t *testing.T) {
 	gatewayB.screenOrigins = []string{"example.test"}
 
 	gatewayAHTTP := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/shadow") {
+			gatewayA.handleShadowAttach(w, r, sessionID)
+			return
+		}
 		gatewayA.handleShadowAttachTicket(w, r, identity{UserID: userID, Roles: []string{"rdp-ops"}}, sessionID)
 	}))
 	defer gatewayAHTTP.Close()
