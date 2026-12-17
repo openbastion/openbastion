@@ -28,7 +28,7 @@ func TestScreenFlow_RDPShadowObservationIsReadOnlyAndDoesNotOwnTheTarget(t *test
 	if err := os.WriteFile(metadataKeyPath, []byte(strings.Repeat("6b", 32)), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	stack := startRDPScreenStack(t, root, dsn, rdpStackTarget{address: target.address, pin: target.pin, certPEM: target.certPEM, user: freeRDPUser, password: freeRDPPassword, serverName: freeRDPName}, []string{"SESSION_BROKER_URL=https://127.0.0.1:18884", "SCREEN_PARTIAL_FRAMES=false"}, []string{"OPENBASTION_ENV=test", "WEB_SHADOW_ATTACH_STORE=memory"}, "DATABASE_URL="+dsn, "SESSION_METADATA_HMAC_KEY_FILE="+metadataKeyPath, "SESSION_METADATA_HMAC_KEY_ID=k1", "OPENBASTION_ENV=test", "OPENBASTION_TEST_HA_REPLICAS=1")
+	stack := startRDPScreenStack(t, root, dsn, rdpStackTarget{address: target.address, pin: target.pin, certPEM: target.certPEM, user: freeRDPUser, password: freeRDPPassword, serverName: freeRDPName}, []string{"SESSION_BROKER_URL=https://127.0.0.1:18884", "SCREEN_PARTIAL_FRAMES=false"}, []string{"OPENBASTION_ENV=test", "WEB_SHADOW_ATTACH_STORE=memory"}, "DATABASE_URL="+dsn, "SESSION_METADATA_HMAC_KEY_FILE="+metadataKeyPath, "SESSION_METADATA_HMAC_KEY_ID=k1", "OPENBASTION_ENV=test", "OPENBASTION_TEST_HA_REPLICAS=1", "OPENBASTION_TEST_MULTI_PROXY=1")
 	if stack.haGatewayURL == "" {
 		t.Fatal("HA Gateway replica was not started")
 	}
@@ -56,6 +56,23 @@ func TestScreenFlow_RDPShadowObservationIsReadOnlyAndDoesNotOwnTheTarget(t *test
 		t.Fatalf("owner HELLO: %+v", hello)
 	}
 	_ = readFrame(t, owner)
+	waitUntil(t, 5*time.Second, "the deterministic RDP proxy to accept the session", func() bool {
+		for _, output := range stack.proxyOuts {
+			if strings.Contains(output.String(), "session "+sessionID+" screen:") {
+				return true
+			}
+		}
+		return false
+	})
+	proxyOwners := 0
+	for _, output := range stack.proxyOuts {
+		if strings.Contains(output.String(), "session "+sessionID+" screen:") {
+			proxyOwners++
+		}
+	}
+	if proxyOwners != 1 {
+		t.Fatalf("RDP session was accepted by %d proxies, want exactly one deterministic owner", proxyOwners)
+	}
 
 	resp, raw := stack.haAPI.do(observerToken, http.MethodPost, "/sessions/"+sessionID+"/shadow-step-up", nil)
 	if resp.StatusCode != http.StatusOK {
