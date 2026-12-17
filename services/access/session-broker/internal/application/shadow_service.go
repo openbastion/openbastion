@@ -504,6 +504,17 @@ func (s *ShadowService) EndByActor(ctx context.Context, actorID string, actorRol
 			return false, domain.ErrUnavailable
 		}
 		if err := s.proxy.RevokeShadowAttachment(ctx, request.Protocol, sessionID, requestID); err != nil {
+			// The Proxy may close the observer and report that fact while this explicit
+			// revoke is in flight. A durable terminal state is authoritative evidence
+			// that the observer has already ended; do not turn that benign race into a
+			// 503. If the callback has not committed, retain fail-closed retry semantics.
+			latest, _, readErr := s.shadow.GetShadowRequest(ctx, sessionID, requestID)
+			if readErr == nil && domain.ShadowStatusTerminal(latest.Status) {
+				return false, nil
+			}
+			if readErr != nil {
+				return false, fmt.Errorf("%w: revoking Shadow proxy attachment: %v (checking concurrent closure: %v)", domain.ErrUnavailable, err, readErr)
+			}
 			return false, fmt.Errorf("%w: revoking Shadow proxy attachment: %v", domain.ErrUnavailable, err)
 		}
 	}

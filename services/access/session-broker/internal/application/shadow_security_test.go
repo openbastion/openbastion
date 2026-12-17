@@ -121,6 +121,7 @@ type shadowProxyStub struct {
 	expires                        time.Time
 	establishErr                   error
 	revokeErr                      error
+	onRevoke                       func()
 	establishCalls                 int
 	revokeCalls                    int
 	protocol, sessionID, requestID string
@@ -138,6 +139,9 @@ func (s *shadowProxyStub) EstablishShadowAttachment(_ context.Context, protocol,
 }
 func (s *shadowProxyStub) RevokeShadowAttachment(_ context.Context, protocol, sessionID, requestID string) error {
 	s.revokeCalls++
+	if s.onRevoke != nil {
+		s.onRevoke()
+	}
 	return s.revokeErr
 }
 
@@ -320,6 +324,37 @@ func TestShadowService_EndByActorRevokesOnlyShadowAndAuditsTheInitiator(t *testi
 	}
 	if len(audit.events) != 1 || audit.events[0] != "session.shadow_end_requested" || audit.details[audit.events[0]]["shadow_request_id"] != base.current.ID {
 		t.Fatalf("revocation audit: %+v", audit)
+	}
+}
+
+func TestShadowService_ConcurrentProxyClosureMakesExplicitRevokeIdempotent(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 12, 16, 8, 0, 0, 0, time.UTC)
+	store := infrastructure.NewInMemoryStore()
+	if err := store.Save(ctx, &domain.Session{ID: "sess-revoke-race", Status: domain.StatusActive, Protocol: "vnc", RequestedBy: "requester", PrivilegedAccountID: "account-1", CreatedAt: now.Add(-time.Hour), ExpiresAt: now.Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	deadline, decided := now.Add(20*time.Minute), now.Add(-time.Minute)
+	base := &shadowRepositoryStub{current: &domain.ShadowRequest{ID: "shd_3123456789abcdef0123456789abcdef", SessionID: "sess-revoke-race", ObserverUserID: "observer", RequesterUserID: "requester", AccountID: "account-1", Protocol: "vnc", Status: domain.ShadowActive, ConsentMode: domain.ShadowConsentExplicit, Justification: "Investigate INC-45", TicketReference: "INC-45", DurationMinutes: 30, RequestedAt: now.Add(-time.Minute), ExpiresAt: now.Add(time.Hour), ObservationExpiresAt: &deadline, DecidedAt: &decided, Revision: 3}}
+	repo := &shadowEndRepositoryStub{shadowRepositoryStub: base}
+	proxy := &shadowProxyStub{revokeErr: errors.New("proxy revoke raced with observer close")}
+	proxy.onRevoke = func() {
+		endedAt := now
+		base.current.Status = domain.ShadowEnded
+		base.current.EndedAt = &endedAt
+	}
+	audit := &fakeAudit{}
+	svc := application.NewShadowService(store, repo, shadowPolicyStub{}, &fakeAuthz{allowed: true}, &fakeMFAActionClient{}, audit).
+		WithProxy(proxy).WithClock(func() time.Time { return now }).WithIDGenerator(func() (string, error) { return "event-revoke-race", nil })
+	changed, err := svc.EndByActor(ctx, "requester", nil, "sess-revoke-race", base.current.ID)
+	if err != nil || changed {
+		t.Fatalf("concurrent Proxy closure should make requester revoke an idempotent no-op: changed=%v err=%v", changed, err)
+	}
+	if proxy.revokeCalls != 1 || repo.terminalStatus != "" {
+		t.Fatalf("concurrent closure was incorrectly retried or overwritten: proxy=%+v repo=%+v", proxy, repo)
+	}
+	if len(audit.events) != 1 || audit.events[0] != "session.shadow_end_requested" {
+		t.Fatalf("explicit revoke request was not audited exactly once: %+v", audit.events)
 	}
 }
 

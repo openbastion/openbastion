@@ -169,7 +169,11 @@ func (c *ProxyClientHTTPClient) RevokeShadowAttachment(ctx context.Context, sess
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("revoke-shadow: status %d", resp.StatusCode)
+		// Proxy error bodies contain bounded, static diagnostics (never credentials or
+		// capabilities); retain them to distinguish an unavailable Shadow handler from
+		// a transport or ownership problem without weakening the fail-closed behavior.
+		detail, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
+		return fmt.Errorf("revoke-shadow: status %d: %s", resp.StatusCode, strings.TrimSpace(string(detail)))
 	}
 	return nil
 }

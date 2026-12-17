@@ -152,6 +152,20 @@ func TestEstablishAndRevokeShadowAttachmentUseOneUseProxyOnlyTicket(t *testing.T
 	if revoked.RevokedCount != 2 {
 		t.Fatalf("revoked count=%d, want pending ticket + active observer", revoked.RevokedCount)
 	}
+	// A callback and an explicit requester revoke can race. Repeating the Proxy
+	// operation after the first revoke must remain a successful no-op.
+	w = httptest.NewRecorder()
+	s.revokeShadow(w, httptest.NewRequest(http.MethodPost, "/internal/v1/revoke-shadow", strings.NewReader(`{"session_id":"s2","request_id":"shd-2"}`)))
+	if w.Code != http.StatusOK {
+		t.Fatalf("idempotent revoke: %d %s", w.Code, w.Body.String())
+	}
+	var repeated revokeShadowResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &repeated); err != nil {
+		t.Fatal(err)
+	}
+	if repeated.RevokedCount != 0 {
+		t.Fatalf("repeated revoke count=%d, want 0", repeated.RevokedCount)
+	}
 	if _, err := s.shadowPending.Consume(ticket, now.Add(time.Second)); err == nil {
 		t.Fatal("revoked ticket still valid")
 	}

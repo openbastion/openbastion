@@ -343,6 +343,9 @@ func (s *HTTPServer) handleShadowEnd(w http.ResponseWriter, r *http.Request, ses
 	}
 	changed, err := s.shadow.EndByActor(r.Context(), body.CallerID, body.ActorRoles, sessionID, requestID)
 	if err != nil {
+		// Keep the public response deliberately generic, but retain the dependency failure
+		// in Broker logs so a 503 can be attributed to Proxy, PostgreSQL, or Audit.
+		log.Printf("session-broker: Shadow end failed (session=%s request=%s): %v", sessionID, requestID, err)
 		writeShadowError(w, err)
 		return
 	}
