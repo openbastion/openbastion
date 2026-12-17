@@ -17,6 +17,20 @@ on:
       - .github/workflows/windows-rdp-runtime-shadow.yml
       - .github/workflows/windows-rdp-runtime-pilot.yml
       - .github/scripts/sync-windows-service-share.sh
+      - services/proxy/rdp-vnc-proxy/internal/interfaces/rdp_recording_test.go
+      - test/integration/screen_rdp_browser_test.go
+      - test/integration/screen_rdp_clipboard_browser_test.go
+      - test/integration/screen_rdp_graphics_browser_test.go
+      - test/integration/screen_rdp_choice_browser_test.go
+      - test/integration/cdp_test.go
+      - web/admin-ui/src/pages/screen/**
+      - web/admin-ui/src/pages/sessions/Sessions.tsx
+      - web/admin-ui/src/pages/sessions/SessionDetail.tsx
+      - web/admin-ui/src/app/AppShell.tsx
+      - web/packages/screen/**
+      - deploy/docker-compose/postgres/**
+      - scripts/ci/start-postgres.sh
+      - Makefile
 permissions:
   contents: read
 concurrency:
@@ -160,6 +174,284 @@ jobs:
           }
           trap stop_background_diagnostics EXIT
           make test-rdp-windows
+      # Keep the same recording and real-browser acceptance suites as the historical workflow.
+      # The Windows service remains alive; the share synchronizer continues in the background.
+      - name: PostgreSQL for recording and browser acceptance suites
+        run: |
+          set -euo pipefail
+          docker build -f deploy/docker-compose/postgres/Dockerfile -t openbastion-postgres:ci .
+          bash scripts/ci/start-postgres.sh
+      - name: Node.js for the Admin UI browser suite
+        uses: ./.github/actions/setup-node
+        with:
+          node-version: "24.21.0"
+      - name: Build Admin UI for the browser acceptance suites
+        run: make ui-build
+      - name: RDP recording and replay against the runtime Windows service
+        env:
+          WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
+        run: |
+          set -euo pipefail
+          source "$RUNNER_TEMP/postgres-test-env.sh"
+          set -a
+          . "$RUNNER_TEMP/windows/test.env"
+          set +a
+          export RDP_WINDOWS_CONTAINER="$WINDOWS_SERVICE_ID"
+          export RDP_WINDOWS_GUEST_STATE="$GITHUB_WORKSPACE/test/integration/testdata/rdp/windows/guest-state.sh"
+          RDP_INTEROP=1 go test ./services/proxy/rdp-vnc-proxy/internal/interfaces/ -run '^TestRDPRecording' -v -count=1 -timeout=15m
+      - name: RDP resize in a headless browser
+        env:
+          WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
+        run: |
+          set -euo pipefail
+          source "$RUNNER_TEMP/postgres-test-env.sh"
+          set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
+          export RDP_WINDOWS_CONTAINER="$WINDOWS_SERVICE_ID"
+          go test ./test/integration/ -run '^TestScreenFlow_RDPResizeInAHeadlessBrowser        if: always()
+        env:
+          WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
+        run: |
+          if [ -n "${WINDOWS_SERVICE_ID:-}" ] && docker inspect "$WINDOWS_SERVICE_ID" >/dev/null 2>&1; then
+            if docker exec "$WINDOWS_SERVICE_ID" sh -c 'test -d /shared/run && find /shared/run -mindepth 1 -maxdepth 1 -print -quit | grep -q .' ; then
+              echo "::error::per-run credentials remain on the Windows share"
+              exit 1
+            fi
+            mkdir -p "$RUNNER_TEMP/windows/dump/shared"
+            # Windows exports C:\\OEM\\rdp-events files to the share root. Copy only root-level
+            # files (never /shared/run, which contains this run's credentials) plus the event folder.
+            while IFS= read -r file; do
+              [ -n "$file" ] || continue
+              docker cp "$WINDOWS_SERVICE_ID:/shared/$file" "$RUNNER_TEMP/windows/dump/shared/$file" 2>/dev/null || true
+            done < <(docker exec "$WINDOWS_SERVICE_ID" sh -c 'find /shared -mindepth 1 -maxdepth 1 -type f -printf "%f\\n"')
+            docker cp "$WINDOWS_SERVICE_ID:/shared/rdp-events/." "$RUNNER_TEMP/windows/dump/shared/rdp-events/" 2>/dev/null || true
+          fi
+      - name: Capture the Windows service log
+        if: always()
+        env:
+          WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
+        run: |
+          if [ -n "${WINDOWS_SERVICE_ID:-}" ]; then
+            docker logs --timestamps --tail 300 "$WINDOWS_SERVICE_ID" > "$RUNNER_TEMP/windows/dump/windows-container.log" 2>&1 || true
+          fi
+      - name: Upload pilot diagnostics
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-rdp-runtime-shadow
+          path: ${{ runner.temp }}/windows/dump/
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Remove per-run secrets from the runner
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/windows/ca.key" "$RUNNER_TEMP/windows/rdp.key" "$RUNNER_TEMP/windows/operator-auth"
+          rm -f "$RUNNER_TEMP/windows/rdp.csr" "$RUNNER_TEMP/windows/rdp.pem" "$RUNNER_TEMP/windows/rdp.ext"
+          rm -f "$RUNNER_TEMP/windows/oem/rdp.pfx" "$RUNNER_TEMP/windows/oem/rdp.pfx.pass"
+          rm -rf "$RUNNER_TEMP/windows/shared/run"
+ -v -count=1 -timeout=20m
+      - name: RDP clipboard in a headless browser
+        env:
+          WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
+        run: |
+          set -euo pipefail
+          source "$RUNNER_TEMP/postgres-test-env.sh"
+          set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
+          export RDP_WINDOWS_CONTAINER="$WINDOWS_SERVICE_ID"
+          go test ./test/integration/ -run '^TestScreenFlow_RDPClipboardInAHeadlessBrowser        if: always()
+        env:
+          WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
+        run: |
+          if [ -n "${WINDOWS_SERVICE_ID:-}" ] && docker inspect "$WINDOWS_SERVICE_ID" >/dev/null 2>&1; then
+            if docker exec "$WINDOWS_SERVICE_ID" sh -c 'test -d /shared/run && find /shared/run -mindepth 1 -maxdepth 1 -print -quit | grep -q .' ; then
+              echo "::error::per-run credentials remain on the Windows share"
+              exit 1
+            fi
+            mkdir -p "$RUNNER_TEMP/windows/dump/shared"
+            # Windows exports C:\\OEM\\rdp-events files to the share root. Copy only root-level
+            # files (never /shared/run, which contains this run's credentials) plus the event folder.
+            while IFS= read -r file; do
+              [ -n "$file" ] || continue
+              docker cp "$WINDOWS_SERVICE_ID:/shared/$file" "$RUNNER_TEMP/windows/dump/shared/$file" 2>/dev/null || true
+            done < <(docker exec "$WINDOWS_SERVICE_ID" sh -c 'find /shared -mindepth 1 -maxdepth 1 -type f -printf "%f\\n"')
+            docker cp "$WINDOWS_SERVICE_ID:/shared/rdp-events/." "$RUNNER_TEMP/windows/dump/shared/rdp-events/" 2>/dev/null || true
+          fi
+      - name: Capture the Windows service log
+        if: always()
+        env:
+          WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
+        run: |
+          if [ -n "${WINDOWS_SERVICE_ID:-}" ]; then
+            docker logs --timestamps --tail 300 "$WINDOWS_SERVICE_ID" > "$RUNNER_TEMP/windows/dump/windows-container.log" 2>&1 || true
+          fi
+      - name: Upload pilot diagnostics
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-rdp-runtime-shadow
+          path: ${{ runner.temp }}/windows/dump/
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Remove per-run secrets from the runner
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/windows/ca.key" "$RUNNER_TEMP/windows/rdp.key" "$RUNNER_TEMP/windows/operator-auth"
+          rm -f "$RUNNER_TEMP/windows/rdp.csr" "$RUNNER_TEMP/windows/rdp.pem" "$RUNNER_TEMP/windows/rdp.ext"
+          rm -f "$RUNNER_TEMP/windows/oem/rdp.pfx" "$RUNNER_TEMP/windows/oem/rdp.pfx.pass"
+          rm -rf "$RUNNER_TEMP/windows/shared/run"
+ -v -count=1 -timeout=20m
+      - name: Operator paste in a headless browser
+        env:
+          WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
+        run: |
+          set -euo pipefail
+          source "$RUNNER_TEMP/postgres-test-env.sh"
+          set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
+          export RDP_WINDOWS_CONTAINER="$WINDOWS_SERVICE_ID"
+          go test ./test/integration/ -run '^TestScreenFlow_RDPOperatorPasteInAHeadlessBrowser        if: always()
+        env:
+          WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
+        run: |
+          if [ -n "${WINDOWS_SERVICE_ID:-}" ] && docker inspect "$WINDOWS_SERVICE_ID" >/dev/null 2>&1; then
+            if docker exec "$WINDOWS_SERVICE_ID" sh -c 'test -d /shared/run && find /shared/run -mindepth 1 -maxdepth 1 -print -quit | grep -q .' ; then
+              echo "::error::per-run credentials remain on the Windows share"
+              exit 1
+            fi
+            mkdir -p "$RUNNER_TEMP/windows/dump/shared"
+            # Windows exports C:\\OEM\\rdp-events files to the share root. Copy only root-level
+            # files (never /shared/run, which contains this run's credentials) plus the event folder.
+            while IFS= read -r file; do
+              [ -n "$file" ] || continue
+              docker cp "$WINDOWS_SERVICE_ID:/shared/$file" "$RUNNER_TEMP/windows/dump/shared/$file" 2>/dev/null || true
+            done < <(docker exec "$WINDOWS_SERVICE_ID" sh -c 'find /shared -mindepth 1 -maxdepth 1 -type f -printf "%f\\n"')
+            docker cp "$WINDOWS_SERVICE_ID:/shared/rdp-events/." "$RUNNER_TEMP/windows/dump/shared/rdp-events/" 2>/dev/null || true
+          fi
+      - name: Capture the Windows service log
+        if: always()
+        env:
+          WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
+        run: |
+          if [ -n "${WINDOWS_SERVICE_ID:-}" ]; then
+            docker logs --timestamps --tail 300 "$WINDOWS_SERVICE_ID" > "$RUNNER_TEMP/windows/dump/windows-container.log" 2>&1 || true
+          fi
+      - name: Upload pilot diagnostics
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-rdp-runtime-shadow
+          path: ${{ runner.temp }}/windows/dump/
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Remove per-run secrets from the runner
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/windows/ca.key" "$RUNNER_TEMP/windows/rdp.key" "$RUNNER_TEMP/windows/operator-auth"
+          rm -f "$RUNNER_TEMP/windows/rdp.csr" "$RUNNER_TEMP/windows/rdp.pem" "$RUNNER_TEMP/windows/rdp.ext"
+          rm -f "$RUNNER_TEMP/windows/oem/rdp.pfx" "$RUNNER_TEMP/windows/oem/rdp.pfx.pass"
+          rm -rf "$RUNNER_TEMP/windows/shared/run"
+ -v -count=1 -timeout=20m
+      - name: RDP graphics pipeline in a headless browser
+        env:
+          WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
+        run: |
+          set -euo pipefail
+          source "$RUNNER_TEMP/postgres-test-env.sh"
+          set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
+          export RDP_WINDOWS_CONTAINER="$WINDOWS_SERVICE_ID"
+          go test ./test/integration/ -run '^TestScreenFlow_RDPGraphicsPipelineInAHeadlessBrowser        if: always()
+        env:
+          WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
+        run: |
+          if [ -n "${WINDOWS_SERVICE_ID:-}" ] && docker inspect "$WINDOWS_SERVICE_ID" >/dev/null 2>&1; then
+            if docker exec "$WINDOWS_SERVICE_ID" sh -c 'test -d /shared/run && find /shared/run -mindepth 1 -maxdepth 1 -print -quit | grep -q .' ; then
+              echo "::error::per-run credentials remain on the Windows share"
+              exit 1
+            fi
+            mkdir -p "$RUNNER_TEMP/windows/dump/shared"
+            # Windows exports C:\\OEM\\rdp-events files to the share root. Copy only root-level
+            # files (never /shared/run, which contains this run's credentials) plus the event folder.
+            while IFS= read -r file; do
+              [ -n "$file" ] || continue
+              docker cp "$WINDOWS_SERVICE_ID:/shared/$file" "$RUNNER_TEMP/windows/dump/shared/$file" 2>/dev/null || true
+            done < <(docker exec "$WINDOWS_SERVICE_ID" sh -c 'find /shared -mindepth 1 -maxdepth 1 -type f -printf "%f\\n"')
+            docker cp "$WINDOWS_SERVICE_ID:/shared/rdp-events/." "$RUNNER_TEMP/windows/dump/shared/rdp-events/" 2>/dev/null || true
+          fi
+      - name: Capture the Windows service log
+        if: always()
+        env:
+          WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
+        run: |
+          if [ -n "${WINDOWS_SERVICE_ID:-}" ]; then
+            docker logs --timestamps --tail 300 "$WINDOWS_SERVICE_ID" > "$RUNNER_TEMP/windows/dump/windows-container.log" 2>&1 || true
+          fi
+      - name: Upload pilot diagnostics
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-rdp-runtime-shadow
+          path: ${{ runner.temp }}/windows/dump/
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Remove per-run secrets from the runner
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/windows/ca.key" "$RUNNER_TEMP/windows/rdp.key" "$RUNNER_TEMP/windows/operator-auth"
+          rm -f "$RUNNER_TEMP/windows/rdp.csr" "$RUNNER_TEMP/windows/rdp.pem" "$RUNNER_TEMP/windows/rdp.ext"
+          rm -f "$RUNNER_TEMP/windows/oem/rdp.pfx" "$RUNNER_TEMP/windows/oem/rdp.pfx.pass"
+          rm -rf "$RUNNER_TEMP/windows/shared/run"
+ -v -count=1 -timeout=20m
+      - name: RDP screen choice in a headless browser
+        env:
+          WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
+        run: |
+          set -euo pipefail
+          source "$RUNNER_TEMP/postgres-test-env.sh"
+          set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
+          export RDP_WINDOWS_CONTAINER="$WINDOWS_SERVICE_ID"
+          go test ./test/integration/ -run '^TestScreenFlow_RDPScreenChoiceInAHeadlessBrowser        if: always()
+        env:
+          WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
+        run: |
+          if [ -n "${WINDOWS_SERVICE_ID:-}" ] && docker inspect "$WINDOWS_SERVICE_ID" >/dev/null 2>&1; then
+            if docker exec "$WINDOWS_SERVICE_ID" sh -c 'test -d /shared/run && find /shared/run -mindepth 1 -maxdepth 1 -print -quit | grep -q .' ; then
+              echo "::error::per-run credentials remain on the Windows share"
+              exit 1
+            fi
+            mkdir -p "$RUNNER_TEMP/windows/dump/shared"
+            # Windows exports C:\\OEM\\rdp-events files to the share root. Copy only root-level
+            # files (never /shared/run, which contains this run's credentials) plus the event folder.
+            while IFS= read -r file; do
+              [ -n "$file" ] || continue
+              docker cp "$WINDOWS_SERVICE_ID:/shared/$file" "$RUNNER_TEMP/windows/dump/shared/$file" 2>/dev/null || true
+            done < <(docker exec "$WINDOWS_SERVICE_ID" sh -c 'find /shared -mindepth 1 -maxdepth 1 -type f -printf "%f\\n"')
+            docker cp "$WINDOWS_SERVICE_ID:/shared/rdp-events/." "$RUNNER_TEMP/windows/dump/shared/rdp-events/" 2>/dev/null || true
+          fi
+      - name: Capture the Windows service log
+        if: always()
+        env:
+          WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
+        run: |
+          if [ -n "${WINDOWS_SERVICE_ID:-}" ]; then
+            docker logs --timestamps --tail 300 "$WINDOWS_SERVICE_ID" > "$RUNNER_TEMP/windows/dump/windows-container.log" 2>&1 || true
+          fi
+      - name: Upload pilot diagnostics
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-rdp-runtime-shadow
+          path: ${{ runner.temp }}/windows/dump/
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Remove per-run secrets from the runner
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/windows/ca.key" "$RUNNER_TEMP/windows/rdp.key" "$RUNNER_TEMP/windows/operator-auth"
+          rm -f "$RUNNER_TEMP/windows/rdp.csr" "$RUNNER_TEMP/windows/rdp.pem" "$RUNNER_TEMP/windows/rdp.ext"
+          rm -f "$RUNNER_TEMP/windows/oem/rdp.pfx" "$RUNNER_TEMP/windows/oem/rdp.pfx.pass"
+          rm -rf "$RUNNER_TEMP/windows/shared/run"
+ -v -count=1 -timeout=20m
+      - name: Stop the shadow PostgreSQL instance
+        if: always()
+        run: docker rm -f openbastion-postgres 2>/dev/null || true
       - name: Verify the guest consumed its per-run secrets
         if: always()
         env:
