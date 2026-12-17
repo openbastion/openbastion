@@ -170,6 +170,50 @@ func TestRDPTargetSession_AsksAgainALayoutLeftWithoutEffect(t *testing.T) {
 	}
 }
 
+// The browser sends its size once. The screen reader retries it on a timer while Windows still
+// reports the old desktop, and stops when the target reports the requested dimensions.
+func TestRDPAdapter_RetriesAResizeUntilTheTargetChangesSize(t *testing.T) {
+	at := time.Date(2026, 11, 13, 16, 0, 0, 0, time.UTC)
+	sent := 0
+	target := &rdpTargetSession{
+		resize: true, width: 1280, height: 800, displayReady: true,
+		displayCaps: rdp.RDPDisplayControlCaps{MaxNumMonitors: 1, MaxMonitorAreaFactorA: 4096, MaxMonitorAreaFactorB: 4096},
+		now:         func() time.Time { return at },
+		send:        func(context.Context, string, []byte, time.Duration) error { sent++; return nil },
+	}
+	adapter := &rdpScreenSessionAdapter{target: target, width: 1280, height: 800, inputTimeout: time.Second}
+	if err := adapter.Input(screenstream.InputEvent{Type: screenstream.InputResize, X: 1024, Y: 888}); err != nil || sent != 1 {
+		t.Fatalf("initial browser resize: %v, %d layouts", err, sent)
+	}
+	at = at.Add(rdpResizeReask)
+	if err := adapter.retryResize(context.Background()); err != nil || sent != 2 {
+		t.Fatalf("retry after Windows left the first layout without effect: %v, %d layouts", err, sent)
+	}
+	target.displayMu.Lock()
+	target.width, target.height = 1024, 888
+	target.displayMu.Unlock()
+	adapter.inputMu.Lock()
+	adapter.width, adapter.height = 1024, 888
+	adapter.inputMu.Unlock()
+	at = at.Add(rdpResizeReask)
+	if err := adapter.retryResize(context.Background()); err != nil || sent != 2 {
+		t.Fatalf("a confirmed size must not be re-asked: %v, %d layouts", err, sent)
+	}
+}
+
+func TestRDPTargetSession_ReadBitmapUpdateTracksTheNewDesktopSize(t *testing.T) {
+	s := &rdpTargetSession{width: 1280, height: 800}
+	update, err := s.readBitmapUpdate(func() (rdp.RDPBitmapUpdate, error) {
+		return rdp.RDPBitmapUpdate{DesktopWidth: 1024, DesktopHeight: 888}, nil
+	})
+	if err != nil || update.DesktopWidth != 1024 {
+		t.Fatalf("read update %+v, error %v", update, err)
+	}
+	if width, height := s.Dimensions(); width != 1024 || height != 888 {
+		t.Fatalf("target dimensions = %dx%d, want 1024x888", width, height)
+	}
+}
+
 // The adapter asks nothing of the target for the size its desktop has already: a layout the target
 // has followed is never sent again, however long ago it was asked.
 func TestRDPAdapter_AsksNothingForTheSizeItHas(t *testing.T) {

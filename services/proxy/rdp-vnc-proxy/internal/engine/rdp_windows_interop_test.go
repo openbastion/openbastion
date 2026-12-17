@@ -890,7 +890,11 @@ func measureWindows(t *testing.T, partial bool) {
 	// the keyboard would not be. Random 8-pixel blocks: the worst case for PNG.
 	if shared := os.Getenv("RDP_WINDOWS_SHARED"); shared != "" {
 		video := m.scene("video", func() {
-			if err := os.WriteFile(filepath.Join(shared, "video-request"), []byte("10\n"), 0o644); err != nil {
+			// The service-share synchronizer compares content hashes. Give each request a distinct
+			// identity: two identical "10\n" writes would be treated as the same request, so the
+			// second measurement scene would never reach Windows.
+			request := fmt.Sprintf("10 %d\n", time.Now().UnixNano())
+			if err := os.WriteFile(filepath.Join(shared, "video-request"), []byte(request), 0o644); err != nil {
 				t.Fatalf("asking for the video: %v", err)
 			}
 			time.Sleep(12 * time.Second) // the request seen within 250 ms, the window up within a second or two

@@ -14,7 +14,7 @@ set -u
 out=${1:?OUTDIR}
 name=${2:?NAME}
 here=$(cd "$(dirname "$0")" && pwd)
-container=openbastion-rdp-windows
+container=${RDP_WINDOWS_CONTAINER:-openbastion-rdp-windows}
 mkdir -p "$out"
 txt="$out/$name.txt"
 {

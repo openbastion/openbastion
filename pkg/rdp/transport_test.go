@@ -259,6 +259,19 @@ func TestReadConnectionConfirmRejectsMalformedPackets(t *testing.T) {
 	}
 }
 
+func TestReadConnectionConfirmPreservesReadErrors(t *testing.T) {
+	if err := readConnectionConfirm(bytes.NewReader(nil)); !errors.Is(err, io.EOF) {
+		t.Fatalf("empty response error = %v, want wrapped EOF", err)
+	}
+	if err := readConnectionConfirm(bytes.NewReader([]byte{3, 0})); !errors.Is(err, io.ErrUnexpectedEOF) {
+		t.Fatalf("truncated header error = %v, want wrapped unexpected EOF", err)
+	}
+	valid := connectionConfirm(protocolHybrid)
+	if err := readConnectionConfirm(bytes.NewReader(valid[:10])); !errors.Is(err, io.ErrUnexpectedEOF) {
+		t.Fatalf("truncated confirm error = %v, want wrapped unexpected EOF", err)
+	}
+}
+
 func FuzzReadConnectionConfirm(f *testing.F) {
 	f.Add(connectionConfirm(protocolHybrid))
 	f.Add([]byte{3, 0, 0, 19, 14, 0xd0})

@@ -76,11 +76,28 @@ try {
 }
 
 Say 'password, certificate and colour depth set'
-# No session open when the target says it is ready: a server's common case (rdp-ready.ps1).
-$step = 'logging the sessions off'
-$ids = (query session) -split "`n" | ForEach-Object { if ($_ -match '\s(\d+)\s+(Active|Disc|Conn)') { [int]$Matches[1] } } | Where-Object { $_ -ge 1 -and $_ -lt 65536 }
-foreach ($id in $ids) { logoff $id }
-Say "logged off: $($ids -join ', ')"
+
+# A session in Conn is still negotiating a connection, not an authenticated interactive user.
+# On Windows Server 2019, logging off the transient console Conn entry can stall this startup task
+# before the listener receives the per-run certificate. TermService is restarted below, which
+# clears pending transports; only Active and Disc user sessions must be logged off here.
+function Stop-InteractiveRDPSessions {
+  $output = query session
+  $ids = @($output -split [Environment]::NewLine | ForEach-Object {
+    if ($_ -match '\s(\d+)\s+(Active|Disc)') { [int]$Matches[1] }
+  } | Where-Object { $_ -ge 1 -and $_ -lt 65536 })
+  Say "interactive sessions to log off: $($ids -join ', ')"
+  foreach ($id in $ids) {
+    Say "logging off interactive session $id"
+    logoff $id
+  }
+  Say "logged off: $($ids -join ', ')"
+}
+
+# No authenticated interactive session remains when the target says it is ready.
+$step = 'logging the interactive sessions off'
+Stop-InteractiveRDPSessions
+
 Start-Sleep -Seconds 10
 $step = 'putting the certificate on RDP-Tcp'
 $ts = Get-CimInstance -Namespace root\cimv2\TerminalServices -ClassName Win32_TSGeneralSetting -Filter "TerminalName='RDP-tcp'"
