@@ -54,6 +54,23 @@ Relevant regression coverage:
 - `TestShadowAttachRedisStoreUnavailableFailsClosedAcrossReplicas`
 - `TestGatewayShadowAttachRedisCrossReplicaWebSocket`
 
+## Failure-injection matrix
+
+The regression suite exercises the dependency failures below at the narrowest layer that can deterministically assert the security invariant. These tests are complementary: a package-level fault-injection test is not represented as a full distributed chaos test.
+
+| Failure injected | Required behavior | Regression evidence | Test boundary |
+|---|---|---|---|
+| Audit unavailable while requesting Shadow | Do not persist a request or issue an observation capability; return unavailable. | `TestShadowService_AuditFailureIsFailClosed` | Session Broker application |
+| Audit unavailable after the Proxy has armed an attachment | Revoke the just-created Proxy capability and release the reserved observation budget; do not activate Shadow. | `TestShadowService_StartObservationAuditFailureRevokesProxyAndReleasesBudget` | Session Broker application |
+| Audit unavailable during explicit end/revoke | Do not claim a successful terminal transition without the required audit obligation. | `TestShadowService_EndByActorFailsClosedOnAuditOrProxyPartition` | Session Broker application |
+| Recorder acknowledgement lost or primary screen delivery fails | Never fan out an unacknowledged frame; publish only the `recording_lost` terminal marker, then close the observer stream. | `TestShadowFanoutNeverPublishesUnacknowledgedFrameAndPropagatesRecordingLoss` | RDP/VNC Proxy interface |
+| Proxy owner partition during establish/revoke | Do not fail over the session to a non-owner Proxy; keep the operation unconfirmed until the deterministic owner is reachable. | `TestProxyPool_ShadowAttachmentFailsClosedOnDeterministicOwnerPartitionAcrossBrokerReplicas`; `TestShadowService_RevocationDuringProxyPartitionRemainsPendingUntilRetry` | Broker proxy pool and application |
+| Redis unavailable across Gateway replicas | Registration, one-shot consumption, release and rate-limit checks fail closed; no in-memory fallback is accepted. | `TestShadowAttachRedisStoreUnavailableFailsClosedAcrossReplicas` | Gateway Redis store integration |
+| Redis-backed cross-replica attachment | A capability issued by one Gateway store is consumed once by another; replay/reuse is rejected. | `TestGatewayShadowAttachRedisCrossReplicaWebSocket`; `TestShadowAttachRedisStoreMutualTLSLifecycle` | CI integration with independent stores and Redis TLS/mTLS |
+| Real VNC target during Shadow observation | Reuse the one existing TigerVNC target connection; deliver refreshed frames; reject observer input; preserve requester input and session ownership. | `TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses`, subtest `ADR-0205 Shadow reuses the real TigerVNC connection and cannot send input` | PostgreSQL CI job with real TigerVNC and independent X11 input oracle |
+
+The Redis outage unit/integration test and the real Redis TLS/mTLS workflow are distinct evidence. The latter proves the configured Redis transport and cross-replica lifecycle; it must not be inferred from a local run that lacks the CI-provided Redis credentials. Likewise, the real TigerVNC subtest is only considered exercised when the dedicated CI job sets `OPENBASTION_VNC_REQUIRED=1` and supplies `OPENBASTION_VNC_TARGET`.
+
 ## Validation performed
 
 The following focused race-enabled test command passed on the reviewed PR head before this evidence note was added:
@@ -79,6 +96,21 @@ GOWORK=$PWD/go.work go test -race \
 ```
 
 The real Redis/mTLS cross-replica test is environment-gated by `SHADOW_ATTACH_REDIS_ADDR`; it is wired into the dedicated integration workflow that provisions ephemeral mTLS Redis credentials. A local run without that environment skips the real Redis test and does not count as evidence that the Redis integration passed.
+
+A consolidated race-enabled regression run was also executed locally on implementation head `04acb66b` while preparing this update; every listed package passed:
+
+```sh
+GOWORK=$PWD/go.work go test -race \
+  ./services/access/session-broker/internal/domain \
+  ./services/access/session-broker/internal/application \
+  ./services/access/session-broker/internal/infrastructure \
+  ./services/access/api-gateway/internal/infrastructure \
+  ./services/access/api-gateway/internal/interfaces \
+  ./services/proxy/rdp-vnc-proxy/internal/interfaces \
+  ./services/proxy/rdp-vnc-proxy/internal/infrastructure \
+  ./services/recording-audit/video-recorder/internal/application \
+  -count=1 -timeout=300s
+```
 
 ## Residual limitations
 
