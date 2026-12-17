@@ -192,6 +192,29 @@ jobs:
           node-version: "24.21.0"
       - name: Build Admin UI for the browser acceptance suites
         run: make ui-build
+      # freshWindowsSession() exchanges logoff-request/logoff-done through the SMB share.
+      # The interop step's trap stops its synchronizer, so keep a dedicated synchronizer alive
+      # across recording and all browser acceptance tests.
+      - name: Start Windows share synchronization for recording and browser suites
+        env:
+          WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
+        run: |
+          set -euo pipefail
+          set -a
+          . "$RUNNER_TEMP/windows/test.env"
+          set +a
+          test -n "${RDP_WINDOWS_SHARED:-}"
+          pid_file="$RUNNER_TEMP/windows/browser-share-sync.pid"
+          log_file="$RUNNER_TEMP/windows/browser-share-sync.log"
+          sync_script=.github/scripts/sync-windows-service-share.sh
+          nohup bash "$sync_script" "$WINDOWS_SERVICE_ID" "$RDP_WINDOWS_SHARED" >"$log_file" 2>&1 </dev/null &
+          echo "$!" > "$pid_file"
+          sleep 1
+          if ! kill -0 "$(cat "$pid_file")" 2>/dev/null; then
+            cat "$log_file" || true
+            echo "::error::Windows share synchronizer did not stay running"
+            exit 1
+          fi
       - name: RDP recording and replay against the runtime Windows service
         env:
           WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
@@ -249,6 +272,25 @@ jobs:
           set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
           export RDP_WINDOWS_CONTAINER="$WINDOWS_SERVICE_ID"
           go test ./test/integration/ -run 'TestScreenFlow_RDPScreenChoiceInAHeadlessBrowser' -v -count=1 -timeout=20m
+      - name: Stop Windows share synchronization
+        if: always()
+        run: |
+          set -euo pipefail
+          pid_file="$RUNNER_TEMP/windows/browser-share-sync.pid"
+          log_file="$RUNNER_TEMP/windows/browser-share-sync.log"
+          if [ -f "$pid_file" ]; then
+            pid=$(cat "$pid_file")
+            kill -TERM "$pid" 2>/dev/null || true
+            for _ in {1..20}; do
+              kill -0 "$pid" 2>/dev/null || break
+              sleep 0.25
+            done
+            kill -KILL "$pid" 2>/dev/null || true
+            rm -f "$pid_file"
+          fi
+          if [ -f "$log_file" ]; then
+            tail -n 40 "$log_file"
+          fi
       - name: Stop the shadow PostgreSQL instance
         if: always()
         run: docker rm -f openbastion-postgres 2>/dev/null || true
