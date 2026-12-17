@@ -151,3 +151,55 @@ $script:states = @{ TermService = @('StartPending'); UmRdpService = @('Running')
 		})
 	}
 }
+
+// stopInteractiveSessionsFunction is the session cleanup used by run-setup.ps1.
+func stopInteractiveSessionsFunction(t *testing.T) string {
+	t.Helper()
+	src, err := os.ReadFile(filepath.Join(repoRoot(t), "test/integration/testdata/rdp/windows/oem/run-setup.ps1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := strings.ReplaceAll(string(src), "\r\n", "\n")
+	start := strings.Index(text, "function Stop-InteractiveRDPSessions {")
+	if start < 0 {
+		t.Fatal("run-setup.ps1 defines no Stop-InteractiveRDPSessions")
+	}
+	end := strings.Index(text[start:], "\n}\n")
+	if end < 0 {
+		t.Fatal("Stop-InteractiveRDPSessions has no closing brace")
+	}
+	if !strings.Contains(text[start+end:], "\nStop-InteractiveRDPSessions\n") {
+		t.Fatal("run-setup.ps1 does not call Stop-InteractiveRDPSessions")
+	}
+	return text[start : start+end+2]
+}
+
+func TestWindowsRunSetup_DoesNotLogOffConnectingConsoleSession(t *testing.T) {
+	function := stopInteractiveSessionsFunction(t)
+	pwsh, err := exec.LookPath("pwsh")
+	if err != nil {
+		if os.Getenv("CI") != "" {
+			t.Fatal("pwsh not found on a CI runner: the session cleanup would go untested")
+		}
+		t.Skip("pwsh not here (the CI runners have it)")
+	}
+	script := "$ErrorActionPreference = 'Stop'\n" +
+		"$script:loggedOff = @()\n" +
+		"function Say($text) {}\n" +
+		"function query { \"SESSIONNAME USERNAME ID STATE\" + [Environment]::NewLine + \"services 0 Disc\" + [Environment]::NewLine + \"console 2 Conn\" + [Environment]::NewLine + \"rdp-tcp#0 operator 1 Active\" + [Environment]::NewLine + \"rdp-tcp#1 former 3 Disc\" }\n" +
+		"function logoff([int]$id) { $script:loggedOff += $id }\n" +
+		function +
+		"\nStop-InteractiveRDPSessions\n" +
+		"\"LOGGEDOFF: $($script:loggedOff -join ',')\"\n"
+	file := filepath.Join(t.TempDir(), "sessions.ps1")
+	if err := os.WriteFile(file, []byte(script), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command(pwsh, "-NoProfile", "-NonInteractive", "-File", file).CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if !strings.Contains(string(out), "LOGGEDOFF: 1,3") {
+		t.Fatalf("only authenticated Active/Disc sessions should be logged off; Conn and session 0 must remain untouched\n%s", out)
+	}
+}
