@@ -270,22 +270,13 @@ func TestScreenFlow_VNCShadowObservationIsReadOnlyAndDoesNotOwnTheTarget(t *test
 	if frame := readFrame(t, owner); len(frame.png) == 0 {
 		t.Fatalf("VNC owner received no initial frame: %+v", frame)
 	}
-	waitUntil(t, 5*time.Second, "the deterministic VNC proxy to accept the session", func() bool {
-		for _, output := range stack.proxyOuts {
-			if strings.Contains(output.String(), "session "+sessionID+" screen:") {
-				return true
-			}
-		}
-		return false
+	// VNC does not emit the RDP-only "session … screen:" selection log. The owner has
+	// already received a frame; use the independent RFB target as the ownership oracle.
+	waitUntil(t, 5*time.Second, "the deterministic VNC proxy to open the target connection", func() bool {
+		return target.connections() == 1
 	})
-	proxyOwners := 0
-	for _, output := range stack.proxyOuts {
-		if strings.Contains(output.String(), "session "+sessionID+" screen:") {
-			proxyOwners++
-		}
-	}
-	if proxyOwners != 1 {
-		t.Fatalf("VNC session was accepted by %d proxies, want exactly one deterministic owner", proxyOwners)
+	if got := target.connections(); got != 1 {
+		t.Fatalf("VNC session opened %d target connections, want exactly one proxy owner", got)
 	}
 
 	resp, raw := stack.haAPI.do(observerToken, http.MethodPost, "/sessions/"+sessionID+"/shadow-step-up", nil)
