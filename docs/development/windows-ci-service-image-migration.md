@@ -10,8 +10,10 @@ Ce document suit la migration vers une VM Windows déclarée comme service GitHu
 | Pilote runtime sur runner GitHub | `openbastion#528` fusionnée ; démarrage Windows/RDP validé | Terminée |
 | Déclaration native `jobs.<job>.services.windows` | `openbastion#531` fusionnée ; workflow shadow actif | Terminée |
 | Première exécution shadow | Run [#50108479752](https://github.com/openbastion/openbastion/actions/runs/50108479752) | Réussie |
-| Exécutions supplémentaires | Run [#50114261686](https://github.com/openbastion/openbastion/actions/runs/50114261686) | En cours lors de la mise à jour |
+| Deuxième exécution shadow | Run [#50114261686](https://github.com/openbastion/openbastion/actions/runs/50114261686) | Réussie |
 | Parité complète et migration des autres scénarios | Comparaison avec `.github/workflows/windows-rdp.yml` | À faire |
+
+Deux exécutions shadow indépendantes sont désormais réussies : [#50108479752](https://github.com/openbastion/openbastion/actions/runs/50108479752) et [#50114261686](https://github.com/openbastion/openbastion/actions/runs/50114261686). Cela confirme la répétabilité initiale du démarrage et du parcours RDP, sans constituer une preuve de parité fonctionnelle.
 
 Le workflow shadow déclare déjà `services.windows` avec l'image épinglée par digest `sha256:37cc790c5a654e4c9a38d4db3de613ce0b9b49a5d175f0fa8b0ea0d0a4be9481`. Il récupère l'image avec `GITHUB_TOKEN`, vérifie KVM, prépare les identifiants/certificats par exécution, transfère le matériel éphémère vers le service et lance `make test-rdp-windows`. Le workflow historique n'est pas remplacé.
 
@@ -26,6 +28,12 @@ Le workflow shadow déclare déjà `services.windows` avec l'image épinglée pa
 | Configuration invitée | `test/integration/testdata/rdp/windows/oem/*` | Configure RDP, certificat, session, clavier et collecte des journaux Windows |
 
 La préparation actuelle produit des données par run. En particulier, `prepare.sh` ne peut pas être supprimé en bloc : son rôle de génération de secrets/certificat et de configuration doit être conservé, même si son mécanisme de transport vers la VM change.
+
+## Écart de couverture entre shadow et workflow historique
+
+L'audit des deux workflows montre que le shadow ne couvre pour l'instant qu'un profil fixe : Windows Server 2022, 16 bpp, aucune session, clavier en-US, avec `make test-rdp-windows`. Le workflow historique conserve une couverture plus large : Server 2019 et 2022, session console, clavier fr-FR, tests 32 bpp, ainsi que des parcours spécialisés Kerberos et RDSH. Il orchestre aussi les suites navigateur Admin UI (dont clipboard et rendu graphique), les tests de recording et les dépendances PostgreSQL correspondantes.
+
+**Conséquence :** deux exécutions shadow vertes valident la stabilité initiale du service et du parcours RDP ciblé, mais ne permettent pas de déplacer les tests historiques. La prochaine étape d'ingénierie est d'étendre le shadow par lots fonctionnels, en conservant chaque assertion et les diagnostics : d'abord le parcours d'enregistrement et les suites navigateur/clipboard/graphics/choice, puis les variantes de matrice et les scénarios Kerberos/RDSH. Chaque lot devra avoir ses propres preuves CI avant toute bascule.
 
 ## Contrat cible du workflow
 
