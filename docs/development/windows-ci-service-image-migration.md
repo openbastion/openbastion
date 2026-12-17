@@ -1,6 +1,19 @@
 # Migration CI Windows vers les images GHCR préinstallées
 
-Ce document prépare la migration vers une VM Windows déclarée comme service GitHub Actions. Il complète ADR-0214 et ne constitue pas encore la bascule des workflows.
+Ce document suit la migration vers une VM Windows déclarée comme service GitHub Actions. Il complète ADR-0214. Au 17 décembre 2026, le service Windows Server 2022 est opérationnel dans un workflow shadow ; la matrice historique reste active et la bascule générale n'a pas eu lieu.
+
+## État de réalisation
+
+| Étape | Preuve | État |
+|---|---|---|
+| Image OCI Windows Server 2022 préinstallée | `openbastion/iso-windows#4` fusionnée ; image publiée par digest | Terminée |
+| Pilote runtime sur runner GitHub | `openbastion#528` fusionnée ; démarrage Windows/RDP validé | Terminée |
+| Déclaration native `jobs.<job>.services.windows` | `openbastion#531` fusionnée ; workflow shadow actif | Terminée |
+| Première exécution shadow | Run [#50108479752](https://github.com/openbastion/openbastion/actions/runs/50108479752) | Réussie |
+| Exécutions supplémentaires | Run [#50114261686](https://github.com/openbastion/openbastion/actions/runs/50114261686) | En cours lors de la mise à jour |
+| Parité complète et migration des autres scénarios | Comparaison avec `.github/workflows/windows-rdp.yml` | À faire |
+
+Le workflow shadow déclare déjà `services.windows` avec l'image épinglée par digest `sha256:37cc790c5a654e4c9a38d4db3de613ce0b9b49a5d175f0fa8b0ea0d0a4be9481`. Il récupère l'image avec `GITHUB_TOKEN`, vérifie KVM, prépare les identifiants/certificats par exécution, transfère le matériel éphémère vers le service et lance `make test-rdp-windows`. Le workflow historique n'est pas remplacé.
 
 ## État actuel audité
 
@@ -70,11 +83,13 @@ Les valeurs de ressources et ports ci-dessus sont un exemple de contrat à valid
 
 ## Séquence de migration
 
-1. **Préparation du package** — dépôt `iso-windows` : image OCI exécutable 2022 en premier, puis 2019 ; pull par digest et test KVM sur GitHub.
-2. **Pilote** — dépôt `openbastion` : scénario RDP Integration le plus simple (2022, 16 bpp, session none, en-US), service déclaré dans le job.
-3. **Parité** — comparer le nouveau chemin avec le chemin actuel : certificat, NLA, écran, clavier, commandes, captures, journaux, absence de secrets résiduels et durée.
-4. **Extensions** — ajouter les variantes 2019, 32 bpp, session console, fr-FR, puis les scénarios spécialisés Kerberos/RDSH selon leur compatibilité démontrée.
-5. **Généralisation** — migrer Resize, Reconnect, Security et Full Journey sans retirer d'assertions.
+1. **[Terminé] Image 2022** — `iso-windows#4` : image OCI préinstallée publiée et épinglée par digest.
+2. **[Terminé] Pilote runtime** — `openbastion#528` : démarrage réel Windows Server 2022 et parcours RDP validés sur runner GitHub.
+3. **[Terminé] Service GitHub Actions** — `openbastion#531` : job shadow utilisant `services.windows`, sans modifier le workflow historique.
+4. **[En cours] Stabilisation shadow** — accumuler plusieurs exécutions vertes (PR et planifiées), surveiller les échecs et comparer les durées/diagnostics.
+5. **[À faire] Parité** — comparer explicitement certificat, NLA, écran, clavier, commandes, enregistrements, navigateur, clipboard/transferts, journaux et absence de secrets résiduels.
+6. **[À faire] Extensions** — ajouter les variantes 2019, 32 bpp, session console, fr-FR et les scénarios Kerberos/RDSH selon compatibilité démontrée.
+7. **[À faire] Généralisation** — déplacer progressivement Resize, Reconnect, Security et Full Journey dans des PR distinctes, sans retirer d'assertions avant preuve de parité.
 
 ## Critères d'acceptation du pilote
 
