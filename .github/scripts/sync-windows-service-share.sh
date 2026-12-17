@@ -23,15 +23,14 @@ while true; do
   done < <(find "$shared" -mindepth 1 -maxdepth 1 -type f -print0)
 
   # Windows writes readiness, event summaries and test results; return them to the runner.
-  while IFS= read -r name; do
-    [[ -n "$name" ]] || continue
+  while IFS= read -r -d '' name; do
     hash=$(docker exec "$container" sha256sum "/shared/$name" | awk '{print $1}')
     if [[ ${guest_hashes[$name]-} != "$hash" ]]; then
       docker cp "$container:/shared/$name" "$shared/$name" >/dev/null
       guest_hashes[$name]=$hash
       host_hashes[$name]=$hash
     fi
-  done < <(docker exec "$container" sh -c 'find /shared -mindepth 1 -maxdepth 1 -type f -printf "%f\\n"')
+  done < <(docker exec "$container" sh -c 'find /shared -mindepth 1 -maxdepth 1 -type f -print0')
 
   sleep 0.5
 done
