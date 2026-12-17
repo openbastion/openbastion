@@ -17,7 +17,18 @@ func rejectUpstreamError(w http.ResponseWriter, resp *http.Response) bool {
 	}
 
 	if resp.StatusCode >= http.StatusInternalServerError || resp.StatusCode < http.StatusBadRequest {
-		log.Printf("api-gateway: upstream returned failure status %d", resp.StatusCode)
+		method, path := "unknown", "unknown"
+		if resp.Request != nil {
+			if resp.Request.Method != "" {
+				method = resp.Request.Method
+			}
+			if resp.Request.URL != nil && resp.Request.URL.EscapedPath() != "" {
+				path = resp.Request.URL.EscapedPath()
+			}
+		}
+		// Keep the method and path, but never log query parameters or response bodies: the
+		// latter may contain service-internal details or credentials.
+		log.Printf("api-gateway: upstream returned failure status %d for %s %s", resp.StatusCode, method, path)
 		http.Error(w, "upstream unavailable", http.StatusServiceUnavailable)
 		return true
 	}

@@ -417,6 +417,26 @@ type connectScreenChoice struct {
 	ColorDepth int    `json:"colorDepth,omitempty"`
 }
 
+// connectFailureStage maps wrapped ConnectDetails errors to a small, non-sensitive vocabulary.
+func connectFailureStage(err error) string {
+	if err == nil {
+		return "unknown"
+	}
+	message := err.Error()
+	switch {
+	case strings.Contains(message, "reading the account's screen profile"):
+		return "account_screen_profile"
+	case strings.Contains(message, "resolving account"):
+		return "account_lookup"
+	case strings.Contains(message, "authorizing vault scope"):
+		return "vault_scope"
+	case strings.Contains(message, "establishing session on proxy"):
+		return "proxy_establish"
+	default:
+		return "session_or_policy"
+	}
+}
+
 func (s *HTTPServer) handleConnect(w http.ResponseWriter, r *http.Request, sessionID string) {
 	var req connectRequest
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&req); err != nil {
@@ -447,6 +467,11 @@ func (s *HTTPServer) handleConnect(w http.ResponseWriter, r *http.Request, sessi
 		proxyEndpoint, ticket, protocol, expiresAt, proxyControlEndpoint, err = s.svc.ConnectDetailsWithProxyControl(r.Context(), sessionID, req.CallerID, choice)
 	}
 	if err != nil {
+		if errors.Is(err, domain.ErrUnavailable) || errors.Is(err, domain.ErrRecordingUnavailable) {
+			// Keep diagnostics useful without logging the wrapped error, which may contain
+			// internal addresses or identifiers from a dependency.
+			log.Printf("session-broker: connect unavailable at stage %s", connectFailureStage(err))
+		}
 		if writeMetadataError(w, err) {
 			return
 		}
