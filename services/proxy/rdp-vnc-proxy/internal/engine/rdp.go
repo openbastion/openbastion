@@ -306,7 +306,9 @@ func (c *RDPCodec) openRDPSession(ctx context.Context, cred *proxycore.Credentia
 		return nil, rdp.ErrMCSConnection
 	}
 	keep = true
+	target.displayMu.Lock()
 	target.width, target.height = negotiatedWidth, negotiatedHeight
+	target.displayMu.Unlock()
 	// The depth the target chose, beside the one asked (ADR-0132): a request only, which the
 	// target's policy may lower (ADR-0086). Nothing of the target or the account is in the line.
 	log.Printf("rdp-vnc-proxy: the target opened the screen at %d bpp (%d asked)", negotiatedBPP, rdpAskedDepth(c.ColorDepth))
@@ -489,6 +491,7 @@ func (s *rdpTargetSession) Resize(ctx context.Context, width, height uint16, tim
 func (s *rdpTargetSession) applySize(ctx context.Context, timeout time.Duration) error {
 	s.displayMu.Lock()
 	wanted, caps, ready, asked, askedAt := s.wantedSize, s.displayCaps, s.displayReady, s.askedSize, s.askedAt
+	current := [2]uint16{s.width, s.height}
 	s.displayMu.Unlock()
 	now := time.Now
 	if s.now != nil {
@@ -498,7 +501,7 @@ func (s *rdpTargetSession) applySize(ctx context.Context, timeout time.Duration)
 	// without effect, and the session kept its old size (CI of PR #170 and #180). The adapter asks
 	// nothing when the desktop already has the size.
 	again := wanted == asked && now().Sub(askedAt) < rdpResizeReask
-	if !s.resize || !ready || wanted == ([2]uint16{}) || again || !caps.Fits(uint32(wanted[0]), uint32(wanted[1])) {
+	if !s.resize || !ready || wanted == ([2]uint16{}) || current == wanted || again || !caps.Fits(uint32(wanted[0]), uint32(wanted[1])) {
 		return nil
 	}
 	layout, err := rdp.MarshalDisplayControlLayout(uint32(wanted[0]), uint32(wanted[1]))
@@ -526,15 +529,38 @@ func (s *rdpTargetSession) applySize(ctx context.Context, timeout time.Duration)
 }
 
 func (s *rdpTargetSession) ReadBitmapUpdate(ctx context.Context, timeout time.Duration) (rdp.RDPBitmapUpdate, error) {
-	if s.graphics == nil {
-		return s.session.ReadBitmapUpdate(ctx, timeout)
+	return s.readBitmapUpdate(func() (rdp.RDPBitmapUpdate, error) {
+		if s.graphics == nil {
+			return s.session.ReadBitmapUpdate(ctx, timeout)
+		}
+		return s.graphics.next(ctx, func() (rdp.RDPBitmapUpdate, error) {
+			return s.session.ReadBitmapUpdate(ctx, timeout)
+		})
+	})
+}
+
+// readBitmapUpdate records a desktop size reported by the target so resize retries stop after the
+// server has reactivated at the requested dimensions.
+func (s *rdpTargetSession) readBitmapUpdate(read func() (rdp.RDPBitmapUpdate, error)) (rdp.RDPBitmapUpdate, error) {
+	update, err := read()
+	if err != nil {
+		return update, err
 	}
-	return s.graphics.next(ctx, func() (rdp.RDPBitmapUpdate, error) { return s.session.ReadBitmapUpdate(ctx, timeout) })
+	if update.DesktopWidth != 0 && update.DesktopHeight != 0 {
+		s.displayMu.Lock()
+		s.width, s.height = update.DesktopWidth, update.DesktopHeight
+		s.displayMu.Unlock()
+	}
+	return update, nil
 }
 func (s *rdpTargetSession) SendInput(ctx context.Context, events []rdp.RDPInputEvent, timeout time.Duration) error {
 	return s.session.SendInput(ctx, events, timeout)
 }
-func (s *rdpTargetSession) Dimensions() (uint16, uint16) { return s.width, s.height }
+func (s *rdpTargetSession) Dimensions() (uint16, uint16) {
+	s.displayMu.Lock()
+	defer s.displayMu.Unlock()
+	return s.width, s.height
+}
 func (s *rdpTargetSession) Close() {
 	if summary, ok := s.displaySummary(); ok {
 		log.Printf("rdp-vnc-proxy: %s", summary)
@@ -559,6 +585,9 @@ type rdpScreenSessionAdapter struct {
 	mu           sync.Mutex
 	inputMu      sync.Mutex
 	inputTimeout time.Duration
+	// resizeWanted is the last size asked by the browser. Windows may drop the first layout
+	// during reactivation; readLoop retries it until the target reports the new dimensions.
+	resizeWanted [2]uint16
 	// frameInterval: at most one frame a interval (RDPCodec.FrameInterval).
 	frameInterval       time.Duration
 	width               uint16
@@ -624,8 +653,13 @@ func (s *rdpScreenSessionAdapter) Input(input screenstream.InputEvent) error {
 		if !ok || !s.Resizable() {
 			return nil // a session that cannot resize ignores it
 		}
-		// The desktop has the size already: nothing to ask, nor to ask again.
-		if width, height := screenstream.ClampResize(input.X, input.Y); width == s.width && height == s.height {
+		width, height := screenstream.ClampResize(input.X, input.Y)
+		wanted := [2]uint16{width, height}
+		previous := s.resizeWanted
+		s.resizeWanted = wanted
+		// The desktop has this size already: no layout is needed unless this cancels a
+		// different pending size, which must be replaced at the target too.
+		if wanted == ([2]uint16{s.width, s.height}) && (previous == ([2]uint16{}) || previous == wanted) {
 			return nil
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), s.inputTimeout)
@@ -898,6 +932,23 @@ func releaseAllRDPInput(keys map[uint16]bool, buttons, relativeButtons byte, x, 
 	return events
 }
 
+// retryResize re-sends the browser's last requested size while Windows still reports the old
+// desktop. It runs on a timer, not on bitmap updates: an idle desktop must not strand a resize.
+func (s *rdpScreenSessionAdapter) retryResize(ctx context.Context) error {
+	s.inputMu.Lock()
+	wanted := s.resizeWanted
+	current := [2]uint16{s.width, s.height}
+	s.inputMu.Unlock()
+	if wanted == ([2]uint16{}) || wanted == current {
+		return nil
+	}
+	resizer, ok := s.target.(rdpResizer)
+	if !ok || !s.Resizable() {
+		return nil
+	}
+	return resizer.Resize(ctx, wanted[0], wanted[1], s.inputTimeout)
+}
+
 func (s *rdpScreenSessionAdapter) Err() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -924,6 +975,13 @@ func (s *rdpScreenSessionAdapter) Close() error {
 func (s *rdpScreenSessionAdapter) readLoop(ctx context.Context) {
 	defer close(s.done)
 	defer close(s.frames)
+	var resizeRetry *time.Ticker
+	var resizeRetryC <-chan time.Time
+	if s.Resizable() {
+		resizeRetry = time.NewTicker(rdpResizeReask)
+		resizeRetryC = resizeRetry.C
+		defer resizeRetry.Stop()
+	}
 	// The target's updates, read apart: a frame may be due while the next update is awaited.
 	updates := make(chan rdp.RDPBitmapUpdate)
 	readErr := make(chan error, 1)
@@ -1011,6 +1069,14 @@ func (s *rdpScreenSessionAdapter) readLoop(ctx context.Context) {
 			}
 		case <-s.pointerMoved: // nil, and never ready, when the pointer is not drawn
 			if shown && !changed() {
+				return
+			}
+		case <-resizeRetryC:
+			retryCtx, cancel := context.WithTimeout(ctx, s.inputTimeout)
+			err := s.retryResize(retryCtx)
+			cancel()
+			if err != nil {
+				fail(err)
 				return
 			}
 		case update := <-updates:
