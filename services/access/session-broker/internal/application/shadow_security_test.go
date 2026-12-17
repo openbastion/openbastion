@@ -323,6 +323,59 @@ func TestShadowService_EndByActorRevokesOnlyShadowAndAuditsTheInitiator(t *testi
 	}
 }
 
+func TestShadowService_RevocationDuringProxyPartitionRemainsPendingUntilRetry(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 12, 16, 8, 0, 0, 0, time.UTC)
+	store := infrastructure.NewInMemoryStore()
+	if err := store.Save(ctx, &domain.Session{ID: "sess-revoke-partition", Status: domain.StatusActive, Protocol: "rdp", RequestedBy: "requester", PrivilegedAccountID: "account-1", CreatedAt: now.Add(-time.Hour), ExpiresAt: now.Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	deadline, decided := now.Add(20*time.Minute), now.Add(-time.Minute)
+	base := &shadowRepositoryStub{current: &domain.ShadowRequest{ID: "shd_2123456789abcdef0123456789abcdef", SessionID: "sess-revoke-partition", ObserverUserID: "observer", RequesterUserID: "requester", AccountID: "account-1", Protocol: "rdp", Status: domain.ShadowActive, ConsentMode: domain.ShadowConsentExplicit, Justification: "Investigate INC-44", TicketReference: "INC-44", DurationMinutes: 30, RequestedAt: now.Add(-time.Minute), ExpiresAt: now.Add(time.Hour), ObservationExpiresAt: &deadline, DecidedAt: &decided, Revision: 3}}
+	repo := &shadowEndRepositoryStub{shadowRepositoryStub: base}
+	proxy := &shadowProxyStub{revokeErr: errors.New("deterministic proxy partition")}
+	audit := &fakeAudit{}
+	eventIDs := []string{"event-revoke-partition-1", "event-revoke-partition-2"}
+	nextEventID := 0
+	svc := application.NewShadowService(store, repo, shadowPolicyStub{}, &fakeAuthz{allowed: true}, &fakeMFAActionClient{}, audit).
+		WithProxy(proxy).WithClock(func() time.Time { return now }).WithIDGenerator(func() (string, error) {
+		id := eventIDs[nextEventID]
+		nextEventID++
+		return id, nil
+	})
+
+	changed, err := svc.EndByActor(ctx, "requester", nil, "sess-revoke-partition", base.current.ID)
+	if changed || !errors.Is(err, domain.ErrUnavailable) {
+		t.Fatalf("partitioned revoke must remain unconfirmed: changed=%v err=%v", changed, err)
+	}
+	if repo.terminalStatus != "" || base.current.Status != domain.ShadowActive {
+		t.Fatalf("Broker persisted a terminal state before Proxy confirmation: terminal=%q status=%q", repo.terminalStatus, base.current.Status)
+	}
+	if current, getErr := store.Get(ctx, "sess-revoke-partition"); getErr != nil || current.Status != domain.StatusActive {
+		t.Fatalf("Proxy partition affected the requester's primary session: session=%+v err=%v", current, getErr)
+	}
+	if proxy.revokeCalls != 1 || len(audit.events) != 1 || audit.events[0] != "session.shadow_end_requested" {
+		t.Fatalf("partition attempt was not recorded or routed once: proxy=%+v audit=%v", proxy, audit.events)
+	}
+
+	// Once the deterministic owner is reachable again, the same requester can retry. Only
+	// this acknowledged attempt may commit the terminal state and its durable audit outbox.
+	proxy.revokeErr = nil
+	changed, err = svc.EndByActor(ctx, "requester", nil, "sess-revoke-partition", base.current.ID)
+	if err != nil || !changed {
+		t.Fatalf("revoke retry after proxy recovery: changed=%v err=%v", changed, err)
+	}
+	if repo.terminalStatus != domain.ShadowRevoked || repo.actorID != "requester" || repo.reasonCode != "requester_revoked" {
+		t.Fatalf("confirmed retry did not persist requester revocation: %+v", repo)
+	}
+	if current, getErr := store.Get(ctx, "sess-revoke-partition"); getErr != nil || current.Status != domain.StatusActive {
+		t.Fatalf("Shadow revocation closed the requester's primary session: session=%+v err=%v", current, getErr)
+	}
+	if proxy.revokeCalls != 2 || len(audit.events) != 2 || audit.events[1] != "session.shadow_end_requested" {
+		t.Fatalf("retry was not independently audited and sent to the owner: proxy=%+v audit=%v", proxy, audit.events)
+	}
+}
+
 func TestShadowService_EndByAuthorizedThirdPartyRequiresDedicatedPermission(t *testing.T) {
 	ctx := context.Background()
 	now := time.Date(2026, 12, 16, 8, 0, 0, 0, time.UTC)
