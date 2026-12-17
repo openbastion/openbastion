@@ -77,6 +77,13 @@ func reattachMayRetry(handedBack bool, errorInfo int64) bool {
 	return !handedBack || errorInfo == errInfoDriverNotReady
 }
 
+// initialSessionMayRetry is narrower: before any session has been handed back, Windows may
+// reject the just-created desktop because its display driver missed the startup deadline. Retry
+// only that explicit server diagnosis, and only before observing a logon or screen.
+func initialSessionMayRetry(handedBack bool, errorInfo int64) bool {
+	return !handedBack && errorInfo == errInfoDriverNotReady
+}
+
 type reconnectSession struct {
 	session     *CredSSPClientSession
 	done        func()
@@ -203,13 +210,31 @@ func TestRDPWindowsIsolation_Reconnect(t *testing.T) {
 		}
 	}()
 
-	first, err := openReconnectSession(address, pin, name, roots, user, password)
-	if err != nil {
-		t.Fatalf("first connection: %v", err)
-	}
-	if err := first.watch(8*time.Second, 90*time.Second); err != nil {
+	var first *reconnectSession
+	var firstErr error
+	for attempt := 1; attempt <= 3; attempt++ {
+		first, firstErr = openReconnectSession(address, pin, name, roots, user, password)
+		if firstErr != nil {
+			t.Fatalf("first connection: %v", firstErr)
+		}
+		firstErr = first.watch(8*time.Second, 90*time.Second)
+		if firstErr == nil {
+			break
+		}
+		handedBack := len(first.sessionIDs) > 0 || first.last != nil
+		if !initialSessionMayRetry(handedBack, first.errorInfo) {
+			first.done()
+			t.Fatalf("first connection, screen: %v; session IDs %v; screen %t", firstErr, first.sessionIDs, first.last != nil)
+		}
+		logf("initial session attempt %d/3 rejected by Windows display startup: %v", attempt, firstErr)
 		first.done()
-		t.Fatalf("first connection, screen: %v", err)
+		first = nil
+		if attempt < 3 {
+			time.Sleep(5 * time.Second)
+		}
+	}
+	if first == nil {
+		t.Fatalf("Windows did not initialize the initial display after 3 attempts: %v", firstErr)
 	}
 	caps := first.session.serverCapabilities
 	x, y := caps.DesktopWidth/2, caps.DesktopHeight/2
@@ -345,6 +370,24 @@ func TestRDPWindowsIsolation_SetErrorInfo(t *testing.T) {
 
 // After a handover, only Windows' own display driver allows another attempt: a stream that ends
 // for any other reason, or for none given, is a failure (the guarantee of this test).
+func TestRDPWindowsIsolation_InitialSessionRetriesOnlyBeforeHandoverForDriverStartup(t *testing.T) {
+	for _, c := range []struct {
+		handedBack bool
+		errorInfo  int64
+		want       bool
+	}{
+		{false, errInfoDriverNotReady, true}, // Windows explicitly rejected the new desktop during driver startup
+		{false, -1, false},                   // no server diagnosis: do not hide a failure
+		{false, 5, false},                    // another server error: do not retry
+		{true, errInfoDriverNotReady, false}, // a handed-back session must not be replaced
+		{true, -1, false},
+	} {
+		if got := initialSessionMayRetry(c.handedBack, c.errorInfo); got != c.want {
+			t.Errorf("handed back %t, error info %d: retry %t, want %t", c.handedBack, c.errorInfo, got, c.want)
+		}
+	}
+}
+
 func TestRDPWindowsIsolation_ReattachRetriesOnlyForTheDisplayDriver(t *testing.T) {
 	for _, c := range []struct {
 		handedBack bool
