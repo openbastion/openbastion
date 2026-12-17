@@ -146,20 +146,46 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 		"GRPC_PORT=18851", "DATABASE_URL="+dsn, "VIDEO_RECORDER_KMS_KEY_HEX="+strings.Repeat("ab", 32),
 		"S3_ENDPOINT="+store.URL, "S3_BUCKET=screens", "S3_ACCESS_KEY=test", "S3_SECRET_KEY=test-secret", "S3_ALLOW_HTTP=true", "S3_CREATE_BUCKET=true",
 		"AUTHORIZATION_URL="+authzURL, "AUDIT_URL="+auditURL)
-	proxy := start("./services/proxy/rdp-vnc-proxy/cmd/rdp-vnc-proxy", "screen-proxy", "18845", mtls.RDPVNCProxy,
-		"VAULT_URL="+vaultURL, "AUDIT_URL="+audit.URL, "VIDEO_RECORDER_GRPC_URL="+videoGRPCURL,
-		"TARGET_TLS_ROOTS_FILE="+rootsFile, "SESSION_BROKER_URL="+brokerURL, "RDP_VNC_PROXY_PUBLIC_ENDPOINT=127.0.0.1:18845")
+	proxySettings := func(publicEndpoint, callbackBrokerURL string) []string {
+		return []string{"VAULT_URL=" + vaultURL, "AUDIT_URL=" + audit.URL, "VIDEO_RECORDER_GRPC_URL=" + videoGRPCURL,
+			"TARGET_TLS_ROOTS_FILE=" + rootsFile, "SESSION_BROKER_URL=" + callbackBrokerURL,
+			"RDP_VNC_PROXY_PUBLIC_ENDPOINT=" + publicEndpoint}
+	}
+	proxy := start("./services/proxy/rdp-vnc-proxy/cmd/rdp-vnc-proxy", "screen-proxy", "18845", mtls.RDPVNCProxy, proxySettings("127.0.0.1:18845", brokerURL)...)
+	screenProxyURLs := screenProxyURL
+	haBrokerURL, haGatewayURL := "", ""
+	if real != nil {
+		// The real TigerVNC Shadow journey runs through a second independent Broker,
+		// Gateway and Proxy. Both Brokers share PostgreSQL and the same deterministic
+		// Proxy pool; the second Proxy reports lifecycle callbacks to Broker B.
+		haBrokerURL = "https://127.0.0.1:18854"
+		haGatewayURL = "http://127.0.0.1:18855"
+		secondProxyURL := "https://127.0.0.1:18853"
+		start("./services/proxy/rdp-vnc-proxy/cmd/rdp-vnc-proxy", "screen-proxy-ha", "18853", mtls.RDPVNCProxy, proxySettings("127.0.0.1:18853", haBrokerURL)...)
+		screenProxyURLs += "," + secondProxyURL
+	}
 	start("./services/proxy/ssh-proxy/cmd/ssh-proxy", "ssh-proxy", "18846", mtls.SSHProxy, "SSH_PORT=18852", "VAULT_URL="+vaultURL, "AUDIT_URL="+auditURL, "RECORDER_URL="+commandURL, "RECORDING_POLICY=required")
 	metadataKeyPath := testMetadataKeyFile()
-	start("./services/access/session-broker/cmd/session-broker", "broker", "18844", mtls.SessionBroker,
-		"DATABASE_URL="+dsn, "SESSION_METADATA_HMAC_KEY_FILE="+metadataKeyPath, "SESSION_METADATA_HMAC_KEY_ID=k1",
-		"AUTHORIZATION_URL="+authzURL, "VAULT_URL="+vaultURL, "AUDIT_URL="+auditURL, "AUTHENTICATION_URL="+authnURL, "SSH_PROXY_URL=https://127.0.0.1:18846", "RDP_VNC_PROXY_URLS="+screenProxyURL)
-	gateway := startService(t, root, bin("./services/access/api-gateway/cmd/api-gateway", "gateway"), "18848", p.env(mtls.APIGateway,
-		"AUTHENTICATION_URL="+authnURL, "SESSION_BROKER_URL="+brokerURL, "VAULT_URL="+vaultURL,
-		"AUTHORIZATION_URL="+authzURL, "COMMAND_RECORDER_URL="+commandURL, "VIDEO_RECORDER_GRPC_URL="+videoGRPCURL,
-		"OPENBASTION_ENV=test", "WEB_SHADOW_ATTACH_STORE=memory",
-		"SESSION_REQUEST_BURST=100", "SESSION_ACTION_BURST=100", "VAULT_ACCOUNT_ACTION_BURST=100", "CLIENT_REQUEST_BURST=1000", "CLIENT_LOGIN_BURST=100")...)
+	brokerSettings := []string{"DATABASE_URL=" + dsn, "SESSION_METADATA_HMAC_KEY_FILE=" + metadataKeyPath, "SESSION_METADATA_HMAC_KEY_ID=k1",
+		"AUTHORIZATION_URL=" + authzURL, "VAULT_URL=" + vaultURL, "AUDIT_URL=" + auditURL, "AUTHENTICATION_URL=" + authnURL,
+		"SSH_PROXY_URL=https://127.0.0.1:18846", "RDP_VNC_PROXY_URLS=" + screenProxyURLs}
+	start("./services/access/session-broker/cmd/session-broker", "broker", "18844", mtls.SessionBroker, brokerSettings...)
+	if real != nil {
+		start("./services/access/session-broker/cmd/session-broker", "broker-ha", "18854", mtls.SessionBroker, brokerSettings...)
+	}
+	gatewaySettings := func(upstream string) []string {
+		return p.env(mtls.APIGateway,
+			"AUTHENTICATION_URL="+authnURL, "SESSION_BROKER_URL="+upstream, "VAULT_URL="+vaultURL,
+			"AUTHORIZATION_URL="+authzURL, "COMMAND_RECORDER_URL="+commandURL, "VIDEO_RECORDER_GRPC_URL="+videoGRPCURL,
+			"OPENBASTION_ENV=test", "WEB_SHADOW_ATTACH_STORE=memory",
+			"SESSION_REQUEST_BURST=100", "SESSION_ACTION_BURST=100", "VAULT_ACCOUNT_ACTION_BURST=100", "CLIENT_REQUEST_BURST=1000", "CLIENT_LOGIN_BURST=100")
+	}
+	gateway := startService(t, root, bin("./services/access/api-gateway/cmd/api-gateway", "gateway"), "18848", gatewaySettings(brokerURL)...)
 	outputs["gateway"] = gateway.out
+	if real != nil {
+		haGateway := startService(t, root, bin("./services/access/api-gateway/cmd/api-gateway", "gateway-ha"), "18855", gatewaySettings(haBrokerURL)...)
+		outputs["gateway-ha"] = haGateway.out
+	}
 	t.Cleanup(func() {
 		if t.Failed() {
 			t.Logf("video-recorder:\n%s\nrdp-vnc-proxy:\n%s", video.out.String(), proxy.out.String())
@@ -431,8 +457,12 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 			// Use a dedicated, not-yet-enrolled observer identity. The earlier real-VNC
 			// secret-injection journeys enroll screen-stepup; reusing it here would turn
 			// the enrollment-only helper's expected 401 into mfa=required.
+			if haGatewayURL == "" {
+				t.Fatal("real TigerVNC Shadow HA Gateway was not started")
+			}
 			mtlsCreateUser(t, admin, authnURL, "screen-shadow-observer", "shadow-stepup-password-123", []string{"screen-stepup"})
-			observerToken, observerSecret, observerEnrollment := mfaStepUpToken(t, gatewayURL, authnURL, admin, "screen-shadow-observer", "shadow-stepup-password-123")
+			haAPI := screenAPI{t: t, url: haGatewayURL}
+			observerToken, observerSecret, observerEnrollment := mfaStepUpToken(t, haGatewayURL, authnURL, admin, "screen-shadow-observer", "shadow-stepup-password-123")
 			sessionID := newSession(t, "screen_real_shadow")
 			ownerAttach := api.connect(operatorToken, sessionID)
 			owner := dialScreen(t, gatewayURL, ownerAttach.path, ownerAttach.cookie)
@@ -445,7 +475,7 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 			}
 			defer func() { _, _ = api.call(operatorToken, http.MethodDelete, "/sessions/"+sessionID, nil) }()
 
-			resp, raw := api.do(observerToken, http.MethodPost, "/sessions/"+sessionID+"/shadow-step-up", nil)
+			resp, raw := haAPI.do(observerToken, http.MethodPost, "/sessions/"+sessionID+"/shadow-step-up", nil)
 			if resp.StatusCode != http.StatusOK {
 				t.Fatalf("real VNC Shadow step-up: %d %s", resp.StatusCode, raw)
 			}
@@ -459,7 +489,7 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 				"challenge": stepUp.Challenge, "factor": "totp",
 				"totp_code": totpCode(t, observerSecret, time.Unix((observerEnrollment+1)*30+1, 0)),
 			}
-			status, raw = api.call(observerToken, http.MethodPost, "/sessions/"+sessionID+"/shadow-requests", map[string]any{
+			status, raw = haAPI.call(observerToken, http.MethodPost, "/sessions/"+sessionID+"/shadow-requests", map[string]any{
 				"justification": "Observe real TigerVNC incident without taking control", "ticketReference": "INC-ADR-0205-VNC",
 				"durationMinutes": 5, "mfaProof": proof,
 			})
@@ -471,7 +501,7 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 			if status != http.StatusOK {
 				t.Fatalf("real VNC requester consent: %d %s", status, raw)
 			}
-			resp, raw = api.do(observerToken, http.MethodPost, "/sessions/"+sessionID+"/shadow-attach-ticket", nil)
+			resp, raw = haAPI.do(observerToken, http.MethodPost, "/sessions/"+sessionID+"/shadow-attach-ticket", nil)
 			if resp.StatusCode != http.StatusCreated {
 				t.Fatalf("real VNC Shadow attach ticket: %d %s", resp.StatusCode, raw)
 			}
@@ -485,8 +515,8 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 			if cookie == nil || !strings.Contains(resp.Header.Get("Set-Cookie"), "HttpOnly") || !strings.Contains(resp.Header.Get("Set-Cookie"), "SameSite=Strict") {
 				t.Fatalf("unsafe real VNC Shadow cookie: %q", resp.Header.Get("Set-Cookie"))
 			}
-			wsURL := "ws" + strings.TrimPrefix(gatewayURL, "http") + "/sessions/" + sessionID + "/shadow"
-			headers := http.Header{"Cookie": []string{"ob_shadow_attach=" + cookie[1]}, "Origin": []string{gatewayURL}}
+			wsURL := "ws" + strings.TrimPrefix(haGatewayURL, "http") + "/sessions/" + sessionID + "/shadow"
+			headers := http.Header{"Cookie": []string{"ob_shadow_attach=" + cookie[1]}, "Origin": []string{haGatewayURL}}
 			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 			defer cancel()
 			observer, _, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{HTTPHeader: headers, Subprotocols: []string{"openbastion.shadow.v1"}})
@@ -545,7 +575,7 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 				t.Fatalf("Shadow close changed the owner target connection count: got %d, want 1", relay.openConnections())
 			}
 			waitUntil(t, 10*time.Second, "real VNC Proxy close callback to end the Shadow request", func() bool {
-				status, current := api.call(observerToken, http.MethodGet, "/sessions/"+sessionID+"/shadow-requests", nil)
+				status, current := haAPI.call(observerToken, http.MethodGet, "/sessions/"+sessionID+"/shadow-requests", nil)
 				if status != http.StatusOK {
 					return false
 				}
