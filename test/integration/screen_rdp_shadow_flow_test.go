@@ -221,7 +221,10 @@ func TestScreenFlow_VNCShadowObservationIsReadOnlyAndDoesNotOwnTheTarget(t *test
 		user: "operator", password: targetPassword, serverName: target.domain,
 	}, []string{"SESSION_BROKER_URL=https://127.0.0.1:18884"}, []string{"OPENBASTION_ENV=test", "WEB_SHADOW_ATTACH_STORE=memory"},
 		"DATABASE_URL="+dsn, "SESSION_METADATA_HMAC_KEY_FILE="+metadataKeyPath,
-		"SESSION_METADATA_HMAC_KEY_ID=k1", "OPENBASTION_ENV=test")
+		"SESSION_METADATA_HMAC_KEY_ID=k1", "OPENBASTION_ENV=test", "OPENBASTION_TEST_HA_REPLICAS=1", "OPENBASTION_TEST_MULTI_PROXY=1")
+	if stack.haGatewayURL == "" {
+		t.Fatal("VNC HA Gateway replica was not started")
+	}
 
 	status, raw := stack.api.call(stack.adminToken, http.MethodPost, "/vault/accounts", map[string]any{
 		"id": "acc_vnc_shadow", "name": "acc_vnc_shadow", "username": "operator", "targetHost": target.address,
@@ -246,7 +249,7 @@ func TestScreenFlow_VNCShadowObservationIsReadOnlyAndDoesNotOwnTheTarget(t *test
 		t.Fatalf("VNC Shadow observe policy: %d", status)
 	}
 	mtlsCreateUser(t, stack.admin, stack.authnURL, "vnc-shadow-observer", "stepup-password-123", []string{"rdp-ops", "rdp-stepup"})
-	observerToken, observerSecret, observerEnrollment := mfaStepUpToken(t, stack.gatewayURL, stack.authnURL, stack.admin, "vnc-shadow-observer", "stepup-password-123")
+	observerToken, observerSecret, observerEnrollment := mfaStepUpToken(t, stack.haGatewayURL, stack.authnURL, stack.admin, "vnc-shadow-observer", "stepup-password-123")
 
 	status, raw = stack.api.call(stack.stepUpToken, http.MethodPost, "/sessions", map[string]any{
 		"targetAccountId": "acc_vnc_shadow", "protocol": "vnc", "justification": "ADR-0205 VNC Shadow integration", "durationMinutes": 10,
@@ -267,8 +270,25 @@ func TestScreenFlow_VNCShadowObservationIsReadOnlyAndDoesNotOwnTheTarget(t *test
 	if frame := readFrame(t, owner); len(frame.png) == 0 {
 		t.Fatalf("VNC owner received no initial frame: %+v", frame)
 	}
+	waitUntil(t, 5*time.Second, "the deterministic VNC proxy to accept the session", func() bool {
+		for _, output := range stack.proxyOuts {
+			if strings.Contains(output.String(), "session "+sessionID+" screen:") {
+				return true
+			}
+		}
+		return false
+	})
+	proxyOwners := 0
+	for _, output := range stack.proxyOuts {
+		if strings.Contains(output.String(), "session "+sessionID+" screen:") {
+			proxyOwners++
+		}
+	}
+	if proxyOwners != 1 {
+		t.Fatalf("VNC session was accepted by %d proxies, want exactly one deterministic owner", proxyOwners)
+	}
 
-	resp, raw := stack.api.do(observerToken, http.MethodPost, "/sessions/"+sessionID+"/shadow-step-up", nil)
+	resp, raw := stack.haAPI.do(observerToken, http.MethodPost, "/sessions/"+sessionID+"/shadow-step-up", nil)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("VNC Shadow step-up: %d %s", resp.StatusCode, raw)
 	}
@@ -282,7 +302,7 @@ func TestScreenFlow_VNCShadowObservationIsReadOnlyAndDoesNotOwnTheTarget(t *test
 		"challenge": stepUp.Challenge, "factor": "totp",
 		"totp_code": totpCode(t, observerSecret, time.Unix((observerEnrollment+1)*30+1, 0)),
 	}
-	status, raw = stack.api.call(observerToken, http.MethodPost, "/sessions/"+sessionID+"/shadow-requests", map[string]any{
+	status, raw = stack.haAPI.call(observerToken, http.MethodPost, "/sessions/"+sessionID+"/shadow-requests", map[string]any{
 		"justification": "Observe VNC incident without taking control", "ticketReference": "INC-ADR-0205-VNC",
 		"durationMinutes": 5, "mfaProof": proof,
 	})
@@ -294,7 +314,7 @@ func TestScreenFlow_VNCShadowObservationIsReadOnlyAndDoesNotOwnTheTarget(t *test
 	if status != http.StatusOK {
 		t.Fatalf("VNC requester consent: %d %s", status, raw)
 	}
-	resp, raw = stack.api.do(observerToken, http.MethodPost, "/sessions/"+sessionID+"/shadow-attach-ticket", nil)
+	resp, raw = stack.haAPI.do(observerToken, http.MethodPost, "/sessions/"+sessionID+"/shadow-attach-ticket", nil)
 	if resp.StatusCode != http.StatusCreated {
 		t.Fatalf("VNC Shadow app ticket: %d %s", resp.StatusCode, raw)
 	}
@@ -308,8 +328,8 @@ func TestScreenFlow_VNCShadowObservationIsReadOnlyAndDoesNotOwnTheTarget(t *test
 	if cookie == nil || !strings.Contains(resp.Header.Get("Set-Cookie"), "HttpOnly") || !strings.Contains(resp.Header.Get("Set-Cookie"), "SameSite=Strict") {
 		t.Fatalf("unsafe VNC Shadow cookie: %q", resp.Header.Get("Set-Cookie"))
 	}
-	wsURL := "ws" + strings.TrimPrefix(stack.gatewayURL, "http") + "/sessions/" + sessionID + "/shadow"
-	headers := http.Header{"Cookie": []string{"ob_shadow_attach=" + cookie[1]}, "Origin": []string{stack.gatewayURL}}
+	wsURL := "ws" + strings.TrimPrefix(stack.haGatewayURL, "http") + "/sessions/" + sessionID + "/shadow"
+	headers := http.Header{"Cookie": []string{"ob_shadow_attach=" + cookie[1]}, "Origin": []string{stack.haGatewayURL}}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	observer, _, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{HTTPHeader: headers, Subprotocols: []string{"openbastion.shadow.v1"}})
@@ -346,6 +366,10 @@ func TestScreenFlow_VNCShadowObservationIsReadOnlyAndDoesNotOwnTheTarget(t *test
 		t.Fatal("VNC target received forged observer keyboard input")
 	}
 	_ = observer.Close(websocket.StatusNormalClosure, "observer input rejected")
+	status, raw = stack.api.call(stack.stepUpToken, http.MethodPost, "/sessions/"+sessionID+"/shadow-requests/"+shadowID+"/end", nil)
+	if status != http.StatusOK {
+		t.Fatalf("cross-replica VNC Shadow revocation: %d %s", status, raw)
+	}
 
 	writeScreen(t, owner, inputKey(0x62, true))
 	writeScreen(t, owner, inputKey(0x62, false))
@@ -358,7 +382,7 @@ func TestScreenFlow_VNCShadowObservationIsReadOnlyAndDoesNotOwnTheTarget(t *test
 		t.Fatalf("observer changed owner VNC session: %d %s", status, raw)
 	}
 	waitUntil(t, 10*time.Second, "VNC Proxy close callback to end the Shadow request", func() bool {
-		status, current := stack.api.call(observerToken, http.MethodGet, "/sessions/"+sessionID+"/shadow-requests", nil)
+		status, current := stack.haAPI.call(observerToken, http.MethodGet, "/sessions/"+sessionID+"/shadow-requests", nil)
 		if status != http.StatusOK {
 			return false
 		}
@@ -370,6 +394,6 @@ func TestScreenFlow_VNCShadowObservationIsReadOnlyAndDoesNotOwnTheTarget(t *test
 		if json.Unmarshal([]byte(current), &result) != nil {
 			return false
 		}
-		return result.Request.Status == "ended"
+		return result.Request.Status == "ended" || result.Request.Status == "revoked"
 	})
 }
