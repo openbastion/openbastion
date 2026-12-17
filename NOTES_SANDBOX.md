@@ -7306,3 +7306,19 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
   - Moitié statique : Admin UI 1 927 → 1 931 règles, portail 1 249 → 1 223, ordre identique. CSS : Admin UI 157,70 → 157,61 ko, portail 109,04 → 106,50 ko.
   - `make ui-test ui-build` vert (512, 314).
 - **Suite** : les sections 17 (audit et conformité) et 19 (infrastructure), puis la décision du propriétaire sur `ob-muted`.
+
+## 16 décembre 2026 — ADR-0167, famille 31 : audit et conformité (section 17)
+
+- **Fait** : l'écran « Audit & conformité » (panneaux, couverture des référentiels, carte des recommandations et son lien, ligne « journal indisponible ») est écrit en utilitaires dans `pages/audit/audit-classes.ts`. 31 règles quittent `styles.css` ; la section 17 n'a plus de règle.
+- **Constaté** :
+  - le lien vers les comptes, un `Button` fantôme, l'emportait sur les utilitaires du bouton par l'ordre ; ses utilitaires passent maintenant par le `cn` du `Button`, qui écarte ceux qu'ils remplacent (test), et le survol du bouton (0,3,0) l'emporte toujours sur sa couleur ;
+  - la marge interne de la ligne « journal indisponible » n'a jamais pris effet (le tableau de référence, 0,1,2, l'emportait) : elle n'est pas réécrite ;
+  - les crochets sans règle `audit-tabs` et `audit-journal` quittent le balisage ;
+  - le mot « ring » dans un commentaire ajoutait une règle `.ring` : reformulé.
+- **Vérifié** :
+  - Planche (écran réel, neuf modes, six cas : deux, une et aucune recommandation, chargement, erreur, lien au focus) : 88 923 relevés, 0 écart.
+  - Routes : 0 écart sur 95 009 relevés, et 0 sur 6 848 à 400 px.
+  - Contre-épreuves : ancien balisage, 73 927 écarts ; lien en `border-0`, 1 568 ; sans `:last-of-type`, 908 ; la garde et le test du lien échouent quand on retire ce qu'ils protègent.
+  - Moitié statique : Admin UI 1 931 → 1 930 règles, portail 1 223 → 1 192, ordre identique. CSS : Admin UI 157,61 → 156,48 ko, portail 106,50 → 103,16 ko.
+  - `make ui-test ui-build` vert (513, 314).
+- **Suite** : la section 19 (infrastructure), puis la décision du propriétaire sur `ob-muted`.
