@@ -156,3 +156,39 @@ Les parcours de bout en bout sont maintenus dans `test/integration/screen_rdp_sh
 - `TestScreenFlow_VNCShadowObservationIsReadOnlyAndDoesNotOwnTheTarget` : parcours VNC avec services réels, cible RFB de test et Video Recorder PostgreSQL ; vérifie qu'une seule connexion cible est ouverte, qu'une entrée clavier forgée par l'observateur est rejetée, que l'entrée du demandeur continue de fonctionner et que la fermeture termine la demande Shadow.
 
 Le parcours VNC est exécuté par la suite d'intégration PostgreSQL (`go test ./test/integration/...`). Le test ciblé VNC a été exécuté localement avec PostgreSQL et `-race`.
+
+## Lease Proxy renouvelable — contrat de résilience
+
+Le ticket one-shot d'attachement ne constitue pas un mécanisme de durée de vie : une fois consommé, son expiration ne ferme pas un WebSocket observateur déjà établi. Le Proxy doit donc appliquer un lease indépendant à chaque observation active.
+
+### Paramètres et autorité
+
+- Durée nominale du lease Proxy : **15 secondes** ; renouvellement Broker toutes les **5 secondes**. Ces valeurs sont des constantes de protocole initiales, pas des limites métier.
+- L'échéance absolue reste `ObservationExpiresAt`, persistée par le Broker. Un renouvellement ne peut jamais la dépasser ni augmenter le budget cumulé.
+- Le Proxy utilise son horloge monotone pour mesurer le délai local. Le Broker utilise son horloge serveur pour décider si une observation est encore active et renouvelable.
+- L'absence de renouvellement valide pendant 15 secondes ferme le WebSocket Shadow, retire l'abonné du hub et déclenche `ReportShadowEnded(reason=lease_expired)`. Elle ne ferme jamais le flux principal du demandeur.
+- La perte de connectivité Broker/Proxy doit donc borner la persistance d'un observateur isolé à la durée du lease, sans dépendre du callback de fermeture.
+
+### Identité et transitions
+
+- Chaque attachement reçoit un `lease_id` aléatoire, opaque et distinct du ticket navigateur et du ticket proxy one-shot. Le Broker le persiste avec la demande active ; il n'est jamais fourni par le navigateur.
+- Le renouvellement mTLS identifie exactement `{session_id, request_id, lease_id}` et demande une nouvelle échéance locale, plafonnée à `min(now_proxy + 15s, ObservationExpiresAt)`.
+- Un renouvellement est idempotent pour le même lease. Un lease inconnu, expiré, révoqué ou associé à une autre demande est refusé ; un renouvellement ne peut jamais recréer un lease supprimé.
+- La révocation installe un état terminal/tombstone pour ce `lease_id` avant de répondre au Broker. Tout renouvellement concurrent ou retardé est rejeté. Une nouvelle observation exige une nouvelle demande et un nouveau `lease_id`.
+- Le Proxy ferme l'observateur à l'expiration locale même si le Broker est arrêté, partitionné ou incapable de recevoir le callback. Le callback améliore l'audit et la comptabilisation, mais ne conditionne pas la fermeture physique.
+
+### Renouvellement distribué et échecs
+
+- Chaque Broker peut découvrir les observations actives persistées et tenter leur renouvellement auprès du propriétaire Proxy déterministe. Les renouvellements sont idempotents ; ils ne changent ni le statut métier ni le budget.
+- Seul le propriétaire Proxy de la session peut renouveler le lease. Aucun fallback vers un autre Proxy et aucune reconnexion à la cible ne sont permis.
+- Une réponse Proxy négative ou une échéance métier atteinte met fin au renouvellement. Une erreur réseau n'est jamais interprétée comme un renouvellement réussi : le Proxy expire de lui-même au plus tard à la fin du lease courant.
+- La révocation et le renouvellement doivent être sérialisés par le Proxy pour empêcher qu'un heartbeat retardé ne réactive une observation révoquée. Les callbacks et transitions Broker restent idempotents.
+
+### Preuves de sécurité obligatoires
+
+- Un WebSocket observateur connecté est effectivement fermé après une partition Broker/Proxy et l'expiration du lease, sans callback requis.
+- Un heartbeat valide prolonge le lease sans dépasser l'échéance métier ; un heartbeat absent ou en erreur ne le prolonge pas.
+- Un heartbeat retardé après révocation ne réactive jamais le lease, y compris sous concurrence et après redémarrage du Broker.
+- La révocation pendant une partition reste `pending` côté Broker jusqu'à confirmation ou constat d'expiration ; aucune réussite n'est annoncée prématurément.
+- Le flux, les entrées et la connexion cible du demandeur restent inchangés pendant l'expiration ou la révocation du lease observateur.
+- Les tests couvrent plusieurs réplicas Broker, le propriétaire Proxy déterministe, les courses renew/revoke, les horloges, les redémarrages et `-race`.
