@@ -935,10 +935,11 @@ func releaseAllRDPInput(keys map[uint16]bool, buttons, relativeButtons byte, x, 
 // retryResize re-sends the browser's last requested size while Windows still reports the old
 // desktop. It runs on a timer, not on bitmap updates: an idle desktop must not strand a resize.
 func (s *rdpScreenSessionAdapter) retryResize(ctx context.Context) error {
+	// Serialize with InputResize so an older timer tick cannot overwrite a newer browser size.
 	s.inputMu.Lock()
+	defer s.inputMu.Unlock()
 	wanted := s.resizeWanted
 	current := [2]uint16{s.width, s.height}
-	s.inputMu.Unlock()
 	if wanted == ([2]uint16{}) || wanted == current {
 		return nil
 	}
