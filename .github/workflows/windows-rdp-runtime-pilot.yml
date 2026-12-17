@@ -108,6 +108,44 @@ jobs:
           set +a
           export RDP_WINDOWS_CONTAINER="$WINDOWS_SERVICE_ID"
           export RDP_WINDOWS_GUEST_STATE="$GITHUB_WORKSPACE/test/integration/testdata/rdp/windows/guest-state.sh"
+
+          # GitHub Actions mounts a named Docker volume at /shared, while prepare.sh
+          # gives the Go tests a runner-local directory. Bridge only the non-secret
+          # share files in both directions for the duration of the interoperability tests.
+          sync_windows_share() {
+            declare -A sent_control_files=()
+            while true; do
+              while IFS= read -r file; do
+                [ -n "$file" ] || continue
+                tmp="$RDP_WINDOWS_SHARED/.sync-$file"
+                if docker cp "$WINDOWS_SERVICE_ID:/shared/$file" "$tmp" 2>/dev/null; then
+                  mv -f "$tmp" "$RDP_WINDOWS_SHARED/$file"
+                fi
+              done < <(docker exec "$WINDOWS_SERVICE_ID" sh -c 'find /shared -mindepth 1 -maxdepth 1 -type f -printf "%f\\n"' 2>/dev/null || true)
+
+              # These are the only files the Go tests send to the guest. Never copy
+              # shared/run: it contains the per-run password and certificate material.
+              for file in video-request logoff-request; do
+                if [ -f "$RDP_WINDOWS_SHARED/$file" ]; then
+                  digest=$(sha256sum "$RDP_WINDOWS_SHARED/$file" | awk '{print $1}')
+                  if [ "${sent_control_files[$file]:-}" != "$digest" ]; then
+                    if docker cp "$RDP_WINDOWS_SHARED/$file" "$WINDOWS_SERVICE_ID:/shared/$file" 2>/dev/null; then
+                      sent_control_files[$file]="$digest"
+                    fi
+                  fi
+                fi
+              done
+              sleep 1
+            done
+          }
+
+          sync_windows_share &
+          share_sync_pid=$!
+          stop_share_sync() {
+            kill "$share_sync_pid" 2>/dev/null || true
+            wait "$share_sync_pid" 2>/dev/null || true
+          }
+          trap stop_share_sync EXIT
           make test-rdp-windows
       - name: Verify the guest consumed its per-run secrets
         if: always()
