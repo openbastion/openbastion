@@ -17,6 +17,11 @@ on:
       - .github/workflows/windows-rdp-runtime-shadow.yml
       - .github/workflows/windows-rdp-runtime-pilot.yml
       - .github/scripts/sync-windows-service-share.sh
+      - .github/actions/setup-node/**
+      - scripts/ci/postgres-peer-entrypoint.sh
+      - web/admin-ui/src/**
+      - web/admin-ui/package.json
+      - web/admin-ui/package-lock.json
       - services/proxy/rdp-vnc-proxy/internal/interfaces/rdp_recording_test.go
       - test/integration/screen_rdp_browser_test.go
       - test/integration/screen_rdp_clipboard_browser_test.go
