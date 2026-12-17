@@ -120,11 +120,13 @@ jobs:
               exit 1
             fi
             mkdir -p "$RUNNER_TEMP/windows/dump/shared"
-            # Export only diagnostics, never the run/ directory containing credentials.
-            for file in export-status.txt guest-pulse.txt; do
+            # Windows exports C:\\OEM\\rdp-events files to the share root. Copy only root-level
+            # files (never /shared/run, which contains this run's credentials) plus the event folder.
+            while IFS= read -r file; do
+              [ -n "$file" ] || continue
               docker cp "$WINDOWS_SERVICE_ID:/shared/$file" "$RUNNER_TEMP/windows/dump/shared/$file" 2>/dev/null || true
-            done
-            docker cp "$WINDOWS_SERVICE_ID:/shared/rdp-events/." "$RUNNER_TEMP/windows/dump/shared/" 2>/dev/null || true
+            done < <(docker exec "$WINDOWS_SERVICE_ID" sh -c 'find /shared -mindepth 1 -maxdepth 1 -type f -printf "%f\\n"')
+            docker cp "$WINDOWS_SERVICE_ID:/shared/rdp-events/." "$RUNNER_TEMP/windows/dump/shared/rdp-events/" 2>/dev/null || true
           fi
       - name: Capture the Windows service log
         if: always()
