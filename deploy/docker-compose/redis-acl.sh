@@ -25,7 +25,7 @@ if [ -n "${SHADOW_ATTACH_REDIS_PASSWORD:-}" ] || [ -n "${SHADOW_ATTACH_REDIS_NAM
   case "$shadow_password" in *[!a-fA-F0-9]*|'') echo "redis-acl: Shadow password must be a non-empty hex secret" >&2; exit 1 ;; esac
   if [ "${#shadow_password}" -ne 64 ]; then echo "redis-acl: Shadow password must contain exactly 32 random bytes encoded as hex" >&2; exit 1; fi
   if [ "$shadow_username" = "$username" ] || [ "$shadow_namespace" = "$namespace" ] || [ "$shadow_password" = "$password" ]; then echo "redis-acl: Shadow ACL identity, password and namespace must be isolated from SSH terminal" >&2; exit 1; fi
-  printf 'user %s on >%s ~%s:* +ping +get +set +hget +hset +hdel +hexists +exists +pexpireat +incr +time +eval +evalsha +hello +client|setinfo\n' \
+  printf 'user %s on >%s ~%s:* +ping +get +set +hget +hset +hdel +hexists +exists +pexpire +pexpireat +incr +time +eval +evalsha +hello +client|setinfo\n' \
     "$shadow_username" "$shadow_password" "$shadow_namespace" >> "$tmp"
 fi
 chmod 0440 "$tmp"

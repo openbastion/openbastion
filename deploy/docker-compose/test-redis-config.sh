@@ -18,6 +18,10 @@ test "$(stat -c %a "$tmp/acl")" = 750
 grep -Fx 'user default off' "$acl" >/dev/null
 grep -F "user openbastion on >$password ~$namespace:* &$namespace:revocations" "$acl" >/dev/null
 grep -F "user openbastion-shadow on >$shadow_password ~$shadow_namespace:*" "$acl" >/dev/null
+shadow_acl="$(grep -F "user openbastion-shadow on" "$acl")"
+printf '%s\n' "$shadow_acl" | grep -F ' +incr ' >/dev/null
+printf '%s\n' "$shadow_acl" | grep -F ' +time ' >/dev/null
+printf '%s\n' "$shadow_acl" | grep -F ' +pexpire ' >/dev/null
 if grep -F "user openbastion-shadow" "$acl" | grep -F "$namespace" >/dev/null; then echo 'Shadow ACL includes SSH terminal namespace' >&2; exit 1; fi
 if grep -F '+@all' "$acl" >/dev/null; then echo 'redis ACL unexpectedly grants all commands' >&2; exit 1; fi
 if REDIS_ACL_DIR="$tmp/invalid" SSH_TERMINAL_REDIS_PASSWORD="$password" SSH_TERMINAL_REDIS_NAMESPACE="$namespace" SHADOW_ATTACH_REDIS_PASSWORD="$shadow_password" SHADOW_ATTACH_REDIS_NAMESPACE="$namespace" "$root/redis-acl.sh" >/dev/null 2>&1; then echo 'redis ACL accepted a shared SSH/Shadow namespace' >&2; exit 1; fi
