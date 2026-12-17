@@ -36,6 +36,7 @@ type fakeInstance struct {
 	shadowTicket                         string
 	shadowExpires                        time.Time
 	shadowEstablishErr                   error
+	shadowRevokeErr                      error
 	shadowRevokes                        []string
 	shadowEstablishes                    []string
 }
@@ -90,7 +91,7 @@ func (f *fakeInstance) RevokeShadowAttachment(_ context.Context, sessionID, requ
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.shadowRevokes = append(f.shadowRevokes, sessionID+":"+requestID)
-	return nil
+	return f.shadowRevokeErr
 }
 func (f *fakeInstance) ScreenEndpoint() string { return f.name + ":8090" }
 
@@ -362,5 +363,36 @@ func TestProxyPool_ShadowAttachAndRevokeUseSameDeterministicOwnerAcrossBrokerRep
 	if len(ownerA.shadowEstablishes) != 1 || len(ownerA.shadowRevokes) != 0 || len(otherA.shadowEstablishes) != 0 ||
 		len(ownerB.shadowEstablishes) != 0 || len(ownerB.shadowRevokes) != 1 || len(otherB.shadowEstablishes) != 0 || len(otherB.shadowRevokes) != 0 {
 		t.Fatalf("broker replicas did not preserve proxy affinity: A owner=%+v other=%+v; B owner=%+v other=%+v", ownerA, otherA, ownerB, otherB)
+	}
+}
+
+func TestProxyPool_ShadowAttachmentFailsClosedOnDeterministicOwnerPartitionAcrossBrokerReplicas(t *testing.T) {
+	names := []string{"https://a:8090", "https://b:8090"}
+	sessionID := sessionForOwner(names, 0)
+	if got := ownerIndex(sessionID, names); got != 0 {
+		t.Fatalf("test fixture selected proxy %d, want proxy a", got)
+	}
+
+	// Each Broker replica has its own HTTP clients, but the same stable pool membership.
+	// A failed owner must not cause either operation to drift to the healthy non-owner.
+	aBrokerA := &fakeInstance{name: "a", shadowEstablishErr: errors.New("proxy a partition")}
+	bBrokerA := &fakeInstance{name: "b"}
+	aBrokerB := &fakeInstance{name: "a", shadowRevokeErr: errors.New("proxy a partition")}
+	bBrokerB := &fakeInstance{name: "b"}
+	brokerA := pool(t, aBrokerA, bBrokerA)
+	brokerB := pool(t, bBrokerB, aBrokerB) // deliberately reversed configuration order
+
+	if ticket, endpoint, _, err := brokerA.EstablishShadowAttachment(context.Background(), sessionID, "request-ha", 30*time.Second); err == nil || ticket != "" || endpoint != "" {
+		t.Fatalf("partitioned owner established Shadow attachment: ticket=%q endpoint=%q err=%v", ticket, endpoint, err)
+	}
+	if len(aBrokerA.shadowEstablishes) != 1 || len(bBrokerA.shadowEstablishes) != 0 {
+		t.Fatalf("establishment drifted from the deterministic owner: owner=%v non-owner=%v", aBrokerA.shadowEstablishes, bBrokerA.shadowEstablishes)
+	}
+
+	if err := brokerB.RevokeShadowAttachment(context.Background(), sessionID, "request-ha"); err == nil {
+		t.Fatal("Broker replica B reported Shadow revocation successful while the deterministic owner was partitioned")
+	}
+	if len(aBrokerB.shadowRevokes) != 1 || len(bBrokerB.shadowRevokes) != 0 {
+		t.Fatalf("revocation drifted from the deterministic owner: owner=%v non-owner=%v", aBrokerB.shadowRevokes, bBrokerB.shadowRevokes)
 	}
 }
