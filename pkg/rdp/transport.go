@@ -146,7 +146,7 @@ func connectionRequest() []byte {
 func readConnectionConfirm(r io.Reader) error {
 	var header [4]byte
 	if _, err := io.ReadFull(r, header[:]); err != nil {
-		return fmt.Errorf("rdp: reading X.224 connection confirm failed")
+		return fmt.Errorf("rdp: reading X.224 connection confirm failed: %w", err)
 	}
 	length := int(binary.BigEndian.Uint16(header[2:]))
 	if header[0] != 3 || header[1] != 0 || length < 19 || length > maxTPKTPacket {
@@ -155,7 +155,7 @@ func readConnectionConfirm(r io.Reader) error {
 	packet := make([]byte, length)
 	copy(packet, header[:])
 	if _, err := io.ReadFull(r, packet[4:]); err != nil {
-		return fmt.Errorf("rdp: truncated X.224 connection confirm")
+		return fmt.Errorf("rdp: truncated X.224 connection confirm: %w", err)
 	}
 	if packet[4] != byte(length-5) || packet[5] != 0xd0 || packet[6] != 0 || packet[7] != 0 || packet[10] != 0 {
 		return ErrNegotiation
