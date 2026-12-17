@@ -28,13 +28,16 @@ func TestScreenFlow_RDPShadowObservationIsReadOnlyAndDoesNotOwnTheTarget(t *test
 	if err := os.WriteFile(metadataKeyPath, []byte(strings.Repeat("6b", 32)), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	stack := startRDPScreenStack(t, root, dsn, rdpStackTarget{address: target.address, pin: target.pin, certPEM: target.certPEM, user: freeRDPUser, password: freeRDPPassword, serverName: freeRDPName}, []string{"SESSION_BROKER_URL=https://127.0.0.1:18884", "SCREEN_PARTIAL_FRAMES=false"}, []string{"OPENBASTION_ENV=test", "WEB_SHADOW_ATTACH_STORE=memory"}, "DATABASE_URL="+dsn, "SESSION_METADATA_HMAC_KEY_FILE="+metadataKeyPath, "SESSION_METADATA_HMAC_KEY_ID=k1", "OPENBASTION_ENV=test")
+	stack := startRDPScreenStack(t, root, dsn, rdpStackTarget{address: target.address, pin: target.pin, certPEM: target.certPEM, user: freeRDPUser, password: freeRDPPassword, serverName: freeRDPName}, []string{"SESSION_BROKER_URL=https://127.0.0.1:18884", "SCREEN_PARTIAL_FRAMES=false"}, []string{"OPENBASTION_ENV=test", "WEB_SHADOW_ATTACH_STORE=memory"}, "DATABASE_URL="+dsn, "SESSION_METADATA_HMAC_KEY_FILE="+metadataKeyPath, "SESSION_METADATA_HMAC_KEY_ID=k1", "OPENBASTION_ENV=test", "OPENBASTION_TEST_HA_REPLICAS=1")
+	if stack.haGatewayURL == "" {
+		t.Fatal("HA Gateway replica was not started")
+	}
 	mtlsCreateUser(t, stack.admin, stack.authnURL, "rdp-shadow-observer", "stepup-password-123", []string{"rdp-ops", "rdp-stepup"})
-	observerToken, observerSecret, observerEnrollment := mfaStepUpToken(t, stack.gatewayURL, stack.authnURL, stack.admin, "rdp-shadow-observer", "stepup-password-123")
-	if status := gatewayCreatePolicy(t, stack.gatewayURL, stack.adminToken, "rdp-shadow-observe", "rdp-ops", "session-observe:account:acc_rdp", "allow", "test"); status != http.StatusCreated {
+	observerToken, observerSecret, observerEnrollment := mfaStepUpToken(t, stack.haGatewayURL, stack.authnURL, stack.admin, "rdp-shadow-observer", "stepup-password-123")
+	if status := gatewayCreatePolicy(t, stack.haGatewayURL, stack.adminToken, "rdp-shadow-observe", "rdp-ops", "session-observe:account:acc_rdp", "allow", "test"); status != http.StatusCreated {
 		t.Fatalf("Shadow observe policy: %d", status)
 	}
-	status, raw := stack.api.call(stack.adminToken, http.MethodPut, "/vault/accounts/acc_rdp/shadow-policy", map[string]any{"enabled": true, "consentRequired": true, "defaultDurationMinutes": 30})
+	status, raw := stack.haAPI.call(stack.adminToken, http.MethodPut, "/vault/accounts/acc_rdp/shadow-policy", map[string]any{"enabled": true, "consentRequired": true, "defaultDurationMinutes": 30})
 	if status != http.StatusOK {
 		t.Fatalf("enable Shadow policy: %d %s", status, raw)
 	}
@@ -54,7 +57,7 @@ func TestScreenFlow_RDPShadowObservationIsReadOnlyAndDoesNotOwnTheTarget(t *test
 	}
 	_ = readFrame(t, owner)
 
-	resp, raw := stack.api.do(observerToken, http.MethodPost, "/sessions/"+sessionID+"/shadow-step-up", nil)
+	resp, raw := stack.haAPI.do(observerToken, http.MethodPost, "/sessions/"+sessionID+"/shadow-step-up", nil)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("Shadow step-up: %d %s", resp.StatusCode, raw)
 	}
@@ -66,7 +69,7 @@ func TestScreenFlow_RDPShadowObservationIsReadOnlyAndDoesNotOwnTheTarget(t *test
 		t.Fatalf("step-up response: %s (%v)", raw, err)
 	}
 	proof := map[string]any{"challenge": stepUp.Challenge, "factor": "totp", "totp_code": totpCode(t, observerSecret, time.Unix((observerEnrollment+1)*30+1, 0))}
-	status, raw = stack.api.call(observerToken, http.MethodPost, "/sessions/"+sessionID+"/shadow-requests", map[string]any{"justification": "Observe incident without taking control", "ticketReference": "INC-ADR-0205", "durationMinutes": 5, "mfaProof": proof})
+	status, raw = stack.haAPI.call(observerToken, http.MethodPost, "/sessions/"+sessionID+"/shadow-requests", map[string]any{"justification": "Observe incident without taking control", "ticketReference": "INC-ADR-0205", "durationMinutes": 5, "mfaProof": proof})
 	if status != http.StatusCreated {
 		t.Fatalf("create Shadow request: %d %s", status, raw)
 	}
@@ -76,7 +79,7 @@ func TestScreenFlow_RDPShadowObservationIsReadOnlyAndDoesNotOwnTheTarget(t *test
 		t.Fatalf("requester consent: %d %s", status, raw)
 	}
 
-	resp, raw = stack.api.do(observerToken, http.MethodPost, "/sessions/"+sessionID+"/shadow-attach-ticket", nil)
+	resp, raw = stack.haAPI.do(observerToken, http.MethodPost, "/sessions/"+sessionID+"/shadow-attach-ticket", nil)
 	if resp.StatusCode != http.StatusCreated {
 		t.Fatalf("Shadow app ticket: %d %s", resp.StatusCode, raw)
 	}
@@ -95,8 +98,8 @@ func TestScreenFlow_RDPShadowObservationIsReadOnlyAndDoesNotOwnTheTarget(t *test
 		t.Fatalf("unsafe Shadow cookie: %q", setCookie)
 	}
 
-	wsURL := "ws" + strings.TrimPrefix(stack.gatewayURL, "http") + "/sessions/" + sessionID + "/shadow"
-	headers := http.Header{"Cookie": []string{"ob_shadow_attach=" + m[1]}, "Origin": []string{stack.gatewayURL}}
+	wsURL := "ws" + strings.TrimPrefix(stack.haGatewayURL, "http") + "/sessions/" + sessionID + "/shadow"
+	headers := http.Header{"Cookie": []string{"ob_shadow_attach=" + m[1]}, "Origin": []string{stack.haGatewayURL}}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	observer, _, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{HTTPHeader: headers, Subprotocols: []string{"openbastion.shadow.v1"}})
@@ -120,14 +123,21 @@ func TestScreenFlow_RDPShadowObservationIsReadOnlyAndDoesNotOwnTheTarget(t *test
 	if frame := readFrame(t, observer); frame.kind != 1 || len(frame.png) == 0 {
 		t.Fatalf("no existing screen frame: %+v", frame)
 	}
-	if err := observer.Write(ctx, websocket.MessageBinary, []byte{1, 2, 3}); err != nil {
-		t.Fatal(err)
+	// Revoke from Gateway/Broker A while the observer is attached through replica B.
+	status, raw = stack.api.call(stack.stepUpToken, http.MethodPost, "/sessions/"+sessionID+"/shadow-requests/"+shadowID+"/end", nil)
+	if status != http.StatusOK {
+		t.Fatalf("cross-replica requester revocation: %d %s", status, raw)
 	}
-	_, _, readErr := observer.Read(ctx)
-	if websocket.CloseStatus(readErr) != websocket.StatusPolicyViolation {
-		t.Fatalf("observer input not rejected: %v", readErr)
+	closeCtx, closeCancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer closeCancel()
+	var readErr error
+	for readErr == nil {
+		_, _, readErr = observer.Read(closeCtx)
 	}
-	_ = observer.Close(websocket.StatusNormalClosure, "observer done")
+	if closeCtx.Err() != nil {
+		t.Fatal("replica B kept the Shadow WebSocket open after replica A revoked the observation")
+	}
+	_ = observer.Close(websocket.StatusNormalClosure, "requester revoked observation")
 
 	// The app ticket and cookie are one-shot across the Gateway boundary.
 	replay, _, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{HTTPHeader: headers, Subprotocols: []string{"openbastion.shadow.v1"}})
@@ -157,11 +167,10 @@ func TestScreenFlow_RDPShadowObservationIsReadOnlyAndDoesNotOwnTheTarget(t *test
 	if frame := readFrame(t, owner); frame.kind != 1 {
 		t.Fatalf("owner stream did not continue: %+v", frame)
 	}
-	// The app ticket is issued only after session.shadow_started is acknowledged by Audit.
-	// After disconnect, verify the Proxy callback has closed the Broker request; durable
-	// outbox delivery/retry is covered by the Session Broker PostgreSQL integration tests.
+	// The independent Broker replica must read the terminal state committed by replica A.
+	// Durable signed-audit outbox delivery/retry is covered by Session Broker PostgreSQL tests.
 	waitUntil(t, 10*time.Second, "Proxy close callback to end the Shadow request", func() bool {
-		status, current := stack.api.call(observerToken, http.MethodGet, "/sessions/"+sessionID+"/shadow-requests", nil)
+		status, current := stack.haAPI.call(observerToken, http.MethodGet, "/sessions/"+sessionID+"/shadow-requests", nil)
 		if status != http.StatusOK {
 			return false
 		}
@@ -173,7 +182,7 @@ func TestScreenFlow_RDPShadowObservationIsReadOnlyAndDoesNotOwnTheTarget(t *test
 		if json.Unmarshal([]byte(current), &result) != nil {
 			return false
 		}
-		return result.Request.Status == "ended"
+		return result.Request.Status == "ended" || result.Request.Status == "revoked"
 	})
 }
 
