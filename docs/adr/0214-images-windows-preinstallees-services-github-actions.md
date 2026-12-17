@@ -48,7 +48,7 @@ Le workflow shadow utilise une référence immuable par digest. L'exemple ci-des
 - `openbastion/iso-windows#4` est fusionnée : l'image Windows Server 2022 préinstallée est publiée dans GHCR comme image OCI exécutable, avec digest immuable.
 - `openbastion#528` est fusionnée : le pilote runtime Windows Server 2022 a validé le démarrage et le parcours RDP sur runner GitHub.
 - `openbastion#531` est fusionnée : `.github/workflows/windows-rdp-runtime-shadow.yml` déclare réellement `jobs.pilot.services.windows`, récupère l'image par digest avec `GITHUB_TOKEN`, vérifie KVM, injecte la configuration éphémère et exécute `make test-rdp-windows`.
-- La première exécution shadow (#50108479752) est verte. Une exécution suivante (#50114261686) est en cours au moment de cette mise à jour ; elle n'est pas comptée comme preuve réussie.
+- Deux exécutions shadow sont maintenant vertes : [#50108479752](https://github.com/openbastion/openbastion/actions/runs/50108479752) et [#50114261686](https://github.com/openbastion/openbastion/actions/runs/50114261686). La seconde confirme également l'initialisation du service, l'accès KVM, le transfert puis le nettoyage des secrets éphémères et le test d'interopérabilité RDP. Ces exécutions valident le pilote technique, pas encore la parité complète.
 - Le workflow historique `.github/workflows/windows-rdp.yml` et sa matrice restent conservés comme référence de parité. La migration globale n'est pas terminée.
 
 ## Conséquences
@@ -82,7 +82,7 @@ Le workflow shadow utilise une référence immuable par digest. L'exemple ci-des
 1. [x] Produire et publier l'image OCI Windows Server 2022 préinstallée (`iso-windows#4`).
 2. [x] Valider le démarrage runtime et le parcours RDP sur runner GitHub (`openbastion#528`).
 3. [x] Déclarer le service `services.windows` dans le workflow shadow, avec digest immuable et contrôles côté runner (`openbastion#531`).
-4. [ ] Accumuler plusieurs exécutions shadow vertes, dont les exécutions planifiées, et traiter tout écart.
+4. [ ] Continuer la stabilisation avec des exécutions indépendantes et planifiées ; deux exécutions shadow sont déjà vertes (#50108479752, #50114261686).
 5. [ ] Démontrer la parité fonctionnelle avec la matrice historique pour les scénarios concernés (recording, navigateur, clipboard/transferts, diagnostics et sécurité).
 6. [ ] Étendre l'image et le contrat aux variantes Windows Server 2019 et aux scénarios 32 bpp, console, fr-FR, Kerberos/RDSH selon validation.
 7. [ ] Proposer dans une PR distincte le déplacement des scénarios vers le nouveau chemin canonique, puis retirer l'ancien chemin uniquement après preuve de parité.
