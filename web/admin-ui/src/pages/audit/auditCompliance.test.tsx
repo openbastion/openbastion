@@ -75,6 +75,26 @@ describe("Audit & conformité", () => {
     expect(screen.getByText("00")).toBeTruthy();
   });
 
+  it("draws the recommendations link over the ghost Button's own metrics, keeping its hover (ADR-0167, family 31)", async () => {
+    const { api } = fakeApi({ "GET /vault/accounts": { body: { page: 1, pageSize: 100, totalItems: 0, items: [] } } });
+    const { container } = render(
+      <SignedInContext.Provider value={{ api, who: null, signOut: () => {} }}><AuditCompliance onNavigate={() => undefined} /></SignedInContext.Provider>,
+    );
+    await screen.findByText("Aucun signal parmi les comptes examinés.");
+    const link = container.querySelector("section[aria-labelledby=audit-recommendations-title] [data-slot=button]");
+    const classes = link?.getAttribute("class")?.split(" ") ?? [];
+    // `.audit-recommendations-link` and `[data-slot="button"].audit-recommendations-link` won over these
+    // by the cascade; `cn` now drops them in favour of the link's utilities.
+    for (const replaced of ["min-h-[2.5rem]", "py-[0.45rem]", "px-[0.85rem]", "text-fg", "text-fg-secondary", "text-[0.88rem]", "font-[550]", "leading-[1.25]", "focus-visible:[outline:2px_solid_var(--ob-color-focus)]"]) {
+      expect(classes).not.toContain(replaced);
+    }
+    for (const kept of ["p-0", "min-h-0", "leading-[inherit]", "text-[color:var(--ob-color-audit-panel-accent)]", "[border:0]", "[&:hover]:underline", "focus-visible:[outline:2px_solid_var(--ob-color-audit-panel-accent)]"]) {
+      expect(classes).toContain(kept);
+    }
+    // The Button's hover colour (0,3,0) won over the link's colour (0,1,0) on hover, and still does.
+    expect(classes).toContain("[&:hover:not(:disabled)]:text-fg");
+  });
+
   it("shows an API refusal instead of an empty or healthy state", async () => {
     renderAudit({ "GET /vault/accounts": { status: 403, body: "forbidden" } });
     expect(await screen.findByRole("alert")).toHaveProperty("textContent", expect.stringContaining("403 — forbidden"));
