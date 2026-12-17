@@ -98,6 +98,14 @@ jobs:
         run: |
           make proto-gen build
           go test -count=1 -run '^$' ./services/proxy/rdp-vnc-proxy/internal/engine/
+      - name: Install packet capture utility
+        run: |
+          set -euo pipefail
+          if ! command -v tcpdump >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo apt-get install -y tcpdump
+          fi
+          tcpdump --version
       - name: RDP interoperability against the runtime service
         env:
           WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
@@ -109,16 +117,39 @@ jobs:
           export RDP_WINDOWS_CONTAINER="$WINDOWS_SERVICE_ID"
           export RDP_WINDOWS_GUEST_STATE="$GITHUB_WORKSPACE/test/integration/testdata/rdp/windows/guest-state.sh"
 
+          # Capture the unencrypted X.224 negotiation and TLS handshake metadata so a
+          # transport close can be distinguished from a Windows-side disconnect. RDP
+          # application data remains TLS-encrypted; this capture contains no plaintext credentials.
+          mkdir -p "$RUNNER_TEMP/windows/dump"
+          sudo tcpdump -i any -nn -s 0 -U \
+            -w "$RUNNER_TEMP/windows/dump/rdp-3389.pcap" \
+            '(tcp port 3389 or udp port 3389)' \
+            2>"$RUNNER_TEMP/windows/dump/rdp-3389-tcpdump.log" &
+          capture_pid=$!
+          for attempt in {1..20}; do
+            if grep -q 'listening on' "$RUNNER_TEMP/windows/dump/rdp-3389-tcpdump.log"; then
+              break
+            fi
+            sleep 0.25
+          done
+          if ! grep -q 'listening on' "$RUNNER_TEMP/windows/dump/rdp-3389-tcpdump.log"; then
+            cat "$RUNNER_TEMP/windows/dump/rdp-3389-tcpdump.log"
+            echo "::error::tcpdump did not start; refusing to run an undiagnosable pilot"
+            exit 1
+          fi
+
           # The service uses a named volume, not the runner's workspace. Synchronize
           # root-level share files in both directions while tests run; the helper never
           # copies /shared/run, which contains per-run credentials.
           bash .github/scripts/sync-windows-service-share.sh "$WINDOWS_SERVICE_ID" "$RDP_WINDOWS_SHARED" &
           share_sync_pid=$!
-          stop_share_sync() {
+          stop_background_diagnostics() {
             kill "$share_sync_pid" 2>/dev/null || true
             wait "$share_sync_pid" 2>/dev/null || true
+            sudo kill -INT "$capture_pid" 2>/dev/null || true
+            wait "$capture_pid" 2>/dev/null || true
           }
-          trap stop_share_sync EXIT
+          trap stop_background_diagnostics EXIT
           make test-rdp-windows
       - name: Verify the guest consumed its per-run secrets
         if: always()
