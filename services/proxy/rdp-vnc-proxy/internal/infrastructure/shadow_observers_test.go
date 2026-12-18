@@ -79,6 +79,20 @@ func TestShadowObserverHubWaitsForKeyframeAndResynchronizesSlowObserver(t *testi
 	}
 }
 
+func TestShadowObserverHubRequestsKeyFrameWhenRequesterRegistersAfterArm(t *testing.T) {
+	hub := NewShadowObserverHub()
+	now := time.Now().UTC()
+	hub.Publish("late-session", screenstream.Message{Type: screenstream.TypeHello, SessionID: "late-session", Protocol: screenstream.ProtocolVNC, Timestamp: now, ExpiresAt: now.Add(time.Hour)})
+	if err := hub.Arm("late-session", "late-request"); err != nil {
+		t.Fatal(err)
+	}
+	requestedKeyFrame := 0
+	hub.SetKeyFrameRequester("late-session", func() { requestedKeyFrame++ })
+	if requestedKeyFrame != 1 {
+		t.Fatalf("late key-frame requester called %d times, want exactly one", requestedKeyFrame)
+	}
+}
+
 func TestShadowObserverHubRejectsDuplicateAndClosesOnRevokeOrEnd(t *testing.T) {
 	hub := NewShadowObserverHub()
 	now := time.Now().UTC()
