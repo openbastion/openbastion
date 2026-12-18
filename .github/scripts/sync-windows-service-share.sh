@@ -27,7 +27,11 @@ while true; do
   # container path. Without this, /shared/foo becomes /shared//shared/foo.
   while IFS= read -r -d '' guest_path; do
     name=${guest_path##*/}
-    hash=$(docker exec "$container" sha256sum "/shared/$name" | awk '{print $1}')
+    # The guest can consume and remove a one-shot request after find has listed it.
+    # A missing file is a normal race, not a reason to terminate the whole synchronizer.
+    if ! hash=$(docker exec "$container" sha256sum "/shared/$name" 2>/dev/null | awk '{print $1}') || [[ -z "$hash" ]]; then
+      continue
+    fi
     if [[ ${guest_hashes[$name]-} != "$hash" ]]; then
       docker cp "$container:/shared/$name" "$shared/$name" >/dev/null
       guest_hashes[$name]=$hash
