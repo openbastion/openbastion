@@ -582,6 +582,12 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 				}
 				return json.Unmarshal([]byte(current), &result) == nil && result.Request.Status == "ended"
 			})
+			// The first request consumed the enrollment-adjacent TOTP step. Wait before
+			// creating the next challenge: Authentication rejects account-wide TOTP
+			// replays, and a challenge created before the wait could expire.
+			waitUntil(t, 65*time.Second, "a fresh TOTP step after the first Shadow request", func() bool {
+				return time.Now().Unix()/30 > observerEnrollment+1
+			})
 			resp, raw = haAPI.do(observerToken, http.MethodPost, "/sessions/"+sessionID+"/shadow-step-up", nil)
 			if resp.StatusCode != http.StatusOK {
 				t.Fatalf("second real VNC Shadow step-up: %d %s", resp.StatusCode, raw)
@@ -589,12 +595,6 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 			if err := json.Unmarshal([]byte(raw), &stepUp); err != nil || stepUp.Challenge == "" {
 				t.Fatalf("second real VNC step-up response: %s (%v)", raw, err)
 			}
-			// The first request consumed the enrollment-adjacent TOTP step. Wait for a
-			// strictly newer step so the second action-bound grant cannot be rejected
-			// as an account-wide TOTP replay by Authentication.
-			waitUntil(t, 35*time.Second, "a fresh TOTP step after the first Shadow request", func() bool {
-				return time.Now().Unix()/30 > observerEnrollment+1
-			})
 			proof = map[string]any{"challenge": stepUp.Challenge, "factor": "totp", "totp_code": totpCode(t, observerSecret, time.Unix((time.Now().Unix()/30)*30+1, 0))}
 			status, raw = haAPI.call(observerToken, http.MethodPost, "/sessions/"+sessionID+"/shadow-requests", map[string]any{
 				"justification": "Verify requester revocation across real TigerVNC HA replicas", "ticketReference": "INC-ADR-0205-VNC-REVOKE",
