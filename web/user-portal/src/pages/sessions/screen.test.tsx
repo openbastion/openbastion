@@ -4,7 +4,10 @@ import { Api } from "../../shared/api";
 import { App } from "../../app/App";
 import { validScreenAttach } from "./sessions";
 import { ScreenView } from "@openbastion/screen";
-import { remoteScreenFullscreenClass } from "@openbastion/ui";
+import {
+  remoteScreenFullscreenClass, remoteScreenHudClass, remoteScreenHudIdentityClass, remoteScreenHudMainClass, remoteScreenHudMetricsClass,
+  remoteScreenHudPanelClass, remoteScreenHudRecordedClass, remoteScreenHudRemainingClass, remoteScreenToolbarFallbackClass,
+} from "@openbastion/ui";
 import { text as portalText } from "../../shared/text";
 
 // UP-05 (ADR-0162): the screen of an RDP or VNC session, opened from "Mes sessions". One click is
@@ -208,6 +211,44 @@ describe("User Portal — UP-05, the screen of a session (ADR-0162)", () => {
     const root = document.querySelector("canvas.screen-canvas")!.parentElement!;
     expect(root.classList.contains("screen")).toBe(true);
     for (const utility of remoteScreenFullscreenClass.split(" ")) expect(root.classList.contains(utility)).toBe(true);
+  });
+
+  it("draws the floating controls from their parts' own utilities, the pin told apart by data-hud (ADR-0167, family 37)", async () => {
+    const socket = new FakeSocket("ws://localhost/sessions/s1/screen", "openbastion.screen.v1");
+    const deps = { open: () => socket, decode: async () => ({ width: 1, height: 1, close: vi.fn() }) as unknown as ImageBitmap, draw: vi.fn(), patch: vi.fn() };
+    render(<ScreenView attach="/sessions/s1/screen" text={portalText.screen} onReconnect={vi.fn()} onClose={vi.fn()} deps={deps}
+      hud={{ account: "Serveur Windows", protocol: "rdp", expiresAt: inAnHour, onTerminate: vi.fn() }} />);
+    await waitFor(() => expect(socket.onmessage).not.toBeNull());
+    socket.receive(hello("s1", "rdp"));
+    socket.receive(screenFrame(1n, 1024, 768));
+    const has = (el: Element, classes: string) => { for (const utility of classes.split(" ")) expect(el.classList.contains(utility), `${utility} on ${el.tagName}`).toBe(true); };
+    const hud = screen.getByLabelText("Serveur Windows · RDP");
+    has(hud, remoteScreenHudClass);
+    // The state the parts fold away from: a class the screen toggles, read by their variants.
+    expect(hud.classList.contains("is-visible")).toBe(true);
+    const main = hud.firstElementChild!;
+    has(main, remoteScreenHudMainClass);
+    const pin = main.querySelector("[data-hud=pin]")!;
+    expect(pin.getAttribute("aria-pressed")).toBe("false");
+    expect(main.querySelectorAll("[data-hud=pin]")).toHaveLength(1);
+    has(main.children[1], remoteScreenHudIdentityClass);
+    has(main.children[2], remoteScreenHudRecordedClass);
+    has(main.children[3], remoteScreenHudRemainingClass);
+    has(await screen.findByText(/1024 × 768/), remoteScreenHudMetricsClass);
+    fireEvent.click(screen.getByRole("button", { name: portalText.screen.hud!.input }));
+    has(screen.getByRole("group", { name: portalText.screen.hud!.input }), remoteScreenHudPanelClass);
+    fireEvent.click(screen.getByRole("button", { name: portalText.screen.hud!.terminateLabel }));
+    has(screen.getByRole("group", { name: portalText.screen.hud!.confirmTerminate }), remoteScreenHudPanelClass);
+    // No part keeps a class of the rules it left (styles.css, `.screen-hud*`).
+    for (const el of hud.querySelectorAll("*")) expect(el.getAttribute("class") ?? "").not.toMatch(/(^| )screen-(hud|toolbar)/);
+  });
+
+  it("lays the fallback toolbar out from its own utility when the screen has no floating controls (ADR-0167, family 37)", () => {
+    const socket = new FakeSocket("ws://localhost/sessions/s1/screen", "openbastion.screen.v1");
+    const deps = { open: () => socket, decode: vi.fn(), draw: vi.fn(), patch: vi.fn() };
+    render(<ScreenView attach="/sessions/s1/screen" text={portalText.screen} onReconnect={vi.fn()} onClose={vi.fn()} deps={deps as never} />);
+    const toolbar = screen.getByRole("button", { name: portalText.screen.close }).parentElement!.parentElement!;
+    expect(toolbar.getAttribute("class")).toBe(remoteScreenToolbarFallbackClass);
   });
 
   it("keeps shell shortcuts inside the remote screen keyboard", async () => {

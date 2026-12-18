@@ -12,3 +12,66 @@ export const remoteScreenFullscreenClass = [
   "[&:fullscreen]:flex [&:fullscreen]:flex-col [&:fullscreen]:justify-center [&:fullscreen]:w-[100vw] [&:fullscreen]:h-[100vh] [&:fullscreen]:box-border [&:fullscreen]:m-0 [&:fullscreen]:p-[1rem] [&:fullscreen]:[background:var(--ob-color-bg-canvas)]",
   "[&:fullscreen_.screen-canvas]:max-w-full [&:fullscreen_.screen-canvas]:max-h-[calc(100vh-7rem)] [&:fullscreen_.screen-canvas]:mx-auto",
 ].join(" ");
+
+// The floating controls over the remote screen (ADR-0197 increment 2), in Tailwind utilities on the
+// design tokens (ADR-0167, family 37): each string is the `.screen-hud*` rule of styles.css it
+// replaces, declaration for declaration, its narrow-screen (760 px) and reduced-motion variants included.
+//
+// The collapsed state stays the `is-collapsed` class the screen toggles on the controls' root, without
+// a rule of its own: the root's variant `[&.is-collapsed]` keeps the weight of `.screen-hud.is-collapsed`
+// (0,2,0). The parts it folds away reach it from below, at (0,2,0) for a part and (0,4,0) for the
+// buttons, where the rules they replace weighed (0,3,0) and (0,5,0): what they override, the part's
+// own display (0,1,0) and the Button's (0,1,0), weighs less either way.
+//
+// The buttons of a row are reached from the row, as they were: `[&>[data-slot=button]]` keeps the
+// weight of `.screen-hud-main > [data-slot="button"]` (0,2,0), which wins over the Button's own size
+// (0,1,0). The pin, which stays when the rest folds away, is told apart by `data-hud="pin"`.
+//
+// Below 760 px the rule asked for the medium radius of the old aliases, which foundation.css never
+// defines: the declaration was invalid at computed-value time and the corners were square. The variant
+// writes that outcome, 0, rather than the variable, which the Tailwind theme would then define on :root.
+//
+// The recorded mark's dot drops the rule's hard-coded fallback colour: foundation.css defines the
+// success token on :root for every theme, so the fallback never applied (and no colour is written
+// outside the design tokens, check-app-colors.mjs).
+export const remoteScreenHudClass = [
+  "sticky z-[20] top-[0.65rem] grid justify-items-center w-fit max-w-[min(100%,76rem)] [margin:0_auto_-4.25rem] p-[0.35rem]",
+  "[color:var(--ob-color-text-primary)] [background:color-mix(in_srgb,var(--ob-color-bg-surface)_94%,transparent)] [border:1px_solid_var(--ob-color-border-subtle)] rounded-[999px]",
+  "[box-shadow:var(--ob-shadow-overlay)] [backdrop-filter:blur(14px)] [transition:opacity_180ms_ease,transform_180ms_ease] motion-reduce:[transition:none]",
+  "[&.is-collapsed]:[margin-bottom:-3.2rem] [&.is-collapsed]:[transform:translateY(-0.2rem)]",
+  "[@media(max-width:760px)]:sticky [@media(max-width:760px)]:top-[0.25rem] [@media(max-width:760px)]:max-w-[calc(100vw-1rem)] [@media(max-width:760px)]:[border-radius:0]",
+].join(" ");
+
+const hudRowClass = [
+  "flex items-center justify-center flex-wrap gap-[0.3rem]",
+  "[&>[data-slot=button]]:min-h-[2rem] [&>[data-slot=button]]:[padding:0.3rem_0.55rem] [&>[data-slot=button]]:[font-size:0.76rem] [&>[data-slot=button]]:whitespace-nowrap",
+].join(" ");
+
+export const remoteScreenHudMainClass = [
+  hudRowClass,
+  "[.is-collapsed_&]:justify-center [.is-collapsed_&>[data-slot=button]:not([data-hud=pin])]:hidden",
+  "[@media(max-width:760px)]:gap-[0.15rem]",
+].join(" ");
+
+export const remoteScreenHudPanelClass = `${hudRowClass} max-w-full [padding:0.35rem_0.2rem_0.1rem]`;
+
+export const remoteScreenHudIdentityClass = [
+  "grid gap-[0.05rem] min-w-[5rem] [padding:0_0.45rem] [font-size:0.76rem] [.is-collapsed_&]:hidden [@media(max-width:760px)]:min-w-0",
+  "[&_span]:[color:var(--ob-color-text-secondary)] [&_span]:[font-size:0.68rem] [&_span]:[font-variant-numeric:tabular-nums]",
+].join(" ");
+
+export const remoteScreenHudRemainingClass = "[color:var(--ob-color-text-secondary)] [font-size:0.68rem] [font-variant-numeric:tabular-nums] [.is-collapsed_&]:hidden";
+
+export const remoteScreenHudRecordedClass = [
+  "inline-flex items-center gap-[0.35rem] [padding:0.35rem_0.55rem] [color:var(--ob-color-status-success-text,var(--ob-color-text-primary))]",
+  "[background:var(--ob-color-bg-surface-subtle)] [border:1px_solid_var(--ob-color-border-subtle)] rounded-[999px] [font-size:0.72rem] [font-weight:650] whitespace-nowrap",
+  "[&>span]:[color:var(--ob-color-status-success)] [&>span]:[font-size:0.62rem]",
+].join(" ");
+
+export const remoteScreenHudMetricsClass = [
+  "[margin:0.05rem_0_0] [padding:0_0.55rem_0.1rem] [color:var(--ob-color-text-secondary)] [font-size:0.66rem] [font-variant-numeric:tabular-nums] text-center whitespace-nowrap",
+  "[.is-collapsed_&]:hidden [@media(max-width:760px)]:max-w-[calc(100vw-2rem)] [@media(max-width:760px)]:overflow-hidden [@media(max-width:760px)]:text-ellipsis",
+].join(" ");
+
+// The row of buttons the screen shows without the floating controls (`.screen-toolbar-fallback`).
+export const remoteScreenToolbarFallbackClass = "[margin-bottom:0.5rem]";

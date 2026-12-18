@@ -1,7 +1,10 @@
 export { cn } from "./lib/cn";
 export { formActionsClass, hintClass, pageActionsClass, pageClass, pageHeaderClass, pageHeadingClass, pageHintsClass, pageHintsSummaryClass, pageSubtitleClass, visuallyHiddenClass } from "./lib/page-classes";
 export { dataTableClass, detailListClass, filterBarClass, filterHelpClass, savedViewFormClass, savedViewsClass, tableWrapClass } from "./lib/data-classes";
-export { remoteScreenFullscreenClass } from "./lib/remote-screen-classes";
+export {
+  remoteScreenFullscreenClass, remoteScreenHudClass, remoteScreenHudMainClass, remoteScreenHudPanelClass, remoteScreenHudIdentityClass,
+  remoteScreenHudRemainingClass, remoteScreenHudRecordedClass, remoteScreenHudMetricsClass, remoteScreenToolbarFallbackClass,
+} from "./lib/remote-screen-classes";
 export { emptyStateClass, formCardClass, formFieldsClass, noteClass, pagerClass, panelClass, sectionHeadingClass, statCardClass, statDetailClass, statGridClass, statLabelClass, statTotalClass, statValueClass, surfaceClass } from "./lib/screen-classes";
 export { Alert, noticeClass, type AlertProps, type AlertTone } from "./components/Alert";
 export { Badge, type BadgeProps, type BadgeTone } from "./components/Badge";
