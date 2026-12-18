@@ -102,16 +102,16 @@ type shadowObserver struct {
 }
 
 type shadowSessionFrames struct {
-	active       bool
-	interested   bool
-	requestID    string
+	active          bool
+	interested      bool
+	requestID       string
 	requestKeyFrame func()
-	hello        *screenstream.Message
-	keyframe     *screenstream.Message
-	deltas       []screenstream.Message
-	deltaBytes   int
-	lastSequence uint64
-	observers    map[string]*shadowObserver
+	hello           *screenstream.Message
+	keyframe        *screenstream.Message
+	deltas          []screenstream.Message
+	deltaBytes      int
+	lastSequence    uint64
+	observers       map[string]*shadowObserver
 }
 
 // ShadowObserverHub fans out only frames that reached the existing primary screen sink. That sink
