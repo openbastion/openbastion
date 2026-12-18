@@ -33,6 +33,23 @@ Relevant regression coverage:
 - `TestPostgresMetadataHeads_TheEventAndTheHeadTogether`
 - `TestPostgresMetadataHeads_AHeadThatMovedWritesNothing`
 
+### Renewable Proxy lease and partition safety
+
+Each active observation has an opaque 256-bit `lease_id` persisted in `session_shadow_requests` and included in the signed Shadow projection. The Session Broker renews the deterministic Proxy owner every five seconds; the Proxy enforces a 15-second monotonic local lease and preserves the immutable absolute `ObservationExpiresAt` fixed at establishment. A heartbeat is accepted only for the exact `{session_id, request_id, lease_id}` while an observer WebSocket is attached. It cannot create a missing lease, revive a revoked lease, or extend the original business deadline.
+
+When both Broker replicas are unavailable, the Proxy closes only the observer WebSocket at lease expiry and emits `lease_expired`; the primary TigerVNC screen and its target connection remain active. The Broker callback is retried with a bounded timeout. If the callback cannot be delivered during the partition, the actor can reconcile/revoke after recovery and the normal durable deadline reconciler remains the fallback. Legacy active observations without a lease are explicitly revoked on the first new Broker renewal pass rather than being left attached without a local expiry.
+
+Relevant regression coverage:
+
+- `TestShadowObserverHubLeaseExpiresAndClosesOnlyObserver`
+- `TestShadowObserverHubRenewalExtendsLeaseButNeverPastBusinessDeadline`
+- `TestShadowObserverHubRenewalCannotResurrectRevokedLease`
+- `TestShadowObserverHubRenewalRacingRevocationCannotRearmLease`
+- `TestShadowService_RenewsOnlyPersistedActiveLeaseAndKeepsBusinessDeadline`
+- `TestShadowService_RenewalTransportFailureDoesNotBecomeSuccess`
+- `TestProxyPool_ShadowAttachRenewAndRevokeUseSameDeterministicOwnerAcrossBrokerReplicas`
+- `TestPostgresShadowStore_LifecycleAndCumulativeBudgetAreBoundToSessionMAC` (active lease rediscovery through a new Store adapter)
+
 ### Recorder-before-observer ordering
 
 The graphical relay records each frame and waits for the matching durable Video Recorder acknowledgement before delivering the frame to the primary screen sink. Shadow fan-out wraps that same sink: a failed primary send does not publish frame content to observers. If recording is lost, the observer receives only the terminal `recording_lost` marker and the subscription closes.
@@ -68,6 +85,7 @@ The regression suite exercises the dependency failures below at the narrowest la
 | Redis unavailable across Gateway replicas | Registration, one-shot consumption, release and rate-limit checks fail closed; no in-memory fallback is accepted. | `TestShadowAttachRedisStoreUnavailableFailsClosedAcrossReplicas` | Gateway Redis store integration |
 | Redis-backed cross-replica attachment | A capability issued by one Gateway store is consumed once by another; replay/reuse is rejected. | `TestGatewayShadowAttachRedisCrossReplicaWebSocket`; `TestShadowAttachRedisStoreMutualTLSLifecycle` | CI integration with independent stores and Redis TLS/mTLS |
 | Real VNC target during Shadow observation | Reuse the one existing TigerVNC target connection; deliver refreshed frames; reject observer input; preserve requester input and session ownership. | `TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses`, subtest `ADR-0205 Shadow reuses the real TigerVNC connection and cannot send input` | PostgreSQL CI job with real TigerVNC and independent X11 input oracle |
+| Both Broker replicas partition while a real TigerVNC observer is attached | After a healthy renewal beyond 15 seconds, stop both Brokers; Proxy emits `shadow_lease_expired` and closes only the observer; owner input still reaches X11; Brokers resume and requester revocation is reconciled. | `TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses`, subtest `ADR-0205 Shadow reuses the real TigerVNC connection and cannot send input` | PostgreSQL CI job with real TigerVNC, two Brokers, two Gateways and two RDP/VNC Proxies; compiled locally, execution gated on `TEST_DATABASE_URL` and `OPENBASTION_VNC_TARGET` |
 | Requester revokes a real VNC Shadow attachment from another Gateway replica | A requester authenticated through Gateway/Broker A revokes an observation attached through Gateway/Broker B; the observer WebSocket closes, the TigerVNC target connection remains singular, and requester input continues. | `TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses`, subtest `ADR-0205 Shadow reuses the real TigerVNC connection and cannot send input` (second observation / cross-replica requester revoke) | PostgreSQL CI job with real TigerVNC, independent X11 input oracle, two Gateways, two Brokers and two RDP/VNC Proxies |
 
 The Redis outage unit/integration test and the real Redis TLS/mTLS workflow are distinct evidence. The latter proves the configured Redis transport and cross-replica lifecycle; it must not be inferred from a local run that lacks the CI-provided Redis credentials. Likewise, the real TigerVNC subtest is only considered exercised when the dedicated CI job sets `OPENBASTION_VNC_REQUIRED=1` and supplies `OPENBASTION_VNC_TARGET`.
@@ -96,7 +114,7 @@ GOWORK=$PWD/go.work go test -race \
   -count=1 -timeout=240s
 ```
 
-The real Redis/mTLS cross-replica test is environment-gated by `SHADOW_ATTACH_REDIS_ADDR`; it is wired into the dedicated integration workflow that provisions ephemeral mTLS Redis credentials. A local run without that environment skips the real Redis test and does not count as evidence that the Redis integration passed.
+The real Redis/mTLS cross-replica test is environment-gated by `SHADOW_ATTACH_REDIS_ADDR`; it is wired into the dedicated integration workflow that provisions ephemeral mTLS Redis credentials. A local run without that environment skips the real Redis test and does not count as evidence that the Redis integration passed. The new TigerVNC lease-renewal/partition scenario is likewise gated by `TEST_DATABASE_URL` and `OPENBASTION_VNC_TARGET`; local compilation or a skip is not represented as a successful E2E execution.
 
 A consolidated race-enabled regression run was also executed locally on implementation head `04acb66b` while preparing this update; every listed package passed:
 

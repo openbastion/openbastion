@@ -871,4 +871,4 @@ Les transitions `pending_consent → approved|rejected`, `approved|notification_
 
 Le champ `consumed_seconds` exposé dans le message `ShadowRequest` est une projection du budget agrégé `session_shadow_budgets.consumed_seconds`, pas une seconde valeur persistée. La demande conserve justification et référence de ticket non secrètes pour la bannière et l'audit ; les preuves MFA, les frames et tout secret cible sont exclus. Les tables Shadow ne remplacent ni `sessions`, ni le Video Recorder, ni la chaîne d'audit.
 
-ADR-0205 ajoute `services/access/session-broker/migrations/015_shadow_observation_expiry_index.sql` : index partiel des observations actives par deadline, utilisé par le réconciliateur du Broker pour terminer les observations dont le callback Proxy n'a pas été acquitté.
+ADR-0205 ajoute `015_shadow_observation_expiry_index.sql` pour le réconciliateur des échéances et `016_shadow_proxy_leases.sql` pour persister l'identifiant opaque du lease Proxy, lié au digest Shadow signé et indexé de façon unique.
