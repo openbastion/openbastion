@@ -128,6 +128,10 @@ func (s *HTTPServer) shadowScreen(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Shadow stream unavailable", http.StatusConflict)
 		return
 	}
+	// Closing an observer ends this observation (the Broker callback below records that
+	// fact). Disarm the session-scoped hub as well, otherwise a later approved request
+	// for the same still-active owner session would be rejected as already armed.
+	defer s.shadowHub.Disarm(pending.SessionID, pending.RequestID)
 	defer subscription.Close()
 	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{shadowSubprotocol}, OriginPatterns: s.allowedOrigins})
 	if err != nil {
