@@ -230,7 +230,7 @@ jobs:
           set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
           export RDP_WINDOWS_GUEST_STATE="$GITHUB_WORKSPACE/test/integration/testdata/rdp/windows/guest-state.sh"
           go test ./services/proxy/rdp-vnc-proxy/internal/engine/ -run '^TestRDPWindows_Ready' -v -count=1 -timeout=100m
-      # clean Windows session/graphics stack, not one already churned by the preceding RDP scenarios.
+      # Keep isolation before the broad interop suite: reactivation must see a clean Windows session/graphics stack, not one already churned by preceding RDP scenarios.
       # Runs #16 to #32 settled CredSSP, TLS, the Connect-Initial and the Confirm Active (ADR-0071):
       # only the connection sequence runs by default, before the reference clients (run #34: after
       # them, Windows answered no X.224 request); every TestRDPWindowsIsolation test stays in
