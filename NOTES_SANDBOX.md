@@ -7447,7 +7447,7 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
   - le mot « ring » d'un commentaire construisait l'utilitaire `.ring` (moitié statique) : reformulé.
 - **Vérifié** :
   - Planche (six cas, cinq modes) : 0 écart sur 2 316 relevés.
-  - Routes de l'Admin UI : XXROUTESXX, comparés à `main`.
+  - Routes de l'Admin UI : 0 écart sur 95 009 relevés, comparés à `main`.
   - Moitié statique : Admin UI 1 985 → 1 984 règles, portail 1 219 → 1 220, ordre commun identique. CSS : Admin UI 157,21 → 157,12 ko, portail 101,70 → 101,67 ko.
   - Contre-épreuve : 35 écarts, tous sur le curseur au pointeur dessiné ; trois tests échouent sur l'ancien `ScreenView` et l'ancienne feuille, le quatrième sans la variante des couleurs forcées.
   - `make ui-test ui-build` vert (521, 319).
