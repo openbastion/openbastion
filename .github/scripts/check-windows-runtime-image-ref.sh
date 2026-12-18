@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# Ensure a pinned Windows runtime image was built from exactly the OEM bootstrap scripts
+# currently under test. Image digests are immutable; the source commit is the provenance link.
+set -euo pipefail
+
+if [[ $# -ne 3 ]]; then
+  echo "usage: $0 <runtime-image.ref> <expected-image-ref> <checkout-sha>" >&2
+  exit 2
+fi
+ref_file=$1
+expected_image=$2
+checkout_sha=$3
+
+if [[ ! -f $ref_file ]]; then
+  echo "::error::runtime image reference file is missing: $ref_file" >&2
+  exit 1
+fi
+read -r version image source_sha extra < <(awk '!/^#/ && NF { print; exit }' "$ref_file")
+if [[ ${version:-} != 2022 || ${image:-} != "$expected_image" || ! ${source_sha:-} =~ ^[0-9a-f]{40}$ || -n ${extra:-} ]]; then
+  echo "::error::runtime-image.ref must contain: 2022 <matching immutable image ref> <full source commit SHA>" >&2
+  exit 1
+fi
+if ! git cat-file -e "$source_sha^{commit}" 2>/dev/null; then
+  echo "::error::Windows runtime image source commit is unavailable: $source_sha (fetch full history)" >&2
+  exit 1
+fi
+if ! git cat-file -e "$checkout_sha^{commit}" 2>/dev/null; then
+  echo "::error::current checkout commit is unavailable: $checkout_sha" >&2
+  exit 1
+fi
+
+paths=(
+  test/integration/testdata/rdp/windows/prepare.sh
+  test/integration/testdata/rdp/windows/oem/install.bat
+  test/integration/testdata/rdp/windows/oem/rdp-setup.ps1
+  test/integration/testdata/rdp/windows/oem/rdp-session-utils.ps1
+  test/integration/testdata/rdp/windows/oem/run-setup.ps1
+  test/integration/testdata/rdp/windows/oem/rdp-video.ps1
+  test/integration/testdata/rdp/windows/oem/rdp-video.vbs
+)
+if ! git diff --quiet "$source_sha" "$checkout_sha" -- "${paths[@]}"; then
+  echo "::error::Windows runtime image is stale: OEM bootstrap files changed after image source $source_sha; rebuild and repin the digest" >&2
+  git diff --stat "$source_sha" "$checkout_sha" -- "${paths[@]}" >&2 || true
+  exit 1
+fi
+printf 'PASS: Windows Server 2022 runtime image %s matches OEM bootstrap source %s\n' "$image" "$source_sha"

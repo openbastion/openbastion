@@ -319,3 +319,137 @@ try { Set-AndVerifyRDPListenerCertificate -Thumbprint $thumbprint; throw 'certif
 		t.Fatalf("certificate binding validation did not complete\n%s", out)
 	}
 }
+
+func rdpSessionHelper(t *testing.T) string {
+	t.Helper()
+	src, err := os.ReadFile(filepath.Join(repoRoot(t), "test/integration/testdata/rdp/windows/oem/rdp-session-utils.ps1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(src)
+}
+
+func runPowerShellScript(t *testing.T, name, script string) string {
+	t.Helper()
+	pwsh, err := exec.LookPath("pwsh")
+	if err != nil {
+		if os.Getenv("CI") != "" {
+			t.Fatal("pwsh not found on a CI runner: bounded Windows session commands would go untested")
+		}
+		t.Skip("pwsh not here (the CI runners have it)")
+	}
+	file := filepath.Join(t.TempDir(), name)
+	if err := os.WriteFile(file, []byte(script), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command(pwsh, "-NoProfile", "-NonInteractive", "-File", file).CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	return string(out)
+}
+
+func TestWindowsRDPSessionHelper_StopsAStuckQueryWithinItsDeadline(t *testing.T) {
+	script := `$ErrorActionPreference = 'Stop'
+$script:messages = @()
+$script:process = [pscustomobject]@{ ExitCode = 0; TimedOut = $true; Killed = $false; WaitCalls = @() }
+$script:process | Add-Member ScriptMethod WaitForExit { param([int]$milliseconds); $this.WaitCalls += $milliseconds; return -not $this.TimedOut }
+$script:process | Add-Member ScriptMethod Kill { $this.Killed = $true }
+function Start-Process {
+  [CmdletBinding()]
+  param([string]$FilePath, [string[]]$ArgumentList, [switch]$NoNewWindow, [switch]$PassThru, [string]$RedirectStandardOutput, [string]$RedirectStandardError)
+  return $script:process
+}
+` + rdpSessionHelper(t) + `
+$result = Stop-RDPSessions -QueryTimeoutMilliseconds 10000 -Log { param($message) $script:messages += $message }
+if ($result.Succeeded) { throw 'a timed-out query was reported as successful' }
+if (-not $script:process.Killed) { throw 'query.exe was not terminated after its deadline' }
+if ($script:process.WaitCalls -notcontains 10000) { throw 'query.exe was not given the configured 10-second deadline' }
+if (($script:messages -join ' ') -notmatch 'query session timed out') { throw 'the timeout was not recorded' }
+if ($result.SessionIds.Count -ne 0) { throw 'a timed-out query returned session IDs' }
+'PASS: query session timeout is bounded and non-fatal'
+`
+	out := runPowerShellScript(t, "rdp-session-timeout.ps1", script)
+	if !strings.Contains(out, "PASS: query session timeout is bounded and non-fatal") {
+		t.Fatalf("bounded query timeout did not complete\n%s", out)
+	}
+}
+
+func TestWindowsRDPSessionHelper_DoesNotLogOffConnectingOrSystemSessions(t *testing.T) {
+	script := `$ErrorActionPreference = 'Stop'
+$script:logoffIds = @()
+$script:queryOutput = @'
+SESSIONNAME USERNAME ID STATE
+services 0 Disc
+console 2 Conn
+rdp-tcp#0 operator 1 Active
+rdp-tcp#1 former 3 Disc
+'@
+function Start-Process {
+  [CmdletBinding()]
+  param([string]$FilePath, [string[]]$ArgumentList, [switch]$NoNewWindow, [switch]$PassThru, [string]$RedirectStandardOutput, [string]$RedirectStandardError)
+  if ($FilePath -like '*query.exe') {
+    [System.IO.File]::WriteAllText($RedirectStandardOutput, $script:queryOutput)
+  } elseif ($FilePath -like '*logoff.exe') {
+    $script:logoffIds += [string]$ArgumentList[0]
+  } else { throw "unexpected executable: $FilePath" }
+  $process = [pscustomobject]@{ ExitCode = 0 }
+  $process | Add-Member ScriptMethod WaitForExit { param([int]$milliseconds); return $true }
+  $process | Add-Member ScriptMethod Kill {}
+  return $process
+}
+` + rdpSessionHelper(t) + `
+$result = Stop-RDPSessions -Log { param($message) }
+if (-not $result.Succeeded) { throw "session cleanup failed: $($result.Error)" }
+if (($script:logoffIds -join ',') -ne '1,3') { throw "unexpected sessions logged off: $($script:logoffIds -join ',')" }
+'PASS: only authenticated Active/Disc sessions are logged off'
+`
+	out := runPowerShellScript(t, "rdp-session-filter.ps1", script)
+	if !strings.Contains(out, "PASS: only authenticated Active/Disc sessions are logged off") {
+		t.Fatalf("session filtering did not complete\n%s", out)
+	}
+}
+
+func TestWindowsRunSetup_BindsCertificateBeforeBoundedSessionCleanup(t *testing.T) {
+	src, err := os.ReadFile(filepath.Join(repoRoot(t), "test/integration/testdata/rdp/windows/oem/run-setup.ps1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := strings.ReplaceAll(string(src), "\r\n", "\n")
+	bind := strings.Index(text, "\nSet-AndVerifyRDPListenerCertificate -Thumbprint $cert.Thumbprint")
+	cleanup := strings.Index(text, "\nStop-InteractiveRDPSessions\n")
+	restart := strings.Index(text, "\nRestart-RemoteDesktop\n")
+	if bind < 0 || cleanup < 0 || restart < 0 || !(bind < cleanup && cleanup < restart) {
+		t.Fatalf("the clone must bind the run certificate before bounded session cleanup and restart (bind=%d cleanup=%d restart=%d)", bind, cleanup, restart)
+	}
+	if strings.Contains(text, "$output = query session") || strings.Contains(text, "logoff $id") {
+		t.Fatal("run-setup.ps1 must use the shared bounded session helper, not synchronous native commands")
+	}
+}
+
+func TestWindowsRDPSetup_UsesTheSameBoundedSessionHelper(t *testing.T) {
+	root := repoRoot(t)
+	prepare, err := os.ReadFile(filepath.Join(root, "test/integration/testdata/rdp/windows/prepare.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	setup, err := os.ReadFile(filepath.Join(root, "test/integration/testdata/rdp/windows/oem/rdp-setup.ps1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(prepare), `cp "$here/oem/rdp-session-utils.ps1" oem/`) {
+		t.Fatal("prepare.sh does not install the shared bounded session helper")
+	}
+	if strings.Contains(string(setup), "(query session)") || strings.Contains(string(setup), "= (query session") {
+		t.Fatal("rdp-setup.ps1 still invokes query session synchronously")
+	}
+	if strings.Count(string(setup), `. 'C:\OEM\rdp-session-utils.ps1'`) < 5 {
+		t.Fatal("the fresh-install, base-ready, event-export and guest-pulse tasks must load the shared helper")
+	}
+	text := string(setup)
+	bind := strings.Index(text, "Set-CimInstance -InputObject `$ts -Property @{ SSLCertificateSHA1Hash = '$($cert.Thumbprint)' }")
+	cleanup := strings.Index(text, "`$sessionResult = Stop-RDPSessions -IncludeConnecting")
+	if bind < 0 || cleanup < 0 || bind > cleanup {
+		t.Fatal("the fresh-install path must bind its run certificate before optional bounded session cleanup")
+	}
+}

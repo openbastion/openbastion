@@ -72,6 +72,7 @@ printf '%s' "$pfx_password" > oem/rdp.pfx.pass
 # cmd.exe reads a batch file line by line on CRLF: the copy is converted, the source stays LF.
 sed 's/$/\r/' "$here/oem/install.bat" > oem/install.bat
 cp "$here/oem/rdp-setup.ps1" oem/
+cp "$here/oem/rdp-session-utils.ps1" oem/
 cp "$here/oem/rdp-video.ps1" oem/
 sed 's/$/\r/' "$here/oem/rdp-video.vbs" > oem/rdp-video.vbs
 printf '%s' "$depth" > oem/color-depth

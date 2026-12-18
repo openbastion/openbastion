@@ -8,6 +8,7 @@
 # Until then the target presents the base image's own certificate, which no run pins: a clone
 # that did not take this run's certificate is never taken for ready.
 $ErrorActionPreference = 'Stop'
+. 'C:\OEM\rdp-session-utils.ps1'
 $events = 'C:\OEM\rdp-events'
 New-Item -ItemType Directory -Force $events | Out-Null
 # The setup log is published as a closed snapshot into rdp-events, which the export loop copies
@@ -128,23 +129,14 @@ Say 'password, certificate and colour depth set'
 # before the listener receives the per-run certificate. TermService is restarted below, which
 # clears pending transports; only Active and Disc user sessions must be logged off here.
 function Stop-InteractiveRDPSessions {
-  $output = query session
-  $ids = @($output -split [Environment]::NewLine | ForEach-Object {
-    if ($_ -match '\s(\d+)\s+(Active|Disc)') { [int]$Matches[1] }
-  } | Where-Object { $_ -ge 1 -and $_ -lt 65536 })
-  Say "interactive sessions to log off: $($ids -join ', ')"
-  foreach ($id in $ids) {
-    Say "logging off interactive session $id"
-    logoff $id
+  $result = Stop-RDPSessions -Log { param($message) Say $message }
+  if (-not $result.Succeeded) {
+    Say "interactive session cleanup incomplete; continuing because the TermService restart clears pending sessions: $($result.Error)"
+    return
   }
-  Say "logged off: $($ids -join ', ')"
+  Say "interactive sessions logged off: $($result.SessionIds -join ', ')"
 }
 
-# No authenticated interactive session remains when the target says it is ready.
-$step = 'logging the interactive sessions off'
-Stop-InteractiveRDPSessions
-
-Start-Sleep -Seconds 10
 function Set-AndVerifyRDPListenerCertificate {
   param([Parameter(Mandatory = $true)][string]$Thumbprint)
   $storedCertificate = Get-Item -LiteralPath "Cert:\LocalMachine\My\$Thumbprint" -ErrorAction Stop
@@ -161,9 +153,16 @@ function Set-AndVerifyRDPListenerCertificate {
   }
 }
 
+# No authenticated interactive session remains when the target says it is ready.
 $step = 'putting the certificate on RDP-Tcp'
 Set-AndVerifyRDPListenerCertificate -Thumbprint $cert.Thumbprint
-Say "certificate $($cert.Thumbprint) verified on RDP-Tcp; restarting Remote Desktop Services"
+Say "certificate $($cert.Thumbprint) verified on RDP-Tcp"
+
+# Session enumeration and logoff are bounded best-effort operations. The listener certificate is
+# already configured; restarting TermService below also clears pending/connecting transports.
+$step = 'logging the interactive sessions off (bounded best effort)'
+Stop-InteractiveRDPSessions
+
 $step = 'restarting Remote Desktop Services'
 # Restart-Service stops TermService with the services that depend on it, then starts TermService,
 # then them. Windows has refused to start one of them, UmRdpService (the port redirector), on a 2022
