@@ -7406,7 +7406,7 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
   - le repli codé en dur du point « enregistrée » ne servait jamais (jeton défini sur `:root`) et `check-app-colors.mjs` le refuse : retiré.
 - **Vérifié** :
   - Planche (cinq états de la barre, huit modes) : 0 écart sur 6 640 relevés.
-  - Routes de l'Admin UI : comparaison en cours au moment de ce commit, son résultat suit dans la même PR.
+  - Routes de l'Admin UI : 0 écart sur 95 009 relevés (une première capture s'est arrêtée, disque plein : anciennes captures du banc supprimées, capture refaite).
   - Moitié statique : Admin UI 1 944 → 1 971 règles, portail 1 186 → 1 216, ordre commun identique. CSS : Admin UI 155,61 → 156,51 ko, portail 100,84 → 101,97 ko.
   - Contre-épreuve : la rangée privée de ses variantes donne 16 587 écarts ; la garde et les deux nouveaux tests du portail échouent sur l'ancien `ScreenView`.
   - `make ui-test ui-build` vert (517, 318).
