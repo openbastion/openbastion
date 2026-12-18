@@ -189,6 +189,9 @@ func (s *shadowFanoutScreenSink) Send(ctx context.Context, message screenstream.
 func (s *shadowFanoutScreenSink) ReceiveInput(ctx context.Context) ([]byte, error) {
 	return s.primary.ReceiveInput(ctx)
 }
+func (s *shadowFanoutScreenSink) SetKeyFrameRequester(request func()) {
+	s.hub.SetKeyFrameRequester(s.sessionID, request)
+}
 
 var _ proxycore.ScreenSink = (*shadowFanoutScreenSink)(nil)
 var _ proxycore.ScreenInputSource = (*shadowFanoutScreenSink)(nil)
