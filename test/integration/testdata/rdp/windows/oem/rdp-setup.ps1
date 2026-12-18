@@ -191,10 +191,11 @@ while ($true) {
   # logs the user's sessions off; no key is needed (the Windows key did not reach the shell, PR #101).
   foreach ($share in $shares) {
     if (Test-Path (Join-Path $share 'logoff-request') -ErrorAction SilentlyContinue) {
+      $request = (Get-Content (Join-Path $share 'logoff-request') -Raw).Trim()
       $ids = (query session) -split "`n" | ForEach-Object { if ($_ -match '\s(\d+)\s+(Active|Disc)') { [int]$Matches[1] } } | Where-Object { $_ -ge 1 -and $_ -lt 65536 }
       foreach ($id in $ids) { logoff $id }
       Remove-Item (Join-Path $share 'logoff-request') -Force -ErrorAction SilentlyContinue
-      "$(Get-Date -Format o) logged off: $($ids -join ', ')" | Out-File (Join-Path $out 'logoff-done.txt') -Encoding utf8
+      "$(Get-Date -Format o) logged off: $($ids -join ', '); request: $request" | Out-File (Join-Path $out 'logoff-done.txt') -Encoding utf8
       break
     }
   }
