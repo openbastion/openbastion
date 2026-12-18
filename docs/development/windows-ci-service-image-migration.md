@@ -1,6 +1,6 @@
 # Migration CI Windows vers les images GHCR préinstallées
 
-Ce document suit la migration vers une VM Windows déclarée comme service GitHub Actions. Il complète ADR-0214. Au 17 décembre 2026, le service Windows Server 2022 est opérationnel dans un workflow shadow ; la matrice historique reste active et la bascule générale n'a pas eu lieu.
+Ce document suit la migration vers une VM Windows déclarée comme service GitHub Actions. Il complète ADR-0214. Au 18 décembre 2026, le service Windows Server 2022 est opérationnel dans un workflow shadow étendu au recording/replay et aux parcours navigateur ; la matrice historique reste active et la bascule générale n'a pas eu lieu.
 
 ## État de réalisation
 
@@ -10,12 +10,18 @@ Ce document suit la migration vers une VM Windows déclarée comme service GitHu
 | Pilote runtime sur runner GitHub | `openbastion#528` fusionnée ; démarrage Windows/RDP validé | Terminée |
 | Déclaration native `jobs.<job>.services.windows` | `openbastion#531` fusionnée ; workflow shadow actif | Terminée |
 | Première exécution shadow | Run [#50108479752](https://github.com/openbastion/openbastion/actions/runs/50108479752) | Réussie |
-| Deuxième exécution shadow | Run [#50114261686](https://github.com/openbastion/openbastion/actions/runs/50114261686) | Réussie |
+| Deuxième exécution shadow initiale | Run [#50114261686](https://github.com/openbastion/openbastion/actions/runs/50114261686) | Réussie |
+| Shadow étendu : recording/replay et navigateur | Runs [#50369182756](https://github.com/openbastion/openbastion/actions/runs/50369182756) et [#50369182712](https://github.com/openbastion/openbastion/actions/runs/50369182712) | Réussis |
+| Stabilisation du workflow historique | Run [#50380788272](https://github.com/openbastion/openbastion/actions/runs/50380788272), commit `fb42c9a1` | En cours au moment de cette révision |
 | Parité complète et migration des autres scénarios | Comparaison avec `.github/workflows/windows-rdp.yml` | À faire |
 
-Deux exécutions shadow indépendantes sont désormais réussies : [#50108479752](https://github.com/openbastion/openbastion/actions/runs/50108479752) et [#50114261686](https://github.com/openbastion/openbastion/actions/runs/50114261686). Cela confirme la répétabilité initiale du démarrage et du parcours RDP, sans constituer une preuve de parité fonctionnelle.
+Les deux exécutions initiales [#50108479752](https://github.com/openbastion/openbastion/actions/runs/50108479752) et [#50114261686](https://github.com/openbastion/openbastion/actions/runs/50114261686) ont validé le pilote. Le lot shadow étendu a ensuite réussi sur deux exécutions indépendantes : [#50369182756](https://github.com/openbastion/openbastion/actions/runs/50369182756) (dispatch manuel) et [#50369182712](https://github.com/openbastion/openbastion/actions/runs/50369182712) (événement PR). Le run manuel valide la provenance de l'image, le logoff, l'enregistrement/rejeu RDP avec PostgreSQL, le resize navigateur, le clipboard, l'operator paste, le graphics pipeline, le screen choice, ainsi que le nettoyage des secrets et la collecte des diagnostics. Cela confirme ce périmètre shadow, mais pas la parité de toute la matrice historique.
 
-Le workflow shadow déclare déjà `services.windows` avec l'image épinglée par digest `sha256:37cc790c5a654e4c9a38d4db3de613ce0b9b49a5d175f0fa8b0ea0d0a4be9481`. Il récupère l'image avec `GITHUB_TOKEN`, vérifie KVM, prépare les identifiants/certificats par exécution, transfère le matériel éphémère vers le service et lance `make test-rdp-windows`. Le workflow historique n'est pas remplacé.
+L'image Windows Server 2022 de ce lot est épinglée par digest `ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:cca61aab7e435ddb6dc72d4701e18dfc42db88af705deb48f41340e86ac4b9d1`, construite depuis le commit source `0bca5900f6ea4b7260c6c12308248c453c010410` dans [iso-windows run #50364065352](https://github.com/openbastion/iso-windows/actions/runs/50364065352). L'image Windows Server 2019 n'a pas été reconstruite dans ce lot.
+
+Le commit `fb42c9a1` de la PR #532 stabilise en parallèle le workflow historique : attente Kerberos plus longue avec assertion de session effective inchangée, tests de réactivation ordonnés avant les scénarios d'interopérabilité, et groupes de concurrence séparés. Le run de validation [#50380788272](https://github.com/openbastion/openbastion/actions/runs/50380788272) était encore en cours lors de cette révision ; ses résultats finaux restent à enregistrer.
+
+Le workflow shadow déclare déjà `services.windows` avec une image Windows Server 2022 épinglée par digest `sha256:cca61aab7e435ddb6dc72d4701e18dfc42db88af705deb48f41340e86ac4b9d1`. Il récupère l'image avec `GITHUB_TOKEN`, vérifie KVM, prépare les identifiants/certificats par exécution, transfère le matériel éphémère vers le service et lance `make test-rdp-windows`. Le workflow historique n'est pas remplacé.
 
 ## État actuel audité
 
@@ -29,9 +35,18 @@ Le workflow shadow déclare déjà `services.windows` avec l'image épinglée pa
 
 La préparation actuelle produit des données par run. En particulier, `prepare.sh` ne peut pas être supprimé en bloc : son rôle de génération de secrets/certificat et de configuration doit être conservé, même si son mécanisme de transport vers la VM change.
 
+## Isolation des workflows et concurrence
+
+Les deux workflows ont des groupes de concurrence volontairement distincts :
+
+- Workflow historique `.github/workflows/windows-rdp.yml` : `windows-rdp-legacy-${{ github.ref }}`, `cancel-in-progress: true`.
+- Workflow shadow `.github/workflows/windows-rdp-runtime-shadow.yml` : `windows-rdp-runtime-shadow-${{ github.ref }}`, `cancel-in-progress: false`.
+
+Cette séparation évite qu'un nouveau run du workflow historique annule un run shadow, ou l'inverse. Le shadow ne doit pas être modifié pour corriger les échecs de la matrice historique ; les changements de stabilisation du workflow historique restent cantonnés à `.github/workflows/windows-rdp.yml` et aux tests concernés.
+
 ## Écart de couverture entre shadow et workflow historique
 
-L'audit des deux workflows montre que le shadow ne couvre pour l'instant qu'un profil fixe : Windows Server 2022, 16 bpp, aucune session, clavier en-US, avec `make test-rdp-windows`. Le workflow historique conserve une couverture plus large : Server 2019 et 2022, session console, clavier fr-FR, tests 32 bpp, ainsi que des parcours spécialisés Kerberos et RDSH. Il orchestre aussi les suites navigateur Admin UI (dont clipboard et rendu graphique), les tests de recording et les dépendances PostgreSQL correspondantes.
+Le shadow exécute actuellement le profil d'interopérabilité Windows Server 2022, 16 bpp, sans session, clavier en-US, avec `make test-rdp-windows`, et y ajoute les suites de recording/replay et les parcours navigateur (resize, clipboard, operator paste, graphics pipeline et screen choice) avec PostgreSQL. Le workflow historique conserve une couverture de matrice plus large : Server 2019 et 2022, session console, clavier fr-FR, tests 32 bpp, ainsi que des parcours spécialisés Kerberos et RDSH. Le shadow ne couvre donc pas encore toutes les combinaisons de la matrice historique.
 
 **Conséquence :** deux exécutions shadow vertes valident la stabilité initiale du service et du parcours RDP ciblé, mais ne permettent pas de déplacer les tests historiques. La prochaine étape d'ingénierie est d'étendre le shadow par lots fonctionnels, en conservant chaque assertion et les diagnostics : d'abord le parcours d'enregistrement et les suites navigateur/clipboard/graphics/choice, puis les variantes de matrice et les scénarios Kerberos/RDSH. Chaque lot devra avoir ses propres preuves CI avant toute bascule.
 
@@ -94,10 +109,11 @@ Les valeurs de ressources et ports ci-dessus sont un exemple de contrat à valid
 1. **[Terminé] Image 2022** — `iso-windows#4` : image OCI préinstallée publiée et épinglée par digest.
 2. **[Terminé] Pilote runtime** — `openbastion#528` : démarrage réel Windows Server 2022 et parcours RDP validés sur runner GitHub.
 3. **[Terminé] Service GitHub Actions** — `openbastion#531` : job shadow utilisant `services.windows`, sans modifier le workflow historique.
-4. **[En cours] Stabilisation shadow** — accumuler plusieurs exécutions vertes (PR et planifiées), surveiller les échecs et comparer les durées/diagnostics.
-5. **[À faire] Parité** — comparer explicitement certificat, NLA, écran, clavier, commandes, enregistrements, navigateur, clipboard/transferts, journaux et absence de secrets résiduels.
-6. **[À faire] Extensions** — ajouter les variantes 2019, 32 bpp, session console, fr-FR et les scénarios Kerberos/RDSH selon compatibilité démontrée.
-7. **[À faire] Généralisation** — déplacer progressivement Resize, Reconnect, Security et Full Journey dans des PR distinctes, sans retirer d'assertions avant preuve de parité.
+4. **[En cours] Stabilisation shadow** — poursuivre les exécutions indépendantes et planifiées après les deux succès du lot étendu (#50369182756, #50369182712), surveiller les échecs et comparer les durées/diagnostics.
+5. **[En cours] Stabilisation historique** — valider le correctif `fb42c9a1` sur les vrais runners Windows 2019/2022 ; ne pas conclure avant la fin des runs CI.
+6. **[À faire] Parité** — comparer explicitement certificat, NLA, écran, clavier, commandes, enregistrements, navigateur, clipboard/transferts, journaux et absence de secrets résiduels.
+7. **[À faire] Extensions** — ajouter et valider les variantes 2019, 32 bpp, session console, fr-FR et les scénarios Kerberos/RDSH dans le runtime préinstallé.
+8. **[À faire] Généralisation** — déplacer progressivement les scénarios vers le nouveau chemin canonique, sans retirer d'assertions avant preuve de parité.
 
 ## Critères d'acceptation du pilote
 
@@ -111,6 +127,16 @@ Les valeurs de ressources et ports ci-dessus sont un exemple de contrat à valid
 - [ ] Les journaux sont disponibles en cas d'échec.
 - [ ] Aucun secret de run n'est inclus dans l'image, les logs ou un stockage partagé résiduel.
 - [ ] La durée et l'espace disque sont mesurés et acceptables.
+
+## État des workflows au moment de la révision
+
+| Workflow | Exécution | État observé |
+|---|---|---|
+| Windows RDP historique | [#50380788272](https://github.com/openbastion/openbastion/actions/runs/50380788272) | En cours ; cinq jobs RDP de matrice en échec, job Kerberos encore actif |
+| Windows RDP runtime shadow | [#50380788306](https://github.com/openbastion/openbastion/actions/runs/50380788306) | En cours lors de la dernière vérification de cette révision |
+| CI générale | [#50380788427](https://github.com/openbastion/openbastion/actions/runs/50380788427) | En cours lors de la dernière vérification de cette révision |
+
+Ces états sont un instantané et doivent être actualisés après la fin des exécutions. Ne pas transformer un run en cours en preuve de succès ou d'échec définitif.
 
 ## Hors périmètre de cette préparation
 
