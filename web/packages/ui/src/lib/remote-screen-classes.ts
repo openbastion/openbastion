@@ -28,8 +28,10 @@ export const remoteScreenFullscreenClass = [
 // (0,1,0). The pin, which stays when the rest folds away, is told apart by `data-hud="pin"`.
 //
 // Below 760 px the rule asked for the medium radius of the old aliases, which foundation.css never
-// defines: the declaration was invalid at computed-value time and the corners were square. The variant
-// writes that outcome, 0, rather than the variable, which the Tailwind theme would then define on :root.
+// defines: the declaration was invalid at computed-value time and the corners were square (family 37
+// wrote 0). The owner chose the radius it asked for, 6 px, as for the account filter (family 13,
+// 18 December 2026): `rounded-md`, the `--ob-radius-md` token, never the alias, which the Tailwind
+// theme would then define on :root.
 //
 // The recorded mark's dot drops the rule's hard-coded fallback colour: foundation.css defines the
 // success token on :root for every theme, so the fallback never applied (and no colour is written
@@ -39,7 +41,7 @@ export const remoteScreenHudClass = [
   "[color:var(--ob-color-text-primary)] [background:color-mix(in_srgb,var(--ob-color-bg-surface)_94%,transparent)] [border:1px_solid_var(--ob-color-border-subtle)] rounded-[999px]",
   "[box-shadow:var(--ob-shadow-overlay)] [backdrop-filter:blur(14px)] [transition:opacity_180ms_ease,transform_180ms_ease] motion-reduce:[transition:none]",
   "[&.is-collapsed]:[margin-bottom:-3.2rem] [&.is-collapsed]:[transform:translateY(-0.2rem)]",
-  "[@media(max-width:760px)]:sticky [@media(max-width:760px)]:top-[0.25rem] [@media(max-width:760px)]:max-w-[calc(100vw-1rem)] [@media(max-width:760px)]:[border-radius:0]",
+  "[@media(max-width:760px)]:sticky [@media(max-width:760px)]:top-[0.25rem] [@media(max-width:760px)]:max-w-[calc(100vw-1rem)] [@media(max-width:760px)]:rounded-md",
 ].join(" ");
 
 const hudRowClass = [
@@ -75,3 +77,26 @@ export const remoteScreenHudMetricsClass = [
 
 // The row of buttons the screen shows without the floating controls (`.screen-toolbar-fallback`).
 export const remoteScreenToolbarFallbackClass = "[margin-bottom:0.5rem]";
+
+// The clipboard of the remote screen (ADR-0096), in the live screen and in the replay of a recording,
+// in Tailwind utilities on the design tokens (ADR-0167, family 38): `.screen-clipboard` and
+// `.screen-clipboard-history` of styles.css, declaration for declaration, on the legacy aliases'
+// tokens (`--ob-space-*`, `--ob-color-border-control`); the small radius is `rounded-sm`, the token
+// the alias named, so that no class names a variable of the Tailwind theme.
+//
+// The field, the history's items and their text are reached from the box and the list, as they were:
+// variants at the weight of the rules they replace, `[&_textarea]` (0,1,1) over the field's own
+// utilities (0,1,0), `[&_li+li]` (0,1,2), `[&_pre]` (0,1,1).
+//
+// Both keep their names, without a rule: the browser tests of the RDP clipboard select the box and
+// the history's items by them (test/integration/screen_rdp_clipboard_browser_test.go and
+// screen_rdp_operator_paste_browser_test.go), as they select the draft by `screen-clipboard-draft`.
+export const remoteScreenClipboardClass = [
+  "screen-clipboard mt-[var(--ob-space-3)] p-[var(--ob-space-3)] [border:1px_solid_var(--ob-color-border-control)] rounded-sm",
+  "[&_textarea]:block [&_textarea]:w-full [&_textarea]:mt-[var(--ob-space-1)] [&_textarea]:[font-family:var(--ob-font-family-mono)]",
+].join(" ");
+
+export const remoteScreenClipboardHistoryClass = [
+  "screen-clipboard-history [list-style:none] [margin:var(--ob-space-2)_0_0] p-0 [&_li+li]:mt-[var(--ob-space-2)]",
+  "[&_pre]:max-h-[8rem] [&_pre]:[margin:var(--ob-space-1)_0_0] [&_pre]:overflow-auto [&_pre]:whitespace-pre-wrap [&_pre]:[overflow-wrap:anywhere] [&_pre]:[font-family:var(--ob-font-family-mono)]",
+].join(" ");

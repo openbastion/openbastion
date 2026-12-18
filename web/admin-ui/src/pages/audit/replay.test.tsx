@@ -6,7 +6,8 @@ import { SignedInContext } from "../../shared/session";
 import { fakeApi } from "../../test-helpers";
 import { ReplayDeps, VideoReplay } from "./VideoReplay";
 import { Recording } from "./Recording";
-import { surfaceClass } from "@openbastion/ui";
+import { cn, formActionsClass, remoteScreenClipboardClass, remoteScreenClipboardHistoryClass, surfaceClass } from "@openbastion/ui";
+import { replayControlsClass, replayEventsClass, replayEventsListClass, replayEventsNoteClass } from "./replay-classes";
 
 const signedIn = (api: Api, node: ReactNode) => render(<SignedInContext.Provider value={{ api, who: null, signOut: () => {} }}>{node}</SignedInContext.Provider>);
 
@@ -93,6 +94,24 @@ describe("the replay of screen recording events (ADR-0111)", () => {
 
     fireEvent.click(screen.getByText("Image suivante"));
     await waitFor(() => expect(region.querySelector('[aria-current="time"]')?.textContent).toContain("account-admin"));
+  });
+
+  it("draws the markers, their list and note, and the controls from their own utilities (ADR-0167, family 38)", async () => {
+    const { api } = fakeApi({
+      [path(1)]: { body: segment(1, [11, 12], true, [0, 2]) },
+      [eventsPath]: { body: { events: [secretEvent("event-1", 0)] } },
+    });
+    await open(api, deps());
+    const region = await screen.findByRole("region", { name: "Événements de la session" });
+    const has = (el: Element, classes: string) => { for (const utility of classes.split(" ")) expect(el.classList.contains(utility), `${utility} on ${el.tagName}`).toBe(true); };
+    has(region, replayEventsClass);
+    has(region.querySelector("ol")!, replayEventsListClass);
+    has(screen.getByText(/indique une tentative, pas une réussite/), replayEventsNoteClass);
+    const controls = screen.getByText("Image suivante").parentElement!;
+    expect(controls.className).toBe(cn(formActionsClass, replayControlsClass));
+    // The rule won over the row's alignment: tailwind-merge drops the row's own.
+    expect(controls.classList.contains("justify-start") && !controls.classList.contains("justify-end")).toBe(true);
+    for (const el of [region, ...region.querySelectorAll("*"), controls]) expect(el.getAttribute("class") ?? "").not.toMatch(/(^| )(screen-events|replay-controls)/);
   });
 
   it("paginates event metadata with a bounded page size", async () => {
@@ -309,6 +328,8 @@ describe("the replay of clipboard texts (ADR-0096)", () => {
     const region = await screen.findByRole("region", { name: "Presse-papiers enregistré" });
     expect(region.textContent).toContain("Copié depuis la cible");
     expect(region.textContent).toContain("copied é");
+    for (const utility of remoteScreenClipboardClass.split(" ")) expect(region.classList.contains(utility), utility).toBe(true);
+    for (const utility of remoteScreenClipboardHistoryClass.split(" ")) expect(region.querySelector("ul")!.classList.contains(utility), utility).toBe(true);
   });
 
   it.each([
