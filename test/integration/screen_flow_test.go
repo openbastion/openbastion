@@ -707,8 +707,19 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 					resumeBrokers()
 				}
 			}()
-			leaseEnd := readScreenWithin(t, secondObserver, 20*time.Second)
-			if leaseEnd.kind != 3 || !strings.Contains(leaseEnd.endText, "shadow_lease_expired") {
+			endDeadline := time.Now().Add(20 * time.Second)
+			var leaseEnd screenMessage
+			for leaseEnd.kind != 3 {
+				remaining := time.Until(endDeadline)
+				if remaining <= 0 {
+					t.Fatal("Shadow observer did not receive lease-expiry END during Broker partition")
+				}
+				message := readScreenWithin(t, secondObserver, remaining)
+				if message.kind == 3 {
+					leaseEnd = message
+				}
+			}
+			if !strings.Contains(leaseEnd.endText, "shadow_lease_expired") {
 				t.Fatalf("Broker partition did not produce the expected lease-expiry END: %+v", leaseEnd)
 			}
 			// The Proxy sends END before its bounded Broker callback attempt completes;
@@ -716,10 +727,11 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 			time.Sleep(9 * time.Second)
 			partitionReadCtx, partitionReadCancel := context.WithTimeout(context.Background(), 5*time.Second)
 			_, _, partitionReadErr := secondObserver.Read(partitionReadCtx)
-			partitionReadCancel()
 			if partitionReadErr == nil || partitionReadCtx.Err() != nil {
+				partitionReadCancel()
 				t.Fatalf("Proxy did not close the observer WebSocket after lease-expiry END: %v", partitionReadErr)
 			}
+			partitionReadCancel()
 			_ = secondObserver.Close(websocket.StatusNormalClosure, "Proxy lease expired during Broker partition")
 			// The owner WebSocket is independent of the Broker lease and must still reach X11.
 			ownerKeysDuringPartition := len(real.keySequence())
