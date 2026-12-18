@@ -1,7 +1,10 @@
 import { KeyboardEvent, MouseEvent, PointerEvent, ReactNode, WheelEvent, useCallback, useEffect, useId, useRef, useState } from "react";
 import { MAX_CLIPBOARD_TEXT_LENGTH, SUBPROTOCOL, clampResize, decodeScreenMessage, encodeClipboard, encodeKey, encodePointer, encodePointerRelative, encodeReleaseAll, encodeResize, encodeScancode } from "./protocol";
 import { keysymOf, rfbButtons, scancodeOf } from "./keys";
-import { Alert as InlineNotice, Button, Label, Textarea, formActionsClass, hintClass, remoteScreenFullscreenClass } from "@openbastion/ui";
+import { Alert as InlineNotice, Button, Label, Textarea, formActionsClass, hintClass,
+  remoteScreenFullscreenClass, remoteScreenHudClass, remoteScreenHudIdentityClass, remoteScreenHudMainClass, remoteScreenHudMetricsClass,
+  remoteScreenHudPanelClass, remoteScreenHudRecordedClass, remoteScreenHudRemainingClass, remoteScreenToolbarFallbackClass,
+} from "@openbastion/ui";
 
 // What the screen says, given by the application (ADR-0162 §2): each keeps its words and language.
 export interface ScreenText {
@@ -645,33 +648,33 @@ export function ScreenView({ attach, text, onReconnect, onClose, renderPaste, de
       {hud && text.hud ? (
         <div
           ref={hudElement}
-          className={`screen-hud${hudVisible ? " is-visible" : " is-collapsed"}`}
+          className={`${remoteScreenHudClass}${hudVisible ? " is-visible" : " is-collapsed"}`}
           onMouseEnter={() => { setHudHovered(true); setHudVisible(true); setHudActivity((value) => value + 1); }}
           onMouseLeave={() => setHudHovered(false)}
           onFocusCapture={() => { setHudFocused(true); setHudVisible(true); setHudActivity((value) => value + 1); }}
           onBlurCapture={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setHudFocused(false); }}
           aria-label={`${hud.account} · ${hud.protocol.toUpperCase()}`}
         >
-          <div className="screen-hud-main">
-            <Button variant="ghost" className="screen-hud-pin" aria-pressed={hudPinned} aria-label={hudPinned ? text.hud.unpin : text.hud.pin} onClick={() => { setHudPinned((value) => !value); setHudVisible(true); }}>{hudPinned ? "◆" : "◇"}</Button>
-            <span className="screen-hud-identity"><strong>{hud.account}</strong><span>{hud.protocol.toUpperCase()}</span></span>
-            <span className="screen-hud-recorded" role="status"><span aria-hidden="true">●</span> {phase.name === "live" ? text.hud.recorded : text.connecting}</span>
-            <span className="screen-hud-remaining">{text.hud.remaining(Math.max(0, Math.ceil(remainingMs / 60_000)))}</span>
+          <div className={remoteScreenHudMainClass}>
+            <Button variant="ghost" data-hud="pin" aria-pressed={hudPinned} aria-label={hudPinned ? text.hud.unpin : text.hud.pin} onClick={() => { setHudPinned((value) => !value); setHudVisible(true); }}>{hudPinned ? "◆" : "◇"}</Button>
+            <span className={remoteScreenHudIdentityClass}><strong>{hud.account}</strong><span>{hud.protocol.toUpperCase()}</span></span>
+            <span className={remoteScreenHudRecordedClass} role="status"><span aria-hidden="true">●</span> {phase.name === "live" ? text.hud.recorded : text.connecting}</span>
+            <span className={remoteScreenHudRemainingClass}>{text.hud.remaining(Math.max(0, Math.ceil(remainingMs / 60_000)))}</span>
             <Button variant="ghost" onClick={() => setInputOpen((value) => !value)} aria-expanded={inputOpen}>{text.hud.input}</Button>
             <Button variant="ghost" title={text.hud.display} onClick={() => setDisplayMode((value) => value === "fit" ? "actual" : "fit")}>{displayMode === "fit" ? text.hud.actualSize : text.hud.fit}</Button>
             <Button variant="ghost" onClick={() => void toggleFullscreen()} aria-pressed={fullscreen}>{fullscreen ? text.hud.exitFullscreen : text.hud.fullscreen}</Button>
             <Button variant="ghost" onClick={onClose}>{text.close}</Button>
             {!confirmingTermination ? <Button variant="danger" aria-label={text.hud.terminateLabel} onClick={() => setConfirmingTermination(true)}>{text.hud.terminate}</Button> : null}
           </div>
-          {hasFrame ? <p className="screen-hud-metrics" aria-label={text.hud.metrics(screenMetrics.width, screenMetrics.height, screenMetrics.frames, screenMetrics.bytes)}>
+          {hasFrame ? <p className={remoteScreenHudMetricsClass} aria-label={text.hud.metrics(screenMetrics.width, screenMetrics.height, screenMetrics.frames, screenMetrics.bytes)}>
             {text.hud.metrics(screenMetrics.width, screenMetrics.height, screenMetrics.frames, screenMetrics.bytes)}
           </p> : null}
-          {confirmingTermination ? <div className="screen-hud-confirm" role="group" aria-label={text.hud.confirmTerminate}><span>{text.hud.confirmTerminate}</span><Button variant="danger" disabled={terminating} onClick={() => void terminateSession()}>{terminating ? text.hud.terminating : text.hud.terminate}</Button><Button variant="ghost" disabled={terminating} onClick={() => setConfirmingTermination(false)}>{text.hud.cancel}</Button></div> : null}
+          {confirmingTermination ? <div className={remoteScreenHudPanelClass} role="group" aria-label={text.hud.confirmTerminate}><span>{text.hud.confirmTerminate}</span><Button variant="danger" disabled={terminating} onClick={() => void terminateSession()}>{terminating ? text.hud.terminating : text.hud.terminate}</Button><Button variant="ghost" disabled={terminating} onClick={() => setConfirmingTermination(false)}>{text.hud.cancel}</Button></div> : null}
           {hudError ? <InlineNotice tone="danger">{hudError}</InlineNotice> : null}
-          {inputOpen ? <div className="screen-hud-panel" role="group" aria-label={text.hud.input}><Button disabled={phase.name !== "live" || !isRDP} onClick={ctrlAltDel}>{text.ctrlAltDel}</Button><Button disabled={phase.name !== "live" || !hasFrame || !isRDP} onClick={toggleRelativePointer}>{relativePointerLocked ? text.relativePointerExit : text.relativePointerEnter}</Button><Button disabled={phase.name !== "live" || (!clipboardTo && !clipboardFrom)} onClick={() => setClipboardOpen((value) => !value)} aria-expanded={clipboardOpen}>{text.hud.clipboard}</Button><Button onClick={() => { canvas.current?.blur(); const next = hudElement.current?.querySelector<HTMLElement>("button"); next?.focus(); }}>{text.hud.releaseKeyboard}</Button></div> : null}
+          {inputOpen ? <div className={remoteScreenHudPanelClass} role="group" aria-label={text.hud.input}><Button disabled={phase.name !== "live" || !isRDP} onClick={ctrlAltDel}>{text.ctrlAltDel}</Button><Button disabled={phase.name !== "live" || !hasFrame || !isRDP} onClick={toggleRelativePointer}>{relativePointerLocked ? text.relativePointerExit : text.relativePointerEnter}</Button><Button disabled={phase.name !== "live" || (!clipboardTo && !clipboardFrom)} onClick={() => setClipboardOpen((value) => !value)} aria-expanded={clipboardOpen}>{text.hud.clipboard}</Button><Button onClick={() => { canvas.current?.blur(); const next = hudElement.current?.querySelector<HTMLElement>("button"); next?.focus(); }}>{text.hud.releaseKeyboard}</Button></div> : null}
         </div>
       ) : (
-        <div className="screen-toolbar-fallback">
+        <div className={remoteScreenToolbarFallbackClass}>
           <div className={formActionsClass}>
             <Button onClick={onClose}>{text.close}</Button>
             {phase.name === "live" && isRDP ? <Button onClick={ctrlAltDel}>{text.ctrlAltDel}</Button> : null}

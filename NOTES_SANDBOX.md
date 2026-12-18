@@ -7397,3 +7397,18 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
   - Contre-épreuve : la garde ciblée échoue sur l'ancienne feuille ; la même règle visant `[data-slot="page"]` donne 2 497 écarts sur les routes compactes, le banc voit donc une règle compacte vivante.
   - `make ui-test ui-build` vert (517, 316).
 - **Suite** : la section 03 (fondations applicatives, dont la vue d'écran et sa barre flottante), la décision du propriétaire sur la densité compacte des pages et des panneaux, et celle sur `ob-muted`.
+
+## 18 décembre 2026 — ADR-0167, famille 37 : barre flottante de l'écran distant
+
+- **Fait** : la barre flottante de l'écran (`.screen-hud*`, ses variantes à 760 px et à mouvement réduit) et la rangée de repli (`.screen-toolbar-fallback`) quittent `styles.css` (13 règles, deux blocs `@media`) pour `lib/remote-screen-classes.ts` de `@openbastion/ui`. L'état replié reste la classe `is-collapsed`, que lisent les variantes des parties ; l'épingle porte `data-hud="pin"`.
+- **Constaté** :
+  - sous 760 px, la règle demandait une variable de rayon que `foundation.css` ne définit pas : les coins de la barre sont carrés sur `main`. La première écriture nommait la variable ; le thème Tailwind l'aurait définie sur `:root` (garde de la famille 13 rouge, 152 écarts au banc). Le rendu carré est écrit tel quel ; arrondir est un choix visible du propriétaire (précédent : le filtre des comptes, arrondi à 6 px, famille 13) ;
+  - le repli codé en dur du point « enregistrée » ne servait jamais (jeton défini sur `:root`) et `check-app-colors.mjs` le refuse : retiré.
+- **Vérifié** :
+  - Planche (cinq états de la barre, huit modes) : 0 écart sur 6 640 relevés.
+  - Routes de l'Admin UI : 0 écart sur 95 009 relevés (une première capture s'est arrêtée, disque plein : anciennes captures du banc supprimées, capture refaite).
+  - Moitié statique : Admin UI 1 944 → 1 971 règles, portail 1 186 → 1 216, ordre commun identique. CSS : Admin UI 155,61 → 156,51 ko, portail 100,84 → 101,97 ko.
+  - Contre-épreuve : la rangée privée de ses variantes donne 16 587 écarts ; la garde et les deux nouveaux tests du portail échouent sur l'ancien `ScreenView`.
+  - `make ui-test ui-build` vert (517, 318).
+- **Décision du propriétaire** (famille 36) : la densité compacte reste limitée à la barre latérale, à l'identique.
+- **Suite** : le reste de la section 03 (bouton de page, écran et canevas, presse-papiers, marqueurs d'événements, relecture), la décision sur les coins de la barre sous 760 px, celle sur `ob-muted`.
