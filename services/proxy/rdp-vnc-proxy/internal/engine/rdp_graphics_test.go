@@ -223,11 +223,38 @@ func screenThroughGraphics(t *testing.T, codec *RDPCodec, cred *proxycore.Creden
 	if !ok {
 		t.Fatalf("no frame in 90 s: %v", session.Err())
 	}
-	before := settle(first, 10*time.Second)
-	// A click at a fifth of the width, a quarter of the height, then keys: in FreeRDP's xterm (top
-	// left) and in Windows' Notepad alike, the screen changes through the pipeline.
+	before := first
+	clickX, clickY := uint16(before.Width/5), uint16(before.Height/4)
+	// On Windows, the first RDP frame can precede the interactive shell and its Notepad window.
+	// Wait for the white editor area before typing; otherwise a black desktop can make the graphics
+	// pipeline look broken even though it opened and delivered frames correctly.
+	if _, windowsTarget := session.(*rdpScreenSessionAdapter); windowsTarget {
+		ready := false
+		for deadline := time.Now().Add(60 * time.Second); !ready; {
+			if len(before.PNG) > 0 {
+				if img, err := png.Decode(bytes.NewReader(before.PNG)); err == nil {
+					if x, y, found := whiteSquareCentre(img, 120); found {
+						clickX, clickY, ready = x, y, true
+					}
+				}
+			}
+			if ready {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("Windows' Notepad text area did not appear within 60 s; the desktop is not ready for input (session error: %v)", session.Err())
+			}
+			following, ok := next(2 * time.Second)
+			if ok {
+				before = following
+			}
+		}
+	} else {
+		before = settle(first, 10*time.Second)
+	}
+	// Click inside the visible text area (or the known FreeRDP terminal position), then type.
 	for _, buttons := range []uint8{1, 0} {
-		if err := session.Input(screenstream.InputEvent{Type: screenstream.InputPointer, X: uint16(before.Width / 5), Y: uint16(before.Height / 4), Buttons: buttons}); err != nil {
+		if err := session.Input(screenstream.InputEvent{Type: screenstream.InputPointer, X: clickX, Y: clickY, Buttons: buttons}); err != nil {
 			t.Fatalf("pointer: %v", err)
 		}
 	}
