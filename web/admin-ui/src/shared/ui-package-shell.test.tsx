@@ -10,7 +10,9 @@ import {
   AppSidebar,
   AppSidebarBrand,
   AppSidebarFooter,
+  pageHintsSummaryClass,
 } from "@openbastion/ui";
+import { PageHead } from "./ui/AdminPage";
 import type { AppNavigationSection } from "@openbastion/ui";
 
 const Icon = ({ size }: { size?: number | string }) => <svg aria-hidden="true" data-size={size} />;
@@ -180,5 +182,16 @@ describe("@openbastion/ui — AppShell structure (ADR-0137 §8, incrément 3)", 
     const disclosure = screen.getByText("À savoir avant d’agir (3)").closest("details");
     expect(disclosure?.getAttribute("data-slot")).toBe("page-hints");
     expect(within(disclosure as HTMLElement).getAllByText(/^(Un|Deux|Trois)$/)).toHaveLength(3);
+  });
+
+  it("gives the disclosure's summary its own utilities, in the package and in the Admin UI's heading (ADR-0167, family 34)", () => {
+    // The summary had a rule of styles.css, reached through the disclosure's slot; it now carries its
+    // classes, wherever a heading folds its hints.
+    const { unmount } = render(<AppPageHead title="Sessions" hints={["Un", "Deux"]} hintsLabel="À savoir (2)" />);
+    expect(screen.getByText("À savoir (2)").className).toBe(pageHintsSummaryClass);
+    unmount();
+    render(<PageHead title="Comptes" hints={["Un", "Deux"]} />);
+    const summary = document.querySelector('[data-slot="page-hints"] > summary');
+    expect(summary?.className).toBe(pageHintsSummaryClass);
   });
 });

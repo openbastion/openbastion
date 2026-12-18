@@ -9,10 +9,15 @@
 export const pageClass = "grid gap-[1rem] min-w-0";
 export const pageHeaderClass = "grid gap-[0.35rem] min-w-0";
 // `.page-heading`, `.page-actions` and `.page-hints` of styles.css, the heading line and the hint
-// disclosure; its summary is a child and stays in styles.css, by attribute (`data-slot="page-hints"`).
+// disclosure.
 export const pageHeadingClass = "flex items-center justify-between flex-wrap gap-[0.6rem_1rem] min-w-0 [@media(max-width:760px)]:items-start [@media(max-width:760px)]:flex-col";
 export const pageActionsClass = "flex flex-wrap gap-[0.5rem]";
 export const pageHintsClass = "grid gap-[0.35rem] min-w-0";
+// The disclosure's summary, `[data-slot="page-hints"] > summary` of styles.css (ADR-0167, family 34),
+// set on the element: no other rule reaches a summary, and the page-wide focus rule of styles.css,
+// `:focus-visible` (0,1,0), forced colours included, gives way to `focus-visible:` (0,2,0) as it gave
+// way to the old rule (0,2,1).
+export const pageHintsSummaryClass = "w-fit [padding:0.15rem_0] text-accent text-[0.86rem] font-[600] cursor-pointer [&:hover]:underline focus-visible:[outline:2px_solid_var(--ob-color-focus)] focus-visible:[outline-offset:2px] focus-visible:rounded-sm";
 export const pageSubtitleClass = "max-w-[68ch] text-fg-secondary text-[length:var(--ob-reference-page-subtitle-size)] leading-[1.45]";
 export const hintClass = "max-w-[68ch] text-fg-tertiary text-[0.88rem]";
 export const formActionsClass = "flex flex-wrap gap-[0.5rem] justify-end";

@@ -1,6 +1,6 @@
 import { ReactNode } from "react";
 import { useAppTranslation } from "../i18n";
-import { cn, hintClass, pageActionsClass, pageClass, pageHeaderClass, pageHeadingClass, pageHintsClass, pageSubtitleClass } from "@openbastion/ui";
+import { cn, hintClass, pageActionsClass, pageClass, pageHeaderClass, pageHeadingClass, pageHintsClass, pageHintsSummaryClass, pageSubtitleClass } from "@openbastion/ui";
 
 // The frame of every signed-in screen (@openbastion/ui page classes, `data-slot="page"`, `"page-header"`, `"hint"`). Hints
 // are what an operator must know before acting on the screen, never a tour of it.
@@ -54,7 +54,7 @@ export function PageHead({
       {subtitle ? <p data-slot="page-subtitle" className={pageSubtitleClass}>{subtitle}</p> : null}
       {hints.length > 1 ? (
         <details data-slot="page-hints" className={pageHintsClass}>
-          <summary>{t("common.hints", { count: hints.length })}</summary>
+          <summary className={pageHintsSummaryClass}>{t("common.hints", { count: hints.length })}</summary>
           {hints.map((hint, i) => (
             <p data-slot="hint" className={hintClass} key={i}>
               {hint}
