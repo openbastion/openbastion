@@ -604,3 +604,16 @@
 - **Correction des décomptes :** le script de comparaison comptait comme un écart chaque capture de référence absente du côté de la contre-épreuve, qui n'en prend qu'une partie. Les écarts des contre-épreuves de la famille 32 comptaient ainsi 38 captures absentes chacun : 49 845 écarts pour l'ancien balisage, 1 596 pour le bastion sans `cn`, 1 556 pour la ligne vide sans `data-slot`, au lieu des 49 883, 1 634 et 1 594 écrits. Ceux des familles précédentes ont pu en compter de même : ce sont des majorants. Les planches et les routes à zéro écart comparent des ensembles complets, et ne sont pas touchées. Le script ignore désormais les captures absentes d'un côté quand on le lui demande, et le dit.
 - CSS construite : Admin UI de 156,66 à 157,42 ko ; portail de 100,34 à 99,66 ko (1 162 à 1 154 règles).
 - `make ui-test ui-build` est vert : 515 tests pour l'Admin UI, 314 pour le portail.
+
+**Note du 18 décembre 2026 (famille 34, consignes de la page : section 10)** — Trente-quatrième famille, mesurée le 18 décembre 2026 : la section 10 de `styles.css`, le résumé des consignes repliables d'une tête de page (`[data-slot="page-hints"] > summary`, son survol et son focus). Il porte désormais ses utilitaires, `pageHintsSummaryClass` de `@openbastion/ui` (`lib/page-classes.ts`), dans la tête de page du paquet (`AppPageHead`, celle du portail) et dans celle de l'Admin UI (`PageHead`). La section 10 n'a plus de règle.
+- Aucune autre règle n'atteint un `summary` : les utilitaires se posent sur l'élément. Le survol s'écrit `[&:hover]:` (0,2,0). La règle de focus de toute la page, `:focus-visible` (0,1,0), et celle des couleurs forcées, qui vient avant la section 10, cédaient à l'ancienne règle (0,2,1) ; elles cèdent de même à `focus-visible:` (0,2,0).
+- Le coin du focus s'écrit `rounded-sm`, le jeton `--ob-radius-sm` que nommait `var(--radius-sm)`.
+- 3 règles quittent `styles.css`.
+- **Garde :** le résumé n'avait pas de classe ; un test vérifie que les deux têtes de page posent `pageHintsSummaryClass` sur leur résumé, et il échoue quand l'une la perd.
+- Mesures :
+  - Planche, sur les composants réels, en sept modes (clair, sombre et couleurs forcées à 1280 px, au repos et en états forcés ; clair à 1440, 700 et 400 px ; sombre à 700 px). Deux cas : consignes repliées et dépliées, dans les deux têtes de page. 0 écart sur 2 458 relevés ; le survol et le focus du résumé, forcés, donnent le même soulignement, le même contour et le même coin des deux côtés.
+  - Routes de l'Admin UI : 0 écart sur 95 009 relevés, et 0 sur 6 848 à 400 px, comparés à `main` ; les pages qui ont des consignes les rendent repliées, résumé compris.
+  - Moitié statique : Admin UI de 1 954 à 1 954 règles, 3 retirées et 3 ajoutées ; ordre commun identique.
+- Contre-épreuves : ancien balisage sur la nouvelle feuille (replié et déplié, clair et couleurs forcées à 1280 px), 6 932 écarts (captures absentes d'un côté écartées) ; le test échoue quand la tête de page de l'Admin UI perd la classe.
+- CSS construite : Admin UI de 157,42 à 157,22 ko ; portail de 99,66 à 99,46 ko (1 154 règles, 3 retirées et 3 ajoutées).
+- `make ui-test ui-build` est vert : 516 tests pour l'Admin UI, 314 pour le portail.

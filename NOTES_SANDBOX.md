@@ -7355,3 +7355,15 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
   - Moitié statique : Admin UI 1 941 → 1 954 règles, ordre identique. CSS : Admin UI 156,66 → 157,42 ko, portail 100,34 → 99,66 ko (1 162 → 1 154 règles).
   - `make ui-test ui-build` vert (515, 314).
 - **Suite** : ce qui reste de `styles.css` (section 03, inventaire de la section 10, espace des écrans en plein cadre), et la décision du propriétaire sur `ob-muted`.
+
+## 18 décembre 2026 — ADR-0167, famille 34 : consignes de la page (section 10)
+
+- **Fait** : le résumé des consignes repliables d'une tête de page porte ses utilitaires (`pageHintsSummaryClass`, `@openbastion/ui`), dans `AppPageHead` et dans `PageHead` de l'Admin UI. 3 règles quittent `styles.css` ; la section 10 n'a plus de règle.
+- **Constaté** : aucune autre règle n'atteint un `summary` ; la règle de focus de la page (0,1,0), couleurs forcées comprises, cède à `focus-visible:` (0,2,0) comme elle cédait à l'ancienne règle.
+- **Vérifié** :
+  - Planche (composants réels, sept modes, deux cas : replié, déplié) : 2 458 relevés, 0 écart, survol et focus du résumé compris.
+  - Routes : 0 écart sur 95 009 relevés, et 0 sur 6 848 à 400 px.
+  - Contre-épreuves : ancien balisage, 6 932 écarts ; le test des têtes de page échoue quand l'une perd la classe.
+  - Moitié statique : Admin UI 1 954 → 1 954 règles (3 retirées, 3 ajoutées), ordre identique. CSS : Admin UI 157,42 → 157,22 ko, portail 99,66 → 99,46 ko.
+  - `make ui-test ui-build` vert (516, 314).
+- **Suite** : la section 03 (fondations applicatives) et l'espace des écrans en plein cadre, puis la décision du propriétaire sur `ob-muted`.
