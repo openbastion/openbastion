@@ -203,3 +203,119 @@ func TestWindowsRunSetup_DoesNotLogOffConnectingConsoleSession(t *testing.T) {
 		t.Fatalf("only authenticated Active/Disc sessions should be logged off; Conn and session 0 must remain untouched\n%s", out)
 	}
 }
+
+// setupFunction extracts a named top-level PowerShell function from run-setup.ps1. The CI runs
+// these functions under PowerShell against stand-ins, without requiring a Windows guest.
+func setupFunction(t *testing.T, name string) string {
+	t.Helper()
+	src, err := os.ReadFile(filepath.Join(repoRoot(t), "test/integration/testdata/rdp/windows/oem/run-setup.ps1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := strings.ReplaceAll(string(src), "\r\n", "\n")
+	start := strings.Index(text, "function "+name)
+	if start < 0 {
+		t.Fatalf("run-setup.ps1 defines no %s", name)
+	}
+	open := strings.Index(text[start:], "{")
+	if open < 0 {
+		t.Fatalf("%s has no opening brace", name)
+	}
+	end := strings.Index(text[start+open:], "\n}\n")
+	if end < 0 {
+		t.Fatalf("%s has no closing brace at the start of a line", name)
+	}
+	return text[start : start+open+end+2]
+}
+
+func TestWindowsRunSetup_LogWriteFailureIsNonFatalAndConcurrentReadersAreAllowed(t *testing.T) {
+	function := setupFunction(t, "Say")
+	pwsh, err := exec.LookPath("pwsh")
+	if err != nil {
+		if os.Getenv("CI") != "" {
+			t.Fatal("pwsh not found on a CI runner: run-setup logging would go untested")
+		}
+		t.Skip("pwsh not here (the CI runners have it)")
+	}
+	script := `$ErrorActionPreference = 'Stop'
+$log = Join-Path $env:TEMP 'openbastion-run-setup-lock-test.log'
+Remove-Item $log -Force -ErrorAction SilentlyContinue
+function Start-Sleep { param([int]$Milliseconds) }
+` + function + `
+$exclusive = [System.IO.File]::Open($log, [System.IO.FileMode]::OpenOrCreate, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
+Say 'blocked writer must not abort setup'
+$exclusive.Dispose()
+Say 'writer recovered after lock released'
+$reader = [System.IO.File]::Open($log, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+Say 'reader and writer coexist'
+$reader.Dispose()
+$content = Get-Content -Raw $log
+if ($content -notmatch 'writer recovered after lock released' -or $content -notmatch 'reader and writer coexist') { throw "log contents incomplete: $content" }
+'RETURNED'
+Remove-Item $log -Force
+`
+	file := filepath.Join(t.TempDir(), "say.ps1")
+	if err := os.WriteFile(file, []byte(script), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command(pwsh, "-NoProfile", "-NonInteractive", "-File", file).CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if !strings.Contains(string(out), "run-setup log write failed; continuing setup") {
+		t.Fatalf("a locked diagnostics log should be reported without aborting setup\n%s", out)
+	}
+	if !strings.Contains(string(out), "RETURNED") {
+		t.Fatalf("log contention stopped the setup function\n%s", out)
+	}
+}
+
+func TestWindowsRunSetup_VerifiesTheCertificateBoundToTheRDPListener(t *testing.T) {
+	function := setupFunction(t, "Set-AndVerifyRDPListenerCertificate")
+	pwsh, err := exec.LookPath("pwsh")
+	if err != nil {
+		if os.Getenv("CI") != "" {
+			t.Fatal("pwsh not found on a CI runner: RDP listener certificate binding would go untested")
+		}
+		t.Skip("pwsh not here (the CI runners have it)")
+	}
+	script := `$ErrorActionPreference = 'Stop'
+$script:hasPrivateKey = $true
+$script:applyBinding = $true
+$script:settings = [pscustomobject]@{ SSLCertificateSHA1Hash = '' }
+function Get-Item {
+  [CmdletBinding()] param([string]$LiteralPath)
+  [pscustomobject]@{ HasPrivateKey = $script:hasPrivateKey }
+}
+function Get-CimInstance {
+  [CmdletBinding()] param([string]$Namespace, [string]$ClassName, [string]$Filter)
+  return $script:settings
+}
+function Set-CimInstance {
+  [CmdletBinding()] param($InputObject, $Property)
+  if ($script:applyBinding) { $script:settings.SSLCertificateSHA1Hash = $Property.SSLCertificateSHA1Hash }
+  return $script:settings
+}
+` + function + `
+$thumbprint = '0123456789ABCDEF0123456789ABCDEF01234567'
+Set-AndVerifyRDPListenerCertificate -Thumbprint $thumbprint
+if ($script:settings.SSLCertificateSHA1Hash -ne $thumbprint) { throw 'certificate was not bound' }
+$script:applyBinding = $false
+$script:settings.SSLCertificateSHA1Hash = 'FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF'
+try { Set-AndVerifyRDPListenerCertificate -Thumbprint $thumbprint; throw 'mismatched binding was accepted' } catch { if ($_.Exception.Message -eq 'mismatched binding was accepted') { throw } }
+$script:hasPrivateKey = $false
+try { Set-AndVerifyRDPListenerCertificate -Thumbprint $thumbprint; throw 'certificate without private key was accepted' } catch { if ($_.Exception.Message -eq 'certificate without private key was accepted') { throw } }
+'RETURNED'
+`
+	file := filepath.Join(t.TempDir(), "certificate.ps1")
+	if err := os.WriteFile(file, []byte(script), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command(pwsh, "-NoProfile", "-NonInteractive", "-File", file).CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if !strings.Contains(string(out), "RETURNED") {
+		t.Fatalf("certificate binding validation did not complete\n%s", out)
+	}
+}
