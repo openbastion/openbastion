@@ -19,6 +19,7 @@ import { ApprovalHierarchy } from "./ApprovalHierarchy";
 import { PendingRequests } from "../sessions/PendingRequests";
 import { OnboardAccount } from "./OnboardAccount";
 import { SessionRequest } from "../sessions/SessionRequest";
+import { requestAccessDialogClass } from "../sessions/sessions-classes";
 import { askHostKey, askTlsPin } from "./pinPrompts";
 import { useRoutedView } from "../../shared/useRoutedView";
 import {
@@ -747,7 +748,7 @@ export function Accounts({
           onOpenChange={(open) => { if (!open) setRequestingAccount(undefined); }}
           title={t("sessions.live.newRequest")}
           description={t("sessions.live.requestModalDescription")}
-          className="request-access-dialog"
+          className={requestAccessDialogClass}
         >
           <SessionRequest
             initialAccount={requestingAccount}

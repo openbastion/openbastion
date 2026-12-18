@@ -5,6 +5,7 @@ import { SessionTicketPanel } from "@openbastion/ui";
 import { useAppTranslation } from "../../shared/i18n";
 import { SecretInjection } from "./SecretInjection";
 import { GatedButton } from "../../shared/ui/GatedButton";
+import { screenChoiceClass } from "./sessions-classes";
 import { useSignedIn } from "../../shared/session";
 
 // The attached screen of the session being looked at: each connection is another attach, and the
@@ -98,7 +99,7 @@ export function SessionDetail({
         <>
           <SecretInjection session={session} onConflict={onConflict} />
           {session.protocol === "rdp" && mayOpen ? (
-            <fieldset className="screen-choice" aria-describedby={`screen-choice-hint-${session.id}`}>
+            <fieldset className={screenChoiceClass} aria-describedby={`screen-choice-hint-${session.id}`}>
               <legend>{t("screen.choice.label")}</legend>
               <FormField id={`screen-choice-channel-${session.id}`} label={t("screen.choice.channel")}>
                 <Select value={channel} onChange={(e) => setChannel(e.target.value as ScreenChannel | "")}>

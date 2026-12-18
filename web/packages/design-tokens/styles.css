@@ -678,23 +678,9 @@ button:disabled:active {
    (docs/ui/reference-screens/openbastion-infrastructure.svg, 1440 × 1080)
    ========================================================================== */
 /* The indicators, the topology, the cluster health and the connectors table are utilities of
-   pages/infrastructure/infrastructure-classes.ts (ADR-0167, family 32). The dialogs below stay until the
-   next family. */
-
-/* The new-access request opens in the design system's modal; the form keeps the reference card.
-   The dialog holds one form, the card's: it is selected by the form's slot (ADR-0167). */
-.request-access-dialog { width: min(46rem, calc(100vw - 2rem)); }
-.request-access-dialog [data-slot="form"] { margin: 0; padding: 0; background: transparent; border: 0; box-shadow: none; }
-
-/* The screen profile of an RDP account and the operator's screen choice (ADR-0132). */
-.screen-profile-dialog { width: min(32rem, calc(100vw - 2rem)); }
-.screen-profile-form { display: grid; gap: var(--ob-space-3); }
-.screen-profile-form fieldset,
-.screen-choice { display: grid; gap: 0.4rem; margin: 0; padding: var(--ob-space-3); border: 1px solid var(--ob-color-border-subtle); border-radius: 0.5rem; }
-.screen-choice { grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); margin-block: var(--ob-space-3); }
-.screen-choice legend,
-.screen-profile-form legend { padding-inline: 0.25rem; font-weight: 600; }
-.screen-choice [data-slot="hint"] { grid-column: 1 / -1; margin: 0; }
+   pages/infrastructure/infrastructure-classes.ts (ADR-0167, family 32). The new-access request dialog
+   and the operator's screen choice are utilities of pages/sessions/sessions-classes.ts, and the forms
+   of the account dialogs of pages/accounts/account-dialog-classes.ts (ADR-0167, family 33). */
 
 /* Required markers are visual only; the required input attribute carries the semantics. */
 
