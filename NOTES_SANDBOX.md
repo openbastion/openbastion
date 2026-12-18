@@ -7412,3 +7412,43 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
   - `make ui-test ui-build` vert (517, 318).
 - **Décision du propriétaire** (famille 36) : la densité compacte reste limitée à la barre latérale, à l'identique.
 - **Suite** : le reste de la section 03 (bouton de page, écran et canevas, presse-papiers, marqueurs d'événements, relecture), la décision sur les coins de la barre sous 760 px, celle sur `ob-muted`.
+
+## 18 décembre 2026 — ADR-0167 : coins de la barre flottante arrondis à 6 px
+
+- **Fait** : sous 760 px, la barre flottante de l'écran distant prend le rayon `rounded-md` (jeton `--ob-radius-md`, 6 px) au lieu des coins carrés écrits par la famille 37. Choix du propriétaire, comme pour le filtre des comptes (famille 13) ; changement visible voulu, dans sa propre PR.
+- **Vérifié** :
+  - Planche de la famille 37 contre `main` : 96 écarts, tous les rayons de la racine de la barre (0 → 6 px) à 760, 700 et 400 px ; aucun autre sur 6 640 relevés.
+  - Moitié statique : une règle ajoutée de chaque côté, aucune retirée (la variante carrée sert encore la navigation mobile du shell), ordre identique. CSS : Admin UI 156,51 → 156,59 ko, portail 101,97 → 102,05 ko.
+  - Test rouge avant le changement (la barre ne portait pas `rounded-md`), vert après ; il lit aussi la CSS compilée. `make ui-test ui-build` vert (518, 318).
+- **Constaté** : Tailwind lit aussi les fichiers de test ; un test qui nomme une classe entière la fait construire. Le test vérifie l'absence d'un autre rayon par un préfixe incomplet, qui ne construit rien.
+- **Suite** : le reste de la section 03 (bouton de page, écran et canevas, presse-papiers, marqueurs d'événements, relecture), puis la décision sur `ob-muted`.
+
+## 18 décembre 2026 — ADR-0167, famille 38 : presse-papiers, marqueurs d'événements et contrôles de la relecture
+
+- **Fait** : le presse-papiers de l'écran (`.screen-clipboard*`), les marqueurs d'événements (`.screen-events*`) et les contrôles de la relecture (`.replay-controls`) quittent `styles.css` (14 règles). Le presse-papiers, partagé par l'écran en direct et la relecture, va dans `lib/remote-screen-classes.ts` de `@openbastion/ui` ; les marqueurs et les contrôles, propres à l'Admin UI, dans `pages/audit/replay-classes.ts`. Les contrôles composent leur classe avec celle des actions de formulaire par `cn`.
+- **Constaté** :
+  - `screen-clipboard`, `screen-clipboard-history` et `screen-clipboard-draft` restent dans le balisage, sans règle : les tests de navigateur en Go les sélectionnent. Un test refuse désormais toute règle sur ces noms et sur `screen-workspace-panel` ;
+  - sans `cn`, la concaténation rendait la même chose (Tailwind écrit `justify-start` après `justify-end`) ; `cn` évite d'en dépendre ;
+  - le rayon des cadres est écrit `rounded-sm` (jeton, 4 px) plutôt que par l'alias `--radius-sm` de `foundation.css` : même valeur, aucune variable du thème nommée.
+- **Vérifié** :
+  - Planche (écran en direct et relecture, cinq modes) : 0 écart sur 4 348 relevés.
+  - Routes de l'Admin UI : 0 écart sur 95 009 relevés, comparés à `main` de la famille 37 (l'arrondi de la barre n'apparaît sur aucune route).
+  - Moitié statique : Admin UI 1 972 → 1 985 règles, portail 1 217 → 1 219, ordre commun identique. CSS : Admin UI 156,59 → 157,21 ko, portail 102,05 → 101,70 ko.
+  - Contre-épreuve : le champ du presse-papiers privé de ses variantes donne 1 862 écarts ; cinq tests échouent sur les anciens composants et l'ancienne feuille.
+  - `make ui-test ui-build` vert (520, 318).
+- **Suite** : le reste de la section 03 (bouton de page, écran et canevas, bloc des couleurs forcées), puis la décision sur `ob-muted`.
+
+## 18 décembre 2026 — ADR-0167, famille 39 : écran distant et canevas
+
+- **Fait** : la racine de l'écran (`.screen`), le canevas (`.screen-canvas`, ses états `pointer-drawn` et `[hidden]`), la taille réelle (`.screen-display-actual`, `.screen-canvas-actual`) et le contour de focus du canevas, sa ligne en couleurs forcées comprise, quittent `styles.css` (7 règles, un sélecteur du bloc des couleurs forcées) pour `lib/remote-screen-classes.ts` de `@openbastion/ui`. La taille réelle est composée par `cn`.
+- **Constaté** :
+  - `screen`, `screen-canvas` et `pointer-drawn` restent dans le balisage, sans règle : le plein cadre, le panneau du portail, le test unitaire du pointeur et les tests de navigateur en Go les lisent. Le test des noms gardés les couvre ;
+  - sous Chromium, la ligne en couleurs forcées du canevas ne change rien de mesurable (le mode impose déjà la couleur système) : gardée par fidélité, sa présence et sa place sont testées sur la CSS construite ;
+  - le mot « ring » d'un commentaire construisait l'utilitaire `.ring` (moitié statique) : reformulé.
+- **Vérifié** :
+  - Planche (six cas, cinq modes) : 0 écart sur 2 316 relevés.
+  - Routes de l'Admin UI : 0 écart sur 95 009 relevés, comparés à `main`.
+  - Moitié statique : Admin UI 1 985 → 1 984 règles, portail 1 219 → 1 220, ordre commun identique. CSS : Admin UI 157,21 → 157,12 ko, portail 101,70 → 101,67 ko.
+  - Contre-épreuve : 35 écarts, tous sur le curseur au pointeur dessiné ; trois tests échouent sur l'ancien `ScreenView` et l'ancienne feuille, le quatrième sans la variante des couleurs forcées.
+  - `make ui-test ui-build` vert (521, 319).
+- **Suite** : le reste de la section 03 (le bouton de page, `:focus-visible` et le bloc des couleurs forcées restant, les éléments nus de la page), puis la décision sur `ob-muted`.

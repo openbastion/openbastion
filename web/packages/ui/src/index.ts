@@ -4,6 +4,8 @@ export { dataTableClass, detailListClass, filterBarClass, filterHelpClass, saved
 export {
   remoteScreenFullscreenClass, remoteScreenHudClass, remoteScreenHudMainClass, remoteScreenHudPanelClass, remoteScreenHudIdentityClass,
   remoteScreenHudRemainingClass, remoteScreenHudRecordedClass, remoteScreenHudMetricsClass, remoteScreenToolbarFallbackClass,
+  remoteScreenClipboardClass, remoteScreenClipboardHistoryClass,
+  remoteScreenClass, remoteScreenActualClass, remoteScreenCanvasClass, remoteScreenCanvasActualClass,
 } from "./lib/remote-screen-classes";
 export { emptyStateClass, formCardClass, formFieldsClass, noteClass, pagerClass, panelClass, sectionHeadingClass, statCardClass, statDetailClass, statGridClass, statLabelClass, statTotalClass, statValueClass, surfaceClass } from "./lib/screen-classes";
 export { Alert, noticeClass, type AlertProps, type AlertTone } from "./components/Alert";

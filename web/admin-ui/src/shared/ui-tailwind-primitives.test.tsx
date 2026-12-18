@@ -21,6 +21,7 @@ import {
   statGridClass, statLabelClass, statTotalClass, statValueClass, surfaceClass,
   dataTableClass, detailListClass, filterBarClass, filterHelpClass, savedViewFormClass, savedViewsClass, tableWrapClass,
 } from "@openbastion/ui";
+import { remoteScreenCanvasClass, remoteScreenHudClass } from "@openbastion/ui";
 import { FormCard } from "./ui/FormCard";
 
 // ADR-0166, ADR-0167: the form, feedback, surface, overlay, navigation, content, page and screen primitives of @openbastion/ui are written in Tailwind utilities on the token
@@ -167,6 +168,42 @@ describe("form, feedback, surface, overlay, navigation, content, page and screen
     expect(names.length).toBeGreaterThan(100);
     const css = (await postcss([tailwind()]).process('@import "./tailwind.css";\n', { from: entry })).css;
     expect(names.filter((n) => !compiledIn(css, n))).toEqual([]);
+  });
+
+  it("round the screen's floating controls below 760 px with the medium radius token, 6 px, without a theme variable (owner's choice, 18 December 2026)", async () => {
+    // Below 760 px the controls asked for a radius foundation.css never defined: their corners were
+    // square, written 0 by family 37. The owner chose 6 px, as for the account filter (family 13):
+    // `rounded-md`, which `@theme inline` compiles to the `--ob-radius-md` token itself.
+    const classes = remoteScreenHudClass.split(" ");
+    expect(classes).toContain("[@media(max-width:760px)]:rounded-md");
+    // One radius only below 760 px. The prefix is not a whole class, so Tailwind builds nothing from it.
+    expect(classes.filter((c) => c.startsWith("[@media(max-width:760px)]:[border-radius"))).toEqual([]);
+    const root = (await postcss([tailwind()]).process('@import "./tailwind.css";\n', { from: entry })).root;
+    const found: string[] = [];
+    root.walkRules((rule) => {
+      if (rule.selector !== ".\\[\\@media\\(max-width\\:760px\\)\\]\\:rounded-md") return;
+      const media = rule.parent?.type === "atrule" ? (rule.parent as unknown as { params: string }).params : "";
+      rule.walkDecls((d) => { found.push(`${media} ${d.prop}: ${d.value}`); });
+    });
+    expect(found).toEqual(["(max-width:760px) border-radius: var(--ob-radius-md)"]);
+  });
+
+  it("outline the screen's focused canvas in Highlight under forced colors, after its accent outline (ADR-0167, family 39)", async () => {
+    // `.screen-canvas:focus-visible` drew an accent outline, and the forced-colors block, later in the
+    // sheet, the same selector in Highlight. Both are variants of the canvas now, at the same weight:
+    // the forced-colors one must come after the accent one in the built CSS, inside its media block.
+    const classes = remoteScreenCanvasClass.split(" ");
+    expect(classes).toContain("forced-colors:focus-visible:[outline:2px_solid_Highlight]");
+    const root = (await postcss([tailwind()]).process('@import "./tailwind.css";\n', { from: entry })).root;
+    const order: string[] = [];
+    root.walkDecls("outline", (d) => {
+      const rule = d.parent as unknown as { selector?: string; parent?: { type: string; params?: string } };
+      if (!rule.selector?.includes(":focus-visible")) return;
+      const media = rule.parent?.type === "atrule" ? rule.parent.params ?? "" : "";
+      if (d.value === "2px solid var(--ob-color-chrome-accent)") order.push(`accent ${media}`.trim());
+      if (d.value === "2px solid Highlight" && rule.selector.includes("forced-colors")) order.push(`forced ${media}`);
+    });
+    expect(order).toEqual(["accent", "forced (forced-colors: active)"]);
   });
 
   it("write no variable of the Tailwind theme on :root: a source names none, not even in a comment", async () => {
@@ -375,6 +412,12 @@ describe("form, feedback, surface, overlay, navigation, content, page and screen
       // @openbastion/ui's lib/remote-screen-classes.ts; the pin is told apart by `data-hud="pin"`, and the
       // folded state stays the `is-collapsed` class the screen toggles.
       if (/(["'` ]|_\.)(screen-hud(-(main|panel|confirm|identity|remaining|recorded|metrics|pin))?|screen-toolbar-fallback)(["'` ]|\]|\$)/.test(text)) converted.push(file);
+      // The replay's event markers and controls (family 38): utilities of pages/audit/replay-classes.ts. The
+      // clipboard keeps `screen-clipboard` and `screen-clipboard-history`, without a rule, for the browser tests.
+      if (/(["'` ]|_\.)(screen-events(-list|-note)?|replay-controls)(["'` ]|\]|\$)/.test(text)) converted.push(file);
+      // The screen's own size (family 39): utilities of @openbastion/ui's lib/remote-screen-classes.ts, composed by
+      // cn. The screen, its canvas and the canvas's `pointer-drawn` state keep their names, without a rule.
+      if (/(["'` ]|_\.)(screen-display-actual|screen-canvas-actual)(["'` ]|\]|\$)/.test(text)) converted.push(file);
       // The reference filter bar (family 24): utilities of shared/ui/reference-classes.ts.
       if (/["'` ](reference-(table-toolbar|search|select|toolbar-action))["'` ]/.test(text)) converted.push(file);
       // The builder's id (`account-filter-builder`, its trigger's aria-controls) is not a class.

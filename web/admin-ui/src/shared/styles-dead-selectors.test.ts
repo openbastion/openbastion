@@ -68,6 +68,22 @@ describe("stylesheets", () => {
     expect(reported).toEqual([]);
   });
 
+  it("hold no rule for the names kept as hooks of the browser tests, which utilities draw", async () => {
+    // These names stay in the markup, without a rule, because the browser tests select by them: the
+    // workspace's panels (family 35), the clipboard's box, history and draft (family 38), the screen,
+    // its canvas and the canvas's pointer state (family 39), which the fullscreen variants and the
+    // User Portal's panel reach too. A rule that came back would draw over their utilities unseen,
+    // since the word search finds them rendered.
+    const fsModule = "node:fs";
+    const fs = (await import(/* @vite-ignore */ fsModule)) as Fs;
+    const hooks = ["screen-workspace-panel", "screen-clipboard", "screen-clipboard-history", "screen-clipboard-draft", "screen", "screen-canvas", "pointer-drawn"];
+    const reported: string[] = [];
+    for (const sheet of sheets) postcss.parse(fs.readFileSync(sheet, "utf8")).walkRules((rule) => {
+      for (const hook of hooks) if (rule.selectors.some((s) => new RegExp(`\\.${hook}(?![\\w-])`).test(s))) reported.push(`${sheet.split("/").pop()}:${rule.source?.start?.line} ${rule.selector}`);
+    });
+    expect(reported).toEqual([]);
+  });
+
   it("tell a rendered class, an interpolated one and one inside :not() from a class nothing renders", () => {
     // `card-heading` is rendered; `card-head`, a prefix of it, is not.
     const sources = 'className="card card-heading" className={`state state--${tone}`}';

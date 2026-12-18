@@ -3,8 +3,8 @@
 // declaration for declaration, set on the screen's root, which keeps its `screen` class.
 //
 // Both stay variants of the root, at the weight of the rules they replace: (0,2,0) for the root, so
-// it still wins over `.screen` (0,1,0) and its top margin; (0,3,0) for the canvas, so it still wins
-// over `.screen-display-actual .screen-canvas-actual` (0,2,0) when the frame is shown at its own size.
+// it still wins over the root's top margin (0,1,0, family 39); (0,3,0) for the canvas, so it still wins
+// over the limits of the frame shown at its own size (0,1,0, family 39; 0,2,0 before it).
 //
 // Here rather than in @openbastion/screen, which neither application scans for classes: the screen
 // imports it as it imports `formActionsClass`.
@@ -28,8 +28,10 @@ export const remoteScreenFullscreenClass = [
 // (0,1,0). The pin, which stays when the rest folds away, is told apart by `data-hud="pin"`.
 //
 // Below 760 px the rule asked for the medium radius of the old aliases, which foundation.css never
-// defines: the declaration was invalid at computed-value time and the corners were square. The variant
-// writes that outcome, 0, rather than the variable, which the Tailwind theme would then define on :root.
+// defines: the declaration was invalid at computed-value time and the corners were square (family 37
+// wrote 0). The owner chose the radius it asked for, 6 px, as for the account filter (family 13,
+// 18 December 2026): `rounded-md`, the `--ob-radius-md` token, never the alias, which the Tailwind
+// theme would then define on :root.
 //
 // The recorded mark's dot drops the rule's hard-coded fallback colour: foundation.css defines the
 // success token on :root for every theme, so the fallback never applied (and no colour is written
@@ -39,7 +41,7 @@ export const remoteScreenHudClass = [
   "[color:var(--ob-color-text-primary)] [background:color-mix(in_srgb,var(--ob-color-bg-surface)_94%,transparent)] [border:1px_solid_var(--ob-color-border-subtle)] rounded-[999px]",
   "[box-shadow:var(--ob-shadow-overlay)] [backdrop-filter:blur(14px)] [transition:opacity_180ms_ease,transform_180ms_ease] motion-reduce:[transition:none]",
   "[&.is-collapsed]:[margin-bottom:-3.2rem] [&.is-collapsed]:[transform:translateY(-0.2rem)]",
-  "[@media(max-width:760px)]:sticky [@media(max-width:760px)]:top-[0.25rem] [@media(max-width:760px)]:max-w-[calc(100vw-1rem)] [@media(max-width:760px)]:[border-radius:0]",
+  "[@media(max-width:760px)]:sticky [@media(max-width:760px)]:top-[0.25rem] [@media(max-width:760px)]:max-w-[calc(100vw-1rem)] [@media(max-width:760px)]:rounded-md",
 ].join(" ");
 
 const hudRowClass = [
@@ -75,3 +77,52 @@ export const remoteScreenHudMetricsClass = [
 
 // The row of buttons the screen shows without the floating controls (`.screen-toolbar-fallback`).
 export const remoteScreenToolbarFallbackClass = "[margin-bottom:0.5rem]";
+
+// The clipboard of the remote screen (ADR-0096), in the live screen and in the replay of a recording,
+// in Tailwind utilities on the design tokens (ADR-0167, family 38): `.screen-clipboard` and
+// `.screen-clipboard-history` of styles.css, declaration for declaration, on the legacy aliases'
+// tokens (`--ob-space-*`, `--ob-color-border-control`); the small radius is `rounded-sm`, the token
+// the alias named, so that no class names a variable of the Tailwind theme.
+//
+// The field, the history's items and their text are reached from the box and the list, as they were:
+// variants at the weight of the rules they replace, `[&_textarea]` (0,1,1) over the field's own
+// utilities (0,1,0), `[&_li+li]` (0,1,2), `[&_pre]` (0,1,1).
+//
+// Both keep their names, without a rule: the browser tests of the RDP clipboard select the box and
+// the history's items by them (test/integration/screen_rdp_clipboard_browser_test.go and
+// screen_rdp_operator_paste_browser_test.go), as they select the draft by `screen-clipboard-draft`.
+export const remoteScreenClipboardClass = [
+  "screen-clipboard mt-[var(--ob-space-3)] p-[var(--ob-space-3)] [border:1px_solid_var(--ob-color-border-control)] rounded-sm",
+  "[&_textarea]:block [&_textarea]:w-full [&_textarea]:mt-[var(--ob-space-1)] [&_textarea]:[font-family:var(--ob-font-family-mono)]",
+].join(" ");
+
+export const remoteScreenClipboardHistoryClass = [
+  "screen-clipboard-history [list-style:none] [margin:var(--ob-space-2)_0_0] p-0 [&_li+li]:mt-[var(--ob-space-2)]",
+  "[&_pre]:max-h-[8rem] [&_pre]:[margin:var(--ob-space-1)_0_0] [&_pre]:overflow-auto [&_pre]:whitespace-pre-wrap [&_pre]:[overflow-wrap:anywhere] [&_pre]:[font-family:var(--ob-font-family-mono)]",
+].join(" ");
+
+// The remote screen and its canvas (ADR-0071), in Tailwind utilities on the design tokens (ADR-0167,
+// family 39): `.screen`, `.screen-canvas` and its states, `.screen-display-actual` and the canvas's
+// focus outline, its forced-colors outline included, declaration for declaration.
+//
+// The root keeps its `screen` class and the canvas its `screen-canvas` class, without rules of their
+// own: the fullscreen variants above reach the canvas through it, the User Portal's screen panel
+// reaches the root through `screen`, and the browser tests in Go select `canvas.screen-canvas`.
+// `pointer-drawn` stays the state class the screen sets when the frames carry the target's pointer:
+// the variant `[&.pointer-drawn]` keeps the weight of `.screen-canvas.pointer-drawn` (0,2,0), and
+// `[&[hidden]]` that of `.screen-canvas[hidden]` (0,2,0), each above the canvas's own cursor and display.
+//
+// The frame shown at its own size is a second string, composed after the first by `cn`, which drops
+// the limits it replaces: no rule has to win by its place any more. The fullscreen variant (0,3,0)
+// still wins over it, as it won over `.screen-display-actual .screen-canvas-actual` (0,2,0).
+//
+// The canvas's focus outline and its forced-colors outline are variants at (0,2,0), the weight of
+// `.screen-canvas:focus-visible`: above the page's `:focus-visible` (0,1,0) of styles.css.
+export const remoteScreenClass = "screen mt-[1rem]";
+export const remoteScreenActualClass = "overflow-x-auto";
+export const remoteScreenCanvasClass = [
+  "screen-canvas block max-w-full max-h-[calc(100vh-10rem)] h-auto object-contain mt-[0.75rem] [background:var(--ob-color-chrome-background)] [border:1px_solid_var(--ob-color-border-control)] rounded-sm cursor-default touch-none",
+  "[&.pointer-drawn]:cursor-none [&[hidden]]:hidden",
+  "focus-visible:[outline:2px_solid_var(--ob-color-chrome-accent)] focus-visible:[outline-offset:2px] forced-colors:focus-visible:[outline:2px_solid_Highlight]",
+].join(" ");
+export const remoteScreenCanvasActualClass = "max-w-none max-h-none w-auto h-auto";

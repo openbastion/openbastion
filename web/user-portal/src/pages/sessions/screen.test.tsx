@@ -7,6 +7,7 @@ import { ScreenView } from "@openbastion/screen";
 import {
   remoteScreenFullscreenClass, remoteScreenHudClass, remoteScreenHudIdentityClass, remoteScreenHudMainClass, remoteScreenHudMetricsClass,
   remoteScreenHudPanelClass, remoteScreenHudRecordedClass, remoteScreenHudRemainingClass, remoteScreenToolbarFallbackClass,
+  remoteScreenClass, remoteScreenActualClass, remoteScreenCanvasClass, remoteScreenCanvasActualClass, cn,
 } from "@openbastion/ui";
 import { text as portalText } from "../../shared/text";
 
@@ -201,6 +202,29 @@ describe("User Portal — UP-05, the screen of a session (ADR-0162)", () => {
     await waitFor(() => expect(screen.getByText("1024 × 768 · 2 images · 106 o reçus par le navigateur")).toBeTruthy());
     expect(deps.draw).toHaveBeenCalledTimes(1);
     expect(deps.patch).toHaveBeenCalledTimes(1);
+  });
+
+  it("draws the screen and its canvas from their own utilities, at its size or its own (ADR-0167, family 39)", async () => {
+    const socket = new FakeSocket("ws://localhost/sessions/s1/screen", "openbastion.screen.v1");
+    const deps = { open: () => socket, decode: vi.fn(), draw: vi.fn(), patch: vi.fn() };
+    render(<ScreenView attach="/sessions/s1/screen" text={portalText.screen} onReconnect={vi.fn()} onClose={vi.fn()} deps={deps as never}
+      hud={{ account: "Serveur Windows", protocol: "rdp", expiresAt: inAnHour, onTerminate: vi.fn() }} />);
+    const canvas = document.querySelector("canvas.screen-canvas")! as HTMLCanvasElement;
+    const root = canvas.parentElement!;
+    for (const utility of remoteScreenClass.split(" ")) expect(root.classList.contains(utility)).toBe(true);
+    for (const utility of remoteScreenCanvasClass.split(" ")) expect(canvas.classList.contains(utility)).toBe(true);
+    expect(root.classList.contains(remoteScreenActualClass)).toBe(false);
+    for (const old of ["screen-display-actual", "screen-canvas-actual"]) {
+      expect(root.classList.contains(old)).toBe(false);
+      expect(canvas.classList.contains(old)).toBe(false);
+    }
+
+    fireEvent.click(screen.getByRole("button", { name: "Taille réelle 1:1" }));
+    expect(root.classList.contains(remoteScreenActualClass)).toBe(true);
+    // cn drops the limits the frame at its own size replaces, instead of a rule winning by its place.
+    expect(canvas.className).toBe(cn(remoteScreenCanvasClass, remoteScreenCanvasActualClass));
+    for (const utility of remoteScreenCanvasActualClass.split(" ")) expect(canvas.classList.contains(utility)).toBe(true);
+    for (const replaced of ["max-w-full", "max-h-[calc(100vh-10rem)]"]) expect(canvas.classList.contains(replaced)).toBe(false);
   });
 
   it("fills the display from the screen root's own utilities, which keeps its screen class (ADR-0167, family 35)", async () => {

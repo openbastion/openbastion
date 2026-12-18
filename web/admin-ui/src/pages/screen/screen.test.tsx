@@ -5,6 +5,7 @@ import { SUBPROTOCOL, clampResize, decodeScreenMessage, encodeClipboard, encodeK
 import { keysymOf, rfbButtons, scancodeOf } from "./keys";
 import { SignedInContext } from "../../shared/session";
 import { fakeApi } from "../../test-helpers";
+import { remoteScreenClipboardClass, remoteScreenClipboardHistoryClass } from "@openbastion/ui";
 
 const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3];
 
@@ -408,6 +409,13 @@ describe("the clipboard panel (ADR-0096 §6)", () => {
     // The proxy shows it back once recorded: it takes its place in the sequence.
     s.socket.receive(clipboard(2n, 1, "pasted, edited"));
     expect(await screen.findByText("Collé dans la cible")).toBeTruthy();
+    // The box and its history are their own utilities (ADR-0167, family 38); both keep their names,
+    // which the browser tests of the RDP clipboard select, and the draft keeps `screen-clipboard-draft`.
+    const box = screen.getByRole("region", { name: "Presse-papiers" });
+    for (const utility of remoteScreenClipboardClass.split(" ")) expect(box.classList.contains(utility), utility).toBe(true);
+    const history = box.querySelector("ul")!;
+    for (const utility of remoteScreenClipboardHistoryClass.split(" ")) expect(history.classList.contains(utility), utility).toBe(true);
+    expect(box.classList.contains("screen-clipboard") && history.classList.contains("screen-clipboard-history")).toBe(true);
     s.view.unmount();
   });
 
