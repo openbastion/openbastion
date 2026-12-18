@@ -285,112 +285,9 @@ button:disabled:active {
   display: none;
 }
 
-/* ADR-0197 increment 2: compact floating controls over the remote desktop. The recorded state
-   remains visible in the collapsed state; the toolbar never intercepts the remote canvas below. */
-.screen-hud {
-  position: sticky;
-  z-index: 20;
-  top: 0.65rem;
-  display: grid;
-  justify-items: center;
-  width: fit-content;
-  max-width: min(100%, 76rem);
-  margin: 0 auto -4.25rem;
-  padding: 0.35rem;
-  color: var(--ob-color-text-primary);
-  background: color-mix(in srgb, var(--ob-color-bg-surface) 94%, transparent);
-  border: 1px solid var(--ob-color-border-subtle);
-  border-radius: 999px;
-  box-shadow: var(--ob-shadow-overlay);
-  backdrop-filter: blur(14px);
-  transition: opacity 180ms ease, transform 180ms ease;
-}
-
-.screen-hud.is-collapsed {
-  margin-bottom: -3.2rem;
-  transform: translateY(-0.2rem);
-}
-
-.screen-hud-main,
-.screen-hud-panel,
-.screen-hud-confirm {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-wrap: wrap;
-  gap: 0.3rem;
-}
-
-.screen-hud-main > [data-slot="button"],
-.screen-hud-panel > [data-slot="button"],
-.screen-hud-confirm > [data-slot="button"] {
-  min-height: 2rem;
-  padding: 0.3rem 0.55rem;
-  font-size: 0.76rem;
-  white-space: nowrap;
-}
-
-.screen-hud-identity {
-  display: grid;
-  gap: 0.05rem;
-  min-width: 5rem;
-  padding: 0 0.45rem;
-  font-size: 0.76rem;
-}
-
-.screen-hud-identity span,
-.screen-hud-remaining {
-  color: var(--ob-color-text-secondary);
-  font-size: 0.68rem;
-  font-variant-numeric: tabular-nums;
-}
-
-.screen-hud-recorded {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  padding: 0.35rem 0.55rem;
-  color: var(--ob-color-status-success-text, var(--ob-color-text-primary));
-  background: var(--ob-color-bg-surface-subtle);
-  border: 1px solid var(--ob-color-border-subtle);
-  border-radius: 999px;
-  font-size: 0.72rem;
-  font-weight: 650;
-  white-space: nowrap;
-}
-
-.screen-hud-recorded > span {
-  color: var(--ob-color-status-success, #16834a);
-  font-size: 0.62rem;
-}
-
-.screen-hud-metrics {
-  margin: 0.05rem 0 0;
-  padding: 0 0.55rem 0.1rem;
-  color: var(--ob-color-text-secondary);
-  font-size: 0.66rem;
-  font-variant-numeric: tabular-nums;
-  text-align: center;
-  white-space: nowrap;
-}
-
-.screen-hud-panel,
-.screen-hud-confirm {
-  max-width: 100%;
-  padding: 0.35rem 0.2rem 0.1rem;
-}
-
-.screen-hud.is-collapsed .screen-hud-metrics,
-.screen-hud.is-collapsed .screen-hud-identity,
-.screen-hud.is-collapsed .screen-hud-remaining,
-.screen-hud.is-collapsed .screen-hud-main > [data-slot="button"]:not(.screen-hud-pin) {
-  display: none;
-}
-
-.screen-hud.is-collapsed .screen-hud-main {
-  justify-content: center;
-}
-
+/* The floating controls over the remote screen (ADR-0197 increment 2) are utilities of
+   @openbastion/ui's lib/remote-screen-classes.ts (ADR-0167, family 37), their narrow-screen and
+   reduced-motion variants included, and so is the row of buttons shown without them. */
 .screen-display-actual .screen-canvas-actual {
   max-width: none;
   max-height: none;
@@ -400,34 +297,6 @@ button:disabled:active {
 
 .screen-display-actual {
   overflow-x: auto;
-}
-
-.screen-toolbar-fallback {
-  margin-bottom: 0.5rem;
-}
-
-@media (max-width: 760px) {
-  .screen-hud {
-    position: sticky;
-    top: 0.25rem;
-    max-width: calc(100vw - 1rem);
-    border-radius: var(--radius-md);
-  }
-  .screen-hud-main {
-    gap: 0.15rem;
-  }
-  .screen-hud-metrics {
-    max-width: calc(100vw - 2rem);
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .screen-hud-identity {
-    min-width: 0;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .screen-hud { transition: none; }
 }
 
 /* The clipboard (ADR-0096): what crossed it, as text, never larger than its own box. */

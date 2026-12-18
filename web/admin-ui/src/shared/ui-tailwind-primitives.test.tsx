@@ -371,6 +371,10 @@ describe("form, feedback, surface, overlay, navigation, content, page and screen
       // The workspace of the remote screens (family 35): utilities of the User Portal's app/screen-workspace-classes.ts.
       // The panel keeps `screen-workspace-panel`, without a rule, for the browser test that selects it.
       if (/(["'` ]|_\.)(screen-workspace(-(header|tabs|tab|count|notice|toast|note|recorded))?)(["'` ]|\]|\$)/.test(text)) converted.push(file);
+      // The floating controls over the remote screen and the fallback toolbar (family 37): utilities of
+      // @openbastion/ui's lib/remote-screen-classes.ts; the pin is told apart by `data-hud="pin"`, and the
+      // folded state stays the `is-collapsed` class the screen toggles.
+      if (/(["'` ]|_\.)(screen-hud(-(main|panel|confirm|identity|remaining|recorded|metrics|pin))?|screen-toolbar-fallback)(["'` ]|\]|\$)/.test(text)) converted.push(file);
       // The reference filter bar (family 24): utilities of shared/ui/reference-classes.ts.
       if (/["'` ](reference-(table-toolbar|search|select|toolbar-action))["'` ]/.test(text)) converted.push(file);
       // The builder's id (`account-filter-builder`, its trigger's aria-controls) is not a class.
