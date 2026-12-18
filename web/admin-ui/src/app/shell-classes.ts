@@ -5,7 +5,7 @@
 // The palette's trigger. Its last passes (12, 15) reset the padding, the width and the minimum width
 // the narrow-viewport rules of sections 05 and 08 set: only `justify-content` (760 px), the hidden
 // label and key (760 px) and `flex` (420 px) of those rules ever applied. Its hover is written
-// `[&:hover]` (0,2,0), as `.command-trigger:hover` was: styles.css keeps `button:hover` (0,1,1),
+// `[&:hover]` (0,2,0), as `.command-trigger:hover` was: the page keeps `button:hover` (0,1,1, foundation.css),
 // which must not win, and Tailwind's `hover:` would also add a `(hover: hover)` condition.
 export const commandTriggerClass = [
   "inline-flex items-center gap-[0.65rem] w-full min-w-0 min-h-[2.35rem] py-[0.4rem] px-[0.7rem]",
@@ -20,7 +20,7 @@ export const commandTriggerClass = [
 export const commandEnterClass = "grid place-items-center [flex:0_0_1.6rem] w-[1.6rem] h-[1.6rem] text-fg-tertiary bg-surface-muted border border-edge rounded-[5px]";
 
 // The header's square buttons (notifications, help, mobile navigation; family 15). Their hover is
-// written `[&:hover]` (0,2,0), as `.icon-button:hover` was, so that styles.css's `button:hover`
+// written `[&:hover]` (0,2,0), as `.icon-button:hover` was, so that the page's `button:hover`
 // (0,1,1) does not win. The hover keeps the secondary text colour: `.app-header .icon-button`
 // (0,2,0), later in styles.css, set it back over `.icon-button:hover`, and these buttons only live
 // in the header.
@@ -68,7 +68,7 @@ export const notificationsEmptyClass = [
 
 // The workspace selector of the sidebar (family 17). The card had two passes (sections 12 and 15):
 // the second made it a flex row and reset its margin and padding; the first kept its background,
-// border and corners. The card's hover is styles.css's `button:hover` (0,1,1), as before: nothing
+// border and corners. The card's hover is the page's `button:hover` (0,1,1, foundation.css), as before: nothing
 // here sets one. A collapsed sidebar hides the selector and, in its own rule, the card.
 export const workspaceSelectorClass =
   "relative grid gap-[0.45rem] mt-0 mx-0 mb-[1.25rem] [@media(max-width:760px)]:mb-[1rem] [.sidebar-collapsed_&]:hidden";
