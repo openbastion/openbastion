@@ -47,7 +47,7 @@ Relevant regression coverage:
 - `TestShadowObserverHubRenewalRacingRevocationCannotRearmLease`
 - `TestShadowService_RenewsOnlyPersistedActiveLeaseAndKeepsBusinessDeadline`
 - `TestShadowService_RenewalTransportFailureDoesNotBecomeSuccess`
-- `TestProxyPool_ShadowAttachRenewAndRevokeUseSameDeterministicOwnerAcrossBrokerReplicas`
+- `TestProxyPool_ShadowAttachAndRevokeUseSameDeterministicOwnerAcrossBrokerReplicas`
 - `TestPostgresShadowStore_LifecycleAndCumulativeBudgetAreBoundToSessionMAC` (active lease rediscovery through a new Store adapter)
 
 ### Recorder-before-observer ordering
