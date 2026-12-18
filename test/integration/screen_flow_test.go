@@ -189,7 +189,7 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 	t.Cleanup(func() {
 		if t.Failed() {
 			t.Logf("video-recorder:\n%s\nrdp-vnc-proxy:\n%s", video.out.String(), proxy.out.String())
-			for _, name := range []string{"broker", "authn", "gateway"} {
+			for _, name := range []string{"broker", "broker-ha", "authn", "gateway", "gateway-ha", "screen-proxy-ha"} {
 				t.Logf("%s (credential values redacted):\n%s", name, strings.ReplaceAll(outputs[name].String(), vaultSecret, "[REDACTED]"))
 			}
 		}
