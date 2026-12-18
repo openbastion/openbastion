@@ -623,13 +623,18 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 				t.Fatalf("second real VNC Shadow cookie missing: %q", resp.Header.Get("Set-Cookie"))
 			}
 			secondHeaders := http.Header{"Cookie": []string{"ob_shadow_attach=" + secondCookie[1]}, "Origin": []string{haGatewayURL}}
-			secondObserver, _, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{HTTPHeader: secondHeaders, Subprotocols: []string{"openbastion.shadow.v1"}})
+			// The first attachment context has a 20-second deadline and is intentionally
+			// older than the fresh-TOTP wait above. Give the second attachment its own
+			// bounded context instead of reusing an already-expired deadline.
+			secondCtx, secondCancel := context.WithTimeout(context.Background(), 20*time.Second)
+			defer secondCancel()
+			secondObserver, _, err := websocket.Dial(secondCtx, wsURL, &websocket.DialOptions{HTTPHeader: secondHeaders, Subprotocols: []string{"openbastion.shadow.v1"}})
 			if err != nil {
 				t.Fatalf("second real VNC Shadow websocket: %v", err)
 			}
 			secondObserver.SetReadLimit(8 << 20)
 			secondHello, _ := json.Marshal(map[string]string{"ticket": secondTicket.Ticket})
-			if err := secondObserver.Write(ctx, websocket.MessageText, secondHello); err != nil {
+			if err := secondObserver.Write(secondCtx, websocket.MessageText, secondHello); err != nil {
 				t.Fatal(err)
 			}
 			if hello := readScreenWithin(t, secondObserver, 10*time.Second); hello.kind != 2 || hello.helloSession != sessionID {
