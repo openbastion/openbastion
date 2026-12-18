@@ -177,9 +177,15 @@ func (h *ShadowObserverHub) SetKeyFrameRequester(sessionID string, request func(
 		return
 	}
 	h.mu.Lock()
-	defer h.mu.Unlock()
 	state := h.state(sessionID)
 	state.requestKeyFrame = request
+	armed := state.active && state.interested
+	h.mu.Unlock()
+	// The screen relay may finish opening its codec just after an observer arms.
+	// In that ordering, the late-bound requester must still produce the required key frame.
+	if armed && request != nil {
+		request()
+	}
 }
 
 func (h *ShadowObserverHub) Disarm(sessionID, requestID string) int {
