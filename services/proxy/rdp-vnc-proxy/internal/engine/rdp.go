@@ -289,7 +289,11 @@ func (c *RDPCodec) openRDPSession(ctx context.Context, cred *proxycore.Credentia
 			return e
 		}},
 		{"client info", func() error {
-			return client.SendClientInfo(ctx, rdp.RDPClientInfo{Username: cred.TargetUser, Password: cred.Material()}, c.DialTimeout)
+			domain := ""
+			if cred.KerberosRealm != "" {
+				domain = cred.KerberosRealm
+			}
+			return client.SendClientInfo(ctx, rdp.RDPClientInfo{Domain: domain, Username: cred.TargetUser, Password: cred.Material()}, c.DialTimeout)
 		}},
 		{"licensing", func() error { return client.CompleteLicensing(ctx, c.DialTimeout) }},
 		{"capabilities", func() error {
