@@ -3,7 +3,9 @@ package application_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -30,6 +32,7 @@ type shadowRepositoryStub struct {
 	budget     *domain.ShadowBudget
 	released   bool
 	activeRefs []domain.ShadowLeaseRef
+	requests   map[string]*domain.ShadowRequest
 }
 
 func (s *shadowRepositoryStub) CreateShadowRequest(_ context.Context, request *domain.ShadowRequest) error {
@@ -42,11 +45,15 @@ func (s *shadowRepositoryStub) CreateShadowRequest(_ context.Context, request *d
 	s.budget = &domain.ShadowBudget{SessionID: request.SessionID, Revision: 1}
 	return nil
 }
-func (s *shadowRepositoryStub) GetShadowRequest(context.Context, string, string) (*domain.ShadowRequest, *domain.ShadowBudget, error) {
-	if s.current == nil {
+func (s *shadowRepositoryStub) GetShadowRequest(_ context.Context, sessionID, requestID string) (*domain.ShadowRequest, *domain.ShadowBudget, error) {
+	request := s.requests[requestID]
+	if request == nil && s.current != nil && s.current.SessionID == sessionID && s.current.ID == requestID {
+		request = s.current
+	}
+	if request == nil || request.SessionID != sessionID {
 		return nil, nil, domain.ErrNotFound
 	}
-	cp := *s.current
+	cp := *request
 	budget := domain.ShadowBudget{SessionID: cp.SessionID, Revision: 1}
 	if s.budget != nil {
 		budget = *s.budget
@@ -96,8 +103,18 @@ func (s *shadowRepositoryStub) StartShadowObservation(_ context.Context, session
 	}
 	return true, nil
 }
-func (s *shadowRepositoryStub) ListActiveShadowLeases(context.Context, int) ([]domain.ShadowLeaseRef, error) {
-	return append([]domain.ShadowLeaseRef(nil), s.activeRefs...), nil
+func (s *shadowRepositoryStub) ListActiveShadowLeases(_ context.Context, afterSessionID, afterRequestID string, limit int) ([]domain.ShadowLeaseRef, error) {
+	out := make([]domain.ShadowLeaseRef, 0, limit)
+	for _, ref := range s.activeRefs {
+		if afterSessionID != "" && (ref.SessionID < afterSessionID || (ref.SessionID == afterSessionID && ref.RequestID <= afterRequestID)) {
+			continue
+		}
+		out = append(out, ref)
+		if len(out) == limit {
+			break
+		}
+	}
+	return out, nil
 }
 func (s *shadowRepositoryStub) ReleaseShadowReservation(_ context.Context, sessionID, requestID string) (bool, error) {
 	if s.budget == nil {
@@ -122,6 +139,7 @@ func (s *shadowRepositoryStub) DecideShadowRequest(_ context.Context, _, _, _, d
 }
 
 type shadowProxyStub struct {
+	mu                                                          sync.Mutex
 	ticket                                                      string
 	expires                                                     time.Time
 	establishErr                                                error
@@ -152,6 +170,8 @@ func (s *shadowProxyStub) EstablishShadowAttachment(_ context.Context, protocol,
 	return s.ticket, s.endpoint, s.expires, nil
 }
 func (s *shadowProxyStub) RenewShadowAttachment(_ context.Context, protocol, sessionID, requestID, leaseID string, ttl time.Duration, deadline time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	s.renewCalls++
 	s.renewProtocol, s.renewSessionID, s.renewRequestID, s.renewLeaseID = protocol, sessionID, requestID, leaseID
 	s.renewTTL, s.renewDeadline = ttl, deadline
@@ -187,6 +207,25 @@ func TestShadowService_RenewsOnlyPersistedActiveLeaseAndKeepsBusinessDeadline(t 
 	replicaB := application.NewShadowService(nil, repo, nil, nil, nil, nil).WithProxy(proxy).WithClock(func() time.Time { return now })
 	if n, err := replicaB.RenewActiveLeases(context.Background(), 20); err != nil || n != 1 || proxy.renewCalls != 2 {
 		t.Fatalf("second Broker replica renewal: renewed=%d calls=%d err=%v", n, proxy.renewCalls, err)
+	}
+}
+
+func TestShadowService_RenewsAllActiveLeasesAcrossRepositoryPages(t *testing.T) {
+	now := time.Now().UTC()
+	deadline := now.Add(time.Hour)
+	repo := &shadowRepositoryStub{requests: make(map[string]*domain.ShadowRequest)}
+	for i := 0; i < 501; i++ {
+		sessionID := fmt.Sprintf("session-%04d", i)
+		requestID := fmt.Sprintf("shd_%032x", i+1)
+		request := &domain.ShadowRequest{ID: requestID, SessionID: sessionID, ObserverUserID: "observer", RequesterUserID: "requester", AccountID: "account-1", Protocol: domain.ShadowProtocolRDP, Status: domain.ShadowActive, ConsentMode: domain.ShadowConsentExplicit, Justification: "Investigate INC-46", TicketReference: "INC-46", DurationMinutes: 30, RequestedAt: now.Add(-time.Minute), ExpiresAt: deadline, ObservationExpiresAt: &deadline, LeaseID: "lease_" + strings.Repeat("a", 64), Revision: 2}
+		repo.requests[requestID] = request
+		repo.activeRefs = append(repo.activeRefs, domain.ShadowLeaseRef{SessionID: sessionID, RequestID: requestID})
+	}
+	proxy := &shadowProxyStub{}
+	svc := application.NewShadowService(nil, repo, nil, nil, nil, nil).WithProxy(proxy).WithClock(func() time.Time { return now })
+	n, err := svc.RenewActiveLeases(context.Background(), 200)
+	if err != nil || n != 501 || proxy.renewCalls != 501 {
+		t.Fatalf("renewed=%d proxy calls=%d err=%v; want all 501 active leases", n, proxy.renewCalls, err)
 	}
 }
 

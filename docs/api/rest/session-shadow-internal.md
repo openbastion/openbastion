@@ -171,7 +171,7 @@ type ShadowRepository interface {
     MarkShadowNotificationDelivered(ctx context.Context, sessionID, requestID string, at time.Time) (bool, error)
     ReserveShadowBudget(ctx context.Context, sessionID, requestID string, seconds int, at time.Time) (*ShadowBudget, error)
     StartShadowObservation(ctx context.Context, sessionID, requestID, leaseID string, observationDeadline, at time.Time) (bool, error)
-    ListActiveShadowLeases(ctx context.Context, limit int) ([]ShadowLeaseRef, error)
+    ListActiveShadowLeases(ctx context.Context, afterSessionID, afterRequestID string, limit int) ([]ShadowLeaseRef, error)
     EndShadowObservation(ctx context.Context, sessionID, requestID, terminalStatus, reasonCode string, at time.Time) (ShadowEndResult, bool, error)
     ReleaseShadowReservation(ctx context.Context, sessionID, requestID string) (bool, error)
 }

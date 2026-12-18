@@ -89,7 +89,7 @@ func TestPostgresShadowStore_LifecycleAndCumulativeBudgetAreBoundToSessionMAC(t 
 	if got.LeaseID != leaseID {
 		t.Fatalf("active lease id was not persisted: %q", got.LeaseID)
 	}
-	activeLeases, err := restartedStore.ListActiveShadowLeases(ctx, 10)
+	activeLeases, err := restartedStore.ListActiveShadowLeases(ctx, "", "", 10)
 	if err != nil || len(activeLeases) != 1 || activeLeases[0].SessionID != session.ID || activeLeases[0].RequestID != request.ID {
 		t.Fatalf("active lease discovery: refs=%+v err=%v", activeLeases, err)
 	}

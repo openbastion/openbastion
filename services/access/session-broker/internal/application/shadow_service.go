@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/openbastion/openbastion/services/access/session-broker/internal/domain"
@@ -38,9 +40,10 @@ type ShadowAttachCapability struct {
 }
 
 const (
-	ShadowProxyTicketTTL          = 15 * time.Second
-	ShadowProxyLeaseTTL           = 15 * time.Second
-	ShadowProxyLeaseRenewInterval = 5 * time.Second
+	ShadowProxyTicketTTL             = 15 * time.Second
+	ShadowProxyLeaseTTL              = 15 * time.Second
+	ShadowProxyLeaseRenewInterval    = 5 * time.Second
+	maxConcurrentShadowLeaseRenewals = 32
 )
 
 func newShadowLeaseID() (string, error) {
@@ -459,54 +462,98 @@ func (s *ShadowService) StartObservation(ctx context.Context, actorID string, ac
 // RenewActiveLeases refreshes active Proxy leases from the durable Broker projection. Each
 // row is re-read through GetShadowRequest so its signed session-bound digest is verified before
 // any renewal capability is sent to the deterministic Proxy owner.
+func (s *ShadowService) renewActiveLease(ctx context.Context, ref domain.ShadowLeaseRef) (bool, error) {
+	request, _, readErr := s.shadow.GetShadowRequest(ctx, ref.SessionID, ref.RequestID)
+	if readErr != nil {
+		return false, readErr
+	}
+	if request.Status != domain.ShadowActive || request.ObservationExpiresAt == nil {
+		return false, nil
+	}
+	if request.LeaseID == "" {
+		// Rolling upgrades may encounter an observation created before leases existed.
+		// Close it on the deterministic owner instead of silently leaving an unleased
+		// WebSocket alive; signed closure reconciliation follows when the outbox is available.
+		if revokeErr := s.proxy.RevokeShadowAttachment(ctx, request.Protocol, request.SessionID, request.ID); revokeErr != nil {
+			log.Printf("session-broker: legacy Shadow attachment revoke failed (session=%s request=%s): %v", ref.SessionID, ref.RequestID, revokeErr)
+			return false, nil
+		}
+		if _, _, endErr := s.ReportEnded(ctx, request.SessionID, request.ID, "lease_migration"); endErr != nil {
+			log.Printf("session-broker: legacy Shadow closure reconciliation failed (session=%s request=%s): %v", ref.SessionID, ref.RequestID, endErr)
+		}
+		return false, nil
+	}
+	if !s.now().UTC().Before(*request.ObservationExpiresAt) {
+		return false, nil
+	}
+	if renewErr := s.proxy.RenewShadowAttachment(ctx, request.Protocol, request.SessionID, request.ID, request.LeaseID, ShadowProxyLeaseTTL, *request.ObservationExpiresAt); renewErr != nil {
+		// Never interpret transport failure as success: the Proxy's local timer closes the observer.
+		log.Printf("session-broker: Shadow lease renewal failed (session=%s request=%s): %v", ref.SessionID, ref.RequestID, renewErr)
+		return false, nil
+	}
+	return true, nil
+}
+
 func (s *ShadowService) RenewActiveLeases(ctx context.Context, limit int) (int, error) {
 	if s.shadow == nil || s.proxy == nil || limit < 1 || limit > 500 {
 		return 0, domain.ErrUnavailable
 	}
-	refs, err := s.shadow.ListActiveShadowLeases(ctx, limit)
-	if err != nil {
-		return 0, err
-	}
 	renewed := 0
-	for _, ref := range refs {
-		request, _, readErr := s.shadow.GetShadowRequest(ctx, ref.SessionID, ref.RequestID)
-		if readErr != nil {
-			return renewed, readErr
+	cursor := domain.ShadowLeaseRef{}
+	for {
+		refs, err := s.shadow.ListActiveShadowLeases(ctx, cursor.SessionID, cursor.RequestID, limit)
+		if err != nil {
+			return renewed, err
 		}
-		if request.Status != domain.ShadowActive || request.ObservationExpiresAt == nil {
-			continue
+		if len(refs) == 0 {
+			return renewed, nil
 		}
-		if request.LeaseID == "" {
-			// Rolling upgrades may encounter an observation created before leases existed.
-			// Close it on the deterministic owner instead of silently leaving an unleased
-			// WebSocket alive; signed closure reconciliation follows when the outbox is available.
-			if revokeErr := s.proxy.RevokeShadowAttachment(ctx, request.Protocol, request.SessionID, request.ID); revokeErr != nil {
-				log.Printf("session-broker: legacy Shadow attachment revoke failed (session=%s request=%s): %v", ref.SessionID, ref.RequestID, revokeErr)
-				continue
-			}
-			if _, _, endErr := s.ReportEnded(ctx, request.SessionID, request.ID, "lease_migration"); endErr != nil {
-				log.Printf("session-broker: legacy Shadow closure reconciliation failed (session=%s request=%s): %v", ref.SessionID, ref.RequestID, endErr)
-			}
-			continue
+		var wg sync.WaitGroup
+		var pageRenewed atomic.Int64
+		var firstErr error
+		var errMu sync.Mutex
+		semaphore := make(chan struct{}, maxConcurrentShadowLeaseRenewals)
+		for _, ref := range refs {
+			semaphore <- struct{}{}
+			wg.Add(1)
+			go func(ref domain.ShadowLeaseRef) {
+				defer wg.Done()
+				defer func() { <-semaphore }()
+				wasRenewed, renewErr := s.renewActiveLease(ctx, ref)
+				if renewErr != nil {
+					errMu.Lock()
+					if firstErr == nil {
+						firstErr = renewErr
+					}
+					errMu.Unlock()
+					return
+				}
+				if wasRenewed {
+					pageRenewed.Add(1)
+				}
+			}(ref)
 		}
-		if !s.now().UTC().Before(*request.ObservationExpiresAt) {
-			continue
+		wg.Wait()
+		renewed += int(pageRenewed.Load())
+		if firstErr != nil {
+			return renewed, firstErr
 		}
-		if renewErr := s.proxy.RenewShadowAttachment(ctx, request.Protocol, request.SessionID, request.ID, request.LeaseID, ShadowProxyLeaseTTL, *request.ObservationExpiresAt); renewErr != nil {
-			// Never interpret transport failure as success: the Proxy's local timer closes the observer.
-			log.Printf("session-broker: Shadow lease renewal failed (session=%s request=%s): %v", ref.SessionID, ref.RequestID, renewErr)
-			continue
+		last := refs[len(refs)-1]
+		if last.SessionID < cursor.SessionID || (last.SessionID == cursor.SessionID && last.RequestID <= cursor.RequestID) {
+			return renewed, fmt.Errorf("%w: active Shadow lease pagination did not advance", domain.ErrConflict)
 		}
-		renewed++
+		cursor = last
+		if len(refs) < limit {
+			return renewed, nil
+		}
 	}
-	return renewed, nil
 }
 
 func (s *ShadowService) RunLeaseRenewal(ctx context.Context) {
 	ticker := time.NewTicker(ShadowProxyLeaseRenewInterval)
 	defer ticker.Stop()
 	for {
-		passCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
+		passCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		n, err := s.RenewActiveLeases(passCtx, 500)
 		cancel()
 		if n > 0 || err != nil {

@@ -443,11 +443,11 @@ func (s *PostgresStore) StartShadowObservation(ctx context.Context, sessionID, r
 	})
 }
 
-func (s *PostgresStore) ListActiveShadowLeases(ctx context.Context, limit int) ([]domain.ShadowLeaseRef, error) {
-	if ctx == nil || limit < 1 || limit > 500 {
+func (s *PostgresStore) ListActiveShadowLeases(ctx context.Context, afterSessionID, afterRequestID string, limit int) ([]domain.ShadowLeaseRef, error) {
+	if ctx == nil || limit < 1 || limit > 500 || (afterSessionID == "") != (afterRequestID == "") {
 		return nil, domain.ErrInvalidShadowRequest
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT session_id,id FROM session_shadow_requests WHERE status='active' ORDER BY observation_expires_at,session_id,id LIMIT $1`, limit)
+	rows, err := s.db.QueryContext(ctx, `SELECT session_id,id FROM session_shadow_requests WHERE status='active' AND (session_id,id) > ($1,$2) ORDER BY session_id,id LIMIT $3`, afterSessionID, afterRequestID, limit)
 	if err != nil {
 		return nil, fmt.Errorf("list active Shadow leases: %w", err)
 	}
