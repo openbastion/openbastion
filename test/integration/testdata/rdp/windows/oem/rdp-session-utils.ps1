@@ -10,6 +10,35 @@ function Write-RDPProcessDiagnostic {
   }
 }
 
+function Start-RDPNativeProcess {
+  [CmdletBinding()]
+  param(
+    [Parameter(Mandatory = $true)][string]$FilePath,
+    [string[]]$Arguments = @()
+  )
+
+  $startInfo = New-Object System.Diagnostics.ProcessStartInfo
+  $startInfo.FileName = $FilePath
+  # Callers use fixed, whitespace-free arguments: "session" or a numeric session ID.
+  $startInfo.Arguments = [string]::Join(' ', $Arguments)
+  $startInfo.UseShellExecute = $false
+  $startInfo.CreateNoWindow = $true
+  $startInfo.RedirectStandardOutput = $true
+  $startInfo.RedirectStandardError = $true
+
+  $process = New-Object System.Diagnostics.Process
+  $process.StartInfo = $startInfo
+  if (-not $process.Start()) {
+    throw "Failed to start native process: $FilePath"
+  }
+
+  return [pscustomobject]@{
+    Process = $process
+    StdoutTask = $process.StandardOutput.ReadToEndAsync()
+    StderrTask = $process.StandardError.ReadToEndAsync()
+  }
+}
+
 function Invoke-BoundedRdpProcess {
   [CmdletBinding()]
   param(
@@ -27,13 +56,14 @@ function Invoke-BoundedRdpProcess {
     TimedOut = $false
     Error = $null
   }
-  $token = [guid]::NewGuid().ToString('N')
-  $stdout = Join-Path ([System.IO.Path]::GetTempPath()) "openbastion-rdp-$token.out"
-  $stderr = Join-Path ([System.IO.Path]::GetTempPath()) "openbastion-rdp-$token.err"
+  $started = $null
   $process = $null
   try {
-    $process = Start-Process -FilePath $FilePath -ArgumentList $Arguments -NoNewWindow -PassThru `
-      -RedirectStandardOutput $stdout -RedirectStandardError $stderr -ErrorAction Stop
+    $started = Start-RDPNativeProcess -FilePath $FilePath -Arguments $Arguments
+    if ($null -eq $started -or $null -eq $started.Process) {
+      throw "Native process launcher returned no process for $Operation"
+    }
+    $process = $started.Process
     if (-not $process.WaitForExit($TimeoutMilliseconds)) {
       $result.TimedOut = $true
       $result.Error = "timed out after $TimeoutMilliseconds ms"
@@ -46,16 +76,14 @@ function Invoke-BoundedRdpProcess {
     }
 
     $result.ExitCode = $process.ExitCode
+    $result.Output = [string]$started.StdoutTask.GetAwaiter().GetResult()
+    $detail = ([string]$started.StderrTask.GetAwaiter().GetResult()).Trim()
     if ($result.ExitCode -ne 0) {
-      $detail = if (Test-Path -LiteralPath $stderr) { (Get-Content -LiteralPath $stderr -Raw -ErrorAction SilentlyContinue).Trim() } else { '' }
       $result.Error = "$Operation exited with code $($result.ExitCode): $detail"
       Write-RDPProcessDiagnostic -Log $Log -Message $result.Error
       return [pscustomobject]$result
     }
 
-    if (Test-Path -LiteralPath $stdout) {
-      $result.Output = Get-Content -LiteralPath $stdout -Raw -ErrorAction Stop
-    }
     $result.Succeeded = $true
     return [pscustomobject]$result
   } catch {
@@ -63,7 +91,9 @@ function Invoke-BoundedRdpProcess {
     Write-RDPProcessDiagnostic -Log $Log -Message "$Operation failed; continuing without its result: $($result.Error)"
     return [pscustomobject]$result
   } finally {
-    Remove-Item -LiteralPath $stdout, $stderr -Force -ErrorAction SilentlyContinue
+    if ($null -ne $process) {
+      try { $process.Dispose() } catch {}
+    }
   }
 }
 
