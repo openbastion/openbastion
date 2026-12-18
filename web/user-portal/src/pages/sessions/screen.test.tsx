@@ -4,6 +4,7 @@ import { Api } from "../../shared/api";
 import { App } from "../../app/App";
 import { validScreenAttach } from "./sessions";
 import { ScreenView } from "@openbastion/screen";
+import { remoteScreenFullscreenClass } from "@openbastion/ui";
 import { text as portalText } from "../../shared/text";
 
 // UP-05 (ADR-0162): the screen of an RDP or VNC session, opened from "Mes sessions". One click is
@@ -197,6 +198,16 @@ describe("User Portal — UP-05, the screen of a session (ADR-0162)", () => {
     await waitFor(() => expect(screen.getByText("1024 × 768 · 2 images · 106 o reçus par le navigateur")).toBeTruthy());
     expect(deps.draw).toHaveBeenCalledTimes(1);
     expect(deps.patch).toHaveBeenCalledTimes(1);
+  });
+
+  it("fills the display from the screen root's own utilities, which keeps its screen class (ADR-0167, family 35)", async () => {
+    const socket = new FakeSocket("ws://localhost/sessions/s1/screen", "openbastion.screen.v1");
+    const deps = { open: () => socket, decode: vi.fn(), draw: vi.fn(), patch: vi.fn() };
+    render(<ScreenView attach="/sessions/s1/screen" text={portalText.screen} onReconnect={vi.fn()} onClose={vi.fn()} deps={deps as never}
+      hud={{ account: "Serveur Windows", protocol: "rdp", expiresAt: inAnHour, onTerminate: vi.fn() }} />);
+    const root = document.querySelector("canvas.screen-canvas")!.parentElement!;
+    expect(root.classList.contains("screen")).toBe(true);
+    for (const utility of remoteScreenFullscreenClass.split(" ")) expect(root.classList.contains(utility)).toBe(true);
   });
 
   it("keeps shell shortcuts inside the remote screen keyboard", async () => {

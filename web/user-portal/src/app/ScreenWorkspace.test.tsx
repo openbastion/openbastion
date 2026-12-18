@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Api } from "../shared/api";
 import type { MySession } from "../pages/sessions/sessions";
 import { ScreenWorkspaceProvider, useScreenWorkspace } from "./ScreenWorkspace";
+import { screenWorkspaceClass, screenWorkspaceCountClass, screenWorkspaceHeaderClass, screenWorkspaceNoteClass, screenWorkspacePanelClass, screenWorkspaceTabClass, screenWorkspaceTabsClass } from "./screen-workspace-classes";
 
 vi.mock("@openbastion/screen", () => ({
   ScreenView: ({ attach, active, onClose, hud }: { attach: string; active: boolean; onClose: () => void; hud: { onTerminate: () => Promise<void> | void } }) => (
@@ -53,6 +54,27 @@ describe("remote screen workspace (ADR-0197 increment 3)", () => {
     fireEvent.click(screen.getByRole("tab", { name: /Server s2/ }));
     expect(screen.getByTestId("screen-s2").getAttribute("data-active")).toBe("true");
     expect(screen.getByTestId("screen-s4").getAttribute("data-active")).toBe("false");
+  });
+
+  it("draws the workspace, its tabs and panels from their own utilities, the panel keeping the name the browser test selects (ADR-0167, family 35)", async () => {
+    setup();
+    for (const id of ["s1", "s2"]) {
+      fireEvent.click(screen.getByRole("button", { name: `open-${id}` }));
+      await screen.findByTestId(`screen-${id}`);
+    }
+    const workspace = screen.getByRole("region", { name: /./ });
+    expect(workspace.className).toBe(screenWorkspaceClass);
+    expect(workspace.querySelector("header")!.className).toBe(screenWorkspaceHeaderClass);
+    expect(screen.getByRole("tablist").className).toBe(screenWorkspaceTabsClass);
+    for (const tab of screen.getAllByRole("tab")) expect(tab.parentElement!.className).toBe(screenWorkspaceTabClass);
+    expect(screen.getByRole("tablist").nextElementSibling!.className).toBe(screenWorkspaceCountClass);
+    const panels = screen.getAllByRole("tabpanel", { hidden: true });
+    expect(panels).toHaveLength(2);
+    for (const panel of panels) {
+      expect(panel.className).toBe(screenWorkspacePanelClass);
+      expect(panel.classList.contains("screen-workspace-panel")).toBe(true);
+      expect(panel.querySelector("p")!.className).toBe(`ob-muted ${screenWorkspaceNoteClass}`);
+    }
   });
 
   it("rejects a fifth screen without creating another Gateway connection", async () => {

@@ -2,6 +2,7 @@ import { FormEvent, useState } from "react";
 import { Alert, Button, Checkbox, Label, formActionsClass, hintClass } from "@openbastion/ui";
 import { Account, BrowserSFTPPolicy } from "../../shared/api";
 import { Modal } from "../../shared/ui/Modal";
+import { accountDialogFormClass } from "./account-dialog-classes";
 import { useAppTranslation } from "../../shared/i18n";
 
 // Browser SFTP is disabled on every account until an administrator explicitly grants each
@@ -38,9 +39,8 @@ export function BrowserSFTPPolicyDialog({
       onOpenChange={(open) => { if (!open && !working) onCancel(); }}
       title={t("accounts.browserSFTPPolicy.title", { id: account.id })}
       description={t("accounts.browserSFTPPolicy.description")}
-      className="browser-sftp-policy-dialog"
     >
-      <form className="screen-profile-form" onSubmit={submit} aria-label={t("accounts.browserSFTPPolicy.title", { id: account.id })}>
+      <form className={accountDialogFormClass} onSubmit={submit} aria-label={t("accounts.browserSFTPPolicy.title", { id: account.id })}>
         <fieldset>
           <legend>{t("accounts.browserSFTPPolicy.directions")}</legend>
           <Label className="check">

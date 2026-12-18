@@ -363,6 +363,14 @@ describe("form, feedback, surface, overlay, navigation, content, page and screen
       // The Infrastructure screen (family 32): utilities of pages/infrastructure/infrastructure-classes.ts; a value
       // the API cannot give carries `data-unavailable`, not a class.
       if (/(["'` ]|_\.)(infrastructure-(metrics|panels|connectors|table(-empty)?)|topology-(flow|node(--bastion|--target)?|targets|link|branch)|cluster-health(-row|-head|-track|-latency)?|is-unavailable)(["'` ]|\]|\$)/.test(text)) converted.push(file);
+      // The dialogs of section 19 (family 33): the new-access request and the screen choice are utilities of
+      // pages/sessions/sessions-classes.ts, the account dialogs' forms of pages/accounts/account-dialog-classes.ts;
+      // the hooks without a rule (`screen-profile-dialog`, `browser-sftp-policy-dialog`, `ssh-tunnel-policy-dialog`)
+      // are gone with them. Ids that start with these names (`screen-choice-hint-…`) are not classes.
+      if (/(["'` ]|_\.)(request-access-dialog|screen-profile-(dialog|form)|screen-choice|browser-sftp-policy-dialog|ssh-tunnel-policy-dialog)(["'` ]|\]|\$)/.test(text)) converted.push(file);
+      // The workspace of the remote screens (family 35): utilities of the User Portal's app/screen-workspace-classes.ts.
+      // The panel keeps `screen-workspace-panel`, without a rule, for the browser test that selects it.
+      if (/(["'` ]|_\.)(screen-workspace(-(header|tabs|tab|count|notice|toast|note|recorded))?)(["'` ]|\]|\$)/.test(text)) converted.push(file);
       // The reference filter bar (family 24): utilities of shared/ui/reference-classes.ts.
       if (/["'` ](reference-(table-toolbar|search|select|toolbar-action))["'` ]/.test(text)) converted.push(file);
       // The builder's id (`account-filter-builder`, its trigger's aria-controls) is not a class.
