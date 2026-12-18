@@ -228,7 +228,7 @@ func screenThroughGraphics(t *testing.T, codec *RDPCodec, cred *proxycore.Creden
 	// On Windows, the first RDP frame can precede the interactive shell and its Notepad window.
 	// Wait for the white editor area before typing; otherwise a black desktop can make the graphics
 	// pipeline look broken even though it opened and delivered frames correctly.
-	if _, windowsTarget := session.(*rdpScreenSessionAdapter); windowsTarget {
+	if os.Getenv("RDP_WINDOWS_CONTAINER") != "" {
 		ready := false
 		for deadline := time.Now().Add(60 * time.Second); !ready; {
 			if len(before.PNG) > 0 {
