@@ -1,4 +1,5 @@
-import { Button, Label, Select, Slider, formActionsClass, hintClass } from "@openbastion/ui";
+import { Button, Label, Select, Slider, cn, formActionsClass, hintClass } from "@openbastion/ui";
+import { replayControlsClass } from "./replay-classes";
 import { useAppTranslation } from "../../shared/i18n";
 
 // The controls of a replay, under its frame (ADR-0088): play or pause, step, position, speed, and
@@ -31,7 +32,7 @@ export function ReplayControls({
   const { t, i18n } = useAppTranslation();
   return (
     <>
-      <div className={`${formActionsClass} replay-controls`}>
+      <div className={cn(formActionsClass, replayControlsClass)}>
         <Button variant="primary" onClick={onPlay}>
           {playing ? t("replay.pause") : t("replay.play")}
         </Button>

@@ -4,6 +4,7 @@ import { keysymOf, rfbButtons, scancodeOf } from "./keys";
 import { Alert as InlineNotice, Button, Label, Textarea, formActionsClass, hintClass,
   remoteScreenFullscreenClass, remoteScreenHudClass, remoteScreenHudIdentityClass, remoteScreenHudMainClass, remoteScreenHudMetricsClass,
   remoteScreenHudPanelClass, remoteScreenHudRecordedClass, remoteScreenHudRemainingClass, remoteScreenToolbarFallbackClass,
+  remoteScreenClipboardClass, remoteScreenClipboardHistoryClass,
 } from "@openbastion/ui";
 
 // What the screen says, given by the application (ADR-0162 §2): each keeps its words and language.
@@ -703,7 +704,7 @@ export function ScreenView({ attach, text, onReconnect, onClose, renderPaste, de
         </div>
       ) : null}
       {phase.name === "live" && (clipboardTo || clipboardFrom) && (!hud || clipboardOpen) ? (
-        <section className="screen-clipboard" aria-label={text.clipboard.aria}>
+        <section className={remoteScreenClipboardClass} aria-label={text.clipboard.aria}>
           <p data-slot="hint" className={hintClass}>{text.clipboard.hint}</p>
           <div className={formActionsClass}>
             {clipboardTo && pasteDraft === null ? <Button onClick={startPaste}>{text.clipboard.pasteToTarget}</Button> : null}
@@ -726,7 +727,7 @@ export function ScreenView({ attach, text, onReconnect, onClose, renderPaste, de
           ) : null}
           {clipboardNotice ? <InlineNotice tone={clipboardNotice.tone}>{clipboardNotice.text}</InlineNotice> : null}
           {clipboardEntries.length > 0 ? (
-            <ul className="screen-clipboard-history" aria-label={text.clipboard.historyAria}>
+            <ul className={remoteScreenClipboardHistoryClass} aria-label={text.clipboard.historyAria}>
               {clipboardEntries.map((entry) => (
                 <li key={entry.sequence.toString()}>
                   <span>{entry.direction === "to-target" ? text.clipboard.pastedToTarget : text.clipboard.copiedFromTarget}</span>
