@@ -7412,3 +7412,13 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
   - `make ui-test ui-build` vert (517, 318).
 - **Décision du propriétaire** (famille 36) : la densité compacte reste limitée à la barre latérale, à l'identique.
 - **Suite** : le reste de la section 03 (bouton de page, écran et canevas, presse-papiers, marqueurs d'événements, relecture), la décision sur les coins de la barre sous 760 px, celle sur `ob-muted`.
+
+## 18 décembre 2026 — ADR-0167 : coins de la barre flottante arrondis à 6 px
+
+- **Fait** : sous 760 px, la barre flottante de l'écran distant prend le rayon `rounded-md` (jeton `--ob-radius-md`, 6 px) au lieu des coins carrés écrits par la famille 37. Choix du propriétaire, comme pour le filtre des comptes (famille 13) ; changement visible voulu, dans sa propre PR.
+- **Vérifié** :
+  - Planche de la famille 37 contre `main` : 96 écarts, tous les rayons de la racine de la barre (0 → 6 px) à 760, 700 et 400 px ; aucun autre sur 6 640 relevés.
+  - Moitié statique : une règle ajoutée de chaque côté, aucune retirée (la variante carrée sert encore la navigation mobile du shell), ordre identique. CSS : Admin UI 156,51 → 156,59 ko, portail 101,97 → 102,05 ko.
+  - Test rouge avant le changement (la barre ne portait pas `rounded-md`), vert après ; il lit aussi la CSS compilée. `make ui-test ui-build` vert (518, 318).
+- **Constaté** : Tailwind lit aussi les fichiers de test ; un test qui nomme une classe entière la fait construire. Le test vérifie l'absence d'un autre rayon par un préfixe incomplet, qui ne construit rien.
+- **Suite** : le reste de la section 03 (bouton de page, écran et canevas, presse-papiers, marqueurs d'événements, relecture), puis la décision sur `ob-muted`.
