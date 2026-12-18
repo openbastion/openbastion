@@ -133,6 +133,92 @@ func TestShadowObserverHubRejectsDuplicateAndClosesOnRevokeOrEnd(t *testing.T) {
 	}
 }
 
+func TestShadowObserverHubLeaseExpiresAndClosesOnlyObserver(t *testing.T) {
+	hub := NewShadowObserverHub()
+	now := time.Now().UTC()
+	hub.Publish("lease-session", screenstream.Message{Type: screenstream.TypeHello, SessionID: "lease-session", Protocol: screenstream.ProtocolVNC, Timestamp: now, ExpiresAt: now.Add(time.Hour)})
+	expired := make(chan struct{}, 1)
+	if err := hub.ArmLease("lease-session", "request-lease", "lease-opaque", time.Second, now.Add(5*time.Second), func(sessionID, requestID string) {
+		if sessionID != "lease-session" || requestID != "request-lease" {
+			t.Errorf("expiry callback binding = %s/%s", sessionID, requestID)
+		}
+		expired <- struct{}{}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	observer, err := hub.Subscribe("lease-session", "request-lease")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer observer.Close()
+	<-observer.Frames() // HELLO
+	select {
+	case end, ok := <-observer.Frames():
+		if !ok || end.Type != screenstream.TypeEnd || end.Text != "shadow_lease_expired" {
+			t.Fatalf("observer did not receive lease-expiry END: %+v open=%v", end, ok)
+		}
+		if _, stillOpen := <-observer.Frames(); stillOpen {
+			t.Fatal("observer stream remained open after lease-expiry END")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("observer WebSocket stream remained open after lease expiry")
+	}
+	select {
+	case <-expired:
+	case <-time.After(time.Second):
+		t.Fatal("lease expiry callback was not delivered")
+	}
+	// The primary session remains active and can arm a later, distinct observation.
+	if err := hub.Arm("lease-session", "request-next"); err != nil {
+		t.Fatalf("lease expiry disarmed the primary screen session: %v", err)
+	}
+}
+
+func TestShadowObserverHubRenewalExtendsLeaseButNeverPastBusinessDeadline(t *testing.T) {
+	hub := NewShadowObserverHub()
+	now := time.Now().UTC()
+	absoluteDeadline := now.Add(1800 * time.Millisecond)
+	hub.Publish("renew-session", screenstream.Message{Type: screenstream.TypeHello, SessionID: "renew-session", Protocol: screenstream.ProtocolRDP, Timestamp: now, ExpiresAt: now.Add(time.Hour)})
+	expired := make(chan struct{}, 1)
+	if err := hub.ArmLease("renew-session", "request-renew", "lease-renew", time.Second, absoluteDeadline, func(string, string) { expired <- struct{}{} }); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(600 * time.Millisecond)
+	deadline, err := hub.RenewLease("renew-session", "request-renew", "lease-renew", time.Second, absoluteDeadline)
+	if err != nil {
+		t.Fatalf("renew valid lease: %v", err)
+	}
+	if deadline.After(absoluteDeadline) {
+		t.Fatalf("renewal exceeded business deadline: got %s, max %s", deadline, absoluteDeadline)
+	}
+	time.Sleep(550 * time.Millisecond) // past the original one-second lease expiry
+	select {
+	case <-expired:
+		t.Fatal("renewed lease expired at its previous deadline")
+	default:
+	}
+	select {
+	case <-expired:
+	case <-time.After(time.Second):
+		t.Fatal("renewed lease did not expire at its capped deadline")
+	}
+}
+
+func TestShadowObserverHubRenewalCannotResurrectRevokedLease(t *testing.T) {
+	hub := NewShadowObserverHub()
+	now := time.Now().UTC()
+	hub.Publish("lease-session", screenstream.Message{Type: screenstream.TypeHello, SessionID: "lease-session", Protocol: screenstream.ProtocolRDP, Timestamp: now, ExpiresAt: now.Add(time.Hour)})
+	if err := hub.ArmLease("lease-session", "request-lease", "lease-opaque", time.Second, now.Add(5*time.Second), nil); err != nil {
+		t.Fatal(err)
+	}
+	if n := hub.Revoke("lease-session", "request-lease"); n != 0 {
+		t.Fatalf("revoke without an attached observer removed %d", n)
+	}
+	if _, err := hub.RenewLease("lease-session", "request-lease", "lease-opaque", time.Second, now.Add(5*time.Second)); err == nil {
+		t.Fatal("renewal resurrected a revoked lease")
+	}
+}
+
 func TestPendingShadowSessionsTicketIsOneUseBoundAndRevocable(t *testing.T) {
 	pending := NewPendingShadowSessions()
 	now := time.Now().UTC()

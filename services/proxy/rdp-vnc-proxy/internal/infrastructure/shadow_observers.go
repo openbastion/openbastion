@@ -16,6 +16,7 @@ var (
 	ErrShadowObserverLimit     = errors.New("rdp-vnc-proxy: Shadow observer limit reached")
 	ErrShadowObserverDuplicate = errors.New("rdp-vnc-proxy: Shadow request already has an observer")
 	ErrInvalidShadowTicket     = errors.New("rdp-vnc-proxy: Shadow ticket is unknown, expired, or already used")
+	ErrInvalidShadowLease      = errors.New("rdp-vnc-proxy: Shadow lease is unknown, expired, or revoked")
 )
 
 const (
@@ -106,6 +107,10 @@ type shadowSessionFrames struct {
 	interested      bool
 	requestID       string
 	requestKeyFrame func()
+	leaseID         string
+	leaseExpiresAt  time.Time
+	leaseTimer      *time.Timer
+	onLeaseExpired  func(string, string)
 	hello           *screenstream.Message
 	keyframe        *screenstream.Message
 	deltas          []screenstream.Message
@@ -146,7 +151,7 @@ func (h *ShadowObserverHub) Arm(sessionID, requestID string) error {
 		h.mu.Unlock()
 		return ErrShadowSessionInactive
 	}
-	if state.interested && state.requestID != requestID {
+	if state.interested && (state.requestID != requestID || state.leaseID != "") {
 		h.mu.Unlock()
 		return ErrShadowSessionArmed
 	}
@@ -168,6 +173,106 @@ func (h *ShadowObserverHub) Arm(sessionID, requestID string) error {
 		requestKeyFrame()
 	}
 	return nil
+}
+
+// ArmLease arms the existing screen stream and installs the Proxy-local lifetime lease.
+// time.AfterFunc uses the process monotonic clock for the relative TTL; the absolute
+// Broker deadline remains an independent wall-clock upper bound.
+func (h *ShadowObserverHub) ArmLease(sessionID, requestID, leaseID string, ttl time.Duration, absoluteDeadline time.Time, onExpired func(string, string)) error {
+	if leaseID == "" || ttl < time.Second || ttl > time.Minute || absoluteDeadline.IsZero() {
+		return ErrInvalidShadowLease
+	}
+	now := time.Now()
+	if !absoluteDeadline.After(now) {
+		return ErrInvalidShadowLease
+	}
+	deadline := now.Add(ttl)
+	if deadline.After(absoluteDeadline) {
+		deadline = absoluteDeadline
+	}
+	if err := h.Arm(sessionID, requestID); err != nil {
+		return err
+	}
+	h.mu.Lock()
+	state := h.sessions[sessionID]
+	if state == nil || !state.active || !state.interested || state.requestID != requestID || state.leaseID != "" {
+		h.mu.Unlock()
+		return ErrInvalidShadowLease
+	}
+	state.leaseID = leaseID
+	state.leaseExpiresAt = deadline
+	state.onLeaseExpired = onExpired
+	state.leaseTimer = time.AfterFunc(time.Until(deadline), func() { h.expireLease(sessionID, requestID, leaseID) })
+	h.mu.Unlock()
+	return nil
+}
+
+// RenewLease extends only the matching live lease. A revoked, expired, or replaced lease
+// cannot be recreated by a delayed Broker heartbeat.
+func (h *ShadowObserverHub) RenewLease(sessionID, requestID, leaseID string, ttl time.Duration, absoluteDeadline time.Time) (time.Time, error) {
+	if leaseID == "" || ttl < time.Second || ttl > time.Minute || absoluteDeadline.IsZero() {
+		return time.Time{}, ErrInvalidShadowLease
+	}
+	now := time.Now()
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	state := h.sessions[sessionID]
+	if state == nil || !state.active || !state.interested || state.requestID != requestID ||
+		state.leaseID != leaseID || state.leaseTimer == nil || !now.Before(state.leaseExpiresAt) || !now.Before(absoluteDeadline) {
+		return time.Time{}, ErrInvalidShadowLease
+	}
+	deadline := now.Add(ttl)
+	if deadline.After(absoluteDeadline) {
+		deadline = absoluteDeadline
+	}
+	if !deadline.After(now) {
+		return time.Time{}, ErrInvalidShadowLease
+	}
+	if !state.leaseTimer.Stop() {
+		return time.Time{}, ErrInvalidShadowLease
+	}
+	state.leaseExpiresAt = deadline
+	state.leaseTimer.Reset(time.Until(deadline))
+	return deadline.UTC(), nil
+}
+
+func (h *ShadowObserverHub) expireLease(sessionID, requestID, leaseID string) {
+	h.mu.Lock()
+	state := h.sessions[sessionID]
+	if state == nil || !state.active || !state.interested || state.requestID != requestID || state.leaseID != leaseID {
+		h.mu.Unlock()
+		return
+	}
+	if remaining := time.Until(state.leaseExpiresAt); remaining > 0 {
+		state.leaseTimer.Reset(remaining)
+		h.mu.Unlock()
+		return
+	}
+	callback := state.onLeaseExpired
+	if state.leaseTimer != nil {
+		state.leaseTimer.Stop()
+	}
+	for id, observer := range state.observers {
+		drainShadowObserver(observer.frames)
+		sendShadowEndMessage(observer.frames, screenstream.Message{Type: screenstream.TypeEnd, Sequence: state.lastSequence + 1, Timestamp: time.Now().UTC(), EndCode: screenstream.EndCodeSessionRevoked, Text: "shadow_lease_expired"})
+		delete(state.observers, id)
+	}
+	state.interested = false
+	state.requestID = ""
+	state.leaseID = ""
+	state.leaseExpiresAt = time.Time{}
+	state.leaseTimer = nil
+	state.onLeaseExpired = nil
+	state.keyframe = nil
+	state.deltas = nil
+	state.deltaBytes = 0
+	if !state.active {
+		delete(h.sessions, sessionID)
+	}
+	h.mu.Unlock()
+	if callback != nil {
+		callback(sessionID, requestID)
+	}
 }
 
 // SetKeyFrameRequester binds the active protocol session's key-frame operation to its
@@ -203,6 +308,13 @@ func (h *ShadowObserverHub) Disarm(sessionID, requestID string) int {
 	}
 	state.interested = false
 	state.requestID = ""
+	if state.leaseTimer != nil {
+		state.leaseTimer.Stop()
+	}
+	state.leaseTimer = nil
+	state.leaseID = ""
+	state.leaseExpiresAt = time.Time{}
+	state.onLeaseExpired = nil
 	state.keyframe = nil
 	state.deltas = nil
 	state.deltaBytes = 0
@@ -287,6 +399,13 @@ func (h *ShadowObserverHub) Publish(sessionID string, message screenstream.Messa
 		state.active = false
 		state.interested = false
 		state.requestID = ""
+		if state.leaseTimer != nil {
+			state.leaseTimer.Stop()
+		}
+		state.leaseTimer = nil
+		state.leaseID = ""
+		state.leaseExpiresAt = time.Time{}
+		state.onLeaseExpired = nil
 		state.hello = nil
 		state.requestKeyFrame = nil
 		state.keyframe = nil
