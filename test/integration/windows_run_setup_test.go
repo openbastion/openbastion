@@ -174,7 +174,7 @@ func stopInteractiveSessionsFunction(t *testing.T) string {
 	return text[start : start+end+2]
 }
 
-func TestWindowsRunSetup_DoesNotLogOffConnectingConsoleSession(t *testing.T) {
+func TestWindowsRunSetup_DelegatesSessionCleanupToBoundedHelper(t *testing.T) {
 	function := stopInteractiveSessionsFunction(t)
 	pwsh, err := exec.LookPath("pwsh")
 	if err != nil {
@@ -184,13 +184,13 @@ func TestWindowsRunSetup_DoesNotLogOffConnectingConsoleSession(t *testing.T) {
 		t.Skip("pwsh not here (the CI runners have it)")
 	}
 	script := "$ErrorActionPreference = 'Stop'\n" +
-		"$script:loggedOff = @()\n" +
-		"function Say($text) {}\n" +
-		"function query { \"SESSIONNAME USERNAME ID STATE\" + [Environment]::NewLine + \"services 0 Disc\" + [Environment]::NewLine + \"console 2 Conn\" + [Environment]::NewLine + \"rdp-tcp#0 operator 1 Active\" + [Environment]::NewLine + \"rdp-tcp#1 former 3 Disc\" }\n" +
-		"function logoff([int]$id) { $script:loggedOff += $id }\n" +
+		"$script:said = @()\n" +
+		"function Say($text) { $script:said += $text }\n" +
+		"function Stop-RDPSessions { param([scriptblock]$Log) $script:helperCalled = $true; & $Log 'bounded helper invoked'; [pscustomobject]@{ Succeeded = $true; SessionIds = [int[]]@(1,3); Error = $null } }\n" +
 		function +
 		"\nStop-InteractiveRDPSessions\n" +
-		"\"LOGGEDOFF: $($script:loggedOff -join ',')\"\n"
+		"if (-not $script:helperCalled) { throw 'bounded session helper was not called' }\n" +
+		"$script:said | ForEach-Object { \"SAID: $_\" }\n"
 	file := filepath.Join(t.TempDir(), "sessions.ps1")
 	if err := os.WriteFile(file, []byte(script), 0o600); err != nil {
 		t.Fatal(err)
