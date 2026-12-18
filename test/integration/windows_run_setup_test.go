@@ -199,8 +199,9 @@ func TestWindowsRunSetup_DelegatesSessionCleanupToBoundedHelper(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	if !strings.Contains(string(out), "LOGGEDOFF: 1,3") {
-		t.Fatalf("only authenticated Active/Disc sessions should be logged off; Conn and session 0 must remain untouched\n%s", out)
+	output := string(out)
+	if !strings.Contains(output, "SAID: bounded helper invoked") || !strings.Contains(output, "SAID: interactive sessions logged off: 1, 3") {
+		t.Fatalf("run-setup should delegate session cleanup to the bounded helper and report its result\n%s", out)
 	}
 }
 
