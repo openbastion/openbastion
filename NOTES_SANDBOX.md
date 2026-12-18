@@ -7367,3 +7367,19 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
   - Moitié statique : Admin UI 1 954 → 1 954 règles (3 retirées, 3 ajoutées), ordre identique. CSS : Admin UI 157,42 → 157,22 ko, portail 99,66 → 99,46 ko.
   - `make ui-test ui-build` vert (516, 314).
 - **Suite** : la section 03 (fondations applicatives) et l'espace des écrans en plein cadre, puis la décision du propriétaire sur `ob-muted`.
+
+## 18 décembre 2026 — ADR-0167, famille 35 : écrans en plein cadre et espace des écrans
+
+- **Fait** : le plein cadre de l'écran distant est `remoteScreenFullscreenClass` de `@openbastion/ui`, posée sur la racine de `ScreenView` ; l'espace des écrans du portail (onglets, panneaux, avis, toast) est écrit dans `app/screen-workspace-classes.ts`. 20 règles et un bloc `@media` quittent `styles.css`.
+- **Constaté** :
+  - `@openbastion/screen` n'est lu par aucune application pour ses classes : la classe vit dans `@openbastion/ui`, que l'écran importe déjà ;
+  - le panneau garde `screen-workspace-panel`, sans règle, car le test de navigateur VNC le sélectionne ;
+  - le canevas en plein cadre garde son poids (0,3,0) sur la règle de taille réelle (0,2,0) ;
+  - le CSS du portail grossit de 1,5 ko : les variantes en utilitaires pèsent plus que les règles.
+- **Vérifié** :
+  - Planche (balisage de l'espace, sept modes, quatre cas dont le plein cadre réel par l'API Fullscreen) : 2 678 relevés, 0 écart.
+  - Routes : 0 écart sur 95 009 relevés, et 0 sur 6 848 à 400 px.
+  - Contre-épreuves : ancien balisage, 28 992 écarts ; les deux tests du portail et la garde échouent sur l'ancien balisage.
+  - Moitié statique : Admin UI 1 954 → 1 946 règles, portail 1 154 → 1 188, ordre identique. CSS : Admin UI 157,22 → 155,72 ko, portail 99,46 → 100,95 ko.
+  - `make ui-test ui-build` vert (516, 316).
+- **Suite** : la section 03 (fondations applicatives, dont la vue d'écran et sa barre flottante) et les règles de densité compacte, puis la décision du propriétaire sur `ob-muted`.
