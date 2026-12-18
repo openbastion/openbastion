@@ -232,8 +232,16 @@ func clipboardAgainstWindows(t *testing.T, client *rdp.CredSSPClientSession, use
 			time.Sleep(250 * time.Millisecond)
 		}
 	}
-	if !client.ClipboardReady() {
-		t.Fatal("Windows did not open its clipboard (no Monitor Ready) in 10 s")
+	for deadline := time.Now().Add(10 * time.Second); !client.ClipboardReady(); {
+		select {
+		case err := <-stopped:
+			t.Fatalf("the session ended waiting for Windows' clipboard: %v", err)
+		default:
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("Windows did not open its clipboard (no Monitor Ready) in 10 s")
+		}
+		time.Sleep(250 * time.Millisecond)
 	}
 	// A session can report the clipboard channel ready before the interactive shell and Notepad
 	// have painted the desktop. Do not send input to a guessed coordinate on a black/empty frame:
