@@ -7322,3 +7322,64 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
   - Moitié statique : Admin UI 1 931 → 1 930 règles, portail 1 223 → 1 192, ordre identique. CSS : Admin UI 157,61 → 156,48 ko, portail 106,50 → 103,16 ko.
   - `make ui-test ui-build` vert (513, 314).
 - **Suite** : la section 19 (infrastructure), puis la décision du propriétaire sur `ob-muted`.
+
+## 18 décembre 2026 — ADR-0167, famille 32 : infrastructure (section 19)
+
+- **Fait** : l'écran « Infrastructure » (indicateurs, panneaux, topologie, santé du cluster, carte des connecteurs et ligne vide de son tableau) est écrit en utilitaires dans `pages/infrastructure/infrastructure-classes.ts`. 31 règles quittent `styles.css`. Restent dans la section 19 les dialogues `request-access-dialog`, `screen-profile-*` et `screen-choice` (famille 33).
+- **Constaté** :
+  - le nœud du bastion remplaçait par l'ordre, à poids égal, le fond, la bordure et les couleurs du nœud commun : il se compose après lui par `cn` (test) ;
+  - la carte des connecteurs et le fait de latence remplaçaient par l'ordre la marge de `ReferenceCard` et de `ReferenceFacts` : leurs `[padding:…]` et `[margin:…]` passent par le `cn` du composant (test) ;
+  - `is-unavailable` devient l'attribut `data-unavailable`, atteint au même poids (0,2,0) ;
+  - la ligne vide du tableau garde son poids (0,2,2) devant la cellule du tableau de référence, par `data-slot="table-empty"` ;
+  - les traits de la topologie sont des `::before` (`before:content-['']`), relevés par la capture.
+- **Vérifié** :
+  - Planche (écran réel, dix modes, quatre cas : 128 comptes avec et sans navigation, chargement, erreur) : 47 026 relevés, 0 écart.
+  - Routes : 0 écart sur 95 009 relevés, et 0 sur 6 848 à 400 px.
+  - Contre-épreuves : ancien balisage, 49 883 écarts ; bastion sans `cn`, 1 634 ; ligne vide sans `data-slot`, 1 594 ; la garde et le test de composition échouent quand on retire ce qu'ils protègent.
+  - Moitié statique : Admin UI 1 930 → 1 941 règles, portail 1 192 → 1 162, ordre identique. CSS : Admin UI 156,48 → 156,66 ko, portail 103,16 → 100,34 ko.
+  - `make ui-test ui-build` vert (514, 314).
+- **Suite** : la famille 33 (dialogues de la section 19), puis la décision du propriétaire sur `ob-muted`.
+
+## 18 décembre 2026 — ADR-0167, famille 33 : dialogues de la section 19
+
+- **Fait** : le dialogue de demande d'accès et le choix d'écran d'une session RDP sont écrits en utilitaires dans `pages/sessions/sessions-classes.ts`, et les formulaires des dialogues de compte (profil d'écran, politique SFTP, tunnel SSH) dans `pages/accounts/account-dialog-classes.ts`. 8 règles quittent `styles.css` ; la section 19 n'a plus de règle.
+- **Constaté** :
+  - le dialogue de demande remplaçait par l'ordre la largeur du dialogue : elle passe par le `cn` de `DialogContent` (test) ;
+  - `.screen-profile-dialog` posait la largeur que le dialogue a déjà : non réécrite ; les crochets sans règle (`screen-profile-dialog`, `browser-sftp-policy-dialog`, `ssh-tunnel-policy-dialog`) quittent le balisage ;
+  - la planche du dialogue de demande, ouverte sur les sessions en direct, dépend de l'heure (les filtres de date partent de maintenant) : son horloge est figée.
+- **Vérifié** :
+  - Planche (composants réels, huit modes, sept cas) : 32 420 relevés, 0 écart.
+  - Routes : 0 écart sur 95 009 relevés, et 0 sur 6 848 à 400 px.
+  - Contre-épreuves : ancien balisage, 9 104 écarts ; `border-0`, 160 ; `DialogContent` sans `cn`, 0 (l'ordre de génération de Tailwind tient la largeur ; le test du dialogue fige `cn` et échoue sans lui) ; la garde échoue quand `screen-choice` revient.
+  - Correction : le script de comparaison comptait les captures absentes du côté d'une contre-épreuve comme des écarts. Contre-épreuves de la famille 32 corrigées : 49 845, 1 596 et 1 556 écarts (38 de moins chacune) ; celles des familles précédentes sont des majorants. Planches et routes, ensembles complets, non touchées.
+  - Moitié statique : Admin UI 1 941 → 1 954 règles, ordre identique. CSS : Admin UI 156,66 → 157,42 ko, portail 100,34 → 99,66 ko (1 162 → 1 154 règles).
+  - `make ui-test ui-build` vert (515, 314).
+- **Suite** : ce qui reste de `styles.css` (section 03, inventaire de la section 10, espace des écrans en plein cadre), et la décision du propriétaire sur `ob-muted`.
+
+## 18 décembre 2026 — ADR-0167, famille 34 : consignes de la page (section 10)
+
+- **Fait** : le résumé des consignes repliables d'une tête de page porte ses utilitaires (`pageHintsSummaryClass`, `@openbastion/ui`), dans `AppPageHead` et dans `PageHead` de l'Admin UI. 3 règles quittent `styles.css` ; la section 10 n'a plus de règle.
+- **Constaté** : aucune autre règle n'atteint un `summary` ; la règle de focus de la page (0,1,0), couleurs forcées comprises, cède à `focus-visible:` (0,2,0) comme elle cédait à l'ancienne règle.
+- **Vérifié** :
+  - Planche (composants réels, sept modes, deux cas : replié, déplié) : 2 458 relevés, 0 écart, survol et focus du résumé compris.
+  - Routes : 0 écart sur 95 009 relevés, et 0 sur 6 848 à 400 px.
+  - Contre-épreuves : ancien balisage, 6 932 écarts ; le test des têtes de page échoue quand l'une perd la classe.
+  - Moitié statique : Admin UI 1 954 → 1 954 règles (3 retirées, 3 ajoutées), ordre identique. CSS : Admin UI 157,42 → 157,22 ko, portail 99,66 → 99,46 ko.
+  - `make ui-test ui-build` vert (516, 314).
+- **Suite** : la section 03 (fondations applicatives) et l'espace des écrans en plein cadre, puis la décision du propriétaire sur `ob-muted`.
+
+## 18 décembre 2026 — ADR-0167, famille 35 : écrans en plein cadre et espace des écrans
+
+- **Fait** : le plein cadre de l'écran distant est `remoteScreenFullscreenClass` de `@openbastion/ui`, posée sur la racine de `ScreenView` ; l'espace des écrans du portail (onglets, panneaux, avis, toast) est écrit dans `app/screen-workspace-classes.ts`. 20 règles et un bloc `@media` quittent `styles.css`.
+- **Constaté** :
+  - `@openbastion/screen` n'est lu par aucune application pour ses classes : la classe vit dans `@openbastion/ui`, que l'écran importe déjà ;
+  - le panneau garde `screen-workspace-panel`, sans règle, car le test de navigateur VNC le sélectionne ;
+  - le canevas en plein cadre garde son poids (0,3,0) sur la règle de taille réelle (0,2,0) ;
+  - le CSS du portail grossit de 1,5 ko : les variantes en utilitaires pèsent plus que les règles.
+- **Vérifié** :
+  - Planche (balisage de l'espace, sept modes, quatre cas dont le plein cadre réel par l'API Fullscreen) : 2 678 relevés, 0 écart.
+  - Routes : 0 écart sur 95 009 relevés, et 0 sur 6 848 à 400 px.
+  - Contre-épreuves : ancien balisage, 28 992 écarts ; les deux tests du portail et la garde échouent sur l'ancien balisage.
+  - Moitié statique : Admin UI 1 954 → 1 946 règles, portail 1 154 → 1 188, ordre identique. CSS : Admin UI 157,22 → 155,72 ko, portail 99,46 → 100,95 ko.
+  - `make ui-test ui-build` vert (516, 316).
+- **Suite** : la section 03 (fondations applicatives, dont la vue d'écran et sa barre flottante) et les règles de densité compacte, puis la décision du propriétaire sur `ob-muted`.

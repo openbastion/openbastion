@@ -3,7 +3,7 @@ import { ApiError, Page, ScreenChoice, Session, SessionAlertSummary, SshTicket, 
 import {
   alertTabBadgeClass, decisionActionsClass, detailClass, detailHeadingClass, emptyClass, emptyIconClass, itemAccountClass, itemClass,
   itemMetaClass, itemTopClass, listClass, listStateClass, panelHeadingClass, queueClass, searchClass, searchRowClass, sessionTabsClass,
-  truncatedClass, workspaceClass,
+  requestAccessDialogClass, truncatedClass, workspaceClass,
 } from "./sessions-classes";
 import { Notice } from "../../shared/Notice";
 import { useSignedIn } from "../../shared/session";
@@ -465,7 +465,7 @@ export function Sessions({
             onOpenChange={setRequestFormOpen}
             title={t("sessions.live.newRequest")}
             description={t("sessions.live.requestModalDescription")}
-            className="request-access-dialog"
+            className={requestAccessDialogClass}
           >
             <SessionRequest onDone={(session) => {
               setLookup(session.id);

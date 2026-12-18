@@ -145,3 +145,20 @@ export const recordingPreviewFooterClass = "flex items-center justify-between ga
 export const recordingFooterClass = "m-0 [padding:0.7rem_var(--ob-reference-card-padding-x)_0] text-fg-secondary border-t border-t-edge text-[0.72rem]";
 // On the hint: `cn` replaces its padding.
 export const recordingTruncatedClass = "pt-0 px-[var(--ob-reference-card-padding-x)] pb-[1rem]";
+
+// The new-access request opens in the design system's modal, wider than its default: `cn` replaces
+// the dialog's width. The dialog holds one form, the reference card's, reached by its slot one step
+// heavier than the card's utilities, `[&_[data-slot=form]]:` (0,2,0), as `.request-access-dialog
+// [data-slot="form"]` did (ADR-0167, family 33).
+export const requestAccessDialogClass = [
+  "w-[min(46rem,calc(100vw-2rem))]",
+  "[&_[data-slot=form]]:m-0 [&_[data-slot=form]]:p-0 [&_[data-slot=form]]:bg-transparent [&_[data-slot=form]]:[border:0] [&_[data-slot=form]]:[box-shadow:none]",
+].join(" ");
+
+// The operator's screen choice on an active RDP session (ADR-0132): a fieldset whose legend and hint
+// keep the weight of `.screen-choice legend` (0,1,1) and `.screen-choice [data-slot="hint"]` (0,2,0).
+export const screenChoiceClass = [
+  "grid grid-cols-[repeat(auto-fit,minmax(12rem,1fr))] gap-[0.4rem] [margin:var(--ob-space-3)_0] p-[var(--ob-space-3)] border border-edge rounded-[0.5rem]",
+  "[&_legend]:[padding-inline:0.25rem] [&_legend]:font-[600]",
+  "[&_[data-slot=hint]]:col-[1/-1] [&_[data-slot=hint]]:m-0",
+].join(" ");
