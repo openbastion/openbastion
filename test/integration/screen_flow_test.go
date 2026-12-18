@@ -566,13 +566,98 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 				t.Fatalf("forged observer key reached real TigerVNC: key count before=%d after=%d", beforeForgedInput, got)
 			}
 
-			// The requester still owns the original session and can continue typing.
+			// Re-open a fresh observation after the rejected-input case. The requester
+			// revokes it through Gateway/Broker A while the observer is attached through
+			// the independent Gateway/Broker B. This exercises the real TigerVNC stream,
+			// not only the RDP cross-replica revocation harness.
+			waitUntil(t, 10*time.Second, "first real VNC Shadow callback to persist its terminal state", func() bool {
+				status, current := haAPI.call(observerToken, http.MethodGet, "/sessions/"+sessionID+"/shadow-requests", nil)
+				if status != http.StatusOK {
+					return false
+				}
+				var result struct {
+					Request struct {
+						Status string `json:"status"`
+					} `json:"request"`
+				}
+				return json.Unmarshal([]byte(current), &result) == nil && result.Request.Status == "ended"
+			})
+			resp, raw = haAPI.do(observerToken, http.MethodPost, "/sessions/"+sessionID+"/shadow-step-up", nil)
+			if resp.StatusCode != http.StatusOK {
+				t.Fatalf("second real VNC Shadow step-up: %d %s", resp.StatusCode, raw)
+			}
+			if err := json.Unmarshal([]byte(raw), &stepUp); err != nil || stepUp.Challenge == "" {
+				t.Fatalf("second real VNC step-up response: %s (%v)", raw, err)
+			}
+			proof = map[string]any{"challenge": stepUp.Challenge, "factor": "totp", "totp_code": totpCode(t, observerSecret, time.Unix((time.Now().Unix()/30)*30+1, 0))}
+			status, raw = haAPI.call(observerToken, http.MethodPost, "/sessions/"+sessionID+"/shadow-requests", map[string]any{
+				"justification": "Verify requester revocation across real TigerVNC HA replicas", "ticketReference": "INC-ADR-0205-VNC-REVOKE",
+				"durationMinutes": 5, "mfaProof": proof,
+			})
+			if status != http.StatusCreated {
+				t.Fatalf("create second real VNC Shadow request: %d %s", status, raw)
+			}
+			secondShadowID := jsonField(t, raw, "id")
+			status, raw = api.call(operatorToken, http.MethodPost, "/sessions/"+sessionID+"/shadow-requests/"+secondShadowID+"/decision", map[string]string{"decision": "approve"})
+			if status != http.StatusOK {
+				t.Fatalf("second real VNC requester consent: %d %s", status, raw)
+			}
+			resp, raw = haAPI.do(observerToken, http.MethodPost, "/sessions/"+sessionID+"/shadow-attach-ticket", nil)
+			if resp.StatusCode != http.StatusCreated {
+				t.Fatalf("second real VNC Shadow attach ticket: %d %s", resp.StatusCode, raw)
+			}
+			var secondTicket struct {
+				Ticket string `json:"ticket"`
+			}
+			if err := json.Unmarshal([]byte(raw), &secondTicket); err != nil || secondTicket.Ticket == "" {
+				t.Fatalf("second real VNC ticket: %s (%v)", raw, err)
+			}
+			secondCookie := regexp.MustCompile(`ob_shadow_attach=([^;]+)`).FindStringSubmatch(resp.Header.Get("Set-Cookie"))
+			if secondCookie == nil {
+				t.Fatalf("second real VNC Shadow cookie missing: %q", resp.Header.Get("Set-Cookie"))
+			}
+			secondHeaders := http.Header{"Cookie": []string{"ob_shadow_attach=" + secondCookie[1]}, "Origin": []string{haGatewayURL}}
+			secondObserver, _, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{HTTPHeader: secondHeaders, Subprotocols: []string{"openbastion.shadow.v1"}})
+			if err != nil {
+				t.Fatalf("second real VNC Shadow websocket: %v", err)
+			}
+			secondObserver.SetReadLimit(8 << 20)
+			secondHello, _ := json.Marshal(map[string]string{"ticket": secondTicket.Ticket})
+			if err := secondObserver.Write(ctx, websocket.MessageText, secondHello); err != nil {
+				t.Fatal(err)
+			}
+			if hello := readScreenWithin(t, secondObserver, 10*time.Second); hello.kind != 2 || hello.helloSession != sessionID {
+				t.Fatalf("second real VNC Shadow HELLO: %+v", hello)
+			}
+			if frame := readFrame(t, secondObserver); len(frame.png) == 0 {
+				t.Fatal("second real VNC Shadow observer received no recorded frame")
+			}
+			if relay.openConnections() != 1 {
+				t.Fatalf("second Shadow opened another TigerVNC connection: got %d, want 1", relay.openConnections())
+			}
+			// The original requester uses Gateway A to revoke an observation attached
+			// through Gateway B. The active observer socket must be closed promptly.
+			status, raw = api.call(operatorToken, http.MethodPost, "/sessions/"+sessionID+"/shadow-requests/"+secondShadowID+"/end", nil)
+			if status != http.StatusOK {
+				t.Fatalf("real VNC cross-replica requester revoke: %d %s", status, raw)
+			}
+			closeCtx, closeCancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer closeCancel()
+			var revokeErr error
+			for revokeErr == nil {
+				_, _, revokeErr = secondObserver.Read(closeCtx)
+			}
+			if closeCtx.Err() != nil {
+				t.Fatal("real TigerVNC Shadow observer remained attached after cross-replica requester revocation")
+			}
+			_ = secondObserver.Close(websocket.StatusNormalClosure, "requester revoked observation")
+			// Revoking Shadow never terminates the requester's original screen session.
 			ownerKeys := len(real.keySequence())
 			writeScreen(t, owner, inputKey(0x62, true))
 			writeScreen(t, owner, inputKey(0x62, false))
-			waitUntil(t, 5*time.Second, "owner input to continue after Shadow closes", func() bool { return len(real.keySequence()) > ownerKeys })
+			waitUntil(t, 5*time.Second, "owner input to continue after cross-replica Shadow revoke", func() bool { return len(real.keySequence()) > ownerKeys })
 			if relay.openConnections() != 1 {
-				t.Fatalf("Shadow close changed the owner target connection count: got %d, want 1", relay.openConnections())
+				t.Fatalf("Shadow revoke changed the owner target connection count: got %d, want 1", relay.openConnections())
 			}
 			waitUntil(t, 10*time.Second, "real VNC Proxy close callback to end the Shadow request", func() bool {
 				status, current := haAPI.call(observerToken, http.MethodGet, "/sessions/"+sessionID+"/shadow-requests", nil)
