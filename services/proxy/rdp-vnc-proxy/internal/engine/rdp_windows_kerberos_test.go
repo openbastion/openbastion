@@ -46,7 +46,11 @@ func (w rdpWindowsTarget) credssp(ctx context.Context, user, password string, k 
 		return err
 	}
 	defer transport.Close()
-	session, err := transport.EstablishCredSSP(ctx, rdp.CredSSPClientConfig{Version: 6, Username: user, Password: []byte(password),
+	domain := ""
+	if k != nil {
+		domain = k.Realm
+	}
+	session, err := transport.EstablishCredSSP(ctx, rdp.CredSSPClientConfig{Version: 6, Username: user, Domain: domain, Password: []byte(password),
 		Timeout: 15 * time.Second, Kerberos: k})
 	if err != nil {
 		return err
