@@ -621,18 +621,11 @@ func (s *PostgresStore) ClaimShadowAuditEvents(ctx context.Context, now time.Tim
 }
 
 func (s *PostgresStore) CompleteShadowAuditEvent(ctx context.Context, eventID, leaseToken string) error {
-	result, err := s.db.ExecContext(ctx, `DELETE FROM session_shadow_audit_outbox WHERE event_id=$1 AND lease_token=$2`, eventID, leaseToken)
-	if err != nil {
-		return err
-	}
-	count, err := result.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if count != 1 {
-		return domain.ErrConflict
-	}
-	return nil
+	// Completion is idempotent: a stale Broker may finish after another Broker
+	// reclaimed the event. Its fencing token must not delete the new lease, but
+	// that harmless no-op is not a business conflict.
+	_, err := s.db.ExecContext(ctx, `DELETE FROM session_shadow_audit_outbox WHERE event_id=$1 AND lease_token=$2`, eventID, leaseToken)
+	return err
 }
 
 func (s *PostgresStore) RetryShadowAuditEvent(ctx context.Context, eventID, leaseToken string, dueAt time.Time) error {
