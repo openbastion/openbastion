@@ -327,7 +327,30 @@ func (s *PostgresStore) mutateShadowState(ctx context.Context, sessionID, reques
 	return s.mutateShadowStateWithAudit(ctx, sessionID, requestID, nil, mutate)
 }
 
+const maxShadowStateConflictRetries = 5
+
+// mutateShadowStateWithAudit retries optimistic session-snapshot conflicts. Independent Broker
+// replicas can read the same attested session revision before either acquires its row lock; the
+// loser must reload the committed projection and retry rather than turning a benign concurrent
+// lifecycle transition into a 503. Domain transition conflicts remain authoritative.
 func (s *PostgresStore) mutateShadowStateWithAudit(ctx context.Context, sessionID, requestID string, event *domain.ShadowAuditOutboxEvent, mutate func(*domain.Session, *domain.ShadowRequest, *domain.ShadowBudget) error) (bool, error) {
+	for attempt := 0; ; attempt++ {
+		changed, err := s.mutateShadowStateWithAuditOnce(ctx, sessionID, requestID, event, mutate)
+		if !errors.Is(err, domain.ErrConflict) || attempt+1 >= maxShadowStateConflictRetries {
+			return changed, err
+		}
+		delay := time.Duration(attempt+1) * 5 * time.Millisecond
+		timer := time.NewTimer(delay)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return false, ctx.Err()
+		case <-timer.C:
+		}
+	}
+}
+
+func (s *PostgresStore) mutateShadowStateWithAuditOnce(ctx context.Context, sessionID, requestID string, event *domain.ShadowAuditOutboxEvent, mutate func(*domain.Session, *domain.ShadowRequest, *domain.ShadowBudget) error) (bool, error) {
 	verified, err := s.Get(ctx, sessionID)
 	if err != nil {
 		return false, err
