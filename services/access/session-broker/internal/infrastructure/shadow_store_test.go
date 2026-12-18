@@ -310,7 +310,7 @@ func TestPostgresShadowAuditOutbox_EndAndAuditObligationCommitAtomically(t *test
 	// A duplicate event ID makes the whole end transaction fail; state cannot commit without
 	// its durable audit obligation.
 	duplicateEventID := uniqueID("shadow-audit-duplicate")
-	if _, err := db.ExecContext(ctx, `INSERT INTO session_shadow_audit_outbox (event_id,actor_id,action,resource_type,resource_id,details,success,due_at) VALUES ($1,$2,$3,$4,$5,'{}'::jsonb,TRUE,now())`, duplicateEventID, "observer", "session.shadow_ended", "session", "retained-event"); err != nil {
+	if _, err := db.ExecContext(ctx, `INSERT INTO session_shadow_audit_outbox (event_id,actor_id,action,resource_type,resource_id,details,success,due_at) VALUES ($1,$2,$3,$4,$5,'{}'::jsonb,TRUE,now() + interval '1 day')`, duplicateEventID, "observer", "session.shadow_ended", "session", "retained-event"); err != nil {
 		t.Fatal(err)
 	}
 	session2, request2 := createShadowFixture(t, store)
