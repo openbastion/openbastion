@@ -94,7 +94,8 @@ function Get-RDPSessionInfo {
 function Stop-RDPSessions {
   [CmdletBinding()]
   param([switch]$IncludeConnecting, [int]$QueryTimeoutMilliseconds = 10000,
-        [int]$LogoffTimeoutMilliseconds = 5000, [scriptblock]$Log)
+        [int]$LogoffTimeoutMilliseconds = 5000,
+        [int]$SessionRemovalTimeoutMilliseconds = 15000, [scriptblock]$Log)
   $sessions = Get-RDPSessionInfo -IncludeConnecting:$IncludeConnecting -TimeoutMilliseconds $QueryTimeoutMilliseconds -Log $Log
   if (-not $sessions.Succeeded) { return $sessions }
   $failures = @()
@@ -102,7 +103,7 @@ function Stop-RDPSessions {
     try {
       Invoke-RDPNativeLogoff -SessionId $id -TimeoutMilliseconds $LogoffTimeoutMilliseconds
       # WTSLogoffSession(wait:false) is asynchronous. Confirm that Windows removed this session.
-      $deadline = [DateTime]::UtcNow.AddMilliseconds($LogoffTimeoutMilliseconds)
+      $deadline = [DateTime]::UtcNow.AddMilliseconds($SessionRemovalTimeoutMilliseconds)
       do {
         Start-Sleep -Milliseconds 250
         $current = Get-RDPSessionInfo -IncludeConnecting -TimeoutMilliseconds $QueryTimeoutMilliseconds -Log $Log

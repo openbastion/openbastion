@@ -352,7 +352,7 @@ func runPowerShellScript(t *testing.T, name, script string) string {
 
 func TestWindowsRDPSessionHelper_UsesWindowsTerminalServicesAPI(t *testing.T) {
 	helper := rdpSessionHelper(t)
-	for _, required := range []string{"WTSEnumerateSessions", "WTSLogoffSession", "WTSFreeMemory", "EnumerateAsync()", "LogoffAsync(int sessionId)", "Task.Run(() => Enumerate())", "Task.Run(() => Logoff(sessionId))", "LogoffTimeoutMilliseconds"} {
+	for _, required := range []string{"WTSEnumerateSessions", "WTSLogoffSession", "WTSFreeMemory", "EnumerateAsync()", "LogoffAsync(int sessionId)", "Task.Run(() => Enumerate())", "Task.Run(() => Logoff(sessionId))", "LogoffTimeoutMilliseconds", "SessionRemovalTimeoutMilliseconds = 15000"} {
 		if !strings.Contains(helper, required) {
 			t.Fatalf("WTS session helper is missing %q", required)
 		}
@@ -371,7 +371,9 @@ func TestWindowsRDPSessionHelper_EnumeratesAndLogsOffOnlyInteractiveSessions(t *
 function Get-RDPSessionInfo {
   param([switch]$IncludeConnecting, [int]$TimeoutMilliseconds, [scriptblock]$Log)
   if ($script:enumerationFails) { return [pscustomobject]@{ Succeeded=$false; SessionIds=[int[]]@(); Output=''; Error='WTS access denied' } }
-  $ids = if ($script:enumerationCount -gt 0) { @() } else { @(1,3) }
+  # WTSLogoffSession(wait:false) is asynchronous: keep both sessions visible for two
+  # polls, then report that Windows has removed them.
+  $ids = if ($script:enumerationCount -gt 2) { @() } else { @(1,3) }
   $script:enumerationCount++
   return [pscustomobject]@{ Succeeded=$true; SessionIds=[int[]]$ids; Output='WTS sessions'; Error=$null }
 }
@@ -383,10 +385,10 @@ $result = Stop-RDPSessions -Log { param($message) }
 if (-not $result.Succeeded) { throw "session cleanup failed: $($result.Error)" }
 if (($result.SessionIds -join ',') -ne '1,3') { throw "unexpected enumerated sessions: $($result.SessionIds -join ',')" }
 if (($script:logoffIds -join ',') -ne '1,3') { throw "unexpected sessions logged off: $($script:logoffIds -join ',')" }
-'PASS: WTS sessions enumerated and cleanup confirmed'
+'PASS: WTS sessions enumerated and delayed cleanup confirmed'
 `
 	out := runPowerShellScript(t, "rdp-wts-session.ps1", script)
-	if !strings.Contains(out, "PASS: WTS sessions enumerated and cleanup confirmed") {
+	if !strings.Contains(out, "PASS: WTS sessions enumerated and delayed cleanup confirmed") {
 		t.Fatalf("WTS session lifecycle did not complete\n%s", out)
 	}
 }
