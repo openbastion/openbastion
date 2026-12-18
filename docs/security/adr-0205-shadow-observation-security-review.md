@@ -29,6 +29,7 @@ Relevant regression coverage:
 - `TestPostgresShadowStore_LifecycleAndCumulativeBudgetAreBoundToSessionMAC`
 - `TestPostgresShadowStore_ConcurrentRequestsAndReservationsAreSerialized`
 - `TestPostgresShadowAuditOutbox_EndAndAuditObligationCommitAtomically`
+- `TestPostgresShadowAuditOutbox_ClaimedEventIsRecoveredAfterBrokerRestart` — PostgreSQL-backed crash window after claim: the next Broker Store adapter reclaims the same event only after lease expiry, with a new fencing token and incremented attempt count.
 - `TestMetadataHead_AnAlteredHeadIsRefused`
 - `TestPostgresMetadataHeads_TheEventAndTheHeadTogether`
 - `TestPostgresMetadataHeads_AHeadThatMovedWritesNothing`
@@ -80,6 +81,7 @@ The regression suite exercises the dependency failures below at the narrowest la
 | Audit unavailable while requesting Shadow | Do not persist a request or issue an observation capability; return unavailable. | `TestShadowService_AuditFailureIsFailClosed` | Session Broker application |
 | Audit unavailable after the Proxy has armed an attachment | Revoke the just-created Proxy capability and release the reserved observation budget; do not activate Shadow. | `TestShadowService_StartObservationAuditFailureRevokesProxyAndReleasesBudget` | Session Broker application |
 | Audit unavailable during explicit end/revoke | Do not claim a successful terminal transition without the required audit obligation. | `TestShadowService_EndByActorFailsClosedOnAuditOrProxyPartition` | Session Broker application |
+| Broker stops after claiming a terminal audit obligation | Keep the event durable; after the claim lease expires, a restarted Broker reclaims the same event with a new fencing token. | `TestPostgresShadowAuditOutbox_ClaimedEventIsRecoveredAfterBrokerRestart` | PostgreSQL-backed repository test modeling process restart; not a multi-process chaos test |
 | Recorder acknowledgement lost or primary screen delivery fails | Never fan out an unacknowledged frame; publish only the `recording_lost` terminal marker, then close the observer stream. | `TestShadowFanoutNeverPublishesUnacknowledgedFrameAndPropagatesRecordingLoss` | RDP/VNC Proxy interface |
 | Proxy owner partition during establish/revoke | Do not fail over the session to a non-owner Proxy; keep the operation unconfirmed until the deterministic owner is reachable. | `TestProxyPool_ShadowAttachmentFailsClosedOnDeterministicOwnerPartitionAcrossBrokerReplicas`; `TestShadowService_RevocationDuringProxyPartitionRemainsPendingUntilRetry` | Broker proxy pool and application |
 | Redis unavailable across Gateway replicas | Registration, one-shot consumption, release and rate-limit checks fail closed; no in-memory fallback is accepted. | `TestShadowAttachRedisStoreUnavailableFailsClosedAcrossReplicas` | Gateway Redis store integration |

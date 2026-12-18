@@ -399,3 +399,54 @@ func TestPostgresShadowStore_NotificationOnlyRequiresPersistedBannerAcknowledgem
 		t.Fatalf("duplicate banner acknowledgement changed=%v err=%v", changed, err)
 	}
 }
+
+// A Broker may stop after claiming an audit obligation but before the Audit Service
+// accepts it. The next process must reclaim the same durable event after the lease,
+// rather than losing it or acknowledging the Shadow transition twice.
+func TestPostgresShadowAuditOutbox_ClaimedEventIsRecoveredAfterBrokerRestart(t *testing.T) {
+	db := testDB(t)
+	store := infrastructure.NewPostgresStore(db, testMetadataKey)
+	ctx := context.Background()
+	session, request := createShadowFixture(t, store)
+	if err := store.CreateShadowRequest(ctx, request); err != nil {
+		t.Fatal(err)
+	}
+	decidedAt := request.RequestedAt.Add(time.Second)
+	if changed, err := store.DecideShadowRequest(ctx, session.ID, request.ID, request.RequesterUserID, domain.ShadowDecisionApprove, decidedAt); err != nil || !changed {
+		t.Fatalf("approve: changed=%v err=%v", changed, err)
+	}
+	if _, err := store.ReserveShadowBudget(ctx, session.ID, request.ID, 1800, decidedAt.Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	startedAt := decidedAt.Add(2 * time.Second)
+	if changed, err := store.StartShadowObservation(ctx, session.ID, request.ID, uniqueShadowLeaseID(t), startedAt.Add(30*time.Minute), startedAt); err != nil || !changed {
+		t.Fatalf("start: changed=%v err=%v", changed, err)
+	}
+	eventID := uniqueID("shadow-audit-restart")
+	if _, changed, err := store.EndShadowObservationWithAudit(ctx, session.ID, request.ID, request.RequesterUserID, domain.ShadowRevoked, "requester_revoked", startedAt.Add(time.Minute), eventID); err != nil || !changed {
+		t.Fatalf("end with durable audit obligation: changed=%v err=%v", changed, err)
+	}
+
+	claimedAt := time.Now().UTC()
+	firstClaim, err := store.ClaimShadowAuditEvents(ctx, claimedAt, 2*time.Second, 10)
+	if err != nil || len(firstClaim) != 1 || firstClaim[0].ID != eventID || firstClaim[0].LeaseToken == "" {
+		t.Fatalf("first Broker claim: events=%+v err=%v", firstClaim, err)
+	}
+	// Deliberately do not complete or retry: this models process termination after
+	// the remote call's outcome became unknown. A new Store adapter represents restart.
+	restartedStore := infrastructure.NewPostgresStore(db, testMetadataKey)
+	recovered, err := restartedStore.ClaimShadowAuditEvents(ctx, claimedAt.Add(3*time.Second), 2*time.Second, 10)
+	if err != nil || len(recovered) != 1 {
+		t.Fatalf("restarted Broker did not recover expired claim: events=%+v err=%v", recovered, err)
+	}
+	if recovered[0].ID != eventID || recovered[0].LeaseToken == firstClaim[0].LeaseToken || recovered[0].Attempts != firstClaim[0].Attempts+1 {
+		t.Fatalf("recovered event lost identity or fencing: first=%+v recovered=%+v", firstClaim[0], recovered[0])
+	}
+	if err := restartedStore.CompleteShadowAuditEvent(ctx, recovered[0].ID, recovered[0].LeaseToken); err != nil {
+		t.Fatalf("complete recovered event: %v", err)
+	}
+	var remaining int
+	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM session_shadow_audit_outbox WHERE event_id=$1`, eventID).Scan(&remaining); err != nil || remaining != 0 {
+		t.Fatalf("recovered event remains pending: count=%d err=%v", remaining, err)
+	}
+}
