@@ -442,6 +442,13 @@ func TestPostgresShadowAuditOutbox_ClaimedEventIsRecoveredAfterBrokerRestart(t *
 	if recovered[0].ID != eventID || recovered[0].LeaseToken == firstClaim[0].LeaseToken || recovered[0].Attempts != firstClaim[0].Attempts+1 {
 		t.Fatalf("recovered event lost identity or fencing: first=%+v recovered=%+v", firstClaim[0], recovered[0])
 	}
+	if err := store.CompleteShadowAuditEvent(ctx, firstClaim[0].ID, firstClaim[0].LeaseToken); err != nil {
+		t.Fatalf("stale Broker completion should be a harmless no-op: %v", err)
+	}
+	var stillPending int
+	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM session_shadow_audit_outbox WHERE event_id=$1`, eventID).Scan(&stillPending); err != nil || stillPending != 1 {
+		t.Fatalf("stale fencing token removed recovered obligation: count=%d err=%v", stillPending, err)
+	}
 	if err := restartedStore.CompleteShadowAuditEvent(ctx, recovered[0].ID, recovered[0].LeaseToken); err != nil {
 		t.Fatalf("complete recovered event: %v", err)
 	}
