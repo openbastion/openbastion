@@ -1148,7 +1148,12 @@ func TestRDPWindows_LogoffEndsTheSession(t *testing.T) {
 	if shared == "" {
 		t.Skip("RDP_WINDOWS_SHARED not set: the share the logoff is asked through (prepare.sh)")
 	}
-	if err := os.WriteFile(filepath.Join(shared, "logoff-request"), []byte("logoff\n"), 0o644); err != nil {
+	requestID := fmt.Sprintf("openbastion-logoff-%d", time.Now().UnixNano())
+	requestPath := filepath.Join(shared, "logoff-request")
+	donePath := filepath.Join(shared, "logoff-done.txt")
+	_ = os.Remove(requestPath)
+	_ = os.Remove(donePath)
+	if err := os.WriteFile(requestPath, []byte(requestID+"\n"), 0o644); err != nil {
 		t.Fatalf("asking for the logoff: %v", err)
 	}
 	frames := 0
@@ -1166,7 +1171,25 @@ func TestRDPWindows_LogoffEndsTheSession(t *testing.T) {
 			if err := session.Err(); err != nil {
 				t.Fatalf("Windows' logoff was taken for a failure: %v", err)
 			}
-			t.Log("the logoff ended the stream with no error: session_ended")
+			// The stream can end as soon as Windows starts logging off. Do not let the next
+			// test connect until the guest's SYSTEM loop confirms it consumed this exact request.
+			deadline := time.Now().Add(45 * time.Second)
+			for {
+				data, readErr := os.ReadFile(donePath)
+				if readErr == nil && strings.Contains(string(data), "request: "+requestID) {
+					t.Logf("Windows acknowledged logoff: %s", strings.TrimSpace(string(data)))
+					break
+				}
+				if time.Now().After(deadline) {
+					t.Fatalf("Windows ended the RDP stream but did not acknowledge logoff request %q; marker=%q, read error=%v",
+						requestID, strings.TrimSpace(string(data)), readErr)
+				}
+				time.Sleep(250 * time.Millisecond)
+			}
+			// The guest has removed its copy. Remove the runner's copy too, so a later
+			// synchronizer process cannot replay this one-shot request.
+			_ = os.Remove(requestPath)
+			t.Log("the logoff ended the stream and Windows acknowledged the request: session_ended")
 			return
 		case <-deadline:
 			t.Fatal("the stream did not end within 3 minutes of the logoff request")
