@@ -93,11 +93,17 @@ $winlogon = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'
 Set-ItemProperty $winlogon -Name AutoAdminLogon -Value '0'
 Remove-ItemProperty $winlogon -Name DefaultPassword -ErrorAction SilentlyContinue
 Remove-Item 'C:\Windows\Panther\unattend*.xml', 'C:\Windows\Panther\Unattend\*', 'C:\Windows\System32\Sysprep\unattend*.xml', 'C:\unattend*.xml' -Force -ErrorAction SilentlyContinue
-$sessionResult = Stop-RDPSessions -IncludeConnecting
-if (-not $sessionResult.Succeeded) { throw "base image session cleanup failed: $($sessionResult.Error)" }
-$ids = $sessionResult.SessionIds
 New-Item -ItemType Directory -Force 'C:\OEM\rdp-events' | Out-Null
-"base $(Get-Date -Format o), logged off: $($ids -join ', ')" | Out-File 'C:\OEM\rdp-events\base-done.txt' -Encoding utf8
+function Write-BaseSessionCleanupLog {
+  param([string]$Message)
+  "$(Get-Date -Format o) $Message" | Add-Content -Path 'C:\OEM\rdp-events\base-session-cleanup.log' -Encoding utf8
+}
+$sessionResult = Stop-RDPSessions -IncludeConnecting -Log { param($message) Write-BaseSessionCleanupLog $message }
+if (-not $sessionResult.Succeeded) {
+  Write-BaseSessionCleanupLog "session cleanup incomplete; continuing because Windows shutdown closes remaining sessions: $($sessionResult.Error)"
+}
+$ids = $sessionResult.SessionIds
+"base $(Get-Date -Format o), logged off: $($ids -join ', '), cleanup succeeded: $($sessionResult.Succeeded)" | Out-File 'C:\OEM\rdp-events\base-done.txt' -Encoding utf8
 '@
   Set-Content 'C:\OEM\base-ready.ps1' $baseReady
   $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument '-NoProfile -ExecutionPolicy Bypass -File C:\OEM\run-setup.ps1'

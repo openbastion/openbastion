@@ -16,6 +16,10 @@ if [[ ! -f $ref_file ]]; then
   exit 1
 fi
 read -r version image source_sha extra < <(awk '!/^#/ && NF { print; exit }' "$ref_file")
+if [[ ! $expected_image =~ ^ghcr\.io/openbastion/iso-windows/windows-server-2022@sha256:[0-9a-f]{64}$ ]]; then
+  echo "::error::expected Windows Server 2022 image must be pinned by a full sha256 digest" >&2
+  exit 1
+fi
 if [[ ${version:-} != 2022 || ${image:-} != "$expected_image" || ! ${source_sha:-} =~ ^[0-9a-f]{40}$ || -n ${extra:-} ]]; then
   echo "::error::runtime-image.ref must contain: 2022 <matching immutable image ref> <full source commit SHA>" >&2
   exit 1
@@ -26,6 +30,10 @@ if ! git cat-file -e "$source_sha^{commit}" 2>/dev/null; then
 fi
 if ! git cat-file -e "$checkout_sha^{commit}" 2>/dev/null; then
   echo "::error::current checkout commit is unavailable: $checkout_sha" >&2
+  exit 1
+fi
+if ! git merge-base --is-ancestor "$source_sha" "$checkout_sha"; then
+  echo "::error::Windows runtime image source $source_sha is not an ancestor of checkout $checkout_sha" >&2
   exit 1
 fi
 

@@ -429,6 +429,32 @@ func TestWindowsRunSetup_BindsCertificateBeforeBoundedSessionCleanup(t *testing.
 	}
 }
 
+func TestWindowsRDPSetup_BaseImageCleanupIsBoundedAndNonBlocking(t *testing.T) {
+	setup, err := os.ReadFile(filepath.Join(repoRoot(t), "test/integration/testdata/rdp/windows/oem/rdp-setup.ps1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(setup)
+	start := strings.Index(text, "$baseReady = @'")
+	if start < 0 {
+		t.Fatal("base-ready task was not found")
+	}
+	end := strings.Index(text[start:], "\n'@")
+	if end < 0 {
+		t.Fatal("base-ready task has no closing here-string")
+	}
+	block := text[start : start+end]
+	if strings.Contains(block, "throw \"base image session cleanup failed") {
+		t.Fatal("a bounded best-effort session cleanup failure must not hold the image builder until its 60-minute timeout")
+	}
+	if !strings.Contains(block, "Stop-RDPSessions -IncludeConnecting -Log") || !strings.Contains(block, "base-session-cleanup.log") {
+		t.Fatal("base image session cleanup must use the shared bounded helper and persist diagnostics")
+	}
+	if !strings.Contains(block, "cleanup succeeded: $($sessionResult.Succeeded)") {
+		t.Fatal("base-done marker must report whether best-effort session cleanup succeeded")
+	}
+}
+
 func TestWindowsRDPSetup_UsesTheSameBoundedSessionHelper(t *testing.T) {
 	root := repoRoot(t)
 	prepare, err := os.ReadFile(filepath.Join(root, "test/integration/testdata/rdp/windows/prepare.sh"))
