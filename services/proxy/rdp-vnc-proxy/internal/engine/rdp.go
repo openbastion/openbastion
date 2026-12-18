@@ -236,6 +236,10 @@ func (c *RDPCodec) openRDPSession(ctx context.Context, cred *proxycore.Credentia
 		if err != nil {
 			return nil, err
 		}
+		// Kerberos authenticates the principal in this realm; the same DNS realm must be
+		// delegated in TSPasswordCreds so Windows creates the domain user's interactive session.
+		// TargetDomain remains the pinned host name used for TLS and TERMSRV SPN validation.
+		credssp.Domain = cred.KerberosRealm
 		credssp.Kerberos = kerberos
 	}
 	client, err := transport.EstablishCredSSP(ctx, credssp)
