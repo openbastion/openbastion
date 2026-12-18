@@ -183,8 +183,14 @@ func TestShadowObserverHubRenewalExtendsLeaseButNeverPastBusinessDeadline(t *tes
 	if err := hub.ArmLease("renew-session", "request-renew", "lease-renew", time.Second, absoluteDeadline, func(string, string) { expired <- struct{}{} }); err != nil {
 		t.Fatal(err)
 	}
+	observer, err := hub.Subscribe("renew-session", "request-renew")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer observer.Close()
+	<-observer.Frames() // HELLO
 	time.Sleep(600 * time.Millisecond)
-	deadline, err := hub.RenewLease("renew-session", "request-renew", "lease-renew", time.Second, absoluteDeadline)
+	deadline, err := hub.RenewLease("renew-session", "request-renew", "lease-renew", time.Second, now.Add(10*time.Minute))
 	if err != nil {
 		t.Fatalf("renew valid lease: %v", err)
 	}

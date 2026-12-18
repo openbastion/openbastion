@@ -161,6 +161,7 @@ Les interfaces vivent dans les couches `application` du Session Broker ; les ada
 
 ```go
 type ShadowEndResult struct { ConsumedSeconds int; OverrunSeconds int }
+type ShadowLeaseRef struct { SessionID, RequestID string }
 
 type ShadowRepository interface {
     CreateShadowRequest(ctx context.Context, request *ShadowRequest) error
@@ -169,7 +170,8 @@ type ShadowRepository interface {
     DecideShadowRequest(ctx context.Context, sessionID, requestID, requesterID, decision string, at time.Time) (bool, error)
     MarkShadowNotificationDelivered(ctx context.Context, sessionID, requestID string, at time.Time) (bool, error)
     ReserveShadowBudget(ctx context.Context, sessionID, requestID string, seconds int, at time.Time) (*ShadowBudget, error)
-    StartShadowObservation(ctx context.Context, sessionID, requestID string, at time.Time) (bool, error)
+    StartShadowObservation(ctx context.Context, sessionID, requestID, leaseID string, observationDeadline, at time.Time) (bool, error)
+    ListActiveShadowLeases(ctx context.Context, limit int) ([]ShadowLeaseRef, error)
     EndShadowObservation(ctx context.Context, sessionID, requestID, terminalStatus, reasonCode string, at time.Time) (ShadowEndResult, bool, error)
     ReleaseShadowReservation(ctx context.Context, sessionID, requestID string) (bool, error)
 }
@@ -226,8 +228,9 @@ Ces routes sont internes et protégées par mTLS. Le ticket Proxy est une capaci
 
 | Route interne | Appelant mTLS | Contrat | Effet |
 |---|---|---|---|
-| `POST /internal/v1/establish-shadow` | Session Broker | `{ session_id, request_id, ttl_seconds }` → `{ proxy_ticket, expires_at }` | Arme l'abonnement sur une session écran déjà active ; TTL de 1 à 3 600 secondes ; aucun codec ni target connection n'est créé. |
-| `POST /internal/v1/revoke-shadow` | Session Broker | `{ session_id, request_id }` → `{ revoked_count }` | Révoque les tickets non consommés et ferme les abonnés de cette demande sans fermer la session principale. |
+| `POST /internal/v1/establish-shadow` | Session Broker (mTLS) | `{ session_id, request_id, ttl_seconds, lease_id, lease_ttl_seconds, observation_expires_at }` → `{ proxy_ticket, expires_at }` | Arme le flux existant et son lease local ; `lease_id` est opaque, `lease_ttl_seconds` est borné à 1–60 s et l'échéance métier est absolue ; aucun codec ni target connection n'est créé. |
+| `POST /internal/v1/renew-shadow` | Session Broker (mTLS) | `{ session_id, request_id, lease_id, lease_ttl_seconds, observation_expires_at }` → `{ lease_expires_at }` | Renouvelle uniquement le lease actif exact ; un lease expiré/révoqué/inconnu retourne 409 et ne peut pas être recréé. |
+| `POST /internal/v1/revoke-shadow` | Session Broker (mTLS) | `{ session_id, request_id }` → `{ revoked_count }` | Révoque les tickets non consommés, retire le lease et ferme les abonnés de cette demande sans fermer la session principale. |
 | `GET /internal/v1/shadow-screen` | API Gateway | `Authorization: Bearer <proxy_ticket>` + sous-protocole `openbastion.shadow.v1` | Consomme une fois le ticket et reçoit uniquement HELLO/frames/END depuis le hub de la session existante. |
 
 Le hub est alimenté par le sink de la session principale après l'acquittement durable du Video Recorder. Il ne crée aucune connexion cible et ne lit aucun secret. Il ne diffuse que HELLO, keyframes, deltas et END ; les messages clipboard, paste et input sont exclus. Le HELLO observateur retire `PasteKey`, désactive les capacités clipboard et resize. Toute trame entrante du WebSocket Shadow entraîne une fermeture `PolicyViolation` ; aucun `ReceiveInput` n'est raccordé à ce flux.

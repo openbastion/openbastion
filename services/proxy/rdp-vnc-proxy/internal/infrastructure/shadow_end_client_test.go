@@ -23,7 +23,7 @@ func TestShadowEndHTTPClientRetriesUntilBrokerAcknowledgesAndSendsNoDuration(t *
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			t.Error(err)
 		}
-		if len(body) != 3 || body["session_id"] != "s1" || body["request_id"] != "r1" || body["reason_code"] != "observer_closed" {
+		if len(body) != 3 || body["session_id"] != "s1" || body["request_id"] != "r1" || (body["reason_code"] != "observer_closed" && body["reason_code"] != "lease_expired") {
 			t.Errorf("unexpected callback body: %+v", body)
 		}
 		if attempts.Add(1) == 1 {
@@ -39,7 +39,10 @@ func TestShadowEndHTTPClientRetriesUntilBrokerAcknowledgesAndSendsNoDuration(t *
 	if err := client.ReportShadowEnded(ctx, "s1", "r1", "observer_closed"); err != nil {
 		t.Fatal(err)
 	}
-	if attempts.Load() != 2 {
+	if err := client.ReportShadowEnded(ctx, "s1", "r1", "lease_expired"); err != nil {
+		t.Fatalf("lease expiry callback rejected: %v", err)
+	}
+	if attempts.Load() != 3 {
 		t.Fatalf("attempts=%d", attempts.Load())
 	}
 }

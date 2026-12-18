@@ -41,6 +41,7 @@ var (
 	ErrShadowConflict       = errors.New("the Shadow request is no longer in the expected state")
 	shadowIDPattern         = regexp.MustCompile(`^shd_[0-9a-f]{32}$`)
 	shadowTicketPattern     = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$`)
+	shadowLeaseIDPattern    = regexp.MustCompile(`^lease_[0-9a-f]{64}$`)
 	shadowReasonPattern     = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
 )
 
@@ -55,6 +56,7 @@ type ShadowRequest struct {
 	DurationMinutes                 int
 	ConsumedSeconds, OverrunSeconds int // Per-request duration; budget aggregate remains on ShadowBudget.
 	EndReasonCode                   string
+	LeaseID                         string
 	RequestedAt, ExpiresAt          time.Time  // ExpiresAt is the target session's deadline.
 	ObservationExpiresAt            *time.Time // Set only when the proxy attachment actually starts.
 	DecidedAt, EndedAt              *time.Time
@@ -105,6 +107,9 @@ func (r ShadowRequest) Validate() error {
 	if r.ConsumedSeconds < 0 || r.ConsumedSeconds > ShadowMaximumSeconds || r.OverrunSeconds < 0 || r.OverrunSeconds > ShadowMaximumSeconds {
 		return fmt.Errorf("%w: invalid consumed or overrun duration", ErrInvalidShadowRequest)
 	}
+	if r.LeaseID != "" && !shadowLeaseIDPattern.MatchString(r.LeaseID) {
+		return fmt.Errorf("%w: invalid Proxy lease id", ErrInvalidShadowRequest)
+	}
 	if r.EndReasonCode != "" && !shadowReasonPattern.MatchString(r.EndReasonCode) {
 		return fmt.Errorf("%w: invalid end reason code", ErrInvalidShadowRequest)
 	}
@@ -120,8 +125,8 @@ func (r ShadowRequest) Validate() error {
 	if r.Status == ShadowActive && r.ObservationExpiresAt == nil {
 		return fmt.Errorf("%w: active observation has no server deadline", ErrInvalidShadowRequest)
 	}
-	if (r.Status == ShadowPendingConsent || r.Status == ShadowNotificationRequired || r.Status == ShadowApproved || r.Status == ShadowRejected) && r.ObservationExpiresAt != nil {
-		return fmt.Errorf("%w: observation deadline set before attachment", ErrInvalidShadowRequest)
+	if (r.Status == ShadowPendingConsent || r.Status == ShadowNotificationRequired || r.Status == ShadowApproved || r.Status == ShadowRejected) && (r.ObservationExpiresAt != nil || r.LeaseID != "") {
+		return fmt.Errorf("%w: observation lease set before attachment", ErrInvalidShadowRequest)
 	}
 	if (r.Status == ShadowEnded || r.Status == ShadowExpired || r.Status == ShadowRevoked) && r.EndedAt == nil {
 		return fmt.Errorf("%w: terminal request has no end timestamp", ErrInvalidShadowRequest)
@@ -178,20 +183,20 @@ func (r *ShadowRequest) NotificationDelivered(at time.Time) error {
 
 // Start marks an already-approved request active. The budget must have been reserved atomically
 // before a proxy capability was issued.
-func (r *ShadowRequest) Start(at, sessionExpiresAt time.Time, reservedSeconds int) error {
+func (r *ShadowRequest) Start(at, sessionExpiresAt time.Time, reservedSeconds int, leaseID string, deadline time.Time) error {
 	if r.Status != ShadowApproved || at.IsZero() || at.Before(r.RequestedAt) || !at.Before(r.ExpiresAt) ||
-		sessionExpiresAt.IsZero() || reservedSeconds < 1 {
+		sessionExpiresAt.IsZero() || reservedSeconds < 1 || leaseID == "" || deadline.IsZero() {
 		return ErrShadowConflict
 	}
-	deadline := at.Add(time.Duration(reservedSeconds) * time.Second)
-	if deadline.After(sessionExpiresAt) {
-		deadline = sessionExpiresAt
+	maximumDeadline := at.Add(time.Duration(reservedSeconds) * time.Second)
+	if deadline.After(maximumDeadline) || deadline.After(sessionExpiresAt) || deadline.After(r.ExpiresAt) {
+		return ErrShadowConflict
 	}
 	if !deadline.After(at) {
 		return ErrShadowConflict
 	}
 	deadline = deadline.UTC()
-	r.Status, r.ObservationExpiresAt = ShadowActive, &deadline
+	r.Status, r.ObservationExpiresAt, r.LeaseID = ShadowActive, &deadline, leaseID
 	r.Revision++
 	return nil
 }
@@ -355,6 +360,11 @@ func ShadowStateDigest(request ShadowRequest, budget ShadowBudget) [sha256.Size]
 	str(request.ConsentMode)
 	str(request.Justification)
 	str(request.TicketReference)
+	// Keep the pre-lease digest byte-for-byte compatible for legacy rows; once present,
+	// the opaque lease identity is covered by the signed session-bound projection.
+	if request.LeaseID != "" {
+		str(request.LeaseID)
+	}
 	i64(int64(request.DurationMinutes))
 	stamp(request.RequestedAt)
 	stamp(request.ExpiresAt)

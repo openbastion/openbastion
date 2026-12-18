@@ -184,6 +184,19 @@ Le ticket one-shot d'attachement ne constitue pas un mécanisme de durée de vie
 - Une réponse Proxy négative ou une échéance métier atteinte met fin au renouvellement. Une erreur réseau n'est jamais interprétée comme un renouvellement réussi : le Proxy expire de lui-même au plus tard à la fin du lease courant.
 - La révocation et le renouvellement doivent être sérialisés par le Proxy pour empêcher qu'un heartbeat retardé ne réactive une observation révoquée. Les callbacks et transitions Broker restent idempotents.
 
+### Implémentation du lease (incrément technique)
+
+Le contrat est raccordé au chemin d'exécution RDP/VNC :
+
+- Le Broker génère un identifiant opaque `lease_` + 256 bits aléatoires et le persiste dans `session_shadow_requests.lease_id` avec la projection Shadow signée liée à la session. Le digest historique reste inchangé pour les lignes sans lease afin de permettre le déploiement progressif.
+- `POST /internal/v1/establish-shadow` reçoit l'identité du lease, le TTL local et l'échéance métier ; le Proxy arme son `ShadowObserverHub` avec un timer local.
+- `POST /internal/v1/renew-shadow` est réservé à l'identité mTLS `session-broker`. Il ne renouvelle que le triplet exact session/demande/lease, uniquement après l'attachement effectif d'un WebSocket observateur, et retourne une échéance locale plafonnée par la deadline métier immuable enregistrée au premier armement. Un ticket non consommé expire donc sans être maintenu artificiellement en vie.
+- Le Broker découvre les observations actives persistées, relit chaque projection via `GetShadowRequest` (vérification du digest signé), puis renouvelle auprès du propriétaire Proxy déterministe toutes les 5 secondes. Un échec réseau n'est jamais compté comme un renouvellement.
+- À l'expiration locale, le Proxy ferme les abonnés et envoie `ReportShadowEnded(reason=lease_expired)`. La révocation retire l'identité du lease avant de répondre ; un heartbeat retardé ne peut donc pas réactiver l'observation.
+
+La migration `016_shadow_proxy_leases.sql` ajoute le stockage de l'identifiant opaque et son index unique. Les lignes actives historiques sans lease sont révoquées explicitement par le nouveau worker sur leur propriétaire Proxy déterministe, puis clôturées avec un événement d’audit `lease_migration` lorsque l’outbox est disponible.
+Le protocole Broker/Proxy est volontairement fail-closed et non rétrocompatible pendant le déploiement : une ancienne version Broker ne fournit pas les champs de lease et une ancienne version Proxy ne sait pas les appliquer. La mise à niveau doit donc être coordonnée avec l'observation Shadow désactivée pendant la fenêtre de versions mixtes ; réactiver les demandes uniquement lorsque tous les Brokers et tous les RDP/VNC Proxies exposent les routes de lease.
+
 ### Preuves de sécurité obligatoires
 
 - Un WebSocket observateur connecté est effectivement fermé après une partition Broker/Proxy et l'expiration du lease, sans callback requis.

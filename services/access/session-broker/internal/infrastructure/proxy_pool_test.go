@@ -70,7 +70,7 @@ func (f *fakeInstance) InjectVaultSecret(_ context.Context, sessionID, accountID
 	return f.injectErr
 }
 
-func (f *fakeInstance) EstablishShadowAttachment(_ context.Context, sessionID, requestID string, ttl time.Duration) (string, time.Time, error) {
+func (f *fakeInstance) EstablishShadowAttachment(_ context.Context, sessionID, requestID, leaseID string, ttl, leaseTTL time.Duration, observationExpiresAt time.Time) (string, time.Time, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.shadowEstablishes = append(f.shadowEstablishes, sessionID+":"+requestID)
@@ -86,6 +86,9 @@ func (f *fakeInstance) EstablishShadowAttachment(_ context.Context, sessionID, r
 		expires = time.Now().Add(ttl)
 	}
 	return ticket, expires, nil
+}
+func (f *fakeInstance) RenewShadowAttachment(context.Context, string, string, string, time.Duration, time.Time) error {
+	return nil
 }
 func (f *fakeInstance) RevokeShadowAttachment(_ context.Context, sessionID, requestID string) error {
 	f.mu.Lock()
@@ -349,7 +352,7 @@ func TestProxyPool_ShadowAttachAndRevokeUseSameDeterministicOwnerAcrossBrokerRep
 	b2, a2 := &fakeInstance{name: "b"}, &fakeInstance{name: "a"}
 	brokerA, brokerB := pool(t, a1, b1), pool(t, b2, a2)
 	sessionID := "shadow-affinity-session"
-	ticket, endpoint, _, err := brokerA.EstablishShadowAttachment(context.Background(), sessionID, "request-1", 30*time.Second)
+	ticket, endpoint, _, err := brokerA.EstablishShadowAttachment(context.Background(), sessionID, "request-1", "lease_"+strings.Repeat("a", 64), 30*time.Second, 15*time.Second, time.Now().Add(time.Minute))
 	if err != nil || (ticket != "shadow-ticket-a" && ticket != "shadow-ticket-b") || endpoint == "" {
 		t.Fatalf("ticket=%q err=%v", ticket, err)
 	}
@@ -382,7 +385,7 @@ func TestProxyPool_ShadowAttachmentFailsClosedOnDeterministicOwnerPartitionAcros
 	brokerA := pool(t, aBrokerA, bBrokerA)
 	brokerB := pool(t, bBrokerB, aBrokerB) // deliberately reversed configuration order
 
-	if ticket, endpoint, _, err := brokerA.EstablishShadowAttachment(context.Background(), sessionID, "request-ha", 30*time.Second); err == nil || ticket != "" || endpoint != "" {
+	if ticket, endpoint, _, err := brokerA.EstablishShadowAttachment(context.Background(), sessionID, "request-ha", "lease_"+strings.Repeat("b", 64), 30*time.Second, 15*time.Second, time.Now().Add(time.Minute)); err == nil || ticket != "" || endpoint != "" {
 		t.Fatalf("partitioned owner established Shadow attachment: ticket=%q endpoint=%q err=%v", ticket, endpoint, err)
 	}
 	if len(aBrokerA.shadowEstablishes) != 1 || len(bBrokerA.shadowEstablishes) != 0 {

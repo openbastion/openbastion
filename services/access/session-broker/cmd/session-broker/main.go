@@ -318,6 +318,7 @@ func runService() {
 		shadowSvc := application.NewShadowService(store, pgStore, accounts, authz, mfaAction, audit).WithProxy(proxy)
 		srv.WithShadowService(shadowSvc)
 		go shadowSvc.RunExpiry(ctx)
+		go shadowSvc.RunLeaseRenewal(ctx)
 		log.Printf("session-broker: ADR-0205 Shadow request, consent, closure callback and deadline reconciliation enabled (RDP/VNC only)")
 	}
 

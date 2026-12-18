@@ -3,6 +3,7 @@ package application_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -22,12 +23,13 @@ func (s shadowPolicyStub) GetShadowPolicy(context.Context, string) (domain.Shado
 
 type shadowRepositoryStub struct {
 	domain.ShadowRepository
-	created   *domain.ShadowRequest
-	current   *domain.ShadowRequest
-	createErr error
-	decided   bool
-	budget    *domain.ShadowBudget
-	released  bool
+	created    *domain.ShadowRequest
+	current    *domain.ShadowRequest
+	createErr  error
+	decided    bool
+	budget     *domain.ShadowBudget
+	released   bool
+	activeRefs []domain.ShadowLeaseRef
 }
 
 func (s *shadowRepositoryStub) CreateShadowRequest(_ context.Context, request *domain.ShadowRequest) error {
@@ -82,17 +84,20 @@ func (s *shadowRepositoryStub) ReserveShadowBudget(_ context.Context, sessionID,
 	cp := *s.budget
 	return &cp, nil
 }
-func (s *shadowRepositoryStub) StartShadowObservation(_ context.Context, sessionID, requestID string, at time.Time) (bool, error) {
+func (s *shadowRepositoryStub) StartShadowObservation(_ context.Context, sessionID, requestID, leaseID string, observationDeadline, at time.Time) (bool, error) {
 	if s.current == nil || s.budget == nil {
 		return false, domain.ErrNotFound
 	}
-	if err := s.current.Start(at, s.current.ExpiresAt, s.budget.ReservedSeconds); err != nil {
+	if err := s.current.Start(at, s.current.ExpiresAt, s.budget.ReservedSeconds, leaseID, observationDeadline); err != nil {
 		return false, err
 	}
 	if err := s.budget.Start(requestID, at); err != nil {
 		return false, err
 	}
 	return true, nil
+}
+func (s *shadowRepositoryStub) ListActiveShadowLeases(context.Context, int) ([]domain.ShadowLeaseRef, error) {
+	return append([]domain.ShadowLeaseRef(nil), s.activeRefs...), nil
 }
 func (s *shadowRepositoryStub) ReleaseShadowReservation(_ context.Context, sessionID, requestID string) (bool, error) {
 	if s.budget == nil {
@@ -117,25 +122,40 @@ func (s *shadowRepositoryStub) DecideShadowRequest(_ context.Context, _, _, _, d
 }
 
 type shadowProxyStub struct {
-	ticket                         string
-	expires                        time.Time
-	establishErr                   error
-	revokeErr                      error
-	onRevoke                       func()
-	establishCalls                 int
-	revokeCalls                    int
-	protocol, sessionID, requestID string
-	endpoint                       string
-	ttl                            time.Duration
+	ticket                                                      string
+	expires                                                     time.Time
+	establishErr                                                error
+	revokeErr                                                   error
+	onRevoke                                                    func()
+	establishCalls                                              int
+	revokeCalls                                                 int
+	protocol, sessionID, requestID                              string
+	endpoint                                                    string
+	ttl                                                         time.Duration
+	renewCalls                                                  int
+	renewErr                                                    error
+	renewProtocol, renewSessionID, renewRequestID, renewLeaseID string
+	renewTTL                                                    time.Duration
+	renewDeadline                                               time.Time
+	leaseID                                                     string
+	leaseTTL                                                    time.Duration
+	observationDeadline                                         time.Time
 }
 
-func (s *shadowProxyStub) EstablishShadowAttachment(_ context.Context, protocol, sessionID, requestID string, ttl time.Duration) (string, string, time.Time, error) {
+func (s *shadowProxyStub) EstablishShadowAttachment(_ context.Context, protocol, sessionID, requestID, leaseID string, ttl, leaseTTL time.Duration, observationExpiresAt time.Time) (string, string, time.Time, error) {
 	s.establishCalls++
 	s.protocol, s.sessionID, s.requestID, s.ttl = protocol, sessionID, requestID, ttl
+	s.leaseID, s.leaseTTL, s.observationDeadline = leaseID, leaseTTL, observationExpiresAt
 	if s.establishErr != nil {
 		return "", "", time.Time{}, s.establishErr
 	}
 	return s.ticket, s.endpoint, s.expires, nil
+}
+func (s *shadowProxyStub) RenewShadowAttachment(_ context.Context, protocol, sessionID, requestID, leaseID string, ttl time.Duration, deadline time.Time) error {
+	s.renewCalls++
+	s.renewProtocol, s.renewSessionID, s.renewRequestID, s.renewLeaseID = protocol, sessionID, requestID, leaseID
+	s.renewTTL, s.renewDeadline = ttl, deadline
+	return s.renewErr
 }
 func (s *shadowProxyStub) RevokeShadowAttachment(_ context.Context, protocol, sessionID, requestID string) error {
 	s.revokeCalls++
@@ -143,6 +163,41 @@ func (s *shadowProxyStub) RevokeShadowAttachment(_ context.Context, protocol, se
 		s.onRevoke()
 	}
 	return s.revokeErr
+}
+
+func TestShadowService_RenewsOnlyPersistedActiveLeaseAndKeepsBusinessDeadline(t *testing.T) {
+	now := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
+	deadline := now.Add(20 * time.Minute)
+	request := &domain.ShadowRequest{ID: "shd_0123456789abcdef0123456789abcdef", SessionID: "sess-renew", ObserverUserID: "observer", RequesterUserID: "requester", AccountID: "account-1", Protocol: domain.ShadowProtocolRDP, Status: domain.ShadowActive, ConsentMode: domain.ShadowConsentExplicit, Justification: "Investigate INC-44", TicketReference: "INC-44", DurationMinutes: 30, RequestedAt: now.Add(-time.Minute), ExpiresAt: now.Add(time.Hour), ObservationExpiresAt: &deadline, LeaseID: "lease_" + strings.Repeat("a", 64), DecidedAt: func() *time.Time { v := now.Add(-30 * time.Second); return &v }(), Revision: 3}
+	repo := &shadowRepositoryStub{current: request, activeRefs: []domain.ShadowLeaseRef{{SessionID: request.SessionID, RequestID: request.ID}}}
+	proxy := &shadowProxyStub{}
+	svc := application.NewShadowService(nil, repo, nil, nil, nil, nil).WithProxy(proxy).WithClock(func() time.Time { return now })
+	n, err := svc.RenewActiveLeases(context.Background(), 20)
+	if err != nil || n != 1 {
+		t.Fatalf("renewed=%d err=%v", n, err)
+	}
+	if proxy.renewCalls != 1 || proxy.renewProtocol != domain.ShadowProtocolRDP || proxy.renewSessionID != request.SessionID || proxy.renewRequestID != request.ID || proxy.renewLeaseID != request.LeaseID || proxy.renewTTL != application.ShadowProxyLeaseTTL || !proxy.renewDeadline.Equal(deadline) {
+		t.Fatalf("wrong Proxy lease renewal: %+v", proxy)
+	}
+	if !request.ObservationExpiresAt.Equal(deadline) || request.Status != domain.ShadowActive {
+		t.Fatal("renewal changed the durable business deadline or request status")
+	}
+}
+
+func TestShadowService_RenewalTransportFailureDoesNotBecomeSuccess(t *testing.T) {
+	now := time.Now().UTC()
+	deadline := now.Add(time.Minute)
+	request := &domain.ShadowRequest{ID: "shd_1123456789abcdef0123456789abcdef", SessionID: "sess-renew-fail", ObserverUserID: "observer", RequesterUserID: "requester", AccountID: "account-1", Protocol: domain.ShadowProtocolVNC, Status: domain.ShadowActive, ConsentMode: domain.ShadowConsentExplicit, Justification: "Investigate INC-45", TicketReference: "INC-45", DurationMinutes: 1, RequestedAt: now.Add(-time.Second), ExpiresAt: deadline, ObservationExpiresAt: &deadline, LeaseID: "lease_" + strings.Repeat("b", 64), DecidedAt: &now, Revision: 3}
+	repo := &shadowRepositoryStub{current: request, activeRefs: []domain.ShadowLeaseRef{{SessionID: request.SessionID, RequestID: request.ID}}}
+	proxy := &shadowProxyStub{renewErr: errors.New("proxy partition")}
+	svc := application.NewShadowService(nil, repo, nil, nil, nil, nil).WithProxy(proxy).WithClock(func() time.Time { return now })
+	n, err := svc.RenewActiveLeases(context.Background(), 20)
+	if err != nil || n != 0 || proxy.renewCalls != 1 {
+		t.Fatalf("renewed=%d calls=%d err=%v", n, proxy.renewCalls, err)
+	}
+	if request.Status != domain.ShadowActive || !request.ObservationExpiresAt.Equal(deadline) {
+		t.Fatal("failed renewal altered Broker authorization state")
+	}
 }
 
 func TestShadowService_StartObservationArmsExistingProxyAndAuditsBeforeReturningCapability(t *testing.T) {
@@ -165,6 +220,9 @@ func TestShadowService_StartObservationArmsExistingProxyAndAuditsBeforeReturning
 	}
 	if proxy.establishCalls != 1 || proxy.protocol != "rdp" || proxy.sessionID != "sess-start" || proxy.requestID != repo.current.ID || proxy.ttl != application.ShadowProxyTicketTTL {
 		t.Fatalf("proxy attachment: %+v", proxy)
+	}
+	if len(proxy.leaseID) != len("lease_")+64 || !strings.HasPrefix(proxy.leaseID, "lease_") || proxy.leaseTTL != application.ShadowProxyLeaseTTL || repo.current.LeaseID != proxy.leaseID || repo.current.ObservationExpiresAt == nil || !repo.current.ObservationExpiresAt.Equal(proxy.observationDeadline) {
+		t.Fatalf("lease was not durably bound to the Proxy deadline: proxy=%+v request=%+v", proxy, repo.current)
 	}
 	if repo.budget.ActiveRequestID != repo.current.ID || repo.current.Status != domain.ShadowActive || repo.budget.ReservedSeconds != 1800 {
 		t.Fatalf("budget/session not activated: request=%+v budget=%+v", repo.current, repo.budget)

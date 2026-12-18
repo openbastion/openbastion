@@ -103,20 +103,21 @@ type shadowObserver struct {
 }
 
 type shadowSessionFrames struct {
-	active          bool
-	interested      bool
-	requestID       string
-	requestKeyFrame func()
-	leaseID         string
-	leaseExpiresAt  time.Time
-	leaseTimer      *time.Timer
-	onLeaseExpired  func(string, string)
-	hello           *screenstream.Message
-	keyframe        *screenstream.Message
-	deltas          []screenstream.Message
-	deltaBytes      int
-	lastSequence    uint64
-	observers       map[string]*shadowObserver
+	active                bool
+	interested            bool
+	requestID             string
+	requestKeyFrame       func()
+	leaseID               string
+	leaseExpiresAt        time.Time
+	leaseAbsoluteDeadline time.Time
+	leaseTimer            *time.Timer
+	onLeaseExpired        func(string, string)
+	hello                 *screenstream.Message
+	keyframe              *screenstream.Message
+	deltas                []screenstream.Message
+	deltaBytes            int
+	lastSequence          uint64
+	observers             map[string]*shadowObserver
 }
 
 // ShadowObserverHub fans out only frames that reached the existing primary screen sink. That sink
@@ -186,10 +187,16 @@ func (h *ShadowObserverHub) ArmLease(sessionID, requestID, leaseID string, ttl t
 	if !absoluteDeadline.After(now) {
 		return ErrInvalidShadowLease
 	}
-	deadline := now.Add(ttl)
-	if deadline.After(absoluteDeadline) {
-		deadline = absoluteDeadline
+	leaseDuration := ttl
+	if remaining := absoluteDeadline.Sub(now); remaining < leaseDuration {
+		leaseDuration = remaining
 	}
+	if leaseDuration <= 0 {
+		return ErrInvalidShadowLease
+	}
+	// Add to the local monotonic clock value; do not retain the wall-clock-only
+	// Broker timestamp as the timer's deadline.
+	deadline := now.Add(leaseDuration)
 	if err := h.Arm(sessionID, requestID); err != nil {
 		return err
 	}
@@ -201,6 +208,7 @@ func (h *ShadowObserverHub) ArmLease(sessionID, requestID, leaseID string, ttl t
 	}
 	state.leaseID = leaseID
 	state.leaseExpiresAt = deadline
+	state.leaseAbsoluteDeadline = absoluteDeadline
 	state.onLeaseExpired = onExpired
 	state.leaseTimer = time.AfterFunc(time.Until(deadline), func() { h.expireLease(sessionID, requestID, leaseID) })
 	h.mu.Unlock()
@@ -218,16 +226,23 @@ func (h *ShadowObserverHub) RenewLease(sessionID, requestID, leaseID string, ttl
 	defer h.mu.Unlock()
 	state := h.sessions[sessionID]
 	if state == nil || !state.active || !state.interested || state.requestID != requestID ||
-		state.leaseID != leaseID || state.leaseTimer == nil || !now.Before(state.leaseExpiresAt) || !now.Before(absoluteDeadline) {
+		state.leaseID != leaseID || state.leaseTimer == nil || len(state.observers) == 0 || !now.Before(state.leaseExpiresAt) || !now.Before(absoluteDeadline) {
 		return time.Time{}, ErrInvalidShadowLease
 	}
-	deadline := now.Add(ttl)
-	if deadline.After(absoluteDeadline) {
-		deadline = absoluteDeadline
+	// The first establish call fixes the absolute business deadline. Later Broker
+	// heartbeats may tighten it, but can never move it forward.
+	effectiveDeadline := state.leaseAbsoluteDeadline
+	if absoluteDeadline.Before(effectiveDeadline) {
+		effectiveDeadline = absoluteDeadline
 	}
-	if !deadline.After(now) {
+	leaseDuration := ttl
+	if remaining := effectiveDeadline.Sub(now); remaining < leaseDuration {
+		leaseDuration = remaining
+	}
+	if leaseDuration <= 0 {
 		return time.Time{}, ErrInvalidShadowLease
 	}
+	deadline := now.Add(leaseDuration)
 	if !state.leaseTimer.Stop() {
 		return time.Time{}, ErrInvalidShadowLease
 	}
@@ -261,6 +276,7 @@ func (h *ShadowObserverHub) expireLease(sessionID, requestID, leaseID string) {
 	state.requestID = ""
 	state.leaseID = ""
 	state.leaseExpiresAt = time.Time{}
+	state.leaseAbsoluteDeadline = time.Time{}
 	state.leaseTimer = nil
 	state.onLeaseExpired = nil
 	state.keyframe = nil
@@ -314,6 +330,7 @@ func (h *ShadowObserverHub) Disarm(sessionID, requestID string) int {
 	state.leaseTimer = nil
 	state.leaseID = ""
 	state.leaseExpiresAt = time.Time{}
+	state.leaseAbsoluteDeadline = time.Time{}
 	state.onLeaseExpired = nil
 	state.keyframe = nil
 	state.deltas = nil

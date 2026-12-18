@@ -61,7 +61,7 @@ func TestPostgresShadowStore_LifecycleAndCumulativeBudgetAreBoundToSessionMAC(t 
 		t.Fatalf("reserve 30 minutes: %v", err)
 	}
 	startedAt := decidedAt.Add(2 * time.Second)
-	if changed, err := store.StartShadowObservation(ctx, session.ID, request.ID, startedAt); err != nil || !changed {
+	if changed, err := store.StartShadowObservation(ctx, session.ID, request.ID, "lease_"+strings.Repeat("a", 64), startedAt.Add(30*time.Minute), startedAt); err != nil || !changed {
 		t.Fatalf("start observation: changed=%v err=%v", changed, err)
 	}
 	got, budget, err = store.GetShadowRequest(ctx, session.ID, request.ID)
@@ -70,6 +70,13 @@ func TestPostgresShadowStore_LifecycleAndCumulativeBudgetAreBoundToSessionMAC(t 
 	}
 	if got.Status != domain.ShadowActive || got.ObservationExpiresAt == nil || !got.ObservationExpiresAt.Equal(startedAt.Add(30*time.Minute)) || budget.ActiveRequestID != request.ID {
 		t.Fatalf("observation deadline or active budget missing: request=%+v budget=%+v", got, budget)
+	}
+	if got.LeaseID != "lease_"+strings.Repeat("a", 64) {
+		t.Fatalf("active lease id was not persisted: %q", got.LeaseID)
+	}
+	activeLeases, err := store.ListActiveShadowLeases(ctx, 10)
+	if err != nil || len(activeLeases) != 1 || activeLeases[0].SessionID != session.ID || activeLeases[0].RequestID != request.ID {
+		t.Fatalf("active lease discovery: refs=%+v err=%v", activeLeases, err)
 	}
 
 	endedAt := startedAt.Add(20 * time.Minute)
@@ -243,7 +250,7 @@ func TestPostgresShadowAuditOutbox_EndAndAuditObligationCommitAtomically(t *test
 		t.Fatal(err)
 	}
 	startedAt := decidedAt.Add(2 * time.Second)
-	if changed, err := store.StartShadowObservation(ctx, session.ID, request.ID, startedAt); err != nil || !changed {
+	if changed, err := store.StartShadowObservation(ctx, session.ID, request.ID, "lease_"+strings.Repeat("a", 64), startedAt.Add(30*time.Minute), startedAt); err != nil || !changed {
 		t.Fatalf("start: %v %v", changed, err)
 	}
 	endedAt := startedAt.Add(17 * time.Minute)
@@ -301,7 +308,7 @@ func TestPostgresShadowAuditOutbox_EndAndAuditObligationCommitAtomically(t *test
 	if _, err := store.ReserveShadowBudget(ctx, session2.ID, request2.ID, 1800, request2.RequestedAt.Add(2*time.Second)); err != nil {
 		t.Fatal(err)
 	}
-	if changed, err := store.StartShadowObservation(ctx, session2.ID, request2.ID, request2.RequestedAt.Add(3*time.Second)); err != nil || !changed {
+	if changed, err := store.StartShadowObservation(ctx, session2.ID, request2.ID, "lease_"+strings.Repeat("b", 64), request2.RequestedAt.Add(3*time.Second+time.Minute), request2.RequestedAt.Add(3*time.Second)); err != nil || !changed {
 		t.Fatalf("start second: %v %v", changed, err)
 	}
 	if _, _, err := store.EndShadowObservationWithAudit(ctx, session2.ID, request2.ID, request2.ObserverUserID, domain.ShadowEnded, "observer_closed", request2.RequestedAt.Add(4*time.Second), duplicateEventID); err == nil {
@@ -329,7 +336,7 @@ func TestPostgresShadowStore_ListsOnlyActiveObservationsPastTheirBrokerDeadline(
 		t.Fatal(err)
 	}
 	started := decided.Add(2 * time.Second)
-	if changed, err := store.StartShadowObservation(ctx, session.ID, request.ID, started); err != nil || !changed {
+	if changed, err := store.StartShadowObservation(ctx, session.ID, request.ID, "lease_"+strings.Repeat("c", 64), started.Add(time.Minute), started); err != nil || !changed {
 		t.Fatalf("start: %v %v", changed, err)
 	}
 	deadline := started.Add(time.Minute)

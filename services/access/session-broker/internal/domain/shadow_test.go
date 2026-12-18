@@ -3,6 +3,7 @@ package domain_test
 import (
 	"bytes"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -177,8 +178,33 @@ func TestValidateShadowState_RequiresReservationAndActiveStateToAgree(t *testing
 	r.Status = domain.ShadowActive
 	deadline := r.RequestedAt.Add(time.Minute)
 	r.ObservationExpiresAt = &deadline
+	r.LeaseID = "lease_" + strings.Repeat("a", 64)
 	if err := domain.ValidateShadowState(r, b); err != nil {
 		t.Fatalf("active request and budget should agree: %v", err)
+	}
+}
+
+func TestShadowRequestRejectsMalformedProxyLeaseID(t *testing.T) {
+	r, _ := shadowFixture()
+	r.LeaseID = "lease_not-hex"
+	if err := r.Validate(); err == nil {
+		t.Fatal("malformed Proxy lease ID accepted")
+	}
+}
+
+func TestShadowStateDigestCoversProxyLeaseIdentity(t *testing.T) {
+	r, b := shadowFixture()
+	r.Status = domain.ShadowActive
+	deadline := r.RequestedAt.Add(time.Minute)
+	r.ObservationExpiresAt = &deadline
+	b.ReservedRequestID, b.ReservedSeconds = r.ID, 60
+	b.ActiveRequestID, b.ActiveSince = r.ID, &r.RequestedAt
+	r.LeaseID = "lease_" + strings.Repeat("a", 64)
+	first := domain.ShadowStateDigest(r, b)
+	r.LeaseID = "lease_" + strings.Repeat("b", 64)
+	second := domain.ShadowStateDigest(r, b)
+	if first == second {
+		t.Fatal("changing the Proxy lease identity did not change the signed Shadow digest")
 	}
 }
 

@@ -163,7 +163,8 @@ type ShadowRepository interface {
 	DecideShadowRequest(ctx context.Context, sessionID, requestID, requesterID, decision string, at time.Time) (bool, error)
 	MarkShadowNotificationDelivered(ctx context.Context, sessionID, requestID string, at time.Time) (bool, error)
 	ReserveShadowBudget(ctx context.Context, sessionID, requestID string, seconds int, at time.Time) (*ShadowBudget, error)
-	StartShadowObservation(ctx context.Context, sessionID, requestID string, at time.Time) (bool, error)
+	StartShadowObservation(ctx context.Context, sessionID, requestID, leaseID string, observationDeadline, at time.Time) (bool, error)
+	ListActiveShadowLeases(ctx context.Context, limit int) ([]ShadowLeaseRef, error)
 	EndShadowObservation(ctx context.Context, sessionID, requestID, terminalStatus, reasonCode string, at time.Time) (ShadowEndResult, bool, error)
 	ReleaseShadowReservation(ctx context.Context, sessionID, requestID string) (bool, error)
 }
@@ -198,6 +199,12 @@ type SearchCursor struct {
 // the Shadow state transition that produced it. It contains metadata only, never credentials
 // or frame content.
 type ShadowObservationRef struct {
+	SessionID string
+	RequestID string
+}
+
+// ShadowLeaseRef identifies an active, attested observation whose Proxy lease needs renewal.
+type ShadowLeaseRef struct {
 	SessionID string
 	RequestID string
 }

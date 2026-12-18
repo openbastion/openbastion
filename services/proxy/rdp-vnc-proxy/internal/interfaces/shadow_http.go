@@ -2,6 +2,7 @@ package interfaces
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -17,20 +18,42 @@ import (
 )
 
 type establishShadowRequest struct {
-	SessionID  string `json:"session_id"`
-	RequestID  string `json:"request_id"`
-	TTLSeconds int    `json:"ttl_seconds"`
+	SessionID            string    `json:"session_id"`
+	RequestID            string    `json:"request_id"`
+	TTLSeconds           int       `json:"ttl_seconds"`
+	LeaseID              string    `json:"lease_id"`
+	LeaseTTLSeconds      int       `json:"lease_ttl_seconds"`
+	ObservationExpiresAt time.Time `json:"observation_expires_at"`
 }
 type establishShadowResponse struct {
 	ProxyTicket string    `json:"proxy_ticket"`
 	ExpiresAt   time.Time `json:"expires_at"`
 }
+
+func validShadowLeaseID(value string) bool {
+	if !strings.HasPrefix(value, "lease_") || len(value) != len("lease_")+64 {
+		return false
+	}
+	_, err := hex.DecodeString(strings.TrimPrefix(value, "lease_"))
+	return err == nil
+}
+
 type revokeShadowRequest struct {
 	SessionID string `json:"session_id"`
 	RequestID string `json:"request_id"`
 }
 type revokeShadowResponse struct {
 	RevokedCount int `json:"revoked_count"`
+}
+type renewShadowRequest struct {
+	SessionID            string    `json:"session_id"`
+	RequestID            string    `json:"request_id"`
+	LeaseID              string    `json:"lease_id"`
+	LeaseTTLSeconds      int       `json:"lease_ttl_seconds"`
+	ObservationExpiresAt time.Time `json:"observation_expires_at"`
+}
+type renewShadowResponse struct {
+	LeaseExpiresAt time.Time `json:"lease_expires_at"`
 }
 
 func (s *HTTPServer) establishShadow(w http.ResponseWriter, r *http.Request) {
@@ -46,7 +69,7 @@ func (s *HTTPServer) establishShadow(w http.ResponseWriter, r *http.Request) {
 	var req establishShadowRequest
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10))
 	dec.DisallowUnknownFields()
-	if err := dec.Decode(&req); err != nil || req.SessionID == "" || len(req.SessionID) > 256 || req.RequestID == "" || len(req.RequestID) > 128 || req.TTLSeconds < 1 || req.TTLSeconds > 3600 {
+	if err := dec.Decode(&req); err != nil || req.SessionID == "" || len(req.SessionID) > 256 || req.RequestID == "" || len(req.RequestID) > 128 || req.TTLSeconds < 1 || req.TTLSeconds > 3600 || !validShadowLeaseID(req.LeaseID) || req.LeaseTTLSeconds < 1 || req.LeaseTTLSeconds > 60 || req.ObservationExpiresAt.IsZero() {
 		http.Error(w, "invalid Shadow attachment request", http.StatusBadRequest)
 		return
 	}
@@ -66,13 +89,44 @@ func (s *HTTPServer) establishShadow(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	if err := s.shadowHub.Arm(req.SessionID, req.RequestID); err != nil {
+	if err := s.shadowHub.ArmLease(req.SessionID, req.RequestID, req.LeaseID, time.Duration(req.LeaseTTLSeconds)*time.Second, req.ObservationExpiresAt, func(sessionID, requestID string) { s.reportShadowEnded(sessionID, requestID, "lease_expired") }); err != nil {
 		s.shadowPending.Revoke(req.SessionID, req.RequestID)
 		http.Error(w, "active screen stream unavailable", http.StatusConflict)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(establishShadowResponse{ProxyTicket: ticket, ExpiresAt: now.Add(ttl)})
+}
+
+func (s *HTTPServer) renewShadow(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if s.shadowHub == nil {
+		http.Error(w, "Shadow observation unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	var req renewShadowRequest
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&req); err != nil || req.SessionID == "" || len(req.SessionID) > 256 || req.RequestID == "" || len(req.RequestID) > 128 || !validShadowLeaseID(req.LeaseID) || req.LeaseTTLSeconds < 1 || req.LeaseTTLSeconds > 60 || req.ObservationExpiresAt.IsZero() {
+		http.Error(w, "invalid Shadow lease renewal", http.StatusBadRequest)
+		return
+	}
+	var extra any
+	if err := dec.Decode(&extra); err != io.EOF {
+		http.Error(w, "invalid Shadow lease renewal", http.StatusBadRequest)
+		return
+	}
+	expiresAt, err := s.shadowHub.RenewLease(req.SessionID, req.RequestID, req.LeaseID, time.Duration(req.LeaseTTLSeconds)*time.Second, req.ObservationExpiresAt)
+	if err != nil {
+		http.Error(w, "Shadow lease is no longer renewable", http.StatusConflict)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(renewShadowResponse{LeaseExpiresAt: expiresAt})
 }
 
 func (s *HTTPServer) revokeShadow(w http.ResponseWriter, r *http.Request) {
@@ -122,7 +176,8 @@ func (s *HTTPServer) shadowScreen(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid Shadow ticket", http.StatusUnauthorized)
 		return
 	}
-	defer s.reportShadowEnded(pending.SessionID, pending.RequestID)
+	endReason := "observer_closed"
+	defer func() { s.reportShadowEnded(pending.SessionID, pending.RequestID, endReason) }()
 	subscription, err := s.shadowHub.Subscribe(pending.SessionID, pending.RequestID)
 	if err != nil {
 		http.Error(w, "Shadow stream unavailable", http.StatusConflict)
@@ -153,6 +208,9 @@ func (s *HTTPServer) shadowScreen(w http.ResponseWriter, r *http.Request) {
 		case message, open := <-subscription.Frames():
 			if !open {
 				return
+			}
+			if message.Type == screenstream.TypeEnd && message.Text == "shadow_lease_expired" {
+				endReason = "lease_expired"
 			}
 			data, encodeErr := screenstream.Encode(message)
 			if encodeErr != nil {
@@ -196,13 +254,13 @@ func (s *shadowFanoutScreenSink) SetKeyFrameRequester(request func()) {
 var _ proxycore.ScreenSink = (*shadowFanoutScreenSink)(nil)
 var _ proxycore.ScreenInputSource = (*shadowFanoutScreenSink)(nil)
 
-func (s *HTTPServer) reportShadowEnded(sessionID, requestID string) {
+func (s *HTTPServer) reportShadowEnded(sessionID, requestID, reasonCode string) {
 	if s.shadowEndReporter == nil {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
-	if err := s.shadowEndReporter.ReportShadowEnded(ctx, sessionID, requestID, "observer_closed"); err != nil {
+	if err := s.shadowEndReporter.ReportShadowEnded(ctx, sessionID, requestID, reasonCode); err != nil {
 		log.Printf("rdp-vnc-proxy: Shadow closure acknowledgement unavailable; Broker expiry remains authoritative (session=%s)", sessionID)
 	}
 }

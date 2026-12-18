@@ -84,6 +84,7 @@ func (s *HTTPServer) Routes() *http.ServeMux {
 	mux.HandleFunc("/internal/v1/authorize-paste", s.authorizePaste)
 	mux.HandleFunc("/internal/v1/screen", s.screen)
 	mux.HandleFunc("/internal/v1/establish-shadow", s.establishShadow)
+	mux.HandleFunc("/internal/v1/renew-shadow", s.renewShadow)
 	mux.HandleFunc("/internal/v1/revoke-shadow", s.revokeShadow)
 	mux.HandleFunc("/internal/v1/shadow-screen", s.shadowScreen)
 	return mux

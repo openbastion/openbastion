@@ -128,6 +128,11 @@ func TestShadowHTTP_ProxyClosureReportHasNoDurationInput(t *testing.T) {
 	if w.Code != http.StatusOK || stub.reportedSession != "session-1" || stub.reportedRequest != "shd-1" || stub.reportedReason != "observer_closed" || !strings.Contains(w.Body.String(), `"consumedSeconds":42`) {
 		t.Fatalf("closure report status=%d stub=%+v body=%s", w.Code, stub, w.Body.String())
 	}
+	leaseExpired := httptest.NewRecorder()
+	h.ServeHTTP(leaseExpired, httptest.NewRequest(http.MethodPost, "/internal/v1/shadow-ended", strings.NewReader(`{"session_id":"session-1","request_id":"shd-1","reason_code":"lease_expired"}`)))
+	if leaseExpired.Code != http.StatusOK || stub.reportedReason != "lease_expired" {
+		t.Fatalf("lease-expiry report status=%d reason=%q body=%s", leaseExpired.Code, stub.reportedReason, leaseExpired.Body.String())
+	}
 	bad := httptest.NewRecorder()
 	h.ServeHTTP(bad, httptest.NewRequest(http.MethodPost, "/internal/v1/shadow-ended", strings.NewReader(`{"session_id":"session-1","request_id":"shd-1","reason_code":"observer_closed","duration_seconds":999}`)))
 	if bad.Code != http.StatusBadRequest {

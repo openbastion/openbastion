@@ -25,7 +25,8 @@ type ShadowPolicyReader interface {
 // ShadowProxyClient attaches to an already-running RDP/VNC screen session. It has no
 // target-connect or credential-fetch operation; the returned ticket is server-side only.
 type ShadowProxyClient interface {
-	EstablishShadowAttachment(context.Context, string, string, string, time.Duration) (string, string, time.Time, error)
+	EstablishShadowAttachment(context.Context, string, string, string, string, time.Duration, time.Duration, time.Time) (string, string, time.Time, error)
+	RenewShadowAttachment(context.Context, string, string, string, string, time.Duration, time.Time) error
 	RevokeShadowAttachment(context.Context, string, string, string) error
 }
 
@@ -36,7 +37,19 @@ type ShadowAttachCapability struct {
 	ExpiresAt     time.Time
 }
 
-const ShadowProxyTicketTTL = 60 * time.Second
+const (
+	ShadowProxyTicketTTL          = 60 * time.Second
+	ShadowProxyLeaseTTL           = 15 * time.Second
+	ShadowProxyLeaseRenewInterval = 5 * time.Second
+)
+
+func newShadowLeaseID() (string, error) {
+	var raw [32]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		return "", err
+	}
+	return "lease_" + hex.EncodeToString(raw[:]), nil
+}
 
 type ShadowRequestInput struct {
 	ActorID         string
@@ -391,7 +404,23 @@ func (s *ShadowService) StartObservation(ctx context.Context, actorID string, ac
 		}
 		return ShadowAttachCapability{}, domain.ErrInvalidShadowBudget
 	}
-	proxyTicket, proxyEndpoint, expiresAt, err := s.proxy.EstablishShadowAttachment(ctx, request.Protocol, sessionID, request.ID, ShadowProxyTicketTTL)
+	leaseID, err := newShadowLeaseID()
+	if err != nil {
+		_, _ = s.shadow.ReleaseShadowReservation(ctx, sessionID, request.ID)
+		return ShadowAttachCapability{}, fmt.Errorf("%w: generating Shadow lease id", domain.ErrUnavailable)
+	}
+	observationDeadline := now.Add(time.Duration(reserved.ReservedSeconds) * time.Second)
+	if observationDeadline.After(sess.ExpiresAt) {
+		observationDeadline = sess.ExpiresAt
+	}
+	if observationDeadline.After(request.ExpiresAt) {
+		observationDeadline = request.ExpiresAt
+	}
+	if !observationDeadline.After(now) {
+		_, _ = s.shadow.ReleaseShadowReservation(ctx, sessionID, request.ID)
+		return ShadowAttachCapability{}, domain.ErrConflict
+	}
+	proxyTicket, proxyEndpoint, expiresAt, err := s.proxy.EstablishShadowAttachment(ctx, request.Protocol, sessionID, request.ID, leaseID, ShadowProxyTicketTTL, ShadowProxyLeaseTTL, observationDeadline)
 	if err != nil {
 		_, _ = s.shadow.ReleaseShadowReservation(ctx, sessionID, request.ID)
 		return ShadowAttachCapability{}, fmt.Errorf("%w: arming existing screen stream: %v", domain.ErrUnavailable, err)
@@ -413,7 +442,7 @@ func (s *ShadowService) StartObservation(ctx context.Context, actorID string, ac
 		_ = s.audit.EmitEventWithDetails(ctx, actorID, "session.shadow_start_failed", "session", sessionID, map[string]string{"protocol": request.Protocol, "shadow_request_id": request.ID, "reason_code": "proxy_ticket_expired"}, false)
 		return ShadowAttachCapability{}, domain.ErrConflict
 	}
-	started, startErr := s.shadow.StartShadowObservation(ctx, sessionID, request.ID, s.now().UTC())
+	started, startErr := s.shadow.StartShadowObservation(ctx, sessionID, request.ID, leaseID, observationDeadline, s.now().UTC())
 	if startErr != nil || !started {
 		_ = s.proxy.RevokeShadowAttachment(ctx, request.Protocol, sessionID, request.ID)
 		_, _ = s.shadow.ReleaseShadowReservation(ctx, sessionID, request.ID)
@@ -425,6 +454,70 @@ func (s *ShadowService) StartObservation(ctx context.Context, actorID string, ac
 		return ShadowAttachCapability{}, domain.ErrConflict
 	}
 	return ShadowAttachCapability{ProxyTicket: proxyTicket, ProxyEndpoint: proxyEndpoint, RequestID: request.ID, ExpiresAt: expiresAt.UTC()}, nil
+}
+
+// RenewActiveLeases refreshes active Proxy leases from the durable Broker projection. Each
+// row is re-read through GetShadowRequest so its signed session-bound digest is verified before
+// any renewal capability is sent to the deterministic Proxy owner.
+func (s *ShadowService) RenewActiveLeases(ctx context.Context, limit int) (int, error) {
+	if s.shadow == nil || s.proxy == nil || limit < 1 || limit > 500 {
+		return 0, domain.ErrUnavailable
+	}
+	refs, err := s.shadow.ListActiveShadowLeases(ctx, limit)
+	if err != nil {
+		return 0, err
+	}
+	renewed := 0
+	for _, ref := range refs {
+		request, _, readErr := s.shadow.GetShadowRequest(ctx, ref.SessionID, ref.RequestID)
+		if readErr != nil {
+			return renewed, readErr
+		}
+		if request.Status != domain.ShadowActive || request.ObservationExpiresAt == nil {
+			continue
+		}
+		if request.LeaseID == "" {
+			// Rolling upgrades may encounter an observation created before leases existed.
+			// Close it on the deterministic owner instead of silently leaving an unleased
+			// WebSocket alive; signed closure reconciliation follows when the outbox is available.
+			if revokeErr := s.proxy.RevokeShadowAttachment(ctx, request.Protocol, request.SessionID, request.ID); revokeErr != nil {
+				log.Printf("session-broker: legacy Shadow attachment revoke failed (session=%s request=%s): %v", ref.SessionID, ref.RequestID, revokeErr)
+				continue
+			}
+			if _, _, endErr := s.ReportEnded(ctx, request.SessionID, request.ID, "lease_migration"); endErr != nil {
+				log.Printf("session-broker: legacy Shadow closure reconciliation failed (session=%s request=%s): %v", ref.SessionID, ref.RequestID, endErr)
+			}
+			continue
+		}
+		if !s.now().UTC().Before(*request.ObservationExpiresAt) {
+			continue
+		}
+		if renewErr := s.proxy.RenewShadowAttachment(ctx, request.Protocol, request.SessionID, request.ID, request.LeaseID, ShadowProxyLeaseTTL, *request.ObservationExpiresAt); renewErr != nil {
+			// Never interpret transport failure as success: the Proxy's local timer closes the observer.
+			log.Printf("session-broker: Shadow lease renewal failed (session=%s request=%s): %v", ref.SessionID, ref.RequestID, renewErr)
+			continue
+		}
+		renewed++
+	}
+	return renewed, nil
+}
+
+func (s *ShadowService) RunLeaseRenewal(ctx context.Context) {
+	ticker := time.NewTicker(ShadowProxyLeaseRenewInterval)
+	defer ticker.Stop()
+	for {
+		passCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
+		n, err := s.RenewActiveLeases(passCtx, 500)
+		cancel()
+		if n > 0 || err != nil {
+			log.Printf("session-broker: renewed %d Shadow Proxy lease(s): %v", n, err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
 }
 
 // ReportEnded accepts only the proxy's closure fact. The Broker supplies the end timestamp,

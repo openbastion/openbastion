@@ -22,9 +22,12 @@ import (
 // docs/api/grpc/README.md §4). MVP has exactly one proxy family (SSH), so one BaseURL is
 // enough; a registry keyed by proxyServiceID is a v0.0.1 concern.
 type establishShadowRequestBody struct {
-	SessionID  string `json:"session_id"`
-	RequestID  string `json:"request_id"`
-	TTLSeconds int    `json:"ttl_seconds"`
+	SessionID            string    `json:"session_id"`
+	RequestID            string    `json:"request_id"`
+	TTLSeconds           int       `json:"ttl_seconds"`
+	LeaseID              string    `json:"lease_id"`
+	LeaseTTLSeconds      int       `json:"lease_ttl_seconds"`
+	ObservationExpiresAt time.Time `json:"observation_expires_at"`
 }
 type establishShadowResponseBody struct {
 	ProxyTicket string    `json:"proxy_ticket"`
@@ -33,6 +36,16 @@ type establishShadowResponseBody struct {
 type revokeShadowRequestBody struct {
 	SessionID string `json:"session_id"`
 	RequestID string `json:"request_id"`
+}
+type renewShadowRequestBody struct {
+	SessionID            string    `json:"session_id"`
+	RequestID            string    `json:"request_id"`
+	LeaseID              string    `json:"lease_id"`
+	LeaseTTLSeconds      int       `json:"lease_ttl_seconds"`
+	ObservationExpiresAt time.Time `json:"observation_expires_at"`
+}
+type renewShadowResponseBody struct {
+	LeaseExpiresAt time.Time `json:"lease_expires_at"`
 }
 
 type secretInjectionOutcomeUnknownBody struct {
@@ -122,12 +135,13 @@ func (c *ProxyClientHTTPClient) ScreenEndpoint() string {
 
 // EstablishShadowAttachment arms the existing screen stream on its deterministic owner. It
 // returns a proxy-only one-use capability; the caller must keep it server-side.
-func (c *ProxyClientHTTPClient) EstablishShadowAttachment(ctx context.Context, sessionID, requestID string, ttl time.Duration) (string, time.Time, error) {
+func (c *ProxyClientHTTPClient) EstablishShadowAttachment(ctx context.Context, sessionID, requestID, leaseID string, ttl, leaseTTL time.Duration, observationExpiresAt time.Time) (string, time.Time, error) {
 	seconds := int(ttl.Seconds())
-	if sessionID == "" || requestID == "" || seconds < 1 || seconds > 3600 {
+	leaseSeconds := int(leaseTTL.Seconds())
+	if sessionID == "" || requestID == "" || leaseID == "" || seconds < 1 || seconds > 3600 || leaseSeconds < 1 || leaseSeconds > 60 || observationExpiresAt.IsZero() {
 		return "", time.Time{}, fmt.Errorf("invalid Shadow attachment request")
 	}
-	body, _ := json.Marshal(establishShadowRequestBody{SessionID: sessionID, RequestID: requestID, TTLSeconds: seconds})
+	body, _ := json.Marshal(establishShadowRequestBody{SessionID: sessionID, RequestID: requestID, TTLSeconds: seconds, LeaseID: leaseID, LeaseTTLSeconds: leaseSeconds, ObservationExpiresAt: observationExpiresAt.UTC()})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"/internal/v1/establish-shadow", bytes.NewReader(body))
 	if err != nil {
 		return "", time.Time{}, err
@@ -150,6 +164,38 @@ func (c *ProxyClientHTTPClient) EstablishShadowAttachment(ctx context.Context, s
 		return "", time.Time{}, fmt.Errorf("establish-shadow: malformed capability response")
 	}
 	return out.ProxyTicket, out.ExpiresAt, nil
+}
+
+// RenewShadowAttachment renews only the opaque lease for the existing deterministic Proxy owner.
+func (c *ProxyClientHTTPClient) RenewShadowAttachment(ctx context.Context, sessionID, requestID, leaseID string, leaseTTL time.Duration, observationExpiresAt time.Time) error {
+	seconds := int(leaseTTL.Seconds())
+	if sessionID == "" || requestID == "" || leaseID == "" || seconds < 1 || seconds > 60 || observationExpiresAt.IsZero() {
+		return fmt.Errorf("invalid Shadow lease renewal")
+	}
+	body, _ := json.Marshal(renewShadowRequestBody{SessionID: sessionID, RequestID: requestID, LeaseID: leaseID, LeaseTTLSeconds: seconds, ObservationExpiresAt: observationExpiresAt.UTC()})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"/internal/v1/renew-shadow", bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Cache-Control", "no-store")
+	resp, err := orDefault(c.Client).Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		detail, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
+		return fmt.Errorf("renew-shadow: status %d: %s", resp.StatusCode, strings.TrimSpace(string(detail)))
+	}
+	var out renewShadowResponseBody
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<10)).Decode(&out); err != nil {
+		return err
+	}
+	if out.LeaseExpiresAt.IsZero() || out.LeaseExpiresAt.After(observationExpiresAt) {
+		return fmt.Errorf("renew-shadow: invalid lease expiry response")
+	}
+	return nil
 }
 
 // RevokeShadowAttachment closes only the observer attachment; it never revokes the target session.

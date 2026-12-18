@@ -17,17 +17,18 @@ import (
 
 const shadowRequestColumns = `id, session_id, observer_user_id, requester_user_id, account_id, protocol,
 	status, consent_mode, justification, ticket_reference, duration_minutes,
-	requested_at, expires_at, observation_expires_at, decided_at, ended_at,
+	requested_at, expires_at, observation_expires_at, lease_id, decided_at, ended_at,
 	consumed_seconds, overrun_seconds, end_reason_code, revision`
 
 func scanShadowRequest(sc scanner) (*domain.ShadowRequest, error) {
 	var r domain.ShadowRequest
 	var observationExpiresAt, decidedAt, endedAt sql.NullTime
+	var leaseID sql.NullString
 	var endReason sql.NullString
 	var revision int64
 	if err := sc.Scan(&r.ID, &r.SessionID, &r.ObserverUserID, &r.RequesterUserID, &r.AccountID,
 		&r.Protocol, &r.Status, &r.ConsentMode, &r.Justification, &r.TicketReference,
-		&r.DurationMinutes, &r.RequestedAt, &r.ExpiresAt, &observationExpiresAt, &decidedAt, &endedAt,
+		&r.DurationMinutes, &r.RequestedAt, &r.ExpiresAt, &observationExpiresAt, &leaseID, &decidedAt, &endedAt,
 		&r.ConsumedSeconds, &r.OverrunSeconds, &endReason, &revision); err != nil {
 		return nil, err
 	}
@@ -35,6 +36,9 @@ func scanShadowRequest(sc scanner) (*domain.ShadowRequest, error) {
 	if observationExpiresAt.Valid {
 		t := observationExpiresAt.Time.UTC()
 		r.ObservationExpiresAt = &t
+	}
+	if leaseID.Valid {
+		r.LeaseID = leaseID.String
 	}
 	if decidedAt.Valid {
 		t := decidedAt.Time.UTC()
@@ -173,9 +177,9 @@ func (s *PostgresStore) writeShadowState(ctx context.Context, tx *sql.Tx, sess *
 
 func persistShadowRequest(ctx context.Context, tx *sql.Tx, request *domain.ShadowRequest, expected uint64) error {
 	res, err := tx.ExecContext(ctx, `UPDATE session_shadow_requests SET status=$1, decided_at=$2, ended_at=$3,
-		observation_expires_at=$4, consumed_seconds=$5, overrun_seconds=$6, end_reason_code=$7,
-		revision=$8 WHERE session_id=$9 AND id=$10 AND revision=$11`,
-		request.Status, request.DecidedAt, request.EndedAt, request.ObservationExpiresAt,
+		observation_expires_at=$4, lease_id=$5, consumed_seconds=$6, overrun_seconds=$7, end_reason_code=$8,
+		revision=$9 WHERE session_id=$10 AND id=$11 AND revision=$12`,
+		request.Status, request.DecidedAt, request.EndedAt, request.ObservationExpiresAt, nullableString(request.LeaseID),
 		request.ConsumedSeconds, request.OverrunSeconds, nullableString(request.EndReasonCode),
 		int64(request.Revision), request.SessionID, request.ID, int64(expected))
 	if err != nil {
@@ -283,10 +287,10 @@ func (s *PostgresStore) CreateShadowRequest(ctx context.Context, request *domain
 		return domain.ErrConflict
 	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO session_shadow_requests (`+shadowRequestColumns+`)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)`,
 		request.ID, request.SessionID, request.ObserverUserID, request.RequesterUserID, request.AccountID,
 		request.Protocol, request.Status, request.ConsentMode, request.Justification, request.TicketReference,
-		request.DurationMinutes, request.RequestedAt, request.ExpiresAt, request.ObservationExpiresAt,
+		request.DurationMinutes, request.RequestedAt, request.ExpiresAt, request.ObservationExpiresAt, nullableString(request.LeaseID),
 		request.DecidedAt, request.EndedAt, request.ConsumedSeconds, request.OverrunSeconds,
 		nullableString(request.EndReasonCode), int64(request.Revision))
 	if err != nil {
@@ -430,13 +434,36 @@ func (s *PostgresStore) ReserveShadowBudget(ctx context.Context, sessionID, requ
 	return out, err
 }
 
-func (s *PostgresStore) StartShadowObservation(ctx context.Context, sessionID, requestID string, at time.Time) (bool, error) {
+func (s *PostgresStore) StartShadowObservation(ctx context.Context, sessionID, requestID, leaseID string, observationDeadline, at time.Time) (bool, error) {
 	return s.mutateShadowState(ctx, sessionID, requestID, func(sess *domain.Session, r *domain.ShadowRequest, b *domain.ShadowBudget) error {
-		if err := r.Start(at, sess.ExpiresAt, b.ReservedSeconds); err != nil {
+		if err := r.Start(at, sess.ExpiresAt, b.ReservedSeconds, leaseID, observationDeadline); err != nil {
 			return err
 		}
 		return b.Start(requestID, at)
 	})
+}
+
+func (s *PostgresStore) ListActiveShadowLeases(ctx context.Context, limit int) ([]domain.ShadowLeaseRef, error) {
+	if ctx == nil || limit < 1 || limit > 500 {
+		return nil, domain.ErrInvalidShadowRequest
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT session_id,id FROM session_shadow_requests WHERE status='active' ORDER BY observation_expires_at,session_id,id LIMIT $1`, limit)
+	if err != nil {
+		return nil, fmt.Errorf("list active Shadow leases: %w", err)
+	}
+	defer rows.Close()
+	out := make([]domain.ShadowLeaseRef, 0, limit)
+	for rows.Next() {
+		var ref domain.ShadowLeaseRef
+		if err := rows.Scan(&ref.SessionID, &ref.RequestID); err != nil {
+			return nil, fmt.Errorf("scan active Shadow lease: %w", err)
+		}
+		out = append(out, ref)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate active Shadow leases: %w", err)
+	}
+	return out, nil
 }
 
 var errShadowAlreadyEnded = errors.New("Shadow observation already ended")

@@ -26,7 +26,7 @@ type ShadowEndHTTPClient struct {
 }
 
 func (c *ShadowEndHTTPClient) ReportShadowEnded(ctx context.Context, sessionID, requestID, reasonCode string) error {
-	if ctx == nil || c == nil || c.Client == nil || strings.TrimSpace(c.BaseURL) == "" || sessionID == "" || requestID == "" || reasonCode != "observer_closed" {
+	if ctx == nil || c == nil || c.Client == nil || strings.TrimSpace(c.BaseURL) == "" || sessionID == "" || requestID == "" || (reasonCode != "observer_closed" && reasonCode != "lease_expired") {
 		return errors.New("invalid Shadow closure report")
 	}
 	payload, err := json.Marshal(shadowEndedRequest{SessionID: sessionID, RequestID: requestID, ReasonCode: reasonCode})

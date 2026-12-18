@@ -112,12 +112,18 @@ func TestShadowFanoutNeverPublishesUnacknowledgedFrameAndPropagatesRecordingLoss
 	}
 }
 
+func shadowEstablishBody(sessionID, requestID string, deadline time.Time) string {
+	leaseID := "lease_" + strings.Repeat("a", 64)
+	encodedDeadline, _ := json.Marshal(deadline.UTC())
+	return `{"session_id":"` + sessionID + `","request_id":"` + requestID + `","ttl_seconds":60,"lease_id":"` + leaseID + `","lease_ttl_seconds":15,"observation_expires_at":` + string(encodedDeadline) + `}`
+}
+
 func TestEstablishAndRevokeShadowAttachmentUseOneUseProxyOnlyTicket(t *testing.T) {
 	s := testHTTPServer(readyGate{})
 	now := time.Now().UTC()
 	s.shadowHub.Publish("s1", screenstream.Message{Type: screenstream.TypeHello, SessionID: "s1", Protocol: screenstream.ProtocolVNC, Timestamp: now, ExpiresAt: now.Add(time.Hour)})
 	w := httptest.NewRecorder()
-	s.establishShadow(w, httptest.NewRequest(http.MethodPost, "/internal/v1/establish-shadow", strings.NewReader(`{"session_id":"s1","request_id":"shd-1","ttl_seconds":60}`)))
+	s.establishShadow(w, httptest.NewRequest(http.MethodPost, "/internal/v1/establish-shadow", strings.NewReader(shadowEstablishBody("s1", "shd-1", now.Add(time.Minute)))))
 	if w.Code != http.StatusOK {
 		t.Fatalf("establish: %d %s", w.Code, w.Body.String())
 	}
@@ -240,15 +246,52 @@ func TestShadowScreenStreamsOnlyExistingFramesAndRejectsClientInput(t *testing.T
 	}
 }
 
+func TestRenewShadowRequiresMatchingLiveLeaseAndCannotRenewAfterRevoke(t *testing.T) {
+	s := testHTTPServer(readyGate{})
+	now := time.Now().UTC()
+	deadline := now.Add(time.Minute)
+	s.shadowHub.Publish("renew-http", screenstream.Message{Type: screenstream.TypeHello, SessionID: "renew-http", Protocol: screenstream.ProtocolVNC, Timestamp: now, ExpiresAt: now.Add(time.Hour)})
+	leaseID := "lease_" + strings.Repeat("a", 64)
+	if err := s.shadowHub.ArmLease("renew-http", "request-http", leaseID, 15*time.Second, deadline, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.shadowHub.RenewLease("renew-http", "request-http", leaseID, 15*time.Second, deadline); err == nil {
+		t.Fatal("Broker renewed a lease before any observer WebSocket attached")
+	}
+	observer, err := s.shadowHub.Subscribe("renew-http", "request-http")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer observer.Close()
+	<-observer.Frames() // HELLO
+	body := func() string {
+		encoded, _ := json.Marshal(deadline)
+		return `{"session_id":"renew-http","request_id":"request-http","lease_id":"` + leaseID + `","lease_ttl_seconds":15,"observation_expires_at":` + string(encoded) + `}`
+	}
+	w := httptest.NewRecorder()
+	s.renewShadow(w, httptest.NewRequest(http.MethodPost, "/internal/v1/renew-shadow", strings.NewReader(body())))
+	if w.Code != http.StatusOK {
+		t.Fatalf("valid renewal: %d %s", w.Code, w.Body.String())
+	}
+	if n := s.shadowHub.Revoke("renew-http", "request-http"); n != 1 {
+		t.Fatalf("revoked observers: %d", n)
+	}
+	w = httptest.NewRecorder()
+	s.renewShadow(w, httptest.NewRequest(http.MethodPost, "/internal/v1/renew-shadow", strings.NewReader(body())))
+	if w.Code != http.StatusConflict {
+		t.Fatalf("renewal after revoke = %d, want 409", w.Code)
+	}
+}
+
 func TestEstablishShadowRequiresAnAlreadyActiveScreenAndStrictBody(t *testing.T) {
 	s := testHTTPServer(readyGate{})
 	w := httptest.NewRecorder()
-	s.establishShadow(w, httptest.NewRequest(http.MethodPost, "/internal/v1/establish-shadow", strings.NewReader(`{"session_id":"missing","request_id":"r","ttl_seconds":60,"extra":true}`)))
+	s.establishShadow(w, httptest.NewRequest(http.MethodPost, "/internal/v1/establish-shadow", strings.NewReader(strings.TrimSuffix(shadowEstablishBody("missing", "r", time.Now().Add(time.Minute)), "}")+`,"extra":true}`)))
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("unknown field accepted: %d", w.Code)
 	}
 	w = httptest.NewRecorder()
-	s.establishShadow(w, httptest.NewRequest(http.MethodPost, "/internal/v1/establish-shadow", strings.NewReader(`{"session_id":"missing","request_id":"r","ttl_seconds":60}`)))
+	s.establishShadow(w, httptest.NewRequest(http.MethodPost, "/internal/v1/establish-shadow", strings.NewReader(shadowEstablishBody("missing", "r", time.Now().Add(time.Minute)))))
 	if w.Code != http.StatusConflict {
 		t.Fatalf("inactive session accepted: %d %s", w.Code, w.Body.String())
 	}

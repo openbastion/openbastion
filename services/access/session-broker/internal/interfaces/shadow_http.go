@@ -263,7 +263,7 @@ func (s *HTTPServer) handleShadowEnded(w http.ResponseWriter, r *http.Request) {
 	var body shadowEndedBody
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10))
 	dec.DisallowUnknownFields()
-	if err := dec.Decode(&body); err != nil || body.SessionID == "" || body.RequestID == "" || body.ReasonCode != "observer_closed" {
+	if err := dec.Decode(&body); err != nil || body.SessionID == "" || body.RequestID == "" || (body.ReasonCode != "observer_closed" && body.ReasonCode != "lease_expired") {
 		http.Error(w, "invalid Shadow closure report", http.StatusBadRequest)
 		return
 	}
