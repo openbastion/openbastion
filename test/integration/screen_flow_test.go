@@ -711,6 +711,9 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 			if leaseEnd.kind != 3 || !strings.Contains(leaseEnd.endText, "shadow_lease_expired") {
 				t.Fatalf("Broker partition did not produce the expected lease-expiry END: %+v", leaseEnd)
 			}
+			// The Proxy sends END before its bounded Broker callback attempt completes;
+			// let that callback timeout while both Brokers are still stopped.
+			time.Sleep(9 * time.Second)
 			partitionReadCtx, partitionReadCancel := context.WithTimeout(context.Background(), 5*time.Second)
 			_, _, partitionReadErr := secondObserver.Read(partitionReadCtx)
 			partitionReadCancel()
@@ -726,10 +729,8 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 			if relay.openConnections() != 1 {
 				t.Fatalf("Proxy lease expiry closed the primary TigerVNC connection: got %d, want 1", relay.openConnections())
 			}
-			// Let the Proxy's bounded mTLS callback retries exhaust while the Brokers
-			// remain stopped, so the subsequent actor-driven revoke is the authoritative
-			// terminal transition after recovery.
-			time.Sleep(9 * time.Second)
+			// The bounded callback has now exhausted while the Brokers were stopped;
+			// the subsequent actor-driven revoke is authoritative after recovery.
 			resumeBrokers()
 			brokerResumed = true
 			waitUntil(t, 10*time.Second, "Session Broker replicas to resume after the partition", func() bool {
