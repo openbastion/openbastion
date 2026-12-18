@@ -7322,3 +7322,20 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
   - Moitié statique : Admin UI 1 931 → 1 930 règles, portail 1 223 → 1 192, ordre identique. CSS : Admin UI 157,61 → 156,48 ko, portail 106,50 → 103,16 ko.
   - `make ui-test ui-build` vert (513, 314).
 - **Suite** : la section 19 (infrastructure), puis la décision du propriétaire sur `ob-muted`.
+
+## 18 décembre 2026 — ADR-0167, famille 32 : infrastructure (section 19)
+
+- **Fait** : l'écran « Infrastructure » (indicateurs, panneaux, topologie, santé du cluster, carte des connecteurs et ligne vide de son tableau) est écrit en utilitaires dans `pages/infrastructure/infrastructure-classes.ts`. 31 règles quittent `styles.css`. Restent dans la section 19 les dialogues `request-access-dialog`, `screen-profile-*` et `screen-choice` (famille 33).
+- **Constaté** :
+  - le nœud du bastion remplaçait par l'ordre, à poids égal, le fond, la bordure et les couleurs du nœud commun : il se compose après lui par `cn` (test) ;
+  - la carte des connecteurs et le fait de latence remplaçaient par l'ordre la marge de `ReferenceCard` et de `ReferenceFacts` : leurs `[padding:…]` et `[margin:…]` passent par le `cn` du composant (test) ;
+  - `is-unavailable` devient l'attribut `data-unavailable`, atteint au même poids (0,2,0) ;
+  - la ligne vide du tableau garde son poids (0,2,2) devant la cellule du tableau de référence, par `data-slot="table-empty"` ;
+  - les traits de la topologie sont des `::before` (`before:content-['']`), relevés par la capture.
+- **Vérifié** :
+  - Planche (écran réel, dix modes, quatre cas : 128 comptes avec et sans navigation, chargement, erreur) : 47 026 relevés, 0 écart.
+  - Routes : 0 écart sur 95 009 relevés, et 0 sur 6 848 à 400 px.
+  - Contre-épreuves : ancien balisage, 49 883 écarts ; bastion sans `cn`, 1 634 ; ligne vide sans `data-slot`, 1 594 ; la garde et le test de composition échouent quand on retire ce qu'ils protègent.
+  - Moitié statique : Admin UI 1 930 → 1 941 règles, portail 1 192 → 1 162, ordre identique. CSS : Admin UI 156,48 → 156,66 ko, portail 103,16 → 100,34 ko.
+  - `make ui-test ui-build` vert (514, 314).
+- **Suite** : la famille 33 (dialogues de la section 19), puis la décision du propriétaire sur `ob-muted`.
