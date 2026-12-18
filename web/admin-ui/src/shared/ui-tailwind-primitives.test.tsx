@@ -360,6 +360,9 @@ describe("form, feedback, surface, overlay, navigation, content, page and screen
       // utilities of pages/audit/audit-classes.ts; the hooks without a rule (`audit-tabs`, `audit-journal`) are
       // gone with them, and the panels' heading ids are not classes.
       if (/(?<!(\bid|aria-labelledby)=)(["'` ]|_\.)(audit-(panels|coverage(-grid|-item|-label|-value|-track|-detail)?|panel-(note|footnote)|recommendations(-heading|-badge|-state|-link)?|recommendation|journal(-state)?|tabs))(["'` ]|\]|\$)/.test(text)) converted.push(file);
+      // The Infrastructure screen (family 32): utilities of pages/infrastructure/infrastructure-classes.ts; a value
+      // the API cannot give carries `data-unavailable`, not a class.
+      if (/(["'` ]|_\.)(infrastructure-(metrics|panels|connectors|table(-empty)?)|topology-(flow|node(--bastion|--target)?|targets|link|branch)|cluster-health(-row|-head|-track|-latency)?|is-unavailable)(["'` ]|\]|\$)/.test(text)) converted.push(file);
       // The reference filter bar (family 24): utilities of shared/ui/reference-classes.ts.
       if (/["'` ](reference-(table-toolbar|search|select|toolbar-action))["'` ]/.test(text)) converted.push(file);
       // The builder's id (`account-filter-builder`, its trigger's aria-controls) is not a class.

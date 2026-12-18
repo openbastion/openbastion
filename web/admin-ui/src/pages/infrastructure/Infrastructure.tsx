@@ -9,6 +9,7 @@ import { Button } from "../../shared/ui/Button";
 import { ReferenceMetric } from "../../shared/ui/ReferenceMetric";
 import { ReferenceCard, ReferenceFact, ReferenceFacts, ReferenceState } from "../../shared/ui/ReferenceCard";
 import { useAppTranslation } from "../../shared/i18n";
+import { clusterHealthClass, clusterHealthHeadClass, clusterHealthLatencyClass, clusterHealthRowClass, clusterHealthTrackClass, infrastructureConnectorsClass, infrastructureMetricsClass, infrastructurePanelsClass, infrastructureTableClass, infrastructureTableEmptyClass, topologyBranchClass, topologyFlowClass, topologyLinkClass, topologyNodeBastionClass, topologyNodeClass, topologyNodeTargetClass, topologyTargetsClass } from "./infrastructure-classes";
 import { referenceCardInsetHeadAndFootClass, referenceInlineNoteClass, referenceLinkButtonClass, referenceMetricsClass, referenceSelectClass, referenceSelectUnavailableClass, referenceTableClass, referenceTableNarrowClass, referenceTableWrapClass } from "../../shared/ui/reference-classes";
 
 // Infrastructure (docs/ui/reference-screens/openbastion-infrastructure.svg). The Vault is the only
@@ -51,7 +52,7 @@ export function Infrastructure({ onNavigate }: { onNavigate?: (tab: "accounts") 
         error={error instanceof ApiError ? `${error.status} — ${error.message}` : error ? String((error as Error)?.message ?? error) : undefined}
       />
 
-      <div data-slot="reference-metrics" className={`${referenceMetricsClass} infrastructure-metrics`} role="group" aria-label={t("infrastructure.metricsAria")}>
+      <div data-slot="reference-metrics" className={cn(referenceMetricsClass, infrastructureMetricsClass)} role="group" aria-label={t("infrastructure.metricsAria")}>
         <ReferenceMetric
           label={t("infrastructure.metrics.resources")}
           value={data?.totalItems}
@@ -63,7 +64,7 @@ export function Infrastructure({ onNavigate }: { onNavigate?: (tab: "accounts") 
         <ReferenceMetric label={t("infrastructure.metrics.availability")} detail={t("infrastructure.metrics.availabilityDetail")} />
       </div>
 
-      <div className="infrastructure-panels">
+      <div className={infrastructurePanelsClass}>
         <ReferenceCard
           title={t("infrastructure.topology.title")}
           subtitle={t("infrastructure.topology.subtitle")}
@@ -76,22 +77,22 @@ export function Infrastructure({ onNavigate }: { onNavigate?: (tab: "accounts") 
             </span>
           }
         >
-          <div className="topology-flow">
-            <div className="topology-node">
-              <strong className="is-unavailable">{t("infrastructure.topology.identitiesValue")}</strong>
+          <div className={topologyFlowClass}>
+            <div className={topologyNodeClass}>
+              <strong data-unavailable="">{t("infrastructure.topology.identitiesValue")}</strong>
               <small>{t("infrastructure.topology.identitiesDetail")}</small>
             </div>
-            <span className="topology-link" aria-hidden="true" />
-            <div className="topology-node topology-node--bastion">
+            <span className={topologyLinkClass} aria-hidden="true" />
+            <div className={cn(topologyNodeClass, topologyNodeBastionClass)}>
               <strong>{t("infrastructure.topology.bastion")}</strong>
               <small>{t("infrastructure.topology.bastionDetail")}</small>
             </div>
-            <span className="topology-branch" aria-hidden="true" />
-            <div className="topology-targets">
+            <span className={topologyBranchClass} aria-hidden="true" />
+            <div className={topologyTargetsClass}>
               {targets.map((target) => (
-                <div className="topology-node topology-node--target" key={target}>
+                <div className={cn(topologyNodeClass, topologyNodeTargetClass)} key={target}>
                   <strong>{t(`infrastructure.topology.${target}`)}</strong>
-                  <small className="is-unavailable">{t("infrastructure.topology.resourcesValue")}</small>
+                  <small data-unavailable="">{t("infrastructure.topology.resourcesValue")}</small>
                 </div>
               ))}
             </div>
@@ -103,18 +104,18 @@ export function Infrastructure({ onNavigate }: { onNavigate?: (tab: "accounts") 
           title={t("infrastructure.health.title")}
           badge={<ReferenceState tone="quiet">{t("infrastructure.health.status")}</ReferenceState>}
         >
-          <div className="cluster-health">
+          <div className={clusterHealthClass}>
             {(["cpu", "memory", "storage"] as const).map((metric) => (
-              <div className="cluster-health-row" key={metric}>
-                <div className="cluster-health-head">
+              <div className={clusterHealthRowClass} key={metric}>
+                <div className={clusterHealthHeadClass}>
                   <span>{t(`infrastructure.health.${metric}`)}</span>
-                  <strong className="is-unavailable">{t("infrastructure.health.unavailableValue")}</strong>
+                  <strong data-unavailable="">{t("infrastructure.health.unavailableValue")}</strong>
                 </div>
-                <span className="cluster-health-track" aria-hidden="true" />
+                <span className={clusterHealthTrackClass} aria-hidden="true" />
               </div>
             ))}
           </div>
-          <ReferenceFacts className="cluster-health-latency">
+          <ReferenceFacts className={clusterHealthLatencyClass}>
             <ReferenceFact label={t("infrastructure.health.latency")} value={t("infrastructure.health.unavailableValue")} unavailable />
           </ReferenceFacts>
           <p className={referenceInlineNoteClass}>{t("infrastructure.health.note")}</p>
@@ -123,7 +124,7 @@ export function Infrastructure({ onNavigate }: { onNavigate?: (tab: "accounts") 
 
       <ReferenceCard
         title={t("infrastructure.connectors.title")}
-        className={cn("infrastructure-connectors", referenceCardInsetHeadAndFootClass)}
+        className={cn(infrastructureConnectorsClass, referenceCardInsetHeadAndFootClass)}
         badge={
           onNavigate ? (
             <Button variant="ghost" className={referenceLinkButtonClass} onClick={() => onNavigate("accounts")}>
@@ -134,7 +135,7 @@ export function Infrastructure({ onNavigate }: { onNavigate?: (tab: "accounts") 
         footer={t("infrastructure.connectors.note")}
       >
         <div className={referenceTableWrapClass}>
-          <table className={cn(referenceTableClass, referenceTableNarrowClass, "infrastructure-table")}>
+          <table className={cn(referenceTableClass, referenceTableNarrowClass, infrastructureTableClass)}>
             <thead>
               <tr>
                 <th scope="col">{t("infrastructure.connectors.columns.connector")}</th>
@@ -146,7 +147,7 @@ export function Infrastructure({ onNavigate }: { onNavigate?: (tab: "accounts") 
             </thead>
             <tbody>
               <tr>
-                <td colSpan={5} className="infrastructure-table-empty">
+                <td colSpan={5} data-slot="table-empty" className={infrastructureTableEmptyClass}>
                   <strong>{t("infrastructure.connectors.unavailableTitle")}</strong>
                   <span>{t("infrastructure.connectors.unavailable")}</span>
                 </td>
