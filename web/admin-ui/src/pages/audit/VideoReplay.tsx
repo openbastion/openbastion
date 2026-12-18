@@ -1,10 +1,13 @@
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, VideoRecordingEvent, VideoRecordingEventPage, VideoRecordingSegment } from "../../shared/api";
 import { useSignedIn } from "../../shared/session";
-import { FormField, Input, emptyStateClass, panelClass, surfaceClass } from "@openbastion/ui";
+import {
+  FormField, Input, emptyStateClass, panelClass, remoteScreenClipboardClass, remoteScreenClipboardHistoryClass, surfaceClass,
+} from "@openbastion/ui";
 import { FormCard } from "../../shared/ui/FormCard";
 import { Frame, framesOf, paintFrame, ReplayPainter, UnreadableSegment } from "./replayFrames";
 import { ReplayControls } from "./ReplayControls";
+import { replayEventsClass, replayEventsListClass, replayEventsNoteClass } from "./replay-classes";
 import { useAppTranslation } from "../../shared/i18n";
 
 // The replay of a graphical session (ADR-0071, ADR-0088, ADR-0092): the very frames the Video
@@ -247,8 +250,8 @@ export function VideoReplay({ deps = browserDeps }: { deps?: ReplayDeps }) {
         <section className={`${surfaceClass} ${panelClass} video-replay-card`} aria-label={t("replay.cardAria")}>
           <canvas ref={canvas} className="screen-canvas" role="img" aria-label={t("replay.canvasAria")} />
           {transfers.length > 0 ? (
-            <section className="screen-clipboard" aria-label={t("replay.clipboardAria")}>
-              <ul className="screen-clipboard-history">
+            <section className={remoteScreenClipboardClass} aria-label={t("replay.clipboardAria")}>
+              <ul className={remoteScreenClipboardHistoryClass}>
                 {transfers.map((transfer) => transfer.kind === "clipboard" ? (
                   <li key={transfer.sequence} aria-current={transfer === frame ? "true" : undefined}>
                     <span>
@@ -263,14 +266,14 @@ export function VideoReplay({ deps = browserDeps }: { deps?: ReplayDeps }) {
             </section>
           ) : null}
           {opened ? (
-            <section className="screen-events" aria-label={t("replay.events.aria")}>
+            <section className={replayEventsClass} aria-label={t("replay.events.aria")}>
               <h3>{t("replay.events.title")}</h3>
               {eventsState === "loading" ? <p>{t("replay.events.loading")}</p> : null}
               {eventsState === "unavailable" ? <p role="note">{t("replay.events.unavailable")}</p> : null}
               {eventsState === "ready" && events.length === 0 ? <p>{t("replay.events.empty")}</p> : null}
               {eventsState === "truncated" ? <p role="note">{t("replay.events.truncated")}</p> : null}
               {events.length > 0 ? (
-                <ol className="screen-events-list">
+                <ol className={replayEventsListClass}>
                   {events.map((event) => (
                     <li key={event.eventId} aria-current={event.eventId === currentEventId ? "time" : undefined}>
                       <span>{event.source === "operator"
@@ -281,7 +284,7 @@ export function VideoReplay({ deps = browserDeps }: { deps?: ReplayDeps }) {
                   ))}
                 </ol>
               ) : null}
-              {events.length > 0 ? <p className="screen-events-note">{t("replay.events.note")}</p> : null}
+              {events.length > 0 ? <p className={replayEventsNoteClass}>{t("replay.events.note")}</p> : null}
             </section>
           ) : null}
           <ReplayControls

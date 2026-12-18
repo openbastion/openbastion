@@ -394,6 +394,9 @@ describe("form, feedback, surface, overlay, navigation, content, page and screen
       // @openbastion/ui's lib/remote-screen-classes.ts; the pin is told apart by `data-hud="pin"`, and the
       // folded state stays the `is-collapsed` class the screen toggles.
       if (/(["'` ]|_\.)(screen-hud(-(main|panel|confirm|identity|remaining|recorded|metrics|pin))?|screen-toolbar-fallback)(["'` ]|\]|\$)/.test(text)) converted.push(file);
+      // The replay's event markers and controls (family 38): utilities of pages/audit/replay-classes.ts. The
+      // clipboard keeps `screen-clipboard` and `screen-clipboard-history`, without a rule, for the browser tests.
+      if (/(["'` ]|_\.)(screen-events(-list|-note)?|replay-controls)(["'` ]|\]|\$)/.test(text)) converted.push(file);
       // The reference filter bar (family 24): utilities of shared/ui/reference-classes.ts.
       if (/["'` ](reference-(table-toolbar|search|select|toolbar-action))["'` ]/.test(text)) converted.push(file);
       // The builder's id (`account-filter-builder`, its trigger's aria-controls) is not a class.

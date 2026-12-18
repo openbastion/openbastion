@@ -77,3 +77,26 @@ export const remoteScreenHudMetricsClass = [
 
 // The row of buttons the screen shows without the floating controls (`.screen-toolbar-fallback`).
 export const remoteScreenToolbarFallbackClass = "[margin-bottom:0.5rem]";
+
+// The clipboard of the remote screen (ADR-0096), in the live screen and in the replay of a recording,
+// in Tailwind utilities on the design tokens (ADR-0167, family 38): `.screen-clipboard` and
+// `.screen-clipboard-history` of styles.css, declaration for declaration, on the legacy aliases'
+// tokens (`--ob-space-*`, `--ob-color-border-control`); the small radius is `rounded-sm`, the token
+// the alias named, so that no class names a variable of the Tailwind theme.
+//
+// The field, the history's items and their text are reached from the box and the list, as they were:
+// variants at the weight of the rules they replace, `[&_textarea]` (0,1,1) over the field's own
+// utilities (0,1,0), `[&_li+li]` (0,1,2), `[&_pre]` (0,1,1).
+//
+// Both keep their names, without a rule: the browser tests of the RDP clipboard select the box and
+// the history's items by them (test/integration/screen_rdp_clipboard_browser_test.go and
+// screen_rdp_operator_paste_browser_test.go), as they select the draft by `screen-clipboard-draft`.
+export const remoteScreenClipboardClass = [
+  "screen-clipboard mt-[var(--ob-space-3)] p-[var(--ob-space-3)] [border:1px_solid_var(--ob-color-border-control)] rounded-sm",
+  "[&_textarea]:block [&_textarea]:w-full [&_textarea]:mt-[var(--ob-space-1)] [&_textarea]:[font-family:var(--ob-font-family-mono)]",
+].join(" ");
+
+export const remoteScreenClipboardHistoryClass = [
+  "screen-clipboard-history [list-style:none] [margin:var(--ob-space-2)_0_0] p-0 [&_li+li]:mt-[var(--ob-space-2)]",
+  "[&_pre]:max-h-[8rem] [&_pre]:[margin:var(--ob-space-1)_0_0] [&_pre]:overflow-auto [&_pre]:whitespace-pre-wrap [&_pre]:[overflow-wrap:anywhere] [&_pre]:[font-family:var(--ob-font-family-mono)]",
+].join(" ");
