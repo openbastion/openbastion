@@ -544,19 +544,10 @@ button:disabled:active {
    08. OPERATOR PREFERENCES AND SAVED VIEWS — ADR-0073 UX-05
    ========================================================================== */
 
-/* The favorite toggle floats over the row: reserving a fixed column for it clipped the
-   longest navigation labels to an ellipsis. */
-
-/* L'étoile reste accessible au clavier, mais discrète tant que l'entrée n'est pas ciblée. */
-
-:root[data-density="compact"] .page {
-  gap: 0.75rem;
-}
-
-:root[data-density="compact"] .panel {
-  gap: 0.65rem;
-  padding: 1rem;
-}
+/* The preferences dialog is utilities of the Admin UI's shared/ui/preferences-classes.ts (ADR-0167,
+   family 12); the favourites of the navigation and the sidebar's compact density, utilities of the
+   shell in @openbastion/ui (family 16). The compact rules of `.page` and `.panel` drew nothing, as no
+   source renders either class, and are gone (family 36). */
 
 @media (forced-colors: active) {
   :focus-visible,

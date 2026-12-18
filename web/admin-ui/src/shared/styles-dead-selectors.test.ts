@@ -50,6 +50,24 @@ describe("stylesheets", () => {
     for (const sheet of sheets) expect(deadSelectors(fs.readFileSync(sheet, "utf8"), sources), sheet).toEqual([]);
   });
 
+  it("hold no selector that needs `page` or `panel`, words of the code that no source renders as a class", async () => {
+    // The word search above finds `page` and `panel` everywhere (`aria-current="page"`, a `page` variable,
+    // comments), so it took `:root[data-density="compact"] .page` and `.panel` for live rules: no source had
+    // rendered either class for a long time, and the compact density tightened nothing (ADR-0167, family 36).
+    // For these words a class counts only when a `className` or `class` attribute names it.
+    const fsModule = "node:fs";
+    const fs = (await import(/* @vite-ignore */ fsModule)) as Fs;
+    const files = roots.flatMap((root) => fs.readdirSync(root, { recursive: true })
+      .filter((f) => /\.(tsx?|jsx?)$/.test(f) && !/\.test\.|\.spec\./.test(f)).map((f) => `${root}/${f}`));
+    const sources = [...files, ...pages.filter((p) => fs.existsSync(p))].map((f) => fs.readFileSync(f, "utf8")).join("\n");
+    const named = (word: string) => new RegExp(`\\bclass(Name)?=["'{][^"'}]*(?<![\\w-])${word}(?![\\w-])`).test(sources);
+    const reported: string[] = [];
+    for (const sheet of sheets) postcss.parse(fs.readFileSync(sheet, "utf8")).walkRules((rule) => {
+      for (const word of ["page", "panel"]) if (rule.selectors.some((s) => new RegExp(`\\.${word}(?![\\w-])`).test(s)) && !named(word)) reported.push(`${sheet.split("/").pop()}:${rule.source?.start?.line} ${rule.selector}`);
+    });
+    expect(reported).toEqual([]);
+  });
+
   it("tell a rendered class, an interpolated one and one inside :not() from a class nothing renders", () => {
     // `card-heading` is rendered; `card-head`, a prefix of it, is not.
     const sources = 'className="card card-heading" className={`state state--${tone}`}';
