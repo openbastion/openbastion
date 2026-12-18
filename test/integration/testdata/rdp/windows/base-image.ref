@@ -1,7 +1,7 @@
 # Windows Server base images for CI (ADR-0173), pinned by immutable GHCR manifest digest.
 # Windows Server 2019 rebuilt on 2026-12-17 from openbastion/openbastion commit de75243850d37f1586c60a1a3a07307bdf57590b.
-# Windows Server 2022 rebuilt from commit fe4921ed20d7f2d5514393c616284f6acf48651b on 2026-12-18.
-# Build runs: Windows Server 2019 #50067574843; Windows Server 2022 #50281310638.
-# Digest verification: 2019 build #50067574843; 2022 build #50281310638 (manifest verified, KVM smoke test passed).
-2022 ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:b2791676d961352554ce001122eb091fe6ddd82947a9b515d088f9f9122ffa93
+# Windows Server 2022 rebuilt from commit 0117d25f875412a98646d2b6a67149dafd3d8857 on 2026-12-18 (iso-windows run #50288793247).
+# Build runs: Windows Server 2019 #50067574843; Windows Server 2022 #50288793247.
+# Digest verification: 2019 build #50067574843; 2022 build #50288793247 (manifest verified, KVM smoke test passed).
+2022 ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:7babe7d0b76a9ca369bc08c0f620784444487b76b135181283eb9676579a56f8
 2019 ghcr.io/openbastion/iso-windows/windows-server-2019@sha256:6149f08f28eba9f20ca095b42b65295890de56398ed5e362b717f32309d5bcad
