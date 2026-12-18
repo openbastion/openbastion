@@ -171,6 +171,8 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 	}
 	start("./services/vault/password-vault/cmd/password-vault", "vault", "18841", mtls.PasswordVault, "SKIP_DEMO_SEED=1", "AUTHORIZATION_URL="+authzURL, "AUDIT_URL="+auditURL)
 	start("./services/recording-audit/audit-service/cmd/audit-service", "audit", "18842", mtls.AuditService)
+	brokerAuditURL := "https://127.0.0.1:18856"
+	brokerAudit := start("./services/recording-audit/audit-service/cmd/audit-service", "broker-audit", "18856", mtls.AuditService)
 	start("./services/access/authorization/cmd/authorization", "authz", "18843", mtls.Authorization)
 	mfaKey := testKMSKeyHex(t)
 	start("./services/access/authentication/cmd/authentication", "authn", "18847", mtls.Authentication, "SKIP_DEMO_SEED=1", "AUDIT_URL="+auditURL, "MFA_REQUIRED_ROLES=screen-stepup", "MFA_SECRET_KEY_HEX="+mfaKey)
@@ -202,7 +204,7 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 	start("./services/proxy/ssh-proxy/cmd/ssh-proxy", "ssh-proxy", "18846", mtls.SSHProxy, "SSH_PORT=18852", "VAULT_URL="+vaultURL, "AUDIT_URL="+auditURL, "RECORDER_URL="+commandURL, "RECORDING_POLICY=required")
 	metadataKeyPath := testMetadataKeyFile()
 	brokerSettings := []string{"DATABASE_URL=" + dsn, "SESSION_METADATA_HMAC_KEY_FILE=" + metadataKeyPath, "SESSION_METADATA_HMAC_KEY_ID=k1",
-		"AUTHORIZATION_URL=" + authzURL, "VAULT_URL=" + vaultURL, "AUDIT_URL=" + auditURL, "AUTHENTICATION_URL=" + authnURL,
+		"AUTHORIZATION_URL=" + authzURL, "VAULT_URL=" + vaultURL, "AUDIT_URL=" + brokerAuditURL, "AUTHENTICATION_URL=" + authnURL,
 		"SSH_PROXY_URL=https://127.0.0.1:18846", "RDP_VNC_PROXY_URLS=" + screenProxyURLs}
 	broker := start("./services/access/session-broker/cmd/session-broker", "broker", "18844", mtls.SessionBroker, brokerSettings...)
 	brokerProcesses := []*mtlsProc{broker}
@@ -210,12 +212,29 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 		haBroker := start("./services/access/session-broker/cmd/session-broker", "broker-ha", "18854", mtls.SessionBroker, brokerSettings...)
 		brokerProcesses = append(brokerProcesses, haBroker)
 	}
+	shadowAttachStore := "memory"
+	shadowRedisEnv := []string{}
+	if real != nil {
+		shadowAttachStore = "redis"
+		for _, name := range []string{
+			"SHADOW_ATTACH_REDIS_ADDR", "SHADOW_ATTACH_REDIS_USERNAME", "SHADOW_ATTACH_REDIS_PASSWORD",
+			"SHADOW_ATTACH_REDIS_NAMESPACE", "SHADOW_ATTACH_REDIS_TLS_SERVER_NAME", "SHADOW_ATTACH_REDIS_TLS_CA_FILE",
+			"SHADOW_ATTACH_REDIS_TLS_CERT_FILE", "SHADOW_ATTACH_REDIS_TLS_KEY_FILE", "SHADOW_ATTACH_REDIS_ENCRYPTION_KEY",
+		} {
+			value := os.Getenv(name)
+			if value == "" {
+				t.Fatalf("real TigerVNC Shadow HA journey requires %s", name)
+			}
+			shadowRedisEnv = append(shadowRedisEnv, name+"="+value)
+		}
+	}
 	gatewaySettings := func(upstream string) []string {
-		return p.env(mtls.APIGateway,
+		settings := p.env(mtls.APIGateway,
 			"AUTHENTICATION_URL="+authnURL, "SESSION_BROKER_URL="+upstream, "VAULT_URL="+vaultURL,
 			"AUTHORIZATION_URL="+authzURL, "COMMAND_RECORDER_URL="+commandURL, "VIDEO_RECORDER_GRPC_URL="+videoGRPCURL,
-			"OPENBASTION_ENV=test", "WEB_SHADOW_ATTACH_STORE=memory",
+			"OPENBASTION_ENV=test", "WEB_SHADOW_ATTACH_STORE="+shadowAttachStore,
 			"SESSION_REQUEST_BURST=100", "SESSION_ACTION_BURST=100", "VAULT_ACCOUNT_ACTION_BURST=100", "CLIENT_REQUEST_BURST=1000", "CLIENT_LOGIN_BURST=100")
+		return append(settings, shadowRedisEnv...)
 	}
 	gateway := startService(t, root, bin("./services/access/api-gateway/cmd/api-gateway", "gateway"), "18848", gatewaySettings(brokerURL)...)
 	outputs["gateway"] = gateway.out
@@ -224,10 +243,18 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 		outputs["gateway-ha"] = haGateway.out
 	}
 	t.Cleanup(func() {
-		if t.Failed() {
-			t.Logf("video-recorder:\n%s\nrdp-vnc-proxy:\n%s", video.out.String(), proxy.out.String())
-			for _, name := range []string{"broker", "broker-ha", "authn", "gateway", "gateway-ha", "screen-proxy-ha"} {
-				t.Logf("%s (credential values redacted):\n%s", name, strings.ReplaceAll(outputs[name].String(), vaultSecret, "[REDACTED]"))
+		if !t.Failed() {
+			return
+		}
+		if video != nil && video.out != nil {
+			t.Logf("video-recorder:\n%s", video.out.String())
+		}
+		if proxy != nil && proxy.out != nil {
+			t.Logf("rdp-vnc-proxy:\n%s", proxy.out.String())
+		}
+		for _, name := range []string{"broker", "broker-ha", "authn", "gateway", "gateway-ha", "screen-proxy-ha"} {
+			if output := outputs[name]; output != nil {
+				t.Logf("%s (credential values redacted):\n%s", name, strings.ReplaceAll(output.String(), vaultSecret, "[REDACTED]"))
 			}
 		}
 	})
@@ -526,6 +553,31 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 				"challenge": stepUp.Challenge, "factor": "totp",
 				"totp_code": totpCode(t, observerSecret, time.Unix((observerEnrollment+1)*30+1, 0)),
 			}
+			// A real Audit Service outage on the Broker transition path must fail closed for
+			// Shadow only: no observer attach is created and the requester's established
+			// TigerVNC connection and input stream remain usable.
+			if err := brokerAudit.cmd.Process.Kill(); err != nil {
+				t.Fatalf("stop Broker Audit Service: %v", err)
+			}
+			if err := brokerAudit.cmd.Wait(); err != nil {
+				t.Fatalf("wait for stopped Broker Audit Service: %v", err)
+			}
+			baselineDuringAuditOutage := len(real.keySequence())
+			status, raw = haAPI.call(observerToken, http.MethodPost, "/sessions/"+sessionID+"/shadow-requests", map[string]any{
+				"justification": "Audit outage fail-closed probe", "ticketReference": "INC-ADR-0205-AUDIT-OUTAGE",
+				"durationMinutes": 5, "mfaProof": proof,
+			})
+			if status != http.StatusServiceUnavailable {
+				t.Fatalf("Shadow request while Broker Audit Service is down: %d %s, want 503", status, raw)
+			}
+			if relay.openConnections() != 1 {
+				t.Fatalf("Audit outage changed target connection count: got %d, want 1", relay.openConnections())
+			}
+			writeScreen(t, owner, inputKey(0x62, true))
+			writeScreen(t, owner, inputKey(0x62, false))
+			waitUntil(t, 5*time.Second, "requester input to remain active during Shadow audit outage", func() bool { return len(real.keySequence()) > baselineDuringAuditOutage })
+			brokerAudit = start("./services/recording-audit/audit-service/cmd/audit-service", "broker-audit-restarted", "18856", mtls.AuditService)
+
 			status, raw = haAPI.call(observerToken, http.MethodPost, "/sessions/"+sessionID+"/shadow-requests", map[string]any{
 				"justification": "Observe real TigerVNC incident without taking control", "ticketReference": "INC-ADR-0205-VNC",
 				"durationMinutes": 5, "mfaProof": proof,
@@ -930,6 +982,22 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 		}
 		before := good.openConnections()
 		stopService(t, video.runningService)
+		// Keep producing framebuffer updates until the Proxy observes the broken gRPC
+		// stream. A single update can be consumed before TCP reports the process loss.
+		stopChanges := make(chan struct{})
+		defer close(stopChanges)
+		go func() {
+			ticker := time.NewTicker(250 * time.Millisecond)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-stopChanges:
+					return
+				case <-ticker.C:
+					good.change()
+				}
+			}
+		}()
 		good.change()
 		end := readUntilEndWithin(t, owner, 10*time.Second)
 		if end.endText != "recording_lost" {
@@ -1150,8 +1218,13 @@ func readUntilEnd(t *testing.T, conn *websocket.Conn) screenMessage {
 
 func readUntilEndWithin(t *testing.T, conn *websocket.Conn, limit time.Duration) screenMessage {
 	t.Helper()
+	deadline := time.Now().Add(limit)
 	for {
-		if m := readScreenWithin(t, conn, limit); m.kind == 3 {
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
+			t.Fatalf("waiting for screen END exceeded %s", limit)
+		}
+		if m := readScreenWithin(t, conn, remaining); m.kind == 3 {
 			return m
 		}
 	}
