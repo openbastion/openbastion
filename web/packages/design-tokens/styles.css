@@ -144,36 +144,9 @@ textarea:focus {
 
 /* 03.5 Application button variants */
 
-button {
-  font: inherit;
-  font-size: 0.88rem;
-  font-weight: 550;
-  padding: 0.45rem 0.85rem;
-  color: var(--ink-1);
-  background: var(--surface);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  transition: background-color 150ms var(--ease), border-color 150ms var(--ease), color 150ms var(--ease), transform 150ms var(--ease), box-shadow 150ms var(--ease);
-}
-
-button:hover {
-  background: var(--surface-2);
-  border-color: var(--ob-color-border-control);
-}
-
-button:active {
-  transform: scale(0.96);
-}
-
-button:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-button:disabled:active {
-  transform: none;
-}
+/* The page's bare button, its hover, press and disabled states, are defaults of the element in
+   foundation.css (ADR-0167, family 40). The page's focus outline stays here, after the utilities: at
+   (0,1,0) it must keep winning over a utility that removes an element's outline. */
 
 :focus-visible {
   outline: 2px solid var(--ob-color-focus);
@@ -248,10 +221,6 @@ button:disabled:active {
   *::before,
   *::after {
     transition-duration: 0.01ms !important;
-  }
-
-  button:active {
-    transform: none;
   }
 }
 

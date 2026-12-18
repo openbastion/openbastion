@@ -118,7 +118,7 @@ describe("the shared sign-in page (ADR-0168)", () => {
     expect(fromTheTheme).toEqual([]);
   });
 
-  it("keeps a disabled button's colours under the pointer: styles.css's button:hover would win over a utility", () => {
+  it("keeps a disabled button's colours under the pointer: the page's button:hover would win over a utility", () => {
     const { container } = render(page("admin-ui", "Badge"));
     fireEvent.change(screen.getByLabelText("Identifiant"), { target: { value: "alice" } });
     fireEvent.click(screen.getByRole("button", { name: "Continuer" }));

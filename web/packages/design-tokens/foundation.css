@@ -544,6 +544,48 @@ code {
   padding: 0.08rem 0.35rem;
 }
 
+/* The page's bare button (ADR-0167, family 40): what a <button> without a primitive draws, its hover,
+   press and disabled states. Moved from styles.css, declaration for declaration, on the tokens the old
+   aliases named. Before the utilities now, it still loses to any class at rest (0,0,1); its states
+   (0,1,1) still win over a utility (0,1,0), as they did, and give way to a variant of the same weight
+   written on a parent (`[&_button]`), which now decides by its place. */
+button {
+  font: inherit;
+  font-size: 0.88rem;
+  font-weight: 550;
+  padding: 0.45rem 0.85rem;
+  color: var(--ob-color-text-primary);
+  background: var(--ob-color-bg-surface);
+  border: 1px solid var(--ob-color-border-control);
+  border-radius: var(--ob-radius-sm);
+  cursor: pointer;
+  transition: background-color 150ms var(--ob-motion-ease-standard), border-color 150ms var(--ob-motion-ease-standard), color 150ms var(--ob-motion-ease-standard), transform 150ms var(--ob-motion-ease-standard), box-shadow 150ms var(--ob-motion-ease-standard);
+}
+
+button:hover {
+  background: var(--ob-color-bg-surface-muted);
+  border-color: var(--ob-color-border-control);
+}
+
+button:active {
+  transform: scale(0.96);
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+button:disabled:active {
+  transform: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  button:active {
+    transform: none;
+  }
+}
+
 /* The keyframes of --ob-motion-shake: outside the theme, which may only point at tokens. */
 @keyframes ob-shake {
   0%, 100% { transform: translateX(0); }
