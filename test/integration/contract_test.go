@@ -189,6 +189,10 @@ var notMirrored = map[string]string{
 	"session-broker/establishShadowRequestBody":  "ADR-0205 internal HTTP/JSON adapter to the RDP/VNC Proxy mTLS endpoint; documented in docs/api/rest/session-shadow-internal.md, no Protobuf RPC added",
 	"session-broker/establishShadowResponseBody": "ADR-0205 proxy-only one-use capability returned to the Broker over mTLS and retained server-side by Gateway; not a public API or Protobuf response",
 	"session-broker/revokeShadowRequestBody":     "ADR-0205 internal HTTP/JSON revocation adapter to the RDP/VNC Proxy mTLS endpoint; documented in docs/api/rest/session-shadow-internal.md, no Protobuf RPC added",
+	"session-broker/renewShadowRequestBody":      "ADR-0205 internal HTTP/JSON lease-renewal adapter to the RDP/VNC Proxy mTLS endpoint; documented in docs/api/rest/session-shadow-internal.md, no Protobuf RPC added",
+	"session-broker/renewShadowResponseBody":     "ADR-0205 internal HTTP/JSON lease-renewal acknowledgement from the RDP/VNC Proxy over mTLS; documented in docs/api/rest/session-shadow-internal.md, no Protobuf RPC added",
+	"rdp-vnc-proxy/renewShadowRequest":           "ADR-0205 private mTLS-only Proxy lease-renewal request; contains the opaque lease and absolute observation deadline, no public API or Protobuf RPC",
+	"rdp-vnc-proxy/renewShadowResponse":          "ADR-0205 private mTLS-only Proxy lease-renewal acknowledgement; exposes only the resulting lease expiry, no public API or Protobuf RPC",
 	"session-broker/shadowAttachTicketResponse":  "ADR-0205 internal Broker-to-Gateway mTLS response carrying proxy_ticket, proxy_endpoint and request_id; Gateway retains them server-side and exposes only the one-shot application ticket",
 	"session-broker/attestRequestBody": "the heads of the session metadata (ADR-0116), described in docs/api/internal/audit-service.md, not in proto/; " +
 		"client and server agree field for field across real processes (TestPostgresFlow_AChangeOfASessionMovesItsHeadInTheAuditService)",

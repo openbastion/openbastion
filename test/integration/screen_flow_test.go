@@ -1143,6 +1143,7 @@ type realVNCTarget struct {
 	fingerprint, domain     string
 	display                 string
 	inputLogPath            string
+	desktopChanges          uint64
 }
 
 func (r *realVNCTarget) pin() *pinnedTarget {
@@ -1156,12 +1157,16 @@ func (r *realVNCTarget) changeDesktop(t *testing.T) {
 	if r == nil || r.display == "" {
 		t.Fatal("the real VNC target did not publish its X11 display")
 	}
-	for _, color := range []string{"#17324d", "#d14e27"} {
-		cmd := exec.Command("xsetroot", "-solid", color)
-		cmd.Env = append(os.Environ(), "DISPLAY="+r.display)
-		if output, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("changing the real TigerVNC desktop to %s: %v: %s", color, err, output)
-		}
+	// Alternate between visibly different final framebuffers. Reapplying the same
+	// two colors on every call ended on the same color and could produce no new
+	// recorder-acknowledged frame, making later Shadow liveness checks time out.
+	colors := [...]string{"#17324d", "#d14e27"}
+	color := colors[r.desktopChanges%uint64(len(colors))]
+	r.desktopChanges++
+	cmd := exec.Command("xsetroot", "-solid", color)
+	cmd.Env = append(os.Environ(), "DISPLAY="+r.display)
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("changing the real TigerVNC desktop to %s: %v: %s", color, err, output)
 	}
 }
 
