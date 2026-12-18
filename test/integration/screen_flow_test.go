@@ -175,10 +175,12 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 	mfaKey := testKMSKeyHex(t)
 	start("./services/access/authentication/cmd/authentication", "authn", "18847", mtls.Authentication, "SKIP_DEMO_SEED=1", "AUDIT_URL="+auditURL, "MFA_REQUIRED_ROLES=screen-stepup", "MFA_SECRET_KEY_HEX="+mfaKey)
 	start("./services/recording-audit/command-recorder/cmd/command-recorder", "command", "18849", mtls.CommandRecorder, "AUTHORIZATION_URL="+authzURL, "AUDIT_URL="+auditURL)
-	video := start("./services/recording-audit/video-recorder/cmd/video-recorder", "video", "18850", mtls.VideoRecorder,
-		"GRPC_PORT=18851", "DATABASE_URL="+dsn, "VIDEO_RECORDER_KMS_KEY_HEX="+strings.Repeat("ab", 32),
-		"S3_ENDPOINT="+store.URL, "S3_BUCKET=screens", "S3_ACCESS_KEY=test", "S3_SECRET_KEY=test-secret", "S3_ALLOW_HTTP=true", "S3_CREATE_BUCKET=true",
-		"AUTHORIZATION_URL="+authzURL, "AUDIT_URL="+auditURL)
+	videoEnv := []string{
+		"GRPC_PORT=18851", "DATABASE_URL=" + dsn, "VIDEO_RECORDER_KMS_KEY_HEX=" + strings.Repeat("ab", 32),
+		"S3_ENDPOINT=" + store.URL, "S3_BUCKET=screens", "S3_ACCESS_KEY=test", "S3_SECRET_KEY=test-secret", "S3_ALLOW_HTTP=true", "S3_CREATE_BUCKET=true",
+		"AUTHORIZATION_URL=" + authzURL, "AUDIT_URL=" + auditURL,
+	}
+	video := start("./services/recording-audit/video-recorder/cmd/video-recorder", "video", "18850", mtls.VideoRecorder, videoEnv...)
 	proxySettings := func(publicEndpoint, callbackBrokerURL string) []string {
 		return []string{"VAULT_URL=" + vaultURL, "AUDIT_URL=" + audit.URL, "VIDEO_RECORDER_GRPC_URL=" + videoGRPCURL,
 			"TARGET_TLS_ROOTS_FILE=" + rootsFile, "SESSION_BROKER_URL=" + callbackBrokerURL,
@@ -911,21 +913,77 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 		}
 	})
 
-	// Last: it stops the recorder.
-	t.Run("a recorder that is down refuses the session before the target is contacted", func(t *testing.T) {
+	// Last: lose the real Video Recorder while a graphical session is live, then restart it.
+	// The proxy must not forward a frame it cannot durably record; the target and session close,
+	// and a fresh session can record again after the same durable service is restarted.
+	t.Run("Video Recorder process loss is fail-closed and process restart restores recording", func(t *testing.T) {
 		api := api.in(t)
 		id := newSession(t, "screen_good")
-		before := good.connections()
-		_ = video.cmd.Process.Kill()
-		_, _ = video.cmd.Process.Wait()
-		status, raw := api.call(operatorToken, http.MethodPost, "/sessions/"+id+"/connect", nil)
+		attach := api.connect(operatorToken, id)
+		owner := dialScreen(t, gatewayURL, attach.path, attach.cookie)
+		defer owner.Close(websocket.StatusNormalClosure, "recorder outage test complete")
+		if hello := readScreen(t, owner); hello.kind != 2 || hello.helloSession != id {
+			t.Fatalf("owner HELLO before recorder outage: %+v", hello)
+		}
+		if frame := readFrame(t, owner); len(frame.png) == 0 {
+			t.Fatal("owner received no initial durable frame")
+		}
+		before := good.openConnections()
+		stopService(t, video.runningService)
+		good.change()
+		end := readUntilEndWithin(t, owner, 10*time.Second)
+		if end.endText != "recording_lost" {
+			t.Fatalf("screen after Video Recorder process loss: END=%q, want recording_lost", end.endText)
+		}
+		waitUntil(t, 5*time.Second, "the target connection to close after recorder loss", func() bool { return good.connections() < before })
+		waitUntil(t, 5*time.Second, "the recording loss to be audited", func() bool { return audit.saw("session.recording_lost", id) })
+
+		// A new session cannot obtain an attach ticket while the durable recorder is absent.
+		refusedID := newSession(t, "screen_good")
+		beforeRefusal := good.connections()
+		status, raw := api.call(operatorToken, http.MethodPost, "/sessions/"+refusedID+"/connect", nil)
 		if status != http.StatusServiceUnavailable {
 			t.Fatalf("connect without a recorder: %d %s", status, raw)
 		}
-		if good.connections() != before {
+		if good.connections() != beforeRefusal {
 			t.Fatal("the target was contacted without a recorder")
 		}
-		waitUntil(t, 5*time.Second, "the refusal on the record", func() bool { return audit.saw("session.recording_unavailable", id) })
+		waitUntil(t, 5*time.Second, "the refused connection to be audited", func() bool { return audit.saw("session.recording_unavailable", refusedID) })
+
+		// Restart the same binary against the same PostgreSQL, object store and KEK.
+		video = start("./services/recording-audit/video-recorder/cmd/video-recorder", "video", "18850", mtls.VideoRecorder, videoEnv...)
+		recoveredID := newSession(t, "screen_good")
+		recoveredAttach := api.connect(operatorToken, recoveredID)
+		recovered := dialScreen(t, gatewayURL, recoveredAttach.path, recoveredAttach.cookie)
+		defer recovered.Close(websocket.StatusNormalClosure, "recorder recovery test complete")
+		if hello := readScreen(t, recovered); hello.kind != 2 || hello.helloSession != recoveredID {
+			t.Fatalf("owner HELLO after Video Recorder restart: %+v", hello)
+		}
+		first := readFrame(t, recovered)
+		good.change()
+		if frame := readFrame(t, recovered); len(frame.png) == 0 {
+			t.Fatal("recovered Video Recorder did not acknowledge a subsequent frame")
+		}
+		status, raw = api.call(operatorToken, http.MethodDelete, "/sessions/"+recoveredID, nil)
+		if status/100 != 2 {
+			t.Fatalf("end recovered recording session: %d %s", status, raw)
+		}
+		if end := readUntilEnd(t, recovered); end.endText != "session_revoked" {
+			t.Fatalf("recovered session END=%q, want session_revoked", end.endText)
+		}
+		var replay struct {
+			Frames []struct {
+				FrameData string `json:"frameData"`
+			} `json:"frames"`
+		}
+		waitUntil(t, 10*time.Second, "the restarted recorder's durable segment to be readable", func() bool {
+			status, raw = api.call(auditorToken, http.MethodGet, "/sessions/"+recoveredID+"/recording/video/segments/1", nil)
+			return status == http.StatusOK && json.Unmarshal([]byte(raw), &replay) == nil && len(replay.Frames) > 0
+		})
+		replayed, err := base64.StdEncoding.DecodeString(replay.Frames[0].FrameData)
+		if err != nil || !bytes.Equal(replayed, first.png) {
+			t.Fatalf("restarted recorder replay differs from the acknowledged first frame: decode=%v replay=%d original=%d", err, len(replayed), len(first.png))
+		}
 	})
 }
 

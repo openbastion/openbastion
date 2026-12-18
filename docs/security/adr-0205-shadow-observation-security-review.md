@@ -83,6 +83,8 @@ The regression suite exercises the dependency failures below at the narrowest la
 | Audit unavailable during explicit end/revoke | Do not claim a successful terminal transition without the required audit obligation. | `TestShadowService_EndByActorFailsClosedOnAuditOrProxyPartition` | Session Broker application |
 | Broker stops after claiming a terminal audit obligation | Keep the event durable; after the claim lease expires, a restarted Broker reclaims the same event with a new fencing token. | `TestPostgresShadowAuditOutbox_ClaimedEventIsRecoveredAfterBrokerRestart` | PostgreSQL-backed repository test modeling process restart; not a multi-process chaos test |
 | Recorder acknowledgement lost or primary screen delivery fails | Never fan out an unacknowledged frame; publish only the `recording_lost` terminal marker, then close the observer stream. | `TestShadowFanoutNeverPublishesUnacknowledgedFrameAndPropagatesRecordingLoss` | RDP/VNC Proxy interface |
+| Video Recorder process is terminated during a live graphical session | The Proxy emits `recording_lost`, closes the screen and target instead of forwarding an unrecorded frame; new sessions are refused while the Recorder is down; after process restart against the same PostgreSQL, object store and KEK, a new session records and replays the acknowledged frame. | `TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses`, subtest `Video Recorder process loss is fail-closed and process restart restores recording` | Process-level integration with real Video Recorder, RDP/VNC Proxy, Gateway and target; PostgreSQL-backed recording metadata |
+| Audit Service process restart | The signed chain and external anchor remain verifiable after the Audit Service process is stopped and restarted with the same database, chain key and anchor file. | `TestPostgresFlow_OldMonthsAreArchivedOutOfTheDatabase_AndArchivedInjectionsSurviveRestart` | Process-level PostgreSQL integration; real Audit Service binary |
 | Proxy owner partition during establish/revoke | Do not fail over the session to a non-owner Proxy; keep the operation unconfirmed until the deterministic owner is reachable. | `TestProxyPool_ShadowAttachmentFailsClosedOnDeterministicOwnerPartitionAcrossBrokerReplicas`; `TestShadowService_RevocationDuringProxyPartitionRemainsPendingUntilRetry` | Broker proxy pool and application |
 | Redis unavailable across Gateway replicas | Registration, one-shot consumption, release and rate-limit checks fail closed; no in-memory fallback is accepted. | `TestShadowAttachRedisStoreUnavailableFailsClosedAcrossReplicas` | Gateway Redis store integration |
 | Redis-backed cross-replica attachment | A capability issued by one Gateway store is consumed once by another; replay/reuse is rejected. | `TestGatewayShadowAttachRedisCrossReplicaWebSocket`; `TestShadowAttachRedisStoreMutualTLSLifecycle` | CI integration with independent stores and Redis TLS/mTLS |
@@ -105,6 +107,10 @@ GOWORK=$PWD/go.work go test -race \
   ./services/recording-audit/audit-service/internal/infrastructure \
   -count=1 -timeout=240s
 ```
+
+The real-process VNC flow additionally covers the Video Recorder crash/restart lifecycle: a running session is terminated with `recording_lost` after the recorder process disappears, a new connection is refused before contacting the target while the recorder is down, and a restarted recorder accepts a new session whose acknowledged frame is available from the durable replay endpoint. This is a process-level assertion, not a mock recorder failure.
+
+The Audit Service process restart and post-restart chain verification are covered by `TestPostgresFlow_OldMonthsAreArchivedOutOfTheDatabase_AndArchivedInjectionsSurviveRestart`, which runs the real binary against PostgreSQL and the external anchor file.
 
 The following proxy and Gateway package tests also passed with `-race`:
 
