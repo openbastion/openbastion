@@ -1,7 +1,7 @@
 import { KeyboardEvent, MouseEvent, PointerEvent, ReactNode, WheelEvent, useCallback, useEffect, useId, useRef, useState } from "react";
 import { MAX_CLIPBOARD_TEXT_LENGTH, SUBPROTOCOL, clampResize, decodeScreenMessage, encodeClipboard, encodeKey, encodePointer, encodePointerRelative, encodeReleaseAll, encodeResize, encodeScancode } from "./protocol";
 import { keysymOf, rfbButtons, scancodeOf } from "./keys";
-import { Alert as InlineNotice, Button, Label, Textarea, formActionsClass, hintClass } from "@openbastion/ui";
+import { Alert as InlineNotice, Button, Label, Textarea, formActionsClass, hintClass, remoteScreenFullscreenClass } from "@openbastion/ui";
 
 // What the screen says, given by the application (ADR-0162 §2): each keeps its words and language.
 export interface ScreenText {
@@ -641,7 +641,7 @@ export function ScreenView({ attach, text, onReconnect, onClose, renderPaste, de
   }
 
   return (
-    <div className={displayMode === "actual" ? "screen screen-display-actual" : "screen"} ref={area} onMouseMove={(event) => { if (event.clientY <= 48) { setHudVisible(true); setHudActivity((value) => value + 1); } }}>
+    <div className={`${displayMode === "actual" ? "screen screen-display-actual" : "screen"} ${remoteScreenFullscreenClass}`} ref={area} onMouseMove={(event) => { if (event.clientY <= 48) { setHudVisible(true); setHudActivity((value) => value + 1); } }}>
       {hud && text.hud ? (
         <div
           ref={hudElement}
