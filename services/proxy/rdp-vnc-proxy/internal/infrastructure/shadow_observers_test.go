@@ -49,8 +49,13 @@ func TestShadowObserverHubWaitsForKeyframeAndResynchronizesSlowObserver(t *testi
 	now := time.Now().UTC()
 	hub.Publish("s", screenstream.Message{Type: screenstream.TypeHello, SessionID: "s", Protocol: screenstream.ProtocolVNC, Timestamp: now, ExpiresAt: now.Add(time.Hour)})
 	hub.Publish("s", screenstream.Message{Type: screenstream.TypeFrame, Sequence: 1, Timestamp: now, Width: 1, Height: 1, PNG: []byte("before-arm")})
+	requestedKeyFrame := 0
+	hub.SetKeyFrameRequester("s", func() { requestedKeyFrame++ })
 	if err := hub.Arm("s", "r"); err != nil {
 		t.Fatal(err)
+	}
+	if requestedKeyFrame != 1 {
+		t.Fatalf("arming Shadow requested %d key frames, want exactly one", requestedKeyFrame)
 	}
 	hub.Publish("s", screenstream.Message{Type: screenstream.TypeFrameDelta, Sequence: 2, Timestamp: now, Width: 1, Height: 1, Rects: []screenstream.Rect{{Width: 1, Height: 1, PNG: []byte("delta")}}})
 	stream, err := hub.Subscribe("s", "r")
