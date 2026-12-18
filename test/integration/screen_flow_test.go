@@ -640,6 +640,10 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 			if hello := readScreenWithin(t, secondObserver, 10*time.Second); hello.kind != 2 || hello.helloSession != sessionID {
 				t.Fatalf("second real VNC Shadow HELLO: %+v", hello)
 			}
+			// Shadow subscriptions receive subsequent recorder-acknowledged frames, not a
+			// historical framebuffer replay. Force a fresh desktop update after the second
+			// observer is attached so this assertion tests the live shared RFB stream.
+			real.changeDesktop(t)
 			if frame := readFrame(t, secondObserver); len(frame.png) == 0 {
 				t.Fatal("second real VNC Shadow observer received no recorded frame")
 			}
