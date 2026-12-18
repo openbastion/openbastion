@@ -291,6 +291,7 @@ type rdpScreenStack struct {
 	// proxyOut is what the screen proxy prints: what it says of a session when it closes.
 	proxyOut  *syncBuffer
 	proxyOuts []*syncBuffer
+	brokers   []*mtlsProc
 	admin     *http.Client
 	authnURL  string
 }
@@ -368,6 +369,7 @@ func startRDPScreenStack(t *testing.T, root, dsn string, target rdpStackTarget, 
 		}
 	}
 	broker := start("./services/access/session-broker/cmd/session-broker", "broker", "18884", mtls.SessionBroker, append(brokerSettings, filteredBrokerEnv...)...)
+	brokerProcesses := []*mtlsProc{broker}
 	gatewaySettings := func(upstream string) []string {
 		return p.env(mtls.APIGateway,
 			"AUTHENTICATION_URL="+authnURL, "SESSION_BROKER_URL="+upstream, "VAULT_URL="+vaultURL,
@@ -381,6 +383,7 @@ func startRDPScreenStack(t *testing.T, root, dsn string, target rdpStackTarget, 
 		const haBrokerURL = "https://127.0.0.1:18894"
 		haGatewayURL = "http://127.0.0.1:18895"
 		haBroker := start("./services/access/session-broker/cmd/session-broker", "broker-ha", "18894", mtls.SessionBroker, append(brokerSettings, filteredBrokerEnv...)...)
+		brokerProcesses = append(brokerProcesses, haBroker)
 		haGateway := startService(t, root, bin("./services/access/api-gateway/cmd/api-gateway", "gateway-ha"), "18895", append(gatewaySettings(haBrokerURL), gatewayEnv...)...)
 		haBrokerLog, haGatewayLog = haBroker.out.String(), haGateway.out.String()
 	}
@@ -429,5 +432,5 @@ func startRDPScreenStack(t *testing.T, root, dsn string, target rdpStackTarget, 
 		t.Fatalf("pinning the RDP account: %d %s", status, raw)
 	}
 	stepUpToken, totpSecret, enrollmentStep := mfaStepUpToken(t, gatewayURL, authnURL, admin, "rdp-stepup", rdpStepUpPassword)
-	return &rdpScreenStack{proxyOut: proxy.out, proxyOuts: proxyOuts, gatewayURL: gatewayURL, haGatewayURL: haGatewayURL, haAPI: screenAPI{t: t, url: haGatewayURL}, store: store, stepUpToken: stepUpToken, totpSecret: totpSecret, enrollmentStep: enrollmentStep, api: api, audit: audit, adminToken: adminToken, operatorToken: operatorToken, auditorToken: auditorToken, admin: admin, authnURL: authnURL}
+	return &rdpScreenStack{proxyOut: proxy.out, proxyOuts: proxyOuts, brokers: brokerProcesses, gatewayURL: gatewayURL, haGatewayURL: haGatewayURL, haAPI: screenAPI{t: t, url: haGatewayURL}, store: store, stepUpToken: stepUpToken, totpSecret: totpSecret, enrollmentStep: enrollmentStep, api: api, audit: audit, adminToken: adminToken, operatorToken: operatorToken, auditorToken: auditorToken, admin: admin, authnURL: authnURL}
 }

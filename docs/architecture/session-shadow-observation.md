@@ -207,7 +207,9 @@ Les tests automatisés couvrent désormais les propriétés suivantes :
 - un second Broker peut relire le lease persistant et renouveler le même identifiant sans créer une nouvelle attache ;
 - le test PostgreSQL relit la projection active et son lease via un nouvel adaptateur Store, simulant le redémarrage du Broker.
 
-Ces tests unitaires et d'adaptateurs ne remplacent pas encore les scénarios de partition distribuée avec processus Broker/Proxy réels et PostgreSQL 16 ; ces derniers restent des critères CI/E2E avant de sortir la PR du statut Draft.
+Le parcours TigerVNC multi-réplicas ajoute également une preuve E2E dédiée : après avoir vérifié un renouvellement réel au-delà de 15 secondes, le test suspend les deux processus Broker, attend le `END shadow_lease_expired` du Proxy, vérifie que l'entrée du propriétaire atteint toujours X11, puis reprend les Brokers et réconcilie la révocation. Ce test requiert PostgreSQL 16 et le serveur TigerVNC du job CI ; il est compilé localement mais son exécution locale reste conditionnée à ces dépendances.
+
+Ces tests unitaires et d'adaptateurs ne remplacent pas encore tous les scénarios de partition distribuée Audit/Recorder/Redis avec processus réels ; ces derniers restent des critères CI/E2E avant de sortir la PR du statut Draft.
 
 ### Preuves de sécurité obligatoires
 

@@ -49,6 +49,39 @@ import (
 	"github.com/openbastion/openbastion/pkg/mtls/pki"
 )
 
+// pauseBrokerProcesses simulates a complete Broker/renewal partition while leaving the
+// Proxy, Gateway-to-Proxy WebSockets and target session alive. The returned function resumes
+// every process and is safe to defer in failure paths.
+func pauseBrokerProcesses(t *testing.T, brokers []*mtlsProc) func() {
+	t.Helper()
+	paused := make([]*mtlsProc, 0, len(brokers))
+	for _, broker := range brokers {
+		if broker == nil || broker.cmd == nil || broker.cmd.Process == nil {
+			continue
+		}
+		if err := exec.Command("kill", "-STOP", strconv.Itoa(broker.cmd.Process.Pid)).Run(); err != nil {
+			for _, previous := range paused {
+				_ = exec.Command("kill", "-CONT", strconv.Itoa(previous.cmd.Process.Pid)).Run()
+			}
+			t.Fatalf("pause Session Broker process: %v", err)
+		}
+		paused = append(paused, broker)
+	}
+	if len(paused) == 0 {
+		t.Fatal("no Session Broker process available to pause")
+	}
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			for _, broker := range paused {
+				if err := exec.Command("kill", "-CONT", strconv.Itoa(broker.cmd.Process.Pid)).Run(); err != nil {
+					t.Errorf("resume Session Broker process: %v", err)
+				}
+			}
+		})
+	}
+}
+
 func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t *testing.T) {
 	dsn := os.Getenv("TEST_DATABASE_URL")
 	if dsn == "" {
@@ -169,9 +202,11 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 	brokerSettings := []string{"DATABASE_URL=" + dsn, "SESSION_METADATA_HMAC_KEY_FILE=" + metadataKeyPath, "SESSION_METADATA_HMAC_KEY_ID=k1",
 		"AUTHORIZATION_URL=" + authzURL, "VAULT_URL=" + vaultURL, "AUDIT_URL=" + auditURL, "AUTHENTICATION_URL=" + authnURL,
 		"SSH_PROXY_URL=https://127.0.0.1:18846", "RDP_VNC_PROXY_URLS=" + screenProxyURLs}
-	start("./services/access/session-broker/cmd/session-broker", "broker", "18844", mtls.SessionBroker, brokerSettings...)
+	broker := start("./services/access/session-broker/cmd/session-broker", "broker", "18844", mtls.SessionBroker, brokerSettings...)
+	brokerProcesses := []*mtlsProc{broker}
 	if real != nil {
-		start("./services/access/session-broker/cmd/session-broker", "broker-ha", "18854", mtls.SessionBroker, brokerSettings...)
+		haBroker := start("./services/access/session-broker/cmd/session-broker", "broker-ha", "18854", mtls.SessionBroker, brokerSettings...)
+		brokerProcesses = append(brokerProcesses, haBroker)
 	}
 	gatewaySettings := func(upstream string) []string {
 		return p.env(mtls.APIGateway,
@@ -662,22 +697,51 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 			if frame := readFrame(t, secondObserver); len(frame.png) == 0 {
 				t.Fatal("real TigerVNC observer WebSocket expired despite Broker lease renewal")
 			}
-			// The original requester uses Gateway A to revoke an observation attached
-			// through Gateway B. The active observer socket must be closed promptly.
+			// Freeze both independent Brokers after the healthy-renewal proof above.
+			// The Proxy must expire the observer locally within one lease, even though
+			// no Broker can renew or receive the close callback during this partition.
+			resumeBrokers := pauseBrokerProcesses(t, brokerProcesses)
+			brokerResumed := false
+			defer func() {
+				if !brokerResumed {
+					resumeBrokers()
+				}
+			}()
+			leaseEnd := readScreenWithin(t, secondObserver, 20*time.Second)
+			if leaseEnd.kind != 3 || !strings.Contains(leaseEnd.endText, "shadow_lease_expired") {
+				t.Fatalf("Broker partition did not produce the expected lease-expiry END: %+v", leaseEnd)
+			}
+			partitionReadCtx, partitionReadCancel := context.WithTimeout(context.Background(), 5*time.Second)
+			_, _, partitionReadErr := secondObserver.Read(partitionReadCtx)
+			partitionReadCancel()
+			if partitionReadErr == nil || partitionReadCtx.Err() != nil {
+				t.Fatalf("Proxy did not close the observer WebSocket after lease-expiry END: %v", partitionReadErr)
+			}
+			_ = secondObserver.Close(websocket.StatusNormalClosure, "Proxy lease expired during Broker partition")
+			// The owner WebSocket is independent of the Broker lease and must still reach X11.
+			ownerKeysDuringPartition := len(real.keySequence())
+			writeScreen(t, owner, inputKey(0x63, true))
+			writeScreen(t, owner, inputKey(0x63, false))
+			waitUntil(t, 5*time.Second, "owner input to continue while both Brokers are partitioned", func() bool { return len(real.keySequence()) > ownerKeysDuringPartition })
+			if relay.openConnections() != 1 {
+				t.Fatalf("Proxy lease expiry closed the primary TigerVNC connection: got %d, want 1", relay.openConnections())
+			}
+			// Let the Proxy's bounded mTLS callback retries exhaust while the Brokers
+			// remain stopped, so the subsequent actor-driven revoke is the authoritative
+			// terminal transition after recovery.
+			time.Sleep(9 * time.Second)
+			resumeBrokers()
+			brokerResumed = true
+			waitUntil(t, 10*time.Second, "Session Broker replicas to resume after the partition", func() bool {
+				status, _ := api.call(operatorToken, http.MethodGet, "/sessions/"+sessionID, nil)
+				return status == http.StatusOK
+			})
+			// The original requester now reconciles/revokes the detached observation
+			// through Gateway A. This must not close the primary session.
 			status, raw = api.call(operatorToken, http.MethodPost, "/sessions/"+sessionID+"/shadow-requests/"+secondShadowID+"/end", nil)
 			if status != http.StatusOK {
-				t.Fatalf("real VNC cross-replica requester revoke: %d %s", status, raw)
+				t.Fatalf("real VNC requester revoke after Broker partition: %d %s", status, raw)
 			}
-			closeCtx, closeCancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer closeCancel()
-			var revokeErr error
-			for revokeErr == nil {
-				_, _, revokeErr = secondObserver.Read(closeCtx)
-			}
-			if closeCtx.Err() != nil {
-				t.Fatal("real TigerVNC Shadow observer remained attached after cross-replica requester revocation")
-			}
-			_ = secondObserver.Close(websocket.StatusNormalClosure, "requester revoked observation")
 			// Revoking Shadow never terminates the requester's original screen session.
 			ownerKeys := len(real.keySequence())
 			writeScreen(t, owner, inputKey(0x62, true))
