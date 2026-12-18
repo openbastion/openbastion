@@ -352,10 +352,13 @@ func runPowerShellScript(t *testing.T, name, script string) string {
 
 func TestWindowsRDPSessionHelper_UsesWindowsTerminalServicesAPI(t *testing.T) {
 	helper := rdpSessionHelper(t)
-	for _, required := range []string{"WTSEnumerateSessions", "WTSLogoffSession", "WTSFreeMemory", "Task[object[]]", "LogoffTimeoutMilliseconds"} {
+	for _, required := range []string{"WTSEnumerateSessions", "WTSLogoffSession", "WTSFreeMemory", "EnumerateAsync()", "LogoffAsync(int sessionId)", "Task.Run(() => Enumerate())", "Task.Run(() => Logoff(sessionId))", "LogoffTimeoutMilliseconds"} {
 		if !strings.Contains(helper, required) {
 			t.Fatalf("WTS session helper is missing %q", required)
 		}
+	}
+	if strings.Contains(helper, "Func[object[]]") || strings.Contains(helper, "Task[object[]]]::Run") {
+		t.Fatal("PowerShell delegates must not execute on .NET worker threads")
 	}
 	if strings.Contains(helper, "query.exe") || strings.Contains(helper, "logoff.exe") {
 		t.Fatal("session lifecycle must use WTS APIs, not localized command-line tools")

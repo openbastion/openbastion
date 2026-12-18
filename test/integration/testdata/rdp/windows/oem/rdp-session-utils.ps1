@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Runtime.InteropServices;
+using System.Threading.Tasks;
 
 public static class OpenBastionWTS {
     public enum ConnectState {
@@ -43,6 +44,14 @@ public static class OpenBastionWTS {
         if (!WTSLogoffSession(IntPtr.Zero, sessionId, false))
             throw new Win32Exception(Marshal.GetLastWin32Error(), "WTSLogoffSession failed for session " + sessionId);
     }
+    // Keep thread-pool work entirely in compiled C#. A PowerShell scriptblock wrapped
+    // in Func<T> can be invoked on a worker thread without a usable PowerShell runspace.
+    public static Task<object[]> EnumerateAsync() {
+        return Task.Run(() => Enumerate());
+    }
+    public static Task LogoffAsync(int sessionId) {
+        return Task.Run(() => Logoff(sessionId));
+    }
 }
 '@
 if (-not ('OpenBastionWTS' -as [type])) { Add-Type -TypeDefinition $wtsSource -ErrorAction Stop }
@@ -53,8 +62,13 @@ function Write-RDPSessionDiagnostic {
 }
 
 function Invoke-RDPNativeLogoff {
-  param([int]$SessionId)
-  [OpenBastionWTS]::Logoff($SessionId)
+  param([int]$SessionId, [int]$TimeoutMilliseconds = 5000)
+  $task = [OpenBastionWTS]::LogoffAsync($SessionId)
+  if (-not $task.AsyncWaitHandle.WaitOne($TimeoutMilliseconds)) {
+    throw "WTSLogoffSession timed out after $TimeoutMilliseconds ms for session $SessionId"
+  }
+  # GetAwaiter().GetResult() unwraps the original native/Win32 exception.
+  $task.GetAwaiter().GetResult()
 }
 
 function Get-RDPSessionInfo {
@@ -62,8 +76,8 @@ function Get-RDPSessionInfo {
   param([switch]$IncludeConnecting, [int]$TimeoutMilliseconds = 10000, [scriptblock]$Log)
   $result = [ordered]@{ Succeeded = $false; SessionIds = [int[]]@(); Output = ''; Error = $null }
   try {
-    $task = [System.Threading.Tasks.Task[object[]]]::Run([Func[object[]]]{ [OpenBastionWTS]::Enumerate() })
-    if (-not $task.Wait($TimeoutMilliseconds)) { throw "WTSEnumerateSessions timed out after $TimeoutMilliseconds ms" }
+    $task = [OpenBastionWTS]::EnumerateAsync()
+    if (-not $task.AsyncWaitHandle.WaitOne($TimeoutMilliseconds)) { throw "WTSEnumerateSessions timed out after $TimeoutMilliseconds ms" }
     $sessions = $task.GetAwaiter().GetResult()
     $states = if ($IncludeConnecting) { @('Active','Connected','ConnectQuery','Shadow','Disconnected','Init') } else { @('Active','Disconnected') }
     $ids = @($sessions | Where-Object { $_.SessionId -gt 0 -and $states -contains $_.State } | ForEach-Object { [int]$_.SessionId } | Sort-Object -Unique)
@@ -71,7 +85,7 @@ function Get-RDPSessionInfo {
     $result.SessionIds = [int[]]$ids
     $result.Output = ($sessions | ForEach-Object { "session=$($_.SessionId) station=$($_.StationName) state=$($_.State)" }) -join "`n"
   } catch {
-    $result.Error = $_.Exception.Message
+    $result.Error = if ($task -and $task.IsFaulted) { $task.Exception.GetBaseException().Message } else { $_.Exception.GetBaseException().Message }
     Write-RDPSessionDiagnostic -Log $Log -Message "WTS session enumeration failed: $($result.Error)"
   }
   return [pscustomobject]$result
@@ -86,7 +100,7 @@ function Stop-RDPSessions {
   $failures = @()
   foreach ($id in $sessions.SessionIds) {
     try {
-      Invoke-RDPNativeLogoff -SessionId $id
+      Invoke-RDPNativeLogoff -SessionId $id -TimeoutMilliseconds $LogoffTimeoutMilliseconds
       # WTSLogoffSession(wait:false) is asynchronous. Confirm that Windows removed this session.
       $deadline = [DateTime]::UtcNow.AddMilliseconds($LogoffTimeoutMilliseconds)
       do {
