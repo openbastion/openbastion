@@ -448,7 +448,7 @@ func TestWindowsRDPSetup_UsesTheSameBoundedSessionHelper(t *testing.T) {
 	}
 	text := string(setup)
 	bind := strings.Index(text, "Set-CimInstance -InputObject `$ts -Property @{ SSLCertificateSHA1Hash = '$($cert.Thumbprint)' }")
-	cleanup := strings.Index(text, "`$sessionResult = Stop-RDPSessions -IncludeConnecting")
+	cleanup := strings.Index(text, "`$sessionInfo = Stop-RDPSessions -IncludeConnecting")
 	if bind < 0 || cleanup < 0 || bind > cleanup {
 		t.Fatal("the fresh-install path must bind its run certificate before optional bounded session cleanup")
 	}
