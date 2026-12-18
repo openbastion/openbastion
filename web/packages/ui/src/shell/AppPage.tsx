@@ -1,6 +1,6 @@
 import { type ReactNode } from "react";
 import { cn } from "../lib/cn";
-import { hintClass, pageActionsClass, pageClass, pageHeaderClass, pageHeadingClass, pageHintsClass, pageSubtitleClass } from "../lib/page-classes";
+import { hintClass, pageActionsClass, pageClass, pageHeaderClass, pageHeadingClass, pageHintsClass, pageHintsSummaryClass, pageSubtitleClass } from "../lib/page-classes";
 
 export type AppPageHeadProps = {
   title: string;
@@ -22,7 +22,7 @@ export function AppPageHead({ title, subtitle, hints = [], hintsLabel = "Consign
       {subtitle ? <p data-slot="page-subtitle" className={pageSubtitleClass}>{subtitle}</p> : null}
       {hints.length > 1 ? (
         <details data-slot="page-hints" className={pageHintsClass}>
-          <summary>{hintsLabel}</summary>
+          <summary className={pageHintsSummaryClass}>{hintsLabel}</summary>
           {hints.map((hint, index) => (
             <p data-slot="hint" className={hintClass} key={index}>{hint}</p>
           ))}

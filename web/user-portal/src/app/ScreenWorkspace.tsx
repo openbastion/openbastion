@@ -4,6 +4,7 @@ import { Alert, Button } from "@openbastion/ui";
 import { ApiError, type Api } from "../shared/api";
 import { text } from "../shared/text";
 import { validScreenAttach, type MySession } from "../pages/sessions/sessions";
+import { screenWorkspaceClass, screenWorkspaceCountClass, screenWorkspaceHeaderClass, screenWorkspaceNoteClass, screenWorkspaceNoticeClass, screenWorkspacePanelClass, screenWorkspaceRecordedClass, screenWorkspaceTabClass, screenWorkspaceTabsClass, screenWorkspaceToastClass } from "./screen-workspace-classes";
 
 type ScreenPhase = "connecting" | "live" | "ended";
 type WorkspaceNotice = { message: string; tone: "warning" | "danger" | "success" };
@@ -118,26 +119,26 @@ export function ScreenWorkspaceProvider({ api, children }: { api: Api; children:
     <WorkspaceContext.Provider value={context}>
       {children}
       {screens.length > 0 || notice ? (
-        <section className={screens.length > 0 ? "screen-workspace" : "screen-workspace-toast"} aria-label={text.screenWorkspace.title}>
-          {screens.length > 0 ? <header className="screen-workspace-header">
-            <div className="screen-workspace-tabs" role="tablist" aria-label={text.screenWorkspace.tabs}>
+        <section className={screens.length > 0 ? screenWorkspaceClass : screenWorkspaceToastClass} aria-label={text.screenWorkspace.title}>
+          {screens.length > 0 ? <header className={screenWorkspaceHeaderClass}>
+            <div className={screenWorkspaceTabsClass} role="tablist" aria-label={text.screenWorkspace.tabs}>
               {screens.map((item) => (
-                <div className="screen-workspace-tab" key={item.session.id}>
+                <div className={screenWorkspaceTabClass} key={item.session.id}>
                   <button type="button" role="tab" aria-selected={activeId === item.session.id} data-phase={item.phase} aria-controls={`screen-panel-${item.session.id}`} id={`screen-tab-${item.session.id}`} onClick={() => { setActiveId(item.session.id); setNotice(null); }}>
                     <span>{item.accountName}</span><small>{item.session.protocol.toUpperCase()}</small>
-                    {activeId !== item.session.id && item.phase === "live" ? <span className="screen-workspace-recorded">● {text.screenWorkspace.backgroundRecorded}</span> : null}
+                    {activeId !== item.session.id && item.phase === "live" ? <span className={screenWorkspaceRecordedClass}>● {text.screenWorkspace.backgroundRecorded}</span> : null}
                   </button>
                   <Button type="button" variant="ghost" aria-label={text.screenWorkspace.closeTab(item.accountName)} onClick={() => closeScreen(item.session.id)}>×</Button>
                 </div>
               ))}
             </div>
-            <span className="screen-workspace-count">{text.screenWorkspace.count(screens.length, MAX_OPEN_SCREENS)}</span>
+            <span className={screenWorkspaceCountClass}>{text.screenWorkspace.count(screens.length, MAX_OPEN_SCREENS)}</span>
           </header> : null}
-          {notice ? <div className="screen-workspace-notice"><Alert tone={notice.tone}>{notice.message}</Alert></div> : null}
+          {notice ? <div className={screenWorkspaceNoticeClass}><Alert tone={notice.tone}>{notice.message}</Alert></div> : null}
           {screens.map((item) => {
             const selected = activeId === item.session.id;
             return (
-              <div className="screen-workspace-panel" key={item.session.id} id={`screen-panel-${item.session.id}`} role="tabpanel" aria-labelledby={`screen-tab-${item.session.id}`} hidden={!selected}>
+              <div className={screenWorkspacePanelClass} key={item.session.id} id={`screen-panel-${item.session.id}`} role="tabpanel" aria-labelledby={`screen-tab-${item.session.id}`} hidden={!selected}>
                 <h2 id={selected ? "portal-screen-title" : undefined}>{text.sessions.screenTitle(item.accountName)}</h2>
                 <ScreenView
                   key={`${item.session.id}:${item.generation}`}
@@ -149,7 +150,7 @@ export function ScreenWorkspaceProvider({ api, children }: { api: Api; children:
                   onClose={() => closeScreen(item.session.id)}
                   hud={{ account: item.accountName, protocol: item.session.protocol as "rdp" | "vnc", expiresAt: item.session.expiresAt, onTerminate: () => terminate(item.session.id) }}
                 />
-                <p className="ob-muted screen-workspace-note">{text.sessions.screenNoTransfer}</p>
+                <p className={`ob-muted ${screenWorkspaceNoteClass}`}>{text.sessions.screenNoTransfer}</p>
               </div>
             );
           })}

@@ -384,6 +384,19 @@ describe("Approval with a ticket (ADR-0067)", () => {
     expect(calls.find((c) => c.method === "POST")!.body).toEqual({ targetAccountId: "acc_1", justification: "patch", durationMinutes: 45, ticket: "CHG0001234", protocol: "ssh" });
   });
 
+  it("widens the request dialog over the modal's width, and lays its form card flat (ADR-0167, family 33)", async () => {
+    const { api } = fakeApi({ "GET /sessions": { body: { items: [], page: 1, pageSize: 20, totalItems: 0 } } });
+    signedIn(api, <Sessions />);
+    fireEvent.click(screen.getByRole("button", { name: "Nouvelle demande" }));
+    await screen.findByRole("form", { name: "Demander une session" });
+    // The dialog's own width came before the old `.request-access-dialog` rule and lost by order: `cn` now
+    // drops it, so the two widths never meet on the element.
+    const classes = screen.getByRole("dialog").className.split(/\s+/);
+    expect(classes).toContain("w-[min(46rem,calc(100vw-2rem))]");
+    expect(classes).not.toContain("w-[min(32rem,calc(100vw-2rem))]");
+    expect(classes).toContain("[&_[data-slot=form]]:[box-shadow:none]");
+  });
+
   it("shows the approver the ticket of a request, and which kind of request it is", async () => {
     const req = { id: "sess_9", status: "pending_approval", protocol: "ssh", requestedBy: "alice", privilegedAccountId: "acc_1", justification: "patch", breakGlass: false, approvalRequired: true, ticket: "CHG0001234", expiresAt: "2026-10-30T11:15:00Z" };
     const { api, calls } = fakeApi({ "GET /sessions": { body: { items: [req], page: 1, pageSize: 20, totalItems: 1 } }, "POST /sessions/sess_9/reject": { body: req } });

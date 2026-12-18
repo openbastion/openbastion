@@ -2,6 +2,7 @@ import { FormEvent, useState } from "react";
 import { Alert, Button, Input, Label, formActionsClass, hintClass } from "@openbastion/ui";
 import { Account, SSHTunnelPolicy } from "../../shared/api";
 import { Modal } from "../../shared/ui/Modal";
+import { accountDialogFormClass } from "./account-dialog-classes";
 import { useAppTranslation } from "../../shared/i18n";
 
 // The account's exact local-forwarding allowlist (ADR-0204). Empty means deny all; the proxy
@@ -63,9 +64,8 @@ export function SSHTunnelPolicyDialog({
       onOpenChange={(open) => { if (!open && !working) onCancel(); }}
       title={t("accounts.sshTunnelPolicy.title", { id: account.id })}
       description={t("accounts.sshTunnelPolicy.description")}
-      className="ssh-tunnel-policy-dialog"
     >
-      <form className="screen-profile-form" onSubmit={submit} aria-label={t("accounts.sshTunnelPolicy.title", { id: account.id })}>
+      <form className={accountDialogFormClass} onSubmit={submit} aria-label={t("accounts.sshTunnelPolicy.title", { id: account.id })}>
         <fieldset>
           <legend>{t("accounts.sshTunnelPolicy.destinations")}</legend>
           {policy.destinations.length === 0 ? <p>{t("accounts.sshTunnelPolicy.empty")}</p> : null}
