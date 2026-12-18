@@ -2,6 +2,7 @@ import { FormEvent, useState } from "react";
 import { Alert, Button, Checkbox, FormField, Label, Select, formActionsClass, hintClass } from "@openbastion/ui";
 import { Account, ScreenChannel, ScreenColorDepth, ScreenProfile } from "../../shared/api";
 import { Modal } from "../../shared/ui/Modal";
+import { accountDialogFormClass } from "./account-dialog-classes";
 import { useAppTranslation } from "../../shared/i18n";
 
 export const screenChannels: ScreenChannel[] = ["graphics", "bitmap"];
@@ -64,9 +65,8 @@ export function ScreenProfileDialog({
       onOpenChange={(open) => { if (!open && !working) onCancel(); }}
       title={t("accounts.screenProfile.title", { id: account.id })}
       description={t("accounts.screenProfile.description")}
-      className="screen-profile-dialog"
     >
-      <form className="screen-profile-form" onSubmit={submit} aria-label={t("accounts.screenProfile.title", { id: account.id })}>
+      <form className={accountDialogFormClass} onSubmit={submit} aria-label={t("accounts.screenProfile.title", { id: account.id })}>
         <fieldset>
           <legend>{t("accounts.screenProfile.channels")}</legend>
           {screenChannels.map((channel) => (

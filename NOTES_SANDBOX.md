@@ -7339,3 +7339,19 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
   - Moitié statique : Admin UI 1 930 → 1 941 règles, portail 1 192 → 1 162, ordre identique. CSS : Admin UI 156,48 → 156,66 ko, portail 103,16 → 100,34 ko.
   - `make ui-test ui-build` vert (514, 314).
 - **Suite** : la famille 33 (dialogues de la section 19), puis la décision du propriétaire sur `ob-muted`.
+
+## 18 décembre 2026 — ADR-0167, famille 33 : dialogues de la section 19
+
+- **Fait** : le dialogue de demande d'accès et le choix d'écran d'une session RDP sont écrits en utilitaires dans `pages/sessions/sessions-classes.ts`, et les formulaires des dialogues de compte (profil d'écran, politique SFTP, tunnel SSH) dans `pages/accounts/account-dialog-classes.ts`. 8 règles quittent `styles.css` ; la section 19 n'a plus de règle.
+- **Constaté** :
+  - le dialogue de demande remplaçait par l'ordre la largeur du dialogue : elle passe par le `cn` de `DialogContent` (test) ;
+  - `.screen-profile-dialog` posait la largeur que le dialogue a déjà : non réécrite ; les crochets sans règle (`screen-profile-dialog`, `browser-sftp-policy-dialog`, `ssh-tunnel-policy-dialog`) quittent le balisage ;
+  - la planche du dialogue de demande, ouverte sur les sessions en direct, dépend de l'heure (les filtres de date partent de maintenant) : son horloge est figée.
+- **Vérifié** :
+  - Planche (composants réels, huit modes, sept cas) : 32 420 relevés, 0 écart.
+  - Routes : 0 écart sur 95 009 relevés, et 0 sur 6 848 à 400 px.
+  - Contre-épreuves : ancien balisage, 9 104 écarts ; `border-0`, 160 ; `DialogContent` sans `cn`, 0 (l'ordre de génération de Tailwind tient la largeur ; le test du dialogue fige `cn` et échoue sans lui) ; la garde échoue quand `screen-choice` revient.
+  - Correction : le script de comparaison comptait les captures absentes du côté d'une contre-épreuve comme des écarts. Contre-épreuves de la famille 32 corrigées : 49 845, 1 596 et 1 556 écarts (38 de moins chacune) ; celles des familles précédentes sont des majorants. Planches et routes, ensembles complets, non touchées.
+  - Moitié statique : Admin UI 1 941 → 1 954 règles, ordre identique. CSS : Admin UI 156,66 → 157,42 ko, portail 100,34 → 99,66 ko (1 162 → 1 154 règles).
+  - `make ui-test ui-build` vert (515, 314).
+- **Suite** : ce qui reste de `styles.css` (section 03, inventaire de la section 10, espace des écrans en plein cadre), et la décision du propriétaire sur `ob-muted`.
