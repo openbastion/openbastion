@@ -54,7 +54,7 @@ jobs:
           persist-credentials: false
       - name: Validate the immutable image reference and OEM bootstrap provenance before any image is pulled
         env:
-          IMAGE_REF: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:7babe7d0b76a9ca369bc08c0f620784444487b76b135181283eb9676579a56f8
+          IMAGE_REF: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:e6f70acdb193a022f8dbdcf859e8426dfb697e4e7405a6e9d668237a8b4321f7
         run: |
           set -euo pipefail
           bash .github/scripts/check-windows-runtime-image-ref.sh \
@@ -70,7 +70,7 @@ jobs:
       packages: read
     services:
       windows:
-        image: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:7babe7d0b76a9ca369bc08c0f620784444487b76b135181283eb9676579a56f8
+        image: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:e6f70acdb193a022f8dbdcf859e8426dfb697e4e7405a6e9d668237a8b4321f7
         credentials:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
