@@ -137,3 +137,48 @@ func TestWindowsImage_TheRepositorysPinsAreWellFormed(t *testing.T) {
 		seen[version] = true
 	}
 }
+
+func TestWindowsImage_2022BasePinMatchesRuntimeProvenance(t *testing.T) {
+	base, err := os.ReadFile(filepath.Join(repoRoot(t), "test/integration/testdata/rdp/windows/base-image.ref"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	runtime, err := os.ReadFile(filepath.Join(repoRoot(t), "test/integration/testdata/rdp/windows/runtime-image.ref"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var baseImage string
+	for _, line := range strings.Split(string(base), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) >= 2 && fields[0] == "2022" {
+			baseImage = fields[1]
+			break
+		}
+	}
+	var runtimeImage, sourceSHA string
+	records := 0
+	for _, line := range strings.Split(string(runtime), "\n") {
+		if strings.TrimSpace(line) == "" || strings.HasPrefix(strings.TrimSpace(line), "#") {
+			continue
+		}
+		fields := strings.Fields(line)
+		if len(fields) != 3 || fields[0] != "2022" {
+			t.Fatalf("runtime-image.ref must contain one 2022 image and its source commit, got %q", line)
+		}
+		runtimeImage, sourceSHA = fields[1], fields[2]
+		records++
+	}
+	if records != 1 {
+		t.Fatalf("runtime-image.ref must contain exactly one 2022 record, got %d", records)
+	}
+	if baseImage == "" || runtimeImage == "" || baseImage != runtimeImage {
+		t.Fatalf("base-image.ref and runtime-image.ref must pin the same Windows Server 2022 image: base=%q runtime=%q", baseImage, runtimeImage)
+	}
+	if !regexp.MustCompile(`^[0-9a-f]{40}$`).MatchString(sourceSHA) {
+		t.Fatalf("runtime image source must be a full Git commit SHA, got %q", sourceSHA)
+	}
+	if !strings.Contains(string(base), "Windows Server 2022 rebuilt from commit "+sourceSHA) {
+		t.Fatalf("base-image.ref must document the runtime image source commit %s", sourceSHA)
+	}
+}

@@ -1,6 +1,6 @@
 # Shadow validation for the canonical Windows Server 2022 RDP target. The legacy matrix remains
 # authoritative during this phase; this workflow proves the runtime image on the same RDP test suite.
-# Keep the immutable digest here until an intentional image refresh is reviewed.
+# The immutable digest and source commit live in runtime-image.ref; validate their provenance before pulling.
 name: Windows RDP runtime shadow (canonical target)
 on:
   workflow_dispatch:
@@ -17,6 +17,7 @@ on:
       - .github/workflows/windows-rdp-runtime-shadow.yml
       - .github/workflows/windows-rdp-runtime-pilot.yml
       - .github/scripts/sync-windows-service-share.sh
+      - .github/scripts/check-windows-runtime-image-ref.sh
       - .github/actions/setup-node/**
       - scripts/ci/postgres-peer-entrypoint.sh
       - web/admin-ui/src/**
@@ -47,15 +48,18 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - name: Validate the immutable image reference before any image is pulled
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate the immutable image reference and OEM bootstrap provenance before any image is pulled
         env:
-          IMAGE_REF: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:37cc790c5a654e4c9a38d4db3de613ce0b9b49a5d175f0fa8b0ea0d0a4be9481
+          IMAGE_REF: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:b2791676d961352554ce001122eb091fe6ddd82947a9b515d088f9f9122ffa93
         run: |
           set -euo pipefail
-          if [[ ! "$IMAGE_REF" =~ ^ghcr\.io/openbastion/iso-windows/windows-server-2022@sha256:[0-9a-f]{64}$ ]]; then
-            echo "::error::the configured Windows Server 2022 image reference must remain pinned by a full sha256 digest"
-            exit 1
-          fi
+          bash .github/scripts/check-windows-runtime-image-ref.sh \
+            test/integration/testdata/rdp/windows/runtime-image.ref \
+            "$IMAGE_REF" "$GITHUB_SHA"
   pilot:
     needs: validate
     name: Shadow RDP against preinstalled Windows Server 2022 service
@@ -66,7 +70,7 @@ jobs:
       packages: read
     services:
       windows:
-        image: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:37cc790c5a654e4c9a38d4db3de613ce0b9b49a5d175f0fa8b0ea0d0a4be9481
+        image: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:b2791676d961352554ce001122eb091fe6ddd82947a9b515d088f9f9122ffa93
         credentials:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}

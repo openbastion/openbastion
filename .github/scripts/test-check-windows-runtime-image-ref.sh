@@ -37,4 +37,9 @@ if bash "$checker" runtime-image.ref "${image%a}" "$checkout_sha" >/dev/null 2>&
   echo 'FAIL: mismatched image digest was accepted' >&2
   exit 1
 fi
-printf 'PASS: stale and mismatched Windows runtime images are rejected\n'
+printf '2022 %s %s\n' "$image" "$source_sha" >> runtime-image.ref
+if bash "$checker" runtime-image.ref "$image" "$checkout_sha" >/dev/null 2>&1; then
+  echo 'FAIL: multiple runtime image records were accepted' >&2
+  exit 1
+fi
+printf 'PASS: stale, mismatched and ambiguous Windows runtime images are rejected\n'

@@ -15,7 +15,15 @@ if [[ ! -f $ref_file ]]; then
   echo "::error::runtime image reference file is missing: $ref_file" >&2
   exit 1
 fi
-read -r version image source_sha extra < <(awk '!/^#/ && NF { print; exit }' "$ref_file")
+record_count=$(awk '!/^#/ && NF { count++ } END { print count+0 }' "$ref_file")
+if [[ $record_count -ne 1 ]]; then
+  echo "::error::runtime-image.ref must contain exactly one non-comment image record" >&2
+  exit 1
+fi
+if ! read -r version image source_sha extra < <(awk '!/^#/ && NF { print; exit }' "$ref_file"); then
+  echo "::error::runtime-image.ref has no image record" >&2
+  exit 1
+fi
 if [[ ! $expected_image =~ ^ghcr\.io/openbastion/iso-windows/windows-server-2022@sha256:[0-9a-f]{64}$ ]]; then
   echo "::error::expected Windows Server 2022 image must be pinned by a full sha256 digest" >&2
   exit 1
