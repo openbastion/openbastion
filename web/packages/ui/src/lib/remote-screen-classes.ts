@@ -3,8 +3,8 @@
 // declaration for declaration, set on the screen's root, which keeps its `screen` class.
 //
 // Both stay variants of the root, at the weight of the rules they replace: (0,2,0) for the root, so
-// it still wins over `.screen` (0,1,0) and its top margin; (0,3,0) for the canvas, so it still wins
-// over `.screen-display-actual .screen-canvas-actual` (0,2,0) when the frame is shown at its own size.
+// it still wins over the root's top margin (0,1,0, family 39); (0,3,0) for the canvas, so it still wins
+// over the limits of the frame shown at its own size (0,1,0, family 39; 0,2,0 before it).
 //
 // Here rather than in @openbastion/screen, which neither application scans for classes: the screen
 // imports it as it imports `formActionsClass`.
@@ -100,3 +100,29 @@ export const remoteScreenClipboardHistoryClass = [
   "screen-clipboard-history [list-style:none] [margin:var(--ob-space-2)_0_0] p-0 [&_li+li]:mt-[var(--ob-space-2)]",
   "[&_pre]:max-h-[8rem] [&_pre]:[margin:var(--ob-space-1)_0_0] [&_pre]:overflow-auto [&_pre]:whitespace-pre-wrap [&_pre]:[overflow-wrap:anywhere] [&_pre]:[font-family:var(--ob-font-family-mono)]",
 ].join(" ");
+
+// The remote screen and its canvas (ADR-0071), in Tailwind utilities on the design tokens (ADR-0167,
+// family 39): `.screen`, `.screen-canvas` and its states, `.screen-display-actual` and the canvas's
+// focus outline, its forced-colors outline included, declaration for declaration.
+//
+// The root keeps its `screen` class and the canvas its `screen-canvas` class, without rules of their
+// own: the fullscreen variants above reach the canvas through it, the User Portal's screen panel
+// reaches the root through `screen`, and the browser tests in Go select `canvas.screen-canvas`.
+// `pointer-drawn` stays the state class the screen sets when the frames carry the target's pointer:
+// the variant `[&.pointer-drawn]` keeps the weight of `.screen-canvas.pointer-drawn` (0,2,0), and
+// `[&[hidden]]` that of `.screen-canvas[hidden]` (0,2,0), each above the canvas's own cursor and display.
+//
+// The frame shown at its own size is a second string, composed after the first by `cn`, which drops
+// the limits it replaces: no rule has to win by its place any more. The fullscreen variant (0,3,0)
+// still wins over it, as it won over `.screen-display-actual .screen-canvas-actual` (0,2,0).
+//
+// The canvas's focus outline and its forced-colors outline are variants at (0,2,0), the weight of
+// `.screen-canvas:focus-visible`: above the page's `:focus-visible` (0,1,0) of styles.css.
+export const remoteScreenClass = "screen mt-[1rem]";
+export const remoteScreenActualClass = "overflow-x-auto";
+export const remoteScreenCanvasClass = [
+  "screen-canvas block max-w-full max-h-[calc(100vh-10rem)] h-auto object-contain mt-[0.75rem] [background:var(--ob-color-chrome-background)] [border:1px_solid_var(--ob-color-border-control)] rounded-sm cursor-default touch-none",
+  "[&.pointer-drawn]:cursor-none [&[hidden]]:hidden",
+  "focus-visible:[outline:2px_solid_var(--ob-color-chrome-accent)] focus-visible:[outline-offset:2px] forced-colors:focus-visible:[outline:2px_solid_Highlight]",
+].join(" ");
+export const remoteScreenCanvasActualClass = "max-w-none max-h-none w-auto h-auto";

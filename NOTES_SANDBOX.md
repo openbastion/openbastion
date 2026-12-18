@@ -7437,3 +7437,18 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
   - Contre-épreuve : le champ du presse-papiers privé de ses variantes donne 1 862 écarts ; cinq tests échouent sur les anciens composants et l'ancienne feuille.
   - `make ui-test ui-build` vert (520, 318).
 - **Suite** : le reste de la section 03 (bouton de page, écran et canevas, bloc des couleurs forcées), puis la décision sur `ob-muted`.
+
+## 18 décembre 2026 — ADR-0167, famille 39 : écran distant et canevas
+
+- **Fait** : la racine de l'écran (`.screen`), le canevas (`.screen-canvas`, ses états `pointer-drawn` et `[hidden]`), la taille réelle (`.screen-display-actual`, `.screen-canvas-actual`) et le contour de focus du canevas, sa ligne en couleurs forcées comprise, quittent `styles.css` (7 règles, un sélecteur du bloc des couleurs forcées) pour `lib/remote-screen-classes.ts` de `@openbastion/ui`. La taille réelle est composée par `cn`.
+- **Constaté** :
+  - `screen`, `screen-canvas` et `pointer-drawn` restent dans le balisage, sans règle : le plein cadre, le panneau du portail, le test unitaire du pointeur et les tests de navigateur en Go les lisent. Le test des noms gardés les couvre ;
+  - sous Chromium, la ligne en couleurs forcées du canevas ne change rien de mesurable (le mode impose déjà la couleur système) : gardée par fidélité, sa présence et sa place sont testées sur la CSS construite ;
+  - le mot « ring » d'un commentaire construisait l'utilitaire `.ring` (moitié statique) : reformulé.
+- **Vérifié** :
+  - Planche (six cas, cinq modes) : 0 écart sur 2 316 relevés.
+  - Routes de l'Admin UI : 0 écart sur 95 009 relevés, comparés à `main`.
+  - Moitié statique : Admin UI 1 985 → 1 984 règles, portail 1 219 → 1 220, ordre commun identique. CSS : Admin UI 157,21 → 157,12 ko, portail 101,70 → 101,67 ko.
+  - Contre-épreuve : 35 écarts, tous sur le curseur au pointeur dessiné ; trois tests échouent sur l'ancien `ScreenView` et l'ancienne feuille, le quatrième sans la variante des couleurs forcées.
+  - `make ui-test ui-build` vert (521, 319).
+- **Suite** : le reste de la section 03 (le bouton de page, `:focus-visible` et le bloc des couleurs forcées restant, les éléments nus de la page), puis la décision sur `ob-muted`.
