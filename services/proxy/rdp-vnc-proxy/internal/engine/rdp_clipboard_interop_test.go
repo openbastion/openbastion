@@ -240,7 +240,9 @@ func clipboardAgainstWindows(t *testing.T, client *rdp.CredSSPClientSession, use
 	// wait for the text area that proves the window is actually ready.
 	var x, y uint16
 	for deadline := time.Now().Add(60 * time.Second); ; {
-		if x, y, found := log.editPoint(); found {
+		var found bool
+		x, y, found = log.editPoint()
+		if found {
 			break
 		}
 		select {
