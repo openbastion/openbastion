@@ -38,7 +38,7 @@ type ShadowAttachCapability struct {
 }
 
 const (
-	ShadowProxyTicketTTL          = 60 * time.Second
+	ShadowProxyTicketTTL          = 15 * time.Second
 	ShadowProxyLeaseTTL           = 15 * time.Second
 	ShadowProxyLeaseRenewInterval = 5 * time.Second
 )
