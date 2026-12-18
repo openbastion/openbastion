@@ -10,6 +10,8 @@ on:
     paths:
       - test/integration/testdata/rdp/windows/**
       - services/proxy/rdp-vnc-proxy/internal/engine/rdp_windows_interop_test.go
+      - services/proxy/rdp-vnc-proxy/internal/engine/rdp_clipboard_interop_test.go
+      - services/proxy/rdp-vnc-proxy/internal/engine/rdp_graphics_test.go
       - services/proxy/rdp-vnc-proxy/internal/engine/rdp.go
       - pkg/rdp/**
       - test/integration/screen_rdp_flow_test.go
