@@ -77,11 +77,13 @@ func reattachMayRetry(handedBack bool, errorInfo int64) bool {
 	return !handedBack || errorInfo == errInfoDriverNotReady
 }
 
-// initialSessionMayRetry is narrower: before any session has been handed back, Windows may
-// reject the just-created desktop because its display driver missed the startup deadline. Retry
-// only that explicit server diagnosis, and only before observing a logon or screen.
-func initialSessionMayRetry(handedBack bool, errorInfo int64) bool {
-	return !handedBack && errorInfo == errInfoDriverNotReady
+// initialSessionMayRetry permits another initial desktop attempt only when Windows explicitly
+// reports ERRINFO_CLOSE_STACK_ON_DRIVER_NOT_READY. That diagnosis remains authoritative even if
+// the server sent a logon notification or a few initial frames before its display driver failed;
+// no user input has been sent yet, so retrying cannot replay an operator action. Every other
+// disconnect remains a hard failure.
+func initialSessionMayRetry(_ bool, errorInfo int64) bool {
+	return errorInfo == errInfoDriverNotReady
 }
 
 type reconnectSession struct {
@@ -368,9 +370,10 @@ func TestRDPWindowsIsolation_SetErrorInfo(t *testing.T) {
 	}
 }
 
-// After a handover, only Windows' own display driver allows another attempt: a stream that ends
-// for any other reason, or for none given, is a failure (the guarantee of this test).
-func TestRDPWindowsIsolation_InitialSessionRetriesOnlyBeforeHandoverForDriverStartup(t *testing.T) {
+// Only Windows' explicit display-driver startup diagnosis allows another initial attempt, whether
+// it arrives before or just after the first logon/screen notification. Other stream failures remain
+// fatal so retries cannot conceal protocol or transport regressions.
+func TestRDPWindowsIsolation_InitialSessionRetriesOnlyForDriverStartup(t *testing.T) {
 	for _, c := range []struct {
 		handedBack bool
 		errorInfo  int64
@@ -379,7 +382,7 @@ func TestRDPWindowsIsolation_InitialSessionRetriesOnlyBeforeHandoverForDriverSta
 		{false, errInfoDriverNotReady, true}, // Windows explicitly rejected the new desktop during driver startup
 		{false, -1, false},                   // no server diagnosis: do not hide a failure
 		{false, 5, false},                    // another server error: do not retry
-		{true, errInfoDriverNotReady, false}, // a handed-back session must not be replaced
+		{true, errInfoDriverNotReady, true},  // Windows can report the startup failure after initial frames
 		{true, -1, false},
 	} {
 		if got := initialSessionMayRetry(c.handedBack, c.errorInfo); got != c.want {
