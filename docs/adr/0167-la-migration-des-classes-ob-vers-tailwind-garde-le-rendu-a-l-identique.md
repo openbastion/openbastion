@@ -571,3 +571,20 @@
 - Contre-épreuves : ancien balisage sur la nouvelle feuille (deux recommandations, lien au focus, 1280 et 700 px), 73 927 écarts ; lien en `border-0`, 1 568 écarts (style et couleur de la bordure) ; recommandation sans sa règle `:last-of-type`, 908 écarts (la dernière reprend son filet) ; la garde échoue quand `audit-panels` revient, et le test du lien quand il perd `p-0 min-h-0`.
 - CSS construite : Admin UI de 157,61 à 156,48 ko ; portail de 106,50 à 103,16 ko.
 - `make ui-test ui-build` est vert : 513 tests pour l'Admin UI, 314 pour le portail.
+
+**Note du 18 décembre 2026 (famille 32, infrastructure : section 19)** — Trente-deuxième famille, mesurée le 18 décembre 2026 : l'écran « Infrastructure » de la section 19 de `styles.css` (`docs/ui/reference-screens/openbastion-infrastructure.svg`). Elle couvre les indicateurs, les deux panneaux, la topologie (flux, nœuds, bastion, cibles, liens et embranchement), la santé du cluster (lignes, en-têtes, jauges, latence), la carte des connecteurs et la ligne vide de son tableau. Ils sont écrits en utilitaires dans un nouveau module, `pages/infrastructure/infrastructure-classes.ts`. Les dialogues de la même section (`request-access-dialog`, `screen-profile-*`, `screen-choice`) restent pour la famille suivante.
+- Le nœud du bastion remplaçait par l'ordre, à poids égal, le fond, la bordure et les couleurs de texte du nœud commun (`.topology-node--bastion` après `.topology-node`, 0,1,0, et leurs `strong`/`small`, 0,1,1). Il se compose après lui par `cn`, qui écarte les utilitaires remplacés ; un test le vérifie.
+- La carte des connecteurs ôtait la marge interne horizontale de la `ReferenceCard` (`padding-inline: 0`, par l'ordre). Elle s'écrit `[padding:1.35rem_0_0]`, que le `cn` de la carte fusionne avec son `[padding:…]` ; le fait de latence remplace de même la marge de `ReferenceFacts` (`[margin:…]`). Le test vérifie les deux.
+- L'état « indisponible » n'est plus une classe (`is-unavailable`) mais un attribut, `data-unavailable`, atteint par une variante du conteneur (`[&_[data-unavailable]]:`, 0,2,0, le poids de `.topology-node .is-unavailable`).
+- La ligne vide du tableau garde son poids (0,2,2) devant la cellule du tableau de référence (0,1,2) : `[&_tbody_td[data-slot=table-empty]]:`, posé sur la classe du tableau, la cellule portant `data-slot="table-empty"`.
+- Les traits de la topologie sont des pseudo-éléments : `before:content-['']` et ses voisins, que Tailwind écrit avec `content: var(--tw-content)`. La capture relève les `::before`.
+- Les règles des écrans étroits deviennent des variantes `[@media(max-width:1100px)]:` et `[@media(max-width:760px)]:`.
+- 31 règles quittent `styles.css`, dont 4 dans des requêtes média ; la CSS construite en compte 30, le minifieur fusionnant deux règles voisines de mêmes déclarations.
+- **Garde :** la garde des sources refuse ces classes et `is-unavailable`.
+- Mesures :
+  - Planche, sur l'écran réel et des données fixes, en dix modes (clair, sombre et couleurs forcées à 1280 px, au repos et en états forcés ; clair à 1440, 1101, 1100, 765 et 760 px ; clair et sombre à 700 px). Quatre cas : 128 comptes avec navigation, sans navigation, chargement, erreur de l'API. 0 écart sur 47 026 relevés, pseudo-éléments compris.
+  - Routes de l'Admin UI : 0 écart sur 95 009 relevés, et 0 sur 6 848 à 400 px, comparés à `main` ; elles rendent l'écran « Infrastructure ».
+  - Moitié statique : Admin UI de 1 930 à 1 941 règles, 30 retirées et 41 ajoutées ; portail de 1 192 à 1 162 règles ; ordre commun identique, aucun utilitaire parasite.
+- Contre-épreuves (128 comptes, 1280 et 700 px) : ancien balisage sur la nouvelle feuille, 49 883 écarts ; bastion composé par simple concaténation, sans `cn`, 1 634 écarts ; ligne vide sans `data-slot="table-empty"`, 1 594 écarts (la cellule reprend la marge et la hauteur du tableau de référence) ; la garde échoue quand `topology-flow` revient, et le test de composition quand le bastion perd `cn`.
+- CSS construite : Admin UI de 156,48 à 156,66 ko ; portail de 103,16 à 100,34 ko.
+- `make ui-test ui-build` est vert : 514 tests pour l'Admin UI, 314 pour le portail.

@@ -677,59 +677,9 @@ button:disabled:active {
    19. REFERENCE INFRASTRUCTURE — indicators, access topology, cluster health, connectors
    (docs/ui/reference-screens/openbastion-infrastructure.svg, 1440 × 1080)
    ========================================================================== */
-.infrastructure-metrics [data-slot="reference-metric"] { min-height: 7.625rem; }
-
-.infrastructure-panels {
-  display: grid;
-  grid-template-columns: minmax(0, 1.973fr) minmax(0, 1fr);
-  gap: 1.25rem;
-  align-items: stretch;
-  min-width: 0;
-}
-
-.topology-flow {
-  display: grid;
-  grid-template-columns: minmax(0, 0.95fr) 2.75rem minmax(0, 1fr) 2.75rem minmax(0, 1.15fr);
-  align-items: center;
-  margin: 1.4rem 0 0.4rem;
-}
-.topology-node {
-  display: grid;
-  gap: 0.35rem;
-  padding: 0.85rem 1rem;
-  background: var(--ob-color-bg-surface-muted);
-  border: 1px solid var(--ob-color-border-subtle);
-  border-radius: var(--ob-radius-lg);
-}
-.topology-node strong { color: var(--ob-color-text-primary); font-size: 0.875rem; }
-.topology-node small { color: var(--ob-color-text-secondary); font-size: 0.7rem; }
-.topology-node .is-unavailable { color: var(--ob-color-text-tertiary); }
-.topology-node--bastion { background: var(--ob-color-chrome-card); border-color: var(--ob-color-chrome-card); }
-.topology-node--bastion strong { color: var(--ob-color-chrome-text); }
-.topology-node--bastion small { color: var(--ob-color-chrome-accent); font-weight: 500; }
-.topology-targets { display: grid; gap: 0.85rem; }
-.topology-node--target { position: relative; }
-.topology-node--target::before { content: ""; position: absolute; top: 50%; right: 100%; width: 1.5rem; height: 2px; background: var(--ob-color-accent); }
-.topology-link { height: 2px; background: var(--ob-color-accent); }
-.topology-branch { position: relative; align-self: stretch; }
-.topology-branch::before { content: ""; position: absolute; top: 14%; bottom: 14%; left: 0; width: 2px; background: var(--ob-color-accent); }
-
-.cluster-health { display: grid; gap: 1.15rem; margin-top: 1.15rem; }
-.cluster-health-row { display: grid; gap: 0.5rem; }
-.cluster-health-head { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; color: var(--ob-color-text-secondary); font-size: var(--ob-reference-row-description-size); }
-.cluster-health-head strong { color: var(--ob-color-text-primary); font-weight: 700; }
-.cluster-health .is-unavailable { color: var(--ob-color-text-tertiary); font-weight: 600; }
-.cluster-health-track { display: block; height: 5px; background: var(--ob-color-bg-surface-subtle); border-radius: 2.5px; }
-.cluster-health-latency { margin: 1.25rem 0 0.5rem; padding-top: 1rem; border-top: 1px solid var(--ob-color-bg-surface-muted); }
-
-.infrastructure-connectors { padding-inline: 0; }
-.infrastructure-table tbody td.infrastructure-table-empty { height: auto; padding: 1.5rem var(--ob-reference-card-padding-x); white-space: normal; }
-.infrastructure-table-empty strong { display: block; color: var(--ob-color-text-primary); font-size: 0.8rem; }
-.infrastructure-table-empty span { display: block; max-width: 62ch; margin-top: 0.35rem; color: var(--ob-color-text-secondary); font-size: 0.75rem; line-height: 1.5; }
-
-@media (max-width: 1100px) {
-  .infrastructure-panels { grid-template-columns: minmax(0, 1fr); }
-}
+/* The indicators, the topology, the cluster health and the connectors table are utilities of
+   pages/infrastructure/infrastructure-classes.ts (ADR-0167, family 32). The dialogs below stay until the
+   next family. */
 
 /* The new-access request opens in the design system's modal; the form keeps the reference card.
    The dialog holds one form, the card's: it is selected by the form's slot (ADR-0167). */
@@ -745,13 +695,6 @@ button:disabled:active {
 .screen-choice legend,
 .screen-profile-form legend { padding-inline: 0.25rem; font-weight: 600; }
 .screen-choice [data-slot="hint"] { grid-column: 1 / -1; margin: 0; }
-
-@media (max-width: 760px) {
-  .topology-flow { grid-template-columns: minmax(0, 1fr); gap: 0.6rem; }
-  .topology-link,
-  .topology-branch { display: none; }
-  .topology-node--target::before { display: none; }
-}
 
 /* Required markers are visual only; the required input attribute carries the semantics. */
 
