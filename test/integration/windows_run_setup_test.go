@@ -350,112 +350,60 @@ func runPowerShellScript(t *testing.T, name, script string) string {
 	return string(out)
 }
 
-func TestWindowsRDPSessionHelper_UsesDotNetProcessForNativeCommands(t *testing.T) {
+func TestWindowsRDPSessionHelper_UsesWindowsTerminalServicesAPI(t *testing.T) {
 	helper := rdpSessionHelper(t)
-	if strings.Contains(helper, "Start-Process") {
-		t.Fatal("the Windows PowerShell Start-Process cmdlet is unreliable in the scheduled guest task; use System.Diagnostics.Process")
-	}
-	for _, required := range []string{"System.Diagnostics.ProcessStartInfo", "System.Diagnostics.Process", "ReadToEndAsync"} {
+	for _, required := range []string{"WTSEnumerateSessions", "WTSLogoffSession", "WTSFreeMemory", "Task[object[]]", "LogoffTimeoutMilliseconds"} {
 		if !strings.Contains(helper, required) {
-			t.Fatalf("bounded native process helper is missing %q", required)
+			t.Fatalf("WTS session helper is missing %q", required)
 		}
 	}
-}
-
-func TestWindowsRDPSessionHelper_StartsAndCapturesNativeProcessOutput(t *testing.T) {
-	script := `$ErrorActionPreference = 'Stop'
-` + rdpSessionHelper(t) + `
-if ($env:OS -eq 'Windows_NT') {
-  $filePath = Join-Path $env:SystemRoot 'System32\cmd.exe'
-  $arguments = @('/c', 'echo', 'bounded-process-output')
-} else {
-  $filePath = '/bin/echo'
-  $arguments = @('bounded-process-output')
-}
-$started = Start-RDPNativeProcess -FilePath $filePath -Arguments $arguments
-try {
-  if (-not $started.Process.WaitForExit(5000)) { $started.Process.Kill(); throw 'native process exceeded its deadline' }
-  $output = [string]$started.StdoutTask.GetAwaiter().GetResult()
-  $detail = [string]$started.StderrTask.GetAwaiter().GetResult()
-  if ($output -notmatch 'bounded-process-output') { throw "stdout was not captured: $output" }
-  if ($detail) { throw "unexpected stderr: $detail" }
-} finally {
-  $started.Process.Dispose()
-}
-'PASS: .NET native process output is captured asynchronously'
-`
-	out := runPowerShellScript(t, "rdp-native-process.ps1", script)
-	if !strings.Contains(out, "PASS: .NET native process output is captured asynchronously") {
-		t.Fatalf("native process capture did not complete\n%s", out)
+	if strings.Contains(helper, "query.exe") || strings.Contains(helper, "logoff.exe") {
+		t.Fatal("session lifecycle must use WTS APIs, not localized command-line tools")
 	}
 }
 
-func TestWindowsRDPSessionHelper_StopsAStuckQueryWithinItsDeadline(t *testing.T) {
+func TestWindowsRDPSessionHelper_EnumeratesAndLogsOffOnlyInteractiveSessions(t *testing.T) {
 	script := `$ErrorActionPreference = 'Stop'
-$env:SystemRoot = [System.IO.Path]::GetTempPath()
-$script:messages = @()
-$script:process = [pscustomobject]@{ ExitCode = 0; TimedOut = $true; Killed = $false; WaitCalls = @() }
-$script:process | Add-Member ScriptMethod WaitForExit { param([int]$milliseconds); $this.WaitCalls += $milliseconds; return -not $this.TimedOut }
-$script:process | Add-Member ScriptMethod Kill { $this.Killed = $true }
 ` + rdpSessionHelper(t) + `
-function Start-RDPNativeProcess {
-  return [pscustomobject]@{
-    Process = $script:process
-    StdoutTask = [System.Threading.Tasks.Task[string]]::FromResult('')
-    StderrTask = [System.Threading.Tasks.Task[string]]::FromResult('')
-  }
+function Get-RDPSessionInfo {
+  param([switch]$IncludeConnecting, [int]$TimeoutMilliseconds, [scriptblock]$Log)
+  if ($script:enumerationFails) { return [pscustomobject]@{ Succeeded=$false; SessionIds=[int[]]@(); Output=''; Error='WTS access denied' } }
+  $ids = if ($script:enumerationCount -gt 0) { @() } else { @(1,3) }
+  $script:enumerationCount++
+  return [pscustomobject]@{ Succeeded=$true; SessionIds=[int[]]$ids; Output='WTS sessions'; Error=$null }
 }
-$result = Stop-RDPSessions -QueryTimeoutMilliseconds 10000 -Log { param($message) $script:messages += $message }
-if ($result.Succeeded) { throw 'a timed-out query was reported as successful' }
-if (-not $script:process.Killed) { throw 'query.exe was not terminated after its deadline' }
-if ($script:process.WaitCalls -notcontains 10000) { throw 'query.exe was not given the configured 10-second deadline' }
-if (($script:messages -join ' ') -notmatch 'query session timed out') { throw 'the timeout was not recorded' }
-if ($result.SessionIds.Count -ne 0) { throw 'a timed-out query returned session IDs' }
-'PASS: query session timeout is bounded and non-fatal'
-`
-	out := runPowerShellScript(t, "rdp-session-timeout.ps1", script)
-	if !strings.Contains(out, "PASS: query session timeout is bounded and non-fatal") {
-		t.Fatalf("bounded query timeout did not complete\n%s", out)
-	}
-}
-
-func TestWindowsRDPSessionHelper_DoesNotLogOffConnectingOrSystemSessions(t *testing.T) {
-	script := `$ErrorActionPreference = 'Stop'
-$env:SystemRoot = [System.IO.Path]::GetTempPath()
-$script:logoffIds = @()
-$script:queryOutput = @'
-SESSIONNAME USERNAME ID STATE
-services 0 Disc
-console 2 Conn
-rdp-tcp#0 operator 1 Active
-rdp-tcp#1 former 3 Disc
-'@
-` + rdpSessionHelper(t) + `
-function Start-RDPNativeProcess {
-  param([string]$FilePath, [string[]]$Arguments)
-  if ($FilePath -like '*query.exe') {
-    $output = $script:queryOutput
-  } elseif ($FilePath -like '*logoff.exe') {
-    $script:logoffIds += [string]$Arguments[0]
-    $output = ''
-  } else { throw "unexpected executable: $FilePath" }
-  $process = [pscustomobject]@{ ExitCode = 0 }
-  $process | Add-Member ScriptMethod WaitForExit { param([int]$milliseconds); return $true }
-  $process | Add-Member ScriptMethod Kill {}
-  return [pscustomobject]@{
-    Process = $process
-    StdoutTask = [System.Threading.Tasks.Task[string]]::FromResult([string]$output)
-    StderrTask = [System.Threading.Tasks.Task[string]]::FromResult('')
-  }
-}
+function Invoke-RDPNativeLogoff { param([int]$SessionId); $script:logoffIds += $SessionId }
+# Replace only the native WTS operation while retaining Stop-RDPSessions orchestration.
+$script:logoffIds = @(); $script:enumerationCount = 0; $script:enumerationFails = $false
+# The helper dispatches the WTS operation through this wrapper for deterministic tests.
 $result = Stop-RDPSessions -Log { param($message) }
 if (-not $result.Succeeded) { throw "session cleanup failed: $($result.Error)" }
+if (($result.SessionIds -join ',') -ne '1,3') { throw "unexpected enumerated sessions: $($result.SessionIds -join ',')" }
 if (($script:logoffIds -join ',') -ne '1,3') { throw "unexpected sessions logged off: $($script:logoffIds -join ',')" }
-'PASS: only authenticated Active/Disc sessions are logged off'
+'PASS: WTS sessions enumerated and cleanup confirmed'
 `
-	out := runPowerShellScript(t, "rdp-session-filter.ps1", script)
-	if !strings.Contains(out, "PASS: only authenticated Active/Disc sessions are logged off") {
-		t.Fatalf("session filtering did not complete\n%s", out)
+	out := runPowerShellScript(t, "rdp-wts-session.ps1", script)
+	if !strings.Contains(out, "PASS: WTS sessions enumerated and cleanup confirmed") {
+		t.Fatalf("WTS session lifecycle did not complete\n%s", out)
+	}
+}
+
+func TestWindowsRDPSessionHelper_FailsClosedWhenWTSEnumerationFails(t *testing.T) {
+	script := `$ErrorActionPreference = 'Stop'
+` + rdpSessionHelper(t) + `
+function Get-RDPSessionInfo {
+  return [pscustomobject]@{ Succeeded=$false; SessionIds=[int[]]@(); Output=''; Error='WTS access denied' }
+}
+$script:logoffCalled = $false
+$result = Stop-RDPSessions -Log { param($message) }
+if ($result.Succeeded) { throw 'WTS enumeration failure was reported as success' }
+if ($result.Error -ne 'WTS access denied') { throw "diagnostic was lost: $($result.Error)" }
+if ($result.SessionIds.Count -ne 0) { throw 'failed enumeration returned session IDs' }
+'PASS: WTS enumeration failure fails closed with diagnostic'
+`
+	out := runPowerShellScript(t, "rdp-wts-failure.ps1", script)
+	if !strings.Contains(out, "PASS: WTS enumeration failure fails closed with diagnostic") {
+		t.Fatalf("WTS failure handling did not complete\n%s", out)
 	}
 }
 

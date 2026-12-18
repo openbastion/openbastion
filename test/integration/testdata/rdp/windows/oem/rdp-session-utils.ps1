@@ -1,151 +1,106 @@
-# Shared, bounded Windows session inspection for fresh installs and preinstalled clones.
-# query.exe and logoff.exe are native processes: never invoke them synchronously from a
-# scheduled task, because a stuck session service must not block RDP certificate activation.
-function Write-RDPProcessDiagnostic {
+# Windows Terminal Services session management. WTS APIs avoid localized/interactive
+# WTS APIs avoid localized command output and work from SYSTEM scheduled tasks.
+$wtsSource = @'
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+
+public static class OpenBastionWTS {
+    public enum ConnectState {
+        Active = 0, Connected = 1, ConnectQuery = 2, Shadow = 3,
+        Disconnected = 4, Idle = 5, Listen = 6, Reset = 7, Down = 8, Init = 9
+    }
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct SessionInfo {
+        public int SessionID;
+        [MarshalAs(UnmanagedType.LPWStr)] public string pWinStationName;
+        public ConnectState State;
+    }
+    [DllImport("Wtsapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern bool WTSEnumerateSessions(IntPtr server, int reserved, int version, out IntPtr sessions, out int count);
+    [DllImport("Wtsapi32.dll")]
+    private static extern void WTSFreeMemory(IntPtr memory);
+    [DllImport("Wtsapi32.dll", SetLastError = true)]
+    private static extern bool WTSLogoffSession(IntPtr server, int sessionId, bool wait);
+
+    public static object[] Enumerate() {
+        IntPtr buffer = IntPtr.Zero;
+        int count = 0;
+        if (!WTSEnumerateSessions(IntPtr.Zero, 0, 1, out buffer, out count))
+            throw new Win32Exception(Marshal.GetLastWin32Error(), "WTSEnumerateSessions failed");
+        try {
+            var result = new List<object>();
+            int size = Marshal.SizeOf(typeof(SessionInfo));
+            for (int i = 0; i < count; i++) {
+                var item = (SessionInfo)Marshal.PtrToStructure(IntPtr.Add(buffer, i * size), typeof(SessionInfo));
+                result.Add(new { SessionId = item.SessionID, StationName = item.pWinStationName ?? "", State = item.State.ToString() });
+            }
+            return result.ToArray();
+        } finally { if (buffer != IntPtr.Zero) WTSFreeMemory(buffer); }
+    }
+    public static void Logoff(int sessionId) {
+        if (!WTSLogoffSession(IntPtr.Zero, sessionId, false))
+            throw new Win32Exception(Marshal.GetLastWin32Error(), "WTSLogoffSession failed for session " + sessionId);
+    }
+}
+'@
+if (-not ('OpenBastionWTS' -as [type])) { Add-Type -TypeDefinition $wtsSource -ErrorAction Stop }
+
+function Write-RDPSessionDiagnostic {
   param([scriptblock]$Log, [string]$Message)
-  if ($Log) {
-    try { & $Log $Message } catch {}
-  } else {
-    Write-Warning $Message
-  }
+  if ($Log) { try { & $Log $Message } catch {} } else { Write-Warning $Message }
 }
 
-function Start-RDPNativeProcess {
-  [CmdletBinding()]
-  param(
-    [Parameter(Mandatory = $true)][string]$FilePath,
-    [string[]]$Arguments = @()
-  )
-
-  $startInfo = New-Object System.Diagnostics.ProcessStartInfo
-  $startInfo.FileName = $FilePath
-  # Callers use fixed, whitespace-free arguments: "session" or a numeric session ID.
-  $startInfo.Arguments = [string]::Join(' ', $Arguments)
-  $startInfo.UseShellExecute = $false
-  $startInfo.CreateNoWindow = $true
-  $startInfo.RedirectStandardOutput = $true
-  $startInfo.RedirectStandardError = $true
-
-  $process = New-Object System.Diagnostics.Process
-  $process.StartInfo = $startInfo
-  if (-not $process.Start()) {
-    throw "Failed to start native process: $FilePath"
-  }
-
-  return [pscustomobject]@{
-    Process = $process
-    StdoutTask = $process.StandardOutput.ReadToEndAsync()
-    StderrTask = $process.StandardError.ReadToEndAsync()
-  }
-}
-
-function Invoke-BoundedRdpProcess {
-  [CmdletBinding()]
-  param(
-    [Parameter(Mandatory = $true)][string]$FilePath,
-    [string[]]$Arguments = @(),
-    [int]$TimeoutMilliseconds = 10000,
-    [string]$Operation = 'Windows command',
-    [scriptblock]$Log
-  )
-
-  $result = [ordered]@{
-    Succeeded = $false
-    Output = ''
-    ExitCode = $null
-    TimedOut = $false
-    Error = $null
-  }
-  $started = $null
-  $process = $null
-  try {
-    $started = Start-RDPNativeProcess -FilePath $FilePath -Arguments $Arguments
-    if ($null -eq $started -or $null -eq $started.Process) {
-      throw "Native process launcher returned no process for $Operation"
-    }
-    $process = $started.Process
-    if (-not $process.WaitForExit($TimeoutMilliseconds)) {
-      $result.TimedOut = $true
-      $result.Error = "timed out after $TimeoutMilliseconds ms"
-      try {
-        $process.Kill()
-        [void]$process.WaitForExit(2000)
-      } catch {}
-      Write-RDPProcessDiagnostic -Log $Log -Message "$Operation timed out after $TimeoutMilliseconds ms; continuing without its result"
-      return [pscustomobject]$result
-    }
-
-    $result.ExitCode = $process.ExitCode
-    $result.Output = [string]$started.StdoutTask.GetAwaiter().GetResult()
-    $detail = ([string]$started.StderrTask.GetAwaiter().GetResult()).Trim()
-    if ($result.ExitCode -ne 0) {
-      $result.Error = "$Operation exited with code $($result.ExitCode): $detail"
-      Write-RDPProcessDiagnostic -Log $Log -Message $result.Error
-      return [pscustomobject]$result
-    }
-
-    $result.Succeeded = $true
-    return [pscustomobject]$result
-  } catch {
-    $result.Error = $_.Exception.Message
-    Write-RDPProcessDiagnostic -Log $Log -Message "$Operation failed; continuing without its result: $($result.Error)"
-    return [pscustomobject]$result
-  } finally {
-    if ($null -ne $process) {
-      try { $process.Dispose() } catch {}
-    }
-  }
+function Invoke-RDPNativeLogoff {
+  param([int]$SessionId)
+  [OpenBastionWTS]::Logoff($SessionId)
 }
 
 function Get-RDPSessionInfo {
   [CmdletBinding()]
-  param(
-    [switch]$IncludeConnecting,
-    [int]$TimeoutMilliseconds = 10000,
-    [scriptblock]$Log
-  )
-  $query = Join-Path $env:SystemRoot 'System32\query.exe'
-  $result = Invoke-BoundedRdpProcess -FilePath $query -Arguments @('session') `
-    -TimeoutMilliseconds $TimeoutMilliseconds -Operation 'query session' -Log $Log
-  if (-not $result.Succeeded) {
-    return [pscustomobject]@{ Succeeded = $false; SessionIds = [int[]]@(); Output = ''; Error = $result.Error }
+  param([switch]$IncludeConnecting, [int]$TimeoutMilliseconds = 10000, [scriptblock]$Log)
+  $result = [ordered]@{ Succeeded = $false; SessionIds = [int[]]@(); Output = ''; Error = $null }
+  try {
+    $task = [System.Threading.Tasks.Task[object[]]]::Run([Func[object[]]]{ [OpenBastionWTS]::Enumerate() })
+    if (-not $task.Wait($TimeoutMilliseconds)) { throw "WTSEnumerateSessions timed out after $TimeoutMilliseconds ms" }
+    $sessions = $task.GetAwaiter().GetResult()
+    $states = if ($IncludeConnecting) { @('Active','Connected','ConnectQuery','Shadow','Disconnected','Init') } else { @('Active','Disconnected') }
+    $ids = @($sessions | Where-Object { $_.SessionId -gt 0 -and $states -contains $_.State } | ForEach-Object { [int]$_.SessionId } | Sort-Object -Unique)
+    $result.Succeeded = $true
+    $result.SessionIds = [int[]]$ids
+    $result.Output = ($sessions | ForEach-Object { "session=$($_.SessionId) station=$($_.StationName) state=$($_.State)" }) -join "`n"
+  } catch {
+    $result.Error = $_.Exception.Message
+    Write-RDPSessionDiagnostic -Log $Log -Message "WTS session enumeration failed: $($result.Error)"
   }
-
-  $states = if ($IncludeConnecting) { 'Active|Disc|Conn' } else { 'Active|Disc' }
-  $pattern = '\s(\d+)\s+(' + $states + ')(?:\s|$)'
-  $ids = @($result.Output -split "`r?`n" | ForEach-Object {
-    if ($_ -match $pattern) { [int]$Matches[1] }
-  } | Where-Object { $_ -ge 1 -and $_ -lt 65536 } | Sort-Object -Unique)
-  return [pscustomobject]@{ Succeeded = $true; SessionIds = [int[]]$ids; Output = $result.Output; Error = $null }
+  return [pscustomobject]$result
 }
 
 function Stop-RDPSessions {
   [CmdletBinding()]
-  param(
-    [switch]$IncludeConnecting,
-    [int]$QueryTimeoutMilliseconds = 10000,
-    [int]$LogoffTimeoutMilliseconds = 5000,
-    [scriptblock]$Log
-  )
-  $sessions = Get-RDPSessionInfo -IncludeConnecting:$IncludeConnecting `
-    -TimeoutMilliseconds $QueryTimeoutMilliseconds -Log $Log
+  param([switch]$IncludeConnecting, [int]$QueryTimeoutMilliseconds = 10000,
+        [int]$LogoffTimeoutMilliseconds = 5000, [scriptblock]$Log)
+  $sessions = Get-RDPSessionInfo -IncludeConnecting:$IncludeConnecting -TimeoutMilliseconds $QueryTimeoutMilliseconds -Log $Log
   if (-not $sessions.Succeeded) { return $sessions }
-
-  $logoff = Join-Path $env:SystemRoot 'System32\logoff.exe'
   $failures = @()
   foreach ($id in $sessions.SessionIds) {
-    $result = Invoke-BoundedRdpProcess -FilePath $logoff -Arguments @([string]$id) `
-      -TimeoutMilliseconds $LogoffTimeoutMilliseconds -Operation "logoff session $id" -Log $Log
-    if (-not $result.Succeeded) { $failures += $id }
+    try {
+      Invoke-RDPNativeLogoff -SessionId $id
+      # WTSLogoffSession(wait:false) is asynchronous. Confirm that Windows removed this session.
+      $deadline = [DateTime]::UtcNow.AddMilliseconds($LogoffTimeoutMilliseconds)
+      do {
+        Start-Sleep -Milliseconds 250
+        $current = Get-RDPSessionInfo -IncludeConnecting -TimeoutMilliseconds $QueryTimeoutMilliseconds -Log $Log
+        if (-not $current.Succeeded) { throw "could not verify session $id termination: $($current.Error)" }
+        if ($current.SessionIds -notcontains $id) { break }
+      } while ([DateTime]::UtcNow -lt $deadline)
+      if ($current.SessionIds -contains $id) { throw "session $id remained present after logoff" }
+    } catch {
+      $failures += "$id ($($_.Exception.Message))"
+      Write-RDPSessionDiagnostic -Log $Log -Message "logoff session $id failed: $($_.Exception.Message)"
+    }
   }
-  $errorMessage = $null
-  if ($failures.Count -gt 0) {
-    $errorMessage = "logoff failed or timed out for session(s): $($failures -join ', ')"
-  }
-  return [pscustomobject]@{
-    Succeeded = ($failures.Count -eq 0)
-    SessionIds = $sessions.SessionIds
-    Output = $sessions.Output
-    Error = $errorMessage
-  }
+  $errorMessage = if ($failures.Count) { "logoff failed or timed out: $($failures -join '; ')" } else { $null }
+  return [pscustomobject]@{ Succeeded = ($failures.Count -eq 0); SessionIds = $sessions.SessionIds; Output = $sessions.Output; Error = $errorMessage }
 }
