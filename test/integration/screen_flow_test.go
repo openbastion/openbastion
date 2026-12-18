@@ -674,7 +674,10 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 			if relay.openConnections() != 1 {
 				t.Fatalf("Shadow revoke changed the owner target connection count: got %d, want 1", relay.openConnections())
 			}
-			waitUntil(t, 10*time.Second, "real VNC Proxy close callback to end the Shadow request", func() bool {
+			// The requester-driven revoke is committed by the Broker as "revoked".
+			// The Proxy close callback is deliberately idempotent and must not rewrite
+			// that authoritative actor-driven terminal state to "ended".
+			waitUntil(t, 10*time.Second, "real VNC requester revocation to reach the HA Broker", func() bool {
 				status, current := haAPI.call(observerToken, http.MethodGet, "/sessions/"+sessionID+"/shadow-requests", nil)
 				if status != http.StatusOK {
 					return false
@@ -687,7 +690,7 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 				if json.Unmarshal([]byte(current), &result) != nil {
 					return false
 				}
-				return result.Request.Status == "ended"
+				return result.Request.Status == "revoked"
 			})
 			status, raw = api.call(operatorToken, http.MethodGet, "/sessions/"+sessionID, nil)
 			if status != http.StatusOK || !strings.Contains(raw, "active") {
