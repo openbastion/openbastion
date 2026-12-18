@@ -31,6 +31,8 @@ jobs:
           persist-credentials: false
       - name: Test the scope's classification
         run: bash .github/scripts/test-ci-scope.sh
+      - name: Test Windows share one-shot request synchronization
+        run: bash .github/scripts/test-sync-windows-service-share.sh
       # The agents' tooling (ADR-0182): the scope hook's and the sbx worktrees' benches, an
       # exhaustive `make help`, and the sbx kits' versions equal to this CI's. Hermetic (no sbx,
       # no network), so it runs here, on every change.
