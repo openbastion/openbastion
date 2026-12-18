@@ -105,6 +105,7 @@ type shadowSessionFrames struct {
 	active       bool
 	interested   bool
 	requestID    string
+	requestKeyFrame func()
 	hello        *screenstream.Message
 	keyframe     *screenstream.Message
 	deltas       []screenstream.Message
@@ -140,12 +141,13 @@ func (h *ShadowObserverHub) Arm(sessionID, requestID string) error {
 		return ErrInvalidShadowTicket
 	}
 	h.mu.Lock()
-	defer h.mu.Unlock()
 	state := h.sessions[sessionID]
 	if state == nil || !state.active {
+		h.mu.Unlock()
 		return ErrShadowSessionInactive
 	}
 	if state.interested && state.requestID != requestID {
+		h.mu.Unlock()
 		return ErrShadowSessionArmed
 	}
 	state.interested = true
@@ -157,7 +159,27 @@ func (h *ShadowObserverHub) Arm(sessionID, requestID string) error {
 		observer.needKeyframe = true
 		drainShadowObserver(observer.frames)
 	}
+	requestKeyFrame := state.requestKeyFrame
+	h.mu.Unlock()
+
+	// A new observer cannot consume deltas against an old framebuffer. Ask the existing
+	// protocol session for a fresh, recorder-acknowledged key frame after arming.
+	if requestKeyFrame != nil {
+		requestKeyFrame()
+	}
 	return nil
+}
+
+// SetKeyFrameRequester binds the active protocol session's key-frame operation to its
+// existing Shadow fan-out state. It never opens a target connection or bypasses recording.
+func (h *ShadowObserverHub) SetKeyFrameRequester(sessionID string, request func()) {
+	if sessionID == "" {
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	state := h.state(sessionID)
+	state.requestKeyFrame = request
 }
 
 func (h *ShadowObserverHub) Disarm(sessionID, requestID string) int {
@@ -260,6 +282,7 @@ func (h *ShadowObserverHub) Publish(sessionID string, message screenstream.Messa
 		state.interested = false
 		state.requestID = ""
 		state.hello = nil
+		state.requestKeyFrame = nil
 		state.keyframe = nil
 		state.deltas = nil
 		state.deltaBytes = 0
