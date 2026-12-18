@@ -2,6 +2,7 @@ package infrastructure
 
 import (
 	"errors"
+	"sync"
 	"testing"
 	"time"
 
@@ -210,6 +211,56 @@ func TestShadowObserverHubRenewalExtendsLeaseButNeverPastBusinessDeadline(t *tes
 	}
 }
 
+func TestShadowObserverHubRenewalRacingRevocationCannotRearmLease(t *testing.T) {
+	hub := NewShadowObserverHub()
+	now := time.Now().UTC()
+	hub.Publish("race-session", screenstream.Message{Type: screenstream.TypeHello, SessionID: "race-session", Protocol: screenstream.ProtocolRDP, Timestamp: now, ExpiresAt: now.Add(time.Hour)})
+	expired := make(chan struct{}, 1)
+	if err := hub.ArmLease("race-session", "request-race", "lease-race", time.Second, now.Add(5*time.Second), func(string, string) { expired <- struct{}{} }); err != nil {
+		t.Fatal(err)
+	}
+	observer, err := hub.Subscribe("race-session", "request-race")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer observer.Close()
+	<-observer.Frames() // HELLO
+
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	wg.Add(2)
+	renewResult := make(chan error, 1)
+	revokeResult := make(chan int, 1)
+	go func() {
+		defer wg.Done()
+		<-start
+		_, renewErr := hub.RenewLease("race-session", "request-race", "lease-race", time.Second, now.Add(5*time.Second))
+		renewResult <- renewErr
+	}()
+	go func() {
+		defer wg.Done()
+		<-start
+		revokeResult <- hub.Revoke("race-session", "request-race")
+	}()
+	close(start)
+	wg.Wait()
+	_ = <-renewResult // either order is valid; the terminal revoke must win.
+	if removed := <-revokeResult; removed != 1 {
+		t.Fatalf("revoked observers=%d, want 1", removed)
+	}
+	if _, err := hub.RenewLease("race-session", "request-race", "lease-race", time.Second, now.Add(5*time.Second)); err == nil {
+		t.Fatal("renewal after concurrent revoke rearmed the lease")
+	}
+	if end, ok := <-observer.Frames(); !ok || end.Type != screenstream.TypeEnd || end.Text != "shadow_revoked" {
+		t.Fatalf("observer did not receive revoke terminal frame: %+v open=%v", end, ok)
+	}
+	select {
+	case <-expired:
+		t.Fatal("revoked lease later fired its expiry callback")
+	case <-time.After(1100 * time.Millisecond):
+	}
+}
+
 func TestShadowObserverHubRenewalCannotResurrectRevokedLease(t *testing.T) {
 	hub := NewShadowObserverHub()
 	now := time.Now().UTC()
@@ -222,6 +273,12 @@ func TestShadowObserverHubRenewalCannotResurrectRevokedLease(t *testing.T) {
 	}
 	if _, err := hub.RenewLease("lease-session", "request-lease", "lease-opaque", time.Second, now.Add(5*time.Second)); err == nil {
 		t.Fatal("renewal resurrected a revoked lease")
+	}
+	// A Proxy process restart loses its in-memory lease state; a delayed Broker
+	// heartbeat cannot reconstruct that state from the opaque ID alone.
+	restartedHub := NewShadowObserverHub()
+	if _, err := restartedHub.RenewLease("lease-session", "request-lease", "lease-opaque", time.Second, now.Add(5*time.Second)); err == nil {
+		t.Fatal("heartbeat recreated a lease after Proxy restart")
 	}
 }
 

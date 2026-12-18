@@ -197,6 +197,18 @@ Le contrat est raccordé au chemin d'exécution RDP/VNC :
 La migration `016_shadow_proxy_leases.sql` ajoute le stockage de l'identifiant opaque et son index unique. Les lignes actives historiques sans lease sont révoquées explicitement par le nouveau worker sur leur propriétaire Proxy déterministe, puis clôturées avec un événement d’audit `lease_migration` lorsque l’outbox est disponible.
 Le protocole Broker/Proxy est volontairement fail-closed et non rétrocompatible pendant le déploiement : une ancienne version Broker ne fournit pas les champs de lease et une ancienne version Proxy ne sait pas les appliquer. La mise à niveau doit donc être coordonnée avec l'observation Shadow désactivée pendant la fenêtre de versions mixtes ; réactiver les demandes uniquement lorsque tous les Brokers et tous les RDP/VNC Proxies exposent les routes de lease.
 
+### Couverture HA et courses ajoutée
+
+Les tests automatisés couvrent désormais les propriétés suivantes :
+
+- renouvellement et révocation concurrents sur le même hub ; après révocation, tout heartbeat est rejeté et le callback d'expiration ne se déclenche pas ;
+- heartbeat retardé après redémarrage du Proxy : un hub neuf ne recrée jamais l'état du lease à partir de son identifiant ;
+- deux instances Broker utilisant des configurations de pool ordonnées différemment renouvellent et révoquent auprès du même propriétaire Proxy déterministe ; une partition du propriétaire ne déclenche aucun fallback vers un autre Proxy ;
+- un second Broker peut relire le lease persistant et renouveler le même identifiant sans créer une nouvelle attache ;
+- le test PostgreSQL relit la projection active et son lease via un nouvel adaptateur Store, simulant le redémarrage du Broker.
+
+Ces tests unitaires et d'adaptateurs ne remplacent pas encore les scénarios de partition distribuée avec processus Broker/Proxy réels et PostgreSQL 16 ; ces derniers restent des critères CI/E2E avant de sortir la PR du statut Draft.
+
 ### Preuves de sécurité obligatoires
 
 - Un WebSocket observateur connecté est effectivement fermé après une partition Broker/Proxy et l'expiration du lease, sans callback requis.

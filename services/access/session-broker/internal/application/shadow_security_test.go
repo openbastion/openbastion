@@ -182,6 +182,12 @@ func TestShadowService_RenewsOnlyPersistedActiveLeaseAndKeepsBusinessDeadline(t 
 	if !request.ObservationExpiresAt.Equal(deadline) || request.Status != domain.ShadowActive {
 		t.Fatal("renewal changed the durable business deadline or request status")
 	}
+	// A second Broker replica, with the same durable repository projection and proxy pool,
+	// must rediscover and renew the same lease rather than creating a second attachment.
+	replicaB := application.NewShadowService(nil, repo, nil, nil, nil, nil).WithProxy(proxy).WithClock(func() time.Time { return now })
+	if n, err := replicaB.RenewActiveLeases(context.Background(), 20); err != nil || n != 1 || proxy.renewCalls != 2 {
+		t.Fatalf("second Broker replica renewal: renewed=%d calls=%d err=%v", n, proxy.renewCalls, err)
+	}
 }
 
 func TestShadowService_RenewalTransportFailureDoesNotBecomeSuccess(t *testing.T) {

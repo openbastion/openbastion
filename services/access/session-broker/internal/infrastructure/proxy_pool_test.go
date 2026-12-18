@@ -37,7 +37,9 @@ type fakeInstance struct {
 	shadowExpires                        time.Time
 	shadowEstablishErr                   error
 	shadowRevokeErr                      error
+	shadowRenewErr                       error
 	shadowRevokes                        []string
+	shadowRenews                         []string
 	shadowEstablishes                    []string
 }
 
@@ -87,8 +89,11 @@ func (f *fakeInstance) EstablishShadowAttachment(_ context.Context, sessionID, r
 	}
 	return ticket, expires, nil
 }
-func (f *fakeInstance) RenewShadowAttachment(context.Context, string, string, string, time.Duration, time.Time) error {
-	return nil
+func (f *fakeInstance) RenewShadowAttachment(_ context.Context, sessionID, requestID, leaseID string, _ time.Duration, _ time.Time) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.shadowRenews = append(f.shadowRenews, sessionID+":"+requestID+":"+leaseID)
+	return f.shadowRenewErr
 }
 func (f *fakeInstance) RevokeShadowAttachment(_ context.Context, sessionID, requestID string) error {
 	f.mu.Lock()
@@ -356,6 +361,13 @@ func TestProxyPool_ShadowAttachAndRevokeUseSameDeterministicOwnerAcrossBrokerRep
 	if err != nil || (ticket != "shadow-ticket-a" && ticket != "shadow-ticket-b") || endpoint == "" {
 		t.Fatalf("ticket=%q err=%v", ticket, err)
 	}
+	leaseID := "lease_" + strings.Repeat("a", 64)
+	if err := brokerA.RenewShadowAttachment(context.Background(), sessionID, "request-1", leaseID, 15*time.Second, time.Now().Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if err := brokerB.RenewShadowAttachment(context.Background(), sessionID, "request-1", leaseID, 15*time.Second, time.Now().Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
 	if err := brokerB.RevokeShadowAttachment(context.Background(), sessionID, "request-1"); err != nil {
 		t.Fatal(err)
 	}
@@ -363,8 +375,8 @@ func TestProxyPool_ShadowAttachAndRevokeUseSameDeterministicOwnerAcrossBrokerRep
 	if ticket == "shadow-ticket-b" {
 		ownerA, otherA, ownerB, otherB = b1, a1, b2, a2
 	}
-	if len(ownerA.shadowEstablishes) != 1 || len(ownerA.shadowRevokes) != 0 || len(otherA.shadowEstablishes) != 0 ||
-		len(ownerB.shadowEstablishes) != 0 || len(ownerB.shadowRevokes) != 1 || len(otherB.shadowEstablishes) != 0 || len(otherB.shadowRevokes) != 0 {
+	if len(ownerA.shadowEstablishes) != 1 || len(ownerA.shadowRenews) != 1 || len(ownerA.shadowRevokes) != 0 || len(otherA.shadowEstablishes) != 0 ||
+		len(ownerB.shadowEstablishes) != 0 || len(ownerB.shadowRenews) != 1 || len(ownerB.shadowRevokes) != 1 || len(otherB.shadowEstablishes) != 0 || len(otherB.shadowRenews) != 0 || len(otherB.shadowRevokes) != 0 {
 		t.Fatalf("broker replicas did not preserve proxy affinity: A owner=%+v other=%+v; B owner=%+v other=%+v", ownerA, otherA, ownerB, otherB)
 	}
 }
@@ -380,7 +392,7 @@ func TestProxyPool_ShadowAttachmentFailsClosedOnDeterministicOwnerPartitionAcros
 	// A failed owner must not cause either operation to drift to the healthy non-owner.
 	aBrokerA := &fakeInstance{name: "a", shadowEstablishErr: errors.New("proxy a partition")}
 	bBrokerA := &fakeInstance{name: "b"}
-	aBrokerB := &fakeInstance{name: "a", shadowRevokeErr: errors.New("proxy a partition")}
+	aBrokerB := &fakeInstance{name: "a", shadowRevokeErr: errors.New("proxy a partition"), shadowRenewErr: errors.New("proxy a partition")}
 	bBrokerB := &fakeInstance{name: "b"}
 	brokerA := pool(t, aBrokerA, bBrokerA)
 	brokerB := pool(t, bBrokerB, aBrokerB) // deliberately reversed configuration order
@@ -392,6 +404,12 @@ func TestProxyPool_ShadowAttachmentFailsClosedOnDeterministicOwnerPartitionAcros
 		t.Fatalf("establishment drifted from the deterministic owner: owner=%v non-owner=%v", aBrokerA.shadowEstablishes, bBrokerA.shadowEstablishes)
 	}
 
+	if err := brokerB.RenewShadowAttachment(context.Background(), sessionID, "request-ha", "lease_"+strings.Repeat("b", 64), 15*time.Second, time.Now().Add(time.Minute)); err == nil {
+		t.Fatal("Broker replica B reported Shadow renewal successful while the deterministic owner was partitioned")
+	}
+	if len(aBrokerB.shadowRenews) != 1 || len(bBrokerB.shadowRenews) != 0 {
+		t.Fatalf("renewal drifted from the deterministic owner: owner=%v non-owner=%v", aBrokerB.shadowRenews, bBrokerB.shadowRenews)
+	}
 	if err := brokerB.RevokeShadowAttachment(context.Background(), sessionID, "request-ha"); err == nil {
 		t.Fatal("Broker replica B reported Shadow revocation successful while the deterministic owner was partitioned")
 	}

@@ -64,9 +64,12 @@ func TestPostgresShadowStore_LifecycleAndCumulativeBudgetAreBoundToSessionMAC(t 
 	if changed, err := store.StartShadowObservation(ctx, session.ID, request.ID, "lease_"+strings.Repeat("a", 64), startedAt.Add(30*time.Minute), startedAt); err != nil || !changed {
 		t.Fatalf("start observation: changed=%v err=%v", changed, err)
 	}
-	got, budget, err = store.GetShadowRequest(ctx, session.ID, request.ID)
+	// Recreate the store adapter to model a Broker process restart; the active lease
+	// must be rediscovered from PostgreSQL, not from process-local memory.
+	restartedStore := infrastructure.NewPostgresStore(db, testMetadataKey)
+	got, budget, err = restartedStore.GetShadowRequest(ctx, session.ID, request.ID)
 	if err != nil {
-		t.Fatalf("read active request: %v", err)
+		t.Fatalf("read active request after Broker restart: %v", err)
 	}
 	if got.Status != domain.ShadowActive || got.ObservationExpiresAt == nil || !got.ObservationExpiresAt.Equal(startedAt.Add(30*time.Minute)) || budget.ActiveRequestID != request.ID {
 		t.Fatalf("observation deadline or active budget missing: request=%+v budget=%+v", got, budget)
@@ -74,7 +77,7 @@ func TestPostgresShadowStore_LifecycleAndCumulativeBudgetAreBoundToSessionMAC(t 
 	if got.LeaseID != "lease_"+strings.Repeat("a", 64) {
 		t.Fatalf("active lease id was not persisted: %q", got.LeaseID)
 	}
-	activeLeases, err := store.ListActiveShadowLeases(ctx, 10)
+	activeLeases, err := restartedStore.ListActiveShadowLeases(ctx, 10)
 	if err != nil || len(activeLeases) != 1 || activeLeases[0].SessionID != session.ID || activeLeases[0].RequestID != request.ID {
 		t.Fatalf("active lease discovery: refs=%+v err=%v", activeLeases, err)
 	}
