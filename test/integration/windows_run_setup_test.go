@@ -238,7 +238,7 @@ func TestWindowsRunSetup_LogWriteFailureIsNonFatalAndConcurrentReadersAreAllowed
 		t.Skip("pwsh not here (the CI runners have it)")
 	}
 	script := `$ErrorActionPreference = 'Stop'
-$log = Join-Path $env:TEMP 'openbastion-run-setup-lock-test.log'
+$log = Join-Path ([System.IO.Path]::GetTempPath()) 'openbastion-run-setup-lock-test.log'
 Remove-Item $log -Force -ErrorAction SilentlyContinue
 function Start-Sleep { param([int]$Milliseconds) }
 ` + function + `
