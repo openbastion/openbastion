@@ -351,6 +351,7 @@ func runPowerShellScript(t *testing.T, name, script string) string {
 
 func TestWindowsRDPSessionHelper_StopsAStuckQueryWithinItsDeadline(t *testing.T) {
 	script := `$ErrorActionPreference = 'Stop'
+$env:SystemRoot = [System.IO.Path]::GetTempPath()
 $script:messages = @()
 $script:process = [pscustomobject]@{ ExitCode = 0; TimedOut = $true; Killed = $false; WaitCalls = @() }
 $script:process | Add-Member ScriptMethod WaitForExit { param([int]$milliseconds); $this.WaitCalls += $milliseconds; return -not $this.TimedOut }
@@ -377,6 +378,7 @@ if ($result.SessionIds.Count -ne 0) { throw 'a timed-out query returned session 
 
 func TestWindowsRDPSessionHelper_DoesNotLogOffConnectingOrSystemSessions(t *testing.T) {
 	script := `$ErrorActionPreference = 'Stop'
+$env:SystemRoot = [System.IO.Path]::GetTempPath()
 $script:logoffIds = @()
 $script:queryOutput = @'
 SESSIONNAME USERNAME ID STATE
