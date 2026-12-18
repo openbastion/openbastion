@@ -660,3 +660,10 @@
 - CSS construite : Admin UI de 155,61 à 156,51 ko ; portail de 100,84 à 101,97 ko.
 - `make ui-test ui-build` est vert : 517 tests pour l'Admin UI, 318 pour le portail.
 - **Décision du propriétaire sur la famille 36 (18 décembre 2026) :** la densité compacte reste limitée à la barre latérale, à l'identique ; elle n'est pas rendue aux pages ni aux panneaux.
+
+**Note du 18 décembre 2026 (coins de la barre flottante, choix du propriétaire)** — Sous 760 px, la barre flottante de l'écran distant avait des coins carrés : sa règle demandait un rayon que `foundation.css` ne définit pas, et la famille 37 a écrit ce résultat, `0`. Le propriétaire a choisi le rayon demandé, 6 px, comme pour le filtre des comptes (famille 13) : `rounded-md`, que `@theme inline` compile vers le jeton `--ob-radius-md` lui-même, sans variable du thème sur `:root`. C'est un changement visible, voulu, mesuré à part de toute migration.
+- **Garde :** un test vérifie que la barre porte `[@media(max-width:760px)]:rounded-md` et aucun autre rayon sous 760 px, et que la CSS compilée en tire `border-radius: var(--ob-radius-md)` dans un bloc `@media (max-width:760px)`. Il échoue sur la barre de la famille 37.
+- Mesures :
+  - Planche de la famille 37 (cinq états, huit modes) comparée à `main` : 96 écarts, tous sur la racine de la barre, à 760, 700 et 400 px, dans les quatre états qui la montrent (la rangée de repli n'en a pas) : les huit propriétés de rayon passent de 0 à 6 px. Aucun autre écart sur 6 640 relevés ; rien ne bouge à 765 ni à 1280 px.
+  - Moitié statique : une règle ajoutée de chaque côté (Admin UI de 1 971 à 1 972, portail de 1 216 à 1 217), aucune retirée (la variante carrée reste celle de la navigation mobile du shell) ; ordre commun identique. CSS : Admin UI de 156,51 à 156,59 ko, portail de 101,97 à 102,05 ko.
+- `make ui-test ui-build` est vert : 518 tests pour l'Admin UI, 318 pour le portail.

@@ -28,8 +28,10 @@ export const remoteScreenFullscreenClass = [
 // (0,1,0). The pin, which stays when the rest folds away, is told apart by `data-hud="pin"`.
 //
 // Below 760 px the rule asked for the medium radius of the old aliases, which foundation.css never
-// defines: the declaration was invalid at computed-value time and the corners were square. The variant
-// writes that outcome, 0, rather than the variable, which the Tailwind theme would then define on :root.
+// defines: the declaration was invalid at computed-value time and the corners were square (family 37
+// wrote 0). The owner chose the radius it asked for, 6 px, as for the account filter (family 13,
+// 18 December 2026): `rounded-md`, the `--ob-radius-md` token, never the alias, which the Tailwind
+// theme would then define on :root.
 //
 // The recorded mark's dot drops the rule's hard-coded fallback colour: foundation.css defines the
 // success token on :root for every theme, so the fallback never applied (and no colour is written
@@ -39,7 +41,7 @@ export const remoteScreenHudClass = [
   "[color:var(--ob-color-text-primary)] [background:color-mix(in_srgb,var(--ob-color-bg-surface)_94%,transparent)] [border:1px_solid_var(--ob-color-border-subtle)] rounded-[999px]",
   "[box-shadow:var(--ob-shadow-overlay)] [backdrop-filter:blur(14px)] [transition:opacity_180ms_ease,transform_180ms_ease] motion-reduce:[transition:none]",
   "[&.is-collapsed]:[margin-bottom:-3.2rem] [&.is-collapsed]:[transform:translateY(-0.2rem)]",
-  "[@media(max-width:760px)]:sticky [@media(max-width:760px)]:top-[0.25rem] [@media(max-width:760px)]:max-w-[calc(100vw-1rem)] [@media(max-width:760px)]:[border-radius:0]",
+  "[@media(max-width:760px)]:sticky [@media(max-width:760px)]:top-[0.25rem] [@media(max-width:760px)]:max-w-[calc(100vw-1rem)] [@media(max-width:760px)]:rounded-md",
 ].join(" ");
 
 const hudRowClass = [
