@@ -626,7 +626,7 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 			// The first attachment context has a 20-second deadline and is intentionally
 			// older than the fresh-TOTP wait above. Give the second attachment its own
 			// bounded context instead of reusing an already-expired deadline.
-			secondCtx, secondCancel := context.WithTimeout(context.Background(), 20*time.Second)
+			secondCtx, secondCancel := context.WithTimeout(context.Background(), 45*time.Second)
 			defer secondCancel()
 			secondObserver, _, err := websocket.Dial(secondCtx, wsURL, &websocket.DialOptions{HTTPHeader: secondHeaders, Subprotocols: []string{"openbastion.shadow.v1"}})
 			if err != nil {
@@ -649,6 +649,18 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 			}
 			if relay.openConnections() != 1 {
 				t.Fatalf("second Shadow opened another TigerVNC connection: got %d, want 1", relay.openConnections())
+			}
+			// Hold the real observer beyond the 15-second Proxy lease. The two independent
+			// Broker replicas must renew the same persisted lease; without a successful
+			// heartbeat, the Proxy would close this WebSocket locally at the deadline.
+			time.Sleep(17 * time.Second)
+			status, raw = haAPI.call(observerToken, http.MethodGet, "/sessions/"+sessionID+"/shadow-requests", nil)
+			if status != http.StatusOK || !strings.Contains(raw, `"status":"active"`) {
+				t.Fatalf("Shadow request did not remain active after two Proxy lease periods: %d %s", status, raw)
+			}
+			real.changeDesktop(t)
+			if frame := readFrame(t, secondObserver); len(frame.png) == 0 {
+				t.Fatal("real TigerVNC observer WebSocket expired despite Broker lease renewal")
 			}
 			// The original requester uses Gateway A to revoke an observation attached
 			// through Gateway B. The active observer socket must be closed promptly.
