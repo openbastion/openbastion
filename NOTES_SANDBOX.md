@@ -7383,3 +7383,17 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
   - Moitié statique : Admin UI 1 954 → 1 946 règles, portail 1 154 → 1 188, ordre identique. CSS : Admin UI 157,22 → 155,72 ko, portail 99,46 → 100,95 ko.
   - `make ui-test ui-build` vert (516, 316).
 - **Suite** : la section 03 (fondations applicatives, dont la vue d'écran et sa barre flottante) et les règles de densité compacte, puis la décision du propriétaire sur `ob-muted`.
+
+## 18 décembre 2026 — ADR-0167, famille 36 : densité compacte
+
+- **Fait** : les règles `:root[data-density="compact"] .page` et `.panel` quittent `styles.css`, à rendu identique : aucune source ne rend ces classes. Une garde ciblée refuse désormais tout sélecteur qui exige `page` ou `panel` sans qu'un attribut `className` ou `class` les nomme.
+- **Constaté** :
+  - la garde des sélecteurs morts cherche des mots : `page` et `panel` figurent partout dans le code, d'où le faux « rendu » ; une garde générique plus stricte se trompe ailleurs (`xterm-viewport`, variables) ;
+  - la densité compacte ne resserre plus que la barre latérale, depuis une date que l'historique tronqué ne permet pas d'établir ; lui rendre l'effet sur les pages et les panneaux est un choix visible du propriétaire ;
+  - le premier passage du banc écrivait la préférence dans un format rejeté (sans `version`) et capturait la densité confortable ; repéré par une comparaison entre densités, corrigé.
+- **Vérifié** :
+  - Routes en densité compacte (1280 et 400 px) : 0 écart sur 13 696 relevés.
+  - Moitié statique : Admin UI 1 946 → 1 944 règles, portail 1 188 → 1 186, rien d'ajouté, ordre identique. CSS : Admin UI 155,72 → 155,61 ko, portail 100,95 → 100,84 ko.
+  - Contre-épreuve : la garde ciblée échoue sur l'ancienne feuille ; la même règle visant `[data-slot="page"]` donne 2 497 écarts sur les routes compactes, le banc voit donc une règle compacte vivante.
+  - `make ui-test ui-build` vert (517, 316).
+- **Suite** : la section 03 (fondations applicatives, dont la vue d'écran et sa barre flottante), la décision du propriétaire sur la densité compacte des pages et des panneaux, et celle sur `ob-muted`.
