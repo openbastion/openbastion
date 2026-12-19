@@ -53,8 +53,8 @@ export const referencePagerClass = [
   "[&_button:hover:not(:disabled)]:bg-surface-muted",
   "[&_button[aria-current=page]]:text-accent [&_button[aria-current=page]]:bg-accent-subtle [&_button[aria-current=page]]:font-[700]",
   "[&_button:disabled]:text-fg-tertiary [&_button:disabled]:cursor-not-allowed",
-  // styles.css's button:hover (0,1,1) also reaches a disabled button and came after the pager's rule;
-  // the utility comes before it, so the disabled hover takes one more notch (0,3,1).
+  // The page's button:hover (0,1,1) also reaches a disabled button and came after the pager's rule (in
+  // foundation.css since family 40, it comes before); the disabled hover takes one more notch (0,3,1).
   "[&_button:hover:disabled]:bg-transparent [&_button:hover:disabled]:[border-color:currentColor]",
   "[&_button:focus-visible]:[outline:2px_solid_var(--ob-color-focus)] [&_button:focus-visible]:[outline-offset:1px]",
 ].join(" ");
@@ -62,8 +62,8 @@ export const referencePagerGapClass = "text-fg-tertiary text-[0.72rem]";
 
 // Filter bar of a reference table (family 24): a search field, selects and one action on a line
 // that wraps. The search and the selects are Labels around a primitive Input or Select, and
-// styles.css's element rules (input:hover, input:focus, select:hover, select:focus, 0,1,1) came
-// before the old `.reference-search input` (0,1,1), which won by order only; the field's rules
+// the page's element rules (input:hover, input:focus, select:hover, select:focus, 0,1,1; styles.css's
+// then, foundation.css's since family 41) came before the old `.reference-search input` (0,1,1), which won by order only; the field's rules
 // take one more notch, the container's element (`[label&_input]`, `[:is(label,span)&_select]`,
 // 0,1,2), below the primitives' aria-invalid states (0,2,0).
 export const referenceTableToolbarClass = "flex flex-wrap items-center gap-[0.75rem] [padding:1rem_var(--ob-reference-card-padding-x)] [@media(max-width:760px)]:gap-[0.5rem]";

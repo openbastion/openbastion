@@ -7452,3 +7452,31 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
   - Contre-épreuve : 35 écarts, tous sur le curseur au pointeur dessiné ; trois tests échouent sur l'ancien `ScreenView` et l'ancienne feuille, le quatrième sans la variante des couleurs forcées.
   - `make ui-test ui-build` vert (521, 319).
 - **Suite** : le reste de la section 03 (le bouton de page, `:focus-visible` et le bloc des couleurs forcées restant, les éléments nus de la page), puis la décision sur `ob-muted`.
+
+## 18 décembre 2026 — ADR-0167, famille 40 : bouton nu de la page
+
+- **Fait** : les défauts du `<button>` nu (repos, survol, appui, désactivé, appui désactivé, appui sous mouvement réduit) passent de `styles.css` à `foundation.css`, avec les défauts des autres éléments, sur les jetons au lieu des alias.
+- **Constaté** :
+  - avant les utilitaires, seuls les duels à poids égal changent : une variante d'un parent (`[&_button]`) gagne désormais par sa place. La planche l'a trouvé sur un bouton nu placé dans la pagination (couleur d'une bordure de 0 px au survol) ; la pagination ne rend que des `Button` « fantôme », sans écart ;
+  - le `:focus-visible` de la page reste dans `styles.css` : avant les utilitaires, un utilitaire qui retire un contour l'emporterait. Un test le garde là.
+- **Vérifié** :
+  - Planche (bouton nu, `Button`, pagination, filtre des comptes, carte de l'espace de travail, palette ; cinq modes dont mouvement réduit) : 0 écart sur 1 463 relevés.
+  - Routes de l'Admin UI : 0 écart sur 95 009 relevés, comparés à la famille 39.
+  - Moitié statique : mêmes règles des deux côtés (Admin UI 1 984, portail 1 220) ; seules les six règles déplacées changent de rang, l'ordre du reste est identique. CSS : Admin UI 157,12 → 157,31 ko, portail 101,67 → 101,86 ko.
+  - Contre-épreuve : sans `button:hover` et `button:active`, 45 écarts ; les deux nouveaux tests échouent sur les anciennes feuilles et quand le contour passe dans `foundation.css`.
+  - `make ui-test ui-build` vert (523, 319).
+- **Suite** : le reste de la section 03 (les éléments nus des formulaires — `form`, `label`, `textarea`, `input::placeholder` —, `main`, puis les classes `.card`, `.panel`, `.commands*`, `.cell-note`, `.or`), puis la décision sur `ob-muted`.
+
+## 19 décembre 2026 — ADR-0167, famille 41 : éléments nus des formulaires
+
+- **Fait** : le formulaire, le libellé, le libellé d'une case et son `input`, les contrôles nus (`input`, `select`, `textarea`), le texte indicatif, le survol et le focus passent de `styles.css` à `foundation.css`, après le bouton nu, sur les jetons au lieu des alias.
+- **Constaté** :
+  - avant les primitives et les utilitaires, seuls les duels à poids égal changent. Ils sont relevés dans la CSS compilée : `label.check` contre `[&_label]:` et les règles de libellés de `primitives.css`, `label.check input` contre `[label&_input]:`, les états des contrôles contre `[&_select]:` et `[&>input]:`. Aucun ne tombe sur le même élément dans les sources, ou le conteneur règle déjà ses états une classe au-dessus ;
+  - le contour de focus des contrôles sous couleurs forcées reste dans `styles.css`, avec celui de la page. Un test le garde là.
+- **Vérifié** :
+  - Planche (contrôles nus et primitives, dont invalide, désactivé et lecture seule ; libellés de case dans un dialogue de compte ; paramètres, filtre des comptes, relecture, préférences, recherche des sessions, recherche et sélecteur de référence, vues enregistrées, barre de filtres, sélecteur de langue ; cinq modes) : 0 écart sur 5 674 relevés. Un libellé de case placé exprès dans un conteneur qui règle ses libellés au même poids passe en grille : c'est le changement de cascade attendu, qu'aucune source ne rend.
+  - Routes de l'Admin UI : 0 écart sur 95 009 relevés, comparés à la famille 40.
+  - Moitié statique : mêmes règles des deux côtés (Admin UI 1 984, portail 1 220) ; seules les neuf règles déplacées changent de rang, l'ordre du reste est identique. CSS : Admin UI 157,31 → 157,42 ko, portail 101,86 → 101,97 ko.
+  - Contre-épreuve : sans le survol et le focus des contrôles, 442 écarts ; le nouveau test échoue sur les anciennes feuilles.
+  - `make ui-test ui-build` vert (524, 319).
+- **Suite** : le reste de la section 03 (`main` et son `@media` 760 px, puis les classes `.card`, `.panel`, `.commands*`, `.cell-note`, `.or`), puis la décision sur `ob-muted`.
