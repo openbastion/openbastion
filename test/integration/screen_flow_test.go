@@ -693,6 +693,26 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 			waitUntil(t, 5*time.Second, "requester input to remain active during Shadow audit outage", func() bool { return len(real.keySequence()) > baselineDuringAuditOutage })
 			brokerAudit = start("./services/recording-audit/audit-service/cmd/audit-service", "broker-audit-restarted", "18856", mtls.AuditService)
 
+			// Authentication consumes the action-bound challenge and advances the
+			// account-wide TOTP step before the Broker reaches its Audit transition.
+			// The intentional Audit outage therefore burns both the challenge and TOTP
+			// proof even though the Shadow request fails closed. Never retry that proof:
+			// wait for a fresh TOTP step and obtain a new challenge after Audit restarts.
+			auditConsumedTOTPStep := observerEnrollment + 1
+			waitUntil(t, 65*time.Second, "a fresh TOTP step after the Broker Audit outage", func() bool {
+				return time.Now().Unix()/30 > auditConsumedTOTPStep
+			})
+			resp, raw = haAPI.do(observerToken, http.MethodPost, "/sessions/"+sessionID+"/shadow-step-up", nil)
+			if resp.StatusCode != http.StatusOK {
+				t.Fatalf("Shadow step-up after Broker Audit recovery: %d %s", resp.StatusCode, raw)
+			}
+			if err := json.Unmarshal([]byte(raw), &stepUp); err != nil || stepUp.Challenge == "" {
+				t.Fatalf("Shadow step-up after Broker Audit recovery response: %s (%v)", raw, err)
+			}
+			proof = map[string]any{
+				"challenge": stepUp.Challenge, "factor": "totp",
+				"totp_code": totpCode(t, observerSecret, time.Unix((time.Now().Unix()/30)*30+1, 0)),
+			}
 			status, raw = haAPI.call(observerToken, http.MethodPost, "/sessions/"+sessionID+"/shadow-requests", map[string]any{
 				"justification": "Observe real TigerVNC incident without taking control", "ticketReference": "INC-ADR-0205-VNC",
 				"durationMinutes": 5, "mfaProof": proof,
