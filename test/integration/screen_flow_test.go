@@ -776,7 +776,8 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 			if err := json.Unmarshal([]byte(raw), &stepUp); err != nil || stepUp.Challenge == "" {
 				t.Fatalf("Shadow step-up after Redis recovery response: %s (%v)", raw, err)
 			}
-			proof = map[string]any{"challenge": stepUp.Challenge, "factor": "totp", "totp_code": totpCode(t, observerSecret, time.Unix((time.Now().Unix()/30)*30+1, 0))}
+			redisRecoveryTOTPStep := time.Now().Unix() / 30
+			proof = map[string]any{"challenge": stepUp.Challenge, "factor": "totp", "totp_code": totpCode(t, observerSecret, time.Unix(redisRecoveryTOTPStep*30+1, 0))}
 			status, raw = haAPI.call(observerToken, http.MethodPost, "/sessions/"+sessionID+"/shadow-requests", map[string]any{
 				"justification": "Retry observation after Redis registry recovery", "ticketReference": "INC-ADR-0205-VNC-REDIS-RETRY",
 				"durationMinutes": 5, "mfaProof": proof,
@@ -870,11 +871,11 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 				}
 				return json.Unmarshal([]byte(current), &result) == nil && result.Request.Status == "ended"
 			})
-			// The first request consumed the enrollment-adjacent TOTP step. Wait before
-			// creating the next challenge: Authentication rejects account-wide TOTP
-			// replays, and a challenge created before the wait could expire.
-			waitUntil(t, 65*time.Second, "a fresh TOTP step after the first Shadow request", func() bool {
-				return time.Now().Unix()/30 > observerEnrollment+1
+			// The Redis-recovery request consumed redisRecoveryTOTPStep. Wait beyond
+			// that exact step before creating another challenge: Authentication rejects
+			// account-wide TOTP replays, and a challenge created before the wait could expire.
+			waitUntil(t, 65*time.Second, "a fresh TOTP step after the Redis-recovery Shadow request", func() bool {
+				return time.Now().Unix()/30 > redisRecoveryTOTPStep
 			})
 			resp, raw = haAPI.do(observerToken, http.MethodPost, "/sessions/"+sessionID+"/shadow-step-up", nil)
 			if resp.StatusCode != http.StatusOK {
