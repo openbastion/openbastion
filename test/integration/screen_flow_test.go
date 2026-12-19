@@ -693,14 +693,14 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 			waitUntil(t, 5*time.Second, "requester input to remain active during Shadow audit outage", func() bool { return len(real.keySequence()) > baselineDuringAuditOutage })
 			brokerAudit = start("./services/recording-audit/audit-service/cmd/audit-service", "broker-audit-restarted", "18856", mtls.AuditService)
 
-			// Authentication consumes the action-bound challenge and advances the
-			// account-wide TOTP step before the Broker reaches its Audit transition.
-			// The intentional Audit outage therefore burns both the challenge and TOTP
-			// proof even though the Shadow request fails closed. Never retry that proof:
-			// wait for a fresh TOTP step and obtain a new challenge after Audit restarts.
-			auditConsumedTOTPStep := observerEnrollment + 1
-			waitUntil(t, 65*time.Second, "a fresh TOTP step after the Broker Audit outage", func() bool {
-				return time.Now().Unix()/30 > auditConsumedTOTPStep
+			// The Broker validates the target session's signed Audit head before it
+			// asks Authentication to consume the action challenge. The intentional
+			// Audit outage therefore leaves this first challenge untouched. After Audit
+			// recovers, obtain a fresh challenge and record the exact TOTP step used:
+			// the later Redis attach failure happens after MFA succeeds and burns that step.
+			initialProofTOTPStep := observerEnrollment + 1
+			waitUntil(t, 65*time.Second, "a TOTP step newer than the initial proof after the Broker Audit outage", func() bool {
+				return time.Now().Unix()/30 > initialProofTOTPStep
 			})
 			resp, raw = haAPI.do(observerToken, http.MethodPost, "/sessions/"+sessionID+"/shadow-step-up", nil)
 			if resp.StatusCode != http.StatusOK {
@@ -709,9 +709,10 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 			if err := json.Unmarshal([]byte(raw), &stepUp); err != nil || stepUp.Challenge == "" {
 				t.Fatalf("Shadow step-up after Broker Audit recovery response: %s (%v)", raw, err)
 			}
+			auditRecoveryTOTPStep := time.Now().Unix() / 30
 			proof = map[string]any{
 				"challenge": stepUp.Challenge, "factor": "totp",
-				"totp_code": totpCode(t, observerSecret, time.Unix((time.Now().Unix()/30)*30+1, 0)),
+				"totp_code": totpCode(t, observerSecret, time.Unix(auditRecoveryTOTPStep*30+1, 0)),
 			}
 			status, raw = haAPI.call(observerToken, http.MethodPost, "/sessions/"+sessionID+"/shadow-requests", map[string]any{
 				"justification": "Observe real TigerVNC incident without taking control", "ticketReference": "INC-ADR-0205-VNC",
@@ -762,14 +763,12 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 
 			// The failed Gateway exchange is compensated at the Broker: its Proxy lease
 			// and budget reservation are closed rather than leaving an unreachable active
-			// observer. A fresh step-up, request and requester consent are required before
-			// issuing a new one-shot capability after Redis recovers.
-			// The initial MFA proof used the enrollment step plus one (the allowed
-			// forward-skew step). Wait beyond that exact step, not merely beyond the
-			// wall-clock step at Redis recovery, so account-wide TOTP replay protection
-			// cannot reject the retry as a replay of the earlier proof.
-			lastConsumedTOTPStep := observerEnrollment + 1
-			waitUntil(t, 65*time.Second, "a TOTP step newer than the initial Shadow proof after Redis recovery", func() bool { return time.Now().Unix()/30 > lastConsumedTOTPStep })
+			// observer. Authentication has nevertheless consumed the successful post-Audit
+			// MFA challenge and TOTP step before Gateway discovers the Redis outage. A
+			// fresh step-up, request and requester consent are therefore required after
+			// Redis recovers; wait beyond the exact step used by that successful request.
+			lastConsumedTOTPStep := auditRecoveryTOTPStep
+			waitUntil(t, 65*time.Second, "a TOTP step newer than the consumed post-Audit proof after Redis recovery", func() bool { return time.Now().Unix()/30 > lastConsumedTOTPStep })
 			resp, raw = haAPI.do(observerToken, http.MethodPost, "/sessions/"+sessionID+"/shadow-step-up", nil)
 			if resp.StatusCode != http.StatusOK {
 				t.Fatalf("Shadow step-up after Redis recovery: %d %s", resp.StatusCode, raw)
