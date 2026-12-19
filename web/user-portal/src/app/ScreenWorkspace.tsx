@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from "react";
 import { ScreenView } from "@openbastion/screen";
-import { Alert, Button } from "@openbastion/ui";
+import { Alert, Button, mutedTextClass, cn } from "@openbastion/ui";
 import { ApiError, type Api } from "../shared/api";
 import { text } from "../shared/text";
 import { validScreenAttach, type MySession } from "../pages/sessions/sessions";
@@ -150,7 +150,7 @@ export function ScreenWorkspaceProvider({ api, children }: { api: Api; children:
                   onClose={() => closeScreen(item.session.id)}
                   hud={{ account: item.accountName, protocol: item.session.protocol as "rdp" | "vnc", expiresAt: item.session.expiresAt, onTerminate: () => terminate(item.session.id) }}
                 />
-                <p className={`ob-muted ${screenWorkspaceNoteClass}`}>{text.sessions.screenNoTransfer}</p>
+                <p className={cn(mutedTextClass, screenWorkspaceNoteClass)}>{text.sessions.screenNoTransfer}</p>
               </div>
             );
           })}

@@ -1,6 +1,6 @@
 import { FormEvent, useCallback, useEffect, useId, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
-import { Alert, Badge, Button, Input, Select, Textarea, surfaceClass } from "@openbastion/ui";
+import { Alert, Badge, Button, Input, Select, Textarea, surfaceClass, mutedTextClass } from "@openbastion/ui";
 import { ApiError, type Api } from "../../shared/api";
 import { text } from "../../shared/text";
 import { localeCode } from "../../shared/i18n/language";
@@ -73,7 +73,7 @@ export function Requests({ api, requester, catalogue, onSignOut, onSessions }: {
     <div className="portal-requests">
       <section className={`${surfaceClass} portal-resources`} aria-labelledby="portal-request-title">
         <h1 id="portal-request-title">{text.requests.title}</h1>
-        <p className="ob-muted">{text.requests.intro}</p>
+        <p className={mutedTextClass}>{text.requests.intro}</p>
         {catalogue.status === "loading" ? <p role="status">{text.resources.loading}</p> : null}
         {catalogue.status === "ready" && catalogue.accounts.length === 0 ? <p role="status">{text.resources.empty}</p> : null}
         {catalogue.status === "ready" && catalogue.accounts.length > 0 ? (
@@ -106,7 +106,7 @@ export function Requests({ api, requester, catalogue, onSignOut, onSessions }: {
                   {names.get(s.privilegedAccountId) || s.privilegedAccountId}{" "}
                   <Badge tone="neutral">{text.sessions.status[s.status]}</Badge>
                 </h3>
-                <p><span className="ob-muted">{text.sessions.sessionId}</span> <code>{s.id}</code>{s.ticket ? <> · <span className="ob-muted">{text.requests.reference}</span> <code>{s.ticket}</code></> : null}</p>
+                <p><span className={mutedTextClass}>{text.sessions.sessionId}</span> <code>{s.id}</code>{s.ticket ? <> · <span className={mutedTextClass}>{text.requests.reference}</span> <code>{s.ticket}</code></> : null}</p>
                 <p>{s.justification || "—"}</p>
                 <ol className="portal-timeline" aria-label={text.requests.timelineLabel(s.id)}>
                   {timelineOf(s).map((step, i) => (
@@ -120,7 +120,7 @@ export function Requests({ api, requester, catalogue, onSignOut, onSessions }: {
             ))}
           </ol>
         ) : null}
-        {list.phase === "ready" && list.next ? <p className="ob-muted">{text.requests.moreInSessions}</p> : null}
+        {list.phase === "ready" && list.next ? <p className={mutedTextClass}>{text.requests.moreInSessions}</p> : null}
       </section>
     </div>
   );
@@ -206,7 +206,7 @@ function RequestForm({ api, requester, accounts, truncated, onRecorded, onSessio
 
   return (
     <form className="portal-form" onSubmit={submit} noValidate aria-describedby={truncated ? `${ids.account}-truncated` : undefined}>
-      {truncated ? <p id={`${ids.account}-truncated`} className="ob-muted">{text.requests.truncated}</p> : null}
+      {truncated ? <p id={`${ids.account}-truncated`} className={mutedTextClass}>{text.requests.truncated}</p> : null}
       <div className="portal-field">
         <label htmlFor={ids.account}>{text.requests.account}</label>
         <Select id={ids.account} value={f.account} onChange={set("account")} aria-invalid={!!invalid.account} aria-describedby={describedBy("account")}>
@@ -218,20 +218,20 @@ function RequestForm({ api, requester, accounts, truncated, onRecorded, onSessio
       <div className="portal-field">
         <label htmlFor={ids.justification}>{text.requests.justification}</label>
         <Textarea id={ids.justification} value={f.justification} onChange={set("justification")} rows={3} maxLength={1000} aria-invalid={!!invalid.justification} aria-describedby={describedBy("justification", `${ids.justification}-help`)} />
-        <p id={`${ids.justification}-help`} className="ob-muted">{text.requests.justificationHelp(JustificationMin)}</p>
+        <p id={`${ids.justification}-help`} className={mutedTextClass}>{text.requests.justificationHelp(JustificationMin)}</p>
         {fieldError("justification")}
       </div>
       <div className="portal-field">
         <label htmlFor={ids.duration}>{text.requests.duration}</label>
         <Input id={ids.duration} inputMode="numeric" value={f.duration} onChange={set("duration")} aria-invalid={!!invalid.duration} aria-describedby={describedBy("duration", `${ids.duration}-help`)} />
-        <p id={`${ids.duration}-help`} className="ob-muted">{text.requests.durationHelp(DurationMax)}</p>
+        <p id={`${ids.duration}-help`} className={mutedTextClass}>{text.requests.durationHelp(DurationMax)}</p>
         {fieldError("duration")}
       </div>
       {account?.approvalRequired ? (
         <div className="portal-field">
           <label htmlFor={ids.ticket}>{text.requests.ticket}</label>
           <Input id={ids.ticket} value={f.ticket} onChange={set("ticket")} maxLength={TicketMax} autoComplete="off" spellCheck={false} aria-invalid={!!invalid.ticket} aria-describedby={describedBy("ticket", `${ids.ticket}-help`)} />
-          <p id={`${ids.ticket}-help`} className="ob-muted">{text.requests.ticketHelp}</p>
+          <p id={`${ids.ticket}-help`} className={mutedTextClass}>{text.requests.ticketHelp}</p>
           {fieldError("ticket")}
         </div>
       ) : null}

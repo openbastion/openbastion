@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { AuthShell } from "@openbastion/auth-ui";
-import { noticeClass } from "@openbastion/ui";
+import { Alert } from "@openbastion/ui";
 import { Api, ApiError } from "../../shared/api";
 import { text } from "../../shared/text";
 import { LanguageSwitcher } from "../../shared/i18n/LanguageSwitcher";
@@ -36,9 +36,9 @@ export function OidcCallback({ api, onToken, location }: { api: Api; onToken: (t
       <div className="grid gap-4 rounded-xl border border-login-card-border bg-login-surface p-6 shadow-overlay">
         <h1 className="m-0 text-xl font-semibold text-login-text">{text.brand}</h1>
         {error ? (
-          <div role="alert" className={noticeClass}>
+          <Alert tone="danger">
             <p>{error}</p>
-          </div>
+          </Alert>
         ) : (
           <p className="m-0 text-sm text-login-muted">{o.pending}</p>
         )}

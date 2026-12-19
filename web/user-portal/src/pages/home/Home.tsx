@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Alert, Badge, Button, surfaceClass } from "@openbastion/ui";
+import { Alert, Badge, Button, surfaceClass, mutedTextClass } from "@openbastion/ui";
 import { useNavigate } from "react-router";
 import { ApiError, type Api, type Who } from "../../shared/api";
 import { text } from "../../shared/text";
@@ -93,7 +93,7 @@ export function Home({ api, who, catalogue, accountNames, onResources, onSignOut
         {catalogue.status === "loading" ? <p role="status">{text.resources.loading}</p> : null}
         {catalogue.status === "ready" ? <><p>{text.home.accounts(catalogue.accounts.length, catalogue.accounts.filter((a) => a.approvalRequired).length, catalogue.truncated)}</p><Button type="button" variant="secondary" onClick={onResources}>{text.home.seeResources}</Button></> : null}
         {catalogue.status !== "loading" && catalogue.status !== "ready" ? <CatalogueProblem status={catalogue.status} onSignOut={onSignOut} /> : null}
-        <p className="ob-muted">{text.home.decides}</p>
+        <p className={mutedTextClass}>{text.home.decides}</p>
       </section>
 
       <section className={`${surfaceClass} portal-resources`} aria-labelledby="portal-resume-title" aria-busy={read.status === "loading"}>
@@ -105,12 +105,12 @@ export function Home({ api, who, catalogue, accountNames, onResources, onSignOut
         {active.map((s) => {
           const name = accountNames.get(s.privilegedAccountId) || s.privilegedAccountId;
           return <article className="portal-resume-card" key={s.id}>
-            <div><h3>{name}</h3><p><Badge tone="success">{text.sessions.status.active}</Badge> {s.protocol.toUpperCase()}</p><p className="ob-muted">{text.home.sessionDeadline(remainingMinutes(s.expiresAt, now))} · {dateTime().format(new Date(s.expiresAt))}</p></div>
+            <div><h3>{name}</h3><p><Badge tone="success">{text.sessions.status.active}</Badge> {s.protocol.toUpperCase()}</p><p className={mutedTextClass}>{text.home.sessionDeadline(remainingMinutes(s.expiresAt, now))} · {dateTime().format(new Date(s.expiresAt))}</p></div>
             <Button type="button" variant="primary" disabled={busy !== null || (s.protocol !== "ssh" && s.protocol !== "rdp" && s.protocol !== "vnc")} onClick={() => void connect(s)}>{busy === s.id ? text.sessions.connecting : s.protocol === "ssh" ? text.sessions.connect : text.sessions.openScreen}</Button>
           </article>;
         })}
         {read.status === "ready" && read.pending.length > 0 ? <div><h3>{text.home.pendingRequests}</h3><p>{read.pending.length}</p><Button type="button" variant="secondary" onClick={() => navigate("/requests")}>{text.home.viewRequests}</Button></div> : null}
-        {<div><h3>{text.home.favorites}</h3>{favorites.length === 0 ? <p>{text.home.noFavorites}</p> : <ul className="portal-home-favorites">{favorites.map((a) => <li key={a.id}><button type="button" onClick={() => navigate(`/resources?q=${encodeURIComponent(a.id)}&favorites=true`)}>{a.name || a.id}</button> <Badge>{a.protocol.toUpperCase()}</Badge></li>)}</ul>}{!favoriteState.persistent ? <p className="ob-muted">{text.home.storageMemory}</p> : null}</div>}
+        {<div><h3>{text.home.favorites}</h3>{favorites.length === 0 ? <p>{text.home.noFavorites}</p> : <ul className="portal-home-favorites">{favorites.map((a) => <li key={a.id}><button type="button" onClick={() => navigate(`/resources?q=${encodeURIComponent(a.id)}&favorites=true`)}>{a.name || a.id}</button> <Badge>{a.protocol.toUpperCase()}</Badge></li>)}</ul>}{!favoriteState.persistent ? <p className={mutedTextClass}>{text.home.storageMemory}</p> : null}</div>}
         {problem ? <Alert tone="danger">{problem}</Alert> : null}
         {ticket ? <TicketPanel sessionId={ticket.sessionId} ticket={ticket.value} onDone={() => setTicket(null)} /> : null}
       </section>

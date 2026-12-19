@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert, Badge, Button, Select, Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow, surfaceClass, type BadgeTone } from "@openbastion/ui";
+import { Alert, Badge, Button, Select, Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow, surfaceClass, type BadgeTone, mutedTextClass } from "@openbastion/ui";
 import { ApiError, type Api } from "../../shared/api";
 import { text } from "../../shared/text";
 import { localeCode } from "../../shared/i18n/language";
@@ -246,7 +246,7 @@ export function Sessions({ api, requester, accountNames, onSignOut, onOpenTermin
         <h1 id="portal-sessions-title">{text.sessions.title}</h1>
         <Button type="button" variant="secondary" onClick={reload} disabled={list.phase === "loading"}>{text.resources.reload}</Button>
       </div>
-      <p className="ob-muted">{text.sessions.intro}</p>
+      <p className={mutedTextClass}>{text.sessions.intro}</p>
       <label className="portal-search">
         <span>{text.sessions.filter}</span>
         <Select value={status} onChange={(e) => { setStatus(e.target.value); setConfirming(null); }}>
@@ -316,7 +316,7 @@ export function Sessions({ api, requester, accountNames, onSignOut, onOpenTermin
                 <TableCell>
                   {name(s) ? <>{name(s)} <br /></> : null}
                   <code>{s.privilegedAccountId}</code>
-                  <br /><span className="ob-muted">{text.sessions.sessionId} <code>{s.id}</code></span>
+                  <br /><span className={mutedTextClass}>{text.sessions.sessionId} <code>{s.id}</code></span>
                 </TableCell>
                 <TableCell>{s.protocol}</TableCell>
                 <TableCell>
@@ -326,8 +326,8 @@ export function Sessions({ api, requester, accountNames, onSignOut, onOpenTermin
                 </TableCell>
                 <TableCell>
                   <time dateTime={s.expiresAt}>{when().format(new Date(s.expiresAt))}</time>
-                  {s.status === "active" ? <><br /><span className="ob-muted">{text.sessions.remaining(remainingMinutes(s.expiresAt, now))}</span></> : null}
-                  {s.status === "pending_approval" ? <><br /><span className="ob-muted">{text.sessions.decisionBy}</span></> : null}
+                  {s.status === "active" ? <><br /><span className={mutedTextClass}>{text.sessions.remaining(remainingMinutes(s.expiresAt, now))}</span></> : null}
+                  {s.status === "pending_approval" ? <><br /><span className={mutedTextClass}>{text.sessions.decisionBy}</span></> : null}
                 </TableCell>
                 <TableCell>{s.justification || "—"}</TableCell>
                 <TableCell>
@@ -376,7 +376,7 @@ function SessionActions({ s, busy, confirming, onConnect, onOpenTerminal, termin
   onTerminate: () => void;
   label: string;
 }) {
-  if (s.status !== "active") return <span className="ob-muted">—</span>;
+  if (s.status !== "active") return <span className={mutedTextClass}>—</span>;
   const working = busy !== null;
   if (confirming) {
     return (
