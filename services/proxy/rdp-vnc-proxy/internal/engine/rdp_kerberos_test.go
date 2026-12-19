@@ -41,6 +41,21 @@ func TestRDPKerberosConfig_TheTicketIsForThePinnedName(t *testing.T) {
 	}
 }
 
+func TestRDPCredSSPDomain_UsesWindowsAccountDomainNotKerberosRealm(t *testing.T) {
+	t.Run("NetBIOS domain is delegated", func(t *testing.T) {
+		cred := rdpTestCredentialWith(t, proxycore.Fetched{KerberosRealm: "CORP.EXAMPLE.COM", WindowsLogonDomain: "CORP"})
+		if got := rdpCredSSPDomain(cred); got != "CORP" {
+			t.Fatalf("CredSSP account domain = %q, want NetBIOS domain CORP", got)
+		}
+	})
+	t.Run("legacy account falls back to realm", func(t *testing.T) {
+		cred := rdpTestCredentialWith(t, proxycore.Fetched{KerberosRealm: "CORP.EXAMPLE.COM"})
+		if got := rdpCredSSPDomain(cred); got != "CORP.EXAMPLE.COM" {
+			t.Fatalf("CredSSP account domain = %q, want compatibility fallback CORP.EXAMPLE.COM", got)
+		}
+	})
+}
+
 // Against a target of this test, over real TCP and pinned TLS: with a realm and a KDC that does not
 // answer, the session fails before one CredSSP byte reaches the target — no NTLM, ever. Without a
 // realm, the same target receives the NTLM negotiation: the counter-proof that it would see one.

@@ -236,10 +236,11 @@ func (c *RDPCodec) openRDPSession(ctx context.Context, cred *proxycore.Credentia
 		if err != nil {
 			return nil, err
 		}
-		// KerberosRealm is the DNS realm delegated in TSPasswordCreds. The Windows logon
-		// domain in TS_INFO_PACKET is a separate, optional NetBIOS value. TargetDomain
-		// remains the pinned host name used for TLS and TERMSRV SPN validation.
-		credssp.Domain = cred.KerberosRealm
+		// KerberosRealm selects the KDC and is used to obtain the TERMSRV ticket.
+		// WindowsLogonDomain is the account domain delegated in TSPasswordCreds and
+		// repeated in TS_INFO_PACKET. Keep the realm as a compatibility fallback for
+		// existing accounts that have not set the optional NetBIOS domain.
+		credssp.Domain = rdpCredSSPDomain(cred)
 		credssp.Kerberos = kerberos
 	}
 	client, err := transport.EstablishCredSSP(ctx, credssp)
@@ -1162,6 +1163,15 @@ func (s *rdpScreenSessionAdapter) OfferClipboardText(text string) error {
 }
 
 var _ proxycore.ClipboardSession = (*rdpScreenSessionAdapter)(nil)
+
+// rdpCredSSPDomain chooses the account domain delegated to Windows for logon. KerberosRealm
+// remains separate: it identifies the KDC realm used to acquire the TERMSRV service ticket.
+func rdpCredSSPDomain(cred *proxycore.Credential) string {
+	if cred.WindowsLogonDomain != "" {
+		return cred.WindowsLogonDomain
+	}
+	return cred.KerberosRealm
+}
 
 // rdpKerberosConfig is the Kerberos of an account the Vault set to Kerberos (ADR-0100): its realm
 // and KDCs, and the ticket asked for TERMSRV/<the pinned target name>, the name the target's
