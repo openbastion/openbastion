@@ -510,8 +510,9 @@ type recordingRDPTarget struct {
 	keyPace             time.Duration
 }
 
-// recordingWindowsTarget is the Windows of test.env (test/integration/testdata/rdp/windows), ready:
-// this runs after the screen test, which waits for the installation.
+// recordingWindowsTarget is the Windows of test.env (test/integration/testdata/rdp/windows). The
+// Windows workflow waits for the clone's exported rdp-ready.txt marker and its startup logoff to
+// settle before this real-process recording journey starts.
 func recordingWindowsTarget(t *testing.T) recordingRDPTarget {
 	t.Helper()
 	raw, err := os.ReadFile(os.Getenv("RDP_WINDOWS_CA_FILE"))

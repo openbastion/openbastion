@@ -33,6 +33,14 @@ type fakeInstance struct {
 	sshTunnelAllowed                     bool
 	sshTunnelActorID, sshTunnelAccountID string
 	revokeDelay                          time.Duration
+	shadowTicket                         string
+	shadowExpires                        time.Time
+	shadowEstablishErr                   error
+	shadowRevokeErr                      error
+	shadowRenewErr                       error
+	shadowRevokes                        []string
+	shadowRenews                         []string
+	shadowEstablishes                    []string
 }
 
 func (f *fakeInstance) EstablishSession(_ context.Context, sessionID, _, _, _, _ string, _ time.Duration, _ bool, _ domain.ClipboardRights, _ domain.ScreenChoice) (string, string, error) {
@@ -63,6 +71,37 @@ func (f *fakeInstance) InjectVaultSecret(_ context.Context, sessionID, accountID
 	f.injections++
 	return f.injectErr
 }
+
+func (f *fakeInstance) EstablishShadowAttachment(_ context.Context, sessionID, requestID, leaseID string, ttl, leaseTTL time.Duration, observationExpiresAt time.Time) (string, time.Time, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.shadowEstablishes = append(f.shadowEstablishes, sessionID+":"+requestID)
+	if f.shadowEstablishErr != nil {
+		return "", time.Time{}, f.shadowEstablishErr
+	}
+	ticket := f.shadowTicket
+	if ticket == "" {
+		ticket = "shadow-ticket-" + f.name
+	}
+	expires := f.shadowExpires
+	if expires.IsZero() {
+		expires = time.Now().Add(ttl)
+	}
+	return ticket, expires, nil
+}
+func (f *fakeInstance) RenewShadowAttachment(_ context.Context, sessionID, requestID, leaseID string, _ time.Duration, _ time.Time) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.shadowRenews = append(f.shadowRenews, sessionID+":"+requestID+":"+leaseID)
+	return f.shadowRenewErr
+}
+func (f *fakeInstance) RevokeShadowAttachment(_ context.Context, sessionID, requestID string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.shadowRevokes = append(f.shadowRevokes, sessionID+":"+requestID)
+	return f.shadowRevokeErr
+}
+func (f *fakeInstance) ScreenEndpoint() string { return f.name + ":8090" }
 
 func (f *fakeInstance) RevokeSession(_ context.Context, sessionID string, _ time.Duration) error {
 	time.Sleep(f.revokeDelay)
@@ -310,5 +349,71 @@ func TestProxyPool_SSHTunnelPolicyIsSentOnlyToDeterministicOwner(t *testing.T) {
 	}
 	if a.establishes != 0 || b.establishes != 1 || !b.sshTunnelAllowed || b.sshTunnelActorID != "operator-1" || b.sshTunnelAccountID != "account-1" || len(b.sshTunnelPolicy.Destinations) != 1 {
 		t.Fatalf("policy was not bound to the deterministic owner: a=%+v b=%+v", a, b)
+	}
+}
+
+func TestProxyPool_ShadowAttachAndRevokeUseSameDeterministicOwnerAcrossBrokerReplicas(t *testing.T) {
+	a1, b1 := &fakeInstance{name: "a"}, &fakeInstance{name: "b"}
+	b2, a2 := &fakeInstance{name: "b"}, &fakeInstance{name: "a"}
+	brokerA, brokerB := pool(t, a1, b1), pool(t, b2, a2)
+	sessionID := "shadow-affinity-session"
+	ticket, endpoint, _, err := brokerA.EstablishShadowAttachment(context.Background(), sessionID, "request-1", "lease_"+strings.Repeat("a", 64), 30*time.Second, 15*time.Second, time.Now().Add(time.Minute))
+	if err != nil || (ticket != "shadow-ticket-a" && ticket != "shadow-ticket-b") || endpoint == "" {
+		t.Fatalf("ticket=%q err=%v", ticket, err)
+	}
+	leaseID := "lease_" + strings.Repeat("a", 64)
+	if err := brokerA.RenewShadowAttachment(context.Background(), sessionID, "request-1", leaseID, 15*time.Second, time.Now().Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if err := brokerB.RenewShadowAttachment(context.Background(), sessionID, "request-1", leaseID, 15*time.Second, time.Now().Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if err := brokerB.RevokeShadowAttachment(context.Background(), sessionID, "request-1"); err != nil {
+		t.Fatal(err)
+	}
+	ownerA, otherA, ownerB, otherB := a1, b1, a2, b2
+	if ticket == "shadow-ticket-b" {
+		ownerA, otherA, ownerB, otherB = b1, a1, b2, a2
+	}
+	if len(ownerA.shadowEstablishes) != 1 || len(ownerA.shadowRenews) != 1 || len(ownerA.shadowRevokes) != 0 || len(otherA.shadowEstablishes) != 0 ||
+		len(ownerB.shadowEstablishes) != 0 || len(ownerB.shadowRenews) != 1 || len(ownerB.shadowRevokes) != 1 || len(otherB.shadowEstablishes) != 0 || len(otherB.shadowRenews) != 0 || len(otherB.shadowRevokes) != 0 {
+		t.Fatalf("broker replicas did not preserve proxy affinity: A owner=%+v other=%+v; B owner=%+v other=%+v", ownerA, otherA, ownerB, otherB)
+	}
+}
+
+func TestProxyPool_ShadowAttachmentFailsClosedOnDeterministicOwnerPartitionAcrossBrokerReplicas(t *testing.T) {
+	names := []string{"https://a:8090", "https://b:8090"}
+	sessionID := sessionForOwner(names, 0)
+	if got := ownerIndex(sessionID, names); got != 0 {
+		t.Fatalf("test fixture selected proxy %d, want proxy a", got)
+	}
+
+	// Each Broker replica has its own HTTP clients, but the same stable pool membership.
+	// A failed owner must not cause either operation to drift to the healthy non-owner.
+	aBrokerA := &fakeInstance{name: "a", shadowEstablishErr: errors.New("proxy a partition")}
+	bBrokerA := &fakeInstance{name: "b"}
+	aBrokerB := &fakeInstance{name: "a", shadowRevokeErr: errors.New("proxy a partition"), shadowRenewErr: errors.New("proxy a partition")}
+	bBrokerB := &fakeInstance{name: "b"}
+	brokerA := pool(t, aBrokerA, bBrokerA)
+	brokerB := pool(t, bBrokerB, aBrokerB) // deliberately reversed configuration order
+
+	if ticket, endpoint, _, err := brokerA.EstablishShadowAttachment(context.Background(), sessionID, "request-ha", "lease_"+strings.Repeat("b", 64), 30*time.Second, 15*time.Second, time.Now().Add(time.Minute)); err == nil || ticket != "" || endpoint != "" {
+		t.Fatalf("partitioned owner established Shadow attachment: ticket=%q endpoint=%q err=%v", ticket, endpoint, err)
+	}
+	if len(aBrokerA.shadowEstablishes) != 1 || len(bBrokerA.shadowEstablishes) != 0 {
+		t.Fatalf("establishment drifted from the deterministic owner: owner=%v non-owner=%v", aBrokerA.shadowEstablishes, bBrokerA.shadowEstablishes)
+	}
+
+	if err := brokerB.RenewShadowAttachment(context.Background(), sessionID, "request-ha", "lease_"+strings.Repeat("b", 64), 15*time.Second, time.Now().Add(time.Minute)); err == nil {
+		t.Fatal("Broker replica B reported Shadow renewal successful while the deterministic owner was partitioned")
+	}
+	if len(aBrokerB.shadowRenews) != 1 || len(bBrokerB.shadowRenews) != 0 {
+		t.Fatalf("renewal drifted from the deterministic owner: owner=%v non-owner=%v", aBrokerB.shadowRenews, bBrokerB.shadowRenews)
+	}
+	if err := brokerB.RevokeShadowAttachment(context.Background(), sessionID, "request-ha"); err == nil {
+		t.Fatal("Broker replica B reported Shadow revocation successful while the deterministic owner was partitioned")
+	}
+	if len(aBrokerB.shadowRevokes) != 1 || len(bBrokerB.shadowRevokes) != 0 {
+		t.Fatalf("revocation drifted from the deterministic owner: owner=%v non-owner=%v", aBrokerB.shadowRevokes, bBrokerB.shadowRevokes)
 	}
 }

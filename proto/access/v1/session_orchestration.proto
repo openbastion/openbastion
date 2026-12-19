@@ -22,6 +22,16 @@ service SessionOrchestration {
   // liste vide, jamais une erreur (la réponse ne dit pas si des demandes existent). Une
   // dépendance muette : erreur UNAVAILABLE, jamais une liste partielle.
   rpc ListPendingApprovals(ListPendingApprovalsRequest) returns (ListPendingApprovalsResponse);
+  // ADR-0205 : cycle de vie d'une observation Shadow. L'identité de l'acteur
+  // est exclusivement context.actor_user_id (reconstruite par la Gateway).
+  rpc StartShadowStepUp(StartShadowStepUpRequest) returns (StartShadowStepUpResponse);
+  rpc CreateShadowRequest(CreateShadowRequestRequest) returns (ShadowRequest);
+  rpc GetCurrentShadowRequest(GetCurrentShadowRequestRequest) returns (GetCurrentShadowRequestResponse);
+  rpc DecideShadowRequest(DecideShadowRequestRequest) returns (ShadowRequest);
+  rpc IssueShadowAttachTicket(IssueShadowAttachTicketRequest) returns (IssueShadowAttachTicketResponse);
+  rpc RevokeShadowObservation(RevokeShadowObservationRequest) returns (RevokeShadowObservationResponse);
+  // Notification du proxy après fermeture effective ; appelant mTLS = proxy RDP/VNC.
+  rpc ReportShadowEnded(ReportShadowEndedRequest) returns (ReportShadowEndedResponse);
 }
 
 enum SessionStatus {
@@ -101,4 +111,114 @@ message TerminateSessionRequest {
   openbastion.common.v1.RequestContext context = 1;
   string session_id = 2;
   string reason = 3;
+}
+
+
+// ADR-0205 — challenge MFA lié à une session, un compte, RDP/VNC et session:observe.
+// Le grant Authentication reste exclusivement en mémoire dans le Session Broker.
+message StartShadowStepUpRequest {
+  openbastion.common.v1.RequestContext context = 1;
+  string session_id = 2;
+}
+message StartShadowStepUpResponse {
+  string challenge = 1;
+  int32 expires_in = 2;
+  repeated string factors = 3;
+  bytes webauthn_options_json = 4;
+}
+message CreateShadowRequestRequest {
+  openbastion.common.v1.RequestContext context = 1;
+  string session_id = 2;
+  string challenge = 3;
+  string factor = 4; // totp | webauthn
+  string totp_code = 5;
+  bytes webauthn_response_json = 6;
+  string justification = 7;
+  string ticket_reference = 8;
+  int32 duration_minutes = 9; // 1..60 ; 30 par défaut côté Broker
+}
+message GetCurrentShadowRequestRequest {
+  openbastion.common.v1.RequestContext context = 1;
+  string session_id = 2;
+}
+message GetCurrentShadowRequestResponse {
+  bool found = 1;
+  ShadowRequest request = 2; // absent si found=false
+}
+message DecideShadowRequestRequest {
+  openbastion.common.v1.RequestContext context = 1;
+  string session_id = 2;
+  string request_id = 3;
+  ShadowDecision decision = 4;
+}
+enum ShadowDecision {
+  SHADOW_DECISION_UNSPECIFIED = 0;
+  SHADOW_DECISION_APPROVE = 1;
+  SHADOW_DECISION_REJECT = 2;
+}
+message ShadowRequest {
+  string id = 1;
+  string session_id = 2;
+  string observer_user_id = 3;
+  string requester_user_id = 4;
+  string account_id = 5;
+  Protocol protocol = 6;
+  ShadowRequestStatus status = 7;
+  ShadowConsentMode consent_mode = 8;
+  string justification = 9;
+  string ticket_reference = 10;
+  int32 duration_minutes = 11;
+  google.protobuf.Timestamp requested_at = 12;
+  google.protobuf.Timestamp expires_at = 13;
+  google.protobuf.Timestamp decided_at = 14;
+  google.protobuf.Timestamp ended_at = 15;
+  int32 budget_consumed_seconds = 16; // budget agrégé par session cible, jamais réinitialisé par reconnexion
+  google.protobuf.Timestamp observation_expires_at = 17; // deadline serveur, fixée à l'attachement effectif
+  int32 consumed_seconds = 18; // durée de cette demande, calculée par le Broker
+  int32 overrun_seconds = 19; // dépassement du créneau réservé, mesuré par le Broker
+  string end_reason_code = 20;
+}
+enum ShadowRequestStatus {
+  SHADOW_REQUEST_STATUS_UNSPECIFIED = 0;
+  SHADOW_REQUEST_STATUS_PENDING_CONSENT = 1;
+  SHADOW_REQUEST_STATUS_APPROVED = 2;
+  SHADOW_REQUEST_STATUS_REJECTED = 3;
+  SHADOW_REQUEST_STATUS_NOTIFICATION_REQUIRED = 4;
+  SHADOW_REQUEST_STATUS_ACTIVE = 5;
+  SHADOW_REQUEST_STATUS_EXPIRED = 6;
+  SHADOW_REQUEST_STATUS_REVOKED = 7;
+  SHADOW_REQUEST_STATUS_ENDED = 8;
+}
+enum ShadowConsentMode {
+  SHADOW_CONSENT_MODE_UNSPECIFIED = 0;
+  SHADOW_CONSENT_MODE_EXPLICIT = 1;
+  SHADOW_CONSENT_MODE_NOTIFICATION_ONLY = 2;
+}
+message IssueShadowAttachTicketRequest {
+  openbastion.common.v1.RequestContext context = 1;
+  string session_id = 2;
+  string request_id = 3;
+}
+message IssueShadowAttachTicketResponse {
+  string proxy_attachment_ticket = 1; // mTLS Broker → Gateway uniquement ; jamais retourné au navigateur
+  google.protobuf.Timestamp expires_at = 2;
+}
+
+message RevokeShadowObservationRequest {
+  openbastion.common.v1.RequestContext context = 1;
+  string session_id = 2;
+  string request_id = 3;
+  string reason_code = 4;
+}
+message RevokeShadowObservationResponse { bool revoked = 1; }
+message ReportShadowEndedRequest {
+  openbastion.common.v1.RequestContext context = 1; // calling_service_id = proxy RDP/VNC ; actor_user_id vide
+  string session_id = 2;
+  string request_id = 3;
+  string reason_code = 4;
+}
+message ReportShadowEndedResponse {
+  bool recorded = 1;
+  uint32 consumed_seconds = 2; // calculé par le Broker depuis active_since et son horloge serveur
+  uint32 overrun_seconds = 3; // non nul si le proxy a dépassé le créneau réservé
 }

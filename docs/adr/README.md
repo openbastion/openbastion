@@ -133,7 +133,7 @@ Créer, approuver, borner, lire, terminer une session ; limiter les demandes.
 | 9 | [ADR-0116](0116-attester-les-metadonnees-de-session-hors-de-postgresql.md) | Attester les métadonnées de session hors de PostgreSQL | Accepté |
 
 | 10 | [ADR-0117](0117-les-alertes-de-session-sont-durables-autorisees-et-acquittees-dans-la-chaine.md) | Les alertes de session sont durables, autorisées et acquittées dans la chaîne d’audit | Accepté |
-| 11 | [ADR-0205](0205-une-session-s-observe-en-lecture-seule-par-le-proxy.md) | Une session s'observe en lecture seule, par le proxy, avec audit avant la première image | Proposé |
+| 11 | [ADR-0205](0205-une-session-s-observe-en-lecture-seule-par-le-proxy.md) | Une session s'observe en lecture seule, par le proxy, avec audit avant la première image | Accepté |
 | 12 | [ADR-0206](0206-la-prise-en-main-d-une-session-est-explicite-visible-et-bornee.md) | La prise en main d'une session est explicite, visible, attribuée et bornée | Proposé |
 | 13 | [ADR-0207](0207-une-session-ouverte-par-un-administrateur-pour-un-tiers-garde-les-deux-identites.md) | Une session ouverte par un administrateur pour un tiers garde les deux identités | Proposé |
 ### 7. Break-glass
@@ -590,7 +590,7 @@ Dans l'ordre des numéros, c'est-à-dire l'ordre où les décisions ont été pr
 | [ADR-0202](0202-l-explorateur-sftp-du-navigateur-passe-par-le-proxy-et-s-audite.md) | L'explorateur SFTP du navigateur passe par le proxy SSH, et chaque fichier s'enregistre | Accepté | Proxy SSH |
 | [ADR-0203](0203-les-snippets-sont-gardes-cote-serveur-et-ne-s-executent-jamais-seuls.md) | Les snippets sont gardés côté serveur et ne s'exécutent jamais seuls | Accepté | Proxy SSH |
 | [ADR-0204](0204-les-tunnels-ssh-locaux-sont-bornes-par-une-politique-de-compte.md) | Les tunnels SSH locaux sont bornés par une politique de compte | Accepté | Proxy SSH |
-| [ADR-0205](0205-une-session-s-observe-en-lecture-seule-par-le-proxy.md) | Une session s'observe en lecture seule, par le proxy, avec audit avant la première image | Proposé | Sessions : cycle de vie et contrôle |
+| [ADR-0205](0205-une-session-s-observe-en-lecture-seule-par-le-proxy.md) | Une session s'observe en lecture seule, par le proxy, avec audit avant la première image | Accepté | Sessions : cycle de vie et contrôle |
 | [ADR-0206](0206-la-prise-en-main-d-une-session-est-explicite-visible-et-bornee.md) | La prise en main d'une session est explicite, visible, attribuée et bornée | Proposé | Sessions : cycle de vie et contrôle |
 | [ADR-0207](0207-une-session-ouverte-par-un-administrateur-pour-un-tiers-garde-les-deux-identites.md) | Une session ouverte par un administrateur pour un tiers garde les deux identités | Proposé | Sessions : cycle de vie et contrôle |
 | [ADR-0208](0208-la-latence-de-l-ecran-se-mesure-par-un-message-du-protocole.md) | La latence de l'écran se mesure par un message du protocole, du navigateur au proxy | Proposé | Proxy écran RDP et VNC |

@@ -4,6 +4,7 @@ import { ScreenChannel, ScreenChoice, ScreenColorDepth, Session, SshTicket } fro
 import { SessionTicketPanel } from "@openbastion/ui";
 import { useAppTranslation } from "../../shared/i18n";
 import { SecretInjection } from "./SecretInjection";
+import { ShadowObservation } from "./ShadowObservation";
 import { GatedButton } from "../../shared/ui/GatedButton";
 import { screenChoiceClass } from "./sessions-classes";
 import { useSignedIn } from "../../shared/session";
@@ -98,6 +99,7 @@ export function SessionDetail({
       {session.status === "active" ? (
         <>
           <SecretInjection session={session} onConflict={onConflict} />
+          <ShadowObservation session={session} />
           {session.protocol === "rdp" && mayOpen ? (
             <fieldset className={screenChoiceClass} aria-describedby={`screen-choice-hint-${session.id}`}>
               <legend>{t("screen.choice.label")}</legend>

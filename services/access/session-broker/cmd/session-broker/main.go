@@ -143,11 +143,13 @@ func runService() {
 	if err != nil {
 		log.Fatalf("session-broker: RDP_VNC_PROXY_URLS: %v", err)
 	}
-	proxy, err := infrastructure.NewProtocolProxyRouter(map[string]*infrastructure.ProxyPool{"ssh": sshPool, "vnc": vncPool})
+	// RDP and VNC share the same RDP/VNC Proxy fleet. The protocol key remains
+	// explicit so policy, audit and session metadata retain the negotiated protocol.
+	proxy, err := infrastructure.NewProtocolProxyRouter(map[string]*infrastructure.ProxyPool{"ssh": sshPool, "rdp": vncPool, "vnc": vncPool})
 	if err != nil {
 		log.Fatalf("session-broker: proxy router: %v", err)
 	}
-	log.Printf("session-broker: proxy pools configured: SSH=%d, VNC=%d; RDP is not exposed", sshPool.Size(), vncPool.Size())
+	log.Printf("session-broker: proxy pools configured: SSH=%d, RDP=%d, VNC=%d", sshPool.Size(), vncPool.Size(), vncPool.Size())
 
 	svc := application.NewSessionBrokerService(store, authz, vault, audit, accounts, proxy).
 		// A granted session ended: the Vault rotates the account if it is post_use (ADR-0037).
@@ -167,6 +169,11 @@ func runService() {
 	ctx, stopWorkflowDispatch := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stopWorkflowDispatch()
 	go svc.RunWorkflowDispatch(ctx)
+	if pgStore != nil {
+		shadowAuditOutbox := application.NewShadowAuditOutboxDispatcher(pgStore, audit)
+		go shadowAuditOutbox.Run(ctx)
+		log.Printf("session-broker: durable Shadow lifecycle audit outbox enabled (at-least-once delivery)")
+	}
 	log.Printf("session-broker: sessions and requests past their end are expired every %ds, each expiry written to the audit", sweep)
 
 	// What the refused reads of one user may write to the audit (ADR-0020): a burst, then a
@@ -306,6 +313,14 @@ func runService() {
 		log.Printf("session-broker: no notification channel (BREAKGLASS_NOTIFY_URL is not set): approvers have to look at GET /sessions?status=pending_approval")
 	}
 	srv := interfaces.NewHTTPServer(svc)
+	if pgStore != nil {
+		// Shadow observation is enabled only with the durable, attested PostgreSQL repository.
+		shadowSvc := application.NewShadowService(store, pgStore, accounts, authz, mfaAction, audit).WithProxy(proxy)
+		srv.WithShadowService(shadowSvc)
+		go shadowSvc.RunExpiry(ctx)
+		go shadowSvc.RunLeaseRenewal(ctx)
+		log.Printf("session-broker: ADR-0205 Shadow request, consent, closure callback and deadline reconciliation enabled (RDP/VNC only)")
+	}
 
 	log.Printf("session-broker listening on :%s (HTTP/JSON — see /NOTES_SANDBOX.md)", port)
 	log.Printf("  -> authorization: %s", authzURL)

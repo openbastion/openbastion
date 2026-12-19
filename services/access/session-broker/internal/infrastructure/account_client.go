@@ -23,6 +23,14 @@ type AccountLookupHTTPClient struct {
 	Client *http.Client
 }
 
+type shadowPolicyResponseBody struct {
+	AccountID              string `json:"account_id"`
+	Enabled                bool   `json:"enabled"`
+	ConsentRequired        bool   `json:"consent_required"`
+	DefaultDurationMinutes int    `json:"default_duration_minutes"`
+	MaxDurationMinutes     int    `json:"max_duration_minutes"`
+}
+
 func (c *AccountLookupHTTPClient) GetAccount(ctx context.Context, accountID string) (targetHost, targetUser string, err error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.BaseURL+"/vault/v1/accounts/"+accountID, nil)
 	if err != nil {
@@ -92,6 +100,35 @@ func (c *AccountLookupHTTPClient) GetBrowserSFTPPolicy(ctx context.Context, acco
 		return domain.BrowserSFTPPolicy{}, err
 	}
 	return out.BrowserSFTPPolicy, nil
+}
+
+// GetShadowPolicy reads the dedicated Broker-only Vault projection (ADR-0205). It is
+// deliberately separate from account metadata and contains no credential material.
+func (c *AccountLookupHTTPClient) GetShadowPolicy(ctx context.Context, accountID string) (domain.ShadowPolicy, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.BaseURL+"/vault/v1/shadow-policy/"+url.PathEscape(accountID), nil)
+	if err != nil {
+		return domain.ShadowPolicy{}, err
+	}
+	resp, err := orDefault(c.Client).Do(req)
+	if err != nil {
+		return domain.ShadowPolicy{}, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return domain.ShadowPolicy{}, fmt.Errorf("get-shadow-policy: status %d", resp.StatusCode)
+	}
+	var out shadowPolicyResponseBody
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<10)).Decode(&out); err != nil {
+		return domain.ShadowPolicy{}, err
+	}
+	if out.AccountID != accountID || out.MaxDurationMinutes != domain.ShadowMaximumMinutes {
+		return domain.ShadowPolicy{}, fmt.Errorf("get-shadow-policy: response binding or hard limit mismatch")
+	}
+	policy := domain.ShadowPolicy{Enabled: out.Enabled, ConsentRequired: out.ConsentRequired, DefaultDurationMinutes: out.DefaultDurationMinutes}
+	if err := policy.Validate(); err != nil {
+		return domain.ShadowPolicy{}, err
+	}
+	return policy, nil
 }
 
 // GetSSHTunnelPolicy returns the account's exact SSH local-forwarding allowlist (ADR-0204).

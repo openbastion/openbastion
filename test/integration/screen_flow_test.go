@@ -35,6 +35,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -46,7 +47,90 @@ import (
 	"github.com/coder/websocket"
 	"github.com/openbastion/openbastion/pkg/mtls"
 	"github.com/openbastion/openbastion/pkg/mtls/pki"
+	recordingv1 "github.com/openbastion/openbastion/proto/recording/v1"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials"
 )
+
+// pauseBrokerProcesses simulates a complete Broker/renewal partition while leaving the
+// Proxy, Gateway-to-Proxy WebSockets and target session alive. The returned function resumes
+// every process and is safe to defer in failure paths.
+func pauseBrokerProcesses(t *testing.T, brokers []*mtlsProc) func() {
+	t.Helper()
+	paused := make([]*mtlsProc, 0, len(brokers))
+	for _, broker := range brokers {
+		if broker == nil || broker.cmd == nil || broker.cmd.Process == nil {
+			continue
+		}
+		if err := exec.Command("kill", "-STOP", strconv.Itoa(broker.cmd.Process.Pid)).Run(); err != nil {
+			for _, previous := range paused {
+				_ = exec.Command("kill", "-CONT", strconv.Itoa(previous.cmd.Process.Pid)).Run()
+			}
+			t.Fatalf("pause Session Broker process: %v", err)
+		}
+		paused = append(paused, broker)
+	}
+	if len(paused) == 0 {
+		t.Fatal("no Session Broker process available to pause")
+	}
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			for _, broker := range paused {
+				if err := exec.Command("kill", "-CONT", strconv.Itoa(broker.cmd.Process.Pid)).Run(); err != nil {
+					t.Errorf("resume Session Broker process: %v", err)
+				}
+			}
+		})
+	}
+}
+
+// waitForVideoRecorderGRPCReady proves the restarted recorder's gRPC service is
+// ready, not merely that its independent HTTP health listener has started. The
+// proxy's readiness gate calls this exact RPC before it can establish a session.
+func waitForProxyRecorderReady(t *testing.T, p *testPKI, endpoint string) {
+	t.Helper()
+	client := p.clientAs(t, mtls.AdminCLI)
+	waitUntil(t, 10*time.Second, "the proxy's own Video Recorder gRPC connection to recover at "+endpoint, func() bool {
+		status, _, err := call(client, http.MethodGet, endpoint+"/readyz", nil)
+		return err == nil && status == http.StatusOK
+	})
+}
+
+func waitForVideoRecorderGRPCReady(t *testing.T, p *testPKI, endpoint string) {
+	t.Helper()
+	runtime, err := mtls.SetupWith(mtls.RDPVNCProxy, mtls.Settings{
+		Mode: mtls.Required, CertFile: pki.CertFile(p.dir, mtls.RDPVNCProxy),
+		KeyFile: pki.KeyFile(p.dir, mtls.RDPVNCProxy), CAFile: pki.CAFile(p.dir),
+		TrustDomain: mtlsDomain, ReloadInterval: mtls.DefaultReloadInterval,
+	})
+	if err != nil {
+		t.Fatalf("configure Video Recorder readiness probe identity: %v", err)
+	}
+	tlsConfig, err := runtime.GRPCClientTLS(mtls.Peer{URL: endpoint, Service: mtls.VideoRecorder})
+	if err != nil {
+		t.Fatalf("configure Video Recorder readiness probe TLS: %v", err)
+	}
+	conn, err := grpc.NewClient(strings.TrimPrefix(endpoint, "https://"), grpc.WithTransportCredentials(credentials.NewTLS(tlsConfig)))
+	if err != nil {
+		t.Fatalf("create Video Recorder readiness probe: %v", err)
+	}
+	defer conn.Close()
+	client := recordingv1.NewVideoRecordingClient(conn)
+	deadline := time.Now().Add(10 * time.Second)
+	var lastErr error
+	for time.Now().Before(deadline) {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		response, callErr := client.CheckReadiness(ctx, &recordingv1.CheckVideoRecorderReadinessRequest{})
+		cancel()
+		if callErr == nil && response != nil && response.GetReady() {
+			return
+		}
+		lastErr = callErr
+		time.Sleep(100 * time.Millisecond)
+	}
+	t.Fatalf("restarted Video Recorder gRPC readiness did not recover: %v", lastErr)
+}
 
 func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t *testing.T) {
 	dsn := os.Getenv("TEST_DATABASE_URL")
@@ -137,30 +221,90 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 	}
 	start("./services/vault/password-vault/cmd/password-vault", "vault", "18841", mtls.PasswordVault, "SKIP_DEMO_SEED=1", "AUTHORIZATION_URL="+authzURL, "AUDIT_URL="+auditURL)
 	start("./services/recording-audit/audit-service/cmd/audit-service", "audit", "18842", mtls.AuditService)
+	brokerAuditURL := "https://127.0.0.1:18856"
+	brokerAudit := start("./services/recording-audit/audit-service/cmd/audit-service", "broker-audit", "18856", mtls.AuditService)
 	start("./services/access/authorization/cmd/authorization", "authz", "18843", mtls.Authorization)
 	mfaKey := testKMSKeyHex(t)
 	start("./services/access/authentication/cmd/authentication", "authn", "18847", mtls.Authentication, "SKIP_DEMO_SEED=1", "AUDIT_URL="+auditURL, "MFA_REQUIRED_ROLES=screen-stepup", "MFA_SECRET_KEY_HEX="+mfaKey)
 	start("./services/recording-audit/command-recorder/cmd/command-recorder", "command", "18849", mtls.CommandRecorder, "AUTHORIZATION_URL="+authzURL, "AUDIT_URL="+auditURL)
-	video := start("./services/recording-audit/video-recorder/cmd/video-recorder", "video", "18850", mtls.VideoRecorder,
-		"GRPC_PORT=18851", "DATABASE_URL="+dsn, "VIDEO_RECORDER_KMS_KEY_HEX="+strings.Repeat("ab", 32),
-		"S3_ENDPOINT="+store.URL, "S3_BUCKET=screens", "S3_ACCESS_KEY=test", "S3_SECRET_KEY=test-secret", "S3_ALLOW_HTTP=true", "S3_CREATE_BUCKET=true",
-		"AUTHORIZATION_URL="+authzURL, "AUDIT_URL="+auditURL)
-	proxy := start("./services/proxy/rdp-vnc-proxy/cmd/rdp-vnc-proxy", "screen-proxy", "18845", mtls.RDPVNCProxy,
-		"VAULT_URL="+vaultURL, "AUDIT_URL="+audit.URL, "VIDEO_RECORDER_GRPC_URL="+videoGRPCURL,
-		"TARGET_TLS_ROOTS_FILE="+rootsFile, "RDP_VNC_PROXY_PUBLIC_ENDPOINT=127.0.0.1:18845")
+	videoEnv := []string{
+		"GRPC_PORT=18851", "DATABASE_URL=" + dsn, "VIDEO_RECORDER_KMS_KEY_HEX=" + strings.Repeat("ab", 32),
+		"S3_ENDPOINT=" + store.URL, "S3_BUCKET=screens", "S3_ACCESS_KEY=test", "S3_SECRET_KEY=test-secret", "S3_ALLOW_HTTP=true", "S3_CREATE_BUCKET=true",
+		"AUTHORIZATION_URL=" + authzURL, "AUDIT_URL=" + auditURL,
+	}
+	video := start("./services/recording-audit/video-recorder/cmd/video-recorder", "video", "18850", mtls.VideoRecorder, videoEnv...)
+	proxySettings := func(publicEndpoint, callbackBrokerURL string) []string {
+		return []string{"VAULT_URL=" + vaultURL, "AUDIT_URL=" + audit.URL, "VIDEO_RECORDER_GRPC_URL=" + videoGRPCURL,
+			"TARGET_TLS_ROOTS_FILE=" + rootsFile, "SESSION_BROKER_URL=" + callbackBrokerURL,
+			"RDP_VNC_PROXY_PUBLIC_ENDPOINT=" + publicEndpoint}
+	}
+	proxy := start("./services/proxy/rdp-vnc-proxy/cmd/rdp-vnc-proxy", "screen-proxy", "18845", mtls.RDPVNCProxy, proxySettings("127.0.0.1:18845", brokerURL)...)
+	screenProxyURLs := screenProxyURL
+	haBrokerURL, haGatewayURL := "", ""
+	if real != nil {
+		// The real TigerVNC Shadow journey runs through a second independent Broker,
+		// Gateway and Proxy. Both Brokers share PostgreSQL and the same deterministic
+		// Proxy pool; the second Proxy reports lifecycle callbacks to Broker B.
+		haBrokerURL = "https://127.0.0.1:18854"
+		haGatewayURL = "http://127.0.0.1:18855"
+		secondProxyURL := "https://127.0.0.1:18853"
+		start("./services/proxy/rdp-vnc-proxy/cmd/rdp-vnc-proxy", "screen-proxy-ha", "18853", mtls.RDPVNCProxy, proxySettings("127.0.0.1:18853", haBrokerURL)...)
+		screenProxyURLs += "," + secondProxyURL
+	}
 	start("./services/proxy/ssh-proxy/cmd/ssh-proxy", "ssh-proxy", "18846", mtls.SSHProxy, "SSH_PORT=18852", "VAULT_URL="+vaultURL, "AUDIT_URL="+auditURL, "RECORDER_URL="+commandURL, "RECORDING_POLICY=required")
-	start("./services/access/session-broker/cmd/session-broker", "broker", "18844", mtls.SessionBroker,
-		"AUTHORIZATION_URL="+authzURL, "VAULT_URL="+vaultURL, "AUDIT_URL="+auditURL, "AUTHENTICATION_URL="+authnURL, "SSH_PROXY_URL=https://127.0.0.1:18846", "RDP_VNC_PROXY_URLS="+screenProxyURL)
-	gateway := startService(t, root, bin("./services/access/api-gateway/cmd/api-gateway", "gateway"), "18848", p.env(mtls.APIGateway,
-		"AUTHENTICATION_URL="+authnURL, "SESSION_BROKER_URL="+brokerURL, "VAULT_URL="+vaultURL,
-		"AUTHORIZATION_URL="+authzURL, "COMMAND_RECORDER_URL="+commandURL, "VIDEO_RECORDER_GRPC_URL="+videoGRPCURL,
-		"SESSION_REQUEST_BURST=100", "SESSION_ACTION_BURST=100", "VAULT_ACCOUNT_ACTION_BURST=100", "CLIENT_REQUEST_BURST=1000", "CLIENT_LOGIN_BURST=100")...)
+	metadataKeyPath := testMetadataKeyFile()
+	brokerSettings := []string{"DATABASE_URL=" + dsn, "SESSION_METADATA_HMAC_KEY_FILE=" + metadataKeyPath, "SESSION_METADATA_HMAC_KEY_ID=k1",
+		"AUTHORIZATION_URL=" + authzURL, "VAULT_URL=" + vaultURL, "AUDIT_URL=" + brokerAuditURL, "AUTHENTICATION_URL=" + authnURL,
+		"SSH_PROXY_URL=https://127.0.0.1:18846", "RDP_VNC_PROXY_URLS=" + screenProxyURLs}
+	broker := start("./services/access/session-broker/cmd/session-broker", "broker", "18844", mtls.SessionBroker, brokerSettings...)
+	brokerProcesses := []*mtlsProc{broker}
+	if real != nil {
+		haBroker := start("./services/access/session-broker/cmd/session-broker", "broker-ha", "18854", mtls.SessionBroker, brokerSettings...)
+		brokerProcesses = append(brokerProcesses, haBroker)
+	}
+	shadowAttachStore := "memory"
+	shadowRedisEnv := []string{}
+	if real != nil {
+		shadowAttachStore = "redis"
+		for _, name := range []string{
+			"SHADOW_ATTACH_REDIS_ADDR", "SHADOW_ATTACH_REDIS_USERNAME", "SHADOW_ATTACH_REDIS_PASSWORD",
+			"SHADOW_ATTACH_REDIS_NAMESPACE", "SHADOW_ATTACH_REDIS_TLS_SERVER_NAME", "SHADOW_ATTACH_REDIS_TLS_CA_FILE",
+			"SHADOW_ATTACH_REDIS_TLS_CERT_FILE", "SHADOW_ATTACH_REDIS_TLS_KEY_FILE", "SHADOW_ATTACH_REDIS_ENCRYPTION_KEY",
+		} {
+			value := os.Getenv(name)
+			if value == "" {
+				t.Fatalf("real TigerVNC Shadow HA journey requires %s", name)
+			}
+			shadowRedisEnv = append(shadowRedisEnv, name+"="+value)
+		}
+	}
+	gatewaySettings := func(upstream string) []string {
+		settings := p.env(mtls.APIGateway,
+			"AUTHENTICATION_URL="+authnURL, "SESSION_BROKER_URL="+upstream, "VAULT_URL="+vaultURL,
+			"AUTHORIZATION_URL="+authzURL, "COMMAND_RECORDER_URL="+commandURL, "VIDEO_RECORDER_GRPC_URL="+videoGRPCURL,
+			"OPENBASTION_ENV=test", "WEB_SHADOW_ATTACH_STORE="+shadowAttachStore,
+			"SESSION_REQUEST_BURST=100", "SESSION_ACTION_BURST=100", "VAULT_ACCOUNT_ACTION_BURST=100", "CLIENT_REQUEST_BURST=1000", "CLIENT_LOGIN_BURST=100")
+		return append(settings, shadowRedisEnv...)
+	}
+	gateway := startService(t, root, bin("./services/access/api-gateway/cmd/api-gateway", "gateway"), "18848", gatewaySettings(brokerURL)...)
 	outputs["gateway"] = gateway.out
+	if real != nil {
+		haGateway := startService(t, root, bin("./services/access/api-gateway/cmd/api-gateway", "gateway-ha"), "18855", gatewaySettings(haBrokerURL)...)
+		outputs["gateway-ha"] = haGateway.out
+	}
 	t.Cleanup(func() {
-		if t.Failed() {
-			t.Logf("video-recorder:\n%s\nrdp-vnc-proxy:\n%s", video.out.String(), proxy.out.String())
-			for _, name := range []string{"broker", "authn", "gateway"} {
-				t.Logf("%s (credential values redacted):\n%s", name, strings.ReplaceAll(outputs[name].String(), vaultSecret, "[REDACTED]"))
+		if !t.Failed() {
+			return
+		}
+		if video != nil && video.out != nil {
+			t.Logf("video-recorder:\n%s", video.out.String())
+		}
+		if proxy != nil && proxy.out != nil {
+			t.Logf("rdp-vnc-proxy:\n%s", proxy.out.String())
+		}
+		for _, name := range []string{"broker", "broker-ha", "authn", "gateway", "gateway-ha", "screen-proxy-ha"} {
+			if output := outputs[name]; output != nil {
+				t.Logf("%s (credential values redacted):\n%s", name, strings.ReplaceAll(output.String(), vaultSecret, "[REDACTED]"))
 			}
 		}
 	})
@@ -413,6 +557,340 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 			testScreenOperatorPaste(t, gatewayURL, api, operatorToken, auditorToken, mfa, real, "screen_real", "Op-Paste-7e", audit, store, outputs)
 		})
 		t.Run("the journey, against a real target", func(t *testing.T) { journey(t, "screen_real", nil, relay.openConnections) })
+		t.Run("ADR-0205 Shadow reuses the real TigerVNC connection and cannot send input", func(t *testing.T) {
+			if status := gatewayCreatePolicy(t, gatewayURL, adminToken, "screen-shadow-observer", "screen-stepup", "session-observe:account:screen_real_shadow", "allow", "test"); status != http.StatusCreated {
+				t.Fatalf("Shadow observe policy: %d", status)
+			}
+			onboard(t, "screen_real_shadow", relay.address, real.user, real.password, real.pin())
+			status, raw := api.call(adminToken, http.MethodPut, "/vault/accounts/screen_real_shadow/shadow-policy", map[string]any{
+				"enabled": true, "consentRequired": true, "defaultDurationMinutes": 30,
+			})
+			if status != http.StatusOK {
+				t.Fatalf("enable real VNC Shadow policy: %d %s", status, raw)
+			}
+			// Use a dedicated, not-yet-enrolled observer identity. The earlier real-VNC
+			// secret-injection journeys enroll screen-stepup; reusing it here would turn
+			// the enrollment-only helper's expected 401 into mfa=required.
+			if haGatewayURL == "" {
+				t.Fatal("real TigerVNC Shadow HA Gateway was not started")
+			}
+			mtlsCreateUser(t, admin, authnURL, "screen-shadow-observer", "shadow-stepup-password-123", []string{"screen-stepup"})
+			haAPI := screenAPI{t: t, url: haGatewayURL}
+			observerToken, observerSecret, observerEnrollment := mfaStepUpToken(t, haGatewayURL, authnURL, admin, "screen-shadow-observer", "shadow-stepup-password-123")
+			sessionID := newSession(t, "screen_real_shadow")
+			ownerAttach := api.connect(operatorToken, sessionID)
+			owner := dialScreen(t, gatewayURL, ownerAttach.path, ownerAttach.cookie)
+			defer owner.Close(websocket.StatusNormalClosure, "Shadow integration complete")
+			if hello := readScreen(t, owner); hello.kind != 2 || hello.helloSession != sessionID {
+				t.Fatalf("real VNC owner HELLO: %+v", hello)
+			}
+			if frame := readFrame(t, owner); len(frame.png) == 0 {
+				t.Fatal("real VNC owner received no initial frame")
+			}
+			defer func() { _, _ = api.call(operatorToken, http.MethodDelete, "/sessions/"+sessionID, nil) }()
+
+			resp, raw := haAPI.do(observerToken, http.MethodPost, "/sessions/"+sessionID+"/shadow-step-up", nil)
+			if resp.StatusCode != http.StatusOK {
+				t.Fatalf("real VNC Shadow step-up: %d %s", resp.StatusCode, raw)
+			}
+			var stepUp struct {
+				Challenge string `json:"challenge"`
+			}
+			if err := json.Unmarshal([]byte(raw), &stepUp); err != nil || stepUp.Challenge == "" {
+				t.Fatalf("real VNC Shadow step-up response: %s (%v)", raw, err)
+			}
+			proof := map[string]any{
+				"challenge": stepUp.Challenge, "factor": "totp",
+				"totp_code": totpCode(t, observerSecret, time.Unix((observerEnrollment+1)*30+1, 0)),
+			}
+			// A real Audit Service outage on the Broker transition path must fail closed for
+			// Shadow only: no observer attach is created and the requester's established
+			// TigerVNC connection and input stream remain usable.
+			if err := brokerAudit.cmd.Process.Kill(); err != nil {
+				t.Fatalf("stop Broker Audit Service: %v", err)
+			}
+			// Kill is the fault being injected; Wait consequently returns an ExitError
+			// for SIGKILL. Reap the child without treating that expected status as a test
+			// failure, then restart the same service below.
+			_ = brokerAudit.cmd.Wait()
+			baselineDuringAuditOutage := len(real.keySequence())
+			status, raw = haAPI.call(observerToken, http.MethodPost, "/sessions/"+sessionID+"/shadow-requests", map[string]any{
+				"justification": "Audit outage fail-closed probe", "ticketReference": "INC-ADR-0205-AUDIT-OUTAGE",
+				"durationMinutes": 5, "mfaProof": proof,
+			})
+			if status != http.StatusServiceUnavailable {
+				t.Fatalf("Shadow request while Broker Audit Service is down: %d %s, want 503", status, raw)
+			}
+			if relay.openConnections() != 1 {
+				t.Fatalf("Audit outage changed target connection count: got %d, want 1", relay.openConnections())
+			}
+			writeScreen(t, owner, inputKey(0x62, true))
+			writeScreen(t, owner, inputKey(0x62, false))
+			waitUntil(t, 5*time.Second, "requester input to remain active during Shadow audit outage", func() bool { return len(real.keySequence()) > baselineDuringAuditOutage })
+			brokerAudit = start("./services/recording-audit/audit-service/cmd/audit-service", "broker-audit-restarted", "18856", mtls.AuditService)
+
+			status, raw = haAPI.call(observerToken, http.MethodPost, "/sessions/"+sessionID+"/shadow-requests", map[string]any{
+				"justification": "Observe real TigerVNC incident without taking control", "ticketReference": "INC-ADR-0205-VNC",
+				"durationMinutes": 5, "mfaProof": proof,
+			})
+			if status != http.StatusCreated {
+				t.Fatalf("create real VNC Shadow request: %d %s", status, raw)
+			}
+			shadowID := jsonField(t, raw, "id")
+			status, raw = api.call(operatorToken, http.MethodPost, "/sessions/"+sessionID+"/shadow-requests/"+shadowID+"/decision", map[string]string{"decision": "approve"})
+			if status != http.StatusOK {
+				t.Fatalf("real VNC requester consent: %d %s", status, raw)
+			}
+			resp, raw = haAPI.do(observerToken, http.MethodPost, "/sessions/"+sessionID+"/shadow-attach-ticket", nil)
+			if resp.StatusCode != http.StatusCreated {
+				t.Fatalf("real VNC Shadow attach ticket: %d %s", resp.StatusCode, raw)
+			}
+			var ticket struct {
+				Ticket string `json:"ticket"`
+			}
+			if err := json.Unmarshal([]byte(raw), &ticket); err != nil || ticket.Ticket == "" {
+				t.Fatalf("real VNC Shadow ticket response: %s (%v)", raw, err)
+			}
+			cookie := regexp.MustCompile(`ob_shadow_attach=([^;]+)`).FindStringSubmatch(resp.Header.Get("Set-Cookie"))
+			if cookie == nil || !strings.Contains(resp.Header.Get("Set-Cookie"), "HttpOnly") || !strings.Contains(resp.Header.Get("Set-Cookie"), "SameSite=Strict") {
+				t.Fatalf("unsafe real VNC Shadow cookie: %q", resp.Header.Get("Set-Cookie"))
+			}
+			wsURL := "ws" + strings.TrimPrefix(haGatewayURL, "http") + "/sessions/" + sessionID + "/shadow"
+			headers := http.Header{"Cookie": []string{"ob_shadow_attach=" + cookie[1]}, "Origin": []string{haGatewayURL}}
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			defer cancel()
+			observer, _, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{HTTPHeader: headers, Subprotocols: []string{"openbastion.shadow.v1"}})
+			if err != nil {
+				t.Fatalf("real VNC Shadow websocket: %v", err)
+			}
+			observer.SetReadLimit(8 << 20)
+			first, _ := json.Marshal(map[string]string{"ticket": ticket.Ticket})
+			if err := observer.Write(ctx, websocket.MessageText, first); err != nil {
+				t.Fatal(err)
+			}
+			if hello := readScreenWithin(t, observer, 10*time.Second); hello.kind != 2 || hello.helloSession != sessionID || hello.helloPasteKey != nil || hello.helloFlags&helloPaste != 0 {
+				t.Fatalf("real VNC Shadow HELLO contains an input capability: %+v", hello)
+			}
+			if relay.openConnections() != 1 {
+				t.Fatalf("Shadow opened another TigerVNC connection: got %d, want 1", relay.openConnections())
+			}
+
+			// The owner sends input through the existing session; the independent X11 test driver
+			// then changes visible pixels. The observer must receive that frame from the same RFB stream.
+			baselineKeys := len(real.keySequence())
+			writeScreen(t, owner, inputKey(0x61, true))
+			writeScreen(t, owner, inputKey(0x61, false))
+			waitUntil(t, 5*time.Second, "owner key to reach the real TigerVNC X11 input surface", func() bool { return len(real.keySequence()) > baselineKeys })
+			// xev proves that the owner key reached X11, but key events need not repaint any
+			// pixels. Change the root background so TigerVNC must publish a new framebuffer.
+			real.changeDesktop(t)
+			if frame := readFrame(t, observer); len(frame.png) == 0 {
+				t.Fatal("real VNC Shadow observer received no refreshed frame")
+			}
+			if relay.openConnections() != 1 {
+				t.Fatalf("Shadow changed the TigerVNC target connection count: got %d, want 1", relay.openConnections())
+			}
+
+			// A forged observer key is rejected at the Shadow WebSocket and never reaches X11.
+			beforeForgedInput := len(real.keySequence())
+			if err := observer.Write(ctx, websocket.MessageBinary, inputKey(0x64, true)); err != nil {
+				t.Fatal(err)
+			}
+			_, _, readErr := observer.Read(ctx)
+			if websocket.CloseStatus(readErr) != websocket.StatusPolicyViolation {
+				t.Fatalf("real VNC Shadow accepted an input message: %v", readErr)
+			}
+			_ = observer.Close(websocket.StatusNormalClosure, "observer input rejected")
+			time.Sleep(200 * time.Millisecond)
+			if got := len(real.keySequence()); got != beforeForgedInput {
+				t.Fatalf("forged observer key reached real TigerVNC: key count before=%d after=%d", beforeForgedInput, got)
+			}
+
+			// Re-open a fresh observation after the rejected-input case. The requester
+			// revokes it through Gateway/Broker A while the observer is attached through
+			// the independent Gateway/Broker B. This exercises the real TigerVNC stream,
+			// not only the RDP cross-replica revocation harness.
+			waitUntil(t, 10*time.Second, "first real VNC Shadow callback to persist its terminal state", func() bool {
+				status, current := haAPI.call(observerToken, http.MethodGet, "/sessions/"+sessionID+"/shadow-requests", nil)
+				if status != http.StatusOK {
+					return false
+				}
+				var result struct {
+					Request struct {
+						Status string `json:"status"`
+					} `json:"request"`
+				}
+				return json.Unmarshal([]byte(current), &result) == nil && result.Request.Status == "ended"
+			})
+			// The first request consumed the enrollment-adjacent TOTP step. Wait before
+			// creating the next challenge: Authentication rejects account-wide TOTP
+			// replays, and a challenge created before the wait could expire.
+			waitUntil(t, 65*time.Second, "a fresh TOTP step after the first Shadow request", func() bool {
+				return time.Now().Unix()/30 > observerEnrollment+1
+			})
+			resp, raw = haAPI.do(observerToken, http.MethodPost, "/sessions/"+sessionID+"/shadow-step-up", nil)
+			if resp.StatusCode != http.StatusOK {
+				t.Fatalf("second real VNC Shadow step-up: %d %s", resp.StatusCode, raw)
+			}
+			if err := json.Unmarshal([]byte(raw), &stepUp); err != nil || stepUp.Challenge == "" {
+				t.Fatalf("second real VNC step-up response: %s (%v)", raw, err)
+			}
+			proof = map[string]any{"challenge": stepUp.Challenge, "factor": "totp", "totp_code": totpCode(t, observerSecret, time.Unix((time.Now().Unix()/30)*30+1, 0))}
+			status, raw = haAPI.call(observerToken, http.MethodPost, "/sessions/"+sessionID+"/shadow-requests", map[string]any{
+				"justification": "Verify requester revocation across real TigerVNC HA replicas", "ticketReference": "INC-ADR-0205-VNC-REVOKE",
+				"durationMinutes": 5, "mfaProof": proof,
+			})
+			if status != http.StatusCreated {
+				t.Fatalf("create second real VNC Shadow request: %d %s", status, raw)
+			}
+			secondShadowID := jsonField(t, raw, "id")
+			status, raw = api.call(operatorToken, http.MethodPost, "/sessions/"+sessionID+"/shadow-requests/"+secondShadowID+"/decision", map[string]string{"decision": "approve"})
+			if status != http.StatusOK {
+				t.Fatalf("second real VNC requester consent: %d %s", status, raw)
+			}
+			resp, raw = haAPI.do(observerToken, http.MethodPost, "/sessions/"+sessionID+"/shadow-attach-ticket", nil)
+			if resp.StatusCode != http.StatusCreated {
+				t.Fatalf("second real VNC Shadow attach ticket: %d %s", resp.StatusCode, raw)
+			}
+			var secondTicket struct {
+				Ticket string `json:"ticket"`
+			}
+			if err := json.Unmarshal([]byte(raw), &secondTicket); err != nil || secondTicket.Ticket == "" {
+				t.Fatalf("second real VNC ticket: %s (%v)", raw, err)
+			}
+			secondCookie := regexp.MustCompile(`ob_shadow_attach=([^;]+)`).FindStringSubmatch(resp.Header.Get("Set-Cookie"))
+			if secondCookie == nil {
+				t.Fatalf("second real VNC Shadow cookie missing: %q", resp.Header.Get("Set-Cookie"))
+			}
+			secondHeaders := http.Header{"Cookie": []string{"ob_shadow_attach=" + secondCookie[1]}, "Origin": []string{haGatewayURL}}
+			// The first attachment context has a 20-second deadline and is intentionally
+			// older than the fresh-TOTP wait above. Give the second attachment its own
+			// bounded context instead of reusing an already-expired deadline.
+			secondCtx, secondCancel := context.WithTimeout(context.Background(), 45*time.Second)
+			defer secondCancel()
+			secondObserver, _, err := websocket.Dial(secondCtx, wsURL, &websocket.DialOptions{HTTPHeader: secondHeaders, Subprotocols: []string{"openbastion.shadow.v1"}})
+			if err != nil {
+				t.Fatalf("second real VNC Shadow websocket: %v", err)
+			}
+			secondObserver.SetReadLimit(8 << 20)
+			secondHello, _ := json.Marshal(map[string]string{"ticket": secondTicket.Ticket})
+			if err := secondObserver.Write(secondCtx, websocket.MessageText, secondHello); err != nil {
+				t.Fatal(err)
+			}
+			if hello := readScreenWithin(t, secondObserver, 10*time.Second); hello.kind != 2 || hello.helloSession != sessionID {
+				t.Fatalf("second real VNC Shadow HELLO: %+v", hello)
+			}
+			// Shadow subscriptions receive subsequent recorder-acknowledged frames, not a
+			// historical framebuffer replay. Force a fresh desktop update after the second
+			// observer is attached so this assertion tests the live shared RFB stream.
+			real.changeDesktop(t)
+			if frame := readFrame(t, secondObserver); len(frame.png) == 0 {
+				t.Fatal("second real VNC Shadow observer received no recorded frame")
+			}
+			if relay.openConnections() != 1 {
+				t.Fatalf("second Shadow opened another TigerVNC connection: got %d, want 1", relay.openConnections())
+			}
+			// Hold the real observer beyond the 15-second Proxy lease. The two independent
+			// Broker replicas must renew the same persisted lease; without a successful
+			// heartbeat, the Proxy would close this WebSocket locally at the deadline.
+			time.Sleep(17 * time.Second)
+			status, raw = haAPI.call(observerToken, http.MethodGet, "/sessions/"+sessionID+"/shadow-requests", nil)
+			if status != http.StatusOK || !strings.Contains(raw, `"status":"active"`) {
+				t.Fatalf("Shadow request did not remain active after two Proxy lease periods: %d %s", status, raw)
+			}
+			real.changeDesktop(t)
+			if frame := readFrame(t, secondObserver); len(frame.png) == 0 {
+				t.Fatal("real TigerVNC observer WebSocket expired despite Broker lease renewal")
+			}
+			// Freeze both independent Brokers after the healthy-renewal proof above.
+			// The Proxy must expire the observer locally within one lease, even though
+			// no Broker can renew or receive the close callback during this partition.
+			resumeBrokers := pauseBrokerProcesses(t, brokerProcesses)
+			brokerResumed := false
+			defer func() {
+				if !brokerResumed {
+					resumeBrokers()
+				}
+			}()
+			endDeadline := time.Now().Add(20 * time.Second)
+			var leaseEnd screenMessage
+			for leaseEnd.kind != 3 {
+				remaining := time.Until(endDeadline)
+				if remaining <= 0 {
+					t.Fatal("Shadow observer did not receive lease-expiry END during Broker partition")
+				}
+				message := readScreenWithin(t, secondObserver, remaining)
+				if message.kind == 3 {
+					leaseEnd = message
+				}
+			}
+			if !strings.Contains(leaseEnd.endText, "shadow_lease_expired") {
+				t.Fatalf("Broker partition did not produce the expected lease-expiry END: %+v", leaseEnd)
+			}
+			// The Proxy sends END before its bounded Broker callback attempt completes;
+			// let that callback timeout while both Brokers are still stopped.
+			time.Sleep(9 * time.Second)
+			partitionReadCtx, partitionReadCancel := context.WithTimeout(context.Background(), 5*time.Second)
+			_, _, partitionReadErr := secondObserver.Read(partitionReadCtx)
+			if partitionReadErr == nil || partitionReadCtx.Err() != nil {
+				partitionReadCancel()
+				t.Fatalf("Proxy did not close the observer WebSocket after lease-expiry END: %v", partitionReadErr)
+			}
+			partitionReadCancel()
+			_ = secondObserver.Close(websocket.StatusNormalClosure, "Proxy lease expired during Broker partition")
+			// The owner WebSocket is independent of the Broker lease and must still reach X11.
+			ownerKeysDuringPartition := len(real.keySequence())
+			writeScreen(t, owner, inputKey(0x63, true))
+			writeScreen(t, owner, inputKey(0x63, false))
+			waitUntil(t, 5*time.Second, "owner input to continue while both Brokers are partitioned", func() bool { return len(real.keySequence()) > ownerKeysDuringPartition })
+			if relay.openConnections() != 1 {
+				t.Fatalf("Proxy lease expiry closed the primary TigerVNC connection: got %d, want 1", relay.openConnections())
+			}
+			// The bounded callback has now exhausted while the Brokers were stopped;
+			// the subsequent actor-driven revoke is authoritative after recovery.
+			resumeBrokers()
+			brokerResumed = true
+			waitUntil(t, 10*time.Second, "Session Broker replicas to resume after the partition", func() bool {
+				status, _ := api.call(operatorToken, http.MethodGet, "/sessions/"+sessionID, nil)
+				return status == http.StatusOK
+			})
+			// The original requester now reconciles/revokes the detached observation
+			// through Gateway A. This must not close the primary session.
+			status, raw = api.call(operatorToken, http.MethodPost, "/sessions/"+sessionID+"/shadow-requests/"+secondShadowID+"/end", nil)
+			if status != http.StatusOK {
+				t.Fatalf("real VNC requester revoke after Broker partition: %d %s", status, raw)
+			}
+			// Revoking Shadow never terminates the requester's original screen session.
+			ownerKeys := len(real.keySequence())
+			writeScreen(t, owner, inputKey(0x62, true))
+			writeScreen(t, owner, inputKey(0x62, false))
+			waitUntil(t, 5*time.Second, "owner input to continue after cross-replica Shadow revoke", func() bool { return len(real.keySequence()) > ownerKeys })
+			if relay.openConnections() != 1 {
+				t.Fatalf("Shadow revoke changed the owner target connection count: got %d, want 1", relay.openConnections())
+			}
+			// The requester-driven revoke is committed by the Broker as "revoked".
+			// The Proxy close callback is deliberately idempotent and must not rewrite
+			// that authoritative actor-driven terminal state to "ended".
+			waitUntil(t, 10*time.Second, "real VNC requester revocation to reach the HA Broker", func() bool {
+				status, current := haAPI.call(observerToken, http.MethodGet, "/sessions/"+sessionID+"/shadow-requests", nil)
+				if status != http.StatusOK {
+					return false
+				}
+				var result struct {
+					Request struct {
+						Status string `json:"status"`
+					} `json:"request"`
+				}
+				if json.Unmarshal([]byte(current), &result) != nil {
+					return false
+				}
+				return result.Request.Status == "revoked"
+			})
+			status, raw = api.call(operatorToken, http.MethodGet, "/sessions/"+sessionID, nil)
+			if status != http.StatusOK || !strings.Contains(raw, "active") {
+				t.Fatalf("real VNC owner session ended with its observer: %d %s", status, raw)
+			}
+		})
 		t.Run("a real target refuses a wrong password, and the operator is told so without detail", func(t *testing.T) {
 			onboard(t, "screen_real_wrong", relay.address, real.user, wrongPasswordFor(real), real.pin())
 			if end := refused(t, "screen_real_wrong"); end != "target_auth_failed" {
@@ -538,21 +1016,103 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 		}
 	})
 
-	// Last: it stops the recorder.
-	t.Run("a recorder that is down refuses the session before the target is contacted", func(t *testing.T) {
+	// Last: lose the real Video Recorder while a graphical session is live, then restart it.
+	// The proxy must not forward a frame it cannot durably record; the target and session close,
+	// and a fresh session can record again after the same durable service is restarted.
+	t.Run("Video Recorder process loss is fail-closed and process restart restores recording", func(t *testing.T) {
 		api := api.in(t)
 		id := newSession(t, "screen_good")
-		before := good.connections()
-		_ = video.cmd.Process.Kill()
-		_, _ = video.cmd.Process.Wait()
-		status, raw := api.call(operatorToken, http.MethodPost, "/sessions/"+id+"/connect", nil)
+		attach := api.connect(operatorToken, id)
+		owner := dialScreen(t, gatewayURL, attach.path, attach.cookie)
+		defer owner.Close(websocket.StatusNormalClosure, "recorder outage test complete")
+		if hello := readScreen(t, owner); hello.kind != 2 || hello.helloSession != id {
+			t.Fatalf("owner HELLO before recorder outage: %+v", hello)
+		}
+		if frame := readFrame(t, owner); len(frame.png) == 0 {
+			t.Fatal("owner received no initial durable frame")
+		}
+		before := good.openConnections()
+		if before != 1 {
+			t.Fatalf("target connections before recorder outage = %d, want exactly one", before)
+		}
+		stopService(t, video.runningService)
+		// Keep producing framebuffer updates until the Proxy observes the broken gRPC
+		// stream. A single update can be consumed before TCP reports the process loss.
+		stopChanges := make(chan struct{})
+		defer close(stopChanges)
+		go func() {
+			ticker := time.NewTicker(250 * time.Millisecond)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-stopChanges:
+					return
+				case <-ticker.C:
+					good.change()
+				}
+			}
+		}()
+		good.change()
+		end := readUntilEndWithin(t, owner, 10*time.Second)
+		if end.endText != "recording_lost" {
+			t.Fatalf("screen after Video Recorder process loss: END=%q, want recording_lost", end.endText)
+		}
+		waitUntil(t, 5*time.Second, "the target connection to close after recorder loss", func() bool { return good.openConnections() == 0 })
+		waitUntil(t, 5*time.Second, "the recording loss to be audited", func() bool { return audit.saw("session.recording_lost", id) })
+
+		// A new session cannot obtain an attach ticket while the durable recorder is absent.
+		refusedID := newSession(t, "screen_good")
+		beforeRefusal := good.connections()
+		status, raw := api.call(operatorToken, http.MethodPost, "/sessions/"+refusedID+"/connect", nil)
 		if status != http.StatusServiceUnavailable {
 			t.Fatalf("connect without a recorder: %d %s", status, raw)
 		}
-		if good.connections() != before {
+		if good.connections() != beforeRefusal {
 			t.Fatal("the target was contacted without a recorder")
 		}
-		waitUntil(t, 5*time.Second, "the refusal on the record", func() bool { return audit.saw("session.recording_unavailable", id) })
+		waitUntil(t, 5*time.Second, "the refused connection to be audited", func() bool { return audit.saw("session.recording_unavailable", refusedID) })
+
+		// Restart the same binary against the same PostgreSQL, object store and KEK.
+		video = start("./services/recording-audit/video-recorder/cmd/video-recorder", "video", "18850", mtls.VideoRecorder, videoEnv...)
+		waitForVideoRecorderGRPCReady(t, p, videoGRPCURL)
+		// The independent gRPC probe proves the restarted service is alive. Each
+		// proxy must also prove that its existing, long-lived gRPC ClientConn has
+		// recovered; a fresh probe alone cannot establish that after a process loss.
+		for _, endpoint := range strings.Split(screenProxyURLs, ",") {
+			waitForProxyRecorderReady(t, p, endpoint)
+		}
+		recoveredID := newSession(t, "screen_good")
+		recoveredAttach := api.connect(operatorToken, recoveredID)
+		recovered := dialScreen(t, gatewayURL, recoveredAttach.path, recoveredAttach.cookie)
+		defer recovered.Close(websocket.StatusNormalClosure, "recorder recovery test complete")
+		if hello := readScreen(t, recovered); hello.kind != 2 || hello.helloSession != recoveredID {
+			t.Fatalf("owner HELLO after Video Recorder restart: %+v", hello)
+		}
+		first := readFrame(t, recovered)
+		good.change()
+		if frame := readFrame(t, recovered); len(frame.png) == 0 {
+			t.Fatal("recovered Video Recorder did not acknowledge a subsequent frame")
+		}
+		status, raw = api.call(operatorToken, http.MethodDelete, "/sessions/"+recoveredID, nil)
+		if status/100 != 2 {
+			t.Fatalf("end recovered recording session: %d %s", status, raw)
+		}
+		if end := readUntilEnd(t, recovered); end.endText != "session_revoked" {
+			t.Fatalf("recovered session END=%q, want session_revoked", end.endText)
+		}
+		var replay struct {
+			Frames []struct {
+				FrameData string `json:"frameData"`
+			} `json:"frames"`
+		}
+		waitUntil(t, 10*time.Second, "the restarted recorder's durable segment to be readable", func() bool {
+			status, raw = api.call(auditorToken, http.MethodGet, "/sessions/"+recoveredID+"/recording/video/segments/1", nil)
+			return status == http.StatusOK && json.Unmarshal([]byte(raw), &replay) == nil && len(replay.Frames) > 0
+		})
+		replayed, err := base64.StdEncoding.DecodeString(replay.Frames[0].FrameData)
+		if err != nil || !bytes.Equal(replayed, first.png) {
+			t.Fatalf("restarted recorder replay differs from the acknowledged first frame: decode=%v replay=%d original=%d", err, len(replayed), len(first.png))
+		}
 	})
 }
 
@@ -719,8 +1279,13 @@ func readUntilEnd(t *testing.T, conn *websocket.Conn) screenMessage {
 
 func readUntilEndWithin(t *testing.T, conn *websocket.Conn, limit time.Duration) screenMessage {
 	t.Helper()
+	deadline := time.Now().Add(limit)
 	for {
-		if m := readScreenWithin(t, conn, limit); m.kind == 3 {
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
+			t.Fatalf("waiting for screen END exceeded %s", limit)
+		}
+		if m := readScreenWithin(t, conn, remaining); m.kind == 3 {
 			return m
 		}
 	}
@@ -768,11 +1333,33 @@ type realVNCTarget struct {
 	address, user, password string
 	certPEM                 []byte
 	fingerprint, domain     string
+	display                 string
 	inputLogPath            string
+	desktopChanges          uint64
 }
 
 func (r *realVNCTarget) pin() *pinnedTarget {
 	return &pinnedTarget{fingerprint: r.fingerprint, domain: r.domain}
+}
+
+// changeDesktop forces a real, visible X11 root-window update. Keyboard input alone does not
+// guarantee a framebuffer change (xev observes keys without drawing anything).
+func (r *realVNCTarget) changeDesktop(t *testing.T) {
+	t.Helper()
+	if r == nil || r.display == "" {
+		t.Fatal("the real VNC target did not publish its X11 display")
+	}
+	// Alternate between visibly different final framebuffers. Reapplying the same
+	// two colors on every call ended on the same color and could produce no new
+	// recorder-acknowledged frame, making later Shadow liveness checks time out.
+	colors := [...]string{"#17324d", "#d14e27"}
+	color := colors[r.desktopChanges%uint64(len(colors))]
+	r.desktopChanges++
+	cmd := exec.Command("xsetroot", "-solid", color)
+	cmd.Env = append(os.Environ(), "DISPLAY="+r.display)
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("changing the real TigerVNC desktop to %s: %v: %s", color, err, output)
+	}
 }
 
 // keySequence reads KeyPress keysyms observed by xev on the real TigerVNC server's X root window.
@@ -825,7 +1412,8 @@ func realVNCTargetFromEnv(t *testing.T) *realVNCTarget {
 	}
 	return &realVNCTarget{
 		address: address, user: os.Getenv("OPENBASTION_VNC_USER"), password: os.Getenv("OPENBASTION_VNC_AUTH"),
-		certPEM: certPEM, fingerprint: os.Getenv("OPENBASTION_VNC_PIN"), domain: os.Getenv("OPENBASTION_VNC_SERVER_NAME"), inputLogPath: inputLogPath,
+		certPEM: certPEM, fingerprint: os.Getenv("OPENBASTION_VNC_PIN"), domain: os.Getenv("OPENBASTION_VNC_SERVER_NAME"),
+		display: os.Getenv("OPENBASTION_VNC_DISPLAY"), inputLogPath: inputLogPath,
 	}
 }
 

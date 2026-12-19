@@ -849,3 +849,51 @@ func TestPostgresStore_SSHTunnelPolicyRoundTripsAndCanBeCleared(t *testing.T) {
 		}
 	}
 }
+
+func TestPostgresStore_ShadowPolicyDefaultsAndRoundTrips(t *testing.T) {
+	db := testDB(t)
+	store := infrastructure.NewPostgresStore(db)
+	ctx := context.Background()
+	id := uniqueID("shadow_policy")
+	if err := store.Create(ctx, &domain.PrivilegedAccount{ID: id, Name: id, Username: "Administrator", TargetHost: id + ":3389", Protocol: "rdp", RotationPolicy: domain.RotationManual}); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	initial, err := store.GetShadowPolicy(ctx, id)
+	if err != nil || initial != domain.DefaultShadowPolicy() {
+		t.Fatalf("default policy = %+v, err=%v", initial, err)
+	}
+	account, err := store.Get(ctx, id)
+	if err != nil || account.ShadowPolicy != domain.DefaultShadowPolicy() {
+		t.Fatalf("account Shadow policy projection = %+v, err=%v", account.ShadowPolicy, err)
+	}
+	want := domain.ShadowPolicy{Enabled: true, ConsentRequired: false, DefaultDurationMinutes: 45}
+	if err := store.SetShadowPolicy(ctx, id, want); err != nil {
+		t.Fatalf("SetShadowPolicy: %v", err)
+	}
+	got, err := store.GetShadowPolicy(ctx, id)
+	if err != nil || got != want {
+		t.Fatalf("round-trip policy = %+v, err=%v", got, err)
+	}
+	if _, err := store.GetShadowPolicy(ctx, "missing-account"); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("unknown account = %v", err)
+	}
+	sshID := uniqueID("shadow_ssh")
+	if err := store.Create(ctx, &domain.PrivilegedAccount{ID: sshID, Name: sshID, Username: "root", TargetHost: sshID + ":22", Protocol: "ssh", RotationPolicy: domain.RotationManual}); err != nil {
+		t.Fatalf("Create SSH: %v", err)
+	}
+	if _, err := store.GetShadowPolicy(ctx, sshID); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("SSH account policy read = %v", err)
+	}
+	if err := store.SetShadowPolicy(ctx, sshID, want); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("SSH account policy write = %v", err)
+	}
+	if _, err := db.ExecContext(ctx, `UPDATE privileged_accounts SET shadow_enabled=TRUE WHERE id=$1`, sshID); err == nil {
+		t.Fatal("database allowed Shadow to be enabled on an SSH account")
+	}
+	if err := store.SetShadowPolicy(ctx, "missing-account", want); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("unknown account policy write = %v", err)
+	}
+	if _, err := db.ExecContext(ctx, `UPDATE privileged_accounts SET shadow_default_duration_minutes=61 WHERE id=$1`, id); err == nil {
+		t.Fatal("database accepted duration above hard cap")
+	}
+}

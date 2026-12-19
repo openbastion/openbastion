@@ -10,6 +10,11 @@ func TestCallerRules(t *testing.T) {
 	mtlstest.Check(t, CallerRules(), []mtlstest.Case{
 		// ADR-0003, as a table: whoever authorizes a scope cannot redeem it...
 		mtlstest.Allow("session-broker", "POST", "/vault/v1/authorize-scope"),
+		mtlstest.Allow("session-broker", "GET", "/vault/v1/shadow-policy/rdp-1"),
+		mtlstest.Deny("api-gateway", "GET", "/vault/v1/shadow-policy/rdp-1"),
+		mtlstest.Deny("ssh-proxy", "GET", "/vault/v1/shadow-policy/rdp-1"),
+		mtlstest.Deny("session-broker", "PUT", "/vault/v1/accounts/rdp-1/shadow-policy"),
+		mtlstest.Allow("api-gateway", "PUT", "/vault/v1/accounts/rdp-1/shadow-policy"),
 		mtlstest.Deny("session-broker", "POST", "/vault/v1/fetch-credential"),
 		// ...and whoever redeems it cannot authorize one.
 		mtlstest.Allow("ssh-proxy", "POST", "/vault/v1/fetch-credential"),
@@ -35,6 +40,8 @@ func TestCallerRules(t *testing.T) {
 		mtlstest.Deny("ssh-proxy", "GET", "/vault/v1/usable-accounts"),
 		mtlstest.Deny("admin-cli", "GET", "/vault/v1/usable-accounts"),
 		mtlstest.Allow("api-gateway", "GET", "/vault/v1/accounts/acc_1"),
+		mtlstest.Allow("api-gateway", "GET", "/vault/v1/accounts/acc_1/shadow-policy"),
+		mtlstest.Deny("session-broker", "GET", "/vault/v1/accounts/acc_1/shadow-policy"),
 		mtlstest.Allow("api-gateway", "DELETE", "/vault/v1/accounts/acc_1"),
 		mtlstest.Deny("session-broker", "POST", "/vault/v1/onboard-account"),
 		mtlstest.Deny("session-broker", "POST", "/vault/v1/rotate"),
@@ -58,6 +65,9 @@ func TestEveryRegisteredRouteHasACaller(t *testing.T) {
 		{Method: "POST", Path: "/vault/v1/authorize-scope"}, {Method: "POST", Path: "/vault/v1/fetch-credential"},
 		{Method: "POST", Path: "/vault/v1/onboard-account"}, {Method: "POST", Path: "/vault/v1/rotate"},
 		{Method: "GET", Path: "/vault/v1/accounts"}, {Method: "GET", Path: "/vault/v1/accounts/acc_1"},
+		{Method: "GET", Path: "/vault/v1/accounts/acc_1/shadow-policy"},
+		{Method: "GET", Path: "/vault/v1/shadow-policy/rdp-1"},
+		{Method: "PUT", Path: "/vault/v1/accounts/rdp-1/shadow-policy"},
 		{Method: "GET", Path: "/vault/v1/usable-accounts"},
 		{Method: "DELETE", Path: "/vault/v1/accounts/acc_1"}, {Method: "GET", Path: "/healthz"},
 	})

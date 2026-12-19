@@ -15,7 +15,28 @@ New-Item -ItemType Directory -Force $events | Out-Null
 # On Windows Server 2019 (#414, run 47701428927) the pinned certificate was presented, and then
 # rdp-ready.txt never came, for 67 minutes; the log, then in C:\OEM alone, said nothing to anyone.
 $log = Join-Path $events 'run-setup.log'
-function Say($text) { "$(Get-Date -Format o) $text" | Add-Content $log }
+function Say($text) {
+  # The SYSTEM export task copies rdp-events to the share every 30 s. Windows may briefly deny
+  # Add-Content while Copy-Item reads run-setup.log; diagnostics must never stop the RDP setup.
+  $line = "$(Get-Date -Format o) $text"
+  for ($attempt = 1; $attempt -le 20; $attempt++) {
+    try {
+      Add-Content -LiteralPath $log -Value $line -ErrorAction Stop
+      return
+    } catch {
+      $failure = $_
+      if ($attempt -eq 20) {
+        # Keep a local fallback outside rdp-events, so the exporter cannot contend for this file.
+        try {
+          Add-Content -LiteralPath 'C:\OEM\run-setup-fallback.log' -Value "$line (rdp-events log unavailable: $failure)" -ErrorAction SilentlyContinue
+        } catch { }
+        Write-Output "run-setup logging fallback: $line"
+        return
+      }
+      Start-Sleep -Milliseconds 250
+    }
+  }
+}
 # What the base image's own run left must not say anything of this one.
 Remove-Item (Join-Path $events 'rdp-ready.txt'), (Join-Path $events 'base-done.txt'), $log -Force -ErrorAction SilentlyContinue
 Say 'run-setup.ps1 started'
