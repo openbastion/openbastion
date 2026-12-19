@@ -731,3 +731,14 @@
 - Contre-épreuve : la planche, où `foundation.css` perd le survol et le focus des contrôles, donne 442 écarts (bordure et ombre au focus, bordure au survol).
 - CSS construite : Admin UI de 157,31 à 157,42 ko, portail de 101,86 à 101,97 ko (les noms des jetons sont plus longs que les alias).
 - `make ui-test ui-build` est vert : 524 tests pour l'Admin UI, 319 pour le portail.
+
+**Note du 19 décembre 2026 (famille 42, `main` nu)** — Quarante-deuxième famille, mesurée le 19 décembre 2026, sixième tranche de la section 03 de `styles.css` : le `<main>` nu (une colonne centrée de 76rem au plus, avec son retrait) et son retrait du bas réduit sous 760 px. Comme le bouton nu et les éléments des formulaires (familles 40 et 41), ce sont des défauts de l'élément : ils passent dans `foundation.css`, après les formulaires, déclaration pour déclaration. Aucun alias n'y figurait.
+- **Ce que le déplacement change dans la cascade :** rien d'observable. À (0,0,1), ces règles perdaient déjà contre toute classe, et aucune règle de même poids des primitives ou des utilitaires ne vise l'élément `main`. Les deux seuls `<main>` des sources, celui du shell (`AppContent`) et celui de la page de connexion (`AuthShell`), posent leur largeur, leur largeur maximale, leur marge et leur retrait par leurs propres utilitaires, à toutes les largeurs. Les règles restent pour un `<main>` nu ; les retirer aurait été un choix visible pour ce cas, que rien ne demande.
+- 2 règles quittent `styles.css` (dont tout le bloc `@media (max-width: 760px)` de la section 03.8) ; les mêmes entrent dans `foundation.css`.
+- **Garde :** un test lit `foundation.css` et exige `main` puis sa variante à 760 px ; il exige aussi qu'aucune règle de `styles.css` ne vise l'élément `main`. Il échoue sur les anciennes feuilles.
+- Mesures :
+  - Planche (un `<main>` nu, le `main` du shell et celui de la page de connexion avec son panneau), en six modes : clair, sombre et couleurs forcées à 1280 px, au repos et en états forcés ; clair à 765, 760 et 700 px, de part et d'autre du seuil. 0 écart sur 3 936 relevés.
+  - Routes de l'Admin UI : 0 écart sur 95 009 relevés, comparés à la famille 41.
+  - Moitié statique : 1 984 règles de part et d'autre dans l'Admin UI, 1 220 dans le portail ; seules les deux règles changent de place, des rangs 1 959 et 1 975 aux rangs 28 et 29 dans l'Admin UI (1 131 et 1 147 dans le portail), et l'ordre de toutes les autres est identique. La CSS construite garde sa taille à l'octet près (157 422 et 101 970 octets).
+- Contre-épreuve : la planche, où `foundation.css` perd la variante à 760 px, donne 140 écarts (retrait du bas du `main` nu et hauteur de la page, à 760 et 700 px).
+- `make ui-test ui-build` est vert : 525 tests pour l'Admin UI, 319 pour le portail.

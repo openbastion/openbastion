@@ -19,14 +19,9 @@
 
 /* 03.1 Application header: the shell's (ADR-0167, families 14 to 19). */
 
-/* 03.2 Page layout and responsive content constraints */
-
-main {
-  width: 100%;
-  max-width: 76rem;
-  margin: 0 auto;
-  padding: clamp(1.25rem, 3vw, 2.25rem) clamp(1rem, 3vw, 2rem) 4rem;
-}
+/* 03.2 Page layout and responsive content constraints: the bare <main>'s width and padding, and its
+   narrow-screen padding, are defaults of the element in foundation.css (ADR-0167, family 42). The
+   shell's main (AppContent) and the sign-in page's (AuthShell) set all four by their own utilities. */
 
 /* Grid and flex items default to min-width: auto, which lets a wide table push the whole page
    sideways instead of scrolling inside its own card. */
@@ -147,14 +142,8 @@ main {
   background: var(--line);
 }
 
-/* 03.8 Base application responsive rules */
-
-@media (max-width: 760px) {
-  main {
-    padding-bottom: 3rem;
-  }
-
-}
+/* 03.8 Base application responsive rules: the bare <main>'s narrow-screen padding is in foundation.css
+   (ADR-0167, family 42). */
 
 @media (prefers-reduced-motion: reduce) {
   *,

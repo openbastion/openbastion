@@ -7480,3 +7480,15 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
   - Contre-épreuve : sans le survol et le focus des contrôles, 442 écarts ; le nouveau test échoue sur les anciennes feuilles.
   - `make ui-test ui-build` vert (524, 319).
 - **Suite** : le reste de la section 03 (`main` et son `@media` 760 px, puis les classes `.card`, `.panel`, `.commands*`, `.cell-note`, `.or`), puis la décision sur `ob-muted`.
+
+## 19 décembre 2026 — ADR-0167, famille 42 : `main` nu
+
+- **Fait** : le `<main>` nu (colonne centrée de 76rem au plus, retrait) et son retrait du bas sous 760 px passent de `styles.css` à `foundation.css`, après les formulaires ; le bloc `@media (max-width: 760px)` de la section 03.8 disparaît.
+- **Constaté** : rien ne change dans les écrans. Les deux seuls `<main>` des sources (`AppContent`, `AuthShell`) posent largeur, marge et retrait par leurs propres utilitaires, à toutes les largeurs ; aucune règle de même poids ne vise l'élément. Les règles restent pour un `<main>` nu (choix renversable : les retirer ne changerait que ce cas).
+- **Vérifié** :
+  - Planche (`main` nu, du shell, de la page de connexion ; six modes, dont 765, 760 et 700 px) : 0 écart sur 3 936 relevés.
+  - Routes de l'Admin UI : 0 écart sur 95 009 relevés, comparés à la famille 41.
+  - Moitié statique : mêmes règles des deux côtés (Admin UI 1 984, portail 1 220) ; seules les deux règles déplacées changent de rang, l'ordre du reste est identique ; CSS de même taille à l'octet.
+  - Contre-épreuve : sans la variante à 760 px, 140 écarts ; le nouveau test échoue sur les anciennes feuilles.
+  - `make ui-test ui-build` vert (525, 319).
+- **Suite** : les classes de la section 03 (`.card`, `.panel`, `.commands-card*`, `.commands*`, `.cell-note`, `.or`), puis la décision sur `ob-muted`.
