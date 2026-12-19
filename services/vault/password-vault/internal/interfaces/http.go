@@ -305,8 +305,9 @@ type fetchCredentialResponse struct {
 	TargetDomain         string `json:"target_domain"`
 	// The account's realm and KDCs (ADR-0100): set, the session authenticates with Kerberos alone,
 	// never NTLM; absent: NTLMv2.
-	KerberosRealm string   `json:"kerberos_realm,omitempty"`
-	KerberosKDCs  []string `json:"kerberos_kdcs,omitempty"`
+	KerberosRealm      string   `json:"kerberos_realm,omitempty"`
+	WindowsLogonDomain string   `json:"windows_logon_domain,omitempty"`
+	KerberosKDCs       []string `json:"kerberos_kdcs,omitempty"`
 }
 
 func (s *HTTPServer) handleFetchCredential(w http.ResponseWriter, r *http.Request) {
@@ -349,7 +350,7 @@ func (s *HTTPServer) handleFetchCredential(w http.ResponseWriter, r *http.Reques
 	}
 	response := fetchCredentialResponse{CredentialType: d.Type, CredentialMaterial: d.Material, TargetHost: d.TargetHost, HostKey: d.HostKey, TargetUser: d.TargetUser, TLSCertificateSHA256: d.TLSCertificateSHA256, TargetDomain: d.TargetDomain}
 	if d.Kerberos != nil {
-		response.KerberosRealm, response.KerberosKDCs = d.Kerberos.Realm, d.Kerberos.KDCs
+		response.KerberosRealm, response.WindowsLogonDomain, response.KerberosKDCs = d.Kerberos.Realm, d.Kerberos.WindowsLogonDomain, d.Kerberos.KDCs
 	}
 	writeJSON(w, response)
 }

@@ -174,7 +174,7 @@ func stopInteractiveSessionsFunction(t *testing.T) string {
 	return text[start : start+end+2]
 }
 
-func TestWindowsRunSetup_DoesNotLogOffConnectingConsoleSession(t *testing.T) {
+func TestWindowsRunSetup_DelegatesSessionCleanupToBoundedHelper(t *testing.T) {
 	function := stopInteractiveSessionsFunction(t)
 	pwsh, err := exec.LookPath("pwsh")
 	if err != nil {
@@ -184,13 +184,13 @@ func TestWindowsRunSetup_DoesNotLogOffConnectingConsoleSession(t *testing.T) {
 		t.Skip("pwsh not here (the CI runners have it)")
 	}
 	script := "$ErrorActionPreference = 'Stop'\n" +
-		"$script:loggedOff = @()\n" +
-		"function Say($text) {}\n" +
-		"function query { \"SESSIONNAME USERNAME ID STATE\" + [Environment]::NewLine + \"services 0 Disc\" + [Environment]::NewLine + \"console 2 Conn\" + [Environment]::NewLine + \"rdp-tcp#0 operator 1 Active\" + [Environment]::NewLine + \"rdp-tcp#1 former 3 Disc\" }\n" +
-		"function logoff([int]$id) { $script:loggedOff += $id }\n" +
+		"$script:said = @()\n" +
+		"function Say($text) { $script:said += $text }\n" +
+		"function Stop-RDPSessions { param([scriptblock]$Log) $script:helperCalled = $true; & $Log 'bounded helper invoked'; [pscustomobject]@{ Succeeded = $true; SessionIds = [int[]]@(1,3); Error = $null } }\n" +
 		function +
 		"\nStop-InteractiveRDPSessions\n" +
-		"\"LOGGEDOFF: $($script:loggedOff -join ',')\"\n"
+		"if (-not $script:helperCalled) { throw 'bounded session helper was not called' }\n" +
+		"$script:said | ForEach-Object { \"SAID: $_\" }\n"
 	file := filepath.Join(t.TempDir(), "sessions.ps1")
 	if err := os.WriteFile(file, []byte(script), 0o600); err != nil {
 		t.Fatal(err)
@@ -199,7 +199,285 @@ func TestWindowsRunSetup_DoesNotLogOffConnectingConsoleSession(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	if !strings.Contains(string(out), "LOGGEDOFF: 1,3") {
-		t.Fatalf("only authenticated Active/Disc sessions should be logged off; Conn and session 0 must remain untouched\n%s", out)
+	output := string(out)
+	if !strings.Contains(output, "SAID: bounded helper invoked") || !strings.Contains(output, "SAID: interactive sessions logged off: 1, 3") {
+		t.Fatalf("run-setup should delegate session cleanup to the bounded helper and report its result\n%s", out)
+	}
+}
+
+// setupFunction extracts a named top-level PowerShell function from run-setup.ps1. The CI runs
+// these functions under PowerShell against stand-ins, without requiring a Windows guest.
+func setupFunction(t *testing.T, name string) string {
+	t.Helper()
+	src, err := os.ReadFile(filepath.Join(repoRoot(t), "test/integration/testdata/rdp/windows/oem/run-setup.ps1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := strings.ReplaceAll(string(src), "\r\n", "\n")
+	start := strings.Index(text, "function "+name)
+	if start < 0 {
+		t.Fatalf("run-setup.ps1 defines no %s", name)
+	}
+	open := strings.Index(text[start:], "{")
+	if open < 0 {
+		t.Fatalf("%s has no opening brace", name)
+	}
+	end := strings.Index(text[start+open:], "\n}\n")
+	if end < 0 {
+		t.Fatalf("%s has no closing brace at the start of a line", name)
+	}
+	return text[start : start+open+end+2]
+}
+
+func TestWindowsRunSetup_LogWriteFailureIsNonFatalAndConcurrentReadersAreAllowed(t *testing.T) {
+	function := setupFunction(t, "Say")
+	pwsh, err := exec.LookPath("pwsh")
+	if err != nil {
+		if os.Getenv("CI") != "" {
+			t.Fatal("pwsh not found on a CI runner: run-setup logging would go untested")
+		}
+		t.Skip("pwsh not here (the CI runners have it)")
+	}
+	script := `$ErrorActionPreference = 'Stop'
+$log = Join-Path ([System.IO.Path]::GetTempPath()) 'openbastion-run-setup-lock-test.log'
+Remove-Item $log -Force -ErrorAction SilentlyContinue
+function Start-Sleep { param([int]$Milliseconds) }
+` + function + `
+$exclusive = [System.IO.File]::Open($log, [System.IO.FileMode]::OpenOrCreate, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
+Say 'blocked writer must not abort setup'
+$exclusive.Dispose()
+Say 'writer recovered after lock released'
+$reader = [System.IO.File]::Open($log, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+Say 'reader and writer coexist'
+$reader.Dispose()
+$content = Get-Content -Raw $log
+if ($content -notmatch 'writer recovered after lock released' -or $content -notmatch 'reader and writer coexist') { throw "log contents incomplete: $content" }
+'RETURNED'
+Remove-Item $log -Force
+`
+	file := filepath.Join(t.TempDir(), "say.ps1")
+	if err := os.WriteFile(file, []byte(script), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command(pwsh, "-NoProfile", "-NonInteractive", "-File", file).CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if !strings.Contains(string(out), "run-setup log write failed; continuing setup") {
+		t.Fatalf("a locked diagnostics log should be reported without aborting setup\n%s", out)
+	}
+	if !strings.Contains(string(out), "RETURNED") {
+		t.Fatalf("log contention stopped the setup function\n%s", out)
+	}
+}
+
+func TestWindowsRunSetup_VerifiesTheCertificateBoundToTheRDPListener(t *testing.T) {
+	function := setupFunction(t, "Set-AndVerifyRDPListenerCertificate")
+	pwsh, err := exec.LookPath("pwsh")
+	if err != nil {
+		if os.Getenv("CI") != "" {
+			t.Fatal("pwsh not found on a CI runner: RDP listener certificate binding would go untested")
+		}
+		t.Skip("pwsh not here (the CI runners have it)")
+	}
+	script := `$ErrorActionPreference = 'Stop'
+$script:hasPrivateKey = $true
+$script:applyBinding = $true
+$script:settings = [pscustomobject]@{ SSLCertificateSHA1Hash = '' }
+function Get-Item {
+  [CmdletBinding()] param([string]$LiteralPath)
+  [pscustomobject]@{ HasPrivateKey = $script:hasPrivateKey }
+}
+function Get-CimInstance {
+  [CmdletBinding()] param([string]$Namespace, [string]$ClassName, [string]$Filter)
+  return $script:settings
+}
+function Set-CimInstance {
+  [CmdletBinding()] param($InputObject, $Property)
+  if ($script:applyBinding) { $script:settings.SSLCertificateSHA1Hash = $Property.SSLCertificateSHA1Hash }
+  return $script:settings
+}
+` + function + `
+$thumbprint = '0123456789ABCDEF0123456789ABCDEF01234567'
+Set-AndVerifyRDPListenerCertificate -Thumbprint $thumbprint
+if ($script:settings.SSLCertificateSHA1Hash -ne $thumbprint) { throw 'certificate was not bound' }
+$script:applyBinding = $false
+$script:settings.SSLCertificateSHA1Hash = 'FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF'
+try { Set-AndVerifyRDPListenerCertificate -Thumbprint $thumbprint; throw 'mismatched binding was accepted' } catch { if ($_.Exception.Message -eq 'mismatched binding was accepted') { throw } }
+$script:hasPrivateKey = $false
+try { Set-AndVerifyRDPListenerCertificate -Thumbprint $thumbprint; throw 'certificate without private key was accepted' } catch { if ($_.Exception.Message -eq 'certificate without private key was accepted') { throw } }
+'RETURNED'
+`
+	file := filepath.Join(t.TempDir(), "certificate.ps1")
+	if err := os.WriteFile(file, []byte(script), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command(pwsh, "-NoProfile", "-NonInteractive", "-File", file).CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if !strings.Contains(string(out), "RETURNED") {
+		t.Fatalf("certificate binding validation did not complete\n%s", out)
+	}
+}
+
+func rdpSessionHelper(t *testing.T) string {
+	t.Helper()
+	src, err := os.ReadFile(filepath.Join(repoRoot(t), "test/integration/testdata/rdp/windows/oem/rdp-session-utils.ps1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(src)
+}
+
+func runPowerShellScript(t *testing.T, name, script string) string {
+	t.Helper()
+	pwsh, err := exec.LookPath("pwsh")
+	if err != nil {
+		if os.Getenv("CI") != "" {
+			t.Fatal("pwsh not found on a CI runner: bounded Windows session commands would go untested")
+		}
+		t.Skip("pwsh not here (the CI runners have it)")
+	}
+	file := filepath.Join(t.TempDir(), name)
+	if err := os.WriteFile(file, []byte(script), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command(pwsh, "-NoProfile", "-NonInteractive", "-File", file).CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	return string(out)
+}
+
+func TestWindowsRDPSessionHelper_UsesWindowsTerminalServicesAPI(t *testing.T) {
+	helper := rdpSessionHelper(t)
+	for _, required := range []string{"WTSEnumerateSessions", "WTSLogoffSession", "WTSFreeMemory", "EnumerateAsync()", "LogoffAsync(int sessionId)", "Task.Run(() => Enumerate())", "Task.Run(() => Logoff(sessionId))", "LogoffTimeoutMilliseconds", "SessionRemovalTimeoutMilliseconds = 15000"} {
+		if !strings.Contains(helper, required) {
+			t.Fatalf("WTS session helper is missing %q", required)
+		}
+	}
+	if strings.Contains(helper, "Func[object[]]") || strings.Contains(helper, "Task[object[]]]::Run") {
+		t.Fatal("PowerShell delegates must not execute on .NET worker threads")
+	}
+	if strings.Contains(helper, "query.exe") || strings.Contains(helper, "logoff.exe") {
+		t.Fatal("session lifecycle must use WTS APIs, not localized command-line tools")
+	}
+}
+
+func TestWindowsRDPSessionHelper_EnumeratesAndLogsOffOnlyInteractiveSessions(t *testing.T) {
+	script := `$ErrorActionPreference = 'Stop'
+` + rdpSessionHelper(t) + `
+function Get-RDPSessionInfo {
+  param([switch]$IncludeConnecting, [int]$TimeoutMilliseconds, [scriptblock]$Log)
+  if ($script:enumerationFails) { return [pscustomobject]@{ Succeeded=$false; SessionIds=[int[]]@(); Output=''; Error='WTS access denied' } }
+  # WTSLogoffSession(wait:false) is asynchronous: keep both sessions visible for two
+  # polls, then report that Windows has removed them.
+  $ids = if ($script:enumerationCount -gt 2) { @() } else { @(1,3) }
+  $script:enumerationCount++
+  return [pscustomobject]@{ Succeeded=$true; SessionIds=[int[]]$ids; Output='WTS sessions'; Error=$null }
+}
+function Invoke-RDPNativeLogoff { param([int]$SessionId); $script:logoffIds += $SessionId }
+# Replace only the native WTS operation while retaining Stop-RDPSessions orchestration.
+$script:logoffIds = @(); $script:enumerationCount = 0; $script:enumerationFails = $false
+# The helper dispatches the WTS operation through this wrapper for deterministic tests.
+$result = Stop-RDPSessions -Log { param($message) }
+if (-not $result.Succeeded) { throw "session cleanup failed: $($result.Error)" }
+if (($result.SessionIds -join ',') -ne '1,3') { throw "unexpected enumerated sessions: $($result.SessionIds -join ',')" }
+if (($script:logoffIds -join ',') -ne '1,3') { throw "unexpected sessions logged off: $($script:logoffIds -join ',')" }
+'PASS: WTS sessions enumerated and delayed cleanup confirmed'
+`
+	out := runPowerShellScript(t, "rdp-wts-session.ps1", script)
+	if !strings.Contains(out, "PASS: WTS sessions enumerated and delayed cleanup confirmed") {
+		t.Fatalf("WTS session lifecycle did not complete\n%s", out)
+	}
+}
+
+func TestWindowsRDPSessionHelper_FailsClosedWhenWTSEnumerationFails(t *testing.T) {
+	script := `$ErrorActionPreference = 'Stop'
+` + rdpSessionHelper(t) + `
+function Get-RDPSessionInfo {
+  return [pscustomobject]@{ Succeeded=$false; SessionIds=[int[]]@(); Output=''; Error='WTS access denied' }
+}
+$script:logoffCalled = $false
+$result = Stop-RDPSessions -Log { param($message) }
+if ($result.Succeeded) { throw 'WTS enumeration failure was reported as success' }
+if ($result.Error -ne 'WTS access denied') { throw "diagnostic was lost: $($result.Error)" }
+if ($result.SessionIds.Count -ne 0) { throw 'failed enumeration returned session IDs' }
+'PASS: WTS enumeration failure fails closed with diagnostic'
+`
+	out := runPowerShellScript(t, "rdp-wts-failure.ps1", script)
+	if !strings.Contains(out, "PASS: WTS enumeration failure fails closed with diagnostic") {
+		t.Fatalf("WTS failure handling did not complete\n%s", out)
+	}
+}
+
+func TestWindowsRunSetup_BindsCertificateBeforeBoundedSessionCleanup(t *testing.T) {
+	src, err := os.ReadFile(filepath.Join(repoRoot(t), "test/integration/testdata/rdp/windows/oem/run-setup.ps1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := strings.ReplaceAll(string(src), "\r\n", "\n")
+	bind := strings.Index(text, "\nSet-AndVerifyRDPListenerCertificate -Thumbprint $cert.Thumbprint")
+	cleanup := strings.Index(text, "\nStop-InteractiveRDPSessions\n")
+	restart := strings.Index(text, "\nRestart-RemoteDesktop\n")
+	if bind < 0 || cleanup < 0 || restart < 0 || !(bind < cleanup && cleanup < restart) {
+		t.Fatalf("the clone must bind the run certificate before bounded session cleanup and restart (bind=%d cleanup=%d restart=%d)", bind, cleanup, restart)
+	}
+	if strings.Contains(text, "$output = query session") || strings.Contains(text, "logoff $id") {
+		t.Fatal("run-setup.ps1 must use the shared bounded session helper, not synchronous native commands")
+	}
+}
+
+func TestWindowsRDPSetup_BaseImageCleanupIsBoundedAndNonBlocking(t *testing.T) {
+	setup, err := os.ReadFile(filepath.Join(repoRoot(t), "test/integration/testdata/rdp/windows/oem/rdp-setup.ps1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(setup)
+	start := strings.Index(text, "$baseReady = @'")
+	if start < 0 {
+		t.Fatal("base-ready task was not found")
+	}
+	end := strings.Index(text[start:], "\n'@")
+	if end < 0 {
+		t.Fatal("base-ready task has no closing here-string")
+	}
+	block := text[start : start+end]
+	if strings.Contains(block, "throw \"base image session cleanup failed") {
+		t.Fatal("a bounded best-effort session cleanup failure must not hold the image builder until its 60-minute timeout")
+	}
+	if !strings.Contains(block, "Stop-RDPSessions -IncludeConnecting -Log") || !strings.Contains(block, "base-session-cleanup.log") {
+		t.Fatal("base image session cleanup must use the shared bounded helper and persist diagnostics")
+	}
+	if !strings.Contains(block, "cleanup succeeded: $($sessionResult.Succeeded)") {
+		t.Fatal("base-done marker must report whether best-effort session cleanup succeeded")
+	}
+}
+
+func TestWindowsRDPSetup_UsesTheSameBoundedSessionHelper(t *testing.T) {
+	root := repoRoot(t)
+	prepare, err := os.ReadFile(filepath.Join(root, "test/integration/testdata/rdp/windows/prepare.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	setup, err := os.ReadFile(filepath.Join(root, "test/integration/testdata/rdp/windows/oem/rdp-setup.ps1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(prepare), `cp "$here/oem/rdp-session-utils.ps1" oem/`) {
+		t.Fatal("prepare.sh does not install the shared bounded session helper")
+	}
+	if strings.Contains(string(setup), "(query session)") || strings.Contains(string(setup), "= (query session") {
+		t.Fatal("rdp-setup.ps1 still invokes query session synchronously")
+	}
+	if strings.Count(string(setup), `. 'C:\OEM\rdp-session-utils.ps1'`) < 5 {
+		t.Fatal("the fresh-install, base-ready, event-export and guest-pulse tasks must load the shared helper")
+	}
+	text := string(setup)
+	bind := strings.Index(text, "Set-CimInstance -InputObject `$ts -Property @{ SSLCertificateSHA1Hash = '$($cert.Thumbprint)' }")
+	cleanup := strings.Index(text, "`$sessionInfo = Stop-RDPSessions -IncludeConnecting")
+	if bind < 0 || cleanup < 0 || bind > cleanup {
+		t.Fatal("the fresh-install path must bind its run certificate before optional bounded session cleanup")
 	}
 }

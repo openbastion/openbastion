@@ -44,7 +44,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: windows-rdp-${{ github.ref }}
+  group: windows-rdp-legacy-${{ github.ref }}
   cancel-in-progress: true
 env:
   GO_VERSION: "1.27.5"
@@ -221,6 +221,28 @@ jobs:
           echo "waited $(( $(date +%s) - start )) s after the build"
           cat "$RUNNER_TEMP/clone.log"
           exit "$(cat "$RUNNER_TEMP/clone.rc")"
+      # Wait for the pinned certificate and rdp-ready marker before protocol-isolation tests.
+      # pkg/rdp tests connect directly and do not call the engine package's windowsTarget helper.
+      - name: Wait for Windows RDP readiness
+        if: ${{ !cancelled() && (steps.windows_start.outcome == 'success' || steps.clone_ready.outcome == 'success') }}
+        run: |
+          set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
+          export RDP_WINDOWS_GUEST_STATE="$GITHUB_WORKSPACE/test/integration/testdata/rdp/windows/guest-state.sh"
+          go test ./services/proxy/rdp-vnc-proxy/internal/engine/ -run '^TestRDPWindows_Ready' -v -count=1 -timeout=100m
+      # Run protocol-isolation diagnostics before the broad interop suite: reactivation must see a
+      # clean Windows session/graphics stack, not one already churned by the preceding RDP scenarios.
+      # Runs #16 to #32 settled CredSSP, TLS, the Connect-Initial and the Confirm Active (ADR-0071):
+      # only the connection sequence runs by default, before the reference clients (run #34: after
+      # them, Windows answered no X.224 request); every TestRDPWindowsIsolation test stays in
+      # pkg/rdp, for a dispatch with this pattern widened.
+      - name: Isolate what Windows refuses after CredSSP
+        if: ${{ !cancelled() && (steps.windows_start.outcome == 'success' || steps.clone_ready.outcome == 'success') }}
+        env:
+          RDP_WINDOWS_ISOLATION: ${{ inputs.isolation || 'TestRDPWindowsIsolation_(ConnectionSequence|Reconnect|Reactivation|MouseXSlowPath|MouseRelativeFastAndSlowPath)$' }}
+        run: |
+          set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
+          RDP_WINDOWS_FREERDP_RECORD="$RUNNER_TEMP/windows/freerdp/freerdp.dump" \
+            go test ./pkg/rdp -run "$RDP_WINDOWS_ISOLATION" -v -count=1 -timeout=30m
       - name: RDP against Windows
         if: ${{ success() }}
         run: |
@@ -301,20 +323,6 @@ jobs:
         run: |
           set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
           go test ./services/proxy/rdp-vnc-proxy/internal/engine/ -run '^TestRDPWindows_ExtendedMouseButtons$' -v -count=1 -timeout=20m
-      # Independent protocol-isolation diagnostics may run after the main RDP test fails, provided
-      # the Windows VM started; this separates a protocol regression from a target-startup failure.
-      # Runs #16 to #32 settled CredSSP, TLS, the Connect-Initial and the Confirm Active (ADR-0071):
-      # only the connection sequence runs by default, before the reference clients (run #34: after
-      # them, Windows answered no X.224 request); every TestRDPWindowsIsolation test stays in
-      # pkg/rdp, for a dispatch with this pattern widened.
-      - name: Isolate what Windows refuses after CredSSP
-        if: ${{ !cancelled() && (steps.windows_start.outcome == 'success' || steps.clone_ready.outcome == 'success') }}
-        env:
-          RDP_WINDOWS_ISOLATION: ${{ inputs.isolation || 'TestRDPWindowsIsolation_(ConnectionSequence|Reconnect|Reactivation|MouseXSlowPath|MouseRelativeFastAndSlowPath)$' }}
-        run: |
-          set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
-          RDP_WINDOWS_FREERDP_RECORD="$RUNNER_TEMP/windows/freerdp/freerdp.dump" \
-            go test ./pkg/rdp -run "$RDP_WINDOWS_ISOLATION" -v -count=1 -timeout=30m
       # Reference clients are diagnostics: they run after an RDP test failure only if the VM started.
       # A reference client on the same machine (ADR-0071): run #21 had FreeRDP open a full session.
       # Its log is in the artifact; its PDUs, recorded in clear for the isolation that follows (it

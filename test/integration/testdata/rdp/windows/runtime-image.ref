@@ -1,0 +1,3 @@
+# Windows Server 2022 runtime service image for the RDP shadow workflow.
+# Built from the OpenBastion OEM bootstrap commit 0bca5900f6ea4b7260c6c12308248c453c010410 in iso-windows run #50364065352.
+2022 ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:cca61aab7e435ddb6dc72d4701e18dfc42db88af705deb48f41340e86ac4b9d1 0bca5900f6ea4b7260c6c12308248c453c010410

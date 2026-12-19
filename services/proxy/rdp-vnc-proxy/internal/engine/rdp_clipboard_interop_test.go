@@ -232,18 +232,37 @@ func clipboardAgainstWindows(t *testing.T, client *rdp.CredSSPClientSession, use
 			time.Sleep(250 * time.Millisecond)
 		}
 	}
-	time.Sleep(10 * time.Second) // the desktop, settled
-	if !client.ClipboardReady() {
-		t.Fatal("Windows did not open its clipboard (no Monitor Ready) in 10 s")
+	for deadline := time.Now().Add(10 * time.Second); !client.ClipboardReady(); {
+		select {
+		case err := <-stopped:
+			t.Fatalf("the session ended waiting for Windows' clipboard: %v", err)
+		default:
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("Windows did not open its clipboard (no Monitor Ready) in 10 s")
+		}
+		time.Sleep(250 * time.Millisecond)
 	}
-	// Into Notepad's text, found on the screen: earlier tests leave its window at different sizes
-	// and places (Windows Server 2022 at 16 bpp: 800 pixels wide at the top left, where the fixed
-	// notepadPoint, three quarters of the width, fell on the desktop). Then everything selected
-	// and copied.
-	x, y, found := log.editPoint()
-	if !found {
-		x, y = notepadPoint(1280, 800)
-		t.Logf("no white text area on the screen: clicking at (%d, %d)", x, y)
+	// A session can report the clipboard channel ready before the interactive shell and Notepad
+	// have painted the desktop. Do not send input to a guessed coordinate on a black/empty frame:
+	// wait for the text area that proves the window is actually ready.
+	var x, y uint16
+	for deadline := time.Now().Add(60 * time.Second); ; {
+		var found bool
+		x, y, found = log.editPoint()
+		if found {
+			break
+		}
+		select {
+		case err := <-stopped:
+			t.Fatalf("the session ended waiting for Notepad's text area: %v", err)
+		default:
+		}
+		if time.Now().After(deadline) {
+			log.capture(t, "clipboard-failed.png")
+			t.Fatal("Notepad's text area did not appear within 60 s; refusing to send clipboard input to an unready desktop")
+		}
+		time.Sleep(250 * time.Millisecond)
 	}
 	for _, buttons := range []rdp.RDPInputEvent{
 		{Type: rdp.RDPInputMouse, PointerFlags: 0x9000, X: x, Y: y}, // PTRFLAGS_DOWN | PTRFLAGS_BUTTON1

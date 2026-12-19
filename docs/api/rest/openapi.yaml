@@ -4404,14 +4404,15 @@ components:
         Le royaume et les KDC d'un compte RDP qui s'authentifie par Kerberos seul (ADR-0100).
       required: [realm, kdcs]
       properties:
-        realm: { type: string, maxLength: 253, description: "Le royaume ; rendu en majuscules (le nom DNS d'un domaine Active Directory)." }
+        realm: { type: string, maxLength: 253, description: "Le royaume DNS ; rendu en majuscules (nom DNS du domaine Active Directory), utilisé pour Kerberos/CredSSP." }
+        windows_logon_domain: { type: string, maxLength: 15, pattern: "^[A-Za-z0-9](?:[A-Za-z0-9-]{0,13}[A-Za-z0-9])?$", description: "Domaine NetBIOS Windows facultatif transmis dans TS_INFO_PACKET ; distinct du royaume DNS." }
         kdcs:
           type: array
           minItems: 1
           maxItems: 4
           uniqueItems: true
           items: { type: string, description: "Un nom d'hôte ou une adresse IP, avec ou sans port (88 par défaut) ; IPv6 entre crochets quand un port suit." }
-      example: { realm: CORP.EXAMPLE.COM, kdcs: ["dc1.corp.example.com:88", "dc2.corp.example.com:88"] }
+      example: { realm: CORP.EXAMPLE.COM, windows_logon_domain: CORP, kdcs: ["dc1.corp.example.com:88", "dc2.corp.example.com:88"] }
 
     PrivilegedAccount:
       allOf:

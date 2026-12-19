@@ -100,17 +100,17 @@ func TestCredentialFetcher_CarriesAndPurgesScreenTargetMetadata(t *testing.T) {
 // go with the purge.
 func TestCredentialFetcher_CarriesAndPurgesKerberos(t *testing.T) {
 	kdcs := []string{"dc1.corp.example.com:88"}
-	vault := kerberosVault{fetched: Fetched{Type: "password", Material: []byte("password"), KerberosRealm: "CORP.EXAMPLE.COM", KerberosKDCs: kdcs}}
+	vault := kerberosVault{fetched: Fetched{Type: "password", Material: []byte("password"), KerberosRealm: "CORP.EXAMPLE.COM", WindowsLogonDomain: "CORP", KerberosKDCs: kdcs}}
 	cred, err := NewCredentialFetcher(vault, "rdp-vnc-proxy").Fetch(context.Background(), "scope")
 	if err != nil {
 		t.Fatal(err)
 	}
 	kdcs[0] = "evil:88"
-	if cred.KerberosRealm != "CORP.EXAMPLE.COM" || len(cred.KerberosKDCs) != 1 || cred.KerberosKDCs[0] != "dc1.corp.example.com:88" {
+	if cred.KerberosRealm != "CORP.EXAMPLE.COM" || cred.WindowsLogonDomain != "CORP" || len(cred.KerberosKDCs) != 1 || cred.KerberosKDCs[0] != "dc1.corp.example.com:88" {
 		t.Fatalf("Kerberos was not carried, or shared: %q %q", cred.KerberosRealm, cred.KerberosKDCs)
 	}
 	cred.Purge()
-	if cred.KerberosRealm != "" || cred.KerberosKDCs != nil {
+	if cred.KerberosRealm != "" || cred.WindowsLogonDomain != "" || cred.KerberosKDCs != nil {
 		t.Fatal("Kerberos settings survived credential purge")
 	}
 }
