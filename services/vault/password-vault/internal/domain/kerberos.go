@@ -86,9 +86,13 @@ func normalizeKDC(raw string) (string, error) {
 // validNetBIOSDomain accepts one Windows NetBIOS domain label (at most 15 ASCII letters,
 // digits or inner hyphens). It deliberately does not derive this value from the DNS realm.
 func validNetBIOSDomain(name string) bool {
-	if name == "" || name[0] == '-' || name[len(name)-1] == '-' { return false }
+	if name == "" || name[0] == '-' || name[len(name)-1] == '-' {
+		return false
+	}
 	for _, r := range name {
-		if !(r >= 'a' && r <= 'z') && !(r >= 'A' && r <= 'Z') && !(r >= '0' && r <= '9') && r != '-' { return false }
+		if !(r >= 'a' && r <= 'z') && !(r >= 'A' && r <= 'Z') && !(r >= '0' && r <= '9') && r != '-' {
+			return false
+		}
 	}
 	return true
 }
