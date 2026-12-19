@@ -2,7 +2,7 @@
 
 **Statut** [Cible] : aucune capacité côté serveur. **Aucun bouton en production** · **Route** `/sessions/:sessionId/observe`, créée avec la fonction · **Décisions** [ADR-0205](../../../adr/0205-une-session-s-observe-en-lecture-seule-par-le-proxy.md), [ADR-0206](../../../adr/0206-la-prise-en-main-d-une-session-est-explicite-visible-et-bornee.md)
 
-![Maquette cible : choix du mode côté administrateur, consentement et bannière côté utilisateur](../images/12-cible-observation-prise-en-main.png)
+![Maquette cible : choix du mode côté administrateur, consentement et bannière côté utilisateur](../images/12-cible-observation-prise-en-main.svg)
 
 ## Modes
 

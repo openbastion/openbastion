@@ -289,6 +289,33 @@ describe("Sessions", () => {
   });
 });
 
+describe("Sessions — the queue and its detail by name", () => {
+  it("names the requester where the directory allows it, and writes the end as a date", async () => {
+    const req = { id: "sess_q", status: "pending_approval", protocol: "vnc", requestedBy: "u_hugo", privilegedAccountId: "acc_scada", justification: "supervision", breakGlass: false, approvalRequired: true, expiresAt: "2026-12-11T16:30:00Z" };
+    const { api, calls } = fakeApi({
+      "GET /sessions": { body: { items: [req], page: 1, pageSize: 50, totalItems: 1 } },
+      "GET /sessions/sess_q": { body: req },
+      "GET /directory/users": { body: { users: [{ id: "u_hugo", displayName: "Hugo Lefèvre" }] } },
+    });
+    signedIn(api, <Sessions />);
+    const item = await screen.findByRole("button", { name: "Afficher la demande de Hugo Lefèvre pour acc_scada" });
+    expect(calls.some((call) => call.path === "/directory/users?ids=u_hugo")).toBe(true);
+    fireEvent.click(item);
+    const list = await screen.findByLabelText("Détails de la session");
+    await waitFor(() => expect(list.textContent).toContain("Hugo Lefèvre"));
+    expect(list.textContent).not.toContain("2026-12-11T16:30:00");
+    const end = list.querySelector("time[datetime='2026-12-11T16:30:00Z']");
+    expect(end?.textContent).toBe(new Date("2026-12-11T16:30:00Z").toLocaleString("fr"));
+  });
+
+  it("keeps the stable identifier when the directory does not answer", async () => {
+    const req = { id: "sess_r", status: "pending_approval", protocol: "ssh", requestedBy: "u_nora", privilegedAccountId: "acc_1", justification: "patch", breakGlass: false, expiresAt: "2026-12-11T16:30:00Z" };
+    const { api } = fakeApi({ "GET /sessions": { body: { items: [req], page: 1, pageSize: 50, totalItems: 1 } } });
+    signedIn(api, <Sessions />);
+    expect(await screen.findByRole("button", { name: "Afficher la demande de u_nora pour acc_1" })).toBeTruthy();
+  });
+});
+
 describe("Session confirmation safety", () => {
   it("cancels an approval with Escape, restores focus, and sends no decision request", async () => {
     const req = { id: "sess_cancel", status: "pending_approval", protocol: "ssh", requestedBy: "bob", privilegedAccountId: "acc_1", justification: "incident", breakGlass: false, expiresAt: "2026-10-30T11:00:00Z" };
@@ -374,6 +401,10 @@ describe("Approval with a ticket (ADR-0067)", () => {
     // The dialog says what it is for, in words: never a translation key.
     expect(screen.getByRole("dialog").textContent).toContain("Demandez un accès privilégié à un compte cible autorisé.");
     expect(screen.getByRole("dialog").textContent).not.toMatch(/sessions\.live\./);
+    // Maquette 07 : la fenêtre porte le titre une fois, le formulaire ne le répète pas.
+    expect(screen.getByRole("dialog", { name: "Demander une session" })).toBeTruthy();
+    expect(screen.getAllByText("Demander une session")).toHaveLength(1);
+    expect(screen.queryByText("Nouvelle demande", { selector: "[role=dialog] *" })).toBeNull();
     const field = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
     field("Compte", "acc_1");
     field("Justification", "patch");

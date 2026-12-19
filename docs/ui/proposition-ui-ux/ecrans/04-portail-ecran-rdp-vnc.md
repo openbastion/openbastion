@@ -2,7 +2,7 @@
 
 **Statut** [Livré] · incrément 5 validé par le test E2E multi-écrans sur Gateway réelle (PR #490) · **Décisions** [ADR-0197](../../../adr/0197-l-ecran-distant-a-un-hud-et-jusqu-a-quatre-sessions-ouvertes.md), [ADR-0208](../../../adr/0208-la-latence-de-l-ecran-se-mesure-par-un-message-du-protocole.md), [ADR-0209](../../../adr/0209-chaque-redirection-rdp-est-fermee-par-defaut-et-s-ouvre-par-son-propre-adr.md), [ADR-0210](../../../adr/0210-le-multi-ecran-rdp-porte-une-disposition-de-moniteurs-bornee.md)
 
-![Écran RDP avec onglets de sessions, barre flottante et panneau des redirections](../images/04-portail-ecran-hud.png)
+![Écran RDP avec onglets de sessions, barre flottante et panneau des redirections](../images/04-portail-ecran-hud.svg)
 
 ## Fonctionnalités
 

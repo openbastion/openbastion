@@ -6,6 +6,7 @@ import { useAppTranslation } from "../../shared/i18n";
 import { SecretInjection } from "./SecretInjection";
 import { GatedButton } from "../../shared/ui/GatedButton";
 import { screenChoiceClass } from "./sessions-classes";
+import { useDirectoryDisplayNames } from "./useDirectoryDisplayNames";
 import { useSignedIn } from "../../shared/session";
 
 // The attached screen of the session being looked at: each connection is another attach, and the
@@ -45,6 +46,8 @@ export function SessionDetail({
 }) {
   const { t, i18n } = useAppTranslation();
   const { who } = useSignedIn();
+  // People by name where the directory allows it (ADR-0214), else by their stable ID.
+  const person = useDirectoryDisplayNames([session.requestedBy, session.decidedBy ?? ""], session.id);
   // The Broker gives the screen to the requester only (POST /connect), and lets the requester end
   // their own session without a policy (ADR-0017); anyone else needs session-terminate.
   const isRequester = Boolean(who?.sub) && who?.sub === session.requestedBy;
@@ -61,13 +64,13 @@ export function SessionDetail({
         <dt>{t("sessions.columns.protocol")}</dt>
         <dd>{session.protocol}</dd>
         <dt>{t("sessions.columns.requester")}</dt>
-        <dd>{session.requestedBy}</dd>
+        <dd>{person(session.requestedBy)}</dd>
         <dt>{t("sessions.columns.account")}</dt>
         <dd>{session.privilegedAccountId}</dd>
         <dt>{t("sessions.columns.justification")}</dt>
         <dd>{session.justification}</dd>
         <dt>{t("sessions.detail.end")}</dt>
-        <dd>{session.expiresAt}</dd>
+        <dd><time dateTime={session.expiresAt}>{new Date(session.expiresAt).toLocaleString(i18n.language)}</time></dd>
         {session.ticket ? (
           <>
             <dt>{t("sessions.columns.ticket")}</dt>
@@ -85,13 +88,13 @@ export function SessionDetail({
         {session.approvalRequired ? (
           <>
             <dt>{t("sessions.detail.approval")}</dt>
-            <dd>{session.decidedBy ? t("sessions.detail.decidedBy", { who: session.decidedBy }) : t("sessions.detail.pending")}</dd>
+            <dd>{session.decidedBy ? t("sessions.detail.decidedBy", { who: person(session.decidedBy) }) : t("sessions.detail.pending")}</dd>
           </>
         ) : null}
         {session.breakGlass ? (
           <>
             <dt>{t("sessions.detail.emergency")}</dt>
-            <dd>{session.decidedBy ? t("sessions.detail.emergencyDecidedBy", { who: session.decidedBy }) : t("sessions.detail.emergencyYes")}</dd>
+            <dd>{session.decidedBy ? t("sessions.detail.emergencyDecidedBy", { who: person(session.decidedBy) }) : t("sessions.detail.emergencyYes")}</dd>
           </>
         ) : null}
       </dl>

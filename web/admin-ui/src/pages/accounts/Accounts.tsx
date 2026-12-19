@@ -746,7 +746,7 @@ export function Accounts({
         <Modal
           open
           onOpenChange={(open) => { if (!open) setRequestingAccount(undefined); }}
-          title={t("sessions.live.newRequest")}
+          title={t("sessions.request.title")}
           description={t("sessions.live.requestModalDescription")}
           className={requestAccessDialogClass}
         >

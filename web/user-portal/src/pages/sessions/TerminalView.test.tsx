@@ -164,6 +164,19 @@ describe("TerminalView personal snippets", () => {
     expect(calls.every((call) => !call.path.includes("?"))).toBe(true);
   });
 
+  it("opens the snippets beside the terminal, in the same body: the terminal stays in view", async () => {
+    const { api } = apiForSnippets();
+    await readyTerminal(api);
+    const terminal = screen.getByRole("region", { name: "Sortie du terminal SSH" });
+    const body = terminal.closest(".portal-terminal-body") as HTMLElement;
+    expect(body).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Snippets" }));
+    const panel = await screen.findByRole("complementary", { name: "Bibliothèque de snippets" });
+    // Two children: the terminal column, then the panel. CSS puts them side by side when wide.
+    expect([...body.children]).toEqual([terminal.parentElement, panel]);
+    expect(terminal.parentElement?.className).toBe("portal-terminal-main");
+  });
+
   it("renders snippet content as inert text, never as HTML", async () => {
     const payload = "<img src=x onerror=alert(1)>";
     const { api } = apiForSnippets(payload);

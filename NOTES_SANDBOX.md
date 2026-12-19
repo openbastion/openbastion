@@ -1,5 +1,28 @@
 # Notes sur les contraintes de cet environnement de build
 
+## 2026-12-19 — Proposition UI/UX : maquettes en SVG et conformité des écrans livrés
+
+Les 13 maquettes de `docs/ui/proposition-ui-ux/images/` sont des SVG produits par
+`scripts/proposition-ui-ux-maquettes.mjs` depuis les sources HTML de `sources/` :
+Chromium met en page, une fonction dans la page convertit le DOM en SVG, et
+`scripts/proposition-ui-ux-polices.py` (fontTools, brotli) embarque Inter et IBM Plex
+Mono réduites aux glyphes employés. Le convertisseur ne lit ni les pseudo-éléments
+(`::before`), ni `transform`, ni `background-image` : les sources utilisent de vrais
+éléments. `foundation.css` colore les `h1` : les en-têtes de maquette posent
+`color: inherit`.
+
+Comparaison avec les écrans livrés : serveurs Vite des deux applications, API simulée
+par Playwright, horloge figée. Après une modification de `@openbastion/ui`, Vite sert
+encore l'ancienne version pré-groupée (`node_modules/.vite/deps`) même lancé avec
+`--force` s'il tournait déjà : supprimer `node_modules/.vite` et relancer, sinon la
+capture montre l'écran d'avant la correction (cas du tiroir d'inspection). Le banc de
+capture n'est pas dans le dépôt ; les captures retenues sont dans
+`docs/ui/proposition-ui-ux/conformite/` (WebP, 1200 px).
+
+Validation : `make ui-test` passe (Admin UI 538 tests, User Portal 327 tests),
+`make ui-build`, `make ui-icons ui-tokens-test` et `make license-check` aussi.
+L'écran RDP/VNC (04) n'a pas été recapturé : il faut un flux Guacamole.
+
 ## 2026-12-19 — Logo, fichiers de marque et icônes des applications (ADR-0216)
 
 Les fichiers de marque (symbole, logotypes, variantes) et les icônes d'onglet

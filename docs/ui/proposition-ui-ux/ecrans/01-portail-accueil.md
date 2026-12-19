@@ -1,8 +1,8 @@
 # 01 — Portail : accueil et reprise rapide
 
-**Statut** [Interface] · **Route** `/` sous `/portal` · **Décision** [ADR-0196](../../../adr/0196-le-portail-accueille-par-les-ressources-les-favoris-locaux-et-la-reprise.md)
+**Statut** [Livré] · **Route** `/` sous `/portal` · **Décision** [ADR-0196](../../../adr/0196-le-portail-accueille-par-les-ressources-les-favoris-locaux-et-la-reprise.md)
 
-![Accueil du portail : reprise rapide, demande en attente, favoris et compteurs du catalogue](../images/01-portail-accueil.png)
+![Accueil du portail : identité et comptes, sessions à reprendre en cartes, bandeau des demandes en attente, favoris](../images/01-portail-accueil.svg)
 
 ## Fonctionnalités
 
@@ -15,12 +15,12 @@
 
 ## Comportements et interactions
 
-- Les cartes de reprise sont triées par échéance la plus proche : compte, protocole, temps restant, rafraîchi toutes les 30 s.
+- Les cartes de reprise, en grille, sont triées par échéance la plus proche : compte, protocole, temps restant et heure de fin, rafraîchis toutes les 30 s.
 - Action principale : **Obtenir un ticket** (SSH), **Ouvrir l'écran** (RDP, VNC).
 - **Terminer** demande une confirmation qui nomme le compte.
 - Reprendre ouvre une **nouvelle connexion** à une session encore active. Rien ne promet de retrouver l'état du terminal.
 - Les seuls états de session sont : en attente, active, expirée, terminée, refusée.
-- « Voir la demande » mène à la liste des demandes.
+- Les demandes en attente tiennent dans un bandeau (« 1 demande en attente ») dont « Voir les demandes » mène à la liste.
 
 ## États et erreurs
 
