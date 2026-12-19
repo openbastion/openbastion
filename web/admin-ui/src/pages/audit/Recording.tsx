@@ -1,5 +1,5 @@
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
-import { Badge, FormField, Input, emptyStateClass, sectionHeadingClass, surfaceClass } from "@openbastion/ui";
+import { Badge, FormField, Input, cn, emptyStateClass, sectionHeadingClass, surfaceClass } from "@openbastion/ui";
 import { RecordingPage, sessionPath } from "../../shared/api";
 import { useSignedIn } from "../../shared/session";
 import { AdminPage } from "../../shared/ui/AdminPage";
@@ -8,6 +8,7 @@ import { Pager } from "../../shared/ui/Pager";
 import { VideoReplay } from "./VideoReplay";
 import { useAppTranslation } from "../../shared/i18n";
 import { SecretInjectionReconciliation } from "./SecretInjectionReconciliation";
+import { recordedCommandsCardClass, recordedCommandsListClass } from "./recording-classes";
 
 const pageSize = 100;
 
@@ -68,9 +69,9 @@ export function RecordingPanel({ requestedSessionId, onSessionLookupComplete }: 
       {loading ? <p data-slot="empty-state" className={emptyStateClass} role="status">{t("recording.loading")}</p> : null}
       {!loading && hasRead && page && page.entries.length === 0 ? <p data-slot="empty-state" className={emptyStateClass}>{t("recording.empty")}</p> : null}
       {!loading && page && page.entries.length > 0 ? (
-        <section className={`${surfaceClass} commands-card`} aria-labelledby="recorded-commands-title">
+        <section className={cn(surfaceClass, recordedCommandsCardClass)} aria-labelledby="recorded-commands-title">
           <div data-slot="section-heading" className={sectionHeadingClass}><h3 id="recorded-commands-title">{t("recording.sessionCommands")} <code>{page.sessionId}</code></h3><Badge>{t("recording.commandCount", { count: page.totalEntries })}</Badge></div>
-          <ol className="commands" start={(page.page - 1) * page.pageSize + 1}>
+          <ol className={recordedCommandsListClass} start={(page.page - 1) * page.pageSize + 1}>
             {page.entries.map((e, i) => (
               <li key={`${e.timestamp}-${i}`}>
                 <time dateTime={e.timestamp}>{e.timestamp}</time> <code>{e.command}</code>
