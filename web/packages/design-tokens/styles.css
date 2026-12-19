@@ -23,54 +23,12 @@
    narrow-screen padding, are defaults of the element in foundation.css (ADR-0167, family 42). The
    shell's main (AppContent) and the sign-in page's (AuthShell) set all four by their own utilities. */
 
-/* Grid and flex items default to min-width: auto, which lets a wide table push the whole page
-   sideways instead of scrolling inside its own card. */
-.card {
-  min-width: 0;
-}
+/* 03.3 Application surfaces and content panels: `.card` and `.panel` drew nothing, as no source renders
+   either class (Card is the primitive's data-slot and utilities, a panel is panelClass), and are gone
+   (ADR-0167, family 43). The recorded commands' card is utilities of the Admin UI's
+   pages/audit/recording-classes.ts, and a finding's target line (`.cell-note`), of
+   pages/security/security-classes.ts. */
 
-/* 03.3 Application surfaces and content panels */
-
-.card {
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-sm);
-}
-
-.panel {
-  display: grid;
-  gap: 0.9rem;
-  padding: clamp(1rem, 2.5vw, 1.5rem);
-}
-
-.commands-card {
-  overflow: hidden;
-}
-
-.commands-card [data-slot="section-heading"] {
-  padding: 1rem 1.25rem;
-  border-bottom: 1px solid var(--ob-color-border-subtle);
-}
-
-.commands-card .commands {
-  border-radius: 0;
-  max-height: 30rem;
-}
-
-.commands-card [data-slot="pager"] {
-  border-radius: 0 0 var(--ob-radius-lg) var(--ob-radius-lg);
-}
-
-/* A line of detail under a cell's value (the next scheduled rotation, ADR-0040). */
-.cell-note {
-  display: block;
-  margin-top: 0.2rem;
-  font-size: 0.76rem;
-  color: var(--ink-3);
-}
-
-/* An account whose target's host key is not pinned (ADR-0039): it gets no session. */
 /* 03.4 Application forms and validation */
 
 /* The page's bare form controls, their labels and the form's grid are defaults of the elements in
@@ -88,59 +46,9 @@
   outline-offset: 2px;
 }
 
-/* 03.6 Recorded command and terminal presentation */
-
-.commands {
-  margin: 0;
-  padding: 0.5rem 1.25rem 0.75rem 3.25rem;
-  background: var(--ob-color-chrome-background);
-  color: var(--ob-color-chrome-text);
-  font-family: var(--ob-font-family-mono);
-  font-size: 0.84rem;
-  line-height: 1.7;
-  border-radius: var(--radius-lg);
-  max-height: 28rem;
-  overflow: auto;
-}
-
-.commands li {
-  padding: 0.12rem 0;
-}
-
-.commands li::marker {
-  color: var(--ob-color-chrome-accent);
-}
-
-.commands time {
-  color: var(--ob-color-chrome-muted);
-  font-size: 0.76rem;
-  margin-right: 0.5rem;
-}
-
-.commands code {
-  color: inherit;
-  background: transparent;
-  padding: 0;
-  font-size: inherit;
-}
-
-.or {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  color: var(--ink-3);
-  font-size: 0.78rem;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-}
-
-.or::before,
-.or::after {
-  content: "";
-  flex: 1;
-  height: 1px;
-  background: var(--line);
-}
+/* 03.6 Recorded command and terminal presentation: the recorded commands' list is utilities of
+   pages/audit/recording-classes.ts (ADR-0167, family 43). `.or`, a separator no source renders (the
+   sign-in page's is AuthFlow's own), is gone. */
 
 /* 03.8 Base application responsive rules: the bare <main>'s narrow-screen padding is in foundation.css
    (ADR-0167, family 42). */

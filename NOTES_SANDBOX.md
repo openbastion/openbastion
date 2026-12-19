@@ -7492,3 +7492,15 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
   - Contre-épreuve : sans la variante à 760 px, 140 écarts ; le nouveau test échoue sur les anciennes feuilles.
   - `make ui-test ui-build` vert (525, 319).
 - **Suite** : les classes de la section 03 (`.card`, `.panel`, `.commands-card*`, `.commands*`, `.cell-note`, `.or`), puis la décision sur `ob-muted`.
+
+## 19 décembre 2026 — ADR-0167, famille 43 : fin des classes de la section 03
+
+- **Fait** : `.card`, `.panel` et `.or` (avec ses pseudo-éléments), mortes, sont retirées. La carte et la liste des commandes enregistrées deviennent `recordedCommandsCardClass` et `recordedCommandsListClass` (`pages/audit/recording-classes.ts`), la ligne de cible d'un constat de sécurité `securityFindingTargetClass` (`pages/security/security-classes.ts`). 15 règles quittent `styles.css` ; la section 03 n'a plus de règle de classe.
+- **Constaté** : la garde ciblée de la famille 36 prenait `className={panel ? … : …}` (`AuthShell`, une variable) pour la classe `panel`. Elle ne compte plus un mot que dans une chaîne de classes (`className`, `class`, `cn(`, constante `…Class`) et vise `page`, `panel`, `card` et `or`.
+- **Vérifié** :
+  - Planche (carte des commandes enregistrées avec titre, 24 commandes et pagination ; constats de sécurité avec leur ligne de cible ; quatre modes) : 0 écart sur 7 388 relevés.
+  - Routes de l'Admin UI : 0 écart sur 95 009 relevés, comparés à la famille 42.
+  - Moitié statique : Admin UI de 1 984 à 1 990 règles, portail de 1 220 à 1 206 ; seules les règles retirées et les utilitaires nouveaux diffèrent, l'ordre des règles communes est identique.
+  - Contre-épreuve : sans la couleur des marqueurs et des horodatages, 24 360 écarts ; la garde durcie échoue sur l'ancienne feuille (5 règles signalées).
+  - `make ui-test ui-build` vert (525, 319).
+- **Suite** : la section 04 de `styles.css`, puis les décisions du propriétaire sur `ob-muted` et sur les avis `ob-notice--error`.
