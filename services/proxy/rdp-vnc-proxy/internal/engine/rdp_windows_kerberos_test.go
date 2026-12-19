@@ -21,7 +21,7 @@ import (
 //
 //	set -a; . "$DIR/test.env"; set +a; go test ./services/proxy/rdp-vnc-proxy/internal/engine -run TestRDPWindowsKerberos -v
 type rdpWindowsKerberos struct {
-	realm, kdc, user, password string
+	realm, logonDomain, kdc, user, password string
 }
 
 func windowsKerberos(t *testing.T) (rdpWindowsTarget, rdpWindowsKerberos) {
@@ -30,10 +30,10 @@ func windowsKerberos(t *testing.T) (rdpWindowsTarget, rdpWindowsKerberos) {
 		t.Skip("RDP_WINDOWS_KERBEROS not set: this test needs the Windows domain controller of prepare.sh DOMAIN=kerberos")
 	}
 	target := windowsTarget(t)
-	k := rdpWindowsKerberos{realm: os.Getenv("RDP_WINDOWS_KERBEROS_REALM"), kdc: os.Getenv("RDP_WINDOWS_KERBEROS_KDC"),
+	k := rdpWindowsKerberos{realm: os.Getenv("RDP_WINDOWS_KERBEROS_REALM"), logonDomain: os.Getenv("RDP_WINDOWS_KERBEROS_LOGON_DOMAIN"), kdc: os.Getenv("RDP_WINDOWS_KERBEROS_KDC"),
 		user: os.Getenv("RDP_WINDOWS_KERBEROS_USER"), password: windowsKerberosCredentialForTest(t)}
-	if k.realm == "" || k.kdc == "" || k.user == "" || k.password == "" {
-		t.Fatal("RDP_WINDOWS_KERBEROS_REALM, _KDC, _USER and _PASSWORD are all needed")
+	if k.realm == "" || k.logonDomain == "" || k.kdc == "" || k.user == "" || k.password == "" {
+		t.Fatal("RDP_WINDOWS_KERBEROS_REALM, _LOGON_DOMAIN, _KDC, _USER and _PASSWORD are all needed")
 	}
 	return target, k
 }
@@ -87,7 +87,7 @@ func TestRDPWindowsKerberos(t *testing.T) {
 		defer cancel()
 		cred, err := proxycore.NewCredentialFetcher(testMetadataVault{fetched: proxycore.Fetched{
 			Type: "password", Material: []byte(k.password), TargetHost: target.address, TargetUser: k.user,
-			TLSCertificateSHA256: target.pin, TargetDomain: target.name, KerberosRealm: k.realm, KerberosKDCs: []string{k.kdc},
+			TLSCertificateSHA256: target.pin, TargetDomain: target.name, KerberosRealm: k.realm, WindowsLogonDomain: k.logonDomain, KerberosKDCs: []string{k.kdc},
 		}}, "rdp-vnc-proxy").Fetch(ctx, "one-use")
 		if err != nil {
 			t.Fatal(err)

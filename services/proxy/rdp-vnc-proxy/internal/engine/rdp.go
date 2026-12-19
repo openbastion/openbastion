@@ -236,9 +236,9 @@ func (c *RDPCodec) openRDPSession(ctx context.Context, cred *proxycore.Credentia
 		if err != nil {
 			return nil, err
 		}
-		// Kerberos authenticates the principal in this realm; the same DNS realm must be
-		// delegated in TSPasswordCreds so Windows creates the domain user's interactive session.
-		// TargetDomain remains the pinned host name used for TLS and TERMSRV SPN validation.
+		// KerberosRealm is the DNS realm delegated in TSPasswordCreds. The Windows logon
+		// domain in TS_INFO_PACKET is a separate, optional NetBIOS value. TargetDomain
+		// remains the pinned host name used for TLS and TERMSRV SPN validation.
 		credssp.Domain = cred.KerberosRealm
 		credssp.Kerberos = kerberos
 	}
@@ -289,11 +289,7 @@ func (c *RDPCodec) openRDPSession(ctx context.Context, cred *proxycore.Credentia
 			return e
 		}},
 		{"client info", func() error {
-			domain := ""
-			if cred.KerberosRealm != "" {
-				domain = cred.KerberosRealm
-			}
-			return client.SendClientInfo(ctx, rdp.RDPClientInfo{Domain: domain, Username: cred.TargetUser, Password: cred.Material()}, c.DialTimeout)
+			return client.SendClientInfo(ctx, rdp.RDPClientInfo{Domain: cred.WindowsLogonDomain, Username: cred.TargetUser, Password: cred.Material()}, c.DialTimeout)
 		}},
 		{"licensing", func() error { return client.CompleteLicensing(ctx, c.DialTimeout) }},
 		{"capabilities", func() error {
