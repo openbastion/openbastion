@@ -3,7 +3,7 @@ import { useCapabilities } from "../../shared/capabilities";
 import { ApiError, SecretInjectionReconciliation as Result, SecretInjectionOutcome } from "../../shared/api";
 import { useSignedIn } from "../../shared/session";
 import { useAppTranslation } from "../../shared/i18n";
-import { Badge, Button, emptyStateClass, noticeClass, pagerClass, sectionHeadingClass, surfaceClass, tableWrapClass } from "@openbastion/ui";
+import { Alert, Badge, Button, emptyStateClass, pagerClass, sectionHeadingClass, surfaceClass, tableWrapClass, mutedTextClass } from "@openbastion/ui";
 
 const limit = 100;
 
@@ -73,22 +73,22 @@ export function SecretInjectionReconciliation() {
       <p>{t("auditInjections.description")}</p>
       {!started && !loading ? <Button onClick={() => void read()}>{t("auditInjections.load")}</Button> : null}
       {loading ? <p role="status" data-slot="empty-state" className={emptyStateClass}>{t("auditInjections.loading")}</p> : null}
-      {!loading && error ? <div role="alert" className={noticeClass}><p>{errorLabel(error, t)}</p><Button onClick={() => void read(cursor)}>{t("common.actions.retry")}</Button></div> : null}
+      {!loading && error ? <Alert tone="danger"><p>{errorLabel(error, t)}</p><Button onClick={() => void read(cursor)}>{t("common.actions.retry")}</Button></Alert> : null}
       {!loading && result ? <>
-        <p className="ob-muted">{t("auditInjections.coverage", { coverage: result.coverage, archived: result.archived_events, scanned: result.scanned_events })}</p>
+        <p className={mutedTextClass}>{t("auditInjections.coverage", { coverage: result.coverage, archived: result.archived_events, scanned: result.scanned_events })}</p>
         {result.outcomes.length === 0 ? <p data-slot="empty-state" className={emptyStateClass}>{t("auditInjections.empty")}</p> :
           <div className={tableWrapClass}><table>
             <thead><tr><th>{t("auditInjections.columns.started")}</th><th>{t("auditInjections.columns.session")}</th><th>{t("auditInjections.columns.account")}</th><th>{t("auditInjections.columns.protocol")}</th><th>{t("auditInjections.columns.status")}</th></tr></thead>
             <tbody>{result.outcomes.map((item: SecretInjectionOutcome) => <tr key={item.injection_id}>
               <td>{item.started_at ? <time dateTime={item.started_at}>{new Date(item.started_at).toLocaleString()}</time> : t("auditInjections.unknownTime")}</td>
               <td><code>{item.session_id || "—"}</code></td><td><code>{item.account_id || "—"}</code></td><td>{item.protocol}</td>
-              <td><strong>{t(`auditInjections.status.${item.status}`)}</strong>{item.status !== "completed" ? <p className="ob-muted">{t("auditInjections.manualCheck")}</p> : null}</td>
+              <td><strong>{t(`auditInjections.status.${item.status}`)}</strong>{item.status !== "completed" ? <p className={mutedTextClass}>{t("auditInjections.manualCheck")}</p> : null}</td>
             </tr>)}</tbody>
           </table></div>}
         {result.has_more && result.next_before ? <div data-slot="pager" className={pagerClass}><Button disabled={loading} onClick={() => void read(result.next_before)}>{t("auditInjections.nextPage")}</Button></div> : null}
       </> : null}
       {!loading && started && !result && !error ? <p data-slot="empty-state" className={emptyStateClass}>{t("auditInjections.empty")}</p> : null}
-      <p className="ob-muted">{t("auditInjections.noRetry")}</p>
+      <p className={mutedTextClass}>{t("auditInjections.noRetry")}</p>
     </section>
   );
 }

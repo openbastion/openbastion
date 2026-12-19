@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert, Badge, Button, surfaceClass } from "@openbastion/ui";
+import { Alert, Badge, Button, surfaceClass, mutedTextClass } from "@openbastion/ui";
 import { ApiError, type Api } from "../../shared/api";
 import { text } from "../../shared/text";
 import { MyDevices } from "./MyDevices";
@@ -61,7 +61,7 @@ export function Profile({ api, me, onSignOut }: { api: Api; me: string; onSignOu
           </dl>
           {view.profile.mfa.totp || view.profile.mfa.securityKeys.length > 0 ? <MyDevices api={api} onSignOut={onSignOut} /> : null}
           {view.profile.mfa.totp || view.profile.mfa.securityKeys.length > 0 ? <MyRecoveryCodes api={api} onSignOut={onSignOut} /> : null}
-          <p className="ob-muted">{t.where}</p>
+          <p className={mutedTextClass}>{t.where}</p>
         </>
       ) : null}
     </section>

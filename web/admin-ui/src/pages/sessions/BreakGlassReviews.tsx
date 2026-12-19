@@ -1,5 +1,5 @@
 import { FormEvent, useCallback, useEffect, useState } from "react";
-import { Alert, Badge, Button, FormField, Select, Textarea, dataTableClass, cn, emptyStateClass, noticeClass, sectionHeadingClass, surfaceClass, tableWrapClass, visuallyHiddenClass } from "@openbastion/ui";
+import { Alert, Badge, Button, FormField, Select, Textarea, dataTableClass, cn, emptyStateClass, sectionHeadingClass, surfaceClass, tableWrapClass, visuallyHiddenClass } from "@openbastion/ui";
 import { ApiError, Page, Session, sessionPath } from "../../shared/api";
 import { useSignedIn } from "../../shared/session";
 import { useAppTranslation } from "../../shared/i18n";
@@ -82,10 +82,10 @@ export function BreakGlassReviews() {
       <Notice error={gone} ok={ok} />
       {loading ? <p role="status" data-slot="empty-state" className={emptyStateClass}>{t("sessions.reviews.loading")}</p> : null}
       {!loading && loadError ? (
-        <div role="alert" className={noticeClass}>
+        <Alert tone="danger">
           <p>{loadError}</p>
           <Button onClick={() => void load()}>{t("common.actions.retry")}</Button>
-        </div>
+        </Alert>
       ) : null}
       {!loading && !loadError && page && page.items.length === 0 ? <p data-slot="empty-state" className={emptyStateClass}>{t("sessions.reviews.empty")}</p> : null}
       {!loading && !loadError && page && page.items.length > 0 ? (

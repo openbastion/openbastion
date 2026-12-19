@@ -1,5 +1,5 @@
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
-import { Alert, Badge, Button, Form, Input, Label, Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@openbastion/ui";
+import { Alert, Badge, Button, Form, Input, Label, Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow, mutedTextClass } from "@openbastion/ui";
 import { ApiError, type Api } from "../../shared/api";
 import { text } from "../../shared/text";
 import { localeCode } from "../../shared/i18n/language";
@@ -105,7 +105,7 @@ export function MyDevices({ api, onSignOut }: { api: Api; onSignOut: () => void 
                   </Form>
                 ) : (
                   <span className="inline-flex flex-wrap items-center gap-2">
-                    {d.name || <span className="ob-muted">{text.profile.keyN(i + 1)}</span>}
+                    {d.name || <span className={mutedTextClass}>{text.profile.keyN(i + 1)}</span>}
                     <Badge tone="neutral">{d.kind === "trusted-device" ? t.trustedDevice : d.kind === "passkey" ? t.passkey : t.securityKey}</Badge>
                     {d.kind === "passkey" && d.backedUp ? <Badge tone="success">{t.synchronized}</Badge> : d.kind === "passkey" && d.backupEligible ? <Badge tone="neutral">{t.synchronizable}</Badge> : null}
                   </span>
