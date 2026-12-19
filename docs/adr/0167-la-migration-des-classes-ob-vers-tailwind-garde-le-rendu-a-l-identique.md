@@ -782,3 +782,9 @@
   - Routes de l'Admin UI, comparées à la famille 44 : 1 515 écarts sur 95 009 relevés, tous sur cinq éléments. Ce sont les deux avis d'erreur que les routes rendent (« Mes sessions », revues break-glass) avec leur paragraphe, et un texte atténué du relevé d'activité. Ils ne portent que sur des couleurs : texte et couleurs qui en dérivent, bordure, fond. Sous couleurs forcées, seules des couleurs dérivées non affichées changent ; le texte garde la couleur imposée.
   - Le portail n'a pas de banc de routes. Une planche avant/après (texte atténué, aide d'un champ, identifiant, avis d'erreur ; clair et sombre) montre le changement voulu, et ses 319 tests passent.
 - `make ui-test ui-build` est vert : 530 tests pour l'Admin UI, 319 pour le portail.
+
+**Note du 19 décembre 2026 (`portal.css`, variables non définies)** — Ce changement est **visible**, car il corrige un défaut. Trois déclarations de `portal.css` lisaient, sans repli, une variable qu'aucune feuille ne définit : `--ob-color-text-muted` pour le chemin SFTP et l'état du terminal, et `--ob-color-text-link` pour les favoris de l'accueil. Elles étaient invalides au calcul, si bien que les trois éléments prenaient la couleur du texte courant. Ils lisent désormais `--ob-color-text-secondary`, le texte atténué de `mutedTextClass`, et `--ob-color-accent`, la couleur des liens. Ce choix est réversible.
+
+Une garde, `css-variables-defined.test.ts`, refuse désormais toute `var(--ob-…)` sans repli dont la variable n'est déclarée dans aucune feuille. Sur l'ancienne feuille, elle échoue et nomme les trois lectures.
+
+Une planche mesure les couleurs calculées, en clair et en sombre : seuls les trois éléments changent. L'Admin UI ne charge pas `portal.css`, donc sa CSS ne change pas. `make ui-test ui-build` passe : 535 tests pour l’Admin UI, 321 pour le portail.
