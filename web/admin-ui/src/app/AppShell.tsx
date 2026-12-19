@@ -38,7 +38,6 @@ import {
   readOperatorPreferences,
   writeOperatorPreferences,
 } from "../shared/operatorPreferences";
-import { BrandMark } from "../shared/BrandMark";
 import { CommandPalette } from "../shared/ui/CommandPalette";
 import { OperatorPreferencesDialog } from "../shared/ui/OperatorPreferencesDialog";
 import { LanguageSwitcher } from "../shared/ui/LanguageSwitcher";
@@ -261,7 +260,6 @@ export function AppShell({
               <AppSidebarBrand
                 name="OpenBastion"
                 tagline={t("shell.sidebar.brandTag")}
-                mark={<BrandMark />}
                 collapsed={collapsed}
                 expandLabel={t("shell.sidebar.expand")}
                 collapseLabel={t("shell.sidebar.collapse")}

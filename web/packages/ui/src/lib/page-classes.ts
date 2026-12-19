@@ -6,7 +6,18 @@
 // rendered: the rules that reach it from outside (its `code`, a dashboard page, a screen choice)
 // select it by attribute, as they select the page (`data-slot="page"`) and its header
 // (`data-slot="page-header"`).
-export const pageClass = "grid gap-[1rem] min-w-0";
+// A page that holds the reference indicators (`data-slot="reference-metrics"`: Accounts, Sessions, Audit,
+// Infrastructure) takes the reference head: a wider gap, the 26px/700 title, no margin under the header.
+// These were rules of styles.css that found the grid by its slot (ADR-0167, families 23 and 44); each
+// variant keeps their weight: `&:has(…)` is (0,2,0), the header (0,3,0), its title (0,3,1).
+export const pageClass = [
+  "grid gap-[1rem] min-w-0",
+  "[&:has([data-slot=reference-metrics])]:[display:grid] [&:has([data-slot=reference-metrics])]:[gap:1.1rem]",
+  "[&:has([data-slot=reference-metrics])_[data-slot=page-header]_h2]:[font-size:var(--ob-reference-page-title-size)]",
+  "[&:has([data-slot=reference-metrics])_[data-slot=page-header]_h2]:[font-weight:var(--ob-font-weight-bold)]",
+  "[&:has([data-slot=reference-metrics])_[data-slot=page-header]_h2]:[letter-spacing:var(--ob-reference-page-title-tracking)]",
+  "[&:has([data-slot=reference-metrics])_[data-slot=page-header]]:[margin-bottom:0]",
+].join(" ");
 export const pageHeaderClass = "grid gap-[0.35rem] min-w-0";
 // `.page-heading`, `.page-actions` and `.page-hints` of styles.css, the heading line and the hint
 // disclosure.

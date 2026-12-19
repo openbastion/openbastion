@@ -50,20 +50,23 @@ describe("stylesheets", () => {
     for (const sheet of sheets) expect(deadSelectors(fs.readFileSync(sheet, "utf8"), sources), sheet).toEqual([]);
   });
 
-  it("hold no selector that needs `page` or `panel`, words of the code that no source renders as a class", async () => {
+  it("hold no selector that needs `page`, `panel`, `card` or `or`, words of the code that no source renders as a class", async () => {
     // The word search above finds `page` and `panel` everywhere (`aria-current="page"`, a `page` variable,
     // comments), so it took `:root[data-density="compact"] .page` and `.panel` for live rules: no source had
     // rendered either class for a long time, and the compact density tightened nothing (ADR-0167, family 36).
-    // For these words a class counts only when a `className` or `class` attribute names it.
+    // For these words a class counts only when a string of classes names it: a `className` or `class`
+    // attribute's string, the first string of a `cn(`, or a `…Class` constant's. An attribute's expression
+    // does not: `className={panel ? … : …}` (AuthShell) names a variable, and let `.panel` live on unseen
+    // with `.card` and `.or`, which no source rendered either (family 43).
     const fsModule = "node:fs";
     const fs = (await import(/* @vite-ignore */ fsModule)) as Fs;
     const files = roots.flatMap((root) => fs.readdirSync(root, { recursive: true })
       .filter((f) => /\.(tsx?|jsx?)$/.test(f) && !/\.test\.|\.spec\./.test(f)).map((f) => `${root}/${f}`));
     const sources = [...files, ...pages.filter((p) => fs.existsSync(p))].map((f) => fs.readFileSync(f, "utf8")).join("\n");
-    const named = (word: string) => new RegExp(`\\bclass(Name)?=["'{][^"'}]*(?<![\\w-])${word}(?![\\w-])`).test(sources);
+    const named = (word: string) => new RegExp(`(?:\\bclass(?:Name)?=\\{?\\s*|\\bcn\\(\\s*|Class\\s*=\\s*\\[?\\s*)[\`"'][^\`"']*(?<![\\w-])${word}(?![\\w-])`).test(sources);
     const reported: string[] = [];
     for (const sheet of sheets) postcss.parse(fs.readFileSync(sheet, "utf8")).walkRules((rule) => {
-      for (const word of ["page", "panel"]) if (rule.selectors.some((s) => new RegExp(`\\.${word}(?![\\w-])`).test(s)) && !named(word)) reported.push(`${sheet.split("/").pop()}:${rule.source?.start?.line} ${rule.selector}`);
+      for (const word of ["page", "panel", "card", "or"]) if (rule.selectors.some((s) => new RegExp(`\\.${word}(?![\\w-])`).test(s)) && !named(word)) reported.push(`${sheet.split("/").pop()}:${rule.source?.start?.line} ${rule.selector}`);
     });
     expect(reported).toEqual([]);
   });
