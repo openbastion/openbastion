@@ -946,6 +946,124 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 			if status != http.StatusOK || !strings.Contains(raw, "active") {
 				t.Fatalf("real VNC owner session ended with its observer: %d %s", status, raw)
 			}
+			// Exercise the second fail-closed boundary on the same real Shadow journey:
+			// if the durable Video Recorder process disappears while an observer is
+			// attached, neither the owner nor the observer may receive unrecorded frames.
+			// The primary graphical session is terminated by the existing record-or-refuse
+			// contract; only the observer is independently isolated for Redis/Broker faults.
+			status, raw = api.call(operatorToken, http.MethodDelete, "/sessions/"+sessionID, nil)
+			if status/100 != 2 {
+				t.Fatalf("end owner session before recorder-loss Shadow probe: %d %s", status, raw)
+			}
+			_ = owner.Close(websocket.StatusNormalClosure, "prepare recorder-loss Shadow probe")
+			waitUntil(t, 5*time.Second, "previous TigerVNC owner connection to close", func() bool { return relay.openConnections() == 0 })
+			lastTOTPStep := time.Now().Unix() / 30
+			waitUntil(t, 65*time.Second, "a fresh TOTP step for the recorder-loss Shadow probe", func() bool { return time.Now().Unix()/30 > lastTOTPStep })
+			recorderSessionID := newSession(t, "screen_real_shadow")
+			recorderOwnerAttach := api.connect(operatorToken, recorderSessionID)
+			recorderOwner := dialScreen(t, gatewayURL, recorderOwnerAttach.path, recorderOwnerAttach.cookie)
+			defer recorderOwner.Close(websocket.StatusNormalClosure, "recorder-loss Shadow probe complete")
+			if hello := readScreen(t, recorderOwner); hello.kind != 2 || hello.helloSession != recorderSessionID {
+				t.Fatalf("recorder-loss owner HELLO: %+v", hello)
+			}
+			if frame := readFrame(t, recorderOwner); len(frame.png) == 0 {
+				t.Fatal("recorder-loss owner received no durable initial frame")
+			}
+			resp, raw = haAPI.do(observerToken, http.MethodPost, "/sessions/"+recorderSessionID+"/shadow-step-up", nil)
+			if resp.StatusCode != http.StatusOK {
+				t.Fatalf("recorder-loss Shadow step-up: %d %s", resp.StatusCode, raw)
+			}
+			if err := json.Unmarshal([]byte(raw), &stepUp); err != nil || stepUp.Challenge == "" {
+				t.Fatalf("recorder-loss Shadow step-up response: %s (%v)", raw, err)
+			}
+			recorderProof := map[string]any{"challenge": stepUp.Challenge, "factor": "totp", "totp_code": totpCode(t, observerSecret, time.Unix((time.Now().Unix()/30)*30+1, 0))}
+			status, raw = haAPI.call(observerToken, http.MethodPost, "/sessions/"+recorderSessionID+"/shadow-requests", map[string]any{
+				"justification": "Verify Shadow closes when durable recording is lost", "ticketReference": "INC-ADR-0205-RECORDER-LOSS",
+				"durationMinutes": 5, "mfaProof": recorderProof,
+			})
+			if status != http.StatusCreated {
+				t.Fatalf("create recorder-loss Shadow request: %d %s", status, raw)
+			}
+			recorderShadowID := jsonField(t, raw, "id")
+			status, raw = api.call(operatorToken, http.MethodPost, "/sessions/"+recorderSessionID+"/shadow-requests/"+recorderShadowID+"/decision", map[string]string{"decision": "approve"})
+			if status != http.StatusOK {
+				t.Fatalf("approve recorder-loss Shadow request: %d %s", status, raw)
+			}
+			resp, raw = haAPI.do(observerToken, http.MethodPost, "/sessions/"+recorderSessionID+"/shadow-attach-ticket", nil)
+			if resp.StatusCode != http.StatusCreated {
+				t.Fatalf("recorder-loss Shadow attach ticket: %d %s", resp.StatusCode, raw)
+			}
+			var recorderTicket struct {
+				Ticket string `json:"ticket"`
+			}
+			if err := json.Unmarshal([]byte(raw), &recorderTicket); err != nil || recorderTicket.Ticket == "" {
+				t.Fatalf("recorder-loss Shadow ticket response: %s (%v)", raw, err)
+			}
+			recorderCookie := regexp.MustCompile(`ob_shadow_attach=([^;]+)`).FindStringSubmatch(resp.Header.Get("Set-Cookie"))
+			if recorderCookie == nil {
+				t.Fatalf("recorder-loss Shadow cookie missing: %q", resp.Header.Get("Set-Cookie"))
+			}
+			recorderCtx, recorderCancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer recorderCancel()
+			recorderHeaders := http.Header{"Cookie": []string{"ob_shadow_attach=" + recorderCookie[1]}, "Origin": []string{haGatewayURL}}
+			recorderObserver, _, err := websocket.Dial(recorderCtx, "ws"+strings.TrimPrefix(haGatewayURL, "http")+"/sessions/"+recorderSessionID+"/shadow", &websocket.DialOptions{HTTPHeader: recorderHeaders, Subprotocols: []string{"openbastion.shadow.v1"}})
+			if err != nil {
+				t.Fatalf("recorder-loss Shadow websocket: %v", err)
+			}
+			defer recorderObserver.Close(websocket.StatusNormalClosure, "recorder-loss probe complete")
+			recorderObserver.SetReadLimit(8 << 20)
+			recorderHello, _ := json.Marshal(map[string]string{"ticket": recorderTicket.Ticket})
+			if err := recorderObserver.Write(recorderCtx, websocket.MessageText, recorderHello); err != nil {
+				t.Fatal(err)
+			}
+			if hello := readScreenWithin(t, recorderObserver, 10*time.Second); hello.kind != 2 || hello.helloSession != recorderSessionID {
+				t.Fatalf("recorder-loss observer HELLO: %+v", hello)
+			}
+			if frame := readFrame(t, recorderObserver); len(frame.png) == 0 {
+				t.Fatal("recorder-loss observer received no acknowledged frame")
+			}
+			stopService(t, video.runningService)
+			recorderStopped := true
+			t.Cleanup(func() {
+				if !recorderStopped {
+					return
+				}
+				video = start("./services/recording-audit/video-recorder/cmd/video-recorder", "video", "18850", mtls.VideoRecorder, videoEnv...)
+				waitForVideoRecorderGRPCReady(t, p, videoGRPCURL)
+				for _, endpoint := range strings.Split(screenProxyURLs, ",") {
+					waitForProxyRecorderReady(t, p, endpoint)
+				}
+			})
+			stopRecorderChanges := make(chan struct{})
+			var stopRecorderChangesOnce sync.Once
+			stopRecorderChangesFn := func() { stopRecorderChangesOnce.Do(func() { close(stopRecorderChanges) }) }
+			defer stopRecorderChangesFn()
+			go func() {
+				ticker := time.NewTicker(250 * time.Millisecond)
+				defer ticker.Stop()
+				for {
+					select {
+					case <-stopRecorderChanges:
+						return
+					case <-ticker.C:
+						real.changeDesktop(t)
+					}
+				}
+			}()
+			real.changeDesktop(t)
+			shadowRecorderEnd := readUntilEndWithoutFramesWithin(t, recorderObserver, 10*time.Second)
+			ownerRecorderEnd := readUntilEndWithoutFramesWithin(t, recorderOwner, 10*time.Second)
+			stopRecorderChangesFn()
+			if shadowRecorderEnd.endText != "recording_lost" || ownerRecorderEnd.endText != "recording_lost" {
+				t.Fatalf("recorder process loss did not fail closed for both streams: shadow=%q owner=%q", shadowRecorderEnd.endText, ownerRecorderEnd.endText)
+			}
+			waitUntil(t, 5*time.Second, "TigerVNC target connection to close after Shadow recording loss", func() bool { return relay.openConnections() == 0 })
+			video = start("./services/recording-audit/video-recorder/cmd/video-recorder", "video", "18850", mtls.VideoRecorder, videoEnv...)
+			recorderStopped = false
+			waitForVideoRecorderGRPCReady(t, p, videoGRPCURL)
+			for _, endpoint := range strings.Split(screenProxyURLs, ",") {
+				waitForProxyRecorderReady(t, p, endpoint)
+			}
 		})
 		t.Run("a real target refuses a wrong password, and the operator is told so without detail", func(t *testing.T) {
 			onboard(t, "screen_real_wrong", relay.address, real.user, wrongPasswordFor(real), real.pin())
@@ -1342,6 +1460,26 @@ func readUntilEndWithin(t *testing.T, conn *websocket.Conn, limit time.Duration)
 			t.Fatalf("waiting for screen END exceeded %s", limit)
 		}
 		if m := readScreenWithin(t, conn, remaining); m.kind == 3 {
+			return m
+		}
+	}
+}
+
+// readUntilEndWithoutFramesWithin enforces that a recorder outage never leaks a
+// framebuffer update to either the owner or Shadow observer after the last ACK.
+func readUntilEndWithoutFramesWithin(t *testing.T, conn *websocket.Conn, limit time.Duration) screenMessage {
+	t.Helper()
+	deadline := time.Now().Add(limit)
+	for {
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
+			t.Fatalf("waiting for screen END without unrecorded frames exceeded %s", limit)
+		}
+		m := readScreenWithin(t, conn, remaining)
+		if m.kind == 1 {
+			t.Fatal("received a framebuffer update after durable Video Recorder loss")
+		}
+		if m.kind == 3 {
 			return m
 		}
 	}
