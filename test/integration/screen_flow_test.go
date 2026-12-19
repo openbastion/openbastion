@@ -49,6 +49,7 @@ import (
 	"github.com/openbastion/openbastion/pkg/mtls/pki"
 	"github.com/openbastion/openbastion/pkg/screenstream"
 	recordingv1 "github.com/openbastion/openbastion/proto/recording/v1"
+	"github.com/redis/go-redis/v9"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 )
@@ -119,6 +120,35 @@ func stopShadowRedisContainer(t *testing.T) func() {
 	}
 	t.Cleanup(resume)
 	return resume
+}
+
+// waitForShadowRedisReady verifies the restarted production Redis endpoint with the
+// same TLS 1.3 client identity and dedicated ACL used by both Gateway replicas.
+func waitForShadowRedisReady(t *testing.T) {
+	t.Helper()
+	address := os.Getenv("SHADOW_ATTACH_REDIS_ADDR")
+	caPEM, err := os.ReadFile(os.Getenv("SHADOW_ATTACH_REDIS_TLS_CA_FILE"))
+	if err != nil {
+		t.Fatalf("read Shadow Redis CA: %v", err)
+	}
+	roots := x509.NewCertPool()
+	if !roots.AppendCertsFromPEM(caPEM) {
+		t.Fatal("load Shadow Redis CA")
+	}
+	certificate, err := tls.LoadX509KeyPair(os.Getenv("SHADOW_ATTACH_REDIS_TLS_CERT_FILE"), os.Getenv("SHADOW_ATTACH_REDIS_TLS_KEY_FILE"))
+	if err != nil {
+		t.Fatalf("load Shadow Redis client identity: %v", err)
+	}
+	client := redis.NewClient(&redis.Options{
+		Addr: address, Username: os.Getenv("SHADOW_ATTACH_REDIS_USERNAME"), Password: os.Getenv("SHADOW_ATTACH_REDIS_PASSWORD"),
+		TLSConfig: &tls.Config{MinVersion: tls.VersionTLS13, ServerName: os.Getenv("SHADOW_ATTACH_REDIS_TLS_SERVER_NAME"), RootCAs: roots, Certificates: []tls.Certificate{certificate}},
+	})
+	defer client.Close()
+	waitUntil(t, 10*time.Second, "Shadow Redis TLS/mTLS and dedicated ACL to recover", func() bool {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		return client.Ping(ctx).Err() == nil
+	})
 }
 
 // waitForProxyRecorderReady checks the long-lived Recorder connection held by a Proxy.
@@ -692,13 +722,35 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 			writeScreen(t, owner, inputKey(0x65, false))
 			waitUntil(t, 5*time.Second, "requester input to continue during Shadow Redis outage", func() bool { return len(real.keySequence()) > ownerKeysDuringRedisOutage })
 			resumeRedis()
+			waitForShadowRedisReady(t)
 
-			// Redis clients reconnect asynchronously after a transport failure. Retry the
-			// authoritative Gateway operation instead of treating TCP listen as readiness.
-			waitUntil(t, 10*time.Second, "Shadow attach registry operation to recover after Redis restart", func() bool {
-				resp, raw = haAPI.do(observerToken, http.MethodPost, "/sessions/"+sessionID+"/shadow-attach-ticket", nil)
-				return resp.StatusCode == http.StatusCreated
+			// The failed Gateway exchange is compensated at the Broker: its Proxy lease
+			// and budget reservation are closed rather than leaving an unreachable active
+			// observer. A fresh step-up, request and requester consent are required before
+			// issuing a new one-shot capability after Redis recovers.
+			lastRedisRecoveryTOTPStep := time.Now().Unix() / 30
+			waitUntil(t, 65*time.Second, "a fresh TOTP step after Redis recovery", func() bool { return time.Now().Unix()/30 > lastRedisRecoveryTOTPStep })
+			resp, raw = haAPI.do(observerToken, http.MethodPost, "/sessions/"+sessionID+"/shadow-step-up", nil)
+			if resp.StatusCode != http.StatusOK {
+				t.Fatalf("Shadow step-up after Redis recovery: %d %s", resp.StatusCode, raw)
+			}
+			if err := json.Unmarshal([]byte(raw), &stepUp); err != nil || stepUp.Challenge == "" {
+				t.Fatalf("Shadow step-up after Redis recovery response: %s (%v)", raw, err)
+			}
+			proof = map[string]any{"challenge": stepUp.Challenge, "factor": "totp", "totp_code": totpCode(t, observerSecret, time.Unix((time.Now().Unix()/30)*30+1, 0))}
+			status, raw = haAPI.call(observerToken, http.MethodPost, "/sessions/"+sessionID+"/shadow-requests", map[string]any{
+				"justification": "Retry observation after Redis registry recovery", "ticketReference": "INC-ADR-0205-VNC-REDIS-RETRY",
+				"durationMinutes": 5, "mfaProof": proof,
 			})
+			if status != http.StatusCreated {
+				t.Fatalf("create Shadow request after Redis recovery: %d %s", status, raw)
+			}
+			shadowID = jsonField(t, raw, "id")
+			status, raw = api.call(operatorToken, http.MethodPost, "/sessions/"+sessionID+"/shadow-requests/"+shadowID+"/decision", map[string]string{"decision": "approve"})
+			if status != http.StatusOK {
+				t.Fatalf("approve Shadow request after Redis recovery: %d %s", status, raw)
+			}
+			resp, raw = haAPI.do(observerToken, http.MethodPost, "/sessions/"+sessionID+"/shadow-attach-ticket", nil)
 			if resp.StatusCode != http.StatusCreated {
 				t.Fatalf("real VNC Shadow attach ticket after Redis recovery: %d %s", resp.StatusCode, raw)
 			}
@@ -1069,6 +1121,94 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 			for _, endpoint := range strings.Split(screenProxyURLs, ",") {
 				waitForProxyRecorderReady(t, p, endpoint)
 			}
+			// Recovery is not complete until a fresh Shadow session can attach and receive
+			// a new Recorder-acknowledged frame through the restarted Proxy clients.
+			lastRecorderRecoveryTOTPStep := time.Now().Unix() / 30
+			waitUntil(t, 65*time.Second, "a fresh TOTP step after Video Recorder recovery", func() bool { return time.Now().Unix()/30 > lastRecorderRecoveryTOTPStep })
+			recoveredSessionID := newSession(t, "screen_real_shadow")
+			recoveredOwnerAttach := api.connect(operatorToken, recoveredSessionID)
+			recoveredOwner := dialScreen(t, gatewayURL, recoveredOwnerAttach.path, recoveredOwnerAttach.cookie)
+			defer recoveredOwner.Close(websocket.StatusNormalClosure, "recovered Shadow owner complete")
+			if hello := readScreen(t, recoveredOwner); hello.kind != 2 || hello.helloSession != recoveredSessionID {
+				t.Fatalf("recovered Shadow owner HELLO: %+v", hello)
+			}
+			if frame := readFrame(t, recoveredOwner); len(frame.png) == 0 {
+				t.Fatal("recovered Shadow owner received no durable initial frame")
+			}
+			resp, raw = haAPI.do(observerToken, http.MethodPost, "/sessions/"+recoveredSessionID+"/shadow-step-up", nil)
+			if resp.StatusCode != http.StatusOK {
+				t.Fatalf("recovered Shadow step-up: %d %s", resp.StatusCode, raw)
+			}
+			if err := json.Unmarshal([]byte(raw), &stepUp); err != nil || stepUp.Challenge == "" {
+				t.Fatalf("recovered Shadow step-up response: %s (%v)", raw, err)
+			}
+			recoveryProof := map[string]any{"challenge": stepUp.Challenge, "factor": "totp", "totp_code": totpCode(t, observerSecret, time.Unix((time.Now().Unix()/30)*30+1, 0))}
+			status, raw = haAPI.call(observerToken, http.MethodPost, "/sessions/"+recoveredSessionID+"/shadow-requests", map[string]any{
+				"justification": "Verify Shadow recovery after durable Recorder restart", "ticketReference": "INC-ADR-0205-RECORDER-RECOVERY",
+				"durationMinutes": 5, "mfaProof": recoveryProof,
+			})
+			if status != http.StatusCreated {
+				t.Fatalf("create recovered Shadow request: %d %s", status, raw)
+			}
+			recoveredShadowID := jsonField(t, raw, "id")
+			status, raw = api.call(operatorToken, http.MethodPost, "/sessions/"+recoveredSessionID+"/shadow-requests/"+recoveredShadowID+"/decision", map[string]string{"decision": "approve"})
+			if status != http.StatusOK {
+				t.Fatalf("approve recovered Shadow request: %d %s", status, raw)
+			}
+			resp, raw = haAPI.do(observerToken, http.MethodPost, "/sessions/"+recoveredSessionID+"/shadow-attach-ticket", nil)
+			if resp.StatusCode != http.StatusCreated {
+				t.Fatalf("recovered Shadow attach ticket: %d %s", resp.StatusCode, raw)
+			}
+			var recoveredTicket struct {
+				Ticket string `json:"ticket"`
+			}
+			if err := json.Unmarshal([]byte(raw), &recoveredTicket); err != nil || recoveredTicket.Ticket == "" {
+				t.Fatalf("recovered Shadow ticket response: %s (%v)", raw, err)
+			}
+			recoveredCookie := regexp.MustCompile(`ob_shadow_attach=([^;]+)`).FindStringSubmatch(resp.Header.Get("Set-Cookie"))
+			if recoveredCookie == nil {
+				t.Fatalf("recovered Shadow cookie missing: %q", resp.Header.Get("Set-Cookie"))
+			}
+			recoveredCtx, recoveredCancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer recoveredCancel()
+			recoveredHeaders := http.Header{"Cookie": []string{"ob_shadow_attach=" + recoveredCookie[1]}, "Origin": []string{haGatewayURL}}
+			recoveredObserver, _, err := websocket.Dial(recoveredCtx, "ws"+strings.TrimPrefix(haGatewayURL, "http")+"/sessions/"+recoveredSessionID+"/shadow", &websocket.DialOptions{HTTPHeader: recoveredHeaders, Subprotocols: []string{"openbastion.shadow.v1"}})
+			if err != nil {
+				t.Fatalf("recovered Shadow websocket: %v", err)
+			}
+			defer recoveredObserver.Close(websocket.StatusNormalClosure, "recovered Shadow observer complete")
+			recoveredObserver.SetReadLimit(8 << 20)
+			recoveredHello, _ := json.Marshal(map[string]string{"ticket": recoveredTicket.Ticket})
+			if err := recoveredObserver.Write(recoveredCtx, websocket.MessageText, recoveredHello); err != nil {
+				t.Fatal(err)
+			}
+			if hello := readScreenWithin(t, recoveredObserver, 10*time.Second); hello.kind != 2 || hello.helloSession != recoveredSessionID {
+				t.Fatalf("recovered Shadow observer HELLO: %+v", hello)
+			}
+			if frame := readFrame(t, recoveredObserver); len(frame.png) == 0 {
+				t.Fatal("recovered Shadow observer received no acknowledged frame")
+			}
+			if relay.openConnections() != 1 {
+				t.Fatalf("recovered Shadow opened %d target connections, want one", relay.openConnections())
+			}
+			real.changeDesktop(t)
+			if frame := readFrame(t, recoveredOwner); len(frame.png) == 0 {
+				t.Fatal("recovered owner received no updated durable frame")
+			}
+			if frame := readFrame(t, recoveredObserver); len(frame.png) == 0 {
+				t.Fatal("recovered observer received no updated acknowledged frame")
+			}
+			status, raw = api.call(operatorToken, http.MethodDelete, "/sessions/"+recoveredSessionID, nil)
+			if status/100 != 2 {
+				t.Fatalf("end recovered Shadow owner session: %d %s", status, raw)
+			}
+			if end := readUntilEndWithin(t, recoveredOwner, 10*time.Second); end.endText != "session_revoked" {
+				t.Fatalf("recovered owner END=%q, want session_revoked", end.endText)
+			}
+			if end := readUntilEndWithin(t, recoveredObserver, 10*time.Second); end.endText != "session_revoked" {
+				t.Fatalf("recovered observer END=%q, want session_revoked", end.endText)
+			}
+			waitUntil(t, 5*time.Second, "recovered TigerVNC target connection to close", func() bool { return relay.openConnections() == 0 })
 		})
 		t.Run("a real target refuses a wrong password, and the operator is told so without detail", func(t *testing.T) {
 			onboard(t, "screen_real_wrong", relay.address, real.user, wrongPasswordFor(real), real.pin())

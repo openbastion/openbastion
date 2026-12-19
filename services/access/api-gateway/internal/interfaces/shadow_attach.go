@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"net/url"
@@ -106,12 +107,19 @@ func (g *GatewayServer) handleShadowAttachTicket(w http.ResponseWriter, r *http.
 	}
 	cookieToken, appTicket, err := g.shadowAttaches.RegisterContext(r.Context(), gatewayinfra.ShadowAttach{SessionID: sessionID, UserID: id.UserID, RequestID: ticket.RequestID, Endpoint: ticket.ProxyEndpoint, ProxyTicket: ticket.ProxyTicket, ExpiresAt: expires})
 	if err != nil {
+		// The Broker has already armed the Proxy and committed the observation before
+		// the Gateway can persist its one-shot browser capability. Compensate if the
+		// shared registry is unavailable so a failed exchange cannot leave an active,
+		// unreachable observer consuming the requester's observation budget.
+		g.abortShadowAttach(id, sessionID, ticket.RequestID)
 		http.Error(w, "Shadow attach unavailable", http.StatusServiceUnavailable)
 		return
 	}
 	attachPath := "/sessions/" + url.PathEscape(sessionID) + "/shadow"
 	maxAge := int(time.Until(expires).Seconds())
 	if maxAge < 1 {
+		_ = g.shadowAttaches.ReleaseSessionContext(context.Background(), sessionID, ticket.RequestID)
+		g.abortShadowAttach(id, sessionID, ticket.RequestID)
 		http.Error(w, "Shadow attachment expired", http.StatusConflict)
 		return
 	}
@@ -119,6 +127,40 @@ func (g *GatewayServer) handleShadowAttachTicket(w http.ResponseWriter, r *http.
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
 	_ = json.NewEncoder(w).Encode(shadowAttachPublicResponse{Ticket: appTicket, ExpiresAt: expires})
+}
+
+// abortShadowAttach compensates a Broker observation when the Gateway cannot publish
+// the one-shot browser capability. The call uses a bounded background context because
+// the original request may already have been canceled by the failed Redis operation.
+func (g *GatewayServer) abortShadowAttach(id identity, sessionID, requestID string) {
+	if g.sessionBrokerURL == "" || sessionID == "" || requestID == "" {
+		return
+	}
+	payload, _ := json.Marshal(map[string]any{"callerId": id.UserID, "actorRoles": append([]string(nil), id.Roles...)})
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	endpoint := g.sessionBrokerURL + "/sessions/" + url.PathEscape(sessionID) + "/shadow-requests/" + url.PathEscape(requestID) + "/end"
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(payload))
+	if err != nil {
+		log.Printf("api-gateway: could not prepare Shadow attach rollback (session=%s request=%s): %v", sessionID, requestID, err)
+		return
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Cache-Control", "no-store")
+	client := g.httpClient
+	if client == nil {
+		client = http.DefaultClient
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		log.Printf("api-gateway: Shadow attach rollback failed (session=%s request=%s): %v", sessionID, requestID, err)
+		return
+	}
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4<<10))
+	_ = resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		log.Printf("api-gateway: Shadow attach rollback returned %d (session=%s request=%s)", resp.StatusCode, sessionID, requestID)
+	}
 }
 
 func (g *GatewayServer) handleShadowAttach(w http.ResponseWriter, r *http.Request, sessionID string) {

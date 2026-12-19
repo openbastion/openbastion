@@ -36,6 +36,53 @@ func gatewayShadowPNG(t *testing.T) []byte {
 	return out.Bytes()
 }
 
+type unavailableShadowAttachStore struct {
+	infrastructure.ShadowAttachStore
+}
+
+func (unavailableShadowAttachStore) RegisterContext(context.Context, infrastructure.ShadowAttach) (string, string, error) {
+	return "", "", context.DeadlineExceeded
+}
+
+func TestGatewayShadowAttachTicketRollsBackBrokerObservationWhenRegistryFails(t *testing.T) {
+	var rollbackBody map[string]any
+	var rollbackCalls int
+	broker := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/sessions/session-1/shadow-attach-ticket":
+			_ = json.NewEncoder(w).Encode(brokerShadowAttachTicket{ProxyTicket: "proxy-only", ProxyEndpoint: "proxy.internal:8090", RequestID: "shd_0123456789abcdef0123456789abcdef", ExpiresAt: time.Now().Add(20 * time.Second)})
+		case "/sessions/session-1/shadow-requests/shd_0123456789abcdef0123456789abcdef/end":
+			rollbackCalls++
+			if err := json.NewDecoder(r.Body).Decode(&rollbackBody); err != nil {
+				t.Error(err)
+			}
+			w.WriteHeader(http.StatusOK)
+		default:
+			t.Errorf("unexpected Broker route %s %s", r.Method, r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	defer broker.Close()
+	g := NewGatewayServer(nil, nil, nil, "", broker.URL, "", "", "")
+	g.httpClient = broker.Client()
+	g.WithShadowAttach(&fakeShadowScreenDialer{}, unavailableShadowAttachStore{}, false)
+	w := httptest.NewRecorder()
+	g.handleShadowAttachTicket(w, httptest.NewRequest(http.MethodPost, "/sessions/session-1/shadow-attach-ticket", nil), identity{UserID: "verified-observer", Roles: []string{"auditor"}}, "session-1")
+	if w.Code != http.StatusServiceUnavailable {
+		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+	}
+	if rollbackCalls != 1 || rollbackBody["callerId"] != "verified-observer" {
+		t.Fatalf("rollback calls=%d body=%v", rollbackCalls, rollbackBody)
+	}
+	roles, ok := rollbackBody["actorRoles"].([]any)
+	if !ok || len(roles) != 1 || roles[0] != "auditor" {
+		t.Fatalf("rollback roles=%v", rollbackBody["actorRoles"])
+	}
+	if w.Header().Get("Set-Cookie") != "" {
+		t.Fatalf("failed registration issued a browser cookie: %q", w.Header().Get("Set-Cookie"))
+	}
+}
+
 func TestGatewayShadowAttachTicketExchangesProxyCapabilityForBrowserTicket(t *testing.T) {
 	now := time.Now().UTC()
 	var received shadowAttachTicketRequest
