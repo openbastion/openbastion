@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert, Badge, Button, surfaceClass } from "@openbastion/ui";
+import { Alert, Badge, Button, surfaceClass, mutedTextClass } from "@openbastion/ui";
 import { ApiError, type Api } from "../../shared/api";
 import { text } from "../../shared/text";
 import { localeCode } from "../../shared/i18n/language";
@@ -89,7 +89,7 @@ export function Approvals({ api, me, onSignOut }: { api: Api; me: string; onSign
         <h1 id="portal-approvals-title">{text.approvals.title}</h1>
         <Button type="button" variant="secondary" disabled={list.phase === "loading" || busy} onClick={load}>{text.resources.reload}</Button>
       </div>
-      <p className="ob-muted">{text.approvals.intro}</p>
+      <p className={mutedTextClass}>{text.approvals.intro}</p>
       {notice ? <Alert tone={notice.tone}>{notice.message}</Alert> : null}
       {list.phase === "loading" ? <p role="status">{text.approvals.loading}</p> : null}
       {list.phase === "expired" ? (

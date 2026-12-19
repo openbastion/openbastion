@@ -3,7 +3,7 @@ import { Api, ApiError } from "../../shared/api";
 import { text } from "../../shared/text";
 import { LanguageSwitcher } from "../../shared/i18n/LanguageSwitcher";
 import { useEffect, useState } from "react";
-import { Button, noticeClass } from "@openbastion/ui";
+import { Alert as UiAlert, Button } from "@openbastion/ui";
 import { useDirectories } from "./directories";
 import { useProviders } from "./providers";
 
@@ -30,7 +30,7 @@ function refusal(err: unknown, wrong: string): string {
 }
 
 function Alert({ children }: { children: string }) {
-  return <div role="alert" className={noticeClass}><p>{children}</p></div>;
+  return <UiAlert tone="danger"><p>{children}</p></UiAlert>;
 }
 
 export function Login({
