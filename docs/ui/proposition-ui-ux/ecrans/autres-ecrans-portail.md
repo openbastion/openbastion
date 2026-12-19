@@ -11,9 +11,7 @@
 
 ## `/approvals` — Approbations
 
-- Fonctions : lister les demandes en attente, approuver ou rejeter.
-- Comportements : confirmation avant décision ; `409` si déjà décidée.
-- Permissions : le serveur refuse ce qui n'est pas permis.
+Écran maquetté : [écran 14](14-portail-approbations.md).
 
 ## `/activity` — Activité
 

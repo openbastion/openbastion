@@ -25,6 +25,7 @@ Relevé du 19 décembre 2026 : chaque maquette en SVG (v3) est comparée à l'é
 | [11 Terminal SSH](ecrans/11-portail-terminal-ssh.md) | `/portal/sessions/:id/terminal` | Bibliothèque de snippets sous le terminal | Conforme ; onglets et volets restent [Cible] |
 | [12 Observation](ecrans/12-admin-observation-prise-en-main.md) | — | [Cible] : rien à comparer | — |
 | [13 Thème sombre](ecrans/06-admin-inspection.md) | Admin UI, thème sombre | Même tiroir hors écran qu'en 06 | Conforme |
+| [14 Approbations](ecrans/14-portail-approbations.md) | `/portal/approvals` | Pas de maquette : aucune planche ne montrait qu'un approbateur décide dans le portail | Maquette ajoutée, conforme |
 
 ## Écarts corrigés
 
@@ -56,6 +57,8 @@ Chaque correction a son test : `ui-tailwind-primitives.test.tsx`, `routing.test.
 | 07 | Champs verrouillés (protocole déduit du compte) : [Interface]. | Le serveur valide le couple compte et protocole ; verrouiller le champ côté navigateur ne retire aucun droit et reste à décider avec le contrat. |
 | Admin UI | L'icône de recherche de la barre du haut est un œil. | C'est l'icône `search` du paquet d'icônes (motif `eye` voulu dans `manifest.json`) ; la maquette reprend la même. |
 | 04 | Écran RDP/VNC non recapturé. | Il faut un flux Guacamole ; les tests de composant couvrent le HUD. |
+| 14 | La confirmation empile ses deux boutons sur toute la largeur du groupe (grille `.portal-confirm`). | La maquette suit l'écran livré ; une mise en ligne des boutons est un changement de code, hors de cette mise à jour de la documentation. |
+| 14 | Compte et demandeur affichés par identifiant. | Le contrat de la demande ne porte que des identifiants, et l'approbateur n'a pas forcément le compte dans son catalogue. |
 
 ## Planches de comparaison
 
@@ -78,5 +81,7 @@ Maquette v3 à gauche, écran livré à droite, après correction. Les données 
 ![11 — Terminal SSH web et snippets : maquette et écran livré, dont la Gateway simulée refuse le rattachement](conformite/11-portail-terminal-ssh.webp)
 
 ![13 — Tiroir d'inspection en thème sombre : maquette et écran livré](conformite/13-admin-inspection-sombre.webp)
+
+![14 — Demandes à décider du portail : maquette (avec un message de décision illustré) et écran livré, confirmation ouverte](conformite/14-portail-approbations.webp)
 
 Les écrans 04, 09, 10 et 12 n'ont pas de planche : voir la synthèse. Les identifiants, noms et dates sont des données d'illustration.

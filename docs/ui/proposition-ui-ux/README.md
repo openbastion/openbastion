@@ -1,6 +1,6 @@
 # Proposition UI/UX : portail utilisateur et Admin UI
 
-**Validée par Bony Kiss le 11 décembre 2026** sur les 13 maquettes. La validation porte sur la conception ; la livraison suit les ADR, écran par écran. Les maquettes ont été redessinées le 19 décembre 2026 (proposition v3) pour montrer l'état livré à cette date, et la [conformité](conformite.md) compare chacune à l'écran livré.
+**Validée par Bony Kiss le 11 décembre 2026** sur les 13 maquettes. La validation porte sur la conception ; la livraison suit les ADR, écran par écran. Les maquettes ont été redessinées le 19 décembre 2026 (proposition v3) pour montrer l'état livré à cette date, et la [conformité](conformite.md) compare chacune à l'écran livré. La maquette 14 (approbations du portail) a été ajoutée le même jour : la décision d'un approbateur se prend dans le portail, et aucune planche ne le montrait.
 
 ## Contenu
 
@@ -35,6 +35,7 @@
 | 10 | [États et erreurs](ecrans/10-etats-et-erreurs.md) | Les deux | [Livré] et [Interface] |
 | 11 | [Terminal web SSH](ecrans/11-portail-terminal-ssh.md) | Portail | [Livré] en option ; onglets et volets [Cible] |
 | 12 | [Observation et prise en main](ecrans/12-admin-observation-prise-en-main.md) | Admin | [Cible] |
+| 14 | [Demandes à décider (approbations)](ecrans/14-portail-approbations.md) | Portail | [Livré] |
 | — | [Autres écrans du portail](ecrans/autres-ecrans-portail.md) | Portail | [Livré] |
 | — | [Autres écrans de l'Admin UI](ecrans/autres-ecrans-admin.md) | Admin | [Livré] |
 

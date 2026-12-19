@@ -18,6 +18,30 @@ Validation :
 
 Limite : seuls les libellés changent ; le portail n'est pas concerné.
 
+## 2026-12-19 — Les approbations se décident dans le portail : maquette 14 et documentation
+
+Aucune maquette ne montrait la rubrique Approbations du portail (ADR-0075, UP-06,
+livrée le 4 décembre) : la seule décision dessinée était la file de l'Admin UI
+(maquette 05), ce qui laissait croire que décider était une fonction
+d'administrateur. L'approbateur est en général le responsable du demandeur
+(ADR-0067, ADR-0138) ; il décide dans le portail.
+
+- Maquette 14 `docs/ui/proposition-ui-ux/sources/14-portail-approbations.html`
+  et son SVG, fiche `ecrans/14-portail-approbations.md`, planche de conformité.
+- Maquette et fiche 05 : la file de l'Admin UI est présentée comme la vue de
+  l'administrateur approbateur.
+- Guide utilisateur : nouvelle page `approving-requests.md` ; le paragraphe de
+  `requesting-access.md` qui niait toute validation par un tiers (antérieur
+  à ADR-0067) est corrigé ; `approval-workflows.md` renvoie au portail.
+
+Validation : SVG régénérés par `scripts/proposition-ui-ux-maquettes.mjs` et
+relus en rendu ; capture de `/portal/approvals` (API simulée, confirmation
+ouverte) conforme à la maquette ; liens relatifs des pages modifiées vérifiés ;
+`make license-check` passe.
+
+Limite : aucun code ne change. La confirmation du portail empile ses boutons
+sur toute la largeur du groupe ; c'est noté en écart restant.
+
 ## 2026-12-19 — « Mes demandes » colore le statut comme « Mes sessions »
 
 Dans le portail, le badge de statut de « Mes demandes » était toujours neutre,
