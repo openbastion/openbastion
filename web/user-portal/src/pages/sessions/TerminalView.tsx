@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Alert, Button, Input } from "@openbastion/ui";
+import { Alert, Button, Input, mutedTextClass } from "@openbastion/ui";
 // xterm.js creates its own `.xterm-viewport` element; portal.css scopes its scroll behavior here.
 import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
@@ -306,7 +306,7 @@ export function TerminalView({ api, sessionId, onClose }: { api: Api; sessionId:
   return (
     <section className="portal-terminal" aria-labelledby="portal-terminal-title">
       <header className="portal-section-head">
-        <div><h1 id="portal-terminal-title">{text.terminal.title}</h1><p className="ob-muted">{text.sessions.sessionId} <code>{sessionId}</code></p></div>
+        <div><h1 id="portal-terminal-title">{text.terminal.title}</h1><p className={mutedTextClass}>{text.sessions.sessionId} <code>{sessionId}</code></p></div>
         <div className="portal-actions">
           <Button type="button" variant="secondary" aria-expanded={snippetsOpen} aria-controls="portal-snippets" onClick={() => setSnippetsOpen((open) => !open)}>{snippetsOpen ? text.terminal.snippetClose : text.terminal.snippetOpen}</Button>
           <Button type="button" variant="secondary" onClick={onClose}>{text.terminal.close}</Button>
@@ -324,7 +324,7 @@ export function TerminalView({ api, sessionId, onClose }: { api: Api; sessionId:
       {snippetsOpen ? (
         <aside id="portal-snippets" className="portal-snippets" aria-label={text.terminal.snippetPanel}>
           <div className="portal-snippets-head">
-            <div><h2>{text.terminal.snippetPanel}</h2><p className="ob-muted">{text.terminal.snippetIntro}</p></div>
+            <div><h2>{text.terminal.snippetPanel}</h2><p className={mutedTextClass}>{text.terminal.snippetIntro}</p></div>
             <Button type="button" variant="secondary" onClick={beginCreateSnippet} disabled={snippetLoading || snippetSaving}>{text.terminal.snippetNew}</Button>
           </div>
           <Alert tone="warning">{text.terminal.snippetWarning}</Alert>
@@ -358,7 +358,7 @@ export function TerminalView({ api, sessionId, onClose }: { api: Api; sessionId:
                 <span>{text.terminal.snippetText}</span>
                 <textarea id="portal-snippet-text" rows={3} maxLength={4096} required disabled={snippetSaving} value={snippetText} onChange={(event) => setSnippetText(event.target.value)} />
               </label>
-              <p className="ob-muted">{text.terminal.snippetSingleLine}</p>
+              <p className={mutedTextClass}>{text.terminal.snippetSingleLine}</p>
               {draftProblem ? <p className="portal-field-error" role="alert">{draftProblem}</p> : null}
               <div className="portal-actions">
                 <Button type="submit" disabled={Boolean(draftProblem) || snippetSaving}>{snippetSaving ? text.terminal.snippetSaving : text.terminal.snippetSave}</Button>
@@ -369,7 +369,7 @@ export function TerminalView({ api, sessionId, onClose }: { api: Api; sessionId:
         </aside>
       ) : null}
       <div ref={host} className="portal-terminal-host" role="region" aria-label={text.terminal.terminalRegion} />
-      <p className="ob-muted">{text.terminal.securityNotice}</p>
+      <p className={mutedTextClass}>{text.terminal.securityNotice}</p>
     </section>
   );
 }

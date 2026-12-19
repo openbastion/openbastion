@@ -1,5 +1,5 @@
 export { cn } from "./lib/cn";
-export { formActionsClass, hintClass, pageActionsClass, pageClass, pageHeaderClass, pageHeadingClass, pageHintsClass, pageHintsSummaryClass, pageSubtitleClass, visuallyHiddenClass } from "./lib/page-classes";
+export { formActionsClass, hintClass, mutedTextClass, pageActionsClass, pageClass, pageHeaderClass, pageHeadingClass, pageHintsClass, pageHintsSummaryClass, pageSubtitleClass, visuallyHiddenClass } from "./lib/page-classes";
 export { dataTableClass, detailListClass, filterBarClass, filterHelpClass, savedViewFormClass, savedViewsClass, tableWrapClass } from "./lib/data-classes";
 export {
   remoteScreenFullscreenClass, remoteScreenHudClass, remoteScreenHudMainClass, remoteScreenHudPanelClass, remoteScreenHudIdentityClass,

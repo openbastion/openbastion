@@ -1,5 +1,5 @@
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
-import { Alert, Badge, Button, Form, Input, Label } from "@openbastion/ui";
+import { Alert, Badge, Button, Form, Input, Label, mutedTextClass } from "@openbastion/ui";
 import { WebAuthnError, type Credentials } from "@openbastion/auth-ui";
 import { ApiError, type Api } from "../../shared/api";
 import { text } from "../../shared/text";
@@ -102,7 +102,7 @@ export function MyRecoveryCodes({ api, onSignOut, credentials }: { api: Api; onS
       body = <Alert tone="danger">{t.unavailable}</Alert>;
       break;
     case "off":
-      body = <p className="ob-muted">{t.off}</p>;
+      body = <p className={mutedTextClass}>{t.off}</p>;
       break;
     case "ready": {
       const s = view.state;
@@ -115,9 +115,9 @@ export function MyRecoveryCodes({ api, onSignOut, credentials }: { api: Api; onS
               {t.generatedOn} <time dateTime={s.createdAt}>{when().format(new Date(s.createdAt))}</time>
             </p>
           ) : (
-            <p className="ob-muted">{t.never}</p>
+            <p className={mutedTextClass}>{t.never}</p>
           )}
-          <p className="ob-muted">{s ? t.replaceHint : t.firstHint}</p>
+          <p className={mutedTextClass}>{s ? t.replaceHint : t.firstHint}</p>
           <Button type="button" variant="secondary" disabled={busy} onClick={() => start(s)}>{s ? t.regenerate : t.generate}</Button>
         </>
       );

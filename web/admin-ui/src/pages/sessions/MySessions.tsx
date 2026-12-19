@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Button, Label, Select, dataTableClass, cn, emptyStateClass, noticeClass, pagerClass, sectionHeadingClass, surfaceClass, tableWrapClass, visuallyHiddenClass } from "@openbastion/ui";
+import { Alert, Button, Label, Select, dataTableClass, cn, emptyStateClass, pagerClass, sectionHeadingClass, surfaceClass, tableWrapClass, visuallyHiddenClass } from "@openbastion/ui";
 import { ApiError, Session, SessionSearchResult } from "../../shared/api";
 import { useSignedIn } from "../../shared/session";
 import { useAppTranslation } from "../../shared/i18n";
@@ -70,7 +70,7 @@ export function MySessions({ onOpen }: { onOpen: (sessionId: string) => void }) 
         </Label>
       </div>
       {loading && sessions.length === 0 ? <p role="status" data-slot="empty-state" className={emptyStateClass}>{t("sessions.mine.loading")}</p> : null}
-      {error ? <div role="alert" className={noticeClass}><p>{error}</p><Button onClick={() => void load("", status)}>{t("common.actions.retry")}</Button></div> : null}
+      {error ? <Alert tone="danger"><p>{error}</p><Button onClick={() => void load("", status)}>{t("common.actions.retry")}</Button></Alert> : null}
       {!loading && !error && sessions.length === 0 ? <p data-slot="empty-state" className={emptyStateClass}>{status ? t("sessions.mine.emptyFiltered") : t("sessions.mine.empty")}</p> : null}
       {sessions.length > 0 ? (
         <div className={tableWrapClass}>

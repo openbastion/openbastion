@@ -7551,3 +7551,27 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
   - Contre-épreuve : 948 écarts sans la variante de focus ni la taille du titre ; la garde échoue sur les anciennes sources (3 tests).
   - `make ui-test ui-build` vert (528, 319).
 - **Suite** : les décisions du propriétaire sur `ob-muted` (33 emplois, sans règle) et les avis `ob-notice--error` (sans teinte).
+
+## 19 décembre 2026 — Texte atténué et avis d'erreur teintés (choix du propriétaire)
+
+- **Fait** : `ob-muted` (44 emplois, sans règle) devient `mutedTextClass` (texte secondaire). Les six avis d'erreur dessinés avec la seule `noticeClass` deviennent des `Alert` du ton `danger`. Changement visible, demandé (« Teinter les deux »).
+- **Décidé** : le texte secondaire plutôt que le tertiaire. Le tertiaire n'atteint que 2,56:1 sur blanc ; le secondaire atteint au moins 5,8:1 dans les deux thèmes (choix réversible).
+- **Constaté** : `portal.css` nomme `--ob-color-text-muted`, une variable qu'aucune feuille ne définit (chemin SFTP, état du terminal) ; ces deux règles n'ont pas d'effet. Hors de ce changement (corrigé dans la section suivante).
+- **Vérifié** :
+  - Routes de l'Admin UI : 1 515 écarts sur 95 009 relevés, tous sur les cinq éléments attendus (deux avis et leur paragraphe, un texte atténué), et seulement des couleurs.
+  - Planche avant/après du portail en clair et en sombre.
+  - Garde `muted-and-error-tones.test.ts` : rouge quand on réintroduit l'un ou l'autre.
+  - CSS construite identique à l'octet.
+  - `make ui-test ui-build` vert (530, 319).
+- **Suite** : rien d'ouvert sur la migration Tailwind ; les deux règles mortes de `portal.css` sont à trancher.
+
+## 19 décembre 2026 — `portal.css` : trois lectures de variables non définies
+
+- **Ce qui était faux** : trois déclarations de `web/user-portal/src/app/portal.css` lisaient, sans repli, une variable qu'aucune feuille ne définit. Une telle déclaration est invalide au calcul : la propriété prend la couleur héritée, celle du texte courant. Le chemin SFTP (`.portal-sftp-path code`) et l'état du terminal (`.portal-terminal-status`) lisaient `--ob-color-text-muted` ; le bouton d'un favori de l'accueil (`.portal-home-favorites button`) lisait `--ob-color-text-link`. On n'en connaissait que deux ; la garde a trouvé le troisième.
+- **Correction** : les deux premières lisent `--ob-color-text-secondary`, le même texte atténué que `mutedTextClass` (6,20:1 en clair, 7,51:1 en sombre ; le tertiaire échoue au contraste AA). Le favori lit `--ob-color-accent`, la couleur des liens (`#0B5ED7` en clair, `#00D1FF` en sombre). Choix réversibles.
+- **Garde** : `web/admin-ui/src/shared/css-variables-defined.test.ts` relève toutes les variables `--ob-*` déclarées dans les feuilles (`foundation.css`, `primitives.css`, `styles.css`, les `tailwind.css` des tokens et des deux applications, `portal.css`) et refuse toute `var(--ob-…)` sans repli, dans une feuille ou une source, qui n'en nomme aucune. Contre-épreuve : sur l'ancien `portal.css`, elle échoue et nomme les trois lectures.
+- **Hors de ce changement** : `--ob-color-bg-selected` (`screen-workspace-classes.ts`) et `--ob-color-status-success-text` (`screen-workspace-classes.ts`, `remote-screen-classes.ts`) ne sont définies nulle part, mais elles ont un repli, qui s'applique toujours. Elles ne cassent rien, mais elles sont trompeuses.
+- Mesures :
+  - Planche avant/après (les trois éléments, en clair et en sombre), avec les couleurs calculées. Avant, les trois éléments ont la couleur du texte (`rgb(11, 31, 59)` en clair, `rgb(234, 242, 252)` en sombre). Après, le favori est en `rgb(11, 94, 215)` ou `rgb(0, 209, 255)`, et le chemin et l'état en `rgb(82, 98, 122)` ou `rgb(158, 176, 199)`.
+  - L'Admin UI ne charge pas `portal.css`, donc sa CSS ne change pas.
+- `make ui-test ui-build` est vert : 535 tests pour l’Admin UI, 321 pour le portail. `tsc` est vert dans les deux applications.
