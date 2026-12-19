@@ -21,6 +21,8 @@ Les tracés du bouclier et de la coche sont **ceux d'`AppBrandMark`**, à l'iden
 | `app-icons/favicon.ico` | Icône d'onglet 16, 32 et 48 px | — |
 | `app-icons/apple-touch-icon.png` | Icône d'écran d'accueil 180 × 180 px | — |
 
+`@openbastion/icons` publie le symbole clair et le symbole sombre sous `assets/logo/{light,dark}/openbastion-symbol.svg` : ce sont des copies de `openbastion-symbol{,-dark}.svg`, avec `width` et `height` à 512, et le même test les contrôle.
+
 `app-icons/` est le `publicDir` de Vite de l'Admin UI et du User Portal : ses fichiers sont copiés tels quels à la racine de `dist/` et servis par la Gateway sous `/ui/` et `/portal/`. Pas de manifeste web : la politique de la Gateway n'a pas de `manifest-src`, et elle n'est pas assouplie pour lui.
 
 ## Règles d'usage
