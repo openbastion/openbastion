@@ -9,11 +9,11 @@ import (
 )
 
 func TestKerberosSettings_Normalized(t *testing.T) {
-	got, err := domain.KerberosSettings{Realm: " corp.example.com ", KDCs: []string{"DC1.Corp.Example.com", "dc2.corp.example.com:8888", "10.0.0.4", "[2001:db8::1]:88"}}.Normalized()
+	got, err := domain.KerberosSettings{Realm: " corp.example.com ", WindowsLogonDomain: " corp ", KDCs: []string{"DC1.Corp.Example.com", "dc2.corp.example.com:8888", "10.0.0.4", "[2001:db8::1]:88"}}.Normalized()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Realm != "CORP.EXAMPLE.COM" || strings.Join(got.KDCs, ",") != "dc1.corp.example.com:88,dc2.corp.example.com:8888,10.0.0.4:88,[2001:db8::1]:88" {
+	if got.Realm != "CORP.EXAMPLE.COM" || got.WindowsLogonDomain != "CORP" || strings.Join(got.KDCs, ",") != "dc1.corp.example.com:88,dc2.corp.example.com:8888,10.0.0.4:88,[2001:db8::1]:88" {
 		t.Fatalf("normalized: %+v", got)
 	}
 	five := []string{"a:88", "b:88", "c:88", "d:88", "e:88"}
@@ -31,6 +31,8 @@ func TestKerberosSettings_Normalized(t *testing.T) {
 		"port +88":         {Realm: "CORP", KDCs: []string{"dc1:+88"}},
 		"an empty host":    {Realm: "CORP", KDCs: []string{":88"}},
 		"a duplicate":      {Realm: "CORP", KDCs: []string{"DC1", "dc1:88"}},
+		"a dotted NetBIOS domain": {Realm: "CORP", WindowsLogonDomain: "CORP.EXAMPLE", KDCs: []string{"dc1"}},
+		"a long NetBIOS domain": {Realm: "CORP", WindowsLogonDomain: "CORPORATE-DOMAIN", KDCs: []string{"dc1"}},
 		"a space":          {Realm: "CORP", KDCs: []string{"dc 1:88"}},
 		"IPv6 no brackets": {Realm: "CORP", KDCs: []string{"2001:db8::1:88:x"}},
 	} {
