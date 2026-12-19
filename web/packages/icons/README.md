@@ -61,6 +61,10 @@ SVG assets are available through:
 @openbastion/icons/assets/security/dark/shield.svg
 ```
 
+`assets/logo/{light,dark}/openbastion-symbol.svg` is the OpenBastion product mark (ADR-0216), a
+copy of the brand files in `web/packages/design-tokens/brand/`, which hold the other variants and the
+usage rules.
+
 ## Development
 
 ```bash
