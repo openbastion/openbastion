@@ -21,7 +21,7 @@ import {
   statGridClass, statLabelClass, statTotalClass, statValueClass, surfaceClass,
   dataTableClass, detailListClass, filterBarClass, filterHelpClass, savedViewFormClass, savedViewsClass, tableWrapClass,
 } from "@openbastion/ui";
-import { remoteScreenHudClass } from "@openbastion/ui";
+import { remoteScreenCanvasClass, remoteScreenHudClass } from "@openbastion/ui";
 import { FormCard } from "./ui/FormCard";
 
 // ADR-0166, ADR-0167: the form, feedback, surface, overlay, navigation, content, page and screen primitives of @openbastion/ui are written in Tailwind utilities on the token
@@ -186,6 +186,24 @@ describe("form, feedback, surface, overlay, navigation, content, page and screen
       rule.walkDecls((d) => { found.push(`${media} ${d.prop}: ${d.value}`); });
     });
     expect(found).toEqual(["(max-width:760px) border-radius: var(--ob-radius-md)"]);
+  });
+
+  it("outline the screen's focused canvas in Highlight under forced colors, after its accent outline (ADR-0167, family 39)", async () => {
+    // `.screen-canvas:focus-visible` drew an accent outline, and the forced-colors block, later in the
+    // sheet, the same selector in Highlight. Both are variants of the canvas now, at the same weight:
+    // the forced-colors one must come after the accent one in the built CSS, inside its media block.
+    const classes = remoteScreenCanvasClass.split(" ");
+    expect(classes).toContain("forced-colors:focus-visible:[outline:2px_solid_Highlight]");
+    const root = (await postcss([tailwind()]).process('@import "./tailwind.css";\n', { from: entry })).root;
+    const order: string[] = [];
+    root.walkDecls("outline", (d) => {
+      const rule = d.parent as unknown as { selector?: string; parent?: { type: string; params?: string } };
+      if (!rule.selector?.includes(":focus-visible")) return;
+      const media = rule.parent?.type === "atrule" ? rule.parent.params ?? "" : "";
+      if (d.value === "2px solid var(--ob-color-chrome-accent)") order.push(`accent ${media}`.trim());
+      if (d.value === "2px solid Highlight" && rule.selector.includes("forced-colors")) order.push(`forced ${media}`);
+    });
+    expect(order).toEqual(["accent", "forced (forced-colors: active)"]);
   });
 
   it("write no variable of the Tailwind theme on :root: a source names none, not even in a comment", async () => {
@@ -397,6 +415,9 @@ describe("form, feedback, surface, overlay, navigation, content, page and screen
       // The replay's event markers and controls (family 38): utilities of pages/audit/replay-classes.ts. The
       // clipboard keeps `screen-clipboard` and `screen-clipboard-history`, without a rule, for the browser tests.
       if (/(["'` ]|_\.)(screen-events(-list|-note)?|replay-controls)(["'` ]|\]|\$)/.test(text)) converted.push(file);
+      // The screen's own size (family 39): utilities of @openbastion/ui's lib/remote-screen-classes.ts, composed by
+      // cn. The screen, its canvas and the canvas's `pointer-drawn` state keep their names, without a rule.
+      if (/(["'` ]|_\.)(screen-display-actual|screen-canvas-actual)(["'` ]|\]|\$)/.test(text)) converted.push(file);
       // The reference filter bar (family 24): utilities of shared/ui/reference-classes.ts.
       if (/["'` ](reference-(table-toolbar|search|select|toolbar-action))["'` ]/.test(text)) converted.push(file);
       // The builder's id (`account-filter-builder`, its trigger's aria-controls) is not a class.

@@ -5,6 +5,7 @@ import { Alert as InlineNotice, Button, Label, Textarea, formActionsClass, hintC
   remoteScreenFullscreenClass, remoteScreenHudClass, remoteScreenHudIdentityClass, remoteScreenHudMainClass, remoteScreenHudMetricsClass,
   remoteScreenHudPanelClass, remoteScreenHudRecordedClass, remoteScreenHudRemainingClass, remoteScreenToolbarFallbackClass,
   remoteScreenClipboardClass, remoteScreenClipboardHistoryClass,
+  remoteScreenClass, remoteScreenActualClass, remoteScreenCanvasClass, remoteScreenCanvasActualClass, cn,
 } from "@openbastion/ui";
 
 // What the screen says, given by the application (ADR-0162 §2): each keeps its words and language.
@@ -645,7 +646,7 @@ export function ScreenView({ attach, text, onReconnect, onClose, renderPaste, de
   }
 
   return (
-    <div className={`${displayMode === "actual" ? "screen screen-display-actual" : "screen"} ${remoteScreenFullscreenClass}`} ref={area} onMouseMove={(event) => { if (event.clientY <= 48) { setHudVisible(true); setHudActivity((value) => value + 1); } }}>
+    <div className={cn(remoteScreenClass, displayMode === "actual" && remoteScreenActualClass, remoteScreenFullscreenClass)} ref={area} onMouseMove={(event) => { if (event.clientY <= 48) { setHudVisible(true); setHudActivity((value) => value + 1); } }}>
       {hud && text.hud ? (
         <div
           ref={hudElement}
@@ -740,7 +741,7 @@ export function ScreenView({ attach, text, onReconnect, onClose, renderPaste, de
       ) : null}
       <canvas
         ref={canvas}
-        className={`${pointerDrawn ? "screen-canvas pointer-drawn" : "screen-canvas"}${displayMode === "actual" ? " screen-canvas-actual" : ""}`}
+        className={cn(remoteScreenCanvasClass, pointerDrawn && "pointer-drawn", displayMode === "actual" && remoteScreenCanvasActualClass)}
         tabIndex={active ? 0 : -1}
         role="application"
         aria-roledescription={text.roleDescription}

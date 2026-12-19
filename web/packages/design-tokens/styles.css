@@ -144,36 +144,9 @@ textarea:focus {
 
 /* 03.5 Application button variants */
 
-button {
-  font: inherit;
-  font-size: 0.88rem;
-  font-weight: 550;
-  padding: 0.45rem 0.85rem;
-  color: var(--ink-1);
-  background: var(--surface);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  transition: background-color 150ms var(--ease), border-color 150ms var(--ease), color 150ms var(--ease), transform 150ms var(--ease), box-shadow 150ms var(--ease);
-}
-
-button:hover {
-  background: var(--surface-2);
-  border-color: var(--ob-color-border-control);
-}
-
-button:active {
-  transform: scale(0.96);
-}
-
-button:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-button:disabled:active {
-  transform: none;
-}
+/* The page's bare button, its hover, press and disabled states, are defaults of the element in
+   foundation.css (ADR-0167, family 40). The page's focus outline stays here, after the utilities: at
+   (0,1,0) it must keep winning over a utility that removes an element's outline. */
 
 :focus-visible {
   outline: 2px solid var(--ob-color-focus);
@@ -249,64 +222,18 @@ button:disabled:active {
   *::after {
     transition-duration: 0.01ms !important;
   }
-
-  button:active {
-    transform: none;
-  }
 }
 
-/* The remote screen (ADR-0071): as large as the page allows, never upscaled, and it shows when it
-   has the keyboard. */
-.screen {
-  margin-top: 1rem;
-}
-
-.screen-canvas {
-  display: block;
-  max-width: 100%;
-  max-height: calc(100vh - 10rem);
-  height: auto;
-  object-fit: contain;
-  margin-top: 0.75rem;
-  background: var(--navy);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-sm);
-  cursor: default;
-  touch-action: none;
-}
-
-/* display above would otherwise show an empty canvas before the first frame. */
-/* The frames carry the target's pointer (ADR-0091): the browser's arrow would be a second one. */
-.screen-canvas.pointer-drawn {
-  cursor: none;
-}
-
-.screen-canvas[hidden] {
-  display: none;
-}
+/* The remote screen and its canvas (ADR-0071), their states and the canvas's focus outline, its
+   forced-colors outline included, are utilities of @openbastion/ui's lib/remote-screen-classes.ts
+   (ADR-0167, family 39). */
 
 /* The floating controls over the remote screen (ADR-0197 increment 2) are utilities of
    @openbastion/ui's lib/remote-screen-classes.ts (ADR-0167, family 37), their narrow-screen and
    reduced-motion variants included, and so is the row of buttons shown without them. */
-.screen-display-actual .screen-canvas-actual {
-  max-width: none;
-  max-height: none;
-  width: auto;
-  height: auto;
-}
-
-.screen-display-actual {
-  overflow-x: auto;
-}
-
 /* The clipboard (ADR-0096) is utilities of @openbastion/ui's lib/remote-screen-classes.ts, and the
    replay's event markers (ADR-0111), utilities of the Admin UI's pages/audit/replay-classes.ts
    (ADR-0167, family 38). */
-.screen-canvas:focus-visible {
-  outline: 2px solid var(--ob-color-chrome-accent);
-  outline-offset: 2px;
-}
-
 /* The controls under the replayed frame (ReplayControls) are utilities of pages/audit/replay-classes.ts
    (ADR-0167, family 38). */
 
@@ -335,8 +262,7 @@ button:disabled:active {
    source renders either class, and are gone (family 36). */
 
 @media (forced-colors: active) {
-  :focus-visible,
-  .screen-canvas:focus-visible {
+  :focus-visible {
     /* Set the complete outline: forced-colors must not inherit a reset/none style. */
     outline: 2px solid Highlight;
     outline-offset: 2px;
