@@ -371,6 +371,7 @@ Traçabilité des écrans, supervision, workflow, secrets dynamiques, alertes et
 | 19 | [ADR-0199](0199-l-admin-ui-demande-une-session-depuis-une-ressource-ticket-et-break-glass-compris.md) | L'Admin UI demande une session depuis une ressource, ticket SSH et Break-Glass compris | Accepté |
 | 20 | [ADR-0211](0211-le-catalogue-porte-l-etat-et-les-tags-des-cibles-mesures-cote-serveur.md) | Le catalogue porte l'état et les tags des cibles, mesurés et déclarés côté serveur | Proposé |
 | 21 | [ADR-0214](0214-les-demandeurs-de-session-sont-resolus-par-une-lecture-d-annuaire-bornee-et-auditee.md) | Les demandeurs de session sont résolus par une lecture d'annuaire bornée et auditée | Proposé |
+| 22 | [ADR-0216](0216-les-fichiers-de-marque-et-les-icones-des-applications-viennent-du-paquet-de-tokens.md) | Les fichiers de marque et les icônes des applications viennent du paquet de tokens | Accepté |
 
 ### 19. Gouvernance et workflows
 
@@ -601,3 +602,4 @@ Dans l'ordre des numéros, c'est-à-dire l'ordre où les décisions ont été pr
 | [ADR-0213](0213-profils-de-connexion-natifs-et-lancement-securise-des-sessions.md) | Les profils de connexion natifs ne contiennent aucun ticket et le lancement réutilise le Broker | Proposé | Interfaces et notifications |
 | [ADR-0214](0214-les-demandeurs-de-session-sont-resolus-par-une-lecture-d-annuaire-bornee-et-auditee.md) | Les demandeurs de session sont résolus par une lecture d'annuaire bornée et auditée | Proposé | Alignement UI, contrats et roadmap |
 | [ADR-0215](0215-le-registre-des-rattachements-ssh-web-est-partage-et-les-revocations-sont-diffusees.md) | Le registre des rattachements SSH Web est partagé et les révocations sont diffusées entre réplicas Gateway | Proposé | Proxy SSH |
+| [ADR-0216](0216-les-fichiers-de-marque-et-les-icones-des-applications-viennent-du-paquet-de-tokens.md) | Les fichiers de marque et les icônes des applications viennent du paquet de tokens | Accepté | Alignement UI, contrats et roadmap |
