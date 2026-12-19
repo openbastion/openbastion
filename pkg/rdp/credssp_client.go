@@ -183,16 +183,37 @@ func (s *CredSSPClientSession) Close() {
 	if readLocked {
 		defer s.readMu.Unlock()
 	}
+	// Serialize the final MCS PDU with input and virtual-channel writes. Closing
+	// an established RDP session is a protocol action, not an abrupt TCP/TLS
+	// teardown: Windows otherwise reports a graphics-subsystem failure while
+	// cleaning up the abandoned session (MS-RDPBCGR 1.3.1.4.1).
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if s.transport != nil {
-		_ = s.transport.Close()
-		s.transport = nil
+		conn := s.transport.Conn
+		graceful := conn != nil && s.connectionFinalized && s.channelsConnected && s.mcsConnected &&
+			conn.ConnectionState().HandshakeComplete
+		s.mu.Unlock()
+		if graceful {
+			if payload := marshalMCSDisconnectProviderUltimatum(3); payload != nil {
+				_ = conn.SetWriteDeadline(time.Now().Add(250 * time.Millisecond))
+				_ = writeFull(conn, payload)
+				_ = conn.SetWriteDeadline(time.Time{})
+				clear(payload)
+			}
+		}
+		s.mu.Lock()
+		if s.transport != nil {
+			_ = s.transport.Close()
+			s.transport = nil
+		}
 	}
 	if readLocked {
 		clearRDPBitmapCacheState(&s.primaryOrderState)
 	}
 	s.primaryOrderState = rdpPrimaryOrderState{}
+	s.mu.Unlock()
 }
 
 // EstablishCredSSP performs the strict NTLM-only SPNEGO exchange over the

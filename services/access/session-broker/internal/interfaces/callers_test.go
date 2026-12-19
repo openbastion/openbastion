@@ -19,6 +19,16 @@ func TestCallerRules(t *testing.T) {
 		mtlstest.Allow("api-gateway", "POST", "/sessions/s1/reject"),
 		mtlstest.Allow("api-gateway", "POST", "/sessions/s1/secret-injection-step-up"),
 		mtlstest.Allow("api-gateway", "POST", "/sessions/s1/secret-injection"),
+		mtlstest.Allow("api-gateway", "POST", "/sessions/s1/shadow-step-up"),
+		mtlstest.Allow("api-gateway", "POST", "/sessions/s1/shadow-requests"),
+		mtlstest.Allow("api-gateway", "POST", "/sessions/s1/shadow-attach-ticket"),
+		mtlstest.Allow("rdp-vnc-proxy", "POST", "/internal/v1/shadow-ended"),
+		mtlstest.Deny("api-gateway", "POST", "/internal/v1/shadow-ended"),
+		mtlstest.Deny("ssh-proxy", "POST", "/internal/v1/shadow-ended"),
+		mtlstest.Allow("api-gateway", "GET", "/sessions/s1/shadow-requests"),
+		mtlstest.Allow("api-gateway", "POST", "/sessions/s1/shadow-requests/shd_1/decision"),
+		mtlstest.Deny("password-vault", "POST", "/sessions/s1/shadow-requests"),
+		mtlstest.Deny("rdp-vnc-proxy", "POST", "/sessions/s1/shadow-requests/shd_1/decision"),
 		// the listing of the requests that wait (ADR-0012): the Gateway states who is
 		// asking and with which roles, so nobody else may ask
 		mtlstest.Allow("api-gateway", "GET", "/sessions"),
@@ -62,6 +72,12 @@ func TestEveryRegisteredRouteHasACaller(t *testing.T) {
 		{Method: "POST", Path: "/sessions/s1/reject"},
 		{Method: "POST", Path: "/sessions/s1/secret-injection-step-up"},
 		{Method: "POST", Path: "/sessions/s1/secret-injection"},
+		{Method: "POST", Path: "/sessions/s1/shadow-step-up"},
+		{Method: "POST", Path: "/sessions/s1/shadow-requests"},
+		{Method: "POST", Path: "/sessions/s1/shadow-attach-ticket"},
+		{Method: "POST", Path: "/internal/v1/shadow-ended"},
+		{Method: "GET", Path: "/sessions/s1/shadow-requests"},
+		{Method: "POST", Path: "/sessions/s1/shadow-requests/shd_1/decision"},
 		{Method: "GET", Path: "/healthz"},
 	})
 }

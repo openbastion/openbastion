@@ -36,6 +36,7 @@ type secretInjectionOutcomeUnknownResponse struct {
 
 type HTTPServer struct {
 	svc     *application.SessionBrokerService
+	shadow  ShadowApplication
 	metrics http.Handler
 }
 
@@ -49,6 +50,13 @@ func NewHTTPServer(svc *application.SessionBrokerService) *HTTPServer {
 	return &HTTPServer{svc: svc}
 }
 
+// WithShadowService installs the ADR-0205 application port. Shadow routes remain
+// unavailable when the deployment has no durable Shadow repository.
+func (s *HTTPServer) WithShadowService(service ShadowApplication) *HTTPServer {
+	s.shadow = service
+	return s
+}
+
 func (s *HTTPServer) Routes() *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/sessions", s.handleSessionsCollection)
@@ -56,6 +64,7 @@ func (s *HTTPServer) Routes() *http.ServeMux {
 	mux.HandleFunc("/sessions/mine", s.handleMine)     // ADR-0161; more specific than /sessions/
 	mux.HandleFunc("/sessions/", s.handleSessionItem)  // /sessions/{id}, /sessions/{id}/connect
 	mux.HandleFunc("/healthz", s.handleHealthz)
+	mux.HandleFunc("/internal/v1/shadow-ended", s.handleShadowEnded)
 	if s.metrics != nil {
 		mux.Handle("/metrics", s.metrics)
 	} else {
@@ -289,6 +298,39 @@ func (s *HTTPServer) handleSessionItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if sessionID, tail, ok := strings.Cut(rest, "/shadow-requests/"); ok && strings.HasSuffix(tail, "/end") {
+		requestID, valid := strings.CutSuffix(tail, "/end")
+		if !valid || sessionID == "" || requestID == "" || r.Method != http.MethodPost {
+			http.Error(w, "invalid Shadow end route", http.StatusBadRequest)
+			return
+		}
+		s.handleShadowEnd(w, r, sessionID, requestID)
+		return
+	}
+	if sessionID, tail, ok := strings.Cut(rest, "/shadow-requests/"); ok && strings.HasSuffix(tail, "/notification-ack") {
+		requestID, valid := strings.CutSuffix(tail, "/notification-ack")
+		if !valid || sessionID == "" || requestID == "" {
+			http.Error(w, "invalid Shadow notification route", http.StatusBadRequest)
+			return
+		}
+		s.handleShadowNotificationAck(w, r, sessionID, requestID)
+		return
+	}
+	if sessionID, tail, ok := strings.Cut(rest, "/shadow-requests/"); ok && strings.HasSuffix(tail, "/decision") {
+		requestID, valid := strings.CutSuffix(tail, "/decision")
+		if !valid || sessionID == "" || requestID == "" || r.Method != http.MethodPost {
+			http.Error(w, "invalid Shadow decision route", http.StatusBadRequest)
+			return
+		}
+		s.handleShadowDecision(w, r, sessionID, requestID)
+		return
+	}
+
+	if id, ok := strings.CutSuffix(rest, "/shadow-availability"); ok {
+		s.handleShadowAvailability(w, r, id)
+		return
+	}
+
 	for suffix, handle := range map[string]func(http.ResponseWriter, *http.Request, string){
 		"/connect":                  s.handleConnect,
 		"/approve":                  s.handleApprove,
@@ -298,8 +340,15 @@ func (s *HTTPServer) handleSessionItem(w http.ResponseWriter, r *http.Request) {
 		"/secret-injection":         s.handleSecretInjection,
 		"/secret-paste-step-up":     s.handleSecretPasteStepUp,
 		"/secret-paste":             s.handleSecretPaste,
+		"/shadow-step-up":           s.handleShadowStepUp,
+		"/shadow-requests":          s.handleShadowRequest,
+		"/shadow-attach-ticket":     s.handleShadowAttachTicket,
 	} {
 		if id, ok := strings.CutSuffix(rest, suffix); ok {
+			if suffix == "/shadow-requests" && r.Method == http.MethodGet {
+				s.handleShadowCurrentRequest(w, r, id)
+				return
+			}
 			if r.Method != http.MethodPost {
 				http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 				return

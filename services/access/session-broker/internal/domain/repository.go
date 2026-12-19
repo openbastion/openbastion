@@ -153,6 +153,22 @@ type SessionRepository interface {
 	MarkReviewOverdueAudited(ctx context.Context, id string) error
 }
 
+// ShadowRepository persists the current Shadow request and its cumulative target-session budget.
+// Implementations serialize by session_id, verify the session's ADR-0116 MAC/head, and atomically
+// update the signed Shadow-state digest on every transition (ADR-0205).
+type ShadowRepository interface {
+	CreateShadowRequest(ctx context.Context, request *ShadowRequest) error
+	GetShadowRequest(ctx context.Context, sessionID, requestID string) (*ShadowRequest, *ShadowBudget, error)
+	CurrentShadowRequest(ctx context.Context, sessionID string) (*ShadowRequest, *ShadowBudget, error)
+	DecideShadowRequest(ctx context.Context, sessionID, requestID, requesterID, decision string, at time.Time) (bool, error)
+	MarkShadowNotificationDelivered(ctx context.Context, sessionID, requestID string, at time.Time) (bool, error)
+	ReserveShadowBudget(ctx context.Context, sessionID, requestID string, seconds int, at time.Time) (*ShadowBudget, error)
+	StartShadowObservation(ctx context.Context, sessionID, requestID, leaseID string, observationDeadline, at time.Time) (bool, error)
+	ListActiveShadowLeases(ctx context.Context, afterSessionID, afterRequestID string, limit int) ([]ShadowLeaseRef, error)
+	EndShadowObservation(ctx context.Context, sessionID, requestID, terminalStatus, reasonCode string, at time.Time) (ShadowEndResult, bool, error)
+	ReleaseShadowReservation(ctx context.Context, sessionID, requestID string) (bool, error)
+}
+
 // AfterUseNotice is what the Vault is told when a session ends (ADR-0044).
 type AfterUseNotice struct {
 	SessionID, AccountID string
@@ -177,4 +193,38 @@ type SessionSearch struct {
 type SearchCursor struct {
 	CreatedAt time.Time
 	ID        string
+}
+
+// ShadowAuditOutboxEvent is a signed-audit delivery obligation committed atomically with
+// the Shadow state transition that produced it. It contains metadata only, never credentials
+// or frame content.
+type ShadowObservationRef struct {
+	SessionID string
+	RequestID string
+}
+
+// ShadowLeaseRef identifies an active, attested observation whose Proxy lease needs renewal.
+type ShadowLeaseRef struct {
+	SessionID string
+	RequestID string
+}
+
+type ShadowAuditOutboxEvent struct {
+	ID, ActorID, Action, ResourceType, ResourceID string
+	Details                                       map[string]string
+	Success                                       bool
+	Attempts                                      int
+	DueAt                                         time.Time
+	LeaseUntil                                    *time.Time
+	LeaseToken                                    string
+}
+
+// ShadowAuditOutboxRepository persists post-transition audit obligations and leases them
+// to one dispatcher at a time. EndShadowObservationWithAudit couples closure and enqueue.
+type ShadowAuditOutboxRepository interface {
+	EndShadowObservationWithAudit(ctx context.Context, sessionID, requestID, actorID, terminalStatus, reasonCode string, at time.Time, eventID string) (ShadowEndResult, bool, error)
+	ListDueShadowObservations(ctx context.Context, now time.Time, limit int) ([]ShadowObservationRef, error)
+	ClaimShadowAuditEvents(ctx context.Context, now time.Time, lease time.Duration, limit int) ([]ShadowAuditOutboxEvent, error)
+	CompleteShadowAuditEvent(ctx context.Context, eventID, leaseToken string) error
+	RetryShadowAuditEvent(ctx context.Context, eventID, leaseToken string, dueAt time.Time) error
 }

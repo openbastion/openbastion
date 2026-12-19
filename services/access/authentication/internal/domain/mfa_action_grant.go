@@ -44,7 +44,7 @@ func (b MFAActionGrantBinding) Validate() error {
 		return ErrInvalidMFAActionGrant
 	}
 	switch b.Action {
-	case "secret:inject", "secret:paste":
+	case "secret:inject", "secret:paste", "session:observe":
 	default:
 		return ErrInvalidMFAActionGrant
 	}

@@ -19,6 +19,7 @@ import (
 )
 
 const screenSubprotocol = "openbastion.screen.v1"
+const shadowSubprotocol = "openbastion.shadow.v1"
 
 type secretInjectionOutcomeUnknownResponse struct {
 	Status      string `json:"status"`
@@ -30,12 +31,17 @@ type HTTPServer struct {
 	listener *proxycore.Listener
 	codec    proxycore.ScreenCodec
 	// rdpCodec is set only when RDP is on (ADR-0088, RDP_ENABLED): nil, RDP is refused.
-	rdpCodec       proxycore.ScreenCodec
-	recorder       *infrastructure.VideoRecorderClient
-	gate           proxycore.ScreenRecorderGate
-	secretInputs   *infrastructure.SecretInputRegistry
-	secretFetcher  *proxycore.CredentialFetcher
-	secretAuditor  proxycore.SecretInputAuditor
+	rdpCodec          proxycore.ScreenCodec
+	recorder          *infrastructure.VideoRecorderClient
+	gate              proxycore.ScreenRecorderGate
+	secretInputs      *infrastructure.SecretInputRegistry
+	secretFetcher     *proxycore.CredentialFetcher
+	secretAuditor     proxycore.SecretInputAuditor
+	shadowPending     *infrastructure.PendingShadowSessions
+	shadowHub         *infrastructure.ShadowObserverHub
+	shadowEndReporter interface {
+		ReportShadowEnded(context.Context, string, string, string) error
+	}
 	endpoint       string
 	allowedOrigins []string
 }
@@ -56,14 +62,32 @@ func (s *HTTPServer) WithSecretInputs(registry *infrastructure.SecretInputRegist
 	return s
 }
 
+// WithShadowObservers enables the read-only observer path. It shares the active screen relay;
+// it does not create a codec, target connection, or credential scope.
+func (s *HTTPServer) WithShadowObservers(pending *infrastructure.PendingShadowSessions, hub *infrastructure.ShadowObserverHub) *HTTPServer {
+	s.shadowPending, s.shadowHub = pending, hub
+	return s
+}
+func (s *HTTPServer) WithShadowEndReporter(reporter interface {
+	ReportShadowEnded(context.Context, string, string, string) error
+}) *HTTPServer {
+	s.shadowEndReporter = reporter
+	return s
+}
+
 func (s *HTTPServer) Routes() *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) })
+	mux.HandleFunc("/readyz", s.ready)
 	mux.HandleFunc("/internal/v1/establish-session", s.establish)
 	mux.HandleFunc("/internal/v1/revoke-session", s.revoke)
 	mux.HandleFunc("/internal/v1/inject-vault-secret", s.injectVaultSecret)
 	mux.HandleFunc("/internal/v1/authorize-paste", s.authorizePaste)
 	mux.HandleFunc("/internal/v1/screen", s.screen)
+	mux.HandleFunc("/internal/v1/establish-shadow", s.establishShadow)
+	mux.HandleFunc("/internal/v1/renew-shadow", s.renewShadow)
+	mux.HandleFunc("/internal/v1/revoke-shadow", s.revokeShadow)
+	mux.HandleFunc("/internal/v1/shadow-screen", s.shadowScreen)
 	return mux
 }
 
@@ -83,6 +107,32 @@ type establishRequest struct {
 type establishResponse struct {
 	ProxyEndpoint    string `json:"proxy_endpoint"`
 	ConnectionTicket string `json:"connection_ticket"`
+}
+
+// ready reports whether this proxy's own recorder connection can accept a new
+// durable recording. Unlike /healthz, it exercises the same gRPC client used by
+// session admission, so load balancers and recovery tests can observe dependency
+// recovery on each replica rather than probing the recorder through a new client.
+func (s *HTTPServer) ready(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if s.gate == nil {
+		http.Error(w, "recording unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	// A restarted Recorder may still be in the gRPC client connection backoff
+	// after its own readiness endpoint is healthy. Keep establishment bounded,
+	// but allow that existing mTLS channel to reconnect before refusing the
+	// session; no Vault scope or target connection is created until Ready passes.
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+	if err := s.gate.Ready(ctx); err != nil {
+		http.Error(w, "recording unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	w.WriteHeader(http.StatusOK)
 }
 
 func (s *HTTPServer) establish(w http.ResponseWriter, r *http.Request) {
@@ -357,7 +407,16 @@ func (s *HTTPServer) screen(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if err := s.listener.ServeScreen(ctx, meta, codec, s.recorder, s.gate, sink); err != nil {
+	var screenSink proxycore.ScreenSink = sink
+	if s.shadowHub != nil {
+		// Seed the existing screen's HELLO in the observer hub before the frame sink starts.
+		// proxycore records/acks frames through ScreenSink, but its initial HELLO is sent
+		// directly to the primary WebSocket and is not a recorded frame. Shadow arming must
+		// still require this exact live session, never a new target connection.
+		s.shadowHub.Publish(pending.SessionID, screenstream.Message{Type: screenstream.TypeHello, SessionID: pending.SessionID, Protocol: pending.Protocol, Timestamp: time.Now().UTC(), ExpiresAt: meta.ExpiresAt})
+		screenSink = &shadowFanoutScreenSink{primary: sink, hub: s.shadowHub, sessionID: pending.SessionID}
+	}
+	if err := s.listener.ServeScreen(ctx, meta, codec, s.recorder, s.gate, screenSink); err != nil {
 		log.Printf("rdp-vnc-proxy: graphical session ended: %v", err)
 	}
 }

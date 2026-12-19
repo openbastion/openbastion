@@ -63,6 +63,9 @@ func (s *InMemoryStore) Create(ctx context.Context, a *domain.PrivilegedAccount)
 		}
 	}
 	a.CreatedAt = time.Now().UTC()
+	if a.ShadowPolicy.DefaultDurationMinutes == 0 {
+		a.ShadowPolicy = domain.DefaultShadowPolicy()
+	}
 	s.accounts[a.ID] = copyAccount(a)
 	return nil
 }
@@ -174,6 +177,35 @@ func (s *InMemoryStore) SetSSHTunnelPolicy(ctx context.Context, id string, polic
 		return domain.ErrNotFound
 	}
 	a.SSHTunnelPolicy = sshtunnel.Policy{Destinations: append([]sshtunnel.Destination(nil), policy.Destinations...)}
+	return nil
+}
+
+// GetShadowPolicy is the runtime-only policy read used by Session Broker (ADR-0205).
+func (s *InMemoryStore) GetShadowPolicy(ctx context.Context, id string) (domain.ShadowPolicy, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	a, ok := s.accounts[id]
+	if !ok || a.DisabledAt != nil || (a.Protocol != "rdp" && a.Protocol != "vnc") {
+		return domain.ShadowPolicy{}, domain.ErrNotFound
+	}
+	if err := a.ShadowPolicy.Validate(); err != nil {
+		return domain.ShadowPolicy{}, err
+	}
+	return a.ShadowPolicy, nil
+}
+
+// SetShadowPolicy persists an already validated account-scoped policy.
+func (s *InMemoryStore) SetShadowPolicy(ctx context.Context, id string, policy domain.ShadowPolicy) error {
+	if err := policy.Validate(); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	a, ok := s.accounts[id]
+	if !ok || a.DisabledAt != nil || (a.Protocol != "rdp" && a.Protocol != "vnc") {
+		return domain.ErrNotFound
+	}
+	a.ShadowPolicy = policy
 	return nil
 }
 

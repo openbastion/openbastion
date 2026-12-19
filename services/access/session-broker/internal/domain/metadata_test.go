@@ -50,7 +50,12 @@ func TestMetadata_EveryProtectedFieldIsCovered(t *testing.T) {
 		"clipboard to target":   func(s *domain.Session) { s.ClipboardToTarget = false },
 		"clipboard from target": func(s *domain.Session) { s.ClipboardFromTarget = true },
 		"SSH tunnel capability": func(s *domain.Session) { s.SSHTunnelAllowed = true },
-		"after-use debt":        func(s *domain.Session) { s.AfterUseOwed = true },
+		"Shadow request ID":     func(s *domain.Session) { s.ShadowRequestID = "shd_0123456789abcdef0123456789abcdef" },
+		"Shadow state digest": func(s *domain.Session) {
+			s.ShadowRequestID = "shd_0123456789abcdef0123456789abcdef"
+			s.ShadowStateDigest = bytes.Repeat([]byte{9}, 32)
+		},
+		"after-use debt": func(s *domain.Session) { s.AfterUseOwed = true },
 	} {
 		s := sampleSession()
 		change(s)

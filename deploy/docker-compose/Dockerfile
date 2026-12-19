@@ -6,7 +6,10 @@
 # -- build: every binary, static, from go.work and go.sum ----------------------------------
 FROM golang:1.27.5-alpine@sha256:373193bcdbf03ded14f4fce730caddd5fd877bebf719d7829c50a75589e45c8d AS build
 WORKDIR /src
-ENV CGO_ENABLED=0 GOFLAGS=-trimpath
+# Match the CI workspace's resilient module policy inside BuildKit as well: job-level
+# environment variables are not inherited by Dockerfile RUN instructions unless declared.
+# The pipe separator falls back to direct VCS downloads after any proxy transport error.
+ENV CGO_ENABLED=0 GOFLAGS=-trimpath GOPROXY=https://proxy.golang.org|direct
 # The generated Protobuf stubs are not in git (docs/development/contributing.md): the image
 # generates them, so a clean clone builds. Versions mirror `make proto-tools`.
 ARG BUF_VERSION=v1.75.0
