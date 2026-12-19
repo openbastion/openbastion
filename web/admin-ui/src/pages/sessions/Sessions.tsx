@@ -23,6 +23,7 @@ import { SessionAlerts } from "./SessionAlerts";
 import { ActiveSessions } from "./ActiveSessions";
 import { SessionInspectionDrawer } from "./SessionInspectionDrawer";
 import { BreakGlassReviews } from "./BreakGlassReviews";
+import { useDirectoryDisplayNames } from "./useDirectoryDisplayNames";
 import { RecordingPanel } from "../audit/Recording";
 import { useRoutedView } from "../../shared/useRoutedView";
 import { useAppTranslation } from "../../shared/i18n";
@@ -69,6 +70,8 @@ export function Sessions({
   const { t, i18n } = useAppTranslation();
   const { api, who } = useSignedIn();
   const [pending, setPending] = useState<Page<Session>>();
+  // The requesters of the queue, by name where the directory allows it (ADR-0214), else by ID.
+  const pendingRequester = useDirectoryDisplayNames(pending?.items.map((session) => session.requestedBy) ?? []);
   const [alertSummary, setAlertSummary] = useState<SessionAlertSummary>();
   const [pendingLoading, setPendingLoading] = useState(true);
   const [decision, setDecision] = useState<{ kind: "approve" | "reject" | "terminate"; session: Session }>();
@@ -392,11 +395,11 @@ export function Sessions({
                     key={session.id}
                     className={itemClass}
                     aria-current={found?.id === session.id ? "true" : undefined}
-                    aria-label={t("sessions.live.selectRequestAria", { requester: session.requestedBy, account: session.privilegedAccountId })}
+                    aria-label={t("sessions.live.selectRequestAria", { requester: pendingRequester(session.requestedBy), account: session.privilegedAccountId })}
                     onClick={() => selectPending(session)}
                   >
                     <span className={itemTopClass}>
-                      <strong>{session.requestedBy}</strong>
+                      <strong>{pendingRequester(session.requestedBy)}</strong>
                       <Badge className={referencePillClass}>{session.protocol.toUpperCase()}</Badge>
                     </span>
                     <span className={itemAccountClass}>{session.privilegedAccountId}</span>
@@ -463,7 +466,7 @@ export function Sessions({
           <Modal
             open={requestFormOpen}
             onOpenChange={setRequestFormOpen}
-            title={t("sessions.live.newRequest")}
+            title={t("sessions.request.title")}
             description={t("sessions.live.requestModalDescription")}
             className={requestAccessDialogClass}
           >

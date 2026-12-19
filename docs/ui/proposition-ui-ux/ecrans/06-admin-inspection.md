@@ -2,9 +2,9 @@
 
 **Statut** [Livré] · **Route** `/sessions/live?inspect=<id>` sous `/ui` · **Décision** [ADR-0198](../../../adr/0198-les-sessions-actives-se-lisent-dans-la-recherche-et-s-inspectent-dans-un-tiroir.md)
 
-![Tiroir d'inspection, onglet Activité, thème clair](../images/06-admin-inspection.png)
+![Tiroir d'inspection, onglet Activité, thème clair](../images/06-admin-inspection.svg)
 
-![Même tiroir en thème sombre](../images/13-admin-inspection-sombre.png)
+![Même tiroir en thème sombre](../images/13-admin-inspection-sombre.svg)
 
 ## Onglets
 

@@ -1,0 +1,56 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>10 · États et erreurs communs</title>
+<meta name="description" content="Maquette : les dix états communs au portail et à l’Admin UI (chargement, vide, filtres, tronqué, 409, 401, 403, 503, 429, réponse ambiguë). Données d’illustration.">
+<link rel="stylesheet" href="/web/packages/design-tokens/foundation.css">
+<link rel="stylesheet" href="_maquette.css">
+<style>
+  .hdr { height: 92px; background: var(--ob-color-chrome-background); color: var(--ob-color-chrome-text); display: flex; align-items: center; gap: 16px; padding: 0 32px; }
+  .hdr svg { width: 44px; height: 44px; }
+  .hdr h1 { font-size: 24px; font-weight: 700; }
+  .hdr p { color: var(--ob-color-chrome-muted); font-size: 14px; }
+  .grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 16px; padding: 22px 32px; }
+  .st { padding: 14px; display: flex; flex-direction: column; height: 408px; }
+  .st .code { background: none; border: none; padding: 0; color: var(--ob-color-accent); font-size: 12px; font-weight: 500; letter-spacing: 0.04em; }
+  .st .well { flex: 1; margin-top: 10px; border-radius: 9px; background: var(--ob-color-bg-canvas); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 14px; text-align: center; }
+  .st .well svg { width: 26px; height: 26px; color: var(--ob-color-accent); }
+  .st .well.w svg { color: var(--ob-color-status-warning); }
+  .st .well.d svg { color: var(--ob-color-status-danger); }
+  .st .well b { font-size: 14px; }
+  .st .well p { font-size: 12.5px; color: var(--ob-color-text-secondary); }
+  .st h3 { margin-top: 12px; }
+  .st > p { font-size: 12.5px; color: var(--ob-color-text-secondary); margin-top: 2px; }
+  .sk { height: 10px; border-radius: 5px; background: var(--ob-color-border-subtle); align-self: stretch; }
+</style>
+<script src="_maquette.js" defer></script>
+</head>
+<body>
+<div class="frame bare">
+  <div class="hdr"><i data-mark></i><div><h1>États et erreurs communs</h1><p>Un clic, une requête. Aucune mutation rejouée automatiquement. Aucun succès avant la réponse du serveur.</p></div></div>
+  <div class="grid">
+    <div class="card st"><span class="code mono">CHARGEMENT</span><div class="well" style="align-items:stretch"><span class="sk" style="width:55%"></span><span class="sk"></span><span class="sk" style="width:80%"></span><span class="sk" style="width:40%"></span><span class="btn sm off" style="align-self:flex-start;margin-top:8px">Se connecter</span></div><h3>Squelette</h3><p>Les actions dépendantes sont désactivées.</p></div>
+    <div class="card st"><span class="code mono">VIDE</span><div class="well"><i data-icon="server"></i><b>Aucun compte ne vous est attribué</b><p>Voyez un administrateur.</p></div><h3>Catalogue vide</h3><p>Distinct d’une recherche sans résultat.</p></div>
+    <div class="card st"><span class="code mono">FILTRES</span><div class="well"><i data-icon="filter"></i><b>Rien avec ces filtres</b><p>« win-9 » · RDP</p><span class="btn sm">Effacer les filtres</span></div><h3>Aucun résultat</h3><p>L’action utile est proposée.</p></div>
+    <div class="card st"><span class="code mono">TRONQUÉ</span><div class="well w"><i data-icon="alerts"></i><b>Liste tronquée</b><p>La recherche ne couvre pas tout le catalogue.</p></div><h3>Catalogue partiel</h3><p>Le périmètre incomplet est dit.</p></div>
+    <div class="card st"><span class="code mono">409</span><div class="well w"><i data-icon="alerts"></i><b>Cette demande a déjà été décidée</b><p>La liste a été relue.</p><span class="btn sm">Actualiser</span></div><h3>État changé ailleurs</h3><p>Proposer d’actualiser, sans rejouer.</p></div>
+    <div class="card st"><span class="code mono">401</span><div class="well"><i data-icon="unlock"></i><b>Reconnectez-vous</b><p>Vous reviendrez sur cette page.</p><span class="btn sm primary">Se connecter</span></div><h3>Session expirée</h3><p>La destination est conservée.</p></div>
+    <div class="card st"><span class="code mono">403</span><div class="well d"><i data-icon="shield"></i><b>Vous n’avez pas ce droit</b><p>Ce refus est inscrit à l’audit.</p></div><h3>Accès refusé</h3><p>Aucun détail sur la ressource.</p></div>
+    <div class="card st"><span class="code mono">503</span><div class="well d"><i data-icon="alerts"></i><b>Rien n’a été ouvert</b><p>L’enregistrement ou un service ne répond pas.</p><span class="btn sm">Réessayer</span></div><h3>Indisponible</h3><p>Réessai manuel uniquement.</p></div>
+    <div class="card st"><span class="code mono">429</span><div class="well w"><i data-icon="scheduling"></i><b>Patientez 30 s</b><p>Le délai vient du serveur (Retry-After).</p><span class="btn sm off">Réessayer dans 30 s</span></div><h3>Trop de demandes</h3><p>Bouton inactif jusqu’au délai.</p></div>
+    <div class="card st"><span class="code mono">INCERTAIN</span><div class="well w"><i data-icon="help-circle"></i><b>Demande peut-être enregistrée</b><p>Vérifiez la liste avant de réessayer.</p><span class="btn sm">Voir mes demandes</span></div><h3>Réponse ambiguë</h3><p>Évite un doublon.</p></div>
+  </div>
+</div>
+<footer class="legend">
+  <div><h2>10 · États et erreurs</h2><p class="route">tous les écrans</p></div>
+  <ul>
+    <li class="livre"><b>LIVRÉ</b>Messages par code (401, 403, 404, 409, 429, 503) dans les sessions et les demandes du portail.</li>
+    <li class="interface"><b>INTERFACE</b>Mêmes états, mêmes mots, dans toutes les vues du portail et de l’Admin UI.</li>
+    <li class="interface"><b>INTERFACE</b>Textes FR et EN ; le message brut du serveur n’est jamais affiché.</li>
+  </ul>
+  <aside>Maquette de validation<br>Données d’illustration<br>Proposition v3 · 19 déc. 2026</aside>
+</footer>
+</body>
+</html>

@@ -1,3 +1,4 @@
+import type { BadgeTone } from "@openbastion/ui";
 import type { Api } from "../../shared/api";
 
 // The caller's sessions (ADR-0161, GET /me/sessions) and the two actions its requester holds
@@ -7,6 +8,11 @@ import type { Api } from "../../shared/api";
 
 export const sessionStatuses = ["pending_approval", "active", "expired", "terminated", "denied"] as const;
 export type SessionStatus = (typeof sessionStatuses)[number];
+
+// The colour of a status wherever the portal shows one: "Mes sessions" and "Mes demandes" alike.
+export const statusTone: Record<SessionStatus, BadgeTone> = {
+  pending_approval: "info", active: "success", expired: "neutral", terminated: "neutral", denied: "danger",
+};
 
 export interface MySession {
   id: string;

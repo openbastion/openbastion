@@ -1,8 +1,8 @@
 # 08 — Authentification : assistant WebAuthn en quatre étapes
 
-**Statut** [Interface] · **Composant** `@openbastion/auth-ui`, pour le portail et l'Admin UI · **Décision** [ADR-0200](../../../adr/0200-l-enrolement-webauthn-se-fait-en-quatre-etapes.md)
+**Statut** [Livré] · **Composant** `@openbastion/auth-ui`, pour le portail et l'Admin UI · **Décision** [ADR-0200](../../../adr/0200-l-enrolement-webauthn-se-fait-en-quatre-etapes.md)
 
-![Quatre étapes de l'assistant avec leurs échecs, et la liste des clés](../images/08-authentification-webauthn.png)
+![Quatre étapes de l'assistant avec leurs échecs, et la liste des clés](../images/08-authentification-webauthn.svg)
 
 ## Étapes
 
@@ -35,4 +35,4 @@
 
 ## Navigation et textes
 
-Pas de route nouvelle : l'assistant s'insère dans la connexion et dans `/profile`.
+Pas de route nouvelle : l'assistant s'insère dans la connexion, au second facteur (enrôlement et clé de secours). `/profile` liste et renomme les clés ; il n'enrôle ni ne révoque.

@@ -1,0 +1,91 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>12 · Cible : observation et prise en main</title>
+<meta name="description" content="Maquette cible : choix du mode côté administrateur (observation, contrôle partagé, contrôle exclusif), consentement et bannière non masquable côté utilisateur. Aucune capacité serveur aujourd'hui (ADR-0205, ADR-0206 au statut Proposé).">
+<link rel="stylesheet" href="/web/packages/design-tokens/foundation.css">
+<link rel="stylesheet" href="_maquette.css">
+<style>
+  .body { position: absolute; left: 0; right: 0; top: 34px; bottom: 92px; padding: 24px 36px; display: grid; grid-template-columns: 1fr 1fr; gap: 26px; align-content: start; }
+  .kicker { font-size: 11.5px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ob-color-text-secondary); margin: 0 0 9px; }
+  .col { display: flex; flex-direction: column; }
+  .mode { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; border: 1px solid var(--ob-color-border-subtle); border-radius: 10px; margin-top: 9px; }
+  .mode .dot { flex: none; width: 17px; height: 17px; border-radius: 50%; border: 1.5px solid var(--ob-color-border-control); margin-top: 1px; background: var(--ob-color-bg-surface); }
+  .mode.on { border-color: var(--ob-color-accent); background: var(--ob-color-accent-subtle); border-width: 1.5px; }
+  .mode.on .dot { border: 5px solid var(--ob-color-accent); }
+  .mode b { display: block; font-size: 14px; font-weight: 650; }
+  .mode span.h { font-size: 12.5px; color: var(--ob-color-text-secondary); }
+  .grid2 { display: grid; grid-template-columns: 1fr 170px; gap: 12px; margin-top: 14px; }
+  .steps { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; margin-top: 16px; }
+  .sec .id { font-size: inherit; font-weight: 600; }
+  .steps div { white-space: nowrap; border-top: 3px solid var(--ob-color-border-subtle); padding-top: 6px; font-size: 11px; text-align: center; color: var(--ob-color-text-tertiary); }
+  .steps .done { border-top-color: var(--ob-color-status-success); color: var(--ob-color-status-success); }
+  .steps .now { border-top-color: var(--ob-color-accent); color: var(--ob-color-accent); font-weight: 650; }
+  .wait { margin-top: 14px; border: 1.5px dashed var(--ob-color-accent); border-radius: 10px; padding: 12px; text-align: center; }
+  .wait b { display: block; font-size: 14px; }
+  .wait span { font-size: 12.5px; color: var(--ob-color-text-secondary); }
+  .ask b { display: block; font-size: 15px; font-weight: 650; }
+  .ask p { font-size: 13px; color: var(--ob-color-text-secondary); margin-top: 4px; }
+  .screen { background: var(--ob-color-chrome-background); border-radius: 12px; padding: 12px; height: 352px; position: relative; }
+  .banner { display: flex; align-items: center; gap: 12px; padding: 11px 14px; border-radius: 9px; background: var(--ob-color-status-warning-subtle); border: 2px solid var(--ob-color-status-warning); color: var(--ob-color-status-warning); }
+  .banner svg { width: 20px; height: 20px; flex: none; }
+  .banner b { display: block; font-size: 13.5px; }
+  .banner span { font-size: 12.5px; }
+  .desk { margin: 16px auto 0; width: 78%; height: 170px; border-radius: 7px; background: #E3E9F2; overflow: hidden; }
+  .desk .bar { height: 28px; background: #FFFFFF; border-bottom: 1px solid #C9D3E1; }
+  .desk i { display: block; height: 8px; border-radius: 4px; background: #B7C4D8; margin: 14px 16px 0; }
+  .screen p { position: absolute; left: 0; right: 0; bottom: 14px; text-align: center; font-size: 12px; color: var(--ob-color-chrome-muted); }
+</style>
+<script src="_maquette.js" defer></script>
+</head>
+<body>
+<div class="frame bare">
+  <div class="cible">CIBLE : n’existe pas aujourd’hui · ADR-0205 et ADR-0206 au statut Proposé, développement serveur requis avant toute livraison</div>
+  <div class="body">
+    <div class="col">
+      <p class="kicker">Côté administrateur</p>
+      <section class="card pad">
+        <h2 class="sec">Intervenir sur <span class="id">sess-b41c07</span></h2>
+        <p class="help">Camille Martin → win-ad-primary · RDP</p>
+        <div class="mode"><span class="dot"></span><div><b>Observation (Shadow)</b><span class="h">Lecture seule, aucune entrée injectée.</span></div></div>
+        <div class="mode"><span class="dot"></span><div><b>Contrôle partagé</b><span class="h">Vous agissez tous les deux ; chaque entrée est attribuée.</span></div></div>
+        <div class="mode on"><span class="dot"></span><div><b>Contrôle exclusif</b><span class="h">Les saisies de l’utilisateur sont suspendues jusqu’à la restitution.</span></div></div>
+        <div class="grid2">
+          <div><p class="label">Motif</p><div class="field">Service d’annuaire bloqué</div></div>
+          <div><p class="label">Ticket</p><div class="field"><span class="id">INC-4092</span></div></div>
+        </div>
+        <div class="note info" style="margin-top:12px"><i data-icon="mfa"></i><span>Step-up MFA exigé avant l’envoi. Durée maximale : 15 min.</span></div>
+        <div class="steps"><div class="done">Demande envoyée</div><div class="now">Consentement</div><div>Observation</div><div>Contrôle</div><div>Restitution</div><div>Fin</div></div>
+        <div class="wait"><b>En attente du consentement…</b><span>Vous n’avez pas encore accès à la session.</span></div>
+        <div class="row" style="margin-top:14px"><p class="help grow">Refus, expiration ou audit indisponible : aucune intervention.</p><span class="btn">Annuler la demande</span></div>
+      </section>
+    </div>
+    <div class="col">
+      <p class="kicker">Côté utilisateur · 1. Consentement</p>
+      <section class="card pad ask">
+        <b>Thomas Bernard demande le contrôle exclusif de votre session</b>
+        <p>Motif : service d’annuaire bloqué · <span class="id">INC-4092</span> · 15 min au plus</p>
+        <div class="row" style="margin-top:12px; gap:10px"><span class="btn primary">Accepter</span><span class="btn danger">Refuser</span></div>
+      </section>
+      <p class="kicker" style="margin-top:20px">Côté utilisateur · 2. Pendant l’intervention</p>
+      <div class="screen">
+        <div class="banner"><i data-icon="alerts"></i><div class="grow"><b>Contrôle exclusif par Thomas Bernard</b><span>Vos saisies sont suspendues · INC-4092 · reste 14 min</span></div><span class="btn sm">Terminer ma session</span></div>
+        <div class="desk"><div class="bar"></div><i style="width:86%"></i><i style="width:60%"></i><i style="width:74%"></i><i style="width:47%"></i></div>
+        <p>La bannière ne peut pas être masquée. « Terminer ma session » dépend de la politique.</p>
+      </div>
+    </div>
+  </div>
+</div>
+<footer class="legend">
+  <div><h2>12 · Observation et prise en main</h2><p class="route">/ui/sessions/:sessionId/observe</p></div>
+  <ul>
+    <li class="cible-s"><b>CIBLE</b>Aucune capacité serveur aujourd’hui : aucun bouton en production.</li>
+    <li class="cible-s"><b>CIBLE</b>Consentement ou notification selon la politique ; audit écrit avant l’effet.</li>
+    <li class="ecarte"><b>ÉCARTÉ</b>Annoncer un contrôle avant la confirmation du serveur ; bannière masquable.</li>
+  </ul>
+  <aside>Maquette d’intention<br>Données d’illustration<br>Proposition v3 · 19 déc. 2026</aside>
+</footer>
+</body>
+</html>

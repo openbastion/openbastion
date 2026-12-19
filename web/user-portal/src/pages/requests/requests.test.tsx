@@ -206,6 +206,22 @@ describe("User Portal — UP-03, access requests", () => {
     ]);
   });
 
+  it("colours a request's status as the sessions list does", async () => {
+    await openRequests({
+      "GET /me/sessions": [
+        { body: { sessions: [session("s1", { status: "pending_approval" })], next: "" } },
+        { body: { sessions: [session("s2", { status: "denied" })], next: "" } },
+      ],
+    });
+    const badge = async (id: string, label: string) => {
+      const item = (await screen.findByRole("list", { name: `Étapes de la demande ${id}` })).closest("li.portal-request") as HTMLElement;
+      return within(item).getByText(label, { selector: "[data-slot=badge]" });
+    };
+    expect((await badge("s1", "En attente d'approbation")).getAttribute("data-tone")).toBe("info");
+    fireEvent.change(screen.getByLabelText("Afficher"), { target: { value: "denied" } });
+    expect((await badge("s2", "Refusée")).getAttribute("data-tone")).toBe("danger");
+  });
+
   it.each([
     ["unavailable", { status: 503, body: "x" }, /Vos comptes ne peuvent pas être lus/],
     ["empty", { body: { accounts: [], truncated: false } }, /Aucune politique ne vous autorise/],

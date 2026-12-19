@@ -1,0 +1,67 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>02 · Portail : hub de ressources</title>
+<meta name="description" content="Maquette : catalogue des comptes en cartes, recherche, filtres par protocole et favoris, une action principale par carte. Données d’illustration.">
+<link rel="stylesheet" href="/web/packages/design-tokens/foundation.css">
+<link rel="stylesheet" href="_maquette.css">
+<style>
+  .bar { display: flex; align-items: flex-end; gap: 10px; margin-top: 18px; }
+  .seg { display: inline-flex; border: 1px solid var(--ob-color-border-subtle); border-radius: 8px; background: var(--ob-color-bg-surface); padding: 3px; }
+  .seg span { height: 28px; padding: 0 12px; display: flex; align-items: center; border-radius: 6px; font-size: 13px; font-weight: 600; color: var(--ob-color-text-secondary); }
+  .seg span.on { background: var(--ob-color-accent-subtle); color: var(--ob-color-accent); }
+  .ctl { display: grid; gap: 5px; font-size: 13px; font-weight: 600; color: var(--ob-color-text-label); }
+  .ctl .field svg { margin-left: auto; }
+  .chk { display: inline-flex; align-items: center; gap: 8px; height: 38px; font-size: 13.5px; color: var(--ob-color-text-primary); }
+  .chk .box { width: 16px; height: 16px; border: 1px solid var(--ob-color-border-control); border-radius: 4px; background: var(--ob-color-bg-surface); }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 14px; }
+  .acc { padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+  .acc .top { display: flex; align-items: center; gap: 10px; }
+  .acc .top h3 { margin: 0; }
+  .acc .star svg { width: 19px; height: 19px; }
+  .acc .star.on { color: var(--ob-color-status-warning); }
+  .acc .star { color: var(--ob-color-text-tertiary); }
+  .acc .foot { display: flex; align-items: center; gap: 6px; }
+  .acc .foot .btn { margin-left: auto; }
+</style>
+<script src="_maquette.js" defer></script>
+</head>
+<body data-app="portal" data-active="resources" data-crumb="Espace personnel|Ressources" data-user="Camille Martin|Opérateur">
+<main>
+  <div class="row"><div class="grow"><h1 class="title">Mes ressources</h1><p class="lede">Les comptes actifs sur lesquels vos politiques autorisent l’ouverture d’une session. La demande reste décidée par le serveur : elle peut encore être refusée (approbation, cible, quota).</p></div><span class="btn">Actualiser</span></div>
+  <div class="bar">
+    <label class="ctl">Rechercher un compte<div class="field" style="width:300px"></div></label>
+    <label class="ctl">Protocole<div class="field" style="width:120px">Tous<i data-icon="chevron-down"></i></div></label>
+    <span class="chk"><span class="box"></span>Favoris</span>
+    <span class="grow"></span>
+    <div class="seg"><span class="on">Cartes</span><span>Tableau</span></div>
+  </div>
+  <p class="muted small" style="margin-top:12px">14 comptes affichés sur 14.</p>
+  <div class="grid">
+    <div class="card acc"><div class="top"><h3 class="grow">srv-prod-web-01</h3><span class="star on"><i data-icon="star-filled"></i></span></div><span class="id">acc-srv-prod-web-01</span><div class="foot"><span class="proto">SSH</span><span class="btn sm primary">Se connecter</span></div></div>
+    <div class="card acc"><div class="top"><h3 class="grow">win-ad-primary</h3><span class="star on"><i data-icon="star-filled"></i></span></div><span class="id">acc-win-ad-primary</span><div class="foot"><span class="proto">RDP</span><span class="btn sm primary">Ouvrir l’écran</span></div></div>
+    <div class="card acc"><div class="top"><h3 class="grow">vnc-lab-01</h3><span class="star"><i data-icon="star"></i></span></div><span class="id">acc-vnc-lab-01</span><div class="foot"><span class="proto">VNC</span><span class="btn sm primary">Ouvrir l’écran</span></div></div>
+    <div class="card acc"><div class="top"><h3 class="grow">db-bastion-02</h3><span class="star on"><i data-icon="star-filled"></i></span></div><span class="id">acc-db-bastion-02</span><div class="foot"><span class="proto">SSH</span><span class="badge b-warn">Requise</span><span class="btn sm">Voir la demande</span></div></div>
+    <div class="card acc"><div class="top"><h3 class="grow">k8s-node-04</h3><span class="star"><i data-icon="star"></i></span></div><span class="id">acc-k8s-node-04</span><div class="foot"><span class="proto">SSH</span><span class="btn sm">Demander l’accès</span></div></div>
+    <div class="card acc"><div class="top"><h3 class="grow">srv-backup-02</h3><span class="star"><i data-icon="star"></i></span></div><span class="id">acc-srv-backup-02</span><div class="foot"><span class="proto">SSH</span><span class="btn sm">Demander l’accès</span></div></div>
+    <div class="card acc"><div class="top"><h3 class="grow">win-fin-03</h3><span class="star on"><i data-icon="star-filled"></i></span></div><span class="id">acc-win-fin-03</span><div class="foot"><span class="proto">RDP</span><span class="badge b-warn">Requise</span><span class="btn sm">Demander l’accès</span></div></div>
+    <div class="card acc"><div class="top"><h3 class="grow">srv-prod-web-02</h3><span class="star"><i data-icon="star"></i></span></div><span class="id">acc-srv-prod-web-02</span><div class="foot"><span class="proto">SSH</span><span class="btn sm">Demander l’accès</span></div></div>
+    <div class="card acc"><div class="top"><h3 class="grow">win-rds-01</h3><span class="star"><i data-icon="star"></i></span></div><span class="id">acc-win-rds-01</span><div class="foot"><span class="proto">RDP</span><span class="btn sm">Demander l’accès</span></div></div>
+    <div class="card acc"><div class="top"><h3 class="grow">vnc-scada-02</h3><span class="star"><i data-icon="star"></i></span></div><span class="id">acc-vnc-scada-02</span><div class="foot"><span class="proto">VNC</span><span class="badge b-warn">Requise</span><span class="btn sm">Demander l’accès</span></div></div>
+    <div class="card acc"><div class="top"><h3 class="grow">srv-monitor-01</h3><span class="star"><i data-icon="star"></i></span></div><span class="id">acc-srv-monitor-01</span><div class="foot"><span class="proto">SSH</span><span class="btn sm">Demander l’accès</span></div></div>
+    <div class="card acc"><div class="top"><h3 class="grow">db-replica-01</h3><span class="star"><i data-icon="star"></i></span></div><span class="id">acc-db-replica-01</span><div class="foot"><span class="proto">SSH</span><span class="btn sm">Demander l’accès</span></div></div>
+  </div>
+</main>
+<footer class="legend">
+  <div><h2>02 · Hub de ressources</h2><p class="route">/portal/resources?protocol=&amp;favorites=&amp;q=</p></div>
+  <ul>
+    <li class="livre"><b>LIVRÉ</b>Cartes ou tableau ; recherche, protocole et favoris dans l’adresse.</li>
+    <li class="livre"><b>LIVRÉ</b>Une action par carte, principale seulement pour reprendre une session.</li>
+    <li class="cible-s"><b>CIBLE</b>État, latence et tags des cibles (ADR-0211). Fichier .rdp et adresse de la cible : écartés.</li>
+  </ul>
+  <aside>Maquette de validation<br>Données d’illustration<br>Proposition v3 · 19 déc. 2026</aside>
+</footer>
+</body>
+</html>

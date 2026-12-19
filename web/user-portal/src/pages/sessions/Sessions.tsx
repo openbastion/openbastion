@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert, Badge, Button, Select, Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow, surfaceClass, type BadgeTone, mutedTextClass } from "@openbastion/ui";
+import { Alert, Badge, Button, Select, Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow, surfaceClass, mutedTextClass } from "@openbastion/ui";
 import { ApiError, type Api } from "../../shared/api";
 import { text } from "../../shared/text";
 import { localeCode } from "../../shared/i18n/language";
-import { isScreenProtocol, loadPage, validPage, remainingMinutes, sessionStatuses, validSession, validTicket, validShadowRequestNotice, type ShadowRequestNotice, type MySession, type SessionStatus, type SshTicket } from "./sessions";
+import { isScreenProtocol, loadPage, validPage, remainingMinutes, sessionStatuses, statusTone, validSession, validTicket, validShadowRequestNotice, type ShadowRequestNotice, type MySession, type SshTicket } from "./sessions";
 import { TicketPanel } from "./TicketPanel";
 import { useScreenWorkspace } from "../../app/ScreenWorkspace";
 
@@ -22,10 +22,6 @@ type List =
   | { phase: "unavailable" };
 
 type Notice = { tone: "success" | "warning" | "danger"; message: string };
-
-const statusTone: Record<SessionStatus, BadgeTone> = {
-  pending_approval: "info", active: "success", expired: "neutral", terminated: "neutral", denied: "danger",
-};
 
 const when = () => new Intl.DateTimeFormat(localeCode(), { dateStyle: "short", timeStyle: "short" });
 

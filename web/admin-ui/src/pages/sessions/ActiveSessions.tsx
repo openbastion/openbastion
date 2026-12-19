@@ -197,13 +197,13 @@ export function ActiveSessions({ onInspect }: { onInspect?: (sessionId: string, 
               <th scope="col">{t("sessions.columns.expires")}</th>
               <th scope="col">{t("sessions.active.breakGlass")}</th>
               <th scope="col">{t("sessions.columns.ticket")}</th>
+              {onInspect ? <th scope="col"><span className={visuallyHiddenClass}>{t("sessions.inspect.column")}</span></th> : null}
             </tr></thead>
             <tbody>{page.sessions.map((session: Session) => (
               <tr key={session.id}>
                 <td>
                   <span className={referenceIdentifierClass}>{requesterName(session.requestedBy)}</span>
                   <span className={referenceCellNoteClass}><code>{session.id}</code></span>
-                  {onInspect ? <Button type="button" variant="ghost" aria-label={t("sessions.inspect.openFor", { id: session.id })} onClick={(event) => onInspect(session.id, event.currentTarget)}>{t("sessions.inspect.open")}</Button> : null}
                 </td>
                 <td><span className={referenceAddressClass}>{accountNames[session.privilegedAccountId] ?? session.privilegedAccountId}</span></td>
                 <td><Badge className={referencePillClass}>{session.protocol.toUpperCase()}</Badge></td>
@@ -211,6 +211,8 @@ export function ActiveSessions({ onInspect }: { onInspect?: (sessionId: string, 
                 <td><time dateTime={session.expiresAt}>{formatDate(session.expiresAt, i18n.language)}</time></td>
                 <td>{session.breakGlass ? t("sessions.active.yes") : t("sessions.active.no")}</td>
                 <td>{session.ticket ? <code>{session.ticket}</code> : "—"}</td>
+                {/* Its own column (maquette 05): the requester's cell stays two lines, name and session. */}
+                {onInspect ? <td className="text-right"><Button type="button" variant="secondary" aria-label={t("sessions.inspect.openFor", { id: session.id })} onClick={(event) => onInspect(session.id, event.currentTarget)}>{t("sessions.inspect.open")}</Button></td> : null}
               </tr>
             ))}</tbody>
           </table>

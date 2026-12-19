@@ -1,0 +1,73 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>04 · Portail : écran RDP/VNC, HUD et plusieurs sessions</title>
+<meta name="description" content="Maquette : espace des écrans distants avec onglets (quatre au plus), barre flottante épinglable, presse-papiers audité et mesures reçues par le navigateur. Données d’illustration.">
+<link rel="stylesheet" href="/web/packages/design-tokens/foundation.css">
+<link rel="stylesheet" href="_maquette.css">
+<style>
+  .content { padding: 18px 24px; }
+  .wtabs { display: flex; align-items: flex-end; gap: 4px; }
+  .wtabs span { height: 38px; padding: 0 14px; display: flex; align-items: center; gap: 8px; border: 1px solid var(--ob-color-border-subtle); border-bottom: none; border-radius: 9px 9px 0 0; background: var(--ob-color-bg-surface-muted); font-size: 13px; font-weight: 600; color: var(--ob-color-text-secondary); }
+  .wtabs span.on { background: var(--ob-color-chrome-background); color: var(--ob-color-chrome-text); border-color: var(--ob-color-chrome-background); }
+  .wtabs em { font-style: normal; color: var(--ob-color-text-tertiary); font-weight: 500; }
+  .stage { display: grid; grid-template-columns: 1fr 300px; gap: 14px; }
+  .remote { position: relative; height: 760px; background: var(--ob-color-chrome-background); border-radius: 0 10px 10px 10px; padding: 14px; overflow: hidden; }
+  .desk { position: absolute; left: 14px; right: 14px; top: 14px; bottom: 14px; background: var(--ob-palette-navy-700, var(--ob-color-chrome-background-raised)); border-radius: 4px; overflow: hidden; }
+  .win { position: absolute; left: 70px; top: 120px; width: 520px; height: 330px; background: var(--ob-color-bg-surface); border-radius: 6px; overflow: hidden; }
+  .win .t { height: 30px; background: var(--ob-color-bg-surface-muted); border-bottom: 1px solid var(--ob-color-border-subtle); display: flex; align-items: center; padding: 0 10px; font-size: 12px; font-weight: 600; }
+  .win .ln { height: 9px; border-radius: 4px; background: var(--ob-color-border-subtle); margin: 14px 16px 0; }
+  .taskbar { position: absolute; left: 0; right: 0; bottom: 0; height: 34px; background: var(--ob-color-chrome-background); opacity: 0.9; }
+  .hud { position: absolute; left: 50%; top: 22px; margin-left: -375px; width: 750px; height: 46px; display: flex; align-items: center; gap: 4px; padding: 0 8px; background: var(--ob-color-bg-surface); border: 1px solid var(--ob-color-border-subtle); border-radius: 11px; box-shadow: 0 8px 24px rgba(11, 31, 59, 0.28); }
+  .hud .h { white-space: nowrap; height: 32px; padding: 0 9px; display: flex; align-items: center; gap: 6px; border-radius: 7px; font-size: 12.5px; font-weight: 600; color: var(--ob-color-text-label); }
+  .hud .h svg { width: 16px; height: 16px; }
+  .hud .sep { width: 1px; height: 24px; background: var(--ob-color-border-subtle); margin: 0 3px; }
+  .hud .rec { color: var(--ob-color-status-danger); }
+  .side { display: grid; gap: 12px; align-content: start; }
+  .side .card { padding: 14px 16px; }
+  .kv { display: flex; justify-content: space-between; font-size: 13px; padding: 6px 0; border-top: 1px solid var(--ob-color-border-subtle); }
+  .kv:first-of-type { border-top: none; }
+</style>
+<script src="_maquette.js" defer></script>
+</head>
+<body data-app="portal" data-active="sessions" data-crumb="Espace personnel|Sessions / Écrans" data-user="Camille Martin|Opérateur">
+<main>
+  <div class="wtabs"><span class="on">win-ad-primary · RDP <em>×</em></span><span>vnc-lab-01 · VNC <em>×</em></span><span>win-rds-01 · RDP <em>×</em></span><span style="background:none;border:none;color:var(--ob-color-text-secondary);font-weight:500">3 / 4 écrans · les autres restent enregistrés en arrière-plan</span></div>
+  <div class="stage">
+    <div class="remote">
+      <div class="desk">
+        <div class="win"><div class="t">Utilisateurs et ordinateurs Active Directory</div><div class="ln" style="width:70%"></div><div class="ln" style="width:52%"></div><div class="ln" style="width:80%"></div><div class="ln" style="width:44%"></div><div class="ln" style="width:66%"></div><div class="ln" style="width:58%"></div></div>
+        <div class="win" style="left:400px;top:330px;width:400px;height:230px"><div class="t">Gestionnaire de serveur</div><div class="ln" style="width:60%"></div><div class="ln" style="width:75%"></div><div class="ln" style="width:40%"></div></div>
+        <div class="taskbar"></div>
+      </div>
+      <div class="hud">
+        <span class="h rec"><span class="dot"></span>Enregistrée</span><span class="h">42 min restantes</span><span class="sep"></span>
+        <span class="h">Plein écran</span><span class="h">Ajusté · 1:1</span><span class="h">Ctrl+Alt+Suppr</span><span class="h">Presse-papiers</span><span class="h">Souris relative</span><span class="sep"></span>
+        <span class="h">Épingler</span>
+      </div>
+    </div>
+    <div class="side">
+      <section class="card"><h3>Session</h3><p class="id" style="margin-top:4px">sess-c41b88 · win-ad-primary</p>
+        <div style="display:grid;gap:8px;margin-top:12px"><span class="btn">Rouvrir l’écran</span><span class="btn">Fermer l’écran</span><span class="btn danger">Terminer la session</span></div>
+        <p class="help">Ctrl+Alt+Maj+Échap rend le clavier à la page.</p></section>
+      <section class="card"><h3>Reçu par le navigateur</h3><p class="muted small" style="margin:2px 0 8px">Mesuré sur le flux WebSocket, jamais estimé.</p>
+        <div class="kv"><span>Résolution</span><b>1920 × 1080</b></div><div class="kv"><span>Images</span><b>12 / s</b></div><div class="kv"><span>Débit</span><b>1,4 Mio/s</b></div><div class="kv"><span>Latence</span><span class="badge b-neutral">non mesurée</span></div></section>
+      <section class="card"><h3>Presse-papiers</h3><p class="muted small" style="margin-top:2px">Chaque texte est enregistré avec la session et audité avant d’arriver.</p>
+        <div class="row" style="margin-top:10px"><span class="btn sm grow">Coller vers la cible…</span><span class="btn sm grow">Copier le texte</span></div></section>
+      <section class="card"><h3>Redirections</h3><p class="muted small" style="margin-top:2px">Audio, disques, imprimantes, carte à puce et USB : fermés, chacun attend son ADR.</p></section>
+    </div>
+  </div>
+</main>
+<footer class="legend">
+  <div><h2>04 · Écran RDP/VNC, HUD</h2><p class="route">/portal/sessions · espace des écrans</p></div>
+  <ul>
+    <li class="livre"><b>LIVRÉ</b>Barre flottante épinglable, plein écran, ajusté ou 1:1, Ctrl+Alt+Suppr, souris relative.</li>
+    <li class="livre"><b>LIVRÉ</b>Quatre écrans au plus en onglets ; résolution, images et octets reçus par le navigateur.</li>
+    <li class="cible-s"><b>CIBLE</b>Latence (ADR-0208), redirections (ADR-0209), plusieurs moniteurs (ADR-0210).</li>
+  </ul>
+  <aside>Maquette de validation<br>Données d’illustration<br>Proposition v3 · 19 déc. 2026</aside>
+</footer>
+</body>
+</html>
