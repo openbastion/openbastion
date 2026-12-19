@@ -1,5 +1,18 @@
 # Notes sur les contraintes de cet environnement de build
 
+## 2026-12-19 — Import du skill improve-ui (ibelick/skills)
+
+`improve-ui` est copié tel quel depuis `ibelick/skills` à la révision
+`9cbc21ecaadc099e4ba6478b051b615cbe9d066a` (MIT, Julien Thibeaut) dans
+`.agents/skills/improve-ui/`. Le CLI Skills n'est pas lancé ici : l'entrée de
+`skills-lock.json` est calculée avec l'algorithme v1 de
+`scripts/check-skills-provenance.mjs` (chemins triés par `localeCompare`, chemin
+puis octets). Le dépôt amont a été lu par un clone anonyme en lecture seule.
+
+Validation : `make license-check` passe (96 skills, 86 tiers, 10 internes) ;
+un octet ajouté à `SKILL.md` fait échouer le contrôle sur l'empreinte du fichier
+et sur celle du verrou. `make agent-tooling-test` passe.
+
 ## 2026-12-19 — Les planches de référence portent la marque du produit (ADR-0216)
 
 `scripts/reference-screens-brand-mark.py` remplace le contenu des 54 calques
