@@ -1,5 +1,36 @@
 # Notes sur les contraintes de cet environnement de build
 
+## 2026-12-19 — Logo, fichiers de marque et icônes des applications (ADR-0216)
+
+Les fichiers de marque (symbole, logotypes, variantes) et les icônes d'onglet
+viennent du site de documentation, qui les avait déjà déclinés d'`AppBrandMark`.
+Ils sont copiés dans `web/packages/design-tokens/brand/` : le script qui les a
+produits n'est pas dans le dépôt. Si `AppBrandMark` change,
+`web/admin-ui/src/app/app-icons.test.ts` passe au rouge, et les fichiers sont à
+refaire.
+
+Un test Vitest ne peut pas importer `vite.config.ts` : `tsc --noEmit -p .`
+(étape de `npm run build`) typerait alors son `process.env`, sans `@types/node`.
+Les tests lisent donc `publicDir` comme du texte.
+
+`go test` sur la Gateway exige les `*.pb.go` : ici, `make proto-tools proto-gen`
+les a générés (buf et les plugins s'installent par le proxy Go).
+
+Validation : `make ui-test` passe (Admin UI 532 tests, User Portal 321 tests,
+dont 6 nouveaux) et `make ui-build` aussi. `dist/index.html` porte
+`/ui/favicon.svg` et `/portal/favicon.svg`. `go test ./internal/interfaces/`
+de la Gateway passe, ainsi que `go vet` et `gofmt -l`. Cinq mutations du test
+d'icônes sont rouges : touch icon retirée, manifeste ajouté, tracé décalé,
+couleur hors charte, `publicDir` changé.
+
+Dans Chromium, sous la politique de la Gateway (`dist/` servi par un serveur
+local qui pose le même en-tête), les trois icônes se chargent dans les deux
+applications : SVG, ICO 48 px, PNG 180 px, sans violation liée aux images.
+Les 5 violations `style-src` relevées dans la console (styles en ligne
+bloqués) existent à l'identique sur `main` sans ce changement : elles ne
+relèvent pas de cet ADR. L'icône d'onglet elle-même n'est pas observée :
+Chromium sans tête ne l'affiche pas.
+
 ## 2026-11-24 — Précision de la mesure d'encodage PNG RDP/VNC
 
 Le banc de mesure `rdp_measure_test.go` tronquait chaque durée à la microseconde,
@@ -7492,3 +7523,31 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
   - Contre-épreuve : sans la variante à 760 px, 140 écarts ; le nouveau test échoue sur les anciennes feuilles.
   - `make ui-test ui-build` vert (525, 319).
 - **Suite** : les classes de la section 03 (`.card`, `.panel`, `.commands-card*`, `.commands*`, `.cell-note`, `.or`), puis la décision sur `ob-muted`.
+
+## 19 décembre 2026 — ADR-0167, famille 43 : fin des classes de la section 03
+
+- **Fait** : `.card`, `.panel` et `.or` (avec ses pseudo-éléments), mortes, sont retirées. La carte et la liste des commandes enregistrées deviennent `recordedCommandsCardClass` et `recordedCommandsListClass` (`pages/audit/recording-classes.ts`), la ligne de cible d'un constat de sécurité `securityFindingTargetClass` (`pages/security/security-classes.ts`). 15 règles quittent `styles.css` ; la section 03 n'a plus de règle de classe.
+- **Constaté** : la garde ciblée de la famille 36 prenait `className={panel ? … : …}` (`AuthShell`, une variable) pour la classe `panel`. Elle ne compte plus un mot que dans une chaîne de classes (`className`, `class`, `cn(`, constante `…Class`) et vise `page`, `panel`, `card` et `or`.
+- **Vérifié** :
+  - Planche (carte des commandes enregistrées avec titre, 24 commandes et pagination ; constats de sécurité avec leur ligne de cible ; quatre modes) : 0 écart sur 7 388 relevés.
+  - Routes de l'Admin UI : 0 écart sur 95 009 relevés, comparés à la famille 42.
+  - Moitié statique : Admin UI de 1 984 à 1 990 règles, portail de 1 220 à 1 206 ; seules les règles retirées et les utilitaires nouveaux diffèrent, l'ordre des règles communes est identique.
+  - Contre-épreuve : sans la couleur des marqueurs et des horodatages, 24 360 écarts ; la garde durcie échoue sur l'ancienne feuille (5 règles signalées).
+  - `make ui-test ui-build` vert (525, 319).
+- **Suite** : la section 04 de `styles.css`, puis les décisions du propriétaire sur `ob-muted` et sur les avis `ob-notice--error`.
+
+## 19 décembre 2026 — ADR-0167, famille 44 : `styles.css` ne garde que ce qui suit les utilitaires
+
+- **Fait** :
+  - le fond sombre du `body`, qui redisait `foundation.css`, est retiré ;
+  - le contour de focus de la barre latérale devient une variante d'`AppSidebar` (0,2,0) ;
+  - la tête de page de référence devient une série de variantes `:has([data-slot=reference-metrics])` de `pageClass`, aux poids des trois règles remplacées.
+  - Il reste 4 règles dans `styles.css` : le `:focus-visible` de la page, ses deux formes sous couleurs forcées et le mouvement réduit. Une garde (`styles-after-utilities.test.ts`) refuse toute autre règle.
+- **Constaté** : les deux utilitaires de focus de même poids qui suivent la variante de la barre dans la CSS compilée (en-tête, lien d'évitement) sont posés hors de la barre ; la remise à zéro du mouvement réduit, en `!important`, pourrait aller ailleurs. Elle reste avec les règles d'accessibilité de la page (choix réversible).
+- **Vérifié** :
+  - Planche (page avec et sans indicateurs, barre latérale ; quatre modes) : 0 écart sur 2 728 relevés.
+  - Routes de l'Admin UI : 0 écart sur 95 009 relevés, comparés à la famille 43.
+  - Moitié statique : Admin UI de 1 990 à 1 992 règles, portail de 1 206 à 1 208 ; ordre des règles communes identique.
+  - Contre-épreuve : 948 écarts sans la variante de focus ni la taille du titre ; la garde échoue sur les anciennes sources (3 tests).
+  - `make ui-test ui-build` vert (528, 319).
+- **Suite** : les décisions du propriétaire sur `ob-muted` (33 emplois, sans règle) et les avis `ob-notice--error` (sans teinte).

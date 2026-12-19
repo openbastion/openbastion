@@ -18,6 +18,10 @@ const previewHosts = [process.env.BASE44_SANDBOX_HOST_DOMAIN, process.env.BASE44
 // no inline data beyond images: nothing is inlined into the page.
 export default defineConfig({
   base: preview ? "/" : "/ui/",
+  // The favicon and the touch icon (ADR-0216): copied as they are to the root of dist/ from the
+  // brand files of the design-tokens package, the single source shared with the other application.
+  // No web manifest: the Gateway's policy has no manifest-src, and is not relaxed for one.
+  publicDir: "../packages/design-tokens/brand/app-icons",
   define: {
     __OPENBASTION_SOURCE_REPOSITORY__: JSON.stringify(
       process.env.OPENBASTION_SOURCE_REPOSITORY ?? "https://github.com/openbastion/openbastion",

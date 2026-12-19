@@ -69,6 +69,46 @@ func TestUI_EveryAnswerCarriesTheStrictPolicy_AndTheRoutesGetThePage(t *testing.
 	}
 }
 
+// The tab and touch icons both applications declare (ADR-0216), taken from the brand files of
+// web/packages/design-tokens: each is a file, served with its own type under the same strict
+// policy (img-src 'self' covers them, nothing is relaxed), never the page in its place. With
+// nosniff, a wrong type would make the browser drop the icon.
+func TestUI_TheAppIconsAreServedAsImagesUnderTheStrictPolicy(t *testing.T) {
+	icons := filepath.Join("..", "..", "..", "..", "..", "web", "packages", "design-tokens", "brand", "app-icons")
+	for _, mount := range []struct {
+		prefix  string
+		handler func(string) (http.Handler, error)
+	}{{"/ui", interfaces.NewUIHandler}, {"/portal", interfaces.NewPortalHandler}} {
+		dir := uiDir(t)
+		for _, name := range []string{"favicon.svg", "favicon.ico", "apple-touch-icon.png"} {
+			b, err := os.ReadFile(filepath.Join(icons, name))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, name), b, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		h, err := mount.handler(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for name, wantType := range map[string]string{"favicon.svg": "image/svg+xml", "favicon.ico": "image/", "apple-touch-icon.png": "image/png"} {
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, mount.prefix+"/"+name, nil))
+			if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "<!doctype html>") {
+				t.Fatalf("%s/%s: %d, the page instead of the icon? %.40q", mount.prefix, name, rec.Code, rec.Body.String())
+			}
+			if got := rec.Header().Get("Content-Type"); !strings.HasPrefix(got, wantType) {
+				t.Fatalf("%s/%s: Content-Type %q, want %s…", mount.prefix, name, got, wantType)
+			}
+			if got := rec.Header().Get("Content-Security-Policy"); got != wantCSP {
+				t.Fatalf("%s/%s: policy %q", mount.prefix, name, got)
+			}
+		}
+	}
+}
+
 func TestUI_NothingOutsideItsDirectory_AndOnlyReads(t *testing.T) {
 	h, _ := interfaces.NewUIHandler(uiDir(t))
 	for _, path := range []string{"/ui/../secret.txt", "/ui/%2e%2e/secret.txt", "/ui/assets/../../secret.txt", "/ui/..%2fsecret.txt"} {

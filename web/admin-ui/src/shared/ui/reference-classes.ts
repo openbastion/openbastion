@@ -4,7 +4,7 @@
 // the parent, of the same weight, so it still wins over the primitive's own utilities.
 
 // Indicator grid: four columns, two from 1080 px, one under 430 px. The page reaches it by
-// data-slot="reference-metrics" (the reference page head, styles.css section 16).
+// data-slot="reference-metrics" (the reference page head, pageClass of @openbastion/ui, ADR-0167, family 44).
 export const referenceMetricsClass = [
   "grid grid-cols-[repeat(4,minmax(0,1fr))] gap-[1.25rem] min-w-0",
   "[@media(max-width:1080px)]:grid-cols-[repeat(2,minmax(0,1fr))] [@media(max-width:1080px)]:gap-[0.85rem]",

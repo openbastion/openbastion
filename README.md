@@ -1,5 +1,12 @@
 # OpenBastion
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="web/packages/design-tokens/brand/openbastion-lockup-dark.svg">
+    <img src="web/packages/design-tokens/brand/openbastion-lockup.svg" alt="OpenBastion" width="360">
+  </picture>
+</p>
+
 Plateforme PAM (Privileged Access Management) open source, cloud-native, écrite en Go. Licence AGPL-3.0.
 
 > **État du projet** : implémentation du MVP en cours. Ce dépôt contient actuellement le premier incrément vertical — la partie du système qui prouve l'invariant de sécurité fondateur — pas encore l'ensemble des services du périmètre MVP. Le parcours SSH/SFTP/SCP constitue le périmètre MVP fonctionnel. Des travaux avancés sur le proxy RDP/VNC sont en cours, mais le runtime RDP reste désactivé et ne doit pas être présenté comme une fonctionnalité disponible. Voir [la feuille de route](docs/roadmap.md) et les [limites connues](docs/security/known-limitations.md).

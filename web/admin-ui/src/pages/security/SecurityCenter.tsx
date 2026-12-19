@@ -6,7 +6,7 @@ import { AdminPage } from "../../shared/ui/AdminPage";
 import { Badge } from "../../shared/ui/Badge";
 import { useAppTranslation } from "../../shared/i18n";
 import type { TFunction } from "i18next";
-import { securityFindingClass, securityFindingIdClass, securityFindingsClass, securityFindingTitleClass, securityLimitationsClass, securityReasonsClass } from "./security-classes";
+import { securityFindingClass, securityFindingIdClass, securityFindingTargetClass, securityFindingsClass, securityFindingTitleClass, securityLimitationsClass, securityReasonsClass } from "./security-classes";
 import { emptyStateClass, hintClass, noteClass, panelClass, sectionHeadingClass, statCardClass, statDetailClass, statGridClass, statLabelClass, statTotalClass, statValueClass, surfaceClass } from "@openbastion/ui";
 
 // `rotation` marks the reasons that concern a rotation: the "rotations in anomaly" counter reads
@@ -99,7 +99,7 @@ export function SecurityCenter() {
                       <strong>{account.name || account.id}</strong>
                       <code className={securityFindingIdClass}>{account.id}</code>
                     </div>
-                    <p className="cell-note">{account.protocol.toUpperCase()} · {account.targetHost}</p>
+                    <p className={securityFindingTargetClass}>{account.protocol.toUpperCase()} · {account.targetHost}</p>
                     <ul className={securityReasonsClass}>{reasons.map((reason) => <li key={reason.text}>{reason.text}</li>)}</ul>
                   </li>
                 ))}
