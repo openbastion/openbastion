@@ -34,7 +34,7 @@ func TestCallerRules(t *testing.T) {
 		mtlstest.Deny("admin-cli", "GET", "/internal/v1/screen"),
 		mtlstest.Allow("session-broker", "GET", "/healthz"),
 		mtlstest.Allow("admin-cli", "GET", "/readyz"),
-		mtlstest.Deny("api-gateway", "GET", "/readyz"),
+		mtlstest.Deny("api-gateway", "POST", "/readyz"),
 	})
 }
 func TestEveryRegisteredRouteHasCallerRule(t *testing.T) {
