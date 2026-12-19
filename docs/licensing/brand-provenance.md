@@ -4,7 +4,7 @@ Fichiers concernés : `web/packages/design-tokens/brand/` ([règles d'usage](../
 
 | Élément | Origine | Licence |
 |---|---|---|
-| Symbole (bouclier coché sur tuile) et ses variantes, icônes d'onglet et d'écran d'accueil | Création du projet ; tracés repris d'`AppBrandMark` (`web/packages/ui/src/shell/AppBrandMark.tsx`) | AGPL-3.0-only, comme le dépôt |
+| Symbole (bouclier coché sur tuile) et ses variantes, icônes d'onglet et d'écran d'accueil, copie publiée par `@openbastion/icons` (`assets/logo/`) | Création du projet ; tracés repris d'`AppBrandMark` (`web/packages/ui/src/shell/AppBrandMark.tsx`) | AGPL-3.0-only, comme le dépôt |
 | Nom « OpenBastion » des logotypes (`openbastion-lockup*.svg`, `openbastion-stacked*.svg`) | Composé en Inter 4.1, graisse 650 (police variable `InterVariable.woff2` du paquet de tokens), puis converti en tracés | Contours dérivés d'Inter : SIL Open Font License 1.1, voir `THIRD_PARTY_NOTICES.md` (section Inter) |
 | Couleurs | Palette de la charte, `web/packages/design-tokens/foundation.css` (ADR-0194) | — |
 
