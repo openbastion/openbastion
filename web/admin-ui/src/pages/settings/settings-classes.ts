@@ -12,8 +12,8 @@ export const settingsColumnClass = "grid gap-[1.25rem] [align-content:start] min
 export const settingsFieldsClass = "grid grid-cols-[repeat(2,minmax(0,1fr))] [gap:1.25rem_1.5rem] mt-[0.85rem] [@media(max-width:760px)]:grid-cols-[minmax(0,1fr)]";
 export const settingsFieldsSingleClass = "grid grid-cols-[minmax(0,1fr)] [gap:1.25rem_1.5rem] mt-[0.85rem]";
 // The label of a declared value: its caption, the read-only Input, a helper line. The rule on the
-// field's input beat the element rules of styles.css (`input:hover`, `input:focus`, 0,1,1) by
-// order: the variant sits on the label (`[label&_input]:`, 0,1,2) to win by weight, below the
+// field's input beat the page's element rules (`input:hover`, `input:focus`, 0,1,1, in styles.css then,
+// in foundation.css since family 41) by order: the variant sits on the label (`[label&_input]:`, 0,1,2) to win by weight, below the
 // Input's own states (`aria-invalid:`, `focus-visible:`, 0,2,0).
 export const settingsFieldClass = [
   "grid gap-[0.45rem] min-w-0",
