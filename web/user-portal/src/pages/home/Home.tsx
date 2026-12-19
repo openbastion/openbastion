@@ -21,8 +21,10 @@ export function Home({ api, who, catalogue, accountNames, onResources, onSignOut
   const [ticket, setTicket] = useState<{ sessionId: string; value: SshTicket } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const acting = useRef(false);
-  const { openScreen: openInWorkspace, terminatedSessionIds } = useScreenWorkspace();
+  const { openScreen: openInWorkspace, closeScreen, terminatedSessionIds } = useScreenWorkspace();
 
   useEffect(() => {
     if (terminatedSessionIds.size === 0) return;
@@ -67,7 +69,7 @@ export function Home({ api, who, catalogue, accountNames, onResources, onSignOut
   async function connect(session: MySession) {
     if (acting.current) return;
     acting.current = true;
-    setBusy(session.id); setProblem(null); setTicket(null);
+    setBusy(session.id); setProblem(null); setNotice(null); setTicket(null);
     try {
       if (session.protocol === "ssh") {
         const value = validTicket(await api.request<unknown>("POST", `/sessions/${encodeURIComponent(session.id)}/connect`));
@@ -78,6 +80,29 @@ export function Home({ api, who, catalogue, accountNames, onResources, onSignOut
       }
     } catch (err) {
       setProblem(err instanceof ApiError && err.status === 401 ? text.catalogue.expired : text.sessions.errors.connectUnavailable);
+    } finally { acting.current = false; setBusy(null); }
+  }
+
+  // Terminer, from the resume card (§ 6.4): one request after a confirmation that names the
+  // account, as on /sessions. The card leaves the list once the server has ended the session.
+  async function terminate(session: MySession) {
+    if (acting.current) return;
+    acting.current = true;
+    setBusy(session.id); setProblem(null); setNotice(null);
+    try {
+      await api.request<unknown>("DELETE", `/sessions/${encodeURIComponent(session.id)}`);
+      setConfirming(null);
+      if (ticket?.sessionId === session.id) setTicket(null);
+      closeScreen(session.id);
+      setRead((current) => current.status === "ready" ? { ...current, active: current.active.filter((s) => s.id !== session.id) } : current);
+      setNotice(text.sessions.terminated(session.id));
+    } catch (err) {
+      setConfirming(null);
+      if (err instanceof ApiError && err.status === 401) setProblem(text.catalogue.expired);
+      else if (err instanceof ApiError && err.status === 409) {
+        setProblem(text.sessions.errors.terminateConflict);
+        setRead((current) => current.status === "ready" ? { ...current, active: current.active.filter((s) => s.id !== session.id) } : current);
+      } else setProblem(text.sessions.errors.terminateUnavailable);
     } finally { acting.current = false; setBusy(null); }
   }
 
@@ -102,16 +127,32 @@ export function Home({ api, who, catalogue, accountNames, onResources, onSignOut
         {read.status === "expired" ? <Alert tone="warning">{text.catalogue.expired} <Button type="button" variant="ghost" onClick={onSignOut}>{text.catalogue.signInAgain}</Button></Alert> : null}
         {read.status === "unavailable" ? <Alert tone="danger">{text.sessions.errors.listUnavailable}</Alert> : null}
         {read.status === "ready" && active.length === 0 ? <p>{text.home.noActiveSessions}</p> : null}
-        {active.map((s) => {
+        {/* Cartes en grille, comme la maquette 01 de la proposition UI/UX : une carte par session, triées par échéance. */}
+        {active.length > 0 ? <div className="portal-resume-grid">{active.map((s) => {
           const name = accountNames.get(s.privilegedAccountId) || s.privilegedAccountId;
           return <article className="portal-resume-card" key={s.id}>
-            <div><h3>{name}</h3><p><Badge tone="success">{text.sessions.status.active}</Badge> {s.protocol.toUpperCase()}</p><p className={mutedTextClass}>{text.home.sessionDeadline(remainingMinutes(s.expiresAt, now))} · {dateTime().format(new Date(s.expiresAt))}</p></div>
-            <Button type="button" variant="primary" disabled={busy !== null || (s.protocol !== "ssh" && s.protocol !== "rdp" && s.protocol !== "vnc")} onClick={() => void connect(s)}>{busy === s.id ? text.sessions.connecting : s.protocol === "ssh" ? text.sessions.connect : text.sessions.openScreen}</Button>
+            <div className="portal-resume-card-body"><h3>{name}</h3><p><Badge tone="success">{text.sessions.status.active}</Badge> {s.protocol.toUpperCase()}</p><p className={mutedTextClass}>{text.home.sessionDeadline(remainingMinutes(s.expiresAt, now))} · {dateTime().format(new Date(s.expiresAt))}</p></div>
+            {confirming === s.id ? (
+              <div role="group" aria-label={text.sessions.confirmLabel(name)} className="portal-confirm">
+                <p>{text.sessions.confirm(name)}</p>
+                <div className="portal-actions">
+                  <Button type="button" variant="danger" disabled={busy !== null} onClick={() => void terminate(s)}>{busy === s.id ? text.sessions.terminating : text.sessions.confirmTerminate}</Button>
+                  <Button type="button" variant="ghost" disabled={busy !== null} onClick={() => setConfirming(null)}>{text.sessions.cancel}</Button>
+                </div>
+              </div>
+            ) : (
+              <div className="portal-actions">
+                <Button type="button" variant="primary" disabled={busy !== null || (s.protocol !== "ssh" && s.protocol !== "rdp" && s.protocol !== "vnc")} aria-label={s.protocol === "ssh" ? text.home.getTicketLabel(name) : text.sessions.openScreenLabel(name)} onClick={() => void connect(s)}>{busy === s.id ? text.sessions.connecting : s.protocol === "ssh" ? text.home.getTicket : text.sessions.openScreen}</Button>
+                <Button type="button" variant="ghost" disabled={busy !== null} aria-label={text.sessions.terminateLabel(name)} onClick={() => { setProblem(null); setNotice(null); setConfirming(s.id); }}>{text.sessions.terminate}</Button>
+              </div>
+            )}
           </article>;
-        })}
-        {read.status === "ready" && read.pending.length > 0 ? <div><h3>{text.home.pendingRequests}</h3><p>{read.pending.length}</p><Button type="button" variant="secondary" onClick={() => navigate("/requests")}>{text.home.viewRequests}</Button></div> : null}
+        })}</div> : null}
+        {/* Bandeau des demandes en attente (maquette 01) : une région nommée, pas une annonce. */}
+        {read.status === "ready" && read.pending.length > 0 ? <Alert tone="warning" role="region" aria-labelledby="portal-pending-title" className="portal-pending"><h3 id="portal-pending-title">{text.home.pendingCount(read.pending.length)}</h3><Button type="button" variant="secondary" onClick={() => navigate("/requests")}>{text.home.viewRequests}</Button></Alert> : null}
         {<div><h3>{text.home.favorites}</h3>{favorites.length === 0 ? <p>{text.home.noFavorites}</p> : <ul className="portal-home-favorites">{favorites.map((a) => <li key={a.id}><button type="button" onClick={() => navigate(`/resources?q=${encodeURIComponent(a.id)}&favorites=true`)}>{a.name || a.id}</button> <Badge>{a.protocol.toUpperCase()}</Badge></li>)}</ul>}{!favoriteState.persistent ? <p className={mutedTextClass}>{text.home.storageMemory}</p> : null}</div>}
         {problem ? <Alert tone="danger">{problem}</Alert> : null}
+        {notice ? <Alert tone="success">{notice}</Alert> : null}
         {ticket ? <TicketPanel sessionId={ticket.sessionId} ticket={ticket.value} onDone={() => setTicket(null)} /> : null}
       </section>
     </div>

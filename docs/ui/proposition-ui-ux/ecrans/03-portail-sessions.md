@@ -2,7 +2,7 @@
 
 **Statut** [Livré], à préserver · **Route** `/sessions` (`?open=<id>` en [Interface])
 
-![Mes sessions avec le panneau du ticket SSH et les commandes de transfert](../images/03-portail-sessions-ticket.png)
+![Mes sessions avec le panneau du ticket SSH et les commandes de transfert](../images/03-portail-sessions-ticket.svg)
 
 ## Fonctionnalités
 

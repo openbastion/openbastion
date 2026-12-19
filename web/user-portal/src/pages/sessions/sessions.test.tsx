@@ -170,6 +170,10 @@ describe("User Portal — UP-04, sessions", () => {
     const panel = await screen.findByRole("region", { name: "Connexion SSH" });
     expect(within(panel).getByText("ssh -p 2222 localhost")).toBeTruthy();
     expect(within(panel).getByTestId("ssh-ticket").textContent).toBe(ticket);
+    // One column inside the notice's row: title, details and commands are not squeezed side by side.
+    expect(panel.children).toHaveLength(1);
+    expect(panel.firstElementChild?.getAttribute("data-slot")).toBe("session-ticket");
+    expect(panel.firstElementChild?.className.split(" ")).toEqual(expect.arrayContaining(["grid", "min-w-0", "flex-1"]));
     // How to transfer files, on the same host and port (ADR-0170), and what is kept of them.
     const transfers = within(panel).getByRole("region", { name: "Transférer des fichiers" });
     for (const command of [
