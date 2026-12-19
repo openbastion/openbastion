@@ -64,6 +64,25 @@ describe("Admin UI icons", () => {
     expect(used.size).toBeLessThanOrEqual(5);
   });
 
+  it("shows the product mark in every « Symbole » layer of the reference screens", async () => {
+    // A new extraction from Figma brings the board's old symbol back: run
+    // scripts/reference-screens-brand-mark.py on it (docs/ui/reference-screens/README.md).
+    const fs = await load();
+    const mark = pathsOf(fs.readFileSync(`${cwd}/../packages/ui/src/shell/AppBrandMark.tsx`, "utf8"));
+    const screens = `${cwd}/../../docs/ui/reference-screens`;
+    let layers = 0;
+    for (const file of fs.readdirSync(screens).filter((f) => f.endsWith(".svg"))) {
+      const svg = fs.readFileSync(`${screens}/${file}`, "utf8");
+      expect(svg, file).not.toMatch(/id="bastion-symbol/);
+      for (const m of svg.matchAll(/<g id="Symbole(?:_\d+)?"[^>]*>\s*<g id="Marque OpenBastion[^"]*">([\s\S]*?)<\/g>\s*<\/g>/g)) {
+        expect(pathsOf(m[1]), file).toEqual(mark);
+        layers++;
+      }
+      expect(svg.match(/<g id="Symbole(?:_\d+)?"/g)?.length ?? 0, file).toBe(svg.match(/<g id="Marque OpenBastion/g)?.length ?? 0);
+    }
+    expect(layers).toBe(54);
+  });
+
   it("ships a real ICO and a 180 px PNG", async () => {
     const fs = await load();
     const dir = `${cwd}/${publicDirOf(fs.readFileSync(`${cwd}/vite.config.ts`, "utf8"))}`;

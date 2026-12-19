@@ -13,6 +13,7 @@ Chaque SVG est reconstitué pour rester fidèle au cadre Figma hors de Figma :
 - **Graisses** : l'export SVG de Figma ne connaît que « normal » et « bold » ; la graisse exacte de chaque texte (400, 500, 600) est relue dans le document Figma par son nœud et réappliquée.
 - **Polices** : un sous-ensemble WOFF2 d'**Inter 4.001** (axe des graisses 400–600, taille optique 14) et d'**IBM Plex Mono** Regular, limité aux caractères du fichier, est intégré dans chaque SVG : le rendu ne dépend pas des polices installées et tient dans un `<img>`. Licences SIL OFL 1.1 dans [`fonts/`](fonts/). Trois symboles absents de ces polices (`⌕`, `☷`, `●`) restent rendus par la police de repli du lecteur, comme dans Figma.
 - **Icônes et formes** : tracés vectoriels tels que Figma les exporte (contours non simplifiés).
+- **Marque** : seul écart volontaire avec Figma. Les 54 calques « Symbole » (35 fichiers) portent la marque du produit, le bouclier coché d'`AppBrandMark`, à la place du symbole de la planche (tour et cadenas) ([ADR-0216](../../adr/0216-les-fichiers-de-marque-et-les-icones-des-applications-viennent-du-paquet-de-tokens.md)). La marque est centrée sur l'ancien dessin, dans la variante des fichiers de marque que demande son contexte. `web/admin-ui/src/app/app-icons.test.ts` le vérifie.
 
 Contrôle mesuré sur Sessions, Vue d'ensemble et Paramètres — Sécurité : rendu Chromium du SVG comparé au PNG que Figma rend du même cadre, 0,7 à 1,2 % de pixels s'écartent de plus de 48/255 (anticrénelage), contre 2,0 à 2,5 % pour l'export brut.
 
@@ -25,7 +26,8 @@ Un token personnel Figma en lecture seule (*File content: Read-only*), dans un f
 1. `GET https://api.figma.com/v1/images/yUuwYSnGX7kSLzYX2rZXIU?ids=$IDS&format=svg&svg_outline_text=false&svg_include_id=true&svg_include_node_id=true&svg_simplify_stroke=false` (en-tête `X-Figma-Token`), puis télécharger chaque URL rendue sous le nom du tableau ;
 2. `GET https://api.figma.com/v1/files/yUuwYSnGX7kSLzYX2rZXIU/nodes?ids=$IDS` pour les styles de texte ;
 3. Inter et IBM Plex Mono depuis `google/fonts` (`ofl/inter/Inter[opsz,wght].ttf`, `ofl/ibmplexmono/IBMPlexMono-Regular.ttf`) ;
-4. `python3 -I scripts/figma-reference-screens.py <svg-bruts> <sortie> nodes.json map.tsv <polices>` (fontTools et brotli requis), `map.tsv` donnant `nœud<TAB>nom` pour chaque ligne du tableau.
+4. `python3 -I scripts/figma-reference-screens.py <svg-bruts> <sortie> nodes.json map.tsv <polices>` (fontTools et brotli requis), `map.tsv` donnant `nœud<TAB>nom` pour chaque ligne du tableau ;
+5. `python3 -I scripts/reference-screens-brand-mark.py <sortie>` : la marque du produit dans les calques « Symbole ». Le fichier Figma dessine encore l'ancien symbole : sans cette étape, le test cité plus haut échoue.
 
 | Fichier | Page | Cadre Figma | Nœud | Statut |
 |---|---|---|---|---|

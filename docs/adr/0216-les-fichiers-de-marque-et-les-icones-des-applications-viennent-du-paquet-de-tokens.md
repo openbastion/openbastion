@@ -52,6 +52,16 @@ Le site de documentation (`openbastion.github.io`) a déjà décliné cette marq
 - `web/admin-ui/src/app/app-icons.test.ts` les contrôle comme les fichiers de marque : les tracés d'`AppBrandMark`, et seulement les couleurs de la charte. Contre-épreuve : avec l'ancien symbole, deux tests sont rouges.
 - `npm run audit:icons` : 282 fichiers, 0 erreur. L'avertissement « Similar geometry » entre les variantes claire et sombre existait déjà, comme pour chaque icône.
 
+**Mise à jour du 19 décembre 2026, planches extraites** — À la demande du propriétaire, les 54 calques « Symbole » des 35 planches de `docs/ui/reference-screens/` portent eux aussi la marque du produit, à la place du symbole de la planche.
+
+- Le remplacement est fait par `scripts/reference-screens-brand-mark.py`, qui est une étape de l'extraction (README des planches). La marque est centrée sur l'ancien dessin :
+  - en couleur, la tuile bleue sur fond clair comme sur fond sombre, et la tuile cyan seulement pour l'exemple « Couleur · sombre » de la planche d'identité ;
+  - en dessous de 48 px, le dessin petite taille ;
+  - en mono, le bouclier seul, navy ou blanc.
+- C'est le seul écart volontaire entre ces planches et le fichier Figma, qui garde l'ancien symbole. Le reste de chaque cadre est l'extraction Figma.
+- `app-icons.test.ts` vérifie deux choses : chaque calque « Symbole » porte les tracés d'`AppBrandMark`, et aucun calque de l'ancien symbole ne reste. Contre-épreuves, toutes rouges : planche d'origine remise, tracé de la coche décalé.
+- Le script est idempotent : une seconde passe ne change rien. L'emprise est calculée depuis les tracés ; elle s'écarte au plus de 0,0002 px de celle que mesure Chromium.
+
 **Alternatives envisagées**
 
 - **Un dossier `public/` par application** : deux copies des mêmes fichiers, qui divergeraient. Écarté.

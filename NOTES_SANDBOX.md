@@ -1,5 +1,22 @@
 # Notes sur les contraintes de cet environnement de build
 
+## 2026-12-19 — Les planches de référence portent la marque du produit (ADR-0216)
+
+`scripts/reference-screens-brand-mark.py` remplace le contenu des 54 calques
+« Symbole » des 35 planches de `docs/ui/reference-screens/` par le bouclier
+coché d'`AppBrandMark`. L'emprise est calculée depuis les tracés : Figma n'écrit
+que des commandes absolues M, L, H, V, C et Z, et le script refuse toute autre
+commande. Une mesure par Chromium (`getBBox`) donne les mêmes positions, à
+0,0002 px près (arrondi en simple précision). Une seconde passe ne change rien.
+
+Validation :
+- le XML des 40 SVG se lit ;
+- `app-icons.test.ts` passe ; il est rouge si l'on remet une planche d'origine
+  ou si l'on décale la coche ;
+- rendu vérifié dans Chromium : barre latérale, panneau de connexion,
+  en-têtes des planches d'icônes, planche d'identité (quatre variantes et
+  huit échelles).
+
 ## 2026-12-19 — Le paquet d'icônes publie la marque du produit (ADR-0216)
 
 `web/packages/icons/assets/logo/{light,dark}/openbastion-symbol.svg` passe du
