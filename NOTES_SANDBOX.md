@@ -20,6 +20,19 @@ Validation :
 Limite : l'Admin UI garde sa propre table (`StatusBadge.tsx`, « En attente » en
 orange) ; les deux applications ne s'importent pas.
 
+## 2026-12-19 — Import du skill improve-ui (ibelick/skills)
+
+`improve-ui` est copié tel quel depuis `ibelick/skills` à la révision
+`9cbc21ecaadc099e4ba6478b051b615cbe9d066a` (MIT, Julien Thibeaut) dans
+`.agents/skills/improve-ui/`. Le CLI Skills n'est pas lancé ici : l'entrée de
+`skills-lock.json` est calculée avec l'algorithme v1 de
+`scripts/check-skills-provenance.mjs` (chemins triés par `localeCompare`, chemin
+puis octets). Le dépôt amont a été lu par un clone anonyme en lecture seule.
+
+Validation : `make license-check` passe (96 skills, 86 tiers, 10 internes) ;
+un octet ajouté à `SKILL.md` fait échouer le contrôle sur l'empreinte du fichier
+et sur celle du verrou. `make agent-tooling-test` passe.
+
 ## 2026-12-19 — Proposition UI/UX : maquettes en SVG et conformité des écrans livrés
 
 Les 13 maquettes de `docs/ui/proposition-ui-ux/images/` sont des SVG produits par

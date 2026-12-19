@@ -1,6 +1,6 @@
 # Inventaire de provenance des Agent Skills
 
-État vérifié le 10 novembre 2026 sur la branche de remédiation. Le dépôt contient **95 compétences** : **85 importées** et **10 originales OpenBastion**. Le manifeste machine-readable associé est [`skills-provenance.json`](skills-provenance.json).
+État vérifié le 10 novembre 2026 sur la branche de remédiation. Le dépôt contient **96 compétences** : **86 importées** et **10 originales OpenBastion**. `improve-ui` (`ibelick/skills`) a été ajoutée le 19 décembre 2026. Le manifeste machine-readable associé est [`skills-provenance.json`](skills-provenance.json).
 
 ## Résumé
 
@@ -9,11 +9,12 @@
 | `samber/cc-skills-golang` | 46 | MIT | [`d68d80aec298`](https://github.com/samber/cc-skills-golang/tree/d68d80aec298e1b74b37c2a472c002b5217248b3) |
 | `addyosmani/agent-skills` | 25 | MIT | [`301b02b12bff`](https://github.com/addyosmani/agent-skills/tree/301b02b12bff98e4688e6984af6556802322bbde) |
 | `jakubkrehel/skills` | 14 | MIT | [`8b254eb75dad`](https://github.com/jakubkrehel/skills/tree/8b254eb75dadf3615a6abce87aed28e1b6e4d77c) |
+| `ibelick/skills` | 1 | MIT | [`9cbc21ecaadc`](https://github.com/ibelick/skills/tree/9cbc21ecaadc099e4ba6478b051b615cbe9d066a) |
 | OpenBastion (interne) | 10 | AGPL-3.0-only | commits d’introduction dans le dépôt |
 
 ## Compétences tierces importées
 
-Les 85 entrées du `skills-lock.json` ont été comparées aux répertoires amont aux révisions immuables ci-dessus. Les 85 fichiers `SKILL.md` sont identiques aux sources contrôlées. Les répertoires complets sont identiques pour 84 compétences. Pour `state-machine`, le fichier `switcher.md` contient un delta local documenté dans le manifeste (transition CSS et graisse de police de l’onglet actif), introduit par le commit `1f043c78`; il est conservé et n’est pas présenté comme du contenu amont.
+Les 86 entrées du `skills-lock.json` ont été comparées aux répertoires amont aux révisions immuables ci-dessus. Les 86 fichiers `SKILL.md` sont identiques aux sources contrôlées. Les répertoires complets sont identiques pour 85 compétences. Pour `state-machine`, le fichier `switcher.md` contient un delta local documenté dans le manifeste (transition CSS et graisse de police de l’onglet actif), introduit par le commit `1f043c78`; il est conservé et n’est pas présenté comme du contenu amont.
 
 Le lockfile est maintenu au format généré par le CLI Skills. Les révisions upstream et les écarts locaux sont conservés dans le manifeste adjacent afin de ne pas injecter de champs propriétaires dans le schéma du lockfile. Les hashes `computedHash` de version 1 sont vérifiés avec l’algorithme historique du CLI, et non recalculés avec le format version 2.
 
@@ -28,6 +29,10 @@ Le lockfile est maintenu au format généré par le CLI Skills. Les révisions u
 ### `jakubkrehel/skills`
 
 `better-accessibility`, `better-colors`, `better-interface`, `better-layout`, `better-typography`, `better-ui`, `better-writing`, `break`, `build-design`, `explain-interface`, `interface-review`, `state-machine`, `teardown`, `variant`.
+
+### `ibelick/skills`
+
+`improve-ui` : audit en lecture seule d'une surface d'interface contre ses propres sources de design, puis plans d'implémentation pour un autre agent. Le dossier complet (`SKILL.md`, `references/plan-template.md`, `agents/openai.yaml`) est identique à l'amont. Le skill écrit ses plans sous `design-plans/` et ne modifie pas le code produit.
 
 ## Compétences originales OpenBastion
 
