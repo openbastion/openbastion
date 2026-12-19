@@ -16,8 +16,10 @@ par Playwright, horloge figée. Après une modification de `@openbastion/ui`, Vi
 encore l'ancienne version pré-groupée (`node_modules/.vite/deps`) même lancé avec
 `--force` s'il tournait déjà : supprimer `node_modules/.vite` et relancer, sinon la
 capture montre l'écran d'avant la correction (cas du tiroir d'inspection). Le banc de
-capture n'est pas dans le dépôt ; les captures retenues sont dans
-`docs/ui/proposition-ui-ux/conformite/` (WebP, 1200 px).
+capture n'est pas dans le dépôt ; les planches retenues (maquette et écran livré
+côte à côte, recadrés en haut à 1440 × 960, WebP de 1640 px) sont dans
+`docs/ui/proposition-ui-ux/conformite/`. Le libellé est en Inter 600, instanciée
+depuis `InterVariable.woff2` par fontTools, Pillow ne lisant pas le WOFF2.
 
 Validation : `make ui-test` passe (Admin UI 538 tests, User Portal 327 tests),
 `make ui-build`, `make ui-icons ui-tokens-test` et `make license-check` aussi.

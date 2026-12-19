@@ -5,8 +5,8 @@ Relevé du 19 décembre 2026 : chaque maquette en SVG (v3) est comparée à l'é
 ## Méthode
 
 - **Maquettes** : sources HTML de [`sources/`](https://github.com/openbastion/openbastion/tree/main/docs/ui/proposition-ui-ux/sources), converties en SVG par `scripts/proposition-ui-ux-maquettes.mjs` (voir [README](README.md#régénérer-les-maquettes)).
-- **Écrans livrés** : serveurs de développement Vite de l'Admin UI et du portail, API simulée par Playwright (réponses aux contrats d'API documentés), horloge figée au 11 décembre 2026 à 13 h 30, terminal et SFTP web activés (`VITE_OPENBASTION_WEB_TERMINAL`, `VITE_OPENBASTION_WEB_SFTP`). Captures 1440 × 1052, réduites à 1200 px de large dans [`conformite/`](https://github.com/openbastion/openbastion/tree/main/docs/ui/proposition-ui-ux/conformite).
-- **Comparaison** : à l'œil, maquette et capture côte à côte. Sont relevés la structure, les libellés, les actions et leur hiérarchie, les états. Les écarts de pixel et de police ne sont pas relevés.
+- **Écrans livrés** : serveurs de développement Vite de l'Admin UI et du portail, API simulée par Playwright (réponses aux contrats d'API documentés), horloge figée au 11 décembre 2026 à 13 h 30, terminal et SFTP web activés (`VITE_OPENBASTION_WEB_TERMINAL`, `VITE_OPENBASTION_WEB_SFTP`). Captures 1440 × 1052, recadrées en haut à 1440 × 960 comme la maquette (sans sa légende), puis posées côte à côte dans les planches de [`conformite/`](https://github.com/openbastion/openbastion/tree/main/docs/ui/proposition-ui-ux/conformite).
+- **Comparaison** : à l'œil, maquette et capture côte à côte, au même cadrage. Sont relevés la structure, les libellés, les actions et leur hiérarchie, les états. Les écarts de pixel et de police ne sont pas relevés.
 
 ## Synthèse
 
@@ -57,24 +57,26 @@ Chaque correction a son test : `ui-tailwind-primitives.test.tsx`, `routing.test.
 | Admin UI | L'icône de recherche de la barre du haut est un œil. | C'est l'icône `search` du paquet d'icônes (motif `eye` voulu dans `manifest.json`) ; la maquette reprend la même. |
 | 04 | Écran RDP/VNC non recapturé. | Il faut un flux Guacamole ; les tests de composant couvrent le HUD. |
 
-## Captures des écrans livrés
+## Planches de comparaison
 
-![01 — Accueil du portail livré](conformite/01-portail-accueil.webp)
+Maquette v3 à gauche, écran livré à droite, après correction. Les données diffèrent par endroits : la maquette illustre, l'écran lit l'API simulée.
 
-![02 — Ressources du portail livrées, vue Cartes](conformite/02-portail-ressources.webp)
+![01 — Accueil du portail : maquette et écran livré](conformite/01-portail-accueil.webp)
 
-![03 — Sessions du portail et ticket SSH](conformite/03-portail-sessions-ticket.webp)
+![02 — Ressources du portail, vue Cartes : maquette et écran livré](conformite/02-portail-ressources.webp)
 
-![05 — Sessions actives de l'Admin UI](conformite/05-admin-sessions-actives.webp)
+![03 — Sessions du portail et ticket SSH : maquette et écran livré](conformite/03-portail-sessions-ticket.webp)
 
-![06 — Tiroir d'inspection de l'Admin UI](conformite/06-admin-inspection.webp)
+![05 — Sessions actives de l'Admin UI : maquette et écran livré](conformite/05-admin-sessions-actives.webp)
 
-![07 — Demande de session depuis l'inventaire](conformite/07-admin-demande-de-session.webp)
+![06 — Tiroir d'inspection : maquette sur l'onglet Activité, écran livré sur l'onglet Résumé](conformite/06-admin-inspection.webp)
 
-![08 — Profil du portail, clés de sécurité](conformite/08-portail-profil-cles.webp)
+![07 — Demande de session depuis l'inventaire : maquette et écran livré](conformite/07-admin-demande-de-session.webp)
 
-![11 — Terminal SSH web et bibliothèque de snippets ; la Gateway simulée refuse le rattachement](conformite/11-portail-terminal-ssh.webp)
+![08 — Clés de sécurité : maquette de l'assistant et du profil, écran livré du profil](conformite/08-portail-profil-cles.webp)
 
-![13 — Tiroir d'inspection en thème sombre](conformite/13-admin-inspection-sombre.webp)
+![11 — Terminal SSH web et snippets : maquette et écran livré, dont la Gateway simulée refuse le rattachement](conformite/11-portail-terminal-ssh.webp)
 
-Les identifiants, noms et dates sont des données d'illustration servies par l'API simulée.
+![13 — Tiroir d'inspection en thème sombre : maquette et écran livré](conformite/13-admin-inspection-sombre.webp)
+
+Les écrans 04, 09, 10 et 12 n'ont pas de planche : voir la synthèse. Les identifiants, noms et dates sont des données d'illustration.
