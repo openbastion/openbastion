@@ -1147,8 +1147,8 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 				}
 			}()
 			real.changeDesktop(t)
-			shadowRecorderEnd := readUntilEndWithoutFramesWithin(t, recorderObserver, 10*time.Second)
-			ownerRecorderEnd := readUntilEndWithoutFramesWithin(t, recorderOwner, 10*time.Second)
+			shadowRecorderEnd := readUntilEndWithinDurableFrameBoundary(t, recorderObserver, 10*time.Second)
+			ownerRecorderEnd := readUntilEndWithinDurableFrameBoundary(t, recorderOwner, 10*time.Second)
 			stopRecorderChangesFn()
 			if shadowRecorderEnd.endText != "recording_lost" || ownerRecorderEnd.endText != "recording_lost" {
 				t.Fatalf("recorder process loss did not fail closed for both streams: shadow=%q owner=%q", shadowRecorderEnd.endText, ownerRecorderEnd.endText)
@@ -1650,21 +1650,29 @@ func readUntilEndWithin(t *testing.T, conn *websocket.Conn, limit time.Duration)
 	}
 }
 
-// readUntilEndWithoutFramesWithin enforces that a recorder outage never leaks a
-// keyframe or delta update to either stream after the last durable ACK.
-func readUntilEndWithoutFramesWithin(t *testing.T, conn *websocket.Conn, limit time.Duration) screenMessage {
+// readUntilEndWithinDurableFrameBoundary allows frames already acknowledged before a
+// Recorder outage to drain from the bounded display queue. The END sequence is lastAck+1;
+// therefore any frame at or beyond that boundary would be unrecorded and is rejected.
+func readUntilEndWithinDurableFrameBoundary(t *testing.T, conn *websocket.Conn, limit time.Duration) screenMessage {
 	t.Helper()
 	deadline := time.Now().Add(limit)
+	var lastFrameSequence uint64
 	for {
 		remaining := time.Until(deadline)
 		if remaining <= 0 {
-			t.Fatalf("waiting for screen END without unrecorded frames exceeded %s", limit)
+			t.Fatalf("waiting for screen END at the durable frame boundary exceeded %s", limit)
 		}
 		m := readScreenWithin(t, conn, remaining)
 		if m.kind == byte(screenstream.TypeFrame) || m.kind == byte(screenstream.TypeFrameDelta) {
-			t.Fatalf("received unrecorded screen content (message kind %d) after durable Video Recorder loss", m.kind)
+			if m.sequence <= lastFrameSequence {
+				t.Fatalf("screen frame sequence %d did not advance beyond %d", m.sequence, lastFrameSequence)
+			}
+			lastFrameSequence = m.sequence
 		}
 		if m.kind == 3 {
+			if lastFrameSequence >= m.sequence {
+				t.Fatalf("screen frame sequence %d reached or exceeded END sequence %d; the frame was not durably acknowledged", lastFrameSequence, m.sequence)
+			}
 			return m
 		}
 	}
