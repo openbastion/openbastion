@@ -22,6 +22,10 @@ L'Admin UI affiche un pied de page avec le texte de licence et un lien source. Q
 
 Pour une offre hébergée ou une version modifiée, l'exploitant doit publier le code source correspondant exactement à la version exécutée et le rendre accessible depuis l'interface, conformément à la section 13 de l'AGPLv3.
 
+## Fichiers de marque
+
+Le symbole et les logotypes de `web/packages/design-tokens/brand/` sont des créations du projet ; le nom y est composé en Inter (OFL 1.1) converti en tracés. Voir la [provenance des fichiers de marque](brand-provenance.md).
+
 ## Inventaire des Agent Skills
 
 Voir l'[inventaire de provenance](skills-provenance.md), le [manifeste vérifiable](skills-provenance.json) et les [notices tierces](../../THIRD_PARTY_NOTICES.md). L'inventaire distingue 85 compétences importées sous MIT et 10 compétences originales OpenBastion sous AGPL-3.0-only. Les écarts locaux par rapport aux sources amont sont explicitement documentés ; aucune compétence n'est déclarée originale ou tierce sans rattachement à une source ou à un historique Git.

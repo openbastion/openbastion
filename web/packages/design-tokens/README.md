@@ -14,5 +14,6 @@ Source CSS canonique de la charte OpenBastion Infrastructure (ADR-0073 et ADR-00
 - Le package ne contient aucun JavaScript exécuté dans le navigateur et aucune dépendance tierce : Tailwind est une dépendance de développement des applications.
 - `npm run check:contrast` vérifie les paires de contraste opaques définies par la charte avec Node.js uniquement.
 - `make ui-tokens-test` exécute aussi `scripts/check-app-colors.mjs`, qui interdit les couleurs littérales hors du package de tokens dans l'Admin UI, les primitives partagées, `@openbastion/auth-ui` et les icônes React, et `scripts/check-tailwind-theme.mjs`, qui refuse dans le thème Tailwind toute valeur qui n'est pas un token défini.
+- `brand/` porte les fichiers de la marque (symbole, logotypes, variantes sombre et blanche) et, dans `brand/app-icons/`, les icônes d'onglet et d'écran d'accueil que l'Admin UI et le User Portal prennent comme `publicDir` de Vite (ADR-0216). Règles d'usage et provenance : [`brand/README.md`](brand/README.md).
 
 Le package est privé au monorepo et distribué sous AGPL-3.0-only.
