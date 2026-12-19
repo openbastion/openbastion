@@ -479,6 +479,16 @@ func screenContextEnd(ctx context.Context) error {
 	return ctx.Err()
 }
 
+// screenInputFailure gives revocation/expiry precedence over an input error returned while the
+// target is being cut. A protocol engine may reject an in-flight write because its connection was
+// closed by the same revocation; that is not malformed operator input.
+func screenInputFailure(ctx context.Context, reason string) error {
+	if ctx.Err() != nil {
+		return screenContextEnd(ctx)
+	}
+	return fmt.Errorf("%w: %s", ErrScreenInputInvalid, reason)
+}
+
 func relayScreen(ctx, cleanupCtx context.Context, meta SessionMetadata, cred *Credential, codec ScreenCodec, recorder FrameRecorder, sink ScreenSink, limits ScreenInputLimits, ackTimeout time.Duration, clipboardAudit ClipboardAuditor, secretInputs SecretInputRegistrar) (relayErr error) {
 	if cred == nil {
 		return errors.New("proxycore: missing screen credential")
@@ -624,6 +634,9 @@ func relayScreen(ctx, cleanupCtx context.Context, meta SessionMetadata, cred *Cr
 		case <-ctx.Done():
 			return screenContextEnd(ctx)
 		case incoming, ok := <-inputResults:
+			if ctx.Err() != nil {
+				return screenContextEnd(ctx)
+			}
 			if !ok || incoming.err != nil {
 				return fmt.Errorf("proxycore: screen input transport closed")
 			}
@@ -675,7 +688,7 @@ func relayScreen(ctx, cleanupCtx context.Context, meta SessionMetadata, cred *Cr
 				}
 				lastResize = time.Now()
 				if err := session.Input(event); err != nil {
-					return fmt.Errorf("%w: protocol engine rejected a resize", ErrScreenInputInvalid)
+					return screenInputFailure(ctx, "protocol engine rejected a resize")
 				}
 				continue
 			}
@@ -686,7 +699,7 @@ func relayScreen(ctx, cleanupCtx context.Context, meta SessionMetadata, cred *Cr
 				return fmt.Errorf("%w: input beyond the session's budget", ErrScreenInputInvalid)
 			}
 			if err := session.Input(event); err != nil {
-				return fmt.Errorf("%w: protocol engine rejected input", ErrScreenInputInvalid)
+				return screenInputFailure(ctx, "protocol engine rejected input")
 			}
 		case <-resizeDue:
 			resizeDue = nil
@@ -694,7 +707,7 @@ func relayScreen(ctx, cleanupCtx context.Context, meta SessionMetadata, cred *Cr
 				event := *pendingResize
 				pendingResize, lastResize = nil, time.Now()
 				if err := session.Input(event); err != nil {
-					return fmt.Errorf("%w: protocol engine rejected a resize", ErrScreenInputInvalid)
+					return screenInputFailure(ctx, "protocol engine rejected a resize")
 				}
 			}
 		case err := <-display.failed:

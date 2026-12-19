@@ -725,6 +725,18 @@ func (s *stallingSink) frameSequences() []uint64 {
 
 func (s *stallingSink) frameCount() int { return len(s.frameSequences()) }
 
+func TestScreenInputFailurePrefersSessionRevocation(t *testing.T) {
+	ctx, cancel := context.WithCancelCause(context.Background())
+	cancel(ErrSessionRevoked)
+	if err := screenInputFailure(ctx, "protocol engine rejected input"); !errors.Is(err, ErrSessionRevoked) {
+		t.Fatalf("error = %v, want ErrSessionRevoked", err)
+	}
+
+	if err := screenInputFailure(context.Background(), "protocol engine rejected input"); !errors.Is(err, ErrScreenInputInvalid) {
+		t.Fatalf("error = %v, want ErrScreenInputInvalid", err)
+	}
+}
+
 // Revocation lands while a frame is on its way: the frame finishes, on a context that does not
 // end with the session, and END follows. An interrupted write would close the socket before END.
 func TestServeScreen_RevocationLetsTheFrameUnderWayFinishThenSaysWhy(t *testing.T) {
