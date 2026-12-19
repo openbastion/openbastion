@@ -78,102 +78,15 @@ main {
 /* An account whose target's host key is not pinned (ADR-0039): it gets no session. */
 /* 03.4 Application forms and validation */
 
-form {
-  display: grid;
-  gap: 0.85rem;
-  margin: 0;
-}
-
-textarea {
-  font-family: var(--ob-font-family-mono);
-  font-size: 0.82rem;
-  resize: vertical;
-  min-width: 0;
-}
-
-label {
-  display: grid;
-  gap: 0.3rem;
-  font-size: 0.84rem;
-  font-weight: 550;
-  color: var(--ink-2);
-}
-
-/* A checkbox sits before its text, on one line. */
-label.check {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-}
-
-label.check input {
-  width: auto;
-}
-
-input,
-select,
-textarea {
-  font: inherit;
-  font-size: 0.92rem;
-  font-weight: 400;
-  color: var(--ink-1);
-  padding: 0.5rem 0.65rem;
-  background: var(--surface);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-sm);
-  transition: border-color 150ms var(--ease), box-shadow 150ms var(--ease);
-}
-
-input::placeholder {
-  color: var(--ob-color-text-tertiary);
-}
-
-input:hover,
-select:hover,
-textarea:hover {
-  border-color: var(--ob-color-border-control);
-}
-
-input:focus,
-select:focus,
-textarea:focus {
-  outline: none;
-  border-color: var(--brand);
-  box-shadow: var(--ob-color-focus-shadow);
-}
+/* The page's bare form controls, their labels and the form's grid are defaults of the elements in
+   foundation.css (ADR-0167, family 41). Their focus-visible outline under forced colors stays below,
+   with the page's focus outline, after the utilities. */
 
 /* 03.5 Application button variants */
 
-button {
-  font: inherit;
-  font-size: 0.88rem;
-  font-weight: 550;
-  padding: 0.45rem 0.85rem;
-  color: var(--ink-1);
-  background: var(--surface);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  transition: background-color 150ms var(--ease), border-color 150ms var(--ease), color 150ms var(--ease), transform 150ms var(--ease), box-shadow 150ms var(--ease);
-}
-
-button:hover {
-  background: var(--surface-2);
-  border-color: var(--ob-color-border-control);
-}
-
-button:active {
-  transform: scale(0.96);
-}
-
-button:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-button:disabled:active {
-  transform: none;
-}
+/* The page's bare button, its hover, press and disabled states, are defaults of the element in
+   foundation.css (ADR-0167, family 40). The page's focus outline stays here, after the utilities: at
+   (0,1,0) it must keep winning over a utility that removes an element's outline. */
 
 :focus-visible {
   outline: 2px solid var(--ob-color-focus);
@@ -248,10 +161,6 @@ button:disabled:active {
   *::before,
   *::after {
     transition-duration: 0.01ms !important;
-  }
-
-  button:active {
-    transform: none;
   }
 }
 

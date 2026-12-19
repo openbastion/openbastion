@@ -10,7 +10,8 @@ import { referenceMockMonoClass } from "../../shared/ui/reference-classes";
 // class names only; two of them on one property nest, so that the narrower one stays last.
 // `align-content` is written as a property: Tailwind's `content-start` gives `flex-start`.
 // The search field's border colour is written `[&_div_input]:` (0,1,2): the old rule (0,1,1) won over
-// `input:hover` and `input:focus` (0,1,1) by coming after them in styles.css, which a utility never does.
+// `input:hover` and `input:focus` (0,1,1) by coming after them in styles.css (foundation.css since family 41),
+// which a utility never does.
 // The search field's `font: inherit` is the Input's own (`inherit-font`): written again, it would come after
 // the field's size and undo it.
 
