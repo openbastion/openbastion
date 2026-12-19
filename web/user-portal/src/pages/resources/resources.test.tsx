@@ -235,12 +235,44 @@ describe("User Portal — UP-02, home and resources", () => {
     expect(await screen.findByRole("heading", { name: "Base de prod" })).toBeTruthy();
     const headings = screen.getAllByRole("heading", { level: 3 }).map((heading) => heading.textContent);
     expect(headings.slice(0, 2)).toEqual(["Base de prod", "Poste d'admin"]);
-    expect(screen.getByText("Demandes en attente")).toBeTruthy();
+    // Maquette 01 : sessions en grille de cartes, demandes en attente dans un bandeau nommé.
+    expect(screen.getAllByRole("article")[0].parentElement?.className).toBe("portal-resume-grid");
+    const pendingBanner = screen.getByRole("region", { name: "1 demande en attente" });
+    expect(pendingBanner.getAttribute("data-tone")).toBe("warning");
+    expect(within(pendingBanner).getByRole("button", { name: "Voir les demandes" })).toBeTruthy();
     expect(screen.getByText("Favoris")).toBeTruthy();
     const firstSession = screen.getAllByRole("article")[0];
-    fireEvent.click(within(firstSession).getByRole("button", { name: "Se connecter" }));
+    // § 6.4: an SSH card gets a ticket, a screen card opens the screen, every card can be ended.
+    expect(within(firstSession).queryByRole("button", { name: /Se connecter/ })).toBeNull();
+    expect(within(screen.getAllByRole("article")[1]).getByRole("button", { name: "Ouvrir l'écran de la session sur Poste d'admin" })).toBeTruthy();
+    fireEvent.click(within(firstSession).getByRole("button", { name: "Obtenir un ticket SSH pour Base de prod" }));
     expect(await screen.findByText("home-ticket")).toBeTruthy();
     expect(calls.some((call) => call.path === "/sessions/session_soon/connect" && call.method === "POST")).toBe(true);
+  });
+
+  it("ends a session from its resume card after a confirmation that names the account", async () => {
+    window.localStorage.clear();
+    const soon = { id: "session_soon", status: "active", protocol: "ssh", requestedBy: "u_alice", privilegedAccountId: "acc_db1", justification: "maintenance", breakGlass: false, expiresAt: new Date(Date.now() + 300_000).toISOString() };
+    const { api, calls } = fakeApi({
+      ...login,
+      "GET /me/accounts": { body: catalogue },
+      "GET /me/sessions?limit=50&status=active": { body: { sessions: [soon], next: "" } },
+      "GET /me/sessions?limit=50&status=pending_approval": { body: { sessions: [], next: "" } },
+      "DELETE /sessions/session_soon": { body: { ...soon, status: "terminated" } },
+    });
+    render(<App api={api} />);
+    signIn();
+    const card = await screen.findByRole("article");
+    fireEvent.click(within(card).getByRole("button", { name: "Terminer la session sur Base de prod" }));
+    const confirm = within(card).getByRole("group", { name: "Confirmer la terminaison de la session sur Base de prod" });
+    expect(calls.some((call) => call.method === "DELETE")).toBe(false); // nothing is sent before the confirmation
+    fireEvent.click(within(confirm).getByRole("button", { name: "Annuler" }));
+    expect(within(card).queryByRole("group")).toBeNull();
+    fireEvent.click(within(card).getByRole("button", { name: "Terminer la session sur Base de prod" }));
+    fireEvent.click(within(card).getByRole("button", { name: "Terminer la session" }));
+    expect(await screen.findByText("La session session_soon est terminée.")).toBeTruthy();
+    expect(calls.filter((call) => call.method === "DELETE" && call.path === "/sessions/session_soon")).toHaveLength(1);
+    expect(screen.queryByRole("article")).toBeNull();
   });
 
   it("keeps favourites as account identifiers and applies URL-backed filters and both views", async () => {
@@ -273,6 +305,46 @@ describe("User Portal — UP-02, home and resources", () => {
     fireEvent.click(screen.getByRole("button", { name: "Cartes" }));
     expect(screen.getByRole("article")).toBeTruthy();
     expect(screen.queryByRole("table")).toBeNull();
+  });
+
+  it("lays out a card as the proposal does: muted identifier, protocol and required approval only, a secondary action at its own width", async () => {
+    const { api } = fakeApi({ ...login, "GET /me/accounts": { body: catalogue } });
+    render(<App api={api} />);
+    signIn();
+    await screen.findByText(/3 comptes utilisables/);
+    openResources();
+    await screen.findByRole("table");
+    fireEvent.click(screen.getByRole("button", { name: "Cartes" }));
+    const cards = screen.getAllByRole("article");
+    const db = cards.find((card) => card.textContent?.includes("acc_db1"))!;
+    const web = cards.find((card) => card.textContent?.includes("acc_web"))!;
+    expect(within(db).getByText("Requise")).toBeTruthy();
+    expect(within(web).queryByText("Non requise")).toBeNull();
+    expect(within(web).getByText("SSH")).toBeTruthy();
+    const foot = db.querySelector(".portal-resource-card-foot")!;
+    expect(foot).toBeTruthy();
+    expect(foot.lastElementChild?.getAttribute("data-variant")).toBe("secondary");
+    // Sans lecture des sessions, l'action reste désactivée mais garde sa variante.
+    expect(within(db).getByRole("button", { name: "Demander l'accès" }).getAttribute("data-variant")).toBe("secondary");
+    expect(db.querySelector(":scope > code")?.textContent).toBe("acc_db1");
+  });
+
+  it("brings the focus to the search on « / » outside a field, and leaves « / » typed in a field alone", async () => {
+    const { api } = fakeApi({ ...login, "GET /me/accounts": { body: catalogue } });
+    render(<App api={api} />);
+    signIn();
+    await screen.findByText(/3 comptes utilisables/);
+    openResources();
+    const search = await screen.findByRole("searchbox", { name: "Rechercher un compte" });
+    expect(search.getAttribute("aria-keyshortcuts")).toBe("/");
+    (document.activeElement as HTMLElement | null)?.blur();
+    expect(fireEvent.keyDown(document.body, { key: "/" })).toBe(false);
+    expect(document.activeElement).toBe(search);
+    const protocolSelect = screen.getByLabelText("Protocole");
+    protocolSelect.focus();
+    expect(fireEvent.keyDown(protocolSelect, { key: "/" })).toBe(true);
+    expect(document.activeElement).toBe(protocolSelect);
+    expect(fireEvent.keyDown(document.body, { key: "/", ctrlKey: true })).toBe(true);
   });
 
   it("resumes an active SSH session from its resource with a one-time ticket", async () => {

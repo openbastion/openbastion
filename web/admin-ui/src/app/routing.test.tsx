@@ -89,6 +89,15 @@ describe("ADR-0198 — inspection adressable", () => {
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Inspection de session" })).toBeNull());
 
     const inspectButton = await screen.findByRole("button", { name: "Inspecter la session sess_query" });
+    // Its own column, last, named for assistive technology; the requester's cell keeps its two lines.
+    const row = inspectButton.closest("tr") as HTMLTableRowElement;
+    expect(row.lastElementChild?.contains(inspectButton)).toBe(true);
+    expect(row.firstElementChild?.querySelector("button")).toBeNull();
+    const headers = within(row.closest("table") as HTMLTableElement).getAllByRole("columnheader").map((th) => th.textContent);
+    expect(headers.at(-1)).toBe("Inspection");
+    expect(headers).toHaveLength(row.children.length);
+    // § 11: `q` matches stored values, never a person's name.
+    expect(screen.getByRole("searchbox", { name: "Recherche" }).getAttribute("placeholder")).toBe("Identifiant, justification ou ticket…");
     fireEvent.click(inspectButton);
     expect(await screen.findByText("maintenance window")).toBeTruthy();
     await waitFor(() => expect(calls.filter((call) => call.path === "/sessions/sess_query")).toHaveLength(2));

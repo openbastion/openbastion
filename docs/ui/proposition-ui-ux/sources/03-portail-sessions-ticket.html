@@ -1,0 +1,71 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>03 · Portail : mes sessions et ticket SSH</title>
+<meta name="description" content="Maquette : liste de mes sessions et panneau du ticket SSH à usage unique, avec les commandes ssh, sftp, scp et rsync par le proxy. Données d’illustration.">
+<link rel="stylesheet" href="/web/packages/design-tokens/foundation.css">
+<link rel="stylesheet" href="_maquette.css">
+<style>
+  .split { display: grid; grid-template-columns: 1fr 452px; gap: 16px; margin-top: 16px; align-items: start; }
+  td .acts { display: flex; gap: 6px; justify-content: flex-end; }
+  .panel { padding: 18px 18px 16px; display: grid; gap: 12px; }
+  .cmd { display: flex; align-items: center; gap: 8px; }
+  .cmd .code { flex: 1; white-space: nowrap; overflow: hidden; }
+  .k { font-size: 12px; font-weight: 650; color: var(--ob-color-text-label); margin-bottom: 4px; }
+  .ticket { font-family: "IBM Plex Mono", monospace; font-size: 15px; font-weight: 600; letter-spacing: 0.04em; background: var(--ob-color-accent-subtle); border: 1px dashed var(--ob-color-accent); color: var(--ob-color-accent-ink); border-radius: 8px; padding: 9px 12px; flex: 1; }
+  .xfer { display: grid; grid-template-columns: 150px 1fr; gap: 6px 10px; align-items: center; font-size: 12.5px; }
+  .xfer .code { padding: 5px 8px; font-size: 11.5px; white-space: nowrap; overflow: hidden; }
+</style>
+<script src="_maquette.js" defer></script>
+</head>
+<body data-app="portal" data-active="sessions" data-crumb="Espace personnel|Sessions" data-user="Camille Martin|Opérateur">
+<main>
+  <div class="row"><div class="grow"><h1 class="title">Mes sessions</h1><p class="lede">Les sessions que vous avez demandées, les plus récentes d’abord. Se connecter ou terminer reste décidé par le serveur.</p></div><span class="btn">Actualiser</span></div>
+  <div class="split">
+    <div>
+      <div class="row" style="margin-bottom:12px"><span class="label" style="margin:0">État</span><div class="field" style="width:220px"><span class="grow">Tous les états</span><i data-icon="chevron-down"></i></div></div>
+      <div class="card" style="overflow:hidden">
+        <table>
+          <thead><tr><th>Compte</th><th>État</th><th>Échéance</th><th style="text-align:right">Actions</th></tr></thead>
+          <tbody>
+            <tr><td><b>vnc-lab-01</b><br><span class="id">sess-5d03e7 · VNC</span></td><td><span class="badge b-ok"><span class="dot"></span>Active</span></td><td><span class="badge b-warn">6 min</span></td><td><div class="acts"><span class="btn sm primary">Ouvrir l’écran</span><span class="btn sm danger">Terminer</span></div></td></tr>
+            <tr class="sel"><td><b>srv-prod-web-01</b><br><span class="id">sess-8f92a1 · SSH</span></td><td><span class="badge b-ok"><span class="dot"></span>Active</span></td><td>42 min</td><td><div class="acts"><span class="btn sm primary">Se connecter</span><span class="btn sm danger">Terminer</span></div></td></tr>
+            <tr><td><b>win-ad-primary</b><br><span class="id">sess-c41b88 · RDP</span></td><td><span class="badge b-ok"><span class="dot"></span>Active</span></td><td>1 h 12</td><td><div class="acts"><span class="btn sm primary">Ouvrir l’écran</span><span class="btn sm danger">Terminer</span></div></td></tr>
+            <tr><td><b>db-bastion-02</b><br><span class="id">sess-e2a907 · SSH</span></td><td><span class="badge b-warn">En attente d’approbation</span></td><td class="muted">décision avant 17:30</td><td></td></tr>
+            <tr><td><b>k8s-node-04</b><br><span class="id">sess-71fa20 · SSH</span></td><td><span class="badge b-neutral">Expirée</span></td><td class="muted">11:55</td><td></td></tr>
+            <tr><td><b>win-fin-03</b><br><span class="id">sess-3b6c11 · RDP</span></td><td><span class="badge b-danger">Refusée</span></td><td class="muted">10:10</td><td></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="muted small" style="margin-top:10px">Afficher les sessions plus anciennes · la liste est relue sur demande</p>
+    </div>
+    <section class="card panel">
+      <div class="row"><h2 class="sec grow">Connexion SSH — srv-prod-web-01</h2><span class="btn sm">Masquer le ticket</span></div>
+      <p class="muted small">Session sess-8f92a1. Ouvrez votre terminal, lancez la commande, et donnez le ticket quand le mot de passe est demandé.</p>
+      <div><div class="k">Commande</div><div class="cmd"><span class="code">ssh -p 2222 bastion.corp.example</span><span class="btn sm">Copier</span></div></div>
+      <div><div class="k">Ticket (mot de passe) · valable jusqu’à 13:35</div><div class="cmd"><span class="ticket">EXEMPLE-NON-VALIDE-7K2M</span><span class="btn sm">Copier</span></div></div>
+      <p class="small muted">Le ticket ne sert qu’une fois, et seulement pour cette session. Le mot de passe du compte cible ne quitte jamais OpenBastion.</p>
+      <div style="border-top:1px solid var(--ob-color-border-subtle);padding-top:12px"><h3>Transférer des fichiers</h3><p class="muted small" style="margin-top:3px">Par la même connexion, avec un nouveau ticket comme mot de passe.</p></div>
+      <div class="xfer">
+        <span>SFTP (interactif)</span><span class="code">sftp -P 2222 bastion.corp.example</span>
+        <span>Envoyer un fichier</span><span class="code">scp -P 2222 &lt;fichier&gt; bastion.corp.example:&lt;chemin&gt;</span>
+        <span>Récupérer un fichier</span><span class="code">scp -P 2222 bastion.corp.example:&lt;chemin&gt; &lt;fichier&gt;</span>
+        <span>Synchroniser (rsync)</span><span class="code">rsync -a -e 'ssh -p 2222' &lt;dossier&gt;/ bastion.corp.example:&lt;chemin&gt;/</span>
+      </div>
+      <div class="note info"><i data-icon="audit-trail"></i><span>Ce qui est gardé : nom, taille et SHA-256 de chaque fichier (SFTP, scp) ; pour rsync, dossier, options et résultat. Le contenu n’est jamais gardé.</span></div>
+    </section>
+  </div>
+</main>
+<footer class="legend">
+  <div><h2>03 · Mes sessions et ticket SSH</h2><p class="route">/portal/sessions</p></div>
+  <ul>
+    <li class="livre"><b>LIVRÉ</b>Liste filtrable par état, pagination par curseur, terminaison confirmée.</li>
+    <li class="livre"><b>LIVRÉ</b>Ticket à usage unique, jamais stocké ; transferts sftp, scp et rsync par le proxy (ADR-0170).</li>
+    <li class="interface"><b>INTERFACE</b>Ouverture directe d’une session par ?open=&lt;id&gt; (identifiant seul, jamais de ticket).</li>
+  </ul>
+  <aside>Maquette de validation<br>Données d’illustration<br>Proposition v3 · 19 déc. 2026</aside>
+</footer>
+</body>
+</html>

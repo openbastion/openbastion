@@ -1,8 +1,8 @@
 # 07 — Admin : demander une session depuis une ressource
 
-**Statut** [Interface] · **Route** `/access/resources` ; `/sessions/live?request=<accountId>` · **Décision** [ADR-0199](../../../adr/0199-l-admin-ui-demande-une-session-depuis-une-ressource-ticket-et-break-glass-compris.md)
+**Statut** [Livré] ; champs verrouillés et panneau du ticket SSH [Interface] ; session pour un tiers [Cible] · **Route** `/access/resources` ; `/sessions/live?request=<accountId>` · **Décision** [ADR-0199](../../../adr/0199-l-admin-ui-demande-une-session-depuis-une-ressource-ticket-et-break-glass-compris.md)
 
-![Formulaire de demande ouvert depuis la liste des ressources](../images/07-admin-demande-de-session.png)
+![Formulaire de demande ouvert depuis la liste des ressources](../images/07-admin-demande-de-session.svg)
 
 ## Fonctionnalités
 
@@ -18,6 +18,7 @@
 ## Comportements et interactions
 
 - Le bouton « Nouvelle demande » des sessions reste ; le même formulaire s'ouvre aussi depuis une ressource ou un compte.
+- La fenêtre s'intitule « Demander une session » ; le formulaire ne répète pas ce titre à l'écran.
 - Depuis une ressource, compte et protocole sont présélectionnés et verrouillés.
 - Champs : justification, durée (480 minutes au plus), référence d'approbation (128 caractères au plus, jamais de secret).
 - L'administrateur est le **demandeur** : il ouvre ensuite son écran (RDP, VNC) ou obtient un ticket (SSH).

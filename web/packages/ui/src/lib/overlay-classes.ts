@@ -16,11 +16,14 @@ export const popoverContentClass = `${overlaySurfaceClass} w-[min(20rem,calc(100
 export const tooltipContentClass = `${overlaySurfaceClass} max-w-[min(18rem,calc(100vw-1rem))] py-[0.35rem] px-[0.55rem] rounded-sm text-[0.76rem] leading-[1.35]`;
 // Sheet and drawer are a dialog content with these on top: tailwind-merge drops what they replace
 // (top and left under inset, the width, the radius), as the old later rules won in the cascade.
-export const sheetContentClass = "fixed z-[1001] grid gap-3 overflow-auto p-[1.25rem] text-fg bg-surface [box-shadow:var(--ob-shadow-overlay)] focus:[outline:none] motion-reduce:[scroll-behavior:auto] forced-colors:border-[color:CanvasText]";
+// The dialog's centring translate is replaced too: a sheet anchored by inset and still moved by
+// (-50%, -50%) sat half off the screen, its top above the viewport. Full height, its rows start at
+// the top instead of sharing the height between them.
+export const sheetContentClass = "fixed z-[1001] grid content-start gap-3 overflow-auto p-[1.25rem] [transform:none] text-fg bg-surface [box-shadow:var(--ob-shadow-overlay)] focus:[outline:none] motion-reduce:[scroll-behavior:auto] forced-colors:border-[color:CanvasText]";
 export const sheetSideClass = {
-  right: "inset-[0_0_0_auto] w-[min(28rem,calc(100vw-1.5rem))] border-l border-l-edge",
-  left: "inset-[0_auto_0_0] w-[min(28rem,calc(100vw-1.5rem))] border-r border-r-edge",
+  right: "inset-[0_0_0_auto] w-[min(28rem,calc(100vw-1.5rem))] max-h-none rounded-none border-l border-l-edge",
+  left: "inset-[0_auto_0_0] w-[min(28rem,calc(100vw-1.5rem))] max-h-none rounded-none border-r border-r-edge",
   top: "inset-[0_0_auto] max-h-[80vh] border-b border-b-edge",
   bottom: "inset-[auto_0_0] max-h-[80vh] border-t border-t-edge",
 } as const;
-export const drawerContentClass = "fixed inset-[auto_0_0] z-[1001] grid gap-3 max-h-[min(85vh,48rem)] overflow-auto p-[1.25rem] text-fg bg-surface border border-edge rounded-[var(--ob-radius-lg)_var(--ob-radius-lg)_0_0] [box-shadow:var(--ob-shadow-overlay)] focus:[outline:none] motion-reduce:[scroll-behavior:auto] forced-colors:border-[color:CanvasText]";
+export const drawerContentClass = "fixed inset-[auto_0_0] z-[1001] grid gap-3 max-h-[min(85vh,48rem)] overflow-auto p-[1.25rem] [transform:none] text-fg bg-surface border border-edge rounded-[var(--ob-radius-lg)_var(--ob-radius-lg)_0_0] [box-shadow:var(--ob-shadow-overlay)] focus:[outline:none] motion-reduce:[scroll-behavior:auto] forced-colors:border-[color:CanvasText]";

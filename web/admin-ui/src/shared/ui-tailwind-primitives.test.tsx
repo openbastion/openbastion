@@ -250,10 +250,27 @@ describe("form, feedback, surface, overlay, navigation, content, page and screen
     render(<Sheet defaultOpen><SheetContent side="right"><SheetTitle>s</SheetTitle></SheetContent></Sheet>);
     const sheet = document.querySelector('[data-variant="sheet"]') as HTMLElement;
     const classes = sheet.className.split(" ");
-    expect(classes).toEqual(expect.arrayContaining(["inset-[0_0_0_auto]", "w-[min(28rem,calc(100vw-1.5rem))]", "[transform:translate(-50%,-50%)]", "max-h-[min(85vh,48rem)]"]));
+    expect(classes).toEqual(expect.arrayContaining(["inset-[0_0_0_auto]", "w-[min(28rem,calc(100vw-1.5rem))]", "[transform:none]", "max-h-none", "rounded-none", "content-start"]));
     expect(classes).not.toContain("top-[50%]"); // inset replaces top and left
     expect(classes).not.toContain("left-[50%]");
     expect(classes).not.toContain("w-[min(32rem,calc(100vw-2rem))]");
+    // The dialog's centring would push an inset-anchored sheet half off the screen.
+    expect(classes).not.toContain("[transform:translate(-50%,-50%)]");
+    expect(classes).not.toContain("max-h-[min(85vh,48rem)]");
+    expect(classes).not.toContain("rounded-lg");
+  });
+
+  it("keep top and bottom sheets and the drawer in place: no centring translate", () => {
+    render(<>
+      <Sheet defaultOpen><SheetContent side="bottom"><SheetTitle>b</SheetTitle></SheetContent></Sheet>
+      <Drawer defaultOpen><DrawerContent><DrawerTitle>d</DrawerTitle></DrawerContent></Drawer>
+    </>);
+    for (const selector of ['[data-variant="sheet"]', '[data-variant="drawer"]']) {
+      const classes = (document.querySelector(selector) as HTMLElement).className.split(" ");
+      expect(classes).toContain("[transform:none]");
+      expect(classes).not.toContain("[transform:translate(-50%,-50%)]");
+    }
+    expect((document.querySelector('[data-variant="sheet"]') as HTMLElement).className.split(" ")).toContain("max-h-[80vh]");
   });
 
   it("narrow the alert dialog: its width replaces the dialog's", () => {
