@@ -12,7 +12,7 @@ openbastion session request \
 - `--justification` est obligatoire et doit être utile à la relecture — « accès » n'aide personne, « Investigation incident INC-4821 » si.
 - `--duration` est en minutes ; demandez ce dont vous avez réellement besoin, pas une marge large « au cas où ».
 
-Dans le périmètre actuel, l'accès est accordé immédiatement si vous en avez le droit — il n'y a pas d'étape de validation par un tiers pour un accès ordinaire (elle arrive en v0.0.1 avec le moteur de workflow). **Une exception : l'accès d'urgence « break-glass »**, qui attend l'accord d'une autre personne (voir la FAQ §8).
+L'accès est accordé immédiatement si vous en avez le droit et que le compte n'exige pas d'approbation. Si le compte l'exige, la demande attend la décision d'une autre personne, en général votre responsable (ADR-0067, ADR-0138), qui décide dans le portail ([décider une demande](approving-requests.md)). **L'accès d'urgence « break-glass »** attend lui aussi l'accord d'une autre personne (voir la FAQ §8).
 
 ## Dans l'Admin UI
 
