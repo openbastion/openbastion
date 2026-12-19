@@ -62,8 +62,8 @@ export const referencePagerGapClass = "text-fg-tertiary text-[0.72rem]";
 
 // Filter bar of a reference table (family 24): a search field, selects and one action on a line
 // that wraps. The search and the selects are Labels around a primitive Input or Select, and
-// styles.css's element rules (input:hover, input:focus, select:hover, select:focus, 0,1,1) came
-// before the old `.reference-search input` (0,1,1), which won by order only; the field's rules
+// the page's element rules (input:hover, input:focus, select:hover, select:focus, 0,1,1; styles.css's
+// then, foundation.css's since family 41) came before the old `.reference-search input` (0,1,1), which won by order only; the field's rules
 // take one more notch, the container's element (`[label&_input]`, `[:is(label,span)&_select]`,
 // 0,1,2), below the primitives' aria-invalid states (0,2,0).
 export const referenceTableToolbarClass = "flex flex-wrap items-center gap-[0.75rem] [padding:1rem_var(--ob-reference-card-padding-x)] [@media(max-width:760px)]:gap-[0.5rem]";
