@@ -2,7 +2,7 @@
 
 **Statut** [Interface] ; les messages par code des sessions du portail sont [Livré]. Règle commune à tous les écrans ; pas d'ADR propre.
 
-![Dix états communs : chargement, vide, filtres, troncature, 409, 401, 403, 503, 429, réponse incertaine](../images/10-etats-et-erreurs.png)
+![Dix états communs : chargement, vide, filtres, troncature, 409, 401, 403, 503, 429, réponse incertaine](../images/10-etats-et-erreurs.svg)
 
 | Cas | Comportement attendu |
 | --- | --- |

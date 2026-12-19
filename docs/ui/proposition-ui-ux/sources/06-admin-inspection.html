@@ -1,0 +1,69 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>06 · Admin : tiroir d’inspection, onglet Activité</title>
+<meta name="description" content="Maquette : tiroir d’inspection d’une session active ouvert depuis la liste, onglet Activité (instantané daté des commandes enregistrées), thème clair. Données d’illustration.">
+<link rel="stylesheet" href="/web/packages/design-tokens/foundation.css">
+<link rel="stylesheet" href="_maquette.css">
+<link rel="stylesheet" href="_inspection.css">
+<script src="_maquette.js" defer></script>
+</head>
+<body data-app="admin" data-active="sessions" data-crumb="Espace de travail|Sessions" data-user="Thomas Bernard|Administrateur">
+<main>
+  <h1 class="title">Sessions</h1><p class="lede">Consultez, rejouez et terminez les accès privilégiés.</p>
+  <div class="tabs" style="margin-top:16px"><span class="on">En direct</span><span>Mes sessions</span><span>Historique</span><span>Enregistrements</span><span>Alertes de session</span></div>
+  <section class="card" style="margin-top:16px;overflow:hidden">
+    <div style="padding:14px 18px"><h2 class="sec">Sessions actives que vous pouvez consulter</h2><p class="muted small">Dernière lecture : 13:30.</p></div>
+    <table>
+      <thead><tr><th>Demandeur</th><th>Compte cible</th><th>Protocole</th><th>Statut</th><th>Échéance</th></tr></thead>
+      <tbody>
+        <tr class="sel"><td><b>Camille Martin</b></td><td>srv-prod-web-01</td><td><span class="proto">SSH</span></td><td><span class="badge b-ok"><span class="dot"></span>Active</span></td><td>14:12</td></tr>
+        <tr><td><b>Sarah Dubois</b></td><td>win-ad-primary</td><td><span class="proto">RDP</span></td><td><span class="badge b-ok"><span class="dot"></span>Active</span></td><td>14:42</td></tr>
+        <tr><td><b>Lucas Petit</b></td><td>k8s-node-04</td><td><span class="proto">SSH</span></td><td><span class="badge b-ok"><span class="dot"></span>Active</span></td><td>13:55</td></tr>
+        <tr><td><b>Camille Martin</b></td><td>vnc-lab-01</td><td><span class="proto">VNC</span></td><td><span class="badge b-ok"><span class="dot"></span>Active</span></td><td>13:36</td></tr>
+        <tr><td><b>u-nora</b></td><td><span class="id">acc-win-fin-03</span></td><td><span class="proto">RDP</span></td><td><span class="badge b-ok"><span class="dot"></span>Active</span></td><td>15:05</td></tr>
+        <tr><td><b>Lucas Petit</b></td><td>srv-backup-02</td><td><span class="proto">SSH</span></td><td><span class="badge b-ok"><span class="dot"></span>Active</span></td><td>16:20</td></tr>
+      </tbody>
+    </table>
+  </section>
+</main>
+<div class="overlay" data-in-main></div>
+<aside class="drawer" data-in-main>
+  <div class="dh">
+    <div class="row"><span class="mono sid">sess-8f92a1</span><span class="btn sm">Copier</span><span class="badge b-ok"><span class="dot"></span>Active</span><span class="grow"></span><span class="muted small">Fermer · Échap</span></div>
+    <p class="muted" style="margin-top:6px">Camille Martin → srv-prod-web-01 · SSH · échéance 14:12</p>
+    <div class="tabs" style="margin-top:16px"><span>Résumé</span><span class="on">Activité</span><span>Contrôle</span><span>Sécurité</span></div>
+  </div>
+  <div class="db">
+    <div class="row"><h3 class="grow">Commandes enregistrées</h3><span class="muted small">Instantané lu à 13:40</span><span class="btn sm">Actualiser</span></div>
+    <div class="cmds">
+      <div><span>13:12:04</span>systemctl status nginx</div>
+      <div><span>13:14:31</span>tail -n 50 /var/log/nginx/error.log</div>
+      <div><span>13:21:08</span>sudo nginx -t</div>
+      <div><span>13:22:40</span>sudo systemctl reload nginx</div>
+      <div><span>13:23:02</span>systemctl status nginx</div>
+    </div>
+    <p class="muted small">Instantané horodaté — ce contenu n’est pas un flux en direct. Chaque lecture de page est autorisée et auditée.</p>
+    <dl class="kv">
+      <dt>Justification</dt><dd>Recharger la configuration nginx après le changement CHG-2041.</dd>
+      <dt>Ticket</dt><dd class="mono">CHG-2041</dd>
+      <dt>Créée le</dt><dd>11/12/2026 13:00</dd>
+      <dt>Décision</dt><dd>Aucune approbation requise</dd>
+    </dl>
+    <span class="btn primary" style="width:180px">Ouvrir le rejeu →</span>
+  </div>
+  <div class="df"><span class="muted small grow">L’écran et le ticket sont réservés au demandeur.</span><span class="btn danger">Terminer la session</span></div>
+</aside>
+<footer class="legend">
+  <div><h2>06 · Tiroir d’inspection</h2><p class="route">/ui/sessions/live?inspect=&lt;id&gt;</p></div>
+  <ul>
+    <li class="livre"><b>LIVRÉ</b>Ouverture par « Inspecter » ou Entrée, fermeture par Échap avec retour du focus sur la ligne.</li>
+    <li class="livre"><b>LIVRÉ</b>Activité : instantané daté, 20 par page (100 au plus), lu sous recording:session:read et audité.</li>
+    <li class="livre"><b>LIVRÉ</b>Nom et cible résolus seulement si permis (ADR-0214, accounts.list) ; createdAt désormais servi.</li>
+  </ul>
+  <aside>Maquette de validation<br>Données d’illustration<br>Proposition v3 · 19 déc. 2026</aside>
+</footer>
+</body>
+</html>

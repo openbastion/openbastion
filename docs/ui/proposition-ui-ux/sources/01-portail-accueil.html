@@ -1,0 +1,80 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>01 · Portail : accueil et reprise rapide</title>
+<meta name="description" content="Maquette : accueil du portail avec la reprise des sessions actives, la demande en attente, les favoris et les compteurs du catalogue. Données d’illustration.">
+<link rel="stylesheet" href="/web/packages/design-tokens/foundation.css">
+<link rel="stylesheet" href="_maquette.css">
+<style>
+  .espace { padding: 20px 22px; display: grid; gap: 10px; max-width: 640px; }
+  .espace dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 18px; margin: 0; font-size: 14px; }
+  .espace dt { font-weight: 600; }
+  .espace dd { margin: 0; }
+  .reprise { padding: 20px 22px; margin-top: 16px; display: grid; gap: 14px; }
+  .resume { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+  .resume .card { padding: 14px 16px; display: flex; flex-direction: column; gap: 6px; }
+  .resume .card .row:last-child { margin-top: 8px; }
+  .btn.ghost { border-color: transparent; background: none; color: var(--ob-color-text-secondary); }
+  .fav { display: grid; gap: 6px; margin: 4px 0 0; padding-left: 20px; font-size: 14px; }
+  .fav a { color: var(--ob-color-accent); text-decoration: underline; }
+</style>
+<script src="_maquette.js" defer></script>
+</head>
+<body data-app="portal" data-active="home" data-crumb="Espace personnel|Accueil" data-user="Camille Martin|Opérateur">
+<main>
+  <section class="card espace">
+    <h1 class="title">Mon espace</h1>
+    <dl><dt>Connecté en tant que</dt><dd>camille.martin</dd><dt>Rôles</dt><dd>operator, approver</dd></dl>
+    <h2 class="sec">Mes comptes</h2>
+    <p>14 comptes utilisables, dont 3 sur approbation.</p>
+    <span class="btn">Voir mes ressources</span>
+    <p class="muted small">Le serveur décide de chaque accès : ce que le portail montre ou masque ne donne aucun droit.</p>
+  </section>
+
+  <section class="card reprise">
+    <div class="row"><h2 class="sec grow">Reprendre une session</h2><span class="btn">Gérer les sessions</span></div>
+    <div class="resume">
+      <div class="card">
+        <h3>vnc-lab-01</h3>
+        <div class="row"><span class="badge b-ok"><span class="dot"></span>Active</span><span class="proto">VNC</span></div>
+        <span class="muted small">6 minutes restantes · 11/12/2026 13:36</span>
+        <div class="row"><span class="btn primary">Ouvrir l’écran</span><span class="btn ghost">Terminer</span></div>
+      </div>
+      <div class="card">
+        <h3>srv-prod-web-01</h3>
+        <div class="row"><span class="badge b-ok"><span class="dot"></span>Active</span><span class="proto">SSH</span></div>
+        <span class="muted small">42 minutes restantes · 11/12/2026 14:12</span>
+        <div class="row"><span class="btn primary">Obtenir un ticket</span><span class="btn ghost">Terminer</span></div>
+      </div>
+      <div class="card">
+        <h3>win-ad-primary</h3>
+        <div class="row"><span class="badge b-ok"><span class="dot"></span>Active</span><span class="proto">RDP</span></div>
+        <span class="muted small">72 minutes restantes · 11/12/2026 14:42</span>
+        <div class="row"><span class="btn primary">Ouvrir l’écran</span><span class="btn ghost">Terminer</span></div>
+      </div>
+    </div>
+    <div class="note warn" style="align-items:center"><i data-icon="session-approval"></i><b class="grow">1 demande en attente</b><span class="btn sm">Voir les demandes</span></div>
+    <div>
+      <h3>Favoris</h3>
+      <ul class="fav">
+        <li><a>srv-prod-web-01</a> <span class="proto">SSH</span></li>
+        <li><a>db-bastion-02</a> <span class="proto">SSH</span></li>
+        <li><a>win-ad-primary</a> <span class="proto">RDP</span></li>
+        <li><a>win-fin-03</a> <span class="proto">RDP</span></li>
+      </ul>
+    </div>
+  </section>
+</main>
+<footer class="legend">
+  <div><h2>01 · Accueil et reprise rapide</h2><p class="route">/portal/</p></div>
+  <ul>
+    <li class="livre"><b>LIVRÉ</b>Identité, rôles et compteurs du catalogue (GET /me/accounts, GET /me/sessions).</li>
+    <li class="livre"><b>LIVRÉ</b>Reprise en cartes triées par échéance, toutes les 30 s ; « Terminer » confirme en nommant le compte.</li>
+    <li class="livre"><b>LIVRÉ</b>Bandeau des demandes en attente ; favoris gardés dans le navigateur, propres à l’identité.</li>
+  </ul>
+  <aside>Maquette de validation<br>Données d’illustration<br>Proposition v3 · 19 déc. 2026</aside>
+</footer>
+</body>
+</html>

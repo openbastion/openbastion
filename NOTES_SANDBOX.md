@@ -13,12 +13,37 @@ Validation :
 - `requests.test.tsx` vérifie `data-tone="info"` pour une demande en attente et
   `data-tone="danger"` pour une demande refusée ; il est rouge si l'on remet
   `tone="neutral"` ;
-- `make ui-test ui-build` passe (Admin UI 536, User Portal 322) ;
+- `make ui-test ui-build` passe (après fusion de `main` : Admin UI 539, User Portal 328) ;
   `make ui-icons ui-tokens-test` et `make license-check` passent ;
 - rendu vérifié dans Chromium : thème clair, thème sombre, 375 px.
 
 Limite : l'Admin UI garde sa propre table (`StatusBadge.tsx`, « En attente » en
 orange) ; les deux applications ne s'importent pas.
+
+## 2026-12-19 — Proposition UI/UX : maquettes en SVG et conformité des écrans livrés
+
+Les 13 maquettes de `docs/ui/proposition-ui-ux/images/` sont des SVG produits par
+`scripts/proposition-ui-ux-maquettes.mjs` depuis les sources HTML de `sources/` :
+Chromium met en page, une fonction dans la page convertit le DOM en SVG, et
+`scripts/proposition-ui-ux-polices.py` (fontTools, brotli) embarque Inter et IBM Plex
+Mono réduites aux glyphes employés. Le convertisseur ne lit ni les pseudo-éléments
+(`::before`), ni `transform`, ni `background-image` : les sources utilisent de vrais
+éléments. `foundation.css` colore les `h1` : les en-têtes de maquette posent
+`color: inherit`.
+
+Comparaison avec les écrans livrés : serveurs Vite des deux applications, API simulée
+par Playwright, horloge figée. Après une modification de `@openbastion/ui`, Vite sert
+encore l'ancienne version pré-groupée (`node_modules/.vite/deps`) même lancé avec
+`--force` s'il tournait déjà : supprimer `node_modules/.vite` et relancer, sinon la
+capture montre l'écran d'avant la correction (cas du tiroir d'inspection). Le banc de
+capture n'est pas dans le dépôt ; les planches retenues (maquette et écran livré
+côte à côte, recadrés en haut à 1440 × 960, WebP de 1640 px) sont dans
+`docs/ui/proposition-ui-ux/conformite/`. Le libellé est en Inter 600, instanciée
+depuis `InterVariable.woff2` par fontTools, Pillow ne lisant pas le WOFF2.
+
+Validation : `make ui-test` passe (Admin UI 538 tests, User Portal 327 tests),
+`make ui-build`, `make ui-icons ui-tokens-test` et `make license-check` aussi.
+L'écran RDP/VNC (04) n'a pas été recapturé : il faut un flux Guacamole.
 
 ## 2026-12-19 — Les planches de référence portent la marque du produit (ADR-0216)
 

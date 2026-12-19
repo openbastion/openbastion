@@ -1,32 +1,33 @@
 # 02 — Portail : hub de ressources
 
-**Statut** [Interface] · **Route** `/resources?protocol=&favorites=&q=` · **Décision** [ADR-0196](../../../adr/0196-le-portail-accueille-par-les-ressources-les-favoris-locaux-et-la-reprise.md)
+**Statut** [Livré] ; état et tags des cibles [Cible] (ADR-0211) · **Route** `/resources?protocol=&favorites=&q=` · **Décision** [ADR-0196](../../../adr/0196-le-portail-accueille-par-les-ressources-les-favoris-locaux-et-la-reprise.md)
 
-![Hub de ressources : recherche, filtres, cartes de comptes et favoris](../images/02-portail-ressources.png)
+![Hub de ressources : recherche, protocole, favoris, cartes de comptes avec une action chacune](../images/02-portail-ressources.svg)
 
 ## Fonctionnalités
 
 | Fonctionnalité | Statut |
 | --- | --- |
 | Catalogue en tableau, recherche par nom, identifiant et protocole | [Livré] |
-| Vue en cartes ou tableau, filtres Tous, Favoris, SSH, RDP, VNC et recherche dans l’URL | [Livré] |
+| Vue en cartes ou tableau, filtre de protocole, case Favoris et recherche dans l’URL | [Livré] |
 | Favoris locaux limités aux identifiants de comptes | [Livré] |
 | État, latence et tags des cibles | [Cible], [ADR-0211](../../../adr/0211-le-catalogue-porte-l-etat-et-les-tags-des-cibles-mesures-cote-serveur.md) |
 | Fichier `.rdp`, adresse de la cible | [Écarté] |
 
 ## Comportements et interactions
 
-- La recherche prend le focus par `/` (hors champ de saisie) ; `Ctrl/Cmd+K` ouvre la recherche globale.
-- La bascule Cartes ou Tableau ne change pas les données.
+- La recherche prend le focus par `/` (hors champ de saisie, `aria-keyshortcuts`). Le portail n'a pas de recherche globale `Ctrl/Cmd+K` : elle reste propre à l'Admin UI.
+- La bascule Cartes ou Tableau ne change pas les données ; la vue par défaut reste le tableau.
+- Une carte : nom et étoile, identifiant en mono discret, protocole, badge « Requise » seulement si l'approbation l'est, puis l'action à sa largeur. Le tableau garde « Requise » ou « Non requise ».
 - Les filtres et la recherche sont portés par l'URL, donc partageables et restaurés par « Précédent ».
 - Étoile : bouton à bascule (`aria-pressed`), utilisable au clavier.
-- Une seule action principale par carte :
+- Une seule action par carte, principale (pleine) seulement pour reprendre une session :
 
 | Situation du compte | Action |
 | --- | --- |
-| Session active | **Reprendre** |
-| Demande en attente | **Voir la demande** |
-| Aucune | **Demander l'accès**, formulaire prérempli (`/requests?account=<id>`) |
+| Session active | **Se connecter** (SSH) ou **Ouvrir l'écran** (RDP, VNC), action principale |
+| Demande en attente | **Voir la demande**, action secondaire |
+| Aucune | **Demander l'accès**, action secondaire, formulaire prérempli (`/requests?account=<id>`) |
 
 - Aucune connexion en un clic : une demande exige une justification et une durée.
 

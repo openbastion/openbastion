@@ -62,6 +62,9 @@ export function SessionTicketPanel({
   const transfer = labels.transfers;
   return (
     <Alert tone="info" role="region" aria-label={labels.title}>
+      {/* Alert lays its children out in a row, for an icon beside a message: the panel is one
+          column inside it, or its title, details and commands are squeezed side by side. */}
+      <div data-slot="session-ticket" className="grid min-w-0 flex-1 gap-3 [&_h2]:m-0 [&_h3]:m-0 [&_p]:m-0">
       <h2>{labels.title}</h2>
       <p>{labels.intro(sessionId)}</p>
       <dl className={detailsClassName}>
@@ -73,7 +76,7 @@ export function SessionTicketPanel({
         <dd><time dateTime={ticket.expiresAt}>{new Date(ticket.expiresAt).toLocaleTimeString(locale)}</time></dd>
       </dl>
       <p>{labels.once}</p>
-      <section aria-label={transfer.title}>
+      <section aria-label={transfer.title} className="grid gap-2">
         <h3>{transfer.title}</h3>
         <p>{transfer.intro}</p>
         <dl className={detailsClassName}>
@@ -88,7 +91,8 @@ export function SessionTicketPanel({
         </dl>
         <p>{transfer.kept}</p>
       </section>
-      <Button type="button" variant="secondary" onClick={onDone}>{labels.hide}</Button>
+      <Button type="button" variant="secondary" className="justify-self-start" onClick={onDone}>{labels.hide}</Button>
+      </div>
     </Alert>
   );
 }

@@ -1,15 +1,16 @@
 # 11 — Portail : terminal web SSH (cible)
 
-**Statut** [Cible] : n'existe pas. Aucun élément en production avant livraison · **Route** `/sessions/:sessionId/terminal`, créée avec la fonction · **Décisions** [ADR-0201](../../../adr/0201-le-terminal-web-ssh-passe-par-la-gateway.md), [ADR-0202](../../../adr/0202-l-explorateur-sftp-du-navigateur-passe-par-le-proxy-et-s-audite.md), [ADR-0203](../../../adr/0203-les-snippets-sont-gardes-cote-serveur-et-ne-s-executent-jamais-seuls.md), [ADR-0204](../../../adr/0204-les-tunnels-ssh-locaux-sont-bornes-par-une-politique-de-compte.md)
+**Statut** [Livré] en option (`VITE_OPENBASTION_WEB_TERMINAL`, `VITE_OPENBASTION_WEB_SFTP`, désactivés par défaut) : un terminal par page, recherche, état du programme, snippets ; explorateur SFTP sur sa propre page. Onglets et volets [Cible] · **Routes** `/sessions/:sessionId/terminal`, `/sessions/:sessionId/sftp` · **Décisions** [ADR-0201](../../../adr/0201-le-terminal-web-ssh-passe-par-la-gateway.md), [ADR-0202](../../../adr/0202-l-explorateur-sftp-du-navigateur-passe-par-le-proxy-et-s-audite.md), [ADR-0203](../../../adr/0203-les-snippets-sont-gardes-cote-serveur-et-ne-s-executent-jamais-seuls.md), [ADR-0204](../../../adr/0204-les-tunnels-ssh-locaux-sont-bornes-par-une-politique-de-compte.md)
 
-![Maquette cible : onglets, deux volets de terminal, explorateur SFTP et snippets](../images/11-cible-terminal-ssh.png)
+![Terminal web livré avec la bibliothèque de snippets ; les onglets, encadrés, restent cibles](../images/11-cible-terminal-ssh.svg)
 
 ## Fonctionnalités
 
 | Fonctionnalité | ADR |
 | --- | --- |
-| Terminal dans le navigateur, un onglet par session, 2 à 4 volets | 0201 |
-| Explorateur SFTP | 0202 |
+| Terminal dans le navigateur, relayé par la Gateway [Livré] en option | 0201 |
+| Un onglet par session, 2 à 4 volets [Cible] | 0201 |
+| Explorateur SFTP, sur sa propre page [Livré] en option | 0202 |
 | Snippets [Livré] | 0203 |
 | Tunnels (non montrés sur la maquette) | 0204 |
 | Saisie diffusée à plusieurs serveurs, hôte saisi à la main, `ProxyJump` configurable, agent forwarding | [Écarté] |

@@ -122,9 +122,10 @@ export function SessionRequest({ onDone, onCancel, initialAccount }: { onDone: (
 
   const hasProblems = Object.keys(invalid).length > 0;
   return (
+    // Le formulaire vit dans une fenêtre qui porte déjà le titre « Demander une session » :
+    // il ne le répète pas (maquette 07 de la proposition UI/UX).
     <FormCard
       label={t("sessions.request.label")}
-      title={t("sessions.request.title")}
       submitLabel={t("sessions.request.submit")}
       submittingLabel={t("sessions.request.submitting")}
       submitting={submitting}

@@ -2,7 +2,7 @@
 
 **Statut** [Livré] · **Décision** [ADR-0194](../../../adr/0194-la-palette-et-les-polices-des-ecrans-de-reference-deviennent-les-tokens.md)
 
-![Comparaison des tokens actuels et de la palette des écrans de référence](../images/09-charte.png)
+![Comparaison des tokens actuels et de la palette des écrans de référence](../images/09-charte.svg)
 
 ## Rôles
 
