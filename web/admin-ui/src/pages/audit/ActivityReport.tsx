@@ -3,7 +3,7 @@ import { useCapabilities } from "../../shared/capabilities";
 import { ActivityDecisionCounts, ActivitySeverityCounts, ApiError, ServedPrivilegedActivityReport } from "../../shared/api";
 import { useSignedIn } from "../../shared/session";
 import { useAppTranslation } from "../../shared/i18n";
-import { Badge, Button, Input, Label, dataTableClass, cn, emptyStateClass, noticeClass, sectionHeadingClass, surfaceClass, tableWrapClass, visuallyHiddenClass } from "@openbastion/ui";
+import { Alert, Badge, Button, Input, Label, dataTableClass, cn, emptyStateClass, sectionHeadingClass, surfaceClass, tableWrapClass, visuallyHiddenClass, mutedTextClass } from "@openbastion/ui";
 import { referencePanelClass, referenceUnavailableClass } from "../../shared/ui/reference-classes";
 
 // The privileged-activity report (ADR-0160): what happened on privileged access over a closed
@@ -136,9 +136,9 @@ export function ActivityReport({ now = () => Date.now() }: { now?: () => number 
         </Label>
         <Button type="submit" variant="primary" disabled={loading}>{t("activityReport.generate")}</Button>
       </form>
-      <p className="ob-muted">{t("activityReport.recorded", { days: maxReportDays })}</p>
+      <p className={mutedTextClass}>{t("activityReport.recorded", { days: maxReportDays })}</p>
       {loading ? <p role="status" data-slot="empty-state" className={emptyStateClass}>{t("activityReport.loading")}</p> : null}
-      {!loading && error ? <div role="alert" className={noticeClass}><p>{error}</p></div> : null}
+      {!loading && error ? <Alert tone="danger"><p>{error}</p></Alert> : null}
       {!loading && result && r ? (
         <div className="activity-report-result">
           <dl className="activity-report-coverage">
@@ -151,11 +151,11 @@ export function ActivityReport({ now = () => Date.now() }: { now?: () => number 
             <dt>{t("activityReport.digest")}</dt><dd><code className="activity-report-digest">{result.report_digest}</code></dd>
             {r.last_event_id ? <><dt>{t("activityReport.lastEvent")}</dt><dd><code>{r.last_event_id}</code></dd></> : null}
           </dl>
-          <p className="ob-muted">{t("activityReport.digestNote")}</p>
+          <p className={mutedTextClass}>{t("activityReport.digestNote")}</p>
           {r.events_in_period === 0 ? <p data-slot="empty-state" className={emptyStateClass}>{t("activityReport.empty")}</p> : null}
 
           <h4>{t("activityReport.sessions.title")}</h4>
-          {r.sessions.length === 0 ? <p className="ob-muted">{t("activityReport.none")}</p> : (
+          {r.sessions.length === 0 ? <p className={mutedTextClass}>{t("activityReport.none")}</p> : (
             <div className={tableWrapClass}><table data-slot="data-table" className={dataTableClass}>
               <thead><tr><th scope="col">{t("activityReport.sessions.protocol")}</th><th scope="col">{t("activityReport.sessions.created")}</th><th scope="col">{t("activityReport.sessions.connected")}</th><th scope="col">{t("activityReport.sessions.terminated")}</th><th scope="col">{t("activityReport.sessions.expired")}</th></tr></thead>
               <tbody>{r.sessions.map((s) => <tr key={s.protocol}><th scope="row">{s.protocol === "unknown" ? t("activityReport.sessions.unknown") : s.protocol}</th><td>{s.created}</td><td>{s.connected}</td><td>{s.terminated}</td><td>{s.expired}</td></tr>)}</tbody>
@@ -178,7 +178,7 @@ export function ActivityReport({ now = () => Date.now() }: { now?: () => number 
           </table></div>
 
           <h4>{t("activityReport.actions.title")}</h4>
-          {r.by_action.length === 0 ? <p className="ob-muted">{t("activityReport.none")}</p> : (
+          {r.by_action.length === 0 ? <p className={mutedTextClass}>{t("activityReport.none")}</p> : (
             <div className={tableWrapClass}><table data-slot="data-table" className={dataTableClass}>
               <thead><tr><th scope="col">{t("activityReport.actions.action")}</th><th scope="col">{t("activityReport.actions.succeeded")}</th><th scope="col">{t("activityReport.actions.failed")}</th></tr></thead>
               <tbody>{r.by_action.map((a) => <tr key={a.action}><th scope="row"><code>{a.action}</code></th><td>{a.succeeded}</td><td>{a.failed}</td></tr>)}</tbody>

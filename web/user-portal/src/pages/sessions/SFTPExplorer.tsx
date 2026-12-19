@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert, Button, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@openbastion/ui";
+import { Alert, Button, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, mutedTextClass } from "@openbastion/ui";
 import { type Api } from "../../shared/api";
 import { text } from "../../shared/text";
 import { localeCode } from "../../shared/i18n/language";
@@ -147,14 +147,14 @@ export function SFTPExplorer({ api, sessionId, onClose }: { api: Api; sessionId:
   return (
     <section className="portal-sftp" aria-labelledby="portal-sftp-title" aria-busy={phase === "connecting" || busy !== null}>
       <header className="portal-section-head">
-        <div><h1 id="portal-sftp-title">{text.sftp.title}</h1><p className="ob-muted">{text.sessions.sessionId} <code>{sessionId}</code></p></div>
+        <div><h1 id="portal-sftp-title">{text.sftp.title}</h1><p className={mutedTextClass}>{text.sessions.sessionId} <code>{sessionId}</code></p></div>
         <Button type="button" variant="secondary" onClick={onClose}>{text.sftp.close}</Button>
       </header>
       {phase === "connecting" ? <p role="status">{text.sftp.connecting}</p> : null}
       {phase === "failed" ? <Alert tone="danger">{problem ?? text.sftp.unavailable}</Alert> : null}
       {phase === "closed" ? <Alert tone="warning">{text.sftp.unavailable}</Alert> : null}
       {problem && phase === "ready" ? <Alert tone="danger">{problem}</Alert> : null}
-      {notice ? <p role="status" className="ob-muted">{notice}</p> : null}
+      {notice ? <p role="status" className={mutedTextClass}>{notice}</p> : null}
       {phase === "ready" ? (
         <>
           <div className="portal-sftp-toolbar">
@@ -182,10 +182,10 @@ export function SFTPExplorer({ api, sessionId, onClose }: { api: Api; sessionId:
               </TableBody>
             </Table>
           ) : null}
-          <p className="ob-muted">{text.sftp.maxFile}</p>
+          <p className={mutedTextClass}>{text.sftp.maxFile}</p>
         </>
       ) : null}
-      <p className="ob-muted">{text.sftp.security}</p>
+      <p className={mutedTextClass}>{text.sftp.security}</p>
     </section>
   );
 }

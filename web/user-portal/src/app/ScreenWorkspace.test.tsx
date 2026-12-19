@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cn, mutedTextClass } from "@openbastion/ui";
 import { Api } from "../shared/api";
 import type { MySession } from "../pages/sessions/sessions";
 import { ScreenWorkspaceProvider, useScreenWorkspace } from "./ScreenWorkspace";
@@ -73,7 +74,7 @@ describe("remote screen workspace (ADR-0197 increment 3)", () => {
     for (const panel of panels) {
       expect(panel.className).toBe(screenWorkspacePanelClass);
       expect(panel.classList.contains("screen-workspace-panel")).toBe(true);
-      expect(panel.querySelector("p")!.className).toBe(`ob-muted ${screenWorkspaceNoteClass}`);
+      expect(panel.querySelector("p")!.className).toBe(cn(mutedTextClass, screenWorkspaceNoteClass));
     }
   });
 
