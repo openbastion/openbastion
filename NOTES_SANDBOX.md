@@ -7504,3 +7504,19 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
   - Contre-épreuve : sans la couleur des marqueurs et des horodatages, 24 360 écarts ; la garde durcie échoue sur l'ancienne feuille (5 règles signalées).
   - `make ui-test ui-build` vert (525, 319).
 - **Suite** : la section 04 de `styles.css`, puis les décisions du propriétaire sur `ob-muted` et sur les avis `ob-notice--error`.
+
+## 19 décembre 2026 — ADR-0167, famille 44 : `styles.css` ne garde que ce qui suit les utilitaires
+
+- **Fait** :
+  - le fond sombre du `body`, qui redisait `foundation.css`, est retiré ;
+  - le contour de focus de la barre latérale devient une variante d'`AppSidebar` (0,2,0) ;
+  - la tête de page de référence devient une série de variantes `:has([data-slot=reference-metrics])` de `pageClass`, aux poids des trois règles remplacées.
+  - Il reste 4 règles dans `styles.css` : le `:focus-visible` de la page, ses deux formes sous couleurs forcées et le mouvement réduit. Une garde (`styles-after-utilities.test.ts`) refuse toute autre règle.
+- **Constaté** : les deux utilitaires de focus de même poids qui suivent la variante de la barre dans la CSS compilée (en-tête, lien d'évitement) sont posés hors de la barre ; la remise à zéro du mouvement réduit, en `!important`, pourrait aller ailleurs. Elle reste avec les règles d'accessibilité de la page (choix réversible).
+- **Vérifié** :
+  - Planche (page avec et sans indicateurs, barre latérale ; quatre modes) : 0 écart sur 2 728 relevés.
+  - Routes de l'Admin UI : 0 écart sur 95 009 relevés, comparés à la famille 43.
+  - Moitié statique : Admin UI de 1 990 à 1 992 règles, portail de 1 206 à 1 208 ; ordre des règles communes identique.
+  - Contre-épreuve : 948 écarts sans la variante de focus ni la taille du titre ; la garde échoue sur les anciennes sources (3 tests).
+  - `make ui-test ui-build` vert (528, 319).
+- **Suite** : les décisions du propriétaire sur `ob-muted` (33 emplois, sans règle) et les avis `ob-notice--error` (sans teinte).

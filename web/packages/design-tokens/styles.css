@@ -1,6 +1,12 @@
 /*
  * OpenBastion design system — 3/3 application patterns, after foundation.css, primitives.css
  * and the Tailwind utilities (ADR-0166).
+ *
+ * Since ADR-0167 family 44 this sheet holds only the page's rules that must follow the utilities:
+ * the focus outline (0,1,0), which a utility that removes an element's outline must not remove, its
+ * forced-colors forms, and the reduced-motion reset. A guard (styles-after-utilities.test.ts) refuses
+ * any other rule: an element's default goes in foundation.css, everything else in utilities next to
+ * the component. The section comments below say where each former pattern lives now.
  * --------------------------------------------------------------------------
  * 03. Admin UI foundation and legacy application patterns
  * 04. Operator shell, navigation and command palette
@@ -79,15 +85,9 @@
 /* ==========================================================================
    04. OPERATOR SHELL — ADR-0073 UX-01
    ========================================================================== */
-:root[data-theme="dark"] body {
-  background: var(--canvas);
-}
-
-/* The sidebar's focus outlines take the chrome's accent: by attribute (AppSidebar), at the weight
-   and the place of .app-sidebar :focus-visible (ADR-0167, family 18). */
-[data-app-sidebar] :focus-visible {
-  outline-color: var(--ob-color-chrome-accent);
-}
+/* The sidebar's focus outlines take the chrome's accent: a variant of AppSidebar's class in
+   @openbastion/ui, of the same weight (ADR-0167, family 44). The dark theme's body background said
+   again what foundation.css's body rule says (the canvas token follows the theme) and is gone. */
 
 /* ==========================================================================
    08. OPERATOR PREFERENCES AND SAVED VIEWS — ADR-0073 UX-05
@@ -139,7 +139,8 @@
 /* ==========================================================================
    14. REFERENCE SESSIONS — two-pane workspace
    ========================================================================== */
-[data-slot="page"]:has([data-slot="reference-metrics"]) { display: grid; gap: 1.1rem; }
+/* The page that holds the reference indicators is a variant of pageClass in @openbastion/ui
+   (ADR-0167, family 44). */
 /* The live workspace (the queue and the detail) is utilities of pages/sessions/sessions-classes.ts
    (ADR-0167, family 21). */
 
@@ -153,17 +154,12 @@
    16. REFERENCE PRIVILEGED ACCESS — resources, accounts and approvals
    (docs/ui/reference-screens/openbastion-acces-privilegies.svg, 1440 × 1080)
    ========================================================================== */
-/* Reference page head: 26px/700 title, 13.5px subtitle (pageSubtitleClass, @openbastion/ui, ADR-0167), actions on the same line. */
-[data-slot="page"]:has([data-slot="reference-metrics"]) [data-slot="page-header"] h2 {
-  font-size: var(--ob-reference-page-title-size);
-  font-weight: var(--ob-font-weight-bold);
-  letter-spacing: var(--ob-reference-page-title-tracking);
-}
-
-[data-slot="page"]:has([data-slot="reference-metrics"]) [data-slot="page-header"] { margin-bottom: 0; }
+/* Reference page head: 26px/700 title, 13.5px subtitle, actions on the same line; variants of
+   pageClass and pageSubtitleClass in @openbastion/ui, which find the grid by its slot (ADR-0167,
+   family 44). */
 
 /* The indicator cards and their grid, and the tabs, are utilities of shared/ui/reference-classes.ts
-   (ADR-0167, family 23); the page head above finds the grid by its slot. */
+   (ADR-0167, family 23).
 
 /* The panels and their heading line, the unavailable panel, the requests section and the approval
    cards are utilities of shared/ui/reference-classes.ts (ADR-0167, family 26). */

@@ -30,7 +30,9 @@ export type AppSidebarProps = {
 // - The collapsed width follows data-collapsed, which the shell sets from the same state as the
 //   workspace's `sidebar-collapsed`. The drawer slides only without reduced motion,
 //   and reduced motion sets none at every width, as the rule it replaces did.
-// - Its focus outlines take the chrome's accent: a rule of styles.css, by attribute (data-app-sidebar).
+// - Its focus outlines take the chrome's accent: `[&_:focus-visible]:` (0,2,0), the weight of the rule of
+//   styles.css it replaces (`[data-app-sidebar] :focus-visible`, ADR-0167, family 44), above the page's
+//   `:focus-visible` (0,1,0).
 export const appSidebarClass = [
   "[grid-column:1] [grid-row:1] fixed top-0 bottom-0 left-0 z-[2] w-[14.5rem] h-auto min-h-0 overflow-x-hidden overflow-y-auto",
   "pt-[1.1rem] px-[1rem] pb-[0.85rem] [:root[data-density=compact]_&]:py-[0.65rem]",
@@ -41,6 +43,7 @@ export const appSidebarClass = [
   "[@media(max-width:760px)]:[box-shadow:var(--shadow)] [@media(max-width:760px)]:invisible [@media(max-width:760px)]:[transform:translateX(-105%)]",
   "[@media(max-width:760px)]:[.mobile-navigation-open_&]:visible [@media(max-width:760px)]:[.mobile-navigation-open_&]:[transform:translateX(0)]",
   "[@media(max-width:760px)_and_(prefers-reduced-motion:no-preference)]:[transition:transform_180ms_var(--ease),visibility_180ms] motion-reduce:[transition:none]",
+  "[&_:focus-visible]:[outline-color:var(--ob-color-chrome-accent)]",
 ].join(" ");
 
 // The sidebar landmark, built on the Sidebar primitive. Slots only: the brand, the context
