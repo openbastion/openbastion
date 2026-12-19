@@ -7480,3 +7480,43 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
   - Contre-épreuve : sans le survol et le focus des contrôles, 442 écarts ; le nouveau test échoue sur les anciennes feuilles.
   - `make ui-test ui-build` vert (524, 319).
 - **Suite** : le reste de la section 03 (`main` et son `@media` 760 px, puis les classes `.card`, `.panel`, `.commands*`, `.cell-note`, `.or`), puis la décision sur `ob-muted`.
+
+## 19 décembre 2026 — ADR-0167, famille 42 : `main` nu
+
+- **Fait** : le `<main>` nu (colonne centrée de 76rem au plus, retrait) et son retrait du bas sous 760 px passent de `styles.css` à `foundation.css`, après les formulaires ; le bloc `@media (max-width: 760px)` de la section 03.8 disparaît.
+- **Constaté** : rien ne change dans les écrans. Les deux seuls `<main>` des sources (`AppContent`, `AuthShell`) posent largeur, marge et retrait par leurs propres utilitaires, à toutes les largeurs ; aucune règle de même poids ne vise l'élément. Les règles restent pour un `<main>` nu (choix renversable : les retirer ne changerait que ce cas).
+- **Vérifié** :
+  - Planche (`main` nu, du shell, de la page de connexion ; six modes, dont 765, 760 et 700 px) : 0 écart sur 3 936 relevés.
+  - Routes de l'Admin UI : 0 écart sur 95 009 relevés, comparés à la famille 41.
+  - Moitié statique : mêmes règles des deux côtés (Admin UI 1 984, portail 1 220) ; seules les deux règles déplacées changent de rang, l'ordre du reste est identique ; CSS de même taille à l'octet.
+  - Contre-épreuve : sans la variante à 760 px, 140 écarts ; le nouveau test échoue sur les anciennes feuilles.
+  - `make ui-test ui-build` vert (525, 319).
+- **Suite** : les classes de la section 03 (`.card`, `.panel`, `.commands-card*`, `.commands*`, `.cell-note`, `.or`), puis la décision sur `ob-muted`.
+
+## 19 décembre 2026 — ADR-0167, famille 43 : fin des classes de la section 03
+
+- **Fait** : `.card`, `.panel` et `.or` (avec ses pseudo-éléments), mortes, sont retirées. La carte et la liste des commandes enregistrées deviennent `recordedCommandsCardClass` et `recordedCommandsListClass` (`pages/audit/recording-classes.ts`), la ligne de cible d'un constat de sécurité `securityFindingTargetClass` (`pages/security/security-classes.ts`). 15 règles quittent `styles.css` ; la section 03 n'a plus de règle de classe.
+- **Constaté** : la garde ciblée de la famille 36 prenait `className={panel ? … : …}` (`AuthShell`, une variable) pour la classe `panel`. Elle ne compte plus un mot que dans une chaîne de classes (`className`, `class`, `cn(`, constante `…Class`) et vise `page`, `panel`, `card` et `or`.
+- **Vérifié** :
+  - Planche (carte des commandes enregistrées avec titre, 24 commandes et pagination ; constats de sécurité avec leur ligne de cible ; quatre modes) : 0 écart sur 7 388 relevés.
+  - Routes de l'Admin UI : 0 écart sur 95 009 relevés, comparés à la famille 42.
+  - Moitié statique : Admin UI de 1 984 à 1 990 règles, portail de 1 220 à 1 206 ; seules les règles retirées et les utilitaires nouveaux diffèrent, l'ordre des règles communes est identique.
+  - Contre-épreuve : sans la couleur des marqueurs et des horodatages, 24 360 écarts ; la garde durcie échoue sur l'ancienne feuille (5 règles signalées).
+  - `make ui-test ui-build` vert (525, 319).
+- **Suite** : la section 04 de `styles.css`, puis les décisions du propriétaire sur `ob-muted` et sur les avis `ob-notice--error`.
+
+## 19 décembre 2026 — ADR-0167, famille 44 : `styles.css` ne garde que ce qui suit les utilitaires
+
+- **Fait** :
+  - le fond sombre du `body`, qui redisait `foundation.css`, est retiré ;
+  - le contour de focus de la barre latérale devient une variante d'`AppSidebar` (0,2,0) ;
+  - la tête de page de référence devient une série de variantes `:has([data-slot=reference-metrics])` de `pageClass`, aux poids des trois règles remplacées.
+  - Il reste 4 règles dans `styles.css` : le `:focus-visible` de la page, ses deux formes sous couleurs forcées et le mouvement réduit. Une garde (`styles-after-utilities.test.ts`) refuse toute autre règle.
+- **Constaté** : les deux utilitaires de focus de même poids qui suivent la variante de la barre dans la CSS compilée (en-tête, lien d'évitement) sont posés hors de la barre ; la remise à zéro du mouvement réduit, en `!important`, pourrait aller ailleurs. Elle reste avec les règles d'accessibilité de la page (choix réversible).
+- **Vérifié** :
+  - Planche (page avec et sans indicateurs, barre latérale ; quatre modes) : 0 écart sur 2 728 relevés.
+  - Routes de l'Admin UI : 0 écart sur 95 009 relevés, comparés à la famille 43.
+  - Moitié statique : Admin UI de 1 990 à 1 992 règles, portail de 1 206 à 1 208 ; ordre des règles communes identique.
+  - Contre-épreuve : 948 écarts sans la variante de focus ni la taille du titre ; la garde échoue sur les anciennes sources (3 tests).
+  - `make ui-test ui-build` vert (528, 319).
+- **Suite** : les décisions du propriétaire sur `ob-muted` (33 emplois, sans règle) et les avis `ob-notice--error` (sans teinte).

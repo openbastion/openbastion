@@ -19,8 +19,10 @@ const where = (rule: postcss.Rule) => (rule.parent?.type === "atrule" ? `@media 
 const namesButton = (selector: string) => /(^|[\s>+~(,])button(?![\w"-])/.test(selector);
 // The form's elements as type selectors, the same way: not `[data-slot="label"]` nor `.form-card`.
 const namesFormElement = (selector: string) => /(^|[\s>+~(,])(form|label|input|select|textarea)(?![\w"-])/.test(selector);
+// The main element, the same way: not `[data-slot="app-main"]` nor `#main-content`.
+const namesMain = (selector: string) => /(^|[\s>+~(,])main(?![\w"-])/.test(selector);
 
-describe("the page's element defaults (ADR-0167, families 40 and 41)", () => {
+describe("the page's element defaults (ADR-0167, families 40 to 42)", () => {
   it("draw the bare button and its states in foundation.css, in their order, and nowhere in styles.css", async () => {
     const found: string[] = [];
     (await read(sheet("foundation.css"))).walkRules((rule) => {
@@ -78,5 +80,18 @@ describe("the page's element defaults (ADR-0167, families 40 and 41)", () => {
       if (rule.selectors.some(namesFormElement)) left.push(`${where(rule)}${rule.selectors.join(", ")}`);
     });
     expect(left).toEqual(["@media (forced-colors: active) input:focus-visible, select:focus-visible, textarea:focus-visible"]);
+  });
+
+  it("draw the bare main and its narrow-screen padding in foundation.css, and nowhere in styles.css (family 42)", async () => {
+    const found: string[] = [];
+    (await read(sheet("foundation.css"))).walkRules((rule) => {
+      if (rule.selectors.some(namesMain)) found.push(`${where(rule)}${rule.selector}`);
+    });
+    expect(found).toEqual(["main", "@media (max-width: 760px) main"]);
+    const left: string[] = [];
+    (await read(sheet("styles.css"))).walkRules((rule) => {
+      if (rule.selectors.some(namesMain)) left.push(`${where(rule)}${rule.selector} (line ${rule.source?.start?.line})`);
+    });
+    expect(left).toEqual([]);
   });
 });

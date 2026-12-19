@@ -658,6 +658,23 @@ textarea:focus {
   box-shadow: var(--ob-color-focus-shadow);
 }
 
+/* The page's bare main (ADR-0167, family 42): a centred column of 76rem at most, with its padding, and
+   a shorter bottom padding under 760 px. Moved from styles.css, declaration for declaration. Before the
+   utilities now, at (0,0,1) it still loses to any class: the shell's main (AppContent) and the sign-in
+   page's (AuthShell) set their width, margin and padding by their own utilities, at every width. */
+main {
+  width: 100%;
+  max-width: 76rem;
+  margin: 0 auto;
+  padding: clamp(1.25rem, 3vw, 2.25rem) clamp(1rem, 3vw, 2rem) 4rem;
+}
+
+@media (max-width: 760px) {
+  main {
+    padding-bottom: 3rem;
+  }
+}
+
 /* The keyframes of --ob-motion-shake: outside the theme, which may only point at tokens. */
 @keyframes ob-shake {
   0%, 100% { transform: translateX(0); }
