@@ -7,8 +7,9 @@ import { visuallyHiddenClass } from "../lib/page-classes";
 // Tailwind utilities on the design tokens (ADR-0166, ADR-0167, family 14): what section 05 of
 // styles.css computed for the palette. The field and the options are reached as they were, the
 // field as the dialog's child input (`[&>input]`, 0,1,1, over the Input primitive's own utilities).
-// styles.css keeps `input:hover`, `input:focus` and `button:hover` (0,1,1), which came before the
-// palette's rules and lost to them; written first now, the field's border and the options' hover
+// `input:hover`, `input:focus` and `button:hover` (0,1,1), then in styles.css and defaults of the
+// elements in foundation.css since families 40 and 41, came before the palette's rules and lost to
+// them; written first now, the field's border and the options' hover
 // are restated under those states, at a higher specificity. The field's border is three longhands
 // (`border: 0` then its bottom side): two shorthands of one variant do not keep their order.
 const backdropClass = "fixed z-[100] inset-0 flex items-start justify-center pt-[min(16vh,8rem)] px-[1rem] pb-[1rem] overflow-y-auto bg-overlay [backdrop-filter:blur(4px)] [@media(max-width:760px)]:pt-[5.5rem] [@media(max-width:760px)]:px-[0.65rem] [@media(max-width:760px)]:pb-[0.65rem]";

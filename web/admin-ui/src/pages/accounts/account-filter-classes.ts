@@ -22,7 +22,7 @@
 //   candidates and writes such a variable on `:root`, which defined the medium radius (the bench saw
 //   the corners round) and would redefine the legacy aliases of foundation.css. Classes name the
 //   `--ob-*` token itself.
-// - `select:focus` (styles.css, 0,1,1) gives a focused select the accent border; the rule's select
+// - `select:focus` (styles.css then, foundation.css since family 41; 0,1,1) gives a focused select the accent border; the rule's select
 //   rule, of the same specificity and later, kept its own. Written first now, as a utility, it
 //   keeps it with `[&_select:focus]:…` (0,2,1). That one would also win over `aria-invalid` (0,2,0)
 //   on a focused select: no select of the builder is ever invalid.

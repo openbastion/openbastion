@@ -586,6 +586,78 @@ button:disabled:active {
   }
 }
 
+/* The page's form, its labels and its bare controls (ADR-0167, family 41): the form's grid, a label
+   over its control, a checkbox label on one line, the input, select and textarea, the placeholder, the
+   hover and the focus. Moved from styles.css, declaration for declaration, on the tokens the old aliases
+   named. Before the primitives and the utilities now: at rest (0,0,1) they still lose to any class; the
+   checkbox label (0,1,1), its input (0,1,2) and the hover and focus (0,1,1) still win over a utility
+   (0,1,0), and give way to a variant of the same weight written on a parent (`[&_select]:`,
+   `[&>input]:`), which now decides by its place: each of those already sets its own hover and focus
+   one class above. */
+form {
+  display: grid;
+  gap: 0.85rem;
+  margin: 0;
+}
+
+textarea {
+  font-family: var(--ob-font-family-mono);
+  font-size: 0.82rem;
+  resize: vertical;
+  min-width: 0;
+}
+
+label {
+  display: grid;
+  gap: 0.3rem;
+  font-size: 0.84rem;
+  font-weight: 550;
+  color: var(--ob-color-text-secondary);
+}
+
+/* A checkbox sits before its text, on one line. */
+label.check {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+label.check input {
+  width: auto;
+}
+
+input,
+select,
+textarea {
+  font: inherit;
+  font-size: 0.92rem;
+  font-weight: 400;
+  color: var(--ob-color-text-primary);
+  padding: 0.5rem 0.65rem;
+  background: var(--ob-color-bg-surface);
+  border: 1px solid var(--ob-color-border-control);
+  border-radius: var(--ob-radius-sm);
+  transition: border-color 150ms var(--ob-motion-ease-standard), box-shadow 150ms var(--ob-motion-ease-standard);
+}
+
+input::placeholder {
+  color: var(--ob-color-text-tertiary);
+}
+
+input:hover,
+select:hover,
+textarea:hover {
+  border-color: var(--ob-color-border-control);
+}
+
+input:focus,
+select:focus,
+textarea:focus {
+  outline: none;
+  border-color: var(--ob-color-accent);
+  box-shadow: var(--ob-color-focus-shadow);
+}
+
 /* The keyframes of --ob-motion-shake: outside the theme, which may only point at tokens. */
 @keyframes ob-shake {
   0%, 100% { transform: translateX(0); }
