@@ -1,5 +1,20 @@
 # Notes sur les contraintes de cet environnement de build
 
+## 2026-12-19 — Le paquet d'icônes publie la marque du produit (ADR-0216)
+
+`web/packages/icons/assets/logo/{light,dark}/openbastion-symbol.svg` passe du
+symbole de la planche Figma (bouclier en couches et cadenas) au bouclier coché
+d'`AppBrandMark`. Les fichiers sont des copies des fichiers de marque du paquet
+de tokens, avec `width`/`height` à 512 comme avant, et gardent leurs chemins.
+
+Validation :
+- `app-icons.test.ts` passe ; avec l'ancien symbole remis, 2 tests sont rouges
+  (tracés et couleurs) ;
+- `npm run audit:icons` : 282 SVG, 0 erreur ; les 141 avertissements de
+  géométrie sont les paires claire/sombre habituelles ;
+- `make ui-test ui-build` passe ;
+- rendu vérifié dans Chromium sur fond clair et sur fond sombre.
+
 ## 2026-12-19 — Logo, fichiers de marque et icônes des applications (ADR-0216)
 
 Les fichiers de marque (symbole, logotypes, variantes) et les icônes d'onglet

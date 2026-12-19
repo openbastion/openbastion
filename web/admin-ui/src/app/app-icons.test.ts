@@ -18,6 +18,11 @@ const iconLinks = (html: string) =>
   [...html.matchAll(/<link\b[^>]*>/g)].map((m) => m[0]).filter((tag) => /\brel="(?:icon|apple-touch-icon)"/.test(tag));
 const hrefOf = (tag: string) => /\bhref="([^"]+)"/.exec(tag)?.[1] ?? "";
 
+// The brand files, and the symbol @openbastion/icons publishes under assets/logo/ (ADR-0216): the
+// same mark, so that no package hands out another logo.
+const brandFiles = (fs: Fs, brand: string) => [...fs.readdirSync(brand).filter((f) => f.endsWith(".svg")).map((f) => `${brand}/${f}`), `${brand}/app-icons/favicon.svg`];
+const logoFiles = ["light", "dark"].map((theme) => `${cwd}/../packages/icons/assets/logo/${theme}/openbastion-symbol.svg`);
+
 describe("Admin UI icons", () => {
   it("declares the brand icons, same-origin, and no manifest", async () => {
     const fs = await load();
@@ -31,13 +36,13 @@ describe("Admin UI icons", () => {
     }
   });
 
-  it("draws every brand file with the paths of AppBrandMark", async () => {
+  it("draws every brand file, and the logo of the icons package, with the paths of AppBrandMark", async () => {
     const fs = await load();
     const mark = pathsOf(fs.readFileSync(`${cwd}/../packages/ui/src/shell/AppBrandMark.tsx`, "utf8"));
     expect(mark).toHaveLength(2); // the shield, then the check
     const brand = `${cwd}/../packages/design-tokens/brand`;
-    const files = [...fs.readdirSync(brand).filter((f) => f.endsWith(".svg")).map((f) => `${brand}/${f}`), `${brand}/app-icons/favicon.svg`];
-    expect(files.length).toBeGreaterThanOrEqual(12);
+    const files = [...brandFiles(fs, brand), ...logoFiles];
+    expect(files.length).toBeGreaterThanOrEqual(14);
     for (const file of files) {
       const svg = fs.readFileSync(file, "utf8");
       expect(pathsOf(svg).slice(0, 2), file).toEqual(mark);
@@ -50,7 +55,7 @@ describe("Admin UI icons", () => {
     const foundation = fs.readFileSync(`${cwd}/../packages/design-tokens/foundation.css`, "utf8").toUpperCase();
     const brand = `${cwd}/../packages/design-tokens/brand`;
     const used = new Set<string>();
-    for (const file of [...fs.readdirSync(brand).filter((f) => f.endsWith(".svg")).map((f) => `${brand}/${f}`), `${brand}/app-icons/favicon.svg`]) {
+    for (const file of [...brandFiles(fs, brand), ...logoFiles]) {
       for (const m of fs.readFileSync(file, "utf8").matchAll(/(?:fill|stroke)="(#[\dA-Fa-f]{3,8})"/g)) used.add(m[1].toUpperCase());
     }
     // Every colour is a value of the charter; the palette is read, never written here (check-app-colors).

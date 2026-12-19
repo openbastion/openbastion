@@ -41,10 +41,16 @@ Le site de documentation (`openbastion.github.io`) a déjà décliné cette marq
 - (−) Limites :
   - Les fichiers sont produits par un script hors dépôt. Si `AppBrandMark` change, les tests passent au rouge, mais il faut refaire les fichiers à la main.
   - Le symbole petite taille (`favicon.svg`) épaissit le trait (2,5 au lieu de 1,9) : c'est un dessin dérivé, pas une copie exacte du rendu à 36 px.
-  - Le symbole de la planche Figma reste publié par `@openbastion/icons` (`./assets/*`). Le retirer change l'API publique de ce paquet ; ce n'est pas tranché ici.
+  - Le symbole de la planche Figma restait publié par `@openbastion/icons` (`./assets/*`) : voir la mise à jour ci-dessous.
   - Le README est lu sur GitHub. Un autre lecteur Markdown peut ignorer `<picture>` et n'afficher que la variante claire.
   - Le site de documentation garde sa propre copie des fichiers (`docs/public/brand/`), qu'il faut aligner à la main.
   - Choix réversible : retirer `publicDir`, les trois liens et le dossier rend l'état antérieur.
+
+**Mise à jour du 19 décembre 2026** — À la demande du propriétaire (« Met à jour l'ancien symbole Figma du paquet d'icônes »), `@openbastion/icons` publie désormais la marque du produit sous ses chemins existants : `assets/logo/light/openbastion-symbol.svg` est le symbole clair (tuile bleue), `assets/logo/dark/openbastion-symbol.svg` le symbole sombre (tuile cyan). Ce sont des copies de `brand/openbastion-symbol{,-dark}.svg`, avec `width` et `height` à 512 comme les fichiers remplacés.
+
+- Les chemins publiés ne changent pas, et aucun consommateur du dépôt ne lisait ces fichiers. Le dessin, en revanche, n'est plus celui de la planche.
+- `web/admin-ui/src/app/app-icons.test.ts` les contrôle comme les fichiers de marque : les tracés d'`AppBrandMark`, et seulement les couleurs de la charte. Contre-épreuve : avec l'ancien symbole, deux tests sont rouges.
+- `npm run audit:icons` : 282 fichiers, 0 erreur. L'avertissement « Similar geometry » entre les variantes claire et sombre existait déjà, comme pour chaque icône.
 
 **Alternatives envisagées**
 
