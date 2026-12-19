@@ -715,6 +715,22 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 			if status != http.StatusServiceUnavailable {
 				t.Fatalf("Shadow attach ticket while Redis process is down: %d %s, want 503", status, raw)
 			}
+			// The Gateway must compensate the Broker observation it already armed
+			// before Redis rejected browser-capability registration. Assert the durable
+			// terminal state directly; otherwise a second request could be blocked by
+			// an orphaned pending/active request or budget reservation.
+			status, raw = haAPI.call(observerToken, http.MethodGet, "/sessions/"+sessionID+"/shadow-requests", nil)
+			if status != http.StatusOK {
+				t.Fatalf("read Shadow state after failed Redis ticket exchange: %d %s", status, raw)
+			}
+			var compensated struct {
+				Request *struct {
+					Status string `json:"status"`
+				} `json:"request"`
+			}
+			if err := json.Unmarshal([]byte(raw), &compensated); err != nil || compensated.Request == nil || compensated.Request.Status != "revoked" {
+				t.Fatalf("failed Redis ticket exchange did not durably revoke Shadow: state=%s err=%v", raw, err)
+			}
 			if relay.openConnections() != 1 {
 				t.Fatalf("Redis outage changed the target connection count: got %d, want 1", relay.openConnections())
 			}

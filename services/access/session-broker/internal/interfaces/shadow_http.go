@@ -191,6 +191,9 @@ func (s *HTTPServer) handleShadowRequest(w http.ResponseWriter, r *http.Request,
 		SessionID: sessionID, Justification: body.Justification, TicketReference: body.TicketReference,
 		DurationMinutes: body.DurationMinutes, MFAProof: body.MFAProof})
 	if err != nil {
+		// Keep the public error generic, but retain the dependency/domain cause for
+		// process-level recovery diagnostics (MFA, Audit, PostgreSQL or policy).
+		log.Printf("session-broker: Shadow request failed for session %q: %v", sessionID, err)
 		writeShadowError(w, err)
 		return
 	}
