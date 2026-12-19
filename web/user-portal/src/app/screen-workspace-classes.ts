@@ -18,7 +18,7 @@ export const screenWorkspaceTabsClass = "flex flex-[1_1_auto] gap-[0.4rem] min-w
 export const screenWorkspaceTabClass = [
   "flex flex-[0_1_16rem] items-center min-w-[8rem] border border-edge rounded-[var(--ob-radius-md,0.5rem)] bg-canvas [@media(max-width:640px)]:basis-[12rem]",
   "[&_[role=tab]]:flex [&_[role=tab]]:flex-[1_1_auto] [&_[role=tab]]:items-center [&_[role=tab]]:justify-between [&_[role=tab]]:gap-[0.5rem] [&_[role=tab]]:min-w-0 [&_[role=tab]]:[padding:0.5rem_0.65rem] [&_[role=tab]]:[border:0] [&_[role=tab]]:[border-radius:inherit] [&_[role=tab]]:[color:inherit] [&_[role=tab]]:[background:transparent] [&_[role=tab]]:text-left [&_[role=tab]]:cursor-pointer",
-  "[&_[role=tab][aria-selected=true]]:[background:var(--ob-color-bg-selected,var(--ob-color-bg-surface))] [&_[role=tab][aria-selected=true]]:[outline:2px_solid_var(--ob-color-focus)] [&_[role=tab][aria-selected=true]]:[outline-offset:-2px]",
+  "[&_[role=tab][aria-selected=true]]:[background:var(--ob-color-bg-selected)] [&_[role=tab][aria-selected=true]]:[outline:2px_solid_var(--ob-color-focus)] [&_[role=tab][aria-selected=true]]:[outline-offset:-2px]",
   "[&_[role=tab]_span]:overflow-hidden [&_[role=tab]_span]:text-ellipsis [&_[role=tab]_span]:whitespace-nowrap",
   "[&_[role=tab]_small]:text-fg-tertiary [&_[role=tab]_small]:text-[0.75rem] [&_[role=tab]_small]:whitespace-nowrap",
 ].join(" ");
@@ -33,4 +33,4 @@ export const screenWorkspaceToastClass = "fixed z-[81] top-[0.75rem] right-[0.75
 
 export const screenWorkspaceNoteClass = "[margin:0.6rem_0_0]";
 
-export const screenWorkspaceRecordedClass = "inline-flex items-center gap-[0.25rem] text-[color:var(--ob-color-status-success-text,var(--ob-color-text-primary))] text-[0.72rem] whitespace-nowrap";
+export const screenWorkspaceRecordedClass = "inline-flex items-center gap-[0.25rem] text-[color:var(--ob-color-status-success-text)] text-[0.72rem] whitespace-nowrap";

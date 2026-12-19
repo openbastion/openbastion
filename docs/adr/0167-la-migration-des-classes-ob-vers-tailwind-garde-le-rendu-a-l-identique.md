@@ -788,3 +788,7 @@
 Une garde, `css-variables-defined.test.ts`, refuse désormais toute `var(--ob-…)` sans repli dont la variable n'est déclarée dans aucune feuille. Sur l'ancienne feuille, elle échoue et nomme les trois lectures.
 
 Une planche mesure les couleurs calculées, en clair et en sombre : seuls les trois éléments changent. L'Admin UI ne charge pas `portal.css`, donc sa CSS ne change pas. `make ui-test ui-build` passe : 535 tests pour l’Admin UI, 321 pour le portail.
+
+**Note du 19 décembre 2026 (deux variables à repli définies, choix du propriétaire)** — `--ob-color-bg-selected` et `--ob-color-status-success-text` étaient lues avec un repli, mais n'étaient définies nulle part ; le repli s'appliquait donc toujours. Sur demande du propriétaire (« Définir les deux »), `foundation.css` les déclare à la valeur de ce repli (`--ob-color-bg-surface` et `--ob-color-text-primary`), et les replis sont retirés des trois lectures. Le rendu reste identique : une planche le mesure, en clair et en sombre, sur l'onglet sélectionné de l'espace des écrans et sur les deux marques « enregistrée ».
+
+La garde `css-variables-defined.test.ts` refuse désormais toute lecture d'une variable non définie, avec ou sans repli. Retirer l'une des deux définitions la fait échouer.

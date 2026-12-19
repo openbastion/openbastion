@@ -7575,3 +7575,13 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
   - Planche avant/après (les trois éléments, en clair et en sombre), avec les couleurs calculées. Avant, les trois éléments ont la couleur du texte (`rgb(11, 31, 59)` en clair, `rgb(234, 242, 252)` en sombre). Après, le favori est en `rgb(11, 94, 215)` ou `rgb(0, 209, 255)`, et le chemin et l'état en `rgb(82, 98, 122)` ou `rgb(158, 176, 199)`.
   - L'Admin UI ne charge pas `portal.css`, donc sa CSS ne change pas.
 - `make ui-test ui-build` est vert : 535 tests pour l’Admin UI, 321 pour le portail. `tsc` est vert dans les deux applications.
+
+## 19 décembre 2026 — Les deux variables à repli sont définies (choix du propriétaire)
+
+- **Demande** : « Définir les deux ». `--ob-color-bg-selected` (fond de l'onglet sélectionné de l'espace des écrans du portail) et `--ob-color-status-success-text` (texte de la marque « enregistrée » de cet espace et de la barre flottante de l'écran distant) n'étaient définies nulle part. Leurs trois lectures retombaient toujours sur leur repli.
+- **Changement** : `foundation.css` les déclare parmi les rôles sémantiques, à la valeur de ce repli : `--ob-color-bg-selected: var(--ob-color-bg-surface)` et `--ob-color-status-success-text: var(--ob-color-text-primary)`. Le thème sombre redéfinit la palette sur `:root`, là où ces alias sont déclarés, et aucune règle ne redéfinit les deux rôles visés sous `:root` : la valeur calculée est donc la même dans les deux thèmes. Les replis, devenus inutiles, sont retirés de `screen-workspace-classes.ts` et de `remote-screen-classes.ts`.
+- **Garde** : `css-variables-defined.test.ts` refuse désormais toute lecture d'une variable non définie, avec ou sans repli. Durcie avant le changement, elle échouait sur exactement ces trois lectures. Contre-épreuve : retirer la définition de `--ob-color-status-success-text` la fait échouer sur ses deux lectures.
+- **Mesures** :
+  - Planche avant/après de l'onglet sélectionné, de la marque de l'espace et de celle de la barre flottante, en clair et en sombre : couleurs et fonds calculés identiques. L'onglet a `rgb(255, 255, 255)` en clair et `rgb(16, 31, 50)` en sombre, et les textes ont `rgb(11, 31, 59)` et `rgb(234, 242, 252)`.
+  - Une première planche posait la classe de l'onglet sur le bouton lui-même, alors qu'elle se pose sur son enveloppe ; elle ne mesurait donc pas la règle. Corrigée avant la mesure retenue.
+- `make ui-test ui-build` est vert : 535 tests pour l'Admin UI, 321 pour le portail. Les gardes des tokens (contraste, couleurs, thème Tailwind) passent, et `tsc` est vert dans les deux applications.

@@ -65,7 +65,7 @@ export const remoteScreenHudIdentityClass = [
 export const remoteScreenHudRemainingClass = "[color:var(--ob-color-text-secondary)] [font-size:0.68rem] [font-variant-numeric:tabular-nums] [.is-collapsed_&]:hidden";
 
 export const remoteScreenHudRecordedClass = [
-  "inline-flex items-center gap-[0.35rem] [padding:0.35rem_0.55rem] [color:var(--ob-color-status-success-text,var(--ob-color-text-primary))]",
+  "inline-flex items-center gap-[0.35rem] [padding:0.35rem_0.55rem] [color:var(--ob-color-status-success-text)]",
   "[background:var(--ob-color-bg-surface-subtle)] [border:1px_solid_var(--ob-color-border-subtle)] rounded-[999px] [font-size:0.72rem] [font-weight:650] whitespace-nowrap",
   "[&>span]:[color:var(--ob-color-status-success)] [&>span]:[font-size:0.62rem]",
 ].join(" ");
