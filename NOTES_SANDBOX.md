@@ -1,5 +1,36 @@
 # Notes sur les contraintes de cet environnement de build
 
+## 2026-12-19 — Logo, fichiers de marque et icônes des applications (ADR-0216)
+
+Les fichiers de marque (symbole, logotypes, variantes) et les icônes d'onglet
+viennent du site de documentation, qui les avait déjà déclinés d'`AppBrandMark`.
+Ils sont copiés dans `web/packages/design-tokens/brand/` : le script qui les a
+produits n'est pas dans le dépôt. Si `AppBrandMark` change,
+`web/admin-ui/src/app/app-icons.test.ts` passe au rouge, et les fichiers sont à
+refaire.
+
+Un test Vitest ne peut pas importer `vite.config.ts` : `tsc --noEmit -p .`
+(étape de `npm run build`) typerait alors son `process.env`, sans `@types/node`.
+Les tests lisent donc `publicDir` comme du texte.
+
+`go test` sur la Gateway exige les `*.pb.go` : ici, `make proto-tools proto-gen`
+les a générés (buf et les plugins s'installent par le proxy Go).
+
+Validation : `make ui-test` passe (Admin UI 532 tests, User Portal 321 tests,
+dont 6 nouveaux) et `make ui-build` aussi. `dist/index.html` porte
+`/ui/favicon.svg` et `/portal/favicon.svg`. `go test ./internal/interfaces/`
+de la Gateway passe, ainsi que `go vet` et `gofmt -l`. Cinq mutations du test
+d'icônes sont rouges : touch icon retirée, manifeste ajouté, tracé décalé,
+couleur hors charte, `publicDir` changé.
+
+Dans Chromium, sous la politique de la Gateway (`dist/` servi par un serveur
+local qui pose le même en-tête), les trois icônes se chargent dans les deux
+applications : SVG, ICO 48 px, PNG 180 px, sans violation liée aux images.
+Les 5 violations `style-src` relevées dans la console (styles en ligne
+bloqués) existent à l'identique sur `main` sans ce changement : elles ne
+relèvent pas de cet ADR. L'icône d'onglet elle-même n'est pas observée :
+Chromium sans tête ne l'affiche pas.
+
 ## 2026-11-24 — Précision de la mesure d'encodage PNG RDP/VNC
 
 Le banc de mesure `rdp_measure_test.go` tronquait chaque durée à la microseconde,

@@ -7,6 +7,10 @@ import react from "@vitejs/plugin-react";
 // images, nothing inlined into the page.
 export default defineConfig({
   base: "/portal/",
+  // The favicon and the touch icon (ADR-0216): copied as they are to the root of dist/ from the
+  // brand files of the design-tokens package, the single source shared with the other application.
+  // No web manifest: the Gateway's policy has no manifest-src, and is not relaxed for one.
+  publicDir: "../packages/design-tokens/brand/app-icons",
   plugins: [react()],
   resolve: { dedupe: ["react", "react-dom"], preserveSymlinks: true },
   build: {

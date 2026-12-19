@@ -96,6 +96,7 @@ SOFTWARE.
 - Source figée : https://github.com/rsms/inter/releases/tag/v4.1
 - Licence : SIL Open Font License 1.1 (texte intégral dans `docs/ui/reference-screens/fonts/Inter-OFL.txt`)
 - Copyright 2020 The Inter Project Authors (https://github.com/rsms/inter)
+- Aussi convertie en tracés (graisse 650) pour le nom des logotypes `web/packages/design-tokens/brand/openbastion-{lockup,stacked}*.svg` : aucun fichier de police n'y est embarqué (voir `docs/licensing/brand-provenance.md`)
 
 ## IBM Plex Mono
 - Fichiers livrés : `web/packages/design-tokens/fonts/IBMPlexMono-{Regular,Medium,SemiBold}.woff2`
