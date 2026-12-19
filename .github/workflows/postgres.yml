@@ -183,6 +183,7 @@ jobs:
         env:
           OPENBASTION_VNC_REQUIRED: "1"
           OPENBASTION_SCREEN_BROWSER_REQUIRED: "1"
+          OPENBASTION_SHADOW_REDIS_CONTAINER: openbastion-shadow-redis-mtls
         run: |
           source "$RUNNER_TEMP/postgres-test-env.sh"
           set -a

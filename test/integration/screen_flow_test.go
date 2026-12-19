@@ -85,9 +85,42 @@ func pauseBrokerProcesses(t *testing.T, brokers []*mtlsProc) func() {
 	}
 }
 
-// waitForVideoRecorderGRPCReady proves the restarted recorder's gRPC service is
-// ready, not merely that its independent HTTP health listener has started. The
-// proxy's readiness gate calls this exact RPC before it can establish a session.
+// stopShadowRedisContainer injects a real Redis process loss into the PostgreSQL/TigerVNC
+// Shadow journey. The returned function restarts the same container and waits for its TCP
+// listener; the Gateway's next mTLS/ACL operation remains the authoritative recovery check.
+func stopShadowRedisContainer(t *testing.T) func() {
+	t.Helper()
+	container := os.Getenv("OPENBASTION_SHADOW_REDIS_CONTAINER")
+	if container == "" {
+		t.Fatal("real TigerVNC Shadow HA journey requires OPENBASTION_SHADOW_REDIS_CONTAINER")
+	}
+	if output, err := exec.Command("docker", "kill", container).CombinedOutput(); err != nil {
+		t.Fatalf("stop Shadow Redis process %s: %v: %s", container, err, output)
+	}
+	var once sync.Once
+	resume := func() {
+		once.Do(func() {
+			output, err := exec.Command("docker", "start", container).CombinedOutput()
+			if err != nil {
+				t.Errorf("restart Shadow Redis process %s: %v: %s", container, err, output)
+				return
+			}
+			address := os.Getenv("SHADOW_ATTACH_REDIS_ADDR")
+			waitUntil(t, 10*time.Second, "Shadow Redis TCP listener to recover", func() bool {
+				conn, dialErr := net.DialTimeout("tcp", address, 150*time.Millisecond)
+				if dialErr != nil {
+					return false
+				}
+				_ = conn.Close()
+				return true
+			})
+		})
+	}
+	t.Cleanup(resume)
+	return resume
+}
+
+// waitForProxyRecorderReady checks the long-lived Recorder connection held by a Proxy.
 func waitForProxyRecorderReady(t *testing.T, p *testPKI, endpoint string) {
 	t.Helper()
 	client := p.clientAs(t, mtls.AdminCLI)
@@ -641,9 +674,32 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 			if status != http.StatusOK {
 				t.Fatalf("real VNC requester consent: %d %s", status, raw)
 			}
-			resp, raw = haAPI.do(observerToken, http.MethodPost, "/sessions/"+sessionID+"/shadow-attach-ticket", nil)
+			// Redis is the production one-shot attach registry, not an optional cache.
+			// A real process loss must reject the ticket exchange without affecting the
+			// requester's established TigerVNC session; after Redis restarts, the same
+			// approved request can be attached through the shared store.
+			resumeRedis := stopShadowRedisContainer(t)
+			ownerKeysDuringRedisOutage := len(real.keySequence())
+			status, raw = haAPI.call(observerToken, http.MethodPost, "/sessions/"+sessionID+"/shadow-attach-ticket", nil)
+			if status != http.StatusServiceUnavailable {
+				t.Fatalf("Shadow attach ticket while Redis process is down: %d %s, want 503", status, raw)
+			}
+			if relay.openConnections() != 1 {
+				t.Fatalf("Redis outage changed the target connection count: got %d, want 1", relay.openConnections())
+			}
+			writeScreen(t, owner, inputKey(0x65, true))
+			writeScreen(t, owner, inputKey(0x65, false))
+			waitUntil(t, 5*time.Second, "requester input to continue during Shadow Redis outage", func() bool { return len(real.keySequence()) > ownerKeysDuringRedisOutage })
+			resumeRedis()
+
+			// Redis clients reconnect asynchronously after a transport failure. Retry the
+			// authoritative Gateway operation instead of treating TCP listen as readiness.
+			waitUntil(t, 10*time.Second, "Shadow attach registry operation to recover after Redis restart", func() bool {
+				resp, raw = haAPI.do(observerToken, http.MethodPost, "/sessions/"+sessionID+"/shadow-attach-ticket", nil)
+				return resp.StatusCode == http.StatusCreated
+			})
 			if resp.StatusCode != http.StatusCreated {
-				t.Fatalf("real VNC Shadow attach ticket: %d %s", resp.StatusCode, raw)
+				t.Fatalf("real VNC Shadow attach ticket after Redis recovery: %d %s", resp.StatusCode, raw)
 			}
 			var ticket struct {
 				Ticket string `json:"ticket"`
