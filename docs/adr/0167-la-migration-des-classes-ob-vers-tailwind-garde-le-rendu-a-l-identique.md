@@ -772,3 +772,13 @@
 - Contre-épreuve : la planche, sans la variante de focus de la barre ni la taille du titre de référence, donne 948 écarts (taille et boîte du titre, couleur du contour au focus des liens de la barre).
 - CSS construite : Admin UI de 157 758 à 158 504 octets, portail de 100 683 à 101 429 octets.
 - `make ui-test ui-build` est vert : 528 tests pour l'Admin UI, 319 pour le portail.
+
+**Note du 19 décembre 2026 (texte atténué et avis d'erreur teintés, choix du propriétaire)** — Ce changement est **visible** par choix : le propriétaire a demandé de teinter les deux classes restées sans effet (« Teinter les deux », 19 décembre 2026). Il ne suit donc pas la règle du rendu identique ; il en mesure l'étendue.
+- **`ob-muted`** (44 emplois, dont 41 dans le portail) n'avait jamais eu de règle. Elle est remplacée par `mutedTextClass` (`@openbastion/ui`), soit le jeton du texte secondaire. Le contraste mesuré atteint au moins 5,8:1 sur les surfaces des deux thèmes (6,2:1 sur blanc, 7,5:1 sur la surface sombre). Le jeton tertiaire est écarté : 2,56:1 sur blanc, sous le seuil WCAG AA. Choix réversible.
+- **Les avis d'erreur dessinés en élément simple** avec `noticeClass` (jadis `ob-notice--error`, sans règle) deviennent des `Alert` du ton `danger`. Ils sont six : relevé d'activité, réconciliation des injections, « Mes sessions », revues break-glass, connexion et retour OIDC du portail. Ils gardent leur rôle `alert`, et gagnent `data-slot="alert"`, `data-tone="danger"` et `aria-live="assertive"`. Contraste du texte d'erreur sur son fond : 5,85:1 en clair, 6,20:1 en sombre.
+- La CSS construite ne change pas à l'octet près : les utilitaires existaient déjà, seul le balisage change.
+- **Garde :** `muted-and-error-tones.test.ts` refuse `ob-muted` dans le code des sources et un avis `role="alert"` dessiné avec la seule classe non teintée. Il exige que `mutedTextClass` soit le texte secondaire. Ses deux tests échouent quand on réintroduit l'un ou l'autre.
+- Mesures :
+  - Routes de l'Admin UI, comparées à la famille 44 : 1 515 écarts sur 95 009 relevés, tous sur cinq éléments. Ce sont les deux avis d'erreur que les routes rendent (« Mes sessions », revues break-glass) avec leur paragraphe, et un texte atténué du relevé d'activité. Ils ne portent que sur des couleurs : texte et couleurs qui en dérivent, bordure, fond. Sous couleurs forcées, seules des couleurs dérivées non affichées changent ; le texte garde la couleur imposée.
+  - Le portail n'a pas de banc de routes. Une planche avant/après (texte atténué, aide d'un champ, identifiant, avis d'erreur ; clair et sombre) montre le changement voulu, et ses 319 tests passent.
+- `make ui-test ui-build` est vert : 530 tests pour l'Admin UI, 319 pour le portail.

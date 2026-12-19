@@ -7520,3 +7520,16 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
   - Contre-épreuve : 948 écarts sans la variante de focus ni la taille du titre ; la garde échoue sur les anciennes sources (3 tests).
   - `make ui-test ui-build` vert (528, 319).
 - **Suite** : les décisions du propriétaire sur `ob-muted` (33 emplois, sans règle) et les avis `ob-notice--error` (sans teinte).
+
+## 19 décembre 2026 — Texte atténué et avis d'erreur teintés (choix du propriétaire)
+
+- **Fait** : `ob-muted` (44 emplois, sans règle) devient `mutedTextClass` (texte secondaire). Les six avis d'erreur dessinés avec la seule `noticeClass` deviennent des `Alert` du ton `danger`. Changement visible, demandé (« Teinter les deux »).
+- **Décidé** : le texte secondaire plutôt que le tertiaire. Le tertiaire n'atteint que 2,56:1 sur blanc ; le secondaire atteint au moins 5,8:1 dans les deux thèmes (choix réversible).
+- **Constaté** : `portal.css` nomme `--ob-color-text-muted`, une variable qu'aucune feuille ne définit (chemin SFTP, état du terminal) ; ces deux règles n'ont pas d'effet. Hors de ce changement.
+- **Vérifié** :
+  - Routes de l'Admin UI : 1 515 écarts sur 95 009 relevés, tous sur les cinq éléments attendus (deux avis et leur paragraphe, un texte atténué), et seulement des couleurs.
+  - Planche avant/après du portail en clair et en sombre.
+  - Garde `muted-and-error-tones.test.ts` : rouge quand on réintroduit l'un ou l'autre.
+  - CSS construite identique à l'octet.
+  - `make ui-test ui-build` vert (530, 319).
+- **Suite** : rien d'ouvert sur la migration Tailwind ; les deux règles mortes de `portal.css` sont à trancher.

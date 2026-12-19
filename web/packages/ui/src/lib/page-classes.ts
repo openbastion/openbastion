@@ -31,6 +31,11 @@ export const pageHintsClass = "grid gap-[0.35rem] min-w-0";
 export const pageHintsSummaryClass = "w-fit [padding:0.15rem_0] text-accent text-[0.86rem] font-[600] cursor-pointer [&:hover]:underline focus-visible:[outline:2px_solid_var(--ob-color-focus)] focus-visible:[outline-offset:2px] focus-visible:rounded-sm";
 export const pageSubtitleClass = "max-w-[68ch] text-fg-secondary text-[length:var(--ob-reference-page-subtitle-size)] leading-[1.45]";
 export const hintClass = "max-w-[68ch] text-fg-tertiary text-[0.88rem]";
+// Muted text: a screen's secondary sentence (an introduction, a field's help, an identifier's label).
+// The secondary text token, which keeps WCAG AA contrast on every surface of both themes (5.8:1 and more);
+// the tertiary one does not on light surfaces (2.4:1). It replaces `ob-muted`, a class no rule had ever
+// defined, which drew nothing: tinting it was the owner's choice (ADR-0167, 19 December 2026).
+export const mutedTextClass = "text-fg-secondary";
 export const formActionsClass = "flex flex-wrap gap-[0.5rem] justify-end";
 // `clip` and `border: 0`, as the rule it replaces: Tailwind's own screen-reader utility sets
 // `clip-path` and `border-width` instead (a utility named here would be built: the scanner reads comments).

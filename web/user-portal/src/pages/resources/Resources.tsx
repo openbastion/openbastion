@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
-import { Alert, Badge, Button, surfaceClass, Input, Select, Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@openbastion/ui";
+import { Alert, Badge, Button, surfaceClass, Input, Select, Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow, mutedTextClass } from "@openbastion/ui";
 import { text } from "../../shared/text";
 import { matches, type Catalogue } from "./catalogue";
 import { CatalogueProblem } from "./CatalogueProblem";
@@ -80,7 +80,7 @@ export function Resources({ api, requester, catalogue, onReload, onSignOut }: { 
     const action = actionFor(account);
     if (sessionRead !== "ready") return <Button type="button" variant="primary" disabled>{action.label}</Button>;
     if (action.kind === "resume") return <ResumeSessionAction api={api} session={action.session} accountName={account.name || account.id} />;
-    if (action.kind === "none") return <span className="ob-muted">{action.label}</span>;
+    if (action.kind === "none") return <span className={mutedTextClass}>{action.label}</span>;
     return <Button type="button" variant="primary" onClick={() => navigate(action.path)}>{action.label}</Button>;
   };
 
@@ -90,12 +90,12 @@ export function Resources({ api, requester, catalogue, onReload, onSignOut }: { 
         <h1 id="portal-resources-title">{text.resources.title}</h1>
         <Button type="button" variant="secondary" onClick={onReload} disabled={loading}>{text.resources.reload}</Button>
       </div>
-      <p className="ob-muted">{text.resources.intro}</p>
+      <p className={mutedTextClass}>{text.resources.intro}</p>
       {loading ? <p role="status">{text.resources.loading}</p> : null}
       {catalogue.status === "ready" ? (
         <>
           {catalogue.truncated ? <Alert tone="warning">{text.resources.truncated}</Alert> : null}
-          {!favorites.persistent ? <p className="ob-muted" role="status">{text.resources.storageMemory}</p> : null}
+          {!favorites.persistent ? <p className={mutedTextClass} role="status">{text.resources.storageMemory}</p> : null}
           {catalogue.accounts.length === 0 ? <p role="status">{text.resources.empty}</p> : (
             <>
               <div className="portal-resource-controls">
@@ -119,7 +119,7 @@ export function Resources({ api, requester, catalogue, onReload, onSignOut }: { 
                   <Button type="button" variant={view === "table" ? "primary" : "secondary"} aria-pressed={view === "table"} onClick={() => setView("table")}>{text.resources.viewTable}</Button>
                 </div>
               </div>
-              <p role="status" className="ob-muted">{text.resources.shown(shown.length, catalogue.accounts.length)}</p>
+              <p role="status" className={mutedTextClass}>{text.resources.shown(shown.length, catalogue.accounts.length)}</p>
               {shown.length === 0 ? <div><p role="status">{query ? text.resources.noMatch : text.resources.noResults}</p><Button type="button" variant="ghost" onClick={clearFilters}>{text.resources.clearFilters}</Button></div> : null}
               {view === "cards" && shown.length > 0 ? (
                 <div className="portal-resource-grid">
@@ -152,7 +152,7 @@ export function Resources({ api, requester, catalogue, onReload, onSignOut }: { 
                   })}</TableBody>
                 </Table>
               ) : null}
-              {sessionRead === "unavailable" ? <p className="ob-muted">{text.resources.actionUnavailable}</p> : null}
+              {sessionRead === "unavailable" ? <p className={mutedTextClass}>{text.resources.actionUnavailable}</p> : null}
             </>
           )}
         </>
