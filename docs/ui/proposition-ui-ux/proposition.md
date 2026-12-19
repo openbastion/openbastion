@@ -333,7 +333,7 @@ Le proxy SSH n'accepte que le premier canal `session` : `direct-tcpip` et le tra
 | Écran | Comportements et états | Permissions |
 | --- | --- | --- |
 | `/requests` | Accordée, en attente, refusée d'emblée ; réponse incertaine : vérifier avant de renvoyer | Comptes de son catalogue ; pas de Break-Glass dans le portail |
-| `/approvals` | Décider avec confirmation ; `409` si déjà décidé | Approbateurs ; le serveur refuse ce qui n'est pas permis |
+| `/approvals` ([écran 14](ecrans/14-portail-approbations.md)) | Décider avec confirmation ; `409` si déjà décidé | Approbateurs ; le serveur refuse ce qui n'est pas permis |
 | `/activity` | Historique personnel | Ses propres événements |
 | `/profile` | Clés (renommer), appareils de confiance (révoquer), codes de récupération si activés | Son propre compte |
 

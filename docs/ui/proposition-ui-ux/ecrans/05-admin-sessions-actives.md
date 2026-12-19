@@ -18,6 +18,8 @@
 
 La vue `live` garde la file des demandes en attente (avec sa troncature), la recherche par identifiant, le panneau de détail (approuver, rejeter, retirer, terminer, écran) et le bouton « Nouvelle demande ». La liste des sessions actives s'y ajoute.
 
+La file « Demandes à décider » sert l'administrateur qui est aussi approbateur. Ce n'est pas la place ordinaire d'une décision : l'approbateur, en général le responsable du demandeur, décide dans le portail, rubrique Approbations ([écran 14](14-portail-approbations.md)). Les deux lisent la même liste du serveur (`GET /sessions?status=pending_approval`), qui ne montre que ce que l'appelant peut décider.
+
 ## Comportements et interactions
 
 - Titre : « Sessions actives que vous pouvez consulter ». La liste n'est pas « toutes les sessions du parc ».
