@@ -121,8 +121,10 @@ jobs:
           mkdir -p "$dir/server" "$dir/client" "$dir/acl"
           cp "$dir/ca.crt" "$dir/server/ca.crt"; cp "$dir/server.crt" "$dir/server/server.crt"; cp "$dir/server.key" "$dir/server/server.key"
           cp "$dir/ca.crt" "$dir/client/ca.crt"; cp "$dir/client.crt" "$dir/client/client.crt"; cp "$dir/client.key" "$dir/client/client.key"
-          sudo chown 999:1000 "$dir/server/server.key"
+          # Set the readable mode while the runner still owns the file; chown then
+          # transfers it to the Redis UID/GID without requiring a privileged chmod.
           chmod 640 "$dir/server/server.key"
+          sudo chown 999:1000 "$dir/server/server.key"
           chmod 600 "$dir/client/client.key"
           ssh_password="$(openssl rand -hex 32)"; ssh_key="$(openssl rand -base64 32 | tr -d '\n')"
           shadow_password="$(openssl rand -hex 32)"; shadow_key="$(openssl rand -base64 32 | tr -d '\n')"

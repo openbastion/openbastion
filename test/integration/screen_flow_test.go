@@ -981,6 +981,9 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 			t.Fatal("owner received no initial durable frame")
 		}
 		before := good.openConnections()
+		if before != 1 {
+			t.Fatalf("target connections before recorder outage = %d, want exactly one", before)
+		}
 		stopService(t, video.runningService)
 		// Keep producing framebuffer updates until the Proxy observes the broken gRPC
 		// stream. A single update can be consumed before TCP reports the process loss.
@@ -1003,7 +1006,7 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 		if end.endText != "recording_lost" {
 			t.Fatalf("screen after Video Recorder process loss: END=%q, want recording_lost", end.endText)
 		}
-		waitUntil(t, 5*time.Second, "the target connection to close after recorder loss", func() bool { return good.connections() < before })
+		waitUntil(t, 5*time.Second, "the target connection to close after recorder loss", func() bool { return good.openConnections() == 0 })
 		waitUntil(t, 5*time.Second, "the recording loss to be audited", func() bool { return audit.saw("session.recording_lost", id) })
 
 		// A new session cannot obtain an attach ticket while the durable recorder is absent.
