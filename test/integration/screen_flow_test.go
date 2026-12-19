@@ -1022,6 +1022,9 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 			if frame := readFrame(t, recorderObserver); len(frame.png) == 0 {
 				t.Fatal("recorder-loss observer received no acknowledged frame")
 			}
+			if relay.openConnections() != 1 {
+				t.Fatalf("Shadow observation opened another TigerVNC connection before recorder loss: got %d, want 1", relay.openConnections())
+			}
 			stopService(t, video.runningService)
 			recorderStopped := true
 			t.Cleanup(func() {
@@ -1057,6 +1060,7 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 			if shadowRecorderEnd.endText != "recording_lost" || ownerRecorderEnd.endText != "recording_lost" {
 				t.Fatalf("recorder process loss did not fail closed for both streams: shadow=%q owner=%q", shadowRecorderEnd.endText, ownerRecorderEnd.endText)
 			}
+			waitUntil(t, 5*time.Second, "Shadow recording loss to be durably audited", func() bool { return audit.saw("session.recording_lost", recorderSessionID) })
 			waitUntil(t, 5*time.Second, "TigerVNC target connection to close after Shadow recording loss", func() bool { return relay.openConnections() == 0 })
 			video = start("./services/recording-audit/video-recorder/cmd/video-recorder", "video", "18850", mtls.VideoRecorder, videoEnv...)
 			recorderStopped = false
