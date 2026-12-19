@@ -178,8 +178,11 @@ $logs = 'Microsoft-Windows-RemoteDesktopServices-RdpCoreTS/Operational',
         'Microsoft-Windows-RemoteDesktopServices-RdpCoreTS/Admin',
         'Microsoft-Windows-TerminalServices-RemoteConnectionManager/Operational',
         'Microsoft-Windows-TerminalServices-RemoteConnectionManager/Admin',
-        'Microsoft-Windows-TerminalServices-LocalSessionManager/Operational'
+        'Microsoft-Windows-TerminalServices-LocalSessionManager/Operational',
+        'Microsoft-Windows-GroupPolicy/Operational',
+        'Microsoft-Windows-User Profile Service/Operational'
 $system = "/q:*[System[Provider[@Name='TermDD' or @Name='Schannel' or @Name='Microsoft-Windows-TerminalServices-RemoteConnectionManager']]]"
+$security = "/q:*[System[(EventID=4624 or EventID=4625 or EventID=4768 or EventID=4769 or EventID=4771 or EventID=4776)]]"
 while ($true) {
   foreach ($log in $logs) {
     $base = Join-Path $out ($log -replace '[/ ]', '_')
@@ -188,6 +191,10 @@ while ($true) {
   }
   wevtutil qe System $system /c:400 /rd:true /f:text 2>&1 | Out-File (Join-Path $out 'System-rdp.txt') -Encoding utf8
   wevtutil qe System $system /c:400 /rd:true /f:xml 2>&1 | Out-File (Join-Path $out 'System-rdp.xml') -Encoding utf8
+  # The Kerberos interop target is also its own domain controller. Capture the GPO/profile
+  # stages and only the authentication-related Security events; never dump the whole Security log.
+  wevtutil qe Security $security /c:400 /rd:true /f:text 2>&1 | Out-File (Join-Path $out 'Security-logon.txt') -Encoding utf8
+  wevtutil qe Security $security /c:400 /rd:true /f:xml 2>&1 | Out-File (Join-Path $out 'Security-logon.xml') -Encoding utf8
   # What the keyboard test saved from Notepad (ADR-0088): the text the target read from the keys.
   # Where Notepad saves depends on how it was started (PR #97: not in Documents), so the file is
   # looked for, the latest written taken, and where it was found written down. Desktop\Shared is the
