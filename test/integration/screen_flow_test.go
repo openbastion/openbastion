@@ -744,8 +744,12 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 			// and budget reservation are closed rather than leaving an unreachable active
 			// observer. A fresh step-up, request and requester consent are required before
 			// issuing a new one-shot capability after Redis recovers.
-			lastRedisRecoveryTOTPStep := time.Now().Unix() / 30
-			waitUntil(t, 65*time.Second, "a fresh TOTP step after Redis recovery", func() bool { return time.Now().Unix()/30 > lastRedisRecoveryTOTPStep })
+			// The initial MFA proof used the enrollment step plus one (the allowed
+			// forward-skew step). Wait beyond that exact step, not merely beyond the
+			// wall-clock step at Redis recovery, so account-wide TOTP replay protection
+			// cannot reject the retry as a replay of the earlier proof.
+			lastConsumedTOTPStep := observerEnrollment + 1
+			waitUntil(t, 65*time.Second, "a TOTP step newer than the initial Shadow proof after Redis recovery", func() bool { return time.Now().Unix()/30 > lastConsumedTOTPStep })
 			resp, raw = haAPI.do(observerToken, http.MethodPost, "/sessions/"+sessionID+"/shadow-step-up", nil)
 			if resp.StatusCode != http.StatusOK {
 				t.Fatalf("Shadow step-up after Redis recovery: %d %s", resp.StatusCode, raw)
