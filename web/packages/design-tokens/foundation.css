@@ -148,6 +148,8 @@
   --ob-color-bg-surface-muted: var(--ob-palette-surface-muted);
   --ob-color-bg-surface-subtle: var(--ob-palette-surface-subtle);
   --ob-color-bg-surface-raised: var(--ob-palette-neutral-0);
+  /* A selected tab of the remote-screen workspace: the plain surface, which the focus outline marks. */
+  --ob-color-bg-selected: var(--ob-color-bg-surface);
   --ob-color-text-primary: var(--ob-palette-neutral-900);
   --ob-color-text-secondary: var(--ob-palette-neutral-500);
   --ob-color-text-tertiary: var(--ob-palette-neutral-400);
@@ -168,6 +170,8 @@
   --ob-color-status-info-subtle: var(--ob-palette-blue-50);
   --ob-color-status-success: var(--ob-palette-green-800);
   --ob-color-status-success-subtle: var(--ob-palette-green-100);
+  /* The words of a "recorded" mark keep the primary text; only its dot carries the success green. */
+  --ob-color-status-success-text: var(--ob-color-text-primary);
   --ob-color-status-warning: var(--ob-palette-amber-800);
   --ob-color-status-warning-subtle: var(--ob-palette-amber-100);
   --ob-color-status-danger: var(--ob-palette-red-700);
