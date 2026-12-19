@@ -47,6 +47,9 @@ import (
 	"github.com/coder/websocket"
 	"github.com/openbastion/openbastion/pkg/mtls"
 	"github.com/openbastion/openbastion/pkg/mtls/pki"
+	recordingv1 "github.com/openbastion/openbastion/proto/recording/v1"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials"
 )
 
 // pauseBrokerProcesses simulates a complete Broker/renewal partition while leaving the
@@ -80,6 +83,44 @@ func pauseBrokerProcesses(t *testing.T, brokers []*mtlsProc) func() {
 			}
 		})
 	}
+}
+
+// waitForVideoRecorderGRPCReady proves the restarted recorder's gRPC service is
+// ready, not merely that its independent HTTP health listener has started. The
+// proxy's readiness gate calls this exact RPC before it can establish a session.
+func waitForVideoRecorderGRPCReady(t *testing.T, p *testPKI, endpoint string) {
+	t.Helper()
+	runtime, err := mtls.SetupWith(mtls.RDPVNCProxy, mtls.Settings{
+		Mode: mtls.Required, CertFile: pki.CertFile(p.dir, mtls.RDPVNCProxy),
+		KeyFile: pki.KeyFile(p.dir, mtls.RDPVNCProxy), CAFile: pki.CAFile(p.dir),
+		TrustDomain: mtlsDomain, ReloadInterval: mtls.DefaultReloadInterval,
+	})
+	if err != nil {
+		t.Fatalf("configure Video Recorder readiness probe identity: %v", err)
+	}
+	tlsConfig, err := runtime.GRPCClientTLS(mtls.Peer{URL: endpoint, Service: mtls.VideoRecorder})
+	if err != nil {
+		t.Fatalf("configure Video Recorder readiness probe TLS: %v", err)
+	}
+	conn, err := grpc.NewClient(strings.TrimPrefix(endpoint, "https://"), grpc.WithTransportCredentials(credentials.NewTLS(tlsConfig)))
+	if err != nil {
+		t.Fatalf("create Video Recorder readiness probe: %v", err)
+	}
+	defer conn.Close()
+	client := recordingv1.NewVideoRecordingClient(conn)
+	deadline := time.Now().Add(10 * time.Second)
+	var lastErr error
+	for time.Now().Before(deadline) {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		response, callErr := client.CheckReadiness(ctx, &recordingv1.CheckVideoRecorderReadinessRequest{})
+		cancel()
+		if callErr == nil && response != nil && response.GetReady() {
+			return
+		}
+		lastErr = callErr
+		time.Sleep(100 * time.Millisecond)
+	}
+	t.Fatalf("restarted Video Recorder gRPC readiness did not recover: %v", lastErr)
 }
 
 func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t *testing.T) {
@@ -559,9 +600,10 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 			if err := brokerAudit.cmd.Process.Kill(); err != nil {
 				t.Fatalf("stop Broker Audit Service: %v", err)
 			}
-			if err := brokerAudit.cmd.Wait(); err != nil {
-				t.Fatalf("wait for stopped Broker Audit Service: %v", err)
-			}
+			// Kill is the fault being injected; Wait consequently returns an ExitError
+			// for SIGKILL. Reap the child without treating that expected status as a test
+			// failure, then restart the same service below.
+			_ = brokerAudit.cmd.Wait()
 			baselineDuringAuditOutage := len(real.keySequence())
 			status, raw = haAPI.call(observerToken, http.MethodPost, "/sessions/"+sessionID+"/shadow-requests", map[string]any{
 				"justification": "Audit outage fail-closed probe", "ticketReference": "INC-ADR-0205-AUDIT-OUTAGE",
@@ -1023,6 +1065,7 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 
 		// Restart the same binary against the same PostgreSQL, object store and KEK.
 		video = start("./services/recording-audit/video-recorder/cmd/video-recorder", "video", "18850", mtls.VideoRecorder, videoEnv...)
+		waitForVideoRecorderGRPCReady(t, p, videoGRPCURL)
 		recoveredID := newSession(t, "screen_good")
 		recoveredAttach := api.connect(operatorToken, recoveredID)
 		recovered := dialScreen(t, gatewayURL, recoveredAttach.path, recoveredAttach.cookie)
