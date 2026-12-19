@@ -28,4 +28,4 @@ Le symbole et les logotypes de `web/packages/design-tokens/brand/` sont des cré
 
 ## Inventaire des Agent Skills
 
-Voir l'[inventaire de provenance](skills-provenance.md), le [manifeste vérifiable](skills-provenance.json) et les [notices tierces](../../THIRD_PARTY_NOTICES.md). L'inventaire distingue 85 compétences importées sous MIT et 10 compétences originales OpenBastion sous AGPL-3.0-only. Les écarts locaux par rapport aux sources amont sont explicitement documentés ; aucune compétence n'est déclarée originale ou tierce sans rattachement à une source ou à un historique Git.
+Voir l'[inventaire de provenance](skills-provenance.md), le [manifeste vérifiable](skills-provenance.json) et les [notices tierces](../../THIRD_PARTY_NOTICES.md). L'inventaire distingue 86 compétences importées sous MIT et 10 compétences originales OpenBastion sous AGPL-3.0-only. Les écarts locaux par rapport aux sources amont sont explicitement documentés ; aucune compétence n'est déclarée originale ou tierce sans rattachement à une source ou à un historique Git.
