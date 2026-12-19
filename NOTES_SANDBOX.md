@@ -1,5 +1,23 @@
 # Notes sur les contraintes de cet environnement de build
 
+## 2026-12-19 — La Vue d'ensemble nomme « Demandes à décider » sa liste de demandes
+
+Dans l'Admin UI, la Vue d'ensemble désignait la même file sous deux noms :
+l'indicateur « Demandes en attente » et le tableau « Demandes à traiter », alors
+que la page Sessions l'appelle « Demandes à décider » (`sessions.live.queueTitle`).
+Les deux libellés de `overview` prennent ce nom, en français et en anglais
+(« Requests to decide »). Les descriptions, actions, en-têtes de colonnes et le
+message de liste vide ne changent pas. Issu d'un audit `/improve-ui` de la Vue
+d'ensemble.
+
+Validation :
+- `overview.test.tsx` vérifie que « Demandes à décider » apparaît deux fois
+  (indicateur et titre du tableau) ; il est rouge avec l'ancien `fr.ts` ;
+- `make ui-test ui-build` passe (Admin UI 545, User Portal 333) ;
+  `make ui-icons ui-tokens-test` et `make license-check` passent.
+
+Limite : seuls les libellés changent ; le portail n'est pas concerné.
+
 ## 2026-12-19 — « Mes demandes » colore le statut comme « Mes sessions »
 
 Dans le portail, le badge de statut de « Mes demandes » était toujours neutre,

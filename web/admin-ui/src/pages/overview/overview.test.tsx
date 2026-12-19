@@ -21,6 +21,7 @@ describe("Overview — ADR-0073 UX-04", () => {
     expect(screen.getByRole("group", { name: "Indicateurs opérationnels" }).getAttribute("data-slot")).toBe("dashboard-metrics");
     expect((await screen.findAllByText("8")).length).toBeGreaterThan(0);
     expect(screen.getByText("3")).toBeTruthy();
+    expect(screen.getAllByText("Demandes à décider")).toHaveLength(2);
     expect(screen.getAllByText("1").length).toBeGreaterThan(0);
     expect(screen.getByText(/L’analyse porte sur 1 comptes chargés sur 8/)).toBeTruthy();
     expect(calls.map((call) => call.path)).toEqual([
