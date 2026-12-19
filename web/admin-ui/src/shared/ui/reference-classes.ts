@@ -53,8 +53,8 @@ export const referencePagerClass = [
   "[&_button:hover:not(:disabled)]:bg-surface-muted",
   "[&_button[aria-current=page]]:text-accent [&_button[aria-current=page]]:bg-accent-subtle [&_button[aria-current=page]]:font-[700]",
   "[&_button:disabled]:text-fg-tertiary [&_button:disabled]:cursor-not-allowed",
-  // styles.css's button:hover (0,1,1) also reaches a disabled button and came after the pager's rule;
-  // the utility comes before it, so the disabled hover takes one more notch (0,3,1).
+  // The page's button:hover (0,1,1) also reaches a disabled button and came after the pager's rule (in
+  // foundation.css since family 40, it comes before); the disabled hover takes one more notch (0,3,1).
   "[&_button:hover:disabled]:bg-transparent [&_button:hover:disabled]:[border-color:currentColor]",
   "[&_button:focus-visible]:[outline:2px_solid_var(--ob-color-focus)] [&_button:focus-visible]:[outline-offset:1px]",
 ].join(" ");
