@@ -47,6 +47,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/openbastion/openbastion/pkg/mtls"
 	"github.com/openbastion/openbastion/pkg/mtls/pki"
+	"github.com/openbastion/openbastion/pkg/screenstream"
 	recordingv1 "github.com/openbastion/openbastion/proto/recording/v1"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
@@ -1470,7 +1471,7 @@ func readUntilEndWithin(t *testing.T, conn *websocket.Conn, limit time.Duration)
 }
 
 // readUntilEndWithoutFramesWithin enforces that a recorder outage never leaks a
-// framebuffer update to either the owner or Shadow observer after the last ACK.
+// keyframe or delta update to either stream after the last durable ACK.
 func readUntilEndWithoutFramesWithin(t *testing.T, conn *websocket.Conn, limit time.Duration) screenMessage {
 	t.Helper()
 	deadline := time.Now().Add(limit)
@@ -1480,8 +1481,8 @@ func readUntilEndWithoutFramesWithin(t *testing.T, conn *websocket.Conn, limit t
 			t.Fatalf("waiting for screen END without unrecorded frames exceeded %s", limit)
 		}
 		m := readScreenWithin(t, conn, remaining)
-		if m.kind == 1 {
-			t.Fatal("received a framebuffer update after durable Video Recorder loss")
+		if m.kind == byte(screenstream.TypeFrame) || m.kind == byte(screenstream.TypeFrameDelta) {
+			t.Fatalf("received unrecorded screen content (message kind %d) after durable Video Recorder loss", m.kind)
 		}
 		if m.kind == 3 {
 			return m
