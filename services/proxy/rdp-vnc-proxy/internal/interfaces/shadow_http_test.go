@@ -175,7 +175,6 @@ func TestEstablishAndRevokeShadowAttachmentUseOneUseProxyOnlyTicket(t *testing.T
 	if _, err := s.shadowPending.Consume(ticket, now.Add(time.Second)); err == nil {
 		t.Fatal("revoked ticket still valid")
 	}
-	<-sub.Frames() // HELLO
 	if end, ok := <-sub.Frames(); !ok || end.Type != screenstream.TypeEnd || end.EndCode != screenstream.EndCodeSessionRevoked {
 		t.Fatalf("observer was not closed: %+v open=%v", end, ok)
 	}

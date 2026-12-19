@@ -109,6 +109,8 @@ func TestShadowObserverHubRejectsDuplicateAndClosesOnRevokeOrEnd(t *testing.T) {
 		t.Fatalf("duplicate observer: %v", err)
 	}
 	<-first.Frames() // HELLO
+	// A frame already queued for the observer must not cross the explicit revoke boundary.
+	hub.Publish("s", screenstream.Message{Type: screenstream.TypeFrame, Sequence: 1, Timestamp: now, Width: 1, Height: 1, PNG: []byte("queued-before-revoke")})
 	if n := hub.Revoke("s", "r"); n != 1 {
 		t.Fatalf("revoked %d observers", n)
 	}

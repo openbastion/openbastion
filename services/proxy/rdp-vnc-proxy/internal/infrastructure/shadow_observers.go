@@ -318,6 +318,10 @@ func (h *ShadowObserverHub) Disarm(sessionID, requestID string) int {
 	}
 	removed := 0
 	for id, observer := range state.observers {
+		// Revocation is an immediate confidentiality boundary: discard queued frames
+		// before publishing the terminal marker, rather than draining stale content
+		// to a client whose observation has already been revoked.
+		drainShadowObserver(observer.frames)
 		sendShadowEndMessage(observer.frames, screenstream.Message{Type: screenstream.TypeEnd, Sequence: state.lastSequence + 1, Timestamp: time.Now().UTC(), EndCode: screenstream.EndCodeSessionRevoked, Text: "shadow_revoked"})
 		delete(state.observers, id)
 		removed++
