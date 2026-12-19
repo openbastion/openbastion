@@ -28,6 +28,28 @@ func (noopAudit) EmitEvent(context.Context, string, string, string, bool) error 
 func testHTTPServer(gate readyGate) *HTTPServer {
 	return (&HTTPServer{pending: infrastructure.NewPendingScreenSessions(), listener: proxycore.NewListener(nil, proxycore.NewTerminator(noopAudit{})), gate: gate, endpoint: "rdp-vnc-proxy:8090"}).WithShadowObservers(infrastructure.NewPendingShadowSessions(), infrastructure.NewShadowObserverHub())
 }
+func TestReadyReportsTheRecorderDependencyUsedBySessionAdmission(t *testing.T) {
+	s := testHTTPServer(readyGate{})
+	w := httptest.NewRecorder()
+	s.ready(w, httptest.NewRequest(http.MethodGet, "/readyz", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("ready recorder status=%d body=%s", w.Code, w.Body.String())
+	}
+
+	s.gate = readyGate{err: context.DeadlineExceeded}
+	w = httptest.NewRecorder()
+	s.ready(w, httptest.NewRequest(http.MethodGet, "/readyz", nil))
+	if w.Code != http.StatusServiceUnavailable {
+		t.Fatalf("unready recorder status=%d body=%s", w.Code, w.Body.String())
+	}
+
+	w = httptest.NewRecorder()
+	s.ready(w, httptest.NewRequest(http.MethodPost, "/readyz", nil))
+	if w.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("non-GET readiness status=%d body=%s", w.Code, w.Body.String())
+	}
+}
+
 func TestEstablishSessionIssuesOneUseVNCOnlyTicket(t *testing.T) {
 	s := testHTTPServer(readyGate{})
 	w := httptest.NewRecorder()

@@ -88,6 +88,15 @@ func pauseBrokerProcesses(t *testing.T, brokers []*mtlsProc) func() {
 // waitForVideoRecorderGRPCReady proves the restarted recorder's gRPC service is
 // ready, not merely that its independent HTTP health listener has started. The
 // proxy's readiness gate calls this exact RPC before it can establish a session.
+func waitForProxyRecorderReady(t *testing.T, p *testPKI, endpoint string) {
+	t.Helper()
+	client := p.clientAs(t, mtls.AdminCLI)
+	waitUntil(t, 10*time.Second, "the proxy's own Video Recorder gRPC connection to recover at "+endpoint, func() bool {
+		status, _, err := call(client, http.MethodGet, endpoint+"/readyz", nil)
+		return err == nil && status == http.StatusOK
+	})
+}
+
 func waitForVideoRecorderGRPCReady(t *testing.T, p *testPKI, endpoint string) {
 	t.Helper()
 	runtime, err := mtls.SetupWith(mtls.RDPVNCProxy, mtls.Settings{
@@ -1066,6 +1075,12 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 		// Restart the same binary against the same PostgreSQL, object store and KEK.
 		video = start("./services/recording-audit/video-recorder/cmd/video-recorder", "video", "18850", mtls.VideoRecorder, videoEnv...)
 		waitForVideoRecorderGRPCReady(t, p, videoGRPCURL)
+		// The independent gRPC probe proves the restarted service is alive. Each
+		// proxy must also prove that its existing, long-lived gRPC ClientConn has
+		// recovered; a fresh probe alone cannot establish that after a process loss.
+		for _, endpoint := range strings.Split(screenProxyURLs, ",") {
+			waitForProxyRecorderReady(t, p, endpoint)
+		}
 		recoveredID := newSession(t, "screen_good")
 		recoveredAttach := api.connect(operatorToken, recoveredID)
 		recovered := dialScreen(t, gatewayURL, recoveredAttach.path, recoveredAttach.cookie)

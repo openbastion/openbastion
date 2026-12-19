@@ -78,6 +78,7 @@ func (s *HTTPServer) WithShadowEndReporter(reporter interface {
 func (s *HTTPServer) Routes() *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) })
+	mux.HandleFunc("/readyz", s.ready)
 	mux.HandleFunc("/internal/v1/establish-session", s.establish)
 	mux.HandleFunc("/internal/v1/revoke-session", s.revoke)
 	mux.HandleFunc("/internal/v1/inject-vault-secret", s.injectVaultSecret)
@@ -106,6 +107,32 @@ type establishRequest struct {
 type establishResponse struct {
 	ProxyEndpoint    string `json:"proxy_endpoint"`
 	ConnectionTicket string `json:"connection_ticket"`
+}
+
+// ready reports whether this proxy's own recorder connection can accept a new
+// durable recording. Unlike /healthz, it exercises the same gRPC client used by
+// session admission, so load balancers and recovery tests can observe dependency
+// recovery on each replica rather than probing the recorder through a new client.
+func (s *HTTPServer) ready(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if s.gate == nil {
+		http.Error(w, "recording unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	// A restarted Recorder may still be in the gRPC client connection backoff
+	// after its own readiness endpoint is healthy. Keep establishment bounded,
+	// but allow that existing mTLS channel to reconnect before refusing the
+	// session; no Vault scope or target connection is created until Ready passes.
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+	if err := s.gate.Ready(ctx); err != nil {
+		http.Error(w, "recording unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	w.WriteHeader(http.StatusOK)
 }
 
 func (s *HTTPServer) establish(w http.ResponseWriter, r *http.Request) {
