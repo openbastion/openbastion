@@ -57,6 +57,7 @@ func (s *HTTPServer) Routes() *http.ServeMux {
 	mux.HandleFunc("/vault/v1/accounts", s.handleListAccounts)          // exact path — distinct ServeMux pattern from the subtree below
 	mux.HandleFunc("/vault/v1/usable-accounts", s.handleUsableAccounts) // ADR-0161
 	mux.HandleFunc("/vault/v1/accounts/", s.handleAccountItem)          // subtree — GET and DELETE by id
+	mux.HandleFunc("/vault/v1/shadow-policy/", s.handleGetShadowPolicy) // runtime policy, Session Broker only
 	mux.HandleFunc("/healthz", s.handleHealthz)
 	if s.metrics != nil {
 		mux.Handle("/metrics", s.metrics)
@@ -199,7 +200,7 @@ func writeAdminError(w http.ResponseWriter, what string, err error) {
 		errors.Is(err, domain.ErrRotationInProgress), errors.Is(err, application.ErrRotationOff),
 		// What the target answered: an administrator configured it, and needs it to act.
 		errors.Is(err, application.ErrRotationRefused), errors.Is(err, application.ErrRotationUnverified),
-		errors.Is(err, domain.ErrInvalidScreenProfile), errors.Is(err, application.ErrNotRDP), errors.Is(err, application.ErrNotSSH),
+		errors.Is(err, domain.ErrInvalidScreenProfile), errors.Is(err, domain.ErrInvalidShadowPolicy), errors.Is(err, application.ErrNotRDP), errors.Is(err, application.ErrNotSSH),
 		errors.Is(err, domain.ErrInvalidKerberos), errors.Is(err, application.ErrKerberosNotRDP), errors.Is(err, application.ErrKerberosNeedsName), errors.Is(err, sshtunnel.ErrInvalidPolicy):
 		msg = err.Error()
 	default:
@@ -234,7 +235,7 @@ func adminErrorStatus(err error) int {
 	case errors.Is(err, domain.ErrAlreadyExists):
 		return http.StatusConflict
 	case errors.Is(err, application.ErrBadHostKey), errors.Is(err, application.ErrBadTLSPin), errors.Is(err, application.ErrBadTargetDomain), errors.Is(err, application.ErrUnsupportedProtocol), errors.Is(err, application.ErrBadRotationInterval),
-		errors.Is(err, domain.ErrInvalidScreenProfile), errors.Is(err, application.ErrNotRDP), errors.Is(err, application.ErrNotSSH),
+		errors.Is(err, domain.ErrInvalidScreenProfile), errors.Is(err, domain.ErrInvalidShadowPolicy), errors.Is(err, application.ErrNotRDP), errors.Is(err, application.ErrNotSSH),
 		errors.Is(err, domain.ErrInvalidKerberos), errors.Is(err, application.ErrKerberosNotRDP), errors.Is(err, sshtunnel.ErrInvalidPolicy):
 		return http.StatusBadRequest
 	case errors.Is(err, application.ErrAccessDenied):
@@ -445,6 +446,10 @@ func (s *HTTPServer) handleAccountItem(w http.ResponseWriter, r *http.Request) {
 	}
 	if accountID, ok := strings.CutSuffix(id, "/ssh-tunnel-policy"); ok {
 		s.handleSetSSHTunnelPolicy(w, r, accountID)
+		return
+	}
+	if accountID, ok := strings.CutSuffix(id, "/shadow-policy"); ok {
+		s.handleAccountShadowPolicy(w, r, accountID)
 		return
 	}
 	if accountID, ok := strings.CutSuffix(id, "/kerberos"); ok {
@@ -704,6 +709,93 @@ func (s *HTTPServer) handleSetSSHTunnelPolicy(w http.ResponseWriter, r *http.Req
 		return
 	}
 	writeJSON(w, map[string]sshtunnel.Policy{"sshTunnelPolicy": policy})
+}
+
+// -- Shadow policy (ADR-0205): runtime read is a dedicated Broker-only route. ----------------
+
+type shadowPolicyRequest struct {
+	Enabled                *bool    `json:"enabled"`
+	ConsentRequired        *bool    `json:"consentRequired"`
+	DefaultDurationMinutes *int     `json:"defaultDurationMinutes"`
+	ActorRoles             []string `json:"actorRoles"`
+	ActorID                string   `json:"actorId"`
+}
+
+type shadowPolicyRuntimeResponse struct {
+	AccountID              string `json:"account_id"`
+	Enabled                bool   `json:"enabled"`
+	ConsentRequired        bool   `json:"consent_required"`
+	DefaultDurationMinutes int    `json:"default_duration_minutes"`
+	MaxDurationMinutes     int    `json:"max_duration_minutes"`
+}
+
+func (s *HTTPServer) handleGetShadowPolicy(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	accountID := strings.TrimPrefix(r.URL.Path, "/vault/v1/shadow-policy/")
+	if accountID == "" || strings.Contains(accountID, "/") {
+		http.Error(w, "missing account id", http.StatusBadRequest)
+		return
+	}
+	policy, err := s.svc.GetShadowPolicy(r.Context(), accountID)
+	if err != nil {
+		writeAdminError(w, "reading Shadow policy for account "+accountID, err)
+		return
+	}
+	writeJSON(w, shadowPolicyRuntimeResponse{
+		AccountID: accountID, Enabled: policy.Enabled, ConsentRequired: policy.ConsentRequired,
+		DefaultDurationMinutes: policy.DefaultDurationMinutes, MaxDurationMinutes: domain.ShadowMaxDurationMinutes,
+	})
+}
+
+func (s *HTTPServer) handleAccountShadowPolicy(w http.ResponseWriter, r *http.Request, accountID string) {
+	switch r.Method {
+	case http.MethodGet:
+		policy, err := s.svc.GetShadowPolicyForAdmin(r.Context(), splitCommaList(r.URL.Query().Get("actorRoles")), accountID)
+		if err != nil {
+			writeAdminError(w, "reading Shadow policy for account "+accountID, err)
+			return
+		}
+		writeJSON(w, map[string]any{
+			"accountId":              accountID,
+			"enabled":                policy.Enabled,
+			"consentRequired":        policy.ConsentRequired,
+			"defaultDurationMinutes": policy.DefaultDurationMinutes,
+			"maxDurationMinutes":     domain.ShadowMaxDurationMinutes,
+		})
+	case http.MethodPut:
+		s.handleSetShadowPolicy(w, r, accountID)
+	default:
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+	}
+}
+
+func (s *HTTPServer) handleSetShadowPolicy(w http.ResponseWriter, r *http.Request, accountID string) {
+	if r.Method != http.MethodPut {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var req shadowPolicyRequest
+	dec := json.NewDecoder(io.LimitReader(r.Body, 16<<10))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&req); err != nil || req.Enabled == nil || req.ConsentRequired == nil || req.DefaultDurationMinutes == nil {
+		http.Error(w, "the body requires enabled, consentRequired and defaultDurationMinutes", http.StatusBadRequest)
+		return
+	}
+	policy := domain.ShadowPolicy{Enabled: *req.Enabled, ConsentRequired: *req.ConsentRequired, DefaultDurationMinutes: *req.DefaultDurationMinutes}
+	if err := s.svc.SetShadowPolicy(r.Context(), req.ActorID, req.ActorRoles, accountID, policy); err != nil {
+		writeAdminError(w, "setting Shadow policy for account "+accountID, err)
+		return
+	}
+	writeJSON(w, map[string]any{
+		"accountId":              accountID,
+		"enabled":                policy.Enabled,
+		"consentRequired":        policy.ConsentRequired,
+		"defaultDurationMinutes": policy.DefaultDurationMinutes,
+		"maxDurationMinutes":     domain.ShadowMaxDurationMinutes,
+	})
 }
 
 // -- PUT /vault/v1/accounts/{id}/kerberos (ADR-0100), from the Gateway --------------

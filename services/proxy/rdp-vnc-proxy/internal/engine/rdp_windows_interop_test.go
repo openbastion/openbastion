@@ -1148,6 +1148,11 @@ func TestLogoffMarkerAcknowledgesRequest(t *testing.T) {
 }
 
 func TestRDPWindows_LogoffEndsTheSession(t *testing.T) {
+	// This test deliberately logs off the active Windows user. Go orders tests by name,
+	// so it must run as a separate final CI step after every other session journey.
+	if os.Getenv("RDP_WINDOWS_RUN_DESTRUCTIVE_LOGOFF") != "1" {
+		t.Skip("destructive logoff is run after all other Windows RDP journeys")
+	}
 	target := windowsTarget(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
 	defer cancel()

@@ -80,6 +80,12 @@ type Session struct {
 	ReviewedAt    *time.Time
 	ReviewOutcome string
 
+	// ShadowRequestID and ShadowStateDigest bind the current Shadow request and its cumulative
+	// budget to this signed session row (ADR-0205, extension of ADR-0116). The digest is SHA-256
+	// over the canonical request+budget projection. Empty ID and nil digest preserve legacy MACs.
+	ShadowRequestID   string
+	ShadowStateDigest []byte
+
 	// MetadataRevision is the row's revision (ADR-0116 §2): 1 at creation, one more at every change,
 	// covered by the row's MAC. Integrity is what the store established when it read the row; set
 	// by the store, never by a caller.

@@ -1,0 +1,66 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>05 · Admin : sessions actives consultables</title>
+<meta name="description" content="Maquette : vue En direct de l’Admin UI, avec la file des demandes à décider, la recherche par identifiant et la liste des sessions actives que l’appelant peut consulter. Données d’illustration.">
+<link rel="stylesheet" href="/web/packages/design-tokens/foundation.css">
+<link rel="stylesheet" href="_maquette.css">
+<style>
+  .queue { display: grid; grid-template-columns: 1fr 340px; gap: 14px; margin-top: 16px; }
+  .queue .card { padding: 14px 16px; }
+  .live { margin-top: 14px; overflow: hidden; }
+  .live .hd { padding: 14px 18px 12px; display: flex; align-items: flex-start; gap: 12px; }
+  .filters { display: flex; gap: 10px; padding: 0 18px 14px; }
+  td { height: 48px; }
+  td.name b { display: block; font-weight: 600; }
+  td .id { font-size: 11px; }
+  .foot { display: flex; align-items: center; justify-content: space-between; padding: 10px 18px; border-top: 1px solid var(--ob-color-border-subtle); }
+</style>
+<script src="_maquette.js" defer></script>
+</head>
+<body data-app="admin" data-active="sessions" data-crumb="Espace de travail|Sessions" data-user="Thomas Bernard|Administrateur">
+<main>
+  <div class="row"><div class="grow"><h1 class="title">Sessions</h1><p class="lede">Consultez, rejouez et terminez les accès privilégiés.</p></div><span class="btn primary">Nouvelle demande</span></div>
+  <div class="tabs" style="margin-top:16px"><span class="on">En direct</span><span>Mes sessions</span><span>Historique</span><span>Enregistrements</span><span>Alertes de session</span><span>Revues d’urgence</span></div>
+
+  <div class="queue">
+    <section class="card"><div class="row"><h3 class="grow">Demandes à décider <span class="badge b-warn" style="margin-left:6px">1</span></h3><span class="muted small">file inchangée, avec sa troncature</span></div>
+      <div class="row" style="margin-top:10px;padding:9px 12px;border:1px solid var(--ob-color-border-subtle);border-radius:9px"><div class="grow"><b>Hugo Lefèvre</b> → vnc-scada-02 <span class="proto">VNC</span> <span class="id" style="margin-left:6px">ticket CHG-2062 · sess-d7710b</span></div><span class="btn sm primary">Approuver</span><span class="btn sm danger">Refuser</span></div>
+    </section>
+    <section class="card"><h3>Rechercher une session</h3><div class="row" style="margin-top:10px"><div class="field ph grow"><span>Identifiant de session</span></div><span class="btn">Afficher</span></div></section>
+  </div>
+
+  <section class="card live">
+    <div class="hd"><div class="grow"><h2 class="sec">Sessions actives que vous pouvez consulter</h2><p class="muted small" style="margin-top:2px">Liste issue de la recherche auditée du Session Broker. Dernière lecture : 13:30.</p></div><span class="btn">Actualiser</span></div>
+    <div class="filters">
+      <div class="field ph" style="width:340px"><i data-icon="search"></i><span>Identifiant, justification ou ticket</span></div>
+      <div class="field" style="width:200px"><span class="grow">Tous les protocoles</span><i data-icon="chevron-down"></i></div>
+      <div class="field" style="width:200px"><span class="grow">Créées depuis 24 h</span><i data-icon="chevron-down"></i></div>
+    </div>
+    <table>
+      <thead><tr><th>Demandeur</th><th>Compte cible</th><th>Protocole</th><th>Statut</th><th>Échéance</th><th>Break-Glass</th><th>Ticket</th><th></th></tr></thead>
+      <tbody>
+        <tr class="sel"><td class="name"><b>Camille Martin</b><span class="id">sess-8f92a1</span></td><td>srv-prod-web-01</td><td><span class="proto">SSH</span></td><td><span class="badge b-ok"><span class="dot"></span>Active</span></td><td>14:12</td><td class="muted">Non</td><td><span class="id">CHG-2041</span></td><td style="text-align:right"><span class="btn sm">Inspecter</span></td></tr>
+        <tr><td class="name"><b>Sarah Dubois</b><span class="id">sess-b41c07</span></td><td>win-ad-primary</td><td><span class="proto">RDP</span></td><td><span class="badge b-ok"><span class="dot"></span>Active</span></td><td>14:42</td><td class="muted">Non</td><td class="muted">—</td><td style="text-align:right"><span class="btn sm">Inspecter</span></td></tr>
+        <tr><td class="name"><b>Lucas Petit</b><span class="id">sess-9a02d4</span></td><td>k8s-node-04</td><td><span class="proto">SSH</span></td><td><span class="badge b-ok"><span class="dot"></span>Active</span></td><td>13:55</td><td><span class="badge b-danger">Break-Glass</span></td><td class="muted">—</td><td style="text-align:right"><span class="btn sm">Inspecter</span></td></tr>
+        <tr><td class="name"><b>Camille Martin</b><span class="id">sess-5d03e7</span></td><td>vnc-lab-01</td><td><span class="proto">VNC</span></td><td><span class="badge b-ok"><span class="dot"></span>Active</span></td><td>13:36</td><td class="muted">Non</td><td class="muted">—</td><td style="text-align:right"><span class="btn sm">Inspecter</span></td></tr>
+        <tr><td class="name"><b>u-nora</b><span class="id">sess-0c7e51 · nom non résolu</span></td><td><span class="id">acc-win-fin-03</span></td><td><span class="proto">RDP</span></td><td><span class="badge b-ok"><span class="dot"></span>Active</span></td><td>15:05</td><td class="muted">Non</td><td><span class="id">CHG-2050</span></td><td style="text-align:right"><span class="btn sm">Inspecter</span></td></tr>
+        <tr><td class="name"><b>Lucas Petit</b><span class="id">sess-f13a66</span></td><td>srv-backup-02</td><td><span class="proto">SSH</span></td><td><span class="badge b-ok"><span class="dot"></span>Active</span></td><td>16:20</td><td class="muted">Non</td><td class="muted">—</td><td style="text-align:right"><span class="btn sm">Inspecter</span></td></tr>
+      </tbody>
+    </table>
+    <div class="foot"><span class="muted small">6 sessions sur cette page · le serveur peut en indiquer d’autres</span><span class="btn sm">Suite →</span></div>
+  </section>
+</main>
+<footer class="legend">
+  <div><h2>05 · Sessions actives consultables</h2><p class="route">/ui/sessions/live</p></div>
+  <ul>
+    <li class="livre"><b>LIVRÉ</b>Recherche auditée, fenêtre de 31 jours au plus, actualisation manuelle, pagination par curseur.</li>
+    <li class="livre"><b>LIVRÉ</b>Nom du demandeur si l’annuaire le résout (ADR-0214), compte si accounts.list ; sinon l’identifiant.</li>
+    <li class="cible-s"><b>CIBLE</b>Mise à jour en direct, verrouiller, déconnecter sans terminer ; aucune colonne de télémétrie.</li>
+  </ul>
+  <aside>Maquette de validation<br>Données d’illustration<br>Proposition v3 · 19 déc. 2026</aside>
+</footer>
+</body>
+</html>

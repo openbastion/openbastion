@@ -481,3 +481,91 @@ func TestWindowsRDPSetup_UsesTheSameBoundedSessionHelper(t *testing.T) {
 		t.Fatal("the fresh-install path must bind its run certificate before optional bounded session cleanup")
 	}
 }
+
+// sayFunction is the logger used by run-setup.ps1. Its destination is read by the SYSTEM export
+// task, so a transient Windows sharing violation must not stop the RDP readiness sequence.
+func sayFunction(t *testing.T) string {
+	t.Helper()
+	src, err := os.ReadFile(filepath.Join(repoRoot(t), "test/integration/testdata/rdp/windows/oem/run-setup.ps1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := strings.ReplaceAll(string(src), "\r\n", "\n")
+	start := strings.Index(text, "function Say($text) {")
+	if start < 0 {
+		t.Fatal("run-setup.ps1 defines no Say logger")
+	}
+	end := strings.Index(text[start:], "\n}\n")
+	if end < 0 {
+		t.Fatal("Say logger has no closing brace")
+	}
+	return text[start : start+end+2]
+}
+
+func runSay(t *testing.T, function, scenario string) (string, error) {
+	t.Helper()
+	pwsh, err := exec.LookPath("pwsh")
+	if err != nil {
+		if os.Getenv("CI") != "" {
+			t.Fatal("pwsh not found on a CI runner: run-setup logging contention would go untested")
+		}
+		t.Skip("pwsh not here (the CI runners have it)")
+	}
+	script := "$ErrorActionPreference = 'Stop'\n$log = 'C:\\OEM\\rdp-events\\run-setup.log'\n" + scenario + "\n" + function + `
+try { Say 'test message'; 'RETURNED' } catch { "THREW: $_" }
+$script:attempts | ForEach-Object { "ATTEMPT: $_" }
+$script:fallback | ForEach-Object { "FALLBACK: $_" }
+`
+	file := filepath.Join(t.TempDir(), "say.ps1")
+	if err := os.WriteFile(file, []byte(script), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command(pwsh, "-NoProfile", "-NonInteractive", "-File", file).CombinedOutput()
+	return string(out), err
+}
+
+func TestWindowsRunSetup_LoggerRetriesSharingViolation(t *testing.T) {
+	scenario := `$script:attempts = 0
+$script:fallback = @()
+function Add-Content {
+  param([string]$LiteralPath, [string]$Value, [string]$ErrorAction)
+  $script:attempts++
+  if ($script:attempts -le 3) { throw 'file is being used by another process' }
+  $script:fallback += $Value
+}
+function Start-Sleep { param([int]$Milliseconds) }
+`
+	out, err := runSay(t, sayFunction(t), scenario)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if !strings.Contains(out, "RETURNED") || strings.Contains(out, "THREW:") {
+		t.Fatalf("a temporary sharing violation stopped run-setup.ps1\n%s", out)
+	}
+	if !strings.Contains(out, "ATTEMPT: 4") {
+		t.Fatalf("the logger did not retry until the log became writable\n%s", out)
+	}
+}
+
+func TestWindowsRunSetup_LoggerFailureDoesNotStopReadiness(t *testing.T) {
+	scenario := `$script:attempts = 0
+$script:fallback = @()
+function Add-Content {
+  param([string]$LiteralPath, [string]$Value, [string]$ErrorAction)
+  $script:attempts++
+  if ($LiteralPath -like '*rdp-events*') { throw 'file is being used by another process' }
+  $script:fallback += $Value
+}
+function Start-Sleep { param([int]$Milliseconds) }
+`
+	out, err := runSay(t, sayFunction(t), scenario)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if !strings.Contains(out, "RETURNED") || strings.Contains(out, "THREW:") {
+		t.Fatalf("an unavailable diagnostic log stopped the RDP readiness sequence\n%s", out)
+	}
+	if !strings.Contains(out, "run-setup logging fallback:") || !strings.Contains(out, "FALLBACK:") {
+		t.Fatalf("the logger did not preserve a fallback diagnostic outside rdp-events\n%s", out)
+	}
+}

@@ -1,5 +1,7 @@
 /* The portal's own layout (ADR-0075 § 3.1): semantic tokens only, from @openbastion/design-tokens. */
 .portal-home { display: grid; gap: var(--ob-space-4, 1rem); max-width: 48rem; }
+/* A page surface keeps its content off its border, as on the reference screens. */
+.portal-home, .portal-resources { padding: var(--ob-space-5, 1.25rem) var(--ob-space-6, 1.5rem); }
 .portal-identity { display: grid; grid-template-columns: max-content 1fr; gap: var(--ob-space-2, 0.5rem) var(--ob-space-4, 1rem); margin: 0; }
 .portal-identity dt { font-weight: 600; }
 .portal-identity dd { margin: 0; overflow-wrap: anywhere; }
@@ -34,9 +36,19 @@
 .portal-resource-card h2 { margin: 0; font-size: 1rem; }
 .portal-resource-card code { overflow-wrap: anywhere; }
 .portal-resource-card-head { display: flex; align-items: start; justify-content: space-between; gap: var(--ob-space-2, 0.5rem); }
+/* Pied de carte : protocole et approbation à gauche, action à sa largeur naturelle à droite
+   (maquette 02). La carte n'affiche « Requise » que si l'approbation l'est ; le tableau garde les deux. */
+.portal-resource-card-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ob-space-2, 0.5rem); }
+.portal-resource-card-foot p { margin: 0; }
+.portal-resource-card > code { color: var(--ob-color-text-secondary); background: none; padding: 0; font-size: 0.8125rem; }
 
 .portal-home-layout { display: grid; gap: var(--ob-space-4, 1rem); align-items: start; }
-.portal-resume-card { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ob-space-3, 0.75rem); padding: var(--ob-space-3, 0.75rem); border: 1px solid var(--ob-color-border-subtle); border-radius: var(--ob-radius-md, 0.5rem); }
+/* Reprise : cartes en grille (maquette 01), corps en haut, actions en bas de carte. */
+.portal-resume-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr)); gap: var(--ob-space-3, 0.75rem); }
+.portal-resume-card { display: grid; align-content: space-between; gap: var(--ob-space-3, 0.75rem); min-width: 0; padding: var(--ob-space-4, 1rem); border: 1px solid var(--ob-color-border-subtle); border-radius: var(--ob-radius-md, 0.5rem); }
+.portal-resume-card-body { display: grid; gap: var(--ob-space-1, 0.25rem); }
+.portal-pending { align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.portal-pending h3 { margin: 0; font-size: 0.95rem; }
 .portal-resume-card h3, .portal-resume-card p { margin: 0; }
 .portal-home-favorites { margin: 0; padding-left: 1.25rem; }
 .portal-home-favorites button { color: var(--ob-color-accent); text-decoration: underline; }
@@ -50,6 +62,10 @@
 .portal-sftp-path { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--ob-space-2, 0.5rem); min-width: 0; overflow-wrap: anywhere; }
 .portal-sftp-path code { color: var(--ob-color-text-secondary); }
 .portal-terminal h1, .portal-terminal p { margin: 0; }
+/* The snippets beside the terminal when there is room (maquette 11), under it otherwise. */
+.portal-terminal-body { display: grid; gap: var(--ob-space-4, 1rem); align-items: start; min-width: 0; }
+.portal-terminal-main { display: grid; gap: var(--ob-space-3, 0.75rem); min-width: 0; }
+@media (min-width: 64rem) { .portal-terminal-body:has(> .portal-snippets) { grid-template-columns: minmax(0, 1fr) minmax(18rem, 26rem); } }
 .portal-terminal-toolbar { display: flex; flex-wrap: wrap; align-items: end; gap: var(--ob-space-2, 0.5rem); }
 .portal-terminal-toolbar label { display: grid; gap: var(--ob-space-1, 0.25rem); min-width: min(100%, 18rem); }
 .portal-terminal-status { overflow-wrap: anywhere; color: var(--ob-color-text-secondary); }
@@ -69,3 +85,7 @@
 .portal-snippet-form { display: grid; gap: var(--ob-space-3, 0.75rem); max-width: 42rem; padding-top: var(--ob-space-3, 0.75rem); border-top: 1px solid var(--ob-color-border-subtle); }
 .portal-snippet-form textarea { width: 100%; min-height: 5rem; padding: var(--ob-space-2, 0.5rem); color: var(--ob-color-text-primary); background: var(--ob-color-bg-surface); border: 1px solid var(--ob-color-border-control); border-radius: var(--ob-radius-sm, 0.25rem); font: inherit; resize: vertical; }
 .portal-snippet-notice { color: var(--ob-color-status-success); font-weight: 600; }
+
+.portal-shadow-notice { display: grid; gap: var(--ob-space-2, 0.5rem); }
+.portal-shadow-notice p { margin: 0; }
+.portal-shadow-actions { display: flex; flex-wrap: wrap; gap: var(--ob-space-2, 0.5rem); }

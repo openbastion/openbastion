@@ -222,11 +222,15 @@ while ($true) {
       $sessionResult = Stop-RDPSessions
       $ids = $sessionResult.SessionIds
       if (-not $sessionResult.Succeeded) {
-        "$(Get-Date -Format o) logoff incomplete: $($sessionResult.Error); request: $request" | Out-File (Join-Path $out 'logoff-error.txt') -Encoding utf8
-        break
+        $message = "$(Get-Date -Format o) logoff incomplete: $($sessionResult.Error); request: $request"
+        $message | Out-File (Join-Path $out 'logoff-error.txt') -Encoding utf8
+        Copy-Item (Join-Path $out 'logoff-error.txt') (Join-Path $share 'logoff-error.txt') -Force -ErrorAction SilentlyContinue
+      } else {
+        Remove-Item (Join-Path $out 'logoff-error.txt') -Force -ErrorAction SilentlyContinue
+        Remove-Item (Join-Path $share 'logoff-error.txt') -Force -ErrorAction SilentlyContinue
+        Remove-Item (Join-Path $share 'logoff-request') -Force -ErrorAction SilentlyContinue
+        "$(Get-Date -Format o) logged off: $($ids -join ', '); request: $request; WTS confirmed session removal" | Out-File (Join-Path $out 'logoff-done.txt') -Encoding utf8
       }
-      Remove-Item (Join-Path $share 'logoff-request') -Force -ErrorAction SilentlyContinue
-      "$(Get-Date -Format o) logged off: $($ids -join ', '); request: $request" | Out-File (Join-Path $out 'logoff-done.txt') -Encoding utf8
       break
     }
   }
@@ -311,9 +315,16 @@ while ($true) {
   try { $free = [math]::Round((Get-CimInstance Win32_OperatingSystem -ErrorAction Stop).FreePhysicalMemory / 1024) } catch {}
   $sessionInfo = Get-RDPSessionInfo -IncludeConnecting -TimeoutMilliseconds 3000
   $sessions = if ($sessionInfo.Succeeded) { (($sessionInfo.Output -split "`r?`n" | Select-Object -Skip 1 | ForEach-Object { ($_ -replace '\s+', ' ').Trim() } | Where-Object { $_ }) -join '; ') } else { 'query-timeout-or-error' }
+  # Record clipboard-host state alongside WTS session state when Monitor Ready is missing.
+  $clipProcesses = @(Get-Process rdpclip -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Id)/s$($_.SessionId)" }) -join ','
+  $clipPolicy = 'unset'
+  try {
+    $policy = Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services' -Name fDisableClip -ErrorAction Stop
+    $clipPolicy = [string]$policy.fDisableClip
+  } catch {}
   $export = (Get-Item (Join-Path $out 'export-status.txt') -ErrorAction SilentlyContinue).LastWriteTime
   $age = if ($export) { "$([int]($now - $export).TotalSeconds)s" } else { 'none' }
-  $line = "OBPULSE $($now.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')) cpu[$top] top-path[$topPath] TermService=$service 3389[$tcp] freeMB=$free sessions[$sessions] export-age=$age"
+  $line = "OBPULSE $($now.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')) cpu[$top] top-path[$topPath] TermService=$service 3389[$tcp] freeMB=$free sessions[$sessions] rdpclip[$clipProcesses] fDisableClip[$clipPolicy] export-age=$age"
   if ($port) { try { $port.WriteLine($line) } catch {} }
   Add-Content $file $line -ErrorAction SilentlyContinue
   # The file keeps the last 200 lines, about 17 minutes.

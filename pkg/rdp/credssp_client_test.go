@@ -18,6 +18,52 @@ import (
 	"unicode/utf16"
 )
 
+// Closing a fully established RDP session sends an orderly MCS disconnect before TLS teardown.
+func TestCredSSPClientSessionCloseSendsDisconnectProviderUltimatum(t *testing.T) {
+	certificate, roots, _ := rdpTestCertificate(t)
+	clientRaw, serverRaw := net.Pipe()
+	client := tls.Client(clientRaw, &tls.Config{RootCAs: roots, ServerName: "rdp.test", MinVersion: tls.VersionTLS12})
+	server := tls.Server(serverRaw, &tls.Config{Certificates: []tls.Certificate{certificate}, MinVersion: tls.VersionTLS12})
+	serverHandshake := make(chan error, 1)
+	go func() { serverHandshake <- server.Handshake() }()
+	if err := client.Handshake(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-serverHandshake; err != nil {
+		t.Fatal(err)
+	}
+
+	session := &CredSSPClientSession{
+		transport:           &Transport{Conn: client},
+		mcsConnected:        true,
+		channelsConnected:   true,
+		connectionFinalized: true,
+	}
+	received := make(chan []byte, 1)
+	readErr := make(chan error, 1)
+	go func() {
+		packet, err := readTestTPKT(server)
+		if err != nil {
+			readErr <- err
+			return
+		}
+		received <- packet
+	}()
+	session.Close()
+	select {
+	case packet := <-received:
+		want := marshalMCSDisconnectProviderUltimatum(3)
+		if !equalBytes(packet, want) {
+			t.Fatalf("disconnect packet % x, want % x", packet, want)
+		}
+	case err := <-readErr:
+		t.Fatalf("reading orderly disconnect: %v", err)
+	case <-time.After(2 * time.Second):
+		t.Fatal("Close did not send the MCS Disconnect Provider Ultimatum")
+	}
+	_ = server.Close()
+}
+
 func TestMarshalSPNEGONTLMInitAndResponse(t *testing.T) {
 	negotiate := MarshalNTLMSSPNegotiate()
 	initial, err := MarshalSPNEGONTLMInit(negotiate)

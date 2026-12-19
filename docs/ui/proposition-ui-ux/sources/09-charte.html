@@ -1,0 +1,100 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>09 · Palette et typographie livrées</title>
+<meta name="description" content="Maquette : la palette et les polices des écrans de référence devenues les tokens du produit (ADR-0194), en thème clair et sombre, avec les contrastes mesurés.">
+<link rel="stylesheet" href="/web/packages/design-tokens/foundation.css">
+<link rel="stylesheet" href="_maquette.css">
+<style>
+  .hdr { height: 92px; background: var(--ob-color-chrome-background); color: var(--ob-color-chrome-text); display: flex; align-items: center; gap: 16px; padding: 0 32px; }
+  .hdr svg { width: 44px; height: 44px; }
+  .hdr h1 { font-size: 24px; font-weight: 700; }
+  .hdr p { color: var(--ob-color-chrome-muted); font-size: 14px; }
+  .body { padding: 22px 32px; display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  .sw { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; margin-top: 14px; }
+  .sw div span { display: block; height: 46px; border-radius: 8px; border: 1px solid var(--ob-color-border-subtle); }
+  .sw div b { display: block; font-size: 12.5px; margin-top: 6px; }
+  .sw div i { font-style: normal; font-family: "IBM Plex Mono", monospace; font-size: 11.5px; color: var(--ob-color-text-secondary); }
+  .demo { margin-top: 14px; display: flex; border-radius: 10px; overflow: hidden; height: 150px; border: 1px solid var(--ob-color-border-subtle); }
+  .demo .nav { width: 170px; padding: 14px 10px; }
+  .demo .nav p { font-weight: 650; font-size: 14px; padding: 0 6px 10px; }
+  .demo .nav a { display: block; padding: 7px 8px; border-radius: 6px; font-size: 13px; border-left: 3px solid transparent; }
+  .demo .pane { flex: 1; padding: 16px; }
+  .demo .tile { border-radius: 9px; padding: 14px 16px; }
+  .demo .tile b { font-size: 16px; display: block; }
+  .demo .tile i { font-style: normal; font-family: "IBM Plex Mono", monospace; font-size: 12.5px; }
+  .demo .bt { display: inline-flex; height: 32px; align-items: center; padding: 0 13px; border-radius: 7px; font-size: 13px; font-weight: 600; margin-top: 10px; margin-right: 10px; }
+  .type { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 12px; }
+  .type .big { font-size: 34px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.1; }
+  .type .bigm { font-family: "IBM Plex Mono", monospace; font-size: 26px; font-weight: 500; line-height: 1.25; }
+  td { height: 38px; }
+</style>
+<script src="_maquette.js" defer></script>
+</head>
+<body>
+<div class="frame bare">
+  <div class="hdr"><i data-mark></i><div><h1>Palette et typographie du produit</h1><p>Décisions D1 et D2 livrées : les écrans de référence sont devenus les tokens (ADR-0194, 15 décembre 2026).</p></div></div>
+  <div class="body">
+    <section class="card pad">
+      <div class="row"><h2 class="sec grow">Thème clair</h2><span class="badge b-ok">Livré · défaut</span></div>
+      <div class="sw">
+        <div><span style="background:var(--ob-palette-blue-700)"></span><b>Accent</b><i>#0B5ED7</i></div>
+        <div><span style="background:var(--ob-palette-navy-800)"></span><b>Navigation</b><i>#0B1F3B</i></div>
+        <div><span style="background:var(--ob-palette-cyan-accent)"></span><b>Repère</b><i>#00D1FF</i></div>
+        <div><span style="background:var(--ob-palette-neutral-25)"></span><b>Fond</b><i>#F4F7FB</i></div>
+        <div><span style="background:var(--ob-palette-neutral-900)"></span><b>Texte</b><i>#0B1F3B</i></div>
+        <div><span style="background:var(--ob-palette-neutral-500)"></span><b>Secondaire</b><i>#52627A</i></div>
+      </div>
+      <div class="demo">
+        <div class="nav" style="background:var(--ob-palette-navy-800);color:#FFFFFF"><p>OpenBastion</p><a style="background:#133356;border-left-color:var(--ob-palette-cyan-accent)">Sessions</a><a style="color:#94A3B8">Ressources</a></div>
+        <div class="pane" style="background:var(--ob-palette-neutral-25)"><div class="tile" style="background:#FFFFFF;border:1px solid #E2E8F0;color:#0B1F3B"><b>srv-prod-web-01</b><i style="color:#52627A">sess-8f92a1 · 0O 1lI</i><br><span class="bt" style="background:#0B5ED7;color:#FFFFFF">Se connecter</span><span class="bt" style="color:#0B5ED7;padding:0">Voir la demande</span></div></div>
+      </div>
+    </section>
+    <section class="card pad">
+      <div class="row"><h2 class="sec grow">Thème sombre</h2><span class="badge b-ok">Livré · au choix</span></div>
+      <div class="sw">
+        <div><span style="background:#00D1FF"></span><b>Accent</b><i>#00D1FF</i></div>
+        <div><span style="background:#101F32"></span><b>Surface</b><i>#101F32</i></div>
+        <div><span style="background:#0B1726"></span><b>Fond</b><i>#0B1726</i></div>
+        <div><span style="background:#162A42"></span><b>Surface 2</b><i>#162A42</i></div>
+        <div><span style="background:#EAF2FC"></span><b>Texte</b><i>#EAF2FC</i></div>
+        <div><span style="background:#0B1F3B"></span><b>Sur l’accent</b><i>#0B1F3B</i></div>
+      </div>
+      <div class="demo">
+        <div class="nav" style="background:#101F32;color:#EAF2FC"><p>OpenBastion</p><a style="background:#133356;border-left-color:#00D1FF">Sessions</a><a style="color:#9EB0C7">Ressources</a></div>
+        <div class="pane" style="background:#0B1726"><div class="tile" style="background:#101F32;border:1px solid #2C4A6B;color:#EAF2FC"><b>srv-prod-web-01</b><i style="color:#9EB0C7">sess-8f92a1 · 0O 1lI</i><br><span class="bt" style="background:#00D1FF;color:#0B1F3B">Se connecter</span><span class="bt" style="color:#00D1FF;padding:0">Voir la demande</span></div></div>
+      </div>
+    </section>
+    <section class="card pad">
+      <h2 class="sec">Typographie</h2>
+      <div class="type">
+        <div><div class="big">Inter</div><p class="muted small" style="margin-top:6px">Interface, variable 100–900 ; servie par l’application depuis son origine (web/packages/design-tokens/fonts).</p></div>
+        <div><div class="bigm">IBM Plex Mono</div><p class="muted small" style="margin-top:6px">Identifiants, commandes et tickets : 0O 1lI se distinguent. 400, 500 et 600.</p></div>
+      </div>
+    </section>
+    <section class="card" style="overflow:hidden">
+      <table>
+        <thead><tr><th>Contraste mesuré (seuil 4,5:1)</th><th>Rapport</th></tr></thead>
+        <tbody>
+          <tr><td>Bouton : blanc sur l’accent #0B5ED7</td><td class="mono">5,84:1</td></tr>
+          <tr><td>Repère Cyan sur la navigation</td><td class="mono">9,08:1</td></tr>
+          <tr><td>Texte secondaire #52627A sur le fond</td><td class="mono">5,77:1</td></tr>
+          <tr><td>Sombre : accent Cyan sur la surface</td><td class="mono">9,15:1</td></tr>
+        </tbody>
+      </table>
+    </section>
+  </div>
+</div>
+<footer class="legend">
+  <div><h2>09 · Palette et typographie</h2><p class="route">décisions D1 et D2 · ADR-0194</p></div>
+  <ul>
+    <li class="livre"><b>LIVRÉ</b>Seul design-tokens a changé : les composants consomment des rôles (--ob-color-*).</li>
+    <li class="livre"><b>LIVRÉ</b>Inter et IBM Plex Mono servies par chaque application ; aucune police tierce.</li>
+    <li class="livre"><b>LIVRÉ</b>Texte secondaire assombri à #52627A pour tenir 4,5:1 sur le fond.</li>
+  </ul>
+  <aside>Maquette de validation<br>Valeurs des tokens livrés<br>Proposition v3 · 19 déc. 2026</aside>
+</footer>
+</body>
+</html>

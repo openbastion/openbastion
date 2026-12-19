@@ -2257,6 +2257,298 @@ paths:
         "403": { description: Origine WebSocket refusée avant l'Upgrade }
         "503": { description: Fonction désactivée ou SSH Proxy indisponible ; après Upgrade, un ticket invalide ou une limite atteinte ferme le WebSocket avec le code de politique }
 
+  /sessions/{sessionId}/shadow-availability:
+    parameters:
+      - $ref: "#/components/parameters/SessionId"
+    get:
+      tags: [sessions]
+      operationId: getSessionShadowAvailability
+      summary: Vérifie si une demande Shadow peut être proposée
+      description: >
+        Projection sans secret, sans ticket et sans capacité. Le Broker vérifie la
+        session attestée/active, le protocole, la politique, le droit session:observe
+        et le budget cumulatif. La Gateway injecte l'identité et les rôles vérifiés.
+        Une erreur de dépendance ne doit jamais être interprétée comme disponible.
+      responses:
+        "200":
+          description: Disponibilité effective
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [available]
+                properties:
+                  available: { type: boolean }
+        "404": { description: Session inconnue }
+        "503": { description: Broker, Authorization ou Vault indisponible }
+
+  /sessions/{sessionId}/shadow-step-up:
+    parameters:
+      - $ref: "#/components/parameters/SessionId"
+    post:
+      tags: [sessions]
+      operationId: startSessionShadowStepUp
+      summary: Démarre le step-up MFA pour observer une session
+      description: >
+        Contrat planifié ADR-0205, désactivé tant que Shadow n'est pas activé côté
+        serveur. Le Gateway injecte l'identité issue du JWT vérifié ; aucun actorId,
+        rôle, compte ou grant MFA n'est accepté du client. Le Broker vérifie la
+        session active attestée, RDP/VNC, l'interdiction d'auto-observation et
+        l'action `session:observe`. Le challenge est lié à l'utilisateur, la
+        session, le compte, le protocole et l'action. Le grant MFA demeure entre
+        Authentication et Session Broker et n'est jamais retourné.
+      responses:
+        "200":
+          description: Challenge MFA à usage unique
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ShadowMFAChallenge" }
+        "400": { description: Identifiant de session invalide }
+        "403": { description: Session non observable ou droit `session:observe` absent }
+        "404": { description: Session inconnue }
+        "409": { description: Session inactive ou protocole non pris en charge }
+        "429": { description: Budget de step-up épuisé }
+        "503": { description: Authentication, Authorization ou Broker indisponible ; refus fermé }
+
+  /sessions/{sessionId}/shadow-requests:
+    parameters:
+      - $ref: "#/components/parameters/SessionId"
+    post:
+      tags: [sessions]
+      operationId: createSessionShadowRequest
+      summary: Demande une observation Shadow
+      description: >
+        Implémentation initiale ADR-0205. Exige la justification, une référence de ticket
+        non secrète, une durée de 1 à 60 minutes et la preuve du facteur MFA choisi.
+        Le Gateway injecte l'identité vérifiée ; le Broker vérifie/consomme le
+        challenge auprès d'Authentication, relit la politique du compte dans le
+        Vault, contrôle le budget global de 60 minutes par session et écrit l'audit
+        avant toute capacité proxy. Le consentement explicite est requis par défaut ;
+        le statut `notification_required` n'est possible que si la politique du compte
+        l'autorise explicitement. Une seule demande/observation active par session.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateShadowRequest" }
+      responses:
+        "201":
+          description: Demande créée ; elle attend le consentement ou la notification
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ShadowRequest" }
+        "400": { description: Justification, ticket, durée ou preuve MFA mal formée }
+        "401": { description: Preuve MFA invalide ou expirée }
+        "403": { description: Autorisation ou politique de compte refusée }
+        "404": { description: Session inconnue }
+        "409": { description: Session non active, demande concurrente ou budget de 60 minutes épuisé }
+        "429": { description: Budget de demandes épuisé }
+        "503": { description: MFA, Vault, Authorization ou Audit indisponible ; aucune capacité émise }
+    get:
+      tags: [sessions]
+      operationId: getCurrentSessionShadowRequest
+      summary: Lit la demande Shadow courante
+      description: >
+        Retourne uniquement la demande visible par le demandeur ou l'observateur
+        authentifié. L'identité est injectée par le Gateway ; aucune identité en
+        query/body. Réponse sans secret et Cache-Control no-store.
+      responses:
+        "200":
+          description: Demande courante, ou objet absent si aucune demande n'existe
+          headers:
+            Cache-Control: { schema: { type: string, enum: [no-store] } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CurrentShadowRequest" }
+        "400": { description: Identifiant invalide }
+        "403": { description: Appelant non concerné par la demande }
+        "404": { description: Session inconnue }
+        "503": { description: Broker indisponible }
+
+  /sessions/{sessionId}/shadow-requests/{requestId}/notification-ack:
+    parameters:
+      - $ref: "#/components/parameters/SessionId"
+      - name: requestId
+        in: path
+        required: true
+        schema: { type: string, minLength: 1, maxLength: 128 }
+    post:
+      tags: [sessions]
+      operationId: acknowledgeSessionShadowNotification
+      summary: Confirme le rendu de la bannière Shadow persistante
+      description: >
+        Réservé au demandeur de la session et uniquement au mode notification-only
+        explicitement autorisé par la politique du compte. Le User Portal appelle cette
+        route après avoir rendu la bannière persistante ; la Gateway dérive callerId du
+        JWT vérifié. Ce n'est pas un consentement explicite. Le Broker relit la politique,
+        acquitte l'audit signé avant de passer la demande de notification_required à
+        approved. Aucune capacité proxy n'est émise par cette route.
+      responses:
+        "200":
+          description: Accusé de rendu enregistré ou déjà enregistré
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [changed]
+                properties:
+                  changed: { type: boolean }
+        "400": { description: Route ou corps invalide }
+        "403": { description: Seul le demandeur de la session peut acquitter la bannière }
+        "404": { description: Demande inconnue }
+        "409": { description: Demande hors du mode notification-only ou déjà terminée }
+        "429": { description: Budget d'actions de session épuisé (`Retry-After`) }
+        "503": { description: Vault, Audit ou Broker indisponible ; demande non activée }
+
+  /sessions/{sessionId}/shadow-requests/{requestId}/decision:
+    parameters:
+      - $ref: "#/components/parameters/SessionId"
+      - name: requestId
+        in: path
+        required: true
+        schema: { type: string, minLength: 1, maxLength: 128 }
+    post:
+      tags: [sessions]
+      operationId: decideSessionShadowRequest
+      summary: Accepte ou refuse une demande Shadow
+      description: >
+        Seul le demandeur de la session peut décider ; son identité est celle du JWT
+        vérifié par la Gateway, jamais un champ du corps. Transition atomique à usage
+        unique. L'audit signé de la décision est acquitté avant toute émission de
+        capacité d'attachement. Une décision tardive, rejouée ou après fin de session
+        est refusée. Le consentement n'est pas demandé en mode notification seule,
+        explicitement autorisé par la politique du compte.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [decision]
+              properties:
+                decision: { type: string, enum: [approve, reject] }
+      responses:
+        "200":
+          description: Décision enregistrée
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [changed]
+                properties:
+                  changed: { type: boolean }
+        "400": { description: Décision invalide }
+        "403": { description: Seul le demandeur de la session peut décider }
+        "404": { description: Demande inconnue }
+        "409": { description: Demande déjà décidée, expirée ou session terminée }
+        "503": { description: Audit ou Broker indisponible ; transition non appliquée }
+
+  /sessions/{sessionId}/shadow-requests/{requestId}/end:
+    parameters:
+      - $ref: "#/components/parameters/SessionId"
+      - name: requestId
+        in: path
+        required: true
+        schema: { type: string, minLength: 1, maxLength: 128 }
+    post:
+      tags: [sessions]
+      operationId: endSessionShadowObservation
+      summary: Termine ou révoque une observation Shadow
+      description: >
+        L'observateur peut terminer sa propre observation ; le demandeur peut
+        révoquer son consentement. Un tiers n'est admis qu'avec le droit distinct
+        `session:observe:revoke` sur le compte. Le motif est déterminé côté Broker,
+        jamais fourni par le navigateur. La fermeture effective du flux proxy précède
+        la transition persistée. L'événement d'audit est signé et corrélé ;
+        une indisponibilité du proxy ou de l'audit n'est jamais présentée comme une
+        révocation réussie. La session du demandeur reste active.
+      responses:
+        "200":
+          description: Observation terminée ou révoquée ; la session cible reste active
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [changed]
+                properties:
+                  changed: { type: boolean }
+        "400": { description: Motif invalide }
+        "401": { description: Bearer token absent ou invalide }
+        "403": { description: Acteur non autorisé à terminer cette observation }
+        "404": { description: Demande inconnue }
+        "409": { description: Observation déjà terminée ou session cible inactive }
+        "429": { description: Budget d'actions de session épuisé (`Retry-After`) }
+        "503": { description: Proxy ou Audit indisponible ; fermeture non confirmée }
+
+  /sessions/{sessionId}/shadow-attach-ticket:
+    parameters:
+      - $ref: "#/components/parameters/SessionId"
+    post:
+      tags: [sessions]
+      operationId: createSessionShadowAttachTicket
+      summary: Émet un ticket applicatif d'attachement Shadow à usage unique
+      description: >
+        Après autorisation, MFA, consentement/notification et audit préalable, le
+        Broker demande au proxy une capacité opaque one-shot. La Gateway conserve
+        cette capacité côté serveur, pose un cookie `ob_shadow_attach` HttpOnly,
+        Secure en TLS, SameSite=Strict, Path limité à `/sessions/{sessionId}/shadow`,
+        TTL maximal 30 secondes, et retourne un ticket applicatif one-shot. Ce ticket
+        applicatif n'est pas une capacité proxy ; ni la capacité proxy, le grant MFA,
+        le scope Vault ou une identité cible ne sont exposés. Le ticket est lié à
+        l'observateur, la session, la demande et au protocole.
+      responses:
+        "201":
+          description: Ticket applicatif à usage unique
+          headers:
+            Cache-Control: { schema: { type: string, enum: [no-store] } }
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [ticket, expiresAt]
+                properties:
+                  ticket: { type: string, minLength: 32, maxLength: 256 }
+                  expiresAt: { type: string, format: date-time }
+        "403": { description: Observation non autorisée ou non consentie }
+        "409": { description: Demande non attachable, observation déjà active ou budget épuisé }
+        "503": { description: Proxy ou Audit indisponible ; aucun ticket servi }
+
+  /sessions/{sessionId}/shadow:
+    parameters:
+      - $ref: "#/components/parameters/SessionId"
+    get:
+      tags: [sessions]
+      operationId: attachSessionShadowStream
+      summary: Relais WebSocket Shadow en lecture seule
+      description: >
+        Contrat planifié ADR-0205, RDP/VNC uniquement. WebSocket même origine,
+        sous-protocole `openbastion.shadow.v1`, cookie HttpOnly d'attachement et
+        premier message texte JSON contenant le ticket applicatif one-shot obtenu
+        par POST `/shadow-attach-ticket`. La Gateway consomme le ticket puis rejoint
+        le proxy privé sous mTLS. Le proxy n'émet HELLO et keyframe qu'après audit
+        acquitté `session.shadow_started` et après acquittement durable des frames
+        par Video Recorder. Le flux serveur transporte HELLO assaini, keyframe,
+        deltas et END. Le client observateur ne peut envoyer aucun message de données :
+        clavier, souris, clipboard, paste, resize et toute trame inconnue ferment
+        immédiatement cet attachement sans atteindre `ScreenSession.Input`. Une
+        file bornée par observateur garantit qu'un abonné lent ne bloque jamais le
+        demandeur ; seule l'observation est coupée. Aucun ticket, bearer ou secret
+        n'est accepté dans URL, query ou sous-protocole.
+      security: []
+      responses:
+        "101": { description: Flux Shadow read-only établi après consommation du ticket one-shot ; frames serveur uniquement }
+        "400": { description: Premier message d'attachement invalide }
+        "401": { description: Cookie ou ticket applicatif absent, invalide ou consommé }
+        "403": { description: Origine WebSocket refusée ou acteur non autorisé }
+        "409": { description: Session terminée, observation révoquée ou budget épuisé }
+        "503": { description: Proxy, audit ou enregistrement indisponible ; aucun flux image servi }
+
   /sessions/{sessionId}/recording:
     parameters:
       - $ref: "#/components/parameters/SessionId"
@@ -3322,6 +3614,57 @@ paths:
         "429": { description: Le budget de modification du compte est épuisé. }
         "503": { description: Audit ou Vault indisponible ; la politique n'est pas modifiée. }
 
+  /vault/accounts/{accountId}/shadow-policy:
+    parameters:
+      - name: accountId
+        in: path
+        required: true
+        schema: { type: string, minLength: 1, maxLength: 128 }
+    get:
+      tags: [vault]
+      summary: Lit la politique Shadow d'un compte (ADR-0205)
+      description: >
+        Réservé à l'administrateur du compte (`vault:account-admin:{accountId}`,
+        action `vault:account:shadow-policy`). La réponse n'expose aucun secret.
+        `enabled` est false par défaut ; `consentRequired` est true par défaut.
+        Le plafond dur de 60 minutes par session n'est pas configurable.
+      responses:
+        "200":
+          description: Politique Shadow courante.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ShadowPolicy" }
+        "403": { description: L'appelant n'administre pas ce compte. }
+        "404": { description: Compte inconnu ou désactivé. }
+        "503": { description: Vault ou Authorization indisponible. }
+    put:
+      tags: [vault]
+      summary: Configure l'activation, le consentement et la durée Shadow (ADR-0205)
+      description: >
+        Réservé à l'administrateur du compte (`vault:account-admin:{accountId}`,
+        action `vault:account:shadow-policy`) et audité avant persistance par
+        `vault.shadow_policy_set`. `enabled=false` est le défaut et désactive toute
+        demande Shadow. `consentRequired=false` autorise uniquement la notification
+        explicite, jamais une observation silencieuse ; la bannière du demandeur reste
+        obligatoire. `defaultDurationMinutes` configure la durée par défaut (1 à 60) ; le
+        plafond cumulé absolu de 60 minutes par session cible ne peut être augmenté.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ShadowPolicyInput" }
+      responses:
+        "200":
+          description: Politique mise à jour.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ShadowPolicy" }
+        "400": { description: Durée hors limites ou corps invalide. }
+        "403": { description: L'appelant n'administre pas ce compte. }
+        "404": { description: Compte inconnu ou désactivé. }
+        "429": { description: Budget de modification du compte épuisé. }
+        "503": { description: Audit ou Vault indisponible ; aucun changement non audité n'est appliqué. }
+
   /vault/accounts/{accountId}/ssh-tunnel-policy:
     parameters:
       - name: accountId
@@ -3924,6 +4267,79 @@ components:
               type: array
               items: { $ref: "#/components/schemas/ApprovalHierarchyReport" }
             revision: { type: integer, format: int64, minimum: 0 }
+    ShadowMFAChallenge:
+      type: object
+      additionalProperties: false
+      required: [challenge, expiresIn, factors]
+      properties:
+        challenge: { type: string, minLength: 16, maxLength: 512 }
+        expiresIn: { type: integer, const: 120 }
+        factors:
+          type: array
+          minItems: 1
+          maxItems: 8
+          items: { type: string, enum: [totp, webauthn] }
+        webauthn: { type: object, description: Options WebAuthn publiques, jamais une capacité d'autorisation }
+    CreateShadowRequest:
+      type: object
+      additionalProperties: false
+      required: [justification, ticketReference, mfaProof]
+      properties:
+        justification: { type: string, minLength: 10, maxLength: 1024, description: Motif non secret, sans donnée d'authentification }
+        ticketReference: { type: string, minLength: 1, maxLength: 128, pattern: "^[A-Za-z0-9][A-Za-z0-9._:/-]*$", description: Référence ITSM non secrète }
+        durationMinutes: { type: integer, minimum: 1, maximum: 60, description: Absent ou zéro sélectionne le défaut de la politique Vault }
+        mfaProof:
+          type: object
+          additionalProperties: false
+          required: [challenge, factor]
+          properties:
+            challenge: { type: string, minLength: 16, maxLength: 512 }
+            factor: { type: string, enum: [totp, webauthn] }
+            totpCode: { type: string, minLength: 6, maxLength: 8, pattern: "^[0-9]+$" }
+            webauthnResponse: { type: object, description: Réponse WebAuthn issue du navigateur }
+          oneOf:
+            - required: [challenge, factor, totpCode]
+              properties:
+                factor: { const: totp }
+              not: { required: [webauthnResponse] }
+            - required: [challenge, factor, webauthnResponse]
+              properties:
+                factor: { const: webauthn }
+              not: { required: [totpCode] }
+    ShadowRequest:
+      type: object
+      additionalProperties: false
+      required: [id, sessionId, observerUserId, requesterUserId, accountId, protocol, status, consentMode, durationMinutes, requestedAt, expiresAt]
+      properties:
+        id: { type: string, pattern: '^shd_[a-f0-9]{32}$' }
+        sessionId: { type: string, format: uuid }
+        observerUserId: { type: string, maxLength: 256 }
+        requesterUserId: { type: string, maxLength: 256 }
+        accountId: { type: string, maxLength: 128 }
+        protocol: { type: string, enum: [rdp, vnc] }
+        status: { type: string, enum: [pending_consent, approved, rejected, notification_required, active, expired, revoked, ended] }
+        consentMode: { type: string, enum: [explicit, notification_only] }
+        justification: { type: string, maxLength: 1024 }
+        ticketReference: { type: string, maxLength: 128 }
+        durationMinutes: { type: integer, minimum: 1, maximum: 60 }
+        requestedAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time, description: Échéance de la session cible. }
+        observationExpiresAt: { type: string, format: date-time, description: Deadline serveur fixée à l'attachement effectif ; au plus 60 minutes cumulées. }
+        budgetConsumedSeconds: { type: integer, minimum: 0, maximum: 3600, description: Budget cumulé consommé pour la session cible. }
+        consumedSeconds: { type: integer, minimum: 0, maximum: 3600, description: Durée de cette demande, calculée par le Broker. }
+        overrunSeconds: { type: integer, minimum: 0, maximum: 3600, description: Dépassement mesuré au-delà du créneau réservé. }
+        endReasonCode: { type: string, pattern: '^[a-z][a-z0-9_]{0,63}$' }
+        decidedAt: { type: string, format: date-time }
+        endedAt: { type: string, format: date-time }
+    CurrentShadowRequest:
+      type: object
+      additionalProperties: false
+      required: [request]
+      properties:
+        request:
+          oneOf:
+            - { $ref: "#/components/schemas/ShadowRequest" }
+            - { type: "null" }
     Error:
       type: object
       required: [code, message]
@@ -4186,6 +4602,24 @@ components:
         expiresAt: { type: string, format: date-time, description: "Expiration de l'autorisation de connexion proxy ; le ticket de rattachement reste limité à 30 secondes." }
         browserSftpPolicy: { $ref: "#/components/schemas/BrowserSFTPPolicy" }
 
+    ShadowPolicyInput:
+      type: object
+      additionalProperties: false
+      required: [enabled, consentRequired, defaultDurationMinutes]
+      properties:
+        enabled: { type: boolean, default: false }
+        consentRequired: { type: boolean, default: true, description: "false autorise notification seule, jamais le silence ; bannière demandeur toujours obligatoire." }
+        defaultDurationMinutes: { type: integer, minimum: 1, maximum: 60, default: 30 }
+    ShadowPolicy:
+      type: object
+      additionalProperties: false
+      required: [accountId, enabled, consentRequired, defaultDurationMinutes, maxDurationMinutes]
+      properties:
+        accountId: { type: string, minLength: 1, maxLength: 128 }
+        enabled: { type: boolean }
+        consentRequired: { type: boolean }
+        defaultDurationMinutes: { type: integer, minimum: 1, maximum: 60 }
+        maxDurationMinutes: { type: integer, const: 60, description: "Plafond cumulé non configurable par session cible." }
     SSHTunnelPolicy:
       type: object
       additionalProperties: false
@@ -4489,6 +4923,14 @@ components:
             (motif du refus). Le contenu du tunnel n'est jamais présent dans
             les événements. L'ouverture est fail-closed sur l'acquittement Audit ;
             l'échec de l'événement de fermeture est journalisé localement.
+
+            Observation Shadow (ADR-0205) : `vault.shadow_policy_set` (activation,
+            mode de consentement et durée du compte), `session.shadow_requested`,
+            `session.shadow_decision`, `session.shadow_started` (acquitté par le proxy
+            avant la première image), `session.shadow_ended` et `session.shadow_refused`.
+            Les événements corrèlent session, demande, observateur, demandeur, protocole,
+            décision/motif et durée ; aucune frame, preuve MFA, capacité proxy ou donnée
+            de cible n'est enregistrée.
 
             Break-glass (ADR-0009) : `session.breakglass_requested` (Broker :
             demande mise en attente, accordée ou refusée), `session.breakglass_approved`

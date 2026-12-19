@@ -1,12 +1,14 @@
 # Proposition UI/UX : portail utilisateur et Admin UI
 
-**Validée par Bony Kiss le 11 décembre 2026** sur les 13 maquettes. La validation porte sur la conception. **Rien de ce dossier n'est livré de ce fait**, et les ADR cités restent `Proposé`.
+**Validée par Bony Kiss le 11 décembre 2026** sur les 13 maquettes. La validation porte sur la conception ; la livraison suit les ADR, écran par écran. Les maquettes ont été redessinées le 19 décembre 2026 (proposition v3) pour montrer l'état livré à cette date, et la [conformité](conformite.md) compare chacune à l'écran livré.
 
 ## Contenu
 
 - [proposition.md](proposition.md) : le document validé (synthèse, décisions D1 à D5, principes, lots, critères d'acceptation, écarts constatés après validation).
 - [ecrans/](ecrans) : une spécification par écran (fonctionnalités, comportements, états, erreurs, permissions, contrats).
-- [images/](images) : les maquettes. Leurs noms, mesures et contenus sont des données d'illustration.
+- [conformite.md](conformite.md) : comparaison des maquettes et des écrans livrés, écarts relevés et corrections.
+- [images/](https://github.com/openbastion/openbastion/tree/main/docs/ui/proposition-ui-ux/images) : les maquettes, en SVG. Leurs noms, mesures et contenus sont des données d'illustration ; chaque planche porte en bas le statut de ce qu'elle montre.
+- [sources/](https://github.com/openbastion/openbastion/tree/main/docs/ui/proposition-ui-ux/sources) : la source HTML de chaque maquette, dessinée avec les tokens et les icônes du produit.
 
 ## Statuts
 
@@ -21,24 +23,24 @@
 
 | # | Écran | Application | Statut principal |
 | --- | --- | --- | --- |
-| 01 | [Accueil et reprise rapide](ecrans/01-portail-accueil.md) | Portail | [Interface] |
-| 02 | [Hub de ressources](ecrans/02-portail-ressources.md) | Portail | [Interface] |
+| 01 | [Accueil et reprise rapide](ecrans/01-portail-accueil.md) | Portail | [Livré] |
+| 02 | [Hub de ressources](ecrans/02-portail-ressources.md) | Portail | [Livré] ; état et tags des cibles [Cible] |
 | 03 | [Mes sessions et ticket SSH](ecrans/03-portail-sessions.md) | Portail | [Livré] |
-| 04 | [Écran RDP/VNC, HUD, multi-sessions](ecrans/04-portail-ecran-rdp-vnc.md) | Portail | [Livré] et [Interface] |
+| 04 | [Écran RDP/VNC, HUD, multi-sessions](ecrans/04-portail-ecran-rdp-vnc.md) | Portail | [Livré] ; latence, redirections et multi-écrans [Cible] |
 | 05 | [Sessions actives consultables](ecrans/05-admin-sessions-actives.md) | Admin | [Livré] |
-| 06, 13 | [Tiroir d'inspection](ecrans/06-admin-inspection.md) | Admin | [Livré] pour 06 ; [Interface] pour 13 |
-| 07 | [Demande de session depuis une ressource](ecrans/07-admin-demande-de-session.md) | Admin | [Interface] |
-| 08 | [Assistant WebAuthn](ecrans/08-authentification-webauthn.md) | Les deux | [Interface] |
+| 06, 13 | [Tiroir d'inspection](ecrans/06-admin-inspection.md) | Admin | [Livré], thème clair et sombre |
+| 07 | [Demande de session depuis une ressource](ecrans/07-admin-demande-de-session.md) | Admin | [Livré] ; session pour un tiers [Cible] |
+| 08 | [Assistant WebAuthn](ecrans/08-authentification-webauthn.md) | Les deux | [Livré] |
 | 09 | [Palette et typographie](ecrans/09-charte.md) | Les deux | [Livré] |
-| 10 | [États et erreurs](ecrans/10-etats-et-erreurs.md) | Les deux | [Interface] |
-| 11 | [Terminal web SSH](ecrans/11-portail-terminal-ssh.md) | Portail | [Cible] |
+| 10 | [États et erreurs](ecrans/10-etats-et-erreurs.md) | Les deux | [Livré] et [Interface] |
+| 11 | [Terminal web SSH](ecrans/11-portail-terminal-ssh.md) | Portail | [Livré] en option ; onglets et volets [Cible] |
 | 12 | [Observation et prise en main](ecrans/12-admin-observation-prise-en-main.md) | Admin | [Cible] |
 | — | [Autres écrans du portail](ecrans/autres-ecrans-portail.md) | Portail | [Livré] |
 | — | [Autres écrans de l'Admin UI](ecrans/autres-ecrans-admin.md) | Admin | [Livré] |
 
 ## ADR
 
-`0194` est `Accepté` et mis en œuvre (tokens et polices, 15 décembre 2026) ; les autres restent `Proposé` et attendent le go du propriétaire avant mise en œuvre.
+Au 19 décembre 2026, `0194` et `0196` à `0204` sont `Accepté`, ainsi que `0214` ; `0195` et `0205` à `0212` restent `Proposé` et attendent le go du propriétaire avant mise en œuvre.
 
 | ADR | Sujet | Serveur |
 | --- | --- | --- |
@@ -72,3 +74,14 @@ Les autres mentions [Cible] (gestion des utilisateurs, familles de ressources su
 - Les routes et fonctionnalités existantes sont préservées.
 - Aucun ticket, jeton, secret ni texte de presse-papiers dans l'URL ou le stockage local.
 - Catalogues FR et EN complets ; aucun texte en dur.
+
+## Régénérer les maquettes
+
+Les SVG sont produits depuis `sources/` : Chromium met chaque page en forme, le script la convertit en tracés et en texte, avec Inter et IBM Plex Mono réduites aux glyphes utilisés et embarquées (licence OFL). Ne pas retoucher un SVG à la main : modifier sa source, puis
+
+```bash
+node scripts/proposition-ui-ux-maquettes.mjs        # toutes les planches
+node scripts/proposition-ui-ux-maquettes.mjs 05 06  # celles qui commencent par 05 et 06
+```
+
+Prérequis : Playwright avec Chromium (`CHROMIUM_PATH` désigne un autre binaire au besoin), Python 3 avec `fonttools` et `brotli`.

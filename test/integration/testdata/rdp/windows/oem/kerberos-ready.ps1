@@ -14,10 +14,17 @@ if (Test-Path 'C:\OEM\kerberos.pass') {
   $password = ConvertTo-SecureString (Get-Content 'C:\OEM\kerberos.pass' -Raw).Trim() -AsPlainText -Force
   New-ADUser -Name 'krbop' -SamAccountName 'krbop' -UserPrincipalName "krbop@$((Get-ADDomain).DNSRoot)" -AccountPassword $password `
     -Enabled $true -PasswordNeverExpires $true -KerberosEncryptionType AES128, AES256
-  # On a domain controller, Remote Desktop logon is for Administrators.
+  # The account must have the interactive RDP logon right as well as a valid Kerberos ticket.
+  # Keep it in both built-in groups: Administrators is the DC default, while Remote Desktop Users
+  # makes the test independent of an image's effective Allow log on through RDS group list.
   Add-ADGroupMember -Identity 'Administrators' -Members 'krbop'
+  Add-ADGroupMember -Identity 'Remote Desktop Users' -Members 'krbop'
+  $memberships = @(Get-ADPrincipalGroupMembership -Identity 'krbop' | Select-Object -ExpandProperty Name)
+  foreach ($requiredGroup in @('Administrators', 'Remote Desktop Users')) {
+    if ($memberships -notcontains $requiredGroup) { throw "krbop is missing required RDP logon group: $requiredGroup" }
+  }
   Remove-Item 'C:\OEM\kerberos.pass' -Force
-  "user krbop made" | Out-File $log -Append -Encoding utf8
+  "user krbop made; RDP groups: $($memberships -join ', ')" | Out-File $log -Append -Encoding utf8
 }
 $name = (Get-Content 'C:\OEM\server-name' -Raw).Trim()
 setspn -S "TERMSRV/$name" $env:COMPUTERNAME 2>&1 | Out-File $log -Append -Encoding utf8

@@ -1,0 +1,82 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>11 · Terminal web SSH, snippets et cible des onglets</title>
+<meta name="description" content="Maquette : le terminal web SSH livré en option (relais par la Gateway, recherche, état du programme, bibliothèque de snippets insérés sans exécution) et la cible restante, onglets et volets multiples (ADR-0201 à ADR-0203).">
+<link rel="stylesheet" href="/web/packages/design-tokens/foundation.css">
+<link rel="stylesheet" href="_maquette.css">
+<style>
+  .head { display: flex; align-items: flex-start; gap: 14px; }
+  .head .grow p { margin-top: 3px; }
+  .lay { display: grid; grid-template-columns: 1fr 420px; gap: 18px; margin-top: 14px; }
+  .cib { border: 1.5px dashed var(--ob-color-status-warning); border-radius: 10px; padding: 8px 10px; display: flex; align-items: center; gap: 8px; background: var(--ob-color-status-warning-subtle); }
+  .cib .t { height: 28px; display: inline-flex; align-items: center; padding: 0 11px; border-radius: 7px; font-size: 12.5px; font-weight: 600; background: var(--ob-color-bg-surface); border: 1px solid var(--ob-color-border-subtle); color: var(--ob-color-text-secondary); }
+  .cib .t.on { background: var(--ob-color-chrome-background); color: var(--ob-color-chrome-text); border-color: var(--ob-color-chrome-background); }
+  .cib .lbl { font-size: 12px; color: var(--ob-color-status-warning); font-weight: 650; }
+  .tool { display: flex; align-items: flex-end; gap: 8px; margin-top: 12px; }
+  .tool .field { width: 300px; }
+  .status { font-size: 12.5px; color: var(--ob-color-text-secondary); margin-top: 10px; }
+  .term { margin-top: 10px; height: 458px; border-radius: 10px; background: #0B1726; padding: 14px 16px; font-family: "IBM Plex Mono", monospace; font-size: 13px; line-height: 1.75; color: #D8E3F0; border: 1px solid #1E3352; }
+  .term p { white-space: pre; }
+  .term .pr { color: #00D1FF; }
+  .term .hl { background: #6B5300; color: #FFF2DB; }
+  .term .cur { display: inline-block; width: 8px; height: 15px; background: #D8E3F0; vertical-align: -2px; }
+  .fine { font-size: 12px; color: var(--ob-color-text-secondary); margin-top: 8px; }
+  .snip h2 { font-size: 15px; font-weight: 650; }
+  .snip .help { margin-top: 3px; }
+  .sc { border: 1px solid var(--ob-color-border-subtle); border-radius: 9px; padding: 10px 12px; margin-top: 10px; }
+  .sc h3 { font-size: 13.5px; }
+  .sc .code { margin-top: 6px; padding: 6px 9px; white-space: nowrap; overflow: hidden; }
+  .sc .row { margin-top: 8px; gap: 6px; }
+  .ok { margin-top: 10px; font-size: 12.5px; color: var(--ob-color-status-success); }
+</style>
+<script src="_maquette.js" defer></script>
+</head>
+<body data-app="portal" data-active="sessions" data-crumb="Espace personnel|Sessions / Terminal" data-user="Camille Martin|Opérateur">
+<main>
+  <div class="head">
+    <div class="grow"><h1 class="title">Terminal SSH</h1><p class="help">Identifiant de session <span class="id">sess-4c21d9</span> · srv-prod-web-01 · reste 42 min</p></div>
+    <span class="btn">Fermer les snippets</span><span class="btn">Fermer le terminal</span>
+  </div>
+  <div class="lay">
+    <div>
+      <div class="cib"><span class="lbl">CIBLE</span><span class="t on">srv-prod-web-01</span><span class="t">db-bastion-02</span><span class="t">+ depuis mes sessions actives</span><span class="grow"></span><span class="t">Diviser</span></div>
+      <div class="tool">
+        <div><p class="label">Rechercher dans le terminal</p><div class="field">nginx</div></div>
+        <span class="btn">Précédent</span><span class="btn">Suivant</span>
+      </div>
+      <p class="status">État du programme : vim — nginx.conf</p>
+      <div class="term">
+        <p><span class="pr">deploy@web-01:~$</span> systemctl status <span class="hl">nginx</span></p>
+        <p>● <span class="hl">nginx</span>.service - serveur web</p>
+        <p>     Active: active (running) depuis 13:02</p>
+        <p><span class="pr">deploy@web-01:~$</span> sudo <span class="hl">nginx</span> -t</p>
+        <p><span class="hl">nginx</span>: configuration file test is successful</p>
+        <p><span class="pr">deploy@web-01:~$</span> journalctl -u <span class="hl">nginx</span> -n 50 <span class="cur"></span></p>
+      </div>
+      <p class="fine">OpenBastion relaie et enregistre la session. Si l’enregistrement n’est pas disponible, la connexion est refusée.</p>
+    </div>
+    <aside class="card pad snip">
+      <div class="row"><div class="grow"><h2>Bibliothèque de snippets</h2></div><span class="btn sm">Nouveau snippet</span></div>
+      <p class="help">Jusqu’à 50 textes personnels, conservés côté serveur. Chaque texte tient sur une seule ligne.</p>
+      <div class="note warn" style="margin-top:10px"><i data-icon="alerts"></i><span>Évitez d’y placer des secrets : les snippets ne sont pas un coffre-fort.</span></div>
+      <p class="ok">Texte inséré dans le terminal sans exécution. Vérifiez-le puis appuyez sur Entrée pour l’envoyer.</p>
+      <div class="sc"><h3>Journal nginx</h3><div class="code">journalctl -u nginx -n 50</div><div class="row"><span class="btn sm">Insérer dans le terminal</span><span class="btn sm">Modifier</span><span class="btn sm">Supprimer</span></div></div>
+      <div class="sc"><h3>Tester la configuration</h3><div class="code">sudo nginx -t</div><div class="row"><span class="btn sm">Insérer dans le terminal</span><span class="btn sm">Modifier</span><span class="btn sm">Supprimer</span></div></div>
+      <div class="sc"><h3>Espace disque</h3><div class="code">df -h</div><div class="row"><span class="btn sm">Insérer dans le terminal</span><span class="btn sm">Modifier</span><span class="btn sm">Supprimer</span></div></div>
+    </aside>
+  </div>
+</main>
+<footer class="legend">
+  <div><h2>11 · Terminal web SSH</h2><p class="route">/portal/sessions/:sessionId/terminal · /sftp</p></div>
+  <ul>
+    <li class="livre"><b>LIVRÉ</b>En option : terminal relayé par la Gateway, recherche, snippets sans Entrée ; explorateur SFTP sur sa page.</li>
+    <li class="cible-s"><b>CIBLE</b>Un onglet par session et 2 à 4 volets, ouverts depuis les sessions actives (ADR-0201).</li>
+    <li class="ecarte"><b>ÉCARTÉ</b>Saisie diffusée à plusieurs serveurs, hôte saisi à la main, ProxyJump configurable.</li>
+  </ul>
+  <aside>Maquette de validation<br>Données d’illustration<br>Proposition v3 · 19 déc. 2026</aside>
+</footer>
+</body>
+</html>

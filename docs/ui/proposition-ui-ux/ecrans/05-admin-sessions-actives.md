@@ -2,7 +2,7 @@
 
 **Statut** [Livré] (liste active, incrément 1 ; tiroir, incrément 2) · **Route** `/sessions/live` sous `/ui` · **Décision** [ADR-0198](../../../adr/0198-les-sessions-actives-se-lisent-dans-la-recherche-et-s-inspectent-dans-un-tiroir.md)
 
-![Liste des sessions actives que l'appelant peut consulter](../images/05-admin-sessions-actives.png)
+![Liste des sessions actives que l'appelant peut consulter](../images/05-admin-sessions-actives.svg)
 
 ## Fonctionnalités
 

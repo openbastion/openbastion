@@ -32,16 +32,24 @@
       "repository": "https://github.com/openbastion/openbastion",
       "license": "AGPL-3.0-only",
       "notice": "Compétences originales du dépôt, conservées sous la licence du projet."
+    },
+    "ibelick/skills": {
+      "repository": "https://github.com/ibelick/skills",
+      "revision": "9cbc21ecaadc099e4ba6478b051b615cbe9d066a",
+      "license": "MIT",
+      "copyright": "Copyright (c) 2026 Julien Thibeaut",
+      "licenseUrl": "https://github.com/ibelick/skills/blob/9cbc21ecaadc099e4ba6478b051b615cbe9d066a/LICENSE"
     }
   },
   "counts": {
-    "total": 95,
-    "thirdParty": 85,
+    "total": 96,
+    "thirdParty": 86,
     "internal": 10,
     "bySource": {
       "samber/cc-skills-golang": 46,
       "addyosmani/agent-skills": 25,
-      "jakubkrehel/skills": 14
+      "jakubkrehel/skills": 14,
+      "ibelick/skills": 1
     }
   },
   "skills": [
@@ -1560,6 +1568,22 @@
         "Claude Opus 5.5"
       ],
       "skillMdSha256": "1d483b6570423e0aacb6a980c6c7aecf5ef36843b4c1d78885e3bd55e3d86ba5"
+    },
+    {
+      "name": "improve-ui",
+      "kind": "third-party",
+      "source": "ibelick/skills",
+      "sourceType": "github",
+      "sourceRevision": "9cbc21ecaadc099e4ba6478b051b615cbe9d066a",
+      "sourceUrl": "https://github.com/ibelick/skills",
+      "skillPath": "skills/improve-ui/SKILL.md",
+      "localPath": ".agents/skills/improve-ui/SKILL.md",
+      "license": "MIT",
+      "copyright": "Copyright (c) 2026 Julien Thibeaut",
+      "skillMdSha256": "fa2ac808f6d9dab7bb3620880b014d2c18e227e5b006102856038096e573e69a",
+      "lockComputedHash": "5bd7689c5508c6bd8166f796b3d1bd32255077447595b14b60fac9847dce63f1",
+      "upstreamFilesMatch": true,
+      "localDeltas": []
     }
   ]
 }

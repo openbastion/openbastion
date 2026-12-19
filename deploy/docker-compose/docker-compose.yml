@@ -56,6 +56,9 @@ services:
       SSH_TERMINAL_REDIS_USERNAME: openbastion
       SSH_TERMINAL_REDIS_PASSWORD: ${SSH_TERMINAL_REDIS_PASSWORD:?run init.sh or init-redis.sh first}
       SSH_TERMINAL_REDIS_NAMESPACE: ${SSH_TERMINAL_REDIS_NAMESPACE:-openbastion:gateway:ssh-terminal}
+      SHADOW_ATTACH_REDIS_USERNAME: ${SHADOW_ATTACH_REDIS_USERNAME:-openbastion-shadow}
+      SHADOW_ATTACH_REDIS_PASSWORD: ${SHADOW_ATTACH_REDIS_PASSWORD:?run init.sh or init-redis.sh first}
+      SHADOW_ATTACH_REDIS_NAMESPACE: ${SHADOW_ATTACH_REDIS_NAMESPACE:-openbastion:gateway:shadow-attach}
     volumes:
       - redis-acl:/acl
       - ./redis-acl.sh:/deploy/redis-acl.sh:ro
@@ -77,6 +80,9 @@ services:
       SSH_TERMINAL_REDIS_USERNAME: openbastion
       SSH_TERMINAL_REDIS_PASSWORD: ${SSH_TERMINAL_REDIS_PASSWORD:?run init.sh or init-redis.sh first}
       SSH_TERMINAL_REDIS_NAMESPACE: ${SSH_TERMINAL_REDIS_NAMESPACE:-openbastion:gateway:ssh-terminal}
+      SHADOW_ATTACH_REDIS_USERNAME: ${SHADOW_ATTACH_REDIS_USERNAME:-openbastion-shadow}
+      SHADOW_ATTACH_REDIS_PASSWORD: ${SHADOW_ATTACH_REDIS_PASSWORD:?run init.sh or init-redis.sh first}
+      SHADOW_ATTACH_REDIS_NAMESPACE: ${SHADOW_ATTACH_REDIS_NAMESPACE:-openbastion:gateway:shadow-attach}
     command:
       - redis-server
       - --port
@@ -454,6 +460,7 @@ services:
       PORT: "8090"
       VAULT_URL: https://password-vault:8081
       AUDIT_URL: https://audit-service:8082
+      SESSION_BROKER_URL: https://session-broker:8084
       VIDEO_RECORDER_GRPC_URL: https://video-recorder:8089
       RDP_VNC_PROXY_PUBLIC_ENDPOINT: rdp-vnc-proxy:8090
       TARGET_TLS_ROOTS_FILE: /run/secrets/screen-target-ca
@@ -482,6 +489,7 @@ services:
       postgres: {condition: service_healthy}
       password-vault: {condition: service_started}
       audit-service: {condition: service_started}
+      session-broker: {condition: service_healthy}
       video-recorder: {condition: service_healthy}
 
   workflow-service:
@@ -575,6 +583,16 @@ services:
       SSH_TERMINAL_REDIS_TLS_CERT_FILE: /pki/cert.pem
       SSH_TERMINAL_REDIS_TLS_KEY_FILE: /pki/key.pem
       SSH_TERMINAL_REDIS_ENCRYPTION_KEY: ${SSH_TERMINAL_REDIS_ENCRYPTION_KEY:?run init.sh or init-redis.sh first}
+      WEB_SHADOW_ATTACH_STORE: ${WEB_SHADOW_ATTACH_STORE:-disabled}
+      SHADOW_ATTACH_REDIS_ADDR: redis:6379
+      SHADOW_ATTACH_REDIS_USERNAME: ${SHADOW_ATTACH_REDIS_USERNAME:-openbastion-shadow}
+      SHADOW_ATTACH_REDIS_PASSWORD: ${SHADOW_ATTACH_REDIS_PASSWORD:?run init.sh or init-redis.sh first}
+      SHADOW_ATTACH_REDIS_NAMESPACE: ${SHADOW_ATTACH_REDIS_NAMESPACE:-openbastion:gateway:shadow-attach}
+      SHADOW_ATTACH_REDIS_TLS_SERVER_NAME: redis
+      SHADOW_ATTACH_REDIS_TLS_CA_FILE: /pki/ca.pem
+      SHADOW_ATTACH_REDIS_TLS_CERT_FILE: /pki/cert.pem
+      SHADOW_ATTACH_REDIS_TLS_KEY_FILE: /pki/key.pem
+      SHADOW_ATTACH_REDIS_ENCRYPTION_KEY: ${SHADOW_ATTACH_REDIS_ENCRYPTION_KEY:?run init.sh or init-redis.sh first}
       # The Admin UI under /ui/, same origin as the API (ADR-0036).
       ADMIN_UI_DIR: /usr/local/share/openbastion/admin-ui
       # The User Portal under /portal/, same origin and same policy (ADR-0075 § 7).

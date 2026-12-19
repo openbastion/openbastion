@@ -289,6 +289,12 @@ type ScreenSink interface {
 	Send(ctx context.Context, message screenstream.Message) error
 }
 
+// ScreenKeyFrameRequesterSink lets a screen sink expose the active codec's key-frame
+// request without owning the codec or creating another target connection.
+type ScreenKeyFrameRequesterSink interface {
+	SetKeyFrameRequester(func())
+}
+
 // ScreenInputSource is implemented by interactive transports. Input bytes are
 // decoded and bounded by proxycore against the current framebuffer before they
 // reach the protocol engine.
@@ -416,6 +422,12 @@ func (s *trackingInputScreenSink) ReceiveInput(ctx context.Context) ([]byte, err
 	return s.input.ReceiveInput(ctx)
 }
 
+func (s *trackingScreenSink) SetKeyFrameRequester(request func()) {
+	if sink, ok := s.ScreenSink.(ScreenKeyFrameRequesterSink); ok {
+		sink.SetKeyFrameRequester(request)
+	}
+}
+
 func (s *trackingScreenSink) Send(ctx context.Context, message screenstream.Message) error {
 	if err := s.ScreenSink.Send(ctx, message); err != nil {
 		return err
@@ -533,6 +545,9 @@ func relayScreen(ctx, cleanupCtx context.Context, meta SessionMetadata, cred *Cr
 	display := newScreenDisplay(ctx, sink)
 	if requester, ok := session.(KeyFrameRequester); ok {
 		display.requestKey = requester.RequestKeyFrame
+		if target, ok := sink.(ScreenKeyFrameRequesterSink); ok {
+			target.SetKeyFrameRequester(requester.RequestKeyFrame)
+		}
 	}
 	// Ending a session cuts the target at once (ADR-0018), even with an acknowledgement under way.
 	// Once, and over before the relay returns: whoever comes second waits for the first.

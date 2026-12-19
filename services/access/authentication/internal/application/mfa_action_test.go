@@ -224,3 +224,28 @@ func TestMFAActionStepUp_EachFieldOfTheTupleIsBound(t *testing.T) {
 		t.Fatalf("the true tuple, after the refusals: %+v %v", grant, err)
 	}
 }
+
+func TestMFAActionStepUp_AllowsRDPShadowObservation(t *testing.T) {
+	w := mfaService(t)
+	secret := w.enroll(t)
+	*w.now = w.now.Add(30 * time.Second)
+	u, err := w.store.GetByUsername(context.Background(), "root")
+	if err != nil {
+		t.Fatal(err)
+	}
+	binding := actionBinding()
+	binding.UserID = u.ID
+	binding.Protocol = "rdp"
+	binding.Action = "session:observe"
+	started, err := w.svc.StartMFAActionStepUp(context.Background(), binding)
+	if err != nil {
+		t.Fatalf("start RDP Shadow step-up: %v", err)
+	}
+	grant, err := w.svc.VerifyMFAActionStepUp(context.Background(), started.Challenge, binding, application.FactorTOTP, code(t, secret, *w.now), nil)
+	if err != nil || grant.Grant == "" {
+		t.Fatalf("verify RDP Shadow step-up: %+v %v", grant, err)
+	}
+	if err := w.svc.ConsumeMFAActionGrant(context.Background(), grant.Grant, binding); err != nil {
+		t.Fatalf("consume RDP Shadow grant: %v", err)
+	}
+}

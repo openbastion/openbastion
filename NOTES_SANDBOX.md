@@ -1,5 +1,95 @@
 # Notes sur les contraintes de cet environnement de build
 
+## 2026-12-19 — « Mes demandes » colore le statut comme « Mes sessions »
+
+Dans le portail, le badge de statut de « Mes demandes » était toujours neutre,
+alors que « Mes sessions » colore les mêmes statuts : une demande en attente
+était grise sur une page et bleue sur l'autre. La table `statusTone`
+(statut → couleur de `Badge`) passe de `Sessions.tsx` à `pages/sessions/sessions.ts`,
+sans changement de valeur, et les deux pages la lisent. Issu d'un audit
+`/improve-ui` de la page Demandes.
+
+Validation :
+- `requests.test.tsx` vérifie `data-tone="info"` pour une demande en attente et
+  `data-tone="danger"` pour une demande refusée ; il est rouge si l'on remet
+  `tone="neutral"` ;
+- `make ui-test ui-build` passe (après fusion de `main` : Admin UI 539, User Portal 328) ;
+  `make ui-icons ui-tokens-test` et `make license-check` passent ;
+- rendu vérifié dans Chromium : thème clair, thème sombre, 375 px.
+
+Limite : l'Admin UI garde sa propre table (`StatusBadge.tsx`, « En attente » en
+orange) ; les deux applications ne s'importent pas.
+
+## 2026-12-19 — Import du skill improve-ui (ibelick/skills)
+
+`improve-ui` est copié tel quel depuis `ibelick/skills` à la révision
+`9cbc21ecaadc099e4ba6478b051b615cbe9d066a` (MIT, Julien Thibeaut) dans
+`.agents/skills/improve-ui/`. Le CLI Skills n'est pas lancé ici : l'entrée de
+`skills-lock.json` est calculée avec l'algorithme v1 de
+`scripts/check-skills-provenance.mjs` (chemins triés par `localeCompare`, chemin
+puis octets). Le dépôt amont a été lu par un clone anonyme en lecture seule.
+
+Validation : `make license-check` passe (96 skills, 86 tiers, 10 internes) ;
+un octet ajouté à `SKILL.md` fait échouer le contrôle sur l'empreinte du fichier
+et sur celle du verrou. `make agent-tooling-test` passe.
+
+## 2026-12-19 — Proposition UI/UX : maquettes en SVG et conformité des écrans livrés
+
+Les 13 maquettes de `docs/ui/proposition-ui-ux/images/` sont des SVG produits par
+`scripts/proposition-ui-ux-maquettes.mjs` depuis les sources HTML de `sources/` :
+Chromium met en page, une fonction dans la page convertit le DOM en SVG, et
+`scripts/proposition-ui-ux-polices.py` (fontTools, brotli) embarque Inter et IBM Plex
+Mono réduites aux glyphes employés. Le convertisseur ne lit ni les pseudo-éléments
+(`::before`), ni `transform`, ni `background-image` : les sources utilisent de vrais
+éléments. `foundation.css` colore les `h1` : les en-têtes de maquette posent
+`color: inherit`.
+
+Comparaison avec les écrans livrés : serveurs Vite des deux applications, API simulée
+par Playwright, horloge figée. Après une modification de `@openbastion/ui`, Vite sert
+encore l'ancienne version pré-groupée (`node_modules/.vite/deps`) même lancé avec
+`--force` s'il tournait déjà : supprimer `node_modules/.vite` et relancer, sinon la
+capture montre l'écran d'avant la correction (cas du tiroir d'inspection). Le banc de
+capture n'est pas dans le dépôt ; les planches retenues (maquette et écran livré
+côte à côte, recadrés en haut à 1440 × 960, WebP de 1640 px) sont dans
+`docs/ui/proposition-ui-ux/conformite/`. Le libellé est en Inter 600, instanciée
+depuis `InterVariable.woff2` par fontTools, Pillow ne lisant pas le WOFF2.
+
+Validation : `make ui-test` passe (Admin UI 538 tests, User Portal 327 tests),
+`make ui-build`, `make ui-icons ui-tokens-test` et `make license-check` aussi.
+L'écran RDP/VNC (04) n'a pas été recapturé : il faut un flux Guacamole.
+
+## 2026-12-19 — Les planches de référence portent la marque du produit (ADR-0216)
+
+`scripts/reference-screens-brand-mark.py` remplace le contenu des 54 calques
+« Symbole » des 35 planches de `docs/ui/reference-screens/` par le bouclier
+coché d'`AppBrandMark`. L'emprise est calculée depuis les tracés : Figma n'écrit
+que des commandes absolues M, L, H, V, C et Z, et le script refuse toute autre
+commande. Une mesure par Chromium (`getBBox`) donne les mêmes positions, à
+0,0002 px près (arrondi en simple précision). Une seconde passe ne change rien.
+
+Validation :
+- le XML des 40 SVG se lit ;
+- `app-icons.test.ts` passe ; il est rouge si l'on remet une planche d'origine
+  ou si l'on décale la coche ;
+- rendu vérifié dans Chromium : barre latérale, panneau de connexion,
+  en-têtes des planches d'icônes, planche d'identité (quatre variantes et
+  huit échelles).
+
+## 2026-12-19 — Le paquet d'icônes publie la marque du produit (ADR-0216)
+
+`web/packages/icons/assets/logo/{light,dark}/openbastion-symbol.svg` passe du
+symbole de la planche Figma (bouclier en couches et cadenas) au bouclier coché
+d'`AppBrandMark`. Les fichiers sont des copies des fichiers de marque du paquet
+de tokens, avec `width`/`height` à 512 comme avant, et gardent leurs chemins.
+
+Validation :
+- `app-icons.test.ts` passe ; avec l'ancien symbole remis, 2 tests sont rouges
+  (tracés et couleurs) ;
+- `npm run audit:icons` : 282 SVG, 0 erreur ; les 141 avertissements de
+  géométrie sont les paires claire/sombre habituelles ;
+- `make ui-test ui-build` passe ;
+- rendu vérifié dans Chromium sur fond clair et sur fond sombre.
+
 ## 2026-12-19 — Logo, fichiers de marque et icônes des applications (ADR-0216)
 
 Les fichiers de marque (symbole, logotypes, variantes) et les icônes d'onglet
@@ -7575,3 +7665,13 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
   - Planche avant/après (les trois éléments, en clair et en sombre), avec les couleurs calculées. Avant, les trois éléments ont la couleur du texte (`rgb(11, 31, 59)` en clair, `rgb(234, 242, 252)` en sombre). Après, le favori est en `rgb(11, 94, 215)` ou `rgb(0, 209, 255)`, et le chemin et l'état en `rgb(82, 98, 122)` ou `rgb(158, 176, 199)`.
   - L'Admin UI ne charge pas `portal.css`, donc sa CSS ne change pas.
 - `make ui-test ui-build` est vert : 535 tests pour l’Admin UI, 321 pour le portail. `tsc` est vert dans les deux applications.
+
+## 19 décembre 2026 — Les deux variables à repli sont définies (choix du propriétaire)
+
+- **Demande** : « Définir les deux ». `--ob-color-bg-selected` (fond de l'onglet sélectionné de l'espace des écrans du portail) et `--ob-color-status-success-text` (texte de la marque « enregistrée » de cet espace et de la barre flottante de l'écran distant) n'étaient définies nulle part. Leurs trois lectures retombaient toujours sur leur repli.
+- **Changement** : `foundation.css` les déclare parmi les rôles sémantiques, à la valeur de ce repli : `--ob-color-bg-selected: var(--ob-color-bg-surface)` et `--ob-color-status-success-text: var(--ob-color-text-primary)`. Le thème sombre redéfinit la palette sur `:root`, là où ces alias sont déclarés, et aucune règle ne redéfinit les deux rôles visés sous `:root` : la valeur calculée est donc la même dans les deux thèmes. Les replis, devenus inutiles, sont retirés de `screen-workspace-classes.ts` et de `remote-screen-classes.ts`.
+- **Garde** : `css-variables-defined.test.ts` refuse désormais toute lecture d'une variable non définie, avec ou sans repli. Durcie avant le changement, elle échouait sur exactement ces trois lectures. Contre-épreuve : retirer la définition de `--ob-color-status-success-text` la fait échouer sur ses deux lectures.
+- **Mesures** :
+  - Planche avant/après de l'onglet sélectionné, de la marque de l'espace et de celle de la barre flottante, en clair et en sombre : couleurs et fonds calculés identiques. L'onglet a `rgb(255, 255, 255)` en clair et `rgb(16, 31, 50)` en sombre, et les textes ont `rgb(11, 31, 59)` et `rgb(234, 242, 252)`.
+  - Une première planche posait la classe de l'onglet sur le bouton lui-même, alors qu'elle se pose sur son enveloppe ; elle ne mesurait donc pas la règle. Corrigée avant la mesure retenue.
+- `make ui-test ui-build` est vert : 535 tests pour l'Admin UI, 321 pour le portail. Les gardes des tokens (contraste, couleurs, thème Tailwind) passent, et `tsc` est vert dans les deux applications.
