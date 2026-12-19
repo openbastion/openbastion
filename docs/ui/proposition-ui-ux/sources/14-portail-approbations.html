@@ -1,0 +1,73 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>14 · Portail : demandes à décider</title>
+<meta name="description" content="Maquette : la rubrique Approbations du portail, avec les demandes que le serveur permet à l’utilisateur de décider, une demande d’urgence en cours de confirmation et une demande ordinaire avec sa référence. Données d’illustration.">
+<link rel="stylesheet" href="/web/packages/design-tokens/foundation.css">
+<link rel="stylesheet" href="_maquette.css">
+<style>
+  .surface { margin-top: 0; padding: 20px 22px; display: grid; gap: 14px; }
+  .req { display: grid; gap: 8px; }
+  .req + .req { margin-top: 6px; }
+  .req h2 { font-size: 16px; font-weight: 650; display: flex; align-items: center; gap: 8px; }
+  dl.ident { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; font-size: 13.5px; margin: 0; }
+  dl.ident dt { font-weight: 600; color: var(--ob-color-text-label); }
+  dl.ident dd { margin: 0; }
+  dl.ident code { font-family: "IBM Plex Mono", monospace; font-size: 12.5px; }
+  .confirm { display: grid; gap: 8px; max-width: 352px; }
+  .btn.ghost { border-color: transparent; background: none; color: var(--ob-color-text-secondary); }
+  .confirm p { font-size: 13.5px; }
+  .acts { display: flex; gap: 8px; }
+  .note.ok { background: var(--ob-color-status-success-subtle); color: var(--ob-color-status-success); }
+</style>
+<script src="_maquette.js" defer></script>
+</head>
+<body data-app="portal" data-active="approvals" data-crumb="Espace personnel|Approbations" data-user="Camille Martin|Opérateur">
+<main>
+  <section class="card surface">
+    <div class="row"><h1 class="title grow">Demandes à décider</h1><span class="btn">Actualiser</span></div>
+    <p class="muted">Les demandes que le serveur vous permet de décider maintenant, les plus proches de leur échéance d’abord. Si vous n’êtes l’approbateur d’aucune demande, la liste est vide. Chaque décision est enregistrée à votre nom.</p>
+    <div class="note ok"><i data-icon="session-approval"></i><span>Demande sess-b52e10 approuvée : la session est active.</span></div>
+
+    <article class="req">
+      <h2>Demande sur acc-k8s-node-04 <span class="badge b-warn">Urgence</span></h2>
+      <dl class="ident">
+        <dt>Demandeur</dt><dd><code>u-lucas</code></dd>
+        <dt>Protocole</dt><dd>ssh</dd>
+        <dt>Justification</dt><dd>Nœud bloqué, production dégradée.</dd>
+        <dt>À décider avant</dt><dd>11/12/2026 13:55</dd>
+        <dt>Session</dt><dd><code>sess-4e91c2</code></dd>
+      </dl>
+      <div class="confirm">
+        <p>Approuver l’accès à acc-k8s-node-04 ? La session devient active pour le demandeur, pour la durée demandée, à partir de maintenant.</p>
+        <span class="btn primary">Approuver la demande</span><span class="btn ghost">Annuler</span>
+      </div>
+    </article>
+
+    <article class="req">
+      <h2>Demande sur acc-vnc-scada-02 <span class="badge b-info">Approbation</span></h2>
+      <dl class="ident">
+        <dt>Demandeur</dt><dd><code>u-hugo</code></dd>
+        <dt>Protocole</dt><dd>vnc</dd>
+        <dt>Justification</dt><dd>Mise à jour du poste de supervision.</dd>
+        <dt>Référence</dt><dd><code>CHG-2062</code></dd>
+        <dt>À décider avant</dt><dd>11/12/2026 17:30</dd>
+        <dt>Session</dt><dd><code>sess-d7710b</code></dd>
+      </dl>
+      <div class="acts"><span class="btn primary">Approuver</span><span class="btn ghost">Rejeter</span></div>
+    </article>
+  </section>
+</main>
+<footer class="legend">
+  <div><h2>14 · Demandes à décider</h2><p class="route">/portal/approvals</p></div>
+  <ul>
+    <li class="livre"><b>LIVRÉ</b>Ce que le serveur permet de décider, plus proche échéance d’abord ; vide pour qui n’a aucune autorité ; tronqué au-delà de 100.</li>
+    <li class="livre"><b>LIVRÉ</b>Décision après une confirmation qui dit la suite ; 409 si déjà décidée ; réponse incertaine : la liste est relue.</li>
+    <li class="livre"><b>LIVRÉ</b>Rubrique ouverte à tout utilisateur du portail : aucun rôle n’est lu dans le jeton (ADR-0075).</li>
+  </ul>
+  <aside>Maquette de validation<br>Données d’illustration<br>Proposition v3 · 19 déc. 2026</aside>
+</footer>
+</body>
+</html>
