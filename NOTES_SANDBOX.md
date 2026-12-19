@@ -1,5 +1,25 @@
 # Notes sur les contraintes de cet environnement de build
 
+## 2026-12-19 — « Mes demandes » colore le statut comme « Mes sessions »
+
+Dans le portail, le badge de statut de « Mes demandes » était toujours neutre,
+alors que « Mes sessions » colore les mêmes statuts : une demande en attente
+était grise sur une page et bleue sur l'autre. La table `statusTone`
+(statut → couleur de `Badge`) passe de `Sessions.tsx` à `pages/sessions/sessions.ts`,
+sans changement de valeur, et les deux pages la lisent. Issu d'un audit
+`/improve-ui` de la page Demandes.
+
+Validation :
+- `requests.test.tsx` vérifie `data-tone="info"` pour une demande en attente et
+  `data-tone="danger"` pour une demande refusée ; il est rouge si l'on remet
+  `tone="neutral"` ;
+- `make ui-test ui-build` passe (Admin UI 536, User Portal 322) ;
+  `make ui-icons ui-tokens-test` et `make license-check` passent ;
+- rendu vérifié dans Chromium : thème clair, thème sombre, 375 px.
+
+Limite : l'Admin UI garde sa propre table (`StatusBadge.tsx`, « En attente » en
+orange) ; les deux applications ne s'importent pas.
+
 ## 2026-12-19 — Les planches de référence portent la marque du produit (ADR-0216)
 
 `scripts/reference-screens-brand-mark.py` remplace le contenu des 54 calques
