@@ -93,3 +93,9 @@ Le workflow shadow utilise une référence immuable par digest. L'exemple ci-des
 5. [ ] Démontrer la parité fonctionnelle complète avec la matrice historique, notamment les variantes de session, clavier, profondeur de couleur, Kerberos et RDSH.
 6. [x] Ajouter Server 2019 au shadow avec son digest immuable et le même parcours que Server 2022 (PR #526, commit `7741f68d`). [ ] Étendre le shadow aux scénarios 32 bpp, console, fr-FR, Kerberos/RDSH.
 7. [ ] Proposer dans une PR distincte le déplacement des scénarios vers le nouveau chemin canonique, puis retirer l'ancien chemin uniquement après preuve de parité.
+
+## Mise à jour d’implémentation — 21 décembre 2026
+
+Le workflow canonique `.github/workflows/windows-rdp.yml` utilise désormais `services.windows` pour les profils préinstallés Windows Server 2019 et 2022 (16 bpp, aucune session initiale, clavier en-US). La validation des digests et de la provenance est un job préalable ; les tests RDP, recording/replay, navigateur, extended mouse, clients de référence, logoff et diagnostics sont exécutés contre le service natif.
+
+La migration reste progressive : les profils 32 bpp, console et fr-FR, ainsi que les jobs Kerberos et RDSH, restent sur le bootstrap historique car leur configuration est actuellement réalisée pendant l’installation et n’est pas encore couverte par le bootstrap des images runtime. Le workflow shadow est conservé comme canari manuel/hebdomadaire et n’est plus un doublon de validation PR. Voir `docs/development/windows-ci-service-image-migration.md` pour le suivi des écarts et les critères de bascule.
