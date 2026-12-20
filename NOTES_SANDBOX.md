@@ -1,5 +1,109 @@
 # Notes sur les contraintes de cet environnement de build
 
+## 2026-12-20 — Le schéma d'architecture globale boucle, discrètement
+
+À la demande du propriétaire, l'animation de `architecture-globale.svg` tourne en
+boucle au lieu de ne jouer qu'une fois. Le schéma reste complet et immobile : seuls
+reviennent, toutes les 10 s, la lueur qui parcourt les 8 étapes (4,3 s), l'impulsion
+de chaque pastille et le halo du secret à l'étape 5. Le cycle commun passe par
+`animation-delay` : un délai décale toute la boucle, il ne s'applique pas qu'au
+premier tour.
+
+- Le réglage `prefers-reduced-motion: reduce` coupe toujours tout.
+- Ouvert seul, le survol du schéma met l'animation en pause (`animation-play-state`).
+- Choix assumé, écrit en tête du `<style>` : dans le README, affiché comme une image,
+  aucun moyen de pause n'existe. La boucle ne satisfait donc pas le critère
+  WCAG 2.2.2 (Pause, Stop, Hide), alors que la version précédente le respectait.
+
+Validation (Chromium, SVG dans une page `<img>` 1200 × 852) :
+- lueur visible à 2,6 s puis à 12,6 s, dans la même zone : la boucle reprend ;
+- à 8 s et à 18 s, image identique au pixel près au rendu au repos de la version
+  fusionnée (`5da7ade9`) : rien d'autre ne change ;
+- lancé avec `--force-prefers-reduced-motion` : immobile, identique au repos ;
+- ouvert directement, souris sur le schéma pendant l'étape 5 : deux captures à
+  700 ms d'intervalle sont identiques, donc l'animation est en pause ;
+- `xmllint --noout` passe ; `make license-check` passe.
+
+## 2026-12-20 — Refonte du schéma d'architecture globale (SVG animé)
+
+`docs/architecture/assets/architecture-globale.svg`, en tête du README, est
+redessiné. Il reste un SVG au même chemin, et le README ne change pas.
+
+- Charte du produit (ADR-0194) : fond navy `#0B1F3B`, symbole du produit, cyan
+  pour le parcours, orange pour le secret. Trois plans : contrôle (Authentication,
+  Session Broker, Authorization, Workflow Service), données (Vault et proxys, seul
+  lieu du secret), preuve (Command Recorder, Audit Service, Video Recorder).
+- Faits repris de `deploy/docker-compose/docker-compose.yml` (services et ports) :
+  le schéma ajoute le User Portal, le Workflow Service (:8091), le proxy
+  RDP/VNC (:8090, « VNC validé ; RDP désactivé », comme le README), le Video
+  Recorder (:8088, gRPC :8089), Redis et le stockage S3. Les routes
+  d'administration ne sont pas tracées ; `<desc>` le dit.
+- Un parcours numéroté en 8 étapes, sur les traits et dans une liste. Ce n'est
+  plus une liste d'étiquettes sur chaque flèche, ce qui supprime les
+  chevauchements de libellés de l'ancien schéma.
+- Animation : une lueur parcourt les étapes dans l'ordre et allume chaque trait,
+  sa pastille et sa ligne dans la liste ; l'étape 5, le secret, est en orange.
+  Elle dure 4,3 s puis s'arrête (WCAG 2.2.2 : moins de 5 s sans moyen de pause).
+  Elle n'est déclarée que sous `prefers-reduced-motion: no-preference`, et ses
+  états de départ ne vivent que dans les `@keyframes` (`backwards`) : sans
+  animation, le schéma est complet.
+- Interaction, quand le SVG est ouvert seul (un clic sur l'image du README) :
+  survoler un service éclaire ses liaisons et estompe le reste (`:has`) ;
+  survoler une étape isole son trajet. Dans le README (`<img>`), pas de survol.
+- Ni script, ni SMIL, ni ressource externe. Les polices (Inter, IBM Plex Mono)
+  sont demandées par nom, avec repli système : une image ne charge pas de police.
+
+Validation (Chromium) :
+- le SVG dans une page `<img>` 1200 × 852 : captures à 0,7, 2,55 et 3,9 s
+  montrant la progression ; à 4,8 s, identique au pixel près au rendu au repos ;
+- lancé avec `--force-prefers-reduced-motion` : immobile, identique au rendu au
+  repos (`reducedMotion` de Playwright ne s'applique pas à une image) ;
+- ouvert directement : survol du Vault et de l'étape 5 vérifiés en capture ;
+- lisible à 880 px de large (largeur du README sur github.com) ;
+- `xmllint --noout` passe ; `make license-check` passe.
+
+Limites : le rendu sur github.com reste à constater sur la branche. Le texte
+fait 12 px dans un canevas de 1200 px, soit environ 9 px à 880 px de large ;
+un clic sur l'image l'ouvre en taille réelle.
+
+## 2026-12-20 — Le test d'écran VNC ne prend plus des chiffres pour l'adresse du proxy
+
+`TestScreenFlow_VNC…`, sous-test « the browser never sees a ticket nor the proxy's
+address », refusait toute réponse de `POST /sessions/{id}/connect` contenant
+`18845`, le port du proxy. Le 19 décembre, sur la PR #555, il a échoué sans fuite :
+les nanosecondes de `expiresAt` valaient `…00.188459964Z`. Un identifiant de
+session hexadécimal peut aussi contenir ces chiffres. Le contrôle passe dans
+`screenAnswerLeak` (`test/integration/screen_answer_leak_test.go`) et cherche
+`:18845`, le port joint à un hôte : une heure RFC 3339 ne met de deux-points que
+devant des minutes et des secondes à deux chiffres.
+
+Validation :
+- `TestScreenAnswerLeak_…` tourne sans base de données : la réponse vue en CI et un
+  identifiant contenant les chiffres passent ; l'adresse, l'URL, le port en nombre
+  JSON, `proxyEndpoint` et `ticket` sont signalés. Il est rouge si l'on remet `18845` ;
+- `go vet ./test/integration/...`, `gofmt -l` et `make license-check` passent.
+
+Limite : le parcours complet `TestScreenFlow_VNC…` demande PostgreSQL et n'a pas
+été relancé ici ; la CI l'exécute.
+
+## 2026-12-19 — La Vue d'ensemble nomme « Demandes à décider » sa liste de demandes
+
+Dans l'Admin UI, la Vue d'ensemble désignait la même file sous deux noms :
+l'indicateur « Demandes en attente » et le tableau « Demandes à traiter », alors
+que la page Sessions l'appelle « Demandes à décider » (`sessions.live.queueTitle`).
+Les deux libellés de `overview` prennent ce nom, en français et en anglais
+(« Requests to decide »). Les descriptions, actions, en-têtes de colonnes et le
+message de liste vide ne changent pas. Issu d'un audit `/improve-ui` de la Vue
+d'ensemble.
+
+Validation :
+- `overview.test.tsx` vérifie que « Demandes à décider » apparaît deux fois
+  (indicateur et titre du tableau) ; il est rouge avec l'ancien `fr.ts` ;
+- `make ui-test ui-build` passe (Admin UI 545, User Portal 333) ;
+  `make ui-icons ui-tokens-test` et `make license-check` passent.
+
+Limite : seuls les libellés changent ; le portail n'est pas concerné.
+
 ## 2026-12-19 — Les approbations se décident dans le portail : maquette 14 et documentation
 
 Aucune maquette ne montrait la rubrique Approbations du portail (ADR-0075, UP-06,
