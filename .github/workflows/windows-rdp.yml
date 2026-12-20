@@ -400,7 +400,7 @@ jobs:
           if [ -f "$log_file" ]; then
             tail -n 40 "$log_file"
           fi
-      - name: Stop the shadow PostgreSQL instance
+      - name: Stop PostgreSQL
         if: always()
         run: docker rm -f openbastion-postgres 2>/dev/null || true
       - name: Verify the guest consumed its per-run secrets
@@ -430,11 +430,11 @@ jobs:
           if [ -n "${WINDOWS_SERVICE_ID:-}" ]; then
             docker logs --timestamps --tail 300 "$WINDOWS_SERVICE_ID" > "$RUNNER_TEMP/windows/dump/windows-container.log" 2>&1 || true
           fi
-      - name: Upload pilot diagnostics
+      - name: Upload runtime diagnostics
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: windows-rdp-runtime-${{ matrix.version }}
+          name: windows-rdp-runtime-${{ matrix.version }}-${{ matrix.depth }}bpp
           path: ${{ runner.temp }}/windows/dump/
           if-no-files-found: ignore
           retention-days: 14
@@ -464,7 +464,7 @@ jobs:
         # adds a key merges into it instead of making a job of its own.
         keyboard: [en-US]
         version: ["2022"]
-        # The two base profiles now run as native services above. Keep only the profiles whose
+        # The profiles supported by preinstalled runtime images now run as native services above. Keep only the profiles whose
         # install-time configuration is not yet represented by a preinstalled runtime image.
         exclude:
           - depth: 16
