@@ -7,7 +7,8 @@ set -Eeuo pipefail
 : "${RUNNER_TEMP:?RUNNER_TEMP is required}"
 
 windows_dir="$GITHUB_WORKSPACE/test/integration/testdata/rdp/windows"
-container=${WINDOWS_VM_CONTAINER:-openbastion-rdp-windows}
+# docker-compose.yml and prepare.sh deliberately share this stable per-job container name.
+container=openbastion-rdp-windows
 compose_file="$windows_dir/docker-compose.yml"
 compose_env="$WINDOWS_VM_DIR/compose.env"
 test_env="$WINDOWS_VM_DIR/test.env"
@@ -35,12 +36,12 @@ emit_outputs() {
 
 require_prepared() {
   [[ -s "$compose_env" && -s "$test_env" ]] || {
-    echo "::error::Windows VM is not prepared; run operation=start first"; exit 1;
+    echo "::error::Windows VM is not prepared; run operation=prepare first"; exit 1;
   }
 }
 
 case "$WINDOWS_VM_OPERATION" in
-  start)
+  prepare)
     [[ -e /dev/kvm ]] || { echo '::error::this runner has no /dev/kvm: dockur/windows cannot run here'; exit 1; }
     ls -l /dev/kvm
     sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
@@ -53,9 +54,6 @@ case "$WINDOWS_VM_OPERATION" in
         [[ $WINDOWS_VM_REF == "$expected_prefix"* && $digest =~ ^[0-9a-f]{64}$ ]] || {
           echo "::error::clone requires the matching OpenBastion Windows Server ${WINDOWS_VM_VERSION:-2022} GHCR image pinned by sha256 digest"; exit 2;
         }
-        [[ -n ${GHCR_USERNAME:-} && -n ${GHCR_TOKEN:-} ]] || {
-          echo '::error::clone requires GHCR_USERNAME and a job-scoped GHCR_TOKEN'; exit 2;
-        }
         ;;
       *) echo "::error::unsupported Windows VM image mode: $WINDOWS_VM_IMAGE"; exit 2 ;;
     esac
@@ -65,7 +63,14 @@ case "$WINDOWS_VM_OPERATION" in
       "$WINDOWS_VM_DIR" "${WINDOWS_VM_DEPTH:-16}" "${WINDOWS_VM_SESSION:-none}" \
       "${WINDOWS_VM_KEYBOARD:-en-US}" "${WINDOWS_VM_VERSION:-2022}" "${WINDOWS_VM_DOMAIN:-none}"
     emit_outputs
+    ;;
+
+  start)
+    require_prepared
     if [[ ${WINDOWS_VM_IMAGE:-} == clone ]]; then
+      [[ -n ${GHCR_USERNAME:-} && -n ${GHCR_TOKEN:-} ]] || {
+        echo '::error::clone requires GHCR_USERNAME and a job-scoped GHCR_TOKEN'; exit 2;
+      }
       printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USERNAME" --password-stdin
       if [[ ${WINDOWS_VM_BACKGROUND:-false} == true ]]; then
         (
@@ -77,7 +82,20 @@ case "$WINDOWS_VM_OPERATION" in
             compose up -d
             rc=$?
           else
-            rc=$?
+            # Preserve the registry-side diagnosis used by the former workflow: distinguish a
+            # package permission failure from a missing immutable manifest without exposing tokens.
+            repo=${WINDOWS_VM_REF#ghcr.io/}; repo=${repo%@*}
+            bearer=$(curl -s -u "$GHCR_USERNAME:$GHCR_TOKEN" \
+              "https://ghcr.io/token?service=ghcr.io&scope=repository:$repo:pull" | jq -r '.token // empty')
+            [[ -z $bearer ]] || echo "::add-mask::$bearer"
+            for path in "manifests/${WINDOWS_VM_REF#*@}" tags/list; do
+              code=$(curl -s -o "$RUNNER_TEMP/registry.json" -w '%{http_code}' \
+                -H "Authorization: Bearer $bearer" \
+                -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json' \
+                "https://ghcr.io/v2/$repo/$path")
+              echo "registry, $path: HTTP $code $(jq -c '.errors // .tags // .mediaType' "$RUNNER_TEMP/registry.json" 2>/dev/null | head -c 400)"
+            done
+            rc=1
           fi
           printf '%s\n' "$rc" > "$clone_rc"
           exit "$rc"
@@ -92,6 +110,23 @@ case "$WINDOWS_VM_OPERATION" in
     fi
     ;;
 
+  wait-start)
+    if [[ ${WINDOWS_VM_IMAGE:-} == clone && ${WINDOWS_VM_BACKGROUND:-false} == true ]]; then
+      timeout_minutes=${WINDOWS_VM_TIMEOUT_MINUTES:-20}
+      [[ $timeout_minutes =~ ^[1-9][0-9]*$ ]] || { echo '::error::timeout-minutes must be a positive integer'; exit 2; }
+      started=$(date +%s)
+      deadline=$((SECONDS + timeout_minutes * 60))
+      while [[ ! -f "$clone_rc" ]]; do
+        if (( SECONDS >= deadline )); then echo '::error::timed out waiting for background Windows image startup'; tail -n 100 "$clone_log" 2>/dev/null || true; exit 1; fi
+        sleep 5
+      done
+      echo "waited $(( $(date +%s) - started )) seconds after the build for clone startup"
+      cat "$clone_log" 2>/dev/null || true
+      rc=$(cat "$clone_rc")
+      [[ $rc == 0 ]] || { echo "::error::background Windows startup failed (exit $rc)"; exit "$rc"; }
+    fi
+    ;;
+
   wait-ready)
     require_prepared
     timeout_minutes=${WINDOWS_VM_TIMEOUT_MINUTES:-20}
@@ -99,14 +134,15 @@ case "$WINDOWS_VM_OPERATION" in
     if [[ ${WINDOWS_VM_IMAGE:-} == clone && ${WINDOWS_VM_BACKGROUND:-false} == true ]]; then
       deadline=$((SECONDS + timeout_minutes * 60))
       while [[ ! -f "$clone_rc" ]]; do
-        if (( SECONDS >= deadline )); then echo '::error::timed out waiting for background Windows image startup'; tail -n 100 "$clone_log" 2>/dev/null || true; exit 1; fi
+        if (( SECONDS >= deadline )); then echo '::error::background Windows startup did not complete'; tail -n 100 "$clone_log" 2>/dev/null || true; exit 1; fi
         sleep 5
       done
-    fi
-    if [[ ${WINDOWS_VM_IMAGE:-} == clone && ${WINDOWS_VM_BACKGROUND:-false} == true ]]; then
-      cat "$clone_log" 2>/dev/null || true
       rc=$(cat "$clone_rc")
-      [[ $rc == 0 ]] || { echo "::error::background Windows startup failed (exit $rc)"; exit "$rc"; }
+      if [[ $rc != 0 ]]; then
+        echo "::error::background Windows startup failed (exit $rc)"
+        cat "$clone_log" 2>/dev/null || true
+        exit "$rc"
+      fi
     fi
     docker inspect -f '{{.State.Status}}' "$container" | grep -qx running || {
       echo "::error::Windows runtime container $container is not running"; docker logs --tail 80 "$container" 2>&1 || true; exit 1;
@@ -153,6 +189,10 @@ case "$WINDOWS_VM_OPERATION" in
     mkdir -p "$WINDOWS_VM_DIR/dump"
     # Each diagnostic is best effort so a failed capture never suppresses the others.
     docker logs --timestamps --tail 500 "$container" > "$WINDOWS_VM_DIR/dump/container.log" 2>&1 || true
+    tail -n 200 "$WINDOWS_VM_DIR/dump/container.log" 2>/dev/null || true
+    docker exec "$container" bash -c 'tr "\0" " " < /proc/$(pgrep -f qemu-system | head -1)/cmdline | grep -oE -- "-(monitor|qmp|chardev|vnc) [^ ]+"' \
+      > "$WINDOWS_VM_DIR/dump/qemu-command.txt" 2>&1 || true
+    cat "$WINDOWS_VM_DIR/dump/qemu-command.txt" 2>/dev/null || true
     shared="$WINDOWS_VM_DIR/shared"
     events="$WINDOWS_VM_DIR/dump/events"
     mkdir -p "$events"

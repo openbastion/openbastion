@@ -4,7 +4,7 @@ description: >-
   integration tests. Windows ISO caching remains owned by windows-iso.
 inputs:
   operation:
-    description: start, wait-ready, healthcheck, collect-logs or stop
+    description: prepare, start, wait-start, wait-ready, healthcheck, collect-logs or stop
     required: true
   dir:
     description: Per-run working directory (normally runner.temp/windows)
@@ -57,10 +57,6 @@ inputs:
     description: Optional guest-state.sh path, relative to GITHUB_WORKSPACE
     required: false
     default: test/integration/testdata/rdp/windows/guest-state.sh
-  container:
-    description: Docker container name used by Compose and guest-state diagnostics
-    required: false
-    default: openbastion-rdp-windows
   ghcr-username:
     description: GitHub actor for job-scoped GHCR package access
     required: false
@@ -102,7 +98,6 @@ runs:
         WINDOWS_VM_TIMEOUT_MINUTES: ${{ inputs.timeout-minutes }}
         WINDOWS_VM_EXPORT_WAIT_SECONDS: ${{ inputs.export-wait-seconds }}
         WINDOWS_VM_GUEST_STATE: ${{ inputs.guest-state-script }}
-        WINDOWS_VM_CONTAINER: ${{ inputs.container }}
         GHCR_USERNAME: ${{ inputs.ghcr-username }}
         GHCR_TOKEN: ${{ inputs.ghcr-token }}
       run: bash "$GITHUB_ACTION_PATH/lifecycle.sh"

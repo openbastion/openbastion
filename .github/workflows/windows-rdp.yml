@@ -27,6 +27,7 @@ on:
       - services/proxy/rdp-vnc-proxy/internal/interfaces/rdp_recording_test.go
       - .github/workflows/windows-rdp.yml
       - .github/actions/windows-iso/**
+      - .github/actions/windows-vm/**
       # The browser tests drive the Admin UI: a change to the screens they go through, or to
       # their own steps, runs them (the UI redesign once left a dead check here unseen).
       - test/integration/screen_rdp_browser_test.go
@@ -96,15 +97,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: KVM
-        run: |
-          if [ ! -e /dev/kvm ]; then echo "::error::this runner has no /dev/kvm: dockur/windows cannot run here"; exit 1; fi
-          ls -l /dev/kvm
-      - name: Disk for a 6 GB ISO and a 40 GB disk
-        # The toolchains the runner image carries and this job does not use.
-        run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
-          df -h / "$RUNNER_TEMP"
+      - name: Test the Windows VM lifecycle action offline
+        if: ${{ matrix.version == '2022' && matrix.depth == 16 && matrix.session == 'none' && matrix.keyboard == 'en-US' }}
+        run: bash .github/actions/windows-vm/test.sh
       # ADR-0173: the 16-bpp, no-session, en-US target may start from the pinned base image.
       # The 32-bpp case is installed from scratch: its maximum-depth policy must be present before
       # the first RDP session, not applied to an already-booted clone.
@@ -118,11 +113,18 @@ jobs:
           echo "image=$image" >> "$GITHUB_OUTPUT"
           echo "ref=$ref" >> "$GITHUB_OUTPUT"
           if [ -n "$image" ]; then echo "Windows Server $WINDOWS_VERSION cloned from $ref"; else echo "Windows Server $WINDOWS_VERSION installed by this run"; fi
-      - name: "Prepare the target (authority, certificate, password: for this run only)"
+      - name: "Prepare the Windows VM (authority, certificate, password: for this run only)"
         if: ${{ success() }}
-        env:
-          WINDOWS_IMAGE: ${{ steps.base.outputs.image }}
-        run: bash test/integration/testdata/rdp/windows/prepare.sh "$RUNNER_TEMP/windows" "$DEPTH" "$SESSION" "$KEYBOARD" "$WINDOWS_VERSION"
+        uses: ./.github/actions/windows-vm
+        with:
+          operation: prepare
+          dir: ${{ runner.temp }}/windows
+          depth: ${{ env.DEPTH }}
+          session: ${{ env.SESSION }}
+          keyboard: ${{ env.KEYBOARD }}
+          version: ${{ env.WINDOWS_VERSION }}
+          image: ${{ steps.base.outputs.image }}
+          ref: ${{ steps.base.outputs.ref }}
       # The installation media from the cache, if it is the pinned one (ADR-0171).
       - name: Windows installation media from the cache
         if: ${{ success() && steps.base.outputs.image != 'clone' }}
@@ -131,46 +133,28 @@ jobs:
           mode: restore
           dir: ${{ runner.temp }}/windows
           version: ${{ env.WINDOWS_VERSION }}
-      # ADR-0173: the clone is pulled, unpacked and started in the background, while the step below
-      # builds the code; the clone is ready about a minute after it starts, so the build, not
-      # Windows, is what the tests wait for. "The clone, pulled and started" waits for it.
-      - name: The base image, pulled by its digest and started, in the background
+      # ADR-0173: unpack and start the clone in the background while the toolchains and code build.
+      - name: Start the cloned Windows VM in the background
+        id: clone_start
         if: ${{ success() && steps.base.outputs.image == 'clone' }}
-        env:
-          REF: ${{ steps.base.outputs.ref }}
-          # The package grants this repository Actions read access; use the job-scoped token
-          # instead of a separately managed PAT whose scopes can differ from the package grant.
-          GHCR_USERNAME: ${{ github.actor }}
-          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USERNAME" --password-stdin
-          (
-            start=$(date +%s)
-            if bash test/integration/testdata/rdp/windows/image.sh unpack "$REF" "$RUNNER_TEMP/windows/storage"; then
-              echo "pulled and unpacked in $(( $(date +%s) - start )) s"
-              sudo du -sh "$RUNNER_TEMP/windows/storage"
-              docker compose --env-file "$RUNNER_TEMP/windows/compose.env" -f test/integration/testdata/rdp/windows/docker-compose.yml up -d
-              echo $? > "$RUNNER_TEMP/clone.rc"
-            else
-              # What the registry itself answers this run's token: "denied" or "unauthorized" is an
-              # access the package does not give this repository; "manifest unknown" with the tag
-              # listed is a digest the registry does not hold. The token is masked, never printed.
-              repo=${REF#ghcr.io/}; repo=${repo%@*}
-              bearer=$(curl -s -u "$GHCR_USERNAME:$GHCR_TOKEN" "https://ghcr.io/token?service=ghcr.io&scope=repository:$repo:pull" | jq -r '.token // empty')
-              echo "::add-mask::$bearer"
-              for path in "manifests/${REF#*@}" tags/list; do
-                code=$(curl -s -o "$RUNNER_TEMP/registry.json" -w '%{http_code}' -H "Authorization: Bearer $bearer" \
-                  -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json' \
-                  "https://ghcr.io/v2/$repo/$path")
-                echo "registry, $path: HTTP $code $(jq -c '.errors // .tags // .mediaType' "$RUNNER_TEMP/registry.json" 2>/dev/null | head -c 400)"
-              done
-              echo 1 > "$RUNNER_TEMP/clone.rc"
-            fi
-          ) > "$RUNNER_TEMP/clone.log" 2>&1 &
+        uses: ./.github/actions/windows-vm
+        with:
+          operation: start
+          dir: ${{ runner.temp }}/windows
+          version: ${{ env.WINDOWS_VERSION }}
+          image: ${{ steps.base.outputs.image }}
+          ref: ${{ steps.base.outputs.ref }}
+          background: 'true'
+          ghcr-username: ${{ github.actor }}
+          ghcr-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Start Windows
         id: windows_start
         if: ${{ success() && steps.base.outputs.image != 'clone' }}
-        run: docker compose --env-file "$RUNNER_TEMP/windows/compose.env" -f test/integration/testdata/rdp/windows/docker-compose.yml up -d
+        uses: ./.github/actions/windows-vm
+        with:
+          operation: start
+          dir: ${{ runner.temp }}/windows
+          version: ${{ env.WINDOWS_VERSION }}
       # Windows installs for about six minutes (measured on 6 December 2026): everything that does not
       # need it runs meanwhile, instead of before it (ADR-0071).
       - uses: ./.github/actions/setup-go
@@ -214,39 +198,25 @@ jobs:
       - name: The clone, pulled and started
         id: clone_ready
         if: ${{ success() && steps.base.outputs.image == 'clone' }}
-        timeout-minutes: 20
-        run: |
-          start=$(date +%s)
-          until [ -f "$RUNNER_TEMP/clone.rc" ]; do sleep 5; done
-          echo "waited $(( $(date +%s) - start )) s after the build"
-          cat "$RUNNER_TEMP/clone.log"
-          exit "$(cat "$RUNNER_TEMP/clone.rc")"
-      # A successful docker compose up only starts the VM; it does not mean Windows has booted.
-      # run-setup.ps1 consumes this run's secrets, installs the pinned certificate, restarts
-      # TermService and exports rdp-ready.txt only after the target is ready. Wait for that guest
-      # marker before checking the share or starting any RDP journey.
+        uses: ./.github/actions/windows-vm
+        with:
+          operation: wait-start
+          dir: ${{ runner.temp }}/windows
+          version: ${{ env.WINDOWS_VERSION }}
+          image: ${{ steps.base.outputs.image }}
+          background: 'true'
+          timeout-minutes: '20'
+      # A running container is not guest readiness: wait for the guest marker after TermService restart.
       - name: The cloned Windows target is ready
         if: ${{ !cancelled() && steps.base.outputs.image == 'clone' }}
-        timeout-minutes: 25
-        run: |
-          shared="$RUNNER_TEMP/windows/shared"
-          deadline=$((SECONDS + 1200))
-          while [ ! -s "$shared/rdp-ready.txt" ]; do
-            if (( SECONDS >= deadline )); then
-              echo "::error::the clone did not export rdp-ready.txt within 20 minutes"
-              for file in run-setup.log guest-pulse.txt export-status.txt; do
-                if [ -s "$shared/$file" ]; then echo "--- $file ---"; tail -n 80 "$shared/$file"; fi
-              done
-              exit 1
-            fi
-            sleep 10
-          done
-          echo "Windows exported its post-restart readiness marker:"
-          cat "$shared/rdp-ready.txt"
-          # Match windowsCloneSessionSettle in the Go interop target: TermService can be ready
-          # before Winlogon has finished tearing down the startup console session.
-          echo "letting the startup logoff settle for 3 minutes before the first RDP journey"
-          sleep 180
+        uses: ./.github/actions/windows-vm
+        with:
+          operation: wait-ready
+          dir: ${{ runner.temp }}/windows
+          version: ${{ env.WINDOWS_VERSION }}
+          image: ${{ steps.base.outputs.image }}
+          background: 'true'
+          timeout-minutes: '20'
       # ADR-0173: this check is deliberately after the guest's readiness marker, not after
       # docker compose up. run-setup.ps1 removes the per-run secrets before publishing that marker.
       - name: The clone took its secrets off the share
@@ -263,6 +233,12 @@ jobs:
           set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
           export RDP_WINDOWS_GUEST_STATE="$GITHUB_WORKSPACE/test/integration/testdata/rdp/windows/guest-state.sh"
           go test ./services/proxy/rdp-vnc-proxy/internal/engine/ -run '^TestRDPWindows_Ready' -v -count=1 -timeout=100m
+      - name: Windows VM transport healthcheck
+        if: ${{ success() }}
+        uses: ./.github/actions/windows-vm
+        with:
+          operation: healthcheck
+          dir: ${{ runner.temp }}/windows
       # Run protocol-isolation diagnostics before the broad interop suite: reactivation must see a
       # clean Windows session/graphics stack, not one already churned by the preceding RDP scenarios.
       # Runs #16 to #32 settled CredSSP, TLS, the Connect-Initial and the Confirm Active (ADR-0071):
@@ -410,7 +386,8 @@ jobs:
             sleep 1
           done
           mkdir -p "$RUNNER_TEMP/windows/dump/events"
-          sudo cp -r "$RUNNER_TEMP/windows/shared/." "$RUNNER_TEMP/windows/dump/events/" || true
+          sudo find "$RUNNER_TEMP/windows/shared" -mindepth 1 -maxdepth 1 ! -name run \
+            -exec cp -r -t "$RUNNER_TEMP/windows/dump/events/" -- {} + || true
           sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/windows/dump/events"
           ls -l "$RUNNER_TEMP/windows/dump/events"
           for f in "$RUNNER_TEMP"/windows/dump/events/*RdpCoreTS_Operational.txt "$RUNNER_TEMP"/windows/dump/events/System-rdp.txt; do
@@ -442,17 +419,14 @@ jobs:
               }' "$RUNNER_TEMP/lsm.txt"
             echo "event 36 on EvLogon since the last logoff: $(awk '/ event 23,/ {c = 0} /<- EvLogon$/ {c++} END {print c + 0}' "$RUNNER_TEMP/lsm.txt")"
           fi
-      # The virtual machine itself, whatever RDP says (ADR-0071, CI instability: Windows lost during
-      # the measure or after the logoff, a session without a frame): its screen as QEMU's own VNC
-      # console shows it (port 5900 inside the container, no authentication, never published), and
-      # where QEMU's monitor is, from its command line. On every run: a green one says it works.
-      - name: The virtual machine's screen and state
+      # Collect the VM and guest diagnostics even after a failed test or cancellation.
+      - name: The virtual machine's screen, state and log
         if: always()
-        run: |
-          docker exec openbastion-rdp-windows bash -c 'tr "\0" " " < /proc/$(pgrep -f qemu-system | head -1)/cmdline | grep -oE -- "-(monitor|qmp|chardev|vnc) [^ ]+"' || true
-          # The same capture the tests take on failure, on every run: a green one proves it works.
-          report=$(test/integration/testdata/rdp/windows/guest-state.sh "$RUNNER_TEMP/windows/dump" guest-screen) || true
-          cat "$report" 2>/dev/null || true
+        uses: ./.github/actions/windows-vm
+        with:
+          operation: collect-logs
+          dir: ${{ runner.temp }}/windows
+          export-wait-seconds: '0'
       - name: What Windows showed
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -461,14 +435,12 @@ jobs:
           path: ${{ runner.temp }}/windows/dump/
           if-no-files-found: ignore
           retention-days: 14
-      # dockur's steps, timed: where an installation's minutes went. Like the two captures above, on
-      # every run, cancelled or out of time included — the slow run is the one that needs them.
-      - name: The virtual machine's log
-        if: always()
-        run: docker logs --timestamps --tail 200 openbastion-rdp-windows || true
       - name: Stop Windows
         if: always()
-        run: docker compose --env-file "$RUNNER_TEMP/windows/compose.env" -f test/integration/testdata/rdp/windows/docker-compose.yml down -v || true
+        uses: ./.github/actions/windows-vm
+        with:
+          operation: stop
+          dir: ${{ runner.temp }}/windows
       # Windows stopped: the media it downloaded, kept for the next runs if it is the pinned one
       # (ADR-0171; scheduled and dispatched runs only).
       - name: Keep the Windows installation media
