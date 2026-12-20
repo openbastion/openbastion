@@ -4,50 +4,36 @@
   <title>OpenBastion — architecture globale</title>
   <desc>Parcours d'une session en huit étapes. 1. L'opérateur se connecte à l'API Gateway (:8080), seule entrée publique ; l'Authentication (:8086) émet son jeton. 2. Il demande une session, que la Gateway transmet au Session Broker (:8084). 3. Le Broker fait décider l'Authorization (:8083) et, s'il le faut, l'approbation du Workflow Service (:8091). 4. Le Broker obtient du Password Vault (:8081) un scope à usage unique et remet un ticket au proxy. 5. Seul le proxy (SSH :2222, API :8085 ; RDP/VNC :8090) échange ce scope contre le secret, directement auprès du Vault, sous mTLS. 6. Le proxy joint la cible qui présente la clé d'hôte épinglée, puis purge le secret. 7. Chaque commande SSH est acquittée par le Command Recorder (:8087) avant la cible, chaque image VNC par le Video Recorder (:8088, gRPC :8089). 8. Tous les gestes rejoignent la chaîne d'audit de l'Audit Service (:8082), chaîne HMAC-SHA256 ancrée hors de la base. Le Vault effectue aussi la rotation du secret sur la cible (ADR-0037). Persistance : PostgreSQL, une base et un rôle par service ; Redis pour l'état des terminaux partagé entre réplicas de la Gateway ; stockage objet S3 pour les vidéos. Les routes d'administration (comptes du Vault, relecture des enregistrements) passent aussi par la Gateway ; elles ne sont pas tracées.</desc>
   <style>
-    /* Rendu au repos : complet, sans CSS. Le mouvement ne joue qu'une fois (4,3 s) et cède à prefers-reduced-motion. */
+    /* Rendu au repos : complet, sans CSS. Une lueur parcourt les 8 étapes toutes les 10 s, en boucle ;
+       le schéma lui-même ne bouge pas. Tout cède à prefers-reduced-motion ; ouvert seul, le survol met en pause.
+       Choix du propriétaire : sans moyen de pause dans le README, affiché comme image, la boucle ne satisfait pas WCAG 2.2.2. */
     .edge, .node, .step, .badge { transition: opacity 180ms cubic-bezier(0.2, 0, 0, 1); }
     .node .tile { transition: stroke 180ms cubic-bezier(0.2, 0, 0, 1); }
+    .badge { transform-box: fill-box; transform-origin: center; }
     @media (prefers-reduced-motion: no-preference) {
-      .edge.s1 { animation: ob-edge 0.5s 0.35s cubic-bezier(0.2, 0, 0, 1) backwards; }
-      .comet.s1 { animation: ob-comet 0.55s 0.35s linear; }
-      .badge.b1 { animation: ob-pop 0.4s 0.55s cubic-bezier(0.2, 0, 0, 1) backwards; }
-      .step.r1 { animation: ob-step 0.4s 0.35s cubic-bezier(0.2, 0, 0, 1) backwards; }
-      .edge.s2 { animation: ob-edge 0.5s 0.85s cubic-bezier(0.2, 0, 0, 1) backwards; }
-      .comet.s2 { animation: ob-comet 0.55s 0.85s linear; }
-      .badge.b2 { animation: ob-pop 0.4s 1.05s cubic-bezier(0.2, 0, 0, 1) backwards; }
-      .step.r2 { animation: ob-step 0.4s 0.85s cubic-bezier(0.2, 0, 0, 1) backwards; }
-      .edge.s3 { animation: ob-edge 0.5s 1.35s cubic-bezier(0.2, 0, 0, 1) backwards; }
-      .comet.s3 { animation: ob-comet 0.55s 1.35s linear; }
-      .badge.b3 { animation: ob-pop 0.4s 1.55s cubic-bezier(0.2, 0, 0, 1) backwards; }
-      .step.r3 { animation: ob-step 0.4s 1.35s cubic-bezier(0.2, 0, 0, 1) backwards; }
-      .edge.s4 { animation: ob-edge 0.5s 1.85s cubic-bezier(0.2, 0, 0, 1) backwards; }
-      .comet.s4 { animation: ob-comet 0.55s 1.85s linear; }
-      .badge.b4 { animation: ob-pop 0.4s 2.05s cubic-bezier(0.2, 0, 0, 1) backwards; }
-      .step.r4 { animation: ob-step 0.4s 1.85s cubic-bezier(0.2, 0, 0, 1) backwards; }
-      .edge.s5 { animation: ob-edge 0.5s 2.35s cubic-bezier(0.2, 0, 0, 1) backwards; }
-      .comet.s5 { animation: ob-comet 0.55s 2.35s linear; }
-      .badge.b5 { animation: ob-pop 0.4s 2.55s cubic-bezier(0.2, 0, 0, 1) backwards; }
-      .step.r5 { animation: ob-step 0.4s 2.35s cubic-bezier(0.2, 0, 0, 1) backwards; }
-      .edge.s6 { animation: ob-edge 0.5s 2.85s cubic-bezier(0.2, 0, 0, 1) backwards; }
-      .comet.s6 { animation: ob-comet 0.55s 2.85s linear; }
-      .badge.b6 { animation: ob-pop 0.4s 3.05s cubic-bezier(0.2, 0, 0, 1) backwards; }
-      .step.r6 { animation: ob-step 0.4s 2.85s cubic-bezier(0.2, 0, 0, 1) backwards; }
-      .edge.s7 { animation: ob-edge 0.5s 3.35s cubic-bezier(0.2, 0, 0, 1) backwards; }
-      .comet.s7 { animation: ob-comet 0.55s 3.35s linear; }
-      .badge.b7 { animation: ob-pop 0.4s 3.55s cubic-bezier(0.2, 0, 0, 1) backwards; }
-      .step.r7 { animation: ob-step 0.4s 3.35s cubic-bezier(0.2, 0, 0, 1) backwards; }
-      .edge.s8 { animation: ob-edge 0.5s 3.85s cubic-bezier(0.2, 0, 0, 1) backwards; }
-      .comet.s8 { animation: ob-comet 0.55s 3.85s linear; }
-      .badge.b8 { animation: ob-pop 0.4s 4.05s cubic-bezier(0.2, 0, 0, 1) backwards; }
-      .step.r8 { animation: ob-step 0.4s 3.85s cubic-bezier(0.2, 0, 0, 1) backwards; }
-      .edge.k-rotation { animation: ob-edge 0.5s 3.95s cubic-bezier(0.2, 0, 0, 1) backwards; }
+      .comet.s1 { animation: ob-comet 10s 0.35s linear infinite; }
+      .badge.b1 { animation: ob-pulse 10s 0.65s cubic-bezier(0.2, 0, 0, 1) infinite; }
+      .comet.s2 { animation: ob-comet 10s 0.85s linear infinite; }
+      .badge.b2 { animation: ob-pulse 10s 1.15s cubic-bezier(0.2, 0, 0, 1) infinite; }
+      .comet.s3 { animation: ob-comet 10s 1.35s linear infinite; }
+      .badge.b3 { animation: ob-pulse 10s 1.65s cubic-bezier(0.2, 0, 0, 1) infinite; }
+      .comet.s4 { animation: ob-comet 10s 1.85s linear infinite; }
+      .badge.b4 { animation: ob-pulse 10s 2.15s cubic-bezier(0.2, 0, 0, 1) infinite; }
+      .comet.s5 { animation: ob-comet 10s 2.35s linear infinite; }
+      .badge.b5 { animation: ob-pulse 10s 2.65s cubic-bezier(0.2, 0, 0, 1) infinite; }
+      .comet.s6 { animation: ob-comet 10s 2.85s linear infinite; }
+      .badge.b6 { animation: ob-pulse 10s 3.15s cubic-bezier(0.2, 0, 0, 1) infinite; }
+      .comet.s7 { animation: ob-comet 10s 3.35s linear infinite; }
+      .badge.b7 { animation: ob-pulse 10s 3.65s cubic-bezier(0.2, 0, 0, 1) infinite; }
+      .comet.s8 { animation: ob-comet 10s 3.85s linear infinite; }
+      .badge.b8 { animation: ob-pulse 10s 4.15s cubic-bezier(0.2, 0, 0, 1) infinite; }
+      .halo { animation: ob-halo 10s 2.35s ease-in-out infinite; }
+      svg:hover .comet, svg:hover .badge, svg:hover .halo { animation-play-state: paused; }
     }
     @media (prefers-reduced-motion: reduce) { .edge, .node, .node .tile, .step, .badge { transition: none; } }
-    .badge { transform-box: fill-box; transform-origin: center; }
-    @keyframes ob-edge { from { opacity: 0.15; } to { opacity: 1; } }
-    @keyframes ob-comet { 0% { opacity: 1; stroke-dashoffset: 14; } 90% { opacity: 1; } 100% { opacity: 0; stroke-dashoffset: -100; } }
-    @keyframes ob-pop { from { opacity: 0; transform: scale(0.4); } to { opacity: 1; transform: scale(1); } }
-    @keyframes ob-step { from { opacity: 0.3; } to { opacity: 1; } }
+    @keyframes ob-comet { 0% { opacity: 1; stroke-dashoffset: 14; } 5% { opacity: 1; stroke-dashoffset: -90; } 5.5%, 100% { opacity: 0; stroke-dashoffset: -100; } }
+    @keyframes ob-pulse { 0%, 6%, 100% { transform: scale(1); } 2.5% { transform: scale(1.3); } }
+    @keyframes ob-halo { 0%, 9%, 100% { stroke-opacity: 0.22; } 3.5% { stroke-opacity: 0.6; } }
     /* Ouvert seul dans un navigateur : survoler un service éclaire ses liaisons, survoler une étape éclaire son trajet. */
     .node:hover .tile { stroke: #00D1FF; }
     svg:has(#n-op:hover) .edge:not(.c-op),
@@ -137,7 +123,7 @@
   <path class="edge c-broker c-wf s3 k-flow" pathLength="100" d="M 452 330 H 436 V 476 H 448" fill="none" stroke="#38BDF8" stroke-width="1.6" marker-end="url(#mk-flow)"/>
   <path class="edge c-broker c-vault s4 k-flow" pathLength="100" d="M 704 290 H 740 V 243 H 772" fill="none" stroke="#38BDF8" stroke-width="1.6" marker-end="url(#mk-flow)"/>
   <path class="edge c-broker c-proxy s4 k-flow" pathLength="100" d="M 704 324 H 748 V 435 H 772" fill="none" stroke="#38BDF8" stroke-width="1.6" marker-end="url(#mk-flow)"/>
-  <path d="M 882 298 V 356" fill="none" stroke="#FB923C" stroke-opacity="0.22" stroke-width="9" stroke-linecap="round"/>
+  <path class="halo" d="M 882 298 V 356" fill="none" stroke="#FB923C" stroke-opacity="0.22" stroke-width="9" stroke-linecap="round"/>
   <path class="edge c-vault c-proxy s5 k-secret" pathLength="100" d="M 882 298 V 356" fill="none" stroke="#FB923C" stroke-width="2.8" marker-end="url(#mk-secret)"/>
   <path class="edge c-proxy c-targets s6 k-flow" pathLength="100" d="M 988 435 H 1036" fill="none" stroke="#38BDF8" stroke-width="1.6" marker-end="url(#mk-flow)"/>
   <path class="edge c-proxy c-cmd s7 k-flow" pathLength="100" d="M 800 510 V 560 H 662 V 612" fill="none" stroke="#38BDF8" stroke-width="1.6" marker-end="url(#mk-flow)"/>
