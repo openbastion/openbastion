@@ -238,11 +238,13 @@ func TestWindowsRunSetup_LogWriteFailureIsNonFatalAndConcurrentReadersAreAllowed
 		}
 		t.Skip("pwsh not here (the CI runners have it)")
 	}
+	writer := setupFunction(t, "Write-RunSetupLogLine")
 	script := `$ErrorActionPreference = 'Stop'
 $log = Join-Path ([System.IO.Path]::GetTempPath()) 'openbastion-run-setup-lock-test.log'
-Remove-Item $log -Force -ErrorAction SilentlyContinue
+$fallbackLog = Join-Path ([System.IO.Path]::GetTempPath()) 'openbastion-run-setup-lock-test-fallback.log'
+Remove-Item $log, $fallbackLog -Force -ErrorAction SilentlyContinue
 function Start-Sleep { param([int]$Milliseconds) }
-` + function + `
+` + writer + "\n" + function + `
 $exclusive = [System.IO.File]::Open($log, [System.IO.FileMode]::OpenOrCreate, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
 Say 'blocked writer must not abort setup'
 $exclusive.Dispose()
@@ -252,8 +254,10 @@ Say 'reader and writer coexist'
 $reader.Dispose()
 $content = Get-Content -Raw $log
 if ($content -notmatch 'writer recovered after lock released' -or $content -notmatch 'reader and writer coexist') { throw "log contents incomplete: $content" }
+$fallbackContent = Get-Content -Raw $fallbackLog
+if ($fallbackContent -notmatch 'logging failed after 5 attempts') { throw "fallback diagnostic missing: $fallbackContent" }
 'RETURNED'
-Remove-Item $log -Force
+Remove-Item $log, $fallbackLog -Force
 `
 	file := filepath.Join(t.TempDir(), "say.ps1")
 	if err := os.WriteFile(file, []byte(script), 0o600); err != nil {
@@ -262,9 +266,6 @@ Remove-Item $log -Force
 	out, err := exec.Command(pwsh, "-NoProfile", "-NonInteractive", "-File", file).CombinedOutput()
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
-	}
-	if !strings.Contains(string(out), "run-setup log write failed; continuing setup") {
-		t.Fatalf("a locked diagnostics log should be reported without aborting setup\n%s", out)
 	}
 	if !strings.Contains(string(out), "RETURNED") {
 		t.Fatalf("log contention stopped the setup function\n%s", out)
@@ -552,11 +553,11 @@ func TestWindowsRunSetup_LoggerFailureDoesNotStopReadiness(t *testing.T) {
 $script:fallback = @()
 function Write-RunSetupLogLine {
   param([string]$Path, [string]$Value)
-  $script:attempts++
   if ($Path -like '*run-setup-fallback.log') {
     $script:fallback += "FALLBACK: $Path|$Value"
     return
   }
+  $script:attempts++
   throw 'file is being used by another process'
 }
 function Start-Sleep { param([int]$Milliseconds) }
