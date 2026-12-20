@@ -236,10 +236,8 @@ func (c *RDPCodec) openRDPSession(ctx context.Context, cred *proxycore.Credentia
 		if err != nil {
 			return nil, err
 		}
-		// KerberosRealm selects the KDC and is used to obtain the TERMSRV ticket.
-		// WindowsLogonDomain is the account domain delegated in TSPasswordCreds and
-		// repeated in TS_INFO_PACKET. Keep the realm as a compatibility fallback for
-		// existing accounts that have not set the optional NetBIOS domain.
+		// KerberosRealm is the DNS realm used by Kerberos and TSPasswordCreds.
+		// WindowsLogonDomain is the optional NetBIOS domain used only in TS_INFO_PACKET.
 		credssp.Domain = rdpCredSSPDomain(cred)
 		credssp.Kerberos = kerberos
 	}
@@ -1164,12 +1162,9 @@ func (s *rdpScreenSessionAdapter) OfferClipboardText(text string) error {
 
 var _ proxycore.ClipboardSession = (*rdpScreenSessionAdapter)(nil)
 
-// rdpCredSSPDomain chooses the account domain delegated to Windows for logon. KerberosRealm
-// remains separate: it identifies the KDC realm used to acquire the TERMSRV service ticket.
+// rdpCredSSPDomain returns the DNS realm for TSPasswordCreds. The optional WindowsLogonDomain
+// is a distinct NetBIOS value used only in TS_INFO_PACKET after CredSSP (ADR-0100).
 func rdpCredSSPDomain(cred *proxycore.Credential) string {
-	if cred.WindowsLogonDomain != "" {
-		return cred.WindowsLogonDomain
-	}
 	return cred.KerberosRealm
 }
 

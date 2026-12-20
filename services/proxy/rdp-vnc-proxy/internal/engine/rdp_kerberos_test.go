@@ -41,19 +41,15 @@ func TestRDPKerberosConfig_TheTicketIsForThePinnedName(t *testing.T) {
 	}
 }
 
-func TestRDPCredSSPDomain_UsesWindowsAccountDomainNotKerberosRealm(t *testing.T) {
-	t.Run("NetBIOS domain is delegated", func(t *testing.T) {
-		cred := rdpTestCredentialWith(t, proxycore.Fetched{KerberosRealm: "CORP.EXAMPLE.COM", WindowsLogonDomain: "CORP"})
-		if got := rdpCredSSPDomain(cred); got != "CORP" {
-			t.Fatalf("CredSSP account domain = %q, want NetBIOS domain CORP", got)
-		}
-	})
-	t.Run("legacy account falls back to realm", func(t *testing.T) {
-		cred := rdpTestCredentialWith(t, proxycore.Fetched{KerberosRealm: "CORP.EXAMPLE.COM"})
-		if got := rdpCredSSPDomain(cred); got != "CORP.EXAMPLE.COM" {
-			t.Fatalf("CredSSP account domain = %q, want compatibility fallback CORP.EXAMPLE.COM", got)
-		}
-	})
+func TestRDPCredSSPDomain_UsesDNSRealmAndNotTheNetBIOSLogonDomain(t *testing.T) {
+	cred := rdpTestCredentialWith(t, proxycore.Fetched{KerberosRealm: "CORP.EXAMPLE.COM", WindowsLogonDomain: "CORP"})
+	if got := rdpCredSSPDomain(cred); got != "CORP.EXAMPLE.COM" {
+		t.Fatalf("CredSSP TSPasswordCreds domain = %q, want DNS realm CORP.EXAMPLE.COM", got)
+	}
+	// WindowsLogonDomain remains available separately for the later TS_INFO_PACKET.
+	if cred.WindowsLogonDomain != "CORP" {
+		t.Fatalf("TS_INFO_PACKET NetBIOS domain = %q, want CORP", cred.WindowsLogonDomain)
+	}
 }
 
 // Against a target of this test, over real TCP and pinned TLS: with a realm and a KDC that does not
