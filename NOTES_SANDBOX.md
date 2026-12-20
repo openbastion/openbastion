@@ -1,5 +1,25 @@
 # Notes sur les contraintes de cet environnement de build
 
+## 2026-12-20 — Le test d'écran VNC ne prend plus des chiffres pour l'adresse du proxy
+
+`TestScreenFlow_VNC…`, sous-test « the browser never sees a ticket nor the proxy's
+address », refusait toute réponse de `POST /sessions/{id}/connect` contenant
+`18845`, le port du proxy. Le 19 décembre, sur la PR #555, il a échoué sans fuite :
+les nanosecondes de `expiresAt` valaient `…00.188459964Z`. Un identifiant de
+session hexadécimal peut aussi contenir ces chiffres. Le contrôle passe dans
+`screenAnswerLeak` (`test/integration/screen_answer_leak_test.go`) et cherche
+`:18845`, le port joint à un hôte : une heure RFC 3339 ne met de deux-points que
+devant des minutes et des secondes à deux chiffres.
+
+Validation :
+- `TestScreenAnswerLeak_…` tourne sans base de données : la réponse vue en CI et un
+  identifiant contenant les chiffres passent ; l'adresse, l'URL, le port en nombre
+  JSON, `proxyEndpoint` et `ticket` sont signalés. Il est rouge si l'on remet `18845` ;
+- `go vet ./test/integration/...`, `gofmt -l` et `make license-check` passent.
+
+Limite : le parcours complet `TestScreenFlow_VNC…` demande PostgreSQL et n'a pas
+été relancé ici ; la CI l'exécute.
+
 ## 2026-12-19 — La Vue d'ensemble nomme « Demandes à décider » sa liste de demandes
 
 Dans l'Admin UI, la Vue d'ensemble désignait la même file sous deux noms :

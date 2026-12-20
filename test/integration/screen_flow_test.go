@@ -1263,10 +1263,8 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 		api := api.in(t)
 		id := newSession(t, "screen_good")
 		attach := api.connect(operatorToken, id)
-		for _, leak := range []string{"ticket", "proxyEndpoint", "18845"} {
-			if strings.Contains(attach.body, leak) {
-				t.Fatalf("the answer carries %q: %s", leak, attach.body)
-			}
+		if leak := screenAnswerLeak(attach.body); leak != "" {
+			t.Fatalf("the answer carries %q: %s", leak, attach.body)
 		}
 		for _, want := range []string{"HttpOnly", "Secure", "SameSite=Strict", "Path=/sessions/" + id + "/screen"} {
 			if !strings.Contains(attach.setCookie, want) {
