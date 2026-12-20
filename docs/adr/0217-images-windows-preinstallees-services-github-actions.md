@@ -75,7 +75,7 @@ Le workflow shadow utilise une référence immuable par digest. L'exemple ci-des
 - **Readiness** : un port 3389 ouvert ne prouve pas que Windows a terminé son installation/configuration, que NLA fonctionne ni que le certificat attendu est présenté. La readiness doit vérifier le certificat épinglé et l'état attendu par le scénario.
 - **Capacité de stockage** : mesurer taille compressée, extraction, espace disque temporaire et temps de démarrage sur les runners standard.
 - **Licence Windows** : conserver les contraintes de licence et la provenance des médias ; ne pas redistribuer un média Microsoft si les droits ne le permettent pas. Faire valider juridiquement le mode de distribution du disque préinstallé.
-- **Compatibilité de scénarios** : les cas console, AZERTY, 32 bpp, Kerberos et RDSH peuvent nécessiter des variantes ou une configuration au premier démarrage. Ils ne doivent pas être faussement annoncés comme couverts par la même image de base.
+- **Compatibilité de scénarios** : les cas console, AZERTY et les rôles Kerberos/RDSH peuvent nécessiter des variantes ou une configuration au premier démarrage. Le profil 32 bpp est désormais appliqué au démarrage par `run-setup.ps1` et couvert par le job runtime canonique ; cela ne vaut pas validation des profils console, fr-FR ou des rôles spécialisés.
 
 ## Alternatives écartées
 
@@ -91,7 +91,7 @@ Le workflow shadow utilise une référence immuable par digest. L'exemple ci-des
 3. [x] Déclarer le service `services.windows` dans le workflow shadow, avec digest immuable et contrôles côté runner (`openbastion#531`).
 4. [x] Étendre le shadow au recording/replay, à PostgreSQL et aux parcours navigateur ; validations PR #532 réussies (CI générale #2088, Windows RDP #685, runtime shadow #130). Poursuivre les exécutions planifiées pour mesurer la stabilité dans le temps.
 5. [ ] Démontrer la parité fonctionnelle complète avec la matrice historique, notamment les variantes de session, clavier, profondeur de couleur, Kerberos et RDSH.
-6. [x] Ajouter Server 2019 au shadow avec son digest immuable et le même parcours que Server 2022 (PR #526, commit `7741f68d`). [ ] Étendre le shadow aux scénarios 32 bpp, console, fr-FR, Kerberos/RDSH.
+6. [x] Ajouter Server 2019 au shadow avec son digest immuable et le même parcours que Server 2022 (PR #526, commit `7741f68d`). [x] Promouvoir Server 2022 32 bpp vers le service runtime canonique. [ ] Migrer console, fr-FR et Kerberos/RDSH après préparation des images/bootstrap adaptés.
 7. [ ] Proposer dans une PR distincte le déplacement des scénarios vers le nouveau chemin canonique, puis retirer l'ancien chemin uniquement après preuve de parité.
 
 ## Mise à jour d’implémentation — 21 décembre 2026

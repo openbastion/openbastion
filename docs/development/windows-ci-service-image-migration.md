@@ -42,11 +42,11 @@ Le workflow shadow déclare `services.windows` via une matrice qui lance en para
 
 | Élément | Emplacement | Responsabilité actuelle |
 |---|---|---|
-| Préparation du run | `test/integration/testdata/rdp/windows/prepare.sh` | Génère CA/certificat RDP, mots de passe, répertoires OEM/partagé et fichiers d'environnement propres au run |
-| Image préinstallée | `test/integration/testdata/rdp/windows/image.sh` | Télécharge et extrait l'archive GHCR dans le stockage runner |
-| Déclaration du conteneur | `test/integration/testdata/rdp/windows/docker-compose.yml` | Lance dockurr/windows, fournit KVM/TUN, configuration, volumes et port RDP |
-| Orchestration CI | `.github/workflows/windows-rdp.yml` | Choisit installation ou clone, lance le conteneur, exécute les tests et collecte les diagnostics |
-| Configuration invitée | `test/integration/testdata/rdp/windows/oem/*` | Configure RDP, certificat, session, clavier et collecte des journaux Windows |
+| Préparation du run | `test/integration/testdata/rdp/windows/prepare.sh` | Génère CA/certificat RDP, mots de passe et fichiers propres au run ; prépare aussi le partage `/shared` pour le service natif |
+| Image runtime préinstallée | `test/integration/testdata/rdp/windows/runtime-image.ref` | Référence les images OCI exécutables Server 2019/2022 par digest immuable et commit source OEM |
+| Service Windows canonique | `.github/workflows/windows-rdp.yml` → `windows-runtime.services.windows` | Démarre directement l'image runtime, injecte les éléments éphémères, synchronise `/shared`, attend la readiness et exécute les tests |
+| Profils d'installation résiduels | `.github/workflows/windows-rdp.yml` → `windows-extended`, `kerberos`, `rdsh` | Conserve temporairement Docker Compose pour console/fr-FR et les rôles AD DS / Session Host |
+| Canari indépendant | `.github/workflows/windows-rdp-runtime-shadow.yml` | Vérification manuelle/hebdomadaire des images runtime et du parcours RDP de base |
 
 La préparation actuelle produit des données par run. En particulier, `prepare.sh` ne peut pas être supprimé en bloc : son rôle de génération de secrets/certificat et de configuration doit être conservé, même si son mécanisme de transport vers la VM change.
 
@@ -54,16 +54,16 @@ La préparation actuelle produit des données par run. En particulier, `prepare.
 
 Les deux workflows ont des groupes de concurrence volontairement distincts :
 
-- Workflow historique `.github/workflows/windows-rdp.yml` : `windows-rdp-legacy-${{ github.ref }}`, `cancel-in-progress: true`.
+- Workflow canonique `.github/workflows/windows-rdp.yml` : `windows-rdp-${{ github.ref }}`, `cancel-in-progress: true`.
 - Workflow shadow `.github/workflows/windows-rdp-runtime-shadow.yml` : `windows-rdp-runtime-shadow-${{ github.ref }}`, `cancel-in-progress: false`.
 
-Cette séparation évite qu'un nouveau run du workflow historique annule un run shadow, ou l'inverse. Le shadow ne doit pas être modifié pour corriger les échecs de la matrice historique ; les changements de stabilisation du workflow historique restent cantonnés à `.github/workflows/windows-rdp.yml` et aux tests concernés.
+Cette séparation évite qu'un nouveau run du workflow canonique annule un run canari, ou l'inverse. Les changements de stabilisation des profils encore installés restent cantonnés aux jobs `windows-extended`, `kerberos` et `rdsh` et aux tests concernés.
 
 ## Écart de couverture entre shadow et workflow historique
 
-Le shadow exécute désormais en parallèle les profils d'interopérabilité Windows Server 2019 et 2022, chacun en 16 bpp, sans session, clavier en-US, avec `make test-rdp-windows`, puis les suites de recording/replay et les parcours navigateur (resize, clipboard, operator paste, graphics pipeline et screen choice) avec PostgreSQL. Le workflow historique conserve une couverture de matrice plus large : session console, clavier fr-FR, tests 32 bpp, ainsi que des parcours spécialisés Kerberos et RDSH. Le shadow ne couvre donc pas encore toutes les combinaisons de la matrice historique.
+Le canari shadow continue d'exécuter les profils Windows Server 2019 et 2022 en 16 bpp, sans session et clavier en-US. Le workflow canonique a depuis repris ces profils et ajoute Windows Server 2022 en 32 bpp : `prepare.sh` place la profondeur dans `shared/run/color-depth` et `run-setup.ps1` applique la stratégie avant le redémarrage de TermService. Les profils qui restent hors du service sont la session console, le clavier fr-FR et les parcours spécialisés Kerberos/RDSH.
 
-**Conséquence :** les validations PR #532 démontrent le fonctionnement du shadow étendu sur Windows Server 2022, mais ne permettent toujours pas de déplacer les tests historiques. La prochaine étape d'ingénierie est d'étendre le shadow aux variantes de matrice manquantes : session console, clavier fr-FR et 32 bpp, puis Kerberos/RDSH. Chaque lot doit conserver les assertions et diagnostics existants et disposer de ses propres preuves CI avant toute bascule.
+**Conséquence :** les preuves historiques #532 validaient le pilote shadow ; la nouvelle validation canonique doit encore confirmer le parcours complet sur le service pour Server 2019/2022 et 32 bpp. Les profils console, fr-FR et les rôles Kerberos/RDSH ne seront déplacés qu'après adaptation du bootstrap runtime et preuve de parité de leurs assertions.
 
 ## Contrat cible du workflow
 
