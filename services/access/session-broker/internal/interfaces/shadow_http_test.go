@@ -1,8 +1,11 @@
 package interfaces_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -31,6 +34,8 @@ type shadowHTTPStub struct {
 	availabilityActor                string
 	availabilityRoles                []string
 	availabilitySession              string
+	// failWith, when set, is what Decide, ReportEnded and AcknowledgeNotification return.
+	failWith error
 }
 
 func (s *shadowHTTPStub) StartStepUp(_ context.Context, actorID string, roles []string, sessionID string) (application.MFAActionStart, error) {
@@ -56,6 +61,9 @@ func (s *shadowHTTPStub) Current(_ context.Context, actorID, sessionID string) (
 }
 func (s *shadowHTTPStub) Decide(_ context.Context, actorID, sessionID, requestID, decision string) (bool, error) {
 	s.actorID, s.sessionID, s.requestID, s.decision = actorID, sessionID, requestID, decision
+	if s.failWith != nil {
+		return false, s.failWith
+	}
 	return true, nil
 }
 
@@ -117,6 +125,9 @@ func (s *shadowHTTPStub) ReportEnded(_ context.Context, sessionID, requestID, re
 	s.reportedSession = sessionID
 	s.reportedRequest = requestID
 	s.reportedReason = reason
+	if s.failWith != nil {
+		return domain.ShadowEndResult{}, false, s.failWith
+	}
 	return domain.ShadowEndResult{ConsumedSeconds: 42}, true, nil
 }
 
@@ -144,6 +155,9 @@ func (s *shadowHTTPStub) AcknowledgeNotification(_ context.Context, actor, sessi
 	s.ackActor = actor
 	s.ackSession = session
 	s.ackRequest = request
+	if s.failWith != nil {
+		return false, s.failWith
+	}
 	return true, nil
 }
 func TestShadowHTTP_NotificationAcknowledgementBindsVerifiedRequesterAndRequest(t *testing.T) {
@@ -190,5 +204,33 @@ func TestShadowHTTP_EndBindsVerifiedActorSessionAndRequest(t *testing.T) {
 	h.ServeHTTP(bad, httptest.NewRequest(http.MethodPost, "/sessions/session-1/shadow-requests/shd-1/end", strings.NewReader(`{"callerId":"requester","reason":"forged"}`)))
 	if bad.Code != http.StatusBadRequest {
 		t.Fatalf("caller supplied reason accepted: %d", bad.Code)
+	}
+}
+
+// A Shadow operation that fails in the Broker answers 503 without its cause, and the cause
+// lands in the Broker's log: a 503 at approval once left no trace at all (PR #561).
+func TestShadowHTTP_FailuresThatBecomeA503_AreInTheBrokerLog(t *testing.T) {
+	var logged bytes.Buffer
+	previous := log.Writer()
+	log.SetOutput(&logged)
+	t.Cleanup(func() { log.SetOutput(previous) })
+
+	cause := fmt.Errorf("%w: decided_at differs from its attested value", domain.ErrMetadataIntegrity)
+	h := interfaces.NewHTTPServer(nil).WithShadowService(&shadowHTTPStub{failWith: cause}).Routes()
+	for _, tc := range []struct{ name, path, body, inLog string }{
+		{"decision", "/sessions/sess-decide/shadow-requests/shd-decide/decision", `{"callerId":"requester","decision":"approve"}`, "Shadow decision failed"},
+		{"notification acknowledgement", "/sessions/sess-ack/shadow-requests/shd-ack/notification-ack", `{"callerId":"requester"}`, "Shadow notification acknowledgement failed"},
+		{"closure report", "/internal/v1/shadow-ended", `{"session_id":"sess-ended","request_id":"shd-ended","reason_code":"observer_closed"}`, "Shadow closure report failed"},
+	} {
+		logged.Reset()
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest(http.MethodPost, tc.path, strings.NewReader(tc.body)))
+		if w.Code != http.StatusServiceUnavailable || strings.Contains(w.Body.String(), "attested") {
+			t.Fatalf("%s: status=%d body=%q, want a 503 without its cause", tc.name, w.Code, w.Body.String())
+		}
+		line := logged.String()
+		if !strings.Contains(line, tc.inLog) || !strings.Contains(line, "decided_at differs from its attested value") || !strings.Contains(line, "shd-") || !strings.Contains(line, "sess-") {
+			t.Fatalf("%s: the cause, the session and the request belong in the Broker's log: %q", tc.name, line)
+		}
 	}
 }
