@@ -549,9 +549,13 @@ func TestPostgresStore_SealsRowsStoredBeforeEncryptionExisted(t *testing.T) {
 	defer db.Close()
 	store := testPostgresStore(t, db, kekHexA)
 
-	got, total, err := store.ListBySession(ctx, "old-session-1", 1, 10)
-	if err != nil || total != 2 || !same(cmds(got), []string{"legacy-command-one", "legacy-command-three"}) {
-		t.Fatalf("old rows must survive the upgrade, in order: %q total=%d err=%v", cmds(got), total, err)
+	got, _, err := store.ListBySession(ctx, "old-session-1", 1, 10)
+	if err == nil || len(got) != 0 || !strings.Contains(err.Error(), "legacy-unanchored") {
+		t.Fatalf("legacy rows must remain present but must not be presented as cryptographically ordered: %q err=%v", cmds(got), err)
+	}
+	var legacyRows int
+	if err := db.QueryRow(`SELECT count(*) FROM session_command_entries WHERE session_id = 'old-session-1' AND sequence_no IS NULL`).Scan(&legacyRows); err != nil || legacyRows != 2 {
+		t.Fatalf("legacy rows must be retained and explicitly unchained: count=%d err=%v", legacyRows, err)
 	}
 
 	var plaintextColumns int
