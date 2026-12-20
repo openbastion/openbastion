@@ -84,3 +84,13 @@ Proposed inputs should cover only lifecycle parameters: operation, working direc
 3. The current Kerberos and RDSH jobs install from scratch and do not use the GHCR base disk. Their readiness is published only after AD DS/RDSH promotion and a restart; the action must not treat a running container or open port as guest readiness.
 4. `windows-iso` owns cache restore/save and is already reusable. Keep it separate rather than embedding cache policy into `windows-vm`.
 5. The runtime shadow/pilot use a different service-container contract, named-volume share synchronization and preinstalled runtime image. They must remain separate from the legacy Compose-based VM action.
+
+## First implementation increment
+
+The first implementation adds `.github/actions/windows-vm/action.yml` and a single operation dispatcher, `lifecycle.sh`. The action exposes five explicit operations (`start`, `wait-ready`, `healthcheck`, `collect-logs`, `stop`) so the workflow remains responsible for calling diagnostics and teardown from `if: always()` steps.
+
+The `start` operation keeps `prepare.sh` and `image.sh` as the owners of guest payload generation and disk unpacking. Clone startup can be backgrounded explicitly; `wait-ready` separately bounds the background startup and waits for the guest's `rdp-ready.txt` marker, then preserves the existing three-minute Winlogon settle. Fresh installations are not declared guest-ready by container or TCP state: the existing Go readiness tests remain authoritative for the pinned certificate and post-restart marker. The `healthcheck` operation is only a post-readiness runtime/TCP smoke check, not an RDP protocol substitute.
+
+`collect-logs` captures container output, guest state and shared diagnostics best-effort, retaining the existing bounded wait (45 seconds by default) for the next event export while excluding the transient `shared/run` secret directory. `stop` uses the same Compose files and removes the run credentials and generated environment files after collection. ISO cache restore/save remains a separate workflow action.
+
+Offline contract tests are in `.github/actions/windows-vm/test.sh`; they stub Docker and privileged host commands and verify healthcheck, diagnostics collection, secret-directory exclusion and teardown. This increment intentionally does not migrate any workflow yet.
