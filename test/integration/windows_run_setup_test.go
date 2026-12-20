@@ -394,6 +394,29 @@ if (($script:logoffIds -join ',') -ne '1,3') { throw "unexpected sessions logged
 	}
 }
 
+func TestWindowsRDPSessionHelper_LogsOffConnectedConsoleButNotPendingRDP(t *testing.T) {
+	script := `$ErrorActionPreference = 'Stop'
+` + rdpSessionHelper(t) + `
+$sessions = @(
+  [pscustomobject]@{ SessionId=0; StationName='Services'; State='Connected' },
+  [pscustomobject]@{ SessionId=1; StationName='Console'; State='Connected' },
+  [pscustomobject]@{ SessionId=2; StationName='RDP-Tcp#1'; State='Connected' },
+  [pscustomobject]@{ SessionId=3; StationName='RDP-Tcp#2'; State='Disconnected' },
+  [pscustomobject]@{ SessionId=4; StationName='RDP-Tcp#3'; State='Active' },
+  [pscustomobject]@{ SessionId=5; StationName='RDP-Tcp'; State='Listen' }
+)
+$normal = Get-RDPLogoffSessionIds -Sessions $sessions
+if (($normal -join ',') -ne '1,3,4') { throw "normal cleanup selected $($normal -join ','); want console plus active/disconnected sessions" }
+$connecting = Get-RDPLogoffSessionIds -Sessions $sessions -IncludeConnecting
+if (($connecting -join ',') -ne '1,2,3,4') { throw "base cleanup selected $($connecting -join ','); want all user sessions but not listener" }
+'PASS: connected console is logged off; pending RDP transport is preserved'
+`
+	out := runPowerShellScript(t, "rdp-wts-console-session.ps1", script)
+	if !strings.Contains(out, "PASS: connected console is logged off; pending RDP transport is preserved") {
+		t.Fatalf("WTS session selection did not distinguish console from pending RDP\n%s", out)
+	}
+}
+
 func TestWindowsRDPSessionHelper_FailsClosedWhenWTSEnumerationFails(t *testing.T) {
 	script := `$ErrorActionPreference = 'Stop'
 ` + rdpSessionHelper(t) + `

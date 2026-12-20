@@ -138,10 +138,11 @@ try {
 
 Say 'password, certificate and colour depth set'
 
-# A session in Conn is still negotiating a connection, not an authenticated interactive user.
-# On Windows Server 2019, logging off the transient console Conn entry can stall this startup task
-# before the listener receives the per-run certificate. TermService is restarted below, which
-# clears pending transports; only Active and Disc user sessions must be logged off here.
+# A Connected RDP-Tcp session is still negotiating, not an authenticated interactive user.
+# The console station is different: dockur's auto-logon leaves the operator session Connected
+# while the lock screen is shown, and it must be logged off for SESSION=none. The shared helper
+# includes that console session but leaves a pending Connected RDP-Tcp transport alone. TermService
+# is restarted below to clear any remaining pending transports.
 function Stop-InteractiveRDPSessions {
   $result = Stop-RDPSessions -Log { param($message) Say $message }
   if (-not $result.Succeeded) {

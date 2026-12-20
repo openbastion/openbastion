@@ -71,6 +71,21 @@ function Invoke-RDPNativeLogoff {
   $task.GetAwaiter().GetResult()
 }
 
+function Get-RDPLogoffSessionIds {
+  [CmdletBinding()]
+  param([object[]]$Sessions, [switch]$IncludeConnecting)
+  $states = if ($IncludeConnecting) { @('Active','Connected','ConnectQuery','Shadow','Disconnected','Init') } else { @('Active','Disconnected') }
+  # WTS reports an interactive console logon as Connected, not Active. A Connected RDP-Tcp
+  # station is still negotiating and must not be logged off during the normal startup cleanup.
+  $ids = @($Sessions | Where-Object {
+    $_.SessionId -gt 0 -and (
+      $states -contains $_.State -or
+      (-not $IncludeConnecting -and $_.StationName -eq 'Console' -and $_.State -eq 'Connected')
+    )
+  } | ForEach-Object { [int]$_.SessionId } | Sort-Object -Unique)
+  return [int[]]$ids
+}
+
 function Get-RDPSessionInfo {
   [CmdletBinding()]
   param([switch]$IncludeConnecting, [int]$TimeoutMilliseconds = 10000, [scriptblock]$Log)
@@ -79,8 +94,7 @@ function Get-RDPSessionInfo {
     $task = [OpenBastionWTS]::EnumerateAsync()
     if (-not $task.AsyncWaitHandle.WaitOne($TimeoutMilliseconds)) { throw "WTSEnumerateSessions timed out after $TimeoutMilliseconds ms" }
     $sessions = $task.GetAwaiter().GetResult()
-    $states = if ($IncludeConnecting) { @('Active','Connected','ConnectQuery','Shadow','Disconnected','Init') } else { @('Active','Disconnected') }
-    $ids = @($sessions | Where-Object { $_.SessionId -gt 0 -and $states -contains $_.State } | ForEach-Object { [int]$_.SessionId } | Sort-Object -Unique)
+    $ids = Get-RDPLogoffSessionIds -Sessions $sessions -IncludeConnecting:$IncludeConnecting
     $result.Succeeded = $true
     $result.SessionIds = [int[]]$ids
     $result.Output = ($sessions | ForEach-Object { "session=$($_.SessionId) station=$($_.StationName) state=$($_.State)" }) -join "`n"
