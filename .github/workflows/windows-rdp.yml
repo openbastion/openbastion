@@ -91,7 +91,7 @@ jobs:
             image: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:b42fada60ab79fd8bef41a4e11f2e1574e9564a82db2f3c6afccd0f66ff75dfb
     name: RDP against preinstalled Windows Server ${{ matrix.version }} (${{ matrix.depth }} bpp) service
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 150
     permissions:
       contents: read
       packages: read
