@@ -1,6 +1,6 @@
 # Migration CI Windows vers les images GHCR préinstallées
 
-Ce document suit la migration vers une VM Windows déclarée comme service GitHub Actions. Il complète ADR-0217. Au 21 décembre 2026, les services Windows Server 2019 et 2022 sont promus dans le workflow canonique `windows-rdp.yml` pour les profils préinstallés (16 bpp, aucune session au démarrage, clavier en-US). Les profils nécessitant une configuration à l’installation (32 bpp, session console, clavier fr-FR) et les rôles Kerberos/RDSH restent temporairement sur le chemin historique ; ils ne sont pas déclarés migrés.
+Ce document suit la migration vers une VM Windows déclarée comme service GitHub Actions. Il complète ADR-0217. Au 21 décembre 2026, les services Windows Server 2019 et 2022 sont promus dans le workflow canonique `windows-rdp.yml` pour les profils préinstallés (Server 2019 en 16 bpp ; Server 2022 en 16 et 32 bpp, sans session au démarrage, clavier en-US). Les profils nécessitant une configuration à l’installation (session console, clavier fr-FR) et les rôles Kerberos/RDSH restent temporairement sur le chemin historique ; ils ne sont pas déclarés migrés.
 
 ## Bascule canonique progressive — 21 décembre 2026
 
@@ -8,7 +8,7 @@ La branche `ci/windows-vm-lifecycle` promeut le contrat déjà validé du shadow
 
 - `windows-runtime` déclare nativement `jobs.<job>.services.windows` pour Server 2019 et 2022, avec les digests immuables de `runtime-image.ref` et les permissions `packages: read` / `GITHUB_TOKEN`.
 - Le job conserve la préparation par run, le transfert et la synchronisation du partage, la capture réseau, les tests RDP, recording/replay, les parcours navigateur, les tests extended mouse, les clients de référence FreeRDP/gopher-rdp, le logoff final, le nettoyage des secrets et les diagnostics.
-- Le job historique `windows-extended` ne conserve que les profils qui ne sont pas représentés par les images de base : 32 bpp, session console et clavier fr-FR. Les jobs Kerberos et RDSH restent eux aussi sur le bootstrap historique, car leurs rôles AD DS / Session Host sont configurés pendant l’installation et ne sont pas encore pris en charge par le bootstrap du runtime préinstallé.
+- Le job historique `windows-extended` ne conserve que les profils qui ne sont pas représentés par les images de base : session console et clavier fr-FR. Les jobs Kerberos et RDSH restent eux aussi sur le bootstrap historique, car leurs rôles AD DS / Session Host sont configurés pendant l’installation et ne sont pas encore pris en charge par le bootstrap du runtime préinstallé.
 - Le workflow `windows-rdp-runtime-shadow.yml` devient un canari manuel/hebdomadaire ; il ne duplique plus les validations PR du workflow canonique.
 
 Cette étape ne prétend donc pas à la parité complète. La suppression des chemins historiques est bloquée jusqu’à la publication et à la validation d’images runtime adaptées aux profils étendus et aux rôles Kerberos/RDSH, puis à la preuve de parité de leurs assertions.
@@ -127,7 +127,7 @@ Les valeurs de ressources et ports ci-dessus sont un exemple de contrat à valid
 4. **[Terminé] Promotion des profils de base** — `windows-rdp.yml` exécute Server 2019/2022 comme services natifs pour 16 bpp, sans session, en-US ; la validation PR devient canonique. Le shadow reste manuel/hebdomadaire.
 5. **[Terminé pour le lot #532] Stabilisation historique** — le workflow Windows RDP et le scénario Kerberos sont verts sur le run #50645799325 ; poursuivre la parité des variantes Server 2019/2022.
 6. **[À faire] Parité** — comparer explicitement certificat, NLA, écran, clavier, commandes, enregistrements, navigateur, clipboard/transferts, journaux et absence de secrets résiduels.
-7. **[En cours] Extensions** — concevoir et publier les images/bootstrap nécessaires aux variantes 32 bpp, session console, fr-FR et aux rôles Kerberos/RDSH ; migrer chaque profil seulement après une validation réelle sur runner GitHub.
+7. **[En cours] Extensions** — concevoir et publier les images/bootstrap nécessaires aux variantes session console, fr-FR et aux rôles Kerberos/RDSH ; migrer chaque profil seulement après une validation réelle sur runner GitHub.
 8. **[À faire] Généralisation** — déplacer progressivement les scénarios vers le nouveau chemin canonique, sans retirer d'assertions avant preuve de parité.
 
 ## Critères d'acceptation du pilote
