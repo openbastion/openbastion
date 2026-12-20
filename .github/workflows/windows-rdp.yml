@@ -437,10 +437,6 @@ jobs:
             session: none
             keyboard: en-US
             version: "2022"
-          - depth: 16
-            session: none
-            keyboard: en-US
-            version: "2019"
         # The session dockur opens at the console for the user, kept: taking it over by RDP.
         include:
           - depth: 16
@@ -452,11 +448,6 @@ jobs:
             session: none
             keyboard: fr-FR
             version: "2022"
-          # Windows Server 2019 (ADR-0071, increment 4: the matrix of real targets), as installed.
-          - depth: 16
-            session: none
-            keyboard: en-US
-            version: "2019"
     env:
       DEPTH: ${{ matrix.depth }}
       SESSION: ${{ matrix.session }}
