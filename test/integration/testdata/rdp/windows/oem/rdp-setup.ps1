@@ -3,6 +3,7 @@
 # install.bat, at the end of the installation: until it has run, the target does not present the
 # pinned certificate, which is how the test knows the installation is over.
 $ErrorActionPreference = 'Stop'
+. 'C:\OEM\rdp-session-utils.ps1'
 
 # Base mode (ADR-0173, prepare.sh with WINDOWS_IMAGE=base): the image the CI clones, with no secret.
 # No certificate is imported here; run-setup.ps1 takes each run's at every start.
@@ -78,23 +79,31 @@ Set-ItemProperty 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Run' -Name Ope
 # run this script, and a test that came while that session was there found Windows' logon screen in
 # some runs and the desktop in others. A server's common case is no interactive session: a task
 # running as SYSTEM, once this script is over, logs every session off, turns dockur's autologon
-# off, and only then installs the pinned certificate and restarts Remote Desktop Services. The
-# certificate is the test's sign that the target is ready: when it comes, no session is open.
+# off, then the pinned certificate is bound before bounded session cleanup and the service restart.
+# The certificate plus rdp-ready marker is the test's sign that startup is complete.
 # prepare.sh DIR DEPTH console keeps that session, to validate taking it over by RDP.
 if ($base) {
   # The base image's end: no session, no autologon, and the password of the installation gone from
   # wherever Setup left it (Winlogon, the answer files of Panther). It was random and is never used
   # again: run-setup.ps1 sets each run's. base-done.txt tells the builder it may shut Windows down.
   $baseReady = @'
+. 'C:\OEM\rdp-session-utils.ps1'
 Start-Sleep -Seconds 30
 $winlogon = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'
 Set-ItemProperty $winlogon -Name AutoAdminLogon -Value '0'
 Remove-ItemProperty $winlogon -Name DefaultPassword -ErrorAction SilentlyContinue
 Remove-Item 'C:\Windows\Panther\unattend*.xml', 'C:\Windows\Panther\Unattend\*', 'C:\Windows\System32\Sysprep\unattend*.xml', 'C:\unattend*.xml' -Force -ErrorAction SilentlyContinue
-$ids = (query session) -split "`n" | ForEach-Object { if ($_ -match '\s(\d+)\s+(Active|Disc|Conn)') { [int]$Matches[1] } } | Where-Object { $_ -ge 1 -and $_ -lt 65536 }
-foreach ($id in $ids) { logoff $id }
 New-Item -ItemType Directory -Force 'C:\OEM\rdp-events' | Out-Null
-"base $(Get-Date -Format o), logged off: $($ids -join ', ')" | Out-File 'C:\OEM\rdp-events\base-done.txt' -Encoding utf8
+function Write-BaseSessionCleanupLog {
+  param([string]$Message)
+  "$(Get-Date -Format o) $Message" | Add-Content -Path 'C:\OEM\rdp-events\base-session-cleanup.log' -Encoding utf8
+}
+$sessionResult = Stop-RDPSessions -IncludeConnecting -Log { param($message) Write-BaseSessionCleanupLog $message }
+if (-not $sessionResult.Succeeded) {
+  Write-BaseSessionCleanupLog "session cleanup incomplete; continuing because Windows shutdown closes remaining sessions: $($sessionResult.Error)"
+}
+$ids = $sessionResult.SessionIds
+"base $(Get-Date -Format o), logged off: $($ids -join ', '), cleanup succeeded: $($sessionResult.Succeeded)" | Out-File 'C:\OEM\rdp-events\base-done.txt' -Encoding utf8
 '@
   Set-Content 'C:\OEM\base-ready.ps1' $baseReady
   $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument '-NoProfile -ExecutionPolicy Bypass -File C:\OEM\run-setup.ps1'
@@ -105,21 +114,38 @@ New-Item -ItemType Directory -Force 'C:\OEM\rdp-events' | Out-Null
   Write-Output 'rdp-setup: base image; each run sets its certificate and password at start (run-setup.ps1)'
 } else {
 $ready = @"
+. 'C:\OEM\rdp-session-utils.ps1'
 Start-Sleep -Seconds 20
 # ADR-0100, increment 4: on the domain controller, the domain's part first (kerberos-ready.ps1).
-if (Test-Path 'C:\OEM\domain') { & 'C:\OEM\kerberos-ready.ps1' }
+if (Test-Path 'C:\OEM\domain') {
+  & 'C:\OEM\kerberos-ready.ps1'
+  # AD promotion reboots Windows. The RDP listener must not be declared ready while the
+  # synchronous machine Group Policy pass is still holding Winlogon at its startup screen.
+  # Event 8000 (IsMachine=1, ErrorCode=0) is the authoritative completion signal for this boot.
+  `$bootTime = (Get-CimInstance -ClassName Win32_OperatingSystem).LastBootUpTime
+  Wait-RDPMachinePolicy -Since `$bootTime -TimeoutSeconds 600
+}
 # ADR-0099, increment 2: on the session host, how it licenses (rdsh-ready.ps1).
 if (Test-Path 'C:\OEM\rdsh') { & 'C:\OEM\rdsh-ready.ps1' }
-`$ids = @()
-if ((Get-Content 'C:\OEM\session' -Raw -ErrorAction SilentlyContinue) -ne 'console') {
+`$keepConsole = ((Get-Content 'C:\OEM\session' -Raw -ErrorAction SilentlyContinue) -eq 'console')
+if (-not `$keepConsole) {
   Set-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon' -Name AutoAdminLogon -Value '0'
-  `$ids = (query session) -split "``n" | ForEach-Object { if (`$_ -match '\s(\d+)\s+(Active|Disc|Conn)') { [int]`$Matches[1] } } | Where-Object { `$_ -ge 1 -and `$_ -lt 65536 }
-  foreach (`$id in `$ids) { logoff `$id }
 }
-(query session) 2>&1 | Out-File 'C:\OEM\rdp-sessions.log' -Encoding utf8
-Start-Sleep -Seconds 10
+# Bind the run certificate before optional session inspection: a stalled query must never leave
+# the listener serving the base/self-signed certificate. The bounded cleanup follows the binding.
 `$ts = Get-CimInstance -Namespace root\cimv2\TerminalServices -ClassName Win32_TSGeneralSetting -Filter "TerminalName='RDP-tcp'"
 Set-CimInstance -InputObject `$ts -Property @{ SSLCertificateSHA1Hash = '$($cert.Thumbprint)' }
+`$ids = @()
+if (-not `$keepConsole) {
+  `$sessionInfo = Stop-RDPSessions -IncludeConnecting
+  `$ids = `$sessionInfo.SessionIds
+  if (-not `$sessionInfo.Succeeded) { Write-Output "session cleanup incomplete; TermService restart will clear remaining sessions: `$(`$sessionInfo.Error)" }
+} else {
+  `$sessionInfo = Get-RDPSessionInfo -IncludeConnecting
+}
+if (`$sessionInfo.Succeeded) { `$sessionInfo.Output | Out-File 'C:\OEM\rdp-sessions.log' -Encoding utf8 }
+else { "query session unavailable: `$(`$sessionInfo.Error)" | Out-File 'C:\OEM\rdp-sessions.log' -Encoding utf8 }
+
 Restart-Service TermService -Force
 "logged off: `$(`$ids -join ', ')" | Out-File 'C:\OEM\rdp-ready.log' -Encoding utf8
 # The restart is over: said in rdp-events, which the SYSTEM loop copies to the share within 30 s.
@@ -152,14 +178,18 @@ Write-Output "rdp-setup: done; certificate $($cert.Thumbprint) once every sessio
 try {
   Set-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Services\LanmanWorkstation\Parameters' -Name AllowInsecureGuestAuth -Value 1 -Type DWord
   $export = @'
+. 'C:\OEM\rdp-session-utils.ps1'
 $out = 'C:\OEM\rdp-events'
 New-Item -ItemType Directory -Force $out | Out-Null
 $logs = 'Microsoft-Windows-RemoteDesktopServices-RdpCoreTS/Operational',
         'Microsoft-Windows-RemoteDesktopServices-RdpCoreTS/Admin',
         'Microsoft-Windows-TerminalServices-RemoteConnectionManager/Operational',
         'Microsoft-Windows-TerminalServices-RemoteConnectionManager/Admin',
-        'Microsoft-Windows-TerminalServices-LocalSessionManager/Operational'
+        'Microsoft-Windows-TerminalServices-LocalSessionManager/Operational',
+        'Microsoft-Windows-GroupPolicy/Operational',
+        'Microsoft-Windows-User Profile Service/Operational'
 $system = "/q:*[System[Provider[@Name='TermDD' or @Name='Schannel' or @Name='Microsoft-Windows-TerminalServices-RemoteConnectionManager']]]"
+$security = "/q:*[System[(EventID=4624 or EventID=4625 or EventID=4768 or EventID=4769 or EventID=4771 or EventID=4776)]]"
 while ($true) {
   foreach ($log in $logs) {
     $base = Join-Path $out ($log -replace '[/ ]', '_')
@@ -168,6 +198,10 @@ while ($true) {
   }
   wevtutil qe System $system /c:400 /rd:true /f:text 2>&1 | Out-File (Join-Path $out 'System-rdp.txt') -Encoding utf8
   wevtutil qe System $system /c:400 /rd:true /f:xml 2>&1 | Out-File (Join-Path $out 'System-rdp.xml') -Encoding utf8
+  # The Kerberos interop target is also its own domain controller. Capture the GPO/profile
+  # stages and only the authentication-related Security events; never dump the whole Security log.
+  wevtutil qe Security $security /c:400 /rd:true /f:text 2>&1 | Out-File (Join-Path $out 'Security-logon.txt') -Encoding utf8
+  wevtutil qe Security $security /c:400 /rd:true /f:xml 2>&1 | Out-File (Join-Path $out 'Security-logon.xml') -Encoding utf8
   # What the keyboard test saved from Notepad (ADR-0088): the text the target read from the keys.
   # Where Notepad saves depends on how it was started (PR #97: not in Documents), so the file is
   # looked for, the latest written taken, and where it was found written down. Desktop\Shared is the
@@ -191,26 +225,18 @@ while ($true) {
   # logs the user's sessions off; no key is needed (the Windows key did not reach the shell, PR #101).
   foreach ($share in $shares) {
     if (Test-Path (Join-Path $share 'logoff-request') -ErrorAction SilentlyContinue) {
-      Remove-Item (Join-Path $out 'logoff-error.txt') -Force -ErrorAction SilentlyContinue
-      $ids = (query session) -split "`n" | ForEach-Object { if ($_ -match '\s(\d+)\s+(Active|Disc)') { [int]$Matches[1] } } | Where-Object { $_ -ge 1 -and $_ -lt 65536 }
-      foreach ($id in $ids) { logoff $id }
-      # `logoff` requests session teardown; its return does not mean Winlogon and the display
-      # stack have finished releasing the old desktop. Do not acknowledge the request until the
-      # interactive sessions have actually disappeared from the session table.
-      $deadline = (Get-Date).AddSeconds(90)
-      do {
-        Start-Sleep -Seconds 2
-        $remaining = @( (query session) -split "`n" | ForEach-Object {
-          if ($_ -match '\s(\d+)\s+(Active|Disc)') { [int]$Matches[1] }
-        } | Where-Object { $_ -ge 1 -and $_ -lt 65536 } )
-      } while ($remaining.Count -gt 0 -and (Get-Date) -lt $deadline)
-      Remove-Item (Join-Path $share 'logoff-request') -Force -ErrorAction SilentlyContinue
-      if ($remaining.Count -gt 0) {
-        "$(Get-Date -Format o) logoff timed out; remaining sessions: $($remaining -join ', ')" | Out-File (Join-Path $out 'logoff-error.txt') -Encoding utf8
+      $request = (Get-Content (Join-Path $share 'logoff-request') -Raw).Trim()
+      $sessionResult = Stop-RDPSessions
+      $ids = $sessionResult.SessionIds
+      if (-not $sessionResult.Succeeded) {
+        $message = "$(Get-Date -Format o) logoff incomplete: $($sessionResult.Error); request: $request"
+        $message | Out-File (Join-Path $out 'logoff-error.txt') -Encoding utf8
         Copy-Item (Join-Path $out 'logoff-error.txt') (Join-Path $share 'logoff-error.txt') -Force -ErrorAction SilentlyContinue
       } else {
         Remove-Item (Join-Path $out 'logoff-error.txt') -Force -ErrorAction SilentlyContinue
-        "$(Get-Date -Format o) logged off: $($ids -join ', '); no interactive sessions remain" | Out-File (Join-Path $out 'logoff-done.txt') -Encoding utf8
+        Remove-Item (Join-Path $share 'logoff-error.txt') -Force -ErrorAction SilentlyContinue
+        Remove-Item (Join-Path $share 'logoff-request') -Force -ErrorAction SilentlyContinue
+        "$(Get-Date -Format o) logged off: $($ids -join ', '); request: $request; WTS confirmed session removal" | Out-File (Join-Path $out 'logoff-done.txt') -Encoding utf8
       }
       break
     }
@@ -265,6 +291,7 @@ try {
 # the target as it is.
 try {
   $pulse = @'
+. 'C:\OEM\rdp-session-utils.ps1'
 $out = 'C:\OEM\rdp-events'
 New-Item -ItemType Directory -Force $out | Out-Null
 $file = Join-Path $out 'guest-pulse.txt'
@@ -293,9 +320,9 @@ while ($true) {
   $tcp = (@(Get-NetTCPConnection -LocalPort 3389 -ErrorAction SilentlyContinue) | Group-Object State | ForEach-Object { "$($_.Name):$($_.Count)" }) -join ','
   $free = '?'
   try { $free = [math]::Round((Get-CimInstance Win32_OperatingSystem -ErrorAction Stop).FreePhysicalMemory / 1024) } catch {}
-  $sessions = ((query session 2>$null) | Select-Object -Skip 1 | ForEach-Object { ($_ -replace '\s+', ' ').Trim() } | Where-Object { $_ }) -join '; '
-  # The RDP clipboard test records these two facts when Monitor Ready never arrives: whether
-  # rdpclip is running in the interactive session and whether policy disables clipboard redirection.
+  $sessionInfo = Get-RDPSessionInfo -IncludeConnecting -TimeoutMilliseconds 3000
+  $sessions = if ($sessionInfo.Succeeded) { (($sessionInfo.Output -split "`r?`n" | Select-Object -Skip 1 | ForEach-Object { ($_ -replace '\s+', ' ').Trim() } | Where-Object { $_ }) -join '; ') } else { 'query-timeout-or-error' }
+  # Record clipboard-host state alongside WTS session state when Monitor Ready is missing.
   $clipProcesses = @(Get-Process rdpclip -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Id)/s$($_.SessionId)" }) -join ','
   $clipPolicy = 'unset'
   try {

@@ -72,6 +72,7 @@ printf '%s' "$pfx_password" > oem/rdp.pfx.pass
 # cmd.exe reads a batch file line by line on CRLF: the copy is converted, the source stays LF.
 sed 's/$/\r/' "$here/oem/install.bat" > oem/install.bat
 cp "$here/oem/rdp-setup.ps1" oem/
+cp "$here/oem/rdp-session-utils.ps1" oem/
 cp "$here/oem/rdp-video.ps1" oem/
 sed 's/$/\r/' "$here/oem/rdp-video.vbs" > oem/rdp-video.vbs
 printf '%s' "$depth" > oem/color-depth
@@ -155,6 +156,7 @@ if [ "$domain" = kerberos ]; then
   cat >> test.env <<ENV
 RDP_WINDOWS_KERBEROS=1
 RDP_WINDOWS_KERBEROS_REALM=OPENBASTION.TEST
+RDP_WINDOWS_KERBEROS_LOGON_DOMAIN=OPENBASTION
 RDP_WINDOWS_KERBEROS_KDC=127.0.0.1:88
 RDP_WINDOWS_KERBEROS_USER=krbop
 RDP_WINDOWS_KERBEROS_AUTH_FILE=$dir/kerberos-auth

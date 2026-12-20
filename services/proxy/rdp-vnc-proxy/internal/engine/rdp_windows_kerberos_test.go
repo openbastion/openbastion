@@ -21,7 +21,7 @@ import (
 //
 //	set -a; . "$DIR/test.env"; set +a; go test ./services/proxy/rdp-vnc-proxy/internal/engine -run TestRDPWindowsKerberos -v
 type rdpWindowsKerberos struct {
-	realm, kdc, user, password string
+	realm, logonDomain, kdc, user, password string
 }
 
 func windowsKerberos(t *testing.T) (rdpWindowsTarget, rdpWindowsKerberos) {
@@ -30,10 +30,10 @@ func windowsKerberos(t *testing.T) (rdpWindowsTarget, rdpWindowsKerberos) {
 		t.Skip("RDP_WINDOWS_KERBEROS not set: this test needs the Windows domain controller of prepare.sh DOMAIN=kerberos")
 	}
 	target := windowsTarget(t)
-	k := rdpWindowsKerberos{realm: os.Getenv("RDP_WINDOWS_KERBEROS_REALM"), kdc: os.Getenv("RDP_WINDOWS_KERBEROS_KDC"),
+	k := rdpWindowsKerberos{realm: os.Getenv("RDP_WINDOWS_KERBEROS_REALM"), logonDomain: os.Getenv("RDP_WINDOWS_KERBEROS_LOGON_DOMAIN"), kdc: os.Getenv("RDP_WINDOWS_KERBEROS_KDC"),
 		user: os.Getenv("RDP_WINDOWS_KERBEROS_USER"), password: windowsKerberosCredentialForTest(t)}
-	if k.realm == "" || k.kdc == "" || k.user == "" || k.password == "" {
-		t.Fatal("RDP_WINDOWS_KERBEROS_REALM, _KDC, _USER and _PASSWORD are all needed")
+	if k.realm == "" || k.logonDomain == "" || k.kdc == "" || k.user == "" || k.password == "" {
+		t.Fatal("RDP_WINDOWS_KERBEROS_REALM, _LOGON_DOMAIN, _KDC, _USER and _PASSWORD are all needed")
 	}
 	return target, k
 }
@@ -46,7 +46,11 @@ func (w rdpWindowsTarget) credssp(ctx context.Context, user, password string, k 
 		return err
 	}
 	defer transport.Close()
-	session, err := transport.EstablishCredSSP(ctx, rdp.CredSSPClientConfig{Version: 6, Username: user, Password: []byte(password),
+	domain := ""
+	if k != nil {
+		domain = k.Realm
+	}
+	session, err := transport.EstablishCredSSP(ctx, rdp.CredSSPClientConfig{Version: 6, Username: user, Domain: domain, Password: []byte(password),
 		Timeout: 15 * time.Second, Kerberos: k})
 	if err != nil {
 		return err
@@ -79,11 +83,11 @@ func TestRDPWindowsKerberos(t *testing.T) {
 	})
 
 	t.Run("the whole proxy: the account's realm, a ticket for the pinned name, the user's session", func(t *testing.T) {
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+		ctx, cancel := context.WithTimeout(context.Background(), 7*time.Minute)
 		defer cancel()
 		cred, err := proxycore.NewCredentialFetcher(testMetadataVault{fetched: proxycore.Fetched{
 			Type: "password", Material: []byte(k.password), TargetHost: target.address, TargetUser: k.user,
-			TLSCertificateSHA256: target.pin, TargetDomain: target.name, KerberosRealm: k.realm, KerberosKDCs: []string{k.kdc},
+			TLSCertificateSHA256: target.pin, TargetDomain: target.name, KerberosRealm: k.realm, WindowsLogonDomain: k.logonDomain, KerberosKDCs: []string{k.kdc},
 		}}, "rdp-vnc-proxy").Fetch(ctx, "one-use")
 		if err != nil {
 			t.Fatal(err)
@@ -109,7 +113,7 @@ func TestRDPWindowsKerberos(t *testing.T) {
 		}
 		// Wait for Windows to say the session opened: a frame alone can be the logon screen.
 		logon := false
-		for end := time.Now().Add(90 * time.Second); time.Now().Before(end) && !logon; {
+		for end := time.Now().Add(5 * time.Minute); time.Now().Before(end) && !logon; {
 			if adapter, ok := session.(*rdpScreenSessionAdapter); ok {
 				if rdpTarget, ok := adapter.target.(*rdpTargetSession); ok {
 					logon = rdpTarget.session.LogonNotified()
@@ -127,7 +131,7 @@ func TestRDPWindowsKerberos(t *testing.T) {
 			_ = os.WriteFile(filepath.Join(dir, "windows-kerberos.png"), frame.PNG, 0o644)
 		}
 		if !logon {
-			t.Fatal("Windows did not say the session opened: the delegated credentials did not open it (windows-kerberos.png)")
+			t.Fatal("Windows did not complete the interactive logon within 5 minutes: the delegated credentials did not open a user session (windows-kerberos.png)")
 		}
 		t.Logf("the user's session opened by Kerberos: %dx%d", frame.Width, frame.Height)
 	})
