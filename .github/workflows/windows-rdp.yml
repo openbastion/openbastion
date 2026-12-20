@@ -150,6 +150,9 @@ jobs:
       - uses: ./.github/actions/setup-go
         with:
           go-version: ${{ env.GO_VERSION }}
+      - name: RDP against FreeRDP
+        if: ${{ matrix.depth == 32 }}
+        run: make test-rdp-interop
       - uses: ./.github/actions/setup-proto-tools
         with:
           go-version: ${{ env.GO_VERSION }}
@@ -184,6 +187,20 @@ jobs:
             echo "::error::Windows share synchronizer did not stay running"
             exit 1
           fi
+      - name: Wait for Windows RDP readiness
+        run: |
+          set -euo pipefail
+          set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
+          export RDP_WINDOWS_GUEST_STATE="$GITHUB_WORKSPACE/test/integration/testdata/rdp/windows/guest-state.sh"
+          go test ./services/proxy/rdp-vnc-proxy/internal/engine/ -run '^TestRDPWindows_Ready' -v -count=1 -timeout=100m
+      - name: Isolate what Windows refuses after CredSSP
+        env:
+          RDP_WINDOWS_ISOLATION: TestRDPWindowsIsolation_(ConnectionSequence|Reconnect|Reactivation|MouseXSlowPath|MouseRelativeFastAndSlowPath)$
+        run: |
+          set -euo pipefail
+          set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
+          RDP_WINDOWS_FREERDP_RECORD="$RUNNER_TEMP/windows/freerdp/freerdp.dump" \
+            go test ./pkg/rdp -run "$RDP_WINDOWS_ISOLATION" -v -count=1 -timeout=30m
       - name: RDP interoperability against the runtime service
         env:
           WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
