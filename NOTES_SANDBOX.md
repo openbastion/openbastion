@@ -1,5 +1,29 @@
 # Notes sur les contraintes de cet environnement de build
 
+## 2026-12-20 — Le schéma d'architecture globale boucle, discrètement
+
+À la demande du propriétaire, l'animation de `architecture-globale.svg` tourne en
+boucle au lieu de ne jouer qu'une fois. Le schéma reste complet et immobile : seuls
+reviennent, toutes les 10 s, la lueur qui parcourt les 8 étapes (4,3 s), l'impulsion
+de chaque pastille et le halo du secret à l'étape 5. Le cycle commun passe par
+`animation-delay` : un délai décale toute la boucle, il ne s'applique pas qu'au
+premier tour.
+
+- Le réglage `prefers-reduced-motion: reduce` coupe toujours tout.
+- Ouvert seul, le survol du schéma met l'animation en pause (`animation-play-state`).
+- Choix assumé, écrit en tête du `<style>` : dans le README, affiché comme une image,
+  aucun moyen de pause n'existe. La boucle ne satisfait donc pas le critère
+  WCAG 2.2.2 (Pause, Stop, Hide), alors que la version précédente le respectait.
+
+Validation (Chromium, SVG dans une page `<img>` 1200 × 852) :
+- lueur visible à 2,6 s puis à 12,6 s, dans la même zone : la boucle reprend ;
+- à 8 s et à 18 s, image identique au pixel près au rendu au repos de la version
+  fusionnée (`5da7ade9`) : rien d'autre ne change ;
+- lancé avec `--force-prefers-reduced-motion` : immobile, identique au repos ;
+- ouvert directement, souris sur le schéma pendant l'étape 5 : deux captures à
+  700 ms d'intervalle sont identiques, donc l'animation est en pause ;
+- `xmllint --noout` passe ; `make license-check` passe.
+
 ## 2026-12-20 — Refonte du schéma d'architecture globale (SVG animé)
 
 `docs/architecture/assets/architecture-globale.svg`, en tête du README, est
