@@ -329,6 +329,32 @@ func (b *ShadowBudget) ReleaseUnused(requestID string) error {
 	return b.Validate()
 }
 
+// TruncateShadowTimes rounds every time of the request and of the budget (nil: none) down to the
+// microsecond, as TruncateMetadataTimes does for a session. PostgreSQL keeps microseconds and rounds
+// a finer time half to even, which no Go rounding reproduces: a time half-way between two
+// microseconds (every tenth reading of a clock that ticks in 100ns, as on Hyper-V guests) would
+// otherwise be hashed as one microsecond and stored as the other, and the row would fail its
+// integrity check on every later read.
+func TruncateShadowTimes(request *ShadowRequest, budget *ShadowBudget) {
+	truncate := func(t *time.Time) *time.Time {
+		if t == nil {
+			return nil
+		}
+		v := t.UTC().Truncate(time.Microsecond)
+		return &v
+	}
+	if request != nil {
+		request.RequestedAt = request.RequestedAt.UTC().Truncate(time.Microsecond)
+		request.ExpiresAt = request.ExpiresAt.UTC().Truncate(time.Microsecond)
+		request.ObservationExpiresAt = truncate(request.ObservationExpiresAt)
+		request.DecidedAt = truncate(request.DecidedAt)
+		request.EndedAt = truncate(request.EndedAt)
+	}
+	if budget != nil {
+		budget.ActiveSince = truncate(budget.ActiveSince)
+	}
+}
+
 // ShadowStateDigest is the canonical SHA-256 digest anchored in the signed Session row (ADR-0205,
 // ADR-0116). It covers every request and budget field that can grant, extend, or terminate an
 // observation. Variable strings are length-prefixed; times are UTC microseconds.
@@ -339,8 +365,10 @@ func ShadowStateDigest(request ShadowRequest, budget ShadowBudget) [sha256.Size]
 		b = append(b, v...)
 	}
 	i64 := func(v int64) { b = binary.BigEndian.AppendUint64(b, uint64(v)) }
-	// PostgreSQL timestamptz stores microsecond precision by rounding, not truncating.
-	// Round every timestamp before hashing so the persisted projection recomputes identically.
+	// The store truncates every time to the microsecond before it writes or hashes it
+	// (TruncateShadowTimes), so the times hashed here are those PostgreSQL keeps. The
+	// rounding is a no-op on such times; it only keeps rows written before that truncation,
+	// whose stored times are already whole microseconds, recomputing as they were signed.
 	stamp := func(t time.Time) { i64(t.UTC().Round(time.Microsecond).UnixMicro()) }
 	optionalStamp := func(t *time.Time) {
 		if t == nil {
