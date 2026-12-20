@@ -1,6 +1,6 @@
 # Migration CI Windows vers les images GHCR préinstallées
 
-Ce document suit la migration vers une VM Windows déclarée comme service GitHub Actions. Il complète ADR-0214. Au 20 décembre 2026, les services Windows Server 2019 et 2022 sont déclarés dans le workflow shadow, chacun épinglé par digest et exécutant le même parcours RDP, recording/replay et navigateur ; la matrice historique reste active et la bascule générale n'a pas eu lieu.
+Ce document suit la migration vers une VM Windows déclarée comme service GitHub Actions. Il complète ADR-0217. Au 20 décembre 2026, les services Windows Server 2019 et 2022 sont déclarés dans le workflow shadow, chacun épinglé par digest et exécutant le même parcours RDP, recording/replay et navigateur ; la matrice historique reste active et la bascule générale n'a pas eu lieu.
 
 ## État de réalisation
 
@@ -8,7 +8,7 @@ Ce document suit la migration vers une VM Windows déclarée comme service GitHu
 |---|---|---|
 | Image OCI Windows Server 2022 préinstallée | `openbastion/iso-windows#4` fusionnée ; image publiée par digest | Terminée |
 | Image OCI Windows Server 2019 préinstallée | [iso-windows run #50656490752](https://github.com/openbastion/iso-windows/actions/runs/50656490752), digest `sha256:ebf59482686a0135bd8aca48cefe8ef9fa01985e8f8b692d02098cca6cd6b858` | Terminée |
-| Shadow runtime Server 2019 + 2022 | PR #526, commit `7741f68d`; deux jobs matrix et validation de provenance | CI en cours |
+| Shadow runtime Server 2019 + 2022 | PR #526, commit `cc9fb708`; deux jobs matrix et validation de provenance ; CI générale #50680704170, Windows RDP #50680704251 et runtime shadow #50680704152 | Réussie |
 | Pilote runtime sur runner GitHub | `openbastion#528` fusionnée ; démarrage Windows/RDP validé | Terminée |
 | Déclaration native `jobs.<job>.services.windows` | `openbastion#531` fusionnée ; workflow shadow actif | Terminée |
 | Première exécution shadow | Run [#50108479752](https://github.com/openbastion/openbastion/actions/runs/50108479752) | Réussie |
