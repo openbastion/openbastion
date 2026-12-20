@@ -91,14 +91,20 @@ Toute migration doit :
 - Besoin d'une politique explicite pour les sessions historiques et les flux interrompus.
 - Le système reste fail-closed : aucun accès ne doit être accordé si l'intégrité ou la preuve externe ne peut être vérifiée.
 
-## Décisions d'implémentation à matérialiser
+## Décisions d'implémentation
 
-1. **Granularité du checkpoint :** par lot d'append, par fenêtre temporelle, ou par lot avec taille maximale stricte ? La décision retenue est un checkpoint par lot acquitté, sous réserve d'une borne stricte de taille et de durée.
-2. **Outbox et idempotence :** table outbox du Command Recorder + identifiant stable de lot, ou endpoint de checkpoint avec déduplication persistante dans l'Audit Service ? Les deux côtés doivent avoir une règle de réconciliation.
-3. **Disponibilité :** quel comportement de reprise et quelle durée maximale de checkpoint en attente sont acceptables sans ouvrir de session ni acquitter de commande ?
-4. **Replay :** vérification complète du flux avant toute pagination ; coût mémoire/latence à mesurer et stratégie de streaming à définir sans divulgation partielle.
-5. **Vidéo :** intégrer immédiatement le manifeste vidéo ou livrer d'abord les commandes puis un incrément vidéo séparé.
-6. **Ancien historique :** conserver un statut « legacy-unanchored » jusqu'à expiration, ou permettre un backfill explicitement qualifié de reconstruction non probante ?
+1. **Granularité :** un checkpoint par opération `Record` et par session concernée. Un appel multi-session produit une opération enfant distincte par session, chacune avec un identifiant UUIDv4 stable, une séquence terminale et une tête MAC. La taille d'un lot reste bornée par `MaxBatchSize` et la durée du traitement par le contexte de la requête.
+2. **Outbox transactionnelle :** les entrées, la tête locale et les lignes `recording_checkpoint_outbox` sont écrites dans la même transaction PostgreSQL. Une ligne d'outbox conserve l'identifiant d'opération, la session, la séquence, la tête MAC, l'empreinte du payload canonique, l'état, les tentatives et les dates. Elle ne contient ni commande, ni ciphertext, ni clé.
+3. **Idempotence Audit Service :** nouvel endpoint interne dédié aux checkpoints. Le service persiste l'association unique `operation_id → payload_digest, audit_event_id`. Une répétition avec le même identifiant et le même digest retourne le même résultat ; le même identifiant associé à un digest différent est refusé comme conflit. La déduplication et l'ajout de l'événement `recording.checkpoint` à la chaîne sont atomiques. L'identité émettrice vient exclusivement du certificat mTLS.
+4. **Acquittement et reprise :** `Record` ne retourne un succès au proxy qu'après confirmation de tous les checkpoints créés par son lot. Si le commit local réussit mais que l'Audit Service est indisponible, la ligne d'outbox reste en attente et l'appel échoue sans acquittement final. Une reprise renvoie exactement le même `operation_id` et le même digest. Le dispatcher récupère les lignes en attente après redémarrage ; il n'invente jamais une nouvelle opération pour un lot déjà commité.
+5. **Borne de disponibilité :** le chemin synchrone respecte le deadline du contexte appelant. À son expiration, il retourne une erreur temporaire et conserve l'outbox. Aucun mode dégradé n'autorise l'acquittement. L'état pending est observable par métriques et readiness ; la politique d'alerte opérationnelle se déclenche sur l'âge du plus ancien checkpoint.
+6. **Replay :** vérification complète du flux et comparaison avec le checkpoint externe le plus récent avant pagination. Si le service d'audit ne répond pas, le replay échoue fermé ; le résultat n'est jamais assimilé à une session vide.
+7. **Vidéo :** livrée après la chaîne de commandes, dans un incrément séparé, avec manifeste ordonné et le même protocole de checkpoint.
+8. **Historique :** les enregistrements existants sans séquence restent `legacy-unanchored` et ne sont ni réordonnés ni backfillés automatiquement. Toute éventuelle reconstruction ultérieure sera explicitement qualifiée de non probante.
+
+### Contrat de checkpoint
+
+Le payload canonique est versionné et contient exclusivement `version`, `operation_id`, `session_id`, `last_sequence` et `head_mac`. Le digest est SHA-256 de cet encodage canonique. Les champs sont bornés et validés des deux côtés. L'endpoint ne reçoit aucune donnée utilisateur libre, aucune commande et aucune clé.
 
 ## Tests obligatoires
 
