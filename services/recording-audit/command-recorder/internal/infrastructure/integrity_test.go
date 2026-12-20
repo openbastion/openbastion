@@ -2,6 +2,7 @@ package infrastructure
 
 import (
 	"bytes"
+	"crypto/hmac"
 	"testing"
 	"time"
 )

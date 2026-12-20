@@ -250,6 +250,14 @@ type verifiedCommandRow struct {
 }
 
 func (s *PostgresStore) verifiedSession(ctx context.Context, sessionID string) ([]domain.CommandEntry, error) {
+	var legacy int
+	if err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM session_command_entries
+		WHERE session_id = $1 AND sequence_no IS NULL`, sessionID).Scan(&legacy); err != nil {
+		return nil, err
+	}
+	if legacy != 0 {
+		return nil, fmt.Errorf("session %q is legacy-unanchored; its historical order has no cryptographic proof", sessionID)
+	}
 	rows, err := s.db.QueryContext(ctx, `SELECT id, ts, command_sealed, sequence_no, previous_mac, integrity_mac
 		FROM session_command_entries WHERE session_id = $1 ORDER BY sequence_no`, sessionID)
 	if err != nil { return nil, err }
@@ -263,7 +271,14 @@ func (s *PostgresStore) verifiedSession(ctx context.Context, sessionID string) (
 	}
 	if err := rows.Err(); err != nil { rows.Close(); return nil, err }
 	rows.Close()
-	if len(stored) == 0 { return []domain.CommandEntry{}, nil }
+	if len(stored) == 0 {
+		var headSequence int64
+		err := s.db.QueryRowContext(ctx, `SELECT last_sequence FROM session_recording_integrity WHERE session_id = $1`, sessionID).Scan(&headSequence)
+		if errors.Is(err, sql.ErrNoRows) { return []domain.CommandEntry{}, nil }
+		if err != nil { return nil, err }
+		if headSequence != 0 { return nil, fmt.Errorf("recording integrity failure for session %q: all entries are missing but the chain head is not empty", sessionID) }
+		return []domain.CommandEntry{}, nil
+	}
 
 	var headSequence int64
 	var headMAC []byte
