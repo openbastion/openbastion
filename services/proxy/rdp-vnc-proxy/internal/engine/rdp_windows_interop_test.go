@@ -1101,7 +1101,58 @@ func TestRDPWindows_ScreenThroughTheGraphicsPipeline(t *testing.T) {
 // target, whatever its shell does with keys. The stream ends with no
 // error, which the relay says as session_ended. Last in this file: it closes the user's session,
 // and the next connection opens a new one.
+// logoffMarkerAcknowledgesRequest accepts both the current guest marker (which echoes the
+// request ID) and the legacy marker emitted by the immutable preinstalled Windows image. The
+// legacy marker is correlated by its guest timestamp: the runner removes the old marker before
+// creating the one-shot request, so only a marker written after this request can acknowledge it.
+func logoffMarkerAcknowledgesRequest(data []byte, requestID string, requestedAt time.Time) bool {
+	marker := strings.TrimSpace(strings.TrimPrefix(string(data), "\uFEFF"))
+	if !strings.Contains(marker, "logged off:") {
+		return false
+	}
+	if strings.Contains(marker, "request: "+requestID) {
+		return true
+	}
+	fields := strings.Fields(marker)
+	if len(fields) < 2 {
+		return false
+	}
+	writtenAt, err := time.Parse(time.RFC3339Nano, fields[0])
+	if err != nil {
+		return false
+	}
+	// Allow a small clock skew between the Linux runner and the Windows guest.
+	return !writtenAt.Before(requestedAt.Add(-5 * time.Second))
+}
+
+func TestLogoffMarkerAcknowledgesRequest(t *testing.T) {
+	requestedAt := time.Date(2026, 12, 18, 8, 34, 40, 0, time.UTC)
+	tests := []struct {
+		name string
+		data string
+		want bool
+	}{
+		{name: "current marker echoes request ID", data: "2026-12-18T08:34:41Z logged off: 1; request: req-123", want: true},
+		{name: "legacy immutable image marker is fresh", data: "\ufeff2026-12-18T00:34:58.8022556-08:00 logged off: 1", want: true},
+		{name: "stale marker cannot acknowledge request", data: "2026-12-18T08:34:20Z logged off: 1", want: false},
+		{name: "marker without logoff result is rejected", data: "2026-12-18T08:34:41Z setup complete", want: false},
+		{name: "invalid timestamp is rejected", data: "not-a-time logged off: 1", want: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := logoffMarkerAcknowledgesRequest([]byte(tt.data), "req-123", requestedAt); got != tt.want {
+				t.Fatalf("logoffMarkerAcknowledgesRequest() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestRDPWindows_LogoffEndsTheSession(t *testing.T) {
+	// This test deliberately logs off the active Windows user. Go orders tests by name,
+	// so it must run as a separate final CI step after every other session journey.
+	if os.Getenv("RDP_WINDOWS_RUN_DESTRUCTIVE_LOGOFF") != "1" {
+		t.Skip("destructive logoff is run after all other Windows RDP journeys")
+	}
 	target := windowsTarget(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
 	defer cancel()
@@ -1148,7 +1199,13 @@ func TestRDPWindows_LogoffEndsTheSession(t *testing.T) {
 	if shared == "" {
 		t.Skip("RDP_WINDOWS_SHARED not set: the share the logoff is asked through (prepare.sh)")
 	}
-	if err := os.WriteFile(filepath.Join(shared, "logoff-request"), []byte("logoff\n"), 0o644); err != nil {
+	requestID := fmt.Sprintf("openbastion-logoff-%d", time.Now().UnixNano())
+	requestPath := filepath.Join(shared, "logoff-request")
+	donePath := filepath.Join(shared, "logoff-done.txt")
+	_ = os.Remove(requestPath)
+	_ = os.Remove(donePath)
+	requestedAt := time.Now()
+	if err := os.WriteFile(requestPath, []byte(requestID+"\n"), 0o644); err != nil {
 		t.Fatalf("asking for the logoff: %v", err)
 	}
 	frames := 0
@@ -1166,7 +1223,25 @@ func TestRDPWindows_LogoffEndsTheSession(t *testing.T) {
 			if err := session.Err(); err != nil {
 				t.Fatalf("Windows' logoff was taken for a failure: %v", err)
 			}
-			t.Log("the logoff ended the stream with no error: session_ended")
+			// The stream can end as soon as Windows starts logging off. Do not let the next
+			// test connect until the guest's SYSTEM loop confirms it consumed this exact request.
+			deadline := time.Now().Add(45 * time.Second)
+			for {
+				data, readErr := os.ReadFile(donePath)
+				if readErr == nil && logoffMarkerAcknowledgesRequest(data, requestID, requestedAt) {
+					t.Logf("Windows acknowledged logoff: %s", strings.TrimSpace(string(data)))
+					break
+				}
+				if time.Now().After(deadline) {
+					t.Fatalf("Windows ended the RDP stream but did not publish a fresh logoff acknowledgement for request %q; marker=%q, read error=%v",
+						requestID, strings.TrimSpace(string(data)), readErr)
+				}
+				time.Sleep(250 * time.Millisecond)
+			}
+			// The guest has removed its copy. Remove the runner's copy too, so a later
+			// synchronizer process cannot replay this one-shot request.
+			_ = os.Remove(requestPath)
+			t.Log("the logoff ended the stream and Windows acknowledged the request: session_ended")
 			return
 		case <-deadline:
 			t.Fatal("the stream did not end within 3 minutes of the logoff request")

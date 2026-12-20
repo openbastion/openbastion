@@ -72,6 +72,7 @@ type GatewayServer struct {
 	videoRecorder          VideoRecorderClient
 	httpClient             *http.Client
 	screenAttaches         *gatewayinfra.ScreenAttachRegistry
+	shadowAttaches         gatewayinfra.ShadowAttachStore
 	sshTerminalSessions    gatewayinfra.SSHTerminalSessionStore
 	sshTerminalRelays      *gatewayinfra.SSHTerminalRelayRegistry
 	sshTerminalOwner       string
@@ -84,6 +85,9 @@ type GatewayServer struct {
 	}
 	screenDialer interface {
 		Dial(context.Context, string, string) (*websocket.Conn, error)
+	}
+	shadowDialer interface {
+		DialShadow(context.Context, string, string) (*websocket.Conn, error)
 	}
 	screenCookieSecure bool
 	screenOrigins      []string
@@ -202,6 +206,16 @@ func (g *GatewayServer) WithScreenAttach(d interface {
 // WithSSHTerminalSessionStore installs the attach-state store. Production HA
 // deployments must provide a shared implementation; the default in-memory
 // registry exists for unit tests and single-process development only.
+// WithShadowAttach wires the server-side app-ticket exchange and read-only WebSocket relay.
+func (g *GatewayServer) WithShadowAttach(d interface {
+	DialShadow(context.Context, string, string) (*websocket.Conn, error)
+}, store gatewayinfra.ShadowAttachStore, secureCookie bool) *GatewayServer {
+	g.shadowDialer = d
+	g.shadowAttaches = store
+	g.screenCookieSecure = secureCookie
+	return g
+}
+
 func (g *GatewayServer) WithSSHTerminalSessionStore(store gatewayinfra.SSHTerminalSessionStore) *GatewayServer {
 	if store != nil {
 		g.sshTerminalSessions = store
@@ -267,6 +281,10 @@ func (g *GatewayServer) handleSessionRoute(w http.ResponseWriter, r *http.Reques
 	if sessionID, action, ok := splitSessionPath(r.URL.Path); ok {
 		if action == "screen" {
 			g.handleScreenAttach(w, r, sessionID)
+			return
+		}
+		if action == "shadow" {
+			g.handleShadowAttach(w, r, sessionID)
 			return
 		}
 		if action == "terminal" {
@@ -789,6 +807,98 @@ func (g *GatewayServer) handleSessionItem(w http.ResponseWriter, r *http.Request
 	}
 	brokerPath := g.sessionBrokerURL + "/sessions/" + neturl.PathEscape(sessionID)
 
+	if action == "shadow-availability" {
+		if r.Method != http.MethodGet {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		g.forwardRead(w, r, brokerPath+"/shadow-availability", id)
+		return
+	}
+
+	if action == "shadow-attach-ticket" {
+		g.handleShadowAttachTicket(w, r, id, sessionID)
+		return
+	}
+
+	if strings.HasPrefix(action, "shadow-requests/") && strings.HasSuffix(action, "/end") {
+		w.Header().Set("Cache-Control", "no-store")
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		if !g.admitSessionAction(w, id) {
+			return
+		}
+		parts := strings.Split(action, "/")
+		if len(parts) != 3 || parts[0] != "shadow-requests" || parts[1] == "" || parts[2] != "end" {
+			http.NotFound(w, r)
+			return
+		}
+		var empty map[string]any
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&empty); err != io.EOF {
+			http.Error(w, "Shadow end body must be empty", http.StatusBadRequest)
+			return
+		}
+		g.forwardJSON(w, r.Context(), http.MethodPost, brokerPath+"/shadow-requests/"+neturl.PathEscape(parts[1])+"/end", map[string]any{"callerId": id.UserID, "actorRoles": id.Roles})
+		return
+	}
+	if strings.HasPrefix(action, "shadow-requests/") && strings.HasSuffix(action, "/notification-ack") {
+		w.Header().Set("Cache-Control", "no-store")
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		if !g.admitSessionAction(w, id) {
+			return
+		}
+		parts := strings.Split(action, "/")
+		if len(parts) != 3 || parts[0] != "shadow-requests" || parts[1] == "" || parts[2] != "notification-ack" {
+			http.NotFound(w, r)
+			return
+		}
+		var empty map[string]any
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&empty); err != io.EOF {
+			http.Error(w, "notification acknowledgement body must be empty", http.StatusBadRequest)
+			return
+		}
+		g.forwardJSON(w, r.Context(), http.MethodPost, brokerPath+"/shadow-requests/"+neturl.PathEscape(parts[1])+"/notification-ack", map[string]any{"callerId": id.UserID})
+		return
+	}
+	if strings.HasPrefix(action, "shadow-requests/") && strings.HasSuffix(action, "/decision") {
+		w.Header().Set("Cache-Control", "no-store")
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		if !g.admitSessionAction(w, id) {
+			return
+		}
+		parts := strings.Split(action, "/")
+		if len(parts) != 3 || parts[0] != "shadow-requests" || parts[1] == "" || parts[2] != "decision" {
+			http.NotFound(w, r)
+			return
+		}
+		var decision shadowDecisionPublicRequest
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&decision); err != nil || (decision.Decision != "approve" && decision.Decision != "reject") {
+			http.Error(w, "invalid Shadow decision", http.StatusBadRequest)
+			return
+		}
+		var extra any
+		if err := dec.Decode(&extra); err != io.EOF {
+			http.Error(w, "invalid Shadow decision", http.StatusBadRequest)
+			return
+		}
+		g.forwardJSON(w, r.Context(), http.MethodPost, brokerPath+"/shadow-requests/"+neturl.PathEscape(parts[1])+"/decision", map[string]any{"callerId": id.UserID, "decision": decision.Decision})
+		return
+	}
+
 	switch action {
 	case "":
 		switch r.Method {
@@ -934,6 +1044,52 @@ func (g *GatewayServer) handleSessionItem(w http.ResponseWriter, r *http.Request
 		}
 		g.forwardJSON(w, r.Context(), http.MethodPost, brokerPath+"/secret-paste-step-up",
 			map[string]any{"callerId": id.UserID, "actorRoles": id.Roles})
+
+	case "shadow-step-up":
+		w.Header().Set("Cache-Control", "no-store")
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		if !g.admitSessionAction(w, id) {
+			return
+		}
+		data, readErr := io.ReadAll(io.LimitReader(r.Body, 1))
+		if readErr != nil || len(data) != 0 {
+			http.Error(w, "step-up request body must be empty", http.StatusBadRequest)
+			return
+		}
+		g.forwardJSON(w, r.Context(), http.MethodPost, brokerPath+"/shadow-step-up", map[string]any{"callerId": id.UserID, "actorRoles": id.Roles})
+
+	case "shadow-requests":
+		w.Header().Set("Cache-Control", "no-store")
+		if r.Method == http.MethodGet {
+			g.forwardRead(w, r, brokerPath+"/shadow-requests", id)
+			return
+		}
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		if !g.admitSessionAction(w, id) {
+			return
+		}
+		var request shadowPublicRequest
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32<<10))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&request); err != nil || request.MFAProof.Challenge == "" || request.MFAProof.Factor == "" {
+			http.Error(w, "invalid Shadow request", http.StatusBadRequest)
+			return
+		}
+		var extra any
+		if err := dec.Decode(&extra); err != io.EOF {
+			http.Error(w, "invalid Shadow request", http.StatusBadRequest)
+			return
+		}
+		g.forwardJSON(w, r.Context(), http.MethodPost, brokerPath+"/shadow-requests", shadowBrokerRequest{
+			CallerID: id.UserID, ActorRoles: id.Roles, Justification: request.Justification,
+			TicketReference: request.TicketReference, DurationMinutes: request.DurationMinutes, MFAProof: request.MFAProof,
+		})
 
 	case "secret-paste":
 		// The proof of the factor only: no text crosses the Gateway here. The password goes later,
@@ -1370,6 +1526,24 @@ type secretInjectionBrokerRequest struct {
 	TOTPCode         string          `json:"totp_code,omitempty"`
 	WebAuthnResponse json.RawMessage `json:"webauthn_response,omitempty"`
 }
+
+type shadowPublicRequest struct {
+	Justification   string                      `json:"justification"`
+	TicketReference string                      `json:"ticketReference"`
+	DurationMinutes int                         `json:"durationMinutes"`
+	MFAProof        secretInjectionProofRequest `json:"mfaProof"`
+}
+type shadowBrokerRequest struct {
+	CallerID        string                      `json:"callerId"`
+	ActorRoles      []string                    `json:"actorRoles"`
+	Justification   string                      `json:"justification"`
+	TicketReference string                      `json:"ticketReference"`
+	DurationMinutes int                         `json:"durationMinutes"`
+	MFAProof        secretInjectionProofRequest `json:"mfaProof"`
+}
+type shadowDecisionPublicRequest struct {
+	Decision string `json:"decision"`
+}
 type terminalAttachResponse struct {
 	Protocol          string             `json:"protocol"`
 	Channel           string             `json:"channel"`
@@ -1699,7 +1873,10 @@ func splitSessionPath(path string) (sessionID, action string, ok bool) {
 	rest := strings.TrimPrefix(path, "/sessions/")
 	sessionID, action, hasAction := strings.Cut(rest, "/")
 	// "/sessions/s1/" has a slash and no action: not a route either.
-	if sessionID == "" || (strings.Contains(action, "/") && action != "sftp/attach-ticket") || (hasAction && action == "") {
+	shadowDecisionPath := strings.HasPrefix(action, "shadow-requests/") && strings.HasSuffix(action, "/decision") && strings.Count(action, "/") == 2
+	shadowNotificationAckPath := strings.HasPrefix(action, "shadow-requests/") && strings.HasSuffix(action, "/notification-ack") && strings.Count(action, "/") == 2
+	shadowEndPath := strings.HasPrefix(action, "shadow-requests/") && strings.HasSuffix(action, "/end") && strings.Count(action, "/") == 2
+	if sessionID == "" || (strings.Contains(action, "/") && action != "sftp/attach-ticket" && !shadowDecisionPath && !shadowNotificationAckPath && !shadowEndPath) || (hasAction && action == "") {
 		return "", "", false
 	}
 	return sessionID, action, true
@@ -2010,6 +2187,40 @@ func (g *GatewayServer) handleVaultAccountItem(w http.ResponseWriter, r *http.Re
 		g.forwardJSON(w, r.Context(), http.MethodPut, g.vaultURL+"/vault/v1/accounts/"+neturl.PathEscape(accountID)+"/kerberos", map[string]any{
 			"kerberos": body.Kerberos, "actorRoles": id.Roles, "actorId": id.UserID,
 		})
+		return
+	}
+
+	// GET/PUT /vault/accounts/{id}/shadow-policy controls whether RDP/VNC sessions
+	// may be observed. The caller identity and roles are always reconstructed from the JWT.
+	if accountID, ok := strings.CutSuffix(rest, "/shadow-policy"); ok {
+		if accountID == "" || strings.Contains(accountID, "/") {
+			http.NotFound(w, r)
+			return
+		}
+		switch r.Method {
+		case http.MethodGet:
+			q := r.URL.Query()
+			q.Set("actorRoles", strings.Join(id.Roles, ","))
+			g.forwardPassthrough(w, r, http.MethodGet, g.vaultURL+"/vault/v1/accounts/"+neturl.PathEscape(accountID)+"/shadow-policy?"+q.Encode())
+		case http.MethodPut:
+			if !g.admitVaultAccountAction(w, id) {
+				return
+			}
+			var body struct {
+				Enabled                *bool `json:"enabled"`
+				ConsentRequired        *bool `json:"consentRequired"`
+				DefaultDurationMinutes *int  `json:"defaultDurationMinutes"`
+			}
+			dec := json.NewDecoder(io.LimitReader(r.Body, 16<<10))
+			dec.DisallowUnknownFields()
+			if err := dec.Decode(&body); err != nil || body.Enabled == nil || body.ConsentRequired == nil || body.DefaultDurationMinutes == nil {
+				http.Error(w, "the body requires enabled, consentRequired and defaultDurationMinutes", http.StatusBadRequest)
+				return
+			}
+			g.forwardJSON(w, r.Context(), http.MethodPut, g.vaultURL+"/vault/v1/accounts/"+neturl.PathEscape(accountID)+"/shadow-policy", map[string]any{"enabled": *body.Enabled, "consentRequired": *body.ConsentRequired, "defaultDurationMinutes": *body.DefaultDurationMinutes, "actorRoles": id.Roles, "actorId": id.UserID})
+		default:
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		}
 		return
 	}
 

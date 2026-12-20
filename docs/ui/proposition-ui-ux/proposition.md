@@ -333,7 +333,7 @@ Le proxy SSH n'accepte que le premier canal `session` : `direct-tcpip` et le tra
 | Écran | Comportements et états | Permissions |
 | --- | --- | --- |
 | `/requests` | Accordée, en attente, refusée d'emblée ; réponse incertaine : vérifier avant de renvoyer | Comptes de son catalogue ; pas de Break-Glass dans le portail |
-| `/approvals` | Décider avec confirmation ; `409` si déjà décidé | Approbateurs ; le serveur refuse ce qui n'est pas permis |
+| `/approvals` ([écran 14](ecrans/14-portail-approbations.md)) | Décider avec confirmation ; `409` si déjà décidé | Approbateurs ; le serveur refuse ce qui n'est pas permis |
 | `/activity` | Historique personnel | Ses propres événements |
 | `/profile` | Clés (renommer), appareils de confiance (révoquer), codes de récupération si activés | Son propre compte |
 
@@ -550,3 +550,5 @@ Relevés dans le code au commit `b68f1d8`, en rédigeant les spécifications. Le
 | 05 | Une recherche « Demandeur ou compte » | `q` cherche une sous-chaîne dans le demandeur, le compte, la justification et le ticket, sur les valeurs stockées | Un nom de personne ne donne rien : libeller « Identifiant, justification ou ticket » |
 
 La colonne « Début » de l'historique de l'Admin UI lit `createdAt` : tant que le champ n'est pas servi, elle affiche « — ».
+
+**Mise à jour du 19 décembre 2026.** Le Session Broker sert désormais `createdAt` : la ligne « Créée le » du tiroir et la colonne « Début » de l'historique l'affichent, la consigne de la troisième ligne est levée. Les maquettes ont été redessinées en SVG (proposition v3) pour montrer l'état livré ; les fonctions encore [Cible] y sont marquées comme telles. La comparaison avec les écrans livrés est dans [conformite.md](conformite.md). Le texte des sections 6.2 à 6.4 reste celui de la proposition : l'écran livré filtre par une liste de protocoles et une case Favoris (sans pastilles), nomme l'action de reprise « Se connecter », « Obtenir un ticket » ou « Ouvrir l'écran », et n'a pas de `Ctrl/Cmd+K` dans le portail.

@@ -1,6 +1,6 @@
 # `docs/user-guide/`
 
-Pour l'opérateur qui demande et utilise une session : [se connecter](login-and-mfa.md) · [demander une session](requesting-access.md) · [ouvrir, utiliser, terminer](launching-sessions.md) · [historique](using-session-recordings.md) · [questions fréquentes](troubleshooting.md).
+Pour l'opérateur qui demande et utilise une session : [se connecter](login-and-mfa.md) · [demander une session](requesting-access.md) · [ouvrir, utiliser, terminer](launching-sessions.md) · [décider une demande](approving-requests.md), si vous êtes approbateur · [historique](using-session-recordings.md) · [questions fréquentes](troubleshooting.md).
 
 ## Ce que fait OpenBastion pour vous
 

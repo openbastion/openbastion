@@ -137,3 +137,50 @@ func TestWindowsImage_TheRepositorysPinsAreWellFormed(t *testing.T) {
 		seen[version] = true
 	}
 }
+
+func TestWindowsImage_BasePinsMatchRuntimeProvenance(t *testing.T) {
+	base, err := os.ReadFile(filepath.Join(repoRoot(t), "test/integration/testdata/rdp/windows/base-image.ref"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	runtime, err := os.ReadFile(filepath.Join(repoRoot(t), "test/integration/testdata/rdp/windows/runtime-image.ref"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	baseImages := make(map[string]string)
+	for _, line := range strings.Split(string(base), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) >= 2 && (fields[0] == "2019" || fields[0] == "2022") {
+			baseImages[fields[0]] = fields[1]
+		}
+	}
+	var runtimeImage, sourceSHA string
+	records := 0
+	for _, line := range strings.Split(string(runtime), "\n") {
+		if strings.TrimSpace(line) == "" || strings.HasPrefix(strings.TrimSpace(line), "#") {
+			continue
+		}
+		fields := strings.Fields(line)
+		if len(fields) != 3 || fields[0] != "2022" {
+			t.Fatalf("runtime-image.ref must contain one 2022 image and its source commit, got %q", line)
+		}
+		runtimeImage, sourceSHA = fields[1], fields[2]
+		records++
+	}
+	if records != 1 {
+		t.Fatalf("runtime-image.ref must contain exactly one 2022 record, got %d", records)
+	}
+	if baseImages["2022"] == "" || runtimeImage == "" || baseImages["2022"] != runtimeImage {
+		t.Fatalf("base-image.ref and runtime-image.ref must pin the same Windows Server 2022 image: base=%q runtime=%q", baseImages["2022"], runtimeImage)
+	}
+	if baseImages["2019"] == "" {
+		t.Fatal("base-image.ref must retain its Windows Server 2019 pin")
+	}
+	if !regexp.MustCompile(`^[0-9a-f]{40}$`).MatchString(sourceSHA) {
+		t.Fatalf("runtime image source must be a full Git commit SHA, got %q", sourceSHA)
+	}
+	if !strings.Contains(string(base), "Windows Server 2022 rebuilt from commit "+sourceSHA) {
+		t.Fatalf("base-image.ref must document the Windows Server 2022 runtime source commit %s", sourceSHA)
+	}
+}

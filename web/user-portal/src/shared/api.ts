@@ -79,6 +79,20 @@ export class Api {
     return this.send<T>("POST", `/sessions/${encodeURIComponent(sessionId)}/sftp/attach-ticket`, { attachId }, undefined, "same-origin", this.token);
   }
 
+  // Acknowledge only after the persistent notification-only Shadow banner is rendered.
+  // The Gateway derives requester identity from the in-memory Bearer; the browser sends no body.
+  acknowledgeShadowNotification<T>(sessionId:string,requestId:string):Promise<T>{
+    return this.send<T>("POST",`/sessions/${encodeURIComponent(sessionId)}/shadow-requests/${encodeURIComponent(requestId)}/notification-ack`,undefined,undefined,"omit",this.token);
+  }
+
+  endShadowObservation<T>(sessionId: string, requestId: string): Promise<T> {
+    return this.send<T>("POST", `/sessions/${encodeURIComponent(sessionId)}/shadow-requests/${encodeURIComponent(requestId)}/end`, undefined, undefined, "omit", this.token);
+  }
+
+  decideShadowRequest<T>(sessionId: string, requestId: string, decision: "approve" | "reject"): Promise<T> {
+    return this.send<T>("POST", `/sessions/${encodeURIComponent(sessionId)}/shadow-requests/${encodeURIComponent(requestId)}/decision`, { decision }, undefined, "omit", this.token);
+  }
+
   // Personal snippets are server-owned by the verified Bearer identity (ADR-0203).
   listSnippets(signal?: AbortSignal): Promise<{ snippets: Snippet[] }> {
     return this.request<{ snippets: Snippet[] }>("GET", "/snippets", undefined, signal);

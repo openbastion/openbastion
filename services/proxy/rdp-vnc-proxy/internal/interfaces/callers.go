@@ -11,7 +11,12 @@ func CallerRules() []mtls.Rule {
 		{Method: http.MethodPost, Path: "/internal/v1/revoke-session", Callers: []string{mtls.SessionBroker}},
 		{Method: http.MethodPost, Path: "/internal/v1/inject-vault-secret", Callers: []string{mtls.SessionBroker}},
 		{Method: http.MethodPost, Path: "/internal/v1/authorize-paste", Callers: []string{mtls.SessionBroker}},
+		{Method: http.MethodPost, Path: "/internal/v1/establish-shadow", Callers: []string{mtls.SessionBroker}},
+		{Method: http.MethodPost, Path: "/internal/v1/renew-shadow", Callers: []string{mtls.SessionBroker}},
+		{Method: http.MethodPost, Path: "/internal/v1/revoke-shadow", Callers: []string{mtls.SessionBroker}},
+		{Method: http.MethodGet, Path: "/internal/v1/shadow-screen", Callers: []string{mtls.APIGateway}},
 		{Method: http.MethodGet, Path: "/internal/v1/screen", Callers: []string{mtls.APIGateway}},
 		{Path: "/healthz", Callers: []string{mtls.Any}},
+		{Method: http.MethodGet, Path: "/readyz", Callers: []string{mtls.Any}},
 	}
 }

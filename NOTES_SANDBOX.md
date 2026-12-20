@@ -1,5 +1,191 @@
 # Notes sur les contraintes de cet environnement de build
 
+## 2026-12-20 — Le schéma d'architecture globale boucle, discrètement
+
+À la demande du propriétaire, l'animation de `architecture-globale.svg` tourne en
+boucle au lieu de ne jouer qu'une fois. Le schéma reste complet et immobile : seuls
+reviennent, toutes les 10 s, la lueur qui parcourt les 8 étapes (4,3 s), l'impulsion
+de chaque pastille et le halo du secret à l'étape 5. Le cycle commun passe par
+`animation-delay` : un délai décale toute la boucle, il ne s'applique pas qu'au
+premier tour.
+
+- Le réglage `prefers-reduced-motion: reduce` coupe toujours tout.
+- Ouvert seul, le survol du schéma met l'animation en pause (`animation-play-state`).
+- Choix assumé, écrit en tête du `<style>` : dans le README, affiché comme une image,
+  aucun moyen de pause n'existe. La boucle ne satisfait donc pas le critère
+  WCAG 2.2.2 (Pause, Stop, Hide), alors que la version précédente le respectait.
+
+Validation (Chromium, SVG dans une page `<img>` 1200 × 852) :
+- lueur visible à 2,6 s puis à 12,6 s, dans la même zone : la boucle reprend ;
+- à 8 s et à 18 s, image identique au pixel près au rendu au repos de la version
+  fusionnée (`5da7ade9`) : rien d'autre ne change ;
+- lancé avec `--force-prefers-reduced-motion` : immobile, identique au repos ;
+- ouvert directement, souris sur le schéma pendant l'étape 5 : deux captures à
+  700 ms d'intervalle sont identiques, donc l'animation est en pause ;
+- `xmllint --noout` passe ; `make license-check` passe.
+
+## 2026-12-20 — Refonte du schéma d'architecture globale (SVG animé)
+
+`docs/architecture/assets/architecture-globale.svg`, en tête du README, est
+redessiné. Il reste un SVG au même chemin, et le README ne change pas.
+
+- Charte du produit (ADR-0194) : fond navy `#0B1F3B`, symbole du produit, cyan
+  pour le parcours, orange pour le secret. Trois plans : contrôle (Authentication,
+  Session Broker, Authorization, Workflow Service), données (Vault et proxys, seul
+  lieu du secret), preuve (Command Recorder, Audit Service, Video Recorder).
+- Faits repris de `deploy/docker-compose/docker-compose.yml` (services et ports) :
+  le schéma ajoute le User Portal, le Workflow Service (:8091), le proxy
+  RDP/VNC (:8090, « VNC validé ; RDP désactivé », comme le README), le Video
+  Recorder (:8088, gRPC :8089), Redis et le stockage S3. Les routes
+  d'administration ne sont pas tracées ; `<desc>` le dit.
+- Un parcours numéroté en 8 étapes, sur les traits et dans une liste. Ce n'est
+  plus une liste d'étiquettes sur chaque flèche, ce qui supprime les
+  chevauchements de libellés de l'ancien schéma.
+- Animation : une lueur parcourt les étapes dans l'ordre et allume chaque trait,
+  sa pastille et sa ligne dans la liste ; l'étape 5, le secret, est en orange.
+  Elle dure 4,3 s puis s'arrête (WCAG 2.2.2 : moins de 5 s sans moyen de pause).
+  Elle n'est déclarée que sous `prefers-reduced-motion: no-preference`, et ses
+  états de départ ne vivent que dans les `@keyframes` (`backwards`) : sans
+  animation, le schéma est complet.
+- Interaction, quand le SVG est ouvert seul (un clic sur l'image du README) :
+  survoler un service éclaire ses liaisons et estompe le reste (`:has`) ;
+  survoler une étape isole son trajet. Dans le README (`<img>`), pas de survol.
+- Ni script, ni SMIL, ni ressource externe. Les polices (Inter, IBM Plex Mono)
+  sont demandées par nom, avec repli système : une image ne charge pas de police.
+
+Validation (Chromium) :
+- le SVG dans une page `<img>` 1200 × 852 : captures à 0,7, 2,55 et 3,9 s
+  montrant la progression ; à 4,8 s, identique au pixel près au rendu au repos ;
+- lancé avec `--force-prefers-reduced-motion` : immobile, identique au rendu au
+  repos (`reducedMotion` de Playwright ne s'applique pas à une image) ;
+- ouvert directement : survol du Vault et de l'étape 5 vérifiés en capture ;
+- lisible à 880 px de large (largeur du README sur github.com) ;
+- `xmllint --noout` passe ; `make license-check` passe.
+
+Limites : le rendu sur github.com reste à constater sur la branche. Le texte
+fait 12 px dans un canevas de 1200 px, soit environ 9 px à 880 px de large ;
+un clic sur l'image l'ouvre en taille réelle.
+
+## 2026-12-20 — Le test d'écran VNC ne prend plus des chiffres pour l'adresse du proxy
+
+`TestScreenFlow_VNC…`, sous-test « the browser never sees a ticket nor the proxy's
+address », refusait toute réponse de `POST /sessions/{id}/connect` contenant
+`18845`, le port du proxy. Le 19 décembre, sur la PR #555, il a échoué sans fuite :
+les nanosecondes de `expiresAt` valaient `…00.188459964Z`. Un identifiant de
+session hexadécimal peut aussi contenir ces chiffres. Le contrôle passe dans
+`screenAnswerLeak` (`test/integration/screen_answer_leak_test.go`) et cherche
+`:18845`, le port joint à un hôte : une heure RFC 3339 ne met de deux-points que
+devant des minutes et des secondes à deux chiffres.
+
+Validation :
+- `TestScreenAnswerLeak_…` tourne sans base de données : la réponse vue en CI et un
+  identifiant contenant les chiffres passent ; l'adresse, l'URL, le port en nombre
+  JSON, `proxyEndpoint` et `ticket` sont signalés. Il est rouge si l'on remet `18845` ;
+- `go vet ./test/integration/...`, `gofmt -l` et `make license-check` passent.
+
+Limite : le parcours complet `TestScreenFlow_VNC…` demande PostgreSQL et n'a pas
+été relancé ici ; la CI l'exécute.
+
+## 2026-12-19 — La Vue d'ensemble nomme « Demandes à décider » sa liste de demandes
+
+Dans l'Admin UI, la Vue d'ensemble désignait la même file sous deux noms :
+l'indicateur « Demandes en attente » et le tableau « Demandes à traiter », alors
+que la page Sessions l'appelle « Demandes à décider » (`sessions.live.queueTitle`).
+Les deux libellés de `overview` prennent ce nom, en français et en anglais
+(« Requests to decide »). Les descriptions, actions, en-têtes de colonnes et le
+message de liste vide ne changent pas. Issu d'un audit `/improve-ui` de la Vue
+d'ensemble.
+
+Validation :
+- `overview.test.tsx` vérifie que « Demandes à décider » apparaît deux fois
+  (indicateur et titre du tableau) ; il est rouge avec l'ancien `fr.ts` ;
+- `make ui-test ui-build` passe (Admin UI 545, User Portal 333) ;
+  `make ui-icons ui-tokens-test` et `make license-check` passent.
+
+Limite : seuls les libellés changent ; le portail n'est pas concerné.
+
+## 2026-12-19 — Les approbations se décident dans le portail : maquette 14 et documentation
+
+Aucune maquette ne montrait la rubrique Approbations du portail (ADR-0075, UP-06,
+livrée le 4 décembre) : la seule décision dessinée était la file de l'Admin UI
+(maquette 05), ce qui laissait croire que décider était une fonction
+d'administrateur. L'approbateur est en général le responsable du demandeur
+(ADR-0067, ADR-0138) ; il décide dans le portail.
+
+- Maquette 14 `docs/ui/proposition-ui-ux/sources/14-portail-approbations.html`
+  et son SVG, fiche `ecrans/14-portail-approbations.md`, planche de conformité.
+- Maquette et fiche 05 : la file de l'Admin UI est présentée comme la vue de
+  l'administrateur approbateur.
+- Guide utilisateur : nouvelle page `approving-requests.md` ; le paragraphe de
+  `requesting-access.md` qui niait toute validation par un tiers (antérieur
+  à ADR-0067) est corrigé ; `approval-workflows.md` renvoie au portail.
+
+Validation : SVG régénérés par `scripts/proposition-ui-ux-maquettes.mjs` et
+relus en rendu ; capture de `/portal/approvals` (API simulée, confirmation
+ouverte) conforme à la maquette ; liens relatifs des pages modifiées vérifiés ;
+`make license-check` passe.
+
+Limite : aucun code ne change. La confirmation du portail empile ses boutons
+sur toute la largeur du groupe ; c'est noté en écart restant.
+
+## 2026-12-19 — « Mes demandes » colore le statut comme « Mes sessions »
+
+Dans le portail, le badge de statut de « Mes demandes » était toujours neutre,
+alors que « Mes sessions » colore les mêmes statuts : une demande en attente
+était grise sur une page et bleue sur l'autre. La table `statusTone`
+(statut → couleur de `Badge`) passe de `Sessions.tsx` à `pages/sessions/sessions.ts`,
+sans changement de valeur, et les deux pages la lisent. Issu d'un audit
+`/improve-ui` de la page Demandes.
+
+Validation :
+- `requests.test.tsx` vérifie `data-tone="info"` pour une demande en attente et
+  `data-tone="danger"` pour une demande refusée ; il est rouge si l'on remet
+  `tone="neutral"` ;
+- `make ui-test ui-build` passe (après fusion de `main` : Admin UI 539, User Portal 328) ;
+  `make ui-icons ui-tokens-test` et `make license-check` passent ;
+- rendu vérifié dans Chromium : thème clair, thème sombre, 375 px.
+
+Limite : l'Admin UI garde sa propre table (`StatusBadge.tsx`, « En attente » en
+orange) ; les deux applications ne s'importent pas.
+
+## 2026-12-19 — Import du skill improve-ui (ibelick/skills)
+
+`improve-ui` est copié tel quel depuis `ibelick/skills` à la révision
+`9cbc21ecaadc099e4ba6478b051b615cbe9d066a` (MIT, Julien Thibeaut) dans
+`.agents/skills/improve-ui/`. Le CLI Skills n'est pas lancé ici : l'entrée de
+`skills-lock.json` est calculée avec l'algorithme v1 de
+`scripts/check-skills-provenance.mjs` (chemins triés par `localeCompare`, chemin
+puis octets). Le dépôt amont a été lu par un clone anonyme en lecture seule.
+
+Validation : `make license-check` passe (96 skills, 86 tiers, 10 internes) ;
+un octet ajouté à `SKILL.md` fait échouer le contrôle sur l'empreinte du fichier
+et sur celle du verrou. `make agent-tooling-test` passe.
+
+## 2026-12-19 — Proposition UI/UX : maquettes en SVG et conformité des écrans livrés
+
+Les 13 maquettes de `docs/ui/proposition-ui-ux/images/` sont des SVG produits par
+`scripts/proposition-ui-ux-maquettes.mjs` depuis les sources HTML de `sources/` :
+Chromium met en page, une fonction dans la page convertit le DOM en SVG, et
+`scripts/proposition-ui-ux-polices.py` (fontTools, brotli) embarque Inter et IBM Plex
+Mono réduites aux glyphes employés. Le convertisseur ne lit ni les pseudo-éléments
+(`::before`), ni `transform`, ni `background-image` : les sources utilisent de vrais
+éléments. `foundation.css` colore les `h1` : les en-têtes de maquette posent
+`color: inherit`.
+
+Comparaison avec les écrans livrés : serveurs Vite des deux applications, API simulée
+par Playwright, horloge figée. Après une modification de `@openbastion/ui`, Vite sert
+encore l'ancienne version pré-groupée (`node_modules/.vite/deps`) même lancé avec
+`--force` s'il tournait déjà : supprimer `node_modules/.vite` et relancer, sinon la
+capture montre l'écran d'avant la correction (cas du tiroir d'inspection). Le banc de
+capture n'est pas dans le dépôt ; les planches retenues (maquette et écran livré
+côte à côte, recadrés en haut à 1440 × 960, WebP de 1640 px) sont dans
+`docs/ui/proposition-ui-ux/conformite/`. Le libellé est en Inter 600, instanciée
+depuis `InterVariable.woff2` par fontTools, Pillow ne lisant pas le WOFF2.
+
+Validation : `make ui-test` passe (Admin UI 538 tests, User Portal 327 tests),
+`make ui-build`, `make ui-icons ui-tokens-test` et `make license-check` aussi.
+L'écran RDP/VNC (04) n'a pas été recapturé : il faut un flux Guacamole.
+
 ## 2026-12-19 — Les planches de référence portent la marque du produit (ADR-0216)
 
 `scripts/reference-screens-brand-mark.py` remplace le contenu des 54 calques

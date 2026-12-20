@@ -1,6 +1,6 @@
 # Shadow validation for the canonical Windows Server 2022 RDP target. The legacy matrix remains
 # authoritative during this phase; this workflow proves the runtime image on the same RDP test suite.
-# Keep the immutable digest here until an intentional image refresh is reviewed.
+# The immutable digest and source commit live in runtime-image.ref; validate their provenance before pulling.
 name: Windows RDP runtime shadow (canonical target)
 on:
   workflow_dispatch:
@@ -10,6 +10,8 @@ on:
     paths:
       - test/integration/testdata/rdp/windows/**
       - services/proxy/rdp-vnc-proxy/internal/engine/rdp_windows_interop_test.go
+      - services/proxy/rdp-vnc-proxy/internal/engine/rdp_clipboard_interop_test.go
+      - services/proxy/rdp-vnc-proxy/internal/engine/rdp_graphics_test.go
       - services/proxy/rdp-vnc-proxy/internal/engine/rdp.go
       - pkg/rdp/**
       - test/integration/screen_rdp_flow_test.go
@@ -17,6 +19,26 @@ on:
       - .github/workflows/windows-rdp-runtime-shadow.yml
       - .github/workflows/windows-rdp-runtime-pilot.yml
       - .github/scripts/sync-windows-service-share.sh
+      - .github/scripts/check-windows-runtime-image-ref.sh
+      - .github/actions/setup-node/**
+      - scripts/ci/postgres-peer-entrypoint.sh
+      - web/admin-ui/src/**
+      - web/admin-ui/package.json
+      - web/admin-ui/package-lock.json
+      - services/proxy/rdp-vnc-proxy/internal/interfaces/rdp_recording_test.go
+      - test/integration/screen_rdp_browser_test.go
+      - test/integration/screen_rdp_clipboard_browser_test.go
+      - test/integration/screen_rdp_graphics_browser_test.go
+      - test/integration/screen_rdp_choice_browser_test.go
+      - test/integration/cdp_test.go
+      - web/admin-ui/src/pages/screen/**
+      - web/admin-ui/src/pages/sessions/Sessions.tsx
+      - web/admin-ui/src/pages/sessions/SessionDetail.tsx
+      - web/admin-ui/src/app/AppShell.tsx
+      - web/packages/screen/**
+      - deploy/docker-compose/postgres/**
+      - scripts/ci/start-postgres.sh
+      - Makefile
 permissions:
   contents: read
 concurrency:
@@ -28,15 +50,18 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - name: Validate the immutable image reference before any image is pulled
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate the immutable image reference and OEM bootstrap provenance before any image is pulled
         env:
-          IMAGE_REF: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:37cc790c5a654e4c9a38d4db3de613ce0b9b49a5d175f0fa8b0ea0d0a4be9481
+          IMAGE_REF: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:b42fada60ab79fd8bef41a4e11f2e1574e9564a82db2f3c6afccd0f66ff75dfb
         run: |
           set -euo pipefail
-          if [[ ! "$IMAGE_REF" =~ ^ghcr\.io/openbastion/iso-windows/windows-server-2022@sha256:[0-9a-f]{64}$ ]]; then
-            echo "::error::the configured Windows Server 2022 image reference must remain pinned by a full sha256 digest"
-            exit 1
-          fi
+          bash .github/scripts/check-windows-runtime-image-ref.sh \
+            test/integration/testdata/rdp/windows/runtime-image.ref \
+            "$IMAGE_REF" "$GITHUB_SHA"
   pilot:
     needs: validate
     name: Shadow RDP against preinstalled Windows Server 2022 service
@@ -47,7 +72,7 @@ jobs:
       packages: read
     services:
       windows:
-        image: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:37cc790c5a654e4c9a38d4db3de613ce0b9b49a5d175f0fa8b0ea0d0a4be9481
+        image: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:b42fada60ab79fd8bef41a4e11f2e1574e9564a82db2f3c6afccd0f66ff75dfb
         credentials:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
@@ -115,6 +140,25 @@ jobs:
             sudo apt-get install -y tcpdump
           fi
           tcpdump --version
+      - name: Start Windows service share synchronization
+        env:
+          WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
+        run: |
+          set -euo pipefail
+          set -a
+          . "$RUNNER_TEMP/windows/test.env"
+          set +a
+          test -n "${RDP_WINDOWS_SHARED:-}"
+          pid_file="$RUNNER_TEMP/windows/share-sync.pid"
+          log_file="$RUNNER_TEMP/windows/share-sync.log"
+          nohup bash .github/scripts/sync-windows-service-share.sh "$WINDOWS_SERVICE_ID" "$RDP_WINDOWS_SHARED" >"$log_file" 2>&1 </dev/null &
+          echo "$!" > "$pid_file"
+          sleep 1
+          if ! kill -0 "$(cat "$pid_file")" 2>/dev/null; then
+            cat "$log_file" || true
+            echo "::error::Windows share synchronizer did not stay running"
+            exit 1
+          fi
       - name: RDP interoperability against the runtime service
         env:
           WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
@@ -147,19 +191,117 @@ jobs:
             exit 1
           fi
 
-          # The service uses a named volume, not the runner's workspace. Synchronize
-          # root-level share files in both directions while tests run; the helper never
-          # copies /shared/run, which contains per-run credentials.
-          bash .github/scripts/sync-windows-service-share.sh "$WINDOWS_SERVICE_ID" "$RDP_WINDOWS_SHARED" &
-          share_sync_pid=$!
           stop_background_diagnostics() {
-            kill "$share_sync_pid" 2>/dev/null || true
-            wait "$share_sync_pid" 2>/dev/null || true
             sudo kill -INT "$capture_pid" 2>/dev/null || true
             wait "$capture_pid" 2>/dev/null || true
           }
           trap stop_background_diagnostics EXIT
           make test-rdp-windows
+      # Keep the same recording and real-browser acceptance suites as the historical workflow.
+      # The Windows service remains alive; the share synchronizer continues in the background.
+      - name: PostgreSQL for recording and browser acceptance suites
+        run: |
+          set -euo pipefail
+          docker build -f deploy/docker-compose/postgres/Dockerfile -t openbastion-postgres:ci .
+          bash scripts/ci/start-postgres.sh
+      - name: Node.js for the Admin UI browser suite
+        uses: ./.github/actions/setup-node
+        with:
+          node-version: "24.21.0"
+      - name: Build Admin UI for the browser acceptance suites
+        run: make ui-build
+      # Keep the same synchronizer process alive across every suite. Restarting it here would
+      # forget which one-shot requests the guest already consumed and could replay a stale logoff.
+      - name: Verify Windows share synchronization is still running
+        run: |
+          set -euo pipefail
+          pid_file="$RUNNER_TEMP/windows/share-sync.pid"
+          log_file="$RUNNER_TEMP/windows/share-sync.log"
+          test -s "$pid_file"
+          if ! kill -0 "$(cat "$pid_file")" 2>/dev/null; then
+            cat "$log_file" || true
+            echo "::error::Windows share synchronizer stopped before recording/browser suites"
+            exit 1
+          fi
+      - name: RDP recording and replay against the runtime Windows service
+        env:
+          WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
+        run: |
+          set -euo pipefail
+          source "$RUNNER_TEMP/postgres-test-env.sh"
+          set -a
+          . "$RUNNER_TEMP/windows/test.env"
+          set +a
+          export RDP_WINDOWS_CONTAINER="$WINDOWS_SERVICE_ID"
+          export RDP_WINDOWS_GUEST_STATE="$GITHUB_WORKSPACE/test/integration/testdata/rdp/windows/guest-state.sh"
+          RDP_INTEROP=1 go test ./services/proxy/rdp-vnc-proxy/internal/interfaces/ -run '^TestRDPRecording' -v -count=1 -timeout=15m
+      - name: RDP resize in a headless browser
+        env:
+          WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
+        run: |
+          set -euo pipefail
+          source "$RUNNER_TEMP/postgres-test-env.sh"
+          set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
+          export RDP_WINDOWS_CONTAINER="$WINDOWS_SERVICE_ID"
+          go test ./test/integration/ -run 'TestScreenFlow_RDPResizeInAHeadlessBrowser' -v -count=1 -timeout=20m
+      - name: RDP clipboard in a headless browser
+        env:
+          WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
+        run: |
+          set -euo pipefail
+          source "$RUNNER_TEMP/postgres-test-env.sh"
+          set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
+          export RDP_WINDOWS_CONTAINER="$WINDOWS_SERVICE_ID"
+          go test ./test/integration/ -run 'TestScreenFlow_RDPClipboardInAHeadlessBrowser' -v -count=1 -timeout=20m
+      - name: Operator paste in a headless browser
+        env:
+          WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
+        run: |
+          set -euo pipefail
+          source "$RUNNER_TEMP/postgres-test-env.sh"
+          set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
+          export RDP_WINDOWS_CONTAINER="$WINDOWS_SERVICE_ID"
+          go test ./test/integration/ -run 'TestScreenFlow_RDPOperatorPasteInAHeadlessBrowser' -v -count=1 -timeout=20m
+      - name: RDP graphics pipeline in a headless browser
+        env:
+          WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
+        run: |
+          set -euo pipefail
+          source "$RUNNER_TEMP/postgres-test-env.sh"
+          set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
+          export RDP_WINDOWS_CONTAINER="$WINDOWS_SERVICE_ID"
+          go test ./test/integration/ -run 'TestScreenFlow_RDPGraphicsPipelineInAHeadlessBrowser' -v -count=1 -timeout=20m
+      - name: RDP screen choice in a headless browser
+        env:
+          WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
+        run: |
+          set -euo pipefail
+          source "$RUNNER_TEMP/postgres-test-env.sh"
+          set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
+          export RDP_WINDOWS_CONTAINER="$WINDOWS_SERVICE_ID"
+          go test ./test/integration/ -run 'TestScreenFlow_RDPScreenChoiceInAHeadlessBrowser' -v -count=1 -timeout=20m
+      - name: Stop Windows share synchronization
+        if: always()
+        run: |
+          set -euo pipefail
+          pid_file="$RUNNER_TEMP/windows/share-sync.pid"
+          log_file="$RUNNER_TEMP/windows/share-sync.log"
+          if [ -f "$pid_file" ]; then
+            pid=$(cat "$pid_file")
+            kill -TERM "$pid" 2>/dev/null || true
+            for _ in {1..20}; do
+              kill -0 "$pid" 2>/dev/null || break
+              sleep 0.25
+            done
+            kill -KILL "$pid" 2>/dev/null || true
+            rm -f "$pid_file"
+          fi
+          if [ -f "$log_file" ]; then
+            tail -n 40 "$log_file"
+          fi
+      - name: Stop the shadow PostgreSQL instance
+        if: always()
+        run: docker rm -f openbastion-postgres 2>/dev/null || true
       - name: Verify the guest consumed its per-run secrets
         if: always()
         env:

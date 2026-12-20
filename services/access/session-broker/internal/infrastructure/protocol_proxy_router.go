@@ -111,6 +111,42 @@ func (r *ProtocolProxyRouter) InjectVaultSecret(ctx context.Context, protocol, s
 	return pool.InjectVaultSecret(ctx, sessionID, accountID, scopeToken)
 }
 
+// EstablishShadowAttachment routes only to the existing RDP/VNC screen proxy owner.
+func (r *ProtocolProxyRouter) EstablishShadowAttachment(ctx context.Context, protocol, sessionID, requestID, leaseID string, ttl, leaseTTL time.Duration, observationExpiresAt time.Time) (string, string, time.Time, error) {
+	if protocol != "rdp" && protocol != "vnc" {
+		return "", "", time.Time{}, fmt.Errorf("Shadow observation is not supported for protocol %q", protocol)
+	}
+	pool := r.pools["vnc"]
+	if pool == nil {
+		return "", "", time.Time{}, fmt.Errorf("RDP/VNC screen proxy pool unavailable")
+	}
+	return pool.EstablishShadowAttachment(ctx, sessionID, requestID, leaseID, ttl, leaseTTL, observationExpiresAt)
+}
+
+// RenewShadowAttachment routes to the same deterministic RDP/VNC Proxy owner as the target session.
+func (r *ProtocolProxyRouter) RenewShadowAttachment(ctx context.Context, protocol, sessionID, requestID, leaseID string, leaseTTL time.Duration, observationExpiresAt time.Time) error {
+	if protocol != "rdp" && protocol != "vnc" {
+		return fmt.Errorf("Shadow observation is not supported for protocol %q", protocol)
+	}
+	pool := r.pools["vnc"]
+	if pool == nil {
+		return fmt.Errorf("RDP/VNC screen proxy pool unavailable")
+	}
+	return pool.RenewShadowAttachment(ctx, sessionID, requestID, leaseID, leaseTTL, observationExpiresAt)
+}
+
+// RevokeShadowAttachment revokes the read-only observer only, never the primary target session.
+func (r *ProtocolProxyRouter) RevokeShadowAttachment(ctx context.Context, protocol, sessionID, requestID string) error {
+	if protocol != "rdp" && protocol != "vnc" {
+		return fmt.Errorf("Shadow observation is not supported for protocol %q", protocol)
+	}
+	pool := r.pools["vnc"]
+	if pool == nil {
+		return fmt.Errorf("RDP/VNC screen proxy pool unavailable")
+	}
+	return pool.RevokeShadowAttachment(ctx, sessionID, requestID)
+}
+
 // AuthorizePaste sends an operator's paste token to the screen proxies' pool (ADR-0133): RDP and VNC
 // only, never SSH.
 func (r *ProtocolProxyRouter) AuthorizePaste(ctx context.Context, protocol, sessionID, accountID, token string, ttl time.Duration) error {

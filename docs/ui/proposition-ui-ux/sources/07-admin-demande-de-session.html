@@ -1,0 +1,67 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>07 · Admin : demande de session depuis une ressource</title>
+<meta name="description" content="Maquette : fenêtre « Demander une session » ouverte depuis une ressource, compte et protocole verrouillés, justification, durée, référence d’approbation et option Break-Glass. Données d’illustration.">
+<link rel="stylesheet" href="/web/packages/design-tokens/foundation.css">
+<link rel="stylesheet" href="_maquette.css">
+<style>
+  .modal { position: absolute; left: 50%; top: 40px; margin-left: -300px; width: 600px; background: var(--ob-color-bg-surface); border: 1px solid var(--ob-color-border-subtle); border-radius: 14px; box-shadow: 0 24px 48px -16px rgba(11, 31, 59, 0.45); }
+  .modal .mh { padding: 20px 24px 6px; }
+  .modal .mb { padding: 10px 24px 4px; display: grid; gap: 14px; }
+  .modal .mf { display: flex; justify-content: flex-end; gap: 10px; padding: 14px 24px 18px; border-top: 1px solid var(--ob-color-border-subtle); margin-top: 14px; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .locked { background: var(--ob-color-bg-surface-muted); border-color: var(--ob-color-border-subtle); }
+  .area { height: 72px; align-items: flex-start; padding-top: 9px; border-color: var(--ob-color-status-danger); }
+  .err { font-size: 12px; color: var(--ob-color-status-danger); margin-top: 5px; font-weight: 500; }
+  .bg { border: 1px dashed var(--ob-color-status-danger); border-radius: 10px; padding: 11px 13px; display: flex; gap: 10px; }
+  .box { width: 17px; height: 17px; border: 1.5px solid var(--ob-color-border-control); border-radius: 4px; flex: none; margin-top: 2px; }
+</style>
+<script src="_maquette.js" defer></script>
+</head>
+<body data-app="admin" data-active="access" data-crumb="Accès privilégiés|Ressources" data-user="Thomas Bernard|Administrateur">
+<main>
+  <h1 class="title">Ressources</h1><p class="lede">Les comptes privilégiés gérés par le coffre, avec leur protocole et leur exigence d’approbation.</p>
+  <section class="card" style="margin-top:18px;overflow:hidden">
+    <table>
+      <thead><tr><th>Nom</th><th>Identifiant</th><th>Protocole</th><th>Approbation</th><th></th></tr></thead>
+      <tbody>
+        <tr class="sel"><td><b>srv-prod-web-01</b></td><td class="id">acc-srv-prod-web-01</td><td><span class="proto">SSH</span></td><td class="muted">Non requise</td><td style="text-align:right"><span class="btn sm">Demander une session</span></td></tr>
+        <tr><td><b>db-bastion-02</b></td><td class="id">acc-db-bastion-02</td><td><span class="proto">SSH</span></td><td><span class="badge b-warn">Requise</span></td><td style="text-align:right"><span class="btn sm">Demander une session</span></td></tr>
+        <tr><td><b>win-ad-primary</b></td><td class="id">acc-win-ad-primary</td><td><span class="proto">RDP</span></td><td class="muted">Non requise</td><td style="text-align:right"><span class="btn sm">Demander une session</span></td></tr>
+        <tr><td><b>win-fin-03</b></td><td class="id">acc-win-fin-03</td><td><span class="proto">RDP</span></td><td><span class="badge b-warn">Requise</span></td><td style="text-align:right"><span class="btn sm">Demander une session</span></td></tr>
+        <tr><td><b>vnc-lab-01</b></td><td class="id">acc-vnc-lab-01</td><td><span class="proto">VNC</span></td><td class="muted">Non requise</td><td style="text-align:right"><span class="btn sm">Demander une session</span></td></tr>
+      </tbody>
+    </table>
+  </section>
+</main>
+<div class="overlay" data-in-main></div>
+<div class="modal" data-in-main>
+  <div class="mh"><h2 class="sec" style="font-size:18px">Demander une session</h2><p class="muted small" style="margin-top:3px">Le serveur décide : accordée tout de suite, ou en attente de l’approbation d’une autre personne.</p></div>
+  <div class="mb">
+    <div class="two">
+      <div><span class="label">Compte</span><div class="field locked"><i data-icon="lock"></i><span>srv-prod-web-01</span></div><p class="help">Choisi depuis la ressource.</p></div>
+      <div><span class="label">Protocole du compte</span><div class="field locked"><i data-icon="lock"></i><span>SSH</span></div><p class="help">Celui du compte, vérifié par le Broker.</p></div>
+    </div>
+    <div><span class="label">Justification *</span><div class="field area"><span>Rech</span></div><p class="err">Une justification explicite est obligatoire.</p></div>
+    <div class="two">
+      <div><span class="label">Durée (minutes) *</span><div class="field"><span>60</span></div><p class="help">De 1 à 480 ; le serveur applique aussi ses limites.</p></div>
+      <div><span class="label">Ticket (si le compte exige une approbation)</span><div class="field ph"><span>CHG-2041</span></div><p class="help">128 caractères au plus, aucune validation distante.</p></div>
+    </div>
+    <div class="bg"><span class="box"></span><div><b style="font-size:13.5px">Demande Break-Glass (urgence)</b><p class="muted small" style="margin-top:2px">Accès d’urgence SSH. Le serveur vérifie l’éligibilité du compte, la durée maximale configurée et l’approbation distincte. Une revue suit la fin de la session.</p></div></div>
+  </div>
+  <div class="mf"><span class="btn">Annuler</span><span class="btn primary">Envoyer la demande</span></div>
+</div>
+<footer class="legend">
+  <div><h2>07 · Demande depuis une ressource</h2><p class="route">/ui/access/resources → /ui/sessions/live?request=&lt;id&gt;</p></div>
+  <ul>
+    <li class="livre"><b>LIVRÉ</b>« Demander une session » depuis une ressource ou un compte, sous sessions.create ; Break-Glass compris.</li>
+    <li class="interface"><b>INTERFACE</b>Compte et protocole verrouillés quand la demande vient d’une ressource ; panneau de ticket SSH.</li>
+    <li class="cible-s"><b>CIBLE</b>Session au nom d’un tiers (ADR-0207). Test de connectivité, connexion directe : écartés.</li>
+  </ul>
+  <aside>Maquette de validation<br>Données d’illustration<br>Proposition v3 · 19 déc. 2026</aside>
+</footer>
+</body>
+</html>

@@ -8,20 +8,81 @@
 # Until then the target presents the base image's own certificate, which no run pins: a clone
 # that did not take this run's certificate is never taken for ready.
 $ErrorActionPreference = 'Stop'
+. 'C:\OEM\rdp-session-utils.ps1'
 $events = 'C:\OEM\rdp-events'
 New-Item -ItemType Directory -Force $events | Out-Null
-# This script's log is in rdp-events, which the export loop copies to the share every 30 s, and the
-# CI keeps the share when a job fails: a clone that never said it was ready says where it stopped.
+# The setup log is published as a closed snapshot into rdp-events, which the export loop copies
+# to the share every 30 s; the CI keeps the share when a job fails.
 # On Windows Server 2019 (#414, run 47701428927) the pinned certificate was presented, and then
-# rdp-ready.txt never came, for 67 minutes; the log, then in C:\OEM alone, said nothing to anyone.
-$log = Join-Path $events 'run-setup.log'
-function Say($text) { "$(Get-Date -Format o) $text" | Add-Content $log }
+# rdp-ready.txt never came, for 67 minutes; the setup log identifies where startup stopped.
+# Keep the actively-written log outside rdp-events: the independent event exporter copies every
+# file in that directory to SMB while this startup task is appending. Publish only a closed snapshot.
+$log = 'C:\OEM\run-setup.log'
+$fallbackLog = 'C:\OEM\run-setup-fallback.log'
+$publishedLog = Join-Path $events 'run-setup.log'
+$publishedFallbackLog = Join-Path $events 'run-setup-fallback.log'
+function Write-RunSetupLogLine {
+  param([Parameter(Mandatory = $true)][string]$Path, [Parameter(Mandatory = $true)][string]$Value)
+  $stream = $null
+  $writer = $null
+  try {
+    # Readers (the diagnostics exporter) may coexist with this writer.
+    $stream = [System.IO.File]::Open($Path, [System.IO.FileMode]::Append, [System.IO.FileAccess]::Write, [System.IO.FileShare]::ReadWrite)
+    $writer = New-Object -TypeName System.IO.StreamWriter -ArgumentList @($stream, [System.Text.Encoding]::UTF8)
+    $writer.WriteLine($Value)
+    $writer.Flush()
+  } finally {
+    if ($writer) { $writer.Dispose() } elseif ($stream) { $stream.Dispose() }
+  }
+}
+function Say($text) {
+  $line = "$(Get-Date -Format o) $text"
+  for ($attempt = 0; $attempt -lt 5; $attempt++) {
+    try {
+      Write-RunSetupLogLine -Path $log -Value $line
+      return
+    } catch {
+      if ($attempt -eq 4) {
+        $fallbackLine = "$(Get-Date -Format o) logging failed after 5 attempts: $($_.Exception.Message); original message: $text"
+        try {
+          # Keep fallback diagnostics outside rdp-events while the primary log is unavailable.
+          Write-RunSetupLogLine -Path $fallbackLog -Value $fallbackLine
+        } catch {
+          Write-Output "run-setup logging fallback failed: $($_.Exception.Message)"
+        }
+        return
+      }
+      Start-Sleep -Milliseconds 100
+    }
+  }
+}
+function Publish-RunSetupLog {
+  foreach ($source in @(
+    @{ Path = $log; Published = $publishedLog; Staged = 'C:\OEM\run-setup.log.publish' },
+    @{ Path = $fallbackLog; Published = $publishedFallbackLog; Staged = 'C:\OEM\run-setup-fallback.log.publish' }
+  )) {
+    if (-not (Test-Path -LiteralPath $source.Path)) { continue }
+    try {
+      # Stage outside the exported directory, then atomically publish a complete, closed snapshot.
+      Copy-Item -LiteralPath $source.Path -Destination $source.Staged -Force -ErrorAction Stop
+      Move-Item -LiteralPath $source.Staged -Destination $source.Published -Force -ErrorAction Stop
+    } catch {
+      Remove-Item -LiteralPath $source.Staged -Force -ErrorAction SilentlyContinue
+      Write-Output "run-setup log publish failed (non-fatal): $($_.Exception.Message)"
+    }
+  }
+}
 # What the base image's own run left must not say anything of this one.
-Remove-Item (Join-Path $events 'rdp-ready.txt'), (Join-Path $events 'base-done.txt'), $log -Force -ErrorAction SilentlyContinue
+Remove-Item (Join-Path $events 'rdp-ready.txt'), (Join-Path $events 'base-done.txt'), $publishedLog, $publishedFallbackLog, $log, $fallbackLog -Force -ErrorAction SilentlyContinue
 Say 'run-setup.ps1 started'
 # An error stops the script ($ErrorActionPreference): said in the log, with the step, before it ends.
 $step = 'looking for the run material on the share'
-trap { Say "stopped while $step : $_"; exit 1 }
+trap {
+  $failure = $_
+  Say "stopped while $step : $failure"
+  Publish-RunSetupLog
+  exit 1
+}
 
 # The share comes up some seconds after Windows: looked for, under both names, for ten minutes.
 $shares = @('\\host.lan\Data')
@@ -77,32 +138,46 @@ try {
 
 Say 'password, certificate and colour depth set'
 
-# A session in Conn is still negotiating a connection, not an authenticated interactive user.
-# On Windows Server 2019, logging off the transient console Conn entry can stall this startup task
-# before the listener receives the per-run certificate. TermService is restarted below, which
-# clears pending transports; only Active and Disc user sessions must be logged off here.
+# A Connected RDP-Tcp session is still negotiating, not an authenticated interactive user.
+# The console station is different: dockur's auto-logon leaves the operator session Connected
+# while the lock screen is shown, and it must be logged off for SESSION=none. The shared helper
+# includes that console session but leaves a pending Connected RDP-Tcp transport alone. TermService
+# is restarted below to clear any remaining pending transports.
 function Stop-InteractiveRDPSessions {
-  $output = query session
-  $ids = @($output -split [Environment]::NewLine | ForEach-Object {
-    if ($_ -match '\s(\d+)\s+(Active|Disc)') { [int]$Matches[1] }
-  } | Where-Object { $_ -ge 1 -and $_ -lt 65536 })
-  Say "interactive sessions to log off: $($ids -join ', ')"
-  foreach ($id in $ids) {
-    Say "logging off interactive session $id"
-    logoff $id
+  $result = Stop-RDPSessions -Log { param($message) Say $message }
+  if (-not $result.Succeeded) {
+    Say "interactive session cleanup incomplete; continuing because the TermService restart clears pending sessions: $($result.Error)"
+    return
   }
-  Say "logged off: $($ids -join ', ')"
+  Say "interactive sessions logged off: $($result.SessionIds -join ', ')"
+}
+
+function Set-AndVerifyRDPListenerCertificate {
+  param([Parameter(Mandatory = $true)][string]$Thumbprint)
+  $storedCertificate = Get-Item -LiteralPath "Cert:\LocalMachine\My\$Thumbprint" -ErrorAction Stop
+  if (-not $storedCertificate.HasPrivateKey) {
+    throw "the RDP certificate $Thumbprint has no accessible private key"
+  }
+  $settings = Get-CimInstance -Namespace root\cimv2\TerminalServices -ClassName Win32_TSGeneralSetting -Filter "TerminalName='RDP-tcp'"
+  if (-not $settings) { throw 'the RDP-Tcp listener settings could not be found' }
+  Set-CimInstance -InputObject $settings -Property @{ SSLCertificateSHA1Hash = $Thumbprint } -ErrorAction Stop | Out-Null
+  $settings = Get-CimInstance -Namespace root\cimv2\TerminalServices -ClassName Win32_TSGeneralSetting -Filter "TerminalName='RDP-tcp'"
+  $boundThumbprint = ([string]$settings.SSLCertificateSHA1Hash) -replace '\s', ''
+  if ($boundThumbprint -ne $Thumbprint) {
+    throw "RDP-Tcp certificate binding mismatch: expected $Thumbprint, found $boundThumbprint"
+  }
 }
 
 # No authenticated interactive session remains when the target says it is ready.
-$step = 'logging the interactive sessions off'
+$step = 'putting the certificate on RDP-Tcp'
+Set-AndVerifyRDPListenerCertificate -Thumbprint $cert.Thumbprint
+Say "certificate $($cert.Thumbprint) verified on RDP-Tcp"
+
+# Session enumeration and logoff are bounded best-effort operations. The listener certificate is
+# already configured; restarting TermService below also clears pending/connecting transports.
+$step = 'logging the interactive sessions off (bounded best effort)'
 Stop-InteractiveRDPSessions
 
-Start-Sleep -Seconds 10
-$step = 'putting the certificate on RDP-Tcp'
-$ts = Get-CimInstance -Namespace root\cimv2\TerminalServices -ClassName Win32_TSGeneralSetting -Filter "TerminalName='RDP-tcp'"
-Set-CimInstance -InputObject $ts -Property @{ SSLCertificateSHA1Hash = $cert.Thumbprint }
-Say "certificate $($cert.Thumbprint) on RDP-Tcp; restarting Remote Desktop Services"
 $step = 'restarting Remote Desktop Services'
 # Restart-Service stops TermService with the services that depend on it, then starts TermService,
 # then them. Windows has refused to start one of them, UmRdpService (the port redirector), on a 2022
@@ -131,7 +206,19 @@ function Restart-RemoteDesktop {
   Say "Remote Desktop Services restarted: TermService $term, UmRdpService $um"
 }
 Restart-RemoteDesktop
-$step = 'writing rdp-ready.txt'
-# The restart is over: the export loop copies rdp-events to the share within 30 s.
-"ready $(Get-Date -Format o)" | Out-File (Join-Path $events 'rdp-ready.txt') -Encoding utf8
+$step = 'verifying the RDP listener'
+$listenerReady = $false
+for ($attempt = 0; $attempt -lt 12; $attempt++) {
+  $listeners = @(Get-NetTCPConnection -LocalPort 3389 -State Listen -ErrorAction SilentlyContinue)
+  if ($listeners.Count -gt 0) { $listenerReady = $true; break }
+  Start-Sleep -Seconds 5
+}
+if (-not $listenerReady) { throw 'the RDP listener on TCP 3389 did not become ready after the service restart' }
+$termStatus = (Get-Service TermService -ErrorAction Stop).Status
+if ($termStatus -ne 'Running') { throw "TermService is $termStatus after the restart" }
+Say "listener verified: TCP 3389 listening; TermService $termStatus"
+$step = 'publishing setup diagnostics'
 Say 'ready'
+Publish-RunSetupLog
+# The readiness marker is written only after the listener and certificate binding checks pass.
+"ready $(Get-Date -Format o)" | Out-File (Join-Path $events 'rdp-ready.txt') -Encoding utf8

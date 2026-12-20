@@ -63,7 +63,7 @@ jobs:
         run: make test-rsync-interop
 
   ssh-terminal-redis:
-    name: SSH terminal Redis store — atomic cross-replica integration
+    name: Gateway Redis stores — atomic cross-replica integration
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     services:
@@ -106,13 +106,13 @@ jobs:
         run: make proto-gen
       - name: Verify Compose Redis ACL and secret bootstrap
         run: deploy/docker-compose/test-redis-config.sh
-      - name: Redis-backed attach lifecycle across independent Gateway stores
+      - name: Redis-backed SSH and Shadow attach lifecycle across independent Gateway stores
         env:
           OPENBASTION_REDIS_TEST_ADDR: 127.0.0.1:6379
-        run: GOWORK=$PWD/go.work go test -race ./services/access/api-gateway/internal/infrastructure -run '^TestSSHTerminalRedis' -count=1 -v -timeout=180s
+        run: GOWORK=$PWD/go.work go test -race ./services/access/api-gateway/internal/infrastructure -run '^(TestSSHTerminalRedis|TestShadowAttachRedis)' -count=1 -v -timeout=180s
 
   ssh-terminal-redis-mtls:
-    name: SSH terminal Redis — TLS 1.3 and mutual certificate authentication
+    name: Gateway Redis stores — TLS 1.3 and mutual certificate authentication
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -163,11 +163,16 @@ jobs:
           chmod 644 "$dir/server/server.key" "$dir/client/client.key"
           password="$(openssl rand -hex 32)"
           encryption_key="$(openssl rand -base64 32 | tr -d '\n')"
+          shadow_password="$(openssl rand -hex 32)"
+          shadow_encryption_key="$(openssl rand -base64 32 | tr -d '\n')"
           echo "::add-mask::$password"
           echo "::add-mask::$encryption_key"
+          echo "::add-mask::$shadow_password"
+          echo "::add-mask::$shadow_encryption_key"
           namespace="openbastion:gateway:ssh-terminal:mtls-ci"
+          shadow_namespace="openbastion:gateway:shadow-attach:mtls-ci"
           mkdir -p "$dir/acl"
-          sudo env REDIS_ACL_DIR="$dir/acl" SSH_TERMINAL_REDIS_PASSWORD="$password" SSH_TERMINAL_REDIS_NAMESPACE="$namespace" deploy/docker-compose/redis-acl.sh
+          sudo env REDIS_ACL_DIR="$dir/acl" SSH_TERMINAL_REDIS_PASSWORD="$password" SSH_TERMINAL_REDIS_NAMESPACE="$namespace" SHADOW_ATTACH_REDIS_PASSWORD="$shadow_password" SHADOW_ATTACH_REDIS_NAMESPACE="$shadow_namespace" deploy/docker-compose/redis-acl.sh
           docker run -d --name openbastion-redis-mtls -p 6380:6380 --user 999:1000 -v "$dir/server:/tls:ro" -v "$dir/acl:/acl:ro" redis:7.4-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe redis-server --port 0 --tls-port 6380 --tls-cert-file /tls/server.crt --tls-key-file /tls/server.key --tls-ca-cert-file /tls/ca.crt --tls-auth-clients yes --tls-protocols TLSv1.3 --aclfile /acl/users.acl --save "" --appendonly no --dir /tmp
           ready=false
           for attempt in $(seq 1 30); do
@@ -185,9 +190,18 @@ jobs:
             echo "SSH_TERMINAL_REDIS_TLS_CERT_FILE=$dir/client/client.crt"
             echo "SSH_TERMINAL_REDIS_TLS_KEY_FILE=$dir/client/client.key"
             echo "SSH_TERMINAL_REDIS_ENCRYPTION_KEY=$encryption_key"
+            echo "SHADOW_ATTACH_REDIS_ADDR=127.0.0.1:6380"
+            echo "SHADOW_ATTACH_REDIS_USERNAME=openbastion-shadow"
+            echo "SHADOW_ATTACH_REDIS_PASSWORD=$shadow_password"
+            echo "SHADOW_ATTACH_REDIS_NAMESPACE=$shadow_namespace"
+            echo "SHADOW_ATTACH_REDIS_TLS_SERVER_NAME=redis.test"
+            echo "SHADOW_ATTACH_REDIS_TLS_CA_FILE=$dir/client/ca.crt"
+            echo "SHADOW_ATTACH_REDIS_TLS_CERT_FILE=$dir/client/client.crt"
+            echo "SHADOW_ATTACH_REDIS_TLS_KEY_FILE=$dir/client/client.key"
+            echo "SHADOW_ATTACH_REDIS_ENCRYPTION_KEY=$shadow_encryption_key"
           } >> "$GITHUB_ENV"
       - name: Verify production mTLS Redis and cross-replica Gateway lifecycle
-        run: GOWORK=$PWD/go.work go test -race ./services/access/api-gateway/internal/infrastructure ./services/access/api-gateway/internal/interfaces -run '^(TestSSHTerminalRedisStoreMutualTLSLifecycle|TestGatewaySSHTerminalRedisCrossReplicaRevocation)$' -count=1 -v -timeout=90s
+        run: GOWORK=$PWD/go.work go test -race ./services/access/api-gateway/internal/infrastructure ./services/access/api-gateway/internal/interfaces -run '^(TestSSHTerminalRedisStoreMutualTLSLifecycle|TestGatewaySSHTerminalRedisCrossReplicaRevocation|TestShadowAttachRedisStoreMutualTLSLifecycle|TestGatewayShadowAttachRedisCrossReplicaWebSocket)$' -count=1 -v -timeout=90s
       - name: Show ephemeral Redis diagnostics on failure
         if: failure()
         run: docker logs openbastion-redis-mtls || true

@@ -236,6 +236,9 @@ func (c *RDPCodec) openRDPSession(ctx context.Context, cred *proxycore.Credentia
 		if err != nil {
 			return nil, err
 		}
+		// KerberosRealm is the DNS realm used by Kerberos and TSPasswordCreds.
+		// WindowsLogonDomain is the optional NetBIOS domain used only in TS_INFO_PACKET.
+		credssp.Domain = rdpCredSSPDomain(cred)
 		credssp.Kerberos = kerberos
 	}
 	client, err := transport.EstablishCredSSP(ctx, credssp)
@@ -285,7 +288,7 @@ func (c *RDPCodec) openRDPSession(ctx context.Context, cred *proxycore.Credentia
 			return e
 		}},
 		{"client info", func() error {
-			return client.SendClientInfo(ctx, rdp.RDPClientInfo{Username: cred.TargetUser, Password: cred.Material()}, c.DialTimeout)
+			return client.SendClientInfo(ctx, rdp.RDPClientInfo{Domain: cred.WindowsLogonDomain, Username: cred.TargetUser, Password: cred.Material()}, c.DialTimeout)
 		}},
 		{"licensing", func() error { return client.CompleteLicensing(ctx, c.DialTimeout) }},
 		{"capabilities", func() error {
@@ -1158,6 +1161,12 @@ func (s *rdpScreenSessionAdapter) OfferClipboardText(text string) error {
 }
 
 var _ proxycore.ClipboardSession = (*rdpScreenSessionAdapter)(nil)
+
+// rdpCredSSPDomain returns the DNS realm for TSPasswordCreds. The optional WindowsLogonDomain
+// is a distinct NetBIOS value used only in TS_INFO_PACKET after CredSSP (ADR-0100).
+func rdpCredSSPDomain(cred *proxycore.Credential) string {
+	return cred.KerberosRealm
+}
 
 // rdpKerberosConfig is the Kerberos of an account the Vault set to Kerberos (ADR-0100): its realm
 // and KDCs, and the ticket asked for TERMSRV/<the pinned target name>, the name the target's

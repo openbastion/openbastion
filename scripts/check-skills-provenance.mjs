@@ -156,7 +156,7 @@ async function main() {
     if (!installed.has(name)) fail(`manifest skill is not installed: ${name}`);
   }
 
-  if (thirdParty.size !== 85 || internal.size !== 10 || names.size !== 95) {
+  if (thirdParty.size !== 86 || internal.size !== 10 || names.size !== 96) {
     fail(`unexpected inventory counts: ${thirdParty.size} third-party, ${internal.size} internal, ${names.size} total`);
   }
 
@@ -165,13 +165,14 @@ async function main() {
     "Copyright (c) 2026 Samuel Berthe",
     "Copyright (c) 2025 Addy Osmani",
     "Copyright (c) 2026 Jakub Krehel",
+    "Copyright (c) 2026 Julien Thibeaut",
   ]) {
     if (!notices.includes(copyright)) fail(`third-party notice missing: ${copyright}`);
   }
 
   if (process.exitCode) process.exit(process.exitCode);
-  console.log("skills-provenance: 95 skills classified (85 third-party, 10 internal)");
-  console.log("skills-provenance: all 85 Skills CLI v1 lock hashes and 95 SKILL.md SHA-256 values verified");
+  console.log("skills-provenance: 96 skills classified (86 third-party, 10 internal)");
+  console.log("skills-provenance: all 86 Skills CLI v1 lock hashes and 96 SKILL.md SHA-256 values verified");
   console.log("skills-provenance: source revision metadata, licence declarations, notices and local deltas checked");
 }
 

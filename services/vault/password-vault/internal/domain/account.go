@@ -66,6 +66,10 @@ type PrivilegedAccount struct {
 	// SSHTunnelPolicy is the explicit local-forwarding destination allowlist (ADR-0204); empty denies all.
 	SSHTunnelPolicy sshtunnel.Policy
 
+	// ShadowPolicy controls read-only observation of an existing RDP/VNC screen stream (ADR-0205).
+	// The zero value is deliberately disabled; new accounts receive DefaultShadowPolicy.
+	ShadowPolicy ShadowPolicy
+
 	// Kerberos, set on an RDP account, makes its sessions authenticate with Kerberos alone, never
 	// NTLM (ADR-0100); nil: NTLMv2, as before.
 	Kerberos *KerberosSettings
@@ -151,4 +155,25 @@ type AccountSummary struct {
 	Name             string
 	Protocol         string
 	ApprovalRequired bool
+}
+
+// ShadowPolicy is the account-scoped policy for read-only session observation (ADR-0205).
+// MaxDurationMinutes is deliberately not configurable: the hard cap is enforced by the Broker.
+type ShadowPolicy struct {
+	Enabled                bool `json:"enabled"`
+	ConsentRequired        bool `json:"consentRequired"`
+	DefaultDurationMinutes int  `json:"defaultDurationMinutes"`
+}
+
+const ShadowMaxDurationMinutes = 60
+
+func DefaultShadowPolicy() ShadowPolicy {
+	return ShadowPolicy{Enabled: false, ConsentRequired: true, DefaultDurationMinutes: 30}
+}
+
+func (p ShadowPolicy) Validate() error {
+	if p.DefaultDurationMinutes < 1 || p.DefaultDurationMinutes > ShadowMaxDurationMinutes {
+		return ErrInvalidShadowPolicy
+	}
+	return nil
 }

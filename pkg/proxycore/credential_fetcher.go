@@ -29,8 +29,9 @@ type Credential struct {
 	TargetDomain         string
 	// KerberosRealm and KerberosKDCs, set by the Vault on an RDP account, make the session
 	// authenticate with Kerberos alone, never NTLM (ADR-0100); empty: NTLMv2.
-	KerberosRealm string
-	KerberosKDCs  []string
+	KerberosRealm      string
+	WindowsLogonDomain string
+	KerberosKDCs       []string
 }
 
 // Fetched is what the Vault delivers for one session (ADR-0039, ADR-0071).
@@ -44,6 +45,7 @@ type Fetched struct {
 	TLSCertificateSHA256 string
 	TargetDomain         string
 	KerberosRealm        string
+	WindowsLogonDomain   string
 	KerberosKDCs         []string
 }
 
@@ -74,7 +76,7 @@ func (c *Credential) Purge() {
 	c.TargetUser, c.TargetDatabase = "", ""
 	c.TLSCertificateSHA256 = ""
 	c.TargetDomain = ""
-	c.KerberosRealm, c.KerberosKDCs = "", nil
+	c.KerberosRealm, c.WindowsLogonDomain, c.KerberosKDCs = "", "", nil
 	c.purged = true
 }
 
@@ -119,7 +121,7 @@ func (f *CredentialFetcher) Fetch(ctx context.Context, scopeToken string) (*Cred
 	c.TargetHost, c.HostKey = got.TargetHost, got.HostKey
 	c.TargetUser, c.TargetDatabase = got.TargetUser, got.TargetDatabase
 	c.TLSCertificateSHA256, c.TargetDomain = got.TLSCertificateSHA256, got.TargetDomain
-	c.KerberosRealm, c.KerberosKDCs = got.KerberosRealm, append([]string(nil), got.KerberosKDCs...)
+	c.KerberosRealm, c.WindowsLogonDomain, c.KerberosKDCs = got.KerberosRealm, got.WindowsLogonDomain, append([]string(nil), got.KerberosKDCs...)
 	return c, nil
 }
 

@@ -14,6 +14,9 @@ import (
 // on a specific storage engine's error type.
 var ErrNotFound = errors.New("not found")
 
+// ErrInvalidShadowPolicy: durations must be between 1 and the immutable 60-minute cap.
+var ErrInvalidShadowPolicy = errors.New("invalid Shadow observation policy")
+
 // ErrKeysUnavailable: the keys that seal the secrets cannot be reached (Transit, ADR-0049) — a
 // failure of a dependency, never a refusal: nothing was sealed nor opened, and the same call may
 // succeed once they are back.
@@ -81,6 +84,10 @@ type AccountRepository interface {
 	SetBrowserSFTPPolicy(ctx context.Context, id string, policy BrowserSFTPPolicy) error
 	// SetSSHTunnelPolicy sets the account-scoped SSH local-forwarding allowlist (ADR-0204).
 	SetSSHTunnelPolicy(ctx context.Context, id string, policy sshtunnel.Policy) error
+	// GetShadowPolicy is the runtime-only read port used by Session Broker (ADR-0205).
+	GetShadowPolicy(ctx context.Context, id string) (ShadowPolicy, error)
+	// SetShadowPolicy persists the explicitly administered Shadow policy (ADR-0205).
+	SetShadowPolicy(ctx context.Context, id string, policy ShadowPolicy) error
 	// SetKerberos sets the Kerberos settings of an RDP account (ADR-0100); nil removes them.
 	SetKerberos(ctx context.Context, id string, settings *KerberosSettings) error
 

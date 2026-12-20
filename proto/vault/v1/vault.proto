@@ -23,7 +23,7 @@ service VaultCredentialIssuance {
 // distingue ce service des deux ci-dessus). Contrairement à eux,
 // PrivilegedAccount porte délibérément des métadonnées (username compris)
 // — ADR-0003 ne l'interdit pas ici : seul un secret en est protégé, et
-// aucun des trois RPC n'en renvoie un. Miroir de la surface REST
+// aucun RPC d'administration de ce service n'en renvoie un. Miroir de la surface REST
 // documentée dans docs/api/rest/openapi.yaml (/vault/accounts,
 // .../{id}, .../{id}/rotate) et du modèle de données de docs/architecture/data-architecture.md §3 —
 // formalisé ici après avoir existé un moment comme API REST sans contrat
@@ -34,6 +34,8 @@ service VaultAccountAdmin {
   rpc RotateSecret(RotateSecretRequest) returns (RotateSecretResponse);
   rpc SetHostKey(SetHostKeyRequest) returns (SetHostKeyResponse);   // épingle ou ré-épingle la clé SSH (ADR-0039), audité avant
   rpc SetTLSPin(SetTLSPinRequest) returns (SetTLSPinResponse);       // épingle ou ré-épingle le certificat TLS et le nom de cible (ADR-0071), audité avant
+  rpc GetShadowPolicy(GetShadowPolicyRequest) returns (ShadowPolicy); // lecture de la politique pour l'Admin UI/API Gateway
+  rpc SetShadowPolicy(SetShadowPolicyRequest) returns (ShadowPolicy); // politique Shadow du compte, audité avant persistance (ADR-0205)
 }
 
 message AuthorizeScopeRequest {
@@ -69,6 +71,7 @@ message FetchCredentialResponse {
   string target_domain = 8;        // nom DNS/IP vérifié dans le certificat TLS
   string kerberos_realm = 9;       // royaume du compte RDP (ADR-0100) : posé, Kerberos seul, sans repli NTLM ; vide : NTLMv2
   repeated string kerberos_kdcs = 10; // ses KDC, hôte:port, un à quatre ; le ticket nomme TERMSRV/<target_domain>
+  string windows_logon_domain = 11; // domaine NetBIOS Windows de TS_INFO_PACKET.Domain, distinct du realm DNS
 }
 
 message OnboardAccountRequest {
@@ -141,4 +144,33 @@ message RotateSecretRequest {
 
 message RotateSecretResponse {
   google.protobuf.Timestamp rotated_at = 1;
+}
+
+
+
+// Lecture runtime de la politique Shadow par le Session Broker uniquement.
+// Séparée de VaultAccountAdmin : ce n'est pas une opération d'administration.
+service VaultShadowPolicy {
+  rpc GetShadowPolicy(GetShadowPolicyRequest) returns (ShadowPolicy);
+}
+
+// ADR-0205 — configuration de consentement et de durée ; l'Authorization
+// reste décidée par Authorization Service et le Session Broker.
+message GetShadowPolicyRequest {
+  openbastion.common.v1.RequestContext context = 1;
+  string account_id = 2;
+}
+message SetShadowPolicyRequest {
+  openbastion.common.v1.RequestContext context = 1;
+  string account_id = 2;
+  bool enabled = 3;
+  bool consent_required = 4;
+  int32 default_duration_minutes = 5; // 1..60
+}
+message ShadowPolicy {
+  string account_id = 1;
+  bool enabled = 2; // false par défaut : aucune fonctionnalité Shadow disponible
+  bool consent_required = 3; // true par défaut ; false uniquement par politique explicite autorisée
+  int32 default_duration_minutes = 4; // 30 par défaut
+  int32 max_duration_minutes = 5; // 60 maximum dur, non configurable
 }

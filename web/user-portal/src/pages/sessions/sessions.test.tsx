@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { Api } from "../../shared/api";
 import { App } from "../../app/App";
-import { validPage, validTicket } from "./sessions";
+import { validPage, validTicket, validShadowRequestNotice } from "./sessions";
 
 // UP-04 (ADR-0075): the caller's sessions from GET /me/sessions (ADR-0161), connecting an SSH
 // session (POST /sessions/{id}/connect: a one-time ticket, shown and never kept) and terminating
@@ -46,6 +46,7 @@ const session = (id: string, over: Record<string, unknown> = {}) => ({
 const base = {
   "POST /auth/login": { body: { accessToken: token } },
   "GET /me/accounts": { body: { accounts: [{ id: "acc_db1", name: "Base de prod", protocol: "ssh", approvalRequired: false }], truncated: false } },
+  "GET /me/sessions?limit=100&status=active": { body: { sessions: [], next: "" } },
 };
 
 async function openSessions(routes: Record<string, Handler | Answer | (Handler | Answer)[]>) {
@@ -62,7 +63,7 @@ async function openSessions(routes: Record<string, Handler | Answer | (Handler |
 }
 
 const rows = () => screen.queryAllByRole("row").slice(1);
-const sessionCalls = (calls: Call[]) => calls.filter((c) => c.path.startsWith("/me/sessions"));
+const sessionCalls = (calls: Call[]) => calls.filter((c) => c.path.startsWith("/me/sessions") && !c.path.includes("limit=100"));
 
 describe("User Portal — UP-04, sessions", () => {
   it("lists the caller's sessions, filters them by state, and pages back", async () => {
@@ -170,6 +171,10 @@ describe("User Portal — UP-04, sessions", () => {
     const panel = await screen.findByRole("region", { name: "Connexion SSH" });
     expect(within(panel).getByText("ssh -p 2222 localhost")).toBeTruthy();
     expect(within(panel).getByTestId("ssh-ticket").textContent).toBe(ticket);
+    // One column inside the notice's row: title, details and commands are not squeezed side by side.
+    expect(panel.children).toHaveLength(1);
+    expect(panel.firstElementChild?.getAttribute("data-slot")).toBe("session-ticket");
+    expect(panel.firstElementChild?.className.split(" ")).toEqual(expect.arrayContaining(["grid", "min-w-0", "flex-1"]));
     // How to transfer files, on the same host and port (ADR-0170), and what is kept of them.
     const transfers = within(panel).getByRole("region", { name: "Transférer des fichiers" });
     for (const command of [
@@ -308,5 +313,86 @@ describe("User Portal — UP-04, sessions", () => {
     const { calls } = await openSessions({ "GET /me/sessions": () => new Promise<Answer>(() => {}) });
     fireEvent.click(within(screen.getByRole("navigation", { name: "Rubriques" })).getByText("Accueil"));
     expect(sessionCalls(calls)[0].signal?.aborted).toBe(true);
+  });
+});
+
+
+describe("User Portal — ADR-0205 notification-only Shadow banner",()=>{
+  const requestId="shd_"+"a".repeat(32);
+  const request={request:{id:requestId,sessionId:"s1",observerUserId:"u_bob",requesterUserId:me,accountId:"acc_db1",protocol:"rdp",status:"notification_required",consentMode:"notification_only",justification:"Investigate INC-52",ticketReference:"INC-52",durationMinutes:30,requestedAt:inAnHour,expiresAt:inAnHour}};
+  it("shows a persistent banner and acknowledges only after it is rendered",async()=>{
+    const {calls}=await openSessions({
+      "GET /me/sessions":{body:{sessions:[session("s1",{protocol:"rdp"})],next:""}},
+      "GET /me/sessions?limit=100&status=active":{body:{sessions:[session("s1",{protocol:"rdp"})],next:""}},
+      "GET /sessions/s1/shadow-requests":{body:request},
+      [`POST /sessions/s1/shadow-requests/${requestId}/notification-ack`]:{body:{changed:true}},
+    });
+    expect(await screen.findByText("Observation Shadow en lecture seule")).toBeTruthy();
+    expect(screen.getByText(/Investigate INC-52/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button",{name:"J'ai vu cette notification"}));
+    await screen.findByText(/Notification affichée/);
+    expect(screen.getByText("Observation Shadow en lecture seule")).toBeTruthy();
+    expect(screen.queryByRole("button",{name:"J'ai vu cette notification"})).toBeNull();
+    const ack=calls.find(c=>c.method==="POST"&&c.path===`/sessions/s1/shadow-requests/${requestId}/notification-ack`);
+    expect(ack).toBeTruthy();expect(ack?.body).toBeUndefined();
+  });
+
+  it("lets the requester revoke an active observation without ending the target session",async()=>{
+    const active={request:{...request.request,status:"active",consentMode:"explicit"}};
+    const {calls}=await openSessions({
+      "GET /me/sessions":{body:{sessions:[session("s1",{protocol:"rdp"})],next:""}},
+      "GET /me/sessions?limit=100&status=active":{body:{sessions:[session("s1",{protocol:"rdp"})],next:""}},
+      "GET /sessions/s1/shadow-requests":{body:active},
+      [`POST /sessions/s1/shadow-requests/${requestId}/end`]:{body:{changed:true}},
+    });
+    expect(await screen.findByText(/Une observation en lecture seule est en cours/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button",{name:"Arrêter l'observation"}));
+    await waitFor(()=>expect(screen.queryByText("Observation Shadow en lecture seule")).toBeNull());
+    const end=calls.find(c=>c.method==="POST"&&c.path===`/sessions/s1/shadow-requests/${requestId}/end`);
+    expect(end).toBeTruthy();expect(end?.body).toBeUndefined();
+    expect(calls.some(c=>c.method==="DELETE"&&c.path==="/sessions/s1")).toBe(false);
+  });
+
+  it("accepts explicit-consent notices but rejects cross-requester and non-screen projections",()=>{
+    const target={id:"s1",protocol:"rdp"} as const;
+    expect(validShadowRequestNotice(request,target,me)?.status).toBe("notification_required");
+    const explicit={request:{...request.request,consentMode:"explicit",status:"pending_consent"}};
+    expect(validShadowRequestNotice(explicit,target,me)?.status).toBe("pending_consent");
+    expect(validShadowRequestNotice({...explicit,request:{...explicit.request,requesterUserId:"u_eve"}},target,me)).toBeNull();
+    expect(validShadowRequestNotice(explicit,{id:"s1",protocol:"ssh"},me)).toBeNull();
+    expect(validShadowRequestNotice({request:null},target,me)).toBeNull();
+    expect(validShadowRequestNotice({...explicit,request:{...explicit.request,status:"notification_required"}},target,me)).toBeNull();
+  });
+
+  it("requires the requester to explicitly approve or deny an observation",async()=>{
+    const explicit={request:{...request.request,consentMode:"explicit",status:"pending_consent"}};
+    const {calls}=await openSessions({
+      "GET /me/sessions":{body:{sessions:[session("s1",{protocol:"rdp"})],next:""}},
+      "GET /me/sessions?limit=100&status=active":{body:{sessions:[session("s1",{protocol:"rdp"})],next:""}},
+      "GET /sessions/s1/shadow-requests":{body:explicit},
+      [`POST /sessions/s1/shadow-requests/${requestId}/decision`]:{body:{changed:true}},
+    });
+    expect(await screen.findByText("Une observation en lecture seule est demandée. Elle ne commencera qu'après votre accord explicite.")).toBeTruthy();
+    expect(screen.getByRole("button",{name:"Autoriser l'observation"})).toBeTruthy();
+    expect(screen.getByRole("button",{name:"Refuser"})).toBeTruthy();
+    fireEvent.click(screen.getByRole("button",{name:"Autoriser l'observation"}));
+    expect(await screen.findByText("Vous avez autorisé cette observation en lecture seule. Elle peut maintenant commencer.")).toBeTruthy();
+    const decision=calls.find(c=>c.method==="POST"&&c.path===`/sessions/s1/shadow-requests/${requestId}/decision`);
+    expect(JSON.parse(String(decision?.body))).toEqual({decision:"approve"});
+  });
+
+  it("records an explicit refusal without creating an observation",async()=>{
+    const explicit={request:{...request.request,consentMode:"explicit",status:"pending_consent"}};
+    const {calls}=await openSessions({
+      "GET /me/sessions":{body:{sessions:[session("s1",{protocol:"rdp"})],next:""}},
+      "GET /me/sessions?limit=100&status=active":{body:{sessions:[session("s1",{protocol:"rdp"})],next:""}},
+      "GET /sessions/s1/shadow-requests":{body:explicit},
+      [`POST /sessions/s1/shadow-requests/${requestId}/decision`]:{body:{changed:true}},
+    });
+    await screen.findByText("Une observation en lecture seule est demandée. Elle ne commencera qu'après votre accord explicite.");
+    fireEvent.click(screen.getByRole("button",{name:"Refuser"}));
+    expect(await screen.findByText("Vous avez refusé cette demande d'observation. Aucun écran n'a été partagé.")).toBeTruthy();
+    const decision=calls.find(c=>c.method==="POST"&&c.path===`/sessions/s1/shadow-requests/${requestId}/decision`);
+    expect(JSON.parse(String(decision?.body))).toEqual({decision:"reject"});
   });
 });

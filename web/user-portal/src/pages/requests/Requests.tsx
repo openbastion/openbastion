@@ -6,7 +6,7 @@ import { text } from "../../shared/text";
 import { localeCode } from "../../shared/i18n/language";
 import type { Catalogue, UsableAccount } from "../resources/catalogue";
 import { CatalogueProblem } from "../resources/CatalogueProblem";
-import { loadPage, validSession, type MySession } from "../sessions/sessions";
+import { loadPage, statusTone, validSession, type MySession } from "../sessions/sessions";
 import { timelineOf } from "./timeline";
 
 // The portal's access requests (ADR-0075, UP-03): a request on an account of the caller's
@@ -104,7 +104,7 @@ export function Requests({ api, requester, catalogue, onSignOut, onSessions }: {
               <li key={s.id} className="portal-request">
                 <h3>
                   {names.get(s.privilegedAccountId) || s.privilegedAccountId}{" "}
-                  <Badge tone="neutral">{text.sessions.status[s.status]}</Badge>
+                  <Badge tone={statusTone[s.status]}>{text.sessions.status[s.status]}</Badge>
                 </h3>
                 <p><span className={mutedTextClass}>{text.sessions.sessionId}</span> <code>{s.id}</code>{s.ticket ? <> · <span className={mutedTextClass}>{text.requests.reference}</span> <code>{s.ticket}</code></> : null}</p>
                 <p>{s.justification || "—"}</p>

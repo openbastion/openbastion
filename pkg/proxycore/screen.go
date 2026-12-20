@@ -289,6 +289,12 @@ type ScreenSink interface {
 	Send(ctx context.Context, message screenstream.Message) error
 }
 
+// ScreenKeyFrameRequesterSink lets a screen sink expose the active codec's key-frame
+// request without owning the codec or creating another target connection.
+type ScreenKeyFrameRequesterSink interface {
+	SetKeyFrameRequester(func())
+}
+
 // ScreenInputSource is implemented by interactive transports. Input bytes are
 // decoded and bounded by proxycore against the current framebuffer before they
 // reach the protocol engine.
@@ -416,6 +422,12 @@ func (s *trackingInputScreenSink) ReceiveInput(ctx context.Context) ([]byte, err
 	return s.input.ReceiveInput(ctx)
 }
 
+func (s *trackingScreenSink) SetKeyFrameRequester(request func()) {
+	if sink, ok := s.ScreenSink.(ScreenKeyFrameRequesterSink); ok {
+		sink.SetKeyFrameRequester(request)
+	}
+}
+
 func (s *trackingScreenSink) Send(ctx context.Context, message screenstream.Message) error {
 	if err := s.ScreenSink.Send(ctx, message); err != nil {
 		return err
@@ -479,6 +491,16 @@ func screenContextEnd(ctx context.Context) error {
 	return ctx.Err()
 }
 
+// screenInputFailure gives revocation/expiry precedence over an input error returned while the
+// target is being cut. A protocol engine may reject an in-flight write because its connection was
+// closed by the same revocation; that is not malformed operator input.
+func screenInputFailure(ctx context.Context, reason string) error {
+	if ctx.Err() != nil {
+		return screenContextEnd(ctx)
+	}
+	return fmt.Errorf("%w: %s", ErrScreenInputInvalid, reason)
+}
+
 func relayScreen(ctx, cleanupCtx context.Context, meta SessionMetadata, cred *Credential, codec ScreenCodec, recorder FrameRecorder, sink ScreenSink, limits ScreenInputLimits, ackTimeout time.Duration, clipboardAudit ClipboardAuditor, secretInputs SecretInputRegistrar) (relayErr error) {
 	if cred == nil {
 		return errors.New("proxycore: missing screen credential")
@@ -523,6 +545,9 @@ func relayScreen(ctx, cleanupCtx context.Context, meta SessionMetadata, cred *Cr
 	display := newScreenDisplay(ctx, sink)
 	if requester, ok := session.(KeyFrameRequester); ok {
 		display.requestKey = requester.RequestKeyFrame
+		if target, ok := sink.(ScreenKeyFrameRequesterSink); ok {
+			target.SetKeyFrameRequester(requester.RequestKeyFrame)
+		}
 	}
 	// Ending a session cuts the target at once (ADR-0018), even with an acknowledgement under way.
 	// Once, and over before the relay returns: whoever comes second waits for the first.
@@ -624,6 +649,9 @@ func relayScreen(ctx, cleanupCtx context.Context, meta SessionMetadata, cred *Cr
 		case <-ctx.Done():
 			return screenContextEnd(ctx)
 		case incoming, ok := <-inputResults:
+			if ctx.Err() != nil {
+				return screenContextEnd(ctx)
+			}
 			if !ok || incoming.err != nil {
 				return fmt.Errorf("proxycore: screen input transport closed")
 			}
@@ -675,7 +703,7 @@ func relayScreen(ctx, cleanupCtx context.Context, meta SessionMetadata, cred *Cr
 				}
 				lastResize = time.Now()
 				if err := session.Input(event); err != nil {
-					return fmt.Errorf("%w: protocol engine rejected a resize", ErrScreenInputInvalid)
+					return screenInputFailure(ctx, "protocol engine rejected a resize")
 				}
 				continue
 			}
@@ -686,7 +714,7 @@ func relayScreen(ctx, cleanupCtx context.Context, meta SessionMetadata, cred *Cr
 				return fmt.Errorf("%w: input beyond the session's budget", ErrScreenInputInvalid)
 			}
 			if err := session.Input(event); err != nil {
-				return fmt.Errorf("%w: protocol engine rejected input", ErrScreenInputInvalid)
+				return screenInputFailure(ctx, "protocol engine rejected input")
 			}
 		case <-resizeDue:
 			resizeDue = nil
@@ -694,7 +722,7 @@ func relayScreen(ctx, cleanupCtx context.Context, meta SessionMetadata, cred *Cr
 				event := *pendingResize
 				pendingResize, lastResize = nil, time.Now()
 				if err := session.Input(event); err != nil {
-					return fmt.Errorf("%w: protocol engine rejected a resize", ErrScreenInputInvalid)
+					return screenInputFailure(ctx, "protocol engine rejected a resize")
 				}
 			}
 		case err := <-display.failed:

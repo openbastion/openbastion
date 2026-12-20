@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/openbastion/openbastion/pkg/sshtunnel"
+	"github.com/openbastion/openbastion/services/access/session-broker/internal/domain"
 	"github.com/openbastion/openbastion/services/access/session-broker/internal/infrastructure"
 )
 
@@ -44,5 +45,35 @@ func TestAccountLookup_GetSSHTunnelPolicyFailsClosedOnMalformedStoredPolicy(t *t
 	defer srv.Close()
 	if _, err := (&infrastructure.AccountLookupHTTPClient{BaseURL: srv.URL}).GetSSHTunnelPolicy(context.Background(), "account-1"); err == nil {
 		t.Fatal("Vault outage was treated as an empty allowlist")
+	}
+}
+
+func TestAccountLookup_GetShadowPolicyUsesBrokerOnlyBoundRoute(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.EscapedPath() != "/vault/v1/shadow-policy/acc%2F1" {
+			t.Errorf("unexpected request: %s %s", r.Method, r.URL.EscapedPath())
+		}
+		_, _ = w.Write([]byte(`{"account_id":"acc/1","enabled":true,"consent_required":true,"default_duration_minutes":30,"max_duration_minutes":60}`))
+	}))
+	defer srv.Close()
+	got, err := (&infrastructure.AccountLookupHTTPClient{BaseURL: srv.URL}).GetShadowPolicy(context.Background(), "acc/1")
+	want := domain.ShadowPolicy{Enabled: true, ConsentRequired: true, DefaultDurationMinutes: 30}
+	if err != nil || got != want {
+		t.Fatalf("policy=%+v err=%v; want %+v", got, err, want)
+	}
+}
+
+func TestAccountLookup_GetShadowPolicyRefusesMismatchedBindingOrHardLimit(t *testing.T) {
+	for _, body := range []string{
+		`{"account_id":"other","enabled":true,"consent_required":true,"default_duration_minutes":30,"max_duration_minutes":60}`,
+		`{"account_id":"acc-1","enabled":true,"consent_required":true,"default_duration_minutes":30,"max_duration_minutes":90}`,
+		`{"account_id":"acc-1","enabled":true,"consent_required":true,"default_duration_minutes":0,"max_duration_minutes":60}`,
+	} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(body)) }))
+		_, err := (&infrastructure.AccountLookupHTTPClient{BaseURL: srv.URL}).GetShadowPolicy(context.Background(), "acc-1")
+		srv.Close()
+		if err == nil {
+			t.Fatalf("accepted invalid policy response %s", body)
+		}
 	}
 }

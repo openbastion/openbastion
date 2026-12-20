@@ -23,6 +23,9 @@ var ErrInvalidKerberos = errors.New("invalid Kerberos settings")
 type KerberosSettings struct {
 	// Realm is the account's realm, in upper case (an Active Directory domain's DNS name).
 	Realm string `json:"realm"`
+	// WindowsLogonDomain is the optional Windows NetBIOS logon domain used in TS_INFO_PACKET.
+	// It is distinct from Realm (the DNS realm used by Kerberos/CredSSP).
+	WindowsLogonDomain string `json:"windows_logon_domain,omitempty"`
 	// KDCs are the realm's KDCs, host:port, one to four; the port is 88 when not given.
 	KDCs []string `json:"kdcs"`
 }
@@ -37,7 +40,11 @@ func (k KerberosSettings) Normalized() (KerberosSettings, error) {
 	if len(k.KDCs) == 0 || len(k.KDCs) > MaxKerberosKDCs {
 		return KerberosSettings{}, fmt.Errorf("%w: one to %d KDCs", ErrInvalidKerberos, MaxKerberosKDCs)
 	}
-	out := KerberosSettings{Realm: realm, KDCs: make([]string, 0, len(k.KDCs))}
+	logonDomain := strings.ToUpper(strings.TrimSpace(k.WindowsLogonDomain))
+	if len(logonDomain) > 15 || (logonDomain != "" && !validNetBIOSDomain(logonDomain)) {
+		return KerberosSettings{}, fmt.Errorf("%w: Windows logon domain %q", ErrInvalidKerberos, k.WindowsLogonDomain)
+	}
+	out := KerberosSettings{Realm: realm, WindowsLogonDomain: logonDomain, KDCs: make([]string, 0, len(k.KDCs))}
 	seen := map[string]bool{}
 	for _, raw := range k.KDCs {
 		kdc, err := normalizeKDC(raw)
@@ -74,6 +81,20 @@ func normalizeKDC(raw string) (string, error) {
 		return "", fmt.Errorf("%w: KDC %q: host", ErrInvalidKerberos, raw)
 	}
 	return net.JoinHostPort(host, port), nil
+}
+
+// validNetBIOSDomain accepts one Windows NetBIOS domain label (at most 15 ASCII letters,
+// digits or inner hyphens). It deliberately does not derive this value from the DNS realm.
+func validNetBIOSDomain(name string) bool {
+	if name == "" || name[0] == '-' || name[len(name)-1] == '-' {
+		return false
+	}
+	for _, r := range name {
+		if !(r >= 'a' && r <= 'z') && !(r >= 'A' && r <= 'Z') && !(r >= '0' && r <= '9') && r != '-' {
+			return false
+		}
+	}
+	return true
 }
 
 // validDNSName: lower-case ASCII labels of 1 to 63 letters, digits and inner hyphens, 253 at most.

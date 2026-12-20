@@ -1015,3 +1015,41 @@ func TestHandleVaultAccountItem_SetSSHTunnelPolicyTakesOnlyDestinationList(t *te
 		t.Fatalf("empty list must disable forwarding: %d %s", rec.Code, rec.Body.String())
 	}
 }
+
+func TestHandleVaultAccountItem_ShadowPolicyInjectsVerifiedIdentity(t *testing.T) {
+	const validToken = "tok-admin"
+	authSrv := newFakeTokenVerifierServer(t, validToken, "user_admin", "admin1", []string{"vault-admin"})
+	defer authSrv.Close()
+	broker := newCapturingSessionBroker(t)
+	defer broker.srv.Close()
+	vault := newCapturingVault(t)
+	defer vault.srv.Close()
+	gw := newTestGateway(t, authSrv.URL, broker.srv.URL, vault.srv.URL, "")
+	send := func(method, path, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+validToken)
+		rec := httptest.NewRecorder()
+		gw.Routes().ServeHTTP(rec, req)
+		return rec
+	}
+	if rec := send(http.MethodPut, "/vault/accounts/acc1/shadow-policy", `{"enabled":true,"consentRequired":true}`); rec.Code != http.StatusBadRequest || vault.lastPinPath != "" {
+		t.Fatalf("missing policy field: %d forwarded=%q", rec.Code, vault.lastPinPath)
+	}
+	if rec := send(http.MethodPut, "/vault/accounts/a/b/shadow-policy", `{"enabled":true,"consentRequired":true,"defaultDurationMinutes":30}`); rec.Code != http.StatusNotFound || vault.lastPinPath != "" {
+		t.Fatalf("nested path: %d forwarded=%q", rec.Code, vault.lastPinPath)
+	}
+	if rec := send(http.MethodPost, "/vault/accounts/acc1/shadow-policy", `{}`); rec.Code != http.StatusMethodNotAllowed || vault.lastPinPath != "" {
+		t.Fatalf("wrong method: %d forwarded=%q", rec.Code, vault.lastPinPath)
+	}
+	rec := send(http.MethodPut, "/vault/accounts/acc1/shadow-policy", `{"enabled":true,"consentRequired":false,"defaultDurationMinutes":30,"actorId":"root","actorRoles":["admin"]}`)
+	if rec.Code != http.StatusBadRequest || vault.lastPinPath != "" {
+		t.Fatalf("untrusted identity accepted: %d forwarded=%q", rec.Code, vault.lastPinPath)
+	}
+	rec = send(http.MethodPut, "/vault/accounts/acc1/shadow-policy", `{"enabled":true,"consentRequired":true,"defaultDurationMinutes":30}`)
+	if rec.Code != http.StatusOK || vault.lastPinPath != "/vault/v1/accounts/acc1/shadow-policy" {
+		t.Fatalf("%d forwarded=%q", rec.Code, vault.lastPinPath)
+	}
+	if vault.lastPin["actorId"] != "user_admin" || vault.lastPin["enabled"] != true || vault.lastPin["consentRequired"] != true || vault.lastPin["defaultDurationMinutes"] != float64(30) {
+		t.Fatalf("unexpected forwarded policy: %+v", vault.lastPin)
+	}
+}

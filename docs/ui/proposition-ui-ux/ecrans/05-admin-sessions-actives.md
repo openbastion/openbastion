@@ -2,7 +2,7 @@
 
 **Statut** [Livré] (liste active, incrément 1 ; tiroir, incrément 2) · **Route** `/sessions/live` sous `/ui` · **Décision** [ADR-0198](../../../adr/0198-les-sessions-actives-se-lisent-dans-la-recherche-et-s-inspectent-dans-un-tiroir.md)
 
-![Liste des sessions actives que l'appelant peut consulter](../images/05-admin-sessions-actives.png)
+![Liste des sessions actives que l'appelant peut consulter](../images/05-admin-sessions-actives.svg)
 
 ## Fonctionnalités
 
@@ -17,6 +17,8 @@
 ## Vue existante à préserver [Livré]
 
 La vue `live` garde la file des demandes en attente (avec sa troncature), la recherche par identifiant, le panneau de détail (approuver, rejeter, retirer, terminer, écran) et le bouton « Nouvelle demande ». La liste des sessions actives s'y ajoute.
+
+La file « Demandes à décider » sert l'administrateur qui est aussi approbateur. Ce n'est pas la place ordinaire d'une décision : l'approbateur, en général le responsable du demandeur, décide dans le portail, rubrique Approbations ([écran 14](14-portail-approbations.md)). Les deux lisent la même liste du serveur (`GET /sessions?status=pending_approval`), qui ne montre que ce que l'appelant peut décider.
 
 ## Comportements et interactions
 

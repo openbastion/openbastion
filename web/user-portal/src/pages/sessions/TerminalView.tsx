@@ -315,12 +315,16 @@ export function TerminalView({ api, sessionId, onClose }: { api: Api; sessionId:
       {phase === "connecting" ? <p role="status">{text.terminal.connecting}</p> : null}
       {phase === "failed" ? <Alert tone="danger">{problem ?? text.terminal.socketFailed}</Alert> : null}
       {phase === "closed" ? <Alert tone="warning">{text.terminal.closed}</Alert> : null}
+      <div className="portal-terminal-body">
+      <div className="portal-terminal-main">
       <div className="portal-terminal-toolbar">
         <label><span>{text.terminal.search}</span><Input value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") search.current?.findNext(query); }} /></label>
         <Button type="button" variant="secondary" disabled={!query} onClick={() => search.current?.findPrevious(query)}>{text.terminal.previous}</Button>
         <Button type="button" variant="secondary" disabled={!query} onClick={() => search.current?.findNext(query)}>{text.terminal.next}</Button>
       </div>
       {program ? <p className="portal-terminal-status" aria-live="polite">{text.terminal.programStatus}: {program}</p> : null}
+      <div ref={host} className="portal-terminal-host" role="region" aria-label={text.terminal.terminalRegion} />
+      </div>
       {snippetsOpen ? (
         <aside id="portal-snippets" className="portal-snippets" aria-label={text.terminal.snippetPanel}>
           <div className="portal-snippets-head">
@@ -368,7 +372,7 @@ export function TerminalView({ api, sessionId, onClose }: { api: Api; sessionId:
           ) : null}
         </aside>
       ) : null}
-      <div ref={host} className="portal-terminal-host" role="region" aria-label={text.terminal.terminalRegion} />
+      </div>
       <p className={mutedTextClass}>{text.terminal.securityNotice}</p>
     </section>
   );

@@ -3,6 +3,7 @@ package infrastructure_test
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -67,5 +68,30 @@ func TestProtocolProxyRouterResolvesPrivateSSHControlEndpoint(t *testing.T) {
 	got, err := router.ProxyControlEndpoint("rdp", "screen-session")
 	if err != nil || got != "screen.internal:8090" {
 		t.Fatalf("RDP control endpoint=%q err=%v", got, err)
+	}
+}
+
+func TestProtocolProxyRouterShadowOnlyUsesScreenPoolForRDPAndVNC(t *testing.T) {
+	ssh := &fakeInstance{name: "ssh"}
+	screen := &fakeInstance{name: "screen"}
+	sshPool, _ := infrastructure.NewProxyPool([]infrastructure.ProxyInstance{{Name: "ssh", Client: ssh}})
+	screenPool, _ := infrastructure.NewProxyPool([]infrastructure.ProxyInstance{{Name: "screen", Client: screen}})
+	router, err := infrastructure.NewProtocolProxyRouter(map[string]*infrastructure.ProxyPool{"ssh": sshPool, "vnc": screenPool})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, protocol := range []string{"rdp", "vnc"} {
+		if _, _, _, err := router.EstablishShadowAttachment(context.Background(), protocol, "session-1", "request-1", "lease_"+strings.Repeat("a", 64), 30*time.Second, 15*time.Second, time.Now().Add(time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+		if err := router.RevokeShadowAttachment(context.Background(), protocol, "session-1", "request-1"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(screen.shadowEstablishes) != 2 || len(screen.shadowRevokes) != 2 || len(ssh.shadowEstablishes) != 0 || len(ssh.shadowRevokes) != 0 {
+		t.Fatalf("RDP/VNC Shadow used wrong pool: screen=%+v ssh=%+v", screen, ssh)
+	}
+	if _, _, _, err := router.EstablishShadowAttachment(context.Background(), "ssh", "session-1", "request-1", "lease_"+strings.Repeat("a", 64), 30*time.Second, 15*time.Second, time.Now().Add(time.Minute)); err == nil {
+		t.Fatal("SSH Shadow unexpectedly supported")
 	}
 }

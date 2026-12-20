@@ -1,0 +1,95 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>08 · Assistant WebAuthn en quatre étapes</title>
+<meta name="description" content="Maquette : assistant en quatre étapes lancé à la connexion, au second facteur (portail et Admin UI) (Préparer, Créer la clé, Nommer, Confirmer), ce qui se passe si une étape échoue, et liste des clés. Données d’illustration.">
+<link rel="stylesheet" href="/web/packages/design-tokens/foundation.css">
+<link rel="stylesheet" href="_maquette.css">
+<style>
+  .body { position: absolute; left: 0; right: 0; top: 0; bottom: 92px; padding: 26px 36px; display: grid; grid-template-columns: 500px 1fr; gap: 28px; align-content: start; }
+  .kicker { font-size: 11.5px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ob-color-text-secondary); margin: 0 0 9px; }
+  .auth { border-radius: 14px; overflow: hidden; border: 1px solid var(--ob-color-border-subtle); background: var(--ob-color-bg-surface); }
+  .auth .brand { background: var(--ob-color-chrome-background); color: var(--ob-color-chrome-text); padding: 14px 22px; display: flex; align-items: center; gap: 10px; font-weight: 650; font-size: 15px; }
+  .auth .brand svg { width: 28px; height: 28px; }
+  .auth .in { padding: 20px 28px 26px; }
+  .back { font-size: 13px; font-weight: 500; color: var(--ob-color-accent); }
+  .auth h2 { font-size: 21px; font-weight: 700; margin-top: 16px; letter-spacing: -0.01em; }
+  .auth .hint { font-size: 13px; color: var(--ob-color-text-secondary); margin-top: 6px; }
+  .acct { margin-top: 14px; border: 1px solid var(--ob-color-border-subtle); border-radius: 8px; padding: 9px 13px; font-size: 13.5px; font-weight: 500; }
+  .prog { font-family: "IBM Plex Mono", monospace; font-size: 11.5px; font-weight: 500; color: var(--ob-color-text-secondary); margin-top: 16px; }
+  .steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 7px; }
+  .steps div { font-size: 12px; color: var(--ob-color-text-secondary); }
+  .steps div i { display: block; height: 4px; border-radius: 4px; background: var(--ob-color-border-subtle); margin-bottom: 5px; }
+  .steps .done i, .steps .on i { background: var(--ob-color-accent); }
+  .steps .on { font-weight: 650; color: var(--ob-color-text-primary); }
+  .auth .btn.primary { width: 100%; height: 42px; margin-top: 16px; }
+  .fails td { height: 40px; font-size: 12.5px; vertical-align: middle; }
+  .fails td:first-child { font-weight: 600; width: 130px; }
+  .keys td { height: 52px; }
+</style>
+<script src="_maquette.js" defer></script>
+</head>
+<body>
+<div class="frame bare">
+  <div class="body">
+    <div>
+      <p class="kicker">À la connexion · portail et Admin UI</p>
+      <section class="auth">
+        <div class="brand"><i data-mark></i>OpenBastion</div>
+        <div class="in">
+          <span class="back">← Étape précédente</span>
+          <h2>Ajoutez une clé de secours</h2>
+          <p class="hint">Votre clé actuelle signera d’abord ; puis le navigateur enregistrera la nouvelle. Il faut un code d’enrôlement d’un administrateur.</p>
+          <p class="acct">camille.martin</p>
+          <p class="prog">Étape 3 sur 4</p>
+          <div class="steps"><div class="done"><i></i>Préparer</div><div class="done"><i></i>Créer la clé</div><div class="on"><i></i>Nommer</div><div><i></i>Confirmer</div></div>
+          <p class="hint" style="margin-top:16px">Donnez un nom facultatif pour reconnaître cette clé dans votre profil. La confirmation reste soumise au défi du serveur, valable cinq minutes.</p>
+          <p class="label" style="margin-top:14px">Nom de la clé (facultatif)</p>
+          <div class="field">YubiKey du bureau</div>
+          <p class="help">Pour la reconnaître dans votre liste, par exemple « YubiKey du bureau ». 64 caractères au plus.</p>
+          <span class="btn primary">Continuer</span>
+        </div>
+      </section>
+    </div>
+    <div>
+      <p class="kicker">Dans le profil du portail</p>
+      <section class="card" style="overflow:hidden">
+        <div style="padding:16px 18px 10px"><h2 class="sec">Clés de sécurité</h2><p class="muted small">2 clés</p></div>
+        <table class="keys">
+          <thead><tr><th>Clé</th><th>Dernière connexion</th><th></th></tr></thead>
+          <tbody>
+            <tr><td><b>YubiKey du bureau</b><br><span class="muted small">Ajoutée le 02/10/2026</span></td><td>aujourd’hui 12:00</td><td style="text-align:right"><span class="btn sm">Renommer</span></td></tr>
+            <tr><td><b>Clé 2</b><br><span class="muted small">Ajoutée le 20/11/2026</span></td><td class="muted">jamais</td><td style="text-align:right"><span class="btn sm">Renommer</span></td></tr>
+          </tbody>
+        </table>
+        <p class="help" style="padding:12px 18px 16px;border-top:1px solid var(--ob-color-border-subtle);margin:0">Le portail permet de nommer vos clés. Un second facteur s’enrôle avec le code qu’un administrateur vous remet, à la connexion.</p>
+      </section>
+      <p class="kicker" style="margin-top:22px">Les quatre étapes et leurs échecs</p>
+      <section class="card" style="overflow:hidden">
+        <table class="fails">
+          <thead><tr><th>Étape</th><th>Ce qui se passe si elle échoue</th></tr></thead>
+          <tbody>
+            <tr><td>Préparer</td><td class="muted">Navigateur ou origine incompatible : rien n’est envoyé ; « Continuer » reste inactif.</td></tr>
+            <tr><td>Créer la clé</td><td class="muted">Type de clé choisi ici (clé de sécurité ou passkey). Clé non touchée ou refusée : « Réessayer l’enregistrement ».</td></tr>
+            <tr><td>Nommer</td><td class="muted">Aucune clé n’est enregistrée côté serveur avant la confirmation ; nom vide : « Clé de sécurité ».</td></tr>
+            <tr><td>Confirmer</td><td class="muted">Défi expiré ou refus du serveur : « Recommencer avec un nouveau code ».</td></tr>
+          </tbody>
+        </table>
+      </section>
+      <div class="note info" style="margin-top:14px"><i data-icon="passkeys"></i><span>Le même assistant (@openbastion/auth-ui) sert l’enrôlement d’un compte sans second facteur et l’ajout d’une clé de secours, dans les deux applications.</span></div>
+    </div>
+  </div>
+</div>
+<footer class="legend">
+  <div><h2>08 · Assistant WebAuthn</h2><p class="route">@openbastion/auth-ui · second facteur</p></div>
+  <ul>
+    <li class="livre"><b>LIVRÉ</b>Quatre étapes : Préparer, Créer la clé, Nommer, Confirmer ; défi de cinq minutes côté serveur.</li>
+    <li class="livre"><b>LIVRÉ</b>Clé de secours à la connexion ; dans le portail, lister et renommer ses clés.</li>
+    <li class="ecarte"><b>ÉCARTÉ</b>Choisir attestation, userVerification ou residentKey ; défi affiché ; simulateur.</li>
+  </ul>
+  <aside>Maquette de validation<br>Données d’illustration<br>Proposition v3 · 19 déc. 2026</aside>
+</footer>
+</body>
+</html>

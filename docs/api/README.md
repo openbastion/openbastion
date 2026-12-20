@@ -1,6 +1,6 @@
 # API
 
-L'API REST publique est servie par la Gateway sous `/api/v1`. Sa spécification est [`rest/openapi.yaml`](rest/openapi.yaml) (OpenAPI 3.1) ; ses conventions (version, authentification, pagination, erreurs, limitation de débit) sont dans [`conventions.md`](conventions.md). Les contrats entre services sont dans [`grpc/README.md`](grpc/README.md) et `proto/`. Les contrats HTTP internes sous mTLS (non exposés par la Gateway) sont documentés dans [`internal/audit-service.md`](internal/audit-service.md).
+L'API REST publique est servie par la Gateway sous `/api/v1`. Sa spécification est [`rest/openapi.yaml`](rest/openapi.yaml) (OpenAPI 3.1) ; ses conventions (version, authentification, pagination, erreurs, limitation de débit) sont dans [`conventions.md`](conventions.md). Les contrats entre services sont dans [`grpc/README.md`](grpc/README.md) et `proto/`. Les contrats HTTP internes sous mTLS (non exposés par la Gateway) sont documentés dans [`internal/audit-service.md`](internal/audit-service.md) et [`rest/session-shadow-internal.md`](rest/session-shadow-internal.md).
 
 ## Table récapitulative des endpoints
 
@@ -27,9 +27,13 @@ L'API REST publique est servie par la Gateway sous `/api/v1`. Sa spécification 
 | `/sessions/{id}/approve` | POST | sessions | Approuver une demande break-glass (autre personne, politique `breakglass-approve:*`) |
 | `/sessions/{id}/reject` | POST | sessions | Rejeter une demande break-glass |
 | `/sessions/{id}/recording` | GET | sessions | Enregistrement texte de la session |
+| `/sessions/{id}/shadow-step-up`, `/shadow-requests` | POST / GET | sessions | Step-up MFA, demande d’observation et lecture de son statut (ADR-0205, RDP/VNC) |
+| `/sessions/{id}/shadow-requests/{requestId}/decision`, `/end` | POST | sessions | Consentement du demandeur, fin ou révocation de l’observation (ADR-0205) |
+| `/sessions/{id}/shadow-attach-ticket`, `/shadow` | POST / GET | sessions | Ticket one-shot et relais WebSocket Shadow read-only (ADR-0205) |
 | `/vault/accounts` | GET / POST | vault | Lister / onboarder un compte privilégié |
 | `/vault/accounts/{id}` | GET / DELETE | vault | Détail / suppression |
 | `/vault/accounts/{id}/host-key` | PUT | vault | Épingler la clé d'hôte de la cible (ADR-0039) |
+| `/vault/accounts/{id}/shadow-policy` | GET / PUT | vault | Activer Shadow et définir le consentement et la durée par défaut (ADR-0205) |
 | `/vault/accounts/{id}/screen-profile` | PUT | vault | Profil d'écran d'un compte RDP : canaux (`graphics`, `bitmap`) et profondeurs (16, 32) permis, et leurs défauts ; l'opérateur choisit dans ces limites (ADR-0132) |
 | `/vault/accounts/{id}/kerberos` | PUT | vault | Royaume et KDC (1 à 4) d'un compte RDP : ses sessions s'authentifient par Kerberos seul, sans repli vers NTLM ; le ticket nomme `TERMSRV/<nom épinglé>` ; `null` revient à NTLMv2 (ADR-0100) |
 | `/vault/accounts/{id}/rotate` | POST | vault | Rotation manuelle |

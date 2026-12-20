@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -210,5 +211,74 @@ func TestProxyClient_RejectsMalformedSSHTunnelMetadataBeforeSending(t *testing.T
 		if err == nil {
 			t.Fatalf("invalid metadata accepted: %+v", tc)
 		}
+	}
+}
+
+func TestProxyClient_EstablishAndRevokeShadowAttachmentUseDedicatedRoutes(t *testing.T) {
+	expires := time.Date(2026, 12, 15, 12, 0, 30, 0, time.UTC)
+	leaseID := "lease_" + strings.Repeat("a", 64)
+	observationDeadline := time.Now().Add(20 * time.Minute).UTC()
+	var established, revoked, renewed map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			t.Errorf("method=%s", r.Method)
+		}
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+		}
+		switch r.URL.Path {
+		case "/internal/v1/establish-shadow":
+			established = body
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{"proxy_ticket": "shadow_proxy_only", "expires_at": expires})
+		case "/internal/v1/revoke-shadow":
+			revoked = body
+			w.WriteHeader(http.StatusOK)
+		case "/internal/v1/renew-shadow":
+			renewed = body
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{"lease_expires_at": time.Now().Add(15 * time.Second).UTC()})
+		default:
+			t.Errorf("unexpected path %s", r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	client := &infrastructure.ProxyClientHTTPClient{BaseURL: srv.URL}
+	if client.ScreenEndpoint() == "" {
+		t.Fatal("screen endpoint was not derived from configured proxy URL")
+	}
+	ticket, gotExpiry, err := client.EstablishShadowAttachment(context.Background(), "session-1", "shd_0123456789abcdef0123456789abcdef", leaseID, 30*time.Second, 15*time.Second, observationDeadline)
+	if err != nil || ticket != "shadow_proxy_only" || !gotExpiry.Equal(expires) {
+		t.Fatalf("ticket=%q expiry=%v err=%v", ticket, gotExpiry, err)
+	}
+	if established["session_id"] != "session-1" || established["request_id"] != "shd_0123456789abcdef0123456789abcdef" || established["ttl_seconds"] != float64(30) || established["lease_id"] != leaseID || established["lease_ttl_seconds"] != float64(15) {
+		t.Fatalf("establish body: %#v", established)
+	}
+	if err := client.RevokeShadowAttachment(context.Background(), "session-1", "shd_0123456789abcdef0123456789abcdef"); err != nil {
+		t.Fatal(err)
+	}
+	if revoked["session_id"] != "session-1" || revoked["request_id"] != "shd_0123456789abcdef0123456789abcdef" {
+		t.Fatalf("revoke body: %#v", revoked)
+	}
+	if err := client.RenewShadowAttachment(context.Background(), "session-1", "shd_0123456789abcdef0123456789abcdef", leaseID, 15*time.Second, observationDeadline); err != nil {
+		t.Fatal(err)
+	}
+	if renewed["lease_id"] != leaseID || renewed["observation_expires_at"] == nil {
+		t.Fatalf("renew body: %#v", renewed)
+	}
+}
+
+func TestProxyClient_EstablishShadowRejectsInvalidTTLAndMalformedCapability(t *testing.T) {
+	if _, _, err := (&infrastructure.ProxyClientHTTPClient{BaseURL: "http://127.0.0.1:1"}).EstablishShadowAttachment(context.Background(), "s", "r", "lease_"+strings.Repeat("a", 64), 0, 15*time.Second, time.Now().Add(time.Minute)); err == nil {
+		t.Fatal("zero TTL accepted")
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"proxy_ticket":"","expires_at":"0001-01-01T00:00:00Z"}`))
+	}))
+	defer srv.Close()
+	if _, _, err := (&infrastructure.ProxyClientHTTPClient{BaseURL: srv.URL}).EstablishShadowAttachment(context.Background(), "s", "r", "lease_"+strings.Repeat("a", 64), time.Second, 15*time.Second, time.Now().Add(time.Minute)); err == nil {
+		t.Fatal("malformed capability accepted")
 	}
 }

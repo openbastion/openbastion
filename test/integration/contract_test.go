@@ -92,7 +92,7 @@ var contractPairs = []contractPair{
 	{"services/proxy/ssh-proxy/internal/infrastructure/vault_client.go", "fetchCredentialRequestBody", "proto/vault/v1/vault.proto", "FetchCredentialRequest", nil, nil},
 	{"services/proxy/ssh-proxy/internal/infrastructure/vault_client.go", "fetchCredentialResponseBody", "proto/vault/v1/vault.proto", "FetchCredentialResponse",
 		nil, map[string]string{"valid_until": "the material is good for one connection; the scope's end was checked when it was redeemed",
-			"kerberos_realm": whyKerberosRDP, "kerberos_kdcs": whyKerberosRDP}},
+			"kerberos_realm": whyKerberosRDP, "kerberos_kdcs": whyKerberosRDP, "windows_logon_domain": whyKerberosRDP}},
 	{"services/proxy/rdp-vnc-proxy/internal/infrastructure/vault_client.go", "fetchCredentialRequestBody", "proto/vault/v1/vault.proto", "FetchCredentialRequest", nil, nil},
 	{"services/proxy/rdp-vnc-proxy/internal/infrastructure/vault_client.go", "fetchCredentialResponseBody", "proto/vault/v1/vault.proto", "FetchCredentialResponse",
 		nil, map[string]string{"valid_until": "the material is good for one connection; the scope's end was checked when it was redeemed"}},
@@ -182,6 +182,18 @@ var contractPairs = []contractPair{
 
 // notMirrored are internal JSON structs with no message in proto/, each with its reason.
 var notMirrored = map[string]string{
+	"session-broker/shadowNotificationAckBody":   "ADR-0205 private Gateway-to-Broker identity envelope; callerId is injected from verified JWT, not user-controlled JSON",
+	"session-broker/shadowEndedBody":             "ADR-0205 private mTLS-only Proxy closure callback; Broker computes duration and persists signed audit outbox, no public API or Protobuf RPC",
+	"rdp-vnc-proxy/shadowEndedRequest":           "ADR-0205 private RDP/VNC Proxy-to-Broker mTLS closure callback; contains session/request/reason only, never duration",
+	"api-gateway/brokerShadowAttachTicket":       "ADR-0205 internal Broker-to-Gateway mTLS response; Gateway retains proxy_ticket and proxy_endpoint server-side and exposes only the one-shot application ticket",
+	"session-broker/establishShadowRequestBody":  "ADR-0205 internal HTTP/JSON adapter to the RDP/VNC Proxy mTLS endpoint; documented in docs/api/rest/session-shadow-internal.md, no Protobuf RPC added",
+	"session-broker/establishShadowResponseBody": "ADR-0205 proxy-only one-use capability returned to the Broker over mTLS and retained server-side by Gateway; not a public API or Protobuf response",
+	"session-broker/revokeShadowRequestBody":     "ADR-0205 internal HTTP/JSON revocation adapter to the RDP/VNC Proxy mTLS endpoint; documented in docs/api/rest/session-shadow-internal.md, no Protobuf RPC added",
+	"session-broker/renewShadowRequestBody":      "ADR-0205 internal HTTP/JSON lease-renewal adapter to the RDP/VNC Proxy mTLS endpoint; documented in docs/api/rest/session-shadow-internal.md, no Protobuf RPC added",
+	"session-broker/renewShadowResponseBody":     "ADR-0205 internal HTTP/JSON lease-renewal acknowledgement from the RDP/VNC Proxy over mTLS; documented in docs/api/rest/session-shadow-internal.md, no Protobuf RPC added",
+	"rdp-vnc-proxy/renewShadowRequest":           "ADR-0205 private mTLS-only Proxy lease-renewal request; contains the opaque lease and absolute observation deadline, no public API or Protobuf RPC",
+	"rdp-vnc-proxy/renewShadowResponse":          "ADR-0205 private mTLS-only Proxy lease-renewal acknowledgement; exposes only the resulting lease expiry, no public API or Protobuf RPC",
+	"session-broker/shadowAttachTicketResponse":  "ADR-0205 internal Broker-to-Gateway mTLS response carrying proxy_ticket, proxy_endpoint and request_id; Gateway retains them server-side and exposes only the one-shot application ticket",
 	"session-broker/attestRequestBody": "the heads of the session metadata (ADR-0116), described in docs/api/internal/audit-service.md, not in proto/; " +
 		"client and server agree field for field across real processes (TestPostgresFlow_AChangeOfASessionMovesItsHeadInTheAuditService)",
 	"audit-service/attestRequest":                            "idem — the Audit Service's side",
@@ -236,7 +248,9 @@ var notMirrored = map[string]string{
 	"api-gateway/sessionAlertAcknowledgementRequestBody":     "strict public request DTO: expected_revision only; the user identity is not accepted from the public client",
 	"api-gateway/internalSessionAlertAcknowledgementRequest": "private Gateway-to-Audit Service HTTP/JSON DTO; actor_id is reconstructed from the verified bearer token and emitter comes from the Gateway mTLS certificate (ADR-0136)",
 	"session-broker/checkAccessRequestBody":                  "idem — the Broker's client of it",
+	"session-broker/shadowPolicyResponseBody":                "ADR-0205 strict response projection for the Broker-only Password Vault runtime Shadow policy route; documented in docs/api/rest/session-shadow-internal.md, no Protobuf RPC added",
 	"session-broker/checkAccessResponseBody":                 "idem",
+	"password-vault/shadowPolicyRuntimeResponse":             "ADR-0205 Session Broker-only runtime Shadow policy response; documented in docs/api/rest/session-shadow-internal.md and OpenAPI, no Protobuf RPC added",
 	"password-vault/checkAccessRequestBody":                  "idem — the Vault's client of it",
 	"password-vault/checkAccessResponseBody":                 "idem",
 	"command-recorder/checkAccessRequestBody":                "idem — the Recorder's client of it",
@@ -255,6 +269,10 @@ var notMirrored = map[string]string{
 	"database-proxy/establishSessionResponse":              "private Database Proxy HTTP/JSON response carrying only the proxy endpoint and opaque one-use ticket (ADR-0139); exact gRPC contract is intentionally deferred",
 	"database-proxy/revokeSessionRequest":                  "private Session Broker-to-Database Proxy HTTP/JSON revocation request (ADR-0139); exact gRPC contract is intentionally deferred",
 	"database-proxy/revokeSessionResponse":                 "private Database Proxy HTTP/JSON revocation counts (ADR-0139); exact gRPC contract is intentionally deferred",
+	"rdp-vnc-proxy/establishShadowRequest":                 "ADR-0205 Session Broker-to-Proxy mTLS HTTP/JSON request for a one-use read-only observer ticket; documented in docs/api/rest/session-shadow-internal.md, no Protobuf RPC added",
+	"rdp-vnc-proxy/establishShadowResponse":                "ADR-0205 Proxy-only capability response returned to Session Broker over mTLS; never returned to the browser or Gateway public API",
+	"rdp-vnc-proxy/revokeShadowRequest":                    "ADR-0205 Session Broker-to-Proxy mTLS HTTP/JSON revocation request; documented in docs/api/rest/session-shadow-internal.md, no Protobuf RPC added",
+	"rdp-vnc-proxy/revokeShadowResponse":                   "ADR-0205 bounded revocation count response for the internal Proxy mTLS route",
 	"rdp-vnc-proxy/secretInjectionOutcomeUnknownResponse":  "proxy HTTP error response DTO; an HTTP-facing status not represented by the empty gRPC success response",
 	"ssh-proxy/secretInjectionOutcomeUnknownResponse":      "proxy HTTP error response DTO; an HTTP-facing status not represented by the empty gRPC success response",
 }
@@ -356,8 +374,10 @@ func TestContract_EveryInternalRouteCarriesTheFieldsOfItsProtoMessage_OrSaysWhyN
 
 // anonymousAllowed are files whose anonymous snake_case shapes are not routes between services.
 var anonymousAllowed = map[string]string{
+	"services/access/api-gateway/internal/infrastructure/shadow_attach_redis.go":        "environment-variable translation map used by the Shadow Redis configuration loader; not a JSON body",
 	"services/proxy/ssh-proxy/internal/interfaces/ssh_tunnel.go":                        "bounded, signed Audit Service detail maps for ADR-0204 tunnel open/close/refusal events; not a client JSON DTO",
 	"services/access/workflow-service/internal/infrastructure/memory_approval.go":       "dynamic audit detail map stored in AuditOutboxEvent.Details; it is nested under EmitEventRequest.details, not a standalone request body",
+	"services/access/session-broker/internal/infrastructure/shadow_store.go":            "ADR-0205 signed audit detail map nested inside durable ShadowAuditOutboxEvent.Details; not a standalone JSON request/response DTO",
 	"services/access/workflow-service/internal/infrastructure/postgres_approval.go":     "dynamic audit detail map stored in AuditOutboxEvent.Details; it is nested under EmitEventRequest.details, not a standalone request body",
 	"services/access/workflow-service/internal/interfaces/http.go":                      "the snake_case map literal is the strict allowlist of HTTP query parameter names, not a JSON body",
 	"services/access/api-gateway/internal/interfaces/http_directory_users.go":           "the snake_case map literal is requested_count nested in EmitEventRequest.details; the enclosing gatewayAuditEventRequest is paired with the Audit Protobuf contract",

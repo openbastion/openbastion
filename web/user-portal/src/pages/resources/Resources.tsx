@@ -25,6 +25,21 @@ export function Resources({ api, requester, catalogue, onReload, onSignOut }: { 
   const favoritesOnly = params.get("favorites") === "true";
   const loading = catalogue.status === "loading";
 
+  // « / » hors d'un champ de saisie amène le focus sur la recherche (fiche 02 de la proposition UI/UX).
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "/" || event.ctrlKey || event.metaKey || event.altKey || event.defaultPrevented) return;
+      const target = event.target as HTMLElement | null;
+      if (target && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName))) return;
+      const search = document.getElementById("portal-resource-search");
+      if (!search) return;
+      event.preventDefault();
+      search.focus();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
+
   useEffect(() => {
     if (catalogue.status !== "ready") return;
     const catalogueIds = new Set(catalogue.accounts.map((a) => a.id));
@@ -78,10 +93,12 @@ export function Resources({ api, requester, catalogue, onReload, onSignOut }: { 
   };
   const renderAction = (account: UsableAccount) => {
     const action = actionFor(account);
-    if (sessionRead !== "ready") return <Button type="button" variant="primary" disabled>{action.label}</Button>;
+    // Seule la reprise d'une session ouverte est l'action principale ; demander l'accès
+    // ou suivre une demande restent secondaires (maquette 02, proposition UI/UX).
+    if (sessionRead !== "ready") return <Button type="button" variant={action.kind === "resume" ? "primary" : "secondary"} disabled>{action.label}</Button>;
     if (action.kind === "resume") return <ResumeSessionAction api={api} session={action.session} accountName={account.name || account.id} />;
     if (action.kind === "none") return <span className={mutedTextClass}>{action.label}</span>;
-    return <Button type="button" variant="primary" onClick={() => navigate(action.path)}>{action.label}</Button>;
+    return <Button type="button" variant="secondary" onClick={() => navigate(action.path)}>{action.label}</Button>;
   };
 
   return (
@@ -101,7 +118,7 @@ export function Resources({ api, requester, catalogue, onReload, onSignOut }: { 
               <div className="portal-resource-controls">
                 <div className="portal-search" role="search">
                   <label htmlFor="portal-resource-search">{text.resources.search}</label>
-                  <Input id="portal-resource-search" type="search" value={query} maxLength={200} autoComplete="off" spellCheck={false} onChange={(e) => updateParam("q", e.target.value)} />
+                  <Input id="portal-resource-search" type="search" aria-keyshortcuts="/" value={query} maxLength={200} autoComplete="off" spellCheck={false} onChange={(e) => updateParam("q", e.target.value)} />
                 </div>
                 <label className="portal-search">
                   <span>{text.resources.protocol}</span>
@@ -130,9 +147,11 @@ export function Resources({ api, requester, catalogue, onReload, onSignOut }: { 
                         <h2>{account.name || account.id}</h2>
                         <Button type="button" variant="ghost" aria-pressed={favorite} aria-label={favorite ? text.resources.unfavorite : text.resources.favorite} onClick={() => favorites.toggle(account.id)}>{favorite ? "★" : "☆"}</Button>
                       </div>
-                      <p><Badge tone="neutral">{account.protocol.toUpperCase()}</Badge>{" "}{account.approvalRequired ? <Badge tone="warning">{text.resources.approvalRequired}</Badge> : <Badge tone="neutral">{text.resources.approvalNone}</Badge>}</p>
                       <code>{account.id}</code>
-                      {renderAction(account)}
+                      <div className="portal-resource-card-foot">
+                        <p><Badge tone="neutral">{account.protocol.toUpperCase()}</Badge>{account.approvalRequired ? <>{" "}<Badge tone="warning">{text.resources.approvalRequired}</Badge></> : null}</p>
+                        {renderAction(account)}
+                      </div>
                     </article>;
                   })}
                 </div>
