@@ -1,7 +1,7 @@
-# Shadow validation for the canonical Windows Server 2022 RDP target. The legacy matrix remains
-# authoritative during this phase; this workflow proves the runtime image on the same RDP test suite.
-# The immutable digest and source commit live in runtime-image.ref; validate their provenance before pulling.
-name: Windows RDP runtime shadow (canonical target)
+# Shadow validation for the preinstalled Windows Server 2019 and 2022 RDP runtime images.
+# The legacy matrix remains authoritative until both runtime targets reach full parity.
+# Immutable digests and OEM source commits live in runtime-image.ref and are validated before pulling.
+name: Windows RDP runtime shadow (Server 2019 and 2022)
 on:
   workflow_dispatch:
   schedule:
@@ -20,6 +20,7 @@ on:
       - .github/workflows/windows-rdp-runtime-pilot.yml
       - .github/scripts/sync-windows-service-share.sh
       - .github/scripts/check-windows-runtime-image-ref.sh
+      - test/integration/testdata/rdp/windows/runtime-image.ref
       - .github/actions/setup-node/**
       - scripts/ci/postgres-peer-entrypoint.sh
       - web/admin-ui/src/**
@@ -56,15 +57,24 @@ jobs:
           persist-credentials: false
       - name: Validate the immutable image reference and OEM bootstrap provenance before any image is pulled
         env:
-          IMAGE_REF: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:b42fada60ab79fd8bef41a4e11f2e1574e9564a82db2f3c6afccd0f66ff75dfb
+          IMAGE_REF_2019: ghcr.io/openbastion/iso-windows/windows-server-2019@sha256:ebf59482686a0135bd8aca48cefe8ef9fa01985e8f8b692d02098cca6cd6b858
+          IMAGE_REF_2022: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:b42fada60ab79fd8bef41a4e11f2e1574e9564a82db2f3c6afccd0f66ff75dfb
         run: |
           set -euo pipefail
-          bash .github/scripts/check-windows-runtime-image-ref.sh \
-            test/integration/testdata/rdp/windows/runtime-image.ref \
-            "$IMAGE_REF" "$GITHUB_SHA"
+          ref_file=test/integration/testdata/rdp/windows/runtime-image.ref
+          bash .github/scripts/check-windows-runtime-image-ref.sh "$ref_file" "$IMAGE_REF_2019" "$GITHUB_SHA"
+          bash .github/scripts/check-windows-runtime-image-ref.sh "$ref_file" "$IMAGE_REF_2022" "$GITHUB_SHA"
   pilot:
     needs: validate
-    name: Shadow RDP against preinstalled Windows Server 2022 service
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - version: "2019"
+            image: ghcr.io/openbastion/iso-windows/windows-server-2019@sha256:ebf59482686a0135bd8aca48cefe8ef9fa01985e8f8b692d02098cca6cd6b858
+          - version: "2022"
+            image: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:b42fada60ab79fd8bef41a4e11f2e1574e9564a82db2f3c6afccd0f66ff75dfb
+    name: Shadow RDP against preinstalled Windows Server ${{ matrix.version }} service
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     permissions:
@@ -72,12 +82,12 @@ jobs:
       packages: read
     services:
       windows:
-        image: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:b42fada60ab79fd8bef41a4e11f2e1574e9564a82db2f3c6afccd0f66ff75dfb
+        image: ${{ matrix.image }}
         credentials:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
         env:
-          VERSION: "2022"
+          VERSION: "${{ matrix.version }}"
           USERNAME: operator
           RAM_SIZE: 6G
           CPU_CORES: 4
@@ -114,7 +124,7 @@ jobs:
         env:
           WINDOWS_IMAGE: clone
         run: |
-          bash test/integration/testdata/rdp/windows/prepare.sh "$RUNNER_TEMP/windows" 16 none en-US 2022
+          bash test/integration/testdata/rdp/windows/prepare.sh "$RUNNER_TEMP/windows" 16 none en-US "${{ matrix.version }}"
       - name: Transfer the ephemeral setup material to the Windows service
         env:
           WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
@@ -333,7 +343,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: windows-rdp-runtime-shadow
+          name: windows-rdp-runtime-shadow-${{ matrix.version }}
           path: ${{ runner.temp }}/windows/dump/
           if-no-files-found: ignore
           retention-days: 14

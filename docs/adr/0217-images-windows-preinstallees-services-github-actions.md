@@ -1,0 +1,95 @@
+# ADR-0217 — Images Windows préinstallées exécutables comme services GitHub Actions
+
+- **Statut** : Accepté — services runtime Server 2019/2022 déployés en shadow, migration progressive en cours
+- **Date** : 2026-12-16
+- **Décideurs** : mainteneur OpenBastion
+- **Périmètre** : CI Windows RDP et dépôt `openbastion/iso-windows`
+
+## Contexte
+
+La CI Windows actuelle lance `dockurr/windows` depuis `.github/workflows/windows-rdp.yml`, prépare à chaque exécution un répertoire hôte (`prepare.sh`), puis démarre la cible avec Docker Compose. Pour le scénario standard, ADR-0173 permet déjà de cloner un disque Windows préinstallé, distribué par GHCR sous forme d'archive OCI et décompressé par `image.sh`.
+
+Le besoin cible est de déclarer directement la VM comme service GitHub Actions. Ce contrat est désormais implémenté dans `.github/workflows/windows-rdp-runtime-shadow.yml` et exécuté sur un runner GitHub réel :
+
+```yaml
+services:
+  windows:
+    image: ghcr.io/openbastion/iso-windows/windows-server-2022:<version>
+    env:
+      RAM_SIZE: 6G
+      CPU_CORES: 4
+      DISK_SIZE: 40G
+    ports:
+      - 8006:8006
+      - 3389:3389/tcp
+      - 3389:3389/udp
+    options: >-
+      --device=/dev/kvm
+      --device=/dev/net/tun
+      --device=/dev/vhost-net
+      --cap-add NET_ADMIN
+      --stop-timeout 120
+```
+
+Le workflow shadow utilise une référence immuable par digest. L'exemple ci-dessus décrit le contrat ; la configuration effective (ports, volumes, credentials et options) est celle du workflow versionné.
+
+## Décision
+
+1. **Le package GHCR devient une image OCI exécutable**, et non plus une archive de disque à extraire par `image.sh`. Son entrypoint lance le runtime `dockurr/windows`/QEMU-KVM et son disque système Windows préinstallé.
+2. **Une image par version Windows** : Windows Server 2019 et 2022 ont des packages distincts, construits et publiés par `openbastion/iso-windows`. L'image inclut le disque de base préinstallé et les éléments non secrets nécessaires au démarrage.
+3. **Aucun secret de test n'est intégré à l'image** : ni mot de passe opérateur, ni clé privée, ni certificat RDP propre à un run, ni jeton. Les identifiants et certificats restent générés par exécution. Le démarrage doit offrir un mécanisme explicite et borné pour injecter la configuration éphémère, sans publier de secret dans les logs.
+4. **Le service est déclaré au niveau du job GitHub Actions** via `jobs.<job>.services.windows`. Une action composite ne peut pas déclarer un service de job ni ses privilèges Docker : elle ne remplace donc pas cette déclaration.
+5. **L'action composite éventuelle est limitée au cycle côté runner** : vérification KVM et des ressources, attente de disponibilité Windows/RDP (pas seulement du port TCP), configuration éphémère autorisée, collecte des diagnostics et contrôles de fin. Les ports et options de sécurité restent visibles dans le workflow.
+6. **Le réseau publié est limité au besoin du scénario**. Le port 3389 est publié pour les tests. Le port 8006/noVNC et UDP/3389 ne sont activés que pour les scénarios qui les utilisent ; aucune exposition non nécessaire.
+7. **Migration progressive et couverture constante** : le workflow pilote est migré en premier. Les assertions RDP existantes, captures, traces, vérifications de certificat et contrôles de secrets sont conservés.
+
+## État de réalisation vérifié au 20 décembre 2026
+
+- `openbastion/iso-windows#4` est fusionnée : l'image Windows Server 2022 préinstallée est publiée dans GHCR comme image OCI exécutable, avec digest immuable.
+- `openbastion#528` est fusionnée : le pilote runtime Windows Server 2022 a validé le démarrage et le parcours RDP sur runner GitHub.
+- `openbastion#531` est fusionnée : `.github/workflows/windows-rdp-runtime-shadow.yml` déclare réellement `jobs.pilot.services.windows`, récupère l'image par digest avec `GITHUB_TOKEN`, vérifie KVM, injecte la configuration éphémère et exécute `make test-rdp-windows`.
+- Deux exécutions shadow sont maintenant vertes : [#50108479752](https://github.com/openbastion/openbastion/actions/runs/50108479752) et [#50114261686](https://github.com/openbastion/openbastion/actions/runs/50114261686). La seconde confirme également l'initialisation du service, l'accès KVM, le transfert puis le nettoyage des secrets éphémères et le test d'interopérabilité RDP. Ces exécutions valident le pilote technique, pas encore la parité complète.
+- Le workflow historique `.github/workflows/windows-rdp.yml` et sa matrice restent conservés comme référence de parité. La migration globale n'est pas terminée.
+- Le workflow shadow a étendu sa couverture au-delà du pilote initial : images Windows Server 2019 et 2022 préinstallées épinglées par digest, interopérabilité RDP, cycle de vie des sessions, recording/replay avec PostgreSQL et parcours navigateur (resize, clipboard, operator paste, graphics pipeline et screen choice).
+- La PR #526 valide désormais le shadow Windows Server 2019/2022 sur le commit `cc9fb7080058f4718ed9d1f6848f4415c34cb1dd` : CI générale [#50680704170](https://github.com/openbastion/openbastion/actions/runs/50680704170), Windows RDP [#50680704251](https://github.com/openbastion/openbastion/actions/runs/50680704251) et runtime shadow [#50680704152](https://github.com/openbastion/openbastion/actions/runs/50680704152) sont réussis. La migration reste progressive et la PR #526 demeure ouverte ; la parité complète n’est pas encore démontrée.
+- La PR #532 a été fusionnée dans `main` le 20 décembre 2026 (`45b5942fcb0f7ab2f1f6ac86c0b1e56fbe9fdcf4`). Sur son commit final `154970ae5fccee4b3c87438903536c876b0980e7`, les trois validations PR sont vertes : [CI générale #50645799372](https://github.com/openbastion/openbastion/actions/runs/50645799372), [Windows RDP #50645799325](https://github.com/openbastion/openbastion/actions/runs/50645799325) et [Windows RDP runtime shadow #50645799321](https://github.com/openbastion/openbastion/actions/runs/50645799321). Le shadow confirme donc le périmètre étendu sur ce commit ; cela ne démontre toujours pas la parité complète avec la matrice historique.
+- L’image Windows Server 2022 a été reconstruite après les corrections de bootstrap et de stratégie de groupe : [iso-windows run #50632348883](https://github.com/openbastion/iso-windows/actions/runs/50632348883), source OpenBastion `fe9428b905a49804f601d2907bccf1cbb09658a6`, digest `sha256:b42fada60ab79fd8bef41a4e11f2e1574e9564a82db2f3c6afccd0f66ff75dfb`.
+- Deux exécutions du shadow sur le commit `1d9516a053018ac45835aebe3b69b80d7569602c` ont réussi : [run manuel #50369182756](https://github.com/openbastion/openbastion/actions/runs/50369182756) et [run PR #50369182712](https://github.com/openbastion/openbastion/actions/runs/50369182712). Le premier valide explicitement le contrôle de provenance de l'image, le logoff, l'enregistrement/rejeu, les parcours navigateur et le nettoyage des secrets.
+- L'isolation des exécutions est explicite : le workflow historique utilise `windows-rdp-legacy-${{ github.ref }}` avec `cancel-in-progress: true`, tandis que le shadow utilise `windows-rdp-runtime-shadow-${{ github.ref }}` avec `cancel-in-progress: false`. Les groupes sont distincts ; un run legacy ne peut donc pas annuler un run shadow, et inversement.
+- La validation finale de la PR #532 couvre également le workflow historique : le parcours Windows RDP, dont le scénario Kerberos, est vert sur le run #50645799325. Les tests de session et d’interopérabilité restent exécutés avec leurs assertions ; aucune réduction de couverture ni désactivation de NTLM n’a été introduite pour obtenir ce résultat.
+
+## Conséquences
+
+### Positives
+
+- Suppression du téléchargement/dépaquetage manuel du disque depuis le runner.
+- YAML lisible, déclaratif et directement aligné sur l'utilisation voulue.
+- Artefacts versionnés, réutilisables et pinés par digest.
+- Séparation nette entre construction de l'image préinstallée (dépôt `iso-windows`) et tests d'intégration (dépôt `openbastion`).
+
+### Contraintes et risques à traiter avant bascule
+
+- **Compatibilité GitHub Actions** : valider sur runner GitHub réel que le service accepte le device passthrough KVM et que le conteneur peut utiliser KVM. Ne pas déduire cette capacité de la seule présence de `/dev/kvm` sur l'hôte.
+- **Disque persistant et démarrage** : définir comment l'image OCI embarque le disque et comment QEMU écrit les changements sans modifier la couche immuable de l'image. Le disque doit être copié vers un volume inscriptible par exécution.
+- **Secrets éphémères** : définir un canal d'injection sûr compatible avec un service démarré avant les steps du job. Les secrets ne doivent jamais être passés dans des arguments de processus ou imprimés.
+- **Readiness** : un port 3389 ouvert ne prouve pas que Windows a terminé son installation/configuration, que NLA fonctionne ni que le certificat attendu est présenté. La readiness doit vérifier le certificat épinglé et l'état attendu par le scénario.
+- **Capacité de stockage** : mesurer taille compressée, extraction, espace disque temporaire et temps de démarrage sur les runners standard.
+- **Licence Windows** : conserver les contraintes de licence et la provenance des médias ; ne pas redistribuer un média Microsoft si les droits ne le permettent pas. Faire valider juridiquement le mode de distribution du disque préinstallé.
+- **Compatibilité de scénarios** : les cas console, AZERTY, 32 bpp, Kerberos et RDSH peuvent nécessiter des variantes ou une configuration au premier démarrage. Ils ne doivent pas être faussement annoncés comme couverts par la même image de base.
+
+## Alternatives écartées
+
+- **Conserver l'archive OCI et l'extraire sur le runner** : ne satisfait pas le contrat demandé d'un service déclaratif et conserve la logique de téléchargement/démarrage côté hôte.
+- **Déclarer `dockurr/windows` directement comme service** : lance l'installation depuis ISO, mais ne consomme pas le disque Windows préinstallé publié dans les packages versionnés.
+- **Faire déclarer le service par une action composite** : impossible par le modèle GitHub Actions ; les services appartiennent au job.
+- **Mettre les secrets dans l'image** : interdit, car l'image est partagée et immuable.
+
+## Plan de réalisation
+
+1. [x] Produire et publier l'image OCI Windows Server 2022 préinstallée (`iso-windows#4`).
+2. [x] Valider le démarrage runtime et le parcours RDP sur runner GitHub (`openbastion#528`).
+3. [x] Déclarer le service `services.windows` dans le workflow shadow, avec digest immuable et contrôles côté runner (`openbastion#531`).
+4. [x] Étendre le shadow au recording/replay, à PostgreSQL et aux parcours navigateur ; validations PR #532 réussies (CI générale #2088, Windows RDP #685, runtime shadow #130). Poursuivre les exécutions planifiées pour mesurer la stabilité dans le temps.
+5. [ ] Démontrer la parité fonctionnelle complète avec la matrice historique, notamment les variantes de session, clavier, profondeur de couleur, Kerberos et RDSH.
+6. [x] Ajouter Server 2019 au shadow avec son digest immuable et le même parcours que Server 2022 (PR #526, commit `7741f68d`). [ ] Étendre le shadow aux scénarios 32 bpp, console, fr-FR, Kerberos/RDSH.
+7. [ ] Proposer dans une PR distincte le déplacement des scénarios vers le nouveau chemin canonique, puis retirer l'ancien chemin uniquement après preuve de parité.
