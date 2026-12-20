@@ -117,7 +117,14 @@ $ready = @"
 . 'C:\OEM\rdp-session-utils.ps1'
 Start-Sleep -Seconds 20
 # ADR-0100, increment 4: on the domain controller, the domain's part first (kerberos-ready.ps1).
-if (Test-Path 'C:\OEM\domain') { & 'C:\OEM\kerberos-ready.ps1' }
+if (Test-Path 'C:\OEM\domain') {
+  & 'C:\OEM\kerberos-ready.ps1'
+  # AD promotion reboots Windows. The RDP listener must not be declared ready while the
+  # synchronous machine Group Policy pass is still holding Winlogon at its startup screen.
+  # Event 8000 (IsMachine=1, ErrorCode=0) is the authoritative completion signal for this boot.
+  `$bootTime = (Get-CimInstance -ClassName Win32_OperatingSystem).LastBootUpTime
+  Wait-RDPMachinePolicy -Since `$bootTime -TimeoutSeconds 600
+}
 # ADR-0099, increment 2: on the session host, how it licenses (rdsh-ready.ps1).
 if (Test-Path 'C:\OEM\rdsh') { & 'C:\OEM\rdsh-ready.ps1' }
 `$keepConsole = ((Get-Content 'C:\OEM\session' -Raw -ErrorAction SilentlyContinue) -eq 'console')

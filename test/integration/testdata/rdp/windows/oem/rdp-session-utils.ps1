@@ -71,6 +71,47 @@ function Invoke-RDPNativeLogoff {
   $task.GetAwaiter().GetResult()
 }
 
+function Wait-RDPMachinePolicy {
+  [CmdletBinding()]
+  param(
+    [datetime]$Since,
+    [int]$TimeoutSeconds = 600,
+    [int]$PollIntervalSeconds = 5,
+    [scriptblock]$Log
+  )
+  if ($Since -eq [datetime]::MinValue -or $TimeoutSeconds -lt 1 -or $PollIntervalSeconds -lt 0) {
+    throw 'invalid machine Group Policy readiness parameters'
+  }
+  $deadline = [DateTime]::UtcNow.AddSeconds($TimeoutSeconds)
+  do {
+    $events = @(Get-WinEvent -FilterHashtable @{
+      LogName = 'Microsoft-Windows-GroupPolicy/Operational'
+      Id = 8000
+      StartTime = $Since
+    } -ErrorAction SilentlyContinue)
+    foreach ($event in $events) {
+      try {
+        [xml]$record = $event.ToXml()
+        $data = @{}
+        foreach ($item in $record.SelectNodes("//*[local-name()='Data']")) {
+          $data[$item.GetAttribute('Name')] = $item.InnerText
+        }
+        if ($data['IsMachine'] -eq '1' -and $data['ErrorCode'] -eq '0' -and $event.TimeCreated -ge $Since) {
+          $message = "machine Group Policy completed successfully at $($event.TimeCreated.ToUniversalTime().ToString('o'))"
+          if ($Log) { try { & $Log $message } catch {} }
+          return $true
+        }
+      } catch {
+        # Ignore malformed/unrelated event records; only a successful machine event is readiness.
+      }
+    }
+    if ([DateTime]::UtcNow -ge $deadline) {
+      throw "machine Group Policy did not complete successfully within $TimeoutSeconds seconds after boot"
+    }
+    if ($PollIntervalSeconds -gt 0) { Start-Sleep -Seconds $PollIntervalSeconds }
+  } while ($true)
+}
+
 function Get-RDPLogoffSessionIds {
   [CmdletBinding()]
   param([object[]]$Sessions, [switch]$IncludeConnecting)

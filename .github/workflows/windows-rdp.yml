@@ -528,9 +528,9 @@ jobs:
       - name: Kerberos against Windows
         run: |
           set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
-          # Ready once the pinned certificate is presented: the share dockur exports may not take a
-          # domain controller's guest access, so the readiness file on it is not waited for.
-          export RDP_WINDOWS_SHARED=
+          # Wait for both the pinned certificate and the guest's post-restart readiness marker.
+          # The Kerberos domain controller exports the same share used for its event diagnostics;
+          # its marker is published only after AD setup, machine Group Policy and TermService restart.
           export RDP_WINDOWS_GUEST_STATE="$GITHUB_WORKSPACE/test/integration/testdata/rdp/windows/guest-state.sh"
           go test ./services/proxy/rdp-vnc-proxy/internal/engine/ -run 'TestRDPWindowsKerberos$' -v -count=1 -timeout=120m
       - name: What Windows logged

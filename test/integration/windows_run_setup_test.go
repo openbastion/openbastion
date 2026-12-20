@@ -394,6 +394,38 @@ if (($script:logoffIds -join ',') -ne '1,3') { throw "unexpected sessions logged
 	}
 }
 
+func TestWindowsRDPSessionHelper_WaitsForSuccessfulMachineGroupPolicy(t *testing.T) {
+	script := `$ErrorActionPreference = 'Stop'
+` + rdpSessionHelper(t) + `
+$since = [datetime]'2026-12-20T12:00:00Z'
+function New-PolicyEvent([datetime]$time, [string]$isMachine, [string]$errorCode) {
+  $xml = "<Event><EventData><Data Name='IsMachine'>$isMachine</Data><Data Name='ErrorCode'>$errorCode</Data></EventData></Event>"
+  $event = [pscustomobject]@{ TimeCreated=$time; Xml=$xml }
+  $event | Add-Member -MemberType ScriptMethod -Name ToXml -Value { return $this.Xml }
+  return $event
+}
+$script:events = @(
+  (New-PolicyEvent ($since.AddSeconds(1)) '0' '0'),
+  (New-PolicyEvent ($since.AddSeconds(2)) '1' '5'),
+  (New-PolicyEvent ($since.AddSeconds(3)) '1' '0')
+)
+function Get-WinEvent {
+  [CmdletBinding()] param([hashtable]$FilterHashtable)
+  if ($FilterHashtable.LogName -ne 'Microsoft-Windows-GroupPolicy/Operational' -or $FilterHashtable.Id -ne 8000 -or $FilterHashtable.StartTime -ne $since) {
+    throw 'machine policy event query did not use the boot-scoped Group Policy filter'
+  }
+  return $script:events
+}
+$result = Wait-RDPMachinePolicy -Since $since -TimeoutSeconds 1 -PollIntervalSeconds 0
+if (-not $result) { throw 'machine policy readiness was not confirmed' }
+'PASS: only a successful machine policy event satisfies readiness'
+`
+	out := runPowerShellScript(t, "rdp-machine-policy-ready.ps1", script)
+	if !strings.Contains(out, "PASS: only a successful machine policy event satisfies readiness") {
+		t.Fatalf("machine Group Policy readiness did not select the successful machine event\n%s", out)
+	}
+}
+
 func TestWindowsRDPSessionHelper_LogsOffConnectedConsoleButNotPendingRDP(t *testing.T) {
 	script := `$ErrorActionPreference = 'Stop'
 ` + rdpSessionHelper(t) + `
