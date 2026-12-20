@@ -111,7 +111,7 @@ export function Overview({ onNavigate }: { onNavigate?: (tab: "accounts" | "sess
     <AdminPage
       className={overviewPageClass}
       title={t("overview.title")}
-      hints={[t("overview.hint")]}
+      subtitle={t("overview.hint")}
       actions={<Button variant="secondary" onClick={() => setRefreshKey((key) => key + 1)}>{t("overview.refresh")}</Button>}
     >
       <section className={welcomeClass} aria-label={t("overview.welcome.aria")}>
