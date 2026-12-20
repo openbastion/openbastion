@@ -151,7 +151,7 @@ export function AppShell({
       const next = tabOrder[index];
       if (next && tabAllowed(capabilities, next)) chooseTab(next);
     },
-    destinationCount: 6,
+    destinationCount: 7,
     suspended: paletteOpen || preferencesOpen,
   });
 

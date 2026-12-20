@@ -48,7 +48,9 @@ export function PageHead({
   return (
     <header data-slot="page-header" className={pageHeaderClass}>
       <div data-slot="page-heading" className={pageHeadingClass}>
-        <h2 tabIndex={-1} data-confirm-focus-fallback>{title}</h2>
+        {/* The page's one h1: the navigation's group titles are h2, so the outline reads page, then
+            groups. Its size and weight are pinned to what the <h2> computed, so no screen moves. */}
+        <h1 tabIndex={-1} data-confirm-focus-fallback className="[font-size:var(--ob-font-size-page-title)] [font-weight:var(--ob-font-weight-semibold)]">{title}</h1>
         {actions ? <div data-slot="page-actions" className={pageActionsClass}>{actions}</div> : null}
       </div>
       {subtitle ? <p data-slot="page-subtitle" className={pageSubtitleClass}>{subtitle}</p> : null}

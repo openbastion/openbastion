@@ -125,4 +125,19 @@ describe("ADR-0073 UX-05 — préférences opérateur", () => {
       Storage.prototype.setItem = original;
     }
   });
+
+  it("reaches the seventh destination with Alt+Shift+7 and announces the whole range", async () => {
+    window.localStorage.clear();
+    await signIn();
+    await openPreferences();
+    const dialog = screen.getByRole("dialog", { name: "Préférences et raccourcis" });
+    // Seven destinations, seven shortcuts: the help text used to stop at 1–6.
+    expect(within(dialog).getByText("1–7")).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Annuler" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    const navigation = screen.getByRole("navigation", { name: "Sections" });
+    fireEvent.keyDown(screen.getByRole("main"), { key: "7", code: "Digit7", altKey: true, shiftKey: true });
+    await waitFor(() => expect(within(navigation).getByRole("button", { name: "Paramètres" }).getAttribute("aria-current")).toBe("page"));
+  });
 });

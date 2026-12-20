@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { Api } from "../shared/api";
 import { App, BrowserApp } from "./App";
 import { changeLanguage } from "../shared/i18n/language";
@@ -177,5 +177,44 @@ describe("User Portal — UP-01", () => {
     await waitFor(() => expect(document.documentElement.dataset.theme).toBe("dark"));
     expect(window.localStorage.getItem("openbastion.portal.theme")).toBe("dark");
     expect(window.localStorage.length).toBe(1);
+  });
+
+  it("opens the portal's navigation from the phone's bar, gives the focus back on Escape, and closes it on a destination", async () => {
+    const { api } = fakeApi({ "POST /auth/login": { body: { accessToken: token } }, "GET /me/accounts": { body: { accounts: [], truncated: false } } });
+    render(<App api={api} />);
+    signIn();
+    await screen.findByRole("heading", { name: "Mon espace" });
+    // Below 761 px the shared sidebar is a drawer (AppSidebar): without this control the portal's
+    // destinations cannot be reached at all on a phone.
+    const open = screen.getByRole("button", { name: "Ouvrir la navigation" });
+    expect(open.getAttribute("aria-expanded")).toBe("false");
+    expect(open.getAttribute("aria-controls")).toBe("portal-navigation");
+    fireEvent.click(open);
+    const drawer = screen.getByRole("dialog", { name: "Navigation du portail" });
+    expect(drawer.getAttribute("aria-modal")).toBe("true");
+    expect(screen.getByRole("main").hasAttribute("inert")).toBe(true);
+    expect(screen.getByRole("button", { name: "Fermer la navigation" }).getAttribute("aria-expanded")).toBe("true");
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(document.activeElement).toBe(open);
+    // A destination closes the drawer and renders its screen.
+    fireEvent.click(open);
+    fireEvent.click(within(screen.getByRole("navigation", { name: "Rubriques" })).getByText("Ressources"));
+    await screen.findByRole("heading", { name: "Mes ressources" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("offers the AGPL source and licence in the connected shell's footer (ADR-0167, family 19)", async () => {
+    const { api } = fakeApi({ "POST /auth/login": { body: { accessToken: token } }, "GET /me/accounts": { body: { accounts: [], truncated: false } } });
+    render(<App api={api} />);
+    signIn();
+    await screen.findByRole("heading", { name: "Mon espace" });
+    // The Admin UI's footer (LegalNotice), in the portal's own words: a signed-in user reads the
+    // offer of source where the Admin UI shows it, not only on the sign-in page's brand panel.
+    const footer = screen.getByRole("contentinfo", { name: "Informations légales" });
+    expect(footer.textContent).toContain("GNU Affero General Public License v3.0");
+    expect(footer.parentElement?.getAttribute("data-slot")).toBe("app-workspace");
+    expect(within(footer).getByRole("link", { name: /Code source/ }).getAttribute("href")).toContain("github.com/openbastion/openbastion");
+    expect(within(footer).getByRole("link", { name: "Texte de la licence" }).getAttribute("href")).toContain("/LICENSE");
   });
 });

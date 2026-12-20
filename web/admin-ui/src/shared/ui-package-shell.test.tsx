@@ -169,7 +169,9 @@ describe("@openbastion/ui — AppShell structure (ADR-0137 §8, incrément 3)", 
         <p>Contenu</p>
       </AppPage>,
     );
-    const heading = screen.getByRole("heading", { level: 2, name: "Comptes" });
+    // The page's one h1: the navigation's group titles are h2, so the outline reads page, then groups.
+    const heading = screen.getByRole("heading", { level: 1, name: "Comptes" });
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
     expect(heading.getAttribute("tabindex")).toBe("-1");
     expect(screen.getByText("Les comptes du coffre").getAttribute("data-slot")).toBe("page-subtitle");
     expect(screen.getByText("Le secret n’est jamais rendu").getAttribute("data-slot")).toBe("hint");
@@ -193,5 +195,18 @@ describe("@openbastion/ui — AppShell structure (ADR-0137 §8, incrément 3)", 
     render(<PageHead title="Comptes" hints={["Un", "Deux"]} />);
     const summary = document.querySelector('[data-slot="page-hints"] > summary');
     expect(summary?.className).toBe(pageHintsSummaryClass);
+  });
+
+  it("gives the Admin UI's screen its one h1, as the User Portal's screens have (WCAG 1.3.1)", () => {
+    render(
+      <>
+        <PageHead title="Comptes" subtitle="Les comptes du coffre" />
+        <nav aria-label="Sections"><h2>Espace de travail</h2></nav>
+      </>,
+    );
+    const titles = screen.getAllByRole("heading", { level: 1 });
+    expect(titles.map((title) => title.textContent)).toEqual(["Comptes"]);
+    // The navigation's group stays a level below the page's title.
+    expect(screen.getByRole("heading", { level: 2, name: "Espace de travail" })).toBeTruthy();
   });
 });

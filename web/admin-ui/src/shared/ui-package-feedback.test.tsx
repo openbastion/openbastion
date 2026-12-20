@@ -144,5 +144,7 @@ describe("generic refusal pages", () => {
     render(<><AppForbiddenPage title="Accès refusé" detail="Droit : a.b" /><AppNotFoundPage title="Introuvable" detail="Adresse inconnue" /></>);
     expect(screen.getByRole("alert").textContent).toContain("Droit : a.b");
     expect(screen.getByText("Introuvable").closest("[data-status]")?.getAttribute("data-status")).toBe("404");
+    // A refusal replaces the page it refuses, so its title is the screen's own h1 (audit C4).
+    expect(screen.getAllByRole("heading", { level: 1 }).map((heading) => heading.textContent)).toEqual(["Accès refusé", "Introuvable"]);
   });
 });

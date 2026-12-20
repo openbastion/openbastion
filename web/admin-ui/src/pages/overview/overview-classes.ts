@@ -9,12 +9,13 @@ import { cn } from "@openbastion/ui";
 // `align-content: start` and `justify-self: start` are written as properties: Tailwind's own
 // utilities for them give `flex-start`, which a grid item computes differently.
 
-// The page itself: what `[data-slot="page"]:has(.dashboard-welcome)` gave its header and its hint.
+// The page itself: what `[data-slot="page"]:has(.dashboard-welcome)` gave its header. Its opening
+// sentence is the page's subtitle, in the shared class: the hint style drew it with the tertiary
+// token, 2.4:1 on a light surface, where the subtitle keeps 5.7:1 (WCAG AA) in both themes.
 export const overviewPageClass = [
   "gap-[1.25rem]",
   "[&_[data-slot=page-header]]:mb-0",
-  "[&_[data-slot=page-header]_h2]:text-[1.625rem] [&_[data-slot=page-header]_h2]:[font-weight:var(--ob-font-weight-bold)]",
-  "[&_[data-slot=hint]]:max-w-[62rem] [&_[data-slot=hint]]:text-[0.78rem]",
+  "[&_[data-slot=page-header]_h1]:text-[1.625rem] [&_[data-slot=page-header]_h1]:[font-weight:var(--ob-font-weight-bold)]",
 ].join(" ");
 
 export const welcomeClass = [

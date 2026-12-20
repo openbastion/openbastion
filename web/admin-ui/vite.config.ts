@@ -7,7 +7,13 @@ import react from "@vitejs/plugin-react";
 // Unset (every other environment, including `vite build`), nothing below applies.
 const preview = process.env.BASE44_PREVIEW_MODE === "1";
 const gateway = process.env.BASE44_GATEWAY_URL ?? "http://api-gateway:8080";
-const apiPaths = ["/auth", "/sessions", "/vault", "/policies", "/reports", "/healthz"];
+// `/me` is the User Portal's own read surface (ADR-0196): the portal is relayed below, so its API
+// has to reach the Gateway through here too.
+const apiPaths = ["/auth", "/sessions", "/vault", "/policies", "/reports", "/healthz", "/me"];
+// The User Portal is served by the Gateway under /portal/ (ADR-0185), on its own port in the
+// sandbox — which the preview does not expose. Relaying it here keeps ONE entry point, as in
+// production, and makes the portal visible and verifiable in the preview.
+const portalPath = "/portal";
 // The preview proxy reaches this server as 3000-<sandbox id>.<sandbox domain>: Vite refuses an
 // unknown Host, so that domain (and the public suffix) is allowed — nothing wider.
 const previewHosts = [process.env.BASE44_SANDBOX_HOST_DOMAIN, process.env.BASE44_PUBLIC_HOST_SUFFIX]
@@ -37,16 +43,21 @@ export default defineConfig({
         host: "0.0.0.0",
         port: 3000,
         allowedHosts: previewHosts,
-        proxy: Object.fromEntries(apiPaths.map((p) => [p, {
-          target: gateway,
-          ws: p === "/sessions",
-          // ADR-0137: a screen is addressable at the root here (/sessions is also an API path). A
-          // browser navigation (document request) gets the app; fetch/XHR calls still reach the Gateway.
-          bypass: (req: { headers: Record<string, string | string[] | undefined> }) =>
-            req.headers["sec-fetch-dest"] === "document" || (req.headers.accept ?? "").toString().startsWith("text/html")
-              ? "/index.html"
-              : undefined,
-        }])),
+        proxy: {
+          ...Object.fromEntries(apiPaths.map((p) => [p, {
+            target: gateway,
+            ws: p === "/sessions",
+            // ADR-0137: a screen is addressable at the root here (/sessions is also an API path). A
+            // browser navigation (document request) gets the app; fetch/XHR calls still reach the Gateway.
+            bypass: (req: { headers: Record<string, string | string[] | undefined> }) =>
+              req.headers["sec-fetch-dest"] === "document" || (req.headers.accept ?? "").toString().startsWith("text/html")
+                ? "/index.html"
+                : undefined,
+          }])),
+          // Every /portal request goes to the Gateway: its HTML, its assets and its API, exactly as
+          // the Gateway serves them, so the portal keeps the origin it has in production.
+          [portalPath]: { target: gateway },
+        },
       }
     : undefined,
   build: {

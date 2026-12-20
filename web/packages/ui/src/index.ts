@@ -1,4 +1,5 @@
 export { cn } from "./lib/cn";
+export { legalSource, type LegalSource } from "./lib/legal-source";
 export { formActionsClass, hintClass, mutedTextClass, pageActionsClass, pageClass, pageHeaderClass, pageHeadingClass, pageHintsClass, pageHintsSummaryClass, pageSubtitleClass, visuallyHiddenClass } from "./lib/page-classes";
 export { dataTableClass, detailListClass, filterBarClass, filterHelpClass, savedViewFormClass, savedViewsClass, tableWrapClass } from "./lib/data-classes";
 export {
@@ -72,6 +73,7 @@ export {
   AppHeader, type AppHeaderProps,
   AppBreadcrumbs, breadcrumbTrailClass, type AppBreadcrumbsProps,
   AppContent, type AppContentProps,
+  AppLegalNotice, legalNoticeClass, type AppLegalNoticeLink, type AppLegalNoticeProps,
   AppPage, AppPageHead, type AppPageProps, type AppPageHeadProps,
   AppBrandMark,
   brandMarkClass,
