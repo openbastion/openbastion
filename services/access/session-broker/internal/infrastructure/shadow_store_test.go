@@ -138,6 +138,52 @@ func TestPostgresShadowStore_LifecycleAndCumulativeBudgetAreBoundToSessionMAC(t 
 	}
 }
 
+// halfMicrosecond returns t on an even microsecond plus exactly 500ns: Go's Round goes up
+// there, PostgreSQL rounds half to even (down). Hosts whose wall clock ticks in 100ns steps,
+// such as Hyper-V guests, produce such instants on every tenth reading.
+func halfMicrosecond(t time.Time) time.Time {
+	t = t.UTC().Truncate(2 * time.Microsecond)
+	return t.Add(500 * time.Nanosecond)
+}
+
+func TestPostgresShadowStore_LifecycleSurvivesTimestampsBetweenTwoMicroseconds(t *testing.T) {
+	db := testDB(t)
+	store := infrastructure.NewPostgresStore(db, testMetadataKey)
+	ctx := context.Background()
+	session, request := createShadowFixture(t, store)
+	request.RequestedAt = halfMicrosecond(request.RequestedAt)
+	if err := store.CreateShadowRequest(ctx, request); err != nil {
+		t.Fatalf("create Shadow request: %v", err)
+	}
+	if _, _, err := store.CurrentShadowRequest(ctx, session.ID); err != nil {
+		t.Fatalf("read request created at a half microsecond: %v", err)
+	}
+	decidedAt := halfMicrosecond(request.RequestedAt.Add(time.Second))
+	if changed, err := store.DecideShadowRequest(ctx, session.ID, request.ID, request.RequesterUserID, domain.ShadowDecisionApprove, decidedAt); err != nil || !changed {
+		t.Fatalf("approve request at a half microsecond: changed=%v err=%v", changed, err)
+	}
+	if _, err := store.ReserveShadowBudget(ctx, session.ID, request.ID, 600, halfMicrosecond(decidedAt.Add(time.Second))); err != nil {
+		t.Fatalf("reserve after a half-microsecond decision: %v", err)
+	}
+	startedAt := halfMicrosecond(decidedAt.Add(2 * time.Second))
+	if changed, err := store.StartShadowObservation(ctx, session.ID, request.ID, uniqueShadowLeaseID(t), halfMicrosecond(startedAt.Add(10*time.Minute)), startedAt); err != nil || !changed {
+		t.Fatalf("start observation at a half microsecond: changed=%v err=%v", changed, err)
+	}
+	if _, _, err := store.GetShadowRequest(ctx, session.ID, request.ID); err != nil {
+		t.Fatalf("read active request started at a half microsecond: %v", err)
+	}
+	if _, changed, err := store.EndShadowObservation(ctx, session.ID, request.ID, domain.ShadowRevoked, "requester_revoked", halfMicrosecond(startedAt.Add(time.Minute))); err != nil || !changed {
+		t.Fatalf("revoke observation at a half microsecond: changed=%v err=%v", changed, err)
+	}
+	got, _, err := store.CurrentShadowRequest(ctx, session.ID)
+	if err != nil {
+		t.Fatalf("read request revoked at a half microsecond: %v", err)
+	}
+	if got.Status != domain.ShadowRevoked {
+		t.Fatalf("status = %q, want %q", got.Status, domain.ShadowRevoked)
+	}
+}
+
 func TestPostgresShadowStore_TamperedProjectionFailsClosed(t *testing.T) {
 	db := testDB(t)
 	store := infrastructure.NewPostgresStore(db, testMetadataKey)

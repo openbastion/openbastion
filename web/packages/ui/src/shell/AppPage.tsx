@@ -16,7 +16,9 @@ export function AppPageHead({ title, subtitle, hints = [], hintsLabel = "Consign
   return (
     <header data-slot="page-header" className={pageHeaderClass}>
       <div data-slot="page-heading" className={pageHeadingClass}>
-        <h2 tabIndex={-1} data-confirm-focus-fallback>{title}</h2>
+        {/* One h1 per screen (ADR-0137, ADR-0167): the navigation's group titles are h2, so the
+            outline reads page, then groups. Size and weight are the ones the <h2> computed. */}
+        <h1 tabIndex={-1} data-confirm-focus-fallback className="[font-size:var(--ob-font-size-page-title)] [font-weight:var(--ob-font-weight-semibold)]">{title}</h1>
         {actions ? <div data-slot="page-actions" className={pageActionsClass}>{actions}</div> : null}
       </div>
       {subtitle ? <p data-slot="page-subtitle" className={pageSubtitleClass}>{subtitle}</p> : null}

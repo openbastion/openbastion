@@ -161,6 +161,7 @@ func (s *PostgresStore) currentShadowState(ctx context.Context, q querier, sess 
 }
 
 func (s *PostgresStore) writeShadowState(ctx context.Context, tx *sql.Tx, sess *domain.Session, request *domain.ShadowRequest, budget *domain.ShadowBudget) error {
+	domain.TruncateShadowTimes(request, budget)
 	if err := domain.ValidateShadowState(*request, *budget); err != nil {
 		return err
 	}
@@ -251,6 +252,8 @@ func (s *PostgresStore) CreateShadowRequest(ctx context.Context, request *domain
 	if request == nil {
 		return domain.ErrInvalidShadowRequest
 	}
+	// Store exactly the times that writeShadowState hashes (ADR-0116).
+	domain.TruncateShadowTimes(request, nil)
 	if err := request.Validate(); err != nil {
 		return err
 	}
@@ -379,6 +382,8 @@ func (s *PostgresStore) mutateShadowStateWithAuditOnce(ctx context.Context, sess
 	if err := mutate(sess, r, b); err != nil {
 		return false, err
 	}
+	// Store exactly the times that writeShadowState hashes (ADR-0116).
+	domain.TruncateShadowTimes(r, b)
 	if r.Revision != oldRequestRevision {
 		if err := persistShadowRequest(ctx, tx, r, oldRequestRevision); err != nil {
 			return false, err

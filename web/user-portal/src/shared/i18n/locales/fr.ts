@@ -31,8 +31,22 @@ const fr = {
   skip: "Aller au contenu",
   nav: { label: "Navigation du portail", sections: "Rubriques", main: "Espace personnel", home: "Accueil", homeDescription: "Votre espace et la synthèse de vos accès", resources: "Ressources", resourcesDescription: "Les comptes sur lesquels vos politiques autorisent une session", requests: "Demandes", requestsDescription: "Demander un accès et suivre vos demandes", approvals: "Approbations", approvalsDescription: "Les demandes que vous pouvez décider", sessions: "Sessions", sessionsDescription: "Vos sessions, les observations en cours et les notifications de sécurité", activity: "Activité", activityDescription: "Ce que vous avez fait, et les connexions refusées sous votre nom", profile: "Profil", profileDescription: "Votre identité et votre second facteur" },
   sidebar: { expand: "Déplier la navigation", collapse: "Replier la navigation" },
+  // The phone's navigation drawer: the sidebar is off-canvas below 761 px, and this button is the
+  // only way to open it (the Admin UI's header does the same).
+  menu: { open: "Ouvrir la navigation", close: "Fermer la navigation" },
   theme: { label: "Thème", system: "Système", light: "Clair", dark: "Sombre" },
   signOut: "Se déconnecter",
+  // The AGPL source and licence notice of the connected shell (ADR-0167, family 19): the Admin UI
+  // renders the same footer, with the same words. The licence line names the licence, it is not
+  // translated; the source link carries the revision the portal was built from.
+  legal: {
+    aria: "Informations légales",
+    linksAria: "Licence et code source",
+    notice: "© 2026 OpenBastion — GNU Affero General Public License v3.0 (AGPL-3.0-only)",
+    source: (revision: string) => `Code source · ${revision}`,
+    sourceUnknown: "Code source (révision non identifiée)",
+    license: "Texte de la licence",
+  },
   // The sign-in, drawn by @openbastion/auth-ui (ADR-0165): the account's form, then the second
   // factor the server asks for (ADR-0062, ADR-0065, ADR-0066).
   auth: {

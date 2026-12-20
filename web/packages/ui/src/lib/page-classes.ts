@@ -13,9 +13,9 @@
 export const pageClass = [
   "grid gap-[1rem] min-w-0",
   "[&:has([data-slot=reference-metrics])]:[display:grid] [&:has([data-slot=reference-metrics])]:[gap:1.1rem]",
-  "[&:has([data-slot=reference-metrics])_[data-slot=page-header]_h2]:[font-size:var(--ob-reference-page-title-size)]",
-  "[&:has([data-slot=reference-metrics])_[data-slot=page-header]_h2]:[font-weight:var(--ob-font-weight-bold)]",
-  "[&:has([data-slot=reference-metrics])_[data-slot=page-header]_h2]:[letter-spacing:var(--ob-reference-page-title-tracking)]",
+  "[&:has([data-slot=reference-metrics])_[data-slot=page-header]_h1]:[font-size:var(--ob-reference-page-title-size)]",
+  "[&:has([data-slot=reference-metrics])_[data-slot=page-header]_h1]:[font-weight:var(--ob-font-weight-bold)]",
+  "[&:has([data-slot=reference-metrics])_[data-slot=page-header]_h1]:[letter-spacing:var(--ob-reference-page-title-tracking)]",
   "[&:has([data-slot=reference-metrics])_[data-slot=page-header]]:[margin-bottom:0]",
 ].join(" ");
 export const pageHeaderClass = "grid gap-[0.35rem] min-w-0";
