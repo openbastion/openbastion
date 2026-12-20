@@ -36,6 +36,17 @@ const fr = {
   menu: { open: "Ouvrir la navigation", close: "Fermer la navigation" },
   theme: { label: "Thème", system: "Système", light: "Clair", dark: "Sombre" },
   signOut: "Se déconnecter",
+  // The AGPL source and licence notice of the connected shell (ADR-0167, family 19): the Admin UI
+  // renders the same footer, with the same words. The licence line names the licence, it is not
+  // translated; the source link carries the revision the portal was built from.
+  legal: {
+    aria: "Informations légales",
+    linksAria: "Licence et code source",
+    notice: "© 2026 OpenBastion — GNU Affero General Public License v3.0 (AGPL-3.0-only)",
+    source: (revision: string) => `Code source · ${revision}`,
+    sourceUnknown: "Code source (révision non identifiée)",
+    license: "Texte de la licence",
+  },
   // The sign-in, drawn by @openbastion/auth-ui (ADR-0165): the account's form, then the second
   // factor the server asks for (ADR-0062, ADR-0065, ADR-0066).
   auth: {

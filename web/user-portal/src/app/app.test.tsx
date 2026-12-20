@@ -203,4 +203,18 @@ describe("User Portal — UP-01", () => {
     await screen.findByRole("heading", { name: "Mes ressources" });
     expect(screen.queryByRole("dialog")).toBeNull();
   });
+
+  it("offers the AGPL source and licence in the connected shell's footer (ADR-0167, family 19)", async () => {
+    const { api } = fakeApi({ "POST /auth/login": { body: { accessToken: token } }, "GET /me/accounts": { body: { accounts: [], truncated: false } } });
+    render(<App api={api} />);
+    signIn();
+    await screen.findByRole("heading", { name: "Mon espace" });
+    // The Admin UI's footer (LegalNotice), in the portal's own words: a signed-in user reads the
+    // offer of source where the Admin UI shows it, not only on the sign-in page's brand panel.
+    const footer = screen.getByRole("contentinfo", { name: "Informations légales" });
+    expect(footer.textContent).toContain("GNU Affero General Public License v3.0");
+    expect(footer.parentElement?.getAttribute("data-slot")).toBe("app-workspace");
+    expect(within(footer).getByRole("link", { name: /Code source/ }).getAttribute("href")).toContain("github.com/openbastion/openbastion");
+    expect(within(footer).getByRole("link", { name: "Texte de la licence" }).getAttribute("href")).toContain("/LICENSE");
+  });
 });

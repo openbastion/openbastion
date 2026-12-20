@@ -11,6 +11,16 @@ export default defineConfig({
   // brand files of the design-tokens package, the single source shared with the other application.
   // No web manifest: the Gateway's policy has no manifest-src, and is not relaxed for one.
   publicDir: "../packages/design-tokens/brand/app-icons",
+  // The AGPL offer of source of this build (legalSource, @openbastion/ui): the same stamp as the
+  // Admin UI's build, so the footer names the revision the portal was built from.
+  define: {
+    __OPENBASTION_SOURCE_REPOSITORY__: JSON.stringify(
+      process.env.OPENBASTION_SOURCE_REPOSITORY ?? "https://github.com/openbastion/openbastion",
+    ),
+    __OPENBASTION_SOURCE_REVISION__: JSON.stringify(
+      process.env.OPENBASTION_SOURCE_REVISION ?? process.env.GITHUB_SHA ?? "unknown",
+    ),
+  },
   plugins: [react()],
   resolve: { dedupe: ["react", "react-dom"], preserveSymlinks: true },
   build: {

@@ -68,8 +68,21 @@ avec leur explication (ADR-0131), et les cartes sans contrat public disent ce qu
 | **P3** | C7 — `portal.css` en utilitaires Tailwind | Une seule façon d'écrire le style | Oui, écran par écran |
 | **P3** | C8 — documenter l'écart de navigation entre les deux applications | Évite de le « corriger » par erreur | Document seul |
 
-Livré dans cet incrément : **P0 (C1, C2)** et **P1 (C3, C9)**. Les autres restent ouverts et sont
-consignés ici pour les incréments suivants.
+Livré dans l'incrément 1 : **P0 (C1, C2)** et **P1 (C3, C9)**. Livré dans l'incrément 2 : **P2
+(C4, C5)** et **P3 (C6)**. Reste ouvert : **P3 (C7)**, la migration de `portal.css` vers les
+utilitaires Tailwind, écran par écran — aucun défaut visible, donc rien qui presse. **C8** est
+tranché ci-dessous.
+
+### C8 — l'écart de navigation entre les deux applications est un choix, pas un oubli
+
+L'Admin UI porte un fil d'Ariane et une recherche globale (`Ctrl`/`⌘` + `K`) ; le portail n'a ni
+l'un ni l'autre. Décision : **garder l'écart**. Le portail n'a que deux niveaux (une destination,
+puis l'écran d'une session) : un fil d'Ariane y répéterait le titre de la page. Et la palette de
+l'Admin UI ouvre des commandes d'administration — créer un compte, changer une politique, chercher
+une session par identifiant — qui n'ont pas cours dans un portail dont les capacités sont celles de
+l'utilisateur final. Ce que le portail garde : la navigation adressable, la barre de titre sur
+téléphone et le lien d'évitement. Si une recherche globale y est un jour demandée, elle partira d'un
+besoin propre (retrouver une ressource, une session) et non d'une copie de celle de l'Admin UI.
 
 ## 4. Hors périmètre, et pourquoi
 
@@ -79,8 +92,23 @@ clés d'API. La règle du dépôt (ADR-0131, proposition UI/UX § 0) interdit d'
 grisée ou une donnée d'exemple : une capacité absente ne s'annonce pas. Les ajouter demande d'abord
 un ADR et une route publique par module, pas un écran.
 
-## 5. Vérification de l'incrément
+## 5. Vérification des incréments
 
-Voir la section « Vérification » de la pull request : `make ui-test`, `make ui-build`, captures de
-l'Admin UI et du portail aux largeurs 1440, 768 et 375 px, thème clair et sombre, et lecture du
-journal de la console.
+**Incrément 1** (navigation mobile du portail, portail relayé, un seul `h1` par écran, introduction
+lisible) : voir la section « Vérification » de la pull request — tests des deux applications,
+constructions, neuf écrans connectés de l'Admin UI et le portail aux largeurs 1440, 768 et 375 px,
+thème clair et sombre, journal de la console.
+
+**Incrément 3** (titres des refus, pied légal du portail, septième raccourci) :
+
+| Ce qui est vérifié | Comment | Résultat |
+|---|---|---|
+| Un refus 403 porte un titre de niveau titre | Compte `auditor`, `access/accounts` ouvert dans le navigateur | un seul `h1`, « Accès refusé », dans l'alerte `data-status="403"` |
+| Un 404 porte un titre de niveau titre | Adresse inconnue ouverte dans le navigateur | un seul `h1`, « Page introuvable » |
+| Le portail connecté porte les mentions AGPL | Compte `operator`, pied de la coque | `contentinfo` « Informations légales » : la ligne AGPL et deux liens (code source, licence), troisième élément de la grille de la coque |
+| Ce pied est lisible et ne déborde pas | Contraste calculé sur les styles calculés, 375 px | 6,2:1 (AA) ; `scrollWidth` = `clientWidth` = 375 |
+| Septième raccourci | `preferences.test.tsx` | `Alt+Maj+7` atteint Paramètres ; le dialogue annonce `1–7` |
+| Suites et constructions | `npm test` et `npm run build` des deux applications | Admin UI 70 fichiers / 550 tests, portail 22 fichiers / 335 tests, deux constructions réussies |
+
+Le pied légal portait le jeton `text-fg-tertiary`, celui de C9 : **2,4:1** en thème clair. Il passe au
+jeton secondaire dans le composant partagé, donc dans les deux applications.

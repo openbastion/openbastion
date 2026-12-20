@@ -122,7 +122,7 @@ export function OperatorPreferencesDialog({
             <h3 id="shortcut-help-title">{t("preferences.shortcuts.title")}</h3>
             <dl>
               <div><dt>{t("preferences.shortcuts.palette")}</dt><dd><kbd>Ctrl</kbd> / <kbd>⌘</kbd> + <kbd>K</kbd></dd></div>
-              <div><dt>{t("preferences.shortcuts.section")}</dt><dd><kbd>Alt</kbd> + <kbd>{t("preferences.shortcuts.shiftKey")}</kbd> + <kbd>1–6</kbd></dd></div>
+              <div><dt>{t("preferences.shortcuts.section")}</dt><dd><kbd>Alt</kbd> + <kbd>{t("preferences.shortcuts.shiftKey")}</kbd> + <kbd>1–7</kbd></dd></div>
               <div><dt>{t("preferences.shortcuts.close")}</dt><dd><kbd>{t("preferences.shortcuts.escapeKey")}</kbd></dd></div>
             </dl>
             <p data-slot="hint" className={hintClass}>{t("preferences.shortcuts.hint")}</p>

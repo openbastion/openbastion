@@ -299,7 +299,7 @@ ui-test: ui-icons ui-tokens-test ## Admin UI et User Portal : tests Vitest (ADR-
 	cd web/user-portal && npm ci --no-audit --no-fund && npm test
 ui-build: ui-icons ui-tokens-test ## Admin UI et User Portal : construction (ADR-0036)
 	cd web/admin-ui && OPENBASTION_SOURCE_REVISION=${OPENBASTION_SOURCE_REVISION:-$(GIT_SHA_FULL)} npm ci --no-audit --no-fund && OPENBASTION_SOURCE_REVISION=${OPENBASTION_SOURCE_REVISION:-$(GIT_SHA_FULL)} npm run build
-	cd web/user-portal && npm ci --no-audit --no-fund && npm run build
+	cd web/user-portal && OPENBASTION_SOURCE_REVISION=${OPENBASTION_SOURCE_REVISION:-$(GIT_SHA_FULL)} npm ci --no-audit --no-fund && OPENBASTION_SOURCE_REVISION=${OPENBASTION_SOURCE_REVISION:-$(GIT_SHA_FULL)} npm run build
 
 ## Les vulnérabilités connues (ADR-0052) : govulncheck, épinglé, sur chaque module du go.work
 ## (une vulnérabilité dont le code est appelé fait échouer), puis audit npm strict sur les lockfiles (Admin UI, User Portal, icônes).

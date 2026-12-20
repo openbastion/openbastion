@@ -3,6 +3,7 @@ import { AppHeader, AppMobileNavigation, AppNavigation, AppShell, AppSidebar, Ap
 import { Approval, AuditTrail, ChevronLeft, SessionApproval as Decide, ChevronRight, Dashboard, Menu, PrivilegedAccess, Session, Shield, User } from "@openbastion/icons";
 import { Who } from "../shared/api";
 import { text } from "../shared/text";
+import { LegalNotice } from "../shared/LegalNotice";
 import { LanguageSwitcher } from "../shared/i18n/LanguageSwitcher";
 
 // The portal places its skip link out of the viewport to the left, and brings it in on focus, under the
@@ -18,7 +19,9 @@ export type Destination = "home" | "resources" | "requests" | "sessions" | "appr
 
 // The portal's workspace, on the shared shell (ADR-0075 § 3.1): its own destinations, labels and
 // state; the shell renders structure only. A destination appears with the lot that delivers it —
-// a capability the API does not offer yet stays absent (ADR-0075 § 9).
+// a capability the API does not offer yet stays absent (ADR-0075 § 9). No breadcrumb and no command
+// palette, unlike the Admin UI: the portal has two levels, and the Admin UI's commands are not its
+// own (docs/ui/audit-ux-ui-2026-12.md, C8).
 export function PortalShell({ who, destination, onNavigate, theme, onTheme, onSignOut, children }: {
   who: Who | null;
   destination: Destination;
@@ -86,6 +89,7 @@ export function PortalShell({ who, destination, onNavigate, theme, onTheme, onSi
           )}
         />
       )}
+      footer={<LegalNotice />}
       skipLink={<a data-slot="skip-link" className={portalSkipLinkClass} href="#main-content">{text.skip}</a>}
       sidebar={(
         <AppSidebar
