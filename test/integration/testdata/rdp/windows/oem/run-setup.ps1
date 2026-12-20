@@ -18,48 +18,62 @@ New-Item -ItemType Directory -Force $events | Out-Null
 # Keep the actively-written log outside rdp-events: the independent event exporter copies every
 # file in that directory to SMB while this startup task is appending. Publish only a closed snapshot.
 $log = 'C:\OEM\run-setup.log'
+$fallbackLog = 'C:\OEM\run-setup-fallback.log'
 $publishedLog = Join-Path $events 'run-setup.log'
+$publishedFallbackLog = Join-Path $events 'run-setup-fallback.log'
+function Write-RunSetupLogLine {
+  param([Parameter(Mandatory = $true)][string]$Path, [Parameter(Mandatory = $true)][string]$Value)
+  $stream = $null
+  $writer = $null
+  try {
+    # Readers (the diagnostics exporter) may coexist with this writer.
+    $stream = [System.IO.File]::Open($Path, [System.IO.FileMode]::Append, [System.IO.FileAccess]::Write, [System.IO.FileShare]::ReadWrite)
+    $writer = New-Object -TypeName System.IO.StreamWriter -ArgumentList @($stream, [System.Text.Encoding]::UTF8)
+    $writer.WriteLine($Value)
+    $writer.Flush()
+  } finally {
+    if ($writer) { $writer.Dispose() } elseif ($stream) { $stream.Dispose() }
+  }
+}
 function Say($text) {
   $line = "$(Get-Date -Format o) $text"
   for ($attempt = 0; $attempt -lt 5; $attempt++) {
-    $stream = $null
-    $writer = $null
     try {
-      # Readers (the diagnostics exporter) may coexist with this writer. Retry transient
-      # exclusive locks, but never let diagnostics prevent certificate setup from progressing.
-      $stream = [System.IO.File]::Open($log, [System.IO.FileMode]::Append, [System.IO.FileAccess]::Write, [System.IO.FileShare]::ReadWrite)
-      $writer = New-Object -TypeName System.IO.StreamWriter -ArgumentList @($stream, [System.Text.Encoding]::UTF8)
-      $writer.WriteLine($line)
-      $writer.Flush()
+      Write-RunSetupLogLine -Path $log -Value $line
       return
     } catch {
       if ($attempt -eq 4) {
-        Write-Output "run-setup log write failed; continuing setup: $($_.Exception.Message)"
+        $fallbackLine = "$(Get-Date -Format o) logging failed after 5 attempts: $($_.Exception.Message); original message: $text"
+        try {
+          # Keep fallback diagnostics outside rdp-events while the primary log is unavailable.
+          Write-RunSetupLogLine -Path $fallbackLog -Value $fallbackLine
+        } catch {
+          Write-Output "run-setup logging fallback failed: $($_.Exception.Message)"
+        }
         return
       }
       Start-Sleep -Milliseconds 100
-    } finally {
-      try {
-        if ($writer) { $writer.Dispose() } elseif ($stream) { $stream.Dispose() }
-      } catch {
-        # Closing a diagnostics stream must never turn a best-effort log into a setup failure.
-      }
     }
   }
 }
 function Publish-RunSetupLog {
-  $stagedLog = 'C:\OEM\run-setup.log.publish'
-  try {
-    # Stage outside the exported directory, then atomically publish a complete, closed snapshot.
-    Copy-Item -LiteralPath $log -Destination $stagedLog -Force -ErrorAction Stop
-    Move-Item -LiteralPath $stagedLog -Destination $publishedLog -Force -ErrorAction Stop
-  } catch {
-    Remove-Item -LiteralPath $stagedLog -Force -ErrorAction SilentlyContinue
-    Write-Output "run-setup log publish failed (non-fatal): $($_.Exception.Message)"
+  foreach ($source in @(
+    @{ Path = $log; Published = $publishedLog; Staged = 'C:\OEM\run-setup.log.publish' },
+    @{ Path = $fallbackLog; Published = $publishedFallbackLog; Staged = 'C:\OEM\run-setup-fallback.log.publish' }
+  )) {
+    if (-not (Test-Path -LiteralPath $source.Path)) { continue }
+    try {
+      # Stage outside the exported directory, then atomically publish a complete, closed snapshot.
+      Copy-Item -LiteralPath $source.Path -Destination $source.Staged -Force -ErrorAction Stop
+      Move-Item -LiteralPath $source.Staged -Destination $source.Published -Force -ErrorAction Stop
+    } catch {
+      Remove-Item -LiteralPath $source.Staged -Force -ErrorAction SilentlyContinue
+      Write-Output "run-setup log publish failed (non-fatal): $($_.Exception.Message)"
+    }
   }
 }
 # What the base image's own run left must not say anything of this one.
-Remove-Item (Join-Path $events 'rdp-ready.txt'), (Join-Path $events 'base-done.txt'), $publishedLog, $log -Force -ErrorAction SilentlyContinue
+Remove-Item (Join-Path $events 'rdp-ready.txt'), (Join-Path $events 'base-done.txt'), $publishedLog, $publishedFallbackLog, $log, $fallbackLog -Force -ErrorAction SilentlyContinue
 Say 'run-setup.ps1 started'
 # An error stops the script ($ErrorActionPreference): said in the log, with the step, before it ends.
 $step = 'looking for the run material on the share'

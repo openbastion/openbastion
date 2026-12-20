@@ -511,7 +511,7 @@ func runSay(t *testing.T, function, scenario string) (string, error) {
 		}
 		t.Skip("pwsh not here (the CI runners have it)")
 	}
-	script := "$ErrorActionPreference = 'Stop'\n$log = 'C:\\OEM\\rdp-events\\run-setup.log'\n" + scenario + "\n" + function + `
+	script := "$ErrorActionPreference = 'Stop'\n$log = 'C:\\OEM\\run-setup.log'\n$fallbackLog = 'C:\\OEM\\run-setup-fallback.log'\n" + scenario + "\n" + function + `
 try { Say 'test message'; 'RETURNED' } catch { "THREW: $_" }
 $script:attempts | ForEach-Object { "ATTEMPT: $_" }
 $script:fallback | ForEach-Object { "FALLBACK: $_" }
@@ -527,8 +527,8 @@ $script:fallback | ForEach-Object { "FALLBACK: $_" }
 func TestWindowsRunSetup_LoggerRetriesSharingViolation(t *testing.T) {
 	scenario := `$script:attempts = 0
 $script:fallback = @()
-function Add-Content {
-  param([string]$LiteralPath, [string]$Value, [string]$ErrorAction)
+function Write-RunSetupLogLine {
+  param([string]$Path, [string]$Value)
   $script:attempts++
   if ($script:attempts -le 3) { throw 'file is being used by another process' }
   $script:fallback += $Value
@@ -550,11 +550,14 @@ function Start-Sleep { param([int]$Milliseconds) }
 func TestWindowsRunSetup_LoggerFailureDoesNotStopReadiness(t *testing.T) {
 	scenario := `$script:attempts = 0
 $script:fallback = @()
-function Add-Content {
-  param([string]$LiteralPath, [string]$Value, [string]$ErrorAction)
+function Write-RunSetupLogLine {
+  param([string]$Path, [string]$Value)
   $script:attempts++
-  if ($LiteralPath -like '*rdp-events*') { throw 'file is being used by another process' }
-  $script:fallback += $Value
+  if ($Path -like '*run-setup-fallback.log') {
+    $script:fallback += "FALLBACK: $Path|$Value"
+    return
+  }
+  throw 'file is being used by another process'
 }
 function Start-Sleep { param([int]$Milliseconds) }
 `
@@ -565,7 +568,10 @@ function Start-Sleep { param([int]$Milliseconds) }
 	if !strings.Contains(out, "RETURNED") || strings.Contains(out, "THREW:") {
 		t.Fatalf("an unavailable diagnostic log stopped the RDP readiness sequence\n%s", out)
 	}
-	if !strings.Contains(out, "run-setup logging fallback:") || !strings.Contains(out, "FALLBACK:") {
+	if !strings.Contains(out, "ATTEMPT: 5") {
+		t.Fatalf("the logger did not exhaust its bounded retries before falling back\n%s", out)
+	}
+	if !strings.Contains(out, "FALLBACK: C:\\OEM\\run-setup-fallback.log|") {
 		t.Fatalf("the logger did not preserve a fallback diagnostic outside rdp-events\n%s", out)
 	}
 }
