@@ -3,6 +3,8 @@ export const en: Record<string, string> = {
   "Aller au contenu": "Skip to content",
   "Portail": "Portal",
   "Navigation du portail": "Portal navigation",
+  "Ouvrir la navigation": "Open navigation",
+  "Fermer la navigation": "Close navigation",
   "Rubriques": "Sections",
   "Espace personnel": "My workspace",
   "Accueil": "Home",

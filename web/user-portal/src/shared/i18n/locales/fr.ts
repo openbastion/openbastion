@@ -31,6 +31,9 @@ const fr = {
   skip: "Aller au contenu",
   nav: { label: "Navigation du portail", sections: "Rubriques", main: "Espace personnel", home: "Accueil", homeDescription: "Votre espace et la synthèse de vos accès", resources: "Ressources", resourcesDescription: "Les comptes sur lesquels vos politiques autorisent une session", requests: "Demandes", requestsDescription: "Demander un accès et suivre vos demandes", approvals: "Approbations", approvalsDescription: "Les demandes que vous pouvez décider", sessions: "Sessions", sessionsDescription: "Vos sessions, les observations en cours et les notifications de sécurité", activity: "Activité", activityDescription: "Ce que vous avez fait, et les connexions refusées sous votre nom", profile: "Profil", profileDescription: "Votre identité et votre second facteur" },
   sidebar: { expand: "Déplier la navigation", collapse: "Replier la navigation" },
+  // The phone's navigation drawer: the sidebar is off-canvas below 761 px, and this button is the
+  // only way to open it (the Admin UI's header does the same).
+  menu: { open: "Ouvrir la navigation", close: "Fermer la navigation" },
   theme: { label: "Thème", system: "Système", light: "Clair", dark: "Sombre" },
   signOut: "Se déconnecter",
   // The sign-in, drawn by @openbastion/auth-ui (ADR-0165): the account's form, then the second

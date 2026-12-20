@@ -1,6 +1,6 @@
-import { ReactNode, useState } from "react";
-import { AppNavigation, AppShell, AppSidebar, AppSidebarBrand, Button, Select, cn, skipLinkClass, type AppNavigationSection, type AppThemePreference } from "@openbastion/ui";
-import { Approval, AuditTrail, ChevronLeft, SessionApproval as Decide, ChevronRight, Dashboard, PrivilegedAccess, Session, Shield, User } from "@openbastion/icons";
+import { ReactNode, useRef, useState } from "react";
+import { AppHeader, AppMobileNavigation, AppNavigation, AppShell, AppSidebar, AppSidebarBrand, Button, Select, cn, skipLinkClass, type AppNavigationSection, type AppThemePreference } from "@openbastion/ui";
+import { Approval, AuditTrail, ChevronLeft, SessionApproval as Decide, ChevronRight, Dashboard, Menu, PrivilegedAccess, Session, Shield, User } from "@openbastion/icons";
 import { Who } from "../shared/api";
 import { text } from "../shared/text";
 import { LanguageSwitcher } from "../shared/i18n/LanguageSwitcher";
@@ -8,6 +8,11 @@ import { LanguageSwitcher } from "../shared/i18n/LanguageSwitcher";
 // The portal places its skip link out of the viewport to the left, and brings it in on focus, under the
 // shared link's colours (ADR-0167, family 19; these were the portal's own .skip-link rules).
 const portalSkipLinkClass = cn(skipLinkClass, "absolute left-[-9999px] [&:focus]:left-[var(--ob-space-4,1rem)] [&:focus]:top-[var(--ob-space-4,1rem)] [&:focus]:z-[10]");
+
+// The phone's bar, below 761 px only: there the shared sidebar is a drawer, and this header holds
+// the one control that opens it. Wide screens keep the validated layout, which has no top bar.
+const mobileHeaderClass = "[@media(min-width:761px)]:hidden";
+const mobileMenuButtonClass = "inline-flex h-10 w-10 items-center justify-center rounded-sm border border-edge bg-surface text-fg [&:hover]:bg-surface-muted";
 
 export type Destination = "home" | "resources" | "requests" | "sessions" | "approvals" | "activity" | "profile";
 
@@ -24,6 +29,11 @@ export function PortalShell({ who, destination, onNavigate, theme, onTheme, onSi
   children: ReactNode;
 }) {
   const [collapsed, setCollapsed] = useState(false);
+  // Below 761 px the shared sidebar is a drawer (AppSidebar): closed until this header's button
+  // opens it, with the focus trap and the return of the focus that AppMobileNavigation provides.
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const sidebarRef = useRef<HTMLElement>(null);
+  const menuButton = useRef<HTMLButtonElement>(null);
   const sections: AppNavigationSection[] = [{
     id: "mine",
     label: text.nav.main,
@@ -37,15 +47,53 @@ export function PortalShell({ who, destination, onNavigate, theme, onTheme, onSi
       { id: "profile", label: text.nav.profile, description: text.nav.profileDescription, icon: User, active: destination === "profile" },
     ],
   }];
+  const current = sections[0].items.find((item) => item.active);
   return (
     <AppShell
       collapsed={collapsed}
+      mobileOpen={mobileOpen}
+      mobileBehavior={(
+        <AppMobileNavigation
+          open={mobileOpen}
+          onClose={() => setMobileOpen(false)}
+          containerRef={sidebarRef}
+          returnFocusRef={menuButton}
+          excludeSelector='[data-slot="sidebar-collapse-toggle"]'
+        />
+      )}
+      header={(
+        <AppHeader
+          className={mobileHeaderClass}
+          breadcrumbs={(
+            <span className="flex min-w-0 items-center gap-2 text-sm">
+              <strong className="font-semibold">{text.brand}</strong>
+              <span aria-hidden="true" className="text-fg-tertiary">/</span>
+              <strong className="min-w-0 truncate">{current?.label}</strong>
+            </span>
+          )}
+          actions={(
+            <button
+              ref={menuButton}
+              type="button"
+              className={mobileMenuButtonClass}
+              aria-label={mobileOpen ? text.menu.close : text.menu.open}
+              aria-expanded={mobileOpen}
+              aria-controls="portal-navigation"
+              onClick={() => setMobileOpen((open) => !open)}
+            >
+              <Menu size={18} />
+            </button>
+          )}
+        />
+      )}
       skipLink={<a data-slot="skip-link" className={portalSkipLinkClass} href="#main-content">{text.skip}</a>}
       sidebar={(
         <AppSidebar
+          ref={sidebarRef}
           id="portal-navigation"
           label={text.nav.label}
           collapsed={collapsed}
+          mobileOpen={mobileOpen}
           brand={(
             <AppSidebarBrand
               name={text.brand}
@@ -76,7 +124,7 @@ export function PortalShell({ who, destination, onNavigate, theme, onTheme, onSi
             </div>
           )}
         >
-          <AppNavigation label={text.nav.sections} sections={sections} collapsed={collapsed} onSelect={(id) => onNavigate(id as Destination)} />
+          <AppNavigation label={text.nav.sections} sections={sections} collapsed={collapsed} onSelect={(id) => { setMobileOpen(false); onNavigate(id as Destination); }} />
         </AppSidebar>
       )}
     >

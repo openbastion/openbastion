@@ -13,7 +13,7 @@ import { cn } from "@openbastion/ui";
 export const overviewPageClass = [
   "gap-[1.25rem]",
   "[&_[data-slot=page-header]]:mb-0",
-  "[&_[data-slot=page-header]_h2]:text-[1.625rem] [&_[data-slot=page-header]_h2]:[font-weight:var(--ob-font-weight-bold)]",
+  "[&_[data-slot=page-header]_h1]:text-[1.625rem] [&_[data-slot=page-header]_h1]:[font-weight:var(--ob-font-weight-bold)]",
   "[&_[data-slot=hint]]:max-w-[62rem] [&_[data-slot=hint]]:text-[0.78rem]",
 ].join(" ");
 

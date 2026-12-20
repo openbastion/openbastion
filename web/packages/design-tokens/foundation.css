@@ -313,6 +313,10 @@
   --ob-font-size-xl: 1.25rem;
   --ob-font-size-2xl: 1.5rem;
   --ob-font-size-3xl: 1.875rem;
+  /* The title of a screen (ADR-0137, ADR-0167): the size the page's <h2> had while the title was
+     not the page's <h1>. Kept as a token so the element's default can change without moving any
+     screen. Its weight is --ob-font-weight-semibold, as the <h2> default was. */
+  --ob-font-size-page-title: 1.4rem;
   --ob-line-height-tight: 1.2;
   --ob-line-height-normal: 1.5;
   --ob-line-height-relaxed: 1.65;

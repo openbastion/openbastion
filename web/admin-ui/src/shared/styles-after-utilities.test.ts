@@ -35,7 +35,7 @@ describe("styles.css after the utilities (ADR-0167, family 44)", () => {
   it("gives the page that holds the reference indicators its head through pageClass, at the weight of the rules it replaces", () => {
     const has = "[&:has([data-slot=reference-metrics])]";
     const head = "[&:has([data-slot=reference-metrics])_[data-slot=page-header]]";
-    const title = "[&:has([data-slot=reference-metrics])_[data-slot=page-header]_h2]";
+    const title = "[&:has([data-slot=reference-metrics])_[data-slot=page-header]_h1]";
     const classes = pageClass.split(" ");
     for (const c of [
       `${has}:[display:grid]`,

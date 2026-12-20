@@ -8,7 +8,7 @@ import { Settings } from "./Settings";
 describe("Paramètres — référence openbastion-parametres*.svg", () => {
   it("opens on Général, fills the fields the browser really knows, and leaves the rest unexposed", () => {
     render(<Settings />);
-    expect(screen.getByRole("heading", { level: 2, name: "Paramètres" })).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 1, name: "Paramètres" })).toBeTruthy();
     expect(screen.getByText("Configurez votre espace et les règles de sécurité du bastion.")).toBeTruthy();
 
     expect((screen.getByLabelText("Nom de l’organisation") as HTMLInputElement).value).toBe("—");
