@@ -117,6 +117,10 @@ func runService() {
 	}
 	audit := &infrastructure.AuditHTTPClient{BaseURL: auditURL, Client: auditClient}
 	svc := application.NewRecorderService(repo, authz, audit)
+	if _, durable := repo.(domain.CheckpointRepository); durable {
+		go checkpointEvery(svc, time.Second)
+		log.Printf("command-recorder: external recording checkpoints are mandatory; durable outbox dispatcher active")
+	}
 	// What the refused reads of one user may write to the audit (ADR-0024): a burst, then a
 	// steady rate. Read whether or not anyone is ever refused, so that a bad value is found
 	// on the day it is written.
@@ -278,4 +282,20 @@ func readSearchKey(path string) ([]byte, error) {
 		return nil, fmt.Errorf("SEARCH_AUDIT_KEY_FILE must hold %d bytes in hex (openssl rand -hex %d)", application.SearchKeyBytes, application.SearchKeyBytes)
 	}
 	return key, nil
+}
+
+// checkpointEvery drains the durable outbox after startup and on a short cadence. A failed
+// delivery stays pending with database-backed backoff; the next process resumes it.
+func checkpointEvery(svc *application.RecorderService, every time.Duration) {
+	ticker := time.NewTicker(every)
+	defer ticker.Stop()
+	for {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		err := svc.FlushPendingCheckpoints(ctx, 100)
+		cancel()
+		if err != nil {
+			log.Printf("command-recorder: pending recording checkpoints remain unconfirmed: %v", err)
+		}
+		<-ticker.C
+	}
 }

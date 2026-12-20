@@ -4,11 +4,13 @@
 package interfaces
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"log"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/openbastion/openbastion/pkg/mtls"
 	"github.com/openbastion/openbastion/services/recording-audit/audit-service/internal/application"
@@ -37,6 +39,8 @@ func NewHTTPServer(svc *application.AuditService) *HTTPServer {
 func (s *HTTPServer) Routes() *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/audit/v1/emit-event", s.handleEmitEvent)
+	mux.HandleFunc("/audit/v1/recording-checkpoints", s.handleRecordingCheckpoint)
+	mux.HandleFunc("/audit/v1/recording-checkpoints/verify", s.handleVerifyRecordingCheckpoint)
 	mux.HandleFunc("/audit/v1/verify-chain", s.handleVerifyChain)
 	mux.HandleFunc("/audit/v1/secret-injections", s.handleSecretInjectionReconciliation)
 	mux.HandleFunc("/audit/v1/reports/privileged-activity", s.handlePrivilegedActivityReport)
@@ -47,6 +51,7 @@ func (s *HTTPServer) Routes() *http.ServeMux {
 	mux.HandleFunc("/audit/v1/session-alerts/", s.handleSessionAlertDetail)
 	mux.HandleFunc("/audit/v1/session-alerts", s.handleSessionAlertList)
 	mux.HandleFunc("/healthz", s.handleHealthz)
+	mux.HandleFunc("/readyz", s.handleReadyz)
 	if s.metrics != nil {
 		mux.Handle("/metrics", s.metrics)
 	} else {
@@ -62,6 +67,20 @@ func (s *HTTPServer) Routes() *http.ServeMux {
 }
 
 func (s *HTTPServer) handleHealthz(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusOK)
+}
+
+func (s *HTTPServer) handleReadyz(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+	defer cancel()
+	if err := s.svc.Ready(ctx); err != nil {
+		http.Error(w, "audit persistence is not ready", http.StatusServiceUnavailable)
+		return
+	}
 	w.WriteHeader(http.StatusOK)
 }
 

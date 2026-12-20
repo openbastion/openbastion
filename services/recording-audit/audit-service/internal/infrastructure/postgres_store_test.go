@@ -6,9 +6,13 @@ package infrastructure_test
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/binary"
+	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -446,5 +450,59 @@ func TestPostgresStore_AppendWithDetectionCommitsBothOrNeither(t *testing.T) {
 	}
 	if _, err := db.ExecContext(ctx, `DELETE FROM audit_events WHERE id = $1`, id); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestPostgresRecordingCheckpointIdempotencyIsAtomic(t *testing.T) {
+	adminDB := testDB(t)
+	dsn := os.Getenv("TEST_DATABASE_URL")
+	schema := uniqueID("recording_checkpoint")
+	if _, err := adminDB.ExecContext(context.Background(), `CREATE SCHEMA `+schema); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = adminDB.ExecContext(context.Background(), `DROP SCHEMA `+schema+` CASCADE`) })
+	isolatedDSN := dsn
+	if strings.Contains(isolatedDSN, "?") {
+		isolatedDSN += "&search_path=" + schema
+	} else {
+		isolatedDSN += "?search_path=" + schema
+	}
+	isolatedDB, err := infrastructure.OpenPostgres(context.Background(), isolatedDSN)
+	if err != nil {
+		t.Fatalf("OpenPostgres isolated schema: %v", err)
+	}
+	t.Cleanup(func() { _ = isolatedDB.Close() })
+	store := infrastructure.NewPostgresStore(isolatedDB)
+	svc := application.NewAuditService(store)
+	checkpoint := application.RecordingCheckpoint{Version: 1, RecordingKind: "command", OperationID: "operation-postgres-1", SessionID: "session-postgres-1", LastSequence: 5, HeadMAC: make([]byte, 32)}
+	first, err := svc.EmitRecordingCheckpoint(context.Background(), "command-recorder", checkpoint)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := svc.EmitRecordingCheckpoint(context.Background(), "command-recorder", checkpoint)
+	if err != nil || second != first {
+		t.Fatalf("idempotent retry: first=%q second=%q err=%v", first, second, err)
+	}
+	checkpoint.LastSequence++
+	// Simulate a database attacker changing only the idempotency projection to match a new
+	// payload while leaving the signed event untouched. The service must verify the receipt
+	// against the signed history and refuse to acknowledge the forged mapping.
+	digest := sha256.New()
+	digest.Write([]byte("openbastion/recording-checkpoint/v1\x00"))
+	values := [][]byte{[]byte("1"), []byte("command"), []byte(checkpoint.OperationID), []byte(checkpoint.SessionID), []byte("6"), checkpoint.HeadMAC}
+	var framed [8]byte
+	for _, value := range values {
+		binary.BigEndian.PutUint64(framed[:], uint64(len(value)))
+		digest.Write(framed[:])
+		digest.Write(value)
+	}
+	if _, err := isolatedDB.ExecContext(context.Background(), `UPDATE recording_checkpoint_idempotency SET payload_digest=$2 WHERE operation_id=$1`, checkpoint.OperationID, digest.Sum(nil)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.EmitRecordingCheckpoint(context.Background(), "command-recorder", checkpoint); !errors.Is(err, domain.ErrRecordingCheckpointConflict) {
+		t.Fatalf("tampered idempotency projection: %v", err)
+	}
+	if err := svc.VerifyRecordingCheckpoint(context.Background(), "command-recorder", "command", "session-postgres-1", 5, make([]byte, 32)); err != nil {
+		t.Fatalf("verified checkpoint: %v", err)
 	}
 }

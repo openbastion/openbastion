@@ -126,3 +126,12 @@ Le payload canonique est versionné et contient exclusivement `version`, `operat
 - L'immutabilité WORM/Object Lock du stockage d'ancres demeure une propriété de déploiement à configurer et tester ; elle n'est pas créée par cet ADR.
 - Le protocole ne doit jamais exposer les clés d'intégrité ni le contenu des commandes.
 - L'Audit Service reste soumis à sa contrainte d'instance unique tant qu'un ADR distinct n'a pas résolu la sérialisation distribuée de sa chaîne.
+
+
+## État de réalisation — Lot 1
+
+- Command Recorder : outbox `recording_checkpoint_outbox`, migration 004, dispatcher avec backoff et acquittement uniquement après réponse Audit Service.
+- Audit Service : endpoint `POST /audit/v1/recording-checkpoints`, idempotence atomique en base et endpoint `POST /audit/v1/recording-checkpoints/verify` réservé au certificat Command Recorder.
+- Replay : le dépôt renvoie la tête exacte de la page vérifiée ; le service compare cette tête au checkpoint externe avant de journaliser et servir la page.
+- Historique : migration 005 classe explicitement les sessions sans séquence comme `legacy-unanchored`, sans backfill.
+- PostgreSQL réel et scénarios crash/reprise restent des gates de validation avant fusion.

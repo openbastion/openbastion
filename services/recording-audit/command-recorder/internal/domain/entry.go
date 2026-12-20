@@ -28,6 +28,7 @@ var (
 	// Audit Service that must hold the read before it is served (ADR-0022). It
 	// is not a refusal: the same read, once the dependency is back, is served.
 	ErrUnavailable = errors.New("unavailable")
+	ErrIntegrity   = errors.New("recording integrity verification failed")
 )
 
 // CommandEntry is one command an operator submitted in a session — the
@@ -81,4 +82,29 @@ type SearchCandidate struct {
 // (ADR-0008) refuses sessions on exactly that signal.
 type ReadinessChecker interface {
 	Ready(ctx context.Context) error
+}
+
+// IntegrityCheckpoint is the durable proof the Audit Service must acknowledge before a
+// recording batch is acknowledged to its caller. HeadMAC is the HMAC of the final entry.
+type IntegrityCheckpoint struct {
+	OperationID  string
+	SessionID    string
+	LastSequence int64
+	HeadMAC      []byte
+}
+
+// CheckpointRepository atomically persists recording entries and their external-checkpoint
+// outbox rows, then exposes retryable work until the Audit Service confirms it.
+type CheckpointRepository interface {
+	AppendBatchWithCheckpoints(ctx context.Context, entries []CommandEntry) ([]IntegrityCheckpoint, error)
+	PendingCheckpoints(ctx context.Context, limit int) ([]IntegrityCheckpoint, error)
+	MarkCheckpointDelivered(ctx context.Context, operationID, auditEventID string) error
+	RetryCheckpoint(ctx context.Context, operationID string, cause error) error
+}
+
+// IntegrityAwareRepository returns the verified local head alongside a page so the application
+// can compare the exact snapshot with the external Audit Service checkpoint before replay.
+type IntegrityAwareRepository interface {
+	ListBySessionWithIntegrity(ctx context.Context, sessionID string, page, pageSize int) ([]CommandEntry, int, IntegrityCheckpoint, error)
+	EachCommandWithIntegrity(ctx context.Context, sessionID string, fn func(CommandEntry) bool) (IntegrityCheckpoint, error)
 }

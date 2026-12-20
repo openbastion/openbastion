@@ -70,6 +70,19 @@ func runRepositoryContract(t *testing.T, repository domain.Repository) {
 	if err := repository.AppendSegment(ctx, segment); err != nil {
 		t.Fatalf("AppendSegment: %v", err)
 	}
+	if checkpointRepo, ok := repository.(domain.ManifestCheckpointRepository); ok {
+		pending, err := checkpointRepo.PendingManifestCheckpointsForSession(ctx, sessionID, 100)
+		if err != nil {
+			t.Fatalf("PendingManifestCheckpoints: %v", err)
+		}
+		for _, item := range pending {
+			if item.SessionID == sessionID {
+				if err := checkpointRepo.MarkManifestCheckpointDelivered(ctx, item.OperationID, "audit-test-"+item.OperationID); err != nil {
+					t.Fatalf("MarkManifestCheckpointDelivered: %v", err)
+				}
+			}
+		}
+	}
 	if err := repository.AppendSegment(ctx, domain.SegmentMetadata{
 		SessionID: sessionID, FirstSequence: 4, LastSequence: 4,
 		ObjectKey: "test/" + sessionID + "/4", SHA256: make([]byte, 32),
@@ -170,6 +183,25 @@ func runSegmentRangeContract(t *testing.T, repository domain.Repository) {
 		ObjectKey: "test/" + other + "/1", SHA256: make([]byte, 32)}); err != nil {
 		t.Fatal(err)
 	}
+	if checkpointRepo, ok := repository.(domain.ManifestCheckpointRepository); ok {
+		pending, err := checkpointRepo.PendingManifestCheckpointsForSession(ctx, sessionID, 100)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, item := range pending {
+			if item.SessionID == sessionID {
+				if err := checkpointRepo.MarkManifestCheckpointDelivered(ctx, item.OperationID, "audit-test-"+item.OperationID); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+	}
+	if manifestRepo, ok := repository.(domain.ManifestAwareRepository); ok {
+		segments, checkpoint, err := manifestRepo.GetSegmentsFromWithManifest(ctx, sessionID, 1, 10)
+		if err != nil || len(segments) != 5 || checkpoint.LastSequence != 5 || len(checkpoint.HeadDigest) != 32 {
+			t.Fatalf("manifest-aware read: segments=%d checkpoint=%+v err=%v", len(segments), checkpoint, err)
+		}
+	}
 	if err := repository.CompleteRecording(ctx, sessionID, 5); err != nil {
 		t.Fatal(err)
 	}
@@ -267,5 +299,66 @@ func TestPostgresStore_AnOperatorPasteMarker(t *testing.T) {
 		if _, err := db.ExecContext(ctx, query, uniqueSessionID("bad"), sessionID); err == nil {
 			t.Errorf("%s was stored", name)
 		}
+	}
+}
+
+func TestPostgresStore_ManifestTamperingFailsClosed(t *testing.T) {
+	db := testDB(t)
+	repository := infrastructure.NewPostgresStore(db)
+	ctx := context.Background()
+	sessionID := uniqueSessionID("manifest-tamper")
+	if err := repository.BeginRecording(ctx, sessionID, "kek-v1", []byte("wrapped")); err != nil {
+		t.Fatal(err)
+	}
+	if err := repository.AppendSegment(ctx, domain.SegmentMetadata{SessionID: sessionID, FirstSequence: 1, LastSequence: 2,
+		ObjectKey: "test/" + sessionID + "/1", SHA256: make([]byte, 32)}); err != nil {
+		t.Fatal(err)
+	}
+	checkpoints, err := repository.PendingManifestCheckpointsForSession(ctx, sessionID, 10)
+	if err != nil || len(checkpoints) != 1 {
+		t.Fatalf("pending checkpoints: %+v %v", checkpoints, err)
+	}
+	if err := repository.MarkManifestCheckpointDelivered(ctx, checkpoints[0].OperationID, "audit-test-"+checkpoints[0].OperationID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `UPDATE video_recording_manifest SET digest = set_byte(digest, 0, get_byte(digest, 0) # 1) WHERE session_id = $1`, sessionID); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := repository.GetSegmentsFromWithManifest(ctx, sessionID, 1, 10); !errors.Is(err, domain.ErrIntegrity) {
+		t.Fatalf("tampered manifest replay error = %v, want ErrIntegrity", err)
+	}
+	if err := repository.AppendSegment(ctx, domain.SegmentMetadata{SessionID: sessionID, FirstSequence: 3, LastSequence: 3, ObjectKey: "test/" + sessionID + "/3", SHA256: make([]byte, 32)}); !errors.Is(err, domain.ErrIntegrity) {
+		t.Fatalf("tampered manifest append error = %v, want ErrIntegrity", err)
+	}
+}
+
+func TestPostgresStore_LegacyVideoManifestIsNeverReconstructed(t *testing.T) {
+	db := testDB(t)
+	repository := infrastructure.NewPostgresStore(db)
+	ctx := context.Background()
+	sessionID := uniqueSessionID("legacy-video")
+	if err := repository.BeginRecording(ctx, sessionID, "kek-v1", []byte("wrapped")); err != nil {
+		t.Fatal(err)
+	}
+	if err := repository.AppendSegment(ctx, domain.SegmentMetadata{SessionID: sessionID, FirstSequence: 1, LastSequence: 1, ObjectKey: "legacy/" + sessionID + "/1", SHA256: make([]byte, 32)}); err != nil {
+		t.Fatal(err)
+	}
+	pending, err := repository.PendingManifestCheckpointsForSession(ctx, sessionID, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range pending {
+		if err := repository.MarkManifestCheckpointDelivered(ctx, item.OperationID, "audit-test-"+item.OperationID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.ExecContext(ctx, `UPDATE video_recordings SET manifest_status='legacy-unanchored' WHERE session_id=$1`, sessionID); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := repository.GetSegmentsFromWithManifest(ctx, sessionID, 1, 10); !errors.Is(err, domain.ErrIntegrity) {
+		t.Fatalf("legacy video replay error=%v", err)
+	}
+	if err := repository.AppendSegment(ctx, domain.SegmentMetadata{SessionID: sessionID, FirstSequence: 2, LastSequence: 2, ObjectKey: "legacy/" + sessionID + "/2", SHA256: make([]byte, 32)}); !errors.Is(err, domain.ErrIntegrity) {
+		t.Fatalf("legacy video append error=%v", err)
 	}
 }

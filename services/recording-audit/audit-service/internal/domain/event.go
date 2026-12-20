@@ -47,6 +47,10 @@ const (
 const SessionAlertOutboxCapacity = 4096
 
 var (
-	ErrInvalidEvent           = errors.New("invalid event")
-	ErrSessionAlertOutboxFull = errors.New("session alert detection outbox full")
+	ErrInvalidEvent                   = errors.New("invalid event")
+	ErrSessionAlertOutboxFull         = errors.New("session alert detection outbox full")
+	ErrRecordingCheckpointConflict    = errors.New("recording checkpoint idempotency conflict")
+	ErrRecordingCheckpointUnavailable = errors.New("recording checkpoint persistence unavailable")
+	ErrRecordingCheckpointNotFound    = errors.New("recording checkpoint not found")
+	ErrRecordingCheckpointMismatch    = errors.New("recording checkpoint does not match recording head")
 )

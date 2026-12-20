@@ -153,3 +153,24 @@ Cette direction a été acceptée dans l'ADR-0218 le 20 décembre 2026. Les dét
 Le chiffrement individuel des commandes et la chaîne d'audit sont de bonnes fondations, mais ils ne prouvent pas à eux seuls la complétude et l'ordre du flux de commandes. La priorité est de relier une chaîne d'enregistrement ordonnée à des checkpoints externes authentifiés, puis de vérifier les flux complets avant toute restitution.
 
 Ce document décrit un audit statique ciblé et une proposition d'évolution. Il ne constitue ni une certification ni un résultat de pentest.
+
+## Lot 1 — implémentation et validation locale (21 décembre 2026)
+
+### Réalisé sur `feat/lot-1-recording-integrity-audit`
+
+- Command Recorder : chaîne HMAC-SHA-256 par session, numérotation monotone, vérification intégrale avant pagination et recherche, vérification de la tête dans un snapshot PostgreSQL repeatable-read, refus d'append si l'historique existant est altéré.
+- Checkpoint transactionnel : outbox Command Recorder créée dans la même transaction que les entrées et la tête ; dispatcher avec reprise après redémarrage, idempotence, backoff borné et acquittement uniquement après confirmation externe.
+- Audit Service : checkpoint signé `recording.checkpoint`, idempotence atomique `operation_id → payload_digest, audit_event_id`, séparation stricte `command`/`video` et vérification de la tête à partir de l'historique d'audit vérifié.
+- Replay Command Recorder : comparaison de la tête locale avec le checkpoint externe avant restitution des pages et des résultats de recherche.
+- Historique : migration de qualification `legacy-unanchored`, sans séquence ou MAC fabriqués ; replay et append refusés.
+- Video Recorder : manifeste SHA-256 chaîné par segment, outbox transactionnel, dispatcher, checkpoint externe, vérification du manifeste dans un snapshot PostgreSQL avant lecture et refus d'append si le manifeste existant est altéré.
+
+### Vérifications effectuées sur LT209227
+
+- PostgreSQL 16 réel, base fraîche : migrations Command Recorder, Audit Service et Video Recorder appliquées.
+- `go test -count=1` sur les trois services : succès, avec tests PostgreSQL actifs.
+- `go test -race -count=1` sur les trois services : succès, avec tests PostgreSQL actifs.
+- `go vet` sur les trois services : succès.
+- `git diff --check` : succès.
+
+Ces résultats sont des validations locales ; ils ne préjugent pas des statuts GitHub Actions. La PR finale doit encore passer l'ensemble des contrôles CI du dépôt avant fusion.
