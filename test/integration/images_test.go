@@ -69,19 +69,37 @@ func imageRefs(t *testing.T, root string) map[string][]string {
 // when a prerequisite job validates it against the immutable package and full digest before
 // the service job can start. A GitHub Actions expression alone is not proof of immutability.
 func workflowImageInputIsDigestPinned(root, file, ref string) bool {
-	if ref != "${{ inputs.image_ref }}" || filepath.Base(file) != "windows-rdp-runtime-pilot.yml" {
+	base := filepath.Base(file)
+	if base != "windows-rdp-runtime-pilot.yml" && base != "windows-rdp-runtime-shadow.yml" {
 		return false
 	}
 	b, err := os.ReadFile(filepath.Join(root, file))
 	if err != nil {
 		return false
 	}
-	const digestPattern = `^ghcr\.io/openbastion/iso-windows/windows-server-2022@sha256:[0-9a-f]{64}$`
 	content := string(b)
-	return strings.Contains(content, "jobs:\n  validate:") &&
-		strings.Contains(content, "  pilot:\n    needs: validate") &&
-		strings.Contains(content, "IMAGE_REF: ${{ inputs.image_ref }}") &&
-		strings.Contains(content, `if [[ ! "$IMAGE_REF" =~ `+digestPattern+` ]]`)
+	if base == "windows-rdp-runtime-pilot.yml" {
+		if ref != "${{ inputs.image_ref }}" {
+			return false
+		}
+		const digestPattern = `^ghcr\.io/openbastion/iso-windows/windows-server-2022@sha256:[0-9a-f]{64}$`
+		return strings.Contains(content, "jobs:\n  validate:") &&
+			strings.Contains(content, "  pilot:\n    needs: validate") &&
+			strings.Contains(content, "IMAGE_REF: ${{ inputs.image_ref }}") &&
+			strings.Contains(content, `if [[ ! "$IMAGE_REF" =~ `+digestPattern+` ]]`)
+	}
+
+	// The shadow workflow uses a two-entry matrix, but no service container can start
+	// until the validate job has checked both immutable references against the ref file.
+	if ref != "${{ matrix.image }}" ||
+		!strings.Contains(content, "jobs:\n  validate:") ||
+		!strings.Contains(content, "  pilot:\n    needs: validate") ||
+		!strings.Contains(content, "check-windows-runtime-image-ref.sh") {
+		return false
+	}
+	const image2019 = `image: ghcr.io/openbastion/iso-windows/windows-server-2019@sha256:[0-9a-f]{64}`
+	const image2022 = `image: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:[0-9a-f]{64}`
+	return regexp.MustCompile(image2019).MatchString(content) && regexp.MustCompile(image2022).MatchString(content)
 }
 
 func TestImages_EveryPulledImageIsPinnedByItsDigest(t *testing.T) {
