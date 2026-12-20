@@ -221,6 +221,7 @@ func (s *HTTPServer) handleShadowDecision(w http.ResponseWriter, r *http.Request
 	}
 	changed, err := s.shadow.Decide(r.Context(), body.CallerID, sessionID, requestID, body.Decision)
 	if err != nil {
+		log.Printf("session-broker: Shadow decision failed for session %q (request %q): %v", sessionID, requestID, err)
 		writeShadowError(w, err)
 		return
 	}
@@ -277,6 +278,7 @@ func (s *HTTPServer) handleShadowEnded(w http.ResponseWriter, r *http.Request) {
 	}
 	result, changed, err := s.shadow.ReportEnded(r.Context(), body.SessionID, body.RequestID, body.ReasonCode)
 	if err != nil {
+		log.Printf("session-broker: Shadow closure report failed for session %q (request %q): %v", body.SessionID, body.RequestID, err)
 		writeShadowError(w, err)
 		return
 	}
@@ -316,6 +318,7 @@ func (s *HTTPServer) handleShadowNotificationAck(w http.ResponseWriter, r *http.
 	}
 	changed, err := s.shadow.AcknowledgeNotification(r.Context(), body.CallerID, sessionID, requestID)
 	if err != nil {
+		log.Printf("session-broker: Shadow notification acknowledgement failed for session %q (request %q): %v", sessionID, requestID, err)
 		writeShadowError(w, err)
 		return
 	}
