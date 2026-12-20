@@ -579,8 +579,8 @@ func TestPostgresStore_SealsRowsStoredBeforeEncryptionExisted(t *testing.T) {
 	if _, err := infrastructure.NewPostgresStore(ctx, db, testKEK(t, kekHexA)); err != nil {
 		t.Fatalf("second NewPostgresStore: %v", err)
 	}
-	if got, _, err := store.ListBySession(ctx, "old-session-2", 1, 10); err != nil || len(got) != 1 || got[0].Command != "legacy-command-two" {
-		t.Fatalf("after a second start: %q, %v", cmds(got), err)
+	if got, _, err := store.ListBySession(ctx, "old-session-2", 1, 10); err == nil || len(got) != 0 || !strings.Contains(err.Error(), "legacy-unanchored") {
+		t.Fatalf("after a second start, the legacy status must remain explicit: %q, %v", cmds(got), err)
 	}
 }
 
