@@ -1,5 +1,30 @@
 # Notes sur les contraintes de cet environnement de build
 
+## 2026-12-20 — Les flux du schéma d'architecture globale s'animent une fois
+
+`docs/architecture/assets/architecture-globale.svg`, en tête du README, reste un
+SVG au même chemin ; un `<style>` interne anime ses 16 flèches de flux pendant
+4,8 s (1,6 s × 3), puis l'image revient au rendu d'avant. Les 13 traits pleins
+restent pleins : une courte interruption (8 % de la flèche, `pathLength="100"`)
+les parcourt dans le sens de la flèche. Les 3 flèches en tirets font avancer
+leurs tirets, sans changer de motif (période 20 pour `6 4`, 18 pour `5 4`, sans
+saut à la reprise). La légende garde son sens ; rien n'est dit par le mouvement
+seul. Moins de 5 s : une image de README n'offre aucun moyen de pause (WCAG 2.2.2).
+Les animations ne vivent que sous `prefers-reduced-motion: no-preference`, et
+`stroke-dasharray` des traits pleins seulement dans les `@keyframes` : sans
+animation, le rendu est celui d'origine. Ni script, ni SMIL, ni ressource externe.
+Issu d'un plan `/improve-ui`.
+
+Validation (Chromium, le SVG dans une page `<img>` 1224 × 990) :
+- captures à 400 et 900 ms différentes (boîte 266,123–1201,839) ;
+- capture à 6 s identique au pixel près au fichier de `4bdcfe5b` ;
+- lancé avec `--force-prefers-reduced-motion` : immobile et identique à l'original.
+  `reducedMotion: 'reduce'` de Playwright ne s'applique pas à une image : il ne
+  vaut que pour le SVG ouvert directement, où il coupe aussi l'animation ;
+- `xmllint --noout` passe ; `make license-check` passe.
+
+Limite : le rendu sur github.com (proxy d'images) reste à constater sur la branche.
+
 ## 2026-12-20 — Le test d'écran VNC ne prend plus des chiffres pour l'adresse du proxy
 
 `TestScreenFlow_VNC…`, sous-test « the browser never sees a ticket nor the proxy's

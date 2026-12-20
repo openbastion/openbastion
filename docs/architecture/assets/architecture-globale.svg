@@ -4,6 +4,26 @@
   <title>OpenBastion — architecture globale</title>
   <desc>L'opérateur s'authentifie auprès de la Gateway. La Gateway route vers l'Authentication, l'Authorization, le Session Broker et le Vault. Le Broker autorise, obtient un scope du Vault puis un ticket du proxy. Seul le proxy échange ce scope contre le secret au Vault, se connecte à la cible et purge le secret. Les commandes et les gestes sont écrits au Command Recorder et à l'Audit Service.</desc>
 
+  <style>
+    @media (prefers-reduced-motion: no-preference) {
+      .flux { animation: ob-flux 1.6s linear 3; }
+      .flux-dash { animation: ob-march 1.6s linear 3; }
+      .flux-dash-muted { animation: ob-march-muted 1.6s linear 3; }
+    }
+    @keyframes ob-flux {
+      from { stroke-dasharray: 92 8; stroke-dashoffset: 100; }
+      to   { stroke-dasharray: 92 8; stroke-dashoffset: 0; }
+    }
+    @keyframes ob-march {
+      from { stroke-dashoffset: 20; }
+      to   { stroke-dashoffset: 0; }
+    }
+    @keyframes ob-march-muted {
+      from { stroke-dashoffset: 18; }
+      to   { stroke-dashoffset: 0; }
+    }
+  </style>
+
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path d="M 0 0 L 10 5 L 0 10 z" fill="#6b7b8b"/>
@@ -162,48 +182,48 @@
   <text x="44" y="948" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5" fill="#4a5a6a">migrations numérotées appliquées une fois (ADR-0030) · database/sql, aucun ORM (ADR-0029)</text>
 
   <!-- Flux -->
-  <path d="M 320 124 H 376" fill="none" stroke="#6b7b8b" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <path class="flux" pathLength="100" d="M 320 124 H 376" fill="none" stroke="#6b7b8b" stroke-width="1.6" marker-end="url(#arrow)"/>
   <text x="348" y="116" text-anchor="middle" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="9.5" fill="#4a5a6a">HTTP · jeton</text>
 
-  <path d="M 404 184 V 204 H 164 V 220" fill="none" stroke="#6b7b8b" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <path class="flux" pathLength="100" d="M 404 184 V 204 H 164 V 220" fill="none" stroke="#6b7b8b" stroke-width="1.6" marker-end="url(#arrow)"/>
   <text x="284" y="199" text-anchor="middle" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="9.5" fill="#4a5a6a">login / verify</text>
 
-  <path d="M 380 140 H 362 V 474 H 320" fill="none" stroke="#6b7b8b" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <path class="flux" pathLength="100" d="M 380 140 H 362 V 474 H 320" fill="none" stroke="#6b7b8b" stroke-width="1.6" marker-end="url(#arrow)"/>
   <text x="356" y="300" text-anchor="middle" transform="rotate(-90 356 300)" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="9.5" fill="#4a5a6a">politiques</text>
 
-  <path d="M 570 184 V 220" fill="none" stroke="#6b7b8b" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <path class="flux" pathLength="100" d="M 570 184 V 220" fill="none" stroke="#6b7b8b" stroke-width="1.6" marker-end="url(#arrow)"/>
   <text x="576" y="204" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="9.5" fill="#4a5a6a">sessions</text>
 
-  <path d="M 700 184 V 204 H 986 V 220" fill="none" stroke="#6b7b8b" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <path class="flux" pathLength="100" d="M 700 184 V 204 H 986 V 220" fill="none" stroke="#6b7b8b" stroke-width="1.6" marker-end="url(#arrow)"/>
   <text x="840" y="198" text-anchor="middle" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="9.5" fill="#4a5a6a">administration, rotation</text>
 
-  <path d="M 380 300 H 324" fill="none" stroke="#6b7b8b" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <path class="flux" pathLength="100" d="M 380 300 H 324" fill="none" stroke="#6b7b8b" stroke-width="1.6" marker-end="url(#arrow)"/>
   <text x="352" y="292" text-anchor="middle" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="9.5" fill="#4a5a6a">check-access</text>
 
-  <path d="M 740 306 H 792" fill="none" stroke="#6b7b8b" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <path class="flux" pathLength="100" d="M 740 306 H 792" fill="none" stroke="#6b7b8b" stroke-width="1.6" marker-end="url(#arrow)"/>
   <text x="756" y="258" text-anchor="middle" transform="rotate(-90 756 258)" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="9.5" fill="#4a5a6a">scope seul</text>
   <text x="772" y="258" text-anchor="middle" transform="rotate(-90 772 258)" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="9.5" fill="#8c2f26">jamais le secret</text>
 
-  <path d="M 740 340 H 768 V 474 H 792" fill="none" stroke="#6b7b8b" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <path class="flux" pathLength="100" d="M 740 340 H 768 V 474 H 792" fill="none" stroke="#6b7b8b" stroke-width="1.6" marker-end="url(#arrow)"/>
   <text x="782" y="405" text-anchor="middle" transform="rotate(-90 782 405)" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="9.5" fill="#4a5a6a">ticket de connexion</text>
 
-  <path d="M 986 404 V 368" fill="none" stroke="#c0392b" stroke-width="2.6" marker-end="url(#arrowSecret)"/>
+  <path class="flux" pathLength="100" d="M 986 404 V 368" fill="none" stroke="#c0392b" stroke-width="2.6" marker-end="url(#arrowSecret)"/>
   <text x="996" y="392" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10" fill="#c0392b">fetch-credential (le secret)</text>
 
-  <path d="M 986 544 V 580" fill="none" stroke="#6b7b8b" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <path class="flux" pathLength="100" d="M 986 544 V 580" fill="none" stroke="#6b7b8b" stroke-width="1.6" marker-end="url(#arrow)"/>
   <text x="996" y="566" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="9.5" fill="#4a5a6a">SSH authentifié</text>
 
-  <path d="M 1176 300 H 1200 V 620 H 1176" fill="none" stroke="#b7791f" stroke-width="1.8" stroke-dasharray="6 4" marker-end="url(#arrowRotation)"/>
+  <path class="flux-dash" d="M 1176 300 H 1200 V 620 H 1176" fill="none" stroke="#b7791f" stroke-width="1.8" stroke-dasharray="6 4" marker-end="url(#arrowRotation)"/>
   <text x="1186" y="470" text-anchor="middle" transform="rotate(-90 1186 470)" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="9.5" fill="#b7791f">rotation (ADR-0037)</text>
 
-  <path d="M 796 520 H 776 V 560 H 560 V 580" fill="none" stroke="#6b7b8b" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <path class="flux" pathLength="100" d="M 796 520 H 776 V 560 H 560 V 580" fill="none" stroke="#6b7b8b" stroke-width="1.6" marker-end="url(#arrow)"/>
   <text x="650" y="554" text-anchor="middle" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="9.5" fill="#4a5a6a">commandes acquittées avant la cible</text>
 
-  <path d="M 400 364 V 400 H 356 V 730 H 440 V 740" fill="none" stroke="#6b7b8b" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <path class="flux" pathLength="100" d="M 400 364 V 400 H 356 V 730 H 440 V 740" fill="none" stroke="#6b7b8b" stroke-width="1.6" marker-end="url(#arrow)"/>
   <text x="470" y="736" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="9.5" fill="#4a5a6a">événements</text>
 
-  <path d="M 560 704 V 740" fill="none" stroke="#6b7b8b" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <path class="flux" pathLength="100" d="M 560 704 V 740" fill="none" stroke="#6b7b8b" stroke-width="1.6" marker-end="url(#arrow)"/>
 
-  <path d="M 740 770 H 792" fill="none" stroke="#9aa8b5" stroke-width="1.4" stroke-dasharray="5 4" marker-end="url(#arrowMuted)"/>
-  <path d="M 740 838 H 792" fill="none" stroke="#9aa8b5" stroke-width="1.4" stroke-dasharray="5 4" marker-end="url(#arrowMuted)"/>
+  <path class="flux-dash-muted" d="M 740 770 H 792" fill="none" stroke="#9aa8b5" stroke-width="1.4" stroke-dasharray="5 4" marker-end="url(#arrowMuted)"/>
+  <path class="flux-dash-muted" d="M 740 838 H 792" fill="none" stroke="#9aa8b5" stroke-width="1.4" stroke-dasharray="5 4" marker-end="url(#arrowMuted)"/>
 </svg>
