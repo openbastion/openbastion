@@ -183,25 +183,33 @@ func (s *PostgresStore) dekForWrite(ctx context.Context, q querier, sessionID st
 // in lexical order to avoid lock-order deadlocks.
 func (s *PostgresStore) AppendBatch(ctx context.Context, entries []domain.CommandEntry) error {
 	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil { return err }
+	if err != nil {
+		return err
+	}
 	defer tx.Rollback()
 
 	grouped := make(map[string][]domain.CommandEntry)
 	sessionIDs := make([]string, 0)
 	for _, e := range entries {
-		if _, ok := grouped[e.SessionID]; !ok { sessionIDs = append(sessionIDs, e.SessionID) }
+		if _, ok := grouped[e.SessionID]; !ok {
+			sessionIDs = append(sessionIDs, e.SessionID)
+		}
 		grouped[e.SessionID] = append(grouped[e.SessionID], e)
 	}
 	sort.Strings(sessionIDs)
 
 	for _, sessionID := range sessionIDs {
 		dek, err := s.dekForWrite(ctx, tx, sessionID)
-		if err != nil { return err }
+		if err != nil {
+			return err
+		}
 		defer zero(dek)
 
 		if _, err := tx.ExecContext(ctx, `INSERT INTO session_recording_integrity
 			(session_id, last_sequence, head_mac) VALUES ($1, 0, decode(repeat('00', 32), 'hex'))
-			ON CONFLICT (session_id) DO NOTHING`, sessionID); err != nil { return err }
+			ON CONFLICT (session_id) DO NOTHING`, sessionID); err != nil {
+			return err
+		}
 
 		var sequence int64
 		var previous []byte
@@ -211,7 +219,9 @@ func (s *PostgresStore) AppendBatch(ctx context.Context, entries []domain.Comman
 		}
 		var legacy int
 		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM session_command_entries
-			WHERE session_id = $1 AND sequence_no IS NULL`, sessionID).Scan(&legacy); err != nil { return err }
+			WHERE session_id = $1 AND sequence_no IS NULL`, sessionID).Scan(&legacy); err != nil {
+			return err
+		}
 		if legacy != 0 {
 			return fmt.Errorf("session %q contains legacy-unanchored entries; refusing to append until its integrity transition is handled", sessionID)
 		}
@@ -220,20 +230,28 @@ func (s *PostgresStore) AppendBatch(ctx context.Context, entries []domain.Comman
 			sequence++
 			ts := e.Timestamp.UTC().Truncate(time.Microsecond)
 			sealed, err := sealCommand(dek, sessionID, ts, e.Command)
-			if err != nil { return err }
+			if err != nil {
+				return err
+			}
 			var id int64
 			if err := tx.QueryRowContext(ctx, `INSERT INTO session_command_entries
 				(session_id, ts, command_sealed, sequence_no, previous_mac, integrity_mac)
 				VALUES ($1, $2, $3, $4, $5, decode(repeat('00', 32), 'hex')) RETURNING id`,
-				sessionID, ts, sealed, sequence, previous).Scan(&id); err != nil { return err }
+				sessionID, ts, sealed, sequence, previous).Scan(&id); err != nil {
+				return err
+			}
 
 			macKey := deriveIntegrityKey(dek, sessionID)
 			mac := commandEntryMAC(macKey, sessionID, id, sequence, ts, previous, sealed)
 			zero(macKey)
-			if _, err := tx.ExecContext(ctx, `UPDATE session_command_entries SET integrity_mac = $1 WHERE id = $2`, mac, id); err != nil { return err }
+			if _, err := tx.ExecContext(ctx, `UPDATE session_command_entries SET integrity_mac = $1 WHERE id = $2`, mac, id); err != nil {
+				return err
+			}
 			if _, err := tx.ExecContext(ctx, `UPDATE session_recording_integrity
 				SET last_sequence = $2, head_mac = $3, updated_at = now() WHERE session_id = $1`,
-				sessionID, sequence, mac); err != nil { return err }
+				sessionID, sequence, mac); err != nil {
+				return err
+			}
 			previous = mac
 		}
 	}
@@ -241,11 +259,11 @@ func (s *PostgresStore) AppendBatch(ctx context.Context, entries []domain.Comman
 }
 
 type verifiedCommandRow struct {
-	id int64
-	ts time.Time
-	sealed []byte
-	sequence int64
-	previousMAC []byte
+	id           int64
+	ts           time.Time
+	sealed       []byte
+	sequence     int64
+	previousMAC  []byte
 	integrityMAC []byte
 }
 
@@ -260,23 +278,35 @@ func (s *PostgresStore) verifiedSession(ctx context.Context, sessionID string) (
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT id, ts, command_sealed, sequence_no, previous_mac, integrity_mac
 		FROM session_command_entries WHERE session_id = $1 ORDER BY sequence_no`, sessionID)
-	if err != nil { return nil, err }
+	if err != nil {
+		return nil, err
+	}
 	var stored []verifiedCommandRow
 	for rows.Next() {
 		var r verifiedCommandRow
 		if err := rows.Scan(&r.id, &r.ts, &r.sealed, &r.sequence, &r.previousMAC, &r.integrityMAC); err != nil {
-			rows.Close(); return nil, err
+			rows.Close()
+			return nil, err
 		}
 		stored = append(stored, r)
 	}
-	if err := rows.Err(); err != nil { rows.Close(); return nil, err }
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
+	}
 	rows.Close()
 	if len(stored) == 0 {
 		var headSequence int64
 		err := s.db.QueryRowContext(ctx, `SELECT last_sequence FROM session_recording_integrity WHERE session_id = $1`, sessionID).Scan(&headSequence)
-		if errors.Is(err, sql.ErrNoRows) { return []domain.CommandEntry{}, nil }
-		if err != nil { return nil, err }
-		if headSequence != 0 { return nil, fmt.Errorf("recording integrity failure for session %q: all entries are missing but the chain head is not empty", sessionID) }
+		if errors.Is(err, sql.ErrNoRows) {
+			return []domain.CommandEntry{}, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		if headSequence != 0 {
+			return nil, fmt.Errorf("recording integrity failure for session %q: all entries are missing but the chain head is not empty", sessionID)
+		}
 		return []domain.CommandEntry{}, nil
 	}
 
@@ -286,8 +316,12 @@ func (s *PostgresStore) verifiedSession(ctx context.Context, sessionID string) (
 		return nil, fmt.Errorf("recording integrity state missing for session %q: %w", sessionID, err)
 	}
 	dek, found, err := s.loadDEK(ctx, s.db, sessionID)
-	if err != nil { return nil, err }
-	if !found { return nil, fmt.Errorf("session %q has recorded entries but no recording key", sessionID) }
+	if err != nil {
+		return nil, err
+	}
+	if !found {
+		return nil, fmt.Errorf("session %q has recorded entries but no recording key", sessionID)
+	}
 	defer zero(dek)
 	macKey := deriveIntegrityKey(dek, sessionID)
 	defer zero(macKey)
@@ -307,8 +341,10 @@ func (s *PostgresStore) verifiedSession(ctx context.Context, sessionID string) (
 			return nil, fmt.Errorf("recording integrity failure for session %q: authentication failed at entry %d", sessionID, r.id)
 		}
 		command, err := openCommand(dek, sessionID, r.ts, r.sealed)
-		if err != nil { return nil, fmt.Errorf("recording entry %d failed encryption authentication", r.id) }
-		entries = append(entries, domain.CommandEntry{ID:r.id, SessionID:sessionID, Timestamp:r.ts, Command:command})
+		if err != nil {
+			return nil, fmt.Errorf("recording entry %d failed encryption authentication", r.id)
+		}
+		entries = append(entries, domain.CommandEntry{ID: r.id, SessionID: sessionID, Timestamp: r.ts, Command: command})
 		previous = r.integrityMAC
 	}
 	if headSequence != int64(len(stored)) || !hmac.Equal(headMAC, previous) {
@@ -322,12 +358,18 @@ func (s *PostgresStore) verifiedSession(ctx context.Context, sessionID string) (
 // same recording has been removed or altered.
 func (s *PostgresStore) ListBySession(ctx context.Context, sessionID string, page, pageSize int) ([]domain.CommandEntry, int, error) {
 	entries, err := s.verifiedSession(ctx, sessionID)
-	if err != nil { return nil, 0, err }
+	if err != nil {
+		return nil, 0, err
+	}
 	total := len(entries)
 	start := (page - 1) * pageSize
-	if start >= total { return []domain.CommandEntry{}, total, nil }
+	if start >= total {
+		return []domain.CommandEntry{}, total, nil
+	}
 	end := start + pageSize
-	if end > total { end = total }
+	if end > total {
+		end = total
+	}
 	return entries[start:end], total, nil
 }
 
@@ -354,54 +396,17 @@ func (s *PostgresStore) RecordingsStartedBetween(ctx context.Context, from, to t
 	return out, rows.Err()
 }
 
-// EachCommand is domain.CommandRepository.EachCommand: one unwrap of the session's key, then
-// each entry opened, handed to fn, and dropped.
-func (s *PostgresStore) EachCommand(ctx context.Context, sessionID string, fn func(domain.CommandEntry) bool) error {
-	rows, err := s.db.QueryContext(ctx, `
-		SELECT id, ts, command_sealed FROM session_command_entries
-		WHERE session_id = $1
-		ORDER BY ts, id`, sessionID)
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-	var dek []byte
-	defer func() { zero(dek) }()
-	for rows.Next() {
-		var id int64
-		var ts time.Time
-		var sealed []byte
-		if err := rows.Scan(&id, &ts, &sealed); err != nil {
-			return err
-		}
-		if dek == nil {
-			d, found, err := s.loadDEK(ctx, s.db, sessionID)
-			if err != nil {
-				return err
-			}
-			if !found {
-				return fmt.Errorf("session %q has recorded entries but no recording key", sessionID)
-			}
-			dek = d
-		}
-		command, err := openCommand(dek, sessionID, ts, sealed)
-		if err != nil {
-			return fmt.Errorf("recording entry %d failed authentication (altered, moved, or sealed under another key)", id)
-		}
-		if !fn(domain.CommandEntry{ID: id, SessionID: sessionID, Timestamp: ts, Command: command}) {
-			return nil
-		}
-	}
-	return rows.Err()
-}
-
 // EachCommand verifies the complete recording before invoking the callback.
 // No prefix is exposed if a later entry in the chain is corrupt.
 func (s *PostgresStore) EachCommand(ctx context.Context, sessionID string, fn func(domain.CommandEntry) bool) error {
 	entries, err := s.verifiedSession(ctx, sessionID)
-	if err != nil { return err }
+	if err != nil {
+		return err
+	}
 	for _, entry := range entries {
-		if !fn(entry) { break }
+		if !fn(entry) {
+			break
+		}
 	}
 	return nil
 }
