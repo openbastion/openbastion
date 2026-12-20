@@ -1,6 +1,6 @@
 # ADR-0218 — Intégrité cryptographique et checkpoints externes des enregistrements
 
-**Statut :** Proposé — validation explicite requise avant implémentation  
+**Statut :** Accepté — 20 décembre 2026  
 **Date :** 20 décembre 2026  
 **Périmètre :** Command Recorder, Audit Service et Video Recorder  
 **Liens :** ADR-0008, ADR-0010, ADR-0026, ADR-0027, ADR-0028, ADR-0032, ADR-0070, ADR-0192
@@ -91,9 +91,9 @@ Toute migration doit :
 - Besoin d'une politique explicite pour les sessions historiques et les flux interrompus.
 - Le système reste fail-closed : aucun accès ne doit être accordé si l'intégrité ou la preuve externe ne peut être vérifiée.
 
-## Questions à trancher avant implémentation
+## Décisions d'implémentation à matérialiser
 
-1. **Granularité du checkpoint :** par lot d'append, par fenêtre temporelle, ou par lot avec taille maximale stricte ? La proposition privilégie un checkpoint par lot acquitté.
+1. **Granularité du checkpoint :** par lot d'append, par fenêtre temporelle, ou par lot avec taille maximale stricte ? La décision retenue est un checkpoint par lot acquitté, sous réserve d'une borne stricte de taille et de durée.
 2. **Outbox et idempotence :** table outbox du Command Recorder + identifiant stable de lot, ou endpoint de checkpoint avec déduplication persistante dans l'Audit Service ? Les deux côtés doivent avoir une règle de réconciliation.
 3. **Disponibilité :** quel comportement de reprise et quelle durée maximale de checkpoint en attente sont acceptables sans ouvrir de session ni acquitter de commande ?
 4. **Replay :** vérification complète du flux avant toute pagination ; coût mémoire/latence à mesurer et stratégie de streaming à définir sans divulgation partielle.

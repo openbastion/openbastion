@@ -101,7 +101,7 @@ L'ADR-0218 propose une intégrité en couches :
 5. **Compatibilité historique** : les enregistrements antérieurs à l'activation du chaînage ne doivent pas être présentés comme cryptographiquement chaînés. Toute stratégie de backfill doit distinguer une preuve reconstruite après coup d'une preuve créée au moment de l'enregistrement.
 6. **Vidéo** : appliquer le même principe de manifeste ordonné et de checkpoint à la séquence de segments, sans confondre intégrité du segment et complétude du flux.
 
-Cette direction reste une proposition : les détails du protocole d'idempotence, du stockage des checkpoints et du comportement en cas de panne sont à valider dans l'ADR avant implémentation.
+Cette direction a été acceptée dans l'ADR-0218 le 20 décembre 2026. Les détails d'implémentation doivent respecter ses exigences d'idempotence, de réconciliation et de comportement fail-closed.
 
 ## 5. Critères d'acceptation du Lot 1
 
