@@ -188,9 +188,12 @@ jobs:
             exit 1
           fi
       - name: Wait for Windows RDP readiness
+        env:
+          WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
         run: |
           set -euo pipefail
           set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
+          export RDP_WINDOWS_CONTAINER="$WINDOWS_SERVICE_ID"
           export RDP_WINDOWS_GUEST_STATE="$GITHUB_WORKSPACE/test/integration/testdata/rdp/windows/guest-state.sh"
           go test ./services/proxy/rdp-vnc-proxy/internal/engine/ -run '^TestRDPWindows_Ready' -v -count=1 -timeout=100m
       - name: Isolate what Windows refuses after CredSSP
