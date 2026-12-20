@@ -1,229 +1,305 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="1224" height="990" viewBox="0 0 1224 990" role="img"
-     aria-label="Architecture globale d'OpenBastion : l'opérateur passe par la Gateway, le Session Broker orchestre, le proxy échange le secret auprès du Vault et se connecte à la cible ; tout geste est enregistré et audité.">
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="852" viewBox="0 0 1200 852" role="img"
+     aria-label="Architecture globale d'OpenBastion : l'opérateur passe par la Gateway ; le plan de contrôle (Authentication, Session Broker, Authorization, Workflow Service) autorise sans voir aucun secret ; seul le proxy reçoit le secret du Vault pour joindre la cible ; chaque geste est acquitté par un recorder et chaîné dans l'audit.">
   <title>OpenBastion — architecture globale</title>
-  <desc>L'opérateur s'authentifie auprès de la Gateway. La Gateway route vers l'Authentication, l'Authorization, le Session Broker et le Vault. Le Broker autorise, obtient un scope du Vault puis un ticket du proxy. Seul le proxy échange ce scope contre le secret au Vault, se connecte à la cible et purge le secret. Les commandes et les gestes sont écrits au Command Recorder et à l'Audit Service.</desc>
-
+  <desc>Parcours d'une session en huit étapes. 1. L'opérateur se connecte à l'API Gateway (:8080), seule entrée publique ; l'Authentication (:8086) émet son jeton. 2. Il demande une session, que la Gateway transmet au Session Broker (:8084). 3. Le Broker fait décider l'Authorization (:8083) et, s'il le faut, l'approbation du Workflow Service (:8091). 4. Le Broker obtient du Password Vault (:8081) un scope à usage unique et remet un ticket au proxy. 5. Seul le proxy (SSH :2222, API :8085 ; RDP/VNC :8090) échange ce scope contre le secret, directement auprès du Vault, sous mTLS. 6. Le proxy joint la cible qui présente la clé d'hôte épinglée, puis purge le secret. 7. Chaque commande SSH est acquittée par le Command Recorder (:8087) avant la cible, chaque image VNC par le Video Recorder (:8088, gRPC :8089). 8. Tous les gestes rejoignent la chaîne d'audit de l'Audit Service (:8082), chaîne HMAC-SHA256 ancrée hors de la base. Le Vault effectue aussi la rotation du secret sur la cible (ADR-0037). Persistance : PostgreSQL, une base et un rôle par service ; Redis pour l'état des terminaux partagé entre réplicas de la Gateway ; stockage objet S3 pour les vidéos. Les routes d'administration (comptes du Vault, relecture des enregistrements) passent aussi par la Gateway ; elles ne sont pas tracées.</desc>
   <style>
+    /* Rendu au repos : complet, sans CSS. Le mouvement ne joue qu'une fois (4,3 s) et cède à prefers-reduced-motion. */
+    .edge, .node, .step, .badge { transition: opacity 180ms cubic-bezier(0.2, 0, 0, 1); }
+    .node .tile { transition: stroke 180ms cubic-bezier(0.2, 0, 0, 1); }
     @media (prefers-reduced-motion: no-preference) {
-      .flux { animation: ob-flux 1.6s linear 3; }
-      .flux-dash { animation: ob-march 1.6s linear 3; }
-      .flux-dash-muted { animation: ob-march-muted 1.6s linear 3; }
+      .edge.s1 { animation: ob-edge 0.5s 0.35s cubic-bezier(0.2, 0, 0, 1) backwards; }
+      .comet.s1 { animation: ob-comet 0.55s 0.35s linear; }
+      .badge.b1 { animation: ob-pop 0.4s 0.55s cubic-bezier(0.2, 0, 0, 1) backwards; }
+      .step.r1 { animation: ob-step 0.4s 0.35s cubic-bezier(0.2, 0, 0, 1) backwards; }
+      .edge.s2 { animation: ob-edge 0.5s 0.85s cubic-bezier(0.2, 0, 0, 1) backwards; }
+      .comet.s2 { animation: ob-comet 0.55s 0.85s linear; }
+      .badge.b2 { animation: ob-pop 0.4s 1.05s cubic-bezier(0.2, 0, 0, 1) backwards; }
+      .step.r2 { animation: ob-step 0.4s 0.85s cubic-bezier(0.2, 0, 0, 1) backwards; }
+      .edge.s3 { animation: ob-edge 0.5s 1.35s cubic-bezier(0.2, 0, 0, 1) backwards; }
+      .comet.s3 { animation: ob-comet 0.55s 1.35s linear; }
+      .badge.b3 { animation: ob-pop 0.4s 1.55s cubic-bezier(0.2, 0, 0, 1) backwards; }
+      .step.r3 { animation: ob-step 0.4s 1.35s cubic-bezier(0.2, 0, 0, 1) backwards; }
+      .edge.s4 { animation: ob-edge 0.5s 1.85s cubic-bezier(0.2, 0, 0, 1) backwards; }
+      .comet.s4 { animation: ob-comet 0.55s 1.85s linear; }
+      .badge.b4 { animation: ob-pop 0.4s 2.05s cubic-bezier(0.2, 0, 0, 1) backwards; }
+      .step.r4 { animation: ob-step 0.4s 1.85s cubic-bezier(0.2, 0, 0, 1) backwards; }
+      .edge.s5 { animation: ob-edge 0.5s 2.35s cubic-bezier(0.2, 0, 0, 1) backwards; }
+      .comet.s5 { animation: ob-comet 0.55s 2.35s linear; }
+      .badge.b5 { animation: ob-pop 0.4s 2.55s cubic-bezier(0.2, 0, 0, 1) backwards; }
+      .step.r5 { animation: ob-step 0.4s 2.35s cubic-bezier(0.2, 0, 0, 1) backwards; }
+      .edge.s6 { animation: ob-edge 0.5s 2.85s cubic-bezier(0.2, 0, 0, 1) backwards; }
+      .comet.s6 { animation: ob-comet 0.55s 2.85s linear; }
+      .badge.b6 { animation: ob-pop 0.4s 3.05s cubic-bezier(0.2, 0, 0, 1) backwards; }
+      .step.r6 { animation: ob-step 0.4s 2.85s cubic-bezier(0.2, 0, 0, 1) backwards; }
+      .edge.s7 { animation: ob-edge 0.5s 3.35s cubic-bezier(0.2, 0, 0, 1) backwards; }
+      .comet.s7 { animation: ob-comet 0.55s 3.35s linear; }
+      .badge.b7 { animation: ob-pop 0.4s 3.55s cubic-bezier(0.2, 0, 0, 1) backwards; }
+      .step.r7 { animation: ob-step 0.4s 3.35s cubic-bezier(0.2, 0, 0, 1) backwards; }
+      .edge.s8 { animation: ob-edge 0.5s 3.85s cubic-bezier(0.2, 0, 0, 1) backwards; }
+      .comet.s8 { animation: ob-comet 0.55s 3.85s linear; }
+      .badge.b8 { animation: ob-pop 0.4s 4.05s cubic-bezier(0.2, 0, 0, 1) backwards; }
+      .step.r8 { animation: ob-step 0.4s 3.85s cubic-bezier(0.2, 0, 0, 1) backwards; }
+      .edge.k-rotation { animation: ob-edge 0.5s 3.95s cubic-bezier(0.2, 0, 0, 1) backwards; }
     }
-    @keyframes ob-flux {
-      from { stroke-dasharray: 92 8; stroke-dashoffset: 100; }
-      to   { stroke-dasharray: 92 8; stroke-dashoffset: 0; }
-    }
-    @keyframes ob-march {
-      from { stroke-dashoffset: 20; }
-      to   { stroke-dashoffset: 0; }
-    }
-    @keyframes ob-march-muted {
-      from { stroke-dashoffset: 18; }
-      to   { stroke-dashoffset: 0; }
-    }
+    @media (prefers-reduced-motion: reduce) { .edge, .node, .node .tile, .step, .badge { transition: none; } }
+    .badge { transform-box: fill-box; transform-origin: center; }
+    @keyframes ob-edge { from { opacity: 0.15; } to { opacity: 1; } }
+    @keyframes ob-comet { 0% { opacity: 1; stroke-dashoffset: 14; } 90% { opacity: 1; } 100% { opacity: 0; stroke-dashoffset: -100; } }
+    @keyframes ob-pop { from { opacity: 0; transform: scale(0.4); } to { opacity: 1; transform: scale(1); } }
+    @keyframes ob-step { from { opacity: 0.3; } to { opacity: 1; } }
+    /* Ouvert seul dans un navigateur : survoler un service éclaire ses liaisons, survoler une étape éclaire son trajet. */
+    .node:hover .tile { stroke: #00D1FF; }
+    svg:has(#n-op:hover) .edge:not(.c-op),
+    svg:has(#n-gw:hover) .edge:not(.c-gw),
+    svg:has(#n-authn:hover) .edge:not(.c-authn),
+    svg:has(#n-broker:hover) .edge:not(.c-broker),
+    svg:has(#n-authz:hover) .edge:not(.c-authz),
+    svg:has(#n-wf:hover) .edge:not(.c-wf),
+    svg:has(#n-vault:hover) .edge:not(.c-vault),
+    svg:has(#n-proxy:hover) .edge:not(.c-proxy),
+    svg:has(#n-targets:hover) .edge:not(.c-targets),
+    svg:has(#n-cmd:hover) .edge:not(.c-cmd),
+    svg:has(#n-audit:hover) .edge:not(.c-audit),
+    svg:has(#n-video:hover) .edge:not(.c-video) { opacity: 0.12; }
+    svg:has(#n-op:hover) .node:not(#n-op):not(.a-op),
+    svg:has(#n-gw:hover) .node:not(#n-gw):not(.a-gw),
+    svg:has(#n-authn:hover) .node:not(#n-authn):not(.a-authn),
+    svg:has(#n-broker:hover) .node:not(#n-broker):not(.a-broker),
+    svg:has(#n-authz:hover) .node:not(#n-authz):not(.a-authz),
+    svg:has(#n-wf:hover) .node:not(#n-wf):not(.a-wf),
+    svg:has(#n-vault:hover) .node:not(#n-vault):not(.a-vault),
+    svg:has(#n-proxy:hover) .node:not(#n-proxy):not(.a-proxy),
+    svg:has(#n-targets:hover) .node:not(#n-targets):not(.a-targets),
+    svg:has(#n-cmd:hover) .node:not(#n-cmd):not(.a-cmd),
+    svg:has(#n-audit:hover) .node:not(#n-audit):not(.a-audit),
+    svg:has(#n-video:hover) .node:not(#n-video):not(.a-video) { opacity: 0.35; }
+    svg:has(#s-1:hover) .edge:not(.s1),
+    svg:has(#s-2:hover) .edge:not(.s2),
+    svg:has(#s-3:hover) .edge:not(.s3),
+    svg:has(#s-4:hover) .edge:not(.s4),
+    svg:has(#s-5:hover) .edge:not(.s5),
+    svg:has(#s-6:hover) .edge:not(.s6),
+    svg:has(#s-7:hover) .edge:not(.s7),
+    svg:has(#s-8:hover) .edge:not(.s8) { opacity: 0.12; }
+    svg:has(#s-1:hover) .step:not(#s-1),
+    svg:has(#s-2:hover) .step:not(#s-2),
+    svg:has(#s-3:hover) .step:not(#s-3),
+    svg:has(#s-4:hover) .step:not(#s-4),
+    svg:has(#s-5:hover) .step:not(#s-5),
+    svg:has(#s-6:hover) .step:not(#s-6),
+    svg:has(#s-7:hover) .step:not(#s-7),
+    svg:has(#s-8:hover) .step:not(#s-8) { opacity: 0.45; }
+    svg:has(#s-1:hover) .badge:not(.b1),
+    svg:has(#s-2:hover) .badge:not(.b2),
+    svg:has(#s-3:hover) .badge:not(.b3),
+    svg:has(#s-4:hover) .badge:not(.b4),
+    svg:has(#s-5:hover) .badge:not(.b5),
+    svg:has(#s-6:hover) .badge:not(.b6),
+    svg:has(#s-7:hover) .badge:not(.b7),
+    svg:has(#s-8:hover) .badge:not(.b8) { opacity: 0.3; }
   </style>
-
   <defs>
-    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M 0 0 L 10 5 L 0 10 z" fill="#6b7b8b"/>
-    </marker>
-    <marker id="arrowSecret" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M 0 0 L 10 5 L 0 10 z" fill="#c0392b"/>
-    </marker>
-    <marker id="arrowRotation" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M 0 0 L 10 5 L 0 10 z" fill="#b7791f"/>
-    </marker>
-    <marker id="arrowMuted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-      <path d="M 0 0 L 10 5 L 0 10 z" fill="#9aa8b5"/>
-    </marker>
+    <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" fill="#FFFFFF" fill-opacity="0.05"/></pattern>
+    <marker id="mk-flow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#38BDF8"/></marker>
+    <marker id="mk-secret" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="4.2" markerHeight="4.2" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#FB923C"/></marker>
+    <marker id="mk-rot" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#FB923C"/></marker>
   </defs>
 
-  <rect x="0" y="0" width="1224" height="990" fill="#ffffff"/>
-
-  <!-- Libellés de rangée -->
-  <text x="24" y="52" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="9.5" letter-spacing="1.2" fill="#7b8a98">SURFACES CLIENTES</text>
-  <text x="380" y="52" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="9.5" letter-spacing="1.2" fill="#7b8a98">BORDURE</text>
-  <text x="24" y="212" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="9.5" letter-spacing="1.2" fill="#7b8a98">IDENTITÉ</text>
-  <text x="380" y="212" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="9.5" letter-spacing="1.2" fill="#7b8a98">ORCHESTRATION</text>
-  <text x="1000" y="212" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="9.5" letter-spacing="1.2" fill="#7b8a98">COFFRE-FORT</text>
-  <text x="24" y="392" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="9.5" letter-spacing="1.2" fill="#7b8a98">DÉCISION</text>
-  <text x="796" y="392" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="9.5" letter-spacing="1.2" fill="#7b8a98">COUCHE PROXY</text>
-  <text x="380" y="572" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="9.5" letter-spacing="1.2" fill="#7b8a98">ENREGISTREMENT</text>
-  <text x="796" y="572" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="9.5" letter-spacing="1.2" fill="#7b8a98">SYSTÈMES CIBLES</text>
-
-  <!-- Surfaces clientes -->
-  <rect x="24" y="64" width="296" height="120" rx="10" fill="#f4f5f7" stroke="#d5d8dd" stroke-width="1.2"/>
-  <text x="44" y="92" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#1c2530">Opérateur — Admin UI</text>
-  <text x="44" y="114" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#4a5a6a">React, servie par la Gateway sous /ui/</text>
-  <text x="44" y="132" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#4a5a6a">même origine que l'API</text>
-  <text x="44" y="150" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#4a5a6a">jeton en mémoire seulement</text>
-  <text x="44" y="168" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#4a5a6a">openbastion-cli : outillage opérateur</text>
-
-  <!-- API Gateway -->
-  <rect x="380" y="64" width="360" height="120" rx="10" fill="#efeffa" stroke="#b9b7e6" stroke-width="1.2"/>
-  <text x="400" y="92" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#1c2530">API Gateway :8080</text>
-  <text x="400" y="114" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#4a5a6a">seule entrée publique ; jeton vérifié</text>
-  <text x="400" y="132" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#4a5a6a">budgets par identité vérifiée</text>
-  <text x="400" y="150" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#4a5a6a">écrase toute identité revendiquée</text>
-  <text x="400" y="168" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#4a5a6a">par le client</text>
-
-  <!-- L'invariant -->
-  <rect x="796" y="64" width="380" height="120" rx="10" fill="#fdf6f5" stroke="#e0a49e" stroke-width="1.2"/>
-  <text x="816" y="90" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="600" fill="#8c2f26">L'invariant (ADR-0003)</text>
-  <text x="816" y="110" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#4a5a6a">Un secret cible ne traverse jamais la Gateway ni</text>
-  <text x="816" y="126" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#4a5a6a">le Session Broker : seul le proxy, authentifié</text>
-  <text x="816" y="142" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#4a5a6a">par mTLS, échange un scope à usage unique</text>
-  <text x="816" y="158" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#4a5a6a">contre le credential, directement au Vault.</text>
-  <text x="816" y="174" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#8c2f26">Le control plane autorise ; il ne voit rien.</text>
-
-  <!-- Authentication -->
-  <rect x="24" y="224" width="296" height="140" rx="10" fill="#eef4fa" stroke="#b7cee2" stroke-width="1.2"/>
-  <text x="44" y="252" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#1c2530">Authentication :8086</text>
-  <text x="44" y="274" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#4a5a6a">Argon2id · JWT HS256 · MFA</text>
-  <text x="44" y="292" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#4a5a6a">OIDC · LDAP/AD</text>
-  <text x="44" y="310" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#4a5a6a">rôles d'une table déclarée seulement</text>
-  <text x="44" y="328" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#4a5a6a">un jeton exige un audit écrit avant</text>
-
-  <!-- Session Broker -->
-  <rect x="380" y="224" width="360" height="140" rx="10" fill="#eef4fa" stroke="#b7cee2" stroke-width="1.2"/>
-  <text x="400" y="252" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#1c2530">Session Broker :8084</text>
-  <text x="400" y="274" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#4a5a6a">approve → connect → terminate</text>
-  <text x="400" y="292" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#4a5a6a">expiration balayée toutes les 30 s</text>
-  <text x="400" y="310" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#4a5a6a">break-glass : six verrous, double</text>
-  <text x="400" y="328" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#4a5a6a">approbation par une autre personne</text>
-  <text x="400" y="346" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#8c2f26">ne détient aucun secret</text>
-
-  <!-- Password Vault -->
-  <rect x="796" y="224" width="380" height="140" rx="10" fill="#fdf3e4" stroke="#e3c08a" stroke-width="1.2"/>
-  <text x="816" y="252" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#1c2530">Password Vault :8081</text>
-  <text x="816" y="274" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#4a5a6a">comptes, secrets scellés AES-256-GCM</text>
-  <text x="816" y="292" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#4a5a6a">scope à usage unique, clé d'hôte épinglée</text>
-  <text x="816" y="310" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#4a5a6a">rotation planifiée et après usage</text>
-  <text x="816" y="328" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#4a5a6a">clés de données enveloppées</text>
-  <text x="816" y="346" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#4a5a6a">par OpenBao Transit</text>
-
-  <!-- Authorization -->
-  <rect x="24" y="404" width="296" height="140" rx="10" fill="#eef4fa" stroke="#b7cee2" stroke-width="1.2"/>
-  <text x="44" y="432" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#1c2530">Authorization :8083</text>
-  <text x="44" y="454" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#4a5a6a">RBAC deny-by-default</text>
-  <text x="44" y="472" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#4a5a6a">un deny explicite l'emporte toujours</text>
-  <text x="44" y="490" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#4a5a6a">aucune politique ⇒ aucun accès</text>
-  <text x="44" y="508" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#4a5a6a">premier admin : une seule fois</text>
-
-  <!-- Note mTLS -->
-  <rect x="380" y="404" width="360" height="140" rx="10" fill="#fbfcfd" stroke="#c9d3dc" stroke-width="1.2" stroke-dasharray="6 4"/>
-  <text x="400" y="432" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="600" fill="#4a5a6a">Entre services</text>
-  <text x="400" y="456" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#4a5a6a">mTLS (TLS 1.3) : l'identité de l'appelant</text>
-  <text x="400" y="474" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#4a5a6a">vient de son certificat, jamais du corps</text>
-  <text x="400" y="492" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#4a5a6a">de la requête (ADR-0010)</text>
-  <text x="400" y="516" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#4a5a6a">HTTP/JSON, avec les noms de champs</text>
-  <text x="400" y="534" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#4a5a6a">des messages de proto/ (ADR-0050)</text>
-
-  <!-- SSH Proxy -->
-  <rect x="796" y="404" width="380" height="140" rx="10" fill="#fdecea" stroke="#e0a49e" stroke-width="1.2"/>
-  <text x="816" y="432" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#1c2530">SSH Proxy :2222 · API :8085</text>
-  <text x="816" y="454" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#4a5a6a">l'opérateur s'y connecte avec un ticket</text>
-  <text x="816" y="472" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#8c2f26">seul composant qui détient le secret</text>
-  <text x="816" y="490" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#4a5a6a">purge mémoire octet par octet après usage</text>
-  <text x="816" y="508" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#4a5a6a">shell, SFTP et SCP ; terminer révoque</text>
-
-  <!-- Légende -->
-  <rect x="24" y="584" width="296" height="240" rx="10" fill="#fbfcfd" stroke="#dde5ec" stroke-width="1.2"/>
-  <text x="44" y="612" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="9.5" letter-spacing="1.2" fill="#7b8a98">LÉGENDE</text>
-  <line x1="44" y1="638" x2="84" y2="638" stroke="#6b7b8b" stroke-width="1.6" marker-end="url(#arrow)"/>
-  <text x="92" y="642" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5" fill="#4a5a6a">appel entre services (mTLS)</text>
-  <line x1="44" y1="662" x2="84" y2="662" stroke="#c0392b" stroke-width="2.6" marker-end="url(#arrowSecret)"/>
-  <text x="92" y="666" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5" fill="#4a5a6a">le secret : proxy ↔ Vault</text>
-  <line x1="44" y1="686" x2="84" y2="686" stroke="#b7791f" stroke-width="1.8" stroke-dasharray="6 4" marker-end="url(#arrowRotation)"/>
-  <text x="92" y="690" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5" fill="#4a5a6a">rotation vers la cible</text>
-  <text x="44" y="720" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10" fill="#7b8a98">Chaque route n'accepte que les appelants</text>
-  <text x="44" y="736" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10" fill="#7b8a98">de sa liste — refus par défaut (ADR-0010).</text>
-  <text x="44" y="762" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10" fill="#7b8a98">Un refus dit son motif ; une panne</text>
-  <text x="44" y="778" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10" fill="#7b8a98">n'en dit jamais la cause (ADR-0042).</text>
-  <text x="44" y="804" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10" fill="#7b8a98">Un jeton de scope volé n'ouvre rien,</text>
-  <text x="44" y="820" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10" fill="#7b8a98">et le proxy ne le montre jamais.</text>
-
-  <!-- Command Recorder -->
-  <rect x="380" y="584" width="360" height="120" rx="10" fill="#edf7f1" stroke="#a8cfb8" stroke-width="1.2"/>
-  <text x="400" y="612" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#1c2530">Command Recorder :8087</text>
-  <text x="400" y="634" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#4a5a6a">chaque commande acquittée avant la cible</text>
-  <text x="400" y="652" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#4a5a6a">replay chiffré au repos, une clé par session</text>
-  <text x="400" y="670" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#4a5a6a">relu par la Gateway, sous politique</text>
-
-  <!-- Systèmes cibles -->
-  <rect x="796" y="584" width="380" height="120" rx="10" fill="#f2f3f4" stroke="#cfd4d9" stroke-width="1.2"/>
-  <text x="816" y="612" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#1c2530">Systèmes cibles</text>
-  <text x="816" y="634" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#4a5a6a">clé d'hôte épinglée, ou certificat</text>
-  <text x="816" y="652" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#4a5a6a">d'une autorité pour ce nom</text>
-  <text x="816" y="670" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#4a5a6a">le secret ne part que vers la cible</text>
-  <text x="816" y="688" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#4a5a6a">qui la présente</text>
-
-  <!-- Audit Service -->
-  <rect x="380" y="744" width="360" height="120" rx="10" fill="#edf7f1" stroke="#a8cfb8" stroke-width="1.2"/>
-  <text x="400" y="772" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#1c2530">Audit Service :8082</text>
-  <text x="400" y="794" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#4a5a6a">chaîne HMAC-SHA256, émise sous le certificat</text>
-  <text x="400" y="812" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#4a5a6a">fail-closed là où l'action accorde</text>
-  <text x="400" y="830" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#4a5a6a">reçoit de tous les services (mTLS)</text>
-
-  <!-- Ancres -->
-  <rect x="796" y="744" width="380" height="56" rx="10" fill="#f7f9fb" stroke="#dde5ec" stroke-width="1.2"/>
-  <text x="816" y="766" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#1c2530">AUDIT_ANCHOR_FILE</text>
-  <text x="816" y="784" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10" fill="#4a5a6a">la tête de la chaîne, hors de la base</text>
-
-  <!-- Alertes -->
-  <rect x="796" y="812" width="380" height="52" rx="10" fill="#f7f9fb" stroke="#dde5ec" stroke-width="1.2"/>
-  <text x="816" y="834" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#1c2530">ALERT_NOTIFY_URL</text>
-  <text x="816" y="852" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10" fill="#4a5a6a">webhook signé, après l'écriture</text>
-
-  <!-- Persistance -->
-  <rect x="24" y="900" width="1152" height="64" rx="10" fill="#f7f9fb" stroke="#dde5ec" stroke-width="1.2"/>
-  <text x="44" y="928" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="600" fill="#1c2530">PostgreSQL — une base et un rôle par service</text>
-  <text x="44" y="948" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5" fill="#4a5a6a">migrations numérotées appliquées une fois (ADR-0030) · database/sql, aucun ORM (ADR-0029)</text>
-
-  <!-- Flux -->
-  <path class="flux" pathLength="100" d="M 320 124 H 376" fill="none" stroke="#6b7b8b" stroke-width="1.6" marker-end="url(#arrow)"/>
-  <text x="348" y="116" text-anchor="middle" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="9.5" fill="#4a5a6a">HTTP · jeton</text>
-
-  <path class="flux" pathLength="100" d="M 404 184 V 204 H 164 V 220" fill="none" stroke="#6b7b8b" stroke-width="1.6" marker-end="url(#arrow)"/>
-  <text x="284" y="199" text-anchor="middle" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="9.5" fill="#4a5a6a">login / verify</text>
-
-  <path class="flux" pathLength="100" d="M 380 140 H 362 V 474 H 320" fill="none" stroke="#6b7b8b" stroke-width="1.6" marker-end="url(#arrow)"/>
-  <text x="356" y="300" text-anchor="middle" transform="rotate(-90 356 300)" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="9.5" fill="#4a5a6a">politiques</text>
-
-  <path class="flux" pathLength="100" d="M 570 184 V 220" fill="none" stroke="#6b7b8b" stroke-width="1.6" marker-end="url(#arrow)"/>
-  <text x="576" y="204" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="9.5" fill="#4a5a6a">sessions</text>
-
-  <path class="flux" pathLength="100" d="M 700 184 V 204 H 986 V 220" fill="none" stroke="#6b7b8b" stroke-width="1.6" marker-end="url(#arrow)"/>
-  <text x="840" y="198" text-anchor="middle" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="9.5" fill="#4a5a6a">administration, rotation</text>
-
-  <path class="flux" pathLength="100" d="M 380 300 H 324" fill="none" stroke="#6b7b8b" stroke-width="1.6" marker-end="url(#arrow)"/>
-  <text x="352" y="292" text-anchor="middle" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="9.5" fill="#4a5a6a">check-access</text>
-
-  <path class="flux" pathLength="100" d="M 740 306 H 792" fill="none" stroke="#6b7b8b" stroke-width="1.6" marker-end="url(#arrow)"/>
-  <text x="756" y="258" text-anchor="middle" transform="rotate(-90 756 258)" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="9.5" fill="#4a5a6a">scope seul</text>
-  <text x="772" y="258" text-anchor="middle" transform="rotate(-90 772 258)" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="9.5" fill="#8c2f26">jamais le secret</text>
-
-  <path class="flux" pathLength="100" d="M 740 340 H 768 V 474 H 792" fill="none" stroke="#6b7b8b" stroke-width="1.6" marker-end="url(#arrow)"/>
-  <text x="782" y="405" text-anchor="middle" transform="rotate(-90 782 405)" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="9.5" fill="#4a5a6a">ticket de connexion</text>
-
-  <path class="flux" pathLength="100" d="M 986 404 V 368" fill="none" stroke="#c0392b" stroke-width="2.6" marker-end="url(#arrowSecret)"/>
-  <text x="996" y="392" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10" fill="#c0392b">fetch-credential (le secret)</text>
-
-  <path class="flux" pathLength="100" d="M 986 544 V 580" fill="none" stroke="#6b7b8b" stroke-width="1.6" marker-end="url(#arrow)"/>
-  <text x="996" y="566" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="9.5" fill="#4a5a6a">SSH authentifié</text>
-
-  <path class="flux-dash" d="M 1176 300 H 1200 V 620 H 1176" fill="none" stroke="#b7791f" stroke-width="1.8" stroke-dasharray="6 4" marker-end="url(#arrowRotation)"/>
-  <text x="1186" y="470" text-anchor="middle" transform="rotate(-90 1186 470)" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="9.5" fill="#b7791f">rotation (ADR-0037)</text>
-
-  <path class="flux" pathLength="100" d="M 796 520 H 776 V 560 H 560 V 580" fill="none" stroke="#6b7b8b" stroke-width="1.6" marker-end="url(#arrow)"/>
-  <text x="650" y="554" text-anchor="middle" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="9.5" fill="#4a5a6a">commandes acquittées avant la cible</text>
-
-  <path class="flux" pathLength="100" d="M 400 364 V 400 H 356 V 730 H 440 V 740" fill="none" stroke="#6b7b8b" stroke-width="1.6" marker-end="url(#arrow)"/>
-  <text x="470" y="736" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="9.5" fill="#4a5a6a">événements</text>
-
-  <path class="flux" pathLength="100" d="M 560 704 V 740" fill="none" stroke="#6b7b8b" stroke-width="1.6" marker-end="url(#arrow)"/>
-
-  <path class="flux-dash-muted" d="M 740 770 H 792" fill="none" stroke="#9aa8b5" stroke-width="1.4" stroke-dasharray="5 4" marker-end="url(#arrowMuted)"/>
-  <path class="flux-dash-muted" d="M 740 838 H 792" fill="none" stroke="#9aa8b5" stroke-width="1.4" stroke-dasharray="5 4" marker-end="url(#arrowMuted)"/>
+  <g font-family="Inter, ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
+  <rect width="1200" height="852" rx="20" fill="#0B1F3B"/>
+  <rect width="1200" height="852" rx="20" fill="url(#grid)"/>
+  <!-- En-tête : symbole du produit, titre, invariant -->
+  <rect x="32" y="30" width="40" height="40" rx="9" fill="#00D1FF"/>
+  <g transform="translate(37 35) scale(1.25)" fill="none" stroke="#0B1F3B" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4.5 6v5.4c0 4.4 3.1 8.2 7.5 9.6 4.4-1.4 7.5-5.2 7.5-9.6V6L12 3Z"/><path d="m9.4 12.2 1.9 1.9 3.5-3.8"/></g>
+  <text x="88" y="52" font-size="22" fill="#F3F6F9" font-weight="650">Architecture globale d'OpenBastion</text>
+  <text x="88" y="74" font-size="13.5" fill="#CBD5E1">Le plan de contrôle autorise sans jamais voir un secret ; seul le proxy le reçoit du Vault, pour joindre la cible.</text>
+  <rect x="1012" y="36" width="156" height="28" rx="14" fill="none" stroke="#FB923C" stroke-width="1.2"/>
+  <text x="1090" y="55" font-size="12" fill="#FB923C" font-weight="600" text-anchor="middle">Invariant ADR-0003</text>
+  <!-- Régions -->
+  <rect x="416" y="128" width="304" height="400" rx="16" fill="#0D2444" stroke="#1F5A86" stroke-width="1.2"/>
+  <text x="436" y="156" font-size="14" fill="#38BDF8" font-weight="600">Plan de contrôle</text>
+  <text x="436" y="174" font-size="12" fill="#94A3B8">autorise, ne détient aucun secret</text>
+  <rect x="760" y="128" width="244" height="400" rx="16" fill="#0D2444" stroke="#7A4B2A" stroke-width="1.2"/>
+  <text x="776" y="156" font-size="14" fill="#FB923C" font-weight="600">Plan de données</text>
+  <text x="776" y="174" font-size="12" fill="#94A3B8">seul lieu du secret</text>
+  <rect x="416" y="568" width="752" height="150" rx="16" fill="#0D2444" stroke="#2C4A6E" stroke-width="1.2"/>
+  <text x="436" y="600" font-size="14" fill="#F3F6F9" font-weight="600">Preuve</text>
+  <text x="436" y="620" font-size="12" fill="#94A3B8">acquittée avant</text>
+  <text x="436" y="636" font-size="12" fill="#94A3B8">la cible, chaînée,</text>
+  <text x="436" y="652" font-size="12" fill="#94A3B8">ancrée hors</text>
+  <text x="436" y="668" font-size="12" fill="#94A3B8">de la base</text>
+  <!-- Liaisons : chaque trait porte les classes de ses deux extrémités (survol) et de son étape -->
+  <path class="edge c-op c-gw s1 k-flow" pathLength="100" d="M 188 264 H 216" fill="none" stroke="#38BDF8" stroke-width="1.6" marker-end="url(#mk-flow)"/>
+  <path class="edge c-gw c-authn s1 k-flow" pathLength="100" d="M 384 224 H 448" fill="none" stroke="#38BDF8" stroke-width="1.6" marker-end="url(#mk-flow)"/>
+  <path class="edge c-gw c-broker s2 k-flow" pathLength="100" d="M 384 308 H 448" fill="none" stroke="#38BDF8" stroke-width="1.6" marker-end="url(#mk-flow)"/>
+  <path class="edge c-broker c-authz s3 k-flow" pathLength="100" d="M 452 330 H 436 V 392 H 448" fill="none" stroke="#38BDF8" stroke-width="1.6" marker-end="url(#mk-flow)"/>
+  <path class="edge c-broker c-wf s3 k-flow" pathLength="100" d="M 452 330 H 436 V 476 H 448" fill="none" stroke="#38BDF8" stroke-width="1.6" marker-end="url(#mk-flow)"/>
+  <path class="edge c-broker c-vault s4 k-flow" pathLength="100" d="M 704 290 H 740 V 243 H 772" fill="none" stroke="#38BDF8" stroke-width="1.6" marker-end="url(#mk-flow)"/>
+  <path class="edge c-broker c-proxy s4 k-flow" pathLength="100" d="M 704 324 H 748 V 435 H 772" fill="none" stroke="#38BDF8" stroke-width="1.6" marker-end="url(#mk-flow)"/>
+  <path d="M 882 298 V 356" fill="none" stroke="#FB923C" stroke-opacity="0.22" stroke-width="9" stroke-linecap="round"/>
+  <path class="edge c-vault c-proxy s5 k-secret" pathLength="100" d="M 882 298 V 356" fill="none" stroke="#FB923C" stroke-width="2.8" marker-end="url(#mk-secret)"/>
+  <path class="edge c-proxy c-targets s6 k-flow" pathLength="100" d="M 988 435 H 1036" fill="none" stroke="#38BDF8" stroke-width="1.6" marker-end="url(#mk-flow)"/>
+  <path class="edge c-proxy c-cmd s7 k-flow" pathLength="100" d="M 800 510 V 560 H 662 V 612" fill="none" stroke="#38BDF8" stroke-width="1.6" marker-end="url(#mk-flow)"/>
+  <path class="edge c-proxy c-video s7 k-flow" pathLength="100" d="M 960 510 V 560 H 1064 V 612" fill="none" stroke="#38BDF8" stroke-width="1.6" marker-end="url(#mk-flow)"/>
+  <path class="edge c-cmd c-audit s8 k-flow" pathLength="100" d="M 748 659 H 772" fill="none" stroke="#38BDF8" stroke-width="1.6" marker-end="url(#mk-flow)"/>
+  <path class="edge c-video c-audit s8 k-flow" pathLength="100" d="M 976 659 H 952" fill="none" stroke="#38BDF8" stroke-width="1.6" marker-end="url(#mk-flow)"/>
+  <path class="edge c-vault c-targets k-rotation" d="M 988 243 H 1036" fill="none" stroke="#FB923C" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#mk-rot)"/>
+  <!-- Lueurs du parcours : invisibles au repos, elles ne vivent que pendant l'animation -->
+  <path class="comet s1" pathLength="100" d="M 188 264 H 216" fill="none" stroke="#E0F7FF" stroke-width="2.6" stroke-linecap="round" stroke-dasharray="14 100" stroke-dashoffset="14" opacity="0"/>
+  <path class="comet s1" pathLength="100" d="M 384 224 H 448" fill="none" stroke="#E0F7FF" stroke-width="2.6" stroke-linecap="round" stroke-dasharray="14 100" stroke-dashoffset="14" opacity="0"/>
+  <path class="comet s2" pathLength="100" d="M 384 308 H 448" fill="none" stroke="#E0F7FF" stroke-width="2.6" stroke-linecap="round" stroke-dasharray="14 100" stroke-dashoffset="14" opacity="0"/>
+  <path class="comet s3" pathLength="100" d="M 452 330 H 436 V 392 H 448" fill="none" stroke="#E0F7FF" stroke-width="2.6" stroke-linecap="round" stroke-dasharray="14 100" stroke-dashoffset="14" opacity="0"/>
+  <path class="comet s3" pathLength="100" d="M 452 330 H 436 V 476 H 448" fill="none" stroke="#E0F7FF" stroke-width="2.6" stroke-linecap="round" stroke-dasharray="14 100" stroke-dashoffset="14" opacity="0"/>
+  <path class="comet s4" pathLength="100" d="M 704 290 H 740 V 243 H 772" fill="none" stroke="#E0F7FF" stroke-width="2.6" stroke-linecap="round" stroke-dasharray="14 100" stroke-dashoffset="14" opacity="0"/>
+  <path class="comet s4" pathLength="100" d="M 704 324 H 748 V 435 H 772" fill="none" stroke="#E0F7FF" stroke-width="2.6" stroke-linecap="round" stroke-dasharray="14 100" stroke-dashoffset="14" opacity="0"/>
+  <path class="comet s5" pathLength="100" d="M 882 298 V 356" fill="none" stroke="#FFE7D1" stroke-width="3.4" stroke-linecap="round" stroke-dasharray="14 100" stroke-dashoffset="14" opacity="0"/>
+  <path class="comet s6" pathLength="100" d="M 988 435 H 1036" fill="none" stroke="#E0F7FF" stroke-width="2.6" stroke-linecap="round" stroke-dasharray="14 100" stroke-dashoffset="14" opacity="0"/>
+  <path class="comet s7" pathLength="100" d="M 800 510 V 560 H 662 V 612" fill="none" stroke="#E0F7FF" stroke-width="2.6" stroke-linecap="round" stroke-dasharray="14 100" stroke-dashoffset="14" opacity="0"/>
+  <path class="comet s7" pathLength="100" d="M 960 510 V 560 H 1064 V 612" fill="none" stroke="#E0F7FF" stroke-width="2.6" stroke-linecap="round" stroke-dasharray="14 100" stroke-dashoffset="14" opacity="0"/>
+  <path class="comet s8" pathLength="100" d="M 748 659 H 772" fill="none" stroke="#E0F7FF" stroke-width="2.6" stroke-linecap="round" stroke-dasharray="14 100" stroke-dashoffset="14" opacity="0"/>
+  <path class="comet s8" pathLength="100" d="M 976 659 H 952" fill="none" stroke="#E0F7FF" stroke-width="2.6" stroke-linecap="round" stroke-dasharray="14 100" stroke-dashoffset="14" opacity="0"/>
+  <!-- Services -->
+  <g id="n-op" class="node a-gw">
+    <title>Opérateur : Admin UI et User Portal, servis par la Gateway ; openbastion-cli</title>
+    <rect class="tile" x="32" y="176" width="156" height="176" rx="10" fill="#132D52" stroke="#26466F" stroke-width="1.2"/>
+    <text x="48" y="202" font-size="15" fill="#F3F6F9" font-weight="600">Opérateur</text>
+    <rect x="48" y="220" width="74" height="24" rx="12" fill="none" stroke="#26466F" stroke-width="1.2"/>
+    <text x="85.0" y="236" font-size="12" fill="#CBD5E1" text-anchor="middle">Admin UI</text>
+    <rect x="48" y="252" width="90" height="24" rx="12" fill="none" stroke="#26466F" stroke-width="1.2"/>
+    <text x="93.0" y="268" font-size="12" fill="#CBD5E1" text-anchor="middle">User Portal</text>
+    <rect x="48" y="284" width="116" height="24" rx="12" fill="none" stroke="#26466F" stroke-width="1.2"/>
+    <text x="106.0" y="300" font-size="12" fill="#CBD5E1" text-anchor="middle">openbastion-cli</text>
+    <text x="48" y="336" font-size="11.5" fill="#94A3B8">jeton en mémoire</text>
+    </g>
+  <g id="n-gw" class="node a-op a-authn a-broker">
+    <title>API Gateway :8080 — seule entrée publique ; écrase toute identité revendiquée par le client</title>
+    <rect class="tile" x="220" y="176" width="164" height="176" rx="10" fill="#132D52" stroke="#26466F" stroke-width="1.2"/>
+    <text x="236" y="202" font-size="15" fill="#F3F6F9" font-weight="600">API Gateway</text>
+    <text x="236" y="220" font-size="11.5" fill="#38BDF8" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">:8080</text>
+    <text x="236" y="246" font-size="12" fill="#CBD5E1">seule entrée publique</text>
+    <text x="236" y="263" font-size="12" fill="#CBD5E1">identité vérifiée,</text>
+    <text x="236" y="280" font-size="12" fill="#CBD5E1">jamais revendiquée</text>
+    <text x="236" y="297" font-size="12" fill="#CBD5E1">budgets par identité</text>
+    </g>
+  <g id="n-authn" class="node a-gw">
+    <title>Authentication :8086 — Argon2id, JWT, MFA, OIDC, LDAP/AD</title>
+    <rect class="tile" x="452" y="188" width="252" height="72" rx="10" fill="#132D52" stroke="#26466F" stroke-width="1.2"/>
+    <text x="468" y="213" font-size="15" fill="#F3F6F9" font-weight="600">Authentication</text>
+    <text x="688" y="213" font-size="11.5" fill="#38BDF8" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="end">:8086</text>
+    <text x="468" y="233" font-size="12" fill="#CBD5E1">Argon2id, JWT, MFA</text>
+    <text x="468" y="249" font-size="12" fill="#94A3B8">OIDC, LDAP/AD</text>
+    </g>
+  <g id="n-broker" class="node a-gw a-authz a-wf a-vault a-proxy">
+    <title>Session Broker :8084 — orchestre la session ; ne détient aucun secret</title>
+    <rect class="tile" x="452" y="272" width="252" height="72" rx="10" fill="#132D52" stroke="#26466F" stroke-width="1.2"/>
+    <text x="468" y="297" font-size="15" fill="#F3F6F9" font-weight="600">Session Broker</text>
+    <text x="688" y="297" font-size="11.5" fill="#38BDF8" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="end">:8084</text>
+    <text x="468" y="317" font-size="12" fill="#CBD5E1">approuve, connecte, termine</text>
+    <text x="468" y="333" font-size="12" fill="#FB923C">ne détient aucun secret</text>
+    </g>
+  <g id="n-authz" class="node a-broker">
+    <title>Authorization :8083 — RBAC, refus par défaut ; un refus explicite l'emporte toujours</title>
+    <rect class="tile" x="452" y="356" width="252" height="72" rx="10" fill="#132D52" stroke="#26466F" stroke-width="1.2"/>
+    <text x="468" y="381" font-size="15" fill="#F3F6F9" font-weight="600">Authorization</text>
+    <text x="688" y="381" font-size="11.5" fill="#38BDF8" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="end">:8083</text>
+    <text x="468" y="401" font-size="12" fill="#CBD5E1">RBAC, refus par défaut</text>
+    <text x="468" y="417" font-size="12" fill="#94A3B8">un refus explicite l'emporte</text>
+    </g>
+  <g id="n-wf" class="node a-broker">
+    <title>Workflow Service :8091 — approbation des demandes d'accès</title>
+    <rect class="tile" x="452" y="440" width="252" height="72" rx="10" fill="#132D52" stroke="#26466F" stroke-width="1.2"/>
+    <text x="468" y="465" font-size="15" fill="#F3F6F9" font-weight="600">Workflow Service</text>
+    <text x="688" y="465" font-size="11.5" fill="#38BDF8" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="end">:8091</text>
+    <text x="468" y="485" font-size="12" fill="#CBD5E1">approbation des demandes</text>
+    <text x="468" y="501" font-size="12" fill="#94A3B8">d'accès, par un tiers</text>
+    </g>
+  <g id="n-vault" class="node a-broker a-proxy a-targets">
+    <title>Password Vault :8081 — secrets scellés AES-256-GCM ; scope à usage unique ; rotation sur la cible</title>
+    <rect class="tile" x="776" y="188" width="212" height="110" rx="10" fill="#132D52" stroke="#26466F" stroke-width="1.2"/>
+    <text x="792" y="214" font-size="15" fill="#F3F6F9" font-weight="600">Password Vault</text>
+    <text x="792" y="232" font-size="11.5" fill="#38BDF8" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">:8081</text>
+    <text x="792" y="256" font-size="12" fill="#CBD5E1">secrets scellés AES-256-GCM</text>
+    <text x="792" y="273" font-size="12" fill="#CBD5E1">scope à usage unique</text>
+    </g>
+  <g id="n-proxy" class="node a-vault a-broker a-targets a-cmd a-video">
+    <title>Proxys SSH (:2222, API :8085) et RDP/VNC (:8090) — seuls composants qui détiennent le secret, purgé après usage</title>
+    <rect class="tile" x="776" y="360" width="212" height="150" rx="10" fill="#132D52" stroke="#26466F" stroke-width="1.2"/>
+    <text x="792" y="386" font-size="15" fill="#F3F6F9" font-weight="600">Proxys</text>
+    <text x="792" y="410" font-size="12.5" fill="#F3F6F9" font-weight="600">SSH</text>
+    <text x="972" y="410" font-size="11.5" fill="#38BDF8" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="end">:2222 · API :8085</text>
+    <text x="792" y="428" font-size="12" fill="#CBD5E1">shell, SFTP, SCP</text>
+    <text x="792" y="456" font-size="12.5" fill="#F3F6F9" font-weight="600">RDP/VNC</text>
+    <text x="972" y="456" font-size="11.5" fill="#38BDF8" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="end">:8090</text>
+    <text x="792" y="474" font-size="12" fill="#CBD5E1">VNC validé ; RDP désactivé</text>
+    <text x="792" y="496" font-size="11.5" fill="#FB923C">secret purgé après usage</text>
+    </g>
+  <g id="n-targets" class="node a-proxy a-vault">
+    <title>Systèmes cibles — le secret ne part que vers la cible qui présente la clé d'hôte épinglée</title>
+    <rect class="tile" x="1040" y="188" width="128" height="322" rx="10" fill="#132D52" stroke="#26466F" stroke-width="1.2"/>
+    <text x="1056" y="214" font-size="15" fill="#F3F6F9" font-weight="600">Systèmes</text>
+    <text x="1056" y="233" font-size="15" fill="#F3F6F9" font-weight="600">cibles</text>
+    <text x="1056" y="262" font-size="12" fill="#CBD5E1">serveurs SSH</text>
+    <text x="1056" y="279" font-size="12" fill="#CBD5E1">postes VNC</text>
+    <text x="1056" y="312" font-size="11.5" fill="#94A3B8">le secret ne va</text>
+    <text x="1056" y="328" font-size="11.5" fill="#94A3B8">qu'à la cible qui</text>
+    <text x="1056" y="344" font-size="11.5" fill="#94A3B8">présente la clé</text>
+    <text x="1056" y="360" font-size="11.5" fill="#94A3B8">d'hôte épinglée</text>
+    </g>
+  <g id="n-cmd" class="node a-proxy a-audit">
+    <title>Command Recorder :8087 — chaque commande acquittée avant d'atteindre la cible ; replay chiffré</title>
+    <rect class="tile" x="576" y="616" width="172" height="86" rx="10" fill="#132D52" stroke="#26466F" stroke-width="1.2"/>
+    <text x="592" y="640" font-size="14" fill="#F3F6F9" font-weight="600">Command Recorder</text>
+    <text x="592" y="657" font-size="11.5" fill="#38BDF8" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">:8087</text>
+    <text x="592" y="676" font-size="11.5" fill="#CBD5E1">commande acquittée</text>
+    <text x="592" y="691" font-size="11.5" fill="#CBD5E1">avant la cible</text>
+    </g>
+  <g id="n-audit" class="node a-cmd a-video">
+    <title>Audit Service :8082 — chaîne HMAC-SHA256, tête ancrée hors de la base ; reçoit de tous les services</title>
+    <rect class="tile" x="776" y="616" width="172" height="86" rx="10" fill="#132D52" stroke="#26466F" stroke-width="1.2"/>
+    <text x="792" y="640" font-size="14" fill="#F3F6F9" font-weight="600">Audit Service</text>
+    <text x="792" y="657" font-size="11.5" fill="#38BDF8" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">:8082</text>
+    <text x="792" y="676" font-size="11.5" fill="#CBD5E1">chaîne HMAC-SHA256</text>
+    <text x="792" y="691" font-size="11.5" fill="#CBD5E1">ancrée hors base</text>
+    </g>
+  <g id="n-video" class="node a-proxy a-audit">
+    <title>Video Recorder :8088, gRPC :8089 — l'opérateur ne voit que ce que le recorder a acquitté ; vidéo en stockage objet</title>
+    <rect class="tile" x="976" y="616" width="176" height="86" rx="10" fill="#132D52" stroke="#26466F" stroke-width="1.2"/>
+    <text x="992" y="640" font-size="14" fill="#F3F6F9" font-weight="600">Video Recorder</text>
+    <text x="992" y="657" font-size="11.5" fill="#38BDF8" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">:8088 · gRPC :8089</text>
+    <text x="992" y="676" font-size="11.5" fill="#CBD5E1">image VNC acquittée</text>
+    <text x="992" y="691" font-size="11.5" fill="#CBD5E1">vidéo en stockage S3</text>
+    </g>
+  <!-- Pastilles d'étape, reprises dans la liste « Parcours d'une session » -->
+  <g class="badge b1"><circle cx="204" cy="264" r="9.5" fill="#00D1FF" stroke="#0B1F3B" stroke-width="2"/><text x="204" y="268" font-size="11" fill="#0B1F3B" font-weight="700" text-anchor="middle">1</text></g>
+  <g class="badge b2"><circle cx="416" cy="308" r="9.5" fill="#00D1FF" stroke="#0B1F3B" stroke-width="2"/><text x="416" y="312" font-size="11" fill="#0B1F3B" font-weight="700" text-anchor="middle">2</text></g>
+  <g class="badge b3"><circle cx="436" cy="360" r="9.5" fill="#00D1FF" stroke="#0B1F3B" stroke-width="2"/><text x="436" y="364" font-size="11" fill="#0B1F3B" font-weight="700" text-anchor="middle">3</text></g>
+  <g class="badge b4"><circle cx="748" cy="380" r="9.5" fill="#00D1FF" stroke="#0B1F3B" stroke-width="2"/><text x="748" y="384" font-size="11" fill="#0B1F3B" font-weight="700" text-anchor="middle">4</text></g>
+  <g class="badge b5"><circle cx="864" cy="327" r="9.5" fill="#FB923C" stroke="#0B1F3B" stroke-width="2"/><text x="864" y="331" font-size="11" fill="#0B1F3B" font-weight="700" text-anchor="middle">5</text></g>
+  <g class="badge b6"><circle cx="1012" cy="435" r="9.5" fill="#00D1FF" stroke="#0B1F3B" stroke-width="2"/><text x="1012" y="439" font-size="11" fill="#0B1F3B" font-weight="700" text-anchor="middle">6</text></g>
+  <g class="badge b7"><circle cx="800" cy="540" r="9.5" fill="#00D1FF" stroke="#0B1F3B" stroke-width="2"/><text x="800" y="544" font-size="11" fill="#0B1F3B" font-weight="700" text-anchor="middle">7</text></g>
+  <g class="badge b8"><circle cx="762" cy="680" r="9.5" fill="#00D1FF" stroke="#0B1F3B" stroke-width="2"/><text x="762" y="684" font-size="11" fill="#0B1F3B" font-weight="700" text-anchor="middle">8</text></g>
+  <text x="894" y="331" font-size="11.5" fill="#FB923C" font-weight="600">le secret</text>
+  <!-- Parcours d'une session -->
+  <text x="32" y="398" font-size="15" fill="#F3F6F9" font-weight="600">Parcours d'une session</text>
+  <g id="s-1" class="step r1"><circle cx="42" cy="420" r="9.5" fill="#00D1FF"/><text x="42" y="424" font-size="11" fill="#0B1F3B" font-weight="700" text-anchor="middle">1</text><text x="62" y="424" font-size="12" fill="#CBD5E1">L'opérateur se connecte à la Gateway ;</text><text x="62" y="440" font-size="12" fill="#CBD5E1">l'Authentication émet son jeton.</text></g>
+  <g id="s-2" class="step r2"><circle cx="42" cy="464" r="9.5" fill="#00D1FF"/><text x="42" y="468" font-size="11" fill="#0B1F3B" font-weight="700" text-anchor="middle">2</text><text x="62" y="468" font-size="12" fill="#CBD5E1">Sa demande de session part au Session Broker.</text></g>
+  <g id="s-3" class="step r3"><circle cx="42" cy="492" r="9.5" fill="#00D1FF"/><text x="42" y="496" font-size="11" fill="#0B1F3B" font-weight="700" text-anchor="middle">3</text><text x="62" y="496" font-size="12" fill="#CBD5E1">Le Broker fait décider l'Authorization et,</text><text x="62" y="512" font-size="12" fill="#CBD5E1">s'il le faut, l'approbation du Workflow Service.</text></g>
+  <g id="s-4" class="step r4"><circle cx="42" cy="536" r="9.5" fill="#00D1FF"/><text x="42" y="540" font-size="11" fill="#0B1F3B" font-weight="700" text-anchor="middle">4</text><text x="62" y="540" font-size="12" fill="#CBD5E1">Le Broker obtient du Vault un scope à usage</text><text x="62" y="556" font-size="12" fill="#CBD5E1">unique et remet un ticket au proxy.</text></g>
+  <g id="s-5" class="step r5"><circle cx="42" cy="580" r="9.5" fill="#FB923C"/><text x="42" y="584" font-size="11" fill="#0B1F3B" font-weight="700" text-anchor="middle">5</text><text x="62" y="584" font-size="12" fill="#F3F6F9">Seul le proxy échange ce scope contre le secret,</text><text x="62" y="600" font-size="12" fill="#F3F6F9">directement auprès du Vault, sous mTLS.</text></g>
+  <g id="s-6" class="step r6"><circle cx="42" cy="624" r="9.5" fill="#00D1FF"/><text x="42" y="628" font-size="11" fill="#0B1F3B" font-weight="700" text-anchor="middle">6</text><text x="62" y="628" font-size="12" fill="#CBD5E1">Le proxy joint la cible à la clé d'hôte épinglée,</text><text x="62" y="644" font-size="12" fill="#CBD5E1">puis purge le secret.</text></g>
+  <g id="s-7" class="step r7"><circle cx="42" cy="668" r="9.5" fill="#00D1FF"/><text x="42" y="672" font-size="11" fill="#0B1F3B" font-weight="700" text-anchor="middle">7</text><text x="62" y="672" font-size="12" fill="#CBD5E1">Chaque commande, chaque image d'écran est</text><text x="62" y="688" font-size="12" fill="#CBD5E1">acquittée par un recorder avant la cible.</text></g>
+  <g id="s-8" class="step r8"><circle cx="42" cy="712" r="9.5" fill="#00D1FF"/><text x="42" y="716" font-size="11" fill="#0B1F3B" font-weight="700" text-anchor="middle">8</text><text x="62" y="716" font-size="12" fill="#CBD5E1">Chaque geste rejoint la chaîne d'audit.</text></g>
+  <!-- Persistance et légende -->
+  <rect x="32" y="746" width="1136" height="76" rx="14" fill="#0D2444" stroke="#2C4A6E" stroke-width="1.2"/>
+  <text x="52" y="772" font-size="13" fill="#F3F6F9" font-weight="600">Persistance</text>
+  <text x="52" y="792" font-size="12" fill="#CBD5E1">PostgreSQL : une base et un rôle par service, migrations numérotées (ADR-0030)</text>
+  <text x="52" y="809" font-size="12" fill="#CBD5E1">Redis : état des terminaux partagé entre réplicas de la Gateway ; S3 : vidéos des sessions</text>
+  <path d="M 752 768 H 786" stroke="#38BDF8" stroke-width="1.6" marker-end="url(#mk-flow)"/>
+  <text x="798" y="772" font-size="12" fill="#CBD5E1">parcours, mTLS entre services (ADR-0010)</text>
+  <path d="M 752 788 H 786" stroke="#FB923C" stroke-width="2.8" marker-end="url(#mk-secret)"/>
+  <text x="798" y="792" font-size="12" fill="#CBD5E1">le secret : du Vault au proxy, jamais ailleurs</text>
+  <path d="M 752 808 H 786" stroke="#FB923C" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#mk-rot)"/>
+  <text x="798" y="812" font-size="12" fill="#CBD5E1">rotation du secret sur la cible (ADR-0037)</text>
+  </g>
 </svg>
