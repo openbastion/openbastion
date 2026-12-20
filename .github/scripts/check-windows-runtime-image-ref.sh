@@ -15,21 +15,20 @@ if [[ ! -f $ref_file ]]; then
   echo "::error::runtime image reference file is missing: $ref_file" >&2
   exit 1
 fi
-record_count=$(awk '!/^#/ && NF { count++ } END { print count+0 }' "$ref_file")
-if [[ $record_count -ne 1 ]]; then
-  echo "::error::runtime-image.ref must contain exactly one non-comment image record" >&2
+matches=$(awk -v expected="$expected_image" '!/^#/ && NF && $2 == expected { print }' "$ref_file")
+match_count=$(printf '%s\n' "$matches" | awk 'NF { count++ } END { print count+0 }')
+if [[ $match_count -ne 1 ]]; then
+  echo "::error::runtime-image.ref must contain exactly one record for expected image $expected_image" >&2
   exit 1
 fi
-if ! read -r version image source_sha extra < <(awk '!/^#/ && NF { print; exit }' "$ref_file"); then
-  echo "::error::runtime-image.ref has no image record" >&2
+read -r version image source_sha extra <<< "$matches"
+if [[ ! $expected_image =~ ^ghcr\.io/openbastion/iso-windows/windows-server-(2019|2022)@sha256:[0-9a-f]{64}$ ]]; then
+  echo "::error::expected Windows Server 2019/2022 image must be pinned by a full sha256 digest" >&2
   exit 1
 fi
-if [[ ! $expected_image =~ ^ghcr\.io/openbastion/iso-windows/windows-server-2022@sha256:[0-9a-f]{64}$ ]]; then
-  echo "::error::expected Windows Server 2022 image must be pinned by a full sha256 digest" >&2
-  exit 1
-fi
-if [[ ${version:-} != 2022 || ${image:-} != "$expected_image" || ! ${source_sha:-} =~ ^[0-9a-f]{40}$ || -n ${extra:-} ]]; then
-  echo "::error::runtime-image.ref must contain: 2022 <matching immutable image ref> <full source commit SHA>" >&2
+expected_version=${BASH_REMATCH[1]}
+if [[ ${version:-} != "$expected_version" || ${image:-} != "$expected_image" || ! ${source_sha:-} =~ ^[0-9a-f]{40}$ || -n ${extra:-} ]]; then
+  echo "::error::runtime-image.ref record must contain: $expected_version <matching immutable image ref> <full source commit SHA>" >&2
   exit 1
 fi
 if ! git cat-file -e "$source_sha^{commit}" 2>/dev/null; then
@@ -59,4 +58,4 @@ if ! git diff --quiet "$source_sha" "$checkout_sha" -- "${paths[@]}"; then
   git diff --stat "$source_sha" "$checkout_sha" -- "${paths[@]}" >&2 || true
   exit 1
 fi
-printf 'PASS: Windows Server 2022 runtime image %s matches OEM bootstrap source %s\n' "$image" "$source_sha"
+printf 'PASS: Windows Server %s runtime image %s matches OEM bootstrap source %s\n' "$version" "$image" "$source_sha"

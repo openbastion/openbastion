@@ -155,32 +155,53 @@ func TestWindowsImage_BasePinsMatchRuntimeProvenance(t *testing.T) {
 			baseImages[fields[0]] = fields[1]
 		}
 	}
-	var runtimeImage, sourceSHA string
-	records := 0
+	if baseImages["2019"] == "" || baseImages["2022"] == "" {
+		t.Fatalf("base-image.ref must retain both Windows Server pins: %#v", baseImages)
+	}
+
+	type runtimePin struct{ image, source string }
+	runtimePins := make(map[string]runtimePin)
+	imagePattern := regexp.MustCompile(`^ghcr\.io/openbastion/iso-windows/windows-server-(2019|2022)@sha256:[0-9a-f]{64}$`)
+	commitPattern := regexp.MustCompile(`^[0-9a-f]{40}$`)
 	for _, line := range strings.Split(string(runtime), "\n") {
-		if strings.TrimSpace(line) == "" || strings.HasPrefix(strings.TrimSpace(line), "#") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
 		fields := strings.Fields(line)
-		if len(fields) != 3 || fields[0] != "2022" {
-			t.Fatalf("runtime-image.ref must contain one 2022 image and its source commit, got %q", line)
+		if len(fields) != 3 || (fields[0] != "2019" && fields[0] != "2022") {
+			t.Fatalf("runtime-image.ref must contain version, immutable image and source commit, got %q", line)
 		}
-		runtimeImage, sourceSHA = fields[1], fields[2]
-		records++
+		match := imagePattern.FindStringSubmatch(fields[1])
+		if match == nil || match[1] != fields[0] {
+			t.Fatalf("Windows Server %s runtime pin has an invalid or mismatched package: %q", fields[0], fields[1])
+		}
+		if !commitPattern.MatchString(fields[2]) {
+			t.Fatalf("Windows Server %s runtime source must be a full Git commit SHA, got %q", fields[0], fields[2])
+		}
+		if _, exists := runtimePins[fields[0]]; exists {
+			t.Fatalf("runtime-image.ref pins Windows Server %s more than once", fields[0])
+		}
+		runtimePins[fields[0]] = runtimePin{image: fields[1], source: fields[2]}
 	}
-	if records != 1 {
-		t.Fatalf("runtime-image.ref must contain exactly one 2022 record, got %d", records)
+	for _, version := range []string{"2019", "2022"} {
+		if _, ok := runtimePins[version]; !ok {
+			t.Fatalf("runtime-image.ref is missing Windows Server %s", version)
+		}
 	}
-	if baseImages["2022"] == "" || runtimeImage == "" || baseImages["2022"] != runtimeImage {
-		t.Fatalf("base-image.ref and runtime-image.ref must pin the same Windows Server 2022 image: base=%q runtime=%q", baseImages["2022"], runtimeImage)
+	if len(runtimePins) != 2 {
+		t.Fatalf("runtime-image.ref must contain exactly Server 2019 and 2022, got %d records", len(runtimePins))
 	}
-	if baseImages["2019"] == "" {
-		t.Fatal("base-image.ref must retain its Windows Server 2019 pin")
+	// The 2022 runtime package is also the repository's base-image pin. The 2019
+	// runtime package is a separately rebuilt service image; its provenance is the
+	// full source SHA in runtime-image.ref, not the older VM base-image digest.
+	if baseImages["2022"] != runtimePins["2022"].image {
+		t.Fatalf("base-image.ref and runtime-image.ref must pin the same Windows Server 2022 image: base=%q runtime=%q", baseImages["2022"], runtimePins["2022"].image)
 	}
-	if !regexp.MustCompile(`^[0-9a-f]{40}$`).MatchString(sourceSHA) {
-		t.Fatalf("runtime image source must be a full Git commit SHA, got %q", sourceSHA)
+	if !strings.Contains(string(runtime), "Server 2019: built from OpenBastion commit "+runtimePins["2019"].source) {
+		t.Fatalf("runtime-image.ref must document the Windows Server 2019 source commit %s", runtimePins["2019"].source)
 	}
-	if !strings.Contains(string(base), "Windows Server 2022 rebuilt from commit "+sourceSHA) {
-		t.Fatalf("base-image.ref must document the Windows Server 2022 runtime source commit %s", sourceSHA)
+	if !strings.Contains(string(runtime), "Server 2022: built from OpenBastion OEM bootstrap commit "+runtimePins["2022"].source) {
+		t.Fatalf("runtime-image.ref must document the Windows Server 2022 source commit %s", runtimePins["2022"].source)
 	}
 }

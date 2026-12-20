@@ -316,6 +316,7 @@ Installer, vérifier à chaque commit, épingler, analyser et mettre à jour les
 | 11 | [ADR-0174](0174-la-ci-ne-tourne-pas-pour-un-changement-de-documentation-seule.md) | La CI ne rejoue pas la vérification pour un changement de documentation seule | Accepté |
 | 12 | [ADR-0182](0182-les-agents-travaillent-chacun-dans-un-worktree-et-une-microvm-sbx.md) | Les agents travaillent chacun dans un worktree et une microVM sbx, sous un hook de périmètre qui refuse en cas de doute | Accepté |
 | 13 | [ADR-0189](0189-postgresql-n-accepte-du-reseau-que-tls-et-chaque-service-le-verifie-par-son-nom.md) | PostgreSQL n'accepte du réseau que TLS, et chaque service le vérifie par son nom | Accepté |
+| 14 | [ADR-0217](0217-images-windows-preinstallees-services-github-actions.md) | Les images Windows préinstallées s’exécutent comme services GitHub Actions, épinglées par digest | Accepté |
 
 ### 16. Agents distribués
 
@@ -603,3 +604,4 @@ Dans l'ordre des numéros, c'est-à-dire l'ordre où les décisions ont été pr
 | [ADR-0214](0214-les-demandeurs-de-session-sont-resolus-par-une-lecture-d-annuaire-bornee-et-auditee.md) | Les demandeurs de session sont résolus par une lecture d'annuaire bornée et auditée | Proposé | Alignement UI, contrats et roadmap |
 | [ADR-0215](0215-le-registre-des-rattachements-ssh-web-est-partage-et-les-revocations-sont-diffusees.md) | Le registre des rattachements SSH Web est partagé et les révocations sont diffusées entre réplicas Gateway | Proposé | Proxy SSH |
 | [ADR-0216](0216-les-fichiers-de-marque-et-les-icones-des-applications-viennent-du-paquet-de-tokens.md) | Les fichiers de marque et les icônes des applications viennent du paquet de tokens | Accepté | Alignement UI, contrats et roadmap |
+| [ADR-0217](0217-images-windows-preinstallees-services-github-actions.md) | Les images Windows préinstallées s’exécutent comme services GitHub Actions, épinglées par digest | Accepté | Déploiement, CI et chaîne d’approvisionnement |
