@@ -5,7 +5,8 @@
 #   image.sh pack STORAGE OUT     STORAGE (dockur's /storage, Windows shut down) -> OUT/disk.tar.zst.aa, .ab…
 #                                 and OUT/Dockerfile; the ISO and dockur's tmp/ are left out
 #   image.sh extract PARTS STORAGE   the parts back into STORAGE, sparse files kept sparse
-#   image.sh unpack REF STORAGE   docker pull REF (name@sha256:…), then extract its parts
+#   image.sh unpack REF STORAGE   docker pull REF (name@sha256:…), then extract its disk parts
+#                                 from the runtime image path (/opt/openbastion/disk), with /disk fallback
 #
 # The disk is sparse (40 GB, about 9 used): tar --sparse keeps only what Windows wrote. Parts of
 # PART_SIZE (1900 MiB) stay under a registry's layer limit; each is a layer of its own.
@@ -38,8 +39,26 @@ unpack)
   docker pull -q "$ref" >/dev/null
   parts=$(mktemp -d)
   cid=$(docker create "$ref" /none)
-  docker cp "$cid:/disk/." "$parts"
+  copy_parts() {
+    local source=$1 error_file=$2
+    rm -f "$parts"/disk.tar.zst.* "$error_file"
+    if docker cp "$cid:$source" "$parts" 2>"$error_file" && compgen -G "$parts/disk.tar.zst.*" >/dev/null; then
+      return 0
+    fi
+    return 1
+  }
+  # iso-windows runtime-service images keep the archive under /opt/openbastion/disk.
+  # Older files-only images used /disk; retain that layout as a compatibility fallback.
+  if ! copy_parts '/opt/openbastion/disk/.' "$parts/runtime-layout.err"; then
+    if ! copy_parts '/disk/.' "$parts/legacy-layout.err"; then
+      docker rm -f "$cid" >/dev/null
+      echo "image.sh: no disk archive found at /opt/openbastion/disk or legacy /disk in $ref" >&2
+      cat "$parts/runtime-layout.err" "$parts/legacy-layout.err" >&2 2>/dev/null || true
+      exit 1
+    fi
+  fi
   docker rm -f "$cid" >/dev/null
+  rm -f "$parts"/*.err
   docker image rm "$ref" >/dev/null 2>&1 || true
   "$0" extract "$parts" "$storage"
   rm -rf "$parts"

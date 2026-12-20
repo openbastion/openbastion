@@ -60,7 +60,7 @@ func (c *VaultCredentialHTTPClient) FetchCredential(ctx context.Context, scopeTo
 		return proxycore.Fetched{}, fmt.Errorf("fetch-credential: empty credential material")
 	}
 	return proxycore.Fetched{Type: out.CredentialType, Material: out.CredentialMaterial, TargetHost: out.TargetHost, HostKey: out.HostKey, TargetUser: out.TargetUser, TLSCertificateSHA256: out.TLSCertificateSHA256, TargetDomain: out.TargetDomain,
-		KerberosRealm: out.KerberosRealm, KerberosKDCs: out.KerberosKDCs}, nil
+		KerberosRealm: out.KerberosRealm, WindowsLogonDomain: out.WindowsLogonDomain, KerberosKDCs: out.KerberosKDCs}, nil
 }
 
 type fetchCredentialRequestBody struct {
@@ -77,5 +77,6 @@ type fetchCredentialResponseBody struct {
 	TLSCertificateSHA256 string   `json:"tls_certificate_sha256"`
 	TargetDomain         string   `json:"target_domain"`
 	KerberosRealm        string   `json:"kerberos_realm"`
+	WindowsLogonDomain   string   `json:"windows_logon_domain"`
 	KerberosKDCs         []string `json:"kerberos_kdcs"`
 }

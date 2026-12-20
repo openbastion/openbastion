@@ -1,7 +1,7 @@
 # ADR-0205 — Shadow observation security review
 
-**Status:** implementation evidence for PR #514  
-**Scope:** RDP/VNC read-only observation of an already active, recorded session  
+**Status:** implementation evidence for PR #514
+**Scope:** RDP/VNC read-only observation of an already active, recorded session
 **Review boundary:** code and regression tests in this repository; this document is not a penetration-test certification or a production security attestation.
 
 ## Security properties reviewed
