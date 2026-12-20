@@ -621,3 +621,100 @@ func TestPostgresStore_ReadyFollowsTheWritePath(t *testing.T) {
 		t.Fatal("a store whose database is gone was reported ready")
 	}
 }
+
+
+// A recording's sequence and MAC chain detect row deletion, suffix truncation,
+// and reordering even when every surviving AES-GCM envelope remains intact.
+func TestPostgresStore_IntegrityChainDetectsStructuralTampering(t *testing.T) {
+	cases := []struct {
+		name string
+		tamper func(*testing.T, *sql.DB, string)
+	}{
+		{
+			name: "middle entry deleted",
+			tamper: func(t *testing.T, db *sql.DB, session string) {
+				_, err := db.Exec(`DELETE FROM session_command_entries WHERE session_id = $1 AND sequence_no = 2`, session)
+				must(t, err)
+			},
+		},
+		{
+			name: "suffix truncated",
+			tamper: func(t *testing.T, db *sql.DB, session string) {
+				_, err := db.Exec(`DELETE FROM session_command_entries WHERE session_id = $1 AND sequence_no = 3`, session)
+				must(t, err)
+			},
+		},
+		{
+			name: "all entries deleted",
+			tamper: func(t *testing.T, db *sql.DB, session string) {
+				_, err := db.Exec(`DELETE FROM session_command_entries WHERE session_id = $1`, session)
+				must(t, err)
+			},
+		},
+		{
+			name: "two entries reordered",
+			tamper: func(t *testing.T, db *sql.DB, session string) {
+				// Move one row out of the way, then swap the sequence numbers.
+				_, err := db.Exec(`UPDATE session_command_entries SET sequence_no = 99 WHERE session_id = $1 AND sequence_no = 1`, session)
+				must(t, err)
+				_, err = db.Exec(`UPDATE session_command_entries SET sequence_no = 1 WHERE session_id = $1 AND sequence_no = 2`, session)
+				must(t, err)
+				_, err = db.Exec(`UPDATE session_command_entries SET sequence_no = 2 WHERE session_id = $1 AND sequence_no = 99`, session)
+				must(t, err)
+			},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			db := testDB(t)
+			store := testPostgresStore(t, db, kekHexA)
+			session := uniqueID("chain-tamper")
+			now := time.Now().UTC()
+			must(t, store.AppendBatch(context.Background(), []domain.CommandEntry{
+				{SessionID: session, Timestamp: now, Command: "one"},
+				{SessionID: session, Timestamp: now.Add(time.Second), Command: "two"},
+				{SessionID: session, Timestamp: now.Add(2*time.Second), Command: "three"},
+			}))
+			tc.tamper(t, db, session)
+			got, _, err := store.ListBySession(context.Background(), session, 1, 10)
+			if err == nil {
+				t.Fatalf("tampered recording was served: %q", cmds(got))
+			}
+			if len(got) != 0 {
+				t.Fatalf("a failed verification disclosed a partial recording: %q", cmds(got))
+			}
+		})
+	}
+}
+
+func TestPostgresStore_ConcurrentAppendsHaveOneLinearChain(t *testing.T) {
+	db := testDB(t)
+	store := testPostgresStore(t, db, kekHexA)
+	session := uniqueID("chain-concurrent")
+	const writers = 12
+	var wg sync.WaitGroup
+	errs := make(chan error, writers)
+	for i := 0; i < writers; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			errs <- store.AppendBatch(context.Background(), []domain.CommandEntry{{
+				SessionID: session,
+				Timestamp: time.Now().UTC(),
+				Command: fmt.Sprintf("writer-%02d", i),
+			}})
+		}(i)
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil { t.Fatalf("concurrent append failed: %v", err) }
+	}
+	got, total, err := store.ListBySession(context.Background(), session, 1, 100)
+	if err != nil || total != writers || len(got) != writers {
+		t.Fatalf("expected one verified chain of %d entries; got total=%d len=%d err=%v", writers, total, len(got), err)
+	}
+	for i, entry := range got {
+		if entry.Command == "" || entry.ID == 0 { t.Fatalf("invalid entry at chain index %d: %+v", i, entry) }
+	}
+}
