@@ -61,7 +61,8 @@
         },
         "schema_version": {
           "type": "string",
-          "minLength": 1
+          "minLength": 1,
+          "pattern": "^[0-9]{3}$"
         }
       }
     },
