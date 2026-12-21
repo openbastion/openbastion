@@ -362,7 +362,25 @@ func (w *RecordingWriter) RecordSegment(ctx context.Context, segment domain.Vide
 	err = w.service.repo.AppendSegment(depCtx, meta)
 	cancel()
 	if err != nil {
-		return err
+		// A database connection can fail while COMMIT is in flight: the caller then
+		// cannot know whether the segment row and manifest transaction committed.
+		// Resolve that ambiguity by reading the exact sequence and accepting only
+		// the same immutable object version and ciphertext digest. Never retry the
+		// append blindly or treat a different row as success.
+		verifyCtx, verifyCancel := dependencyContext(ctx)
+		stored, verifyErr := w.service.repo.GetSegment(verifyCtx, segment.SessionID, segment.FirstSequence)
+		verifyCancel()
+		if verifyErr != nil {
+			if errors.Is(verifyErr, domain.ErrNotFound) {
+				return err
+			}
+			return fmt.Errorf("%w: video segment append outcome is unknown: %v (append error: %v)", domain.ErrUnavailable, verifyErr, err)
+		}
+		if stored.ObjectKey != meta.ObjectKey || stored.VersionID != meta.VersionID ||
+			stored.FirstSequence != meta.FirstSequence || stored.LastSequence != meta.LastSequence ||
+			len(stored.SHA256) != len(meta.SHA256) || subtle.ConstantTimeCompare(stored.SHA256, meta.SHA256) != 1 {
+			return domain.ErrIntegrity
+		}
 	}
 	if _, durable := w.service.repo.(domain.ManifestCheckpointRepository); durable {
 		if err := w.service.FlushManifestCheckpointsForSession(ctx, w.sessionID); err != nil {
