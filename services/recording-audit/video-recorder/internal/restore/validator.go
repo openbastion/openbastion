@@ -9,6 +9,7 @@ import (
  "errors"
  "fmt"
  "sort"
+ "strings"
 )
 
 type FindingCode string
@@ -101,12 +102,29 @@ func (r Report) Verify(publicKey ed25519.PublicKey) error {
  payload,err:=r.signingBytes();if err!=nil{return err};if !ed25519.Verify(publicKey,payload,sig){return ErrInvalidSignature};return nil
 }
 
-func (r Report) signingBytes() ([]byte,error) {
- r.Signature=Signature{}
- sort.Slice(r.Findings,func(i,j int)bool{
-  a,b:=r.Findings[i],r.Findings[j]
-  if a.Code==b.Code{return a.ObjectKey+a.VersionID+a.Reference<b.ObjectKey+b.VersionID+b.Reference}
-  return a.Code<b.Code
- })
- return json.Marshal(r)
+func (r Report) signingBytes() ([]byte, error) {
+	report := r
+	report.Signature = Signature{}
+	report.Findings = append([]Finding(nil), r.Findings...)
+	report.OrphanVersions = append([]InventoryObject(nil), r.OrphanVersions...)
+	sort.Slice(report.Findings, func(i, j int) bool {
+		a, b := report.Findings[i], report.Findings[j]
+		left := strings.Join([]string{string(a.Code), a.ObjectKey, a.VersionID, a.Reference, a.Detail}, string(rune(0)))
+		right := strings.Join([]string{string(b.Code), b.ObjectKey, b.VersionID, b.Reference, b.Detail}, string(rune(0)))
+		return left < right
+	})
+	sort.Slice(report.OrphanVersions, func(i, j int) bool {
+		a, b := report.OrphanVersions[i], report.OrphanVersions[j]
+		if a.ObjectKey != b.ObjectKey {
+			return a.ObjectKey < b.ObjectKey
+		}
+		if a.VersionID != b.VersionID {
+			return a.VersionID < b.VersionID
+		}
+		if a.DeleteMarker != b.DeleteMarker {
+			return !a.DeleteMarker
+		}
+		return a.Size < b.Size
+	})
+	return json.Marshal(report)
 }
