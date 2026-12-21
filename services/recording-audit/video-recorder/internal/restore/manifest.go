@@ -43,7 +43,7 @@ type Manifest struct {
 
 func (m Manifest) Validate() error {
  if m.SchemaVersion != ManifestSchemaVersion || strings.TrimSpace(m.ManifestID)=="" || m.CreatedAt.IsZero() || strings.TrimSpace(m.CreatedBy)=="" ||
-  m.PostgreSQL.BackupID=="" || m.PostgreSQL.SystemID=="" || m.PostgreSQL.WALStart=="" || m.PostgreSQL.WALEnd=="" || m.PostgreSQL.SchemaVersion=="" ||
+  m.PostgreSQL.BackupID=="" || m.PostgreSQL.SystemID=="" || m.PostgreSQL.WALStart=="" || m.PostgreSQL.WALEnd=="" || (len(m.PostgreSQL.SchemaVersion)!=3 || strings.Trim(m.PostgreSQL.SchemaVersion,"0123456789")!="") ||
   m.ObjectStore.Provider=="" || m.ObjectStore.Bucket=="" || m.ObjectStore.BackupID=="" || m.ObjectStore.ReplicationPoint=="" { return fmt.Errorf("%w: missing identity or backup coordinates",ErrInvalidManifest) }
  if len(m.Objects)==0 { return fmt.Errorf("%w: object inventory is empty",ErrInvalidManifest) }
  if len(m.ExternalProofs)==0 || len(m.KeyVersions)==0 { return fmt.Errorf("%w: external proof and key version inventories are required",ErrInvalidManifest) }
