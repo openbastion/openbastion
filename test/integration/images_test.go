@@ -79,10 +79,10 @@ func workflowImageInputIsDigestPinned(root, file, ref string) bool {
 	}
 	content := string(b)
 	if base == "windows-rdp.yml" {
-		// The canonical RDP workflow uses a four-entry service matrix. The service
-		// container is started before job steps, so every matrix image must be an
-		// immutable digest and the job must depend on the validation job that checks
-		// each version/profile pair against runtime-image.ref.
+		// The canonical RDP workflow uses a five-entry service matrix, including the
+		// console-session lifecycle. The service container starts before job steps,
+		// so every matrix image must be an immutable digest and the job must depend
+		// on the validation job that checks each version/profile against runtime-image.ref.
 		if ref != "${{ matrix.image }}" ||
 			!strings.Contains(content, "jobs:\n  validate:") ||
 			!strings.Contains(content, "  windows-runtime:\n    needs: validate") ||
@@ -92,14 +92,15 @@ func workflowImageInputIsDigestPinned(root, file, ref string) bool {
 		}
 		imagePattern := regexp.MustCompile(`(?m)^\s+image: (ghcr\.io/openbastion/iso-windows/windows-server-(2019|2022)@sha256:[0-9a-f]{64})$`)
 		images := imagePattern.FindAllStringSubmatch(content, -1)
-		if len(images) != 4 {
+		if len(images) != 5 {
 			return false
 		}
 		versions := map[string]int{}
 		for _, match := range images {
 			versions[match[2]]++
 		}
-		return versions["2019"] == 1 && versions["2022"] == 3 && strings.Contains(content, "keyboard: fr-FR")
+		return versions["2019"] == 1 && versions["2022"] == 4 &&
+			strings.Contains(content, "keyboard: fr-FR") && strings.Contains(content, "session: console")
 	}
 	if base == "windows-rdp-runtime-pilot.yml" {
 		if ref != "${{ inputs.image_ref }}" {

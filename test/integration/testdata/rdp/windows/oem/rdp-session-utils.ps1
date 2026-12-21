@@ -114,12 +114,14 @@ function Wait-RDPMachinePolicy {
 
 function Get-RDPLogoffSessionIds {
   [CmdletBinding()]
-  param([object[]]$Sessions, [switch]$IncludeConnecting)
+  param([object[]]$Sessions, [switch]$IncludeConnecting, [switch]$ExcludeConsole)
   $states = if ($IncludeConnecting) { @('Active','Connected','ConnectQuery','Shadow','Disconnected','Init') } else { @('Active','Disconnected') }
   # WTS reports an interactive console logon as Connected, not Active. A Connected RDP-Tcp
   # station is still negotiating and must not be logged off during the normal startup cleanup.
+  # A console-profile journey can explicitly preserve that operator session while clearing the
+  # disconnected RDP sessions created by protocol-isolation probes.
   $ids = @($Sessions | Where-Object {
-    $_.SessionId -gt 0 -and (
+    $_.SessionId -gt 0 -and (-not $ExcludeConsole -or $_.StationName -ne 'Console') -and (
       $states -contains $_.State -or
       (-not $IncludeConnecting -and $_.StationName -eq 'Console' -and $_.State -eq 'Connected')
     )
@@ -129,13 +131,13 @@ function Get-RDPLogoffSessionIds {
 
 function Get-RDPSessionInfo {
   [CmdletBinding()]
-  param([switch]$IncludeConnecting, [int]$TimeoutMilliseconds = 10000, [scriptblock]$Log)
+  param([switch]$IncludeConnecting, [switch]$ExcludeConsole, [int]$TimeoutMilliseconds = 10000, [scriptblock]$Log)
   $result = [ordered]@{ Succeeded = $false; SessionIds = [int[]]@(); Output = ''; Error = $null }
   try {
     $task = [OpenBastionWTS]::EnumerateAsync()
     if (-not $task.AsyncWaitHandle.WaitOne($TimeoutMilliseconds)) { throw "WTSEnumerateSessions timed out after $TimeoutMilliseconds ms" }
     $sessions = $task.GetAwaiter().GetResult()
-    $ids = Get-RDPLogoffSessionIds -Sessions $sessions -IncludeConnecting:$IncludeConnecting
+    $ids = Get-RDPLogoffSessionIds -Sessions $sessions -IncludeConnecting:$IncludeConnecting -ExcludeConsole:$ExcludeConsole
     $result.Succeeded = $true
     $result.SessionIds = [int[]]$ids
     $result.Output = ($sessions | ForEach-Object { "session=$($_.SessionId) station=$($_.StationName) state=$($_.State)" }) -join "`n"
@@ -148,10 +150,12 @@ function Get-RDPSessionInfo {
 
 function Stop-RDPSessions {
   [CmdletBinding()]
-  param([switch]$IncludeConnecting, [int]$QueryTimeoutMilliseconds = 10000,
+  param([switch]$IncludeConnecting, [switch]$ExcludeConsole, [int]$QueryTimeoutMilliseconds = 10000,
         [int]$LogoffTimeoutMilliseconds = 5000,
         [int]$SessionRemovalTimeoutMilliseconds = 15000, [scriptblock]$Log)
-  $sessions = Get-RDPSessionInfo -IncludeConnecting:$IncludeConnecting -TimeoutMilliseconds $QueryTimeoutMilliseconds -Log $Log
+  $sessionArgs = @{ IncludeConnecting = $IncludeConnecting; TimeoutMilliseconds = $QueryTimeoutMilliseconds; Log = $Log }
+  if ($ExcludeConsole) { $sessionArgs.ExcludeConsole = $true }
+  $sessions = Get-RDPSessionInfo @sessionArgs
   if (-not $sessions.Succeeded) { return $sessions }
   $failures = @()
   foreach ($id in $sessions.SessionIds) {

@@ -3,8 +3,9 @@
 # script as a task that runs as SYSTEM at every start. prepare.sh, in clone mode, writes to the share
 # (the container's /shared, \\host.lan\Data) what it made for this run alone: the RDP certificate
 # and its password, the user's password, and the colour depth. This script takes them, removes them from the share,
-# sets them, and does what rdp-ready.ps1 does at the end of a fresh installation: no session open,
-# the pinned certificate on RDP-Tcp, Remote Desktop Services restarted, then rdp-ready.txt.
+# sets them, and does what rdp-ready.ps1 does at the end of a fresh installation: the pinned
+# certificate on RDP-Tcp, Remote Desktop Services restarted, then rdp-ready.txt. A console profile
+# uses a one-time, per-run AutoAdminLogon after that restart, then removes its password at logon.
 # Until then the target presents the base image's own certificate, which no run pins: a clone
 # that did not take this run's certificate is never taken for ready.
 $ErrorActionPreference = 'Stop'
@@ -72,8 +73,82 @@ function Publish-RunSetupLog {
     }
   }
 }
-# What the base image's own run left must not say anything of this one.
-Remove-Item (Join-Path $events 'rdp-ready.txt'), (Join-Path $events 'base-done.txt'), $publishedLog, $publishedFallbackLog, $log, $fallbackLog -Force -ErrorAction SilentlyContinue
+
+# A console profile must log on with this run's password, not a credential baked into the image.
+# The first boot configures one AutoAdminLogon and reboots. This startup task runs again on the
+# second boot, waits for the operator's console desktop, clears the Winlogon password, and only then
+# publishes rdp-ready.txt. Notepad is the existing per-logon desktop sentinel configured by rdp-setup.
+function Wait-ForConsoleDesktop {
+  [CmdletBinding()]
+  param([int]$TimeoutSeconds = 600, [int]$PollIntervalSeconds = 2)
+  if ($TimeoutSeconds -lt 1 -or $PollIntervalSeconds -lt 0) { throw 'invalid console-session readiness timeout' }
+  $deadline = [DateTime]::UtcNow.AddSeconds($TimeoutSeconds)
+  do {
+    $sessionInfo = Get-RDPSessionInfo -IncludeConnecting -TimeoutMilliseconds 10000 -Log { param($message) Say $message }
+    if ($sessionInfo.Succeeded) {
+      $consoleIds = @($sessionInfo.Output -split "`r?`n" | ForEach-Object {
+        if ($_ -match '^session=(\d+) station=Console state=(Active|Connected)$') { [int]$Matches[1] }
+      })
+      foreach ($id in $consoleIds) {
+        $notepad = @(Get-Process -Name notepad -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $id })
+        if ($notepad.Count -gt 0) { return [int]$id }
+      }
+    } else {
+      Say "console-session inspection not ready: $($sessionInfo.Error)"
+    }
+    if ([DateTime]::UtcNow -ge $deadline) { break }
+    if ($PollIntervalSeconds -gt 0) { Start-Sleep -Seconds $PollIntervalSeconds }
+  } while ($true)
+  throw "the operator console session did not reach its desktop (Notepad) within $TimeoutSeconds seconds"
+}
+
+function Disable-ConsoleAutoLogon {
+  $winlogon = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'
+  Set-ItemProperty $winlogon -Name AutoAdminLogon -Value '0' -ErrorAction Stop
+  Remove-ItemProperty $winlogon -Name DefaultPassword -ErrorAction SilentlyContinue
+  Remove-ItemProperty $winlogon -Name AutoLogonCount -ErrorAction SilentlyContinue
+}
+
+function Complete-ConsoleSession {
+  $script:step = 'waiting for the operator console desktop'
+  $sessionId = Wait-ForConsoleDesktop -TimeoutSeconds 600 -PollIntervalSeconds 2
+  Say "operator console desktop is ready in session $sessionId"
+
+  $script:step = 'removing the one-time Winlogon credential'
+  Disable-ConsoleAutoLogon
+  $winlogon = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon' -ErrorAction Stop
+  if ([string]$winlogon.AutoAdminLogon -ne '0' -or $null -ne $winlogon.DefaultPassword) {
+    throw 'the one-time Winlogon credential was not removed after console logon'
+  }
+
+  $script:step = 'verifying the pinned RDP listener after console logon'
+  $expected = (Get-Content 'C:\OEM\rdp-run-thumbprint' -Raw -ErrorAction Stop).Trim().ToUpperInvariant()
+  if ($expected -notmatch '^[0-9A-F]{40}$') { throw 'the per-run RDP certificate thumbprint is invalid' }
+  $listener = Get-CimInstance -Namespace root\cimv2\TerminalServices -ClassName Win32_TSGeneralSetting -Filter "TerminalName='RDP-tcp'" -ErrorAction Stop
+  $actual = ([string]$listener.SSLCertificateSHA1Hash -replace '\s', '').ToUpperInvariant()
+  if ($actual -ne $expected) { throw "RDP-Tcp certificate changed during console logon: expected $expected, found $actual" }
+  if (-not (Get-Item -LiteralPath "Cert:\LocalMachine\My\$expected" -ErrorAction Stop).HasPrivateKey) {
+    throw 'the pinned RDP certificate has no accessible private key after console logon'
+  }
+  if ((Get-Service TermService -ErrorAction Stop).Status -ne 'Running') { throw 'TermService is not running after console logon' }
+  if (@(Get-NetTCPConnection -LocalPort 3389 -State Listen -ErrorAction SilentlyContinue).Count -eq 0) {
+    throw 'the RDP listener on TCP 3389 is not listening after console logon'
+  }
+
+  $script:step = 'disabling the completed startup task'
+  Disable-ScheduledTask -TaskName 'OpenBastionRunSetup' -ErrorAction Stop | Out-Null
+  Remove-Item -LiteralPath $consolePendingPath -Force -ErrorAction Stop
+  Say 'console session ready; one-time Winlogon credential removed; RDP listener verified'
+  Publish-RunSetupLog
+  "ready $(Get-Date -Format o)" | Out-File (Join-Path $events 'rdp-ready.txt') -Encoding utf8
+}
+# What the base image's own run left must not say anything of this one. The second boot of a
+# console profile deliberately keeps the first boot's log and pending marker.
+$consolePendingPath = 'C:\OEM\rdp-console-pending'
+$consolePending = Test-Path -LiteralPath $consolePendingPath
+if (-not $consolePending) {
+  Remove-Item (Join-Path $events 'rdp-ready.txt'), (Join-Path $events 'base-done.txt'), $publishedLog, $publishedFallbackLog, $log, $fallbackLog -Force -ErrorAction SilentlyContinue
+}
 Say 'run-setup.ps1 started'
 # An error stops the script ($ErrorActionPreference): said in the log, with the step, before it ends.
 $step = 'looking for the run material on the share'
@@ -82,6 +157,12 @@ trap {
   Say "stopped while $step : $failure"
   Publish-RunSetupLog
   exit 1
+}
+
+if ($consolePending) {
+  $step = 'completing the one-time console logon'
+  Complete-ConsoleSession
+  exit 0
 }
 
 # The share comes up some seconds after Windows: looked for, under both names, for ten minutes.
@@ -108,6 +189,9 @@ try {
   $step = "setting the user's password"
   # The user's password of this run: the base image's was random and thrown away.
   $password = (Get-Content (Join-Path $local 'operator-password') -Raw).Trim()
+  $sessionFile = Join-Path $local 'session'
+  $session = if (Test-Path -LiteralPath $sessionFile) { (Get-Content $sessionFile -Raw).Trim() } else { 'none' }
+  if ($session -notin @('none', 'console')) { throw "unsupported session profile: $session" }
   Set-LocalUser -Name 'operator' -Password (ConvertTo-SecureString $password -AsPlainText -Force)
 
   $step = 'importing the certificate'
@@ -175,8 +259,14 @@ Say "certificate $($cert.Thumbprint) verified on RDP-Tcp"
 
 # Session enumeration and logoff are bounded best-effort operations. The listener certificate is
 # already configured; restarting TermService below also clears pending/connecting transports.
-$step = 'logging the interactive sessions off (bounded best effort)'
-Stop-InteractiveRDPSessions
+$step = 'inspecting the interactive sessions'
+if ($session -eq 'console') {
+  $sessionInfo = Get-RDPSessionInfo -IncludeConnecting
+  if ($sessionInfo.Succeeded) { $sessionInfo.Output | Out-File 'C:\OEM\rdp-sessions.log' -Encoding utf8 }
+  else { "query session unavailable: $($sessionInfo.Error)" | Out-File 'C:\OEM\rdp-sessions.log' -Encoding utf8 }
+} else {
+  Stop-InteractiveRDPSessions
+}
 
 $step = 'restarting Remote Desktop Services'
 # Restart-Service stops TermService with the services that depend on it, then starts TermService,
@@ -217,6 +307,26 @@ if (-not $listenerReady) { throw 'the RDP listener on TCP 3389 did not become re
 $termStatus = (Get-Service TermService -ErrorAction Stop).Status
 if ($termStatus -ne 'Running') { throw "TermService is $termStatus after the restart" }
 Say "listener verified: TCP 3389 listening; TermService $termStatus"
+
+if ($session -eq 'console') {
+  $step = 'preparing the one-time operator console logon'
+  $winlogon = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'
+  Set-Content -Path 'C:\OEM\rdp-run-thumbprint' -Value $cert.Thumbprint -Encoding ascii -NoNewline
+  New-Item -ItemType File -Path $consolePendingPath -Force | Out-Null
+  Set-ItemProperty $winlogon -Name DefaultUserName -Value 'operator' -ErrorAction Stop
+  Set-ItemProperty $winlogon -Name DefaultDomainName -Value '.' -ErrorAction Stop
+  Set-ItemProperty $winlogon -Name DefaultPassword -Value $password -ErrorAction Stop
+  New-ItemProperty -Path $winlogon -Name AutoLogonCount -Value 1 -PropertyType DWord -Force -ErrorAction Stop | Out-Null
+  Set-ItemProperty $winlogon -Name AutoAdminLogon -Value '1' -ErrorAction Stop
+  Say 'one-time AutoAdminLogon configured for this run; rebooting to create the console session'
+  Publish-RunSetupLog
+  & "$env:SystemRoot\System32\shutdown.exe" /r /t 5 /f
+  if ($LASTEXITCODE -ne 0) { throw "Windows refused the console-session reboot (shutdown exit $LASTEXITCODE)" }
+  exit 0
+}
+
+$step = 'disabling the completed startup task'
+Disable-ScheduledTask -TaskName 'OpenBastionRunSetup' -ErrorAction Stop | Out-Null
 $step = 'publishing setup diagnostics'
 Say 'ready'
 Publish-RunSetupLog

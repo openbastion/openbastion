@@ -168,7 +168,7 @@ func stopInteractiveSessionsFunction(t *testing.T) string {
 	if end < 0 {
 		t.Fatal("Stop-InteractiveRDPSessions has no closing brace")
 	}
-	if !strings.Contains(text[start+end:], "\nStop-InteractiveRDPSessions\n") {
+	if !strings.Contains(text[start+end:], "Stop-InteractiveRDPSessions") {
 		t.Fatal("run-setup.ps1 does not call Stop-InteractiveRDPSessions")
 	}
 	return text[start : start+end+2]
@@ -475,7 +475,11 @@ func TestWindowsRunSetup_BindsCertificateBeforeBoundedSessionCleanup(t *testing.
 	}
 	text := strings.ReplaceAll(string(src), "\r\n", "\n")
 	bind := strings.Index(text, "\nSet-AndVerifyRDPListenerCertificate -Thumbprint $cert.Thumbprint")
-	cleanup := strings.Index(text, "\nStop-InteractiveRDPSessions\n")
+	cleanupRelative := strings.Index(text[bind:], "Stop-InteractiveRDPSessions")
+	cleanup := -1
+	if cleanupRelative >= 0 {
+		cleanup = bind + cleanupRelative
+	}
 	restart := strings.Index(text, "\nRestart-RemoteDesktop\n")
 	if bind < 0 || cleanup < 0 || restart < 0 || !(bind < cleanup && cleanup < restart) {
 		t.Fatalf("the clone must bind the run certificate before bounded session cleanup and restart (bind=%d cleanup=%d restart=%d)", bind, cleanup, restart)
@@ -629,5 +633,130 @@ function Start-Sleep { param([int]$Milliseconds) }
 	}
 	if !strings.Contains(out, "FALLBACK: C:\\OEM\\run-setup-fallback.log|") {
 		t.Fatalf("the logger did not preserve a fallback diagnostic outside rdp-events\n%s", out)
+	}
+}
+
+func TestWindowsRunSetup_WaitsForTheConsoleDesktopNotAPendingRDPTransport(t *testing.T) {
+	function := setupFunction(t, "Wait-ForConsoleDesktop")
+	pwsh, err := exec.LookPath("pwsh")
+	if err != nil {
+		if os.Getenv("CI") != "" {
+			t.Fatal("pwsh not found on a CI runner: console-session readiness would go untested")
+		}
+		t.Skip("pwsh not here (the CI runners have it)")
+	}
+	script := `$ErrorActionPreference = 'Stop'
+$script:sessionCalls = 0
+function Say($text) { $script:said += $text }
+function Get-RDPSessionInfo {
+  param([switch]$IncludeConnecting, [int]$TimeoutMilliseconds, [scriptblock]$Log)
+  $script:sessionCalls++
+  if ($script:sessionCalls -eq 1) {
+    [pscustomobject]@{ Succeeded = $true; Output = 'session=1 station=RDP-Tcp#0 state=Active'; Error = $null }
+  } else {
+    [pscustomobject]@{ Succeeded = $true; Output = 'session=2 station=Console state=Connected'; Error = $null }
+  }
+}
+function Get-Process {
+  param([string]$Name, [string]$ErrorAction)
+  if ($script:sessionCalls -eq 1) { return @([pscustomobject]@{ SessionId = 1; ProcessName = 'notepad' }) }
+  return @([pscustomobject]@{ SessionId = 2; ProcessName = 'notepad' })
+}
+function Start-Sleep { param([int]$Seconds) }
+` + function + `
+$sessionId = Wait-ForConsoleDesktop -TimeoutSeconds 10 -PollIntervalSeconds 0
+if ($sessionId -ne 2) { throw "wrong console session accepted: $sessionId" }
+if ($script:sessionCalls -ne 2) { throw "expected to ignore the pending RDP transport, got $script:sessionCalls checks" }
+'RETURNED'
+`
+	file := filepath.Join(t.TempDir(), "console-session.ps1")
+	if err := os.WriteFile(file, []byte(script), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command(pwsh, "-NoProfile", "-NonInteractive", "-File", file).CombinedOutput()
+	if err != nil || !strings.Contains(string(out), "RETURNED") {
+		t.Fatalf("console readiness accepted the wrong session or failed to find the console desktop: %v\n%s", err, out)
+	}
+}
+
+func TestWindowsRunSetup_ConsoleAutoLogonCredentialIsRemovedAfterTheDesktopAppears(t *testing.T) {
+	function := setupFunction(t, "Disable-ConsoleAutoLogon")
+	pwsh, err := exec.LookPath("pwsh")
+	if err != nil {
+		if os.Getenv("CI") != "" {
+			t.Fatal("pwsh not found on a CI runner: console AutoAdminLogon cleanup would go untested")
+		}
+		t.Skip("pwsh not here (the CI runners have it)")
+	}
+	script := `$ErrorActionPreference = 'Stop'
+$script:set = @()
+$script:remove = @()
+function Set-ItemProperty {
+  param([string]$Path, [string]$Name, [string]$Value, [string]$ErrorAction)
+  $script:set += "$Name=$Value"
+}
+function Remove-ItemProperty {
+  param([string]$Path, [string]$Name, [string]$ErrorAction)
+  $script:remove += $Name
+}
+` + function + `
+Disable-ConsoleAutoLogon
+if ($script:set -notcontains 'AutoAdminLogon=0') { throw 'AutoAdminLogon was not disabled' }
+if ($script:remove -notcontains 'DefaultPassword' -or $script:remove -notcontains 'AutoLogonCount') { throw 'the one-time password/count were not removed' }
+'RETURNED'
+`
+	file := filepath.Join(t.TempDir(), "console-autologon.ps1")
+	if err := os.WriteFile(file, []byte(script), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command(pwsh, "-NoProfile", "-NonInteractive", "-File", file).CombinedOutput()
+	if err != nil || !strings.Contains(string(out), "RETURNED") {
+		t.Fatalf("console AutoAdminLogon cleanup did not remove the ephemeral credential: %v\n%s", err, out)
+	}
+}
+
+func TestWindowsRunSetup_ConsoleModeUsesOneTimePerRunCredentialAndSecondBootReadiness(t *testing.T) {
+	src, err := os.ReadFile(filepath.Join(repoRoot(t), "test/integration/testdata/rdp/windows/oem/run-setup.ps1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(src)
+	for _, required := range []string{
+		"$sessionFile = Join-Path $local 'session'",
+		"Set-ItemProperty $winlogon -Name DefaultPassword -Value $password",
+		"New-ItemProperty -Path $winlogon -Name AutoLogonCount -Value 1",
+		"Set-ItemProperty $winlogon -Name AutoAdminLogon -Value '1'",
+		"shutdown.exe\" /r /t 5 /f",
+		"if ($consolePending) {",
+		"Complete-ConsoleSession",
+		"Disable-ConsoleAutoLogon",
+		"Disable-ScheduledTask -TaskName 'OpenBastionRunSetup'",
+	} {
+		if !strings.Contains(text, required) {
+			t.Fatalf("console runtime lifecycle is missing required transition %q", required)
+		}
+	}
+	if strings.Contains(text, "Say \"one-time AutoAdminLogon configured for this run: $password\"") {
+		t.Fatal("the per-run operator password must never be written to setup diagnostics")
+	}
+}
+
+func TestWindowsRDPSessionHelper_CanPreserveTheConsoleWhileLoggingOffRDPProbeSessions(t *testing.T) {
+	script := `$ErrorActionPreference = 'Stop'
+` + rdpSessionHelper(t) + `
+$sessions = @(
+  [pscustomobject]@{ SessionId=1; StationName='Console'; State='Connected' },
+  [pscustomobject]@{ SessionId=2; StationName='RDP-Tcp#0'; State='Disconnected' },
+  [pscustomobject]@{ SessionId=3; StationName='RDP-Tcp#1'; State='Active' }
+)
+$all = @(Get-RDPLogoffSessionIds -Sessions $sessions -IncludeConnecting)
+$preserved = @(Get-RDPLogoffSessionIds -Sessions $sessions -IncludeConnecting -ExcludeConsole)
+if (($all -join ',') -ne '1,2,3') { throw "unexpected normal selection: $($all -join ',')" }
+if (($preserved -join ',') -ne '2,3') { throw "console session was not preserved: $($preserved -join ',')" }
+'PASS: console session preserved while RDP probe sessions are selected'
+`
+	out := runPowerShellScript(t, "rdp-wts-exclude-console.ps1", script)
+	if !strings.Contains(out, "PASS: console session preserved while RDP probe sessions are selected") {
+		t.Fatalf("console session exclusion did not preserve the operator session\n%s", out)
 	}
 }
