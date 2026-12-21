@@ -121,3 +121,16 @@ func TestManifestSignatureIsIndependentOfInventoryOrder(t *testing.T) {
 		t.Fatalf("second manifest failed verification: %v", err)
 	}
 }
+
+func TestManifestRequiresCanonicalSchemaVersion(t *testing.T) {
+	manifest := validManifest()
+	manifest.PostgreSQL.SchemaVersion = "7"
+	if !errors.Is(manifest.Validate(), ErrInvalidManifest) {
+		t.Fatal("non-canonical schema version accepted")
+	}
+	manifest = validManifest()
+	manifest.KeyVersions = append(manifest.KeyVersions, manifest.KeyVersions[0])
+	if !errors.Is(manifest.Validate(), ErrInvalidManifest) {
+		t.Fatal("duplicate key version accepted")
+	}
+}
