@@ -50,7 +50,8 @@ func (m Manifest) Validate() error {
  seen:=make(map[string]struct{},len(m.Objects))
  for _,o:=range m.Objects { if o.ObjectKey=="" || o.VersionID=="" || o.Size<0 || !validDigest(o.SHA256Ciphertext) { return fmt.Errorf("%w: invalid object version",ErrInvalidManifest) }; k:=o.ObjectKey+"\x00"+o.VersionID; if _,ok:=seen[k];ok{return fmt.Errorf("%w: duplicate object version",ErrInvalidManifest)};seen[k]=struct{}{} }
  for _,p:=range m.ExternalProofs { if p.Kind=="" || p.Reference=="" || !validDigest(p.Digest) { return fmt.Errorf("%w: invalid external proof",ErrInvalidManifest) } }
- for _,k:=range m.KeyVersions { if k.Provider=="" || k.KeyID=="" || k.Version=="" { return fmt.Errorf("%w: incomplete key version",ErrInvalidManifest) } }
+ keyVersions:=make(map[string]struct{},len(m.KeyVersions))
+ for _,k:=range m.KeyVersions { if k.Provider=="" || k.KeyID=="" || k.Version=="" { return fmt.Errorf("%w: incomplete key version",ErrInvalidManifest) }; id:=k.Provider+"\\x00"+k.KeyID+"\\x00"+k.Version; if _,ok:=keyVersions[id];ok{return fmt.Errorf("%w: duplicate key version",ErrInvalidManifest)};keyVersions[id]=struct{}{} }
  if m.Signature.Algorithm!="" && m.Signature.Algorithm!="Ed25519" { return fmt.Errorf("%w: unsupported signature algorithm",ErrInvalidManifest) }
  return nil
 }
