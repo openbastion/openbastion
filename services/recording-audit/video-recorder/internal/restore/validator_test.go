@@ -20,6 +20,8 @@ type proofFake struct{err error}
 func(f proofFake)VerifyProof(context.Context,ExternalProof)error{return f.err}
 type keyFake struct{err error}
 func(f keyFake)VerifyKeyVersion(context.Context,KeyVersion)error{return f.err}
+type intentFake struct{items []IntentSnapshot;err error}
+func(f intentFake)ListRestoreIntents(context.Context)([]IntentSnapshot,error){return f.items,f.err}
 type backupFake struct{err error}
 func(f backupFake)VerifyPostgreSQLBackup(context.Context,PostgreSQLBackup)error{return f.err}
 func(f backupFake)VerifyObjectBackup(context.Context,ObjectBackup)error{return f.err}
@@ -27,19 +29,19 @@ func TestValidatorAcceptsExactRestoredVersion(t *testing.T){
  data:=[]byte("ciphertext-only");sum:=sha256.Sum256(data);digest:=hex.EncodeToString(sum[:]);pub,priv,_:=ed25519.GenerateKey(rand.Reader)
  m:=Manifest{SchemaVersion:ManifestSchemaVersion,ManifestID:"m1",CreatedAt:time.Now().UTC(),CreatedBy:"test",PostgreSQL:PostgreSQLBackup{BackupID:"pg",SystemID:"sys",WALStart:"1",WALEnd:"2",SchemaVersion:"7"},ObjectStore:ObjectBackup{Provider:"s3",Bucket:"worm",BackupID:"s3",ReplicationPoint:"2026-12-21T11:59:00Z"},ExternalProofs:[]ExternalProof{{Kind:"checkpoint",Reference:"session:1",Digest:"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}},KeyVersions:[]KeyVersion{{Provider:"transit",KeyID:"video-dek",Version:"4"}},Objects:[]ObjectVersion{{ObjectKey:"k",VersionID:"v",SHA256Ciphertext:digest,Size:int64(len(data))}}}
  if err:=m.Sign("test-key",priv);err!=nil{t.Fatal(err)}
- v:=Validator{Inventory:inventoryFake{items:[]InventoryObject{{ObjectKey:"k",VersionID:"v",Size:int64(len(data))},{ObjectKey:"orphan",VersionID:"v2",Size:9}}},Objects:objectsFake{"k\x00v":data},Catalog:catalogFake{refs:map[string]string{"k\x00v":digest}},Proofs:proofFake{},Keys:keyFake{},Backups:backupFake{}}
+ v:=Validator{Inventory:inventoryFake{items:[]InventoryObject{{ObjectKey:"k",VersionID:"v",Size:int64(len(data))},{ObjectKey:"orphan",VersionID:"v2",Size:9}}},Objects:objectsFake{"k\x00v":data},Catalog:catalogFake{refs:map[string]string{"k\x00v":digest}},Proofs:proofFake{},Keys:keyFake{},Intents:intentFake{},Backups:backupFake{}}
  r,err:=v.Validate(context.Background(),m,pub);if err!=nil{t.Fatal(err)};if !r.Valid{t.Fatalf("expected valid: %+v",r)};if len(r.OrphanVersions)!=1||r.OrphanVersions[0].ObjectKey!="orphan"{t.Fatalf("orphan version was not reported: %+v",r.OrphanVersions)}
 }
 func TestValidatorFailsClosedOnMissingAndDigestMismatch(t *testing.T){
  data:=[]byte("not-the-expected-ciphertext");pub,priv,_:=ed25519.GenerateKey(rand.Reader)
  m:=Manifest{SchemaVersion:ManifestSchemaVersion,ManifestID:"m2",CreatedAt:time.Now().UTC(),CreatedBy:"test",PostgreSQL:PostgreSQLBackup{BackupID:"pg",SystemID:"sys",WALStart:"1",WALEnd:"2",SchemaVersion:"7"},ObjectStore:ObjectBackup{Provider:"s3",Bucket:"worm",BackupID:"s3",ReplicationPoint:"2026-12-21T11:59:00Z"},ExternalProofs:[]ExternalProof{{Kind:"checkpoint",Reference:"session:1",Digest:"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}},KeyVersions:[]KeyVersion{{Provider:"transit",KeyID:"video-dek",Version:"4"}},Objects:[]ObjectVersion{{ObjectKey:"k",VersionID:"v",SHA256Ciphertext:"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}}
  if err:=m.Sign("test-key",priv);err!=nil{t.Fatal(err)}
- v:=Validator{Inventory:inventoryFake{items:[]InventoryObject{{ObjectKey:"k",VersionID:"v",Size:int64(len(data))}}},Objects:objectsFake{"k\x00v":data},Catalog:catalogFake{refs:map[string]string{"k\x00v":m.Objects[0].SHA256Ciphertext}},Proofs:proofFake{},Keys:keyFake{},Backups:backupFake{}}
+ v:=Validator{Inventory:inventoryFake{items:[]InventoryObject{{ObjectKey:"k",VersionID:"v",Size:int64(len(data))}}},Objects:objectsFake{"k\x00v":data},Catalog:catalogFake{refs:map[string]string{"k\x00v":m.Objects[0].SHA256Ciphertext}},Proofs:proofFake{},Keys:keyFake{},Intents:intentFake{},Backups:backupFake{}}
  r,err:=v.Validate(context.Background(),m,pub);if err!=nil{t.Fatal(err)};if r.Valid||len(r.Findings)==0||r.Findings[0].Code!=FindingDigestMismatch{t.Fatalf("expected digest mismatch: %+v",r)}
 }
 func TestValidatorReportsLegacyAsUnverified(t *testing.T){
  pub,priv,_:=ed25519.GenerateKey(rand.Reader);m:=Manifest{SchemaVersion:ManifestSchemaVersion,ManifestID:"m3",CreatedAt:time.Now().UTC(),CreatedBy:"test",PostgreSQL:PostgreSQLBackup{BackupID:"pg",SystemID:"sys",WALStart:"1",WALEnd:"2",SchemaVersion:"7"},ObjectStore:ObjectBackup{Provider:"s3",Bucket:"worm",BackupID:"s3",ReplicationPoint:"2026-12-21T11:59:00Z"},ExternalProofs:[]ExternalProof{{Kind:"checkpoint",Reference:"session:1",Digest:"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}},KeyVersions:[]KeyVersion{{Provider:"transit",KeyID:"video-dek",Version:"4"}},Objects:[]ObjectVersion{{ObjectKey:"k",VersionID:"v",SHA256Ciphertext:"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}};if err:=m.Sign("k",priv);err!=nil{t.Fatal(err)}
- v:=Validator{Inventory:inventoryFake{items:[]InventoryObject{{ObjectKey:"k",VersionID:"v",Size:int64(len(data))}}},Objects:objectsFake{"k\x00v":[]byte{}},Catalog:catalogFake{refs:map[string]string{"k\x00v":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},legacy:[]LegacyReference{{ObjectKey:"legacy",SessionID:"s"}}},Proofs:proofFake{},Keys:keyFake{},Backups:backupFake{}}
+ v:=Validator{Inventory:inventoryFake{items:[]InventoryObject{{ObjectKey:"k",VersionID:"v",Size:int64(len(data))}}},Objects:objectsFake{"k\x00v":[]byte{}},Catalog:catalogFake{refs:map[string]string{"k\x00v":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},legacy:[]LegacyReference{{ObjectKey:"legacy",SessionID:"s"}}},Proofs:proofFake{},Keys:keyFake{},Intents:intentFake{},Backups:backupFake{}}
  r,e:=v.Validate(context.Background(),m,pub);if e!=nil{t.Fatal(e)};if r.Valid{t.Fatal("legacy reference was treated as verified")}
 }
 
@@ -56,7 +58,7 @@ func TestValidatorReportsMissingCheckpointAndUnavailableKey(t *testing.T) {
  data:=[]byte("ciphertext-only");sum:=sha256.Sum256(data);digest:=hex.EncodeToString(sum[:]);pub,priv,_:=ed25519.GenerateKey(rand.Reader)
  m:=Manifest{SchemaVersion:ManifestSchemaVersion,ManifestID:"m4",CreatedAt:time.Now().UTC(),CreatedBy:"test",PostgreSQL:PostgreSQLBackup{BackupID:"pg",SystemID:"sys",WALStart:"1",WALEnd:"2",SchemaVersion:"7"},ObjectStore:ObjectBackup{Provider:"s3",Bucket:"worm",BackupID:"s3",ReplicationPoint:"point"},ExternalProofs:[]ExternalProof{{Kind:"checkpoint",Reference:"session:1",Digest:"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}},KeyVersions:[]KeyVersion{{Provider:"transit",KeyID:"video-dek",Version:"4"}},Objects:[]ObjectVersion{{ObjectKey:"k",VersionID:"v",SHA256Ciphertext:digest,Size:int64(len(data))}}}
  if err:=m.Sign("test-key",priv);err!=nil{t.Fatal(err)}
- v:=Validator{Inventory:inventoryFake{items:[]InventoryObject{{ObjectKey:"k",VersionID:"v",Size:int64(len(data))}}},Objects:objectsFake{"k\x00v":data},Catalog:catalogFake{refs:map[string]string{"k\x00v":digest}},Proofs:proofFake{err:ErrProofMissing},Keys:keyFake{err:errors.New("key version unavailable")},Backups:backupFake{}}
+ v:=Validator{Inventory:inventoryFake{items:[]InventoryObject{{ObjectKey:"k",VersionID:"v",Size:int64(len(data))}}},Objects:objectsFake{"k\x00v":data},Catalog:catalogFake{refs:map[string]string{"k\x00v":digest}},Proofs:proofFake{err:ErrProofMissing},Keys:keyFake{err:errors.New("key version unavailable")},Intents:intentFake{},Backups:backupFake{}}
  report,err:=v.Validate(context.Background(),m,pub);if err!=nil{t.Fatal(err)}
  foundCheckpoint,foundKey:=false,false
  for _,finding:=range report.Findings {if finding.Code==FindingCheckpointMissing{foundCheckpoint=true};if finding.Code==FindingKeyUnavailable{foundKey=true}}
@@ -67,7 +69,7 @@ func TestValidatorRejectsBackupIdentityMismatch(t *testing.T) {
  data:=[]byte("ciphertext-only");sum:=sha256.Sum256(data);digest:=hex.EncodeToString(sum[:]);pub,priv,_:=ed25519.GenerateKey(rand.Reader)
  m:=Manifest{SchemaVersion:ManifestSchemaVersion,ManifestID:"m5",CreatedAt:time.Now().UTC(),CreatedBy:"test",PostgreSQL:PostgreSQLBackup{BackupID:"pg",SystemID:"sys",WALStart:"1",WALEnd:"2",SchemaVersion:"7"},ObjectStore:ObjectBackup{Provider:"s3",Bucket:"worm",BackupID:"s3",ReplicationPoint:"point"},ExternalProofs:[]ExternalProof{{Kind:"checkpoint",Reference:"session:1",Digest:"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}},KeyVersions:[]KeyVersion{{Provider:"transit",KeyID:"video-dek",Version:"4"}},Objects:[]ObjectVersion{{ObjectKey:"k",VersionID:"v",SHA256Ciphertext:digest,Size:int64(len(data))}}}
  if err:=m.Sign("test-key",priv);err!=nil{t.Fatal(err)}
- v:=Validator{Inventory:inventoryFake{items:[]InventoryObject{{ObjectKey:"k",VersionID:"v",Size:int64(len(data))}}},Objects:objectsFake{"k\x00v":data},Catalog:catalogFake{refs:map[string]string{"k\x00v":digest}},Proofs:proofFake{},Keys:keyFake{},Backups:backupFake{err:errors.New("wrong backup")}}
+ v:=Validator{Inventory:inventoryFake{items:[]InventoryObject{{ObjectKey:"k",VersionID:"v",Size:int64(len(data))}}},Objects:objectsFake{"k\x00v":data},Catalog:catalogFake{refs:map[string]string{"k\x00v":digest}},Proofs:proofFake{},Keys:keyFake{},Intents:intentFake{},Backups:backupFake{err:errors.New("wrong backup")}}
  report,err:=v.Validate(context.Background(),m,pub);if err!=nil{t.Fatal(err)}
  if report.Valid||len(report.Findings)==0||report.Findings[0].Code!=FindingManifestMismatch{t.Fatalf("backup mismatch accepted: %+v",report)}
 }
@@ -118,4 +120,81 @@ func TestReportSignatureIsIndependentOfFindingAndInventoryOrder(t *testing.T) {
 	if err := second.Verify(pub); err != nil {
 		t.Fatalf("second report failed verification: %v", err)
 	}
+}
+
+func TestValidatorKeepsPendingIntentsFailClosedWithoutMutation(t *testing.T) {
+	data := []byte("ciphertext-only")
+	sum := sha256.Sum256(data)
+	digest := hex.EncodeToString(sum[:])
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil { t.Fatal(err) }
+	manifest := Manifest{
+		SchemaVersion: ManifestSchemaVersion, ManifestID: "pending-restore",
+		CreatedAt: time.Now().UTC(), CreatedBy: "test",
+		PostgreSQL: PostgreSQLBackup{BackupID: "pg", SystemID: "sys", WALStart: "1", WALEnd: "2", SchemaVersion: "7"},
+		ObjectStore: ObjectBackup{Provider: "s3", Bucket: "worm", BackupID: "s3", ReplicationPoint: "point"},
+		ExternalProofs: []ExternalProof{{Kind: "checkpoint", Reference: "session:1", Digest: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}},
+		KeyVersions: []KeyVersion{{Provider: "transit", KeyID: "video-dek", Version: "4"}},
+		Objects: []ObjectVersion{{ObjectKey: "k", VersionID: "v", SHA256Ciphertext: digest, Size: int64(len(data))}},
+	}
+	if err := manifest.Sign("test-key", priv); err != nil { t.Fatal(err) }
+	base := Validator{
+		Inventory: inventoryFake{items: []InventoryObject{{ObjectKey: "k", VersionID: "v", Size: int64(len(data))}}},
+		Objects: objectsFake{"k\\x00v": data},
+		Catalog: catalogFake{refs: map[string]string{"k\\x00v": digest}},
+		Proofs: proofFake{}, Keys: keyFake{}, Backups: backupFake{},
+		PendingGracePeriod: 10 * time.Minute,
+	}
+	base.Intents = intentFake{items: []IntentSnapshot{{
+		IntentID: "pending-1", SessionID: "session-1", ObjectKey: "pending-key",
+		SHA256Ciphertext: digest, Status: "pending", CreatedAt: time.Now().Add(-time.Minute),
+	}}}
+	report, err := base.Validate(context.Background(), manifest, pub)
+	if err != nil { t.Fatal(err) }
+	foundReplication := false
+	for _, finding := range report.Findings { if finding.Code == FindingPendingReplication { foundReplication = true } }
+	if !foundReplication || report.Valid { t.Fatalf("recent pending intent was not kept fail-closed: %+v", report) }
+
+	base.Intents = intentFake{items: []IntentSnapshot{{
+		IntentID: "pending-2", SessionID: "session-1", ObjectKey: "pending-key",
+		SHA256Ciphertext: digest, Status: "pending", CreatedAt: time.Now().Add(-time.Hour),
+	}}}
+	report, err = base.Validate(context.Background(), manifest, pub)
+	if err != nil { t.Fatal(err) }
+	foundMissing := false
+	for _, finding := range report.Findings { if finding.Code == FindingPendingObjectMissing { foundMissing = true } }
+	if !foundMissing || report.Valid { t.Fatalf("expired pending intent was not reported without abandonment: %+v", report) }
+}
+
+func TestValidatorReportsDigestMatchingPendingIntentAsRecoverableButNotValid(t *testing.T) {
+	data := []byte("pending-ciphertext")
+	sum := sha256.Sum256(data)
+	digest := hex.EncodeToString(sum[:])
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil { t.Fatal(err) }
+	manifest := Manifest{
+		SchemaVersion: ManifestSchemaVersion, ManifestID: "pending-recoverable",
+		CreatedAt: time.Now().UTC(), CreatedBy: "test",
+		PostgreSQL: PostgreSQLBackup{BackupID: "pg", SystemID: "sys", WALStart: "1", WALEnd: "2", SchemaVersion: "7"},
+		ObjectStore: ObjectBackup{Provider: "s3", Bucket: "worm", BackupID: "s3", ReplicationPoint: "point"},
+		ExternalProofs: []ExternalProof{{Kind: "checkpoint", Reference: "session:1", Digest: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}},
+		KeyVersions: []KeyVersion{{Provider: "transit", KeyID: "video-dek", Version: "4"}},
+		Objects: []ObjectVersion{{ObjectKey: "k", VersionID: "v", SHA256Ciphertext: digest, Size: int64(len(data))}},
+	}
+	if err := manifest.Sign("test-key", priv); err != nil { t.Fatal(err) }
+	validator := Validator{
+		Inventory: inventoryFake{items: []InventoryObject{{ObjectKey: "k", VersionID: "v", Size: int64(len(data))}, {ObjectKey: "pending-key", VersionID: "pending-version", Size: int64(len(data))}}},
+		Objects: objectsFake{"k\\x00v": []byte("ciphertext-only"), "pending-key\\x00pending-version": data},
+		Catalog: catalogFake{refs: map[string]string{"k\\x00v": sha256Hex([]byte("ciphertext-only"))}},
+		Proofs: proofFake{}, Keys: keyFake{}, Backups: backupFake{},
+		Intents: intentFake{items: []IntentSnapshot{{IntentID: "pending-3", SessionID: "session-1", ObjectKey: "pending-key", SHA256Ciphertext: digest, Status: "pending", CreatedAt: time.Now()}}},
+	}
+	manifest.Objects[0].SHA256Ciphertext = sha256Hex([]byte("ciphertext-only"))
+	manifest.Objects[0].Size = int64(len([]byte("ciphertext-only")))
+	if err := manifest.Sign("test-key", priv); err != nil { t.Fatal(err) }
+	report, err := validator.Validate(context.Background(), manifest, pub)
+	if err != nil { t.Fatal(err) }
+	foundRecoverable := false
+	for _, finding := range report.Findings { if finding.Code == FindingPendingRecoverable { foundRecoverable = true } }
+	if !foundRecoverable || report.Valid { t.Fatalf("recoverable pending intent incorrectly passed restore gate: %+v", report) }
 }
