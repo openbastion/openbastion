@@ -85,3 +85,10 @@ C'est le point que la plupart des guides PRA génériques n'abordent pas, et qui
 
 - Sécurité physique du site DR lui-même (contrôle d'accès, alimentation, contrats avec l'hébergeur) — relève de la politique de sécurité physique de l'organisation déployant OpenBastion, pas du projet.
 - Plan de continuité pour les processus métier de l'organisation cliente au sens large — ce guide couvre la continuité d'*OpenBastion*, pas celle de l'ensemble du système d'information qu'il protège.
+
+
+## 7. Gate de restauration des enregistrements vidéo (ADR-0221)
+
+La réplication PostgreSQL et la réplication S3 étant asynchrones, ne pas réouvrir un replay sur la seule base de la disponibilité des deux services. Restaurer les deux jeux dans une instance isolée, vérifier le manifeste de restauration signé, rapprocher les références SQL avec chaque `(ObjectKey, VersionId)`, recalculer le SHA-256 du ciphertext, vérifier les checkpoints/ancres externes et contrôler la disponibilité des versions KMS/Transit. Le runbook [video-recording-restore.md](video-recording-restore.md) décrit les contrôles et les codes de refus.
+
+Un retard de réplication laisse la restauration en attente ; il ne justifie ni l'abandon d'une intention ADR-0220 ni un fallback vers la dernière version S3. Une divergence ou une preuve absente maintient le replay concerné fermé. Une rupture de la chaîne d'audit ou de ses ancres maintient le plan de contrôle fermé. Aucune réparation, suppression ou modification de rétention n'est exécutée par le validateur.
