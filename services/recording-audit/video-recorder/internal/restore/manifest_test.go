@@ -11,9 +11,9 @@ import (
 func validManifest() Manifest {
 	return Manifest{
 		SchemaVersion: ManifestSchemaVersion,
-		ManifestID:   "restore-2026-12-21-001",
-		CreatedAt:    time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC),
-		CreatedBy:    "backup-controller",
+		ManifestID:    "restore-2026-12-21-001",
+		CreatedAt:     time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC),
+		CreatedBy:     "backup-controller",
 		PostgreSQL: PostgreSQLBackup{
 			BackupID: "pg-001", SystemID: "system-1", WALStart: "0/100",
 			WALEnd: "0/200", SchemaVersion: "007",
@@ -25,7 +25,7 @@ func validManifest() Manifest {
 		Objects: []ObjectVersion{{
 			ObjectKey: "recordings/a/1", VersionID: "v-1",
 			SHA256Ciphertext: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-			Size: 128,
+			Size:             128,
 		}},
 		ExternalProofs: []ExternalProof{{
 			Kind: "video-checkpoint", Reference: "audit-event-a", SessionID: "session-a", LastSequence: 1,
@@ -83,7 +83,7 @@ func TestManifestSignatureIsIndependentOfInventoryOrder(t *testing.T) {
 	first.Objects = append(first.Objects, ObjectVersion{
 		ObjectKey: "recordings/b/2", VersionID: "v-2",
 		SHA256Ciphertext: "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
-		Size: 256,
+		Size:             256,
 	})
 	first.ExternalProofs = append(first.ExternalProofs, ExternalProof{
 		Kind: "audit-anchor", Reference: "anchor-2",
