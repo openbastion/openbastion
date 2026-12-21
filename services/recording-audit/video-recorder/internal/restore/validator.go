@@ -2,6 +2,7 @@ package restore
 
 import (
  "context"
+ "crypto/ed25519"
  "crypto/sha256"
  "encoding/hex"
  "errors"
@@ -36,7 +37,7 @@ type Validator struct { Objects ObjectReader; Catalog SegmentCatalog; Proofs Pro
 
 func (v Validator) Validate(ctx context.Context,m Manifest,publicKey []byte)(Report,error) {
  report:=Report{ManifestID:m.ManifestID,Findings:make([]Finding,0)}
- if err:=m.Verify(publicKey);err!=nil { report.Findings=append(report.Findings,Finding{Code:FindingManifestMismatch,Detail:"manifest signature or structure is invalid"});return report,nil }
+ if err:=m.Verify(ed25519.PublicKey(publicKey));err!=nil { report.Findings=append(report.Findings,Finding{Code:FindingManifestMismatch,Detail:"manifest signature or structure is invalid"});return report,nil }
  if v.Objects==nil||v.Catalog==nil||v.Proofs==nil||v.Keys==nil{return report,errors.New("restore validator dependencies are incomplete")}
  refs,legacy,err:=v.Catalog.ReferencedVersions(ctx);if err!=nil{return report,fmt.Errorf("loading restored PostgreSQL references: %w",err)}
  report.CheckedObjects=len(m.Objects)
