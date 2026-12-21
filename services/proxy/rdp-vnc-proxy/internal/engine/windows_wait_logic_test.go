@@ -162,6 +162,10 @@ func TestWindowsCloneSessionSettleDelay(t *testing.T) {
 	if got := windowsCloneSessionSettleDelay(); got != 45*time.Second {
 		t.Fatalf("a clone, 45s asked: settle delay %v", got)
 	}
+	t.Setenv("RDP_WINDOWS_SESSION", "console")
+	if got := windowsCloneSessionSettleDelay(); got != 0 {
+		t.Fatalf("a console-profile clone already proved its desktop ready: settle delay %v, want none", got)
+	}
 }
 
 func TestReadyWatch_OnlyAClonesWaitIsBounded(t *testing.T) {
