@@ -25,13 +25,13 @@ jobs:
           persist-credentials: false
       - name: Validate the immutable image reference and OEM bootstrap provenance before any image is pulled
         env:
-          IMAGE_REF_2019: ghcr.io/openbastion/iso-windows/windows-server-2019@sha256:ebf59482686a0135bd8aca48cefe8ef9fa01985e8f8b692d02098cca6cd6b858
-          IMAGE_REF_2022: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:b42fada60ab79fd8bef41a4e11f2e1574e9564a82db2f3c6afccd0f66ff75dfb
+          IMAGE_REF_2019: ghcr.io/openbastion/iso-windows/windows-server-2019@sha256:9e1c950876cfc27b97940bc82a30beaaa894938edca859d4190169fe0216e17b
+          IMAGE_REF_2022: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:14dae1c3627f058700cddbb26e0089bd0ba9b900ec5f10c25228c2940ac82978
         run: |
           set -euo pipefail
           ref_file=test/integration/testdata/rdp/windows/runtime-image.ref
-          bash .github/scripts/check-windows-runtime-image-ref.sh "$ref_file" "$IMAGE_REF_2019" "$GITHUB_SHA"
-          bash .github/scripts/check-windows-runtime-image-ref.sh "$ref_file" "$IMAGE_REF_2022" "$GITHUB_SHA"
+          bash .github/scripts/check-windows-runtime-image-ref.sh "$ref_file" "$IMAGE_REF_2019" en-US "$GITHUB_SHA"
+          bash .github/scripts/check-windows-runtime-image-ref.sh "$ref_file" "$IMAGE_REF_2022" en-US "$GITHUB_SHA"
   pilot:
     needs: validate
     strategy:
@@ -39,9 +39,9 @@ jobs:
       matrix:
         include:
           - version: "2019"
-            image: ghcr.io/openbastion/iso-windows/windows-server-2019@sha256:ebf59482686a0135bd8aca48cefe8ef9fa01985e8f8b692d02098cca6cd6b858
+            image: ghcr.io/openbastion/iso-windows/windows-server-2019@sha256:9e1c950876cfc27b97940bc82a30beaaa894938edca859d4190169fe0216e17b
           - version: "2022"
-            image: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:b42fada60ab79fd8bef41a4e11f2e1574e9564a82db2f3c6afccd0f66ff75dfb
+            image: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:14dae1c3627f058700cddbb26e0089bd0ba9b900ec5f10c25228c2940ac82978
     name: Shadow RDP against preinstalled Windows Server ${{ matrix.version }} service
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -321,4 +321,6 @@ jobs:
           rm -f "$RUNNER_TEMP/windows/ca.key" "$RUNNER_TEMP/windows/rdp.key" "$RUNNER_TEMP/windows/operator-auth"
           rm -f "$RUNNER_TEMP/windows/rdp.csr" "$RUNNER_TEMP/windows/rdp.pem" "$RUNNER_TEMP/windows/rdp.ext"
           rm -f "$RUNNER_TEMP/windows/oem/rdp.pfx" "$RUNNER_TEMP/windows/oem/rdp.pfx.pass"
+          # test.env and compose.env contain the per-run operator password; neither is an artifact.
+          rm -f "$RUNNER_TEMP/windows/test.env" "$RUNNER_TEMP/windows/compose.env"
           rm -rf "$RUNNER_TEMP/windows/shared/run"

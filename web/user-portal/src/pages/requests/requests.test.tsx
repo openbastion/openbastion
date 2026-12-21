@@ -214,7 +214,7 @@ describe("User Portal — UP-03, access requests", () => {
       ],
     });
     const badge = async (id: string, label: string) => {
-      const item = (await screen.findByRole("list", { name: `Étapes de la demande ${id}` })).closest("li.portal-request") as HTMLElement;
+      const item = (await screen.findByRole("list", { name: `Étapes de la demande ${id}` })).closest("li") as HTMLElement;
       return within(item).getByText(label, { selector: "[data-slot=badge]" });
     };
     expect((await badge("s1", "En attente d'approbation")).getAttribute("data-tone")).toBe("info");

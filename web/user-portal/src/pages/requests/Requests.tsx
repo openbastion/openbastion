@@ -8,6 +8,7 @@ import type { Catalogue, UsableAccount } from "../resources/catalogue";
 import { CatalogueProblem } from "../resources/CatalogueProblem";
 import { loadPage, statusTone, validSession, type MySession } from "../sessions/sessions";
 import { timelineOf } from "./timeline";
+import { portalFieldClass, portalFieldErrorClass, portalFormClass, portalRequestClass, portalRequestListClass, portalRequestsClass, portalResourcesClass, portalSearchClass, portalSectionHeadClass, portalTimelineClass } from "../../app/portal-classes";
 
 // The portal's access requests (ADR-0075, UP-03): a request on an account of the caller's
 // catalogue (POST /sessions), with its justification, its duration and, when the account requires
@@ -70,8 +71,8 @@ export function Requests({ api, requester, catalogue, onSignOut, onSessions }: {
   const names = new Map(catalogue.status === "ready" ? catalogue.accounts.map((a) => [a.id, a.name] as const) : []);
 
   return (
-    <div className="portal-requests">
-      <section className={`${surfaceClass} portal-resources`} aria-labelledby="portal-request-title">
+    <div className={portalRequestsClass}>
+      <section className={`${surfaceClass} ${portalResourcesClass}`} aria-labelledby="portal-request-title">
         <h1 id="portal-request-title">{text.requests.title}</h1>
         <p className={mutedTextClass}>{text.requests.intro}</p>
         {catalogue.status === "loading" ? <p role="status">{text.resources.loading}</p> : null}
@@ -82,12 +83,12 @@ export function Requests({ api, requester, catalogue, onSignOut, onSessions }: {
         {catalogue.status !== "loading" && catalogue.status !== "ready" ? <CatalogueProblem status={catalogue.status} onSignOut={onSignOut} /> : null}
       </section>
 
-      <section className={`${surfaceClass} portal-resources`} aria-labelledby="portal-requests-list-title" aria-busy={list.phase === "loading"}>
-        <div className="portal-section-head">
+      <section className={`${surfaceClass} ${portalResourcesClass}`} aria-labelledby="portal-requests-list-title" aria-busy={list.phase === "loading"}>
+        <div className={portalSectionHeadClass}>
           <h2 id="portal-requests-list-title">{text.requests.listTitle}</h2>
           <Button type="button" variant="secondary" disabled={list.phase === "loading"} onClick={() => load(filter)}>{text.resources.reload}</Button>
         </div>
-        <label className="portal-search">
+        <label className={portalSearchClass}>
           <span>{text.requests.filter}</span>
           <Select value={filter} onChange={(e) => setFilter(e.target.value)}>
             <option value="pending_approval">{text.sessions.status.pending_approval}</option>
@@ -99,16 +100,16 @@ export function Requests({ api, requester, catalogue, onSignOut, onSessions }: {
         {list.phase === "unavailable" ? <Alert tone="danger">{text.sessions.errors.listUnavailable}</Alert> : null}
         {list.phase === "ready" && list.sessions.length === 0 ? <p role="status">{text.requests.empty}</p> : null}
         {list.phase === "ready" && list.sessions.length > 0 ? (
-          <ol className="portal-request-list" aria-label={text.requests.listTitle}>
+          <ol className={portalRequestListClass} aria-label={text.requests.listTitle}>
             {list.sessions.map((s) => (
-              <li key={s.id} className="portal-request">
+              <li key={s.id} className={portalRequestClass}>
                 <h3>
                   {names.get(s.privilegedAccountId) || s.privilegedAccountId}{" "}
                   <Badge tone={statusTone[s.status]}>{text.sessions.status[s.status]}</Badge>
                 </h3>
                 <p><span className={mutedTextClass}>{text.sessions.sessionId}</span> <code>{s.id}</code>{s.ticket ? <> · <span className={mutedTextClass}>{text.requests.reference}</span> <code>{s.ticket}</code></> : null}</p>
                 <p>{s.justification || "—"}</p>
-                <ol className="portal-timeline" aria-label={text.requests.timelineLabel(s.id)}>
+                <ol className={portalTimelineClass} aria-label={text.requests.timelineLabel(s.id)}>
                   {timelineOf(s).map((step, i) => (
                     <li key={i} aria-current={step.current ? "step" : undefined}>
                       {text.requests.step[step.kind]}
@@ -202,12 +203,12 @@ function RequestForm({ api, requester, accounts, truncated, onRecorded, onSessio
   }
 
   const describedBy = (k: Field, help?: string) => [help, invalid[k] ? `${ids[k]}-error` : undefined].filter(Boolean).join(" ") || undefined;
-  const fieldError = (k: Field) => (invalid[k] ? <p id={`${ids[k]}-error`} className="portal-field-error">{invalid[k]}</p> : null);
+  const fieldError = (k: Field) => (invalid[k] ? <p id={`${ids[k]}-error`} className={portalFieldErrorClass}>{invalid[k]}</p> : null);
 
   return (
-    <form className="portal-form" onSubmit={submit} noValidate aria-describedby={truncated ? `${ids.account}-truncated` : undefined}>
+    <form className={portalFormClass} onSubmit={submit} noValidate aria-describedby={truncated ? `${ids.account}-truncated` : undefined}>
       {truncated ? <p id={`${ids.account}-truncated`} className={mutedTextClass}>{text.requests.truncated}</p> : null}
-      <div className="portal-field">
+      <div className={portalFieldClass}>
         <label htmlFor={ids.account}>{text.requests.account}</label>
         <Select id={ids.account} value={f.account} onChange={set("account")} aria-invalid={!!invalid.account} aria-describedby={describedBy("account")}>
           <option value="">{text.requests.chooseAccount}</option>
@@ -215,20 +216,20 @@ function RequestForm({ api, requester, accounts, truncated, onRecorded, onSessio
         </Select>
         {fieldError("account")}
       </div>
-      <div className="portal-field">
+      <div className={portalFieldClass}>
         <label htmlFor={ids.justification}>{text.requests.justification}</label>
         <Textarea id={ids.justification} value={f.justification} onChange={set("justification")} rows={3} maxLength={1000} aria-invalid={!!invalid.justification} aria-describedby={describedBy("justification", `${ids.justification}-help`)} />
         <p id={`${ids.justification}-help`} className={mutedTextClass}>{text.requests.justificationHelp(JustificationMin)}</p>
         {fieldError("justification")}
       </div>
-      <div className="portal-field">
+      <div className={portalFieldClass}>
         <label htmlFor={ids.duration}>{text.requests.duration}</label>
         <Input id={ids.duration} inputMode="numeric" value={f.duration} onChange={set("duration")} aria-invalid={!!invalid.duration} aria-describedby={describedBy("duration", `${ids.duration}-help`)} />
         <p id={`${ids.duration}-help`} className={mutedTextClass}>{text.requests.durationHelp(DurationMax)}</p>
         {fieldError("duration")}
       </div>
       {account?.approvalRequired ? (
-        <div className="portal-field">
+        <div className={portalFieldClass}>
           <label htmlFor={ids.ticket}>{text.requests.ticket}</label>
           <Input id={ids.ticket} value={f.ticket} onChange={set("ticket")} maxLength={TicketMax} autoComplete="off" spellCheck={false} aria-invalid={!!invalid.ticket} aria-describedby={describedBy("ticket", `${ids.ticket}-help`)} />
           <p id={`${ids.ticket}-help`} className={mutedTextClass}>{text.requests.ticketHelp}</p>

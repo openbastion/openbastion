@@ -5,6 +5,7 @@ import { text } from "../../shared/text";
 import { localeCode } from "../../shared/i18n/language";
 import { validSession, type MySession } from "../sessions/sessions";
 import { loadApprovals } from "./approvals";
+import { portalActionsClass, portalConfirmClass, portalIdentityClass, portalRequestClass, portalRequestListClass, portalRequestTitleClass, portalResourcesClass, portalSectionHeadClass } from "../../app/portal-classes";
 
 // The portal's approvals (ADR-0075, UP-06): the requests the caller can decide, and a decision on
 // each after a confirmation that names the request and says what follows. One request per click,
@@ -84,8 +85,8 @@ export function Approvals({ api, me, onSignOut }: { api: Api; me: string; onSign
   }
 
   return (
-    <section className={`${surfaceClass} portal-resources`} aria-labelledby="portal-approvals-title" aria-busy={list.phase === "loading"}>
-      <div className="portal-section-head">
+    <section className={`${surfaceClass} ${portalResourcesClass}`} aria-labelledby="portal-approvals-title" aria-busy={list.phase === "loading"}>
+      <div className={portalSectionHeadClass}>
         <h1 id="portal-approvals-title">{text.approvals.title}</h1>
         <Button type="button" variant="secondary" disabled={list.phase === "loading" || busy} onClick={load}>{text.resources.reload}</Button>
       </div>
@@ -99,14 +100,14 @@ export function Approvals({ api, me, onSignOut }: { api: Api; me: string; onSign
       {list.phase === "ready" && list.truncated ? <Alert tone="warning">{text.approvals.truncated}</Alert> : null}
       {list.phase === "ready" && list.requests.length === 0 ? <p role="status">{text.approvals.empty}</p> : null}
       {list.phase === "ready" && list.requests.length > 0 ? (
-        <ol className="portal-request-list" aria-label={text.approvals.listLabel}>
+        <ol className={portalRequestListClass} aria-label={text.approvals.listLabel}>
           {list.requests.map((s) => (
-            <li key={s.id} className="portal-request" aria-labelledby={`approval-${s.id}`}>
-              <h2 id={`approval-${s.id}`} className="portal-request-title">
+            <li key={s.id} className={portalRequestClass} aria-labelledby={`approval-${s.id}`}>
+              <h2 id={`approval-${s.id}`} className={portalRequestTitleClass}>
                 {text.approvals.requestOn(s.privilegedAccountId)}{" "}
                 {s.breakGlass ? <Badge tone="warning">{text.sessions.breakGlass}</Badge> : <Badge tone="info">{text.approvals.ordinary}</Badge>}
               </h2>
-              <dl className="portal-identity">
+              <dl className={portalIdentityClass}>
                 <dt>{text.approvals.requester}</dt><dd><code>{s.requestedBy}</code></dd>
                 <dt>{text.resources.protocol}</dt><dd>{s.protocol}</dd>
                 <dt>{text.sessions.justification}</dt><dd>{s.justification || "—"}</dd>
@@ -115,7 +116,7 @@ export function Approvals({ api, me, onSignOut }: { api: Api; me: string; onSign
                 <dt>{text.sessions.sessionId}</dt><dd><code>{s.id}</code></dd>
               </dl>
               {confirming?.id === s.id ? (
-                <div role="group" aria-label={text.approvals.confirmLabel(s.id)} className="portal-confirm">
+                <div role="group" aria-label={text.approvals.confirmLabel(s.id)} className={portalConfirmClass}>
                   <p>{confirming.decision === "approve" ? text.approvals.confirmApprove(s.privilegedAccountId) : text.approvals.confirmReject(s.privilegedAccountId)}</p>
                   <Button type="button" variant={confirming.decision === "approve" ? "primary" : "danger"} disabled={busy} onClick={() => void decide(s, confirming.decision)}>
                     {busy ? text.approvals.deciding : confirming.decision === "approve" ? text.approvals.confirmApproveButton : text.approvals.confirmRejectButton}
@@ -123,7 +124,7 @@ export function Approvals({ api, me, onSignOut }: { api: Api; me: string; onSign
                   <Button type="button" variant="ghost" disabled={busy} onClick={() => setConfirming(null)}>{text.sessions.cancel}</Button>
                 </div>
               ) : (
-                <div className="portal-actions">
+                <div className={portalActionsClass}>
                   <Button type="button" variant="primary" disabled={busy} aria-label={text.approvals.approveLabel(s.id)} onClick={() => { setConfirming({ id: s.id, decision: "approve" }); setNotice(null); }}>{text.approvals.approve}</Button>
                   <Button type="button" variant="ghost" disabled={busy} aria-label={text.approvals.rejectLabel(s.id)} onClick={() => { setConfirming({ id: s.id, decision: "reject" }); setNotice(null); }}>{text.approvals.reject}</Button>
                 </div>

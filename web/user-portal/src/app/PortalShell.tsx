@@ -1,19 +1,23 @@
 import { ReactNode, useRef, useState } from "react";
-import { AppHeader, AppMobileNavigation, AppNavigation, AppShell, AppSidebar, AppSidebarBrand, Button, Select, cn, skipLinkClass, type AppNavigationSection, type AppThemePreference } from "@openbastion/ui";
+import { AppHeader, AppMobileNavigation, AppNavigation, AppShell, AppSidebar, AppSidebarBrand, Button, Select, type AppNavigationSection, type AppThemePreference } from "@openbastion/ui";
 import { Approval, AuditTrail, ChevronLeft, SessionApproval as Decide, ChevronRight, Dashboard, Menu, PrivilegedAccess, Session, Shield, User } from "@openbastion/icons";
 import { Who } from "../shared/api";
 import { text } from "../shared/text";
 import { LegalNotice } from "../shared/LegalNotice";
 import { LanguageSwitcher } from "../shared/i18n/LanguageSwitcher";
-
-// The portal places its skip link out of the viewport to the left, and brings it in on focus, under the
-// shared link's colours (ADR-0167, family 19; these were the portal's own .skip-link rules).
-const portalSkipLinkClass = cn(skipLinkClass, "absolute left-[-9999px] [&:focus]:left-[var(--ob-space-4,1rem)] [&:focus]:top-[var(--ob-space-4,1rem)] [&:focus]:z-[10]");
-
-// The phone's bar, below 761 px only: there the shared sidebar is a drawer, and this header holds
-// the one control that opens it. Wide screens keep the validated layout, which has no top bar.
-const mobileHeaderClass = "[@media(min-width:761px)]:hidden";
-const mobileMenuButtonClass = "inline-flex h-10 w-10 items-center justify-center rounded-sm border border-edge bg-surface text-fg [&:hover]:bg-surface-muted";
+// Every class the shell places comes from `portal-classes.ts`, the portal's one module of layout
+// classes: the navigation chrome (skip link, phone's bar, menu control, trail) is written there.
+import {
+  portalHeaderTrailBrandClass,
+  portalHeaderTrailClass,
+  portalHeaderTrailCurrentClass,
+  portalHeaderTrailSeparatorClass,
+  portalMobileHeaderClass,
+  portalMobileMenuButtonClass,
+  portalSidebarFooterClass,
+  portalSkipLinkClass,
+  portalThemeClass,
+} from "./portal-classes";
 
 export type Destination = "home" | "resources" | "requests" | "sessions" | "approvals" | "activity" | "profile";
 
@@ -66,19 +70,19 @@ export function PortalShell({ who, destination, onNavigate, theme, onTheme, onSi
       )}
       header={(
         <AppHeader
-          className={mobileHeaderClass}
+          className={portalMobileHeaderClass}
           breadcrumbs={(
-            <span className="flex min-w-0 items-center gap-2 text-sm">
-              <strong className="font-semibold">{text.brand}</strong>
-              <span aria-hidden="true" className="text-fg-tertiary">/</span>
-              <strong className="min-w-0 truncate">{current?.label}</strong>
+            <span className={portalHeaderTrailClass}>
+              <strong className={portalHeaderTrailBrandClass}>{text.brand}</strong>
+              <span aria-hidden="true" className={portalHeaderTrailSeparatorClass}>/</span>
+              <strong className={portalHeaderTrailCurrentClass}>{current?.label}</strong>
             </span>
           )}
           actions={(
             <button
               ref={menuButton}
               type="button"
-              className={mobileMenuButtonClass}
+              className={portalMobileMenuButtonClass}
               aria-label={mobileOpen ? text.menu.close : text.menu.open}
               aria-expanded={mobileOpen}
               aria-controls="portal-navigation"
@@ -113,10 +117,10 @@ export function PortalShell({ who, destination, onNavigate, theme, onTheme, onSi
             />
           )}
           footer={(
-            <div className="portal-sidebar-footer">
-              <span className="portal-user">{who?.username}</span>
+            <div className={portalSidebarFooterClass}>
+              <span>{who?.username}</span>
               <LanguageSwitcher />
-              <label className="portal-theme">
+              <label className={portalThemeClass}>
                 <span>{text.theme.label}</span>
                 <Select value={theme} onChange={(e) => onTheme(e.target.value as AppThemePreference)}>
                   <option value="system">{text.theme.system}</option>
