@@ -71,7 +71,7 @@ func (s *PostgresStore) BeginRecording(ctx context.Context, sessionID, keyID str
 
 func (s *PostgresStore) AppendSegment(ctx context.Context, segment domain.SegmentMetadata) error {
 	if segment.SessionID == "" || segment.FirstSequence < 1 || segment.LastSequence < segment.FirstSequence ||
-		segment.ObjectKey == "" || len(segment.SHA256) != 32 {
+		segment.ObjectKey == "" || segment.VersionID == "" || len(segment.SHA256) != 32 {
 		return domain.ErrInvalidSegment
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -100,9 +100,9 @@ func (s *PostgresStore) AppendSegment(ctx context.Context, segment domain.Segmen
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO video_recording_segments
-		(session_id, first_sequence, last_sequence, object_key, ciphertext_sha256)
-		VALUES ($1, $2, $3, $4, $5)`, segment.SessionID, segment.FirstSequence,
-		segment.LastSequence, segment.ObjectKey, segment.SHA256); err != nil {
+		(session_id, first_sequence, last_sequence, object_key, s3_version_id, ciphertext_sha256)
+		VALUES ($1, $2, $3, $4, $5, $6)`, segment.SessionID, segment.FirstSequence,
+		segment.LastSequence, segment.ObjectKey, segment.VersionID, segment.SHA256); err != nil {
 		return fmt.Errorf("inserting video segment metadata: %w", err)
 	}
 	manifestSequence++
@@ -202,10 +202,10 @@ func (s *PostgresStore) GetSegment(ctx context.Context, sessionID string, firstS
 	}
 	var out domain.StoredSegment
 	err = tx.QueryRowContext(ctx, `SELECT s.session_id, s.first_sequence, s.last_sequence, s.object_key,
-		s.ciphertext_sha256, r.key_id, r.wrapped_dek, (r.status = 'complete')
+		s.ciphertext_sha256, s.s3_version_id, r.key_id, r.wrapped_dek, (r.status = 'complete')
 		FROM video_recording_segments s JOIN video_recordings r ON r.session_id = s.session_id
 		WHERE s.session_id = $1 AND s.first_sequence = $2 FOR SHARE OF s, r`, sessionID, firstSequence).Scan(
-		&out.SessionID, &out.FirstSequence, &out.LastSequence, &out.ObjectKey, &out.SHA256, &out.KeyID, &out.WrappedDEK, &out.Complete)
+		&out.SessionID, &out.FirstSequence, &out.LastSequence, &out.ObjectKey, &out.SHA256, &out.VersionID, &out.KeyID, &out.WrappedDEK, &out.Complete)
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.StoredSegment{}, domain.ErrNotFound
 	}
@@ -244,7 +244,7 @@ func (s *PostgresStore) GetSegmentsFromWithManifest(ctx context.Context, session
 		return nil, cp, nil
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT s.session_id, s.first_sequence, s.last_sequence,
-		s.object_key, s.ciphertext_sha256, r.key_id, r.wrapped_dek, (r.status = 'complete')
+		s.object_key, s.ciphertext_sha256, s.s3_version_id, r.key_id, r.wrapped_dek, (r.status = 'complete')
 		FROM video_recording_segments s JOIN video_recordings r ON r.session_id = s.session_id
 		WHERE s.session_id = $1 AND s.first_sequence >= $2 AND s.first_sequence <= $4
 		ORDER BY s.first_sequence LIMIT $3 FOR SHARE OF s, r`, sessionID, firstSequence, limit, cp.LastSequence)
@@ -255,7 +255,7 @@ func (s *PostgresStore) GetSegmentsFromWithManifest(ctx context.Context, session
 	for rows.Next() {
 		var segment domain.StoredSegment
 		if err := rows.Scan(&segment.SessionID, &segment.FirstSequence, &segment.LastSequence, &segment.ObjectKey,
-			&segment.SHA256, &segment.KeyID, &segment.WrappedDEK, &segment.Complete); err != nil {
+			&segment.SHA256, &segment.VersionID, &segment.KeyID, &segment.WrappedDEK, &segment.Complete); err != nil {
 			rows.Close()
 			return nil, cp, fmt.Errorf("reading video segment metadata: %w", err)
 		}

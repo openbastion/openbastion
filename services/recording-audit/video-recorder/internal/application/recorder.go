@@ -345,15 +345,18 @@ func (w *RecordingWriter) RecordSegment(ctx context.Context, segment domain.Vide
 		return fmt.Errorf("creating object key: %w", err)
 	}
 	depCtx, cancel := dependencyContext(ctx)
-	err = w.service.objects.Put(depCtx, key, ciphertext)
+	versionID, err := w.service.objects.Put(depCtx, key, ciphertext)
 	cancel()
 	if err != nil {
 		return fmt.Errorf("%w: writing encrypted video segment: %v", domain.ErrUnavailable, err)
 	}
+	if versionID == "" {
+		return fmt.Errorf("%w: object store returned no S3 VersionId", domain.ErrIntegrity)
+	}
 	sum := sha256.Sum256(ciphertext)
 	meta := domain.SegmentMetadata{
 		SessionID: segment.SessionID, FirstSequence: segment.FirstSequence,
-		LastSequence: segment.LastSequence, ObjectKey: key, SHA256: sum[:],
+		LastSequence: segment.LastSequence, ObjectKey: key, VersionID: versionID, SHA256: sum[:],
 	}
 	depCtx, cancel = dependencyContext(ctx)
 	err = w.service.repo.AppendSegment(depCtx, meta)
@@ -591,17 +594,21 @@ func (s *RecorderService) fetchSegments(ctx context.Context, stored []domain.Sto
 	for i, meta := range stored {
 		wg.Add(1)
 		limit <- struct{}{}
-		go func(i int, key string) {
+		go func(i int, key, versionID string) {
 			defer wg.Done()
 			defer func() { <-limit }()
+			if versionID == "" {
+				errs[i] = domain.ErrIntegrity
+				return
+			}
 			depCtx, cancel := dependencyContext(ctx)
 			defer cancel()
-			ciphertext, err := s.objects.Get(depCtx, key)
+			ciphertext, err := s.objects.Get(depCtx, key, versionID)
 			if err == nil && len(ciphertext) > MaxCiphertextBytes {
 				err = domain.ErrIntegrity
 			}
 			out[i], errs[i] = ciphertext, err
-		}(i, meta.ObjectKey)
+		}(i, meta.ObjectKey, meta.VersionID)
 	}
 	wg.Wait()
 	for _, err := range errs {

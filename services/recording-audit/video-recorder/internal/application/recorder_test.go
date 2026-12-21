@@ -30,23 +30,26 @@ func newObjectStore() *objectStore {
 	return &objectStore{objects: make(map[string][]byte)}
 }
 
-func (s *objectStore) Put(_ context.Context, key string, ciphertext []byte) error {
+func (s *objectStore) Put(_ context.Context, key string, ciphertext []byte) (string, error) {
 	if s.errPut != nil {
-		return s.errPut
+		return "", s.errPut
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.objects[key] = append([]byte(nil), ciphertext...)
-	return nil
+	return "memory-version-1", nil
 }
 
-func (s *objectStore) Get(_ context.Context, key string) ([]byte, error) {
+func (s *objectStore) Get(_ context.Context, key, versionID string) ([]byte, error) {
 	if s.beforeGet != nil {
 		s.beforeGet()
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.gets++
+	if versionID != "memory-version-1" {
+		return nil, errors.New("unknown object version")
+	}
 	if s.errGet != nil {
 		return nil, s.errGet
 	}

@@ -62,6 +62,7 @@ type SegmentMetadata struct {
 	FirstSequence int64
 	LastSequence  int64
 	ObjectKey     string
+	VersionID     string
 	SHA256        []byte
 }
 
@@ -86,8 +87,8 @@ type Repository interface {
 }
 
 type ObjectStore interface {
-	Put(ctx context.Context, key string, ciphertext []byte) error
-	Get(ctx context.Context, key string) ([]byte, error)
+	Put(ctx context.Context, key string, ciphertext []byte) (versionID string, err error)
+	Get(ctx context.Context, key, versionID string) ([]byte, error)
 	Ready(ctx context.Context) error
 }
 

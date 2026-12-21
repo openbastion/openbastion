@@ -65,7 +65,7 @@ func runRepositoryContract(t *testing.T, repository domain.Repository) {
 
 	segment := domain.SegmentMetadata{
 		SessionID: sessionID, FirstSequence: 1, LastSequence: 2,
-		ObjectKey: "test/" + sessionID + "/1", SHA256: make([]byte, 32),
+		ObjectKey: "test/" + sessionID + "/1", VersionID: "test-version", SHA256: make([]byte, 32),
 	}
 	if err := repository.AppendSegment(ctx, segment); err != nil {
 		t.Fatalf("AppendSegment: %v", err)
@@ -85,13 +85,13 @@ func runRepositoryContract(t *testing.T, repository domain.Repository) {
 	}
 	if err := repository.AppendSegment(ctx, domain.SegmentMetadata{
 		SessionID: sessionID, FirstSequence: 4, LastSequence: 4,
-		ObjectKey: "test/" + sessionID + "/4", SHA256: make([]byte, 32),
+		ObjectKey: "test/" + sessionID + "/4", VersionID: "test-version", SHA256: make([]byte, 32),
 	}); !errors.Is(err, domain.ErrConflict) {
 		t.Fatalf("sequence gap = %v, want ErrConflict", err)
 	}
 	stored, err := repository.GetSegment(ctx, sessionID, 1)
 	if err != nil || stored.Complete || stored.LastSequence != 2 || stored.KeyID != "kek-v1" ||
-		string(stored.WrappedDEK) != string(wrapped) || stored.ObjectKey != segment.ObjectKey {
+		string(stored.WrappedDEK) != string(wrapped) || stored.ObjectKey != segment.ObjectKey || stored.VersionID != segment.VersionID {
 		t.Fatalf("incomplete segment read: %+v err=%v", stored, err)
 	}
 	if err := repository.CompleteRecording(ctx, sessionID, 1); !errors.Is(err, domain.ErrConflict) {
@@ -106,7 +106,7 @@ func runRepositoryContract(t *testing.T, repository domain.Repository) {
 	}
 	if err := repository.AppendSegment(ctx, domain.SegmentMetadata{
 		SessionID: sessionID, FirstSequence: 3, LastSequence: 3,
-		ObjectKey: "test/" + sessionID + "/3", SHA256: make([]byte, 32),
+		ObjectKey: "test/" + sessionID + "/3", VersionID: "test-version", SHA256: make([]byte, 32),
 	}); !errors.Is(err, domain.ErrConflict) {
 		t.Fatalf("append after completion = %v, want ErrConflict", err)
 	}
@@ -138,7 +138,7 @@ func TestPostgresStore_ConcurrentSequenceAppendHasOneWinner(t *testing.T) {
 			defer wait.Done()
 			results <- repository.AppendSegment(ctx, domain.SegmentMetadata{
 				SessionID: sessionID, FirstSequence: 1, LastSequence: 1,
-				ObjectKey: fmt.Sprintf("test/%s/%d", sessionID, i), SHA256: make([]byte, 32),
+				ObjectKey: fmt.Sprintf("test/%s/%d", sessionID, i), VersionID: "test-version", SHA256: make([]byte, 32),
 			})
 		}(i)
 	}
@@ -175,12 +175,12 @@ func runSegmentRangeContract(t *testing.T, repository domain.Repository) {
 	}
 	for i := int64(1); i <= 5; i++ {
 		if err := repository.AppendSegment(ctx, domain.SegmentMetadata{SessionID: sessionID, FirstSequence: i, LastSequence: i,
-			ObjectKey: fmt.Sprintf("test/%s/%d", sessionID, i), SHA256: make([]byte, 32)}); err != nil {
+			ObjectKey: fmt.Sprintf("test/%s/%d", sessionID, i), VersionID: "test-version", SHA256: make([]byte, 32)}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	if err := repository.AppendSegment(ctx, domain.SegmentMetadata{SessionID: other, FirstSequence: 1, LastSequence: 1,
-		ObjectKey: "test/" + other + "/1", SHA256: make([]byte, 32)}); err != nil {
+		ObjectKey: "test/" + other + "/1", VersionID: "test-version", SHA256: make([]byte, 32)}); err != nil {
 		t.Fatal(err)
 	}
 	if checkpointRepo, ok := repository.(domain.ManifestCheckpointRepository); ok {
@@ -311,7 +311,7 @@ func TestPostgresStore_ManifestTamperingFailsClosed(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := repository.AppendSegment(ctx, domain.SegmentMetadata{SessionID: sessionID, FirstSequence: 1, LastSequence: 2,
-		ObjectKey: "test/" + sessionID + "/1", SHA256: make([]byte, 32)}); err != nil {
+		ObjectKey: "test/" + sessionID + "/1", VersionID: "test-version", SHA256: make([]byte, 32)}); err != nil {
 		t.Fatal(err)
 	}
 	checkpoints, err := repository.PendingManifestCheckpointsForSession(ctx, sessionID, 10)
@@ -327,7 +327,7 @@ func TestPostgresStore_ManifestTamperingFailsClosed(t *testing.T) {
 	if _, _, err := repository.GetSegmentsFromWithManifest(ctx, sessionID, 1, 10); !errors.Is(err, domain.ErrIntegrity) {
 		t.Fatalf("tampered manifest replay error = %v, want ErrIntegrity", err)
 	}
-	if err := repository.AppendSegment(ctx, domain.SegmentMetadata{SessionID: sessionID, FirstSequence: 3, LastSequence: 3, ObjectKey: "test/" + sessionID + "/3", SHA256: make([]byte, 32)}); !errors.Is(err, domain.ErrIntegrity) {
+	if err := repository.AppendSegment(ctx, domain.SegmentMetadata{SessionID: sessionID, FirstSequence: 3, LastSequence: 3, ObjectKey: "test/" + sessionID + "/3", VersionID: "test-version", SHA256: make([]byte, 32)}); !errors.Is(err, domain.ErrIntegrity) {
 		t.Fatalf("tampered manifest append error = %v, want ErrIntegrity", err)
 	}
 }
@@ -340,7 +340,7 @@ func TestPostgresStore_LegacyVideoManifestIsNeverReconstructed(t *testing.T) {
 	if err := repository.BeginRecording(ctx, sessionID, "kek-v1", []byte("wrapped")); err != nil {
 		t.Fatal(err)
 	}
-	if err := repository.AppendSegment(ctx, domain.SegmentMetadata{SessionID: sessionID, FirstSequence: 1, LastSequence: 1, ObjectKey: "legacy/" + sessionID + "/1", SHA256: make([]byte, 32)}); err != nil {
+	if err := repository.AppendSegment(ctx, domain.SegmentMetadata{SessionID: sessionID, FirstSequence: 1, LastSequence: 1, ObjectKey: "legacy/" + sessionID + "/1", VersionID: "test-version", SHA256: make([]byte, 32)}); err != nil {
 		t.Fatal(err)
 	}
 	pending, err := repository.PendingManifestCheckpointsForSession(ctx, sessionID, 10)
@@ -358,7 +358,7 @@ func TestPostgresStore_LegacyVideoManifestIsNeverReconstructed(t *testing.T) {
 	if _, _, err := repository.GetSegmentsFromWithManifest(ctx, sessionID, 1, 10); !errors.Is(err, domain.ErrIntegrity) {
 		t.Fatalf("legacy video replay error=%v", err)
 	}
-	if err := repository.AppendSegment(ctx, domain.SegmentMetadata{SessionID: sessionID, FirstSequence: 2, LastSequence: 2, ObjectKey: "legacy/" + sessionID + "/2", SHA256: make([]byte, 32)}); !errors.Is(err, domain.ErrIntegrity) {
+	if err := repository.AppendSegment(ctx, domain.SegmentMetadata{SessionID: sessionID, FirstSequence: 2, LastSequence: 2, ObjectKey: "legacy/" + sessionID + "/2", VersionID: "test-version", SHA256: make([]byte, 32)}); !errors.Is(err, domain.ErrIntegrity) {
 		t.Fatalf("legacy video append error=%v", err)
 	}
 }

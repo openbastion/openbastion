@@ -135,23 +135,26 @@ func (s *S3ObjectStore) EnsureBucket(ctx context.Context) error {
 	return nil
 }
 
-func (s *S3ObjectStore) Put(ctx context.Context, key string, ciphertext []byte) error {
+func (s *S3ObjectStore) Put(ctx context.Context, key string, ciphertext []byte) (string, error) {
 	if !validRecordingObjectKey(key) || len(ciphertext) == 0 || len(ciphertext) > application.MaxCiphertextBytes {
-		return errors.New("invalid S3 recording object")
+		return "", errors.New("invalid S3 recording object")
 	}
-	_, err := s.client.PutObject(ctx, s.bucket, key, bytes.NewReader(ciphertext), int64(len(ciphertext)),
+	info, err := s.client.PutObject(ctx, s.bucket, key, bytes.NewReader(ciphertext), int64(len(ciphertext)),
 		minio.PutObjectOptions{ContentType: "application/octet-stream"})
 	if err != nil {
-		return fmt.Errorf("putting S3 object: %w", err)
+		return "", fmt.Errorf("putting S3 object: %w", err)
 	}
-	return nil
+	if info.VersionID == "" {
+		return "", errors.New("S3 did not return a VersionId")
+	}
+	return info.VersionID, nil
 }
 
-func (s *S3ObjectStore) Get(ctx context.Context, key string) ([]byte, error) {
-	if !validRecordingObjectKey(key) {
-		return nil, errors.New("invalid S3 recording object key")
+func (s *S3ObjectStore) Get(ctx context.Context, key, versionID string) ([]byte, error) {
+	if !validRecordingObjectKey(key) || versionID == "" {
+		return nil, errors.New("invalid S3 recording object key or missing VersionId")
 	}
-	object, err := s.client.GetObject(ctx, s.bucket, key, minio.GetObjectOptions{})
+	object, err := s.client.GetObject(ctx, s.bucket, key, minio.GetObjectOptions{VersionID: versionID})
 	if err != nil {
 		return nil, fmt.Errorf("getting S3 object: %w", err)
 	}
