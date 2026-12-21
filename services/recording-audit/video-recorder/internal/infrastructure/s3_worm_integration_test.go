@@ -27,7 +27,7 @@ import (
 )
 
 // TestSeaweedFSWORMComplianceIntegration exercises the pinned SeaweedFS S3 implementation.
-// It is opt-in because it requires a disposable, Object-Lock-enabled bucket and two independent
+// It is opt-in because it requires a disposable, Object-Lock-enabled bucket and three independent
 // S3 identities. The provisioner identity must not have object or delete permissions.
 func TestSeaweedFSWORMComplianceIntegration(t *testing.T) {
 	endpoint := os.Getenv("S3_WORM_TEST_ENDPOINT")
