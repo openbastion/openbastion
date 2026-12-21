@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
-import { Alert, Badge, Button, Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow, surfaceClass, mutedTextClass } from "@openbastion/ui";
+import { Alert, Badge, Button, Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow, mutedTextClass } from "@openbastion/ui";
 import { ApiError, type Api } from "../../shared/api";
 import { text } from "../../shared/text";
 import { localeCode } from "../../shared/i18n/language";
 import { MyRecoveryCodes } from "../profile/MyRecoveryCodes";
 import { loadProfile, type Profile as ProfileData } from "../profile/profile";
-import { portalActionsClass, portalResourcesClass, portalSectionHeadClass } from "../../app/portal-classes";
+import { portalCardClass, portalActionsClass, portalResourcesClass, portalSectionHeadClass } from "../../app/portal-classes";
 
 // The caller's factors (ADR-0137, ADR-0183): what GET /me/profile says the server knows — the
 // authenticator application, the security keys and their dates — and the recovery codes, the one
@@ -40,7 +40,7 @@ export function SecurityMfa({ api, me, onSignOut }: { api: Api; me: string; onSi
 
   const t = text.securityMfa;
   return (
-    <section className={`${surfaceClass} ${portalResourcesClass}`} aria-labelledby="portal-mfa-title" aria-busy={view.phase === "loading"}>
+    <section className={`${portalCardClass} ${portalResourcesClass}`} aria-labelledby="portal-mfa-title" aria-busy={view.phase === "loading"}>
       <div className={portalSectionHeadClass}>
         <h1 id="portal-mfa-title">{t.title}</h1>
         <Button type="button" variant="secondary" onClick={() => navigate("/security")}>{t.back}</Button>

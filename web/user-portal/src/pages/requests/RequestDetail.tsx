@@ -1,12 +1,12 @@
 import { useEffect, useState } from "react";
 import { useParams } from "react-router";
-import { Alert, Badge, Button, surfaceClass, mutedTextClass } from "@openbastion/ui";
+import { Alert, Badge, Button, mutedTextClass } from "@openbastion/ui";
 import { ApiError, type Api } from "../../shared/api";
 import { text } from "../../shared/text";
 import { localeCode } from "../../shared/i18n/language";
 import { loadOwnSession, statusTone, type MySession } from "../sessions/sessions";
 import { timelineOf } from "./timeline";
-import { portalActionsClass, portalIdentityClass, portalResourcesClass, portalSectionHeadClass, portalTimelineClass } from "../../app/portal-classes";
+import { portalCardClass, portalActionsClass, portalIdentityClass, portalResourcesClass, portalSectionHeadClass, portalTimelineClass } from "../../app/portal-classes";
 
 // One request of the caller, at its own address (ADR-0137, ADR-0183): the session the Broker
 // recorded, read back with GET /sessions/{id} — the requester may always read their own. The
@@ -49,7 +49,7 @@ export function RequestDetail({ api, requester, accountNames, onSignOut, onBack,
 
   const t = text.requestDetail;
   return (
-    <section className={`${surfaceClass} ${portalResourcesClass}`} aria-labelledby="portal-request-detail-title" aria-busy={view.phase === "loading"}>
+    <section className={`${portalCardClass} ${portalResourcesClass}`} aria-labelledby="portal-request-detail-title" aria-busy={view.phase === "loading"}>
       <div className={portalSectionHeadClass}>
         <h1 id="portal-request-detail-title">{t.title}</h1>
         <Button type="button" variant="secondary" onClick={onBack}>{t.back}</Button>

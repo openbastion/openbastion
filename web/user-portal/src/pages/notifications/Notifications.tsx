@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router";
-import { Alert, Badge, Button, surfaceClass, mutedTextClass } from "@openbastion/ui";
+import { Alert, Badge, Button, mutedTextClass } from "@openbastion/ui";
 import type { Api } from "../../shared/api";
 import { text } from "../../shared/text";
 import { localeCode } from "../../shared/i18n/language";
 import { remainingMinutes, statusTone } from "../sessions/sessions";
 import { expiringSoon, loadAttention, type AttentionRead } from "./notifications";
-import { portalActionsClass, portalResourcesClass, portalSectionHeadClass } from "../../app/portal-classes";
+import { portalCardClass, portalActionsClass, portalResourcesClass, portalSectionHeadClass } from "../../app/portal-classes";
 
 // The portal's notifications (ADR-0137, ADR-0183): what the caller's own sessions say needs
 // attention now — a request waiting for a decision, a session about to end, a session still open.
@@ -39,7 +39,7 @@ export function Notifications({ api, requester, accountNames, onSignOut }: {
   const empty = read.phase === "ready" && read.pending.length === 0 && read.active.length === 0;
 
   return (
-    <section className={`${surfaceClass} ${portalResourcesClass}`} aria-labelledby="portal-notifications-title" aria-busy={read.phase === "loading"}>
+    <section className={`${portalCardClass} ${portalResourcesClass}`} aria-labelledby="portal-notifications-title" aria-busy={read.phase === "loading"}>
       <div className={portalSectionHeadClass}>
         <h1 id="portal-notifications-title">{t.title}</h1>
         <Button type="button" variant="secondary" onClick={() => navigate("/sessions")}>{text.nav.sessions}</Button>

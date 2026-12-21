@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
-import { Alert, Badge, Button, surfaceClass, mutedTextClass } from "@openbastion/ui";
+import { Alert, Badge, Button, mutedTextClass } from "@openbastion/ui";
 import { ApiError, type Api } from "../../shared/api";
 import { text } from "../../shared/text";
 import { loadProfile, type Profile as ProfileData } from "../profile/profile";
-import { portalActionsClass, portalIdentityClass, portalResourcesClass, portalSectionHeadClass } from "../../app/portal-classes";
+import { portalCardClass, portalActionsClass, portalIdentityClass, portalResourcesClass, portalSectionHeadClass } from "../../app/portal-classes";
 
 // The portal's security, at its own address (ADR-0137, ADR-0183): the state of the caller's second
 // factor as the server knows it (GET /me/profile), and the two places where the gestures the API
@@ -36,7 +36,7 @@ export function Security({ api, me, onSignOut }: { api: Api; me: string; onSignO
 
   const t = text.security;
   return (
-    <section className={`${surfaceClass} ${portalResourcesClass}`} aria-labelledby="portal-security-title" aria-busy={view.phase === "loading"}>
+    <section className={`${portalCardClass} ${portalResourcesClass}`} aria-labelledby="portal-security-title" aria-busy={view.phase === "loading"}>
       <div className={portalSectionHeadClass}>
         <h1 id="portal-security-title">{t.title}</h1>
         <Button type="button" variant="secondary" disabled={view.phase === "loading"} onClick={load}>{text.resources.reload}</Button>

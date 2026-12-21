@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router";
-import { Alert, Badge, Button, surfaceClass, mutedTextClass } from "@openbastion/ui";
+import { Alert, Badge, Button, mutedTextClass } from "@openbastion/ui";
 import type { Api } from "../../shared/api";
 import { text } from "../../shared/text";
 import { CatalogueProblem } from "./CatalogueProblem";
@@ -8,7 +8,7 @@ import { useFavorites } from "./favorites";
 import { loadPage, type MySession } from "../sessions/sessions";
 import { ResumeSessionAction } from "../sessions/ResumeSessionAction";
 import type { Catalogue } from "./catalogue";
-import { portalActionsClass, portalIdentityClass, portalResourcesClass, portalSectionHeadClass } from "../../app/portal-classes";
+import { portalCardClass, portalActionsClass, portalIdentityClass, portalResourcesClass, portalSectionHeadClass } from "../../app/portal-classes";
 
 // One resource of the caller's catalogue, at its own address (ADR-0137, ADR-0183). Everything it
 // shows comes from GET /me/accounts and the caller's own sessions: the portal knows neither the
@@ -49,7 +49,7 @@ export function ResourceDetail({ api, requester, catalogue, onSignOut, onBack }:
   const title = account?.name || account?.id || resourceId;
 
   return (
-    <section className={`${surfaceClass} ${portalResourcesClass}`} aria-labelledby="portal-resource-title" aria-busy={catalogue.status === "loading"}>
+    <section className={`${portalCardClass} ${portalResourcesClass}`} aria-labelledby="portal-resource-title" aria-busy={catalogue.status === "loading"}>
       <div className={portalSectionHeadClass}>
         <h1 id="portal-resource-title">{catalogue.status === "ready" && account ? title : t.title}</h1>
         <Button type="button" variant="secondary" onClick={onBack}>{t.back}</Button>

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useParams } from "react-router";
-import { Alert, Badge, Button, surfaceClass, mutedTextClass } from "@openbastion/ui";
+import { Alert, Badge, Button, mutedTextClass } from "@openbastion/ui";
 import { ApiError, type Api } from "../../shared/api";
 import { text } from "../../shared/text";
 import { localeCode } from "../../shared/i18n/language";
@@ -8,7 +8,7 @@ import { loadActivity, type ActivityEvent } from "../activity/activity";
 import { loadOwnSession, remainingMinutes, statusTone, type MySession } from "./sessions";
 import { timelineOf } from "../requests/timeline";
 import { ResumeSessionAction } from "./ResumeSessionAction";
-import { portalActionsClass, portalIdentityClass, portalResourcesClass, portalSectionHeadClass, portalTimelineClass } from "../../app/portal-classes";
+import { portalCardClass, portalActionsClass, portalIdentityClass, portalResourcesClass, portalSectionHeadClass, portalTimelineClass } from "../../app/portal-classes";
 
 // One session of the caller, at its own address (ADR-0137, ADR-0183). It reads GET /sessions/{id}
 // — the requester may always read their own — and their own audit events on that session
@@ -75,7 +75,7 @@ export function SessionDetail({ api, requester, accountNames, onSignOut, onBack,
   const name = view.phase === "ready" ? accountNames.get(view.session.privilegedAccountId) || view.session.privilegedAccountId : "";
 
   return (
-    <section className={`${surfaceClass} ${portalResourcesClass}`} aria-labelledby="portal-session-detail-title" aria-busy={view.phase === "loading"}>
+    <section className={`${portalCardClass} ${portalResourcesClass}`} aria-labelledby="portal-session-detail-title" aria-busy={view.phase === "loading"}>
       <div className={portalSectionHeadClass}>
         <h1 id="portal-session-detail-title">{t.title}</h1>
         <Button type="button" variant="secondary" onClick={onBack}>{t.back}</Button>

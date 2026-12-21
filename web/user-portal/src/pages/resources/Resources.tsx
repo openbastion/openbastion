@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
-import { Alert, Badge, Button, surfaceClass, Input, Select, Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow, mutedTextClass } from "@openbastion/ui";
+import { Alert, Badge, Button, Input, Select, Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow, mutedTextClass } from "@openbastion/ui";
 import { text } from "../../shared/text";
 import { matches, type Catalogue } from "./catalogue";
 import { CatalogueProblem } from "./CatalogueProblem";
@@ -9,7 +9,7 @@ import { loadPage, type MySession } from "../sessions/sessions";
 import type { UsableAccount } from "./catalogue";
 import type { Api } from "../../shared/api";
 import { ResumeSessionAction } from "../sessions/ResumeSessionAction";
-import { portalActionsClass, portalFavoriteFilterClass, portalLinkButtonClass, portalResourceCardClass, portalResourceCardFootClass, portalResourceCardHeadClass, portalResourceControlsClass, portalResourceGridClass, portalResourcesClass, portalSearchClass, portalSectionHeadClass } from "../../app/portal-classes";
+import { portalCardTitleButtonClass, portalCountClass, portalFavoriteFilterClass, portalPageClass, portalProtocolFilterClass, portalResourceCardClass, portalResourceCardFootClass, portalResourceCardHeadClass, portalResourceControlsClass, portalResourceGridClass, portalSearchClass, portalSectionHeadClass, portalSegmentButtonClass, portalSegmentedClass, portalStarButtonClass, portalTableActionsClass, portalTableCardClass, portalTableContainerClass } from "../../app/portal-classes";
 
 const protocols = ["ssh", "rdp", "vnc"] as const;
 type View = "cards" | "table";
@@ -103,7 +103,7 @@ export function Resources({ api, requester, catalogue, onReload, onSignOut }: { 
   };
 
   return (
-    <section className={`${surfaceClass} ${portalResourcesClass}`} aria-labelledby="portal-resources-title" aria-busy={loading}>
+    <section className={portalPageClass} aria-labelledby="portal-resources-title" aria-busy={loading}>
       <div className={portalSectionHeadClass}>
         <h1 id="portal-resources-title">{text.resources.title}</h1>
         <Button type="button" variant="secondary" onClick={onReload} disabled={loading}>{text.resources.reload}</Button>
@@ -121,7 +121,7 @@ export function Resources({ api, requester, catalogue, onReload, onSignOut }: { 
                   <label htmlFor="portal-resource-search">{text.resources.search}</label>
                   <Input id="portal-resource-search" type="search" aria-keyshortcuts="/" value={query} maxLength={200} autoComplete="off" spellCheck={false} onChange={(e) => updateParam("q", e.target.value)} />
                 </div>
-                <label className={portalSearchClass}>
+                <label className={portalProtocolFilterClass}>
                   <span>{text.resources.protocol}</span>
                   <Select value={protocol} onChange={(e) => updateParam("protocol", e.target.value)}>
                     <option value="">{text.resources.all}</option>
@@ -132,12 +132,12 @@ export function Resources({ api, requester, catalogue, onReload, onSignOut }: { 
                   <input type="checkbox" checked={favoritesOnly} onChange={(e) => updateParam("favorites", e.target.checked ? "true" : "")} />
                   {text.resources.favoritesOnly}
                 </label>
-                <div className={portalActionsClass} role="group" aria-label={text.resources.viewTable}>
-                  <Button type="button" variant={view === "cards" ? "primary" : "secondary"} aria-pressed={view === "cards"} onClick={() => setView("cards")}>{text.resources.viewCards}</Button>
-                  <Button type="button" variant={view === "table" ? "primary" : "secondary"} aria-pressed={view === "table"} onClick={() => setView("table")}>{text.resources.viewTable}</Button>
+                <div className={portalSegmentedClass} role="group" aria-label={text.resources.viewTable}>
+                  <Button type="button" variant="ghost" className={portalSegmentButtonClass} aria-pressed={view === "cards"} onClick={() => setView("cards")}>{text.resources.viewCards}</Button>
+                  <Button type="button" variant="ghost" className={portalSegmentButtonClass} aria-pressed={view === "table"} onClick={() => setView("table")}>{text.resources.viewTable}</Button>
                 </div>
               </div>
-              <p role="status" className={mutedTextClass}>{text.resources.shown(shown.length, catalogue.accounts.length)}</p>
+              <p role="status" className={`${mutedTextClass} ${portalCountClass}`}>{text.resources.shown(shown.length, catalogue.accounts.length)}</p>
               {shown.length === 0 ? <div><p role="status">{query ? text.resources.noMatch : text.resources.noResults}</p><Button type="button" variant="ghost" onClick={clearFilters}>{text.resources.clearFilters}</Button></div> : null}
               {view === "cards" && shown.length > 0 ? (
                 <div className={portalResourceGridClass}>
@@ -145,8 +145,8 @@ export function Resources({ api, requester, catalogue, onReload, onSignOut }: { 
                     const favorite = favorites.ids.has(account.id);
                     return <article className={portalResourceCardClass} key={account.id}>
                       <div className={portalResourceCardHeadClass}>
-                        <h2><button type="button" className={portalLinkButtonClass} onClick={() => navigate(`/resources/${encodeURIComponent(account.id)}`)}>{account.name || account.id}</button></h2>
-                        <Button type="button" variant="ghost" aria-pressed={favorite} aria-label={favorite ? text.resources.unfavorite : text.resources.favorite} onClick={() => favorites.toggle(account.id)}>{favorite ? "★" : "☆"}</Button>
+                        <h2><button type="button" className={portalCardTitleButtonClass} onClick={() => navigate(`/resources/${encodeURIComponent(account.id)}`)}>{account.name || account.id}</button></h2>
+                        <Button type="button" variant="ghost" className={portalStarButtonClass} aria-pressed={favorite} aria-label={favorite ? text.resources.unfavorite : text.resources.favorite} onClick={() => favorites.toggle(account.id)}>{favorite ? "★" : "☆"}</Button>
                       </div>
                       <code>{account.id}</code>
                       <div className={portalResourceCardFootClass} data-slot="resource-card-foot">
@@ -158,19 +158,21 @@ export function Resources({ api, requester, catalogue, onReload, onSignOut }: { 
                 </div>
               ) : null}
               {view === "table" && shown.length > 0 ? (
-                <Table>
-                  <TableCaption>{text.resources.caption}</TableCaption>
-                  <TableHeader><TableRow><TableHead>{text.resources.name}</TableHead><TableHead>{text.resources.id}</TableHead><TableHead>{text.resources.protocol}</TableHead><TableHead>{text.resources.approval}</TableHead><TableHead>{text.resources.favorite}</TableHead><TableHead>{text.sessions.actions}</TableHead></TableRow></TableHeader>
-                  <TableBody>{shown.map((a) => {
-                    const favorite = favorites.ids.has(a.id);
-                    return <TableRow key={a.id}>
-                      <TableCell>{a.name ? <button type="button" className={portalLinkButtonClass} onClick={() => navigate(`/resources/${encodeURIComponent(a.id)}`)}>{a.name}</button> : "—"}</TableCell><TableCell><code>{a.id}</code></TableCell><TableCell>{a.protocol}</TableCell>
-                      <TableCell>{a.approvalRequired ? <Badge tone="warning">{text.resources.approvalRequired}</Badge> : <Badge tone="neutral">{text.resources.approvalNone}</Badge>}</TableCell>
-                      <TableCell><Button type="button" variant="ghost" aria-pressed={favorite} aria-label={favorite ? text.resources.unfavorite : text.resources.favorite} onClick={() => favorites.toggle(a.id)}>{favorite ? "★" : "☆"}</Button></TableCell>
-                      <TableCell>{renderAction(a)}</TableCell>
-                    </TableRow>;
-                  })}</TableBody>
-                </Table>
+                <div className={portalTableCardClass}>
+                  <Table containerClassName={portalTableContainerClass}>
+                    <TableCaption>{text.resources.caption}</TableCaption>
+                    <TableHeader><TableRow><TableHead>{text.resources.name}</TableHead><TableHead>{text.resources.id}</TableHead><TableHead>{text.resources.protocol}</TableHead><TableHead>{text.resources.approval}</TableHead><TableHead>{text.resources.favorite}</TableHead><TableHead>{text.sessions.actions}</TableHead></TableRow></TableHeader>
+                    <TableBody>{shown.map((a) => {
+                      const favorite = favorites.ids.has(a.id);
+                      return <TableRow key={a.id}>
+                        <TableCell>{a.name ? <button type="button" className={portalCardTitleButtonClass} onClick={() => navigate(`/resources/${encodeURIComponent(a.id)}`)}>{a.name}</button> : "—"}</TableCell><TableCell><code>{a.id}</code></TableCell><TableCell>{a.protocol}</TableCell>
+                        <TableCell>{a.approvalRequired ? <Badge tone="warning">{text.resources.approvalRequired}</Badge> : <Badge tone="neutral">{text.resources.approvalNone}</Badge>}</TableCell>
+                        <TableCell><Button type="button" variant="ghost" className={portalStarButtonClass} aria-pressed={favorite} aria-label={favorite ? text.resources.unfavorite : text.resources.favorite} onClick={() => favorites.toggle(a.id)}>{favorite ? "★" : "☆"}</Button></TableCell>
+                        <TableCell className={portalTableActionsClass}>{renderAction(a)}</TableCell>
+                      </TableRow>;
+                    })}</TableBody>
+                  </Table>
+                </div>
               ) : null}
               {sessionRead === "unavailable" ? <p className={mutedTextClass}>{text.resources.actionUnavailable}</p> : null}
             </>

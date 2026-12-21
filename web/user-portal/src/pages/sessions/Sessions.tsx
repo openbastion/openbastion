@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert, Badge, Button, Select, Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow, surfaceClass, mutedTextClass } from "@openbastion/ui";
+import { Alert, Badge, Button, Select, Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow, mutedTextClass } from "@openbastion/ui";
 import { ApiError, type Api } from "../../shared/api";
 import { text } from "../../shared/text";
 import { localeCode } from "../../shared/i18n/language";
 import { isScreenProtocol, loadPage, validPage, remainingMinutes, sessionStatuses, statusTone, validSession, validTicket, validShadowRequestNotice, type ShadowRequestNotice, type MySession, type SshTicket } from "./sessions";
 import { TicketPanel } from "./TicketPanel";
 import { useScreenWorkspace } from "../../app/ScreenWorkspace";
-import { portalActionsClass, portalConfirmClass, portalLinkButtonClass, portalResourcesClass, portalSearchClass, portalSectionHeadClass, portalShadowActionsClass, portalShadowNoticeClass } from "../../app/portal-classes";
+import { portalActionsClass, portalConfirmClass, portalLinkButtonClass, portalPageClass, portalSearchClass, portalSectionHeadClass, portalSessionsLayoutClass, portalSessionsMainClass, portalShadowActionsClass, portalShadowNoticeClass, portalTableActionsClass, portalTableCardClass, portalTableContainerClass } from "../../app/portal-classes";
 
 // The portal's sessions (ADR-0075, UP-04): the caller's history from GET /me/sessions, and the
 // requester's actions — connecting an SSH session (a one-time ticket, shown and never kept),
@@ -239,12 +239,14 @@ export function Sessions({ api, requester, accountNames, onSignOut, onOpenTermin
   const name = (s: MySession) => accountNames.get(s.privilegedAccountId);
 
   return (
-    <section className={`${surfaceClass} ${portalResourcesClass}`} aria-labelledby="portal-sessions-title" aria-busy={list.phase === "loading"}>
+    <section className={portalPageClass} aria-labelledby="portal-sessions-title" aria-busy={list.phase === "loading"}>
       <div className={portalSectionHeadClass}>
         <h1 id="portal-sessions-title">{text.sessions.title}</h1>
         <Button type="button" variant="secondary" onClick={reload} disabled={list.phase === "loading"}>{text.resources.reload}</Button>
       </div>
       <p className={mutedTextClass}>{text.sessions.intro}</p>
+      <div className={portalSessionsLayoutClass}>
+      <div className={portalSessionsMainClass}>
       <label className={portalSearchClass}>
         <span>{text.sessions.filter}</span>
         <Select value={status} onChange={(e) => { setStatus(e.target.value); setConfirming(null); }}>
@@ -283,9 +285,6 @@ export function Sessions({ api, requester, accountNames, onSignOut, onOpenTermin
           </Alert>
         );
       })}
-      {ticket ? (
-        <TicketPanel sessionId={ticket.sessionId} ticket={ticket.ticket} onDone={hideTicket} />
-      ) : null}
       {list.phase === "loading" ? <p role="status">{text.sessions.loading}</p> : null}
       {list.phase === "expired" ? (
         <Alert tone="warning">
@@ -296,7 +295,8 @@ export function Sessions({ api, requester, accountNames, onSignOut, onOpenTermin
       {list.phase === "unavailable" ? <Alert tone="danger">{text.sessions.errors.listUnavailable}</Alert> : null}
       {list.phase === "ready" && list.sessions.length === 0 ? <p role="status">{status ? text.sessions.emptyFiltered : text.sessions.empty}</p> : null}
       {list.phase === "ready" && list.sessions.length > 0 ? (
-        <Table>
+        <div className={portalTableCardClass}>
+        <Table containerClassName={portalTableContainerClass}>
           <TableCaption>{text.sessions.caption}</TableCaption>
           <TableHeader>
             <TableRow>
@@ -328,7 +328,7 @@ export function Sessions({ api, requester, accountNames, onSignOut, onOpenTermin
                   {s.status === "pending_approval" ? <><br /><span className={mutedTextClass}>{text.sessions.decisionBy}</span></> : null}
                 </TableCell>
                 <TableCell>{s.justification || "—"}</TableCell>
-                <TableCell>
+                <TableCell className={portalTableActionsClass}>
                   <SessionActions
                     s={s}
                     busy={busy}
@@ -349,12 +349,18 @@ export function Sessions({ api, requester, accountNames, onSignOut, onOpenTermin
             ))}
           </TableBody>
         </Table>
+        </div>
       ) : null}
       {list.phase === "ready" && list.next ? (
         <div>
           <Button type="button" variant="secondary" disabled={loadingMore} onClick={() => load(list.next, status, list.sessions)}>{text.sessions.more}</Button>
         </div>
       ) : null}
+      </div>
+      {ticket ? (
+        <TicketPanel sessionId={ticket.sessionId} ticket={ticket.ticket} onDone={hideTicket} />
+      ) : null}
+      </div>
     </section>
   );
 }

@@ -1,6 +1,6 @@
 import { FormEvent, useCallback, useEffect, useId, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
-import { Alert, Badge, Button, Input, Select, Textarea, surfaceClass, mutedTextClass } from "@openbastion/ui";
+import { Alert, Badge, Button, Input, Select, Textarea, mutedTextClass } from "@openbastion/ui";
 import { ApiError, type Api } from "../../shared/api";
 import { text } from "../../shared/text";
 import { localeCode } from "../../shared/i18n/language";
@@ -8,7 +8,7 @@ import type { Catalogue, UsableAccount } from "../resources/catalogue";
 import { CatalogueProblem } from "../resources/CatalogueProblem";
 import { loadPage, statusTone, validSession, type MySession } from "../sessions/sessions";
 import { timelineOf } from "./timeline";
-import { portalFieldClass, portalFieldErrorClass, portalFormClass, portalLinkButtonClass, portalRequestClass, portalRequestListClass, portalRequestsClass, portalResourcesClass, portalSearchClass, portalSectionHeadClass, portalTimelineClass } from "../../app/portal-classes";
+import { portalCardClass, portalFieldClass, portalFieldErrorClass, portalFormClass, portalLinkButtonClass, portalRequestClass, portalRequestListClass, portalRequestsClass, portalResourcesClass, portalSearchClass, portalSectionHeadClass, portalTimelineClass } from "../../app/portal-classes";
 
 // The portal's access requests (ADR-0075, UP-03): a request on an account of the caller's
 // catalogue (POST /sessions), with its justification, its duration and, when the account requires
@@ -73,7 +73,7 @@ export function Requests({ api, requester, catalogue, onSignOut, onSessions }: {
 
   return (
     <div className={portalRequestsClass}>
-      <section className={`${surfaceClass} ${portalResourcesClass}`} aria-labelledby="portal-request-title">
+      <section className={`${portalCardClass} ${portalResourcesClass}`} aria-labelledby="portal-request-title">
         <h1 id="portal-request-title">{text.requests.title}</h1>
         <p className={mutedTextClass}>{text.requests.intro}</p>
         {catalogue.status === "loading" ? <p role="status">{text.resources.loading}</p> : null}
@@ -84,7 +84,7 @@ export function Requests({ api, requester, catalogue, onSignOut, onSessions }: {
         {catalogue.status !== "loading" && catalogue.status !== "ready" ? <CatalogueProblem status={catalogue.status} onSignOut={onSignOut} /> : null}
       </section>
 
-      <section className={`${surfaceClass} ${portalResourcesClass}`} aria-labelledby="portal-requests-list-title" aria-busy={list.phase === "loading"}>
+      <section className={`${portalCardClass} ${portalResourcesClass}`} aria-labelledby="portal-requests-list-title" aria-busy={list.phase === "loading"}>
         <div className={portalSectionHeadClass}>
           <h2 id="portal-requests-list-title">{text.requests.listTitle}</h2>
           <Button type="button" variant="secondary" disabled={list.phase === "loading"} onClick={() => load(filter)}>{text.resources.reload}</Button>

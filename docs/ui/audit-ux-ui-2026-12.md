@@ -229,3 +229,29 @@ pas.
 - **Non remesuré cette fois** : les largeurs 768 et 320 px, le contraste calculé, le parcours clavier
   complet et les lecteurs d'écran — voir `docs/development/user-portal-accessibility.md` pour ce qui
   reste manuel.
+
+## 2026-12-21 — Le portail reprend la géométrie des maquettes
+
+La livraison précédente avait restructuré la navigation sans changer l'aspect : le portail gardait
+la géométrie des primitives partagées (base 16 px, titres 26,4 / 22,4 px, contrôles 40 px, rayons
+4–8 px, pages entières dans une carte) au lieu de celle des maquettes validées (proposition UI/UX,
+charte 09). La géométrie des maquettes est désormais appliquée dans le portail seul, par les classes
+du portail (`portal-classes.ts`) et les jetons de référence (`--ob-reference-*`) ; l'Admin UI garde
+sa coque et ses primitives.
+
+- **Coque** : barre latérale 228 px, marge 20/14/16 px, marque 34 px, nom 17 px/650, titres de
+  groupe 10,5 px/650, entrées 40 px / 14 px / rayon 8 px, page courante en blanc sur `#133356` avec
+  le filet cyan de 3 px, pied 15/12,5 px et sélecteurs 36 px.
+- **Contenu** : marge 24/28 px ; titres 25 px/700, sections 16 px/650, cartes 14,5 px/650 ; texte
+  14 px ; boutons 36 px / rayon 8 px / 13,5 px/600 ; champs 38 px / rayon 8 px ; pastilles 22 px /
+  rayon 6 px ; en-têtes de tableau 11 px/650, cellules 13,5 px.
+- **Écrans** : cartes à 12 px de rayon sans ombre ; les hubs Ressources et Sessions (maquettes 02
+  et 03) sont posés sur le canevas, sans carte englobante ; la grille des ressources passe à trois
+  colonnes (deux à 1017 px, une à 375 px) ; le sélecteur Cartes/Tableau reprend le contrôle
+  segmenté de la maquette ; le panneau du ticket SSH prend la colonne de 452 px à droite du tableau.
+
+**Vérifié le 21 décembre 2026** : styles calculés dans Chromium sur le portail construit et servi
+par la Gateway (barre latérale 228 px, `h1` 25 px/700, carte 12 px de rayon et 14/16 px de marge,
+champ 38 px, bouton 36 px, segment actif `#EFF6FF`/`#0B5ED7`, badge protocole 37×21 px) ; captures
+comparées aux maquettes 01, 02, 03 et 14 ; `scrollWidth` = `clientWidth` = 375 px ; `npx tsc
+--noEmit` sans erreur, `npx vitest run` : 24 fichiers, 353 tests verts.

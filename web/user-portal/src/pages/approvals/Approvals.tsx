@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert, Badge, Button, surfaceClass, mutedTextClass } from "@openbastion/ui";
+import { Alert, Badge, Button, mutedTextClass } from "@openbastion/ui";
 import { ApiError, type Api } from "../../shared/api";
 import { text } from "../../shared/text";
 import { localeCode } from "../../shared/i18n/language";
 import { validSession, type MySession } from "../sessions/sessions";
 import { loadApprovals } from "./approvals";
-import { portalActionsClass, portalConfirmClass, portalIdentityClass, portalRequestClass, portalRequestListClass, portalRequestTitleClass, portalResourcesClass, portalSectionHeadClass } from "../../app/portal-classes";
+import { portalCardClass, portalActionsClass, portalConfirmClass, portalIdentityClass, portalRequestClass, portalRequestListClass, portalRequestTitleClass, portalResourcesClass, portalSectionHeadClass } from "../../app/portal-classes";
 
 // The portal's approvals (ADR-0075, UP-06): the requests the caller can decide, and a decision on
 // each after a confirmation that names the request and says what follows. One request per click,
@@ -85,7 +85,7 @@ export function Approvals({ api, me, onSignOut }: { api: Api; me: string; onSign
   }
 
   return (
-    <section className={`${surfaceClass} ${portalResourcesClass}`} aria-labelledby="portal-approvals-title" aria-busy={list.phase === "loading"}>
+    <section className={`${portalCardClass} ${portalResourcesClass}`} aria-labelledby="portal-approvals-title" aria-busy={list.phase === "loading"}>
       <div className={portalSectionHeadClass}>
         <h1 id="portal-approvals-title">{text.approvals.title}</h1>
         <Button type="button" variant="secondary" disabled={list.phase === "loading" || busy} onClick={load}>{text.resources.reload}</Button>

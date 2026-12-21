@@ -8,15 +8,20 @@ import { LanguageSwitcher } from "../shared/i18n/LanguageSwitcher";
 // Every class the shell places comes from `portal-classes.ts`, the portal's one module of layout
 // classes: the navigation chrome (skip link, phone's bar, menu control, trail) is written there.
 import {
+  portalBrandClass,
   portalHeaderTrailBrandClass,
   portalHeaderTrailClass,
   portalHeaderTrailCurrentClass,
   portalHeaderTrailSeparatorClass,
   portalMobileHeaderClass,
   portalMobileMenuButtonClass,
+  portalNavigationClass,
+  portalSidebarClass,
   portalSidebarFooterClass,
+  portalSidebarSignOutClass,
   portalSkipLinkClass,
   portalThemeClass,
+  portalWorkspaceClass,
 } from "./portal-classes";
 
 export type Destination = "home" | "resources" | "requests" | "sessions" | "approvals" | "activity" | "notifications" | "security" | "profile";
@@ -72,6 +77,7 @@ export function PortalShell({ who, destination, onNavigate, theme, onTheme, onSi
   const current = sections.flatMap((section) => section.items).find((item) => item.active);
   return (
     <AppShell
+      className={portalWorkspaceClass}
       collapsed={collapsed}
       mobileOpen={mobileOpen}
       mobileBehavior={(
@@ -117,8 +123,10 @@ export function PortalShell({ who, destination, onNavigate, theme, onTheme, onSi
           label={text.nav.label}
           collapsed={collapsed}
           mobileOpen={mobileOpen}
+          className={portalSidebarClass}
           brand={(
             <AppSidebarBrand
+              className={portalBrandClass}
               name={text.brand}
               tagline={text.tagline}
               mark={<Shield size={22} />}
@@ -143,11 +151,11 @@ export function PortalShell({ who, destination, onNavigate, theme, onTheme, onSi
                   <option value="dark">{text.theme.dark}</option>
                 </Select>
               </label>
-              <Button type="button" variant="ghost" onClick={onSignOut}>{text.signOut}</Button>
+              <Button type="button" variant="ghost" className={portalSidebarSignOutClass} onClick={onSignOut}>{text.signOut}</Button>
             </div>
           )}
         >
-          <AppNavigation label={text.nav.sections} sections={sections} collapsed={collapsed} onSelect={(id) => { setMobileOpen(false); onNavigate(id as Destination); }} />
+          <AppNavigation className={portalNavigationClass} label={text.nav.sections} sections={sections} collapsed={collapsed} onSelect={(id) => { setMobileOpen(false); onNavigate(id as Destination); }} />
         </AppSidebar>
       )}
     >
