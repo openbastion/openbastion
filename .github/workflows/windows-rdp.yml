@@ -608,6 +608,14 @@ jobs:
           mode: save
           dir: ${{ runner.temp }}/windows
           version: 2022
+      - name: Remove per-run secrets from the runner
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/windows/ca.key" "$RUNNER_TEMP/windows/rdp.key" "$RUNNER_TEMP/windows/operator-auth"
+          rm -f "$RUNNER_TEMP/windows/rdp.csr" "$RUNNER_TEMP/windows/rdp.pem" "$RUNNER_TEMP/windows/rdp.ext"
+          rm -f "$RUNNER_TEMP/windows/oem/rdp.pfx" "$RUNNER_TEMP/windows/oem/rdp.pfx.pass"
+          rm -f "$RUNNER_TEMP/windows/test.env" "$RUNNER_TEMP/windows/compose.env"
+          rm -rf "$RUNNER_TEMP/windows/shared/run"
 
   # RDS licensing against Windows (ADR-0099, increment 2): Windows Server 2022 made a Remote Desktop
   # Session Host with its own license server, which challenges the client and issues it a license;
@@ -707,3 +715,11 @@ jobs:
           mode: save
           dir: ${{ runner.temp }}/windows
           version: 2022
+      - name: Remove per-run secrets from the runner
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/windows/ca.key" "$RUNNER_TEMP/windows/rdp.key" "$RUNNER_TEMP/windows/operator-auth"
+          rm -f "$RUNNER_TEMP/windows/rdp.csr" "$RUNNER_TEMP/windows/rdp.pem" "$RUNNER_TEMP/windows/rdp.ext"
+          rm -f "$RUNNER_TEMP/windows/oem/rdp.pfx" "$RUNNER_TEMP/windows/oem/rdp.pfx.pass"
+          rm -f "$RUNNER_TEMP/windows/test.env" "$RUNNER_TEMP/windows/compose.env"
+          rm -rf "$RUNNER_TEMP/windows/shared/run"
