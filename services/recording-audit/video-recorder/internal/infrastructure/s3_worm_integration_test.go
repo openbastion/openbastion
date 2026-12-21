@@ -499,16 +499,11 @@ func TestVideoRestoreValidatorPostgreSQLAndSeaweedFSReadOnlyFixtureIntegration(t
 func createReadOnlyRestoreRole(t *testing.T, ctx context.Context, db *sql.DB, dsn string) (string, func()) {
 	t.Helper()
 	parsed, err := url.Parse(dsn)
-	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
-		t.Skip("read-only restore integration requires a PostgreSQL URL DSN")
+	if err != nil || parsed.Scheme == "" || (parsed.Host == "" && parsed.Query().Get("host") == "") {
+		t.Skip("read-only restore integration requires a PostgreSQL URL DSN with a TCP or Unix-socket host")
 	}
 	role := fmt.Sprintf("restore_validator_%d", time.Now().UnixNano())
-	var passwordBytes [24]byte
-	if _, err := rand.Read(passwordBytes[:]); err != nil {
-		t.Fatal(err)
-	}
-	password := hex.EncodeToString(passwordBytes[:])
-	if _, err := db.ExecContext(ctx, "CREATE ROLE "+pq.QuoteIdentifier(role)+" LOGIN PASSWORD "+pq.QuoteLiteral(password)); err != nil {
+	if _, err := db.ExecContext(ctx, "CREATE ROLE "+pq.QuoteIdentifier(role)+" NOLOGIN"); err != nil {
 		t.Fatalf("creating read-only restore role: %v", err)
 	}
 	dropRole := func() {
@@ -534,7 +529,14 @@ func createReadOnlyRestoreRole(t *testing.T, ctx context.Context, db *sql.DB, ds
 			t.Fatalf("granting read-only restore privilege: %v", err)
 		}
 	}
-	parsed.User = url.UserPassword(role, password)
+	// CI PostgreSQL uses peer authentication over a Unix socket and deliberately has no
+	// TCP/password listener. Keep the authenticated superuser identity from TEST_DATABASE_URL,
+	// then switch every pooled connection to the restricted NOLOGIN role at startup. The role
+	// and default_transaction_read_only setting are applied before any application query runs.
+	query := parsed.Query()
+	options := strings.TrimSpace(query.Get("options") + " -c role=" + role + " -c default_transaction_read_only=on")
+	query.Set("options", options)
+	parsed.RawQuery = query.Encode()
 	return parsed.String(), dropRole
 }
 
