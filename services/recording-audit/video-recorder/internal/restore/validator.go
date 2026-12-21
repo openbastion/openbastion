@@ -75,14 +75,25 @@ var ErrProofMissing=errors.New("external proof missing")
  
 // Sign attaches an Ed25519 signature to the complete validation report. Reports are
 // persisted outside the restored PostgreSQL database and object bucket.
+func (r Report) Validate() error {
+ if r.ManifestID == "" || r.CheckedObjects < 0 || len(r.Findings) == 0 { return ErrInvalidSignature }
+ validFinding := 0
+ for _, finding := range r.Findings { if finding.Code == FindingValid { validFinding++ } }
+ if r.Valid && (validFinding != 1 || len(r.Findings) != 1) { return ErrInvalidSignature }
+ if !r.Valid && validFinding != 0 { return ErrInvalidSignature }
+ return nil
+}
+
 func (r *Report) Sign(keyID string, privateKey ed25519.PrivateKey) error {
  if r == nil || len(privateKey) != ed25519.PrivateKeySize || keyID == "" { return ErrInvalidSignature }
+ if err := r.Validate(); err != nil { return err }
  payload, err := r.signingBytes(); if err != nil { return err }
  r.Signature = Signature{Algorithm:"Ed25519", KeyID:keyID, Value:hex.EncodeToString(ed25519.Sign(privateKey,payload))}
  return nil
 }
 
 func (r Report) Verify(publicKey ed25519.PublicKey) error {
+ if err := r.Validate(); err != nil { return err }
  if len(publicKey)!=ed25519.PublicKeySize || r.Signature.Algorithm!="Ed25519" || r.Signature.KeyID=="" { return ErrInvalidSignature }
  sig,err:=hex.DecodeString(r.Signature.Value);if err!=nil||len(sig)!=ed25519.SignatureSize{return ErrInvalidSignature}
  payload,err:=r.signingBytes();if err!=nil{return err};if !ed25519.Verify(publicKey,payload,sig){return ErrInvalidSignature};return nil
