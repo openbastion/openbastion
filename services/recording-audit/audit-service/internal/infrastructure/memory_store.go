@@ -13,11 +13,12 @@ import (
 // InMemoryStore is an in-memory log for local development and tests: append-only, except that
 // archived events leave from its start (ADR-0032).
 type InMemoryStore struct {
-	mu              sync.Mutex
-	events          []*domain.Event
-	heads           map[string]domain.MetadataHead // ADR-0116 §3
-	detectionOutbox map[string]domain.AlertDetectionItem
-	sessionAlerts   map[string]domain.SessionAlert
+	mu                   sync.Mutex
+	events               []*domain.Event
+	heads                map[string]domain.MetadataHead // ADR-0116 §3
+	detectionOutbox      map[string]domain.AlertDetectionItem
+	sessionAlerts        map[string]domain.SessionAlert
+	recordingCheckpoints map[string]recordingCheckpointReceipt
 }
 
 func NewInMemoryStore() *InMemoryStore { return &InMemoryStore{} }
@@ -208,3 +209,35 @@ func (s *InMemoryStore) SessionAlerts() []domain.SessionAlert {
 	}
 	return out
 }
+
+type recordingCheckpointReceipt struct {
+	digest  []byte
+	eventID string
+}
+
+// AppendRecordingCheckpoint is the in-memory equivalent of the PostgreSQL idempotency transaction.
+func (s *InMemoryStore) AppendRecordingCheckpoint(ctx context.Context, e *domain.Event, operationID string, digest []byte) (string, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.recordingCheckpoints == nil {
+		s.recordingCheckpoints = make(map[string]recordingCheckpointReceipt)
+	}
+	if old, ok := s.recordingCheckpoints[operationID]; ok {
+		if !bytes.Equal(old.digest, digest) {
+			return "", false, domain.ErrRecordingCheckpointConflict
+		}
+		return old.eventID, false, nil
+	}
+	var lastHash []byte
+	if len(s.events) > 0 {
+		lastHash = s.events[len(s.events)-1].Hash
+	}
+	if !bytes.Equal(lastHash, e.PrevHash) {
+		return "", false, fmt.Errorf("audit chain head moved; checkpoint was not appended")
+	}
+	s.events = append(s.events, e)
+	s.recordingCheckpoints[operationID] = recordingCheckpointReceipt{digest: append([]byte(nil), digest...), eventID: e.ID}
+	return e.ID, true, nil
+}
+
+func (s *InMemoryStore) Ready(context.Context) error { return nil }

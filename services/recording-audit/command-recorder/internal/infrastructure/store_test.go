@@ -438,7 +438,7 @@ func TestPostgresStore_AlteredRowsAreDetected(t *testing.T) {
 			must(t, err)
 		},
 		"a row moved to another session": func(t *testing.T, victim, other string) {
-			_, err := db.Exec(`UPDATE session_command_entries SET session_id = $1 WHERE session_id = $2`, other, victim)
+			_, err := db.Exec(`UPDATE session_command_entries SET session_id = $1, sequence_no = sequence_no + 1 WHERE session_id = $2`, other, victim)
 			must(t, err)
 		},
 		"another session's wrapped key swapped in": func(t *testing.T, victim, other string) {
@@ -467,6 +467,9 @@ func TestPostgresStore_AlteredRowsAreDetected(t *testing.T) {
 			}
 			if strings.Contains(err.Error(), marker) {
 				t.Fatalf("the error leaks recording content: %v", err)
+			}
+			if err := store.AppendBatch(ctx, []domain.CommandEntry{{SessionID: readAs, Timestamp: now.Add(time.Second), Command: "must-not-extend-corruption"}}); err == nil {
+				t.Fatal("an altered recording was extended instead of failing closed")
 			}
 		})
 	}
@@ -549,9 +552,13 @@ func TestPostgresStore_SealsRowsStoredBeforeEncryptionExisted(t *testing.T) {
 	defer db.Close()
 	store := testPostgresStore(t, db, kekHexA)
 
-	got, total, err := store.ListBySession(ctx, "old-session-1", 1, 10)
-	if err != nil || total != 2 || !same(cmds(got), []string{"legacy-command-one", "legacy-command-three"}) {
-		t.Fatalf("old rows must survive the upgrade, in order: %q total=%d err=%v", cmds(got), total, err)
+	got, _, err := store.ListBySession(ctx, "old-session-1", 1, 10)
+	if err == nil || len(got) != 0 || !strings.Contains(err.Error(), "legacy-unanchored") {
+		t.Fatalf("legacy rows must remain present but must not be presented as cryptographically ordered: %q err=%v", cmds(got), err)
+	}
+	var legacyRows int
+	if err := db.QueryRow(`SELECT count(*) FROM session_command_entries WHERE session_id = 'old-session-1' AND sequence_no IS NULL`).Scan(&legacyRows); err != nil || legacyRows != 2 {
+		t.Fatalf("legacy rows must be retained and explicitly unchained: count=%d err=%v", legacyRows, err)
 	}
 
 	var plaintextColumns int
@@ -575,8 +582,8 @@ func TestPostgresStore_SealsRowsStoredBeforeEncryptionExisted(t *testing.T) {
 	if _, err := infrastructure.NewPostgresStore(ctx, db, testKEK(t, kekHexA)); err != nil {
 		t.Fatalf("second NewPostgresStore: %v", err)
 	}
-	if got, _, err := store.ListBySession(ctx, "old-session-2", 1, 10); err != nil || len(got) != 1 || got[0].Command != "legacy-command-two" {
-		t.Fatalf("after a second start: %q, %v", cmds(got), err)
+	if got, _, err := store.ListBySession(ctx, "old-session-2", 1, 10); err == nil || len(got) != 0 || !strings.Contains(err.Error(), "legacy-unanchored") {
+		t.Fatalf("after a second start, the legacy status must remain explicit: %q, %v", cmds(got), err)
 	}
 }
 
@@ -619,5 +626,230 @@ func TestPostgresStore_ReadyFollowsTheWritePath(t *testing.T) {
 	db.Close()
 	if err := store.Ready(ctx); err == nil {
 		t.Fatal("a store whose database is gone was reported ready")
+	}
+}
+
+// A recording's sequence and MAC chain detect row deletion, suffix truncation,
+// and reordering even when every surviving AES-GCM envelope remains intact.
+func TestPostgresStore_IntegrityChainDetectsStructuralTampering(t *testing.T) {
+	cases := []struct {
+		name   string
+		tamper func(*testing.T, *sql.DB, string)
+	}{
+		{
+			name: "middle entry deleted",
+			tamper: func(t *testing.T, db *sql.DB, session string) {
+				_, err := db.Exec(`DELETE FROM session_command_entries WHERE session_id = $1 AND sequence_no = 2`, session)
+				must(t, err)
+			},
+		},
+		{
+			name: "suffix truncated",
+			tamper: func(t *testing.T, db *sql.DB, session string) {
+				_, err := db.Exec(`DELETE FROM session_command_entries WHERE session_id = $1 AND sequence_no = 3`, session)
+				must(t, err)
+			},
+		},
+		{
+			name: "all entries deleted",
+			tamper: func(t *testing.T, db *sql.DB, session string) {
+				_, err := db.Exec(`DELETE FROM session_command_entries WHERE session_id = $1`, session)
+				must(t, err)
+			},
+		},
+		{
+			name: "two entries reordered",
+			tamper: func(t *testing.T, db *sql.DB, session string) {
+				// Move one row out of the way, then swap the sequence numbers.
+				_, err := db.Exec(`UPDATE session_command_entries SET sequence_no = 99 WHERE session_id = $1 AND sequence_no = 1`, session)
+				must(t, err)
+				_, err = db.Exec(`UPDATE session_command_entries SET sequence_no = 1 WHERE session_id = $1 AND sequence_no = 2`, session)
+				must(t, err)
+				_, err = db.Exec(`UPDATE session_command_entries SET sequence_no = 2 WHERE session_id = $1 AND sequence_no = 99`, session)
+				must(t, err)
+			},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			db := testDB(t)
+			store := testPostgresStore(t, db, kekHexA)
+			session := uniqueID("chain-tamper")
+			now := time.Now().UTC()
+			must(t, store.AppendBatch(context.Background(), []domain.CommandEntry{
+				{SessionID: session, Timestamp: now, Command: "one"},
+				{SessionID: session, Timestamp: now.Add(time.Second), Command: "two"},
+				{SessionID: session, Timestamp: now.Add(2 * time.Second), Command: "three"},
+			}))
+			tc.tamper(t, db, session)
+			got, _, err := store.ListBySession(context.Background(), session, 1, 10)
+			if err == nil {
+				t.Fatalf("tampered recording was served: %q", cmds(got))
+			}
+			if len(got) != 0 {
+				t.Fatalf("a failed verification disclosed a partial recording: %q", cmds(got))
+			}
+		})
+	}
+}
+
+func TestPostgresStore_ConcurrentAppendsHaveOneLinearChain(t *testing.T) {
+	db := testDB(t)
+	store := testPostgresStore(t, db, kekHexA)
+	session := uniqueID("chain-concurrent")
+	const writers = 12
+	var wg sync.WaitGroup
+	errs := make(chan error, writers)
+	for i := 0; i < writers; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			errs <- store.AppendBatch(context.Background(), []domain.CommandEntry{{
+				SessionID: session,
+				Timestamp: time.Now().UTC(),
+				Command:   fmt.Sprintf("writer-%02d", i),
+			}})
+		}(i)
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Fatalf("concurrent append failed: %v", err)
+		}
+	}
+	got, total, err := store.ListBySession(context.Background(), session, 1, 100)
+	if err != nil || total != writers || len(got) != writers {
+		t.Fatalf("expected one verified chain of %d entries; got total=%d len=%d err=%v", writers, total, len(got), err)
+	}
+	for i, entry := range got {
+		if entry.Command == "" || entry.ID == 0 {
+			t.Fatalf("invalid entry at chain index %d: %+v", i, entry)
+		}
+	}
+}
+
+func TestPostgresStore_RecordingCheckpointOutboxIsDurable(t *testing.T) {
+	db := testDB(t)
+	store := testPostgresStore(t, db, kekHexA)
+	ctx := context.Background()
+	sessionID := uniqueID("checkpoint")
+	checkpoints, err := store.AppendBatchWithCheckpoints(ctx, []domain.CommandEntry{{SessionID: sessionID, Timestamp: time.Now().UTC(), Command: "id"}})
+	if err != nil {
+		t.Fatalf("AppendBatchWithCheckpoints: %v", err)
+	}
+	if len(checkpoints) != 1 || checkpoints[0].SessionID != sessionID || checkpoints[0].LastSequence != 1 || len(checkpoints[0].HeadMAC) != 32 {
+		t.Fatalf("unexpected checkpoint: %+v", checkpoints)
+	}
+	pending, err := store.PendingCheckpointsForSession(ctx, sessionID, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, item := range pending {
+		if item.OperationID == checkpoints[0].OperationID {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("committed checkpoint outbox item is not pending")
+	}
+	if err := store.MarkCheckpointDelivered(ctx, checkpoints[0].OperationID, "audit-event-1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.MarkCheckpointDelivered(ctx, checkpoints[0].OperationID, "audit-event-1"); err != nil {
+		t.Fatalf("idempotent acknowledgement: %v", err)
+	}
+	pending, err = store.PendingCheckpointsForSession(ctx, sessionID, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range pending {
+		if item.OperationID == checkpoints[0].OperationID {
+			t.Fatal("delivered checkpoint was returned as pending")
+		}
+	}
+}
+
+func TestPostgresStore_ConcurrentCheckpointedAppendsKeepOneOrderedChain(t *testing.T) {
+	db := testDB(t)
+	store := testPostgresStore(t, db, kekHexA)
+	ctx := context.Background()
+	sessionID := uniqueID("checkpoint-concurrent")
+	const workers = 12
+	var wg sync.WaitGroup
+	errs := make(chan error, workers)
+	operations := make(chan string, workers)
+	for i := 0; i < workers; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			checkpoints, err := store.AppendBatchWithCheckpoints(ctx, []domain.CommandEntry{{SessionID: sessionID, Timestamp: time.Now().UTC(), Command: fmt.Sprintf("command-%02d", i)}})
+			if err != nil {
+				errs <- err
+				return
+			}
+			if len(checkpoints) != 1 {
+				errs <- fmt.Errorf("append returned %d checkpoints", len(checkpoints))
+				return
+			}
+			operations <- checkpoints[0].OperationID
+		}(i)
+	}
+	wg.Wait()
+	close(errs)
+	close(operations)
+	for err := range errs {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for id := range operations {
+		if seen[id] {
+			t.Fatalf("duplicate operation id %q", id)
+		}
+		seen[id] = true
+	}
+	if len(seen) != workers {
+		t.Fatalf("got %d operation ids, want %d", len(seen), workers)
+	}
+	entries, total, checkpoint, err := store.ListBySessionWithIntegrity(ctx, sessionID, 1, workers)
+	if err != nil || total != workers || len(entries) != workers || checkpoint.LastSequence != workers || len(checkpoint.HeadMAC) != 32 {
+		t.Fatalf("verified concurrent chain: total=%d entries=%d head=%+v err=%v", total, len(entries), checkpoint, err)
+	}
+	pending, err := store.PendingCheckpointsForSession(ctx, sessionID, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := 0
+	for _, item := range pending {
+		if item.SessionID == sessionID {
+			count++
+		}
+	}
+	if count != workers {
+		t.Fatalf("pending outbox count=%d, want %d", count, workers)
+	}
+}
+
+func TestPostgresStore_LegacyUnanchoredSessionsAreNeverBackfilled(t *testing.T) {
+	db := testDB(t)
+	store := testPostgresStore(t, db, kekHexA)
+	ctx := context.Background()
+	sessionID := uniqueID("legacy-unanchored")
+	if _, err := db.ExecContext(ctx, `INSERT INTO session_command_entries (session_id, ts, command_sealed) VALUES ($1, $2, decode('00', 'hex'))`, sessionID, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO session_recording_integrity (session_id, last_sequence, head_mac, integrity_status) VALUES ($1, 0, decode(repeat('00',32),'hex'), 'legacy-unanchored')`, sessionID); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := store.ListBySession(ctx, sessionID, 1, 10); err == nil || !strings.Contains(err.Error(), "legacy-unanchored") {
+		t.Fatalf("legacy replay error = %v", err)
+	}
+	if err := store.AppendBatch(ctx, []domain.CommandEntry{{SessionID: sessionID, Timestamp: time.Now().UTC(), Command: "must-not-append"}}); err == nil || !strings.Contains(err.Error(), "legacy-unanchored") {
+		t.Fatalf("legacy append error = %v", err)
+	}
+	var status string
+	if err := db.QueryRowContext(ctx, `SELECT integrity_status FROM session_recording_integrity WHERE session_id=$1`, sessionID).Scan(&status); err != nil || status != "legacy-unanchored" {
+		t.Fatalf("legacy status=%q err=%v", status, err)
 	}
 }

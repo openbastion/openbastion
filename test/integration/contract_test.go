@@ -225,6 +225,12 @@ var notMirrored = map[string]string{
 	"workflow-service/authorizationCheckAccessRequest":       "Authorization CheckAccess HTTP/JSON request; the authorization service contract is documented in docs/api/grpc/README.md §8 and has no Protobuf message",
 	"workflow-service/authorizationCheckAccessResponse":      "Authorization CheckAccess HTTP/JSON response; the authorization service contract is documented in docs/api/grpc/README.md §8 and has no Protobuf message",
 	"workflow-service/managerResponse":                       "HTTP wrapper for a nullable manager relation; the Protobuf ManagerRelation represents absence with an empty manager_user_id",
+	"audit-service/recordingCheckpointRequest":               "ADR-0218 private mTLS recording-checkpoint ingestion DTO; contract documented in docs/architecture/recording-checkpoint-v1.md, no Protobuf RPC added",
+	"audit-service/recordingCheckpointResponse":              "ADR-0218 private mTLS recording-checkpoint receipt DTO; contract documented in docs/architecture/recording-checkpoint-v1.md, no Protobuf RPC added",
+	"command-recorder/recordingCheckpointRequest":            "ADR-0218 Command Recorder to Audit Service checkpoint request; exact mTLS HTTP/JSON contract documented in docs/architecture/recording-checkpoint-v1.md",
+	"command-recorder/recordingCheckpointResponse":           "ADR-0218 Audit Service checkpoint receipt consumed by Command Recorder; exact mTLS HTTP/JSON contract documented in docs/architecture/recording-checkpoint-v1.md",
+	"video-recorder/videoCheckpointRequest":                  "ADR-0218 Video Recorder manifest checkpoint request; exact mTLS HTTP/JSON contract documented in docs/architecture/recording-checkpoint-v1.md",
+	"video-recorder/videoCheckpointResponse":                 "ADR-0218 Audit Service checkpoint receipt consumed by Video Recorder; exact mTLS HTTP/JSON contract documented in docs/architecture/recording-checkpoint-v1.md",
 	"audit-service/headResponse":                             "idem",
 	"audit-service/sessionAlertResponse":                     "projection HTTP/JSON interne des alertes (ADR-0117/0122), contrat décrit dans docs/api/internal/audit-service.md ; pas de RPC Protobuf ajouté",
 	"audit-service/sessionAlertPageResponse":                 "enveloppe de pagination HTTP/JSON interne des alertes (ADR-0117/0122), contrat décrit dans docs/api/internal/audit-service.md ; pas de RPC Protobuf ajouté",
@@ -385,6 +391,10 @@ var anonymousAllowed = map[string]string{
 	"services/access/authentication/internal/infrastructure/providers_file.go":          "the required fields of IDENTITY_PROVIDERS_FILE, named in its errors (ADR-0076): no body is built there",
 	"services/proxy/rdp-vnc-proxy/internal/infrastructure/audit_client.go":              "protocol and account_id are keys in the nested audit details map, not standalone JSON request bodies; auditEventRequest is covered above",
 	"services/recording-audit/audit-service/internal/interfaces/session_alert_reads.go": "the strict allowlist of accepted query parameter names for the HTTP/JSON alert-list route; the request is a URL query, not a JSON body",
+
+	"services/recording-audit/audit-service/internal/interfaces/recording_checkpoints.go": "the inline strict verification request is a private mTLS DTO for ADR-0218, documented in docs/architecture/recording-checkpoint-v1.md; its named ingestion DTOs are declared separately in notMirrored",
+	"services/recording-audit/command-recorder/internal/infrastructure/audit_client.go":   "the inline strict verification request is the private Command Recorder-to-Audit Service ADR-0218 HTTP/JSON contract documented in docs/architecture/recording-checkpoint-v1.md; named checkpoint DTOs are declared separately in notMirrored",
+	"services/recording-audit/video-recorder/internal/infrastructure/http_clients.go":     "the inline strict verification request is the private Video Recorder-to-Audit Service ADR-0218 HTTP/JSON contract documented in docs/architecture/recording-checkpoint-v1.md; named checkpoint DTOs are declared separately in notMirrored",
 }
 
 // anonymousJSON lists, in a Go file, the anonymous structs with snake_case json tags and the map

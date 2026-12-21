@@ -156,7 +156,7 @@ func (s *RecorderService) Search(ctx context.Context, callerID string, actorRole
 			break
 		}
 		var hits []SearchHit
-		err := s.repo.EachCommand(ctx, sessionID, func(e domain.CommandEntry) bool {
+		consume := func(e domain.CommandEntry) bool {
 			if strings.Contains(fold(e.Command), needle) {
 				hits = append(hits, SearchHit{Timestamp: e.Timestamp, Command: e.Command})
 				total++
@@ -166,8 +166,23 @@ func (s *RecorderService) Search(ctx context.Context, callerID string, actorRole
 				return false
 			}
 			return len(hits) < SearchMaxPerSession
-		})
-		if err != nil {
+		}
+		if integrityRepo, ok := s.repo.(domain.IntegrityAwareRepository); ok {
+			checkpoint, err := integrityRepo.EachCommandWithIntegrity(ctx, sessionID, consume)
+			if err != nil {
+				return SearchResult{}, err
+			}
+			verifier, ok := s.audit.(CheckpointVerifier)
+			if !ok {
+				return SearchResult{}, domain.ErrUnavailable
+			}
+			if err := verifier.VerifyCheckpoint(ctx, checkpoint); err != nil {
+				if errors.Is(err, domain.ErrIntegrity) {
+					return SearchResult{}, domain.ErrIntegrity
+				}
+				return SearchResult{}, domain.ErrUnavailable
+			}
+		} else if err := s.repo.EachCommand(ctx, sessionID, consume); err != nil {
 			return SearchResult{}, err
 		}
 		if len(hits) > 0 {

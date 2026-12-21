@@ -56,6 +56,44 @@ func NewPostgresStore(db *sql.DB) *PostgresStore {
 	return &PostgresStore{db: db}
 }
 
+// AppendRecordingCheckpoint atomically appends the signed event and binds operation_id to
+// its payload digest. A retry returns the original event id; a changed payload is rejected.
+func (s *PostgresStore) AppendRecordingCheckpoint(ctx context.Context, e *domain.Event, operationID string, digest []byte) (string, bool, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return "", false, err
+	}
+	defer tx.Rollback()
+	if err := lockAuditChain(ctx, tx); err != nil {
+		return "", false, err
+	}
+	var oldDigest []byte
+	var oldEventID string
+	err = tx.QueryRowContext(ctx, `SELECT payload_digest, audit_event_id FROM recording_checkpoint_idempotency WHERE operation_id = $1 FOR UPDATE`, operationID).Scan(&oldDigest, &oldEventID)
+	if err == nil {
+		if !bytes.Equal(oldDigest, digest) {
+			return "", false, domain.ErrRecordingCheckpointConflict
+		}
+		return oldEventID, false, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return "", false, err
+	}
+	if err := checkAuditChainHead(ctx, tx, e); err != nil {
+		return "", false, err
+	}
+	if err := appendEvent(ctx, tx, e); err != nil {
+		return "", false, err
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO recording_checkpoint_idempotency (operation_id, payload_digest, audit_event_id) VALUES ($1, $2, $3)`, operationID, digest, e.ID); err != nil {
+		return "", false, err
+	}
+	if err := tx.Commit(); err != nil {
+		return "", false, err
+	}
+	return e.ID, true, nil
+}
+
 func (s *PostgresStore) Append(ctx context.Context, e *domain.Event) error {
 	return appendEvent(ctx, s.db, e)
 }
@@ -369,3 +407,6 @@ func (s *PostgresStore) RetryDetection(ctx context.Context, item domain.AlertDet
 	_, err := s.db.ExecContext(ctx, `UPDATE session_alert_detection_outbox SET attempts = attempts + 1, next_attempt_at = $2, last_error_code = $3 WHERE source_event_id = $1`, item.SourceEventID, next, code)
 	return err
 }
+
+// Ready checks the live PostgreSQL connection used for durable audit writes.
+func (s *PostgresStore) Ready(ctx context.Context) error { return s.db.PingContext(ctx) }

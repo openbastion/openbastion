@@ -20,6 +20,11 @@ func TestCallerRules(t *testing.T) {
 		mtlstest.Deny("authorization", "POST", "/audit/v1/emit-event"),
 		// it writes the reads of a recording before it serves them (ADR-0022)
 		mtlstest.Allow("command-recorder", "POST", "/audit/v1/emit-event"),
+		mtlstest.Allow("command-recorder", "POST", "/audit/v1/recording-checkpoints"),
+		mtlstest.Allow("command-recorder", "POST", "/audit/v1/recording-checkpoints/verify"),
+		mtlstest.Allow("video-recorder", "POST", "/audit/v1/recording-checkpoints"),
+		mtlstest.Allow("video-recorder", "POST", "/audit/v1/recording-checkpoints/verify"),
+		mtlstest.Deny("ssh-proxy", "POST", "/audit/v1/recording-checkpoints"),
 		// the Video Recorder audits every replay segment before serving it (ADR-0070)
 		mtlstest.Allow("video-recorder", "POST", "/audit/v1/emit-event"),
 		mtlstest.Deny("command-recorder", "GET", "/audit/v1/emit-event"),
@@ -39,6 +44,10 @@ func TestCallerRules(t *testing.T) {
 		mtlstest.Deny("session-broker", "GET", "/audit/v1/verify-chain"),
 		mtlstest.Deny("ssh-proxy", "GET", "/audit/v1/verify-chain"),
 		mtlstest.Allow("command-recorder", "GET", "/healthz"),
+		mtlstest.Allow("video-recorder", "GET", "/healthz"),
+		mtlstest.Allow("command-recorder", "GET", "/readyz"),
+		mtlstest.Allow("video-recorder", "GET", "/readyz"),
+		mtlstest.Deny("ssh-proxy", "GET", "/readyz"),
 
 		// ADR-0116 §4: the heads of the session metadata, the Session Broker's only.
 		mtlstest.Allow("session-broker", "POST", "/audit/v1/session-metadata/attestations"),
@@ -79,6 +88,8 @@ func TestEveryRegisteredRouteHasACaller(t *testing.T) {
 	mtlstest.CheckRoutes(t, NewHTTPServer(nil).Routes(), CallerRules(), []mtlstest.Route{
 		{Method: "GET", Path: "/metrics"},
 		{Method: "POST", Path: "/audit/v1/emit-event"},
+		{Method: "POST", Path: "/audit/v1/recording-checkpoints"},
+		{Method: "POST", Path: "/audit/v1/recording-checkpoints/verify"},
 		{Method: "GET", Path: "/audit/v1/verify-chain"},
 		{Method: "GET", Path: "/audit/v1/secret-injections"},
 		{Method: "POST", Path: "/audit/v1/reports/privileged-activity"},
@@ -90,5 +101,6 @@ func TestEveryRegisteredRouteHasACaller(t *testing.T) {
 		{Method: "GET", Path: "/audit/v1/session-alerts/alert_0123456789abcdef0123456789abcdef"},
 		{Method: "POST", Path: "/audit/v1/session-alerts/alert_0123456789abcdef0123456789abcdef/acknowledge"},
 		{Method: "GET", Path: "/healthz"},
+		{Method: "GET", Path: "/readyz"},
 	})
 }
