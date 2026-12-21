@@ -1,6 +1,6 @@
 # ADR-0219 — Le Video Recorder écrit dans un bucket S3 verrouillé en mode Compliance
 
-**Statut** `Proposé` · 21 décembre 2026 · décision à accepter par le propriétaire avant implémentation
+**Statut** `Accepté` · 21 décembre 2026 · accepté par le propriétaire du projet
 
 ## Contexte
 
