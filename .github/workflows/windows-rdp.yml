@@ -162,6 +162,9 @@ jobs:
           # prepare.sh generates only this run's secrets and its one-time session request.
           bash test/integration/testdata/rdp/windows/prepare.sh "$RUNNER_TEMP/windows" "${{ matrix.depth }}" "${{ matrix.session }}" en-US "${{ matrix.version }}"
           sed -i "s/^RDP_WINDOWS_KEYBOARD=.*/RDP_WINDOWS_KEYBOARD=$KEYBOARD/" "$RUNNER_TEMP/windows/test.env"
+          # Console clones need one extra Windows reboot to open the per-run operator desktop.
+          # Give that two-stage startup more room than the no-session clone baseline.
+          if [ "${{ matrix.session }}" = console ]; then echo 'RDP_WINDOWS_READY_GRACE=15m' >> "$RUNNER_TEMP/windows/test.env"; fi
       - name: Transfer the ephemeral setup material to the Windows service
         env:
           WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
