@@ -44,7 +44,7 @@ Le workflow shadow déclare `services.windows` via une matrice qui lance en para
 | Élément | Emplacement | Responsabilité actuelle |
 |---|---|---|
 | Préparation du run | `test/integration/testdata/rdp/windows/prepare.sh` | Génère CA/certificat RDP, mots de passe et fichiers propres au run ; prépare aussi le partage `/shared` pour le service natif |
-| Image runtime préinstallée | `test/integration/testdata/rdp/windows/runtime-image.ref` | Référence les images OCI exécutables Server 2019/2022 par digest immuable et commit source OEM |
+| Image runtime préinstallée | `test/integration/testdata/rdp/windows/runtime-image.ref` | Référence les images OCI exécutables par version + profil clavier (`en-US` / `fr-FR`), digest immuable et commit source OEM |
 | Service Windows canonique | `.github/workflows/windows-rdp.yml` → `windows-runtime.services.windows` | Démarre directement l'image runtime, injecte les éléments éphémères, synchronise `/shared`, attend la readiness et exécute les tests |
 | Profils d'installation résiduels | `.github/workflows/windows-rdp.yml` → `windows-extended`, `kerberos`, `rdsh` | Conserve temporairement Docker Compose pour la session console et les rôles AD DS / Session Host |
 | Canari indépendant | `.github/workflows/windows-rdp-runtime-shadow.yml` | Vérification manuelle/hebdomadaire des images runtime et du parcours RDP de base |
