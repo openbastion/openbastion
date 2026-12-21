@@ -177,6 +177,7 @@ func TestWindowsKerberosRuntimeWorkflowConsumesAndCleansPerRunSecrets(t *testing
 	workflow := string(content)
 	for _, required := range []string{
 		"kerberos-runtime:\n    needs: validate",
+		"foreach ($file in (Get-ChildItem test/integration/testdata/rdp/windows/oem/*.ps1)) {",
 		"Verify the guest consumed its per-run secrets",
 		`docker exec "$WINDOWS_SERVICE_ID" sh -c 'test -d /shared/run && find /shared/run -mindepth 1 -maxdepth 1 -print -quit | grep -q .'`,
 		`"$RUNNER_TEMP/windows/kerberos-auth"`,

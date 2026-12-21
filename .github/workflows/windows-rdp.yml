@@ -560,7 +560,7 @@ jobs:
         shell: pwsh
         run: |
           $failed = $false
-          foreach ($file in Get-ChildItem test/integration/testdata/rdp/windows/oem/*.ps1) {
+          foreach ($file in (Get-ChildItem test/integration/testdata/rdp/windows/oem/*.ps1)) {
             $tokens = $null
             $errors = $null
             [System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$tokens, [ref]$errors) | Out-Null
@@ -718,7 +718,7 @@ jobs:
         shell: pwsh
         run: |
           $failed = $false
-          foreach ($file in Get-ChildItem test/integration/testdata/rdp/windows/oem/*.ps1) {
+          foreach ($file in (Get-ChildItem test/integration/testdata/rdp/windows/oem/*.ps1)) {
             $tokens = $null
             $errors = $null
             [System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$tokens, [ref]$errors) | Out-Null
@@ -846,7 +846,7 @@ jobs:
         shell: pwsh
         run: |
           $failed = $false
-          foreach ($file in Get-ChildItem test/integration/testdata/rdp/windows/oem/*.ps1) {
+          foreach ($file in (Get-ChildItem test/integration/testdata/rdp/windows/oem/*.ps1)) {
             $tokens = $null
             $errors = $null
             [System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$tokens, [ref]$errors) | Out-Null
