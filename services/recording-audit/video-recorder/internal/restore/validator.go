@@ -74,7 +74,7 @@ func (v Validator) Validate(ctx context.Context,m Manifest,publicKey []byte)(Rep
    report.Findings=append(report.Findings,Finding{Code:FindingIntentIntegrityFailed,ObjectKey:intent.ObjectKey,Reference:intent.IntentID,Detail:"restored write intent is marked integrity_failed"})
   case "completed":
    if intent.VersionID=="" {report.Findings=append(report.Findings,Finding{Code:FindingManifestMismatch,ObjectKey:intent.ObjectKey,Reference:intent.IntentID,Detail:"completed intent has no exact S3 VersionId"});continue}
-   id:=intent.ObjectKey+"\\x00"+intent.VersionID
+   id:=strings.Join([]string{intent.ObjectKey,intent.VersionID},string(rune(0)))
    digest,ok:=refs[id];if !ok||digest!=intent.SHA256Ciphertext {report.Findings=append(report.Findings,Finding{Code:FindingManifestMismatch,ObjectKey:intent.ObjectKey,VersionID:intent.VersionID,Reference:intent.IntentID,Detail:"completed intent does not match its finalized PostgreSQL segment"});continue}
   case "pending":
    versions:=inventoryByKey[intent.ObjectKey]
