@@ -341,8 +341,12 @@ PGPASSWORD="$PW" psql "host=postgres dbname=session_broker user=session_broker s
 		before := auditActions(t)
 		// Since ADR-0064 the logins are in it too: the refused one first, then the administrator's,
 		// the operator's and the auditor's. ADR-0116 attests the session metadata after creation.
-		if before != "auth.login_refused,auth.login,auth.login,auth.login,session.create,session.metadata_attested,session.connect,recording.read" {
-			t.Fatalf("the trail before the restart: %q, want a refused login, three logins, the session created and attested, connected, its recording read", before)
+		// ADR-0218: the command and video recording manifests are externally
+		// checkpointed before the recording can be read. Keep their position in
+		// the ordered trail explicit rather than treating them as incidental events.
+		wantBefore := "auth.login_refused,auth.login,auth.login,auth.login,session.create,session.metadata_attested,session.connect,recording.checkpoint,recording.checkpoint,recording.read"
+		if before != wantBefore {
+			t.Fatalf("the trail before the restart: %q, want %q (two durable recording checkpoints before the read)", before, wantBefore)
 		}
 		since := time.Now().UTC().Format(time.RFC3339)
 		run("", "restart")
