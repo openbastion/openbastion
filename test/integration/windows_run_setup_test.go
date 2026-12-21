@@ -760,3 +760,34 @@ if (($preserved -join ',') -ne '2,3') { throw "console session was not preserved
 		t.Fatalf("console session exclusion did not preserve the operator session\n%s", out)
 	}
 }
+
+func TestWindowsRunSetup_OEMPowerShellScriptsParseWithoutErrors(t *testing.T) {
+	pwsh, err := exec.LookPath("pwsh")
+	if err != nil {
+		if os.Getenv("CI") != "" {
+			t.Fatal("pwsh not found on a CI runner: OEM PowerShell syntax would go unvalidated")
+		}
+		t.Skip("pwsh not here (the CI runners have it)")
+	}
+	root := repoRoot(t)
+	for _, relative := range []string{
+		"test/integration/testdata/rdp/windows/oem/run-setup.ps1",
+		"test/integration/testdata/rdp/windows/oem/rdp-setup.ps1",
+		"test/integration/testdata/rdp/windows/oem/rdp-session-utils.ps1",
+	} {
+		path := filepath.Join(root, filepath.FromSlash(relative))
+		script := `$tokens = $null
+$errors = $null
+[System.Management.Automation.Language.Parser]::ParseFile($args[0], [ref]$tokens, [ref]$errors) | Out-Null
+if ($errors.Count -gt 0) {
+  $errors | ForEach-Object { Write-Error $_.ToString() }
+  exit 1
+}
+'PARSED'
+`
+		out, err := exec.Command(pwsh, "-NoProfile", "-NonInteractive", "-Command", script, path).CombinedOutput()
+		if err != nil || !strings.Contains(string(out), "PARSED") {
+			t.Fatalf("PowerShell parser rejected %s: %v\n%s", relative, err, out)
+		}
+	}
+}
