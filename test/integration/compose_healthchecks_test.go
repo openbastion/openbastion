@@ -52,7 +52,8 @@ func TestCompose_EveryInternalServiceIsProbedUnderItsOwnIdentity(t *testing.T) {
 	services := composeServiceLines(t, filepath.Join(root, "deploy/docker-compose/docker-compose.yml"))
 	// Not a Go service behind mutual TLS with a probe of its own: the Gateway's public listener is
 	// plain HTTP, the CLI is a tool, SeaweedFS and PostgreSQL bring their own checks.
-	notProbed := map[string]bool{mtls.APIGateway: true, mtls.AdminCLI: true, mtls.SeaweedFS: true, mtls.PostgreSQL: true}
+	// The recording provisioner is a one-shot configuration job, not a long-running service.
+	notProbed := map[string]bool{mtls.APIGateway: true, mtls.AdminCLI: true, mtls.SeaweedFS: true, mtls.PostgreSQL: true, "recording-provisioner": true}
 	checked := 0
 	for _, name := range pki.StandardServices {
 		lines, ok := services[name]
