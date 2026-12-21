@@ -1,14 +1,14 @@
 # Migration CI Windows vers les images GHCR préinstallées
 
-Ce document suit la migration vers une VM Windows déclarée comme service GitHub Actions. Il complète ADR-0217. Au 21 décembre 2026, les services Windows Server 2019 et 2022 sont promus dans le workflow canonique `windows-rdp.yml` pour les profils préinstallés (Server 2019 en 16 bpp ; Server 2022 en 16 et 32 bpp, sans session au démarrage, clavier en-US). Les profils nécessitant une configuration à l’installation (session console, clavier fr-FR) et les rôles Kerberos/RDSH restent temporairement sur le chemin historique ; ils ne sont pas déclarés migrés.
+Ce document suit la migration vers une VM Windows déclarée comme service GitHub Actions. Il complète ADR-0217. Au 21 décembre 2026, les services Windows Server 2019 et 2022 sont promus dans le workflow canonique `windows-rdp.yml` pour les profils préinstallés (Server 2019 en 16 bpp ; Server 2022 en 16 et 32 bpp, sans session au démarrage, clavier en-US). Le profil clavier fr-FR dispose d’une image runtime dédiée Server 2022 (16 bpp, sans session), publiée et démarrée avec succès sous KVM dans [iso-windows run #50763687985](https://github.com/openbastion/iso-windows/actions/runs/50763687985), digest `sha256:0413ac337a957c4c849977bd8a6884fca8212211372f8d76fd635ae223844d22` ([PR #5](https://github.com/openbastion/iso-windows/pull/5)). Son parcours RDP sur le service natif est en cours de validation ; seule la session console reste dans `windows-extended`. Les rôles Kerberos/RDSH restent temporairement sur le chemin historique ; ils ne sont pas déclarés migrés.
 
 ## Bascule canonique progressive — 21 décembre 2026
 
 La branche `ci/windows-vm-lifecycle` promeut le contrat déjà validé du shadow dans le workflow canonique :
 
-- `windows-runtime` déclare nativement `jobs.<job>.services.windows` pour Server 2019 et 2022, avec les digests immuables de `runtime-image.ref` et les permissions `packages: read` / `GITHUB_TOKEN`.
+- `windows-runtime` déclare nativement `jobs.<job>.services.windows` pour Server 2019 et 2022 (y compris la variante fr-FR Server 2022), avec les digests immuables de `runtime-image.ref` et les permissions `packages: read` / `GITHUB_TOKEN`.
 - Le job conserve la préparation par run, le transfert et la synchronisation du partage, la capture réseau, les tests RDP, recording/replay, les parcours navigateur, les tests extended mouse, les clients de référence FreeRDP/gopher-rdp, le logoff final, le nettoyage des secrets et les diagnostics.
-- Le job historique `windows-extended` ne conserve que les profils qui ne sont pas représentés par les images de base : session console et clavier fr-FR. Les jobs Kerberos et RDSH restent eux aussi sur le bootstrap historique, car leurs rôles AD DS / Session Host sont configurés pendant l’installation et ne sont pas encore pris en charge par le bootstrap du runtime préinstallé.
+- Le job historique `windows-extended` ne conserve que le profil qui n’est pas représenté par une image runtime : session console. Le clavier fr-FR utilise désormais une image dédiée issue du même bootstrap OEM ; le digest est publié et le smoke test KVM est réussi. La validation RDP sur le service natif reste à confirmer. Les jobs Kerberos et RDSH restent eux aussi sur le bootstrap historique, car leurs rôles AD DS / Session Host sont configurés pendant l’installation et ne sont pas encore pris en charge par le bootstrap du runtime préinstallé.
 - Le workflow `windows-rdp-runtime-shadow.yml` devient un canari manuel/hebdomadaire ; il ne duplique plus les validations PR du workflow canonique.
 
 Cette étape ne prétend donc pas à la parité complète. La suppression des chemins historiques est bloquée jusqu’à la publication et à la validation d’images runtime adaptées aux profils étendus et aux rôles Kerberos/RDSH, puis à la preuve de parité de leurs assertions.
@@ -19,6 +19,7 @@ Cette étape ne prétend donc pas à la parité complète. La suppression des ch
 |---|---|---|
 | Image OCI Windows Server 2022 préinstallée | `openbastion/iso-windows#4` fusionnée ; image publiée par digest | Terminée |
 | Image OCI Windows Server 2019 préinstallée | [iso-windows run #50656490752](https://github.com/openbastion/iso-windows/actions/runs/50656490752), digest `sha256:ebf59482686a0135bd8aca48cefe8ef9fa01985e8f8b692d02098cca6cd6b858` | Terminée |
+| Image OCI Windows Server 2022 fr-FR | [iso-windows run #50763687985](https://github.com/openbastion/iso-windows/actions/runs/50763687985), smoke test KVM réussi, digest `sha256:0413ac337a957c4c849977bd8a6884fca8212211372f8d76fd635ae223844d22` | Image publiée ; RDP à valider |
 | Shadow runtime Server 2019 + 2022 | PR #526, commit `cc9fb708`; deux jobs matrix et validation de provenance ; CI générale #50680704170, Windows RDP #50680704251 et runtime shadow #50680704152 | Réussie |
 | Pilote runtime sur runner GitHub | `openbastion#528` fusionnée ; démarrage Windows/RDP validé | Terminée |
 | Déclaration native `jobs.<job>.services.windows` | `openbastion#531` fusionnée ; workflow shadow actif | Terminée |
@@ -43,9 +44,9 @@ Le workflow shadow déclare `services.windows` via une matrice qui lance en para
 | Élément | Emplacement | Responsabilité actuelle |
 |---|---|---|
 | Préparation du run | `test/integration/testdata/rdp/windows/prepare.sh` | Génère CA/certificat RDP, mots de passe et fichiers propres au run ; prépare aussi le partage `/shared` pour le service natif |
-| Image runtime préinstallée | `test/integration/testdata/rdp/windows/runtime-image.ref` | Référence les images OCI exécutables Server 2019/2022 par digest immuable et commit source OEM |
+| Image runtime préinstallée | `test/integration/testdata/rdp/windows/runtime-image.ref` | Référence les images OCI exécutables par version + profil clavier (`en-US` / `fr-FR`), digest immuable et commit source OEM |
 | Service Windows canonique | `.github/workflows/windows-rdp.yml` → `windows-runtime.services.windows` | Démarre directement l'image runtime, injecte les éléments éphémères, synchronise `/shared`, attend la readiness et exécute les tests |
-| Profils d'installation résiduels | `.github/workflows/windows-rdp.yml` → `windows-extended`, `kerberos`, `rdsh` | Conserve temporairement Docker Compose pour console/fr-FR et les rôles AD DS / Session Host |
+| Profils d'installation résiduels | `.github/workflows/windows-rdp.yml` → `windows-extended`, `kerberos`, `rdsh` | Conserve temporairement Docker Compose pour la session console et les rôles AD DS / Session Host |
 | Canari indépendant | `.github/workflows/windows-rdp-runtime-shadow.yml` | Vérification manuelle/hebdomadaire des images runtime et du parcours RDP de base |
 
 La préparation actuelle produit des données par run. En particulier, `prepare.sh` ne peut pas être supprimé en bloc : son rôle de génération de secrets/certificat et de configuration doit être conservé, même si son mécanisme de transport vers la VM change.
@@ -61,9 +62,9 @@ Cette séparation évite qu'un nouveau run du workflow canonique annule un run c
 
 ## Écart de couverture entre shadow et workflow historique
 
-Le canari shadow continue d'exécuter les profils Windows Server 2019 et 2022 en 16 bpp, sans session et clavier en-US. Le workflow canonique a depuis repris ces profils et ajoute Windows Server 2022 en 32 bpp : `prepare.sh` place la profondeur dans `shared/run/color-depth` et `run-setup.ps1` applique la stratégie avant le redémarrage de TermService. Les profils qui restent hors du service sont la session console, le clavier fr-FR et les parcours spécialisés Kerberos/RDSH.
+Le canari shadow continue d'exécuter les profils Windows Server 2019 et 2022 en 16 bpp, sans session et clavier en-US. Le workflow canonique a depuis repris ces profils et ajoute Windows Server 2022 en 32 bpp : `prepare.sh` place la profondeur dans `shared/run/color-depth` et `run-setup.ps1` applique la stratégie avant le redémarrage de TermService. Les profils qui restent hors du service sont la session console et les parcours spécialisés Kerberos/RDSH. Le clavier fr-FR est représenté par une image runtime dédiée ; le service réutilise le même transfert de secrets éphémères et les mêmes contrôles de readiness.
 
-**Conséquence :** les preuves historiques #532 validaient le pilote shadow ; la nouvelle validation canonique doit encore confirmer le parcours complet sur le service pour Server 2019/2022 et 32 bpp. Les profils console, fr-FR et les rôles Kerberos/RDSH ne seront déplacés qu'après adaptation du bootstrap runtime et preuve de parité de leurs assertions.
+**Conséquence :** les preuves historiques #532 validaient le pilote shadow ; la nouvelle validation canonique doit encore confirmer le parcours complet sur le service pour Server 2019/2022 et 32 bpp. Le profil fr-FR a son image publiée et épinglée ; son parcours RDP sur runner reste à valider ; la session console et les rôles Kerberos/RDSH ne seront déplacés qu'après adaptation de leur bootstrap et preuve de parité de leurs assertions.
 
 ## Contrat cible du workflow
 
@@ -127,7 +128,7 @@ Les valeurs de ressources et ports ci-dessus sont un exemple de contrat à valid
 4. **[Terminé] Promotion des profils de base** — `windows-rdp.yml` exécute Server 2019/2022 comme services natifs pour 16 bpp, sans session, en-US ; la validation PR devient canonique. Le shadow reste manuel/hebdomadaire.
 5. **[Terminé pour le lot #532] Stabilisation historique** — le workflow Windows RDP et le scénario Kerberos sont verts sur le run #50645799325 ; poursuivre la parité des variantes Server 2019/2022.
 6. **[À faire] Parité** — comparer explicitement certificat, NLA, écran, clavier, commandes, enregistrements, navigateur, clipboard/transferts, journaux et absence de secrets résiduels.
-7. **[En cours] Extensions** — concevoir et publier les images/bootstrap nécessaires aux variantes session console, fr-FR et aux rôles Kerberos/RDSH ; migrer chaque profil seulement après une validation réelle sur runner GitHub.
+7. **[En cours] Extensions** — image runtime fr-FR publiée et smoke-test KVM réussi ; valider le parcours RDP dans la matrice de service. Concevoir ensuite le cycle de démarrage conservant une session console, puis les images/bootstrap des rôles Kerberos/RDSH. Migrer chaque profil seulement après une validation réelle sur runner GitHub.
 8. **[À faire] Généralisation** — déplacer progressivement les scénarios vers le nouveau chemin canonique, sans retirer d'assertions avant preuve de parité.
 
 ## Critères d'acceptation du pilote

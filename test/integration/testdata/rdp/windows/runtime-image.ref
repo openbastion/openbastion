@@ -1,5 +1,7 @@
-# Windows Server runtime service images used by the RDP shadow workflow.
-# Server 2019: built from OpenBastion commit 45b5942fcb0f7ab2f1f6ac86c0b1e56fbe9fdcf4 in iso-windows run #50656490752.
-# Server 2022: built from OpenBastion OEM bootstrap commit fe9428b905a49804f601d2907bccf1cbb09658a6 in iso-windows run #50632348883.
-2019 ghcr.io/openbastion/iso-windows/windows-server-2019@sha256:ebf59482686a0135bd8aca48cefe8ef9fa01985e8f8b692d02098cca6cd6b858 45b5942fcb0f7ab2f1f6ac86c0b1e56fbe9fdcf4
-2022 ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:b42fada60ab79fd8bef41a4e11f2e1574e9564a82db2f3c6afccd0f66ff75dfb fe9428b905a49804f601d2907bccf1cbb09658a6
+# Windows Server runtime service images used by the canonical RDP workflow and the runtime shadow canary.
+# Server 2019 en-US: built from OpenBastion commit 45b5942fcb0f7ab2f1f6ac86c0b1e56fbe9fdcf4 in iso-windows run #50656490752.
+# Server 2022 en-US: built from OpenBastion OEM bootstrap commit fe9428b905a49804f601d2907bccf1cbb09658a6 in iso-windows run #50632348883.
+# Server 2022 fr-FR keyboard profile: built from OpenBastion commit 9d6dbb548f35a3c4d77e2bd711216a2a1a4f12c6 in iso-windows run #50763687985 (PR #5).
+2019 en-US ghcr.io/openbastion/iso-windows/windows-server-2019@sha256:ebf59482686a0135bd8aca48cefe8ef9fa01985e8f8b692d02098cca6cd6b858 45b5942fcb0f7ab2f1f6ac86c0b1e56fbe9fdcf4
+2022 en-US ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:b42fada60ab79fd8bef41a4e11f2e1574e9564a82db2f3c6afccd0f66ff75dfb fe9428b905a49804f601d2907bccf1cbb09658a6
+2022 fr-FR ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:0413ac337a957c4c849977bd8a6884fca8212211372f8d76fd635ae223844d22 9d6dbb548f35a3c4d77e2bd711216a2a1a4f12c6
