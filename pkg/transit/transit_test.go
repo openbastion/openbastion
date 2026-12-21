@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -224,5 +225,36 @@ func TestARedirectIsNotFollowed_TheTokenGoesNowhereElse(t *testing.T) {
 	}
 	if leaked {
 		t.Fatal("the token followed the redirect")
+	}
+}
+
+func TestKeyVersionAvailableRequiresRetainedExactVersion(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/v1/transit/keys/k1" {
+			t.Fatalf("unexpected Transit metadata request: %s %s", r.Method, r.URL.Path)
+		}
+		if r.Header.Get("X-Vault-Token") != token {
+			t.Fatal("Transit metadata request did not use configured token")
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{
+			"latest_version": 4,
+			"min_decryption_version": 2,
+			"keys": map[string]any{"2": map[string]any{}, "3": map[string]any{}, "4": map[string]any{}},
+		}})
+	}))
+	defer server.Close()
+	client, err := transit.New(transit.Config{
+		Addr: server.URL, Key: "k1", TokenFile: tokenFile(t, token, 0o600),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := client.KeyVersionAvailable(context.Background(), 3); err != nil {
+		t.Fatalf("retained version 3 should be available: %v", err)
+	}
+	for _, version := range []uint64{0, 1, 5} {
+		if err := client.KeyVersionAvailable(context.Background(), version); !errors.Is(err, transit.ErrKeyVersionUnavailable) {
+			t.Errorf("version %d error = %v, want ErrKeyVersionUnavailable", version, err)
+		}
 	}
 }
