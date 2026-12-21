@@ -56,7 +56,7 @@ env:
   NODE_VERSION: "24.21.0"
   GOPROXY: "https://proxy.golang.org|direct"
   # Immutable digest emitted by iso-windows' Kerberos profile build; provenance is checked before pull.
-  KERBEROS_IMAGE: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:eb2b8ca716f941c4eba2e12887cdb544f08256efdbbab8719dd8a5f39adaa769
+  KERBEROS_IMAGE: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:83714658893a1afdc2ed9e2ee7fbb81cce0c4e89243608f1fcbdb7adf71a9748
 jobs:
   validate:
     name: Validate immutable Windows image reference

@@ -107,3 +107,8 @@ Les quatre profils ont été reconstruits depuis le commit OpenBastion `fb1f6db9
 
 
 Mise à jour du 21 décembre 2026 — après correction du compte `operator` dans le bootstrap Kerberos, les quatre images runtime ont été reconstruites depuis `c2f83b86e13f83c6b3cb992d008a01b2bcdd3fd1` et publiées avec succès : [Server 2019 en-US #50862031691](https://github.com/openbastion/iso-windows/actions/runs/50862031691), [Server 2022 en-US #50862038910](https://github.com/openbastion/iso-windows/actions/runs/50862038910), [Server 2022 fr-FR #50862046356](https://github.com/openbastion/iso-windows/actions/runs/50862046356), [Server 2022 Kerberos #50862054352](https://github.com/openbastion/iso-windows/actions/runs/50862054352). Les quatre digests immuables sont mis à jour dans `runtime-image.ref`; le job de provenance doit maintenant être relancé avant la validation d'interopérabilité Kerberos.
+
+
+### Reconstruction ciblée de l’image Kerberos après correction du compte de test — 21 décembre 2026
+
+La correction de `kerberos-clone-setup.ps1` livrée dans OpenBastion `f45193e9a7b2ec27232395f232c2d715e1d83cb6` impose de reconstruire le profil Kerberos (les trois profils génériques ne sont pas affectés). Le premier build a été annulé après constat du manque d’espace sur le runner. Le workflow `iso-windows` a ensuite été corrigé dans la PR #7 (nettoyage disque préalable, précontrôle de capacité et timeouts bornés du smoke test), puis le run [#50907282805](https://github.com/openbastion/iso-windows/actions/runs/50907282805) a terminé avec succès : installation Windows, empaquetage, build, smoke test KVM et publication GHCR. Nouveau digest Kerberos : `sha256:83714658893a1afdc2ed9e2ee7fbb81cce0c4e89243608f1fcbdb7adf71a9748`.
