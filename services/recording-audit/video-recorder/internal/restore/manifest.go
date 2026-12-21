@@ -44,8 +44,9 @@ type Manifest struct {
 func (m Manifest) Validate() error {
  if m.SchemaVersion != ManifestSchemaVersion || strings.TrimSpace(m.ManifestID)=="" || m.CreatedAt.IsZero() || strings.TrimSpace(m.CreatedBy)=="" ||
   m.PostgreSQL.BackupID=="" || m.PostgreSQL.SystemID=="" || m.PostgreSQL.WALStart=="" || m.PostgreSQL.WALEnd=="" || m.PostgreSQL.SchemaVersion=="" ||
-  m.ObjectStore.Provider=="" || m.ObjectStore.Bucket=="" || m.ObjectStore.BackupID=="" { return fmt.Errorf("%w: missing identity or backup coordinates",ErrInvalidManifest) }
+  m.ObjectStore.Provider=="" || m.ObjectStore.Bucket=="" || m.ObjectStore.BackupID=="" || m.ObjectStore.ReplicationPoint=="" { return fmt.Errorf("%w: missing identity or backup coordinates",ErrInvalidManifest) }
  if len(m.Objects)==0 { return fmt.Errorf("%w: object inventory is empty",ErrInvalidManifest) }
+ if len(m.ExternalProofs)==0 || len(m.KeyVersions)==0 { return fmt.Errorf("%w: external proof and key version inventories are required",ErrInvalidManifest) }
  seen:=make(map[string]struct{},len(m.Objects))
  for _,o:=range m.Objects { if o.ObjectKey=="" || o.VersionID=="" || o.Size<0 || !validDigest(o.SHA256Ciphertext) { return fmt.Errorf("%w: invalid object version",ErrInvalidManifest) }; k:=o.ObjectKey+"\x00"+o.VersionID; if _,ok:=seen[k];ok{return fmt.Errorf("%w: duplicate object version",ErrInvalidManifest)};seen[k]=struct{}{} }
  for _,p:=range m.ExternalProofs { if p.Kind=="" || p.Reference=="" || !validDigest(p.Digest) { return fmt.Errorf("%w: invalid external proof",ErrInvalidManifest) } }
