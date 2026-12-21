@@ -617,6 +617,8 @@ func startVideoRecorder(t *testing.T, root, pkiDir, httpPort, grpcPort, dsn, s3U
 	return p
 }
 
+// serveAs serves one route under service's identity, to callers the recorder is: mutual TLS, as
+// the real service would.
 // serveAuditAs models the Audit Service routes the Video Recorder needs:
 // event ingestion, durable recording checkpoints, checkpoint verification and readiness.
 // Keep the route policy exact; the test spy must not behave like an unrestricted server.
