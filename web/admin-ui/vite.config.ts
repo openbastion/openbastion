@@ -14,6 +14,11 @@ const apiPaths = ["/auth", "/sessions", "/vault", "/policies", "/reports", "/hea
 // sandbox — which the preview does not expose. Relaying it here keeps ONE entry point, as in
 // production, and makes the portal visible and verifiable in the preview.
 const portalPath = "/portal";
+// The interactive mock-up (web/ui-prototype, ADR-0195: never shipped in production) also runs on
+// its own sandbox port (3100). Relaying it here lets the owner validate the flows from the single
+// preview entry point; its own port still serves it directly.
+const prototypePath = "/prototype";
+const prototypeUrl = process.env.BASE44_PROTOTYPE_URL ?? "http://ui-prototype:3100";
 // The preview proxy reaches this server as 3000-<sandbox id>.<sandbox domain>: Vite refuses an
 // unknown Host, so that domain (and the public suffix) is allowed — nothing wider.
 const previewHosts = [process.env.BASE44_SANDBOX_HOST_DOMAIN, process.env.BASE44_PUBLIC_HOST_SUFFIX]
@@ -57,6 +62,8 @@ export default defineConfig({
           // Every /portal request goes to the Gateway: its HTML, its assets and its API, exactly as
           // the Gateway serves them, so the portal keeps the origin it has in production.
           [portalPath]: { target: gateway },
+          // The mock-up is served under /prototype/ (its Vite base), with no API at all.
+          [prototypePath]: { target: prototypeUrl },
         },
       }
     : undefined,

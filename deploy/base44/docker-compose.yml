@@ -659,6 +659,46 @@ services:
       retries: 24
       start_period: 120s
 
+  # The interactive mock-up (web/ui-prototype, ADR-0195: never shipped in production): a React app
+  # over fixtures only — no API, no token, no network call. Served on its own preview port (3100)
+  # and relayed by the Admin UI dev server under /prototype/ on port 3000. It waits for `web` to be
+  # healthy because it consumes the icon package that container builds into the shared bind mount.
+  ui-prototype:
+    image: node:22@sha256:7c400d78797d8cbe3f6bb21d2227b86af4cd24b0014cc9f62ff989cc16de988e
+    restart: on-failure
+    working_dir: /app
+    labels:
+      base44.project: Maquette interactive
+      base44.kind: web
+      base44.port: 3100
+    command: ["sh", "-ec", "cd /app && npm ci --no-audit --no-fund && exec npx vite"]
+    environment:
+      - BASE44_PREVIEW_MODE=1
+      # The preview reaches this server as 3100-<sandbox id>.<sandbox domain>: vite.config.ts
+      # allows exactly those two host suffixes, and only when BASE44_PREVIEW_MODE=1.
+      - BASE44_SANDBOX_HOST_DOMAIN
+      - BASE44_PUBLIC_HOST_SUFFIX
+    volumes:
+      - ../../web/ui-prototype:/app
+      # npm resolves file:../packages/* from /app to /packages inside this container.
+      - ../../web/packages:/packages:ro
+      - node_modules_prototype:/app/node_modules
+    ports:
+      - "3100:3100"
+    networks: [internal]
+    depends_on:
+      web: {condition: service_healthy}
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "require('http').get('http://127.0.0.1:3100/prototype/',r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))"
+      interval: 5s
+      timeout: 3s
+      retries: 24
+      start_period: 120s
+
   # The operator account (CLI), then the policies and the privileged accounts (SSH and VNC)
   # through the public API, so the preview shows a live installation rather than an empty one.
   # The script is idempotent, so this service seeds and then idles: the sandbox health check
@@ -705,6 +745,7 @@ volumes:
   screen-target-key:
   screen-target-trust:
   node_modules:
+  node_modules_prototype:
   icons_node_modules:
   user_portal_dist:
 
