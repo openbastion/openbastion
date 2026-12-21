@@ -5,6 +5,9 @@ import (
  "database/sql"
  "encoding/hex"
  "errors"
+ "strconv"
+
+ "github.com/openbastion/openbastion/pkg/transit"
 
  "github.com/openbastion/openbastion/services/recording-audit/video-recorder/internal/domain"
  "fmt"
@@ -104,4 +107,22 @@ func (r AuditCheckpointProofReader) VerifyProof(ctx context.Context, proof resto
 	return r.Audit.VerifyManifestCheckpoint(ctx, domain.ManifestCheckpoint{
 		SessionID: proof.SessionID, LastSequence: proof.LastSequence, HeadDigest: digest,
 	})
+}
+
+ 
+// TransitKeyAvailability checks that the exact historical Transit key version is still
+// decryptable. It does not rotate, encrypt, decrypt, or otherwise mutate key material.
+type TransitKeyAvailability struct {
+	Client *transit.Client
+}
+
+func (v TransitKeyAvailability) VerifyKeyVersion(ctx context.Context, version restore.KeyVersion) error {
+	if v.Client == nil || version.Provider != "transit" || version.KeyID != v.Client.KeyID() {
+		return errors.New("restore manifest references an unavailable or unexpected Transit key")
+	}
+	number, err := strconv.ParseUint(version.Version, 10, 64)
+	if err != nil || number == 0 {
+		return errors.New("restore manifest contains an invalid Transit key version")
+	}
+	return v.Client.KeyVersionAvailable(ctx, number)
 }
