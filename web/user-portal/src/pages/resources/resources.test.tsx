@@ -236,7 +236,7 @@ describe("User Portal — UP-02, home and resources", () => {
     const headings = screen.getAllByRole("heading", { level: 3 }).map((heading) => heading.textContent);
     expect(headings.slice(0, 2)).toEqual(["Base de prod", "Poste d'admin"]);
     // Maquette 01 : sessions en grille de cartes, demandes en attente dans un bandeau nommé.
-    expect(screen.getAllByRole("article")[0].parentElement?.className).toBe("portal-resume-grid");
+    expect(screen.getAllByRole("article")[0].parentElement?.getAttribute("data-slot")).toBe("resume-grid");
     const pendingBanner = screen.getByRole("region", { name: "1 demande en attente" });
     expect(pendingBanner.getAttribute("data-tone")).toBe("warning");
     expect(within(pendingBanner).getByRole("button", { name: "Voir les demandes" })).toBeTruthy();
@@ -321,7 +321,7 @@ describe("User Portal — UP-02, home and resources", () => {
     expect(within(db).getByText("Requise")).toBeTruthy();
     expect(within(web).queryByText("Non requise")).toBeNull();
     expect(within(web).getByText("SSH")).toBeTruthy();
-    const foot = db.querySelector(".portal-resource-card-foot")!;
+    const foot = db.querySelector('[data-slot="resource-card-foot"]')!;
     expect(foot).toBeTruthy();
     expect(foot.lastElementChild?.getAttribute("data-variant")).toBe("secondary");
     // Sans lecture des sessions, l'action reste désactivée mais garde sa variante.

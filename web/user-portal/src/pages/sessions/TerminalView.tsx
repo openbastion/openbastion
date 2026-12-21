@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Alert, Button, Input, mutedTextClass } from "@openbastion/ui";
-// xterm.js creates its own `.xterm-viewport` element; portal.css scopes its scroll behavior here.
+// xterm.js creates its own `.xterm-viewport` element; the terminal host scopes its scroll behavior here.
 import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { AttachAddon } from "@xterm/addon-attach";
@@ -12,6 +12,7 @@ import { WebLinksAddon } from "@xterm/addon-web-links";
 import { ApiError, type Api, type Snippet, type SnippetInput } from "../../shared/api";
 import { text } from "../../shared/text";
 import { safeProgramStatusText, safeTerminalLink, terminalAttachSocket, terminalWebSocketURL, validSnippet, validSnippetListResponse, validTerminalAttach, validTerminalAttachAck, validTerminalAttachTicket } from "./terminal";
+import { portalActionsClass, portalFieldClass, portalFieldErrorClass, portalSectionHeadClass, portalSnippetCardClass, portalSnippetFormClass, portalSnippetListClass, portalSnippetNoticeClass, portalSnippetPreviewClass, portalSnippetsClass, portalSnippetsHeadClass, portalTerminalBodyClass, portalTerminalClass, portalTerminalHostClass, portalTerminalMainClass, portalTerminalStatusClass, portalTerminalToolbarClass } from "../../app/portal-classes";
 
 const snippetControl = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/u;
 
@@ -304,10 +305,10 @@ export function TerminalView({ api, sessionId, onClose }: { api: Api; sessionId:
   }
 
   return (
-    <section className="portal-terminal" aria-labelledby="portal-terminal-title">
-      <header className="portal-section-head">
+    <section className={portalTerminalClass} aria-labelledby="portal-terminal-title">
+      <header className={portalSectionHeadClass}>
         <div><h1 id="portal-terminal-title">{text.terminal.title}</h1><p className={mutedTextClass}>{text.sessions.sessionId} <code>{sessionId}</code></p></div>
-        <div className="portal-actions">
+        <div className={portalActionsClass}>
           <Button type="button" variant="secondary" aria-expanded={snippetsOpen} aria-controls="portal-snippets" onClick={() => setSnippetsOpen((open) => !open)}>{snippetsOpen ? text.terminal.snippetClose : text.terminal.snippetOpen}</Button>
           <Button type="button" variant="secondary" onClick={onClose}>{text.terminal.close}</Button>
         </div>
@@ -315,34 +316,34 @@ export function TerminalView({ api, sessionId, onClose }: { api: Api; sessionId:
       {phase === "connecting" ? <p role="status">{text.terminal.connecting}</p> : null}
       {phase === "failed" ? <Alert tone="danger">{problem ?? text.terminal.socketFailed}</Alert> : null}
       {phase === "closed" ? <Alert tone="warning">{text.terminal.closed}</Alert> : null}
-      <div className="portal-terminal-body">
-      <div className="portal-terminal-main">
-      <div className="portal-terminal-toolbar">
+      <div className={portalTerminalBodyClass} data-slot="terminal-body">
+      <div className={portalTerminalMainClass} data-slot="terminal-main">
+      <div className={portalTerminalToolbarClass}>
         <label><span>{text.terminal.search}</span><Input value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") search.current?.findNext(query); }} /></label>
         <Button type="button" variant="secondary" disabled={!query} onClick={() => search.current?.findPrevious(query)}>{text.terminal.previous}</Button>
         <Button type="button" variant="secondary" disabled={!query} onClick={() => search.current?.findNext(query)}>{text.terminal.next}</Button>
       </div>
-      {program ? <p className="portal-terminal-status" aria-live="polite">{text.terminal.programStatus}: {program}</p> : null}
-      <div ref={host} className="portal-terminal-host" role="region" aria-label={text.terminal.terminalRegion} />
+      {program ? <p className={portalTerminalStatusClass} aria-live="polite">{text.terminal.programStatus}: {program}</p> : null}
+      <div ref={host} className={portalTerminalHostClass} role="region" aria-label={text.terminal.terminalRegion} />
       </div>
       {snippetsOpen ? (
-        <aside id="portal-snippets" className="portal-snippets" aria-label={text.terminal.snippetPanel}>
-          <div className="portal-snippets-head">
+        <aside id="portal-snippets" className={portalSnippetsClass} aria-label={text.terminal.snippetPanel}>
+          <div className={portalSnippetsHeadClass}>
             <div><h2>{text.terminal.snippetPanel}</h2><p className={mutedTextClass}>{text.terminal.snippetIntro}</p></div>
             <Button type="button" variant="secondary" onClick={beginCreateSnippet} disabled={snippetLoading || snippetSaving}>{text.terminal.snippetNew}</Button>
           </div>
           <Alert tone="warning">{text.terminal.snippetWarning}</Alert>
           {snippetError ? <Alert tone="danger">{snippetError}</Alert> : null}
-          {snippetNotice ? <p role="status" className="portal-snippet-notice">{snippetNotice}</p> : null}
+          {snippetNotice ? <p role="status" className={portalSnippetNoticeClass}>{snippetNotice}</p> : null}
           {snippetLoading ? <p role="status">{text.terminal.snippetLoading}</p> : null}
           {!snippetLoading && snippets.length === 0 ? <p>{text.terminal.snippetEmpty}</p> : null}
-          <ul className="portal-snippet-list">
+          <ul className={portalSnippetListClass}>
             {snippets.map((snippet) => (
               <li key={snippet.id}>
-                <article className="portal-snippet-card">
-                  <div className="portal-snippet-card-head"><h3>{snippet.title}</h3></div>
-                  <pre className="portal-snippet-preview"><code>{snippet.text}</code></pre>
-                  <div className="portal-actions">
+                <article className={portalSnippetCardClass}>
+                  <div><h3>{snippet.title}</h3></div>
+                  <pre className={portalSnippetPreviewClass}><code>{snippet.text}</code></pre>
+                  <div className={portalActionsClass}>
                     <Button type="button" variant="secondary" disabled={phase !== "ready" || snippetSaving} onClick={() => insertSnippet(snippet)}>{text.terminal.snippetInsert}</Button>
                     <Button type="button" variant="secondary" disabled={snippetSaving} onClick={() => beginEditSnippet(snippet)}>{text.terminal.snippetEdit}</Button>
                     <Button type="button" variant="secondary" disabled={snippetSaving} onClick={() => void deleteSnippet(snippet)}>{text.terminal.snippetDelete}</Button>
@@ -352,19 +353,19 @@ export function TerminalView({ api, sessionId, onClose }: { api: Api; sessionId:
             ))}
           </ul>
           {snippetFormOpen ? (
-            <form className="portal-snippet-form" onSubmit={(event) => void saveSnippet(event)}>
+            <form className={portalSnippetFormClass} onSubmit={(event) => void saveSnippet(event)}>
               <h3>{editingSnippetId ? text.terminal.snippetEdit : text.terminal.snippetNew}</h3>
-              <label className="portal-field" htmlFor="portal-snippet-title">
+              <label className={portalFieldClass} htmlFor="portal-snippet-title">
                 <span>{text.terminal.snippetTitle}</span>
                 <Input id="portal-snippet-title" value={snippetTitle} maxLength={80} required disabled={snippetSaving} onChange={(event) => setSnippetTitle(event.target.value)} />
               </label>
-              <label className="portal-field" htmlFor="portal-snippet-text">
+              <label className={portalFieldClass} htmlFor="portal-snippet-text">
                 <span>{text.terminal.snippetText}</span>
                 <textarea id="portal-snippet-text" rows={3} maxLength={4096} required disabled={snippetSaving} value={snippetText} onChange={(event) => setSnippetText(event.target.value)} />
               </label>
               <p className={mutedTextClass}>{text.terminal.snippetSingleLine}</p>
-              {draftProblem ? <p className="portal-field-error" role="alert">{draftProblem}</p> : null}
-              <div className="portal-actions">
+              {draftProblem ? <p className={portalFieldErrorClass} role="alert">{draftProblem}</p> : null}
+              <div className={portalActionsClass}>
                 <Button type="submit" disabled={Boolean(draftProblem) || snippetSaving}>{snippetSaving ? text.terminal.snippetSaving : text.terminal.snippetSave}</Button>
                 <Button type="button" variant="secondary" disabled={snippetSaving} onClick={() => setSnippetFormOpen(false)}>{text.terminal.snippetCancel}</Button>
               </div>

@@ -6,6 +6,7 @@ import { localeCode } from "../../shared/i18n/language";
 import { isScreenProtocol, loadPage, validPage, remainingMinutes, sessionStatuses, statusTone, validSession, validTicket, validShadowRequestNotice, type ShadowRequestNotice, type MySession, type SshTicket } from "./sessions";
 import { TicketPanel } from "./TicketPanel";
 import { useScreenWorkspace } from "../../app/ScreenWorkspace";
+import { portalActionsClass, portalConfirmClass, portalResourcesClass, portalSearchClass, portalSectionHeadClass, portalShadowActionsClass, portalShadowNoticeClass } from "../../app/portal-classes";
 
 // The portal's sessions (ADR-0075, UP-04): the caller's history from GET /me/sessions, and the
 // requester's actions — connecting an SSH session (a one-time ticket, shown and never kept),
@@ -237,13 +238,13 @@ export function Sessions({ api, requester, accountNames, onSignOut, onOpenTermin
   const name = (s: MySession) => accountNames.get(s.privilegedAccountId);
 
   return (
-    <section className={`${surfaceClass} portal-resources`} aria-labelledby="portal-sessions-title" aria-busy={list.phase === "loading"}>
-      <div className="portal-section-head">
+    <section className={`${surfaceClass} ${portalResourcesClass}`} aria-labelledby="portal-sessions-title" aria-busy={list.phase === "loading"}>
+      <div className={portalSectionHeadClass}>
         <h1 id="portal-sessions-title">{text.sessions.title}</h1>
         <Button type="button" variant="secondary" onClick={reload} disabled={list.phase === "loading"}>{text.resources.reload}</Button>
       </div>
       <p className={mutedTextClass}>{text.sessions.intro}</p>
-      <label className="portal-search">
+      <label className={portalSearchClass}>
         <span>{text.sessions.filter}</span>
         <Select value={status} onChange={(e) => { setStatus(e.target.value); setConfirming(null); }}>
           <option value="">{text.sessions.allStatuses}</option>
@@ -262,7 +263,7 @@ export function Sessions({ api, requester, accountNames, onSignOut, onOpenTermin
           : text.sessions.shadow.acknowledged;
         return (
           <Alert key={shadow.id} tone={needsDecision || needsAcknowledgement ? "warning" : shadow.status === "rejected" ? "danger" : "info"}>
-            <div className="portal-shadow-notice" role={needsDecision || needsAcknowledgement ? "alert" : "status"} aria-live={needsDecision || needsAcknowledgement ? "assertive" : "polite"}>
+            <div className={portalShadowNoticeClass} role={needsDecision || needsAcknowledgement ? "alert" : "status"} aria-live={needsDecision || needsAcknowledgement ? "assertive" : "polite"}>
               <strong>{text.sessions.shadow.title}</strong>
               <p>{message}</p>
               <p>{text.sessions.shadow.observer}: <code>{shadow.observerUserId}</code></p>
@@ -270,7 +271,7 @@ export function Sessions({ api, requester, accountNames, onSignOut, onOpenTermin
               <p>{text.sessions.shadow.ticket}: <code>{shadow.ticketReference}</code> · {text.sessions.shadow.duration}: {shadow.durationMinutes} min</p>
               {shadowAckError ? <p role="alert">{shadowAckError}</p> : null}
               {needsDecision ? (
-                <div className="portal-shadow-actions">
+                <div className={portalShadowActionsClass}>
                   <Button type="button" variant="primary" disabled={shadowAckBusy !== null} onClick={() => void decideShadow(shadow.sessionId, shadow.id, "approve")}>{shadowAckBusy === shadow.sessionId ? text.sessions.shadow.deciding : text.sessions.shadow.approve}</Button>
                   <Button type="button" variant="danger" disabled={shadowAckBusy !== null} onClick={() => void decideShadow(shadow.sessionId, shadow.id, "reject")}>{text.sessions.shadow.reject}</Button>
                 </div>
@@ -376,7 +377,7 @@ function SessionActions({ s, busy, confirming, onConnect, onOpenTerminal, termin
   const working = busy !== null;
   if (confirming) {
     return (
-      <div role="group" aria-label={text.sessions.confirmLabel(label)} className="portal-confirm">
+      <div role="group" aria-label={text.sessions.confirmLabel(label)} className={portalConfirmClass}>
         <p>{text.sessions.confirm(label)}</p>
         <Button type="button" variant="danger" disabled={working} onClick={onTerminate}>{busy === s.id ? text.sessions.terminating : text.sessions.confirmTerminate}</Button>
         <Button type="button" variant="ghost" disabled={working} onClick={onCancel}>{text.sessions.cancel}</Button>
@@ -384,7 +385,7 @@ function SessionActions({ s, busy, confirming, onConnect, onOpenTerminal, termin
     );
   }
   return (
-    <div className="portal-actions">
+    <div className={portalActionsClass}>
       {s.protocol === "ssh" ? (
         <>
         {terminalEnabled ? <Button type="button" variant="primary" disabled={working} aria-label={text.terminal.open} onClick={onOpenTerminal}>{text.terminal.open}</Button> : null}

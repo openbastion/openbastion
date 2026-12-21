@@ -10,7 +10,9 @@ import postcss from "postcss";
 type Fs = { readFileSync(p: string, e: "utf8"): string; readdirSync(p: string, o: { recursive: true }): string[]; existsSync(p: string): boolean };
 
 const cwd = (globalThis as unknown as { process: { cwd(): string } }).process.cwd();
-const sheets = [`${cwd}/../packages/design-tokens/styles.css`, `${cwd}/../packages/design-tokens/primitives.css`, `${cwd}/../user-portal/src/app/portal.css`];
+// The User Portal has no stylesheet of its own since ADR-0167, family 44: its layout is utilities in
+// `user-portal/src/app/portal-classes.ts`, which the Tailwind scan compiles like any other source.
+const sheets = [`${cwd}/../packages/design-tokens/styles.css`, `${cwd}/../packages/design-tokens/primitives.css`];
 const roots = [`${cwd}/src`, `${cwd}/../user-portal/src`, `${cwd}/../packages/ui/src`, `${cwd}/../packages/screen/src`, `${cwd}/../packages/auth-ui/src`, `${cwd}/../packages/icons/src`];
 const pages = [`${cwd}/index.html`, `${cwd}/../user-portal/index.html`];
 

@@ -4,6 +4,7 @@ import { type Api } from "../../shared/api";
 import { text } from "../../shared/text";
 import { localeCode } from "../../shared/i18n/language";
 import { downloadAttachment, SFTPClient, SFTP_MAX_FILE_BYTES, SFTP_BROWSER_SUBPROTOCOL, sftpWebSocketURL, validSFTPAttach, validSFTPAttachAck, validSFTPAttachTicket, type SFTPEntry } from "./sftp";
+import { portalActionsClass, portalSectionHeadClass, portalSftpClass, portalSftpPathClass, portalSftpToolbarClass } from "../../app/portal-classes";
 
 type Phase = "connecting" | "ready" | "closed" | "failed";
 
@@ -145,8 +146,8 @@ export function SFTPExplorer({ api, sessionId, onClose }: { api: Api; sessionId:
   }
 
   return (
-    <section className="portal-sftp" aria-labelledby="portal-sftp-title" aria-busy={phase === "connecting" || busy !== null}>
-      <header className="portal-section-head">
+    <section className={portalSftpClass} aria-labelledby="portal-sftp-title" aria-busy={phase === "connecting" || busy !== null}>
+      <header className={portalSectionHeadClass}>
         <div><h1 id="portal-sftp-title">{text.sftp.title}</h1><p className={mutedTextClass}>{text.sessions.sessionId} <code>{sessionId}</code></p></div>
         <Button type="button" variant="secondary" onClick={onClose}>{text.sftp.close}</Button>
       </header>
@@ -157,9 +158,9 @@ export function SFTPExplorer({ api, sessionId, onClose }: { api: Api; sessionId:
       {notice ? <p role="status" className={mutedTextClass}>{notice}</p> : null}
       {phase === "ready" ? (
         <>
-          <div className="portal-sftp-toolbar">
-            <div className="portal-sftp-path" aria-label={text.sftp.root}><span>{text.sftp.root}</span><code>{path}</code></div>
-            <div className="portal-actions">
+          <div className={portalSftpToolbarClass}>
+            <div className={portalSftpPathClass} aria-label={text.sftp.root}><span>{text.sftp.root}</span><code>{path}</code></div>
+            <div className={portalActionsClass}>
               <Button type="button" variant="secondary" disabled={busy !== null || path === "."} onClick={() => void refresh(parentPath(path))}>{text.sftp.parent}</Button>
               {policy.uploadEnabled ? <Button type="button" variant="primary" disabled={busy !== null} onClick={() => fileInput.current?.click()}>{busy === "upload" ? text.sftp.uploading : text.sftp.upload}</Button> : null}
               {policy.uploadEnabled ? <input ref={fileInput} type="file" hidden onChange={(event) => void upload(event.currentTarget.files?.[0])} aria-label={text.sftp.upload} /> : null}

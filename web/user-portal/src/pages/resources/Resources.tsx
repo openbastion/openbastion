@@ -9,6 +9,7 @@ import { loadPage, type MySession } from "../sessions/sessions";
 import type { UsableAccount } from "./catalogue";
 import type { Api } from "../../shared/api";
 import { ResumeSessionAction } from "../sessions/ResumeSessionAction";
+import { portalActionsClass, portalFavoriteFilterClass, portalResourceCardClass, portalResourceCardFootClass, portalResourceCardHeadClass, portalResourceControlsClass, portalResourceGridClass, portalResourcesClass, portalSearchClass, portalSectionHeadClass } from "../../app/portal-classes";
 
 const protocols = ["ssh", "rdp", "vnc"] as const;
 type View = "cards" | "table";
@@ -102,8 +103,8 @@ export function Resources({ api, requester, catalogue, onReload, onSignOut }: { 
   };
 
   return (
-    <section className={`${surfaceClass} portal-resources`} aria-labelledby="portal-resources-title" aria-busy={loading}>
-      <div className="portal-section-head">
+    <section className={`${surfaceClass} ${portalResourcesClass}`} aria-labelledby="portal-resources-title" aria-busy={loading}>
+      <div className={portalSectionHeadClass}>
         <h1 id="portal-resources-title">{text.resources.title}</h1>
         <Button type="button" variant="secondary" onClick={onReload} disabled={loading}>{text.resources.reload}</Button>
       </div>
@@ -115,23 +116,23 @@ export function Resources({ api, requester, catalogue, onReload, onSignOut }: { 
           {!favorites.persistent ? <p className={mutedTextClass} role="status">{text.resources.storageMemory}</p> : null}
           {catalogue.accounts.length === 0 ? <p role="status">{text.resources.empty}</p> : (
             <>
-              <div className="portal-resource-controls">
-                <div className="portal-search" role="search">
+              <div className={portalResourceControlsClass}>
+                <div className={portalSearchClass} role="search">
                   <label htmlFor="portal-resource-search">{text.resources.search}</label>
                   <Input id="portal-resource-search" type="search" aria-keyshortcuts="/" value={query} maxLength={200} autoComplete="off" spellCheck={false} onChange={(e) => updateParam("q", e.target.value)} />
                 </div>
-                <label className="portal-search">
+                <label className={portalSearchClass}>
                   <span>{text.resources.protocol}</span>
                   <Select value={protocol} onChange={(e) => updateParam("protocol", e.target.value)}>
                     <option value="">{text.resources.all}</option>
                     {protocols.map((p) => <option key={p} value={p}>{p.toUpperCase()}</option>)}
                   </Select>
                 </label>
-                <label className="portal-favorite-filter">
+                <label className={portalFavoriteFilterClass}>
                   <input type="checkbox" checked={favoritesOnly} onChange={(e) => updateParam("favorites", e.target.checked ? "true" : "")} />
                   {text.resources.favoritesOnly}
                 </label>
-                <div className="portal-actions" role="group" aria-label={text.resources.viewTable}>
+                <div className={portalActionsClass} role="group" aria-label={text.resources.viewTable}>
                   <Button type="button" variant={view === "cards" ? "primary" : "secondary"} aria-pressed={view === "cards"} onClick={() => setView("cards")}>{text.resources.viewCards}</Button>
                   <Button type="button" variant={view === "table" ? "primary" : "secondary"} aria-pressed={view === "table"} onClick={() => setView("table")}>{text.resources.viewTable}</Button>
                 </div>
@@ -139,16 +140,16 @@ export function Resources({ api, requester, catalogue, onReload, onSignOut }: { 
               <p role="status" className={mutedTextClass}>{text.resources.shown(shown.length, catalogue.accounts.length)}</p>
               {shown.length === 0 ? <div><p role="status">{query ? text.resources.noMatch : text.resources.noResults}</p><Button type="button" variant="ghost" onClick={clearFilters}>{text.resources.clearFilters}</Button></div> : null}
               {view === "cards" && shown.length > 0 ? (
-                <div className="portal-resource-grid">
+                <div className={portalResourceGridClass}>
                   {shown.map((account) => {
                     const favorite = favorites.ids.has(account.id);
-                    return <article className="portal-resource-card" key={account.id}>
-                      <div className="portal-resource-card-head">
+                    return <article className={portalResourceCardClass} key={account.id}>
+                      <div className={portalResourceCardHeadClass}>
                         <h2>{account.name || account.id}</h2>
                         <Button type="button" variant="ghost" aria-pressed={favorite} aria-label={favorite ? text.resources.unfavorite : text.resources.favorite} onClick={() => favorites.toggle(account.id)}>{favorite ? "★" : "☆"}</Button>
                       </div>
                       <code>{account.id}</code>
-                      <div className="portal-resource-card-foot">
+                      <div className={portalResourceCardFootClass} data-slot="resource-card-foot">
                         <p><Badge tone="neutral">{account.protocol.toUpperCase()}</Badge>{account.approvalRequired ? <>{" "}<Badge tone="warning">{text.resources.approvalRequired}</Badge></> : null}</p>
                         {renderAction(account)}
                       </div>
