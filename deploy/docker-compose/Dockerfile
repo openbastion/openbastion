@@ -41,6 +41,7 @@ RUN --mount=type=cache,target=/go/pkg/mod \
       ./services/recording-audit/audit-service/cmd/audit-service \
       ./services/recording-audit/command-recorder/cmd/command-recorder \
       ./services/recording-audit/video-recorder/cmd/video-recorder \
+      ./services/recording-audit/video-recorder/cmd/recording-provisioner \
       ./pkg/mtls/cmd/openbastion-pki \
       ./cli/openbastion-cli \
       ./test/integration/cmd/demo-ssh-target

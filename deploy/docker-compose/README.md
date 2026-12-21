@@ -134,15 +134,22 @@ volume. Video segments are encrypted by the Recorder before they reach S3.
 
    For a fresh installation, use the standard command with no `--env-file` options.
 
-`init.sh` creates dedicated S3 credentials in `.env`; they are mounted only into the Recorder and
-the SeaweedFS configuration job. The identity reads, writes and lists the objects of its bucket
-and nothing else: it can neither make, delete nor reconfigure a bucket. SeaweedFS makes the bucket
-itself at startup, through `weed shell` on its own loopback; its master, volume and filer, whose
-APIs take no credential, listen on that loopback only, and S3 alone is reachable from the
-network (ADR-0187). Keep this SeaweedFS instance dedicated to recordings. The
-Recorder refuses to start if PostgreSQL, Authorization,
-Audit, Transit, the S3 bucket or its TLS identity is unavailable. The production Compose profile
-does not fall back to a local KEK. Back up `seaweedfs-data` together with the Video Recorder
+`init.sh` creates separate S3 credentials for the Video Recorder and the one-shot
+`recording-provisioner`. On older installations, rerun `init-recording.sh`: it adds only missing
+credentials to `.env.recording`, preserves existing values and leaves `.env` untouched. The
+Video Recorder can read and write objects but cannot change bucket retention, delete buckets,
+delete versions or bypass Governance retention. The provisioner can inspect and set the bucket's
+Object Lock configuration; it has no object read/write, delete, bucket-delete or bypass permission.
+
+SeaweedFS creates a new bucket with Object Lock enabled from its first creation. Its startup script
+checks the Filer path before creating a bucket because repeating `s3.bucket.create` on an existing
+SeaweedFS bucket can replace its metadata and remove versioning/Object Lock. Existing buckets are
+never silently upgraded: the provisioner fails closed if Object Lock or versioning is absent, or if
+the existing default retention differs from `VIDEO_RECORDING_RETENTION_DAYS` (365 days by default).
+Such installations require an explicit migration plan; do not delete the old bucket or assume its
+historical objects have WORM protection. The Recorder refuses to start until the provisioner has
+verified Object Lock, versioning and the COMPLIANCE default retention. The production Compose
+profile does not fall back to a local KEK. Back up `seaweedfs-data` together with the Video Recorder
 PostgreSQL metadata and retain the Transit key independently.
 
 ## Browser SSH terminal and Shadow observation (ADR-0201 / ADR-0215 / ADR-0205)

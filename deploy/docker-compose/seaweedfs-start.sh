@@ -25,14 +25,25 @@ trap 'kill -TERM "$pid" 2>/dev/null; wait "$pid"; exit $?' TERM INT
 # The master takes a few seconds to elect itself: the bucket is made once it answers, at most
 # two minutes. A bucket that exists is fine; anything else stops the container.
 tries=0
+out="SeaweedFS Filer endpoint did not become ready"
 while :; do
   if ! kill -0 "$pid" 2>/dev/null; then
     wait "$pid" || exit $?
     exit 1
   fi
-  out=$(printf 's3.bucket.create -name %s\n' "$bucket" | weed shell -master=127.0.0.1:9333 2>&1 || true)
-  case "$out" in
-    *"created bucket $bucket"* | *"bucket $bucket already exists"*) break ;;
+  # Never re-run s3.bucket.create against an existing bucket: SeaweedFS replaces its
+  # extended attributes (including versioning and Object Lock) when that command is repeated.
+  # The Filer endpoint is loopback-only and is also used by the healthcheck below.
+  status=$(curl --silent --output /dev/null --write-out '%{http_code}' --max-time 2 \
+    "http://127.0.0.1:8888/buckets/$bucket/" 2>/dev/null || true)
+  case "$status" in
+    200) echo "seaweedfs-start: existing bucket $bucket found; preserving its metadata"; break ;;
+    404)
+      out=$(printf 's3.bucket.create -name %s -withLock\n' "$bucket" | weed shell -master=127.0.0.1:9333 2>&1 || true)
+      case "$out" in
+        *"created bucket $bucket"*) break ;;
+      esac
+      ;;
   esac
   tries=$((tries + 1))
   if [ "$tries" -ge 120 ]; then

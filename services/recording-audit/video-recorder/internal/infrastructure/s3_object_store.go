@@ -26,8 +26,9 @@ import (
 )
 
 type S3ObjectStore struct {
-	client *minio.Client
-	bucket string
+	client        *minio.Client
+	bucket        string
+	retentionDays uint
 }
 
 var bucketNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$`)
@@ -126,7 +127,7 @@ func (s *S3ObjectStore) EnsureBucket(ctx context.Context) error {
 	if exists {
 		return nil
 	}
-	if err := s.client.MakeBucket(ctx, s.bucket, minio.MakeBucketOptions{Region: "us-east-1"}); err != nil {
+	if err := s.client.MakeBucket(ctx, s.bucket, minio.MakeBucketOptions{Region: "us-east-1", ObjectLocking: true}); err != nil {
 		if exists, checkErr := s.client.BucketExists(ctx, s.bucket); checkErr == nil && exists {
 			return nil
 		}
@@ -169,6 +170,16 @@ func (s *S3ObjectStore) Get(ctx context.Context, key, versionID string) ([]byte,
 	return data, nil
 }
 
+// RequireDefaultRetention pins readiness to the deployment's declared retention period.
+// A positive COMPLIANCE policy with a different period is not sufficient.
+func (s *S3ObjectStore) RequireDefaultRetention(days uint) error {
+	if days == 0 || days > 36500 {
+		return errors.New("recording retention days must be between 1 and 36500")
+	}
+	s.retentionDays = days
+	return nil
+}
+
 func (s *S3ObjectStore) Ready(ctx context.Context) error {
 	exists, err := s.client.BucketExists(ctx, s.bucket)
 	if err != nil {
@@ -176,6 +187,68 @@ func (s *S3ObjectStore) Ready(ctx context.Context) error {
 	}
 	if !exists {
 		return errors.New("S3 bucket does not exist")
+	}
+	versioning, err := s.client.GetBucketVersioning(ctx, s.bucket)
+	if err != nil {
+		return fmt.Errorf("checking S3 bucket versioning: %w", err)
+	}
+	if versioning.Status != minio.Enabled {
+		return errors.New("S3 bucket versioning is not enabled")
+	}
+	lockEnabled, mode, validity, unit, err := s.client.GetObjectLockConfig(ctx, s.bucket)
+	if err != nil {
+		return fmt.Errorf("checking S3 Object Lock configuration: %w", err)
+	}
+	if lockEnabled != "Enabled" || mode == nil || *mode != minio.Compliance || validity == nil || *validity == 0 || unit == nil || *unit != minio.Days {
+		return errors.New("S3 bucket must have Object Lock enabled with a positive COMPLIANCE retention in days")
+	}
+	if s.retentionDays == 0 || *validity != s.retentionDays {
+		return errors.New("S3 bucket COMPLIANCE retention does not match the configured recording retention period")
+	}
+	return nil
+}
+
+// ConfigureDefaultRetention is restricted to the separate recording-provisioner identity.
+// It initializes an absent policy once and refuses to silently change an existing policy.
+func (s *S3ObjectStore) ConfigureDefaultRetention(ctx context.Context, days uint) error {
+	if days == 0 || days > 36500 {
+		return errors.New("recording retention days must be between 1 and 36500")
+	}
+	exists, err := s.client.BucketExists(ctx, s.bucket)
+	if err != nil {
+		return fmt.Errorf("checking S3 bucket: %w", err)
+	}
+	if !exists {
+		return errors.New("S3 bucket does not exist; it must be created with Object Lock enabled")
+	}
+	versioning, err := s.client.GetBucketVersioning(ctx, s.bucket)
+	if err != nil {
+		return fmt.Errorf("checking S3 bucket versioning: %w", err)
+	}
+	if versioning.Status != minio.Enabled {
+		return errors.New("S3 bucket versioning is not enabled")
+	}
+	lockEnabled, mode, validity, unit, err := s.client.GetObjectLockConfig(ctx, s.bucket)
+	if err != nil {
+		return fmt.Errorf("reading S3 Object Lock configuration: %w", err)
+	}
+	if lockEnabled != "Enabled" {
+		return errors.New("S3 Object Lock is not enabled on the bucket")
+	}
+	if mode == nil && validity == nil && unit == nil {
+		compliance, retentionUnit := minio.Compliance, minio.Days
+		if err := s.client.SetBucketObjectLockConfig(ctx, s.bucket, &compliance, &days, &retentionUnit); err != nil {
+			return fmt.Errorf("setting default S3 COMPLIANCE retention: %w", err)
+		}
+	} else if mode == nil || *mode != minio.Compliance || validity == nil || *validity != days || unit == nil || *unit != minio.Days {
+		return errors.New("existing S3 default retention differs from requested COMPLIANCE policy; refusing to modify it")
+	}
+	lockEnabled, mode, validity, unit, err = s.client.GetObjectLockConfig(ctx, s.bucket)
+	if err != nil {
+		return fmt.Errorf("verifying S3 Object Lock configuration: %w", err)
+	}
+	if lockEnabled != "Enabled" || mode == nil || *mode != minio.Compliance || validity == nil || *validity != days || unit == nil || *unit != minio.Days {
+		return errors.New("S3 default retention verification failed")
 	}
 	return nil
 }

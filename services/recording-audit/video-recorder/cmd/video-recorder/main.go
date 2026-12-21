@@ -72,6 +72,13 @@ func runService() {
 	if err != nil {
 		log.Fatalf("video-recorder: object store configuration: %v", err)
 	}
+	retentionDays, err := strconv.ParseUint(envOr("S3_RETENTION_DAYS", "365"), 10, 16)
+	if err != nil || retentionDays == 0 || retentionDays > 36500 {
+		log.Fatal("video-recorder: S3_RETENTION_DAYS must be between 1 and 36500")
+	}
+	if err := objects.RequireDefaultRetention(uint(retentionDays)); err != nil {
+		log.Fatalf("video-recorder: object retention configuration: %v", err)
+	}
 	if strictBoolEnv("S3_CREATE_BUCKET", false) {
 		createCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		err := objects.EnsureBucket(createCtx)

@@ -80,7 +80,7 @@ func TestStandardServices_AreTheWholeDeployment(t *testing.T) {
 		}
 		seen[s] = true
 	}
-	for _, want := range []string{"api-gateway", "authentication", "authorization", "session-broker", "workflow-service", "ssh-proxy", "password-vault", "audit-service", "command-recorder", "video-recorder", "redis", "postgres", "admin-cli"} {
+	for _, want := range []string{"api-gateway", "authentication", "authorization", "session-broker", "workflow-service", "ssh-proxy", "password-vault", "audit-service", "command-recorder", "video-recorder", "recording-provisioner", "redis", "postgres", "admin-cli"} {
 		if !seen[want] {
 			t.Errorf("%q has no standard identity", want)
 		}
