@@ -9,7 +9,7 @@ import { loadPage, type MySession } from "../sessions/sessions";
 import type { UsableAccount } from "./catalogue";
 import type { Api } from "../../shared/api";
 import { ResumeSessionAction } from "../sessions/ResumeSessionAction";
-import { portalActionsClass, portalFavoriteFilterClass, portalResourceCardClass, portalResourceCardFootClass, portalResourceCardHeadClass, portalResourceControlsClass, portalResourceGridClass, portalResourcesClass, portalSearchClass, portalSectionHeadClass } from "../../app/portal-classes";
+import { portalActionsClass, portalFavoriteFilterClass, portalLinkButtonClass, portalResourceCardClass, portalResourceCardFootClass, portalResourceCardHeadClass, portalResourceControlsClass, portalResourceGridClass, portalResourcesClass, portalSearchClass, portalSectionHeadClass } from "../../app/portal-classes";
 
 const protocols = ["ssh", "rdp", "vnc"] as const;
 type View = "cards" | "table";
@@ -145,7 +145,7 @@ export function Resources({ api, requester, catalogue, onReload, onSignOut }: { 
                     const favorite = favorites.ids.has(account.id);
                     return <article className={portalResourceCardClass} key={account.id}>
                       <div className={portalResourceCardHeadClass}>
-                        <h2>{account.name || account.id}</h2>
+                        <h2><button type="button" className={portalLinkButtonClass} onClick={() => navigate(`/resources/${encodeURIComponent(account.id)}`)}>{account.name || account.id}</button></h2>
                         <Button type="button" variant="ghost" aria-pressed={favorite} aria-label={favorite ? text.resources.unfavorite : text.resources.favorite} onClick={() => favorites.toggle(account.id)}>{favorite ? "★" : "☆"}</Button>
                       </div>
                       <code>{account.id}</code>
@@ -164,7 +164,7 @@ export function Resources({ api, requester, catalogue, onReload, onSignOut }: { 
                   <TableBody>{shown.map((a) => {
                     const favorite = favorites.ids.has(a.id);
                     return <TableRow key={a.id}>
-                      <TableCell>{a.name || "—"}</TableCell><TableCell><code>{a.id}</code></TableCell><TableCell>{a.protocol}</TableCell>
+                      <TableCell>{a.name ? <button type="button" className={portalLinkButtonClass} onClick={() => navigate(`/resources/${encodeURIComponent(a.id)}`)}>{a.name}</button> : "—"}</TableCell><TableCell><code>{a.id}</code></TableCell><TableCell>{a.protocol}</TableCell>
                       <TableCell>{a.approvalRequired ? <Badge tone="warning">{text.resources.approvalRequired}</Badge> : <Badge tone="neutral">{text.resources.approvalNone}</Badge>}</TableCell>
                       <TableCell><Button type="button" variant="ghost" aria-pressed={favorite} aria-label={favorite ? text.resources.unfavorite : text.resources.favorite} onClick={() => favorites.toggle(a.id)}>{favorite ? "★" : "☆"}</Button></TableCell>
                       <TableCell>{renderAction(a)}</TableCell>

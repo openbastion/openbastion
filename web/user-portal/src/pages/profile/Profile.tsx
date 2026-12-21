@@ -1,20 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router";
 import { Alert, Badge, Button, surfaceClass, mutedTextClass } from "@openbastion/ui";
 import { ApiError, type Api } from "../../shared/api";
 import { text } from "../../shared/text";
-import { MyDevices } from "./MyDevices";
-import { MyRecoveryCodes } from "./MyRecoveryCodes";
 import { loadProfile, type Profile as ProfileData } from "./profile";
-import { portalIdentityClass, portalResourcesClass, portalSectionHeadClass } from "../../app/portal-classes";
+import { portalActionsClass, portalIdentityClass, portalResourcesClass, portalSectionHeadClass } from "../../app/portal-classes";
 
 // The portal's profile (ADR-0163 § 4, UP-06): the caller's identity as the server knows it now,
-// and the state of their second factor. The portal enrolls and revokes nothing (§ 5); the page says
-// where those gestures are made. Its gestures: naming a key (ADR-0175, MyDevices) and
-// generating recovery codes behind a proof of the factor (ADR-0177, MyRecoveryCodes).
+// and the state of their second factor. The gestures on that factor — naming a key (ADR-0175),
+// revoking a trusted device (ADR-0178), generating recovery codes (ADR-0177) — live at their own
+// addresses under "Sécurité" (ADR-0137, ADR-0183); the profile enrolls and revokes nothing (§ 5)
+// and points there.
 
 type View = { phase: "loading" } | { phase: "ready"; profile: ProfileData } | { phase: "expired" } | { phase: "unavailable" };
 
 export function Profile({ api, me, onSignOut }: { api: Api; me: string; onSignOut: () => void }) {
+  const navigate = useNavigate();
   const [view, setView] = useState<View>({ phase: "loading" });
   const inFlight = useRef<AbortController | null>(null);
 
@@ -60,8 +61,9 @@ export function Profile({ api, me, onSignOut }: { api: Api; me: string; onSignOu
             <dt>{t.totp}</dt><dd>{view.profile.mfa.totp ? <Badge tone="success">{t.configured}</Badge> : <Badge tone="neutral">{t.notConfigured}</Badge>}</dd>
             <dt>{t.keys}</dt><dd>{view.profile.mfa.securityKeys.length === 0 ? t.noKey : t.keyCount(view.profile.mfa.securityKeys.length)}</dd>
           </dl>
-          {view.profile.mfa.totp || view.profile.mfa.securityKeys.length > 0 ? <MyDevices api={api} onSignOut={onSignOut} /> : null}
-          {view.profile.mfa.totp || view.profile.mfa.securityKeys.length > 0 ? <MyRecoveryCodes api={api} onSignOut={onSignOut} /> : null}
+          <div className={portalActionsClass}>
+            <Button type="button" variant="primary" onClick={() => navigate("/security")}>{t.securityLink}</Button>
+          </div>
           <p className={mutedTextClass}>{t.where}</p>
         </>
       ) : null}

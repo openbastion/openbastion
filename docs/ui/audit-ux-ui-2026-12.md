@@ -161,3 +161,71 @@ peuvent désormais se réduire — `minmax(0, max-content)` pour l'étiquette, `
 la valeur, qui garde le minimum dont ses badges ont besoin. Mesuré dans le navigateur : 0 px sur les
 sept écrans, dans les deux thèmes, et la grille large garde ses deux colonnes. Une garde de
 `portal-surfaces.test.ts` le tient ; elle échoue sur l'ancienne grille.
+
+## 2026-12-21 — Les objets du portail ont leur adresse, la sécurité quitte le profil
+
+Demande 16 (« Refonte UX/UI et évolution architecturale du User Portal »). Le portail livrait déjà
+UP-01 à UP-06 et les écrans de session (terminal Web, SFTP, écran distant) ; l'écart réel avec la
+cible était ailleurs : **aucun objet n'avait d'adresse** (une ressource, une demande, une session ne
+se partageaient pas), les **gestes sur le second facteur vivaient dans le profil**, et rien ne
+rassemblait ce qui demande attention. Aucune page n'a été créée pour une capacité que l'API ne sert
+pas.
+
+**Livré**
+
+- **Deux rubriques de navigation** : « Espace personnel » (Accueil, Ressources, Demandes, Sessions,
+  Approbations, Activité) et « Mon compte » (Notifications, Sécurité, Profil). Une destination
+  n'apparaît qu'avec le lot qui la livre (ADR-0075 § 9) ; la coque, les composants et les tokens
+  restent ceux de `@openbastion/ui`.
+- **Des adresses pour chaque objet** (ADR-0137, ADR-0183) : `/resources/:resourceId`,
+  `/requests/:requestId`, `/sessions/:sessionId`, `/notifications`, `/security`,
+  `/security/mfa`, `/security/devices`. Chaque détail garde sa rubrique dans le fil de la coque.
+- **Le lien profond survit à la connexion** : le jeton ne vivant qu'en mémoire, un lien partagé
+  passe par le formulaire ; l'adresse demandée est restaurée au lieu d'être remplacée par l'accueil.
+  Sans cela, un lien vers une session ou une demande n'avait aucun sens.
+- **Le détail d'une ressource** ne montre que ce que `GET /me/accounts` expose — nom, identifiant,
+  protocole, approbation exigée —, l'état de la session de l'appelant sur cette ressource, et dit ce
+  qu'il ne sait pas : ni adresse de cible, ni secret, ni détail de politique, décidés par le serveur.
+- **Le détail d'une demande et d'une session** lisent `GET /sessions/{id}`, que le demandeur peut
+  toujours lire ; une session d'une autre identité est traitée comme inexistante (403 et 404 ont la
+  même réponse). La chronologie vient de ce que l'API rend, rien de plus.
+- **Le détail de session ajoute les événements d'audit de l'appelant** sur cette session
+  (`GET /me/activity`, 30 jours, filtrés sur `resourceType=session` et l'identifiant) ; il dit que
+  relire l'enregistrement reste une permission d'audit de l'Admin UI (ADR-0070).
+- **Notifications** : demandes en attente d'une décision, sessions qui s'achèvent dans les 15
+  minutes, sessions en cours — lues sur `GET /me/sessions`, aucune donnée propre. La demande
+  d'approbation d'une connexion reste la bannière persistante de la coque (ADR-0179).
+- **Sécurité séparée du profil** : l'état du second facteur (`GET /me/profile`), puis les facteurs
+  (`/security/mfa` : application d'authentification, clés, codes de récupération derrière une preuve)
+  et les appareils (`/security/devices` : renommer une clé, révoquer un appareil de confiance,
+  ADR-0175, ADR-0178). Le profil nomme l'écran qui porte les gestes.
+- Les listes ouvrent l'objet : le nom d'une ressource, la référence d'une demande, l'identifiant
+  d'une session mènent à leur page.
+
+**Ce qui n'est pas livré, et pourquoi**
+
+- **Enrôlement d'un facteur et révocation d'une clé depuis le portail** : hors du périmètre décidé
+  par ADR-0163 § 5 ; un enrôlement passe par un code d'administrateur, la révocation par la CLI. Une
+  page qui le prétendrait contredirait le serveur.
+- **Catégories de ressources, brouillon de demande, fenêtre de connexion, step-up depuis la
+  demande** : l'API ne les sert pas (`GET /me/accounts` n'expose ni catégorie ni politique). Le
+  portail le dit au lieu de l'inventer.
+- **Une maquette interactive séparée** : la production ne contient aucun écran simulé (ADR-0195) ;
+  les écrans livrés sont l'implémentation, et les captures de la prévisualisation en tiennent lieu.
+- **Relecture d'enregistrement** : permission d'audit, Admin UI uniquement (ADR-0070).
+
+**Vérifié le 21 décembre 2026**
+
+- `npx tsc --noEmit -p .` : aucune erreur. `npx vitest run` : 24 fichiers, 351 tests verts, dont un
+  fichier neuf (`src/pages/portal-objects.test.tsx`, 12 tests) et un test de lien profond restauré
+  après connexion. `npm run build` : construction réussie.
+- Dans Chromium, sur le portail servi par la Gateway et relayé par Vite sous `/portal/`, avec le
+  compte de développement `operator` : connexion réelle, les deux rubriques de navigation,
+  Notifications (état vide), Sécurité, MFA et second facteur, Appareils de confiance, détail de la
+  ressource `acc_demo` (« demo-shell »), détail d'une session réelle (faits, chronologie, événements
+  `session.create` et `session.terminate` de l'appelant), suivi de la même demande. Une demande
+  d'accès créée pour l'essai a été terminée depuis la liste, et la capture mobile à 375 px ne
+  déborde pas (`scrollWidth` = `clientWidth` = 375).
+- **Non remesuré cette fois** : les largeurs 768 et 320 px, le contraste calculé, le parcours clavier
+  complet et les lecteurs d'écran — voir `docs/development/user-portal-accessibility.md` pour ce qui
+  reste manuel.

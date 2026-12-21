@@ -1,5 +1,5 @@
 import { FormEvent, useCallback, useEffect, useId, useRef, useState } from "react";
-import { useSearchParams } from "react-router";
+import { useNavigate, useSearchParams } from "react-router";
 import { Alert, Badge, Button, Input, Select, Textarea, surfaceClass, mutedTextClass } from "@openbastion/ui";
 import { ApiError, type Api } from "../../shared/api";
 import { text } from "../../shared/text";
@@ -8,7 +8,7 @@ import type { Catalogue, UsableAccount } from "../resources/catalogue";
 import { CatalogueProblem } from "../resources/CatalogueProblem";
 import { loadPage, statusTone, validSession, type MySession } from "../sessions/sessions";
 import { timelineOf } from "./timeline";
-import { portalFieldClass, portalFieldErrorClass, portalFormClass, portalRequestClass, portalRequestListClass, portalRequestsClass, portalResourcesClass, portalSearchClass, portalSectionHeadClass, portalTimelineClass } from "../../app/portal-classes";
+import { portalFieldClass, portalFieldErrorClass, portalFormClass, portalLinkButtonClass, portalRequestClass, portalRequestListClass, portalRequestsClass, portalResourcesClass, portalSearchClass, portalSectionHeadClass, portalTimelineClass } from "../../app/portal-classes";
 
 // The portal's access requests (ADR-0075, UP-03): a request on an account of the caller's
 // catalogue (POST /sessions), with its justification, its duration and, when the account requires
@@ -49,6 +49,7 @@ export function Requests({ api, requester, catalogue, onSignOut, onSessions }: {
   onSignOut: () => void;
   onSessions: () => void;
 }) {
+  const navigate = useNavigate();
   const [filter, setFilter] = useState("pending_approval");
   const [list, setList] = useState<{ phase: "loading" } | { phase: "ready"; sessions: MySession[]; next: string } | { phase: "unavailable" }>({ phase: "loading" });
   const inFlight = useRef<AbortController | null>(null);
@@ -109,6 +110,7 @@ export function Requests({ api, requester, catalogue, onSignOut, onSessions }: {
                 </h3>
                 <p><span className={mutedTextClass}>{text.sessions.sessionId}</span> <code>{s.id}</code>{s.ticket ? <> · <span className={mutedTextClass}>{text.requests.reference}</span> <code>{s.ticket}</code></> : null}</p>
                 <p>{s.justification || "—"}</p>
+                <button type="button" className={portalLinkButtonClass} onClick={() => navigate(`/requests/${encodeURIComponent(s.id)}`)}>{text.requests.follow}</button>
                 <ol className={portalTimelineClass} aria-label={text.requests.timelineLabel(s.id)}>
                   {timelineOf(s).map((step, i) => (
                     <li key={i} aria-current={step.current ? "step" : undefined}>

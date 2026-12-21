@@ -57,6 +57,10 @@ export const portalThemeClass = "grid gap-1";
 
 export const portalSectionHeadClass = "flex flex-wrap items-center justify-between gap-2";
 
+// A name that opens the object's own address (ADR-0137, ADR-0183): a button, since it navigates in
+// the application, drawn in the portal's link ink so it reads as one.
+export const portalLinkButtonClass = "justify-self-start p-0 border-0 bg-none text-accent underline cursor-pointer font-inherit text-left";
+
 export const portalSearchClass = "grid gap-1 max-w-[28rem]";
 
 export const portalActionsClass = "flex flex-wrap items-center gap-2";

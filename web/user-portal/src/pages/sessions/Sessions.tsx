@@ -6,7 +6,7 @@ import { localeCode } from "../../shared/i18n/language";
 import { isScreenProtocol, loadPage, validPage, remainingMinutes, sessionStatuses, statusTone, validSession, validTicket, validShadowRequestNotice, type ShadowRequestNotice, type MySession, type SshTicket } from "./sessions";
 import { TicketPanel } from "./TicketPanel";
 import { useScreenWorkspace } from "../../app/ScreenWorkspace";
-import { portalActionsClass, portalConfirmClass, portalResourcesClass, portalSearchClass, portalSectionHeadClass, portalShadowActionsClass, portalShadowNoticeClass } from "../../app/portal-classes";
+import { portalActionsClass, portalConfirmClass, portalLinkButtonClass, portalResourcesClass, portalSearchClass, portalSectionHeadClass, portalShadowActionsClass, portalShadowNoticeClass } from "../../app/portal-classes";
 
 // The portal's sessions (ADR-0075, UP-04): the caller's history from GET /me/sessions, and the
 // requester's actions — connecting an SSH session (a one-time ticket, shown and never kept),
@@ -40,7 +40,7 @@ function actionProblem(err: unknown, kind: "connect" | "terminate"): Notice {
   }
 }
 
-export function Sessions({ api, requester, accountNames, onSignOut, onOpenTerminal, terminalEnabled, onOpenSFTP, sftpEnabled }: {
+export function Sessions({ api, requester, accountNames, onSignOut, onOpenTerminal, terminalEnabled, onOpenSFTP, sftpEnabled, onOpenDetail }: {
   api: Api;
   requester: string;
   accountNames: ReadonlyMap<string, string>;
@@ -49,6 +49,7 @@ export function Sessions({ api, requester, accountNames, onSignOut, onOpenTermin
   terminalEnabled: boolean;
   onOpenSFTP: (sessionId: string) => void;
   sftpEnabled: boolean;
+  onOpenDetail: (sessionId: string) => void;
 }) {
   const [status, setStatus] = useState("");
   const [list, setList] = useState<List>({ phase: "loading" });
@@ -313,7 +314,7 @@ export function Sessions({ api, requester, accountNames, onSignOut, onOpenTermin
                 <TableCell>
                   {name(s) ? <>{name(s)} <br /></> : null}
                   <code>{s.privilegedAccountId}</code>
-                  <br /><span className={mutedTextClass}>{text.sessions.sessionId} <code>{s.id}</code></span>
+                  <br /><span className={mutedTextClass}>{text.sessions.sessionId} <button type="button" className={portalLinkButtonClass} onClick={() => onOpenDetail(s.id)}><code>{s.id}</code></button></span>
                 </TableCell>
                 <TableCell>{s.protocol}</TableCell>
                 <TableCell>
