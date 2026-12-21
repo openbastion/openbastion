@@ -101,5 +101,6 @@ func TestEveryRegisteredRouteHasACaller(t *testing.T) {
 		{Method: "GET", Path: "/audit/v1/session-alerts/alert_0123456789abcdef0123456789abcdef"},
 		{Method: "POST", Path: "/audit/v1/session-alerts/alert_0123456789abcdef0123456789abcdef/acknowledge"},
 		{Method: "GET", Path: "/healthz"},
+		{Method: "GET", Path: "/readyz"},
 	})
 }
