@@ -306,6 +306,14 @@ jobs:
       - name: Warm workspace Go module cache
         run: GOWORK=$PWD/go.work go mod download
       - uses: ./.github/actions/setup-postgres-test
+      - name: Video restore manifest and fail-closed validator unit tests
+        run: GOWORK=$PWD/go.work go test ./services/recording-audit/video-recorder/internal/restore -count=1
+      - name: Compile PostgreSQL and S3 restore adapters
+        run: GOWORK=$PWD/go.work go test -run '^        shell: bash
+        run: |
+          source "$RUNNER_TEMP/postgres-test-env.sh"
+          deploy/docker-compose/test-video-recorder-worm.sh
+ ./services/recording-audit/video-recorder/internal/infrastructure
       - name: Real SeaweedFS WORM permissions and SIGKILL recovery
         shell: bash
         run: |
