@@ -51,10 +51,11 @@ func (v Validator) Validate(ctx context.Context,m Manifest,publicKey []byte)(Rep
  if inventoryErr!=nil{return report,fmt.Errorf("listing complete restored S3 version inventory: %w",inventoryErr)}
  report.OrphanVersions=make([]InventoryObject,0)
  inventoryByID:=make(map[string]InventoryObject,len(inventory))
- for _,item:=range inventory { if item.ObjectKey==""||item.VersionID==""||item.Size<0{return report,errors.New("restored S3 inventory contains an incomplete version")}; if item.DeleteMarker{continue};id:=item.ObjectKey+"\x00"+item.VersionID;if _,referenced:=refs[id];!referenced{report.OrphanVersions=append(report.OrphanVersions,item)} }
+ for _,item:=range inventory { if item.ObjectKey==""||item.VersionID==""||item.Size<0{return report,errors.New("restored S3 inventory contains an incomplete version")}; if item.DeleteMarker{continue};id:=item.ObjectKey+"\x00"+item.VersionID;inventoryByID[id]=item;if _,referenced:=refs[id];!referenced{report.OrphanVersions=append(report.OrphanVersions,item)} }
  seen:=make(map[string]struct{},len(m.Objects))
  for _,o:=range m.Objects {
   id:=o.ObjectKey+"\x00"+o.VersionID;seen[id]=struct{}{}
+  listed,listedOK:=inventoryByID[id];if !listedOK { report.Findings=append(report.Findings,Finding{Code:FindingMissingVersion,ObjectKey:o.ObjectKey,VersionID:o.VersionID,Detail:"exact S3 version is absent from the complete version inventory"});continue };if listed.Size!=o.Size { report.Findings=append(report.Findings,Finding{Code:FindingManifestMismatch,ObjectKey:o.ObjectKey,VersionID:o.VersionID,Detail:"S3 object size differs from signed manifest"});continue }
   digest,ok:=refs[id];if !ok { report.Findings=append(report.Findings,Finding{Code:FindingMissingVersion,ObjectKey:o.ObjectKey,VersionID:o.VersionID,Detail:"manifest object version is not referenced by restored PostgreSQL"});continue }
   if digest!=o.SHA256Ciphertext { report.Findings=append(report.Findings,Finding{Code:FindingManifestMismatch,ObjectKey:o.ObjectKey,VersionID:o.VersionID,Detail:"PostgreSQL ciphertext digest differs from signed manifest"});continue }
   data,readErr:=v.Objects.ReadVersion(ctx,o.ObjectKey,o.VersionID)
