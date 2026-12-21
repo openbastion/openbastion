@@ -23,7 +23,7 @@
 # run-setup.ps1 left to run at every start. clone starts from that image: the certificate, its
 # password, the user's password and the colour depth go to shared/run/, where run-setup.ps1 takes
 # them, instead of oem/, which a started image never reads. One base image per VERSION and installation keyboard profile; base is DEPTH 16 and SESSION none;
-# a clone may use the baked keyboard profile and set DEPTH 16 or 32 for that run (32 is allowed by policy before first logon).
+# a clone may set DEPTH 16 or 32 for that run (32 is allowed by policy before first logon).
 # The pin and the roots are known before Windows starts: nothing is learnt from the target.
 # Everything here is for one run and is never committed.
 set -euo pipefail
@@ -45,9 +45,9 @@ case "$image" in "" | base | clone) ;; *) echo "WINDOWS_IMAGE must be empty, bas
 # a domain are made while Windows installs: those targets are always installed.
 case "$image/$depth/$session/$keyboard/$domain" in
 "/"*) ;;
-base/16/none/en-US/none | base/16/none/fr-FR/none | clone/16/none/en-US/none | clone/16/none/fr-FR/none | clone/32/none/en-US/none) ;;
+base/16/none/en-US/none | base/16/none/fr-FR/none | clone/16/none/en-US/none | clone/32/none/en-US/none) ;;
 *)
-  echo "WINDOWS_IMAGE=$image is for a target with no session and no domain (base: 16 bpp, en-US or fr-FR; clone: 16 or 32 bpp, with its baked keyboard profile): not $depth $session $keyboard $domain" >&2
+  echo "WINDOWS_IMAGE=$image is for a target with no session and no domain (base: 16 bpp, en-US or fr-FR; clone: 16 or 32 bpp, en-US): not $depth $session $keyboard $domain" >&2
   exit 2
   ;;
 esac
