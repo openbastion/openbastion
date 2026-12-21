@@ -3,6 +3,10 @@ package infrastructure
 import (
  "context"
  "database/sql"
+ "encoding/hex"
+ "errors"
+
+ "github.com/openbastion/openbastion/services/recording-audit/video-recorder/internal/domain"
  "fmt"
 
  "github.com/openbastion/openbastion/services/recording-audit/video-recorder/internal/restore"
@@ -80,4 +84,24 @@ func (s *PostgresStore) ListRestoreIntents(ctx context.Context) ([]restore.Inten
 		return nil, fmt.Errorf("iterating restored video segment intents: %w", err)
 	}
 	return intents, nil
+}
+
+ 
+// AuditCheckpointProofReader verifies a video manifest head against the independently
+// persisted Audit Service checkpoint over the already configured mutual-TLS client.
+type AuditCheckpointProofReader struct {
+	Audit *AuditHTTPClient
+}
+
+func (r AuditCheckpointProofReader) VerifyProof(ctx context.Context, proof restore.ExternalProof) error {
+	if r.Audit == nil || proof.Kind != "video-checkpoint" || proof.SessionID == "" || proof.LastSequence < 1 {
+		return restore.ErrProofMissing
+	}
+	digest, err := hex.DecodeString(proof.Digest)
+	if err != nil || len(digest) != 32 {
+		return errors.New("invalid external video checkpoint digest")
+	}
+	return r.Audit.VerifyManifestCheckpoint(ctx, domain.ManifestCheckpoint{
+		SessionID: proof.SessionID, LastSequence: proof.LastSequence, HeadDigest: digest,
+	})
 }
