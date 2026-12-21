@@ -50,3 +50,34 @@ func (s *S3ObjectStore) ListObjectVersions(ctx context.Context, limit int) ([]re
  }
  return result, nil
 }
+
+ 
+// ListRestoreIntents reads every durable segment intent and its finalized VersionId, if any.
+// It is intentionally SELECT-only: restore validation never leases, recovers, abandons, or
+// updates an intent.
+func (s *PostgresStore) ListRestoreIntents(ctx context.Context) ([]restore.IntentSnapshot, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT i.intent_id, i.session_id, i.object_key,
+			encode(i.ciphertext_sha256, 'hex'), i.status, i.created_at,
+			COALESCE(s.s3_version_id, '')
+		FROM video_recording_segment_intents i
+		LEFT JOIN video_recording_segments s ON s.write_intent_id = i.intent_id
+		ORDER BY i.created_at, i.intent_id`)
+	if err != nil {
+		return nil, fmt.Errorf("querying restored video segment intents: %w", err)
+	}
+	defer rows.Close()
+	intents := make([]restore.IntentSnapshot, 0)
+	for rows.Next() {
+		var item restore.IntentSnapshot
+		if err := rows.Scan(&item.IntentID, &item.SessionID, &item.ObjectKey,
+			&item.SHA256Ciphertext, &item.Status, &item.CreatedAt, &item.VersionID); err != nil {
+			return nil, fmt.Errorf("scanning restored video segment intent: %w", err)
+		}
+		intents = append(intents, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterating restored video segment intents: %w", err)
+	}
+	return intents, nil
+}
