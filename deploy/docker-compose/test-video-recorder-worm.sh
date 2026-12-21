@@ -106,16 +106,22 @@ S3_WORM_TEST_PROVISIONER_SECRET_KEY="$provisioner_secret" \
 S3_WORM_TEST_RECORDER_ACCESS_KEY="$recorder_access" \
 S3_WORM_TEST_RECORDER_SECRET_KEY="$recorder_secret" \
 S3_WORM_TEST_RETENTION_DAYS="$VIDEO_RECORDING_RETENTION_DAYS" \
-go test ./internal/application -run '^TestCrashAfterS3PutBeforePostgresAppendLeavesDiscoverableVersion
- -count=1 -v
+TEST_DATABASE_URL="$TEST_DATABASE_URL" \
+S3_WORM_TEST_ENDPOINT="$endpoint" \
+S3_WORM_TEST_BUCKET="$bucket" \
+S3_WORM_TEST_PROVISIONER_ACCESS_KEY="$provisioner_access" \
+S3_WORM_TEST_PROVISIONER_SECRET_KEY="$provisioner_secret" \
+S3_WORM_TEST_RECORDER_ACCESS_KEY="$recorder_access" \
+S3_WORM_TEST_RECORDER_SECRET_KEY="$recorder_secret" \
+S3_WORM_TEST_RETENTION_DAYS="$VIDEO_RECORDING_RETENTION_DAYS" \
+go test ./internal/application -run '^TestCrashAfterS3PutBeforePostgresAppendLeavesDiscoverableVersion$' -count=1 -v
 
-TEST_DATABASE_URL="$TEST_DATABASE_URL" \\
-S3_WORM_TEST_ENDPOINT="$endpoint" \\
-S3_WORM_TEST_BUCKET="$bucket" \\
-S3_WORM_TEST_RECORDER_ACCESS_KEY="$recorder_access" \\
-S3_WORM_TEST_RECORDER_SECRET_KEY="$recorder_secret" \\
-S3_WORM_TEST_RESTORE_ACCESS_KEY="$restore_access" \\
-S3_WORM_TEST_RESTORE_SECRET_KEY="$restore_secret" \\
-S3_WORM_TEST_RETENTION_DAYS="$VIDEO_RECORDING_RETENTION_DAYS" \\
-go test ./internal/infrastructure -run '^TestVideoRestoreValidatorPostgreSQLAndSeaweedFSIntegration
- -count=1 -v
+TEST_DATABASE_URL="$TEST_DATABASE_URL" \
+S3_WORM_TEST_ENDPOINT="$endpoint" \
+S3_WORM_TEST_BUCKET="$bucket" \
+S3_WORM_TEST_RECORDER_ACCESS_KEY="$recorder_access" \
+S3_WORM_TEST_RECORDER_SECRET_KEY="$recorder_secret" \
+S3_WORM_TEST_RESTORE_ACCESS_KEY="$restore_access" \
+S3_WORM_TEST_RESTORE_SECRET_KEY="$restore_secret" \
+S3_WORM_TEST_RETENTION_DAYS="$VIDEO_RECORDING_RETENTION_DAYS" \
+go test ./internal/infrastructure -run '^TestVideoRestoreValidatorPostgreSQLAndSeaweedFSIntegration$' -count=1 -v
