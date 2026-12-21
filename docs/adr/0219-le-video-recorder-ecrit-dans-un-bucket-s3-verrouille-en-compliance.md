@@ -45,6 +45,7 @@ La limite est déjà explicitement relevée dans ADR-0187 et `docs/security/know
 - (+) **Mesuré sur le digest SeaweedFS 4.56 épinglé** : création d'un bucket avec `-withLock`, vérification de `Versioning: Enabled` et `Object Lock: Enabled`, configuration et relecture d'une rétention par défaut `COMPLIANCE` de 365 jours.
 - (+) **Mesuré sur le digest SeaweedFS 4.56 épinglé** : l'identité provisionneur ne peut ni lire ni écrire les objets ; l'identité Recorder ne peut pas modifier la configuration Object Lock, supprimer le bucket ou contourner la rétention. La suppression d'une version protégée est refusée, y compris avec l'en-tête Governance bypass.
 - (+) **Mesuré sur le digest SeaweedFS 4.56 épinglé** : un overwrite crée un nouveau `VersionId` sans détruire la version précédente ; un DELETE sans `VersionId` crée un delete marker, mais les versions protégées restent lisibles par leur identifiant exact.
+- (+) **Résolution d'un commit PostgreSQL ambigu** : après une erreur d'append, le Recorder relit la séquence et n'accepte le commit que si clé, `VersionId`, bornes et SHA-256 correspondent exactement. Les tests couvrent un COMMIT effectif dont la réponse est perdue.
 - (−) **La validation WORM reste partielle** : persistance/replay PostgreSQL sur une vraie restauration, crash entre écriture objet et commit SQL, et rapprochement des objets orphelins restent à tester avant une revendication de conformité globale.
 - (−) Un bucket existant ne peut pas être transformé en bucket Object Lock ; la migration et la qualification des enregistrements historiques exigent une procédure séparée.
 - (−) Le versioning augmente le volume stocké ; les versions non courantes et objets orphelins ne peuvent pas être supprimés avant expiration de leur verrou.
@@ -64,7 +65,8 @@ La limite est déjà explicitement relevée dans ADR-0187 et `docs/security/know
 | Lecture par `VersionId` et intégrité SHA-256 du segment | Validée au niveau S3 | Test réel des versions et des octets ; la chaîne PostgreSQL complète est couverte par les tests du Video Recorder. |
 | `CopyObject` et multipart upload | Validé | Test réel sur SeaweedFS 4.56 : copie depuis un VersionId explicite, nouveau VersionId, lecture exacte et rétention COMPLIANCE ; upload multipart de 17 MiB, nouveau VersionId, lecture exacte et rétention COMPLIANCE. |
 | Restauration cohérente PostgreSQL + objets S3 + manifestes + checkpoints | À tester | Exigence bloquante avant activation WORM en production. |
-| Crash, retries et rapprochement des objets orphelins | À tester | Les versions orphelines restent protégées ; aucune purge opportuniste n'est autorisée. |
+| Commit PostgreSQL ambigu après réponse réseau perdue | Validé au niveau applicatif | Relecture de la séquence et comparaison stricte clé/VersionId/bornes/SHA-256 ; test commit-effectif puis erreur simulée. |
+| Crash avant commit PostgreSQL et rapprochement des objets orphelins | À tester | Un objet sans référence SQL reste conservé ; aucune purge opportuniste n'est autorisée. |
 
 ## Alternatives envisagées
 
