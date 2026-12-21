@@ -321,4 +321,6 @@ jobs:
           rm -f "$RUNNER_TEMP/windows/ca.key" "$RUNNER_TEMP/windows/rdp.key" "$RUNNER_TEMP/windows/operator-auth"
           rm -f "$RUNNER_TEMP/windows/rdp.csr" "$RUNNER_TEMP/windows/rdp.pem" "$RUNNER_TEMP/windows/rdp.ext"
           rm -f "$RUNNER_TEMP/windows/oem/rdp.pfx" "$RUNNER_TEMP/windows/oem/rdp.pfx.pass"
+          # test.env and compose.env contain the per-run operator password; neither is an artifact.
+          rm -f "$RUNNER_TEMP/windows/test.env" "$RUNNER_TEMP/windows/compose.env"
           rm -rf "$RUNNER_TEMP/windows/shared/run"
