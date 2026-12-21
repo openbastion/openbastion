@@ -193,6 +193,20 @@ strictly read-only: it does not delete versions, markers, or change retention. T
 a review threshold, not authorization to delete; `review_after_grace` is not a deletion decision.
 COMPLIANCE-locked versions remain undeletable until their retention expires.
 
+The crash-window integration test sends SIGKILL to a child process immediately after a real S3 PUT
+and before the PostgreSQL segment append, then verifies that the exact retained version is discoverable
+by the inventory. It is opt-in and requires PostgreSQL 16 plus the disposable SeaweedFS WORM
+bucket and both identities: set `TEST_DATABASE_URL` and the `S3_WORM_TEST_*` variables shown
+above, then run:
+
+```sh
+go test ./services/recording-audit/video-recorder/internal/application \
+  -run '^TestCrashAfterS3PutBeforePostgresAppendLeavesDiscoverableVersion$' -count=1
+```
+
+This proves orphan detection after a real process exit, not automatic recovery. The command does not
+reattach or delete the object.
+
 ## Browser SSH terminal and Shadow observation (ADR-0201 / ADR-0215 / ADR-0205)
 
 The Compose stack includes a dedicated Redis service for shared Gateway attachment state.
