@@ -24,9 +24,11 @@ const (
 )
 
 type Finding struct { Code FindingCode `json:"code"`; ObjectKey string `json:"object_key,omitempty"`; VersionID string `json:"version_id,omitempty"`; Reference string `json:"reference,omitempty"`; Detail string `json:"detail"` }
-type Report struct { ManifestID string `json:"manifest_id"`; Valid bool `json:"valid"`; CheckedObjects int `json:"checked_objects"`; Findings []Finding `json:"findings"`; Signature Signature `json:"signature"` }
+type InventoryObject struct { ObjectKey string `json:"object_key"`; VersionID string `json:"version_id"`; Size int64 `json:"size"`; DeleteMarker bool `json:"delete_marker"` }
+type Report struct { ManifestID string `json:"manifest_id"`; Valid bool `json:"valid"`; CheckedObjects int `json:"checked_objects"`; Findings []Finding `json:"findings"`; OrphanVersions []InventoryObject `json:"orphan_versions"`; Signature Signature `json:"signature"` }
 
 type ObjectReader interface { ReadVersion(context.Context,string,string)([]byte,error) }
+type ObjectInventory interface { ListObjectVersions(context.Context,int)([]InventoryObject,error) }
 type SegmentCatalog interface { ReferencedVersions(context.Context)(map[string]string,[]LegacyReference,error) }
 type ProofReader interface { VerifyProof(context.Context,ExternalProof) error }
 type KeyAvailability interface { VerifyKeyVersion(context.Context,KeyVersion) error }
@@ -35,16 +37,20 @@ type LegacyReference struct { ObjectKey string; SessionID string; Reason string 
 
 func sha256Hex(b []byte) string { s:=sha256.Sum256(b); return hex.EncodeToString(s[:]) }
 
-type Validator struct { Objects ObjectReader; Catalog SegmentCatalog; Proofs ProofReader; Keys KeyAvailability; Backups BackupIdentityVerifier }
+type Validator struct { Objects ObjectReader; Inventory ObjectInventory; Catalog SegmentCatalog; Proofs ProofReader; Keys KeyAvailability; Backups BackupIdentityVerifier }
 
 func (v Validator) Validate(ctx context.Context,m Manifest,publicKey []byte)(Report,error) {
- report:=Report{ManifestID:m.ManifestID,Findings:make([]Finding,0)}
+ report:=Report{ManifestID:m.ManifestID,Findings:make([]Finding,0),OrphanVersions:make([]InventoryObject,0)}
  if err:=m.Verify(ed25519.PublicKey(publicKey));err!=nil { report.Findings=append(report.Findings,Finding{Code:FindingManifestMismatch,Detail:"manifest signature or structure is invalid"});return report,nil }
- if v.Objects==nil||v.Catalog==nil||v.Proofs==nil||v.Keys==nil||v.Backups==nil{return report,errors.New("restore validator dependencies are incomplete")}
+ if v.Objects==nil||v.Inventory==nil||v.Catalog==nil||v.Proofs==nil||v.Keys==nil||v.Backups==nil{return report,errors.New("restore validator dependencies are incomplete")}
  refs,legacy,err:=v.Catalog.ReferencedVersions(ctx);if err!=nil{return report,fmt.Errorf("loading restored PostgreSQL references: %w",err)}
  if err:=v.Backups.VerifyPostgreSQLBackup(ctx,m.PostgreSQL);err!=nil { report.Findings=append(report.Findings,Finding{Code:FindingManifestMismatch,Reference:m.PostgreSQL.BackupID,Detail:"restored PostgreSQL backup coordinates do not match the signed manifest"}) }
  if err:=v.Backups.VerifyObjectBackup(ctx,m.ObjectStore);err!=nil { report.Findings=append(report.Findings,Finding{Code:FindingManifestMismatch,Reference:m.ObjectStore.BackupID,Detail:"restored object-store coordinates do not match the signed manifest"}) }
  report.CheckedObjects=len(m.Objects)
+ inventory,inventoryErr:=v.Inventory.ListObjectVersions(ctx,100000)
+ if inventoryErr!=nil{return report,fmt.Errorf("listing complete restored S3 version inventory: %w",inventoryErr)}
+ report.OrphanVersions=make([]InventoryObject,0)
+ for _,item:=range inventory { if item.ObjectKey==""||item.VersionID==""||item.Size<0{return report,errors.New("restored S3 inventory contains an incomplete version")}; if item.DeleteMarker{continue};id:=item.ObjectKey+"\\x00"+item.VersionID;if _,referenced:=refs[id];!referenced{report.OrphanVersions=append(report.OrphanVersions,item)} }
  seen:=make(map[string]struct{},len(m.Objects))
  for _,o:=range m.Objects {
   id:=o.ObjectKey+"\x00"+o.VersionID;seen[id]=struct{}{}
