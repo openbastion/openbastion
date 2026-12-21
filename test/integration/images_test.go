@@ -189,6 +189,38 @@ func TestWindowsKerberosRuntimeWorkflowConsumesAndCleansPerRunSecrets(t *testing
 	}
 }
 
+func TestWindowsRunSetupUsesDomainOperatorForKerberosClones(t *testing.T) {
+	content, err := os.ReadFile(filepath.Join(repoRoot(t), "test/integration/testdata/rdp/windows/oem/run-setup.ps1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := string(content)
+	for _, required := range []string{
+		`if (Test-Path -LiteralPath 'C:\OEM\domain') {`,
+		`Import-Module ActiveDirectory -ErrorAction Stop`,
+		`New-ADUser -Name 'operator' -SamAccountName 'operator'`,
+		`Set-ADAccountPassword -Identity 'operator' -Reset`,
+		`-KerberosEncryptionType AES128, AES256`,
+		`Add-ADGroupMember -Identity $requiredGroup -Members 'operator'`,
+		`Set-LocalUser -Name 'operator' -Password`,
+	} {
+		if !strings.Contains(script, required) {
+			t.Errorf("Kerberos clone run setup must include %q", required)
+		}
+	}
+}
+
+func TestWindowsFreeRDPDiagnosticsDoNotBreakPipe(t *testing.T) {
+	content, err := os.ReadFile(filepath.Join(repoRoot(t), ".github/workflows/windows-rdp.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	workflow := string(content)
+	if !strings.Contains(workflow, `grep -E -i "error|fail|connect|mcs|gcc|nego|nla|credssp|exit status" | sed -n '1,80p'`) {
+		t.Fatal("FreeRDP diagnostics must consume the complete log instead of piping grep into head (SIGPIPE under pipefail)")
+	}
+}
+
 func TestWindowsRunSetupDoesNotUseSmartQuotesInPowerShellStrings(t *testing.T) {
 	content, err := os.ReadFile(filepath.Join(repoRoot(t), "test/integration/testdata/rdp/windows/oem/run-setup.ps1"))
 	if err != nil {
