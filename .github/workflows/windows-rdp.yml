@@ -67,9 +67,9 @@ jobs:
           persist-credentials: false
       - name: Validate the immutable image reference and OEM bootstrap provenance before any image is pulled
         env:
-          IMAGE_REF_2019: ghcr.io/openbastion/iso-windows/windows-server-2019@sha256:ebf59482686a0135bd8aca48cefe8ef9fa01985e8f8b692d02098cca6cd6b858
-          IMAGE_REF_2022: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:b42fada60ab79fd8bef41a4e11f2e1574e9564a82db2f3c6afccd0f66ff75dfb
-          IMAGE_REF_2022_FR: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:0413ac337a957c4c849977bd8a6884fca8212211372f8d76fd635ae223844d22
+          IMAGE_REF_2019: ghcr.io/openbastion/iso-windows/windows-server-2019@sha256:9e1c950876cfc27b97940bc82a30beaaa894938edca859d4190169fe0216e17b
+          IMAGE_REF_2022: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:14dae1c3627f058700cddbb26e0089bd0ba9b900ec5f10c25228c2940ac82978
+          IMAGE_REF_2022_FR: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:450f59272c172cf939cb9a84dca1fc8ced0fe590edcd9da35adb803e711f89cc
         run: |
           set -euo pipefail
           ref_file=test/integration/testdata/rdp/windows/runtime-image.ref
@@ -84,21 +84,30 @@ jobs:
         include:
           - version: "2019"
             depth: 16
+            session: none
             keyboard: en-US
-            image: ghcr.io/openbastion/iso-windows/windows-server-2019@sha256:ebf59482686a0135bd8aca48cefe8ef9fa01985e8f8b692d02098cca6cd6b858
+            image: ghcr.io/openbastion/iso-windows/windows-server-2019@sha256:9e1c950876cfc27b97940bc82a30beaaa894938edca859d4190169fe0216e17b
           - version: "2022"
             depth: 16
+            session: none
             keyboard: en-US
-            image: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:b42fada60ab79fd8bef41a4e11f2e1574e9564a82db2f3c6afccd0f66ff75dfb
+            image: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:14dae1c3627f058700cddbb26e0089bd0ba9b900ec5f10c25228c2940ac82978
           - version: "2022"
             depth: 32
+            session: none
             keyboard: en-US
-            image: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:b42fada60ab79fd8bef41a4e11f2e1574e9564a82db2f3c6afccd0f66ff75dfb
+            image: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:14dae1c3627f058700cddbb26e0089bd0ba9b900ec5f10c25228c2940ac82978
           - version: "2022"
             depth: 16
+            session: none
             keyboard: fr-FR
-            image: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:0413ac337a957c4c849977bd8a6884fca8212211372f8d76fd635ae223844d22
-    name: RDP against preinstalled Windows Server ${{ matrix.version }} (${{ matrix.depth }} bpp, ${{ matrix.keyboard }}) service
+            image: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:450f59272c172cf939cb9a84dca1fc8ced0fe590edcd9da35adb803e711f89cc
+          - version: "2022"
+            depth: 16
+            session: console
+            keyboard: en-US
+            image: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:14dae1c3627f058700cddbb26e0089bd0ba9b900ec5f10c25228c2940ac82978
+    name: RDP against preinstalled Windows Server ${{ matrix.version }} (${{ matrix.depth }} bpp, session ${{ matrix.session }}, ${{ matrix.keyboard }}) service
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     permissions:
@@ -150,9 +159,12 @@ jobs:
           KEYBOARD: ${{ matrix.keyboard }}
         run: |
           # The service image already contains the selected installation keyboard profile.
-          # prepare.sh generates only this run's secrets and defaults its runner-side metadata to en-US.
-          bash test/integration/testdata/rdp/windows/prepare.sh "$RUNNER_TEMP/windows" "${{ matrix.depth }}" none en-US "${{ matrix.version }}"
+          # prepare.sh generates only this run's secrets and its one-time session request.
+          bash test/integration/testdata/rdp/windows/prepare.sh "$RUNNER_TEMP/windows" "${{ matrix.depth }}" "${{ matrix.session }}" en-US "${{ matrix.version }}"
           sed -i "s/^RDP_WINDOWS_KEYBOARD=.*/RDP_WINDOWS_KEYBOARD=$KEYBOARD/" "$RUNNER_TEMP/windows/test.env"
+          # Console clones need one extra Windows reboot to open the per-run operator desktop.
+          # Give that two-stage startup more room than the no-session clone baseline.
+          if [ "${{ matrix.session }}" = console ]; then echo 'RDP_WINDOWS_READY_GRACE=15m' >> "$RUNNER_TEMP/windows/test.env"; fi
       - name: Transfer the ephemeral setup material to the Windows service
         env:
           WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
@@ -218,8 +230,8 @@ jobs:
           RDP_WINDOWS_FREERDP_RECORD="$RUNNER_TEMP/windows/freerdp/freerdp.dump" \
             go test ./pkg/rdp -run "$RDP_WINDOWS_ISOLATION" -v -count=1 -timeout=30m
       # The protocol-isolation probes authenticate several deliberately different RDP handshakes.
-      # Some Windows Server 2022 runs retain their disconnected interactive session; clear it before
-      # the normal journeys, which explicitly assert a fresh Windows logon notification.
+      # Clear their disconnected RDP sessions before normal journeys. On the console profile, keep
+      # the operator's console session: it is the target of the takeover tests.
       - name: Log off sessions opened by protocol isolation
         env:
           WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
@@ -231,7 +243,10 @@ jobs:
           request="$RDP_WINDOWS_SHARED/logoff-request"
           done="$RDP_WINDOWS_SHARED/logoff-done.txt"
           error="$RDP_WINDOWS_SHARED/logoff-error.txt"
-          rm -f "$request" "$done" "$error"
+          exclude_console="$RDP_WINDOWS_SHARED/logoff-exclude-console"
+          rm -f "$request" "$done" "$error" "$exclude_console"
+          if [[ "$RDP_WINDOWS_SESSION" == console ]]; then touch "$exclude_console"; fi
+          trap 'rm -f "$exclude_console"' EXIT
           printf '%s\n' "$request_id" > "$request"
           deadline=$((SECONDS + 90))
           while (( SECONDS < deadline )); do
@@ -291,23 +306,23 @@ jobs:
       # Keep the same recording and real-browser acceptance suites as the historical workflow.
       # The Windows service remains alive; the share synchronizer continues in the background.
       - name: PostgreSQL for recording and browser acceptance suites
-        if: ${{ matrix.version == '2022' && matrix.depth == 16 && matrix.keyboard == 'en-US' }}
+        if: ${{ matrix.version == '2022' && matrix.depth == 16 && matrix.session == 'none' && matrix.keyboard == 'en-US' }}
         run: |
           set -euo pipefail
           docker build -f deploy/docker-compose/postgres/Dockerfile -t openbastion-postgres:ci .
           bash scripts/ci/start-postgres.sh
       - name: Node.js for the Admin UI browser suite
-        if: ${{ matrix.version == '2022' && matrix.depth == 16 && matrix.keyboard == 'en-US' }}
+        if: ${{ matrix.version == '2022' && matrix.depth == 16 && matrix.session == 'none' && matrix.keyboard == 'en-US' }}
         uses: ./.github/actions/setup-node
         with:
           node-version: "24.21.0"
       - name: Build Admin UI for the browser acceptance suites
-        if: ${{ matrix.version == '2022' && matrix.depth == 16 && matrix.keyboard == 'en-US' }}
+        if: ${{ matrix.version == '2022' && matrix.depth == 16 && matrix.session == 'none' && matrix.keyboard == 'en-US' }}
         run: make ui-build
       # Keep the same synchronizer process alive across every suite. Restarting it here would
       # forget which one-shot requests the guest already consumed and could replay a stale logoff.
       - name: Verify Windows share synchronization is still running
-        if: ${{ matrix.version == '2022' && matrix.depth == 16 && matrix.keyboard == 'en-US' }}
+        if: ${{ matrix.version == '2022' && matrix.depth == 16 && matrix.session == 'none' && matrix.keyboard == 'en-US' }}
         run: |
           set -euo pipefail
           pid_file="$RUNNER_TEMP/windows/share-sync.pid"
@@ -319,7 +334,7 @@ jobs:
             exit 1
           fi
       - name: RDP recording and replay against the runtime Windows service
-        if: ${{ matrix.version == '2022' && matrix.depth == 16 && matrix.keyboard == 'en-US' }}
+        if: ${{ matrix.version == '2022' && matrix.depth == 16 && matrix.session == 'none' && matrix.keyboard == 'en-US' }}
         env:
           WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
         run: |
@@ -332,7 +347,7 @@ jobs:
           export RDP_WINDOWS_GUEST_STATE="$GITHUB_WORKSPACE/test/integration/testdata/rdp/windows/guest-state.sh"
           RDP_INTEROP=1 go test ./services/proxy/rdp-vnc-proxy/internal/interfaces/ -run '^TestRDPRecording' -v -count=1 -timeout=15m
       - name: RDP resize in a headless browser
-        if: ${{ matrix.version == '2022' && matrix.depth == 16 && matrix.keyboard == 'en-US' }}
+        if: ${{ matrix.version == '2022' && matrix.depth == 16 && matrix.session == 'none' && matrix.keyboard == 'en-US' }}
         env:
           WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
         run: |
@@ -342,7 +357,7 @@ jobs:
           export RDP_WINDOWS_CONTAINER="$WINDOWS_SERVICE_ID"
           go test ./test/integration/ -run 'TestScreenFlow_RDPResizeInAHeadlessBrowser' -v -count=1 -timeout=20m
       - name: RDP clipboard in a headless browser
-        if: ${{ matrix.version == '2022' && matrix.depth == 16 && matrix.keyboard == 'en-US' }}
+        if: ${{ matrix.version == '2022' && matrix.depth == 16 && matrix.session == 'none' && matrix.keyboard == 'en-US' }}
         env:
           WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
         run: |
@@ -352,7 +367,7 @@ jobs:
           export RDP_WINDOWS_CONTAINER="$WINDOWS_SERVICE_ID"
           go test ./test/integration/ -run 'TestScreenFlow_RDPClipboardInAHeadlessBrowser' -v -count=1 -timeout=20m
       - name: Operator paste in a headless browser
-        if: ${{ matrix.version == '2022' && matrix.depth == 16 && matrix.keyboard == 'en-US' }}
+        if: ${{ matrix.version == '2022' && matrix.depth == 16 && matrix.session == 'none' && matrix.keyboard == 'en-US' }}
         env:
           WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
         run: |
@@ -362,7 +377,7 @@ jobs:
           export RDP_WINDOWS_CONTAINER="$WINDOWS_SERVICE_ID"
           go test ./test/integration/ -run 'TestScreenFlow_RDPOperatorPasteInAHeadlessBrowser' -v -count=1 -timeout=20m
       - name: RDP graphics pipeline in a headless browser
-        if: ${{ matrix.version == '2022' && matrix.depth == 16 && matrix.keyboard == 'en-US' }}
+        if: ${{ matrix.version == '2022' && matrix.depth == 16 && matrix.session == 'none' && matrix.keyboard == 'en-US' }}
         env:
           WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
         run: |
@@ -372,7 +387,7 @@ jobs:
           export RDP_WINDOWS_CONTAINER="$WINDOWS_SERVICE_ID"
           go test ./test/integration/ -run 'TestScreenFlow_RDPGraphicsPipelineInAHeadlessBrowser' -v -count=1 -timeout=20m
       - name: RDP screen choice in a headless browser
-        if: ${{ matrix.version == '2022' && matrix.depth == 16 && matrix.keyboard == 'en-US' }}
+        if: ${{ matrix.version == '2022' && matrix.depth == 16 && matrix.session == 'none' && matrix.keyboard == 'en-US' }}
         env:
           WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
         run: |
@@ -480,7 +495,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: windows-rdp-runtime-${{ matrix.version }}-${{ matrix.depth }}bpp-${{ matrix.keyboard }}
+          name: windows-rdp-runtime-${{ matrix.version }}-${{ matrix.depth }}bpp-${{ matrix.session }}-${{ matrix.keyboard }}
           path: ${{ runner.temp }}/windows/dump/
           if-no-files-found: ignore
           retention-days: 14
@@ -490,439 +505,10 @@ jobs:
           rm -f "$RUNNER_TEMP/windows/ca.key" "$RUNNER_TEMP/windows/rdp.key" "$RUNNER_TEMP/windows/operator-auth"
           rm -f "$RUNNER_TEMP/windows/rdp.csr" "$RUNNER_TEMP/windows/rdp.pem" "$RUNNER_TEMP/windows/rdp.ext"
           rm -f "$RUNNER_TEMP/windows/oem/rdp.pfx" "$RUNNER_TEMP/windows/oem/rdp.pfx.pass"
+          # test.env and compose.env contain the per-run operator password; neither is an artifact.
+          rm -f "$RUNNER_TEMP/windows/test.env" "$RUNNER_TEMP/windows/compose.env"
           rm -rf "$RUNNER_TEMP/windows/shared/run"
 
-  windows-extended:
-    # The console session still requires install-time lifecycle support; the fr-FR keyboard profile now runs on a preinstalled service above.
-    name: RDP install-time profile against Windows Server ${{ matrix.version }} (${{ matrix.depth }} bpp, session ${{ matrix.session }}${{ matrix.keyboard != 'en-US' && format(', {0}', matrix.keyboard) || '' }})
-    runs-on: ubuntu-24.04
-    timeout-minutes: 150
-    # packages: read, to pull the base image a clone starts from (ADR-0173).
-    permissions:
-      contents: read
-      packages: read
-    strategy:
-      fail-fast: false
-      matrix:
-        depth: [16, 32]
-        session: [none]
-        # A dimension, not a key added by include: an include that matches a combination and only
-        # adds a key merges into it instead of making a job of its own.
-        keyboard: [en-US]
-        version: ["2022"]
-        # The profiles supported by preinstalled runtime images now run as native services above. Keep only the profiles whose
-        # install-time configuration is not yet represented by a preinstalled runtime image.
-        exclude:
-          - depth: 16
-            session: none
-            keyboard: en-US
-            version: "2022"
-          - depth: 32
-            session: none
-            keyboard: en-US
-            version: "2022"
-        # The session dockur opens at the console for the user, kept: taking it over by RDP.
-        include:
-          - depth: 16
-            session: console
-            keyboard: en-US
-            version: "2022"
-    env:
-      DEPTH: ${{ matrix.depth }}
-      SESSION: ${{ matrix.session }}
-      KEYBOARD: ${{ matrix.keyboard || 'en-US' }}
-      WINDOWS_VERSION: ${{ matrix.version || '2022' }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: KVM
-        run: |
-          if [ ! -e /dev/kvm ]; then echo "::error::this runner has no /dev/kvm: dockur/windows cannot run here"; exit 1; fi
-          ls -l /dev/kvm
-      - name: Disk for a 6 GB ISO and a 40 GB disk
-        # The toolchains the runner image carries and this job does not use.
-        run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
-          df -h / "$RUNNER_TEMP"
-      # ADR-0173: the 16-bpp, no-session, en-US target may start from the pinned base image.
-      # The 32-bpp case is installed from scratch: its maximum-depth policy must be present before
-      # the first RDP session, not applied to an already-booted clone.
-      # The console session and another keyboard are installed too. Secrets are always per-run.
-      - name: Installed or cloned
-        id: base
-        run: |
-          ref=$(awk -v v="$WINDOWS_VERSION" '!/^#/ && $1 == v {print $2; exit}' test/integration/testdata/rdp/windows/base-image.ref)
-          image=
-          if [ -n "$ref" ] && [ "$DEPTH" = 16 ] && [ "$SESSION" = none ] && [ "$KEYBOARD" = en-US ]; then image=clone; fi
-          echo "image=$image" >> "$GITHUB_OUTPUT"
-          echo "ref=$ref" >> "$GITHUB_OUTPUT"
-          if [ -n "$image" ]; then echo "Windows Server $WINDOWS_VERSION cloned from $ref"; else echo "Windows Server $WINDOWS_VERSION installed by this run"; fi
-      - name: "Prepare the target (authority, certificate, password: for this run only)"
-        if: ${{ success() }}
-        env:
-          WINDOWS_IMAGE: ${{ steps.base.outputs.image }}
-        run: bash test/integration/testdata/rdp/windows/prepare.sh "$RUNNER_TEMP/windows" "$DEPTH" "$SESSION" "$KEYBOARD" "$WINDOWS_VERSION"
-      # The installation media from the cache, if it is the pinned one (ADR-0171).
-      - name: Windows installation media from the cache
-        if: ${{ success() && steps.base.outputs.image != 'clone' }}
-        uses: ./.github/actions/windows-iso
-        with:
-          mode: restore
-          dir: ${{ runner.temp }}/windows
-          version: ${{ env.WINDOWS_VERSION }}
-      # ADR-0173: the clone is pulled, unpacked and started in the background, while the step below
-      # builds the code; the clone is ready about a minute after it starts, so the build, not
-      # Windows, is what the tests wait for. "The clone, pulled and started" waits for it.
-      - name: The base image, pulled by its digest and started, in the background
-        if: ${{ success() && steps.base.outputs.image == 'clone' }}
-        env:
-          REF: ${{ steps.base.outputs.ref }}
-          # The package grants this repository Actions read access; use the job-scoped token
-          # instead of a separately managed PAT whose scopes can differ from the package grant.
-          GHCR_USERNAME: ${{ github.actor }}
-          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USERNAME" --password-stdin
-          (
-            start=$(date +%s)
-            if bash test/integration/testdata/rdp/windows/image.sh unpack "$REF" "$RUNNER_TEMP/windows/storage"; then
-              echo "pulled and unpacked in $(( $(date +%s) - start )) s"
-              sudo du -sh "$RUNNER_TEMP/windows/storage"
-              docker compose --env-file "$RUNNER_TEMP/windows/compose.env" -f test/integration/testdata/rdp/windows/docker-compose.yml up -d
-              echo $? > "$RUNNER_TEMP/clone.rc"
-            else
-              # What the registry itself answers this run's token: "denied" or "unauthorized" is an
-              # access the package does not give this repository; "manifest unknown" with the tag
-              # listed is a digest the registry does not hold. The token is masked, never printed.
-              repo=${REF#ghcr.io/}; repo=${repo%@*}
-              bearer=$(curl -s -u "$GHCR_USERNAME:$GHCR_TOKEN" "https://ghcr.io/token?service=ghcr.io&scope=repository:$repo:pull" | jq -r '.token // empty')
-              echo "::add-mask::$bearer"
-              for path in "manifests/${REF#*@}" tags/list; do
-                code=$(curl -s -o "$RUNNER_TEMP/registry.json" -w '%{http_code}' -H "Authorization: Bearer $bearer" \
-                  -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json' \
-                  "https://ghcr.io/v2/$repo/$path")
-                echo "registry, $path: HTTP $code $(jq -c '.errors // .tags // .mediaType' "$RUNNER_TEMP/registry.json" 2>/dev/null | head -c 400)"
-              done
-              echo 1 > "$RUNNER_TEMP/clone.rc"
-            fi
-          ) > "$RUNNER_TEMP/clone.log" 2>&1 &
-      - name: Start Windows
-        id: windows_start
-        if: ${{ success() && steps.base.outputs.image != 'clone' }}
-        run: docker compose --env-file "$RUNNER_TEMP/windows/compose.env" -f test/integration/testdata/rdp/windows/docker-compose.yml up -d
-      # Windows installs for about six minutes (measured on 6 December 2026): everything that does not
-      # need it runs meanwhile, instead of before it (ADR-0071).
-      - uses: ./.github/actions/setup-go
-        with:
-          go-version: ${{ env.GO_VERSION }}
-      # The same client against FreeRDP 3 (ADR-0071): a change made for Windows must not break what
-      # works already. It runs nowhere else in CI, and once per run is enough: in the 32-bpp job alone.
-      - name: RDP against FreeRDP
-        if: ${{ !cancelled() && matrix.depth == 32 && steps.windows_start.outcome == 'success' }}
-        run: make test-rdp-interop
-      - name: PostgreSQL for the Video Recorder and reference browser suite
-        if: ${{ success() && matrix.version == '2022' && matrix.depth == 16 && matrix.session == 'none' && matrix.keyboard == 'en-US' }}
-        run: |
-          docker build -f deploy/docker-compose/postgres/Dockerfile -t openbastion-postgres:ci .
-          bash scripts/ci/start-postgres.sh
-      # All workflows share this version-keyed cache; the tools are installed only on a cache miss.
-      - uses: ./.github/actions/setup-proto-tools
-        if: ${{ success() }}
-        with:
-          go-version: ${{ env.GO_VERSION }}
-      - name: Build Go code while Windows installs
-        if: ${{ success() }}
-        run: |
-          # The Protobuf contracts are not in git (*.pb.go); compile services and test packages once.
-          make proto-gen build
-          go test -count=1 -run '^$' ./services/proxy/rdp-vnc-proxy/internal/engine/ ./services/proxy/rdp-vnc-proxy/internal/interfaces/
-          if [[ "$WINDOWS_VERSION" == 2022 && "$DEPTH" == 16 && "$SESSION" == none && "$KEYBOARD" == en-US ]]; then
-            go test -count=1 -run '^$' ./test/integration/
-          fi
-      # Full browser and recording flows are expensive and validate the same Windows target path.
-      # Run them once against the canonical 2022/16-bpp/no-session/en-US target; other matrix jobs
-      # retain real Windows protocol, isolation, and extended-mouse coverage for their own variant.
-      - name: Node.js for the reference browser suite
-        if: ${{ success() && matrix.version == '2022' && matrix.depth == 16 && matrix.session == 'none' && matrix.keyboard == 'en-US' }}
-        uses: ./.github/actions/setup-node
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-      - name: Build Admin UI for the reference browser suite
-        if: ${{ success() && matrix.version == '2022' && matrix.depth == 16 && matrix.session == 'none' && matrix.keyboard == 'en-US' }}
-        run: make ui-build
-      - name: The clone, pulled and started
-        id: clone_ready
-        if: ${{ success() && steps.base.outputs.image == 'clone' }}
-        timeout-minutes: 20
-        run: |
-          start=$(date +%s)
-          until [ -f "$RUNNER_TEMP/clone.rc" ]; do sleep 5; done
-          echo "waited $(( $(date +%s) - start )) s after the build"
-          cat "$RUNNER_TEMP/clone.log"
-          exit "$(cat "$RUNNER_TEMP/clone.rc")"
-      # A successful docker compose up only starts the VM; it does not mean Windows has booted.
-      # run-setup.ps1 consumes this run's secrets, installs the pinned certificate, restarts
-      # TermService and exports rdp-ready.txt only after the target is ready. Wait for that guest
-      # marker before checking the share or starting any RDP journey.
-      - name: The cloned Windows target is ready
-        if: ${{ !cancelled() && steps.base.outputs.image == 'clone' }}
-        timeout-minutes: 25
-        run: |
-          shared="$RUNNER_TEMP/windows/shared"
-          deadline=$((SECONDS + 1200))
-          while [ ! -s "$shared/rdp-ready.txt" ]; do
-            if (( SECONDS >= deadline )); then
-              echo "::error::the clone did not export rdp-ready.txt within 20 minutes"
-              for file in run-setup.log guest-pulse.txt export-status.txt; do
-                if [ -s "$shared/$file" ]; then echo "--- $file ---"; tail -n 80 "$shared/$file"; fi
-              done
-              exit 1
-            fi
-            sleep 10
-          done
-          echo "Windows exported its post-restart readiness marker:"
-          cat "$shared/rdp-ready.txt"
-          # Match windowsCloneSessionSettle in the Go interop target: TermService can be ready
-          # before Winlogon has finished tearing down the startup console session.
-          echo "letting the startup logoff settle for 3 minutes before the first RDP journey"
-          sleep 180
-      # ADR-0173: this check is deliberately after the guest's readiness marker, not after
-      # docker compose up. run-setup.ps1 removes the per-run secrets before publishing that marker.
-      - name: The clone took its secrets off the share
-        if: ${{ !cancelled() && steps.base.outputs.image == 'clone' }}
-        run: |
-          left=$(sudo ls -A "$RUNNER_TEMP/windows/shared/run" 2>/dev/null | tr '\n' ' ')
-          if [ -n "$left" ]; then echo "::error::left on the share after clone readiness: $left"; exit 1; fi
-          echo "nothing left on the share"
-      # Wait for the pinned certificate and rdp-ready marker before protocol-isolation tests.
-      # pkg/rdp tests connect directly and do not call the engine package's windowsTarget helper.
-      - name: Wait for Windows RDP readiness
-        if: ${{ !cancelled() && (steps.windows_start.outcome == 'success' || steps.clone_ready.outcome == 'success') }}
-        run: |
-          set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
-          export RDP_WINDOWS_GUEST_STATE="$GITHUB_WORKSPACE/test/integration/testdata/rdp/windows/guest-state.sh"
-          go test ./services/proxy/rdp-vnc-proxy/internal/engine/ -run '^TestRDPWindows_Ready' -v -count=1 -timeout=100m
-      # Run protocol-isolation diagnostics before the broad interop suite: reactivation must see a
-      # clean Windows session/graphics stack, not one already churned by the preceding RDP scenarios.
-      # Runs #16 to #32 settled CredSSP, TLS, the Connect-Initial and the Confirm Active (ADR-0071):
-      # only the connection sequence runs by default, before the reference clients (run #34: after
-      # them, Windows answered no X.224 request); every TestRDPWindowsIsolation test stays in
-      # pkg/rdp, for a dispatch with this pattern widened.
-      - name: Isolate what Windows refuses after CredSSP
-        if: ${{ !cancelled() && (steps.windows_start.outcome == 'success' || steps.clone_ready.outcome == 'success') }}
-        env:
-          RDP_WINDOWS_ISOLATION: ${{ inputs.isolation || 'TestRDPWindowsIsolation_(ConnectionSequence|Reconnect|Reactivation|MouseXSlowPath|MouseRelativeFastAndSlowPath)$' }}
-        run: |
-          set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
-          RDP_WINDOWS_FREERDP_RECORD="$RUNNER_TEMP/windows/freerdp/freerdp.dump" \
-            go test ./pkg/rdp -run "$RDP_WINDOWS_ISOLATION" -v -count=1 -timeout=30m
-      # Run the non-destructive Windows desktop suite first, on the clean post-boot session.
-      # Go orders tests by name, so the logoff test is gated out here and run as a separate final
-      # session journey below, after browser and reference-client tests have finished.
-      - name: RDP against Windows
-        if: ${{ success() }}
-        run: |
-          set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
-          # The virtual machine's state at the moment a test fails, not minutes later (CI instability
-          # "B", the target lost during the measure): guest_state_test.go calls it, three times at most.
-          export RDP_WINDOWS_GUEST_STATE="$GITHUB_WORKSPACE/test/integration/testdata/rdp/windows/guest-state.sh"
-          make test-rdp-windows
-      # ADR-0173: inspect the share even when an RDP test failed; a secret left behind
-      # would be visible to the next reader of the shared runner volume.
-      - name: The clone took its secrets off the share after the RDP suite
-        if: ${{ always() && steps.base.outputs.image == 'clone' }}
-        run: |
-          left=$(sudo ls -A "$RUNNER_TEMP/windows/shared/run" 2>/dev/null | tr '\n' ' ')
-          if [ -n "$left" ]; then echo "::error::left on the share after the RDP suite: $left"; exit 1; fi
-          echo "nothing left on the share"
-      # ADR-0071: the recording against Windows. The proxy's real server with the RDP codec, the real
-      # Video Recorder on PostgreSQL: what the operator saw is, to the byte, what an auditor replays.
-      - name: RDP recording against Windows
-        if: ${{ success() && matrix.version == '2022' && matrix.depth == 16 && matrix.session == 'none' && matrix.keyboard == 'en-US' }}
-        run: |
-          source "$RUNNER_TEMP/postgres-test-env.sh"
-          set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
-          go test ./services/proxy/rdp-vnc-proxy/internal/interfaces/ -run TestRDPRecording -v -count=1 -timeout=15m
-      # ADR-0095, increment 5: the resize in a real browser. The eight services on real processes,
-      # SCREEN_RESIZE on, the Admin UI served by the Gateway, and the runner's own Chrome, headless,
-      # driven by the DevTools Protocol: it logs in, opens the screen, and is resized twice; the
-      # remote desktop must follow. Its screenshots join the dump (browser-resize-*.png).
-      - name: The resize in a headless browser
-        if: ${{ success() && matrix.version == '2022' && matrix.depth == 16 && matrix.session == 'none' && matrix.keyboard == 'en-US' }}
-        run: |
-          source "$RUNNER_TEMP/postgres-test-env.sh"
-          set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
-          go test ./test/integration/ -run TestScreenFlow_RDPResizeInAHeadlessBrowser -v -count=1 -timeout=20m
-      # ADR-0096, increment 5: the clipboard in a real browser. SCREEN_CLIPBOARD on, both rights for
-      # the operator: a text pasted through the page into Notepad, copied back and shown by the page,
-      # then both transfers found in the replay and in the audit (browser-clipboard-*.png).
-      - name: The clipboard in a headless browser
-        if: ${{ success() && matrix.version == '2022' && matrix.depth == 16 && matrix.session == 'none' && matrix.keyboard == 'en-US' }}
-        run: |
-          source "$RUNNER_TEMP/postgres-test-env.sh"
-          set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
-          go test ./test/integration/ -run TestScreenFlow_RDPClipboardInAHeadlessBrowser -v -count=1 -timeout=20m
-      # ADR-0133 over RDP: an operator's password, made up and worthless, typed by the proxy from the
-      # page's button into Notepad, copied back through the clipboard panel and shown by the page;
-      # the recording keeps only its salted fingerprint (browser-paste-*.png).
-      - name: An operator's password typed from the page
-        if: ${{ success() && matrix.version == '2022' && matrix.depth == 16 && matrix.session == 'none' && matrix.keyboard == 'en-US' }}
-        run: |
-          source "$RUNNER_TEMP/postgres-test-env.sh"
-          set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
-          go test ./test/integration/ -run TestScreenFlow_RDPOperatorPasteInAHeadlessBrowser -v -count=1 -timeout=20m
-      # ADR-0101, before SCREEN_RDPGFX is on by default: the graphics pipeline in a real browser. The
-      # screen through the pipeline, keys into Notepad, the proxy's word that the target opened it and
-      # how many frames it carried, then the replay through the public API (browser-graphics-*.png).
-      - name: The graphics pipeline in a headless browser
-        if: ${{ success() && matrix.version == '2022' && matrix.depth == 16 && matrix.session == 'none' && matrix.keyboard == 'en-US' }}
-        run: |
-          source "$RUNNER_TEMP/postgres-test-env.sh"
-          set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
-          go test ./test/integration/ -run TestScreenFlow_RDPGraphicsPipelineInAHeadlessBrowser -v -count=1 -timeout=20m
-      # ADR-0132, increment 4: the operator's screen choice in a real browser. The account allows the
-      # bitmap channel only (graphics refused, 403); bitmap and 16 bits chosen in the page, keys into
-      # Notepad, the proxy's word on what was asked and what the target chose, no pipeline offered,
-      # then the replay through the public API (browser-choice-*.png).
-      - name: The screen choice in a headless browser
-        if: ${{ success() && matrix.version == '2022' && matrix.depth == 16 && matrix.session == 'none' && matrix.keyboard == 'en-US' }}
-        run: |
-          source "$RUNNER_TEMP/postgres-test-env.sh"
-          set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
-          go test ./test/integration/ -run TestScreenFlow_RDPScreenChoiceInAHeadlessBrowser -v -count=1 -timeout=20m
-      # ADR-0150: extended side buttons use MOUSEX independently from Fast-Path Input2.
-      # This is an independent diagnostic suite: it may run after the main RDP test fails, but only
-      # when the Windows VM actually started. A failed VM startup skips all Windows-dependent tests.
-      - name: Extended mouse buttons against Windows
-        if: ${{ !cancelled() && (steps.windows_start.outcome == 'success' || steps.clone_ready.outcome == 'success') }}
-        run: |
-          set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
-          go test ./services/proxy/rdp-vnc-proxy/internal/engine/ -run '^TestRDPWindows_ExtendedMouseButtons$' -v -count=1 -timeout=20m
-      # Reference clients are diagnostics: they run after an RDP test failure only if the VM started.
-      # A reference client on the same machine (ADR-0071): run #21 had FreeRDP open a full session.
-      # Its log is in the artifact; its PDUs, recorded in clear for the isolation that follows (it
-      # sends FreeRDP's own Connect-Initial after this client's CredSSP), hold the password and
-      # stay outside the artifact.
-      - name: FreeRDP against Windows
-        if: ${{ !cancelled() && (steps.windows_start.outcome == 'success' || steps.clone_ready.outcome == 'success') }}
-        run: |
-          set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
-          docker build -q -t openbastion-rdp-reference-client test/integration/testdata/rdp/windows/client
-          mkdir -p "$RUNNER_TEMP/windows/freerdp"
-          docker run --rm --network host --add-host "$RDP_WINDOWS_SERVER_NAME:127.0.0.1" \
-            -v "$RDP_WINDOWS_CA_FILE:/usr/local/share/ca-certificates/rdp-test.crt:ro" \
-            -v "$RDP_WINDOWS_AUTH_FILE:/run/secrets/rdp-auth:ro" \
-            -v "$RUNNER_TEMP/windows/freerdp:/out" -e RDP_RECORD=/out/freerdp.dump \
-            -e RDP_HOST="$RDP_WINDOWS_SERVER_NAME:3389" -e RDP_USER="$RDP_WINDOWS_USER" -e RDP_AUTH_FILE=/run/secrets/rdp-auth \
-            openbastion-rdp-reference-client > "$RDP_WINDOWS_DUMP/freerdp-client.log" 2>&1 || true
-          sudo chmod -R a+rX "$RUNNER_TEMP/windows/freerdp"
-          grep -v -i "password" "$RDP_WINDOWS_DUMP/freerdp-client.log" | grep -E -i "error|fail|connect|mcs|gcc|nego|nla|credssp|exit status" | head -80
-      # A second reference client, in Go like this one (ADR-0071): gopher-rdp, at a pinned commit,
-      # read before being pinned. If it gets a session, Go's TLS stack is not the cause.
-      - name: gopher-rdp against Windows
-        if: ${{ !cancelled() && (steps.windows_start.outcome == 'success' || steps.clone_ready.outcome == 'success') }}
-        run: |
-          set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
-          bash test/integration/testdata/rdp/windows/gopher-rdp.sh "$RUNNER_TEMP/windows/gopher-rdp" "$RDP_WINDOWS_DUMP"
-      # This test deliberately logs off the active user. Run it last: subsequent RDP journeys
-      # otherwise race Winlogon's next logon and inherit a half-initialized desktop.
-      - name: Log off the Windows session after all RDP journeys
-        if: ${{ !cancelled() }}
-        env:
-          RDP_WINDOWS_RUN_DESTRUCTIVE_LOGOFF: "1"
-        run: |
-          set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
-          go test ./services/proxy/rdp-vnc-proxy/internal/engine/ -run '^TestRDPWindows_LogoffEndsTheSession$' -v -count=1 -timeout=10m
-      # ADR-0071: what Windows refuses after CredSSP — one case per fresh connection: blocks and
-      # parameters of the Connect-Initial (MS-RDPBCGR §4.1.3), then authInfo (a refused one as the
-      # counter-proof, the TSPasswordCreds domain, TLS 1.2). The tables are in the artifact.
-      # rdp-setup.ps1 copies the RDP event logs every 30 s: wait for the copy that follows the last
-      # connection, then keep them with the rest. Absent if the share did not work.
-      - name: What Windows logged
-        if: always()
-        run: |
-          # The first copy after this step began follows the last connection: 45 s at most.
-          status="$RUNNER_TEMP/windows/shared/export-status.txt"
-          before=$(sudo stat -c %Y "$status" 2>/dev/null || echo 0)
-          for _ in $(seq 1 45); do
-            [ "$(sudo stat -c %Y "$status" 2>/dev/null || echo 0)" -gt "$before" ] && break
-            sleep 1
-          done
-          mkdir -p "$RUNNER_TEMP/windows/dump/events"
-          sudo cp -r "$RUNNER_TEMP/windows/shared/." "$RUNNER_TEMP/windows/dump/events/" || true
-          sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/windows/dump/events"
-          ls -l "$RUNNER_TEMP/windows/dump/events"
-          for f in "$RUNNER_TEMP"/windows/dump/events/*RdpCoreTS_Operational.txt "$RUNNER_TEMP"/windows/dump/events/System-rdp.txt; do
-            if [ -f "$f" ]; then echo "== $f"; head -c 6000 "$f"; fi
-          done
-          # The destructive logoff is now the last session journey: after the last event 23,
-          # there must be no later logon (21) or EvLogon transition error (36). This verifies that
-          # no later test inherited a desktop while Winlogon was still tearing it down.
-          lsm="$RUNNER_TEMP/windows/dump/events/Microsoft-Windows-TerminalServices-LocalSessionManager_Operational.xml"
-          if [ -f "$lsm" ]; then
-            echo "== LocalSessionManager since the last logoff (event 23): logons (21), transition errors (36)"
-            sed 's#</Event>#&\n#g' "$lsm" | grep -E '<EventID>(21|23|36)</EventID>' | while IFS= read -r e; do
-              id=$(sed -nE 's/.*<EventID>([0-9]+)<.*/\1/p' <<<"$e")
-              at=$(sed -nE "s/.*SystemTime='([^.']+\.[0-9]{3}).*/\1/p" <<<"$e")
-              session=$(sed -nE "s/.*(SessionId'>|<SessionID>|<Session>)([0-9]+).*/\2/p" <<<"$e")
-              state=$(sed -nE "s/.*StateName'>([^<]*)<.*EventName'>([^<]*)<.*/: \1 <- \2/p" <<<"$e")
-              echo "${at}Z event $id, session $session$state"
-            done | sort > "$RUNNER_TEMP/lsm.txt"
-            awk '/ event 23,/ {n = NR} {line[NR] = $0}
-              END {
-                for (i = (n ? n : 1); i <= NR; i++) print line[i]
-                for (i = (n ? n : 1); i <= NR; i++) if (line[i] ~ / event 21,/) {
-                  split(line[i], a, "session "); s = a[2]
-                  for (j = (n ? n : 1); j < i; j++) if (index(line[j], " event 36, session " s ":")) c++
-                  print "transition errors (36) on session " s " before its logon (21): " c + 0
-                  exit
-                }
-                print "no logon (21) since the last logoff"
-              }' "$RUNNER_TEMP/lsm.txt"
-            echo "event 36 on EvLogon since the last logoff: $(awk '/ event 23,/ {c = 0} /<- EvLogon$/ {c++} END {print c + 0}' "$RUNNER_TEMP/lsm.txt")"
-          fi
-      # The virtual machine itself, whatever RDP says (ADR-0071, CI instability: Windows lost during
-      # the measure or after the logoff, a session without a frame): its screen as QEMU's own VNC
-      # console shows it (port 5900 inside the container, no authentication, never published), and
-      # where QEMU's monitor is, from its command line. On every run: a green one says it works.
-      - name: The virtual machine's screen and state
-        if: always()
-        run: |
-          docker exec openbastion-rdp-windows bash -c 'tr "\0" " " < /proc/$(pgrep -f qemu-system | head -1)/cmdline | grep -oE -- "-(monitor|qmp|chardev|vnc) [^ ]+"' || true
-          # The same capture the tests take on failure, on every run: a green one proves it works.
-          report=$(test/integration/testdata/rdp/windows/guest-state.sh "$RUNNER_TEMP/windows/dump" guest-screen) || true
-          cat "$report" 2>/dev/null || true
-      - name: What Windows showed
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: windows-rdp-screens-${{ matrix.version }}-${{ matrix.depth }}bpp-${{ matrix.session }}-${{ matrix.keyboard || 'en-US' }}
-          path: ${{ runner.temp }}/windows/dump/
-          if-no-files-found: ignore
-          retention-days: 14
-      # dockur's steps, timed: where an installation's minutes went. Like the two captures above, on
-      # every run, cancelled or out of time included — the slow run is the one that needs them.
-      - name: The virtual machine's log
-        if: always()
-        run: docker logs --timestamps --tail 200 openbastion-rdp-windows || true
-      - name: Stop Windows
-        if: always()
-        run: docker compose --env-file "$RUNNER_TEMP/windows/compose.env" -f test/integration/testdata/rdp/windows/docker-compose.yml down -v || true
-      # Windows stopped: the media it downloaded, kept for the next runs if it is the pinned one
-      # (ADR-0171; scheduled and dispatched runs only).
-      - name: Keep the Windows installation media
-        if: ${{ !cancelled() && steps.base.outputs.image != 'clone' }}
-        uses: ./.github/actions/windows-iso
-        with:
-          mode: save
-          dir: ${{ runner.temp }}/windows
-          version: ${{ env.WINDOWS_VERSION }}
-
-  # Kerberos against Windows (ADR-0100, increment 4): Windows Server 2022 made its own domain
-  # controller, openbastion.test, incoming NTLM refused. The KDC that issues the proxy's tickets is
-  # Microsoft's, and the session that opens there was made by Kerberos alone; the counter-proof shows
-  # NTLM refused by the same target. A job of its own: the five targets above stay as they are.
   kerberos:
     name: Kerberos against a Windows Server 2022 domain controller (legacy bootstrap)
     runs-on: ubuntu-24.04
@@ -984,7 +570,15 @@ jobs:
             sleep 1
           done
           mkdir -p "$RUNNER_TEMP/windows/dump/events"
-          sudo cp -r "$RUNNER_TEMP/windows/shared/." "$RUNNER_TEMP/windows/dump/events/" || true
+          # Copy only root-level diagnostics and rdp-events; shared/run contains this run's credentials.
+          while IFS= read -r file; do
+            [ -n "$file" ] || continue
+            sudo cp "$RUNNER_TEMP/windows/shared/$file" "$RUNNER_TEMP/windows/dump/events/$file" || true
+          done < <(find "$RUNNER_TEMP/windows/shared" -mindepth 1 -maxdepth 1 -type f -printf '%f\n')
+          if [ -d "$RUNNER_TEMP/windows/shared/rdp-events" ]; then
+            mkdir -p "$RUNNER_TEMP/windows/dump/events/rdp-events"
+            sudo cp -r "$RUNNER_TEMP/windows/shared/rdp-events/." "$RUNNER_TEMP/windows/dump/events/rdp-events/" || true
+          fi
           sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/windows/dump/events"
           ls -l "$RUNNER_TEMP/windows/dump/events"
           for f in "$RUNNER_TEMP"/windows/dump/events/kerberos-ready.log "$RUNNER_TEMP"/windows/dump/events/*RdpCoreTS_Operational.txt; do
@@ -1022,6 +616,14 @@ jobs:
           mode: save
           dir: ${{ runner.temp }}/windows
           version: 2022
+      - name: Remove per-run secrets from the runner
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/windows/ca.key" "$RUNNER_TEMP/windows/rdp.key" "$RUNNER_TEMP/windows/operator-auth"
+          rm -f "$RUNNER_TEMP/windows/rdp.csr" "$RUNNER_TEMP/windows/rdp.pem" "$RUNNER_TEMP/windows/rdp.ext"
+          rm -f "$RUNNER_TEMP/windows/oem/rdp.pfx" "$RUNNER_TEMP/windows/oem/rdp.pfx.pass"
+          rm -f "$RUNNER_TEMP/windows/test.env" "$RUNNER_TEMP/windows/compose.env"
+          rm -rf "$RUNNER_TEMP/windows/shared/run"
 
   # RDS licensing against Windows (ADR-0099, increment 2): Windows Server 2022 made a Remote Desktop
   # Session Host with its own license server, which challenges the client and issues it a license;
@@ -1084,7 +686,15 @@ jobs:
             sleep 1
           done
           mkdir -p "$RUNNER_TEMP/windows/dump/events"
-          sudo cp -r "$RUNNER_TEMP/windows/shared/." "$RUNNER_TEMP/windows/dump/events/" || true
+          # Copy only root-level diagnostics and rdp-events; shared/run contains this run's credentials.
+          while IFS= read -r file; do
+            [ -n "$file" ] || continue
+            sudo cp "$RUNNER_TEMP/windows/shared/$file" "$RUNNER_TEMP/windows/dump/events/$file" || true
+          done < <(find "$RUNNER_TEMP/windows/shared" -mindepth 1 -maxdepth 1 -type f -printf '%f\n')
+          if [ -d "$RUNNER_TEMP/windows/shared/rdp-events" ]; then
+            mkdir -p "$RUNNER_TEMP/windows/dump/events/rdp-events"
+            sudo cp -r "$RUNNER_TEMP/windows/shared/rdp-events/." "$RUNNER_TEMP/windows/dump/events/rdp-events/" || true
+          fi
           sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/windows/dump/events"
           ls -l "$RUNNER_TEMP/windows/dump/events"
           for f in "$RUNNER_TEMP"/windows/dump/events/rdsh-ready.log "$RUNNER_TEMP"/windows/dump/events/*RdpCoreTS_Operational.txt; do
@@ -1121,3 +731,11 @@ jobs:
           mode: save
           dir: ${{ runner.temp }}/windows
           version: 2022
+      - name: Remove per-run secrets from the runner
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/windows/ca.key" "$RUNNER_TEMP/windows/rdp.key" "$RUNNER_TEMP/windows/operator-auth"
+          rm -f "$RUNNER_TEMP/windows/rdp.csr" "$RUNNER_TEMP/windows/rdp.pem" "$RUNNER_TEMP/windows/rdp.ext"
+          rm -f "$RUNNER_TEMP/windows/oem/rdp.pfx" "$RUNNER_TEMP/windows/oem/rdp.pfx.pass"
+          rm -f "$RUNNER_TEMP/windows/test.env" "$RUNNER_TEMP/windows/compose.env"
+          rm -rf "$RUNNER_TEMP/windows/shared/run"
