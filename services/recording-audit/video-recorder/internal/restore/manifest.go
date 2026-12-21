@@ -68,7 +68,7 @@ func (m Manifest) Verify(publicKey ed25519.PublicKey) error {
 func (m Manifest) signingBytes() ([]byte,error) {
  m.Signature=Signature{}
  sort.Slice(m.Objects,func(i,j int)bool{if m.Objects[i].ObjectKey==m.Objects[j].ObjectKey{return m.Objects[i].VersionID<m.Objects[j].VersionID};return m.Objects[i].ObjectKey<m.Objects[j].ObjectKey})
- sort.Slice(m.ExternalProofs,func(i,j int)bool{return m.ExternalProofs[i].Kind+"\x00"+m.ExternalProofs[i].Reference<m.ExternalProofs[j].Kind+"\x00"+m.ExternalProofs[j].Reference})
- sort.Slice(m.KeyVersions,func(i,j int)bool{return m.KeyVersions[i].Provider+"\x00"+m.KeyVersions[i].KeyID<m.KeyVersions[j].Provider+"\x00"+m.KeyVersions[j].KeyID})
+ sort.Slice(m.ExternalProofs,func(i,j int)bool{a,b:=m.ExternalProofs[i],m.ExternalProofs[j];return strings.Join([]string{a.Kind,a.Reference,a.Digest},string(rune(0)))<strings.Join([]string{b.Kind,b.Reference,b.Digest},string(rune(0)))})
+ sort.Slice(m.KeyVersions,func(i,j int)bool{a,b:=m.KeyVersions[i],m.KeyVersions[j];return strings.Join([]string{a.Provider,a.KeyID,a.Version},string(rune(0)))<strings.Join([]string{b.Provider,b.KeyID,b.Version},string(rune(0)))})
  return json.Marshal(m)
 }
