@@ -26,8 +26,9 @@ import (
 )
 
 type S3ObjectStore struct {
-	client *minio.Client
-	bucket string
+	client        *minio.Client
+	bucket        string
+	retentionDays uint
 }
 
 var bucketNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$`)
@@ -126,7 +127,7 @@ func (s *S3ObjectStore) EnsureBucket(ctx context.Context) error {
 	if exists {
 		return nil
 	}
-	if err := s.client.MakeBucket(ctx, s.bucket, minio.MakeBucketOptions{Region: "us-east-1"}); err != nil {
+	if err := s.client.MakeBucket(ctx, s.bucket, minio.MakeBucketOptions{Region: "us-east-1", ObjectLocking: true}); err != nil {
 		if exists, checkErr := s.client.BucketExists(ctx, s.bucket); checkErr == nil && exists {
 			return nil
 		}
@@ -135,23 +136,111 @@ func (s *S3ObjectStore) EnsureBucket(ctx context.Context) error {
 	return nil
 }
 
-func (s *S3ObjectStore) Put(ctx context.Context, key string, ciphertext []byte) error {
+func (s *S3ObjectStore) Put(ctx context.Context, key string, ciphertext []byte) (string, error) {
 	if !validRecordingObjectKey(key) || len(ciphertext) == 0 || len(ciphertext) > application.MaxCiphertextBytes {
-		return errors.New("invalid S3 recording object")
+		return "", errors.New("invalid S3 recording object")
 	}
-	_, err := s.client.PutObject(ctx, s.bucket, key, bytes.NewReader(ciphertext), int64(len(ciphertext)),
+	info, err := s.client.PutObject(ctx, s.bucket, key, bytes.NewReader(ciphertext), int64(len(ciphertext)),
 		minio.PutObjectOptions{ContentType: "application/octet-stream"})
 	if err != nil {
-		return fmt.Errorf("putting S3 object: %w", err)
+		return "", fmt.Errorf("putting S3 object: %w", err)
 	}
-	return nil
+	if info.VersionID == "" {
+		return "", errors.New("S3 did not return a VersionId")
+	}
+	return info.VersionID, nil
 }
 
-func (s *S3ObjectStore) Get(ctx context.Context, key string) ([]byte, error) {
-	if !validRecordingObjectKey(key) {
-		return nil, errors.New("invalid S3 recording object key")
+// ListVersions inventories every version under the dedicated recording prefix. It refuses
+// to return a truncated inventory: callers must never mistake a partial listing for a clean scan.
+func (s *S3ObjectStore) ListVersions(ctx context.Context, limit int) ([]domain.ObjectVersion, error) {
+	if limit < 1 || limit > 100000 {
+		return nil, errors.New("S3 version inventory limit must be between 1 and 100000")
 	}
-	object, err := s.client.GetObject(ctx, s.bucket, key, minio.GetObjectOptions{})
+	versions := make([]domain.ObjectVersion, 0, min(limit, 1024))
+	listCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	exceeded := false
+	malformed := false
+	for item := range s.client.ListObjects(listCtx, s.bucket, minio.ListObjectsOptions{
+		Prefix: "recordings/v1/", Recursive: true, WithVersions: true, MaxKeys: 1000,
+	}) {
+		if item.Err != nil {
+			if (exceeded || malformed) && errors.Is(item.Err, context.Canceled) {
+				break
+			}
+			return nil, fmt.Errorf("listing S3 recording versions: %w", item.Err)
+		}
+		if exceeded {
+			continue
+		}
+		if item.Key == "" || item.VersionID == "" {
+			malformed = true
+			cancel()
+			continue
+		}
+		if len(versions) == limit {
+			exceeded = true
+			cancel()
+			continue
+		}
+		versions = append(versions, domain.ObjectVersion{
+			Key: item.Key, VersionID: item.VersionID, LastModified: item.LastModified,
+			Size: item.Size, IsDeleteMarker: item.IsDeleteMarker,
+		})
+	}
+	if malformed {
+		return nil, errors.New("S3 version inventory returned an incomplete key or VersionId")
+	}
+	if exceeded {
+		return nil, fmt.Errorf("S3 version inventory exceeds the configured limit of %d; refusing a partial report", limit)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return versions, nil
+}
+
+// ListVersionsForKey lists a bounded, complete version history for one exact key.
+func (s *S3ObjectStore) ListVersionsForKey(ctx context.Context, key string, limit int) ([]domain.ObjectVersion, error) {
+	if !validRecordingObjectKey(key) || limit < 1 || limit > 10000 {
+		return nil, errors.New("invalid S3 object key or version listing limit")
+	}
+	versions := make([]domain.ObjectVersion, 0, min(limit, 16))
+	exceeded := false
+	for item := range s.client.ListObjects(ctx, s.bucket, minio.ListObjectsOptions{
+		Prefix: key, Recursive: true, WithVersions: true, MaxKeys: 1000,
+	}) {
+		if item.Err != nil {
+			return nil, fmt.Errorf("listing S3 versions for intent key: %w", item.Err)
+		}
+		if item.Key != key {
+			continue
+		}
+		if item.VersionID == "" {
+			return nil, errors.New("S3 key version listing returned an empty VersionId")
+		}
+		if len(versions) == limit {
+			exceeded = true
+			break
+		}
+		versions = append(versions, domain.ObjectVersion{Key: item.Key, VersionID: item.VersionID,
+			LastModified: item.LastModified, Size: item.Size, IsDeleteMarker: item.IsDeleteMarker})
+	}
+	if exceeded {
+		return nil, fmt.Errorf("S3 key version history exceeds the limit of %d", limit)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return versions, nil
+}
+
+func (s *S3ObjectStore) Get(ctx context.Context, key, versionID string) ([]byte, error) {
+	if !validRecordingObjectKey(key) || versionID == "" {
+		return nil, errors.New("invalid S3 recording object key or missing VersionId")
+	}
+	object, err := s.client.GetObject(ctx, s.bucket, key, minio.GetObjectOptions{VersionID: versionID})
 	if err != nil {
 		return nil, fmt.Errorf("getting S3 object: %w", err)
 	}
@@ -166,6 +255,16 @@ func (s *S3ObjectStore) Get(ctx context.Context, key string) ([]byte, error) {
 	return data, nil
 }
 
+// RequireDefaultRetention pins readiness to the deployment's declared retention period.
+// A positive COMPLIANCE policy with a different period is not sufficient.
+func (s *S3ObjectStore) RequireDefaultRetention(days uint) error {
+	if days == 0 || days > 36500 {
+		return errors.New("recording retention days must be between 1 and 36500")
+	}
+	s.retentionDays = days
+	return nil
+}
+
 func (s *S3ObjectStore) Ready(ctx context.Context) error {
 	exists, err := s.client.BucketExists(ctx, s.bucket)
 	if err != nil {
@@ -173,6 +272,58 @@ func (s *S3ObjectStore) Ready(ctx context.Context) error {
 	}
 	if !exists {
 		return errors.New("S3 bucket does not exist")
+	}
+	versioning, err := s.client.GetBucketVersioning(ctx, s.bucket)
+	if err != nil {
+		return fmt.Errorf("checking S3 bucket versioning: %w", err)
+	}
+	if versioning.Status != minio.Enabled {
+		return errors.New("S3 bucket versioning is not enabled")
+	}
+	lockEnabled, mode, validity, unit, err := s.client.GetObjectLockConfig(ctx, s.bucket)
+	if err != nil {
+		return fmt.Errorf("checking S3 Object Lock configuration: %w", err)
+	}
+	if lockEnabled != "Enabled" || mode == nil || *mode != minio.Compliance || validity == nil || *validity == 0 || unit == nil || *unit != minio.Days {
+		return errors.New("S3 bucket must have Object Lock enabled with a positive COMPLIANCE retention in days")
+	}
+	if s.retentionDays == 0 || *validity != s.retentionDays {
+		return errors.New("S3 bucket COMPLIANCE retention does not match the configured recording retention period")
+	}
+	return nil
+}
+
+// ConfigureDefaultRetention is restricted to the separate recording-provisioner identity.
+// It initializes an absent policy once and refuses to silently change an existing policy.
+func (s *S3ObjectStore) ConfigureDefaultRetention(ctx context.Context, days uint) error {
+	if days == 0 || days > 36500 {
+		return errors.New("recording retention days must be between 1 and 36500")
+	}
+	// The provisioner intentionally has no bucket-level Read grant: SeaweedFS maps
+	// Read:<bucket> to object reads as well. A missing bucket is reported by this
+	// Object Lock API call; versioning is verified by the local SeaweedFS startup
+	// guard and independently by the Recorder identity during readiness.
+	lockEnabled, mode, validity, unit, err := s.client.GetObjectLockConfig(ctx, s.bucket)
+	if err != nil {
+		return fmt.Errorf("reading S3 Object Lock configuration: %w", err)
+	}
+	if lockEnabled != "Enabled" {
+		return errors.New("S3 Object Lock is not enabled on the bucket")
+	}
+	if mode == nil && validity == nil && unit == nil {
+		compliance, retentionUnit := minio.Compliance, minio.Days
+		if err := s.client.SetBucketObjectLockConfig(ctx, s.bucket, &compliance, &days, &retentionUnit); err != nil {
+			return fmt.Errorf("setting default S3 COMPLIANCE retention: %w", err)
+		}
+	} else if mode == nil || *mode != minio.Compliance || validity == nil || *validity != days || unit == nil || *unit != minio.Days {
+		return errors.New("existing S3 default retention differs from requested COMPLIANCE policy; refusing to modify it")
+	}
+	lockEnabled, mode, validity, unit, err = s.client.GetObjectLockConfig(ctx, s.bucket)
+	if err != nil {
+		return fmt.Errorf("verifying S3 Object Lock configuration: %w", err)
+	}
+	if lockEnabled != "Enabled" || mode == nil || *mode != minio.Compliance || validity == nil || *validity != days || unit == nil || *unit != minio.Days {
+		return errors.New("S3 default retention verification failed")
 	}
 	return nil
 }

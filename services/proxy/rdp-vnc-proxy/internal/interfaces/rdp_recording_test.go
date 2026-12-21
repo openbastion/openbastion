@@ -722,6 +722,12 @@ func newRecordingObjectStore(t *testing.T) *recordingObjectStore {
 		key := strings.TrimPrefix(r.URL.Path, "/")
 		isBucket := !strings.Contains(strings.TrimSuffix(key, "/"), "/")
 		switch {
+		case r.URL.Query().Has("versioning"):
+			w.Header().Set("Content-Type", "application/xml")
+			_, _ = io.WriteString(w, `<VersioningConfiguration xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Status>Enabled</Status></VersioningConfiguration>`)
+		case r.URL.Query().Has("object-lock"):
+			w.Header().Set("Content-Type", "application/xml")
+			_, _ = io.WriteString(w, `<ObjectLockConfiguration xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><ObjectLockEnabled>Enabled</ObjectLockEnabled><Rule><DefaultRetention><Mode>COMPLIANCE</Mode><Days>365</Days></DefaultRetention></Rule></ObjectLockConfiguration>`)
 		case r.URL.Query().Has("location"):
 			w.Header().Set("Content-Type", "application/xml")
 			_, _ = io.WriteString(w, `<LocationConstraint xmlns="http://s3.amazonaws.com/doc/2006-03-01/"></LocationConstraint>`)
@@ -735,6 +741,7 @@ func newRecordingObjectStore(t *testing.T) *recordingObjectStore {
 			store.mu.Lock()
 			store.objects[key] = body
 			store.mu.Unlock()
+			w.Header().Set("x-amz-version-id", "fake-version-1")
 			w.Header().Set("ETag", `"`+hex.EncodeToString(sha256.New().Sum(body)[:16])+`"`)
 		case r.Method == http.MethodGet || r.Method == http.MethodHead:
 			store.mu.Lock()

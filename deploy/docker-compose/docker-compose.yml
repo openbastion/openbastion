@@ -317,6 +317,8 @@ services:
     environment:
       VIDEO_RECORDER_S3_ACCESS_KEY: ${VIDEO_RECORDER_S3_ACCESS_KEY:-}
       VIDEO_RECORDER_S3_SECRET_KEY: ${VIDEO_RECORDER_S3_SECRET_KEY:-}
+      RECORDING_PROVISIONER_S3_ACCESS_KEY: ${RECORDING_PROVISIONER_S3_ACCESS_KEY:-}
+      RECORDING_PROVISIONER_S3_SECRET_KEY: ${RECORDING_PROVISIONER_S3_SECRET_KEY:-}
       SEAWEEDFS_BUCKET: openbastion-recordings
     volumes:
       - seaweedfs-config:/config
@@ -374,6 +376,25 @@ services:
       seaweedfs-config:
         condition: service_completed_successfully
 
+  recording-provisioner:
+    profiles: [recording]
+    <<: *service
+    entrypoint: ["/usr/local/bin/recording-provisioner"]
+    restart: "no"
+    environment:
+      <<: *tls
+      S3_ENDPOINT: https://seaweedfs:8333
+      S3_BUCKET: openbastion-recordings
+      S3_ACCESS_KEY: ${RECORDING_PROVISIONER_S3_ACCESS_KEY:-}
+      S3_SECRET_KEY: ${RECORDING_PROVISIONER_S3_SECRET_KEY:-}
+      S3_CA_FILE: /pki/ca.pem
+      S3_TLS_SERVICE: seaweedfs
+      S3_RETENTION_DAYS: ${VIDEO_RECORDING_RETENTION_DAYS:-365}
+    volumes:
+      - {type: volume, source: pki, target: /pki, read_only: true, volume: {subpath: recording-provisioner}}
+    depends_on:
+      seaweedfs: {condition: service_healthy}
+
   video-recorder:
     profiles: [recording]
     <<: *service
@@ -393,6 +414,7 @@ services:
       S3_SECRET_KEY: ${VIDEO_RECORDER_S3_SECRET_KEY:-}
       S3_CA_FILE: /pki/ca.pem
       S3_TLS_SERVICE: seaweedfs
+      S3_RETENTION_DAYS: ${VIDEO_RECORDING_RETENTION_DAYS:-365}
       # Made by SeaweedFS itself (ADR-0187): this identity has no right to make a bucket.
       S3_CREATE_BUCKET: "false"
       TRANSIT_ADDR: ${VIDEO_RECORDER_TRANSIT_ADDR:-}
@@ -421,6 +443,8 @@ services:
         condition: service_started
       seaweedfs:
         condition: service_healthy
+      recording-provisioner:
+        condition: service_completed_successfully
 
   ssh-proxy:
     <<: *service

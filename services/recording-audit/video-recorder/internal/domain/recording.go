@@ -62,7 +62,52 @@ type SegmentMetadata struct {
 	FirstSequence int64
 	LastSequence  int64
 	ObjectKey     string
+	VersionID     string
 	SHA256        []byte
+}
+
+// SegmentWriteIntent is the durable, content-free reservation for one encrypted S3 object.
+type SegmentWriteIntent struct {
+	IntentID         string
+	SessionID        string
+	FirstSequence    int64
+	LastSequence     int64
+	ObjectKey        string
+	CiphertextSHA256 []byte
+	Status           string
+	Attempts         int
+	NextAttemptAt    time.Time
+	CreatedAt        time.Time
+	LeaseOwner       string
+	LeaseUntil       time.Time
+}
+
+// SegmentWriteIntentRepository persists intent-before-object writes and their atomic finalization.
+type SegmentIntentAuditEvent struct {
+	EventID       string
+	IntentID      string
+	EventType     string
+	SessionID     string
+	FirstSequence int64
+	LastSequence  int64
+	SHA256        []byte
+	Attempts      int
+	LeaseOwner    string
+}
+
+type SegmentIntentAuditOutbox interface {
+	ClaimSegmentIntentAuditEvents(ctx context.Context, owner string, limit int, lease time.Duration) ([]SegmentIntentAuditEvent, error)
+	MarkSegmentIntentAuditEventDelivered(ctx context.Context, eventID, owner string) error
+	RetrySegmentIntentAuditEvent(ctx context.Context, eventID, owner string, cause error, delay time.Duration) error
+}
+
+type SegmentWriteIntentRepository interface {
+	CreateSegmentWriteIntent(ctx context.Context, intent SegmentWriteIntent) error
+	CompleteSegmentWriteIntent(ctx context.Context, intentID, leaseOwner string, segment SegmentMetadata) error
+	ClaimPendingSegmentWriteIntents(ctx context.Context, owner string, limit int, lease time.Duration) ([]SegmentWriteIntent, error)
+	RetrySegmentWriteIntent(ctx context.Context, intentID, owner string, cause error, delay time.Duration) error
+	AbandonSegmentWriteIntent(ctx context.Context, intentID, owner string) error
+	FailSegmentWriteIntentIntegrity(ctx context.Context, intentID, owner, reason string) error
 }
 
 type StoredSegment struct {
@@ -86,9 +131,39 @@ type Repository interface {
 }
 
 type ObjectStore interface {
-	Put(ctx context.Context, key string, ciphertext []byte) error
-	Get(ctx context.Context, key string) ([]byte, error)
+	Put(ctx context.Context, key string, ciphertext []byte) (versionID string, err error)
+	Get(ctx context.Context, key, versionID string) ([]byte, error)
 	Ready(ctx context.Context) error
+}
+
+// ObjectVersion is one immutable S3 version returned by a version-aware inventory.
+type ObjectVersion struct {
+	Key            string
+	VersionID      string
+	LastModified   time.Time
+	Size           int64
+	IsDeleteMarker bool
+}
+
+// ObjectVersionInventory lists every version, including delete markers, without mutation.
+type ObjectVersionInventory interface {
+	ListVersions(ctx context.Context, limit int) ([]ObjectVersion, error)
+}
+
+// ObjectVersionKeyInventory lists versions of one exact object key, including delete markers.
+type ObjectVersionKeyInventory interface {
+	ListVersionsForKey(ctx context.Context, key string, limit int) ([]ObjectVersion, error)
+}
+
+// ObjectVersionReference is the exact key/version pair persisted by PostgreSQL.
+type ObjectVersionReference struct {
+	Key       string
+	VersionID string
+}
+
+// ObjectVersionReferences resolves exact versions and legacy key-only references in one query.
+type ObjectVersionReferences interface {
+	FindReferencedObjectVersions(ctx context.Context, keys []string) (map[ObjectVersionReference]struct{}, error)
 }
 
 type KeyWrapper interface {

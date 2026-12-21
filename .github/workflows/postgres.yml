@@ -260,6 +260,7 @@ jobs:
       - postgres-core
       - postgres-vnc
       - postgres-rdp-recording
+      - postgres-worm
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -269,10 +270,44 @@ jobs:
           CORE_RESULT: ${{ needs.postgres-core.result }}
           VNC_RESULT: ${{ needs.postgres-vnc.result }}
           RDP_RESULT: ${{ needs.postgres-rdp-recording.result }}
+          WORM_RESULT: ${{ needs.postgres-worm.result }}
         run: |
           printf 'PostgreSQL unit + dedicated + integration: %s\n' "$CORE_RESULT"
           printf 'PostgreSQL real TigerVNC: %s\n' "$VNC_RESULT"
           printf 'PostgreSQL RDP recording: %s\n' "$RDP_RESULT"
+          printf 'PostgreSQL + SeaweedFS WORM recovery: %s\n' "$WORM_RESULT"
           test "$CORE_RESULT" = success
           test "$VNC_RESULT" = success
           test "$RDP_RESULT" = success
+          test "$WORM_RESULT" = success
+
+  postgres-worm:
+    name: PostgreSQL 16 + SeaweedFS 4.56 WORM recovery
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Authenticate to Docker Hub
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        shell: bash
+        run: |
+          if [[ -z "${DOCKERHUB_USERNAME:-}" || -z "${DOCKERHUB_TOKEN:-}" ]]; then
+            echo "::error::Configure the Actions secrets DOCKERHUB_USERNAME and DOCKERHUB_TOKEN (a Docker Hub access token) to pull CI images reliably."
+            exit 1
+          fi
+          printf '%s' "$DOCKERHUB_TOKEN" | docker login --username "$DOCKERHUB_USERNAME" --password-stdin
+      - uses: ./.github/actions/setup-go
+        with:
+          go-version: ${{ env.GO_VERSION }}
+      - name: Warm workspace Go module cache
+        run: GOWORK=$PWD/go.work go mod download
+      - uses: ./.github/actions/setup-postgres-test
+      - name: Real SeaweedFS WORM permissions and SIGKILL recovery
+        shell: bash
+        run: |
+          source "$RUNNER_TEMP/postgres-test-env.sh"
+          deploy/docker-compose/test-video-recorder-worm.sh

@@ -23,3 +23,18 @@ func TestNewS3ObjectStoreRequiresSecureOriginUnlessExplicitlyLocalHTTP(t *testin
 		})
 	}
 }
+
+func TestRequireDefaultRetentionRejectsInvalidPeriods(t *testing.T) {
+	store := &S3ObjectStore{}
+	for _, days := range []uint{0, 36501} {
+		if err := store.RequireDefaultRetention(days); err == nil {
+			t.Errorf("RequireDefaultRetention(%d) unexpectedly succeeded", days)
+		}
+	}
+	if err := store.RequireDefaultRetention(365); err != nil {
+		t.Fatalf("RequireDefaultRetention(365): %v", err)
+	}
+	if store.retentionDays != 365 {
+		t.Fatalf("retentionDays = %d, want 365", store.retentionDays)
+	}
+}
