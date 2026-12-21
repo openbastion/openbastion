@@ -149,6 +149,7 @@ func TestReadyWatch_AClonePresentingTheCertificateWithoutBeingReadyEndsTheWait(t
 }
 
 func TestWindowsCloneSessionSettleDelay(t *testing.T) {
+	t.Setenv("RDP_WINDOWS_SESSION", "")
 	t.Setenv("RDP_WINDOWS_CLONE", "")
 	if got := windowsCloneSessionSettleDelay(); got != 0 {
 		t.Fatalf("a non-clone target: settle delay %v, want none", got)
