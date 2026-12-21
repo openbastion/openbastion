@@ -4,6 +4,11 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/ed25519"
+	"crypto/sha256"
+	"database/sql"
+	"fmt"
+	"net/url"
 	"encoding/hex"
 	"errors"
 	"io"
@@ -13,7 +18,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lib/pq"
 	"github.com/minio/minio-go/v7"
+
+	"github.com/openbastion/openbastion/pkg/dbpool"
+	"github.com/openbastion/openbastion/services/recording-audit/video-recorder/internal/domain"
+	"github.com/openbastion/openbastion/services/recording-audit/video-recorder/internal/restore"
 )
 
 // TestSeaweedFSWORMComplianceIntegration exercises the pinned SeaweedFS S3 implementation.
@@ -218,6 +228,219 @@ func TestSeaweedFSWORMComplianceIntegration(t *testing.T) {
 	if readErr != nil || closeErr != nil || !bytes.Equal(gotMultipart, multipartPayload) {
 		t.Fatalf("multipart version content mismatch: bytes=%d readErr=%v closeErr=%v", len(gotMultipart), readErr, closeErr)
 	}
+}
+
+type restoreIntegrationProofs struct{}
+func (restoreIntegrationProofs) VerifyProof(context.Context, restore.ExternalProof) error { return nil }
+
+type restoreIntegrationKeys struct{}
+func (restoreIntegrationKeys) VerifyKeyVersion(context.Context, restore.KeyVersion) error { return nil }
+
+func TestVideoRestoreValidatorPostgreSQLAndSeaweedFSIntegration(t *testing.T) {
+	endpoint := os.Getenv("S3_WORM_TEST_ENDPOINT")
+	dsn := os.Getenv("TEST_DATABASE_URL")
+	bucket := envOrDefault("S3_WORM_TEST_BUCKET", "openbastion-recordings")
+	recorderAccess := os.Getenv("S3_WORM_TEST_RECORDER_ACCESS_KEY")
+	recorderSecret := os.Getenv("S3_WORM_TEST_RECORDER_SECRET_KEY")
+	restoreAccess := os.Getenv("S3_WORM_TEST_RESTORE_ACCESS_KEY")
+	restoreSecret := os.Getenv("S3_WORM_TEST_RESTORE_SECRET_KEY")
+	if endpoint == "" || dsn == "" {
+		t.Skip("S3_WORM_TEST_ENDPOINT and TEST_DATABASE_URL are required")
+	}
+	if recorderAccess == "" || recorderSecret == "" || restoreAccess == "" || restoreSecret == "" {
+		t.Fatal("recorder and read-only restore S3 identities are required")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+
+	writer, err := NewS3ObjectStore(endpoint, bucket, recorderAccess, recorderSecret, "", "", "", nil, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	days := uint(365)
+	if raw := os.Getenv("S3_WORM_TEST_RETENTION_DAYS"); raw != "" {
+		parsed, parseErr := strconv.ParseUint(raw, 10, 16)
+		if parseErr != nil || parsed == 0 || parsed > 36500 {
+			t.Fatalf("invalid S3_WORM_TEST_RETENTION_DAYS %q", raw)
+		}
+		days = uint(parsed)
+	}
+	if err := writer.RequireDefaultRetention(days); err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.Ready(ctx); err != nil {
+		t.Fatalf("writer WORM readiness: %v", err)
+	}
+
+	db, err := OpenPostgres(ctx, dsn)
+	if err != nil {
+		t.Fatalf("opening PostgreSQL fixture database: %v", err)
+	}
+	defer db.Close()
+	repository := NewPostgresStore(db)
+	sessionID := fmt.Sprintf("restore-validator-%d", time.Now().UnixNano())
+	if err := repository.BeginRecording(ctx, sessionID, "transit:transit/video-dek", []byte("wrapped-test-dek")); err != nil {
+		t.Fatalf("BeginRecording: %v", err)
+	}
+	objectKey := newWORMTestObjectKey(t)
+	ciphertext := []byte("test-only encrypted video segment payload")
+	digest := sha256.Sum256(ciphertext)
+	versionID, err := writer.Put(ctx, objectKey, ciphertext)
+	if err != nil {
+		t.Fatalf("writing immutable fixture segment: %v", err)
+	}
+	if err := repository.AppendSegment(ctx, domain.SegmentMetadata{
+		SessionID: sessionID, FirstSequence: 1, LastSequence: 1,
+		ObjectKey: objectKey, VersionID: versionID, SHA256: digest[:],
+	}); err != nil {
+		t.Fatalf("AppendSegment: %v", err)
+	}
+
+	var systemID string
+	if err := db.QueryRowContext(ctx, "SELECT system_identifier::text FROM pg_control_system()").Scan(&systemID); err != nil {
+		t.Fatalf("reading PostgreSQL system identifier: %v", err)
+	}
+	var schemaVersion int64
+	if err := db.QueryRowContext(ctx, "SELECT max(version) FROM schema_migrations WHERE component = 'video-recorder'").Scan(&schemaVersion); err != nil {
+		t.Fatalf("reading Video Recorder migration version: %v", err)
+	}
+	var checkpointDigest string
+	if err := db.QueryRowContext(ctx, "SELECT encode(manifest_head, 'hex') FROM video_recordings WHERE session_id = $1", sessionID).Scan(&checkpointDigest); err != nil {
+		t.Fatalf("reading local video manifest head: %v", err)
+	}
+
+	manifest := restore.Manifest{
+		SchemaVersion: restore.ManifestSchemaVersion,
+		ManifestID: fmt.Sprintf("integration-%d", time.Now().UnixNano()),
+		CreatedAt: time.Now().UTC(), CreatedBy: "restore-integration-test",
+		PostgreSQL: restore.PostgreSQLBackup{
+			BackupID: "postgres-integration-backup", SystemID: systemID,
+			WALStart: "0/0", WALEnd: "0/0", SchemaVersion: fmt.Sprintf("%03d", schemaVersion),
+		},
+		ObjectStore: restore.ObjectBackup{
+			Provider: "s3", Bucket: bucket, BackupID: "seaweedfs-integration-backup",
+			ReplicationPoint: "integration-replication-point",
+		},
+		Objects: []restore.ObjectVersion{{
+			ObjectKey: objectKey, VersionID: versionID,
+			SHA256Ciphertext: hex.EncodeToString(digest[:]), Size: int64(len(ciphertext)),
+		}},
+		ExternalProofs: []restore.ExternalProof{{
+			Kind: "video-checkpoint", Reference: "audit-event-integration",
+			SessionID: sessionID, LastSequence: 1, Digest: checkpointDigest,
+		}},
+		KeyVersions: []restore.KeyVersion{{
+			Provider: "transit", KeyID: "transit:transit/video-dek", Version: "4",
+		}},
+	}
+	publicKey, privateKey, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := manifest.Sign("integration-manifest-key", privateKey); err != nil {
+		t.Fatalf("signing fixture manifest: %v", err)
+	}
+
+	restoreDSN, cleanupRole := createReadOnlyRestoreRole(t, ctx, db, dsn)
+	defer cleanupRole()
+	readOnlyDB, err := OpenPostgresReadOnly(ctx, restoreDSN, dbpool.Defaults())
+	if err != nil {
+		t.Fatalf("opening read-only restored PostgreSQL role: %v", err)
+	}
+	defer readOnlyDB.Close()
+
+	readOnlyObjects, err := NewS3ReadOnlyObjectStore(endpoint, bucket, restoreAccess, restoreSecret, "", "", "", nil, true)
+	if err != nil {
+		t.Fatalf("creating read-only S3 restore adapter: %v", err)
+	}
+	if err := readOnlyObjects.RequireDefaultRetention(days); err != nil {
+		t.Fatal(err)
+	}
+	if err := readOnlyObjects.Ready(ctx); err != nil {
+		t.Fatalf("read-only restore S3 readiness: %v", err)
+	}
+
+	expected := RestoreBackupCoordinates{
+		PostgreSQLBackupID: manifest.PostgreSQL.BackupID,
+		PostgreSQLSystemID: manifest.PostgreSQL.SystemID,
+		PostgreSQLWALStart: manifest.PostgreSQL.WALStart,
+		PostgreSQLWALEnd: manifest.PostgreSQL.WALEnd,
+		PostgreSQLSchemaVersion: manifest.PostgreSQL.SchemaVersion,
+		ObjectProvider: manifest.ObjectStore.Provider,
+		ObjectBucket: manifest.ObjectStore.Bucket,
+		ObjectBackupID: manifest.ObjectStore.BackupID,
+		ObjectReplicationPoint: manifest.ObjectStore.ReplicationPoint,
+	}
+	readOnlyStore := NewPostgresStore(readOnlyDB)
+	validator := restore.Validator{
+		Objects: readOnlyObjects, Inventory: readOnlyObjects,
+		Catalog: readOnlyStore, Intents: readOnlyStore,
+		Proofs: restoreIntegrationProofs{}, Keys: restoreIntegrationKeys{},
+		Backups: RestoreBackupIdentityVerifier{DB: readOnlyDB, Objects: readOnlyObjects, Expected: expected},
+	}
+	report, err := validator.Validate(ctx, manifest, publicKey)
+	if err != nil {
+		t.Fatalf("validating real PostgreSQL and SeaweedFS restore fixtures: %v", err)
+	}
+	if !report.Valid {
+		t.Fatalf("valid PostgreSQL + exact S3 version fixture rejected: %+v", report)
+	}
+	reportPublicKey, reportPrivateKey, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := report.Sign("integration-report-key", reportPrivateKey); err != nil {
+		t.Fatalf("signing restore report: %v", err)
+	}
+	if err := report.Verify(reportPublicKey); err != nil {
+		t.Fatalf("verifying signed restore report: %v", err)
+	}
+
+	if _, err := readOnlyDB.ExecContext(ctx, "UPDATE video_recordings SET status = status WHERE session_id = $1", sessionID); err == nil {
+		t.Fatal("read-only PostgreSQL restore role accepted UPDATE")
+	}
+	if _, err := readOnlyObjects.Put(ctx, objectKey, ciphertext); err == nil {
+		t.Fatal("read-only S3 restore adapter accepted PUT")
+	}
+}
+
+func createReadOnlyRestoreRole(t *testing.T, ctx context.Context, db *sql.DB, dsn string) (string, func()) {
+	t.Helper()
+	parsed, err := url.Parse(dsn)
+	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
+		t.Skip("read-only restore integration requires a PostgreSQL URL DSN")
+	}
+	role := fmt.Sprintf("restore_validator_%d", time.Now().UnixNano())
+	var passwordBytes [24]byte
+	if _, err := rand.Read(passwordBytes[:]); err != nil {
+		t.Fatal(err)
+	}
+	password := hex.EncodeToString(passwordBytes[:])
+	if _, err := db.ExecContext(ctx, "CREATE ROLE "+pq.QuoteIdentifier(role)+" LOGIN PASSWORD "+pq.QuoteLiteral(password)); err != nil {
+		t.Fatalf("creating read-only restore role: %v", err)
+	}
+	dropRole := func() {
+		_, _ = db.ExecContext(context.Background(), "DROP ROLE IF EXISTS "+pq.QuoteIdentifier(role))
+	}
+	var databaseName string
+	if err := db.QueryRowContext(ctx, "SELECT current_database()").Scan(&databaseName); err != nil {
+		dropRole()
+		t.Fatal(err)
+	}
+	statements := []string{
+		"GRANT CONNECT ON DATABASE " + pq.QuoteIdentifier(databaseName) + " TO " + pq.QuoteIdentifier(role),
+		"GRANT USAGE ON SCHEMA public TO " + pq.QuoteIdentifier(role),
+		"GRANT SELECT ON ALL TABLES IN SCHEMA public TO " + pq.QuoteIdentifier(role),
+		"GRANT pg_monitor TO " + pq.QuoteIdentifier(role),
+	}
+	for _, statement := range statements {
+		if _, err := db.ExecContext(ctx, statement); err != nil {
+			dropRole()
+			t.Fatalf("granting read-only restore privilege: %v", err)
+		}
+	}
+	parsed.User = url.UserPassword(role, password)
+	return parsed.String(), dropRole
 }
 
 func isS3AccessDenied(err error) bool {
