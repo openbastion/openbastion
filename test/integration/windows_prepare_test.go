@@ -103,8 +103,10 @@ func TestWindowsPrepare_TheBaseImageGetsNoSecret(t *testing.T) {
 
 func TestWindowsPrepare_EachCloneGetsItsOwnSecrets_OnTheShareAlone(t *testing.T) {
 	seen := map[string]bool{}
-	for _, c := range []struct{ depth, version string }{{"16", "2022"}, {"32", "2022"}, {"16", "2019"}, {"16", "2022"}} {
-		dir, out, err := runPrepare(t, "clone", c.depth, "none", "en-US", c.version)
+	for _, c := range []struct{ depth, session, version string }{
+		{"16", "none", "2022"}, {"32", "none", "2022"}, {"16", "none", "2019"}, {"16", "console", "2022"},
+	} {
+		dir, out, err := runPrepare(t, "clone", c.depth, c.session, "en-US", c.version)
 		if err != nil {
 			t.Fatalf("%v: %v\n%s", c, err, out)
 		}
@@ -120,6 +122,9 @@ func TestWindowsPrepare_EachCloneGetsItsOwnSecrets_OnTheShareAlone(t *testing.T)
 		}
 		if got := readFile(t, filepath.Join(run, "color-depth")); got != c.depth {
 			t.Fatalf("%v: colour depth %q on the share", c, got)
+		}
+		if got := readFile(t, filepath.Join(run, "session")); got != c.session {
+			t.Fatalf("%v: session profile %q on the share", c, got)
 		}
 		pfxPassword := readFile(t, filepath.Join(run, "rdp.pfx.pass"))
 		pfx := readFile(t, filepath.Join(run, "rdp.pfx"))
@@ -140,7 +145,9 @@ func TestWindowsPrepare_ATargetMadeWhileWindowsInstallsIsNeverCloned(t *testing.
 		args  []string
 	}{
 		{"base", []string{"32", "none", "en-US", "2022"}},
-		{"clone", []string{"16", "console", "en-US", "2022"}},
+		{"base", []string{"16", "console", "en-US", "2022"}},
+		{"clone", []string{"32", "console", "en-US", "2022"}},
+		{"clone", []string{"16", "console", "fr-FR", "2022"}},
 		{"clone", []string{"16", "none", "fr-FR", "2022"}},
 		{"clone", []string{"16", "none", "en-US", "2022", "kerberos"}},
 		{"base", []string{"16", "none", "en-US", "2022", "rdsh"}},

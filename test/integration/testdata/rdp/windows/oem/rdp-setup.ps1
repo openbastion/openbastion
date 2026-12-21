@@ -221,12 +221,14 @@ while ($true) {
     try { Copy-Item (Join-Path $out '*') $share -Force -ErrorAction Stop; $errors = @(); break } catch { $errors += "$share : $_" }
   }
   "$(Get-Date -Format o) shares $($shares -join ', ') errors $($errors -join ' | ')" | Out-File (Join-Path $out 'export-status.txt') -Encoding utf8
-  # The logoff test (ADR-0071 §3, "Fin"): the runner asks by a file on the share, and Windows itself
-  # logs the user's sessions off; no key is needed (the Windows key did not reach the shell, PR #101).
+  # The logoff test and protocol-isolation cleanup (ADR-0071 §3): the runner asks by a file on the
+  # share, and Windows itself logs off sessions. A logoff-exclude-console marker preserves the
+  # operator's console session during the console takeover profile; no key is needed (PR #101).
   foreach ($share in $shares) {
     if (Test-Path (Join-Path $share 'logoff-request') -ErrorAction SilentlyContinue) {
       $request = (Get-Content (Join-Path $share 'logoff-request') -Raw).Trim()
-      $sessionResult = Stop-RDPSessions
+      $excludeConsole = Test-Path (Join-Path $share 'logoff-exclude-console') -ErrorAction SilentlyContinue
+      $sessionResult = Stop-RDPSessions -ExcludeConsole:$excludeConsole
       $ids = $sessionResult.SessionIds
       if (-not $sessionResult.Succeeded) {
         $message = "$(Get-Date -Format o) logoff incomplete: $($sessionResult.Error); request: $request"
