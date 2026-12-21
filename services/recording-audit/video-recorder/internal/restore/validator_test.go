@@ -32,12 +32,12 @@ func TestValidatorFailsClosedOnMissingAndDigestMismatch(t *testing.T){
  data:=[]byte("not-the-expected-ciphertext");pub,priv,_:=ed25519.GenerateKey(rand.Reader)
  m:=Manifest{SchemaVersion:ManifestSchemaVersion,ManifestID:"m2",CreatedAt:time.Now().UTC(),CreatedBy:"test",PostgreSQL:PostgreSQLBackup{BackupID:"pg",SystemID:"sys",WALStart:"1",WALEnd:"2",SchemaVersion:"7"},ObjectStore:ObjectBackup{Provider:"s3",Bucket:"worm",BackupID:"s3"},Objects:[]ObjectVersion{{ObjectKey:"k",VersionID:"v",SHA256Ciphertext:"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}}
  if err:=m.Sign("test-key",priv);err!=nil{t.Fatal(err)}
- v:=Validator{Objects:objectsFake{"k\x00v":data},Catalog:catalogFake{refs:map[string]string{"k\x00v":m.Objects[0].SHA256Ciphertext}},Proofs:proofFake{},Keys:keyFake{}}
+ v:=Validator{Objects:objectsFake{"k\x00v":data},Catalog:catalogFake{refs:map[string]string{"k\x00v":m.Objects[0].SHA256Ciphertext}},Proofs:proofFake{},Keys:keyFake{},Backups:backupFake{}}
  r,err:=v.Validate(context.Background(),m,pub);if err!=nil{t.Fatal(err)};if r.Valid||len(r.Findings)==0||r.Findings[0].Code!=FindingDigestMismatch{t.Fatalf("expected digest mismatch: %+v",r)}
 }
 func TestValidatorReportsLegacyAsUnverified(t *testing.T){
  pub,priv,_:=ed25519.GenerateKey(rand.Reader);m:=Manifest{SchemaVersion:ManifestSchemaVersion,ManifestID:"m3",CreatedAt:time.Now().UTC(),CreatedBy:"test",PostgreSQL:PostgreSQLBackup{BackupID:"pg",SystemID:"sys",WALStart:"1",WALEnd:"2",SchemaVersion:"7"},ObjectStore:ObjectBackup{Provider:"s3",Bucket:"worm",BackupID:"s3"},Objects:[]ObjectVersion{{ObjectKey:"k",VersionID:"v",SHA256Ciphertext:"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}};if err:=m.Sign("k",priv);err!=nil{t.Fatal(err)}
- v:=Validator{Objects:objectsFake{"k\x00v":[]byte{}},Catalog:catalogFake{refs:map[string]string{"k\x00v":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},legacy:[]LegacyReference{{ObjectKey:"legacy",SessionID:"s"}}},Proofs:proofFake{},Keys:keyFake{}}
+ v:=Validator{Objects:objectsFake{"k\x00v":[]byte{}},Catalog:catalogFake{refs:map[string]string{"k\x00v":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},legacy:[]LegacyReference{{ObjectKey:"legacy",SessionID:"s"}}},Proofs:proofFake{},Keys:keyFake{},Backups:backupFake{}}
  r,e:=v.Validate(context.Background(),m,pub);if e!=nil{t.Fatal(e)};if r.Valid{t.Fatal("legacy reference was treated as verified")}
 }
 
