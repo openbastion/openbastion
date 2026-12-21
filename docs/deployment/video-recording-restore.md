@@ -22,6 +22,32 @@ Ce runbook applique ADR-0219, ADR-0220 et ADR-0221. Il complète `backup-restore
 8. Produire et signer un rapport de validation. Toute anomalie maintient le replay de l'enregistrement concerné fermé. Une anomalie de chaîne d'audit globale maintient le plan de contrôle fermé.
 9. Faire approuver la réouverture par le responsable sécurité et l'exploitant après revue du rapport et de la qualification du site.
 
+## Exécution du validateur
+
+Le binaire Video Recorder expose la commande opérateur suivante :
+
+```sh
+video-recorder validate-restore \
+  --manifest /restore/manifest.json \
+  --manifest-public-key-file /restore/manifest.pub.hex \
+  --report-private-key-file /restore/report-signing.key.hex
+```
+
+La commande ne démarre pas le serveur. Elle ouvre une connexion dédiée via `RESTORE_DATABASE_URL` sans exécuter de migration ; le rôle PostgreSQL est contrôlé et doit être non privilégié, sans droits DDL ni droits INSERT/UPDATE/DELETE/TRUNCATE sur les tables concernées. Les transactions sont placées en lecture seule. La fonction `pg_control_system()` nécessite le droit de lecture système approprié (par exemple `pg_monitor`), sans donner de privilèges d'écriture.
+
+L'accès S3 utilise exclusivement `S3_RESTORE_ACCESS_KEY` et `S3_RESTORE_SECRET_KEY`, via un adaptateur localement read-only. La policy doit autoriser uniquement les lectures nécessaires : `ListBucket`, `GetObject`, `GetObjectVersion`, `GetBucketVersioning` et `GetBucketObjectLockConfiguration`. Aucun credential d'écriture du Video Recorder ou du provisionneur ne doit être réutilisé.
+
+Les coordonnées suivantes doivent provenir du catalogue de sauvegarde indépendant et correspondre exactement au manifeste signé :
+
+- `RESTORE_POSTGRES_BACKUP_ID`, `RESTORE_POSTGRES_SYSTEM_ID`, `RESTORE_POSTGRES_WAL_START`, `RESTORE_POSTGRES_WAL_END`, `RESTORE_POSTGRES_SCHEMA_VERSION` ;
+- `RESTORE_OBJECT_PROVIDER`, `RESTORE_OBJECT_BUCKET`, `RESTORE_OBJECT_BACKUP_ID`, `RESTORE_OBJECT_REPLICATION_POINT`.
+
+Le validateur compare aussi le system identifier PostgreSQL réel, la position WAL restaurée, la version de migration Video Recorder et le bucket configuré. Il vérifie les checkpoints vidéo avec l'Audit Service par mTLS, ainsi que la disponibilité des versions historiques Transit. Les variables `TRANSIT_*`, `AUDIT_URL`, `S3_ENDPOINT`, `S3_BUCKET` et les paramètres TLS correspondants doivent être configurés. La clé privée Ed25519 du rapport doit être un fichier régulier en mode 0600 ou plus restrictif ; sa clé publique de vérification est conservée hors de l'environnement restauré.
+
+Le rapport JSON signé est écrit sur stdout. Un rapport invalide entraîne un code de sortie non nul et ne débloque jamais le replay. Les intentions `pending` sans objet restent en attente pendant la grâce de réplication ; au-delà, elles sont signalées comme absentes, sans passage automatique à `abandoned`. Une intention dont l'objet exact et le digest concordent est signalée `pending_recoverable`, mais le replay reste bloqué jusqu'à une récupération explicite et auditée hors de ce validateur.
+
+**Vérification de la chaîne d'audit :** elle reste une opération réservée à l'identité mTLS `admin-cli` conformément à ADR-0119. Elle doit être exécutée séparément avec `GET /audit/v1/verify-chain` ; le Video Recorder ne reçoit pas cette capacité et le validateur ne prétend pas vérifier les ancres globales.
+
 ## Codes de constat
 
 | Code | Signification | Décision |
@@ -34,6 +60,10 @@ Ce runbook applique ADR-0219, ADR-0220 et ADR-0221. Il complète `backup-restore
 | `checkpoint_mismatch` | Preuve externe divergente | Bloquer |
 | `key_unavailable` | Version KMS/Transit indisponible | Bloquer le replay |
 | `legacy_unverified` | Ligne historique sans VersionId | Ne pas certifier WORM |
+| `pending_replication` | Intention récente sans version visible | Attendre la réplication, sans mutation |
+| `pending_object_missing` | Intention ancienne sans version visible | Bloquer et investiguer |
+| `pending_recoverable` | Version unique dont le digest correspond à l’intention | Récupération explicite avant replay |
+| `intent_integrity_failed` | Intention déjà marquée en échec d’intégrité | Bloquer et investiguer |
 
 ## Interdictions
 
