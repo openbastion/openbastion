@@ -31,7 +31,7 @@ func validManifest() Manifest {
 			Kind: "video-checkpoint", Reference: "audit-event-a", SessionID: "session-a", LastSequence: 1,
 			Digest: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
 		}},
-		KeyVersions: []KeyVersion{{Provider: "transit", KeyID: "video-dek", Version: "4"}},
+		KeyVersions: []KeyVersion{{Provider: "transit", KeyID: "transit:transit/video-dek", Version: "4"}},
 	}
 }
 
@@ -90,7 +90,7 @@ func TestManifestSignatureIsIndependentOfInventoryOrder(t *testing.T) {
 		Digest: "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
 	})
 	first.KeyVersions = append(first.KeyVersions, KeyVersion{
-		Provider: "transit", KeyID: "video-dek", Version: "5",
+		Provider: "transit", KeyID: "transit:transit/video-dek", Version: "5",
 	})
 	second := validManifest()
 	second.Objects = append([]ObjectVersion(nil), first.Objects...)
