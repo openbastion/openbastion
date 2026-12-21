@@ -1,45 +1,13 @@
 # Shadow validation for the preinstalled Windows Server 2019 and 2022 RDP runtime images.
-# The legacy matrix remains authoritative until both runtime targets reach full parity.
+# The canonical workflow validates supported base profiles; this canary keeps an independent scheduled signal.
 # Immutable digests and OEM source commits live in runtime-image.ref and are validated before pulling.
 name: Windows RDP runtime shadow (Server 2019 and 2022)
 on:
   workflow_dispatch:
   schedule:
     - cron: "47 3 * * 1"
-  pull_request:
-    paths:
-      - test/integration/testdata/rdp/windows/**
-      - services/proxy/rdp-vnc-proxy/internal/engine/rdp_windows_interop_test.go
-      - services/proxy/rdp-vnc-proxy/internal/engine/rdp_clipboard_interop_test.go
-      - services/proxy/rdp-vnc-proxy/internal/engine/rdp_graphics_test.go
-      - services/proxy/rdp-vnc-proxy/internal/engine/rdp.go
-      - pkg/rdp/**
-      - test/integration/screen_rdp_flow_test.go
-      - test/integration/secret_injection_rdp_flow_test.go
-      - .github/workflows/windows-rdp-runtime-shadow.yml
-      - .github/workflows/windows-rdp-runtime-pilot.yml
-      - .github/scripts/sync-windows-service-share.sh
-      - .github/scripts/check-windows-runtime-image-ref.sh
-      - test/integration/testdata/rdp/windows/runtime-image.ref
-      - .github/actions/setup-node/**
-      - scripts/ci/postgres-peer-entrypoint.sh
-      - web/admin-ui/src/**
-      - web/admin-ui/package.json
-      - web/admin-ui/package-lock.json
-      - services/proxy/rdp-vnc-proxy/internal/interfaces/rdp_recording_test.go
-      - test/integration/screen_rdp_browser_test.go
-      - test/integration/screen_rdp_clipboard_browser_test.go
-      - test/integration/screen_rdp_graphics_browser_test.go
-      - test/integration/screen_rdp_choice_browser_test.go
-      - test/integration/cdp_test.go
-      - web/admin-ui/src/pages/screen/**
-      - web/admin-ui/src/pages/sessions/Sessions.tsx
-      - web/admin-ui/src/pages/sessions/SessionDetail.tsx
-      - web/admin-ui/src/app/AppShell.tsx
-      - web/packages/screen/**
-      - deploy/docker-compose/postgres/**
-      - scripts/ci/start-postgres.sh
-      - Makefile
+  # Canonical PR validation now runs from windows-rdp.yml; this workflow remains a scheduled
+  # and manually dispatched canary for the service images.
 permissions:
   contents: read
 concurrency:
