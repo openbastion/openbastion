@@ -258,3 +258,123 @@ func TestFlushSegmentIntentAuditEventsRetriesAuditFailure(t *testing.T) {
 		t.Fatalf("failed audit unexpectedly recorded events: %+v", audit.events)
 	}
 }
+
+type versionInventoryObjectStore struct {
+	domain.ObjectStore
+	versions []domain.ObjectVersion
+	objects  map[string][]byte
+	listErr  error
+	getErr   error
+}
+
+func (s *versionInventoryObjectStore) ListVersionsForKey(_ context.Context, key string, limit int) ([]domain.ObjectVersion, error) {
+	if s.listErr != nil {
+		return nil, s.listErr
+	}
+	if limit < 1 {
+		return nil, domain.ErrInvalidSegment
+	}
+	var result []domain.ObjectVersion
+	for _, version := range s.versions {
+		if version.Key == key {
+			result = append(result, version)
+		}
+	}
+	return result, nil
+}
+
+func (s *versionInventoryObjectStore) Get(_ context.Context, _ string, versionID string) ([]byte, error) {
+	if s.getErr != nil {
+		return nil, s.getErr
+	}
+	data, ok := s.objects[versionID]
+	if !ok {
+		return nil, domain.ErrNotFound
+	}
+	return append([]byte(nil), data...), nil
+}
+
+func TestRecoverPendingSegmentWriteIntentSelectsOldestExactDigestVersion(t *testing.T) {
+	ctx := context.Background()
+	base := infrastructure.NewMemoryStore()
+	if err := base.BeginRecording(ctx, "recover-multiple-versions", "kek-v1", []byte("wrapped")); err != nil {
+		t.Fatal(err)
+	}
+	key := "recordings/v1/recovery-multiple-versions"
+	ciphertext := []byte("expected immutable ciphertext")
+	digest := sha256.Sum256(ciphertext)
+	baseTime := time.Now().UTC()
+	objects := &versionInventoryObjectStore{
+		versions: []domain.ObjectVersion{
+			{Key: key, VersionID: "new-match", LastModified: baseTime.Add(2 * time.Minute)},
+			{Key: key, VersionID: "delete-marker", LastModified: baseTime.Add(3 * time.Minute), IsDeleteMarker: true},
+			{Key: key, VersionID: "wrong-digest", LastModified: baseTime.Add(-time.Minute)},
+			{Key: key, VersionID: "old-match", LastModified: baseTime},
+		},
+		objects: map[string][]byte{
+			"new-match":    append([]byte(nil), ciphertext...),
+			"wrong-digest": []byte("not the prepared ciphertext"),
+			"old-match":    append([]byte(nil), ciphertext...),
+		},
+	}
+	repo := &intentRecoveryRepository{Repository: base, state: "pending", intent: domain.SegmentWriteIntent{
+		IntentID: "intent-multiple-versions", SessionID: "recover-multiple-versions", FirstSequence: 1, LastSequence: 1,
+		ObjectKey: key, CiphertextSHA256: digest[:], Status: "pending", CreatedAt: baseTime.Add(-time.Minute),
+	}}
+	svc := application.NewRecorderService(repo, objects, testKeyWrapper(t), &authorization{}, &auditEmitter{})
+	if err := svc.RecoverPendingSegmentWriteIntents(ctx, 10, time.Hour); err != nil {
+		t.Fatalf("recovery: %v", err)
+	}
+	stored, err := base.GetSegment(ctx, "recover-multiple-versions", 1)
+	if err != nil {
+		t.Fatalf("recovered segment: %v", err)
+	}
+	if stored.VersionID != "old-match" {
+		t.Fatalf("selected VersionID=%q, want oldest digest-matching version old-match", stored.VersionID)
+	}
+}
+
+func TestRecoverPendingSegmentWriteIntentRetriesWhenS3InventoryFails(t *testing.T) {
+	ctx := context.Background()
+	base := infrastructure.NewMemoryStore()
+	if err := base.BeginRecording(ctx, "recover-s3-unavailable", "kek-v1", []byte("wrapped")); err != nil {
+		t.Fatal(err)
+	}
+	listFailure := errors.New("temporary S3 listing failure")
+	objects := &versionInventoryObjectStore{listErr: listFailure}
+	repo := &intentRecoveryRepository{Repository: base, state: "pending", intent: domain.SegmentWriteIntent{
+		IntentID: "intent-s3-unavailable", SessionID: "recover-s3-unavailable", FirstSequence: 1, LastSequence: 1,
+		ObjectKey: "recordings/v1/recover-s3-unavailable", CiphertextSHA256: make([]byte, sha256.Size),
+		Status: "pending", CreatedAt: time.Now().Add(-time.Hour),
+	}}
+	svc := application.NewRecorderService(repo, objects, testKeyWrapper(t), &authorization{}, &auditEmitter{})
+	if err := svc.RecoverPendingSegmentWriteIntents(ctx, 10, time.Minute); err != nil {
+		t.Fatalf("temporary S3 failure should be retried, not fail the worker: %v", err)
+	}
+	if repo.state != "pending" {
+		t.Fatalf("intent state=%q, want pending after temporary S3 failure", repo.state)
+	}
+}
+
+func TestRecoverPendingSegmentWriteIntentRejectsMalformedListedVersion(t *testing.T) {
+	ctx := context.Background()
+	base := infrastructure.NewMemoryStore()
+	if err := base.BeginRecording(ctx, "recover-unexpected-key", "kek-v1", []byte("wrapped")); err != nil {
+		t.Fatal(err)
+	}
+	objects := &versionInventoryObjectStore{versions: []domain.ObjectVersion{{
+		Key: "recordings/v1/recover-unexpected-key", VersionID: "", LastModified: time.Now().UTC(),
+	}}}
+	repo := &intentRecoveryRepository{Repository: base, state: "pending", intent: domain.SegmentWriteIntent{
+		IntentID: "intent-unexpected-key", SessionID: "recover-unexpected-key", FirstSequence: 1, LastSequence: 1,
+		ObjectKey: "recordings/v1/recover-unexpected-key", CiphertextSHA256: make([]byte, sha256.Size),
+		Status: "pending", CreatedAt: time.Now().Add(-time.Minute),
+	}}
+	svc := application.NewRecorderService(repo, objects, testKeyWrapper(t), &authorization{}, &auditEmitter{})
+	if err := svc.RecoverPendingSegmentWriteIntents(ctx, 10, time.Hour); !errors.Is(err, domain.ErrIntegrity) {
+		t.Fatalf("recovery error=%v, want ErrIntegrity", err)
+	}
+	if repo.state != "integrity_failed" {
+		t.Fatalf("intent state=%q, want integrity_failed", repo.state)
+	}
+}

@@ -30,6 +30,16 @@ func testDB(t *testing.T) *sql.DB {
 	return db
 }
 
+func clearPendingSegmentIntentsForTest(t *testing.T, db *sql.DB) {
+	t.Helper()
+	ctx := context.Background()
+	if _, err := db.ExecContext(ctx, `UPDATE video_recording_segment_intents
+		SET status='abandoned', lease_owner=NULL, lease_until=NULL, updated_at=now()
+		WHERE status='pending'`); err != nil {
+		t.Fatalf("isolating pending segment intents: %v", err)
+	}
+}
+
 func uniqueSessionID(prefix string) string {
 	return fmt.Sprintf("%s-%d", prefix, time.Now().UnixNano())
 }
@@ -403,6 +413,7 @@ func TestPostgresStore_LegacyVideoManifestIsNeverReconstructed(t *testing.T) {
 
 func TestPostgresStore_SegmentWriteIntentFinalizesAtomicallyAndChecksLease(t *testing.T) {
 	db := testDB(t)
+	clearPendingSegmentIntentsForTest(t, db)
 	repository := infrastructure.NewPostgresStore(db)
 	ctx := context.Background()
 	sessionID := uniqueSessionID("write-intent")
@@ -434,8 +445,18 @@ func TestPostgresStore_SegmentWriteIntentFinalizesAtomicallyAndChecksLease(t *te
 	if err := repository.CompleteSegmentWriteIntent(ctx, intent.IntentID, "worker-b", segment); !errors.Is(err, domain.ErrConflict) {
 		t.Fatalf("wrong lease owner finalization = %v, want ErrConflict", err)
 	}
-	if err := repository.CompleteSegmentWriteIntent(ctx, intent.IntentID, "worker-a", segment); err != nil {
-		t.Fatalf("CompleteSegmentWriteIntent: %v", err)
+	if _, err := db.ExecContext(ctx, `UPDATE video_recording_segment_intents SET lease_until = now() - interval '1 second' WHERE intent_id = $1`, intent.IntentID); err != nil {
+		t.Fatalf("expire worker-a lease: %v", err)
+	}
+	reclaimed, err := repository.ClaimPendingSegmentWriteIntents(ctx, "worker-b", 10, time.Minute)
+	if err != nil || len(reclaimed) != 1 || reclaimed[0].IntentID != intent.IntentID || reclaimed[0].Attempts != 2 {
+		t.Fatalf("reclaimed expired lease=%+v err=%v", reclaimed, err)
+	}
+	if err := repository.CompleteSegmentWriteIntent(ctx, intent.IntentID, "worker-a", segment); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("expired lease owner finalization = %v, want ErrConflict", err)
+	}
+	if err := repository.CompleteSegmentWriteIntent(ctx, intent.IntentID, "worker-b", segment); err != nil {
+		t.Fatalf("CompleteSegmentWriteIntent after lease reclaim: %v", err)
 	}
 	if err := repository.CompleteSegmentWriteIntent(ctx, intent.IntentID, "", segment); err != nil {
 		t.Fatalf("idempotent completed finalization: %v", err)
@@ -467,6 +488,7 @@ func TestPostgresStore_SegmentWriteIntentFinalizesAtomicallyAndChecksLease(t *te
 
 func TestPostgresStore_SegmentWriteIntentIntegrityFailureBlocksSequence(t *testing.T) {
 	db := testDB(t)
+	clearPendingSegmentIntentsForTest(t, db)
 	repository := infrastructure.NewPostgresStore(db)
 	ctx := context.Background()
 	sessionID := uniqueSessionID("write-intent-integrity")
@@ -607,5 +629,48 @@ func TestPostgresStore_SegmentIntentAbandonedAndIntegrityFailureEmitOutboxEvents
 				t.Fatalf("%s outbox rows=%d err=%v", tc.wantEvent, count, err)
 			}
 		})
+	}
+}
+
+func TestPostgresStore_AbandonedSegmentIntentAllowsClientResubmission(t *testing.T) {
+	db := testDB(t)
+	clearPendingSegmentIntentsForTest(t, db)
+	repository := infrastructure.NewPostgresStore(db)
+	ctx := context.Background()
+	sessionID := uniqueSessionID("write-intent-resubmit")
+	if err := repository.BeginRecording(ctx, sessionID, "kek-v1", []byte("wrapped key")); err != nil {
+		t.Fatal(err)
+	}
+	first := domain.SegmentWriteIntent{IntentID: "intent-first-" + sessionID, SessionID: sessionID,
+		FirstSequence: 1, LastSequence: 1, ObjectKey: "recordings/v1/" + sessionID + "/" + strings.Repeat("f", 64),
+		CiphertextSHA256: bytes.Repeat([]byte{0x66}, 32)}
+	if err := repository.CreateSegmentWriteIntent(ctx, first); err != nil {
+		t.Fatalf("create first intent: %v", err)
+	}
+	if _, err := db.ExecContext(ctx, `UPDATE video_recording_segment_intents SET created_at=now()-interval '2 hours' WHERE intent_id=$1`, first.IntentID); err != nil {
+		t.Fatalf("age intent beyond grace: %v", err)
+	}
+	claimed, err := repository.ClaimPendingSegmentWriteIntents(ctx, "abandon-worker", 1, time.Minute)
+	if err != nil || len(claimed) != 1 || claimed[0].IntentID != first.IntentID {
+		t.Fatalf("claim expired intent=%+v err=%v", claimed, err)
+	}
+	if err := repository.AbandonSegmentWriteIntent(ctx, first.IntentID, "abandon-worker"); err != nil {
+		t.Fatalf("abandon intent: %v", err)
+	}
+	second := domain.SegmentWriteIntent{IntentID: "intent-second-" + sessionID, SessionID: sessionID,
+		FirstSequence: 1, LastSequence: 1, ObjectKey: "recordings/v1/" + sessionID + "/" + strings.Repeat("1", 64),
+		CiphertextSHA256: bytes.Repeat([]byte{0x77}, 32)}
+	if err := repository.CreateSegmentWriteIntent(ctx, second); err != nil {
+		t.Fatalf("new intent after abandoned reservation: %v", err)
+	}
+	var firstStatus, secondStatus string
+	if err := db.QueryRowContext(ctx, `SELECT status FROM video_recording_segment_intents WHERE intent_id=$1`, first.IntentID).Scan(&firstStatus); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRowContext(ctx, `SELECT status FROM video_recording_segment_intents WHERE intent_id=$1`, second.IntentID).Scan(&secondStatus); err != nil {
+		t.Fatal(err)
+	}
+	if firstStatus != "abandoned" || secondStatus != "pending" {
+		t.Fatalf("intent states first=%q second=%q", firstStatus, secondStatus)
 	}
 }
