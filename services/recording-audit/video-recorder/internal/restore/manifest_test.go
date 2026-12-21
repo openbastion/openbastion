@@ -134,3 +134,16 @@ func TestManifestRequiresCanonicalSchemaVersion(t *testing.T) {
 		t.Fatal("duplicate key version accepted")
 	}
 }
+
+func TestManifestRejectsEmptyCiphertextAndDuplicateExternalProof(t *testing.T) {
+	manifest := validManifest()
+	manifest.Objects[0].Size = 0
+	if !errors.Is(manifest.Validate(), ErrInvalidManifest) {
+		t.Fatal("empty ciphertext object accepted")
+	}
+	manifest = validManifest()
+	manifest.ExternalProofs = append(manifest.ExternalProofs, manifest.ExternalProofs[0])
+	if !errors.Is(manifest.Validate(), ErrInvalidManifest) {
+		t.Fatal("duplicate external proof accepted")
+	}
+}
