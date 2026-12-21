@@ -38,7 +38,10 @@ cleanup() {
 }
 trap cleanup EXIT HUP INT TERM
 
+# Run with the runner's UID/GID so the non-root SeaweedFS process can read the
+# private test identity file and the host can remove its data directory afterwards.
 docker run -d --name "$container" \
+  --user "$(id -u):$(id -g)" \
   --publish 127.0.0.1::8333 \
   --volume "$tmp_dir/data:/data" \
   --volume "$tmp_dir/s3.json:/etc/seaweedfs-s3.json:ro" \
