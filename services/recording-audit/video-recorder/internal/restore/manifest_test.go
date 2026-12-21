@@ -28,7 +28,7 @@ func validManifest() Manifest {
 			Size: 128,
 		}},
 		ExternalProofs: []ExternalProof{{
-			Kind: "session-checkpoint", Reference: "session-a:1",
+			Kind: "video-checkpoint", Reference: "audit-event-a", SessionID: "session-a", LastSequence: 1,
 			Digest: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
 		}},
 		KeyVersions: []KeyVersion{{Provider: "transit", KeyID: "video-dek", Version: "4"}},
