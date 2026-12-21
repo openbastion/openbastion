@@ -313,7 +313,7 @@ jobs:
       - name: Compile read-only restore CLI
         run: GOWORK=$PWD/go.work go test -run=^$ ./services/recording-audit/video-recorder/cmd/video-recorder
       - name: Test historical Transit key-version lookup
-        run: GOWORK=$PWD/go.work go test ./pkg/transit -run=TestKeyVersionAvailableRequiresRetainedExactVersion -count=1
+        run: cd pkg/transit && GOWORK=$PWD/../../go.work go test -run=TestKeyVersionAvailableRequiresRetainedExactVersion -count=1
       - name: Real SeaweedFS WORM permissions and SIGKILL recovery
         shell: bash
         run: |
