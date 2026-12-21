@@ -38,3 +38,15 @@ func (s *PostgresStore) ReferencedVersions(ctx context.Context) (map[string]stri
  if err := rows.Close(); err != nil && err != sql.ErrNoRows { return nil, nil, err }
  return refs, legacy, nil
 }
+
+ 
+// ListObjectVersions returns the complete, bounded version inventory without mutation.
+func (s *S3ObjectStore) ListObjectVersions(ctx context.Context, limit int) ([]restore.InventoryObject, error) {
+ versions, err := s.ListVersions(ctx, limit)
+ if err != nil { return nil, err }
+ result := make([]restore.InventoryObject, 0, len(versions))
+ for _, version := range versions {
+  result = append(result, restore.InventoryObject{ObjectKey:version.Key, VersionID:version.VersionID, Size:version.Size, DeleteMarker:version.IsDeleteMarker})
+ }
+ return result, nil
+}
