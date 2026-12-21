@@ -199,7 +199,7 @@ try {
   Set-LocalUser -Name 'operator' -Password (ConvertTo-SecureString $password -AsPlainText -Force)
 
   if (Test-Path -LiteralPath 'C:\OEM\domain') {
-    $step = 'setting this run’s Kerberos test-user credential'
+    $step = 'setting the per-run Kerberos test-user credential'
     & 'C:\OEM\kerberos-clone-setup.ps1' -PasswordFile (Join-Path $local 'kerberos-password')
     Say 'per-run Kerberos test-user credential configured and consumed'
   }

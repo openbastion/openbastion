@@ -188,3 +188,13 @@ func TestWindowsKerberosRuntimeWorkflowConsumesAndCleansPerRunSecrets(t *testing
 		}
 	}
 }
+
+func TestWindowsRunSetupDoesNotUseSmartQuotesInPowerShellStrings(t *testing.T) {
+	content, err := os.ReadFile(filepath.Join(repoRoot(t), "test/integration/testdata/rdp/windows/oem/run-setup.ps1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.ContainsRune(string(content), '\u2019') || strings.ContainsRune(string(content), '\u2018') {
+		t.Fatal("run-setup.ps1 must not use smart quotes, which PowerShell treats as string delimiters")
+	}
+}
