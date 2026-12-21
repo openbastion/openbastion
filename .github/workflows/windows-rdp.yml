@@ -204,6 +204,39 @@ jobs:
           set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
           RDP_WINDOWS_FREERDP_RECORD="$RUNNER_TEMP/windows/freerdp/freerdp.dump" \
             go test ./pkg/rdp -run "$RDP_WINDOWS_ISOLATION" -v -count=1 -timeout=30m
+      # The protocol-isolation probes authenticate several deliberately different RDP handshakes.
+      # Some Windows Server 2022 runs retain their disconnected interactive session; clear it before
+      # the normal journeys, which explicitly assert a fresh Windows logon notification.
+      - name: Log off sessions opened by protocol isolation
+        env:
+          WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
+        run: |
+          set -euo pipefail
+          set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
+          test -n "${RDP_WINDOWS_SHARED:-}"
+          request_id="openbastion-isolation-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          request="$RDP_WINDOWS_SHARED/logoff-request"
+          done="$RDP_WINDOWS_SHARED/logoff-done.txt"
+          error="$RDP_WINDOWS_SHARED/logoff-error.txt"
+          rm -f "$request" "$done" "$error"
+          printf '%s\n' "$request_id" > "$request"
+          deadline=$((SECONDS + 90))
+          while (( SECONDS < deadline )); do
+            if [[ -s "$error" ]]; then
+              cat "$error"
+              echo "::error::Windows could not clear the protocol-isolation sessions"
+              exit 1
+            fi
+            if [[ -s "$done" ]] && grep -Fq "request: $request_id;" "$done"; then
+              cat "$done"
+              rm -f "$done"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "::error::Windows did not acknowledge cleanup of protocol-isolation sessions within 90 seconds"
+          cat "$RDP_WINDOWS_SHARED/export-status.txt" 2>/dev/null || true
+          exit 1
       - name: RDP interoperability against the runtime service
         env:
           WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
