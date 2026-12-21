@@ -6,10 +6,13 @@ package infrastructure
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/rand"
 	"database/sql"
 	"errors"
 	"fmt"
 	"log"
+	"sort"
 	"time"
 
 	"github.com/lib/pq" // the driver, and pq.Array
@@ -78,6 +81,11 @@ func NewPostgresStore(ctx context.Context, db *sql.DB, kek KeyWrapper, previous 
 type querier interface {
 	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
 	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+}
+
+type snapshotQuerier interface {
+	querier
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
 }
 
 // Ready reports whether a write could succeed now: the database answers, and it
@@ -176,111 +184,346 @@ func (s *PostgresStore) dekForWrite(ctx context.Context, q querier, sessionID st
 	return dek, nil
 }
 
-// AppendBatch seals and inserts the whole batch in one transaction, in order —
-// the BIGSERIAL ids it assigns are what keep entries with the same timestamp
-// in the order they were recorded. A failure part-way leaves nothing behind,
-// not even a key row.
+// AppendBatch seals and inserts every entry in one transaction. Per-session
+// state rows serialize concurrent writers; multi-session batches lock sessions
+// in lexical order to avoid lock-order deadlocks.
 func (s *PostgresStore) AppendBatch(ctx context.Context, entries []domain.CommandEntry) error {
+	_, err := s.appendBatch(ctx, entries, false)
+	return err
+}
+
+// AppendBatchWithCheckpoints writes each session's chain head and an outbox row in the same
+// transaction as its command entries. No caller can receive a success acknowledgement before
+// the Audit Service confirms every returned checkpoint.
+func (s *PostgresStore) AppendBatchWithCheckpoints(ctx context.Context, entries []domain.CommandEntry) ([]domain.IntegrityCheckpoint, error) {
+	return s.appendBatch(ctx, entries, true)
+}
+
+func (s *PostgresStore) appendBatch(ctx context.Context, entries []domain.CommandEntry, checkpoint bool) ([]domain.IntegrityCheckpoint, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	defer tx.Rollback() // no-op once committed
+	defer tx.Rollback()
 
-	deks := map[string][]byte{}
-	defer func() {
-		for _, dek := range deks {
-			zero(dek)
+	grouped := make(map[string][]domain.CommandEntry)
+	sessionIDs := make([]string, 0)
+	for _, e := range entries {
+		if _, ok := grouped[e.SessionID]; !ok {
+			sessionIDs = append(sessionIDs, e.SessionID)
 		}
-	}()
+		grouped[e.SessionID] = append(grouped[e.SessionID], e)
+	}
+	sort.Strings(sessionIDs)
+	var checkpoints []domain.IntegrityCheckpoint
 
-	stmt, err := tx.PrepareContext(ctx, `INSERT INTO session_command_entries (session_id, ts, command_sealed) VALUES ($1, $2, $3)`)
+	for _, sessionID := range sessionIDs {
+		// Sequence numbers represent replay order, not request-array order. Preserve the
+		// capture order for equal timestamps, matching the historical (ts, id) contract.
+		sort.SliceStable(grouped[sessionID], func(i, j int) bool { return grouped[sessionID][i].Timestamp.Before(grouped[sessionID][j].Timestamp) })
+		dek, err := s.dekForWrite(ctx, tx, sessionID)
+		if err != nil {
+			return nil, err
+		}
+		defer zero(dek)
+
+		if _, err := tx.ExecContext(ctx, `INSERT INTO session_recording_integrity
+			(session_id, last_sequence, head_mac, integrity_status) VALUES ($1, 0, decode(repeat('00', 32), 'hex'), 'verified')
+			ON CONFLICT (session_id) DO NOTHING`, sessionID); err != nil {
+			return nil, err
+		}
+
+		var sequence int64
+		var previous []byte
+		var integrityStatus string
+		if err := tx.QueryRowContext(ctx, `SELECT last_sequence, head_mac, integrity_status
+			FROM session_recording_integrity WHERE session_id = $1 FOR UPDATE`, sessionID).Scan(&sequence, &previous, &integrityStatus); err != nil {
+			return nil, err
+		}
+		if integrityStatus != "verified" {
+			return nil, fmt.Errorf("session %q is %s; refusing to append to an unverified recording", sessionID, integrityStatus)
+		}
+		var legacy int
+		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM session_command_entries
+			WHERE session_id = $1 AND sequence_no IS NULL`, sessionID).Scan(&legacy); err != nil {
+			return nil, err
+		}
+		if legacy != 0 {
+			return nil, fmt.Errorf("session %q contains legacy-unanchored entries; refusing to append until its integrity transition is handled", sessionID)
+		}
+		if _, _, err := s.verifiedSessionSnapshotFrom(ctx, tx, sessionID); err != nil {
+			return nil, fmt.Errorf("session %q failed pre-append integrity verification: %w", sessionID, err)
+		}
+
+		for _, e := range grouped[sessionID] {
+			sequence++
+			ts := e.Timestamp.UTC().Truncate(time.Microsecond)
+			sealed, err := sealCommand(dek, sessionID, ts, e.Command)
+			if err != nil {
+				return nil, err
+			}
+			var id int64
+			if err := tx.QueryRowContext(ctx, `INSERT INTO session_command_entries
+				(session_id, ts, command_sealed, sequence_no, previous_mac, integrity_mac)
+				VALUES ($1, $2, $3, $4, $5, decode(repeat('00', 32), 'hex')) RETURNING id`,
+				sessionID, ts, sealed, sequence, previous).Scan(&id); err != nil {
+				return nil, err
+			}
+
+			macKey := deriveIntegrityKey(dek, sessionID)
+			mac := commandEntryMAC(macKey, sessionID, id, sequence, ts, previous, sealed)
+			zero(macKey)
+			if _, err := tx.ExecContext(ctx, `UPDATE session_command_entries SET integrity_mac = $1 WHERE id = $2`, mac, id); err != nil {
+				return nil, err
+			}
+			if _, err := tx.ExecContext(ctx, `UPDATE session_recording_integrity
+				SET last_sequence = $2, head_mac = $3, updated_at = now() WHERE session_id = $1`,
+				sessionID, sequence, mac); err != nil {
+				return nil, err
+			}
+			previous = mac
+		}
+		if checkpoint {
+			var operationBytes [16]byte
+			if _, err := rand.Read(operationBytes[:]); err != nil {
+				return nil, fmt.Errorf("generating checkpoint operation id: %w", err)
+			}
+			operationBytes[6] = (operationBytes[6] & 0x0f) | 0x40
+			operationBytes[8] = (operationBytes[8] & 0x3f) | 0x80
+			operationID := fmt.Sprintf("%x-%x-%x-%x-%x", operationBytes[0:4], operationBytes[4:6], operationBytes[6:8], operationBytes[8:10], operationBytes[10:16])
+			if _, err := tx.ExecContext(ctx, `INSERT INTO recording_checkpoint_outbox
+				(operation_id, session_id, last_sequence, head_mac, status, attempts, next_attempt_at)
+				VALUES ($1, $2, $3, $4, 'pending', 0, now())`, operationID, sessionID, sequence, previous); err != nil {
+				return nil, fmt.Errorf("persisting recording checkpoint outbox: %w", err)
+			}
+			checkpoints = append(checkpoints, domain.IntegrityCheckpoint{OperationID: operationID, SessionID: sessionID, LastSequence: sequence, HeadMAC: append([]byte(nil), previous...)})
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return checkpoints, nil
+}
+
+// PendingCheckpoints returns a bounded, ordered snapshot of due durable checkpoint work.
+func (s *PostgresStore) PendingCheckpoints(ctx context.Context, limit int) ([]domain.IntegrityCheckpoint, error) {
+	if limit < 1 || limit > 1000 {
+		return nil, fmt.Errorf("checkpoint batch limit must be between 1 and 1000")
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT operation_id, session_id, last_sequence, head_mac
+		FROM recording_checkpoint_outbox WHERE status = 'pending' AND next_attempt_at <= now()
+		ORDER BY created_at, operation_id LIMIT $1`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []domain.IntegrityCheckpoint
+	for rows.Next() {
+		var item domain.IntegrityCheckpoint
+		if err := rows.Scan(&item.OperationID, &item.SessionID, &item.LastSequence, &item.HeadMAC); err != nil {
+			return nil, err
+		}
+		out = append(out, item)
+	}
+	return out, rows.Err()
+}
+
+// PendingCheckpointsForSession returns all pending receipts for one session, including rows
+// whose global dispatcher backoff has not elapsed. It is used by session-scoped reconciliation.
+func (s *PostgresStore) PendingCheckpointsForSession(ctx context.Context, sessionID string, limit int) ([]domain.IntegrityCheckpoint, error) {
+	if limit < 1 || limit > 1000 {
+		return nil, fmt.Errorf("checkpoint batch limit must be between 1 and 1000")
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT operation_id, session_id, last_sequence, head_mac FROM recording_checkpoint_outbox
+		WHERE status = 'pending' AND session_id = $1 ORDER BY created_at, operation_id LIMIT $2`, sessionID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []domain.IntegrityCheckpoint
+	for rows.Next() {
+		var item domain.IntegrityCheckpoint
+		if err := rows.Scan(&item.OperationID, &item.SessionID, &item.LastSequence, &item.HeadMAC); err != nil {
+			return nil, err
+		}
+		out = append(out, item)
+	}
+	return out, rows.Err()
+}
+
+// MarkCheckpointDelivered only transitions a pending operation and records the external proof.
+func (s *PostgresStore) MarkCheckpointDelivered(ctx context.Context, operationID, auditEventID string) error {
+	if operationID == "" || auditEventID == "" {
+		return fmt.Errorf("checkpoint acknowledgement is incomplete")
+	}
+	result, err := s.db.ExecContext(ctx, `UPDATE recording_checkpoint_outbox
+		SET status = 'delivered', audit_event_id = $2, delivered_at = now(), last_error = NULL
+		WHERE operation_id = $1 AND status = 'pending'`, operationID, auditEventID)
 	if err != nil {
 		return err
 	}
-	defer stmt.Close()
-
-	for _, e := range entries {
-		dek, ok := deks[e.SessionID]
-		if !ok {
-			if dek, err = s.dekForWrite(ctx, tx, e.SessionID); err != nil {
-				return err
-			}
-			deks[e.SessionID] = dek
-		}
-		ts := e.Timestamp.UTC().Truncate(time.Microsecond)
-		sealed, err := sealCommand(dek, e.SessionID, ts, e.Command)
+	n, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		var existing string
+		err := s.db.QueryRowContext(ctx, `SELECT audit_event_id FROM recording_checkpoint_outbox WHERE operation_id = $1 AND status = 'delivered'`, operationID).Scan(&existing)
 		if err != nil {
 			return err
 		}
-		if _, err := stmt.ExecContext(ctx, e.SessionID, ts, sealed); err != nil {
-			return err
+		if existing != auditEventID {
+			return fmt.Errorf("checkpoint operation was acknowledged with a different audit event")
 		}
 	}
-	return tx.Commit()
+	return nil
 }
 
-// ListBySession decrypts one page. Any entry that fails authentication — its
-// ciphertext altered, its timestamp edited, or moved from another session —
-// fails the whole call: a replay with a silently missing or altered line is
-// worse than no replay, and the failure is the alarm.
-func (s *PostgresStore) ListBySession(ctx context.Context, sessionID string, page, pageSize int) ([]domain.CommandEntry, int, error) {
-	var total int
-	if err := s.db.QueryRowContext(ctx,
-		`SELECT count(*) FROM session_command_entries WHERE session_id = $1`, sessionID).Scan(&total); err != nil {
-		return nil, 0, err
-	}
+// RetryCheckpoint persists bounded exponential backoff; the row remains durable across restarts.
+func (s *PostgresStore) RetryCheckpoint(ctx context.Context, operationID string, cause error) error {
+	// Persist only a generic diagnostic: network errors may include internal addresses.
+	message := "audit checkpoint delivery failed"
+	_ = cause
+	_, err := s.db.ExecContext(ctx, `UPDATE recording_checkpoint_outbox SET
+		attempts = LEAST(attempts + 1, 30),
+		next_attempt_at = now() + make_interval(secs => LEAST(3600, (1 << LEAST(attempts, 12))::int)),
+		last_error = $2 WHERE operation_id = $1 AND status = 'pending'`, operationID, message)
+	return err
+}
 
-	rows, err := s.db.QueryContext(ctx, `
-		SELECT id, ts, command_sealed FROM session_command_entries
-		WHERE session_id = $1
-		ORDER BY ts, id
-		LIMIT $2 OFFSET $3`, sessionID, pageSize, (page-1)*pageSize)
+type verifiedCommandRow struct {
+	id           int64
+	ts           time.Time
+	sealed       []byte
+	sequence     int64
+	previousMAC  []byte
+	integrityMAC []byte
+}
+
+func (s *PostgresStore) verifiedSession(ctx context.Context, sessionID string) ([]domain.CommandEntry, error) {
+	entries, _, err := s.verifiedSessionSnapshot(ctx, sessionID)
+	return entries, err
+}
+
+func (s *PostgresStore) verifiedSessionSnapshot(ctx context.Context, sessionID string) ([]domain.CommandEntry, domain.IntegrityCheckpoint, error) {
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead})
 	if err != nil {
-		return nil, 0, err
+		return nil, domain.IntegrityCheckpoint{SessionID: sessionID}, err
 	}
-	type sealedRow struct {
-		id     int64
-		ts     time.Time
-		sealed []byte
+	defer tx.Rollback()
+	entries, checkpoint, err := s.verifiedSessionSnapshotFrom(ctx, tx, sessionID)
+	if err != nil {
+		return nil, checkpoint, err
 	}
-	var fetched []sealedRow
-	for rows.Next() {
-		var r sealedRow
-		if err := rows.Scan(&r.id, &r.ts, &r.sealed); err != nil {
-			rows.Close()
-			return nil, 0, err
+	if err := tx.Commit(); err != nil {
+		return nil, checkpoint, err
+	}
+	return entries, checkpoint, nil
+}
+
+func (s *PostgresStore) verifiedSessionSnapshotFrom(ctx context.Context, q snapshotQuerier, sessionID string) ([]domain.CommandEntry, domain.IntegrityCheckpoint, error) {
+	checkpoint := domain.IntegrityCheckpoint{SessionID: sessionID, HeadMAC: make([]byte, 32)}
+	var integrityStatus string
+	err := q.QueryRowContext(ctx, `SELECT integrity_status, last_sequence, head_mac FROM session_recording_integrity WHERE session_id = $1 FOR SHARE`, sessionID).Scan(&integrityStatus, &checkpoint.LastSequence, &checkpoint.HeadMAC)
+	if errors.Is(err, sql.ErrNoRows) {
+		var count int
+		if countErr := q.QueryRowContext(ctx, `SELECT count(*) FROM session_command_entries WHERE session_id = $1`, sessionID).Scan(&count); countErr != nil {
+			return nil, checkpoint, countErr
 		}
-		fetched = append(fetched, r)
+		if count == 0 {
+			return []domain.CommandEntry{}, checkpoint, nil
+		}
+		return nil, checkpoint, fmt.Errorf("session %q has no integrity classification; refusing replay", sessionID)
+	}
+	if err != nil {
+		return nil, checkpoint, err
+	}
+	if integrityStatus != "verified" {
+		return nil, checkpoint, fmt.Errorf("session %q is %s; refusing replay", sessionID, integrityStatus)
+	}
+	rows, err := q.QueryContext(ctx, `SELECT id, ts, command_sealed, sequence_no, previous_mac, integrity_mac FROM session_command_entries WHERE session_id = $1 ORDER BY sequence_no FOR SHARE`, sessionID)
+	if err != nil {
+		return nil, checkpoint, err
+	}
+	var stored []verifiedCommandRow
+	for rows.Next() {
+		var row verifiedCommandRow
+		if err := rows.Scan(&row.id, &row.ts, &row.sealed, &row.sequence, &row.previousMAC, &row.integrityMAC); err != nil {
+			rows.Close()
+			return nil, checkpoint, err
+		}
+		stored = append(stored, row)
 	}
 	if err := rows.Err(); err != nil {
 		rows.Close()
-		return nil, 0, err
+		return nil, checkpoint, err
 	}
 	rows.Close()
-
-	entries := []domain.CommandEntry{}
-	if len(fetched) == 0 {
-		return entries, total, nil
+	if len(stored) == 0 {
+		if checkpoint.LastSequence != 0 || !hmac.Equal(checkpoint.HeadMAC, make([]byte, 32)) {
+			return nil, checkpoint, fmt.Errorf("recording integrity failure for session %q: all entries are missing but the chain head is not empty", sessionID)
+		}
+		return []domain.CommandEntry{}, checkpoint, nil
 	}
-
-	dek, found, err := s.loadDEK(ctx, s.db, sessionID)
+	dek, found, err := s.loadDEK(ctx, q, sessionID)
 	if err != nil {
-		return nil, 0, err
+		return nil, checkpoint, err
 	}
 	if !found {
-		return nil, 0, fmt.Errorf("session %q has recorded entries but no recording key", sessionID)
+		return nil, checkpoint, fmt.Errorf("session %q has recorded entries but no recording key", sessionID)
 	}
 	defer zero(dek)
-
-	for _, r := range fetched {
-		command, err := openCommand(dek, sessionID, r.ts, r.sealed)
-		if err != nil {
-			return nil, 0, fmt.Errorf("recording entry %d failed authentication (altered, moved, or sealed under another key)", r.id)
+	macKey := deriveIntegrityKey(dek, sessionID)
+	defer zero(macKey)
+	entries := make([]domain.CommandEntry, 0, len(stored))
+	previous := make([]byte, 32)
+	for i, row := range stored {
+		wantSequence := int64(i + 1)
+		if row.sequence != wantSequence {
+			return nil, checkpoint, fmt.Errorf("recording integrity failure for session %q: sequence gap or duplicate at entry %d", sessionID, row.id)
 		}
-		entries = append(entries, domain.CommandEntry{ID: r.id, SessionID: sessionID, Timestamp: r.ts, Command: command})
+		if !hmac.Equal(row.previousMAC, previous) {
+			return nil, checkpoint, fmt.Errorf("recording integrity failure for session %q: previous-entry link mismatch at entry %d", sessionID, row.id)
+		}
+		wantMAC := commandEntryMAC(macKey, sessionID, row.id, row.sequence, row.ts, row.previousMAC, row.sealed)
+		if !hmac.Equal(row.integrityMAC, wantMAC) {
+			return nil, checkpoint, fmt.Errorf("recording integrity failure for session %q: authentication failed at entry %d", sessionID, row.id)
+		}
+		command, err := openCommand(dek, sessionID, row.ts, row.sealed)
+		if err != nil {
+			return nil, checkpoint, fmt.Errorf("recording entry %d failed encryption authentication", row.id)
+		}
+		entries = append(entries, domain.CommandEntry{ID: row.id, SessionID: sessionID, Timestamp: row.ts, Command: command})
+		previous = row.integrityMAC
 	}
-	return entries, total, nil
+	if checkpoint.LastSequence != int64(len(stored)) || !hmac.Equal(checkpoint.HeadMAC, previous) {
+		return nil, checkpoint, fmt.Errorf("recording integrity failure for session %q: stored head does not match the verified chain", sessionID)
+	}
+	return entries, checkpoint, nil
+}
+
+// ListBySession verifies the complete chain before returning even one page.
+func (s *PostgresStore) ListBySession(ctx context.Context, sessionID string, page, pageSize int) ([]domain.CommandEntry, int, error) {
+	entries, total, _, err := s.ListBySessionWithIntegrity(ctx, sessionID, page, pageSize)
+	return entries, total, err
+}
+
+// ListBySessionWithIntegrity returns the exact verified chain head alongside the page.
+func (s *PostgresStore) ListBySessionWithIntegrity(ctx context.Context, sessionID string, page, pageSize int) ([]domain.CommandEntry, int, domain.IntegrityCheckpoint, error) {
+	entries, checkpoint, err := s.verifiedSessionSnapshot(ctx, sessionID)
+	if err != nil {
+		return nil, 0, checkpoint, err
+	}
+	total := len(entries)
+	start := (page - 1) * pageSize
+	if start >= total {
+		return []domain.CommandEntry{}, total, checkpoint, nil
+	}
+	end := start + pageSize
+	if end > total {
+		end = total
+	}
+	return entries[start:end], total, checkpoint, nil
 }
 
 // RecordingsStartedBetween is domain.CommandRepository.RecordingsStartedBetween: the creation
@@ -306,45 +549,26 @@ func (s *PostgresStore) RecordingsStartedBetween(ctx context.Context, from, to t
 	return out, rows.Err()
 }
 
-// EachCommand is domain.CommandRepository.EachCommand: one unwrap of the session's key, then
-// each entry opened, handed to fn, and dropped.
+// EachCommand verifies the complete recording before invoking the callback.
+// No prefix is exposed if a later entry in the chain is corrupt.
 func (s *PostgresStore) EachCommand(ctx context.Context, sessionID string, fn func(domain.CommandEntry) bool) error {
-	rows, err := s.db.QueryContext(ctx, `
-		SELECT id, ts, command_sealed FROM session_command_entries
-		WHERE session_id = $1
-		ORDER BY ts, id`, sessionID)
+	_, err := s.EachCommandWithIntegrity(ctx, sessionID, fn)
+	return err
+}
+
+// EachCommandWithIntegrity hands over commands from a fully verified snapshot and returns
+// the exact external-checkpoint candidate for that same snapshot.
+func (s *PostgresStore) EachCommandWithIntegrity(ctx context.Context, sessionID string, fn func(domain.CommandEntry) bool) (domain.IntegrityCheckpoint, error) {
+	entries, checkpoint, err := s.verifiedSessionSnapshot(ctx, sessionID)
 	if err != nil {
-		return err
+		return checkpoint, err
 	}
-	defer rows.Close()
-	var dek []byte
-	defer func() { zero(dek) }()
-	for rows.Next() {
-		var id int64
-		var ts time.Time
-		var sealed []byte
-		if err := rows.Scan(&id, &ts, &sealed); err != nil {
-			return err
-		}
-		if dek == nil {
-			d, found, err := s.loadDEK(ctx, s.db, sessionID)
-			if err != nil {
-				return err
-			}
-			if !found {
-				return fmt.Errorf("session %q has recorded entries but no recording key", sessionID)
-			}
-			dek = d
-		}
-		command, err := openCommand(dek, sessionID, ts, sealed)
-		if err != nil {
-			return fmt.Errorf("recording entry %d failed authentication (altered, moved, or sealed under another key)", id)
-		}
-		if !fn(domain.CommandEntry{ID: id, SessionID: sessionID, Timestamp: ts, Command: command}) {
-			return nil
+	for _, entry := range entries {
+		if !fn(entry) {
+			break
 		}
 	}
-	return rows.Err()
+	return checkpoint, nil
 }
 
 // sealLegacyPlaintext upgrades a table created before encryption existed: it

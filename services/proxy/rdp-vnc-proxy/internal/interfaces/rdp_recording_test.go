@@ -408,7 +408,7 @@ func startRecordingStack(t *testing.T, root, dsn string) recordingStack {
 	// What stands around the recorder: an object store, the audit service, the authorization.
 	store := newRecordingObjectStore(t)
 	audit := &recordingAuditSpy{}
-	auditURL := serveAs(t, identity(mtls.AuditService), http.MethodPost, "/audit/v1/emit-event", audit.ServeHTTP)
+	auditURL := serveAuditAs(t, identity(mtls.AuditService), audit.ServeHTTP)
 	// Only an auditor reads a recording (the policy VNC's flow creates: recording:session:*).
 	authzURL := serveAs(t, identity(mtls.Authorization), http.MethodPost, "/authz/v1/check-access", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
@@ -615,6 +615,51 @@ func startVideoRecorder(t *testing.T, root, pkiDir, httpPort, grpcPort, dsn, s3U
 		}
 	})
 	return p
+}
+
+// serveAuditAs models the Audit Service routes the Video Recorder needs:
+// event ingestion, durable recording checkpoints, checkpoint verification and readiness.
+// Keep the route policy exact; the test spy must not behave like an unrestricted server.
+func serveAuditAs(t *testing.T, rt *mtls.Runtime, emit http.HandlerFunc) string {
+	t.Helper()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/audit/v1/emit-event", emit)
+	mux.HandleFunc("/audit/v1/recording-checkpoints", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]string{"event_id": "checkpoint-test-event"})
+	})
+	mux.HandleFunc("/audit/v1/recording-checkpoints/verify", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	})
+	mux.HandleFunc("/readyz", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	})
+	rules := []mtls.Rule{
+		{Method: http.MethodPost, Path: "/audit/v1/emit-event", Callers: []string{mtls.VideoRecorder}},
+		{Method: http.MethodPost, Path: "/audit/v1/recording-checkpoints", Callers: []string{mtls.VideoRecorder}},
+		{Method: http.MethodPost, Path: "/audit/v1/recording-checkpoints/verify", Callers: []string{mtls.VideoRecorder}},
+		{Method: http.MethodGet, Path: "/readyz", Callers: []string{mtls.VideoRecorder}},
+	}
+	server := rt.Server(listener.Addr().String(), mux, rules)
+	go func() { _ = server.ServeTLS(listener, "", "") }()
+	t.Cleanup(func() { _ = server.Close() })
+	return "https://" + listener.Addr().String()
 }
 
 // serveAs serves one route under service's identity, to callers the recorder is: mutual TLS, as

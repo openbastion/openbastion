@@ -14,6 +14,8 @@ import (
 func CallerRules() []mtls.Rule {
 	return []mtls.Rule{
 		// The Command Recorder writes the reads of a recording, before it serves them (ADR-0022).
+		{Method: http.MethodPost, Path: "/audit/v1/recording-checkpoints", Callers: []string{mtls.CommandRecorder, mtls.VideoRecorder}},
+		{Method: http.MethodPost, Path: "/audit/v1/recording-checkpoints/verify", Callers: []string{mtls.CommandRecorder, mtls.VideoRecorder}},
 		{Method: http.MethodPost, Path: "/audit/v1/emit-event", Callers: []string{mtls.SessionBroker, mtls.SSHProxy, mtls.RDPVNCProxy, mtls.CommandRecorder, mtls.PasswordVault, mtls.Authentication, mtls.VideoRecorder, mtls.WorkflowService, mtls.APIGateway}}, // ADR-0214: audited directory projection
 		// Verifying the chain is an operator's act.
 		{Path: "/audit/v1/verify-chain", Callers: []string{mtls.AdminCLI}},
@@ -36,5 +38,6 @@ func CallerRules() []mtls.Rule {
 		{Method: http.MethodPost, Path: "/audit/v1/session-alerts/", Prefix: true, Callers: []string{mtls.APIGateway}},
 		{Method: http.MethodGet, Path: "/metrics", Callers: []string{mtls.Any}}, // ADR-0135: pool telemetry
 		{Path: "/healthz", Callers: []string{mtls.Any}},
+		{Method: http.MethodGet, Path: "/readyz", Callers: []string{mtls.CommandRecorder, mtls.VideoRecorder}},
 	}
 }
