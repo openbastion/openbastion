@@ -97,7 +97,10 @@ func TestValidatorAcceptsExactRestoredVersion(t *testing.T) {
 	if err := m.Sign("test-key", priv); err != nil {
 		t.Fatal(err)
 	}
-	v := Validator{Inventory: inventoryFake{items: []InventoryObject{{ObjectKey: "k", VersionID: "v", Size: int64(len(data))}, {ObjectKey: "orphan", VersionID: "v2", Size: 9}}}, Objects: objectsFake{"k\x00v": data}, Catalog: catalogFake{refs: map[string]string{"k\x00v": digest}}, Proofs: proofFake{}, Keys: keyFake{}, KeyCatalog: fixtureWrappedKeys(), KeyProofAuditor: keyProofAuditFake{}, Intents: intentFake{}, Backups: backupFake{}}
+	v := Validator{Inventory: inventoryFake{items: []InventoryObject{{ObjectKey: "k", VersionID: "v", Size: int64(len(data))}, {ObjectKey: "orphan", VersionID: "v2", Size: 9}}}, Objects: objectsFake{"k\x00v": data}, Catalog: catalogFake{refs: map[string]string{"k\x00v": digest}}, Proofs: proofFake{}, Keys: keyFake{}, KeyCatalog: fixtureWrappedKeys(), KeyProofAuditor: keyProofAuditFake{}, Intents: intentFake{items: []IntentSnapshot{{
+		IntentID: "abandoned-1", SessionID: "session-1", ObjectKey: "old-object",
+		SHA256Ciphertext: digest, Status: "abandoned", CreatedAt: time.Now().Add(-24 * time.Hour),
+	}}}, Backups: backupFake{}}
 	r, err := v.Validate(context.Background(), m, pub)
 	if err != nil {
 		t.Fatal(err)
@@ -110,6 +113,9 @@ func TestValidatorAcceptsExactRestoredVersion(t *testing.T) {
 	}
 	if len(r.OrphanVersions) != 1 || r.OrphanVersions[0].ObjectKey != "orphan" {
 		t.Fatalf("orphan version was not reported: %+v", r.OrphanVersions)
+	}
+	if len(r.AbandonedIntents) != 1 || r.AbandonedIntents[0].IntentID != "abandoned-1" {
+		t.Fatalf("abandoned intent was not reported separately: %+v", r.AbandonedIntents)
 	}
 }
 func TestValidatorFailsClosedOnMissingAndDigestMismatch(t *testing.T) {
@@ -331,6 +337,24 @@ func TestValidatorKeepsPendingIntentsFailClosedWithoutMutation(t *testing.T) {
 	}
 	if !foundMissing || report.Valid {
 		t.Fatalf("expired pending intent was not reported without abandonment: %+v", report)
+	}
+
+	base.Intents = intentFake{items: []IntentSnapshot{{
+		IntentID: "integrity-failed-1", SessionID: "session-1", ObjectKey: "failed-key",
+		SHA256Ciphertext: digest, Status: "integrity_failed", CreatedAt: time.Now().Add(-time.Hour),
+	}}}
+	report, err = base.Validate(context.Background(), manifest, pub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	foundIntegrityFailure := false
+	for _, finding := range report.Findings {
+		if finding.Code == FindingIntentIntegrityFailed {
+			foundIntegrityFailure = true
+		}
+	}
+	if !foundIntegrityFailure || report.Valid {
+		t.Fatalf("integrity_failed intent did not block restore: %+v", report)
 	}
 }
 
