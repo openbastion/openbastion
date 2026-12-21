@@ -100,7 +100,8 @@ func workflowImageInputIsDigestPinned(root, file, ref string) bool {
 			versions[match[2]]++
 		}
 		return versions["2019"] == 1 && versions["2022"] == 4 &&
-			strings.Contains(content, "keyboard: fr-FR") && strings.Contains(content, "session: console")
+			strings.Contains(content, "keyboard: fr-FR") && strings.Contains(content, "session: console") &&
+			strings.Contains(content, "logoff-exclude-console") && !strings.Contains(content, "windows-extended:")
 	}
 	if base == "windows-rdp-runtime-pilot.yml" {
 		if ref != "${{ inputs.image_ref }}" {
