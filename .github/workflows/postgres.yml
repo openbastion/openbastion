@@ -306,6 +306,9 @@ jobs:
       - name: Warm workspace Go module cache
         run: GOWORK=$PWD/go.work go mod download
       - uses: ./.github/actions/setup-postgres-test
+      - uses: ./.github/actions/setup-proto-tools
+      - name: Generate Protobuf contracts
+        run: make proto-gen
       - name: Video restore manifest and fail-closed validator unit tests
         run: GOWORK=$PWD/go.work go test ./services/recording-audit/video-recorder/internal/restore -count=1
       - name: Video restore Audit, infrastructure and CLI unit tests
