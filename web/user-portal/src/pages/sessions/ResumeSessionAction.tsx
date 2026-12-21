@@ -5,6 +5,7 @@ import { text } from "../../shared/text";
 import { isScreenProtocol, validTicket, type MySession, type SshTicket } from "./sessions";
 import { TicketPanel } from "./TicketPanel";
 import { useScreenWorkspace } from "../../app/ScreenWorkspace";
+import { portalResumeActionClass } from "../../app/portal-classes";
 
 export function ResumeSessionAction({ api, session, accountName }: { api: Api; session: MySession; accountName: string }) {
   const [busy, setBusy] = useState(false);
@@ -30,7 +31,7 @@ export function ResumeSessionAction({ api, session, accountName }: { api: Api; s
   }
 
   return (
-    <div className="portal-resume-action">
+    <div className={portalResumeActionClass}>
       <Button type="button" variant="primary" disabled={busy} aria-label={session.protocol === "ssh" ? text.sessions.connectLabel(accountName) : text.sessions.openScreenLabel(accountName)} onClick={() => void resume()}>
         {busy ? text.sessions.connecting : session.protocol === "ssh" ? text.sessions.connect : text.sessions.openScreen}
       </Button>

@@ -19,7 +19,7 @@
    2. `primitives.css` : les classes `ob-*` pas encore migrées ;
    3. l'entrée Tailwind de l'application (`src/app/tailwind.css`) ;
    4. `styles.css` : les motifs d'application, qui raffinent encore une primitive ;
-   5. puis `portal.css` dans le User Portal.
+   5. puis, jusqu'à la famille 45, `portal.css` dans le User Portal. Depuis, le portail n'a plus de feuille propre : sa mise en page est un module d'utilitaires (`web/user-portal/src/app/portal-classes.ts`), compilé avec l'entrée Tailwind de l'application.
 
    Une règle d'application garde donc la priorité qu'elle avait sur la primitive.
 2. **Une règle passe en utilitaires seulement si toutes ses classes `ob-*` sont de la famille migrée.**

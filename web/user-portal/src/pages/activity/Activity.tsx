@@ -4,6 +4,7 @@ import { ApiError, type Api } from "../../shared/api";
 import { text } from "../../shared/text";
 import { localeCode } from "../../shared/i18n/language";
 import { loadActivity, type Activity as ActivityPage, type ActivitySpan } from "./activity";
+import { portalResourcesClass, portalSearchClass, portalSectionHeadClass } from "../../app/portal-classes";
 
 // The portal's activity (ADR-0163, UP-06): what the caller did, and the logins refused under their
 // name, over the last 7 or 30 days. The page says what is not there: other people's gestures on
@@ -46,13 +47,13 @@ export function Activity({ api, onSignOut, now = systemNow }: { api: Api; onSign
 
   const t = text.activity;
   return (
-    <section className={`${surfaceClass} portal-resources`} aria-labelledby="portal-activity-title" aria-busy={view.phase === "loading"}>
-      <div className="portal-section-head">
+    <section className={`${surfaceClass} ${portalResourcesClass}`} aria-labelledby="portal-activity-title" aria-busy={view.phase === "loading"}>
+      <div className={portalSectionHeadClass}>
         <h1 id="portal-activity-title">{t.title}</h1>
         <Button type="button" variant="secondary" disabled={view.phase === "loading"} onClick={() => load(span)}>{text.resources.reload}</Button>
       </div>
       <p className={mutedTextClass}>{t.intro}</p>
-      <label className="portal-search">
+      <label className={portalSearchClass}>
         <span>{t.period}</span>
         <Select value={String(span)} onChange={(e) => setSpan(e.target.value === "30" ? 30 : 7)}>
           <option value="7">{t.days(7)}</option>

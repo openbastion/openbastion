@@ -5,6 +5,7 @@ import { Who } from "../shared/api";
 import { text } from "../shared/text";
 import { LegalNotice } from "../shared/LegalNotice";
 import { LanguageSwitcher } from "../shared/i18n/LanguageSwitcher";
+import { portalSidebarFooterClass, portalThemeClass } from "./portal-classes";
 
 // The portal places its skip link out of the viewport to the left, and brings it in on focus, under the
 // shared link's colours (ADR-0167, family 19; these were the portal's own .skip-link rules).
@@ -113,10 +114,10 @@ export function PortalShell({ who, destination, onNavigate, theme, onTheme, onSi
             />
           )}
           footer={(
-            <div className="portal-sidebar-footer">
-              <span className="portal-user">{who?.username}</span>
+            <div className={portalSidebarFooterClass}>
+              <span>{who?.username}</span>
               <LanguageSwitcher />
-              <label className="portal-theme">
+              <label className={portalThemeClass}>
                 <span>{text.theme.label}</span>
                 <Select value={theme} onChange={(e) => onTheme(e.target.value as AppThemePreference)}>
                   <option value="system">{text.theme.system}</option>
