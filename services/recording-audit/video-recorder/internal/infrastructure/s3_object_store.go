@@ -151,6 +151,56 @@ func (s *S3ObjectStore) Put(ctx context.Context, key string, ciphertext []byte) 
 	return info.VersionID, nil
 }
 
+// ListVersions inventories every version under the dedicated recording prefix. It refuses
+// to return a truncated inventory: callers must never mistake a partial listing for a clean scan.
+func (s *S3ObjectStore) ListVersions(ctx context.Context, limit int) ([]domain.ObjectVersion, error) {
+	if limit < 1 || limit > 100000 {
+		return nil, errors.New("S3 version inventory limit must be between 1 and 100000")
+	}
+	versions := make([]domain.ObjectVersion, 0, min(limit, 1024))
+	listCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	exceeded := false
+	malformed := false
+	for item := range s.client.ListObjects(listCtx, s.bucket, minio.ListObjectsOptions{
+		Prefix: "recordings/v1/", Recursive: true, WithVersions: true, MaxKeys: 1000,
+	}) {
+		if item.Err != nil {
+			if (exceeded || malformed) && errors.Is(item.Err, context.Canceled) {
+				break
+			}
+			return nil, fmt.Errorf("listing S3 recording versions: %w", item.Err)
+		}
+		if exceeded {
+			continue
+		}
+		if item.Key == "" || item.VersionID == "" {
+			malformed = true
+			cancel()
+			continue
+		}
+		if len(versions) == limit {
+			exceeded = true
+			cancel()
+			continue
+		}
+		versions = append(versions, domain.ObjectVersion{
+			Key: item.Key, VersionID: item.VersionID, LastModified: item.LastModified,
+			Size: item.Size, IsDeleteMarker: item.IsDeleteMarker,
+		})
+	}
+	if malformed {
+		return nil, errors.New("S3 version inventory returned an incomplete key or VersionId")
+	}
+	if exceeded {
+		return nil, fmt.Errorf("S3 version inventory exceeds the configured limit of %d; refusing a partial report", limit)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return versions, nil
+}
+
 func (s *S3ObjectStore) Get(ctx context.Context, key, versionID string) ([]byte, error) {
 	if !validRecordingObjectKey(key) || versionID == "" {
 		return nil, errors.New("invalid S3 recording object key or missing VersionId")

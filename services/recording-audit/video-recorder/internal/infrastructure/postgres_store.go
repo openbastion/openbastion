@@ -12,7 +12,7 @@ import (
 	"log"
 	"time"
 
-	_ "github.com/lib/pq"
+	pq "github.com/lib/pq"
 
 	"github.com/openbastion/openbastion/pkg/dbpool"
 	"github.com/openbastion/openbastion/pkg/migrate"
@@ -189,6 +189,40 @@ func (s *PostgresStore) CompleteRecording(ctx context.Context, sessionID string,
 		return domain.ErrConflict
 	}
 	return tx.Commit()
+}
+
+// FindReferencedObjectVersions resolves exact key/version pairs in one bounded query.
+// object_key is unique, so the result set cannot exceed the number of requested keys.
+func (s *PostgresStore) FindReferencedObjectVersions(ctx context.Context, keys []string) (map[domain.ObjectVersionReference]struct{}, error) {
+	references := make(map[domain.ObjectVersionReference]struct{})
+	if len(keys) == 0 {
+		return references, nil
+	}
+	if len(keys) > 100000 {
+		return nil, errors.New("object version reference lookup exceeds 100000 keys")
+	}
+	for _, key := range keys {
+		if key == "" {
+			return nil, domain.ErrInvalidSegment
+		}
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT object_key, COALESCE(s3_version_id, '') FROM video_recording_segments
+		WHERE object_key = ANY($1)`, pq.Array(keys))
+	if err != nil {
+		return nil, fmt.Errorf("listing PostgreSQL references to S3 object versions: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var reference domain.ObjectVersionReference
+		if err := rows.Scan(&reference.Key, &reference.VersionID); err != nil {
+			return nil, fmt.Errorf("scanning PostgreSQL S3 object version reference: %w", err)
+		}
+		references[reference] = struct{}{}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterating PostgreSQL S3 object version references: %w", err)
+	}
+	return references, nil
 }
 
 func (s *PostgresStore) GetSegment(ctx context.Context, sessionID string, firstSequence int64) (domain.StoredSegment, error) {

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/tls"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -25,6 +26,7 @@ import (
 	"github.com/openbastion/openbastion/services/recording-audit/video-recorder/internal/domain"
 	"github.com/openbastion/openbastion/services/recording-audit/video-recorder/internal/infrastructure"
 	"github.com/openbastion/openbastion/services/recording-audit/video-recorder/internal/interfaces"
+	"github.com/spf13/cobra"
 )
 
 func runService() {
@@ -267,9 +269,91 @@ func main() {
 	root.AddCommand(command.NewProbeCommand(func(ctx context.Context, port int, path string) error {
 		return mtls.ProbeSelf(ctx, mtls.VideoRecorder, port, path)
 	}))
+	root.AddCommand(newOrphanInventoryCommand())
 	if err := root.Execute(); err != nil {
 		log.Fatalf("video-recorder: %v", err)
 	}
+}
+
+func newOrphanInventoryCommand() *cobra.Command {
+	var grace time.Duration
+	var maxVersions int
+	cmd := &cobra.Command{
+		Use:   "inventory-orphans",
+		Short: "Inventorie en lecture seule les versions S3 sans référence PostgreSQL",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if grace < application.MinOrphanGracePeriod {
+				return fmt.Errorf("--grace-period must be at least %s", application.MinOrphanGracePeriod)
+			}
+			if maxVersions < 1 || maxVersions > application.MaxInventoryVersions {
+				return fmt.Errorf("--max-versions must be between 1 and %d", application.MaxInventoryVersions)
+			}
+			return runOrphanInventory(cmd.Context(), cmd.OutOrStdout(), grace, maxVersions)
+		},
+	}
+	cmd.Flags().DurationVar(&grace, "grace-period", 24*time.Hour, "Âge minimal avant de classer une version comme candidate à une revue")
+	cmd.Flags().IntVar(&maxVersions, "max-versions", 100000, "Nombre maximal de versions S3 ; un inventaire tronqué échoue")
+	return cmd
+}
+
+// runOrphanInventory opens only the read dependencies and emits a complete JSON report.
+// It intentionally has no delete, retention-bypass, or write path.
+func runOrphanInventory(parent context.Context, output interface{ Write([]byte) (int, error) }, grace time.Duration, maxVersions int) error {
+	ctx, cancel := context.WithTimeout(parent, 30*time.Minute)
+	defer cancel()
+	runtime, err := mtls.Setup(mtls.VideoRecorder)
+	if err != nil {
+		return fmt.Errorf("initializing Video Recorder identity: %w", err)
+	}
+	dsn := os.Getenv("DATABASE_URL")
+	if dsn == "" {
+		return errors.New("DATABASE_URL is required for orphan inventory")
+	}
+	poolConfig, err := dbpool.ParseEnv(os.LookupEnv)
+	if err != nil {
+		return fmt.Errorf("database pool configuration: %w", err)
+	}
+	db, err := infrastructure.OpenPostgresWithPoolConfig(ctx, dsn, poolConfig)
+	if err != nil {
+		return fmt.Errorf("opening PostgreSQL for orphan inventory: %w", err)
+	}
+	defer db.Close()
+	trustDomain := mtls.DefaultTrustDomain
+	if runtime.Credentials() != nil {
+		trustDomain = runtime.Credentials().TrustDomain()
+	}
+	objects, err := infrastructure.NewS3ObjectStore(
+		os.Getenv("S3_ENDPOINT"), os.Getenv("S3_BUCKET"), os.Getenv("S3_ACCESS_KEY"),
+		os.Getenv("S3_SECRET_KEY"), os.Getenv("S3_CA_FILE"), os.Getenv("S3_TLS_SERVICE"),
+		trustDomain, runtime.Credentials(), strictBoolEnv("S3_ALLOW_HTTP", false),
+	)
+	if err != nil {
+		return fmt.Errorf("configuring S3 inventory: %w", err)
+	}
+	retentionDays, err := strconv.ParseUint(envOr("S3_RETENTION_DAYS", "365"), 10, 16)
+	if err != nil || retentionDays == 0 || retentionDays > 36500 {
+		return errors.New("S3_RETENTION_DAYS must be between 1 and 36500")
+	}
+	if err := objects.RequireDefaultRetention(uint(retentionDays)); err != nil {
+		return err
+	}
+	readyCtx, readyCancel := context.WithTimeout(ctx, 15*time.Second)
+	err = objects.Ready(readyCtx)
+	readyCancel()
+	if err != nil {
+		return fmt.Errorf("S3 WORM readiness check: %w", err)
+	}
+	report, err := application.InventoryOrphanVersions(ctx, objects, infrastructure.NewPostgresStore(db), time.Now().UTC(), grace, maxVersions)
+	if err != nil {
+		return fmt.Errorf("orphan inventory failed; no complete report produced: %w", err)
+	}
+	encoder := json.NewEncoder(output)
+	encoder.SetIndent("", "  ")
+	if err := encoder.Encode(report); err != nil {
+		return fmt.Errorf("encoding orphan inventory report: %w", err)
+	}
+	return nil
 }
 
 func videoCheckpointEvery(ctx context.Context, svc *application.RecorderService, every time.Duration) {

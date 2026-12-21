@@ -176,6 +176,23 @@ delete buckets, COMPLIANCE retention is applied to new versions, version-specifi
 bypass are rejected, overwrites preserve earlier versions, and a key-only delete marker does not
 destroy the retained versions.
 
+A read-only inventory of every recording object version can be generated with the Video Recorder
+binary (run it with the same database, S3 and mTLS environment as the service):
+
+```sh
+docker compose --profile recording exec -T video-recorder \
+  video-recorder inventory-orphans --grace-period 24h --max-versions 100000
+```
+
+The command checks the exact `(object_key, s3_version_id)` pair in PostgreSQL, reports old and
+recent unreferenced object versions separately, lists delete markers in their own section, and
+separates legacy rows that have no persisted `VersionId` (their exact object version cannot be
+proven). Those legacy keys are never classified as orphan candidates. The command refuses to emit a report
+if S3 pagination, PostgreSQL lookup, WORM readiness, or the configured inventory limit fails. It is
+strictly read-only: it does not delete versions, markers, or change retention. The grace period is
+a review threshold, not authorization to delete; `review_after_grace` is not a deletion decision.
+COMPLIANCE-locked versions remain undeletable until their retention expires.
+
 ## Browser SSH terminal and Shadow observation (ADR-0201 / ADR-0215 / ADR-0205)
 
 The Compose stack includes a dedicated Redis service for shared Gateway attachment state.

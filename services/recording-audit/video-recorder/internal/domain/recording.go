@@ -92,6 +92,31 @@ type ObjectStore interface {
 	Ready(ctx context.Context) error
 }
 
+// ObjectVersion is one immutable S3 version returned by a version-aware inventory.
+type ObjectVersion struct {
+	Key            string
+	VersionID      string
+	LastModified   time.Time
+	Size           int64
+	IsDeleteMarker bool
+}
+
+// ObjectVersionInventory lists every version, including delete markers, without mutation.
+type ObjectVersionInventory interface {
+	ListVersions(ctx context.Context, limit int) ([]ObjectVersion, error)
+}
+
+// ObjectVersionReference is the exact key/version pair persisted by PostgreSQL.
+type ObjectVersionReference struct {
+	Key       string
+	VersionID string
+}
+
+// ObjectVersionReferences resolves exact versions and legacy key-only references in one query.
+type ObjectVersionReferences interface {
+	FindReferencedObjectVersions(ctx context.Context, keys []string) (map[ObjectVersionReference]struct{}, error)
+}
+
 type KeyWrapper interface {
 	KeyID() string
 	Wrap(ctx context.Context, dek, aad []byte) ([]byte, error)

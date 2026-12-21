@@ -138,6 +138,34 @@ func TestSeaweedFSWORMComplianceIntegration(t *testing.T) {
 			t.Fatalf("version %s after delete marker = %q, err=%v", version, got, err)
 		}
 	}
+	listed, err := recorder.ListVersions(ctx, 100)
+	if err != nil {
+		t.Fatalf("version-aware S3 inventory: %v", err)
+	}
+	if _, err := recorder.ListVersions(ctx, 1); err == nil {
+		t.Fatal("truncated version inventory unexpectedly returned a partial success")
+	}
+	seen := map[string]bool{}
+	for _, item := range listed {
+		if item.Key == key {
+			seen[item.VersionID] = item.IsDeleteMarker
+		}
+	}
+	if _, ok := seen[firstVersion]; !ok {
+		t.Fatalf("version inventory omitted original version %q", firstVersion)
+	}
+	if _, ok := seen[secondVersion]; !ok {
+		t.Fatalf("version inventory omitted overwritten version %q", secondVersion)
+	}
+	markers := 0
+	for _, isMarker := range seen {
+		if isMarker {
+			markers++
+		}
+	}
+	if markers == 0 {
+		t.Fatalf("version inventory omitted delete marker for %q: %+v", key, seen)
+	}
 
 	// CopyObject must create a separately retained destination version while preserving
 	// the exact source version selected by VersionId (not whichever version is current).

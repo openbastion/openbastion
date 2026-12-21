@@ -121,6 +121,43 @@ func TestPostgresStore_RecordingRepositoryContract(t *testing.T) {
 	runRepositoryContract(t, infrastructure.NewPostgresStore(db))
 }
 
+func TestPostgresStore_HasObjectVersionMatchesExactVersion(t *testing.T) {
+	db := testDB(t)
+	repository := infrastructure.NewPostgresStore(db)
+	ctx := context.Background()
+	sessionID := uniqueSessionID("object-version-reference")
+	if err := repository.BeginRecording(ctx, sessionID, "kek-v1", []byte("wrapped key")); err != nil {
+		t.Fatal(err)
+	}
+	objectKey := fmt.Sprintf("recordings/v1/%064x", time.Now().UnixNano())
+	if err := repository.AppendSegment(ctx, domain.SegmentMetadata{
+		SessionID: sessionID, FirstSequence: 1, LastSequence: 1, ObjectKey: objectKey,
+		VersionID: "seaweed-version-exact", SHA256: make([]byte, 32),
+	}); err != nil {
+		t.Fatalf("AppendSegment: %v", err)
+	}
+	references, err := repository.FindReferencedObjectVersions(ctx, []string{objectKey, objectKey})
+	if err != nil {
+		t.Fatalf("FindReferencedObjectVersions: %v", err)
+	}
+	if _, ok := references[domain.ObjectVersionReference{Key: objectKey, VersionID: "seaweed-version-exact"}]; !ok {
+		t.Fatalf("exact object version reference missing: %+v", references)
+	}
+	if _, ok := references[domain.ObjectVersionReference{Key: objectKey, VersionID: "different-version"}]; ok {
+		t.Fatalf("different VersionId unexpectedly referenced: %+v", references)
+	}
+	if _, err := db.ExecContext(ctx, `UPDATE video_recording_segments SET s3_version_id = NULL WHERE object_key = $1`, objectKey); err != nil {
+		t.Fatalf("making legacy key-only reference fixture: %v", err)
+	}
+	legacy, err := repository.FindReferencedObjectVersions(ctx, []string{objectKey})
+	if err != nil {
+		t.Fatalf("reading legacy key-only reference: %v", err)
+	}
+	if _, ok := legacy[domain.ObjectVersionReference{Key: objectKey}]; !ok {
+		t.Fatalf("legacy key-only reference missing: %+v", legacy)
+	}
+}
+
 func TestPostgresStore_ConcurrentSequenceAppendHasOneWinner(t *testing.T) {
 	db := testDB(t)
 	repository := infrastructure.NewPostgresStore(db)
