@@ -56,7 +56,7 @@ func TestValidatorReportsMissingCheckpointAndUnavailableKey(t *testing.T) {
  data:=[]byte("ciphertext-only");sum:=sha256.Sum256(data);digest:=hex.EncodeToString(sum[:]);pub,priv,_:=ed25519.GenerateKey(rand.Reader)
  m:=Manifest{SchemaVersion:ManifestSchemaVersion,ManifestID:"m4",CreatedAt:time.Now().UTC(),CreatedBy:"test",PostgreSQL:PostgreSQLBackup{BackupID:"pg",SystemID:"sys",WALStart:"1",WALEnd:"2",SchemaVersion:"7"},ObjectStore:ObjectBackup{Provider:"s3",Bucket:"worm",BackupID:"s3",ReplicationPoint:"point"},ExternalProofs:[]ExternalProof{{Kind:"checkpoint",Reference:"session:1",Digest:"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}},KeyVersions:[]KeyVersion{{Provider:"transit",KeyID:"video-dek",Version:"4"}},Objects:[]ObjectVersion{{ObjectKey:"k",VersionID:"v",SHA256Ciphertext:digest,Size:int64(len(data))}}}
  if err:=m.Sign("test-key",priv);err!=nil{t.Fatal(err)}
- v:=Validator{Inventory:inventoryFake{items:[]InventoryObject{{ObjectKey:"k",VersionID:"v",Size:int64(len(data))}}},Objects:objectsFake{"k\\x00v":data},Catalog:catalogFake{refs:map[string]string{"k\\x00v":digest}},Proofs:proofFake{err:ErrProofMissing},Keys:keyFake{err:errors.New("key version unavailable")},Backups:backupFake{}}
+ v:=Validator{Inventory:inventoryFake{items:[]InventoryObject{{ObjectKey:"k",VersionID:"v",Size:int64(len(data))}}},Objects:objectsFake{"k\x00v":data},Catalog:catalogFake{refs:map[string]string{"k\x00v":digest}},Proofs:proofFake{err:ErrProofMissing},Keys:keyFake{err:errors.New("key version unavailable")},Backups:backupFake{}}
  report,err:=v.Validate(context.Background(),m,pub);if err!=nil{t.Fatal(err)}
  foundCheckpoint,foundKey:=false,false
  for _,finding:=range report.Findings {if finding.Code==FindingCheckpointMissing{foundCheckpoint=true};if finding.Code==FindingKeyUnavailable{foundKey=true}}
@@ -67,7 +67,7 @@ func TestValidatorRejectsBackupIdentityMismatch(t *testing.T) {
  data:=[]byte("ciphertext-only");sum:=sha256.Sum256(data);digest:=hex.EncodeToString(sum[:]);pub,priv,_:=ed25519.GenerateKey(rand.Reader)
  m:=Manifest{SchemaVersion:ManifestSchemaVersion,ManifestID:"m5",CreatedAt:time.Now().UTC(),CreatedBy:"test",PostgreSQL:PostgreSQLBackup{BackupID:"pg",SystemID:"sys",WALStart:"1",WALEnd:"2",SchemaVersion:"7"},ObjectStore:ObjectBackup{Provider:"s3",Bucket:"worm",BackupID:"s3",ReplicationPoint:"point"},ExternalProofs:[]ExternalProof{{Kind:"checkpoint",Reference:"session:1",Digest:"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}},KeyVersions:[]KeyVersion{{Provider:"transit",KeyID:"video-dek",Version:"4"}},Objects:[]ObjectVersion{{ObjectKey:"k",VersionID:"v",SHA256Ciphertext:digest,Size:int64(len(data))}}}
  if err:=m.Sign("test-key",priv);err!=nil{t.Fatal(err)}
- v:=Validator{Inventory:inventoryFake{items:[]InventoryObject{{ObjectKey:"k",VersionID:"v",Size:int64(len(data))}}},Objects:objectsFake{"k\\x00v":data},Catalog:catalogFake{refs:map[string]string{"k\\x00v":digest}},Proofs:proofFake{},Keys:keyFake{},Backups:backupFake{err:errors.New("wrong backup")}}
+ v:=Validator{Inventory:inventoryFake{items:[]InventoryObject{{ObjectKey:"k",VersionID:"v",Size:int64(len(data))}}},Objects:objectsFake{"k\x00v":data},Catalog:catalogFake{refs:map[string]string{"k\x00v":digest}},Proofs:proofFake{},Keys:keyFake{},Backups:backupFake{err:errors.New("wrong backup")}}
  report,err:=v.Validate(context.Background(),m,pub);if err!=nil{t.Fatal(err)}
  if report.Valid||len(report.Findings)==0||report.Findings[0].Code!=FindingManifestMismatch{t.Fatalf("backup mismatch accepted: %+v",report)}
 }
