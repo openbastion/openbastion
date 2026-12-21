@@ -304,9 +304,92 @@ func TestVideoRestoreValidatorPostgreSQLAndSeaweedFSIntegration(t *testing.T) {
 	if err := db.QueryRowContext(ctx, "SELECT max(version) FROM schema_migrations WHERE component = 'video-recorder'").Scan(&schemaVersion); err != nil {
 		t.Fatalf("reading Video Recorder migration version: %v", err)
 	}
-	var checkpointDigest string
-	if err := db.QueryRowContext(ctx, "SELECT encode(manifest_head, 'hex') FROM video_recordings WHERE session_id = $1", sessionID).Scan(&checkpointDigest); err != nil {
-		t.Fatalf("reading local video manifest head: %v", err)
+
+	s3Versions, err := writer.ListVersions(ctx, 100000)
+	if err != nil {
+		t.Fatalf("listing complete source S3 version inventory: %v", err)
+	}
+	versionSizes := make(map[string]int64, len(s3Versions))
+	for _, item := range s3Versions {
+		if !item.IsDeleteMarker {
+			versionSizes[item.Key+"\\x00"+item.VersionID] = item.Size
+		}
+	}
+	segmentRows, err := db.QueryContext(ctx, `
+		SELECT session_id, object_key, COALESCE(s3_version_id, ''), encode(ciphertext_sha256, 'hex')
+		FROM video_recording_segments ORDER BY session_id, first_sequence`)
+	if err != nil {
+		t.Fatalf("reading all restored segment references: %v", err)
+	}
+	objects := make([]restore.ObjectVersion, 0)
+	sessions := make(map[string]struct{})
+	for segmentRows.Next() {
+		var sessionID, objectKey, versionID, digestHex string
+		if err := segmentRows.Scan(&sessionID, &objectKey, &versionID, &digestHex); err != nil {
+			segmentRows.Close()
+			t.Fatal(err)
+		}
+		if versionID == "" {
+			segmentRows.Close()
+			t.Fatalf("test database contains legacy segment without VersionId: session=%s key=%s", sessionID, objectKey)
+		}
+		size, exists := versionSizes[objectKey+"\\x00"+versionID]
+		if !exists {
+			segmentRows.Close()
+			t.Fatalf("test database references absent exact S3 version: key=%s version=%s", objectKey, versionID)
+		}
+		objects = append(objects, restore.ObjectVersion{
+			ObjectKey: objectKey, VersionID: versionID, SHA256Ciphertext: digestHex, Size: size,
+		})
+		sessions[sessionID] = struct{}{}
+	}
+	if err := segmentRows.Err(); err != nil {
+		segmentRows.Close()
+		t.Fatalf("iterating restored segment references: %v", err)
+	}
+	if err := segmentRows.Close(); err != nil {
+		t.Fatalf("closing restored segment reference rows: %v", err)
+	}
+	if len(objects) == 0 {
+		t.Fatal("restore integration requires at least one real PostgreSQL segment reference")
+	}
+
+	externalProofs := make([]restore.ExternalProof, 0, len(sessions))
+	for sessionID := range sessions {
+		var lastSequence int64
+		var headDigest string
+		if err := db.QueryRowContext(ctx, `
+			SELECT last_sequence, encode(manifest_head, 'hex')
+			FROM video_recordings WHERE session_id = $1`, sessionID).Scan(&lastSequence, &headDigest); err != nil {
+			t.Fatalf("reading manifest checkpoint for session %s: %v", sessionID, err)
+		}
+		externalProofs = append(externalProofs, restore.ExternalProof{
+			Kind: "video-checkpoint", Reference: "audit-event-" + sessionID,
+			SessionID: sessionID, LastSequence: lastSequence, Digest: headDigest,
+		})
+	}
+	keyRows, err := db.QueryContext(ctx, `
+		SELECT DISTINCT r.key_id FROM video_recordings r
+		JOIN video_recording_segments s ON s.session_id = r.session_id
+		ORDER BY r.key_id`)
+	if err != nil {
+		t.Fatalf("reading all recording key identities: %v", err)
+	}
+	keyVersions := make([]restore.KeyVersion, 0)
+	for keyRows.Next() {
+		var keyID string
+		if err := keyRows.Scan(&keyID); err != nil {
+			keyRows.Close()
+			t.Fatal(err)
+		}
+		keyVersions = append(keyVersions, restore.KeyVersion{Provider: "transit", KeyID: keyID, Version: "4"})
+	}
+	if err := keyRows.Err(); err != nil {
+		keyRows.Close()
+		t.Fatal(err)
+	}
+	if err := keyRows.Close(); err != nil {
+		t.Fatal(err)
 	}
 
 	manifest := restore.Manifest{
@@ -321,17 +404,7 @@ func TestVideoRestoreValidatorPostgreSQLAndSeaweedFSIntegration(t *testing.T) {
 			Provider: "s3", Bucket: bucket, BackupID: "seaweedfs-integration-backup",
 			ReplicationPoint: "integration-replication-point",
 		},
-		Objects: []restore.ObjectVersion{{
-			ObjectKey: objectKey, VersionID: versionID,
-			SHA256Ciphertext: hex.EncodeToString(digest[:]), Size: int64(len(ciphertext)),
-		}},
-		ExternalProofs: []restore.ExternalProof{{
-			Kind: "video-checkpoint", Reference: "audit-event-integration",
-			SessionID: sessionID, LastSequence: 1, Digest: checkpointDigest,
-		}},
-		KeyVersions: []restore.KeyVersion{{
-			Provider: "transit", KeyID: "transit:transit/video-dek", Version: "4",
-		}},
+		Objects: objects, ExternalProofs: externalProofs, KeyVersions: keyVersions,
 	}
 	publicKey, privateKey, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
