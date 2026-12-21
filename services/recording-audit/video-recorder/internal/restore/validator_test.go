@@ -18,11 +18,14 @@ type proofFake struct{err error}
 func(f proofFake)VerifyProof(context.Context,ExternalProof)error{return f.err}
 type keyFake struct{err error}
 func(f keyFake)VerifyKeyVersion(context.Context,KeyVersion)error{return f.err}
+type backupFake struct{err error}
+func(f backupFake)VerifyPostgreSQLBackup(context.Context,PostgreSQLBackup)error{return f.err}
+func(f backupFake)VerifyObjectBackup(context.Context,ObjectBackup)error{return f.err}
 func TestValidatorAcceptsExactRestoredVersion(t *testing.T){
  data:=[]byte("ciphertext-only");sum:=sha256.Sum256(data);digest:=hex.EncodeToString(sum[:]);pub,priv,_:=ed25519.GenerateKey(rand.Reader)
  m:=Manifest{SchemaVersion:ManifestSchemaVersion,ManifestID:"m1",CreatedAt:time.Now().UTC(),CreatedBy:"test",PostgreSQL:PostgreSQLBackup{BackupID:"pg",SystemID:"sys",WALStart:"1",WALEnd:"2",SchemaVersion:"7"},ObjectStore:ObjectBackup{Provider:"s3",Bucket:"worm",BackupID:"s3"},Objects:[]ObjectVersion{{ObjectKey:"k",VersionID:"v",SHA256Ciphertext:digest,Size:int64(len(data))}}}
  if err:=m.Sign("test-key",priv);err!=nil{t.Fatal(err)}
- v:=Validator{Objects:objectsFake{"k\x00v":data},Catalog:catalogFake{refs:map[string]string{"k\x00v":digest}},Proofs:proofFake{},Keys:keyFake{}}
+ v:=Validator{Objects:objectsFake{"k\x00v":data},Catalog:catalogFake{refs:map[string]string{"k\x00v":digest}},Proofs:proofFake{},Keys:keyFake{},Backups:backupFake{}}
  r,err:=v.Validate(context.Background(),m,pub);if err!=nil{t.Fatal(err)};if !r.Valid{t.Fatalf("expected valid: %+v",r)}
 }
 func TestValidatorFailsClosedOnMissingAndDigestMismatch(t *testing.T){
@@ -36,4 +39,13 @@ func TestValidatorReportsLegacyAsUnverified(t *testing.T){
  pub,priv,_:=ed25519.GenerateKey(rand.Reader);m:=Manifest{SchemaVersion:ManifestSchemaVersion,ManifestID:"m3",CreatedAt:time.Now().UTC(),CreatedBy:"test",PostgreSQL:PostgreSQLBackup{BackupID:"pg",SystemID:"sys",WALStart:"1",WALEnd:"2",SchemaVersion:"7"},ObjectStore:ObjectBackup{Provider:"s3",Bucket:"worm",BackupID:"s3"},Objects:[]ObjectVersion{{ObjectKey:"k",VersionID:"v",SHA256Ciphertext:"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}};if err:=m.Sign("k",priv);err!=nil{t.Fatal(err)}
  v:=Validator{Objects:objectsFake{"k\x00v":[]byte{}},Catalog:catalogFake{refs:map[string]string{"k\x00v":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},legacy:[]LegacyReference{{ObjectKey:"legacy",SessionID:"s"}}},Proofs:proofFake{},Keys:keyFake{}}
  r,e:=v.Validate(context.Background(),m,pub);if e!=nil{t.Fatal(e)};if r.Valid{t.Fatal("legacy reference was treated as verified")}
+}
+
+func TestReportSignatureDetectsTampering(t *testing.T) {
+ pub,priv,err:=ed25519.GenerateKey(rand.Reader);if err!=nil{t.Fatal(err)}
+ report:=Report{ManifestID:"restore-1",Valid:false,CheckedObjects:2,Findings:[]Finding{{Code:FindingDigestMismatch,ObjectKey:"k",VersionID:"v",Detail:"digest mismatch"}}}
+ if err:=report.Sign("restore-verifier",priv);err!=nil{t.Fatal(err)}
+ if err:=report.Verify(pub);err!=nil{t.Fatalf("verify report: %v",err)}
+ report.Valid=true
+ if !errors.Is(report.Verify(pub),ErrInvalidSignature){t.Fatal("tampered report accepted")}
 }
