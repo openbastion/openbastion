@@ -147,8 +147,36 @@
           "digest": {
             "type": "string",
             "pattern": "^[0-9a-f]{64}$"
+          },
+          "session_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "last_sequence": {
+            "type": "integer",
+            "minimum": 1
           }
-        }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "kind": {
+                  "const": "video-checkpoint"
+                }
+              },
+              "required": [
+                "kind"
+              ]
+            },
+            "then": {
+              "required": [
+                "session_id",
+                "last_sequence"
+              ]
+            }
+          }
+        ]
       }
     },
     "key_versions": {
