@@ -65,12 +65,12 @@ func imageRefs(t *testing.T, root string) map[string][]string {
 	return refs
 }
 
-// workflowImageInputIsDigestPinned accepts the one supported dynamic image reference only
-// when a prerequisite job validates it against the immutable package and full digest before
-// the service job can start. A GitHub Actions expression alone is not proof of immutability.
+// workflowImageInputIsDigestPinned accepts dynamic service image references only when a
+// prerequisite job validates their immutable digests before the service job can start. A
+// GitHub Actions expression alone is not proof of immutability.
 func workflowImageInputIsDigestPinned(root, file, ref string) bool {
 	base := filepath.Base(file)
-	if base != "windows-rdp-runtime-pilot.yml" && base != "windows-rdp-runtime-shadow.yml" {
+	if base != "windows-rdp.yml" && base != "windows-rdp-runtime-pilot.yml" && base != "windows-rdp-runtime-shadow.yml" {
 		return false
 	}
 	b, err := os.ReadFile(filepath.Join(root, file))
@@ -78,6 +78,29 @@ func workflowImageInputIsDigestPinned(root, file, ref string) bool {
 		return false
 	}
 	content := string(b)
+	if base == "windows-rdp.yml" {
+		// The canonical RDP workflow uses a four-entry service matrix. The service
+		// container is started before job steps, so every matrix image must be an
+		// immutable digest and the job must depend on the validation job that checks
+		// each version/profile pair against runtime-image.ref.
+		if ref != "${{ matrix.image }}" ||
+			!strings.Contains(content, "jobs:\n  validate:") ||
+			!strings.Contains(content, "  windows-runtime:\n    needs: validate") ||
+			!strings.Contains(content, "        image: ${{ matrix.image }}") ||
+			!strings.Contains(content, "check-windows-runtime-image-ref.sh") {
+			return false
+		}
+		imagePattern := regexp.MustCompile(`(?m)^\s+image: (ghcr\.io/openbastion/iso-windows/windows-server-(2019|2022)@sha256:[0-9a-f]{64})$`)
+		images := imagePattern.FindAllStringSubmatch(content, -1)
+		if len(images) != 4 {
+			return false
+		}
+		versions := map[string]int{}
+		for _, match := range images {
+			versions[match[2]]++
+		}
+		return versions["2019"] == 1 && versions["2022"] == 3 && strings.Contains(content, "keyboard: fr-FR")
+	}
 	if base == "windows-rdp-runtime-pilot.yml" {
 		if ref != "${{ inputs.image_ref }}" {
 			return false

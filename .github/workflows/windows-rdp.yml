@@ -1,6 +1,6 @@
 # The RDP proxy against a real Windows (ADR-0071): Windows Server 2022, and 2019, in a KVM virtual machine
-# (dockur/windows), installed unattended at each run or, for a target with no session and the en-US
-# keyboard, cloned from a base image pinned by digest (ADR-0173). Not a required check: a run takes
+# (dockur/windows), installed unattended at each run or cloned from a base image pinned by digest
+# (ADR-0173): the default en-US and the preinstalled fr-FR keyboard profile use native services. Not a required check: a run takes
 # tens of minutes. It runs when the target, its test or the RDP stack change, every Monday, and on
 # demand.
 name: Windows RDP
@@ -69,11 +69,13 @@ jobs:
         env:
           IMAGE_REF_2019: ghcr.io/openbastion/iso-windows/windows-server-2019@sha256:ebf59482686a0135bd8aca48cefe8ef9fa01985e8f8b692d02098cca6cd6b858
           IMAGE_REF_2022: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:b42fada60ab79fd8bef41a4e11f2e1574e9564a82db2f3c6afccd0f66ff75dfb
+          IMAGE_REF_2022_FR: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:0413ac337a957c4c849977bd8a6884fca8212211372f8d76fd635ae223844d22
         run: |
           set -euo pipefail
           ref_file=test/integration/testdata/rdp/windows/runtime-image.ref
-          bash .github/scripts/check-windows-runtime-image-ref.sh "$ref_file" "$IMAGE_REF_2019" "$GITHUB_SHA"
-          bash .github/scripts/check-windows-runtime-image-ref.sh "$ref_file" "$IMAGE_REF_2022" "$GITHUB_SHA"
+          bash .github/scripts/check-windows-runtime-image-ref.sh "$ref_file" "$IMAGE_REF_2019" en-US "$GITHUB_SHA"
+          bash .github/scripts/check-windows-runtime-image-ref.sh "$ref_file" "$IMAGE_REF_2022" en-US "$GITHUB_SHA"
+          bash .github/scripts/check-windows-runtime-image-ref.sh "$ref_file" "$IMAGE_REF_2022_FR" fr-FR "$GITHUB_SHA"
   windows-runtime:
     needs: validate
     strategy:
@@ -82,14 +84,21 @@ jobs:
         include:
           - version: "2019"
             depth: 16
+            keyboard: en-US
             image: ghcr.io/openbastion/iso-windows/windows-server-2019@sha256:ebf59482686a0135bd8aca48cefe8ef9fa01985e8f8b692d02098cca6cd6b858
           - version: "2022"
             depth: 16
+            keyboard: en-US
             image: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:b42fada60ab79fd8bef41a4e11f2e1574e9564a82db2f3c6afccd0f66ff75dfb
           - version: "2022"
             depth: 32
+            keyboard: en-US
             image: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:b42fada60ab79fd8bef41a4e11f2e1574e9564a82db2f3c6afccd0f66ff75dfb
-    name: RDP against preinstalled Windows Server ${{ matrix.version }} (${{ matrix.depth }} bpp) service
+          - version: "2022"
+            depth: 16
+            keyboard: fr-FR
+            image: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:0413ac337a957c4c849977bd8a6884fca8212211372f8d76fd635ae223844d22
+    name: RDP against preinstalled Windows Server ${{ matrix.version }} (${{ matrix.depth }} bpp, ${{ matrix.keyboard }}) service
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     permissions:
@@ -138,8 +147,12 @@ jobs:
       - name: Prepare per-run RDP credentials and certificate
         env:
           WINDOWS_IMAGE: clone
+          KEYBOARD: ${{ matrix.keyboard }}
         run: |
+          # The service image already contains the selected installation keyboard profile.
+          # prepare.sh generates only this run's secrets and defaults its runner-side metadata to en-US.
           bash test/integration/testdata/rdp/windows/prepare.sh "$RUNNER_TEMP/windows" "${{ matrix.depth }}" none en-US "${{ matrix.version }}"
+          sed -i "s/^RDP_WINDOWS_KEYBOARD=.*/RDP_WINDOWS_KEYBOARD=$KEYBOARD/" "$RUNNER_TEMP/windows/test.env"
       - name: Transfer the ephemeral setup material to the Windows service
         env:
           WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
@@ -278,23 +291,23 @@ jobs:
       # Keep the same recording and real-browser acceptance suites as the historical workflow.
       # The Windows service remains alive; the share synchronizer continues in the background.
       - name: PostgreSQL for recording and browser acceptance suites
-        if: ${{ matrix.version == '2022' && matrix.depth == 16 }}
+        if: ${{ matrix.version == '2022' && matrix.depth == 16 && matrix.keyboard == 'en-US' }}
         run: |
           set -euo pipefail
           docker build -f deploy/docker-compose/postgres/Dockerfile -t openbastion-postgres:ci .
           bash scripts/ci/start-postgres.sh
       - name: Node.js for the Admin UI browser suite
-        if: ${{ matrix.version == '2022' && matrix.depth == 16 }}
+        if: ${{ matrix.version == '2022' && matrix.depth == 16 && matrix.keyboard == 'en-US' }}
         uses: ./.github/actions/setup-node
         with:
           node-version: "24.21.0"
       - name: Build Admin UI for the browser acceptance suites
-        if: ${{ matrix.version == '2022' && matrix.depth == 16 }}
+        if: ${{ matrix.version == '2022' && matrix.depth == 16 && matrix.keyboard == 'en-US' }}
         run: make ui-build
       # Keep the same synchronizer process alive across every suite. Restarting it here would
       # forget which one-shot requests the guest already consumed and could replay a stale logoff.
       - name: Verify Windows share synchronization is still running
-        if: ${{ matrix.version == '2022' && matrix.depth == 16 }}
+        if: ${{ matrix.version == '2022' && matrix.depth == 16 && matrix.keyboard == 'en-US' }}
         run: |
           set -euo pipefail
           pid_file="$RUNNER_TEMP/windows/share-sync.pid"
@@ -306,7 +319,7 @@ jobs:
             exit 1
           fi
       - name: RDP recording and replay against the runtime Windows service
-        if: ${{ matrix.version == '2022' && matrix.depth == 16 }}
+        if: ${{ matrix.version == '2022' && matrix.depth == 16 && matrix.keyboard == 'en-US' }}
         env:
           WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
         run: |
@@ -319,7 +332,7 @@ jobs:
           export RDP_WINDOWS_GUEST_STATE="$GITHUB_WORKSPACE/test/integration/testdata/rdp/windows/guest-state.sh"
           RDP_INTEROP=1 go test ./services/proxy/rdp-vnc-proxy/internal/interfaces/ -run '^TestRDPRecording' -v -count=1 -timeout=15m
       - name: RDP resize in a headless browser
-        if: ${{ matrix.version == '2022' && matrix.depth == 16 }}
+        if: ${{ matrix.version == '2022' && matrix.depth == 16 && matrix.keyboard == 'en-US' }}
         env:
           WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
         run: |
@@ -329,7 +342,7 @@ jobs:
           export RDP_WINDOWS_CONTAINER="$WINDOWS_SERVICE_ID"
           go test ./test/integration/ -run 'TestScreenFlow_RDPResizeInAHeadlessBrowser' -v -count=1 -timeout=20m
       - name: RDP clipboard in a headless browser
-        if: ${{ matrix.version == '2022' && matrix.depth == 16 }}
+        if: ${{ matrix.version == '2022' && matrix.depth == 16 && matrix.keyboard == 'en-US' }}
         env:
           WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
         run: |
@@ -339,7 +352,7 @@ jobs:
           export RDP_WINDOWS_CONTAINER="$WINDOWS_SERVICE_ID"
           go test ./test/integration/ -run 'TestScreenFlow_RDPClipboardInAHeadlessBrowser' -v -count=1 -timeout=20m
       - name: Operator paste in a headless browser
-        if: ${{ matrix.version == '2022' && matrix.depth == 16 }}
+        if: ${{ matrix.version == '2022' && matrix.depth == 16 && matrix.keyboard == 'en-US' }}
         env:
           WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
         run: |
@@ -349,7 +362,7 @@ jobs:
           export RDP_WINDOWS_CONTAINER="$WINDOWS_SERVICE_ID"
           go test ./test/integration/ -run 'TestScreenFlow_RDPOperatorPasteInAHeadlessBrowser' -v -count=1 -timeout=20m
       - name: RDP graphics pipeline in a headless browser
-        if: ${{ matrix.version == '2022' && matrix.depth == 16 }}
+        if: ${{ matrix.version == '2022' && matrix.depth == 16 && matrix.keyboard == 'en-US' }}
         env:
           WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
         run: |
@@ -359,7 +372,7 @@ jobs:
           export RDP_WINDOWS_CONTAINER="$WINDOWS_SERVICE_ID"
           go test ./test/integration/ -run 'TestScreenFlow_RDPGraphicsPipelineInAHeadlessBrowser' -v -count=1 -timeout=20m
       - name: RDP screen choice in a headless browser
-        if: ${{ matrix.version == '2022' && matrix.depth == 16 }}
+        if: ${{ matrix.version == '2022' && matrix.depth == 16 && matrix.keyboard == 'en-US' }}
         env:
           WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
         run: |
@@ -467,7 +480,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: windows-rdp-runtime-${{ matrix.version }}-${{ matrix.depth }}bpp
+          name: windows-rdp-runtime-${{ matrix.version }}-${{ matrix.depth }}bpp-${{ matrix.keyboard }}
           path: ${{ runner.temp }}/windows/dump/
           if-no-files-found: ignore
           retention-days: 14
@@ -480,7 +493,7 @@ jobs:
           rm -rf "$RUNNER_TEMP/windows/shared/run"
 
   windows-extended:
-    # Profiles whose session or keyboard layout must be selected during Windows installation.
+    # The console session still requires install-time lifecycle support; the fr-FR keyboard profile now runs on a preinstalled service above.
     name: RDP install-time profile against Windows Server ${{ matrix.version }} (${{ matrix.depth }} bpp, session ${{ matrix.session }}${{ matrix.keyboard != 'en-US' && format(', {0}', matrix.keyboard) || '' }})
     runs-on: ubuntu-24.04
     timeout-minutes: 150
@@ -513,11 +526,6 @@ jobs:
           - depth: 16
             session: console
             keyboard: en-US
-            version: "2022"
-          # AZERTY (ADR-0088): the operator's physical keys, read by the target's own layout.
-          - depth: 16
-            session: none
-            keyboard: fr-FR
             version: "2022"
     env:
       DEPTH: ${{ matrix.depth }}

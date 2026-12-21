@@ -30,8 +30,8 @@ jobs:
         run: |
           set -euo pipefail
           ref_file=test/integration/testdata/rdp/windows/runtime-image.ref
-          bash .github/scripts/check-windows-runtime-image-ref.sh "$ref_file" "$IMAGE_REF_2019" "$GITHUB_SHA"
-          bash .github/scripts/check-windows-runtime-image-ref.sh "$ref_file" "$IMAGE_REF_2022" "$GITHUB_SHA"
+          bash .github/scripts/check-windows-runtime-image-ref.sh "$ref_file" "$IMAGE_REF_2019" en-US "$GITHUB_SHA"
+          bash .github/scripts/check-windows-runtime-image-ref.sh "$ref_file" "$IMAGE_REF_2022" en-US "$GITHUB_SHA"
   pilot:
     needs: validate
     strategy:
