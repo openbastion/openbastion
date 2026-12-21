@@ -17,47 +17,79 @@ import (
 // ReadVersion exposes only exact-version reads to the restore validator. No latest-version
 // fallback is possible through this adapter.
 func (s *S3ObjectStore) ReadVersion(ctx context.Context, key, versionID string) ([]byte, error) {
- return s.Get(ctx, key, versionID)
+	return s.Get(ctx, key, versionID)
 }
 
 // ReferencedVersions snapshots the exact S3 references in the restored PostgreSQL database.
 // Historical rows without VersionId are returned separately and never promoted to WORM proof.
 func (s *PostgresStore) ReferencedVersions(ctx context.Context) (map[string]string, []restore.LegacyReference, error) {
- rows, err := s.db.QueryContext(ctx, `SELECT session_id, object_key, COALESCE(s3_version_id, ''), encode(ciphertext_sha256, 'hex')
+	rows, err := s.db.QueryContext(ctx, `SELECT session_id, object_key, COALESCE(s3_version_id, ''), encode(ciphertext_sha256, 'hex')
   FROM video_recording_segments ORDER BY session_id, first_sequence`)
- if err != nil { return nil, nil, fmt.Errorf("querying restored video segment references: %w", err) }
- defer rows.Close()
- refs := make(map[string]string)
- legacy := make([]restore.LegacyReference, 0)
- for rows.Next() {
-  var sessionID, objectKey, versionID, digest string
-  if err := rows.Scan(&sessionID, &objectKey, &versionID, &digest); err != nil { return nil, nil, err }
-  if versionID == "" {
-   legacy = append(legacy, restore.LegacyReference{ObjectKey: objectKey, SessionID: sessionID, Reason: "missing S3 VersionId"})
-   continue
-  }
-  id := objectKey + "\x00" + versionID
-  if _, exists := refs[id]; exists { return nil, nil, fmt.Errorf("duplicate PostgreSQL object version reference %q", id) }
-  refs[id] = digest
- }
- if err := rows.Err(); err != nil { return nil, nil, err }
- if err := rows.Close(); err != nil && err != sql.ErrNoRows { return nil, nil, err }
- return refs, legacy, nil
+	if err != nil {
+		return nil, nil, fmt.Errorf("querying restored video segment references: %w", err)
+	}
+	defer rows.Close()
+	refs := make(map[string]string)
+	legacy := make([]restore.LegacyReference, 0)
+	for rows.Next() {
+		var sessionID, objectKey, versionID, digest string
+		if err := rows.Scan(&sessionID, &objectKey, &versionID, &digest); err != nil {
+			return nil, nil, err
+		}
+		if versionID == "" {
+			legacy = append(legacy, restore.LegacyReference{ObjectKey: objectKey, SessionID: sessionID, Reason: "missing S3 VersionId"})
+			continue
+		}
+		id := objectKey + "\x00" + versionID
+		if _, exists := refs[id]; exists {
+			return nil, nil, fmt.Errorf("duplicate PostgreSQL object version reference %q", id)
+		}
+		refs[id] = digest
+	}
+	if err := rows.Err(); err != nil {
+		return nil, nil, err
+	}
+	if err := rows.Close(); err != nil && err != sql.ErrNoRows {
+		return nil, nil, err
+	}
+	return refs, legacy, nil
 }
 
- 
+// WrappedKeys reads the complete restored recording-key inventory using SELECT only.
+// Ciphertexts are passed directly to the verifier and are never copied into reports or logs.
+func (s *PostgresStore) WrappedKeys(ctx context.Context) ([]restore.WrappedKey, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT session_id, key_id, wrapped_dek FROM video_recordings ORDER BY session_id`)
+	if err != nil {
+		return nil, fmt.Errorf("querying restored recording key material: %w", err)
+	}
+	defer rows.Close()
+	keys := make([]restore.WrappedKey, 0)
+	for rows.Next() {
+		var item restore.WrappedKey
+		if err := rows.Scan(&item.SessionID, &item.KeyID, &item.Ciphertext); err != nil {
+			return nil, fmt.Errorf("scanning restored recording key material: %w", err)
+		}
+		keys = append(keys, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterating restored recording key material: %w", err)
+	}
+	return keys, nil
+}
+
 // ListObjectVersions returns the complete, bounded version inventory without mutation.
 func (s *S3ObjectStore) ListObjectVersions(ctx context.Context, limit int) ([]restore.InventoryObject, error) {
- versions, err := s.ListVersions(ctx, limit)
- if err != nil { return nil, err }
- result := make([]restore.InventoryObject, 0, len(versions))
- for _, version := range versions {
-  result = append(result, restore.InventoryObject{ObjectKey:version.Key, VersionID:version.VersionID, Size:version.Size, DeleteMarker:version.IsDeleteMarker})
- }
- return result, nil
+	versions, err := s.ListVersions(ctx, limit)
+	if err != nil {
+		return nil, err
+	}
+	result := make([]restore.InventoryObject, 0, len(versions))
+	for _, version := range versions {
+		result = append(result, restore.InventoryObject{ObjectKey: version.Key, VersionID: version.VersionID, Size: version.Size, DeleteMarker: version.IsDeleteMarker})
+	}
+	return result, nil
 }
 
- 
 // ListRestoreIntents reads every durable segment intent and its finalized VersionId, if any.
 // It is intentionally SELECT-only: restore validation never leases, recovers, abandons, or
 // updates an intent.
@@ -88,7 +120,6 @@ func (s *PostgresStore) ListRestoreIntents(ctx context.Context) ([]restore.Inten
 	return intents, nil
 }
 
- 
 // AuditCheckpointProofReader verifies a video manifest head against the independently
 // persisted Audit Service checkpoint over the already configured mutual-TLS client.
 type AuditCheckpointProofReader struct {
@@ -108,7 +139,6 @@ func (r AuditCheckpointProofReader) VerifyProof(ctx context.Context, proof resto
 	})
 }
 
- 
 // TransitKeyAvailability checks that the exact historical Transit key version is still
 // decryptable. It does not rotate, encrypt, decrypt, or otherwise mutate key material.
 type TransitKeyAvailability struct {
@@ -126,26 +156,61 @@ func (v TransitKeyAvailability) VerifyKeyVersion(ctx context.Context, version re
 	return v.Client.KeyVersionAvailable(ctx, number)
 }
 
- 
+// VerifyWrappedKey proves that the exact historical Transit version can decrypt the
+// wrapped DEK stored for this session, using the original domain AAD. Plaintext is
+// constrained to a 256-bit DEK and zeroed before returning; it is never logged or emitted.
+func (v TransitKeyAvailability) VerifyWrappedKey(ctx context.Context, version restore.KeyVersion, wrapped restore.WrappedKey) error {
+	if v.Client == nil || version.Provider != "transit" || version.KeyID != v.Client.KeyID() || wrapped.KeyID != version.KeyID {
+		return errors.New("restore key identity does not match the configured Transit key")
+	}
+	ciphertext := string(wrapped.Ciphertext)
+	actualVersion, err := transit.CiphertextVersion(ciphertext)
+	if err != nil {
+		return errors.New("restored wrapped DEK has an invalid Transit ciphertext version")
+	}
+	expectedVersion, err := strconv.ParseUint(version.Version, 10, 64)
+	if err != nil || expectedVersion == 0 || actualVersion != expectedVersion {
+		return errors.New("restored wrapped DEK version differs from the signed manifest")
+	}
+	if err := v.Client.KeyVersionAvailable(ctx, actualVersion); err != nil {
+		return err
+	}
+	plaintext, err := v.Client.Decrypt(ctx, ciphertext, domain.DEKAssociatedData(wrapped.KeyID, wrapped.SessionID))
+	if err != nil {
+		return errors.New("Transit could not decrypt the restored wrapped DEK with its original associated data")
+	}
+	defer zeroRestoreSecret(plaintext)
+	if len(plaintext) != 32 {
+		return errors.New("Transit returned a restored data key with an invalid length")
+	}
+	return nil
+}
+
+func zeroRestoreSecret(secret []byte) {
+	for i := range secret {
+		secret[i] = 0
+	}
+}
+
 // RestoreBackupCoordinates must be populated from the independent backup catalog, never
 // inferred from the restored database or bucket being validated.
 type RestoreBackupCoordinates struct {
-	PostgreSQLBackupID string
-	PostgreSQLSystemID string
-	PostgreSQLWALStart string
-	PostgreSQLWALEnd string
+	PostgreSQLBackupID      string
+	PostgreSQLSystemID      string
+	PostgreSQLWALStart      string
+	PostgreSQLWALEnd        string
 	PostgreSQLSchemaVersion string
-	ObjectProvider string
-	ObjectBucket string
-	ObjectBackupID string
-	ObjectReplicationPoint string
+	ObjectProvider          string
+	ObjectBucket            string
+	ObjectBackupID          string
+	ObjectReplicationPoint  string
 }
 
 // RestoreBackupIdentityVerifier binds the signed manifest to the backup catalog and checks
 // the restored PostgreSQL system identifier, WAL recovery point, and schema migration version.
 type RestoreBackupIdentityVerifier struct {
-	DB *sql.DB
-	Objects *S3ObjectStore
+	DB       *sql.DB
+	Objects  *S3ObjectStore
 	Expected RestoreBackupCoordinates
 }
 

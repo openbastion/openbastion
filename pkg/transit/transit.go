@@ -259,6 +259,25 @@ func (c *Client) Decrypt(ctx context.Context, ciphertext string, aad []byte) ([]
 	return p, nil
 }
 
+// CiphertextVersion extracts the immutable key version embedded in a Transit ciphertext.
+// It rejects non-canonical or malformed prefixes rather than guessing a current version.
+func CiphertextVersion(ciphertext string) (uint64, error) {
+	const prefix = "vault:v"
+	if !strings.HasPrefix(ciphertext, prefix) {
+		return 0, errors.New("transit: invalid ciphertext version prefix")
+	}
+	rest := strings.TrimPrefix(ciphertext, prefix)
+	separator := strings.IndexByte(rest, ':')
+	if separator <= 0 || separator == len(rest)-1 {
+		return 0, errors.New("transit: invalid ciphertext version")
+	}
+	version, err := strconv.ParseUint(rest[:separator], 10, 64)
+	if err != nil || version == 0 {
+		return 0, errors.New("transit: invalid ciphertext version")
+	}
+	return version, nil
+}
+
 // ErrKeyVersionUnavailable means Transit no longer retains the requested historical
 // key version for decryption.
 var ErrKeyVersionUnavailable = errors.New("transit: historical key version is unavailable")

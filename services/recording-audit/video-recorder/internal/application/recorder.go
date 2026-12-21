@@ -305,7 +305,7 @@ func (s *RecorderService) BeginRecording(ctx context.Context, sessionID string) 
 		return nil, fmt.Errorf("%w: key wrapper has no key id", domain.ErrUnavailable)
 	}
 	depCtx, cancel := dependencyContext(ctx)
-	wrapped, err := s.keys.Wrap(depCtx, dek, dekAAD(keyID, sessionID))
+	wrapped, err := s.keys.Wrap(depCtx, dek, domain.DEKAssociatedData(keyID, sessionID))
 	cancel()
 	if err != nil {
 		zero(dek)
@@ -543,7 +543,7 @@ func (s *RecorderService) ReadSegment(ctx context.Context, callerID string, acto
 		return domain.VideoSegment{}, false, err
 	}
 	depCtx, cancel = dependencyContext(ctx)
-	dek, err := s.keys.Unwrap(depCtx, stored[0].WrappedDEK, dekAAD(stored[0].KeyID, sessionID))
+	dek, err := s.keys.Unwrap(depCtx, stored[0].WrappedDEK, domain.DEKAssociatedData(stored[0].KeyID, sessionID))
 	cancel()
 	if err != nil {
 		return domain.VideoSegment{}, false, fmt.Errorf("%w: unwrapping video data key: %v", domain.ErrUnavailable, err)
@@ -770,10 +770,6 @@ func openSegment(dek, ciphertext []byte, sessionID string, first, last int64) (d
 		return domain.VideoSegment{}, domain.ErrIntegrity
 	}
 	return segment, nil
-}
-
-func dekAAD(keyID, sessionID string) []byte {
-	return []byte(fmt.Sprintf("openbastion/video-dek/v1|%d:%s|%d:%s", len(keyID), keyID, len(sessionID), sessionID))
 }
 
 func segmentAAD(format, sessionID string, first, last int64) []byte {

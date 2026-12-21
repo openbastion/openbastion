@@ -3,15 +3,15 @@ package infrastructure
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
 	"crypto/ed25519"
+	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
-	"fmt"
-	"net/url"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -231,10 +231,15 @@ func TestSeaweedFSWORMComplianceIntegration(t *testing.T) {
 }
 
 type restoreIntegrationProofs struct{}
+
 func (restoreIntegrationProofs) VerifyProof(context.Context, restore.ExternalProof) error { return nil }
 
 type restoreIntegrationKeys struct{}
+
 func (restoreIntegrationKeys) VerifyKeyVersion(context.Context, restore.KeyVersion) error { return nil }
+func (restoreIntegrationKeys) VerifyWrappedKey(context.Context, restore.KeyVersion, restore.WrappedKey) error {
+	return nil
+}
 
 func TestVideoRestoreValidatorPostgreSQLAndSeaweedFSIntegration(t *testing.T) {
 	endpoint := os.Getenv("S3_WORM_TEST_ENDPOINT")
@@ -394,8 +399,8 @@ func TestVideoRestoreValidatorPostgreSQLAndSeaweedFSIntegration(t *testing.T) {
 
 	manifest := restore.Manifest{
 		SchemaVersion: restore.ManifestSchemaVersion,
-		ManifestID: fmt.Sprintf("integration-%d", time.Now().UnixNano()),
-		CreatedAt: time.Now().UTC(), CreatedBy: "restore-integration-test",
+		ManifestID:    fmt.Sprintf("integration-%d", time.Now().UnixNano()),
+		CreatedAt:     time.Now().UTC(), CreatedBy: "restore-integration-test",
 		PostgreSQL: restore.PostgreSQLBackup{
 			BackupID: "postgres-integration-backup", SystemID: systemID,
 			WALStart: "0/0", WALEnd: "0/0", SchemaVersion: fmt.Sprintf("%03d", schemaVersion),
@@ -434,22 +439,23 @@ func TestVideoRestoreValidatorPostgreSQLAndSeaweedFSIntegration(t *testing.T) {
 	}
 
 	expected := RestoreBackupCoordinates{
-		PostgreSQLBackupID: manifest.PostgreSQL.BackupID,
-		PostgreSQLSystemID: manifest.PostgreSQL.SystemID,
-		PostgreSQLWALStart: manifest.PostgreSQL.WALStart,
-		PostgreSQLWALEnd: manifest.PostgreSQL.WALEnd,
+		PostgreSQLBackupID:      manifest.PostgreSQL.BackupID,
+		PostgreSQLSystemID:      manifest.PostgreSQL.SystemID,
+		PostgreSQLWALStart:      manifest.PostgreSQL.WALStart,
+		PostgreSQLWALEnd:        manifest.PostgreSQL.WALEnd,
 		PostgreSQLSchemaVersion: manifest.PostgreSQL.SchemaVersion,
-		ObjectProvider: manifest.ObjectStore.Provider,
-		ObjectBucket: manifest.ObjectStore.Bucket,
-		ObjectBackupID: manifest.ObjectStore.BackupID,
-		ObjectReplicationPoint: manifest.ObjectStore.ReplicationPoint,
+		ObjectProvider:          manifest.ObjectStore.Provider,
+		ObjectBucket:            manifest.ObjectStore.Bucket,
+		ObjectBackupID:          manifest.ObjectStore.BackupID,
+		ObjectReplicationPoint:  manifest.ObjectStore.ReplicationPoint,
 	}
 	readOnlyStore := NewPostgresStore(readOnlyDB)
 	validator := restore.Validator{
 		Objects: readOnlyObjects, Inventory: readOnlyObjects,
 		Catalog: readOnlyStore, Intents: readOnlyStore,
 		Proofs: restoreIntegrationProofs{}, Keys: restoreIntegrationKeys{},
-		Backups: RestoreBackupIdentityVerifier{DB: readOnlyDB, Objects: readOnlyObjects, Expected: expected},
+		KeyCatalog: NewPostgresStore(readOnlyDB),
+		Backups:    RestoreBackupIdentityVerifier{DB: readOnlyDB, Objects: readOnlyObjects, Expected: expected},
 	}
 	report, err := validator.Validate(ctx, manifest, publicKey)
 	if err != nil {

@@ -136,25 +136,26 @@ func runValidateRestore(parent context.Context, output io.Writer, manifestPath, 
 	}
 
 	expected := infrastructure.RestoreBackupCoordinates{
-		PostgreSQLBackupID: os.Getenv("RESTORE_POSTGRES_BACKUP_ID"),
-		PostgreSQLSystemID: os.Getenv("RESTORE_POSTGRES_SYSTEM_ID"),
-		PostgreSQLWALStart: os.Getenv("RESTORE_POSTGRES_WAL_START"),
-		PostgreSQLWALEnd: os.Getenv("RESTORE_POSTGRES_WAL_END"),
+		PostgreSQLBackupID:      os.Getenv("RESTORE_POSTGRES_BACKUP_ID"),
+		PostgreSQLSystemID:      os.Getenv("RESTORE_POSTGRES_SYSTEM_ID"),
+		PostgreSQLWALStart:      os.Getenv("RESTORE_POSTGRES_WAL_START"),
+		PostgreSQLWALEnd:        os.Getenv("RESTORE_POSTGRES_WAL_END"),
 		PostgreSQLSchemaVersion: os.Getenv("RESTORE_POSTGRES_SCHEMA_VERSION"),
-		ObjectProvider: os.Getenv("RESTORE_OBJECT_PROVIDER"),
-		ObjectBucket: os.Getenv("RESTORE_OBJECT_BUCKET"),
-		ObjectBackupID: os.Getenv("RESTORE_OBJECT_BACKUP_ID"),
-		ObjectReplicationPoint: os.Getenv("RESTORE_OBJECT_REPLICATION_POINT"),
+		ObjectProvider:          os.Getenv("RESTORE_OBJECT_PROVIDER"),
+		ObjectBucket:            os.Getenv("RESTORE_OBJECT_BUCKET"),
+		ObjectBackupID:          os.Getenv("RESTORE_OBJECT_BACKUP_ID"),
+		ObjectReplicationPoint:  os.Getenv("RESTORE_OBJECT_REPLICATION_POINT"),
 	}
 	audit := &infrastructure.AuditHTTPClient{BaseURL: auditURL, Client: auditHTTP}
 	validator := restore.Validator{
-		Objects: objects,
-		Inventory: objects,
-		Catalog: infrastructure.NewPostgresStore(db),
-		Proofs: infrastructure.AuditCheckpointProofReader{Audit: audit},
-		Keys: infrastructure.TransitKeyAvailability{Client: transitClient},
-		Backups: infrastructure.RestoreBackupIdentityVerifier{DB: db, Objects: objects, Expected: expected},
-		Intents: infrastructure.NewPostgresStore(db),
+		Objects:            objects,
+		Inventory:          objects,
+		Catalog:            infrastructure.NewPostgresStore(db),
+		Proofs:             infrastructure.AuditCheckpointProofReader{Audit: audit},
+		Keys:               infrastructure.TransitKeyAvailability{Client: transitClient},
+		KeyCatalog:         infrastructure.NewPostgresStore(db),
+		Backups:            infrastructure.RestoreBackupIdentityVerifier{DB: db, Objects: objects, Expected: expected},
+		Intents:            infrastructure.NewPostgresStore(db),
 		PendingGracePeriod: boundedDurationEnv("RESTORE_PENDING_INTENT_GRACE", 10*time.Minute, time.Minute, 24*time.Hour),
 	}
 	report, err := validator.Validate(ctx, manifest, manifestPublicKeyBytes)

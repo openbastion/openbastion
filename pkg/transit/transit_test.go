@@ -237,9 +237,9 @@ func TestKeyVersionAvailableRequiresRetainedExactVersion(t *testing.T) {
 			t.Fatal("Transit metadata request did not use configured token")
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{
-			"latest_version": 4,
+			"latest_version":         4,
 			"min_decryption_version": 2,
-			"keys": map[string]any{"2": map[string]any{}, "3": map[string]any{}, "4": map[string]any{}},
+			"keys":                   map[string]any{"2": map[string]any{}, "3": map[string]any{}, "4": map[string]any{}},
 		}})
 	}))
 	defer server.Close()
@@ -255,6 +255,31 @@ func TestKeyVersionAvailableRequiresRetainedExactVersion(t *testing.T) {
 	for _, version := range []uint64{0, 1, 5} {
 		if err := client.KeyVersionAvailable(context.Background(), version); !errors.Is(err, transit.ErrKeyVersionUnavailable) {
 			t.Errorf("version %d error = %v, want ErrKeyVersionUnavailable", version, err)
+		}
+	}
+}
+
+func TestCiphertextVersionRejectsMalformedAndReturnsExactVersion(t *testing.T) {
+	for _, test := range []struct {
+		ciphertext string
+		want       uint64
+		ok         bool
+	}{
+		{"vault:v1:opaque", 1, true},
+		{"vault:v42:opaque", 42, true},
+		{"vault:v0:opaque", 0, false},
+		{"vault:v:opaque", 0, false},
+		{"vault:v4:", 0, false},
+		{"vault:v18446744073709551616:opaque", 0, false},
+		{"other:v4:opaque", 0, false},
+		{"vault:v4", 0, false},
+	} {
+		got, err := transit.CiphertextVersion(test.ciphertext)
+		if test.ok && (err != nil || got != test.want) {
+			t.Errorf("CiphertextVersion(%q) = %d, %v; want %d", test.ciphertext, got, err, test.want)
+		}
+		if !test.ok && err == nil {
+			t.Errorf("CiphertextVersion(%q) accepted malformed input", test.ciphertext)
 		}
 	}
 }
