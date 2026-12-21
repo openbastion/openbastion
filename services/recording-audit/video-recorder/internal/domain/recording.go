@@ -106,3 +106,24 @@ type AuditEmitter interface {
 	// details are the event's bounded details (ADR-0068), nil for none: the range a read served.
 	EmitEvent(ctx context.Context, actorID, action, resourceType, resourceID string, success bool, details map[string]string) error
 }
+
+// ManifestCheckpoint is the cryptographic head of the ordered video-segment manifest.
+type ManifestCheckpoint struct {
+	OperationID  string
+	SessionID    string
+	LastSequence int64
+	HeadDigest   []byte
+}
+
+// ManifestCheckpointRepository exposes the durable video checkpoint outbox.
+type ManifestCheckpointRepository interface {
+	PendingManifestCheckpoints(ctx context.Context, limit int) ([]ManifestCheckpoint, error)
+	PendingManifestCheckpointsForSession(ctx context.Context, sessionID string, limit int) ([]ManifestCheckpoint, error)
+	MarkManifestCheckpointDelivered(ctx context.Context, operationID, auditEventID string) error
+	RetryManifestCheckpoint(ctx context.Context, operationID string, cause error) error
+}
+
+// ManifestAwareRepository returns a page and the exact verified manifest head used for it.
+type ManifestAwareRepository interface {
+	GetSegmentsFromWithManifest(ctx context.Context, sessionID string, firstSequence int64, limit int) ([]StoredSegment, ManifestCheckpoint, error)
+}

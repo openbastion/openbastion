@@ -269,3 +269,69 @@ func TestSearch_AtMost50HitsASession_And1000AnAnswer(t *testing.T) {
 		t.Fatalf("%d hits, truncated=%v; want %d and true", total, res.Truncated, SearchMaxHits)
 	}
 }
+
+type integritySearchStore struct {
+	*infrastructure.InMemoryStore
+	checkpoint domain.IntegrityCheckpoint
+}
+
+func (s *integritySearchStore) ListBySessionWithIntegrity(ctx context.Context, sessionID string, page, pageSize int) ([]domain.CommandEntry, int, domain.IntegrityCheckpoint, error) {
+	entries, total, err := s.InMemoryStore.ListBySession(ctx, sessionID, page, pageSize)
+	return entries, total, s.checkpoint, err
+}
+
+func (s *integritySearchStore) EachCommandWithIntegrity(ctx context.Context, sessionID string, fn func(domain.CommandEntry) bool) (domain.IntegrityCheckpoint, error) {
+	return s.checkpoint, s.InMemoryStore.EachCommand(ctx, sessionID, fn)
+}
+
+type integritySearchAudit struct {
+	searchAudit
+	verifyErr error
+	verified  int
+}
+
+func (a *integritySearchAudit) VerifyCheckpoint(_ context.Context, checkpoint domain.IntegrityCheckpoint) error {
+	a.verified++
+	if checkpoint.SessionID == "" || checkpoint.LastSequence < 1 || len(checkpoint.HeadMAC) != 32 {
+		return domain.ErrIntegrity
+	}
+	return a.verifyErr
+}
+
+func TestSearchRequiresExternalCheckpointBeforeReturningHits(t *testing.T) {
+	store := &integritySearchStore{InMemoryStore: infrastructure.NewInMemoryStore(), checkpoint: domain.IntegrityCheckpoint{SessionID: "s1", LastSequence: 1, HeadMAC: make([]byte, 32)}}
+	authz := &sessionAuthz{allow: map[string]bool{"s1": true}}
+	audit := &integritySearchAudit{}
+	svc := NewRecorderService(store, authz, audit).WithSearchKey(searchKey)
+	at := time.Date(2026, 11, 7, 10, 0, 0, 0, time.UTC)
+	if _, err := svc.Record(context.Background(), []domain.CommandEntry{{SessionID: "s1", Timestamp: at, Command: "sudo id"}}); err != nil {
+		t.Fatal(err)
+	}
+	store.SetStarted("s1", at)
+	audit.verifyErr = domain.ErrIntegrity
+	result, err := svc.Search(context.Background(), "u_carol", []string{"auditor"}, "sudo", at.Add(-time.Hour), at.Add(time.Hour))
+	if !errors.Is(err, domain.ErrIntegrity) {
+		t.Fatalf("Search error = %v, want integrity failure", err)
+	}
+	if len(result.Sessions) != 0 || audit.verified != 1 {
+		t.Fatalf("search returned hits or skipped checkpoint verification: %+v verified=%d", result, audit.verified)
+	}
+}
+
+func TestGetRecordingRequiresExternalCheckpointBeforeServingPage(t *testing.T) {
+	store := &integritySearchStore{InMemoryStore: infrastructure.NewInMemoryStore(), checkpoint: domain.IntegrityCheckpoint{SessionID: "s-page", LastSequence: 1, HeadMAC: make([]byte, 32)}}
+	audit := &integritySearchAudit{verifyErr: domain.ErrIntegrity}
+	svc := NewRecorderService(store, &sessionAuthz{allow: map[string]bool{"s-page": true}}, audit)
+	at := time.Date(2026, 11, 7, 10, 0, 0, 0, time.UTC)
+	if _, err := svc.Record(context.Background(), []domain.CommandEntry{{SessionID: "s-page", Timestamp: at, Command: "whoami"}}); err != nil {
+		t.Fatal(err)
+	}
+	store.SetStarted("s-page", at)
+	entries, total, err := svc.GetRecording(context.Background(), "u_reader", []string{"auditor"}, "s-page", 1, 10)
+	if !errors.Is(err, domain.ErrIntegrity) {
+		t.Fatalf("GetRecording error = %v, want integrity failure", err)
+	}
+	if len(entries) != 0 || total != 0 || audit.verified != 1 {
+		t.Fatalf("entries=%d total=%d verified=%d", len(entries), total, audit.verified)
+	}
+}

@@ -169,6 +169,15 @@ func checkID(field, v string, required bool) error {
 
 // EmitEvent appends one event to the chain with no emitter named (internal TLS disabled, or a
 // caller in this process); see EmitEventAs.
+// Ready reports whether the audit persistence layer can accept durable events.
+func (s *AuditService) Ready(ctx context.Context) error {
+	if checker, ok := s.store.(interface{ Ready(context.Context) error }); ok {
+		return checker.Ready(ctx)
+	}
+	_, err := s.store.Last(ctx)
+	return err
+}
+
 func (s *AuditService) EmitEvent(ctx context.Context, actorID, action, resourceType, resourceID string, success bool) (*domain.Event, error) {
 	return s.EmitEventAs(ctx, "", actorID, action, resourceType, resourceID, success)
 }

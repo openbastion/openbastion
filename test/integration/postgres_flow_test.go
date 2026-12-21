@@ -17,9 +17,11 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -670,13 +672,82 @@ func TestPostgresFlow_RecordingSurvivesCommandRecorderProcessRestart(t *testing.
 	root := repoRoot(t)
 	authzBin := buildBinary(t, root, "./services/access/authorization/cmd/authorization", "authorization-recorder-pg")
 	recorderBin := buildBinary(t, root, "./services/recording-audit/command-recorder/cmd/command-recorder", "command-recorder-pg")
-	auditBin := buildBinary(t, root, "./services/recording-audit/audit-service/cmd/audit-service", "audit-service-recorder-pg")
 
 	authz := startService(t, root, authzBin, "18450")
-	// Every read of a recording is written to the audit before it is served (ADR-0022);
-	// in-memory is fine — this test only cares about the recording's persistence.
-	audit := startService(t, root, auditBin, "18454")
 	authzCreatePolicy(t, authz.baseURL, []string{"platform-admin"}, "session-auditor", "recording:session:*", "allow")
+
+	// This test is about the Command Recorder's PostgreSQL persistence, not the
+	// Audit Service's mTLS identity or signed-chain implementation (covered by
+	// the dedicated Audit Service and mTLS suites). INTERNAL_TLS is deliberately
+	// disabled by buildEnv, so a real Audit Service cannot authenticate the
+	// command-recorder emitter and must reject its checkpoint. Use a strict,
+	// stateful HTTP test double for the external checkpoint contract instead.
+	type checkpoint struct {
+		RecordingKind string `json:"recording_kind"`
+		OperationID   string `json:"operation_id"`
+		SessionID     string `json:"session_id"`
+		LastSequence  int64  `json:"last_sequence"`
+		HeadMAC       string `json:"head_mac"`
+	}
+	var checkpointMu sync.Mutex
+	receipts := make(map[string]checkpoint)
+	auditMux := http.NewServeMux()
+	auditMux.HandleFunc("/readyz", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	})
+	auditMux.HandleFunc("/audit/v1/emit-event", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	})
+	auditMux.HandleFunc("/audit/v1/recording-checkpoints", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		var req checkpoint
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.RecordingKind != "command" || req.OperationID == "" || req.SessionID == "" || req.LastSequence < 1 || req.HeadMAC == "" {
+			http.Error(w, "invalid checkpoint", http.StatusBadRequest)
+			return
+		}
+		checkpointMu.Lock()
+		defer checkpointMu.Unlock()
+		if old, ok := receipts[req.OperationID]; ok && old != req {
+			http.Error(w, "operation conflict", http.StatusConflict)
+			return
+		}
+		receipts[req.OperationID] = req
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]string{"event_id": "checkpoint-" + req.OperationID})
+	})
+	auditMux.HandleFunc("/audit/v1/recording-checkpoints/verify", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		var req checkpoint
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, "invalid checkpoint", http.StatusBadRequest)
+			return
+		}
+		checkpointMu.Lock()
+		defer checkpointMu.Unlock()
+		for _, old := range receipts {
+			if old.RecordingKind == req.RecordingKind && old.SessionID == req.SessionID && old.LastSequence == req.LastSequence && old.HeadMAC == req.HeadMAC {
+				w.WriteHeader(http.StatusOK)
+				return
+			}
+		}
+		http.Error(w, "checkpoint mismatch", http.StatusConflict)
+	})
+	audit := httptest.NewServer(auditMux)
+	t.Cleanup(audit.Close)
 
 	sessionID := fmt.Sprintf("sess_pg_recorder_restart_%d", time.Now().UnixNano())
 	t0 := time.Now().UTC().Truncate(time.Microsecond)
@@ -686,7 +757,7 @@ func TestPostgresFlow_RecordingSurvivesCommandRecorderProcessRestart(t *testing.
 	kekHex := testKMSKeyHex(t)
 
 	const secretCommand = "mysql -pCorrectHorseBatteryStaple-it"
-	recorder1 := startService(t, root, recorderBin, "18451", "AUTHORIZATION_URL="+authz.baseURL, "DATABASE_URL="+dsn, "KMS_KEY_HEX="+kekHex, "AUDIT_URL="+audit.baseURL)
+	recorder1 := startService(t, root, recorderBin, "18451", "AUTHORIZATION_URL="+authz.baseURL, "DATABASE_URL="+dsn, "KMS_KEY_HEX="+kekHex, "AUDIT_URL="+audit.URL)
 	status, received := recorderPostEntries(t, recorder1.baseURL, []map[string]any{
 		{"session_id": sessionID, "ts": t0, "command": "uptime"},
 		// A NUL byte is valid JSON; the recorder strips it so a recording
@@ -703,7 +774,7 @@ func TestPostgresFlow_RecordingSurvivesCommandRecorderProcessRestart(t *testing.
 	// database, not in that process's memory.
 	stopService(t, recorder1)
 
-	recorder2 := startService(t, root, recorderBin, "18452", "AUTHORIZATION_URL="+authz.baseURL, "DATABASE_URL="+dsn, "KMS_KEY_HEX="+kekHex, "AUDIT_URL="+audit.baseURL)
+	recorder2 := startService(t, root, recorderBin, "18452", "AUTHORIZATION_URL="+authz.baseURL, "DATABASE_URL="+dsn, "KMS_KEY_HEX="+kekHex, "AUDIT_URL="+audit.URL)
 	status, page := recorderGetCommands(t, recorder2.baseURL, sessionID, "session-auditor")
 	if status != http.StatusOK {
 		t.Fatalf("read on restarted process: status %d — the recording did not survive the restart via PostgreSQL", status)
@@ -752,7 +823,7 @@ func TestPostgresFlow_RecordingSurvivesCommandRecorderProcessRestart(t *testing.
 	})
 
 	t.Run("a recorder started with the wrong key fails the read, it does not return garbage", func(t *testing.T) {
-		wrong := startService(t, root, recorderBin, "18453", "AUTHORIZATION_URL="+authz.baseURL, "DATABASE_URL="+dsn, "KMS_KEY_HEX="+testKMSKeyHex(t), "AUDIT_URL="+audit.baseURL)
+		wrong := startService(t, root, recorderBin, "18453", "AUTHORIZATION_URL="+authz.baseURL, "DATABASE_URL="+dsn, "KMS_KEY_HEX="+testKMSKeyHex(t), "AUDIT_URL="+audit.URL)
 		status, page, body := recorderGetCommandsRaw(t, wrong.baseURL, sessionID, "session-auditor")
 		if status != http.StatusInternalServerError {
 			t.Fatalf("expected 500 from a recorder holding the wrong key, got %d with %q", status, page.commands())
