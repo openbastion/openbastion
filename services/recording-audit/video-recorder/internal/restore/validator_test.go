@@ -133,7 +133,7 @@ func TestValidatorKeepsPendingIntentsFailClosedWithoutMutation(t *testing.T) {
 		CreatedAt: time.Now().UTC(), CreatedBy: "test",
 		PostgreSQL: PostgreSQLBackup{BackupID: "pg", SystemID: "sys", WALStart: "1", WALEnd: "2", SchemaVersion: "7"},
 		ObjectStore: ObjectBackup{Provider: "s3", Bucket: "worm", BackupID: "s3", ReplicationPoint: "point"},
-		ExternalProofs: []ExternalProof{{Kind: "checkpoint", Reference: "session:1", Digest: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}},
+		ExternalProofs: []ExternalProof{{Kind: "video-checkpoint", Reference: "audit-event-1", SessionID: "session-1", LastSequence: 1, Digest: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}},
 		KeyVersions: []KeyVersion{{Provider: "transit", KeyID: "transit:transit/video-dek", Version: "4"}},
 		Objects: []ObjectVersion{{ObjectKey: "k", VersionID: "v", SHA256Ciphertext: digest, Size: int64(len(data))}},
 	}
@@ -177,7 +177,7 @@ func TestValidatorReportsDigestMatchingPendingIntentAsRecoverableButNotValid(t *
 		CreatedAt: time.Now().UTC(), CreatedBy: "test",
 		PostgreSQL: PostgreSQLBackup{BackupID: "pg", SystemID: "sys", WALStart: "1", WALEnd: "2", SchemaVersion: "7"},
 		ObjectStore: ObjectBackup{Provider: "s3", Bucket: "worm", BackupID: "s3", ReplicationPoint: "point"},
-		ExternalProofs: []ExternalProof{{Kind: "checkpoint", Reference: "session:1", Digest: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}},
+		ExternalProofs: []ExternalProof{{Kind: "video-checkpoint", Reference: "audit-event-1", SessionID: "session-1", LastSequence: 1, Digest: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}},
 		KeyVersions: []KeyVersion{{Provider: "transit", KeyID: "transit:transit/video-dek", Version: "4"}},
 		Objects: []ObjectVersion{{ObjectKey: "k", VersionID: "v", SHA256Ciphertext: digest, Size: int64(len(data))}},
 	}
