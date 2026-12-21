@@ -192,6 +192,11 @@ describe("User Portal — UP-01", () => {
     fireEvent.click(open);
     const drawer = screen.getByRole("dialog", { name: "Navigation du portail" });
     expect(drawer.getAttribute("aria-modal")).toBe("true");
+    // The focus moves in with the drawer (AppMobileNavigation), onto its first interactive control:
+    // the first destination. The brand's collapse toggle is excluded from that cycle.
+    const firstDestination = within(within(drawer).getByRole("navigation", { name: "Rubriques" })).getAllByRole("button")[0];
+    expect(document.activeElement).toBe(firstDestination);
+    expect(firstDestination.textContent).toContain("Accueil");
     expect(screen.getByRole("main").hasAttribute("inert")).toBe(true);
     expect(screen.getByRole("button", { name: "Fermer la navigation" }).getAttribute("aria-expanded")).toBe("true");
     fireEvent.keyDown(document, { key: "Escape" });
