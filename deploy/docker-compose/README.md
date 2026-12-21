@@ -176,6 +176,14 @@ delete buckets, COMPLIANCE retention is applied to new versions, version-specifi
 bypass are rejected, overwrites preserve earlier versions, and a key-only delete marker does not
 destroy the retained versions.
 
+For a fully disposable local run, use `deploy/docker-compose/test-video-recorder-worm.sh` from the
+repository root. It starts the pinned SeaweedFS 4.56 image with separate temporary provisioner and
+Recorder identities, creates a versioned Object-Lock bucket, runs both the S3 permission test and
+the SIGKILL/recovery test, then removes the container and its temporary data. Set
+`TEST_DATABASE_URL` to a PostgreSQL 16 test database with the Video Recorder migrations applied;
+`VIDEO_RECORDING_RETENTION_DAYS` defaults to 365. The script does not use or modify the production
+Compose volumes or credentials.
+
 A read-only inventory of every recording object version can be generated with the Video Recorder
 binary (run it with the same database, S3 and mTLS environment as the service):
 
