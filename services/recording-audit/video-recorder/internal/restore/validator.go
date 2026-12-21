@@ -50,7 +50,7 @@ func (v Validator) Validate(ctx context.Context,m Manifest,publicKey []byte)(Rep
  inventory,inventoryErr:=v.Inventory.ListObjectVersions(ctx,100000)
  if inventoryErr!=nil{return report,fmt.Errorf("listing complete restored S3 version inventory: %w",inventoryErr)}
  report.OrphanVersions=make([]InventoryObject,0)
- for _,item:=range inventory { if item.ObjectKey==""||item.VersionID==""||item.Size<0{return report,errors.New("restored S3 inventory contains an incomplete version")}; if item.DeleteMarker{continue};id:=item.ObjectKey+"\\x00"+item.VersionID;if _,referenced:=refs[id];!referenced{report.OrphanVersions=append(report.OrphanVersions,item)} }
+ for _,item:=range inventory { if item.ObjectKey==""||item.VersionID==""||item.Size<0{return report,errors.New("restored S3 inventory contains an incomplete version")}; if item.DeleteMarker{continue};id:=item.ObjectKey+"\x00"+item.VersionID;if _,referenced:=refs[id];!referenced{report.OrphanVersions=append(report.OrphanVersions,item)} }
  seen:=make(map[string]struct{},len(m.Objects))
  for _,o:=range m.Objects {
   id:=o.ObjectKey+"\x00"+o.VersionID;seen[id]=struct{}{}
