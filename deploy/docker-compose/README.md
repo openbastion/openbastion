@@ -134,16 +134,86 @@ volume. Video segments are encrypted by the Recorder before they reach S3.
 
    For a fresh installation, use the standard command with no `--env-file` options.
 
-`init.sh` creates dedicated S3 credentials in `.env`; they are mounted only into the Recorder and
-the SeaweedFS configuration job. The identity reads, writes and lists the objects of its bucket
-and nothing else: it can neither make, delete nor reconfigure a bucket. SeaweedFS makes the bucket
-itself at startup, through `weed shell` on its own loopback; its master, volume and filer, whose
-APIs take no credential, listen on that loopback only, and S3 alone is reachable from the
-network (ADR-0187). Keep this SeaweedFS instance dedicated to recordings. The
-Recorder refuses to start if PostgreSQL, Authorization,
-Audit, Transit, the S3 bucket or its TLS identity is unavailable. The production Compose profile
-does not fall back to a local KEK. Back up `seaweedfs-data` together with the Video Recorder
+`init.sh` creates separate S3 credentials for the Video Recorder and the one-shot
+`recording-provisioner`. On older installations, rerun `init-recording.sh`: it adds only missing
+credentials to `.env.recording`, preserves existing values and leaves `.env` untouched. The
+The Video Recorder can read/write objects and inspect retention metadata, but cannot change bucket
+retention, delete buckets or bypass Governance. Its object-write grant can issue S3 delete requests,
+but COMPLIANCE retention makes version-specific deletion fail until expiry; a key-only DELETE may
+create a delete marker, while the protected versions remain retrievable. The provisioner can inspect
+and set only the bucket's Object Lock configuration; it has no object read/write, delete,
+bucket-delete or bypass permission.
+
+SeaweedFS creates a new bucket with Object Lock enabled from its first creation. Its startup script
+checks the Filer path before creating a bucket because repeating `s3.bucket.create` on an existing
+SeaweedFS bucket can replace its metadata and remove versioning/Object Lock. Existing buckets are
+never silently upgraded: the SeaweedFS startup guard and Recorder readiness fail closed if Object
+Lock or versioning is absent; the provisioner refuses an absent Object Lock configuration or a
+default-retention mismatch with `VIDEO_RECORDING_RETENTION_DAYS` (365 days by default).
+Such installations require an explicit migration plan; do not delete the old bucket or assume its
+historical objects have WORM protection. The Recorder refuses to start until the provisioner has
+verified Object Lock, versioning and the exact COMPLIANCE default retention. The production Compose
+profile does not fall back to a local KEK. Back up `seaweedfs-data` together with the Video Recorder
 PostgreSQL metadata and retain the Transit key independently.
+
+The opt-in integration test exercises the real S3 permissions and Object Lock behavior against a
+pre-provisioned disposable bucket:
+
+```sh
+S3_WORM_TEST_ENDPOINT=http://127.0.0.1:8333 \
+S3_WORM_TEST_BUCKET=openbastion-recordings \
+S3_WORM_TEST_PROVISIONER_ACCESS_KEY=... \
+S3_WORM_TEST_PROVISIONER_SECRET_KEY=... \
+S3_WORM_TEST_RECORDER_ACCESS_KEY=... \
+S3_WORM_TEST_RECORDER_SECRET_KEY=... \
+S3_WORM_TEST_RETENTION_DAYS=365 \
+go test ./services/recording-audit/video-recorder/internal/infrastructure \
+  -run '^TestSeaweedFSWORMComplianceIntegration$' -count=1
+```
+
+It checks that the provisioner cannot access objects, the Recorder cannot change retention or
+delete buckets, COMPLIANCE retention is applied to new versions, version-specific deletion and
+bypass are rejected, overwrites preserve earlier versions, and a key-only delete marker does not
+destroy the retained versions.
+
+For a fully disposable local run, use `deploy/docker-compose/test-video-recorder-worm.sh` from the
+repository root. It starts the pinned SeaweedFS 4.56 image with separate temporary provisioner and
+Recorder identities, creates a versioned Object-Lock bucket, runs both the S3 permission test and
+the SIGKILL/recovery test, then removes the container and its temporary data. Set
+`TEST_DATABASE_URL` to an isolated PostgreSQL 16 test database; the Video Recorder test setup
+applies its migrations automatically. `VIDEO_RECORDING_RETENTION_DAYS` defaults to 365. The script does not use or modify the production
+Compose volumes or credentials.
+
+A read-only inventory of every recording object version can be generated with the Video Recorder
+binary (run it with the same database, S3 and mTLS environment as the service):
+
+```sh
+docker compose --profile recording exec -T video-recorder \
+  video-recorder inventory-orphans --grace-period 24h --max-versions 100000
+```
+
+The command checks the exact `(object_key, s3_version_id)` pair in PostgreSQL, reports old and
+recent unreferenced object versions separately, lists delete markers in their own section, and
+separates legacy rows that have no persisted `VersionId` (their exact object version cannot be
+proven). Those legacy keys are never classified as orphan candidates. The command refuses to emit a report
+if S3 pagination, PostgreSQL lookup, WORM readiness, or the configured inventory limit fails. It is
+strictly read-only: it does not delete versions, markers, or change retention. The grace period is
+a review threshold, not authorization to delete; `review_after_grace` is not a deletion decision.
+COMPLIANCE-locked versions remain undeletable until their retention expires.
+
+The crash-window integration test sends SIGKILL to a child process immediately after a real S3 PUT
+and before the PostgreSQL segment append, then verifies that the exact retained version is discoverable
+by the inventory. It is opt-in and requires PostgreSQL 16 plus the disposable SeaweedFS WORM
+bucket and both identities: set `TEST_DATABASE_URL` and the `S3_WORM_TEST_*` variables shown
+above, then run:
+
+```sh
+go test ./services/recording-audit/video-recorder/internal/application \
+  -run '^TestCrashAfterS3PutBeforePostgresAppendLeavesDiscoverableVersion$' -count=1
+```
+
+This proves orphan detection after a real process exit, not automatic recovery. The command does not
+reattach or delete the object.
 
 ## Browser SSH terminal and Shadow observation (ADR-0201 / ADR-0215 / ADR-0205)
 

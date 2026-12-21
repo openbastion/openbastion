@@ -45,7 +45,7 @@ func (s *MemoryStore) BeginRecording(_ context.Context, sessionID, keyID string,
 
 func (s *MemoryStore) AppendSegment(_ context.Context, segment domain.SegmentMetadata) error {
 	if segment.SessionID == "" || segment.FirstSequence < 1 || segment.LastSequence < segment.FirstSequence ||
-		segment.ObjectKey == "" || len(segment.SHA256) != 32 {
+		segment.ObjectKey == "" || segment.VersionID == "" || len(segment.SHA256) != 32 {
 		return domain.ErrInvalidSegment
 	}
 	s.mu.Lock()

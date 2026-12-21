@@ -30,23 +30,26 @@ func newObjectStore() *objectStore {
 	return &objectStore{objects: make(map[string][]byte)}
 }
 
-func (s *objectStore) Put(_ context.Context, key string, ciphertext []byte) error {
+func (s *objectStore) Put(_ context.Context, key string, ciphertext []byte) (string, error) {
 	if s.errPut != nil {
-		return s.errPut
+		return "", s.errPut
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.objects[key] = append([]byte(nil), ciphertext...)
-	return nil
+	return "memory-version-1", nil
 }
 
-func (s *objectStore) Get(_ context.Context, key string) ([]byte, error) {
+func (s *objectStore) Get(_ context.Context, key, versionID string) ([]byte, error) {
 	if s.beforeGet != nil {
 		s.beforeGet()
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.gets++
+	if versionID != "memory-version-1" {
+		return nil, errors.New("unknown object version")
+	}
 	if s.errGet != nil {
 		return nil, s.errGet
 	}
@@ -98,6 +101,73 @@ func newRecorder(t *testing.T, authz *authorization, audit *auditEmitter, object
 		t.Fatal(err)
 	}
 	return application.NewRecorderService(infrastructure.NewMemoryStore(), objects, kek, authz, audit)
+}
+
+func testKeyWrapper(t *testing.T) domain.KeyWrapper {
+	t.Helper()
+	kek, err := infrastructure.NewLocalKEKFromHexKey(strings.Repeat("ab", 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return kek
+}
+
+type appendOutcomeRepository struct {
+	domain.Repository
+	appendErr error
+	commit    bool
+}
+
+func (r *appendOutcomeRepository) AppendSegment(ctx context.Context, segment domain.SegmentMetadata) error {
+	if r.commit {
+		if err := r.Repository.AppendSegment(ctx, segment); err != nil {
+			return err
+		}
+	}
+	return r.appendErr
+}
+
+func TestRecordSegmentResolvesAmbiguousDatabaseCommit(t *testing.T) {
+	commitErr := errors.New("connection lost while waiting for COMMIT response")
+	base := infrastructure.NewMemoryStore()
+	repo := &appendOutcomeRepository{Repository: base, appendErr: commitErr, commit: true}
+	objects := newObjectStore()
+	svc := application.NewRecorderService(repo, objects, testKeyWrapper(t), &authorization{}, &auditEmitter{})
+	writer, err := svc.BeginRecording(context.Background(), "ambiguous-commit-session")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.RecordSegment(context.Background(), oneFrameSegment("ambiguous-commit-session", 1)); err != nil {
+		t.Fatalf("RecordSegment did not recognize the committed exact version: %v", err)
+	}
+	stored, err := base.GetSegment(context.Background(), "ambiguous-commit-session", 1)
+	if err != nil {
+		t.Fatalf("committed segment is missing: %v", err)
+	}
+	if stored.VersionID == "" || len(stored.SHA256) != 32 || len(objects.objects) != 1 {
+		t.Fatalf("stored version=%q digest=%d object count=%d", stored.VersionID, len(stored.SHA256), len(objects.objects))
+	}
+}
+
+func TestRecordSegmentLeavesUncommittedObjectForReconciliation(t *testing.T) {
+	appendErr := errors.New("postgres rejected the segment transaction")
+	base := infrastructure.NewMemoryStore()
+	repo := &appendOutcomeRepository{Repository: base, appendErr: appendErr}
+	objects := newObjectStore()
+	svc := application.NewRecorderService(repo, objects, testKeyWrapper(t), &authorization{}, &auditEmitter{})
+	writer, err := svc.BeginRecording(context.Background(), "orphan-candidate-session")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.RecordSegment(context.Background(), oneFrameSegment("orphan-candidate-session", 1)); !errors.Is(err, appendErr) {
+		t.Fatalf("RecordSegment error = %v, want original append error", err)
+	}
+	if _, err := base.GetSegment(context.Background(), "orphan-candidate-session", 1); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("GetSegment error = %v, want not found", err)
+	}
+	if len(objects.objects) != 1 {
+		t.Fatalf("object count = %d, want one retained orphan candidate", len(objects.objects))
+	}
 }
 
 func oneFrameSegment(sessionID string, sequence int64) domain.VideoSegment {

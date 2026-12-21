@@ -131,7 +131,7 @@ func TestCompose_TheMVPJourneyOnARealDockerComposeStack(t *testing.T) {
 		out := run("", "run", "--rm", "--no-deps", "-T", "--entrypoint", "sh", "-v", "obcompose-test_pki:/look:ro", "pki",
 			"-c", "cd /look && find . -type f | sort")
 		want := ""
-		for _, svc := range []string{"admin-cli", "api-gateway", "audit-service", "authentication", "authorization", "command-recorder", "database-proxy", "password-vault", "postgres", "rdp-vnc-proxy", "redis", "seaweedfs", "session-broker", "ssh-proxy", "video-recorder", "workflow-service"} {
+		for _, svc := range []string{"admin-cli", "api-gateway", "audit-service", "authentication", "authorization", "command-recorder", "database-proxy", "password-vault", "postgres", "rdp-vnc-proxy", "recording-provisioner", "redis", "seaweedfs", "session-broker", "ssh-proxy", "video-recorder", "workflow-service"} {
 			want += "./" + svc + "/ca.pem\n./" + svc + "/cert.pem\n./" + svc + "/key.pem\n"
 			if svc == "session-broker" {
 				// ADR-0116: the HMAC key of the session metadata, the Broker's alone, drawn once.
@@ -422,7 +422,7 @@ func TestComposeRecordingCredentialsUpgradeIsAdditiveAndIdempotent(t *testing.T)
 	}
 	firstOutput := run()
 	recording := readEnvFile(t, recordingEnv)
-	wantKeys := []string{"PG_PASSWORD_VIDEO_RECORDER", "VIDEO_RECORDER_S3_ACCESS_KEY", "VIDEO_RECORDER_S3_SECRET_KEY"}
+	wantKeys := []string{"PG_PASSWORD_VIDEO_RECORDER", "VIDEO_RECORDER_S3_ACCESS_KEY", "VIDEO_RECORDER_S3_SECRET_KEY", "RECORDING_PROVISIONER_S3_ACCESS_KEY", "RECORDING_PROVISIONER_S3_SECRET_KEY"}
 	if len(recording) != len(wantKeys) {
 		t.Fatalf("recording env has %d values, want %d", len(recording), len(wantKeys))
 	}
@@ -458,11 +458,21 @@ func TestComposeRecordingCredentialsUpgradeIsAdditiveAndIdempotent(t *testing.T)
 	}
 	partialOut := filepath.Join(dir, ".env.partial.recording")
 	cmd := exec.Command(filepath.Join(root, "deploy/docker-compose/init-recording.sh"), partialEnv, partialOut)
-	if out, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(out), "only some recording credentials") {
-		t.Fatalf("a partially configured env should be refused: %v\n%s", err, out)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("a partially configured env should be completed additively: %v\n%s", err, out)
 	}
-	if _, err := os.Stat(partialOut); !os.IsNotExist(err) {
-		t.Fatalf("partial configuration created an output file: %v", err)
+	partial := readEnvFile(t, partialOut)
+	if len(partial) != 4 {
+		t.Fatalf("partial recording env has %d new values, want 4", len(partial))
+	}
+	for _, key := range []string{"VIDEO_RECORDER_S3_ACCESS_KEY", "VIDEO_RECORDER_S3_SECRET_KEY", "RECORDING_PROVISIONER_S3_ACCESS_KEY", "RECORDING_PROVISIONER_S3_SECRET_KEY"} {
+		if value := partial[key]; len(value) != 64 || strings.Trim(value, "0123456789abcdef") != "" {
+			t.Fatalf("%s is not a 64-character lowercase hex value", key)
+		}
+	}
+	partialBase := readEnvFile(t, partialEnv)
+	if partialBase["PG_PASSWORD_VIDEO_RECORDER"] != "present" {
+		t.Fatal("the existing partial credential was not preserved")
 	}
 }
 
@@ -487,7 +497,9 @@ func TestComposeRecordingDatabaseUpgradeOnExistingVolume(t *testing.T) {
 	for _, line := range strings.Split(string(full), "\n") {
 		if strings.HasPrefix(line, "PG_PASSWORD_VIDEO_RECORDER=") ||
 			strings.HasPrefix(line, "VIDEO_RECORDER_S3_ACCESS_KEY=") ||
-			strings.HasPrefix(line, "VIDEO_RECORDER_S3_SECRET_KEY=") {
+			strings.HasPrefix(line, "VIDEO_RECORDER_S3_SECRET_KEY=") ||
+			strings.HasPrefix(line, "RECORDING_PROVISIONER_S3_ACCESS_KEY=") ||
+			strings.HasPrefix(line, "RECORDING_PROVISIONER_S3_SECRET_KEY=") {
 			continue
 		}
 		old.WriteString(line + "\n")
