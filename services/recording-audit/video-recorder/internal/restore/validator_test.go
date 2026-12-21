@@ -27,8 +27,8 @@ func TestValidatorAcceptsExactRestoredVersion(t *testing.T){
  data:=[]byte("ciphertext-only");sum:=sha256.Sum256(data);digest:=hex.EncodeToString(sum[:]);pub,priv,_:=ed25519.GenerateKey(rand.Reader)
  m:=Manifest{SchemaVersion:ManifestSchemaVersion,ManifestID:"m1",CreatedAt:time.Now().UTC(),CreatedBy:"test",PostgreSQL:PostgreSQLBackup{BackupID:"pg",SystemID:"sys",WALStart:"1",WALEnd:"2",SchemaVersion:"7"},ObjectStore:ObjectBackup{Provider:"s3",Bucket:"worm",BackupID:"s3",ReplicationPoint:"2026-12-21T11:59:00Z"},ExternalProofs:[]ExternalProof{{Kind:"checkpoint",Reference:"session:1",Digest:"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}},KeyVersions:[]KeyVersion{{Provider:"transit",KeyID:"video-dek",Version:"4"}},Objects:[]ObjectVersion{{ObjectKey:"k",VersionID:"v",SHA256Ciphertext:digest,Size:int64(len(data))}}}
  if err:=m.Sign("test-key",priv);err!=nil{t.Fatal(err)}
- v:=Validator{Inventory:inventoryFake{items:[]InventoryObject{{ObjectKey:"k",VersionID:"v",Size:int64(len(data))}}},Objects:objectsFake{"k\x00v":data},Catalog:catalogFake{refs:map[string]string{"k\x00v":digest}},Proofs:proofFake{},Keys:keyFake{},Backups:backupFake{}}
- r,err:=v.Validate(context.Background(),m,pub);if err!=nil{t.Fatal(err)};if !r.Valid{t.Fatalf("expected valid: %+v",r)}
+ v:=Validator{Inventory:inventoryFake{items:[]InventoryObject{{ObjectKey:"k",VersionID:"v",Size:int64(len(data))},{ObjectKey:"orphan",VersionID:"v2",Size:9}}},Objects:objectsFake{"k\x00v":data},Catalog:catalogFake{refs:map[string]string{"k\x00v":digest}},Proofs:proofFake{},Keys:keyFake{},Backups:backupFake{}}
+ r,err:=v.Validate(context.Background(),m,pub);if err!=nil{t.Fatal(err)};if !r.Valid{t.Fatalf("expected valid: %+v",r)};if len(r.OrphanVersions)!=1||r.OrphanVersions[0].ObjectKey!="orphan"{t.Fatalf("orphan version was not reported: %+v",r.OrphanVersions)}
 }
 func TestValidatorFailsClosedOnMissingAndDigestMismatch(t *testing.T){
  data:=[]byte("not-the-expected-ciphertext");pub,priv,_:=ed25519.GenerateKey(rand.Reader)
