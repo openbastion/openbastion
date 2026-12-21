@@ -344,6 +344,57 @@ func (w *RecordingWriter) RecordSegment(ctx context.Context, segment domain.Vide
 	if err != nil {
 		return fmt.Errorf("creating object key: %w", err)
 	}
+	sum := sha256.Sum256(ciphertext)
+	meta := domain.SegmentMetadata{
+		SessionID: segment.SessionID, FirstSequence: segment.FirstSequence,
+		LastSequence: segment.LastSequence, ObjectKey: key, SHA256: sum[:],
+	}
+	if intentRepo, ok := w.service.repo.(domain.SegmentWriteIntentRepository); ok {
+		intentID, idErr := randomIntentID()
+		if idErr != nil {
+			return fmt.Errorf("creating segment write intent id: %w", idErr)
+		}
+		intent := domain.SegmentWriteIntent{IntentID: intentID, SessionID: segment.SessionID,
+			FirstSequence: segment.FirstSequence, LastSequence: segment.LastSequence,
+			ObjectKey: key, CiphertextSHA256: append([]byte(nil), sum[:]...)}
+		depCtx, cancel := dependencyContext(ctx)
+		err = intentRepo.CreateSegmentWriteIntent(depCtx, intent)
+		cancel()
+		if err != nil {
+			return err
+		}
+		depCtx, cancel = dependencyContext(ctx)
+		versionID, putErr := w.service.objects.Put(depCtx, key, ciphertext)
+		cancel()
+		if putErr != nil {
+			return fmt.Errorf("%w: writing encrypted video segment; durable intent %s remains pending: %v", domain.ErrUnavailable, intentID, putErr)
+		}
+		if versionID == "" {
+			return fmt.Errorf("%w: object store returned no S3 VersionId; durable intent %s remains pending", domain.ErrIntegrity, intentID)
+		}
+		meta.VersionID = versionID
+		depCtx, cancel = dependencyContext(ctx)
+		err = intentRepo.CompleteSegmentWriteIntent(depCtx, intentID, "", meta)
+		cancel()
+		if err != nil {
+			verifyCtx, verifyCancel := dependencyContext(ctx)
+			stored, verifyErr := w.service.repo.GetSegment(verifyCtx, segment.SessionID, segment.FirstSequence)
+			verifyCancel()
+			if verifyErr != nil {
+				return fmt.Errorf("%w: segment intent finalization outcome is unknown: %v (finalization error: %v)", domain.ErrUnavailable, verifyErr, err)
+			}
+			if stored.ObjectKey != meta.ObjectKey || stored.VersionID != meta.VersionID || stored.FirstSequence != meta.FirstSequence ||
+				stored.LastSequence != meta.LastSequence || len(stored.SHA256) != len(meta.SHA256) || subtle.ConstantTimeCompare(stored.SHA256, meta.SHA256) != 1 {
+				return domain.ErrIntegrity
+			}
+		}
+		if _, durable := w.service.repo.(domain.ManifestCheckpointRepository); durable {
+			if err := w.service.FlushManifestCheckpointsForSession(ctx, w.sessionID); err != nil {
+				return fmt.Errorf("%w: video manifest checkpoint was not confirmed", domain.ErrUnavailable)
+			}
+		}
+		return nil
+	}
 	depCtx, cancel := dependencyContext(ctx)
 	versionID, err := w.service.objects.Put(depCtx, key, ciphertext)
 	cancel()
@@ -353,11 +404,7 @@ func (w *RecordingWriter) RecordSegment(ctx context.Context, segment domain.Vide
 	if versionID == "" {
 		return fmt.Errorf("%w: object store returned no S3 VersionId", domain.ErrIntegrity)
 	}
-	sum := sha256.Sum256(ciphertext)
-	meta := domain.SegmentMetadata{
-		SessionID: segment.SessionID, FirstSequence: segment.FirstSequence,
-		LastSequence: segment.LastSequence, ObjectKey: key, VersionID: versionID, SHA256: sum[:],
-	}
+	meta.VersionID = versionID
 	depCtx, cancel = dependencyContext(ctx)
 	err = w.service.repo.AppendSegment(depCtx, meta)
 	cancel()
@@ -770,4 +817,12 @@ func randomObjectKey() (string, error) {
 		return "", err
 	}
 	return "recordings/v1/" + hex.EncodeToString(id[:]), nil
+}
+
+func randomIntentID() (string, error) {
+	var id [16]byte
+	if _, err := io.ReadFull(rand.Reader, id[:]); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(id[:]), nil
 }

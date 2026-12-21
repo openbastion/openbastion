@@ -26,6 +26,16 @@ const (
 	wormCrashMarkerEnv  = "OPENBASTION_WORM_CRASH_MARKER"
 )
 
+type crashAuditEmitter struct{ *auditEmitter }
+
+func (a *crashAuditEmitter) RecordManifestCheckpoint(_ context.Context, checkpoint domain.ManifestCheckpoint) (string, error) {
+	return "crash-test-checkpoint-" + checkpoint.OperationID, nil
+}
+
+func (a *crashAuditEmitter) VerifyManifestCheckpoint(context.Context, domain.ManifestCheckpoint) error {
+	return nil
+}
+
 type exitAfterS3Put struct {
 	domain.ObjectStore
 	markerPath string
@@ -157,12 +167,44 @@ func TestCrashAfterS3PutBeforePostgresAppendLeavesDiscoverableVersion(t *testing
 	if err != nil {
 		t.Fatalf("read-only orphan inventory after crash: %v", err)
 	}
+	discovered := false
 	for _, orphan := range report.OrphanVersions {
 		if orphan.Key == objectKey && orphan.VersionID == versionID {
-			return
+			discovered = true
+			break
 		}
 	}
-	t.Fatalf("inventory did not identify crash-orphaned version %q/%q; report: %+v", objectKey, versionID, report)
+	if !discovered {
+		t.Fatalf("inventory did not identify crash-orphaned version %q/%q; report: %+v", objectKey, versionID, report)
+	}
+
+	// ADR-0220: after the crash, a fresh Recorder instance must reconcile the durable
+	// PostgreSQL intent with the exact immutable S3 version and publish the manifest checkpoint.
+	audit := &crashAuditEmitter{auditEmitter: &auditEmitter{}}
+	recovered := application.NewRecorderService(repository, recorder, testKeyWrapper(t), &authorization{}, audit)
+	if err := recovered.RecoverPendingSegmentWriteIntents(ctx, 32, time.Minute); err != nil {
+		t.Fatalf("recovering pending intent after SIGKILL: %v", err)
+	}
+	stored, err := repository.GetSegment(ctx, sessionID, 1)
+	if err != nil {
+		t.Fatalf("reading recovered PostgreSQL segment: %v", err)
+	}
+	if stored.ObjectKey != objectKey || stored.VersionID != versionID || len(stored.SHA256) == 0 {
+		t.Fatalf("recovered segment does not reference the exact crash object: %+v", stored)
+	}
+	segments, checkpoint, err := repository.GetSegmentsFromWithManifest(ctx, sessionID, 1, 10)
+	if err != nil {
+		t.Fatalf("verifying recovered manifest: %v", err)
+	}
+	if len(segments) != 1 || checkpoint.LastSequence != 1 || len(checkpoint.HeadDigest) == 0 {
+		t.Fatalf("recovered manifest state: segments=%d checkpoint=%+v", len(segments), checkpoint)
+	}
+	if err := recovered.FlushSegmentIntentAuditEvents(ctx, 10); err != nil {
+		t.Fatalf("flushing recovered intent audit event: %v", err)
+	}
+	if len(audit.events) == 0 {
+		t.Fatal("recovered intent audit event was not emitted")
+	}
 }
 
 func runWORMCrashChild(t *testing.T) {

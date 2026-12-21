@@ -201,6 +201,41 @@ func (s *S3ObjectStore) ListVersions(ctx context.Context, limit int) ([]domain.O
 	return versions, nil
 }
 
+// ListVersionsForKey lists a bounded, complete version history for one exact key.
+func (s *S3ObjectStore) ListVersionsForKey(ctx context.Context, key string, limit int) ([]domain.ObjectVersion, error) {
+	if !validRecordingObjectKey(key) || limit < 1 || limit > 10000 {
+		return nil, errors.New("invalid S3 object key or version listing limit")
+	}
+	versions := make([]domain.ObjectVersion, 0, min(limit, 16))
+	exceeded := false
+	for item := range s.client.ListObjects(ctx, s.bucket, minio.ListObjectsOptions{
+		Prefix: key, Recursive: true, WithVersions: true, MaxKeys: 1000,
+	}) {
+		if item.Err != nil {
+			return nil, fmt.Errorf("listing S3 versions for intent key: %w", item.Err)
+		}
+		if item.Key != key {
+			continue
+		}
+		if item.VersionID == "" {
+			return nil, errors.New("S3 key version listing returned an empty VersionId")
+		}
+		if len(versions) == limit {
+			exceeded = true
+			break
+		}
+		versions = append(versions, domain.ObjectVersion{Key: item.Key, VersionID: item.VersionID,
+			LastModified: item.LastModified, Size: item.Size, IsDeleteMarker: item.IsDeleteMarker})
+	}
+	if exceeded {
+		return nil, fmt.Errorf("S3 key version history exceeds the limit of %d", limit)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return versions, nil
+}
+
 func (s *S3ObjectStore) Get(ctx context.Context, key, versionID string) ([]byte, error) {
 	if !validRecordingObjectKey(key) || versionID == "" {
 		return nil, errors.New("invalid S3 recording object key or missing VersionId")

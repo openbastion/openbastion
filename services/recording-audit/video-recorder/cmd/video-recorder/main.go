@@ -113,6 +113,9 @@ func runService() {
 	)
 	go videoCheckpointEvery(ctx, svc, time.Second)
 	log.Printf("video-recorder: external video manifest checkpoints are mandatory; durable outbox dispatcher active")
+	intentGrace := boundedDurationEnv("RECORDING_INTENT_GRACE", 10*time.Minute, time.Minute, 24*time.Hour)
+	go videoIntentRecoveryEvery(ctx, svc, 5*time.Second, intentGrace)
+	log.Printf("video-recorder: durable S3 write-intent recovery active (grace=%s)", intentGrace)
 	readyCtx, cancelReady := context.WithTimeout(ctx, 15*time.Second)
 	err = svc.Ready(readyCtx)
 	cancelReady()
@@ -354,6 +357,44 @@ func runOrphanInventory(parent context.Context, output interface{ Write([]byte) 
 		return fmt.Errorf("encoding orphan inventory report: %w", err)
 	}
 	return nil
+}
+
+func boundedDurationEnv(name string, fallback, min, max time.Duration) time.Duration {
+	value := os.Getenv(name)
+	if value == "" {
+		return fallback
+	}
+	parsed, err := time.ParseDuration(value)
+	if err != nil || parsed < min || parsed > max {
+		log.Fatalf("video-recorder: %s must be between %s and %s, got %q", name, min, max, value)
+	}
+	return parsed
+}
+
+func videoIntentRecoveryEvery(ctx context.Context, service *application.RecorderService, interval, grace time.Duration) {
+	run := func() {
+		workCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		recoveryErr := service.RecoverPendingSegmentWriteIntents(workCtx, 32, grace)
+		auditErr := service.FlushSegmentIntentAuditEvents(workCtx, 64)
+		cancel()
+		if recoveryErr != nil {
+			log.Printf("video-recorder: segment write-intent recovery: %v", recoveryErr)
+		}
+		if auditErr != nil {
+			log.Printf("video-recorder: segment write-intent audit outbox: %v", auditErr)
+		}
+	}
+	run()
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			run()
+		}
+	}
 }
 
 func videoCheckpointEvery(ctx context.Context, svc *application.RecorderService, every time.Duration) {

@@ -69,6 +69,426 @@ func (s *PostgresStore) BeginRecording(ctx context.Context, sessionID, keyID str
 	return nil
 }
 
+func (s *PostgresStore) CreateSegmentWriteIntent(ctx context.Context, intent domain.SegmentWriteIntent) error {
+	if intent.IntentID == "" || intent.SessionID == "" || intent.FirstSequence < 1 || intent.LastSequence < intent.FirstSequence ||
+		intent.ObjectKey == "" || len(intent.CiphertextSHA256) != sha256.Size {
+		return domain.ErrInvalidSegment
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("beginning segment write intent: %w", err)
+	}
+	defer tx.Rollback()
+	var status string
+	var last int64
+	if err := tx.QueryRowContext(ctx, `SELECT status, last_sequence FROM video_recordings WHERE session_id = $1 FOR UPDATE`, intent.SessionID).Scan(&status, &last); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return domain.ErrNotFound
+		}
+		return fmt.Errorf("locking recording for write intent: %w", err)
+	}
+	var existingStatus string
+	existingErr := tx.QueryRowContext(ctx, `SELECT status FROM video_recording_segment_intents
+		WHERE session_id = $1 AND first_sequence = $2 AND status IN ('pending', 'integrity_failed') FOR UPDATE`,
+		intent.SessionID, intent.FirstSequence).Scan(&existingStatus)
+	if existingErr == nil {
+		if existingStatus == "pending" {
+			return domain.ErrUnavailable
+		}
+		return domain.ErrIntegrity
+	}
+	if !errors.Is(existingErr, sql.ErrNoRows) {
+		return fmt.Errorf("checking active segment write intent: %w", existingErr)
+	}
+	if status != "incomplete" || intent.FirstSequence != last+1 {
+		return domain.ErrConflict
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO video_recording_segment_intents
+		(intent_id, session_id, first_sequence, last_sequence, object_key, ciphertext_sha256, status)
+		VALUES ($1, $2, $3, $4, $5, $6, 'pending')`, intent.IntentID, intent.SessionID,
+		intent.FirstSequence, intent.LastSequence, intent.ObjectKey, intent.CiphertextSHA256)
+	if err != nil {
+		var pqErr interface{ SQLState() string }
+		if errors.As(err, &pqErr) && pqErr.SQLState() == "23505" {
+			return domain.ErrConflict
+		}
+		return fmt.Errorf("persisting segment write intent: %w", err)
+	}
+	if err := insertSegmentIntentAuditEvent(ctx, tx, intent, "prepared"); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// CompleteSegmentWriteIntent commits the segment, manifest, checkpoint and intent state together.
+func (s *PostgresStore) CompleteSegmentWriteIntent(ctx context.Context, intentID, leaseOwner string, segment domain.SegmentMetadata) error {
+	if intentID == "" || segment.SessionID == "" || segment.FirstSequence < 1 || segment.LastSequence < segment.FirstSequence ||
+		segment.ObjectKey == "" || segment.VersionID == "" || len(segment.SHA256) != sha256.Size {
+		return domain.ErrInvalidSegment
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("beginning segment intent finalization: %w", err)
+	}
+	defer tx.Rollback()
+	var intentSession, objectKey, intentStatus string
+	var currentLeaseOwner sql.NullString
+	var leaseUntil sql.NullTime
+	var first, last int64
+	var expectedDigest []byte
+	if err := tx.QueryRowContext(ctx, `SELECT session_id, first_sequence, last_sequence, object_key, ciphertext_sha256, status, lease_owner, lease_until
+		FROM video_recording_segment_intents WHERE intent_id = $1 FOR UPDATE`, intentID).
+		Scan(&intentSession, &first, &last, &objectKey, &expectedDigest, &intentStatus, &currentLeaseOwner, &leaseUntil); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return domain.ErrNotFound
+		}
+		return fmt.Errorf("locking segment write intent: %w", err)
+	}
+	if intentStatus == "completed" {
+		var existingKey, existingVersion string
+		var existingFirst, existingLast int64
+		var existingDigest []byte
+		err := tx.QueryRowContext(ctx, `SELECT object_key, s3_version_id, first_sequence, last_sequence, ciphertext_sha256
+			FROM video_recording_segments WHERE write_intent_id = $1`, intentID).
+			Scan(&existingKey, &existingVersion, &existingFirst, &existingLast, &existingDigest)
+		if err == nil && existingKey == segment.ObjectKey && existingVersion == segment.VersionID &&
+			existingFirst == segment.FirstSequence && existingLast == segment.LastSequence && bytes.Equal(existingDigest, segment.SHA256) {
+			return tx.Commit()
+		}
+		return domain.ErrIntegrity
+	}
+	if intentStatus != "pending" || intentSession != segment.SessionID || first != segment.FirstSequence ||
+		last != segment.LastSequence || objectKey != segment.ObjectKey || !bytes.Equal(expectedDigest, segment.SHA256) {
+		return domain.ErrIntegrity
+	}
+	if leaseOwner == "" {
+		if currentLeaseOwner.Valid {
+			return domain.ErrConflict
+		}
+	} else if !currentLeaseOwner.Valid || currentLeaseOwner.String != leaseOwner || !leaseUntil.Valid || !leaseUntil.Time.After(time.Now()) {
+		return domain.ErrConflict
+	}
+	var status, manifestStatus string
+	var recordingLast, manifestSequence int64
+	var manifestHead []byte
+	if err := tx.QueryRowContext(ctx, `SELECT status, last_sequence, manifest_sequence, manifest_head, manifest_status
+		FROM video_recordings WHERE session_id = $1 FOR UPDATE`, segment.SessionID).
+		Scan(&status, &recordingLast, &manifestSequence, &manifestHead, &manifestStatus); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return domain.ErrNotFound
+		}
+		return fmt.Errorf("locking recording for intent finalization: %w", err)
+	}
+	if status != "incomplete" || segment.FirstSequence != recordingLast+1 {
+		return domain.ErrConflict
+	}
+	if manifestStatus != "verified" {
+		return domain.ErrIntegrity
+	}
+	if _, err := s.verifyManifestFrom(ctx, tx, segment.SessionID); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO video_recording_segments
+		(session_id, first_sequence, last_sequence, object_key, s3_version_id, ciphertext_sha256, write_intent_id)
+		VALUES ($1, $2, $3, $4, $5, $6, $7)`, segment.SessionID, segment.FirstSequence,
+		segment.LastSequence, segment.ObjectKey, segment.VersionID, segment.SHA256, intentID); err != nil {
+		return fmt.Errorf("inserting intent-backed segment metadata: %w", err)
+	}
+	manifestSequence++
+	digest := videoManifestDigest(segment.SessionID, manifestSequence, segment.FirstSequence, segment.LastSequence, segment.ObjectKey, segment.SHA256, manifestHead)
+	if _, err := tx.ExecContext(ctx, `INSERT INTO video_recording_manifest
+		(session_id, manifest_sequence, first_sequence, last_sequence, object_key, ciphertext_sha256, previous_digest, digest)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`, segment.SessionID, manifestSequence, segment.FirstSequence,
+		segment.LastSequence, segment.ObjectKey, segment.SHA256, manifestHead, digest); err != nil {
+		return fmt.Errorf("inserting intent-backed manifest entry: %w", err)
+	}
+	operationID, err := videoOperationID()
+	if err != nil {
+		return fmt.Errorf("generating video checkpoint operation id: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO video_recording_checkpoint_outbox
+		(operation_id, session_id, last_sequence, head_digest, status, attempts, next_attempt_at)
+		VALUES ($1, $2, $3, $4, 'pending', 0, now())`, operationID, segment.SessionID, segment.LastSequence, digest); err != nil {
+		return fmt.Errorf("persisting intent-backed checkpoint outbox: %w", err)
+	}
+	result, err := tx.ExecContext(ctx, `UPDATE video_recordings SET last_sequence = $2, manifest_sequence = $3, manifest_head = $4
+		WHERE session_id = $1 AND status = 'incomplete' AND last_sequence = $5 AND manifest_sequence = $6`,
+		segment.SessionID, segment.LastSequence, manifestSequence, digest, recordingLast, manifestSequence-1)
+	if err != nil {
+		return fmt.Errorf("updating recording after intent finalization: %w", err)
+	}
+	updated, err := result.RowsAffected()
+	if err != nil || updated != 1 {
+		return domain.ErrConflict
+	}
+	result, err = tx.ExecContext(ctx, `UPDATE video_recording_segment_intents SET status = 'completed', completed_at = now(),
+		updated_at = now(), lease_owner = NULL, lease_until = NULL, last_error = NULL
+		WHERE intent_id = $1 AND status = 'pending'`, intentID)
+	if err != nil {
+		return fmt.Errorf("completing segment write intent: %w", err)
+	}
+	updated, err = result.RowsAffected()
+	if err != nil || updated != 1 {
+		return domain.ErrConflict
+	}
+	if err := insertSegmentIntentAuditEvent(ctx, tx, domain.SegmentWriteIntent{IntentID: intentID, SessionID: segment.SessionID,
+		FirstSequence: segment.FirstSequence, LastSequence: segment.LastSequence, CiphertextSHA256: segment.SHA256}, "recovered"); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (s *PostgresStore) ClaimPendingSegmentWriteIntents(ctx context.Context, owner string, limit int, lease time.Duration) ([]domain.SegmentWriteIntent, error) {
+	if owner == "" || len(owner) > 128 || limit < 1 || limit > 1000 || lease < time.Second || lease > 10*time.Minute {
+		return nil, domain.ErrInvalidSegment
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	rows, err := tx.QueryContext(ctx, `WITH candidates AS (
+		SELECT intent_id FROM video_recording_segment_intents
+		WHERE status = 'pending' AND next_attempt_at <= now() AND (lease_until IS NULL OR lease_until < now())
+		ORDER BY created_at, intent_id LIMIT $1 FOR UPDATE SKIP LOCKED
+	) UPDATE video_recording_segment_intents i SET lease_owner = $2, lease_until = now() + make_interval(secs => $3),
+		attempts = attempts + 1, updated_at = now()
+	FROM candidates c WHERE i.intent_id = c.intent_id
+	RETURNING i.intent_id, i.session_id, i.first_sequence, i.last_sequence, i.object_key,
+		i.ciphertext_sha256, i.status, i.attempts, i.next_attempt_at, i.created_at, i.lease_owner, i.lease_until`,
+		limit, owner, lease.Seconds())
+	if err != nil {
+		return nil, fmt.Errorf("claiming pending segment write intents: %w", err)
+	}
+	defer rows.Close()
+	var intents []domain.SegmentWriteIntent
+	for rows.Next() {
+		var item domain.SegmentWriteIntent
+		if err := rows.Scan(&item.IntentID, &item.SessionID, &item.FirstSequence, &item.LastSequence, &item.ObjectKey,
+			&item.CiphertextSHA256, &item.Status, &item.Attempts, &item.NextAttemptAt, &item.CreatedAt, &item.LeaseOwner, &item.LeaseUntil); err != nil {
+			return nil, err
+		}
+		intents = append(intents, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return intents, nil
+}
+
+func (s *PostgresStore) RetrySegmentWriteIntent(ctx context.Context, intentID, owner string, cause error, delay time.Duration) error {
+	if intentID == "" || owner == "" || delay < time.Second || delay > 24*time.Hour {
+		return domain.ErrInvalidSegment
+	}
+	reason := "retryable dependency failure"
+	if cause != nil {
+		reason = cause.Error()
+	}
+	if len(reason) > 512 {
+		reason = reason[:512]
+	}
+	result, err := s.db.ExecContext(ctx, `UPDATE video_recording_segment_intents SET next_attempt_at = now() + make_interval(secs => $3),
+		lease_owner = NULL, lease_until = NULL, last_error = $4, updated_at = now()
+		WHERE intent_id = $1 AND status = 'pending' AND lease_owner = $2`, intentID, owner, delay.Seconds(), reason)
+	if err != nil {
+		return err
+	}
+	updated, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if updated != 1 {
+		return domain.ErrConflict
+	}
+	return nil
+}
+
+func (s *PostgresStore) AbandonSegmentWriteIntent(ctx context.Context, intentID, owner string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	intent, err := lockSegmentWriteIntent(ctx, tx, intentID, owner)
+	if err != nil {
+		return err
+	}
+	result, err := tx.ExecContext(ctx, `UPDATE video_recording_segment_intents SET status = 'abandoned', lease_owner = NULL,
+		lease_until = NULL, updated_at = now(), last_error = 'no matching S3 version after recovery grace period'
+		WHERE intent_id = $1 AND status = 'pending' AND lease_owner = $2`, intentID, owner)
+	if err != nil {
+		return err
+	}
+	updated, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if updated != 1 {
+		return domain.ErrConflict
+	}
+	if err := insertSegmentIntentAuditEvent(ctx, tx, intent, "abandoned"); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (s *PostgresStore) FailSegmentWriteIntentIntegrity(ctx context.Context, intentID, owner, reason string) error {
+	if len(reason) > 512 {
+		reason = reason[:512]
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	intent, err := lockSegmentWriteIntent(ctx, tx, intentID, owner)
+	if err != nil {
+		return err
+	}
+	result, err := tx.ExecContext(ctx, `UPDATE video_recording_segment_intents SET status = 'integrity_failed', lease_owner = NULL,
+		lease_until = NULL, updated_at = now(), last_error = $3
+		WHERE intent_id = $1 AND status = 'pending' AND lease_owner = $2`, intentID, owner, reason)
+	if err != nil {
+		return err
+	}
+	updated, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if updated != 1 {
+		return domain.ErrConflict
+	}
+	if err := insertSegmentIntentAuditEvent(ctx, tx, intent, "integrity_failed"); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func lockSegmentWriteIntent(ctx context.Context, tx *sql.Tx, intentID, owner string) (domain.SegmentWriteIntent, error) {
+	var intent domain.SegmentWriteIntent
+	var leaseOwner sql.NullString
+	var leaseUntil sql.NullTime
+	err := tx.QueryRowContext(ctx, `SELECT intent_id, session_id, first_sequence, last_sequence, object_key, ciphertext_sha256,
+		status, attempts, created_at, lease_owner, lease_until FROM video_recording_segment_intents WHERE intent_id = $1 FOR UPDATE`, intentID).
+		Scan(&intent.IntentID, &intent.SessionID, &intent.FirstSequence, &intent.LastSequence, &intent.ObjectKey,
+			&intent.CiphertextSHA256, &intent.Status, &intent.Attempts, &intent.CreatedAt, &leaseOwner, &leaseUntil)
+	if errors.Is(err, sql.ErrNoRows) {
+		return intent, domain.ErrNotFound
+	}
+	if err != nil {
+		return intent, err
+	}
+	if intent.Status != "pending" || !leaseOwner.Valid || leaseOwner.String != owner || !leaseUntil.Valid || !leaseUntil.Time.After(time.Now()) {
+		return intent, domain.ErrConflict
+	}
+	return intent, nil
+}
+
+func insertSegmentIntentAuditEvent(ctx context.Context, tx *sql.Tx, intent domain.SegmentWriteIntent, eventType string) error {
+	if intent.IntentID == "" || intent.SessionID == "" || len(intent.CiphertextSHA256) != sha256.Size {
+		return domain.ErrInvalidSegment
+	}
+	eventID := intent.IntentID + ":" + eventType
+	_, err := tx.ExecContext(ctx, `INSERT INTO video_recording_intent_audit_outbox
+		(event_id, intent_id, event_type, session_id, first_sequence, last_sequence, ciphertext_sha256)
+		VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (event_id) DO NOTHING`, eventID, intent.IntentID,
+		eventType, intent.SessionID, intent.FirstSequence, intent.LastSequence, intent.CiphertextSHA256)
+	if err != nil {
+		return fmt.Errorf("persisting segment intent audit event %s: %w", eventType, err)
+	}
+	return nil
+}
+
+func (s *PostgresStore) ClaimSegmentIntentAuditEvents(ctx context.Context, owner string, limit int, lease time.Duration) ([]domain.SegmentIntentAuditEvent, error) {
+	if owner == "" || len(owner) > 128 || limit < 1 || limit > 1000 || lease < time.Second || lease > 10*time.Minute {
+		return nil, domain.ErrInvalidSegment
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	rows, err := tx.QueryContext(ctx, `WITH candidates AS (
+		SELECT event_id FROM video_recording_intent_audit_outbox WHERE status = 'pending' AND next_attempt_at <= now()
+		AND (lease_until IS NULL OR lease_until < now()) ORDER BY created_at, event_id LIMIT $1 FOR UPDATE SKIP LOCKED
+	) UPDATE video_recording_intent_audit_outbox e SET lease_owner = $2, lease_until = now() + make_interval(secs => $3),
+		attempts = attempts + 1 FROM candidates c WHERE e.event_id = c.event_id
+	RETURNING e.event_id, e.intent_id, e.event_type, e.session_id, e.first_sequence, e.last_sequence, e.ciphertext_sha256, e.attempts, e.lease_owner`,
+		limit, owner, lease.Seconds())
+	if err != nil {
+		return nil, fmt.Errorf("claiming segment intent audit events: %w", err)
+	}
+	var events []domain.SegmentIntentAuditEvent
+	for rows.Next() {
+		var event domain.SegmentIntentAuditEvent
+		if err := rows.Scan(&event.EventID, &event.IntentID, &event.EventType, &event.SessionID, &event.FirstSequence,
+			&event.LastSequence, &event.SHA256, &event.Attempts, &event.LeaseOwner); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		events = append(events, event)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return events, nil
+}
+
+func (s *PostgresStore) MarkSegmentIntentAuditEventDelivered(ctx context.Context, eventID, owner string) error {
+	result, err := s.db.ExecContext(ctx, `UPDATE video_recording_intent_audit_outbox SET status = 'delivered', delivered_at = now(),
+		lease_owner = NULL, lease_until = NULL, last_error = NULL WHERE event_id = $1 AND status = 'pending' AND lease_owner = $2`, eventID, owner)
+	if err != nil {
+		return err
+	}
+	updated, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if updated != 1 {
+		return domain.ErrConflict
+	}
+	return nil
+}
+
+func (s *PostgresStore) RetrySegmentIntentAuditEvent(ctx context.Context, eventID, owner string, cause error, delay time.Duration) error {
+	if delay < time.Second || delay > 24*time.Hour {
+		return domain.ErrInvalidSegment
+	}
+	reason := "audit delivery failed"
+	if cause != nil {
+		reason = cause.Error()
+	}
+	if len(reason) > 512 {
+		reason = reason[:512]
+	}
+	result, err := s.db.ExecContext(ctx, `UPDATE video_recording_intent_audit_outbox SET next_attempt_at = now() + make_interval(secs => $3),
+		lease_owner = NULL, lease_until = NULL, last_error = $4 WHERE event_id = $1 AND status = 'pending' AND lease_owner = $2`, eventID, owner, delay.Seconds(), reason)
+	if err != nil {
+		return err
+	}
+	updated, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if updated != 1 {
+		return domain.ErrConflict
+	}
+	return nil
+}
+
 func (s *PostgresStore) AppendSegment(ctx context.Context, segment domain.SegmentMetadata) error {
 	if segment.SessionID == "" || segment.FirstSequence < 1 || segment.LastSequence < segment.FirstSequence ||
 		segment.ObjectKey == "" || segment.VersionID == "" || len(segment.SHA256) != 32 {

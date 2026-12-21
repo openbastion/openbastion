@@ -66,6 +66,50 @@ type SegmentMetadata struct {
 	SHA256        []byte
 }
 
+// SegmentWriteIntent is the durable, content-free reservation for one encrypted S3 object.
+type SegmentWriteIntent struct {
+	IntentID         string
+	SessionID        string
+	FirstSequence    int64
+	LastSequence     int64
+	ObjectKey        string
+	CiphertextSHA256 []byte
+	Status           string
+	Attempts         int
+	NextAttemptAt    time.Time
+	CreatedAt        time.Time
+	LeaseOwner       string
+	LeaseUntil       time.Time
+}
+
+// SegmentWriteIntentRepository persists intent-before-object writes and their atomic finalization.
+type SegmentIntentAuditEvent struct {
+	EventID       string
+	IntentID      string
+	EventType     string
+	SessionID     string
+	FirstSequence int64
+	LastSequence  int64
+	SHA256        []byte
+	Attempts      int
+	LeaseOwner    string
+}
+
+type SegmentIntentAuditOutbox interface {
+	ClaimSegmentIntentAuditEvents(ctx context.Context, owner string, limit int, lease time.Duration) ([]SegmentIntentAuditEvent, error)
+	MarkSegmentIntentAuditEventDelivered(ctx context.Context, eventID, owner string) error
+	RetrySegmentIntentAuditEvent(ctx context.Context, eventID, owner string, cause error, delay time.Duration) error
+}
+
+type SegmentWriteIntentRepository interface {
+	CreateSegmentWriteIntent(ctx context.Context, intent SegmentWriteIntent) error
+	CompleteSegmentWriteIntent(ctx context.Context, intentID, leaseOwner string, segment SegmentMetadata) error
+	ClaimPendingSegmentWriteIntents(ctx context.Context, owner string, limit int, lease time.Duration) ([]SegmentWriteIntent, error)
+	RetrySegmentWriteIntent(ctx context.Context, intentID, owner string, cause error, delay time.Duration) error
+	AbandonSegmentWriteIntent(ctx context.Context, intentID, owner string) error
+	FailSegmentWriteIntentIntegrity(ctx context.Context, intentID, owner, reason string) error
+}
+
 type StoredSegment struct {
 	SegmentMetadata
 	KeyID      string
@@ -104,6 +148,11 @@ type ObjectVersion struct {
 // ObjectVersionInventory lists every version, including delete markers, without mutation.
 type ObjectVersionInventory interface {
 	ListVersions(ctx context.Context, limit int) ([]ObjectVersion, error)
+}
+
+// ObjectVersionKeyInventory lists versions of one exact object key, including delete markers.
+type ObjectVersionKeyInventory interface {
+	ListVersionsForKey(ctx context.Context, key string, limit int) ([]ObjectVersion, error)
 }
 
 // ObjectVersionReference is the exact key/version pair persisted by PostgreSQL.

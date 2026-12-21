@@ -1,6 +1,7 @@
 package infrastructure_test
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"errors"
@@ -397,5 +398,214 @@ func TestPostgresStore_LegacyVideoManifestIsNeverReconstructed(t *testing.T) {
 	}
 	if err := repository.AppendSegment(ctx, domain.SegmentMetadata{SessionID: sessionID, FirstSequence: 2, LastSequence: 2, ObjectKey: "legacy/" + sessionID + "/2", VersionID: "test-version", SHA256: make([]byte, 32)}); !errors.Is(err, domain.ErrIntegrity) {
 		t.Fatalf("legacy video append error=%v", err)
+	}
+}
+
+func TestPostgresStore_SegmentWriteIntentFinalizesAtomicallyAndChecksLease(t *testing.T) {
+	db := testDB(t)
+	repository := infrastructure.NewPostgresStore(db)
+	ctx := context.Background()
+	sessionID := uniqueSessionID("write-intent")
+	if err := repository.BeginRecording(ctx, sessionID, "kek-v1", []byte("wrapped key")); err != nil {
+		t.Fatal(err)
+	}
+	intent := domain.SegmentWriteIntent{IntentID: "intent-" + sessionID, SessionID: sessionID,
+		FirstSequence: 1, LastSequence: 2, ObjectKey: "recordings/v1/" + sessionID + "/" + strings.Repeat("a", 64),
+		CiphertextSHA256: bytes.Repeat([]byte{0x42}, 32)}
+	if err := repository.CreateSegmentWriteIntent(ctx, intent); err != nil {
+		t.Fatalf("CreateSegmentWriteIntent: %v", err)
+	}
+	if err := repository.CreateSegmentWriteIntent(ctx, intent); !errors.Is(err, domain.ErrUnavailable) {
+		t.Fatalf("duplicate active intent = %v, want ErrUnavailable", err)
+	}
+	var last int64
+	if err := db.QueryRowContext(ctx, `SELECT last_sequence FROM video_recordings WHERE session_id = $1`, sessionID).Scan(&last); err != nil || last != 0 {
+		t.Fatalf("recording last_sequence=%d err=%v; intent must not advance sequence", last, err)
+	}
+	claimed, err := repository.ClaimPendingSegmentWriteIntents(ctx, "worker-a", 10, time.Minute)
+	if err != nil || len(claimed) != 1 || claimed[0].IntentID != intent.IntentID {
+		t.Fatalf("claim=%+v err=%v", claimed, err)
+	}
+	if second, err := repository.ClaimPendingSegmentWriteIntents(ctx, "worker-b", 10, time.Minute); err != nil || len(second) != 0 {
+		t.Fatalf("second worker claim=%+v err=%v; active lease must exclude it", second, err)
+	}
+	segment := domain.SegmentMetadata{SessionID: sessionID, FirstSequence: 1, LastSequence: 2,
+		ObjectKey: intent.ObjectKey, VersionID: "worm-version-1", SHA256: append([]byte(nil), intent.CiphertextSHA256...)}
+	if err := repository.CompleteSegmentWriteIntent(ctx, intent.IntentID, "worker-b", segment); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("wrong lease owner finalization = %v, want ErrConflict", err)
+	}
+	if err := repository.CompleteSegmentWriteIntent(ctx, intent.IntentID, "worker-a", segment); err != nil {
+		t.Fatalf("CompleteSegmentWriteIntent: %v", err)
+	}
+	if err := repository.CompleteSegmentWriteIntent(ctx, intent.IntentID, "", segment); err != nil {
+		t.Fatalf("idempotent completed finalization: %v", err)
+	}
+	stored, err := repository.GetSegment(ctx, sessionID, 1)
+	if err != nil || stored.VersionID != segment.VersionID || !bytes.Equal(stored.SHA256, segment.SHA256) {
+		t.Fatalf("stored segment=%+v err=%v", stored, err)
+	}
+	var intentStatus string
+	var writeIntentID sql.NullString
+	if err := db.QueryRowContext(ctx, `SELECT i.status, s.write_intent_id FROM video_recording_segment_intents i
+		JOIN video_recording_segments s ON s.write_intent_id = i.intent_id WHERE i.intent_id = $1`, intent.IntentID).Scan(&intentStatus, &writeIntentID); err != nil {
+		t.Fatalf("reading final intent and segment: %v", err)
+	}
+	if intentStatus != "completed" || !writeIntentID.Valid || writeIntentID.String != intent.IntentID {
+		t.Fatalf("intent status=%q segment write_intent_id=%+v", intentStatus, writeIntentID)
+	}
+	var manifests, checkpoints int
+	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM video_recording_manifest WHERE session_id = $1`, sessionID).Scan(&manifests); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM video_recording_checkpoint_outbox WHERE session_id = $1`, sessionID).Scan(&checkpoints); err != nil {
+		t.Fatal(err)
+	}
+	if manifests != 1 || checkpoints != 1 {
+		t.Fatalf("manifest rows=%d checkpoint outbox rows=%d", manifests, checkpoints)
+	}
+}
+
+func TestPostgresStore_SegmentWriteIntentIntegrityFailureBlocksSequence(t *testing.T) {
+	db := testDB(t)
+	repository := infrastructure.NewPostgresStore(db)
+	ctx := context.Background()
+	sessionID := uniqueSessionID("write-intent-integrity")
+	if err := repository.BeginRecording(ctx, sessionID, "kek-v1", []byte("wrapped key")); err != nil {
+		t.Fatal(err)
+	}
+	intent := domain.SegmentWriteIntent{IntentID: "intent-" + sessionID, SessionID: sessionID,
+		FirstSequence: 1, LastSequence: 1, ObjectKey: "recordings/v1/" + sessionID + "/" + strings.Repeat("b", 64), CiphertextSHA256: make([]byte, 32)}
+	if err := repository.CreateSegmentWriteIntent(ctx, intent); err != nil {
+		t.Fatal(err)
+	}
+	claimed, err := repository.ClaimPendingSegmentWriteIntents(ctx, "worker-integrity", 1, time.Minute)
+	if err != nil || len(claimed) != 1 {
+		t.Fatalf("claim=%+v err=%v", claimed, err)
+	}
+	if err := repository.FailSegmentWriteIntentIntegrity(ctx, intent.IntentID, "worker-integrity", "digest mismatch"); err != nil {
+		t.Fatal(err)
+	}
+	if err := repository.CreateSegmentWriteIntent(ctx, domain.SegmentWriteIntent{IntentID: "another-" + sessionID, SessionID: sessionID,
+		FirstSequence: 1, LastSequence: 1, ObjectKey: "recordings/v1/" + sessionID + "/" + strings.Repeat("c", 64), CiphertextSHA256: make([]byte, 32)}); !errors.Is(err, domain.ErrIntegrity) {
+		t.Fatalf("new intent after integrity failure = %v, want ErrIntegrity", err)
+	}
+	var last int64
+	if err := db.QueryRowContext(ctx, `SELECT last_sequence FROM video_recordings WHERE session_id = $1`, sessionID).Scan(&last); err != nil || last != 0 {
+		t.Fatalf("last_sequence=%d err=%v", last, err)
+	}
+}
+
+func TestPostgresStore_SegmentIntentAuditOutboxLifecycleAndLeases(t *testing.T) {
+	db := testDB(t)
+	repository := infrastructure.NewPostgresStore(db)
+	ctx := context.Background()
+	// The shared integration database may contain pending rows from prior interrupted runs.
+	if _, err := db.ExecContext(ctx, `UPDATE video_recording_intent_audit_outbox SET status='delivered', delivered_at=now(), lease_owner=NULL, lease_until=NULL WHERE status='pending'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `UPDATE video_recording_segment_intents SET status='abandoned', lease_owner=NULL, lease_until=NULL, updated_at=now() WHERE status='pending'`); err != nil {
+		t.Fatal(err)
+	}
+	sessionID := uniqueSessionID("intent-audit-outbox")
+	if err := repository.BeginRecording(ctx, sessionID, "kek-v1", []byte("wrapped key")); err != nil {
+		t.Fatal(err)
+	}
+	intent := domain.SegmentWriteIntent{IntentID: "intent-" + sessionID, SessionID: sessionID,
+		FirstSequence: 1, LastSequence: 1, ObjectKey: "recordings/v1/" + sessionID + "/" + strings.Repeat("d", 64),
+		CiphertextSHA256: bytes.Repeat([]byte{0x44}, 32)}
+	if err := repository.CreateSegmentWriteIntent(ctx, intent); err != nil {
+		t.Fatalf("CreateSegmentWriteIntent: %v", err)
+	}
+	var prepared int
+	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM video_recording_intent_audit_outbox WHERE intent_id=$1 AND event_type='prepared' AND status='pending'`, intent.IntentID).Scan(&prepared); err != nil || prepared != 1 {
+		t.Fatalf("prepared outbox rows=%d err=%v", prepared, err)
+	}
+
+	claimed, err := repository.ClaimSegmentIntentAuditEvents(ctx, "audit-worker-a", 10, time.Minute)
+	if err != nil || len(claimed) != 1 || claimed[0].EventType != "prepared" || claimed[0].Attempts != 1 {
+		t.Fatalf("first audit claim=%+v err=%v", claimed, err)
+	}
+	if second, err := repository.ClaimSegmentIntentAuditEvents(ctx, "audit-worker-b", 10, time.Minute); err != nil || len(second) != 0 {
+		t.Fatalf("concurrent audit claim=%+v err=%v; lease must exclude another worker", second, err)
+	}
+	if err := repository.MarkSegmentIntentAuditEventDelivered(ctx, claimed[0].EventID, "audit-worker-b"); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("wrong-owner delivery=%v, want ErrConflict", err)
+	}
+	if err := repository.RetrySegmentIntentAuditEvent(ctx, claimed[0].EventID, "audit-worker-a", errors.New("temporary audit outage"), time.Second); err != nil {
+		t.Fatalf("RetrySegmentIntentAuditEvent: %v", err)
+	}
+	if _, err := db.ExecContext(ctx, `UPDATE video_recording_intent_audit_outbox SET next_attempt_at=now() WHERE event_id=$1`, claimed[0].EventID); err != nil {
+		t.Fatal(err)
+	}
+	reclaimed, err := repository.ClaimSegmentIntentAuditEvents(ctx, "audit-worker-b", 10, time.Minute)
+	if err != nil || len(reclaimed) != 1 || reclaimed[0].Attempts != 2 {
+		t.Fatalf("retry audit claim=%+v err=%v", reclaimed, err)
+	}
+	if err := repository.MarkSegmentIntentAuditEventDelivered(ctx, reclaimed[0].EventID, "audit-worker-b"); err != nil {
+		t.Fatalf("MarkSegmentIntentAuditEventDelivered: %v", err)
+	}
+
+	segment := domain.SegmentMetadata{SessionID: sessionID, FirstSequence: 1, LastSequence: 1,
+		ObjectKey: intent.ObjectKey, VersionID: "worm-version-outbox", SHA256: append([]byte(nil), intent.CiphertextSHA256...)}
+	if err := repository.CompleteSegmentWriteIntent(ctx, intent.IntentID, "", segment); err != nil {
+		t.Fatalf("CompleteSegmentWriteIntent: %v", err)
+	}
+	var recovered int
+	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM video_recording_intent_audit_outbox WHERE intent_id=$1 AND event_type='recovered' AND status='pending'`, intent.IntentID).Scan(&recovered); err != nil || recovered != 1 {
+		t.Fatalf("recovered outbox rows=%d err=%v", recovered, err)
+	}
+	recoveredEvents, err := repository.ClaimSegmentIntentAuditEvents(ctx, "audit-worker-c", 10, time.Minute)
+	if err != nil || len(recoveredEvents) != 1 || recoveredEvents[0].EventType != "recovered" {
+		t.Fatalf("recovered event claim=%+v err=%v", recoveredEvents, err)
+	}
+	if err := repository.MarkSegmentIntentAuditEventDelivered(ctx, recoveredEvents[0].EventID, "audit-worker-c"); err != nil {
+		t.Fatalf("mark recovered event delivered: %v", err)
+	}
+}
+
+func TestPostgresStore_SegmentIntentAbandonedAndIntegrityFailureEmitOutboxEvents(t *testing.T) {
+	db := testDB(t)
+	repository := infrastructure.NewPostgresStore(db)
+	ctx := context.Background()
+	// Keep claims scoped to rows created by this test, even after an interrupted prior run.
+	if _, err := db.ExecContext(ctx, `UPDATE video_recording_intent_audit_outbox SET status='delivered', delivered_at=now(), lease_owner=NULL, lease_until=NULL WHERE status='pending'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `UPDATE video_recording_segment_intents SET status='abandoned', lease_owner=NULL, lease_until=NULL, updated_at=now() WHERE status='pending'`); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name      string
+		finalize  func(string, string) error
+		wantEvent string
+	}{
+		{name: "abandoned", wantEvent: "abandoned", finalize: func(id, owner string) error { return repository.AbandonSegmentWriteIntent(ctx, id, owner) }},
+		{name: "integrity failed", wantEvent: "integrity_failed", finalize: func(id, owner string) error {
+			return repository.FailSegmentWriteIntentIntegrity(ctx, id, owner, "digest mismatch")
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sessionID := uniqueSessionID("intent-audit-" + strings.ReplaceAll(tc.name, " ", "-"))
+			if err := repository.BeginRecording(ctx, sessionID, "kek-v1", []byte("wrapped key")); err != nil {
+				t.Fatal(err)
+			}
+			intent := domain.SegmentWriteIntent{IntentID: "intent-" + sessionID, SessionID: sessionID,
+				FirstSequence: 1, LastSequence: 1, ObjectKey: "recordings/v1/" + sessionID + "/" + strings.Repeat("e", 64),
+				CiphertextSHA256: bytes.Repeat([]byte{0x55}, 32)}
+			if err := repository.CreateSegmentWriteIntent(ctx, intent); err != nil {
+				t.Fatal(err)
+			}
+			claimed, err := repository.ClaimPendingSegmentWriteIntents(ctx, "worker-"+tc.wantEvent, 1, time.Minute)
+			if err != nil || len(claimed) != 1 {
+				t.Fatalf("claim intent=%+v err=%v", claimed, err)
+			}
+			if err := tc.finalize(intent.IntentID, "worker-"+tc.wantEvent); err != nil {
+				t.Fatalf("finalize intent: %v", err)
+			}
+			var count int
+			if err := db.QueryRowContext(ctx, `SELECT count(*) FROM video_recording_intent_audit_outbox WHERE intent_id=$1 AND event_type=$2 AND status='pending'`, intent.IntentID, tc.wantEvent).Scan(&count); err != nil || count != 1 {
+				t.Fatalf("%s outbox rows=%d err=%v", tc.wantEvent, count, err)
+			}
+		})
 	}
 }

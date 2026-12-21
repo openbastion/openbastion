@@ -71,3 +71,17 @@ L'objectif de cette décision est de rendre récupérable cette fenêtre de cras
 - **Mettre le `session_id` et la séquence en métadonnées S3** : écarté pour ne pas exposer ces identifiants dans le plan de stockage et parce que cela ne prouve pas l'intégrité du ciphertext.
 - **Rattacher la dernière version de la clé sans vérifier son digest** : écarté ; un overwrite ou une version concurrente pourrait être acceptée à tort.
 - **Supprimer automatiquement les objets non référencés** : écarté ; Object Lock Compliance et la politique d'absence de purge du Video Recorder l'interdisent.
+
+## État d'implémentation — 21 décembre 2026
+
+Le premier incrément d'implémentation est présent sur `feat/recording-worm-retention` :
+
+- migrations `006_video_recording_segment_intents.sql` et `007_video_recording_intent_audit_outbox.sql` ;
+- intention PostgreSQL créée avant le PUT S3, finalisation atomique du segment, du manifeste, du checkpoint outbox et de l'intention ;
+- inventaire des versions de la clé exacte, lecture par `VersionId`, comparaison SHA-256 et worker périodique avec leases ;
+- événements d'audit durables `prepared`, `recovered`, `abandoned` et `integrity_failed`, livrés en at-least-once ;
+- test de crash SIGKILL étendu pour vérifier la récupération automatique, la référence exacte du segment, le manifeste et la livraison de l'événement d'audit après redémarrage.
+
+Vérifications exécutées sur LT209227 : tests du module Video Recorder (`go test ./...`), tests sous race detector (`go test -race ./...`), `go vet ./...`, compilation de l'ensemble des binaires Go par le stage `build` du Dockerfile, tests PostgreSQL 16 des packages `internal/infrastructure` et `internal/application`, et `git diff --check` : réussis. Les tests PostgreSQL couvrent également le cycle de vie de l'outbox et les leases concurrents.
+
+**Validation d'intégration encore requise avant clôture :** exécuter le test SIGKILL étendu et le test WORM contre SeaweedFS 4.56 avec un bucket jetable Object Lock Compliance et les deux identités S3 séparées. Cette exécution n'a pas été réalisée dans cet incrément ; en l'absence des variables `S3_WORM_TEST_*`, le test reste ignoré. La restauration coordonnée PostgreSQL/S3 reste également hors du périmètre de cet ADR.
