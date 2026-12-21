@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"io"
 	"os"
 	"strconv"
 	"strings"
@@ -136,6 +137,58 @@ func TestSeaweedFSWORMComplianceIntegration(t *testing.T) {
 		if err != nil || !bytes.Equal(got, want) {
 			t.Fatalf("version %s after delete marker = %q, err=%v", version, got, err)
 		}
+	}
+
+	// CopyObject must create a separately retained destination version while preserving
+	// the exact source version selected by VersionId (not whichever version is current).
+	copyKey := newWORMTestObjectKey(t)
+	copyInfo, err := recorder.client.CopyObject(ctx, minio.CopyDestOptions{Bucket: bucket, Object: copyKey},
+		minio.CopySrcOptions{Bucket: bucket, Object: key, VersionID: firstVersion})
+	if err != nil {
+		t.Fatalf("CopyObject from pinned source version: %v", err)
+	}
+	if copyInfo.VersionID == "" {
+		t.Fatal("CopyObject returned an empty destination VersionId")
+	}
+	copyMode, copyRetainUntil, err := recorder.client.GetObjectRetention(ctx, bucket, copyKey, copyInfo.VersionID)
+	if err != nil {
+		t.Fatalf("reading copied object retention: %v", err)
+	}
+	if copyMode == nil || *copyMode != minio.Compliance || copyRetainUntil == nil || !copyRetainUntil.After(time.Now()) {
+		t.Fatalf("copied object retention = mode %v until %v, want future COMPLIANCE retention", copyMode, copyRetainUntil)
+	}
+	copied, err := recorder.Get(ctx, copyKey, copyInfo.VersionID)
+	if err != nil || !bytes.Equal(copied, firstPayload) {
+		t.Fatalf("copied pinned source = %q, err=%v", copied, err)
+	}
+
+	// Force the SDK's multipart path (>16 MiB) and verify that the completed upload
+	// receives its own immutable version and the bucket's default COMPLIANCE retention.
+	multipartKey := newWORMTestObjectKey(t)
+	multipartPayload := bytes.Repeat([]byte("worm-multipart-segment-"), (17<<20)/len("worm-multipart-segment-"))
+	multipartInfo, err := recorder.client.PutObject(ctx, bucket, multipartKey, bytes.NewReader(multipartPayload), int64(len(multipartPayload)),
+		minio.PutObjectOptions{ContentType: "application/octet-stream", PartSize: 5 << 20})
+	if err != nil {
+		t.Fatalf("multipart PutObject: %v", err)
+	}
+	if multipartInfo.VersionID == "" {
+		t.Fatal("multipart PutObject returned an empty VersionId")
+	}
+	multipartMode, multipartRetainUntil, err := recorder.client.GetObjectRetention(ctx, bucket, multipartKey, multipartInfo.VersionID)
+	if err != nil {
+		t.Fatalf("reading multipart object retention: %v", err)
+	}
+	if multipartMode == nil || *multipartMode != minio.Compliance || multipartRetainUntil == nil || !multipartRetainUntil.After(time.Now()) {
+		t.Fatalf("multipart object retention = mode %v until %v, want future COMPLIANCE retention", multipartMode, multipartRetainUntil)
+	}
+	obj, err := recorder.client.GetObject(ctx, bucket, multipartKey, minio.GetObjectOptions{VersionID: multipartInfo.VersionID})
+	if err != nil {
+		t.Fatalf("opening multipart version: %v", err)
+	}
+	gotMultipart, readErr := io.ReadAll(obj)
+	closeErr := obj.Close()
+	if readErr != nil || closeErr != nil || !bytes.Equal(gotMultipart, multipartPayload) {
+		t.Fatalf("multipart version content mismatch: bytes=%d readErr=%v closeErr=%v", len(gotMultipart), readErr, closeErr)
 	}
 }
 

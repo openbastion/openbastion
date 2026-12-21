@@ -8,7 +8,7 @@ ADR-0070 chiffre les segments vidéo avant leur écriture dans un stockage S3-co
 
 ADR-0218 ajoute une chaîne cryptographique par session, un manifeste vidéo et des checkpoints externes vérifiés avant le replay. Ces mécanismes détectent une altération ou un désaccord entre les données et les preuves ; ils ne préservent pas un objet qu'un acteur autorisé à écrire dans le bucket peut supprimer.
 
-La limite est déjà explicitement relevée dans ADR-0187 et `docs/security/known-limitations.md`. Le dépôt épingle SeaweedFS 4.56 dans Compose. Le smoke test initial, exécuté contre le digest `sha256:01e431db4f26c46be5c9a038e52931e7a067066b4d1fa3cbf08f720481f8466d`, a confirmé que `s3.bucket.create -withLock` active Object Lock et le versioning. Un test d'intégration S3 complémentaire, exécuté contre la même image, a depuis validé la rétention Compliance, les permissions séparées, les suppressions, le bypass, l'overwrite et les delete markers. `CopyObject`, multipart, crash recovery et restauration cohérente restent à prouver ; aucune garantie WORM globale n'est revendiquée avant ces tests.
+La limite est déjà explicitement relevée dans ADR-0187 et `docs/security/known-limitations.md`. Le dépôt épingle SeaweedFS 4.56 dans Compose. Le smoke test initial, exécuté contre le digest `sha256:01e431db4f26c46be5c9a038e52931e7a067066b4d1fa3cbf08f720481f8466d`, a confirmé que `s3.bucket.create -withLock` active Object Lock et le versioning. Un test d'intégration S3 complémentaire, exécuté contre la même image, a depuis validé la rétention Compliance, les permissions séparées, les suppressions, le bypass, l'overwrite et les delete markers. `CopyObject` et multipart upload ont depuis été validés sur SeaweedFS 4.56 avec vérification du VersionId, du contenu relu et de la rétention COMPLIANCE ; crash recovery et restauration cohérente restent à prouver. Aucune garantie WORM globale n'est revendiquée avant ces tests.
 
 ## Décision
 
@@ -45,7 +45,7 @@ La limite est déjà explicitement relevée dans ADR-0187 et `docs/security/know
 - (+) **Mesuré sur le digest SeaweedFS 4.56 épinglé** : création d'un bucket avec `-withLock`, vérification de `Versioning: Enabled` et `Object Lock: Enabled`, configuration et relecture d'une rétention par défaut `COMPLIANCE` de 365 jours.
 - (+) **Mesuré sur le digest SeaweedFS 4.56 épinglé** : l'identité provisionneur ne peut ni lire ni écrire les objets ; l'identité Recorder ne peut pas modifier la configuration Object Lock, supprimer le bucket ou contourner la rétention. La suppression d'une version protégée est refusée, y compris avec l'en-tête Governance bypass.
 - (+) **Mesuré sur le digest SeaweedFS 4.56 épinglé** : un overwrite crée un nouveau `VersionId` sans détruire la version précédente ; un DELETE sans `VersionId` crée un delete marker, mais les versions protégées restent lisibles par leur identifiant exact.
-- (−) **La validation WORM reste partielle** : `CopyObject`, multipart upload, persistance/replay PostgreSQL sur une vraie restauration, crash entre écriture objet et commit SQL, et rapprochement des objets orphelins restent à tester avant une revendication de conformité globale.
+- (−) **La validation WORM reste partielle** : persistance/replay PostgreSQL sur une vraie restauration, crash entre écriture objet et commit SQL, et rapprochement des objets orphelins restent à tester avant une revendication de conformité globale.
 - (−) Un bucket existant ne peut pas être transformé en bucket Object Lock ; la migration et la qualification des enregistrements historiques exigent une procédure séparée.
 - (−) Le versioning augmente le volume stocké ; les versions non courantes et objets orphelins ne peuvent pas être supprimés avant expiration de leur verrou.
 - (−) Une rétention trop courte peut contrevenir aux obligations de conservation ; une rétention trop longue augmente le coût et peut empêcher une suppression légitime. Le choix doit être explicite par installation.
@@ -62,7 +62,7 @@ La limite est déjà explicitement relevée dans ADR-0187 et `docs/security/know
 | Séparation des identités provisionneur / Recorder | Validée | Test IAM réel : provisionneur sans accès aux objets ; Recorder sans droit de configuration Object Lock ni de bypass. |
 | Suppression par clé, suppression de version, bypass, overwrite | Validée | Test S3 réel ; delete marker distingué de la suppression de version. |
 | Lecture par `VersionId` et intégrité SHA-256 du segment | Validée au niveau S3 | Test réel des versions et des octets ; la chaîne PostgreSQL complète est couverte par les tests du Video Recorder. |
-| `CopyObject` et multipart upload | À tester | Non inclus dans le test d'intégration actuel. |
+| `CopyObject` et multipart upload | Validé | Test réel sur SeaweedFS 4.56 : copie depuis un VersionId explicite, nouveau VersionId, lecture exacte et rétention COMPLIANCE ; upload multipart de 17 MiB, nouveau VersionId, lecture exacte et rétention COMPLIANCE. |
 | Restauration cohérente PostgreSQL + objets S3 + manifestes + checkpoints | À tester | Exigence bloquante avant activation WORM en production. |
 | Crash, retries et rapprochement des objets orphelins | À tester | Les versions orphelines restent protégées ; aucune purge opportuniste n'est autorisée. |
 
