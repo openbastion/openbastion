@@ -28,25 +28,30 @@ try {
   $password = (Get-Content -LiteralPath $PasswordFile -Raw -ErrorAction Stop).Trim()
   if ($password.Length -lt 16) { throw 'the per-run Kerberos credential is invalid' }
   $securePassword = ConvertTo-SecureString $password -AsPlainText -Force
-  $user = Get-ADUser -Identity 'krbop' -ErrorAction SilentlyContinue
+  # Get-ADUser -Identity throws ADIdentityNotFoundException for a new clone even with
+  # -ErrorAction SilentlyContinue under the startup task's Stop preference. A filter
+  # returns an empty result for the expected first-run case instead of aborting setup.
+  $user = Get-ADUser -Filter "SamAccountName -eq 'krbop'" -ErrorAction Stop | Select-Object -First 1
   if ($null -eq $user) {
-    New-ADUser -Name 'krbop' -SamAccountName 'krbop' -UserPrincipalName "krbop@$($domain.DNSRoot)" `
+    # Keep the AD object returned by creation: resolving the new account again by its SAM name
+    # can race the directory's first read after New-ADUser on a freshly promoted clone.
+    $user = New-ADUser -Name 'krbop' -SamAccountName 'krbop' -UserPrincipalName "krbop@$($domain.DNSRoot)" `
       -AccountPassword $securePassword -Enabled $true -PasswordNeverExpires $true `
-      -KerberosEncryptionType AES128, AES256 -ErrorAction Stop
+      -KerberosEncryptionType AES128, AES256 -PassThru -ErrorAction Stop
   } else {
-    Set-ADAccountPassword -Identity 'krbop' -Reset -NewPassword $securePassword -ErrorAction Stop
-    Set-ADUser -Identity 'krbop' -KerberosEncryptionType AES128, AES256 -ErrorAction Stop
-    Set-ADAccountControl -Identity 'krbop' -PasswordNeverExpires $true -ErrorAction Stop
-    Enable-ADAccount -Identity 'krbop' -ErrorAction Stop
+    Set-ADAccountPassword -Identity $user -Reset -NewPassword $securePassword -ErrorAction Stop
+    Set-ADUser -Identity $user -KerberosEncryptionType AES128, AES256 -ErrorAction Stop
+    Set-ADAccountControl -Identity $user -PasswordNeverExpires $true -ErrorAction Stop
+    Enable-ADAccount -Identity $user -ErrorAction Stop
   }
 
-  $memberships = @(Get-ADPrincipalGroupMembership -Identity 'krbop' -ErrorAction Stop | Select-Object -ExpandProperty Name)
+  $memberships = @(Get-ADPrincipalGroupMembership -Identity $user -ErrorAction Stop | Select-Object -ExpandProperty Name)
   foreach ($requiredGroup in @('Administrators', 'Remote Desktop Users')) {
     if ($memberships -notcontains $requiredGroup) {
-      Add-ADGroupMember -Identity $requiredGroup -Members 'krbop' -ErrorAction Stop
+      Add-ADGroupMember -Identity $requiredGroup -Members $user -ErrorAction Stop
     }
   }
-  $memberships = @(Get-ADPrincipalGroupMembership -Identity 'krbop' -ErrorAction Stop | Select-Object -ExpandProperty Name)
+  $memberships = @(Get-ADPrincipalGroupMembership -Identity $user -ErrorAction Stop | Select-Object -ExpandProperty Name)
   foreach ($requiredGroup in @('Administrators', 'Remote Desktop Users')) {
     if ($memberships -notcontains $requiredGroup) {
       throw "krbop is missing required RDP logon group: $requiredGroup"

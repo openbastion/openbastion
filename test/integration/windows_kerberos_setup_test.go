@@ -33,8 +33,12 @@ func TestWindowsKerberosRuntime_KeepsCredentialsPerRun(t *testing.T) {
 	for _, required := range []string{
 		"Import-Module ActiveDirectory",
 		"Get-ADDomain",
+		`Get-ADUser -Filter "SamAccountName -eq 'krbop'" -ErrorAction Stop`,
 		"Set-ADAccountPassword",
 		"New-ADUser",
+		"-PassThru",
+		"Get-ADPrincipalGroupMembership -Identity $user",
+		"Add-ADGroupMember -Identity $requiredGroup -Members $user",
 		"AES128, AES256",
 		"Administrators",
 		"Remote Desktop Users",
@@ -44,6 +48,9 @@ func TestWindowsKerberosRuntime_KeepsCredentialsPerRun(t *testing.T) {
 			t.Errorf("per-run Kerberos setup is missing %q", required)
 		}
 	}
+	if strings.Contains(cloneSetup, "Get-ADUser -Identity 'krbop'") || strings.Contains(cloneSetup, "Get-ADPrincipalGroupMembership -Identity 'krbop'") {
+		t.Fatal("Kerberos clone setup must query the optional user with a filter and retain the AD object for follow-up operations")
+	}
 	if strings.Contains(cloneSetup, "Write-Output $password") || strings.Contains(cloneSetup, "Write-Output $securePassword") {
 		t.Fatal("per-run Kerberos credential must never be written to output")
 	}
@@ -51,6 +58,24 @@ func TestWindowsKerberosRuntime_KeepsCredentialsPerRun(t *testing.T) {
 	runSetup := readWindowsOEM(t, "run-setup.ps1")
 	if !strings.Contains(runSetup, `& 'C:\OEM\kerberos-clone-setup.ps1' -PasswordFile (Join-Path $local 'kerberos-password')`) {
 		t.Fatal("runtime startup does not consume the per-run Kerberos credential before RDP readiness")
+	}
+}
+
+func TestWindowsKerberosRuntime_ReadinessWaitIsBounded(t *testing.T) {
+	workflow := mustReadWindowsFile(t, ".github/workflows/windows-rdp.yml")
+	start := strings.Index(workflow, "- name: Wait for the cloned domain controller and pinned RDP certificate")
+	if start < 0 {
+		t.Fatal("Kerberos runtime workflow has no cloned-domain-controller readiness barrier")
+	}
+	end := strings.Index(workflow[start:], "      - name:")
+	if end < 0 {
+		t.Fatal("Kerberos runtime readiness step has no following step")
+	}
+	step := workflow[start : start+end]
+	for _, required := range []string{"export RDP_WINDOWS_WAIT=20m", "-timeout=25m"} {
+		if !strings.Contains(step, required) {
+			t.Errorf("Kerberos runtime readiness must be bounded by %q", required)
+		}
 	}
 }
 
