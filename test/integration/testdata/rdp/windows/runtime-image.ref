@@ -2,7 +2,8 @@
 # Server 2019 en-US: built from OpenBastion commit fb1f6db9a56d2d71575902f6d50ce7f30ddb1598 in iso-windows run #50834861786.
 # Server 2022 en-US: built from OpenBastion OEM bootstrap commit fb1f6db9a56d2d71575902f6d50ce7f30ddb1598 in iso-windows run #50834870142.
 # Server 2022 fr-FR keyboard profile: built from OpenBastion commit fb1f6db9a56d2d71575902f6d50ce7f30ddb1598 in iso-windows run #50834876891.
-# Kerberos-only Server 2022 AD DS profile: iso-windows run #50834883031, digest sha256:f06db42d6782ff008db0d374e8a36f88900c23726f3ff4bbcb6f216dbf7e4585; source commit fb1f6db9a56d2d71575902f6d50ce7f30ddb1598.
+# Kerberos-only Server 2022 AD DS profile: built from OpenBastion commit fb1f6db9a56d2d71575902f6d50ce7f30ddb1598 in iso-windows run #50834883031; AD DS and KDC TCP/88 smoke tests passed.
 2019 en-US ghcr.io/openbastion/iso-windows/windows-server-2019@sha256:81944644610bf50fbf1b4160651dd699c4ac76dc2814508d86435ddd9714bc56 fb1f6db9a56d2d71575902f6d50ce7f30ddb1598
 2022 en-US ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:8826468a6a99bf9b7f34d34e45ba352c65efd7e55c3588428c4aca2660a60b22 fb1f6db9a56d2d71575902f6d50ce7f30ddb1598
 2022 fr-FR ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:694b979455d7f878a9d10e7de8df7f4b1974af6d5a41fe41f3eea5bfe0f7286e fb1f6db9a56d2d71575902f6d50ce7f30ddb1598
+2022 kerberos ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:f06db42d6782ff008db0d374e8a36f88900c23726f3ff4bbcb6f216dbf7e4585 fb1f6db9a56d2d71575902f6d50ce7f30ddb1598
