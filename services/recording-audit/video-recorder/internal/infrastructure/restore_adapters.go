@@ -1,18 +1,17 @@
 package infrastructure
 
 import (
- "context"
- "database/sql"
- "encoding/hex"
- "errors"
- "strconv"
+	"context"
+	"database/sql"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"strconv"
 
- "github.com/openbastion/openbastion/pkg/transit"
+	"github.com/openbastion/openbastion/pkg/transit"
 
- "github.com/openbastion/openbastion/services/recording-audit/video-recorder/internal/domain"
- "fmt"
-
- "github.com/openbastion/openbastion/services/recording-audit/video-recorder/internal/restore"
+	"github.com/openbastion/openbastion/services/recording-audit/video-recorder/internal/domain"
+	"github.com/openbastion/openbastion/services/recording-audit/video-recorder/internal/restore"
 )
 
 // ReadVersion exposes only exact-version reads to the restore validator. No latest-version
