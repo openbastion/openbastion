@@ -145,3 +145,18 @@ func TestImages_EveryPulledImageIsPinnedByItsDigest(t *testing.T) {
 		t.Fatal("no pulled image found: the scan is broken")
 	}
 }
+
+func TestWindowsRDPWorkflowArtifactsExcludePerRunSecrets(t *testing.T) {
+	content, err := os.ReadFile(filepath.Join(repoRoot(t), ".github/workflows/windows-rdp.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	workflow := string(content)
+	if strings.Contains(workflow, `cp -r "$RUNNER_TEMP/windows/shared/."`) {
+		t.Fatal("Windows RDP artifacts must not recursively copy shared/run, which contains per-run credentials")
+	}
+	if !strings.Contains(workflow, `find "$RUNNER_TEMP/windows/shared" -mindepth 1 -maxdepth 1 -type f`) ||
+		!strings.Contains(workflow, `windows/shared/rdp-events/.`) {
+		t.Fatal("legacy Windows diagnostics must copy root-level files and rdp-events only, excluding shared/run")
+	}
+}

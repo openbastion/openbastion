@@ -570,7 +570,12 @@ jobs:
             sleep 1
           done
           mkdir -p "$RUNNER_TEMP/windows/dump/events"
-          sudo cp -r "$RUNNER_TEMP/windows/shared/." "$RUNNER_TEMP/windows/dump/events/" || true
+          # Copy only root-level diagnostics and rdp-events; shared/run contains this run's credentials.
+          while IFS= read -r file; do
+            [ -n "$file" ] || continue
+            sudo cp "$RUNNER_TEMP/windows/shared/$file" "$RUNNER_TEMP/windows/dump/events/$file" || true
+          done < <(find "$RUNNER_TEMP/windows/shared" -mindepth 1 -maxdepth 1 -type f -printf '%f\n')
+          sudo cp -r "$RUNNER_TEMP/windows/shared/rdp-events/." "$RUNNER_TEMP/windows/dump/events/rdp-events/" 2>/dev/null || true
           sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/windows/dump/events"
           ls -l "$RUNNER_TEMP/windows/dump/events"
           for f in "$RUNNER_TEMP"/windows/dump/events/kerberos-ready.log "$RUNNER_TEMP"/windows/dump/events/*RdpCoreTS_Operational.txt; do
@@ -678,7 +683,12 @@ jobs:
             sleep 1
           done
           mkdir -p "$RUNNER_TEMP/windows/dump/events"
-          sudo cp -r "$RUNNER_TEMP/windows/shared/." "$RUNNER_TEMP/windows/dump/events/" || true
+          # Copy only root-level diagnostics and rdp-events; shared/run contains this run's credentials.
+          while IFS= read -r file; do
+            [ -n "$file" ] || continue
+            sudo cp "$RUNNER_TEMP/windows/shared/$file" "$RUNNER_TEMP/windows/dump/events/$file" || true
+          done < <(find "$RUNNER_TEMP/windows/shared" -mindepth 1 -maxdepth 1 -type f -printf '%f\n')
+          sudo cp -r "$RUNNER_TEMP/windows/shared/rdp-events/." "$RUNNER_TEMP/windows/dump/events/rdp-events/" 2>/dev/null || true
           sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/windows/dump/events"
           ls -l "$RUNNER_TEMP/windows/dump/events"
           for f in "$RUNNER_TEMP"/windows/dump/events/rdsh-ready.log "$RUNNER_TEMP"/windows/dump/events/*RdpCoreTS_Operational.txt; do
