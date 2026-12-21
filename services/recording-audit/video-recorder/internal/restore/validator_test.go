@@ -71,3 +71,51 @@ func TestValidatorRejectsBackupIdentityMismatch(t *testing.T) {
  report,err:=v.Validate(context.Background(),m,pub);if err!=nil{t.Fatal(err)}
  if report.Valid||len(report.Findings)==0||report.Findings[0].Code!=FindingManifestMismatch{t.Fatalf("backup mismatch accepted: %+v",report)}
 }
+
+func TestReportSignatureIsIndependentOfFindingAndInventoryOrder(t *testing.T) {
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := Report{
+		ManifestID: "restore-order",
+		Valid:      false,
+		CheckedObjects: 2,
+		Findings: []Finding{
+			{Code: FindingDigestMismatch, ObjectKey: "b", VersionID: "2", Detail: "digest"},
+			{Code: FindingMissingVersion, ObjectKey: "a", VersionID: "1", Detail: "missing"},
+		},
+		OrphanVersions: []InventoryObject{
+			{ObjectKey: "z", VersionID: "v2", Size: 2},
+			{ObjectKey: "a", VersionID: "v1", Size: 1},
+		},
+	}
+	second := Report{
+		ManifestID: "restore-order",
+		Valid:      false,
+		CheckedObjects: 2,
+		Findings: []Finding{
+			{Code: FindingMissingVersion, ObjectKey: "a", VersionID: "1", Detail: "missing"},
+			{Code: FindingDigestMismatch, ObjectKey: "b", VersionID: "2", Detail: "digest"},
+		},
+		OrphanVersions: []InventoryObject{
+			{ObjectKey: "a", VersionID: "v1", Size: 1},
+			{ObjectKey: "z", VersionID: "v2", Size: 2},
+		},
+	}
+	if err := first.Sign("restore-report", priv); err != nil {
+		t.Fatal(err)
+	}
+	if err := second.Sign("restore-report", priv); err != nil {
+		t.Fatal(err)
+	}
+	if first.Signature.Value != second.Signature.Value {
+		t.Fatal("report signature changed when finding or inventory order changed")
+	}
+	if err := first.Verify(pub); err != nil {
+		t.Fatalf("first report failed verification: %v", err)
+	}
+	if err := second.Verify(pub); err != nil {
+		t.Fatalf("second report failed verification: %v", err)
+	}
+}
