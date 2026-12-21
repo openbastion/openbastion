@@ -785,7 +785,11 @@ if ($errors.Count -gt 0) {
 }
 'PARSED'
 `
-		out, err := exec.Command(pwsh, "-NoProfile", "-NonInteractive", "-Command", script, path).CombinedOutput()
+		parserPath := filepath.Join(t.TempDir(), "parse-oem-script.ps1")
+		if err := os.WriteFile(parserPath, []byte(script), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		out, err := exec.Command(pwsh, "-NoProfile", "-NonInteractive", "-File", parserPath, path).CombinedOutput()
 		if err != nil || !strings.Contains(string(out), "PARSED") {
 			t.Fatalf("PowerShell parser rejected %s: %v\n%s", relative, err, out)
 		}
