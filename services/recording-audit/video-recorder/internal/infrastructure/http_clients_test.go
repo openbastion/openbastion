@@ -8,6 +8,8 @@ import (
 	"net/http/httptest"
 	"reflect"
 	"testing"
+
+	"github.com/openbastion/openbastion/services/recording-audit/video-recorder/internal/domain"
 )
 
 func TestAuthorizationHTTPClientFailsClosedOnApprovalAndMalformedResponses(t *testing.T) {
@@ -143,4 +145,29 @@ func (r *repeatReader) Read(p []byte) (int, error) {
 	}
 	r.remaining -= n
 	return n, nil
+}
+
+func TestAuditCheckpointMissingAndMismatchHaveDistinctErrors(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		status int
+		want   error
+	}{
+		{name: "missing", status: http.StatusNotFound, want: ErrAuditCheckpointMissing},
+		{name: "mismatch", status: http.StatusConflict, want: domain.ErrIntegrity},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(test.status)
+			}))
+			defer server.Close()
+			client := AuditHTTPClient{BaseURL: server.URL, Client: server.Client()}
+			err := client.VerifyManifestCheckpoint(context.Background(), domain.ManifestCheckpoint{
+				SessionID: "restore-session", LastSequence: 4, HeadDigest: make([]byte, 32),
+			})
+			if !errors.Is(err, test.want) {
+				t.Fatalf("VerifyManifestCheckpoint error = %v, want %v", err, test.want)
+			}
+		})
+	}
 }

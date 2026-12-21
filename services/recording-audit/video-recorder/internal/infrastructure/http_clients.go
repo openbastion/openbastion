@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -12,6 +13,8 @@ import (
 
 	"github.com/openbastion/openbastion/services/recording-audit/video-recorder/internal/domain"
 )
+
+var ErrAuditCheckpointMissing = errors.New("audit recording checkpoint is missing")
 
 type AuthorizationHTTPClient struct {
 	BaseURL string
@@ -233,6 +236,9 @@ func (c *AuditHTTPClient) VerifyManifestCheckpoint(ctx context.Context, checkpoi
 		return err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		return ErrAuditCheckpointMissing
+	}
 	if resp.StatusCode == http.StatusConflict {
 		return domain.ErrIntegrity
 	}

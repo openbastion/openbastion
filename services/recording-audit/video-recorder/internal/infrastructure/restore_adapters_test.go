@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -244,5 +245,34 @@ func TestAuditKeyProofRecorderFailsClosedWhenAuditIsUnavailable(t *testing.T) {
 	version := restore.KeyVersion{Provider: "transit", KeyID: wrapped.KeyID, Version: "4"}
 	if _, err := recorder.RecordKeyProof(context.Background(), "restore-manifest-02", wrapped, version); err == nil {
 		t.Fatal("unavailable Audit Service was treated as a durable key proof")
+	}
+}
+
+func TestAuditCheckpointProofReaderDistinguishesMissingFromMismatch(t *testing.T) {
+	for _, test := range []struct {
+		name        string
+		status      int
+		wantMissing bool
+	}{
+		{name: "missing", status: http.StatusNotFound, wantMissing: true},
+		{name: "mismatch", status: http.StatusConflict, wantMissing: false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(test.status)
+			}))
+			defer server.Close()
+			reader := AuditCheckpointProofReader{Audit: &AuditHTTPClient{BaseURL: server.URL, Client: server.Client()}}
+			err := reader.VerifyProof(context.Background(), restore.ExternalProof{
+				Kind: "video-checkpoint", SessionID: "restore-session", LastSequence: 4,
+				Digest: strings.Repeat("a", 64),
+			})
+			if test.wantMissing && !errors.Is(err, restore.ErrProofMissing) {
+				t.Fatalf("missing checkpoint error = %v, want ErrProofMissing", err)
+			}
+			if !test.wantMissing && (err == nil || errors.Is(err, restore.ErrProofMissing)) {
+				t.Fatalf("mismatched checkpoint error = %v, want a mismatch error", err)
+			}
+		})
 	}
 }

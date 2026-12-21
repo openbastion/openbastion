@@ -124,4 +124,4 @@ S3_WORM_TEST_RECORDER_SECRET_KEY="$recorder_secret" \
 S3_WORM_TEST_RESTORE_ACCESS_KEY="$restore_access" \
 S3_WORM_TEST_RESTORE_SECRET_KEY="$restore_secret" \
 S3_WORM_TEST_RETENTION_DAYS="$VIDEO_RECORDING_RETENTION_DAYS" \
-go test ./internal/infrastructure -run '^TestVideoRestoreValidatorPostgreSQLAndSeaweedFSIntegration$' -count=1 -v
+go test ./internal/infrastructure -run '^TestVideoRestoreValidatorPostgreSQLAndSeaweedFSReadOnlyFixtureIntegration$' -count=1 -v

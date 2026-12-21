@@ -250,7 +250,10 @@ func (restoreIntegrationKeyAuditor) RecordKeyProof(_ context.Context, manifestID
 	return "audit-key-proof-" + wrapped.SessionID, nil
 }
 
-func TestVideoRestoreValidatorPostgreSQLAndSeaweedFSIntegration(t *testing.T) {
+// This fixture integration proves the PostgreSQL/S3 read-only adapters and refusal of writes.
+// Its checkpoint and key verifiers are deterministic fakes; the independent backup/replication
+// exercise with real mTLS Audit and Transit dependencies lives in cmd/video-recorder tests.
+func TestVideoRestoreValidatorPostgreSQLAndSeaweedFSReadOnlyFixtureIntegration(t *testing.T) {
 	endpoint := os.Getenv("S3_WORM_TEST_ENDPOINT")
 	dsn := os.Getenv("TEST_DATABASE_URL")
 	bucket := envOrDefault("S3_WORM_TEST_BUCKET", "openbastion-recordings")

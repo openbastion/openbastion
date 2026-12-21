@@ -134,9 +134,13 @@ func (r AuditCheckpointProofReader) VerifyProof(ctx context.Context, proof resto
 	if err != nil || len(digest) != 32 {
 		return errors.New("invalid external video checkpoint digest")
 	}
-	return r.Audit.VerifyManifestCheckpoint(ctx, domain.ManifestCheckpoint{
+	err = r.Audit.VerifyManifestCheckpoint(ctx, domain.ManifestCheckpoint{
 		SessionID: proof.SessionID, LastSequence: proof.LastSequence, HeadDigest: digest,
 	})
+	if errors.Is(err, ErrAuditCheckpointMissing) {
+		return restore.ErrProofMissing
+	}
+	return err
 }
 
 // AuditKeyProofRecorder writes a signed, secret-free event to the independent Audit Service

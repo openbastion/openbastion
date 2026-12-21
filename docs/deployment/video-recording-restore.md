@@ -48,6 +48,27 @@ Le rapport JSON signé est écrit sur stdout. Sa signature Ed25519 couvre égale
 
 **Vérification de la chaîne d'audit :** elle reste une opération réservée à l'identité mTLS `admin-cli` conformément à ADR-0119. Elle doit être exécutée séparément avec `GET /audit/v1/verify-chain` ; le Video Recorder ne reçoit pas cette capacité et le validateur ne prétend pas vérifier les ancres globales.
 
+## Exercice automatisé de restauration croisée indépendante
+
+Le test TestValidateRestoreAgainstIndependentBackupAndReplicationPoint exerce le validateur CLI contre un environnement DR déjà restauré. Il ne crée pas les backups et ne restaure pas lui-même les données : le PostgreSQL cible et le bucket S3 cible doivent avoir été restaurés séparément à partir des identifiants fournis par le catalogue de sauvegarde indépendant. Cette séparation évite de fabriquer les coordonnées attendues à partir de la base ou du bucket que l'on cherche à vérifier.
+
+Préparer un environnement isolé avec :
+
+- RESTORE_DATABASE_URL pointant vers le PostgreSQL restauré, avec un rôle SELECT-only ;
+- S3_ENDPOINT, S3_BUCKET et les identifiants S3_RESTORE_* read-only pointant vers le bucket restauré ;
+- RESTORE_POSTGRES_* et RESTORE_OBJECT_* renseignés depuis le catalogue de sauvegarde indépendant, pas depuis les systèmes restaurés ;
+- TRANSIT_* donnant accès aux versions historiques et AUDIT_URL avec l'identité mTLS video-recorder autorisée à vérifier les checkpoints et à émettre les preuves de déchiffrement ;
+- RESTORE_TEST_MANIFEST_FILE et RESTORE_TEST_MANIFEST_PUBLIC_KEY_FILE désignant le manifeste indépendant signé et sa clé publique obtenue hors des deux systèmes restaurés ;
+- les variables de certificat/clé mTLS et RESTORE_REPORT_SIGNING_KEY_ID.
+
+Lancer ensuite depuis la racine du dépôt :
+
+    RESTORE_CROSS_INTEGRATION=1 \
+      go test ./services/recording-audit/video-recorder/cmd/video-recorder \
+      -run '^TestValidateRestoreAgainstIndependentBackupAndReplicationPoint$' -count=1 -v
+
+Le test exécute un contrôle positif puis des manifestes négatifs signés par une clé de test : VersionId S3 absent, digest ciphertext divergent, checkpoint Audit absent et version Transit historique indisponible. Chaque rapport doit être signé et vérifié. PostgreSQL et S3 restent en lecture seule ; les seuls événements écrits sont les preuves de déchiffrement dans l'Audit Service indépendant. Sans RESTORE_CROSS_INTEGRATION=1, ce test est ignoré par défaut.
+
 ## Codes de constat
 
 | Code | Signification | Décision |
