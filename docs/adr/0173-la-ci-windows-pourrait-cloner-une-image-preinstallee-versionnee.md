@@ -87,3 +87,14 @@ L'installation (environ 5 min) serait remplacée par la récupération et la dé
 - Un dépôt privé `openbastion/iso-windows`, son workflow de construction, et un paquet privé dont seul le dépôt principal a la lecture.
 - Un test du dépôt principal qui échoue si l'image n'est pas référencée par son empreinte.
 - Le coût du stockage du paquet privé, au-delà de ce que le plan de l'organisation inclut. Le téléchargement depuis Actions n'est pas facturé.
+
+**Mise à jour d'implémentation — session console runtime (21 décembre 2026)**
+
+La session console n'est plus une raison de conserver le chemin d'installation à chaque run. Le profil Windows Server 2022, 16 bpp, en-US clone désormais l'image préinstallée ; `prepare.sh` transmet `session=console` dans le partage éphémère. Le démarrage runtime suit deux phases :
+
+1. Au premier démarrage, `run-setup.ps1` consomme le mot de passe propre au run, installe le certificat épinglé et redémarre `TermService`. Pour `session=console`, il configure ensuite `AutoAdminLogon` avec ce mot de passe, `AutoLogonCount=1`, puis redémarre Windows.
+2. Au second démarrage, la même tâche attend que WTS expose la station `Console` et que Notepad soit présent dans cette session. Elle désactive `AutoAdminLogon`, supprime `DefaultPassword` et `AutoLogonCount`, vérifie le certificat lié à `RDP-Tcp`, `TermService` et TCP 3389, puis seulement écrit `rdp-ready.txt`.
+
+Le secret n'est donc ni dans l'image, ni dans un artefact : il ne vit que dans le partage par run, la mémoire du script et le registre Winlogon de la VM éphémère jusqu'à l'ouverture du bureau. Le nettoyage des sessions laissées par les sondes d'isolation accepte désormais `logoff-exclude-console` : il ferme les sessions RDP de sonde sans fermer la session opérateur que les tests doivent reprendre. Le clavier fr-FR reste un profil d'installation et utilise toujours une image dédiée.
+
+Cette évolution conserve les exigences de l'ADR : image immuable, secret propre à chaque run, readiness après vérification du listener et aucun état utilisateur partagé entre jobs. Elle doit être validée par le rebuild des images runtime et le parcours RDP complet sur runner GitHub avant d'être considérée comme terminée.
