@@ -2,7 +2,7 @@
 
 **Date :** 21 décembre 2026
 **Branche :** `feat/recording-worm-retention`
-**Statut :** analyse initiale ; décision proposée dans ADR-0219.
+**Statut :** ADR-0219 accepté le 21 décembre 2026 ; implémentation et preuves WORM à réaliser.
 
 ## Constat dans OpenBastion
 
