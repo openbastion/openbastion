@@ -54,6 +54,18 @@ func (f keyFake) VerifyWrappedKey(_ context.Context, version KeyVersion, wrapped
 	return nil
 }
 
+type keyProofAuditFake struct{ err error }
+
+func (f keyProofAuditFake) RecordKeyProof(_ context.Context, manifestID string, wrapped WrappedKey, version KeyVersion) (string, error) {
+	if f.err != nil {
+		return "", f.err
+	}
+	if manifestID == "" || wrapped.SessionID == "" || wrapped.KeyID != version.KeyID || version.Version == "" {
+		return "", errors.New("invalid key proof audit coordinates")
+	}
+	return "audit-key-proof-" + wrapped.SessionID + "-v" + version.Version, nil
+}
+
 type wrappedKeyFake []WrappedKey
 
 func (f wrappedKeyFake) WrappedKeys(context.Context) ([]WrappedKey, error) {
@@ -85,13 +97,16 @@ func TestValidatorAcceptsExactRestoredVersion(t *testing.T) {
 	if err := m.Sign("test-key", priv); err != nil {
 		t.Fatal(err)
 	}
-	v := Validator{Inventory: inventoryFake{items: []InventoryObject{{ObjectKey: "k", VersionID: "v", Size: int64(len(data))}, {ObjectKey: "orphan", VersionID: "v2", Size: 9}}}, Objects: objectsFake{"k\x00v": data}, Catalog: catalogFake{refs: map[string]string{"k\x00v": digest}}, Proofs: proofFake{}, Keys: keyFake{}, KeyCatalog: fixtureWrappedKeys(), Intents: intentFake{}, Backups: backupFake{}}
+	v := Validator{Inventory: inventoryFake{items: []InventoryObject{{ObjectKey: "k", VersionID: "v", Size: int64(len(data))}, {ObjectKey: "orphan", VersionID: "v2", Size: 9}}}, Objects: objectsFake{"k\x00v": data}, Catalog: catalogFake{refs: map[string]string{"k\x00v": digest}}, Proofs: proofFake{}, Keys: keyFake{}, KeyCatalog: fixtureWrappedKeys(), KeyProofAuditor: keyProofAuditFake{}, Intents: intentFake{}, Backups: backupFake{}}
 	r, err := v.Validate(context.Background(), m, pub)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !r.Valid {
 		t.Fatalf("expected valid: %+v", r)
+	}
+	if len(r.KeyProofs) != 1 || r.KeyProofs[0].AuditEventID == "" {
+		t.Fatalf("signed report omitted its durable key proof event: %+v", r.KeyProofs)
 	}
 	if len(r.OrphanVersions) != 1 || r.OrphanVersions[0].ObjectKey != "orphan" {
 		t.Fatalf("orphan version was not reported: %+v", r.OrphanVersions)
@@ -104,7 +119,7 @@ func TestValidatorFailsClosedOnMissingAndDigestMismatch(t *testing.T) {
 	if err := m.Sign("test-key", priv); err != nil {
 		t.Fatal(err)
 	}
-	v := Validator{Inventory: inventoryFake{items: []InventoryObject{{ObjectKey: "k", VersionID: "v", Size: int64(len(data))}}}, Objects: objectsFake{"k\x00v": data}, Catalog: catalogFake{refs: map[string]string{"k\x00v": m.Objects[0].SHA256Ciphertext}}, Proofs: proofFake{}, Keys: keyFake{}, KeyCatalog: fixtureWrappedKeys(), Intents: intentFake{}, Backups: backupFake{}}
+	v := Validator{Inventory: inventoryFake{items: []InventoryObject{{ObjectKey: "k", VersionID: "v", Size: int64(len(data))}}}, Objects: objectsFake{"k\x00v": data}, Catalog: catalogFake{refs: map[string]string{"k\x00v": m.Objects[0].SHA256Ciphertext}}, Proofs: proofFake{}, Keys: keyFake{}, KeyCatalog: fixtureWrappedKeys(), KeyProofAuditor: keyProofAuditFake{}, Intents: intentFake{}, Backups: backupFake{}}
 	r, err := v.Validate(context.Background(), m, pub)
 	if err != nil {
 		t.Fatal(err)
@@ -120,7 +135,7 @@ func TestValidatorReportsLegacyAsUnverified(t *testing.T) {
 	if err := m.Sign("k", priv); err != nil {
 		t.Fatal(err)
 	}
-	v := Validator{Inventory: inventoryFake{items: []InventoryObject{{ObjectKey: "k", VersionID: "v", Size: int64(len(data))}}}, Objects: objectsFake{"k\x00v": []byte{}}, Catalog: catalogFake{refs: map[string]string{"k\x00v": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}, legacy: []LegacyReference{{ObjectKey: "legacy", SessionID: "s"}}}, Proofs: proofFake{}, Keys: keyFake{}, KeyCatalog: fixtureWrappedKeys(), Intents: intentFake{}, Backups: backupFake{}}
+	v := Validator{Inventory: inventoryFake{items: []InventoryObject{{ObjectKey: "k", VersionID: "v", Size: int64(len(data))}}}, Objects: objectsFake{"k\x00v": []byte{}}, Catalog: catalogFake{refs: map[string]string{"k\x00v": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}, legacy: []LegacyReference{{ObjectKey: "legacy", SessionID: "s"}}}, Proofs: proofFake{}, Keys: keyFake{}, KeyCatalog: fixtureWrappedKeys(), KeyProofAuditor: keyProofAuditFake{}, Intents: intentFake{}, Backups: backupFake{}}
 	r, e := v.Validate(context.Background(), m, pub)
 	if e != nil {
 		t.Fatal(e)
@@ -157,7 +172,7 @@ func TestValidatorReportsMissingCheckpointAndUnavailableKey(t *testing.T) {
 	if err := m.Sign("test-key", priv); err != nil {
 		t.Fatal(err)
 	}
-	v := Validator{Inventory: inventoryFake{items: []InventoryObject{{ObjectKey: "k", VersionID: "v", Size: int64(len(data))}}}, Objects: objectsFake{"k\x00v": data}, Catalog: catalogFake{refs: map[string]string{"k\x00v": digest}}, Proofs: proofFake{err: ErrProofMissing}, Keys: keyFake{err: errors.New("key version unavailable")}, KeyCatalog: fixtureWrappedKeys(), Intents: intentFake{}, Backups: backupFake{}}
+	v := Validator{Inventory: inventoryFake{items: []InventoryObject{{ObjectKey: "k", VersionID: "v", Size: int64(len(data))}}}, Objects: objectsFake{"k\x00v": data}, Catalog: catalogFake{refs: map[string]string{"k\x00v": digest}}, Proofs: proofFake{err: ErrProofMissing}, Keys: keyFake{err: errors.New("key version unavailable")}, KeyCatalog: fixtureWrappedKeys(), KeyProofAuditor: keyProofAuditFake{}, Intents: intentFake{}, Backups: backupFake{}}
 	report, err := v.Validate(context.Background(), m, pub)
 	if err != nil {
 		t.Fatal(err)
@@ -185,7 +200,7 @@ func TestValidatorRejectsBackupIdentityMismatch(t *testing.T) {
 	if err := m.Sign("test-key", priv); err != nil {
 		t.Fatal(err)
 	}
-	v := Validator{Inventory: inventoryFake{items: []InventoryObject{{ObjectKey: "k", VersionID: "v", Size: int64(len(data))}}}, Objects: objectsFake{"k\x00v": data}, Catalog: catalogFake{refs: map[string]string{"k\x00v": digest}}, Proofs: proofFake{}, Keys: keyFake{}, KeyCatalog: fixtureWrappedKeys(), Intents: intentFake{}, Backups: backupFake{err: errors.New("wrong backup")}}
+	v := Validator{Inventory: inventoryFake{items: []InventoryObject{{ObjectKey: "k", VersionID: "v", Size: int64(len(data))}}}, Objects: objectsFake{"k\x00v": data}, Catalog: catalogFake{refs: map[string]string{"k\x00v": digest}}, Proofs: proofFake{}, Keys: keyFake{}, KeyCatalog: fixtureWrappedKeys(), KeyProofAuditor: keyProofAuditFake{}, Intents: intentFake{}, Backups: backupFake{err: errors.New("wrong backup")}}
 	report, err := v.Validate(context.Background(), m, pub)
 	if err != nil {
 		t.Fatal(err)
@@ -212,6 +227,10 @@ func TestReportSignatureIsIndependentOfFindingAndInventoryOrder(t *testing.T) {
 			{ObjectKey: "z", VersionID: "v2", Size: 2},
 			{ObjectKey: "a", VersionID: "v1", Size: 1},
 		},
+		KeyProofs: []KeyProof{
+			{SessionID: "session-b", KeyID: "transit:key", Version: "4", AuditEventID: "evt-b"},
+			{SessionID: "session-a", KeyID: "transit:key", Version: "3", AuditEventID: "evt-a"},
+		},
 	}
 	second := Report{
 		ManifestID:     "restore-order",
@@ -224,6 +243,10 @@ func TestReportSignatureIsIndependentOfFindingAndInventoryOrder(t *testing.T) {
 		OrphanVersions: []InventoryObject{
 			{ObjectKey: "a", VersionID: "v1", Size: 1},
 			{ObjectKey: "z", VersionID: "v2", Size: 2},
+		},
+		KeyProofs: []KeyProof{
+			{SessionID: "session-a", KeyID: "transit:key", Version: "3", AuditEventID: "evt-a"},
+			{SessionID: "session-b", KeyID: "transit:key", Version: "4", AuditEventID: "evt-b"},
 		},
 	}
 	if err := first.Sign("restore-report", priv); err != nil {
@@ -240,6 +263,10 @@ func TestReportSignatureIsIndependentOfFindingAndInventoryOrder(t *testing.T) {
 	}
 	if err := second.Verify(pub); err != nil {
 		t.Fatalf("second report failed verification: %v", err)
+	}
+	first.KeyProofs[0].AuditEventID = "evt-tampered"
+	if !errors.Is(first.Verify(pub), ErrInvalidSignature) {
+		t.Fatal("tampered key-proof audit reference was accepted")
 	}
 }
 
@@ -267,7 +294,7 @@ func TestValidatorKeepsPendingIntentsFailClosedWithoutMutation(t *testing.T) {
 		Inventory: inventoryFake{items: []InventoryObject{{ObjectKey: "k", VersionID: "v", Size: int64(len(data))}}},
 		Objects:   objectsFake{"k\x00v": data},
 		Catalog:   catalogFake{refs: map[string]string{"k\x00v": digest}},
-		Proofs:    proofFake{}, Keys: keyFake{}, KeyCatalog: fixtureWrappedKeys(), Backups: backupFake{},
+		Proofs:    proofFake{}, Keys: keyFake{}, KeyCatalog: fixtureWrappedKeys(), KeyProofAuditor: keyProofAuditFake{}, Backups: backupFake{},
 		PendingGracePeriod: 10 * time.Minute,
 	}
 	base.Intents = intentFake{items: []IntentSnapshot{{
@@ -331,7 +358,7 @@ func TestValidatorReportsDigestMatchingPendingIntentAsRecoverableButNotValid(t *
 		Inventory: inventoryFake{items: []InventoryObject{{ObjectKey: "k", VersionID: "v", Size: int64(len([]byte("ciphertext-only")))}, {ObjectKey: "pending-key", VersionID: "pending-version", Size: int64(len(data))}}},
 		Objects:   objectsFake{"k\x00v": []byte("ciphertext-only"), "pending-key\x00pending-version": data},
 		Catalog:   catalogFake{refs: map[string]string{"k\x00v": sha256Hex([]byte("ciphertext-only"))}},
-		Proofs:    proofFake{}, Keys: keyFake{}, KeyCatalog: fixtureWrappedKeys(), Backups: backupFake{},
+		Proofs:    proofFake{}, Keys: keyFake{}, KeyCatalog: fixtureWrappedKeys(), KeyProofAuditor: keyProofAuditFake{}, Backups: backupFake{},
 		Intents: intentFake{items: []IntentSnapshot{{IntentID: "pending-3", SessionID: "session-1", ObjectKey: "pending-key", SHA256Ciphertext: digest, Status: "pending", CreatedAt: time.Now()}}},
 	}
 	manifest.Objects[0].SHA256Ciphertext = sha256Hex([]byte("ciphertext-only"))
@@ -378,7 +405,7 @@ func TestValidatorMatchesMultipleHistoricalVersionsOfSameTransitKey(t *testing.T
 		Inventory: inventoryFake{items: []InventoryObject{{ObjectKey: "k", VersionID: "v", Size: int64(len(data))}}},
 		Objects:   objectsFake{"k\x00v": data}, Catalog: catalogFake{refs: map[string]string{"k\x00v": digest}},
 		Proofs: proofFake{}, Keys: keyFake{}, Backups: backupFake{}, Intents: intentFake{},
-		KeyCatalog: wrappedKeyFake{
+		KeyProofAuditor: keyProofAuditFake{}, KeyCatalog: wrappedKeyFake{
 			{SessionID: "session-v3", KeyID: keyID, Ciphertext: []byte("vault:v3:wrapped-v3")},
 			{SessionID: "session-v4", KeyID: keyID, Ciphertext: []byte("vault:v4:wrapped-v4")},
 		},
@@ -389,5 +416,49 @@ func TestValidatorMatchesMultipleHistoricalVersionsOfSameTransitKey(t *testing.T
 	}
 	if !report.Valid {
 		t.Fatalf("both historical versions should be verified independently: %+v", report)
+	}
+}
+
+func TestValidatorFailsClosedWhenHistoricalKeyProofCannotBeAudited(t *testing.T) {
+	data := []byte("ciphertext-only")
+	digest := sha256Hex(data)
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifest := Manifest{
+		SchemaVersion: ManifestSchemaVersion, ManifestID: "audit-proof-unavailable",
+		CreatedAt: time.Now().UTC(), CreatedBy: "test",
+		PostgreSQL:     PostgreSQLBackup{BackupID: "pg", SystemID: "sys", WALStart: "1", WALEnd: "2", SchemaVersion: "007"},
+		ObjectStore:    ObjectBackup{Provider: "s3", Bucket: "worm", BackupID: "s3", ReplicationPoint: "point"},
+		ExternalProofs: []ExternalProof{{Kind: "video-checkpoint", Reference: "audit", SessionID: "session-1", LastSequence: 1, Digest: strings.Repeat("b", 64)}},
+		KeyVersions:    []KeyVersion{{Provider: "transit", KeyID: "transit:transit/video-dek", Version: "4"}},
+		Objects:        []ObjectVersion{{ObjectKey: "k", VersionID: "v", SHA256Ciphertext: digest, Size: int64(len(data))}},
+	}
+	if err := manifest.Sign("test", priv); err != nil {
+		t.Fatal(err)
+	}
+	validator := Validator{
+		Inventory: inventoryFake{items: []InventoryObject{{ObjectKey: "k", VersionID: "v", Size: int64(len(data))}}},
+		Objects:   objectsFake{"k\x00v": data}, Catalog: catalogFake{refs: map[string]string{"k\x00v": digest}},
+		Proofs: proofFake{}, Keys: keyFake{}, KeyCatalog: fixtureWrappedKeys(),
+		KeyProofAuditor: keyProofAuditFake{err: errors.New("audit service unavailable")},
+		Backups:         backupFake{}, Intents: intentFake{},
+	}
+	report, err := validator.Validate(context.Background(), manifest, pub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.Valid || len(report.KeyProofs) != 0 {
+		t.Fatalf("restore passed without durable audit proof: %+v", report)
+	}
+	found := false
+	for _, finding := range report.Findings {
+		if finding.Code == FindingKeyUnavailable && strings.Contains(finding.Detail, "audit proof") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("missing fail-closed audit proof finding: %+v", report.Findings)
 	}
 }

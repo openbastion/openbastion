@@ -139,8 +139,26 @@ func (r AuditCheckpointProofReader) VerifyProof(ctx context.Context, proof resto
 	})
 }
 
-// TransitKeyAvailability checks that the exact historical Transit key version is still
-// decryptable. It does not rotate, encrypt, decrypt, or otherwise mutate key material.
+// AuditKeyProofRecorder writes a signed, secret-free event to the independent Audit Service
+// after a historical wrapped DEK has been successfully decrypted.
+type AuditKeyProofRecorder struct {
+	Audit *AuditHTTPClient
+}
+
+func (r AuditKeyProofRecorder) RecordKeyProof(ctx context.Context, manifestID string, wrapped restore.WrappedKey, version restore.KeyVersion) (string, error) {
+	if r.Audit == nil || manifestID == "" || wrapped.SessionID == "" || wrapped.KeyID == "" || version.Provider != "transit" || version.KeyID != wrapped.KeyID || version.Version == "" {
+		return "", errors.New("restore key proof audit coordinates are incomplete")
+	}
+	return r.Audit.EmitEventWithID(ctx, "", "recording.restore.key_decryption_verified", "recording_key_restore", wrapped.SessionID, true, map[string]string{
+		"manifest_id":  manifestID,
+		"key_id":       wrapped.KeyID,
+		"key_version":  version.Version,
+		"verification": "transit_decrypt",
+	})
+}
+
+// TransitKeyAvailability checks the exact historical Transit key version and performs a
+// non-mutating DEK decryption proof. It never rotates or encrypts key material.
 type TransitKeyAvailability struct {
 	Client *transit.Client
 }

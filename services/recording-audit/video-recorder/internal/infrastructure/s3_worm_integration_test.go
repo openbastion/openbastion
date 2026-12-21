@@ -241,6 +241,15 @@ func (restoreIntegrationKeys) VerifyWrappedKey(context.Context, restore.KeyVersi
 	return nil
 }
 
+type restoreIntegrationKeyAuditor struct{}
+
+func (restoreIntegrationKeyAuditor) RecordKeyProof(_ context.Context, manifestID string, wrapped restore.WrappedKey, version restore.KeyVersion) (string, error) {
+	if manifestID == "" || wrapped.SessionID == "" || wrapped.KeyID != version.KeyID || version.Version == "" {
+		return "", errors.New("invalid test key proof")
+	}
+	return "audit-key-proof-" + wrapped.SessionID, nil
+}
+
 func TestVideoRestoreValidatorPostgreSQLAndSeaweedFSIntegration(t *testing.T) {
 	endpoint := os.Getenv("S3_WORM_TEST_ENDPOINT")
 	dsn := os.Getenv("TEST_DATABASE_URL")
@@ -454,8 +463,9 @@ func TestVideoRestoreValidatorPostgreSQLAndSeaweedFSIntegration(t *testing.T) {
 		Objects: readOnlyObjects, Inventory: readOnlyObjects,
 		Catalog: readOnlyStore, Intents: readOnlyStore,
 		Proofs: restoreIntegrationProofs{}, Keys: restoreIntegrationKeys{},
-		KeyCatalog: NewPostgresStore(readOnlyDB),
-		Backups:    RestoreBackupIdentityVerifier{DB: readOnlyDB, Objects: readOnlyObjects, Expected: expected},
+		KeyCatalog:      NewPostgresStore(readOnlyDB),
+		KeyProofAuditor: restoreIntegrationKeyAuditor{},
+		Backups:         RestoreBackupIdentityVerifier{DB: readOnlyDB, Objects: readOnlyObjects, Expected: expected},
 	}
 	report, err := validator.Validate(ctx, manifest, publicKey)
 	if err != nil {

@@ -86,38 +86,44 @@ type emitEventResponseBody struct {
 }
 
 func (c *AuditHTTPClient) EmitEvent(ctx context.Context, actorID, action, resourceType, resourceID string, success bool, details map[string]string) error {
+	_, err := c.EmitEventWithID(ctx, actorID, action, resourceType, resourceID, success, details)
+	return err
+}
+
+// EmitEventWithID returns the durable Audit Service event ID for signed evidence references.
+func (c *AuditHTTPClient) EmitEventWithID(ctx context.Context, actorID, action, resourceType, resourceID string, success bool, details map[string]string) (string, error) {
 	body, err := json.Marshal(emitEventRequestBody{ActorID: actorID, Action: action, ResourceType: resourceType, ResourceID: resourceID, Success: success, Details: details})
 	if err != nil {
-		return fmt.Errorf("encoding audit event: %w", err)
+		return "", fmt.Errorf("encoding audit event: %w", err)
 	}
 	endpoint, err := serviceEndpoint(c.BaseURL, "/audit/v1/emit-event")
 	if err != nil {
-		return err
+		return "", err
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
 	if err != nil {
-		return fmt.Errorf("building audit request: %w", err)
+		return "", fmt.Errorf("building audit request: %w", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	if c.Client == nil {
-		return fmt.Errorf("audit HTTP client is missing")
+		return "", fmt.Errorf("audit HTTP client is missing")
 	}
 	resp, err := c.Client.Do(req)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("emit-event: status %d", resp.StatusCode)
+		return "", fmt.Errorf("emit-event: status %d", resp.StatusCode)
 	}
 	var result emitEventResponseBody
 	if err := decodeResponse(resp.Body, &result); err != nil {
-		return fmt.Errorf("decoding audit response: %w", err)
+		return "", fmt.Errorf("decoding audit response: %w", err)
 	}
 	if result.EventID == "" {
-		return fmt.Errorf("audit service returned an empty event id")
+		return "", fmt.Errorf("audit service returned an empty event id")
 	}
-	return nil
+	return result.EventID, nil
 }
 
 func serviceEndpoint(baseURL, route string) (string, error) {

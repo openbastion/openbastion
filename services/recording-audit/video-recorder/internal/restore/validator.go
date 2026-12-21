@@ -52,11 +52,19 @@ type IntentSnapshot struct {
 	CreatedAt        time.Time `json:"created_at"`
 	VersionID        string    `json:"version_id,omitempty"`
 }
+
+type KeyProof struct {
+	SessionID    string `json:"session_id"`
+	KeyID        string `json:"key_id"`
+	Version      string `json:"version"`
+	AuditEventID string `json:"audit_event_id"`
+}
 type Report struct {
 	ManifestID       string            `json:"manifest_id"`
 	Valid            bool              `json:"valid"`
 	CheckedObjects   int               `json:"checked_objects"`
 	Findings         []Finding         `json:"findings"`
+	KeyProofs        []KeyProof        `json:"key_proofs,omitempty"`
 	OrphanVersions   []InventoryObject `json:"orphan_versions"`
 	AbandonedIntents []IntentSnapshot  `json:"abandoned_intents"`
 	Signature        Signature         `json:"signature"`
@@ -86,6 +94,9 @@ type KeyAvailability interface {
 	VerifyKeyVersion(context.Context, KeyVersion) error
 	VerifyWrappedKey(context.Context, KeyVersion, WrappedKey) error
 }
+type KeyProofAuditor interface {
+	RecordKeyProof(context.Context, string, WrappedKey, KeyVersion) (string, error)
+}
 type BackupIdentityVerifier interface {
 	VerifyPostgreSQLBackup(context.Context, PostgreSQLBackup) error
 	VerifyObjectBackup(context.Context, ObjectBackup) error
@@ -108,6 +119,7 @@ type Validator struct {
 	Proofs             ProofReader
 	Keys               KeyAvailability
 	KeyCatalog         WrappedKeyCatalog
+	KeyProofAuditor    KeyProofAuditor
 	Backups            BackupIdentityVerifier
 	Intents            IntentReader
 	PendingGracePeriod time.Duration
@@ -119,7 +131,7 @@ func (v Validator) Validate(ctx context.Context, m Manifest, publicKey []byte) (
 		report.Findings = append(report.Findings, Finding{Code: FindingManifestMismatch, Detail: "manifest signature or structure is invalid"})
 		return report, nil
 	}
-	if v.Objects == nil || v.Inventory == nil || v.Catalog == nil || v.Proofs == nil || v.Keys == nil || v.KeyCatalog == nil || v.Backups == nil || v.Intents == nil {
+	if v.Objects == nil || v.Inventory == nil || v.Catalog == nil || v.Proofs == nil || v.Keys == nil || v.KeyCatalog == nil || v.KeyProofAuditor == nil || v.Backups == nil || v.Intents == nil {
 		return report, errors.New("restore validator dependencies are incomplete")
 	}
 	refs, legacy, err := v.Catalog.ReferencedVersions(ctx)
@@ -287,11 +299,18 @@ func (v Validator) Validate(ctx context.Context, m Manifest, publicKey []byte) (
 		}
 		matched := false
 		for _, candidate := range candidates {
-			if err := v.Keys.VerifyWrappedKey(ctx, candidate, wrappedKey); err == nil {
-				verifiedKeyVersions[keyVersionIdentity(candidate)] = true
-				matched = true
+			if err := v.Keys.VerifyWrappedKey(ctx, candidate, wrappedKey); err != nil {
+				continue
+			}
+			eventID, auditErr := v.KeyProofAuditor.RecordKeyProof(ctx, m.ManifestID, wrappedKey, candidate)
+			if auditErr != nil || eventID == "" {
+				report.Findings = append(report.Findings, Finding{Code: FindingKeyUnavailable, Reference: wrappedKey.SessionID, Detail: "historical DEK decryption succeeded but its signed audit proof could not be durably recorded"})
 				break
 			}
+			report.KeyProofs = append(report.KeyProofs, KeyProof{SessionID: wrappedKey.SessionID, KeyID: wrappedKey.KeyID, Version: candidate.Version, AuditEventID: eventID})
+			verifiedKeyVersions[keyVersionIdentity(candidate)] = true
+			matched = true
+			break
 		}
 		if !matched {
 			report.Findings = append(report.Findings, Finding{Code: FindingKeyUnavailable, Reference: wrappedKey.SessionID, Detail: "wrapped recording data key could not be decrypted with a signed historical key version and its original associated data"})
@@ -307,6 +326,16 @@ func (v Validator) Validate(ctx context.Context, m Manifest, publicKey []byte) (
 	for _, l := range legacy {
 		report.Findings = append(report.Findings, Finding{Code: FindingLegacyUnverified, ObjectKey: l.ObjectKey, Reference: l.SessionID, Detail: "legacy recording has no exact S3 VersionId; it is not WORM-verified"})
 	}
+	sort.Slice(report.KeyProofs, func(i, j int) bool {
+		a, b := report.KeyProofs[i], report.KeyProofs[j]
+		if a.SessionID != b.SessionID {
+			return a.SessionID < b.SessionID
+		}
+		if a.KeyID != b.KeyID {
+			return a.KeyID < b.KeyID
+		}
+		return a.Version < b.Version
+	})
 	sort.Slice(report.Findings, func(i, j int) bool {
 		a, b := report.Findings[i], report.Findings[j]
 		left := strings.Join([]string{string(a.Code), a.ObjectKey, a.VersionID, a.Reference, a.Detail}, string(rune(0)))
@@ -339,6 +368,17 @@ func (r Report) Validate() error {
 	}
 	if !r.Valid && validFinding != 0 {
 		return ErrInvalidSignature
+	}
+	seenKeyProofs := make(map[string]struct{}, len(r.KeyProofs))
+	for _, proof := range r.KeyProofs {
+		if proof.SessionID == "" || proof.KeyID == "" || proof.Version == "" || proof.AuditEventID == "" {
+			return ErrInvalidSignature
+		}
+		identity := strings.Join([]string{proof.SessionID, proof.KeyID, proof.Version}, string(rune(0)))
+		if _, exists := seenKeyProofs[identity]; exists {
+			return ErrInvalidSignature
+		}
+		seenKeyProofs[identity] = struct{}{}
 	}
 	return nil
 }
@@ -383,6 +423,7 @@ func (r Report) signingBytes() ([]byte, error) {
 	report := r
 	report.Signature = Signature{}
 	report.Findings = append([]Finding(nil), r.Findings...)
+	report.KeyProofs = append([]KeyProof(nil), r.KeyProofs...)
 	report.OrphanVersions = append([]InventoryObject(nil), r.OrphanVersions...)
 	report.AbandonedIntents = append([]IntentSnapshot(nil), r.AbandonedIntents...)
 	sort.Slice(report.Findings, func(i, j int) bool {
@@ -390,6 +431,16 @@ func (r Report) signingBytes() ([]byte, error) {
 		left := strings.Join([]string{string(a.Code), a.ObjectKey, a.VersionID, a.Reference, a.Detail}, string(rune(0)))
 		right := strings.Join([]string{string(b.Code), b.ObjectKey, b.VersionID, b.Reference, b.Detail}, string(rune(0)))
 		return left < right
+	})
+	sort.Slice(report.KeyProofs, func(i, j int) bool {
+		a, b := report.KeyProofs[i], report.KeyProofs[j]
+		if a.SessionID != b.SessionID {
+			return a.SessionID < b.SessionID
+		}
+		if a.KeyID != b.KeyID {
+			return a.KeyID < b.KeyID
+		}
+		return a.Version < b.Version
 	})
 	sort.Slice(report.OrphanVersions, func(i, j int) bool {
 		a, b := report.OrphanVersions[i], report.OrphanVersions[j]

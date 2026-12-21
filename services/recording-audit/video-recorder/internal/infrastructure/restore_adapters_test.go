@@ -186,3 +186,63 @@ func TestTransitKeyAvailabilityRejectsNon256BitDEK(t *testing.T) {
 		t.Fatalf("16-byte DEK error = %v, want invalid length", err)
 	}
 }
+
+func TestAuditKeyProofRecorderPersistsOnlySecretFreeCoordinates(t *testing.T) {
+	var requestBody map[string]any
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/audit/v1/emit-event" {
+			t.Errorf("unexpected audit request: %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		if err := json.NewDecoder(r.Body).Decode(&requestBody); err != nil {
+			t.Errorf("decode audit event: %v", err)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]string{"event_id": "evt_restore_keyproof_01"})
+	}))
+	defer server.Close()
+
+	audit := &AuditHTTPClient{BaseURL: server.URL, Client: server.Client()}
+	recorder := AuditKeyProofRecorder{Audit: audit}
+	wrapped := restore.WrappedKey{
+		SessionID:  "restore-session-01",
+		KeyID:      "transit:transit/video-dek",
+		Ciphertext: []byte("vault:v4:never-send-this-ciphertext"),
+	}
+	version := restore.KeyVersion{Provider: "transit", KeyID: wrapped.KeyID, Version: "4"}
+	eventID, err := recorder.RecordKeyProof(context.Background(), "restore-manifest-01", wrapped, version)
+	if err != nil {
+		t.Fatalf("recording key proof: %v", err)
+	}
+	if eventID != "evt_restore_keyproof_01" {
+		t.Fatalf("audit event ID = %q", eventID)
+	}
+	if requestBody["actor_id"] != "" || requestBody["action"] != "recording.restore.key_decryption_verified" ||
+		requestBody["resource_type"] != "recording_key_restore" || requestBody["resource_id"] != wrapped.SessionID || requestBody["success"] != true {
+		t.Fatalf("unexpected audit event envelope: %#v", requestBody)
+	}
+	details, ok := requestBody["details"].(map[string]any)
+	if !ok || details["manifest_id"] != "restore-manifest-01" || details["key_id"] != wrapped.KeyID ||
+		details["key_version"] != "4" || details["verification"] != "transit_decrypt" {
+		t.Fatalf("unexpected audit event details: %#v", requestBody["details"])
+	}
+	encoded, _ := json.Marshal(requestBody)
+	if strings.Contains(string(encoded), string(wrapped.Ciphertext)) || strings.Contains(string(encoded), "never-send-this-ciphertext") {
+		t.Fatal("audit event contains wrapped key ciphertext")
+	}
+}
+
+func TestAuditKeyProofRecorderFailsClosedWhenAuditIsUnavailable(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "unavailable", http.StatusServiceUnavailable)
+	}))
+	defer server.Close()
+	recorder := AuditKeyProofRecorder{Audit: &AuditHTTPClient{BaseURL: server.URL, Client: server.Client()}}
+	wrapped := restore.WrappedKey{SessionID: "restore-session-02", KeyID: "transit:transit/video-dek", Ciphertext: []byte("vault:v4:opaque")}
+	version := restore.KeyVersion{Provider: "transit", KeyID: wrapped.KeyID, Version: "4"}
+	if _, err := recorder.RecordKeyProof(context.Background(), "restore-manifest-02", wrapped, version); err == nil {
+		t.Fatal("unavailable Audit Service was treated as a durable key proof")
+	}
+}
