@@ -67,9 +67,9 @@ jobs:
           persist-credentials: false
       - name: Validate the immutable image reference and OEM bootstrap provenance before any image is pulled
         env:
-          IMAGE_REF_2019: ghcr.io/openbastion/iso-windows/windows-server-2019@sha256:ebf59482686a0135bd8aca48cefe8ef9fa01985e8f8b692d02098cca6cd6b858
-          IMAGE_REF_2022: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:b42fada60ab79fd8bef41a4e11f2e1574e9564a82db2f3c6afccd0f66ff75dfb
-          IMAGE_REF_2022_FR: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:0413ac337a957c4c849977bd8a6884fca8212211372f8d76fd635ae223844d22
+          IMAGE_REF_2019: ghcr.io/openbastion/iso-windows/windows-server-2019@sha256:9e1c950876cfc27b97940bc82a30beaaa894938edca859d4190169fe0216e17b
+          IMAGE_REF_2022: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:14dae1c3627f058700cddbb26e0089bd0ba9b900ec5f10c25228c2940ac82978
+          IMAGE_REF_2022_FR: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:450f59272c172cf939cb9a84dca1fc8ced0fe590edcd9da35adb803e711f89cc
         run: |
           set -euo pipefail
           ref_file=test/integration/testdata/rdp/windows/runtime-image.ref
@@ -86,27 +86,27 @@ jobs:
             depth: 16
             session: none
             keyboard: en-US
-            image: ghcr.io/openbastion/iso-windows/windows-server-2019@sha256:ebf59482686a0135bd8aca48cefe8ef9fa01985e8f8b692d02098cca6cd6b858
+            image: ghcr.io/openbastion/iso-windows/windows-server-2019@sha256:9e1c950876cfc27b97940bc82a30beaaa894938edca859d4190169fe0216e17b
           - version: "2022"
             depth: 16
             session: none
             keyboard: en-US
-            image: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:b42fada60ab79fd8bef41a4e11f2e1574e9564a82db2f3c6afccd0f66ff75dfb
+            image: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:14dae1c3627f058700cddbb26e0089bd0ba9b900ec5f10c25228c2940ac82978
           - version: "2022"
             depth: 32
             session: none
             keyboard: en-US
-            image: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:b42fada60ab79fd8bef41a4e11f2e1574e9564a82db2f3c6afccd0f66ff75dfb
+            image: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:14dae1c3627f058700cddbb26e0089bd0ba9b900ec5f10c25228c2940ac82978
           - version: "2022"
             depth: 16
             session: none
             keyboard: fr-FR
-            image: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:0413ac337a957c4c849977bd8a6884fca8212211372f8d76fd635ae223844d22
+            image: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:450f59272c172cf939cb9a84dca1fc8ced0fe590edcd9da35adb803e711f89cc
           - version: "2022"
             depth: 16
             session: console
             keyboard: en-US
-            image: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:b42fada60ab79fd8bef41a4e11f2e1574e9564a82db2f3c6afccd0f66ff75dfb
+            image: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:14dae1c3627f058700cddbb26e0089bd0ba9b900ec5f10c25228c2940ac82978
     name: RDP against preinstalled Windows Server ${{ matrix.version }} (${{ matrix.depth }} bpp, session ${{ matrix.session }}, ${{ matrix.keyboard }}) service
     runs-on: ubuntu-24.04
     timeout-minutes: 150
