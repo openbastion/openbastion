@@ -1,6 +1,6 @@
 #!/bin/sh
 # Run the real SeaweedFS 4.56 WORM tests against an isolated, disposable bucket.
-# TEST_DATABASE_URL must point to a PostgreSQL 16 database with Video Recorder migrations applied.
+# TEST_DATABASE_URL must point to an isolated PostgreSQL 16 test database; OpenPostgres applies migrations.
 set -eu
 
 repo_root=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)

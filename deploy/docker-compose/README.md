@@ -180,8 +180,8 @@ For a fully disposable local run, use `deploy/docker-compose/test-video-recorder
 repository root. It starts the pinned SeaweedFS 4.56 image with separate temporary provisioner and
 Recorder identities, creates a versioned Object-Lock bucket, runs both the S3 permission test and
 the SIGKILL/recovery test, then removes the container and its temporary data. Set
-`TEST_DATABASE_URL` to a PostgreSQL 16 test database with the Video Recorder migrations applied;
-`VIDEO_RECORDING_RETENTION_DAYS` defaults to 365. The script does not use or modify the production
+`TEST_DATABASE_URL` to an isolated PostgreSQL 16 test database; the Video Recorder test setup
+applies its migrations automatically. `VIDEO_RECORDING_RETENTION_DAYS` defaults to 365. The script does not use or modify the production
 Compose volumes or credentials.
 
 A read-only inventory of every recording object version can be generated with the Video Recorder
