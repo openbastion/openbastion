@@ -47,7 +47,7 @@ il y en a une, la capture.
 | **C4** | Moyen | **Les états 403 et 404 n'ont pas de titre.** `AppForbiddenPage` et `AppNotFoundPage` rendent un `<strong>` dans une alerte : un écran de refus n'a aucun titre de niveau titre, alors qu'il remplace la page. | `packages/ui/src/feedback/AppStatusPages.tsx` |
 | **C5** | Moyen | **Le portail connecté n'affiche pas les mentions AGPL.** L'Admin UI les porte dans le pied de la coque (`LegalNotice`) ; le portail ne les montre qu'avant connexion. | `admin-ui/src/app/AppShell.tsx` (`footer`), `user-portal/src/app/PortalShell.tsx` (pas de `footer`) |
 | **C6** | Faible | **Les raccourcis annoncent 1–6 alors qu'il y a sept destinations** : Paramètres n'a pas de raccourci, et le texte du dialogue de préférences dit « 1–6 ». | `admin-ui/src/app/AppShell.tsx` (`destinationCount: 6`), `OperatorPreferencesDialog.tsx` |
-| **C7** | Faible | **Dette de migration** : `user-portal/src/app/portal.css` (91 lignes) est encore en CSS historique, hors migration ADR-0167 (Tailwind). Aucun défaut visible, mais deux vocabulaires de style coexistent. | `user-portal/src/app/portal.css` |
+| **C7** | Faible | **Dette de migration** : `user-portal/src/app/portal.css` (91 lignes) est encore en CSS historique, hors migration ADR-0167 (Tailwind). Aucun défaut visible, mais deux vocabulaires de style coexistent. **Livré** (incrément 4) : la feuille est remplacée par `app/portal-classes.ts`. | `user-portal/src/app/portal.css` (supprimé) |
 | **C8** | Faible | **Pas de fil d'Ariane ni de recherche globale dans le portail**, alors que l'Admin UI en a : c'est un choix défendable (le portail n'a que deux niveaux), mais l'écart n'est écrit nulle part. | `PortalShell.tsx` |
 | **C9** | **Élevé** | **L'introduction de la Vue d'ensemble est illisible en thème clair** : la phrase de tête est rendue comme un *hint* (`text-fg-tertiary`, `#94a3b8`) sur un fond clair, soit **2,39:1** mesuré dans le navigateur — sous le seuil AA de 4,5:1. Les autres écrans rendent leur introduction comme sous-titre de page (`text-fg-secondary`), à **5,7:1**. En thème sombre, la même phrase atteint 6,56:1 : le défaut ne concerne que le clair. | `admin-ui/src/pages/overview/Overview.tsx` (`hints={[t("overview.hint")]}`), `packages/ui/src/lib/page-classes.ts` (`hintClass`, `pageSubtitleClass`) |
 
@@ -68,10 +68,10 @@ avec leur explication (ADR-0131), et les cartes sans contrat public disent ce qu
 | **P3** | C7 — `portal.css` en utilitaires Tailwind | Une seule façon d'écrire le style | Oui, écran par écran |
 | **P3** | C8 — documenter l'écart de navigation entre les deux applications | Évite de le « corriger » par erreur | Document seul |
 
-Livré dans l'incrément 1 : **P0 (C1, C2)** et **P1 (C3, C9)**. Livré dans l'incrément 2 : **P2
-(C4, C5)** et **P3 (C6)**. Reste ouvert : **P3 (C7)**, la migration de `portal.css` vers les
-utilitaires Tailwind, écran par écran — aucun défaut visible, donc rien qui presse. **C8** est
-tranché ci-dessous.
+Livré dans l'incrément 1 : **P0 (C1, C2)** et **P1 (C3, C9)**. Incrément 3 : **P2 (C4, C5)** et
+**P3 (C6)**, les titres des refus, le pied légal du portail et le septième raccourci. Incrément 4 :
+**P3 (C7)**, la migration de `portal.css` vers les utilitaires Tailwind, écran par écran, rendu
+mesuré identique. **C8** est tranché ci-dessous. Le backlog de cet audit est vide.
 
 ### C8 — l'écart de navigation entre les deux applications est un choix, pas un oubli
 
@@ -112,3 +112,20 @@ thème clair et sombre, journal de la console.
 
 Le pied légal portait le jeton `text-fg-tertiary`, celui de C9 : **2,4:1** en thème clair. Il passe au
 jeton secondaire dans le composant partagé, donc dans les deux applications.
+
+**Incrément 4** (styles du portail en utilitaires Tailwind, C7) :
+
+| Ce qui est vérifié | Comment | Résultat |
+|---|---|---|
+| Aucune feuille propre au portail | `make ui-test`, `find` sur le dépôt | gardes des sélecteurs morts et des variables vertes ; aucun `portal.css` ; portail 22 fichiers / 335 tests, Admin UI 70 fichiers / 550 tests |
+| Le rendu est celui d'avant | styles calculés dans le navigateur à 375 px, comparés aux déclarations de l'ancienne feuille | accueil : `grid`, `row-gap: 16px`, `max-width: 768px`, `padding: 20px 24px` ; identité : colonnes `max-content 1fr`, écarts `16px/8px`, `margin: 0`, `dt` à 600 — les valeurs de `portal.css` |
+| Chaque écran rend à 375 px | navigateur, sept destinations, thème clair et sombre | sept `h1` rendus, `scrollWidth` = `clientWidth` = 375 partout, 0 erreur console |
+| Le focus initial du tiroir | navigateur, ouverture du tiroir, compte `operator` | `activeElement` = premier contrôle, « Accueil » ; retour du focus sur le bouton à la fermeture |
+| Le contraste du tiroir | styles calculés, thème clair puis sombre | destination courante 7,07:1, « Thème » 6,43:1 puis 7,51:1, « Se déconnecter » 6,43:1 puis 6,48:1, tous des jetons `--ob-color-chrome-*` |
+| Suites et constructions | `make ui-test`, `make ui-build` | les deux vertes (Admin UI 70 fichiers / 550 tests, portail 22 / 335) |
+
+Le focus initial du tiroir ne suivait pas dans le navigateur : la transition de `visibility` du tiroir
+le maintenait masqué au moment où l'effet le demandait, et le navigateur refuse un focus sur un
+élément `visibility: hidden` (le test jsdom, qui ne calcule pas la visibilité, passait). Le délai de
+visibilité ne porte plus que sur la fermeture : la sortie glisse toujours avant que le tiroir ne
+disparaisse (vérifié : `visible` juste après la fermeture, `hidden` après 400 ms).
