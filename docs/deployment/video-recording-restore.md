@@ -35,7 +35,7 @@ video-recorder validate-restore \
 
 La commande ne démarre pas le serveur. Elle ouvre une connexion dédiée via `RESTORE_DATABASE_URL` sans exécuter de migration ; le rôle PostgreSQL est contrôlé et doit être non privilégié, sans droits DDL ni droits INSERT/UPDATE/DELETE/TRUNCATE sur les tables concernées. Les transactions sont placées en lecture seule. La fonction `pg_control_system()` nécessite le droit de lecture système approprié (par exemple `pg_monitor`), sans donner de privilèges d'écriture.
 
-L'accès S3 utilise exclusivement `S3_RESTORE_ACCESS_KEY` et `S3_RESTORE_SECRET_KEY`, via un adaptateur localement read-only. La policy doit autoriser uniquement les lectures nécessaires : `ListBucket`, `GetObject`, `GetObjectVersion`, `GetBucketVersioning` et `GetBucketObjectLockConfiguration`. Aucun credential d'écriture du Video Recorder ou du provisionneur ne doit être réutilisé.
+L'accès S3 utilise exclusivement `S3_RESTORE_ACCESS_KEY` et `S3_RESTORE_SECRET_KEY`, via un adaptateur localement read-only. La policy doit autoriser uniquement les lectures nécessaires : `ListBucketVersions`, `GetObject`, `GetObjectVersion`, `GetBucketVersioning` et `GetBucketObjectLockConfiguration`. Aucun credential d'écriture du Video Recorder ou du provisionneur ne doit être réutilisé.
 
 Les coordonnées suivantes doivent provenir du catalogue de sauvegarde indépendant et correspondre exactement au manifeste signé :
 
