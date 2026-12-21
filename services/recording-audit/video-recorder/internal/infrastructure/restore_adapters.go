@@ -126,3 +126,81 @@ func (v TransitKeyAvailability) VerifyKeyVersion(ctx context.Context, version re
 	}
 	return v.Client.KeyVersionAvailable(ctx, number)
 }
+
+ 
+// RestoreBackupCoordinates must be populated from the independent backup catalog, never
+// inferred from the restored database or bucket being validated.
+type RestoreBackupCoordinates struct {
+	PostgreSQLBackupID string
+	PostgreSQLSystemID string
+	PostgreSQLWALStart string
+	PostgreSQLWALEnd string
+	PostgreSQLSchemaVersion string
+	ObjectProvider string
+	ObjectBucket string
+	ObjectBackupID string
+	ObjectReplicationPoint string
+}
+
+// RestoreBackupIdentityVerifier binds the signed manifest to the backup catalog and checks
+// the restored PostgreSQL system identifier, WAL recovery point, and schema migration version.
+type RestoreBackupIdentityVerifier struct {
+	DB *sql.DB
+	Objects *S3ObjectStore
+	Expected RestoreBackupCoordinates
+}
+
+func (v RestoreBackupIdentityVerifier) VerifyPostgreSQLBackup(ctx context.Context, backup restore.PostgreSQLBackup) error {
+	expected := v.Expected
+	if v.DB == nil || expected.PostgreSQLBackupID == "" || expected.PostgreSQLSystemID == "" ||
+		expected.PostgreSQLWALStart == "" || expected.PostgreSQLWALEnd == "" || expected.PostgreSQLSchemaVersion == "" {
+		return errors.New("independent PostgreSQL backup coordinates are incomplete")
+	}
+	if backup.BackupID != expected.PostgreSQLBackupID || backup.SystemID != expected.PostgreSQLSystemID ||
+		backup.WALStart != expected.PostgreSQLWALStart || backup.WALEnd != expected.PostgreSQLWALEnd ||
+		backup.SchemaVersion != expected.PostgreSQLSchemaVersion {
+		return errors.New("PostgreSQL backup coordinates differ from the independent backup catalog")
+	}
+	var systemID string
+	var walEndReached bool
+	if err := v.DB.QueryRowContext(ctx, `
+		SELECT system_identifier::text,
+			$1::pg_lsn <= COALESCE(pg_last_wal_replay_lsn(), pg_current_wal_lsn())
+		FROM pg_control_system()`, backup.WALEnd).Scan(&systemID, &walEndReached); err != nil {
+		return fmt.Errorf("verifying restored PostgreSQL system identity and WAL position: %w", err)
+	}
+	if systemID != backup.SystemID || !walEndReached {
+		return errors.New("restored PostgreSQL system identifier or WAL recovery point does not match the manifest")
+	}
+	var walRangeValid bool
+	if err := v.DB.QueryRowContext(ctx, "SELECT $1::pg_lsn <= $2::pg_lsn", backup.WALStart, backup.WALEnd).Scan(&walRangeValid); err != nil {
+		return fmt.Errorf("validating PostgreSQL backup WAL range: %w", err)
+	}
+	if !walRangeValid {
+		return errors.New("PostgreSQL backup WAL start is after its end")
+	}
+	var schemaVersion int64
+	if err := v.DB.QueryRowContext(ctx, `
+		SELECT COALESCE(max(version), 0)
+		FROM schema_migrations WHERE component = 'video-recorder'`).Scan(&schemaVersion); err != nil {
+		return fmt.Errorf("reading restored Video Recorder schema version: %w", err)
+	}
+	if fmt.Sprintf("%03d", schemaVersion) != backup.SchemaVersion {
+		return errors.New("restored Video Recorder schema version differs from the signed manifest")
+	}
+	return nil
+}
+
+func (v RestoreBackupIdentityVerifier) VerifyObjectBackup(_ context.Context, backup restore.ObjectBackup) error {
+	expected := v.Expected
+	if v.Objects == nil || expected.ObjectProvider == "" || expected.ObjectBucket == "" ||
+		expected.ObjectBackupID == "" || expected.ObjectReplicationPoint == "" {
+		return errors.New("independent object-store backup coordinates are incomplete")
+	}
+	if backup.Provider != expected.ObjectProvider || backup.Bucket != expected.ObjectBucket ||
+		backup.BackupID != expected.ObjectBackupID || backup.ReplicationPoint != expected.ObjectReplicationPoint ||
+		v.Objects.bucket != backup.Bucket {
+		return errors.New("object-store backup coordinates differ from the independent backup catalog")
+	}
+	return nil
+}
