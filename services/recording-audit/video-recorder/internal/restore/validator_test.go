@@ -183,7 +183,7 @@ func TestValidatorReportsDigestMatchingPendingIntentAsRecoverableButNotValid(t *
 	}
 	if err := manifest.Sign("test-key", priv); err != nil { t.Fatal(err) }
 	validator := Validator{
-		Inventory: inventoryFake{items: []InventoryObject{{ObjectKey: "k", VersionID: "v", Size: int64(len(data))}, {ObjectKey: "pending-key", VersionID: "pending-version", Size: int64(len(data))}}},
+		Inventory: inventoryFake{items: []InventoryObject{{ObjectKey: "k", VersionID: "v", Size: int64(len([]byte("ciphertext-only")))}, {ObjectKey: "pending-key", VersionID: "pending-version", Size: int64(len(data))}}},
 		Objects: objectsFake{"k\\x00v": []byte("ciphertext-only"), "pending-key\\x00pending-version": data},
 		Catalog: catalogFake{refs: map[string]string{"k\\x00v": sha256Hex([]byte("ciphertext-only"))}},
 		Proofs: proofFake{}, Keys: keyFake{}, Backups: backupFake{},
