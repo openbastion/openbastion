@@ -136,7 +136,7 @@ func TestUserPortal_BilingualAndAddressableRoutesInARealBrowser(t *testing.T) {
 	// pairs rather than only the design-token palette.
 	page.choose(`select[aria-label="Langue"]`, "en")
 	page.waitTrue("the English dark-theme locale", `document.documentElement.lang === "en"`, 10*time.Second)
-	page.choose(`label.portal-theme select`, "dark")
+	page.choose(`label:has(select option[value="dark"]) select`, "dark")
 	page.waitTrue("the dark theme", `document.documentElement.dataset.theme === "dark"`, 10*time.Second)
 	page.clickButton("Home")
 	page.waitTrue("the English home route in dark mode", `location.pathname === "/portal/" || location.pathname === "/portal"`, 15*time.Second)
@@ -155,7 +155,7 @@ func TestUserPortal_BilingualAndAddressableRoutesInARealBrowser(t *testing.T) {
 	}
 
 	// Return to the light theme and English for the final deep-link reload assertion.
-	page.choose(`label.portal-theme select`, "light")
+	page.choose(`label:has(select option[value="dark"]) select`, "light")
 	page.waitTrue("the light theme", `document.documentElement.dataset.theme === "light"`, 10*time.Second)
 	page.choose(`select[aria-label="Langue"]`, "en")
 	page.waitTrue("the English authenticated shell", `document.documentElement.lang === "en"`, 10*time.Second)
