@@ -4,6 +4,8 @@ import (
  "context"
  "crypto/ed25519"
  "crypto/sha256"
+ "crypto/ed25519"
+ "encoding/json"
  "encoding/hex"
  "errors"
  "fmt"
@@ -23,7 +25,7 @@ const (
 )
 
 type Finding struct { Code FindingCode `json:"code"`; ObjectKey string `json:"object_key,omitempty"`; VersionID string `json:"version_id,omitempty"`; Reference string `json:"reference,omitempty"`; Detail string `json:"detail"` }
-type Report struct { ManifestID string `json:"manifest_id"`; Valid bool `json:"valid"`; CheckedObjects int `json:"checked_objects"`; Findings []Finding `json:"findings"` }
+type Report struct { ManifestID string `json:"manifest_id"`; Valid bool `json:"valid"`; CheckedObjects int `json:"checked_objects"`; Findings []Finding `json:"findings"`; Signature Signature `json:"signature"` }
 
 type ObjectReader interface { ReadVersion(context.Context,string,string)([]byte,error) }
 type SegmentCatalog interface { ReferencedVersions(context.Context)(map[string]string,[]LegacyReference,error) }
@@ -61,3 +63,29 @@ func (v Validator) Validate(ctx context.Context,m Manifest,publicKey []byte)(Rep
 }
 
 var ErrProofMissing=errors.New("external proof missing")
+
+ 
+// Sign attaches an Ed25519 signature to the complete validation report. Reports are
+// persisted outside the restored PostgreSQL database and object bucket.
+func (r *Report) Sign(keyID string, privateKey ed25519.PrivateKey) error {
+ if r == nil || len(privateKey) != ed25519.PrivateKeySize || keyID == "" { return ErrInvalidSignature }
+ payload, err := r.signingBytes(); if err != nil { return err }
+ r.Signature = Signature{Algorithm:"Ed25519", KeyID:keyID, Value:hex.EncodeToString(ed25519.Sign(privateKey,payload))}
+ return nil
+}
+
+func (r Report) Verify(publicKey ed25519.PublicKey) error {
+ if len(publicKey)!=ed25519.PublicKeySize || r.Signature.Algorithm!="Ed25519" || r.Signature.KeyID=="" { return ErrInvalidSignature }
+ sig,err:=hex.DecodeString(r.Signature.Value);if err!=nil||len(sig)!=ed25519.SignatureSize{return ErrInvalidSignature}
+ payload,err:=r.signingBytes();if err!=nil{return err};if !ed25519.Verify(publicKey,payload,sig){return ErrInvalidSignature};return nil
+}
+
+func (r Report) signingBytes() ([]byte,error) {
+ r.Signature=Signature{}
+ sort.Slice(r.Findings,func(i,j int)bool{
+  a,b:=r.Findings[i],r.Findings[j]
+  if a.Code==b.Code{return a.ObjectKey+a.VersionID+a.Reference<b.ObjectKey+b.VersionID+b.Reference}
+  return a.Code<b.Code
+ })
+ return json.Marshal(r)
+}
