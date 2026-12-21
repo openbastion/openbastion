@@ -54,5 +54,15 @@ while :; do
   fi
   sleep 1
 done
-echo "seaweedfs-start: bucket $bucket ready"
+lock_status=$(printf 's3.bucket.lock -name %s\n' "$bucket" | weed shell -master=127.0.0.1:9333 2>&1 || true)
+case "$lock_status" in
+  *"Versioning: Enabled"*"Object Lock: Enabled"*) ;;
+  *)
+    echo "seaweedfs-start: bucket $bucket must have versioning and Object Lock enabled: $lock_status" >&2
+    kill -TERM "$pid" 2>/dev/null
+    wait "$pid" || true
+    exit 1
+    ;;
+esac
+echo "seaweedfs-start: locked, versioned bucket $bucket ready"
 wait "$pid"

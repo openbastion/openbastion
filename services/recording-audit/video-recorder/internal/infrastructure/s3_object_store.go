@@ -214,20 +214,10 @@ func (s *S3ObjectStore) ConfigureDefaultRetention(ctx context.Context, days uint
 	if days == 0 || days > 36500 {
 		return errors.New("recording retention days must be between 1 and 36500")
 	}
-	exists, err := s.client.BucketExists(ctx, s.bucket)
-	if err != nil {
-		return fmt.Errorf("checking S3 bucket: %w", err)
-	}
-	if !exists {
-		return errors.New("S3 bucket does not exist; it must be created with Object Lock enabled")
-	}
-	versioning, err := s.client.GetBucketVersioning(ctx, s.bucket)
-	if err != nil {
-		return fmt.Errorf("checking S3 bucket versioning: %w", err)
-	}
-	if versioning.Status != minio.Enabled {
-		return errors.New("S3 bucket versioning is not enabled")
-	}
+	// The provisioner intentionally has no bucket-level Read grant: SeaweedFS maps
+	// Read:<bucket> to object reads as well. A missing bucket is reported by this
+	// Object Lock API call; versioning is verified by the local SeaweedFS startup
+	// guard and independently by the Recorder identity during readiness.
 	lockEnabled, mode, validity, unit, err := s.client.GetObjectLockConfig(ctx, s.bucket)
 	if err != nil {
 		return fmt.Errorf("reading S3 Object Lock configuration: %w", err)

@@ -37,17 +37,20 @@ type grpcObjects struct {
 	err    error
 }
 
-func (s *grpcObjects) Put(_ context.Context, key string, value []byte) error {
+func (s *grpcObjects) Put(_ context.Context, key string, value []byte) (string, error) {
 	if s.err != nil {
-		return s.err
+		return "", s.err
 	}
 	s.values[key] = append([]byte(nil), value...)
-	return nil
+	return "grpc-test-version", nil
 }
 
-func (s *grpcObjects) Get(_ context.Context, key string) ([]byte, error) {
+func (s *grpcObjects) Get(_ context.Context, key, versionID string) ([]byte, error) {
 	if s.err != nil {
 		return nil, s.err
+	}
+	if versionID != "grpc-test-version" {
+		return nil, errors.New("object version missing")
 	}
 	value, ok := s.values[key]
 	if !ok {

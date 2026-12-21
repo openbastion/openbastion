@@ -33,8 +33,8 @@ fi
 # creates the bucket locally with Object Lock enabled.
 umask 077
 rm -f /config/s3.json
-printf '{"identities":[{"name":"video-recorder","credentials":[{"accessKey":"%s","secretKey":"%s"}],"actions":["Read:%s","Read:%s/*","Write:%s/*","List:%s","GetBucketObjectLockConfiguration:%s"]},{"name":"recording-provisioner","credentials":[{"accessKey":"%s","secretKey":"%s"}],"actions":["Read:%s","GetBucketObjectLockConfiguration:%s","PutBucketObjectLockConfiguration:%s"]}]}\n' \
-  "$VIDEO_RECORDER_S3_ACCESS_KEY" "$VIDEO_RECORDER_S3_SECRET_KEY" "$bucket" "$bucket" "$bucket" "$bucket" "$bucket" \
-  "$RECORDING_PROVISIONER_S3_ACCESS_KEY" "$RECORDING_PROVISIONER_S3_SECRET_KEY" "$bucket" "$bucket" "$bucket" > /config/s3.json
+printf '{"identities":[{"name":"video-recorder","credentials":[{"accessKey":"%s","secretKey":"%s"}],"actions":["Read:%s","Read:%s/*","Write:%s/*","List:%s","GetBucketObjectLockConfiguration:%s","GetObjectRetention:%s/*"]},{"name":"recording-provisioner","credentials":[{"accessKey":"%s","secretKey":"%s"}],"actions":["GetBucketObjectLockConfiguration:%s","PutBucketObjectLockConfiguration:%s"]}]}\n' \
+  "$VIDEO_RECORDER_S3_ACCESS_KEY" "$VIDEO_RECORDER_S3_SECRET_KEY" "$bucket" "$bucket" "$bucket" "$bucket" "$bucket" "$bucket" \
+  "$RECORDING_PROVISIONER_S3_ACCESS_KEY" "$RECORDING_PROVISIONER_S3_SECRET_KEY" "$bucket" "$bucket" > /config/s3.json
 chmod 0400 /config/s3.json
 chown 1000:1000 /config/s3.json

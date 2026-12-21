@@ -137,20 +137,44 @@ volume. Video segments are encrypted by the Recorder before they reach S3.
 `init.sh` creates separate S3 credentials for the Video Recorder and the one-shot
 `recording-provisioner`. On older installations, rerun `init-recording.sh`: it adds only missing
 credentials to `.env.recording`, preserves existing values and leaves `.env` untouched. The
-Video Recorder can read and write objects but cannot change bucket retention, delete buckets,
-delete versions or bypass Governance retention. The provisioner can inspect and set the bucket's
-Object Lock configuration; it has no object read/write, delete, bucket-delete or bypass permission.
+The Video Recorder can read/write objects and inspect retention metadata, but cannot change bucket
+retention, delete buckets or bypass Governance. Its object-write grant can issue S3 delete requests,
+but COMPLIANCE retention makes version-specific deletion fail until expiry; a key-only DELETE may
+create a delete marker, while the protected versions remain retrievable. The provisioner can inspect
+and set only the bucket's Object Lock configuration; it has no object read/write, delete,
+bucket-delete or bypass permission.
 
 SeaweedFS creates a new bucket with Object Lock enabled from its first creation. Its startup script
 checks the Filer path before creating a bucket because repeating `s3.bucket.create` on an existing
 SeaweedFS bucket can replace its metadata and remove versioning/Object Lock. Existing buckets are
-never silently upgraded: the provisioner fails closed if Object Lock or versioning is absent, or if
-the existing default retention differs from `VIDEO_RECORDING_RETENTION_DAYS` (365 days by default).
+never silently upgraded: the SeaweedFS startup guard and Recorder readiness fail closed if Object
+Lock or versioning is absent; the provisioner refuses an absent Object Lock configuration or a
+default-retention mismatch with `VIDEO_RECORDING_RETENTION_DAYS` (365 days by default).
 Such installations require an explicit migration plan; do not delete the old bucket or assume its
 historical objects have WORM protection. The Recorder refuses to start until the provisioner has
-verified Object Lock, versioning and the COMPLIANCE default retention. The production Compose
+verified Object Lock, versioning and the exact COMPLIANCE default retention. The production Compose
 profile does not fall back to a local KEK. Back up `seaweedfs-data` together with the Video Recorder
 PostgreSQL metadata and retain the Transit key independently.
+
+The opt-in integration test exercises the real S3 permissions and Object Lock behavior against a
+pre-provisioned disposable bucket:
+
+```sh
+S3_WORM_TEST_ENDPOINT=http://127.0.0.1:8333 \
+S3_WORM_TEST_BUCKET=openbastion-recordings \
+S3_WORM_TEST_PROVISIONER_ACCESS_KEY=... \
+S3_WORM_TEST_PROVISIONER_SECRET_KEY=... \
+S3_WORM_TEST_RECORDER_ACCESS_KEY=... \
+S3_WORM_TEST_RECORDER_SECRET_KEY=... \
+S3_WORM_TEST_RETENTION_DAYS=365 \
+go test ./services/recording-audit/video-recorder/internal/infrastructure \
+  -run '^TestSeaweedFSWORMComplianceIntegration$' -count=1
+```
+
+It checks that the provisioner cannot access objects, the Recorder cannot change retention or
+delete buckets, COMPLIANCE retention is applied to new versions, version-specific deletion and
+bypass are rejected, overwrites preserve earlier versions, and a key-only delete marker does not
+destroy the retained versions.
 
 ## Browser SSH terminal and Shadow observation (ADR-0201 / ADR-0215 / ADR-0205)
 
