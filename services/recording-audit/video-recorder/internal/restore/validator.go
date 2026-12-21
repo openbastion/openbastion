@@ -4,7 +4,6 @@ import (
  "context"
  "crypto/ed25519"
  "crypto/sha256"
- "crypto/ed25519"
  "encoding/json"
  "encoding/hex"
  "errors"
