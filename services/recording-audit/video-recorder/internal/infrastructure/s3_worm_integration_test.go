@@ -420,7 +420,10 @@ func createReadOnlyRestoreRole(t *testing.T, ctx context.Context, db *sql.DB, ds
 		t.Fatalf("creating read-only restore role: %v", err)
 	}
 	dropRole := func() {
-		_, _ = db.ExecContext(context.Background(), "DROP ROLE IF EXISTS "+pq.QuoteIdentifier(role))
+		roleID := pq.QuoteIdentifier(role)
+		_, _ = db.ExecContext(context.Background(), "REVOKE pg_monitor FROM "+roleID)
+		_, _ = db.ExecContext(context.Background(), "DROP OWNED BY "+roleID)
+		_, _ = db.ExecContext(context.Background(), "DROP ROLE IF EXISTS "+roleID)
 	}
 	var databaseName string
 	if err := db.QueryRowContext(ctx, "SELECT current_database()").Scan(&databaseName); err != nil {
