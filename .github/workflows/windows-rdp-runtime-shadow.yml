@@ -25,8 +25,8 @@ jobs:
           persist-credentials: false
       - name: Validate the immutable image reference and OEM bootstrap provenance before any image is pulled
         env:
-          IMAGE_REF_2019: ghcr.io/openbastion/iso-windows/windows-server-2019@sha256:9e1c950876cfc27b97940bc82a30beaaa894938edca859d4190169fe0216e17b
-          IMAGE_REF_2022: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:14dae1c3627f058700cddbb26e0089bd0ba9b900ec5f10c25228c2940ac82978
+          IMAGE_REF_2019: ghcr.io/openbastion/iso-windows/windows-server-2019@sha256:227774ca06dbd747f3827ce1072cb83df3dbb4ca08dbc4e583d4fe53ead8670f
+          IMAGE_REF_2022: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:6761a0bca00092d7a19988be816f6d72c0acb2a48406d649b3a0e489a4fc3437
         run: |
           set -euo pipefail
           ref_file=test/integration/testdata/rdp/windows/runtime-image.ref
@@ -39,9 +39,9 @@ jobs:
       matrix:
         include:
           - version: "2019"
-            image: ghcr.io/openbastion/iso-windows/windows-server-2019@sha256:9e1c950876cfc27b97940bc82a30beaaa894938edca859d4190169fe0216e17b
+            image: ghcr.io/openbastion/iso-windows/windows-server-2019@sha256:227774ca06dbd747f3827ce1072cb83df3dbb4ca08dbc4e583d4fe53ead8670f
           - version: "2022"
-            image: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:14dae1c3627f058700cddbb26e0089bd0ba9b900ec5f10c25228c2940ac82978
+            image: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:6761a0bca00092d7a19988be816f6d72c0acb2a48406d649b3a0e489a4fc3437
     name: Shadow RDP against preinstalled Windows Server ${{ matrix.version }} service
     runs-on: ubuntu-24.04
     timeout-minutes: 90

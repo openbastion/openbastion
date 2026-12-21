@@ -1,7 +1,9 @@
-# Windows Server runtime service images used by the canonical RDP workflow and the runtime shadow canary.
-# Server 2019 en-US: built from OpenBastion commit cc8d38874fb44ae20c60f63437d71b15a8f00899 (console bootstrap) in iso-windows run #50789249404.
-# Server 2022 en-US: built from OpenBastion OEM bootstrap commit cc8d38874fb44ae20c60f63437d71b15a8f00899 (console bootstrap) in iso-windows run #50789254669.
-# Server 2022 fr-FR keyboard profile: built from OpenBastion commit cc8d38874fb44ae20c60f63437d71b15a8f00899 (console bootstrap) in iso-windows run #50789260774; iso-windows PR #5 is merged.
-2019 en-US ghcr.io/openbastion/iso-windows/windows-server-2019@sha256:9e1c950876cfc27b97940bc82a30beaaa894938edca859d4190169fe0216e17b cc8d38874fb44ae20c60f63437d71b15a8f00899
-2022 en-US ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:14dae1c3627f058700cddbb26e0089bd0ba9b900ec5f10c25228c2940ac82978 cc8d38874fb44ae20c60f63437d71b15a8f00899
-2022 fr-FR ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:450f59272c172cf939cb9a84dca1fc8ced0fe590edcd9da35adb803e711f89cc cc8d38874fb44ae20c60f63437d71b15a8f00899
+# Windows Server runtime service images. Generic en-US profiles are used by the canonical workflow and shadow canary; fr-FR and Kerberos are canonical-only.
+# Server 2019 en-US: rebuilt from OpenBastion commit 8a735b6eeab0d8b72029b9e4750afcff746c92bc in iso-windows run #50825159343.
+# Server 2022 en-US: rebuilt from OpenBastion commit 8a735b6eeab0d8b72029b9e4750afcff746c92bc in iso-windows run #50825165478.
+# Server 2022 fr-FR keyboard profile: rebuilt from OpenBastion commit 8a735b6eeab0d8b72029b9e4750afcff746c92bc in iso-windows run #50825171514.
+# Server 2022 Kerberos domain-controller profile: built from the same commit in iso-windows run #50825115227; AD DS readiness and KDC TCP/88 smoke test passed.
+2019 en-US ghcr.io/openbastion/iso-windows/windows-server-2019@sha256:227774ca06dbd747f3827ce1072cb83df3dbb4ca08dbc4e583d4fe53ead8670f 8a735b6eeab0d8b72029b9e4750afcff746c92bc
+2022 en-US ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:6761a0bca00092d7a19988be816f6d72c0acb2a48406d649b3a0e489a4fc3437 8a735b6eeab0d8b72029b9e4750afcff746c92bc
+2022 fr-FR ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:81b0df5334c46471a76668a25b639af9b1e418b7029790f99d996497dd86ee08 8a735b6eeab0d8b72029b9e4750afcff746c92bc
+2022 kerberos ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:a99adcfcd0ac4a68c7cc7bda98937ab3abb11fd07c529cdb1ddc75db3001f10a 8a735b6eeab0d8b72029b9e4750afcff746c92bc
