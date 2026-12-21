@@ -199,7 +199,12 @@ func readBoundedFile(path string, limit int64) ([]byte, error) {
 }
 
 func readHexKeyFile(path string, requirePrivate bool) ([]byte, error) {
-	info, err := os.Stat(path)
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	info, err := file.Stat()
 	if err != nil {
 		return nil, err
 	}
@@ -209,13 +214,16 @@ func readHexKeyFile(path string, requirePrivate bool) ([]byte, error) {
 	if requirePrivate && info.Mode().Perm()&0o077 != 0 {
 		return nil, fmt.Errorf("private key file permissions must be 0600 or stricter, got %#o", info.Mode().Perm())
 	}
-	raw, err := readBoundedFile(path, 256)
+	raw, err := io.ReadAll(io.LimitReader(file, 257))
 	if err != nil {
 		return nil, err
 	}
+	if len(raw) > 256 {
+		return nil, errors.New("key file exceeds 256 bytes")
+	}
 	key, err := hex.DecodeString(strings.TrimSpace(string(raw)))
 	if err != nil {
-		return nil, errors.New("key file must contain lowercase or uppercase hexadecimal only")
+		return nil, errors.New("key file must contain hexadecimal only")
 	}
 	return key, nil
 }
