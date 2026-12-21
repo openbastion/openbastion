@@ -1,0 +1,62 @@
+package restore
+
+import (
+ "context"
+ "crypto/sha256"
+ "encoding/hex"
+ "errors"
+ "fmt"
+ "sort"
+)
+
+type FindingCode string
+const (
+ FindingValid FindingCode="valid"
+ FindingMissingVersion FindingCode="missing_version"
+ FindingDigestMismatch FindingCode="digest_mismatch"
+ FindingManifestMismatch FindingCode="manifest_mismatch"
+ FindingCheckpointMissing FindingCode="checkpoint_missing"
+ FindingCheckpointMismatch FindingCode="checkpoint_mismatch"
+ FindingKeyUnavailable FindingCode="key_unavailable"
+ FindingLegacyUnverified FindingCode="legacy_unverified"
+)
+
+type Finding struct { Code FindingCode `json:"code"`; ObjectKey string `json:"object_key,omitempty"`; VersionID string `json:"version_id,omitempty"`; Reference string `json:"reference,omitempty"`; Detail string `json:"detail"` }
+type Report struct { ManifestID string `json:"manifest_id"`; Valid bool `json:"valid"`; CheckedObjects int `json:"checked_objects"`; Findings []Finding `json:"findings"` }
+
+type ObjectReader interface { ReadVersion(context.Context,string,string)([]byte,error) }
+type SegmentCatalog interface { ReferencedVersions(context.Context)(map[string]string,[]LegacyReference,error) }
+type ProofReader interface { VerifyProof(context.Context,ExternalProof) error }
+type KeyAvailability interface { VerifyKeyVersion(context.Context,KeyVersion) error }
+type LegacyReference struct { ObjectKey string; SessionID string; Reason string }
+
+func sha256Hex(b []byte) string { s:=sha256.Sum256(b); return hex.EncodeToString(s[:]) }
+
+type Validator struct { Objects ObjectReader; Catalog SegmentCatalog; Proofs ProofReader; Keys KeyAvailability }
+
+func (v Validator) Validate(ctx context.Context,m Manifest,publicKey []byte)(Report,error) {
+ report:=Report{ManifestID:m.ManifestID,Findings:make([]Finding,0)}
+ if err:=m.Verify(publicKey);err!=nil { report.Findings=append(report.Findings,Finding{Code:FindingManifestMismatch,Detail:"manifest signature or structure is invalid"});return report,nil }
+ if v.Objects==nil||v.Catalog==nil||v.Proofs==nil||v.Keys==nil{return report,errors.New("restore validator dependencies are incomplete")}
+ refs,legacy,err:=v.Catalog.ReferencedVersions(ctx);if err!=nil{return report,fmt.Errorf("loading restored PostgreSQL references: %w",err)}
+ report.CheckedObjects=len(m.Objects)
+ seen:=make(map[string]struct{},len(m.Objects))
+ for _,o:=range m.Objects {
+  id:=o.ObjectKey+"\x00"+o.VersionID;seen[id]=struct{}{}
+  digest,ok:=refs[id];if !ok { report.Findings=append(report.Findings,Finding{Code:FindingMissingVersion,ObjectKey:o.ObjectKey,VersionID:o.VersionID,Detail:"manifest object version is not referenced by restored PostgreSQL"});continue }
+  if digest!=o.SHA256Ciphertext { report.Findings=append(report.Findings,Finding{Code:FindingManifestMismatch,ObjectKey:o.ObjectKey,VersionID:o.VersionID,Detail:"PostgreSQL ciphertext digest differs from signed manifest"});continue }
+  data,readErr:=v.Objects.ReadVersion(ctx,o.ObjectKey,o.VersionID)
+  if readErr!=nil { report.Findings=append(report.Findings,Finding{Code:FindingMissingVersion,ObjectKey:o.ObjectKey,VersionID:o.VersionID,Detail:"exact S3 object version is missing or unreadable"});continue }
+  sum:=sha256Hex(data);if sum!=o.SHA256Ciphertext {report.Findings=append(report.Findings,Finding{Code:FindingDigestMismatch,ObjectKey:o.ObjectKey,VersionID:o.VersionID,Detail:"exact S3 version ciphertext digest differs from manifest"});continue}
+ }
+ for id:=range refs {if _,ok:=seen[id];!ok {report.Findings=append(report.Findings,Finding{Code:FindingManifestMismatch,Reference:id,Detail:"PostgreSQL references a version absent from signed manifest"})}}
+ for _,p:=range m.ExternalProofs {if err:=v.Proofs.VerifyProof(ctx,p);err!=nil{code:=FindingCheckpointMismatch;if errors.Is(err,ErrProofMissing){code=FindingCheckpointMissing};report.Findings=append(report.Findings,Finding{Code:code,Reference:p.Reference,Detail:"external proof could not be verified"})}}
+ for _,k:=range m.KeyVersions {if err:=v.Keys.VerifyKeyVersion(ctx,k);err!=nil{report.Findings=append(report.Findings,Finding{Code:FindingKeyUnavailable,Reference:k.Provider+":"+k.KeyID+":"+k.Version,Detail:"required historical key version is unavailable"})}}
+ for _,l:=range legacy {report.Findings=append(report.Findings,Finding{Code:FindingLegacyUnverified,ObjectKey:l.ObjectKey,Reference:l.SessionID,Detail:"legacy recording has no exact S3 VersionId; it is not WORM-verified"})}
+ sort.Slice(report.Findings,func(i,j int)bool{a,b:=report.Findings[i],report.Findings[j];if a.Code==b.Code{return a.ObjectKey+a.VersionID+a.Reference<b.ObjectKey+b.VersionID+b.Reference};return a.Code<b.Code})
+ report.Valid=len(report.Findings)==0
+ if len(report.Findings)==0 {report.Findings=append(report.Findings,Finding{Code:FindingValid,Detail:"all signed manifest, PostgreSQL, exact S3 versions, checkpoints and key references verified"})}
+ return report,nil
+}
+
+var ErrProofMissing=errors.New("external proof missing")
