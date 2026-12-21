@@ -315,6 +315,9 @@ func (s *S3ObjectStore) Ready(ctx context.Context) error {
 // ConfigureDefaultRetention is restricted to the separate recording-provisioner identity.
 // It initializes an absent policy once and refuses to silently change an existing policy.
 func (s *S3ObjectStore) ConfigureDefaultRetention(ctx context.Context, days uint) error {
+	if s.readOnly {
+		return errors.New("read-only restore object store cannot configure bucket retention")
+	}
 	if days == 0 || days > 36500 {
 		return errors.New("recording retention days must be between 1 and 36500")
 	}
