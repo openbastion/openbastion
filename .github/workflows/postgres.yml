@@ -309,11 +309,11 @@ jobs:
       - name: Video restore manifest and fail-closed validator unit tests
         run: GOWORK=$PWD/go.work go test ./services/recording-audit/video-recorder/internal/restore -count=1
       - name: Compile PostgreSQL and S3 restore adapters
-        run: GOWORK=$PWD/go.work go test -run '^        shell: bash
-        run: |
-          source "$RUNNER_TEMP/postgres-test-env.sh"
-          deploy/docker-compose/test-video-recorder-worm.sh
- ./services/recording-audit/video-recorder/internal/infrastructure
+        run: GOWORK=$PWD/go.work go test -run=^$ ./services/recording-audit/video-recorder/internal/infrastructure
+      - name: Compile read-only restore CLI
+        run: GOWORK=$PWD/go.work go test -run=^$ ./services/recording-audit/video-recorder/cmd/video-recorder
+      - name: Test historical Transit key-version lookup
+        run: GOWORK=$PWD/go.work go test ./pkg/transit -run=TestKeyVersionAvailableRequiresRetainedExactVersion -count=1
       - name: Real SeaweedFS WORM permissions and SIGKILL recovery
         shell: bash
         run: |
