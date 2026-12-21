@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { portalHomeClass, portalResourcesClass } from "./portal-classes";
+import { portalHomeClass, portalIdentityClass, portalResourcesClass } from "./portal-classes";
 
 // Every page of the portal draws its content in a shared surface (surfaceClass) with one of two
 // layout classes. The surface carries no padding of its own: without the padding of those layout
@@ -25,5 +25,13 @@ describe("portal page surfaces", () => {
     const pairs = pages.flatMap((f) => [...fs.readFileSync(`${cwd}/src/${f}`, "utf8").matchAll(/\$\{surfaceClass\} \$\{(\w+)\}/g)].map((m) => m[1]));
     expect(pairs.length).toBeGreaterThan(0);
     expect(new Set(pairs)).toEqual(new Set(["portalHomeClass", "portalResourcesClass"]));
+  });
+
+  // A `max-content` first column and a `1fr` second one cannot shrink below their content: at 375 px
+  // the profile's long labels ("Application d'authentification") pushed the whole surface 16 px past
+  // the right edge (measured in the browser). The label column gives way, the value column keeps the
+  // minimum its badges need; on a wide screen both still take their max-content and the free space.
+  it("keeps the identity list inside the page on a phone", () => {
+    expect(portalIdentityClass).toContain("[minmax(0,max-content)_minmax(auto,1fr)]");
   });
 });

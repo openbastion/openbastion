@@ -1,3 +1,5 @@
+import { cn, skipLinkClass } from "@openbastion/ui";
+
 // The User Portal's own layout, in Tailwind utilities on the design tokens (ADR-0167, family 44).
 // Each string is the `.portal-*` rule of the former `src/app/portal.css` it replaces, declaration
 // for declaration: same properties, same values, same tokens. A rule that reached a descendant is a
@@ -11,6 +13,30 @@
 //
 // The elements a test or the browser tests select by carry a `data-slot`, not one of these classes
 // (ADR-0167, decision 3): `resource-card-foot`, `resume-grid`, `terminal-body`, `terminal-main`.
+//
+// The navigation chrome is written here too — the skip link, the phone's bar, the one control it
+// holds and the trail it carries — so a width change is made in one place. The bar and the drawer
+// share one boundary: the bar exists below 761 px, the width at which the shared sidebar stops being
+// a drawer (`AppSidebar`, `max-width: 760px`). A guard keeps the pair together
+// (`portal-navigation.test.ts`), and keeps `PortalShell` free of any class written in place.
+
+// Below 761 px only: there the shared sidebar is a drawer, and this bar holds the one control that
+// opens it. Wide screens keep the validated layout, which has no top bar.
+export const portalMobileHeaderClass = "[@media(min-width:761px)]:hidden";
+
+export const portalHeaderTrailClass = "flex min-w-0 items-center gap-2 text-sm";
+
+export const portalHeaderTrailBrandClass = "font-semibold";
+
+export const portalHeaderTrailSeparatorClass = "text-fg-tertiary";
+
+export const portalHeaderTrailCurrentClass = "min-w-0 truncate";
+
+export const portalMobileMenuButtonClass = "inline-flex h-10 w-10 items-center justify-center rounded-sm border border-edge bg-surface text-fg [&:hover]:bg-surface-muted";
+
+// The portal places its skip link out of the viewport to the left, and brings it in on focus, under
+// the shared link's colours (ADR-0167, family 19; these were the portal's own .skip-link rules).
+export const portalSkipLinkClass = cn(skipLinkClass, "absolute left-[-9999px] [&:focus]:left-[var(--ob-space-4,1rem)] [&:focus]:top-[var(--ob-space-4,1rem)] [&:focus]:z-[10]");
 
 export const portalHomeLayoutClass = "grid gap-4 [align-items:start]";
 
@@ -18,7 +44,12 @@ export const portalHomeClass = "grid gap-4 max-w-[48rem] py-5 px-6";
 
 export const portalResourcesClass = "grid gap-4 py-5 px-6 [&_code]:[overflow-wrap:anywhere]";
 
-export const portalIdentityClass = "grid grid-cols-[max-content_1fr] gap-x-4 gap-y-2 m-0 [&_dt]:font-[600] [&_dd]:m-0 [&_dd]:[overflow-wrap:anywhere]";
+// The label column may shrink below its max-content (`minmax(0, max-content)`) and the value column
+// keeps its own content's minimum (`minmax(auto, 1fr)`): the profile's long labels ("Application
+// d'authentification") wrap instead of pushing the surface 16 px past the right edge at 375 px, and
+// the badges of the value column, which cannot wrap, stay whole. On a wide screen both tracks still
+// take their max-content and the free space, so the rendering there does not change.
+export const portalIdentityClass = "grid grid-cols-[minmax(0,max-content)_minmax(auto,1fr)] gap-x-4 gap-y-2 m-0 [&_dt]:font-[600] [&_dd]:m-0 [&_dd]:[overflow-wrap:anywhere]";
 
 export const portalSidebarFooterClass = "grid gap-2 [&_label>span]:text-chrome-muted [&_[data-variant=ghost]]:text-chrome-muted";
 
