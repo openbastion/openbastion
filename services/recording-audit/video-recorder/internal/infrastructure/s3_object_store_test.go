@@ -50,4 +50,7 @@ func TestReadOnlyRestoreStoreRejectsMutations(t *testing.T) {
 	if err := store.EnsureBucket(context.Background()); err == nil {
 		t.Fatal("read-only restore store accepted bucket mutation")
 	}
+	if err := store.ConfigureDefaultRetention(context.Background(), 365); err == nil {
+		t.Fatal("read-only restore store accepted retention mutation")
+	}
 }
