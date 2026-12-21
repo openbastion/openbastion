@@ -1,6 +1,6 @@
 # ADR-0220 — Les segments vidéo sont préparés par une intention durable avant écriture S3
 
-**Statut** `Proposé` · 21 décembre 2026 · décision en attente du propriétaire du projet
+**Statut** `Accepté` · 21 décembre 2026 · décision du propriétaire du projet
 
 ## Contexte
 
@@ -10,7 +10,7 @@ Un test d'intégration réel a maintenant tué un sous-processus par `SIGKILL` a
 
 L'objectif de cette décision est de rendre récupérable cette fenêtre de crash, sans stocker de plaintext ou de ciphertext dans PostgreSQL, sans autoriser la suppression d'une version Compliance et sans introduire de fallback vers la dernière version S3.
 
-## Décision proposée
+## Décision
 
 1. **Créer une intention durable avant tout PUT S3.** Après validation, sérialisation et chiffrement du segment, le Recorder calcule le SHA-256 du ciphertext, génère une clé d'objet aléatoire et insère une ligne `pending` dans `video_recording_segment_intents`. La transaction vérifie que l'enregistrement est `incomplete`, que la séquence attendue est la suivante et qu'aucune autre intention active ne réserve cette séquence.
 
