@@ -106,7 +106,7 @@ func (v Validator) Validate(ctx context.Context,m Manifest,publicKey []byte)(Rep
  for _,p:=range m.ExternalProofs {if err:=v.Proofs.VerifyProof(ctx,p);err!=nil{code:=FindingCheckpointMismatch;if errors.Is(err,ErrProofMissing){code=FindingCheckpointMissing};report.Findings=append(report.Findings,Finding{Code:code,Reference:p.Reference,Detail:"external proof could not be verified"})}}
  for _,k:=range m.KeyVersions {if err:=v.Keys.VerifyKeyVersion(ctx,k);err!=nil{report.Findings=append(report.Findings,Finding{Code:FindingKeyUnavailable,Reference:k.Provider+":"+k.KeyID+":"+k.Version,Detail:"required historical key version is unavailable"})}}
  for _,l:=range legacy {report.Findings=append(report.Findings,Finding{Code:FindingLegacyUnverified,ObjectKey:l.ObjectKey,Reference:l.SessionID,Detail:"legacy recording has no exact S3 VersionId; it is not WORM-verified"})}
- sort.Slice(report.Findings,func(i,j int)bool{a,b:=report.Findings[i],report.Findings[j];if a.Code==b.Code{return a.ObjectKey+a.VersionID+a.Reference<b.ObjectKey+b.VersionID+b.Reference};return a.Code<b.Code})
+ sort.Slice(report.Findings,func(i,j int)bool{a,b:=report.Findings[i],report.Findings[j];left:=strings.Join([]string{string(a.Code),a.ObjectKey,a.VersionID,a.Reference,a.Detail},string(rune(0)));right:=strings.Join([]string{string(b.Code),b.ObjectKey,b.VersionID,b.Reference,b.Detail},string(rune(0)));return left<right})
  report.Valid=len(report.Findings)==0
  if len(report.Findings)==0 {report.Findings=append(report.Findings,Finding{Code:FindingValid,Detail:"all signed manifest, PostgreSQL, exact S3 versions, checkpoints and key references verified"})}
  return report,nil
