@@ -13,6 +13,8 @@ package integration_test
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -65,10 +67,20 @@ func runUntilExit(t *testing.T, root, bin string, env ...string) string {
 
 // auditSpy forwards everything to the real Audit Service and remembers the
 // events that went through it.
+type recordingCheckpointStub struct {
+	digest        string
+	eventID       string
+	recordingKind string
+	sessionID     string
+	lastSequence  int64
+	headMAC       string
+}
+
 type auditSpy struct {
-	baseURL string
-	mu      sync.Mutex
-	events  []spiedEvent
+	baseURL     string
+	checkpoints map[string]recordingCheckpointStub
+	mu          sync.Mutex
+	events      []spiedEvent
 	// down makes the spy answer 503 to every emit-event, without forwarding it and without
 	// remembering it: the Audit Service, for whoever asks, is not there.
 	down bool
@@ -126,9 +138,72 @@ func startAuditSpy(t *testing.T, upstream string) *auditSpy {
 	if err != nil {
 		t.Fatal(err)
 	}
-	spy := &auditSpy{}
+	spy := &auditSpy{checkpoints: make(map[string]recordingCheckpointStub)}
 	proxy := httputil.NewSingleHostReverseProxy(target)
 	srv := newLocalServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// The recording-search flows run in the package's explicit INTERNAL_TLS=disabled
+		// development harness. Checkpoint provenance itself is covered by the dedicated
+		// mTLS/Audit Service tests; this stateful contract stub keeps these search tests
+		// focused on encrypted search, authorization and audited reads without weakening
+		// the production Audit Service allowlist.
+		if r.Method == http.MethodPost && r.URL.Path == "/audit/v1/recording-checkpoints" {
+			var req struct {
+				OperationID   string `json:"operation_id"`
+				RecordingKind string `json:"recording_kind"`
+				SessionID     string `json:"session_id"`
+				LastSequence  int64  `json:"last_sequence"`
+				HeadMAC       string `json:"head_mac"`
+			}
+			if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2<<10)).Decode(&req); err != nil || req.OperationID == "" || req.SessionID == "" || req.HeadMAC == "" {
+				http.Error(w, "invalid checkpoint", http.StatusBadRequest)
+				return
+			}
+			body, _ := json.Marshal(req)
+			digest := sha256.Sum256(body)
+			encoded := hex.EncodeToString(digest[:])
+			spy.mu.Lock()
+			prior, exists := spy.checkpoints[req.OperationID]
+			if exists && prior.digest != encoded {
+				spy.mu.Unlock()
+				http.Error(w, "operation id conflict", http.StatusConflict)
+				return
+			}
+			if !exists {
+				prior = recordingCheckpointStub{digest: encoded, eventID: "checkpoint-" + encoded, recordingKind: req.RecordingKind, sessionID: req.SessionID, lastSequence: req.LastSequence, headMAC: req.HeadMAC}
+				spy.checkpoints[req.OperationID] = prior
+			}
+			spy.mu.Unlock()
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]string{"event_id": prior.eventID})
+			return
+		}
+		if r.Method == http.MethodPost && r.URL.Path == "/audit/v1/recording-checkpoints/verify" {
+			var req struct {
+				RecordingKind string `json:"recording_kind"`
+				SessionID     string `json:"session_id"`
+				LastSequence  int64  `json:"last_sequence"`
+				HeadMAC       string `json:"head_mac"`
+			}
+			if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2<<10)).Decode(&req); err != nil {
+				http.Error(w, "invalid checkpoint", http.StatusBadRequest)
+				return
+			}
+			spy.mu.Lock()
+			valid := false
+			for _, cp := range spy.checkpoints {
+				if cp.recordingKind == req.RecordingKind && cp.sessionID == req.SessionID && cp.lastSequence == req.LastSequence && cp.headMAC == req.HeadMAC {
+					valid = true
+					break
+				}
+			}
+			spy.mu.Unlock()
+			if !valid {
+				http.Error(w, "checkpoint mismatch", http.StatusConflict)
+				return
+			}
+			w.WriteHeader(http.StatusOK)
+			return
+		}
 		if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/emit-event") {
 			if spy.isDown() {
 				http.Error(w, "audit down (the spy says so)", http.StatusServiceUnavailable)

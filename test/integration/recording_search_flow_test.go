@@ -253,10 +253,11 @@ func TestRecordingSearch_AtTheBoundOf200Sessions_WithRealTransit_IsMeasured(t *t
 	authzBin := buildBinary(t, root, "./services/access/authorization/cmd/authorization", "authorization-80t")
 	recorderBin := buildBinary(t, root, "./services/recording-audit/command-recorder/cmd/command-recorder", "command-recorder-80t")
 	audit := startService(t, root, auditBin, "19871")
+	spy := startAuditSpy(t, audit.baseURL)
 	authz := startService(t, root, authzBin, "19872")
 	key := writeFile(t, t.TempDir(), "search-key", strings.Repeat("6b", 32), 0o600)
 	started := time.Now().UTC()
-	recorder := startService(t, root, recorderBin, "19873", "AUTHORIZATION_URL="+authz.baseURL, "AUDIT_URL="+audit.baseURL, "DATABASE_URL="+dsn,
+	recorder := startService(t, root, recorderBin, "19873", "AUTHORIZATION_URL="+authz.baseURL, "AUDIT_URL="+spy.baseURL, "DATABASE_URL="+dsn,
 		"TRANSIT_ADDR="+bao.addr, "TRANSIT_KEY=openbastion-vault", "TRANSIT_TOKEN_FILE="+tokenFile, "SEARCH_AUDIT_KEY_FILE="+key)
 	authzCreatePolicy(t, authz.baseURL, []string{"platform-admin"}, "measure-auditor", "recording:session:*", "allow")
 
