@@ -16,7 +16,6 @@ const sheets = [
   `${cwd}/../packages/design-tokens/tailwind.css`,
   `${cwd}/src/app/tailwind.css`,
   `${cwd}/../user-portal/src/app/tailwind.css`,
-  `${cwd}/../user-portal/src/app/portal.css`,
 ];
 const roots = [`${cwd}/src`, `${cwd}/../user-portal/src`, `${cwd}/../packages/ui/src`, `${cwd}/../packages/screen/src`, `${cwd}/../packages/auth-ui/src`];
 

@@ -5,6 +5,7 @@ import { text } from "../../shared/text";
 import { MyDevices } from "./MyDevices";
 import { MyRecoveryCodes } from "./MyRecoveryCodes";
 import { loadProfile, type Profile as ProfileData } from "./profile";
+import { portalIdentityClass, portalResourcesClass, portalSectionHeadClass } from "../../app/portal-classes";
 
 // The portal's profile (ADR-0163 § 4, UP-06): the caller's identity as the server knows it now,
 // and the state of their second factor. The portal enrolls and revokes nothing (§ 5); the page says
@@ -34,8 +35,8 @@ export function Profile({ api, me, onSignOut }: { api: Api; me: string; onSignOu
 
   const t = text.profile;
   return (
-    <section className={`${surfaceClass} portal-resources`} aria-labelledby="portal-profile-title" aria-busy={view.phase === "loading"}>
-      <div className="portal-section-head">
+    <section className={`${surfaceClass} ${portalResourcesClass}`} aria-labelledby="portal-profile-title" aria-busy={view.phase === "loading"}>
+      <div className={portalSectionHeadClass}>
         <h1 id="portal-profile-title">{t.title}</h1>
         <Button type="button" variant="secondary" disabled={view.phase === "loading"} onClick={load}>{text.resources.reload}</Button>
       </div>
@@ -47,7 +48,7 @@ export function Profile({ api, me, onSignOut }: { api: Api; me: string; onSignOu
       {view.phase === "ready" ? (
         <>
           <h2>{t.identity}</h2>
-          <dl className="portal-identity">
+          <dl className={portalIdentityClass}>
             <dt>{t.displayName}</dt><dd>{view.profile.displayName || "—"}</dd>
             <dt>{t.username}</dt><dd><code>{view.profile.username}</code></dd>
             <dt>{t.id}</dt><dd><code>{view.profile.id}</code></dd>
@@ -55,7 +56,7 @@ export function Profile({ api, me, onSignOut }: { api: Api; me: string; onSignOu
             <dt>{t.roles}</dt><dd>{view.profile.roles.length === 0 ? text.home.noRole : view.profile.roles.map((r) => <Badge key={r} tone="neutral">{r}</Badge>)}</dd>
           </dl>
           <h2>{t.secondFactor}</h2>
-          <dl className="portal-identity">
+          <dl className={portalIdentityClass}>
             <dt>{t.totp}</dt><dd>{view.profile.mfa.totp ? <Badge tone="success">{t.configured}</Badge> : <Badge tone="neutral">{t.notConfigured}</Badge>}</dd>
             <dt>{t.keys}</dt><dd>{view.profile.mfa.securityKeys.length === 0 ? t.noKey : t.keyCount(view.profile.mfa.securityKeys.length)}</dd>
           </dl>

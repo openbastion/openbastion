@@ -42,7 +42,12 @@ export const appSidebarClass = [
   "[@media(max-width:760px)]:top-[4rem] [@media(max-width:760px)]:z-[41] [@media(max-width:760px)]:max-h-[calc(100vh-4rem)] [@media(max-width:760px)]:w-[min(19rem,calc(100vw-3rem))]",
   "[@media(max-width:760px)]:[box-shadow:var(--shadow)] [@media(max-width:760px)]:invisible [@media(max-width:760px)]:[transform:translateX(-105%)]",
   "[@media(max-width:760px)]:[.mobile-navigation-open_&]:visible [@media(max-width:760px)]:[.mobile-navigation-open_&]:[transform:translateX(0)]",
-  "[@media(max-width:760px)_and_(prefers-reduced-motion:no-preference)]:[transition:transform_180ms_var(--ease),visibility_180ms] motion-reduce:[transition:none]",
+  // `visibility` waits only on the way out. While opening, the drawer must be visible in the frame it
+  // renders: AppMobileNavigation moves the focus onto its first control in an effect, and the browser
+  // refuses a focus on a `visibility: hidden` element — measured, the focus stayed on the page and only
+  // landed once the transition had ended.
+  "[@media(max-width:760px)_and_(prefers-reduced-motion:no-preference)]:[transition:transform_180ms_var(--ease),visibility_0s_linear_180ms]",
+  "[@media(max-width:760px)_and_(prefers-reduced-motion:no-preference)]:[.mobile-navigation-open_&]:[transition:transform_180ms_var(--ease),visibility_0s] motion-reduce:[transition:none]",
   "[&_:focus-visible]:[outline-color:var(--ob-color-chrome-accent)]",
 ].join(" ");
 
