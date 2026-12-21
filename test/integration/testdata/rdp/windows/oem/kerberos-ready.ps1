@@ -33,4 +33,4 @@ New-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Lsa\MSV1_0' -Name Restr
 setspn -L $env:COMPUTERNAME 2>&1 | Out-File $log -Append -Encoding utf8
 Copy-Item $log 'C:\OEM\rdp-events\kerberos-ready.log' -Force -ErrorAction SilentlyContinue
 # Once: a later restart of this machine does not run the readiness task again.
-Unregister-ScheduledTask -TaskName 'OpenBastionRdpReady' -Confirm:$false
+Unregister-ScheduledTask -TaskName 'OpenBastionRdpReady' -Confirm:$false -ErrorAction SilentlyContinue

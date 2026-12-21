@@ -9,6 +9,10 @@
 # Until then the target presents the base image's own certificate, which no run pins: a clone
 # that did not take this run's certificate is never taken for ready.
 $ErrorActionPreference = 'Stop'
+if (Test-Path -LiteralPath 'C:\OEM\base') {
+  Write-Output 'run-setup: base image build in progress; per-run setup is deferred until clone startup'
+  exit 0
+}
 . 'C:\OEM\rdp-session-utils.ps1'
 $events = 'C:\OEM\rdp-events'
 New-Item -ItemType Directory -Force $events | Out-Null
@@ -193,6 +197,12 @@ try {
   $session = if (Test-Path -LiteralPath $sessionFile) { (Get-Content $sessionFile -Raw).Trim() } else { 'none' }
   if ($session -notin @('none', 'console')) { throw "unsupported session profile: $session" }
   Set-LocalUser -Name 'operator' -Password (ConvertTo-SecureString $password -AsPlainText -Force)
+
+  if (Test-Path -LiteralPath 'C:\OEM\domain') {
+    $step = 'setting this run’s Kerberos test-user credential'
+    & 'C:\OEM\kerberos-clone-setup.ps1' -PasswordFile (Join-Path $local 'kerberos-password')
+    Say 'per-run Kerberos test-user credential configured and consumed'
+  }
 
   $step = 'importing the certificate'
   $pfxPassword = ConvertTo-SecureString (Get-Content (Join-Path $local 'rdp.pfx.pass') -Raw).Trim() -AsPlainText -Force
