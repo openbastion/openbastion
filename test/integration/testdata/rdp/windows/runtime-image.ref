@@ -1,9 +1,10 @@
-# Windows Server runtime service images; generic profiles are consumed by canonical and shadow workflows.
-# Server 2019 en-US: built from OpenBastion commit fb1f6db9a56d2d71575902f6d50ce7f30ddb1598 in iso-windows run #50834861786.
-# Server 2022 en-US: built from OpenBastion OEM bootstrap commit fb1f6db9a56d2d71575902f6d50ce7f30ddb1598 in iso-windows run #50834870142.
-# Server 2022 fr-FR keyboard profile: built from OpenBastion commit fb1f6db9a56d2d71575902f6d50ce7f30ddb1598 in iso-windows run #50834876891.
-# Kerberos-only Server 2022 AD DS profile: built from OpenBastion commit fb1f6db9a56d2d71575902f6d50ce7f30ddb1598 in iso-windows run #50834883031; AD DS and KDC TCP/88 smoke tests passed.
-2019 en-US ghcr.io/openbastion/iso-windows/windows-server-2019@sha256:81944644610bf50fbf1b4160651dd699c4ac76dc2814508d86435ddd9714bc56 fb1f6db9a56d2d71575902f6d50ce7f30ddb1598
-2022 en-US ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:8826468a6a99bf9b7f34d34e45ba352c65efd7e55c3588428c4aca2660a60b22 fb1f6db9a56d2d71575902f6d50ce7f30ddb1598
-2022 fr-FR ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:694b979455d7f878a9d10e7de8df7f4b1974af6d5a41fe41f3eea5bfe0f7286e fb1f6db9a56d2d71575902f6d50ce7f30ddb1598
-2022 kerberos ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:f06db42d6782ff008db0d374e8a36f88900c23726f3ff4bbcb6f216dbf7e4585 fb1f6db9a56d2d71575902f6d50ce7f30ddb1598
+# Windows Server runtime service images; generic profiles and Kerberos are consumed by canonical and shadow workflows.
+# All four images were rebuilt from OpenBastion commit c2f83b86e13f83c6b3cb992d008a01b2bcdd3fd1.
+# Server 2019 en-US: built from OpenBastion commit c2f83b86e13f83c6b3cb992d008a01b2bcdd3fd1 in iso-windows run #50862031691.
+# Server 2022 en-US: built from OpenBastion OEM bootstrap commit c2f83b86e13f83c6b3cb992d008a01b2bcdd3fd1 in iso-windows run #50862038910.
+# Server 2022 fr-FR keyboard profile: built from OpenBastion commit c2f83b86e13f83c6b3cb992d008a01b2bcdd3fd1 in iso-windows run #50862046356.
+# Kerberos-only Server 2022 AD DS profile: iso-windows run #50862054352; AD DS and KDC TCP/88 smoke tests passed.
+2019 en-US ghcr.io/openbastion/iso-windows/windows-server-2019@sha256:fbb689f06633c955fccafb62c247c9ba9bc188ddb1485394d27f6384b07662ba c2f83b86e13f83c6b3cb992d008a01b2bcdd3fd1
+2022 en-US ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:37b5ba8a387adf0bab7fd492deaa292223515372dc0f69fa6eee1f2e643b166e c2f83b86e13f83c6b3cb992d008a01b2bcdd3fd1
+2022 fr-FR ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:0b2455fd4a1a833ad22e1d83706adcc8e581cbc7d2ec263670ac910c0b0833b6 c2f83b86e13f83c6b3cb992d008a01b2bcdd3fd1
+2022 kerberos ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:eb2b8ca716f941c4eba2e12887cdb544f08256efdbbab8719dd8a5f39adaa769 c2f83b86e13f83c6b3cb992d008a01b2bcdd3fd1
