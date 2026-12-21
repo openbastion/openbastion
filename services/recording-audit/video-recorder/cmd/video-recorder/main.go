@@ -102,6 +102,8 @@ func runService() {
 		boundedIntEnv("RECORDING_READ_AUDIT_BURST", application.DefaultReadAuditBurst, 1, application.MaxReadAuditBurst),
 		boundedIntEnv("RECORDING_READ_AUDIT_RATE_PER_MINUTE", application.DefaultReadAuditRatePerMinute, 1, application.MaxReadAuditRatePerMinute),
 	)
+	go videoCheckpointEvery(ctx, svc, time.Second)
+	log.Printf("video-recorder: external video manifest checkpoints are mandatory; durable outbox dispatcher active")
 	readyCtx, cancelReady := context.WithTimeout(ctx, 15*time.Second)
 	err = svc.Ready(readyCtx)
 	cancelReady()
@@ -260,5 +262,23 @@ func main() {
 	}))
 	if err := root.Execute(); err != nil {
 		log.Fatalf("video-recorder: %v", err)
+	}
+}
+
+func videoCheckpointEvery(ctx context.Context, svc *application.RecorderService, every time.Duration) {
+	ticker := time.NewTicker(every)
+	defer ticker.Stop()
+	for {
+		flushCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		err := svc.FlushPendingManifestCheckpoints(flushCtx, 100)
+		cancel()
+		if err != nil {
+			log.Printf("video-recorder: pending manifest checkpoints remain unconfirmed: %v", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
 	}
 }

@@ -76,6 +76,15 @@ type RecorderService struct {
 	readAuditRatePerMinute int
 }
 
+// ManifestCheckpointEmitter persists and verifies video manifest heads in the Audit Service.
+type ManifestCheckpointEmitter interface {
+	RecordManifestCheckpoint(ctx context.Context, checkpoint domain.ManifestCheckpoint) (auditEventID string, err error)
+	VerifyManifestCheckpoint(ctx context.Context, checkpoint domain.ManifestCheckpoint) error
+}
+type ManifestCheckpointReadiness interface {
+	Ready(ctx context.Context) error
+}
+
 type RecordingWriter struct {
 	service   *RecorderService
 	sessionID string
@@ -122,6 +131,16 @@ func (s *RecorderService) Ready(ctx context.Context) error {
 	cancel()
 	if err != nil {
 		return fmt.Errorf("key wrapper is not ready: %w", err)
+	}
+	readiness, ok := s.audit.(ManifestCheckpointReadiness)
+	if !ok {
+		return fmt.Errorf("%w: audit checkpoint readiness is unavailable", domain.ErrUnavailable)
+	}
+	depCtx, cancel = dependencyContext(ctx)
+	err = readiness.Ready(depCtx)
+	cancel()
+	if err != nil {
+		return fmt.Errorf("%w: audit checkpoint service is not ready", domain.ErrUnavailable)
 	}
 	return nil
 }
@@ -342,12 +361,22 @@ func (w *RecordingWriter) RecordSegment(ctx context.Context, segment domain.Vide
 	if err != nil {
 		return err
 	}
+	if _, durable := w.service.repo.(domain.ManifestCheckpointRepository); durable {
+		if err := w.service.FlushManifestCheckpointsForSession(ctx, w.sessionID); err != nil {
+			return fmt.Errorf("%w: video manifest checkpoint was not confirmed", domain.ErrUnavailable)
+		}
+	}
 	return nil
 }
 
 func (w *RecordingWriter) Complete(ctx context.Context, throughSequence int64) error {
 	if w.closed || w.service == nil || throughSequence < 0 {
 		return domain.ErrInvalidSegment
+	}
+	if _, durable := w.service.repo.(domain.ManifestCheckpointRepository); durable {
+		if err := w.service.FlushManifestCheckpointsForSession(ctx, w.sessionID); err != nil {
+			return fmt.Errorf("%w: video manifest checkpoint remains pending", domain.ErrUnavailable)
+		}
 	}
 	depCtx, cancel := dependencyContext(ctx)
 	err := w.service.repo.CompleteRecording(depCtx, w.sessionID, throughSequence)
@@ -393,10 +422,33 @@ func (s *RecorderService) ReadSegment(ctx context.Context, callerID string, acto
 	// The run of stored segments from firstSequence, without a gap (ADR-0093): one segment per frame
 	// as the proxy records them, so at most MaxReadFrames of them.
 	depCtx, cancel = dependencyContext(ctx)
-	stored, err := s.repo.GetSegmentsFrom(depCtx, sessionID, firstSequence, MaxReadFrames)
-	cancel()
-	if err != nil {
-		return domain.VideoSegment{}, false, err
+	var stored []domain.StoredSegment
+	if manifestRepo, ok := s.repo.(domain.ManifestAwareRepository); ok {
+		var checkpoint domain.ManifestCheckpoint
+		stored, checkpoint, err = manifestRepo.GetSegmentsFromWithManifest(depCtx, sessionID, firstSequence, MaxReadFrames)
+		cancel()
+		if err != nil {
+			return domain.VideoSegment{}, false, err
+		}
+		verifier, ok := s.audit.(ManifestCheckpointEmitter)
+		if !ok {
+			return domain.VideoSegment{}, false, domain.ErrUnavailable
+		}
+		verifyCtx, verifyCancel := dependencyContext(ctx)
+		err = verifier.VerifyManifestCheckpoint(verifyCtx, checkpoint)
+		verifyCancel()
+		if err != nil {
+			if errors.Is(err, domain.ErrIntegrity) {
+				return domain.VideoSegment{}, false, err
+			}
+			return domain.VideoSegment{}, false, fmt.Errorf("%w: external video manifest checkpoint is unavailable", domain.ErrUnavailable)
+		}
+	} else {
+		stored, err = s.repo.GetSegmentsFrom(depCtx, sessionID, firstSequence, MaxReadFrames)
+		cancel()
+		if err != nil {
+			return domain.VideoSegment{}, false, err
+		}
 	}
 	if len(stored) == 0 || stored[0].FirstSequence != firstSequence {
 		return domain.VideoSegment{}, false, domain.ErrNotFound
@@ -456,6 +508,78 @@ func (s *RecorderService) ReadSegment(ctx context.Context, callerID string, acto
 		frameBytes += size
 	}
 	return result, stored[0].Complete, nil
+}
+
+func retryManifestCheckpointWithTimeout(repo domain.ManifestCheckpointRepository, operationID string, cause error) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	return repo.RetryManifestCheckpoint(ctx, operationID, cause)
+}
+
+// FlushPendingManifestCheckpoints retries video outbox items with the same operation id and digest.
+func (s *RecorderService) FlushPendingManifestCheckpoints(ctx context.Context, limit int) error {
+	repo, ok := s.repo.(domain.ManifestCheckpointRepository)
+	if !ok {
+		return nil
+	}
+	audit, ok := s.audit.(ManifestCheckpointEmitter)
+	if !ok {
+		return domain.ErrUnavailable
+	}
+	items, err := repo.PendingManifestCheckpoints(ctx, limit)
+	if err != nil {
+		return err
+	}
+	var firstErr error
+	for _, item := range items {
+		auditCtx, auditCancel := dependencyContext(ctx)
+		eventID, err := audit.RecordManifestCheckpoint(auditCtx, item)
+		auditCancel()
+		if err == nil {
+			err = repo.MarkManifestCheckpointDelivered(ctx, item.OperationID, eventID)
+		}
+		if err != nil {
+			if retryErr := retryManifestCheckpointWithTimeout(repo, item.OperationID, err); retryErr != nil && firstErr == nil {
+				firstErr = retryErr
+			}
+			if firstErr == nil {
+				firstErr = err
+			}
+		}
+	}
+	return firstErr
+}
+
+// FlushManifestCheckpointsForSession proves every pending checkpoint for the session being
+// acknowledged. It does not confuse an empty global batch with delivery of this session's item.
+func (s *RecorderService) FlushManifestCheckpointsForSession(ctx context.Context, sessionID string) error {
+	repo, ok := s.repo.(domain.ManifestCheckpointRepository)
+	if !ok {
+		return nil
+	}
+	audit, ok := s.audit.(ManifestCheckpointEmitter)
+	if !ok {
+		return domain.ErrUnavailable
+	}
+	for {
+		items, err := repo.PendingManifestCheckpointsForSession(ctx, sessionID, 1000)
+		if err != nil {
+			return err
+		}
+		if len(items) == 0 {
+			return nil
+		}
+		for _, item := range items {
+			eventID, err := audit.RecordManifestCheckpoint(ctx, item)
+			if err == nil {
+				err = repo.MarkManifestCheckpointDelivered(ctx, item.OperationID, eventID)
+			}
+			if err != nil {
+				_ = retryManifestCheckpointWithTimeout(repo, item.OperationID, err)
+				return fmt.Errorf("%w: video manifest checkpoint remains pending", domain.ErrUnavailable)
+			}
+		}
+	}
 }
 
 // fetchSegments reads the encrypted segments from the object store, a few at a time and in order.

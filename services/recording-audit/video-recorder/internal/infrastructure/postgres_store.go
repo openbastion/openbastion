@@ -1,8 +1,12 @@
 package infrastructure
 
 import (
+	"bytes"
 	"context"
+	"crypto/rand"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"log"
@@ -43,6 +47,11 @@ type PostgresStore struct{ db *sql.DB }
 
 func NewPostgresStore(db *sql.DB) *PostgresStore { return &PostgresStore{db: db} }
 
+type videoSnapshotQuerier interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+}
+
 func (s *PostgresStore) BeginRecording(ctx context.Context, sessionID, keyID string, wrappedDEK []byte) error {
 	if sessionID == "" || keyID == "" || len(wrappedDEK) == 0 {
 		return domain.ErrInvalidSegment
@@ -71,10 +80,11 @@ func (s *PostgresStore) AppendSegment(ctx context.Context, segment domain.Segmen
 	}
 	defer tx.Rollback()
 
-	var status string
-	var last int64
-	if err := tx.QueryRowContext(ctx, `SELECT status, last_sequence FROM video_recordings
-		WHERE session_id = $1 FOR UPDATE`, segment.SessionID).Scan(&status, &last); err != nil {
+	var status, manifestStatus string
+	var last, manifestSequence int64
+	var manifestHead []byte
+	if err := tx.QueryRowContext(ctx, `SELECT status, last_sequence, manifest_sequence, manifest_head, manifest_status FROM video_recordings
+		WHERE session_id = $1 FOR UPDATE`, segment.SessionID).Scan(&status, &last, &manifestSequence, &manifestHead, &manifestStatus); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return domain.ErrNotFound
 		}
@@ -83,15 +93,38 @@ func (s *PostgresStore) AppendSegment(ctx context.Context, segment domain.Segmen
 	if status != "incomplete" || segment.FirstSequence != last+1 || segment.LastSequence < segment.FirstSequence {
 		return domain.ErrConflict
 	}
+	if manifestStatus != "verified" {
+		return domain.ErrIntegrity
+	}
+	if _, err := s.verifyManifestFrom(ctx, tx, segment.SessionID); err != nil {
+		return err
+	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO video_recording_segments
 		(session_id, first_sequence, last_sequence, object_key, ciphertext_sha256)
 		VALUES ($1, $2, $3, $4, $5)`, segment.SessionID, segment.FirstSequence,
 		segment.LastSequence, segment.ObjectKey, segment.SHA256); err != nil {
 		return fmt.Errorf("inserting video segment metadata: %w", err)
 	}
-	result, err := tx.ExecContext(ctx, `UPDATE video_recordings SET last_sequence = $2
-		WHERE session_id = $1 AND status = 'incomplete' AND last_sequence = $3`,
-		segment.SessionID, segment.LastSequence, last)
+	manifestSequence++
+	digest := videoManifestDigest(segment.SessionID, manifestSequence, segment.FirstSequence, segment.LastSequence, segment.ObjectKey, segment.SHA256, manifestHead)
+	if _, err := tx.ExecContext(ctx, `INSERT INTO video_recording_manifest
+		(session_id, manifest_sequence, first_sequence, last_sequence, object_key, ciphertext_sha256, previous_digest, digest)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`, segment.SessionID, manifestSequence, segment.FirstSequence,
+		segment.LastSequence, segment.ObjectKey, segment.SHA256, manifestHead, digest); err != nil {
+		return fmt.Errorf("inserting video manifest entry: %w", err)
+	}
+	operationID, err := videoOperationID()
+	if err != nil {
+		return fmt.Errorf("generating video checkpoint operation id: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO video_recording_checkpoint_outbox
+		(operation_id, session_id, last_sequence, head_digest, status, attempts, next_attempt_at)
+		VALUES ($1, $2, $3, $4, 'pending', 0, now())`, operationID, segment.SessionID, segment.LastSequence, digest); err != nil {
+		return fmt.Errorf("persisting video checkpoint outbox: %w", err)
+	}
+	result, err := tx.ExecContext(ctx, `UPDATE video_recordings SET last_sequence = $2, manifest_sequence = $3, manifest_head = $4
+		WHERE session_id = $1 AND status = 'incomplete' AND last_sequence = $5 AND manifest_sequence = $6`,
+		segment.SessionID, segment.LastSequence, manifestSequence, digest, last, manifestSequence-1)
 	if err != nil {
 		return fmt.Errorf("updating video recording sequence: %w", err)
 	}
@@ -118,10 +151,10 @@ func (s *PostgresStore) CompleteRecording(ctx context.Context, sessionID string,
 	}
 	defer tx.Rollback()
 
-	var status string
+	var status, manifestStatus string
 	var last int64
-	if err := tx.QueryRowContext(ctx, `SELECT status, last_sequence FROM video_recordings
-		WHERE session_id = $1 FOR UPDATE`, sessionID).Scan(&status, &last); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT status, last_sequence, manifest_status FROM video_recordings
+		WHERE session_id = $1 FOR UPDATE`, sessionID).Scan(&status, &last, &manifestStatus); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return domain.ErrNotFound
 		}
@@ -129,6 +162,19 @@ func (s *PostgresStore) CompleteRecording(ctx context.Context, sessionID string,
 	}
 	if status != "incomplete" || last != throughSequence {
 		return domain.ErrConflict
+	}
+	if manifestStatus != "verified" {
+		return domain.ErrIntegrity
+	}
+	if _, err := s.verifyManifestFrom(ctx, tx, sessionID); err != nil {
+		return err
+	}
+	var pending int
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM video_recording_checkpoint_outbox WHERE session_id = $1 AND status = 'pending'`, sessionID).Scan(&pending); err != nil {
+		return err
+	}
+	if pending != 0 {
+		return domain.ErrUnavailable
 	}
 	result, err := tx.ExecContext(ctx, `UPDATE video_recordings SET status = 'complete', completed_at = now()
 		WHERE session_id = $1 AND status = 'incomplete' AND last_sequence = $2`, sessionID, throughSequence)
@@ -146,51 +192,250 @@ func (s *PostgresStore) CompleteRecording(ctx context.Context, sessionID string,
 }
 
 func (s *PostgresStore) GetSegment(ctx context.Context, sessionID string, firstSequence int64) (domain.StoredSegment, error) {
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead})
+	if err != nil {
+		return domain.StoredSegment{}, err
+	}
+	defer tx.Rollback()
+	if _, err := s.verifyManifestFrom(ctx, tx, sessionID); err != nil {
+		return domain.StoredSegment{}, err
+	}
 	var out domain.StoredSegment
-	err := s.db.QueryRowContext(ctx, `SELECT s.session_id, s.first_sequence, s.last_sequence,
-		s.object_key, s.ciphertext_sha256, r.key_id, r.wrapped_dek, (r.status = 'complete')
-		FROM video_recording_segments s
-		JOIN video_recordings r ON r.session_id = s.session_id
-		WHERE s.session_id = $1 AND s.first_sequence = $2`, sessionID, firstSequence).Scan(
-		&out.SessionID, &out.FirstSequence, &out.LastSequence, &out.ObjectKey, &out.SHA256,
-		&out.KeyID, &out.WrappedDEK, &out.Complete)
+	err = tx.QueryRowContext(ctx, `SELECT s.session_id, s.first_sequence, s.last_sequence, s.object_key,
+		s.ciphertext_sha256, r.key_id, r.wrapped_dek, (r.status = 'complete')
+		FROM video_recording_segments s JOIN video_recordings r ON r.session_id = s.session_id
+		WHERE s.session_id = $1 AND s.first_sequence = $2 FOR SHARE OF s, r`, sessionID, firstSequence).Scan(
+		&out.SessionID, &out.FirstSequence, &out.LastSequence, &out.ObjectKey, &out.SHA256, &out.KeyID, &out.WrappedDEK, &out.Complete)
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.StoredSegment{}, domain.ErrNotFound
 	}
 	if err != nil {
-		return domain.StoredSegment{}, fmt.Errorf("reading video segment metadata: %w", err)
+		return domain.StoredSegment{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return domain.StoredSegment{}, err
 	}
 	return out, nil
 }
 
 func (s *PostgresStore) GetSegmentsFrom(ctx context.Context, sessionID string, firstSequence int64, limit int) ([]domain.StoredSegment, error) {
-	if limit < 1 {
-		return nil, nil
-	}
-	rows, err := s.db.QueryContext(ctx, `SELECT s.session_id, s.first_sequence, s.last_sequence,
-		s.object_key, s.ciphertext_sha256, r.key_id, r.wrapped_dek, (r.status = 'complete')
-		FROM video_recording_segments s
-		JOIN video_recordings r ON r.session_id = s.session_id
-		WHERE s.session_id = $1 AND s.first_sequence >= $2
-		ORDER BY s.first_sequence
-		LIMIT $3`, sessionID, firstSequence, limit)
+	segments, _, err := s.GetSegmentsFromWithManifest(ctx, sessionID, firstSequence, limit)
+	return segments, err
+}
+
+func (s *PostgresStore) GetSegmentsFromWithManifest(ctx context.Context, sessionID string, firstSequence int64, limit int) ([]domain.StoredSegment, domain.ManifestCheckpoint, error) {
+	cp := domain.ManifestCheckpoint{SessionID: sessionID, HeadDigest: make([]byte, sha256.Size)}
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead})
 	if err != nil {
-		return nil, fmt.Errorf("reading video segment metadata: %w", err)
+		return nil, cp, err
 	}
-	defer rows.Close()
+	defer tx.Rollback()
+	cp, err = s.verifyManifestFrom(ctx, tx, sessionID)
+	if errors.Is(err, domain.ErrNotFound) {
+		return nil, cp, nil
+	}
+	if err != nil {
+		return nil, cp, err
+	}
+	if limit < 1 {
+		if err := tx.Commit(); err != nil {
+			return nil, cp, err
+		}
+		return nil, cp, nil
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT s.session_id, s.first_sequence, s.last_sequence,
+		s.object_key, s.ciphertext_sha256, r.key_id, r.wrapped_dek, (r.status = 'complete')
+		FROM video_recording_segments s JOIN video_recordings r ON r.session_id = s.session_id
+		WHERE s.session_id = $1 AND s.first_sequence >= $2 AND s.first_sequence <= $4
+		ORDER BY s.first_sequence LIMIT $3 FOR SHARE OF s, r`, sessionID, firstSequence, limit, cp.LastSequence)
+	if err != nil {
+		return nil, cp, fmt.Errorf("reading video segment metadata: %w", err)
+	}
 	var out []domain.StoredSegment
 	for rows.Next() {
 		var segment domain.StoredSegment
 		if err := rows.Scan(&segment.SessionID, &segment.FirstSequence, &segment.LastSequence, &segment.ObjectKey,
 			&segment.SHA256, &segment.KeyID, &segment.WrappedDEK, &segment.Complete); err != nil {
-			return nil, fmt.Errorf("reading video segment metadata: %w", err)
+			rows.Close()
+			return nil, cp, fmt.Errorf("reading video segment metadata: %w", err)
 		}
 		out = append(out, segment)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("reading video segment metadata: %w", err)
+		rows.Close()
+		return nil, cp, fmt.Errorf("reading video segment metadata: %w", err)
 	}
-	return out, nil
+	rows.Close()
+	if err := tx.Commit(); err != nil {
+		return nil, cp, err
+	}
+	return out, cp, nil
+}
+
+func (s *PostgresStore) verifyManifest(ctx context.Context, sessionID string) (domain.ManifestCheckpoint, error) {
+	return s.verifyManifestFrom(ctx, s.db, sessionID)
+}
+
+func (s *PostgresStore) verifyManifestFrom(ctx context.Context, q videoSnapshotQuerier, sessionID string) (domain.ManifestCheckpoint, error) {
+	cp := domain.ManifestCheckpoint{SessionID: sessionID, HeadDigest: make([]byte, sha256.Size)}
+	var status string
+	var lastSequence, manifestSequence int64
+	var head []byte
+	if err := q.QueryRowContext(ctx, `SELECT last_sequence, manifest_sequence, manifest_head, manifest_status FROM video_recordings WHERE session_id = $1 FOR SHARE`, sessionID).Scan(&lastSequence, &manifestSequence, &head, &status); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return cp, domain.ErrNotFound
+		}
+		return cp, err
+	}
+	if status != "verified" {
+		return cp, domain.ErrIntegrity
+	}
+	cp.LastSequence = lastSequence
+	cp.HeadDigest = append([]byte(nil), head...)
+	rows, err := q.QueryContext(ctx, `SELECT m.manifest_sequence, m.first_sequence, m.last_sequence, m.object_key, m.ciphertext_sha256,
+		m.previous_digest, m.digest, s.object_key, s.ciphertext_sha256
+		FROM video_recording_manifest m JOIN video_recording_segments s
+		ON s.session_id = m.session_id AND s.first_sequence = m.first_sequence
+		WHERE m.session_id = $1 ORDER BY m.manifest_sequence FOR SHARE OF m, s`, sessionID)
+	if err != nil {
+		return cp, err
+	}
+	defer rows.Close()
+	previous := make([]byte, sha256.Size)
+	var expectedFirst int64 = 1
+	var count int64
+	for rows.Next() {
+		var sequence, first, last int64
+		var objectKey string
+		var cipherHash, previousDigest, digest []byte
+		var segmentObject string
+		var segmentHash []byte
+		if err := rows.Scan(&sequence, &first, &last, &objectKey, &cipherHash, &previousDigest, &digest, &segmentObject, &segmentHash); err != nil {
+			return cp, err
+		}
+		count++
+		if sequence != count || first != expectedFirst || last < first || segmentObject != objectKey || !bytes.Equal(segmentHash, cipherHash) || !bytes.Equal(previousDigest, previous) {
+			return cp, domain.ErrIntegrity
+		}
+		want := videoManifestDigest(sessionID, sequence, first, last, objectKey, cipherHash, previous)
+		if !bytes.Equal(want, digest) {
+			return cp, domain.ErrIntegrity
+		}
+		previous = digest
+		expectedFirst = last + 1
+	}
+	if err := rows.Err(); err != nil {
+		return cp, err
+	}
+	var segmentCount int64
+	if err := q.QueryRowContext(ctx, `SELECT count(*) FROM video_recording_segments WHERE session_id = $1`, sessionID).Scan(&segmentCount); err != nil {
+		return cp, err
+	}
+	if count != manifestSequence || count != segmentCount || lastSequence != expectedFirst-1 || !bytes.Equal(previous, head) {
+		return cp, domain.ErrIntegrity
+	}
+	return cp, nil
+}
+
+func videoManifestDigest(sessionID string, sequence, first, last int64, objectKey string, cipherHash, previous []byte) []byte {
+	h := sha256.New()
+	h.Write([]byte("openbastion/video-manifest/v1\x00"))
+	values := [][]byte{[]byte(sessionID), []byte(fmt.Sprint(sequence)), []byte(fmt.Sprint(first)), []byte(fmt.Sprint(last)), []byte(objectKey), cipherHash, previous}
+	var size [8]byte
+	for _, value := range values {
+		binary.BigEndian.PutUint64(size[:], uint64(len(value)))
+		h.Write(size[:])
+		h.Write(value)
+	}
+	return h.Sum(nil)
+}
+
+func videoOperationID() (string, error) {
+	var value [16]byte
+	if _, err := rand.Read(value[:]); err != nil {
+		return "", err
+	}
+	value[6] = (value[6] & 0x0f) | 0x40
+	value[8] = (value[8] & 0x3f) | 0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", value[0:4], value[4:6], value[6:8], value[8:10], value[10:16]), nil
+}
+
+func (s *PostgresStore) PendingManifestCheckpoints(ctx context.Context, limit int) ([]domain.ManifestCheckpoint, error) {
+	if limit < 1 || limit > 1000 {
+		return nil, fmt.Errorf("video checkpoint limit must be between 1 and 1000")
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT operation_id, session_id, last_sequence, head_digest FROM video_recording_checkpoint_outbox
+		WHERE status = 'pending' AND next_attempt_at <= now() ORDER BY created_at, operation_id LIMIT $1`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []domain.ManifestCheckpoint
+	for rows.Next() {
+		var item domain.ManifestCheckpoint
+		if err := rows.Scan(&item.OperationID, &item.SessionID, &item.LastSequence, &item.HeadDigest); err != nil {
+			return nil, err
+		}
+		out = append(out, item)
+	}
+	return out, rows.Err()
+}
+
+// PendingManifestCheckpointsForSession includes every pending row for this session, even if
+// a previous attempt scheduled backoff. A synchronous segment write must prove its own outbox
+// item was delivered; a global bounded batch is not sufficient for that acknowledgement.
+func (s *PostgresStore) PendingManifestCheckpointsForSession(ctx context.Context, sessionID string, limit int) ([]domain.ManifestCheckpoint, error) {
+	if limit < 1 || limit > 1000 {
+		return nil, fmt.Errorf("video checkpoint limit must be between 1 and 1000")
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT operation_id, session_id, last_sequence, head_digest FROM video_recording_checkpoint_outbox
+		WHERE status = 'pending' AND session_id = $1 ORDER BY created_at, operation_id LIMIT $2`, sessionID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []domain.ManifestCheckpoint
+	for rows.Next() {
+		var item domain.ManifestCheckpoint
+		if err := rows.Scan(&item.OperationID, &item.SessionID, &item.LastSequence, &item.HeadDigest); err != nil {
+			return nil, err
+		}
+		out = append(out, item)
+	}
+	return out, rows.Err()
+}
+
+func (s *PostgresStore) MarkManifestCheckpointDelivered(ctx context.Context, operationID, eventID string) error {
+	if operationID == "" || eventID == "" {
+		return fmt.Errorf("video checkpoint acknowledgement is incomplete")
+	}
+	result, err := s.db.ExecContext(ctx, `UPDATE video_recording_checkpoint_outbox SET status='delivered', audit_event_id=$2, delivered_at=now(), last_error=NULL WHERE operation_id=$1 AND status='pending'`, operationID, eventID)
+	if err != nil {
+		return err
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 1 {
+		return nil
+	}
+	var existing string
+	if err := s.db.QueryRowContext(ctx, `SELECT audit_event_id FROM video_recording_checkpoint_outbox WHERE operation_id=$1 AND status='delivered'`, operationID).Scan(&existing); err != nil {
+		return err
+	}
+	if existing != eventID {
+		return domain.ErrEventConflict
+	}
+	return nil
+}
+
+func (s *PostgresStore) RetryManifestCheckpoint(ctx context.Context, operationID string, cause error) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE video_recording_checkpoint_outbox SET attempts=LEAST(attempts+1,30),
+		next_attempt_at=now()+make_interval(secs => LEAST(3600,(1 << LEAST(attempts,12))::int)),
+		last_error='audit checkpoint delivery failed' WHERE operation_id=$1 AND status='pending'`, operationID)
+	_ = cause
+	return err
 }
 
 func (s *PostgresStore) RecordVideoEvent(ctx context.Context, event domain.VideoRecordingEvent) (domain.VideoRecordingEvent, error) {

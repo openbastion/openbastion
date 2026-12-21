@@ -5,6 +5,7 @@ package application
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"strings"
@@ -26,6 +27,20 @@ type AuthorizationClient interface {
 // Session Broker and the proxies make.
 type AuditEmitter interface {
 	EmitEvent(ctx context.Context, actorID, action, resourceType, resourceID string, success bool) error
+}
+
+// CheckpointAuditEmitter writes the durable external proof for a command-chain head.
+type CheckpointAuditEmitter interface {
+	RecordCheckpoint(ctx context.Context, checkpoint domain.IntegrityCheckpoint) (auditEventID string, err error)
+}
+
+// CheckpointVerifier proves the exact local recording head is present in the signed Audit history.
+type CheckpointVerifier interface {
+	VerifyCheckpoint(ctx context.Context, checkpoint domain.IntegrityCheckpoint) error
+}
+
+type CheckpointAuditReadiness interface {
+	Ready(ctx context.Context) error
 }
 
 // AuditActionRead is the audit action of a recording that was read (ADR-0022). The event is
@@ -113,7 +128,18 @@ func (s *RecorderService) ReadRefusalAudit() (burst, perMinute int) {
 // is always ready.
 func (s *RecorderService) Ready(ctx context.Context) error {
 	if c, ok := s.repo.(domain.ReadinessChecker); ok {
-		return c.Ready(ctx)
+		if err := c.Ready(ctx); err != nil {
+			return err
+		}
+	}
+	if _, durable := s.repo.(domain.CheckpointRepository); durable {
+		readiness, ok := s.audit.(CheckpointAuditReadiness)
+		if !ok {
+			return fmt.Errorf("%w: audit checkpoint readiness is unavailable", domain.ErrUnavailable)
+		}
+		if err := readiness.Ready(ctx); err != nil {
+			return fmt.Errorf("%w: audit checkpoint service is not ready", domain.ErrUnavailable)
+		}
 	}
 	return nil
 }
@@ -163,10 +189,76 @@ func (s *RecorderService) Record(ctx context.Context, entries []domain.CommandEn
 		})
 	}
 
+	if checkpointRepo, ok := s.repo.(domain.CheckpointRepository); ok {
+		checkpointAudit, ok := s.audit.(CheckpointAuditEmitter)
+		if !ok {
+			return 0, fmt.Errorf("%w: durable recording checkpoint emitter is unavailable", domain.ErrUnavailable)
+		}
+		checkpoints, err := checkpointRepo.AppendBatchWithCheckpoints(ctx, clean)
+		if err != nil {
+			return 0, err
+		}
+		for _, checkpoint := range checkpoints {
+			auditCtx, auditCancel := context.WithTimeout(ctx, 10*time.Second)
+			eventID, err := checkpointAudit.RecordCheckpoint(auditCtx, checkpoint)
+			auditCancel()
+			if err != nil {
+				if retryErr := retryCheckpointWithTimeout(checkpointRepo, checkpoint.OperationID, err); retryErr != nil {
+					log.Printf("command-recorder: checkpoint retry scheduling failed for operation %s: %v", checkpoint.OperationID, retryErr)
+				}
+				return 0, fmt.Errorf("%w: external recording checkpoint was not confirmed", domain.ErrUnavailable)
+			}
+			if err := checkpointRepo.MarkCheckpointDelivered(ctx, checkpoint.OperationID, eventID); err != nil {
+				return 0, fmt.Errorf("%w: recording checkpoint acknowledgement could not be committed", domain.ErrUnavailable)
+			}
+		}
+		return len(clean), nil
+	}
 	if err := s.repo.AppendBatch(ctx, clean); err != nil {
 		return 0, err
 	}
 	return len(clean), nil
+}
+
+func retryCheckpointWithTimeout(repo domain.CheckpointRepository, operationID string, cause error) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	return repo.RetryCheckpoint(ctx, operationID, cause)
+}
+
+// FlushPendingCheckpoints retries durable outbox items. Audit-side idempotency makes a retry
+// safe after a timeout where the Audit Service committed but its response was lost.
+func (s *RecorderService) FlushPendingCheckpoints(ctx context.Context, limit int) error {
+	repo, ok := s.repo.(domain.CheckpointRepository)
+	if !ok {
+		return nil
+	}
+	audit, ok := s.audit.(CheckpointAuditEmitter)
+	if !ok {
+		return fmt.Errorf("%w: checkpoint emitter unavailable", domain.ErrUnavailable)
+	}
+	items, err := repo.PendingCheckpoints(ctx, limit)
+	if err != nil {
+		return err
+	}
+	var firstErr error
+	for _, item := range items {
+		auditCtx, auditCancel := context.WithTimeout(ctx, 10*time.Second)
+		eventID, err := audit.RecordCheckpoint(auditCtx, item)
+		auditCancel()
+		if err == nil {
+			err = repo.MarkCheckpointDelivered(ctx, item.OperationID, eventID)
+		}
+		if err != nil {
+			if retryErr := retryCheckpointWithTimeout(repo, item.OperationID, err); retryErr != nil && firstErr == nil {
+				firstErr = retryErr
+			}
+			if firstErr == nil {
+				firstErr = err
+			}
+		}
+	}
+	return firstErr
 }
 
 func normalizeCommand(c string) string {
@@ -229,9 +321,33 @@ func (s *RecorderService) GetRecording(ctx context.Context, callerID string, act
 	}
 
 	page, pageSize = ClampPage(page, pageSize)
-	entries, total, err := s.repo.ListBySession(ctx, sessionID, page, pageSize)
-	if err != nil {
-		return nil, 0, err
+	var entries []domain.CommandEntry
+	var total int
+	if integrityRepo, ok := s.repo.(domain.IntegrityAwareRepository); ok {
+		var checkpoint domain.IntegrityCheckpoint
+		entries, total, checkpoint, err = integrityRepo.ListBySessionWithIntegrity(ctx, sessionID, page, pageSize)
+		if err != nil {
+			return nil, 0, err
+		}
+		verifier, ok := s.audit.(CheckpointVerifier)
+		if !ok {
+			return nil, 0, fmt.Errorf("%w: external recording checkpoint verifier is unavailable", domain.ErrUnavailable)
+		}
+		verifyCtx, verifyCancel := context.WithTimeout(ctx, 10*time.Second)
+		verifyErr := verifier.VerifyCheckpoint(verifyCtx, checkpoint)
+		verifyCancel()
+		if verifyErr != nil {
+			err := verifyErr
+			if errors.Is(err, domain.ErrIntegrity) {
+				return nil, 0, domain.ErrIntegrity
+			}
+			return nil, 0, fmt.Errorf("%w: external recording checkpoint could not be verified", domain.ErrUnavailable)
+		}
+	} else {
+		entries, total, err = s.repo.ListBySession(ctx, sessionID, page, pageSize)
+		if err != nil {
+			return nil, 0, err
+		}
 	}
 	// The store is read first so that an event is only written for a page that is about to
 	// be served; the page is held here, not handed over, until the event is written.
