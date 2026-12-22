@@ -1,0 +1,5 @@
+# ADR-0099, increment 2: RDS Session Host and Remote Desktop Licensing installation reboots
+# Windows. Restart dockur so the post-reboot readiness task can record the licensing service state.
+services:
+  windows:
+    restart: unless-stopped
