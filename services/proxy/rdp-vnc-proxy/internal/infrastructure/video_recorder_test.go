@@ -39,15 +39,16 @@ func (a *videoRecorderTestAudit) AuditScreenInput(_ context.Context, evidence pr
 
 type videoRecorderTestServer struct {
 	recordingv1.UnimplementedVideoRecordingServer
-	mu        sync.Mutex
-	ready     bool
-	ackOffset int64
-	frames    []uint64
-	codecs    []string
-	data      [][]byte
-	complete  bool
-	events    []*recordingv1.RecordVideoEventRequest
-	streamErr error
+	mu                  sync.Mutex
+	ready               bool
+	ackOffset           int64
+	frames              []uint64
+	codecs              []string
+	data                [][]byte
+	complete            bool
+	events              []*recordingv1.RecordVideoEventRequest
+	streamErr           error
+	streamErrAfterFrame error
 }
 
 func (s *videoRecorderTestServer) CheckReadiness(context.Context, *recordingv1.CheckVideoRecorderReadinessRequest) (*recordingv1.CheckVideoRecorderReadinessResponse, error) {
@@ -111,6 +112,9 @@ func (s *videoRecorderTestServer) StreamVideoSegments(stream grpc.BidiStreamingS
 		s.mu.Unlock()
 		if err := stream.Send(&recordingv1.VideoSegmentAck{SessionId: sessionID, ThroughSequence: through + ackOffset}); err != nil {
 			return err
+		}
+		if s.streamErrAfterFrame != nil {
+			return s.streamErrAfterFrame
 		}
 	}
 }
@@ -232,6 +236,20 @@ func TestVideoRecorderClientPreservesFrameStreamFailure(t *testing.T) {
 	_, err := client.Record(ctx, "session-vnc-stream-error", testScreenFrame(t, 1))
 	if status.Code(err) != codes.FailedPrecondition || !strings.Contains(err.Error(), "video stream rejected") {
 		t.Fatalf("Record error = %v, want the original gRPC stream failure", err)
+	}
+}
+
+func TestVideoRecorderClientPreservesServerStatusAfterSendReturnsEOF(t *testing.T) {
+	want := status.Error(codes.FailedPrecondition, "recording stream closed unexpectedly")
+	client := newVideoRecorderTestClient(t, &videoRecorderTestServer{ready: true, streamErrAfterFrame: want})
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	if _, err := client.Record(ctx, "session-vnc-send-eof", testScreenFrame(t, 1)); err != nil {
+		t.Fatalf("first Record: %v", err)
+	}
+	_, err := client.Record(ctx, "session-vnc-send-eof", testScreenFrame(t, 2))
+	if status.Code(err) != codes.FailedPrecondition || !strings.Contains(err.Error(), "recording stream closed unexpectedly") {
+		t.Fatalf("second Record error = %v, want the original server status after Send EOF", err)
 	}
 }
 

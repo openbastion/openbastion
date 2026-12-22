@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -264,7 +265,7 @@ func (c *VideoRecorderClient) Record(ctx context.Context, sessionID string, fram
 		return 0, ErrVideoRecorderProtocol
 	}
 	if err := stream.stream.Send(message); err != nil {
-		return 0, fmt.Errorf("%w: sending frame segment: %w", ErrVideoRecorderUnavailable, err)
+		return 0, videoRecorderSendFailure(stream, "sending frame segment", err)
 	}
 	ack, err := waitVideoRecorderAck(ctx, stream.ctx, stream.acks)
 	if err != nil {
@@ -306,7 +307,7 @@ func (c *VideoRecorderClient) Seal(ctx context.Context, sessionID string, throug
 		SessionId: sessionID, Terminal: true, TerminalThroughSequence: int64(throughSequence),
 	}); err != nil {
 		stream.cancel()
-		return fmt.Errorf("%w: sending terminal marker: %w", ErrVideoRecorderUnavailable, err)
+		return videoRecorderSendFailure(stream, "sending terminal marker", err)
 	}
 
 	var ambiguous bool
@@ -375,6 +376,26 @@ func (c *VideoRecorderClient) getOrCreateStream(ctx context.Context, sessionID s
 	c.streams[sessionID] = stream
 	go stream.receiveAcks()
 	return stream, nil
+}
+
+func videoRecorderSendFailure(stream *videoRecordingStream, operation string, sendErr error) error {
+	// grpc Send may only report EOF when the server has already returned. Drain
+	// the receive side briefly so the actual server status is not lost behind EOF.
+	ctx, cancel := context.WithTimeout(context.Background(), 250*time.Millisecond)
+	defer cancel()
+	for {
+		select {
+		case result, ok := <-stream.acks:
+			if !ok {
+				return fmt.Errorf("%w: %s: %w", ErrVideoRecorderUnavailable, operation, sendErr)
+			}
+			if result.err != nil {
+				return fmt.Errorf("%w: %s: send: %w; receive: %w", ErrVideoRecorderUnavailable, operation, sendErr, result.err)
+			}
+		case <-ctx.Done():
+			return fmt.Errorf("%w: %s: %w", ErrVideoRecorderUnavailable, operation, sendErr)
+		}
+	}
 }
 
 func (s *videoRecordingStream) receiveAcks() {

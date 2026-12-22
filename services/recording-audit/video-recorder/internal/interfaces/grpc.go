@@ -57,6 +57,7 @@ func (s *GRPCServer) StreamVideoSegments(stream grpc.BidiStreamingServer[recordi
 			if complete {
 				return nil
 			}
+			log.Printf("video-recorder: stream for session %q ended before terminal marker (acknowledged through sequence %d)", sessionID, through)
 			return status.Error(codes.FailedPrecondition, "video stream ended without a terminal marker")
 		}
 		if err != nil {
@@ -67,6 +68,7 @@ func (s *GRPCServer) StreamVideoSegments(stream grpc.BidiStreamingServer[recordi
 			sessionID = message.GetSessionId()
 			writer, err = s.svc.BeginRecording(stream.Context(), sessionID)
 			if err != nil {
+				log.Printf("video-recorder: starting recording for session %q failed: %v", sessionID, err)
 				return grpcError(err)
 			}
 		} else if message.GetSessionId() != sessionID {
@@ -82,6 +84,7 @@ func (s *GRPCServer) StreamVideoSegments(stream grpc.BidiStreamingServer[recordi
 				return status.Error(codes.FailedPrecondition, "terminal sequence does not match acknowledged segments")
 			}
 			if err := writer.Complete(stream.Context(), through); err != nil {
+				log.Printf("video-recorder: completing recording for session %q through sequence %d failed: %v", sessionID, through, err)
 				return grpcError(err)
 			}
 			complete = true
@@ -96,6 +99,7 @@ func (s *GRPCServer) StreamVideoSegments(stream grpc.BidiStreamingServer[recordi
 			return status.Error(codes.FailedPrecondition, "video segment received after terminal marker")
 		}
 		if err := writer.RecordSegment(stream.Context(), segment); err != nil {
+			log.Printf("video-recorder: recording segment for session %q (%d-%d) failed: %v", sessionID, segment.FirstSequence, segment.LastSequence, err)
 			return grpcError(err)
 		}
 		through = segment.LastSequence
