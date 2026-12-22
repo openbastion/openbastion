@@ -7813,6 +7813,16 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Vérifié au clavier** (375 px, compte `operator`) : ouverture → focus sur « Accueil » (`aria-current="page"`), `role="dialog"`, `aria-modal="true"`, contenu `inert` ; Tab depuis « Se déconnecter » revient à « Accueil », Maj+Tab depuis « Accueil » va à « Se déconnecter », sur 10 contrôles ; Échap referme le tiroir et rend le focus au bouton de la barre, `aria-expanded="false"`.
 - `make ui-test ui-build` est vert : 550 tests pour l'Admin UI, 339 pour le portail.
 
+## 22 décembre 2026 — La durée d'une session ordinaire est bornée par le Broker
+
+- **Ce qui était faux** : le contrat annonce `durationMinutes` de 480 au plus et 60 par défaut, mais rien ne le tenait côté serveur ; seules les deux interfaces le vérifiaient. La Gateway relaie le champ. Mesuré sur le Broker avant correction : `481`, `525600` (un an), `0` et `-5` étaient acceptés (`201`, `active`), et une durée absente donnait une session de 0 seconde.
+- **Correction** : `domain.ValidSessionMinutes` (1 à 480), lue à la création (`400`) et à l'approbation ordinaire (`403`, le rejet restant possible). Durée absente ou `null` : 60 ; `0` écrit par le client est refusé. Le contrôle suit celui de l'accès : qui n'a pas le droit reçoit le refus d'accès.
+- **Refus** : session `denied` et `session.create` en échec. La durée refusée n'est pas conservée ; la colonne est un `INTEGER`, une valeur énorme ferait échouer l'enregistrement du refus.
+- **Break-glass inchangé** : sa limite reste `BREAKGLASS_MAX_MINUTES` et il n'a pas de durée par défaut.
+- **Test existant modifié** : `TestGetSession_ReflectsExpiryWithoutMutatingStoredStatus` créait sa session expirée avec `-1` minute ; il avance maintenant l'horloge.
+- **Contre-épreuve** : 11 mutations, toutes tuées. La première passe en laissait vivre une (le défaut de 60 appliqué au break-glass) : le test avait une limite de plateforme de 30, qui refusait 60 de toute façon ; elle est maintenant de 120.
+- **Il reste** : une session déjà active, accordée au-delà de 480 minutes, n'est pas raccourcie (`docs/security/known-limitations.md`).
+
 ## 22 décembre 2026 — Échecs CI de la PR #582
 
 - Dans le parcours PostgreSQL, l'assertion navigateur du profil attendait seulement le bouton « Actualiser », alors que la nouvelle page du profil ajoute « Gérer ma sécurité ». Le test vérifie maintenant les deux et suit le lien vers la page Sécurité.

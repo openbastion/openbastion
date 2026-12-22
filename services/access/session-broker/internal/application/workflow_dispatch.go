@@ -206,6 +206,14 @@ func (s *SessionBrokerService) decideOrdinaryApproval(ctx context.Context, sess 
 		!request.DecisionExpiresAt.Equal(sess.ExpiresAt) {
 		return nil, fmt.Errorf("%w: Workflow approval does not match the pending Session Broker request", domain.ErrUnavailable)
 	}
+	// Approval takes today's bounds, as a break-glass approval does: a request stored before they
+	// were held is not approved past them. It can still be rejected.
+	if approve && !domain.ValidSessionMinutes(sess.DurationMinutes) {
+		if err := s.emitAudit(ctx, actorID, ordinaryDecisionAction(approve), "session", sess.ID, map[string]string{"ticket": sess.Ticket}, false); err != nil {
+			return nil, fmt.Errorf("%w: auditing the refusal of an out-of-bounds duration: %v", domain.ErrUnavailable, err)
+		}
+		return nil, fmt.Errorf("%w: %w", domain.ErrForbidden, domain.ErrInvalidDuration)
+	}
 	decision := domain.WorkflowApprovalRejected
 	if approve {
 		decision = domain.WorkflowApprovalApproved

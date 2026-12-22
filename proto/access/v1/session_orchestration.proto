@@ -55,6 +55,7 @@ message CreateSessionRequest {
   string privileged_account_id = 2;
   Protocol protocol = 3;
   string justification = 4;
+  // Session ordinaire : 1..480, 60 si absente ; hors bornes, INVALID_ARGUMENT (400).
   int32 duration_minutes = 5;
   // Dérogation d'urgence à l'enregistrement (ADR-0009). Exige une justification
   // d'au moins 10 caractères, une durée bornée par la plateforme et une politique
