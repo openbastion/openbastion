@@ -137,11 +137,7 @@ esac
 chmod 755 oem storage shared
 chmod 644 oem/*
 
-# Only the image-build path still uses Docker Compose to install Windows. Runtime clones
-# are already running as GitHub Actions services and must not create a second copy of the
-# per-run operator password in an unused Compose environment file.
-if [ "$image" != clone ]; then
-  cat > compose.env <<ENV
+cat > compose.env <<ENV
 WINDOWS_PASSWORD=$operator_auth
 WINDOWS_STORAGE_DIR=$dir/storage
 WINDOWS_OEM_DIR=$dir/oem
@@ -149,7 +145,6 @@ WINDOWS_SHARED_DIR=$dir/shared
 WINDOWS_KEYBOARD=$keyboard
 WINDOWS_VERSION=$version
 ENV
-fi
 if [ "$image" != base ]; then
 cat > test.env <<ENV
 RDP_WINDOWS=1

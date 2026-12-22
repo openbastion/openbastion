@@ -141,11 +141,6 @@ func TestWindowsPrepare_EachCloneGetsItsOwnSecrets_OnTheShareAlone(t *testing.T)
 			t.Fatalf("%v: %v\n%s", c, err, out)
 		}
 		run := filepath.Join(dir, "shared", "run")
-		if _, err := os.Stat(filepath.Join(dir, "compose.env")); err == nil {
-			t.Fatalf("%v: runtime clone wrote an unused Compose environment file containing a duplicate operator password", c)
-		} else if !os.IsNotExist(err) {
-			t.Fatalf("%v: checking unused Compose environment file: %v", c, err)
-		}
 		test := envFile(t, filepath.Join(dir, "test.env"))
 		password := readFile(t, filepath.Join(run, "operator-password"))
 		if password == "" || password != readFile(t, test["RDP_WINDOWS_AUTH_FILE"]) {
@@ -182,6 +177,29 @@ func TestWindowsPrepare_EachCloneGetsItsOwnSecrets_OnTheShareAlone(t *testing.T)
 				t.Fatalf("%v: a secret of an earlier run came back", c)
 			}
 			seen[secret] = true
+		}
+	}
+}
+
+func TestWindowsRuntimeWorkflowsDiscardComposeEnvImmediately(t *testing.T) {
+	for _, workflowPath := range []string{
+		".github/workflows/windows-rdp.yml",
+		".github/workflows/windows-rdp-runtime-shadow.yml",
+	} {
+		workflow := readFile(t, filepath.Join(repoRoot(t), workflowPath))
+		lines := strings.Split(workflow, "\n")
+		prepareSteps := 0
+		for i, line := range lines {
+			if !strings.Contains(line, "bash test/integration/testdata/rdp/windows/prepare.sh") {
+				continue
+			}
+			prepareSteps++
+			if i+1 >= len(lines) || strings.TrimSpace(lines[i+1]) != `rm -f "$RUNNER_TEMP/windows/compose.env"` {
+				t.Errorf("%s: prepare.sh step %d must immediately remove its unused compose.env", workflowPath, i+1)
+			}
+		}
+		if prepareSteps == 0 {
+			t.Errorf("%s: no runtime prepare.sh steps found", workflowPath)
 		}
 	}
 }
