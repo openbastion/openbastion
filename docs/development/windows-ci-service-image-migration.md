@@ -1,20 +1,31 @@
 # Migration CI Windows vers les images GHCR préinstallées
 
-Ce document suit la migration vers une VM Windows déclarée comme service GitHub Actions. Il complète ADR-0217. La PR #569 a été fusionnée dans `main` le 21 décembre 2026 (`d41ed2bff3165f53aad1fbf9398115eddce96724`) après succès de la CI générale [#50797289389](https://github.com/openbastion/openbastion/actions/runs/50797289389) et du workflow Windows RDP [#50797289354](https://github.com/openbastion/openbastion/actions/runs/50797289354). Le workflow canonique couvre désormais sur services natifs Server 2019/2022, 16/32 bpp, en-US/fr-FR et la session console Server 2022 ; le parcours console est validé. Les images runtime utilisées par cette PR ont été reconstruites depuis le commit OpenBastion `cc8d38874fb44ae20c60f63437d71b15a8f00899` dans les runs [#50789249404](https://github.com/openbastion/iso-windows/actions/runs/50789249404), [#50789254669](https://github.com/openbastion/iso-windows/actions/runs/50789254669) et [#50789260774](https://github.com/openbastion/iso-windows/actions/runs/50789260774) ; leurs digests sont consignés dans `runtime-image.ref`. Le nettoyage post-isolation préserve la session Console et ne ferme que les sessions RDP de sonde. Le lot suivant migre Kerberos vers une image de contrôleur de domaine préinstallée ; RDSH/licensing reste le dernier rôle spécialisé sur le bootstrap historique.
+Ce document retrace la migration vers des VM Windows préinstallées déclarées comme services GitHub Actions. **État au 22 décembre 2026 : migration terminée pour les profils génériques, Kerberos et RDSH/licensing.** Le workflow canonique `.github/workflows/windows-rdp.yml` utilise les images OCI préinstallées épinglées par digest ; les bootstraps historiques Kerberos et RDSH ont été retirés par les PR #588 et #586. La PR `iso-windows#8` a livré l'image RDSH ; la PR OpenBastion #589 a supprimé le workflow pilote redondant. Le workflow `windows-rdp-runtime-shadow.yml` reste un canari manuel/hebdomadaire indépendant et n'est pas un chemin de validation PR concurrent.
 
-## Bascule canonique progressive — 21 décembre 2026
+## Bascule canonique et migration des rôles — 22 décembre 2026
 
 La branche `ci/windows-vm-lifecycle` promeut le contrat déjà validé du shadow dans le workflow canonique :
 
 - `windows-runtime` déclare nativement `jobs.<job>.services.windows` pour Server 2019 et 2022, les variantes clavier en-US/fr-FR, les profondeurs 16/32 bpp et la session console Server 2022, avec les digests immuables de `runtime-image.ref` et les permissions `packages: read` / `GITHUB_TOKEN`.
 - Le job conserve la préparation par run, le transfert et la synchronisation du partage, la capture réseau, les tests RDP, recording/replay, les parcours navigateur, les tests extended mouse, les clients de référence FreeRDP/gopher-rdp, le logoff final, le nettoyage des secrets et les diagnostics.
 - Le job historique `windows-extended` est supprimé : la session console est créée au démarrage du service avec un secret propre au run, une ouverture automatique unique, puis suppression du mot de passe Winlogon avant readiness. Le parcours console a été validé sur runner dans la PR #569. Le profil fr-FR conserve son image dédiée issue du même bootstrap OEM.
-- Le rôle Kerberos dispose maintenant d'une image AD DS dédiée publiée par digest et d'un job `kerberos-runtime` préparé pour `services.windows`. La validation d'interopérabilité sur runner reste à faire ; le job Kerberos historique est conservé comme référence de parité. RDSH/licensing reste sur le bootstrap historique.
+- Le rôle Kerberos utilise `kerberos-runtime` avec image AD DS dédiée publiée par digest ; la PR #588 retire le job de bootstrap historique après validation d'interopérabilité et de parité sur runner.
 - Le workflow `windows-rdp-runtime-shadow.yml` devient un canari manuel/hebdomadaire ; il ne duplique plus les validations PR du workflow canonique.
 
-La parité complète de tous les rôles n'est pas encore atteinte. La suppression des chemins historiques reste bloquée jusqu'à la validation runner de Kerberos puis à la migration et à la preuve de parité de RDSH/licensing.
+- Le rôle RDSH/licensing utilise `rdsh-runtime` et l'image publiée par `iso-windows#8` ; la PR #586 retire le bootstrap Docker Compose spécialisé après validation du service Session Host/Licensing.
+- La PR #589 retire le workflow manuel `windows-rdp-runtime-pilot.yml`, devenu redondant avec le workflow canonique.
+- Le workflow Shadow reste actif comme canari indépendant manuel/hebdomadaire ; il n'est pas supprimé et ne remplace pas la matrice canonique.
 
-## État de réalisation
+## Clôture — 22 décembre 2026
+
+- `iso-windows#8` : image Windows Server 2022 RDSH publiée, rôles Session Host/Licensing préinstallés, smoke test KVM réussi (digest `sha256:fad1418451bc39c62669f4c27e6ebe729b04dff129f9d7bb1f65f1398cb546d2`).
+- `openbastion#586` : migration RDSH vers `rdsh-runtime`, pin par digest et validation de provenance ; bootstrap historique retiré.
+- `openbastion#588` : retrait du job Kerberos legacy ; `kerberos-runtime` reste le chemin canonique.
+- `openbastion#589` : retrait du workflow pilote redondant ; le workflow Shadow reste intact comme canari manuel/hebdomadaire.
+
+La migration des profils Windows est terminée. Ne pas supprimer `windows-rdp-runtime-shadow.yml` : il conserve une fonction de canari indépendant.
+
+## État de réalisation — preuves historiques et clôture
 
 | Étape | Preuve | État |
 |---|---|---|
@@ -27,7 +38,9 @@ La parité complète de tous les rôles n'est pas encore atteinte. La suppressio
 | Deuxième exécution shadow initiale | Run [#50114261686](https://github.com/openbastion/openbastion/actions/runs/50114261686) | Réussie |
 | Shadow étendu : recording/replay et navigateur | Runs [#50369182756](https://github.com/openbastion/openbastion/actions/runs/50369182756) et [#50369182712](https://github.com/openbastion/openbastion/actions/runs/50369182712) | Réussis |
 | Validation après stabilisation Windows et fusion de la PR #532 | [Windows RDP #50645799325](https://github.com/openbastion/openbastion/actions/runs/50645799325), [runtime shadow #50645799321](https://github.com/openbastion/openbastion/actions/runs/50645799321), [CI générale #50645799372](https://github.com/openbastion/openbastion/actions/runs/50645799372), commit `154970ae` | Réussie |
-| Parité complète et migration des autres scénarios | Comparaison avec `.github/workflows/windows-rdp.yml` | À faire |
+| Profils spécialisés Kerberos et RDSH migrés | OpenBastion PR #588 et #586 ; iso-windows PR #8 ; run Windows RDP #50991910308 | Terminée |
+| Retrait du workflow pilote historique | OpenBastion PR #589 ; `windows-rdp-runtime-shadow.yml` conservé | Terminé |
+| Canari indépendant Shadow | Workflow manuel/hebdomadaire Server 2019/2022, recording/replay et navigateur | Conservé volontairement |
 
 Les deux exécutions initiales [#50108479752](https://github.com/openbastion/openbastion/actions/runs/50108479752) et [#50114261686](https://github.com/openbastion/openbastion/actions/runs/50114261686) ont validé le pilote. Le lot shadow étendu a ensuite réussi sur deux exécutions indépendantes : [#50369182756](https://github.com/openbastion/openbastion/actions/runs/50369182756) (dispatch manuel) et [#50369182712](https://github.com/openbastion/openbastion/actions/runs/50369182712) (événement PR). Le run manuel valide la provenance de l'image, le logoff, l'enregistrement/rejeu RDP avec PostgreSQL, le resize navigateur, le clipboard, l'operator paste, le graphics pipeline, le screen choice, ainsi que le nettoyage des secrets et la collecte des diagnostics. Cela confirme ce périmètre shadow, mais pas la parité de toute la matrice historique.
 
@@ -37,7 +50,7 @@ Après les corrections de bootstrap et l'attente de la stratégie de groupe mach
 
 La PR #532 a depuis été fusionnée dans `main` (`45b5942fcb0f7ab2f1f6ac86c0b1e56fbe9fdcf4`). Sa validation finale sur `154970ae` est verte pour le workflow historique Windows RDP ([#50645799325](https://github.com/openbastion/openbastion/actions/runs/50645799325)), le runtime shadow ([#50645799321](https://github.com/openbastion/openbastion/actions/runs/50645799321)) et la CI générale ([#50645799372](https://github.com/openbastion/openbastion/actions/runs/50645799372)). Le scénario Kerberos passe ; les assertions de session effective restent actives. Les anciens runs #50380788272 et #50380788306 ne constituent plus l'état de validation courant.
 
-Le workflow shadow déclare `services.windows` via une matrice qui lance en parallèle Windows Server 2019 (`sha256:ebf59482686a0135bd8aca48cefe8ef9fa01985e8f8b692d02098cca6cd6b858`) et Server 2022 (`sha256:b42fada60ab79fd8bef41a4e11f2e1574e9564a82db2f3c6afccd0f66ff75dfb`) dans la version historique de cette étape ; les digests actuels sont ceux des images reconstruites et consignées dans `runtime-image.ref`. Le job de validation vérifie séparément le digest, la version et la provenance OEM des deux images avant leur récupération. Chaque cible utilise `GITHUB_TOKEN`, vérifie KVM, prépare les identifiants/certificats par exécution, transfère le matériel éphémère vers le service et lance `make test-rdp-windows`, puis les suites recording/replay et navigateur. Le workflow historique n'est pas remplacé.
+Le workflow shadow déclare `services.windows` via une matrice qui lance en parallèle Windows Server 2019 (`sha256:ebf59482686a0135bd8aca48cefe8ef9fa01985e8f8b692d02098cca6cd6b858`) et Server 2022 (`sha256:b42fada60ab79fd8bef41a4e11f2e1574e9564a82db2f3c6afccd0f66ff75dfb`) dans la version historique de cette étape ; les digests actuels sont ceux des images reconstruites et consignées dans `runtime-image.ref`. Le job de validation vérifie séparément le digest, la version et la provenance OEM des deux images avant leur récupération. Chaque cible utilise `GITHUB_TOKEN`, vérifie KVM, prépare les identifiants/certificats par exécution, transfère le matériel éphémère vers le service et lance `make test-rdp-windows`, puis les suites recording/replay et navigateur. Le workflow Shadow reste un canari indépendant ; le workflow canonique a depuis remplacé les chemins spécialisés historiques.
 
 ## État actuel audité
 
@@ -46,8 +59,8 @@ Le workflow shadow déclare `services.windows` via une matrice qui lance en para
 | Préparation du run | `test/integration/testdata/rdp/windows/prepare.sh` | Génère CA/certificat RDP, mots de passe et fichiers propres au run ; prépare aussi le partage `/shared` pour le service natif |
 | Image runtime préinstallée | `test/integration/testdata/rdp/windows/runtime-image.ref` | Référence les images OCI exécutables par version + profil (`en-US`, `fr-FR`, `kerberos`), digest immuable et commit source OEM |
 | Service Windows canonique | `.github/workflows/windows-rdp.yml` → `windows-runtime.services.windows` | Démarre directement l'image runtime, injecte les éléments éphémères, synchronise `/shared`, attend la readiness et exécute les tests |
-| Profil Kerberos | `.github/workflows/windows-rdp.yml` → `kerberos-runtime` (préparé, validation PR à venir) et `kerberos` (legacy) | Image AD DS publiée par digest ; le job service injecte un secret `krbop` par run. Le job legacy reste la référence de parité jusqu'au succès runner. |
-| Profil RDSH | `.github/workflows/windows-rdp.yml` → `rdsh` | Conserve Docker Compose et le bootstrap historique jusqu'au lot suivant. |
+| Profil Kerberos | `.github/workflows/windows-rdp.yml` → `kerberos-runtime` | Image AD DS épinglée par digest ; provenance vérifiée ; secret `krbop` propre au run ; job legacy retiré par PR #588. |
+| Profil RDSH | `.github/workflows/windows-rdp.yml` → `rdsh-runtime` | Image Server 2022 avec Session Host/Licensing préinstallés ; digest et provenance vérifiés ; bootstrap historique retiré par PR #586. |
 | Canari indépendant | `.github/workflows/windows-rdp-runtime-shadow.yml` | Vérification manuelle/hebdomadaire des images runtime et du parcours RDP de base |
 
 La préparation actuelle produit des données par run. En particulier, `prepare.sh` ne peut pas être supprimé en bloc : son rôle de génération de secrets/certificat et de configuration doit être conservé, même si son mécanisme de transport vers la VM change.
@@ -59,13 +72,13 @@ Les deux workflows ont des groupes de concurrence volontairement distincts :
 - Workflow canonique `.github/workflows/windows-rdp.yml` : `windows-rdp-${{ github.ref }}`, `cancel-in-progress: true`.
 - Workflow shadow `.github/workflows/windows-rdp-runtime-shadow.yml` : `windows-rdp-runtime-shadow-${{ github.ref }}`, `cancel-in-progress: false`.
 
-Cette séparation évite qu'un nouveau run du workflow canonique annule un run canari, ou l'inverse. Les changements de stabilisation des profils encore installés restent cantonnés aux jobs `kerberos` et `rdsh` et aux tests concernés.
+Cette séparation évite qu'un nouveau run du workflow canonique annule un run canari, ou l'inverse. Les profils spécialisés sont désormais exécutés par `kerberos-runtime` et `rdsh-runtime` ; aucun job de bootstrap spécialisé legacy n'est conservé.
 
-## Écart de couverture entre shadow et workflow historique
+## Écart de couverture entre le canari Shadow et le workflow canonique
 
-Le canari shadow continue d'exécuter les profils Windows Server 2019 et 2022 en 16 bpp, sans session et clavier en-US. Le workflow canonique ajoute Windows Server 2022 en 32 bpp, le clavier fr-FR et la session console. `prepare.sh` place la profondeur et le profil de session dans `shared/run`; `run-setup.ps1` crée la session console avec le secret éphémère du run, puis retire ce secret de Winlogon avant readiness. La session console a été validée sur runner par la PR #569. Le rôle Kerberos dispose désormais d'une image runtime dédiée et d'un job service préparé ; seule la validation d'interopérabilité runner reste à effectuer. RDSH/licensing demeure hors du service.
+Le canari Shadow exécute volontairement un sous-ensemble stable : Server 2019 et 2022 en 16 bpp, sans session, clavier en-US, avec recording/replay PostgreSQL et parcours navigateur. Le workflow canonique couvre en plus les variantes 32 bpp, fr-FR, console, Kerberos et RDSH/licensing. `prepare.sh` reste nécessaire pour générer les secrets/certificats propres au run ; il ne constitue pas un bootstrap d'installation Windows.
 
-**Conséquence :** les preuves historiques #532 validaient le pilote shadow ; la validation canonique couvre désormais Server 2019/2022, 32 bpp, fr-FR et la session console. Kerberos est le lot en cours ; RDSH/licensing sera déplacé après sa preuve de parité.
+**Conséquence :** le workflow canonique est l'autorité de validation fonctionnelle complète. Shadow est un canari indépendant à couverture volontairement réduite, utile pour vérifier périodiquement que les images et le chemin service restent opérationnels sans dépendre d'un changement de code ou d'une PR.
 
 ## Contrat cible du workflow
 
@@ -128,11 +141,11 @@ Les valeurs de ressources et ports ci-dessus sont un exemple de contrat à valid
 3. **[Terminé] Service GitHub Actions** — `openbastion#531` : job shadow utilisant `services.windows`, sans modifier le workflow historique.
 4. **[Terminé] Promotion des profils de base** — `windows-rdp.yml` exécute Server 2019/2022 comme services natifs pour 16 bpp, sans session, en-US ; la validation PR devient canonique. Le shadow reste manuel/hebdomadaire.
 5. **[Terminé pour le lot #532] Stabilisation historique** — le workflow Windows RDP et le scénario Kerberos sont verts sur le run #50645799325 ; poursuivre la parité des variantes Server 2019/2022.
-6. **[À faire] Parité** — comparer explicitement certificat, NLA, écran, clavier, commandes, enregistrements, navigateur, clipboard/transferts, journaux et absence de secrets résiduels.
+6. **[Terminé] Parité** — profils génériques, variantes de session/clavier/profondeur, Kerberos et RDSH validés dans les workflows runtime ; assertions et contrôles de secrets conservés.
 7. **[Terminé] Session console** — profil migré vers le service par AutoAdminLogon éphémère, suppression du secret Winlogon et cleanup qui préserve la session ; parcours validé et PR #569 fusionnée.
-8. **[En cours] Kerberos** — image Server 2022 AD DS publiée par digest, sans mot de passe de compte intégré ; le job `kerberos-runtime` injecte un secret `krbop` par run. Les trois images génériques ont également été reconstruites. Valider maintenant l'interopérabilité complète sur runner et la parité avec le job historique.
-9. **[À faire] RDSH/licensing** — préparer l'image Session Host/serveur de licences et migrer ses assertions après le lot Kerberos.
-10. **[À faire] Généralisation** — retirer les anciens chemins uniquement après preuve de parité complète.
+8. **[Terminé] Kerberos** — image Server 2022 AD DS publiée par digest ; `kerberos-runtime` validé sur runner avec secret `krbop` par run ; job bootstrap historique retiré par PR #588.
+9. **[Terminé] RDSH/licensing** — image Session Host/Licensing publiée par `iso-windows#8`, smoke test KVM réussi, job `rdsh-runtime` validé et bootstrap historique retiré par PR #586.
+10. **[Terminé] Généralisation** — anciens chemins spécialisés retirés après preuve de parité (PR #586 et #588) ; workflow pilote retiré par PR #589 ; canari Shadow conservé.
 
 ## Critères d'acceptation du pilote (PR #569)
 
@@ -155,20 +168,19 @@ Les valeurs de ressources et ports ci-dessus sont un exemple de contrat à valid
 | CI générale — PR #569 | [#50797289389](https://github.com/openbastion/openbastion/actions/runs/50797289389) sur le head de PR #569 | Réussie |
 | Windows RDP historique — snapshot PR #532 | [#50645799325](https://github.com/openbastion/openbastion/actions/runs/50645799325) sur `154970ae` | Réussi |
 | Windows RDP runtime shadow (Server 2022) | [#50645799321](https://github.com/openbastion/openbastion/actions/runs/50645799321) sur `154970ae` | Réussi |
-| Windows RDP runtime shadow (Server 2019 + 2022) | [#50669404609](https://github.com/openbastion/openbastion/actions/runs/50669404609) sur `7741f68d` | En cours |
 | CI générale | [#50645799372](https://github.com/openbastion/openbastion/actions/runs/50645799372) sur `154970ae` | Réussi |
 
-Ces états sont un instantané au moment de la mise à jour documentaire. Le run #50669404609 est en cours : ne pas le transformer en preuve de succès ou d'échec définitif avant sa conclusion.
+Les lignes précédentes conservent les preuves historiques de stabilisation ; les preuves de migration finale des rôles spécialisés sont récapitulées dans la section « Clôture — 22 décembre 2026 ».
 
-## Garde-fous pour les lots restants
+## Garde-fous permanents
 
-- Ne supprimer ni `prepare.sh`, ni `image.sh`, ni Docker Compose avant la preuve de parité de chaque rôle.
+- Conserver `prepare.sh` tant qu’il génère les identifiants/certificats propres au run ; auditer séparément les anciens helpers et fixtures Compose avant toute suppression.
 - Ne supprimer aucune assertion RDP/Kerberos/RDSH pour faciliter la migration.
 - Ne jamais intégrer un secret opérateur, Kerberos, certificat ou jeton dans une image OCI.
-- Conserver les jobs historiques en parallèle jusqu'à validation des nouveaux jobs runtime sur runners GitHub.
+- Ne pas réintroduire de bootstrap Windows spécialisé dans les jobs canoniques ; toute évolution doit conserver les contrôles de provenance, de readiness et de consommation des secrets.
 
 
-## Lot suivant — migration Kerberos vers le service runtime (en cours)
+## Lot Kerberos — clôturé le 22 décembre 2026
 
 La session console est validée par la PR #569. Le travail se poursuit sur `ci/windows-kerberos-runtime` (OpenBastion) et `ci/windows-kerberos-runtime-image` (`iso-windows`). Le périmètre est volontairement limité au contrôleur de domaine Server 2022 en-US :
 
@@ -177,7 +189,7 @@ La session console est validée par la PR #569. Le travail se poursuit sur `ci/w
 - Le KDC TCP/88 est publié au job. Les assertions existantes restent intactes : authentification Kerberos, session interactive via le proxy, refus NTLM, échec explicite si le KDC est inaccessible et refus d'un mot de passe erroné.
 - Les modifications du bootstrap commun (`prepare.sh`, `rdp-setup.ps1`, `run-setup.ps1`) invalident aussi les trois images génériques actuelles : Server 2019 en-US, Server 2022 en-US et Server 2022 fr-FR doivent être reconstruites et repinnées avec l'image Kerberos.
 
-État : les trois profils génériques sont épinglés dans `runtime-image.ref`; le profil AD DS Kerberos dédié est référencé par `KERBEROS_IMAGE` dans le workflow canonique. Les quatre profils ont été reconstruits depuis `fb1f6db9a56d2d71575902f6d50ce7f30ddb1598` dans les runs iso-windows #50834861786, #50834870142, #50834876891 et #50834883031, tous verts avec smoke tests KVM. Les tests Go ciblés, le vérificateur de références et `git diff --check` passent localement. `actionlint` n'est pas installé sur LT209227 ; le lint YAML reste à confirmer par la CI GitHub. Le job `kerberos-runtime` attend la validation d'interopérabilité complète sur runner GitHub dans la PR #571. RDSH/licensing sera migré dans un lot distinct après preuve de parité Kerberos.
+État final : le job `kerberos-runtime` a été exécuté sur runner GitHub avec les assertions d'interopérabilité Kerberos, le contrôle du KDC, le refus NTLM et la consommation du secret par run. La preuve de validation conjointe avec les profils génériques et RDSH figure dans le run Windows RDP #50991910308. La PR #588 a ensuite retiré le job de bootstrap historique. RDSH/licensing a été migré séparément par `iso-windows#8` et OpenBastion#586.
 
 
 ### Reconstruction des images après correction PowerShell (21 décembre 2026)
