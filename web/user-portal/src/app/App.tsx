@@ -9,11 +9,18 @@ import { Login } from "../pages/login/Login";
 import { OidcCallback } from "../pages/login/OidcCallback";
 import { Home } from "../pages/home/Home";
 import { Resources } from "../pages/resources/Resources";
+import { ResourceDetail } from "../pages/resources/ResourceDetail";
 import { useCatalogue } from "../pages/resources/useCatalogue";
 import { Sessions } from "../pages/sessions/Sessions";
+import { SessionDetail } from "../pages/sessions/SessionDetail";
 import { Requests } from "../pages/requests/Requests";
+import { RequestDetail } from "../pages/requests/RequestDetail";
 import { Approvals } from "../pages/approvals/Approvals";
 import { Activity } from "../pages/activity/Activity";
+import { Notifications } from "../pages/notifications/Notifications";
+import { Security } from "../pages/security/Security";
+import { SecurityMfa } from "../pages/security/SecurityMfa";
+import { SecurityDevices } from "../pages/security/SecurityDevices";
 import { Profile } from "../pages/profile/Profile";
 import { Destination, PortalShell } from "./PortalShell";
 import { readTheme, storeTheme } from "./theme";
@@ -32,6 +39,8 @@ const pageRoutes: ReadonlyArray<{ path: string; destination: Destination }> = [
   { path: "/sessions", destination: "sessions" },
   { path: "/approvals", destination: "approvals" },
   { path: "/activity", destination: "activity" },
+  { path: "/notifications", destination: "notifications" },
+  { path: "/security", destination: "security" },
   { path: "/profile", destination: "profile" },
 ];
 
@@ -72,10 +81,14 @@ export function AppRouter({ api, navigate: externalNavigate }: { api: Api; navig
   const { catalogue, reload } = useCatalogue(api, token);
   const accountNames = useMemo(() => new Map(catalogue.status === "ready" ? catalogue.accounts.map((a) => [a.id, a.name] as const).filter(([, n]) => n !== "") : []), [catalogue]);
 
+  // The token lives in memory only, so a page opened by its own URL always passes through the
+  // sign-in form. The address the visitor asked for is kept and restored: a shared link to a
+  // resource, a request or a session opens that page, not the home screen (ADR-0137).
   const signIn = (value: string) => {
     api.setToken(value);
     setToken(value);
-    routerNavigate("/", { replace: true });
+    const asked = location.pathname === oidcCallbackPath || location.pathname === "" ? "/" : location.pathname;
+    routerNavigate(asked, { replace: true });
   };
   const signOut = () => {
     api.setToken(null);
@@ -105,8 +118,10 @@ export function AppRouter({ api, navigate: externalNavigate }: { api: Api; navig
     requests: who ? <Requests api={api} requester={who.sub} catalogue={catalogue} onSignOut={signOut} onSessions={() => onNavigate("sessions")} /> : <Navigate to="/" replace />,
     approvals: who ? <Approvals api={api} me={who.sub} onSignOut={signOut} /> : <Navigate to="/" replace />,
     activity: <Activity api={api} onSignOut={signOut} />,
+    notifications: who ? <Notifications api={api} requester={who.sub} accountNames={accountNames} onSignOut={signOut} /> : <Navigate to="/" replace />,
+    security: who ? <Security api={api} me={who.sub} onSignOut={signOut} /> : <Navigate to="/" replace />,
     profile: who ? <Profile api={api} me={who.sub} onSignOut={signOut} /> : <Navigate to="/" replace />,
-    sessions: who ? <Sessions api={api} requester={who.sub} accountNames={accountNames} onSignOut={signOut} onOpenTerminal={(id) => routerNavigate(`/sessions/${encodeURIComponent(id)}/terminal`)} terminalEnabled={webTerminalEnabled} onOpenSFTP={(id) => routerNavigate(`/sessions/${encodeURIComponent(id)}/sftp`)} sftpEnabled={webSFTPEnabled} /> : <Navigate to="/" replace />,
+    sessions: who ? <Sessions api={api} requester={who.sub} accountNames={accountNames} onSignOut={signOut} onOpenTerminal={(id) => routerNavigate(`/sessions/${encodeURIComponent(id)}/terminal`)} terminalEnabled={webTerminalEnabled} onOpenSFTP={(id) => routerNavigate(`/sessions/${encodeURIComponent(id)}/sftp`)} sftpEnabled={webSFTPEnabled} onOpenDetail={(id) => routerNavigate(`/sessions/${encodeURIComponent(id)}`)} /> : <Navigate to="/" replace />,
   };
 
   return (
@@ -115,8 +130,15 @@ export function AppRouter({ api, navigate: externalNavigate }: { api: Api; navig
         {pageRoutes.map(({ path, destination }) => (
           <Route key={path} path={path} element={frame(destination, pageElements[destination])} />
         ))}
+        {/* The objects of the portal have their own addresses (ADR-0137, ADR-0183): a resource, a
+            request, a session, and the two security screens. Each keeps its section in the trail. */}
+        <Route path="/resources/:resourceId" element={who ? frame("resources", <ResourceDetail api={api} requester={who.sub} catalogue={catalogue} onSignOut={signOut} onBack={() => routerNavigate("/resources")} />) : <Navigate to="/" replace />} />
+        <Route path="/requests/:requestId" element={who ? frame("requests", <RequestDetail api={api} requester={who.sub} accountNames={accountNames} onSignOut={signOut} onBack={() => routerNavigate("/requests")} onSessions={() => routerNavigate("/sessions")} />) : <Navigate to="/" replace />} />
+        <Route path="/security/mfa" element={who ? frame("security", <SecurityMfa api={api} me={who.sub} onSignOut={signOut} />) : <Navigate to="/" replace />} />
+        <Route path="/security/devices" element={who ? frame("security", <SecurityDevices api={api} onSignOut={signOut} />) : <Navigate to="/" replace />} />
         {webTerminalEnabled ? <Route path="/sessions/:sessionId/terminal" element={frame("sessions", <TerminalRoute api={api} />)} /> : null}
         {webSFTPEnabled ? <Route path="/sessions/:sessionId/sftp" element={frame("sessions", <SFTPRoute api={api} />)} /> : null}
+        <Route path="/sessions/:sessionId" element={who ? frame("sessions", <SessionDetail api={api} requester={who.sub} accountNames={accountNames} onSignOut={signOut} onBack={() => routerNavigate("/sessions")} onSessions={() => routerNavigate("/sessions")} />) : <Navigate to="/" replace />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </ScreenWorkspaceProvider>
