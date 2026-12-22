@@ -212,7 +212,7 @@ Une seconde lecture des neuf dépôts a été faite à des commits fixés, sur d
 Apports reportés dans les autres documents de cette série :
 
 - **Deux écarts de sécurité confirmés sur `main`** :
-  - la connexion SSH vers la cible s'ouvre sans contrôle d'adresse (GAP-013) ;
+  - les connexions de session SSH, RDP et VNC vers la cible s'ouvrent sans contrôle d'adresse (GAP-013, inscrit dans `docs/security/known-limitations.md`) ;
   - aucune réévaluation des sessions ouvertes (GAP-014).
 
   Voir [`2026-12-architecture-gap-analysis.md`](2026-12-architecture-gap-analysis.md).

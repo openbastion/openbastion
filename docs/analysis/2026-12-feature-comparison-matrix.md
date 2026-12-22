@@ -175,7 +175,7 @@ Limites :
 
 Sources : `services/proxy/ssh-proxy/internal/interfaces/ssh_server.go:148`, `ssh_terminal.go:180`, `ssh_sftp.go:150`, `ssh_tunnel.go`, `services/access/session-broker/internal/interfaces/http.go:258`, `web/admin-ui/src/pages/sessions/Sessions.tsx:484`, `web/admin-ui/src/pages/audit/AuditCompliance.tsx:221`.
 
-- Les trois chemins de session SSH ouvrent la socket vers la cible sans contrôle d'adresse ; seul le chemin des tunnels refuse boucle locale et lien local.
+- Les chemins de session SSH (shell, terminal web, SFTP), RDP (`pkg/rdp/transport.go:99`) et VNC (`pkg/vnc/client.go:128`) ouvrent la socket vers la cible sans contrôle d'adresse ; seul le chemin des tunnels refuse boucle locale et lien local.
 - Aucun composant ne réévalue une session ouverte quand une politique, un utilisateur ou un compte change.
 - `GET /sessions` ne sert que `pending_approval` et `breakglass_review`. Les onglets « sessions actives » et « journal » de l'Admin UI sont des composants simulés (`pages/mockup/`). Aucun service Go ne sert `/audit/events`.
 

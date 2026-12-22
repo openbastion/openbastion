@@ -258,4 +258,4 @@ Ordre recommandé :
 | Jeton dans l'URL | Orion Belt, OneTerm, Casvisor | jeton passé en paramètre de requête : 400, aucune authentification |
 | Administrateur qui contourne le PDP | Orion Belt, Casvisor | `platform-admin` sans politique de session : 403 |
 | Destination choisie par le client | OneTerm | aucun paramètre client ne choisit l'hôte |
-| Connexion sans garde d'adresse | **OpenBastion** (sessions SSH) | cible résolue en boucle locale, lien local ou métadonnées : refus avant `connect` |
+| Connexion sans garde d'adresse | **OpenBastion** (sessions SSH, RDP et VNC) | cible résolue en boucle locale, lien local ou métadonnées : refus avant `connect` |
