@@ -16,9 +16,9 @@ Variables requises :
 - `TRANSIT_ADDR`, `TRANSIT_KEY`, `TRANSIT_TOKEN_FILE` ;
 - `RESTORE_POSTGRES_BACKUP_ID`, `RESTORE_POSTGRES_SYSTEM_ID`, `RESTORE_POSTGRES_WAL_START`, `RESTORE_POSTGRES_WAL_END`, `RESTORE_POSTGRES_SCHEMA_VERSION` ;
 - `RESTORE_OBJECT_PROVIDER`, `RESTORE_OBJECT_BUCKET`, `RESTORE_OBJECT_BACKUP_ID`, `RESTORE_OBJECT_REPLICATION_POINT` ;
-- `RESTORE_REPORT_SIGNING_KEY_ID`, `RESTORE_TEST_MANIFEST_FILE`, `RESTORE_TEST_MANIFEST_PUBLIC_KEY_FILE`, `RESTORE_REPORT_PRIVATE_KEY_FILE`.
+- `RESTORE_REPORT_SIGNING_KEY_ID`, `RESTORE_TEST_MANIFEST_FILE`, `RESTORE_TEST_MANIFEST_PUBLIC_KEY_FILE`.
 
-Le manifeste, la clé publique, la clé privée du rapport et le token Transit doivent être des fichiers réguliers, non des liens symboliques. Le fichier d'environnement, le token Transit et la clé privée du rapport doivent être en mode 0600 ou plus restrictif sur POSIX. Les clés Ed25519 sont encodées en hexadécimal : 32 octets pour la clé publique et 64 octets pour la clé privée.
+Le manifeste, la clé publique et le token Transit doivent être des fichiers réguliers, non des liens symboliques. Le fichier d'environnement et le token Transit doivent être en mode 0600 ou plus restrictif sur POSIX. La clé privée de signature du rapport est générée de manière éphémère par le test d'intégration ; elle n'est pas fournie dans le fichier de configuration. La clé Ed25519 publique du manifeste est encodée en hexadécimal sur 32 octets.
 
 Le fichier d'environnement contient des credentials S3 en clair : il doit être éphémère, protégé par les permissions ci-dessus, accessible uniquement à l'identité d'exploitation et supprimé selon la procédure de gestion des secrets après usage.
 
