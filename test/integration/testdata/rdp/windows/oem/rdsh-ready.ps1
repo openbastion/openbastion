@@ -15,4 +15,5 @@ try {
 New-Item -ItemType Directory -Force 'C:\OEM\rdp-events' | Out-Null
 Copy-Item $log 'C:\OEM\rdp-events\rdsh-ready.log' -Force -ErrorAction SilentlyContinue
 # Once: a later restart of this machine does not run the readiness task again.
-Unregister-ScheduledTask -TaskName 'OpenBastionRdpReady' -Confirm:$false
+Unregister-ScheduledTask -TaskName 'OpenBastionBaseRoleReady' -Confirm:$false -ErrorAction SilentlyContinue
+Unregister-ScheduledTask -TaskName 'OpenBastionRdpReady' -Confirm:$false -ErrorAction SilentlyContinue
