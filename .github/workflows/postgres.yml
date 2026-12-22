@@ -129,14 +129,30 @@ jobs:
           ssh_credential="$(openssl rand -hex 32)"; ssh_encryption_key="$(openssl rand -base64 32 | tr -d '\n')"
           shadow_credential="$(openssl rand -hex 32)"; shadow_encryption_key="$(openssl rand -base64 32 | tr -d '\n')"
           echo "::add-mask::$ssh_credential"; echo "::add-mask::$ssh_encryption_key"; echo "::add-mask::$shadow_credential"; echo "::add-mask::$shadow_encryption_key"
-          sudo env REDIS_ACL_DIR="$dir/acl" SSH_TERMINAL_REDIS_PASSWORD="$ssh_credential" SSH_TERMINAL_REDIS_NAMESPACE="openbastion:gateway:ssh-terminal:shadow-ha-ci" SHADOW_ATTACH_REDIS_PASSWORD="$shadow_credential" SHADOW_ATTACH_REDIS_NAMESPACE="openbastion:gateway:shadow-attach:shadow-ha-ci" deploy/docker-compose/redis-acl.sh
+          credentials_file="$RUNNER_TEMP/redis-acl-credentials.env"
+          {
+            printf 'SSH_TERMINAL_REDIS_PASSWORD=%s\n' "$ssh_credential"
+            printf 'SSH_TERMINAL_REDIS_NAMESPACE=%s\n' "openbastion:gateway:ssh-terminal:shadow-ha-ci"
+            printf 'SHADOW_ATTACH_REDIS_PASSWORD=%s\n' "$shadow_credential"
+            printf 'SHADOW_ATTACH_REDIS_NAMESPACE=%s\n' "openbastion:gateway:shadow-attach:shadow-ha-ci"
+          } > "$credentials_file"
+          chmod 600 "$credentials_file"
+          # Keep credentials out of sudo's argv/process listing; the root-owned helper reads
+          # the mode-0600 file and writes only the ACL file consumed by the isolated Redis.
+          sudo sh -c '. "$1"; export SSH_TERMINAL_REDIS_PASSWORD SSH_TERMINAL_REDIS_NAMESPACE SHADOW_ATTACH_REDIS_PASSWORD SHADOW_ATTACH_REDIS_NAMESPACE; REDIS_ACL_DIR="$2" exec deploy/docker-compose/redis-acl.sh' _ "$credentials_file" "$dir/acl"
+          rm -f "$credentials_file"
+          # redis-cli reads REDISCLI_AUTH from a mounted mode-0600 file inside its short-lived
+          # container, rather than receiving the secret in docker/redis-cli command arguments.
+          printf '%s' "$shadow_credential" > "$dir/client/redis-auth"
+          chmod 600 "$dir/client/redis-auth"
           docker run -d --name openbastion-shadow-redis-mtls -p 6380:6380 --user 999:1000 -v "$dir/server:/tls:ro" -v "$dir/acl:/acl:ro" redis:7.4-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe redis-server --port 0 --tls-port 6380 --tls-cert-file /tls/server.crt --tls-key-file /tls/server.key --tls-ca-cert-file /tls/ca.crt --tls-auth-clients yes --tls-protocols TLSv1.3 --aclfile /acl/users.acl --save "" --appendonly no --dir /tmp
           ready=false
           for attempt in $(seq 1 30); do
-            if docker run --rm --user "$(id -u):$(id -g)" --network container:openbastion-shadow-redis-mtls -v "$dir/client:/client:ro" redis:7.4-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe redis-cli --tls --cacert /client/ca.crt --cert /client/client.crt --key /client/client.key --user openbastion-shadow -h 127.0.0.1 -p 6380 -a "$shadow_credential" ping 2>/dev/null | grep -q PONG; then ready=true; break; fi
+            if docker run --rm --user "$(id -u):$(id -g)" --network container:openbastion-shadow-redis-mtls -v "$dir/client:/client:ro" redis:7.4-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe sh -c 'export REDISCLI_AUTH="$(cat /client/redis-auth)"; exec redis-cli --tls --cacert /client/ca.crt --cert /client/client.crt --key /client/client.key --user openbastion-shadow -h 127.0.0.1 -p 6380 ping' 2>/dev/null | grep -q PONG; then ready=true; break; fi
             sleep 1
           done
           if [[ "$ready" != true ]]; then docker logs openbastion-shadow-redis-mtls; exit 1; fi
+          rm -f "$dir/client/redis-auth"
           {
             echo "SHADOW_ATTACH_REDIS_ADDR=127.0.0.1:6380"
             echo "SHADOW_ATTACH_REDIS_USERNAME=openbastion-shadow"
