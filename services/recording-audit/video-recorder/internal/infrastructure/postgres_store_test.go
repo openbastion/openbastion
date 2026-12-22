@@ -452,7 +452,7 @@ func TestPostgresStore_SegmentWriteIntentFinalizesAtomicallyAndChecksLease(t *te
 	if _, err := db.ExecContext(ctx, `UPDATE video_recording_segment_intents SET lease_until = now() - interval '1 second' WHERE intent_id = $1`, intent.IntentID); err != nil {
 		t.Fatalf("expire worker-a lease: %v", err)
 	}
-	reclaimed, err := repository.ClaimPendingSegmentWriteIntents(ctx, "worker-b", 10, time.Minute)
+	reclaimed, err := repository.ClaimPendingSegmentWriteIntents(ctx, "worker-b", 10, time.Minute, 0)
 	if err != nil || len(reclaimed) != 1 || reclaimed[0].IntentID != intent.IntentID || reclaimed[0].Attempts != 2 {
 		t.Fatalf("reclaimed expired lease=%+v err=%v", reclaimed, err)
 	}
