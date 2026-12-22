@@ -321,11 +321,11 @@ func runService() {
 		go shadowSvc.RunLeaseRenewal(ctx)
 		log.Printf("session-broker: ADR-0205 Shadow request, consent, closure callback and deadline reconciliation enabled (RDP/VNC only)")
 
-		// Takeover uses the same attested PostgreSQL repository and is separately authorized
-		// under session:takeover. It is not enabled by Shadow policy or Shadow routes.
-		takeoverSvc := application.NewTakeoverService(store, pgStore, accounts, authz, mfaAction, audit)
-		srv.WithTakeoverService(takeoverSvc)
-		log.Printf("session-broker: ADR-0206 takeover request and restoration contract enabled (RDP/VNC only)")
+		// ADR-0206's persistence and request contracts are not an operational takeover.
+		// Keep the application port unattached until RDP/VNC input injection, recording
+		// attribution, requester notification and real-process E2E coverage are complete.
+		// The HTTP handlers therefore fail closed with 503; no takeover can become active.
+		log.Printf("session-broker: ADR-0206 takeover DISABLED (input channel, recording attribution, requester banner and real-process E2E pending)")
 	}
 
 	log.Printf("session-broker listening on :%s (HTTP/JSON — see /NOTES_SANDBOX.md)", port)

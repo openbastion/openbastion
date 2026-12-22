@@ -67,6 +67,8 @@ describe("User Portal accessibility baseline (WCAG 2.2 AA automated checks)", ()
       { nav: "Sessions", heading: "Mes sessions" },
       { nav: "Approbations", heading: "Demandes à décider" },
       { nav: "Activité", heading: "Mon activité" },
+      { nav: "Notifications", heading: "Notifications" },
+      { nav: "Sécurité", heading: "Sécurité" },
       { nav: "Profil", heading: "Mon profil" },
     ];
     for (const route of routes) {
@@ -82,6 +84,8 @@ describe("User Portal accessibility baseline (WCAG 2.2 AA automated checks)", ()
       { nav: "Sessions", heading: "My sessions" },
       { nav: "Approvals", heading: "Requests to review" },
       { nav: "Activity", heading: "My activity" },
+      { nav: "Notifications", heading: "Notifications" },
+      { nav: "Security", heading: "Security" },
       { nav: "Profile", heading: "My profile" },
     ];
     for (const route of englishRoutes) {

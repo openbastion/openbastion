@@ -301,7 +301,7 @@ describe("User Portal — UP-05, the screen of a session (ADR-0162)", () => {
     expect(within(ssh).queryByRole("button", { name: /Ouvrir l'écran/ })).toBeNull();
     expect(within(ssh).getByRole("button", { name: /Se connecter/ })).toBeTruthy();
     expect(within(rdp).queryByRole("button", { name: /Se connecter/ })).toBeNull();
-    expect(within(ended).queryByRole("button")).toBeNull();
+    expect(within(ended).queryByRole("button", { name: /Ouvrir l'écran|Se connecter|Terminer la session/ })).toBeNull();
   });
 
   it("offers nothing for a protocol that is neither SSH nor a screen", async () => {

@@ -167,6 +167,20 @@ describe("User Portal — UP-01", () => {
     window.history.replaceState({}, "", "/portal/");
   });
 
+  it("restores the address a visitor asked for once the sign-in form is done", async () => {
+    // The token lives in memory only: a shared link always passes through the form, and the page
+    // asked for is the one that opens (ADR-0137, ADR-0183).
+    const { api } = fakeApi({
+      "POST /auth/login": { body: { accessToken: token } },
+      "GET /me/accounts": { body: { accounts: [], truncated: false } },
+      "GET /me/sessions?limit=50&status=pending_approval": { body: { sessions: [], next: "" } },
+      "GET /me/sessions?limit=50&status=active": { body: { sessions: [], next: "" } },
+    });
+    render(<App api={api} location={{ pathname: "/portal/notifications", search: "", hash: "" } as Location} />);
+    signIn();
+    expect(await screen.findByRole("heading", { name: "Notifications", level: 1 })).toBeTruthy();
+  });
+
   it("applies the theme chosen, keeps only that preference, and follows the system by default", async () => {
     const { api } = fakeApi({ "POST /auth/login": { body: { accessToken: token } } });
     render(<App api={api} />);

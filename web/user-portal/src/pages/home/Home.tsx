@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Alert, Badge, Button, surfaceClass, mutedTextClass } from "@openbastion/ui";
+import { Alert, Badge, Button, mutedTextClass } from "@openbastion/ui";
 import { useNavigate } from "react-router";
 import { ApiError, type Api, type Who } from "../../shared/api";
 import { text } from "../../shared/text";
@@ -10,7 +10,7 @@ import { useFavorites } from "../resources/favorites";
 import { loadPage, remainingMinutes, validTicket, type MySession, type SshTicket } from "../sessions/sessions";
 import { TicketPanel } from "../sessions/TicketPanel";
 import { useScreenWorkspace } from "../../app/ScreenWorkspace";
-import { portalActionsClass, portalConfirmClass, portalHomeClass, portalHomeFavoritesClass, portalHomeLayoutClass, portalIdentityClass, portalPendingClass, portalResourcesClass, portalResumeCardBodyClass, portalResumeCardClass, portalResumeGridClass, portalSectionHeadClass } from "../../app/portal-classes";
+import { portalCardClass, portalActionsClass, portalConfirmClass, portalHomeClass, portalHomeFavoritesClass, portalHomeLayoutClass, portalIdentityClass, portalPendingClass, portalResourcesClass, portalResumeCardBodyClass, portalResumeCardClass, portalResumeGridClass, portalSectionHeadClass } from "../../app/portal-classes";
 
 type SessionRead = { status: "loading" } | { status: "ready"; active: MySession[]; pending: MySession[] } | { status: "expired" | "unavailable" };
 const dateTime = () => new Intl.DateTimeFormat(localeCode(), { dateStyle: "short", timeStyle: "short" });
@@ -109,7 +109,7 @@ export function Home({ api, who, catalogue, accountNames, onResources, onSignOut
 
   return (
     <div className={portalHomeLayoutClass}>
-      <section className={`${surfaceClass} ${portalHomeClass}`} aria-labelledby="portal-home-title">
+      <section className={`${portalCardClass} ${portalHomeClass}`} aria-labelledby="portal-home-title">
         <h1 id="portal-home-title">{text.home.title}</h1>
         <dl className={portalIdentityClass}>
           <dt>{text.home.signedInAs}</dt><dd>{who?.username || "—"}</dd>
@@ -122,7 +122,7 @@ export function Home({ api, who, catalogue, accountNames, onResources, onSignOut
         <p className={mutedTextClass}>{text.home.decides}</p>
       </section>
 
-      <section className={`${surfaceClass} ${portalResourcesClass}`} aria-labelledby="portal-resume-title" aria-busy={read.status === "loading"}>
+      <section className={`${portalCardClass} ${portalResourcesClass}`} aria-labelledby="portal-resume-title" aria-busy={read.status === "loading"}>
         <div className={portalSectionHeadClass}><h2 id="portal-resume-title">{text.home.activeSessions}</h2><Button type="button" variant="secondary" onClick={() => navigate("/sessions")}>{text.home.manageSessions}</Button></div>
         {read.status === "loading" ? <p role="status">{text.sessions.loading}</p> : null}
         {read.status === "expired" ? <Alert tone="warning">{text.catalogue.expired} <Button type="button" variant="ghost" onClick={onSignOut}>{text.catalogue.signInAgain}</Button></Alert> : null}
