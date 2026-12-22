@@ -55,9 +55,13 @@ env:
   # The Admin UI, built for the headless browser step (ADR-0095): the version frontend.yml uses.
   NODE_VERSION: "24.21.0"
   GOPROXY: "https://proxy.golang.org|direct"
+  # Immutable digest emitted by iso-windows' Kerberos profile build; provenance is checked before pull.
+  KERBEROS_IMAGE: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:83714658893a1afdc2ed9e2ee7fbb81cce0c4e89243608f1fcbdb7adf71a9748
 jobs:
   validate:
     name: Validate immutable Windows image reference
+    outputs:
+      kerberos_image: ${{ steps.image_refs.outputs.kerberos_image }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -66,16 +70,20 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Validate the immutable image reference and OEM bootstrap provenance before any image is pulled
+        id: image_refs
         env:
-          IMAGE_REF_2019: ghcr.io/openbastion/iso-windows/windows-server-2019@sha256:9e1c950876cfc27b97940bc82a30beaaa894938edca859d4190169fe0216e17b
-          IMAGE_REF_2022: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:14dae1c3627f058700cddbb26e0089bd0ba9b900ec5f10c25228c2940ac82978
-          IMAGE_REF_2022_FR: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:450f59272c172cf939cb9a84dca1fc8ced0fe590edcd9da35adb803e711f89cc
+          IMAGE_REF_2019: ghcr.io/openbastion/iso-windows/windows-server-2019@sha256:fbb689f06633c955fccafb62c247c9ba9bc188ddb1485394d27f6384b07662ba
+          IMAGE_REF_2022: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:37b5ba8a387adf0bab7fd492deaa292223515372dc0f69fa6eee1f2e643b166e
+          IMAGE_REF_2022_FR: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:0b2455fd4a1a833ad22e1d83706adcc8e581cbc7d2ec263670ac910c0b0833b6
+          KERBEROS_IMAGE: ${{ env.KERBEROS_IMAGE }}
         run: |
           set -euo pipefail
           ref_file=test/integration/testdata/rdp/windows/runtime-image.ref
           bash .github/scripts/check-windows-runtime-image-ref.sh "$ref_file" "$IMAGE_REF_2019" en-US "$GITHUB_SHA"
           bash .github/scripts/check-windows-runtime-image-ref.sh "$ref_file" "$IMAGE_REF_2022" en-US "$GITHUB_SHA"
           bash .github/scripts/check-windows-runtime-image-ref.sh "$ref_file" "$IMAGE_REF_2022_FR" fr-FR "$GITHUB_SHA"
+          bash .github/scripts/check-windows-runtime-image-ref.sh "$ref_file" "$KERBEROS_IMAGE" kerberos "$GITHUB_SHA"
+          echo "kerberos_image=$KERBEROS_IMAGE" >> "$GITHUB_OUTPUT"
   windows-runtime:
     needs: validate
     strategy:
@@ -86,27 +94,27 @@ jobs:
             depth: 16
             session: none
             keyboard: en-US
-            image: ghcr.io/openbastion/iso-windows/windows-server-2019@sha256:9e1c950876cfc27b97940bc82a30beaaa894938edca859d4190169fe0216e17b
+            image: ghcr.io/openbastion/iso-windows/windows-server-2019@sha256:fbb689f06633c955fccafb62c247c9ba9bc188ddb1485394d27f6384b07662ba
           - version: "2022"
             depth: 16
             session: none
             keyboard: en-US
-            image: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:14dae1c3627f058700cddbb26e0089bd0ba9b900ec5f10c25228c2940ac82978
+            image: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:37b5ba8a387adf0bab7fd492deaa292223515372dc0f69fa6eee1f2e643b166e
           - version: "2022"
             depth: 32
             session: none
             keyboard: en-US
-            image: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:14dae1c3627f058700cddbb26e0089bd0ba9b900ec5f10c25228c2940ac82978
+            image: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:37b5ba8a387adf0bab7fd492deaa292223515372dc0f69fa6eee1f2e643b166e
           - version: "2022"
             depth: 16
             session: none
             keyboard: fr-FR
-            image: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:450f59272c172cf939cb9a84dca1fc8ced0fe590edcd9da35adb803e711f89cc
+            image: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:0b2455fd4a1a833ad22e1d83706adcc8e581cbc7d2ec263670ac910c0b0833b6
           - version: "2022"
             depth: 16
             session: console
             keyboard: en-US
-            image: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:14dae1c3627f058700cddbb26e0089bd0ba9b900ec5f10c25228c2940ac82978
+            image: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:37b5ba8a387adf0bab7fd492deaa292223515372dc0f69fa6eee1f2e643b166e
     name: RDP against preinstalled Windows Server ${{ matrix.version }} (${{ matrix.depth }} bpp, session ${{ matrix.session }}, ${{ matrix.keyboard }}) service
     runs-on: ubuntu-24.04
     timeout-minutes: 150
@@ -422,7 +430,7 @@ jobs:
             -e RDP_HOST="$RDP_WINDOWS_SERVER_NAME:3389" -e RDP_USER="$RDP_WINDOWS_USER" -e RDP_AUTH_FILE=/run/secrets/rdp-auth \
             openbastion-rdp-reference-client > "$RDP_WINDOWS_DUMP/freerdp-client.log" 2>&1 || true
           sudo chmod -R a+rX "$RUNNER_TEMP/windows/freerdp"
-          grep -v -i "password" "$RDP_WINDOWS_DUMP/freerdp-client.log" | grep -E -i "error|fail|connect|mcs|gcc|nego|nla|credssp|exit status" | head -80
+          grep -v -i "password" "$RDP_WINDOWS_DUMP/freerdp-client.log" | grep -E -i "error|fail|connect|mcs|gcc|nego|nla|credssp|exit status" | sed -n '1,80p'
       - name: gopher-rdp against Windows
         if: ${{ !cancelled() }}
         env:
@@ -504,9 +512,205 @@ jobs:
         run: |
           rm -f "$RUNNER_TEMP/windows/ca.key" "$RUNNER_TEMP/windows/rdp.key" "$RUNNER_TEMP/windows/operator-auth"
           rm -f "$RUNNER_TEMP/windows/rdp.csr" "$RUNNER_TEMP/windows/rdp.pem" "$RUNNER_TEMP/windows/rdp.ext"
-          rm -f "$RUNNER_TEMP/windows/oem/rdp.pfx" "$RUNNER_TEMP/windows/oem/rdp.pfx.pass"
+          rm -f "$RUNNER_TEMP/windows/oem/rdp.pfx" "$RUNNER_TEMP/windows/oem/rdp.pfx.pass" "$RUNNER_TEMP/windows/oem/kerberos.pass"
           # test.env and compose.env contain the per-run operator password; neither is an artifact.
           rm -f "$RUNNER_TEMP/windows/test.env" "$RUNNER_TEMP/windows/compose.env"
+          rm -rf "$RUNNER_TEMP/windows/shared/run"
+
+  kerberos-runtime:
+    needs: validate
+    name: Kerberos against a preinstalled Windows Server 2022 domain controller service
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    permissions:
+      contents: read
+      packages: read
+    services:
+      windows:
+        image: ${{ needs.validate.outputs.kerberos_image }}
+        credentials:
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+        env:
+          VERSION: "2022"
+          USERNAME: operator
+          RAM_SIZE: 6G
+          CPU_CORES: 4
+          DISK_SIZE: 40G
+          # dockurr/windows starts QEMU with -rtc base=localtime. The guest uses Pacific
+          # time; align the service container so Windows does not jump eight hours at boot.
+          # POSIX TZ rule avoids depending on tzdata in the minimal runtime image.
+          TZ: "PST8PDT,M3.2.0/2,M11.1.0/2"
+        ports:
+          - 3389:3389/tcp
+          - 88:88/tcp
+        volumes:
+          - openbastion-windows-kerberos-shared:/shared
+        options: >-
+          --device=/dev/kvm
+          --device=/dev/net/tun
+          --cap-add NET_ADMIN
+          --stop-timeout 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify KVM availability
+        run: |
+          set -euo pipefail
+          test -e /dev/kvm || { echo "::error::this runner has no /dev/kvm"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/windows"
+      - name: Parse every Windows OEM PowerShell script
+        shell: pwsh
+        run: |
+          $failed = $false
+          foreach ($file in (Get-ChildItem test/integration/testdata/rdp/windows/oem/*.ps1)) {
+            $tokens = $null
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$tokens, [ref]$errors) | Out-Null
+            foreach ($e in $errors) { Write-Output "::error file=$($file.Name),line=$($e.Extent.StartLineNumber)::$($e.Message)"; $failed = $true }
+          }
+          if ($failed) { exit 1 }
+      - name: Prepare per-run RDP and Kerberos credentials
+        env:
+          WINDOWS_IMAGE: clone
+        run: bash test/integration/testdata/rdp/windows/prepare.sh "$RUNNER_TEMP/windows" 16 none en-US 2022 kerberos
+      - name: Transfer the ephemeral setup material to the Windows service
+        env:
+          WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
+        run: |
+          set -euo pipefail
+          docker inspect "$WINDOWS_SERVICE_ID" >/dev/null
+          docker cp "$RUNNER_TEMP/windows/shared/." "$WINDOWS_SERVICE_ID:/shared/"
+      - name: Verify the QEMU host timezone matches the Windows guest
+        env:
+          WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
+        run: |
+          set -euo pipefail
+          zone=$(docker exec "$WINDOWS_SERVICE_ID" date +%Z)
+          case "$zone" in
+            PST|PDT) echo "QEMU host timezone matches the Windows guest: $zone" ;;
+            *) echo "::error::expected Pacific timezone for QEMU RTC, got $zone"; exit 1 ;;
+          esac
+      - uses: ./.github/actions/setup-go
+        with:
+          go-version: ${{ env.GO_VERSION }}
+      - uses: ./.github/actions/setup-proto-tools
+        with:
+          go-version: ${{ env.GO_VERSION }}
+      - name: Build the RDP proxy and test packages
+        run: |
+          make proto-gen build
+          go test -count=1 -run '^$' ./services/proxy/rdp-vnc-proxy/internal/engine/
+      - name: Start Windows service share synchronization
+        env:
+          WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
+        run: |
+          set -euo pipefail
+          set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
+          test -n "${RDP_WINDOWS_SHARED:-}"
+          pid_file="$RUNNER_TEMP/windows/share-sync.pid"
+          log_file="$RUNNER_TEMP/windows/share-sync.log"
+          nohup bash .github/scripts/sync-windows-service-share.sh "$WINDOWS_SERVICE_ID" "$RDP_WINDOWS_SHARED" >"$log_file" 2>&1 </dev/null &
+          echo "$!" > "$pid_file"
+          sleep 1
+          if ! kill -0 "$(cat "$pid_file")" 2>/dev/null; then cat "$log_file" || true; exit 1; fi
+      - name: Wait for the cloned domain controller and pinned RDP certificate
+        env:
+          WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
+        run: |
+          set -euo pipefail
+          set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
+          export RDP_WINDOWS_CONTAINER="$WINDOWS_SERVICE_ID"
+          export RDP_WINDOWS_GUEST_STATE="$GITHUB_WORKSPACE/test/integration/testdata/rdp/windows/guest-state.sh"
+          export RDP_WINDOWS_WAIT=20m
+          go test ./services/proxy/rdp-vnc-proxy/internal/engine/ -run '^TestRDPWindows_Ready' -v -count=1 -timeout=25m
+      - name: Verify Windows service share synchronization is still running
+        run: |
+          set -euo pipefail
+          pid_file="$RUNNER_TEMP/windows/share-sync.pid"
+          log_file="$RUNNER_TEMP/windows/share-sync.log"
+          test -s "$pid_file"
+          if ! kill -0 "$(cat "$pid_file")" 2>/dev/null; then
+            cat "$log_file" || true
+            echo "::error::Windows share synchronizer stopped before Kerberos interoperability"
+            exit 1
+          fi
+      - name: Kerberos interoperability against the runtime domain controller
+        env:
+          WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
+        run: |
+          set -euo pipefail
+          set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
+          export RDP_WINDOWS_CONTAINER="$WINDOWS_SERVICE_ID"
+          export RDP_WINDOWS_GUEST_STATE="$GITHUB_WORKSPACE/test/integration/testdata/rdp/windows/guest-state.sh"
+          go test ./services/proxy/rdp-vnc-proxy/internal/engine/ -run '^TestRDPWindowsKerberos$' -v -count=1 -timeout=100m
+      - name: Verify the guest consumed its per-run secrets
+        if: always()
+        env:
+          WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
+        run: |
+          if [ -n "${WINDOWS_SERVICE_ID:-}" ] && docker inspect "$WINDOWS_SERVICE_ID" >/dev/null 2>&1; then
+            if docker exec "$WINDOWS_SERVICE_ID" sh -c 'test -d /shared/run && find /shared/run -mindepth 1 -maxdepth 1 -print -quit | grep -q .' ; then
+              echo "::error::per-run Kerberos credentials remain on the Windows share"
+              exit 1
+            fi
+          fi
+      - name: Collect domain-controller diagnostics without per-run credentials
+        if: always()
+        run: |
+          set -euo pipefail
+          status="$RUNNER_TEMP/windows/shared/export-status.txt"
+          before=$(sudo stat -c %Y "$status" 2>/dev/null || echo 0)
+          for _ in $(seq 1 45); do
+            [ "$(sudo stat -c %Y "$status" 2>/dev/null || echo 0)" -gt "$before" ] && break
+            sleep 1
+          done
+          mkdir -p "$RUNNER_TEMP/windows/dump/events"
+          while IFS= read -r file; do
+            [ -n "$file" ] || continue
+            sudo cp "$RUNNER_TEMP/windows/shared/$file" "$RUNNER_TEMP/windows/dump/events/$file" || true
+          done < <(find "$RUNNER_TEMP/windows/shared" -mindepth 1 -maxdepth 1 -type f -printf '%f\n')
+          if [ -d "$RUNNER_TEMP/windows/shared/rdp-events" ]; then
+            mkdir -p "$RUNNER_TEMP/windows/dump/events/rdp-events"
+            sudo cp -r "$RUNNER_TEMP/windows/shared/rdp-events/." "$RUNNER_TEMP/windows/dump/events/rdp-events/" || true
+          fi
+          sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/windows/dump/events"
+          for f in "$RUNNER_TEMP"/windows/dump/events/rdp-events/kerberos-ready.log "$RUNNER_TEMP"/windows/dump/events/rdp-events/*RdpCoreTS_Operational.txt; do
+            if [ -f "$f" ]; then echo "== $f"; head -c 6000 "$f"; fi
+          done
+      - name: The virtual machine's screen and state
+        if: always()
+        env:
+          WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
+        run: |
+          set -euo pipefail
+          if [ -f "$RUNNER_TEMP/windows/test.env" ]; then
+            set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
+          fi
+          export RDP_WINDOWS_CONTAINER="${WINDOWS_SERVICE_ID:-openbastion-rdp-windows}"
+          report=$(test/integration/testdata/rdp/windows/guest-state.sh "$RUNNER_TEMP/windows/dump" guest-screen) || true
+          cat "$report" 2>/dev/null || true
+      - name: Upload Kerberos runtime diagnostics
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-rdp-kerberos-runtime
+          path: ${{ runner.temp }}/windows/dump/
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Windows service logs
+        if: always()
+        env:
+          WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
+        run: docker logs --timestamps --tail 200 "$WINDOWS_SERVICE_ID" 2>&1 | tr -d '\r' || true
+      - name: Remove per-run secrets from the runner
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/windows/ca.key" "$RUNNER_TEMP/windows/rdp.key" "$RUNNER_TEMP/windows/operator-auth" "$RUNNER_TEMP/windows/kerberos-auth"
+          rm -f "$RUNNER_TEMP/windows/rdp.csr" "$RUNNER_TEMP/windows/rdp.pem" "$RUNNER_TEMP/windows/rdp.ext"
+          rm -f "$RUNNER_TEMP/windows/test.env" "$RUNNER_TEMP/windows/compose.env"
+          rm -f "$RUNNER_TEMP/windows/oem/rdp.pfx" "$RUNNER_TEMP/windows/oem/rdp.pfx.pass" "$RUNNER_TEMP/windows/oem/kerberos.pass"
           rm -rf "$RUNNER_TEMP/windows/shared/run"
 
   kerberos:
@@ -529,9 +733,10 @@ jobs:
         shell: pwsh
         run: |
           $failed = $false
-          foreach ($file in Get-ChildItem test/integration/testdata/rdp/windows/oem/*.ps1) {
+          foreach ($file in (Get-ChildItem test/integration/testdata/rdp/windows/oem/*.ps1)) {
+            $tokens = $null
             $errors = $null
-            [System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$null, [ref]$errors) | Out-Null
+            [System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$tokens, [ref]$errors) | Out-Null
             foreach ($e in $errors) { Write-Output "::error file=$($file.Name),line=$($e.Extent.StartLineNumber)::$($e.Message)"; $failed = $true }
           }
           if ($failed) { exit 1 }
@@ -581,12 +786,19 @@ jobs:
           fi
           sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/windows/dump/events"
           ls -l "$RUNNER_TEMP/windows/dump/events"
-          for f in "$RUNNER_TEMP"/windows/dump/events/kerberos-ready.log "$RUNNER_TEMP"/windows/dump/events/*RdpCoreTS_Operational.txt; do
+          for f in "$RUNNER_TEMP"/windows/dump/events/rdp-events/kerberos-ready.log "$RUNNER_TEMP"/windows/dump/events/rdp-events/*RdpCoreTS_Operational.txt; do
             if [ -f "$f" ]; then echo "== $f"; head -c 6000 "$f"; fi
           done
       - name: The virtual machine's screen and state
         if: always()
+        env:
+          WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
         run: |
+          set -euo pipefail
+          if [ -f "$RUNNER_TEMP/windows/test.env" ]; then
+            set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
+          fi
+          export RDP_WINDOWS_CONTAINER="${WINDOWS_SERVICE_ID:-openbastion-rdp-windows}"
           report=$(test/integration/testdata/rdp/windows/guest-state.sh "$RUNNER_TEMP/windows/dump" guest-screen) || true
           cat "$report" 2>/dev/null || true
       - name: What Windows showed
@@ -619,9 +831,9 @@ jobs:
       - name: Remove per-run secrets from the runner
         if: always()
         run: |
-          rm -f "$RUNNER_TEMP/windows/ca.key" "$RUNNER_TEMP/windows/rdp.key" "$RUNNER_TEMP/windows/operator-auth"
+          rm -f "$RUNNER_TEMP/windows/ca.key" "$RUNNER_TEMP/windows/rdp.key" "$RUNNER_TEMP/windows/operator-auth" "$RUNNER_TEMP/windows/kerberos-auth"
           rm -f "$RUNNER_TEMP/windows/rdp.csr" "$RUNNER_TEMP/windows/rdp.pem" "$RUNNER_TEMP/windows/rdp.ext"
-          rm -f "$RUNNER_TEMP/windows/oem/rdp.pfx" "$RUNNER_TEMP/windows/oem/rdp.pfx.pass"
+          rm -f "$RUNNER_TEMP/windows/oem/rdp.pfx" "$RUNNER_TEMP/windows/oem/rdp.pfx.pass" "$RUNNER_TEMP/windows/oem/kerberos.pass"
           rm -f "$RUNNER_TEMP/windows/test.env" "$RUNNER_TEMP/windows/compose.env"
           rm -rf "$RUNNER_TEMP/windows/shared/run"
 
@@ -649,9 +861,10 @@ jobs:
         shell: pwsh
         run: |
           $failed = $false
-          foreach ($file in Get-ChildItem test/integration/testdata/rdp/windows/oem/*.ps1) {
+          foreach ($file in (Get-ChildItem test/integration/testdata/rdp/windows/oem/*.ps1)) {
+            $tokens = $null
             $errors = $null
-            [System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$null, [ref]$errors) | Out-Null
+            [System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$tokens, [ref]$errors) | Out-Null
             foreach ($e in $errors) { Write-Output "::error file=$($file.Name),line=$($e.Extent.StartLineNumber)::$($e.Message)"; $failed = $true }
           }
           if ($failed) { exit 1 }
@@ -702,7 +915,14 @@ jobs:
           done
       - name: The virtual machine's screen and state
         if: always()
+        env:
+          WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
         run: |
+          set -euo pipefail
+          if [ -f "$RUNNER_TEMP/windows/test.env" ]; then
+            set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
+          fi
+          export RDP_WINDOWS_CONTAINER="${WINDOWS_SERVICE_ID:-openbastion-rdp-windows}"
           report=$(test/integration/testdata/rdp/windows/guest-state.sh "$RUNNER_TEMP/windows/dump" guest-screen) || true
           cat "$report" 2>/dev/null || true
       - name: What Windows showed
@@ -734,8 +954,8 @@ jobs:
       - name: Remove per-run secrets from the runner
         if: always()
         run: |
-          rm -f "$RUNNER_TEMP/windows/ca.key" "$RUNNER_TEMP/windows/rdp.key" "$RUNNER_TEMP/windows/operator-auth"
+          rm -f "$RUNNER_TEMP/windows/ca.key" "$RUNNER_TEMP/windows/rdp.key" "$RUNNER_TEMP/windows/operator-auth" "$RUNNER_TEMP/windows/kerberos-auth"
           rm -f "$RUNNER_TEMP/windows/rdp.csr" "$RUNNER_TEMP/windows/rdp.pem" "$RUNNER_TEMP/windows/rdp.ext"
-          rm -f "$RUNNER_TEMP/windows/oem/rdp.pfx" "$RUNNER_TEMP/windows/oem/rdp.pfx.pass"
+          rm -f "$RUNNER_TEMP/windows/oem/rdp.pfx" "$RUNNER_TEMP/windows/oem/rdp.pfx.pass" "$RUNNER_TEMP/windows/oem/kerberos.pass"
           rm -f "$RUNNER_TEMP/windows/test.env" "$RUNNER_TEMP/windows/compose.env"
           rm -rf "$RUNNER_TEMP/windows/shared/run"

@@ -83,16 +83,28 @@ Set-ItemProperty 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Run' -Name Ope
 # The certificate plus rdp-ready marker is the test's sign that startup is complete.
 # prepare.sh DIR DEPTH console keeps that session, to validate taking it over by RDP.
 if ($base) {
+  $roleRequired = (Test-Path 'C:\OEM\domain') -or (Test-Path 'C:\OEM\rdsh')
   # The base image's end: no session, no autologon, and the password of the installation gone from
   # wherever Setup left it (Winlogon, the answer files of Panther). It was random and is never used
   # again: run-setup.ps1 sets each run's. base-done.txt tells the builder it may shut Windows down.
   $baseReady = @'
 . 'C:\OEM\rdp-session-utils.ps1'
-Start-Sleep -Seconds 30
+$roleRequired = (Test-Path 'C:\OEM\domain') -or (Test-Path 'C:\OEM\rdsh')
+if ($roleRequired) {
+  $deadline = [DateTime]::UtcNow.AddMinutes(40)
+  $roleMarker = 'C:\OEM\base-role-ready.txt'
+  while (-not (Test-Path -LiteralPath $roleMarker)) {
+    if ([DateTime]::UtcNow -ge $deadline) { throw 'the Windows role did not reach readiness within 40 minutes' }
+    Start-Sleep -Seconds 5
+  }
+} else {
+  Start-Sleep -Seconds 30
+}
 $winlogon = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'
 Set-ItemProperty $winlogon -Name AutoAdminLogon -Value '0'
 Remove-ItemProperty $winlogon -Name DefaultPassword -ErrorAction SilentlyContinue
 Remove-Item 'C:\Windows\Panther\unattend*.xml', 'C:\Windows\Panther\Unattend\*', 'C:\Windows\System32\Sysprep\unattend*.xml', 'C:\unattend*.xml' -Force -ErrorAction SilentlyContinue
+Remove-Item -LiteralPath 'C:\OEM\base' -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force 'C:\OEM\rdp-events' | Out-Null
 function Write-BaseSessionCleanupLog {
   param([string]$Message)
@@ -104,13 +116,33 @@ if (-not $sessionResult.Succeeded) {
 }
 $ids = $sessionResult.SessionIds
 "base $(Get-Date -Format o), logged off: $($ids -join ', '), cleanup succeeded: $($sessionResult.Succeeded)" | Out-File 'C:\OEM\rdp-events\base-done.txt' -Encoding utf8
+Unregister-ScheduledTask -TaskName 'OpenBastionBaseRoleReady' -Confirm:$false -ErrorAction SilentlyContinue
+Unregister-ScheduledTask -TaskName 'OpenBastionBaseReady' -Confirm:$false -ErrorAction SilentlyContinue
 '@
   Set-Content 'C:\OEM\base-ready.ps1' $baseReady
   $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument '-NoProfile -ExecutionPolicy Bypass -File C:\OEM\run-setup.ps1'
   Register-ScheduledTask -TaskName 'OpenBastionRunSetup' -Action $action -Trigger (New-ScheduledTaskTrigger -AtStartup) -User 'SYSTEM' -RunLevel Highest -Force | Out-Null
   $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument '-NoProfile -ExecutionPolicy Bypass -File C:\OEM\base-ready.ps1'
-  Register-ScheduledTask -TaskName 'OpenBastionBaseReady' -Action $action -User 'SYSTEM' -RunLevel Highest -Force | Out-Null
-  Start-ScheduledTask -TaskName 'OpenBastionBaseReady'
+  if ($roleRequired) {
+    $roleReady = @'
+$ErrorActionPreference = 'Stop'
+if (Test-Path 'C:\OEM\domain') {
+  . 'C:\OEM\rdp-session-utils.ps1'
+  $bootTime = (Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction Stop).LastBootUpTime
+  & 'C:\OEM\kerberos-ready.ps1'
+  Wait-RDPMachinePolicy -Since $bootTime -TimeoutSeconds 600
+}
+if (Test-Path 'C:\OEM\rdsh') { & 'C:\OEM\rdsh-ready.ps1' }
+"ready $(Get-Date -Format o)" | Out-File 'C:\OEM\base-role-ready.txt' -Encoding utf8
+'@
+    Set-Content 'C:\OEM\base-role-ready.ps1' $roleReady
+    $roleAction = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument '-NoProfile -ExecutionPolicy Bypass -File C:\OEM\base-role-ready.ps1'
+    Register-ScheduledTask -TaskName 'OpenBastionBaseRoleReady' -Action $roleAction -Trigger (New-ScheduledTaskTrigger -AtStartup) -User 'SYSTEM' -RunLevel Highest -Force | Out-Null
+    Register-ScheduledTask -TaskName 'OpenBastionBaseReady' -Action $action -Trigger (New-ScheduledTaskTrigger -AtStartup) -User 'SYSTEM' -RunLevel Highest -Force | Out-Null
+  } else {
+    Register-ScheduledTask -TaskName 'OpenBastionBaseReady' -Action $action -User 'SYSTEM' -RunLevel Highest -Force | Out-Null
+    Start-ScheduledTask -TaskName 'OpenBastionBaseReady'
+  }
   Write-Output 'rdp-setup: base image; each run sets its certificate and password at start (run-setup.ps1)'
 } else {
 $ready = @"
