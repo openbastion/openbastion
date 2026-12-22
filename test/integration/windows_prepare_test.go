@@ -141,6 +141,11 @@ func TestWindowsPrepare_EachCloneGetsItsOwnSecrets_OnTheShareAlone(t *testing.T)
 			t.Fatalf("%v: %v\n%s", c, err, out)
 		}
 		run := filepath.Join(dir, "shared", "run")
+		if _, err := os.Stat(filepath.Join(dir, "compose.env")); err == nil {
+			t.Fatalf("%v: runtime clone wrote an unused Compose environment file containing a duplicate operator password", c)
+		} else if !os.IsNotExist(err) {
+			t.Fatalf("%v: checking unused Compose environment file: %v", c, err)
+		}
 		test := envFile(t, filepath.Join(dir, "test.env"))
 		password := readFile(t, filepath.Join(run, "operator-password"))
 		if password == "" || password != readFile(t, test["RDP_WINDOWS_AUTH_FILE"]) {
