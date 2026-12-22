@@ -1,4 +1,5 @@
 import { type ReactNode } from "react";
+import { cn } from "../lib/cn";
 import { AppBrandMark } from "./AppBrandMark";
 
 function Chevron({ direction }: { direction: "left" | "right" }) {
@@ -30,6 +31,7 @@ export type AppSidebarBrandProps = {
   controlsId?: string;
   expandIcon?: ReactNode;
   collapseIcon?: ReactNode;
+  className?: string;
 };
 
 // The brand block's classes (ADR-0167, family 16), as styles.css computed them (sections 03 and 12).
@@ -70,9 +72,10 @@ export function AppSidebarBrand({
   controlsId,
   expandIcon,
   collapseIcon,
+  className,
 }: AppSidebarBrandProps) {
   return (
-    <div className={sidebarBrandClass}>
+    <div className={cn(sidebarBrandClass, className)}>
       {mark ?? <AppBrandMark />}
       <span className={sidebarBrandCopyClass}>
         <strong>{name}</strong>

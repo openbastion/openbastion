@@ -106,6 +106,11 @@ func TestUserPortal_BilingualAndAddressableRoutesInARealBrowser(t *testing.T) {
 	page.fill(`input[name="password"]`, "portal-password-123")
 	page.clickButton("Sign in")
 	page.waitTrue("the authenticated English navigation", `!!document.querySelector('nav[aria-label="Sections"]')`, 30*time.Second)
+	// The token lives in memory only, so the deep URL passed through the sign-in form: the address
+	// asked for is restored, not replaced by the home screen (ADR-0137).
+	page.waitTrue("the deep URL is restored after sign-in", `location.pathname === "/portal/sessions"`, 15*time.Second)
+	page.clickButton("Home")
+	page.waitTrue("the English home route", `location.pathname === "/portal/" || location.pathname === "/portal"`, 15*time.Second)
 	auditPortalA11y(t, page, "home (en)")
 
 	// Axe runs in the real Chromium rendering engine here, so color contrast is included. Exercise
@@ -116,6 +121,8 @@ func TestUserPortal_BilingualAndAddressableRoutesInARealBrowser(t *testing.T) {
 		{"Sessions", "/portal/sessions", "sessions"},
 		{"Approvals", "/portal/approvals", "approvals"},
 		{"Activity", "/portal/activity", "activity"},
+		{"Notifications", "/portal/notifications", "notifications"},
+		{"Security", "/portal/security", "security"},
 		{"Profile", "/portal/profile", "profile"},
 	}
 	for _, route := range routes {
@@ -127,7 +134,7 @@ func TestUserPortal_BilingualAndAddressableRoutesInARealBrowser(t *testing.T) {
 	page.choose(`select[aria-label="Language"]`, "fr")
 	page.waitTrue("the French authenticated shell", `document.documentElement.lang === "fr"`, 10*time.Second)
 	for _, route := range routes {
-		page.clickButton(map[string]string{"Resources": "Ressources", "Requests": "Demandes", "Sessions": "Sessions", "Approvals": "Approbations", "Activity": "Activité", "Profile": "Profil"}[route.label])
+		page.clickButton(map[string]string{"Resources": "Ressources", "Requests": "Demandes", "Sessions": "Sessions", "Approvals": "Approbations", "Activity": "Activité", "Notifications": "Notifications", "Security": "Sécurité", "Profile": "Profil"}[route.label])
 		page.waitTrue("the French "+route.screen+" route", fmt.Sprintf(`location.pathname === %q`, route.path), 15*time.Second)
 		auditPortalA11y(t, page, route.screen+" (fr, light)")
 	}
@@ -149,7 +156,7 @@ func TestUserPortal_BilingualAndAddressableRoutesInARealBrowser(t *testing.T) {
 	page.choose(`select[aria-label="Language"]`, "fr")
 	page.waitTrue("the French dark theme", `document.documentElement.lang === "fr" && document.documentElement.dataset.theme === "dark"`, 10*time.Second)
 	for _, route := range routes {
-		page.clickButton(map[string]string{"Resources": "Ressources", "Requests": "Demandes", "Sessions": "Sessions", "Approvals": "Approbations", "Activity": "Activité", "Profile": "Profil"}[route.label])
+		page.clickButton(map[string]string{"Resources": "Ressources", "Requests": "Demandes", "Sessions": "Sessions", "Approvals": "Approbations", "Activity": "Activité", "Notifications": "Notifications", "Security": "Sécurité", "Profile": "Profil"}[route.label])
 		page.waitTrue("the French "+route.screen+" route in dark mode", fmt.Sprintf(`location.pathname === %q`, route.path), 15*time.Second)
 		auditPortalA11y(t, page, route.screen+" (fr, dark)")
 	}

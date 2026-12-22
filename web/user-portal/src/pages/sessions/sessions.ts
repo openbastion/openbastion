@@ -1,5 +1,5 @@
 import type { BadgeTone } from "@openbastion/ui";
-import type { Api } from "../../shared/api";
+import { ApiError, type Api } from "../../shared/api";
 
 // The caller's sessions (ADR-0161, GET /me/sessions) and the two actions its requester holds
 // without any policy: connecting (POST /sessions/{id}/connect, ADR-0011) and terminating
@@ -28,6 +28,9 @@ export interface MySession {
   // rejected, ADR-0011, ADR-0138) — absent when nobody decided on it.
   ticket?: string;
   decidedAt?: string;
+  // When the request was recorded (ADR-0198). Absent when the server did not give it: the detail
+  // page then says nothing about the start.
+  createdAt?: string;
 }
 
 export interface SessionsPage { sessions: MySession[]; next: string }
@@ -53,12 +56,14 @@ export function validSession(v: unknown): MySession | null {
   if (s.ticket !== undefined && (!isString(s.ticket) || s.ticket.length > 128)) return null;
   if (s.decidedAt !== undefined && !isDate(s.decidedAt)) return null;
   if (s.decidedBy !== undefined && !isString(s.decidedBy)) return null;
+  if (s.createdAt !== undefined && !isDate(s.createdAt)) return null;
   return {
     id: s.id, status: s.status as SessionStatus, protocol: s.protocol, requestedBy: s.requestedBy,
     privilegedAccountId: s.privilegedAccountId, justification: s.justification, breakGlass: s.breakGlass,
     approvalRequired: s.approvalRequired === true, expiresAt: s.expiresAt,
     ...(isString(s.ticket) && s.ticket !== "" ? { ticket: s.ticket } : {}),
     ...(isString(s.decidedAt) ? { decidedAt: s.decidedAt } : {}),
+    ...(isString(s.createdAt) ? { createdAt: s.createdAt } : {}),
   };
 }
 
@@ -102,6 +107,27 @@ export function sessionsPath(status: string, before: string): string {
 
 export async function loadPage(api: Api, requester: string, status: string, before: string, signal: AbortSignal): Promise<SessionsPage | null> {
   return validPage(await api.request<unknown>("GET", sessionsPath(status, before), undefined, signal), requester, PageSize);
+}
+
+// One session, by its identifier (GET /sessions/{id}): the requester may always read their own
+// without a policy, and the portal shows it only when it is theirs — an answer about another
+// identity's session is refused here, as a page carrying one is (ADR-0161). "missing" covers a
+// 403 as well as a 404: the server's refusal says nothing about the session, and neither does the
+// portal.
+export type SessionRead = MySession | "missing" | "expired" | "unavailable";
+
+export async function loadOwnSession(api: Api, requester: string, id: string, signal: AbortSignal): Promise<SessionRead> {
+  try {
+    const s = validSession(await api.request<unknown>("GET", `/sessions/${encodeURIComponent(id)}`, undefined, signal));
+    // Another identity's session is answered like one that does not exist: the page says nothing
+    // about it, and nothing of it is rendered.
+    if (!s || s.id !== id || s.requestedBy !== requester) return "missing";
+    return s;
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 401) return "expired";
+    if (err instanceof ApiError && (err.status === 403 || err.status === 404)) return "missing";
+    return "unavailable";
+  }
 }
 
 // remaining: whole minutes until the deadline, never negative.
