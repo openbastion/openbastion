@@ -112,7 +112,7 @@ def validate(values: dict[str, str]) -> list[str]:
     db_query = parse_qs(db.query)
     if db_query.get("sslmode", [""])[0] not in ("verify-ca", "verify-full"):
         fail("RESTORE_DATABASE_URL must require sslmode=verify-ca or verify-full")
-    for name in ("S3_ENDPOINT", "AUDIT_URL"):
+    for name in ("S3_ENDPOINT", "AUDIT_URL", "TRANSIT_ADDR"):
         parsed = urlparse(values[name])
         if parsed.scheme != "https" or not parsed.hostname:
             fail(f"{name} must use an https URL")
