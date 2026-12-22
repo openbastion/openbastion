@@ -151,6 +151,32 @@ class PreflightTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "size limit"):
                 PREFLIGHT.checked_file(values, "RESTORE_TEST_MANIFEST_FILE", private=False)
 
+
+    def test_open_checked_file_rejects_fifo_without_blocking(self):
+        if not hasattr(os, "mkfifo"):
+            self.skipTest("FIFO creation is unavailable on this platform")
+        with tempfile.TemporaryDirectory() as directory:
+            fifo = Path(directory) / "restore.fifo"
+            os.mkfifo(fifo)
+            with self.assertRaisesRegex(ValueError, "regular"):
+                PREFLIGHT.open_checked_file(fifo, "manifest", private=False)
+
+    def test_env_file_size_limit_is_enforced_during_read(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "restore.env"
+            path.write_bytes(b"A=x\\n" * (PREFLIGHT.MAX_ENV_BYTES // 3 + 1))
+            os.chmod(path, 0o600)
+            with self.assertRaisesRegex(ValueError, "size limit"):
+                PREFLIGHT.parse_env_file(path)
+
+    def test_public_key_file_size_limit_is_enforced_during_read(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "manifest.pub.hex"
+            path.write_bytes(b"a" * (PREFLIGHT.MAX_PUBLIC_KEY_FILE_BYTES + 1))
+            values = {"RESTORE_TEST_MANIFEST_PUBLIC_KEY_FILE": str(path)}
+            with self.assertRaisesRegex(ValueError, "size limit"):
+                PREFLIGHT.checked_file(values, "RESTORE_TEST_MANIFEST_PUBLIC_KEY_FILE", private=False)
+
     def test_report_signing_key_is_generated_by_the_integration_test(self):
         self.assertNotIn("RESTORE_REPORT_PRIVATE_KEY_FILE", PREFLIGHT.REQUIRED_VALUES)
         self.assertNotIn("RESTORE_REPORT_PRIVATE_KEY_FILE", PREFLIGHT.PRIVATE_FILES)
