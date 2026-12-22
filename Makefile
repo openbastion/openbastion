@@ -303,7 +303,7 @@ ui-build: ui-icons ui-tokens-test ## Admin UI et User Portal : construction (ADR
 
 ## Les vulnérabilités connues (ADR-0052) : govulncheck, épinglé, sur chaque module du go.work
 ## (une vulnérabilité dont le code est appelé fait échouer), puis audit npm strict sur les lockfiles (Admin UI, User Portal, icônes).
-## scripts/npm-audit-gate.mjs n'accepte que l'exception GHSA documentée, dev-only et à échéance.
+## scripts/npm-audit-gate.mjs refuse tout constat npm ; aucune exception n'est configurée.
 GOVULNCHECK ?= golang.org/x/vuln/cmd/govulncheck@v1.9.0
 vuln: proto-gen ## Vulnérabilités connues : govulncheck sur chaque module et npm audit strict (ADR-0052)
 	@set -e; for m in $$(awk '/^use \(/{f=1;next} f&&/\)/{exit} f{print $$1}' go.work); do \
