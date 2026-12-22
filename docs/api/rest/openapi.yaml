@@ -2257,6 +2257,100 @@ paths:
         "403": { description: Origine WebSocket refusée avant l'Upgrade }
         "503": { description: Fonction désactivée ou SSH Proxy indisponible ; après Upgrade, un ticket invalide ou une limite atteinte ferme le WebSocket avec le code de politique }
 
+  /sessions/{sessionId}/takeover-step-up:
+    parameters:
+      - $ref: "#/components/parameters/SessionId"
+    post:
+      tags: [sessions]
+      operationId: startSessionTakeoverStepUp
+      summary: Démarre le step-up MFA pour une prise en main
+      description: >
+        Le Gateway injecte l'identité et les rôles issus du JWT vérifié. Le Session Broker
+        vérifie la session active RDP/VNC, l'interdiction d'auto-prise-en-main, le droit
+        distinct session:takeover et la politique de consentement du compte.
+      responses:
+        "200": { description: Challenge MFA à usage unique }
+        "403": { description: Droit absent ou auto-prise-en-main refusée }
+        "404": { description: Session inconnue }
+        "409": { description: Session inactive ou protocole non pris en charge }
+        "503": { description: Authentication, Authorization ou Broker indisponible }
+
+  /sessions/{sessionId}/takeover-requests:
+    parameters:
+      - $ref: "#/components/parameters/SessionId"
+    post:
+      tags: [sessions]
+      operationId: createSessionTakeoverRequest
+      summary: Demande une prise en main bornée
+      description: >
+        Exige shared ou exclusive, une justification, un ticket non secret, une durée
+        de 1 à 15 minutes et une preuve MFA. Le consentement est explicite par défaut.
+        Une politique de notification seule doit être préalablement configurée et autorisée.
+        Aucun contrôle n'est annoncé sans confirmation du serveur.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateTakeoverRequest" }
+      responses:
+        "201": { description: Demande créée }
+        "400": { description: Corps ou durée invalide }
+        "403": { description: Droit, MFA ou politique refusés }
+        "404": { description: Session inconnue }
+        "409": { description: Session inactive ou demande concurrente }
+        "503": { description: Dépendance indisponible ; aucune prise en main ouverte }
+    get:
+      tags: [sessions]
+      operationId: getCurrentSessionTakeoverRequest
+      summary: Lit la demande courante visible à ses deux acteurs
+      responses:
+        "200":
+          description: Demande courante ou null
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CurrentTakeoverRequest" }
+        "403": { description: Appelant étranger à la demande }
+        "404": { description: Session inconnue }
+        "503": { description: Broker indisponible }
+
+  /sessions/{sessionId}/takeover-requests/{requestId}/decision:
+    parameters:
+      - $ref: "#/components/parameters/SessionId"
+      - name: requestId
+        in: path
+        required: true
+        schema: { type: string, minLength: 1, maxLength: 128 }
+    post:
+      tags: [sessions]
+      operationId: decideSessionTakeoverRequest
+      summary: Consentement ou refus explicite du demandeur
+      responses:
+        "200": { description: Décision enregistrée }
+        "400": { description: Décision invalide }
+        "403": { description: Appelant n'est pas le demandeur }
+        "409": { description: Demande déjà décidée ou close }
+        "503": { description: Audit ou stockage indisponible }
+
+  /sessions/{sessionId}/takeover-requests/{requestId}/restore:
+    parameters:
+      - $ref: "#/components/parameters/SessionId"
+      - name: requestId
+        in: path
+        required: true
+        schema: { type: string, minLength: 1, maxLength: 128 }
+    post:
+      tags: [sessions]
+      operationId: restoreSessionTakeoverControl
+      summary: Restitue immédiatement le contrôle au demandeur
+      description: >
+        Uniquement le demandeur ou l'administrateur de la demande peut confirmer
+        la restitution. Le serveur écrit l'événement de fin avant de confirmer.
+      responses:
+        "200": { description: Contrôle restitué ou déjà restitué }
+        "403": { description: Appelant étranger à la demande }
+        "409": { description: Demande déjà close }
+        "503": { description: Audit ou stockage indisponible }
+
   /sessions/{sessionId}/shadow-availability:
     parameters:
       - $ref: "#/components/parameters/SessionId"
@@ -4280,6 +4374,56 @@ components:
           maxItems: 8
           items: { type: string, enum: [totp, webauthn] }
         webauthn: { type: object, description: Options WebAuthn publiques, jamais une capacité d'autorisation }
+    CreateTakeoverRequest:
+      type: object
+      additionalProperties: false
+      required: [mode, justification, ticketReference, mfaProof]
+      properties:
+        mode: { type: string, enum: [shared, exclusive] }
+        justification: { type: string, minLength: 10, maxLength: 1024 }
+        ticketReference: { type: string, minLength: 1, maxLength: 128, pattern: "^[A-Za-z0-9][A-Za-z0-9._:/-]*$" }
+        durationMinutes: { type: integer, minimum: 1, maximum: 15, default: 15 }
+        mfaProof:
+          type: object
+          additionalProperties: false
+          required: [challenge, factor]
+          properties:
+            challenge: { type: string, minLength: 16, maxLength: 512 }
+            factor: { type: string, enum: [totp, webauthn] }
+            totpCode: { type: string, minLength: 6, maxLength: 8, pattern: "^[0-9]+$" }
+            webauthnResponse: { type: object }
+    TakeoverRequest:
+      type: object
+      additionalProperties: false
+      required: [id, sessionId, adminUserId, requesterUserId, accountId, protocol, mode, status, consentMode, durationMinutes, requestedAt, expiresAt]
+      properties:
+        id: { type: string, pattern: '^tak_[a-f0-9]{32}$' }
+        sessionId: { type: string, format: uuid }
+        adminUserId: { type: string, maxLength: 256 }
+        requesterUserId: { type: string, maxLength: 256 }
+        accountId: { type: string, maxLength: 128 }
+        protocol: { type: string, enum: [rdp, vnc] }
+        mode: { type: string, enum: [shared, exclusive] }
+        status: { type: string, enum: [pending_consent, approved, rejected, notification_required, active, expired, revoked, ended] }
+        consentMode: { type: string, enum: [explicit, notification_only] }
+        justification: { type: string, maxLength: 1024 }
+        ticketReference: { type: string, maxLength: 128 }
+        durationMinutes: { type: integer, minimum: 1, maximum: 15 }
+        requestedAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time }
+        takeoverExpiresAt: { type: string, format: date-time }
+        consumedSeconds: { type: integer, minimum: 0, maximum: 900 }
+        overrunSeconds: { type: integer, minimum: 0, maximum: 900 }
+        endReasonCode: { type: string, pattern: '^[a-z][a-z0-9_]{0,63}$' }
+    CurrentTakeoverRequest:
+      type: object
+      additionalProperties: false
+      required: [request]
+      properties:
+        request:
+          oneOf:
+            - { $ref: "#/components/schemas/TakeoverRequest" }
+            - { type: "null" }
     CreateShadowRequest:
       type: object
       additionalProperties: false

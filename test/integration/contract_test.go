@@ -182,6 +182,11 @@ var contractPairs = []contractPair{
 
 // notMirrored are internal JSON structs with no message in proto/, each with its reason.
 var notMirrored = map[string]string{
+	"session-broker/takeoverStepUpBody":          "ADR-0206 private Gateway-to-Broker identity envelope; callerId and actorRoles are injected from verified JWT, not user-controlled JSON",
+	"session-broker/takeoverRequestBody":         "ADR-0206 private Gateway-to-Broker request envelope; callerId and actorRoles are injected from verified identity and MFA proof remains action-bound",
+	"session-broker/takeoverDecisionBody":        "ADR-0206 private requester-consent envelope; callerId is injected from verified JWT",
+	"session-broker/takeoverStepUpResponse":      "ADR-0206 private Broker-to-Gateway MFA action challenge; no Protobuf RPC added for this HTTP-only security action",
+	"session-broker/takeoverResponse":            "ADR-0206 internal HTTP projection of the signed takeover request; public JSON contract is in docs/api/rest/openapi.yaml",
 	"session-broker/shadowNotificationAckBody":   "ADR-0205 private Gateway-to-Broker identity envelope; callerId is injected from verified JWT, not user-controlled JSON",
 	"session-broker/shadowEndedBody":             "ADR-0205 private mTLS-only Proxy closure callback; Broker computes duration and persists signed audit outbox, no public API or Protobuf RPC",
 	"rdp-vnc-proxy/shadowEndedRequest":           "ADR-0205 private RDP/VNC Proxy-to-Broker mTLS closure callback; contains session/request/reason only, never duration",

@@ -7820,3 +7820,11 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - `node --test scripts/npm-audit-gate.test.mjs` : 4 tests passent ; sur le gate antérieur, 2 tests échouent, dont celui qui prouve que l'avis picomatch était encore autorisé avant l'échéance.
 - `npm audit` et le gate strict passent sur les trois lockfiles ; `make ui-test ui-build` passe (Admin UI : 550 tests, portail : 339 ; builds et vérifications TypeScript inclus).
 - `make vuln` n'a pas pu terminer localement : après installation des outils Protobuf épinglés, le téléchargement de la base `vuln.go.dev` a échoué sur une erreur DNS. Les journaux du job lié montrent `govulncheck` sans vulnérabilité pour tous les modules avant l'échec npm.
+
+## 22 décembre 2026 — ADR-0205 validé, ADR-0206 accepté et socle mis en œuvre
+
+- **Adr-0205** est confirmé validé et reste accepté ; son architecture Shadow, ses budgets, son audit avant image et ses scénarios VNC/RDP restent la base de contrôle.
+- **ADR-0206** est accepté pour mise en œuvre. Le domaine impose les deux modes `shared`/`exclusive`, la durée serveur maximale de 15 minutes, l'interdiction d'auto-prise-en-main, l'attribution administrateur/demandeur et une digest de projection signé avec la métadonnée de session.
+- Le Session Broker expose maintenant les contrats step-up, demande, décision, lecture et restitution ; le PostgreSQL porte `session_takeover_requests` et lie la demande à `sessions.takeover_request_id`/`takeover_state_digest`.
+- L'Admin UI expose le formulaire MFA et les états de demande, mais elle n'ouvre encore aucun canal d'entrée.
+- **Limite résiduelle** : injection RDP/VNC, attribution dans l'enregistrement, notification persistante du demandeur et preuve bout en bout ne sont pas livrés par cet incrément. Ils doivent rester désactivés jusqu'à leur raccordement complet et leurs tests de processus réels.

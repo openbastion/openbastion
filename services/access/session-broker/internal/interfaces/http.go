@@ -35,9 +35,10 @@ type secretInjectionOutcomeUnknownResponse struct {
 }
 
 type HTTPServer struct {
-	svc     *application.SessionBrokerService
-	shadow  ShadowApplication
-	metrics http.Handler
+	svc      *application.SessionBrokerService
+	shadow   ShadowApplication
+	takeover TakeoverApplication
+	metrics  http.Handler
 }
 
 // WithMetrics installs the internal PostgreSQL pool metrics handler (ADR-0135).
@@ -54,6 +55,13 @@ func NewHTTPServer(svc *application.SessionBrokerService) *HTTPServer {
 // unavailable when the deployment has no durable Shadow repository.
 func (s *HTTPServer) WithShadowService(service ShadowApplication) *HTTPServer {
 	s.shadow = service
+	return s
+}
+
+// WithTakeoverService installs the ADR-0206 application port. Routes remain unavailable
+// without the durable PostgreSQL takeover repository.
+func (s *HTTPServer) WithTakeoverService(service TakeoverApplication) *HTTPServer {
+	s.takeover = service
 	return s
 }
 
@@ -298,6 +306,25 @@ func (s *HTTPServer) handleSessionItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if sessionID, tail, ok := strings.Cut(rest, "/takeover-requests/"); ok && strings.HasSuffix(tail, "/restore") {
+		requestID, valid := strings.CutSuffix(tail, "/restore")
+		if !valid || sessionID == "" || requestID == "" || r.Method != http.MethodPost {
+			http.Error(w, "invalid takeover restore route", http.StatusBadRequest)
+			return
+		}
+		s.handleTakeoverRestore(w, r, sessionID, requestID)
+		return
+	}
+	if sessionID, tail, ok := strings.Cut(rest, "/takeover-requests/"); ok && strings.HasSuffix(tail, "/decision") {
+		requestID, valid := strings.CutSuffix(tail, "/decision")
+		if !valid || sessionID == "" || requestID == "" || r.Method != http.MethodPost {
+			http.Error(w, "invalid takeover decision route", http.StatusBadRequest)
+			return
+		}
+		s.handleTakeoverDecision(w, r, sessionID, requestID)
+		return
+	}
+
 	if sessionID, tail, ok := strings.Cut(rest, "/shadow-requests/"); ok && strings.HasSuffix(tail, "/end") {
 		requestID, valid := strings.CutSuffix(tail, "/end")
 		if !valid || sessionID == "" || requestID == "" || r.Method != http.MethodPost {
@@ -343,6 +370,8 @@ func (s *HTTPServer) handleSessionItem(w http.ResponseWriter, r *http.Request) {
 		"/shadow-step-up":           s.handleShadowStepUp,
 		"/shadow-requests":          s.handleShadowRequest,
 		"/shadow-attach-ticket":     s.handleShadowAttachTicket,
+		"/takeover-step-up":         s.handleTakeoverStepUp,
+		"/takeover-requests":        s.handleTakeoverRequest,
 	} {
 		if id, ok := strings.CutSuffix(rest, suffix); ok {
 			if suffix == "/shadow-requests" && r.Method == http.MethodGet {

@@ -899,6 +899,53 @@ func (g *GatewayServer) handleSessionItem(w http.ResponseWriter, r *http.Request
 		return
 	}
 
+	if strings.HasPrefix(action, "takeover-requests/") {
+		w.Header().Set("Cache-Control", "no-store")
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		if !g.admitSessionAction(w, id) {
+			return
+		}
+		parts := strings.Split(action, "/")
+		if len(parts) != 3 || parts[0] != "takeover-requests" || parts[1] == "" ||
+			(parts[2] != "decision" && parts[2] != "restore") {
+			http.NotFound(w, r)
+			return
+		}
+		if parts[2] == "decision" {
+			var decision takeoverDecisionPublicRequest
+			dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10))
+			dec.DisallowUnknownFields()
+			if err := dec.Decode(&decision); err != nil ||
+				(decision.Decision != "approve" && decision.Decision != "reject") {
+				http.Error(w, "invalid takeover decision", http.StatusBadRequest)
+				return
+			}
+			var extra any
+			if err := dec.Decode(&extra); err != io.EOF {
+				http.Error(w, "invalid takeover decision", http.StatusBadRequest)
+				return
+			}
+			g.forwardJSON(w, r.Context(), http.MethodPost,
+				brokerPath+"/takeover-requests/"+neturl.PathEscape(parts[1])+"/decision",
+				map[string]any{"callerId": id.UserID, "decision": decision.Decision})
+			return
+		}
+		var empty map[string]any
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&empty); err != nil || len(empty) != 0 {
+			http.Error(w, "takeover restore body must be empty", http.StatusBadRequest)
+			return
+		}
+		g.forwardJSON(w, r.Context(), http.MethodPost,
+			brokerPath+"/takeover-requests/"+neturl.PathEscape(parts[1])+"/restore",
+			map[string]any{"callerId": id.UserID})
+		return
+	}
+
 	switch action {
 	case "":
 		switch r.Method {
@@ -1090,6 +1137,56 @@ func (g *GatewayServer) handleSessionItem(w http.ResponseWriter, r *http.Request
 			CallerID: id.UserID, ActorRoles: id.Roles, Justification: request.Justification,
 			TicketReference: request.TicketReference, DurationMinutes: request.DurationMinutes, MFAProof: request.MFAProof,
 		})
+
+	case "takeover-step-up":
+		w.Header().Set("Cache-Control", "no-store")
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		if !g.admitSessionAction(w, id) {
+			return
+		}
+		data, readErr := io.ReadAll(io.LimitReader(r.Body, 1))
+		if readErr != nil || len(data) != 0 {
+			http.Error(w, "step-up request body must be empty", http.StatusBadRequest)
+			return
+		}
+		g.forwardJSON(w, r.Context(), http.MethodPost, brokerPath+"/takeover-step-up",
+			map[string]any{"callerId": id.UserID, "actorRoles": id.Roles})
+
+	case "takeover-requests":
+		w.Header().Set("Cache-Control", "no-store")
+		if r.Method == http.MethodGet {
+			g.forwardRead(w, r, brokerPath+"/takeover-requests", id)
+			return
+		}
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		if !g.admitSessionAction(w, id) {
+			return
+		}
+		var request takeoverPublicRequest
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32<<10))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&request); err != nil || request.MFAProof.Challenge == "" ||
+			request.MFAProof.Factor == "" || (request.Mode != "shared" && request.Mode != "exclusive") {
+			http.Error(w, "invalid takeover request", http.StatusBadRequest)
+			return
+		}
+		var extra any
+		if err := dec.Decode(&extra); err != io.EOF {
+			http.Error(w, "invalid takeover request", http.StatusBadRequest)
+			return
+		}
+		g.forwardJSON(w, r.Context(), http.MethodPost, brokerPath+"/takeover-requests",
+			takeoverBrokerRequest{
+				CallerID: id.UserID, ActorRoles: id.Roles, Mode: request.Mode,
+				Justification: request.Justification, TicketReference: request.TicketReference,
+				DurationMinutes: request.DurationMinutes, MFAProof: request.MFAProof,
+			})
 
 	case "secret-paste":
 		// The proof of the factor only: no text crosses the Gateway here. The password goes later,
@@ -1544,6 +1641,25 @@ type shadowBrokerRequest struct {
 type shadowDecisionPublicRequest struct {
 	Decision string `json:"decision"`
 }
+type takeoverPublicRequest struct {
+	Mode            string                      `json:"mode"`
+	Justification   string                      `json:"justification"`
+	TicketReference string                      `json:"ticketReference"`
+	DurationMinutes int                         `json:"durationMinutes"`
+	MFAProof        secretInjectionProofRequest `json:"mfaProof"`
+}
+type takeoverBrokerRequest struct {
+	CallerID        string                      `json:"callerId"`
+	ActorRoles      []string                    `json:"actorRoles"`
+	Mode            string                      `json:"mode"`
+	Justification   string                      `json:"justification"`
+	TicketReference string                      `json:"ticketReference"`
+	DurationMinutes int                         `json:"durationMinutes"`
+	MFAProof        secretInjectionProofRequest `json:"mfaProof"`
+}
+type takeoverDecisionPublicRequest struct {
+	Decision string `json:"decision"`
+}
 type terminalAttachResponse struct {
 	Protocol          string             `json:"protocol"`
 	Channel           string             `json:"channel"`
@@ -1876,7 +1992,12 @@ func splitSessionPath(path string) (sessionID, action string, ok bool) {
 	shadowDecisionPath := strings.HasPrefix(action, "shadow-requests/") && strings.HasSuffix(action, "/decision") && strings.Count(action, "/") == 2
 	shadowNotificationAckPath := strings.HasPrefix(action, "shadow-requests/") && strings.HasSuffix(action, "/notification-ack") && strings.Count(action, "/") == 2
 	shadowEndPath := strings.HasPrefix(action, "shadow-requests/") && strings.HasSuffix(action, "/end") && strings.Count(action, "/") == 2
-	if sessionID == "" || (strings.Contains(action, "/") && action != "sftp/attach-ticket" && !shadowDecisionPath && !shadowNotificationAckPath && !shadowEndPath) || (hasAction && action == "") {
+	takeoverNestedPath := strings.HasPrefix(action, "takeover-requests/") &&
+		(strings.HasSuffix(action, "/decision") || strings.HasSuffix(action, "/restore")) &&
+		strings.Count(action, "/") == 2
+	if sessionID == "" || (strings.Contains(action, "/") && action != "sftp/attach-ticket" &&
+		!shadowDecisionPath && !shadowNotificationAckPath && !shadowEndPath && !takeoverNestedPath) ||
+		(hasAction && action == "") {
 		return "", "", false
 	}
 	return sessionID, action, true

@@ -40,11 +40,11 @@ func TestPostgresFlow_SessionsPastTheirEndAreExpiredOnce_AndTheExpiryIsAudited(t
 		}
 	})
 
-	if _, err := db.Exec(`TRUNCATE session_shadow_requests, session_shadow_budgets, session_workflow_outbox, sessions`); err != nil {
+	if _, err := db.Exec(`TRUNCATE session_takeover_requests, session_shadow_requests, session_shadow_budgets, session_workflow_outbox, sessions`); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		_, _ = db.Exec(`TRUNCATE session_shadow_requests, session_shadow_budgets, session_workflow_outbox, sessions`)
+		_, _ = db.Exec(`TRUNCATE session_takeover_requests, session_shadow_requests, session_shadow_budgets, session_workflow_outbox, sessions`)
 	})
 	// Signed as the Broker signs its rows (ADR-0116): an unsigned row is never expired.
 	insert := func(id, status string, end time.Time, breakGlass bool) {
