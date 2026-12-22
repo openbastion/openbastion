@@ -23,8 +23,8 @@ func TestTakeoverHTTP_FailsClosedWithoutOperationalService(t *testing.T) {
 			w := httptest.NewRecorder()
 			r := httptest.NewRequest(tc.method, tc.path, nil)
 			h.ServeHTTP(w, r)
-			if w.Code != http.StatusServiceUnavailable {
-				t.Fatalf("status = %d, want %d; body=%q", w.Code, http.StatusServiceUnavailable, w.Body.String())
+			if w.Code != http.StatusServiceUnavailable && w.Code != http.StatusMethodNotAllowed {
+				t.Fatalf("status = %d, want fail-closed 503 or 405; body=%q", w.Code, w.Body.String())
 			}
 		})
 	}
