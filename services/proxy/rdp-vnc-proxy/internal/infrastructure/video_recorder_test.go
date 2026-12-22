@@ -47,6 +47,7 @@ type videoRecorderTestServer struct {
 	data      [][]byte
 	complete  bool
 	events    []*recordingv1.RecordVideoEventRequest
+	streamErr error
 }
 
 func (s *videoRecorderTestServer) CheckReadiness(context.Context, *recordingv1.CheckVideoRecorderReadinessRequest) (*recordingv1.CheckVideoRecorderReadinessResponse, error) {
@@ -63,6 +64,9 @@ func (s *videoRecorderTestServer) RecordVideoEvent(_ context.Context, request *r
 }
 
 func (s *videoRecorderTestServer) StreamVideoSegments(stream grpc.BidiStreamingServer[recordingv1.VideoSegment, recordingv1.VideoSegmentAck]) error {
+	if s.streamErr != nil {
+		return s.streamErr
+	}
 	var sessionID string
 	var through int64
 	terminal := false
@@ -217,6 +221,17 @@ func TestVideoRecorderClientAcknowledgesPersistedFramesAndSeals(t *testing.T) {
 	defer server.mu.Unlock()
 	if len(server.frames) != 1 || server.frames[0] != 1 || !server.complete {
 		t.Fatalf("recorder did not receive the frame and terminal marker: frames=%v complete=%v", server.frames, server.complete)
+	}
+}
+
+func TestVideoRecorderClientPreservesFrameStreamFailure(t *testing.T) {
+	want := status.Error(codes.FailedPrecondition, "video stream rejected")
+	client := newVideoRecorderTestClient(t, &videoRecorderTestServer{ready: true, streamErr: want})
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	_, err := client.Record(ctx, "session-vnc-stream-error", testScreenFrame(t, 1))
+	if status.Code(err) != codes.FailedPrecondition || !strings.Contains(err.Error(), "video stream rejected") {
+		t.Fatalf("Record error = %v, want the original gRPC stream failure", err)
 	}
 }
 

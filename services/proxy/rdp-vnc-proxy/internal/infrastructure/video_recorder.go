@@ -264,7 +264,7 @@ func (c *VideoRecorderClient) Record(ctx context.Context, sessionID string, fram
 		return 0, ErrVideoRecorderProtocol
 	}
 	if err := stream.stream.Send(message); err != nil {
-		return 0, fmt.Errorf("%w: sending frame segment", ErrVideoRecorderUnavailable)
+		return 0, fmt.Errorf("%w: sending frame segment: %w", ErrVideoRecorderUnavailable, err)
 	}
 	ack, err := waitVideoRecorderAck(ctx, stream.ctx, stream.acks)
 	if err != nil {
