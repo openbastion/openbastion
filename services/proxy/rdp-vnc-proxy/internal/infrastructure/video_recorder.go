@@ -271,7 +271,7 @@ func (c *VideoRecorderClient) Record(ctx context.Context, sessionID string, fram
 		if ctx.Err() != nil {
 			return 0, ctx.Err()
 		}
-		return 0, fmt.Errorf("%w: waiting for frame acknowledgement", ErrVideoRecorderUnavailable)
+		return 0, fmt.Errorf("%w: waiting for frame acknowledgement: %w", ErrVideoRecorderUnavailable, err)
 	}
 	if ack.ack == nil || ack.ack.GetSessionId() != sessionID || ack.ack.GetComplete() || ack.ack.GetThroughSequence() != int64(frame.Sequence) {
 		return 0, ErrVideoRecorderProtocol
@@ -314,7 +314,7 @@ func (c *VideoRecorderClient) Seal(ctx context.Context, sessionID string, throug
 		result, err := waitVideoRecorderAck(ctx, stream.ctx, stream.acks)
 		if err != nil {
 			stream.cancel()
-			return fmt.Errorf("%w: waiting for terminal acknowledgement", ErrVideoRecorderUnavailable)
+			return fmt.Errorf("%w: waiting for terminal acknowledgement: %w", ErrVideoRecorderUnavailable, err)
 		}
 		if result.ack == nil || result.ack.GetSessionId() != sessionID {
 			stream.cancel()

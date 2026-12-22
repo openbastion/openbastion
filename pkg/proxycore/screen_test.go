@@ -475,6 +475,17 @@ func TestServeScreen_SealFailureIsRecordingLoss(t *testing.T) {
 	}
 }
 
+func TestServeScreen_PreservesFrameRecorderFailureCause(t *testing.T) {
+	vault := &fakeVault{material: []byte("ephemeral-secret")}
+	l, _ := screenListener(vault)
+	cause := errors.New("video recorder stream rejected frame")
+	recorder := &fakeFrameRecorder{err: cause}
+	err := l.ServeScreen(context.Background(), screenMeta(), &fakeScreenCodec{session: newFakeScreenSession(validScreenFrame(1))}, recorder, &fakeScreenGate{}, &fakeScreenSink{})
+	if !errors.Is(err, ErrRecordingLost) || !errors.Is(err, cause) {
+		t.Fatalf("error = %v, want ErrRecordingLost and underlying recorder cause", err)
+	}
+}
+
 func TestServeScreen_NilFrameStreamStillSealsAndPurges(t *testing.T) {
 	vault := &fakeVault{material: []byte("ephemeral-secret")}
 	l, _ := screenListener(vault)

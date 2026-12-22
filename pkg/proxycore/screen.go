@@ -912,8 +912,11 @@ func relayScreen(ctx, cleanupCtx context.Context, meta SessionMetadata, cred *Cr
 				}
 			}
 			ack, err := recordScreenFrame(ctx, recorder, meta.SessionID, recordFrame, ackTimeout)
-			if err != nil || ack != frame.Sequence {
-				return fmt.Errorf("%w: frame acknowledgement missing or ambiguous", ErrRecordingLost)
+			if err != nil {
+				return fmt.Errorf("%w: frame acknowledgement failed: %w", ErrRecordingLost, err)
+			}
+			if ack != frame.Sequence {
+				return fmt.Errorf("%w: frame acknowledgement sequence mismatch: got %d, want %d", ErrRecordingLost, ack, frame.Sequence)
 			}
 			lastAck = ack
 			sawKey = true
