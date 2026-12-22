@@ -193,3 +193,50 @@ Aucun de ces points n'est qualifié de vulnérabilité exploitable par le seul e
 - Les fonctionnalités des projets externes sont décrites à partir des éléments consultés ; elles ne sont pas certifiées.
 - Les statuts d'OpenBastion doivent être confirmés par CI, tests d'intégration et configuration de déploiement avant toute annonce de production.
 
+## 10. Compléments du 22 décembre 2026
+
+Une seconde lecture des neuf dépôts a été faite à des commits fixés, sur des clones locaux en lecture seule, puis confrontée au `main` d'OpenBastion du 22 décembre 2026. Aucun code n'a été copié.
+
+| Dépôt | Commit analysé | Date du commit |
+|---|---|---|
+| orion-belt-dev/orion-belt | `86202add923c` | 2026-12-20 |
+| casvisor/casvisor | `1667edd68e55` | 2026-12-20 |
+| rbenaley/Vauban | `3fc299916d19` | 2026-12-20 |
+| su2626/bastionos-community | `d0b0db718e6d` | 2026-12-20 |
+| werbot/werbot | `defa34146e84` | 2026-12-17 |
+| sol1/rustguac | `53cc1038a210` | 2026-12-15 |
+| warp-tech/warpgate | `4d0ccb5e4b0b` | 2026-12-16 |
+| jumpserver/jumpserver | `31c5a0baf53c` | 2026-12-20 |
+| veops/oneterm | `600db5719ba5` | 2026-12-17 |
+
+Apports reportés dans les autres documents de cette série :
+
+- **Deux écarts de sécurité confirmés sur `main`** :
+  - les connexions de session SSH, RDP et VNC vers la cible s'ouvrent sans contrôle d'adresse (GAP-013, inscrit dans `docs/security/known-limitations.md`) ;
+  - aucune réévaluation des sessions ouvertes (GAP-014).
+
+  Voir [`2026-12-architecture-gap-analysis.md`](2026-12-architecture-gap-analysis.md).
+- **Écarts de valeur, de GAP-015 à GAP-021**, et des propositions d'ADR numérotées provisoirement de 0221 à 0229.
+- **Licences** :
+  - historique de la Business Source License de BastionOS, sa marque et son CLA ;
+  - édition fermée de Werbot ;
+  - relicenciement d'Orion Belt ;
+  - composants tiers à risque.
+
+  Voir [`2026-12-license-compliance.md`](2026-12-license-compliance.md), section 8.
+- **Faiblesses récurrentes des références et tests d'attaque correspondants.** Voir [`2026-12-backend-analysis.md`](2026-12-backend-analysis.md), section 12.
+
+Faiblesses relevées dans les références, à ne pas reproduire. Chacune est citée avec son chemin dans le dépôt concerné :
+
+| Faiblesse | Où |
+|---|---|
+| Enregistrement SSH qui continue si l'écriture échoue | Orion Belt `server.go:1017` |
+| Identifiants en clair quand aucune clé n'est configurée | Warpgate, Casvisor (MySQL) |
+| Clé dérivée sans KDF du secret applicatif | JumpServer (`SECRET_KEY`), avec repli ECB |
+| Chiffrement sans données associées liées à la ligne | Werbot (`secretbox`) |
+| TLS amont `prefer` ou non vérifié | BastionOS (proxy BD, `life.go:125-170`), Warpgate (RDP), OneTerm (`ignore-cert`) |
+| Confiance à la première connexion pour les clés d'hôte | Casvisor, BastionOS, Werbot, Warpgate, OneTerm |
+| Destination fournie par le client | OneTerm (proxy web, `target_host`) |
+| Mot de passe de base de données passé en argument de processus | OneTerm |
+| Administrateur qui contourne la décision d'accès | Orion Belt, Casvisor |
+
