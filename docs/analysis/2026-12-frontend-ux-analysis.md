@@ -167,3 +167,49 @@ Le portail utilisateur doit conserver un langage visuel cohérent sans exposer l
 L'amélioration UX la plus utile n'est pas une refonte cosmétique : c'est une expérience cohérente de bout en bout entre ressource, demande d'accès, approbation, session, enregistrement et audit.
 
 La priorité est le Session Center et la navigation ressource/session. Le design system existant doit être étendu et non remplacé.
+
+## 9. Compléments du 22 décembre 2026
+
+### 9.1 Ce qui existe déjà et ne doit pas être dupliqué
+
+`web/packages/ui` fournit déjà, entre autres : `Table`, `Sheet`, `Drawer`, `Dialog`, `AlertDialog`, `Command`, `Chart`, `Tabs`, `Pagination`, `Skeleton`, `Badge`. Dans `feedback/`, il fournit aussi `AppConfirmDialog`, `AppCapabilityButton`, `AppLoadingState`, `AppStatusPages` et `AppErrorBoundary`. Les tokens `--ob-color-status-{danger,info,success,warning}` existent (`design-tokens/foundation.css`). `AppCapabilityButton` joue le rôle du `PermissionGate` de Warpgate : il masque ou désactive une action, il n'autorise rien (ADR-0131).
+
+### 9.2 Composants à composer à partir de l'existant
+
+| Composant | Construit sur | Motif observé | Pour |
+|---|---|---|---|
+| `DataTable` à état dans l'URL (filtres, tri, page) | `Table`, `Pagination` | Warpgate (`LogViewer`), Werbot | journal d'audit (GAP-016), sessions actives (GAP-015) |
+| `EntityDrawer` ouvert par `?id=` | `Sheet` | Werbot, BastionOS (lien profond depuis la recherche) | détail d'événement, de session, de compte |
+| `IntegrityBanner` | `Alert` | Werbot (bandeau d'intégrité du replay) | état vérifié, en échec ou non vérifiable (ADR-0218), calculé côté serveur |
+| `PinState` | `Badge` | aucun équivalent sûr : les références acceptent la première clé vue | clé d'hôte épinglée, non vérifiée ou en conflit |
+| `ApprovalCard` à échéance annoncée (`aria-live`) | `Card` | boîte de revue de BastionOS, demandes de JumpServer | approbations et revue de commande (ADR-0227) |
+| `ReasonDialog` (motif obligatoire, borné) | `AppConfirmDialog` | Casvisor, BastionOS | terminaison groupée (ADR-0223), gel |
+| `StepUpDialog` (MFA récente) | `Dialog`, `InputOTP` | Werbot | mutations d'administration (ADR-0134) |
+
+### 9.3 Tokens additifs proposés
+
+Aucun token existant n'est modifié.
+
+| Famille | Noms proposés | Raison |
+|---|---|---|
+| Données catégorielles | `--ob-color-data-categorical-1` à `-8`, lisibles avec un trouble de la vision des couleurs | aujourd'hui, les graphiques n'ont que des bleus de marque |
+| Données séquentielles et divergentes | `--ob-color-data-sequential-*`, `--ob-color-data-diverging-*` | cartes de chaleur, écarts |
+| État de session | `--ob-color-state-session-{pending,active,observed,ended,terminated,expired}` | un même état a partout la même couleur |
+| Intégrité | `--ob-color-state-integrity-{verified,failed,unverifiable}` | `IntegrityBanner` |
+| Épinglage | `--ob-color-state-pin-{pinned,unverified,mismatch}` | `PinState` |
+| Risque | `--ob-color-risk-{low,medium,high,critical}` | signaux explicables (ADR-0128, proposé) |
+
+Chaque couleur d'état s'accompagne d'un libellé ou d'une icône, et une couleur seule ne porte jamais l'information.
+
+### 9.4 Un sixième état obligatoire : simulé
+
+Aux états de la section 7 (vide, chargement, erreur, expiré, indisponible) s'ajoute **simulé**. Tant qu'un écran n'a pas son contrat livré, il porte le badge existant (`pages/mockup/SimulatedBadge.tsx`) et n'est pas monté en production (ADR-0195, proposé). Les onglets « sessions actives » et « journal » sont aujourd'hui dans ce cas.
+
+### 9.5 À ne pas reproduire
+
+- Afficher ou révéler un mot de passe de cible : contraire à ADR-0003, quelle que soit la confirmation demandée.
+- Bouton « accepter la clé d'hôte » à la première connexion.
+- Jeton dans l'URL ou dans `localStorage` (Orion Belt, OneTerm, Casvisor).
+- Analytique tierce dans l'interface (Warpgate, même soumise à consentement).
+- Observation silencieuse d'une session : l'observé doit être averti (Casvisor l'annonce, Werbot non).
+- Filigrane présenté comme un contrôle de sécurité : c'est une dissuasion dessinée par le client (P3).

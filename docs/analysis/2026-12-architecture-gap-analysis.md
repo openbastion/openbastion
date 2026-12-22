@@ -92,8 +92,8 @@ Le diagramme est une vue conceptuelle des responsabilités. Les flèches ne cons
 | GAP-001 | Documentation de maturité désynchronisée | known-gaps contredit certains services et proxys présents | Décisions et communication fondées sur une information obsolète | Réconcilier doc avec code, tests, configuration et ADR |
 | GAP-002 | Database Proxy non opérationnel | Parser/contrôle/tickets présents, listener/upstream absents | Exposition prématurée ou faux sentiment de capacité | Terminer le parcours TLS/Vault/Recorder/upstream |
 | GAP-003 | Workflow non générique | N+1 spécialisé livré | Surpromesse de fonctions avancées | Contrat générique avant extension |
-| GAP-004 | Enregistrements sans preuve de séquence complète | AEAD par entrée, pas de chaîne de lignes | Suppression/réordonnancement non détecté | Concevoir manifeste/chaîne d'intégrité |
-| GAP-005 | Immutabilité d'archives non démontrée | Hash/checkpoint/lecture de retour présents | Suppression externe possible selon backend et IAM | Définir backend WORM, séparation des rôles et restauration |
+| GAP-004 | ~~Enregistrements sans preuve de séquence complète~~ | Fermé par ADR-0218 (accepté le 20 décembre 2026) : chaîne des entrées du Command Recorder, manifeste vidéo, checkpoints externes vérifiés avant replay | ~~Suppression/réordonnancement non détecté~~ | Voir [`2026-12-recording-integrity-audit.md`](2026-12-recording-integrity-audit.md) |
+| GAP-005 | Immutabilité d'archives non démontrée | Hash/checkpoint/lecture de retour présents ; ADR-0219 et ADR-0220 (acceptés) couvrent le bucket vidéo verrouillé en Compliance, et excluent explicitement les archives d'audit et le fichier d'ancres | Suppression externe possible selon backend et IAM | Définir backend WORM, séparation des rôles et restauration ; pour les archives d'audit, voir la proposition ADR-0229 (section 8) |
 | GAP-006 | Modèle Authorization limité | rôle + ressource + action + wildcard terminal | Besoin de contexte fin non couvert par le modèle actuel | ADR ABAC/ReBAC centralisé |
 | GAP-007 | Multi-tenancy non démontré | Schéma MVP sans isolation tenant complète | Fuite inter-tenant | Modèle de menace et preuve d'isolation |
 | GAP-008 | Agent Framework à concevoir | Concept cible | Contournement ou compromission d'agent | Contrat d'enrôlement, mTLS, révocation, tunnels |
@@ -101,6 +101,15 @@ Le diagramme est une vue conceptuelle des responsabilités. Les flèches ne cons
 | GAP-010 | Couverture identités à qualifier | OIDC/LDAP/MFA présents à différents degrés | Confusion entre connecteur annoncé et parcours complet | Matrice connecteur × fonction × test |
 | GAP-011 | Déploiement HA / PRA à prouver | Plusieurs composants stateful et stockage objet | Perte de preuves ou interruption de service | Tests de reprise, RPO/RTO et exercices |
 | GAP-012 | Frontend benchmark à formaliser | UI React/TypeScript et tokens existants | Réécriture visuelle inutile ou incohérence UX | Benchmark des parcours, pas des copies d'écran |
+| GAP-013 | Connexion de session sans garde d'adresse | `net.Dial` / `DialContext` directs : SSH (`ssh_server.go:148`, `ssh_terminal.go:180`, `ssh_sftp.go:150`), RDP (`pkg/rdp/transport.go:99`), VNC (`pkg/vnc/client.go:128`) ; seul `ssh_tunnel.go` refuse boucle locale et lien local | Un compte dont l'hôte résout vers `127.0.0.1`, `169.254.169.254` ou un service interne fait du proxy un pivot réseau ; l'épinglage (ADR-0039) bloque l'envoi du secret, pas l'ouverture de la socket | ADR-0221 proposé (section 8) |
+| GAP-014 | Aucune réévaluation des sessions ouvertes | Le Broker décide à l'ouverture ; aucune route d'invalidation, aucun vérificateur périodique | Un droit retiré, un utilisateur verrouillé ou un compte désactivé laisse la session vivre jusqu'à son expiration | ADR-0222 proposé |
+| GAP-015 | Pas de liste des sessions actives | `GET /sessions` ne sert que `pending_approval` et `breakglass_review` (`session-broker/internal/interfaces/http.go:258`) ; l'onglet de l'Admin UI est simulé (`Sessions.tsx:484`) | Supervision simulée ; terminaison au cas par cas | ADR-0223 proposé |
+| GAP-016 | Journal d'audit non lisible depuis l'Admin UI | `/audit/events` décrit dans `openapi.yaml`, servi par aucun service Go ; onglet simulé (`AuditCompliance.tsx:221`) | Auditeur sans outil ; écran qui ne dit pas la vérité (ADR-0195, proposé) | Accepter ADR-0212 (proposé) |
+| GAP-017 | Pas d'explication ni de simulation de décision | Le PDP rend allow/deny sans la politique décisive | Support et revue d'accès à l'aveugle | ADR-0224 proposé, en aval de GAP-006 |
+| GAP-018 | Mot de passe seul vers les cibles SSH | Pas de certificat signé par session | Secret statique à faire tourner | ADR-0225 proposé |
+| GAP-019 | Pas d'export SIEM général | Outbox limitée aux webhooks d'alerte | Corrélation impossible, perte non détectable côté SIEM | ADR-0226 proposé |
+| GAP-020 | Pas de politique de commande | Commandes enregistrées et cherchables, ni filtrées ni mises en revue | Aucun frein aux commandes destructives, pas de quatre yeux | ADR-0227 proposé |
+| GAP-021 | Utilisateurs créés par la CLI seulement, sans groupes | `roles TEXT[]`, pas de table de groupes, pas de mapping de groupes IdP | Pas d'administration en libre-service ; un groupe retiré à l'IdP ne retire rien | ADR-0228 proposé, complète GAP-010 |
 
 ## 4. Dépendances et ordre de résolution
 
@@ -215,8 +224,9 @@ Une proposition ne passe en implémentation que si :
 
 **Lot A — Réconciliation et preuves**
 - GAP-001 documentation ;
-- GAP-004 intégrité des enregistrements ;
-- GAP-005 archivage/restauration.
+- ~~GAP-004 intégrité des enregistrements~~ (ADR-0218) ;
+- GAP-005 archivage/restauration ;
+- GAP-013 garde d'adresse cible et GAP-014 réévaluation des sessions ouvertes (ajoutés le 22 décembre 2026 : ils prolongent deux invariants et passent avant toute extension).
 
 **Lot B — Parcours protocolaires**
 - GAP-002 Database Proxy PostgreSQL ;
@@ -238,3 +248,81 @@ Une proposition ne passe en implémentation que si :
 - SDK, CLI et Desktop selon contrats stables.
 
 Les lots sont une proposition de séquencement et ne changent aucun jalon existant sans décision du propriétaire.
+
+**Lot B** reçoit aussi GAP-018 (certificats éphémères) ; **Lot C** reçoit GAP-017, GAP-020 et GAP-021 ; **Lot E** reçoit GAP-015, GAP-016 et GAP-019. GAP-013 précède tout nouveau proxy, PostgreSQL compris.
+
+## 8. Compléments du 22 décembre 2026 : propositions d'ADR
+
+Ces propositions résultent d'une seconde lecture des neuf dépôts, à des commits fixés (voir [`2026-12-reference-audit.md`](2026-12-reference-audit.md), section 10), confrontée au `main` du 22 décembre 2026. **Aucun fichier n'est créé dans `docs/adr/`** ; les numéros 0221 à 0229 sont provisoires et seront réattribués s'ils sont pris d'ici là. Un ADR proposé n'autorise aucune implémentation.
+
+```mermaid
+flowchart LR
+    G13["GAP-013 garde d'adresse<br/>ADR-0221"] --> DB["GAP-002 proxy PostgreSQL"]
+    G13 --> AG["GAP-008 agents"]
+    G13 --> G18["GAP-018 certificats SSH<br/>ADR-0225"]
+    G14["GAP-014 reevaluation<br/>ADR-0222"] --> G15["GAP-015 sessions actives<br/>ADR-0223"]
+    G06["GAP-006 ABAC"] --> G17["GAP-017 explication<br/>ADR-0224"]
+    G06 --> G14
+    G21["GAP-021 annuaire<br/>ADR-0228"] --> G14
+    G16["GAP-016 journal lisible<br/>ADR-0212"] --> G19["GAP-019 SIEM<br/>ADR-0226"]
+    G05["GAP-005 archives"] --> G29["ADR-0229 checkpoints signes"]
+    G29 --> G19
+    W["GAP-003 workflow"] --> G20["GAP-020 politiques de commande<br/>ADR-0227"]
+```
+
+### ADR-0221 (proposé) — Toute connexion vers une cible passe par un `Dialer` commun qui refuse les adresses internes après résolution
+
+- **Contexte.** GAP-013. BastionOS (`libs/go/platform/targetguard`) contrôle l'adresse au moment du `connect`, après DNS, ce qui ferme aussi le rebinding. Vauban fait ouvrir la socket par un superviseur qui refuse la boucle locale.
+- **Décision.** `pkg/proxycore` expose un `TargetDialer` dont la fonction `net.Dialer.Control` refuse, pour chaque adresse tentée : la boucle locale, l'adresse non spécifiée, le lien local, le multicast, les métadonnées cloud et les adresses des services OpenBastion. Une liste d'exceptions déclarée par installation, lue et auditée au démarrage, couvre les cas légitimes. Les plages privées restent permises par défaut. Tout proxy passe par ce `Dialer`, et un test de structure refuse un `net.Dial` direct sous `services/proxy`.
+- **Conséquences.** (+) Un seul point de contrôle, testable par table d'adresses. (−) Une cible légitime sur une plage refusée exige une exception explicite.
+- **Alternatives écartées.** Valider l'hôte à la création du compte : contournable par DNS. Faire ouvrir la socket par un processus tiers : sans objet en conteneurs, et `Control` intervient au même moment.
+- **Tests.** Résolution vers `127.0.0.1`, `::1`, `169.254.169.254` ou `fe80::1`, puis rebinding : refus et événement `session.target_refused`. Contre-épreuve : sans le contrôle, le test échoue.
+
+### ADR-0222 (proposé) — Une session ouverte est réévaluée quand ce qui l'a autorisée change, et coupée avec un motif audité
+
+- **Contexte.** GAP-014. Casvisor (30 s), BastionOS (battement de cœur), Werbot (60 s et à chaque instantané de politique) et Warpgate (fin de validité d'un rôle) réévaluent.
+- **Décision.** Authorization, Authentication et le Password Vault notifient le Broker par une route mTLS d'invalidation, depuis une outbox, sans bus. Le corps porte `{kind, subject, cause_event_id}` et l'émetteur est attribué par son certificat. Le Broker réévalue les sessions actives concernées et termine celles qui ne passent plus, avec le motif `access_revoked`. Un filet périodique réglable rattrape un événement perdu. Un PDP injoignable au-delà d'un seuil termine la session.
+- **Conséquences.** (+) Révocation effective en secondes. (−) Charge sur le PDP proportionnelle aux sessions actives : à mesurer avant de fixer les défauts.
+- **Alternatives écartées.** Sondage seul : trop lent. Politique compilée et poussée aux proxys (Werbot) : deuxième source de décision, contraire au principe d'autorité unique.
+
+### ADR-0223 (proposé) — La liste des sessions actives est une lecture autorisée du Broker ; la terminaison groupée exige un motif
+
+- **Décision.** `GET /sessions?status=active` (additif, paginé) rend les sessions que l'appelant peut voir. `POST /sessions/terminate` prend au plus 50 identifiants et un motif obligatoire, sous budget d'actions (ADR-0016). Chaque session est autorisée et auditée individuellement avant l'ordre au proxy. L'onglet simulé est retiré.
+
+### ADR-0224 (proposé) — Le PDP explique ses décisions et simule une politique sans la publier
+
+- **Décision.** `explain` rend la décision et les politiques qui l'ont produite. `simulate` évalue un jeu de politiques candidat contre une requête, sans l'enregistrer. `GET /me/access` rend les accès effectifs de l'appelant. Ces routes sont en lecture seule, auditées, et soumises à une action dédiée.
+- **Référence.** Orion Belt (`explain.go`), simulation de BastionOS.
+
+### ADR-0225 (proposé) — Le proxy SSH présente à la cible un certificat éphémère signé par la CA SSH d'OpenBao
+
+- **Décision.** Un compte peut être de type `ssh-certificate`. Le proxy génère une paire Ed25519 en mémoire protégée (ADR-0115). Le Vault fait signer la clé publique par le moteur SSH d'OpenBao, avec le principal du compte et une durée au plus égale au minimum de la session restante et de 5 minutes. La clé privée ne quitte jamais le proxy (ADR-0003). L'épinglage de la clé d'hôte reste obligatoire.
+- **Référence.** Werbot, Warpgate, JumpServer, BastionOS.
+
+### ADR-0226 (proposé) — L'audit s'exporte vers des puits SIEM, dans l'ordre, au moins une fois, avec attestation chaînée
+
+- **Décision.** Puits syslog TLS (RFC 5424 sur RFC 5425, certificat vérifié) ou HTTPS. Formats CEF et OCSF. Une outbox par puits garantit l'ordre ; chaque message porte sa séquence dans le puits et l'empreinte du précédent, pour qu'une perte soit détectable côté SIEM. Un puits en échec ne bloque jamais le service : il lève une alerte durable (ADR-0117) et alimente un compteur de retard.
+- **Référence.** Werbot (`audit/export`), JumpServer.
+
+### ADR-0227 (proposé) — Les politiques de commande sont une aide à l'audit appliquée par le proxy ; une commande illisible est refusée
+
+- **Décision.** Un nouveau paquet `pkg/cmdpolicy` classe chaque `exec` et chaque ligne validée par analyse syntaxique shell, en classes de risque. L'issue est `allow`, `alert`, `deny` ou `review`. La revue passe par le Workflow Service, avec refus à l'expiration. Une ligne non reconstructible donne `deny` (leçon d'OneTerm). L'interface le présente comme une aide à l'audit, pas comme une frontière de sécurité.
+- **À décider.** **Dépendance nouvelle** : l'analyseur `mvdan.cc/sh` (BSD-3-Clause).
+
+### ADR-0228 (proposé) — Utilisateurs et groupes s'administrent par l'API publique ; les groupes d'un IdP se résolvent en rôles
+
+- **Décision.** Authentication détient des tables de groupes et d'appartenances. Le CRUD public est soumis à un budget d'actions, à une MFA récente (ADR-0134) et à l'audit. Un mapping déclaratif relie les groupes OIDC/LDAP aux groupes, et une resynchronisation périodique retire les appartenances disparues ; une perte de groupe déclenche ADR-0222. La CLI reste le moyen d'amorçage, et la suppression d'un utilisateur est logique (à confirmer par le propriétaire).
+
+### ADR-0229 (proposé) — Les points de contrôle de la chaîne d'audit sont signés par Transit et copiés hors de l'hôte
+
+- **Contexte.** GAP-005, hors du périmètre d'ADR-0219. BastionOS signe ses points de contrôle d'audit par Transit ; Vauban scelle son journal par Ed25519.
+- **Décision.** À intervalle réglable et à chaque archive, un point de contrôle (séquence, empreinte de tête, horodatage) est signé par une clé Transit `sign` distincte de la clé HMAC, puis écrit dans un bucket verrouillé comme celui d'ADR-0219. `verify-archive` accepte la clé publique.
+- **Limite.** La troncature après le dernier point reste indétectable ; l'intervalle la borne.
+
+### Décisions qui reviennent au propriétaire
+
+| Décision | Proposition (renversable) |
+|---|---|
+| Nouveaux microservices pour Kubernetes et HTTP(S) | un service par protocole, comme `ssh-proxy` et `rdp-vnc-proxy` ; ADR dédié avant tout code |
+| Dépendance `mvdan.cc/sh` pour ADR-0227 | l'accepter : analyseur éprouvé, licence compatible |
+| Ordre | ADR-0221 et ADR-0222 d'abord, puis l'acceptation d'ADR-0212 et ADR-0195, puis ADR-0223 |
