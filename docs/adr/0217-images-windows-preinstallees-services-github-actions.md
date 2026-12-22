@@ -89,6 +89,23 @@ La migration des rôles spécialisés et le retrait des bootstraps historiques K
 - **Licence Windows** : conserver les contraintes de licence et la provenance des médias ; ne pas redistribuer un média Microsoft si les droits ne le permettent pas. Faire valider juridiquement le mode de distribution du disque préinstallé.
 - **Compatibilité de scénarios** : les profils 32 bpp, fr-FR et console sont couverts par le workflow canonique. Les rôles Kerberos et RDSH/licensing disposent chacun d'une image dédiée et d'un job service validé sur runner ; les bootstraps historiques correspondants ont été retirés par les PR #588 et #586.
 
+## Exploitation et rollback
+
+### Reconstruction et mise à jour des images
+
+- Toute modification d'un fichier OEM contrôlé par `.github/scripts/check-windows-runtime-image-ref.sh` invalide la provenance des profils concernés. Reconstruire ces profils dans `openbastion/iso-windows`, attendre le smoke test KVM, puis mettre à jour ensemble le digest du workflow et l'enregistrement correspondant de `runtime-image.ref`.
+- Le contrôle de provenance doit rester exécuté avant tout pull : il vérifie le digest exact, le profil, le commit source complet et son appartenance à l'historique du checkout.
+- Les fichiers de construction historiques ne sont pas tous des chemins d'exécution CI. `iso-windows/.github/workflows/build.yml` utilise encore `prepare.sh` en mode `WINDOWS_IMAGE=base`, `compose.env`, les fixtures Compose spécialisées et `image.sh pack` pour fabriquer les images. Ils doivent être conservés tant que ce contrat de build existe. En revanche, les clones runtime (`WINDOWS_IMAGE=clone`) ne doivent pas conserver ni transférer `compose.env` : les workflows le suppriment immédiatement après `prepare.sh`, avant le transfert du partage `/shared/run`. Le script OEM `prepare.sh` reste inchangé afin de préserver la provenance des images.
+
+### Retour arrière
+
+1. Revenir au dernier couple **digest immuable + commit source OEM** connu comme valide, à partir de l'historique Git ; ne jamais remplacer le digest par un tag mutable.
+2. Réaligner le pin du workflow et la ligne de `runtime-image.ref`, puis laisser le job `validate` confirmer la cohérence avant le démarrage des services.
+3. Si la régression provient du code ou du workflow, utiliser un revert Git traçable plutôt que réintroduire les anciens jobs d'installation Kerberos/RDSH ou le workflow pilote supprimé.
+4. Rejouer le workflow canonique pour le profil concerné, puis le canari Shadow indépendant. Conserver les assertions d'authentification, de session, de readiness, de provenance et de consommation des secrets ; ne pas rendre un rollback vert en désactivant un scénario.
+
+En cas d'échec, conserver les artefacts du job (état invité, journaux Windows et conteneur, capture réseau, mesures et état du partage) avant toute nouvelle tentative. Un échec de mesure doit être distingué d'un échec de démarrage ou d'authentification Windows.
+
 ## Alternatives écartées
 
 - **Conserver l'archive OCI et l'extraire sur le runner** : ne satisfait pas le contrat demandé d'un service déclaratif et conserve la logique de téléchargement/démarrage côté hôte.
