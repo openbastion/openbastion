@@ -79,10 +79,17 @@ func workflowImageInputIsDigestPinned(root, file, ref string) bool {
 	}
 	content := string(b)
 	if base == "windows-rdp.yml" {
-		// The canonical RDP workflow uses a five-entry service matrix, including the
-		// console-session lifecycle. The service container starts before job steps,
-		// so every matrix image must be an immutable digest and the job must depend
-		// on the validation job that checks each version/profile against runtime-image.ref.
+		// The canonical RDP workflow uses a five-entry service matrix plus dedicated
+		// Kerberos and RDSH runtime-profile jobs. Service containers start before job
+		// steps, so every image must be immutable and validated against runtime-image.ref.
+		if ref == "${{ needs.validate.outputs.rdsh_image }}" {
+			return strings.Contains(content, "rdsh_image: ${{ steps.image_refs.outputs.rdsh_image }}") &&
+				strings.Contains(content, "  rdsh-runtime:\n    needs: validate") &&
+				strings.Contains(content, "image: ${{ needs.validate.outputs.rdsh_image }}") &&
+				strings.Contains(content, "RDSH_IMAGE: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:") &&
+				strings.Contains(content, `check-windows-runtime-image-ref.sh "$ref_file" "$RDSH_IMAGE" rdsh "$GITHUB_SHA"`) &&
+				strings.Contains(content, `echo "rdsh_image=$RDSH_IMAGE" >> "$GITHUB_OUTPUT"`)
+		}
 		if ref == "${{ needs.validate.outputs.kerberos_image }}" {
 			return strings.Contains(content, "jobs:\n  validate:") &&
 				strings.Contains(content, "    outputs:\n      kerberos_image: ${{ steps.image_refs.outputs.kerberos_image }}") &&

@@ -233,10 +233,12 @@ func TestMeActivityAndProfile_EndToEnd_OnesOwnRecord_AsTheChainAndTheDirectoryHo
 				t.Fatalf("the portal's profile lacks %q: %s", want, profile)
 			}
 		}
-		// Read only: the profile offers no gesture but reading it again.
-		if got := evalString(t, page, `JSON.stringify([...document.querySelectorAll("section[aria-labelledby='portal-profile-title'] button")].map((b) => b.textContent))`); got != `["Actualiser"]` {
+		// The profile links to the dedicated security page without changing a factor itself.
+		if got := evalString(t, page, `JSON.stringify([...document.querySelectorAll("section[aria-labelledby='portal-profile-title'] button")].map((b) => b.textContent))`); got != `["Actualiser","Gérer ma sécurité"]` {
 			t.Fatalf("the profile's buttons: %s", got)
 		}
+		page.clickButton("Gérer ma sécurité")
+		page.waitTrue("the security page", `!!document.querySelector("#portal-security-title")`, 10*time.Second)
 	})
 
 	t.Run("the profile is the token's user, and a disabled account gets 401", func(t *testing.T) {
