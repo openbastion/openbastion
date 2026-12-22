@@ -103,7 +103,11 @@ func (s *HTTPServer) handleVerifyRecordingCheckpoint(w http.ResponseWriter, r *h
 	}
 	emitter, _ := mtls.CallerFrom(r.Context())
 	err = s.svc.VerifyRecordingCheckpoint(r.Context(), emitter, req.RecordingKind, req.SessionID, req.LastSequence, head)
-	if errors.Is(err, domain.ErrRecordingCheckpointMismatch) || errors.Is(err, domain.ErrRecordingCheckpointNotFound) {
+	if errors.Is(err, domain.ErrRecordingCheckpointNotFound) {
+		http.Error(w, "recording integrity checkpoint not found", http.StatusNotFound)
+		return
+	}
+	if errors.Is(err, domain.ErrRecordingCheckpointMismatch) {
 		http.Error(w, "recording integrity checkpoint mismatch", http.StatusConflict)
 		return
 	}

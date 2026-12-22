@@ -15,3 +15,8 @@
 | Clés de la chaîne d'audit (`AUDIT_CHAIN_KEY_HEX` et les précédentes, ADR-0027) | **Hors de la base et hors de ses sauvegardes** ; une clé perdue rend invérifiable l'histoire qu'elle a signée | À chaque rotation, conservées toute la rétention de l'audit |
 
 La procédure complète de bascule en cas de sinistre, y compris la question de savoir si un site sauvegardé doit être traité comme potentiellement compromis, est couverte par `docs/deployment/disaster-recovery.md` §4 — ce document ne couvre que la sauvegarde courante, pas la reprise.
+
+
+## Restauration vidéo PostgreSQL + S3
+
+La cohérence des métadonnées et des versions S3 ne doit jamais être supposée à partir de deux restaurations réussies séparément. Le contrôle obligatoire, le manifeste indépendant signé, la vérification des VersionId exacts, des digests ciphertext, des checkpoints et des versions KMS/Transit sont décrits dans [Validation d'une restauration vidéo PostgreSQL + S3](video-recording-restore.md) (ADR-0221). La restauration reste isolée et en lecture seule jusqu'à validation du rapport et approbation de réouverture.

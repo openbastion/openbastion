@@ -38,6 +38,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -122,6 +123,45 @@ func stopShadowRedisContainer(t *testing.T) func() {
 	return resume
 }
 
+// sensitiveTestEnv reads a test credential from its ordinary environment variable or
+// from a private file named by the corresponding _PATH variable. CI uses the file form
+// so secret values never appear in workflow-generated environment files.
+func sensitiveTestEnv(t *testing.T, name, pathEnv string) string {
+	t.Helper()
+	value := os.Getenv(name)
+	path := os.Getenv(pathEnv)
+	if value != "" && path != "" {
+		t.Fatalf("%s and %s_PATH must not both be set", name, pathEnv)
+	}
+	if path == "" {
+		return value
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatalf("stat %s: %v", pathEnv, err)
+	}
+	if !info.Mode().IsRegular() || (runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0) {
+		t.Fatalf("%s must reference a regular file accessible only to its owner", pathEnv)
+	}
+	contents, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read %s: %v", pathEnv, err)
+	}
+	return strings.TrimSpace(string(contents))
+}
+
+func TestSensitiveTestEnvReadsPrivateFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "credential")
+	if err := os.WriteFile(path, []byte("test-secret\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("OPENBASTION_TEST_CREDENTIAL", "")
+	t.Setenv("OPENBASTION_TEST_CREDENTIAL_PATH", path)
+	if got := sensitiveTestEnv(t, "OPENBASTION_TEST_CREDENTIAL", "OPENBASTION_TEST_CREDENTIAL_PATH"); got != "test-secret" {
+		t.Fatalf("sensitiveTestEnv() = %q, want private file contents", got)
+	}
+}
+
 // waitForShadowRedisReady verifies the restarted production Redis endpoint with the
 // same TLS 1.3 client identity and dedicated ACL used by both Gateway replicas.
 func waitForShadowRedisReady(t *testing.T) {
@@ -140,7 +180,7 @@ func waitForShadowRedisReady(t *testing.T) {
 		t.Fatalf("load Shadow Redis client identity: %v", err)
 	}
 	client := redis.NewClient(&redis.Options{
-		Addr: address, Username: os.Getenv("SHADOW_ATTACH_REDIS_USERNAME"), Password: os.Getenv("SHADOW_ATTACH_REDIS_PASSWORD"),
+		Addr: address, Username: os.Getenv("SHADOW_ATTACH_REDIS_USERNAME"), Password: sensitiveTestEnv(t, "SHADOW_ATTACH_REDIS_PASSWORD", "SHADOW_ATTACH_REDIS_CLIENT_FILE"),
 		TLSConfig: &tls.Config{MinVersion: tls.VersionTLS13, ServerName: os.Getenv("SHADOW_ATTACH_REDIS_TLS_SERVER_NAME"), RootCAs: roots, Certificates: []tls.Certificate{certificate}},
 	})
 	defer client.Close()
@@ -336,6 +376,12 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 			"SHADOW_ATTACH_REDIS_TLS_CERT_FILE", "SHADOW_ATTACH_REDIS_TLS_KEY_FILE", "SHADOW_ATTACH_REDIS_ENCRYPTION_KEY",
 		} {
 			value := os.Getenv(name)
+			if name == "SHADOW_ATTACH_REDIS_PASSWORD" || name == "SHADOW_ATTACH_REDIS_ENCRYPTION_KEY" {
+				value = sensitiveTestEnv(t, name, map[string]string{
+					"SHADOW_ATTACH_REDIS_PASSWORD":       "SHADOW_ATTACH_REDIS_CLIENT_FILE",
+					"SHADOW_ATTACH_REDIS_ENCRYPTION_KEY": "SHADOW_ATTACH_REDIS_DATA_FILE",
+				}[name])
+			}
 			if value == "" {
 				t.Fatalf("real TigerVNC Shadow HA journey requires %s", name)
 			}
@@ -1796,7 +1842,7 @@ func realVNCTargetFromEnv(t *testing.T) *realVNCTarget {
 		t.Fatal("OPENBASTION_VNC_INPUT_LOG is required for the real-target input oracle")
 	}
 	return &realVNCTarget{
-		address: address, user: os.Getenv("OPENBASTION_VNC_USER"), password: os.Getenv("OPENBASTION_VNC_AUTH"),
+		address: address, user: os.Getenv("OPENBASTION_VNC_USER"), password: sensitiveTestEnv(t, "OPENBASTION_VNC_AUTH", "OPENBASTION_VNC_AUTH_FILE"),
 		certPEM: certPEM, fingerprint: os.Getenv("OPENBASTION_VNC_PIN"), domain: os.Getenv("OPENBASTION_VNC_SERVER_NAME"),
 		display: os.Getenv("OPENBASTION_VNC_DISPLAY"), inputLogPath: inputLogPath,
 	}

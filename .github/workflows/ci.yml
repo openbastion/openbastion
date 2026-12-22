@@ -42,6 +42,8 @@ jobs:
       # no network), so it runs here, on every change.
       - name: Agent tooling
         run: make agent-tooling-test
+      - name: Test ADR-0221 offline restore preflight
+        run: python3 -m unittest discover -s scripts -p 'test_video_restore_preflight.py' -v
       - name: Classify the change
         id: scope
         env:
