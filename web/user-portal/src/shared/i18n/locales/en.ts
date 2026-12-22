@@ -562,6 +562,14 @@ export const en: Record<string, string> = {
 
 
 Object.assign(en, {
+  "Prise en main administrative de cette session": "Administrative takeover of this session",
+  "Autoriser": "Allow",
+  "Cette bannière doit rester visible pendant la prise en main. Restituez le contrôle avant de fermer l'écran.": "This banner must remain visible during takeover. Return control before closing the screen.",
+  "L'administrateur est connecté. Vos entrées sont contrôlées selon le mode indiqué.": "The administrator is connected. Your input is governed by the selected mode.",
+  "La notification est enregistrée. L'administrateur peut maintenant se connecter.": "The notification is recorded. The administrator may now connect.",
+  "La politique autorise cette prise en main après notification. Cette bannière reste visible pendant toute la prise en main.": "Policy permits this takeover after notification. This banner remains visible throughout the takeover.",
+  "Restituer le contrôle maintenant": "Return control now",
+  "Votre accord est enregistré. L'administrateur peut maintenant se connecter.": "Your consent is recorded. The administrator may now connect.",
   "Une connexion attend votre approbation": "A sign-in is waiting for your approval",
   "Nombre affiché sur l'autre appareil": "Number shown on the other device",
   "Deux chiffres": "Two digits",

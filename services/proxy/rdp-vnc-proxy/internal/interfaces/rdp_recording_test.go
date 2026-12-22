@@ -109,7 +109,7 @@ func recordAndReplay(t *testing.T, partial bool) {
 	suffix := make([]byte, 6)
 	_, _ = rand.Read(suffix)
 	sessionID := "rdp-recording-" + hex.EncodeToString(suffix)
-	ticket, err := server.pending.Register(infrastructure.PendingScreenSession{SessionID: sessionID, ScopeToken: "scope-of-" + sessionID,
+	ticket, err := server.pending.Register(infrastructure.PendingScreenSession{SessionID: sessionID, ActorID: "requester-" + sessionID, AccountID: "account-" + sessionID, ScopeToken: "scope-of-" + sessionID,
 		Protocol: screenstream.ProtocolRDP, ExpiresAt: time.Now().UTC().Add(5 * time.Minute)})
 	if err != nil {
 		t.Fatal(err)
