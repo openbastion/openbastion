@@ -1,5 +1,5 @@
-/* Tailwind utilities (ADR-0166): no preflight, no theme of Tailwind's own — only design tokens.
-   Loaded between primitives.css and styles.css (main.tsx), in the same order as the Admin UI. */
-@import "tailwindcss/utilities.css";
-@import "@openbastion/design-tokens/tailwind.css";
-@source "../../packages/ui/src";
+/* Atelier — feuilles du design system, dans l'ordre : jetons, base, composants, écrans. */
+@import "./design/tokens.css";
+@import "./design/base.css";
+@import "./design/components.css";
+@import "./design/screens.css";

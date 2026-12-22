@@ -1,19 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Button, cx } from "./design/ui";
+import { ChevronLeft, ChevronRight, Close, Logo, Menu, Moon, Sun } from "./design/icons";
 import {
-  AppBreadcrumbs,
-  AppHeader,
-  AppMobileNavigation,
-  AppNavigation,
-  AppShell,
-  AppSidebar,
-  AppSidebarBrand,
-  AppSidebarFooter,
-  Button,
-  skipLinkClass,
-  type AppNavigationSection,
-} from "@openbastion/ui";
-import { ChevronLeft, ChevronRight, Menu, Moon, Sun } from "@openbastion/icons";
-import { GROUP_LABELS, ROUTES, hashFor, routeFromHash, routeOf, type RouteId } from "./routes";
+  GROUP_LABELS,
+  ROUTES,
+  chapterOf,
+  hashFor,
+  routeFromHash,
+  routeOf,
+  type RouteGroup,
+  type RouteId,
+} from "./routes";
 import { SimulatedBanner } from "./components/SimulatedBanner";
 import { SessionsScreen } from "./screens/SessionsScreen";
 import { ScreenToolbarScreen } from "./screens/ScreenToolbarScreen";
@@ -27,6 +24,8 @@ import { ApprovalScreen } from "./screens/ApprovalScreen";
 type Theme = "light" | "dark";
 type Density = "comfortable" | "compact";
 
+const GROUPS: RouteGroup[] = ["sessions", "securite"];
+
 function initialTheme(): Theme {
   return document.documentElement.dataset.theme === "dark" ? "dark" : "light";
 }
@@ -39,10 +38,9 @@ export function App() {
   const [route, setRoute] = useState<RouteId>(() => routeFromHash(window.location.hash));
   const [theme, setTheme] = useState<Theme>(initialTheme);
   const [density, setDensity] = useState<Density>(initialDensity);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
-  const sidebarRef = useRef<HTMLElement>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
+  const railClose = useRef<HTMLButtonElement>(null);
   const mainRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
@@ -61,6 +59,19 @@ export function App() {
     window.localStorage.setItem("ob-prototype-density", density);
   }, [density]);
 
+  useEffect(() => {
+    if (!mobileOpen) return;
+    railClose.current?.focus();
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setMobileOpen(false);
+        menuButton.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [mobileOpen]);
+
   const navigate = useCallback((id: RouteId) => {
     setMobileOpen(false);
     if (routeFromHash(window.location.hash) === id) {
@@ -70,24 +81,15 @@ export function App() {
     window.location.hash = hashFor(id);
   }, []);
 
-  // The main landmark takes the focus after a navigation, as in the Admin UI shell.
+  // Le repère principal prend le focus après une navigation, comme dans l'Admin UI.
   useEffect(() => {
-    mainRef.current?.focus();
+    mainRef.current?.focus({ preventScroll: true });
   }, [route]);
 
   const current = routeOf(route);
-
-  const sections: AppNavigationSection[] = (["sessions", "securite"] as const).map((group) => ({
-    id: group,
-    label: GROUP_LABELS[group],
-    items: ROUTES.filter((item) => item.group === group).map((item) => ({
-      id: item.id,
-      label: item.label,
-      description: item.description,
-      icon: item.icon,
-      active: route === item.id,
-    })),
-  }));
+  const index = ROUTES.findIndex((item) => item.id === route);
+  const previous = ROUTES[index - 1];
+  const next = ROUTES[index + 1];
 
   function renderScreen() {
     switch (route) {
@@ -113,96 +115,167 @@ export function App() {
   }
 
   return (
-    <AppShell
-      collapsed={sidebarCollapsed}
-      mobileOpen={mobileOpen}
-      mainRef={mainRef}
-      skipLink={
-        <a data-slot="skip-link" className={skipLinkClass} href="#main-content" inert={mobileOpen}>
-          Aller au contenu
-        </a>
-      }
-      mobileBehavior={
-        <AppMobileNavigation
-          open={mobileOpen}
-          onClose={() => setMobileOpen(false)}
-          containerRef={sidebarRef}
-          returnFocusRef={menuButton}
-          excludeSelector='[data-slot="sidebar-collapse-toggle"]'
+    <>
+      <a className="skip-link" href="#main-content">
+        Aller au contenu
+      </a>
+
+      {mobileOpen ? (
+        <button
+          type="button"
+          className="rail-backdrop"
+          aria-label="Fermer la navigation"
+          tabIndex={-1}
+          onClick={() => {
+            setMobileOpen(false);
+            menuButton.current?.focus();
+          }}
         />
-      }
-      banner={<SimulatedBanner />}
-      sidebar={
-        <AppSidebar
-          ref={sidebarRef}
-          label="Navigation de la maquette"
-          collapsed={sidebarCollapsed}
-          mobileOpen={mobileOpen}
-          brand={
-            <AppSidebarBrand
-              name="OpenBastion"
-              tagline="MAQUETTE INTERACTIVE"
-              collapsed={sidebarCollapsed}
-              expandLabel="Déplier la navigation"
-              collapseLabel="Replier la navigation"
-              controlsId="prototype-navigation"
-              expandIcon={<ChevronRight size={16} />}
-              collapseIcon={<ChevronLeft size={16} />}
-              onToggleCollapse={() => setSidebarCollapsed((collapsed) => !collapsed)}
-            />
-          }
-          footer={<AppSidebarFooter title="Mode maquette" detail="Données simulées · aucun appel réseau" />}
-        >
-          <AppNavigation
-            label="Écrans de la maquette"
-            sections={sections}
-            collapsed={sidebarCollapsed}
-            onSelect={(id) => navigate(id as RouteId)}
-          />
-        </AppSidebar>
-      }
-      header={
-        <AppHeader
-          inert={mobileOpen}
-          breadcrumbs={
-            <AppBreadcrumbs items={[{ label: "Maquette interactive" }, { label: current.label }]} />
-          }
-          actions={
-            <>
+      ) : null}
+
+      <div className="app">
+        <aside id="prototype-navigation" className={cx("rail", mobileOpen && "is-open")} aria-label="Navigation de la maquette">
+          <div className="rail-brand">
+            <span className="rail-brand__mark">
+              <Logo size={20} />
+            </span>
+            <div className="min-w-0">
+              <div className="rail-brand__name">OpenBastion</div>
+              <span className="rail-brand__tag">Atelier · maquette</span>
+            </div>
+            <Button
+              ref={railClose}
+              className="rail-close"
+              variant="ghost"
+              size="icon"
+              aria-label="Fermer la navigation"
+              onClick={() => {
+                setMobileOpen(false);
+                menuButton.current?.focus();
+              }}
+            >
+              <Close size={16} />
+            </Button>
+          </div>
+
+          <nav className="rail-nav" aria-label="Écrans de la maquette">
+            {GROUPS.map((group) => (
+              <div key={group} className="rail-group">
+                <div className="rail-group__label">{GROUP_LABELS[group]}</div>
+                <ul className="rail-list">
+                  {ROUTES.filter((item) => item.group === group).map((item) => {
+                    const Icon = item.icon;
+                    return (
+                      <li key={item.id}>
+                        <button
+                          type="button"
+                          className="rail-item"
+                          aria-current={route === item.id ? "page" : undefined}
+                          onClick={() => navigate(item.id)}
+                        >
+                          <span className="rail-item__num">{chapterOf(item.id)}</span>
+                          <span className="min-w-0">
+                            <span className="rail-item__label">
+                              <Icon size={13} className="rail-item__icon" /> {item.label}
+                            </span>
+                            <span className="rail-item__desc">{item.description}</span>
+                          </span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            ))}
+          </nav>
+
+          <div className="rail-foot">
+            <strong>Mode maquette</strong>
+            <span>Données simulées · aucun appel réseau</span>
+          </div>
+        </aside>
+
+        <div className="min-w-0">
+          <header className="topbar">
+            <Button
+              ref={menuButton}
+              className="topbar__menu"
+              variant="ghost"
+              size="icon"
+              aria-label={mobileOpen ? "Fermer la navigation" : "Ouvrir la navigation"}
+              aria-expanded={mobileOpen}
+              aria-controls="prototype-navigation"
+              onClick={() => setMobileOpen((open) => !open)}
+            >
+              <Menu size={18} />
+            </Button>
+            <div className="topbar__crumb">
+              <span className="topbar__crumb-root">Atelier</span>
+              <span className="topbar__sep topbar__crumb-root" aria-hidden="true">
+                /
+              </span>
+              <strong>
+                {chapterOf(route)} · {current.label}
+              </strong>
+            </div>
+            <div className="topbar__actions">
               <Button
-                variant="secondary"
+                variant="ghost"
+                size="sm"
                 onClick={() => setTheme((value) => (value === "light" ? "dark" : "light"))}
                 aria-label={theme === "light" ? "Passer au thème sombre" : "Passer au thème clair"}
                 title={theme === "light" ? "Thème sombre" : "Thème clair"}
               >
-                {theme === "light" ? <Moon size={16} /> : <Sun size={16} />}
-                <span className="hidden sm:inline">{theme === "light" ? "Sombre" : "Clair"}</span>
+                {theme === "light" ? <Moon size={15} /> : <Sun size={15} />}
+                <span className="hide-sm">{theme === "light" ? "Sombre" : "Clair"}</span>
               </Button>
               <Button
-                variant="secondary"
+                variant="ghost"
+                size="sm"
                 onClick={() => setDensity((value) => (value === "comfortable" ? "compact" : "comfortable"))}
-                aria-label={density === "comfortable" ? "Passer en densité compacte" : "Passer en densité confortable"}
+                aria-label={
+                  density === "comfortable" ? "Passer en densité compacte" : "Passer en densité confortable"
+                }
                 title="Densité"
               >
                 {density === "comfortable" ? "Compacte" : "Confortable"}
               </Button>
-              <Button
-                ref={menuButton}
-                variant="icon"
-                className="hidden [@media(max-width:760px)]:inline-flex"
-                aria-label={mobileOpen ? "Fermer la navigation" : "Ouvrir la navigation"}
-                aria-expanded={mobileOpen}
-                aria-controls="prototype-navigation"
-                onClick={() => setMobileOpen((open) => !open)}
-              >
-                <Menu size={18} />
-              </Button>
-            </>
-          }
-        />
-      }
-    >
-      {renderScreen()}
-    </AppShell>
+            </div>
+          </header>
+
+          <main id="main-content" ref={mainRef} tabIndex={-1} className="content">
+            <SimulatedBanner />
+            <div key={route}>{renderScreen()}</div>
+
+            <nav className="chapter-nav" aria-label="Chapitre précédent et suivant">
+              {previous ? (
+                <button type="button" className="chapter-link" onClick={() => navigate(previous.id)}>
+                  <span className="chapter-link__eyebrow">← Chapitre {chapterOf(previous.id)}</span>
+                  <span className="chapter-link__label">
+                    <ChevronLeft size={15} /> {previous.label}
+                  </span>
+                </button>
+              ) : (
+                <span />
+              )}
+              {next ? (
+                <button
+                  type="button"
+                  className="chapter-link chapter-link--next"
+                  onClick={() => navigate(next.id)}
+                >
+                  <span className="chapter-link__eyebrow">Chapitre {chapterOf(next.id)} →</span>
+                  <span className="chapter-link__label">
+                    {next.label} <ChevronRight size={15} />
+                  </span>
+                </button>
+              ) : (
+                <span />
+              )}
+            </nav>
+          </main>
+        </div>
+      </div>
+    </>
   );
 }

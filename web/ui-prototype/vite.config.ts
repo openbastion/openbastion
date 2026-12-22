@@ -31,9 +31,7 @@ function rootRedirect(): Plugin {
 
 export default defineConfig({
   base: preview ? "/prototype/" : "./",
-  publicDir: "../packages/design-tokens/brand/app-icons",
   plugins: [react(), rootRedirect()],
-  resolve: { dedupe: ["react", "react-dom"], preserveSymlinks: true },
   server: preview
     ? { host: "0.0.0.0", port: 3100, strictPort: true, allowedHosts: previewHosts }
     : { port: 3100 },

@@ -1,18 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
-import {
-  Alert,
-  AppPage,
-  Badge,
-  Button,
-  Input,
-  Label,
-  Slider,
-  cn,
-  emptyStateClass,
-  hintClass,
-  panelClass,
-  surfaceClass,
-} from "@openbastion/ui";
+import { Badge, Button, Callout, Input, Label, Surface, cx } from "../design/ui";
+import { Pause, Play } from "../design/icons";
+import { PageHeader } from "../components/PageHeader";
 import { MockScreen } from "../components/MockScreen";
 import {
   KIND_LABEL,
@@ -21,15 +10,16 @@ import {
   REPLAY_SESSION_ID,
   formatTimecode,
   lastEventAt,
+  type ReplayEventKind,
 } from "../fixtures/recording";
 import { SESSIONS } from "../fixtures/sessions";
 import type { RouteId } from "../routes";
 
-const KIND_TONE = {
-  command: "bg-accent",
-  clipboard: "bg-warning",
-  session: "bg-info",
-} as const;
+const KIND_CLASS: Record<ReplayEventKind, string> = {
+  command: "marker--command",
+  clipboard: "marker--clipboard",
+  session: "marker--session",
+};
 
 export function ReplayScreen({ onNavigate }: { onNavigate: (id: RouteId) => void }) {
   const session = SESSIONS[0];
@@ -72,28 +62,30 @@ export function ReplayScreen({ onNavigate }: { onNavigate: (id: RouteId) => void
   );
 
   const needle = query.trim().toLowerCase();
-  const visibleEvents = REPLAY_EVENTS.filter((event) =>
-    !needle ||
-    [event.label, event.detail, KIND_LABEL[event.kind]].some((value) => value.toLowerCase().includes(needle)),
+  const visibleEvents = REPLAY_EVENTS.filter(
+    (event) =>
+      !needle ||
+      [event.label, event.detail, KIND_LABEL[event.kind]].some((value) => value.toLowerCase().includes(needle)),
   );
 
   return (
-    <AppPage
-      title="Replay d'un enregistrement"
-      subtitle="Image, timeline et événements d'une session enregistrée — données simulées."
-      hints={[
-        "Les marqueurs de relecture sont des événements latéraux (ADR-0111) ; ils ne remplacent pas l'enregistrement.",
-        "Les événements d'audit réels viendront des API officielles ; aucun événement fictif n'est présenté comme réel ici.",
-      ]}
-      actions={
-        <Button onClick={() => onNavigate("inspection")}>Retour au tiroir d'inspection</Button>
-      }
-    >
-      <Alert tone="info">
-        Enregistrement simulé de la session de <strong>{session.requester}</strong> sur <strong>{session.account}</strong> (
-        <span className="font-mono">{REPLAY_SESSION_ID}</span>), durée {formatTimecode(REPLAY_DURATION_SECONDS)}. L'image
-        et les événements sont des données d'illustration.
-      </Alert>
+    <div className="screen">
+      <PageHeader
+        eyebrow="Chapitre 07 · Sessions"
+        title="Replay d'un enregistrement"
+        subtitle="Image, timeline et événements d'une session enregistrée — données simulées."
+        hints={[
+          "Les marqueurs de relecture sont des événements latéraux (ADR-0111) ; ils ne remplacent pas l'enregistrement.",
+          "Les événements d'audit réels viendront des API officielles ; aucun événement fictif n'est présenté comme réel ici.",
+        ]}
+        actions={<Button onClick={() => onNavigate("inspection")}>Retour au tiroir d'inspection</Button>}
+      />
+
+      <Callout tone="info">
+        Enregistrement simulé de la session de <strong>{session.requester}</strong> sur{" "}
+        <strong>{session.account}</strong> (<span className="mono">{REPLAY_SESSION_ID}</span>), durée{" "}
+        {formatTimecode(REPLAY_DURATION_SECONDS)}. L'image et les événements sont des données d'illustration.
+      </Callout>
 
       <MockScreen
         title={`Replay — ${session.account}`}
@@ -102,24 +94,28 @@ export function ReplayScreen({ onNavigate }: { onNavigate: (id: RouteId) => void
         lines={lines}
       />
 
-      <section className={surfaceClass} aria-label="Timeline et contrôles">
-        <div className={`${panelClass} grid gap-3`}>
-          <div className="flex flex-wrap items-center gap-2">
+      <Surface aria-label="Timeline et contrôles">
+        <div className="stack-sm">
+          <div className="replay-controls">
             <Button variant="primary" onClick={() => setPlaying((value) => !value)}>
-              {playing ? "Pause" : "Lire"}
+              {playing ? <Pause size={14} /> : <Play size={14} />} {playing ? "Pause" : "Lire"}
             </Button>
             <Button onClick={() => jump(time - 5)}>− 5 s</Button>
             <Button onClick={() => jump(time + 5)}>+ 5 s</Button>
-            <Button variant="ghost" onClick={() => jump(0)}>Début</Button>
-            <span className="ms-auto font-mono text-[0.84rem] tabular-nums text-fg-secondary" role="status">
+            <Button variant="ghost" onClick={() => jump(0)}>
+              Début
+            </Button>
+            <span className="replay-time" role="status">
               {formatTimecode(time)} / {formatTimecode(REPLAY_DURATION_SECONDS)}
             </span>
           </div>
 
-          <div className="grid gap-1">
+          <div className="field">
             <Label htmlFor="replay-position">Position dans l'enregistrement</Label>
-            <Slider
+            <input
               id="replay-position"
+              className="range"
+              type="range"
               min={0}
               max={REPLAY_DURATION_SECONDS}
               step={1}
@@ -128,7 +124,7 @@ export function ReplayScreen({ onNavigate }: { onNavigate: (id: RouteId) => void
             />
           </div>
 
-          <div className="relative h-8 rounded-sm border border-edge bg-surface-muted" aria-label="Marqueurs d'événements">
+          <div className="marker-track" role="group" aria-label="Marqueurs d'événements">
             {REPLAY_EVENTS.map((event) => {
               const left = Math.max(1, Math.min(99, (event.atSeconds / REPLAY_DURATION_SECONDS) * 100));
               return (
@@ -137,70 +133,70 @@ export function ReplayScreen({ onNavigate }: { onNavigate: (id: RouteId) => void
                   type="button"
                   title={`${formatTimecode(event.atSeconds)} — ${event.label}`}
                   aria-label={`Aller à ${formatTimecode(event.atSeconds)} — ${event.label}`}
+                  aria-current={currentEvent?.id === event.id ? "true" : undefined}
                   onClick={() => jump(event.atSeconds)}
-                  className={cn(
-                    "absolute top-1/2 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full border border-surface focus-visible:[outline:2px_solid_var(--ob-color-focus)] focus-visible:[outline-offset:2px]",
-                    KIND_TONE[event.kind],
-                    currentEvent?.id === event.id && "h-4 w-4",
-                  )}
+                  className={cx("marker", KIND_CLASS[event.kind])}
                   style={{ left: `${left}%` }}
                 />
               );
             })}
           </div>
-          <p className={hintClass}>
-            Commandes <span className="inline-block h-2 w-2 rounded-full bg-accent" aria-hidden="true" /> · presse-papiers{" "}
-            <span className="inline-block h-2 w-2 rounded-full bg-warning" aria-hidden="true" /> · session{" "}
-            <span className="inline-block h-2 w-2 rounded-full bg-info" aria-hidden="true" />
+          <p className="legend">
+            <span>
+              <i style={{ background: "var(--accent)" }} aria-hidden="true" /> Commandes
+            </span>
+            <span>
+              <i style={{ background: "var(--warn)" }} aria-hidden="true" /> Presse-papiers
+            </span>
+            <span>
+              <i style={{ background: "var(--info)" }} aria-hidden="true" /> Session
+            </span>
           </p>
         </div>
-      </section>
+      </Surface>
 
-      <section className={surfaceClass} aria-label="Événements de l'enregistrement">
-        <div className={`${panelClass} grid gap-3`}>
-          <div className="flex flex-wrap items-end justify-between gap-3">
-            <h2 className="m-0 text-[0.95rem] font-semibold text-fg">Événements ({visibleEvents.length} / {REPLAY_EVENTS.length})</h2>
-            <div className="grid min-w-[14rem] flex-1 gap-1 sm:max-w-[22rem]">
-              <Label htmlFor="replay-search">Rechercher</Label>
-              <Input
-                id="replay-search"
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                placeholder="Commande, presse-papiers, session"
-              />
-            </div>
+      <Surface aria-label="Événements de l'enregistrement">
+        <div className="surface__head">
+          <h2 className="surface__title">
+            Événements ({visibleEvents.length} / {REPLAY_EVENTS.length})
+          </h2>
+          <div className="field" style={{ flex: "1 1 15rem", maxWidth: "22rem" }}>
+            <Label htmlFor="replay-search">Rechercher</Label>
+            <Input
+              id="replay-search"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Commande, presse-papiers, session"
+            />
           </div>
-
-          {visibleEvents.length === 0 ? (
-            <p className={emptyStateClass}>Aucun événement ne correspond à cette recherche.</p>
-          ) : (
-            <ol className="m-0 grid list-none gap-1 p-0">
-              {visibleEvents.map((event) => (
-                <li key={event.id}>
-                  <button
-                    type="button"
-                    onClick={() => jump(event.atSeconds)}
-                    aria-current={currentEvent?.id === event.id ? "true" : undefined}
-                    className={cn(
-                      "grid w-full gap-1 rounded-sm border bg-surface-muted px-3 py-2 text-left text-[0.84rem] text-fg [&:hover]:bg-surface-subtle focus-visible:[outline:2px_solid_var(--ob-color-focus)] focus-visible:[outline-offset:2px]",
-                      currentEvent?.id === event.id ? "border-accent" : "border-edge",
-                    )}
-                  >
-                    <span className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono tabular-nums text-fg-secondary">{formatTimecode(event.atSeconds)}</span>
-                      <Badge tone={event.kind === "command" ? "info" : event.kind === "clipboard" ? "warning" : "neutral"}>
-                        {KIND_LABEL[event.kind]}
-                      </Badge>
-                      <span className="break-all">{event.label}</span>
-                    </span>
-                    <span className="text-[0.78rem] text-fg-secondary">{event.detail}</span>
-                  </button>
-                </li>
-              ))}
-            </ol>
-          )}
         </div>
-      </section>
-    </AppPage>
+
+        {visibleEvents.length === 0 ? (
+          <div className="empty">Aucun événement ne correspond à cette recherche.</div>
+        ) : (
+          <ol className="event-list">
+            {visibleEvents.map((event) => (
+              <li key={event.id}>
+                <button
+                  type="button"
+                  onClick={() => jump(event.atSeconds)}
+                  aria-current={currentEvent?.id === event.id ? "true" : undefined}
+                  className="event-item"
+                >
+                  <span className="event-item__head">
+                    <span className="event-item__time">{formatTimecode(event.atSeconds)}</span>
+                    <Badge tone={event.kind === "command" ? "info" : event.kind === "clipboard" ? "warn" : "neutral"}>
+                      {KIND_LABEL[event.kind]}
+                    </Badge>
+                    <span className="break">{event.label}</span>
+                  </span>
+                  <span className="event-item__detail">{event.detail}</span>
+                </button>
+              </li>
+            ))}
+          </ol>
+        )}
+      </Surface>
+    </div>
   );
 }

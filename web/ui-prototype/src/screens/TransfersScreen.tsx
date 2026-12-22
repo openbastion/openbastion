@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
-import { Alert, AppPage, Badge, Button, Progress, hintClass, panelClass, surfaceClass } from "@openbastion/ui";
+import { Badge, Button, Callout, Progress, Surface } from "../design/ui";
+import { FileTransfer } from "../design/icons";
+import { PageHeader } from "../components/PageHeader";
 
 type TransferStatus = "idle" | "sending" | "unconfirmed" | "refused";
 
@@ -62,105 +64,113 @@ export function TransfersScreen() {
   }
 
   return (
-    <AppPage
-      title="Transferts de fichiers"
-      subtitle="États d'un transfert entre l'opérateur et la cible — simulation visuelle uniquement."
-      hints={[
-        "Transfert de fichiers : [Cible], ADR-0209 — aucune capacité serveur n'existe aujourd'hui.",
-        "L'interface n'annonce jamais un succès avant la confirmation du backend : sans accusé serveur, le résultat reste inconnu.",
-      ]}
-    >
-      <Alert tone="warning">
-        <strong>Fonctionnalité non implémentée (ADR-0209).</strong> Cet écran n'illustre que des états d'interface : aucun
-        fichier n'est lu, envoyé ni écrit, et aucune opération backend n'est déclenchée.
-      </Alert>
+    <div className="screen">
+      <PageHeader
+        eyebrow="Chapitre 06 · Sessions"
+        title="Transferts de fichiers"
+        subtitle="États d'un transfert entre l'opérateur et la cible — simulation visuelle uniquement."
+        hints={[
+          "Transfert de fichiers : [Cible], ADR-0209 — aucune capacité serveur n'existe aujourd'hui.",
+          "L'interface n'annonce jamais un succès avant la confirmation du backend : sans accusé serveur, le résultat reste inconnu.",
+        ]}
+      />
 
-      <section className={surfaceClass} aria-label="Fichiers de la session">
-        <div className={`${panelClass} grid gap-3`}>
-          <h2 className="m-0 text-[0.95rem] font-semibold text-fg">Fichiers (simulés)</h2>
-          <ul className="m-0 grid list-none gap-2 p-0">
-            {FILES.map((file) => (
-              <li
-                key={file.id}
-                className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-edge bg-surface-muted p-3"
-              >
-                <div className="min-w-0">
-                  <p className="m-0 break-all font-mono text-[0.84rem] text-fg">{file.name}</p>
-                  <p className="m-0 text-[0.78rem] text-fg-secondary">
-                    {file.direction} · {file.size}
-                  </p>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <Badge tone={file.refusedReason ? "danger" : "neutral"}>
-                    {file.refusedReason ? "Refus simulé" : "Simulable"}
-                  </Badge>
-                  <Button
-                    onClick={() => simulate(file)}
-                    disabled={status === "sending"}
-                    variant={file.refusedReason ? "secondary" : "primary"}
-                  >
-                    {file.refusedReason ? "Simuler le refus" : "Simuler le transfert"}
-                  </Button>
-                </div>
-              </li>
-            ))}
-          </ul>
+      <Callout tone="warning">
+        <strong>Fonctionnalité non implémentée (ADR-0209).</strong> Cet écran n'illustre que des états d'interface :
+        aucun fichier n'est lu, envoyé ni écrit, et aucune opération backend n'est déclenchée.
+      </Callout>
+
+      <Surface aria-label="Fichiers de la session">
+        <div className="surface__head">
+          <h2 className="surface__title">Fichiers (simulés)</h2>
+          <FileTransfer size={18} className="muted" />
         </div>
-      </section>
+        <ul className="file-list">
+          {FILES.map((file) => (
+            <li key={file.id} className="file-row">
+              <div className="min-w-0">
+                <p className="file-row__name">{file.name}</p>
+                <p className="file-row__meta">
+                  {file.direction} · {file.size}
+                </p>
+              </div>
+              <div className="row">
+                <Badge tone={file.refusedReason ? "danger" : "neutral"}>
+                  {file.refusedReason ? "Refus simulé" : "Simulable"}
+                </Badge>
+                <Button
+                  onClick={() => simulate(file)}
+                  disabled={status === "sending"}
+                  variant={file.refusedReason ? "default" : "primary"}
+                >
+                  {file.refusedReason ? "Simuler le refus" : "Simuler le transfert"}
+                </Button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      </Surface>
 
       {selected && status !== "idle" ? (
-        <section className={surfaceClass} aria-label="Transfert simulé">
-          <div className={`${panelClass} grid gap-3`}>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="m-0 text-[0.95rem] font-semibold text-fg">
-                {selected.name} <span className="text-fg-secondary">— {selected.direction}</span>
+        <Surface aria-label="Transfert simulé">
+          <div className="stack-sm">
+            <div className="row-between">
+              <h2 className="surface__title">
+                {selected.name} <span className="muted">— {selected.direction}</span>
               </h2>
-              <Button variant="ghost" onClick={reset}>Réinitialiser</Button>
+              <Button variant="ghost" size="sm" onClick={reset}>
+                Réinitialiser
+              </Button>
             </div>
 
             {status === "sending" ? (
               <>
                 <Progress value={progress} max={100} label="Progression simulée du transfert" />
-                <p className="m-0 text-[0.84rem] text-fg-secondary" role="status">
+                <p className="secondary small" role="status">
                   Envoi simulé — {progress} % — en attente de l'accusé serveur.
                 </p>
-                <Alert tone="info">
+                <Callout tone="info">
                   La progression est une animation locale. Aucun octet ne circule et aucun accusé n'est attendu d'un
                   serveur.
-                </Alert>
+                </Callout>
               </>
             ) : null}
 
             {status === "unconfirmed" ? (
               <>
                 <Progress value={100} max={100} label="Progression simulée du transfert" />
-                <Alert tone="warning">
-                  Simulation terminée à 100 % — <strong>aucun accusé serveur n'a été reçu : le résultat reste inconnu.</strong>{" "}
-                  Aucun fichier n'a été transféré.
-                </Alert>
-                <p className={hintClass}>
-                  Réponse incertaine : dans le produit, on vérifie la liste avant de réessayer — jamais de seconde tentative
-                  à l'aveugle.
+                <Callout tone="warning" role="status">
+                  Simulation terminée à 100 % —{" "}
+                  <strong>aucun accusé serveur n'a été reçu : le résultat reste inconnu.</strong> Aucun fichier n'a été
+                  transféré.
+                </Callout>
+                <p className="hint">
+                  Réponse incertaine : dans le produit, on vérifie la liste avant de réessayer — jamais de seconde
+                  tentative à l'aveugle.
                 </p>
               </>
             ) : null}
 
-            {status === "refused" ? <Alert tone="danger">{selected.refusedReason}</Alert> : null}
+            {status === "refused" ? (
+              <Callout tone="danger" role="status">
+                {selected.refusedReason}
+              </Callout>
+            ) : null}
           </div>
-        </section>
+        </Surface>
       ) : null}
 
-      <section className={surfaceClass} aria-label="États du transfert">
-        <div className={`${panelClass} grid gap-2`}>
-          <h2 className="m-0 text-[0.95rem] font-semibold text-fg">États attendus</h2>
-          <ul className="m-0 grid list-disc gap-1 pl-5 text-[0.84rem] text-fg-secondary">
+      <Surface aria-label="États du transfert">
+        <div className="stack-sm">
+          <h2 className="surface__title">États attendus</h2>
+          <ul className="bullet-list">
             <li>Préparation puis envoi : progression affichée, actions concurrentes désactivées.</li>
             <li>Refus : taille ou quota — motif dit à l'opérateur, la session continue, le refus est audité.</li>
             <li>Résultat inconnu : pas d'accusé serveur — jamais présenté comme un succès.</li>
             <li>Succès : uniquement après confirmation du backend (hors maquette).</li>
           </ul>
         </div>
-      </section>
-    </AppPage>
+      </Surface>
+    </div>
   );
 }

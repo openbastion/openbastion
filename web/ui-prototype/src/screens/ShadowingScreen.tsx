@@ -1,24 +1,17 @@
 import { FormEvent, useState } from "react";
 import {
-  Alert,
-  AppPage,
   Badge,
   Button,
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
+  Callout,
   Input,
   Label,
-  RadioGroup,
-  RadioGroupItem,
+  Modal,
   Select,
+  Surface,
   Textarea,
-  formActionsClass,
-  hintClass,
-  panelClass,
-  surfaceClass,
-} from "@openbastion/ui";
+} from "../design/ui";
+import { Eye } from "../design/icons";
+import { PageHeader } from "../components/PageHeader";
 import { MockScreen } from "../components/MockScreen";
 import { StepUpChallenge } from "../components/StepUpChallenge";
 import { PROTOCOL_LABEL, SESSIONS } from "../fixtures/sessions";
@@ -81,69 +74,67 @@ export function ShadowingScreen({ onNavigate }: { onNavigate: (id: RouteId) => v
   }
 
   return (
-    <AppPage
-      title="Supervision et shadowing"
-      subtitle="Demander l'observation en lecture seule d'une session active — données simulées."
-      hints={[
-        "L'observation (ADR-0205) est en lecture seule : aucune entrée n'est injectée. Les politiques sont distinctes pour observer et pour prendre la main.",
-        "La prise en main (ADR-0206 : contrôle partagé ou exclusif) n'existe pas côté serveur : elle est explicitement indisponible ici.",
-      ]}
-    >
-      <section className={surfaceClass} aria-label="Session supervisée">
-        <div className={panelClass}>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="min-w-0">
-              <p className="m-0 text-[0.86rem] font-semibold text-fg">
-                {session.requester} · {session.account}
-              </p>
-              <p className="m-0 break-all text-[0.8rem] text-fg-secondary">
-                {PROTOCOL_LABEL[session.protocol]} · {session.target} · <span className="font-mono">{session.id}</span>
-              </p>
-            </div>
-            <Badge tone="success">Session active (simulé)</Badge>
+    <div className="screen">
+      <PageHeader
+        eyebrow="Chapitre 04 · Sessions"
+        title="Supervision et shadowing"
+        subtitle="Demander l'observation en lecture seule d'une session active — données simulées."
+        hints={[
+          "L'observation (ADR-0205) est en lecture seule : aucune entrée n'est injectée. Les politiques sont distinctes pour observer et pour prendre la main.",
+          "La prise en main (ADR-0206 : contrôle partagé ou exclusif) n'existe pas côté serveur : elle est explicitement indisponible ici.",
+        ]}
+      />
+
+      <Surface aria-label="Session supervisée">
+        <div className="row-between">
+          <div className="min-w-0">
+            <p className="surface__title">
+              {session.requester} · {session.account}
+            </p>
+            <p className="surface__sub break">
+              {PROTOCOL_LABEL[session.protocol]} · {session.target} · <span className="mono">{session.id}</span>
+            </p>
           </div>
-          <p className={hintClass}>
-            Demandeur de la session : {session.requester} — c'est lui qui reçoit la demande de consentement.
-          </p>
+          <Badge tone="ok" dot>
+            Session active (simulé)
+          </Badge>
         </div>
-      </section>
+        <p className="hint" style={{ marginTop: "0.5rem" }}>
+          Demandeur de la session : {session.requester} — c'est lui qui reçoit la demande de consentement.
+        </p>
+      </Surface>
 
       {status === "idle" ? (
-        <section className={surfaceClass} aria-label="Demande d'observation">
-          <form className={`${panelClass} grid gap-4`} onSubmit={submit} noValidate>
-            <RadioGroup defaultValue="observation" label="Mode de supervision" className="grid gap-2">
-              <RadioGroupItem
-                value="observation"
-                label={
-                  <span>
-                    <strong>Observation (Shadow)</strong> — lecture seule, aucune entrée injectée.{" "}
-                    <Badge tone="success">Disponible — ADR-0205</Badge>
-                  </span>
-                }
-              />
-              <RadioGroupItem
-                value="shared"
-                disabled
-                label={
-                  <span>
-                    <strong>Contrôle partagé</strong> — administrateur et utilisateur agissent.{" "}
-                    <Badge tone="neutral">Non disponible — ADR-0206</Badge>
-                  </span>
-                }
-              />
-              <RadioGroupItem
-                value="exclusive"
-                disabled
-                label={
-                  <span>
-                    <strong>Contrôle exclusif</strong> — entrées de l'utilisateur suspendues.{" "}
-                    <Badge tone="neutral">Non disponible — ADR-0206</Badge>
-                  </span>
-                }
-              />
-            </RadioGroup>
+        <Surface aria-label="Demande d'observation">
+          <form className="form-grid" onSubmit={submit} noValidate>
+            <fieldset style={{ border: 0, padding: 0, margin: 0, display: "grid", gap: "0.45rem" }}>
+              <legend className="label" style={{ marginBottom: "0.45rem" }}>
+                Mode de supervision
+              </legend>
+              <label className="radio-card">
+                <input type="radio" name="shadow-mode" value="observation" defaultChecked />
+                <span>
+                  <strong>Observation (Shadow)</strong> — lecture seule, aucune entrée injectée.{" "}
+                  <Badge tone="ok">Disponible — ADR-0205</Badge>
+                </span>
+              </label>
+              <label className="radio-card">
+                <input type="radio" name="shadow-mode" value="shared" disabled />
+                <span>
+                  <strong>Contrôle partagé</strong> — administrateur et utilisateur agissent.{" "}
+                  <Badge tone="neutral">Non disponible — ADR-0206</Badge>
+                </span>
+              </label>
+              <label className="radio-card">
+                <input type="radio" name="shadow-mode" value="exclusive" disabled />
+                <span>
+                  <strong>Contrôle exclusif</strong> — entrées de l'utilisateur suspendues.{" "}
+                  <Badge tone="neutral">Non disponible — ADR-0206</Badge>
+                </span>
+              </label>
+            </fieldset>
 
-            <div className="grid gap-1">
+            <div className="field">
               <Label htmlFor="shadow-justification">Motif (obligatoire)</Label>
               <Textarea
                 id="shadow-justification"
@@ -153,8 +144,8 @@ export function ShadowingScreen({ onNavigate }: { onNavigate: (id: RouteId) => v
                 aria-invalid={formError?.includes("motif") ? true : undefined}
               />
             </div>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="grid gap-1">
+            <div className="form-grid form-grid--2">
+              <div className="field">
                 <Label htmlFor="shadow-ticket">Ticket (obligatoire)</Label>
                 <Input
                   id="shadow-ticket"
@@ -164,7 +155,7 @@ export function ShadowingScreen({ onNavigate }: { onNavigate: (id: RouteId) => v
                   aria-invalid={formError?.includes("ticket") ? true : undefined}
                 />
               </div>
-              <div className="grid gap-1">
+              <div className="field">
                 <Label htmlFor="shadow-duration">Durée maximale</Label>
                 <Select
                   id="shadow-duration"
@@ -172,36 +163,40 @@ export function ShadowingScreen({ onNavigate }: { onNavigate: (id: RouteId) => v
                   onChange={(event) => setDuration(Number(event.target.value))}
                 >
                   {DURATIONS.map((minutes) => (
-                    <option key={minutes} value={minutes}>{minutes} minutes</option>
+                    <option key={minutes} value={minutes}>
+                      {minutes} minutes
+                    </option>
                   ))}
                 </Select>
               </div>
             </div>
 
-            {formError ? <Alert tone="danger">{formError}</Alert> : null}
+            {formError ? <Callout tone="danger">{formError}</Callout> : null}
 
-            <div className={formActionsClass}>
-              <Button type="submit" variant="primary">Demander l'observation</Button>
+            <div className="row">
+              <Button type="submit" variant="primary">
+                <Eye size={15} /> Demander l'observation
+              </Button>
             </div>
-            <p className={hintClass}>
-              Un second facteur (step-up MFA) est demandé avant l'envoi. L'interface n'annonce jamais « contrôle obtenu »
-              avant la confirmation du serveur.
+            <p className="hint">
+              Un second facteur (step-up MFA) est demandé avant l'envoi. L'interface n'annonce jamais « contrôle
+              obtenu » avant la confirmation du serveur.
             </p>
           </form>
-        </section>
+        </Surface>
       ) : null}
 
       {status === "pending_consent" ? (
-        <section className={surfaceClass} aria-label="Demande envoyée">
-          <div className={panelClass}>
-            <Alert tone="info">
-              Demande envoyée — <strong>en attente du consentement de l'utilisateur</strong> (mode explicite). Aucune image
-              n'est affichée tant que l'accord n'est pas donné.
-            </Alert>
-            <p className={hintClass}>
+        <Surface aria-label="Demande envoyée">
+          <div className="stack-sm">
+            <Callout tone="info">
+              Demande envoyée — <strong>en attente du consentement de l'utilisateur</strong> (mode explicite). Aucune
+              image n'est affichée tant que l'accord n'est pas donné.
+            </Callout>
+            <p className="hint">
               Dans la maquette, choisissez la réponse de l'utilisateur pour parcourir les états :
             </p>
-            <div className="flex flex-wrap gap-2">
+            <div className="row">
               <Button
                 variant="primary"
                 onClick={() => {
@@ -238,38 +233,43 @@ export function ShadowingScreen({ onNavigate }: { onNavigate: (id: RouteId) => v
               </Button>
             </div>
           </div>
-        </section>
+        </Surface>
       ) : null}
 
       {status === "active" ? (
-        <section className={surfaceClass} aria-label="Observation active">
-          <div className={panelClass}>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <Alert tone="success">
-                Observation active — <strong>lecture seule</strong>, aucune entrée n'est transmise à la cible (simulé).
-              </Alert>
-            </div>
+        <Surface aria-label="Observation active">
+          <div className="stack-sm">
+            <Callout tone="success">
+              Observation active — <strong>lecture seule</strong>, aucune entrée n'est transmise à la cible (simulé).
+            </Callout>
             <MockScreen
               title={`Observation — ${session.account}`}
               subtitle={`Motif : ${justification.trim()} · Ticket : ${ticket.trim()} · Durée : ${duration} min`}
               lines={OBSERVATION_LINES}
             >
-              <div className="pointer-events-none absolute inset-x-0 top-0 flex justify-center p-2">
-                <span className="rounded-pill border border-warning bg-warning-subtle px-3 py-1 text-[0.76rem] font-semibold text-warning">
-                  OBSERVATION — LECTURE SEULE (simulé)
-                </span>
+              <div style={{ display: "flex", justifyContent: "center", padding: "0.6rem" }}>
+                <span className="obs-banner">Observation — lecture seule (simulé)</span>
               </div>
             </MockScreen>
 
-            <div className="grid gap-2 rounded-md border border-edge bg-surface-muted p-3">
-              <strong className="text-[0.86rem]">Côté utilisateur — bannière non masquable (simulé)</strong>
-              <p className="m-0 text-[0.82rem] text-fg-secondary">
-                « {session.requester} : votre session est observée en lecture seule par <strong>admin.demo</strong> — motif :{" "}
-                {justification.trim()} — ticket {ticket.trim()} — durée maximale {duration} min. »
+            <div
+              style={{
+                display: "grid",
+                gap: "0.25rem",
+                padding: "0.75rem 0.85rem",
+                border: "1px solid var(--line)",
+                borderRadius: "var(--radius-md)",
+                background: "var(--surface-2)",
+              }}
+            >
+              <strong style={{ fontSize: "0.84rem" }}>Côté utilisateur — bannière non masquable (simulé)</strong>
+              <p className="secondary small">
+                « {session.requester} : votre session est observée en lecture seule par <strong>admin.demo</strong> —
+                motif : {justification.trim()} — ticket {ticket.trim()} — durée maximale {duration} min. »
               </p>
             </div>
 
-            <div className="flex flex-wrap gap-2">
+            <div className="row">
               <Button
                 variant="danger"
                 onClick={() => {
@@ -286,63 +286,64 @@ export function ShadowingScreen({ onNavigate }: { onNavigate: (id: RouteId) => v
                 Voir les politiques presse-papiers
               </Button>
             </div>
-            <p className={hintClass}>
-              « Prendre la main » reste désactivé : la prise en main (ADR-0206) demande un ADR accepté et du développement
-              serveur ; rien n'est proposé avant livraison.
+            <p className="hint">
+              « Prendre la main » reste désactivé : la prise en main (ADR-0206) demande un ADR accepté et du
+              développement serveur ; rien n'est proposé avant livraison.
             </p>
           </div>
-        </section>
+        </Surface>
       ) : null}
 
       {status === "rejected" ? (
-        <Alert tone="danger">
+        <Callout tone="danger" role="status">
           Demande refusée — l'utilisateur a refusé l'observation (simulé). Aucune image n'a été affichée.
-        </Alert>
+        </Callout>
       ) : null}
       {status === "expired" ? (
-        <Alert tone="warning">Demande expirée sans réponse — aucune observation n'a eu lieu (simulé).</Alert>
+        <Callout tone="warning" role="status">
+          Demande expirée sans réponse — aucune observation n'a eu lieu (simulé).
+        </Callout>
       ) : null}
       {status === "ended" ? (
-        <Alert tone="info">
+        <Callout tone="info" role="status">
           Observation terminée — la session continue. L'observation et sa fin sont inscrites à l'audit (simulé).
-        </Alert>
+        </Callout>
       ) : null}
 
       {status !== "idle" ? (
-        <div className={formActionsClass}>
+        <div className="row">
           <Button onClick={reset}>Nouvelle demande</Button>
         </div>
       ) : null}
 
       {history.length > 0 ? (
-        <section className={surfaceClass} aria-label="Journal des états">
-          <div className={panelClass}>
-            <strong className="text-[0.86rem]">États traversés (simulé)</strong>
-            <ol className="m-0 grid list-none gap-1 p-0 text-[0.84rem]">
+        <Surface aria-label="Journal des états">
+          <div className="stack-sm">
+            <strong style={{ fontSize: "0.84rem" }}>États traversés (simulé)</strong>
+            <ol className="history-list">
               {history.map((entry, index) => (
-                <li key={`${index}-${entry}`} className="flex gap-2">
-                  <span className="tabular-nums text-fg-secondary">{index + 1}.</span>
+                <li key={`${index}-${entry}`}>
+                  <span>{index + 1}.</span>
                   <span>{entry}</span>
                 </li>
               ))}
             </ol>
           </div>
-        </section>
+        </Surface>
       ) : null}
 
-      <Dialog open={stepUpOpen} onOpenChange={setStepUpOpen}>
-        <DialogContent>
-          <DialogTitle>Confirmez votre identité</DialogTitle>
-          <DialogDescription>
-            Second facteur exigé avant l'envoi de la demande d'observation.
-          </DialogDescription>
-          <StepUpChallenge
-            context={`Action sensible : observer la session de ${session.requester} sur ${session.account}.`}
-            onVerified={afterStepUp}
-            onCancel={() => setStepUpOpen(false)}
-          />
-        </DialogContent>
-      </Dialog>
-    </AppPage>
+      <Modal
+        open={stepUpOpen}
+        onClose={() => setStepUpOpen(false)}
+        title="Confirmez votre identité"
+        description="Second facteur exigé avant l'envoi de la demande d'observation."
+      >
+        <StepUpChallenge
+          context={`Action sensible : observer la session de ${session.requester} sur ${session.account}.`}
+          onVerified={afterStepUp}
+          onCancel={() => setStepUpOpen(false)}
+        />
+      </Modal>
+    </div>
   );
 }

@@ -1,0 +1,128 @@
+/* Atelier — jetons du design system de la maquette (identité propre, sans dépendance externe).
+   Thème clair « papier chaud », thème sombre « ardoise de minuit », densité compacte. */
+
+:root {
+  color-scheme: light;
+
+  --font-display: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, "Times New Roman", serif;
+  --font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "Cascadia Code", "JetBrains Mono", Menlo, Consolas, "Liberation Mono", monospace;
+
+  --radius-xs: 5px;
+  --radius-sm: 9px;
+  --radius-md: 13px;
+  --radius-lg: 20px;
+  --radius-xl: 28px;
+  --radius-pill: 999px;
+
+  --bg: #f1ece2;
+  --bg-elev: #f9f6ef;
+  --surface: #fffdf8;
+  --surface-2: #f5efe4;
+  --surface-3: #ebe4d5;
+  --ink: #14171c;
+  --ink-2: #39414c;
+  --muted: #69717f;
+  --line: rgba(20, 23, 28, 0.11);
+  --line-strong: rgba(20, 23, 28, 0.22);
+
+  --accent: #b0451b;
+  --accent-hover: #963813;
+  --accent-ink: #fff7ef;
+  --accent-soft: rgba(176, 69, 27, 0.1);
+  --accent-line: rgba(176, 69, 27, 0.34);
+
+  --teal: #15574f;
+  --teal-soft: rgba(21, 87, 79, 0.1);
+
+  --ok: #176b45;
+  --ok-soft: rgba(23, 107, 69, 0.11);
+  --ok-line: rgba(23, 107, 69, 0.3);
+  --warn: #8a5d00;
+  --warn-soft: rgba(168, 115, 0, 0.13);
+  --warn-line: rgba(168, 115, 0, 0.34);
+  --danger: #ad271e;
+  --danger-ink: #fff7f5;
+  --danger-soft: rgba(173, 39, 30, 0.1);
+  --danger-line: rgba(173, 39, 30, 0.32);
+  --info: #1c539c;
+  --info-soft: rgba(28, 83, 156, 0.1);
+  --info-line: rgba(28, 83, 156, 0.3);
+
+  --focus: #b0451b;
+  --dot: rgba(20, 23, 28, 0.085);
+
+  --shadow-xs: 0 1px 2px rgba(20, 23, 28, 0.06);
+  --shadow-sm: 0 1px 2px rgba(20, 23, 28, 0.05), 0 6px 14px -8px rgba(20, 23, 28, 0.22);
+  --shadow-md: 0 2px 4px rgba(20, 23, 28, 0.05), 0 18px 36px -20px rgba(20, 23, 28, 0.34);
+  --shadow-lg: 0 4px 10px rgba(20, 23, 28, 0.06), 0 36px 72px -28px rgba(20, 23, 28, 0.48);
+  --shadow-accent: 0 10px 22px -12px rgba(176, 69, 27, 0.6);
+
+  --pad-card: 1.35rem;
+  --pad-card-tight: 0.9rem;
+  --gap-section: 1.15rem;
+  --row-py: 0.9rem;
+  --content-max: 1180px;
+  --rail-w: 276px;
+  --topbar-h: 62px;
+
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
+  --dur-fast: 140ms;
+  --dur: 240ms;
+  --dur-slow: 480ms;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  --bg: #0a0c10;
+  --bg-elev: #0f1218;
+  --surface: #141821;
+  --surface-2: #1a202b;
+  --surface-3: #222a38;
+  --ink: #f1ecdf;
+  --ink-2: #cbc4b4;
+  --muted: #8d96a6;
+  --line: rgba(241, 236, 223, 0.1);
+  --line-strong: rgba(241, 236, 223, 0.22);
+
+  --accent: #f28a4b;
+  --accent-hover: #ff9e63;
+  --accent-ink: #1c0f07;
+  --accent-soft: rgba(242, 138, 75, 0.13);
+  --accent-line: rgba(242, 138, 75, 0.4);
+
+  --teal: #63cbbb;
+  --teal-soft: rgba(99, 203, 187, 0.12);
+
+  --ok: #58cd92;
+  --ok-soft: rgba(88, 205, 146, 0.12);
+  --ok-line: rgba(88, 205, 146, 0.32);
+  --warn: #e8b64a;
+  --warn-soft: rgba(232, 182, 74, 0.12);
+  --warn-line: rgba(232, 182, 74, 0.34);
+  --danger: #f07a6e;
+  --danger-ink: #1e0906;
+  --danger-soft: rgba(240, 122, 110, 0.12);
+  --danger-line: rgba(240, 122, 110, 0.34);
+  --info: #7fb3f6;
+  --info-soft: rgba(127, 179, 246, 0.12);
+  --info-line: rgba(127, 179, 246, 0.32);
+
+  --focus: #f28a4b;
+  --dot: rgba(241, 236, 223, 0.06);
+
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4), 0 8px 18px -10px rgba(0, 0, 0, 0.65);
+  --shadow-md: 0 2px 4px rgba(0, 0, 0, 0.35), 0 22px 44px -22px rgba(0, 0, 0, 0.75);
+  --shadow-lg: 0 6px 14px rgba(0, 0, 0, 0.45), 0 44px 88px -30px rgba(0, 0, 0, 0.85);
+  --shadow-accent: 0 10px 26px -12px rgba(242, 138, 75, 0.5);
+}
+
+[data-density="compact"] {
+  --pad-card: 0.95rem;
+  --pad-card-tight: 0.65rem;
+  --gap-section: 0.8rem;
+  --row-py: 0.5rem;
+}

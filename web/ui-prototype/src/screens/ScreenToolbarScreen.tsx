@@ -1,29 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  Alert,
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogTitle,
-  AppPage,
   Badge,
   Button,
+  Callout,
   Label,
+  Modal,
+  Surface,
   Switch,
-  cn,
-  hintClass,
-  remoteScreenHudClass,
-  remoteScreenHudIdentityClass,
-  remoteScreenHudMainClass,
-  remoteScreenHudMetricsClass,
-  remoteScreenHudPanelClass,
-  remoteScreenHudRecordedClass,
-  remoteScreenHudRemainingClass,
-  remoteScreenClass,
-  surfaceClass,
-} from "@openbastion/ui";
+  cx,
+} from "../design/ui";
+import { Monitor, Pin } from "../design/icons";
+import { PageHeader } from "../components/PageHeader";
 import { MockScreen } from "../components/MockScreen";
 import { PROTOCOL_LABEL, SESSIONS } from "../fixtures/sessions";
 import type { RouteId } from "../routes";
@@ -56,8 +43,8 @@ export function ScreenToolbarScreen({ onNavigate }: { onNavigate: (id: RouteId) 
   const [screenFocused, setScreenFocused] = useState(false);
   const hudRef = useRef<HTMLDivElement>(null);
 
-  // ADR-0197: the bar folds after 3 s unless it is pinned, focused, accompanied by a panel, or the
-  // expiry is near. Moving the pointer to the top edge or focusing the wake control brings it back.
+  // ADR-0197 : la barre se replie après 3 s si elle n'est ni épinglée, ni focalisée, ni accompagnée
+  // d'un panneau, et si l'expiration n'est pas proche. Le bord haut ou le focus clavier la ramène.
   useEffect(() => {
     if (pinned || panel !== "none" || hudFocused || expiryNear || collapsed) return;
     const timer = window.setTimeout(() => setCollapsed(true), 3000);
@@ -77,54 +64,61 @@ export function ScreenToolbarScreen({ onNavigate }: { onNavigate: (id: RouteId) 
   }
 
   return (
-    <AppPage
-      title="Barre d'outils de l'écran RDP"
-      subtitle="HUD flottant de l'écran distant (ADR-0197) : identité, mention « Enregistrée », repli automatique, panneaux et fin de session."
-      hints={[
-        "La barre se replie après 3 s si elle n'est ni épinglée, ni focalisée, ni accompagnée d'un panneau, et si l'expiration n'est pas proche.",
-        "Replié, le HUD garde la mention « Enregistrée » ; le bord haut de l'écran ou le focus clavier le ramène.",
-      ]}
-    >
-      <Alert tone="info">
+    <div className="screen">
+      <PageHeader
+        eyebrow="Chapitre 03 · Sessions"
+        title="Barre d'outils de l'écran RDP"
+        subtitle="HUD flottant de l'écran distant (ADR-0197) : identité, mention « Enregistrée », repli automatique, panneaux et fin de session."
+        hints={[
+          "La barre se replie après 3 s si elle n'est ni épinglée, ni focalisée, ni accompagnée d'un panneau, et si l'expiration n'est pas proche.",
+          "Replié, le HUD garde la mention « Enregistrée » ; le bord haut de l'écran ou le focus clavier le ramène.",
+        ]}
+      />
+
+      <Callout tone="info">
         L'écran distant, les mesures et les noms sont des données d'illustration. Aucune image réelle n'est affichée et
         aucune entrée n'est transmise.
-      </Alert>
+      </Callout>
 
-      <section className={surfaceClass} aria-label="Écrans ouverts">
-        <div className="flex flex-wrap items-center justify-between gap-3 p-3">
-          <div className="flex flex-wrap gap-2" role="group" aria-label="Onglets des écrans ouverts">
+      <Surface aria-label="Écrans ouverts">
+        <div className="row-between">
+          <div className="screen-tabs" role="group" aria-label="Onglets des écrans ouverts">
             {screens.map((session, index) => (
-              <Button
+              <button
                 key={session.id}
-                variant={session.id === activeId ? "primary" : "secondary"}
+                type="button"
+                className="screen-tab"
                 aria-pressed={session.id === activeId}
                 onClick={() => chooseScreen(session.id)}
               >
-                {index === 0 ? "Écran 1" : "Écran 2"} — {session.account}
-              </Button>
+                <span className="screen-tab__idx">0{index + 1}</span>
+                <Monitor size={14} />
+                Écran {index + 1} — {session.account}
+              </button>
             ))}
           </div>
-          <p className={hintClass}>
-            1 écran sur 4 · un seul reçoit le clavier ; un onglet masqué reste connecté et enregistré, sans redimensionnement.
+          <p className="hint" style={{ maxWidth: "38ch" }}>
+            1 écran sur 4 · un seul reçoit le clavier ; un onglet masqué reste connecté et enregistré, sans
+            redimensionnement.
           </p>
         </div>
-      </section>
+      </Surface>
 
       {closed ? (
-        <Alert tone="info">
-          <div className="grid gap-2">
+        <Callout tone="info">
+          <div className="stack-sm">
             <span>Écran fermé — la session reste active. Aucune image n'est plus reçue.</span>
             <div>
               <Button onClick={() => setClosed(false)}>Rouvrir l'écran</Button>
             </div>
           </div>
-        </Alert>
+        </Callout>
       ) : (
-        <div className={remoteScreenClass}>
+        <div className="remote-screen">
           {collapsed ? (
             <button
               type="button"
-              className="sticky top-0 z-[21] mx-auto mb-2 block w-fit rounded-pill border border-edge bg-surface px-3 py-1 text-[0.76rem] text-fg-secondary shadow-md [&:hover]:bg-surface-muted"
+              className="remote-screen__wake"
               onMouseEnter={() => setCollapsed(false)}
               onFocus={() => setCollapsed(false)}
               onClick={() => setCollapsed(false)}
@@ -135,13 +129,13 @@ export function ScreenToolbarScreen({ onNavigate }: { onNavigate: (id: RouteId) 
 
           <div
             ref={hudRef}
-            className={cn(remoteScreenHudClass, collapsed && "is-collapsed")}
+            className={cx("hud", collapsed && "is-collapsed")}
             onFocusCapture={() => setHudFocused(true)}
             onBlurCapture={(event) => {
               if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setHudFocused(false);
             }}
           >
-            <div className={remoteScreenHudMainClass}>
+            <div className="hud__main">
               <Button
                 data-hud="pin"
                 variant={pinned ? "primary" : "ghost"}
@@ -153,19 +147,19 @@ export function ScreenToolbarScreen({ onNavigate }: { onNavigate: (id: RouteId) 
                   setCollapsed(false);
                 }}
               >
-                {pinned ? "Épinglée" : "Épingler"}
+                <Pin size={14} /> {pinned ? "Épinglée" : "Épingler"}
               </Button>
-              <div className={remoteScreenHudIdentityClass}>
+              <div className="hud__identity">
                 <strong>{active.requester}</strong>
                 <span>
                   {PROTOCOL_LABEL[active.protocol]} · {active.account}
                 </span>
                 <span>{active.target}</span>
               </div>
-              <span className={remoteScreenHudRecordedClass}>
-                <span aria-hidden="true">●</span> Enregistrée
+              <span className="hud__recorded">
+                <span className="pulse-dot" aria-hidden="true" /> Enregistrée
               </span>
-              <span className={remoteScreenHudRemainingClass}>Échéance {active.expiresAt}</span>
+              <span className="hud__remaining">Échéance {active.expiresAt}</span>
               <Button
                 variant="ghost"
                 aria-pressed={panel === "display"}
@@ -173,11 +167,7 @@ export function ScreenToolbarScreen({ onNavigate }: { onNavigate: (id: RouteId) 
               >
                 Affichage
               </Button>
-              <Button
-                variant="ghost"
-                aria-pressed={panel === "input"}
-                onClick={() => togglePanel("input")}
-              >
+              <Button variant="ghost" aria-pressed={panel === "input"} onClick={() => togglePanel("input")}>
                 Saisie
               </Button>
               <Button
@@ -187,7 +177,13 @@ export function ScreenToolbarScreen({ onNavigate }: { onNavigate: (id: RouteId) 
               >
                 Presse-papiers
               </Button>
-              <Button variant="ghost" onClick={() => { setClosed(true); setPanel("none"); }}>
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  setClosed(true);
+                  setPanel("none");
+                }}
+              >
                 Fermer l'écran
               </Button>
               <Button variant="danger" onClick={() => setConfirmOpen(true)} disabled={terminated}>
@@ -196,45 +192,51 @@ export function ScreenToolbarScreen({ onNavigate }: { onNavigate: (id: RouteId) 
             </div>
 
             {panel !== "none" ? (
-              <div className={remoteScreenHudPanelClass} role="region" aria-label="Panneau du HUD">
+              <div className="hud__panel" role="region" aria-label="Panneau du HUD">
                 {panel === "display" ? (
-                  <div className="grid gap-2 px-2 py-1 text-[0.8rem]">
+                  <>
                     <strong>Affichage</strong>
-                    <p className="m-0 text-fg-secondary">
-                      Ajuster à la fenêtre · Taille réelle · Plein écran. Un onglet masqué n'envoie aucun redimensionnement.
+                    <p className="secondary">
+                      Ajuster à la fenêtre · Taille réelle · Plein écran. Un onglet masqué n'envoie aucun
+                      redimensionnement.
                     </p>
-                    <span className="text-fg-secondary">Résolution demandée : 1920 × 1080 (simulée)</span>
-                  </div>
+                    <span className="muted">Résolution demandée : 1920 × 1080 (simulée)</span>
+                  </>
                 ) : null}
                 {panel === "input" ? (
-                  <div className="grid gap-2 px-2 py-1 text-[0.8rem]">
+                  <>
                     <strong>Saisie</strong>
-                    <p className="m-0 text-fg-secondary">
+                    <p className="secondary">
                       Quand l'écran distant a le focus, aucun raccourci de la page ne s'exécute (Ctrl+K compris).
                     </p>
-                    <span className="text-fg-secondary" role="status">
-                      {lastKey ? `Dernière touche transmise à la cible : ${lastKey}` : "Donnez le focus à l'écran puis tapez une touche (simulé)."}
+                    <span className="muted" role="status">
+                      {lastKey
+                        ? `Dernière touche transmise à la cible : ${lastKey}`
+                        : "Donnez le focus à l'écran puis tapez une touche (simulé)."}
                     </span>
-                  </div>
+                  </>
                 ) : null}
                 {panel === "clipboard" ? (
-                  <div className="grid gap-2 px-2 py-1 text-[0.8rem]">
+                  <>
                     <strong>Presse-papiers</strong>
-                    <span>Coller vers la cible : <Badge tone="success">Autorisé (simulé)</Badge></span>
                     <span>
-                      Copier depuis la cible : <Badge tone="danger">Bloqué (simulé)</Badge> — droit <code>clipboard:from-target</code> absent.
+                      Coller vers la cible : <Badge tone="ok">Autorisé (simulé)</Badge>
+                    </span>
+                    <span>
+                      Copier depuis la cible : <Badge tone="danger">Bloqué (simulé)</Badge> — droit{" "}
+                      <code>clipboard:from-target</code> absent.
                     </span>
                     <div>
                       <Button variant="ghost" onClick={() => onNavigate("clipboard")}>
                         Voir les politiques presse-papiers
                       </Button>
                     </div>
-                  </div>
+                  </>
                 ) : null}
               </div>
             ) : null}
 
-            <p className={remoteScreenHudMetricsClass}>
+            <p className="hud__metrics">
               1920 × 1080 · 412 images · 3,8 Mo reçus — mesurés par le navigateur (simulé)
             </p>
           </div>
@@ -242,72 +244,82 @@ export function ScreenToolbarScreen({ onNavigate }: { onNavigate: (id: RouteId) 
           <div
             tabIndex={0}
             aria-label="Écran distant simulé : le clavier va à la cible"
-            className="rounded-md focus-visible:[outline:2px_solid_var(--ob-color-focus)] focus-visible:[outline-offset:2px]"
+            className="remote-screen__surface"
             onFocus={() => setScreenFocused(true)}
             onBlur={() => setScreenFocused(false)}
             onKeyDown={(event) => {
               if (event.key === "Tab") return;
               event.preventDefault();
               event.stopPropagation();
-              const label = event.ctrlKey || event.metaKey ? `Ctrl+${event.key}` : event.altKey ? `Alt+${event.key}` : event.key;
+              const label =
+                event.ctrlKey || event.metaKey
+                  ? `Ctrl+${event.key}`
+                  : event.altKey
+                    ? `Alt+${event.key}`
+                    : event.key;
               setLastKey(label);
             }}
           >
             <MockScreen
               title={`Écran distant — ${active.account}`}
-              subtitle={screenFocused ? "Focus clavier sur l'écran : les raccourcis de page sont suspendus" : "Cliquez pour donner le focus clavier à l'écran"}
+              subtitle={
+                screenFocused
+                  ? "Focus clavier sur l'écran : les raccourcis de page sont suspendus"
+                  : "Cliquez pour donner le focus clavier à l'écran"
+              }
               lines={SCREEN_LINES}
             />
           </div>
         </div>
       )}
 
-      <section className={surfaceClass} aria-label="Réglages de démonstration du HUD">
-        <div className="flex flex-wrap items-center gap-4 p-3">
-          <label className="inline-flex items-center gap-2 text-[0.86rem] text-fg">
+      <Surface aria-label="Réglages de démonstration du HUD">
+        <div className="hud-settings">
+          <label className="switch-row">
             <Switch checked={expiryNear} onChange={(event) => setExpiryNear(event.target.checked)} />
             Expiration proche (simulée) — empêche le repli
           </label>
-          <div className="inline-flex items-center gap-2 text-[0.86rem]">
+          <div className="hud-state">
             <Label htmlFor="hud-state">État du HUD</Label>
-            <span id="hud-state" className="text-fg-secondary" role="status">
+            <span id="hud-state" className="secondary" role="status">
               {collapsed ? "Replié" : pinned ? "Épinglé" : "Déployé"}
               {panel !== "none" ? ` · panneau ${panel}` : ""}
             </span>
           </div>
         </div>
-      </section>
+      </Surface>
 
-      <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
-        <AlertDialogContent>
-          <AlertDialogTitle>Terminer la session ?</AlertDialogTitle>
-          <AlertDialogDescription>
-            La session de {active.requester} sur {active.account} ({active.target}) sera coupée immédiatement. L'écran
-            sera fermé et l'action inscrite à l'audit.
-          </AlertDialogDescription>
-          <div className="mt-2 flex flex-wrap justify-end gap-2">
-            <AlertDialogCancel><Button>Annuler</Button></AlertDialogCancel>
-            <AlertDialogAction>
-              <Button
-                variant="danger"
-                onClick={() => {
-                  setTerminated(true);
-                  setClosed(true);
-                  setConfirmOpen(false);
-                }}
-              >
-                Terminer la session
-              </Button>
-            </AlertDialogAction>
-          </div>
-        </AlertDialogContent>
-      </AlertDialog>
+      <Modal
+        open={confirmOpen}
+        onClose={() => setConfirmOpen(false)}
+        variant="narrow"
+        alert
+        title="Terminer la session ?"
+        description={`La session de ${active.requester} sur ${active.account} (${active.target}) sera coupée immédiatement.`}
+        footer={
+          <>
+            <Button onClick={() => setConfirmOpen(false)}>Annuler</Button>
+            <Button
+              variant="danger"
+              onClick={() => {
+                setTerminated(true);
+                setClosed(true);
+                setConfirmOpen(false);
+              }}
+            >
+              Terminer la session
+            </Button>
+          </>
+        }
+      >
+        <p className="secondary small">L'écran sera fermé et l'action inscrite à l'audit.</p>
+      </Modal>
 
       {terminated ? (
-        <Alert tone="warning">
+        <Callout tone="warning" role="status">
           Session terminée (simulation) — l'écran est fermé. Aucun appel n'a été envoyé.
-        </Alert>
+        </Callout>
       ) : null}
-    </AppPage>
+    </div>
   );
 }

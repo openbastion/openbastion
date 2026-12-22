@@ -1,16 +1,7 @@
 import { useState } from "react";
-import {
-  Alert,
-  AppPage,
-  Badge,
-  Button,
-  cn,
-  detailListClass,
-  emptyStateClass,
-  hintClass,
-  panelClass,
-  surfaceClass,
-} from "@openbastion/ui";
+import { Badge, Button, Callout, EmptyState, Surface } from "../design/ui";
+import { Refresh } from "../design/icons";
+import { PageHeader } from "../components/PageHeader";
 import { PROTOCOL_LABEL } from "../fixtures/sessions";
 import { APPROVAL_REQUESTS, type ApprovalRequest } from "../fixtures/security";
 
@@ -49,115 +40,133 @@ export function ApprovalScreen() {
   }
 
   return (
-    <AppPage
-      title="Demandes à décider"
-      subtitle="Approbation de connexion : décider une demande de session — données simulées."
-      hints={[
-        "Le serveur décide tout : la liste ne montre que ce que l'appelant peut approuver maintenant, jamais ses propres demandes.",
-        "Approuver ne donne pas accès à la session : seul le demandeur peut s'y connecter.",
-      ]}
-      actions={
-        <Button onClick={() => setReadCount((count) => count + 1)}>Actualiser (simulé)</Button>
-      }
-    >
-      <p className={hintClass} role="status">
+    <div className="screen">
+      <PageHeader
+        eyebrow="Chapitre 09 · Sécurité"
+        title="Demandes à décider"
+        subtitle="Approbation de connexion : décider une demande de session — données simulées."
+        hints={[
+          "Le serveur décide tout : la liste ne montre que ce que l'appelant peut approuver maintenant, jamais ses propres demandes.",
+          "Approuver ne donne pas accès à la session : seul le demandeur peut s'y connecter.",
+        ]}
+        actions={
+          <Button variant="primary" onClick={() => setReadCount((count) => count + 1)}>
+            <Refresh size={15} /> Actualiser (simulé)
+          </Button>
+        }
+      />
+
+      <p className="stat-line" role="status">
+        <span className="pulse-dot" style={{ color: "var(--ok)" }} aria-hidden="true" />
         Dernière lecture : 21:47:12 (simulée). Actualisée {readCount} fois dans cette maquette.
       </p>
 
-      {notice ? <Alert tone={notice.tone}>{notice.text}</Alert> : null}
+      {notice ? (
+        <Callout tone={notice.tone} role="status">
+          {notice.text}
+        </Callout>
+      ) : null}
 
       {pending.length === 0 ? (
-        <div className={emptyStateClass}>
-          <div className="grid justify-items-center gap-2">
-            <p className="m-0">Aucune demande ne vous attend.</p>
-            <Button onClick={replay}>Rejouer la maquette</Button>
-          </div>
-        </div>
+        <EmptyState>
+          <p>Aucune demande ne vous attend.</p>
+          <Button variant="primary" onClick={replay}>
+            Rejouer la maquette
+          </Button>
+        </EmptyState>
       ) : (
-        <div className="grid gap-4">
+        <div className="request-list">
           {pending.map((request) => {
             const confirming = confirm?.id === request.id ? confirm : null;
             return (
-              <article key={request.id} className={surfaceClass} aria-label={`Demande de ${request.requester}`}>
-                <div className={`${panelClass} grid gap-3`}>
-                  <header className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="min-w-0">
-                      <h2 className="m-0 text-[0.95rem] font-semibold text-fg">
-                        {request.account} <span className="text-fg-secondary">— {request.requester}</span>
-                      </h2>
-                      <p className="m-0 text-[0.78rem] text-fg-secondary">
-                        Identifiant <span className="font-mono">{request.id}</span>
-                      </p>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Badge tone={request.kind === "urgence" ? "danger" : "info"}>
-                        {request.kind === "urgence" ? "Urgence (break-glass)" : "Demande ordinaire"}
-                      </Badge>
-                      <Badge tone="neutral">{PROTOCOL_LABEL[request.protocol]}</Badge>
-                    </div>
-                  </header>
+              <article key={request.id} className="request-card" aria-label={`Demande de ${request.requester}`}>
+                <header className="request-card__head">
+                  <div className="min-w-0">
+                    <h2 className="request-card__title">
+                      {request.account} <span className="muted">— {request.requester}</span>
+                    </h2>
+                    <p className="request-card__id">Identifiant {request.id}</p>
+                  </div>
+                  <div className="row">
+                    <Badge tone={request.kind === "urgence" ? "danger" : "info"} dot>
+                      {request.kind === "urgence" ? "Urgence (break-glass)" : "Demande ordinaire"}
+                    </Badge>
+                    <Badge tone="neutral">{PROTOCOL_LABEL[request.protocol]}</Badge>
+                  </div>
+                </header>
 
-                  <dl className={detailListClass}>
-                    <dt>Compte</dt>
-                    <dd className="m-0">{request.account} <span className="text-fg-secondary">({request.accountId})</span></dd>
-                    <dt>Demandeur</dt>
-                    <dd className="m-0">{request.requester} <span className="text-fg-secondary">({request.requesterId})</span></dd>
-                    <dt>Protocole</dt>
-                    <dd className="m-0">{PROTOCOL_LABEL[request.protocol]}</dd>
-                    <dt>Justification</dt>
-                    <dd className="m-0">{request.justification}</dd>
-                    <dt>Référence</dt>
-                    <dd className="m-0">{request.reference}</dd>
-                    <dt>Échéance</dt>
-                    <dd className="m-0 tabular-nums">{request.expiresAt}</dd>
-                  </dl>
+                <dl className="detail-list">
+                  <dt>Compte</dt>
+                  <dd>
+                    {request.account} <span className="muted">({request.accountId})</span>
+                  </dd>
+                  <dt>Demandeur</dt>
+                  <dd>
+                    {request.requester} <span className="muted">({request.requesterId})</span>
+                  </dd>
+                  <dt>Protocole</dt>
+                  <dd>{PROTOCOL_LABEL[request.protocol]}</dd>
+                  <dt>Justification</dt>
+                  <dd>{request.justification}</dd>
+                  <dt>Référence</dt>
+                  <dd className="mono">{request.reference}</dd>
+                  <dt>Échéance</dt>
+                  <dd className="tabular">{request.expiresAt}</dd>
+                </dl>
 
-                  {confirming ? (
-                    <div className="grid gap-2 rounded-md border border-warning bg-warning-subtle p-3" role="group" aria-label="Confirmation de la décision">
-                      <strong className="text-[0.88rem] text-fg">
-                        {confirming.decision === "approve" ? "Approuver la demande ?" : "Rejeter la demande ?"}
-                      </strong>
-                      <p className="m-0 text-[0.84rem] text-fg-secondary">
-                        {confirming.decision === "approve"
-                          ? `La session deviendra active pour la durée demandée, à partir de maintenant, pour ${request.requester} sur ${request.account}.`
-                          : `La demande sera refusée définitivement. ${request.requester} devra en créer une nouvelle.`}
-                      </p>
-                      <div className="flex flex-wrap justify-end gap-2">
-                        <Button onClick={() => setConfirm(null)}>Annuler</Button>
-                        <Button
-                          variant={confirming.decision === "approve" ? "primary" : "danger"}
-                          onClick={() => decide(request, confirming.decision)}
-                        >
-                          {confirming.decision === "approve" ? "Confirmer l'approbation" : "Confirmer le rejet"}
-                        </Button>
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="flex flex-wrap gap-2">
-                      <Button variant="primary" onClick={() => setConfirm({ id: request.id, decision: "approve" })}>
-                        Approuver
+                {confirming ? (
+                  <div
+                    className="confirm-box"
+                    role="group"
+                    aria-label="Confirmation de la décision"
+                  >
+                    <strong>
+                      {confirming.decision === "approve" ? "Approuver la demande ?" : "Rejeter la demande ?"}
+                    </strong>
+                    <p>
+                      {confirming.decision === "approve"
+                        ? `La session deviendra active pour la durée demandée, à partir de maintenant, pour ${request.requester} sur ${request.account}.`
+                        : `La demande sera refusée définitivement. ${request.requester} devra en créer une nouvelle.`}
+                    </p>
+                    <div className="row-end">
+                      <Button size="sm" onClick={() => setConfirm(null)}>
+                        Annuler
                       </Button>
-                      <Button variant="danger" onClick={() => setConfirm({ id: request.id, decision: "reject" })}>
-                        Rejeter
+                      <Button
+                        size="sm"
+                        variant={confirming.decision === "approve" ? "primary" : "danger"}
+                        onClick={() => decide(request, confirming.decision)}
+                      >
+                        {confirming.decision === "approve" ? "Confirmer l'approbation" : "Confirmer le rejet"}
                       </Button>
                     </div>
-                  )}
-                </div>
+                  </div>
+                ) : (
+                  <div className="row">
+                    <Button variant="primary" onClick={() => setConfirm({ id: request.id, decision: "approve" })}>
+                      Approuver
+                    </Button>
+                    <Button variant="danger" onClick={() => setConfirm({ id: request.id, decision: "reject" })}>
+                      Rejeter
+                    </Button>
+                  </div>
+                )}
               </article>
             );
           })}
         </div>
       )}
 
-      <section className={surfaceClass} aria-label="Refus serveur simulés">
-        <div className={`${panelClass} grid gap-3`}>
-          <h2 className="m-0 text-[0.95rem] font-semibold text-fg">Simuler un refus serveur</h2>
-          <p className={hintClass}>
-            Une décision par clic, jamais renvoyée d'elle-même. Ces boutons montrent les réponses d'erreur sans modifier la
-            liste (sauf 409, où la liste est relue).
+      <Surface aria-label="Refus serveur simulés">
+        <div className="stack-sm">
+          <h2 className="surface__title">Simuler un refus serveur</h2>
+          <p className="hint">
+            Une décision par clic, jamais renvoyée d'elle-même. Ces boutons montrent les réponses d'erreur sans modifier
+            la liste (sauf 409, où la liste est relue).
           </p>
-          <div className="flex flex-wrap gap-2">
+          <div className="row">
             <Button
+              size="sm"
               onClick={() =>
                 setNotice({
                   tone: "danger",
@@ -168,6 +177,7 @@ export function ApprovalScreen() {
               403 — refus
             </Button>
             <Button
+              size="sm"
               onClick={() =>
                 setNotice({
                   tone: "warning",
@@ -178,6 +188,7 @@ export function ApprovalScreen() {
               409 — état changé
             </Button>
             <Button
+              size="sm"
               onClick={() =>
                 setNotice({
                   tone: "warning",
@@ -188,6 +199,7 @@ export function ApprovalScreen() {
               429 — trop d'actions
             </Button>
             <Button
+              size="sm"
               onClick={() =>
                 setNotice({
                   tone: "danger",
@@ -199,31 +211,32 @@ export function ApprovalScreen() {
             </Button>
           </div>
         </div>
-      </section>
+      </Surface>
 
       {decided.length > 0 ? (
-        <section className={surfaceClass} aria-label="Décisions prises dans la maquette">
-          <div className={`${panelClass} grid gap-2`}>
-            <h2 className="m-0 text-[0.95rem] font-semibold text-fg">Décisions prises dans cette maquette (simulé)</h2>
-            <ul className="m-0 grid list-none gap-1 p-0 text-[0.84rem]">
+        <Surface aria-label="Décisions prises dans la maquette">
+          <div className="stack-sm">
+            <h2 className="surface__title">Décisions prises dans cette maquette (simulé)</h2>
+            <ul className="decision-list">
               {decided.map((entry, index) => (
-                <li key={`${entry.id}-${index}`} className="flex flex-wrap items-center gap-2">
-                  <Badge tone={entry.decision === "approve" ? "success" : "danger"}>
+                <li key={`${entry.id}-${index}`}>
+                  <Badge tone={entry.decision === "approve" ? "ok" : "danger"}>
                     {entry.decision === "approve" ? "Approuvée" : "Rejetée"}
                   </Badge>
-                  <span className="font-mono break-all">{entry.id}</span>
+                  <span className="mono break">{entry.id}</span>
                 </li>
               ))}
             </ul>
+            {pending.length === 0 ? (
+              <div className="row-end">
+                <Button variant="ghost" size="sm" onClick={replay}>
+                  Rejouer la maquette
+                </Button>
+              </div>
+            ) : null}
           </div>
-        </section>
+        </Surface>
       ) : null}
-
-      {decided.length > 0 && pending.length === 0 ? (
-        <div className={cn("flex justify-end")}>
-          <Button variant="ghost" onClick={replay}>Rejouer la maquette</Button>
-        </div>
-      ) : null}
-    </AppPage>
+    </div>
   );
 }

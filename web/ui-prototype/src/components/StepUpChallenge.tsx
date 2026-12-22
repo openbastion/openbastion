@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useState } from "react";
-import { Alert, Button, Input, Label, formActionsClass, hintClass } from "@openbastion/ui";
+import { Button, Callout, Input, Label, Progress, cx } from "../design/ui";
 import { MFA_CHALLENGE_SECONDS, MFA_DEMO_SUCCESS_CODE, MFA_MAX_ATTEMPTS } from "../fixtures/security";
 
 type StepUpStatus = "pending" | "verified" | "refused" | "expired";
@@ -10,8 +10,8 @@ function clock(seconds: number): string {
   return `${String(minutes).padStart(2, "0")}:${String(rest).padStart(2, "0")}`;
 }
 
-// The step-up second factor: a bounded challenge (countdown, attempts) shared by the shadowing
-// request dialog and the dedicated Security screen. Simulation only: no credential is checked.
+// Second facteur de step-up : défi borné (compte à rebours, essais) partagé par la demande
+// d'observation et l'écran Sécurité. Simulation uniquement : aucun identifiant n'est vérifié.
 export function StepUpChallenge({
   context,
   onVerified,
@@ -74,17 +74,38 @@ export function StepUpChallenge({
   }
 
   return (
-    <div className="grid gap-3">
-      <p className="m-0 text-[0.88rem] text-fg-secondary">{context}</p>
+    <div className="challenge">
+      <p className="mfa-context">{context}</p>
 
       {status === "pending" ? (
         <>
-          <p className="m-0 text-[0.86rem] text-fg">
-            Temps restant : <strong className="tabular-nums" role="timer">{clock(remaining)}</strong> · essais restants :{" "}
-            <strong className="tabular-nums">{attemptsLeft}</strong>
-          </p>
-          <form className="grid gap-3" onSubmit={submit} noValidate>
-            <div className="grid gap-1">
+          <div className="challenge__meter">
+            <div className="challenge__stats">
+              <span>
+                Temps restant :{" "}
+                <strong className="challenge__clock" role="timer">
+                  {clock(remaining)}
+                </strong>
+              </span>
+              <span className="attempts" aria-label={`Essais restants : ${attemptsLeft}`}>
+                <span className="small muted">Essais</span>
+                {Array.from({ length: MFA_MAX_ATTEMPTS }, (_, index) => (
+                  <span
+                    key={index}
+                    className={cx("attempts__pip", index < attemptsLeft && "is-on")}
+                    aria-hidden="true"
+                  />
+                ))}
+              </span>
+            </div>
+            <Progress
+              value={remaining}
+              max={MFA_CHALLENGE_SECONDS}
+              label="Temps restant avant expiration du défi"
+            />
+          </div>
+          <form className="form-grid" onSubmit={submit} noValidate>
+            <div className="field">
               <Label htmlFor="step-up-code">Code à 6 chiffres</Label>
               <Input
                 id="step-up-code"
@@ -94,35 +115,46 @@ export function StepUpChallenge({
                 value={code}
                 onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))}
                 aria-describedby="step-up-help"
-                className="max-w-[12rem] font-mono tracking-[0.3em]"
+                className="challenge__code"
               />
-              <p id="step-up-help" className={hintClass}>
-                Maquette : le code {MFA_DEMO_SUCCESS_CODE} est accepté ; tout autre code consomme un essai ({MFA_MAX_ATTEMPTS} au total).
+              <p id="step-up-help" className="hint">
+                Maquette : le code {MFA_DEMO_SUCCESS_CODE} est accepté ; tout autre code consomme un essai (
+                {MFA_MAX_ATTEMPTS} au total).
               </p>
             </div>
-            {error ? <Alert tone="danger">{error}</Alert> : null}
-            <div className={formActionsClass}>
+            {error ? <Callout tone="danger">{error}</Callout> : null}
+            <div className="row">
               {onCancel ? <Button onClick={onCancel}>Annuler</Button> : null}
-              <Button onClick={() => setRemaining(0)} variant="ghost">Simuler l'expiration</Button>
+              <Button onClick={() => setRemaining(0)} variant="ghost">
+                Simuler l'expiration
+              </Button>
               <Button onClick={verify}>Utiliser une clé de sécurité (WebAuthn)</Button>
-              <Button type="submit" variant="primary">Valider le code</Button>
+              <Button type="submit" variant="primary">
+                Valider le code
+              </Button>
             </div>
           </form>
         </>
       ) : null}
 
       {status === "verified" ? (
-        <Alert tone="success">Second facteur vérifié (simulation) — l'action peut continuer.</Alert>
+        <Callout tone="success" role="status">
+          Second facteur vérifié (simulation) — l'action peut continuer.
+        </Callout>
       ) : null}
       {status === "refused" ? (
-        <Alert tone="danger">Trop d'essais — défi refusé. Relancez l'action pour obtenir un nouveau défi.</Alert>
+        <Callout tone="danger" role="status">
+          Trop d'essais — défi refusé. Relancez l'action pour obtenir un nouveau défi.
+        </Callout>
       ) : null}
       {status === "expired" ? (
-        <Alert tone="warning">Défi expiré — relancez l'action pour obtenir un nouveau défi.</Alert>
+        <Callout tone="warning" role="status">
+          Défi expiré — relancez l'action pour obtenir un nouveau défi.
+        </Callout>
       ) : null}
 
       {status !== "pending" ? (
-        <div className={formActionsClass}>
+        <div className="row">
           <Button onClick={restart}>Relancer un défi</Button>
         </div>
       ) : null}

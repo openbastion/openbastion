@@ -1,42 +1,18 @@
 import { useMemo, useState } from "react";
 import {
-  Alert,
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogTitle,
-  AppPage,
   Badge,
   Button,
+  Callout,
+  EmptyState,
   Input,
   Label,
+  Modal,
   Select,
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetTitle,
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
-  cn,
-  detailListClass,
-  emptyStateClass,
-  filterBarClass,
-  filterHelpClass,
-  hintClass,
-  surfaceClass,
-  tableWrapClass,
-} from "@openbastion/ui";
-import { ChevronLeft, ChevronRight, Close } from "@openbastion/icons";
+  Surface,
+  TabList,
+} from "../design/ui";
+import { ChevronLeft, ChevronRight, Refresh, Search } from "../design/icons";
+import { PageHeader } from "../components/PageHeader";
 import {
   PROTOCOL_LABEL,
   SESSIONS,
@@ -56,6 +32,13 @@ const WINDOW_LABEL: Record<WindowFilter, string> = {
   "7d": "7 derniers jours",
   "31d": "31 derniers jours (maximum)",
 };
+
+const TABS: { id: DrawerTab; label: string }[] = [
+  { id: "summary", label: "Résumé" },
+  { id: "activity", label: "Activité" },
+  { id: "control", label: "Contrôle" },
+  { id: "security", label: "Sécurité" },
+];
 
 function readClock(readCount: number): string {
   const total = SIMULATED_READ_BASE_MINUTES + readCount;
@@ -126,24 +109,30 @@ export function SessionsScreen({
   }
 
   return (
-    <AppPage
-      title="Sessions actives que vous pouvez consulter"
-      subtitle="Liste, filtres et tiroir d'inspection — maquette avec données simulées."
-      hints={[
-        "Chaque session lue au titre d'une politique est auditée ; la lecture est manuelle et datée.",
-        "Pagination par curseur, 50 résultats au plus : « Suite » reste proposé tant que next n'est pas vide.",
-      ]}
-      actions={
-        <Button onClick={() => setReadCount((count) => count + 1)}>Actualiser (simulé)</Button>
-      }
-    >
-      <p className={hintClass} role="status">
+    <div className="screen">
+      <PageHeader
+        eyebrow="Chapitre 01 · Sessions"
+        title="Sessions actives que vous pouvez consulter"
+        subtitle="Liste, filtres et tiroir d'inspection — maquette avec données simulées."
+        hints={[
+          "Chaque session lue au titre d'une politique est auditée ; la lecture est manuelle et datée.",
+          "Pagination par curseur, 50 résultats au plus : « Suite » reste proposé tant que next n'est pas vide.",
+        ]}
+        actions={
+          <Button variant="primary" onClick={() => setReadCount((count) => count + 1)}>
+            <Refresh size={15} /> Actualiser (simulé)
+          </Button>
+        }
+      />
+
+      <p className="stat-line" role="status">
+        <span className="pulse-dot" style={{ color: "var(--ok)" }} aria-hidden="true" />
         Dernière lecture : {SIMULATED_READ_LABEL} (simulée). Actualisée {readCount} fois dans cette maquette.
       </p>
 
-      <section className={surfaceClass} aria-label="Filtres de la liste">
-        <div className={cn(filterBarClass, "grid gap-3 sm:grid-cols-3 sm:items-end")}>
-          <div className="grid gap-1">
+      <Surface aria-label="Filtres de la liste">
+        <div className="filter-grid">
+          <div className="field">
             <Label htmlFor="session-filter-protocol">Protocole</Label>
             <Select
               id="session-filter-protocol"
@@ -156,7 +145,7 @@ export function SessionsScreen({
               <option value="ssh">SSH</option>
             </Select>
           </div>
-          <div className="grid gap-1">
+          <div className="field">
             <Label htmlFor="session-filter-text">Texte</Label>
             <Input
               id="session-filter-text"
@@ -166,7 +155,7 @@ export function SessionsScreen({
               aria-describedby="session-filter-help"
             />
           </div>
-          <div className="grid gap-1">
+          <div className="field">
             <Label htmlFor="session-filter-window">Fenêtre de création</Label>
             <Select
               id="session-filter-window"
@@ -174,259 +163,330 @@ export function SessionsScreen({
               onChange={(event) => setWindowFilter(event.target.value as WindowFilter)}
             >
               {(Object.keys(WINDOW_LABEL) as WindowFilter[]).map((key) => (
-                <option key={key} value={key}>{WINDOW_LABEL[key]}</option>
+                <option key={key} value={key}>
+                  {WINDOW_LABEL[key]}
+                </option>
               ))}
             </Select>
           </div>
         </div>
-        <div className="px-[1.1rem] pb-[0.9rem]">
-          <p id="session-filter-help" className={filterHelpClass}>
+        <div className="stack-sm" style={{ marginTop: "0.7rem" }}>
+          <p id="session-filter-help" className="hint">
             Le texte filtre à partir de 3 caractères. Les 4 sessions simulées sont toutes dans la fenêtre choisie.
           </p>
           {trimmed.length > 0 && !textActive ? (
-            <p className={filterHelpClass} role="status">Saisissez au moins 3 caractères pour filtrer.</p>
+            <p className="hint" role="status" style={{ color: "var(--warn)" }}>
+              Saisissez au moins 3 caractères pour filtrer.
+            </p>
           ) : null}
         </div>
-      </section>
+      </Surface>
 
       {filtered.length === 0 ? (
-        <div className={emptyStateClass}>
-          <div className="grid justify-items-center gap-2">
-            <p className="m-0">Aucun résultat filtré.</p>
-            <Button onClick={clearFilters}>Effacer les filtres</Button>
-          </div>
-        </div>
+        <EmptyState>
+          <Search size={22} />
+          <p>Aucun résultat filtré.</p>
+          <Button onClick={clearFilters}>Effacer les filtres</Button>
+        </EmptyState>
       ) : (
-        <section className={surfaceClass} aria-label="Sessions actives">
-          <Table containerClassName={tableWrapClass}>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Demandeur</TableHead>
-                <TableHead>Compte cible</TableHead>
-                <TableHead>Protocole</TableHead>
-                <TableHead>Statut</TableHead>
-                <TableHead>Échéance</TableHead>
-                <TableHead>Break-Glass</TableHead>
-                <TableHead>Ticket</TableHead>
-                <TableHead>Action</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {filtered.map((session) => {
-                const terminated = terminatedIds.includes(session.id);
-                return (
-                  <TableRow
-                    key={session.id}
-                    tabIndex={0}
-                    className="cursor-pointer"
-                    aria-label={`Session de ${session.requester} sur ${session.account}`}
-                    onClick={() => inspect(session.id)}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter") {
-                        event.preventDefault();
-                        inspect(session.id);
-                      }
-                    }}
-                  >
-                    <TableCell>{session.requester}</TableCell>
-                    <TableCell>
-                      <span className="block font-medium">{session.account}</span>
-                      <span className="block text-[0.78rem] text-fg-secondary">{session.target}</span>
-                    </TableCell>
-                    <TableCell>{PROTOCOL_LABEL[session.protocol]}</TableCell>
-                    <TableCell>
-                      <Badge tone={terminated ? "neutral" : "success"}>{terminated ? "Terminée (simulé)" : "Active"}</Badge>
-                    </TableCell>
-                    <TableCell className="tabular-nums">{session.expiresAt}</TableCell>
-                    <TableCell>{session.breakGlass ? <Badge tone="danger">Urgence</Badge> : "Non"}</TableCell>
-                    <TableCell>{session.ticket}</TableCell>
-                    <TableCell>
-                      <Button
-                        variant="secondary"
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          inspect(session.id);
+        <>
+          <Surface flush aria-label="Sessions actives" className="session-table-wrap">
+            <div className="table-wrap">
+              <table className="table">
+                <thead>
+                  <tr>
+                    <th scope="col">Demandeur</th>
+                    <th scope="col">Compte cible</th>
+                    <th scope="col">Protocole</th>
+                    <th scope="col">Statut</th>
+                    <th scope="col">Échéance</th>
+                    <th scope="col">Break-Glass</th>
+                    <th scope="col">Ticket</th>
+                    <th scope="col">Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filtered.map((session) => {
+                    const terminated = terminatedIds.includes(session.id);
+                    return (
+                      <tr
+                        key={session.id}
+                        tabIndex={0}
+                        aria-label={`Session de ${session.requester} sur ${session.account}`}
+                        onClick={() => inspect(session.id)}
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter") {
+                            event.preventDefault();
+                            inspect(session.id);
+                          }
                         }}
                       >
-                        Inspecter
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                );
-              })}
-            </TableBody>
-          </Table>
-        </section>
+                        <td>{session.requester}</td>
+                        <td>
+                          <span className="table__primary">{session.account}</span>
+                          <span className="table__secondary">{session.target}</span>
+                        </td>
+                        <td>
+                          <Badge tone="info">{PROTOCOL_LABEL[session.protocol]}</Badge>
+                        </td>
+                        <td>
+                          <Badge tone={terminated ? "neutral" : "ok"} dot>
+                            {terminated ? "Terminée (simulé)" : "Active"}
+                          </Badge>
+                        </td>
+                        <td className="tabular">{session.expiresAt}</td>
+                        <td>{session.breakGlass ? <Badge tone="danger">Urgence</Badge> : <span className="muted">Non</span>}</td>
+                        <td className="mono">{session.ticket}</td>
+                        <td>
+                          <Button
+                            size="sm"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              inspect(session.id);
+                            }}
+                          >
+                            Inspecter
+                          </Button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </Surface>
+
+          <div className="session-cards" aria-label="Sessions actives (vue compacte)">
+            {filtered.map((session) => {
+              const terminated = terminatedIds.includes(session.id);
+              return (
+                <button
+                  key={session.id}
+                  type="button"
+                  className="session-card"
+                  aria-label={`Inspecter la session de ${session.requester} sur ${session.account}`}
+                  onClick={() => inspect(session.id)}
+                >
+                  <span className="session-card__top">
+                    <span className="session-card__who">{session.requester}</span>
+                    <span className="row">
+                      <Badge tone="info">{PROTOCOL_LABEL[session.protocol]}</Badge>
+                      <Badge tone={terminated ? "neutral" : "ok"} dot>
+                        {terminated ? "Terminée (simulé)" : "Active"}
+                      </Badge>
+                    </span>
+                  </span>
+                  <span>
+                    <span className="table__primary">{session.account}</span>
+                    <span className="table__secondary">{session.target}</span>
+                  </span>
+                  <span className="session-card__meta">
+                    <span>Échéance {session.expiresAt}</span>
+                    <span>Ticket {session.ticket}</span>
+                    {session.breakGlass ? <Badge tone="danger">Urgence</Badge> : null}
+                  </span>
+                  <span className="row" style={{ justifyContent: "flex-end", color: "var(--accent)", fontSize: "0.8rem", fontWeight: 600 }}>
+                    Inspecter <ChevronRight size={14} />
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </>
       )}
 
-      <Sheet open={drawerOpen} onOpenChange={setDrawerOpen}>
-        <SheetContent
-          side="right"
-          className="h-full max-h-none w-[min(52rem,calc(100vw-1.5rem))] rounded-none max-sm:w-full"
-          aria-label="Inspection de la session"
-        >
-          <header className="flex items-start justify-between gap-3">
-            <div className="min-w-0">
-              <SheetTitle>Inspection de la session</SheetTitle>
-              <SheetDescription>
-                <span className="break-all font-mono">{selected.id}</span> — données simulées
-              </SheetDescription>
-            </div>
-            <Button variant="ghost" onClick={() => setDrawerOpen(false)} aria-label="Fermer le tiroir">
-              <Close size={16} />
-            </Button>
-          </header>
-
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge tone={isTerminated ? "neutral" : "success"}>{isTerminated ? "Terminée (simulé)" : "Active"}</Badge>
-              <Badge tone={selected.breakGlass ? "danger" : "neutral"}>{selected.breakGlass ? "Break-Glass" : "Ordinaire"}</Badge>
-              <Badge tone="info">{PROTOCOL_LABEL[selected.protocol]}</Badge>
-            </div>
-            <div className="flex items-center gap-2">
-              <Button
-                variant="icon"
-                onClick={() => moveSession(-1)}
-                disabled={selectedIndex <= 0}
-                aria-label="Session précédente"
-                title="Session précédente"
-              >
-                <ChevronLeft size={16} />
-              </Button>
-              <span className="text-[0.8rem] tabular-nums text-fg-secondary" aria-live="polite">
-                {selectedIndex + 1} / {SESSIONS.length}
-              </span>
-              <Button
-                variant="icon"
-                onClick={() => moveSession(1)}
-                disabled={selectedIndex >= SESSIONS.length - 1}
-                aria-label="Session suivante"
-                title="Session suivante"
-              >
-                <ChevronRight size={16} />
-              </Button>
-            </div>
+      <Modal
+        open={drawerOpen}
+        onClose={() => setDrawerOpen(false)}
+        variant="sheet"
+        title="Inspection de la session"
+        description={
+          <>
+            <span className="mono break">{selected.id}</span> — données simulées
+          </>
+        }
+      >
+        <div className="inspect-head">
+          <div className="row">
+            <Badge tone={isTerminated ? "neutral" : "ok"} dot>
+              {isTerminated ? "Terminée (simulé)" : "Active"}
+            </Badge>
+            <Badge tone={selected.breakGlass ? "danger" : "neutral"}>
+              {selected.breakGlass ? "Break-Glass" : "Ordinaire"}
+            </Badge>
+            <Badge tone="info">{PROTOCOL_LABEL[selected.protocol]}</Badge>
           </div>
+          <div className="inspect-pager">
+            <Button
+              variant="subtle"
+              size="icon"
+              onClick={() => moveSession(-1)}
+              disabled={selectedIndex <= 0}
+              aria-label="Session précédente"
+              title="Session précédente"
+            >
+              <ChevronLeft size={16} />
+            </Button>
+            <span className="tabular" aria-live="polite">
+              {selectedIndex + 1} / {SESSIONS.length}
+            </span>
+            <Button
+              variant="subtle"
+              size="icon"
+              onClick={() => moveSession(1)}
+              disabled={selectedIndex >= SESSIONS.length - 1}
+              aria-label="Session suivante"
+              title="Session suivante"
+            >
+              <ChevronRight size={16} />
+            </Button>
+          </div>
+        </div>
 
-          <Tabs value={drawerTab} onValueChange={(value) => setDrawerTab(value as DrawerTab)}>
-            <TabsList aria-label="Sections de l'inspection">
-              <TabsTrigger value="summary">Résumé</TabsTrigger>
-              <TabsTrigger value="activity">Activité</TabsTrigger>
-              <TabsTrigger value="control">Contrôle</TabsTrigger>
-              <TabsTrigger value="security">Sécurité</TabsTrigger>
-            </TabsList>
+        <div className="tabs">
+          <TabList
+            label="Sections de l'inspection"
+            items={TABS}
+            value={drawerTab}
+            onChange={(value) => setDrawerTab(value as DrawerTab)}
+          />
+          <div
+            className="tabs__panel"
+            role="tabpanel"
+            id={`panel-${drawerTab}`}
+            aria-labelledby={`tab-${drawerTab}`}
+          >
+            {drawerTab === "summary" ? (
+              <>
+                <dl className="detail-list">
+                  <dt>Compte cible</dt>
+                  <dd>
+                    {selected.account} <span className="muted">({selected.accountId})</span>
+                  </dd>
+                  <dt>Hôte cible</dt>
+                  <dd className="break">{selected.target}</dd>
+                  <dt>Protocole</dt>
+                  <dd>{PROTOCOL_LABEL[selected.protocol]}</dd>
+                  <dt>Demandeur</dt>
+                  <dd>
+                    {selected.requester} <span className="muted">({selected.requesterId})</span>
+                  </dd>
+                  <dt>Justification</dt>
+                  <dd>{selected.justification}</dd>
+                  <dt>Ticket</dt>
+                  <dd className="mono">{selected.ticket}</dd>
+                  <dt>Créée à</dt>
+                  <dd className="tabular">{selected.createdAt}</dd>
+                  <dt>Échéance</dt>
+                  <dd className="tabular">{selected.expiresAt}</dd>
+                  <dt>Décision</dt>
+                  <dd>{selected.decision}</dd>
+                </dl>
+                <div>
+                  <Button onClick={() => setReadCount((count) => count + 1)}>
+                    <Refresh size={15} /> Rafraîchir le détail (simulé)
+                  </Button>
+                </div>
+              </>
+            ) : null}
 
-            <TabsContent value="summary">
-              <dl className={detailListClass}>
-                <dt>Compte cible</dt>
-                <dd className="m-0">{selected.account} <span className="text-fg-secondary">({selected.accountId})</span></dd>
-                <dt>Hôte cible</dt>
-                <dd className="m-0 break-all">{selected.target}</dd>
-                <dt>Protocole</dt>
-                <dd className="m-0">{PROTOCOL_LABEL[selected.protocol]}</dd>
-                <dt>Demandeur</dt>
-                <dd className="m-0">{selected.requester} <span className="text-fg-secondary">({selected.requesterId})</span></dd>
-                <dt>Justification</dt>
-                <dd className="m-0">{selected.justification}</dd>
-                <dt>Ticket</dt>
-                <dd className="m-0">{selected.ticket}</dd>
-                <dt>Créée à</dt>
-                <dd className="m-0 tabular-nums">{selected.createdAt}</dd>
-                <dt>Échéance</dt>
-                <dd className="m-0 tabular-nums">{selected.expiresAt}</dd>
-                <dt>Décision</dt>
-                <dd className="m-0">{selected.decision}</dd>
-              </dl>
-              <div className="mt-3">
-                <Button onClick={() => setReadCount((count) => count + 1)}>Rafraîchir le détail (simulé)</Button>
-              </div>
-            </TabsContent>
+            {drawerTab === "activity" ? (
+              <>
+                <Callout tone="info">
+                  Instantané daté du 21/12/2026 à {readClock(readCount)} — ce n'est pas un direct. Une lecture est
+                  enregistrée à l'audit ; aucune donnée précédemment chargée n'est conservée après un refus.
+                </Callout>
+                {selected.activity.length === 0 ? (
+                  <div className="empty">Aucune commande enregistrée pour cette session.</div>
+                ) : (
+                  <ol className="activity-list">
+                    {selected.activity.map((entry) => (
+                      <li key={`${entry.at}-${entry.command}`} className="activity-item">
+                        <time className="tabular">{entry.at}</time>
+                        <code className="break">{entry.command}</code>
+                      </li>
+                    ))}
+                  </ol>
+                )}
+                <p className="hint">20 entrées par page, 100 au plus — page 1 (simulée).</p>
+                <div>
+                  <Button onClick={() => onNavigate("replay")}>Ouvrir le replay</Button>
+                </div>
+              </>
+            ) : null}
 
-            <TabsContent value="activity">
-              <Alert tone="info">
-                Instantané daté du 21/12/2026 à {readClock(readCount)} — ce n'est pas un direct. Une lecture est
-                enregistrée à l'audit ; aucune donnée précédemment chargée n'est conservée après un refus.
-              </Alert>
-              {selected.activity.length === 0 ? (
-                <p className={emptyStateClass}>Aucune commande enregistrée pour cette session.</p>
-              ) : (
-                <ol className="m-0 grid list-none gap-1 p-0">
-                  {selected.activity.map((entry) => (
-                    <li
-                      key={`${entry.at}-${entry.command}`}
-                      className="flex flex-wrap gap-2 rounded-sm border border-edge bg-surface-muted px-3 py-2 text-[0.84rem]"
-                    >
-                      <span className="tabular-nums text-fg-secondary">{entry.at}</span>
-                      <code className="break-all font-mono">{entry.command}</code>
-                    </li>
-                  ))}
-                </ol>
-              )}
-              <p className={hintClass}>20 entrées par page, 100 au plus — page 1 (simulée).</p>
-              <div className="mt-3">
-                <Button onClick={() => onNavigate("replay")}>Ouvrir le replay</Button>
-              </div>
-            </TabsContent>
+            {drawerTab === "control" ? (
+              <>
+                {isTerminated ? (
+                  <Callout tone="warning">
+                    Session terminée (simulation). Aucun appel n'a été envoyé : dans le produit, la session serait coupée
+                    immédiatement et l'action inscrite à l'audit.
+                  </Callout>
+                ) : (
+                  <Callout tone="info">
+                    Les actions d'écran et de secret restent soumises aux règles du serveur. Le tiroir ne révèle aucune
+                    valeur secrète.
+                  </Callout>
+                )}
+                <div className="row">
+                  <Button onClick={() => onNavigate("toolbar")} disabled={isTerminated}>
+                    Ouvrir son écran
+                  </Button>
+                  <Button onClick={() => onNavigate("step-up")} disabled={isTerminated}>
+                    Saisir un secret
+                  </Button>
+                  <Button variant="danger" onClick={() => setConfirmOpen(true)} disabled={isTerminated}>
+                    Terminer la session
+                  </Button>
+                </div>
+                <p className="hint">
+                  « Saisir un secret » demande un second facteur à chaque envoi ; le texte n'est jamais relu.
+                </p>
+              </>
+            ) : null}
 
-            <TabsContent value="control">
-              {isTerminated ? (
-                <Alert tone="warning">
-                  Session terminée (simulation). Aucun appel n'a été envoyé : dans le produit, la session serait coupée
-                  immédiatement et l'action inscrite à l'audit.
-                </Alert>
-              ) : (
-                <Alert tone="info">
-                  Les actions d'écran et de secret restent soumises aux règles du serveur. Le tiroir ne révèle aucune
-                  valeur secrète.
-                </Alert>
-              )}
-              <div className="mt-3 flex flex-wrap gap-2">
-                <Button onClick={() => onNavigate("toolbar")} disabled={isTerminated}>Ouvrir son écran</Button>
-                <Button onClick={() => onNavigate("step-up")} disabled={isTerminated}>Saisir un secret</Button>
-                <Button variant="danger" onClick={() => setConfirmOpen(true)} disabled={isTerminated}>
-                  Terminer la session
-                </Button>
-              </div>
-              <p className={hintClass}>
-                « Saisir un secret » demande un second facteur à chaque envoi ; le texte n'est jamais relu.
-              </p>
-            </TabsContent>
-
-            <TabsContent value="security">
-              <dl className={detailListClass}>
+            {drawerTab === "security" ? (
+              <dl className="detail-list">
                 <dt>Approbation</dt>
-                <dd className="m-0">{selected.decision}</dd>
+                <dd>{selected.decision}</dd>
                 <dt>Break-Glass</dt>
-                <dd className="m-0">
+                <dd>
                   {selected.breakGlass
                     ? `Oui — référence ${selected.ticket} ; revue obligatoire sous 24 h.`
                     : "Non — session ordinaire."}
                 </dd>
                 <dt>Alertes</dt>
-                <dd className="m-0">Aucune alerte de session (simulé).</dd>
+                <dd>Aucune alerte de session (simulé).</dd>
                 <dt>Journal d'audit</dt>
-                <dd className="m-0">
+                <dd>
                   Le lien vers le journal d'audit attend l'ADR-0212 et la route <code>GET /audit/events</code>.
                 </dd>
               </dl>
-            </TabsContent>
-          </Tabs>
+            ) : null}
+          </div>
+        </div>
 
-          <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
-            <AlertDialogContent>
-              <AlertDialogTitle>Terminer la session ?</AlertDialogTitle>
-              <AlertDialogDescription>
-                La session de {selected.requester} sur {selected.account} ({selected.target}) sera coupée immédiatement.
-                Les commandes en cours ne seront pas reprises et l'action sera inscrite à l'audit.
-              </AlertDialogDescription>
-              <div className="mt-2 flex flex-wrap justify-end gap-2">
-                <AlertDialogCancel><Button>Annuler</Button></AlertDialogCancel>
-                <AlertDialogAction><Button variant="danger" onClick={terminateSelected}>Terminer la session</Button></AlertDialogAction>
-              </div>
-            </AlertDialogContent>
-          </AlertDialog>
-        </SheetContent>
-      </Sheet>
-    </AppPage>
+        <Modal
+          open={confirmOpen}
+          onClose={() => setConfirmOpen(false)}
+          variant="narrow"
+          alert
+          title="Terminer la session ?"
+          description={`La session de ${selected.requester} sur ${selected.account} (${selected.target}) sera coupée immédiatement.`}
+          footer={
+            <>
+              <Button onClick={() => setConfirmOpen(false)}>Annuler</Button>
+              <Button variant="danger" onClick={terminateSelected}>
+                Terminer la session
+              </Button>
+            </>
+          }
+        >
+          <p className="secondary small">
+            Les commandes en cours ne seront pas reprises et l'action sera inscrite à l'audit.
+          </p>
+        </Modal>
+      </Modal>
+    </div>
   );
 }

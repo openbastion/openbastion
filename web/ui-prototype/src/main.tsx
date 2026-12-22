@@ -1,12 +1,9 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
-import "@openbastion/design-tokens/foundation.css";
-import "@openbastion/design-tokens/primitives.css";
 import "./styles.css";
-import "@openbastion/design-tokens/styles.css";
 
-// Apply the presentation choice before the first render, as the Admin UI does (no theme flash).
+// Applique le choix de présentation avant le premier rendu (aucun éclair de thème).
 const storedTheme = window.localStorage.getItem("ob-prototype-theme");
 const prefersDark = window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? false;
 document.documentElement.dataset.theme =

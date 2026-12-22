@@ -24,12 +24,29 @@ transferts, replay, step-up MFA, approbation de connexion.
 | 8 | Sécurité : demande de step-up MFA | `#/step-up-mfa` | Compte à rebours, code de démonstration `123456`, refus après 3 essais, expiration |
 | 9 | Sécurité : approbation de connexion | `#/approbation` | Approuver/Rejeter avec confirmation dans la carte, états 403/409/429/503 simulés |
 
-## Direction visuelle
+## Direction visuelle — « Atelier »
 
-Tokens et styles de `@openbastion/design-tokens` (même ordre de feuilles que l'Admin UI), icônes et
-composants de `@openbastion/icons` et `@openbastion/ui` (shell, navigation, primitives). Thème
-clair/sombre et densité compacte/confortable basculent dans l'en-tête. Navigation clavier, focus
-visible, `prefers-reduced-motion` respecté (transfert, HUD).
+Identité et design system **propres à la maquette**, sans dépendance à `@openbastion/ui`,
+`@openbastion/design-tokens` ni `@openbastion/icons` (aucun paquet partagé, aucun Tailwind) :
+
+- **Palette** : papier chaud, encre et cuivre en thème clair ; ardoise de minuit et ambre en thème
+  sombre. Jetons sémantiques dans `src/design/tokens.css` (`--bg`, `--surface`, `--ink`, `--accent`,
+  `--ok`, `--warn`, `--danger`, `--info`, rayons, ombres, durées).
+- **Typographie** : titres serif (pile système), texte sans-serif, données et identifiants en
+  monospace tabulaire ; chiffres de chapitre `01`–`09`.
+- **Navigation repensée** : rail « sommaire » numéroté et groupé (Parcours — Sessions / Sécurité),
+  tiroir plein écran sous 1100 px, barre supérieure avec fil d'ariane, thème et densité, et lien
+  « chapitre précédent / suivant » en pied de page. Routes par ancre (`#/…`), partageables.
+- **Primitives** : `src/design/ui.tsx` (Button, Badge, Callout, champs, Switch, Surface, TabList,
+  Progress, Modal natif `<dialog>` pour modale, tiroir et alerte) et `src/design/icons.tsx`.
+- **Micro-animations** : entrée d'écran, apparition échelonnée des panneaux, point « en direct »
+  pulsé, barre de progression animée, transitions de boutons et de dialogues. Tout est neutralisé
+  sous `prefers-reduced-motion`.
+- **Accessibilité** : lien d'évitement, focus visible, dialogues natifs (piège de focus et `Échap`),
+  onglets au clavier (flèches, Origine/Fin), libellés associés, `aria-current`, `role="status"`.
+
+Les feuilles sont chargées dans l'ordre par `src/styles.css` : `design/tokens.css`,
+`design/base.css`, `design/components.css`, `design/screens.css`.
 
 ## Lancer
 
@@ -47,7 +64,6 @@ docker compose -f deploy/base44/docker-compose.yml up -d web ui-prototype
 Hors sandbox :
 
 ```sh
-(cd ../packages/icons && npm ci && npm run build)
 npm ci
 npm run dev      # http://localhost:3100/
 npm run build    # vérification de types puis dist/
@@ -55,9 +71,10 @@ npm run build    # vérification de types puis dist/
 
 ## Inspection aux résolutions
 
-Mise en page vérifiée à 1440 × 900, 768 × 1024, 375 × 812 et 320 px de large (aucun défilement
-horizontal). Les tableaux défilent dans leur propre conteneur ; les formulaires et le HUD passent
-en colonne sous 760 px.
+Mise en page vérifiée à 1440 × 900, 1280 × 800, 768 × 1024, 375 × 812 et 320 px de large (aucun
+défilement horizontal). Sous 760 px, la liste des sessions passe en cartes ; le tiroir devient plein
+écran ; les formulaires et le HUD passent en colonne. Thèmes clair et sombre, densité compacte et
+confortable, 0 erreur console.
 
 ## Cycle de vie
 
