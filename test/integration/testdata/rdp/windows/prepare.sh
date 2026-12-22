@@ -14,10 +14,10 @@
 # VERSION, 2022 by default: the Windows Server dockur installs; 2019 is the other one ADR-0071's
 # matrix asks for (increment 4).
 # DOMAIN, none by default: kerberos makes this Windows its own domain controller, openbastion.test
-# (ADR-0100, increment 4), with a user of the domain for the test and incoming NTLM refused; start it
-# with docker-compose.kerberos.yml too, which publishes its KDC. rdsh makes it a Remote Desktop
-# Session Host with its own license server (ADR-0099, increment 2), which leads the whole licensing
-# exchange.
+# (ADR-0100, increment 4), with incoming NTLM refused. A base Kerberos image promotes AD DS during
+# the image build but contains no krbop password; each clone receives a fresh password on shared/run.
+# The legacy install still creates its test user from a one-time OEM password. rdsh makes this
+# Windows a Remote Desktop Session Host with its own license server (ADR-0099, increment 2).
 # WINDOWS_IMAGE (ADR-0173), empty by default: Windows is installed by this run, as always. base
 # makes the image the CI clones: no certificate in oem/, the user's password thrown away, and
 # run-setup.ps1 left to run at every start. clone starts from that image: the certificate, its
@@ -25,6 +25,8 @@
 # run-setup.ps1 takes them, instead of oem/, which a started image never reads. One image per
 # VERSION/keyboard; base is DEPTH 16; a clone may set DEPTH 16 or 32 for that run (32 is allowed by
 # policy before first logon). A console clone uses a one-time AutoAdminLogon with this run's password.
+# The Kerberos base/clone profile is 2022 en-US, 16 bpp, no session. The base image has the forest,
+# SPN and NTLM policy; the clone creates/resets krbop with this run's password before readiness.
 # The pin and the roots are known before Windows starts: nothing is learnt from the target.
 # Everything here is for one run and is never committed.
 set -euo pipefail
@@ -39,6 +41,10 @@ version=${5:-2022}
 case "$version" in 2022 | 2019) ;; *) echo "VERSION must be 2022 or 2019, not $version" >&2; exit 2 ;; esac
 domain=${6:-none}
 case "$domain" in none | kerberos | rdsh) ;; *) echo "DOMAIN must be none, kerberos or rdsh, not $domain" >&2; exit 2 ;; esac
+if [ "$domain" = kerberos ] && [ "$version" != 2022 ]; then
+  echo "DOMAIN=kerberos runtime images require Windows Server 2022, not $version" >&2
+  exit 2
+fi
 image=${WINDOWS_IMAGE:-}
 case "$image" in "" | base | clone) ;; *) echo "WINDOWS_IMAGE must be empty, base or clone, not $image" >&2; exit 2 ;; esac
 # What a started image can still change is set by run-setup.ps1 at its start: the certificate, the
@@ -46,9 +52,9 @@ case "$image" in "" | base | clone) ;; *) echo "WINDOWS_IMAGE must be empty, bas
 # keyboard of the installation and a domain are baked while Windows installs.
 case "$image/$depth/$session/$keyboard/$domain" in
 "/"*) ;;
-base/16/none/en-US/none | clone/16/none/en-US/none | clone/32/none/en-US/none | clone/16/console/en-US/none) ;;
+base/16/none/en-US/none | base/16/none/fr-FR/none | clone/16/none/en-US/none | clone/32/none/en-US/none | clone/16/console/en-US/none | base/16/none/en-US/kerberos | clone/16/none/en-US/kerberos) ;;
 *)
-  echo "WINDOWS_IMAGE=$image is for a target with no session, en-US and no domain (base: 16 bpp; clone: 16 or 32 bpp): not $depth $session $keyboard $domain" >&2
+  echo "unsupported WINDOWS_IMAGE profile: image=$image depth=$depth session=$session keyboard=$keyboard domain=$domain" >&2
   exit 2
   ;;
 esac
@@ -86,19 +92,29 @@ if [ "$domain" = rdsh ]; then
 fi
 if [ "$domain" = kerberos ]; then
   printf '%s' openbastion.test > oem/domain
-  cp "$here/oem/kerberos-dc.ps1" "$here/oem/kerberos-ready.ps1" oem/
-  # The password of the domain's test user; Windows deletes its copy once the user is made.
-  kerberos_auth="Kb-$(openssl rand -hex 12)-K1"
-  printf '%s' "$kerberos_auth" > oem/kerberos.pass
-  printf '%s' "$kerberos_auth" > kerberos-auth
-  chmod 600 kerberos-auth
+  cp "$here/oem/kerberos-dc.ps1" "$here/oem/kerberos-ready.ps1" "$here/oem/kerberos-clone-setup.ps1" oem/
+  if [ "$image" != base ]; then
+    # A legacy install carries the password through OEM until first readiness. A runtime clone
+    # receives a fresh password on its private share; no account credential is baked into the image.
+    kerberos_auth="Kb-$(openssl rand -hex 12)-K1"
+    printf '%s' "$kerberos_auth" > kerberos-auth
+    chmod 600 kerberos-auth
+    if [ "$image" = clone ]; then
+      mkdir -p shared/run
+      printf '%s' "$kerberos_auth" > shared/run/kerberos-password
+    else
+      printf '%s' "$kerberos_auth" > oem/kerberos.pass
+    fi
+  fi
 fi
 
 pin=$(openssl x509 -in rdp.pem -outform DER | openssl dgst -sha256 | awk '{print $NF}')
 # Windows rejects a password without three of: lower, upper, digit, symbol.
 operator_auth="Ob-$(openssl rand -hex 12)-W1"
-printf '%s' "$operator_auth" > operator-auth
-chmod 600 operator-auth
+if [ "$image" != base ]; then
+  printf '%s' "$operator_auth" > operator-auth
+  chmod 600 operator-auth
+fi
 case "$image" in
 base)
   # No secret in the image: no certificate; the installation's password (compose.env) goes with the
@@ -129,6 +145,7 @@ WINDOWS_SHARED_DIR=$dir/shared
 WINDOWS_KEYBOARD=$keyboard
 WINDOWS_VERSION=$version
 ENV
+if [ "$image" != base ]; then
 cat > test.env <<ENV
 RDP_WINDOWS=1
 RDP_WINDOWS_ADDRESS=127.0.0.1:3389
@@ -163,5 +180,6 @@ RDP_WINDOWS_KERBEROS_KDC=127.0.0.1:88
 RDP_WINDOWS_KERBEROS_USER=krbop
 RDP_WINDOWS_KERBEROS_AUTH_FILE=$dir/kerberos-auth
 ENV
+fi
 fi
 echo "prepared $dir: the RDP certificate of $name, pin $pin"
