@@ -194,6 +194,12 @@ Les lignes précédentes conservent les preuves historiques de stabilisation ; l
 3. Pour une régression de code, faire un revert Git explicite ; ne pas réactiver les bootstraps Kerberos/RDSH retirés ni le workflow pilote.
 4. Rejouer le profil affecté puis le Shadow indépendant. Garder les tests en échec, les diagnostics et les contrôles de suppression des secrets : aucune assertion ne doit être désactivée pour obtenir un résultat vert.
 
+## Diagnostic du scénario vidéo 32 bpp — 22 décembre 2026
+
+Le job Server 2022 32 bpp de la tentative 2 du workflow Windows RDP (`#51000268567`, job `157513597445`) a échoué dans `TestRDPWindows_Measure/whole-frames` : la mesure client n'a observé aucune frame vidéo pendant sa fenêtre fixe de 12 secondes. Les artefacts invités montrent pourtant que `rdp-video.ps1` a bien exécuté la scène et enregistré 204 frames ; le scénario en images partielles a ensuite capturé 138 frames. La readiness Windows, l'authentification CredSSP attendue, le resize et le clipboard ont été exercés : cet artefact ne démontre pas une panne de démarrage de l'image ni une régression d'authentification.
+
+La cause retenue est une course de synchronisation : le démarrage à froid de PowerShell/WinForms peut retarder l'affichage de la fenêtre au-delà du délai fixe utilisé par la mesure. Le correctif `d1d9b82c` attend désormais une nouvelle ligne `played: N frame(s)` dans le statut invité avant de terminer la mesure. Il conserve le seuil d'au moins 50 frames et borne l'attente à 60 secondes ; il ne modifie aucun fichier OEM embarqué et ne nécessite donc pas de reconstruire les images. Le helper est couvert par un test unitaire exécuté dix fois localement. La validation sur runner du correctif reste requise dans la PR qui le porte.
+
 ## Lot Kerberos — clôturé le 22 décembre 2026
 
 La session console est validée par la PR #569. Le travail se poursuit sur `ci/windows-kerberos-runtime` (OpenBastion) et `ci/windows-kerberos-runtime-image` (`iso-windows`). Le périmètre est volontairement limité au contrôleur de domaine Server 2022 en-US :
