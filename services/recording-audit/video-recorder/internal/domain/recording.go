@@ -117,7 +117,7 @@ type SegmentIntentAuditOutbox interface {
 type SegmentWriteIntentRepository interface {
 	CreateSegmentWriteIntent(ctx context.Context, intent SegmentWriteIntent) error
 	CompleteSegmentWriteIntent(ctx context.Context, intentID, leaseOwner string, segment SegmentMetadata) error
-	ClaimPendingSegmentWriteIntents(ctx context.Context, owner string, limit int, lease time.Duration) ([]SegmentWriteIntent, error)
+	ClaimPendingSegmentWriteIntents(ctx context.Context, owner string, limit int, lease, minimumAge time.Duration) ([]SegmentWriteIntent, error)
 	RetrySegmentWriteIntent(ctx context.Context, intentID, owner string, cause error, delay time.Duration) error
 	AbandonSegmentWriteIntent(ctx context.Context, intentID, owner string) error
 	FailSegmentWriteIntentIntegrity(ctx context.Context, intentID, owner, reason string) error
