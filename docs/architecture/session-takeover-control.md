@@ -1,28 +1,175 @@
-# Prise en main de session — ADR-0206
+# Prise en main de session — contrat inter-services ADR-0206
 
-La prise en main reprend le modèle de sécurité Shadow (ADR-0205) mais ajoute une capacité
-distincte : l'administrateur agit dans la session graphique avec une identité vérifiée.
+Ce document définit le contrat d'exécution entre le Session Broker, la Gateway, le proxy RDP/VNC,
+le Video Recorder et le portail du demandeur. Il complète ADR-0206 et ADR-0205. Il ne rend pas la
+fonction disponible à lui seul : chaque capacité reste fermée tant que son implémentation et ses
+preuves de bout en bout ne sont pas présentes.
 
-## Contrat serveur
+## 1. Invariants de sécurité
 
-- RDP et VNC uniquement.
-- Deux modes : `shared` et `exclusive`.
-- Deux droits distincts : `session:takeover` à la place de `session:observe`.
-- Step-up MFA, justification et référence de ticket obligatoires.
-- Consentement explicite par défaut ; une politique de notification seule reste explicite.
-- Durée maximale de 15 minutes, imposée par le Broker, sans prolongation automatique.
-- L'audit de début précède toute prise en main effective.
-- La perte d'audit ou d'acquittement d'enregistrement restitue immédiatement le contrôle.
-- Toute entrée conserve l'acteur réel (demandeur ou administrateur) dans la trace.
+1. Le Broker est l'autorité de décision. Le navigateur ne choisit jamais l'acteur, le propriétaire
+   de session, le protocole, le mode effectif, le délai ou l'état actif.
+2. Le proxy n'accepte les commandes de contrôle qu'en mTLS interne, liées à une session déjà
+   établie et à son propriétaire déterministe. Aucun chemin de prise en main ne crée de connexion
+   cible, de ticket de connexion ordinaire ou de portée Vault.
+3. Le ticket de prise en main est opaque, à usage unique, lié à `session_id`, `request_id`,
+   `admin_user_id`, `protocol`, `mode`, `lease_id` et à une échéance UTC. Il ne va jamais au
+   navigateur ; la Gateway l'échange contre un ticket WebSocket de courte durée.
+4. Toute entrée est validée, normalisée et attribuée côté proxy à partir de l'identité de la
+   connexion WebSocket authentifiée. Les champs `actor_id` reçus du navigateur sont ignorés et
+   refusés s'ils sont présents.
+5. En mode `shared`, les entrées du demandeur et de l'administrateur sont admises et sérialisées
+   par le proxy. En mode `exclusive`, seules les entrées de l'administrateur sont admises ; les
+   entrées du demandeur sont rejetées sans être transmises à la cible. Les événements refusés sont
+   audités sans enregistrer le contenu sensible.
+6. Seuls les événements clavier et pointeur pris en charge par l'adaptateur RDP/VNC sont admis.
+   Les canaux secondaires (clipboard, audio, microphone, périphériques, impression, stockage,
+   redirection de ports et canaux dynamiques non explicitement autorisés) ne sont jamais ouverts
+   par la prise en main. Les politiques de session existantes restent applicables.
+7. L'audit `session.takeover_started` est acquitté avant l'activation du lease proxy et avant la
+   première entrée administrateur. Chaque événement d'entrée est durablement enregistré avec
+   `actor_kind`, `actor_user_id`, `request_id` et un numéro de séquence monotone avant émission vers
+   la cible. En cas d'indisponibilité d'Audit ou de Recorder, aucune entrée n'est délivrée.
+8. La fin est une opération distribuée : le proxy coupe d'abord le canal administrateur et confirme
+   la révocation ; le Broker clôt ensuite la projection signée et écrit l'événement terminal. Si
+   l'accusé du proxy est absent, l'état n'est jamais présenté comme restitué ; le lease expire au
+   plus tard à son échéance et la réconciliation réessaie la révocation.
+9. Le plafond de 15 minutes est calculé par le Broker à partir de son horloge UTC et borné par la
+   fin de la session. Aucun renouvellement ne peut dépasser cette échéance. Une reprise multi-réplica
+   relit la projection PostgreSQL signée avant toute action.
+10. La bannière persistante du demandeur est alimentée par l'état confirmé du Broker. Elle n'est
+    pas supprimable, masquable ou neutralisable par le client ; une fermeture de panneau ou une
+    perte de WebSocket n'est pas une restitution.
 
-## Projections
+## 2. Séquence de cycle de vie
 
-`session_takeover_requests` porte la demande courante. `sessions.takeover_request_id` et
-`sessions.takeover_state_digest` lient cette projection à la métadonnée signée ADR-0116.
-Anciennes lignes sans état restent encodées comme avant.
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Admin as Administrateur
+    participant GW as Gateway
+    participant Broker as Session Broker
+    actor User as Demandeur
+    participant Proxy as Proxy RDP/VNC
+    participant Audit as Audit Service
+    participant Recorder as Video Recorder
 
-## Restitution
+    Admin->>GW: demande + step-up MFA
+    GW->>Broker: identité vérifiée, session, mode, motif, ticket
+    Broker->>Audit: session.takeover_requested (ack)
+    Broker->>Broker: persister la demande signée
+    Broker-->>User: état pending_consent
+    User->>GW: consentement explicite
+    GW->>Broker: décision liée à l'identité du demandeur
+    Broker->>Audit: session.takeover_started (ack préalable)
+    Broker->>Proxy: armer lease et mode
+    Proxy->>Recorder: événement d'état / segment attribué (ack)
+    Proxy-->>Broker: lease confirmé
+    Broker-->>GW: ticket admin à usage unique
+    GW-->>Admin: WebSocket admin authentifié
+    Admin->>Proxy: entrées clavier/pointeur
+    Proxy->>Recorder: entrée + acteur (ack durable)
+    Proxy->>Proxy: appliquer l'entrée à la cible
+    Broker->>Proxy: révoquer à restitution / expiration / incident
+    Proxy-->>Broker: canal admin coupé, demandeur rétabli
+    Broker->>Audit: session.takeover_ended (ack)
+    Broker-->>User: état terminal confirmé
+```
 
-La restitution est une transition serveur confirmée par `/takeover-requests/{requestId}/restore`.
-L'expiration, la révocation et la perte de l'enregistrement utilisent les mêmes raisons terminales
-et remettent le contrôle au demandeur. La fermeture seule du panneau UI ne déclare jamais la fin.
+Une politique `notification_only` remplace la décision de consentement par un accusé de livraison
+serveur de la notification persistante. Elle ne permet jamais de supprimer la bannière.
+
+## 3. Contrats Session Broker — Gateway
+
+Les routes publiques restent sous `/api/v1/sessions/{sessionId}` et utilisent l'identité issue du
+Bearer vérifié par la Gateway. Les champs `callerId` et `actorRoles` du corps ne sont pas une
+source d'identité ; la Gateway les dérive du principal validé ou les retire avant appel interne.
+
+| Opération | Route | Résultat contractuel |
+|---|---|---|
+| Step-up | `POST /takeover-step-up` | Défi MFA lié à `session:takeover`, session et compte |
+| Demande | `POST /takeover-requests` | Demande persistée en `pending_consent` ou `notification_required` |
+| État | `GET /takeover-requests/current` | Projection signée visible uniquement au demandeur et à l'administrateur concernés |
+| Consentement | `POST /takeover-requests/{requestId}/decision` | `approve` ou `reject`, identité du demandeur vérifiée |
+| Démarrage | `POST /takeover-requests/{requestId}/start` | Ticket d'attachement éphémère remis à la Gateway uniquement après confirmation proxy |
+| Restitution | `POST /takeover-requests/{requestId}/restore` | Révocation proxy confirmée avant réponse `restored: true` |
+| Événement proxy | `POST /internal/v1/takeover-ended` | Callback mTLS signé/logique, lié au lease et à la session |
+
+Toutes les réponses sensibles portent `Cache-Control: no-store`. Les opérations de mutation sont
+idempotentes par `request_id` + révision et refusent les transitions concurrentes obsolètes.
+
+## 4. Contrat Session Broker — proxy RDP/VNC (mTLS)
+
+| Opération interne | Contrat | Garantie |
+|---|---|---|
+| `POST /internal/v1/establish-takeover` | session, request, protocole, admin, demandeur, mode, lease, deadline, TTL ticket | Arme une session déjà active ; n'ouvre aucune cible |
+| `POST /internal/v1/renew-takeover` | session, request, lease, deadline absolue | Refuse une échéance après le plafond Broker |
+| `POST /internal/v1/revoke-takeover` | session, request, lease, raison | Coupe l'attachement admin et restaure le demandeur ; renvoie l'état confirmé |
+| `GET /internal/v1/takeover-screen` | ticket opaque one-shot en Authorization | Attachement WebSocket admin ; ticket consommé une fois |
+
+Le proxy vérifie le certificat client et le rôle de service, la correspondance avec le propriétaire de
+session et l'existence du flux graphique principal. Les commandes de contrôle sont bornées en taille,
+fréquence, dimensions et séquence. Le proxy refuse toute commande si le Recorder ou l'audit ne peut
+pas acquitter l'événement correspondant.
+
+### Enveloppe d'entrée normalisée
+
+```json
+{
+  "version": 1,
+  "sequence": 42,
+  "kind": "key|pointer",
+  "payload": "<charge utile binaire normalisée et bornée>"
+}
+```
+
+L'acteur n'est pas fourni par cette enveloppe. Il provient du ticket consommé et du contexte mTLS /
+WebSocket établi par la Gateway. Le proxy ajoute les métadonnées suivantes à l'enregistrement :
+
+```json
+{
+  "session_id": "...",
+  "request_id": "tak_...",
+  "sequence": 42,
+  "actor_kind": "requester|administrator",
+  "actor_user_id": "...",
+  "protocol": "rdp|vnc",
+  "mode": "shared|exclusive",
+  "event_kind": "key|pointer",
+  "recorded_at": "RFC3339Nano UTC",
+  "payload_sha256": "..."
+}
+```
+
+Le contenu brut n'est pas ajouté à l'audit métier. Il est conservé uniquement dans le flux
+ d'enregistrement chiffré, avec les mêmes contrôles de rétention que la session.
+
+## 5. Contrat de restitution et causes terminales
+
+Les causes terminales sont une liste fermée : `requester_restore`, `admin_restore`, `lease_expired`,
+`session_ended`, `session_revoked`, `audit_unavailable`, `recording_unavailable`, `proxy_lost`,
+`admin_disconnected`, `policy_revoked`.
+
+Le proxy renvoie `admin_channel_closed`, `requester_input_restored`, `lease_id` et `ended_at` ; le
+Broker vérifie que les valeurs correspondent à la projection signée avant de répondre au client.
+Une réponse HTTP 200 ne peut être envoyée qu'après cette confirmation. Une indisponibilité du proxy
+renvoie 503 et conserve un état non confirmé, avec réconciliation asynchrone ; la Gateway ne doit
+jamais afficher « contrôle restitué » dans ce cas.
+
+## 6. Matrice de tests exigée avant activation
+
+- Unitaires : transitions concurrentes, mode partagé/exclusif, séquence, acteurs falsifiés, canaux
+  interdits, échéance absolue, replay de ticket, idempotence et restauration.
+- Intégration PostgreSQL : deux Brokers, même session, conflit de révision, projection ADR-0116,
+  expiration et reprise après redémarrage.
+- Proxy réel : RDP Windows et VNC réel ; clavier/pointeur de chaque acteur ; attaque par injection
+  d'identité, rejeu, débordement, rafale et canal interdit.
+- Enregistrement : chaque entrée visible au replay avec l'acteur exact ; aucune entrée délivrée si
+  l'acquittement Recorder échoue.
+- Pannes : Audit indisponible avant start et pendant le flux ; Recorder indisponible avant start et
+  pendant le flux ; perte proxy, révocation, expiration et reconnexion multi-réplica.
+- Navigateur : consentement, bannière non masquable sur toutes les vues du portail, changement
+  d'état uniquement après réponse serveur, restitution confirmée et états d'erreur non ambigus.
+
+Aucun flag d'activation ne doit être activé par défaut. La disponibilité produit requiert le passage
+complet de cette matrice sur les processus RDP/VNC réels en CI.
