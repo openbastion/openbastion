@@ -182,8 +182,8 @@ La priorité est le Session Center et la navigation ressource/session. Le design
 | `EntityDrawer` ouvert par `?id=` | `Sheet` | Werbot, BastionOS (lien profond depuis la recherche) | détail d'événement, de session, de compte |
 | `IntegrityBanner` | `Alert` | Werbot (bandeau d'intégrité du replay) | état vérifié, en échec ou non vérifiable (ADR-0218), calculé côté serveur |
 | `PinState` | `Badge` | aucun équivalent sûr : les références acceptent la première clé vue | clé d'hôte épinglée, non vérifiée ou en conflit |
-| `ApprovalCard` à échéance annoncée (`aria-live`) | `Card` | boîte de revue de BastionOS, demandes de JumpServer | approbations et revue de commande (ADR-0227) |
-| `ReasonDialog` (motif obligatoire, borné) | `AppConfirmDialog` | Casvisor, BastionOS | terminaison groupée (ADR-0223), gel |
+| `ApprovalCard` à échéance annoncée (`aria-live`) | `Card` | boîte de revue de BastionOS, demandes de JumpServer | approbations et revue de commande (ADR-0228) |
+| `ReasonDialog` (motif obligatoire, borné) | `AppConfirmDialog` | Casvisor, BastionOS | terminaison groupée (ADR-0224), gel |
 | `StepUpDialog` (MFA récente) | `Dialog`, `InputOTP` | Werbot | mutations d'administration (ADR-0134) |
 
 ### 9.3 Tokens additifs proposés
