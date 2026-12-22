@@ -891,13 +891,45 @@ func measureWindows(t *testing.T, partial bool) {
 	if shared := os.Getenv("RDP_WINDOWS_SHARED"); shared != "" {
 		video := m.scene("video", func() {
 			// The service-share synchronizer compares content hashes. Give each request a distinct
-			// identity: two identical "10\n" writes would be treated as the same request, so the
-			// second measurement scene would never reach Windows.
-			request := fmt.Sprintf("10 %d\n", time.Now().UnixNano())
+			// identity and wait for Windows to acknowledge completed playback. A fixed sleep is not
+			// sufficient: cold PowerShell/WinForms startup can take longer than the old 12 s window,
+			// making the measurement end before the video window is shown.
+			requestID := strconv.FormatInt(time.Now().UnixNano(), 10)
+			request := fmt.Sprintf("10 %s\n", requestID)
 			if err := os.WriteFile(filepath.Join(shared, "video-request"), []byte(request), 0o644); err != nil {
 				t.Fatalf("asking for the video: %v", err)
 			}
-			time.Sleep(12 * time.Second) // the request seen within 250 ms, the window up within a second or two
+			marker := "played request " + requestID + ": "
+			deadline := time.Now().Add(60 * time.Second)
+			var lastStatus string
+			for {
+				paths, _ := filepath.Glob(filepath.Join(shared, "video-status-*.txt"))
+				for _, path := range paths {
+					status, err := os.ReadFile(path)
+					if err != nil {
+						continue
+					}
+					lastStatus = string(status)
+					if at := strings.LastIndex(lastStatus, marker); at >= 0 {
+						fields := strings.Fields(lastStatus[at+len(marker):])
+						if len(fields) == 0 {
+							t.Fatalf("Windows acknowledged video request %s without a frame count", requestID)
+						}
+						frames, err := strconv.Atoi(fields[0])
+						if err != nil {
+							t.Fatalf("Windows acknowledged video request %s with invalid frame count %q", requestID, fields[0])
+						}
+						if frames < 50 {
+							t.Errorf("Windows played only %d video frame(s), want at least 50", frames)
+						}
+						return
+					}
+				}
+				if time.Now().After(deadline) {
+					t.Fatalf("Windows did not acknowledge completed video request %s within 60 s; last status: %s", requestID, lastStatus)
+				}
+				time.Sleep(250 * time.Millisecond)
+			}
 		})
 		if video.Frames < 50 {
 			t.Errorf("the video scene made %d frame(s): rdp-video.ps1 did not play (video-status-*.txt on the share)", video.Frames)
