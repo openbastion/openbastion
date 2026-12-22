@@ -28,7 +28,7 @@ func (r *intentRecoveryRepository) CreateSegmentWriteIntent(_ context.Context, i
 	return nil
 }
 
-func (r *intentRecoveryRepository) ClaimPendingSegmentWriteIntents(_ context.Context, owner string, limit int, _ time.Duration) ([]domain.SegmentWriteIntent, error) {
+func (r *intentRecoveryRepository) ClaimPendingSegmentWriteIntents(_ context.Context, owner string, limit int, _ time.Duration, _ time.Duration) ([]domain.SegmentWriteIntent, error) {
 	if limit < 1 {
 		return nil, domain.ErrInvalidSegment
 	}
