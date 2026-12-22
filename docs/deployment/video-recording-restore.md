@@ -1,5 +1,7 @@
 # Validation d'une restauration vidéo PostgreSQL + S3
 
+La matrice de décision et les critères de clôture sont définis dans [video-recording-restore-validation.md](video-recording-restore-validation.md). Le préflight statique associé vérifie uniquement la préparation locale ; il ne constitue jamais une preuve de restauration.
+
 Ce runbook applique ADR-0219, ADR-0220 et ADR-0221. Il complète `backup-restore.md` et `disaster-recovery.md`.
 
 ## Invariants
