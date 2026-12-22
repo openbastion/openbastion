@@ -619,7 +619,7 @@ func relayScreen(ctx, cleanupCtx context.Context, meta SessionMetadata, cred *Cr
 		sealErr := recorder.Seal(sealCtx, meta.SessionID, lastAck)
 		cancel()
 		if sealErr != nil {
-			relayErr = errors.Join(relayErr, fmt.Errorf("%w: sealing screen recording", ErrRecordingLost))
+			relayErr = errors.Join(relayErr, fmt.Errorf("%w: sealing screen recording: %w", ErrRecordingLost, sealErr))
 		}
 		endCode, endText := screenEndStatus(relayErr)
 		endCtx, endCancel := context.WithTimeout(context.WithoutCancel(cleanupCtx), 500*time.Millisecond)
