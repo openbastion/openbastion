@@ -37,7 +37,7 @@ func (s *RecorderService) RecoverPendingSegmentWriteIntents(ctx context.Context,
 	if err != nil {
 		return fmt.Errorf("creating intent recovery lease owner: %w", err)
 	}
-	items, err := repo.ClaimPendingSegmentWriteIntents(ctx, owner, limit, intentRecoveryLease)
+	items, err := repo.ClaimPendingSegmentWriteIntents(ctx, owner, limit, intentRecoveryLease, grace)
 	if err != nil {
 		return fmt.Errorf("claiming pending segment write intents: %w", err)
 	}
