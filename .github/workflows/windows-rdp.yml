@@ -537,6 +537,10 @@ jobs:
           RAM_SIZE: 6G
           CPU_CORES: 4
           DISK_SIZE: 40G
+          # dockurr/windows starts QEMU with -rtc base=localtime. The guest uses Pacific
+          # time; align the service container so Windows does not jump eight hours at boot.
+          # POSIX TZ rule avoids depending on tzdata in the minimal runtime image.
+          TZ: "PST8PDT,M3.2.0/2,M11.1.0/2"
         ports:
           - 3389:3389/tcp
           - 88:88/tcp
@@ -578,6 +582,16 @@ jobs:
           set -euo pipefail
           docker inspect "$WINDOWS_SERVICE_ID" >/dev/null
           docker cp "$RUNNER_TEMP/windows/shared/." "$WINDOWS_SERVICE_ID:/shared/"
+      - name: Verify the QEMU host timezone matches the Windows guest
+        env:
+          WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
+        run: |
+          set -euo pipefail
+          zone=$(docker exec "$WINDOWS_SERVICE_ID" date +%Z)
+          case "$zone" in
+            PST|PDT) echo "QEMU host timezone matches the Windows guest: $zone" ;;
+            *) echo "::error::expected Pacific timezone for QEMU RTC, got $zone"; exit 1 ;;
+          esac
       - uses: ./.github/actions/setup-go
         with:
           go-version: ${{ env.GO_VERSION }}
