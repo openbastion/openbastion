@@ -54,12 +54,28 @@ def open_checked_file(path: Path, label: str, private: bool) -> int:
     races on POSIX. O_NOFOLLOW is used where the platform exposes it.
     """
     flags = os.O_RDONLY | getattr(os, "O_CLOEXEC", 0)
-    flags |= getattr(os, "O_NOFOLLOW", 0)
+    nofollow = getattr(os, "O_NOFOLLOW", 0)
+    flags |= nofollow
+    fallback_info = None
+    if not nofollow:
+        # Portable fallback for platforms without O_NOFOLLOW: compare the
+        # pre-open identity with fstat() so a raced symlink/replacement fails.
+        try:
+            fallback_info = path.lstat()
+        except OSError as exc:
+            fail(f"{label}: file unavailable or unsafe ({exc.strerror})")
+        if stat.S_ISLNK(fallback_info.st_mode) or not stat.S_ISREG(fallback_info.st_mode):
+            fail(f"{label}: must reference a regular, non-symlink file")
     try:
         fd = os.open(path, flags)
         info = os.fstat(fd)
     except OSError as exc:
         fail(f"{label}: file unavailable or unsafe ({exc.strerror})")
+    if fallback_info is not None and (
+        info.st_dev != fallback_info.st_dev or info.st_ino != fallback_info.st_ino
+    ):
+        os.close(fd)
+        fail(f"{label}: file changed while being opened")
     if not stat.S_ISREG(info.st_mode):
         os.close(fd)
         fail(f"{label}: must reference a regular, non-symlink file")
