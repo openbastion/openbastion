@@ -47,6 +47,10 @@ var (
 	// ticket, or one that does not follow the format the platform declared.
 	ErrInvalidTicket     = errors.New("this account requires approval: a ticket in the declared format is required")
 	ErrWorkflowPermanent = errors.New("Workflow permanently refused the approval request")
+
+	// ErrInvalidDuration: an ordinary session asked for less than MinSessionMinutes or more than
+	// MaxSessionMinutes.
+	ErrInvalidDuration = errors.New("durationMinutes must be between 1 and 480")
 )
 
 type SessionRepository interface {

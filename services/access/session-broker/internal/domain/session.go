@@ -17,6 +17,20 @@ const (
 	StatusDenied          SessionStatus = "denied"
 )
 
+// The length of an ordinary session, in minutes: the bounds and the default of the public contract
+// (docs/api/rest/openapi.yaml, SessionRequest.durationMinutes). A break-glass session has its own
+// limit, the platform's (ADR-0009), and no default.
+const (
+	MinSessionMinutes     = 1
+	MaxSessionMinutes     = 480
+	DefaultSessionMinutes = 60
+)
+
+// ValidSessionMinutes says whether an ordinary session may last that long.
+func ValidSessionMinutes(minutes int) bool {
+	return minutes >= MinSessionMinutes && minutes <= MaxSessionMinutes
+}
+
 // Session mirrors the sessions table.
 type Session struct {
 	ID                  string

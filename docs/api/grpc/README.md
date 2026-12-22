@@ -83,6 +83,7 @@ message CreateSessionRequest {
   string privileged_account_id = 2;
   Protocol protocol = 3;
   string justification = 4;
+  // Session ordinaire : 1..480, 60 si absente ; hors bornes, INVALID_ARGUMENT (400).
   int32 duration_minutes = 5;
   // Dérogation d'urgence à l'enregistrement (ADR-0009). Exige une justification
   // d'au moins 10 caractères, une durée bornée par la plateforme et une politique
@@ -137,6 +138,8 @@ message TerminateSessionRequest {
   string reason = 3;
 }
 ```
+
+**Durée d'une session ordinaire.** Le Broker tient les bornes du contrat REST : 60 minutes si la durée est absente, refus `400` hors de 1 à 480. Le refus vient après le contrôle d'accès ; il est enregistré comme session `denied` et audité (`session.create`, échec), sans conserver la durée demandée. Une demande en attente enregistrée auparavant hors de ces bornes ne peut plus être approuvée (`403`), seulement rejetée. Le break-glass garde sa propre limite (`BREAKGLASS_MAX_MINUTES`).
 
 **Double validation du break-glass (ADR-0011).** Sous la configuration par défaut (`BREAKGLASS_APPROVAL=required`), `CreateSession(break_glass=true)` qui passe les verrous d'ADR-0009 renvoie une session au statut `PENDING_APPROVAL` : pas de `session.create`, pas de scope, pas de ticket. `ApproveBreakGlass` la rend `ACTIVE` (la durée demandée court à partir de l'approbation) ; `RejectBreakGlass` la rend `DENIED`. Mise en œuvre HTTP/JSON dans le sandbox : `POST /sessions/{id}/approve|reject`, corps `{decidedBy, actorRoles}` **construit par le Gateway** à partir du jeton vérifié (le corps du client est écarté) ; réponses `200`, `403` (soi-même, politique `breakglass-approve:account:{id}` absente, dérogation coupée ou hors limite), `404`, `409` (déjà décidée, périmée, pas une demande break-glass), `503` (une dépendance ne répond pas : la décision n'est pas prise). La décision est auditée **avant** d'agir (`session.breakglass_approved` / `session.breakglass_rejected`) et passe par une comparaison-échange atomique : une seule décision par demande.
 
