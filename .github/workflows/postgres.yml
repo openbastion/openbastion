@@ -104,13 +104,17 @@ jobs:
           chmod 640 "$dir/server/server.key"
           sudo chown 999:1000 "$dir/server/server.key"
           chmod 600 "$dir/client/client.key"
-          ssh_credential="$(openssl rand -hex 32)"; ssh_encryption_key="$(openssl rand -base64 32 | tr -d '\n')"
-          shadow_credential="$(openssl rand -hex 32)"; shadow_encryption_key="$(openssl rand -base64 32 | tr -d '\n')"
-          echo "::add-mask::$ssh_credential"; echo "::add-mask::$ssh_encryption_key"; echo "::add-mask::$shadow_credential"; echo "::add-mask::$shadow_encryption_key"
-          # Keep credentials in mode-0600 files; only file paths cross sudo's argv/env.
-          printf '%s' "$ssh_credential" > "$dir/ssh-password"
-          printf '%s' "$shadow_credential" > "$dir/shadow-password"
-          chmod 600 "$dir/ssh-password" "$dir/shadow-password"
+          # Generate secrets directly into private files; never bind secret values to
+          # shell variables or export them into the workflow/process environment.
+          openssl rand -hex 32 > "$dir/ssh-password"
+          openssl rand -base64 32 | tr -d '\n' > "$dir/ssh-encryption-key"
+          openssl rand -hex 32 > "$dir/shadow-password"
+          openssl rand -base64 32 | tr -d '\n' > "$dir/shadow-encryption-key"
+          chmod 600 "$dir/ssh-password" "$dir/ssh-encryption-key" "$dir/shadow-password" "$dir/shadow-encryption-key"
+          echo "::add-mask::$(cat "$dir/ssh-password")"
+          echo "::add-mask::$(cat "$dir/ssh-encryption-key")"
+          echo "::add-mask::$(cat "$dir/shadow-password")"
+          echo "::add-mask::$(cat "$dir/shadow-encryption-key")"
           sudo env REDIS_ACL_DIR="$dir/acl" \
             SSH_TERMINAL_REDIS_CLIENT_FILE="$dir/ssh-password" \
             SSH_TERMINAL_REDIS_NAMESPACE="openbastion:gateway:ssh-terminal:shadow-ha-ci" \
@@ -126,14 +130,13 @@ jobs:
             # Redis keeps the TLS connection open after PONG. Capture the response
             # before the bounded timeout instead of letting grep -q close the pipe
             # and turn OpenSSL's expected SIGPIPE/timeout into a false failure.
-            { printf '*3\r\n$4\r\nAUTH\r\n$18\r\nopenbastion-shadow\r\n$%s\r\n%s\r\n*1\r\n$4\r\nPING\r\n' "${#shadow_credential}" "$shadow_credential"; } | timeout 3 openssl s_client -quiet -verify_return_error -verify_hostname redis.test -connect 127.0.0.1:6380 -tls1_3 -CAfile "$dir/client/ca.crt" -cert "$dir/client/client.crt" -key "$dir/client/client.key" > "$dir/probe.out" 2> "$dir/probe.err" || true
+            { printf '*3\r\n$4\r\nAUTH\r\n$18\r\nopenbastion-shadow\r\n$64\r\n'; cat "$dir/shadow-password"; printf '\r\n*1\r\n$4\r\nPING\r\n'; } | timeout 3 openssl s_client -quiet -verify_return_error -verify_hostname redis.test -connect 127.0.0.1:6380 -tls1_3 -CAfile "$dir/client/ca.crt" -cert "$dir/client/client.crt" -key "$dir/client/client.key" > "$dir/probe.out" 2> "$dir/probe.err" || true
             if grep -q '^+PONG' "$dir/probe.out"; then ready=true; break; fi
             sleep 1
           done
           if [[ "$ready" != true ]]; then cat "$dir/probe.err" >&2; docker logs openbastion-shadow-redis-mtls; exit 1; fi
-          printf '%s' "$shadow_credential" > "$RUNNER_TEMP/shadow-redis-password"
-          printf '%s' "$shadow_encryption_key" > "$RUNNER_TEMP/shadow-redis-encryption-key"
-          chmod 600 "$RUNNER_TEMP/shadow-redis-password" "$RUNNER_TEMP/shadow-redis-encryption-key"
+          install -m 600 "$dir/shadow-password" "$RUNNER_TEMP/shadow-redis-password"
+          install -m 600 "$dir/shadow-encryption-key" "$RUNNER_TEMP/shadow-redis-encryption-key"
           {
             echo "SHADOW_ATTACH_REDIS_ADDR=127.0.0.1:6380"
             echo "SHADOW_ATTACH_REDIS_USERNAME=openbastion-shadow"
