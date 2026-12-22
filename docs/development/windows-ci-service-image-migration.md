@@ -180,6 +180,20 @@ Les lignes précédentes conservent les preuves historiques de stabilisation ; l
 - Ne pas réintroduire de bootstrap Windows spécialisé dans les jobs canoniques ; toute évolution doit conserver les contrôles de provenance, de readiness et de consommation des secrets.
 
 
+## Audit final des chemins de construction et des secrets runtime — 22 décembre 2026
+
+- Le workflow canonique ne conserve plus de job d'installation Windows legacy : les profils génériques, Kerberos et RDSH démarrent comme services depuis des images préinstallées. Le workflow pilote a été supprimé par #589 ; le Shadow reste le canari manuel/hebdomadaire.
+- `prepare.sh` reste nécessaire : `iso-windows/.github/workflows/build.yml` l'appelle en mode `WINDOWS_IMAGE=base` pour construire les images, avec `compose.env`, les fichiers Compose (générique/Kerberos/RDSH) et `image.sh pack`. Ces fichiers ne sont donc pas des résidus supprimables sans modifier d'abord le contrat de build.
+- Les jobs runtime appellent `prepare.sh` avec `WINDOWS_IMAGE=clone`. Dans ce mode, Docker Compose n'est pas utilisé ; le mot de passe opérateur est transmis dans `/shared/run`. Le commit `e87e8efddc55508576831da0402a8d78d2ac5b39` supprime la création de `compose.env` pour les clones et ajoute une assertion qui empêche le retour de cette copie inutile du secret. Le mode `base` continue à produire `compose.env` pour le constructeur `iso-windows`.
+- Ne pas supprimer `prepare.sh`, `image.sh`, `docker-compose.yml`, `docker-compose.kerberos.yml` ou `docker-compose.rdsh.yml` isolément : ils restent dans la chaîne de construction des images. Leur retrait nécessiterait une migration distincte du workflow `iso-windows` et une nouvelle preuve de provenance.
+
+### Procédure de rollback opérationnelle
+
+1. Restaurer depuis l'historique le digest GHCR et le commit source OEM du dernier profil validé ; modifier ensemble le pin du workflow et la ligne correspondante de `runtime-image.ref`.
+2. Garder le contrôle de provenance avant pull, les smoke tests KVM de construction et les tests d'interopérabilité du workflow canonique.
+3. Pour une régression de code, faire un revert Git explicite ; ne pas réactiver les bootstraps Kerberos/RDSH retirés ni le workflow pilote.
+4. Rejouer le profil affecté puis le Shadow indépendant. Garder les tests en échec, les diagnostics et les contrôles de suppression des secrets : aucune assertion ne doit être désactivée pour obtenir un résultat vert.
+
 ## Lot Kerberos — clôturé le 22 décembre 2026
 
 La session console est validée par la PR #569. Le travail se poursuit sur `ci/windows-kerberos-runtime` (OpenBastion) et `ci/windows-kerberos-runtime-image` (`iso-windows`). Le périmètre est volontairement limité au contrôleur de domaine Server 2022 en-US :
