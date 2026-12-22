@@ -273,6 +273,7 @@ func main() {
 		return mtls.ProbeSelf(ctx, mtls.VideoRecorder, port, path)
 	}))
 	root.AddCommand(newOrphanInventoryCommand())
+	root.AddCommand(newValidateRestoreCommand())
 	if err := root.Execute(); err != nil {
 		log.Fatalf("video-recorder: %v", err)
 	}

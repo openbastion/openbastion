@@ -3,6 +3,7 @@ package domain
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 )
 
@@ -164,6 +165,12 @@ type ObjectVersionReference struct {
 // ObjectVersionReferences resolves exact versions and legacy key-only references in one query.
 type ObjectVersionReferences interface {
 	FindReferencedObjectVersions(ctx context.Context, keys []string) (map[ObjectVersionReference]struct{}, error)
+}
+
+// DEKAssociatedData returns the canonical AAD used when wrapping a recording data key.
+// Keep this in the domain package so recording and restore verification cannot drift.
+func DEKAssociatedData(keyID, sessionID string) []byte {
+	return []byte(fmt.Sprintf("openbastion/video-dek/v1|%d:%s|%d:%s", len(keyID), keyID, len(sessionID), sessionID))
 }
 
 type KeyWrapper interface {
