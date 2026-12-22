@@ -260,8 +260,8 @@ Ils suivent les conventions existantes :
 
 | Écart | Existant, stratégie | Propriétaire | API (additive) | Événements | Base | Contrôles obligatoires |
 |---|---|---|---|---|---|---|
-| GAP-013 garde d'adresse | contrôle des tunnels ; **généraliser** | `pkg/proxycore`, consommé par tous les proxys | aucune ; exceptions déclarées par installation | `session.target_refused`, `proxy.target_policy_loaded` | aucune | contrôle dans `net.Dialer.Control`, pour chaque adresse tentée ; test de structure contre `net.Dial` direct |
-| GAP-014 réévaluation | terminaison du Broker ; **concevoir** | Session Broker ; émetteurs : Authorization, Authentication, Password Vault | interne : `POST /internal/sessions/invalidations` | `session.reevaluated`, `session.terminate` (`access_revoked`), `session.reevaluation_failed` | Broker : `session_invalidations` (idempotence par `cause_event_id`) | émetteur attribué par son certificat ; audit avant l'ordre au proxy ; PDP injoignable au-delà du seuil : coupure |
+| GAP-013 garde d'adresse | contrôle des tunnels ; **généraliser** | `pkg/targetdial`, consommé par tous les proxys et le Password Vault | aucune ; exceptions déclarées par installation | `session.target_refused`, `vault.target_refused`, `*.target_policy_loaded` | aucune | contrôle dans `net.Dialer.Control`, pour chaque adresse tentée ; test de structure contre `net.Dial` direct |
+| GAP-014 réévaluation | terminaison du Broker ; **concevoir** | Session Broker ; émetteurs : Authorization, Authentication, Password Vault | interne : `POST /internal/v1/reevaluate-sessions` (second incrément) | `session.terminate` (`access_revoked` ou `reevaluation_unavailable`) ; rien si le droit tient | Broker : `session_reevaluations` | émetteur attribué par son certificat ; coupure jamais retardée par l'audit (ADR-0017), événement dû ; PDP injoignable au-delà du seuil : coupure, sauf break-glass |
 | GAP-015 sessions actives | `GET /sessions` partiel ; **étendre** | Session Broker, Gateway | `GET /sessions?status=active`, `POST /sessions/terminate` | `session.read`, `session.bulk_terminate_requested`, `session.terminate` | aucune, ou un index mesuré | autorisation et audit par session ; liste au plus de 50 ; motif obligatoire ; budget d'actions |
 | GAP-016 journal | contrat présent, route absente ; **réutiliser** ADR-0212 | Audit Service, Gateway | `GET /audit/events`, `GET /audit/events/{id}` | `audit.read` | index mesuré | politique dédiée ; pagination bornée ; erreurs génériques (ADR-0042) |
 | GAP-017 explication | PDP ; **améliorer** | Authorization | `POST /policies/explain`, `POST /policies/simulate`, `GET /me/access` | `policy.explained`, `policy.simulated` | aucune | lecture seule ; `/me/access` limité à l'appelant |
@@ -272,26 +272,7 @@ Ils suivent les conventions existantes :
 
 ### 11.1 Réévaluation d'une session ouverte (GAP-014)
 
-```mermaid
-sequenceDiagram
-    participant A as Authorization
-    participant B as Session Broker
-    participant Z as Authorization (PDP)
-    participant P as SSH Proxy
-    participant U as Audit Service
-    A->>A: politique modifiee (auditee)
-    A->>B: POST /internal/sessions/invalidations (mTLS)
-    B->>B: enregistre (idempotent), choisit les sessions concernees
-    loop chaque session active
-        B->>Z: decision avec le contexte courant
-        alt refusee
-            B->>U: session.terminate (access_revoked)
-            B->>P: terminaison
-        else permise
-            B->>U: session.reevaluated
-        end
-    end
-```
+Le déroulé est dans [ADR-0223](../adr/0223-une-session-ouverte-est-reevaluee-et-coupee-quand-son-droit-disparait.md).
 
 ### 11.2 Certificat SSH éphémère (GAP-018)
 
@@ -309,6 +290,6 @@ sequenceDiagram
     V->>K: sign(cle publique, principal, ttl <= 5 min)
     K-->>V: certificat
     V-->>P: certificat, aucune cle privee ne circule
-    P->>T: connexion par TargetDialer (GAP-013), cle d'hote epinglee
+    P->>T: connexion par pkg/targetdial (GAP-013), cle d'hote epinglee
     P->>T: authentification par certificat
 ```
