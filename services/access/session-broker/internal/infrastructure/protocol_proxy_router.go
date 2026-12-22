@@ -37,6 +37,23 @@ func (r *ProtocolProxyRouter) EstablishSession(ctx context.Context, sessionID, p
 	return pool.EstablishSession(ctx, sessionID, protocol, targetHost, targetUser, scopeToken, ttl, breakGlass, clipboard, screen)
 }
 
+// PrepareTakeover routes to the RDP/VNC screen pool and its deterministic owner.
+func (r *ProtocolProxyRouter) PrepareTakeover(ctx context.Context, protocol, sessionID, requestID, adminID, requesterID, mode, leaseID string, ticketTTL time.Duration, deadline time.Time) (string, string, time.Time, error) {
+	if protocol != "rdp" && protocol != "vnc" {
+		return "", "", time.Time{}, fmt.Errorf("takeover is only valid for RDP/VNC")
+	}
+	return r.pools["vnc"].PrepareTakeover(ctx, protocol, sessionID, requestID, adminID, requesterID, mode, leaseID, ticketTTL, deadline)
+}
+func (r *ProtocolProxyRouter) ActivateTakeover(ctx context.Context, sessionID, requestID, leaseID string) error {
+	return r.pools["vnc"].ActivateTakeover(ctx, sessionID, requestID, leaseID)
+}
+func (r *ProtocolProxyRouter) RevokeTakeover(ctx context.Context, protocol, sessionID, requestID, leaseID string) (bool, error) {
+	if protocol != "rdp" && protocol != "vnc" {
+		return false, fmt.Errorf("takeover is only valid for RDP/VNC")
+	}
+	return r.pools["vnc"].RevokeTakeover(ctx, protocol, sessionID, requestID, leaseID)
+}
+
 // EstablishScreenSession routes RDP/VNC to the screen pool and requires a proxy client that
 // persists the server-resolved requester identity in its one-use screen ticket.
 func (r *ProtocolProxyRouter) EstablishScreenSession(ctx context.Context, sessionID, requesterID, accountID, protocol, targetHost, targetUser, scopeToken string, ttl time.Duration, clipboard domain.ClipboardRights, screen domain.ScreenChoice) (string, string, error) {

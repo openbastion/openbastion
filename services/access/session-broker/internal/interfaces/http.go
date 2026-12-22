@@ -73,6 +73,7 @@ func (s *HTTPServer) Routes() *http.ServeMux {
 	mux.HandleFunc("/sessions/", s.handleSessionItem)  // /sessions/{id}, /sessions/{id}/connect
 	mux.HandleFunc("/healthz", s.handleHealthz)
 	mux.HandleFunc("/internal/v1/shadow-ended", s.handleShadowEnded)
+	mux.HandleFunc("/internal/v1/takeover-ended", s.handleTakeoverProxyEnded)
 	if s.metrics != nil {
 		mux.Handle("/metrics", s.metrics)
 	} else {

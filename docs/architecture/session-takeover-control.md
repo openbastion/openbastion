@@ -20,9 +20,9 @@ preuves de bout en bout ne sont pas présentes.
    pour le canal initial, ou du ticket d'attachement administrateur consommé pour le canal takeover.
    Les champs `actor_id` reçus du navigateur sont ignorés et refusés s'ils sont présents.
 5. En mode `shared`, les entrées du demandeur et de l'administrateur sont admises et sérialisées
-   par le proxy. En mode `exclusive`, seules les entrées de l'administrateur sont admises ; les
-   entrées du demandeur sont rejetées sans être transmises à la cible. Les événements refusés sont
-   audités sans enregistrer le contenu sensible.
+   par le proxy. En mode `exclusive`, les entrées du demandeur sont consommées mais jamais transmises
+   à la cible. Les entrées administrateur sont limitées au clavier et au pointeur ; clipboard, paste,
+   resize et autres canaux sont refusés. L'audit dédié des tentatives refusées reste à compléter.
 6. Seuls les événements clavier et pointeur pris en charge par l'adaptateur RDP/VNC sont admis.
    Les canaux secondaires (clipboard, audio, microphone, périphériques, impression, stockage,
    redirection de ports et canaux dynamiques non explicitement autorisés) ne sont jamais ouverts
@@ -103,26 +103,29 @@ idempotentes par `request_id` + révision et refusent les transitions concurrent
 
 | Opération interne | Contrat | Garantie |
 |---|---|---|
-| `POST /internal/v1/establish-takeover` | session, request, protocole, admin, demandeur, mode, lease, deadline, TTL ticket | Arme une session déjà active ; n'ouvre aucune cible |
-| `POST /internal/v1/renew-takeover` | session, request, lease, deadline absolue | Refuse une échéance après le plafond Broker |
-| `POST /internal/v1/revoke-takeover` | session, request, lease, raison | Coupe l'attachement admin et restaure le demandeur ; renvoie l'état confirmé |
-| `GET /internal/v1/takeover-screen` | ticket opaque one-shot en Authorization | Attachement WebSocket admin ; ticket consommé une fois |
+| `POST /internal/v1/prepare-takeover` | session, request, protocole, admin, demandeur, mode, lease, deadline, TTL du ticket | Prépare un ticket opaque à usage unique ; aucun input n'est admis avant activation |
+| `POST /internal/v1/activate-takeover` | session, request, lease | Active le mode après audit Broker ; le proxy borne le lease à la deadline reçue |
+| `POST /internal/v1/revoke-takeover` | session, request, lease | Coupe l'attachement admin, injecte un `release-all` enregistré et attend son acquittement ; sinon révoque la session graphique entière |
+| `GET /internal/v1/takeover-screen` | WebSocket, ticket opaque `Authorization: Bearer` | Attachement Gateway mTLS ; ticket consommé une fois ; le proxy relaie les images de la session existante |
+| `POST /internal/v1/takeover-ended` (Broker) | session, request, lease, raison | Callback mTLS proxy ; le Broker vérifie le lease avant de clôturer sa projection |
 
 Le proxy vérifie le certificat client et le rôle de service, la correspondance avec le propriétaire de
 session et l'existence du flux graphique principal. Les commandes de contrôle sont bornées en taille,
 fréquence, dimensions et séquence. Le proxy refuse toute commande si le Recorder ou l'audit ne peut
 pas acquitter l'événement correspondant.
 
-### Enveloppe d'entrée normalisée
+### Canal d'entrée
 
-```json
-{
-  "version": 1,
-  "sequence": 42,
-  "kind": "key|pointer",
-  "payload": "<charge utile binaire normalisée et bornée>"
-}
-```
+Le canal utilise les messages binaires `screenstream.InputEvent` existants (taille fixe et décodage
+borné par le framebuffer courant), pas une enveloppe JSON fournie par le navigateur. Le proxy ajoute
+l'identité issue du ticket d'attachement après décodage : `actor_kind`, `actor_user_id`,
+`takeover_request_id` et `takeover_mode`. Les champs d'identité du payload sont inexistants et ne
+peuvent pas être choisis par le client. Chaque entrée admise est auditée puis enregistrée par hash
+SHA-256 et acquittée avant `session.Input`; aucun octet clavier/pointeur brut n'est conservé.
+
+Le `release-all` de restitution est une action synthétique du proxy, attribuée à
+`system:rdp-vnc-proxy`, auditée et enregistrée comme telle. Si Audit ou Recorder ne confirme pas,
+le proxy ne transmet pas l'entrée et coupe la session si la restitution ne peut pas être confirmée.
 
 L'acteur n'est pas fourni par cette enveloppe. Il provient du ticket consommé et du contexte mTLS /
 WebSocket établi par la Gateway. Le proxy ajoute les métadonnées suivantes à l'enregistrement :
@@ -178,3 +181,14 @@ jamais afficher « contrôle restitué » dans ce cas.
 
 Aucun flag d'activation ne doit être activé par défaut. La disponibilité produit requiert le passage
 complet de cette matrice sur les processus RDP/VNC réels en CI.
+
+## 6. État de livraison au 22 décembre 2026
+
+Le chemin proxy (ticket one-shot, modes partagé/exclusif, canal WebSocket administrateur, fan-out
+vidéo, filtrage des canaux secondaires, barrière `release-all`, échéance locale et attribution
+Audit/Recorder) est implémenté et couvert par tests unitaires/contractuels. Il reste derrière
+`RDPVNC_TAKEOVER_ENABLED=false` par défaut. Les routes du Session Broker restent volontairement
+non raccordées (503 fail-closed), l'Admin UI/User Portal n'exposent pas la prise en main, la bannière
+persistante et le consentement live ne sont pas livrés, et les preuves avec vrais processus RDP/VNC,
+PostgreSQL et reprise multi-réplica restent à exécuter. Ne pas activer le flag avant la fin de ces
+prérequis. L'audit des tentatives d'entrée explicitement refusées doit également être complété.

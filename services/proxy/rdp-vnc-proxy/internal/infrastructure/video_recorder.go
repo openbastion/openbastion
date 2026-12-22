@@ -37,9 +37,14 @@ const (
 // VideoRecorderClient implements the shared screen lifecycle's durable recorder
 // and readiness contracts. One acknowledged gRPC stream is kept per session so
 // Seal can send its terminal marker on the same recording after relay cancellation.
+type ScreenInputAudit interface {
+	AuditScreenInput(context.Context, proxycore.ScreenInputEvidence) error
+}
+
 type VideoRecorderClient struct {
-	client recordingv1.VideoRecordingClient
-	conn   *grpc.ClientConn
+	client     recordingv1.VideoRecordingClient
+	conn       *grpc.ClientConn
+	inputAudit ScreenInputAudit
 
 	mu      sync.Mutex
 	streams map[string]*videoRecordingStream
@@ -112,15 +117,20 @@ func NewVideoRecorderClient(runtime *mtls.Runtime, endpoint string) (*VideoRecor
 
 // RecordScreenInput persists only the normalized event's hash and its proxy-derived actor
 // attribution. The raw key/pointer payload is never sent to or retained by the Recorder.
+func (c *VideoRecorderClient) WithInputAudit(audit ScreenInputAudit) *VideoRecorderClient {
+	c.inputAudit = audit
+	return c
+}
+
 func (c *VideoRecorderClient) RecordScreenInput(ctx context.Context, evidence proxycore.ScreenInputEvidence) error {
 	if c == nil || c.client == nil || ctx == nil || !usableVideoSessionID(evidence.SessionID) || !usableVideoSessionID(evidence.ActorUserID) ||
 		!usableVideoSessionID(evidence.AccountID) || (evidence.Protocol != "rdp" && evidence.Protocol != "vnc") || evidence.Sequence == 0 || evidence.Sequence > math.MaxInt64 || len(evidence.TakeoverRequestID) > 128 ||
-		(evidence.ActorKind != "requester" && evidence.ActorKind != "administrator") ||
+		(evidence.ActorKind != "requester" && evidence.ActorKind != "administrator" && evidence.ActorKind != "system") ||
 		(evidence.Kind != "key" && evidence.Kind != "pointer" && evidence.Kind != "release_all" && evidence.Kind != "resize") ||
 		len(evidence.SHA256) != 64 {
 		return ErrVideoRecorderProtocol
 	}
-	if evidence.ActorKind == "administrator" && (evidence.TakeoverRequestID == "" || (evidence.TakeoverMode != "shared" && evidence.TakeoverMode != "exclusive")) {
+	if (evidence.ActorKind == "administrator" || evidence.ActorKind == "system") && (evidence.TakeoverRequestID == "" || (evidence.TakeoverMode != "shared" && evidence.TakeoverMode != "exclusive")) {
 		return ErrVideoRecorderProtocol
 	}
 	if evidence.ActorKind == "requester" && ((evidence.TakeoverRequestID == "") != (evidence.TakeoverMode == "")) {
@@ -131,6 +141,12 @@ func (c *VideoRecorderClient) RecordScreenInput(ctx context.Context, evidence pr
 	}
 	if _, err := hex.DecodeString(evidence.SHA256); err != nil || strings.ToLower(evidence.SHA256) != evidence.SHA256 {
 		return ErrVideoRecorderProtocol
+	}
+	if c.inputAudit == nil {
+		return ErrVideoRecorderUnavailable
+	}
+	if err := c.inputAudit.AuditScreenInput(ctx, evidence); err != nil {
+		return fmt.Errorf("%w: audit did not acknowledge screen input", ErrVideoRecorderUnavailable)
 	}
 	key := sha256.Sum256([]byte(evidence.SessionID + "\x00" + fmt.Sprint(evidence.Sequence)))
 	eventID := "input_" + hex.EncodeToString(key[:])

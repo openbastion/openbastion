@@ -37,6 +37,31 @@ type revokeShadowRequestBody struct {
 	SessionID string `json:"session_id"`
 	RequestID string `json:"request_id"`
 }
+type prepareTakeoverRequestBody struct {
+	SessionID        string    `json:"session_id"`
+	RequestID        string    `json:"request_id"`
+	AdminUserID      string    `json:"admin_user_id"`
+	RequesterUserID  string    `json:"requester_user_id"`
+	Protocol         string    `json:"protocol"`
+	Mode             string    `json:"mode"`
+	LeaseID          string    `json:"lease_id"`
+	TicketTTLSeconds int       `json:"ticket_ttl_seconds"`
+	Deadline         time.Time `json:"deadline"`
+}
+type prepareTakeoverResponseBody struct {
+	ProxyTicket     string    `json:"proxy_ticket"`
+	TicketExpiresAt time.Time `json:"ticket_expires_at"`
+}
+type takeoverControlRequestBody struct {
+	SessionID string `json:"session_id"`
+	RequestID string `json:"request_id"`
+	LeaseID   string `json:"lease_id"`
+}
+type revokeTakeoverResponseBody struct {
+	AdminChannelClosed     bool `json:"admin_channel_closed"`
+	RequesterInputRestored bool `json:"requester_input_restored"`
+}
+
 type renewShadowRequestBody struct {
 	SessionID            string    `json:"session_id"`
 	RequestID            string    `json:"request_id"`
@@ -130,6 +155,82 @@ func (c *ProxyClientHTTPClient) establishSessionWithPolicies(ctx context.Context
 		return "", "", err
 	}
 	return out.ProxyEndpoint, out.ConnectionTicket, nil
+}
+
+// PrepareTakeover creates a one-shot administrator ticket on the deterministic RDP/VNC owner.
+// The returned WebSocket endpoint is derived only from this configured proxy URL.
+func (c *ProxyClientHTTPClient) PrepareTakeover(ctx context.Context, protocol, sessionID, requestID, adminID, requesterID, mode, leaseID string, ticketTTL time.Duration, deadline time.Time) (string, string, time.Time, error) {
+	if (protocol != "rdp" && protocol != "vnc") || sessionID == "" || requestID == "" || adminID == "" || requesterID == "" || leaseID == "" ||
+		(mode != "shared" && mode != "exclusive") || ticketTTL <= 0 || ticketTTL > 30*time.Second || !deadline.After(time.Now()) || deadline.Sub(time.Now()) > 15*time.Minute {
+		return "", "", time.Time{}, fmt.Errorf("invalid takeover proxy preparation")
+	}
+	body, _ := json.Marshal(prepareTakeoverRequestBody{SessionID: sessionID, RequestID: requestID, AdminUserID: adminID, RequesterUserID: requesterID, Protocol: protocol, Mode: mode, LeaseID: leaseID, TicketTTLSeconds: int(ticketTTL.Seconds()), Deadline: deadline.UTC()})
+	baseURL := strings.TrimRight(c.BaseURL, "/")
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, baseURL+"/internal/v1/prepare-takeover", bytes.NewReader(body))
+	if err != nil {
+		return "", "", time.Time{}, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Cache-Control", "no-store")
+	resp, err := orDefault(c.Client).Do(req)
+	if err != nil {
+		return "", "", time.Time{}, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<16))
+		return "", "", time.Time{}, fmt.Errorf("prepare-takeover: status %d", resp.StatusCode)
+	}
+	var result prepareTakeoverResponseBody
+	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+		return "", "", time.Time{}, err
+	}
+	if result.ProxyTicket == "" || result.TicketExpiresAt.IsZero() || !result.TicketExpiresAt.After(time.Now()) {
+		return "", "", time.Time{}, fmt.Errorf("prepare-takeover: invalid proxy ticket response")
+	}
+	return result.ProxyTicket, c.BaseURL + "/internal/v1/takeover-screen", result.TicketExpiresAt.UTC(), nil
+}
+
+func (c *ProxyClientHTTPClient) ActivateTakeover(ctx context.Context, sessionID, requestID, leaseID string) error {
+	return c.takeoverControl(ctx, "/internal/v1/activate-takeover", sessionID, requestID, leaseID, false)
+}
+
+func (c *ProxyClientHTTPClient) RevokeTakeover(ctx context.Context, protocol, sessionID, requestID, leaseID string) (bool, error) {
+	if protocol != "rdp" && protocol != "vnc" {
+		return false, fmt.Errorf("invalid takeover protocol")
+	}
+	var response revokeTakeoverResponseBody
+	err := c.takeoverControl(ctx, "/internal/v1/revoke-takeover", sessionID, requestID, leaseID, true, &response)
+	if err != nil {
+		return false, err
+	}
+	return response.AdminChannelClosed && response.RequesterInputRestored, nil
+}
+
+func (c *ProxyClientHTTPClient) takeoverControl(ctx context.Context, path, sessionID, requestID, leaseID string, decode bool, output ...any) error {
+	if sessionID == "" || requestID == "" || leaseID == "" {
+		return fmt.Errorf("invalid takeover control request")
+	}
+	body, _ := json.Marshal(takeoverControlRequestBody{SessionID: sessionID, RequestID: requestID, LeaseID: leaseID})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(c.BaseURL, "/")+path, bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Cache-Control", "no-store")
+	resp, err := orDefault(c.Client).Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK && !(path == "/internal/v1/activate-takeover" && resp.StatusCode == http.StatusNoContent) {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<16))
+		return fmt.Errorf("%s: status %d", strings.TrimPrefix(path, "/internal/v1/"), resp.StatusCode)
+	}
+	if decode && len(output) > 0 {
+		return json.NewDecoder(resp.Body).Decode(output[0])
+	}
+	return nil
 }
 
 // ScreenEndpoint returns only the configured RDP/VNC proxy host:port for Gateway's mTLS

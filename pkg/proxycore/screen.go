@@ -312,6 +312,7 @@ type ScreenInput struct {
 	ActorUserID       string
 	TakeoverRequestID string
 	TakeoverMode      string
+	Ack               chan error // optional acknowledgement used by proxy-side revocation barriers
 }
 
 type AttributedScreenInputSource interface {
@@ -333,6 +334,17 @@ type ScreenInputEvidence struct {
 
 type ScreenInputRecorder interface {
 	RecordScreenInput(ctx context.Context, evidence ScreenInputEvidence) error
+}
+
+func acknowledgeScreenInput(input ScreenInput, err error) {
+	if input.Ack == nil {
+		return
+	}
+	select {
+	case input.Ack <- err:
+	default:
+	}
+	close(input.Ack)
 }
 
 // ServeScreen runs a graphical session through the same revocable lifecycle as
@@ -683,7 +695,7 @@ func relayScreen(ctx, cleanupCtx context.Context, meta SessionMetadata, cred *Cr
 		if actorID == "" {
 			actorID = meta.ActorID
 		}
-		if actorID == "" || (actorKind != "requester" && actorKind != "administrator") {
+		if actorID == "" || (actorKind != "requester" && actorKind != "administrator" && actorKind != "system") {
 			return fmt.Errorf("%w: screen input has no trusted actor", ErrScreenInputInvalid)
 		}
 		if event.Type != screenstream.InputResize && event.Type != screenstream.InputKey && event.Type != screenstream.InputPointer && event.Type != screenstream.InputPointerRelative && event.Type != screenstream.InputReleaseAll {
@@ -799,6 +811,7 @@ func relayScreen(ctx, cleanupCtx context.Context, meta SessionMetadata, cred *Cr
 			if event.Type == screenstream.InputResize {
 				// Resize is recorded as a requester action; the takeover channel deliberately rejects it.
 				if err := recordInput(incoming.input, event); err != nil {
+					acknowledgeScreenInput(incoming.input, err)
 					return err
 				}
 				if !hello.Resizable {
@@ -814,8 +827,11 @@ func relayScreen(ctx, cleanupCtx context.Context, meta SessionMetadata, cred *Cr
 				}
 				lastResize = time.Now()
 				if err := session.Input(event); err != nil {
-					return screenInputFailure(ctx, "protocol engine rejected a resize")
+					inputErr := screenInputFailure(ctx, "protocol engine rejected a resize")
+					acknowledgeScreenInput(incoming.input, inputErr)
+					return inputErr
 				}
+				acknowledgeScreenInput(incoming.input, nil)
 				continue
 			}
 			switch budget.admit(event, time.Now()) {
@@ -825,11 +841,15 @@ func relayScreen(ctx, cleanupCtx context.Context, meta SessionMetadata, cred *Cr
 				return fmt.Errorf("%w: input beyond the session's budget", ErrScreenInputInvalid)
 			}
 			if err := recordInput(incoming.input, event); err != nil {
+				acknowledgeScreenInput(incoming.input, err)
 				return err
 			}
 			if err := session.Input(event); err != nil {
-				return screenInputFailure(ctx, "protocol engine rejected input")
+				inputErr := screenInputFailure(ctx, "protocol engine rejected input")
+				acknowledgeScreenInput(incoming.input, inputErr)
+				return inputErr
 			}
+			acknowledgeScreenInput(incoming.input, nil)
 		case <-resizeDue:
 			resizeDue = nil
 			if pendingResize != nil {

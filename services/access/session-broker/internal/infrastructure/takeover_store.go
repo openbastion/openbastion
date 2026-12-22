@@ -460,6 +460,44 @@ func (s *PostgresStore) EndTakeover(ctx context.Context, sessionID, requestID, t
 	return result, true, nil
 }
 
+// ListDueTakeovers returns only active, expired leases. Each row is re-read through the
+// attested session projection before it is handed to the reconciliation worker.
+func (s *PostgresStore) ListDueTakeovers(ctx context.Context, at time.Time, limit int) ([]*domain.TakeoverRequest, error) {
+	if limit < 1 || limit > 500 {
+		return nil, domain.ErrInvalidTakeoverRequest
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT session_id, id FROM session_takeover_requests
+		WHERE status = 'active' AND takeover_expires_at <= $1
+		ORDER BY takeover_expires_at, session_id, id LIMIT $2`, at.UTC(), limit)
+	if err != nil {
+		return nil, err
+	}
+	type ref struct{ sessionID, requestID string }
+	refs := make([]ref, 0, limit)
+	for rows.Next() {
+		var item ref
+		if err := rows.Scan(&item.sessionID, &item.requestID); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		refs = append(refs, item)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
+	}
+	rows.Close()
+	out := make([]*domain.TakeoverRequest, 0, len(refs))
+	for _, item := range refs {
+		request, err := s.GetTakeoverRequest(ctx, item.sessionID, item.requestID)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, request)
+	}
+	return out, nil
+}
+
 func (s *PostgresStore) RestoreTakeoverControl(ctx context.Context, sessionID, requestID, requesterID string, at time.Time) (bool, error) {
 	result, changed, err := s.EndTakeover(ctx, sessionID, requestID, domain.TakeoverEnded, "requester_restore", at)
 	_ = result

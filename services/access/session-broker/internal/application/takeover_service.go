@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log"
 	"time"
 
 	"github.com/openbastion/openbastion/services/access/session-broker/internal/domain"
@@ -251,6 +252,15 @@ func (s *TakeoverService) Restore(ctx context.Context, actorID, sessionID, reque
 	if !confirmed {
 		return false, fmt.Errorf("%w: proxy did not confirm requester control restoration", domain.ErrUnavailable)
 	}
+	// A proxy expiry/disconnect callback may have won the same revoke barrier. Re-read the
+	// projection before emitting a second terminal event or attempting a conflicting transition.
+	current, err := s.takeovers.GetTakeoverRequest(ctx, sessionID, requestID)
+	if err != nil {
+		return false, err
+	}
+	if domain.TakeoverStatusTerminal(current.Status) {
+		return true, nil
+	}
 	reason := "requester_restore"
 	if actorID == request.AdminUserID {
 		reason = "admin_restore"
@@ -371,6 +381,86 @@ func (s *TakeoverService) StartTakeover(ctx context.Context, actorID string, act
 		return TakeoverAttachCapability{}, domain.ErrConflict
 	}
 	return TakeoverAttachCapability{ProxyTicket: ticket, ProxyEndpoint: endpoint, RequestID: requestID, ExpiresAt: ticketExpiry.UTC()}, nil
+}
+
+// EndFromProxy accepts a terminal fact only from the mTLS-authenticated RDP/VNC proxy callback.
+// The lease ID binds the callback to the active Broker projection and makes duplicate callbacks safe.
+func (s *TakeoverService) EndFromProxy(ctx context.Context, sessionID, requestID, leaseID, reasonCode string) (bool, error) {
+	if s.takeovers == nil || s.audit == nil || sessionID == "" || requestID == "" || leaseID == "" {
+		return false, domain.ErrUnavailable
+	}
+	request, err := s.takeovers.GetTakeoverRequest(ctx, sessionID, requestID)
+	if err != nil {
+		return false, err
+	}
+	if domain.TakeoverStatusTerminal(request.Status) {
+		return false, nil
+	}
+	if request.Status != domain.TakeoverActive || request.LeaseID != leaseID {
+		return false, domain.ErrConflict
+	}
+	terminal := domain.TakeoverRevoked
+	switch reasonCode {
+	case "lease_expired", "admin_attach_timeout":
+		terminal = domain.TakeoverExpired
+	case "admin_disconnected", "proxy_lost", "audit_unavailable", "recording_unavailable", "policy_revoked", "session_ended", "session_revoked":
+		terminal = domain.TakeoverRevoked
+	default:
+		return false, domain.ErrInvalidTakeoverRequest
+	}
+	if err := s.audit.EmitEventWithDetails(ctx, "system:rdp-vnc-proxy", "session.takeover_ended", "session", sessionID, map[string]string{
+		"protocol": request.Protocol, "takeover_request_id": requestID, "reason_code": reasonCode, "lease_id": leaseID, "proxy_confirmed": "true",
+	}, true); err != nil {
+		return false, fmt.Errorf("%w: auditing proxy takeover termination: %v", domain.ErrUnavailable, err)
+	}
+	_, changed, err := s.takeovers.EndTakeover(ctx, sessionID, requestID, terminal, reasonCode, s.now().UTC())
+	if err != nil {
+		return false, fmt.Errorf("%w: persisting proxy takeover termination: %v", domain.ErrUnavailable, err)
+	}
+	return changed, nil
+}
+
+func (s *TakeoverService) ExpireDueTakeovers(ctx context.Context, limit int) (int, error) {
+	if s.takeovers == nil || s.proxy == nil {
+		return 0, domain.ErrUnavailable
+	}
+	due, err := s.takeovers.ListDueTakeovers(ctx, s.now().UTC(), limit)
+	if err != nil {
+		return 0, err
+	}
+	ended := 0
+	for _, request := range due {
+		confirmed, revokeErr := s.proxy.RevokeTakeover(ctx, request.Protocol, request.SessionID, request.ID, request.LeaseID)
+		if revokeErr != nil || !confirmed {
+			continue
+		} // leave active projection for the next fail-closed reconciliation pass
+		changed, endErr := s.EndFromProxy(ctx, request.SessionID, request.ID, request.LeaseID, "lease_expired")
+		if endErr != nil {
+			return ended, endErr
+		}
+		if changed {
+			ended++
+		}
+	}
+	return ended, nil
+}
+
+func (s *TakeoverService) RunExpiry(ctx context.Context) {
+	ticker := time.NewTicker(2 * time.Second)
+	defer ticker.Stop()
+	for {
+		passCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		n, err := s.ExpireDueTakeovers(passCtx, 50)
+		cancel()
+		if n > 0 || err != nil {
+			log.Printf("session-broker: ADR-0206 takeover deadline reconciliation ended %d lease(s): %v", n, err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
 }
 
 func (s *TakeoverService) Current(ctx context.Context, actorID, sessionID string) (*domain.TakeoverRequest, error) {

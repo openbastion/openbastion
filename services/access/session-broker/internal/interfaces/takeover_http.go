@@ -20,6 +20,7 @@ type TakeoverApplication interface {
 	Restore(ctx context.Context, actorID, sessionID, requestID string) (bool, error)
 	StartTakeover(ctx context.Context, actorID string, actorRoles []string, sessionID, requestID string) (application.TakeoverAttachCapability, error)
 	AcknowledgeNotification(ctx context.Context, actorID, sessionID, requestID string) (bool, error)
+	EndFromProxy(ctx context.Context, sessionID, requestID, leaseID, reasonCode string) (bool, error)
 	Current(ctx context.Context, actorID, sessionID string) (*domain.TakeoverRequest, error)
 }
 
@@ -181,6 +182,42 @@ func (s *HTTPServer) handleTakeoverDecision(w http.ResponseWriter, r *http.Reque
 		writeTakeoverError(w, err)
 		return
 	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]bool{"changed": changed})
+}
+
+func (s *HTTPServer) handleTakeoverProxyEnded(w http.ResponseWriter, r *http.Request) {
+	if s.takeover == nil {
+		http.Error(w, "takeover unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var body struct {
+		SessionID  string `json:"session_id"`
+		RequestID  string `json:"request_id"`
+		LeaseID    string `json:"lease_id"`
+		ReasonCode string `json:"reason_code"`
+	}
+	dec := json.NewDecoder(io.LimitReader(r.Body, 8<<10))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&body); err != nil || body.SessionID == "" || body.RequestID == "" || body.LeaseID == "" || body.ReasonCode == "" {
+		http.Error(w, "invalid takeover end callback", http.StatusBadRequest)
+		return
+	}
+	var extra any
+	if err := dec.Decode(&extra); err != io.EOF {
+		http.Error(w, "invalid takeover end callback", http.StatusBadRequest)
+		return
+	}
+	changed, err := s.takeover.EndFromProxy(r.Context(), body.SessionID, body.RequestID, body.LeaseID, body.ReasonCode)
+	if err != nil {
+		writeTakeoverError(w, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]bool{"changed": changed})
 }

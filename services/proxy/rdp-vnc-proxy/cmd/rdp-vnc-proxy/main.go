@@ -61,10 +61,12 @@ func runService() {
 	vault := &infrastructure.VaultCredentialHTTPClient{BaseURL: vaultURL, Client: peer(vaultURL, mtls.PasswordVault)}
 	audit := &infrastructure.AuditHTTPClient{BaseURL: auditURL, Client: peer(auditURL, mtls.AuditService)}
 	shadowEndReporter := &infrastructure.ShadowEndHTTPClient{BaseURL: sessionBrokerURL, Client: peer(sessionBrokerURL, mtls.SessionBroker)}
+	takeoverEndReporter := &infrastructure.TakeoverEndHTTPClient{BaseURL: sessionBrokerURL, Client: peer(sessionBrokerURL, mtls.SessionBroker)}
 	recorder, err := infrastructure.NewVideoRecorderClient(rt, recorderURL)
 	if err != nil {
 		log.Fatal(err)
 	}
+	recorder.WithInputAudit(audit)
 	rootsFile := os.Getenv("TARGET_TLS_ROOTS_FILE")
 	if rootsFile == "" {
 		log.Fatal("rdp-vnc-proxy: TARGET_TLS_ROOTS_FILE must name explicit PEM roots for VNC and RDP target verification")
@@ -146,10 +148,23 @@ func runService() {
 	origins := splitOrigins(os.Getenv("SCREEN_ALLOWED_ORIGINS"))
 	shadowHub := infrastructure.NewShadowObserverHub()
 	shadowPending := infrastructure.NewPendingShadowSessions()
+	takeoverEnabled, err := switchFromEnv("RDPVNC_TAKEOVER_ENABLED", os.Getenv("RDPVNC_TAKEOVER_ENABLED"), false)
+	if err != nil {
+		log.Fatalf("rdp-vnc-proxy: %v", err)
+	}
+	var takeoverHub *infrastructure.TakeoverInputHub
+	if takeoverEnabled {
+		takeoverHub = infrastructure.NewTakeoverInputHub()
+		log.Printf("rdp-vnc-proxy: ADR-0206 session takeover proxy channel ENABLED; do not enable before Broker/UI/E2E release gate")
+	} else {
+		log.Printf("rdp-vnc-proxy: ADR-0206 session takeover DISABLED (RDPVNC_TAKEOVER_ENABLED=false)")
+	}
 	server := interfaces.NewHTTPServer(infrastructure.NewPendingScreenSessions(), listener, vncCodec, recorder, endpoint, origins).
 		WithSecretInputs(secretInputs, fetcher, audit).
 		WithShadowObservers(shadowPending, shadowHub).
-		WithShadowEndReporter(shadowEndReporter)
+		WithShadowEndReporter(shadowEndReporter).
+		WithTakeoverHub(takeoverHub).
+		WithTakeoverEndReporter(takeoverEndReporter)
 	// RDP (ADR-0088): on unless said "false" (the owner's decision, 13 November 2026); only "true"
 	// and "false", anything else stops the service. Off, the RDP codec is not built and
 	// establish-session refuses rdp.

@@ -179,6 +179,7 @@ type TakeoverRepository interface {
 	MarkTakeoverNotificationDelivered(ctx context.Context, sessionID, requestID string, at time.Time) (bool, error)
 	StartTakeover(ctx context.Context, sessionID, requestID, leaseID string, takeoverDeadline, at time.Time) (bool, error)
 	EndTakeover(ctx context.Context, sessionID, requestID, terminalStatus, reasonCode string, at time.Time) (TakeoverEndResult, bool, error)
+	ListDueTakeovers(ctx context.Context, at time.Time, limit int) ([]*TakeoverRequest, error)
 	RestoreTakeoverControl(ctx context.Context, sessionID, requestID, requesterID string, at time.Time) (bool, error)
 }
 

@@ -27,6 +27,16 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
+type videoRecorderTestAudit struct {
+	events []proxycore.ScreenInputEvidence
+	err    error
+}
+
+func (a *videoRecorderTestAudit) AuditScreenInput(_ context.Context, evidence proxycore.ScreenInputEvidence) error {
+	a.events = append(a.events, evidence)
+	return a.err
+}
+
 type videoRecorderTestServer struct {
 	recordingv1.UnimplementedVideoRecordingServer
 	mu        sync.Mutex
@@ -171,7 +181,7 @@ func TestNewVideoRecorderClientRequiresAnExplicitTLSModeAndOrigin(t *testing.T) 
 
 func TestVideoRecorderPersistsOnlyAttributedInputMetadata(t *testing.T) {
 	server := &videoRecorderTestServer{ready: true}
-	client := newVideoRecorderTestClient(t, server)
+	client := newVideoRecorderTestClient(t, server).WithInputAudit(&videoRecorderTestAudit{})
 	evidence := proxycore.ScreenInputEvidence{SessionID: "session-input", Protocol: "rdp", AccountID: "account-1", ActorKind: "administrator", ActorUserID: "admin-1", TakeoverRequestID: "tak_123", TakeoverMode: "exclusive", Sequence: 7, Kind: "key", SHA256: strings.Repeat("a", 64)}
 	if err := client.RecordScreenInput(context.Background(), evidence); err != nil {
 		t.Fatalf("RecordScreenInput: %v", err)
@@ -364,5 +374,20 @@ func TestVideoRecorderRecordsAnOperatorPasteMarker(t *testing.T) {
 	if event.GetEventType() != "secret_paste_started" || event.GetSource() != "operator" || event.GetPasteBytes() != 12 ||
 		event.GetPasteSalt() != salt || event.GetPasteSha256() != sum || event.GetAccountId() != "account-1" {
 		t.Fatalf("unexpected marker: %+v", event)
+	}
+}
+
+func TestVideoRecorderDoesNotPersistInputWhenAuditIsUnavailable(t *testing.T) {
+	server := &videoRecorderTestServer{ready: true}
+	audit := &videoRecorderTestAudit{err: errors.New("audit unavailable")}
+	client := newVideoRecorderTestClient(t, server).WithInputAudit(audit)
+	evidence := proxycore.ScreenInputEvidence{SessionID: "session-input", Protocol: "vnc", AccountID: "account-1", ActorKind: "requester", ActorUserID: "requester-1", Sequence: 1, Kind: "key", SHA256: strings.Repeat("b", 64)}
+	if err := client.RecordScreenInput(context.Background(), evidence); !errors.Is(err, ErrVideoRecorderUnavailable) {
+		t.Fatalf("error=%v", err)
+	}
+	server.mu.Lock()
+	defer server.mu.Unlock()
+	if len(server.events) != 0 {
+		t.Fatalf("recorder persisted %d events without audit acknowledgement", len(server.events))
 	}
 }

@@ -32,6 +32,12 @@ type InstanceClient interface {
 	RevokeShadowAttachment(ctx context.Context, sessionID, requestID string) error
 }
 
+type TakeoverProxyInstanceClient interface {
+	PrepareTakeover(ctx context.Context, protocol, sessionID, requestID, adminID, requesterID, mode, leaseID string, ticketTTL time.Duration, deadline time.Time) (string, string, time.Time, error)
+	ActivateTakeover(ctx context.Context, sessionID, requestID, leaseID string) error
+	RevokeTakeover(ctx context.Context, protocol, sessionID, requestID, leaseID string) (bool, error)
+}
+
 type ScreenActorInstanceClient interface {
 	EstablishScreenSession(ctx context.Context, sessionID, requesterID, accountID, protocol, targetHost, targetUser, scopeToken string, ttl time.Duration, clipboard domain.ClipboardRights, screen domain.ScreenChoice) (string, string, error)
 }
@@ -106,6 +112,43 @@ func (p *ProxyPool) EstablishSession(ctx context.Context, sessionID, protocol, t
 		return "", "", fmt.Errorf("%s: %w", in.Name, err)
 	}
 	return endpoint, ticket, nil
+}
+
+// PrepareTakeover uses the same deterministic proxy owner that established the screen session.
+func (p *ProxyPool) PrepareTakeover(ctx context.Context, protocol, sessionID, requestID, adminID, requesterID, mode, leaseID string, ticketTTL time.Duration, deadline time.Time) (string, string, time.Time, error) {
+	in := p.selected(sessionID)
+	client, ok := in.Client.(TakeoverProxyInstanceClient)
+	if !ok {
+		return "", "", time.Time{}, fmt.Errorf("%s: proxy cannot prepare session takeover", in.Name)
+	}
+	ticket, endpoint, expires, err := client.PrepareTakeover(ctx, protocol, sessionID, requestID, adminID, requesterID, mode, leaseID, ticketTTL, deadline)
+	if err != nil {
+		return "", "", time.Time{}, fmt.Errorf("%s: %w", in.Name, err)
+	}
+	return ticket, endpoint, expires, nil
+}
+func (p *ProxyPool) ActivateTakeover(ctx context.Context, sessionID, requestID, leaseID string) error {
+	in := p.selected(sessionID)
+	client, ok := in.Client.(TakeoverProxyInstanceClient)
+	if !ok {
+		return fmt.Errorf("%s: proxy cannot activate session takeover", in.Name)
+	}
+	if err := client.ActivateTakeover(ctx, sessionID, requestID, leaseID); err != nil {
+		return fmt.Errorf("%s: %w", in.Name, err)
+	}
+	return nil
+}
+func (p *ProxyPool) RevokeTakeover(ctx context.Context, protocol, sessionID, requestID, leaseID string) (bool, error) {
+	in := p.selected(sessionID)
+	client, ok := in.Client.(TakeoverProxyInstanceClient)
+	if !ok {
+		return false, fmt.Errorf("%s: proxy cannot revoke session takeover", in.Name)
+	}
+	confirmed, err := client.RevokeTakeover(ctx, protocol, sessionID, requestID, leaseID)
+	if err != nil {
+		return false, fmt.Errorf("%s: %w", in.Name, err)
+	}
+	return confirmed, nil
 }
 
 // EstablishScreenSession binds the requester identity to the existing deterministic RDP/VNC

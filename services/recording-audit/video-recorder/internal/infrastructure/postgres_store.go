@@ -904,12 +904,12 @@ func validVideoEventRow(event domain.VideoRecordingEvent) bool {
 	case "secret_paste_started":
 		return event.Source == "operator" && event.PasteBytes >= 1 && event.PasteBytes <= 512 && lowerHexEvent(event.PasteSalt, 32) && lowerHexEvent(event.PasteSHA256, 64) && noInput
 	case "screen_input":
-		if (event.Source != "requester" && event.Source != "administrator") || event.ActorUserID == "" || len(event.ActorUserID) > 256 || event.ActorKind != event.Source ||
+		if (event.Source != "requester" && event.Source != "administrator" && event.Source != "system") || event.ActorUserID == "" || len(event.ActorUserID) > 256 || event.ActorKind != event.Source ||
 			event.InputSequence == 0 || event.InputSequence > uint64(^uint64(0)>>1) || (event.InputKind != "key" && event.InputKind != "pointer" && event.InputKind != "release_all" && event.InputKind != "resize") ||
 			!lowerHexEvent(event.InputSHA256, 64) || event.PasteBytes != 0 || event.PasteSalt != "" || event.PasteSHA256 != "" {
 			return false
 		}
-		if event.Source == "administrator" {
+		if event.Source == "administrator" || event.Source == "system" {
 			return event.TakeoverRequestID != "" && (event.TakeoverMode == "shared" || event.TakeoverMode == "exclusive")
 		}
 		if event.TakeoverRequestID == "" {

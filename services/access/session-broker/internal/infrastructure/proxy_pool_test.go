@@ -41,6 +41,12 @@ type fakeInstance struct {
 	shadowRevokes                        []string
 	shadowRenews                         []string
 	shadowEstablishes                    []string
+	takeoverPrepares                     []string
+	takeoverActivates                    []string
+	takeoverRevokes                      []string
+	takeoverPrepareErr                   error
+	takeoverActivateErr                  error
+	takeoverRevokeErr                    error
 }
 
 func (f *fakeInstance) EstablishSession(_ context.Context, sessionID, _, _, _, _ string, _ time.Duration, _ bool, _ domain.ClipboardRights, _ domain.ScreenChoice) (string, string, error) {
@@ -101,6 +107,31 @@ func (f *fakeInstance) RevokeShadowAttachment(_ context.Context, sessionID, requ
 	f.shadowRevokes = append(f.shadowRevokes, sessionID+":"+requestID)
 	return f.shadowRevokeErr
 }
+func (f *fakeInstance) PrepareTakeover(_ context.Context, protocol, sessionID, requestID, adminID, requesterID, mode, leaseID string, ttl time.Duration, deadline time.Time) (string, string, time.Time, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.takeoverPrepares = append(f.takeoverPrepares, sessionID+":"+requestID+":"+protocol+":"+mode)
+	if f.takeoverPrepareErr != nil {
+		return "", "", time.Time{}, f.takeoverPrepareErr
+	}
+	return "takeover-ticket-" + f.name, "https://" + f.name + ":8090/internal/v1/takeover-screen", time.Now().Add(ttl), nil
+}
+func (f *fakeInstance) ActivateTakeover(_ context.Context, sessionID, requestID, leaseID string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.takeoverActivates = append(f.takeoverActivates, sessionID+":"+requestID)
+	return f.takeoverActivateErr
+}
+func (f *fakeInstance) RevokeTakeover(_ context.Context, protocol, sessionID, requestID, leaseID string) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.takeoverRevokes = append(f.takeoverRevokes, sessionID+":"+requestID)
+	if f.takeoverRevokeErr != nil {
+		return false, f.takeoverRevokeErr
+	}
+	return true, nil
+}
+
 func (f *fakeInstance) ScreenEndpoint() string { return f.name + ":8090" }
 
 func (f *fakeInstance) RevokeSession(_ context.Context, sessionID string, _ time.Duration) error {
@@ -415,5 +446,27 @@ func TestProxyPool_ShadowAttachmentFailsClosedOnDeterministicOwnerPartitionAcros
 	}
 	if len(aBrokerB.shadowRevokes) != 1 || len(bBrokerB.shadowRevokes) != 0 {
 		t.Fatalf("revocation drifted from the deterministic owner: owner=%v non-owner=%v", aBrokerB.shadowRevokes, bBrokerB.shadowRevokes)
+	}
+}
+
+func TestProxyPool_TakeoverUsesSameDeterministicOwnerAcrossBrokerReplicas(t *testing.T) {
+	a1, b1 := &fakeInstance{name: "a"}, &fakeInstance{name: "b"}
+	b2, a2 := &fakeInstance{name: "b"}, &fakeInstance{name: "a"}
+	brokerA, brokerB := pool(t, a1, b1), pool(t, b2, a2)
+	sessionID := sessionForOwner([]string{"https://a:8085", "https://b:8085"}, 1)
+	ticket, endpoint, _, err := brokerA.PrepareTakeover(context.Background(), "rdp", sessionID, "tak-1", "admin-1", "requester-1", "exclusive", "lease-1", 15*time.Second, time.Now().Add(time.Minute))
+	if err != nil || ticket == "" || endpoint == "" {
+		t.Fatalf("ticket=%q endpoint=%q err=%v", ticket, endpoint, err)
+	}
+	if err := brokerA.ActivateTakeover(context.Background(), sessionID, "tak-1", "lease-1"); err != nil {
+		t.Fatal(err)
+	}
+	confirmed, err := brokerB.RevokeTakeover(context.Background(), "rdp", sessionID, "tak-1", "lease-1")
+	if err != nil || !confirmed {
+		t.Fatalf("confirmed=%v err=%v", confirmed, err)
+	}
+	if len(b1.takeoverPrepares) != 1 || len(b1.takeoverActivates) != 1 || len(b1.takeoverRevokes) != 0 || len(a1.takeoverPrepares) != 0 || len(a1.takeoverActivates) != 0 || len(a1.takeoverRevokes) != 0 ||
+		len(b2.takeoverPrepares) != 0 || len(b2.takeoverActivates) != 0 || len(b2.takeoverRevokes) != 1 || len(a2.takeoverPrepares) != 0 || len(a2.takeoverActivates) != 0 || len(a2.takeoverRevokes) != 0 {
+		t.Fatalf("takeover proxy affinity lost: A=(%+v,%+v) B=(%+v,%+v)", a1, b1, a2, b2)
 	}
 }
