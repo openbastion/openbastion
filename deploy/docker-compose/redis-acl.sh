@@ -5,10 +5,10 @@ umask 077
 acl_dir="${REDIS_ACL_DIR:-/acl}"
 username="${SSH_TERMINAL_REDIS_USERNAME:-openbastion}"
 password="${SSH_TERMINAL_REDIS_PASSWORD:-}"
-if [ -z "$password" ] && [ -n "${SSH_TERMINAL_REDIS_AUTH_PATH:-}" ]; then
-  password="$(cat "$SSH_TERMINAL_REDIS_AUTH_PATH")"
+if [ -z "$password" ] && [ -n "${SSH_TERMINAL_REDIS_CLIENT_FILE:-}" ]; then
+  password="$(cat "$SSH_TERMINAL_REDIS_CLIENT_FILE")"
 fi
-: "${password:?SSH_TERMINAL_REDIS_PASSWORD or SSH_TERMINAL_REDIS_AUTH_PATH is required}"
+: "${password:?SSH_TERMINAL_REDIS_PASSWORD or SSH_TERMINAL_REDIS_CLIENT_FILE is required}"
 namespace="${SSH_TERMINAL_REDIS_NAMESPACE:-openbastion:gateway:ssh-terminal}"
 case "$username" in *[!a-zA-Z0-9_-]*|'') echo "redis-acl: invalid username" >&2; exit 1 ;; esac
 case "$namespace" in *[!a-zA-Z0-9:_-]*|'') echo "redis-acl: invalid namespace" >&2; exit 1 ;; esac
@@ -23,10 +23,10 @@ printf 'user default off\nuser %s on >%s ~%s:* &%s:revocations +ping +get +set +
 if [ -n "${SHADOW_ATTACH_REDIS_PASSWORD:-}" ] || [ -n "${SHADOW_ATTACH_REDIS_NAMESPACE:-}" ]; then
   shadow_username="${SHADOW_ATTACH_REDIS_USERNAME:-openbastion-shadow}"
   shadow_password="${SHADOW_ATTACH_REDIS_PASSWORD:-}"
-  if [ -z "$shadow_password" ] && [ -n "${SHADOW_ATTACH_REDIS_AUTH_PATH:-}" ]; then
-    shadow_password="$(cat "$SHADOW_ATTACH_REDIS_AUTH_PATH")"
+  if [ -z "$shadow_password" ] && [ -n "${SHADOW_ATTACH_REDIS_CLIENT_FILE:-}" ]; then
+    shadow_password="$(cat "$SHADOW_ATTACH_REDIS_CLIENT_FILE")"
   fi
-  : "${shadow_password:?SHADOW_ATTACH_REDIS_PASSWORD or SHADOW_ATTACH_REDIS_AUTH_PATH is required}"
+  : "${shadow_password:?SHADOW_ATTACH_REDIS_PASSWORD or SHADOW_ATTACH_REDIS_CLIENT_FILE is required}"
   shadow_namespace="${SHADOW_ATTACH_REDIS_NAMESPACE:?SHADOW_ATTACH_REDIS_NAMESPACE is required}"
   case "$shadow_username" in *[!a-zA-Z0-9_-]*|'') echo "redis-acl: invalid Shadow username" >&2; exit 1 ;; esac
   case "$shadow_namespace" in *[!a-zA-Z0-9:_-]*|'') echo "redis-acl: invalid Shadow namespace" >&2; exit 1 ;; esac

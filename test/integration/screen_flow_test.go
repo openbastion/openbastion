@@ -180,7 +180,7 @@ func waitForShadowRedisReady(t *testing.T) {
 		t.Fatalf("load Shadow Redis client identity: %v", err)
 	}
 	client := redis.NewClient(&redis.Options{
-		Addr: address, Username: os.Getenv("SHADOW_ATTACH_REDIS_USERNAME"), Password: sensitiveTestEnv(t, "SHADOW_ATTACH_REDIS_PASSWORD", "SHADOW_ATTACH_REDIS_AUTH_PATH"),
+		Addr: address, Username: os.Getenv("SHADOW_ATTACH_REDIS_USERNAME"), Password: sensitiveTestEnv(t, "SHADOW_ATTACH_REDIS_PASSWORD", "SHADOW_ATTACH_REDIS_CLIENT_FILE"),
 		TLSConfig: &tls.Config{MinVersion: tls.VersionTLS13, ServerName: os.Getenv("SHADOW_ATTACH_REDIS_TLS_SERVER_NAME"), RootCAs: roots, Certificates: []tls.Certificate{certificate}},
 	})
 	defer client.Close()
@@ -378,8 +378,8 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 			value := os.Getenv(name)
 			if name == "SHADOW_ATTACH_REDIS_PASSWORD" || name == "SHADOW_ATTACH_REDIS_ENCRYPTION_KEY" {
 				value = sensitiveTestEnv(t, name, map[string]string{
-					"SHADOW_ATTACH_REDIS_PASSWORD":       "SHADOW_ATTACH_REDIS_AUTH_PATH",
-					"SHADOW_ATTACH_REDIS_ENCRYPTION_KEY": "SHADOW_ATTACH_REDIS_CIPHER_PATH",
+					"SHADOW_ATTACH_REDIS_PASSWORD":       "SHADOW_ATTACH_REDIS_CLIENT_FILE",
+					"SHADOW_ATTACH_REDIS_ENCRYPTION_KEY": "SHADOW_ATTACH_REDIS_DATA_FILE",
 				}[name])
 			}
 			if value == "" {
