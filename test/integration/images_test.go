@@ -83,6 +83,14 @@ func workflowImageInputIsDigestPinned(root, file, ref string) bool {
 		// console-session lifecycle. The service container starts before job steps,
 		// so every matrix image must be an immutable digest and the job must depend
 		// on the validation job that checks each version/profile against runtime-image.ref.
+		if ref == "${{ needs.validate.outputs.kerberos_image }}" {
+			return strings.Contains(content, "jobs:\n  validate:") &&
+				strings.Contains(content, "    outputs:\n      kerberos_image: ${{ steps.image_refs.outputs.kerberos_image }}") &&
+				strings.Contains(content, "  kerberos-runtime:\n    needs: validate") &&
+				strings.Contains(content, "KERBEROS_IMAGE: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:") &&
+				strings.Contains(content, `check-windows-runtime-image-ref.sh "$ref_file" "$KERBEROS_IMAGE" kerberos "$GITHUB_SHA"`) &&
+				strings.Contains(content, `echo "kerberos_image=$KERBEROS_IMAGE" >> "$GITHUB_OUTPUT"`)
+		}
 		if ref != "${{ matrix.image }}" ||
 			!strings.Contains(content, "jobs:\n  validate:") ||
 			!strings.Contains(content, "  windows-runtime:\n    needs: validate") ||
@@ -158,5 +166,67 @@ func TestWindowsRDPWorkflowArtifactsExcludePerRunSecrets(t *testing.T) {
 	if !strings.Contains(workflow, `find "$RUNNER_TEMP/windows/shared" -mindepth 1 -maxdepth 1 -type f`) ||
 		!strings.Contains(workflow, `windows/shared/rdp-events/.`) {
 		t.Fatal("legacy Windows diagnostics must copy root-level files and rdp-events only, excluding shared/run")
+	}
+}
+
+func TestWindowsKerberosRuntimeWorkflowConsumesAndCleansPerRunSecrets(t *testing.T) {
+	content, err := os.ReadFile(filepath.Join(repoRoot(t), ".github/workflows/windows-rdp.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	workflow := string(content)
+	for _, required := range []string{
+		"kerberos-runtime:\n    needs: validate",
+		"foreach ($file in (Get-ChildItem test/integration/testdata/rdp/windows/oem/*.ps1)) {",
+		"Verify the guest consumed its per-run secrets",
+		`docker exec "$WINDOWS_SERVICE_ID" sh -c 'test -d /shared/run && find /shared/run -mindepth 1 -maxdepth 1 -print -quit | grep -q .'`,
+		`"$RUNNER_TEMP/windows/kerberos-auth"`,
+		`rm -rf "$RUNNER_TEMP/windows/shared/run"`,
+	} {
+		if !strings.Contains(workflow, required) {
+			t.Errorf("Kerberos runtime workflow must include %q", required)
+		}
+	}
+}
+
+func TestWindowsRunSetupUsesDomainOperatorForKerberosClones(t *testing.T) {
+	content, err := os.ReadFile(filepath.Join(repoRoot(t), "test/integration/testdata/rdp/windows/oem/run-setup.ps1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := string(content)
+	for _, required := range []string{
+		`if (Test-Path -LiteralPath 'C:\OEM\domain') {`,
+		`Import-Module ActiveDirectory -ErrorAction Stop`,
+		`New-ADUser -Name 'operator' -SamAccountName 'operator'`,
+		`Set-ADAccountPassword -Identity 'operator' -Reset`,
+		`-KerberosEncryptionType AES128, AES256`,
+		`Add-ADGroupMember -Identity $requiredGroup -Members 'operator'`,
+		`Set-LocalUser -Name 'operator' -Password`,
+	} {
+		if !strings.Contains(script, required) {
+			t.Errorf("Kerberos clone run setup must include %q", required)
+		}
+	}
+}
+
+func TestWindowsFreeRDPDiagnosticsDoNotBreakPipe(t *testing.T) {
+	content, err := os.ReadFile(filepath.Join(repoRoot(t), ".github/workflows/windows-rdp.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	workflow := string(content)
+	if !strings.Contains(workflow, `grep -E -i "error|fail|connect|mcs|gcc|nego|nla|credssp|exit status" | sed -n '1,80p'`) {
+		t.Fatal("FreeRDP diagnostics must consume the complete log instead of piping grep into head (SIGPIPE under pipefail)")
+	}
+}
+
+func TestWindowsRunSetupDoesNotUseSmartQuotesInPowerShellStrings(t *testing.T) {
+	content, err := os.ReadFile(filepath.Join(repoRoot(t), "test/integration/testdata/rdp/windows/oem/run-setup.ps1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.ContainsRune(string(content), '\u2019') || strings.ContainsRune(string(content), '\u2018') {
+		t.Fatal("run-setup.ps1 must not use smart quotes, which PowerShell treats as string delimiters")
 	}
 }
