@@ -59,6 +59,49 @@ class PreflightTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "RESTORE_DATABASE_URL"):
             PREFLIGHT.validate({"S3_RESTORE_SECRET_KEY": "never-print-this"})
 
+
+    def test_valid_static_configuration_passes_without_report_private_key(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            transit = root / "transit.token"
+            transit.write_text("token", encoding="utf-8")
+            os.chmod(transit, 0o600)
+            manifest = root / "manifest.json"
+            manifest.write_text(
+                '{"schema_version":"1","manifest_id":"m1","created_at":"now",'
+                '"created_by":"test","postgresql":{},"object_store":{},'
+                '"objects":[{}],"external_proofs":[{}],"key_versions":[{}],"signature":{}}',
+                encoding="utf-8",
+            )
+            public_key = root / "manifest.pub.hex"
+            public_key.write_text("a" * 64, encoding="ascii")
+            values = {
+                "RESTORE_DATABASE_URL": "postgresql://restore:secret@db:5432/restore?sslmode=verify-full",
+                "S3_ENDPOINT": "https://s3.example.test",
+                "S3_BUCKET": "restore-bucket",
+                "S3_RESTORE_ACCESS_KEY": "access",
+                "S3_RESTORE_SECRET_KEY": "secret",
+                "AUDIT_URL": "https://audit.example.test",
+                "TRANSIT_ADDR": "https://transit.example.test",
+                "TRANSIT_KEY": "video-key",
+                "TRANSIT_TOKEN_FILE": str(transit),
+                "RESTORE_POSTGRES_BACKUP_ID": "backup-1",
+                "RESTORE_POSTGRES_SYSTEM_ID": "123456789",
+                "RESTORE_POSTGRES_WAL_START": "0/100",
+                "RESTORE_POSTGRES_WAL_END": "0/200",
+                "RESTORE_POSTGRES_SCHEMA_VERSION": "001",
+                "RESTORE_OBJECT_PROVIDER": "s3",
+                "RESTORE_OBJECT_BUCKET": "restore-bucket",
+                "RESTORE_OBJECT_BACKUP_ID": "objects-1",
+                "RESTORE_OBJECT_REPLICATION_POINT": "replication-1",
+                "RESTORE_REPORT_SIGNING_KEY_ID": "report-key",
+                "RESTORE_TEST_MANIFEST_FILE": str(manifest),
+                "RESTORE_TEST_MANIFEST_PUBLIC_KEY_FILE": str(public_key),
+            }
+            checks = PREFLIGHT.validate(values)
+            self.assertIn("manifest_public_key_encoding", checks)
+            self.assertNotIn("key_file_permissions_and_encoding", checks)
+
     def test_report_signing_key_is_generated_by_the_integration_test(self):
         self.assertNotIn("RESTORE_REPORT_PRIVATE_KEY_FILE", PREFLIGHT.REQUIRED_VALUES)
         self.assertNotIn("RESTORE_REPORT_PRIVATE_KEY_FILE", PREFLIGHT.PRIVATE_FILES)
