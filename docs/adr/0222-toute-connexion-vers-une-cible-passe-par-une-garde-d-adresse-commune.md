@@ -1,6 +1,6 @@
 # ADR-0222 — Toute connexion vers une cible passe par une garde d'adresse commune, appliquée après la résolution
 
-**Statut** `Proposé` · 22 décembre 2026. Aucune mise en œuvre avant l'accord du propriétaire. Annoncé sous le numéro provisoire 0221 dans `docs/analysis/`, pris depuis par la restauration vidéo.
+**Statut** `Accepté` · 22 décembre 2026, par le propriétaire. Mise en œuvre non commencée. Annoncé sous le numéro provisoire 0221 dans `docs/analysis/`, pris depuis par la restauration vidéo.
 
 **Contexte** — GAP-013 (`docs/security/known-limitations.md`). L'adresse d'une cible vient du Vault et son identité est épinglée (ADR-0039, ADR-0048) : le secret ne part donc pas vers un inconnu. Mais la socket, elle, s'ouvre sans contrôle. Un compte dont l'hôte est ou se résout en `127.0.0.1`, `169.254.169.254` ou un service interne fait du proxy un point de sondage.
 
@@ -64,9 +64,9 @@ La garde des tunnels ne peut pas être généralisée telle quelle. Exécutée s
 - **Un processus tiers qui ouvre seul la socket** (Vauban) : une pièce de plus, pour un contrôle fait au même moment.
 - **Seulement une règle réseau** : reste recommandée, mais n'existe pas partout et n'écrit rien à l'audit.
 
-**À décider par le propriétaire**
+**Décidé par le propriétaire le 22 décembre 2026**
 
-| Question | Proposition (renversable) |
+| Question | Réponse |
 |---|---|
-| `100.64.0.0/10` refusé par défaut ? | oui, comme les tunnels depuis ADR-0204 |
+| `100.64.0.0/10` refusé par défaut ? | oui, comme les tunnels depuis ADR-0204 ; exception par `TARGET_ALLOWED_CIDRS` |
 | Couvrir le Password Vault dans le même incrément ? | oui : c'est le service qui a le plus à perdre |
