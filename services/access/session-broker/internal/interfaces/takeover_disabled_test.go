@@ -18,6 +18,10 @@ func TestTakeoverHTTP_FailsClosedWithoutOperationalService(t *testing.T) {
 		{name: "step-up", method: http.MethodPost, path: "/sessions/sess/takeover-step-up"},
 		{name: "request", method: http.MethodPost, path: "/sessions/sess/takeover-requests"},
 		{name: "current", method: http.MethodGet, path: "/sessions/sess/takeover-requests?callerId=admin"},
+		{name: "notification-ack", method: http.MethodPost, path: "/sessions/sess/takeover-requests/tak_0123456789abcdef0123456789abcdef/notification-ack"},
+		{name: "start", method: http.MethodPost, path: "/sessions/sess/takeover-requests/tak_0123456789abcdef0123456789abcdef/start"},
+		{name: "decision", method: http.MethodPost, path: "/sessions/sess/takeover-requests/tak_0123456789abcdef0123456789abcdef/decision"},
+		{name: "restore", method: http.MethodPost, path: "/sessions/sess/takeover-requests/tak_0123456789abcdef0123456789abcdef/restore"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := httptest.NewRecorder()

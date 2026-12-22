@@ -2331,6 +2331,48 @@ paths:
         "409": { description: Demande déjà décidée ou close }
         "503": { description: Audit ou stockage indisponible }
 
+  /sessions/{sessionId}/takeover-requests/{requestId}/notification-ack:
+    parameters:
+      - $ref: "#/components/parameters/SessionId"
+      - name: requestId
+        in: path
+        required: true
+        schema: { type: string, minLength: 1, maxLength: 128 }
+    post:
+      tags: [sessions]
+      operationId: acknowledgeSessionTakeoverNotification
+      summary: Confirme la livraison de la bannière persistante au demandeur
+      description: >
+        Réservé au demandeur. Disponible uniquement si la politique du compte autorise
+        explicitement le mode notification-only ; cet accusé n'est pas un consentement.
+      responses:
+        "200": { description: Livraison confirmée et projection mise à jour }
+        "403": { description: Politique ou identité du demandeur refusée }
+        "409": { description: Demande dans un état incompatible }
+        "503": { description: Audit ou stockage indisponible }
+
+  /sessions/{sessionId}/takeover-requests/{requestId}/start:
+    parameters:
+      - $ref: "#/components/parameters/SessionId"
+      - name: requestId
+        in: path
+        required: true
+        schema: { type: string, minLength: 1, maxLength: 128 }
+    post:
+      tags: [sessions]
+      operationId: startSessionTakeover
+      summary: Prépare puis active le canal administrateur après acquittement d'audit
+      description: >
+        Réservé à l'administrateur de la demande approuvée. Le ticket proxy est une
+        capacité éphémère destinée exclusivement à la Gateway et ne doit jamais être
+        transmis au navigateur ni journalisé. Le proxy est préparé sans entrée, l'audit
+        session.takeover_started est acquitté, puis le proxy active le lease.
+      responses:
+        "200": { description: Ticket proxy à usage unique destiné à la Gateway }
+        "403": { description: Droit ou identité refusée }
+        "409": { description: Demande non approuvée ou session inactive }
+        "503": { description: Proxy, audit ou stockage indisponible ; aucune capacité rendue }
+
   /sessions/{sessionId}/takeover-requests/{requestId}/restore:
     parameters:
       - $ref: "#/components/parameters/SessionId"
@@ -2344,9 +2386,11 @@ paths:
       summary: Restitue immédiatement le contrôle au demandeur
       description: >
         Uniquement le demandeur ou l'administrateur de la demande peut confirmer
-        la restitution. Le serveur écrit l'événement de fin avant de confirmer.
+        la restitution. Le proxy doit confirmer la fermeture du canal administrateur et le
+        rétablissement des entrées du demandeur avant que le Broker écrive l'événement terminal
+        et réponde positivement. Une fermeture UI seule ne vaut jamais restitution.
       responses:
-        "200": { description: Contrôle restitué ou déjà restitué }
+        "200": { description: Restitution confirmée par le proxy et enregistrée par le Broker }
         "403": { description: Appelant étranger à la demande }
         "409": { description: Demande déjà close }
         "503": { description: Audit ou stockage indisponible }

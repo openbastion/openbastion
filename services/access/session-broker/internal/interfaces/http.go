@@ -306,6 +306,24 @@ func (s *HTTPServer) handleSessionItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if sessionID, tail, ok := strings.Cut(rest, "/takeover-requests/"); ok && strings.HasSuffix(tail, "/notification-ack") {
+		requestID, valid := strings.CutSuffix(tail, "/notification-ack")
+		if !valid || sessionID == "" || requestID == "" || r.Method != http.MethodPost {
+			http.Error(w, "invalid takeover notification route", http.StatusBadRequest)
+			return
+		}
+		s.handleTakeoverNotificationAck(w, r, sessionID, requestID)
+		return
+	}
+	if sessionID, tail, ok := strings.Cut(rest, "/takeover-requests/"); ok && strings.HasSuffix(tail, "/start") {
+		requestID, valid := strings.CutSuffix(tail, "/start")
+		if !valid || sessionID == "" || requestID == "" || r.Method != http.MethodPost {
+			http.Error(w, "invalid takeover start route", http.StatusBadRequest)
+			return
+		}
+		s.handleTakeoverStart(w, r, sessionID, requestID)
+		return
+	}
 	if sessionID, tail, ok := strings.Cut(rest, "/takeover-requests/"); ok && strings.HasSuffix(tail, "/restore") {
 		requestID, valid := strings.CutSuffix(tail, "/restore")
 		if !valid || sessionID == "" || requestID == "" || r.Method != http.MethodPost {

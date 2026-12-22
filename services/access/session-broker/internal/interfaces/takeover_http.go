@@ -7,6 +7,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"time"
 
 	"github.com/openbastion/openbastion/services/access/session-broker/internal/application"
 	"github.com/openbastion/openbastion/services/access/session-broker/internal/domain"
@@ -17,6 +18,8 @@ type TakeoverApplication interface {
 	Request(ctx context.Context, input application.TakeoverRequestInput) (*domain.TakeoverRequest, error)
 	Decide(ctx context.Context, actorID, sessionID, requestID, decision string) (bool, error)
 	Restore(ctx context.Context, actorID, sessionID, requestID string) (bool, error)
+	StartTakeover(ctx context.Context, actorID string, actorRoles []string, sessionID, requestID string) (application.TakeoverAttachCapability, error)
+	AcknowledgeNotification(ctx context.Context, actorID, sessionID, requestID string) (bool, error)
 	Current(ctx context.Context, actorID, sessionID string) (*domain.TakeoverRequest, error)
 }
 
@@ -178,6 +181,64 @@ func (s *HTTPServer) handleTakeoverDecision(w http.ResponseWriter, r *http.Reque
 		writeTakeoverError(w, err)
 		return
 	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]bool{"changed": changed})
+}
+
+func (s *HTTPServer) handleTakeoverStart(w http.ResponseWriter, r *http.Request, sessionID, requestID string) {
+	if s.takeover == nil {
+		http.Error(w, "takeover unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	var body takeoverStepUpBody
+	dec := json.NewDecoder(io.LimitReader(r.Body, 4<<10))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&body); err != nil || body.CallerID == "" {
+		http.Error(w, "invalid takeover start body", http.StatusBadRequest)
+		return
+	}
+	var extra any
+	if err := dec.Decode(&extra); err != io.EOF {
+		http.Error(w, "invalid takeover start body", http.StatusBadRequest)
+		return
+	}
+	capability, err := s.takeover.StartTakeover(r.Context(), body.CallerID, body.ActorRoles, sessionID, requestID)
+	if err != nil {
+		writeTakeoverError(w, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"requestId": capability.RequestID, "proxyEndpoint": capability.ProxyEndpoint, "proxyTicket": capability.ProxyTicket, "expiresAt": capability.ExpiresAt.UTC().Format(time.RFC3339Nano)})
+}
+
+func (s *HTTPServer) handleTakeoverNotificationAck(w http.ResponseWriter, r *http.Request, sessionID, requestID string) {
+	if s.takeover == nil {
+		http.Error(w, "takeover unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var body takeoverStepUpBody
+	dec := json.NewDecoder(io.LimitReader(r.Body, 4<<10))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&body); err != nil || body.CallerID == "" {
+		http.Error(w, "invalid takeover notification acknowledgement", http.StatusBadRequest)
+		return
+	}
+	var extra any
+	if err := dec.Decode(&extra); err != io.EOF {
+		http.Error(w, "invalid takeover notification acknowledgement", http.StatusBadRequest)
+		return
+	}
+	changed, err := s.takeover.AcknowledgeNotification(r.Context(), body.CallerID, sessionID, requestID)
+	if err != nil {
+		writeTakeoverError(w, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]bool{"changed": changed})
 }
