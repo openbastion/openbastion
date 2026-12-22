@@ -93,6 +93,7 @@ jobs:
           WINDOWS_IMAGE: clone
         run: |
           bash test/integration/testdata/rdp/windows/prepare.sh "$RUNNER_TEMP/windows" 16 none en-US "${{ matrix.version }}"
+          rm -f "$RUNNER_TEMP/windows/compose.env"
       - name: Transfer the ephemeral setup material to the Windows service
         env:
           WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}

@@ -175,6 +175,7 @@ jobs:
           # The service image already contains the selected installation keyboard profile.
           # prepare.sh generates only this run's secrets and its one-time session request.
           bash test/integration/testdata/rdp/windows/prepare.sh "$RUNNER_TEMP/windows" "${{ matrix.depth }}" "${{ matrix.session }}" en-US "${{ matrix.version }}"
+          rm -f "$RUNNER_TEMP/windows/compose.env"
           sed -i "s/^RDP_WINDOWS_KEYBOARD=.*/RDP_WINDOWS_KEYBOARD=$KEYBOARD/" "$RUNNER_TEMP/windows/test.env"
           # Console clones need one extra Windows reboot to open the per-run operator desktop.
           # Give that two-stage startup more room than the no-session clone baseline.
@@ -580,7 +581,9 @@ jobs:
       - name: Prepare per-run RDP and Kerberos credentials
         env:
           WINDOWS_IMAGE: clone
-        run: bash test/integration/testdata/rdp/windows/prepare.sh "$RUNNER_TEMP/windows" 16 none en-US 2022 kerberos
+        run: |
+          bash test/integration/testdata/rdp/windows/prepare.sh "$RUNNER_TEMP/windows" 16 none en-US 2022 kerberos
+          rm -f "$RUNNER_TEMP/windows/compose.env"
       - name: Transfer the ephemeral setup material to the Windows service
         env:
           WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
@@ -776,6 +779,7 @@ jobs:
         run: |
           set -euo pipefail
           bash test/integration/testdata/rdp/windows/prepare.sh "$RUNNER_TEMP/windows" 16 none en-US 2022
+          rm -f "$RUNNER_TEMP/windows/compose.env"
           # The licensing role is already installed in the immutable image; this flag selects its interop test.
           echo RDP_WINDOWS_RDSH=1 >> "$RUNNER_TEMP/windows/test.env"
       - name: Transfer the ephemeral setup material to the Windows service
