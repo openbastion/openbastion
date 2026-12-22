@@ -68,7 +68,7 @@ services:
     network_mode: none
 
   redis:
-    image: redis:8.0-alpine@sha256:5f61955be8ab2ccee9372b84ae4d4da2e2b156f87281e3f218544055e7ee04d4
+    image: redis:8.12-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
     restart: unless-stopped
     user: "999:1000"
     mem_limit: 256m
@@ -330,7 +330,7 @@ services:
 
   seaweedfs:
     profiles: [recording]
-    image: chrislusf/seaweedfs:4.56@sha256:01e431db4f26c46be5c9a038e52931e7a067066b4d1fa3cbf08f720481f8466d
+    image: chrislusf/seaweedfs:4.57@sha256:ac75168c58bd25cb9a01ae7e41647373c53a20894ed5696f3aa2d17f12a29e6f
     restart: unless-stopped
     user: "1000:1000"
     read_only: true

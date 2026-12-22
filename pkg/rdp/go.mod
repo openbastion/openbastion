@@ -7,7 +7,7 @@ require (
 	github.com/go-krb5/x v0.4.1
 	github.com/openbastion/openbastion/pkg/screenstream v0.0.0
 	github.com/openbastion/openbastion/pkg/tlspin v0.0.0
-	golang.org/x/crypto v0.60.0
+	golang.org/x/crypto v0.61.0
 )
 
 require (
