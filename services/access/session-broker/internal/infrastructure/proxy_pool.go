@@ -32,6 +32,10 @@ type InstanceClient interface {
 	RevokeShadowAttachment(ctx context.Context, sessionID, requestID string) error
 }
 
+type ScreenActorInstanceClient interface {
+	EstablishScreenSession(ctx context.Context, sessionID, requesterID, accountID, protocol, targetHost, targetUser, scopeToken string, ttl time.Duration, clipboard domain.ClipboardRights, screen domain.ScreenChoice) (string, string, error)
+}
+
 type BrowserSFTPInstanceClient interface {
 	EstablishSessionWithBrowserSFTPPolicy(ctx context.Context, sessionID, protocol, targetHost, targetUser, scopeToken string, ttl time.Duration, breakGlass bool, clipboard domain.ClipboardRights, screen domain.ScreenChoice, policy domain.BrowserSFTPPolicy) (string, string, error)
 }
@@ -99,6 +103,24 @@ func (p *ProxyPool) EstablishSession(ctx context.Context, sessionID, protocol, t
 		if errors.Is(err, domain.ErrRecordingUnavailable) {
 			return "", "", err
 		}
+		return "", "", fmt.Errorf("%s: %w", in.Name, err)
+	}
+	return endpoint, ticket, nil
+}
+
+// EstablishScreenSession binds the requester identity to the existing deterministic RDP/VNC
+// owner before any browser ticket is issued. No fallback to an un-attributed establishment exists.
+func (p *ProxyPool) EstablishScreenSession(ctx context.Context, sessionID, requesterID, accountID, protocol, targetHost, targetUser, scopeToken string, ttl time.Duration, clipboard domain.ClipboardRights, screen domain.ScreenChoice) (string, string, error) {
+	if requesterID == "" || accountID == "" || (protocol != "rdp" && protocol != "vnc") {
+		return "", "", fmt.Errorf("invalid screen requester binding")
+	}
+	in := p.selected(sessionID)
+	client, ok := in.Client.(ScreenActorInstanceClient)
+	if !ok {
+		return "", "", fmt.Errorf("%s: proxy cannot bind screen requester identity", in.Name)
+	}
+	endpoint, ticket, err := client.EstablishScreenSession(ctx, sessionID, requesterID, accountID, protocol, targetHost, targetUser, scopeToken, ttl, clipboard, screen)
+	if err != nil {
 		return "", "", fmt.Errorf("%s: %w", in.Name, err)
 	}
 	return endpoint, ticket, nil

@@ -53,7 +53,7 @@ func TestReadyReportsTheRecorderDependencyUsedBySessionAdmission(t *testing.T) {
 func TestEstablishSessionIssuesOneUseVNCOnlyTicket(t *testing.T) {
 	s := testHTTPServer(readyGate{})
 	w := httptest.NewRecorder()
-	r := httptest.NewRequest(http.MethodPost, "/internal/v1/establish-session", strings.NewReader(`{"session_id":"s1","vault_scope_token":"scope-secret","protocol":"vnc","ttl_seconds":60}`))
+	r := httptest.NewRequest(http.MethodPost, "/internal/v1/establish-session", strings.NewReader(`{"actor_id":"requester","account_id":"account-1","session_id":"s1","vault_scope_token":"scope-secret","protocol":"vnc","ttl_seconds":60}`))
 	s.establish(w, r)
 	if w.Code != http.StatusOK {
 		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
@@ -79,13 +79,13 @@ func TestEstablishSessionIssuesOneUseVNCOnlyTicket(t *testing.T) {
 func TestEstablishSessionRefusesRDPAndRecorderOutageBeforeTicket(t *testing.T) {
 	s := testHTTPServer(readyGate{})
 	w := httptest.NewRecorder()
-	s.establish(w, httptest.NewRequest(http.MethodPost, "/internal/v1/establish-session", strings.NewReader(`{"session_id":"s1","vault_scope_token":"scope","protocol":"rdp","ttl_seconds":60}`)))
+	s.establish(w, httptest.NewRequest(http.MethodPost, "/internal/v1/establish-session", strings.NewReader(`{"actor_id":"requester","account_id":"account-1","session_id":"s1","vault_scope_token":"scope","protocol":"rdp","ttl_seconds":60}`)))
 	if w.Code != http.StatusConflict {
 		t.Fatalf("RDP status=%d body=%s", w.Code, w.Body.String())
 	}
 	w = httptest.NewRecorder()
 	s.gate = readyGate{err: context.DeadlineExceeded}
-	s.establish(w, httptest.NewRequest(http.MethodPost, "/internal/v1/establish-session", strings.NewReader(`{"session_id":"s2","vault_scope_token":"scope","protocol":"vnc","ttl_seconds":60}`)))
+	s.establish(w, httptest.NewRequest(http.MethodPost, "/internal/v1/establish-session", strings.NewReader(`{"actor_id":"requester","account_id":"account-1","session_id":"s2","vault_scope_token":"scope","protocol":"vnc","ttl_seconds":60}`)))
 	if w.Code != http.StatusServiceUnavailable {
 		t.Fatalf("recorder outage status=%d body=%s", w.Code, w.Body.String())
 	}
@@ -99,7 +99,7 @@ func TestEstablishSessionRefusesRDPAndRecorderOutageBeforeTicket(t *testing.T) {
 func TestEstablishSessionIssuesAnRDPTicketWhenRDPIsOn(t *testing.T) {
 	s := testHTTPServer(readyGate{}).WithRDP(&engine.RDPCodec{TLSRoots: x509.NewCertPool()})
 	w := httptest.NewRecorder()
-	s.establish(w, httptest.NewRequest(http.MethodPost, "/internal/v1/establish-session", strings.NewReader(`{"session_id":"r1","vault_scope_token":"scope","protocol":"rdp","ttl_seconds":60}`)))
+	s.establish(w, httptest.NewRequest(http.MethodPost, "/internal/v1/establish-session", strings.NewReader(`{"actor_id":"requester","account_id":"account-1","session_id":"r1","vault_scope_token":"scope","protocol":"rdp","ttl_seconds":60}`)))
 	if w.Code != http.StatusOK {
 		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
 	}
@@ -112,7 +112,7 @@ func TestEstablishSessionIssuesAnRDPTicketWhenRDPIsOn(t *testing.T) {
 		t.Fatalf("pending=%#v err=%v", pending, err)
 	}
 	w = httptest.NewRecorder()
-	s.establish(w, httptest.NewRequest(http.MethodPost, "/internal/v1/establish-session", strings.NewReader(`{"session_id":"r2","vault_scope_token":"scope","protocol":"spice","ttl_seconds":60}`)))
+	s.establish(w, httptest.NewRequest(http.MethodPost, "/internal/v1/establish-session", strings.NewReader(`{"actor_id":"requester","account_id":"account-1","session_id":"r2","vault_scope_token":"scope","protocol":"spice","ttl_seconds":60}`)))
 	if w.Code != http.StatusConflict {
 		t.Fatalf("an unknown protocol: status=%d", w.Code)
 	}

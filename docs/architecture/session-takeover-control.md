@@ -15,9 +15,10 @@ preuves de bout en bout ne sont pas présentes.
 3. Le ticket de prise en main est opaque, à usage unique, lié à `session_id`, `request_id`,
    `admin_user_id`, `protocol`, `mode`, `lease_id` et à une échéance UTC. Il ne va jamais au
    navigateur ; la Gateway l'échange contre un ticket WebSocket de courte durée.
-4. Toute entrée est validée, normalisée et attribuée côté proxy à partir de l'identité de la
-   connexion WebSocket authentifiée. Les champs `actor_id` reçus du navigateur sont ignorés et
-   refusés s'ils sont présents.
+4. L'admission RDP/VNC porte le `requester_user_id` et `account_id` résolus par le Broker dans le
+   ticket proxy à usage unique. Toute entrée est attribuée côté proxy à partir de cette identité
+   pour le canal initial, ou du ticket d'attachement administrateur consommé pour le canal takeover.
+   Les champs `actor_id` reçus du navigateur sont ignorés et refusés s'ils sont présents.
 5. En mode `shared`, les entrées du demandeur et de l'administrateur sont admises et sérialisées
    par le proxy. En mode `exclusive`, seules les entrées de l'administrateur sont admises ; les
    entrées du demandeur sont rejetées sans être transmises à la cible. Les événements refusés sont

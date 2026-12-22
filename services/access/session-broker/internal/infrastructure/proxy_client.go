@@ -65,6 +65,15 @@ func (c *ProxyClientHTTPClient) EstablishSession(ctx context.Context, sessionID,
 	return c.establishSessionWithPolicies(ctx, sessionID, protocol, targetHost, targetUser, scopeToken, ttl, breakGlass, clipboard, screen, domain.BrowserSFTPPolicy{}, "", "", false, sshtunnel.Policy{})
 }
 
+// EstablishScreenSession binds the requester and account identities to the RDP/VNC admission
+// ticket. Those identities are resolved by the Broker and become the provenance of requester input.
+func (c *ProxyClientHTTPClient) EstablishScreenSession(ctx context.Context, sessionID, requesterID, accountID, protocol, targetHost, targetUser, scopeToken string, ttl time.Duration, clipboard domain.ClipboardRights, screen domain.ScreenChoice) (string, string, error) {
+	if requesterID == "" || accountID == "" || (protocol != "rdp" && protocol != "vnc") {
+		return "", "", fmt.Errorf("invalid screen requester identity")
+	}
+	return c.establishSessionWithPolicies(ctx, sessionID, protocol, targetHost, targetUser, scopeToken, ttl, false, clipboard, screen, domain.BrowserSFTPPolicy{}, requesterID, accountID, false, sshtunnel.Policy{})
+}
+
 func (c *ProxyClientHTTPClient) EstablishSessionWithBrowserSFTPPolicy(ctx context.Context, sessionID, protocol, targetHost, targetUser, scopeToken string, ttl time.Duration, breakGlass bool, clipboard domain.ClipboardRights, screen domain.ScreenChoice, policy domain.BrowserSFTPPolicy) (string, string, error) {
 	if protocol != "ssh" || (!policy.UploadEnabled && !policy.DownloadEnabled) {
 		return "", "", fmt.Errorf("invalid browser SFTP policy for proxy establishment")

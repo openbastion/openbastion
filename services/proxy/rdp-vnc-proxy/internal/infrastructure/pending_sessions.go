@@ -14,6 +14,8 @@ var ErrInvalidScreenTicket = errors.New("rdp-vnc-proxy: connection ticket is unk
 
 type PendingScreenSession struct {
 	SessionID  string
+	ActorID    string // requester identity resolved by the Session Broker; never browser supplied
+	AccountID  string
 	ScopeToken string
 	Protocol   screenstream.Protocol
 	ExpiresAt  time.Time

@@ -37,6 +37,19 @@ func (r *ProtocolProxyRouter) EstablishSession(ctx context.Context, sessionID, p
 	return pool.EstablishSession(ctx, sessionID, protocol, targetHost, targetUser, scopeToken, ttl, breakGlass, clipboard, screen)
 }
 
+// EstablishScreenSession routes RDP/VNC to the screen pool and requires a proxy client that
+// persists the server-resolved requester identity in its one-use screen ticket.
+func (r *ProtocolProxyRouter) EstablishScreenSession(ctx context.Context, sessionID, requesterID, accountID, protocol, targetHost, targetUser, scopeToken string, ttl time.Duration, clipboard domain.ClipboardRights, screen domain.ScreenChoice) (string, string, error) {
+	if protocol != "rdp" && protocol != "vnc" {
+		return "", "", fmt.Errorf("screen actor binding is not supported for protocol %q", protocol)
+	}
+	pool := r.pools["vnc"]
+	if pool == nil {
+		return "", "", fmt.Errorf("RDP/VNC screen proxy pool unavailable")
+	}
+	return pool.EstablishScreenSession(ctx, sessionID, requesterID, accountID, protocol, targetHost, targetUser, scopeToken, ttl, clipboard, screen)
+}
+
 // SupportsBrowserSFTPPolicy checks the SSH pool's deterministic owner.
 func (r *ProtocolProxyRouter) SupportsBrowserSFTPPolicy(sessionID string) bool {
 	pool := r.pools["ssh"]

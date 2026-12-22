@@ -137,6 +137,8 @@ func (f *fakeAccountLookup) GetAccount(ctx context.Context, accountID string) (s
 }
 
 type fakeProxyClient struct {
+	lastScreenRequesterID      string
+	lastScreenAccountID        string
 	calls                      int
 	lastScopeToken             string
 	lastTargetHost             string
@@ -223,6 +225,11 @@ func (f *fakeProxyClient) InjectVaultSecret(_ context.Context, protocol, session
 func (f *fakeProxyClient) EstablishSessionWithBrowserSFTPPolicy(ctx context.Context, sessionID, protocol, targetHost, targetUser, scopeToken string, ttl time.Duration, breakGlass bool, clipboard domain.ClipboardRights, screen domain.ScreenChoice, policy domain.BrowserSFTPPolicy) (string, string, error) {
 	f.lastBrowserSFTPPolicy = policy
 	return f.EstablishSession(ctx, sessionID, protocol, targetHost, targetUser, scopeToken, ttl, breakGlass, clipboard, screen)
+}
+
+func (f *fakeProxyClient) EstablishScreenSession(ctx context.Context, sessionID, requesterID, accountID, protocol, targetHost, targetUser, scopeToken string, ttl time.Duration, clipboard domain.ClipboardRights, screen domain.ScreenChoice) (string, string, error) {
+	f.lastScreenRequesterID, f.lastScreenAccountID = requesterID, accountID
+	return f.EstablishSession(ctx, sessionID, protocol, targetHost, targetUser, scopeToken, ttl, false, clipboard, screen)
 }
 
 func (f *fakeProxyClient) EstablishSession(ctx context.Context, sessionID, protocol, targetHost, targetUser, scopeToken string, ttl time.Duration, breakGlass bool, clipboard domain.ClipboardRights, screen domain.ScreenChoice) (string, string, error) {
@@ -442,6 +449,9 @@ func TestConnect_RDPWhenEnabled(t *testing.T) {
 	}
 	if protocol != "rdp" || vault.calls != 1 || vault.lastProxyID != "rdp-vnc-proxy" || proxy.calls != 1 {
 		t.Fatalf("protocol %q, %d scope(s) for %q, %d proxy call(s)", protocol, vault.calls, vault.lastProxyID, proxy.calls)
+	}
+	if proxy.lastScreenRequesterID != sess.RequestedBy || proxy.lastScreenAccountID != sess.PrivilegedAccountID {
+		t.Fatalf("screen requester provenance = %q/%q, want %q/%q", proxy.lastScreenRequesterID, proxy.lastScreenAccountID, sess.RequestedBy, sess.PrivilegedAccountID)
 	}
 }
 

@@ -93,6 +93,8 @@ func (s *HTTPServer) Routes() *http.ServeMux {
 
 type establishRequest struct {
 	SessionID       string `json:"session_id"`
+	ActorID         string `json:"actor_id"`
+	AccountID       string `json:"account_id"`
 	VaultScopeToken string `json:"vault_scope_token"`
 	Protocol        string `json:"protocol"`
 	TTLSeconds      int    `json:"ttl_seconds"`
@@ -187,7 +189,7 @@ func (s *HTTPServer) establish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	expires := time.Now().UTC().Add(time.Duration(req.TTLSeconds) * time.Second)
-	ticket, err := s.pending.Register(infrastructure.PendingScreenSession{SessionID: req.SessionID, ScopeToken: req.VaultScopeToken, Protocol: protocol, ExpiresAt: expires, ClipboardToTarget: req.ClipboardToTarget, ClipboardFromTarget: req.ClipboardFromTarget, ScreenChannel: req.ScreenChannel, ColorDepth: req.ColorDepth})
+	ticket, err := s.pending.Register(infrastructure.PendingScreenSession{SessionID: req.SessionID, ActorID: req.ActorID, AccountID: req.AccountID, ScopeToken: req.VaultScopeToken, Protocol: protocol, ExpiresAt: expires, ClipboardToTarget: req.ClipboardToTarget, ClipboardFromTarget: req.ClipboardFromTarget, ScreenChannel: req.ScreenChannel, ColorDepth: req.ColorDepth})
 	if err != nil {
 		http.Error(w, "ticket generation unavailable", http.StatusServiceUnavailable)
 		return
@@ -491,7 +493,7 @@ func (s *websocketScreenSink) ReceiveInput(context.Context) ([]byte, error) {
 // comes from the browser.
 func screenMetadata(p infrastructure.PendingScreenSession) proxycore.SessionMetadata {
 	return proxycore.SessionMetadata{
-		SessionID: p.SessionID, ScopeToken: p.ScopeToken, ScreenProtocol: p.Protocol, ExpiresAt: p.ExpiresAt,
+		SessionID: p.SessionID, ActorID: p.ActorID, AccountID: p.AccountID, ScopeToken: p.ScopeToken, ScreenProtocol: p.Protocol, ExpiresAt: p.ExpiresAt,
 		ClipboardToTarget: p.ClipboardToTarget, ClipboardFromTarget: p.ClipboardFromTarget,
 	}
 }
