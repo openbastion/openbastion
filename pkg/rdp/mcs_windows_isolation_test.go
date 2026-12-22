@@ -180,7 +180,7 @@ func isolationRun(t *testing.T, address, user, password, pin, name string, roots
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
-	transport, err := DialHybrid(ctx, TransportConfig{Address: address, TLSFingerprint: pin, TLSRoots: roots, TLSServerName: name, DialTimeout: 10 * time.Second})
+	transport, err := DialHybrid(ctx, TransportConfig{Dial: plainDial, Address: address, TLSFingerprint: pin, TLSRoots: roots, TLSServerName: name, DialTimeout: 10 * time.Second})
 	if err != nil {
 		return isolationResult{openAfterAuthInfo: "not reached", answer: fmt.Sprintf("dial: %v", err)}
 	}
@@ -271,7 +271,7 @@ func isolationSilence(t *testing.T, address, user, password, pin, name string, r
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), wait+30*time.Second)
 	defer cancel()
-	transport, err := DialHybrid(ctx, TransportConfig{Address: address, TLSFingerprint: pin, TLSRoots: roots, TLSServerName: name, DialTimeout: 10 * time.Second})
+	transport, err := DialHybrid(ctx, TransportConfig{Dial: plainDial, Address: address, TLSFingerprint: pin, TLSRoots: roots, TLSServerName: name, DialTimeout: 10 * time.Second})
 	if err != nil {
 		return fmt.Sprintf("dial: %v", err)
 	}

@@ -216,7 +216,7 @@ func throughTheProxy(t *testing.T, vault *fakeVault, sessionHost string) (string
 	defer cancel()
 	defer ln.Close()
 	go func() {
-		_ = (&interfaces.SSHServer{HostSigner: otherSigner(t), Pending: pending, Listener: listener, DialTimeout: 3 * time.Second}).Serve(ctx, ln)
+		_ = (&interfaces.SSHServer{Targets: loopbackTargets, HostSigner: otherSigner(t), Pending: pending, Listener: listener, DialTimeout: 3 * time.Second}).Serve(ctx, ln)
 	}()
 	client, err := ssh.Dial("tcp", ln.Addr().String(), &ssh.ClientConfig{User: "operator", Auth: []ssh.AuthMethod{ssh.Password(ticket)},
 		HostKeyCallback: ssh.InsecureIgnoreHostKey(), Timeout: 3 * time.Second})

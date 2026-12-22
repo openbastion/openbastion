@@ -108,6 +108,28 @@ Les limites **par adresse** (login et requêtes authentifiées) ont besoin de l'
 
 Un ticket ne vaut que sur l'instance qui l'a émis : **ne mettez pas d'équilibreur TCP devant les ports SSH**, donnez à chaque instance son adresse. Le Broker répartit les tickets à tour de rôle et passe une instance qui ne répond pas. Une terminaison doit être confirmée par **toutes** les instances : une seule injoignable, et `DELETE /sessions/{id}` répond `503` sans rien terminer. Une instance définitivement arrêtée se retire de `SSH_PROXY_URLS`, Broker redémarré : c'est à vous de savoir qu'elle est arrêtée, le Broker ne peut pas le distinguer d'une coupure réseau.
 
+## Adresses que les cibles peuvent avoir (ADR-0222)
+
+Le proxy SSH, le proxy RDP/VNC et le Password Vault ne se connectent pas à n'importe quelle adresse. L'adresse est jugée après la résolution DNS, au moment de se connecter.
+
+| Adresse de la cible | Par défaut | Peut être ouverte |
+|---|---|---|
+| Privée (RFC 1918, `fc00::/7`) ou publique | permise | — |
+| Boucle locale, lien local, `100.64.0.0/10` (Tailscale, certains opérateurs), plages de documentation et de test | **refusée** | oui, par `TARGET_ALLOWED_CIDRS` |
+| Non spécifiée, multicast, `240.0.0.0/4`, métadonnées cloud (`169.254.169.254`, `168.63.129.16`, `100.100.100.200`, `fd00:ec2::254`) | **refusée** | non |
+
+| Variable | Rôle |
+|---|---|
+| `TARGET_ALLOWED_CIDRS` | Exceptions, séparées par des virgules : `100.64.0.0/10,127.0.0.0/8`. Les tunnels SSH n'en bénéficient pas. |
+| `TARGET_DENIED_CIDRS` | Plages à refuser en plus. Elle l'emporte sur l'autre, et vaut aussi pour les tunnels. |
+
+- **Donnez les mêmes valeurs aux trois services** : `ssh-proxy`, `rdp-vnc-proxy` et `password-vault`. Le `docker-compose.yml` livré le fait à partir de votre `.env`.
+- **Déclarez dans `TARGET_DENIED_CIDRS` les réseaux de la plateforme** (services OpenBastion, PostgreSQL, API Kubernetes) : ce sont des adresses privées, donc permises sinon. Ne le faites pas si une cible se trouve sur le même réseau.
+- 32 préfixes au plus dans chacune. Un préfixe illisible ou mal aligné (`10.0.0.1/8`), ou une exception qui ouvrirait une plage toujours refusée, **arrête le service** au démarrage.
+- Les valeurs en vigueur sont dans le journal de démarrage et à l'audit (`proxy.target_policy_loaded`, `vault.target_policy_loaded`).
+- Un refus écrit `session.target_refused` ou `vault.target_refused`, avec l'adresse résolue (`address`) et la raison (`category`). L'opérateur lit seulement que la cible est injoignable.
+- Les adresses des KDC Kerberos d'un compte RDP suivent la même règle.
+
 ## Clés de sécurité WebAuthn (ADR-0065)
 
 `WEBAUTHN_RP_ID` et `WEBAUTHN_ORIGINS` vont ensemble ; `MFA_PHISHING_RESISTANT_ROLES` les exige. Détail : [`../administration/second-factor.md`](../administration/second-factor.md).

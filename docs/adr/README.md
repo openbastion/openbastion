@@ -115,7 +115,7 @@ Où vivent les secrets, comment la cible est reconnue, comment les secrets tourn
 | 11 | [ADR-0056](0056-un-jeton-transit-remplace-sur-disque-est-pris-sans-redemarrer.md) | Un jeton Transit remplacé sur disque est pris sans redémarrer, après avoir été vérifié auprès de Transit | Accepté |
 | 12 | [ADR-0058](0058-le-vault-et-le-recorder-se-connectent-a-transit-par-approle.md) | Le Vault et le Recorder peuvent se connecter à Transit par AppRole, et reprennent un jeton neuf quand le leur atteint sa fin | Accepté |
 | 13 | [ADR-0055](0055-ce-que-la-cle-locale-protege-encore-est-rescelle-sous-transit.md) | Ce que la clé locale protège encore est rescellé sous la clé courante, en tâche de fond, jusqu'à ce que la clé locale puisse partir | Accepté |
-| 14 | [ADR-0222](0222-toute-connexion-vers-une-cible-passe-par-une-garde-d-adresse-commune.md) | Toute connexion vers une cible passe par une garde d'adresse commune, appliquée après la résolution | Accepté |
+| 14 | [ADR-0222](0222-toute-connexion-vers-une-cible-passe-par-une-garde-d-adresse-commune.md) | Toute connexion vers une cible passe par une garde d'adresse commune, appliquée après la résolution | Accepté, mis en œuvre |
 
 ### 6. Sessions : cycle de vie et contrôle
 
@@ -612,5 +612,5 @@ Dans l'ordre des numéros, c'est-à-dire l'ordre où les décisions ont été pr
 | [ADR-0218](0218-integrite-cryptographique-et-checkpoints-des-enregistrements.md) | L’intégrité cryptographique des enregistrements est vérifiée par checkpoints externes avant restitution | Accepté | Enregistrement et audit |
 | [ADR-0219](0219-le-video-recorder-ecrit-dans-un-bucket-s3-verrouille-en-compliance.md) | Le Video Recorder écrit dans un bucket S3 verrouillé en mode Compliance | Accepté | Enregistrement et relecture |
 | [ADR-0220](0220-les-segments-video-sont-prepares-par-une-intention-durable-avant-ecriture-s3.md) | Les segments vidéo sont préparés par une intention durable avant écriture S3 | Accepté | Enregistrement et relecture |
-| [ADR-0222](0222-toute-connexion-vers-une-cible-passe-par-une-garde-d-adresse-commune.md) | Toute connexion vers une cible passe par une garde d'adresse commune, appliquée après la résolution | Accepté | Coffre, secrets et confiance dans les cibles |
+| [ADR-0222](0222-toute-connexion-vers-une-cible-passe-par-une-garde-d-adresse-commune.md) | Toute connexion vers une cible passe par une garde d'adresse commune, appliquée après la résolution | Accepté, mis en œuvre | Coffre, secrets et confiance dans les cibles |
 | [ADR-0223](0223-une-session-ouverte-est-reevaluee-et-coupee-quand-son-droit-disparait.md) | Une session ouverte est réévaluée, et coupée quand le droit qui l'a ouverte disparaît | Accepté | Sessions : cycle de vie et contrôle |

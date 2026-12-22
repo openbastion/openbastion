@@ -2,6 +2,7 @@ package rdp
 
 import (
 	"bytes"
+	"context"
 	"encoding/asn1"
 	"encoding/binary"
 	"errors"
@@ -45,7 +46,39 @@ type KerberosConfig struct {
 	KDCs             []string
 	ServicePrincipal string
 	Timeout          time.Duration
+	// Dial opens the connections to the KDCs, which are addresses of the account as the target's is
+	// (ADR-0222). There is no default: without it no KDC is asked.
+	Dial DialFunc
 }
+
+// kdcDialer gives the library Dial, and keeps its last error: the library flattens it into text.
+type kdcDialer struct {
+	dial    DialFunc
+	timeout time.Duration
+	err     error
+}
+
+func (d *kdcDialer) Dial(network, address string) (net.Conn, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), d.timeout)
+	defer cancel()
+	conn, err := d.dial(ctx, network, address)
+	d.err = nil
+	if err != nil {
+		d.err = &dialError{err}
+	}
+	return conn, d.err
+}
+
+// refused is a Kerberos refusal which, when no KDC could be reached, keeps why for errors.As.
+func (d *kdcDialer) refused(exchange string, err error) error {
+	if d.err != nil {
+		return fmt.Errorf("%w: %s: %w", ErrRDPKerberos, exchange, d.err)
+	}
+	return kerberosRefused("%s: %v", exchange, err)
+}
+
+// kdcDialTimeout is the library's own, for a configuration without a shorter one.
+const kdcDialTimeout = 5 * time.Second
 
 const (
 	maxKerberosKDCs = 4
@@ -130,6 +163,9 @@ func (c KerberosConfig) validate() error {
 	if c.Timeout < 0 {
 		return kerberosRefused("a negative timeout")
 	}
+	if c.Dial == nil {
+		return kerberosRefused("no way to reach a KDC")
+	}
 	return nil
 }
 
@@ -169,7 +205,11 @@ type kerberosContext struct {
 // kerberosTickets obtains a service ticket for cfg.ServicePrincipal, as user of cfg.Realm with
 // password: the AS exchange, then the TGS exchange, with the library.
 var kerberosTickets = func(cfg KerberosConfig, user string, password []byte) (messages.Ticket, types.EncryptionKey, error) {
-	cl := client.NewWithPassword(user, cfg.Realm, string(password), cfg.libraryConfig(), client.DisablePAFXFAST(true))
+	dialer := &kdcDialer{dial: cfg.Dial, timeout: kdcDialTimeout}
+	if cfg.Timeout > 0 && cfg.Timeout < dialer.timeout {
+		dialer.timeout = cfg.Timeout
+	}
+	cl := client.NewWithPassword(user, cfg.Realm, string(password), cfg.libraryConfig(), client.DisablePAFXFAST(true), client.UseDialer(dialer))
 	defer cl.Destroy()
 	if err := cl.Login(); err != nil {
 		// The KDC refusing the account's credentials is said as NTLM's refusal is
@@ -178,11 +218,11 @@ var kerberosTickets = func(cfg KerberosConfig, user string, password []byte) (me
 			return messages.Ticket{}, types.EncryptionKey{}, fmt.Errorf("%w: %w: the AS exchange: KDC error %d",
 				ErrRDPKerberos, ErrTargetCredentialsRefused, code)
 		}
-		return messages.Ticket{}, types.EncryptionKey{}, kerberosRefused("the AS exchange: %v", err)
+		return messages.Ticket{}, types.EncryptionKey{}, dialer.refused("the AS exchange", err)
 	}
 	ticket, key, err := cl.GetServiceTicket(cfg.ServicePrincipal)
 	if err != nil {
-		return messages.Ticket{}, types.EncryptionKey{}, kerberosRefused("the TGS exchange: %v", err)
+		return messages.Ticket{}, types.EncryptionKey{}, dialer.refused("the TGS exchange", err)
 	}
 	return ticket, key, nil
 }

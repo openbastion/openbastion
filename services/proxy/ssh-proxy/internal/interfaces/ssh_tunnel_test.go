@@ -16,6 +16,7 @@ import (
 
 	"github.com/openbastion/openbastion/pkg/proxycore"
 	"github.com/openbastion/openbastion/pkg/sshtunnel"
+	"github.com/openbastion/openbastion/pkg/targetdial"
 	"github.com/openbastion/openbastion/services/proxy/ssh-proxy/internal/infrastructure"
 	"github.com/openbastion/openbastion/services/proxy/ssh-proxy/internal/sshcodec"
 )
@@ -283,13 +284,20 @@ func TestSSHLocalTunnel_RevocationClosesDirectTCPIPChannel(t *testing.T) {
 }
 
 func TestSSHTunnelIPSafetyRejectsSpecialAddressesButAllowsExplicitPrivateDestinations(t *testing.T) {
-	for _, raw := range []string{"0.0.0.0", "127.0.0.1", "169.254.169.254", "224.0.0.1", "255.255.255.255", "100.100.100.200", "::", "::1", "ff02::1", "fd00:ec2::254"} {
-		if safeSSHTunnelIP(net.ParseIP(raw)) {
+	// An exception declared for the targets opens nothing to a tunnel.
+	policy, err := targetdial.ParsePolicy("127.0.0.0/8,::1/128,100.64.0.0/10", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := &SSHServer{Targets: &targetdial.Dialer{Policy: policy}}
+	for _, raw := range []string{"0.0.0.0", "127.0.0.1", "169.254.169.254", "224.0.0.1", "255.255.255.255", "100.100.100.200", "::", "::1", "ff02::1", "fd00:ec2::254",
+		"100.64.0.1", "64:ff9b::a9fe:a9fe", "64:ff9b:1::a9fe:a9fe", "2002:a9fe:a9fe::", "::127.0.0.1"} {
+		if server.allowsTunnelIP(net.ParseIP(raw)) {
 			t.Errorf("special address %s was allowed", raw)
 		}
 	}
 	for _, raw := range []string{"10.0.0.5", "172.16.0.2", "192.168.1.4", "fd12:3456::1"} {
-		if !safeSSHTunnelIP(net.ParseIP(raw)) {
+		if !server.allowsTunnelIP(net.ParseIP(raw)) {
 			t.Errorf("explicit private destination %s was rejected", raw)
 		}
 	}

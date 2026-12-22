@@ -31,16 +31,28 @@ var (
 	ErrTLSVerification     = errors.New("rdp: target TLS verification failed")
 )
 
+// DialFunc opens a connection to a target.
+type DialFunc func(ctx context.Context, network, address string) (net.Conn, error)
+
 // TransportConfig contains only target identity and connection settings. It has
 // no credential field: the caller cannot send a Vault secret until DialHybrid
 // has completed both the HYBRID negotiation and verified TLS handshake.
 type TransportConfig struct {
-	Address        string
+	Address string
+	// Dial opens the connection to Address: the caller's, which decides what address may be reached
+	// (ADR-0222). There is no default: without it nothing is opened.
+	Dial           DialFunc
 	TLSFingerprint string
 	TLSRoots       *x509.CertPool
 	TLSServerName  string
 	DialTimeout    time.Duration
 }
+
+// dialError keeps the cause for errors.As and its text to itself: it may name an address.
+type dialError struct{ cause error }
+
+func (e *dialError) Error() string { return "rdp: target connection failed" }
+func (e *dialError) Unwrap() error { return e.cause }
 
 // Transport owns a TLS connection negotiated with PROTOCOL_HYBRID and a
 // cancellation hook. CredSSP must be layered on top only after this returns.
@@ -75,7 +87,7 @@ func DialHybrid(ctx context.Context, cfg TransportConfig) (*Transport, error) {
 		return nil, ErrInvalidTarget
 	}
 	portNumber, err := strconv.ParseUint(port, 10, 16)
-	if err != nil || portNumber == 0 || cfg.TLSRoots == nil || cfg.TLSFingerprint == "" || cfg.DialTimeout < 0 {
+	if err != nil || portNumber == 0 || cfg.TLSRoots == nil || cfg.TLSFingerprint == "" || cfg.DialTimeout < 0 || cfg.Dial == nil {
 		return nil, ErrInvalidTarget
 	}
 	serverName := cfg.TLSServerName
@@ -96,9 +108,9 @@ func DialHybrid(ctx context.Context, cfg TransportConfig) (*Transport, error) {
 	}
 	dialCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	conn, err := (&net.Dialer{}).DialContext(dialCtx, "tcp", cfg.Address)
+	conn, err := cfg.Dial(dialCtx, "tcp", cfg.Address)
 	if err != nil {
-		return nil, errors.New("rdp: target connection failed")
+		return nil, &dialError{err}
 	}
 	stopCancel := context.AfterFunc(ctx, func() { _ = conn.Close() })
 	keep := false

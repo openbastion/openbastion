@@ -18,6 +18,7 @@ import (
 	"github.com/openbastion/openbastion/pkg/mtls"
 	"github.com/openbastion/openbastion/pkg/mtls/pki"
 	"github.com/openbastion/openbastion/pkg/proxycore"
+	"github.com/openbastion/openbastion/pkg/targetdial"
 	"github.com/openbastion/openbastion/services/proxy/ssh-proxy/internal/infrastructure"
 	"golang.org/x/crypto/ssh"
 )
@@ -222,7 +223,11 @@ func TestSSHTerminalEndpointUsesRealMTLSIdentityAndConsumesTicketOnce(t *testing
 	fetcher := proxycore.NewCredentialFetcher(terminalTestVault{scope: scopeToken, password: targetPassword, target: targetAddr, hostKey: targetHostKey}, mtls.SSHProxy)
 	listener := proxycore.NewListener(fetcher, proxycore.NewTerminator(terminalTestAudit{}))
 	listener.Recording = proxycore.RecordingConfig{Policy: proxycore.RecordingBestEffort}
-	ssh := &SSHServer{Pending: pending, Listener: listener, WebTerminalMaxBytesPerSecond: 1 << 20}
+	loopback, err := targetdial.ParsePolicy("127.0.0.0/8", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ssh := &SSHServer{Pending: pending, Listener: listener, WebTerminalMaxBytesPerSecond: 1 << 20, Targets: &targetdial.Dialer{Policy: loopback}}
 	proxyHTTP := NewHTTPServer(pending, "")
 	proxyHTTP.SSH, proxyHTTP.Live = ssh, listener.Live
 

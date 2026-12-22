@@ -97,7 +97,7 @@ func (r rdpInteropTarget) logs(t *testing.T) string {
 }
 
 func (r rdpInteropTarget) authenticate(ctx context.Context, password string) (*rdp.CredSSPClientSession, error) {
-	transport, err := rdp.DialHybrid(ctx, rdp.TransportConfig{
+	transport, err := rdp.DialHybrid(ctx, rdp.TransportConfig{Dial: plainDial,
 		Address: r.address, TLSFingerprint: r.pin, TLSRoots: r.roots, TLSServerName: rdpInteropName, DialTimeout: 10 * time.Second,
 	})
 	if err != nil {
@@ -161,7 +161,7 @@ func TestRDPInterop_Pointer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	session, err := (&RDPCodec{TLSRoots: target.roots, DialTimeout: 10 * time.Second, DrawPointer: true}).Open(ctx, cred)
+	session, err := (&RDPCodec{Dial: plainDial, TLSRoots: target.roots, DialTimeout: 10 * time.Second, DrawPointer: true}).Open(ctx, cred)
 	if err != nil {
 		t.Fatalf("%v\n%s", err, target.logs(t))
 	}
@@ -196,7 +196,7 @@ func measureFreeRDP(t *testing.T, partial bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	session, err := (&RDPCodec{TLSRoots: target.roots, DialTimeout: 10 * time.Second, DrawPointer: true,
+	session, err := (&RDPCodec{Dial: plainDial, TLSRoots: target.roots, DialTimeout: 10 * time.Second, DrawPointer: true,
 		FrameInterval: 50 * time.Millisecond, PartialFrames: partial}).Open(ctx, cred)
 	if err != nil {
 		t.Fatalf("%v\n%s", err, target.logs(t))
@@ -242,7 +242,7 @@ func TestRDPInterop_Screen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	codec := &RDPCodec{TLSRoots: target.roots, DialTimeout: 10 * time.Second}
+	codec := &RDPCodec{Dial: plainDial, TLSRoots: target.roots, DialTimeout: 10 * time.Second}
 	session, err := codec.Open(ctx, cred)
 	if err != nil {
 		var failure *proxycore.ScreenFailure
@@ -355,7 +355,7 @@ func TestRDPInterop_Reactivation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	codec := &RDPCodec{TLSRoots: target.roots, DialTimeout: 10 * time.Second, DesktopWidth: 1024, DesktopHeight: 768}
+	codec := &RDPCodec{Dial: plainDial, TLSRoots: target.roots, DialTimeout: 10 * time.Second, DesktopWidth: 1024, DesktopHeight: 768}
 	session, err := codec.Open(ctx, cred)
 	if err != nil {
 		t.Fatalf("%v\n%s", err, target.logs(t))
@@ -405,7 +405,7 @@ func TestRDPInterop_AServerThatDiesIsNoEndOfSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	session, err := (&RDPCodec{TLSRoots: target.roots, DialTimeout: 10 * time.Second}).Open(ctx, cred)
+	session, err := (&RDPCodec{Dial: plainDial, TLSRoots: target.roots, DialTimeout: 10 * time.Second}).Open(ctx, cred)
 	if err != nil {
 		t.Fatalf("%v\n%s", err, target.logs(t))
 	}

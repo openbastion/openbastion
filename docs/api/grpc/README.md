@@ -649,6 +649,10 @@ sequenceDiagram
     end
     PXY->>CRED: FetchCredential(scope_token, calling_proxy_id)
     CRED-->>PXY: credential_material, target_host, host_key (ADR-0039)
+    alt adresse de la cible refusée après résolution (ADR-0222)
+        PXY->>AUD: EmitEvent(action="session.target_refused", success=false)
+        Note over PXY,TGT: aucune connexion ; l'opérateur lit target_unreachable
+    end
     PXY->>TGT: Connexion SSH native — la clé d'hôte présentée doit être host_key
     alt clé d'hôte différente, ou target_host autre que celui du Broker
         PXY->>AUD: EmitEvent(action="session.host_key_mismatch", success=false)

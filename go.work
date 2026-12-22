@@ -17,6 +17,7 @@ use (
 	./pkg/securemem
 	./pkg/sftpstream
 	./pkg/sshtunnel
+	./pkg/targetdial
 	./pkg/terminalstream
 	./pkg/tlspin
 	./pkg/transit

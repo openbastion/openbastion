@@ -18,6 +18,7 @@ import (
 	"github.com/openbastion/openbastion/pkg/dbpool"
 	"github.com/openbastion/openbastion/pkg/mtls"
 	"github.com/openbastion/openbastion/pkg/processsecurity"
+	"github.com/openbastion/openbastion/pkg/targetdial"
 	"github.com/openbastion/openbastion/pkg/transit"
 	"github.com/openbastion/openbastion/services/vault/password-vault/internal/application"
 	"github.com/openbastion/openbastion/services/vault/password-vault/internal/domain"
@@ -92,7 +93,17 @@ func runService() {
 	if err != nil {
 		log.Fatalf("password-vault: %v", err)
 	}
-	svc.WithRotation(infrastructure.SSHTargetChanger{}, &infrastructure.AuditHTTPClient{BaseURL: auditURL, Client: auditClient})
+	// The addresses a target may have (ADR-0222): a value it cannot read stops the Vault.
+	targetPolicy, err := targetdial.ParsePolicy(os.Getenv("TARGET_ALLOWED_CIDRS"), os.Getenv("TARGET_DENIED_CIDRS"))
+	if err != nil {
+		log.Fatalf("password-vault: %v", err)
+	}
+	log.Printf("password-vault: target addresses: exceptions %s (TARGET_ALLOWED_CIDRS), also refused %s (TARGET_DENIED_CIDRS)", targetPolicy.Allowed(), targetPolicy.Denied())
+	audit := &infrastructure.AuditHTTPClient{BaseURL: auditURL, Client: auditClient}
+	svc.WithRotation(infrastructure.SSHTargetChanger{Policy: targetPolicy}, audit)
+	go targetPolicy.Announce(context.Background(), func(ctx context.Context, details map[string]string) error {
+		return audit.EmitEventWithDetails(ctx, "", "vault.target_policy_loaded", "service", "password-vault", details, true)
+	}, func(format string, args ...any) { log.Printf("password-vault: "+format, args...) })
 
 	// Scheduled accounts rotate when due (ADR-0040): a sweep, no switch to turn it off; within
 	// ROTATION_WINDOW_UTC if set, and failures in a row raise an alert to the audit (ADR-0041).

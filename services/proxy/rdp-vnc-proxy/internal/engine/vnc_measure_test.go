@@ -50,7 +50,7 @@ func TestVNCMeasure(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			session, err := (&VNCCodec{TLSRoots: roots, DialTimeout: 10 * time.Second, DrawPointer: true,
+			session, err := (&VNCCodec{Dial: plainDial, TLSRoots: roots, DialTimeout: 10 * time.Second, DrawPointer: true,
 				FrameInterval: 50 * time.Millisecond, PartialFrames: partial}).Open(ctx, cred)
 			if err != nil {
 				t.Fatal(err)

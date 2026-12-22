@@ -300,7 +300,7 @@ func TestRDPInterop_ScreenThroughTheGraphicsPipeline(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	handed, _ := screenThroughGraphics(t, &RDPCodec{TLSRoots: target.roots, DialTimeout: 15 * time.Second}, cred, true, "")
+	handed, _ := screenThroughGraphics(t, &RDPCodec{Dial: plainDial, TLSRoots: target.roots, DialTimeout: 15 * time.Second}, cred, true, "")
 	if handed == 0 {
 		t.Fatal("no frame came through the graphics pipeline")
 	}

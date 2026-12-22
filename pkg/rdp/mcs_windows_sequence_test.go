@@ -301,7 +301,7 @@ func sequenceSession(address, pin, name string, roots *x509.CertPool, user, pass
 		lastWindowsClose.Unlock()
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-	transport, err := DialHybrid(ctx, TransportConfig{Address: address, TLSFingerprint: pin, TLSRoots: roots, TLSServerName: name, DialTimeout: 10 * time.Second})
+	transport, err := DialHybrid(ctx, TransportConfig{Dial: plainDial, Address: address, TLSFingerprint: pin, TLSRoots: roots, TLSServerName: name, DialTimeout: 10 * time.Second})
 	if err != nil {
 		cancel()
 		return nil, nil, fmt.Errorf("dial: %w", err)

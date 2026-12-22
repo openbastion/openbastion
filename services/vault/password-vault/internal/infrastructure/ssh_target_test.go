@@ -9,6 +9,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -19,6 +20,8 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
+	"github.com/openbastion/openbastion/pkg/targetdial"
+	"github.com/openbastion/openbastion/services/vault/password-vault/internal/application"
 	"github.com/openbastion/openbastion/services/vault/password-vault/internal/infrastructure"
 )
 
@@ -136,7 +139,7 @@ func (tgt *sshTarget) run(user, cmd string, ch ssh.Channel) uint32 {
 
 func TestSSHTargetChanger_SetsThePasswordAsRootOrThroughSudo_AndVerifies(t *testing.T) {
 	tgt := startSSHTarget(t)
-	c := infrastructure.SSHTargetChanger{}
+	c := infrastructure.SSHTargetChanger{Policy: loopback(t)}
 	ctx := context.Background()
 	if err := c.SetPassword(ctx, tgt.addr, tgt.hostKey, "root", []byte("root-pw"), "app", []byte("new-1")); err != nil {
 		t.Fatal(err)
@@ -162,7 +165,7 @@ func TestSSHTargetChanger_SetsThePasswordAsRootOrThroughSudo_AndVerifies(t *test
 
 func TestSSHTargetChanger_ARefusalIsAnError(t *testing.T) {
 	tgt := startSSHTarget(t)
-	c := infrastructure.SSHTargetChanger{}
+	c := infrastructure.SSHTargetChanger{Policy: loopback(t)}
 	ctx := context.Background()
 	for name, try := range map[string]func() error{
 		"a wrong reconciliation secret": func() error {
@@ -190,7 +193,7 @@ func TestSSHTargetChanger_ARefusalIsAnError(t *testing.T) {
 func TestSSHTargetChanger_AnotherHostKeyIsOfferedNoSecret(t *testing.T) {
 	tgt := startSSHTarget(t)
 	impostor := startSSHTarget(t) // same accounts, another host key
-	c := infrastructure.SSHTargetChanger{}
+	c := infrastructure.SSHTargetChanger{Policy: loopback(t)}
 	ctx := context.Background()
 	if err := c.SetPassword(ctx, impostor.addr, tgt.hostKey, "root", []byte("root-pw"), "app", []byte("new-secret")); err == nil {
 		t.Fatal("a server with another host key took the change")
@@ -230,7 +233,7 @@ func hostCertSigner(t *testing.T, ca ssh.Signer, name string) ssh.Signer {
 func TestSSHTargetChanger_ByAuthority_TheCertifiedTargetRotates_NoImpostorIsOfferedASecret(t *testing.T) {
 	ca, rogue := newSigner(), newSigner()
 	authority := "@cert-authority target.example " + strings.TrimSpace(string(ssh.MarshalAuthorizedKey(ca.PublicKey())))
-	c := infrastructure.SSHTargetChanger{}
+	c := infrastructure.SSHTargetChanger{Policy: loopback(t)}
 	ctx := context.Background()
 
 	tgt := startSSHTargetWith(t, hostCertSigner(t, ca, "target.example"))
@@ -255,5 +258,38 @@ func TestSSHTargetChanger_ByAuthority_TheCertifiedTargetRotates_NoImpostorIsOffe
 		if n != 0 {
 			t.Fatalf("%s: the impostor was offered %d password(s)", name, n)
 		}
+	}
+}
+
+// loopback lets these tests' targets, all on 127.0.0.1, be reached.
+func loopback(t *testing.T) targetdial.Policy {
+	t.Helper()
+	policy, err := targetdial.ParsePolicy("127.0.0.0/8", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return policy
+}
+
+// Without an exception the Vault does not reach a target on the loopback: neither the
+// reconciliation account's secret nor the new one leaves it (ADR-0222).
+func TestSSHTargetChanger_ARefusedAddressReceivesNothing(t *testing.T) {
+	tgt := startSSHTarget(t)
+	c := infrastructure.SSHTargetChanger{}
+	_, port, _ := net.SplitHostPort(tgt.addr)
+	for _, host := range []string{tgt.addr, "localhost:" + port} {
+		err := c.SetPassword(context.Background(), host, tgt.hostKey, "root", []byte("root-pw"), "app", []byte("new-1"))
+		var refused application.AddressRefusal
+		if !errors.As(err, &refused) || refused.RefusalDetails()["category"] != "loopback" {
+			t.Errorf("SetPassword on %s: %v", host, err)
+		}
+		if err := c.Verify(context.Background(), host, tgt.hostKey, "root", []byte("root-pw")); !errors.As(err, &refused) {
+			t.Errorf("Verify on %s: %v", host, err)
+		}
+	}
+	tgt.mu.Lock()
+	defer tgt.mu.Unlock()
+	if len(tgt.commands) != 0 || tgt.pw["app"] == "new-1" {
+		t.Fatalf("the target was reached: %v", tgt.commands)
 	}
 }
