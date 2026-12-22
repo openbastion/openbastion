@@ -56,8 +56,12 @@ class PreflightTests(unittest.TestCase):
                 PREFLIGHT.parse_env_file(link)
 
     def test_missing_required_values_are_reported_by_name_only(self):
-        with self.assertRaisesRegex(ValueError, "RESTORE_DATABASE_URL"):
-            PREFLIGHT.validate({"S3_RESTORE_SECRET_KEY": "never-print-this"})
+        secret = "never-print-this"
+        with self.assertRaises(ValueError) as raised:
+            PREFLIGHT.validate({"S3_RESTORE_SECRET_KEY": secret})
+        message = str(raised.exception)
+        self.assertIn("RESTORE_DATABASE_URL", message)
+        self.assertNotIn(secret, message)
 
 
     def test_valid_static_configuration_passes_without_report_private_key(self):
