@@ -169,6 +169,24 @@ func TestNewVideoRecorderClientRequiresAnExplicitTLSModeAndOrigin(t *testing.T) 
 	}
 }
 
+func TestVideoRecorderPersistsOnlyAttributedInputMetadata(t *testing.T) {
+	server := &videoRecorderTestServer{ready: true}
+	client := newVideoRecorderTestClient(t, server)
+	evidence := proxycore.ScreenInputEvidence{SessionID: "session-input", Protocol: "rdp", AccountID: "account-1", ActorKind: "administrator", ActorUserID: "admin-1", TakeoverRequestID: "tak_123", TakeoverMode: "exclusive", Sequence: 7, Kind: "key", SHA256: strings.Repeat("a", 64)}
+	if err := client.RecordScreenInput(context.Background(), evidence); err != nil {
+		t.Fatalf("RecordScreenInput: %v", err)
+	}
+	server.mu.Lock()
+	defer server.mu.Unlock()
+	if len(server.events) != 1 {
+		t.Fatalf("events=%d, want 1", len(server.events))
+	}
+	event := server.events[0]
+	if event.GetEventType() != "screen_input" || event.GetSource() != "administrator" || event.GetActorUserId() != "admin-1" || event.GetTakeoverRequestId() != "tak_123" || event.GetInputSequence() != 7 || event.GetInputKind() != "key" || event.GetInputSha256() != evidence.SHA256 || event.GetTakeoverMode() != "exclusive" {
+		t.Fatalf("attribution not persisted: %+v", event)
+	}
+}
+
 func TestVideoRecorderClientAcknowledgesPersistedFramesAndSeals(t *testing.T) {
 	server := &videoRecorderTestServer{ready: true}
 	client := newVideoRecorderTestClient(t, server)

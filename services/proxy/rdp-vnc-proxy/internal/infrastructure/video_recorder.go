@@ -2,11 +2,14 @@ package infrastructure
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"math"
 	"net/url"
+	"strings"
 	"sync"
 	"unicode"
 	"unicode/utf8"
@@ -62,6 +65,7 @@ type videoRecorderAck struct {
 var _ proxycore.FrameRecorder = (*VideoRecorderClient)(nil)
 var _ proxycore.SecretInputRecorder = (*VideoRecorderClient)(nil)
 var _ proxycore.ScreenRecorderGate = (*VideoRecorderClient)(nil)
+var _ proxycore.ScreenInputRecorder = (*VideoRecorderClient)(nil)
 
 // NewVideoRecorderClient creates a service-identity-pinned gRPC client. Plaintext
 // is permitted only when the runtime is explicitly configured with INTERNAL_TLS=disabled.
@@ -104,6 +108,45 @@ func NewVideoRecorderClient(runtime *mtls.Runtime, endpoint string) (*VideoRecor
 		conn:    conn,
 		streams: make(map[string]*videoRecordingStream),
 	}, nil
+}
+
+// RecordScreenInput persists only the normalized event's hash and its proxy-derived actor
+// attribution. The raw key/pointer payload is never sent to or retained by the Recorder.
+func (c *VideoRecorderClient) RecordScreenInput(ctx context.Context, evidence proxycore.ScreenInputEvidence) error {
+	if c == nil || c.client == nil || ctx == nil || !usableVideoSessionID(evidence.SessionID) || !usableVideoSessionID(evidence.ActorUserID) ||
+		!usableVideoSessionID(evidence.AccountID) || (evidence.Protocol != "rdp" && evidence.Protocol != "vnc") || evidence.Sequence == 0 || evidence.Sequence > math.MaxInt64 || len(evidence.TakeoverRequestID) > 128 ||
+		(evidence.ActorKind != "requester" && evidence.ActorKind != "administrator") ||
+		(evidence.Kind != "key" && evidence.Kind != "pointer" && evidence.Kind != "release_all" && evidence.Kind != "resize") ||
+		len(evidence.SHA256) != 64 {
+		return ErrVideoRecorderProtocol
+	}
+	if evidence.ActorKind == "administrator" && (evidence.TakeoverRequestID == "" || (evidence.TakeoverMode != "shared" && evidence.TakeoverMode != "exclusive")) {
+		return ErrVideoRecorderProtocol
+	}
+	if evidence.ActorKind == "requester" && ((evidence.TakeoverRequestID == "") != (evidence.TakeoverMode == "")) {
+		return ErrVideoRecorderProtocol
+	}
+	if evidence.TakeoverMode != "" && evidence.TakeoverMode != "shared" && evidence.TakeoverMode != "exclusive" {
+		return ErrVideoRecorderProtocol
+	}
+	if _, err := hex.DecodeString(evidence.SHA256); err != nil || strings.ToLower(evidence.SHA256) != evidence.SHA256 {
+		return ErrVideoRecorderProtocol
+	}
+	key := sha256.Sum256([]byte(evidence.SessionID + "\x00" + fmt.Sprint(evidence.Sequence)))
+	eventID := "input_" + hex.EncodeToString(key[:])
+	response, err := c.client.RecordVideoEvent(ctx, &recordingv1.RecordVideoEventRequest{
+		EventId: eventID, SessionId: evidence.SessionID, EventType: "screen_input", Protocol: evidence.Protocol,
+		Source: evidence.ActorKind, AccountId: evidence.AccountID, ActorUserId: evidence.ActorUserID, ActorKind: evidence.ActorKind,
+		TakeoverRequestId: evidence.TakeoverRequestID, InputSequence: evidence.Sequence, InputKind: evidence.Kind,
+		InputSha256: evidence.SHA256, TakeoverMode: evidence.TakeoverMode,
+	})
+	if err != nil {
+		return fmt.Errorf("%w: recording attributed screen input", ErrVideoRecorderUnavailable)
+	}
+	if response == nil || response.GetEventId() != eventID || response.GetOccurredAt() == nil || response.GetOccurredAt().CheckValid() != nil {
+		return ErrVideoRecorderProtocol
+	}
+	return nil
 }
 
 // RecordSecretInput writes the timeline marker and waits for the Video Recorder's durable

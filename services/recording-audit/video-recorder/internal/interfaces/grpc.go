@@ -141,6 +141,8 @@ func (s *GRPCServer) RecordVideoEvent(ctx context.Context, request *recordingv1.
 		EventID: request.GetEventId(), SessionID: request.GetSessionId(), EventType: request.GetEventType(),
 		Protocol: request.GetProtocol(), Source: request.GetSource(), AccountID: request.GetAccountId(),
 		PasteBytes: int(request.GetPasteBytes()), PasteSalt: request.GetPasteSalt(), PasteSHA256: request.GetPasteSha256(),
+		ActorUserID: request.GetActorUserId(), ActorKind: request.GetActorKind(), TakeoverRequestID: request.GetTakeoverRequestId(),
+		InputSequence: request.GetInputSequence(), InputKind: request.GetInputKind(), InputSHA256: request.GetInputSha256(), TakeoverMode: request.GetTakeoverMode(),
 	})
 	if err != nil {
 		return nil, grpcError(err)
@@ -166,6 +168,8 @@ func (s *GRPCServer) GetVideoEvents(ctx context.Context, request *recordingv1.Ge
 			EventId: event.EventID, SessionId: event.SessionID, EventType: event.EventType,
 			Protocol: event.Protocol, Source: event.Source, AccountId: event.AccountID, OccurredAt: timestamppb.New(event.OccurredAt),
 			PasteBytes: uint32(event.PasteBytes), PasteSalt: event.PasteSalt, PasteSha256: event.PasteSHA256,
+			ActorUserId: event.ActorUserID, ActorKind: event.ActorKind, TakeoverRequestId: event.TakeoverRequestID,
+			InputSequence: event.InputSequence, InputKind: event.InputKind, InputSha256: event.InputSHA256, TakeoverMode: event.TakeoverMode,
 		})
 	}
 	return response, nil

@@ -892,30 +892,73 @@ func (s *PostgresStore) RetryManifestCheckpoint(ctx context.Context, operationID
 	return err
 }
 
+func validVideoEventRow(event domain.VideoRecordingEvent) bool {
+	if event.EventID == "" || len(event.EventID) > 128 || event.SessionID == "" || len(event.SessionID) > 256 ||
+		(event.Protocol != "vnc" && event.Protocol != "rdp") || event.AccountID == "" || len(event.AccountID) > 256 {
+		return false
+	}
+	noInput := event.ActorUserID == "" && event.ActorKind == "" && event.TakeoverRequestID == "" && event.InputSequence == 0 && event.InputKind == "" && event.InputSHA256 == "" && event.TakeoverMode == ""
+	switch event.EventType {
+	case "secret_injection_started":
+		return event.Source == "vault" && event.PasteBytes == 0 && event.PasteSalt == "" && event.PasteSHA256 == "" && noInput
+	case "secret_paste_started":
+		return event.Source == "operator" && event.PasteBytes >= 1 && event.PasteBytes <= 512 && lowerHexEvent(event.PasteSalt, 32) && lowerHexEvent(event.PasteSHA256, 64) && noInput
+	case "screen_input":
+		if (event.Source != "requester" && event.Source != "administrator") || event.ActorUserID == "" || len(event.ActorUserID) > 256 || event.ActorKind != event.Source ||
+			event.InputSequence == 0 || event.InputSequence > uint64(^uint64(0)>>1) || (event.InputKind != "key" && event.InputKind != "pointer" && event.InputKind != "release_all" && event.InputKind != "resize") ||
+			!lowerHexEvent(event.InputSHA256, 64) || event.PasteBytes != 0 || event.PasteSalt != "" || event.PasteSHA256 != "" {
+			return false
+		}
+		if event.Source == "administrator" {
+			return event.TakeoverRequestID != "" && (event.TakeoverMode == "shared" || event.TakeoverMode == "exclusive")
+		}
+		if event.TakeoverRequestID == "" {
+			return event.TakeoverMode == ""
+		}
+		return event.TakeoverMode == "shared" || event.TakeoverMode == "exclusive"
+	default:
+		return false
+	}
+}
+
+func lowerHexEvent(value string, length int) bool {
+	if len(value) != length {
+		return false
+	}
+	for _, c := range value {
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
+			return false
+		}
+	}
+	return true
+}
+
 func (s *PostgresStore) RecordVideoEvent(ctx context.Context, event domain.VideoRecordingEvent) (domain.VideoRecordingEvent, error) {
-	if event.EventID == "" || event.SessionID == "" || (event.Protocol != "vnc" && event.Protocol != "rdp") || event.AccountID == "" ||
-		!((event.EventType == "secret_injection_started" && event.Source == "vault") || (event.EventType == "secret_paste_started" && event.Source == "operator")) {
+	if !validVideoEventRow(event) {
 		return domain.VideoRecordingEvent{}, domain.ErrInvalidSegment
 	}
 	var stored domain.VideoRecordingEvent
 	var bytes sql.NullInt32
-	var salt, sum sql.NullString
+	var salt, sum, actor, actorKind, requestID, inputKind, inputSum, mode sql.NullString
+	var inputSequence sql.NullInt64
+	const columns = `event_id, session_id, event_type, protocol, source, account_id, occurred_at, paste_bytes, paste_salt, paste_sha256,
+		actor_user_id, actor_kind, takeover_request_id, input_sequence, input_kind, input_sha256, takeover_mode`
+	args := []any{event.EventID, event.SessionID, event.EventType, event.Protocol, event.Source, event.AccountID,
+		nullableInt(event.PasteBytes), nullableString(event.PasteSalt), nullableString(event.PasteSHA256), nullableString(event.ActorUserID),
+		nullableString(event.ActorKind), nullableString(event.TakeoverRequestID), nullableUint64(event.InputSequence), nullableString(event.InputKind), nullableString(event.InputSHA256), nullableString(event.TakeoverMode)}
+	const selectScan = `event_id, session_id, event_type, protocol, source, account_id, occurred_at, paste_bytes, paste_salt, paste_sha256,
+		actor_user_id, actor_kind, takeover_request_id, input_sequence, input_kind, input_sha256, takeover_mode`
 	err := s.db.QueryRowContext(ctx, `INSERT INTO video_recording_events
-		(event_id, session_id, event_type, protocol, source, account_id, paste_bytes, paste_salt, paste_sha256)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-		ON CONFLICT (event_id) DO NOTHING
-		RETURNING event_id, session_id, event_type, protocol, source, account_id, occurred_at, paste_bytes, paste_salt, paste_sha256`,
-		event.EventID, event.SessionID, event.EventType, event.Protocol, event.Source, event.AccountID,
-		nullableInt(event.PasteBytes), nullableString(event.PasteSalt), nullableString(event.PasteSHA256)).Scan(
-		&stored.EventID, &stored.SessionID, &stored.EventType, &stored.Protocol, &stored.Source, &stored.AccountID, &stored.OccurredAt, &bytes, &salt, &sum)
+		(event_id, session_id, event_type, protocol, source, account_id, paste_bytes, paste_salt, paste_sha256, actor_user_id, actor_kind,
+		 takeover_request_id, input_sequence, input_kind, input_sha256, takeover_mode)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
+		ON CONFLICT (event_id) DO NOTHING RETURNING `+columns, args...).Scan(
+		&stored.EventID, &stored.SessionID, &stored.EventType, &stored.Protocol, &stored.Source, &stored.AccountID, &stored.OccurredAt, &bytes, &salt, &sum,
+		&actor, &actorKind, &requestID, &inputSequence, &inputKind, &inputSum, &mode)
 	if errors.Is(err, sql.ErrNoRows) {
-		err = s.db.QueryRowContext(ctx, `SELECT event_id, session_id, event_type, protocol, source, account_id, occurred_at, paste_bytes, paste_salt, paste_sha256
-			FROM video_recording_events WHERE event_id = $1`, event.EventID).Scan(
-			&stored.EventID, &stored.SessionID, &stored.EventType, &stored.Protocol, &stored.Source, &stored.AccountID, &stored.OccurredAt, &bytes, &salt, &sum)
-		stored.PasteBytes, stored.PasteSalt, stored.PasteSHA256 = int(bytes.Int32), salt.String, sum.String
-		if err == nil && (stored.SessionID != event.SessionID || stored.EventType != event.EventType || stored.Protocol != event.Protocol || stored.Source != event.Source || stored.AccountID != event.AccountID || !stored.SamePaste(event)) {
-			return domain.VideoRecordingEvent{}, domain.ErrEventConflict
-		}
+		err = s.db.QueryRowContext(ctx, `SELECT `+selectScan+` FROM video_recording_events WHERE event_id = $1`, event.EventID).Scan(
+			&stored.EventID, &stored.SessionID, &stored.EventType, &stored.Protocol, &stored.Source, &stored.AccountID, &stored.OccurredAt, &bytes, &salt, &sum,
+			&actor, &actorKind, &requestID, &inputSequence, &inputKind, &inputSum, &mode)
 	}
 	if err != nil {
 		var pqErr interface{ SQLState() string }
@@ -925,7 +968,19 @@ func (s *PostgresStore) RecordVideoEvent(ctx context.Context, event domain.Video
 		return domain.VideoRecordingEvent{}, fmt.Errorf("recording video event: %w", err)
 	}
 	stored.PasteBytes, stored.PasteSalt, stored.PasteSHA256 = int(bytes.Int32), salt.String, sum.String
+	stored.ActorUserID, stored.ActorKind, stored.TakeoverRequestID = actor.String, actorKind.String, requestID.String
+	stored.InputSequence, stored.InputKind, stored.InputSHA256, stored.TakeoverMode = uint64(inputSequence.Int64), inputKind.String, inputSum.String, mode.String
+	if stored.SessionID != event.SessionID || stored.EventType != event.EventType || stored.Protocol != event.Protocol || stored.Source != event.Source || stored.AccountID != event.AccountID || !stored.SameEvidence(event) {
+		return domain.VideoRecordingEvent{}, domain.ErrEventConflict
+	}
 	return stored, nil
+}
+
+func nullableUint64(value uint64) any {
+	if value == 0 {
+		return nil
+	}
+	return int64(value)
 }
 
 func nullableInt(value int) any {
@@ -946,7 +1001,8 @@ func (s *PostgresStore) GetVideoEvents(ctx context.Context, sessionID string, af
 	if sessionID == "" || limit < 1 {
 		return nil, domain.ErrInvalidSegment
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT event_id, session_id, event_type, protocol, source, account_id, occurred_at, paste_bytes, paste_salt, paste_sha256
+	rows, err := s.db.QueryContext(ctx, `SELECT event_id, session_id, event_type, protocol, source, account_id, occurred_at, paste_bytes, paste_salt, paste_sha256,
+		actor_user_id, actor_kind, takeover_request_id, input_sequence, input_kind, input_sha256, takeover_mode
 		FROM video_recording_events
 		WHERE session_id = $1 AND ($2::timestamptz IS NULL OR (occurred_at, event_id) > ($2, $3))
 		ORDER BY occurred_at ASC, event_id ASC LIMIT $4`, sessionID, nullableTime(after.OccurredAt), after.EventID, limit)
@@ -958,11 +1014,15 @@ func (s *PostgresStore) GetVideoEvents(ctx context.Context, sessionID string, af
 	for rows.Next() {
 		var event domain.VideoRecordingEvent
 		var bytes sql.NullInt32
-		var salt, sum sql.NullString
-		if err := rows.Scan(&event.EventID, &event.SessionID, &event.EventType, &event.Protocol, &event.Source, &event.AccountID, &event.OccurredAt, &bytes, &salt, &sum); err != nil {
+		var salt, sum, actor, actorKind, requestID, inputKind, inputSum, mode sql.NullString
+		var inputSequence sql.NullInt64
+		if err := rows.Scan(&event.EventID, &event.SessionID, &event.EventType, &event.Protocol, &event.Source, &event.AccountID, &event.OccurredAt, &bytes, &salt, &sum,
+			&actor, &actorKind, &requestID, &inputSequence, &inputKind, &inputSum, &mode); err != nil {
 			return nil, fmt.Errorf("scanning video recording event: %w", err)
 		}
 		event.PasteBytes, event.PasteSalt, event.PasteSHA256 = int(bytes.Int32), salt.String, sum.String
+		event.ActorUserID, event.ActorKind, event.TakeoverRequestID = actor.String, actorKind.String, requestID.String
+		event.InputSequence, event.InputKind, event.InputSHA256, event.TakeoverMode = uint64(inputSequence.Int64), inputKind.String, inputSum.String, mode.String
 		out = append(out, event)
 	}
 	if err := rows.Err(); err != nil {

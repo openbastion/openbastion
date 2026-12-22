@@ -142,8 +142,12 @@ WebSocket établi par la Gateway. Le proxy ajoute les métadonnées suivantes à
 }
 ```
 
-Le contenu brut n'est pas ajouté à l'audit métier. Il est conservé uniquement dans le flux
- d'enregistrement chiffré, avec les mêmes contrôles de rétention que la session.
+Le contenu brut n'est pas ajouté à l'audit métier. Les marqueurs `screen_input` du Video Recorder
+conservent uniquement le type d'entrée, son numéro de séquence, l'acteur, le mode, la demande et
+`SHA-256` des octets normalisés ; le contenu clavier/pointeur brut n'est jamais persisté. Le proxy
+attend l'acquittement durable du marqueur avant de transmettre l'entrée au moteur RDP/VNC. Une
+indisponibilité ou un conflit du Recorder interrompt le relay et ferme la session (fail-closed).
+Les images vidéo restent chiffrées et suivent les mêmes contrôles de rétention que la session.
 
 ## 5. Contrat de restitution et causes terminales
 

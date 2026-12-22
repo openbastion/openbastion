@@ -150,12 +150,29 @@ func ValidVideoEvent(event domain.VideoRecordingEvent) bool {
 	}
 	switch {
 	case event.EventType == VideoEventSecretInjectionStarted && event.Source == VideoEventSourceVault:
-		return event.PasteBytes == 0 && event.PasteSalt == "" && event.PasteSHA256 == ""
+		return event.PasteBytes == 0 && event.PasteSalt == "" && event.PasteSHA256 == "" && emptyInputEvidence(event)
 	case event.EventType == VideoEventSecretPasteStarted && event.Source == VideoEventSourceOperator:
 		return event.PasteBytes >= 1 && event.PasteBytes <= maxVideoEventPasteBytes &&
-			lowerHex(event.PasteSalt, 32) && lowerHex(event.PasteSHA256, 64)
+			lowerHex(event.PasteSalt, 32) && lowerHex(event.PasteSHA256, 64) && emptyInputEvidence(event)
+	case event.EventType == "screen_input" && (event.Source == "requester" || event.Source == "administrator"):
+		if event.ActorUserID == "" || event.ActorKind != event.Source || event.InputSequence == 0 || event.InputSequence > uint64(^uint64(0)>>1) ||
+			(event.InputKind != "key" && event.InputKind != "pointer" && event.InputKind != "release_all" && event.InputKind != "resize") || !lowerHex(event.InputSHA256, 64) ||
+			event.PasteBytes != 0 || event.PasteSalt != "" || event.PasteSHA256 != "" {
+			return false
+		}
+		if event.Source == "administrator" {
+			return event.TakeoverRequestID != "" && (event.TakeoverMode == "shared" || event.TakeoverMode == "exclusive")
+		}
+		if event.TakeoverRequestID == "" {
+			return event.TakeoverMode == ""
+		}
+		return event.TakeoverMode == "shared" || event.TakeoverMode == "exclusive"
 	}
 	return false
+}
+
+func emptyInputEvidence(event domain.VideoRecordingEvent) bool {
+	return event.ActorUserID == "" && event.ActorKind == "" && event.TakeoverRequestID == "" && event.InputSequence == 0 && event.InputKind == "" && event.InputSHA256 == "" && event.TakeoverMode == ""
 }
 
 func lowerHex(value string, length int) bool {

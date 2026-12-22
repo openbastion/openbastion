@@ -83,6 +83,8 @@ type fakeFrameRecorder struct {
 	sealed       []uint64
 	sealErr      error
 	mutateRecord bool
+	inputEvents  []ScreenInputEvidence
+	inputErr     error
 }
 
 func (r *fakeFrameRecorder) Record(_ context.Context, _ string, f screenstream.Message) (uint64, error) {
@@ -100,6 +102,16 @@ func (r *fakeFrameRecorder) Record(_ context.Context, _ string, f screenstream.M
 	}
 	return f.Sequence, nil
 }
+func (r *fakeFrameRecorder) RecordScreenInput(_ context.Context, evidence ScreenInputEvidence) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.inputErr != nil {
+		return r.inputErr
+	}
+	r.inputEvents = append(r.inputEvents, evidence)
+	return nil
+}
+
 func (r *fakeFrameRecorder) Seal(_ context.Context, _ string, seq uint64) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -163,7 +175,7 @@ func screenListener(vault VaultClient) (*Listener, *fakeAudit) {
 }
 
 func screenMeta() SessionMetadata {
-	return SessionMetadata{SessionID: "screen-1", TargetHost: "target:5900", ScopeToken: "one-use", ScreenProtocol: screenstream.ProtocolVNC, ExpiresAt: time.Now().Add(time.Minute)}
+	return SessionMetadata{SessionID: "screen-1", ActorID: "requester-1", AccountID: "account-1", TargetHost: "target:5900", ScopeToken: "one-use", ScreenProtocol: screenstream.ProtocolVNC, ExpiresAt: time.Now().Add(time.Minute)}
 }
 
 func newScreenTestCredential() *Credential {
@@ -234,9 +246,10 @@ func TestServeScreen_DecodesAndRelaysBoundedOperatorInput(t *testing.T) {
 		t.Fatal(err)
 	}
 	sink := &fakeInputScreenSink{input: encoded, read: make(chan struct{}, 1)}
+	recorder := &fakeFrameRecorder{}
 	done := make(chan error, 1)
 	go func() {
-		done <- l.ServeScreen(context.Background(), screenMeta(), codec, &fakeFrameRecorder{}, &fakeScreenGate{}, sink)
+		done <- l.ServeScreen(context.Background(), screenMeta(), codec, recorder, &fakeScreenGate{}, sink)
 	}()
 	select {
 	case <-sink.read:
@@ -268,6 +281,31 @@ func TestServeScreen_DecodesAndRelaysBoundedOperatorInput(t *testing.T) {
 	defer session.mu.Unlock()
 	if len(session.inputs) != 1 || session.inputs[0] != event {
 		t.Fatalf("inputs %#v, want %#v", session.inputs, event)
+	}
+	if len(recorder.inputEvents) != 1 || recorder.inputEvents[0].ActorKind != "requester" || recorder.inputEvents[0].ActorUserID != "requester-1" || recorder.inputEvents[0].AccountID != "account-1" || recorder.inputEvents[0].Kind != "key" {
+		t.Fatalf("input attribution = %+v", recorder.inputEvents)
+	}
+}
+
+func TestServeScreen_FailsClosedWhenInputAttributionCannotBeRecorded(t *testing.T) {
+	vault := &fakeVault{material: []byte("ephemeral-secret")}
+	l, _ := screenListener(vault)
+	frames := make(chan screenstream.Message)
+	session := &fakeScreenSession{frames: frames}
+	encoded, err := screenstream.EncodeInput(screenstream.InputEvent{Type: screenstream.InputKey, Flags: screenstream.KeyPressed, Keysym: 0x61})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sink := &fakeInputScreenSink{input: encoded, read: make(chan struct{}, 1)}
+	recorder := &fakeFrameRecorder{inputErr: errors.New("recorder unavailable")}
+	err = l.ServeScreen(context.Background(), screenMeta(), &fakeScreenCodec{session: session}, recorder, &fakeScreenGate{}, sink)
+	if !errors.Is(err, ErrRecordingLost) {
+		t.Fatalf("error=%v, want ErrRecordingLost", err)
+	}
+	session.mu.Lock()
+	defer session.mu.Unlock()
+	if len(session.inputs) != 0 {
+		t.Fatalf("%d inputs reached target without recorder acknowledgement", len(session.inputs))
 	}
 }
 
