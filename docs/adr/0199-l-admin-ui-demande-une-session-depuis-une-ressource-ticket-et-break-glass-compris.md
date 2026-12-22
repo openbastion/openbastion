@@ -6,7 +6,7 @@
 
 **Décision**
 
-1. « Demander une session » depuis une ressource ou un compte ouvre le formulaire, compte et protocole verrouillés. La durée est bornée côté navigateur à 480 minutes.
+1. « Demander une session » depuis une ressource ou un compte ouvre le formulaire, compte et protocole verrouillés. La durée est bornée côté navigateur à 480 minutes (et par le Broker depuis le 22 décembre 2026, voir les précisions contractuelles).
 2. Après accord, l'administrateur, qui est le **demandeur**, ouvre son écran ou obtient un ticket. Le panneau de ticket du portail passe dans un paquet partagé.
 3. Le champ Break-Glass est proposé avec `sessions.breakglass`, jamais pour RDP ni VNC ; justification de 10 caractères au moins ; la durée suit `BREAKGLASS_MAX_MINUTES` et l'approbation `BREAKGLASS_APPROVAL`, tous deux appliqués par le serveur.
 4. Aucun contrat serveur nouveau.
@@ -25,7 +25,9 @@
 
 ## Précisions contractuelles — autorité serveur
 
-La borne de 480 minutes décrite dans le formulaire est explicitement une borne navigateur. Elle ne doit pas être présentée comme une limite globale du Broker. Le Session Broker reste responsable des validations de durée déjà prévues par son contrat et par la configuration de plateforme/compte ; l'Admin UI ne peut ni les élargir ni les remplacer. Avant d'ajouter une nouvelle limite globale ou une nouvelle politique de durée, il faut la définir dans un ADR et dans OpenAPI, puis couvrir les refus par des tests de contrat. Les erreurs de validation doivent être structurées et ne pas révéler de politique interne.
+~~La borne de 480 minutes décrite dans le formulaire est explicitement une borne navigateur. Elle ne doit pas être présentée comme une limite globale du Broker.~~ **Amendé le 22 décembre 2026** ([PR #594](https://github.com/openbastion/openbastion/pull/594)) : pour une session ordinaire, la borne de 1 à 480 minutes, avec 60 par défaut, est une limite globale du Broker. OpenAPI annonçait déjà le maximum et le défaut, sans que le serveur les tienne. Le Broker refuse (`400`) une durée hors bornes à la création et n'approuve plus (`403`) une demande en attente hors bornes ; des tests couvrent ces refus. Le formulaire ne fait que les devancer. Une demande Break-Glass suit `BREAKGLASS_MAX_MINUTES`, pas cette borne.
+
+Le Session Broker reste responsable des validations de durée déjà prévues par son contrat et par la configuration de plateforme/compte ; l'Admin UI ne peut ni les élargir ni les remplacer. Avant d'ajouter une nouvelle limite globale ou une nouvelle politique de durée, il faut la définir dans un ADR et dans OpenAPI, puis couvrir les refus par des tests de contrat. Les erreurs de validation doivent être structurées et ne pas révéler de politique interne.
 
 Pour Break-Glass, la visibilité du contrôle dépend de `sessions.breakglass`, mais l'affichage ne préjuge jamais de l'éligibilité du compte. Le Broker vérifie la politique nommée, la justification, `BREAKGLASS_MAX_MINUTES`, `BREAKGLASS_APPROVAL` et l'approbation distincte. L'interface affiche le refus serveur sans transformer une demande refusée en session active. L'émission du ticket intervient après les contrôles de session, MFA et approbation applicables, selon le contrat de connexion du Broker ; elle ne doit pas être décrite comme une capacité SSH générique si le protocole ou la route n'est pas explicitement couvert.
 
