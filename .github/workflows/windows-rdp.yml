@@ -16,6 +16,7 @@ on:
   pull_request:
     paths:
       - test/integration/testdata/rdp/windows/**
+      - test/integration/windows_rdsh_runtime_test.go
       - services/proxy/rdp-vnc-proxy/internal/engine/rdp_windows_interop_test.go
       - services/proxy/rdp-vnc-proxy/internal/engine/rdp_windows_kerberos_test.go
       - services/proxy/rdp-vnc-proxy/internal/engine/rdp_windows_rdsh_test.go
@@ -55,13 +56,15 @@ env:
   # The Admin UI, built for the headless browser step (ADR-0095): the version frontend.yml uses.
   NODE_VERSION: "24.21.0"
   GOPROXY: "https://proxy.golang.org|direct"
-  # Immutable digest emitted by iso-windows' Kerberos profile build; provenance is checked before pull.
+  # Immutable digests emitted by iso-windows profile builds; provenance is checked before pull.
   KERBEROS_IMAGE: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:83714658893a1afdc2ed9e2ee7fbb81cce0c4e89243608f1fcbdb7adf71a9748
+  RDSH_IMAGE: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:fad1418451bc39a62669f4c27e6ebe729b04dff129f9d7bb1f65f1398cb546d2
 jobs:
   validate:
     name: Validate immutable Windows image reference
     outputs:
       kerberos_image: ${{ steps.image_refs.outputs.kerberos_image }}
+      rdsh_image: ${{ steps.image_refs.outputs.rdsh_image }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -76,6 +79,7 @@ jobs:
           IMAGE_REF_2022: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:37b5ba8a387adf0bab7fd492deaa292223515372dc0f69fa6eee1f2e643b166e
           IMAGE_REF_2022_FR: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:0b2455fd4a1a833ad22e1d83706adcc8e581cbc7d2ec263670ac910c0b0833b6
           KERBEROS_IMAGE: ${{ env.KERBEROS_IMAGE }}
+          RDSH_IMAGE: ${{ env.RDSH_IMAGE }}
         run: |
           set -euo pipefail
           ref_file=test/integration/testdata/rdp/windows/runtime-image.ref
@@ -83,7 +87,9 @@ jobs:
           bash .github/scripts/check-windows-runtime-image-ref.sh "$ref_file" "$IMAGE_REF_2022" en-US "$GITHUB_SHA"
           bash .github/scripts/check-windows-runtime-image-ref.sh "$ref_file" "$IMAGE_REF_2022_FR" fr-FR "$GITHUB_SHA"
           bash .github/scripts/check-windows-runtime-image-ref.sh "$ref_file" "$KERBEROS_IMAGE" kerberos "$GITHUB_SHA"
+          bash .github/scripts/check-windows-runtime-image-ref.sh "$ref_file" "$RDSH_IMAGE" rdsh "$GITHUB_SHA"
           echo "kerberos_image=$KERBEROS_IMAGE" >> "$GITHUB_OUTPUT"
+          echo "rdsh_image=$RDSH_IMAGE" >> "$GITHUB_OUTPUT"
   windows-runtime:
     needs: validate
     strategy:
@@ -713,23 +719,47 @@ jobs:
           rm -f "$RUNNER_TEMP/windows/oem/rdp.pfx" "$RUNNER_TEMP/windows/oem/rdp.pfx.pass" "$RUNNER_TEMP/windows/oem/kerberos.pass"
           rm -rf "$RUNNER_TEMP/windows/shared/run"
 
-  kerberos:
-    name: Kerberos against a Windows Server 2022 domain controller (legacy bootstrap)
+  rdsh-runtime:
+    needs: validate
+    name: RDP licensing against a preinstalled Windows Server 2022 session host service
     runs-on: ubuntu-24.04
     timeout-minutes: 150
+    permissions:
+      contents: read
+      packages: read
+    services:
+      windows:
+        image: ${{ needs.validate.outputs.rdsh_image }}
+        credentials:
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+        env:
+          VERSION: "2022"
+          USERNAME: operator
+          RAM_SIZE: 6G
+          CPU_CORES: 4
+          DISK_SIZE: 40G
+          # Keep QEMU's localtime RTC aligned with the Pacific-time Windows guest.
+          TZ: "PST8PDT,M3.2.0/2,M11.1.0/2"
+        ports:
+          - 3389:3389/tcp
+        volumes:
+          - openbastion-windows-rdsh-shared:/shared
+        options: >-
+          --device=/dev/kvm
+          --device=/dev/net/tun
+          --cap-add NET_ADMIN
+          --stop-timeout 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: KVM
+      - name: Verify KVM availability
         run: |
-          if [ ! -e /dev/kvm ]; then echo "::error::this runner has no /dev/kvm: dockur/windows cannot run here"; exit 1; fi
-      - name: Disk for a 6 GB ISO and a 40 GB disk
-        run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
-          df -h / "$RUNNER_TEMP"
-      # A PowerShell mistake would be seen after the installation, forty minutes later: parsed first.
-      - name: The guest's PowerShell parses
+          set -euo pipefail
+          test -e /dev/kvm || { echo "::error::this runner has no /dev/kvm"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/windows"
+      - name: Parse every Windows OEM PowerShell script
         shell: pwsh
         run: |
           $failed = $false
@@ -740,158 +770,99 @@ jobs:
             foreach ($e in $errors) { Write-Output "::error file=$($file.Name),line=$($e.Extent.StartLineNumber)::$($e.Message)"; $failed = $true }
           }
           if ($failed) { exit 1 }
-      - name: "Prepare the domain controller (authority, certificate, passwords: for this run only)"
-        run: bash test/integration/testdata/rdp/windows/prepare.sh "$RUNNER_TEMP/windows" 16 none en-US 2022 kerberos
-      # The installation media from the cache, if it is the pinned one (ADR-0171).
-      - name: Windows installation media from the cache
-        uses: ./.github/actions/windows-iso
-        with:
-          mode: restore
-          dir: ${{ runner.temp }}/windows
-          version: 2022
-      - name: Start Windows
+      - name: Prepare per-run RDP credentials for the RDSH clone
+        env:
+          WINDOWS_IMAGE: clone
         run: |
-          docker compose --env-file "$RUNNER_TEMP/windows/compose.env" -f test/integration/testdata/rdp/windows/docker-compose.yml \
-            -f test/integration/testdata/rdp/windows/docker-compose.kerberos.yml up -d
-      - uses: ./.github/actions/setup-go
-        with:
-          go-version: ${{ env.GO_VERSION }}
-      - name: Kerberos against Windows
-        run: |
-          set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
-          # Wait for both the pinned certificate and the guest's post-restart readiness marker.
-          # The Kerberos domain controller exports the same share used for its event diagnostics;
-          # its marker is published only after AD setup, machine Group Policy and TermService restart.
-          export RDP_WINDOWS_GUEST_STATE="$GITHUB_WORKSPACE/test/integration/testdata/rdp/windows/guest-state.sh"
-          go test ./services/proxy/rdp-vnc-proxy/internal/engine/ -run 'TestRDPWindowsKerberos$' -v -count=1 -timeout=120m
-      - name: What Windows logged
-        if: always()
-        run: |
-          # The first copy after this step began follows the last connection: 45 s at most.
-          status="$RUNNER_TEMP/windows/shared/export-status.txt"
-          before=$(sudo stat -c %Y "$status" 2>/dev/null || echo 0)
-          for _ in $(seq 1 45); do
-            [ "$(sudo stat -c %Y "$status" 2>/dev/null || echo 0)" -gt "$before" ] && break
-            sleep 1
-          done
-          mkdir -p "$RUNNER_TEMP/windows/dump/events"
-          # Copy only root-level diagnostics and rdp-events; shared/run contains this run's credentials.
-          while IFS= read -r file; do
-            [ -n "$file" ] || continue
-            sudo cp "$RUNNER_TEMP/windows/shared/$file" "$RUNNER_TEMP/windows/dump/events/$file" || true
-          done < <(find "$RUNNER_TEMP/windows/shared" -mindepth 1 -maxdepth 1 -type f -printf '%f\n')
-          if [ -d "$RUNNER_TEMP/windows/shared/rdp-events" ]; then
-            mkdir -p "$RUNNER_TEMP/windows/dump/events/rdp-events"
-            sudo cp -r "$RUNNER_TEMP/windows/shared/rdp-events/." "$RUNNER_TEMP/windows/dump/events/rdp-events/" || true
-          fi
-          sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/windows/dump/events"
-          ls -l "$RUNNER_TEMP/windows/dump/events"
-          for f in "$RUNNER_TEMP"/windows/dump/events/rdp-events/kerberos-ready.log "$RUNNER_TEMP"/windows/dump/events/rdp-events/*RdpCoreTS_Operational.txt; do
-            if [ -f "$f" ]; then echo "== $f"; head -c 6000 "$f"; fi
-          done
-      - name: The virtual machine's screen and state
-        if: always()
+          set -euo pipefail
+          bash test/integration/testdata/rdp/windows/prepare.sh "$RUNNER_TEMP/windows" 16 none en-US 2022
+          # The licensing role is already installed in the immutable image; this flag selects its interop test.
+          echo RDP_WINDOWS_RDSH=1 >> "$RUNNER_TEMP/windows/test.env"
+      - name: Transfer the ephemeral setup material to the Windows service
         env:
           WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
         run: |
           set -euo pipefail
-          if [ -f "$RUNNER_TEMP/windows/test.env" ]; then
-            set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
-          fi
-          export RDP_WINDOWS_CONTAINER="${WINDOWS_SERVICE_ID:-openbastion-rdp-windows}"
-          report=$(test/integration/testdata/rdp/windows/guest-state.sh "$RUNNER_TEMP/windows/dump" guest-screen) || true
-          cat "$report" 2>/dev/null || true
-      - name: What Windows showed
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: windows-rdp-kerberos
-          path: ${{ runner.temp }}/windows/dump/
-          if-no-files-found: ignore
-          retention-days: 14
-      # dockur's steps, timed: where an installation's minutes went. Like the two captures above, on
-      # every run, cancelled or out of time included — the slow run is the one that needs them.
-      - name: The virtual machine's log
-        if: always()
-        run: docker logs --timestamps --tail 200 openbastion-rdp-windows || true
-      - name: Stop Windows
-        if: always()
+          docker inspect "$WINDOWS_SERVICE_ID" >/dev/null
+          docker cp "$RUNNER_TEMP/windows/shared/." "$WINDOWS_SERVICE_ID:/shared/"
+      - name: Verify the QEMU host timezone matches the Windows guest
+        env:
+          WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
         run: |
-          docker compose --env-file "$RUNNER_TEMP/windows/compose.env" -f test/integration/testdata/rdp/windows/docker-compose.yml \
-            -f test/integration/testdata/rdp/windows/docker-compose.kerberos.yml down -v || true
-      # Windows stopped: the media it downloaded, kept for the next runs if it is the pinned one
-      # (ADR-0171; scheduled and dispatched runs only).
-      - name: Keep the Windows installation media
-        if: ${{ !cancelled() }}
-        uses: ./.github/actions/windows-iso
-        with:
-          mode: save
-          dir: ${{ runner.temp }}/windows
-          version: 2022
-      - name: Remove per-run secrets from the runner
-        if: always()
-        run: |
-          rm -f "$RUNNER_TEMP/windows/ca.key" "$RUNNER_TEMP/windows/rdp.key" "$RUNNER_TEMP/windows/operator-auth" "$RUNNER_TEMP/windows/kerberos-auth"
-          rm -f "$RUNNER_TEMP/windows/rdp.csr" "$RUNNER_TEMP/windows/rdp.pem" "$RUNNER_TEMP/windows/rdp.ext"
-          rm -f "$RUNNER_TEMP/windows/oem/rdp.pfx" "$RUNNER_TEMP/windows/oem/rdp.pfx.pass" "$RUNNER_TEMP/windows/oem/kerberos.pass"
-          rm -f "$RUNNER_TEMP/windows/test.env" "$RUNNER_TEMP/windows/compose.env"
-          rm -rf "$RUNNER_TEMP/windows/shared/run"
-
-  # RDS licensing against Windows (ADR-0099, increment 2): Windows Server 2022 made a Remote Desktop
-  # Session Host with its own license server, which challenges the client and issues it a license;
-  # the proxy keeps it and presents it again at the next connection. A job of its own: the targets
-  # above stay as they are.
-  rdsh:
-    name: Licensing against a Windows Server 2022 session host (legacy bootstrap)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 150
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: KVM
-        run: |
-          if [ ! -e /dev/kvm ]; then echo "::error::this runner has no /dev/kvm: dockur/windows cannot run here"; exit 1; fi
-      - name: Disk for a 6 GB ISO and a 40 GB disk
-        run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
-          df -h / "$RUNNER_TEMP"
-      # A PowerShell mistake would be seen after the installation, forty minutes later: parsed first.
-      - name: The guest's PowerShell parses
-        shell: pwsh
-        run: |
-          $failed = $false
-          foreach ($file in (Get-ChildItem test/integration/testdata/rdp/windows/oem/*.ps1)) {
-            $tokens = $null
-            $errors = $null
-            [System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$tokens, [ref]$errors) | Out-Null
-            foreach ($e in $errors) { Write-Output "::error file=$($file.Name),line=$($e.Extent.StartLineNumber)::$($e.Message)"; $failed = $true }
-          }
-          if ($failed) { exit 1 }
-      - name: "Prepare the session host (authority, certificate, password: for this run only)"
-        run: bash test/integration/testdata/rdp/windows/prepare.sh "$RUNNER_TEMP/windows" 16 none en-US 2022 rdsh
-      # The installation media from the cache, if it is the pinned one (ADR-0171).
-      - name: Windows installation media from the cache
-        uses: ./.github/actions/windows-iso
-        with:
-          mode: restore
-          dir: ${{ runner.temp }}/windows
-          version: 2022
-      - name: Start Windows
-        run: |
-          docker compose --env-file "$RUNNER_TEMP/windows/compose.env" -f test/integration/testdata/rdp/windows/docker-compose.yml up -d
+          set -euo pipefail
+          zone=$(docker exec "$WINDOWS_SERVICE_ID" date +%Z)
+          case "$zone" in
+            PST|PDT) echo "QEMU host timezone matches the Windows guest: $zone" ;;
+            *) echo "::error::expected Pacific timezone for QEMU RTC, got $zone"; exit 1 ;;
+          esac
       - uses: ./.github/actions/setup-go
         with:
           go-version: ${{ env.GO_VERSION }}
-      - name: Licensing against Windows
+      - uses: ./.github/actions/setup-proto-tools
+        with:
+          go-version: ${{ env.GO_VERSION }}
+      - name: Build the RDP proxy and test packages
         run: |
+          make proto-gen build
+          go test -count=1 -run '^$' ./services/proxy/rdp-vnc-proxy/internal/engine/
+      - name: Start Windows service share synchronization
+        env:
+          WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
+        run: |
+          set -euo pipefail
           set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
+          test -n "${RDP_WINDOWS_SHARED:-}"
+          pid_file="$RUNNER_TEMP/windows/share-sync.pid"
+          log_file="$RUNNER_TEMP/windows/share-sync.log"
+          nohup bash .github/scripts/sync-windows-service-share.sh "$WINDOWS_SERVICE_ID" "$RDP_WINDOWS_SHARED" >"$log_file" 2>&1 </dev/null &
+          echo "$!" > "$pid_file"
+          sleep 1
+          if ! kill -0 "$(cat "$pid_file")" 2>/dev/null; then cat "$log_file" || true; exit 1; fi
+      - name: Wait for the cloned session host and pinned RDP certificate
+        env:
+          WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
+        run: |
+          set -euo pipefail
+          set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
+          export RDP_WINDOWS_CONTAINER="$WINDOWS_SERVICE_ID"
           export RDP_WINDOWS_GUEST_STATE="$GITHUB_WORKSPACE/test/integration/testdata/rdp/windows/guest-state.sh"
-          go test ./services/proxy/rdp-vnc-proxy/internal/engine/ -run 'TestRDPWindowsRDSH$' -v -count=1 -timeout=120m
-      - name: What Windows logged
+          export RDP_WINDOWS_WAIT=20m
+          go test ./services/proxy/rdp-vnc-proxy/internal/engine/ -run '^TestRDPWindows_Ready' -v -count=1 -timeout=25m
+      - name: Verify Windows service share synchronization is still running
+        run: |
+          set -euo pipefail
+          pid_file="$RUNNER_TEMP/windows/share-sync.pid"
+          log_file="$RUNNER_TEMP/windows/share-sync.log"
+          test -s "$pid_file"
+          if ! kill -0 "$(cat "$pid_file")" 2>/dev/null; then
+            cat "$log_file" || true
+            echo "::error::Windows share synchronizer stopped before RDS licensing interoperability"
+            exit 1
+          fi
+      - name: RDS licensing interoperability against the runtime session host
+        env:
+          WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
+        run: |
+          set -euo pipefail
+          set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
+          export RDP_WINDOWS_CONTAINER="$WINDOWS_SERVICE_ID"
+          export RDP_WINDOWS_GUEST_STATE="$GITHUB_WORKSPACE/test/integration/testdata/rdp/windows/guest-state.sh"
+          go test ./services/proxy/rdp-vnc-proxy/internal/engine/ -run '^TestRDPWindowsRDSH$' -v -count=1 -timeout=100m
+      - name: Verify the guest consumed its per-run secrets
+        if: always()
+        env:
+          WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
+        run: |
+          if [ -n "${WINDOWS_SERVICE_ID:-}" ] && docker inspect "$WINDOWS_SERVICE_ID" >/dev/null 2>&1; then
+            if docker exec "$WINDOWS_SERVICE_ID" sh -c 'test -d /shared/run && find /shared/run -mindepth 1 -maxdepth 1 -print -quit | grep -q .' ; then
+              echo "::error::per-run RDSH credentials remain on the Windows share"
+              exit 1
+            fi
+          fi
+      - name: Collect RDSH diagnostics without per-run credentials
         if: always()
         run: |
-          # The first copy after this step began follows the last connection: 45 s at most.
+          set -euo pipefail
           status="$RUNNER_TEMP/windows/shared/export-status.txt"
           before=$(sudo stat -c %Y "$status" 2>/dev/null || echo 0)
           for _ in $(seq 1 45); do
@@ -899,7 +870,6 @@ jobs:
             sleep 1
           done
           mkdir -p "$RUNNER_TEMP/windows/dump/events"
-          # Copy only root-level diagnostics and rdp-events; shared/run contains this run's credentials.
           while IFS= read -r file; do
             [ -n "$file" ] || continue
             sudo cp "$RUNNER_TEMP/windows/shared/$file" "$RUNNER_TEMP/windows/dump/events/$file" || true
@@ -909,7 +879,6 @@ jobs:
             sudo cp -r "$RUNNER_TEMP/windows/shared/rdp-events/." "$RUNNER_TEMP/windows/dump/events/rdp-events/" || true
           fi
           sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/windows/dump/events"
-          ls -l "$RUNNER_TEMP/windows/dump/events"
           for f in "$RUNNER_TEMP"/windows/dump/events/rdsh-ready.log "$RUNNER_TEMP"/windows/dump/events/*RdpCoreTS_Operational.txt; do
             if [ -f "$f" ]; then echo "== $f"; head -c 6000 "$f"; fi
           done
@@ -925,37 +894,24 @@ jobs:
           export RDP_WINDOWS_CONTAINER="${WINDOWS_SERVICE_ID:-openbastion-rdp-windows}"
           report=$(test/integration/testdata/rdp/windows/guest-state.sh "$RUNNER_TEMP/windows/dump" guest-screen) || true
           cat "$report" 2>/dev/null || true
-      - name: What Windows showed
+      - name: Upload RDSH runtime diagnostics
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: windows-rdp-rdsh
+          name: windows-rdp-rdsh-runtime
           path: ${{ runner.temp }}/windows/dump/
           if-no-files-found: ignore
           retention-days: 14
-      # dockur's steps, timed: where an installation's minutes went. Like the two captures above, on
-      # every run, cancelled or out of time included — the slow run is the one that needs them.
-      - name: The virtual machine's log
+      - name: Windows service logs
         if: always()
-        run: docker logs --timestamps --tail 200 openbastion-rdp-windows || true
-      - name: Stop Windows
-        if: always()
-        run: |
-          docker compose --env-file "$RUNNER_TEMP/windows/compose.env" -f test/integration/testdata/rdp/windows/docker-compose.yml down -v || true
-      # Windows stopped: the media it downloaded, kept for the next runs if it is the pinned one
-      # (ADR-0171; scheduled and dispatched runs only).
-      - name: Keep the Windows installation media
-        if: ${{ !cancelled() }}
-        uses: ./.github/actions/windows-iso
-        with:
-          mode: save
-          dir: ${{ runner.temp }}/windows
-          version: 2022
+        env:
+          WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
+        run: docker logs --timestamps --tail 200 "$WINDOWS_SERVICE_ID" 2>&1 | tr -d '\r' || true
       - name: Remove per-run secrets from the runner
         if: always()
         run: |
-          rm -f "$RUNNER_TEMP/windows/ca.key" "$RUNNER_TEMP/windows/rdp.key" "$RUNNER_TEMP/windows/operator-auth" "$RUNNER_TEMP/windows/kerberos-auth"
+          rm -f "$RUNNER_TEMP/windows/ca.key" "$RUNNER_TEMP/windows/rdp.key" "$RUNNER_TEMP/windows/operator-auth"
           rm -f "$RUNNER_TEMP/windows/rdp.csr" "$RUNNER_TEMP/windows/rdp.pem" "$RUNNER_TEMP/windows/rdp.ext"
-          rm -f "$RUNNER_TEMP/windows/oem/rdp.pfx" "$RUNNER_TEMP/windows/oem/rdp.pfx.pass" "$RUNNER_TEMP/windows/oem/kerberos.pass"
           rm -f "$RUNNER_TEMP/windows/test.env" "$RUNNER_TEMP/windows/compose.env"
+          rm -f "$RUNNER_TEMP/windows/oem/rdp.pfx" "$RUNNER_TEMP/windows/oem/rdp.pfx.pass"
           rm -rf "$RUNNER_TEMP/windows/shared/run"
