@@ -59,5 +59,9 @@ class PreflightTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "RESTORE_DATABASE_URL"):
             PREFLIGHT.validate({"S3_RESTORE_SECRET_KEY": "never-print-this"})
 
+    def test_report_signing_key_is_generated_by_the_integration_test(self):
+        self.assertNotIn("RESTORE_REPORT_PRIVATE_KEY_FILE", PREFLIGHT.REQUIRED_VALUES)
+        self.assertNotIn("RESTORE_REPORT_PRIVATE_KEY_FILE", PREFLIGHT.PRIVATE_FILES)
+
 if __name__ == "__main__":
     unittest.main()
