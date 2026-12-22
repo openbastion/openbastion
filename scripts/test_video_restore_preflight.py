@@ -106,6 +106,20 @@ class PreflightTests(unittest.TestCase):
             self.assertIn("manifest_public_key_encoding", checks)
             self.assertNotIn("key_file_permissions_and_encoding", checks)
 
+    def test_transit_endpoint_requires_https(self):
+        values = {name: "configured" for name in PREFLIGHT.REQUIRED_VALUES}
+        values.update({
+            "RESTORE_DATABASE_URL": "postgresql://restore:secret@db:5432/restore?sslmode=verify-full",
+            "S3_ENDPOINT": "https://s3.example.test",
+            "S3_BUCKET": "restore-bucket",
+            "AUDIT_URL": "https://audit.example.test",
+            "TRANSIT_ADDR": "http://transit.example.test",
+            "RESTORE_OBJECT_BUCKET": "restore-bucket",
+            "RESTORE_POSTGRES_SCHEMA_VERSION": "001",
+        })
+        with self.assertRaisesRegex(ValueError, "TRANSIT_ADDR must use an https URL"):
+            PREFLIGHT.validate(values)
+
     def test_report_signing_key_is_generated_by_the_integration_test(self):
         self.assertNotIn("RESTORE_REPORT_PRIVATE_KEY_FILE", PREFLIGHT.REQUIRED_VALUES)
         self.assertNotIn("RESTORE_REPORT_PRIVATE_KEY_FILE", PREFLIGHT.PRIVATE_FILES)
