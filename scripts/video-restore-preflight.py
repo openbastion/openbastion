@@ -47,19 +47,52 @@ PRIVATE_FILES = ("TRANSIT_TOKEN_FILE",)
 def fail(message: str) -> None:
     raise ValueError(message)
 
+def open_checked_file(path: Path, label: str, private: bool) -> int:
+    """Open once, reject symlinks where supported, and validate the opened inode.
+
+    All subsequent reads use this descriptor, avoiding lstat/open/stat/read
+    races on POSIX. O_NOFOLLOW is used where the platform exposes it.
+    """
+    flags = os.O_RDONLY | getattr(os, "O_CLOEXEC", 0)
+    flags |= getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(path, flags)
+        info = os.fstat(fd)
+    except OSError as exc:
+        fail(f"{label}: file unavailable or unsafe ({exc.strerror})")
+    if not stat.S_ISREG(info.st_mode):
+        os.close(fd)
+        fail(f"{label}: must reference a regular, non-symlink file")
+    if private and os.name == "posix" and stat.S_IMODE(info.st_mode) & 0o077:
+        os.close(fd)
+        fail(f"{label}: permissions must be 0600 or stricter")
+    if info.st_size <= 0:
+        os.close(fd)
+        fail(f"{label}: file is empty")
+    return fd
+
+
+def read_checked_file(path: Path, label: str, private: bool,
+                      max_bytes: int | None = None) -> bytes:
+    fd = open_checked_file(path, label, private)
+    try:
+        with os.fdopen(fd, "rb") as stream:
+            data = stream.read((max_bytes + 1) if max_bytes is not None else -1)
+    except OSError as exc:
+        fail(f"{label}: cannot read file ({exc.strerror})")
+    if max_bytes is not None and len(data) > max_bytes:
+        fail(f"{label} exceeds the configured size limit")
+    if not data:
+        fail(f"{label}: file is empty")
+    return data
+
+
 def parse_env_file(path: Path) -> dict[str, str]:
     try:
-        info = path.lstat()
-    except OSError as exc:
-        fail(f"cannot stat env file: {exc.strerror}")
-    if stat.S_ISLNK(info.st_mode) or not stat.S_ISREG(info.st_mode):
-        fail("env file must be a regular, non-symlink file")
-    if os.name == "posix" and stat.S_IMODE(info.st_mode) & 0o077:
-        fail("env file permissions must be 0600 or stricter")
-    try:
-        text = path.read_text(encoding="utf-8")
-    except (OSError, UnicodeError) as exc:
-        fail(f"cannot read env file: {type(exc).__name__}")
+        raw = read_checked_file(path, "env file", private=True)
+        text = raw.decode("utf-8")
+    except UnicodeError:
+        fail("env file must contain valid UTF-8")
     values: dict[str, str] = {}
     for number, raw in enumerate(text.splitlines(), 1):
         line = raw.strip()
@@ -83,22 +116,12 @@ def parse_env_file(path: Path) -> dict[str, str]:
         values[key] = value
     return values
 
-def checked_file(values: dict[str, str], name: str, private: bool) -> Path:
+def checked_file(values: dict[str, str], name: str, private: bool) -> bytes:
     raw = values.get(name, "").strip()
     if not raw:
         fail(f"{name} is required")
-    path = Path(raw)
-    try:
-        info = path.lstat()
-    except OSError as exc:
-        fail(f"{name}: file unavailable ({exc.strerror})")
-    if stat.S_ISLNK(info.st_mode) or not stat.S_ISREG(info.st_mode):
-        fail(f"{name}: must reference a regular, non-symlink file")
-    if info.st_size <= 0:
-        fail(f"{name}: file is empty")
-    if private and os.name == "posix" and stat.S_IMODE(info.st_mode) & 0o077:
-        fail(f"{name}: permissions must be 0600 or stricter")
-    return path
+    limit = MAX_MANIFEST_BYTES if name == "RESTORE_TEST_MANIFEST_FILE" else None
+    return read_checked_file(Path(raw), name, private, max_bytes=limit)
 
 
 def validate(values: dict[str, str]) -> list[str]:
@@ -123,15 +146,17 @@ def validate(values: dict[str, str]) -> list[str]:
         fail("RESTORE_POSTGRES_SCHEMA_VERSION must be a three-digit migration version")
 
     for name in PRIVATE_FILES:
-        checked_file(values, name, private=True)
-    manifest_path = checked_file(values, "RESTORE_TEST_MANIFEST_FILE", private=False)
-    public_path = checked_file(values, "RESTORE_TEST_MANIFEST_PUBLIC_KEY_FILE", private=False)
-
-    if manifest_path.stat().st_size > MAX_MANIFEST_BYTES:
-        fail("RESTORE_TEST_MANIFEST_FILE exceeds the 16 MiB limit")
+        # Validate the opened inode and permissions; token contents stay unread.
+        raw = values.get(name, "").strip()
+        if not raw:
+            fail(f"{name} is required")
+        fd = open_checked_file(Path(raw), name, private=True)
+        os.close(fd)
+    manifest_data = checked_file(values, "RESTORE_TEST_MANIFEST_FILE", private=False)
+    public_data = checked_file(values, "RESTORE_TEST_MANIFEST_PUBLIC_KEY_FILE", private=False)
     try:
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeError, json.JSONDecodeError):
+        manifest = json.loads(manifest_data.decode("utf-8"))
+    except (UnicodeError, json.JSONDecodeError):
         fail("RESTORE_TEST_MANIFEST_FILE is not readable UTF-8 JSON")
     required_manifest = ("schema_version", "manifest_id", "created_at", "created_by",
                          "postgresql", "object_store", "objects", "external_proofs",
@@ -145,8 +170,8 @@ def validate(values: dict[str, str]) -> list[str]:
     if not isinstance(manifest["key_versions"], list) or not manifest["key_versions"]:
         fail("restore manifest must contain historical key versions")
     try:
-        public_hex = public_path.read_text(encoding="ascii").strip()
-    except (OSError, UnicodeError):
+        public_hex = public_data.decode("ascii").strip()
+    except UnicodeError:
         fail("manifest public key file must contain ASCII hexadecimal")
     if not re.fullmatch(r"[0-9a-fA-F]{64}", public_hex):
         fail("manifest public key must contain exactly 32 bytes in hexadecimal")
