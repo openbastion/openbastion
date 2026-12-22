@@ -1,4 +1,4 @@
 github.com/openbastion/openbastion/pkg/securemem v0.0.0-20261123171932-2a177f4763d3 h1:Z9MECCeWr88CcIy1Lph+3TZOf2w84qiwLPAdje+uL60=
 github.com/openbastion/openbastion/pkg/securemem v0.0.0-20261123171932-2a177f4763d3/go.mod h1:bSzK93OCq49uDNi6x5HP2FgwCr98T+x4QXt5YrrEbiI=
-golang.org/x/crypto v0.60.0 h1:ZZMKc4TJTB73XU6H3cfAlI5bOWTnn47DUwAop52Vv/I=
-golang.org/x/crypto v0.60.0/go.mod h1:NhOHI5RBk/SM9yMD4GtHS6kNo+dnvAWYDXffMinM6+U=
+golang.org/x/crypto v0.61.0 h1:+NM0C+V6ik1W6g+IfnOCluS/oMe9xRcsUPWL5QRmLqU=
+golang.org/x/crypto v0.61.0/go.mod h1:TGXmdml0XUWQoOrnHpTCpkjJrNiVRC+uPNmK7V7E5Zs=

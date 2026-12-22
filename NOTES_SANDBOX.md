@@ -7816,6 +7816,6 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 ## 22 décembre 2026 — Échecs CI de la PR #582
 
 - Dans le parcours PostgreSQL, l'assertion navigateur du profil attendait seulement le bouton « Actualiser », alors que la nouvelle page du profil ajoute « Gérer ma sécurité ». Le test vérifie maintenant les deux et suit le lien vers la page Sécurité.
-- L'audit npm de ce commit signalait l'exception picomatch échue et `parse5@8.1.0` ; le gate strict et les lockfiles corrigés sont inclus dans la branche de la PR.
+- Le correctif npm est également présent dans la branche mise à jour de la PR : l'exception picomatch retirée, le gate strict et `parse5@8.1.1`.
 - **Vérifié** : l'intégration `TestMeActivityAndProfile_EndToEnd_OnesOwnRecord_AsTheChainAndTheDirectoryHoldIt` passe avec PostgreSQL réel et Chromium (22,5 s, navigateur 15,8 s) ; les 4 tests du gate npm passent ; les audits npm des trois paquets sont propres ; `make ui-build` passe.
 - `make build vet` passe ; `make vuln` s'arrête avant l'audit npm car le runner local ne résout pas `vuln.go.dev` (erreur DNS).
