@@ -70,7 +70,7 @@ func imageRefs(t *testing.T, root string) map[string][]string {
 // GitHub Actions expression alone is not proof of immutability.
 func workflowImageInputIsDigestPinned(root, file, ref string) bool {
 	base := filepath.Base(file)
-	if base != "windows-rdp.yml" && base != "windows-rdp-runtime-pilot.yml" && base != "windows-rdp-runtime-shadow.yml" {
+	if base != "windows-rdp.yml" && base != "windows-rdp-runtime-shadow.yml" {
 		return false
 	}
 	b, err := os.ReadFile(filepath.Join(root, file))
@@ -118,17 +118,6 @@ func workflowImageInputIsDigestPinned(root, file, ref string) bool {
 			strings.Contains(content, "keyboard: fr-FR") && strings.Contains(content, "session: console") &&
 			strings.Contains(content, "logoff-exclude-console") && !strings.Contains(content, "windows-extended:")
 	}
-	if base == "windows-rdp-runtime-pilot.yml" {
-		if ref != "${{ inputs.image_ref }}" {
-			return false
-		}
-		const digestPattern = `^ghcr\.io/openbastion/iso-windows/windows-server-2022@sha256:[0-9a-f]{64}$`
-		return strings.Contains(content, "jobs:\n  validate:") &&
-			strings.Contains(content, "  pilot:\n    needs: validate") &&
-			strings.Contains(content, "IMAGE_REF: ${{ inputs.image_ref }}") &&
-			strings.Contains(content, `if [[ ! "$IMAGE_REF" =~ `+digestPattern+` ]]`)
-	}
-
 	// The shadow workflow uses a two-entry matrix, but no service container can start
 	// until the validate job has checked both immutable references against the ref file.
 	if ref != "${{ matrix.image }}" ||
