@@ -306,7 +306,7 @@ func (c *VideoRecorderClient) Seal(ctx context.Context, sessionID string, throug
 		SessionId: sessionID, Terminal: true, TerminalThroughSequence: int64(throughSequence),
 	}); err != nil {
 		stream.cancel()
-		return fmt.Errorf("%w: sending terminal marker", ErrVideoRecorderUnavailable)
+		return fmt.Errorf("%w: sending terminal marker: %w", ErrVideoRecorderUnavailable, err)
 	}
 
 	var ambiguous bool

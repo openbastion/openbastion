@@ -6,6 +6,7 @@ import (
 	"time"
 
 	recordingv1 "github.com/openbastion/openbastion/proto/recording/v1"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -51,9 +52,9 @@ func TestVideoEvents_ScreenInputAttributionIsValidatedAndReturned(t *testing.T) 
 		"administrator without takeover": func(e *recordingv1.VideoRecordingEvent) { e.TakeoverRequestId, e.TakeoverMode = "", "" },
 	} {
 		t.Run(name, func(t *testing.T) {
-			invalid := *input
-			mutate(&invalid)
-			if _, err := toVideoEventsResponse(&recordingv1.GetVideoEventsResponse{Events: []*recordingv1.VideoRecordingEvent{&invalid}}, "s1"); err == nil {
+			invalid := proto.Clone(input).(*recordingv1.VideoRecordingEvent)
+			mutate(invalid)
+			if _, err := toVideoEventsResponse(&recordingv1.GetVideoEventsResponse{Events: []*recordingv1.VideoRecordingEvent{invalid}}, "s1"); err == nil {
 				t.Fatal("invalid screen input event was relayed")
 			}
 		})
