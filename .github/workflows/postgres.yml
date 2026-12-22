@@ -185,9 +185,20 @@ jobs:
           # The VNC target exports only non-secret settings and a private auth-file path.
           # Export Redis settings separately; never allexport the VNC target file.
           source "$RUNNER_TEMP/vnc-target.env"
-          set -a
-          source "$RUNNER_TEMP/shadow-redis-test.env"
-          set +a
+          # Export only the explicitly allowlisted non-secret Redis settings.
+          # The *_CLIENT_FILE and *_DATA_FILE values are private file paths, never secret contents.
+          while IFS='=' read -r name value; do
+            case "$name" in
+              SHADOW_ATTACH_REDIS_ADDR|SHADOW_ATTACH_REDIS_USERNAME|SHADOW_ATTACH_REDIS_CLIENT_FILE|SHADOW_ATTACH_REDIS_NAMESPACE|SHADOW_ATTACH_REDIS_TLS_SERVER_NAME|SHADOW_ATTACH_REDIS_TLS_CA_FILE|SHADOW_ATTACH_REDIS_TLS_CERT_FILE|SHADOW_ATTACH_REDIS_TLS_KEY_FILE|SHADOW_ATTACH_REDIS_DATA_FILE)
+                printf -v "$name" '%s' "$value"
+                export "$name"
+                ;;
+              *)
+                echo "::error::Unexpected setting in the private Shadow Redis test configuration: $name"
+                exit 1
+                ;;
+            esac
+          done < "$RUNNER_TEMP/shadow-redis-test.env"
           # The isolated database is intentionally empty here. The real services apply their
           # own migrations during startup; purging before that would reference nonexistent tables.
           GOWORK=$PWD/go.work go test -v ./test/integration \
