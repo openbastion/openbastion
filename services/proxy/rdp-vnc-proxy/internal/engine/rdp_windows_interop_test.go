@@ -894,51 +894,16 @@ func measureWindows(t *testing.T, partial bool) {
 			// identity and wait for Windows to append its playback result. A fixed sleep is not
 			// sufficient: cold PowerShell/WinForms startup can take longer than the old 12 s window,
 			// making the measurement end before the video window is shown.
-			statusSizes := make(map[string]int64)
-			statusPaths, _ := filepath.Glob(filepath.Join(shared, "video-status-*.txt"))
-			for _, path := range statusPaths {
-				if info, err := os.Stat(path); err == nil {
-					statusSizes[path] = info.Size()
-				}
-			}
 			request := fmt.Sprintf("10 %d\n", time.Now().UnixNano())
 			if err := os.WriteFile(filepath.Join(shared, "video-request"), []byte(request), 0o644); err != nil {
 				t.Fatalf("asking for the video: %v", err)
 			}
-			deadline := time.Now().Add(60 * time.Second)
-			var lastStatus string
-			for {
-				paths, _ := filepath.Glob(filepath.Join(shared, "video-status-*.txt"))
-				for _, path := range paths {
-					status, err := os.ReadFile(path)
-					if err != nil {
-						continue
-					}
-					lastStatus = string(status)
-					offset := statusSizes[path]
-					if int64(len(status)) < offset {
-						offset = 0
-					}
-					appended := string(status[offset:])
-					if at := strings.LastIndex(appended, "played: "); at >= 0 {
-						fields := strings.Fields(appended[at+len("played: "):])
-						if len(fields) == 0 {
-							t.Fatal("Windows acknowledged video playback without a frame count")
-						}
-						frames, err := strconv.Atoi(fields[0])
-						if err != nil {
-							t.Fatalf("Windows acknowledged video playback with invalid frame count %q", fields[0])
-						}
-						if frames < 50 {
-							t.Errorf("Windows played only %d video frame(s), want at least 50", frames)
-						}
-						return
-					}
-				}
-				if time.Now().After(deadline) {
-					t.Fatalf("Windows did not acknowledge completed video playback within 60 s; last status: %s", lastStatus)
-				}
-				time.Sleep(250 * time.Millisecond)
+			frames, err := waitForWindowsVideoPlayback(shared, 60*time.Second)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if frames < 50 {
+				t.Errorf("Windows played only %d video frame(s), want at least 50", frames)
 			}
 		})
 		if video.Frames < 50 {
@@ -961,6 +926,84 @@ func measureWindows(t *testing.T, partial bool) {
 	rdpChord(t, session, ctrl, 0x1f)                 // Ctrl+S
 	m.settle(2*time.Second, 20*time.Second)
 	m.publish(dump)
+}
+
+// waitForWindowsVideoPlayback waits for a new guest status append, not an old acknowledgement
+// already present in the share. The guest writes "played: N frame(s)" after its WinForms window
+// closes; the measurement must remain active until that acknowledgement arrives.
+func waitForWindowsVideoPlayback(shared string, timeout time.Duration) (int, error) {
+	statusSizes := make(map[string]int64)
+	statusPaths, _ := filepath.Glob(filepath.Join(shared, "video-status-*.txt"))
+	for _, path := range statusPaths {
+		if info, err := os.Stat(path); err == nil {
+			statusSizes[path] = info.Size()
+		}
+	}
+	deadline := time.Now().Add(timeout)
+	var lastStatus string
+	for {
+		paths, _ := filepath.Glob(filepath.Join(shared, "video-status-*.txt"))
+		for _, path := range paths {
+			status, err := os.ReadFile(path)
+			if err != nil {
+				continue
+			}
+			lastStatus = string(status)
+			offset := statusSizes[path]
+			if int64(len(status)) < offset {
+				offset = 0
+			}
+			appended := string(status[offset:])
+			if at := strings.LastIndex(appended, "played: "); at >= 0 {
+				fields := strings.Fields(appended[at+len("played: "):])
+				if len(fields) == 0 {
+					return 0, fmt.Errorf("Windows acknowledged video playback without a frame count")
+				}
+				frames, err := strconv.Atoi(fields[0])
+				if err != nil {
+					return 0, fmt.Errorf("Windows acknowledged video playback with invalid frame count %q", fields[0])
+				}
+				return frames, nil
+			}
+		}
+		if time.Now().After(deadline) {
+			return 0, fmt.Errorf("Windows did not acknowledge completed video playback within %s; last status: %s", timeout, lastStatus)
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+}
+
+func TestWaitForWindowsVideoPlaybackRequiresANewAcknowledgement(t *testing.T) {
+	shared := t.TempDir()
+	statusPath := filepath.Join(shared, "video-status-operator.txt")
+	if err := os.WriteFile(statusPath, []byte("played: 204 frame(s)\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	result := make(chan int, 1)
+	errResult := make(chan error, 1)
+	go func() {
+		frames, err := waitForWindowsVideoPlayback(shared, time.Second)
+		result <- frames
+		errResult <- err
+	}()
+	time.Sleep(100 * time.Millisecond)
+	f, err := os.OpenFile(statusPath, os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString("played: 137 frame(s)\n"); err != nil {
+		f.Close()
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-errResult; err != nil {
+		t.Fatal(err)
+	}
+	if frames := <-result; frames != 137 {
+		t.Fatalf("got %d frames from the new acknowledgement, want 137", frames)
+	}
 }
 
 // The static channel of ADR-0095 (increment 1) against Windows: drdynvc announced, given an ID,
