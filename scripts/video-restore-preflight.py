@@ -42,6 +42,8 @@ REQUIRED_VALUES = (
 )
 
 PRIVATE_FILES = ("TRANSIT_TOKEN_FILE",)
+
+
 def fail(message: str) -> None:
     raise ValueError(message)
 
@@ -98,6 +100,7 @@ def checked_file(values: dict[str, str], name: str, private: bool) -> Path:
         fail(f"{name}: permissions must be 0600 or stricter")
     return path
 
+
 def validate(values: dict[str, str]) -> list[str]:
     missing = [name for name in REQUIRED_VALUES if not values.get(name, "").strip()]
     if missing:
@@ -143,13 +146,10 @@ def validate(values: dict[str, str]) -> list[str]:
         fail("restore manifest must contain historical key versions")
     try:
         public_hex = public_path.read_text(encoding="ascii").strip()
-        private_hex = report_key_path.read_text(encoding="ascii").strip()
     except (OSError, UnicodeError):
-        fail("manifest/report key files must contain ASCII hexadecimal")
+        fail("manifest public key file must contain ASCII hexadecimal")
     if not re.fullmatch(r"[0-9a-fA-F]{64}", public_hex):
         fail("manifest public key must contain exactly 32 bytes in hexadecimal")
-    if not re.fullmatch(r"[0-9a-fA-F]{128}", private_hex):
-        fail("report private key must contain exactly 64 bytes in hexadecimal")
     return [
         "env_file_permissions",
         "required_configuration",
@@ -157,7 +157,7 @@ def validate(values: dict[str, str]) -> list[str]:
         "s3_and_audit_https_configuration",
         "restore_bucket_identity",
         "manifest_structure",
-        "key_file_permissions_and_encoding",
+        "manifest_public_key_encoding",
         "transit_token_file_permissions",
     ]
 
