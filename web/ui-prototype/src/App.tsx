@@ -191,7 +191,7 @@ export function App() {
 
           <div className="rail-foot">
             <strong>Mode maquette</strong>
-            <span>Données simulées · aucun appel réseau</span>
+            <span>Données simulées · API réelle sur demande</span>
           </div>
         </aside>
 

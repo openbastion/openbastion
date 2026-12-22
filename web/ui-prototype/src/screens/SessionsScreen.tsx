@@ -13,6 +13,7 @@ import {
 } from "../design/ui";
 import { ChevronLeft, ChevronRight, Refresh, Search } from "../design/icons";
 import { PageHeader } from "../components/PageHeader";
+import { LiveInspectionPanel } from "../components/LiveInspectionPanel";
 import {
   PROTOCOL_LABEL,
   SESSIONS,
@@ -23,7 +24,7 @@ import {
 } from "../fixtures/sessions";
 import type { RouteId } from "../routes";
 
-type DrawerTab = "summary" | "activity" | "control" | "security";
+type DrawerTab = "summary" | "activity" | "control" | "security" | "real";
 type ProtocolFilter = "all" | SessionProtocol;
 type WindowFilter = "24h" | "7d" | "31d";
 
@@ -38,6 +39,7 @@ const TABS: { id: DrawerTab; label: string }[] = [
   { id: "activity", label: "Activité" },
   { id: "control", label: "Contrôle" },
   { id: "security", label: "Sécurité" },
+  { id: "real", label: "API réelle" },
 ];
 
 function readClock(readCount: number): string {
@@ -302,7 +304,8 @@ export function SessionsScreen({
         title="Inspection de la session"
         description={
           <>
-            <span className="mono break">{selected.id}</span> — données simulées
+            <span className="mono break">{selected.id}</span> — session simulée ; l'onglet « API réelle » interroge
+            l'API publique
           </>
         }
       >
@@ -463,6 +466,8 @@ export function SessionsScreen({
                 </dd>
               </dl>
             ) : null}
+
+            {drawerTab === "real" ? <LiveInspectionPanel sessionId={selected.id} /> : null}
           </div>
         </div>
 

@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.2.0",
   "type": "module",
-  "description": "Maquette interactive de l'Admin UI OpenBastion (ADR-0195: jamais livrée en production). Données simulées, aucun appel réseau.",
+  "description": "Maquette interactive de l'Admin UI OpenBastion (ADR-0195: jamais livrée en production). Données simulées ; l'onglet « API réelle » du tiroir d'inspection lit l'API publique sur demande.",
   "license": "AGPL-3.0-only",
   "scripts": {
     "dev": "vite",

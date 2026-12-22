@@ -687,9 +687,11 @@ services:
       start_period: 120s
 
   # The interactive mock-up (web/ui-prototype, ADR-0195: never shipped in production): a React app
-  # over fixtures only — no API, no token, no network call. Served on its own preview port (3100)
-  # and relayed by the Admin UI dev server under /prototype/ on port 3000. Its design system is
-  # self-contained (no @openbastion/* package); it waits for `web` because that server relays it.
+  # over fixtures, except its inspection drawer's "API réelle" tab which reads the public API on
+  # demand (token kept in memory only) through the same-origin relay below. Served on its own
+  # preview port (3100) and relayed by the Admin UI dev server under /prototype/ on port 3000. Its
+  # design system is self-contained (no @openbastion/* package); it waits for `web` because that
+  # server relays it.
   ui-prototype:
     image: node:22@sha256:7c400d78797d8cbe3f6bb21d2227b86af4cd24b0014cc9f62ff989cc16de988e
     restart: on-failure
@@ -701,6 +703,7 @@ services:
     command: ["sh", "-ec", "cd /app && npm ci --no-audit --no-fund && exec npx vite"]
     environment:
       - BASE44_PREVIEW_MODE=1
+      - BASE44_GATEWAY_URL=http://api-gateway:8080
       # The preview reaches this server as 3100-<sandbox id>.<sandbox domain>: vite.config.ts
       # allows exactly those two host suffixes, and only when BASE44_PREVIEW_MODE=1.
       - BASE44_SANDBOX_HOST_DOMAIN

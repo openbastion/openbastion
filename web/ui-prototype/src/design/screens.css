@@ -114,6 +114,49 @@
   overflow-wrap: anywhere;
 }
 
+/* Onglet « API réelle » du tiroir d'inspection */
+@media (max-width: 520px) {
+  .tabs__list {
+    flex-wrap: wrap;
+    overflow-x: visible;
+  }
+
+  .tabs__trigger {
+    flex: 1 1 auto;
+  }
+}
+
+.live-block {
+  display: grid;
+  gap: 0.65rem;
+  padding: 0.85rem 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+
+.live-block__title {
+  font-size: 0.86rem;
+}
+
+.live-auth-grid,
+.live-load-grid {
+  display: grid;
+  gap: 0.65rem;
+}
+
+@media (min-width: 620px) {
+  .live-auth-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+    align-items: end;
+  }
+
+  .live-load-grid {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: end;
+  }
+}
+
 /* ---------- 03 · HUD : onglets d'écrans ---------- */
 .screen-tabs {
   display: flex;
