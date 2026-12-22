@@ -52,7 +52,7 @@ class PreflightTests(unittest.TestCase):
             target.write_text("A=value\n", encoding="utf-8")
             os.chmod(target, 0o600)
             link.symlink_to(target)
-            with self.assertRaisesRegex(ValueError, "non-symlink"):
+            with self.assertRaisesRegex(ValueError, "unsafe|non-symlink"):
                 PREFLIGHT.parse_env_file(link)
 
     def test_missing_required_values_are_reported_by_name_only(self):
@@ -119,6 +119,37 @@ class PreflightTests(unittest.TestCase):
         })
         with self.assertRaisesRegex(ValueError, "TRANSIT_ADDR must use an https URL"):
             PREFLIGHT.validate(values)
+
+
+    def test_opened_descriptor_is_stable_if_path_is_replaced(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "manifest.json"
+            replacement = Path(directory) / "replacement.json"
+            path.write_text("original", encoding="utf-8")
+            replacement.write_text("replacement", encoding="utf-8")
+            fd = PREFLIGHT.open_checked_file(path, "manifest", private=False)
+            os.replace(replacement, path)
+            with os.fdopen(fd, "rb") as stream:
+                self.assertEqual(stream.read(), b"original")
+
+    def test_open_checked_file_rejects_symlink(self):
+        if not hasattr(os, "O_NOFOLLOW"):
+            self.skipTest("O_NOFOLLOW is unavailable on this platform")
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "target"
+            link = Path(directory) / "link"
+            target.write_text("secret", encoding="utf-8")
+            link.symlink_to(target)
+            with self.assertRaisesRegex(ValueError, "unsafe"):
+                PREFLIGHT.open_checked_file(link, "manifest", private=False)
+
+    def test_manifest_size_limit_is_enforced_during_read(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "manifest.json"
+            path.write_bytes(b"x" * (PREFLIGHT.MAX_MANIFEST_BYTES + 1))
+            values = {"RESTORE_TEST_MANIFEST_FILE": str(path)}
+            with self.assertRaisesRegex(ValueError, "size limit"):
+                PREFLIGHT.checked_file(values, "RESTORE_TEST_MANIFEST_FILE", private=False)
 
     def test_report_signing_key_is_generated_by_the_integration_test(self):
         self.assertNotIn("RESTORE_REPORT_PRIVATE_KEY_FILE", PREFLIGHT.REQUIRED_VALUES)
