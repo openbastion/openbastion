@@ -11,7 +11,6 @@ import json
 import os
 import re
 import stat
-import sys
 from pathlib import Path
 from urllib.parse import urlparse, parse_qs
 
@@ -44,8 +43,6 @@ REQUIRED_VALUES = (
 )
 
 PRIVATE_FILES = ("TRANSIT_TOKEN_FILE", "RESTORE_REPORT_PRIVATE_KEY_FILE")
-PUBLIC_FILES = ("RESTORE_TEST_MANIFEST_FILE", "RESTORE_TEST_MANIFEST_PUBLIC_KEY_FILE")
-
 def fail(message: str) -> None:
     raise ValueError(message)
 
