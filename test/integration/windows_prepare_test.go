@@ -181,6 +181,29 @@ func TestWindowsPrepare_EachCloneGetsItsOwnSecrets_OnTheShareAlone(t *testing.T)
 	}
 }
 
+func TestWindowsRuntimeWorkflowsDiscardComposeEnvImmediately(t *testing.T) {
+	for _, workflowPath := range []string{
+		".github/workflows/windows-rdp.yml",
+		".github/workflows/windows-rdp-runtime-shadow.yml",
+	} {
+		workflow := readFile(t, filepath.Join(repoRoot(t), workflowPath))
+		lines := strings.Split(workflow, "\n")
+		prepareSteps := 0
+		for i, line := range lines {
+			if !strings.Contains(line, "bash test/integration/testdata/rdp/windows/prepare.sh") {
+				continue
+			}
+			prepareSteps++
+			if i+1 >= len(lines) || strings.TrimSpace(lines[i+1]) != `rm -f "$RUNNER_TEMP/windows/compose.env"` {
+				t.Errorf("%s: prepare.sh step %d must immediately remove its unused compose.env", workflowPath, i+1)
+			}
+		}
+		if prepareSteps == 0 {
+			t.Errorf("%s: no runtime prepare.sh steps found", workflowPath)
+		}
+	}
+}
+
 func TestWindowsPrepare_ATargetMadeWhileWindowsInstallsIsNeverCloned(t *testing.T) {
 	for _, c := range []struct {
 		image string

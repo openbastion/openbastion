@@ -180,6 +180,26 @@ Les lignes précédentes conservent les preuves historiques de stabilisation ; l
 - Ne pas réintroduire de bootstrap Windows spécialisé dans les jobs canoniques ; toute évolution doit conserver les contrôles de provenance, de readiness et de consommation des secrets.
 
 
+## Audit final des chemins de construction et des secrets runtime — 22 décembre 2026
+
+- Le workflow canonique ne conserve plus de job d'installation Windows legacy : les profils génériques, Kerberos et RDSH démarrent comme services depuis des images préinstallées. Le workflow pilote a été supprimé par #589 ; le Shadow reste le canari manuel/hebdomadaire.
+- `prepare.sh` reste nécessaire : `iso-windows/.github/workflows/build.yml` l'appelle en mode `WINDOWS_IMAGE=base` pour construire les images, avec `compose.env`, les fichiers Compose (générique/Kerberos/RDSH) et `image.sh pack`. Ces fichiers ne sont donc pas des résidus supprimables sans modifier d'abord le contrat de build.
+- Les jobs runtime appellent `prepare.sh` avec `WINDOWS_IMAGE=clone`. Dans ce mode, Docker Compose n'est pas utilisé ; le mot de passe opérateur est transmis dans `/shared/run`. Le script OEM `prepare.sh` reste inchangé pour préserver la provenance des images ; les workflows runtime suppriment immédiatement `compose.env` après l'appel au script et avant le transfert du partage. Un test d'intégration vérifie cette suppression pour les workflows canonique et Shadow. Le mode `base` continue à produire `compose.env` pour le constructeur `iso-windows`.
+- Ne pas supprimer `prepare.sh`, `image.sh`, `docker-compose.yml`, `docker-compose.kerberos.yml` ou `docker-compose.rdsh.yml` isolément : ils restent dans la chaîne de construction des images. Leur retrait nécessiterait une migration distincte du workflow `iso-windows` et une nouvelle preuve de provenance.
+
+### Procédure de rollback opérationnelle
+
+1. Restaurer depuis l'historique le digest GHCR et le commit source OEM du dernier profil validé ; modifier ensemble le pin du workflow et la ligne correspondante de `runtime-image.ref`.
+2. Garder le contrôle de provenance avant pull, les smoke tests KVM de construction et les tests d'interopérabilité du workflow canonique.
+3. Pour une régression de code, faire un revert Git explicite ; ne pas réactiver les bootstraps Kerberos/RDSH retirés ni le workflow pilote.
+4. Rejouer le profil affecté puis le Shadow indépendant. Garder les tests en échec, les diagnostics et les contrôles de suppression des secrets : aucune assertion ne doit être désactivée pour obtenir un résultat vert.
+
+## Diagnostic du scénario vidéo 32 bpp — 22 décembre 2026
+
+Le job Server 2022 32 bpp de la tentative 2 du workflow Windows RDP (`#51000268567`, job `157513597445`) a échoué dans `TestRDPWindows_Measure/whole-frames` : la mesure client n'a observé aucune frame vidéo pendant sa fenêtre fixe de 12 secondes. Les artefacts invités montrent pourtant que `rdp-video.ps1` a bien exécuté la scène et enregistré 204 frames ; le scénario en images partielles a ensuite capturé 138 frames. La readiness Windows, l'authentification CredSSP attendue, le resize et le clipboard ont été exercés : cet artefact ne démontre pas une panne de démarrage de l'image ni une régression d'authentification.
+
+La cause retenue est une course de synchronisation : le démarrage à froid de PowerShell/WinForms peut retarder l'affichage de la fenêtre au-delà du délai fixe utilisé par la mesure. Le correctif `d1d9b82c` attend désormais une nouvelle ligne `played: N frame(s)` dans le statut invité avant de terminer la mesure. Il conserve le seuil d'au moins 50 frames et borne l'attente à 60 secondes ; il ne modifie aucun fichier OEM embarqué et ne nécessite donc pas de reconstruire les images. Le helper est couvert par un test unitaire exécuté dix fois localement. La validation sur runner du correctif reste requise dans la PR qui le porte.
+
 ## Lot Kerberos — clôturé le 22 décembre 2026
 
 La session console est validée par la PR #569. Le travail se poursuit sur `ci/windows-kerberos-runtime` (OpenBastion) et `ci/windows-kerberos-runtime-image` (`iso-windows`). Le périmètre est volontairement limité au contrôleur de domaine Server 2022 en-US :
