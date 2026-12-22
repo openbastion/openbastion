@@ -425,12 +425,18 @@ func startRecordingStack(t *testing.T, root, dsn string) recordingStack {
 	recorderURL := "https://127.0.0.1:" + grpcPort
 	video := startVideoRecorder(t, root, pkiDir, httpPort, grpcPort, dsn, store.URL, authzURL, auditURL)
 
-	// The proxy's client, as cmd/rdp-vnc-proxy builds it.
-	recorder, err := infrastructure.NewVideoRecorderClient(identity(mtls.RDPVNCProxy), recorderURL)
+	// The proxy's clients, wired exactly as cmd/rdp-vnc-proxy builds them.
+	proxyIdentity := identity(mtls.RDPVNCProxy)
+	auditHTTP, err := proxyIdentity.Client(mtls.Peer{URL: auditURL, Service: mtls.AuditService})
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = recorder.Close() })
+	recorder, err := infrastructure.NewVideoRecorderClient(proxyIdentity, recorderURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recorder.WithInputAudit(&infrastructure.AuditHTTPClient{BaseURL: auditURL, Client: auditHTTP})
+	t.Cleanup(func() { auditHTTP.CloseIdleConnections(); _ = recorder.Close() })
 	waitFor(t, 60*time.Second, "the Video Recorder to be ready", video, func() bool {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
