@@ -138,7 +138,10 @@ def checked_file(values: dict[str, str], name: str, private: bool) -> bytes:
     raw = values.get(name, "").strip()
     if not raw:
         fail(f"{name} is required")
-    limit = {\n        "RESTORE_TEST_MANIFEST_FILE": MAX_MANIFEST_BYTES,\n        "RESTORE_TEST_MANIFEST_PUBLIC_KEY_FILE": MAX_PUBLIC_KEY_FILE_BYTES,\n    }.get(name)
+    limit = {
+        "RESTORE_TEST_MANIFEST_FILE": MAX_MANIFEST_BYTES,
+        "RESTORE_TEST_MANIFEST_PUBLIC_KEY_FILE": MAX_PUBLIC_KEY_FILE_BYTES,
+    }.get(name)
     return read_checked_file(Path(raw), name, private, max_bytes=limit)
 
 
