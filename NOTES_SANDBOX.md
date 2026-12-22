@@ -7819,3 +7819,10 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - Le correctif npm est également présent dans la branche mise à jour de la PR : l'exception picomatch retirée, le gate strict et `parse5@8.1.1`.
 - **Vérifié** : l'intégration `TestMeActivityAndProfile_EndToEnd_OnesOwnRecord_AsTheChainAndTheDirectoryHoldIt` passe avec PostgreSQL réel et Chromium (22,5 s, navigateur 15,8 s) ; les 4 tests du gate npm passent ; les audits npm des trois paquets sont propres ; `make ui-build` passe.
 - `make build vet` passe ; `make vuln` s'arrête avant l'audit npm car le runner local ne résout pas `vuln.go.dev` (erreur DNS).
+
+## 22 décembre 2026 — ADR-0222 et ADR-0223 proposés : garde d'adresse et réévaluation des sessions
+
+- **Documentation seulement** : aucun code ne change, GAP-013 et GAP-014 restent ouverts. Les deux ADR sont au statut `Proposé` et finissent par les questions qui reviennent au propriétaire.
+- **Numéros** : la série provisoire 0221–0229 de `docs/analysis/` passe à 0222–0230, ADR-0221 étant pris par la restauration vidéo (PR #583, ouverte ce jour).
+- **Relevé en lisant le code** : la rotation du Password Vault et les KDC Kerberos se connectent aussi sans garde d'adresse ; `connect` et l'approbation ne revérifient pas le droit du demandeur ; rien ne remplit `users.disabled_at` ; la désactivation d'un compte privilégié n'écrit pas d'événement d'audit.
+- **Mesuré** : `safeSSHTunnelIP`, exécutée sur 19 adresses, accepte les formes NAT64, 6to4 et IPv4-compatible d'adresses qu'elle refuse en IPv4. ADR-0222 §6 et §11 le ferment.
