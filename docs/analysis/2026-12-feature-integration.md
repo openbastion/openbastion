@@ -248,3 +248,67 @@ Une intégration peut commencer uniquement si :
 L'intégration doit s'appuyer sur les services et garanties existants. Les références externes apportent des idées complémentaires, mais aucune ne justifie de remplacer le modèle de confiance, les contrats ou le langage d'implémentation d'OpenBastion.
 
 La première cible concrète est de réconcilier la documentation et de fermer les parcours de preuve et Database Proxy avant d'élargir la plateforme aux agents, au multi-tenant et aux workflows génériques.
+
+## 11. Compléments du 22 décembre 2026 : fiches d'intégration
+
+Dans la table de la section 8, les sujets « Recording integrity » et « WORM archive » (bucket vidéo) sont désormais tranchés par ADR-0218, ADR-0219 et ADR-0220 (acceptés). Les fiches ci-dessous détaillent les écarts GAP-013 à GAP-021 et leurs propositions d'ADR de [`2026-12-architecture-gap-analysis.md`](2026-12-architecture-gap-analysis.md), section 8. Les noms de routes, de tables et d'événements sont provisoires.
+
+Ils suivent les conventions existantes :
+- les routes `/api/v1` sont additives ;
+- chaque service a sa base, et les changements de schéma passent par de nouvelles migrations (ADR-0030) ;
+- les événements sont nommés `domaine.verbe_objet`, comme `session.terminate`.
+
+| Écart | Existant, stratégie | Propriétaire | API (additive) | Événements | Base | Contrôles obligatoires |
+|---|---|---|---|---|---|---|
+| GAP-013 garde d'adresse | contrôle des tunnels ; **généraliser** | `pkg/proxycore`, consommé par tous les proxys | aucune ; exceptions déclarées par installation | `session.target_refused`, `proxy.target_policy_loaded` | aucune | contrôle dans `net.Dialer.Control`, pour chaque adresse tentée ; test de structure contre `net.Dial` direct |
+| GAP-014 réévaluation | terminaison du Broker ; **concevoir** | Session Broker ; émetteurs : Authorization, Authentication, Password Vault | interne : `POST /internal/sessions/invalidations` | `session.reevaluated`, `session.terminate` (`access_revoked`), `session.reevaluation_failed` | Broker : `session_invalidations` (idempotence par `cause_event_id`) | émetteur attribué par son certificat ; audit avant l'ordre au proxy ; PDP injoignable au-delà du seuil : coupure |
+| GAP-015 sessions actives | `GET /sessions` partiel ; **étendre** | Session Broker, Gateway | `GET /sessions?status=active`, `POST /sessions/terminate` | `session.read`, `session.bulk_terminate_requested`, `session.terminate` | aucune, ou un index mesuré | autorisation et audit par session ; liste au plus de 50 ; motif obligatoire ; budget d'actions |
+| GAP-016 journal | contrat présent, route absente ; **réutiliser** ADR-0212 | Audit Service, Gateway | `GET /audit/events`, `GET /audit/events/{id}` | `audit.read` | index mesuré | politique dédiée ; pagination bornée ; erreurs génériques (ADR-0042) |
+| GAP-017 explication | PDP ; **améliorer** | Authorization | `POST /policies/explain`, `POST /policies/simulate`, `GET /me/access` | `policy.explained`, `policy.simulated` | aucune | lecture seule ; `/me/access` limité à l'appelant |
+| GAP-018 certificats SSH | aucun ; **concevoir** | Password Vault (signature), SSH Proxy (clé) | interne : signature d'une clé publique sous scope de session ; type de compte `ssh-certificate` | `session.certificate_issued`, `vault.ssh_ca_configured` | Vault : type de compte, rôle OpenBao | clé privée en mémoire protégée du proxy ; durée ≤ min(session restante, 5 min) ; principal fixé par le compte |
+| GAP-019 SIEM | outbox des webhooks ; **étendre** | Audit Service | `/audit/sinks` (administration) | `audit.sink_failing`, `audit.sink_recovered` | `audit_sinks`, `audit_sink_outbox` | TLS vérifié ; aucun contenu de commande par défaut ; secret du puits au Vault ; file bornée et compteur de perte |
+| GAP-020 politiques de commande | aucun ; **concevoir** | `pkg/cmdpolicy`, SSH Proxy, Password Vault (politique par compte), Workflow (revue) | `/vault/accounts/{id}/command-policy`, `/command-reviews` | `session.command_alerted`, `session.command_refused`, `session.command_review_*` | Vault, Workflow | illisible : refus ; expiration de revue : refus ; demandeur exclu ; tests de contournement (collage, saisie anticipée, séquences d'échappement) |
+| GAP-021 annuaire | CLI `user create` ; **concevoir** | Authentication | `/directory/users`, `/directory/groups`, `/directory/idp-group-mappings` | `auth.group_membership_changed` (déclenche GAP-014) | `groups`, `group_members`, `idp_group_mappings` | suppression logique ; MFA récente ; une resynchronisation n'ajoute jamais un rôle d'administration sans mapping explicite |
+
+### 11.1 Réévaluation d'une session ouverte (GAP-014)
+
+```mermaid
+sequenceDiagram
+    participant A as Authorization
+    participant B as Session Broker
+    participant Z as Authorization (PDP)
+    participant P as SSH Proxy
+    participant U as Audit Service
+    A->>A: politique modifiee (auditee)
+    A->>B: POST /internal/sessions/invalidations (mTLS)
+    B->>B: enregistre (idempotent), choisit les sessions concernees
+    loop chaque session active
+        B->>Z: decision avec le contexte courant
+        alt refusee
+            B->>U: session.terminate (access_revoked)
+            B->>P: terminaison
+        else permise
+            B->>U: session.reevaluated
+        end
+    end
+```
+
+### 11.2 Certificat SSH éphémère (GAP-018)
+
+```mermaid
+sequenceDiagram
+    participant O as Operateur
+    participant P as SSH Proxy
+    participant V as Password Vault
+    participant K as OpenBao (moteur SSH)
+    participant T as Cible
+    O->>P: ticket a usage unique
+    P->>P: paire Ed25519 en memoire protegee
+    P->>V: signature de la cle publique (scope de session)
+    V->>V: verifie scope, type de compte, principal
+    V->>K: sign(cle publique, principal, ttl <= 5 min)
+    K-->>V: certificat
+    V-->>P: certificat, aucune cle privee ne circule
+    P->>T: connexion par TargetDialer (GAP-013), cle d'hote epinglee
+    P->>T: authentification par certificat
+```

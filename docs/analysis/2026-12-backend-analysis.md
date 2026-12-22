@@ -154,6 +154,8 @@ Proposition à étudier :
 
 Cette proposition nécessite un ADR ; elle ne doit pas être ajoutée avant de mesurer les contraintes de performance, de concurrence et de reprise.
 
+**Mise à jour du 22 décembre 2026 :** cette proposition a abouti à ADR-0218 (accepté, implémenté) ; ADR-0219 et ADR-0220 y ajoutent le stockage vidéo verrouillé en Compliance.
+
 ## 7. Vault et rotation
 
 Le Password Vault utilise une interface de chiffrement, avec LocalKMS comme substitut et un adaptateur Transit. Le code impose une clé persistante lorsque PostgreSQL est configuré, car une clé aléatoire par processus rendrait les secrets illisibles au redémarrage.
@@ -227,3 +229,33 @@ Ordre recommandé :
 3. prouver les propriétés d'archivage et d'intégrité des enregistrements ;
 4. formaliser l'extension du modèle Authorization ;
 5. concevoir Agent Framework et multi-tenancy sur des ADR dédiés.
+
+## 12. Compléments du 22 décembre 2026
+
+### 12.1 Patrons du chemin de connexion
+
+| Patron | Référence (chemin) | OpenBastion sur `main` | Suite proposée |
+|---|---|---|---|
+| Garde d'adresse au `connect`, après DNS | BastionOS `libs/go/platform/targetguard` ; Vauban, où un superviseur ouvre seul la socket | tunnels seulement (`ssh_tunnel.go`) | GAP-013, ADR-0221 |
+| Remise d'identifiant à usage unique | BastionOS (response-wrapping OpenBao), JumpServer (jeton consommé sous verrou de ligne) | scopes Vault à usage unique | rien à reprendre |
+| Certificat SSH par session | Werbot, Warpgate, JumpServer, BastionOS | mot de passe | GAP-018, ADR-0225 |
+| TLS amont vérifié | Vauban (empreinte de clé publique épinglée) ; contre-exemples : BastionOS (proxy BD en `prefer`), Warpgate (RDP), OneTerm | épinglage obligatoire (ADR-0039, ADR-0048) | proxy PostgreSQL : `verify-full` ou épinglage, jamais `prefer` |
+| Réévaluation vivante | Casvisor (30 s), BastionOS, Werbot (60 s), Warpgate (fin de rôle) | aucune | GAP-014, ADR-0222 |
+| Classification de commandes par analyse shell | Werbot (`mvdan.cc/sh`), BastionOS (`cmdpolicy`) ; OneTerm refuse une commande illisible | aucune | GAP-020, ADR-0227 |
+
+**Jeton de session signé de Vauban.** Il lie la décision aux paramètres réseau (utilisateur, cible, hôte, port, session). Chez OpenBastion, c'est le Broker qui émet le ticket, et l'épinglage empêche déjà l'envoi du secret vers une autre cible. **Proposition : ne pas l'adopter maintenant**, et le réexaminer avec les tunnels d'agents (ADR-0105). Choix renversable.
+
+**Données associées du Vault.** L'enveloppe Transit utilise une donnée associée commune au service (`transit_kms.go:23`, `openbastion.password-vault.secret.v1`), pas une par ligne. À instruire : un chiffré du compte A recopié sur le compte B doit-il être refusé au déchiffrement ? Le cas de Werbot (aucune donnée associée) montre l'attaque. Le test est à écrire avant toute décision.
+
+### 12.2 Défauts récurrents des références et test qui les attrape chez nous
+
+| Défaut observé | Dépôts | Test d'attaque à écrire ou à conserver |
+|---|---|---|
+| Confiance à la première connexion pour les clés d'hôte | Casvisor, BastionOS, Werbot, Warpgate, OneTerm | cible sans empreinte épinglée : refus, aucun secret envoyé (existant, ADR-0039) |
+| TLS amont non vérifié | BastionOS (BD), Warpgate (RDP), OneTerm (RDP) | proxy PostgreSQL : certificat d'une autre autorité refusé avant SCRAM |
+| Enregistrement qui continue en cas d'échec | Orion Belt | recorder indisponible : session refusée (existant) ; coupure en cours de session |
+| Chiffrement optionnel | Warpgate, Casvisor | démarrage sans clé : le service refuse de démarrer |
+| Jeton dans l'URL | Orion Belt, OneTerm, Casvisor | jeton passé en paramètre de requête : 400, aucune authentification |
+| Administrateur qui contourne le PDP | Orion Belt, Casvisor | `platform-admin` sans politique de session : 403 |
+| Destination choisie par le client | OneTerm | aucun paramètre client ne choisit l'hôte |
+| Connexion sans garde d'adresse | **OpenBastion** (sessions SSH, RDP et VNC) | cible résolue en boucle locale, lien local ou métadonnées : refus avant `connect` |
