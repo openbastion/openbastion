@@ -30,3 +30,32 @@ func TestVideoEvents_AnOperatorPasteMarker(t *testing.T) {
 		}
 	}
 }
+
+func TestVideoEvents_ScreenInputAttributionIsValidatedAndReturned(t *testing.T) {
+	at := timestamppb.New(time.Date(2026, 12, 22, 10, 0, 0, 0, time.UTC))
+	input := &recordingv1.VideoRecordingEvent{EventId: "input-1", SessionId: "s1", EventType: "screen_input", Protocol: "rdp", Source: "administrator", AccountId: "a1", OccurredAt: at, ActorUserId: "admin-1", ActorKind: "administrator", TakeoverRequestId: "tak_123", InputSequence: 7, InputKind: "key", InputSha256: strings.Repeat("a", 64), TakeoverMode: "exclusive"}
+	got, err := toVideoEventsResponse(&recordingv1.GetVideoEventsResponse{Events: []*recordingv1.VideoRecordingEvent{input}}, "s1")
+	if err != nil || len(got.Events) != 1 {
+		t.Fatalf("%+v, %v", got, err)
+	}
+	event := got.Events[0]
+	if event.ActorUserID != "admin-1" || event.ActorKind != "administrator" || event.TakeoverRequestID != "tak_123" || event.InputSequence != 7 || event.InputKind != "key" || event.InputSHA256 != strings.Repeat("a", 64) || event.TakeoverMode != "exclusive" {
+		t.Fatalf("screen input attribution was not preserved: %+v", event)
+	}
+	for name, mutate := range map[string]func(*recordingv1.VideoRecordingEvent){
+		"missing actor":                  func(e *recordingv1.VideoRecordingEvent) { e.ActorUserId = "" },
+		"actor/source mismatch":          func(e *recordingv1.VideoRecordingEvent) { e.ActorKind = "requester" },
+		"missing sequence":               func(e *recordingv1.VideoRecordingEvent) { e.InputSequence = 0 },
+		"invalid input kind":             func(e *recordingv1.VideoRecordingEvent) { e.InputKind = "clipboard" },
+		"invalid digest":                 func(e *recordingv1.VideoRecordingEvent) { e.InputSha256 = "not-a-digest" },
+		"administrator without takeover": func(e *recordingv1.VideoRecordingEvent) { e.TakeoverRequestId, e.TakeoverMode = "", "" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			invalid := *input
+			mutate(&invalid)
+			if _, err := toVideoEventsResponse(&recordingv1.GetVideoEventsResponse{Events: []*recordingv1.VideoRecordingEvent{&invalid}}, "s1"); err == nil {
+				t.Fatal("invalid screen input event was relayed")
+			}
+		})
+	}
+}

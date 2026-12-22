@@ -1382,9 +1382,16 @@ type videoRecordingEventResponse struct {
 	AccountID  string    `json:"accountId"`
 	OccurredAt time.Time `json:"occurredAt"`
 	// An operator's password (ADR-0133): its size and salted fingerprint, never its text.
-	PasteBytes  int    `json:"pasteBytes,omitempty"`
-	PasteSalt   string `json:"pasteSalt,omitempty"`
-	PasteSHA256 string `json:"pasteSha256,omitempty"`
+	PasteBytes        int    `json:"pasteBytes,omitempty"`
+	PasteSalt         string `json:"pasteSalt,omitempty"`
+	PasteSHA256       string `json:"pasteSha256,omitempty"`
+	ActorUserID       string `json:"actorUserId,omitempty"`
+	ActorKind         string `json:"actorKind,omitempty"`
+	TakeoverRequestID string `json:"takeoverRequestId,omitempty"`
+	InputSequence     uint64 `json:"inputSequence,omitempty"`
+	InputKind         string `json:"inputKind,omitempty"`
+	InputSHA256       string `json:"inputSha256,omitempty"`
+	TakeoverMode      string `json:"takeoverMode,omitempty"`
 }
 
 type videoEventsResponse struct {
@@ -1418,7 +1425,9 @@ func toVideoEventsResponse(response *recordingv1.GetVideoEventsResponse, session
 		}
 		previous, previousID = occurred, event.GetEventId()
 		result.Events = append(result.Events, videoRecordingEventResponse{EventID: event.GetEventId(), SessionID: sessionID, EventType: event.GetEventType(), Protocol: event.GetProtocol(), Source: event.GetSource(), AccountID: event.GetAccountId(), OccurredAt: occurred,
-			PasteBytes: int(event.GetPasteBytes()), PasteSalt: event.GetPasteSalt(), PasteSHA256: event.GetPasteSha256()})
+			PasteBytes: int(event.GetPasteBytes()), PasteSalt: event.GetPasteSalt(), PasteSHA256: event.GetPasteSha256(),
+			ActorUserID: event.GetActorUserId(), ActorKind: event.GetActorKind(), TakeoverRequestID: event.GetTakeoverRequestId(),
+			InputSequence: event.GetInputSequence(), InputKind: event.GetInputKind(), InputSHA256: event.GetInputSha256(), TakeoverMode: event.GetTakeoverMode()})
 	}
 	return result, nil
 }
@@ -1437,11 +1446,30 @@ func validVideoEventKind(event *recordingv1.VideoRecordingEvent) bool {
 		}
 		return true
 	}
+	noInput := event.GetActorUserId() == "" && event.GetActorKind() == "" && event.GetTakeoverRequestId() == "" &&
+		event.GetInputSequence() == 0 && event.GetInputKind() == "" && event.GetInputSha256() == "" && event.GetTakeoverMode() == ""
 	switch {
 	case event.GetEventType() == "secret_injection_started" && event.GetSource() == "vault":
-		return event.GetPasteBytes() == 0 && event.GetPasteSalt() == "" && event.GetPasteSha256() == ""
+		return event.GetPasteBytes() == 0 && event.GetPasteSalt() == "" && event.GetPasteSha256() == "" && noInput
 	case event.GetEventType() == "secret_paste_started" && event.GetSource() == "operator":
-		return event.GetPasteBytes() >= 1 && event.GetPasteBytes() <= 512 && hex(event.GetPasteSalt(), 32) && hex(event.GetPasteSha256(), 64)
+		return event.GetPasteBytes() >= 1 && event.GetPasteBytes() <= 512 && hex(event.GetPasteSalt(), 32) && hex(event.GetPasteSha256(), 64) && noInput
+	case event.GetEventType() == "screen_input" && (event.GetSource() == "requester" || event.GetSource() == "administrator" || event.GetSource() == "system"):
+		if !usableVideoSessionID(event.GetActorUserId()) || len(event.GetActorUserId()) > 256 || event.GetActorKind() != event.GetSource() ||
+			event.GetInputSequence() == 0 || event.GetInputSequence() > uint64(^uint64(0)>>1) || event.GetInputKind() != "key" && event.GetInputKind() != "pointer" && event.GetInputKind() != "release_all" && event.GetInputKind() != "resize" ||
+			!hex(event.GetInputSha256(), 64) || event.GetPasteBytes() != 0 || event.GetPasteSalt() != "" || event.GetPasteSha256() != "" {
+			return false
+		}
+		requestID, mode := event.GetTakeoverRequestId(), event.GetTakeoverMode()
+		if requestID != "" && (len(requestID) > 128 || !usableVideoSessionID(requestID)) {
+			return false
+		}
+		if event.GetSource() == "administrator" || event.GetSource() == "system" {
+			return requestID != "" && (mode == "shared" || mode == "exclusive")
+		}
+		if requestID == "" {
+			return mode == ""
+		}
+		return mode == "shared" || mode == "exclusive"
 	}
 	return false
 }
