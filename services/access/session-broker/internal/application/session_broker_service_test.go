@@ -310,12 +310,14 @@ func TestCreateSession_FailClosedWhenAuditUnreachable(t *testing.T) {
 func TestGetSession_ReflectsExpiryWithoutMutatingStoredStatus(t *testing.T) {
 	authz := &fakeAuthz{allowed: true}
 	audit := &fakeAudit{}
-	broker := newDefaultTestBroker(authz, &fakeVaultAuthorizer{}, audit)
+	now := time.Now()
+	broker := newDefaultTestBroker(authz, &fakeVaultAuthorizer{}, audit).WithClock(func() time.Time { return now })
 
-	sess, err := broker.CreateSession(context.Background(), "user1", []string{"dba"}, "acc1", "ssh", "short-lived", "", -1) // already expired
+	sess, err := broker.CreateSession(context.Background(), "user1", []string{"dba"}, "acc1", "ssh", "short-lived", "", 1)
 	if err != nil {
 		t.Fatalf("CreateSession: %v", err)
 	}
+	now = now.Add(2 * time.Minute)
 
 	got, err := broker.GetSession(context.Background(), sess.ID, "user1", nil) // its requester
 	if err != nil {

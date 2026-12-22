@@ -7829,3 +7829,27 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - Chaque entrée admise porte l'acteur dérivé du ticket proxy, le compte, le type, la séquence et le SHA-256. Audit et Video Recorder doivent tous deux acquitter avant que l'entrée soit remise au moteur RDP/VNC ; aucun contenu clavier/pointeur brut n'est conservé. Le `release-all` synthétique est attribué au service proxy.
 - Le Gateway fournit le rattachement WebSocket admin avec ticket navigateur séparé et registre Redis isolé. L'Admin UI propose step-up/demande/démarrage/viewer/restitution ; le User Portal affiche une bannière non masquable, gère consentement explicite/accusé de notification et permet au demandeur de restituer le contrôle. Ces surfaces restent derrière `SESSION_TAKEOVER_ENABLED=false`, `VITE_SESSION_TAKEOVER_ENABLED=false` et `WEB_TAKEOVER_ATTACH_STORE=disabled`.
 - Le proxy garde `RDPVNC_TAKEOVER_ENABLED=false` et le Session Broker ne raccorde le service qu'avec `SESSION_TAKEOVER_ENABLED=true` ; à défaut, les routes restent 503 fail-closed. L'audit dédié des tentatives explicitement refusées et les preuves E2E PostgreSQL/vrais RDP-VNC/pannes Audit-Recorder/multi-réplica restent à livrer. Aucun parcours produit ne peut atteindre `active` ; ne pas activer les flags avant la validation complète.
+
+## 22 décembre 2026 — La durée d'une session ordinaire est bornée par le Broker
+
+- **Ce qui était faux** : le contrat annonce `durationMinutes` de 480 au plus et 60 par défaut, mais rien ne le tenait côté serveur ; seules les deux interfaces le vérifiaient. La Gateway relaie le champ. Mesuré sur le Broker avant correction : `481`, `525600` (un an), `0` et `-5` étaient acceptés (`201`, `active`), et une durée absente donnait une session de 0 seconde.
+- **Correction** : `domain.ValidSessionMinutes` (1 à 480), lue à la création (`400`) et à l'approbation ordinaire (`403`, le rejet restant possible). Durée absente ou `null` : 60 ; `0` écrit par le client est refusé. Le contrôle suit celui de l'accès : qui n'a pas le droit reçoit le refus d'accès.
+- **Refus** : session `denied` et `session.create` en échec. La durée refusée n'est pas conservée ; la colonne est un `INTEGER`, une valeur énorme ferait échouer l'enregistrement du refus.
+- **Break-glass inchangé** : sa limite reste `BREAKGLASS_MAX_MINUTES` et il n'a pas de durée par défaut.
+- **Test existant modifié** : `TestGetSession_ReflectsExpiryWithoutMutatingStoredStatus` créait sa session expirée avec `-1` minute ; il avance maintenant l'horloge.
+- **Contre-épreuve** : 11 mutations, toutes tuées. La première passe en laissait vivre une (le défaut de 60 appliqué au break-glass) : le test avait une limite de plateforme de 30, qui refusait 60 de toute façon ; elle est maintenant de 120.
+- **Il reste** : une session déjà active, accordée au-delà de 480 minutes, n'est pas raccourcie (`docs/security/known-limitations.md`).
+
+## 22 décembre 2026 — Échecs CI de la PR #582
+
+- Dans le parcours PostgreSQL, l'assertion navigateur du profil attendait seulement le bouton « Actualiser », alors que la nouvelle page du profil ajoute « Gérer ma sécurité ». Le test vérifie maintenant les deux et suit le lien vers la page Sécurité.
+- Le correctif npm est également présent dans la branche mise à jour de la PR : l'exception picomatch retirée, le gate strict et `parse5@8.1.1`.
+- **Vérifié** : l'intégration `TestMeActivityAndProfile_EndToEnd_OnesOwnRecord_AsTheChainAndTheDirectoryHoldIt` passe avec PostgreSQL réel et Chromium (22,5 s, navigateur 15,8 s) ; les 4 tests du gate npm passent ; les audits npm des trois paquets sont propres ; `make ui-build` passe.
+- `make build vet` passe ; `make vuln` s'arrête avant l'audit npm car le runner local ne résout pas `vuln.go.dev` (erreur DNS).
+
+## 22 décembre 2026 — ADR-0222 et ADR-0223 proposés : garde d'adresse et réévaluation des sessions
+
+- **Documentation seulement** : aucun code ne change, GAP-013 et GAP-014 restent ouverts. Les deux ADR sont au statut `Proposé` et finissent par les questions qui reviennent au propriétaire.
+- **Numéros** : la série provisoire 0221–0229 de `docs/analysis/` passe à 0222–0230, ADR-0221 étant pris par la restauration vidéo (PR #583, ouverte ce jour).
+- **Relevé en lisant le code** : la rotation du Password Vault et les KDC Kerberos se connectent aussi sans garde d'adresse ; `connect` et l'approbation ne revérifient pas le droit du demandeur ; rien ne remplit `users.disabled_at` ; la désactivation d'un compte privilégié n'écrit pas d'événement d'audit.
+- **Mesuré** : `safeSSHTunnelIP`, exécutée sur 19 adresses, accepte les formes NAT64, 6to4 et IPv4-compatible d'adresses qu'elle refuse en IPv4. ADR-0222 §6 et §11 le ferment.

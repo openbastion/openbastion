@@ -7,6 +7,8 @@ import (
 	"errors"
 	"image/png"
 	"os"
+	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -21,7 +23,7 @@ import (
 //	OPENBASTION_VNC_CA_FILE       PEM roots that validate the target's certificate
 //	OPENBASTION_VNC_PIN           SHA-256 of its leaf certificate, in hexadecimal
 //	OPENBASTION_VNC_SERVER_NAME   the name its certificate is valid for
-//	OPENBASTION_VNC_USER, OPENBASTION_VNC_AUTH
+//	OPENBASTION_VNC_USER, OPENBASTION_VNC_AUTH_FILE (or OPENBASTION_VNC_AUTH)
 //
 // test/integration/testdata/vnc/target.sh starts such a target and prints these variables;
 // docs/development/testing.md says how.
@@ -134,7 +136,7 @@ func realTargetConfig(t *testing.T) Config {
 	return Config{
 		Address:        address,
 		Username:       os.Getenv("OPENBASTION_VNC_USER"),
-		Password:       []byte(os.Getenv("OPENBASTION_VNC_AUTH")),
+		Password:       realTargetPassword(t),
 		TLSFingerprint: os.Getenv("OPENBASTION_VNC_PIN"),
 		TLSRoots:       roots,
 		TLSServerName:  os.Getenv("OPENBASTION_VNC_SERVER_NAME"),
@@ -154,4 +156,27 @@ func nextRealFrame(t *testing.T, ctx context.Context, session *Session) screenst
 		t.Fatal("no frame before the deadline")
 	}
 	return screenstream.Message{}
+}
+
+func realTargetPassword(t *testing.T) []byte {
+	t.Helper()
+	if value := os.Getenv("OPENBASTION_VNC_AUTH"); value != "" {
+		return []byte(value)
+	}
+	path := os.Getenv("OPENBASTION_VNC_AUTH_FILE")
+	if path == "" {
+		t.Fatal("OPENBASTION_VNC_AUTH_FILE or OPENBASTION_VNC_AUTH is required for a real VNC target")
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatalf("OPENBASTION_VNC_AUTH_FILE: %v", err)
+	}
+	if !info.Mode().IsRegular() || (runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0) {
+		t.Fatal("OPENBASTION_VNC_AUTH_FILE must reference a regular file accessible only to its owner")
+	}
+	value, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read OPENBASTION_VNC_AUTH_FILE: %v", err)
+	}
+	return []byte(strings.TrimSpace(string(value)))
 }

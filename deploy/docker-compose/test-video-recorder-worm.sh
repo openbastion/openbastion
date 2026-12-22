@@ -25,11 +25,14 @@ provisioner_access=$(hex32)
 provisioner_secret=$(hex32)
 recorder_access=$(hex32)
 recorder_secret=$(hex32)
+restore_access=$(hex32)
+restore_secret=$(hex32)
 mkdir -p "$tmp_dir/data"
 chmod 700 "$tmp_dir" "$tmp_dir/data"
-printf '{"identities":[{"name":"video-recorder-test","credentials":[{"accessKey":"%s","secretKey":"%s"}],"actions":["Read:%s","Read:%s/*","Write:%s/*","List:%s","GetBucketObjectLockConfiguration:%s","GetObjectRetention:%s/*"]},{"name":"recording-provisioner-test","credentials":[{"accessKey":"%s","secretKey":"%s"}],"actions":["GetBucketObjectLockConfiguration:%s","PutBucketObjectLockConfiguration:%s"]}]}\n' \
+printf '{"identities":[{"name":"video-recorder-test","credentials":[{"accessKey":"%s","secretKey":"%s"}],"actions":["Read:%s","Read:%s/*","Write:%s/*","List:%s","GetBucketObjectLockConfiguration:%s","GetObjectRetention:%s/*"]},{"name":"recording-provisioner-test","credentials":[{"accessKey":"%s","secretKey":"%s"}],"actions":["GetBucketObjectLockConfiguration:%s","PutBucketObjectLockConfiguration:%s"]},{"name":"restore-validator-test","credentials":[{"accessKey":"%s","secretKey":"%s"}],"actions":["Read:%s","Read:%s/*","List:%s","GetBucketObjectLockConfiguration:%s"]}]}\n' \
   "$recorder_access" "$recorder_secret" "$bucket" "$bucket" "$bucket" "$bucket" "$bucket" "$bucket" \
-  "$provisioner_access" "$provisioner_secret" "$bucket" "$bucket" > "$tmp_dir/s3.json"
+  "$provisioner_access" "$provisioner_secret" "$bucket" "$bucket" \
+  "$restore_access" "$restore_secret" "$bucket" "$bucket" "$bucket" "$bucket" > "$tmp_dir/s3.json"
 chmod 600 "$tmp_dir/s3.json"
 
 cleanup() {
@@ -103,4 +106,22 @@ S3_WORM_TEST_PROVISIONER_SECRET_KEY="$provisioner_secret" \
 S3_WORM_TEST_RECORDER_ACCESS_KEY="$recorder_access" \
 S3_WORM_TEST_RECORDER_SECRET_KEY="$recorder_secret" \
 S3_WORM_TEST_RETENTION_DAYS="$VIDEO_RECORDING_RETENTION_DAYS" \
+TEST_DATABASE_URL="$TEST_DATABASE_URL" \
+S3_WORM_TEST_ENDPOINT="$endpoint" \
+S3_WORM_TEST_BUCKET="$bucket" \
+S3_WORM_TEST_PROVISIONER_ACCESS_KEY="$provisioner_access" \
+S3_WORM_TEST_PROVISIONER_SECRET_KEY="$provisioner_secret" \
+S3_WORM_TEST_RECORDER_ACCESS_KEY="$recorder_access" \
+S3_WORM_TEST_RECORDER_SECRET_KEY="$recorder_secret" \
+S3_WORM_TEST_RETENTION_DAYS="$VIDEO_RECORDING_RETENTION_DAYS" \
 go test ./internal/application -run '^TestCrashAfterS3PutBeforePostgresAppendLeavesDiscoverableVersion$' -count=1 -v
+
+TEST_DATABASE_URL="$TEST_DATABASE_URL" \
+S3_WORM_TEST_ENDPOINT="$endpoint" \
+S3_WORM_TEST_BUCKET="$bucket" \
+S3_WORM_TEST_RECORDER_ACCESS_KEY="$recorder_access" \
+S3_WORM_TEST_RECORDER_SECRET_KEY="$recorder_secret" \
+S3_WORM_TEST_RESTORE_ACCESS_KEY="$restore_access" \
+S3_WORM_TEST_RESTORE_SECRET_KEY="$restore_secret" \
+S3_WORM_TEST_RETENTION_DAYS="$VIDEO_RECORDING_RETENTION_DAYS" \
+go test ./internal/infrastructure -run '^TestVideoRestoreValidatorPostgreSQLAndSeaweedFSReadOnlyFixtureIntegration$' -count=1 -v

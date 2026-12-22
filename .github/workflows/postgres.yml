@@ -19,17 +19,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Authenticate to Docker Hub
-        env:
-          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
-          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
-        shell: bash
-        run: |
-          if [[ -z "${DOCKERHUB_USERNAME:-}" || -z "${DOCKERHUB_TOKEN:-}" ]]; then
-            echo "::error::Configure the Actions secrets DOCKERHUB_USERNAME and DOCKERHUB_TOKEN (a Docker Hub access token) to pull CI images reliably."
-            exit 1
-          fi
-          printf '%s' "$DOCKERHUB_TOKEN" | docker login --username "$DOCKERHUB_USERNAME" --password-stdin
       - uses: ./.github/actions/setup-go
         with:
           go-version: ${{ env.GO_VERSION }}
@@ -74,17 +63,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Authenticate to Docker Hub
-        env:
-          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
-          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
-        shell: bash
-        run: |
-          if [[ -z "${DOCKERHUB_USERNAME:-}" || -z "${DOCKERHUB_TOKEN:-}" ]]; then
-            echo "::error::Configure the Actions secrets DOCKERHUB_USERNAME and DOCKERHUB_TOKEN (a Docker Hub access token) to pull CI images reliably."
-            exit 1
-          fi
-          printf '%s' "$DOCKERHUB_TOKEN" | docker login --username "$DOCKERHUB_USERNAME" --password-stdin
       - uses: ./.github/actions/setup-go
         with:
           go-version: ${{ env.GO_VERSION }}
@@ -126,28 +104,51 @@ jobs:
           chmod 640 "$dir/server/server.key"
           sudo chown 999:1000 "$dir/server/server.key"
           chmod 600 "$dir/client/client.key"
-          ssh_password="$(openssl rand -hex 32)"; ssh_key="$(openssl rand -base64 32 | tr -d '\n')"
-          shadow_password="$(openssl rand -hex 32)"; shadow_key="$(openssl rand -base64 32 | tr -d '\n')"
-          echo "::add-mask::$ssh_password"; echo "::add-mask::$ssh_key"; echo "::add-mask::$shadow_password"; echo "::add-mask::$shadow_key"
-          sudo env REDIS_ACL_DIR="$dir/acl" SSH_TERMINAL_REDIS_PASSWORD="$ssh_password" SSH_TERMINAL_REDIS_NAMESPACE="openbastion:gateway:ssh-terminal:shadow-ha-ci" SHADOW_ATTACH_REDIS_PASSWORD="$shadow_password" SHADOW_ATTACH_REDIS_NAMESPACE="openbastion:gateway:shadow-attach:shadow-ha-ci" deploy/docker-compose/redis-acl.sh
+          # Generate secrets directly into private files; never bind secret values to
+          # shell variables or export them into the workflow/process environment.
+          openssl rand -hex 32 > "$dir/ssh-password"
+          openssl rand -base64 32 | tr -d '\n' > "$dir/ssh-encryption-key"
+          openssl rand -hex 32 > "$dir/shadow-password"
+          openssl rand -base64 32 | tr -d '\n' > "$dir/shadow-encryption-key"
+          chmod 600 "$dir/ssh-password" "$dir/ssh-encryption-key" "$dir/shadow-password" "$dir/shadow-encryption-key"
+          echo "::add-mask::$(cat "$dir/ssh-password")"
+          echo "::add-mask::$(cat "$dir/ssh-encryption-key")"
+          echo "::add-mask::$(cat "$dir/shadow-password")"
+          echo "::add-mask::$(cat "$dir/shadow-encryption-key")"
+          sudo env REDIS_ACL_DIR="$dir/acl" \
+            SSH_TERMINAL_REDIS_CLIENT_FILE="$dir/ssh-password" \
+            SSH_TERMINAL_REDIS_NAMESPACE="openbastion:gateway:ssh-terminal:shadow-ha-ci" \
+            SHADOW_ATTACH_REDIS_CLIENT_FILE="$dir/shadow-password" \
+            SHADOW_ATTACH_REDIS_NAMESPACE="openbastion:gateway:shadow-attach:shadow-ha-ci" \
+            deploy/docker-compose/redis-acl.sh
+          rm -f "$dir/ssh-password"
+          # Probe Redis over TLS with RESP on stdin: the password is neither an argv
+          # value nor an environment variable of redis-cli, Docker, or OpenSSL.
           docker run -d --name openbastion-shadow-redis-mtls -p 6380:6380 --user 999:1000 -v "$dir/server:/tls:ro" -v "$dir/acl:/acl:ro" redis:7.4-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe redis-server --port 0 --tls-port 6380 --tls-cert-file /tls/server.crt --tls-key-file /tls/server.key --tls-ca-cert-file /tls/ca.crt --tls-auth-clients yes --tls-protocols TLSv1.3 --aclfile /acl/users.acl --save "" --appendonly no --dir /tmp
           ready=false
           for attempt in $(seq 1 30); do
-            if docker run --rm --user "$(id -u):$(id -g)" --network container:openbastion-shadow-redis-mtls -v "$dir/client:/client:ro" redis:7.4-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe redis-cli --tls --cacert /client/ca.crt --cert /client/client.crt --key /client/client.key --user openbastion-shadow -h 127.0.0.1 -p 6380 -a "$shadow_password" ping 2>/dev/null | grep -q PONG; then ready=true; break; fi
+            # Redis keeps the TLS connection open after PONG. Capture the response
+            # before the bounded timeout instead of letting grep -q close the pipe
+            # and turn OpenSSL's expected SIGPIPE/timeout into a false failure.
+            { printf '*3\r\n$4\r\nAUTH\r\n$18\r\nopenbastion-shadow\r\n$64\r\n'; cat "$dir/shadow-password"; printf '\r\n*1\r\n$4\r\nPING\r\n'; } | timeout 3 openssl s_client -quiet -verify_return_error -verify_hostname redis.test -connect 127.0.0.1:6380 -tls1_3 -CAfile "$dir/client/ca.crt" -cert "$dir/client/client.crt" -key "$dir/client/client.key" > "$dir/probe.out" 2> "$dir/probe.err" || true
+            if grep -q '^+PONG' "$dir/probe.out"; then ready=true; break; fi
             sleep 1
           done
-          if [[ "$ready" != true ]]; then docker logs openbastion-shadow-redis-mtls; exit 1; fi
+          if [[ "$ready" != true ]]; then cat "$dir/probe.err" >&2; docker logs openbastion-shadow-redis-mtls; exit 1; fi
+          install -m 600 "$dir/shadow-password" "$RUNNER_TEMP/shadow-redis-password"
+          install -m 600 "$dir/shadow-encryption-key" "$RUNNER_TEMP/shadow-redis-encryption-key"
           {
             echo "SHADOW_ATTACH_REDIS_ADDR=127.0.0.1:6380"
             echo "SHADOW_ATTACH_REDIS_USERNAME=openbastion-shadow"
-            echo "SHADOW_ATTACH_REDIS_PASSWORD=$shadow_password"
+            echo "SHADOW_ATTACH_REDIS_CLIENT_FILE=$RUNNER_TEMP/shadow-redis-password"
             echo "SHADOW_ATTACH_REDIS_NAMESPACE=openbastion:gateway:shadow-attach:shadow-ha-ci"
             echo "SHADOW_ATTACH_REDIS_TLS_SERVER_NAME=redis.test"
             echo "SHADOW_ATTACH_REDIS_TLS_CA_FILE=$dir/client/ca.crt"
             echo "SHADOW_ATTACH_REDIS_TLS_CERT_FILE=$dir/client/client.crt"
             echo "SHADOW_ATTACH_REDIS_TLS_KEY_FILE=$dir/client/client.key"
-            echo "SHADOW_ATTACH_REDIS_ENCRYPTION_KEY=$shadow_key"
-          } >> "$GITHUB_ENV"
+            echo "SHADOW_ATTACH_REDIS_DATA_FILE=$RUNNER_TEMP/shadow-redis-encryption-key"
+          } > "$RUNNER_TEMP/shadow-redis-test.env"
+          chmod 600 "$RUNNER_TEMP/shadow-redis-test.env"
       # The browser scenario needs both built applications, served by the real Gateway.
       - name: Build Admin UI and User Portal for the VNC browser test
         run: make ui-build
@@ -161,11 +162,9 @@ jobs:
         run: |
           work="$RUNNER_TEMP/openbastion-vnc-target"
           mkdir -p "$work"
-          # Keep the real target's PAM password within its practical input bound.
-          # SI-02 creates a 128-character in-flight key stream and gates the TCP
-          # relay after a 64-byte chunk; it does not need a 4 KiB PAM password.
-          export VNC_PLAIN_AUTH="$(openssl rand -hex 64)"
-          echo "::add-mask::$VNC_PLAIN_AUTH"
+          # The target creates a private, mode-0600 PAM password itself. Do not
+          # inject generated credentials through the workflow environment.
+          # SI-02 exercises bounded key input without requiring a 4 KiB password.
           test/integration/testdata/vnc/target.sh "$work" X509Plain >"$work/server.log" 2>&1 &
           echo "$!" > "$work/pid"
           ready=0
@@ -186,9 +185,23 @@ jobs:
           OPENBASTION_SHADOW_REDIS_CONTAINER: openbastion-shadow-redis-mtls
         run: |
           source "$RUNNER_TEMP/postgres-test-env.sh"
-          set -a
+          # The VNC target exports only non-secret settings and a private auth-file path.
+          # Export Redis settings separately; never allexport the VNC target file.
           source "$RUNNER_TEMP/vnc-target.env"
-          set +a
+          # Export only the explicitly allowlisted non-secret Redis settings.
+          # The *_CLIENT_FILE and *_DATA_FILE values are private file paths, never secret contents.
+          while IFS='=' read -r name value; do
+            case "$name" in
+              SHADOW_ATTACH_REDIS_ADDR|SHADOW_ATTACH_REDIS_USERNAME|SHADOW_ATTACH_REDIS_CLIENT_FILE|SHADOW_ATTACH_REDIS_NAMESPACE|SHADOW_ATTACH_REDIS_TLS_SERVER_NAME|SHADOW_ATTACH_REDIS_TLS_CA_FILE|SHADOW_ATTACH_REDIS_TLS_CERT_FILE|SHADOW_ATTACH_REDIS_TLS_KEY_FILE|SHADOW_ATTACH_REDIS_DATA_FILE)
+                printf -v "$name" '%s' "$value"
+                export "$name"
+                ;;
+              *)
+                echo "::error::Unexpected setting in the private Shadow Redis test configuration: $name"
+                exit 1
+                ;;
+            esac
+          done < "$RUNNER_TEMP/shadow-redis-test.env"
           # The isolated database is intentionally empty here. The real services apply their
           # own migrations during startup; purging before that would reference nonexistent tables.
           GOWORK=$PWD/go.work go test -v ./test/integration \
@@ -220,17 +233,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Authenticate to Docker Hub
-        env:
-          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
-          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
-        shell: bash
-        run: |
-          if [[ -z "${DOCKERHUB_USERNAME:-}" || -z "${DOCKERHUB_TOKEN:-}" ]]; then
-            echo "::error::Configure the Actions secrets DOCKERHUB_USERNAME and DOCKERHUB_TOKEN (a Docker Hub access token) to pull CI images reliably."
-            exit 1
-          fi
-          printf '%s' "$DOCKERHUB_TOKEN" | docker login --username "$DOCKERHUB_USERNAME" --password-stdin
       - uses: ./.github/actions/setup-go
         with:
           go-version: ${{ env.GO_VERSION }}
@@ -289,23 +291,21 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Authenticate to Docker Hub
-        env:
-          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
-          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
-        shell: bash
-        run: |
-          if [[ -z "${DOCKERHUB_USERNAME:-}" || -z "${DOCKERHUB_TOKEN:-}" ]]; then
-            echo "::error::Configure the Actions secrets DOCKERHUB_USERNAME and DOCKERHUB_TOKEN (a Docker Hub access token) to pull CI images reliably."
-            exit 1
-          fi
-          printf '%s' "$DOCKERHUB_TOKEN" | docker login --username "$DOCKERHUB_USERNAME" --password-stdin
       - uses: ./.github/actions/setup-go
         with:
           go-version: ${{ env.GO_VERSION }}
       - name: Warm workspace Go module cache
         run: GOWORK=$PWD/go.work go mod download
       - uses: ./.github/actions/setup-postgres-test
+      - uses: ./.github/actions/setup-proto-tools
+      - name: Generate Protobuf contracts
+        run: make proto-gen
+      - name: Video restore manifest and fail-closed validator unit tests
+        run: GOWORK=$PWD/go.work go test ./services/recording-audit/video-recorder/internal/restore -count=1
+      - name: Video restore Audit, infrastructure and CLI unit tests
+        run: GOWORK=$PWD/go.work go test ./services/recording-audit/audit-service/... ./services/recording-audit/video-recorder/internal/infrastructure ./services/recording-audit/video-recorder/cmd/video-recorder -count=1
+      - name: Test Transit key-version parsing and retained-version lookup
+        run: cd pkg/transit && GOWORK=$PWD/../../go.work go test ./... -count=1
       - name: Real SeaweedFS WORM permissions and SIGKILL recovery
         shell: bash
         run: |

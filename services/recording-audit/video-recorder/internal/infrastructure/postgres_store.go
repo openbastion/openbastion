@@ -43,6 +43,54 @@ func OpenPostgresWithPoolConfig(ctx context.Context, dsn string, config dbpool.C
 	return db, nil
 }
 
+// OpenPostgresReadOnly opens a validation-only pool without applying migrations. The
+// configured database role must be SELECT-only; the privilege checks below reject elevated
+// roles and write privileges before any restore metadata is read.
+func OpenPostgresReadOnly(ctx context.Context, dsn string, config dbpool.Config) (*sql.DB, error) {
+	db, err := openPool(dsn, config)
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1)
+	db.SetMaxIdleConns(1)
+	if err := db.PingContext(ctx); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("connecting to restored PostgreSQL database: %w", err)
+	}
+	var elevated, databaseCreate, schemaCreate, tableWrite bool
+	err = db.QueryRowContext(ctx, `
+		SELECT r.rolsuper OR r.rolcreatedb OR r.rolcreaterole OR r.rolreplication OR r.rolbypassrls,
+			has_database_privilege(current_user, current_database(), 'CREATE'),
+			has_schema_privilege(current_user, current_schema(), 'CREATE'),
+			COALESCE((
+				SELECT bool_or(
+					has_table_privilege(current_user, format('%I.%I', t.schemaname, t.tablename), 'INSERT') OR
+					has_table_privilege(current_user, format('%I.%I', t.schemaname, t.tablename), 'UPDATE') OR
+					has_table_privilege(current_user, format('%I.%I', t.schemaname, t.tablename), 'DELETE') OR
+					has_table_privilege(current_user, format('%I.%I', t.schemaname, t.tablename), 'TRUNCATE')
+				)
+				FROM pg_tables t
+				WHERE t.schemaname = current_schema()
+					AND t.tablename IN ('video_recordings', 'video_recording_segments',
+						'video_recording_manifest', 'video_recording_segment_intents',
+						'video_recording_checkpoint_outbox', 'schema_migrations')
+			), false)
+		FROM pg_roles r WHERE r.rolname = current_user`).Scan(&elevated, &databaseCreate, &schemaCreate, &tableWrite)
+	if err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("checking restore database role privileges: %w", err)
+	}
+	if elevated || databaseCreate || schemaCreate || tableWrite {
+		_ = db.Close()
+		return nil, errors.New("restore database role is not strictly read-only")
+	}
+	if _, err := db.ExecContext(ctx, "SET default_transaction_read_only = on"); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("enabling read-only PostgreSQL transactions: %w", err)
+	}
+	return db, nil
+}
+
 type PostgresStore struct{ db *sql.DB }
 
 func NewPostgresStore(db *sql.DB) *PostgresStore { return &PostgresStore{db: db} }

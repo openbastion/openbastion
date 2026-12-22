@@ -1,6 +1,9 @@
 package infrastructure
 
-import "testing"
+import (
+	"context"
+	"testing"
+)
 
 func TestNewS3ObjectStoreRequiresSecureOriginUnlessExplicitlyLocalHTTP(t *testing.T) {
 	tests := []struct {
@@ -36,5 +39,18 @@ func TestRequireDefaultRetentionRejectsInvalidPeriods(t *testing.T) {
 	}
 	if store.retentionDays != 365 {
 		t.Fatalf("retentionDays = %d, want 365", store.retentionDays)
+	}
+}
+
+func TestReadOnlyRestoreStoreRejectsMutations(t *testing.T) {
+	store := &S3ObjectStore{readOnly: true}
+	if _, err := store.Put(context.Background(), "recordings/v1/session/1", []byte("ciphertext")); err == nil {
+		t.Fatal("read-only restore store accepted Put")
+	}
+	if err := store.EnsureBucket(context.Background()); err == nil {
+		t.Fatal("read-only restore store accepted bucket mutation")
+	}
+	if err := store.ConfigureDefaultRetention(context.Background(), 365); err == nil {
+		t.Fatal("read-only restore store accepted retention mutation")
 	}
 }

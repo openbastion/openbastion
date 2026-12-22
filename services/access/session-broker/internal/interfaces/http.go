@@ -100,7 +100,9 @@ type createSessionRequest struct {
 	PrivilegedAccountID string   `json:"targetAccountId"`
 	Protocol            string   `json:"protocol"`
 	Justification       string   `json:"justification"`
-	DurationMinutes     int      `json:"durationMinutes"`
+	// DurationMinutes is nil when the field is absent or null: an ordinary session then takes the
+	// contract's default, which an explicit 0 does not.
+	DurationMinutes *int `json:"durationMinutes"`
 
 	// BreakGlass asks for the right to run while the Command Recorder is down
 	// (ADR-0009). It is a request: it needs a justification, a bounded duration and
@@ -186,19 +188,29 @@ func (s *HTTPServer) handleSessionsCollection(w http.ResponseWriter, r *http.Req
 	}
 	var sess *domain.Session
 	var err error
+	minutes := 0
+	switch {
+	case req.DurationMinutes != nil:
+		minutes = *req.DurationMinutes
+	case !req.BreakGlass: // a break-glass names its length: absent, it is refused
+		minutes = domain.DefaultSessionMinutes
+	}
 	if req.BreakGlass {
-		sess, err = s.svc.CreateBreakGlassSession(r.Context(), req.RequestedBy, req.ActorRoles, req.PrivilegedAccountID, req.Protocol, req.Justification, req.DurationMinutes)
+		sess, err = s.svc.CreateBreakGlassSession(r.Context(), req.RequestedBy, req.ActorRoles, req.PrivilegedAccountID, req.Protocol, req.Justification, minutes)
 	} else {
 		ticket := application.ApprovalTicketInput{IsString: len(req.Ticket) == 0}
 		if len(req.Ticket) > 0 && req.Ticket[0] == '"' {
 			ticket.IsString = json.Unmarshal(req.Ticket, &ticket.Value) == nil
 		}
-		sess, err = s.svc.CreateSessionWithTicketInput(r.Context(), req.RequestedBy, req.ActorRoles, req.PrivilegedAccountID, req.Protocol, req.Justification, ticket, req.DurationMinutes)
+		sess, err = s.svc.CreateSessionWithTicketInput(r.Context(), req.RequestedBy, req.ActorRoles, req.PrivilegedAccountID, req.Protocol, req.Justification, ticket, minutes)
 	}
 	switch {
 	case err == nil:
 	case errors.Is(err, domain.ErrInvalidTicket):
 		http.Error(w, domain.ErrInvalidTicket.Error(), http.StatusBadRequest)
+		return
+	case errors.Is(err, domain.ErrInvalidDuration):
+		http.Error(w, domain.ErrInvalidDuration.Error(), http.StatusBadRequest)
 		return
 	case errors.Is(err, domain.ErrUnsupportedProtocol):
 		http.Error(w, domain.ErrUnsupportedProtocol.Error(), http.StatusConflict)

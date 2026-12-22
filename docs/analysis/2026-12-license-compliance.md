@@ -163,7 +163,7 @@ flowchart TD
 
 | Dépendance | Pour | Licence | Statut |
 |---|---|---|---|
-| `mvdan.cc/sh` | ADR-0227 (politiques de commande) | BSD-3-Clause | à décider par le propriétaire |
-| moteur SSH d'OpenBao | ADR-0225 (certificats éphémères) | MPL-2.0 | OpenBao est déjà le fournisseur Transit pris en charge (ADR-0049, ADR-0058) ; un moteur de plus, aucune licence nouvelle |
+| `mvdan.cc/sh` | ADR-0228 (politiques de commande) | BSD-3-Clause | à décider par le propriétaire |
+| moteur SSH d'OpenBao | ADR-0226 (certificats éphémères) | MPL-2.0 | OpenBao est déjà le fournisseur Transit pris en charge (ADR-0049, ADR-0058) ; un moteur de plus, aucune licence nouvelle |
 
-Les autres propositions (ADR-0221 à 0224, 0226, 0228 et 0229) n'utilisent que la bibliothèque standard Go et des briques déjà présentes.
+Les autres propositions (ADR-0222 à 0225, 0227, 0229 et 0230) n'utilisent que la bibliothèque standard Go et des briques déjà présentes.

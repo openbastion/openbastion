@@ -525,6 +525,16 @@ func (s *SessionBrokerService) createSession(ctx context.Context, requestedBy st
 		_ = s.emitAudit(ctx, requestedBy, "session.create", "session", sess.ID, protocolDetail(protocol), false)
 		return nil, fmt.Errorf("%w: requested %s, account is %s", domain.ErrProtocolMismatch, protocol, accountProtocol)
 	}
+	// The contract's bounds, before anybody is asked to approve the request. A break-glass is held
+	// to the platform's own limit instead, by authorizeBreakGlass.
+	if !breakGlass && !domain.ValidSessionMinutes(durationMinutes) {
+		// A refused length is not kept: it may not even fit the column.
+		sess.DurationMinutes, sess.ExpiresAt = 0, now
+		sess.Status = domain.StatusDenied
+		_ = s.sessions.Save(ctx, sess)
+		_ = s.emitAudit(ctx, requestedBy, "session.create", "session", sess.ID, protocolDetail(protocol), false)
+		return nil, domain.ErrInvalidDuration
+	}
 	// The clipboard of an RDP session (ADR-0096): each direction its own right, granted now, while
 	// the requester's roles are known, and carried to the proxy at connect.
 	if protocol == "rdp" {

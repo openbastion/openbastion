@@ -29,6 +29,7 @@ type S3ObjectStore struct {
 	client        *minio.Client
 	bucket        string
 	retentionDays uint
+	readOnly      bool
 }
 
 var bucketNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$`)
@@ -119,7 +120,22 @@ func NewS3ObjectStore(endpoint, bucket, accessKey, secretKey, caFile, expectedSe
 	return &S3ObjectStore{client: client, bucket: bucket}, nil
 }
 
+// NewS3ReadOnlyObjectStore creates a validator-only client. Its credentials must also be
+// constrained by the S3 policy to ListBucket/GetObject/GetObjectVersion; this local guard is
+// defense in depth and prevents accidental writes through this adapter.
+func NewS3ReadOnlyObjectStore(endpoint, bucket, accessKey, secretKey, caFile, expectedService, trustDomain string, clientCredentials *mtls.Credentials, allowHTTP bool) (*S3ObjectStore, error) {
+	store, err := NewS3ObjectStore(endpoint, bucket, accessKey, secretKey, caFile, expectedService, trustDomain, clientCredentials, allowHTTP)
+	if err != nil {
+		return nil, err
+	}
+	store.readOnly = true
+	return store, nil
+}
+
 func (s *S3ObjectStore) EnsureBucket(ctx context.Context) error {
+	if s.readOnly {
+		return errors.New("read-only restore object store cannot create or modify buckets")
+	}
 	exists, err := s.client.BucketExists(ctx, s.bucket)
 	if err != nil {
 		return fmt.Errorf("checking S3 bucket: %w", err)
@@ -137,6 +153,9 @@ func (s *S3ObjectStore) EnsureBucket(ctx context.Context) error {
 }
 
 func (s *S3ObjectStore) Put(ctx context.Context, key string, ciphertext []byte) (string, error) {
+	if s.readOnly {
+		return "", errors.New("read-only restore object store cannot write objects")
+	}
 	if !validRecordingObjectKey(key) || len(ciphertext) == 0 || len(ciphertext) > application.MaxCiphertextBytes {
 		return "", errors.New("invalid S3 recording object")
 	}
@@ -296,6 +315,9 @@ func (s *S3ObjectStore) Ready(ctx context.Context) error {
 // ConfigureDefaultRetention is restricted to the separate recording-provisioner identity.
 // It initializes an absent policy once and refuses to silently change an existing policy.
 func (s *S3ObjectStore) ConfigureDefaultRetention(ctx context.Context, days uint) error {
+	if s.readOnly {
+		return errors.New("read-only restore object store cannot configure bucket retention")
+	}
 	if days == 0 || days > 36500 {
 		return errors.New("recording retention days must be between 1 and 36500")
 	}

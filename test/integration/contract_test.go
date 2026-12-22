@@ -410,6 +410,7 @@ var anonymousAllowed = map[string]string{
 	"services/recording-audit/audit-service/internal/interfaces/recording_checkpoints.go": "the inline strict verification request is a private mTLS DTO for ADR-0218, documented in docs/architecture/recording-checkpoint-v1.md; its named ingestion DTOs are declared separately in notMirrored",
 	"services/recording-audit/command-recorder/internal/infrastructure/audit_client.go":   "the inline strict verification request is the private Command Recorder-to-Audit Service ADR-0218 HTTP/JSON contract documented in docs/architecture/recording-checkpoint-v1.md; named checkpoint DTOs are declared separately in notMirrored",
 	"services/recording-audit/video-recorder/internal/infrastructure/http_clients.go":     "the inline strict verification request is the private Video Recorder-to-Audit Service ADR-0218 HTTP/JSON contract documented in docs/architecture/recording-checkpoint-v1.md; named checkpoint DTOs are declared separately in notMirrored",
+	"services/recording-audit/video-recorder/internal/infrastructure/restore_adapters.go": "dynamic, secret-free audit details map nested under EmitEventRequest.details for ADR-0221 historical Transit DEK proof events; not a standalone JSON request/response DTO",
 }
 
 // anonymousJSON lists, in a Go file, the anonymous structs with snake_case json tags and the map

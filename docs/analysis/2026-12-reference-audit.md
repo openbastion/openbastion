@@ -216,7 +216,7 @@ Apports reportés dans les autres documents de cette série :
   - aucune réévaluation des sessions ouvertes (GAP-014).
 
   Voir [`2026-12-architecture-gap-analysis.md`](2026-12-architecture-gap-analysis.md).
-- **Écarts de valeur, de GAP-015 à GAP-021**, et des propositions d'ADR numérotées provisoirement de 0221 à 0229.
+- **Écarts de valeur, de GAP-015 à GAP-021**, et des propositions d'ADR numérotées provisoirement de 0222 à 0230.
 - **Licences** :
   - historique de la Business Source License de BastionOS, sa marque et son CLA ;
   - édition fermée de Werbot ;

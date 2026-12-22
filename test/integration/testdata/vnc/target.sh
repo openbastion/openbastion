@@ -57,7 +57,7 @@ export OPENBASTION_VNC_CA_FILE=$work/cert.pem
 export OPENBASTION_VNC_PIN=$(openssl x509 -in "$work/cert.pem" -outform der | sha256sum | cut -d' ' -f1)
 export OPENBASTION_VNC_SERVER_NAME=vnc-target.test
 export OPENBASTION_VNC_USER=$user
-export OPENBASTION_VNC_AUTH=$auth
+export OPENBASTION_VNC_AUTH_FILE=$work/$(if [ "$(cat "$work/mode" 2>/dev/null)" = X509Vnc ]; then printf vnc-auth; else printf plain-auth; fi)
 export OPENBASTION_VNC_INPUT_LOG=$work/input.log
 ENV
   exit 0

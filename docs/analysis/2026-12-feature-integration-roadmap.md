@@ -206,21 +206,21 @@ Les branches doivent rester petites et cohérentes. Préparer les incréments en
 
 ## 6. Compléments du 22 décembre 2026
 
-État du **Lot 1** sur `main` : l'intégrité des enregistrements et le stockage vidéo verrouillé sont livrés par ADR-0218, ADR-0219 et ADR-0220 (acceptés). Restent ouverts la restauration démontrée et l'immutabilité des archives d'audit (ADR-0229 proposé).
+État du **Lot 1** sur `main` : l'intégrité des enregistrements et le stockage vidéo verrouillé sont livrés par ADR-0218, ADR-0219 et ADR-0220 (acceptés). Restent ouverts la restauration démontrée et l'immutabilité des archives d'audit (ADR-0230 proposé).
 
 Placement des écarts ajoutés dans [`2026-12-architecture-gap-analysis.md`](2026-12-architecture-gap-analysis.md) :
 
 | Écart | ADR proposé | Lot | Raison du placement | Critère de sortie (test et contre-épreuve) |
 |---|---|---|---|---|
-| GAP-013 garde d'adresse cible | 0221 | **Lot 1** | prolonge l'épinglage (ADR-0039) ; doit précéder le proxy PostgreSQL du Lot 2 | une cible résolue vers une adresse interne est refusée avant `connect` sur chaque proxy |
-| GAP-014 réévaluation des sessions | 0222 | **Lot 1** | prolonge le moindre privilège ; préalable aux conditions horaires du Lot 3 | une politique retirée termine la session avec `access_revoked` audité ; un événement rejoué ne termine qu'une fois |
-| GAP-015 sessions actives | 0223 | Lot 6 (Session Center), à avancer dès GAP-014 | remplace un écran simulé | aucun onglet simulé monté en production ; terminaison groupée testée en processus réels |
+| GAP-013 garde d'adresse cible | 0222 | **Lot 1** | prolonge l'épinglage (ADR-0039) ; doit précéder le proxy PostgreSQL du Lot 2 | une cible résolue vers une adresse interne est refusée avant `connect` sur chaque proxy |
+| GAP-014 réévaluation des sessions | 0223 | **Lot 1** | prolonge le moindre privilège ; préalable aux conditions horaires du Lot 3 | une politique retirée termine la session avec `access_revoked` audité ; un événement rejoué ne termine qu'une fois |
+| GAP-015 sessions actives | 0224 | Lot 6 (Session Center), à avancer dès GAP-014 | remplace un écran simulé | aucun onglet simulé monté en production ; terminaison groupée testée en processus réels |
 | GAP-016 journal d'audit | 0212 (proposé) | Lot 6, à avancer | même raison | `/audit/events` servi, audité et paginé |
-| GAP-017 explication | 0224 | Lot 3 | dépend du contexte de décision | `explain` désigne la politique décisive |
-| GAP-018 certificats SSH | 0225 | Lot 2 | même chemin que l'échange scope-credential | une cible `ssh-certificate` s'ouvre sans secret stocké |
-| GAP-019 SIEM | 0226 | Lot 6 | s'appuie sur le journal lisible et les checkpoints | un message manquant est détectable par sa séquence |
-| GAP-020 politiques de commande | 0227 | Lot 3 | la revue passe par le workflow | une commande illisible est refusée ; une revue expirée refuse |
-| GAP-021 annuaire et groupes IdP | 0228 | Lot 4 | complète la matrice d'identités | un groupe retiré à l'IdP retire le rôle à la resynchronisation suivante |
+| GAP-017 explication | 0225 | Lot 3 | dépend du contexte de décision | `explain` désigne la politique décisive |
+| GAP-018 certificats SSH | 0226 | Lot 2 | même chemin que l'échange scope-credential | une cible `ssh-certificate` s'ouvre sans secret stocké |
+| GAP-019 SIEM | 0227 | Lot 6 | s'appuie sur le journal lisible et les checkpoints | un message manquant est détectable par sa séquence |
+| GAP-020 politiques de commande | 0228 | Lot 3 | la revue passe par le workflow | une commande illisible est refusée ; une revue expirée refuse |
+| GAP-021 annuaire et groupes IdP | 0229 | Lot 4 | complète la matrice d'identités | un groupe retiré à l'IdP retire le rôle à la resynchronisation suivante |
 
 ```mermaid
 flowchart LR

@@ -1320,7 +1320,10 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
         "400":
-          description: Le ticket manque, n'est pas une chaîne, ou ne respecte pas le format déclaré pour une demande d'approbation.
+          description: >
+            Le ticket manque, n'est pas une chaîne, ou ne respecte pas le format
+            déclaré pour une demande d'approbation ; ou `durationMinutes` d'une
+            session ordinaire est hors de 1 à 480.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
@@ -4687,7 +4690,16 @@ components:
           enum: [ssh, vnc, rdp]
           description: Must match the stored account protocol. An RDP session is connectable unless the installation set RDP_ENABLED=false at the Broker or at the screen proxy (ADR-0088; on by default since 13 November 2026); then connect answers 409.
         justification: { type: string, minLength: 10 }
-        durationMinutes: { type: integer, default: 60, maximum: 480 }
+        durationMinutes:
+          type: integer
+          default: 60
+          minimum: 1
+          maximum: 480
+          description: >
+            Durée d'une session ordinaire, en minutes. Absente (ou `null`), elle vaut
+            60 ; hors de 1 à 480, la demande est refusée (`400`), enregistrée et
+            auditée, sans conserver la durée demandée. Une demande `breakGlass`
+            n'a pas de valeur par défaut et suit la limite de la plateforme.
         breakGlass:
           type: boolean
           default: false
