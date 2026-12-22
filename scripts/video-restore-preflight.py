@@ -15,6 +15,8 @@ from pathlib import Path
 from urllib.parse import urlparse, parse_qs
 
 MAX_MANIFEST_BYTES = 16 * 1024 * 1024
+MAX_ENV_BYTES = 1024 * 1024
+MAX_PUBLIC_KEY_FILE_BYTES = 4096
 KEY_NAME = re.compile(r"^[A-Z][A-Z0-9_]*$")
 
 REQUIRED_VALUES = (
@@ -53,7 +55,7 @@ def open_checked_file(path: Path, label: str, private: bool) -> int:
     All subsequent reads use this descriptor, avoiding lstat/open/stat/read
     races on POSIX. O_NOFOLLOW is used where the platform exposes it.
     """
-    flags = os.O_RDONLY | getattr(os, "O_CLOEXEC", 0)
+    flags = os.O_RDONLY | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NONBLOCK", 0)
     nofollow = getattr(os, "O_NOFOLLOW", 0)
     flags |= nofollow
     fallback_info = None
@@ -105,7 +107,7 @@ def read_checked_file(path: Path, label: str, private: bool,
 
 def parse_env_file(path: Path) -> dict[str, str]:
     try:
-        raw = read_checked_file(path, "env file", private=True)
+        raw = read_checked_file(path, "env file", private=True, max_bytes=MAX_ENV_BYTES)
         text = raw.decode("utf-8")
     except UnicodeError:
         fail("env file must contain valid UTF-8")
@@ -136,7 +138,7 @@ def checked_file(values: dict[str, str], name: str, private: bool) -> bytes:
     raw = values.get(name, "").strip()
     if not raw:
         fail(f"{name} is required")
-    limit = MAX_MANIFEST_BYTES if name == "RESTORE_TEST_MANIFEST_FILE" else None
+    limit = {\n        "RESTORE_TEST_MANIFEST_FILE": MAX_MANIFEST_BYTES,\n        "RESTORE_TEST_MANIFEST_PUBLIC_KEY_FILE": MAX_PUBLIC_KEY_FILE_BYTES,\n    }.get(name)
     return read_checked_file(Path(raw), name, private, max_bytes=limit)
 
 
