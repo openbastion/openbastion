@@ -39,10 +39,9 @@ REQUIRED_VALUES = (
     "RESTORE_REPORT_SIGNING_KEY_ID",
     "RESTORE_TEST_MANIFEST_FILE",
     "RESTORE_TEST_MANIFEST_PUBLIC_KEY_FILE",
-    "RESTORE_REPORT_PRIVATE_KEY_FILE",
 )
 
-PRIVATE_FILES = ("TRANSIT_TOKEN_FILE", "RESTORE_REPORT_PRIVATE_KEY_FILE")
+PRIVATE_FILES = ("TRANSIT_TOKEN_FILE",)
 def fail(message: str) -> None:
     raise ValueError(message)
 
@@ -124,7 +123,6 @@ def validate(values: dict[str, str]) -> list[str]:
         checked_file(values, name, private=True)
     manifest_path = checked_file(values, "RESTORE_TEST_MANIFEST_FILE", private=False)
     public_path = checked_file(values, "RESTORE_TEST_MANIFEST_PUBLIC_KEY_FILE", private=False)
-    report_key_path = checked_file(values, "RESTORE_REPORT_PRIVATE_KEY_FILE", private=True)
 
     if manifest_path.stat().st_size > MAX_MANIFEST_BYTES:
         fail("RESTORE_TEST_MANIFEST_FILE exceeds the 16 MiB limit")
@@ -161,7 +159,6 @@ def validate(values: dict[str, str]) -> list[str]:
         "manifest_structure",
         "key_file_permissions_and_encoding",
         "transit_token_file_permissions",
-        "report_private_key_permissions",
     ]
 
 def main() -> int:
