@@ -238,8 +238,8 @@ func (s *PostgresStore) CompleteSegmentWriteIntent(ctx context.Context, intentID
 	return tx.Commit()
 }
 
-func (s *PostgresStore) ClaimPendingSegmentWriteIntents(ctx context.Context, owner string, limit int, lease time.Duration) ([]domain.SegmentWriteIntent, error) {
-	if owner == "" || len(owner) > 128 || limit < 1 || limit > 1000 || lease < time.Second || lease > 10*time.Minute {
+func (s *PostgresStore) ClaimPendingSegmentWriteIntents(ctx context.Context, owner string, limit int, lease, minimumAge time.Duration) ([]domain.SegmentWriteIntent, error) {
+	if owner == "" || len(owner) > 128 || limit < 1 || limit > 1000 || lease < time.Second || lease > 10*time.Minute || minimumAge < 0 || minimumAge > 24*time.Hour {
 		return nil, domain.ErrInvalidSegment
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -249,14 +249,15 @@ func (s *PostgresStore) ClaimPendingSegmentWriteIntents(ctx context.Context, own
 	defer tx.Rollback()
 	rows, err := tx.QueryContext(ctx, `WITH candidates AS (
 		SELECT intent_id FROM video_recording_segment_intents
-		WHERE status = 'pending' AND next_attempt_at <= now() AND (lease_until IS NULL OR lease_until < now())
+		WHERE status = 'pending' AND next_attempt_at <= now() AND created_at <= now() - make_interval(secs => $4)
+			AND (lease_until IS NULL OR lease_until < now())
 		ORDER BY created_at, intent_id LIMIT $1 FOR UPDATE SKIP LOCKED
 	) UPDATE video_recording_segment_intents i SET lease_owner = $2, lease_until = now() + make_interval(secs => $3),
 		attempts = attempts + 1, updated_at = now()
 	FROM candidates c WHERE i.intent_id = c.intent_id
 	RETURNING i.intent_id, i.session_id, i.first_sequence, i.last_sequence, i.object_key,
 		i.ciphertext_sha256, i.status, i.attempts, i.next_attempt_at, i.created_at, i.lease_owner, i.lease_until`,
-		limit, owner, lease.Seconds())
+		limit, owner, lease.Seconds(), minimumAge.Seconds())
 	if err != nil {
 		return nil, fmt.Errorf("claiming pending segment write intents: %w", err)
 	}
