@@ -83,10 +83,11 @@ describe("User Portal — UP-04, sessions", () => {
     expect(within(active).getByRole("button", { name: "Se connecter à la session sur Base de prod" })).toBeTruthy();
     expect(within(pending).getByText("En attente d'approbation")).toBeTruthy();
     expect(within(pending).getByText("Sur approbation")).toBeTruthy();
-    expect(within(pending).queryAllByRole("button")).toHaveLength(0);
+    // Its identifier opens the session's own page; the actions a session allows are absent.
+    expect(within(pending).queryByRole("button", { name: /Se connecter|Terminer la session/ })).toBeNull();
     expect(within(ended).getByText("Terminée")).toBeTruthy();
     expect(within(ended).getByText("Urgence")).toBeTruthy();
-    expect(within(ended).queryAllByRole("button")).toHaveLength(0);
+    expect(within(ended).queryByRole("button", { name: /Se connecter|Terminer la session/ })).toBeNull();
     expect(active.querySelector("time")?.getAttribute("dateTime")).toBe(inAnHour);
 
     fireEvent.click(screen.getByRole("button", { name: "Afficher les sessions plus anciennes" }));
@@ -277,7 +278,7 @@ describe("User Portal — UP-04, sessions", () => {
     fireEvent.click(screen.getByRole("button", { name: "Terminer la session" }));
     expect(await screen.findByText("La session s1 est terminée.")).toBeTruthy();
     expect(within(rows()[0]).getByText("Terminée")).toBeTruthy();
-    expect(within(rows()[0]).queryAllByRole("button")).toHaveLength(0);
+    expect(within(rows()[0]).queryByRole("button", { name: /Se connecter|Terminer la session/ })).toBeNull();
     expect(screen.queryByText("tkt-s1")).toBeNull();
     expect(calls.filter((c) => c.method === "DELETE").map((c) => c.path)).toEqual(["/sessions/s1"]);
   });

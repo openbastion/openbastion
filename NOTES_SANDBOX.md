@@ -7813,10 +7813,9 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Vérifié au clavier** (375 px, compte `operator`) : ouverture → focus sur « Accueil » (`aria-current="page"`), `role="dialog"`, `aria-modal="true"`, contenu `inert` ; Tab depuis « Se déconnecter » revient à « Accueil », Maj+Tab depuis « Accueil » va à « Se déconnecter », sur 10 contrôles ; Échap referme le tiroir et rend le focus au bouton de la barre, `aria-expanded="false"`.
 - `make ui-test ui-build` est vert : 550 tests pour l'Admin UI, 339 pour le portail.
 
-## 21 décembre 2026 — Revue des alertes npm dans le job de sécurité
+## 22 décembre 2026 — Échecs CI de la PR #582
 
-- Le job `157205389677` du run CI `50925697394` échouait parce que l'exception de l'avis picomatch avait expiré le 2 décembre. GitHub a retiré cet avis le 18 novembre ; le gate npm ne conserve plus d'exception et refuse tout avis présent dans le rapport.
-- L'audit actuel a révélé `GHSA-wp8c-jm64-5g84` : les lockfiles de l'Admin UI et du User Portal verrouillaient `parse5@8.1.0`, vulnérable à un arrêt du parseur sur deux low surrogates consécutifs. Ils sont mis à jour vers `8.1.1`, version corrigée ; le paquet d'icônes ne contient pas `parse5`.
-- `node --test scripts/npm-audit-gate.test.mjs` : 4 tests passent ; sur le gate antérieur, 2 tests échouent, dont celui qui prouve que l'avis picomatch était encore autorisé avant l'échéance.
-- `npm audit` et le gate strict passent sur les trois lockfiles ; `make ui-test ui-build` passe (Admin UI : 550 tests, portail : 339 ; builds et vérifications TypeScript inclus).
-- `make vuln` n'a pas pu terminer localement : après installation des outils Protobuf épinglés, le téléchargement de la base `vuln.go.dev` a échoué sur une erreur DNS. Les journaux du job lié montrent `govulncheck` sans vulnérabilité pour tous les modules avant l'échec npm.
+- Dans le parcours PostgreSQL, l'assertion navigateur du profil attendait seulement le bouton « Actualiser », alors que la nouvelle page du profil ajoute « Gérer ma sécurité ». Le test vérifie maintenant les deux et suit le lien vers la page Sécurité.
+- Le correctif npm est également présent dans la branche mise à jour de la PR : l'exception picomatch retirée, le gate strict et `parse5@8.1.1`.
+- **Vérifié** : l'intégration `TestMeActivityAndProfile_EndToEnd_OnesOwnRecord_AsTheChainAndTheDirectoryHoldIt` passe avec PostgreSQL réel et Chromium (22,5 s, navigateur 15,8 s) ; les 4 tests du gate npm passent ; les audits npm des trois paquets sont propres ; `make ui-build` passe.
+- `make build vet` passe ; `make vuln` s'arrête avant l'audit npm car le runner local ne résout pas `vuln.go.dev` (erreur DNS).

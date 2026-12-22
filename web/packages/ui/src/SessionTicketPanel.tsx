@@ -39,6 +39,7 @@ export function SessionTicketPanel({
   labels,
   locale,
   detailsClassName,
+  className,
   onDone,
 }: {
   sessionId: string;
@@ -46,6 +47,7 @@ export function SessionTicketPanel({
   labels: SessionTicketLabels;
   locale: string;
   detailsClassName?: string;
+  className?: string;
   onDone: () => void;
 }) {
   useEffect(() => {
@@ -61,7 +63,7 @@ export function SessionTicketPanel({
 
   const transfer = labels.transfers;
   return (
-    <Alert tone="info" role="region" aria-label={labels.title}>
+    <Alert tone="info" role="region" aria-label={labels.title} className={className}>
       {/* Alert lays its children out in a row, for an icon beside a message: the panel is one
           column inside it, or its title, details and commands are squeezed side by side. */}
       <div data-slot="session-ticket" className="grid min-w-0 flex-1 gap-3 [&_h2]:m-0 [&_h3]:m-0 [&_p]:m-0">
