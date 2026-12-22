@@ -22,7 +22,7 @@ function Note($text) {
   }
 }
 
-function Play([int]$seconds, [string]$requestID) {
+function Play([int]$seconds) {
   $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
   $block = 8
   $w, $h = [math]::Ceiling($screen.Width / $block), [math]::Ceiling($screen.Height / $block)
@@ -59,7 +59,7 @@ function Play([int]$seconds, [string]$requestID) {
     $box.Refresh()
     $script:frames++
   })
-  $form.Add_Shown({ Note "started request $requestID"; $timer.Start() })
+  $form.Add_Shown({ $timer.Start() })
   [System.Windows.Forms.Application]::Run($form)
   $timer.Dispose(); $form.Dispose(); $g.Dispose(); $big.Dispose(); $small.Dispose()
   return $script:frames
@@ -83,14 +83,10 @@ while ($true) {
   if ($item -and $seen -ne $item.LastWriteTimeUtc) {
     $seen = $item.LastWriteTimeUtc
     $seconds = 10
-    $requestID = "legacy"
     $asked = (Get-Content $item.FullName -Raw -ErrorAction SilentlyContinue)
-    if ($asked -match '^\s*(\d+)(?:\s+([A-Za-z0-9._-]+))?') {
-      $seconds = [math]::Min([int]$Matches[1], 60)
-      if ($Matches[2]) { $requestID = $Matches[2] }
-    }
-    Note "playing request $requestID $seconds s"
-    try { $frames = Play $seconds $requestID; Note "played request $requestID`: $frames frame(s)" } catch { Note "failed request $requestID`: $_" }
+    if ($asked -match '^\s*(\d+)') { $seconds = [math]::Min([int]$Matches[1], 60) }
+    Note "playing $seconds s"
+    try { $frames = Play $seconds; Note "played: $frames frame(s)" } catch { Note "failed: $_" }
   }
   Start-Sleep -Milliseconds 250
 }

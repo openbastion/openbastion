@@ -891,15 +891,20 @@ func measureWindows(t *testing.T, partial bool) {
 	if shared := os.Getenv("RDP_WINDOWS_SHARED"); shared != "" {
 		video := m.scene("video", func() {
 			// The service-share synchronizer compares content hashes. Give each request a distinct
-			// identity and wait for Windows to acknowledge completed playback. A fixed sleep is not
+			// identity and wait for Windows to append its playback result. A fixed sleep is not
 			// sufficient: cold PowerShell/WinForms startup can take longer than the old 12 s window,
 			// making the measurement end before the video window is shown.
-			requestID := strconv.FormatInt(time.Now().UnixNano(), 10)
-			request := fmt.Sprintf("10 %s\n", requestID)
+			statusSizes := make(map[string]int64)
+			statusPaths, _ := filepath.Glob(filepath.Join(shared, "video-status-*.txt"))
+			for _, path := range statusPaths {
+				if info, err := os.Stat(path); err == nil {
+					statusSizes[path] = info.Size()
+				}
+			}
+			request := fmt.Sprintf("10 %d\n", time.Now().UnixNano())
 			if err := os.WriteFile(filepath.Join(shared, "video-request"), []byte(request), 0o644); err != nil {
 				t.Fatalf("asking for the video: %v", err)
 			}
-			marker := "played request " + requestID + ": "
 			deadline := time.Now().Add(60 * time.Second)
 			var lastStatus string
 			for {
@@ -910,14 +915,19 @@ func measureWindows(t *testing.T, partial bool) {
 						continue
 					}
 					lastStatus = string(status)
-					if at := strings.LastIndex(lastStatus, marker); at >= 0 {
-						fields := strings.Fields(lastStatus[at+len(marker):])
+					offset := statusSizes[path]
+					if int64(len(status)) < offset {
+						offset = 0
+					}
+					appended := string(status[offset:])
+					if at := strings.LastIndex(appended, "played: "); at >= 0 {
+						fields := strings.Fields(appended[at+len("played: "):])
 						if len(fields) == 0 {
-							t.Fatalf("Windows acknowledged video request %s without a frame count", requestID)
+							t.Fatal("Windows acknowledged video playback without a frame count")
 						}
 						frames, err := strconv.Atoi(fields[0])
 						if err != nil {
-							t.Fatalf("Windows acknowledged video request %s with invalid frame count %q", requestID, fields[0])
+							t.Fatalf("Windows acknowledged video playback with invalid frame count %q", fields[0])
 						}
 						if frames < 50 {
 							t.Errorf("Windows played only %d video frame(s), want at least 50", frames)
@@ -926,7 +936,7 @@ func measureWindows(t *testing.T, partial bool) {
 					}
 				}
 				if time.Now().After(deadline) {
-					t.Fatalf("Windows did not acknowledge completed video request %s within 60 s; last status: %s", requestID, lastStatus)
+					t.Fatalf("Windows did not acknowledge completed video playback within 60 s; last status: %s", lastStatus)
 				}
 				time.Sleep(250 * time.Millisecond)
 			}
