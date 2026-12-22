@@ -657,7 +657,7 @@ func serveAuditAs(t *testing.T, rt *mtls.Runtime, emit http.HandlerFunc) string 
 		w.WriteHeader(http.StatusOK)
 	})
 	rules := []mtls.Rule{
-		{Method: http.MethodPost, Path: "/audit/v1/emit-event", Callers: []string{mtls.VideoRecorder}},
+		{Method: http.MethodPost, Path: "/audit/v1/emit-event", Callers: []string{mtls.RDPVNCProxy, mtls.VideoRecorder}},
 		{Method: http.MethodPost, Path: "/audit/v1/recording-checkpoints", Callers: []string{mtls.VideoRecorder}},
 		{Method: http.MethodPost, Path: "/audit/v1/recording-checkpoints/verify", Callers: []string{mtls.VideoRecorder}},
 		{Method: http.MethodGet, Path: "/readyz", Callers: []string{mtls.VideoRecorder}},
