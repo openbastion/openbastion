@@ -19,6 +19,9 @@ printf 'video-v1\n' > test/integration/testdata/rdp/windows/oem/rdp-video.vbs
 printf 'kerberos-dc-v1\n' > test/integration/testdata/rdp/windows/oem/kerberos-dc.ps1
 printf 'kerberos-ready-v1\n' > test/integration/testdata/rdp/windows/oem/kerberos-ready.ps1
 printf 'kerberos-clone-v1\n' > test/integration/testdata/rdp/windows/oem/kerberos-clone-setup.ps1
+printf 'rdsh-setup-v1\n' > test/integration/testdata/rdp/windows/oem/rdsh-setup.ps1
+printf 'rdsh-ready-v1\n' > test/integration/testdata/rdp/windows/oem/rdsh-ready.ps1
+printf 'rdsh-compose-v1\n' > test/integration/testdata/rdp/windows/docker-compose.rdsh.yml
 git add . && git commit -qm source
 source_sha=$(git rev-parse HEAD)
 printf 'documentation-only change\n' > README.md
@@ -26,15 +29,22 @@ git add README.md && git commit -qm docs
 image='ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
 image_fr='ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'
 image_kerberos='ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc'
-printf '2022 en-US %s %s\n2022 fr-FR %s %s\n2022 kerberos %s %s\n' "$image" "$source_sha" "$image_fr" "$source_sha" "$image_kerberos" "$source_sha" > runtime-image.ref
+image_rdsh='ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee'
+printf '2022 en-US %s %s\n2022 fr-FR %s %s\n2022 kerberos %s %s\n2022 rdsh %s %s\n' "$image" "$source_sha" "$image_fr" "$source_sha" "$image_kerberos" "$source_sha" "$image_rdsh" "$source_sha" > runtime-image.ref
 git add runtime-image.ref && git commit -qm refs
 checkout_sha=$(git rev-parse HEAD)
 bash "$checker" runtime-image.ref "$image" en-US "$checkout_sha"
 bash "$checker" runtime-image.ref "$image_fr" fr-FR "$checkout_sha"
 bash "$checker" runtime-image.ref "$image_kerberos" kerberos "$checkout_sha"
+bash "$checker" runtime-image.ref "$image_rdsh" rdsh "$checkout_sha"
 image_kerberos_2019='ghcr.io/openbastion/iso-windows/windows-server-2019@sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd'
+image_rdsh_2019='ghcr.io/openbastion/iso-windows/windows-server-2019@sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff'
 if bash "$checker" runtime-image.ref "$image_kerberos_2019" kerberos "$checkout_sha" >/dev/null 2>&1; then
   echo 'FAIL: a Server 2019 Kerberos profile was accepted' >&2
+  exit 1
+fi
+if bash "$checker" runtime-image.ref "$image_rdsh_2019" rdsh "$checkout_sha" >/dev/null 2>&1; then
+  echo 'FAIL: a Server 2019 RDSH profile was accepted' >&2
   exit 1
 fi
 
@@ -55,6 +65,14 @@ if bash "$checker" runtime-image.ref "$image_kerberos" kerberos "$changed_kerber
   exit 1
 fi
 bash "$checker" runtime-image.ref "$image" en-US "$changed_kerberos_sha"
+git checkout -q "$checkout_sha"
+printf 'rdsh-ready-v2\n' > test/integration/testdata/rdp/windows/oem/rdsh-ready.ps1
+git add . && git commit -qm 'change RDSH bootstrap'
+changed_rdsh_sha=$(git rev-parse HEAD)
+if bash "$checker" runtime-image.ref "$image_rdsh" rdsh "$changed_rdsh_sha" >/dev/null 2>&1; then
+  echo 'FAIL: stale RDSH image was accepted after a role-specific bootstrap change' >&2
+  exit 1
+fi
 if bash "$checker" runtime-image.ref "${image%a}" en-US "$checkout_sha" >/dev/null 2>&1; then
   echo 'FAIL: mismatched image digest was accepted' >&2
   exit 1
