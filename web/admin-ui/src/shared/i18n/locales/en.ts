@@ -1525,6 +1525,10 @@ export default {
       expired: "expired",
       revoked: "revoked",
       restore: "Restore control",
+      start: "Connect to session",
+      live: "Administrator takeover channel connected",
+      activeWithoutChannel: "The takeover lease is active, but no browser channel is attached. Restore control or submit a new request.",
+      invalidAttach: "The proxy attach response is invalid.",
       restored: "Control restored to the requester.",
     },
     secretInjection: {

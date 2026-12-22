@@ -5,6 +5,7 @@ import { SessionTicketPanel } from "@openbastion/ui";
 import { useAppTranslation } from "../../shared/i18n";
 import { SecretInjection } from "./SecretInjection";
 import { ShadowObservation } from "./ShadowObservation";
+import { TakeoverControl } from "./TakeoverControl";
 import { GatedButton } from "../../shared/ui/GatedButton";
 import { screenChoiceClass } from "./sessions-classes";
 import { useDirectoryDisplayNames } from "./useDirectoryDisplayNames";
@@ -103,6 +104,7 @@ export function SessionDetail({
         <>
           <SecretInjection session={session} onConflict={onConflict} />
           <ShadowObservation session={session} />
+          {import.meta.env.VITE_SESSION_TAKEOVER_ENABLED === "true" ? <TakeoverControl session={session} /> : null}
           {session.protocol === "rdp" && mayOpen ? (
             <fieldset className={screenChoiceClass} aria-describedby={`screen-choice-hint-${session.id}`}>
               <legend>{t("screen.choice.label")}</legend>

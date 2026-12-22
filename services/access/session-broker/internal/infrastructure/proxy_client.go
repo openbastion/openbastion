@@ -188,7 +188,7 @@ func (c *ProxyClientHTTPClient) PrepareTakeover(ctx context.Context, protocol, s
 	if result.ProxyTicket == "" || result.TicketExpiresAt.IsZero() || !result.TicketExpiresAt.After(time.Now()) {
 		return "", "", time.Time{}, fmt.Errorf("prepare-takeover: invalid proxy ticket response")
 	}
-	return result.ProxyTicket, c.BaseURL + "/internal/v1/takeover-screen", result.TicketExpiresAt.UTC(), nil
+	return result.ProxyTicket, c.ScreenEndpoint(), result.TicketExpiresAt.UTC(), nil
 }
 
 func (c *ProxyClientHTTPClient) ActivateTakeover(ctx context.Context, sessionID, requestID, leaseID string) error {

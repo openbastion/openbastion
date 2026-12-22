@@ -29,9 +29,21 @@ func (m *takeoverScreenMux) Send(ctx context.Context, message screenstream.Messa
 	if err := m.primary.Send(ctx, message); err != nil {
 		return err
 	}
+	adminMessage := message
+	if message.Type == screenstream.TypeHello {
+		// The administrator channel is keyboard/pointer only. Do not advertise capabilities
+		// that the proxy will reject (clipboard, paste, resize) to the browser screen client.
+		adminMessage.PasteKey = nil
+		adminMessage.ClipboardToTarget = false
+		adminMessage.ClipboardFromTarget = false
+		adminMessage.Resizable = false
+		if deadline, ok := m.hub.LeaseDeadline(m.sessionID); ok {
+			adminMessage.ExpiresAt = deadline
+		}
+	}
 	fanoutCtx, cancel := context.WithTimeout(ctx, 250*time.Millisecond)
 	defer cancel()
-	_ = m.hub.PublishFrame(fanoutCtx, m.sessionID, message)
+	_ = m.hub.PublishFrame(fanoutCtx, m.sessionID, adminMessage)
 	return nil
 }
 

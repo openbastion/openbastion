@@ -108,6 +108,8 @@ idempotentes par `request_id` + révision et refusent les transitions concurrent
 | `POST /internal/v1/revoke-takeover` | session, request, lease | Coupe l'attachement admin, injecte un `release-all` enregistré et attend son acquittement ; sinon révoque la session graphique entière |
 | `GET /internal/v1/takeover-screen` | WebSocket, ticket opaque `Authorization: Bearer` | Attachement Gateway mTLS ; ticket consommé une fois ; le proxy relaie les images de la session existante |
 | `POST /internal/v1/takeover-ended` (Broker) | session, request, lease, raison | Callback mTLS proxy ; le Broker vérifie le lease avant de clôturer sa projection |
+| `POST /sessions/{session}/takeover-requests/{request}/attach` (Gateway) | identité issue du Bearer courant ; corps vide | Le Gateway démarre le lease auprès du Broker, conserve le ticket proxy chiffré dans un Redis dédié et renvoie un ticket navigateur distinct + cookie HttpOnly |
+| `GET /sessions/{session}/takeover` (Gateway WebSocket) | cookie HttpOnly + premier message texte `{ticket}` | Consomme le ticket navigateur, ouvre le proxy par mTLS et ne relaie que clavier/pointeur/release-all |
 
 Le proxy vérifie le certificat client et le rôle de service, la correspondance avec le propriétaire de
 session et l'existence du flux graphique principal. Les commandes de contrôle sont bornées en taille,
@@ -186,9 +188,18 @@ complet de cette matrice sur les processus RDP/VNC réels en CI.
 
 Le chemin proxy (ticket one-shot, modes partagé/exclusif, canal WebSocket administrateur, fan-out
 vidéo, filtrage des canaux secondaires, barrière `release-all`, échéance locale et attribution
-Audit/Recorder) est implémenté et couvert par tests unitaires/contractuels. Il reste derrière
-`RDPVNC_TAKEOVER_ENABLED=false` par défaut. Les routes du Session Broker restent volontairement
-non raccordées (503 fail-closed), l'Admin UI/User Portal n'exposent pas la prise en main, la bannière
-persistante et le consentement live ne sont pas livrés, et les preuves avec vrais processus RDP/VNC,
-PostgreSQL et reprise multi-réplica restent à exécuter. Ne pas activer le flag avant la fin de ces
-prérequis. L'audit des tentatives d'entrée explicitement refusées doit également être complété.
+Audit/Recorder) est implémenté et couvert par tests unitaires/contractuels. Le Gateway dispose du
+rattachement WebSocket admin, d'un ticket navigateur distinct et d'un registre Redis isolé. L'Admin UI
+propose le step-up, la demande, le démarrage, le viewer live et la restitution ; le User Portal affiche
+une bannière non masquable, gère le consentement explicite ou l'accusé de notification et permet au
+demandeur de restituer le contrôle. Ces surfaces restent derrière
+`SESSION_TAKEOVER_ENABLED=false`, `VITE_SESSION_TAKEOVER_ENABLED=false` et `WEB_TAKEOVER_ATTACH_STORE=disabled` par défaut. Le Gateway
+ne remet jamais le ticket proxy au navigateur : il conserve ce secret dans le registre Redis dédié
+et n'expose qu'un ticket applicatif à usage unique, lié à un cookie HttpOnly/SameSite Strict.
+
+Le service Session Broker et sa boucle d'expiration sont raccordés derrière
+`SESSION_TAKEOVER_ENABLED=false` par défaut ; dans cette configuration, les routes répondent 503
+fail-closed. Le proxy reste derrière `RDPVNC_TAKEOVER_ENABLED=false`, et les preuves avec PostgreSQL, vrais
+processus RDP/VNC, attaques d'entrée, panne Audit/Recorder et reprise multi-réplica restent à
+exécuter. L'audit dédié des tentatives d'entrée explicitement refusées reste à compléter. Ne pas
+activer les flags avant la fin de ces prérequis.

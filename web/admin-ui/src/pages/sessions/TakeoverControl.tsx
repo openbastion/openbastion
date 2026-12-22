@@ -1,9 +1,10 @@
-import { FormEvent, useEffect, useRef, useState } from "react";
+import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { sign } from "@openbastion/auth-ui";
 import { Button, Form, FormField, Input, Select, Textarea, hintClass, panelClass, surfaceClass } from "@openbastion/ui";
 import { ApiError, SecretActionStepUpChallenge, Session, sessionPath } from "../../shared/api";
 import { useSignedIn } from "../../shared/session";
 import { useAppTranslation } from "../../shared/i18n";
+import { ScreenViewer } from "../screen/ScreenViewer";
 
 interface TakeoverRequestView {
   id: string;
@@ -38,21 +39,31 @@ export function TakeoverControl({ session }: { session: Session }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [notice, setNotice] = useState<string>();
+  const [attach, setAttach] = useState<{ path: string; ticket: string }>();
   const inFlight = useRef(false);
+
+  const refreshRequest = useCallback(async () => {
+    const raw = await api.request<unknown>("GET", `${sessionPath(session.id)}/takeover-requests`);
+    if (!raw || typeof raw !== "object") return;
+    const envelope = raw as Record<string, unknown>;
+    if (envelope.request === null) { setRequest(null); return; }
+    const value = envelope.request as TakeoverRequestView | undefined;
+    if (value?.sessionId === session.id && value.adminUserId === who?.sub) setRequest(value);
+  }, [api, session.id, who?.sub]);
 
   useEffect(() => {
     if (session.status !== "active" || (session.protocol !== "rdp" && session.protocol !== "vnc") ||
         !who?.sub || who.sub === session.requestedBy) return;
     let disposed = false;
-    void api.request<unknown>("GET", `${sessionPath(session.id)}/takeover-requests`).then((raw) => {
-      if (disposed) return;
-      if (!raw || typeof raw !== "object") return;
-      const envelope = raw as Record<string, unknown>;
-      const value = envelope.request as TakeoverRequestView | undefined;
-      if (value?.sessionId === session.id && value.adminUserId === who.sub) setRequest(value);
-    }).catch((err) => { if (!disposed) setError(errorText(err)); });
+    void refreshRequest().catch((err) => { if (!disposed) setError(errorText(err)); });
     return () => { disposed = true; };
-  }, [api, session.id, session.protocol, session.requestedBy, session.status, who?.sub]);
+  }, [refreshRequest, session.protocol, session.requestedBy, session.status, who?.sub]);
+
+  useEffect(() => {
+    if (!request || ["rejected", "ended", "expired", "revoked"].includes(request.status)) return;
+    const interval = window.setInterval(() => { void refreshRequest().catch((err) => setError(errorText(err))); }, 2000);
+    return () => window.clearInterval(interval);
+  }, [refreshRequest, request?.id, request?.status]);
 
   if (session.status !== "active" || (session.protocol !== "rdp" && session.protocol !== "vnc") ||
       !who?.sub || who.sub === session.requestedBy) return null;
@@ -109,15 +120,43 @@ export function TakeoverControl({ session }: { session: Session }) {
     finally { inFlight.current = false; setBusy(false); }
   }
 
-  async function restore() {
-    if (!request || inFlight.current) return;
+  async function start() {
+    if (!request || request.status !== "approved" || inFlight.current) return;
+    inFlight.current = true; setBusy(true); setError(undefined); setNotice(undefined);
+    try {
+      const result = await api.request<{ attach: string; ticket: string; expiresAt: string }>("POST", `${sessionPath(session.id)}/takeover-requests/${request.id}/attach`);
+      if (!result || typeof result.attach !== "string" || !result.attach.startsWith(`/sessions/${encodeURIComponent(session.id)}/takeover`) || typeof result.ticket !== "string" || result.ticket.length < 32 || !Number.isFinite(Date.parse(result.expiresAt)) || Date.parse(result.expiresAt) <= Date.now()) {
+        throw new Error(t("sessions.takeover.invalidAttach"));
+      }
+      setAttach({ path: result.attach, ticket: result.ticket });
+      setRequest({ ...request, status: "active" });
+    } catch (err) { setError(errorText(err)); }
+    finally { inFlight.current = false; setBusy(false); }
+  }
+
+  async function restore(): Promise<boolean> {
+    if (!request || inFlight.current) return false;
     inFlight.current = true; setBusy(true); setError(undefined);
     try {
       await api.request<unknown>("POST", `${sessionPath(session.id)}/takeover-requests/${request.id}/restore`, {});
       setRequest({ ...request, status: "ended" });
+      setAttach(undefined);
       setNotice(t("sessions.takeover.restored"));
-    } catch (err) { setError(errorText(err)); }
+      return true;
+    } catch (err) { setError(errorText(err)); return false; }
     finally { inFlight.current = false; setBusy(false); }
+  }
+
+  async function reconnect() {
+    if (!await restore()) return;
+    setAttach(undefined);
+    await begin();
+  }
+
+  function onScreenPhase(phase: "connecting" | "live" | "ended") {
+    if (phase !== "ended") return;
+    setAttach(undefined);
+    void refreshRequest().catch((err) => setError(errorText(err)));
   }
 
   const terminal = request && ["rejected", "ended", "expired", "revoked"].includes(request.status);
@@ -157,9 +196,15 @@ export function TakeoverControl({ session }: { session: Session }) {
         <div aria-live="polite">
           <p>{t("sessions.takeover.status", { status: t(`sessions.takeover.${request.status}`) })}</p>
           <p>{t("sessions.takeover.modeStatus", { mode: t(`sessions.takeover.${request.mode}`) })}</p>
+          {request.status === "approved" ? <Button type="button" variant="primary" disabled={busy} onClick={() => void start()}>{t("sessions.takeover.start")}</Button> : null}
+          {request.status === "active" && !attach ? <p data-slot="hint" className={hintClass}>{t("sessions.takeover.activeWithoutChannel")}</p> : null}
           {request.status === "active" ? <Button type="button" variant="danger" disabled={busy} onClick={() => void restore()}>{t("sessions.takeover.restore")}</Button> : null}
         </div>
       ) : null}
+      {attach ? <div className="takeover-live" aria-label={t("sessions.takeover.live")}>
+        <p role="status">{t("sessions.takeover.live")}</p>
+        <ScreenViewer attach={attach.path} ticket={attach.ticket} onReconnect={() => void reconnect()} onClose={() => void restore()} onPhaseChange={onScreenPhase} />
+      </div> : null}
       {notice ? <p role="status">{notice}</p> : null}
       {error ? <p role="alert">{error}</p> : null}
     </section>

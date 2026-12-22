@@ -73,6 +73,7 @@ type GatewayServer struct {
 	httpClient             *http.Client
 	screenAttaches         *gatewayinfra.ScreenAttachRegistry
 	shadowAttaches         gatewayinfra.ShadowAttachStore
+	takeoverAttaches       gatewayinfra.ShadowAttachStore
 	sshTerminalSessions    gatewayinfra.SSHTerminalSessionStore
 	sshTerminalRelays      *gatewayinfra.SSHTerminalRelayRegistry
 	sshTerminalOwner       string
@@ -88,6 +89,9 @@ type GatewayServer struct {
 	}
 	shadowDialer interface {
 		DialShadow(context.Context, string, string) (*websocket.Conn, error)
+	}
+	takeoverDialer interface {
+		DialTakeover(context.Context, string, string) (*websocket.Conn, error)
 	}
 	screenCookieSecure bool
 	screenOrigins      []string
@@ -216,6 +220,17 @@ func (g *GatewayServer) WithShadowAttach(d interface {
 	return g
 }
 
+// WithTakeoverAttach wires the admin-only, input-capable WebSocket exchange. Its registry must
+// use an isolated Redis namespace/key in HA; the feature remains disabled when no store is set.
+func (g *GatewayServer) WithTakeoverAttach(d interface {
+	DialTakeover(context.Context, string, string) (*websocket.Conn, error)
+}, store gatewayinfra.ShadowAttachStore, secureCookie bool) *GatewayServer {
+	g.takeoverDialer = d
+	g.takeoverAttaches = store
+	g.screenCookieSecure = secureCookie
+	return g
+}
+
 func (g *GatewayServer) WithSSHTerminalSessionStore(store gatewayinfra.SSHTerminalSessionStore) *GatewayServer {
 	if store != nil {
 		g.sshTerminalSessions = store
@@ -285,6 +300,10 @@ func (g *GatewayServer) handleSessionRoute(w http.ResponseWriter, r *http.Reques
 		}
 		if action == "shadow" {
 			g.handleShadowAttach(w, r, sessionID)
+			return
+		}
+		if action == "takeover" {
+			g.handleTakeoverAttach(w, r, sessionID)
 			return
 		}
 		if action == "terminal" {
@@ -910,8 +929,23 @@ func (g *GatewayServer) handleSessionItem(w http.ResponseWriter, r *http.Request
 		}
 		parts := strings.Split(action, "/")
 		if len(parts) != 3 || parts[0] != "takeover-requests" || parts[1] == "" ||
-			(parts[2] != "decision" && parts[2] != "restore") {
+			(parts[2] != "decision" && parts[2] != "restore" && parts[2] != "attach" && parts[2] != "notification-ack") {
 			http.NotFound(w, r)
+			return
+		}
+		if parts[2] == "attach" {
+			g.handleTakeoverAttachTicket(w, r, id, sessionID, parts[1])
+			return
+		}
+		if parts[2] == "notification-ack" {
+			var empty map[string]any
+			dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024))
+			dec.DisallowUnknownFields()
+			if err := dec.Decode(&empty); err != io.EOF {
+				http.Error(w, "takeover notification acknowledgement body must be empty", http.StatusBadRequest)
+				return
+			}
+			g.forwardJSON(w, r.Context(), http.MethodPost, brokerPath+"/takeover-requests/"+neturl.PathEscape(parts[1])+"/notification-ack", map[string]any{"callerId": id.UserID})
 			return
 		}
 		if parts[2] == "decision" {
@@ -936,7 +970,7 @@ func (g *GatewayServer) handleSessionItem(w http.ResponseWriter, r *http.Request
 		var empty map[string]any
 		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024))
 		dec.DisallowUnknownFields()
-		if err := dec.Decode(&empty); err != nil || len(empty) != 0 {
+		if err := dec.Decode(&empty); (err != nil && err != io.EOF) || (err == nil && len(empty) != 0) {
 			http.Error(w, "takeover restore body must be empty", http.StatusBadRequest)
 			return
 		}

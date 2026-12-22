@@ -1526,6 +1526,10 @@ export default {
       expired: "expirée",
       revoked: "révoquée",
       restore: "Restituer le contrôle",
+      start: "Se connecter à la session",
+      live: "Canal de prise en main administrateur connecté",
+      activeWithoutChannel: "Le lease de prise en main est actif, mais aucun canal navigateur n’est attaché. Restituez le contrôle ou soumettez une nouvelle demande.",
+      invalidAttach: "La réponse de connexion du proxy est invalide.",
       restored: "Contrôle restitué au demandeur.",
     },
     secretInjection: {

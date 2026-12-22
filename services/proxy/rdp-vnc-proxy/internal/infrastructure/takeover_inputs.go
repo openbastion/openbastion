@@ -326,6 +326,16 @@ func (h *TakeoverInputHub) Revoking(sessionID string) bool {
 	return state != nil && state.revoking
 }
 
+func (h *TakeoverInputHub) LeaseDeadline(sessionID string) (time.Time, bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	state := h.sessions[sessionID]
+	if state == nil || !state.active {
+		return time.Time{}, false
+	}
+	return state.deadline, true
+}
+
 func (h *TakeoverInputHub) SessionExpiry(sessionID string) (time.Time, bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()

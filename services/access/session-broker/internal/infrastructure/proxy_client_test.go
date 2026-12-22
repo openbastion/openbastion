@@ -316,7 +316,7 @@ func TestProxyClient_TakeoverUsesPreparedOneShotTicketAndConfirmedRevoke(t *test
 	defer srv.Close()
 	client := &infrastructure.ProxyClientHTTPClient{BaseURL: srv.URL}
 	ticket, endpoint, gotExpiry, err := client.PrepareTakeover(context.Background(), "rdp", "session-1", "tak-1", "admin-1", "requester-1", "exclusive", leaseID, 15*time.Second, deadline)
-	if err != nil || ticket != "opaque-admin-ticket" || endpoint != srv.URL+"/internal/v1/takeover-screen" || !gotExpiry.Equal(expires) {
+	if err != nil || ticket != "opaque-admin-ticket" || endpoint != strings.TrimPrefix(srv.URL, "http://") || !gotExpiry.Equal(expires) {
 		t.Fatalf("ticket=%q endpoint=%q expiry=%v err=%v", ticket, endpoint, gotExpiry, err)
 	}
 	if prepared["session_id"] != "session-1" || prepared["admin_user_id"] != "admin-1" || prepared["requester_user_id"] != "requester-1" || prepared["mode"] != "exclusive" || prepared["lease_id"] != leaseID {

@@ -4,6 +4,10 @@ import { TakeoverControl } from "./TakeoverControl";
 import { Api } from "../../shared/api";
 import { SignedInContext } from "../../shared/session";
 
+vi.mock("../screen/ScreenViewer", () => ({
+  ScreenViewer: ({ attach, ticket }: { attach: string; ticket?: string }) => <div data-testid="takeover-screen" data-attach={attach} data-ticket={ticket} />,
+}));
+
 const session = {
   id: "sess_takeover", status: "active", protocol: "rdp", requestedBy: "user_requester",
   privilegedAccountId: "acc_prod", justification: "maintenance", breakGlass: false,
@@ -62,4 +66,33 @@ describe("Admin UI — ADR-0206 takeover", () => {
       mfaProof: { challenge: "challenge-takeover", factor: "totp", totp_code: "123456" },
     }));
   });
+
+  it("starts only an approved request and keeps the proxy capability out of the browser", async () => {
+    const request = {
+      id: "tak_" + "b".repeat(32), sessionId: session.id, adminUserId: "user_admin",
+      requesterUserId: "user_requester", accountId: "acc_prod", protocol: "rdp",
+      mode: "exclusive", status: "approved", consentMode: "explicit",
+      justification: "Investigate production incident", ticketReference: "INC-206",
+      durationMinutes: 15,
+    };
+    const calls: string[] = [];
+    const api = new Api(async (input, init) => {
+      const method = init?.method ?? "GET";
+      calls.push(`${method} ${input}`);
+      if (method === "GET") return new Response(JSON.stringify({ request }), { status: 200 });
+      if (method === "POST" && input.endsWith("/attach")) return new Response(JSON.stringify({
+        attach: `/sessions/${session.id}/takeover`, ticket: "app-ticket-" + "c".repeat(40),
+        expiresAt: new Date(Date.now() + 10_000).toISOString(),
+      }), { status: 201 });
+      return new Response("not found", { status: 404 });
+    });
+    renderControl(api);
+    fireEvent.click(await screen.findByRole("button", { name: "Se connecter à la session" }));
+    const viewer = await screen.findByTestId("takeover-screen");
+    expect(viewer.getAttribute("data-attach")).toBe(`/sessions/${session.id}/takeover`);
+    expect(viewer.getAttribute("data-ticket")).toBe("app-ticket-" + "c".repeat(40));
+    expect(calls.some((call) => call === `POST /sessions/${session.id}/takeover-requests/${request.id}/attach`)).toBe(true);
+    expect(calls.join(" ")).not.toContain("proxy-ticket");
+  });
+
 });
