@@ -64,7 +64,7 @@ func (p *secretInjectionProxy) InjectVaultSecret(_ context.Context, _, sessionID
 
 func newSecretInjectionServer(t *testing.T, mfa *stepUpMFA, proxy *secretInjectionProxy) (*application.SessionBrokerService, http.Handler, *domain.Session) {
 	t.Helper()
-	svc := application.NewSessionBrokerService(infrastructure.NewInMemoryStore(), allowAuthz{}, okVault{}, quietAudit{}, oneAccount{}, proxy).
+	svc := application.NewSessionBrokerService(infrastructure.NewInMemoryStore(), allowAuthz{}, okVault{}, quietAudit{}, oneAccount{}, proxy, everyoneActive{}).
 		WithMFAActionClient(mfa)
 	sess, err := svc.CreateSession(context.Background(), "alice", []string{"dba"}, "account-42", "ssh", "incident", "", 20)
 	if err != nil {

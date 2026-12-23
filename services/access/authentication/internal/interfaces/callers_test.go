@@ -12,7 +12,7 @@ func TestCallerRules(t *testing.T) {
 		mtlstest.Allow("api-gateway", "POST", "/auth/v1/verify"),
 		mtlstest.Allow("workflow-service", "GET", "/auth/v1/internal/users/user_123/authorization-context"),
 		mtlstest.Deny("api-gateway", "GET", "/auth/v1/internal/users/user_123/authorization-context"),
-		mtlstest.Deny("session-broker", "GET", "/auth/v1/internal/users/user_123/authorization-context"),
+		mtlstest.Allow("session-broker", "GET", "/auth/v1/internal/users/user_123/authorization-context"), // ADR-0223
 		// A user's own profile (ADR-0163): the Gateway alone.
 		mtlstest.Allow("api-gateway", "GET", "/auth/v1/internal/users/user_123/profile"),
 		mtlstest.Allow("api-gateway", "POST", "/auth/v1/internal/users/profiles/resolve"),

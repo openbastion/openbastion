@@ -246,6 +246,22 @@ CREATE TABLE session_workflow_outbox (
 CREATE INDEX session_workflow_outbox_due_idx
     ON session_workflow_outbox (due_at, session_id);
 
+-- Session Broker — réévaluation des sessions ouvertes (ADR-0223, migration 017)
+-- À part de `sessions` : un passage ne crée pas une révision attestée (ADR-0116).
+CREATE TABLE session_reevaluations (
+    session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
+    due_at TIMESTAMPTZ NOT NULL,          -- prochaine réévaluation
+    lease_until TIMESTAMPTZ,              -- une réplique s'en occupe
+    first_failed_at TIMESTAMPTZ,          -- départ du délai de grâce
+    alert_due_at TIMESTAMPTZ,             -- alerte de panne pas encore à l'audit
+    end_reason TEXT NOT NULL DEFAULT '' CHECK (end_reason IN ('', 'access_revoked', 'reevaluation_unavailable')),
+    end_cause TEXT NOT NULL DEFAULT '',
+    audit_due_at TIMESTAMPTZ              -- fin pas encore à l'audit
+);
+CREATE INDEX session_reevaluations_due_idx ON session_reevaluations (due_at);
+CREATE INDEX session_reevaluations_audit_idx ON session_reevaluations (audit_due_at) WHERE audit_due_at IS NOT NULL;
+CREATE INDEX session_reevaluations_alert_idx ON session_reevaluations (alert_due_at) WHERE alert_due_at IS NOT NULL;
+
 -- Workflow Service — implémenté : services/access/workflow-service/migrations.
 -- Aucune FK vers users/sessions/privileged_accounts : les identités et sessions
 -- appartiennent à d'autres services. Authentication et Session Broker valident
@@ -765,6 +781,7 @@ Les tables déjà livrées sont conservées ici comme référence du schéma ré
 |---|---|---|
 | `snippets` | API Gateway | Snippets SSH personnels, propriété serveur, quota atomique et texte monoligne (ADR-0203) |
 | `session_workflow_outbox` | Session Broker | Dispatch durable, loué et idempotent des demandes ordinaires vers Workflow (ADR-0138) |
+| `session_reevaluations` | Session Broker | Échéance, bail et délai de grâce de la réévaluation des sessions ouvertes, et dette d'audit de leur coupure (ADR-0223) |
 | `approval_hierarchy_state`, `approver_hierarchy`, `workflow_requests`, `workflow_approvals`, `workflow_audit_outbox` | Workflow Service | Hiérarchie N+1, snapshot immuable, décisions optimistes, expiration et outbox d'audit (ADR-0138) |
 | `notification_log` | Notification Service | Traçabilité des envois Slack/Teams/email |
 | `mfa_factors` | MFA Service | Facteurs enrôlés par utilisateur (TOTP, WebAuthn, PKI) |

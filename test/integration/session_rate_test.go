@@ -52,7 +52,7 @@ func TestSessionRate_AUserWithNoRightCannotMakeTheBrokerWriteMoreThanItsBudget_A
 	authn := startService(t, root, authnBin, "18764", "SKIP_DEMO_SEED=1")
 	spy := startAuditSpy(t, audit.baseURL)
 	workflow := startService(t, root, workflowBin, "18768", "AUTHENTICATION_URL="+authn.baseURL, "AUTHORIZATION_URL=http://127.0.0.1:18762", "AUDIT_URL="+spy.baseURL)
-	broker := startService(t, root, brokerBin, "18763",
+	broker := startService(t, root, brokerBin, "18763", "AUTHENTICATION_URL="+authn.baseURL,
 		"AUTHORIZATION_URL=http://127.0.0.1:18762", "VAULT_URL=http://127.0.0.1:18760", "AUDIT_URL="+spy.baseURL,
 		"SSH_PROXY_URL=http://127.0.0.1:18769", "WORKFLOW_SERVICE_URL="+workflow.baseURL)
 	gatewayEnv := func(extra ...string) []string {

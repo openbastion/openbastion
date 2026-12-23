@@ -205,7 +205,7 @@ func TestReviewOverdue_TheAuditDown_NothingIsToldAndTheAlertWaits_ThenWrittenOnc
 
 func TestReviewOverdue_TwoBrokersOnOneStore_OneAlert_AndAClaimLeftBehindIsTakenOver(t *testing.T) {
 	f := newApprovalFixture(30, append(everything, reviewRes)...)
-	other := application.NewSessionBrokerService(f.store, f.authz, f.vault, f.audit, &fakeAccountLookup{}, f.proxy).
+	other := application.NewSessionBrokerService(f.store, f.authz, f.vault, f.audit, &fakeAccountLookup{}, f.proxy, everyoneActive{}).
 		WithBreakGlass(30).WithClock(f.clock.Now)
 	a, b := f.granted(t), f.granted(t)
 	f.clock.advance(21 * time.Minute)
@@ -285,7 +285,7 @@ func TestReviewOverdue_ARowThatNoLongerVerifies_IsSettledWithoutAnAlert_AndTheOt
 	f.over(t)
 	f.clock.advance(application.DefaultBreakGlassReviewDue + time.Second)
 	// Built as main builds it: nothing says where to log.
-	broker := application.NewSessionBrokerService(&alteredStore{f.store, altered.ID}, f.authz, f.vault, f.audit, &fakeAccountLookup{}, f.proxy).
+	broker := application.NewSessionBrokerService(&alteredStore{f.store, altered.ID}, f.authz, f.vault, f.audit, &fakeAccountLookup{}, f.proxy, everyoneActive{}).
 		WithBreakGlass(30).WithClock(f.clock.Now)
 	if n, err := broker.RaiseOverdueReviews(context.Background()); err != nil || n != 2 {
 		t.Fatalf("%d claim(s) settled, err %v; want both", n, err)

@@ -70,7 +70,7 @@ func (a *heardAudit) byOutcome(success bool) []heardEvent {
 }
 
 func serviceHearing(audit *heardAudit, authz application.AuthorizationClient) *application.SessionBrokerService {
-	return application.NewSessionBrokerService(infrastructure.NewInMemoryStore(), authz, okVault{}, audit, oneAccount{}, failingProxy{})
+	return application.NewSessionBrokerService(infrastructure.NewInMemoryStore(), authz, okVault{}, audit, oneAccount{}, failingProxy{}, everyoneActive{})
 }
 
 func TestReadRefusalOverHTTP_IsOnTheRecordUnderTheCallerOfTheQuery(t *testing.T) {
@@ -120,9 +120,9 @@ func TestReadRefusalOverHTTP_WhatIsNotARefusalIsNotOne(t *testing.T) {
 
 	t.Run("a dependency that does not answer", func(t *testing.T) {
 		store := infrastructure.NewInMemoryStore()
-		good := application.NewSessionBrokerService(store, allowAuthz{}, okVault{}, audit, oneAccount{}, failingProxy{})
+		good := application.NewSessionBrokerService(store, allowAuthz{}, okVault{}, audit, oneAccount{}, failingProxy{}, everyoneActive{})
 		id2 := openOverHTTP(t, good)
-		bad := application.NewSessionBrokerService(store, downAuthz{}, okVault{}, audit, oneAccount{}, failingProxy{})
+		bad := application.NewSessionBrokerService(store, downAuthz{}, okVault{}, audit, oneAccount{}, failingProxy{}, everyoneActive{})
 		if rec := send(bad, http.MethodGet, "/sessions/"+id2+"?callerId=mallory&actorRoles=dba", ""); rec.Code != http.StatusServiceUnavailable {
 			t.Fatalf("%d, want 503", rec.Code)
 		}
@@ -193,10 +193,10 @@ func TestReadServedOverHTTP_WithoutItsEventIsA503_WithoutTheCauseOrTheSession(t 
 
 	down := &leakyAudit{}
 	store := infrastructure.NewInMemoryStore()
-	open := application.NewSessionBrokerService(store, &readAuthz{reader: true}, okVault{}, quietAudit{}, oneAccount{}, failingProxy{})
+	open := application.NewSessionBrokerService(store, &readAuthz{reader: true}, okVault{}, quietAudit{}, oneAccount{}, failingProxy{}, everyoneActive{})
 	id := openOverHTTP(t, open)
-	svc := application.NewSessionBrokerService(store, &readAuthz{reader: true}, okVault{}, down, oneAccount{}, failingProxy{})
-	refusing := application.NewSessionBrokerService(store, &readAuthz{reader: false}, okVault{}, down, oneAccount{}, failingProxy{})
+	svc := application.NewSessionBrokerService(store, &readAuthz{reader: true}, okVault{}, down, oneAccount{}, failingProxy{}, everyoneActive{})
+	refusing := application.NewSessionBrokerService(store, &readAuthz{reader: false}, okVault{}, down, oneAccount{}, failingProxy{}, everyoneActive{})
 	down.failing = true
 
 	rec := send(svc, http.MethodGet, "/sessions/"+id+"?callerId=auditor&actorRoles=auditor", "")

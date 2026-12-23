@@ -45,7 +45,7 @@ func TestPostgresFlow_ALateBreakGlassReview_IsOnTheRealTrailOnce_ThenTheWebhookI
 
 	truncateAuditEvents(t, db)
 	t.Cleanup(func() { truncateAuditEvents(t, db) })
-	const clear = `TRUNCATE session_shadow_requests, session_shadow_budgets, session_workflow_outbox, sessions`
+	const clear = `TRUNCATE session_reevaluations, session_shadow_requests, session_shadow_budgets, session_workflow_outbox, sessions`
 	if _, err := db.Exec(clear); err != nil {
 		t.Fatal(err)
 	}

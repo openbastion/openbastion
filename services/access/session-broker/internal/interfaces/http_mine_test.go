@@ -39,7 +39,7 @@ func mineServer(t *testing.T, store domain.SessionRepository, mem *infrastructur
 			t.Fatal(err)
 		}
 	}
-	svc := application.NewSessionBrokerService(store, allowAuthz{}, okVault{}, quietAudit{}, oneAccount{}, failingProxy{})
+	svc := application.NewSessionBrokerService(store, allowAuthz{}, okVault{}, quietAudit{}, oneAccount{}, failingProxy{}, everyoneActive{})
 	return interfaces.NewHTTPServer(svc).Routes()
 }
 

@@ -32,6 +32,8 @@ strict_defaults:
   S3_CREATE_BUCKET:        {default: false, service: video-recorder, note: "requiert le privilège Admin du stockage S3 ; false en Compose, où SeaweedFS crée le bucket (ADR-0187)"}
   KEY_REWRAP_SWEEP_SECONDS: {default: 60, min: 1, max: 3600, service: "password-vault, command-recorder", note: "ADR-0055 ; seulement avec Transit et KMS_KEY_HEX gardé"}
   SESSION_EXPIRY_SWEEP_SECONDS: {default: 30, min: 1, max: 3600, note: "ADR-0034"}
+  SESSION_REEVALUATION_SECONDS: {default: 60, min: 10, max: 3600, service: session-broker, note: "ADR-0223 ; sans interrupteur ; hors bornes : fatal"}
+  SESSION_REEVALUATION_GRACE_SECONDS: {default: 300, min: 60, max: 3600, service: session-broker, note: "ADR-0223 ; au-delà, une panne coupe les sessions ordinaires, jamais un break-glass"}
   ROTATION_SWEEP_SECONDS:  {default: 300, min: 1, max: 86400, service: password-vault, note: "ADR-0040 ; sans interrupteur"}
   ROTATION_WINDOW_UTC:     {default: "à toute heure", format: "HH:MM-HH:MM", service: password-vault, note: "ADR-0041 ; illisible ou nulle : fatal"}
   ROTATION_ALERT_AFTER_FAILURES: {default: 3, min: 1, max: 100, service: password-vault, note: "ADR-0041"}

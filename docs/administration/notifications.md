@@ -47,6 +47,7 @@ Une alerte est un événement d'audit, poussé **après** avoir été écrit dan
 | Action poussée | Écrite par | Ce qu'elle dit |
 |---|---|---|
 | `vault.rotation_overdue` | `password-vault` | La rotation planifiée d'un compte échoue depuis `ROTATION_ALERT_AFTER_FAILURES` tentatives de suite : son secret vieillit contre sa politique (ADR-0041). Elle se répète tous les N échecs tant que la rotation échoue. |
+| `session.reevaluation_unavailable` | `session-broker` | Personne ne peut plus dire si les sessions ouvertes sont encore permises : Authentication, Authorization ou le Password Vault ne répond pas (`dependency`). Les sessions ordinaires seront coupées après `grace_seconds` secondes (ADR-0223). Une par panne, pas une par session. |
 
 Le même `vault.rotation_overdue` écrit par un autre service (Broker, proxy, Recorder) est enregistré dans la chaîne comme toute écriture, et **n'est pas poussé** : un service compromis ne peut ni vous réveiller pour rien, ni noyer une vraie alerte. Ajouter une alerte est un changement de l'Audit Service, pas un réglage.
 

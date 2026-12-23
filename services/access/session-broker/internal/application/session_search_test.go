@@ -73,7 +73,7 @@ type searchFixture struct {
 func newSearchFixture() *searchFixture {
 	f := &searchFixture{store: infrastructure.NewInMemoryStore(), authz: &accountAuthz{allow: map[string]bool{}}, audit: &readAudit{},
 		now: time.Date(2026, 11, 7, 12, 0, 0, 0, time.UTC)}
-	f.broker = application.NewSessionBrokerService(f.store, f.authz, &fakeVaultAuthorizer{}, f.audit, &fakeAccountLookup{}, &fakeProxyClient{}).
+	f.broker = application.NewSessionBrokerService(f.store, f.authz, &fakeVaultAuthorizer{}, f.audit, &fakeAccountLookup{}, &fakeProxyClient{}, everyoneActive{}).
 		WithClock(func() time.Time { return f.now })
 	return f
 }

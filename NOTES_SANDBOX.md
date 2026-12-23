@@ -7846,6 +7846,16 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Fermé au passage** : une version de secret laissée en attente n'est plus jugée sur une cible qui n'a pas été jointe parce que son adresse est refusée.
 - **Vérifié** : 14 mutations détectées, parcours sur huit processus réels avec OpenSSH. Non rejoué ici, faute de Docker : Compose et les cibles FreeRDP et MIT Kerberos réelles.
 
+## 23 décembre 2026 — Réévaluation des sessions ouvertes (ADR-0223 incrément (a), GAP-014 fermé)
+
+- **Livré** : `entitlement.go` (les questions, `connect`, approbation), `session_reevaluation.go` (balayage, grâce, alerte, dettes d'audit), `session_reevaluations` (migration 017), client `authorization-context` ouvert au certificat `session-broker`, catalogue d'alertes de session `v2`.
+- **Rouge constaté avant** : `connect` à `200` avec un ticket, approbation à `200`, shell encore ouvert 12 s après le `deny`.
+- **Trouvé par les processus réels, pas par les tests unitaires** : l'Audit Service n'accepte que `a-z 0-9 _ .` dans le nom d'un détail ; l'alerte portait `graceSeconds` et était refusée (`400`). Corrigé en `grace_seconds`.
+- ~~**Même défaut, antérieur et non corrigé ici** : `session.breakglass_review_overdue` (ADR-0193) envoie `requestedBy` et `dueHours` ; vérifié sur un vrai Audit Service, `400`. L'alerte de revue en retard n'arrive donc jamais.~~ — corrigé le même jour, section suivante.
+- **Compose** : le Broker des deux fichiers n'avait pas d'`AUTHENTICATION_URL`. Ajoutée ; sans elle, chaque `connect` répond `503`.
+- **Tests d'intégration** : un Broker qui sert `connect` ou une approbation doit recevoir `AUTHENTICATION_URL` ; `everyoneIs(t, rôles…)` joue ce service pour un parcours sans connexion d'utilisateur.
+- **Mesuré** : balayage de 500 sessions en 0,31 s ; 42 mutations détectées. Non rejoué ici, faute de Docker : Compose et les annuaires OpenLDAP et Samba.
+
 ## 23 décembre 2026 — L'alerte de revue en retard n'était jamais écrite (ADR-0193 §7)
 
 - **Ce qui était faux** : `session.breakglass_review_overdue` portait les clés `requestedBy`, `approvedBy` et `dueHours`. L'Audit Service n'admet que `a-z 0-9 _ .` (`checkName`, ADR-0025) et répondait `400`. L'alerte n'entrait jamais dans la chaîne, et le webhook, prévenu seulement après l'écriture, ne partait jamais. Les tests du Broker passaient : leur faux audit acceptait toute clé.

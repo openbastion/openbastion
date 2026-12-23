@@ -176,6 +176,7 @@ type SessionBrokerService struct {
 	vault    VaultAuthorizer
 	audit    AuditEmitter
 	accounts AccountLookup
+	users    UserDirectory
 	// proxy routes each admitted protocol to its own pool; protocol is resolved from
 	// the stored session, never supplied by the operator at attach time.
 	proxy     ProxyClient
@@ -222,6 +223,8 @@ type SessionBrokerService struct {
 	// nil: nobody is.
 	rotator AfterUseRotator
 	logf    func(format string, args ...any)
+	// reevaluation is the sweep of open sessions (ADR-0223); nil only in a service that never runs it.
+	reevaluation *reevaluation
 	// rdpEnabled opens connect to RDP sessions (ADR-0088); off by default.
 	rdpEnabled bool
 }
@@ -409,8 +412,8 @@ func (s *SessionBrokerService) window() time.Duration {
 	return DefaultBreakGlassApprovalWindow
 }
 
-func NewSessionBrokerService(sessions domain.SessionRepository, authz AuthorizationClient, vault VaultAuthorizer, audit AuditEmitter, accounts AccountLookup, proxy ProxyClient) *SessionBrokerService {
-	return &SessionBrokerService{sessions: sessions, authz: authz, vault: vault, audit: audit, accounts: accounts, proxy: proxy,
+func NewSessionBrokerService(sessions domain.SessionRepository, authz AuthorizationClient, vault VaultAuthorizer, audit AuditEmitter, accounts AccountLookup, proxy ProxyClient, users UserDirectory) *SessionBrokerService {
+	return &SessionBrokerService{sessions: sessions, authz: authz, vault: vault, audit: audit, accounts: accounts, proxy: proxy, users: users,
 		readRefusals: refusalbudget.New(0, 0), logf: log.Printf}
 }
 
@@ -860,6 +863,9 @@ func (s *SessionBrokerService) connectDetailsWithProxyControl(ctx context.Contex
 			err = fmt.Errorf("%w: cannot connect a session in status %q", domain.ErrConflict, status)
 			return
 		}
+		if err = s.requireRight(ctx, sess, callerID, "session.connect"); err != nil {
+			return
+		}
 		policy, err = s.accounts.GetBrowserSFTPPolicy(ctx, sess.PrivilegedAccountID)
 		if err != nil {
 			err = fmt.Errorf("%w (reading the account's browser SFTP policy: %v)", domain.ErrUnavailable, err)
@@ -883,7 +889,7 @@ func (s *SessionBrokerService) connectDetailsWithProxyControl(ctx context.Contex
 			}
 		}
 	}
-	proxyEndpoint, connectionTicket, protocol, expiresAt, err = s.connectDetails(ctx, sessionID, callerID, choice, policy)
+	proxyEndpoint, connectionTicket, protocol, expiresAt, err = s.connectDetails(ctx, sessionID, callerID, choice, policy, browserSFTP)
 	return
 }
 
@@ -896,10 +902,11 @@ func (s *SessionBrokerService) connectDetailsWithProxyControl(ctx context.Contex
 // carried to the proxy and written to the audit with the connection. Any other protocol takes no
 // choice.
 func (s *SessionBrokerService) ConnectDetails(ctx context.Context, sessionID, callerID string, choice domain.ScreenChoice) (proxyEndpoint, connectionTicket, protocol string, expiresAt time.Time, err error) {
-	return s.connectDetails(ctx, sessionID, callerID, choice, domain.BrowserSFTPPolicy{})
+	return s.connectDetails(ctx, sessionID, callerID, choice, domain.BrowserSFTPPolicy{}, false)
 }
 
-func (s *SessionBrokerService) connectDetails(ctx context.Context, sessionID, callerID string, choice domain.ScreenChoice, browserSFTPPolicy domain.BrowserSFTPPolicy) (proxyEndpoint, connectionTicket, protocol string, expiresAt time.Time, err error) {
+// connectDetails opens the session. rightChecked: the caller has just asked for the requester's right.
+func (s *SessionBrokerService) connectDetails(ctx context.Context, sessionID, callerID string, choice domain.ScreenChoice, browserSFTPPolicy domain.BrowserSFTPPolicy, rightChecked bool) (proxyEndpoint, connectionTicket, protocol string, expiresAt time.Time, err error) {
 	sess, err := s.sessions.Get(ctx, sessionID)
 	if err != nil {
 		return "", "", "", time.Time{}, err
@@ -919,6 +926,12 @@ func (s *SessionBrokerService) connectDetails(ctx context.Context, sessionID, ca
 	// refused here, before any Vault scope is issued.
 	if sess.Protocol == "rdp" && !s.rdpEnabled {
 		return "", "", "", time.Time{}, domain.ErrUnsupportedProtocol
+	}
+	// The right that opened the session may be gone since (ADR-0223 §2).
+	if !rightChecked {
+		if err := s.requireRight(ctx, sess, callerID, "session.connect"); err != nil {
+			return "", "", "", time.Time{}, err
+		}
 	}
 
 	var screen domain.ScreenChoice
@@ -1135,6 +1148,13 @@ func (s *SessionBrokerService) decide(ctx context.Context, sessionID, decidedBy 
 		}
 		if sess.DurationMinutes < 1 || sess.DurationMinutes > s.breakGlassMaxMinutes {
 			return nil, refuse(fmt.Sprintf("break-glass sessions now last at most %d minutes", s.breakGlassMaxMinutes))
+		}
+	}
+
+	// The requester's right may have gone while the request waited (ADR-0223 §2).
+	if approve {
+		if err := s.requireRight(ctx, sess, decidedBy, action); err != nil {
+			return nil, err
 		}
 	}
 

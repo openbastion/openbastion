@@ -26,7 +26,7 @@ func newGatedFixture(t *testing.T, allow ...string) (*approvalFixture, *recordin
 	t.Helper()
 	f := newApprovalFixture(30, allow...)
 	notifier := &recordingNotifier{}
-	f.broker = application.NewSessionBrokerService(f.store, f.authz, f.vault, f.audit, &fakeAccountLookup{approvalRequired: true}, f.proxy).
+	f.broker = application.NewSessionBrokerService(f.store, f.authz, f.vault, f.audit, &fakeAccountLookup{approvalRequired: true}, f.proxy, everyoneActive{}).
 		WithBreakGlass(30).WithClock(f.clock.Now).WithApprovalNotifier(notifier).WithWorkflowApprovalClient(f.workflow)
 	return f, notifier
 }

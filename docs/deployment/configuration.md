@@ -130,6 +130,20 @@ Le proxy SSH, le proxy RDP/VNC et le Password Vault ne se connectent pas à n'im
 - Un refus écrit `session.target_refused` ou `vault.target_refused`, avec l'adresse résolue (`address`) et la raison (`category`). L'opérateur lit seulement que la cible est injoignable.
 - Les adresses des KDC Kerberos d'un compte RDP suivent la même règle.
 
+## Réévaluation des sessions ouvertes (ADR-0223)
+
+Le Session Broker vérifie de nouveau, à chaque connexion, à l'approbation d'une demande, puis régulièrement pendant la session, que l'utilisateur est actif, que le compte n'est pas désactivé et que les politiques permettent toujours la session et ses capacités (tunnel, presse-papiers). Sinon il la coupe.
+
+| Variable du Session Broker | Rôle |
+|---|---|
+| `SESSION_REEVALUATION_SECONDS` | Intervalle entre deux vérifications d'une session. 60 par défaut, de 10 à 3600. |
+| `SESSION_REEVALUATION_GRACE_SECONDS` | Durée pendant laquelle une session ordinaire reste ouverte si Authentication, Authorization ou le Vault ne répond pas. 300 par défaut, de 60 à 3600. |
+| `AUTHENTICATION_URL` | Adresse du service Authentication. **Nécessaire** : sans réponse de ce service, `connect` répond `503`. |
+
+- Une valeur hors bornes arrête le Broker au démarrage. Il n'y a pas de valeur « désactivé ».
+- **Une panne d'un de ces trois services plus longue que la grâce coupe toutes les sessions ordinaires.** Les sessions break-glass n'y cèdent pas ; seul un refus les coupe. L'alerte `session.reevaluation_unavailable` part au premier échec.
+- `/metrics` donne les réévaluations par issue (`openbastion_session_reevaluations_total`), le retard du balayage (`openbastion_session_reevaluation_lag_seconds`) et les sessions en attente d'une réponse (`openbastion_sessions_in_reevaluation_grace`).
+
 ## Clés de sécurité WebAuthn (ADR-0065)
 
 `WEBAUTHN_RP_ID` et `WEBAUTHN_ORIGINS` vont ensemble ; `MFA_PHISHING_RESISTANT_ROLES` les exige. Détail : [`../administration/second-factor.md`](../administration/second-factor.md).
