@@ -31,4 +31,3 @@ deploy/docker-compose/.env.recording
 # Playwright
 /web/admin-ui/test-results/
 /web/admin-ui/playwright-report/
-dist-demo/

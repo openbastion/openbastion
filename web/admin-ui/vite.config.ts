@@ -1,6 +1,5 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
-import { demoScreens, demoScreensEnabled } from "./vite-demo-screens";
 
 // Base44 sandbox only (docker-compose.base44.yml sets BASE44_PREVIEW_MODE=1): the dev server is
 // the entry point on its own port instead of the Gateway's /ui/, so it answers at the root and
@@ -21,10 +20,6 @@ const previewHosts = [process.env.BASE44_SANDBOX_HOST_DOMAIN, process.env.BASE44
   .filter((h): h is string => Boolean(h))
   .map((h) => `.${h}`);
 
-// The simulated screens (ADR-0195): out of every build unless this one names them. A build-time
-// choice, never read again: nothing at start-up can bring them back into a production image.
-const demo = demoScreensEnabled(process.env.OPENBASTION_DEMO_SCREENS);
-
 // Served by the Gateway under /ui/ (ADR-0036), under a policy that allows no inline script and
 // no inline data beyond images: nothing is inlined into the page.
 export default defineConfig({
@@ -41,7 +36,7 @@ export default defineConfig({
       process.env.OPENBASTION_SOURCE_REVISION ?? process.env.GITHUB_SHA ?? "unknown",
     ),
   },
-  plugins: [demoScreens(demo), react()],
+  plugins: [react()],
   resolve: { dedupe: ["react", "react-dom"], preserveSymlinks: true },
   server: preview
     ? {
@@ -66,8 +61,7 @@ export default defineConfig({
       }
     : undefined,
   build: {
-    // A demonstration never lands where a production build is served from.
-    outDir: demo ? "dist-demo" : "dist",
+    outDir: "dist",
     assetsInlineLimit: 0,
     modulePreload: { polyfill: false },
     sourcemap: false,

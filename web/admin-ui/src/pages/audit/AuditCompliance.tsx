@@ -6,7 +6,6 @@ import { Notice } from "../../shared/Notice";
 import { ReferenceMetric } from "../../shared/ui/ReferenceMetric";
 import { useRoutedView } from "../../shared/useRoutedView";
 import { useAppTranslation } from "../../shared/i18n";
-import { DemoAuditEvents } from "../../shared/demo-screens";
 import { useCapabilities } from "../../shared/capabilities";
 import { ActivityReport } from "./ActivityReport";
 import { Button, Input, Label, Select, Tabs, TabsContent, TabsList, TabsTrigger, cn, dataTableClass, surfaceClass, tableWrapClass, visuallyHiddenClass } from "@openbastion/ui";
@@ -215,7 +214,6 @@ export function AuditCompliance({
               </table>
             </div>
           </section>
-          {DemoAuditEvents ? <DemoAuditEvents /> : null}
         </TabsContent>
 
         <TabsContent value="reports">

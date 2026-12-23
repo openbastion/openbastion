@@ -201,9 +201,9 @@ Aucun token existant n'est modifié.
 
 Chaque couleur d'état s'accompagne d'un libellé ou d'une icône, et une couleur seule ne porte jamais l'information.
 
-### 9.4 Un sixième état obligatoire : simulé
+### 9.4 Aucun état simulé
 
-Aux états de la section 7 (vide, chargement, erreur, expiré, indisponible) s'ajoute **simulé**. Tant qu'un écran n'a pas son contrat livré, il porte le badge existant (`pages/mockup/SimulatedBadge.tsx`) et n'est pas monté en production (ADR-0195, accepté et mis en œuvre le 23 décembre 2026). La production montre la liste réelle des sessions actives (ADR-0198) et dit le journal d'audit indisponible.
+Tant qu'un écran n'a pas son contrat livré, il est absent ou dit « indisponible », avec ce qui manque (ADR-0195, accepté et mis en œuvre le 23 décembre 2026). Les composants simulés et leur badge sont supprimés. L'Admin UI montre la liste réelle des sessions actives (ADR-0198) et dit le journal d'audit indisponible.
 
 ### 9.5 À ne pas reproduire
 
