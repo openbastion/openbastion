@@ -109,7 +109,7 @@ Le diagramme est une vue conceptuelle des responsabilités. Les flèches ne cons
 | GAP-018 | Mot de passe seul vers les cibles SSH | Pas de certificat signé par session | Secret statique à faire tourner | ADR-0226 proposé |
 | GAP-019 | Pas d'export SIEM général | Outbox limitée aux webhooks d'alerte | Corrélation impossible, perte non détectable côté SIEM | ADR-0227 proposé |
 | GAP-020 | Pas de politique de commande | Commandes enregistrées et cherchables, ni filtrées ni mises en revue | Aucun frein aux commandes destructives, pas de quatre yeux | ADR-0228 proposé |
-| GAP-021 | Utilisateurs créés par la CLI seulement ; aucune commande ne les désactive | `roles TEXT[]` ; `disabled_at` ignoré par la connexion par mot de passe, LDAP et OIDC et par la vérification du jeton. Le mapping des groupes vers les rôles existe (`role_map_file`), contrairement à la première version de cette ligne | Un compte désactivé en base se connecte encore ; un groupe retiré à l'IdP n'a d'effet qu'à la connexion suivante | [ADR-0229](../adr/0229-un-utilisateur-se-desactive-et-ses-roles-se-reverifient-tant-que-son-jeton-vit.md) proposé, complète GAP-010 |
+| GAP-021 | Utilisateurs créés par la CLI seulement ; aucune commande ne les désactive | `roles TEXT[]` ; `disabled_at` ignoré par la connexion par mot de passe, LDAP et OIDC et par la vérification du jeton. Le mapping des groupes vers les rôles existe (`role_map_file`), contrairement à la première version de cette ligne | Un compte désactivé en base se connecte encore ; un groupe retiré à l'IdP n'a d'effet qu'à la connexion suivante | [ADR-0229](../adr/0229-un-utilisateur-se-desactive-et-ses-roles-se-reverifient-tant-que-son-jeton-vit.md) accepté, mise en œuvre non commencée ; complète GAP-010 |
 
 ## 4. Dépendances et ordre de résolution
 
@@ -316,10 +316,10 @@ L'ADR fait foi. Par rapport à ce qui était proposé ici :
 - **Décision.** Un nouveau paquet `pkg/cmdpolicy` classe chaque `exec` et chaque ligne validée par analyse syntaxique shell, en classes de risque. L'issue est `allow`, `alert`, `deny` ou `review`. La revue passe par le Workflow Service, avec refus à l'expiration. Une ligne non reconstructible donne `deny` (leçon d'OneTerm). L'interface le présente comme une aide à l'audit, pas comme une frontière de sécurité.
 - **À décider.** **Dépendance nouvelle** : l'analyseur `mvdan.cc/sh` (BSD-3-Clause).
 
-### [ADR-0229](../adr/0229-un-utilisateur-se-desactive-et-ses-roles-se-reverifient-tant-que-son-jeton-vit.md) (proposé, rédigé le 23 décembre 2026) — Un utilisateur se crée, change de rôles et se désactive par l'API publique
+### [ADR-0229](../adr/0229-un-utilisateur-se-desactive-et-ses-roles-se-reverifient-tant-que-son-jeton-vit.md) (accepté le 23 décembre 2026) — Un utilisateur se crée, change de rôles et se désactive par l'API publique
 
 - **Contexte.** GAP-021. La rédaction a montré qu'un compte désactivé peut encore se connecter.
-- **Décision proposée.** Refus partout, y compris pour un jeton déjà émis ; routes publiques avec un droit par rôle, second facteur pour ce qui donne un accès, audit ; annuaire LDAP relu toutes les 15 minutes ; suppression logique ; la CLI reste l'amorçage et le secours.
+- **Décision.** Refus partout, y compris pour un jeton déjà émis ; routes publiques avec un droit par rôle, second facteur pour ce qui donne un accès, audit ; annuaire LDAP relu toutes les 15 minutes ; suppression logique ; la CLI reste l'amorçage et le secours.
 - **Écart de l'ADR rédigé.** Pas de table de groupes : les tables de groupes vers rôles existent déjà par fournisseur, et un groupe local ferait double emploi avec un rôle. Un compte OIDC n'est pas relu entre deux connexions.
 
 ### [ADR-0230](../adr/0230-les-points-de-controle-et-les-archives-d-audit-sont-signes-et-copies-dans-un-stockage-verrouille.md) (accepté le 23 décembre 2026) — Les points de contrôle de la chaîne d'audit sont signés par Transit et copiés hors de l'hôte

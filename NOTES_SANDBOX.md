@@ -7963,9 +7963,9 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Vu une fois, non reproduit** : un échec de la suite `internal/infrastructure` du Broker à son tout premier passage (`-race`, paquets en parallèle), sortie non conservée ; plus d'une douzaine de passages ensuite, tous verts.
 - **Joué en CI seulement, faute de Docker ici** : la pile Compose.
 
-## 23 décembre 2026 — ADR-0229 rédigé (GAP-021), non accepté
+## 23 décembre 2026 — ADR-0229 rédigé et accepté (GAP-021), non commencé
 
 - **Trouvé en rédigeant** : un compte dont `disabled_at` est rempli se connecte encore par mot de passe, et `verify` accepte son jeton avec ses rôles. Prouvé par un essai jetable sur les magasins en mémoire, non livré ; pour LDAP et OIDC, lu dans le code. Aucune commande ne remplit cette colonne : le défaut n'atteint que qui l'a remplie en SQL.
 - **Trouvé aussi** : la création d'un utilisateur par la CLI n'est pas écrite à l'audit, et aucune route ne change un mot de passe.
 - **Corrigé dans l'analyse** : GAP-021 disait qu'aucun mapping de groupes n'existait ; `role_map_file` le fait depuis ADR-0035.
-- **Rien n'est corrigé dans le code** : l'ADR attend la décision du propriétaire.
+- **Rien n'est corrigé dans le code** : l'incrément (a) ferme le défaut.

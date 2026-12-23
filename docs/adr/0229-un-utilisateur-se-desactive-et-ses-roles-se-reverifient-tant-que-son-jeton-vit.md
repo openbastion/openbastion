@@ -1,6 +1,6 @@
 # ADR-0229 — Un utilisateur se crée, change de rôles et se désactive par l'API publique ; un compte désactivé n'entre plus, et ses rôles se revérifient tant que son jeton vit
 
-**Statut** `Proposé` · 23 décembre 2026
+**Statut** `Accepté` · proposé et accepté le 23 décembre 2026 par le propriétaire du projet (« Accepter ADR-0229 »), avec les cinq propositions de fin de document. Mise en œuvre non commencée.
 
 **Contexte** — GAP-021. Aucune commande ne désactive un utilisateur. Un départ ou un compte compromis se traite aujourd'hui en SQL, dans la base d'Authentication.
 
@@ -83,7 +83,7 @@ sequenceDiagram
     A->>J: auth.user_disabled, du jusqu'a acceptation
 ```
 
-**Mise en œuvre proposée**, une PR par incrément :
+**Mise en œuvre**, une PR par incrément :
 
 - **(a)** points 1, 2, 5 à 7, 10 et 11 : le refus partout, et `user disable`, `user enable`, `user set-roles` par la CLI. C'est ce qui ferme le défaut.
 - **(b)** points 12 et 13 : l'annuaire relu.
@@ -122,9 +122,9 @@ sequenceDiagram
 - **SCIM** : le fournisseur pousserait les départs, y compris pour OIDC. C'est la bonne suite du point 13, mais c'est une surface publique de plus, à décider à part.
 - **Un mot de passe provisoire choisi par l'administrateur** : deux personnes le connaissent, et rien n'oblige à le changer.
 
-**Questions pour le propriétaire**
+**Décidé par le propriétaire le 23 décembre 2026**
 
-| Question | Proposition |
+| Question | Réponse |
 |---|---|
 | La suppression d'un utilisateur est-elle seulement logique ? | oui : désactivé, jamais effacé, nom non réutilisable |
 | Chaque requête authentifiée relit-elle la base, au prix d'une dépendance de plus ? | oui ; sinon un compte désactivé agit encore jusqu'à une heure |
