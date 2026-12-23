@@ -95,6 +95,9 @@ seed_auditor() {
   # The privileged-activity report (ADR-0160): the same auditor reads it, nobody else by default.
   step 'activity report policy' POST /policies \
     '{"name":"session-auditor-activity-report","role":"session-auditor","resourcePattern":"audit:activity-report:all","actionPattern":"audit:activity-report:read","effect":"allow"}'
+  # The audit journal (ADR-0212): likewise.
+  step 'audit journal policy' POST /policies \
+    '{"name":"session-auditor-journal","role":"session-auditor","resourcePattern":"audit:journal:all","actionPattern":"audit:journal:read","effect":"allow"}'
 }
 
 seed_vault_admin_policies() {

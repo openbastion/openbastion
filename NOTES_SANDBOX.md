@@ -585,7 +585,7 @@ rotation ou rotation planifiée échue. Lorsque le total dépasse la page charg�
 la couverture partielle est explicitement indiquée. Aucun score de risque,
 état de conformité ou agrégat extrapolé n'est produit.
 
-**Limite d'API constatée** : bien que `/audit/events` figure dans
+**Limite d'API constatée** *(fermée le 23 décembre 2026, ADR-0212)* : bien que `/audit/events` figure dans
 `docs/api/rest/openapi.yaml`, la Gateway n'enregistre actuellement aucune
 route publique correspondante. Le Centre de sécurité n'appelle donc ni cette
 route non implémentée, ni directement l'Audit Service ou sa base. Le flux
@@ -7882,3 +7882,15 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Corrigé au passage** : le journal d'audit, illisible, affirmait « Aucun événement(s) » en pied de tableau.
 - **Constat sur GAP-015** : la liste réelle des sessions actives existait déjà (ADR-0198). Il n'en reste que la terminaison groupée ; l'ADR-0224 n'est qu'un paragraphe d'analyse, à écrire.
 - **Non rejoué ici** : les parcours Playwright contre une pile en marche, faute de Docker, et la construction de l'image, que la CI fait.
+
+## 23 décembre 2026 — Le journal d'audit se lit par l'API (ADR-0212, partie serveur de GAP-016)
+
+- **Livré** : `GET /audit/events` et `GET /audit/events/{eventId}`, sous `audit:journal:read` sur `audit:journal:all`. L'Audit Service vérifie la chaîne et les archives, écrit la lecture au nom du lecteur, puis répond. La limite d'API notée plus haut (« la Gateway n'enregistre aucune route correspondante ») est donc fermée.
+- **Contrat changé** : le schéma `AuditEvent` perd `details`, documenté mais jamais servi, et gagne `emitter` et `resourceWithheld`. Les identifiants ne sont pas des UUID (`evt_…`) : le contrat le disait à tort. `page` est borné à 1 000 000 sur cette route.
+- **Vérifié** :
+  - neuf processus réels en mTLS : la session SSH du parcours se lit dans le journal, page après page sans répétition ; un mot de passe tapé comme nom de connexion n'en sort pas ; moitié de droit, `403` ; chaque lecture est retrouvée dans la chaîne ;
+  - mois archivés sur PostgreSQL réel : archive retirée ou événement altéré, `503` sans aucun événement ;
+  - 70 mutations, toutes détectées.
+- **Mesuré** (conteneur cloud à 4 cœurs, PostgreSQL 16 local) : 0,39 à 0,51 s par lecture sur 100 000 événements, 9 lectures.
+- **Limites** : l'Admin UI ne lit pas encore ce journal. Les refus `403` ne sont pas audités. Le nom saisi lors d'une connexion refusée n'est pas montré : un auditeur voit une force brute, pas l'identifiant visé. Le coût croît avec tout l'historique, pas avec la fenêtre.
+- **Non rejoué ici, faute de Docker** : la pile Compose et le seed du sandbox Base44.

@@ -3926,51 +3926,108 @@ paths:
   /audit/events:
     get:
       tags: [audit]
-      summary: Recherche dans le journal d'audit signé
+      summary: Recherche dans le journal d'audit signé (ADR-0212)
+      description: >-
+        Une page des événements de la chaîne d'audit et de ses archives, toutes vérifiées dans la
+        même lecture, les plus récents d'abord. Requiert la permission explicite
+        `audit:journal:read` sur `audit:journal:all`, qu'aucun rôle ne reçoit implicitement. Le
+        lecteur est celui du jeton vérifié ; la lecture est écrite dans la chaîne
+        (`audit.journal.served`, avec la fenêtre, les filtres et les nombres) avant la réponse,
+        sinon rien n'est servi (503). Un paramètre inconnu, répété, vide ou hors bornes donne 400.
+        Chaque lecture ajoute donc un événement : pour lire les pages suivantes sans répétition ni
+        trou, redonner `dateFrom` et `dateTo` tels que la première page les a rendus.
+      operationId: listAuditEvents
+      security:
+        - bearerAuth: []
       parameters:
-        - $ref: "#/components/parameters/Page"
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 1000000, default: 1 }
         - $ref: "#/components/parameters/PageSize"
         - name: actor
           in: query
-          schema: { type: string }
+          description: Identifiant exact de l'acteur (l'identifiant de l'utilisateur, pas son nom de connexion).
+          schema: { type: string, minLength: 1, maxLength: 256 }
         - name: action
           in: query
-          schema: { type: string }
+          description: Action exacte, sans joker.
+          schema: { type: string, pattern: "^[a-z0-9_.]{1,64}$" }
         - name: dateFrom
           in: query
-          schema: { type: string, format: date-time }
+          description: Début inclus, RFC 3339. Absent, 31 jours avant `dateTo`.
+          schema: { type: string, format: date-time, maxLength: 64 }
         - name: dateTo
           in: query
-          schema: { type: string, format: date-time }
+          description: >-
+            Fin exclue, RFC 3339 : après `dateFrom`, au plus 31 jours plus tard, et pas après
+            l'horloge de l'Audit Service. Absente, cette horloge.
+          schema: { type: string, format: date-time, maxLength: 64 }
       responses:
         "200":
           description: Page d'événements d'audit
+          headers:
+            Cache-Control:
+              schema: { type: string, enum: [no-store] }
           content:
             application/json:
               schema:
                 allOf:
                   - $ref: "#/components/schemas/PagedResponse"
                   - type: object
+                    required: [page, pageSize, totalItems, dateFrom, dateTo, asOf, items]
                     properties:
+                      dateFrom: { type: string, format: date-time, description: Début de la fenêtre lue }
+                      dateTo: { type: string, format: date-time, description: "Fin, exclue, de la fenêtre lue" }
+                      asOf: { type: string, format: date-time, description: Heure de l'Audit Service à la lecture }
                       items:
                         type: array
+                        maxItems: 100
                         items: { $ref: "#/components/schemas/AuditEvent" }
+        "400": { description: "Paramètre inconnu, répété, vide ou hors bornes, ou fenêtre inversée, future ou de plus de 31 jours" }
+        "401": { description: Jeton absent ou invalide }
+        "403": { description: "Permission `audit:journal:read` absente ; même réponse pour un événement qui n'existe pas" }
+        "429":
+          description: "`journal_busy` : l'Audit Service sert déjà le nombre maximal de lectures simultanées ; ou budget de requêtes de la Gateway dépassé"
+          headers:
+            Retry-After:
+              schema: { type: integer, minimum: 1, maximum: 300 }
+        "503": { description: "Authorization ou Audit Service indisponible, chaîne ou archive non vérifiable, ou lecture non écrite. Aucun corps partiel ; ce n'est pas un verdict sur la chaîne (ADR-0119)" }
 
   /audit/events/{eventId}:
     parameters:
       - name: eventId
         in: path
         required: true
-        schema: { type: string, format: uuid }
+        schema: { type: string, pattern: "^[A-Za-z0-9_-]{1,128}$" }
     get:
       tags: [audit]
-      summary: Détail d'un événement d'audit, avec sa signature
+      summary: Détail d'un événement d'audit, avec sa signature (ADR-0212)
+      description: >-
+        Un événement, quel que soit son âge, archives comprises. Même permission, même
+        vérification de la chaîne et même écriture préalable (`audit.journal.event_served`) que la
+        liste. Aucun paramètre de requête n'est accepté.
+      operationId: getAuditEvent
+      security:
+        - bearerAuth: []
       responses:
         "200":
           description: Événement
+          headers:
+            Cache-Control:
+              schema: { type: string, enum: [no-store] }
           content:
             application/json:
               schema: { $ref: "#/components/schemas/AuditEvent" }
+        "400": { description: "Identifiant mal formé, ou paramètre de requête présent" }
+        "401": { description: Jeton absent ou invalide }
+        "403": { description: "Permission `audit:journal:read` absente ; même réponse pour un événement qui n'existe pas" }
+        "404": { description: "Aucun événement de cet identifiant ; rien n'est écrit dans la chaîne" }
+        "429":
+          description: "`journal_busy` : l'Audit Service sert déjà le nombre maximal de lectures simultanées ; ou budget de requêtes de la Gateway dépassé"
+          headers:
+            Retry-After:
+              schema: { type: integer, minimum: 1, maximum: 300 }
+        "503": { description: "Authorization ou Audit Service indisponible, chaîne ou archive non vérifiable, ou lecture non écrite. Aucun corps partiel ; ce n'est pas un verdict sur la chaîne (ADR-0119)" }
 
 components:
   securitySchemes:
@@ -4471,6 +4528,7 @@ components:
             recordings.read: false
             audit.secretInjections: false
             audit.activityReport: false
+            audit.journal: false
             approvalHierarchy.read: false
             approvalHierarchy.manage: false
             approvalHierarchy.reports: false
@@ -4915,10 +4973,15 @@ components:
 
     AuditEvent:
       type: object
+      description: >
+        Liste blanche des champs du journal, version 1 (ADR-0212). Les détails d'un événement
+        (tickets, notes, adresses, motifs) ne sont jamais servis.
+      additionalProperties: false
+      required: [id, timestamp, actor, action, resourceType, resourceId, resourceWithheld, result, emitter]
       properties:
-        id: { type: string, format: uuid }
+        id: { type: string, example: "evt_1766476800000000000_42" }
         timestamp: { type: string, format: date-time }
-        actor: { type: string }
+        actor: { type: string, maxLength: 256, description: "Identifiant de l'acteur ; vide pour une action du système" }
         action:
           type: string
           example: "session.connect"
@@ -4963,22 +5026,19 @@ components:
             session, `session.expire` (le proxy a coupé la session à
             l'échéance — une fin normale, `result = success`).
         resourceType: { type: string }
-        resourceId: { type: string }
-        details:
-          type: object
-          maxProperties: 16
-          propertyNames:
-            minLength: 1
-            maxLength: 64
-            pattern: "^[a-z0-9_.]+$"
-          additionalProperties:
-            type: string
-            minLength: 1
-            maxLength: 256
+        resourceId: { type: string, maxLength: 256, description: "Vide quand `resourceWithheld` est vrai" }
+        resourceWithheld:
+          type: boolean
           description: >
-            Métadonnées UTF-8 sans caractère de contrôle, protégées par le hash v4
-            (ADR-0068). Au plus 16 entrées ; clés de 1 à 64 octets en a-z, 0-9,
-            _ ou . ; valeurs de 1 à 256 octets. Les événements d'approbation
-            portent le ticket ici. Une map vide est permise.
+            Vrai pour les événements de type `login` : leur ressource est ce qui a été saisi dans le
+            champ de connexion, parfois un mot de passe. Elle n'est pas servie.
         result: { type: string, enum: [success, failure] }
-        signature: { type: string, description: "Signature de l'événement, base64" }
+        emitter:
+          type: string
+          description: Service qui a écrit l'événement, d'après son certificat (ADR-0027) ; vide pour un événement antérieur
+        signature:
+          type: string
+          format: byte
+          description: >
+            HMAC de l'événement dans la chaîne, base64. Donnée par `GET /audit/events/{eventId}`
+            seulement. Elle se compare à une archive ; elle n'est pas un verdict d'intégrité (ADR-0119).

@@ -1,12 +1,7 @@
 # Supervision et audit courant
 
 - **Dashboards** : Grafana préconfiguré (`docs/architecture/system-overview.md`) expose l'activité par service, le taux d'échec d'authentification, le nombre de sessions actives.
-- **Consultation de l'audit** :
-
-```sh
-curl "https://bastion.example.com/api/v1/audit/events?actor=jdupont&dateFrom=2026-08-01T00:00:00Z" \
-  -H "Authorization: Bearer $ADMIN_TOKEN"
-```
+- **Consultation de l'audit** : voir « Journal d'audit » plus bas (ADR-0212).
 
 - **Terminer une session active** en cas de doute :
 
@@ -153,6 +148,26 @@ openbastion-cli audit secret-injections \
 
 Dans **Enregistrements**, le panneau « Rapprochement des injections Vault » présente les résultats corrélés de l’Audit Service, y compris les archives vérifiées. L’accès est réservé aux rôles auxquels une politique explicite attribue `audit:secret-injections:read` sur `audit:secret-injections:all`. Cette permission est transverse à tous les comptes et toutes les sessions ; elle n’est pas implicite pour `platform-admin` ni `session-auditor`. La consultation est en lecture seule et ne modifie pas la chaîne d’audit. `outcome_unknown` et `failed` exigent une vérification manuelle de la cible ; aucune réinjection automatique n’est proposée.
 
+
+## Journal d'audit (ADR-0212)
+
+`GET /audit/events` rend une page des événements de la chaîne d'audit, archives comprises, les plus récents d'abord. `GET /audit/events/{eventId}` rend un événement avec sa signature. Le rôle doit avoir une politique explicite sur l'action `audit:journal:read` et la ressource exacte `audit:journal:all`. Aucun rôle ne la reçoit implicitement, pas même `platform-admin`. Le compte `auditor` du sandbox la reçoit par le seed (`session-auditor-journal`).
+
+```sh
+curl -sS -X POST "$GATEWAY/policies" -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"name":"auditors-journal","role":"auditor","resourcePattern":"audit:journal:all","actionPattern":"audit:journal:read","effect":"allow"}'
+curl -sS "$GATEWAY/audit/events?action=session.create&dateFrom=2026-12-01T00:00:00Z&pageSize=100" \
+  -H "Authorization: Bearer $AUDITOR_TOKEN"
+```
+
+- **Filtres** : `actor`, `action`, `dateFrom`, `dateTo`, exacts. `actor` est l'identifiant de l'utilisateur, pas son nom de connexion. La fenêtre fait 31 jours au plus ; sans dates, les 31 derniers jours.
+- **Pages suivantes** : redonner `dateFrom` et `dateTo` tels que la première page les a rendus. Chaque lecture ajoute un événement au journal ; sans fenêtre fixe, les pages se décalent.
+- **Ce qui n'est jamais servi** : les détails des événements (tickets, notes, adresses, motifs), et le nom saisi lors d'une connexion refusée, qui est parfois un mot de passe. L'événement paraît alors avec `resourceWithheld`.
+- **Chaque lecture servie est écrite dans la chaîne** au nom du lecteur (`audit.journal.served`, `audit.journal.event_served`). Un refus `403` ne l'est pas.
+- `429` `journal_busy` : l'Audit Service sert déjà 2 lectures du journal ; attendre `Retry-After`.
+- `503` : Authorization ou Audit Service indisponible, historique non vérifiable, ou lecture non écrite. Ce n'est pas un verdict de falsification : seul `verify-chain` en donne un.
+- **Coût** : chaque lecture vérifie toute la chaîne et toutes les archives. Les durées mesurées sont dans ADR-0212.
+- **L'Admin UI n'affiche pas encore ce journal.**
 
 ## Relevé d'activité privilégiée (ADR-0160)
 

@@ -146,3 +146,70 @@ func TestPostgresMyActivity_Measure(t *testing.T) {
 		t.Logf("one user's activity over %d events: %d served (truncated %v) in %s", n, len(got.Events), got.Truncated, time.Since(start))
 	}
 }
+
+// TestPostgresJournal_ReadsWhatTheDatabaseHolds_AndWritesItsRead is ADR-0212 on a real PostgreSQL.
+func TestPostgresJournal_ReadsWhatTheDatabaseHolds_AndWritesItsRead(t *testing.T) {
+	db := isolatedAuditDB(t)
+	ctx := context.Background()
+	svc := application.NewAuditService(infrastructure.NewPostgresStore(db))
+	e, err := svc.EmitEventAsWithDetails(ctx, "session-broker", "u-alice", "session.create", "session", "s1", map[string]string{"ticket": "CHG-1"}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(2 * time.Millisecond)
+	page, err := svc.Journal(ctx, application.JournalQuery{ReaderID: "u-auditor", Page: 1, PageSize: 20})
+	if err != nil || page.Total != 1 || page.Events[0].ID != e.ID || page.Events[0].ResourceID != "s1" {
+		t.Fatalf("%v %+v", err, page)
+	}
+	one, err := svc.JournalEventByID(ctx, "u-auditor", e.ID)
+	if err != nil || len(one.Signature) != 32 {
+		t.Fatalf("%v %+v", err, one)
+	}
+	for action, resource := range map[string]string{application.JournalServedAction: "all", application.JournalEventServedAction: e.ID} {
+		var n int
+		if err := db.QueryRowContext(ctx, `SELECT count(*) FROM audit_events WHERE action = $1 AND actor_id = 'u-auditor' AND resource_id = $2`, action, resource).Scan(&n); err != nil || n != 1 {
+			t.Fatalf("%s: %d in the database (%v), want 1", action, n, err)
+		}
+	}
+	if err := svc.VerifyChain(ctx); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestPostgresJournal_Measure is the measure ADR-0212 asks for, opt-in: ACTIVITY_REPORT_EVENTS=100000
+// writes that many events, then times the first page, the last one, and one event.
+func TestPostgresJournal_Measure(t *testing.T) {
+	n, _ := strconv.Atoi(os.Getenv("ACTIVITY_REPORT_EVENTS"))
+	if n <= 0 {
+		t.Skip("ACTIVITY_REPORT_EVENTS not set")
+	}
+	db := isolatedAuditDB(t)
+	ctx := context.Background()
+	svc := application.NewAuditService(infrastructure.NewPostgresStore(db))
+	var firstID string
+	for i := 0; i < n; i++ {
+		e, err := svc.EmitEventAsWithDetails(ctx, "session-broker", "user-"+strconv.Itoa(i%100), "session.create", "session", "s"+strconv.Itoa(i), map[string]string{"protocol": "ssh"}, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if i == 0 {
+			firstID = e.ID
+		}
+	}
+	time.Sleep(2 * time.Millisecond)
+	for range 3 {
+		for _, page := range []int{1, n / 100} {
+			start := time.Now()
+			got, err := svc.Journal(ctx, application.JournalQuery{ReaderID: "u-auditor", Page: page, PageSize: 100})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Logf("page %d of %d events: %d served in %s", page, got.Total, len(got.Events), time.Since(start))
+		}
+		start := time.Now()
+		if _, err := svc.JournalEventByID(ctx, "u-auditor", firstID); err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("the oldest event: %s", time.Since(start))
+	}
+}

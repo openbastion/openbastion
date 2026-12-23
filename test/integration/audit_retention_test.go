@@ -292,6 +292,59 @@ func TestPostgresFlow_OldMonthsAreArchivedOutOfTheDatabase_AndArchivedInjections
 		}
 	})
 
+	t.Run("the audit journal reads the archived months, and serves nothing from a removed archive or a tampered chain (ADR-0212)", func(t *testing.T) {
+		post := func(t *testing.T, route, body string) (int, string) {
+			t.Helper()
+			resp, err := http.Post(audit.baseURL+"/audit/v1/journal/"+route, "application/json", strings.NewReader(body))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+			return resp.StatusCode, string(raw)
+		}
+		const january = `{"reader_id":"auditor-e2e","from":"2025-01-01T00:00:00Z","to":"2025-02-01T00:00:00Z","page":1,"page_size":100}`
+		status, raw := post(t, "search", january)
+		var page struct {
+			Total  int
+			Events []struct{ ID string }
+		}
+		if status != http.StatusOK || json.Unmarshal([]byte(raw), &page) != nil || page.Total == 0 || len(page.Events) != page.Total {
+			t.Fatalf("January, now only in an archive: %d %s", status, raw)
+		}
+		one := `{"reader_id":"auditor-e2e","event_id":"` + page.Events[0].ID + `"}`
+		if status, raw = post(t, "event", one); status != http.StatusOK || !strings.Contains(raw, `"signature"`) {
+			t.Fatalf("an archived event: %d %s", status, raw)
+		}
+		refused := func(t *testing.T, why string) {
+			t.Helper()
+			for route, body := range map[string]string{"search": january, "event": one} {
+				if status, raw := post(t, route, body); status != http.StatusServiceUnavailable || strings.Contains(raw, "evt_") {
+					t.Errorf("%s, %s: %d %s, want 503 and no event", why, route, status, raw)
+				}
+			}
+		}
+		feb := filepath.Join(archives, "audit-2025-02.jsonl") // not the month asked: the history is whole or not served
+		if err := os.Rename(feb, feb+".away"); err != nil {
+			t.Fatal(err)
+		}
+		refused(t, "February's archive removed")
+		if err := os.Rename(feb+".away", feb); err != nil {
+			t.Fatal(err)
+		}
+		var seq int64
+		var resourceID string
+		if err := db.QueryRow(`SELECT seq, resource_id FROM audit_events ORDER BY seq LIMIT 1`).Scan(&seq, &resourceID); err != nil {
+			t.Fatal(err)
+		}
+		run(t, `UPDATE audit_events SET resource_id = 'tampered' WHERE seq = $1`, seq)
+		refused(t, "a retained event tampered")
+		run(t, `UPDATE audit_events SET resource_id = $1 WHERE seq = $2`, resourceID, seq)
+		if status, raw = post(t, "search", january); status != http.StatusOK {
+			t.Fatalf("restored: %d %s", status, raw)
+		}
+	})
+
 	t.Run("the start of the chain cut past the checkpoint is found", func(t *testing.T) {
 		run(t, `DROP TABLE IF EXISTS audit_retention_snapshot`)
 		run(t, `CREATE TABLE audit_retention_snapshot AS SELECT * FROM audit_events`)

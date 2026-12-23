@@ -60,7 +60,7 @@ export const auditRecommendationsLinkClass = [
   "[&:hover]:underline focus-visible:[outline:2px_solid_var(--ob-color-audit-panel-accent)] focus-visible:[outline-offset:2px]",
 ].join(" ");
 
-// The journal's one row while the API does not route it: a title and why, centred. The padding the
+// The journal's one row while this screen does not read it (ADR-0212): a title and why, centred. The padding the
 // rule gave this cell (0,1,0) never applied, the reference table's `[&_tbody_td]:` (0,1,2) winning over
 // it: it is not written again.
 export const auditJournalStateClass = [
