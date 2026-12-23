@@ -3,6 +3,7 @@ package engine
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"image"
 	"image/png"
 	"os"
@@ -46,20 +47,29 @@ func (l *clipboardLog) capture(t *testing.T, name string) {
 // editPoint is a point in Notepad's text: the centre of the first all-white square of the screen,
 // whatever size and place earlier tests left its window at. ok is false when there is none.
 func (l *clipboardLog) editPoint() (x, y uint16, ok bool) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if l.screen == nil {
-		return 0, 0, false
-	}
-	frame, err := l.screen.Frame(time.Now())
-	if err != nil {
-		return 0, 0, false
-	}
-	img, err := png.Decode(bytes.NewReader(frame.PNG))
-	if err != nil {
+	img := l.picture()
+	if img == nil {
 		return 0, 0, false
 	}
 	return whiteSquareCentre(img, 120)
+}
+
+// picture is the screen as the updates drew it, nil when there is none.
+func (l *clipboardLog) picture() image.Image {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.screen == nil {
+		return nil
+	}
+	frame, err := l.screen.Frame(time.Now())
+	if err != nil {
+		return nil
+	}
+	img, err := png.Decode(bytes.NewReader(frame.PNG))
+	if err != nil {
+		return nil
+	}
+	return img
 }
 
 // whiteSquareCentre finds, scanning from the top left on an 8-pixel grid, the first side×side
@@ -67,16 +77,12 @@ func (l *clipboardLog) editPoint() (x, y uint16, ok bool) {
 // the desktop, the taskbar and the Start menu are not.
 func whiteSquareCentre(img image.Image, side int) (uint16, uint16, bool) {
 	b := img.Bounds()
-	white := func(x, y int) bool {
-		r, g, bl, _ := img.At(x, y).RGBA()
-		return r>>8 >= 0xf8 && g>>8 >= 0xf8 && bl>>8 >= 0xf8
-	}
 	for y := b.Min.Y; y+side <= b.Max.Y; y += 8 {
 	next:
 		for x := b.Min.X; x+side <= b.Max.X; x += 8 {
 			for dy := 0; dy < side; dy += 4 {
 				for dx := 0; dx < side; dx += 4 {
-					if !white(x+dx, y+dy) {
+					if !whitePixel(img, x+dx, y+dy) {
 						continue next
 					}
 				}
@@ -85,6 +91,95 @@ func whiteSquareCentre(img image.Image, side int) (uint16, uint16, bool) {
 		}
 	}
 	return 0, 0, false
+}
+
+func whitePixel(img image.Image, x, y int) bool {
+	r, g, b, _ := img.At(x, y).RGBA()
+	return r>>8 >= 0xf8 && g>>8 >= 0xf8 && b>>8 >= 0xf8
+}
+
+// textAreaAround is Notepad's text area around a white point of it: the white run of the point's
+// row, to the left as far as the rows just below it go (a text or the caret can stop the point's
+// own), then the white run down its first column, the margin Notepad keeps clear of text. The
+// title, the status bar, the taskbar and its clock, which change without a key, are outside.
+func textAreaAround(img image.Image, x, y int) image.Rectangle {
+	b := img.Bounds()
+	if !(image.Point{X: x, Y: y}).In(b) || !whitePixel(img, x, y) {
+		return image.Rectangle{}
+	}
+	area := image.Rect(x, y, x+1, y+1)
+	for row := y; row < min(y+60, b.Max.Y) && whitePixel(img, x, row); row += 4 {
+		left := x
+		for left > b.Min.X && whitePixel(img, left-1, row) {
+			left--
+		}
+		if whitePixel(img, left, y) {
+			area.Min.X = min(area.Min.X, left)
+		}
+	}
+	for area.Max.X < b.Max.X && whitePixel(img, area.Max.X, y) {
+		area.Max.X++
+	}
+	for area.Min.Y > b.Min.Y && whitePixel(img, area.Min.X, area.Min.Y-1) {
+		area.Min.Y--
+	}
+	for area.Max.Y < b.Max.Y && whitePixel(img, area.Min.X, area.Max.Y) {
+		area.Max.Y++
+	}
+	return area
+}
+
+const (
+	// A caret is one or two pixels wide and blinks whether or not a key arrived; the letter typed
+	// is at least this many adjacent columns.
+	letterMinColumns = 4
+	// The letters of every attempt, side by side, stay within this square. A window opening over
+	// Notepad changes more, and is not typing.
+	letterMaxExtent = 64
+)
+
+// letterTyped says whether a letter appeared in area between two screens: a change too wide for the
+// caret and too small for a window.
+func letterTyped(before, after image.Image, area image.Rectangle) bool {
+	if before == nil || after == nil || before.Bounds() != after.Bounds() {
+		return false
+	}
+	var changed image.Rectangle
+	run, widest := 0, 0
+	for x := area.Min.X; x < area.Max.X; x++ {
+		columnChanged := false
+		for y := area.Min.Y; y < area.Max.Y; y++ {
+			if whitePixel(before, x, y) != whitePixel(after, x, y) {
+				columnChanged = true
+				changed = changed.Union(image.Rect(x, y, x+1, y+1))
+			}
+		}
+		if !columnChanged {
+			run = 0
+			continue
+		}
+		run++
+		widest = max(widest, run)
+	}
+	return widest >= letterMinColumns && changed.Dx() <= letterMaxExtent && changed.Dy() <= letterMaxExtent
+}
+
+// notepadTypingAttempts bounds the clicks on Notepad before the clipboard is tested.
+const notepadTypingAttempts = 5
+
+// typeUntilSeen calls try, which clicks, types and says whether the screen shows it, until it does:
+// at most limit times. It returns the number of attempts made. An error of try ends it at once.
+func typeUntilSeen(limit int, try func(attempt int) (bool, error)) (int, error) {
+	for attempt := 1; attempt <= limit; attempt++ {
+		seen, err := try(attempt)
+		if err != nil {
+			return attempt, fmt.Errorf("attempt %d of %d to type in Notepad: %w", attempt, limit, err)
+		}
+		if seen {
+			return attempt, nil
+		}
+	}
+	return limit, fmt.Errorf("no letter showed in Notepad's text area after %d attempt(s), each a click then a key: the input did not reach it, and the clipboard was not tested", limit)
 }
 
 func (l *clipboardLog) offer() { l.mu.Lock(); l.offers++; l.mu.Unlock() }
@@ -264,15 +359,51 @@ func clipboardAgainstWindows(t *testing.T, client *rdp.CredSSPClientSession, use
 		}
 		time.Sleep(250 * time.Millisecond)
 	}
-	for _, buttons := range []rdp.RDPInputEvent{
-		{Type: rdp.RDPInputMouse, PointerFlags: 0x9000, X: x, Y: y}, // PTRFLAGS_DOWN | PTRFLAGS_BUTTON1
-		{Type: rdp.RDPInputMouse, PointerFlags: 0x1000, X: x, Y: y}, // PTRFLAGS_BUTTON1
-	} {
-		if err := client.SendInput(ctx, []rdp.RDPInputEvent{buttons}, 5*time.Second); err != nil {
-			t.Fatal(err)
+	// A loaded guest can lose the click, and then every key (CI, 23 December 2026: Notepad inactive
+	// and empty). So a letter is typed first and looked for on the screen, clicking again without it.
+	// Only this is retried: once the letter shows, a copy without an offer is the clipboard's failure.
+	attempts, err := typeUntilSeen(notepadTypingAttempts, func(attempt int) (bool, error) {
+		if nowX, nowY, found := log.editPoint(); found {
+			x, y = nowX, nowY
 		}
+		for _, buttons := range []rdp.RDPInputEvent{
+			{Type: rdp.RDPInputMouse, PointerFlags: 0x9000, X: x, Y: y}, // PTRFLAGS_DOWN | PTRFLAGS_BUTTON1
+			{Type: rdp.RDPInputMouse, PointerFlags: 0x1000, X: x, Y: y}, // PTRFLAGS_BUTTON1
+		} {
+			if err := client.SendInput(ctx, []rdp.RDPInputEvent{buttons}, 5*time.Second); err != nil {
+				return false, err
+			}
+		}
+		time.Sleep(time.Second)
+		// After the click's own effects, so that what changes next is the key's.
+		before := log.picture()
+		if before == nil {
+			return false, nil
+		}
+		area := textAreaAround(before, int(x), int(y))
+		sendKeys(t, client, []uint16{sameOnBothLayouts['x']})
+		for deadline := time.Now().Add(3 * time.Second); ; {
+			if letterTyped(before, log.picture(), area) {
+				return true, nil
+			}
+			select {
+			case err := <-stopped:
+				return false, fmt.Errorf("the session ended: %w", err)
+			default:
+			}
+			if time.Now().After(deadline) {
+				t.Logf("attempt %d of %d: the letter typed does not show in Notepad", attempt, notepadTypingAttempts)
+				log.capture(t, fmt.Sprintf("clipboard-0-attempt-%d.png", attempt))
+				return false, nil
+			}
+			time.Sleep(250 * time.Millisecond)
+		}
+	})
+	if err != nil {
+		log.capture(t, "clipboard-failed.png")
+		t.Fatalf("%v (screen in clipboard-failed.png)", err)
 	}
-	time.Sleep(time.Second)
+	t.Logf("typing seen in Notepad on attempt %d of %d", attempts, notepadTypingAttempts)
 	letters := "ertyuiopsdfghjklxcvbn"
 	marker := "obclip"
 	for n := time.Now().UnixNano(); len(marker) < 14; n /= int64(len(letters)) {
@@ -289,7 +420,7 @@ func clipboardAgainstWindows(t *testing.T, client *rdp.CredSSPClientSession, use
 	sendKeys(t, client, selectAll)
 	sendKeys(t, client, []uint16{0x1d, 0x2e}) // Ctrl+C
 	log.capture(t, "clipboard-1-copied.png")
-	waitFor("Windows to offer the text it copied", func() bool { offers, _ := log.snapshot(); return offers > 0 })
+	waitFor(fmt.Sprintf("Windows to offer the text it copied (typing seen in Notepad on attempt %d of %d)", attempts, notepadTypingAttempts), func() bool { offers, _ := log.snapshot(); return offers > 0 })
 	if err := client.RequestClipboardText(ctx); err != nil {
 		t.Fatalf("asking for the text: %v", err)
 	}

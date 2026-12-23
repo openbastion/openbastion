@@ -7944,3 +7944,14 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Mesuré** (conteneur de développement, en mémoire) : 6,8 s pour vérifier 105 120 points, soit un an.
 - **Limites** : les archives ne sont ni copiées ni signées, et le service refuse de démarrer avec les deux fonctions ; la pile Compose ne les propose pas (elle n'a pas de Transit pour l'Audit Service, et son SeaweedFS est sur le même hôte) ; ce qui suit le dernier point reste tronquable.
 - **Joué en CI seulement, faute de Docker ici** : le vrai SeaweedFS et le vrai OpenBao. **Non essayées** : les commandes `aws` et `bao` de la documentation.
+
+## 23 décembre 2026 — `TestRDPWindows_Clipboard` : le clic perdu ne passe plus pour un défaut du presse-papiers
+
+- **Constat** : deux échecs en CI Windows RDP, sans lien avec les PR, avec le même message (0 offre, `requested false`, `received map[1:1 3:1 7:1]`) : job 158699769576 (run 51366325391, 2022 16 bpp console) et job 158772038399 (run 51386974604, 2022 32 bpp).
+- **Vu sur les captures du premier job** : Notepad ouvert, titre grisé, texte vide, avant comme après les 30 s d'attente. Ni le clic ni la frappe ne sont arrivés, donc rien n'a été copié. La charge de l'invité (MsMpEng, mscorsvw, CompatTelRunner) est une cause probable, **non prouvée**.
+- **Non consulté** : la capture du second job ; le réseau de la session refuse l'hôte qui sert cet artefact.
+- **Fait** : après le clic, le test tape une lettre témoin et la cherche dans la zone de texte. Sans elle, il recommence le clic, 5 essais au plus, et l'échec dit combien. Une fois la lettre vue, rien n'est retenté : l'attente de l'offre reste de 30 s, et son échec dit à quel essai la frappe a été vue.
+- **Piège évité** : le curseur clignote dans la même zone. Une lettre compte à partir de 4 colonnes voisines changées, dans un carré de 64 pixels ; le curseur, le titre, la barre d'état et une fenêtre qui s'ouvre n'en sont pas.
+- **Déclenchement** : `rdp_clipboard_interop_test.go` manquait aux chemins de `windows-rdp.yml` ; le modifier seul ne lançait pas la matrice.
+- **Vérifié sans Windows** : tests hermétiques de la décision (`notepad_typing_test.go`), 22 mutations, toutes détectées, dont 4 seulement après ajout de cas. Sur les captures réelles : l'échec donne « rien tapé », et chacune des 14 lettres d'un passage réussi est reconnue.
+- **Limite** : un nouveau clic peut ne pas suffire si l'invité reste sourd ; le test échoue alors en le disant. Un essai manqué coûte environ 4,5 s (calculé) ; un passage normal, une lettre et une lecture d'écran.
