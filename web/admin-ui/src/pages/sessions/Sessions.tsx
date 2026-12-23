@@ -226,6 +226,24 @@ export function Sessions({
     }
   }
 
+  // The HUD's "Terminer la session" (ADR-0197): the same DELETE as the page's confirmation, with
+  // the screen's own confirmation panel; a refusal leaves the screen open and says so.
+  async function terminateFromScreen(sessionId: string) {
+    try {
+      await api.request("DELETE", sessionPath(sessionId));
+    } catch (err) {
+      void refreshAfterConflict(sessionId, err);
+      throw err;
+    }
+    setError(undefined);
+    setOk(t("sessions.decisions.terminated", { id: sessionId }));
+    setFound(undefined);
+    setScreen(undefined);
+    discardSshTicket();
+    if (activeInspectionId === sessionId) closeInspection();
+    load();
+  }
+
   async function openScreen(sessionId: string, choice?: ScreenChoice) {
     discardSshTicket();
     setError(undefined);
@@ -448,6 +466,12 @@ export function Sessions({
                       attach={screen.attach}
                       onReconnect={() => openScreen(screen.sessionId, screen.choice)}
                       onClose={() => setScreen(undefined)}
+                      hud={found.protocol === "rdp" || found.protocol === "vnc" ? {
+                        account: found.privilegedAccountId,
+                        protocol: found.protocol,
+                        expiresAt: found.expiresAt,
+                        onTerminate: () => terminateFromScreen(found.id),
+                      } : undefined}
                     />
                   ) : null}
                 </>

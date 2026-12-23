@@ -9,7 +9,13 @@ import { useAppTranslation } from "../../shared/i18n";
 // the operator and the browser tests see is what it was before the move.
 export { attachUrl, RESIZE_DEBOUNCE_MS, type ScreenDeps, type ScreenSocket } from "@openbastion/screen";
 
-export function ScreenViewer({ attach, onReconnect, onClose, deps }: { attach: string; onReconnect: () => void; onClose: () => void; deps?: ScreenDeps }) {
+export function ScreenViewer({ attach, onReconnect, onClose, deps, hud }: {
+  attach: string;
+  onReconnect: () => void;
+  onClose: () => void;
+  deps?: ScreenDeps;
+  hud?: { account: string; protocol: "rdp" | "vnc"; expiresAt: string; onTerminate: () => Promise<void> | void };
+}) {
   const { t, i18n } = useAppTranslation();
   const text = useMemo<ScreenText>(() => ({
     close: t("screen.close"),
@@ -29,6 +35,37 @@ export function ScreenViewer({ attach, onReconnect, onClose, deps }: { attach: s
     end: endMessage,
     roleDescription: t("screen.roleDescription"),
     canvasAria: t("screen.canvasAria"),
+    hud: {
+      recorded: t("screen.hud.recorded"),
+      pin: t("screen.hud.pin"),
+      unpin: t("screen.hud.unpin"),
+      display: t("screen.hud.display"),
+      fullscreen: t("screen.hud.fullscreen"),
+      exitFullscreen: t("screen.hud.exitFullscreen"),
+      fit: t("screen.hud.fit"),
+      actualSize: t("screen.hud.actualSize"),
+      input: t("screen.hud.input"),
+      clipboard: t("screen.hud.clipboard"),
+      releaseKeyboard: t("screen.hud.releaseKeyboard"),
+      terminate: t("screen.hud.terminate"),
+      terminateLabel: t("screen.hud.terminateLabel"),
+      confirmTerminate: t("screen.hud.confirmTerminate"),
+      cancel: t("screen.hud.cancel"),
+      terminating: t("screen.hud.terminating"),
+      terminateFailed: t("screen.hud.terminateFailed"),
+      remaining: (minutes) => t("screen.hud.remaining", { minutes }),
+      metrics: (width, height, frames, bytes) => t("screen.hud.metrics", {
+        count: frames,
+        width,
+        height,
+        frames,
+        size: bytes < 1024
+          ? t("screen.hud.bytes", { value: bytes })
+          : bytes < 1_048_576
+            ? t("screen.hud.kib", { value: new Intl.NumberFormat(i18n.language, { maximumFractionDigits: 1 }).format(bytes / 1024) })
+            : t("screen.hud.mib", { value: new Intl.NumberFormat(i18n.language, { maximumFractionDigits: 1 }).format(bytes / 1_048_576) }),
+      }),
+    },
     clipboard: {
       aria: t("screen.clipboard.aria"),
       hint: t("screen.clipboard.hint"),
@@ -55,6 +92,7 @@ export function ScreenViewer({ attach, onReconnect, onClose, deps }: { attach: s
       onReconnect={onReconnect}
       onClose={onClose}
       deps={deps}
+      hud={hud}
       renderPaste={(offer) => <OperatorPaste sessionId={offer.sessionId} protocol={offer.protocol} pasteKey={offer.key} send={offer.send} />}
     />
   );
