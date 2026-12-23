@@ -34,6 +34,9 @@ type User struct {
 	IdentityProvider string
 	ExternalSubject  string
 	DisabledAt       *time.Time
+	// TokenEpoch changes each time the account is disabled or enabled (ADR-0229): a token carries the one of
+	// its issue, and is refused once it is no longer the account's.
+	TokenEpoch int64
 }
 
 // ErrAttemptNotFound: no login under way has this state — never started, already used, or

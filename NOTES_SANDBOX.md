@@ -7968,4 +7968,14 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Trouvé en rédigeant** : un compte dont `disabled_at` est rempli se connecte encore par mot de passe, et `verify` accepte son jeton avec ses rôles. Prouvé par un essai jetable sur les magasins en mémoire, non livré ; pour LDAP et OIDC, lu dans le code. Aucune commande ne remplit cette colonne : le défaut n'atteint que qui l'a remplie en SQL.
 - **Trouvé aussi** : la création d'un utilisateur par la CLI n'est pas écrite à l'audit, et aucune route ne change un mot de passe.
 - **Corrigé dans l'analyse** : GAP-021 disait qu'aucun mapping de groupes n'existait ; `role_map_file` le fait depuis ADR-0035.
-- **Rien n'est corrigé dans le code** : l'incrément (a) ferme le défaut.
+- ~~**Rien n'est corrigé dans le code** : l'incrément (a) ferme le défaut.~~ : livré (section suivante).
+
+## 23 décembre 2026 — Un compte désactivé n'entre plus (ADR-0229 incrément (a))
+
+- **Livré** : refus à chaque connexion et à chaque étape ; compte relu à chaque requête authentifiée ; `openbastion-cli user disable`, `enable` et `set-roles`, avec motif et audit ; `user create` écrite à l'audit. Migration Authentication 019.
+- **Corrigé au passage** : une panne d'Authentication faisait répondre `401` à la Gateway, comme pour un mauvais jeton ; c'est `503`.
+- **Mesuré** (conteneur de développement, PostgreSQL local, 50 000 comptes) : la relecture ajoute 0,16 à 0,18 ms par requête en médiane ; environ 23 000 vérifications par seconde à 50 appels simultanés.
+- **Vérifié** : processus réels en mTLS avec l'Audit Service arrêté (session coupée en 0,2 s, événement reçu ensuite, une fois) ; 86 mutations, 85 détectées, la dernière équivalente.
+- **Limites** : la base d'Authentication sert à chaque requête ; un groupe retiré dans l'annuaire n'agit qu'à la connexion suivante (incrément (b)) ; ni route publique ni écran ((c) et (d)) ; aucune commande ne change un mot de passe.
+- **Relevé, non corrigé** : trois binaires sont commités (`openbastion-cli`, `openbastion-pki`, `db-pool-budget`), et un `go build ./...` dans leur module les réécrit ; `TestPostgresFlow_ALateBreakGlassReview…` vide des tables du Session Broker avant leur création et échoue sur une base vide.
+- **Joué en CI seulement, faute de Docker ici** : la pile Compose, OpenLDAP et Samba.

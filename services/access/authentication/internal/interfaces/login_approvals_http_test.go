@@ -70,7 +70,7 @@ func newApprovalWorld(t *testing.T, push bool, trustDays int) *approvalWorld {
 	}
 	ctx := context.Background()
 	for _, name := range []string{"alice", "bob"} {
-		u, err := w.svc.CreateUser(ctx, name, name, name+"-pass", []string{"dba"})
+		u, err := w.svc.CreateUser(ctx, "admin-cli", name, name, name+"-pass", []string{"dba"})
 		if err != nil {
 			t.Fatal(err)
 		}

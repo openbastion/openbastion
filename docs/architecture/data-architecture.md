@@ -111,6 +111,7 @@ CREATE TABLE users (
     updated_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
     disabled_at       TIMESTAMPTZ,
     -- Migration Authentication 010 adds disabled_at; NULL means active.
+    token_epoch       BIGINT NOT NULL DEFAULT 0, -- migration 019 (ADR-0229) : compté à chaque désactivation et réactivation ; un jeton d'une autre valeur est refusé
     UNIQUE (identity_source, identity_provider, external_subject)  -- ADR-0076 : un sub n'est unique que chez son émetteur
 );
 
@@ -280,6 +281,19 @@ CREATE TABLE authorization_access_changes (
     subject TEXT NOT NULL,                -- la politique, l'utilisateur ou le compte
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     next_attempt_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Authentication — événements d'audit dus (ADR-0229 §10, migration 019) : écrits dans la transaction
+-- qui retire un accès, effacés une fois l'Audit Service servi.
+CREATE TABLE authentication_audit_owed (
+    seq BIGSERIAL PRIMARY KEY,
+    actor_id TEXT NOT NULL,
+    action TEXT NOT NULL,
+    resource_type TEXT NOT NULL,
+    resource_id TEXT NOT NULL,
+    details JSONB NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    next_attempt_at TIMESTAMPTZ NOT NULL DEFAULT now()  -- bail : aucune autre réplique ne le prend avant
 );
 
 -- Workflow Service — implémenté : services/access/workflow-service/migrations.
@@ -804,6 +818,7 @@ Les tables déjà livrées sont conservées ici comme référence du schéma ré
 | `session_reevaluations` | Session Broker | Échéance, bail et délai de grâce de la réévaluation des sessions ouvertes, et dette d'audit de leur coupure (ADR-0223) |
 | `session_reevaluation_requests` | Session Broker | Changements d'accès signalés, pour ne traiter chacun qu'une fois (ADR-0223 §4) |
 | `authorization_access_changes`, `authentication_access_changes`, `password_vault_access_changes` | Authorization, Authentication, Password Vault | Outbox des changements à signaler au Session Broker (ADR-0223 §4) |
+| `authentication_audit_owed` | Authentication | Événements d'audit dus pour une désactivation ou un retrait de rôles (ADR-0229 §10) |
 | `approval_hierarchy_state`, `approver_hierarchy`, `workflow_requests`, `workflow_approvals`, `workflow_audit_outbox` | Workflow Service | Hiérarchie N+1, snapshot immuable, décisions optimistes, expiration et outbox d'audit (ADR-0138) |
 | `notification_log` | Notification Service | Traçabilité des envois Slack/Teams/email |
 | `mfa_factors` | MFA Service | Facteurs enrôlés par utilisateur (TOTP, WebAuthn, PKI) |

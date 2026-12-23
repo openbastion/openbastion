@@ -72,7 +72,7 @@ func TestLoginLDAP_TheRolesAreTheMapsOfTheGroups_AndTheAccountIsLDAPAndItsStable
 	if err != nil || ttl != time.Hour {
 		t.Fatalf("LoginLDAP: %v", err)
 	}
-	userID, username, roles, _, err := tokens.Verify(token)
+	userID, username, roles, _, _, err := tokens.Verify(token)
 	if err != nil || username != "ldap:"+d.id.ID || fmt.Sprint(roles) != "[dba]" {
 		t.Fatalf("token: %s %v %v — want ldap:<id> with [dba] only", username, roles, err)
 	}
@@ -93,7 +93,7 @@ func TestLoginLDAP_TheRolesAreTheMapsOfTheGroups_AndTheAccountIsLDAPAndItsStable
 	if err != nil {
 		t.Fatal(err)
 	}
-	again, _, roles, _, _ := tokens.Verify(token)
+	again, _, roles, _, _, _ := tokens.Verify(token)
 	if again != userID || fmt.Sprint(roles) != "[platform-admin]" {
 		t.Fatalf("second login: account %s (first %s), roles %v", again, userID, roles)
 	}
