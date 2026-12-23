@@ -114,6 +114,43 @@ func TestRecoverPendingSegmentWriteIntentFinalizesOnlyExactCiphertext(t *testing
 	}
 }
 
+func TestRecoverPendingSegmentWriteIntentAllowsZeroGraceOnlyAsExplicitImmediateRecovery(t *testing.T) {
+	ctx := context.Background()
+	base := infrastructure.NewMemoryStore()
+	if err := base.BeginRecording(ctx, "recover-immediate", "kek-v1", []byte("wrapped")); err != nil {
+		t.Fatal(err)
+	}
+	objects := newObjectStore()
+	key := "recordings/v1/recovery-immediate"
+	ciphertext := []byte("encrypted segment bytes")
+	if _, err := objects.Put(ctx, key, ciphertext); err != nil {
+		t.Fatal(err)
+	}
+	digest := sha256.Sum256(ciphertext)
+	repo := &intentRecoveryRepository{Repository: base, state: "pending", intent: domain.SegmentWriteIntent{
+		IntentID: "intent-immediate", SessionID: "recover-immediate", FirstSequence: 1, LastSequence: 1,
+		ObjectKey: key, CiphertextSHA256: digest[:], Status: "pending", CreatedAt: time.Now(),
+	}}
+	svc := application.NewRecorderService(repo, objects, testKeyWrapper(t), &authorization{}, &auditEmitter{})
+	if err := svc.RecoverPendingSegmentWriteIntents(ctx, 10, 0); err != nil {
+		t.Fatalf("immediate recovery after confirmed writer termination: %v", err)
+	}
+	stored, err := base.GetSegment(ctx, "recover-immediate", 1)
+	if err != nil {
+		t.Fatalf("recovered segment: %v", err)
+	}
+	if stored.ObjectKey != key || stored.VersionID != "memory-version-1" || repo.state != "completed" {
+		t.Fatalf("stored=%+v intent state=%q", stored, repo.state)
+	}
+}
+
+func TestRecoverPendingSegmentWriteIntentRejectsNegativeGrace(t *testing.T) {
+	svc := application.NewRecorderService(&intentRecoveryRepository{state: "pending"}, newObjectStore(), testKeyWrapper(t), &authorization{}, &auditEmitter{})
+	if err := svc.RecoverPendingSegmentWriteIntents(context.Background(), 10, -time.Second); !errors.Is(err, domain.ErrInvalidSegment) {
+		t.Fatalf("negative grace error=%v, want ErrInvalidSegment", err)
+	}
+}
+
 func TestRecoverPendingSegmentWriteIntentRejectsDigestMismatch(t *testing.T) {
 	ctx := context.Background()
 	base := infrastructure.NewMemoryStore()

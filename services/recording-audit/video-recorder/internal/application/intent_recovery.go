@@ -20,7 +20,10 @@ const (
 )
 
 // RecoverPendingSegmentWriteIntents reconciles durable reservations with immutable S3 versions.
-// It never deletes objects, changes retention, or reads an unversioned object.
+// A zero grace is reserved for a caller that has independently confirmed the original writer
+// is dead (for example, after SIGKILL); normal background recovery must use a positive grace
+// so it cannot claim an in-flight synchronous PUT. It never deletes objects, changes retention,
+// or reads an unversioned object.
 func (s *RecorderService) RecoverPendingSegmentWriteIntents(ctx context.Context, limit int, grace time.Duration) error {
 	repo, ok := s.repo.(domain.SegmentWriteIntentRepository)
 	if !ok {
@@ -30,7 +33,7 @@ func (s *RecorderService) RecoverPendingSegmentWriteIntents(ctx context.Context,
 	if !ok {
 		return fmt.Errorf("%w: exact-key S3 version inventory is unavailable", domain.ErrUnavailable)
 	}
-	if limit < 1 || limit > 1000 || grace < time.Minute || grace > 24*time.Hour {
+	if limit < 1 || limit > 1000 || grace < 0 || grace > 24*time.Hour {
 		return domain.ErrInvalidSegment
 	}
 	owner, err := randomIntentID()
