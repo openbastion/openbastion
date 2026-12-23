@@ -7953,6 +7953,20 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Limites** : un mois de plus de 256 Mio reste en base et arrête l'archivage ; qui tient les identifiants du bucket peut y déposer d'avance la même archive sous une rétention plus courte ; la pile Compose ne propose pas les points signés ; ce qui suit le dernier point reste tronquable.
 - **Joué en CI seulement, faute de Docker ici** : la copie d'une archive de 18 Mio sur le vrai SeaweedFS. **Non essayées** : les commandes `aws` et `bao` de la documentation.
 
+## 23 décembre 2026 — `TestRDPWindows_Clipboard` : le clic perdu ne passe plus pour un défaut du presse-papiers
+
+- **Constat** : deux échecs en CI Windows RDP, sans lien avec les PR, avec le même message (0 offre, `requested false`, `received map[1:1 3:1 7:1]`) : job 158699769576 (run 51366325391, 2022 16 bpp console) et job 158772038399 (run 51386974604, 2022 32 bpp).
+- **Vu sur les captures du premier job** : Notepad ouvert, titre grisé, texte vide, avant comme après les 30 s d'attente. Ni le clic ni la frappe ne sont arrivés, donc rien n'a été copié. ~~La charge de l'invité (MsMpEng, mscorsvw, CompatTelRunner) est une cause probable, **non prouvée**.~~ Démenti pour le job fr-FR ci-dessous : cause **non établie**.
+- **Deux échecs de plus le même jour**, run 51408966972, sur une autre branche sans ce correctif (captures et état de l'invité consultés). Job 158847889741 (2022 fr-FR) : 0 offre, Notepad inactif et vide, invité presque au repos pendant l'attente. Job 158847889780 (2022 16 bpp) : `clipkouvnixe` copié pour `obclipkouvnixe` attendu ; l'Entrée et les deux premières lettres sont perdues, le focus est donc arrivé pendant la frappe, plus d'une seconde après le clic. La lettre témoin couvre les deux : le marqueur ne part qu'une fois cette lettre vue.
+- **Non consulté** : la capture du second job ; le réseau de la session refuse l'hôte qui sert cet artefact.
+- **Fait** : après le clic, le test tape une lettre témoin et la cherche dans la zone de texte. Sans elle, il recommence le clic, 5 essais au plus, et l'échec dit combien. Une fois la lettre vue, rien n'est retenté : l'attente de l'offre reste de 30 s, et son échec dit à quel essai la frappe a été vue.
+- **Piège évité** : le curseur clignote dans la même zone. Une lettre compte à partir de 4 colonnes voisines changées, dans un carré de 64 pixels ; le curseur, le titre, la barre d'état et une fenêtre qui s'ouvre n'en sont pas.
+- **Déclenchement** : `rdp_clipboard_interop_test.go` manquait aux chemins de `windows-rdp.yml` ; le modifier seul ne lançait pas la matrice.
+- **Vérifié sans Windows** : tests hermétiques de la décision (`notepad_typing_test.go`), 22 mutations, toutes détectées, dont 4 seulement après ajout de cas. Sur les captures réelles : l'échec donne « rien tapé », et chacune des 14 lettres d'un passage réussi est reconnue.
+- **Limite** : un nouveau clic peut ne pas suffire si l'invité reste sourd ; le test échoue alors en le disant. Un essai manqué coûte environ 4,5 s (calculé) ; un passage normal, une lettre et une lecture d'écran.
+- **Joué en CI** (run 51402539589) : quatre cibles vertes (2019 ; 2022 en 16 bpp, en 32 bpp et en fr-FR), la frappe vue au premier essai sur chacune. Aucun clic perdu ne s'est présenté : le nouvel essai n'est prouvé que par les tests hermétiques. Sur 2022 console (job 158826265474), la machine n'a jamais été prête en 15 min et ce test n'a pas tourné ; cause non établie.
+- **Rejoué en CI** (run 51416070217) : les cinq cibles, console comprise, sont vertes, la frappe vue au premier essai partout. La cible 2022 16 bpp en-US n'a passé qu'à la seconde exécution : à la première (job 158873336804), Windows s'est éteint avant tout test, cause non établie.
+
 ## 23 décembre 2026 — Un droit retiré coupe en une seconde (ADR-0223 incrément (b))
 
 - **Livré** : `pkg/accesschange` (outbox écrite dans la transaction du changement), émetteurs Authorization, Authentication et Password Vault, `POST /internal/v1/reevaluate-sessions` au Broker, `cause_event_id` à l'audit. `SESSION_BROKER_URL` ajoutée aux trois services dans les deux fichiers Compose.
