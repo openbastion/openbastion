@@ -407,7 +407,13 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 			return
 		}
 		if video != nil && video.out != nil {
-			t.Logf("video-recorder:\n%s", video.out.String())
+			t.Logf("video-recorder (current process):\n%s", video.out.String())
+		}
+		// The recorder-loss journey replaces the process after the injected outage.
+		// Preserve and emit the original process output as well: it is the only place
+		// where a server-side stream rejection or panic before restart can be seen.
+		if output := outputs["video-before-restart"]; output != nil {
+			t.Logf("video-recorder (before intentional process loss):\n%s", output.String())
 		}
 		if proxy != nil && proxy.out != nil {
 			t.Logf("rdp-vnc-proxy:\n%s", proxy.out.String())
@@ -553,8 +559,17 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 
 		t.Run("ending the session cuts the target and the screen", func(t *testing.T) {
 			api := api.in(t)
+			// Force one final framebuffer update and consume it before revocation.
+			// The proxy only forwards a frame after the Video Recorder acknowledges it;
+			// deleting the session immediately after change() races that in-flight write
+			// against the bounded post-revocation recording grace period.
 			if target != nil {
 				target.change()
+			} else if real != nil {
+				real.changeDesktop(t)
+			}
+			if frame := readFrame(t, conn); len(frame.png) == 0 {
+				t.Fatal("the final framebuffer update was not acknowledged and delivered")
 			}
 			status, raw := api.call(operatorToken, http.MethodDelete, "/sessions/"+id, nil)
 			if status/100 != 2 {
