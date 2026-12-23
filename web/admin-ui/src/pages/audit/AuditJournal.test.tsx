@@ -76,6 +76,16 @@ describe("audit journal (ADR-0212)", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
+  it("shows the reason and the batch of a grouped termination (ADR-0224)", async () => {
+    const ended = { ...event, action: "session.terminate", signature: "c2ln", terminationReason: "INC-42 : compte compromis", terminationBatchId: "batch_7" };
+    mount({ [`GET ${first}`]: { body: served }, "GET /audit/events/evt_1": { body: ended } });
+    fireEvent.click(await screen.findByRole("button", { name: "Détails de l’événement evt_1" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(await within(dialog).findByText("INC-42 : compte compromis")).toBeTruthy();
+    expect(within(dialog).getByText("batch_7")).toBeTruthy();
+    expect(validEvent({ ...ended, terminationReason: { html: "x" } })).toBe(false);
+  });
+
   it("does not show another event than the one opened, nor one without its signature", async () => {
     for (const body of [{ ...event, id: "evt_9", signature: "c2ln" }, event]) {
       const { api } = fakeApi({ [`GET ${first}`]: { body: served }, "GET /audit/events/evt_1": { body } });

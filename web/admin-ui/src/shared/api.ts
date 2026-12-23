@@ -394,8 +394,15 @@ export interface AuditEvent {
   result: "success" | "failure";
   emitter: string;
   signature?: string;
+  // The reason and the batch of a grouped termination (ADR-0224), given by the detail alone.
+  terminationReason?: string;
+  terminationBatchId?: string;
 }
 export interface AuditEventPage extends Page<AuditEvent> { dateFrom: string; dateTo: string; asOf: string }
+
+// POST /sessions/terminate (ADR-0224): what became of each session of the batch.
+export const terminationOutcomes = ["terminated", "forbidden", "not_found", "not_active", "unavailable", "revocation_pending"] as const;
+export type TerminationOutcome = (typeof terminationOutcomes)[number];
 
 // GET /me/accounts (ADR-0161): the accounts the caller may open a session on, as the
 // Authorization Service decides — never a target address or a login name.

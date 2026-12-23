@@ -1,6 +1,6 @@
 # ADR-0224 — Plusieurs sessions actives se terminent en un geste, avec un motif et un résultat par session
 
-**Statut** `Accepté` · proposé et accepté le 23 décembre 2026 par le propriétaire du projet (« Accepter ADR-0224 »), avec les trois propositions de fin de document. Partie serveur mise en œuvre le même jour ; reste l'Admin UI (point 9).
+**Statut** `Accepté, mis en œuvre` · proposé et accepté le 23 décembre 2026 par le propriétaire du projet (« Accepter ADR-0224 »), avec les trois propositions de fin de document. Serveur et Admin UI livrés le même jour.
 
 **Contexte** — GAP-015. Un responsable qui doit couper plusieurs sessions (compte compromis, départ, incident sur une cible) les termine une par une dans l'Admin UI.
 
@@ -122,3 +122,13 @@ Choix renversables :
 - **Le motif n'est servi que s'il vient avec un lot.** Les coupures d'ADR-0223 portent aussi un détail `reason`, qui n'est pas un motif humain : il n'est pas servi.
 
 **Limite.** La Gateway refuse une version du journal qu'elle ne connaît pas : pendant une mise à jour où elle et l'Audit Service diffèrent, `GET /audit/events` répond `503`.
+
+## Mise en œuvre — 23 décembre 2026, Admin UI
+
+Point 9 livré, dans « Sessions actives que vous pouvez consulter ». Le détail d'un événement de l'onglet Journal montre aussi le motif et le lot.
+
+Choix renversables :
+
+- **Une case n'est cochable que si la personne peut avoir le droit** : c'est sa session, ou `sessions.terminate` est ouvert pour au moins un compte. Le serveur décide ensuite compte par compte, d'où des lignes « Refusée ».
+- **La liste est relue une fois après le lot**, à la même page : c'est une lecture auditée de plus.
+- **Résultat inconnu** (réseau, `5xx`, réponse hors contrat) : l'écran dit que des sessions ont pu être coupées et garde le motif saisi, pour renvoyer le même lot.
