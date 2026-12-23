@@ -474,6 +474,8 @@ jobs:
             rm -f "$pid_file"
           fi
           if [ -f "$log_file" ]; then
+            mkdir -p "$RUNNER_TEMP/windows/dump"
+            cp "$log_file" "$RUNNER_TEMP/windows/dump/share-sync.log"
             tail -n 40 "$log_file"
           fi
       - name: Stop PostgreSQL
