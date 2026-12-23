@@ -19,6 +19,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -391,7 +392,7 @@ PGPASSWORD="$PW" psql "host=postgres dbname=session_broker user=session_broker s
 		// (session.terminate) before it stops, or not — what was there before must be intact at
 		// the head of the trail, and the new read at its end.
 		after := auditActions(t)
-		if rest, _ := withoutPolicies(after); !strings.HasPrefix(after, before+",") || !strings.HasSuffix(rest, ",recording.read") {
+		if rest, _ := withoutPolicies(after); !strings.HasPrefix(after, before+",") || !strings.HasSuffix(withoutRestartOutage(rest), ",recording.read") {
 			t.Fatalf("the trail after the restart: %q, want what was there before, then the new read", after)
 		}
 		adminToken, _ = gatewayLogin(t, gatewayURL, "root-admin", "root-pw-123456")
@@ -399,6 +400,40 @@ PGPASSWORD="$PW" psql "host=postgres dbname=session_broker user=session_broker s
 			t.Fatalf("the account after the restart: %d", status)
 		}
 	})
+}
+
+// withoutRestartOutage takes one alert of an outage, and the Audit Service's detection of it, off a
+// trail. A Broker back before the services it asks about the open session says so (ADR-0223 §7), and
+// the detection is appended on its own time, possibly after the new read. One of each at most: a
+// second would not be the restart's.
+func withoutRestartOutage(trail string) string {
+	const alert, detected = "session.reevaluation_unavailable", "session.alert.detected"
+	actions := strings.Split(trail, ",")
+	at := slices.Index(actions, alert)
+	if at < 0 {
+		return trail
+	}
+	actions = slices.Delete(actions, at, at+1)
+	if i := slices.Index(actions[at:], detected); i >= 0 {
+		actions = slices.Delete(actions, at+i, at+i+1)
+	}
+	return strings.Join(actions, ",")
+}
+
+func TestWithoutRestartOutage(t *testing.T) {
+	const outage, detected = "session.reevaluation_unavailable", "session.alert.detected"
+	for _, c := range []struct{ trail, want string }{
+		{"recording.read,auth.login,recording.read", "recording.read,auth.login,recording.read"},
+		{"recording.read," + outage + ",auth.login,recording.read," + detected, "recording.read,auth.login,recording.read"},
+		{"recording.read," + outage + "," + detected + ",auth.login,recording.read", "recording.read,auth.login,recording.read"},
+		// Neither a detection of something else nor a second outage is hidden.
+		{"auth.login,recording.read," + detected, "auth.login,recording.read," + detected},
+		{outage + ",recording.read," + outage, "recording.read," + outage},
+	} {
+		if got := withoutRestartOutage(c.trail); got != c.want {
+			t.Errorf("%q: %q, want %q", c.trail, got, c.want)
+		}
+	}
 }
 
 func readEnvFile(t *testing.T, path string) map[string]string {
