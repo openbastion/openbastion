@@ -236,6 +236,7 @@ export function Modal({
   footer,
   variant = "dialog",
   alert,
+  titleClassName,
 }: {
   open: boolean;
   onClose: () => void;
@@ -245,6 +246,7 @@ export function Modal({
   footer?: ReactNode;
   variant?: "dialog" | "sheet" | "narrow";
   alert?: boolean;
+  titleClassName?: string;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -286,7 +288,7 @@ export function Modal({
     >
       <div className="modal__head">
         <div className="min-w-0">
-          <h2 className="modal__title" id={titleId}>
+          <h2 className={cx("modal__title", titleClassName)} id={titleId}>
             {title}
           </h2>
           {description ? (

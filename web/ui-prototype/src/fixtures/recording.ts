@@ -27,6 +27,22 @@ export const REPLAY_EVENTS: ReplayEvent[] = [
   { id: "evt_10", atSeconds: 735, kind: "session", label: "Fin de l'enregistrement", detail: "Déconnexion de l'opérateur" },
 ];
 
+export interface ReplayGap {
+  id: string;
+  fromSeconds: number;
+  toSeconds: number;
+  reason: string;
+}
+
+// Segment que le Recorder n'a pas fourni : l'interface le signale au lieu de l'inventer.
+export const REPLAY_GAPS: ReplayGap[] = [
+  { id: "gap_01", fromSeconds: 445, toSeconds: 480, reason: "Segment absent — non fourni par le Recorder" },
+];
+
+export function gapAt(seconds: number): ReplayGap | undefined {
+  return REPLAY_GAPS.find((gap) => seconds >= gap.fromSeconds && seconds <= gap.toSeconds);
+}
+
 export const KIND_LABEL: Record<ReplayEventKind, string> = {
   command: "Commande",
   clipboard: "Presse-papiers",

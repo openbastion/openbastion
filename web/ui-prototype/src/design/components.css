@@ -868,6 +868,12 @@ dialog.modal::backdrop {
   color: var(--muted);
 }
 
+.modal__title.mono {
+  font-family: var(--font-mono);
+  font-size: 0.95rem;
+  letter-spacing: -0.01em;
+}
+
 .modal__body {
   padding: 1rem 1.25rem 1.15rem;
   overflow-y: auto;

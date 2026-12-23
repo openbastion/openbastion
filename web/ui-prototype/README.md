@@ -20,14 +20,14 @@ transferts, replay, step-up MFA, approbation de connexion.
 
 | # | Écran | Route | Ce qui est pilotable |
 | --- | --- | --- | --- |
-| 1 | Sessions : liste et filtres | `#/sessions` | Filtres protocole/texte/fenêtre, actualisation datée, `Entrée` ou « Inspecter » |
-| 2 | Sessions : tiroir d'inspection | `#/inspection` | Ouverture/fermeture (`Échap`, bouton), 5 onglets dont « API réelle » (connexion, session et compte réels, commandes et événements vidéo réels), session précédente/suivante, terminer (confirmation) |
-| 3 | Sessions : barre d'outils RDP | `#/barre-ecran` | HUD replié après 3 s, épingler, panneaux Affichage/Saisie/Presse-papiers, onglets d'écran, fermer/terminer |
-| 4 | Sessions : supervision et shadowing | `#/supervision` | Step-up MFA → attente de consentement → observation / refusée / expirée / fin ; prise en main indisponible |
-| 5 | Sessions : politiques presse-papiers | `#/presse-papiers` | Bascules par sens, sens bloqué + motif, envoi/copie simulés, bornes et historique |
-| 6 | Sessions : transferts | `#/transferts` | Transfert animé qui ne prétend jamais une confirmation serveur, refus simulé |
-| 7 | Sessions : replay | `#/replay` | Lecture/pause, timeline, saut par marqueur, recherche d'événements |
-| 8 | Sécurité : demande de step-up MFA | `#/step-up-mfa` | Compte à rebours, code de démonstration `123456`, refus après 3 essais, expiration |
+| 1 | Sessions : liste et filtres | `#/sessions` | Recherche (utilisateur, cible, IP, `session_id`), filtres état/protocole/passerelle/latence/durée/fenêtre, colonnes durée, latence/FPS (« Indisponible » si non fourni), état, actions Observer / Prendre la main / Inspecter / Terminer |
+| 2 | Sessions : tiroir d'inspection | `#/inspection` | En-tête monospace avec copie de l'identifiant, 5 onglets (Résumé & télémétrie, Contrôle & flux, Sécurité & politiques, Activité & audit, API réelle), identités duales, télémétrie et redirections effectives, pied d'action fixe, session précédente/suivante, terminer (confirmation) |
+| 3 | Sessions : barre d'outils RDP | `#/barre-ecran` | HUD replié après 3 s, épingler, états de connexion explicites, panneaux Affichage (ajustement/plein écran)/Saisie/Redirections avec état effectif, métriques proxy ou « Indisponible », onglets d'écran, fermer/terminer |
+| 4 | Sessions : supervision et shadowing | `#/supervision` | Observation (Shadow), contrôle partagé ou exclusif avec motif, ticket, durée et Step-Up MFA → consentement → intervention active, bannière persistante côté utilisateur, reprise du contrôle, refus/expiration/fin |
+| 5 | Sessions : politiques presse-papiers | `#/presse-papiers` | Mode DLP (bidirectionnel, upload, download, désactivé), bascules par sens, autres contrôles DLP avec état effectif, sens bloqué + motif, envoi/copie simulés, bornes et historique |
+| 6 | Sessions : transferts | `#/transferts` | Transfert animé qui ne prétend jamais une confirmation serveur, annulation, refus simulé, résultat inconnu |
+| 7 | Sessions : replay | `#/replay` | Lecture/pause, vitesse 0,5× à 4×, timeline, saut par marqueur, segment absent signalé, recherche d'événements |
+| 8 | Sécurité : demande de step-up MFA | `#/step-up-mfa` | Compte à rebours, code de démonstration `123456`, refus après 3 essais, expiration, TOTP ou FIDO2/WebAuthn |
 | 9 | Sécurité : approbation de connexion | `#/approbation` | Approuver/Rejeter avec confirmation dans la carte, états 403/409/429/503 simulés |
 
 ## Direction visuelle — « Atelier »

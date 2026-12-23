@@ -31,9 +31,14 @@ export function StepUpMfaScreen() {
             <h2 className="surface__title">Quand un step-up est demandé</h2>
             <ul className="bullet-list">
               <li>Demande d'observation d'une session (ADR-0205), avant l'envoi.</li>
+              <li>Prise en main partagée ou exclusive d'une session sensible (ADR-0206), avec motif et ticket.</li>
               <li>Saisie d'un secret dans une session : un facteur est demandé à chaque envoi.</li>
               <li>Changement sensible de politique, selon la capacité exigée par le serveur.</li>
             </ul>
+            <p className="hint">
+              Selon la politique, le défi est vérifié par TOTP ou par une clé FIDO2/WebAuthn (step-up) ; le client ne
+              fabrique ni challenge ni résultat positif.
+            </p>
             <Callout tone="info">
               Branches de la maquette : code <strong>123456</strong> → succès ; un autre code consomme un essai (refus
               après 3 essais) ; « Simuler l'expiration » → défi expiré. Aucun facteur réel n'est vérifié.

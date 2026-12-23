@@ -5,6 +5,7 @@ import {
   Callout,
   Label,
   Modal,
+  Select,
   Surface,
   Switch,
   cx,
@@ -12,10 +13,66 @@ import {
 import { Monitor, Pin } from "../design/icons";
 import { PageHeader } from "../components/PageHeader";
 import { MockScreen } from "../components/MockScreen";
-import { PROTOCOL_LABEL, SESSIONS } from "../fixtures/sessions";
+import {
+  PROTOCOL_LABEL,
+  REDIRECTIONS_BY_PROTOCOL,
+  REDIRECTION_LABEL,
+  REDIRECTION_TONE,
+  SESSIONS,
+  formatDuration,
+} from "../fixtures/sessions";
 import type { RouteId } from "../routes";
 
-type HudPanel = "none" | "display" | "input" | "clipboard";
+type HudPanel = "none" | "display" | "input" | "redirections";
+type ConnectionState =
+  | "connecting"
+  | "authenticating"
+  | "active"
+  | "reconnecting"
+  | "degraded"
+  | "terminating"
+  | "terminated"
+  | "failed";
+type FitMode = "fit" | "actual" | "fullscreen";
+
+const CONNECTION_LABEL: Record<ConnectionState, string> = {
+  connecting: "Connecting",
+  authenticating: "Authenticating",
+  active: "Active",
+  reconnecting: "Reconnecting",
+  degraded: "Degraded",
+  terminating: "Terminating",
+  terminated: "Terminated",
+  failed: "Failed",
+};
+
+const CONNECTION_MESSAGE: Record<ConnectionState, string> = {
+  connecting: "Connexion au proxy en cours — l'écran n'est pas encore affiché.",
+  authenticating: "Authentification auprès de la cible — aucun contenu affiché.",
+  active: "Session active — le flux est relayé par le proxy.",
+  reconnecting: "Reconnexion en cours — l'image peut être interrompue.",
+  degraded: "Flux dégradé — latence ou perte de paquets signalée par le proxy.",
+  terminating: "Terminaison demandée — en attente de confirmation du serveur.",
+  terminated: "Session terminée — l'écran est fermé.",
+  failed: "Échec de la connexion — reprise possible si la politique l'autorise.",
+};
+
+const CONNECTION_TONE: Record<ConnectionState, "info" | "success" | "warning" | "danger"> = {
+  connecting: "info",
+  authenticating: "info",
+  active: "success",
+  reconnecting: "warning",
+  degraded: "warning",
+  terminating: "info",
+  terminated: "warning",
+  failed: "danger",
+};
+
+const FIT_LABEL: Record<FitMode, string> = {
+  fit: "Ajuster à la fenêtre",
+  actual: "Taille réelle",
+  fullscreen: "Plein écran",
+};
 
 const SCREEN_LINES = [
   "$ psql -U postgres -d production",
@@ -36,6 +93,9 @@ export function ScreenToolbarScreen({ onNavigate }: { onNavigate: (id: RouteId) 
   const [panel, setPanel] = useState<HudPanel>("none");
   const [hudFocused, setHudFocused] = useState(false);
   const [expiryNear, setExpiryNear] = useState(false);
+  const [proxyMetrics, setProxyMetrics] = useState(true);
+  const [connectionState, setConnectionState] = useState<ConnectionState>("active");
+  const [fitMode, setFitMode] = useState<FitMode>("fit");
   const [closed, setClosed] = useState(false);
   const [terminated, setTerminated] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -61,17 +121,29 @@ export function ScreenToolbarScreen({ onNavigate }: { onNavigate: (id: RouteId) 
     setPanel("none");
     setCollapsed(false);
     setClosed(false);
+    setConnectionState("active");
   }
+
+  function resumeConnection() {
+    setConnectionState("active");
+    setClosed(false);
+  }
+
+  const metricsAvailable = proxyMetrics && active.latencyMs !== undefined;
+  const connectionBlocked = connectionState === "terminated";
+  const canResume =
+    connectionState === "reconnecting" || connectionState === "degraded" || connectionState === "failed";
 
   return (
     <div className="screen">
       <PageHeader
         eyebrow="Chapitre 03 · Sessions"
         title="Barre d'outils de l'écran RDP"
-        subtitle="HUD flottant de l'écran distant (ADR-0197) : identité, mention « Enregistrée », repli automatique, panneaux et fin de session."
+        subtitle="HUD flottant de l'écran distant (ADR-0197) : identité, état, repli automatique, panneaux, redirections et fin de session."
         hints={[
           "La barre se replie après 3 s si elle n'est ni épinglée, ni focalisée, ni accompagnée d'un panneau, et si l'expiration n'est pas proche.",
           "Replié, le HUD garde la mention « Enregistrée » ; le bord haut de l'écran ou le focus clavier le ramène.",
+          "Les états de connexion sont explicites ; RTT, FPS, débit et qualité ne sont affichés que s'ils sont fournis par le proxy, sinon « Indisponible ».",
         ]}
       />
 
@@ -104,12 +176,32 @@ export function ScreenToolbarScreen({ onNavigate }: { onNavigate: (id: RouteId) 
         </div>
       </Surface>
 
-      {closed ? (
+      <Callout tone={CONNECTION_TONE[connectionState]} role="status">
+        <div className="row-between">
+          <span>
+            <strong>{CONNECTION_LABEL[connectionState]}</strong> — {CONNECTION_MESSAGE[connectionState]}
+          </span>
+          {canResume ? <Button onClick={resumeConnection}>Reprendre la connexion</Button> : null}
+        </div>
+      </Callout>
+
+      {closed || connectionBlocked ? (
         <Callout tone="info">
           <div className="stack-sm">
-            <span>Écran fermé — la session reste active. Aucune image n'est plus reçue.</span>
+            <span>
+              {connectionBlocked
+                ? "Session terminée — aucune image n'est plus reçue."
+                : "Écran fermé — la session reste active. Aucune image n'est plus reçue."}
+            </span>
             <div>
-              <Button onClick={() => setClosed(false)}>Rouvrir l'écran</Button>
+              <Button
+                onClick={() => {
+                  setClosed(false);
+                  if (connectionBlocked) setConnectionState("active");
+                }}
+              >
+                Rouvrir l'écran
+              </Button>
             </div>
           </div>
         </Callout>
@@ -152,12 +244,15 @@ export function ScreenToolbarScreen({ onNavigate }: { onNavigate: (id: RouteId) 
               <div className="hud__identity">
                 <strong>{active.requester}</strong>
                 <span>
-                  {PROTOCOL_LABEL[active.protocol]} · {active.account}
+                  {PROTOCOL_LABEL[active.protocol]} · {active.account} · {active.gateway}
                 </span>
                 <span>{active.target}</span>
               </div>
               <span className="hud__recorded">
                 <span className="pulse-dot" aria-hidden="true" /> Enregistrée
+              </span>
+              <span className="hud__remaining">
+                {CONNECTION_LABEL[connectionState]} · Durée {formatDuration(active.durationMinutes)}
               </span>
               <span className="hud__remaining">Échéance {active.expiresAt}</span>
               <Button
@@ -172,10 +267,10 @@ export function ScreenToolbarScreen({ onNavigate }: { onNavigate: (id: RouteId) 
               </Button>
               <Button
                 variant="ghost"
-                aria-pressed={panel === "clipboard"}
-                onClick={() => togglePanel("clipboard")}
+                aria-pressed={panel === "redirections"}
+                onClick={() => togglePanel("redirections")}
               >
-                Presse-papiers
+                Redirections
               </Button>
               <Button
                 variant="ghost"
@@ -196,11 +291,26 @@ export function ScreenToolbarScreen({ onNavigate }: { onNavigate: (id: RouteId) 
                 {panel === "display" ? (
                   <>
                     <strong>Affichage</strong>
+                    <div className="row" role="group" aria-label="Mode d'ajustement du viewport">
+                      {(Object.keys(FIT_LABEL) as FitMode[]).map((mode) => (
+                        <Button
+                          key={mode}
+                          size="sm"
+                          variant={fitMode === mode ? "primary" : "ghost"}
+                          aria-pressed={fitMode === mode}
+                          onClick={() => setFitMode(mode)}
+                        >
+                          {FIT_LABEL[mode]}
+                        </Button>
+                      ))}
+                    </div>
                     <p className="secondary">
-                      Ajuster à la fenêtre · Taille réelle · Plein écran. Un onglet masqué n'envoie aucun
-                      redimensionnement.
+                      Un onglet masqué n'envoie aucun redimensionnement. Le plein écran reste soumis au proxy.
                     </p>
                     <span className="muted">Résolution demandée : 1920 × 1080 (simulée)</span>
+                    <span className="muted">
+                      Résolution dynamique et multi-écran : <Badge tone="neutral">Non prise en charge par le proxy</Badge>
+                    </span>
                   </>
                 ) : null}
                 {panel === "input" ? (
@@ -208,6 +318,8 @@ export function ScreenToolbarScreen({ onNavigate }: { onNavigate: (id: RouteId) 
                     <strong>Saisie</strong>
                     <p className="secondary">
                       Quand l'écran distant a le focus, aucun raccourci de la page ne s'exécute (Ctrl+K compris).
+                      Les raccourcis sensibles sont relayés par le proxy et journalisés ; le navigateur ne simule pas
+                      leur exécution.
                     </p>
                     <span className="muted" role="status">
                       {lastKey
@@ -216,16 +328,26 @@ export function ScreenToolbarScreen({ onNavigate }: { onNavigate: (id: RouteId) 
                     </span>
                   </>
                 ) : null}
-                {panel === "clipboard" ? (
+                {panel === "redirections" ? (
                   <>
-                    <strong>Presse-papiers</strong>
-                    <span>
-                      Coller vers la cible : <Badge tone="ok">Autorisé (simulé)</Badge>
-                    </span>
-                    <span>
-                      Copier depuis la cible : <Badge tone="danger">Bloqué (simulé)</Badge> — droit{" "}
-                      <code>clipboard:from-target</code> absent.
-                    </span>
+                    <strong>Redirections</strong>
+                    <ul className="bullet-list">
+                      {REDIRECTIONS_BY_PROTOCOL[active.protocol].map((redirection) => (
+                        <li key={redirection.id}>
+                          {redirection.label} —{" "}
+                          <Badge tone={REDIRECTION_TONE[redirection.state]}>
+                            {REDIRECTION_LABEL[redirection.state]}
+                          </Badge>
+                          {redirection.detail ? (
+                            <span className="muted"> ({redirection.detail})</span>
+                          ) : null}
+                        </li>
+                      ))}
+                    </ul>
+                    <p className="secondary small">
+                      Une option refusée par la politique ne peut pas être réactivée côté client ; l'état vient du
+                      proxy.
+                    </p>
                     <div>
                       <Button variant="ghost" onClick={() => onNavigate("clipboard")}>
                         Voir les politiques presse-papiers
@@ -237,7 +359,9 @@ export function ScreenToolbarScreen({ onNavigate }: { onNavigate: (id: RouteId) 
             ) : null}
 
             <p className="hud__metrics">
-              1920 × 1080 · 412 images · 3,8 Mo reçus — mesurés par le navigateur (simulé)
+              {metricsAvailable
+                ? `RTT ${active.latencyMs} ms · ${active.fps} i/s · ${active.bitrateMbps} Mbit/s · Qualité ${active.quality} — fournis par le proxy (simulé)`
+                : "RTT · FPS · débit · qualité : Indisponible — non fournis par le proxy (simulé)"}
             </p>
           </div>
 
@@ -279,6 +403,24 @@ export function ScreenToolbarScreen({ onNavigate }: { onNavigate: (id: RouteId) 
             <Switch checked={expiryNear} onChange={(event) => setExpiryNear(event.target.checked)} />
             Expiration proche (simulée) — empêche le repli
           </label>
+          <label className="switch-row">
+            <Switch checked={proxyMetrics} onChange={(event) => setProxyMetrics(event.target.checked)} />
+            Le proxy fournit les métriques (sinon « Indisponible »)
+          </label>
+          <div className="hud-state">
+            <Label htmlFor="hud-connection">État de connexion</Label>
+            <Select
+              id="hud-connection"
+              value={connectionState}
+              onChange={(event) => setConnectionState(event.target.value as ConnectionState)}
+            >
+              {(Object.keys(CONNECTION_LABEL) as ConnectionState[]).map((key) => (
+                <option key={key} value={key}>
+                  {CONNECTION_LABEL[key]}
+                </option>
+              ))}
+            </Select>
+          </div>
           <div className="hud-state">
             <Label htmlFor="hud-state">État du HUD</Label>
             <span id="hud-state" className="secondary" role="status">
@@ -304,6 +446,7 @@ export function ScreenToolbarScreen({ onNavigate }: { onNavigate: (id: RouteId) 
               onClick={() => {
                 setTerminated(true);
                 setClosed(true);
+                setConnectionState("terminated");
                 setConfirmOpen(false);
               }}
             >
@@ -312,7 +455,9 @@ export function ScreenToolbarScreen({ onNavigate }: { onNavigate: (id: RouteId) 
           </>
         }
       >
-        <p className="secondary small">L'écran sera fermé et l'action inscrite à l'audit.</p>
+        <p className="secondary small">
+          L'écran sera fermé et l'action inscrite à l'audit. Le succès n'est affiché qu'après confirmation du serveur.
+        </p>
       </Modal>
 
       {terminated ? (

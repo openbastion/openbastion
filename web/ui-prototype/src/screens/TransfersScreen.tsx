@@ -3,7 +3,7 @@ import { Badge, Button, Callout, Progress, Surface } from "../design/ui";
 import { FileTransfer } from "../design/icons";
 import { PageHeader } from "../components/PageHeader";
 
-type TransferStatus = "idle" | "sending" | "unconfirmed" | "refused";
+type TransferStatus = "idle" | "sending" | "unconfirmed" | "refused" | "cancelled";
 
 interface SimulatedFile {
   id: string;
@@ -129,11 +129,29 @@ export function TransfersScreen() {
                 <p className="secondary small" role="status">
                   Envoi simulé — {progress} % — en attente de l'accusé serveur.
                 </p>
+                <div className="row">
+                  <Button
+                    variant="ghost"
+                    onClick={() => {
+                      setProgress(0);
+                      setStatus("cancelled");
+                    }}
+                  >
+                    Annuler le transfert (simulé)
+                  </Button>
+                </div>
                 <Callout tone="info">
                   La progression est une animation locale. Aucun octet ne circule et aucun accusé n'est attendu d'un
                   serveur.
                 </Callout>
               </>
+            ) : null}
+
+            {status === "cancelled" ? (
+              <Callout tone="warning" role="status">
+                Transfert annulé par l'opérateur (simulé) — aucun accusé serveur n'a été reçu ; le résultat reste
+                inconnu jusqu'à vérification de la liste.
+              </Callout>
             ) : null}
 
             {status === "unconfirmed" ? (
@@ -164,7 +182,7 @@ export function TransfersScreen() {
         <div className="stack-sm">
           <h2 className="surface__title">États attendus</h2>
           <ul className="bullet-list">
-            <li>Préparation puis envoi : progression affichée, actions concurrentes désactivées.</li>
+            <li>Préparation puis envoi : progression affichée, actions concurrentes désactivées, annulation possible.</li>
             <li>Refus : taille ou quota — motif dit à l'opérateur, la session continue, le refus est audité.</li>
             <li>Résultat inconnu : pas d'accusé serveur — jamais présenté comme un succès.</li>
             <li>Succès : uniquement après confirmation du backend (hors maquette).</li>

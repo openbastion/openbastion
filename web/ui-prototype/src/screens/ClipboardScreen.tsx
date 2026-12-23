@@ -1,9 +1,27 @@
 import { useState } from "react";
-import { Badge, Button, Callout, Label, Surface, Switch, Textarea } from "../design/ui";
+import { Badge, Button, Callout, Label, Select, Surface, Switch, Textarea } from "../design/ui";
 import { Copy } from "../design/icons";
 import { PageHeader } from "../components/PageHeader";
 
 const MAX_CHARACTERS = 32768;
+
+type DlpMode = "both" | "upload" | "download" | "off";
+
+const DLP_MODE_LABEL: Record<DlpMode, string> = {
+  both: "Bidirectionnel",
+  upload: "Upload uniquement (vers la cible)",
+  download: "Download uniquement (depuis la cible)",
+  off: "Désactivé",
+};
+
+const OTHER_DLP_CONTROLS = [
+  { id: "files", label: "Transferts de fichiers", state: "Refusé par politique", tone: "danger" as const },
+  { id: "audio", label: "Audio", state: "Non pris en charge", tone: "neutral" as const },
+  { id: "printers", label: "Imprimantes", state: "Refusé par politique", tone: "danger" as const },
+  { id: "screenshot", label: "Capture d'écran", state: "Autorisée", tone: "ok" as const },
+  { id: "drives", label: "Lecteurs / disques", state: "Non pris en charge", tone: "neutral" as const },
+  { id: "usb", label: "USB", state: "Non pris en charge", tone: "neutral" as const },
+];
 
 const SIMULATED_HISTORY = [
   { id: "clip_01", direction: "depuis la cible", at: "21:41:12", size: "128 octets", fingerprint: "3f9a…c2e1" },
@@ -28,6 +46,16 @@ export function ClipboardScreen() {
     setCopyState("idle");
   }
 
+  const dlpMode: DlpMode = toTarget && fromTarget ? "both" : toTarget ? "upload" : fromTarget ? "download" : "off";
+
+  function changeMode(next: DlpMode) {
+    setToTarget(next === "both" || next === "upload");
+    setFromTarget(next === "both" || next === "download");
+    setChanged(true);
+    setSendState("idle");
+    setCopyState("idle");
+  }
+
   return (
     <div className="screen">
       <PageHeader
@@ -39,6 +67,31 @@ export function ClipboardScreen() {
           "Chaque transfert est enregistré, chiffré avec la session, et audité avant d'être livré : un transfert non enregistré n'a pas lieu.",
         ]}
       />
+
+      <Surface aria-label="Mode DLP de la session">
+        <div className="filter-grid">
+          <div className="field">
+            <Label htmlFor="clipboard-dlp-mode">Mode DLP (presse-papiers)</Label>
+            <Select
+              id="clipboard-dlp-mode"
+              value={dlpMode}
+              onChange={(event) => changeMode(event.target.value as DlpMode)}
+            >
+              {(Object.keys(DLP_MODE_LABEL) as DlpMode[]).map((mode) => (
+                <option key={mode} value={mode}>
+                  {DLP_MODE_LABEL[mode]}
+                </option>
+              ))}
+            </Select>
+          </div>
+          <div className="field">
+            <p className="hint">
+              Le mode effectif vient du serveur et du proxy ; il se règle par l'API des politiques, après confirmation
+              et audit. Les deux droits ci-dessous détaillent le sens du flux.
+            </p>
+          </div>
+        </div>
+      </Surface>
 
       <Surface aria-label="Droits du presse-papiers">
         <div className="stack-sm">
@@ -182,6 +235,23 @@ export function ClipboardScreen() {
               </Callout>
             )}
           </div>
+        </div>
+      </Surface>
+
+      <Surface aria-label="Autres contrôles DLP">
+        <div className="stack-sm">
+          <h2 className="surface__title">Autres contrôles DLP (simulés)</h2>
+          <ul className="bullet-list">
+            {OTHER_DLP_CONTROLS.map((control) => (
+              <li key={control.id}>
+                {control.label} — <Badge tone={control.tone}>{control.state}</Badge>
+              </li>
+            ))}
+          </ul>
+          <p className="hint">
+            Chaque contrôle indique son état effectif ; une option refusée ou non prise en charge ne peut pas être
+            réactivée côté client.
+          </p>
         </div>
       </Surface>
 

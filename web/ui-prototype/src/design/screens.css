@@ -4,13 +4,8 @@
 .filter-grid {
   display: grid;
   gap: 0.75rem;
-}
-
-@media (min-width: 700px) {
-  .filter-grid {
-    grid-template-columns: 12rem minmax(0, 1fr) 14rem;
-    align-items: end;
-  }
+  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  align-items: end;
 }
 
 .session-cards {
@@ -57,6 +52,13 @@
   color: var(--muted);
 }
 
+.session-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  justify-content: flex-end;
+}
+
 @media (min-width: 760px) {
   .session-cards {
     display: none;
@@ -83,6 +85,18 @@
   align-items: center;
   gap: 0.4rem;
   font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.inspect-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.inspect-foot-note {
+  margin-right: auto;
+  font-size: 0.74rem;
   color: var(--muted);
 }
 
@@ -384,6 +398,28 @@
   border-radius: 50%;
   transform: translate(-50%, -50%);
   transition: transform var(--dur-fast) var(--ease-spring), box-shadow var(--dur-fast);
+}
+
+.replay-gap {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: repeating-linear-gradient(
+    135deg,
+    transparent 0 4px,
+    var(--warn-soft) 4px 8px
+  );
+  border-left: 1px dashed var(--warn);
+  border-right: 1px dashed var(--warn);
+  pointer-events: none;
+}
+
+.legend__gap {
+  background: repeating-linear-gradient(
+    135deg,
+    transparent 0 2px,
+    var(--warn) 2px 4px
+  );
 }
 
 .marker:hover {
