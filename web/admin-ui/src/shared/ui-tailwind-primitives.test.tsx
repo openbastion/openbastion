@@ -407,8 +407,8 @@ describe("form, feedback, surface, overlay, navigation, content, page and screen
       if (/(?<!data-slot=)(["'` ]|_\.)(settings-(tabs|layout|column|fields(--single)?|field|inline-note|inline-fact|footnote|promo-body|toggle|toggle-copy|facts-inline)|reference-switch(-knob)?)(["'` ]|\]|\$)/.test(text)) converted.push(file);
       // The mockup's tables (family 29): utilities of shared/ui/reference-classes.ts (referenceMockTableClass).
       if (/(["'` ]|_\.)(account-table|session-history-table|audit-journal-table)(["'` ]|\]|\$)/.test(text)) converted.push(file);
-      // The mockup's simulated elements and the route's error state (family 30): utilities of
-      // pages/mockup/mockup-classes.ts and app/shell-classes.ts; their headings' and fields' ids are not classes.
+      // The mockup's simulated elements, gone since (ADR-0195), and the route's error state (family 30):
+      // utilities of app/shell-classes.ts; headings' and fields' ids are not classes.
       if (/(?<!(\bid|aria-labelledby|htmlFor)=)(["'` ]|_\.)(simulated-(panel(-heading|-note|-actions)?|badge|muted|origin|sessions-table|event(-list|-top|-details)?|drawer(-facts)?|stream|activity|dialog-actions)|route-error)(["'` ]|\]|\$)/.test(text)) converted.push(file);
       // The audit screen's panels, recommendations card and link, and the journal's unavailable row (family 31):
       // utilities of pages/audit/audit-classes.ts; the hooks without a rule (`audit-tabs`, `audit-journal`) are

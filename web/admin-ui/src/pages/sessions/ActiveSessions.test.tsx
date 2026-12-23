@@ -57,6 +57,19 @@ describe("Active sessions in the live workspace (ADR-0198)", () => {
     });
   });
 
+  it("shows no simulated session next to the real ones (ADR-0195)", async () => {
+    const { api } = fakeApi({
+      "GET /sessions": { body: pending },
+      "GET /sessions/search": { body: { sessions: [active], next: "" } },
+    });
+    renderSessions(api, false);
+
+    expect(await screen.findByText("sess_active_1")).toBeTruthy();
+    expect(screen.queryByText("Données simulées")).toBeNull();
+    expect(screen.queryByText(/^sim_/)).toBeNull();
+    expect(screen.queryByRole("button", { name: /session admin|Prise en main/ })).toBeNull();
+  });
+
   it("resolves a full 50-session page with exactly one bounded directory request", async () => {
     const sessions = Array.from({ length: 50 }, (_, index) => ({ ...active, id: `sess_active_${index}`, requestedBy: `user_${index}` }));
     const { api, calls } = fakeApi({

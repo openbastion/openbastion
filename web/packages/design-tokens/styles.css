@@ -211,8 +211,7 @@
    accent identifiers, mono badges) and the monospace stack are utilities of
    shared/ui/reference-classes.ts (referenceMockTableClass, ADR-0167, family 29). */
 
-/* The simulated mockup elements (ADR-0164) are utilities of pages/mockup/mockup-classes.ts, and the
-   route's error state is a utility of app/shell-classes.ts (ADR-0167, family 30). */
+/* The route's error state is a utility of app/shell-classes.ts (ADR-0167, family 30). */
 
 /* The remote screen when it fills the display is a utility of @openbastion/ui
    (lib/remote-screen-classes.ts), and the workspace of the remote screens, tabs, panels and

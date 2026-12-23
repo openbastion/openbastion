@@ -7875,6 +7875,14 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Changé** : 1500 s dans `postgres.yml` et `make test-integration`. Le reste du job prend environ 9 minutes, sous sa limite de 45.
 - **Non fait** : la suite n'est pas raccourcie. Les parcours `TestPostgresFlow` et `TestScreenFlow` passent deux fois dans ce job, par `make test-postgres` puis par la suite complète (environ 5 minutes).
 
+## 23 décembre 2026 — Plus d'écran simulé en production (ADR-0195)
+
+- **Livré** : ADR-0195 accepté, ADR-0164 remplacé. Les sessions et les événements d'audit fictifs sont supprimés, sans construction de démonstration (choix du propriétaire). `npm run build` relit tout `dist/` et échoue s'il en trouve.
+- **Rouge constaté avant** : le script et les styles de production contenaient les données, les textes et les classes simulés.
+- **Corrigé au passage** : le journal d'audit, illisible, affirmait « Aucun événement(s) » en pied de tableau.
+- **Constat sur GAP-015** : la liste réelle des sessions actives existait déjà (ADR-0198). Il n'en reste que la terminaison groupée ; l'ADR-0224 n'est qu'un paragraphe d'analyse, à écrire.
+- **Non rejoué ici** : les parcours Playwright contre une pile en marche, faute de Docker, et la construction de l'image, que la CI fait.
+
 ## 23 décembre 2026 — Le journal d'audit se lit par l'API (ADR-0212, partie serveur de GAP-016)
 
 - **Livré** : `GET /audit/events` et `GET /audit/events/{eventId}`, sous `audit:journal:read` sur `audit:journal:all`. L'Audit Service vérifie la chaîne et les archives, écrit la lecture au nom du lecteur, puis répond. La limite d'API notée plus haut (« la Gateway n'enregistre aucune route correspondante ») est donc fermée.
@@ -7884,5 +7892,13 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
   - mois archivés sur PostgreSQL réel : archive retirée ou événement altéré, `503` sans aucun événement ;
   - 70 mutations, toutes détectées.
 - **Mesuré** (conteneur cloud à 4 cœurs, PostgreSQL 16 local) : 0,39 à 0,51 s par lecture sur 100 000 événements, 9 lectures.
-- **Limites** : l'Admin UI ne lit pas encore ce journal. Les refus `403` ne sont pas audités. Le nom saisi lors d'une connexion refusée n'est pas montré : un auditeur voit une force brute, pas l'identifiant visé. Le coût croît avec tout l'historique, pas avec la fenêtre.
+- **Limites** : ~~l'Admin UI ne lit pas encore ce journal~~ (fermé, section suivante). Les refus `403` ne sont pas audités. Le nom saisi lors d'une connexion refusée n'est pas montré : un auditeur voit une force brute, pas l'identifiant visé. Le coût croît avec tout l'historique, pas avec la fenêtre.
 - **Non rejoué ici, faute de Docker** : la pile Compose et le seed du sandbox Base44.
+
+## 23 décembre 2026 — L'onglet Journal de l'Admin UI lit le vrai journal (ADR-0212, GAP-016 fermé)
+
+- **Livré** : l'onglet Journal d'Audit & conformité lit `GET /audit/events` (période, action, acteur, pages) et `GET /audit/events/{eventId}` (signature) pour qui a `audit:journal:read`. Une réponse qui n'a pas la forme du contrat n'est pas affichée.
+- **Vérifié** : 23 mutations de l'onglet, toutes détectées ; rendu contrôlé dans Chromium sur des réponses d'API fictives, en 1440 et 390 px.
+- **Retiré** : la recherche libre et l'export CSV, désactivés et sans contrat.
+- **Limites** : l'acteur est montré par son identifiant ; l'heure est en UTC ; changer d'onglet puis revenir relit une page, donc écrit un événement.
+- **Non rejoué ici, faute de Docker** : les parcours Playwright de `e2e/` contre une pile en marche, dont celui du compte `auditor`.
