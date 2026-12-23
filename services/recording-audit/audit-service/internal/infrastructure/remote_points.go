@@ -1,8 +1,10 @@
 package infrastructure
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
+	"crypto/sha256"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -21,75 +23,129 @@ import (
 const MaxPointBytes = 4096
 
 const (
-	pointPrefix = "points/v1/"
-	maxListed   = objectlock.MaxListedVersions // beyond, a refusal, never a partial list
-	maxVersions = 10_000                       // versions of one number
+	pointPrefix   = "points/v1/"
+	archivePrefix = "archives/v1/"
+	maxListed     = objectlock.MaxListedVersions // beyond, a refusal, never a partial list
+	maxVersions   = 10_000                       // versions of one number
 )
 
-var pointKey = regexp.MustCompile(`^points/v1/([0-9]{20})\.json$`)
+// The point of an archive is named so, so that the last one is found without reading months of heads.
+var pointKey = regexp.MustCompile(`^points/v1/([0-9]{20})(\.archive)?\.json$`)
 
-func pointObjectKey(sequence uint64) string {
+func pointObjectKey(sequence uint64, archive bool) string {
+	if archive {
+		return fmt.Sprintf("%s%020d.archive.json", pointPrefix, sequence)
+	}
 	return fmt.Sprintf("%s%020d.json", pointPrefix, sequence)
+}
+
+// ValidArchiveKey says whether key is the one an S3PointStore gives the copy of an archive.
+func ValidArchiveKey(key string) bool {
+	name, ok := strings.CutPrefix(key, archivePrefix)
+	return ok && archiveName.MatchString(name)
 }
 
 // ValidPointKey says whether key is one an S3PointStore writes.
 func ValidPointKey(key string) bool {
-	_, ok := pointSequence(key)
+	_, _, ok := pointSequence(key)
 	return ok
 }
 
-func pointSequence(key string) (uint64, bool) {
+func pointSequence(key string) (n uint64, archive, ok bool) {
 	m := pointKey.FindStringSubmatch(key)
 	if m == nil {
-		return 0, false
+		return 0, false, false
 	}
 	n, err := strconv.ParseUint(m[1], 10, 64)
-	return n, err == nil && n > 0
+	return n, m[2] != "", err == nil && n > 0
 }
 
-// S3PointStore keeps the signed checkpoints of the chain in a bucket whose objects cannot be
-// deleted before the end of their retention (ADR-0230).
-type S3PointStore struct{ *objectlock.Store }
+// S3PointStore keeps the signed checkpoints of the chain, and the copies of its archives, in a bucket
+// whose objects cannot be deleted before the end of their retention (ADR-0230).
+type S3PointStore struct {
+	*objectlock.Store                   // the points
+	Archives          *objectlock.Store // the same bucket, for objects of the size of an archive
+}
 
-func (s S3PointStore) Put(ctx context.Context, sequence uint64, content []byte) error {
-	_, err := s.Store.Put(ctx, pointObjectKey(sequence), content)
+func (s S3PointStore) Put(ctx context.Context, sequence uint64, archive bool, content []byte) error {
+	_, err := s.Store.Put(ctx, pointObjectKey(sequence, archive), content)
 	return err
+}
+
+// KeepArchive writes the copy and reads that very version back. A version that already holds these
+// bytes is enough: each one written stays until the end of its retention.
+func (s S3PointStore) KeepArchive(ctx context.Context, name string, content []byte) error {
+	key := archivePrefix + name
+	versions, err := s.Archives.ListVersionsForKey(ctx, key, maxVersions)
+	if err != nil {
+		return err
+	}
+	for _, v := range versions {
+		if v.IsDeleteMarker || v.Size != int64(len(content)) {
+			continue
+		}
+		there, err := s.Archives.Get(ctx, key, v.VersionID)
+		if err != nil {
+			return err
+		}
+		if bytes.Equal(there, content) {
+			return nil
+		}
+	}
+	version, err := s.Archives.Put(ctx, key, content)
+	if err != nil {
+		return err
+	}
+	there, err := s.Archives.Get(ctx, key, version)
+	if err != nil {
+		return err
+	}
+	if !bytes.Equal(there, content) {
+		return fmt.Errorf("the copy of %s does not read back as written", name)
+	}
+	return nil
 }
 
 // Sequences lists the whole series: 1 000 versions a request, 105 000 points a year at one every
 // 300 s. An object whose name is not a checkpoint's is ignored: this store writes none.
-func (s S3PointStore) Sequences(ctx context.Context) ([]uint64, error) {
+func (s S3PointStore) Sequences(ctx context.Context) (all, archives []uint64, err error) {
 	versions, err := s.ListVersions(ctx, pointPrefix, maxListed)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	var out []uint64
 	for _, v := range versions {
-		if n, ok := pointSequence(v.Key); ok {
-			out = append(out, n)
+		if n, archive, ok := pointSequence(v.Key); ok {
+			all = append(all, n)
+			if archive {
+				archives = append(archives, n)
+			}
 		}
 	}
-	slices.Sort(out)
-	return slices.Compact(out), nil
+	return ascending(all), ascending(archives), nil
 }
 
-// Versions reads every version of one number. What a delete marker hides is read all the same.
+func ascending(numbers []uint64) []uint64 {
+	slices.Sort(numbers)
+	return slices.Compact(numbers)
+}
+
+// Versions reads every version of one number, under either name. What a delete marker hides is read
+// all the same.
 func (s S3PointStore) Versions(ctx context.Context, sequence uint64) ([][]byte, error) {
-	key := pointObjectKey(sequence)
-	versions, err := s.ListVersionsForKey(ctx, key, maxVersions)
+	versions, err := s.ListVersions(ctx, fmt.Sprintf("%s%020d.", pointPrefix, sequence), maxVersions)
 	if err != nil {
 		return nil, err
 	}
 	var out [][]byte
 	for _, v := range versions {
-		if v.IsDeleteMarker {
+		if v.IsDeleteMarker || !ValidPointKey(v.Key) {
 			continue
 		}
 		if v.Size > MaxPointBytes {
 			out = append(out, nil)
 			continue
 		}
-		content, err := s.Get(ctx, key, v.VersionID)
+		content, err := s.Get(ctx, v.Key, v.VersionID)
 		if err != nil {
 			return nil, err
 		}
@@ -99,17 +155,23 @@ func (s S3PointStore) Versions(ctx context.Context, sequence uint64) ([][]byte, 
 }
 
 // DirPointReader reads a copy of the checkpoints: files named as the objects are,
-// <number on 20 digits>.json, at any depth. Another version of a number, if the copy has some, is
-// <number on 20 digits>.json.<anything>.
-type DirPointReader struct{ files map[uint64][]string }
+// <number on 20 digits>.json or .archive.json, and audit-YYYY-MM.jsonl, at any depth. Another
+// version of an object, if the copy has some, has the same name followed by .<anything>.
+type DirPointReader struct {
+	files    map[uint64][]string
+	archives map[string][]string
+}
 
-var pointFile = regexp.MustCompile(`^([0-9]{20})\.json(\..+)?$`)
+var (
+	pointFile   = regexp.MustCompile(`^([0-9]{20})(?:\.archive)?\.json(\..+)?$`)
+	archiveFile = regexp.MustCompile(`^(audit-[0-9]{4}-[0-9]{2}\.jsonl)(\..+)?$`)
+)
 
 func NewDirPointReader(dir string) (*DirPointReader, error) {
 	if dir == "" || !filepath.IsAbs(dir) {
 		return nil, errors.New("the directory of the checkpoints must be an absolute path")
 	}
-	r := &DirPointReader{files: map[uint64][]string{}}
+	r := &DirPointReader{files: map[uint64][]string{}, archives: map[string][]string{}}
 	err := filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err
@@ -121,6 +183,9 @@ func NewDirPointReader(dir string) (*DirPointReader, error) {
 			}
 			r.files[n] = append(r.files[n], path)
 		}
+		if m := archiveFile.FindStringSubmatch(d.Name()); m != nil {
+			r.archives[m[1]] = append(r.archives[m[1]], path)
+		}
 		return nil
 	})
 	if err != nil {
@@ -129,13 +194,33 @@ func NewDirPointReader(dir string) (*DirPointReader, error) {
 	return r, nil
 }
 
-func (r *DirPointReader) Sequences(context.Context) ([]uint64, error) {
+// Find returns the events of the copy of the archive whose SHA-256 is sum, nil if there is none.
+func (r *DirPointReader) Find(ctx context.Context, name string, sum []byte) ([]*domain.Event, error) {
+	for _, path := range r.archives[name] {
+		if info, err := os.Stat(path); err != nil {
+			return nil, err
+		} else if info.Size() > MaxArchiveBytes {
+			continue // no archive this service signs is as large
+		}
+		raw, err := readArchiveFile(path, name)
+		if err != nil {
+			return nil, err
+		}
+		if got := sha256.Sum256(raw); !bytes.Equal(got[:], sum) {
+			continue
+		}
+		events, _, err := parseArchive(ctx, name, raw)
+		return events, err
+	}
+	return nil, nil
+}
+
+func (r *DirPointReader) Sequences(context.Context) (all, archives []uint64, err error) {
 	out := make([]uint64, 0, len(r.files))
 	for n := range r.files {
 		out = append(out, n)
 	}
-	slices.Sort(out)
-	return out, nil
+	return ascending(out), nil, nil
 }
 
 func (r *DirPointReader) Versions(_ context.Context, sequence uint64) ([][]byte, error) {

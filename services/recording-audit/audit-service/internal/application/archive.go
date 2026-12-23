@@ -20,7 +20,9 @@ type Archiver interface {
 	// the archive as read back. An archive of that name that already holds exactly these
 	// events is not an error; one that holds anything else is.
 	Write(ctx context.Context, name string, events []*domain.Event) ([]byte, error)
-	// Sum returns the SHA-256 of the archive `name` as it is now.
+	// Content returns the bytes of the archive `name`; an absent one is fs.ErrNotExist.
+	Content(ctx context.Context, name string) ([]byte, error)
+	// Sum returns the SHA-256 of the archive `name` as it is now; an absent one is fs.ErrNotExist.
 	Sum(ctx context.Context, name string) ([]byte, error)
 	// Read returns the immutable events encoded in the archive, in order.
 	Read(ctx context.Context, name string) ([]*domain.Event, []byte, error)
@@ -53,6 +55,9 @@ func (s *AuditService) ArchiveDue(ctx context.Context) ([]string, error) {
 	}
 	s.archive.mu.Lock()
 	defer s.archive.mu.Unlock()
+	if err := s.secureEarlierArchives(ctx); err != nil {
+		return nil, err
+	}
 	var done []string
 	for {
 		name, err := s.archiveOne(ctx)
@@ -64,6 +69,11 @@ func (s *AuditService) ArchiveDue(ctx context.Context) ([]string, error) {
 		}
 		done = append(done, name)
 	}
+}
+
+func sha256Of(content []byte) []byte {
+	sum := sha256.Sum256(content)
+	return sum[:]
 }
 
 func refused(format string, args ...any) error {
@@ -151,6 +161,10 @@ func (s *AuditService) archiveOne(ctx context.Context) (string, error) {
 		FirstID: segment[0].ID, PrevHash: segment[0].PrevHash,
 		LastID: last.ID, LastHash: last.Hash, LastVersion: last.HashVersion,
 		AnchorsCovered: covered, At: s.now().UTC().Truncate(time.Microsecond), KeyID: s.keys.current,
+	}
+	// Off this host and signed before anything here says that the month may go (ADR-0230 §4).
+	if err := s.secureArchive(ctx, c, segment); err != nil {
+		return "", refused("securing %s off this host: %w", name, err)
 	}
 	c.MAC = checkpointMAC(s.keys.keys[s.keys.current], c)
 	if err := s.anchors.AppendCheckpoint(ctx, c); err != nil {
