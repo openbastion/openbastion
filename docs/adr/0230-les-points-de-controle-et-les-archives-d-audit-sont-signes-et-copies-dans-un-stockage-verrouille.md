@@ -1,6 +1,6 @@
 # ADR-0230 — Les points de contrôle et les archives d'audit sont signés par Transit et copiés dans un stockage verrouillé
 
-**Statut** `Proposé` · 23 décembre 2026. Rédigé à la demande du propriétaire ; aucun code avant son accord. Quatre questions lui reviennent, en fin de document.
+**Statut** `Accepté` · 23 décembre 2026 · accepté par le propriétaire du projet le même jour (« Accepter ADR-0230 »), avec les quatre propositions en fin de document. Mise en œuvre non commencée.
 
 **Contexte** — GAP-005. ADR-0219 verrouille les enregistrements vidéo et exclut les archives d'audit et le fichier d'ancres. Pour ceux-là, ADR-0028 et ADR-0032 demandent un support en ajout seul, sans le fournir.
 
@@ -114,9 +114,9 @@ sequenceDiagram
 - **Un service de signature séparé** : l'hôte de l'Audit Service lui dicterait quand même quoi signer, pour un microservice de plus.
 - **Bloquer l'audit si la publication échoue** : une panne de stockage couperait toutes les sessions.
 
-**À décider par le propriétaire**
+**Décidé par le propriétaire le 23 décembre 2026** : les quatre propositions sont retenues.
 
-| Question | Proposition |
+| Question | Proposition retenue |
 |---|---|
 | Copier aussi les archives, et non les seuls points de contrôle ? | oui ; sans elles, une suppression se voit mais ne se répare pas |
 | Accepter `minio-go` dans l'Audit Service ? Il est déjà dans le Video Recorder ; le client S3 passerait dans un `pkg/` commun | oui ; signer soi-même des requêtes S3 serait du code de sécurité maison |

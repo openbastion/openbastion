@@ -7921,7 +7921,7 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Limite** : une case est cochable dès que l'appelant peut terminer sur un compte au moins ; un compte non couvert répond « Refusée » après l'envoi.
 - **Non rejoué ici, faute de Docker** : l'écran contre une pile en marche, et les parcours Playwright de `e2e/`.
 
-## 23 décembre 2026 — ADR-0230 rédigé, en attente de décision (GAP-005)
+## 23 décembre 2026 — ADR-0230 accepté (GAP-005)
 
-- **Proposé, aucun code** : points de contrôle signés en Ed25519 par Transit et copiés, avec les archives d'audit, dans un bucket Object Lock Compliance ; vérifiables sans la clé de chaîne.
+- **Accepté le même jour, aucun code encore** : points de contrôle signés en Ed25519 par Transit et copiés, avec les archives d'audit, dans un bucket Object Lock Compliance ; vérifiables sans la clé de chaîne.
 - **Mesuré par une sonde non livrée** : tronquer ensemble la base et le fichier d'ancres, sans la clé, passe `verify-chain`, avant comme après un redémarrage. Tronquer la base seule est refusé.
