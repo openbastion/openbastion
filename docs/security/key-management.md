@@ -59,6 +59,25 @@ chmod 600 vault-transit.role-id vault-transit.secret-id
 
 Le service se connecte au démarrage (une connexion refusée l'empêche de démarrer), renouvelle son jeton à mi-vie, et **se reconnecte** quand le renouvellement est refusé ou rend moins que la vie qu'avait le jeton — il a atteint `token_max_ttl` : « transit: AppRole: a new token is logged in ». Une connexion qui échoue est retentée au quart du temps restant et dite (« no new token »), le jeton en usage restant valable jusqu'à sa fin. Les deux fichiers sont relus à chaque connexion : pour changer de `secret_id`, écrivez le nouveau dans le fichier. Le jeton précédent n'est pas révoqué : il finit à sa date. Un `secret_id` à usage limité (`secret_id_num_uses`) s'épuise au fil des reconnexions ; un `secret_id` emballé (*response wrapping*) n'est pas déballé par le service.
 
+## La clé qui signe les points de contrôle de l'audit (ADR-0230)
+
+Une clé `ed25519` à part, non exportable, que l'Audit Service fait signer sans jamais la lire :
+
+```sh
+bao write transit/keys/openbastion-audit-points type=ed25519
+bao policy write openbastion-audit-points - <<'EOF'
+path "transit/sign/openbastion-audit-points" { capabilities = ["update"] }
+path "auth/token/lookup-self" { capabilities = ["read"] }
+path "auth/token/renew-self" { capabilities = ["update"] }
+EOF
+bao read -format=json transit/keys/openbastion-audit-points |
+  jq -r '.data.keys | to_entries[] | "\(.key) \(.value.public_key)"' > audit-points.pub
+```
+
+- `audit-points.pub` est `AUDIT_POINT_KEYS_FILE`. Il n'est pas secret, mais **qui le remplace choisit à qui le service fait confiance** : il s'exporte avec un compte d'administrateur, jamais avec le jeton du service, et un auditeur l'obtient sans passer par l'hôte.
+- **Rotation** : `bao write -f transit/keys/openbastion-audit-points/rotate`, puis exporter de nouveau. Sans redémarrage. Entre les deux, aucun point n'est publié, et le journal nomme la version manquante. **Gardez toutes les versions dans le fichier** : les anciens points se vérifient avec la leur.
+- Aucun essai de signature au démarrage : Transit absent n'arrête pas l'audit.
+
 ## Passer de la clé locale à Transit
 
 Rien de ce qui a été chiffré avant ne devient illisible, à condition de garder la clé locale le temps qu'il faut :

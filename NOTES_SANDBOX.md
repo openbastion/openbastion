@@ -7837,7 +7837,8 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Corrigé au passage** : dans deux de ces tests, `defer db.Close()` passait avant `t.Cleanup` ; la purge finale échouait en silence et laissait des sessions signées sous une autre clé, qui faisaient échouer les tests du Broker lancés ensuite sur la même base.
 - **Non rejoué ici, faute de Docker** : les cinq tests d'annuaire (OpenLDAP, Samba).
 - **Windows RDP, non corrigé** : le job « 2022, 16 bpp, sans session, en-US » du run 51283845898 a échoué parce que Notepad n'apparaissait pas à l'écran. La PR ne touche ni `internal/engine` ni `pkg/rdp`, les quatre autres cibles RDP passent, et des jobs Windows échouent aussi sur d'autres branches. La cause côté Windows n'est pas établie.
-- **Windows RDP, passage suivant** (run 51377899403, 2 cibles sur 5 en échec) : `TestRDPWindows_Resize` (job 158739914248), détail au backlog ; sur fr-FR (job 158739914203), l'instabilité B, l'invité ne copiant plus rien vers le partage dès 16:20:58, avant le premier test qui le lit.
+- **Windows RDP, passage suivant** (run 51377899403, 2 cibles sur 5 en échec) : `TestRDPWindows_Resize` (job 158739914248), détail au backlog ; sur fr-FR (job 158739914203), l'invité ne copie plus rien vers le partage dès 16:20:58, avant le premier test qui le lit.
+- **fr-FR, ce n'est pas le gel d'invité de l'instabilité B**, contrairement à ce que dit le message du test : le pouls continue jusqu'à la fin et l'export local tourne encore ; seule la copie vers le partage échoue. Même échec, six tests, sur le run 51386974604 (job 158772038535), avec le `TestRDPWindows_Clipboard` de 2022 32 bpp (job 158772038399). Les deux jobs passent à la relance, sur le même commit. Cause de la perte du partage inconnue ; `export-status.txt`, dans l'artefact du job, porte l'erreur de copie.
 
 ## 22 décembre 2026 — La durée d'une session ordinaire est bornée par le Broker
 
@@ -7960,3 +7961,13 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Trouvé en déplaçant le code** : le contrôle de l'identité du serveur S3 (`S3_TLS_SERVICE`) n'avait aucun test ; il en a un, sur TLS réel.
 - **Vérifié** : 33 mutations, toutes détectées.
 - **Joué en CI seulement, faute de Docker ici** : la signature et la rotation contre un vrai OpenBao, et le verrou sur SeaweedFS.
+
+## 23 décembre 2026 — ADR-0230 : la tête de la chaîne est signée et gardée hors de l'hôte
+
+- **Livré, désactivé par défaut** : points Ed25519 numérotés, signés par Transit, dans un bucket Object Lock ; relus par `verify-chain` et, sans secret, par `audit-service verify-checkpoints`.
+- **Fermé** : tronquer ensemble la base et le fichier d'ancres. Sur processus réels et PostgreSQL, `409` avant et après un redémarrage ; la même coupe sans les points passe encore, et le test le montre.
+- **Trouvé en route** : `pkg/objectlock` refusait un inventaire de plus de 100 000 versions, moins d'un an de points ; la limite passe à un million.
+- **Vérifié** : 58 mutations, 57 détectées ; la dernière est équivalente (elle retire un raccourci : la chaîne serait revérifiée pour rien).
+- **Mesuré** (conteneur de développement, en mémoire) : 6,8 s pour vérifier 105 120 points, soit un an.
+- **Limites** : les archives ne sont ni copiées ni signées, et le service refuse de démarrer avec les deux fonctions ; la pile Compose ne les propose pas (elle n'a pas de Transit pour l'Audit Service, et son SeaweedFS est sur le même hôte) ; ce qui suit le dernier point reste tronquable.
+- **Joué en CI seulement, faute de Docker ici** : le vrai SeaweedFS et le vrai OpenBao. **Non essayées** : les commandes `aws` et `bao` de la documentation.

@@ -52,5 +52,5 @@ tools/sbx/                       worktree et microVM sbx par agent (sbx-env.sh, 
 
 Une page de la documentation n'existe que si son contenu est réel ; ce qui est prévu est listé dans le `README.md` de la section, avec le point de la feuille de route qui le couvre.
 
-- `pkg/objectlock` : client S3 d'un bucket verrouillé (ADR-0219, ADR-0230), seul paquet qui importe `minio-go`.
+- `pkg/objectlock` : client S3 d'un bucket verrouillé (ADR-0219, ADR-0230), utilisé par le Video Recorder et l'Audit Service ; seul paquet qui importe `minio-go`, hors tests.
 - `pkg/tlspin` : primitives de pinning TLS des cibles ; la configuration pin-only est disponible uniquement dans les builds `development`.

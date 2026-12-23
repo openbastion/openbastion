@@ -59,6 +59,9 @@ type AuditService struct {
 	// what an anchor names, rather than what the store says at the time of the anchor.
 	tip *domain.Event
 
+	// remote publishes signed heads of the chain off this host (ADR-0230); nil = none.
+	remote *remotePoints
+
 	// archive moves verified months out of the database (ADR-0032); nil = never.
 	archive *archiving
 
@@ -235,6 +238,15 @@ func (s *AuditService) EmitEventAsWithDetails(ctx context.Context, emitter, acto
 // the runnable form of "toute altération rétroactive... devient
 // détectable" (docs/architecture/data-architecture.md §4, docs/security/audit-integrity.md) — not just a design claim.
 func (s *AuditService) VerifyChain(ctx context.Context) error {
+	if r := s.remote; r != nil {
+		// A chain is vouched for only against the remote points (ADR-0230): not read, no verdict.
+		r.op.Lock()
+		err := r.load(ctx)
+		r.op.Unlock()
+		if err != nil {
+			return err
+		}
+	}
 	_, err := s.verifiedRetained(ctx)
 	return err
 }
@@ -248,8 +260,18 @@ type verifiedRetainedChain struct {
 }
 
 func (s *AuditService) verifiedRetained(ctx context.Context) (*verifiedRetainedChain, error) {
+	var last *domain.RemotePoint
+	var forked error
+	if s.remote != nil {
+		// Not read yet is not an error here: the checkpoint of a recording is an event written after
+		// this verification, and storage that does not answer stops no event (ADR-0230 §5).
+		last, _, forked = s.remote.state()
+	}
 	events, err := s.store.All(ctx)
 	if err != nil {
+		return nil, err
+	}
+	if err := agreesWith(last, forked, events); err != nil {
 		return nil, err
 	}
 	var anchors []domain.Anchor
