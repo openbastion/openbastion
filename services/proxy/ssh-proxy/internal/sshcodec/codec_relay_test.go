@@ -248,7 +248,7 @@ func TestSSHProxy_RealClientThroughRealProxyToRealTarget(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = proxyLn.Close() })
 
-	server := &interfaces.SSHServer{
+	server := &interfaces.SSHServer{Targets: loopbackTargets,
 		HostSigner:  hostSigner,
 		Pending:     pending,
 		Listener:    listener,
@@ -365,7 +365,7 @@ func TestSSHProxy_InteractiveCommandsAreRecordedAndSecretPromptInputIsRedacted(t
 	// This test is about WHAT is captured, not about what happens when capture
 	// fails (see strict_recording_test.go), so it runs best-effort, explicitly.
 	listener.Recording = proxycore.RecordingConfig{Policy: proxycore.RecordingBestEffort, Sink: recorder}
-	server := &interfaces.SSHServer{
+	server := &interfaces.SSHServer{Targets: loopbackTargets,
 		HostSigner: hostSigner, Pending: pending, Listener: listener,
 		DialTimeout: 5 * time.Second,
 	}
@@ -487,7 +487,7 @@ func TestSSHProxy_RejectsClientWithInvalidTicket(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = proxyLn.Close() })
 
-	server := &interfaces.SSHServer{HostSigner: hostSigner, Pending: pending, Listener: listener, DialTimeout: 5 * time.Second}
+	server := &interfaces.SSHServer{Targets: loopbackTargets, HostSigner: hostSigner, Pending: pending, Listener: listener, DialTimeout: 5 * time.Second}
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	go func() { _ = server.Serve(ctx, proxyLn) }()

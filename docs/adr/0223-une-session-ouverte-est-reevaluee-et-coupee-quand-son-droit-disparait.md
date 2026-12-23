@@ -1,6 +1,6 @@
 # ADR-0223 — Une session ouverte est réévaluée, et coupée quand le droit qui l'a ouverte disparaît
 
-**Statut** `Proposé` · 22 décembre 2026. Aucune mise en œuvre avant l'accord du propriétaire. Annoncé sous le numéro provisoire 0222 dans `docs/analysis/`.
+**Statut** `Accepté` · 22 décembre 2026, par le propriétaire. Mise en œuvre non commencée. Annoncé sous le numéro provisoire 0222 dans `docs/analysis/`.
 
 **Contexte** — GAP-014. L'Authorization Service est interrogé une fois, à la création de la session. Ensuite, plus rien ne vérifie le droit du demandeur, et la session vit jusqu'à son échéance ou une terminaison manuelle (ADR-0017, ADR-0018).
 
@@ -89,7 +89,7 @@ sequenceDiagram
 **Conséquences**
 
 - (+) Rien n'est mesuré : non mis en œuvre. Attendu : un droit retiré ferme l'accès en un intervalle au plus, au lieu de l'échéance de la session.
-- (−) **La disponibilité des sessions dépend désormais du control plane** : une panne d'Authorization plus longue que la grâce coupe toutes les sessions ordinaires, y compris au milieu d'une opération sur la cible. C'est le prix du refus par défaut, et la principale décision à prendre ici.
+- (−) **La disponibilité des sessions dépend désormais du control plane** : une panne d'Authorization plus longue que la grâce coupe toutes les sessions ordinaires, y compris au milieu d'une opération sur la cible. C'est le prix du refus par défaut, accepté par le propriétaire.
 - (−) Charge : au moins trois questions par session et par intervalle, soit environ 25 par seconde à 500 sessions et 60 s ; quatre pour une session SSH avec tunnel. Calcul, pas mesure ; regrouper par utilisateur et par compte la réduit.
 - (−) Une politique `deny` trop large coupe des sessions en cours dans l'intervalle : une erreur d'administration devient immédiatement visible.
 - (−) Les rôles d'un compte fédéré restent ceux de sa dernière connexion : un groupe retiré chez le fournisseur n'est pas vu avant (limite d'ADR-0035, GAP-021).
@@ -105,9 +105,9 @@ sequenceDiagram
 - **Pousser les politiques aux proxys** (Werbot) : une deuxième source de décision, contre l'autorité unique d'Authorization.
 - **Raccourcir les sessions** : réduit la fenêtre sans la fermer, et interrompt tout le monde.
 
-**À décider par le propriétaire**
+**Décidé par le propriétaire le 22 décembre 2026**
 
-| Question | Proposition (renversable) |
+| Question | Réponse |
 |---|---|
 | Une panne longue du control plane coupe-t-elle les sessions ordinaires ? | oui, après 5 minutes, avec alerte dès le premier échec |
 | Le break-glass y échappe-t-il ? | oui, il ne cède qu'à un refus |

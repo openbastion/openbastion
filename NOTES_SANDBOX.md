@@ -7853,3 +7853,12 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Numéros** : la série provisoire 0221–0229 de `docs/analysis/` passe à 0222–0230, ADR-0221 étant pris par la restauration vidéo (PR #583, ouverte ce jour).
 - **Relevé en lisant le code** : la rotation du Password Vault et les KDC Kerberos se connectent aussi sans garde d'adresse ; `connect` et l'approbation ne revérifient pas le droit du demandeur ; rien ne remplit `users.disabled_at` ; la désactivation d'un compte privilégié n'écrit pas d'événement d'audit.
 - **Mesuré** : `safeSSHTunnelIP`, exécutée sur 19 adresses, accepte les formes NAT64, 6to4 et IPv4-compatible d'adresses qu'elle refuse en IPv4. ADR-0222 §6 et §11 le ferment.
+- **Acceptés le même jour** par le propriétaire, qui retient les propositions : panne du control plane coupant les sessions ordinaires après 5 minutes (break-glass excepté), perte d'une capacité coupant la session, `100.64.0.0/10` refusé par défaut, Password Vault couvert dans le même incrément. Mise en œuvre non commencée : GAP-013 et GAP-014 restent ouverts.
+
+## 22 décembre 2026 — Garde d'adresse des cibles (ADR-0222, GAP-013 fermé)
+
+- **`pkg/targetdial`** : seule façon de se connecter à une cible, sans dépendance. L'adresse est jugée dans `net.Dialer.Control`, après le DNS. Huit chemins y passent : shell SSH, terminal web, SFTP du navigateur, tunnels, RDP, KDC, VNC, rotation du Vault. Un test de structure refuse tout `net.Dial` ailleurs dans ces arbres.
+- **Rupture** : boucle locale, lien local et `100.64.0.0/10` (Tailscale) sont refusés sans `TARGET_ALLOWED_CIDRS`. C'est écrit dans `docs/deployment/upgrades.md`. Les tests d'intégration la déclarent dans `buildEnv`.
+- **Écart avec le texte de l'ADR** : une exception peut contenir une adresse de métadonnées, qui reste refusée ; sinon `100.64.0.0/10` ne pouvait pas être déclarée.
+- **Fermé au passage** : une version de secret laissée en attente n'est plus jugée sur une cible qui n'a pas été jointe parce que son adresse est refusée.
+- **Vérifié** : 14 mutations détectées, parcours sur huit processus réels avec OpenSSH. Non rejoué ici, faute de Docker : Compose et les cibles FreeRDP et MIT Kerberos réelles.

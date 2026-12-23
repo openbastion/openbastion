@@ -17,7 +17,7 @@ import (
 
 func openPartialSession(t *testing.T, target *fakeRDPDesktop) proxycore.ScreenSession {
 	t.Helper()
-	codec := &RDPCodec{TLSRoots: x509.NewCertPool(), DrawPointer: true, PartialFrames: true,
+	codec := &RDPCodec{Dial: plainDial, TLSRoots: x509.NewCertPool(), DrawPointer: true, PartialFrames: true,
 		openSession: func(context.Context, *proxycore.Credential) (rdpScreenSession, error) { return target, nil }}
 	session, err := codec.Open(context.Background(), rdpTestCredential(t))
 	if err != nil {

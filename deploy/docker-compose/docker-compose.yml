@@ -242,6 +242,9 @@ services:
       DB_POOL_MAX_OPEN_CONNS: ${PASSWORD_VAULT_DB_POOL_MAX_OPEN_CONNS-10}
       DB_POOL_MAX_IDLE_CONNS: ${PASSWORD_VAULT_DB_POOL_MAX_IDLE_CONNS-10}
       KMS_KEY_HEX: ${VAULT_KMS_KEY_HEX:?}
+      # The addresses a target may have (ADR-0222): exceptions to what is refused by default, and more to refuse.
+      TARGET_ALLOWED_CIDRS: ${TARGET_ALLOWED_CIDRS:-}
+      TARGET_DENIED_CIDRS: ${TARGET_DENIED_CIDRS:-}
     volumes:
       - {type: volume, source: pki, target: /pki, read_only: true, volume: {subpath: password-vault}}
     healthcheck:
@@ -457,6 +460,9 @@ services:
       AUDIT_URL: https://audit-service:8082
       RECORDER_URL: https://command-recorder:8087
       RECORDING_POLICY: required
+      # The addresses a target may have (ADR-0222): exceptions to what is refused by default, and more to refuse.
+      TARGET_ALLOWED_CIDRS: ${TARGET_ALLOWED_CIDRS:-}
+      TARGET_DENIED_CIDRS: ${TARGET_DENIED_CIDRS:-}
       SSH_WEB_SFTP_ENABLED: ${SSH_WEB_SFTP_ENABLED:-false}
       SSH_WEB_SFTP_MAX_BYTES_PER_SECOND: ${SSH_WEB_SFTP_MAX_BYTES_PER_SECOND:-1048576}
     # Recording is required: the proxy waits for a recorder that could record (ADR-0008, ADR-0190).
@@ -488,6 +494,9 @@ services:
       VIDEO_RECORDER_GRPC_URL: https://video-recorder:8089
       RDP_VNC_PROXY_PUBLIC_ENDPOINT: rdp-vnc-proxy:8090
       TARGET_TLS_ROOTS_FILE: /run/secrets/screen-target-ca
+      # The addresses a target may have (ADR-0222): exceptions to what is refused by default, and more to refuse.
+      TARGET_ALLOWED_CIDRS: ${TARGET_ALLOWED_CIDRS:-}
+      TARGET_DENIED_CIDRS: ${TARGET_DENIED_CIDRS:-}
       # RDP, here and at the Broker (ADR-0088): on by default since 13 November 2026; "false" at either shuts it.
       RDP_ENABLED: ${RDP_ENABLED:-true}
       # The pointer drawn into each frame, shown and recorded alike (ADR-0091); "false" to leave it out.

@@ -42,7 +42,7 @@ func TestOpenVeNCryptX509PlainFrameAndInput(t *testing.T) {
 	eventsSeen := make(chan struct{})
 	go func() { serverResult <- serveFakeVeNCrypt(t, listener, serverCert, eventsSeen) }()
 
-	client := &Client{Config: Config{Address: listener.Addr().String(), Username: "operator", Password: []byte("vault-password"), TLSFingerprint: pin, TLSRoots: roots, TLSServerName: "target.test", DialTimeout: 3 * time.Second}}
+	client := &Client{Config: Config{Dial: (&net.Dialer{}).DialContext, Address: listener.Addr().String(), Username: "operator", Password: []byte("vault-password"), TLSFingerprint: pin, TLSRoots: roots, TLSServerName: "target.test", DialTimeout: 3 * time.Second}}
 	session, err := client.Open(context.Background())
 	if err != nil {
 		t.Fatalf("Open: %v", err)
@@ -224,7 +224,7 @@ func TestOpenRejectsWrongCertificatePinBeforeAuthentication(t *testing.T) {
 		err = tlsConn.Handshake()
 		serverResult <- err
 	}()
-	cfg := Config{Address: listener.Addr().String(), Username: "operator", Password: []byte("secret"), TLSFingerprint: hex.EncodeToString(wrongSum[:]), TLSRoots: roots, TLSServerName: "target.test", DialTimeout: 3 * time.Second}
+	cfg := Config{Dial: (&net.Dialer{}).DialContext, Address: listener.Addr().String(), Username: "operator", Password: []byte("secret"), TLSFingerprint: hex.EncodeToString(wrongSum[:]), TLSRoots: roots, TLSServerName: "target.test", DialTimeout: 3 * time.Second}
 	if _, err := (&Client{Config: cfg}).Open(context.Background()); err == nil {
 		t.Fatal("target with wrong pin accepted")
 	}
@@ -279,7 +279,7 @@ func TestX509VNCChallengeResponseUsesReversedDESKey(t *testing.T) {
 }
 
 func TestOpenRejectsMissingPinAndUnsupportedTarget(t *testing.T) {
-	c := &Client{Config: Config{Address: "127.0.0.1:5900", Username: "u", Password: []byte("p"), TLSRoots: x509.NewCertPool()}}
+	c := &Client{Config: Config{Dial: (&net.Dialer{}).DialContext, Address: "127.0.0.1:5900", Username: "u", Password: []byte("p"), TLSRoots: x509.NewCertPool()}}
 	if _, err := c.Open(context.Background()); !errors.Is(err, ErrInvalidTarget) {
 		t.Fatalf("missing pin error = %v", err)
 	}

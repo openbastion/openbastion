@@ -127,7 +127,7 @@ const (
 // same pin, roots and name. It returns the protocol the server selected.
 func isolationDial(ctx context.Context, address, pin, name string, roots *x509.CertPool, requested uint32) (*Transport, uint32, error) {
 	if requested == 0 {
-		transport, err := DialHybrid(ctx, TransportConfig{Address: address, TLSFingerprint: pin, TLSRoots: roots, TLSServerName: name, DialTimeout: 10 * time.Second})
+		transport, err := DialHybrid(ctx, TransportConfig{Dial: plainDial, Address: address, TLSFingerprint: pin, TLSRoots: roots, TLSServerName: name, DialTimeout: 10 * time.Second})
 		return transport, protocolHybrid, err
 	}
 	config, err := tlspin.ServerConfig(pin, roots, name)
@@ -384,7 +384,7 @@ func TestEstablishCredSSPDirectNTLMSendsBareNTLM(t *testing.T) {
 				first <- request.NegoTokens[0]
 			}
 		}()
-		transport, err := DialHybrid(context.Background(), TransportConfig{Address: listener.Addr().String(), TLSFingerprint: pin, TLSRoots: roots, TLSServerName: "rdp.test", DialTimeout: time.Second})
+		transport, err := DialHybrid(context.Background(), TransportConfig{Dial: plainDial, Address: listener.Addr().String(), TLSFingerprint: pin, TLSRoots: roots, TLSServerName: "rdp.test", DialTimeout: time.Second})
 		if err != nil {
 			t.Fatal(err)
 		}

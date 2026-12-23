@@ -1,6 +1,6 @@
 # ADR-0222 — Toute connexion vers une cible passe par une garde d'adresse commune, appliquée après la résolution
 
-**Statut** `Proposé` · 22 décembre 2026. Aucune mise en œuvre avant l'accord du propriétaire. Annoncé sous le numéro provisoire 0221 dans `docs/analysis/`, pris depuis par la restauration vidéo.
+**Statut** `Accepté` · 22 décembre 2026, par le propriétaire. Mis en œuvre le même jour (voir la fin de page). Annoncé sous le numéro provisoire 0221 dans `docs/analysis/`, pris depuis par la restauration vidéo.
 
 **Contexte** — GAP-013 (`docs/security/known-limitations.md`). L'adresse d'une cible vient du Vault et son identité est épinglée (ADR-0039, ADR-0048) : le secret ne part donc pas vers un inconnu. Mais la socket, elle, s'ouvre sans contrôle. Un compte dont l'hôte est ou se résout en `127.0.0.1`, `169.254.169.254` ou un service interne fait du proxy un point de sondage.
 
@@ -49,7 +49,7 @@ La garde des tunnels ne peut pas être généralisée telle quelle. Exécutée s
 
 **Conséquences**
 
-- (+) Rien n'est mesuré : non mis en œuvre. Attendu : un seul point de contrôle pour les huit chemins, et le Vault couvert.
+- (+) Un seul point de contrôle pour les huit chemins, Vault et KDC compris ; les mesures sont en fin de page.
 - (−) **Rupture possible à la mise à jour** : une cible jointe par la boucle locale, le lien local ou `100.64.0.0/10` (c'est la plage de Tailscale et de certains opérateurs) est refusée tant qu'une exception n'est pas déclarée. À annoncer dans les notes de version. Les tests d'intégration dont la cible écoute sur `127.0.0.1` devront déclarer l'exception.
 - (−) Les services internes ont des adresses privées : sans `TARGET_DENIED_CIDRS`, ils restent joignables. La garde ne devine pas la topologie, et ne remplace pas la limitation de la sortie réseau (pare-feu, NetworkPolicy).
 - (−) Une exception vaut pour toute l'installation, pas pour un compte.
@@ -64,9 +64,28 @@ La garde des tunnels ne peut pas être généralisée telle quelle. Exécutée s
 - **Un processus tiers qui ouvre seul la socket** (Vauban) : une pièce de plus, pour un contrôle fait au même moment.
 - **Seulement une règle réseau** : reste recommandée, mais n'existe pas partout et n'écrit rien à l'audit.
 
-**À décider par le propriétaire**
+**Décidé par le propriétaire le 22 décembre 2026**
 
-| Question | Proposition (renversable) |
+| Question | Réponse |
 |---|---|
-| `100.64.0.0/10` refusé par défaut ? | oui, comme les tunnels depuis ADR-0204 |
+| `100.64.0.0/10` refusé par défaut ? | oui, comme les tunnels depuis ADR-0204 ; exception par `TARGET_ALLOWED_CIDRS` |
 | Couvrir le Password Vault dans le même incrément ? | oui : c'est le service qui a le plus à perdre |
+
+**Mis en œuvre le 22 décembre 2026**
+
+Le code suit la décision, avec quatre précisions :
+
+- **Une exception qui contient une adresse de métadonnées est acceptée, et cette adresse reste refusée.** Lu à la lettre, le point 7 interdisait de déclarer `100.64.0.0/10`, qui contient `100.100.100.200`, et `169.254.0.0/16`, alors que le point 4 et la réponse du propriétaire le prévoient. Une exception qui recouvre une autre plage du point 3 (`0.0.0.0/0` par exemple), ou qui est exactement une adresse de métadonnées, arrête le démarrage.
+- **Les exceptions ne s'étendent pas aux tunnels.** Leur destination n'est pas la cible : ouvrir la boucle locale aux cibles ne l'ouvre pas à ce qu'un opérateur transfère. `TARGET_DENIED_CIDRS` vaut aussi pour eux.
+- **Pour RDP et VNC, `session.target_refused` ne porte pas le compte** : ce proxy ne le connaît pas. L'événement porte la session, que l'audit du Broker relie au compte.
+- **Sans fonction de connexion, Kerberos répond `ErrRDPKerberos`**, son erreur de configuration, et non `ErrInvalidTarget`.
+
+L'événement `*.target_policy_loaded` est renvoyé jusqu'à ce que l'Audit Service l'accepte, sans retarder le démarrage : ce service peut démarrer après. La garde, elle, est en place dès le début.
+
+**Mesuré**
+
+- Table : chacune des 20 adresses IPv4 refusées, bornes de plage comprises, l'est aussi sous ses formes mappée, compatible, NAT64 (les deux préfixes) et 6to4 ; 20 adresses voisines ou privées restent permises.
+- Terminal SSH, terminal web, SFTP du navigateur, VNC et RDP, chacun pour une adresse littérale et pour un nom, audit disponible ou non : **zéro connexion** reçue par l'écouteur témoin, un événement de refus, et un message sans adresse. De même, sans connexion reçue, pour un KDC, la rotation et la vérification du Vault.
+- Un résolveur DNS qui change de réponse est essayé sur le `Dialer` commun, et non sur chaque chemin : le test de structure garantit que tous passent par lui.
+- Sur huit processus réels, avec le client OpenSSH : session et rotation refusées, zéro connexion à la cible, politique et refus présents à l'audit. Une valeur illisible arrête chacun des trois services.
+- 14 mutations du code, toutes détectées, dont : retirer `Control`, retirer le dépliage IPv6, inverser la priorité des variables, essayer l'adresse suivante, remettre un `net.Dial` dans un proxy.

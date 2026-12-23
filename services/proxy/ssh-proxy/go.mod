@@ -62,3 +62,8 @@ replace github.com/openbastion/openbastion/pkg/terminalstream => ../../../pkg/te
 replace github.com/openbastion/openbastion/pkg/sftpstream => ../../../pkg/sftpstream
 
 replace github.com/openbastion/openbastion/pkg/sshtunnel => ../../../pkg/sshtunnel
+
+// The one way to connect to a target (ADR-0222). A local replace, as for pkg/mtls.
+require github.com/openbastion/openbastion/pkg/targetdial v0.0.0
+
+replace github.com/openbastion/openbastion/pkg/targetdial => ../../../pkg/targetdial

@@ -108,7 +108,7 @@ func TestRDPCodecRejectsMissingTrustMetadataBeforeOpeningTarget(t *testing.T) {
 	cred := rdpTestCredential(t)
 	cred.TLSCertificateSHA256 = ""
 	called := false
-	codec := &RDPCodec{TLSRoots: x509.NewCertPool(), openSession: func(context.Context, *proxycore.Credential) (rdpScreenSession, error) {
+	codec := &RDPCodec{Dial: plainDial, TLSRoots: x509.NewCertPool(), openSession: func(context.Context, *proxycore.Credential) (rdpScreenSession, error) {
 		called = true
 		return nil, errors.New("must not dial")
 	}}
@@ -132,7 +132,7 @@ func TestRDPCodecStreamsFramebufferAndClosesTargetOnCancellation(t *testing.T) {
 	cred := rdpTestCredential(t)
 	pixel := []byte{0x11, 0x22, 0x33, 0xff}
 	target := &fakeRDPDesktop{width: 2, height: 1, updates: []rdp.RDPBitmapUpdate{{Rectangles: []rdp.RDPBitmapRectangle{{X: 1, Y: 0, Width: 1, Height: 1, Pixels: pixel}}}}}
-	codec := &RDPCodec{TLSRoots: x509.NewCertPool(), DesktopWidth: 1920, DesktopHeight: 1080,
+	codec := &RDPCodec{Dial: plainDial, TLSRoots: x509.NewCertPool(), DesktopWidth: 1920, DesktopHeight: 1080,
 		openSession: func(_ context.Context, _ *proxycore.Credential) (rdpScreenSession, error) { return target, nil }}
 	session, err := codec.Open(context.Background(), cred)
 	if err != nil {
@@ -207,7 +207,7 @@ func TestRDPCodecStreamsFramebufferAndClosesTargetOnCancellation(t *testing.T) {
 
 func TestRDPCodecMapsPinMismatchToStableScreenFailure(t *testing.T) {
 	cred := rdpTestCredential(t)
-	codec := &RDPCodec{TLSRoots: x509.NewCertPool(), openSession: func(context.Context, *proxycore.Credential) (rdpScreenSession, error) {
+	codec := &RDPCodec{Dial: plainDial, TLSRoots: x509.NewCertPool(), openSession: func(context.Context, *proxycore.Credential) (rdpScreenSession, error) {
 		return nil, rdp.ErrTLSVerification
 	}}
 	_, err := codec.Open(context.Background(), cred)
@@ -220,7 +220,7 @@ func TestRDPCodecMapsPinMismatchToStableScreenFailure(t *testing.T) {
 func TestRDPCodecReleaseAllBatchesLargeHeldKeySet(t *testing.T) {
 	cred := rdpTestCredential(t)
 	target := &fakeRDPDesktop{width: 2, height: 1}
-	codec := &RDPCodec{TLSRoots: x509.NewCertPool(), openSession: func(context.Context, *proxycore.Credential) (rdpScreenSession, error) {
+	codec := &RDPCodec{Dial: plainDial, TLSRoots: x509.NewCertPool(), openSession: func(context.Context, *proxycore.Credential) (rdpScreenSession, error) {
 		return target, nil
 	}}
 	session, err := codec.Open(context.Background(), cred)
@@ -255,7 +255,7 @@ func TestRDPCodecReleasesHeldInputsAfterParentContextCancellation(t *testing.T) 
 	cred := rdpTestCredential(t)
 	target := &fakeRDPDesktop{width: 2, height: 1}
 	ctx, cancel := context.WithCancel(context.Background())
-	codec := &RDPCodec{TLSRoots: x509.NewCertPool(), openSession: func(context.Context, *proxycore.Credential) (rdpScreenSession, error) {
+	codec := &RDPCodec{Dial: plainDial, TLSRoots: x509.NewCertPool(), openSession: func(context.Context, *proxycore.Credential) (rdpScreenSession, error) {
 		return target, nil
 	}}
 	session, err := codec.Open(ctx, cred)
@@ -281,7 +281,7 @@ func TestRDPCodecReleasesHeldInputsAfterParentContextCancellation(t *testing.T) 
 func TestRDPCodecCloseReturnsSameReleaseErrorOnRepeatedCalls(t *testing.T) {
 	cred := rdpTestCredential(t)
 	target := &fakeRDPDesktop{width: 2, height: 1}
-	codec := &RDPCodec{TLSRoots: x509.NewCertPool(), openSession: func(context.Context, *proxycore.Credential) (rdpScreenSession, error) {
+	codec := &RDPCodec{Dial: plainDial, TLSRoots: x509.NewCertPool(), openSession: func(context.Context, *proxycore.Credential) (rdpScreenSession, error) {
 		return target, nil
 	}}
 	session, err := codec.Open(context.Background(), cred)
@@ -304,7 +304,7 @@ func TestRDPCodecCloseReturnsSameReleaseErrorOnRepeatedCalls(t *testing.T) {
 func TestRDPCodecMapsScreenStreamExtendedMouseButtons(t *testing.T) {
 	cred := rdpTestCredential(t)
 	target := &fakeRDPDesktop{width: 2, height: 1}
-	codec := &RDPCodec{TLSRoots: x509.NewCertPool(), openSession: func(context.Context, *proxycore.Credential) (rdpScreenSession, error) {
+	codec := &RDPCodec{Dial: plainDial, TLSRoots: x509.NewCertPool(), openSession: func(context.Context, *proxycore.Credential) (rdpScreenSession, error) {
 		return target, nil
 	}}
 	session, err := codec.Open(context.Background(), cred)
@@ -352,7 +352,7 @@ func TestRDPCodecMapsScreenStreamExtendedMouseButtons(t *testing.T) {
 
 func TestRDPCodecMapsRelativeMouseDeltasAndButtons(t *testing.T) {
 	target := &fakeRDPDesktop{width: 1280, height: 800}
-	codec := &RDPCodec{TLSRoots: x509.NewCertPool(), openSession: func(context.Context, *proxycore.Credential) (rdpScreenSession, error) { return target, nil }}
+	codec := &RDPCodec{Dial: plainDial, TLSRoots: x509.NewCertPool(), openSession: func(context.Context, *proxycore.Credential) (rdpScreenSession, error) { return target, nil }}
 	session, err := codec.Open(context.Background(), rdpTestCredential(t))
 	if err != nil {
 		t.Fatal(err)
@@ -385,7 +385,7 @@ func TestRDPCodecMapsRelativeMouseDeltasAndButtons(t *testing.T) {
 
 func TestRDPCodecDoesNotSendRelativeNoop(t *testing.T) {
 	target := &fakeRDPDesktop{width: 10, height: 10}
-	codec := &RDPCodec{TLSRoots: x509.NewCertPool(), openSession: func(context.Context, *proxycore.Credential) (rdpScreenSession, error) { return target, nil }}
+	codec := &RDPCodec{Dial: plainDial, TLSRoots: x509.NewCertPool(), openSession: func(context.Context, *proxycore.Credential) (rdpScreenSession, error) { return target, nil }}
 	session, err := codec.Open(context.Background(), rdpTestCredential(t))
 	if err != nil {
 		t.Fatal(err)
@@ -402,7 +402,7 @@ func TestRDPCodecDoesNotSendRelativeNoop(t *testing.T) {
 
 func TestRDPCodecReleaseAllReleasesRelativeMouseButtons(t *testing.T) {
 	target := &fakeRDPDesktop{width: 10, height: 10}
-	codec := &RDPCodec{TLSRoots: x509.NewCertPool(), openSession: func(context.Context, *proxycore.Credential) (rdpScreenSession, error) { return target, nil }}
+	codec := &RDPCodec{Dial: plainDial, TLSRoots: x509.NewCertPool(), openSession: func(context.Context, *proxycore.Credential) (rdpScreenSession, error) { return target, nil }}
 	session, err := codec.Open(context.Background(), rdpTestCredential(t))
 	if err != nil {
 		t.Fatal(err)
@@ -423,7 +423,7 @@ func TestRDPCodecReleaseAllReleasesRelativeMouseButtons(t *testing.T) {
 
 func TestRDPCodecRejectsMixingAbsoluteAndRelativeHeldButtons(t *testing.T) {
 	target := &fakeRDPDesktop{width: 10, height: 10}
-	codec := &RDPCodec{TLSRoots: x509.NewCertPool(), openSession: func(context.Context, *proxycore.Credential) (rdpScreenSession, error) { return target, nil }}
+	codec := &RDPCodec{Dial: plainDial, TLSRoots: x509.NewCertPool(), openSession: func(context.Context, *proxycore.Credential) (rdpScreenSession, error) { return target, nil }}
 	session, err := codec.Open(context.Background(), rdpTestCredential(t))
 	if err != nil {
 		t.Fatal(err)
@@ -441,7 +441,7 @@ func TestRDPCodec_ARepaintOfTheSamePixelsIsNotAFrame(t *testing.T) {
 	black := rdp.RDPBitmapUpdate{Rectangles: []rdp.RDPBitmapRectangle{{Width: 1, Height: 1, Pixels: []byte{0, 0, 0, 0xff}}}}
 	white := rdp.RDPBitmapUpdate{Rectangles: []rdp.RDPBitmapRectangle{{Width: 1, Height: 1, Pixels: []byte{0xff, 0xff, 0xff, 0xff}}}}
 	target := &fakeRDPDesktop{width: 1, height: 1, updates: []rdp.RDPBitmapUpdate{black, black, black, white, white, black}}
-	codec := &RDPCodec{TLSRoots: x509.NewCertPool(), openSession: func(context.Context, *proxycore.Credential) (rdpScreenSession, error) { return target, nil }}
+	codec := &RDPCodec{Dial: plainDial, TLSRoots: x509.NewCertPool(), openSession: func(context.Context, *proxycore.Credential) (rdpScreenSession, error) { return target, nil }}
 	session, err := codec.Open(context.Background(), rdpTestCredential(t))
 	if err != nil {
 		t.Fatal(err)
@@ -503,7 +503,7 @@ func TestRDPCodec_AReactivationResizesTheScreen(t *testing.T) {
 		// The same pixels as the black desktop of the new size: still a frame, the first at that size.
 		{Rectangles: []rdp.RDPBitmapRectangle{{X: 7, Y: 1, Width: 1, Height: 1, Pixels: []byte{0, 0, 0, 0xff}}}, DesktopWidth: 8, DesktopHeight: 2},
 	}}
-	codec := &RDPCodec{TLSRoots: x509.NewCertPool(), openSession: func(context.Context, *proxycore.Credential) (rdpScreenSession, error) { return target, nil }}
+	codec := &RDPCodec{Dial: plainDial, TLSRoots: x509.NewCertPool(), openSession: func(context.Context, *proxycore.Credential) (rdpScreenSession, error) { return target, nil }}
 	session, err := codec.Open(context.Background(), rdpTestCredential(t))
 	if err != nil {
 		t.Fatal(err)
@@ -543,7 +543,7 @@ func TestRDPCodec_AScreenTooLargeToRecordEndsTheStreamSayingSo(t *testing.T) {
 	target := &fakeRDPDesktop{width: width, height: height, updates: []rdp.RDPBitmapUpdate{
 		{Rectangles: []rdp.RDPBitmapRectangle{{Width: width, Height: height, Pixels: noise}}, DesktopWidth: width, DesktopHeight: height},
 	}}
-	codec := &RDPCodec{TLSRoots: x509.NewCertPool(), openSession: func(context.Context, *proxycore.Credential) (rdpScreenSession, error) { return target, nil }}
+	codec := &RDPCodec{Dial: plainDial, TLSRoots: x509.NewCertPool(), openSession: func(context.Context, *proxycore.Credential) (rdpScreenSession, error) { return target, nil }}
 	session, err := codec.Open(context.Background(), rdpTestCredential(t))
 	if err != nil {
 		t.Fatal(err)
@@ -572,7 +572,7 @@ func TestRDPCodec_TheTargetEndingTheSessionIsNoFailure(t *testing.T) {
 		target := &fakeRDPDesktop{width: 1, height: 1, endErr: c.end, updates: []rdp.RDPBitmapUpdate{
 			{Rectangles: []rdp.RDPBitmapRectangle{{Width: 1, Height: 1, Pixels: []byte{0xff, 0xff, 0xff, 0xff}}}},
 		}}
-		codec := &RDPCodec{TLSRoots: x509.NewCertPool(), openSession: func(context.Context, *proxycore.Credential) (rdpScreenSession, error) { return target, nil }}
+		codec := &RDPCodec{Dial: plainDial, TLSRoots: x509.NewCertPool(), openSession: func(context.Context, *proxycore.Credential) (rdpScreenSession, error) { return target, nil }}
 		session, err := codec.Open(context.Background(), rdpTestCredential(t))
 		if err != nil {
 			t.Fatal(err)
@@ -595,7 +595,7 @@ func TestRDPCodec_FramesFollowTheCadence(t *testing.T) {
 		updates = append(updates, rdp.RDPBitmapUpdate{Rectangles: []rdp.RDPBitmapRectangle{{Width: 1, Height: 1, Pixels: []byte{byte(i), 0, 0, 0xff}}}})
 	}
 	target := &fakeRDPDesktop{width: 1, height: 1, updates: updates, endErr: rdp.ErrMCSConnection}
-	codec := &RDPCodec{TLSRoots: x509.NewCertPool(), FrameInterval: time.Hour, openSession: func(context.Context, *proxycore.Credential) (rdpScreenSession, error) { return target, nil }}
+	codec := &RDPCodec{Dial: plainDial, TLSRoots: x509.NewCertPool(), FrameInterval: time.Hour, openSession: func(context.Context, *proxycore.Credential) (rdpScreenSession, error) { return target, nil }}
 	session, err := codec.Open(context.Background(), rdpTestCredential(t))
 	if err != nil {
 		t.Fatal(err)
@@ -627,7 +627,7 @@ func TestRDPCodec_AWaitingScreenGoesOutAtTheInterval(t *testing.T) {
 		return rdp.RDPBitmapUpdate{Rectangles: []rdp.RDPBitmapRectangle{{Width: 1, Height: 1, Pixels: []byte{v, 0, 0, 0xff}}}}
 	}
 	target := &fakeRDPDesktop{width: 1, height: 1, updates: []rdp.RDPBitmapUpdate{pixel(1), pixel(2)}}
-	codec := &RDPCodec{TLSRoots: x509.NewCertPool(), FrameInterval: 50 * time.Millisecond, openSession: func(context.Context, *proxycore.Credential) (rdpScreenSession, error) { return target, nil }}
+	codec := &RDPCodec{Dial: plainDial, TLSRoots: x509.NewCertPool(), FrameInterval: 50 * time.Millisecond, openSession: func(context.Context, *proxycore.Credential) (rdpScreenSession, error) { return target, nil }}
 	session, err := codec.Open(context.Background(), rdpTestCredential(t))
 	if err != nil {
 		t.Fatal(err)

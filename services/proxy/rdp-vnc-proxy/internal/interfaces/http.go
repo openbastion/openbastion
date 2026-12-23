@@ -15,6 +15,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/openbastion/openbastion/pkg/proxycore"
 	"github.com/openbastion/openbastion/pkg/screenstream"
+	"github.com/openbastion/openbastion/pkg/targetdial"
 	"github.com/openbastion/openbastion/services/proxy/rdp-vnc-proxy/internal/infrastructure"
 )
 
@@ -46,6 +47,7 @@ type HTTPServer struct {
 	shadowEndReporter interface {
 		ReportShadowEnded(context.Context, string, string, string) error
 	}
+	targetAudit    TargetRefusalAuditor
 	endpoint       string
 	allowedOrigins []string
 }
@@ -470,6 +472,37 @@ func (s *HTTPServer) screen(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := s.listener.ServeScreen(ctx, meta, codec, s.recorder, s.gate, screenSink); err != nil {
 		log.Printf("rdp-vnc-proxy: graphical session ended: %v", err)
+		s.auditTargetRefused(ctx, pending, err)
+	}
+}
+
+// TargetRefusalAuditor writes session.target_refused (ADR-0222).
+type TargetRefusalAuditor interface {
+	AuditTargetRefused(ctx context.Context, sessionID string, details map[string]string) error
+}
+
+// WithTargetAudit writes the refusals of a target's or a KDC's address to the audit.
+func (s *HTTPServer) WithTargetAudit(auditor TargetRefusalAuditor) *HTTPServer {
+	s.targetAudit = auditor
+	return s
+}
+
+// auditTargetRefused writes that a session did not open because of an address, when that is why.
+// The session stays refused whatever the audit answers.
+func (s *HTTPServer) auditTargetRefused(ctx context.Context, pending infrastructure.PendingScreenSession, err error) {
+	var refused *targetdial.RefusedError
+	if s.targetAudit == nil || !errors.As(err, &refused) {
+		return
+	}
+	details := refused.RefusalDetails()
+	details["protocol"] = "vnc"
+	if pending.Protocol == screenstream.ProtocolRDP {
+		details["protocol"] = "rdp"
+	}
+	auditCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+	defer cancel()
+	if auditErr := s.targetAudit.AuditTargetRefused(auditCtx, pending.SessionID, details); auditErr != nil {
+		log.Printf("rdp-vnc-proxy: session %s: the refusal of its target's address is not on the audit trail: %v", pending.SessionID, auditErr)
 	}
 }
 

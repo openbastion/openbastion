@@ -97,7 +97,7 @@ func TestEstablishSessionRefusesRDPAndRecorderOutageBeforeTicket(t *testing.T) {
 // RDP on (ADR-0088): the ticket carries the RDP protocol, which the screen route reads to pick the
 // codec; the request's protocol never picks it.
 func TestEstablishSessionIssuesAnRDPTicketWhenRDPIsOn(t *testing.T) {
-	s := testHTTPServer(readyGate{}).WithRDP(&engine.RDPCodec{TLSRoots: x509.NewCertPool()})
+	s := testHTTPServer(readyGate{}).WithRDP(&engine.RDPCodec{Dial: plainDial, TLSRoots: x509.NewCertPool()})
 	w := httptest.NewRecorder()
 	s.establish(w, httptest.NewRequest(http.MethodPost, "/internal/v1/establish-session", strings.NewReader(`{"actor_id":"requester","account_id":"account-1","session_id":"r1","vault_scope_token":"scope","protocol":"rdp","ttl_seconds":60}`)))
 	if w.Code != http.StatusOK {
@@ -122,7 +122,7 @@ func TestEstablishSessionIssuesAnRDPTicketWhenRDPIsOn(t *testing.T) {
 // before any target is dialed.
 func TestScreenRefusesAnRDPTicketWithoutTheRDPCodec(t *testing.T) {
 	s := testHTTPServer(readyGate{})
-	s.codec = &engine.VNCCodec{TLSRoots: x509.NewCertPool()}
+	s.codec = &engine.VNCCodec{Dial: plainDial, TLSRoots: x509.NewCertPool()}
 	s.recorder = &infrastructure.VideoRecorderClient{}
 	ticket, err := s.pending.Register(infrastructure.PendingScreenSession{SessionID: "r1", ScopeToken: "scope", Protocol: screenstream.ProtocolRDP, ExpiresAt: time.Now().Add(time.Minute)})
 	if err != nil {
@@ -150,7 +150,7 @@ func TestScreenRefusesAnRDPTicketWithoutTheRDPCodec(t *testing.T) {
 
 func TestScreenRejectsInvalidProxyTicketWithStableEndCode(t *testing.T) {
 	s := testHTTPServer(readyGate{})
-	s.codec = &engine.VNCCodec{TLSRoots: x509.NewCertPool()}
+	s.codec = &engine.VNCCodec{Dial: plainDial, TLSRoots: x509.NewCertPool()}
 	s.recorder = &infrastructure.VideoRecorderClient{}
 	server := httptest.NewServer(http.HandlerFunc(s.screen))
 	defer server.Close()

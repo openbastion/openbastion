@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"net"
 	"runtime"
 	"time"
 
@@ -14,6 +13,7 @@ import (
 
 	"github.com/openbastion/openbastion/pkg/hostkey"
 	"github.com/openbastion/openbastion/pkg/securemem"
+	"github.com/openbastion/openbastion/pkg/targetdial"
 )
 
 // SSHTargetChanger is application.TargetChanger over SSH, with password authentication.
@@ -21,6 +21,8 @@ import (
 // The target must present its pinned host key (ADR-0039) before any secret is sent.
 type SSHTargetChanger struct {
 	Timeout time.Duration // per connection; 15 s when zero
+	// Policy is what a target's address may be (ADR-0222); the zero value is the strict default.
+	Policy targetdial.Policy
 }
 
 func (c SSHTargetChanger) dial(ctx context.Context, host, hostKey, user string, secret []byte) (*ssh.Client, error) {
@@ -32,7 +34,7 @@ func (c SSHTargetChanger) dial(ctx context.Context, host, hostKey, user string, 
 	if timeout == 0 {
 		timeout = 15 * time.Second
 	}
-	d := net.Dialer{Timeout: timeout}
+	d := targetdial.Dialer{Policy: c.Policy, Timeout: timeout}
 	conn, err := d.DialContext(ctx, "tcp", host)
 	if err != nil {
 		return nil, err

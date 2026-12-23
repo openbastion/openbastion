@@ -18,3 +18,23 @@ docker compose -f deploy/docker-compose/docker-compose.yml up -d --build --wait
 ```
 
 Le script ajoute uniquement PG_PASSWORD_API_GATEWAY au fichier .env existant, sans remplacer les autres clés ; il conserve le fichier en mode 0600. Les nouvelles installations reçoivent ce secret directement via init.sh. Au démarrage, postgres-start.sh crée ou met à niveau le rôle api_gateway et sa base dédiée depuis le socket local ; le mot de passe superutilisateur PostgreSQL reste dans le conteneur PostgreSQL. La migration 001_snippets.sql est ensuite appliquée par la Gateway elle-même.
+
+## ADR-0222 — adresses de cibles refusées par défaut
+
+**Avant de mettre à jour**, vérifiez l'hôte de vos comptes. Une cible jointe par l'une de ces adresses n'est plus connectée, et son mot de passe n'est plus renouvelé, tant que vous ne déclarez pas d'exception :
+
+- `100.64.0.0/10` : **Tailscale** et certains opérateurs ;
+- `127.0.0.0/8` et `::1` : une cible sur la machine du proxy ;
+- `169.254.0.0/16` et `fe80::/10` : lien local.
+
+Les adresses privées habituelles (`10.…`, `172.16.…`, `192.168.…`) ne changent pas.
+
+Pour garder une de ces cibles, donnez la même valeur à `ssh-proxy`, `rdp-vnc-proxy` et `password-vault`. Avec Docker Compose, une ligne dans `.env` suffit :
+
+```sh
+TARGET_ALLOWED_CIDRS=100.64.0.0/10
+```
+
+Pour repérer un compte oublié après la mise à jour, cherchez `session.target_refused` et `vault.target_refused` dans l'audit. Le détail des deux variables est dans [`configuration.md`](configuration.md#adresses-que-les-cibles-peuvent-avoir-adr-0222).
+
+Un client SSH ne reçoit plus le texte de l'erreur réseau (« connection refused », « timeout ») : il lit `target_unreachable`. La cause est dans le journal du proxy.

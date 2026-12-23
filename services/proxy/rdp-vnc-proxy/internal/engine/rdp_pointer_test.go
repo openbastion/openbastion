@@ -36,7 +36,7 @@ func pointerUpdate(update rdp.RDPPointerUpdate) rdp.RDPBitmapUpdate {
 
 func openPointerSession(t *testing.T, target *fakeRDPDesktop, draw bool) proxycore.ScreenSession {
 	t.Helper()
-	codec := &RDPCodec{TLSRoots: x509.NewCertPool(), DrawPointer: draw,
+	codec := &RDPCodec{Dial: plainDial, TLSRoots: x509.NewCertPool(), DrawPointer: draw,
 		openSession: func(context.Context, *proxycore.Credential) (rdpScreenSession, error) { return target, nil }}
 	session, err := codec.Open(context.Background(), rdpTestCredential(t))
 	if err != nil {
@@ -175,7 +175,7 @@ func TestRDPCodec_APointerNotDrawnIsNotInTheFrame(t *testing.T) {
 // Moves within the interval are one frame, the latest position, at the interval.
 func TestRDPCodec_PointerMovesFollowTheCadence(t *testing.T) {
 	target := &fakeRDPDesktop{width: 16, height: 16, updates: []rdp.RDPBitmapUpdate{grayDesktop(16, 16)}}
-	codec := &RDPCodec{TLSRoots: x509.NewCertPool(), DrawPointer: true, FrameInterval: 150 * time.Millisecond,
+	codec := &RDPCodec{Dial: plainDial, TLSRoots: x509.NewCertPool(), DrawPointer: true, FrameInterval: 150 * time.Millisecond,
 		openSession: func(context.Context, *proxycore.Credential) (rdpScreenSession, error) { return target, nil }}
 	session, err := codec.Open(context.Background(), rdpTestCredential(t))
 	if err != nil {

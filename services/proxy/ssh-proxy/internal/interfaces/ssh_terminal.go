@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"net"
 	"net/http"
 	"strings"
 	"sync"
@@ -176,10 +175,8 @@ func (s *SSHServer) serveWebTerminal(ctx context.Context, ws *websocket.Conn, pe
 		_ = ws.Close(websocket.StatusPolicyViolation, "recording unavailable")
 		return
 	}
-	dialer := net.Dialer{Timeout: 10 * time.Second}
-	target, err := dialer.DialContext(ctx, "tcp", pending.TargetHost)
+	target, err := s.dialTarget(ctx, pending)
 	if err != nil {
-		log.Printf("ssh-proxy: web terminal target unavailable for session %s: %v", pending.SessionID, err)
 		_ = ws.Close(websocket.StatusPolicyViolation, "target unavailable")
 		return
 	}

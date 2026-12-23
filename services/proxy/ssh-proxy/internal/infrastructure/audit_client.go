@@ -56,6 +56,17 @@ func (c *AuditHTTPClient) EmitEventWithDetails(ctx context.Context, actorID, act
 	return c.emit(ctx, emitEventRequestBody{ActorID: actorID, Action: action, ResourceType: resourceType, ResourceID: resourceID, Details: details, Success: success})
 }
 
+// AuditTargetRefused writes session.target_refused: the proxy did not connect to the target's
+// address (ADR-0222). The actor is the Broker's, empty when it named none.
+func (c *AuditHTTPClient) AuditTargetRefused(ctx context.Context, actorID, sessionID string, details map[string]string) error {
+	return c.emit(ctx, emitEventRequestBody{ActorID: actorID, Action: "session.target_refused", ResourceType: "session", ResourceID: sessionID, Details: details})
+}
+
+// AuditTargetPolicy writes proxy.target_policy_loaded: the exceptions and denials in force.
+func (c *AuditHTTPClient) AuditTargetPolicy(ctx context.Context, details map[string]string) error {
+	return c.emit(ctx, emitEventRequestBody{Action: "proxy.target_policy_loaded", ResourceType: "service", ResourceID: "ssh-proxy", Details: details, Success: true})
+}
+
 func (c *AuditHTTPClient) emit(ctx context.Context, body emitEventRequestBody) error {
 	payload, err := json.Marshal(body)
 	if err != nil {

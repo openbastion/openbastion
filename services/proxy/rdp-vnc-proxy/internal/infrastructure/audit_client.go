@@ -130,6 +130,17 @@ var _ proxycore.PasteRefusalAuditor = (*AuditHTTPClient)(nil)
 var _ proxycore.ClipboardAuditor = (*AuditHTTPClient)(nil)
 var _ proxycore.SecretInputAuditor = (*AuditHTTPClient)(nil)
 
+// AuditTargetRefused writes session.target_refused: the proxy did not connect to the address of the
+// target, or of one of its KDCs (ADR-0222).
+func (c *AuditHTTPClient) AuditTargetRefused(ctx context.Context, sessionID string, details map[string]string) error {
+	return c.emit(ctx, auditEventRequest{Action: "session.target_refused", ResourceType: "session", ResourceID: sessionID, Details: details})
+}
+
+// AuditTargetPolicy writes proxy.target_policy_loaded: the exceptions and denials in force.
+func (c *AuditHTTPClient) AuditTargetPolicy(ctx context.Context, details map[string]string) error {
+	return c.emit(ctx, auditEventRequest{Action: "proxy.target_policy_loaded", ResourceType: "service", ResourceID: "rdp-vnc-proxy", Details: details, Success: true})
+}
+
 func (c *AuditHTTPClient) emit(ctx context.Context, event auditEventRequest) error {
 	body, err := json.Marshal(event)
 	if err != nil {

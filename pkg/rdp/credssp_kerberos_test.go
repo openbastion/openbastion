@@ -160,7 +160,7 @@ func runKerberosCredSSP(t *testing.T, h kerberosHarness) (*CredSSPClientSession,
 	}
 	acceptor := &testAcceptor{t: t, sessionKey: testKey(t, etypeID.AES256_CTS_HMAC_SHA1_96)}
 	user, password := "User", "Password"
-	kerberos := KerberosConfig{Realm: "OPENBASTION.TEST", KDCs: []string{"kdc.openbastion.test:88"}, ServicePrincipal: "TERMSRV/rdp.test"}
+	kerberos := KerberosConfig{Dial: plainDial, Realm: "OPENBASTION.TEST", KDCs: []string{"kdc.openbastion.test:88"}, ServicePrincipal: "TERMSRV/rdp.test"}
 	if h.real != nil {
 		user, password, kerberos = h.real.user, h.real.password, h.real.config
 	} else {
@@ -297,7 +297,7 @@ func runKerberosCredSSP(t *testing.T, h kerberosHarness) (*CredSSPClientSession,
 			return nil
 		}()
 	}()
-	transport, err := DialHybrid(context.Background(), TransportConfig{Address: listener.Addr().String(), TLSFingerprint: pin, TLSRoots: roots,
+	transport, err := DialHybrid(context.Background(), TransportConfig{Dial: plainDial, Address: listener.Addr().String(), TLSFingerprint: pin, TLSRoots: roots,
 		TLSServerName: "rdp.test", DialTimeout: time.Second})
 	if err != nil {
 		t.Fatal(err)
@@ -390,14 +390,14 @@ func TestCredSSPKerberos_NoFallbackToNTLM(t *testing.T) {
 		n, _ := tlsConn.Read(buf)
 		sent <- buf[:n]
 	}()
-	transport, err := DialHybrid(context.Background(), TransportConfig{Address: listener.Addr().String(), TLSFingerprint: pin, TLSRoots: roots,
+	transport, err := DialHybrid(context.Background(), TransportConfig{Dial: plainDial, Address: listener.Addr().String(), TLSFingerprint: pin, TLSRoots: roots,
 		TLSServerName: "rdp.test", DialTimeout: time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}
 	_, err = transport.EstablishCredSSP(context.Background(), CredSSPClientConfig{Version: 6, Username: "User", Domain: "RDP",
 		Password: []byte("wrong"), Timeout: 2 * time.Second,
-		Kerberos: &KerberosConfig{Realm: "OPENBASTION.TEST", KDCs: []string{"kdc.openbastion.test:88"}, ServicePrincipal: "TERMSRV/rdp.test"}})
+		Kerberos: &KerberosConfig{Dial: plainDial, Realm: "OPENBASTION.TEST", KDCs: []string{"kdc.openbastion.test:88"}, ServicePrincipal: "TERMSRV/rdp.test"}})
 	if !errors.Is(err, ErrCredSSPClient) || !strings.Contains(err.Error(), "the test's KDC refuses") {
 		t.Fatalf("a refused ticket: %v", err)
 	}
@@ -423,7 +423,7 @@ func TestCredSSPKerberos_AgainstAnMITKDC(t *testing.T) {
 		"completed, the server's MIC": {state: spnegoStateAcceptCompleted, serverMIC: true, wantClientMIC: true},
 	} {
 		t.Run(name, func(t *testing.T) {
-			h.real = &realKerberos{config: KerberosConfig{Realm: kdcRealm, KDCs: []string{kdc}, ServicePrincipal: kdcService, Timeout: 10 * time.Second},
+			h.real = &realKerberos{config: KerberosConfig{Dial: plainDial, Realm: kdcRealm, KDCs: []string{kdc}, ServicePrincipal: kdcService, Timeout: 10 * time.Second},
 				user: "operator", password: userPassword, keytab: kt}
 			session, clientErr, serverErr := runKerberosCredSSP(t, h)
 			if clientErr != nil || serverErr != nil {
@@ -433,7 +433,7 @@ func TestCredSSPKerberos_AgainstAnMITKDC(t *testing.T) {
 		})
 	}
 	// A wrong password: the KDC refuses before the target hears anything, and says so as NTLM does.
-	h := kerberosHarness{real: &realKerberos{config: KerberosConfig{Realm: kdcRealm, KDCs: []string{kdc}, ServicePrincipal: kdcService},
+	h := kerberosHarness{real: &realKerberos{config: KerberosConfig{Dial: plainDial, Realm: kdcRealm, KDCs: []string{kdc}, ServicePrincipal: kdcService},
 		user: "operator", password: "wrong", keytab: kt}}
 	if _, clientErr, _ := runKerberosCredSSP(t, h); !errors.Is(clientErr, ErrTargetCredentialsRefused) {
 		t.Fatalf("a wrong password through CredSSP: %v", clientErr)

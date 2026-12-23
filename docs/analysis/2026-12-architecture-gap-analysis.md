@@ -101,8 +101,8 @@ Le diagramme est une vue conceptuelle des responsabilités. Les flèches ne cons
 | GAP-010 | Couverture identités à qualifier | OIDC/LDAP/MFA présents à différents degrés | Confusion entre connecteur annoncé et parcours complet | Matrice connecteur × fonction × test |
 | GAP-011 | Déploiement HA / PRA à prouver | Plusieurs composants stateful et stockage objet | Perte de preuves ou interruption de service | Tests de reprise, RPO/RTO et exercices |
 | GAP-012 | Frontend benchmark à formaliser | UI React/TypeScript et tokens existants | Réécriture visuelle inutile ou incohérence UX | Benchmark des parcours, pas des copies d'écran |
-| GAP-013 | Connexion de session sans garde d'adresse | `net.Dial` / `DialContext` directs : SSH (`ssh_server.go:148`, `ssh_terminal.go:180`, `ssh_sftp.go:150`), RDP (`pkg/rdp/transport.go:99`), VNC (`pkg/vnc/client.go:128`) ; seul `ssh_tunnel.go` refuse boucle locale et lien local | Un compte dont l'hôte résout vers `127.0.0.1`, `169.254.169.254` ou un service interne fait du proxy un pivot réseau ; l'épinglage (ADR-0039) bloque l'envoi du secret, pas l'ouverture de la socket | ADR-0222 proposé (section 8) |
-| GAP-014 | Aucune réévaluation des sessions ouvertes | Le Broker décide à l'ouverture ; aucune route d'invalidation, aucun vérificateur périodique | Un droit retiré, un utilisateur verrouillé ou un compte désactivé laisse la session vivre jusqu'à son expiration | ADR-0223 proposé |
+| ~~GAP-013~~ | ~~Connexion de session sans garde d'adresse~~ : fermé, `pkg/targetdial` | `net.Dial` / `DialContext` directs : SSH (`ssh_server.go:148`, `ssh_terminal.go:180`, `ssh_sftp.go:150`), RDP (`pkg/rdp/transport.go:99`), VNC (`pkg/vnc/client.go:128`) ; seul `ssh_tunnel.go` refuse boucle locale et lien local | Un compte dont l'hôte résout vers `127.0.0.1`, `169.254.169.254` ou un service interne fait du proxy un pivot réseau ; l'épinglage (ADR-0039) bloque l'envoi du secret, pas l'ouverture de la socket | ADR-0222 mis en œuvre |
+| GAP-014 | Aucune réévaluation des sessions ouvertes | Le Broker décide à l'ouverture ; aucune route d'invalidation, aucun vérificateur périodique | Un droit retiré, un utilisateur verrouillé ou un compte désactivé laisse la session vivre jusqu'à son expiration | ADR-0223 accepté |
 | GAP-015 | Pas de liste des sessions actives | `GET /sessions` ne sert que `pending_approval` et `breakglass_review` (`session-broker/internal/interfaces/http.go:258`) ; l'onglet de l'Admin UI est simulé (`Sessions.tsx:484`) | Supervision simulée ; terminaison au cas par cas | ADR-0224 proposé |
 | GAP-016 | Journal d'audit non lisible depuis l'Admin UI | `/audit/events` décrit dans `openapi.yaml`, servi par aucun service Go ; onglet simulé (`AuditCompliance.tsx:221`) | Auditeur sans outil ; écran qui ne dit pas la vérité (ADR-0195, proposé) | Accepter ADR-0212 (proposé) |
 | GAP-017 | Pas d'explication ni de simulation de décision | Le PDP rend allow/deny sans la politique décisive | Support et revue d'accès à l'aveugle | ADR-0225 proposé, en aval de GAP-006 |
@@ -253,7 +253,7 @@ Les lots sont une proposition de séquencement et ne changent aucun jalon exista
 
 ## 8. Compléments du 22 décembre 2026 : propositions d'ADR
 
-Ces propositions résultent d'une seconde lecture des neuf dépôts, à des commits fixés (voir [`2026-12-reference-audit.md`](2026-12-reference-audit.md), section 10), confrontée au `main` du 22 décembre 2026. Les numéros d'origine (0221 à 0229) ont été décalés d'un rang le même jour, ADR-0221 étant pris par la restauration vidéo. **[ADR-0222](../adr/0222-toute-connexion-vers-une-cible-passe-par-une-garde-d-adresse-commune.md) et [ADR-0223](../adr/0223-une-session-ouverte-est-reevaluee-et-coupee-quand-son-droit-disparait.md) sont rédigés, au statut `Proposé`** ; les numéros 0224 à 0230 restent provisoires. Un ADR proposé n'autorise aucune implémentation.
+Ces propositions résultent d'une seconde lecture des neuf dépôts, à des commits fixés (voir [`2026-12-reference-audit.md`](2026-12-reference-audit.md), section 10), confrontée au `main` du 22 décembre 2026. Les numéros d'origine (0221 à 0229) ont été décalés d'un rang le même jour, ADR-0221 étant pris par la restauration vidéo. **[ADR-0222](../adr/0222-toute-connexion-vers-une-cible-passe-par-une-garde-d-adresse-commune.md) et [ADR-0223](../adr/0223-une-session-ouverte-est-reevaluee-et-coupee-quand-son-droit-disparait.md) ont été acceptés par le propriétaire le 22 décembre 2026, mise en œuvre non commencée** ; les numéros 0224 à 0230 restent provisoires. Un ADR proposé n'autorise aucune implémentation.
 
 ```mermaid
 flowchart LR
@@ -270,7 +270,7 @@ flowchart LR
     W["GAP-003 workflow"] --> G20["GAP-020 politiques de commande<br/>ADR-0228"]
 ```
 
-### ADR-0222 (proposé) — Toute connexion vers une cible passe par une garde d'adresse commune, appliquée après la résolution
+### ADR-0222 (accepté) — Toute connexion vers une cible passe par une garde d'adresse commune, appliquée après la résolution
 
 Rédigé : [ADR-0222](../adr/0222-toute-connexion-vers-une-cible-passe-par-une-garde-d-adresse-commune.md). Ce que la relecture du code a changé par rapport à la première proposition :
 
@@ -279,7 +279,7 @@ Rédigé : [ADR-0222](../adr/0222-toute-connexion-vers-une-cible-passe-par-une-g
 - la table des tunnels ne se généralise pas telle quelle : elle accepte une IPv4 interdite contenue dans une IPv6 (NAT64, 6to4) ;
 - les adresses des services OpenBastion ne se devinent pas : l'exploitant les déclare.
 
-### ADR-0223 (proposé) — Une session ouverte est réévaluée, et coupée quand le droit qui l'a ouverte disparaît
+### ADR-0223 (accepté) — Une session ouverte est réévaluée, et coupée quand le droit qui l'a ouverte disparaît
 
 Rédigé : [ADR-0223](../adr/0223-une-session-ouverte-est-reevaluee-et-coupee-quand-son-droit-disparait.md). Ce que la relecture du code a changé par rapport à la première proposition :
 
