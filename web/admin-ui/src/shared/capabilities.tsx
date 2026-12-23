@@ -34,6 +34,7 @@ export const capabilityNames = [
   "recordings.read",
   "audit.secretInjections",
   "audit.activityReport",
+  "audit.journal",
   "approvalHierarchy.read",
   "approvalHierarchy.manage",
   "approvalHierarchy.reports",

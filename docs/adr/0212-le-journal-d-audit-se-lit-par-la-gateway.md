@@ -1,6 +1,6 @@
 # ADR-0212 — Le journal d'audit se lit par la Gateway, vérifié, borné et lui-même audité
 
-**Statut** `Accepté, partie serveur mise en œuvre` · proposé le 11 décembre 2026, accepté le 23 décembre 2026 par le propriétaire du projet (« Accepter ADR-0212 »). Routes de la Gateway et de l'Audit Service livrées le 23 décembre 2026 ; l'onglet Journal de l'Admin UI reste à raccorder.
+**Statut** `Accepté, mis en œuvre` · proposé le 11 décembre 2026, accepté le 23 décembre 2026 par le propriétaire du projet (« Accepter ADR-0212 »). Routes de la Gateway et de l'Audit Service et onglet Journal de l'Admin UI livrés le 23 décembre 2026.
 
 **Contexte** — OpenAPI décrit `GET /audit/events` et `GET /audit/events/{eventId}`, mais aucun code Go ne les route ; l'Admin UI affiche le journal comme indisponible. Touche ADR-0123 (proposé : projections cloisonnées), ADR-0160 (rapport calculé sur la chaîne vérifiée), ADR-0023 (lectures auditées).
 
@@ -41,3 +41,13 @@ Choix faits à la mise en œuvre, renversables :
 - **Non audités** : un refus `403` (comme pour ADR-0113 et ADR-0160) et un événement inconnu (`404`), qui ne servent rien.
 
 **Coût mesuré** (conteneur cloud à 4 cœurs, PostgreSQL 16 local) : sur 100 000 événements, une lecture prend 0,39 à 0,51 s (9 lectures : première page, dernière page, événement le plus ancien). Le coût suit la taille de l'historique, pas celle de la page.
+
+## Mise en œuvre — 23 décembre 2026, Admin UI
+
+Choix renversables :
+
+- **Une lecture à l'ouverture de l'onglet**, sur les 7 derniers jours, puis à chaque geste : recherche, page, détail. Sans la permission, l'onglet la nomme et ne lit rien.
+- **La fin de la fenêtre vient du serveur** quand le dernier jour demandé est aujourd'hui : l'horloge du navigateur ne décide pas. Les pages suivantes reprennent la fenêtre rendue par la première.
+- **Heures en UTC**, comme les jours demandés.
+- **Acteur affiché par son identifiant.** Le nom d'annuaire demanderait une autre lecture auditée à chaque page, sous un autre droit (ADR-0214).
+- **Commandes retirées** : la recherche libre et l'export CSV de l'écran de référence n'ont pas de contrat ; leurs champs désactivés sont supprimés.

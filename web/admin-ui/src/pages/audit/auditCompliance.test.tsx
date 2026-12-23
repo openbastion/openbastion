@@ -9,7 +9,11 @@ function renderAudit(routes: Parameters<typeof fakeApi>[0]) {
   const { api, calls } = fakeApi(routes);
   api.setToken(fakeToken("operator", ["platform-admin"]));
   const who = { sub: "user-1", username: "operator", roles: ["platform-admin"], exp: 9999999999 };
-  render(<SignedInContext.Provider value={{ api, who, signOut: () => api.setToken(null) }}><AuditCompliance /></SignedInContext.Provider>);
+  render(
+    <SignedInContext.Provider value={{ api, who, signOut: () => api.setToken(null) }}>
+      <CapabilitiesContext.Provider value={capabilitiesFrom("ready", {})}><AuditCompliance /></CapabilitiesContext.Provider>
+    </SignedInContext.Provider>,
+  );
   return calls;
 }
 
@@ -40,7 +44,7 @@ describe("Audit & conformité", () => {
     // The one figure the product guarantees: every admitted session is recorded or refused (ADR-0008).
     expect(screen.getByText("Sessions journalisées")).toBeTruthy();
     expect(await screen.findByText("100 %")).toBeTruthy();
-    expect(screen.getByText("Journal d’audit non exposé par l’API")).toBeTruthy();
+    expect(screen.getByText("Aucun compteur public ; voir le journal d’audit")).toBeTruthy();
     expect(screen.getByText("Aucun compteur public d’accès refusés")).toBeTruthy();
     expect(screen.getByText("Aucun réglage de rétention exposé")).toBeTruthy();
     expect(screen.getAllByText("—").length).toBeGreaterThanOrEqual(3);
@@ -48,7 +52,7 @@ describe("Audit & conformité", () => {
     expect(screen.getByText(/ces jauges restent vides/)).toBeTruthy();
   });
 
-  it("recommends only what the Vault's own fields show, and never calls the audit search", async () => {
+  it("recommends only what the Vault's own fields show, and leaves the journal unread to those without its permission", async () => {
     const calls = renderAudit({
       "GET /vault/accounts": { body: { page: 1, pageSize: 100, totalItems: 2, items: [
         { id: "ssh-unpinned", name: "legacy SSH", protocol: "ssh", targetHost: "host-a:22", rotationPolicy: "manual", createdAt: "2026-11-01T00:00:00Z" },
@@ -58,15 +62,9 @@ describe("Audit & conformité", () => {
     expect(await screen.findByText("Épingler 2 identité(s) de cible")).toBeTruthy();
     expect(screen.getByText("Revoir 1 rotation(s) en anomalie")).toBeTruthy();
     expect(screen.getByText("02")).toBeTruthy();
-    // The journal tab shows the missing contract, it does not query an unrouted route.
-    expect(screen.getByText("Journal d’audit indisponible")).toBeTruthy();
-    // ADR-0195: neither simulated events, nor a pager that would count none in a journal nobody read.
-    expect(screen.queryByText("Données simulées")).toBeNull();
-    expect(screen.queryByText("session.started")).toBeNull();
-    expect(screen.queryByText(/Aucun événement/)).toBeNull();
-    expect(screen.getByText(/GET \/audit\/events/)).toBeTruthy();
+    // ADR-0212: without audit:journal:read, the tab says what it needs and reads nothing.
+    expect(screen.getByText(/audit:journal:read/)).toBeTruthy();
     expect(calls.map((call) => call.path)).toEqual(["/vault/accounts?page=1&pageSize=100"]);
-    expect(calls.some((call) => call.path.startsWith("/audit"))).toBe(false);
   });
 
   it("says there is nothing to recommend when every account is pinned and rotates cleanly", async () => {

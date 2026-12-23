@@ -34,7 +34,7 @@
 ## `/audit/:view`
 
 - Rapport d'activité privilégiée ; l'onglet Preuves renvoie aux enregistrements ; l'onglet Rétention dit que la durée n'est pas exposée.
-- Le journal affiche « indisponible » : la route est servie depuis le 23 décembre 2026, l'écran ne la lit pas encore ([ADR-0212](../../../adr/0212-le-journal-d-audit-se-lit-par-la-gateway.md)).
+- Le journal montre les événements réels, filtrés par période, action et acteur, avec un détail signé ([ADR-0212](../../../adr/0212-le-journal-d-audit-se-lit-par-la-gateway.md)).
 
 ## `/security` et `/settings/:view`
 

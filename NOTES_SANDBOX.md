@@ -7892,5 +7892,13 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
   - mois archivés sur PostgreSQL réel : archive retirée ou événement altéré, `503` sans aucun événement ;
   - 70 mutations, toutes détectées.
 - **Mesuré** (conteneur cloud à 4 cœurs, PostgreSQL 16 local) : 0,39 à 0,51 s par lecture sur 100 000 événements, 9 lectures.
-- **Limites** : l'Admin UI ne lit pas encore ce journal. Les refus `403` ne sont pas audités. Le nom saisi lors d'une connexion refusée n'est pas montré : un auditeur voit une force brute, pas l'identifiant visé. Le coût croît avec tout l'historique, pas avec la fenêtre.
+- **Limites** : ~~l'Admin UI ne lit pas encore ce journal~~ (fermé, section suivante). Les refus `403` ne sont pas audités. Le nom saisi lors d'une connexion refusée n'est pas montré : un auditeur voit une force brute, pas l'identifiant visé. Le coût croît avec tout l'historique, pas avec la fenêtre.
 - **Non rejoué ici, faute de Docker** : la pile Compose et le seed du sandbox Base44.
+
+## 23 décembre 2026 — L'onglet Journal de l'Admin UI lit le vrai journal (ADR-0212, GAP-016 fermé)
+
+- **Livré** : l'onglet Journal d'Audit & conformité lit `GET /audit/events` (période, action, acteur, pages) et `GET /audit/events/{eventId}` (signature) pour qui a `audit:journal:read`. Une réponse qui n'a pas la forme du contrat n'est pas affichée.
+- **Vérifié** : 23 mutations de l'onglet, toutes détectées ; rendu contrôlé dans Chromium sur des réponses d'API fictives, en 1440 et 390 px.
+- **Retiré** : la recherche libre et l'export CSV, désactivés et sans contrat.
+- **Limites** : l'acteur est montré par son identifiant ; l'heure est en UTC ; changer d'onglet puis revenir relit une page, donc écrit un événement.
+- **Non rejoué ici, faute de Docker** : les parcours Playwright de `e2e/` contre une pile en marche, dont celui du compte `auditor`.
