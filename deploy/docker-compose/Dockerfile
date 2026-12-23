@@ -51,7 +51,7 @@ RUN mkdir -p /rootfs/pki /rootfs/var/lib/openbastion/anchors /rootfs/var/lib/ope
  && chown -R 65532:65532 /rootfs
 
 # -- ui: the Admin UI (ADR-0036) and the User Portal (ADR-0075), built from their lockfiles ----
-FROM node:24-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5 AS ui
+FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS ui
 ARG SOURCE_REVISION=unknown
 ARG SOURCE_REPOSITORY=https://github.com/openbastion/openbastion
 ENV OPENBASTION_SOURCE_REVISION=${SOURCE_REVISION}
