@@ -69,6 +69,7 @@ func runService() {
 		domain.TrustedDeviceRepository
 		domain.LoginApprovalRepository
 		domain.UserAdministrationRepository
+		domain.DirectoryResyncRepository
 	}
 	if dsn != "" {
 		ctx := context.Background()
@@ -205,6 +206,16 @@ func runService() {
 
 	// The events of what took an access away are sent until they are taken (ADR-0229 §10).
 	go svc.RunOwedAudit(context.Background())
+
+	// The directories are read again between two logins (ADR-0229 §12).
+	resyncEvery, err := application.ParseDirectoryResyncInterval(os.Getenv("DIRECTORY_RESYNC_INTERVAL"))
+	if err != nil {
+		log.Fatalf("authentication: %v — refusing to start", err)
+	}
+	if svc.DirectoryEnabled() {
+		svc.WithDirectoryResync(store, resyncEvery).RunDirectoryResync(context.Background())
+		log.Printf("authentication: the directory accounts are read again every %s: one that is gone, disabled or in no declared group loses its roles and its tokens (ADR-0229)", resyncEvery)
+	}
 
 	srv := interfaces.NewHTTPServer(svc)
 	if poolDB != nil {
