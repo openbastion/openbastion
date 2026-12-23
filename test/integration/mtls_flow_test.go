@@ -141,6 +141,10 @@ func TestMTLS_TheWholeProductOverMutualTLS_AndItsAttackers_AcrossNineRealProcess
 		{"activity-report-read", "session-auditor", "audit:activity-report:all", "audit:activity-report:read"},
 		{"activity-report-other-action", "report-resource-only", "audit:activity-report:all", "audit:activity-report:export"},
 		{"activity-report-other-resource", "report-action-only", "audit:activity-report:other", "audit:activity-report:read"},
+		// The audit journal (ADR-0212): likewise.
+		{"audit-journal-read", "session-auditor", "audit:journal:all", "audit:journal:read"},
+		{"audit-journal-other-action", "report-resource-only", "audit:journal:all", "audit:journal:export"},
+		{"audit-journal-other-resource", "report-action-only", "audit:journal:other", "audit:journal:read"},
 	} {
 		body, _ := json.Marshal(map[string]any{"name": pol.name, "role": pol.role, "resourcePattern": pol.resource, "actionPattern": pol.action, "effect": "allow"})
 		req, _ := http.NewRequest(http.MethodPost, gatewayURL+"/policies", bytes.NewReader(body))
@@ -374,8 +378,8 @@ func TestMTLS_TheWholeProductOverMutualTLS_AndItsAttackers_AcrossNineRealProcess
 			want  map[string]bool
 		}{
 			{"the platform and vault admin", adminToken, map[string]bool{"accounts.list": true, "accounts.rotate": true, "accounts.onboard": true, "policies.create": true, "sessions.create": false, "recordings.read": false}},
-			{"the operator, on one account", operatorToken, map[string]bool{"accounts.list": false, "accounts.rotate": false, "policies.create": false, "sessions.create": true, "recordings.read": false, "sessions.approve": false, "audit.activityReport": false}},
-			{"the auditor", auditorToken, map[string]bool{"accounts.list": false, "policies.create": false, "sessions.create": false, "recordings.read": true, "audit.activityReport": true}},
+			{"the operator, on one account", operatorToken, map[string]bool{"accounts.list": false, "accounts.rotate": false, "policies.create": false, "sessions.create": true, "recordings.read": false, "sessions.approve": false, "audit.activityReport": false, "audit.journal": false}},
+			{"the auditor", auditorToken, map[string]bool{"accounts.list": false, "policies.create": false, "sessions.create": false, "recordings.read": true, "audit.activityReport": true, "audit.journal": true}},
 		} {
 			got := capabilities(who.token)
 			for name, want := range who.want {
@@ -533,6 +537,127 @@ func TestMTLS_TheWholeProductOverMutualTLS_AndItsAttackers_AcrossNineRealProcess
 		}()
 		if again := decodeActivityReport(t, raw2); again.ReportDigest != first.ReportDigest {
 			t.Errorf("the same period, read again: digest %s, was %s", again.ReportDigest, first.ReportDigest)
+		}
+	})
+
+	t.Run("the audit journal serves the real events, over mutual TLS, to its policy alone, and writes each read (ADR-0212)", func(t *testing.T) {
+		journal := func(token, target string, into any) (int, string) {
+			t.Helper()
+			req, _ := http.NewRequest(http.MethodGet, gatewayURL+"/audit/events"+target, nil)
+			req.Header.Set("Authorization", "Bearer "+token)
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			raw, _ := io.ReadAll(resp.Body)
+			if resp.StatusCode == http.StatusOK {
+				if err := json.Unmarshal(raw, into); err != nil {
+					t.Fatalf("%s: %v %s", target, err, raw)
+				}
+			}
+			return resp.StatusCode, string(raw)
+		}
+		type event struct {
+			ID, Actor, Action, ResourceType, ResourceID, Result, Emitter, Signature string
+			ResourceWithheld                                                        bool
+		}
+		type page struct {
+			TotalItems       int
+			DateFrom, DateTo string
+			Items            []event
+		}
+		// A password typed in the login field, as the Authentication Service writes the refusal.
+		const typed = "typed-Passw0rd"
+		if status, raw := mustCall(t, p.clientAs(t, mtls.Authentication), http.MethodPost, auditURL+"/audit/v1/emit-event",
+			map[string]any{"action": "auth.login_refused", "resource_type": "login", "resource_id": typed, "success": false}); status != http.StatusOK {
+			t.Fatalf("emit: %d %s", status, raw)
+		}
+		time.Sleep(2 * time.Millisecond) // the window ends at the service's microsecond, exclusive
+
+		var created page
+		status, raw := journal(auditorToken, "?"+url.Values{"actor": {operatorID}, "action": {"session.create"}}.Encode(), &created)
+		if status != http.StatusOK || created.TotalItems == 0 {
+			t.Fatalf("the operator's sessions: %d %s", status, raw)
+		}
+		var found *event
+		for i, e := range created.Items {
+			if e.Actor != operatorID || e.Action != "session.create" || e.Signature != "" {
+				t.Errorf("not what was asked: %+v", e)
+			}
+			if e.ResourceID == sess.ID && e.Result == "success" {
+				found = &created.Items[i]
+			}
+		}
+		if found == nil || found.Emitter != "session-broker" || found.ResourceType != "session" {
+			t.Fatalf("the session %s is not in the journal: %s", sess.ID, raw)
+		}
+
+		// Everything there is, page after page of one window: no address, no typed password.
+		var all page
+		if status, raw = journal(auditorToken, "?pageSize=100", &all); status != http.StatusOK {
+			t.Fatalf("the journal: %d %s", status, raw)
+		}
+		seen := map[string]bool{}
+		withheld := 0
+		for n := 1; len(seen) < all.TotalItems; n++ {
+			var next page
+			status, raw = journal(auditorToken, "?"+url.Values{"page": {fmt.Sprint(n)}, "pageSize": {"25"}, "dateFrom": {all.DateFrom}, "dateTo": {all.DateTo}}.Encode(), &next)
+			if status != http.StatusOK || next.TotalItems != all.TotalItems || len(next.Items) == 0 {
+				t.Fatalf("page %d: %d, %d of %d events, %d seen", n, status, len(next.Items), next.TotalItems, len(seen))
+			}
+			for _, secret := range []string{typed, targetAddr, `"details"`} {
+				if strings.Contains(raw, secret) {
+					t.Errorf("page %d holds %q", n, secret)
+				}
+			}
+			for _, e := range next.Items {
+				if seen[e.ID] {
+					t.Errorf("%s is on two pages", e.ID)
+				}
+				seen[e.ID] = true
+				if e.ResourceWithheld {
+					withheld++
+				}
+			}
+		}
+		if withheld == 0 {
+			t.Error("the refused login is not in the journal")
+		}
+
+		// One event, with its signature.
+		var one event
+		if status, raw = journal(auditorToken, "/"+found.ID, &one); status != http.StatusOK || one.ID != found.ID || one.Signature == "" {
+			t.Errorf("one event: %d %s", status, raw)
+		}
+		if status, _ = journal(auditorToken, "/evt_1_1", nil); status != http.StatusNotFound {
+			t.Errorf("an unknown event: %d, want 404", status)
+		}
+
+		// The resource alone, the action alone, or neither: refused, for a real event as for none.
+		for name, token := range map[string]string{"the operator": operatorToken, "the right resource, another action": resourceOnlyToken, "the right action, another resource": actionOnlyToken} {
+			for _, target := range []string{"", "/" + found.ID, "/evt_1_1"} {
+				if status, raw := journal(token, target, nil); status != http.StatusForbidden || strings.TrimSpace(raw) != "forbidden" {
+					t.Errorf("%s, %q: %d %s, want 403", name, target, status, raw)
+				}
+			}
+		}
+
+		// Each read is on the record, in the auditor's name.
+		time.Sleep(2 * time.Millisecond)
+		var reads page
+		if status, raw = journal(auditorToken, "?"+url.Values{"actor": {auditorID}, "action": {"audit.journal.served"}}.Encode(), &reads); status != http.StatusOK || reads.TotalItems < 3 {
+			t.Errorf("the auditor's reads of the journal: %d %s", status, raw)
+		}
+		if status, raw = journal(auditorToken, "?"+url.Values{"actor": {auditorID}, "action": {"audit.journal.event_served"}}.Encode(), &reads); status != http.StatusOK || reads.TotalItems != 1 || reads.Items[0].ResourceID != found.ID {
+			t.Errorf("the auditor's read of one event: %d %s", status, raw)
+		}
+
+		// At the Audit Service: the Gateway alone.
+		for _, caller := range []string{mtls.CommandRecorder, mtls.AdminCLI, mtls.SessionBroker} {
+			if status, raw := mustCall(t, p.clientAs(t, caller), http.MethodPost, auditURL+"/audit/v1/journal/search", map[string]any{"reader_id": auditorID, "page": 1, "page_size": 20}); status != http.StatusForbidden || strings.Contains(raw, "events") {
+				t.Errorf("%s read the journal: %d", caller, status)
+			}
 		}
 	})
 

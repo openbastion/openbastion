@@ -177,7 +177,7 @@ Sources : `services/proxy/ssh-proxy/internal/interfaces/ssh_server.go:148`, `ssh
 
 - Les chemins de session SSH (shell, terminal web, SFTP), RDP (`pkg/rdp/transport.go:99`) et VNC (`pkg/vnc/client.go:128`) ouvrent la socket vers la cible sans contrôle d'adresse ; seul le chemin des tunnels refuse boucle locale et lien local.
 - Aucun composant ne réévalue une session ouverte quand une politique, un utilisateur ou un compte change.
-- `GET /sessions` ne sert que `pending_approval` et `breakglass_review`. Les onglets « sessions actives » et « journal » de l'Admin UI sont des composants simulés (`pages/mockup/`). Aucun service Go ne sert `/audit/events`.
+- `GET /sessions` ne sert que `pending_approval` et `breakglass_review`. Les onglets « sessions actives » et « journal » de l'Admin UI sont des composants simulés (`pages/mockup/`). `/audit/events` est servi depuis le 23 décembre 2026 (ADR-0212).
 
 **Conclusion : P pour la supervision, N pour la révocation vivante ; garde d'adresse à généraliser.**
 
@@ -191,7 +191,7 @@ Sources : `services/proxy/ssh-proxy/internal/interfaces/ssh_server.go:148`, `ssh
 | P0 | ~~Recording~~ | ~~Intégrité de séquence et complétude des captures~~ — ADR-0218 |
 | P0 | Garde d'adresse cible (GAP-013) | `pkg/targetdial`, commun aux proxys et au Password Vault (ADR-0222, mis en œuvre) |
 | P0 | Révocation vivante (GAP-014) | Réévaluation périodique et à `connect`, coupure auditée (ADR-0223, incrément (a) mis en œuvre ; à l'événement : non commencé) |
-| P0 | Fin du simulé (GAP-015, GAP-016) | Sessions actives et journal d'audit réels (ADR-0224 proposé, ADR-0212 à accepter) |
+| P0 | Fin du simulé (GAP-015, GAP-016) | Sessions actives et journal d'audit réels (ADR-0224 proposé, ADR-0212 accepté, partie serveur faite) |
 | P1 | Certificats SSH, SIEM, politiques de commande, explication, annuaire | ADR-0226, 0227, 0228, 0225 et 0229 proposés |
 | P2 | Partage/prise en main, gel, rapports, rotation Windows/PostgreSQL, Kubernetes, HTTP | ADR-0206 ; nouveaux ADR, dont deux décisions de service |
 | P3 | Filigrane, MFA hors bande, GitOps, agents IA (MCP), OT/IACS | Sur demande seulement |

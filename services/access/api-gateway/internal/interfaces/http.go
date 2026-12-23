@@ -352,6 +352,9 @@ func (g *GatewayServer) Routes() *http.ServeMux {
 	mux.HandleFunc("/recordings/search", g.requireAuth(g.handleRecordingSearch))
 	// Cross-session injection audit is a separate permission, never implied by session or platform roles (ADR-0113).
 	mux.HandleFunc("/audit/secret-injections", g.requireAuth(g.handleSecretInjectionReconciliation))
+	// The audit journal (ADR-0212): its own permission, and each read on the record.
+	mux.HandleFunc("/audit/events", g.requireAuth(g.handleAuditEvents))
+	mux.HandleFunc("/audit/events/", g.requireAuth(g.handleAuditEvent))
 	// The privileged-activity report (ADR-0160): its own permission, and the reader on the record.
 	mux.HandleFunc("/reports/privileged-activity", g.requireAuth(g.handlePrivilegedActivityReport))
 	// Operator session alert projection (ADR-0117/0122): distinct ABAC permission.

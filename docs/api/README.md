@@ -38,8 +38,8 @@ L'API REST publique est servie par la Gateway sous `/api/v1`. Sa spécification 
 | `/vault/accounts/{id}/kerberos` | PUT | vault | Royaume et KDC (1 à 4) d'un compte RDP : ses sessions s'authentifient par Kerberos seul, sans repli vers NTLM ; le ticket nomme `TERMSRV/<nom épinglé>` ; `null` revient à NTLMv2 (ADR-0100) |
 | `/vault/accounts/{id}/rotate` | POST | vault | Rotation manuelle |
 | `/policies` | GET / POST | policies | Politiques RBAC |
-| `/audit/events` | GET | audit | Recherche d'événements d'audit |
-| `/audit/events/{id}` | GET | audit | Détail d'un événement, avec signature |
+| `/audit/events` | GET | audit | Page du journal d'audit vérifié, sous `audit:journal:read` (ADR-0212) |
+| `/audit/events/{id}` | GET | audit | Détail d'un événement, avec signature (ADR-0212) |
 
 ## Extensions prévues (hors MVP, non rupturantes)
 

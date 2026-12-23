@@ -1,6 +1,6 @@
 # ADR-0212 — Le journal d'audit se lit par la Gateway, vérifié, borné et lui-même audité
 
-**Statut** `Proposé` · 11 décembre 2026 · en attente du go du propriétaire. La conception a été validée sur maquettes le 11 décembre 2026 ([proposition](../ui/proposition-ui-ux/README.md)) ; cet ADR n'autorise pas à lui seul la mise en œuvre.
+**Statut** `Accepté, partie serveur mise en œuvre` · proposé le 11 décembre 2026, accepté le 23 décembre 2026 par le propriétaire du projet (« Accepter ADR-0212 »). Routes de la Gateway et de l'Audit Service livrées le 23 décembre 2026 ; l'onglet Journal de l'Admin UI reste à raccorder.
 
 **Contexte** — OpenAPI décrit `GET /audit/events` et `GET /audit/events/{eventId}`, mais aucun code Go ne les route ; l'Admin UI affiche le journal comme indisponible. Touche ADR-0123 (proposé : projections cloisonnées), ADR-0160 (rapport calculé sur la chaîne vérifiée), ADR-0023 (lectures auditées).
 
@@ -26,3 +26,18 @@
 ## Précisions contractuelles — lecture fail-closed
 
 La Gateway vérifie l'identité, la capacité propre définie par l'ADR et les filtres avant de demander la lecture au composant d'audit. Les événements retournés proviennent de la chaîne vérifiée, jamais d'une projection ou d'un index non vérifié présenté comme source de preuve. L'événement décrivant la lecture est acquitté avant la réponse HTTP ; si cet événement ne peut pas être écrit, si la chaîne ne peut pas être vérifiée ou si une dépendance nécessaire à cette vérification est indisponible, la Gateway retourne `503` sans corps partiel ni curseur réutilisable. Les champs exposés sont une liste blanche versionnée ; les valeurs brutes, secrets, contenus de session, tickets, jetons et données sensibles sont exclus. La même autorisation dédiée s'applique à la liste et au détail dans le périmètre de cet ADR ; toute séparation future des droits nécessite une décision explicite et une mise à jour OpenAPI. Chaque page est bornée côté serveur.
+
+## Mise en œuvre — 23 décembre 2026, partie serveur
+
+Choix faits à la mise en œuvre, renversables :
+
+- **Droit** : action `audit:journal:read` sur la ressource `audit:journal:all`, la même pour la liste et le détail. Capacité `audit.journal` dans `GET /auth/me/capabilities`.
+- **Routes internes** : `POST /audit/v1/journal/search` et `/audit/v1/journal/event`, ouvertes à `api-gateway` seul.
+- **Liste blanche, version 1** : identifiant, heure, acteur, action, résultat, type et identifiant de ressource, émetteur, et l'indication qu'une ressource est retenue. Aucun détail : les tickets, notes, adresses et motifs y vivent. Le champ `details` du schéma `AuditEvent`, documenté mais jamais servi, sort donc du contrat. La signature n'est donnée que par le détail.
+- **Nom saisi à la connexion** : retenu (`resourceWithheld`) pour tout événement de type `login`. On y trouve parfois un mot de passe tapé dans le mauvais champ. Conséquence : le journal montre qu'une connexion a été refusée, pas sous quel nom. L'événement complet reste dans la chaîne.
+- **Pagination** : par numéro de page, comme au contrat, sur une fenêtre que la réponse rend fermée. Chaque lecture ajoute un événement ; redonner la fenêtre rend les pages stables, sans curseur.
+- **Filtres** : exacts ; un paramètre inconnu, vide ou répété est refusé.
+- **Concurrence** : 2 lectures à la fois par Audit Service, la suivante reçoit `429`.
+- **Non audités** : un refus `403` (comme pour ADR-0113 et ADR-0160) et un événement inconnu (`404`), qui ne servent rien.
+
+**Coût mesuré** (conteneur cloud à 4 cœurs, PostgreSQL 16 local) : sur 100 000 événements, une lecture prend 0,39 à 0,51 s (9 lectures : première page, dernière page, événement le plus ancien). Le coût suit la taille de l'historique, pas celle de la page.

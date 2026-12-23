@@ -896,7 +896,7 @@ export default {
       export: "Export CSV",
       noun: "événement(s)",
       unavailableTitle: "Journal d’audit indisponible",
-      unavailable: "La recherche d’événements (GET /audit/events) est documentée mais la Gateway ne la route pas encore : aucun événement n’est affiché plutôt qu’un journal partiel ou simulé.",
+      unavailable: "La recherche d’événements (GET /audit/events) est servie par la Gateway, mais cet écran ne la lit pas encore : aucun événement n’est affiché plutôt qu’un journal partiel ou simulé.",
       columns: {
         timestamp: "Horodatage",
         actor: "Acteur",

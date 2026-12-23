@@ -895,7 +895,7 @@ export default {
       export: "Export CSV",
       noun: "event(s)",
       unavailableTitle: "Audit log unavailable",
-      unavailable: "Event search (GET /audit/events) is documented but the Gateway does not route it yet: no event is shown rather than a partial or simulated log.",
+      unavailable: "Event search (GET /audit/events) is served by the Gateway, but this screen does not read it yet: no event is shown rather than a partial or simulated log.",
       columns: {
         timestamp: "Timestamp",
         actor: "Actor",

@@ -23,7 +23,7 @@ const pageSize = 20;
 // journal holds, how the controls are covered, what to fix, and the journal itself.
 //
 // The public API does not expose it all today, and this screen says so instead of showing
-// plausible figures: GET /audit/events is documented but the Gateway does not route it, no route
+// plausible figures: it does not read GET /audit/events yet (ADR-0212), no route
 // counts events or denied access, and no route publishes a retention policy. What is real here is
 // the recording guarantee (every admitted session is recorded or refused, ADR-0008) and the
 // configuration signals computed from the accounts the Vault returns.

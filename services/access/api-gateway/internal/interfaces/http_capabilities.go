@@ -66,6 +66,8 @@ var capabilityCatalogue = []struct {
 	{"audit.secretInjections", []capabilityCheck{{secretInjectionAuditResource, secretInjectionAuditAction, false}}},
 	// Gateway (handlePrivilegedActivityReport, ADR-0160).
 	{"audit.activityReport", []capabilityCheck{{activityReportResource, activityReportAction, false}}},
+	// Gateway (handleAuditEvents, ADR-0212).
+	{"audit.journal", []capabilityCheck{{auditJournalResource, auditJournalAction, false}}},
 }
 
 type capabilityQueryJSON struct {
