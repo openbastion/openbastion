@@ -7925,4 +7925,12 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 
 - **Accepté le même jour, aucun code encore** : points de contrôle signés en Ed25519 par Transit et copiés, avec les archives d'audit, dans un bucket Object Lock Compliance ; vérifiables sans la clé de chaîne.
 - **Mesuré par une sonde non livrée** : tronquer ensemble la base et le fichier d'ancres, sans la clé, passe `verify-chain`, avant comme après un redémarrage. Tronquer la base seule est refusé.
-- **Écart relevé, non corrigé** : la pile déploie SeaweedFS 4.57 depuis le 21 décembre 2026 (Dependabot), mais `test-video-recorder-worm.sh` éprouve encore l'image 4.56. ADR-0219 demande de tester la version réellement déployée : le verrou des vidéos n'est donc pas prouvé sur la 4.57.
+- ~~**Écart relevé, non corrigé** : la pile déploie SeaweedFS 4.57 depuis le 21 décembre 2026 (Dependabot), mais `test-video-recorder-worm.sh` éprouve encore l'image 4.56. ADR-0219 demande de tester la version réellement déployée : le verrou des vidéos n'est donc pas prouvé sur la 4.57.~~ : le banc lit désormais l'image dans `docker-compose.yml` (section suivante).
+
+## 23 décembre 2026 — Fondations d'ADR-0230 : signature Transit et client S3 commun
+
+- **Livré, sans effet visible** : `transit.Client.Sign` (Ed25519) et `pkg/objectlock`, le client S3 verrouillé extrait du Video Recorder, qui l'utilise. Aucun point de contrôle n'est encore publié, aucune archive copiée : la limite mesurée plus haut reste ouverte.
+- **Le banc de verrouillage suit la pile** : `test-video-recorder-worm.sh` lit l'image SeaweedFS dans `docker-compose.yml` et refuse s'il n'y en a pas exactement une, épinglée par empreinte.
+- **Trouvé en déplaçant le code** : le contrôle de l'identité du serveur S3 (`S3_TLS_SERVICE`) n'avait aucun test ; il en a un, sur TLS réel.
+- **Vérifié** : 33 mutations, toutes détectées.
+- **Joué en CI seulement, faute de Docker ici** : la signature et la rotation contre un vrai OpenBao, et le verrou sur SeaweedFS.

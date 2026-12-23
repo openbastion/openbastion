@@ -105,6 +105,7 @@ build: proto-gen ## Compile tous les modules, estampillés de leur version
 		./pkg/webhook/... \
 		./pkg/hostkey/... \
 		./pkg/transit/... \
+		./pkg/objectlock/... \
 		./proto/... \
 		./services/access/api-gateway/... \
 		./services/access/authentication/... \
@@ -145,6 +146,7 @@ vet: proto-gen ## go vet sur tous les modules
 	$(GO) vet ./pkg/webhook/...
 	$(GO) vet ./pkg/hostkey/...
 	$(GO) vet ./pkg/transit/...
+	$(GO) vet ./pkg/objectlock/...
 	$(GO) vet ./proto/...
 	$(GO) vet ./pkg/buildinfo/...
 	$(GO) vet ./pkg/command/...
@@ -186,6 +188,7 @@ test: proto-gen ## Tests unitaires de tous les modules (hermétique ; PostgreSQL
 		./pkg/webhook/... \
 		./pkg/hostkey/... \
 		./pkg/transit/... \
+		./pkg/objectlock/... \
 		./proto/... \
 		./pkg/buildinfo/... \
 		./pkg/command/... \

@@ -20,11 +20,29 @@ import (
 
 	"github.com/lib/pq"
 	"github.com/minio/minio-go/v7"
+	"github.com/minio/minio-go/v7/pkg/credentials"
 
 	"github.com/openbastion/openbastion/pkg/dbpool"
 	"github.com/openbastion/openbastion/services/recording-audit/video-recorder/internal/domain"
 	"github.com/openbastion/openbastion/services/recording-audit/video-recorder/internal/restore"
 )
+
+// rawS3 is a bare S3 client, for what S3ObjectStore has no method for.
+func rawS3(t *testing.T, endpoint, access, secret string) *minio.Client {
+	t.Helper()
+	u, err := url.Parse(endpoint)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client, err := minio.New(u.Host, &minio.Options{
+		Creds: credentials.NewStaticV4(access, secret, ""), Secure: u.Scheme == "https",
+		Region: "us-east-1", BucketLookup: minio.BucketLookupPath,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return client
+}
 
 // TestSeaweedFSWORMComplianceIntegration exercises the pinned SeaweedFS S3 implementation.
 // It is opt-in because it requires a disposable, Object-Lock-enabled bucket and three independent
@@ -61,6 +79,9 @@ func TestSeaweedFSWORMComplianceIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The store cannot delete nor change a lock: these clients, with the same identities, try to.
+	provisionerS3 := rawS3(t, endpoint, provisionerAccess, provisionerSecret)
+	recorderS3 := rawS3(t, endpoint, recorderAccess, recorderSecret)
 	if err := provisioner.ConfigureDefaultRetention(ctx, days); err != nil {
 		t.Fatalf("provisioner could not configure COMPLIANCE retention: %v", err)
 	}
@@ -79,7 +100,7 @@ func TestSeaweedFSWORMComplianceIntegration(t *testing.T) {
 	if _, err := provisioner.Put(ctx, key, []byte("provisioner must not write objects")); !isS3AccessDenied(err) {
 		t.Fatalf("provisioner Put error = %v, want AccessDenied", err)
 	}
-	if err := provisioner.client.RemoveBucket(ctx, bucket); !isS3AccessDenied(err) {
+	if err := provisionerS3.RemoveBucket(ctx, bucket); !isS3AccessDenied(err) {
 		t.Fatalf("provisioner RemoveBucket error = %v, want AccessDenied", err)
 	}
 
@@ -91,7 +112,7 @@ func TestSeaweedFSWORMComplianceIntegration(t *testing.T) {
 	if firstVersion == "" {
 		t.Fatal("SeaweedFS returned an empty VersionId")
 	}
-	mode, retainUntil, err := recorder.client.GetObjectRetention(ctx, bucket, key, firstVersion)
+	mode, retainUntil, err := recorderS3.GetObjectRetention(ctx, bucket, key, firstVersion)
 	if err != nil {
 		t.Fatalf("reading object retention: %v", err)
 	}
@@ -107,16 +128,16 @@ func TestSeaweedFSWORMComplianceIntegration(t *testing.T) {
 	}
 
 	// The recorder cannot change bucket retention, delete the bucket, or bypass Governance.
-	if err := recorder.client.SetBucketObjectLockConfig(ctx, bucket, ptr(minio.Compliance), &days, ptr(minio.Days)); !isS3AccessDenied(err) {
+	if err := recorderS3.SetBucketObjectLockConfig(ctx, bucket, ptr(minio.Compliance), &days, ptr(minio.Days)); !isS3AccessDenied(err) {
 		t.Fatalf("recorder SetBucketObjectLockConfig error = %v, want AccessDenied", err)
 	}
-	if err := recorder.client.RemoveBucket(ctx, bucket); !isS3AccessDenied(err) {
+	if err := recorderS3.RemoveBucket(ctx, bucket); !isS3AccessDenied(err) {
 		t.Fatalf("recorder RemoveBucket error = %v, want AccessDenied", err)
 	}
-	if err := recorder.client.RemoveObject(ctx, bucket, key, minio.RemoveObjectOptions{VersionID: firstVersion, GovernanceBypass: true}); !isS3AccessDenied(err) {
+	if err := recorderS3.RemoveObject(ctx, bucket, key, minio.RemoveObjectOptions{VersionID: firstVersion, GovernanceBypass: true}); !isS3AccessDenied(err) {
 		t.Fatalf("GovernanceBypass deletion error = %v, want AccessDenied", err)
 	}
-	if err := recorder.client.RemoveObject(ctx, bucket, key, minio.RemoveObjectOptions{VersionID: firstVersion}); !isS3AccessDenied(err) {
+	if err := recorderS3.RemoveObject(ctx, bucket, key, minio.RemoveObjectOptions{VersionID: firstVersion}); !isS3AccessDenied(err) {
 		t.Fatalf("protected version deletion error = %v, want AccessDenied", err)
 	}
 
@@ -139,7 +160,7 @@ func TestSeaweedFSWORMComplianceIntegration(t *testing.T) {
 	}
 
 	// A key-only DELETE may add a delete marker; it must not destroy the protected versions.
-	if err := recorder.client.RemoveObject(ctx, bucket, key, minio.RemoveObjectOptions{}); err != nil {
+	if err := recorderS3.RemoveObject(ctx, bucket, key, minio.RemoveObjectOptions{}); err != nil {
 		t.Fatalf("key-only delete marker: %v", err)
 	}
 	for version, want := range map[string][]byte{firstVersion: firstPayload, secondVersion: secondPayload} {
@@ -180,7 +201,7 @@ func TestSeaweedFSWORMComplianceIntegration(t *testing.T) {
 	// CopyObject must create a separately retained destination version while preserving
 	// the exact source version selected by VersionId (not whichever version is current).
 	copyKey := newWORMTestObjectKey(t)
-	copyInfo, err := recorder.client.CopyObject(ctx, minio.CopyDestOptions{Bucket: bucket, Object: copyKey},
+	copyInfo, err := recorderS3.CopyObject(ctx, minio.CopyDestOptions{Bucket: bucket, Object: copyKey},
 		minio.CopySrcOptions{Bucket: bucket, Object: key, VersionID: firstVersion})
 	if err != nil {
 		t.Fatalf("CopyObject from pinned source version: %v", err)
@@ -188,7 +209,7 @@ func TestSeaweedFSWORMComplianceIntegration(t *testing.T) {
 	if copyInfo.VersionID == "" {
 		t.Fatal("CopyObject returned an empty destination VersionId")
 	}
-	copyMode, copyRetainUntil, err := recorder.client.GetObjectRetention(ctx, bucket, copyKey, copyInfo.VersionID)
+	copyMode, copyRetainUntil, err := recorderS3.GetObjectRetention(ctx, bucket, copyKey, copyInfo.VersionID)
 	if err != nil {
 		t.Fatalf("reading copied object retention: %v", err)
 	}
@@ -204,7 +225,7 @@ func TestSeaweedFSWORMComplianceIntegration(t *testing.T) {
 	// receives its own immutable version and the bucket's default COMPLIANCE retention.
 	multipartKey := newWORMTestObjectKey(t)
 	multipartPayload := bytes.Repeat([]byte("worm-multipart-segment-"), (17<<20)/len("worm-multipart-segment-"))
-	multipartInfo, err := recorder.client.PutObject(ctx, bucket, multipartKey, bytes.NewReader(multipartPayload), int64(len(multipartPayload)),
+	multipartInfo, err := recorderS3.PutObject(ctx, bucket, multipartKey, bytes.NewReader(multipartPayload), int64(len(multipartPayload)),
 		minio.PutObjectOptions{ContentType: "application/octet-stream", PartSize: 5 << 20})
 	if err != nil {
 		t.Fatalf("multipart PutObject: %v", err)
@@ -212,14 +233,14 @@ func TestSeaweedFSWORMComplianceIntegration(t *testing.T) {
 	if multipartInfo.VersionID == "" {
 		t.Fatal("multipart PutObject returned an empty VersionId")
 	}
-	multipartMode, multipartRetainUntil, err := recorder.client.GetObjectRetention(ctx, bucket, multipartKey, multipartInfo.VersionID)
+	multipartMode, multipartRetainUntil, err := recorderS3.GetObjectRetention(ctx, bucket, multipartKey, multipartInfo.VersionID)
 	if err != nil {
 		t.Fatalf("reading multipart object retention: %v", err)
 	}
 	if multipartMode == nil || *multipartMode != minio.Compliance || multipartRetainUntil == nil || !multipartRetainUntil.After(time.Now()) {
 		t.Fatalf("multipart object retention = mode %v until %v, want future COMPLIANCE retention", multipartMode, multipartRetainUntil)
 	}
-	obj, err := recorder.client.GetObject(ctx, bucket, multipartKey, minio.GetObjectOptions{VersionID: multipartInfo.VersionID})
+	obj, err := recorderS3.GetObject(ctx, bucket, multipartKey, minio.GetObjectOptions{VersionID: multipartInfo.VersionID})
 	if err != nil {
 		t.Fatalf("opening multipart version: %v", err)
 	}
