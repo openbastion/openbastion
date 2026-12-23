@@ -59,12 +59,3 @@ export const auditRecommendationsLinkClass = [
   "text-[0.72rem] font-[600] leading-[inherit]",
   "[&:hover]:underline focus-visible:[outline:2px_solid_var(--ob-color-audit-panel-accent)] focus-visible:[outline-offset:2px]",
 ].join(" ");
-
-// The journal's one row while this screen does not read it (ADR-0212): a title and why, centred. The padding the
-// rule gave this cell (0,1,0) never applied, the reference table's `[&_tbody_td]:` (0,1,2) winning over
-// it: it is not written again.
-export const auditJournalStateClass = [
-  "text-center",
-  "[&_strong]:block [&_strong]:mb-[0.35rem] [&_strong]:text-fg [&_strong]:text-[0.85rem]",
-  "[&_p]:max-w-[62ch] [&_p]:[margin:0_auto] [&_p]:text-fg-secondary [&_p]:text-[0.78rem] [&_p]:leading-[1.55]",
-].join(" ");

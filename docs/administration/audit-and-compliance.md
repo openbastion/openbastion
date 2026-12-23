@@ -167,7 +167,7 @@ curl -sS "$GATEWAY/audit/events?action=session.create&dateFrom=2026-12-01T00:00:
 - `429` `journal_busy` : l'Audit Service sert déjà 2 lectures du journal ; attendre `Retry-After`.
 - `503` : Authorization ou Audit Service indisponible, historique non vérifiable, ou lecture non écrite. Ce n'est pas un verdict de falsification : seul `verify-chain` en donne un.
 - **Coût** : chaque lecture vérifie toute la chaîne et toutes les archives. Les durées mesurées sont dans ADR-0212.
-- **L'Admin UI n'affiche pas encore ce journal.**
+- **Dans l'Admin UI** : Audit & conformité, onglet Journal d'audit. L'onglet lit une page à son ouverture ; sans la permission, il la nomme et ne lit rien.
 
 ## Relevé d'activité privilégiée (ADR-0160)
 

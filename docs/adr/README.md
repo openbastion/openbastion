@@ -258,7 +258,7 @@ Toute lecture servie (session, enregistrement, demandes) est écrite avant d'êt
 | 3 | [ADR-0022](0022-chaque-page-d-un-enregistrement-servie-s-enregistre-avant-d.md) | Chaque page d'un enregistrement du Command Recorder servie s'enregistre avant d'être servie, au nom de celui que le Gateway a vérifié — et sans enregistrement, elle n'est pas servie | Accepté (règle 6 amendée par ADR-0024) |
 | 4 | [ADR-0023](0023-chaque-demande-servie-par-la-liste-des-demandes-en-attente-s.md) | Chaque demande servie par la liste des demandes en attente s'enregistre avant d'être servie — et sans enregistrement, la liste n'est pas servie | Accepté |
 | 5 | [ADR-0024](0024-auditer-les-refus-de-lecture-d-un-enregistrement-dans-un.md) | Auditer les refus de lecture d'un enregistrement, dans un budget par identité — et un seul seau à jetons, partagé (`pkg/refusalbudget`) | Accepté |
-| 6 | [ADR-0212](0212-le-journal-d-audit-se-lit-par-la-gateway.md) | Le journal d'audit se lit par la Gateway, vérifié, borné et lui-même audité | Accepté, partie serveur mise en œuvre |
+| 6 | [ADR-0212](0212-le-journal-d-audit-se-lit-par-la-gateway.md) | Le journal d'audit se lit par la Gateway, vérifié, borné et lui-même audité | Accepté, mis en œuvre |
 
 ### 13. Enregistrement et relecture
 
@@ -603,7 +603,7 @@ Dans l'ordre des numéros, c'est-à-dire l'ordre où les décisions ont été pr
 | [ADR-0209](0209-chaque-redirection-rdp-est-fermee-par-defaut-et-s-ouvre-par-son-propre-adr.md) | Chaque redirection RDP est fermée par défaut et s'ouvre par son propre ADR | Proposé | Proxy écran RDP et VNC |
 | [ADR-0210](0210-le-multi-ecran-rdp-porte-une-disposition-de-moniteurs-bornee.md) | Le multi-écran RDP porte une disposition de moniteurs bornée, dans un seul enregistrement | Proposé | Proxy écran RDP et VNC |
 | [ADR-0211](0211-le-catalogue-porte-l-etat-et-les-tags-des-cibles-mesures-cote-serveur.md) | Le catalogue porte l'état et les tags des cibles, mesurés et déclarés côté serveur | Proposé | Alignement UI, contrats et roadmap |
-| [ADR-0212](0212-le-journal-d-audit-se-lit-par-la-gateway.md) | Le journal d'audit se lit par la Gateway, vérifié, borné et lui-même audité | Accepté, partie serveur mise en œuvre | Lectures auditées |
+| [ADR-0212](0212-le-journal-d-audit-se-lit-par-la-gateway.md) | Le journal d'audit se lit par la Gateway, vérifié, borné et lui-même audité | Accepté, mis en œuvre | Lectures auditées |
 | [ADR-0213](0213-profils-de-connexion-natifs-et-lancement-securise-des-sessions.md) | Les profils de connexion natifs ne contiennent aucun ticket et le lancement réutilise le Broker | Proposé | Interfaces et notifications |
 | [ADR-0214](0214-les-demandeurs-de-session-sont-resolus-par-une-lecture-d-annuaire-bornee-et-auditee.md) | Les demandeurs de session sont résolus par une lecture d'annuaire bornée et auditée | Proposé | Alignement UI, contrats et roadmap |
 | [ADR-0215](0215-le-registre-des-rattachements-ssh-web-est-partage-et-les-revocations-sont-diffusees.md) | Le registre des rattachements SSH Web est partagé et les révocations sont diffusées entre réplicas Gateway | Proposé | Proxy SSH |

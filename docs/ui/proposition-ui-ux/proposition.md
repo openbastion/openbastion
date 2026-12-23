@@ -492,7 +492,7 @@ Identité `ephemeral_admin`, profil de base `ro` ou `rw`, ouverture au nom d'un 
 ### 8.9 Audit — `/audit/:view`
 
 * [Livré] Rapport d'activité privilégiée. L'onglet Preuves renvoie aux enregistrements ; l'onglet Rétention indique que la durée n'est pas exposée.
-* Le journal affiche « indisponible » : `GET /audit/events` est servie depuis le 23 décembre 2026 (ADR-0212), l'écran ne la lit pas encore.
+* Le journal montre les événements réels depuis le 23 décembre 2026 (ADR-0212) : période, action, acteur, détail signé.
 * Filtres cibles : période, type, acteur, résultat ; détail structuré ; export JSON ou CSV selon les droits.
 
 Nomenclature d'événements proposée en v1, à aligner sur les noms déjà émis :
