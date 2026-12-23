@@ -85,6 +85,44 @@ L'Audit Service écrit périodiquement une **ancre** — l'identifiant et le has
 - **`AUDIT_ANCHOR_INTERVAL_SECONDS`** — période d'ancrage, **60** par défaut, de 1 à 3600 (hors bornes : refus de démarrer). Une ancre n'est écrite que si la tête a avancé. **Ce qui a été écrit depuis la dernière ancre** peut encore être tronqué sans être vu : la période est la fenêtre d'exposition.
 - Un échec d'écriture d'une ancre n'arrête pas l'audit (les événements restent signés) : une ligne de journal par épisode (« anchoring the head of the chain failed »), puis « works again ».
 
+## Points de contrôle signés, hors de l'hôte (ADR-0230)
+
+**Désactivés par défaut** (le démarrage le dit). Sans eux, qui écrit à la fois dans la base et dans le fichier d'ancres peut couper la fin des deux sans être vu, et sans la clé. Activés, l'Audit Service fait signer la tête de la chaîne par Transit (Ed25519) et la dépose, numérotée et liée au point précédent, dans un bucket dont rien ne s'efface avant l'échéance. **Mettez ce bucket sur une autre machine** : sur le même hôte, il n'arrête pas qui tient cet hôte.
+
+- **`AUDIT_POINT_KEYS_FILE`** — fichier absolu des clés publiques, une ligne par version : `<version> <base64>`. Il s'exporte de Transit (voir [`../security/key-management.md`](../security/key-management.md)) et se relit à chaque point.
+- **`AUDIT_POINT_INTERVAL_SECONDS`** — **300** par défaut, de 60 à 3600. Un point n'est fait que si la tête a avancé.
+- **`S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `S3_RETENTION_DAYS`** (sans défaut), et au besoin `S3_CA_FILE`, `S3_TLS_SERVICE`. Le bucket est dédié, versionné, sous Object Lock, avec exactement cette rétention par défaut en `COMPLIANCE` ; sinon rien n'est publié.
+- **`TRANSIT_*`** — comme pour le Vault, avec une clé et un jeton propres à cet usage.
+- **Tout ou rien** : une configuration partielle ou mal formée est un refus de démarrer. **Incompatible pour l'instant avec `AUDIT_ARCHIVE_DIR`** : refus de démarrer.
+
+Les droits S3 de l'Audit Service, pour SeaweedFS : `Read`, `Write` et `List` sur ce seul bucket, plus `GetBucketObjectLockConfiguration`. Pas `PutBucketObjectLockConfiguration` : la rétention se pose avec une autre identité, par `recording-provisioner` et son `S3_BUCKET`.
+
+| Ce qui arrive | Ce que vous voyez |
+|---|---|
+| Transit ou S3 ne répond pas | Les événements s'écrivent ; « no signed checkpoint published » une fois par épisode, puis « work again » ; nouvel essai dans la minute |
+| La série n'a pas encore pu être relue depuis le démarrage | `verify-chain` : `503` |
+| L'événement du dernier point n'est plus en base, ou n'a plus le même hash | `verify-chain` : `409` qui nomme le point ; plus aucun point publié |
+| Deux points différents, signés tous deux, sous un même numéro | `409`, définitif : quelqu'un d'autre a fait signer. Après enquête, un nouveau bucket |
+| Un objet qui n'est pas un point signé | Ignoré, compté et journalisé : qui l'a déposé tient les identifiants du bucket |
+
+Deux jauges sur `/metrics`, avec une base : `openbastion_audit_signed_checkpoint_age_seconds` (absente sans point ; elle croît aussi quand rien ne s'écrit) et `openbastion_audit_signed_checkpoint_ignored_objects`.
+
+**Vérifier depuis une autre machine, sans secret** — sur une copie du bucket, **toutes versions comprises** (un marqueur de suppression cache un point à une copie ordinaire). Chaque fichier garde le nom de l'objet, suivi au besoin de `.<version>` :
+
+```sh
+aws s3api list-object-versions --bucket audit-points --prefix points/v1/ --query 'Versions[].[Key,VersionId]' --output text |
+  while read -r key version; do
+    mkdir -p "/copie/$(dirname "$key")"
+    aws s3api get-object --bucket audit-points --key "$key" --version-id "$version" "/copie/$key.$version" > /dev/null
+  done
+audit-service verify-checkpoints --dir /copie --keys /cles/audit-points.pub
+DATABASE_URL=… audit-service verify-checkpoints --dir /copie --keys /cles/audit-points.pub   # et la base, en lecture seule
+```
+
+- L'outil dit `signed`, jamais « chaîne vérifiée » : recalculer les hash demande la clé. **Avec `DATABASE_URL`**, il contrôle que l'événement de chaque point est en base avec le hash signé : c'est ce qui trahit une réécriture faite avec la vraie clé. Un rôle qui n'a que `SELECT` sur `audit_events` suffit.
+- **Lisez la date du dernier point** : une copie dont la fin manque ne se distingue pas d'une série qui s'arrête là. `WARNING` signale un début manquant (échu, ou retiré).
+- Prenez les clés publiques dans Transit, pas sur l'hôte vérifié.
+
 ## Rétention : archiver les vieux mois hors de la base (ADR-0032)
 
 **Désactivée par défaut** : sans les deux variables suivantes, rien ne quitte jamais `audit_events`. Activée, l'Audit Service archive, au démarrage puis toutes les heures, les **mois civils entiers** plus vieux que la rétention, le plus ancien d'abord, un à la fois. Pour chaque mois, il **vérifie toute la chaîne** (événements et ancres), écrit l'archive, la **relit**, ajoute un **point de contrôle** sous la clé de chaîne au fichier d'ancres, écrit l'événement `audit.archived` dans la chaîne, puis seulement supprime le mois de la base. `verify-chain` repart ensuite du dernier point de contrôle.

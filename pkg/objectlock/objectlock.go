@@ -195,11 +195,14 @@ func (s *Store) Put(ctx context.Context, key string, data []byte) (string, error
 	return info.VersionID, nil
 }
 
+// MaxListedVersions bounds one inventory, which is held in memory.
+const MaxListedVersions = 1_000_000
+
 // ListVersions inventories every version, delete markers included, under prefix. It refuses
 // to return a truncated inventory: callers must never mistake a partial listing for a clean scan.
 func (s *Store) ListVersions(ctx context.Context, prefix string, limit int) ([]Version, error) {
-	if limit < 1 || limit > 100000 {
-		return nil, errors.New("S3 version inventory limit must be between 1 and 100000")
+	if limit < 1 || limit > MaxListedVersions {
+		return nil, errors.New("S3 version inventory limit must be between 1 and 1000000")
 	}
 	versions := make([]Version, 0, min(limit, 1024))
 	listCtx, cancel := context.WithCancel(ctx)

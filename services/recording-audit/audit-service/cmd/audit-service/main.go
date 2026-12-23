@@ -133,6 +133,8 @@ func runService() {
 		log.Printf("audit-service: months older than %d are archived to %s, hourly (verified first; a checkpoint is kept with the anchors)", months, archiveDir)
 	}
 
+	remote := configureRemotePoints(svc, rt.Credentials(), archiveDir != "")
+
 	configureAlerts(svc, rt.Enabled(), alertQueue)
 	go detectSessionAlertsEvery(svc, time.Second)
 
@@ -140,7 +142,11 @@ func runService() {
 
 	log.Printf("audit-service listening on :%s (HTTP/JSON — see /NOTES_SANDBOX.md)", port)
 	if poolDB != nil {
-		srv.WithMetrics(dbpool.MetricsHandler("audit-service", poolDB, poolConfig))
+		metrics := dbpool.MetricsHandler("audit-service", poolDB, poolConfig)
+		if remote {
+			metrics = withRemotePointMetrics(metrics, svc)
+		}
+		srv.WithMetrics(metrics)
 		log.Printf("audit-service: PostgreSQL pool max_open=%d max_idle=%d", poolConfig.MaxOpenConns, poolConfig.MaxIdleConns)
 	}
 	routes := srv.Routes()
@@ -271,7 +277,8 @@ func main() {
 	root.AddCommand(command.NewProbeCommand(func(ctx context.Context, port int, path string) error {
 		return mtls.ProbeSelf(ctx, mtls.AuditService, port, path)
 	}))
-	root.AddCommand(newVerifyArchiveCommand()) // ADR-0192
+	root.AddCommand(newVerifyArchiveCommand())     // ADR-0192
+	root.AddCommand(newVerifyCheckpointsCommand()) // ADR-0230
 	if err := root.Execute(); err != nil {
 		log.Fatalf("audit-service: %v", err)
 	}

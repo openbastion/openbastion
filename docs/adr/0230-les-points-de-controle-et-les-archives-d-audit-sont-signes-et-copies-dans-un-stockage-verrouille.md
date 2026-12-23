@@ -1,6 +1,6 @@
 # ADR-0230 — Les points de contrôle et les archives d'audit sont signés par Transit et copiés dans un stockage verrouillé
 
-**Statut** `Accepté` · 23 décembre 2026 · accepté par le propriétaire du projet le même jour (« Accepter ADR-0230 »), avec les quatre propositions en fin de document. Mise en œuvre commencée le même jour : fondations seulement (signature par Transit, client S3 commun) ; rien n'est encore publié ni copié.
+**Statut** `Accepté` · 23 décembre 2026 · accepté par le propriétaire du projet le même jour (« Accepter ADR-0230 »), avec les quatre propositions en fin de document. Mise en œuvre commencée le même jour : fondations, puis **points `head` signés et publiés, relus par `verify-chain` et par `verify-checkpoints`**. Les archives ne sont pas encore copiées (points 4 et 11, et la sorte `archive`) : voir « Mise en œuvre » en fin de document.
 
 **Contexte** — GAP-005. ADR-0219 verrouille les enregistrements vidéo et exclut les archives d'audit et le fichier d'ancres. Pour ceux-là, ADR-0028 et ADR-0032 demandent un support en ajout seul, sans le fournir.
 
@@ -122,3 +122,17 @@ sequenceDiagram
 | Accepter `minio-go` dans l'Audit Service ? Il est déjà dans le Video Recorder ; le client S3 passerait dans un `pkg/` commun | oui ; signer soi-même des requêtes S3 serait du code de sécurité maison |
 | Laisser la copie distante facultative ? | oui, car elle demande Transit et un stockage séparé que toutes les installations n'ont pas |
 | Période des points distants : 300 s ? | oui ; 60 s réduit la fenêtre et multiplie les objets par cinq |
+
+**Mise en œuvre — points `head` (23 décembre 2026)**
+
+Choix faits en codant, tous renversables :
+
+- **Avec les archives (`AUDIT_ARCHIVE_DIR`), le service refuse de démarrer**, tant que la sorte `archive` n'existe pas. Sinon l'événement du dernier point quitterait la base avec son mois, et la chaîne se lirait comme coupée.
+- **Après un redémarrage**, la tête vient de la base : elle n'est signée que si toute la chaîne se vérifie.
+- **Tant que la série n'a pas pu être relue**, seul `verify-chain` répond `503`. Les rapports et le journal répondent, comparés aux seules ancres locales : le point de contrôle d'un enregistrement s'écrit après la même vérification, et le point 5 interdit qu'une panne de S3 l'arrête.
+- **Un bucket dont aucun point n'est vérifiable, mais où l'un nomme une version de clé absente du fichier**, bloque la publication : une série neuve signerait d'autres points sous les mêmes numéros. Un objet qui n'est pas un point ne bloque rien.
+- **Une date hors de la plage des nanosecondes sur 64 bits est refusée** : elle donnerait les octets signés d'une autre date.
+- **Une copie dont la fin manque ne se distingue pas d'une série qui s'arrête là** : l'outil donne la date du dernier point, à comparer à celle de la copie. Un début manquant est annoncé par `WARNING`.
+- **Un inventaire porte sur un million de versions au plus** : 9 ans à 300 s, 1,9 an à 60 s. Au-delà, il faut un nouveau bucket ; les événements s'écrivent toujours, `verify-chain` répond `503`.
+
+Mesuré le même jour, dans le conteneur de développement : vérifier une année de points (105 120, en mémoire, sans base) prend 6,8 s ; un point occupe 373 octets.
