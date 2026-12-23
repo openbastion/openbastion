@@ -43,7 +43,7 @@
 
 ## Écrans simulés existants
 
-Les écrans de `pages/mockup/` sortent de la version de production : [ADR-0195](../../../adr/0195-la-construction-de-production-ne-contient-aucun-ecran-simule.md).
+Les écrans simulés de `pages/mockup/` sont supprimés depuis le 23 décembre 2026 : [ADR-0195](../../../adr/0195-la-construction-de-production-ne-contient-aucun-ecran-simule.md).
 
 ## États et erreurs
 

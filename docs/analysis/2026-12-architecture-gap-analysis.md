@@ -103,7 +103,7 @@ Le diagramme est une vue conceptuelle des responsabilités. Les flèches ne cons
 | GAP-012 | Frontend benchmark à formaliser | UI React/TypeScript et tokens existants | Réécriture visuelle inutile ou incohérence UX | Benchmark des parcours, pas des copies d'écran |
 | ~~GAP-013~~ | ~~Connexion de session sans garde d'adresse~~ : fermé, `pkg/targetdial` | `net.Dial` / `DialContext` directs : SSH (`ssh_server.go:148`, `ssh_terminal.go:180`, `ssh_sftp.go:150`), RDP (`pkg/rdp/transport.go:99`), VNC (`pkg/vnc/client.go:128`) ; seul `ssh_tunnel.go` refuse boucle locale et lien local | Un compte dont l'hôte résout vers `127.0.0.1`, `169.254.169.254` ou un service interne fait du proxy un pivot réseau ; l'épinglage (ADR-0039) bloque l'envoi du secret, pas l'ouverture de la socket | ADR-0222 mis en œuvre |
 | ~~GAP-014~~ | ~~Aucune réévaluation des sessions ouvertes~~ : fermé par un balayage | Relevé avant : le Broker décidait à l'ouverture ; aucune route d'invalidation, aucun vérificateur périodique | Un droit retiré, un utilisateur verrouillé ou un compte désactivé laisse la session vivre jusqu'à son expiration | ADR-0223, incrément (a) mis en œuvre ; reste l'incrément (b), les événements |
-| GAP-015 | Pas de liste des sessions actives | `GET /sessions` ne sert que `pending_approval` et `breakglass_review` (`session-broker/internal/interfaces/http.go:258`) ; l'onglet de l'Admin UI est simulé (`Sessions.tsx:484`) | Supervision simulée ; terminaison au cas par cas | ADR-0224 proposé |
+| GAP-015 | Pas de terminaison groupée des sessions actives | La liste réelle existe (`GET /sessions/search`, ADR-0198) ; l'écran simulé qui la doublait est supprimé depuis le 23 décembre 2026 (ADR-0195) | Terminaison au cas par cas | ADR-0224 proposé |
 | GAP-016 | Journal d'audit non lisible depuis l'Admin UI | `/audit/events` servi par la Gateway depuis le 23 décembre 2026 (ADR-0212) ; l'onglet de l'Admin UI ne le lit pas encore | Auditeur sans écran ; l'API répond | Raccorder l'onglet Journal |
 | GAP-017 | Pas d'explication ni de simulation de décision | Le PDP rend allow/deny sans la politique décisive | Support et revue d'accès à l'aveugle | ADR-0225 proposé, en aval de GAP-006 |
 | GAP-018 | Mot de passe seul vers les cibles SSH | Pas de certificat signé par session | Secret statique à faire tourner | ADR-0226 proposé |
@@ -290,7 +290,7 @@ Rédigé : [ADR-0223](../adr/0223-une-session-ouverte-est-reevaluee-et-coupee-qu
 
 ### ADR-0224 (proposé) — La liste des sessions actives est une lecture autorisée du Broker ; la terminaison groupée exige un motif
 
-- **Décision.** `GET /sessions?status=active` (additif, paginé) rend les sessions que l'appelant peut voir. `POST /sessions/terminate` prend au plus 50 identifiants et un motif obligatoire, sous budget d'actions (ADR-0016). Chaque session est autorisée et auditée individuellement avant l'ordre au proxy. L'onglet simulé est retiré.
+- **Décision.** `GET /sessions?status=active` (additif, paginé) rend les sessions que l'appelant peut voir. *(23 décembre 2026 : cette liste existe déjà par `GET /sessions/search`, et ADR-0198 a écarté une seconde route ; à retirer de l'ADR.)* `POST /sessions/terminate` prend au plus 50 identifiants et un motif obligatoire, sous budget d'actions (ADR-0016). Chaque session est autorisée et auditée individuellement avant l'ordre au proxy. L'onglet simulé est retiré (fait, ADR-0195).
 
 ### ADR-0225 (proposé) — Le PDP explique ses décisions et simule une politique sans la publier
 

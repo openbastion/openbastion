@@ -60,6 +60,10 @@ describe("Audit & conformité", () => {
     expect(screen.getByText("02")).toBeTruthy();
     // The journal tab shows the missing contract, it does not query an unrouted route.
     expect(screen.getByText("Journal d’audit indisponible")).toBeTruthy();
+    // ADR-0195: neither simulated events, nor a pager that would count none in a journal nobody read.
+    expect(screen.queryByText("Données simulées")).toBeNull();
+    expect(screen.queryByText("session.started")).toBeNull();
+    expect(screen.queryByText(/Aucun événement/)).toBeNull();
     expect(screen.getByText(/GET \/audit\/events/)).toBeTruthy();
     expect(calls.map((call) => call.path)).toEqual(["/vault/accounts?page=1&pageSize=100"]);
     expect(calls.some((call) => call.path.startsWith("/audit"))).toBe(false);

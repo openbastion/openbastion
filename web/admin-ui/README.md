@@ -12,6 +12,9 @@ npm test                                             # Vitest + Testing Library 
 npm run build                                        # type check, then dist/ — what ADMIN_UI_DIR points to
 ```
 
+The build contains no simulated screen (ADR-0195): `npm run build` ends by reading every file of
+`dist/` and fails on one. What the API cannot give is said to be unavailable.
+
 Serve it locally: build, then start the Gateway with `ADMIN_UI_DIR=$PWD/web/admin-ui/dist` and
 open `http://127.0.0.1:8080/ui/`.
 
