@@ -7942,8 +7942,16 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Trouvé en route** : `pkg/objectlock` refusait un inventaire de plus de 100 000 versions, moins d'un an de points ; la limite passe à un million.
 - **Vérifié** : 58 mutations, 57 détectées ; la dernière est équivalente (elle retire un raccourci : la chaîne serait revérifiée pour rien).
 - **Mesuré** (conteneur de développement, en mémoire) : 6,8 s pour vérifier 105 120 points, soit un an.
-- **Limites** : les archives ne sont ni copiées ni signées, et le service refuse de démarrer avec les deux fonctions ; la pile Compose ne les propose pas (elle n'a pas de Transit pour l'Audit Service, et son SeaweedFS est sur le même hôte) ; ce qui suit le dernier point reste tronquable.
+- **Limites** : ~~les archives ne sont ni copiées ni signées, et le service refuse de démarrer avec les deux fonctions~~ (fermé, section suivante) ; la pile Compose ne les propose pas (elle n'a pas de Transit pour l'Audit Service, et son SeaweedFS est sur le même hôte) ; ce qui suit le dernier point reste tronquable.
 - **Joué en CI seulement, faute de Docker ici** : le vrai SeaweedFS et le vrai OpenBao. **Non essayées** : les commandes `aws` et `bao` de la documentation.
+
+## 23 décembre 2026 — ADR-0230 : les archives d'audit sont copiées et signées avant de quitter la base (GAP-005)
+
+- **Livré, avec les points signés seulement** : un mois ne quitte la base qu'une fois son archive copiée dans le bucket verrouillé, relue par sa version et signée. Les archives déjà faites sont vérifiées puis signées au premier passage. `verify-checkpoints` vérifie aussi les octets de chaque archive, sans secret.
+- **Vérifié** : arrêt avant et après chacune des 12 étapes de deux archivages ; `SIGKILL` pendant la copie et la signature, sur processus réels et PostgreSQL ; S3 puis Transit arrêtés ; base et fichier d'ancres vidés ensemble (`409`). 79 mutations, toutes détectées, après l'ajout ou la correction des tests qui en laissaient passer 18, et une ligne inutile retirée.
+- **Mesuré** (conteneur de développement, S3 factice local) : 1,3 ms par point ; 254 Mio copiés et relus en 0,8 s, vérifiés hors ligne en 3,4 s.
+- **Limites** : un mois de plus de 256 Mio reste en base et arrête l'archivage ; qui tient les identifiants du bucket peut y déposer d'avance la même archive sous une rétention plus courte ; la pile Compose ne propose pas les points signés ; ce qui suit le dernier point reste tronquable.
+- **Joué en CI seulement, faute de Docker ici** : la copie d'une archive de 18 Mio sur le vrai SeaweedFS. **Non essayées** : les commandes `aws` et `bao` de la documentation.
 
 ## 23 décembre 2026 — `TestRDPWindows_Clipboard` : le clic perdu ne passe plus pour un défaut du presse-papiers
 
@@ -7955,3 +7963,4 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Déclenchement** : `rdp_clipboard_interop_test.go` manquait aux chemins de `windows-rdp.yml` ; le modifier seul ne lançait pas la matrice.
 - **Vérifié sans Windows** : tests hermétiques de la décision (`notepad_typing_test.go`), 22 mutations, toutes détectées, dont 4 seulement après ajout de cas. Sur les captures réelles : l'échec donne « rien tapé », et chacune des 14 lettres d'un passage réussi est reconnue.
 - **Limite** : un nouveau clic peut ne pas suffire si l'invité reste sourd ; le test échoue alors en le disant. Un essai manqué coûte environ 4,5 s (calculé) ; un passage normal, une lettre et une lecture d'écran.
+- **Joué en CI** (run 51402539589) : quatre cibles vertes (2019 ; 2022 en 16 bpp, en 32 bpp et en fr-FR), la frappe vue au premier essai sur chacune. Aucun clic perdu ne s'est présenté : le nouvel essai n'est prouvé que par les tests hermétiques. Sur 2022 console (job 158826265474), la machine n'a jamais été prête en 15 min et ce test n'a pas tourné ; cause non établie.

@@ -260,19 +260,28 @@ type verifiedRetainedChain struct {
 }
 
 func (s *AuditService) verifiedRetained(ctx context.Context) (*verifiedRetainedChain, error) {
-	var last *domain.RemotePoint
+	var head *domain.RemotePoint
 	var forked error
 	if s.remote != nil {
 		// Not read yet is not an error here: the checkpoint of a recording is an event written after
 		// this verification, and storage that does not answer stops no event (ADR-0230 §5).
-		last, _, forked = s.remote.state()
+		if head, _, forked = s.remote.heads(); forked != nil {
+			return nil, forked
+		}
 	}
 	events, err := s.store.All(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if err := agreesWith(last, forked, events); err != nil {
-		return nil, err
+	if s.remote != nil {
+		if err := s.agreesWith(ctx, head, func(id string) ([]byte, error) {
+			if at := indexOf(events, id); at >= 0 {
+				return events[at].Hash, nil
+			}
+			return nil, nil
+		}); err != nil {
+			return nil, err
+		}
 	}
 	var anchors []domain.Anchor
 	var checkpoints []domain.Checkpoint

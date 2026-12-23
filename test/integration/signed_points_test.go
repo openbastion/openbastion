@@ -35,6 +35,7 @@ type lockedBucket struct {
 	mu       sync.Mutex
 	versions map[string][][]byte // by key, oldest first; the version is its index, from 1
 	down     bool
+	onPut    func(key string, stored bool) bool // before, then after, each write; false drops it
 }
 
 func newLockedBucket(t *testing.T, days int) *lockedBucket {
@@ -78,7 +79,14 @@ func newLockedBucket(t *testing.T, days int) *lockedBucket {
 			if strings.HasPrefix(r.Header.Get("X-Amz-Content-Sha256"), "STREAMING-") {
 				body = decodeAWSChunked(t, body)
 			}
+			if b.onPut != nil && !b.onPut(key, false) {
+				w.WriteHeader(http.StatusForbidden)
+				return
+			}
 			b.versions[key] = append(b.versions[key], body)
+			if b.onPut != nil {
+				b.onPut(key, true)
+			}
 			w.Header().Set("x-amz-version-id", fmt.Sprint(len(b.versions[key])))
 			sum := md5.Sum(body)
 			w.Header().Set("ETag", `"`+hex.EncodeToString(sum[:])+`"`)
@@ -221,13 +229,15 @@ func TestPostgresFlow_SignedCheckpoints_AChainCutWithItsAnchorsIsFound(t *testin
 			env  []string
 			want string
 		}{
-			"one variable alone":   {points[:1], "missing: S3_ACCESS_KEY, S3_BUCKET"},
-			"no token":             {points[:len(points)-1], "TRANSIT_TOKEN_FILE"},
-			"too often":            {append(points[:len(points):len(points)], "AUDIT_POINT_INTERVAL_SECONDS=59"), "between 60 and 3600"},
-			"too rarely":           {append(points[:len(points):len(points)], "AUDIT_POINT_INTERVAL_SECONDS=3601"), "between 60 and 3600"},
-			"no retention":         {append(points[:len(points):len(points)], "S3_RETENTION_DAYS=0"), "S3_RETENTION_DAYS"},
-			"no public key":        {append(points[:len(points):len(points)], "AUDIT_POINT_KEYS_FILE=/nonexistent"), "AUDIT_POINT_KEYS_FILE"},
-			"archives, not signed": {append(points[:len(points):len(points)], "AUDIT_ARCHIVE_DIR="+t.TempDir(), "AUDIT_RETENTION_MONTHS=12"), "do not work together yet"},
+			"one variable alone": {points[:1], "missing: S3_ACCESS_KEY, S3_BUCKET"},
+			"no token":           {points[:len(points)-1], "TRANSIT_TOKEN_FILE"},
+			"too often":          {append(points[:len(points):len(points)], "AUDIT_POINT_INTERVAL_SECONDS=59"), "between 60 and 3600"},
+			"too rarely":         {append(points[:len(points):len(points)], "AUDIT_POINT_INTERVAL_SECONDS=3601"), "between 60 and 3600"},
+			"no retention":       {append(points[:len(points):len(points)], "S3_RETENTION_DAYS=0"), "S3_RETENTION_DAYS"},
+			"no public key":      {append(points[:len(points):len(points)], "AUDIT_POINT_KEYS_FILE=/nonexistent"), "AUDIT_POINT_KEYS_FILE"},
+			// Points that end before the events they vouch for leave the database.
+			"kept less than a month more than the events": {append(points[:len(points):len(points)], "S3_RETENTION_DAYS=402", "AUDIT_ARCHIVE_DIR="+t.TempDir(), "AUDIT_RETENTION_MONTHS=12"),
+				"S3_RETENTION_DAYS must be at least 403"},
 		} {
 			out := runUntilExit(t, root, bin, append(append([]string{"PORT=19463"}, base...), c.env...)...)
 			if !strings.Contains(out, c.want) || strings.Contains(out, s3Secret) || strings.Contains(out, token) {
@@ -282,7 +292,7 @@ func TestPostgresFlow_SignedCheckpoints_AChainCutWithItsAnchorsIsFound(t *testin
 			t.Fatalf("%v:\n%s", err, out)
 		}
 		out, err = verifyCheckpoints(t, bin, bucket.copyTo(t), keys, dsn)
-		if err != nil || !strings.Contains(out, "the 2 events they name are there") {
+		if err != nil || !strings.Contains(out, "the events of the 2 other checkpoints are there") {
 			t.Fatalf("%v:\n%s", err, out)
 		}
 	})
