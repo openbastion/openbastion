@@ -7929,3 +7929,11 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Mesuré** (conteneur cloud, magasins en mémoire, sans connexion ouverte) : 28 et 42 ms pour 50 sessions ; 30,0 s quand une instance du proxy est figée, et rien n'est terminé.
 - **Limites** : pas encore d'écran dans l'Admin UI (point 9). Pendant une mise à jour où la Gateway et l'Audit Service n'ont pas la même version, le journal répond `503`.
 - **Non rejoué ici, faute de Docker** : la pile Compose et le sandbox Base44.
+
+## 23 décembre 2026 — CI de la PR #587 : la purge des sessions en un seul endroit
+
+- **Cause** : `session_takeover_requests` (ADR-0206) référence `sessions`. Deux tests arrivés par `main`, `breakglass_review_overdue_test.go` et `session_reevaluation_outage_test.go`, purgeaient `sessions` sans la nommer : PostgreSQL refuse (`0A000`). Git fusionnait sans conflit. Le second test n'avait pas encore échoué en CI, qui s'arrêtait au premier.
+- **Corrigé** : `emptySessions` (`test/integration/session_reset_test.go`), avec `CASCADE`, sert aux trois tests d'intégration qui purgent la table. Les deux rouges ont été reproduits sur PostgreSQL 16 avant la correction.
+- **Corrigé au passage** : dans deux de ces tests, `defer db.Close()` passait avant `t.Cleanup` ; la purge finale échouait en silence et laissait des sessions signées sous une autre clé, qui faisaient échouer les tests du Broker lancés ensuite sur la même base.
+- **Non rejoué ici, faute de Docker** : les cinq tests d'annuaire (OpenLDAP, Samba).
+- **Windows RDP, non corrigé** : le job « 2022, 16 bpp, sans session, en-US » du run 51283845898 a échoué parce que Notepad n'apparaissait pas à l'écran. La PR ne touche ni `internal/engine` ni `pkg/rdp`, les quatre autres cibles RDP passent, et des jobs Windows échouent aussi sur d'autres branches. La cause côté Windows n'est pas établie.

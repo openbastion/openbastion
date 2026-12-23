@@ -52,13 +52,12 @@ func TestSessionReevaluation_AnOutageCutsAfterTheGrace_AcrossTwoBrokers(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	t.Cleanup(func() { _ = db.Close() }) // not a defer: the purge below, a cleanup too, still needs it
 	// The sweep takes every session of the database: this scenario starts from none.
-	const empty = `TRUNCATE session_reevaluations, session_shadow_requests, session_shadow_budgets, session_workflow_outbox, sessions`
-	if _, err := db.Exec(empty); err != nil {
+	if _, err := db.Exec(emptySessions); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _, _ = db.Exec(empty) })
+	t.Cleanup(func() { _, _ = db.Exec(emptySessions) })
 	brokerB := startService(t, root, brokerBin, "20325", env...)
 
 	const account = "acc_reevaluation_outage"
