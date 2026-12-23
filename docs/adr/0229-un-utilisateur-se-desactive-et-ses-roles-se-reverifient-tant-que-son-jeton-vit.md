@@ -1,0 +1,133 @@
+# ADR-0229 — Un utilisateur se crée, change de rôles et se désactive par l'API publique ; un compte désactivé n'entre plus, et ses rôles se revérifient tant que son jeton vit
+
+**Statut** `Accepté` · proposé et accepté le 23 décembre 2026 par le propriétaire du projet (« Accepter ADR-0229 »), avec les cinq propositions de fin de document. Mise en œuvre non commencée.
+
+**Contexte** — GAP-021. Aucune commande ne désactive un utilisateur. Un départ ou un compte compromis se traite aujourd'hui en SQL, dans la base d'Authentication.
+
+Relevé dans le code le 23 décembre 2026 :
+
+- **La désactivation n'arrête pas la connexion.** La colonne `users.disabled_at` existe (ADR-0138). Le Workflow Service, le Session Broker, la connexion par passkey et la liste des appareils la lisent ; la connexion par mot de passe, LDAP et OIDC, non. Mesuré par un essai sur les magasins en mémoire : un compte local désactivé se connecte avec son mot de passe, et `/auth/v1/verify` accepte son jeton avec tous ses rôles. Pour LDAP et OIDC, c'est lu dans le code, pas essayé.
+- **Un jeton vaut une heure, avec les rôles du jour de la connexion.** `verify` contrôle la signature et la date, jamais la base. Un rôle retiré garde donc son effet jusqu'à une heure sur tout ce qui n'est pas une session (coffre, politiques, enregistrements, journal). Les sessions, elles, sont coupées (ADR-0223).
+- **Un groupe retiré dans l'annuaire n'a d'effet qu'à la connexion suivante.** Les rôles sont recalculés à ce moment-là seulement (ADR-0035, ADR-0061). Une session ouverte reste donc ouverte.
+- **Un utilisateur se crée par la CLI seulement**, avec un mot de passe que l'administrateur connaît et que le titulaire ne peut pas changer : aucune route ne le permet. **La création n'est pas écrite à l'audit.** Les rôles d'un compte local ne se changent qu'en SQL.
+- **Le mapping des groupes existe déjà** : une table de groupes vers rôles par fournisseur (`role_map_file`). L'analyse de GAP-021 disait le contraire ; elle est corrigée avec cet ADR.
+
+Invariants touchés : ADR-0016 (budget), ADR-0017 (réduire un accès n'attend pas l'audit), ADR-0035, ADR-0061 et ADR-0076 (rôles tirés du fournisseur), ADR-0062 (code d'administrateur), ADR-0064 (pas de jeton sans audit), ADR-0097 (preuve liée à une action), ADR-0212 (journal), ADR-0214 (`GET /directory/users`), ADR-0223 (réévaluation).
+
+**Décision**
+
+*Un compte désactivé n'entre plus*
+
+1. **Toutes les connexions refusent un compte désactivé**, quel que soit le fournisseur et à chaque étape du second facteur. Le contrôle est au point unique où un jeton est émis, et de nouveau avant d'ouvrir un défi. La réponse est celle d'un mauvais mot de passe ; l'audit reçoit `auth.login_refused` avec `reason=account_disabled`.
+2. **Chaque vérification de jeton relit la ligne de l'utilisateur**, par sa clé primaire.
+   - Compte absent ou désactivé : `401`.
+   - Jeton émis avant la dernière désactivation : `401`, même si le compte a été réactivé depuis.
+   - Rôles rendus : **ceux du jeton qui sont encore ceux du compte**. Un rôle retiré cesse aussitôt. Un rôle gagné attend une nouvelle connexion, parce qu'il peut exiger un second facteur que ce jeton n'a pas prouvé.
+   - Base muette : `503`, et la Gateway refuse la requête. Pas de cache : il rouvrirait la fenêtre que ce point ferme.
+
+*Les gestes d'administration*
+
+3. **Routes publiques, par la Gateway** ; l'acteur vient du jeton. `GET /directory/users?ids=` (ADR-0214) ne change pas.
+
+   | Route | Effet | Droit : ressource, action |
+   |---|---|---|
+   | `GET /directory/users/search`, `GET /directory/users/{id}` | nom, fournisseur, rôles, état ; 50 par page | `directory:user-admin`, `directory:user:read` |
+   | `POST /directory/users` | crée un compte **local** | `directory:user-admin`, `directory:user:create` |
+   | `PUT /directory/users/{id}/roles` | remplace les rôles d'un compte **local** | `directory:user-admin`, `directory:user:update` |
+   | `POST /directory/users/{id}/disable` | désactive, tout fournisseur | `directory:user-admin`, `directory:user:disable` |
+   | `POST /directory/users/{id}/enable` | réactive | `directory:user-admin`, `directory:user:enable` |
+   | `POST /directory/users/{id}/activation-code` | donne un nouveau code d'activation à un compte **local** | `directory:user-admin`, `directory:user:reset` |
+
+   Chaque écriture demande un motif, avec les bornes d'ADR-0224 (10 caractères à 256 octets), et la révision lue : une révision périmée donne `409`. Les écritures prennent un jeton du budget d'actions. Les rôles d'un compte LDAP ou OIDC viennent de son fournisseur : les changer ici donne `409`.
+4. **Donner un rôle est un droit par rôle.** Chaque rôle ajouté ou retiré exige `directory:role:assign` sur `directory:role:{rôle}`. Réactiver un compte ou lui donner un code d'activation l'exige pour **chaque rôle qu'il porte**, car celui qui remet le code peut s'en servir. Sans cela, gérer les utilisateurs suffirait pour se fabriquer un administrateur.
+5. **Personne n'agit sur son propre compte** (`403`). L'acteur d'une désactivation reste donc actif ; seuls deux administrateurs qui se désactivent en même temps peuvent n'en laisser aucun. La CLI est le recours.
+6. **Désactiver coupe tout, dans une seule transaction** : l'état, l'événement d'ADR-0223 (sessions coupées avec la cause `user_inactive`), les défis, les appareils de confiance, les approbations de connexion et les preuves d'action en cours. Les clés de sécurité, passkeys et TOTP restent, pour la réactivation.
+7. **Aucun utilisateur ne s'efface.** L'audit, les politiques et les approbations citent son identifiant. Son nom de connexion n'est pas réutilisable.
+8. **Un administrateur ne connaît plus le mot de passe d'un autre.** Créer un compte ne prend pas de mot de passe et rend un **code d'activation** montré une fois, valable 24 h et à usage unique, comme le code d'enrôlement d'ADR-0062. Le titulaire l'échange contre un mot de passe de son choix sur `POST /auth/activate`, soumise au verrou d'ADR-0181. Un code ne lève jamais un second facteur. S'en servir invalide les jetons déjà émis.
+
+*Second facteur et audit*
+
+9. **Ce qui donne un accès redemande un second facteur ; ce qui en retire, non.** Créer, réactiver, ajouter un rôle ou donner un code exigent une preuve à usage unique (ADR-0097), étendue à ces actions et liée à l'utilisateur visé et à l'empreinte de la demande. Si l'installation n'a pas de second facteur, ces quatre gestes restent à la CLI et la route répond `403`. Désactiver ou seulement retirer des rôles passe sans code, comme en ADR-0224.
+10. **L'audit suit le même partage.** Pour ce qui donne un accès, l'événement est écrit **avant** : audit muet, rien n'est fait. Pour ce qui en retire, l'événement est **dû**, écrit dans la même transaction puis envoyé jusqu'à acceptation : une panne de l'audit n'empêche pas de couper.
+    - Événements : `auth.user_created`, `auth.user_roles_changed`, `auth.user_disabled`, `auth.user_enabled`, `auth.user_activation_code_issued`, `auth.user_activated`, `auth.user_directory_revoked`.
+    - Détails : rôles ajoutés et retirés, motif. Jamais le code, ni un mot de passe.
+11. **La CLI garde tous ces gestes** sur l'écoute interne, avec son certificat, sans second facteur : amorçage et secours. Elle est auditée de la même façon. `user create` avec un mot de passe reste possible, et est désormais écrite à l'audit.
+
+*L'annuaire relu entre deux connexions*
+
+12. **Les comptes LDAP et Active Directory sont relus toutes les 15 minutes** (`DIRECTORY_RESYNC_INTERVAL`, de 5 min à 24 h), par leur identifiant stable et avec le compte de service, comme le fait déjà la connexion par passkey (ADR-0176).
+    - Les rôles qui changent sont écrits et signalés au Broker (ADR-0223).
+    - Entrée absente ou désactivée, ou plus aucun groupe déclaré : le compte n'a **plus aucun rôle**, et ses jetons ne valent plus rien. `disabled_at` n'est pas touché : il dit une décision prise ici, pas celle de l'annuaire.
+    - Annuaire muet : rien ne change, une alerte. Une panne n'est pas un départ.
+    - **Garde contre une erreur de configuration** : si une passe devait retirer tous leurs rôles à plus de la moitié des comptes d'un annuaire, et à 10 au moins, elle n'applique rien et alerte. Une base de recherche mal écrite ne doit pas couper toute l'exploitation.
+    - Une seule réplique relit un annuaire à la fois.
+13. **Un compte OIDC n'est pas relu.** Il faudrait garder un jeton de rafraîchissement par personne, ou un accès à l'API de chaque fournisseur. Son départ prend effet à la connexion suivante, ou aussitôt par `disable`.
+14. **Pas de table de groupes.** L'analyse en proposait une. Un rôle est déjà ce que portent plusieurs personnes et ce que visent les politiques ; un groupe local serait un second nom pour la même chose, et un détour de plus pour savoir qui a quel droit.
+
+```mermaid
+sequenceDiagram
+    participant U as Administrateur
+    participant G as API Gateway
+    participant Z as Authorization
+    participant A as Authentication
+    participant B as Session Broker
+    participant J as Audit Service
+    U->>G: POST /directory/users/{id}/disable (motif, revision)
+    G->>A: verify : compte actif, roles encore valides
+    G->>Z: directory:user:disable
+    G->>A: disable, acteur tire du jeton
+    A->>A: une transaction : etat, defis, appareils, signalement, evenement du
+    A-->>U: 200
+    A->>B: reevaluer les sessions de cet utilisateur
+    B->>B: coupe, cause user_inactive
+    A->>J: auth.user_disabled, du jusqu'a acceptation
+```
+
+**Mise en œuvre**, une PR par incrément :
+
+- **(a)** points 1, 2, 5 à 7, 10 et 11 : le refus partout, et `user disable`, `user enable`, `user set-roles` par la CLI. C'est ce qui ferme le défaut.
+- **(b)** points 12 et 13 : l'annuaire relu.
+- **(c)** points 3, 4, 8 et 9 : les routes publiques, le code d'activation, la preuve de second facteur.
+- **(d)** l'écran de l'Admin UI, sans donnée simulée (ADR-0195).
+
+**Vérifications exigées**
+
+- Rouge d'abord : un compte désactivé est refusé par mot de passe, LDAP, OIDC, passkey, code de récupération, appareil de confiance et approbation, et quand la désactivation tombe entre le mot de passe et le second facteur.
+- Un jeton émis avant la désactivation est refusé à la requête suivante, puis encore après réactivation. Un rôle retiré n'agit plus ; un rôle gagné n'apparaît pas dans un vieux jeton.
+- Processus réels : désactiver coupe une session ouverte ; audit arrêté, la coupure a lieu et l'événement arrive ensuite, une fois.
+- Attaques : se donner un rôle, donner un rôle sans en avoir le droit, réactiver ou réinitialiser un administrateur sans ce droit, agir sur soi, rejouer une preuve ou un code, s'en servir pour un autre utilisateur.
+- Annuaire : groupe retiré, entrée effacée, désactivée, annuaire arrêté, base de recherche fausse, deux répliques. OpenLDAP et Samba réels, en CI.
+- Coût mesuré de la lecture ajoutée à chaque requête. Mutations sur chaque garantie.
+
+**Conséquences**
+
+- (+) Attendu, rien n'est mis en œuvre : un départ se traite en un geste, et prend effet à la requête suivante partout.
+- (−) **La base d'Authentication devient nécessaire à chaque requête authentifiée**, et plus seulement à la connexion : si elle tombe, tout s'arrête. La lecture ajoutée n'est pas mesurée.
+- (−) **Un départ chez un fournisseur OIDC ne coupe pas une session ouverte** tant que personne ne désactive le compte ici.
+- (−) Un groupe retiré de l'annuaire garde son effet jusqu'à un intervalle, 15 min par défaut, et plus longtemps si l'annuaire est muet ou si la garde du point 12 joue. La garde protège l'exploitation contre une erreur, au prix d'un vrai départ massif à confirmer à la main.
+- (−) Une politique `allow` sur `*` couvre aussitôt ces nouvelles ressources. Son titulaire peut déjà créer des politiques ; à relire quand même avant la mise à jour.
+- (−) Au premier démarrage, seule la CLI peut agir : il faut écrire des politiques pour ouvrir ces routes.
+- (−) L'événement dû est gardé dans la base d'Authentication, non signée. Qui peut y écrire peut le falsifier, mais il peut déjà se donner n'importe quel rôle.
+- (−) Celui qui remet un code d'activation peut s'en servir à la place du titulaire. L'audit le montre ; le point 4 borne ce qu'il y gagne.
+- (−) Le motif est un texte libre dans une chaîne qui ne s'efface pas.
+- (−) Les bornes (15 min, 24 h, la moitié, 10 comptes) sont choisies, pas mesurées.
+
+**Alternatives envisagées**
+
+- **Raccourcir le jeton à quelques minutes** : réduit la fenêtre sans la fermer, et demande un jeton de rafraîchissement, donc une base relue quand même.
+- **Une liste de jetons révoqués** : la même lecture à chaque requête, avec un état de plus à tenir.
+- **Rendre les rôles actuels au lieu de l'intersection** : un rôle gagné servirait sans le second facteur qu'il exige.
+- **Des groupes locaux et leurs appartenances** : voir le point 14. Pourra revenir si des politiques doivent viser des équipes.
+- **Effacer un utilisateur** : l'audit citerait un identifiant que plus rien n'explique, et un nom libéré pourrait être repris par un autre.
+- **SCIM** : le fournisseur pousserait les départs, y compris pour OIDC. C'est la bonne suite du point 13, mais c'est une surface publique de plus, à décider à part.
+- **Un mot de passe provisoire choisi par l'administrateur** : deux personnes le connaissent, et rien n'oblige à le changer.
+
+**Décidé par le propriétaire le 23 décembre 2026**
+
+| Question | Réponse |
+|---|---|
+| La suppression d'un utilisateur est-elle seulement logique ? | oui : désactivé, jamais effacé, nom non réutilisable |
+| Chaque requête authentifiée relit-elle la base, au prix d'une dépendance de plus ? | oui ; sinon un compte désactivé agit encore jusqu'à une heure |
+| Sans second facteur configuré, créer un compte ou donner un rôle reste-t-il à la CLI ? | oui ; sinon un jeton volé suffit pour créer un administrateur |
+| Une passe qui retirerait leurs rôles à plus de la moitié d'un annuaire s'arrête-t-elle ? | oui, avec une alerte ; sinon une erreur de configuration coupe tout le monde |
+| Renoncer à la table de groupes proposée par l'analyse ? | oui |
