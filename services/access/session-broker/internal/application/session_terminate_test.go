@@ -43,7 +43,7 @@ func newTerminateFixtureOn(store domain.SessionRepository, allow ...string) *ter
 	if mem, ok := store.(*infrastructure.InMemoryStore); ok {
 		f.store = mem
 	}
-	f.broker = application.NewSessionBrokerService(store, f.authz, &fakeVaultAuthorizer{}, f.audit, &fakeAccountLookup{}, f.proxy).
+	f.broker = application.NewSessionBrokerService(store, f.authz, &fakeVaultAuthorizer{}, f.audit, &fakeAccountLookup{}, f.proxy, everyoneActive{}).
 		WithClock(f.clock.Now)
 	return f
 }

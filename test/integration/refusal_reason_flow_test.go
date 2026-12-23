@@ -57,7 +57,7 @@ func TestPostgresFlow_TheOperatorIsToldWhyASessionCannotStart_AndNeverWhereAServ
 		"DATABASE_URL="+dsn, "KMS_KEY_HEX="+testKMSKeyHex(t), "SKIP_DEMO_SEED=1")
 	authn := startService(t, root, bins["authn"], "18487", "SKIP_DEMO_SEED=1")
 	// No proxy listens there: a session that got this far would fail — it must not get this far.
-	broker := startService(t, root, bins["broker"], "18484", "AUTHORIZATION_URL="+authz.baseURL, "VAULT_URL="+vault.baseURL,
+	broker := startService(t, root, bins["broker"], "18484", "AUTHENTICATION_URL="+authn.baseURL, "AUTHORIZATION_URL="+authz.baseURL, "VAULT_URL="+vault.baseURL,
 		"AUDIT_URL="+audit.baseURL, "SSH_PROXY_URL=http://127.0.0.1:18485")
 	gateway := startService(t, root, bins["gateway"], "18488", "AUTHENTICATION_URL="+authn.baseURL, "SESSION_BROKER_URL="+broker.baseURL,
 		"VAULT_URL="+vault.baseURL, "AUTHORIZATION_URL="+authz.baseURL)

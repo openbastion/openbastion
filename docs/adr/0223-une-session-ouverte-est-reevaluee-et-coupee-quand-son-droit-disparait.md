@@ -1,6 +1,6 @@
 # ADR-0223 — Une session ouverte est réévaluée, et coupée quand le droit qui l'a ouverte disparaît
 
-**Statut** `Accepté` · 22 décembre 2026, par le propriétaire. Mise en œuvre non commencée. Annoncé sous le numéro provisoire 0222 dans `docs/analysis/`.
+**Statut** `Accepté, incrément (a) mis en œuvre` · accepté le 22 décembre 2026 par le propriétaire, incrément (a) livré le 23 décembre 2026. L'incrément (b), les événements, n'est pas commencé. Annoncé sous le numéro provisoire 0222 dans `docs/analysis/`.
 
 **Contexte** — GAP-014. L'Authorization Service est interrogé une fois, à la création de la session. Ensuite, plus rien ne vérifie le droit du demandeur, et la session vit jusqu'à son échéance ou une terminaison manuelle (ADR-0017, ADR-0018).
 
@@ -88,9 +88,9 @@ sequenceDiagram
 
 **Conséquences**
 
-- (+) Rien n'est mesuré : non mis en œuvre. Attendu : un droit retiré ferme l'accès en un intervalle au plus, au lieu de l'échéance de la session.
+- (+) Un droit retiré ferme l'accès en un intervalle au plus, au lieu de l'échéance de la session (voir « Mesuré »).
 - (−) **La disponibilité des sessions dépend désormais du control plane** : une panne d'Authorization plus longue que la grâce coupe toutes les sessions ordinaires, y compris au milieu d'une opération sur la cible. C'est le prix du refus par défaut, accepté par le propriétaire.
-- (−) Charge : au moins trois questions par session et par intervalle, soit environ 25 par seconde à 500 sessions et 60 s ; quatre pour une session SSH avec tunnel. Calcul, pas mesure ; regrouper par utilisateur et par compte la réduit.
+- (−) Charge : au moins trois questions par session et par intervalle, soit environ 25 par seconde à 500 sessions et 60 s ; quatre pour une session SSH avec tunnel. La mesure le confirme ; regrouper par utilisateur et par compte la réduit peu (voir « Mesuré »).
 - (−) Une politique `deny` trop large coupe des sessions en cours dans l'intervalle : une erreur d'administration devient immédiatement visible.
 - (−) Les rôles d'un compte fédéré restent ceux de sa dernière connexion : un groupe retiré chez le fournisseur n'est pas vu avant (limite d'ADR-0035, GAP-021).
 - (−) Rien ne désactive un utilisateur aujourd'hui, et la désactivation d'un compte privilégié n'est pas auditée : deux manques à fermer à côté de cet ADR.
@@ -112,3 +112,33 @@ sequenceDiagram
 | Une panne longue du control plane coupe-t-elle les sessions ordinaires ? | oui, après 5 minutes, avec alerte dès le premier échec |
 | Le break-glass y échappe-t-il ? | oui, il ne cède qu'à un refus |
 | La perte d'une seule capacité coupe-t-elle la session ? | oui, faute de pouvoir la retirer au proxy |
+
+**Incrément (a) mis en œuvre le 23 décembre 2026**
+
+`connect`, l'approbation et le balayage suivent la décision. Ce que le code précise :
+
+- **Une alerte par panne, pas une par session.** `session.reevaluation_unavailable` est écrite au premier échec, quand aucune autre session n'attend déjà une réponse. À 500 sessions, l'alerte à chaque premier échec en aurait produit 500. Elle est poussée (ADR-0045) et entre dans le catalogue d'alertes de session, dont c'est la version `v2` ; `v1` reste tel quel pour les événements déjà en file.
+- **Un refus l'emporte sur une question sans réponse.** Si le Vault est muet mais que la politique refuse, la session est coupée, break-glass compris.
+- **Un compte dont l'épinglage a été retiré n'est pas un compte désactivé** : le balayage ne coupe pas pour cela, et `connect` le dit déjà lui-même.
+- **L'opérateur coupé lit le message d'ADR-0018** (« session ended because it was terminated. »). Le motif est à l'audit, et un `connect` ou une approbation ensuite répond `403` avec `access_revoked`. Montrer le motif dans le terminal demande un changement des proxys, qui n'est pas fait.
+- **Une date trop lointaine n'est pas crue.** `session_reevaluations` n'est pas signée : une échéance ou un bail plus loin que l'intervalle ne le permet est tenu pour échu. Qui peut écrire cette table peut encore remettre le délai de grâce à zéro, seulement pendant une panne.
+- **« Un seul événement » vaut hors arrêt brutal.** Une réplique tuée entre l'écriture à l'audit et sa note en base laisse une autre l'écrire une seconde fois, comme pour une expiration (ADR-0034).
+- **Le Broker a besoin d'`AUTHENTICATION_URL`.** Les deux fichiers Compose livrés ne la donnaient pas : chaque `connect` y aurait répondu `503`. C'est corrigé dans le même changement.
+
+Reste à faire de cet ADR : l'incrément (b), donc `causeEventId`, la route d'événements et leurs vérifications.
+
+**Mesuré**
+
+Une machine de 4 processeurs ; Broker, Authorization, Audit et PostgreSQL réels ; Authentication, Vault et proxy simulés, qui répondent aussitôt.
+
+| 500 sessions ouvertes, intervalle de 10 s | 500 personnes et comptes | 25 personnes et comptes |
+|---|---|---|
+| Durée d'un balayage | 0,31 s | 0,31 s |
+| Questions à Authentication en 20 s | 1 000 | 790 |
+| Politique `deny` ajoutée : première coupure | 7,8 s | 7,8 s |
+| Les 500 sessions coupées | 8,5 s | 8,5 s |
+
+- Le regroupement ne joue qu'à l'intérieur d'un lot de 32 sessions : il économise peu, et la durée n'en demande pas plus. Avec des services distants, la durée croît avec leur latence. **Les défauts (60 s et 300 s) sont gardés.**
+- Processus réels, deux instances du proxy SSH : les deux shells d'une session se ferment dans l'intervalle, et une session d'un autre compte reste ouverte. Sur le code d'avant, `connect` répondait `200` avec un ticket, l'approbation passait, et le shell était encore ouvert 12 s après le refus.
+- Deux Brokers sur une même base, Authorization arrêtée : une alerte ; les sessions ordinaires sont coupées après la grâce bien qu'une réplique ait redémarré pendant celle-ci ; le break-glass reste ouvert puis cède au refus ; l'audit en panne au moment de la coupure reçoit ensuite un événement par session.
+- 42 mutations du code, toutes détectées.

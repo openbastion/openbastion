@@ -40,7 +40,7 @@ func TestTargetPolicyFlow_ALoopbackTargetIsNeverContacted_AcrossRealProcesses(t 
 	startService(t, root, bins["recorder"], "20209", "AUTHORIZATION_URL="+authz.baseURL, "AUDIT_URL="+audit.baseURL)
 	startServiceWithExtraPort(t, root, bins["proxy"], "20205", "20206", "VAULT_URL="+vault.baseURL, "AUDIT_URL="+spy.baseURL,
 		"PROXY_SERVICE_ID=ssh-proxy", "RECORDER_URL=http://127.0.0.1:20209", "RECORDING_POLICY=required", strict, denied)
-	broker := startService(t, root, bins["broker"], "20204", "AUTHORIZATION_URL="+authz.baseURL, "VAULT_URL="+vault.baseURL,
+	broker := startService(t, root, bins["broker"], "20204", "AUTHENTICATION_URL="+authn.baseURL, "AUTHORIZATION_URL="+authz.baseURL, "VAULT_URL="+vault.baseURL,
 		"AUDIT_URL="+audit.baseURL, "SSH_PROXY_URL=http://127.0.0.1:20205")
 	gateway := startService(t, root, bins["gateway"], "20208", "AUTHENTICATION_URL="+authn.baseURL, "SESSION_BROKER_URL="+broker.baseURL,
 		"COMMAND_RECORDER_URL=http://127.0.0.1:20209", "VAULT_URL="+vault.baseURL, "AUTHORIZATION_URL="+authz.baseURL)

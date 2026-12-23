@@ -190,7 +190,7 @@ func TestTransferFlow_SFTPAndSCPThroughTheProxy_EachTransferRecordedWithItsHash(
 	startService(t, root, bins["recorder"], "19609", "AUTHORIZATION_URL="+authz.baseURL, "AUDIT_URL="+audit.baseURL)
 	proxy := startServiceWithExtraPort(t, root, bins["proxy"], "19605", "19606", "VAULT_URL="+vault.baseURL, "AUDIT_URL="+audit.baseURL,
 		"PROXY_SERVICE_ID=ssh-proxy", "RECORDER_URL=http://127.0.0.1:19609", "RECORDING_POLICY=required", "SSH_WEB_SFTP_ENABLED=true")
-	broker := startService(t, root, bins["broker"], "19604", "AUTHORIZATION_URL="+authz.baseURL, "VAULT_URL="+vault.baseURL,
+	broker := startService(t, root, bins["broker"], "19604", "AUTHENTICATION_URL="+authn.baseURL, "AUTHORIZATION_URL="+authz.baseURL, "VAULT_URL="+vault.baseURL,
 		"AUDIT_URL="+audit.baseURL, "SSH_PROXY_URL=http://127.0.0.1:19605")
 	gateway := startService(t, root, bins["gateway"], "19608", "AUTHENTICATION_URL="+authn.baseURL, "SESSION_BROKER_URL="+broker.baseURL,
 		"COMMAND_RECORDER_URL=http://127.0.0.1:19609", "VAULT_URL="+vault.baseURL, "AUTHORIZATION_URL="+authz.baseURL,

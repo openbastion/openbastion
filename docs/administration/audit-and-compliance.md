@@ -59,6 +59,7 @@ Ce qui se passe : si l'Authorization Service ne répond pas, un tiers reçoit `5
 - L'opérateur connecté lit « `openbastion: session ended because it was terminated.` » (sans savoir qui l'a décidé), et sa connexion se ferme. Un ticket de connexion pas encore utilisé ne sert plus ; un `connect` en cours au même instant ne laisse pas de ticket. La session ne peut plus être établie, jusqu'à l'heure où elle aurait expiré de toute façon.
 - Dans l'audit : `session.terminate` du Broker (au nom de celui qui a terminé), puis, pour **chaque connexion coupée**, `session.revoked` et `session.terminate` du proxy (le credential est purgé). Un arrêt du proxy, lui, **n'est pas** une révocation et n'écrit pas `session.revoked`.
 - **Si le proxy est injoignable** (ou ne confirme pas dans les 5 secondes) : `503`, **la session reste `active`**, et un événement `session.terminate` en **échec** est écrit sous le nom de l'appelant — la tentative est tracée. Renouvelez le même appel quand le proxy est revenu : il aboutit. Tant que ce n'est pas fait, la session est ouverte ; si c'est urgent, coupez la connexion au niveau réseau ou arrêtez le proxy, puis terminez.
+- **Le Broker termine aussi de lui-même** une session dont le droit a disparu (ADR-0223). L'événement `session.terminate` est alors sans auteur et porte `reason` : `access_revoked`, avec `cause` (`user_inactive`, `account_disabled`, `policy` ou `capability`), ou `reevaluation_unavailable`, avec en `cause` le service qui ne répondait plus. L'audit en panne ne retarde pas la coupure : l'événement est écrit ensuite.
 - Une terminaison **refusée** (`403`), d'une session inconnue (`404`) ou qui n'est pas active (`409`) ne contacte pas le proxy.
 - Le proxy se souvient de la révocation pendant le temps qu'il restait à la session (plus une minute, au plus 7 jours), **en mémoire** : s'il redémarre, il oublie — sans conséquence, puisque le Broker n'émet plus de ticket pour une session terminée.
 
@@ -190,7 +191,7 @@ curl --fail --silent --show-error \
 
 ## File de détection des alertes de session (ADR-0117/0122)
 
-L’Audit Service transforme en arrière-plan les événements sources authentifiés du catalogue v1 en occurrences opérateur. La source reste dans la chaîne signée ; la projection `session_alerts` ne contient que l’identifiant de session, la règle/version, la sévérité et un résumé constant. La file de détection est distincte de la file webhook `alert_outbox`.
+L’Audit Service transforme en arrière-plan les événements sources authentifiés du catalogue v2 en occurrences opérateur. La source reste dans la chaîne signée ; la projection `session_alerts` ne contient que l’identifiant de session, la règle/version, la sévérité et un résumé constant. La file de détection est distincte de la file webhook `alert_outbox`.
 
 Le worker vérifie la chaîne avant traitement. En cas d’erreur, l’élément reste dans `session_alert_detection_outbox` et sa prochaine tentative est différée ; une saturation à 4 096 éléments refuse atomiquement un nouvel événement source candidat, conformément au fail-closed. Surveillez les erreurs `session alert detection worker unavailable` et la croissance de cette table.
 

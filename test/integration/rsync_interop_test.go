@@ -131,7 +131,7 @@ func TestRsyncInterop_RealOpenSSHTargets_TwoRsyncVersions(t *testing.T) {
 	startService(t, root, bins["recorder"], "19699", "AUTHORIZATION_URL="+authz.baseURL, "AUDIT_URL="+audit.baseURL)
 	proxy := startServiceWithExtraPort(t, root, bins["proxy"], "19695", "19696", "VAULT_URL="+vault.baseURL, "AUDIT_URL="+audit.baseURL,
 		"PROXY_SERVICE_ID=ssh-proxy", "RECORDER_URL=http://127.0.0.1:19699", "RECORDING_POLICY=required")
-	broker := startService(t, root, bins["broker"], "19694", "AUTHORIZATION_URL="+authz.baseURL, "VAULT_URL="+vault.baseURL,
+	broker := startService(t, root, bins["broker"], "19694", "AUTHENTICATION_URL="+authn.baseURL, "AUTHORIZATION_URL="+authz.baseURL, "VAULT_URL="+vault.baseURL,
 		"AUDIT_URL="+audit.baseURL, "SSH_PROXY_URL=http://127.0.0.1:19695")
 	gateway := startService(t, root, bins["gateway"], "19698", "AUTHENTICATION_URL="+authn.baseURL, "SESSION_BROKER_URL="+broker.baseURL,
 		"COMMAND_RECORDER_URL=http://127.0.0.1:19699", "VAULT_URL="+vault.baseURL, "AUTHORIZATION_URL="+authz.baseURL,

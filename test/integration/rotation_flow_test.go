@@ -186,7 +186,7 @@ func TestRotationFlow_ARotationChangesThePasswordOnTheTarget_AndTheNextSessionUs
 	startService(t, root, recorderBin, "19509", "AUTHORIZATION_URL=http://127.0.0.1:19503", "AUDIT_URL="+audit.baseURL)
 	startServiceWithExtraPort(t, root, proxyBin, "19505", "19506", "VAULT_URL="+vault.baseURL, "AUDIT_URL="+audit.baseURL,
 		"PROXY_SERVICE_ID=ssh-proxy", "RECORDER_URL=http://127.0.0.1:19509", "RECORDING_POLICY=required")
-	broker := startService(t, root, brokerBin, "19504", "AUTHORIZATION_URL="+authz.baseURL, "VAULT_URL="+vault.baseURL,
+	broker := startService(t, root, brokerBin, "19504", "AUTHENTICATION_URL="+authn.baseURL, "AUTHORIZATION_URL="+authz.baseURL, "VAULT_URL="+vault.baseURL,
 		"AUDIT_URL="+audit.baseURL, "SSH_PROXY_URL=http://127.0.0.1:19505")
 	gateway := startService(t, root, gatewayBin, "19508", "AUTHENTICATION_URL="+authn.baseURL, "SESSION_BROKER_URL="+broker.baseURL,
 		"COMMAND_RECORDER_URL=http://127.0.0.1:19509", "VAULT_URL="+vault.baseURL, "AUTHORIZATION_URL="+authz.baseURL)

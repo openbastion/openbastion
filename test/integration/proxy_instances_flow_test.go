@@ -68,7 +68,7 @@ func TestProxyInstances_ATicketIsIssuedByOne_AndEndingASessionCutsItOnAll(t *tes
 	const ssh1, ssh2 = "localhost:18937", "localhost:18939"
 	proxy1 := startServiceWithExtraPort(t, root, proxyBin, "18936", "18937", proxyEnv(ssh1)...)
 	proxy2 := startServiceWithExtraPort(t, root, proxyBin, "18938", "18939", proxyEnv(ssh2)...)
-	broker := startService(t, root, brokerBin, "18940",
+	broker := startService(t, root, brokerBin, "18940", "AUTHENTICATION_URL="+authn.baseURL,
 		"AUTHORIZATION_URL="+authz.baseURL, "VAULT_URL="+vault.baseURL, "AUDIT_URL="+spy.baseURL,
 		"SSH_PROXY_URLS=http://127.0.0.1:18936, http://127.0.0.1:18938")
 	gw := startService(t, root, gatewayBin, "18941",

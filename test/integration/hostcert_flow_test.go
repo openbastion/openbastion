@@ -66,7 +66,7 @@ func TestHostCertFlow_AnAccountRecognisesItsTargetByAuthority_AndNoImpostorIsSen
 	startService(t, root, bins["recorder"], "19729", "AUTHORIZATION_URL="+authz.baseURL, "AUDIT_URL="+audit.baseURL)
 	startServiceWithExtraPort(t, root, bins["proxy"], "19725", "19726", "VAULT_URL="+vault.baseURL, "AUDIT_URL="+spy.baseURL,
 		"PROXY_SERVICE_ID=ssh-proxy", "RECORDER_URL=http://127.0.0.1:19729", "RECORDING_POLICY=required")
-	broker := startService(t, root, bins["broker"], "19724", "AUTHORIZATION_URL="+authz.baseURL, "VAULT_URL="+vault.baseURL,
+	broker := startService(t, root, bins["broker"], "19724", "AUTHENTICATION_URL="+authn.baseURL, "AUTHORIZATION_URL="+authz.baseURL, "VAULT_URL="+vault.baseURL,
 		"AUDIT_URL="+audit.baseURL, "SSH_PROXY_URL=http://127.0.0.1:19725")
 	gateway := startService(t, root, bins["gateway"], "19728", "AUTHENTICATION_URL="+authn.baseURL, "SESSION_BROKER_URL="+broker.baseURL,
 		"COMMAND_RECORDER_URL=http://127.0.0.1:19729", "VAULT_URL="+vault.baseURL, "AUTHORIZATION_URL="+authz.baseURL)

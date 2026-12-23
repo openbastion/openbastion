@@ -14,7 +14,7 @@ func CallerRules() []mtls.Rule {
 		// whether a bearer token is valid.
 		{Method: http.MethodPost, Path: "/auth/v1/login", Callers: []string{mtls.APIGateway}},
 		{Method: http.MethodPost, Path: "/auth/v1/verify", Callers: []string{mtls.APIGateway}},
-		{Method: http.MethodGet, Path: "/auth/v1/internal/users/{user_id}/authorization-context", Template: true, Callers: []string{mtls.WorkflowService}},
+		{Method: http.MethodGet, Path: "/auth/v1/internal/users/{user_id}/authorization-context", Template: true, Callers: []string{mtls.WorkflowService, mtls.SessionBroker}},
 		// A user's own profile (ADR-0163): the Gateway alone, with the verified token's sub.
 		{Method: http.MethodGet, Path: "/auth/v1/internal/users/{user_id}/profile", Template: true, Callers: []string{mtls.APIGateway}},
 		{Method: http.MethodPost, Path: "/auth/v1/internal/users/profiles/resolve", Callers: []string{mtls.APIGateway}}, // ADR-0214

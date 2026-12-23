@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -165,6 +166,7 @@ type fakeProxyClient struct {
 	lastInjectScope            string
 
 	// revoke records what the Broker told the proxy about ended sessions (ADR-0018).
+	revokeMu        sync.Mutex // the sweep cuts several at once (ADR-0223)
 	revokeCalls     int
 	revokedSessions []string
 	revokedFor      []time.Duration
@@ -210,6 +212,8 @@ func (f *fakeProxyClient) RevokeSession(ctx context.Context, protocol, sessionID
 	if f.onRevoke != nil {
 		f.onRevoke(sessionID)
 	}
+	f.revokeMu.Lock()
+	defer f.revokeMu.Unlock()
 	f.revokeCalls++
 	f.revokedSessions = append(f.revokedSessions, sessionID)
 	f.revokedFor = append(f.revokedFor, remaining)
@@ -256,7 +260,7 @@ func (f *fakeProxyClient) EstablishSession(ctx context.Context, sessionID, proto
 
 func newTestBroker(authz application.AuthorizationClient, vault *fakeVaultAuthorizer, audit *fakeAudit, accounts *fakeAccountLookup, proxy *fakeProxyClient) *application.SessionBrokerService {
 	store := infrastructure.NewInMemoryStore()
-	return application.NewSessionBrokerService(store, authz, vault, audit, accounts, proxy)
+	return application.NewSessionBrokerService(store, authz, vault, audit, accounts, proxy, everyoneActive{})
 }
 
 func newDefaultTestBroker(authz *fakeAuthz, vault *fakeVaultAuthorizer, audit *fakeAudit) *application.SessionBrokerService {
@@ -746,7 +750,8 @@ func TestCreateAndConnect_SSHLocalTunnelCapabilityIsSignedAndBoundToTheAccount(t
 		len(proxy.sshTunnelPolicy.Destinations) != 1 || proxy.sshTunnelPolicy.Destinations[0] != (sshtunnel.Destination{Host: "db.internal", Port: 5432}) {
 		t.Fatalf("Broker did not bind the capability and normalized allowlist to the proxy ticket: %+v", proxy)
 	}
-	want := []string{"vault:account:account-prod-1|session:create", "ssh-tunnel:account:account-prod-1|session:tunnel:open"}
+	want := []string{"vault:account:account-prod-1|session:create", "ssh-tunnel:account:account-prod-1|session:tunnel:open",
+		"vault:account:account-prod-1|session:create", "ssh-tunnel:account:account-prod-1|session:tunnel:open"} // again at connect (ADR-0223)
 	if len(authz.asked) != len(want) {
 		t.Fatalf("Authorization checks=%v, want %v", authz.asked, want)
 	}

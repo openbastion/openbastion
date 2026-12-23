@@ -211,7 +211,7 @@ func TestRecordingFlow_InteractiveSessionIsRecordedAndReadableByAnAuditor_Across
 		"RECORDER_URL=http://127.0.0.1:18509",
 		"RECORDING_POLICY=required", // the default, stated: this test runs the proxy under the strict policy
 	)
-	broker := startService(t, root, brokerBin, "18504",
+	broker := startService(t, root, brokerBin, "18504", "AUTHENTICATION_URL="+authn.baseURL,
 		"AUTHORIZATION_URL=http://127.0.0.1:18503",
 		"VAULT_URL=http://127.0.0.1:18501",
 		"AUDIT_URL=http://127.0.0.1:18502",

@@ -73,6 +73,7 @@ func runService() {
 	var poolDB *sql.DB
 	var poolConfig dbpool.Config
 	var store domain.SessionRepository
+	var reevaluations domain.ReevaluationRepository
 	var pgStore *infrastructure.PostgresStore
 	var previousKeys []domain.MetadataKey
 	if dsn := os.Getenv("DATABASE_URL"); dsn != "" {
@@ -94,11 +95,12 @@ func runService() {
 		}
 		poolDB, poolConfig = db, config
 		pgStore = infrastructure.NewPostgresStore(db, current, previous...)
-		store = pgStore
+		store, reevaluations = pgStore, pgStore
 		log.Printf("session-broker: session metadata signed under key %q (ADR-0116)", current.ID)
 		log.Printf("session-broker: using PostgreSQL at %s", redactDSN(dsn))
 	} else {
-		store = infrastructure.NewInMemoryStore()
+		memory := infrastructure.NewInMemoryStore()
+		store, reevaluations = memory, memory
 		log.Printf("session-broker: DATABASE_URL not set, using in-memory storage (dev/test only)")
 	}
 
@@ -114,6 +116,7 @@ func runService() {
 	}
 	vaultClient := peer(vaultURL, mtls.PasswordVault)
 	authz := &infrastructure.AuthorizationHTTPClient{BaseURL: authzURL, Client: peer(authzURL, mtls.Authorization)}
+	users := &infrastructure.UserDirectoryHTTPClient{BaseURL: authenticationURL, Client: peer(authenticationURL, mtls.Authentication)}
 	mfaAction := &infrastructure.MFAActionClient{BaseURL: authenticationURL, Client: peer(authenticationURL, mtls.Authentication)}
 	vault := &infrastructure.VaultAuthorizationHTTPClient{BaseURL: vaultURL, Client: vaultClient}
 	audit := &infrastructure.AuditHTTPClient{BaseURL: auditURL, Client: peer(auditURL, mtls.AuditService)}
@@ -151,7 +154,7 @@ func runService() {
 	}
 	log.Printf("session-broker: proxy pools configured: SSH=%d, RDP=%d, VNC=%d", sshPool.Size(), vncPool.Size(), vncPool.Size())
 
-	svc := application.NewSessionBrokerService(store, authz, vault, audit, accounts, proxy).
+	svc := application.NewSessionBrokerService(store, authz, vault, audit, accounts, proxy, users).
 		// A granted session ended: the Vault rotates the account if it is post_use (ADR-0037).
 		WithAfterUseRotation(vault).
 		WithMFAActionClient(mfaAction).
@@ -169,6 +172,16 @@ func runService() {
 	ctx, stopWorkflowDispatch := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stopWorkflowDispatch()
 	go svc.RunWorkflowDispatch(ctx)
+	// An open session is reevaluated, and cut when the right that opened it is gone (ADR-0223).
+	// Always on, like the expiry: a value out of bounds stops the Broker.
+	seconds := func(d time.Duration) int { return int(d / time.Second) }
+	reevaluate := boundedIntEnv("SESSION_REEVALUATION_SECONDS", seconds(application.DefaultReevaluationInterval),
+		seconds(application.MinReevaluationInterval), seconds(application.MaxReevaluationInterval))
+	grace := boundedIntEnv("SESSION_REEVALUATION_GRACE_SECONDS", seconds(application.DefaultReevaluationGrace),
+		seconds(application.MinReevaluationGrace), seconds(application.MaxReevaluationGrace))
+	svc.WithReevaluation(reevaluations, time.Duration(reevaluate)*time.Second, time.Duration(grace)*time.Second)
+	go svc.RunReevaluation(ctx)
+	log.Printf("session-broker: open sessions are reevaluated every %ds and cut when their right is gone; without an answer for %ds, ordinary sessions are cut too, break-glass ones are not (ADR-0223)", reevaluate, grace)
 	if pgStore != nil {
 		shadowAuditOutbox := application.NewShadowAuditOutboxDispatcher(pgStore, audit)
 		go shadowAuditOutbox.Run(ctx)
@@ -343,13 +356,19 @@ func runService() {
 
 	log.Printf("session-broker listening on :%s (HTTP/JSON — see /NOTES_SANDBOX.md)", port)
 	log.Printf("  -> authorization: %s", authzURL)
-	log.Printf("  -> authentication: %s (mTLS action step-up)", authenticationURL)
+	log.Printf("  -> authentication: %s (mTLS action step-up, a user's current roles)", authenticationURL)
 	log.Printf("  -> vault:         %s", vaultURL)
 	log.Printf("  -> audit:         %s", auditURL)
 	log.Printf("  -> workflow:      %s", workflowURL)
 	log.Printf("  -> ssh-proxy:     %s", strings.Join(sshProxyURLs, ", "))
 	if poolDB != nil {
-		srv.WithMetrics(dbpool.MetricsHandler("session-broker", poolDB, poolConfig))
+		pool := dbpool.MetricsHandler("session-broker", poolDB, poolConfig)
+		srv.WithMetrics(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			pool.ServeHTTP(w, r)
+			if r.Method == http.MethodGet {
+				svc.WriteReevaluationMetrics(w)
+			}
+		}))
 		log.Printf("session-broker: PostgreSQL pool max_open=%d max_idle=%d", poolConfig.MaxOpenConns, poolConfig.MaxIdleConns)
 	}
 	routes := srv.Routes()
