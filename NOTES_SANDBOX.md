@@ -7965,3 +7965,21 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Vérifié sans Windows** : tests hermétiques de la décision (`notepad_typing_test.go`), 22 mutations, toutes détectées, dont 4 seulement après ajout de cas. Sur les captures réelles : l'échec donne « rien tapé », et chacune des 14 lettres d'un passage réussi est reconnue.
 - **Limite** : un nouveau clic peut ne pas suffire si l'invité reste sourd ; le test échoue alors en le disant. Un essai manqué coûte environ 4,5 s (calculé) ; un passage normal, une lettre et une lecture d'écran.
 - **Joué en CI** (run 51402539589) : quatre cibles vertes (2019 ; 2022 en 16 bpp, en 32 bpp et en fr-FR), la frappe vue au premier essai sur chacune. Aucun clic perdu ne s'est présenté : le nouvel essai n'est prouvé que par les tests hermétiques. Sur 2022 console (job 158826265474), la machine n'a jamais été prête en 15 min et ce test n'a pas tourné ; cause non établie.
+- **Rejoué en CI** (run 51416070217) : les cinq cibles, console comprise, sont vertes, la frappe vue au premier essai partout. La cible 2022 16 bpp en-US n'a passé qu'à la seconde exécution : à la première (job 158873336804), Windows s'est éteint avant tout test, cause non établie.
+
+## 23 décembre 2026 — Un droit retiré coupe en une seconde (ADR-0223 incrément (b))
+
+- **Livré** : `pkg/accesschange` (outbox écrite dans la transaction du changement), émetteurs Authorization, Authentication et Password Vault, `POST /internal/v1/reevaluate-sessions` au Broker, `cause_event_id` à l'audit. `SESSION_BROKER_URL` ajoutée aux trois services dans les deux fichiers Compose.
+- **Mesuré** (4 processeurs, 500 sessions, intervalle de 60 s) : première coupure 0,88 s après le `deny`, les 500 en 1,64 s. Le balayage seul, à 10 s d'intervalle, mettait 7,8 et 8,5 s.
+- **Trouvé par la mesure, pas par les tests** : un flot d'événements mensongers retenait le balayage sur les mêmes sessions et pouvait donc retarder une vraie coupure. Corrigé, avec un test rouge avant (10 sessions interrogées sur 40).
+- **Vérifié** : scénario sur processus réels en mTLS avec deux Brokers, rouge sans les émetteurs ; 85 mutations, 83 détectées, les deux autres expliquées dans l'ADR.
+- **Limites** : un changement fait sans PostgreSQL n'est pas signalé ; aucune commande ne désactive un utilisateur (GAP-021) ; un émetteur compromis peut remplir `session_reevaluation_requests` pendant 30 jours ; la désactivation d'un compte n'écrit toujours pas d'événement d'audit.
+- **Vu une fois, non reproduit** : un échec de la suite `internal/infrastructure` du Broker à son tout premier passage (`-race`, paquets en parallèle), sortie non conservée ; plus d'une douzaine de passages ensuite, tous verts.
+- **Joué en CI seulement, faute de Docker ici** : la pile Compose.
+
+## 23 décembre 2026 — ADR-0229 rédigé et accepté (GAP-021), non commencé
+
+- **Trouvé en rédigeant** : un compte dont `disabled_at` est rempli se connecte encore par mot de passe, et `verify` accepte son jeton avec ses rôles. Prouvé par un essai jetable sur les magasins en mémoire, non livré ; pour LDAP et OIDC, lu dans le code. Aucune commande ne remplit cette colonne : le défaut n'atteint que qui l'a remplie en SQL.
+- **Trouvé aussi** : la création d'un utilisateur par la CLI n'est pas écrite à l'audit, et aucune route ne change un mot de passe.
+- **Corrigé dans l'analyse** : GAP-021 disait qu'aucun mapping de groupes n'existait ; `role_map_file` le fait depuis ADR-0035.
+- **Rien n'est corrigé dans le code** : l'incrément (a) ferme le défaut.
