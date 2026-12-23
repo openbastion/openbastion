@@ -192,6 +192,7 @@ services:
       <<: *tls
       PORT: "8086"
       SKIP_DEMO_SEED: "1"
+      SESSION_BROKER_URL: https://session-broker:8084 # told of what may take a right away (ADR-0223)
       DATABASE_URL: postgres://authentication:${PG_PASSWORD_AUTHENTICATION}@postgres:5432/authentication?sslmode=verify-full&sslrootcert=/pki/ca.pem
       DB_POOL_MAX_OPEN_CONNS: ${AUTHENTICATION_DB_POOL_MAX_OPEN_CONNS-10}
       DB_POOL_MAX_IDLE_CONNS: ${AUTHENTICATION_DB_POOL_MAX_IDLE_CONNS-10}
@@ -215,6 +216,7 @@ services:
     environment:
       <<: *tls
       PORT: "8083"
+      SESSION_BROKER_URL: https://session-broker:8084 # told of what may take a right away (ADR-0223)
       DATABASE_URL: postgres://authorization:${PG_PASSWORD_AUTHORIZATION}@postgres:5432/authorization?sslmode=verify-full&sslrootcert=/pki/ca.pem
       DB_POOL_MAX_OPEN_CONNS: ${AUTHORIZATION_DB_POOL_MAX_OPEN_CONNS-10}
       DB_POOL_MAX_IDLE_CONNS: ${AUTHORIZATION_DB_POOL_MAX_IDLE_CONNS-10}
@@ -238,6 +240,7 @@ services:
       AUTHORIZATION_URL: https://authorization:8083
       # Rotations are written to the audit before the target is touched (ADR-0037).
       AUDIT_URL: https://audit-service:8082
+      SESSION_BROKER_URL: https://session-broker:8084 # told of what may take a right away (ADR-0223)
       DATABASE_URL: postgres://password_vault:${PG_PASSWORD_PASSWORD_VAULT}@postgres:5432/password_vault?sslmode=verify-full&sslrootcert=/pki/ca.pem
       DB_POOL_MAX_OPEN_CONNS: ${PASSWORD_VAULT_DB_POOL_MAX_OPEN_CONNS-10}
       DB_POOL_MAX_IDLE_CONNS: ${PASSWORD_VAULT_DB_POOL_MAX_IDLE_CONNS-10}

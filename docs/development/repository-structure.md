@@ -302,6 +302,7 @@ Une page n'existe que si son contenu décrit ce que fait le code ; ce qui est pr
 - **GitLab CI** (`.gitlab-ci.yml`) : miroir fonctionnel, maintenu pour compatibilité selon la plateforme d'hébergement finale du projet.
 - Les tests d'intégration/e2e/performance/sécurité (`test/`) tournent sur un sous-ensemble de la matrice CI, pas sur chaque commit de service isolé.
 
+- `pkg/accesschange` : signaler au Session Broker un changement qui peut retirer un droit, par une outbox écrite dans la transaction du changement (ADR-0223 §4) ; utilisé par Authorization, Authentication et le Password Vault.
 - `pkg/objectlock` : client S3 d'un bucket dont les objets ne s'effacent pas avant l'échéance (versions, Object Lock Compliance), utilisé par le Video Recorder et l'Audit Service (ADR-0219, ADR-0230).
 - `pkg/tlspin` : épinglage TLS des cibles, avec validation PKI conservée en production et chemin pin-only compilé uniquement avec `-tags development`.
 

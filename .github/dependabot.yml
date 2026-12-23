@@ -22,6 +22,7 @@ updates:
       - /pkg/mtls
       - /pkg/proxycore
       - /pkg/refusalbudget
+      - /pkg/accesschange
       - /pkg/transit
       - /pkg/objectlock
       - /pkg/buildinfo

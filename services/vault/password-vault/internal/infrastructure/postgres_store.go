@@ -16,6 +16,7 @@ import (
 
 	"github.com/lib/pq"
 
+	"github.com/openbastion/openbastion/pkg/accesschange"
 	"github.com/openbastion/openbastion/pkg/dbpool"
 	"github.com/openbastion/openbastion/pkg/migrate"
 	"github.com/openbastion/openbastion/pkg/sshtunnel"
@@ -166,14 +167,31 @@ func (s *PostgresStore) List(ctx context.Context, page, pageSize int) ([]*domain
 	return accounts, totalItems, nil
 }
 
+// Changes is the outbox of the accounts disabled (ADR-0223 §4).
+var Changes = accesschange.NewOutbox("password_vault_access_changes", accesschange.Account)
+
 // Disable soft-deletes by setting disabled_at — see
 // domain.AccountRepository.Disable's doc comment for why. Idempotent:
 // re-disabling an already-disabled account just re-stamps the timestamp.
-// Existence is checked by the caller (application.VaultService), not here.
+// Existence is checked by the caller (application.VaultService), not here. The event for the Session
+// Broker is in the same transaction.
 func (s *PostgresStore) Disable(ctx context.Context, id string) error {
-	_, err := s.db.ExecContext(ctx, `
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	res, err := tx.ExecContext(ctx, `
 		UPDATE privileged_accounts SET disabled_at = now() WHERE id = $1`, id)
-	return err
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n > 0 {
+		if err := Changes.Add(ctx, tx, id); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 // ActiveSummaries is domain.AccountRepository.ActiveSummaries: four columns, never the target.

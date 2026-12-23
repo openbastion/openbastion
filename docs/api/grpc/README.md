@@ -864,3 +864,17 @@ Transport HTTP/JSON sous mTLS, sans message Protobuf. Deux routes, appelables pa
 - **`POST /auth/v1/passkey/verify`** `{challenge, credential}` : `200` le jeton (`{accessToken, expiresIn}`, comme les autres étapes de connexion) ; `401` tout refus, toujours le même corps (`the passkey was refused`) : défi inconnu, expiré ou déjà pris, assertion qui ne vérifie pas (origine, `rpId`, signature, compteur), drapeaux UP ou UV absents, clé inconnue ou de genre `security-key`, `userHandle` d'un autre compte, clone, compte désactivé, compte OIDC, compte d'annuaire absent, désactivé ou sans groupe qui donne un rôle ; `503` audit indisponible (`auth.login_passkey` est écrit avant le jeton), base ou annuaire indisponible.
 
 La Gateway reconstruit les corps : rien pour `start`, `challenge` (chaîne) et `credential` (objet JSON) pour `verify` ; elle relaie la réponse telle quelle. Elle sert `POST /auth/passkey/start` et `POST /auth/passkey/verify` (`openapi.yaml`). Les deux étapes de l'enrôlement (`/auth/v1/mfa/enroll`, `/auth/v1/mfa/webauthn/keys/add`) lisent en plus `kind` (`security-key` par défaut, ou `passkey`), relayé par la Gateway.
+
+## 25. Authorization, Authentication, Password Vault → Session Broker — changement d'accès (ADR-0223 §4)
+
+Transport HTTP/JSON sous mTLS, sans message Protobuf. L'appel dit qu'un droit a peut-être disparu ; il ne porte aucune décision.
+
+- **`POST /internal/v1/reevaluate-sessions`** `{kind, subject, causeEventId}`, champ inconnu refusé, 4 Kio au plus :
+
+  | `kind` | Seul certificat admis | `subject` | Sessions concernées |
+  |---|---|---|---|
+  | `policy` | `authorization` | la politique `deny` ajoutée | toutes les actives |
+  | `user` | `authentication` | l'utilisateur dont les rôles ont changé | les siennes |
+  | `account` | `password-vault` | le compte désactivé | celles de ce compte |
+
+- `202` sans corps : enregistré, ou déjà connu (idempotent par `kind` et `causeEventId`). `400` corps invalide ; `403` `kind` d'un autre émetteur ; `503` base indisponible. L'émetteur représente tout ce qui n'est pas un `202`, toutes les 5 secondes pendant une heure.

@@ -204,6 +204,20 @@ func runService() {
 		srv.WithMetrics(dbpool.MetricsHandler("authentication", poolDB, poolConfig))
 		log.Printf("authentication: PostgreSQL pool max_open=%d max_idle=%d", poolConfig.MaxOpenConns, poolConfig.MaxIdleConns)
 	}
+	if poolDB != nil {
+		// A right that may be gone is told to the Session Broker, which asks again (ADR-0223 §4). It is
+		// not needed to start nor to answer: its sweep finds the same thing later.
+		brokerURL := os.Getenv("SESSION_BROKER_URL")
+		if brokerURL == "" {
+			brokerURL = rt.DefaultURL("127.0.0.1:8084")
+		}
+		brokerClient, err := rt.Client(mtls.Peer{URL: brokerURL, Service: mtls.SessionBroker})
+		if err != nil {
+			log.Fatalf("authentication: %v", err)
+		}
+		go infrastructure.Changes.Run(context.Background(), poolDB, brokerClient, brokerURL)
+		log.Printf("authentication: changes of access are told to the Session Broker at %s (ADR-0223)", brokerURL)
+	}
 	routes := srv.Routes()
 	log.Printf("authentication listening on :%s (HTTP/JSON — see /NOTES_SANDBOX.md)", port)
 	log.Fatal(rt.ListenAndServe(":"+port, routes, interfaces.CallerRules()))
