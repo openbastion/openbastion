@@ -23,6 +23,7 @@ import {
 } from "@openbastion/ui";
 import { remoteScreenCanvasClass, remoteScreenHudClass } from "@openbastion/ui";
 import { FormCard } from "./ui/FormCard";
+import { simulatedBadgeClass } from "../pages/mockup/mockup-classes";
 
 // ADR-0166, ADR-0167: the form, feedback, surface, overlay, navigation, content, page and screen primitives of @openbastion/ui are written in Tailwind utilities on the token
 // theme. Two guarantees the rendering bench cannot give on its own: every class they render is a
@@ -161,13 +162,21 @@ describe("form, feedback, surface, overlay, navigation, content, page and screen
     // A screen's classes live in a module next to it (`*-classes.ts`). A class assembled there by
     // interpolation (`${prefix}[grid-column:3]`) is never seen whole by the scan, so never built:
     // the account filter's `@media` variants were all missing at 500 px (ADR-0167, family 13).
-    const modules = import.meta.glob<Record<string, unknown>>("../**/*-classes.ts", { eager: true });
-    const names = [...new Set(Object.values(modules).flatMap((m) => Object.values(m))
+    // ADR-0195: the simulated screens' module is built in the demonstration's sheet, and only there.
+    const modules = Object.entries(import.meta.glob<Record<string, unknown>>("../**/*-classes.ts", { eager: true }));
+    const simulated = ([path]: [string, unknown]) => path.includes("/pages/mockup/");
+    const classesOf = (entries: typeof modules) => [...new Set(entries.flatMap(([, m]) => Object.values(m))
       .filter((v): v is string => typeof v === "string").flatMap((v) => v.split(/\s+/)).filter(Boolean))];
-    expect(Object.keys(modules).length).toBeGreaterThanOrEqual(4);
+    const names = classesOf(modules.filter((m) => !simulated(m)));
+    const simulatedNames = classesOf(modules.filter(simulated));
+    expect(modules.length).toBeGreaterThanOrEqual(4);
     expect(names.length).toBeGreaterThan(100);
+    expect(simulatedNames.length).toBeGreaterThan(10);
     const css = (await postcss([tailwind()]).process('@import "./tailwind.css";\n', { from: entry })).css;
     expect(names.filter((n) => !compiledIn(css, n))).toEqual([]);
+    expect(compiledIn(css, simulatedBadgeClass)).toBe(false);
+    const demonstration = (await postcss([tailwind()]).process('@import "tailwindcss/utilities.css" source(none);\n@import "@openbastion/design-tokens/tailwind.css";\n@source "../pages/mockup";\n', { from: entry })).css;
+    expect(simulatedNames.filter((n) => !compiledIn(demonstration, n))).toEqual([]);
   });
 
   it("round the screen's floating controls below 760 px with the medium radius token, 6 px, without a theme variable (owner's choice, 18 December 2026)", async () => {

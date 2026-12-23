@@ -6,6 +6,9 @@
 @import "@openbastion/design-tokens/tailwind.css";
 @source "../../../packages/auth-ui/src";
 @source "../../../packages/ui/src";
+/* The simulated screens leave no rule in a production build (ADR-0195); vite.config.ts drops this
+   line for the demonstration build. */
+@source not "../pages/mockup";
 
 .shadow-observation { display: grid; gap: var(--ob-space-3, 0.75rem); margin-block: var(--ob-space-3, 0.75rem); }
 .shadow-observation-form, .shadow-observation-state { display: grid; gap: var(--ob-space-3, 0.75rem); }

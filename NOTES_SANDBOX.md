@@ -7874,3 +7874,11 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Constat** : la suite complète avec PostgreSQL prenait 842 s sur `main` et 878 s sur la PR 600, pour une limite de 900 s. Elle l'a dépassée sur la PR 601 (exécution 51262505690), sans test bloqué : celui en cours tournait depuis une seconde.
 - **Changé** : 1500 s dans `postgres.yml` et `make test-integration`. Le reste du job prend environ 9 minutes, sous sa limite de 45.
 - **Non fait** : la suite n'est pas raccourcie. Les parcours `TestPostgresFlow` et `TestScreenFlow` passent deux fois dans ce job, par `make test-postgres` puis par la suite complète (environ 5 minutes).
+
+## 23 décembre 2026 — Plus d'écran simulé en production (ADR-0195)
+
+- **Livré** : ADR-0195 accepté, ADR-0164 remplacé. Les sessions et les événements d'audit fictifs ne sont plus que dans la construction de démonstration (`npm run build:demo`, `dist-demo/`). `npm run build` relit tout `dist/` et échoue s'il en trouve.
+- **Rouge constaté avant** : le script et les styles de production contenaient les données, les textes et les classes simulés.
+- **Corrigé au passage** : le journal d'audit, illisible, affirmait « Aucun événement(s) » en pied de tableau.
+- **Constat sur GAP-015** : la liste réelle des sessions actives existait déjà (ADR-0198). Il n'en reste que la terminaison groupée ; l'ADR-0224 n'est qu'un paragraphe d'analyse, à écrire.
+- **Non rejoué ici** : les parcours Playwright contre une pile en marche, faute de Docker, et la construction de l'image, que la CI fait.

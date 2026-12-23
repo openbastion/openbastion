@@ -32,12 +32,11 @@ test("the tabs are addresses, Back/Forward walk them and an unknown tab is a 404
   });
 });
 
-// ADR-0164 — les événements structurés de la maquette sont simulés ET signalés.
-test("the simulated structured events are marked and only live in the journal tab", async () => {
+// ADR-0195 — la construction de production n'affiche que l'état réel du journal : indisponible.
+test("the journal says it is unavailable and shows no simulated event", async () => {
   await page.getByRole("tab", { name: /Journal d’audit/ }).click();
-  const events = page.getByRole("region", { name: "Événements structurés" });
-  await expect(events.getByText("Données simulées")).toBeVisible();
-  await expect(events.getByText("session.started")).toBeVisible();
-  await page.getByRole("tab", { name: /Rapports/ }).click();
+  await expect(page.getByText("Journal d’audit indisponible")).toBeVisible();
+  await expect(page.getByText("Données simulées")).toHaveCount(0);
   await expect(page.getByText("session.started")).toHaveCount(0);
+  await expect(page.getByText(/Aucun événement/)).toHaveCount(0);
 });

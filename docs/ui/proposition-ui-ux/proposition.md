@@ -45,7 +45,7 @@ Une interaction visible dans un prototype ne prouve aucune capacité. Les statut
 | --- | --- | --- | --- |
 | **D1** | Quelle palette fait foi ? | La planche de `reference-screens` donne Navy `#0B1F3B`, Cyan `#00D1FF`, Blue `#0B5ED7`. Les tokens actuels ont un accent `#2563EB` et un fond de navigation `#0D2137`. L'écart est déjà noté dans `ecarts-admin-ui.md`. | Aligner les tokens sur la planche, dans `design-tokens` uniquement. |
 | **D2** | Quelle typographie ? | Figma : Inter et IBM Plex Mono. Tokens : `system-ui` et `ui-monospace`. | Adopter Inter et IBM Plex Mono, polices hébergées par la Gateway. |
-| **D3** | Que faire des écrans simulés déjà dans l'Admin UI ? | `pages/mockup/` affiche RTT, FPS, prise en main, session admin, inspection et événements d'audit fictifs, avec un badge. L'ADR-0164 qui le permet est encore **Proposé**. | Retirer ces écrans de la version de production. Les garder au besoin en build de démonstration. |
+| **D3** | Que faire des écrans simulés déjà dans l'Admin UI ? | `pages/mockup/` affiche RTT, FPS, prise en main, session admin, inspection et événements d'audit fictifs, avec un badge. L'ADR-0164 qui le permettait n'a jamais été accepté ; ADR-0195 le remplace depuis le 23 décembre 2026. | Retirer ces écrans de la version de production. Les garder au besoin en build de démonstration. |
 | **D4** | Plusieurs écrans simultanés dans le portail ? | Le portail n'en affiche qu'un aujourd'hui. | Oui, après un test de bout en bout, avec un plafond. |
 | **D5** | Les favoris restent-ils dans le navigateur ? | Seuls des réglages non sensibles y sont stockés (ADR-0075). Une liste de comptes favoris renseigne un peu sur les accès. | Stockage local par identité, identifiants seuls. Passer côté serveur si c'est jugé trop exposé. |
 

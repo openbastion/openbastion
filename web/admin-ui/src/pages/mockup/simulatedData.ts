@@ -1,9 +1,9 @@
-// SIMULATED DATA — ADR-0164. The public API exposes none of this: no live-session feed, no
-// transport metrics (RTT/FPS), no take-over, no administrative session, no stream inspection and
-// no structured audit read. These fixtures let the interface of the admin UI mockup be reviewed
-// before those contracts exist. They are static, never sent to the API, never stored, and every
-// surface that shows them carries the "Données simulées" badge. Remove this folder, and the three
-// places that mount it (Sessions live tab, Audit journal tab), when a real contract replaces it.
+// SIMULATED DATA — ADR-0195. The public API exposes none of this: no transport metrics (RTT/FPS), no
+// take-over, no administrative session and no structured audit read. These fixtures exist in the
+// demonstration build only (OPENBASTION_DEMO_SCREENS=1): a production build cannot import this folder
+// (vite.config.ts) and is inspected for its content (scripts/check-production-bundle.mjs). They are
+// static, never sent to the API, never stored, and every surface that shows them carries the
+// "Données simulées" badge. When a real contract replaces an element, remove it from here.
 
 export type SimulatedProtocol = "SSH" | "RDP" | "VNC";
 export type TakeOverMode = "shared" | "exclusive";

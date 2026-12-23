@@ -203,7 +203,7 @@ Chaque couleur d'état s'accompagne d'un libellé ou d'une icône, et une couleu
 
 ### 9.4 Un sixième état obligatoire : simulé
 
-Aux états de la section 7 (vide, chargement, erreur, expiré, indisponible) s'ajoute **simulé**. Tant qu'un écran n'a pas son contrat livré, il porte le badge existant (`pages/mockup/SimulatedBadge.tsx`) et n'est pas monté en production (ADR-0195, proposé). Les onglets « sessions actives » et « journal » sont aujourd'hui dans ce cas.
+Aux états de la section 7 (vide, chargement, erreur, expiré, indisponible) s'ajoute **simulé**. Tant qu'un écran n'a pas son contrat livré, il porte le badge existant (`pages/mockup/SimulatedBadge.tsx`) et n'est pas monté en production (ADR-0195, accepté et mis en œuvre le 23 décembre 2026). La production montre la liste réelle des sessions actives (ADR-0198) et dit le journal d'audit indisponible.
 
 ### 9.5 À ne pas reproduire
 

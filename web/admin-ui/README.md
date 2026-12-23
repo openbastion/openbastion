@@ -12,6 +12,11 @@ npm test                                             # Vitest + Testing Library 
 npm run build                                        # type check, then dist/ — what ADMIN_UI_DIR points to
 ```
 
+The production build contains no simulated screen (ADR-0195): `npm run build` ends by reading every
+file of `dist/` and fails on one. `npm run build:demo` builds the demonstration, which adds the
+simulated screens of `src/pages/mockup/` with their "Données simulées" badge, into `dist-demo/`; never
+point `ADMIN_UI_DIR` to it. `OPENBASTION_DEMO_SCREENS=1 npm run dev` shows them on the dev server.
+
 Serve it locally: build, then start the Gateway with `ADMIN_UI_DIR=$PWD/web/admin-ui/dist` and
 open `http://127.0.0.1:8080/ui/`.
 
