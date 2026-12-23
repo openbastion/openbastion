@@ -54,6 +54,8 @@ func repoRoot(t *testing.T) string {
 func buildEnv(root string) []string {
 	return []string{
 		"PATH=" + os.Getenv("PATH"),
+		// Every target of this package is on the loopback, refused by default (ADR-0222).
+		"TARGET_ALLOWED_CIDRS=127.0.0.0/8",
 		"HOME=" + os.Getenv("HOME"),
 		// The module cache is where GOPATH says, which is not always $HOME/go (a
 		// container image often sets GOPATH=/go); empty means Go's own default.

@@ -337,6 +337,21 @@ PGPASSWORD="$PW" psql "host=postgres dbname=session_broker user=session_broker s
 		return strings.TrimSpace(string(out))
 	}
 
+	// The SSH proxy and the Vault each write the address policy they started with (ADR-0222), when
+	// the Audit Service first answers them: their place in the trail is not fixed.
+	withoutPolicies := func(trail string) (rest string, policies map[string]int) {
+		policies = map[string]int{}
+		var kept []string
+		for _, action := range strings.Split(trail, ",") {
+			if strings.HasSuffix(action, ".target_policy_loaded") {
+				policies[action]++
+				continue
+			}
+			kept = append(kept, action)
+		}
+		return strings.Join(kept, ","), policies
+	}
+
 	t.Run("after a restart of the whole stack, everything is still there", func(t *testing.T) {
 		before := auditActions(t)
 		// Since ADR-0064 the logins are in it too: the refused one first, then the administrator's,
@@ -345,8 +360,12 @@ PGPASSWORD="$PW" psql "host=postgres dbname=session_broker user=session_broker s
 		// checkpointed before the recording can be read. Keep their position in
 		// the ordered trail explicit rather than treating them as incidental events.
 		wantBefore := "auth.login_refused,auth.login,auth.login,auth.login,session.create,session.metadata_attested,session.connect,recording.checkpoint,recording.checkpoint,recording.read"
-		if before != wantBefore {
-			t.Fatalf("the trail before the restart: %q, want %q (two durable recording checkpoints before the read)", before, wantBefore)
+		rest, policies := withoutPolicies(before)
+		if rest != wantBefore {
+			t.Fatalf("the trail before the restart: %q, want %q (two durable recording checkpoints before the read)", rest, wantBefore)
+		}
+		if len(policies) != 2 || policies["proxy.target_policy_loaded"] != 1 || policies["vault.target_policy_loaded"] != 1 {
+			t.Fatalf("the address policies in the trail: %v, want the proxy's and the Vault's, once each", policies)
 		}
 		since := time.Now().UTC().Format(time.RFC3339)
 		run("", "restart")
@@ -371,7 +390,8 @@ PGPASSWORD="$PW" psql "host=postgres dbname=session_broker user=session_broker s
 		// The restart cuts the operator's open connection: the proxy may write its end
 		// (session.terminate) before it stops, or not — what was there before must be intact at
 		// the head of the trail, and the new read at its end.
-		if after := auditActions(t); !strings.HasPrefix(after, before+",") || !strings.HasSuffix(after, ",recording.read") {
+		after := auditActions(t)
+		if rest, _ := withoutPolicies(after); !strings.HasPrefix(after, before+",") || !strings.HasSuffix(rest, ",recording.read") {
 			t.Fatalf("the trail after the restart: %q, want what was there before, then the new read", after)
 		}
 		adminToken, _ = gatewayLogin(t, gatewayURL, "root-admin", "root-pw-123456")

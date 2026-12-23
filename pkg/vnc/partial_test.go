@@ -149,7 +149,7 @@ func TestOpenWithPartialFramesMakesKeyFramesOnRequest(t *testing.T) {
 		eventsSeen := make(chan struct{})
 		serverResult := make(chan error, 1)
 		go func() { serverResult <- serveFakeVeNCrypt(t, listener, serverCert, eventsSeen) }()
-		client := &Client{Config: Config{Address: listener.Addr().String(), Username: "operator", Password: []byte("vault-password"),
+		client := &Client{Config: Config{Dial: (&net.Dialer{}).DialContext, Address: listener.Addr().String(), Username: "operator", Password: []byte("vault-password"),
 			TLSFingerprint: hex.EncodeToString(pinSum[:]), TLSRoots: roots, TLSServerName: "target.test", DialTimeout: 3 * time.Second,
 			PartialFrames: partial}}
 		session, err := client.Open(context.Background())

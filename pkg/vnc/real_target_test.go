@@ -6,6 +6,7 @@ import (
 	"crypto/x509"
 	"errors"
 	"image/png"
+	"net"
 	"os"
 	"runtime"
 	"strings"
@@ -133,7 +134,7 @@ func realTargetConfig(t *testing.T) Config {
 	if !roots.AppendCertsFromPEM(pem) {
 		t.Fatal("OPENBASTION_VNC_CA_FILE holds no certificate")
 	}
-	return Config{
+	return Config{Dial: (&net.Dialer{}).DialContext,
 		Address:        address,
 		Username:       os.Getenv("OPENBASTION_VNC_USER"),
 		Password:       realTargetPassword(t),

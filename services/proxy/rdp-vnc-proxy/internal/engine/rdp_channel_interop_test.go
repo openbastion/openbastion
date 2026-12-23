@@ -197,7 +197,7 @@ func TestRDPInterop_ResizeOnWithoutADisplayControl(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	session, err := (&RDPCodec{TLSRoots: target.roots, DialTimeout: 10 * time.Second, Resize: true}).Open(ctx, cred)
+	session, err := (&RDPCodec{Dial: plainDial, TLSRoots: target.roots, DialTimeout: 10 * time.Second, Resize: true}).Open(ctx, cred)
 	if err != nil {
 		t.Fatalf("%v\n%s", err, target.logs(t))
 	}

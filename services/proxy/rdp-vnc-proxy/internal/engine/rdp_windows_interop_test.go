@@ -81,7 +81,7 @@ func windowsTarget(t *testing.T) rdpWindowsTarget {
 		watch := installWatch{stall: stall}
 		readiness := readyWatch{grace: windowsReadyGrace()}
 		for {
-			transport, err := rdp.DialHybrid(context.Background(), rdp.TransportConfig{Address: target.address, TLSFingerprint: target.pin,
+			transport, err := rdp.DialHybrid(context.Background(), rdp.TransportConfig{Dial: plainDial, Address: target.address, TLSFingerprint: target.pin,
 				TLSRoots: target.roots, TLSServerName: target.name, DialTimeout: 10 * time.Second})
 			// Ready once it presents the pinned certificate and, where the share is known, once
 			// rdp-setup.ps1 has said its restart of Remote Desktop Services is over: the certificate
@@ -133,7 +133,7 @@ func windowsTarget(t *testing.T) rdpWindowsTarget {
 }
 
 func (w rdpWindowsTarget) authenticate(ctx context.Context, pin, password string) (*rdp.CredSSPClientSession, error) {
-	transport, err := rdp.DialHybrid(ctx, rdp.TransportConfig{
+	transport, err := rdp.DialHybrid(ctx, rdp.TransportConfig{Dial: plainDial,
 		Address: w.address, TLSFingerprint: pin, TLSRoots: w.roots, TLSServerName: w.name, DialTimeout: 10 * time.Second,
 	})
 	if err != nil {
@@ -197,7 +197,7 @@ func TestRDPWindows_Screen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	codec := &RDPCodec{TLSRoots: target.roots, DialTimeout: 15 * time.Second}
+	codec := &RDPCodec{Dial: plainDial, TLSRoots: target.roots, DialTimeout: 15 * time.Second}
 	session, err := codec.Open(ctx, cred)
 	if err != nil {
 		var failure *proxycore.ScreenFailure
@@ -318,7 +318,7 @@ func TestRDPWindows_Pointer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	session, err := (&RDPCodec{TLSRoots: target.roots, DialTimeout: 15 * time.Second, DrawPointer: true}).Open(ctx, cred)
+	session, err := (&RDPCodec{Dial: plainDial, TLSRoots: target.roots, DialTimeout: 15 * time.Second, DrawPointer: true}).Open(ctx, cred)
 	if err != nil {
 		t.Fatalf("opening the screen of Windows, the pointer drawn: %v", err)
 	}
@@ -393,7 +393,7 @@ func TestRDPWindows_ExtendedMouseButtons(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	session, err := (&RDPCodec{TLSRoots: target.roots, DialTimeout: 15 * time.Second}).Open(ctx, cred)
+	session, err := (&RDPCodec{Dial: plainDial, TLSRoots: target.roots, DialTimeout: 15 * time.Second}).Open(ctx, cred)
 	if err != nil {
 		t.Fatalf("opening the screen of Windows for extended mouse input: %v", err)
 	}
@@ -451,7 +451,7 @@ func TestRDPWindows_KeyboardLayout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	session, err := (&RDPCodec{TLSRoots: target.roots, DialTimeout: 15 * time.Second}).Open(ctx, cred)
+	session, err := (&RDPCodec{Dial: plainDial, TLSRoots: target.roots, DialTimeout: 15 * time.Second}).Open(ctx, cred)
 	if err != nil {
 		t.Fatalf("opening the screen of Windows: %v", err)
 	}
@@ -558,7 +558,7 @@ func TestRDPWindows_SecretTyperUnicode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	session, err := (&RDPCodec{TLSRoots: target.roots, DialTimeout: 15 * time.Second}).Open(ctx, cred)
+	session, err := (&RDPCodec{Dial: plainDial, TLSRoots: target.roots, DialTimeout: 15 * time.Second}).Open(ctx, cred)
 	if err != nil {
 		t.Fatalf("opening the screen of Windows: %v", err)
 	}
@@ -669,7 +669,7 @@ func TestRDPWindows_ExtendedKeys(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	session, err := (&RDPCodec{TLSRoots: target.roots, DialTimeout: 15 * time.Second}).Open(ctx, cred)
+	session, err := (&RDPCodec{Dial: plainDial, TLSRoots: target.roots, DialTimeout: 15 * time.Second}).Open(ctx, cred)
 	if err != nil {
 		t.Fatalf("opening the screen of Windows: %v", err)
 	}
@@ -825,7 +825,7 @@ func measureWindows(t *testing.T, partial bool) {
 		t.Fatal(err)
 	}
 	// As the proxy runs by default: the pointer drawn, at most one frame each 50 ms.
-	session, err := (&RDPCodec{TLSRoots: target.roots, DialTimeout: 15 * time.Second, DrawPointer: true,
+	session, err := (&RDPCodec{Dial: plainDial, TLSRoots: target.roots, DialTimeout: 15 * time.Second, DrawPointer: true,
 		FrameInterval: 50 * time.Millisecond, PartialFrames: partial}).Open(ctx, cred)
 	if err != nil {
 		t.Fatalf("opening the screen of Windows: %v", err)
@@ -1064,7 +1064,7 @@ func TestRDPWindows_Resize(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	session, err := (&RDPCodec{TLSRoots: target.roots, DialTimeout: 15 * time.Second, DrawPointer: true,
+	session, err := (&RDPCodec{Dial: plainDial, TLSRoots: target.roots, DialTimeout: 15 * time.Second, DrawPointer: true,
 		FrameInterval: 50 * time.Millisecond, Resize: true}).Open(ctx, cred)
 	if err != nil {
 		t.Fatalf("opening the screen of Windows: %v", err)
@@ -1173,11 +1173,11 @@ func TestRDPWindows_ScreenThroughTheGraphicsPipeline(t *testing.T) {
 		}
 		return cred
 	}
-	handed, withPipeline := screenThroughGraphics(t, &RDPCodec{TLSRoots: target.roots, DialTimeout: 15 * time.Second}, credential(), true, "graphics-on")
+	handed, withPipeline := screenThroughGraphics(t, &RDPCodec{Dial: plainDial, TLSRoots: target.roots, DialTimeout: 15 * time.Second}, credential(), true, "graphics-on")
 	if handed == 0 {
 		t.Fatal("no frame came through the graphics pipeline")
 	}
-	_, without := screenThroughGraphics(t, &RDPCodec{TLSRoots: target.roots, DialTimeout: 15 * time.Second}, credential(), false, "graphics-off")
+	_, without := screenThroughGraphics(t, &RDPCodec{Dial: plainDial, TLSRoots: target.roots, DialTimeout: 15 * time.Second}, credential(), false, "graphics-off")
 	t.Logf("bytes from Windows for the same steps: %d with the pipeline, %d without", withPipeline, without)
 }
 
@@ -1248,7 +1248,7 @@ func TestRDPWindows_LogoffEndsTheSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	session, err := (&RDPCodec{TLSRoots: target.roots, DialTimeout: 15 * time.Second}).Open(ctx, cred)
+	session, err := (&RDPCodec{Dial: plainDial, TLSRoots: target.roots, DialTimeout: 15 * time.Second}).Open(ctx, cred)
 	if err != nil {
 		t.Fatalf("opening the screen of Windows: %v", err)
 	}

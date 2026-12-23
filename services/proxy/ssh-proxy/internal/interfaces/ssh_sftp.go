@@ -6,7 +6,6 @@ import (
 	"errors"
 	"io"
 	"log"
-	"net"
 	"net/http"
 	"sync"
 	"time"
@@ -146,10 +145,8 @@ func (s *SSHServer) serveWebSFTP(ctx context.Context, ws *websocket.Conn, pendin
 		return
 	}
 	events := &browserSFTPEventRecorder{sessionID: pending.SessionID, recording: tap, auditor: s.SFTPTransferAudit}
-	dialer := net.Dialer{Timeout: 10 * time.Second}
-	target, err := dialer.DialContext(ctx, "tcp", pending.TargetHost)
+	target, err := s.dialTarget(ctx, pending)
 	if err != nil {
-		log.Printf("ssh-proxy: browser SFTP target unavailable for session %s", pending.SessionID)
 		_ = ws.Close(websocket.StatusPolicyViolation, "target unavailable")
 		return
 	}

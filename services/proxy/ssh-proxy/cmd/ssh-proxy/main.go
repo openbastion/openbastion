@@ -25,6 +25,7 @@ import (
 	"github.com/openbastion/openbastion/pkg/processsecurity"
 	"github.com/openbastion/openbastion/pkg/proxycore"
 	"github.com/openbastion/openbastion/pkg/sftpstream"
+	"github.com/openbastion/openbastion/pkg/targetdial"
 	"github.com/openbastion/openbastion/pkg/terminalstream"
 	"github.com/openbastion/openbastion/services/proxy/ssh-proxy/internal/infrastructure"
 	"github.com/openbastion/openbastion/services/proxy/ssh-proxy/internal/interfaces"
@@ -154,6 +155,12 @@ func runService() {
 	} else {
 		log.Printf("ssh-proxy: browser SFTP is disabled (SSH_WEB_SFTP_ENABLED=false)")
 	}
+	// The addresses a target may have (ADR-0222): a value it cannot read stops the proxy.
+	targetPolicy, err := targetdial.ParsePolicy(os.Getenv("TARGET_ALLOWED_CIDRS"), os.Getenv("TARGET_DENIED_CIDRS"))
+	if err != nil {
+		log.Fatalf("ssh-proxy: %v — refusing to start", err)
+	}
+	log.Printf("ssh-proxy: target addresses: exceptions %s (TARGET_ALLOWED_CIDRS), also refused %s (TARGET_DENIED_CIDRS)", targetPolicy.Allowed(), targetPolicy.Denied())
 	ln, err := net.Listen("tcp", ":"+sshPort)
 	if err != nil {
 		log.Fatalf("ssh listen: %v", err)
@@ -165,6 +172,8 @@ func runService() {
 		WebSFTPEnabled:               webSFTPEnabled,
 		SFTPTransferAudit:            auditClient,
 		TunnelAudit:                  auditClient,
+		Targets:                      &targetdial.Dialer{Policy: targetPolicy, Timeout: 10 * time.Second},
+		TargetAudit:                  auditClient,
 		HostSigner:                   hostSigner,
 		Pending:                      pending,
 		Listener:                     listener,
@@ -213,6 +222,7 @@ func runService() {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	go targetPolicy.Announce(ctx, auditClient.AuditTargetPolicy, func(format string, args ...any) { log.Printf("ssh-proxy: "+format, args...) })
 
 	go func() {
 		log.Printf("ssh-proxy: SSH listener on :%s", sshPort)

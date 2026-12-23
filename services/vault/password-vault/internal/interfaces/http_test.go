@@ -596,3 +596,11 @@ func TestShadowPolicy_OverHTTP(t *testing.T) {
 		}
 	}
 }
+
+func (okAudit) EmitEventWithDetails(context.Context, string, string, string, string, map[string]string, bool) error {
+	return nil
+}
+
+func (leakyAudit) EmitEventWithDetails(context.Context, string, string, string, string, map[string]string, bool) error {
+	return errors.New("emit-event: dial tcp 10.9.8.2:8082: connection refused")
+}

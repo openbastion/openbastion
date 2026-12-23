@@ -16,6 +16,7 @@ import (
 	"github.com/openbastion/openbastion/pkg/proxycore"
 	"github.com/openbastion/openbastion/pkg/rdp"
 	"github.com/openbastion/openbastion/pkg/screenstream"
+	"github.com/openbastion/openbastion/pkg/targetdial"
 )
 
 var ErrRDPConfiguration = errors.New("rdp-vnc-proxy: RDP target metadata is incomplete")
@@ -33,6 +34,9 @@ const (
 // gates RDP session creation with the same opt-in (ADR-0088).
 type RDPCodec struct {
 	TLSRoots *x509.CertPool
+	// Dial opens the connections to the target and to its KDCs (ADR-0222); without it no session
+	// opens.
+	Dial rdp.DialFunc
 	// Licenses keeps the licenses Remote Desktop Session Hosts issue, for the process (ADR-0099,
 	// option B): shared by every session of the proxy, presented again to the same target for the
 	// same user. Nil: a license issued is accepted and forgotten.
@@ -216,7 +220,7 @@ func (c *RDPCodec) open(ctx context.Context, cred *proxycore.Credential, clipboa
 
 func (c *RDPCodec) openRDPSession(ctx context.Context, cred *proxycore.Credential, clipboard rdpClipboardRights) (rdpScreenSession, error) {
 	transport, err := rdp.DialHybrid(ctx, rdp.TransportConfig{
-		Address: cred.TargetHost, TLSFingerprint: cred.TLSCertificateSHA256,
+		Address: cred.TargetHost, Dial: c.Dial, TLSFingerprint: cred.TLSCertificateSHA256,
 		TLSRoots: c.TLSRoots, TLSServerName: cred.TargetDomain, DialTimeout: c.DialTimeout,
 	})
 	if err != nil {
@@ -232,7 +236,7 @@ func (c *RDPCodec) openRDPSession(ctx context.Context, cred *proxycore.Credentia
 		Version: 6, Username: cred.TargetUser, Password: cred.Material(), Timeout: c.DialTimeout,
 	}
 	if cred.KerberosRealm != "" {
-		kerberos, err := rdpKerberosConfig(cred, c.DialTimeout)
+		kerberos, err := rdpKerberosConfig(cred, c.DialTimeout, kdcDial(c.Dial))
 		if err != nil {
 			return nil, err
 		}
@@ -1172,12 +1176,32 @@ func rdpCredSSPDomain(cred *proxycore.Credential) string {
 // and KDCs, and the ticket asked for TERMSRV/<the pinned target name>, the name the target's
 // certificate was just verified against — never another host. A pinned IP address names no host
 // for a ticket: the session is refused, never sent over NTLM instead.
-func rdpKerberosConfig(cred *proxycore.Credential, timeout time.Duration) (*rdp.KerberosConfig, error) {
+func rdpKerberosConfig(cred *proxycore.Credential, timeout time.Duration, dial rdp.DialFunc) (*rdp.KerberosConfig, error) {
 	if cred.TargetDomain == "" || net.ParseIP(cred.TargetDomain) != nil {
 		return nil, fmt.Errorf("%w: Kerberos needs the pinned target name to be a host name, not %q", rdp.ErrRDPKerberos, cred.TargetDomain)
 	}
 	return &rdp.KerberosConfig{Realm: cred.KerberosRealm, KDCs: append([]string(nil), cred.KerberosKDCs...),
-		ServicePrincipal: "TERMSRV/" + cred.TargetDomain, Timeout: timeout}, nil
+		ServicePrincipal: "TERMSRV/" + cred.TargetDomain, Timeout: timeout, Dial: dial}, nil
+}
+
+// kdcDial opens the connections of one session to its KDCs. Once an address is refused the next KDC
+// is not tried: the session fails and the refusal is audited, rather than hidden by a KDC that
+// answers.
+func kdcDial(dial rdp.DialFunc) rdp.DialFunc {
+	if dial == nil {
+		return nil
+	}
+	var refusal error
+	return func(ctx context.Context, network, address string) (net.Conn, error) {
+		if refusal != nil {
+			return nil, refusal
+		}
+		conn, err := dial(ctx, network, address)
+		if errors.Is(err, targetdial.ErrRefused) {
+			refusal = err
+		}
+		return conn, err
+	}
 }
 
 // rdpLicenseScope names what a license is kept for (ADR-0099): the target, by the certificate the

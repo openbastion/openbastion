@@ -54,3 +54,8 @@ replace github.com/openbastion/openbastion/pkg/buildinfo => ../../../pkg/buildin
 require github.com/openbastion/openbastion/pkg/command v0.0.0
 
 replace github.com/openbastion/openbastion/pkg/command => ../../../pkg/command
+
+// The one way to connect to a target (ADR-0222). A local replace, as for pkg/mtls.
+require github.com/openbastion/openbastion/pkg/targetdial v0.0.0
+
+replace github.com/openbastion/openbastion/pkg/targetdial => ../../../pkg/targetdial

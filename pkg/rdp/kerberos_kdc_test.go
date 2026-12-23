@@ -67,7 +67,7 @@ func startMITKDC(t *testing.T, userPassword, servicePassword string) string {
 func TestKerberos_AgainstAnMITKDC(t *testing.T) {
 	userPassword, servicePassword := "Op-kerberos-1", "Svc-kerberos-2"
 	kdc := startMITKDC(t, userPassword, servicePassword)
-	cfg := KerberosConfig{Realm: kdcRealm, KDCs: []string{kdc}, ServicePrincipal: kdcService, Timeout: 10 * time.Second}
+	cfg := KerberosConfig{Dial: plainDial, Realm: kdcRealm, KDCs: []string{kdc}, ServicePrincipal: kdcService, Timeout: 10 * time.Second}
 	ctx, token, err := kerberosInitiate(cfg, "operator", []byte(userPassword))
 	if err != nil {
 		t.Fatalf("the tickets from the KDC: %v", err)

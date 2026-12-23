@@ -90,6 +90,7 @@ build: proto-gen ## Compile tous les modules, estampillés de leur version
 		./pkg/securemem/... \
 		./pkg/proxycore/... \
 		./pkg/sshtunnel/... \
+		./pkg/targetdial/... \
 		./pkg/rdp/... \
 		./pkg/vnc/... \
 		./pkg/tlspin/... \
@@ -129,6 +130,7 @@ vet: proto-gen ## go vet sur tous les modules
 	$(GO) vet ./pkg/securemem/...
 	$(GO) vet ./pkg/proxycore/...
 	$(GO) vet ./pkg/sshtunnel/...
+	$(GO) vet ./pkg/targetdial/...
 	$(GO) vet ./pkg/rdp/...
 	$(GO) vet ./pkg/vnc/...
 	$(GO) vet ./pkg/tlspin/...
@@ -169,6 +171,7 @@ test: proto-gen ## Tests unitaires de tous les modules (hermétique ; PostgreSQL
 		./pkg/securemem/... \
 		./pkg/proxycore/... \
 		./pkg/sshtunnel/... \
+		./pkg/targetdial/... \
 		./pkg/rdp/... \
 		./pkg/vnc/... \
 		./pkg/tlspin/... \
