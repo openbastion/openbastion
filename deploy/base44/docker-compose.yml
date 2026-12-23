@@ -138,6 +138,7 @@ services:
     environment:
       <<: *go-env
       PORT: "8086"
+      SESSION_BROKER_URL: https://session-broker:8084 # told of what may take a right away (ADR-0223)
       DATABASE_URL: postgres://authentication:ob-dev-authentication@postgres:5432/authentication?sslmode=disable
       DB_POOL_MAX_OPEN_CONNS: ${AUTHENTICATION_DB_POOL_MAX_OPEN_CONNS-10}
       DB_POOL_MAX_IDLE_CONNS: ${AUTHENTICATION_DB_POOL_MAX_IDLE_CONNS-10}
@@ -169,6 +170,7 @@ services:
     environment:
       <<: *go-env
       PORT: "8083"
+      SESSION_BROKER_URL: https://session-broker:8084 # told of what may take a right away (ADR-0223)
       DATABASE_URL: postgres://authorization:ob-dev-authorization@postgres:5432/authorization?sslmode=disable
       DB_POOL_MAX_OPEN_CONNS: ${AUTHORIZATION_DB_POOL_MAX_OPEN_CONNS-10}
       DB_POOL_MAX_IDLE_CONNS: ${AUTHORIZATION_DB_POOL_MAX_IDLE_CONNS-10}
@@ -219,6 +221,7 @@ services:
     environment:
       <<: *go-env
       PORT: "8081"
+      SESSION_BROKER_URL: https://session-broker:8084 # told of what may take a right away (ADR-0223)
       DATABASE_URL: postgres://password_vault:ob-dev-password-vault@postgres:5432/password_vault?sslmode=disable
       DB_POOL_MAX_OPEN_CONNS: ${PASSWORD_VAULT_DB_POOL_MAX_OPEN_CONNS-10}
       DB_POOL_MAX_IDLE_CONNS: ${PASSWORD_VAULT_DB_POOL_MAX_IDLE_CONNS-10}

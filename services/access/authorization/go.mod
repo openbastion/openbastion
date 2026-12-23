@@ -37,3 +37,8 @@ require (
 replace github.com/openbastion/openbastion/pkg/command => ../../../pkg/command
 
 replace github.com/openbastion/openbastion/pkg/dbpool => ../../../pkg/dbpool
+
+// Les changements d'accès signalés au Session Broker (ADR-0223). Un replace local, comme pour pkg/mtls.
+require github.com/openbastion/openbastion/pkg/accesschange v0.0.0
+
+replace github.com/openbastion/openbastion/pkg/accesschange => ../../../pkg/accesschange
