@@ -44,7 +44,8 @@ libraries:
   pkg/migrate: migrations versionnées (ADR-0030) — stdlib seulement
   pkg/refusalbudget: budget des refus audités (ADR-0020, ADR-0024) — stdlib seulement
   pkg/webhook: webhook sortant signé — URL vérifiée et jamais écrite, pas de redirection (ADR-0013, ADR-0045) — stdlib seulement
-  pkg/transit: client du moteur Transit d'OpenBao — clés de données enveloppées sous une clé qui ne quitte pas le serveur (ADR-0049) — stdlib seulement
+  pkg/transit: client du moteur Transit d'OpenBao — clés de données enveloppées sous une clé qui ne quitte pas le serveur (ADR-0049), signature Ed25519 (ADR-0230) — stdlib seulement
+  pkg/objectlock: client S3 d'un bucket verrouillé (versions, Object Lock COMPLIANCE), lecture par version exacte, sans suppression — Video Recorder, puis Audit Service (ADR-0219, ADR-0230)
   pkg/buildinfo: la version estampillée à la construction et sa grammaire SemVer (ADR-0063) — stdlib seulement
   pkg/hostkey: reconnaître une cible SSH — clé épinglée ou autorité de certificats pour un nom (ADR-0039, ADR-0048) ; golang.org/x/crypto/ssh, comme le Vault et le proxy
 tools:

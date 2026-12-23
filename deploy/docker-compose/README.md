@@ -102,7 +102,7 @@ terminal relays and requires a fresh attach.
 ## Video recordings
 
 The default stack does not enable video storage. The separate profile requires an external
-Transit endpoint and an operator-provided token/CA; it uses SeaweedFS 4.56 over HTTPS with
+Transit endpoint and an operator-provided token/CA; it uses the pinned SeaweedFS over HTTPS with
 client-certificate verification and stores object data in the persistent `seaweedfs-data`
 volume. Video segments are encrypted by the Recorder before they reach S3.
 
@@ -177,7 +177,7 @@ bypass are rejected, overwrites preserve earlier versions, and a key-only delete
 destroy the retained versions.
 
 For a fully disposable local run, use `deploy/docker-compose/test-video-recorder-worm.sh` from the
-repository root. It starts the pinned SeaweedFS 4.56 image with separate temporary provisioner and
+repository root. It starts the SeaweedFS image `docker-compose.yml` pins with separate temporary provisioner and
 Recorder identities, creates a versioned Object-Lock bucket, runs both the S3 permission test and
 the SIGKILL/recovery test, then removes the container and its temporary data. Set
 `TEST_DATABASE_URL` to an isolated PostgreSQL 16 test database; the Video Recorder test setup

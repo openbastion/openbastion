@@ -9,6 +9,7 @@ use (
 	./pkg/migrate
 	./pkg/mtls
 	./pkg/mtls/cmd/openbastion-pki
+	./pkg/objectlock
 	./pkg/processsecurity
 	./pkg/proxycore
 	./pkg/rdp

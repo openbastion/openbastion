@@ -10,6 +10,7 @@ package transit
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
@@ -257,6 +258,32 @@ func (c *Client) Decrypt(ctx context.Context, ciphertext string, aad []byte) ([]
 		return nil, errors.New("transit decrypt: the answer holds no plaintext")
 	}
 	return p, nil
+}
+
+// Sign signs message with the key, which must be an ed25519 key of Transit (ADR-0230), and
+// returns the signature and the version of the key that made it. The caller verifies it with a
+// public key it got some other way: this answer alone proves nothing.
+func (c *Client) Sign(ctx context.Context, message []byte) (signature []byte, version uint64, err error) {
+	if len(message) == 0 {
+		return nil, 0, errors.New("transit sign: nothing to sign")
+	}
+	var out struct {
+		Data struct {
+			Signature string `json:"signature"`
+		} `json:"data"`
+	}
+	if err := c.call(ctx, "sign", map[string]string{"input": base64.StdEncoding.EncodeToString(message)}, &out); err != nil {
+		return nil, 0, err
+	}
+	version, err = CiphertextVersion(out.Data.Signature) // the same vault:v<version>: prefix
+	if err != nil {
+		return nil, 0, errors.New("transit sign: the answer holds no signature")
+	}
+	signature, err = base64.StdEncoding.DecodeString(out.Data.Signature[strings.LastIndexByte(out.Data.Signature, ':')+1:])
+	if err != nil || len(signature) != ed25519.SignatureSize {
+		return nil, 0, errors.New("transit sign: the answer is not an Ed25519 signature — the key must be of type ed25519")
+	}
+	return signature, version, nil
 }
 
 // CiphertextVersion extracts the immutable key version embedded in a Transit ciphertext.

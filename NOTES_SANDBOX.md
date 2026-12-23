@@ -7830,6 +7830,15 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - Le Gateway fournit le rattachement WebSocket admin avec ticket navigateur séparé et registre Redis isolé. L'Admin UI propose step-up/demande/démarrage/viewer/restitution ; le User Portal affiche une bannière non masquable, gère consentement explicite/accusé de notification et permet au demandeur de restituer le contrôle. Ces surfaces restent derrière `SESSION_TAKEOVER_ENABLED=false`, `VITE_SESSION_TAKEOVER_ENABLED=false` et `WEB_TAKEOVER_ATTACH_STORE=disabled`.
 - Le proxy garde `RDPVNC_TAKEOVER_ENABLED=false` et le Session Broker ne raccorde le service qu'avec `SESSION_TAKEOVER_ENABLED=true` ; à défaut, les routes restent 503 fail-closed. L'audit dédié des tentatives explicitement refusées et les preuves E2E PostgreSQL/vrais RDP-VNC/pannes Audit-Recorder/multi-réplica restent à livrer. Aucun parcours produit ne peut atteindre `active` ; ne pas activer les flags avant la validation complète.
 
+## 23 décembre 2026 — CI de la PR #587 : la purge des sessions en un seul endroit
+
+- **Cause** : `session_takeover_requests` (ADR-0206) référence `sessions`. Deux tests arrivés par `main`, `breakglass_review_overdue_test.go` et `session_reevaluation_outage_test.go`, purgeaient `sessions` sans la nommer : PostgreSQL refuse (`0A000`). Git fusionnait sans conflit. Le second test n'avait pas encore échoué en CI, qui s'arrêtait au premier.
+- **Corrigé** : `emptySessions` (`test/integration/session_reset_test.go`), avec `CASCADE`, sert aux trois tests d'intégration qui purgent la table. Les deux rouges ont été reproduits sur PostgreSQL 16 avant la correction.
+- **Corrigé au passage** : dans deux de ces tests, `defer db.Close()` passait avant `t.Cleanup` ; la purge finale échouait en silence et laissait des sessions signées sous une autre clé, qui faisaient échouer les tests du Broker lancés ensuite sur la même base.
+- **Non rejoué ici, faute de Docker** : les cinq tests d'annuaire (OpenLDAP, Samba).
+- **Windows RDP, non corrigé** : le job « 2022, 16 bpp, sans session, en-US » du run 51283845898 a échoué parce que Notepad n'apparaissait pas à l'écran. La PR ne touche ni `internal/engine` ni `pkg/rdp`, les quatre autres cibles RDP passent, et des jobs Windows échouent aussi sur d'autres branches. La cause côté Windows n'est pas établie.
+- **Windows RDP, passage suivant** (run 51377899403, 2 cibles sur 5 en échec) : `TestRDPWindows_Resize` (job 158739914248), détail au backlog ; sur fr-FR (job 158739914203), l'instabilité B, l'invité ne copiant plus rien vers le partage dès 16:20:58, avant le premier test qui le lit.
+
 ## 22 décembre 2026 — La durée d'une session ordinaire est bornée par le Broker
 
 - **Ce qui était faux** : le contrat annonce `durationMinutes` de 480 au plus et 60 par défaut, mais rien ne le tenait côté serveur ; seules les deux interfaces le vérifiaient. La Gateway relaie le champ. Mesuré sur le Broker avant correction : `481`, `525600` (un an), `0` et `-5` étaient acceptés (`201`, `active`), et une durée absente donnait une session de 0 seconde.
@@ -7942,12 +7951,12 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 
 - **Accepté le même jour, aucun code encore** : points de contrôle signés en Ed25519 par Transit et copiés, avec les archives d'audit, dans un bucket Object Lock Compliance ; vérifiables sans la clé de chaîne.
 - **Mesuré par une sonde non livrée** : tronquer ensemble la base et le fichier d'ancres, sans la clé, passe `verify-chain`, avant comme après un redémarrage. Tronquer la base seule est refusé.
-- **Écart relevé, non corrigé** : la pile déploie SeaweedFS 4.57 depuis le 21 décembre 2026 (Dependabot), mais `test-video-recorder-worm.sh` éprouve encore l'image 4.56. ADR-0219 demande de tester la version réellement déployée : le verrou des vidéos n'est donc pas prouvé sur la 4.57.
+- ~~**Écart relevé, non corrigé** : la pile déploie SeaweedFS 4.57 depuis le 21 décembre 2026 (Dependabot), mais `test-video-recorder-worm.sh` éprouve encore l'image 4.56. ADR-0219 demande de tester la version réellement déployée : le verrou des vidéos n'est donc pas prouvé sur la 4.57.~~ : le banc lit désormais l'image dans `docker-compose.yml` (section suivante).
 
-## 23 décembre 2026 — CI de la PR #587 : la purge des sessions en un seul endroit
+## 23 décembre 2026 — Fondations d'ADR-0230 : signature Transit et client S3 commun
 
-- **Cause** : `session_takeover_requests` (ADR-0206) référence `sessions`. Deux tests arrivés par `main`, `breakglass_review_overdue_test.go` et `session_reevaluation_outage_test.go`, purgeaient `sessions` sans la nommer : PostgreSQL refuse (`0A000`). Git fusionnait sans conflit. Le second test n'avait pas encore échoué en CI, qui s'arrêtait au premier.
-- **Corrigé** : `emptySessions` (`test/integration/session_reset_test.go`), avec `CASCADE`, sert aux trois tests d'intégration qui purgent la table. Les deux rouges ont été reproduits sur PostgreSQL 16 avant la correction.
-- **Corrigé au passage** : dans deux de ces tests, `defer db.Close()` passait avant `t.Cleanup` ; la purge finale échouait en silence et laissait des sessions signées sous une autre clé, qui faisaient échouer les tests du Broker lancés ensuite sur la même base.
-- **Non rejoué ici, faute de Docker** : les cinq tests d'annuaire (OpenLDAP, Samba).
-- **Windows RDP, non corrigé** : le job « 2022, 16 bpp, sans session, en-US » du run 51283845898 a échoué parce que Notepad n'apparaissait pas à l'écran. La PR ne touche ni `internal/engine` ni `pkg/rdp`, les quatre autres cibles RDP passent, et des jobs Windows échouent aussi sur d'autres branches. La cause côté Windows n'est pas établie.
+- **Livré, sans effet visible** : `transit.Client.Sign` (Ed25519) et `pkg/objectlock`, le client S3 verrouillé extrait du Video Recorder, qui l'utilise. Aucun point de contrôle n'est encore publié, aucune archive copiée : la limite mesurée plus haut reste ouverte.
+- **Le banc de verrouillage suit la pile** : `test-video-recorder-worm.sh` lit l'image SeaweedFS dans `docker-compose.yml` et refuse s'il n'y en a pas exactement une, épinglée par empreinte.
+- **Trouvé en déplaçant le code** : le contrôle de l'identité du serveur S3 (`S3_TLS_SERVICE`) n'avait aucun test ; il en a un, sur TLS réel.
+- **Vérifié** : 33 mutations, toutes détectées.
+- **Joué en CI seulement, faute de Docker ici** : la signature et la rotation contre un vrai OpenBao, et le verrou sur SeaweedFS.

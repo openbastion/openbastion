@@ -23,6 +23,7 @@ updates:
       - /pkg/proxycore
       - /pkg/refusalbudget
       - /pkg/transit
+      - /pkg/objectlock
       - /pkg/buildinfo
       - /pkg/webhook
       - /pkg/rdp
