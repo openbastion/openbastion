@@ -371,6 +371,9 @@ func (g *GatewayServer) Routes() *http.ServeMux {
 	mux.HandleFunc("/recordings/search", g.requireAuth(g.handleRecordingSearch))
 	// Cross-session injection audit is a separate permission, never implied by session or platform roles (ADR-0113).
 	mux.HandleFunc("/audit/secret-injections", g.requireAuth(g.handleSecretInjectionReconciliation))
+	// The audit journal (ADR-0212): its own permission, and each read on the record.
+	mux.HandleFunc("/audit/events", g.requireAuth(g.handleAuditEvents))
+	mux.HandleFunc("/audit/events/", g.requireAuth(g.handleAuditEvent))
 	// The privileged-activity report (ADR-0160): its own permission, and the reader on the record.
 	mux.HandleFunc("/reports/privileged-activity", g.requireAuth(g.handlePrivilegedActivityReport))
 	// Operator session alert projection (ADR-0117/0122): distinct ABAC permission.
@@ -378,6 +381,7 @@ func (g *GatewayServer) Routes() *http.ServeMux {
 	mux.HandleFunc("/session-alerts/", g.requireAuth(g.handleSessionAlerts))
 	// The search of sessions (ADR-0080), more specific than /sessions/{id}.
 	mux.HandleFunc("/sessions/search", g.requireAuth(g.handleSessionSearch))
+	mux.HandleFunc("/sessions/terminate", g.requireAuth(g.handleTerminateBatch)) // ADR-0224
 	mux.HandleFunc("/sessions/", g.handleSessionRoute)
 	mux.HandleFunc("/vault/accounts", g.requireAuth(g.handleVaultAccountsCollection))
 	mux.HandleFunc("/vault/accounts/", g.requireAuth(g.handleVaultAccountItem))
@@ -691,6 +695,12 @@ func admitFromBudget(w http.ResponseWriter, id identity, limiter *application.Ra
 	if d.Allowed {
 		return true
 	}
+	refuseFromBudget(w, id, limiter, what, d)
+	return false
+}
+
+// refuseFromBudget answers what the budget refused, with the wait of d.
+func refuseFromBudget(w http.ResponseWriter, id identity, limiter *application.RateLimiter, what string, d application.Decision) {
 	wait := d.RetryAfterSeconds()
 	if d.NewEpisode {
 		// One line per episode of refusals, not one per refused request: the log
@@ -702,7 +712,6 @@ func admitFromBudget(w http.ResponseWriter, id identity, limiter *application.Ra
 	w.Header().Set("Retry-After", strconv.Itoa(wait))
 	http.Error(w, fmt.Sprintf("too many %s from this user (at most %d at once, then one every %s): retry in %d s",
 		what, limiter.Capacity(), limiter.Refill().Round(time.Millisecond), wait), http.StatusTooManyRequests)
-	return false
 }
 
 // -- POST /sessions — the identity-injection case -------------------------
@@ -1004,27 +1013,12 @@ func (g *GatewayServer) handleSessionItem(w http.ResponseWriter, r *http.Request
 			if rejectUpstreamError(w, upstream) {
 				return
 			}
-			if g.sshTerminalSessions == nil {
-				if g.sshTerminalRelays != nil {
-					g.sshTerminalRelays.RevokeAll(sessionID)
-				}
-				log.Printf("api-gateway: session termination succeeded at Broker but shared SSH terminal revocation is unavailable")
-				http.Error(w, "session termination is pending access revocation", http.StatusServiceUnavailable)
-				return
-			}
 			revokeCtx, cancelRevoke := context.WithTimeout(context.WithoutCancel(r.Context()), 3*time.Second)
-			generation, revokeErr := g.sshTerminalSessions.RevokeSession(revokeCtx, sessionID)
+			revoked := g.revokeWebTerminals(revokeCtx, sessionID)
 			cancelRevoke()
-			if revokeErr != nil {
-				if g.sshTerminalRelays != nil {
-					g.sshTerminalRelays.RevokeAll(sessionID)
-				}
-				log.Printf("api-gateway: Broker terminated a session but shared SSH terminal revocation failed")
+			if !revoked {
 				http.Error(w, "session termination is pending access revocation", http.StatusServiceUnavailable)
 				return
-			}
-			if g.sshTerminalRelays != nil {
-				g.sshTerminalRelays.RevokeSession(sessionID, generation)
 			}
 			if contentType := upstream.Header.Get("Content-Type"); contentType != "" {
 				w.Header().Set("Content-Type", contentType)

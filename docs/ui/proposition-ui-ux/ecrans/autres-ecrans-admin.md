@@ -34,7 +34,7 @@
 ## `/audit/:view`
 
 - Rapport d'activité privilégiée ; l'onglet Preuves renvoie aux enregistrements ; l'onglet Rétention dit que la durée n'est pas exposée.
-- Le journal affiche « indisponible » : la route n'est pas servie ([ADR-0212](../../../adr/0212-le-journal-d-audit-se-lit-par-la-gateway.md)).
+- Le journal montre les événements réels, filtrés par période, action et acteur, avec un détail signé ([ADR-0212](../../../adr/0212-le-journal-d-audit-se-lit-par-la-gateway.md)).
 
 ## `/security` et `/settings/:view`
 
@@ -43,7 +43,7 @@
 
 ## Écrans simulés existants
 
-Les écrans de `pages/mockup/` sortent de la version de production : [ADR-0195](../../../adr/0195-la-construction-de-production-ne-contient-aucun-ecran-simule.md).
+Les écrans simulés de `pages/mockup/` sont supprimés depuis le 23 décembre 2026 : [ADR-0195](../../../adr/0195-la-construction-de-production-ne-contient-aucun-ecran-simule.md).
 
 ## États et erreurs
 

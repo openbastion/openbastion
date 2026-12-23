@@ -127,3 +127,16 @@ func TestSessionTerminate_ReadingTheSessionAndAWrongMethodAreNotCharged(t *testi
 		t.Fatalf("Bob's first real termination: %d, want 200: a wrong method must not have been charged", rec.Code)
 	}
 }
+
+// The route of a batch (ADR-0224) is behind a token like the others.
+func TestSessionTerminateBatch_TheRouteNeedsAToken(t *testing.T) {
+	gw, broker := sessionGateway(t)
+	const body = `{"sessionIds":["s-1"],"reason":"incident 42, access cut"}`
+	if rec := do(gw, http.MethodPost, "/sessions/terminate", body, false); rec.Code != http.StatusUnauthorized || len(broker.requests()) != 0 {
+		t.Fatalf("no token: %d, the Broker saw %+v", rec.Code, broker.requests())
+	}
+	do(gw, http.MethodPost, "/sessions/terminate", body, true)
+	if got := broker.requests(); len(got) != 1 || got[0].path != "/sessions/terminate" || got[0].body["callerId"] != "u-alice" {
+		t.Fatalf("the Broker saw %+v", got)
+	}
+}

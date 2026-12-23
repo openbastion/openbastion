@@ -28,6 +28,10 @@ func CallerRules() []mtls.Rule {
 		// A user's own activity (ADR-0163): the Gateway alone, which names the user it verified.
 		// admin-cli is not admitted: it would read a person's activity without being that person.
 		{Method: http.MethodPost, Path: "/audit/v1/me/activity", Callers: []string{mtls.APIGateway}},
+		// The audit journal (ADR-0212): the Gateway alone, which checked the reader's permission and
+		// names them; each read is written to the chain in their name before it is served.
+		{Method: http.MethodPost, Path: "/audit/v1/journal/search", Callers: []string{mtls.APIGateway}},
+		{Method: http.MethodPost, Path: "/audit/v1/journal/event", Callers: []string{mtls.APIGateway}},
 		// The heads of the session metadata (ADR-0116 §4): the Session Broker's only.
 		{Method: http.MethodPost, Path: "/audit/v1/session-metadata/attestations", Callers: []string{mtls.SessionBroker}},
 		{Method: http.MethodGet, Path: "/audit/v1/session-metadata/head", Callers: []string{mtls.SessionBroker}},

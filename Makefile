@@ -288,7 +288,7 @@ test-rdp-windows: ## pkg/rdp contre un vrai Windows Server 2022 : en CI seulemen
 	$(GO) test ./services/proxy/rdp-vnc-proxy/internal/engine/ -run TestRDPWindows -v -count=1 -timeout=120m
 
 test-integration: build ## Scénarios sur processus réels (services compilés, HTTP et SSH réels)
-	$(GO) test ./test/integration/... -v -count=1 -timeout=900s
+	$(GO) test ./test/integration/... -v -count=1 -timeout=1500s
 
 ## L'Admin UI (web/admin-ui, ADR-0036) : tokens, dépendances depuis les lockfiles, tests et construction.
 ui-tokens-test: ## Jetons du design system : contrastes, couleurs, thème Tailwind

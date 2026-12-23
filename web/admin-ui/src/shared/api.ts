@@ -380,6 +380,23 @@ export interface ServedPrivilegedActivityReport {
   served_event_id: string;
 }
 
+// GET /audit/events and /audit/events/{eventId} (ADR-0212): the journal's allowlist of fields.
+// resourceWithheld: the resource of a sign-in event is what was typed as a login name, sometimes a
+// password; the server keeps it. signature is given by the detail alone.
+export interface AuditEvent {
+  id: string;
+  timestamp: string;
+  actor: string;
+  action: string;
+  resourceType: string;
+  resourceId: string;
+  resourceWithheld: boolean;
+  result: "success" | "failure";
+  emitter: string;
+  signature?: string;
+}
+export interface AuditEventPage extends Page<AuditEvent> { dateFrom: string; dateTo: string; asOf: string }
+
 // GET /me/accounts (ADR-0161): the accounts the caller may open a session on, as the
 // Authorization Service decides — never a target address or a login name.
 export interface UsableAccount { id: string; name: string; protocol: string; approvalRequired: boolean }

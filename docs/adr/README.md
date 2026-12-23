@@ -17,7 +17,7 @@ Les ADR sont regroupés par domaine. Dans chaque domaine, ils sont rangés dans 
 | 3 | [Invariants de sécurité transverses](#3-invariants-de-sécurité-transverses) | 6 |
 | 4 | [Identité et authentification](#4-identité-et-authentification) | 19 |
 | 5 | [Coffre, secrets et confiance dans les cibles](#5-coffre-secrets-et-confiance-dans-les-cibles) | 14 |
-| 6 | [Sessions : cycle de vie et contrôle](#6-sessions--cycle-de-vie-et-contrôle) | 14 |
+| 6 | [Sessions : cycle de vie et contrôle](#6-sessions--cycle-de-vie-et-contrôle) | 15 |
 | 7 | [Break-glass](#7-break-glass) | 6 |
 | 8 | [Proxy SSH](#8-proxy-ssh) | 12 |
 | 9 | [Proxy écran RDP et VNC](#9-proxy-écran-rdp-et-vnc) | 40 |
@@ -138,6 +138,7 @@ Créer, approuver, borner, lire, terminer une session ; limiter les demandes.
 | 12 | [ADR-0206](0206-la-prise-en-main-d-une-session-est-explicite-visible-et-bornee.md) | La prise en main d'une session est explicite, visible, attribuée et bornée | Accepté |
 | 13 | [ADR-0207](0207-une-session-ouverte-par-un-administrateur-pour-un-tiers-garde-les-deux-identites.md) | Une session ouverte par un administrateur pour un tiers garde les deux identités | Proposé |
 | 14 | [ADR-0223](0223-une-session-ouverte-est-reevaluee-et-coupee-quand-son-droit-disparait.md) | Une session ouverte est réévaluée, et coupée quand le droit qui l'a ouverte disparaît | Accepté, incrément (a) mis en œuvre |
+| 15 | [ADR-0224](0224-plusieurs-sessions-actives-se-terminent-en-un-geste-avec-un-motif.md) | Plusieurs sessions actives se terminent en un geste, avec un motif et un résultat par session | Accepté |
 ### 7. Break-glass
 
 La dérogation d'urgence à « enregistrer ou refuser », bornée et validée.
@@ -258,7 +259,7 @@ Toute lecture servie (session, enregistrement, demandes) est écrite avant d'êt
 | 3 | [ADR-0022](0022-chaque-page-d-un-enregistrement-servie-s-enregistre-avant-d.md) | Chaque page d'un enregistrement du Command Recorder servie s'enregistre avant d'être servie, au nom de celui que le Gateway a vérifié — et sans enregistrement, elle n'est pas servie | Accepté (règle 6 amendée par ADR-0024) |
 | 4 | [ADR-0023](0023-chaque-demande-servie-par-la-liste-des-demandes-en-attente-s.md) | Chaque demande servie par la liste des demandes en attente s'enregistre avant d'être servie — et sans enregistrement, la liste n'est pas servie | Accepté |
 | 5 | [ADR-0024](0024-auditer-les-refus-de-lecture-d-un-enregistrement-dans-un.md) | Auditer les refus de lecture d'un enregistrement, dans un budget par identité — et un seul seau à jetons, partagé (`pkg/refusalbudget`) | Accepté |
-| 6 | [ADR-0212](0212-le-journal-d-audit-se-lit-par-la-gateway.md) | Le journal d'audit se lit par la Gateway, vérifié, borné et lui-même audité | Proposé |
+| 6 | [ADR-0212](0212-le-journal-d-audit-se-lit-par-la-gateway.md) | Le journal d'audit se lit par la Gateway, vérifié, borné et lui-même audité | Accepté, mis en œuvre |
 
 ### 13. Enregistrement et relecture
 
@@ -367,9 +368,9 @@ Traçabilité des écrans, supervision, workflow, secrets dynamiques, alertes et
 | 10 | [ADR-0130](0130-connecteurs-protocoles.md) | Les connecteurs et protocoles ne sont visibles qu’après preuve de disponibilité | Proposé |
 | 11 | [ADR-0131](0131-admin-ui-capacites-appelant.md) | L'Admin UI s'adapte aux capacités que les politiques ouvrent à l'appelant | Accepté |
 | 12 | [ADR-0132](0132-profil-ecran-rdp-par-compte-et-choix-operateur.md) | Le profil d'écran RDP se règle par compte, et l'opérateur choisit dans ses limites | Accepté |
-| 13 | [ADR-0164](0164-les-elements-de-maquette-sans-contrat-d-api-sont-simules-et-signales.md) | Les éléments de maquette sans contrat d'API sont simulés, signalés et isolés | Proposé |
+| 13 | [ADR-0164](0164-les-elements-de-maquette-sans-contrat-d-api-sont-simules-et-signales.md) | Les éléments de maquette sans contrat d'API sont simulés, signalés et isolés | Remplacé par ADR-0195 |
 | 14 | [ADR-0194](0194-la-palette-et-les-polices-des-ecrans-de-reference-deviennent-les-tokens.md) | La palette et les polices des écrans de référence deviennent les tokens | Proposé |
-| 15 | [ADR-0195](0195-la-construction-de-production-ne-contient-aucun-ecran-simule.md) | La construction de production ne contient aucun écran simulé | Proposé |
+| 15 | [ADR-0195](0195-la-construction-de-production-ne-contient-aucun-ecran-simule.md) | La construction de production ne contient aucun écran simulé | Accepté, mis en œuvre |
 | 16 | [ADR-0196](0196-le-portail-accueille-par-les-ressources-les-favoris-locaux-et-la-reprise.md) | Le portail accueille par la reprise de session, les ressources et des favoris locaux | Proposé |
 | 17 | [ADR-0197](0197-l-ecran-distant-a-un-hud-et-jusqu-a-quatre-sessions-ouvertes.md) | L'écran distant a une barre flottante, garde le clavier et accepte jusqu'à quatre sessions ouvertes | Accepté |
 | 18 | [ADR-0198](0198-les-sessions-actives-se-lisent-dans-la-recherche-et-s-inspectent-dans-un-tiroir.md) | Les sessions actives se lisent dans la recherche auditée et s'inspectent dans un tiroir | Proposé |
@@ -555,7 +556,7 @@ Dans l'ordre des numéros, c'est-à-dire l'ordre où les décisions ont été pr
 | [ADR-0161](0161-le-self-service-d-un-operateur-repose-sur-deux-lectures-ses-comptes-utilisables-et-ses-sessions.md) | Le self-service d'un opérateur repose sur deux lectures : ses comptes utilisables et ses propres sessions | Accepté | Interfaces et notifications |
 | [ADR-0162](0162-le-visualiseur-d-ecran-est-un-paquet-partage-entre-l-admin-ui-et-le-user-portal.md) | Le visualiseur d'écran est un paquet partagé entre l'Admin UI et le User Portal | Accepté | Interfaces et notifications |
 | [ADR-0163](0163-l-activite-et-le-profil-d-un-utilisateur-sont-deux-lectures-de-ses-propres-donnees.md) | L'activité et le profil d'un utilisateur sont deux lectures de ses propres données | Accepté | Interfaces et notifications |
-| [ADR-0164](0164-les-elements-de-maquette-sans-contrat-d-api-sont-simules-et-signales.md) | Les éléments de maquette sans contrat d'API sont simulés, signalés et isolés | Proposé | Alignement UI, contrats et roadmap |
+| [ADR-0164](0164-les-elements-de-maquette-sans-contrat-d-api-sont-simules-et-signales.md) | Les éléments de maquette sans contrat d'API sont simulés, signalés et isolés | Remplacé par ADR-0195 | Alignement UI, contrats et roadmap |
 | [ADR-0165](0165-les-parcours-d-authentification-web-partagent-les-ceremonies-webauthn.md) | La connexion web est un paquet partagé : formulaire, second facteur et enrôlement WebAuthn, sur le contrat public | Proposé | Interfaces et notifications |
 | [ADR-0166](0166-postcss-et-tailwind-pour-les-styles-web-partages.md) | Tailwind, par PostCSS, sert les styles web ; son thème est exclusivement celui des design tokens | Accepté | Interfaces et notifications |
 | [ADR-0167](0167-la-migration-des-classes-ob-vers-tailwind-garde-le-rendu-a-l-identique.md) | La migration des classes `ob-*` vers Tailwind garde le rendu à l'identique : ordre des feuilles, `data-slot`, `tailwind-merge` et banc d'équivalence | Accepté | Interfaces et notifications |
@@ -586,7 +587,7 @@ Dans l'ordre des numéros, c'est-à-dire l'ordre où les décisions ont été pr
 | [ADR-0192](0192-une-archive-d-audit-se-verifie-hors-ligne-avec-la-cle-le-fichier-d-ancres-et-rien-d-autre.md) | Une archive d'audit se vérifie hors ligne, avec la clé, le fichier d'ancres et rien d'autre | Accepté | Chaîne d'audit |
 | [ADR-0193](0193-un-break-glass-accorde-doit-une-revue-faite-par-une-troisieme-personne.md) | Un break-glass accordé doit une revue, faite par une troisième personne | Accepté | Break-glass |
 | [ADR-0194](0194-la-palette-et-les-polices-des-ecrans-de-reference-deviennent-les-tokens.md) | La palette et les polices des écrans de référence deviennent les tokens | Proposé | Alignement UI, contrats et roadmap |
-| [ADR-0195](0195-la-construction-de-production-ne-contient-aucun-ecran-simule.md) | La construction de production ne contient aucun écran simulé | Proposé | Alignement UI, contrats et roadmap |
+| [ADR-0195](0195-la-construction-de-production-ne-contient-aucun-ecran-simule.md) | La construction de production ne contient aucun écran simulé | Accepté, mis en œuvre | Alignement UI, contrats et roadmap |
 | [ADR-0196](0196-le-portail-accueille-par-les-ressources-les-favoris-locaux-et-la-reprise.md) | Le portail accueille par la reprise de session, les ressources, les favoris locaux et les profils natifs (ADR-0213) | Accepté | Alignement UI, contrats et roadmap |
 | [ADR-0197](0197-l-ecran-distant-a-un-hud-et-jusqu-a-quatre-sessions-ouvertes.md) | L'écran distant a une barre flottante, garde le clavier et accepte jusqu'à quatre sessions ouvertes | Accepté | Alignement UI, contrats et roadmap |
 | [ADR-0198](0198-les-sessions-actives-se-lisent-dans-la-recherche-et-s-inspectent-dans-un-tiroir.md) | Les sessions actives se lisent dans la recherche auditée et s'inspectent dans un tiroir | Proposé | Alignement UI, contrats et roadmap |
@@ -603,7 +604,7 @@ Dans l'ordre des numéros, c'est-à-dire l'ordre où les décisions ont été pr
 | [ADR-0209](0209-chaque-redirection-rdp-est-fermee-par-defaut-et-s-ouvre-par-son-propre-adr.md) | Chaque redirection RDP est fermée par défaut et s'ouvre par son propre ADR | Proposé | Proxy écran RDP et VNC |
 | [ADR-0210](0210-le-multi-ecran-rdp-porte-une-disposition-de-moniteurs-bornee.md) | Le multi-écran RDP porte une disposition de moniteurs bornée, dans un seul enregistrement | Proposé | Proxy écran RDP et VNC |
 | [ADR-0211](0211-le-catalogue-porte-l-etat-et-les-tags-des-cibles-mesures-cote-serveur.md) | Le catalogue porte l'état et les tags des cibles, mesurés et déclarés côté serveur | Proposé | Alignement UI, contrats et roadmap |
-| [ADR-0212](0212-le-journal-d-audit-se-lit-par-la-gateway.md) | Le journal d'audit se lit par la Gateway, vérifié, borné et lui-même audité | Proposé | Lectures auditées |
+| [ADR-0212](0212-le-journal-d-audit-se-lit-par-la-gateway.md) | Le journal d'audit se lit par la Gateway, vérifié, borné et lui-même audité | Accepté, mis en œuvre | Lectures auditées |
 | [ADR-0213](0213-profils-de-connexion-natifs-et-lancement-securise-des-sessions.md) | Les profils de connexion natifs ne contiennent aucun ticket et le lancement réutilise le Broker | Proposé | Interfaces et notifications |
 | [ADR-0214](0214-les-demandeurs-de-session-sont-resolus-par-une-lecture-d-annuaire-bornee-et-auditee.md) | Les demandeurs de session sont résolus par une lecture d'annuaire bornée et auditée | Proposé | Alignement UI, contrats et roadmap |
 | [ADR-0215](0215-le-registre-des-rattachements-ssh-web-est-partage-et-les-revocations-sont-diffusees.md) | Le registre des rattachements SSH Web est partagé et les révocations sont diffusées entre réplicas Gateway | Proposé | Proxy SSH |
@@ -614,3 +615,4 @@ Dans l'ordre des numéros, c'est-à-dire l'ordre où les décisions ont été pr
 | [ADR-0220](0220-les-segments-video-sont-prepares-par-une-intention-durable-avant-ecriture-s3.md) | Les segments vidéo sont préparés par une intention durable avant écriture S3 | Accepté | Enregistrement et relecture |
 | [ADR-0222](0222-toute-connexion-vers-une-cible-passe-par-une-garde-d-adresse-commune.md) | Toute connexion vers une cible passe par une garde d'adresse commune, appliquée après la résolution | Accepté, mis en œuvre | Coffre, secrets et confiance dans les cibles |
 | [ADR-0223](0223-une-session-ouverte-est-reevaluee-et-coupee-quand-son-droit-disparait.md) | Une session ouverte est réévaluée, et coupée quand le droit qui l'a ouverte disparaît | Accepté, incrément (a) mis en œuvre | Sessions : cycle de vie et contrôle |
+| [ADR-0224](0224-plusieurs-sessions-actives-se-terminent-en-un-geste-avec-un-motif.md) | Plusieurs sessions actives se terminent en un geste, avec un motif et un résultat par session | Accepté | Sessions : cycle de vie et contrôle |

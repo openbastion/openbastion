@@ -164,6 +164,49 @@ Réponse, chaque événement réduit à six champs, sans aucun détail :
 
 **Coût mesuré** (5 décembre 2026, WSL, PostgreSQL 16 en conteneur) : sur 100 000 événements, une lecture prend 0,48 à 0,79 s (3 mesures), contre 1,94 s pour le relevé sur la même machine. Mesure : `ACTIVITY_REPORT_EVENTS=100000 go test ./internal/infrastructure -run PostgresMyActivity_Measure`.
 
+## `POST /audit/v1/journal/search` et `POST /audit/v1/journal/event` (ADR-0212)
+
+Le journal d'audit : une page d'événements, ou un événement, lus sur l'historique vérifié (chaîne retenue et archives), comme le relevé ci-dessus.
+
+- **Appelant mTLS autorisé :** `api-gateway` seul, qui a vérifié la permission `audit:journal:read` et nomme le lecteur. `admin-cli` est refusé.
+- **Méthode :** `POST`, parce que servir une lecture l'écrit dans la chaîne. `405` pour une autre méthode.
+- **Corps** (4 Kio au plus, champs inconnus refusés) :
+  - `search` : `{"reader_id": "…", "page": 1, "page_size": 20, "actor": "…", "action": "…", "from": "<RFC 3339>", "to": "<RFC 3339>"}`. `actor`, `action`, `from` et `to` sont facultatifs. Les filtres sont exacts. `to` absent vaut l'heure du service, `from` absent vaut 31 jours avant `to`.
+  - `event` : `{"reader_id": "…", "event_id": "…"}`.
+- **Bornes :** `from < to`, `to` au plus à l'heure du service (tronquée à la microseconde), 31 jours au plus ; `page_size` de 1 à 100 ; `page` de 1 à 1 000 000. `event` n'a pas de borne d'âge.
+
+| Réponse | Quand |
+|---|---|
+| `200` | Historique vérifié, et lecture écrite dans la chaîne au nom du lecteur : `audit.journal.served` (détails `from`, `to`, `page`, `page_size`, `events_served`, `events_total`, et `filter_actor`, `filter_action` s'ils sont donnés) ou `audit.journal.event_served` (ressource : l'événement lu). `Cache-Control: no-store`. |
+| `400` | Corps illisible, `invalid_period` ou `invalid_query`. Rien n'est écrit. |
+| `404` | `event` : aucun événement de cet identifiant. Rien n'est écrit. |
+| `429` `journal_busy` | Le service sert déjà 2 lectures du journal (`MaxConcurrentJournalReads`), pages et événements confondus. `Retry-After: 5`. |
+| `503` | Chaîne, ancre, checkpoint ou archive non vérifiable, base indisponible, ou lecture impossible à écrire. Aucun corps partiel, et ce n'est pas un verdict sur la chaîne (ADR-0119). |
+
+```json
+{
+  "version": 2,
+  "from": "2026-11-22T10:00:00Z",
+  "to": "2026-12-23T10:00:00Z",
+  "as_of": "2026-12-23T10:00:00Z",
+  "page": 1,
+  "page_size": 20,
+  "total": 2,
+  "events": [
+    { "id": "evt_…", "at": "2026-12-23T09:12:00Z", "actor_id": "", "action": "auth.login_refused", "result": "failure", "resource_type": "login", "resource_id": "", "resource_withheld": true, "emitter": "authentication" },
+    { "id": "evt_…", "at": "2026-12-23T09:10:00Z", "actor_id": "user_…", "action": "session.create", "result": "success", "resource_type": "session", "resource_id": "session_…", "resource_withheld": false, "emitter": "session-broker" }
+  ]
+}
+```
+
+`event` rend `{"version": 2, "event": {…}, "signature": "<base64>"}`.
+
+- **Liste blanche, version 2 :** les neuf champs ci-dessus, et pour `event` seulement `termination_reason` et `termination_batch_id`, quand l'événement est un `session.terminate` de terminaison groupée (ADR-0224). Aucun autre détail n'est servi. `version` change avec la liste, et la Gateway refuse une version qu'elle ne connaît pas.
+- **`resource_withheld` :** la ressource d'un événement de type `login` est ce qui a été saisi dans le champ de connexion, parfois un mot de passe. Elle est retenue, et la réponse le dit.
+- **Pagination stable :** chaque lecture ajoute un événement. La fenêtre rendue est fermée : la redonner pour la page suivante lit les mêmes événements.
+
+**Coût mesuré** (23 décembre 2026, conteneur cloud à 4 cœurs, PostgreSQL 16 local) : sur 100 000 événements, une lecture prend 0,39 à 0,51 s (9 lectures : première page, dernière page, événement le plus ancien). Mesure : `ACTIVITY_REPORT_EVENTS=100000 go test ./internal/infrastructure -run PostgresJournal_Measure`.
+
 ## Lectures internes de la file d’alertes de session (ADR-0117/0122)
 
 Ces routes internes sont réservées à l’identité mTLS `api-gateway`. Elles ne sont pas des routes opérateur et ne sont jamais exposées directement. La Gateway doit vérifier le bearer token et la permission Authorization sur la ressource et l’action exactes avant chaque appel. Le certificat mTLS ne transporte que l’identité du workload ; aucun utilisateur ou rôle n’est accepté dans le corps ou la query.

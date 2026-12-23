@@ -585,7 +585,7 @@ rotation ou rotation planifiée échue. Lorsque le total dépasse la page charg�
 la couverture partielle est explicitement indiquée. Aucun score de risque,
 état de conformité ou agrégat extrapolé n'est produit.
 
-**Limite d'API constatée** : bien que `/audit/events` figure dans
+**Limite d'API constatée** *(fermée le 23 décembre 2026, ADR-0212)* : bien que `/audit/events` figure dans
 `docs/api/rest/openapi.yaml`, la Gateway n'enregistre actuellement aucune
 route publique correspondante. Le Centre de sécurité n'appelle donc ni cette
 route non implémentée, ni directement l'Audit Service ou sa base. Le flux
@@ -6900,7 +6900,7 @@ Validation de l'incrément 65 :
 - **Constat** : depuis l'incrément 1, un break-glass accordé doit une revue, mais rien ne signalait une revue qui ne venait pas ; il fallait consulter la file.
 - **Livré** (ADR-0193 §7, `Accepté`) :
   - `BREAKGLASS_REVIEW_DUE_HOURS` (72 par défaut, de 1 à 720, pas de valeur « désactivé », hors bornes : arrêt au démarrage ; le délai est annoncé au démarrage) ;
-  - à chaque balayage (`SESSION_EXPIRY_SWEEP_SECONDS`), une réplique réclame l'alerte d'un break-glass terminé depuis plus longtemps que le délai et toujours sans revue (`FOR UPDATE SKIP LOCKED`), écrit `session.breakglass_review_overdue` (sans acteur ; `requestedBy`, `approvedBy` s'il existe, `dueHours`), la note, puis prévient le webhook (`breakglass.review_overdue`) ; une fois par session ;
+  - à chaque balayage (`SESSION_EXPIRY_SWEEP_SECONDS`), une réplique réclame l'alerte d'un break-glass terminé depuis plus longtemps que le délai et toujours sans revue (`FOR UPDATE SKIP LOCKED`), écrit `session.breakglass_review_overdue` (sans acteur ; `requested_by`, `approved_by` s'il existe, `due_hours` — ~~`requestedBy`, `approvedBy`, `dueHours`~~, refusées par l'Audit Service : corrigé le 23 décembre 2026), la note, puis prévient le webhook (`breakglass.review_overdue`) ; une fois par session ;
   - une alerte réclamée et pas écrite (audit indisponible, réplique arrêtée) est reprise au balayage suivant par la même réplique, ou après la grâce de 30 s par une autre ; personne n'est prévenu avant que l'alerte soit dans l'audit ;
   - la session est relue avant l'écriture : revue entre-temps ou invérifiable, rien n'est écrit ;
   - migration `011_breakglass_review_overdue.sql` : deux colonnes de comptabilité **hors du MAC**, comme `expiry_audited` ; une ligne invérifiable est réclamée sans rien à écrire, et journalisée.
@@ -6911,7 +6911,7 @@ Validation de l'incrément 65 :
   - vrai binaire : six valeurs hors bornes arrêtent le Broker en nommant la variable, le délai par défaut et un délai de 24 h sont annoncés ;
   - 28 mutations : 26 tuées d'emblée ; une survivait (une ligne falsifiée qui n'est plus réclamée) : test ajouté, tuée ; une était équivalente (garde redondante de `WithBreakGlassReviewDue`) : garde retirée.
 - **Limites** :
-  - l'alerte n'est pas éprouvée sur processus réels : le délai minimal est d'une heure et le Broker n'a pas d'horloge réglable ;
+  - ~~l'alerte n'est pas éprouvée sur processus réels : le délai minimal est d'une heure et le Broker n'a pas d'horloge réglable~~ — refermée le 23 décembre 2026 : le test écrit des sessions signées dont la fin est déjà passée ;
   - quelqu'un qui écrit en base peut faire taire une alerte (sa comptabilité n'est pas sous le MAC) ; la dette reste dans la file ;
   - l'alerte ne se répète pas ;
   - pas d'écran (incrément 3).
@@ -7868,7 +7868,64 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Livré** : `entitlement.go` (les questions, `connect`, approbation), `session_reevaluation.go` (balayage, grâce, alerte, dettes d'audit), `session_reevaluations` (migration 017), client `authorization-context` ouvert au certificat `session-broker`, catalogue d'alertes de session `v2`.
 - **Rouge constaté avant** : `connect` à `200` avec un ticket, approbation à `200`, shell encore ouvert 12 s après le `deny`.
 - **Trouvé par les processus réels, pas par les tests unitaires** : l'Audit Service n'accepte que `a-z 0-9 _ .` dans le nom d'un détail ; l'alerte portait `graceSeconds` et était refusée (`400`). Corrigé en `grace_seconds`.
-- **Même défaut, antérieur et non corrigé ici** : `session.breakglass_review_overdue` (ADR-0193) envoie `requestedBy` et `dueHours` ; vérifié sur un vrai Audit Service, `400`. L'alerte de revue en retard n'arrive donc jamais.
+- ~~**Même défaut, antérieur et non corrigé ici** : `session.breakglass_review_overdue` (ADR-0193) envoie `requestedBy` et `dueHours` ; vérifié sur un vrai Audit Service, `400`. L'alerte de revue en retard n'arrive donc jamais.~~ — corrigé le même jour, section suivante.
 - **Compose** : le Broker des deux fichiers n'avait pas d'`AUTHENTICATION_URL`. Ajoutée ; sans elle, chaque `connect` répond `503`.
 - **Tests d'intégration** : un Broker qui sert `connect` ou une approbation doit recevoir `AUTHENTICATION_URL` ; `everyoneIs(t, rôles…)` joue ce service pour un parcours sans connexion d'utilisateur.
 - **Mesuré** : balayage de 500 sessions en 0,31 s ; 42 mutations détectées. Non rejoué ici, faute de Docker : Compose et les annuaires OpenLDAP et Samba.
+
+## 23 décembre 2026 — L'alerte de revue en retard n'était jamais écrite (ADR-0193 §7)
+
+- **Ce qui était faux** : `session.breakglass_review_overdue` portait les clés `requestedBy`, `approvedBy` et `dueHours`. L'Audit Service n'admet que `a-z 0-9 _ .` (`checkName`, ADR-0025) et répondait `400`. L'alerte n'entrait jamais dans la chaîne, et le webhook, prévenu seulement après l'écriture, ne partait jamais. Les tests du Broker passaient : leur faux audit acceptait toute clé.
+- **Correction** : `requested_by`, `approved_by`, `due_hours`. Le JSON du webhook (`requestedBy`…) est un autre contrat, inchangé.
+- **À la mise à jour** : les alertes déjà réclamées et jamais écrites sont reprises au premier balayage, donc écrites et envoyées au webhook en une fois.
+- **Gardes** :
+  - `test/integration/breakglass_review_overdue_test.go` : Broker, Audit Service et PostgreSQL réels ; deux sessions en retard (avec et sans approbateur) et une dans le délai. Audit en panne : personne n'est prévenu. Audit revenu : une alerte par session en retard dans `audit_events`, puis un webhook. Rouge mesuré avant la correction.
+  - `journalAudit`, le faux audit des tests du Broker, refuse les clés que le vrai refuse : cinq tests rouges sur l'ancien code.
+- **Autres événements** : balayage de l'arbre syntaxique des 433 fichiers Go de production de `services/` et `pkg/` : aucune autre clé de détail d'audit hors de l'alphabet admis. Les autres clés en camelCase sont des réponses HTTP, des corps envoyés à d'autres services ou des noms de variables.
+- **Trouvé en écrivant le test, corrigé à part** : quand une session réclamée ne se vérifiait plus contre sa tête d'audit (ADR-0116 §6, ligne altérée ou ramenée en arrière), `writeOverdue` appelait une fonction de journal que rien n'initialisait. Le Broker paniquait, et recommençait après chaque redémarrage, la réclamation n'étant pas soldée. `NewSessionBrokerService` journalise maintenant par défaut ; un test rouge (panique) avant la correction.
+- **Limite** : les faux audits des autres services et ceux des autres tests du Broker acceptent toujours toute clé.
+- **Course du test Compose, corrigée ici** (venue avec ADR-0223, vue en CI sur cette branche) : au redémarrage de la pile, un Broker revenu avant Authentication écrit `session.reevaluation_unavailable`, et l'Audit Service ajoute `session.alert.detected` à son rythme, parfois après la lecture que le test attendait en dernier. Le test écarte cette alerte et sa détection, une de chaque au plus. Parcours Compose non rejoué ici, faute de Docker : la CI le fait.
+
+## 23 décembre 2026 — La suite d'intégration PostgreSQL a 25 minutes
+
+- **Constat** : la suite complète avec PostgreSQL prenait 842 s sur `main` et 878 s sur la PR 600, pour une limite de 900 s. Elle l'a dépassée sur la PR 601 (exécution 51262505690), sans test bloqué : celui en cours tournait depuis une seconde.
+- **Changé** : 1500 s dans `postgres.yml` et `make test-integration`. Le reste du job prend environ 9 minutes, sous sa limite de 45.
+- **Non fait** : la suite n'est pas raccourcie. Les parcours `TestPostgresFlow` et `TestScreenFlow` passent deux fois dans ce job, par `make test-postgres` puis par la suite complète (environ 5 minutes).
+
+## 23 décembre 2026 — Plus d'écran simulé en production (ADR-0195)
+
+- **Livré** : ADR-0195 accepté, ADR-0164 remplacé. Les sessions et les événements d'audit fictifs sont supprimés, sans construction de démonstration (choix du propriétaire). `npm run build` relit tout `dist/` et échoue s'il en trouve.
+- **Rouge constaté avant** : le script et les styles de production contenaient les données, les textes et les classes simulés.
+- **Corrigé au passage** : le journal d'audit, illisible, affirmait « Aucun événement(s) » en pied de tableau.
+- **Constat sur GAP-015** : la liste réelle des sessions actives existait déjà (ADR-0198). Il n'en reste que la terminaison groupée ; ~~l'ADR-0224 n'est qu'un paragraphe d'analyse, à écrire~~ : ADR-0224 rédigé et accepté le même jour ; partie serveur plus bas.
+- **Non rejoué ici** : les parcours Playwright contre une pile en marche, faute de Docker, et la construction de l'image, que la CI fait.
+
+## 23 décembre 2026 — Le journal d'audit se lit par l'API (ADR-0212, partie serveur de GAP-016)
+
+- **Livré** : `GET /audit/events` et `GET /audit/events/{eventId}`, sous `audit:journal:read` sur `audit:journal:all`. L'Audit Service vérifie la chaîne et les archives, écrit la lecture au nom du lecteur, puis répond. La limite d'API notée plus haut (« la Gateway n'enregistre aucune route correspondante ») est donc fermée.
+- **Contrat changé** : le schéma `AuditEvent` perd `details`, documenté mais jamais servi, et gagne `emitter` et `resourceWithheld`. Les identifiants ne sont pas des UUID (`evt_…`) : le contrat le disait à tort. `page` est borné à 1 000 000 sur cette route.
+- **Vérifié** :
+  - neuf processus réels en mTLS : la session SSH du parcours se lit dans le journal, page après page sans répétition ; un mot de passe tapé comme nom de connexion n'en sort pas ; moitié de droit, `403` ; chaque lecture est retrouvée dans la chaîne ;
+  - mois archivés sur PostgreSQL réel : archive retirée ou événement altéré, `503` sans aucun événement ;
+  - 70 mutations, toutes détectées.
+- **Mesuré** (conteneur cloud à 4 cœurs, PostgreSQL 16 local) : 0,39 à 0,51 s par lecture sur 100 000 événements, 9 lectures.
+- **Limites** : ~~l'Admin UI ne lit pas encore ce journal~~ (fermé, section suivante). Les refus `403` ne sont pas audités. Le nom saisi lors d'une connexion refusée n'est pas montré : un auditeur voit une force brute, pas l'identifiant visé. Le coût croît avec tout l'historique, pas avec la fenêtre.
+- **Non rejoué ici, faute de Docker** : la pile Compose et le seed du sandbox Base44.
+
+## 23 décembre 2026 — L'onglet Journal de l'Admin UI lit le vrai journal (ADR-0212, GAP-016 fermé)
+
+- **Livré** : l'onglet Journal d'Audit & conformité lit `GET /audit/events` (période, action, acteur, pages) et `GET /audit/events/{eventId}` (signature) pour qui a `audit:journal:read`. Une réponse qui n'a pas la forme du contrat n'est pas affichée.
+- **Vérifié** : 23 mutations de l'onglet, toutes détectées ; rendu contrôlé dans Chromium sur des réponses d'API fictives, en 1440 et 390 px.
+- **Retiré** : la recherche libre et l'export CSV, désactivés et sans contrat.
+- **Limites** : l'acteur est montré par son identifiant ; l'heure est en UTC ; changer d'onglet puis revenir relit une page, donc écrit un événement.
+- **Non rejoué ici, faute de Docker** : les parcours Playwright de `e2e/` contre une pile en marche, dont celui du compte `auditor`.
+
+## 23 décembre 2026 — Plusieurs sessions se terminent en un appel (ADR-0224, partie serveur de GAP-015)
+
+- **Livré** : `POST /sessions/terminate`, 1 à 50 sessions, motif obligatoire, un résultat par session. Le motif et le lot sont dans l'audit de chaque session et se lisent au détail du journal, dont la liste blanche passe en version 2.
+- **Vérifié** :
+  - processus réels, deux proxys SSH : shells coupés sur les deux, session sans droit gardée ouverte et refus audité, deux lots simultanés, client parti en cours de lot, audit arrêté, proxy arrêté puis revenu, budget épuisé ;
+  - 76 mutations, toutes détectées, dont une seulement après correction du test du corps trop grand.
+- **Mesuré** (conteneur cloud, magasins en mémoire, sans connexion ouverte) : 28 et 42 ms pour 50 sessions ; 30,0 s quand une instance du proxy est figée, et rien n'est terminé.
+- **Limites** : pas encore d'écran dans l'Admin UI (point 9). Pendant une mise à jour où la Gateway et l'Audit Service n'ont pas la même version, le journal répond `503`.
+- **Non rejoué ici, faute de Docker** : la pile Compose et le sandbox Base44.

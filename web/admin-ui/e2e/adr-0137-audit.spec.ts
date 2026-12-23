@@ -32,12 +32,19 @@ test("the tabs are addresses, Back/Forward walk them and an unknown tab is a 404
   });
 });
 
-// ADR-0164 — les événements structurés de la maquette sont simulés ET signalés.
-test("the simulated structured events are marked and only live in the journal tab", async () => {
+// ADR-0212 — `operator` n'a pas audit:journal:read : l'onglet dit quel droit manque, sans événement
+// ni donnée simulée (ADR-0195).
+test("the journal names the permission it needs and shows no event", async () => {
   await page.getByRole("tab", { name: /Journal d’audit/ }).click();
-  const events = page.getByRole("region", { name: "Événements structurés" });
-  await expect(events.getByText("Données simulées")).toBeVisible();
-  await expect(events.getByText("session.started")).toBeVisible();
-  await page.getByRole("tab", { name: /Rapports/ }).click();
-  await expect(page.getByText("session.started")).toHaveCount(0);
+  await expect(page.getByText(/audit:journal:read/)).toBeVisible();
+  await expect(page.getByText("Données simulées")).toHaveCount(0);
+  await expect(page.getByRole("table")).toHaveCount(0);
+});
+
+// Le compte `auditor` du seed l'a : il lit de vrais événements, et le détail avec sa signature.
+test("the auditor reads the real journal and one event's signature", async ({ browser, baseURL }) => {
+  const auditor = await signIn(browser, baseURL!, "auditor", "audit/journal");
+  await auditor.getByRole("button", { name: /Détails de l’événement/ }).first().click();
+  await expect(auditor.getByRole("dialog").getByText("Signature", { exact: true })).toBeVisible();
+  await auditor.close();
 });

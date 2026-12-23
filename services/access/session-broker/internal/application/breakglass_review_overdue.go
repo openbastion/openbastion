@@ -92,11 +92,11 @@ func (s *SessionBrokerService) writeOverdue(ctx context.Context, id string, now 
 		return s.overdueDone(ctx, id)
 	}
 	details := map[string]string{
-		"requestedBy": sess.RequestedBy,
-		"dueHours":    strconv.Itoa(int(s.reviewDelay() / time.Hour)),
+		"requested_by": sess.RequestedBy,
+		"due_hours":    strconv.Itoa(int(s.reviewDelay() / time.Hour)),
 	}
 	if sess.DecidedBy != "" {
-		details["approvedBy"] = sess.DecidedBy
+		details["approved_by"] = sess.DecidedBy
 	}
 	if err := s.emitAudit(ctx, "", AuditActionReviewOverdue, "session", id, details, true); err != nil {
 		return err

@@ -81,6 +81,15 @@ func TestCallerRules(t *testing.T) {
 		mtlstest.Deny("authentication", "POST", "/audit/v1/me/activity"),
 		mtlstest.Deny("session-broker", "POST", "/audit/v1/me/activity"),
 		mtlstest.Deny("agent", "POST", "/audit/v1/me/activity"),
+		// The audit journal (ADR-0212): the Gateway alone, which checks the reader's permission.
+		mtlstest.Allow("api-gateway", "POST", "/audit/v1/journal/search"),
+		mtlstest.Allow("api-gateway", "POST", "/audit/v1/journal/event"),
+		mtlstest.Deny("api-gateway", "GET", "/audit/v1/journal/search"),
+		mtlstest.Deny("admin-cli", "POST", "/audit/v1/journal/search"),
+		mtlstest.Deny("admin-cli", "POST", "/audit/v1/journal/event"),
+		mtlstest.Deny("session-broker", "POST", "/audit/v1/journal/search"),
+		mtlstest.Deny("command-recorder", "POST", "/audit/v1/journal/event"),
+		mtlstest.Deny("agent", "POST", "/audit/v1/journal/search"),
 	})
 }
 
@@ -94,6 +103,8 @@ func TestEveryRegisteredRouteHasACaller(t *testing.T) {
 		{Method: "GET", Path: "/audit/v1/secret-injections"},
 		{Method: "POST", Path: "/audit/v1/reports/privileged-activity"},
 		{Method: "POST", Path: "/audit/v1/me/activity"},
+		{Method: "POST", Path: "/audit/v1/journal/search"},
+		{Method: "POST", Path: "/audit/v1/journal/event"},
 		{Method: "POST", Path: "/audit/v1/session-metadata/attestations"},
 		{Method: "GET", Path: "/audit/v1/session-metadata/head"},
 		{Method: "GET", Path: "/audit/v1/session-alerts"},

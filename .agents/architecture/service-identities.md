@@ -10,7 +10,7 @@ utilisateur ──HTTP──► api-gateway ──► authentication (login, ver
                           ├──────► session-broker (sessions et décisions)
                           ├──────► password-vault (comptes, rotation, épinglage)
                           ├──────► authorization (politiques et contrôles d'accès)
-                          ├──────► audit-service (lectures et acquittements autorisés, activité de l'appelant ; ADR-0163)
+                          ├──────► audit-service (lectures et acquittements autorisés, activité de l'appelant ; ADR-0163 ; journal ; ADR-0212)
                           ├──────► command-recorder (replay SSH)
                           └──────► video-recorder (replay vidéo)
 workflow-service ──mTLS──► authentication (authorization-context, statut actif et rôles courants)

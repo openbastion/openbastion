@@ -38,7 +38,7 @@ function findingsFor(accounts: Account[], now: number, t: TFunction): Finding[] 
 }
 
 // This view reports concrete account metadata only. It deliberately has no aggregate risk score,
-// no audit feed (the Gateway does not expose GET /audit/events), and no claim of full coverage
+// no audit feed (GET /audit/events has its own permission, ADR-0212), and no claim of full coverage
 // when the public Vault page is truncated by pagination.
 export function SecurityCenter() {
   const { t } = useAppTranslation();
