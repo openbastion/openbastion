@@ -7925,3 +7925,4 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 
 - **Accepté le même jour, aucun code encore** : points de contrôle signés en Ed25519 par Transit et copiés, avec les archives d'audit, dans un bucket Object Lock Compliance ; vérifiables sans la clé de chaîne.
 - **Mesuré par une sonde non livrée** : tronquer ensemble la base et le fichier d'ancres, sans la clé, passe `verify-chain`, avant comme après un redémarrage. Tronquer la base seule est refusé.
+- **Écart relevé, non corrigé** : la pile déploie SeaweedFS 4.57 depuis le 21 décembre 2026 (Dependabot), mais `test-video-recorder-worm.sh` éprouve encore l'image 4.56. ADR-0219 demande de tester la version réellement déployée : le verrou des vidéos n'est donc pas prouvé sur la 4.57.

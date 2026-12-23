@@ -84,7 +84,7 @@ sequenceDiagram
 - Rouge avant : la double troncature mesurée plus haut, sur processus réels et PostgreSQL ; `409` ensuite, avant et après un redémarrage.
 - Chaîne réécrite avec la vraie clé, depuis le début : `verify-checkpoints` la refuse depuis une autre identité.
 - Point retiré, réordonné, renuméroté, signé par une autre clé, ou deux points signés sous un même numéro : chacun refusé. Marqueur de suppression et objet non signé : la série reste vérifiable.
-- SeaweedFS 4.56 épinglé : suppression d'une version et contournement refusés à l'identité de l'Audit Service.
+- SeaweedFS, dans la version que la pile déploie (4.57 aujourd'hui) : suppression d'une version et contournement refusés à l'identité de l'Audit Service.
 - Un vrai OpenBao, version épinglée : signature, rotation de la clé, anciens points toujours vérifiables, jeton limité à `sign`.
 - S3 puis Transit arrêtés : les événements s'écrivent, aucun mois ne quitte la base, la reprise est sans trou. Arrêt brutal entre chaque étape du point 4.
 - Réponse perdue après un dépôt : même numéro, mêmes octets, une seule entrée dans la série.
