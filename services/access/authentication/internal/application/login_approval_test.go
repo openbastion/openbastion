@@ -63,7 +63,7 @@ func TestLoginApproval_NumberMatchApprovesOnlyFromSameAccountAndIssuesOneToken(t
 	if err != nil || out.Token == "" || out.Pending {
 		t.Fatalf("approved poll %+v %v", out, err)
 	}
-	if _, _, _, _, err := w.tokens.Verify(out.Token); err != nil {
+	if _, _, _, _, _, err := w.tokens.Verify(out.Token); err != nil {
 		t.Fatalf("issued token: %v", err)
 	}
 	if _, err := w.svc.PollLoginApproval(context.Background(), challenge); !errors.Is(err, application.ErrMFARejected) {

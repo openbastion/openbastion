@@ -4,8 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
+
+	"github.com/openbastion/openbastion/services/access/api-gateway/internal/application"
 )
 
 // AuthenticationHTTPClient implements application.TokenVerifier by
@@ -27,11 +30,14 @@ func (c *AuthenticationHTTPClient) VerifyToken(ctx context.Context, token string
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := orDefault(c.Client).Do(req)
 	if err != nil {
-		return "", "", nil, err
+		return "", "", nil, fmt.Errorf("%w: %v", application.ErrVerifierUnavailable, err)
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusUnauthorized { // the only refusal of a token (ADR-0229 §2)
+		return "", "", nil, errors.New("the token was refused")
+	}
 	if resp.StatusCode != http.StatusOK {
-		return "", "", nil, fmt.Errorf("verify: status %d", resp.StatusCode)
+		return "", "", nil, fmt.Errorf("%w: status %d", application.ErrVerifierUnavailable, resp.StatusCode)
 	}
 	var out struct {
 		UserID   string   `json:"userId"`
@@ -39,7 +45,7 @@ func (c *AuthenticationHTTPClient) VerifyToken(ctx context.Context, token string
 		Roles    []string `json:"roles"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
-		return "", "", nil, err
+		return "", "", nil, fmt.Errorf("%w: %v", application.ErrVerifierUnavailable, err)
 	}
 	return out.UserID, out.Username, out.Roles, nil
 }

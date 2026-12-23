@@ -29,7 +29,7 @@ func lockoutServer(t *testing.T, repo domain.LoginFailureRepository) *httptest.S
 		repo = store
 	}
 	svc.WithLockout(repo, application.LockoutKey(key), domain.LockoutPolicy{Threshold: 3, Window: 15 * time.Minute, Duration: 15 * time.Minute})
-	if _, err := svc.CreateUser(context.Background(), "dba", "DBA", "dba-pass", []string{"dba"}); err != nil {
+	if _, err := svc.CreateUser(context.Background(), "admin-cli", "dba", "DBA", "dba-pass", []string{"dba"}); err != nil {
 		t.Fatal(err)
 	}
 	ts := httptest.NewServer(NewHTTPServer(svc).Routes())

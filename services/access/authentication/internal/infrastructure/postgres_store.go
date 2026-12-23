@@ -90,14 +90,14 @@ func (s *PostgresStore) Create(ctx context.Context, u *domain.User) error {
 
 func (s *PostgresStore) GetByUsername(ctx context.Context, username string) (*domain.User, error) {
 	row := s.db.QueryRowContext(ctx, `
-		SELECT id, username, display_name, password_hash, roles, identity_source, identity_provider, external_subject, disabled_at
+		SELECT id, username, display_name, password_hash, roles, identity_source, identity_provider, external_subject, disabled_at, token_epoch
 		FROM users WHERE username = $1`, username)
 	return scanUser(row)
 }
 
 func (s *PostgresStore) GetByID(ctx context.Context, id string) (*domain.User, error) {
 	row := s.db.QueryRowContext(ctx, `
-		SELECT id, username, display_name, password_hash, roles, identity_source, identity_provider, external_subject, disabled_at
+		SELECT id, username, display_name, password_hash, roles, identity_source, identity_provider, external_subject, disabled_at, token_epoch
 		FROM users WHERE id = $1`, id)
 	return scanUser(row)
 }
@@ -130,7 +130,7 @@ func (s *PostgresStore) GetActiveDisplayNames(ctx context.Context, ids []string)
 func scanUser(row *sql.Row) (*domain.User, error) {
 	var u domain.User
 	var disabledAt sql.NullTime
-	if err := row.Scan(&u.ID, &u.Username, &u.DisplayName, &u.PasswordHash, pq.Array(&u.Roles), &u.IdentitySource, &u.IdentityProvider, &u.ExternalSubject, &disabledAt); err != nil {
+	if err := row.Scan(&u.ID, &u.Username, &u.DisplayName, &u.PasswordHash, pq.Array(&u.Roles), &u.IdentitySource, &u.IdentityProvider, &u.ExternalSubject, &disabledAt, &u.TokenEpoch); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrUserNotFound
 		}
@@ -156,7 +156,7 @@ func (s *PostgresStore) GetByExternalSubject(ctx context.Context, source, provid
 		return nil, ErrUserNotFound
 	}
 	row := s.db.QueryRowContext(ctx, `
-		SELECT id, username, display_name, password_hash, roles, identity_source, identity_provider, external_subject, disabled_at
+		SELECT id, username, display_name, password_hash, roles, identity_source, identity_provider, external_subject, disabled_at, token_epoch
 		FROM users WHERE identity_source = $1 AND identity_provider = $2 AND external_subject = $3`, source, provider, subject)
 	return scanUser(row)
 }
@@ -169,7 +169,7 @@ func (s *PostgresStore) CountExternalAccounts(ctx context.Context, source, provi
 	return n, err
 }
 
-// Changes is the outbox of the users whose roles changed (ADR-0223 §4).
+// Changes is the outbox of the users whose roles changed (ADR-0223 §4), or who were disabled (ADR-0229).
 var Changes = accesschange.NewOutbox("authentication_access_changes", accesschange.User)
 
 // UpdateIdentity is domain.UserRepository.UpdateIdentity. Roles that are not those of before have an

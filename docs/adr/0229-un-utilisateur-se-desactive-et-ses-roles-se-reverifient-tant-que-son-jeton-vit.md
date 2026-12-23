@@ -1,6 +1,6 @@
 # ADR-0229 — Un utilisateur se crée, change de rôles et se désactive par l'API publique ; un compte désactivé n'entre plus, et ses rôles se revérifient tant que son jeton vit
 
-**Statut** `Accepté` · proposé et accepté le 23 décembre 2026 par le propriétaire du projet (« Accepter ADR-0229 »), avec les cinq propositions de fin de document. Mise en œuvre non commencée.
+**Statut** `Accepté` · proposé et accepté le 23 décembre 2026 par le propriétaire du projet (« Accepter ADR-0229 »), avec les cinq propositions de fin de document. **Incrément (a) mis en œuvre le même jour**, voir la fin du document ; (b), (c) et (d) non commencés.
 
 **Contexte** — GAP-021. Aucune commande ne désactive un utilisateur. Un départ ou un compte compromis se traite aujourd'hui en SQL, dans la base d'Authentication.
 
@@ -131,3 +131,35 @@ sequenceDiagram
 | Sans second facteur configuré, créer un compte ou donner un rôle reste-t-il à la CLI ? | oui ; sinon un jeton volé suffit pour créer un administrateur |
 | Une passe qui retirerait leurs rôles à plus de la moitié d'un annuaire s'arrête-t-elle ? | oui, avec une alerte ; sinon une erreur de configuration coupe tout le monde |
 | Renoncer à la table de groupes proposée par l'analyse ? | oui |
+
+**Incrément (a) mis en œuvre le 23 décembre 2026**
+
+Les points 1, 2, 5 à 7, 10 et 11 suivent la décision, par la CLI. Le point 5 n'a pas encore d'objet : la CLI agit sous un certificat, pas sous un compte. Ce que le code précise :
+
+- **Un refus est aussi compté comme un mauvais mot de passe.** Sans cela, le verrou d'ADR-0181 aurait distingué un compte désactivé dont le mot de passe est bon. Derrière un verrou, la réponse reste celle du verrou.
+- **« Avant la dernière désactivation » est un compteur, pas une date** : `users.token_epoch`, recopié dans le jeton. Une date de jeton n'a qu'une seconde de précision. Le compteur avance aussi à la réactivation : un compte désactivé à la main en SQL garde ainsi ses vieux jetons refusés.
+- **Personne n'est déconnecté par la mise à jour** : un jeton sans compteur vaut zéro, comme les comptes.
+- **Désactiver deux fois coupe deux fois**, et garde la première date. C'est voulu : la première a pu être faite à la main.
+- **Un changement de rôles qui en donne et en retire attend l'audit en entier.** Le couper en deux laisserait un état que personne n'a demandé.
+- **La Gateway ne prend que `401` pour un refus du jeton.** Avant, une panne d'Authentication répondait `401`, et un client jetait un jeton encore bon. C'est maintenant `503`.
+- **Une longue liste de rôles tient en plusieurs détails** (`roles_added`, `roles_added_2`…), jamais tronquée ; au-delà de cinq détails par liste, la commande est refusée.
+- **Les événements dus partent un par un.** Celui que l'Audit Service refuse passe derrière les autres. Une réplique tuée entre l'envoi et sa note l'écrit deux fois, comme en ADR-0034.
+- **Le compte de démonstration** (hors production) est créé sans audit : le service doit pouvoir démarrer seul en développement.
+
+**Mesuré** (conteneur de développement, 4 processeurs, PostgreSQL local, 50 000 comptes, trois passages)
+
+| | Médiane | 99e centile | Débit |
+|---|---|---|---|
+| Signature seule, comme avant | 0,006 à 0,008 ms | 0,03 à 0,04 ms | — |
+| Signature et compte relu | 0,16 à 0,18 ms | 0,55 à 0,57 ms | environ 5 000 par seconde, un appel à la fois |
+| Le même, 50 appels à la fois, 20 connexions à la base | 1,4 à 1,5 ms | 8,3 à 9,4 ms | 22 700 à 24 500 par seconde |
+
+Une base sur un autre hôte ajoute un aller-retour réseau par requête : non mesuré.
+
+**Vérifié**
+
+- Sur processus réels, en mTLS et PostgreSQL, par la vraie CLI : Audit Service arrêté, un compte désactivé perd son jeton et sa connexion, sa session est coupée en 0,2 s, et l'événement arrive une seule fois au retour de l'audit.
+- Une désactivation placée après chacune des lectures du compte, pour cinq façons de se connecter : jamais de jeton, toujours le refus ordinaire.
+- 86 mutations, 85 détectées. La dernière est équivalente : valider une transaction déjà en échec l'annule.
+
+**Pas prouvé ici** : LDAP et OIDC sont éprouvés sur des fournisseurs simulés, pas contre un vrai annuaire.

@@ -8,14 +8,21 @@ package application
 
 import (
 	"context"
+	"errors"
 	"math"
 	"sync"
 	"time"
 )
 
+// ErrVerifierUnavailable: Authentication cannot say now whether a token is valid (ADR-0229 §2). The
+// request is refused all the same, but its token is not said to be invalid.
+var ErrVerifierUnavailable = errors.New("the token cannot be checked now")
+
 // TokenVerifier is the port to Authentication's token verification
 // (docs/api/grpc/README.md's RequestContext.actor_user_id/actor_roles are resolved from
 // this — the Gateway trusts only this, never a client's own claims).
+//
+// ErrVerifierUnavailable says the answer is not known, never that the token is refused.
 type TokenVerifier interface {
 	VerifyToken(ctx context.Context, token string) (userID, username string, roles []string, err error)
 }

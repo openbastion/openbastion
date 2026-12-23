@@ -109,7 +109,7 @@ Le diagramme est une vue conceptuelle des responsabilités. Les flèches ne cons
 | GAP-018 | Mot de passe seul vers les cibles SSH | Pas de certificat signé par session | Secret statique à faire tourner | ADR-0226 proposé |
 | GAP-019 | Pas d'export SIEM général | Outbox limitée aux webhooks d'alerte | Corrélation impossible, perte non détectable côté SIEM | ADR-0227 proposé |
 | GAP-020 | Pas de politique de commande | Commandes enregistrées et cherchables, ni filtrées ni mises en revue | Aucun frein aux commandes destructives, pas de quatre yeux | ADR-0228 proposé |
-| GAP-021 | Utilisateurs créés par la CLI seulement ; aucune commande ne les désactive | `roles TEXT[]` ; `disabled_at` ignoré par la connexion par mot de passe, LDAP et OIDC et par la vérification du jeton. Le mapping des groupes vers les rôles existe (`role_map_file`), contrairement à la première version de cette ligne | Un compte désactivé en base se connecte encore ; un groupe retiré à l'IdP n'a d'effet qu'à la connexion suivante | [ADR-0229](../adr/0229-un-utilisateur-se-desactive-et-ses-roles-se-reverifient-tant-que-son-jeton-vit.md) accepté, mise en œuvre non commencée ; complète GAP-010 |
+| GAP-021 | Utilisateurs gérés par la CLI seulement ; l'annuaire n'est pas relu entre deux connexions | `user disable`, `enable` et `set-roles` livrés (ADR-0229 (a)) : refus à chaque connexion et à chaque requête. Le mapping des groupes vers les rôles existe (`role_map_file`), contrairement à la première version de cette ligne | Un groupe retiré à l'IdP n'a d'effet qu'à la connexion suivante ; un administrateur connaît le mot de passe qu'il crée | [ADR-0229](../adr/0229-un-utilisateur-se-desactive-et-ses-roles-se-reverifient-tant-que-son-jeton-vit.md) accepté, incrément (a) livré ; complète GAP-010 |
 
 ## 4. Dépendances et ordre de résolution
 
@@ -286,7 +286,7 @@ Rédigé : [ADR-0223](../adr/0223-une-session-ouverte-est-reevaluee-et-coupee-qu
 - `connect` et l'approbation ne revérifient pas le droit du demandeur : ils sont couverts aussi ;
 - le balayage se livre d'abord, les événements ensuite, sur mesure ;
 - une panne de l'audit ne retarde pas une coupure (ADR-0017), et une réévaluation positive n'écrit rien à l'audit ;
-- aucune commande ne désactive un utilisateur aujourd'hui : ce cas dépend de GAP-021.
+- la désactivation d'un utilisateur est venue après, avec l'incrément (a) d'ADR-0229 (GAP-021).
 
 ### [ADR-0224](../adr/0224-plusieurs-sessions-actives-se-terminent-en-un-geste-avec-un-motif.md) (accepté le 23 décembre 2026) — Plusieurs sessions actives se terminent en un geste, avec un motif et un résultat par session
 
@@ -318,7 +318,7 @@ L'ADR fait foi. Par rapport à ce qui était proposé ici :
 
 ### [ADR-0229](../adr/0229-un-utilisateur-se-desactive-et-ses-roles-se-reverifient-tant-que-son-jeton-vit.md) (accepté le 23 décembre 2026) — Un utilisateur se crée, change de rôles et se désactive par l'API publique
 
-- **Contexte.** GAP-021. La rédaction a montré qu'un compte désactivé peut encore se connecter.
+- **Contexte.** GAP-021. La rédaction a montré qu'un compte désactivé pouvait encore se connecter ; l'incrément (a), livré, le ferme.
 - **Décision.** Refus partout, y compris pour un jeton déjà émis ; routes publiques avec un droit par rôle, second facteur pour ce qui donne un accès, audit ; annuaire LDAP relu toutes les 15 minutes ; suppression logique ; la CLI reste l'amorçage et le secours.
 - **Écart de l'ADR rédigé.** Pas de table de groupes : les tables de groupes vers rôles existent déjà par fournisseur, et un groupe local ferait double emploi avec un rôle. Un compte OIDC n'est pas relu entre deux connexions.
 

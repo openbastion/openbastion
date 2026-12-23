@@ -23,8 +23,8 @@ type PasswordHasher interface {
 // struct, so this layer stays independent of how infrastructure encodes
 // a token on the wire (see infrastructure.TokenIssuer's doc comment).
 type TokenIssuer interface {
-	Issue(userID, username string, roles []string, expiresAt time.Time) (token string, err error)
-	Verify(token string) (userID, username string, roles []string, expiresAt time.Time, err error)
+	Issue(userID, username string, roles []string, epoch int64, expiresAt time.Time) (token string, err error)
+	Verify(token string) (userID, username string, roles []string, epoch int64, expiresAt time.Time, err error)
 }
 
 var ErrInvalidCredentials = errors.New("invalid username or password")
@@ -76,6 +76,9 @@ type AuthenticationService struct {
 	// ADR-0179: an existing session may approve a number-matched login.
 	loginApprovals      domain.LoginApprovalRepository
 	pushApprovalEnabled bool
+
+	// ADR-0229: the state and the roles of the accounts, and the audit events owed.
+	admin domain.UserAdministrationRepository
 }
 
 // WithClock replaces the clock; for tests.
@@ -93,23 +96,6 @@ func (s *AuthenticationService) clock() time.Time {
 
 func NewAuthenticationService(users domain.UserRepository, hasher PasswordHasher, tokens TokenIssuer, ttl time.Duration) *AuthenticationService {
 	return &AuthenticationService{users: users, hasher: hasher, tokens: tokens, ttl: ttl}
-}
-
-// CreateUser onboards a local account. Real deployments delegate identity
-// to LDAP/AD/Entra ID/OIDC/SAML or SCIM provisioning (docs/architecture/system-overview.md); MVP
-// scope is OIDC-or-local (docs/roadmap.md §2) — this covers the local half, which
-// this sandbox exercises directly since no external OIDC provider is
-// reachable here either.
-func (s *AuthenticationService) CreateUser(ctx context.Context, username, displayName, password string, roles []string) (*domain.User, error) {
-	hash, err := s.hasher.Hash(password)
-	if err != nil {
-		return nil, err
-	}
-	u := &domain.User{ID: randomID("user"), Username: username, DisplayName: displayName, PasswordHash: hash, Roles: roles, IdentitySource: domain.SourceLocal}
-	if err := s.users.Create(ctx, u); err != nil {
-		return nil, err
-	}
-	return u, nil
 }
 
 // Login implements POST /auth/login (docs/api/rest/openapi.yaml). It returns the same
@@ -148,16 +134,12 @@ func (s *AuthenticationService) LoginWithTrustedDevice(ctx context.Context, user
 		return "", 0, s.refuse(ctx, domain.SourceLocal, username, u.Username, ErrInvalidCredentials)
 	}
 	// A role that requires the second factor: a challenge, not a token (ADR-0062).
-	return s.tokenOrChallengeWithTrustedDevice(ctx, u, u.Roles, domain.SourceLocal, u.Username, trustedCookie)
-}
-
-// VerifyToken is what the API Gateway calls on every authenticated
-// request to resolve the caller's identity — the Gateway trusts only
-// this, never anything a client claims about itself in a request body
-// (docs/api/grpc/README.md §2, RequestContext.actor_user_id/actor_roles).
-func (s *AuthenticationService) VerifyToken(ctx context.Context, token string) (userID, username string, roles []string, err error) {
-	userID, username, roles, _, err = s.tokens.Verify(token)
-	return userID, username, roles, err
+	token, expiresIn, err = s.tokenOrChallengeWithTrustedDevice(ctx, u, u.Roles, domain.SourceLocal, u.Username, trustedCookie)
+	if errors.Is(err, ErrAccountDisabled) { // answered and counted as a wrong password (ADR-0229 §1)
+		s.refused(ctx, username, becauseDisabled(s.loginDetails(domain.SourceLocal, "")))
+		return "", 0, s.refuse(ctx, domain.SourceLocal, username, u.Username, ErrInvalidCredentials)
+	}
+	return token, expiresIn, err
 }
 
 func randomID(prefix string) string {

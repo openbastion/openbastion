@@ -35,7 +35,7 @@ func lockedTrusted(t *testing.T) (w lockedWorld, rootCookie, otherCookie string)
 	if err := w.svc.WithTrustedDevices(w.store, 7); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := w.svc.CreateUser(ctx, "admin2", "Admin 2", "admin2-pass", []string{"platform-admin"}); err != nil {
+	if _, err := w.svc.CreateUser(ctx, "admin-cli", "admin2", "Admin 2", "admin2-pass", []string{"platform-admin"}); err != nil {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"root", "admin2"} {
@@ -75,7 +75,7 @@ func TestLockThroughTrustedDevice_TheRightPasswordWithTheAccountsDevicePasses(t 
 	if err != nil || token == "" {
 		t.Fatalf("the holder with their trusted device: %v", err)
 	}
-	if _, username, _, _, err := w.tokens.Verify(token); err != nil || username != "root" {
+	if _, username, _, _, _, err := w.tokens.Verify(token); err != nil || username != "root" {
 		t.Fatalf("the token: %s %v", username, err)
 	}
 	if !strings.Contains(w.audit.actions(), application.ActionLogin+":") {
