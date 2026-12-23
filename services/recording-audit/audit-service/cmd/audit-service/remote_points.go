@@ -31,11 +31,13 @@ type remotePointConfig struct {
 	interval time.Duration
 	days     uint
 	store    *objectlock.Store
+	archives *objectlock.Store // the same bucket
 	signer   *transit.Client
 }
 
 // remotePointConfigFrom reads the configuration (ADR-0230 §10): all of it, or none (nil, nil).
-func remotePointConfigFrom(getenv func(string) string, creds *mtls.Credentials) (*remotePointConfig, error) {
+// retentionMonths is how long the events stay in the database, 0 when nothing leaves it.
+func remotePointConfigFrom(getenv func(string) string, creds *mtls.Credentials, retentionMonths int) (*remotePointConfig, error) {
 	required := []string{"AUDIT_POINT_KEYS_FILE", "S3_ENDPOINT", "S3_BUCKET", "S3_ACCESS_KEY", "S3_SECRET_KEY", "S3_RETENTION_DAYS", "TRANSIT_ADDR", "TRANSIT_KEY"}
 	optional := []string{"AUDIT_POINT_INTERVAL_SECONDS", "S3_CA_FILE", "S3_TLS_SERVICE", "S3_ALLOW_HTTP", "TRANSIT_TOKEN_FILE",
 		"TRANSIT_ROLE_ID_FILE", "TRANSIT_SECRET_ID_FILE", "TRANSIT_APPROLE_MOUNT", "TRANSIT_MOUNT", "TRANSIT_CA_FILE"}
@@ -72,6 +74,10 @@ func remotePointConfigFrom(getenv func(string) string, creds *mtls.Credentials) 
 		return nil, errors.New("S3_RETENTION_DAYS must be a number of days between 1 and 36500")
 	}
 	c.days = uint(days)
+	// A point must outlive the event it names in the database (ADR-0230 §10).
+	if need := uint(31 * (retentionMonths + 1)); retentionMonths > 0 && c.days < need {
+		return nil, fmt.Errorf("S3_RETENTION_DAYS must be at least %d with AUDIT_RETENTION_MONTHS=%d (a month more), got %d", need, retentionMonths, c.days)
+	}
 	allowHTTP := false
 	if v := getenv("S3_ALLOW_HTTP"); v != "" {
 		if allowHTTP, err = strconv.ParseBool(v); err != nil {
@@ -93,13 +99,17 @@ func remotePointConfigFrom(getenv func(string) string, creds *mtls.Credentials) 
 	if c.store, err = objectlock.New(s3); err != nil {
 		return nil, err
 	}
+	s3.ValidKey, s3.MaxObjectBytes = infrastructure.ValidArchiveKey, infrastructure.MaxArchiveBytes
+	if c.archives, err = objectlock.New(s3); err != nil {
+		return nil, err
+	}
 	return c, c.store.RequireDefaultRetention(c.days)
 }
 
 // configureRemotePoints publishes signed checkpoints of the chain if they are configured, and says
 // so either way. Neither the storage nor Transit is called here: a failure of theirs stops no event.
-func configureRemotePoints(svc *application.AuditService, creds *mtls.Credentials, archiving bool) bool {
-	c, err := remotePointConfigFrom(os.Getenv, creds)
+func configureRemotePoints(svc *application.AuditService, creds *mtls.Credentials, retentionMonths int) bool {
+	c, err := remotePointConfigFrom(os.Getenv, creds, retentionMonths)
 	if err != nil {
 		log.Fatalf("audit-service: signed checkpoints: %v — refusing to start", err)
 	}
@@ -107,12 +117,7 @@ func configureRemotePoints(svc *application.AuditService, creds *mtls.Credential
 		log.Printf("audit-service: no signed checkpoint off this host (AUDIT_POINT_KEYS_FILE unset): whoever writes both the database and the anchor file can cut the end of the chain unseen")
 		return false
 	}
-	if archiving {
-		// The event of the last checkpoint would leave the database with its month, and the chain
-		// read as cut: no signed checkpoint covers an archive yet.
-		log.Fatalf("audit-service: signed checkpoints (AUDIT_POINT_KEYS_FILE) and AUDIT_ARCHIVE_DIR do not work together yet: archives are not signed (ADR-0230) — refusing to start")
-	}
-	svc.WithRemotePoints(infrastructure.S3PointStore{Store: c.store}, c.signer, func() (domain.PointKeys, error) {
+	svc.WithRemotePoints(infrastructure.S3PointStore{Store: c.store, Archives: c.archives}, c.signer, func() (domain.PointKeys, error) {
 		return infrastructure.ReadPointKeys(c.keysFile)
 	})
 	logf := func(f string, a ...any) { log.Printf("audit-service: "+f, a...) }
@@ -121,6 +126,9 @@ func configureRemotePoints(svc *application.AuditService, creds *mtls.Credential
 	go publishEvery(svc, c.interval)
 	log.Printf("audit-service: the head of the chain is signed by %s at %s and kept in bucket %q for %d days, every %s (checked by verify-chain and verify-checkpoints)",
 		c.signer.KeyID(), c.signer.Where(), c.store.Bucket(), c.days, c.interval)
+	if retentionMonths > 0 {
+		log.Printf("audit-service: a month leaves the database only once its archive is copied to that bucket and signed")
+	}
 	return true
 }
 

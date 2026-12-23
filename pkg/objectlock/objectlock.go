@@ -185,7 +185,8 @@ func (s *Store) Put(ctx context.Context, key string, data []byte) (string, error
 		return "", errors.New("invalid S3 object")
 	}
 	info, err := s.client.PutObject(ctx, s.bucket, key, bytes.NewReader(data), int64(len(data)),
-		minio.PutObjectOptions{ContentType: "application/octet-stream"})
+		// In one request whatever the size: one write is one version, and a failure leaves no parts.
+		minio.PutObjectOptions{ContentType: "application/octet-stream", DisableMultipart: true})
 	if err != nil {
 		return "", fmt.Errorf("putting S3 object: %w", err)
 	}

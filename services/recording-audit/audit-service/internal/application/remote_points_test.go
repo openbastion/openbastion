@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -21,29 +22,49 @@ import (
 // memoryPoints keeps every version, as the bucket does.
 type memoryPoints struct {
 	objects  map[uint64][][]byte
+	archives map[string][][]byte
 	err      error // every call
 	readyErr error
 	putErr   error
 	lose     bool // the write is done, its answer is lost
 	puts     int
+	copies   int
+	keepErr  error
 }
 
 func (m *memoryPoints) Ready(context.Context) error { return errors.Join(m.err, m.readyErr) }
 
-func (m *memoryPoints) Sequences(context.Context) ([]uint64, error) {
-	var out []uint64
-	for n := range m.objects {
-		out = append(out, n)
+func (m *memoryPoints) Sequences(context.Context) (all, archives []uint64, err error) {
+	for n, versions := range m.objects {
+		all = append(all, n)
+		if slices.ContainsFunc(versions, func(v []byte) bool { return bytes.Contains(v, []byte(`"kind":"archive"`)) }) {
+			archives = append(archives, n)
+		}
 	}
-	slices.Sort(out)
-	return out, m.err
+	slices.Sort(all)
+	slices.Sort(archives)
+	return all, archives, m.err
+}
+
+func (m *memoryPoints) KeepArchive(_ context.Context, name string, content []byte) error {
+	if err := errors.Join(m.err, m.keepErr); err != nil {
+		return err
+	}
+	if m.archives == nil {
+		m.archives = map[string][][]byte{}
+	}
+	if !slices.ContainsFunc(m.archives[name], func(v []byte) bool { return bytes.Equal(v, content) }) {
+		m.copies++
+		m.archives[name] = append(m.archives[name], content)
+	}
+	return nil
 }
 
 func (m *memoryPoints) Versions(_ context.Context, n uint64) ([][]byte, error) {
 	return m.objects[n], m.err
 }
 
-func (m *memoryPoints) Put(_ context.Context, n uint64, content []byte) error {
+func (m *memoryPoints) Put(_ context.Context, n uint64, _ bool, content []byte) error {
 	if err := errors.Join(m.err, m.putErr); err != nil {
 		return err
 	}
@@ -61,6 +82,7 @@ func (m *memoryPoints) clone() *memoryPoints {
 	for n, v := range m.objects {
 		c.objects[n] = slices.Clone(v)
 	}
+	c.archives = maps.Clone(m.archives)
 	return c
 }
 
@@ -186,10 +208,10 @@ func TestSignedPoints_BetrayAChainRewrittenWithTheRealKey(t *testing.T) {
 	mustRefuse(t, "verify-chain", c.svc.VerifyChain(ctx), domain.ErrRemotePointsDisagree, "was rewritten")
 	_, err := c.svc.PublishRemotePoint(ctx)
 	mustRefuse(t, "publishing", err, domain.ErrRemotePointsDisagree, "was rewritten")
-	if _, err := VerifyRemotePoints(ctx, c.points, c.ring.public(), nil); err != nil {
+	if _, err := VerifyRemotePoints(ctx, c.points, nil, c.ring.public(), nil); err != nil {
 		t.Fatalf("the series alone is intact: %v", err)
 	}
-	_, err = VerifyRemotePoints(ctx, c.points, c.ring.public(), c.store)
+	_, err = VerifyRemotePoints(ctx, c.points, nil, c.ring.public(), c.store)
 	mustRefuse(t, "the offline verifier, with the database", err, domain.ErrRemotePointsDisagree, "was rewritten")
 }
 
@@ -247,7 +269,7 @@ func TestSignedPoints_AnOutageStopsNoEvent_AndLeavesNoHole(t *testing.T) {
 	emitN(t, c.svc, 1)
 	c.publish(t, true) // the one that could not be stored
 	c.publish(t, true) // the head since
-	if s, err := VerifyRemotePoints(ctx, c.points, c.ring.public(), c.store); err != nil || s.Count != 3 {
+	if s, err := VerifyRemotePoints(ctx, c.points, nil, c.ring.public(), c.store); err != nil || s.Count != 3 {
 		t.Fatalf("the series after the outages: %+v, %v; want 3 points", s, err)
 	}
 }
@@ -295,7 +317,7 @@ func TestSignedPoints_WhatIsNotSignedNeitherStopsNorEntersTheSeries(t *testing.T
 	if last.Sequence != 2 || ignored != 7 { // numbers 7, 2 and 1 at start, then 2 again
 		t.Fatalf("last %+v, %d ignored; want number 2, and 7", last, ignored)
 	}
-	s, err := VerifyRemotePoints(ctx, c.points, c.ring.public(), c.store)
+	s, err := VerifyRemotePoints(ctx, c.points, nil, c.ring.public(), c.store)
 	if err != nil || s.Count != 2 || s.Ignored != 5 || s.First.Sequence != 1 || s.Last.Sequence != 2 {
 		t.Fatalf("%+v, %v; want 2 points, 5 objects ignored", s, err)
 	}
@@ -327,7 +349,7 @@ func TestSignedPoints_TwoSignedUnderOneNumber_IsForGood(t *testing.T) {
 	mustRefuse(t, "at start", c.svc.VerifyChain(ctx), domain.ErrRemotePointsDisagree, "both signed")
 	_, err := c.svc.verifiedRetained(ctx) // what the reports and the journal read
 	mustRefuse(t, "a report", err, domain.ErrRemotePointsDisagree, "both signed")
-	_, err = VerifyRemotePoints(ctx, c.points, c.ring.public(), nil)
+	_, err = VerifyRemotePoints(ctx, c.points, nil, c.ring.public(), nil)
 	mustRefuse(t, "offline", err, domain.ErrRemotePointsDisagree, "both signed")
 }
 
@@ -345,7 +367,7 @@ func TestSignedPoints_TheFileOfPublicKeysDecides(t *testing.T) {
 	}
 	c.svc.remote.keys = c.ring.keys // exported while the service runs
 	c.publish(t, true)
-	if s, err := VerifyRemotePoints(ctx, c.points, c.ring.public(), c.store); err != nil || s.Count != 2 {
+	if s, err := VerifyRemotePoints(ctx, c.points, nil, c.ring.public(), c.store); err != nil || s.Count != 2 {
 		t.Fatalf("points of two versions: %+v, %v", s, err)
 	}
 	// A key that is not the signer's.
@@ -401,25 +423,25 @@ func TestVerifyRemotePoints_RefusesASeriesThatIsNotWhole(t *testing.T) {
 	} {
 		m := c.points.clone()
 		a.attack(m)
-		if s, err := VerifyRemotePoints(ctx, m, c.ring.public(), nil); err == nil || !strings.Contains(err.Error(), a.want) {
+		if s, err := VerifyRemotePoints(ctx, m, nil, c.ring.public(), nil); err == nil || !strings.Contains(err.Error(), a.want) {
 			t.Errorf("%s: %+v, %v; want a refusal with %q", name, s, err, a.want)
 		}
 	}
-	if s, err := VerifyRemotePoints(ctx, c.points, c.ring.public(), c.store); err != nil || s.Count != 4 {
+	if s, err := VerifyRemotePoints(ctx, c.points, nil, c.ring.public(), c.store); err != nil || s.Count != 4 {
 		t.Fatalf("the untouched series: %+v, %v", s, err)
 	}
 	// The first points, once their retention ended: verified from what is there, and said.
 	late := c.points.clone()
 	delete(late.objects, 1)
-	if s, err := VerifyRemotePoints(ctx, late, c.ring.public(), c.store); err != nil || s.Count != 3 || s.First.Sequence != 2 {
+	if s, err := VerifyRemotePoints(ctx, late, nil, c.ring.public(), c.store); err != nil || s.Count != 3 || s.First.Sequence != 2 {
 		t.Fatalf("a series that starts at 2: %+v, %v", s, err)
 	}
 	resign(late, c.ring, 2, func(p *domain.RemotePoint) { p.Previous = nil })
-	if _, err := VerifyRemotePoints(ctx, late, c.ring.public(), nil); err == nil || !strings.Contains(err.Error(), "2 does not follow") {
+	if _, err := VerifyRemotePoints(ctx, late, nil, c.ring.public(), nil); err == nil || !strings.Contains(err.Error(), "2 does not follow") {
 		t.Fatalf("a point 2 that names no point before it: %v", err)
 	}
 	c.store.keep = 3
-	_, err := VerifyRemotePoints(ctx, c.points, c.ring.public(), c.store)
+	_, err := VerifyRemotePoints(ctx, c.points, nil, c.ring.public(), c.store)
 	mustRefuse(t, "the last event gone from the database", err, domain.ErrRemotePointsDisagree, "not in the chain")
 }
 

@@ -1,6 +1,6 @@
 # ADR-0230 — Les points de contrôle et les archives d'audit sont signés par Transit et copiés dans un stockage verrouillé
 
-**Statut** `Accepté` · 23 décembre 2026 · accepté par le propriétaire du projet le même jour (« Accepter ADR-0230 »), avec les quatre propositions en fin de document. Mise en œuvre commencée le même jour : fondations, puis **points `head` signés et publiés, relus par `verify-chain` et par `verify-checkpoints`**. Les archives ne sont pas encore copiées (points 4 et 11, et la sorte `archive`) : voir « Mise en œuvre » en fin de document.
+**Statut** `Accepté` · 23 décembre 2026 · accepté par le propriétaire du projet le même jour (« Accepter ADR-0230 »), avec les quatre propositions en fin de document. **Mis en œuvre le même jour** : fondations, points `head`, puis archives copiées et signées. Voir « Mise en œuvre » en fin de document.
 
 **Contexte** — GAP-005. ADR-0219 verrouille les enregistrements vidéo et exclut les archives d'audit et le fichier d'ancres. Pour ceux-là, ADR-0028 et ADR-0032 demandent un support en ajout seul, sans le fournir.
 
@@ -127,7 +127,7 @@ sequenceDiagram
 
 Choix faits en codant, tous renversables :
 
-- **Avec les archives (`AUDIT_ARCHIVE_DIR`), le service refuse de démarrer**, tant que la sorte `archive` n'existe pas. Sinon l'événement du dernier point quitterait la base avec son mois, et la chaîne se lirait comme coupée.
+- ~~**Avec les archives (`AUDIT_ARCHIVE_DIR`), le service refuse de démarrer**, tant que la sorte `archive` n'existe pas. Sinon l'événement du dernier point quitterait la base avec son mois, et la chaîne se lirait comme coupée.~~ Levé le même jour, section suivante.
 - **Après un redémarrage**, la tête vient de la base : elle n'est signée que si toute la chaîne se vérifie.
 - **Tant que la série n'a pas pu être relue**, seul `verify-chain` répond `503`. Les rapports et le journal répondent, comparés aux seules ancres locales : le point de contrôle d'un enregistrement s'écrit après la même vérification, et le point 5 interdit qu'une panne de S3 l'arrête.
 - **Un bucket dont aucun point n'est vérifiable, mais où l'un nomme une version de clé absente du fichier**, bloque la publication : une série neuve signerait d'autres points sous les mêmes numéros. Un objet qui n'est pas un point ne bloque rien.
@@ -136,3 +136,19 @@ Choix faits en codant, tous renversables :
 - **Un inventaire porte sur un million de versions au plus** : 9 ans à 300 s, 1,9 an à 60 s. Au-delà, il faut un nouveau bucket ; les événements s'écrivent toujours, `verify-chain` répond `503`.
 
 Mesuré le même jour, dans le conteneur de développement : vérifier une année de points (105 120, en mémoire, sans base) prend 6,8 s ; un point occupe 373 octets.
+
+**Mise en œuvre — archives (23 décembre 2026)**
+
+Choix faits en codant, tous renversables :
+
+- **Un point `archive` dit si tous les points de tête d'avant nomment des événements archivés** (`heads_archived`, signé). C'est ce qui permet au point 6 de distinguer, sans relire d'archive, un événement parti avec son mois d'un événement effacé.
+- **Le point se nomme `<numéro>.archive.json`**, pour retrouver la dernière archive au démarrage sans relire des mois de têtes. Le nom n'est qu'un indice : seul ce qui est signé dit la sorte. L'archive est copiée sous `archives/v1/audit-AAAA-MM.jsonl`.
+- **Si la dernière archive signée n'est plus en base, le fichier d'ancres doit porter son point de contrôle**, sinon `409`. Vider ensemble la base et le fichier d'ancres se voit donc, même quand plus aucune tête signée n'est en base.
+- **Une copie déjà présente avec les mêmes octets n'est pas réécrite** : chaque version occupe le bucket jusqu'à son échéance. Une archive s'envoie en une seule requête.
+- **`S3_RETENTION_DAYS` doit valoir au moins 31 × (`AUDIT_RETENTION_MONTHS` + 1)** : un mois compté à 31 jours.
+- **À l'activation**, les plus anciennes archives peuvent manquer (fin de durée légale). Une archive absente après une archive présente ou déjà signée arrête tout. Aucune n'est copiée avant que toutes soient vérifiées.
+- **Points coupés, puis remis, avec un mois archivé entre les deux** : `verify-chain` peut répondre `409` jusqu'à ce que ces archives soient signées, au premier passage qui suit le démarrage.
+
+Vérifié : l'arrêt avant et après chacune des douze étapes de deux archivages, en mémoire ; sur processus réels et PostgreSQL, `SIGKILL` pendant la copie et pendant le dépôt du point, réponse perdue comprise ; stockage puis Transit arrêtés. Aucun mois ne quitte la base, et la reprise ne laisse ni trou ni doublon.
+
+Mesuré le même jour, dans le conteneur de développement, face à un serveur S3 factice sur la même machine : un point `head` prend 1,3 ms (médiane de 200 ; 2,2 ms au 95e centile), signature locale et PostgreSQL compris ; une archive de 254 Mio (585 000 événements) est copiée et relue en 0,8 s, et vérifiée hors ligne en 3,4 s. Ces durées ne comptent ni réseau ni Transit.

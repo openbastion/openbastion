@@ -23,7 +23,7 @@ func newVerifyCheckpointsCommand() *cobra.Command {
 	var dir, keys string
 	cmd := &cobra.Command{
 		Use:          "verify-checkpoints",
-		Short:        "Vérifie hors ligne les points de contrôle signés de la chaîne d'audit, sans secret (ADR-0230)",
+		Short:        "Vérifie hors ligne les points de contrôle signés et les archives de la chaîne d'audit, sans secret (ADR-0230)",
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -59,7 +59,7 @@ func verifyCheckpoints(cmd *cobra.Command, out io.Writer, getenv func(string) st
 		defer db.Close()
 		events = db
 	}
-	series, err := application.VerifyRemotePoints(cmd.Context(), points, keys, events)
+	series, err := application.VerifyRemotePoints(cmd.Context(), points, points, keys, events)
 	if err != nil {
 		return err
 	}
@@ -69,8 +69,14 @@ func verifyCheckpoints(cmd *cobra.Command, out io.Writer, getenv func(string) st
 	if first.Sequence > 1 {
 		fmt.Fprintf(out, "WARNING: checkpoints 1 to %d are not in this copy: expired, or taken out of it\n", first.Sequence-1)
 	}
+	for _, a := range series.Archives {
+		fmt.Fprintf(out, "signed: archive %s, %d events, %s … %s, sha256 %x\n", a.Archive, a.Count, a.FirstID, a.LastID, a.SHA256)
+	}
+	if series.Archived > 0 {
+		fmt.Fprintf(out, "archives: the events of %d checkpoints are there with the signed hash\n", series.Archived)
+	}
 	if events != nil {
-		fmt.Fprintf(out, "database: the %d events they name are there with the signed hash\n", series.Count)
+		fmt.Fprintf(out, "database: the events of the %d other checkpoints are there with the signed hash\n", series.Count-len(series.Archives)-series.Archived)
 	} else {
 		fmt.Fprintln(out, "database: NOT compared (DATABASE_URL not set)")
 	}
