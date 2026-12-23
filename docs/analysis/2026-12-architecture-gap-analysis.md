@@ -103,7 +103,7 @@ Le diagramme est une vue conceptuelle des responsabilités. Les flèches ne cons
 | GAP-012 | Frontend benchmark à formaliser | UI React/TypeScript et tokens existants | Réécriture visuelle inutile ou incohérence UX | Benchmark des parcours, pas des copies d'écran |
 | ~~GAP-013~~ | ~~Connexion de session sans garde d'adresse~~ : fermé, `pkg/targetdial` | `net.Dial` / `DialContext` directs : SSH (`ssh_server.go:148`, `ssh_terminal.go:180`, `ssh_sftp.go:150`), RDP (`pkg/rdp/transport.go:99`), VNC (`pkg/vnc/client.go:128`) ; seul `ssh_tunnel.go` refuse boucle locale et lien local | Un compte dont l'hôte résout vers `127.0.0.1`, `169.254.169.254` ou un service interne fait du proxy un pivot réseau ; l'épinglage (ADR-0039) bloque l'envoi du secret, pas l'ouverture de la socket | ADR-0222 mis en œuvre |
 | ~~GAP-014~~ | ~~Aucune réévaluation des sessions ouvertes~~ : fermé par un balayage | Relevé avant : le Broker décidait à l'ouverture ; aucune route d'invalidation, aucun vérificateur périodique | Un droit retiré, un utilisateur verrouillé ou un compte désactivé laisse la session vivre jusqu'à son expiration | ADR-0223, incrément (a) mis en œuvre ; reste l'incrément (b), les événements |
-| GAP-015 | Pas de terminaison groupée des sessions actives | La liste réelle existe (`GET /sessions/search`, ADR-0198) ; l'écran simulé qui la doublait est supprimé depuis le 23 décembre 2026 (ADR-0195) | Terminaison au cas par cas | ADR-0224 proposé |
+| GAP-015 | Pas de terminaison groupée des sessions actives | La liste réelle existe (`GET /sessions/search`, ADR-0198) ; l'écran simulé qui la doublait est supprimé depuis le 23 décembre 2026 (ADR-0195) | Terminaison au cas par cas | [ADR-0224](../adr/0224-plusieurs-sessions-actives-se-terminent-en-un-geste-avec-un-motif.md) accepté, à mettre en œuvre |
 | GAP-016 | ~~Journal d'audit non lisible depuis l'Admin UI~~ (fermé) | `/audit/events` est servi par la Gateway et lu par l'onglet Journal de l'Admin UI depuis le 23 décembre 2026 (ADR-0212) | Aucun | Mis en œuvre |
 | GAP-017 | Pas d'explication ni de simulation de décision | Le PDP rend allow/deny sans la politique décisive | Support et revue d'accès à l'aveugle | ADR-0225 proposé, en aval de GAP-006 |
 | GAP-018 | Mot de passe seul vers les cibles SSH | Pas de certificat signé par session | Secret statique à faire tourner | ADR-0226 proposé |
@@ -253,7 +253,7 @@ Les lots sont une proposition de séquencement et ne changent aucun jalon exista
 
 ## 8. Compléments du 22 décembre 2026 : propositions d'ADR
 
-Ces propositions résultent d'une seconde lecture des neuf dépôts, à des commits fixés (voir [`2026-12-reference-audit.md`](2026-12-reference-audit.md), section 10), confrontée au `main` du 22 décembre 2026. Les numéros d'origine (0221 à 0229) ont été décalés d'un rang le même jour, ADR-0221 étant pris par la restauration vidéo. **[ADR-0222](../adr/0222-toute-connexion-vers-une-cible-passe-par-une-garde-d-adresse-commune.md) et [ADR-0223](../adr/0223-une-session-ouverte-est-reevaluee-et-coupee-quand-son-droit-disparait.md) ont été acceptés par le propriétaire le 22 décembre 2026, mise en œuvre non commencée** ; les numéros 0224 à 0230 restent provisoires. Un ADR proposé n'autorise aucune implémentation.
+Ces propositions résultent d'une seconde lecture des neuf dépôts, à des commits fixés (voir [`2026-12-reference-audit.md`](2026-12-reference-audit.md), section 10), confrontée au `main` du 22 décembre 2026. Les numéros d'origine (0221 à 0229) ont été décalés d'un rang le même jour, ADR-0221 étant pris par la restauration vidéo. **[ADR-0222](../adr/0222-toute-connexion-vers-une-cible-passe-par-une-garde-d-adresse-commune.md) et [ADR-0223](../adr/0223-une-session-ouverte-est-reevaluee-et-coupee-quand-son-droit-disparait.md) ont été acceptés par le propriétaire le 22 décembre 2026, mise en œuvre non commencée** ; ADR-0224 a été accepté le 23 décembre 2026 ; les numéros 0225 à 0230 restent provisoires. Un ADR proposé n'autorise aucune implémentation.
 
 ```mermaid
 flowchart LR
@@ -288,9 +288,13 @@ Rédigé : [ADR-0223](../adr/0223-une-session-ouverte-est-reevaluee-et-coupee-qu
 - une panne de l'audit ne retarde pas une coupure (ADR-0017), et une réévaluation positive n'écrit rien à l'audit ;
 - aucune commande ne désactive un utilisateur aujourd'hui : ce cas dépend de GAP-021.
 
-### ADR-0224 (proposé) — La liste des sessions actives est une lecture autorisée du Broker ; la terminaison groupée exige un motif
+### [ADR-0224](../adr/0224-plusieurs-sessions-actives-se-terminent-en-un-geste-avec-un-motif.md) (accepté le 23 décembre 2026) — Plusieurs sessions actives se terminent en un geste, avec un motif et un résultat par session
 
-- **Décision.** `GET /sessions?status=active` (additif, paginé) rend les sessions que l'appelant peut voir. *(23 décembre 2026 : cette liste existe déjà par `GET /sessions/search`, et ADR-0198 a écarté une seconde route ; à retirer de l'ADR.)* `POST /sessions/terminate` prend au plus 50 identifiants et un motif obligatoire, sous budget d'actions (ADR-0016). Chaque session est autorisée et auditée individuellement avant l'ordre au proxy. L'onglet simulé est retiré (fait, ADR-0195).
+L'ADR fait foi. Par rapport à ce qui était proposé ici :
+
+- pas de seconde liste : `GET /sessions/search` la donne déjà (ADR-0198) ;
+- l'audit s'écrit après la coupure, pas avant (ADR-0017) ;
+- le budget, non chiffré jusque-là : un jeton par tranche de 10 sessions entamée.
 
 ### ADR-0225 (proposé) — Le PDP explique ses décisions et simule une politique sans la publier
 
