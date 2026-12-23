@@ -7868,3 +7868,9 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Trouvé en écrivant le test, corrigé à part** : quand une session réclamée ne se vérifiait plus contre sa tête d'audit (ADR-0116 §6, ligne altérée ou ramenée en arrière), `writeOverdue` appelait une fonction de journal que rien n'initialisait. Le Broker paniquait, et recommençait après chaque redémarrage, la réclamation n'étant pas soldée. `NewSessionBrokerService` journalise maintenant par défaut ; un test rouge (panique) avant la correction.
 - **Limite** : les faux audits des autres services et ceux des autres tests du Broker acceptent toujours toute clé.
 - **Course du test Compose, corrigée ici** (venue avec ADR-0223, vue en CI sur cette branche) : au redémarrage de la pile, un Broker revenu avant Authentication écrit `session.reevaluation_unavailable`, et l'Audit Service ajoute `session.alert.detected` à son rythme, parfois après la lecture que le test attendait en dernier. Le test écarte cette alerte et sa détection, une de chaque au plus. Parcours Compose non rejoué ici, faute de Docker : la CI le fait.
+
+## 23 décembre 2026 — La suite d'intégration PostgreSQL a 25 minutes
+
+- **Constat** : la suite complète avec PostgreSQL prenait 842 s sur `main` et 878 s sur la PR 600, pour une limite de 900 s. Elle l'a dépassée sur la PR 601 (exécution 51262505690), sans test bloqué : celui en cours tournait depuis une seconde.
+- **Changé** : 1500 s dans `postgres.yml` et `make test-integration`. Le reste du job prend environ 9 minutes, sous sa limite de 45.
+- **Non fait** : la suite n'est pas raccourcie. Les parcours `TestPostgresFlow` et `TestScreenFlow` passent deux fois dans ce job, par `make test-postgres` puis par la suite complète (environ 5 minutes).

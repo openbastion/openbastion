@@ -47,3 +47,9 @@ Un client SSH ne reçoit plus le texte de l'erreur réseau (« connection refuse
 - **Les sessions déjà ouvertes sont vérifiées dès le démarrage** du nouveau Broker. Celles dont le droit a disparu depuis leur ouverture sont coupées.
 - Une politique `deny` trop large coupe désormais les sessions en cours en une minute environ. Vérifiez sa portée avant de l'ajouter.
 - La migration `017_session_reevaluations.sql` ajoute une table et ne demande pas de fenêtre de maintenance.
+
+## ADR-0193 — l'alerte de revue break-glass en retard part enfin
+
+L'alerte `session.breakglass_review_overdue` et son webhook `breakglass.review_overdue` n'étaient jamais envoyés : l'Audit Service refusait l'événement. **Au premier démarrage du Session Broker corrigé, toutes les revues déjà en retard sont signalées d'un coup**, une fois chacune. Pour en réduire le nombre, faites les revues en attente avant la mise à jour (Admin UI, Sessions, `Revues d'urgence`).
+
+Les détails de l'événement s'appellent `requested_by`, `approved_by` et `due_hours`.
