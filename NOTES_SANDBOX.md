@@ -7927,8 +7927,22 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
   - processus réels, deux proxys SSH : shells coupés sur les deux, session sans droit gardée ouverte et refus audité, deux lots simultanés, client parti en cours de lot, audit arrêté, proxy arrêté puis revenu, budget épuisé ;
   - 76 mutations, toutes détectées, dont une seulement après correction du test du corps trop grand.
 - **Mesuré** (conteneur cloud, magasins en mémoire, sans connexion ouverte) : 28 et 42 ms pour 50 sessions ; 30,0 s quand une instance du proxy est figée, et rien n'est terminé.
-- **Limites** : pas encore d'écran dans l'Admin UI (point 9). Pendant une mise à jour où la Gateway et l'Audit Service n'ont pas la même version, le journal répond `503`.
+- **Limites** : ~~pas encore d'écran dans l'Admin UI (point 9)~~ (fermé, section suivante). Pendant une mise à jour où la Gateway et l'Audit Service n'ont pas la même version, le journal répond `503`.
 - **Non rejoué ici, faute de Docker** : la pile Compose et le sandbox Base44.
+
+## 23 décembre 2026 — L'Admin UI termine les sessions cochées (ADR-0224, GAP-015 fermé)
+
+- **Livré** : cases à cocher sur la page affichée, confirmation avec motif, un résultat par session ; motif et lot au détail d'un événement du Journal. `AppConfirmDialog` (`@openbastion/ui`) accepte un contenu et un état « pas encore confirmable ».
+- **Corrigé au passage** : à 390 px, l'en-tête masqué « Inspection » de ce tableau élargissait la page de 474 px.
+- **Vérifié** : 37 mutations de l'écran, toutes détectées, dont 3 par le seul compilateur ; deux tests renforcés et deux lignes redondantes retirées grâce à elles ; rendu contrôlé dans Chromium sur des réponses d'API fictives, en 1440 et 390 px.
+- **Limite** : une case est cochable dès que l'appelant peut terminer sur un compte au moins ; un compte non couvert répond « Refusée » après l'envoi.
+- **Non rejoué ici, faute de Docker** : l'écran contre une pile en marche, et les parcours Playwright de `e2e/`.
+
+## 23 décembre 2026 — ADR-0230 accepté (GAP-005)
+
+- **Accepté le même jour, aucun code encore** : points de contrôle signés en Ed25519 par Transit et copiés, avec les archives d'audit, dans un bucket Object Lock Compliance ; vérifiables sans la clé de chaîne.
+- **Mesuré par une sonde non livrée** : tronquer ensemble la base et le fichier d'ancres, sans la clé, passe `verify-chain`, avant comme après un redémarrage. Tronquer la base seule est refusé.
+- **Écart relevé, non corrigé** : la pile déploie SeaweedFS 4.57 depuis le 21 décembre 2026 (Dependabot), mais `test-video-recorder-worm.sh` éprouve encore l'image 4.56. ADR-0219 demande de tester la version réellement déployée : le verrou des vidéos n'est donc pas prouvé sur la 4.57.
 
 ## 23 décembre 2026 — CI de la PR #587 : la purge des sessions en un seul endroit
 

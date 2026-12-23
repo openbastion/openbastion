@@ -22,7 +22,7 @@ Les ADR sont regroupés par domaine. Dans chaque domaine, ils sont rangés dans 
 | 8 | [Proxy SSH](#8-proxy-ssh) | 12 |
 | 9 | [Proxy écran RDP et VNC](#9-proxy-écran-rdp-et-vnc) | 40 |
 | 10 | [Proxy base de données](#10-proxy-base-de-données) | 2 |
-| 11 | [Chaîne d'audit](#11-chaîne-daudit) | 14 |
+| 11 | [Chaîne d'audit](#11-chaîne-daudit) | 15 |
 | 12 | [Lectures auditées](#12-lectures-auditées) | 6 |
 | 13 | [Enregistrement et relecture](#13-enregistrement-et-relecture) | 9 |
 | 14 | [Interfaces et notifications](#14-interfaces-et-notifications) | 18 |
@@ -138,7 +138,7 @@ Créer, approuver, borner, lire, terminer une session ; limiter les demandes.
 | 12 | [ADR-0206](0206-la-prise-en-main-d-une-session-est-explicite-visible-et-bornee.md) | La prise en main d'une session est explicite, visible, attribuée et bornée | Accepté |
 | 13 | [ADR-0207](0207-une-session-ouverte-par-un-administrateur-pour-un-tiers-garde-les-deux-identites.md) | Une session ouverte par un administrateur pour un tiers garde les deux identités | Proposé |
 | 14 | [ADR-0223](0223-une-session-ouverte-est-reevaluee-et-coupee-quand-son-droit-disparait.md) | Une session ouverte est réévaluée, et coupée quand le droit qui l'a ouverte disparaît | Accepté, incrément (a) mis en œuvre |
-| 15 | [ADR-0224](0224-plusieurs-sessions-actives-se-terminent-en-un-geste-avec-un-motif.md) | Plusieurs sessions actives se terminent en un geste, avec un motif et un résultat par session | Accepté |
+| 15 | [ADR-0224](0224-plusieurs-sessions-actives-se-terminent-en-un-geste-avec-un-motif.md) | Plusieurs sessions actives se terminent en un geste, avec un motif et un résultat par session | Accepté, mis en œuvre |
 ### 7. Break-glass
 
 La dérogation d'urgence à « enregistrer ou refuser », bornée et validée.
@@ -247,6 +247,7 @@ La trace : ce qu'elle accepte, comment elle est chaînée, ancrée, archivée, e
 | 12 | [ADR-0136](0136-provenance-des-evenements-par-identite-de-lappelant-mtls.md) | Attribuer l’émetteur d’un événement à l’appelant mTLS immédiat | Accepté |
 | 13 | [ADR-0160](0160-le-premier-rapport-d-activite-privilegiee-est-calcule-sur-la-chaine-d-audit-verifiee.md) | Le premier rapport d'activité privilégiée est calculé sur la chaîne d'audit vérifiée | Accepté |
 | 14 | [ADR-0192](0192-une-archive-d-audit-se-verifie-hors-ligne-avec-la-cle-le-fichier-d-ancres-et-rien-d-autre.md) | Une archive d'audit se vérifie hors ligne, avec la clé, le fichier d'ancres et rien d'autre | Accepté |
+| 15 | [ADR-0230](0230-les-points-de-controle-et-les-archives-d-audit-sont-signes-et-copies-dans-un-stockage-verrouille.md) | Les points de contrôle et les archives d'audit sont signés par Transit et copiés dans un stockage verrouillé | Accepté |
 
 ### 12. Lectures auditées
 
@@ -615,4 +616,5 @@ Dans l'ordre des numéros, c'est-à-dire l'ordre où les décisions ont été pr
 | [ADR-0220](0220-les-segments-video-sont-prepares-par-une-intention-durable-avant-ecriture-s3.md) | Les segments vidéo sont préparés par une intention durable avant écriture S3 | Accepté | Enregistrement et relecture |
 | [ADR-0222](0222-toute-connexion-vers-une-cible-passe-par-une-garde-d-adresse-commune.md) | Toute connexion vers une cible passe par une garde d'adresse commune, appliquée après la résolution | Accepté, mis en œuvre | Coffre, secrets et confiance dans les cibles |
 | [ADR-0223](0223-une-session-ouverte-est-reevaluee-et-coupee-quand-son-droit-disparait.md) | Une session ouverte est réévaluée, et coupée quand le droit qui l'a ouverte disparaît | Accepté, incrément (a) mis en œuvre | Sessions : cycle de vie et contrôle |
-| [ADR-0224](0224-plusieurs-sessions-actives-se-terminent-en-un-geste-avec-un-motif.md) | Plusieurs sessions actives se terminent en un geste, avec un motif et un résultat par session | Accepté | Sessions : cycle de vie et contrôle |
+| [ADR-0224](0224-plusieurs-sessions-actives-se-terminent-en-un-geste-avec-un-motif.md) | Plusieurs sessions actives se terminent en un geste, avec un motif et un résultat par session | Accepté, mis en œuvre | Sessions : cycle de vie et contrôle |
+| [ADR-0230](0230-les-points-de-controle-et-les-archives-d-audit-sont-signes-et-copies-dans-un-stockage-verrouille.md) | Les points de contrôle et les archives d'audit sont signés par Transit et copiés dans un stockage verrouillé | Accepté | Chaîne d'audit |

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogTitle } from "../components/AlertDialog";
 import { Alert } from "../components/Alert";
 import { Button } from "../components/Button";
@@ -12,6 +12,10 @@ export type AppConfirmDialogProps = {
   workingLabel: string;
   danger?: boolean;
   error?: string;
+  // What the decision needs besides the description: a reason to type, for instance. The caller says
+  // with `confirmDisabled` when it is not complete.
+  children?: ReactNode;
+  confirmDisabled?: boolean;
   // The caller owns the request; true closes the dialog, false keeps it open (with `error`).
   onConfirm: () => Promise<boolean>;
   onCancel: () => void;
@@ -28,6 +32,8 @@ export function AppConfirmDialog({
   workingLabel,
   danger = true,
   error,
+  children,
+  confirmDisabled = false,
   onConfirm,
   onCancel,
 }: AppConfirmDialogProps) {
@@ -59,10 +65,11 @@ export function AppConfirmDialog({
       <AlertDialogContent aria-busy={working}>
         <AlertDialogTitle>{title}</AlertDialogTitle>
         <AlertDialogDescription>{description}</AlertDialogDescription>
+        {children}
         {error ? <Alert tone="danger">{error}</Alert> : null}
         <div data-slot="form-actions" className={formActionsClass}>
           <AlertDialogCancel><Button disabled={working} onClick={onCancel}>{cancelLabel}</Button></AlertDialogCancel>
-          <Button variant={danger ? "danger" : "primary"} disabled={working} onClick={() => void submit()}>
+          <Button variant={danger ? "danger" : "primary"} disabled={working || confirmDisabled} onClick={() => void submit()}>
             {working ? workingLabel : confirmLabel}
           </Button>
         </div>

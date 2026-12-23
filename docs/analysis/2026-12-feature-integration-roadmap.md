@@ -206,7 +206,7 @@ Les branches doivent rester petites et cohérentes. Préparer les incréments en
 
 ## 6. Compléments du 22 décembre 2026
 
-État du **Lot 1** sur `main` : l'intégrité des enregistrements et le stockage vidéo verrouillé sont livrés par ADR-0218, ADR-0219 et ADR-0220 (acceptés). Restent ouverts la restauration démontrée et l'immutabilité des archives d'audit (ADR-0230 proposé).
+État du **Lot 1** sur `main` : l'intégrité des enregistrements et le stockage vidéo verrouillé sont livrés par ADR-0218, ADR-0219 et ADR-0220 (acceptés). Restent ouverts la restauration démontrée et l'immutabilité des archives d'audit ([ADR-0230](../adr/0230-les-points-de-controle-et-les-archives-d-audit-sont-signes-et-copies-dans-un-stockage-verrouille.md) accepté, mise en œuvre non commencée).
 
 Placement des écarts ajoutés dans [`2026-12-architecture-gap-analysis.md`](2026-12-architecture-gap-analysis.md) :
 
@@ -214,7 +214,7 @@ Placement des écarts ajoutés dans [`2026-12-architecture-gap-analysis.md`](202
 |---|---|---|---|---|
 | GAP-013 garde d'adresse cible | 0222 | **Lot 1** | prolonge l'épinglage (ADR-0039) ; doit précéder le proxy PostgreSQL du Lot 2 | une cible résolue vers une adresse interne est refusée avant `connect` sur chaque proxy |
 | GAP-014 réévaluation des sessions | 0223 | **Lot 1** | prolonge le moindre privilège ; préalable aux conditions horaires du Lot 3 | une politique retirée termine la session avec `access_revoked` audité ; un événement rejoué ne termine qu'une fois |
-| GAP-015 sessions actives | 0224 | Lot 6 (Session Center), à avancer dès GAP-014 | liste réelle livrée (ADR-0198), écran simulé retiré (ADR-0195) ; reste la terminaison groupée | aucun onglet simulé monté en production (fait) ; terminaison groupée testée en processus réels |
+| GAP-015 sessions actives | 0224 | Lot 6 (Session Center), à avancer dès GAP-014 | liste réelle livrée (ADR-0198), écran simulé retiré (ADR-0195), terminaison groupée livrée (ADR-0224) | aucun onglet simulé monté en production (fait) ; terminaison groupée testée en processus réels (fait) |
 | GAP-016 journal d'audit | 0212 (mis en œuvre) | Lot 6, livré | même raison | `/audit/events` servi, audité et paginé (fait) ; onglet Journal de l'Admin UI raccordé (fait) |
 | GAP-017 explication | 0225 | Lot 3 | dépend du contexte de décision | `explain` désigne la politique décisive |
 | GAP-018 certificats SSH | 0226 | Lot 2 | même chemin que l'échange scope-credential | une cible `ssh-certificate` s'ouvre sans secret stocké |
