@@ -40,3 +40,7 @@ use (
 	./test/integration
 	./tools/db-pool-budget
 )
+
+// MinIO v7.4.1 brings Viper 1.12.0, whose graph still includes pre-split genproto; keep the
+// monolith on a post-split revision to avoid duplicate package ownership.
+replace google.golang.org/genproto => google.golang.org/genproto v0.0.0-20260819154853-08b0e4226688
