@@ -411,7 +411,7 @@ func (s *SessionBrokerService) window() time.Duration {
 
 func NewSessionBrokerService(sessions domain.SessionRepository, authz AuthorizationClient, vault VaultAuthorizer, audit AuditEmitter, accounts AccountLookup, proxy ProxyClient) *SessionBrokerService {
 	return &SessionBrokerService{sessions: sessions, authz: authz, vault: vault, audit: audit, accounts: accounts, proxy: proxy,
-		readRefusals: refusalbudget.New(0, 0)}
+		readRefusals: refusalbudget.New(0, 0), logf: log.Printf}
 }
 
 func (s *SessionBrokerService) WithWorkflowApprovalClient(client WorkflowApprovalClient) *SessionBrokerService {
