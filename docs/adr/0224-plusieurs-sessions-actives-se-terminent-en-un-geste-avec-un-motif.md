@@ -1,6 +1,6 @@
 # ADR-0224 — Plusieurs sessions actives se terminent en un geste, avec un motif et un résultat par session
 
-**Statut** `Accepté` · proposé et accepté le 23 décembre 2026 par le propriétaire du projet (« Accepter ADR-0224 »), avec les trois propositions de fin de document. Mise en œuvre non commencée.
+**Statut** `Accepté` · proposé et accepté le 23 décembre 2026 par le propriétaire du projet (« Accepter ADR-0224 »), avec les trois propositions de fin de document. Partie serveur mise en œuvre le même jour ; reste l'Admin UI (point 9).
 
 **Contexte** — GAP-015. Un responsable qui doit couper plusieurs sessions (compte compromis, départ, incident sur une cible) les termine une par une dans l'Admin UI.
 
@@ -108,3 +108,17 @@ sequenceDiagram
 | Un lot coûte-t-il un jeton par tranche de 10 sessions ? | oui ; un jeton par session garderait la lenteur actuelle |
 | Le motif se lit-il dans le détail du journal (ajout à la liste blanche d'ADR-0212) ? | oui ; sinon il n'est lisible que dans la chaîne elle-même |
 | Faut-il redemander un second facteur avant de couper un lot ? | non : l'action réduit des accès, et un incident ne doit pas attendre un code |
+
+## Mise en œuvre — 23 décembre 2026, partie serveur
+
+Points 1 à 8 livrés. Les vérifications exigées sont passées sur processus réels (`TestSessionTerminateBatch_AcrossRealProcesses`), avec deux instances du proxy SSH.
+
+**Mesuré** (conteneur cloud, magasins en mémoire, sessions SSH sans connexion ouverte) : un lot de 50 prend 28 et 42 ms quand les deux proxys répondent (2 mesures), et 30,0 s quand l'une des instances est figée (1 mesure) : les 50 sessions reviennent `unavailable` et restent actives.
+
+Choix renversables :
+
+- **60 s pour le lot** : une session n'est plus commencée après 30 s, et chacune a 30 s au plus, dont 15 pour la révocation.
+- **`Retry-After` d'un lot refusé** compte le jeton déjà pris : après ce délai, le lot entier passe.
+- **Le motif n'est servi que s'il vient avec un lot.** Les coupures d'ADR-0223 portent aussi un détail `reason`, qui n'est pas un motif humain : il n'est pas servi.
+
+**Limite.** La Gateway refuse une version du journal qu'elle ne connaît pas : pendant une mise à jour où elle et l'Audit Service diffèrent, `GET /audit/events` répond `503`.

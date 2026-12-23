@@ -83,6 +83,28 @@ func TestJournal_WhatWasTypedInTheLoginFieldIsWithheld(t *testing.T) {
 	}
 }
 
+// The reason of a grouped termination (ADR-0224 §8): in the detail of that event, and nowhere else.
+func TestJournal_TheReasonOfAGroupedTerminationIsInItsDetailAlone(t *testing.T) {
+	svc, store, c := reportService(t)
+	grouped := map[string]string{"protocol": "ssh", "reason": "incident 42", "batch_id": "batch_1"}
+	emitAs(t, svc, c, 1, "session-broker", "u", "session.terminate", "session", "grouped", grouped, true)
+	emitAs(t, svc, c, 2, "session-broker", "", "session.terminate", "session", "reevaluated", map[string]string{"reason": "access_revoked", "cause": "policy"}, true)
+	emitAs(t, svc, c, 3, "session-broker", "u", "session.create", "session", "another", grouped, true)
+	c.t = at(6)
+	events, _ := store.All(context.Background())
+	for i, want := range []string{"incident 42/batch_1", "/", "/"} {
+		got, err := svc.JournalEventByID(context.Background(), "u-auditor", events[i].ID)
+		if err != nil || got.TerminationReason+"/"+got.TerminationBatchID != want {
+			t.Errorf("%s: %+v, %v", events[i].ResourceID, got, err)
+		}
+	}
+	page, err := svc.Journal(context.Background(), journalQuery(at(0), at(5)))
+	raw, _ := json.Marshal(page)
+	if err != nil || len(page.Events) != 3 || strings.Contains(string(raw), "incident") || strings.Contains(string(raw), "batch_1") {
+		t.Fatalf("%v %s", err, raw)
+	}
+}
+
 func TestJournal_FiltersMatchExactly(t *testing.T) {
 	svc, _, c := reportService(t)
 	emitAs(t, svc, c, 2, "session-broker", "u-alice", "session.create", "session", "a", nil, true)

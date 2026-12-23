@@ -23,6 +23,7 @@ L'API REST publique est servie par la Gateway sous `/api/v1`. Sa spécification 
 | `/auth/me/capabilities` | GET | auth | Capacités de l'Admin UI pour l'appelant : une valeur par fonction, d'après ses politiques ; image, jamais autorisation (ADR-0131) |
 | `/sessions` | GET / POST | sessions | Lister les demandes break-glass en attente que l'on peut décider (`status=pending_approval` seul, ADR-0012) / demander une session |
 | `/sessions/{id}` | GET / DELETE | sessions | Détail (demandeur, décideur, ou politique `session-read:account:{id}`) / terminaison |
+| `/sessions/terminate` | POST | sessions | Terminer 1 à 50 sessions avec un motif, un résultat par session (ADR-0224) |
 | `/sessions/{id}/connect` | POST | sessions | Ticket de connexion vers le SSH Proxy (réservé au demandeur) |
 | `/sessions/{id}/approve` | POST | sessions | Approuver une demande break-glass (autre personne, politique `breakglass-approve:*`) |
 | `/sessions/{id}/reject` | POST | sessions | Rejeter une demande break-glass |
@@ -39,7 +40,7 @@ L'API REST publique est servie par la Gateway sous `/api/v1`. Sa spécification 
 | `/vault/accounts/{id}/rotate` | POST | vault | Rotation manuelle |
 | `/policies` | GET / POST | policies | Politiques RBAC |
 | `/audit/events` | GET | audit | Page du journal d'audit vérifié, sous `audit:journal:read` (ADR-0212) |
-| `/audit/events/{id}` | GET | audit | Détail d'un événement, avec signature (ADR-0212) |
+| `/audit/events/{id}` | GET | audit | Détail d'un événement, avec signature (ADR-0212), et motif d'une terminaison groupée (ADR-0224) |
 
 ## Extensions prévues (hors MVP, non rupturantes)
 

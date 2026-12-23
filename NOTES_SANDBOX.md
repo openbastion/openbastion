@@ -7880,7 +7880,7 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Livré** : ADR-0195 accepté, ADR-0164 remplacé. Les sessions et les événements d'audit fictifs sont supprimés, sans construction de démonstration (choix du propriétaire). `npm run build` relit tout `dist/` et échoue s'il en trouve.
 - **Rouge constaté avant** : le script et les styles de production contenaient les données, les textes et les classes simulés.
 - **Corrigé au passage** : le journal d'audit, illisible, affirmait « Aucun événement(s) » en pied de tableau.
-- **Constat sur GAP-015** : la liste réelle des sessions actives existait déjà (ADR-0198). Il n'en reste que la terminaison groupée ; ~~l'ADR-0224 n'est qu'un paragraphe d'analyse, à écrire~~ : ADR-0224 rédigé et accepté le même jour, sans code.
+- **Constat sur GAP-015** : la liste réelle des sessions actives existait déjà (ADR-0198). Il n'en reste que la terminaison groupée ; ~~l'ADR-0224 n'est qu'un paragraphe d'analyse, à écrire~~ : ADR-0224 rédigé et accepté le même jour ; partie serveur plus bas.
 - **Non rejoué ici** : les parcours Playwright contre une pile en marche, faute de Docker, et la construction de l'image, que la CI fait.
 
 ## 23 décembre 2026 — Le journal d'audit se lit par l'API (ADR-0212, partie serveur de GAP-016)
@@ -7902,3 +7902,13 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Retiré** : la recherche libre et l'export CSV, désactivés et sans contrat.
 - **Limites** : l'acteur est montré par son identifiant ; l'heure est en UTC ; changer d'onglet puis revenir relit une page, donc écrit un événement.
 - **Non rejoué ici, faute de Docker** : les parcours Playwright de `e2e/` contre une pile en marche, dont celui du compte `auditor`.
+
+## 23 décembre 2026 — Plusieurs sessions se terminent en un appel (ADR-0224, partie serveur de GAP-015)
+
+- **Livré** : `POST /sessions/terminate`, 1 à 50 sessions, motif obligatoire, un résultat par session. Le motif et le lot sont dans l'audit de chaque session et se lisent au détail du journal, dont la liste blanche passe en version 2.
+- **Vérifié** :
+  - processus réels, deux proxys SSH : shells coupés sur les deux, session sans droit gardée ouverte et refus audité, deux lots simultanés, client parti en cours de lot, audit arrêté, proxy arrêté puis revenu, budget épuisé ;
+  - 76 mutations, toutes détectées, dont une seulement après correction du test du corps trop grand.
+- **Mesuré** (conteneur cloud, magasins en mémoire, sans connexion ouverte) : 28 et 42 ms pour 50 sessions ; 30,0 s quand une instance du proxy est figée, et rien n'est terminé.
+- **Limites** : pas encore d'écran dans l'Admin UI (point 9). Pendant une mise à jour où la Gateway et l'Audit Service n'ont pas la même version, le journal répond `503`.
+- **Non rejoué ici, faute de Docker** : la pile Compose et le sandbox Base44.

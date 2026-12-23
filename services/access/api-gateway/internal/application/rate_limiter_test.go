@@ -193,3 +193,18 @@ func TestNewSessionActionLimiter_TheStrictDefaults_AndTheUnitsOfAMinute(t *testi
 		}
 	}
 }
+
+// Several tokens at once, or none (ADR-0224): a refusal takes nothing, and says when all are there.
+func TestRateLimiter_TakeN_AllOrNothing(t *testing.T) {
+	now := time.Date(2026, 12, 23, 9, 0, 0, 0, time.UTC)
+	l := application.NewRateLimiter(5, 10*time.Second).WithClock(func() time.Time { return now })
+	if !l.TakeN("k", 3).Allowed {
+		t.Fatal("3 of 5 refused")
+	}
+	if d := l.TakeN("k", 4); d.Allowed || d.RetryAfter != 20*time.Second || !d.NewEpisode {
+		t.Fatalf("4 of the 2 left: %+v, want a wait of 20 s", d)
+	}
+	if !l.TakeN("k", 2).Allowed || l.Take("k").Allowed {
+		t.Fatal("the refusal took tokens, or the bucket gave more than 5")
+	}
+}

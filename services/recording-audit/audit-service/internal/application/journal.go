@@ -14,8 +14,9 @@ import (
 // fields, read one bounded page at a time. As for the privileged-activity report (ADR-0160), a
 // history that does not verify serves nothing, and who read is written to the chain first.
 const (
-	// JournalVersion names the allowlist of JournalEvent: a field added or removed is a new one.
-	JournalVersion = 1
+	// JournalVersion names the allowlist of JournalEvent and JournalEventDetail: a field added or
+	// removed is a new one. 2 adds the reason and the batch of a termination (ADR-0224 §8).
+	JournalVersion = 2
 	// MaxJournalPeriod and MaxJournalPageSize are ADR-0212 §1's bounds.
 	MaxJournalPeriod   = 31 * 24 * time.Hour
 	MaxJournalPageSize = 100
@@ -31,6 +32,7 @@ const (
 	journalResourceType      = "audit_journal"
 	journalResourceID        = "all"
 	journalEventResourceType = "audit_event"
+	sessionTerminateAction   = "session.terminate"
 )
 
 var (
@@ -52,7 +54,7 @@ type JournalQuery struct {
 }
 
 // JournalEvent is one event as the journal serves it: the allowlist of JournalVersion. Never the
-// details, which hold tickets, notes, addresses and names.
+// details, which hold tickets, notes, addresses and names; two are in JournalEventDetail.
 type JournalEvent struct {
 	ID           string    `json:"id"`
 	At           time.Time `json:"at"`
@@ -86,6 +88,10 @@ type JournalEventDetail struct {
 	Version   int          `json:"version"`
 	Event     JournalEvent `json:"event"`
 	Signature []byte       `json:"signature"` // base64 in JSON
+	// TerminationReason and TerminationBatchID are those of a session ended with others (ADR-0224),
+	// empty for any other event.
+	TerminationReason  string `json:"termination_reason,omitempty"`
+	TerminationBatchID string `json:"termination_batch_id,omitempty"`
 }
 
 // Journal reads one page, writes who read it to the chain, and only then returns it.
@@ -172,6 +178,10 @@ func (s *AuditService) JournalEventByID(ctx context.Context, readerID, eventID s
 			continue
 		}
 		out := &JournalEventDetail{Version: JournalVersion, Event: journalEvent(e), Signature: e.Hash}
+		// Both or neither: the reason alone is another event's, a reevaluation's (ADR-0223).
+		if reason, batch := e.Details["reason"], e.Details["batch_id"]; e.Action == sessionTerminateAction && reason != "" && batch != "" {
+			out.TerminationReason, out.TerminationBatchID = reason, batch
+		}
 		if _, err := s.EmitEventAs(ctx, selfEmitter, readerID, JournalEventServedAction, journalEventResourceType, eventID, true); err != nil {
 			return nil, fmt.Errorf("recording the read of an event: %w", err)
 		}

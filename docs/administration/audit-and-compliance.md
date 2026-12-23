@@ -10,6 +10,16 @@ curl -X DELETE https://bastion.example.com/api/v1/sessions/{sessionId} \
   -H "Authorization: Bearer $RESPONDER_TOKEN"
 ```
 
+- **Terminer plusieurs sessions d'un coup** (50 au plus, motif obligatoire, ADR-0224) :
+
+```sh
+curl -X POST https://bastion.example.com/api/v1/sessions/terminate \
+  -H "Authorization: Bearer $RESPONDER_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"sessionIds":["<id-1>","<id-2>"],"reason":"INC-42 : compte compromis"}'
+```
+
+  `200` veut dire « lot traité », pas « tout est coupé » : lisez le résultat de chaque session. `unavailable` : la session est encore active, renvoyez le même lot. `forbidden` : il vous manque le droit ci-dessous sur ce compte. Le motif reste dans l'audit : n'y écrivez pas de secret.
+
 **Qui peut terminer une session (ADR-0017).** Deux catégories de personnes, et rien d'autre :
 
 1. **Le demandeur** de la session, sans aucune politique : on peut toujours mettre fin à ce qu'on a ouvert.
@@ -162,7 +172,8 @@ curl -sS "$GATEWAY/audit/events?action=session.create&dateFrom=2026-12-01T00:00:
 
 - **Filtres** : `actor`, `action`, `dateFrom`, `dateTo`, exacts. `actor` est l'identifiant de l'utilisateur, pas son nom de connexion. La fenêtre fait 31 jours au plus ; sans dates, les 31 derniers jours.
 - **Pages suivantes** : redonner `dateFrom` et `dateTo` tels que la première page les a rendus. Chaque lecture ajoute un événement au journal ; sans fenêtre fixe, les pages se décalent.
-- **Ce qui n'est jamais servi** : les détails des événements (tickets, notes, adresses, motifs), et le nom saisi lors d'une connexion refusée, qui est parfois un mot de passe. L'événement paraît alors avec `resourceWithheld`.
+- **Ce qui n'est jamais servi** : les détails des événements (tickets, notes, adresses), et le nom saisi lors d'une connexion refusée, qui est parfois un mot de passe. L'événement paraît alors avec `resourceWithheld`.
+- **Exception** : le détail d'un `session.terminate` de terminaison groupée donne son motif et son lot (`terminationReason`, `terminationBatchId`, ADR-0224). La liste ne les donne pas.
 - **Chaque lecture servie est écrite dans la chaîne** au nom du lecteur (`audit.journal.served`, `audit.journal.event_served`). Un refus `403` ne l'est pas.
 - `429` `journal_busy` : l'Audit Service sert déjà 2 lectures du journal ; attendre `Retry-After`.
 - `503` : Authorization ou Audit Service indisponible, historique non vérifiable, ou lecture non écrite. Ce n'est pas un verdict de falsification : seul `verify-chain` en donne un.
