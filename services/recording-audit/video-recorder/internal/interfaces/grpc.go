@@ -213,6 +213,10 @@ func videoSegmentFromProto(message *recordingv1.VideoSegment) (domain.VideoSegme
 
 func grpcError(err error) error {
 	switch {
+	case errors.Is(err, context.Canceled):
+		return status.Error(codes.Canceled, "request canceled")
+	case errors.Is(err, context.DeadlineExceeded):
+		return status.Error(codes.DeadlineExceeded, "request deadline exceeded")
 	case errors.Is(err, domain.ErrInvalidSegment):
 		return status.Error(codes.InvalidArgument, "video segment is invalid")
 	case errors.Is(err, domain.ErrAlreadyExists):

@@ -112,6 +112,17 @@ func (r *fakeFrameRecorder) RecordScreenInput(_ context.Context, evidence Screen
 	return nil
 }
 
+type cancelOnInputRecorder struct {
+	*fakeFrameRecorder
+	started chan struct{}
+}
+
+func (r *cancelOnInputRecorder) RecordScreenInput(ctx context.Context, _ ScreenInputEvidence) error {
+	close(r.started)
+	<-ctx.Done()
+	return ctx.Err()
+}
+
 func (r *fakeFrameRecorder) Seal(_ context.Context, _ string, seq uint64) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -963,6 +974,38 @@ func TestRelayScreen_ClosedStreamDoesNotHideWhyTheSessionEnded(t *testing.T) {
 
 // The deadline of a session: the operator is told it expired, the audit too, and the context the
 // audit and the purge run on is still alive.
+func TestServeScreen_InputRecordingCancellationPreservesSessionEndReason(t *testing.T) {
+	vault := &fakeVault{material: []byte("ephemeral-secret")}
+	l, audit := screenListener(vault)
+	frames := make(chan screenstream.Message, 1)
+	frames <- validScreenFrame(1)
+	session := &fakeScreenSession{frames: frames}
+	event, err := screenstream.EncodeInput(screenstream.InputEvent{Type: screenstream.InputKey, Flags: screenstream.KeyPressed, Keysym: 0x61})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sink := &fakeInputScreenSink{input: event, read: make(chan struct{}, 1)}
+	recorder := &cancelOnInputRecorder{fakeFrameRecorder: &fakeFrameRecorder{}, started: make(chan struct{})}
+	meta := screenMeta()
+	done := make(chan error, 1)
+	go func() {
+		done <- l.ServeScreen(context.Background(), meta, &fakeScreenCodec{session: session}, recorder, &fakeScreenGate{}, sink)
+	}()
+	<-recorder.started
+	l.Live.Revoke(meta.SessionID, time.Now().Add(time.Minute)).Cut()
+	if err := <-done; !errors.Is(err, ErrSessionRevoked) {
+		t.Fatalf("error = %v, want ErrSessionRevoked", err)
+	}
+	messages := sink.snapshot()
+	last := messages[len(messages)-1]
+	if last.Type != screenstream.TypeEnd || last.EndCode != screenstream.EndCodeSessionRevoked {
+		t.Fatalf("END = %#v, want session_revoked", last)
+	}
+	if slices.Contains(audit.events, "session.recording_lost") {
+		t.Fatalf("audit events %v", audit.events)
+	}
+}
+
 func TestServeScreen_ExpiryIsSaidAndAudited(t *testing.T) {
 	vault := &fakeVault{material: []byte("ephemeral-secret")}
 	l, audit := screenListener(vault)

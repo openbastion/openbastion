@@ -727,6 +727,13 @@ func relayScreen(ctx, cleanupCtx context.Context, meta SessionMetadata, cred *Cr
 		recordErr := inputRecorder.RecordScreenInput(inputCtx, evidence)
 		inputCancel()
 		if recordErr != nil {
+			// Revocation/expiry cancels an in-flight metadata acknowledgement. The input
+			// has not reached the target (RecordScreenInput is before session.Input), so
+			// preserve the authoritative session end reason instead of reporting a lost
+			// recording. A timeout while the session is still live remains fail-closed.
+			if ctx.Err() != nil {
+				return screenContextEnd(ctx)
+			}
 			return fmt.Errorf("%w: input attribution acknowledgement missing", ErrRecordingLost)
 		}
 		return nil

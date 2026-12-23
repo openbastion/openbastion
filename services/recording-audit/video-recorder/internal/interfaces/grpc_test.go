@@ -32,6 +32,20 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
+func TestGRPCErrorPreservesRequestCancellation(t *testing.T) {
+	for _, tc := range []struct {
+		err  error
+		want codes.Code
+	}{
+		{err: context.Canceled, want: codes.Canceled},
+		{err: context.DeadlineExceeded, want: codes.DeadlineExceeded},
+	} {
+		if got := status.Code(grpcError(tc.err)); got != tc.want {
+			t.Errorf("grpcError(%v) status = %s, want %s", tc.err, got, tc.want)
+		}
+	}
+}
+
 type grpcObjects struct {
 	values map[string][]byte
 	err    error

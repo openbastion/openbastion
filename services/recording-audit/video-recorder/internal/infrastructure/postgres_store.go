@@ -707,7 +707,7 @@ func (s *PostgresStore) GetSegment(ctx context.Context, sessionID string, firstS
 	err = tx.QueryRowContext(ctx, `SELECT s.session_id, s.first_sequence, s.last_sequence, s.object_key,
 		s.ciphertext_sha256, s.s3_version_id, r.key_id, r.wrapped_dek, (r.status = 'complete')
 		FROM video_recording_segments s JOIN video_recordings r ON r.session_id = s.session_id
-		WHERE s.session_id = $1 AND s.first_sequence = $2 FOR SHARE OF s, r`, sessionID, firstSequence).Scan(
+		WHERE s.session_id = $1 AND s.first_sequence = $2`, sessionID, firstSequence).Scan(
 		&out.SessionID, &out.FirstSequence, &out.LastSequence, &out.ObjectKey, &out.SHA256, &out.VersionID, &out.KeyID, &out.WrappedDEK, &out.Complete)
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.StoredSegment{}, domain.ErrNotFound
@@ -750,7 +750,7 @@ func (s *PostgresStore) GetSegmentsFromWithManifest(ctx context.Context, session
 		s.object_key, s.ciphertext_sha256, s.s3_version_id, r.key_id, r.wrapped_dek, (r.status = 'complete')
 		FROM video_recording_segments s JOIN video_recordings r ON r.session_id = s.session_id
 		WHERE s.session_id = $1 AND s.first_sequence >= $2 AND s.first_sequence <= $4
-		ORDER BY s.first_sequence LIMIT $3 FOR SHARE OF s, r`, sessionID, firstSequence, limit, cp.LastSequence)
+		ORDER BY s.first_sequence LIMIT $3`, sessionID, firstSequence, limit, cp.LastSequence)
 	if err != nil {
 		return nil, cp, fmt.Errorf("reading video segment metadata: %w", err)
 	}
@@ -776,7 +776,19 @@ func (s *PostgresStore) GetSegmentsFromWithManifest(ctx context.Context, session
 }
 
 func (s *PostgresStore) verifyManifest(ctx context.Context, sessionID string) (domain.ManifestCheckpoint, error) {
-	return s.verifyManifestFrom(ctx, s.db, sessionID)
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+	if err != nil {
+		return domain.ManifestCheckpoint{}, err
+	}
+	defer tx.Rollback()
+	checkpoint, err := s.verifyManifestFrom(ctx, tx, sessionID)
+	if err != nil {
+		return checkpoint, err
+	}
+	if err := tx.Commit(); err != nil {
+		return domain.ManifestCheckpoint{}, err
+	}
+	return checkpoint, nil
 }
 
 func (s *PostgresStore) verifyManifestFrom(ctx context.Context, q videoSnapshotQuerier, sessionID string) (domain.ManifestCheckpoint, error) {
@@ -784,7 +796,7 @@ func (s *PostgresStore) verifyManifestFrom(ctx context.Context, q videoSnapshotQ
 	var status string
 	var lastSequence, manifestSequence int64
 	var head []byte
-	if err := q.QueryRowContext(ctx, `SELECT last_sequence, manifest_sequence, manifest_head, manifest_status FROM video_recordings WHERE session_id = $1 FOR SHARE`, sessionID).Scan(&lastSequence, &manifestSequence, &head, &status); err != nil {
+	if err := q.QueryRowContext(ctx, `SELECT last_sequence, manifest_sequence, manifest_head, manifest_status FROM video_recordings WHERE session_id = $1`, sessionID).Scan(&lastSequence, &manifestSequence, &head, &status); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return cp, domain.ErrNotFound
 		}
@@ -795,11 +807,15 @@ func (s *PostgresStore) verifyManifestFrom(ctx context.Context, q videoSnapshotQ
 	}
 	cp.LastSequence = lastSequence
 	cp.HeadDigest = append([]byte(nil), head...)
+	// Readers rely on their REPEATABLE READ snapshot. Writers lock the parent
+	// video_recordings row FOR UPDATE before changing the manifest, so row-level
+	// read locks here are redundant and can abort readers with SQLSTATE 40001
+	// when a checkpoint updates the parent row concurrently.
 	rows, err := q.QueryContext(ctx, `SELECT m.manifest_sequence, m.first_sequence, m.last_sequence, m.object_key, m.ciphertext_sha256,
 		m.previous_digest, m.digest, s.object_key, s.ciphertext_sha256
 		FROM video_recording_manifest m JOIN video_recording_segments s
 		ON s.session_id = m.session_id AND s.first_sequence = m.first_sequence
-		WHERE m.session_id = $1 ORDER BY m.manifest_sequence FOR SHARE OF m, s`, sessionID)
+		WHERE m.session_id = $1 ORDER BY m.manifest_sequence`, sessionID)
 	if err != nil {
 		return cp, err
 	}

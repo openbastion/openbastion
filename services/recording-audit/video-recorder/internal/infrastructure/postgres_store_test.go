@@ -286,6 +286,42 @@ func TestPostgresStore_SegmentRangeContract(t *testing.T) {
 	runSegmentRangeContract(t, infrastructure.NewPostgresStore(testDB(t)))
 }
 
+func TestPostgresStore_GetSegmentsFromDoesNotLockCheckpointRow(t *testing.T) {
+	db := testDB(t)
+	repository := infrastructure.NewPostgresStore(db)
+	ctx := context.Background()
+	sessionID := uniqueSessionID("checkpoint-read")
+	if err := repository.BeginRecording(ctx, sessionID, "kek-v1", []byte("wrapped")); err != nil {
+		t.Fatal(err)
+	}
+	writer, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writer.Rollback()
+	if _, err := writer.ExecContext(ctx, `UPDATE video_recordings SET manifest_status = manifest_status WHERE session_id = $1`, sessionID); err != nil {
+		t.Fatal(err)
+	}
+	readCtx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	read := make(chan error, 1)
+	go func() {
+		segments, _, err := repository.GetSegmentsFromWithManifest(readCtx, sessionID, 1, 10)
+		if err == nil && len(segments) != 0 {
+			err = fmt.Errorf("got %d segments for an empty recording", len(segments))
+		}
+		read <- err
+	}()
+	select {
+	case err := <-read:
+		if err != nil {
+			t.Fatalf("read while a checkpoint update holds the recording row: %v", err)
+		}
+	case <-readCtx.Done():
+		t.Fatal("repeatable-read segment lookup blocked behind a checkpoint update")
+	}
+}
+
 func TestPostgresStore_VideoRecordingEventsAreAppendOnly(t *testing.T) {
 	db := testDB(t)
 	repository := infrastructure.NewPostgresStore(db)
