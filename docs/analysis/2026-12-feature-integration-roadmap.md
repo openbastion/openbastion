@@ -206,7 +206,7 @@ Les branches doivent rester petites et cohérentes. Préparer les incréments en
 
 ## 6. Compléments du 22 décembre 2026
 
-État du **Lot 1** sur `main` : l'intégrité des enregistrements et le stockage vidéo verrouillé sont livrés par ADR-0218, ADR-0219 et ADR-0220 (acceptés). Restent ouverts la restauration démontrée et l'immutabilité des archives d'audit (ADR-0230 proposé).
+État du **Lot 1** sur `main` : l'intégrité des enregistrements et le stockage vidéo verrouillé sont livrés par ADR-0218, ADR-0219 et ADR-0220 (acceptés). Restent ouverts la restauration démontrée et l'immutabilité des archives d'audit ([ADR-0230](../adr/0230-les-points-de-controle-et-les-archives-d-audit-sont-signes-et-copies-dans-un-stockage-verrouille.md) rédigé, en attente de décision).
 
 Placement des écarts ajoutés dans [`2026-12-architecture-gap-analysis.md`](2026-12-architecture-gap-analysis.md) :
 
