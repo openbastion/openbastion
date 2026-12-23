@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io/fs"
 	"strings"
 	"testing"
 	"time"
@@ -49,7 +50,7 @@ func (m *memoryArchiver) Read(_ context.Context, name string) ([]*domain.Event, 
 	}
 	events, ok := m.events[name]
 	if !ok {
-		return nil, nil, errors.New("no such archive")
+		return nil, nil, fs.ErrNotExist
 	}
 	sum := sha256.Sum256(m.files[name])
 	return cloneArchiveEvents(events), sum[:], nil
@@ -67,10 +68,18 @@ func cloneArchiveEvents(events []*domain.Event) []*domain.Event {
 	return cloned
 }
 
+func (m *memoryArchiver) Content(_ context.Context, name string) ([]byte, error) {
+	b, ok := m.files[name]
+	if !ok {
+		return nil, fs.ErrNotExist
+	}
+	return b, nil
+}
+
 func (m *memoryArchiver) Sum(_ context.Context, name string) ([]byte, error) {
 	b, ok := m.files[name]
 	if !ok {
-		return nil, errors.New("no such archive")
+		return nil, fs.ErrNotExist
 	}
 	sum := sha256.Sum256(b)
 	return sum[:], nil

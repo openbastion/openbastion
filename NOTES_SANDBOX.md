@@ -7942,5 +7942,13 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Trouvé en route** : `pkg/objectlock` refusait un inventaire de plus de 100 000 versions, moins d'un an de points ; la limite passe à un million.
 - **Vérifié** : 58 mutations, 57 détectées ; la dernière est équivalente (elle retire un raccourci : la chaîne serait revérifiée pour rien).
 - **Mesuré** (conteneur de développement, en mémoire) : 6,8 s pour vérifier 105 120 points, soit un an.
-- **Limites** : les archives ne sont ni copiées ni signées, et le service refuse de démarrer avec les deux fonctions ; la pile Compose ne les propose pas (elle n'a pas de Transit pour l'Audit Service, et son SeaweedFS est sur le même hôte) ; ce qui suit le dernier point reste tronquable.
+- **Limites** : ~~les archives ne sont ni copiées ni signées, et le service refuse de démarrer avec les deux fonctions~~ (fermé, section suivante) ; la pile Compose ne les propose pas (elle n'a pas de Transit pour l'Audit Service, et son SeaweedFS est sur le même hôte) ; ce qui suit le dernier point reste tronquable.
 - **Joué en CI seulement, faute de Docker ici** : le vrai SeaweedFS et le vrai OpenBao. **Non essayées** : les commandes `aws` et `bao` de la documentation.
+
+## 23 décembre 2026 — ADR-0230 : les archives d'audit sont copiées et signées avant de quitter la base (GAP-005)
+
+- **Livré, avec les points signés seulement** : un mois ne quitte la base qu'une fois son archive copiée dans le bucket verrouillé, relue par sa version et signée. Les archives déjà faites sont vérifiées puis signées au premier passage. `verify-checkpoints` vérifie aussi les octets de chaque archive, sans secret.
+- **Vérifié** : arrêt avant et après chacune des 12 étapes de deux archivages ; `SIGKILL` pendant la copie et la signature, sur processus réels et PostgreSQL ; S3 puis Transit arrêtés ; base et fichier d'ancres vidés ensemble (`409`). 79 mutations, toutes détectées, après l'ajout ou la correction des tests qui en laissaient passer 18, et une ligne inutile retirée.
+- **Mesuré** (conteneur de développement, S3 factice local) : 1,3 ms par point ; 254 Mio copiés et relus en 0,8 s, vérifiés hors ligne en 3,4 s.
+- **Limites** : un mois de plus de 256 Mio reste en base et arrête l'archivage ; qui tient les identifiants du bucket peut y déposer d'avance la même archive sous une rétention plus courte ; la pile Compose ne propose pas les points signés ; ce qui suit le dernier point reste tronquable.
+- **Joué en CI seulement, faute de Docker ici** : la copie d'une archive de 18 Mio sur le vrai SeaweedFS. **Non essayées** : les commandes `aws` et `bao` de la documentation.
