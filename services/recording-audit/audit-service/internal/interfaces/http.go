@@ -185,6 +185,11 @@ func (s *HTTPServer) handleVerifyChain(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "the anchors of the chain cannot be read: the chain cannot be vouched for", http.StatusServiceUnavailable)
 			return
 		}
+		if errors.Is(err, domain.ErrRemotePointsUnavailable) {
+			log.Printf("audit-service: verifying the chain: %v", err)
+			http.Error(w, "the remote checkpoints of the chain cannot be read: the chain cannot be vouched for", http.StatusServiceUnavailable)
+			return
+		}
 		http.Error(w, err.Error(), http.StatusConflict)
 		return
 	}

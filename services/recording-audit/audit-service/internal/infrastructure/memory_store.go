@@ -72,6 +72,18 @@ func (s *InMemoryStore) All(ctx context.Context) ([]*domain.Event, error) {
 	return out, nil
 }
 
+// HashOf returns the hash of one event, nil if the chain does not hold it (ADR-0230).
+func (s *InMemoryStore) HashOf(ctx context.Context, id string) ([]byte, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, e := range s.events {
+		if e.ID == id {
+			return e.Hash, nil
+		}
+	}
+	return nil, nil
+}
+
 // DeleteThrough removes the events from the first through lastID, if they are exactly expected.
 func (s *InMemoryStore) DeleteThrough(ctx context.Context, lastID string, expected int) error {
 	s.mu.Lock()

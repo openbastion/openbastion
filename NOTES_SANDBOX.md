@@ -7934,3 +7934,13 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Trouvé en déplaçant le code** : le contrôle de l'identité du serveur S3 (`S3_TLS_SERVICE`) n'avait aucun test ; il en a un, sur TLS réel.
 - **Vérifié** : 33 mutations, toutes détectées.
 - **Joué en CI seulement, faute de Docker ici** : la signature et la rotation contre un vrai OpenBao, et le verrou sur SeaweedFS.
+
+## 23 décembre 2026 — ADR-0230 : la tête de la chaîne est signée et gardée hors de l'hôte
+
+- **Livré, désactivé par défaut** : points Ed25519 numérotés, signés par Transit, dans un bucket Object Lock ; relus par `verify-chain` et, sans secret, par `audit-service verify-checkpoints`.
+- **Fermé** : tronquer ensemble la base et le fichier d'ancres. Sur processus réels et PostgreSQL, `409` avant et après un redémarrage ; la même coupe sans les points passe encore, et le test le montre.
+- **Trouvé en route** : `pkg/objectlock` refusait un inventaire de plus de 100 000 versions, moins d'un an de points ; la limite passe à un million.
+- **Vérifié** : 58 mutations, 57 détectées ; la dernière est équivalente (elle retire un raccourci : la chaîne serait revérifiée pour rien).
+- **Mesuré** (conteneur de développement, en mémoire) : 6,8 s pour vérifier 105 120 points, soit un an.
+- **Limites** : les archives ne sont ni copiées ni signées, et le service refuse de démarrer avec les deux fonctions ; la pile Compose ne les propose pas (elle n'a pas de Transit pour l'Audit Service, et son SeaweedFS est sur le même hôte) ; ce qui suit le dernier point reste tronquable.
+- **Joué en CI seulement, faute de Docker ici** : le vrai SeaweedFS et le vrai OpenBao. **Non essayées** : les commandes `aws` et `bao` de la documentation.

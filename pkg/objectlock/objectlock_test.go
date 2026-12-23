@@ -168,6 +168,8 @@ func TestListVersions_IsCompleteOrFails(t *testing.T) {
 		t.Errorf("the listing asked for something else: %s", f.requests[0])
 	}
 	_, err = s.ListVersions(ctx, "ok/", 3)
+	_, limitErr := s.ListVersions(ctx, "ok/", MaxListedVersions+1)
+	wantError(t, "a limit over what is held in memory", limitErr, "inventory limit")
 	wantError(t, "more versions than the limit", err, "refusing a partial report")
 
 	one, err := s.ListVersionsForKey(ctx, "ok/1", 3)

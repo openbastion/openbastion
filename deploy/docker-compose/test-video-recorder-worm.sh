@@ -131,3 +131,11 @@ S3_WORM_TEST_RESTORE_ACCESS_KEY="$restore_access" \
 S3_WORM_TEST_RESTORE_SECRET_KEY="$restore_secret" \
 S3_WORM_TEST_RETENTION_DAYS="$VIDEO_RECORDING_RETENTION_DAYS" \
 go test ./internal/infrastructure -run '^TestVideoRestoreValidatorPostgreSQLAndSeaweedFSReadOnlyFixtureIntegration$' -count=1 -v
+
+# The signed checkpoints of the audit chain (ADR-0230), in the same bucket, now locked by default.
+cd "$repo_root/services/recording-audit/audit-service"
+S3_WORM_TEST_ENDPOINT="$endpoint" \
+S3_WORM_TEST_BUCKET="$bucket" \
+S3_WORM_TEST_RECORDER_ACCESS_KEY="$recorder_access" \
+S3_WORM_TEST_RECORDER_SECRET_KEY="$recorder_secret" \
+go test ./internal/infrastructure -run '^TestSeaweedFSSignedPointsIntegration$' -count=1 -v
