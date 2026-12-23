@@ -190,7 +190,7 @@ Sources : `services/proxy/ssh-proxy/internal/interfaces/ssh_server.go:148`, `ssh
 | P0 | Audit/archives | Modèle de menace, preuve de rétention, restauration et stockage immuable |
 | P0 | ~~Recording~~ | ~~Intégrité de séquence et complétude des captures~~ — ADR-0218 |
 | P0 | Garde d'adresse cible (GAP-013) | `pkg/targetdial`, commun aux proxys et au Password Vault (ADR-0222, mis en œuvre) |
-| P0 | Révocation vivante (GAP-014) | Réévaluation périodique et à `connect`, coupure auditée (ADR-0223, incrément (a) mis en œuvre ; à l'événement : non commencé) |
+| P0 | Révocation vivante (GAP-014) | Réévaluation périodique et à `connect`, coupure auditée (ADR-0223, mis en œuvre, à l'événement compris) |
 | P0 | Fin du simulé (GAP-015, GAP-016) | Écrans simulés supprimés (ADR-0195, fait). Journal d'audit réel (ADR-0212, fait). Terminaison groupée (ADR-0224, fait) |
 | P1 | Certificats SSH, SIEM, politiques de commande, explication, annuaire | ADR-0226, 0227, 0228, 0225 et 0229 proposés |
 | P2 | Partage/prise en main, gel, rapports, rotation Windows/PostgreSQL, Kubernetes, HTTP | ADR-0206 ; nouveaux ADR, dont deux décisions de service |

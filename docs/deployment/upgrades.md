@@ -48,6 +48,13 @@ Un client SSH ne reçoit plus le texte de l'erreur réseau (« connection refuse
 - Une politique `deny` trop large coupe désormais les sessions en cours en une minute environ. Vérifiez sa portée avant de l'ajouter.
 - La migration `017_session_reevaluations.sql` ajoute une table et ne demande pas de fenêtre de maintenance.
 
+### Coupure en quelques secondes : les changements sont signalés
+
+- **Donnez `SESSION_BROKER_URL` à Authentication, Authorization et au Password Vault**, et ouvrez-leur le réseau vers le port du Session Broker (8084 par défaut). Les fichiers Compose livrés le font. Sans cela, rien ne tombe en panne : la coupure attend le balayage, et chaque service écrit une fois dans son journal qu'il ne peut pas prévenir le Broker.
+- L'ordre de mise à jour ci-dessus ne change pas. Un Broker plus ancien refuse ces appels ; les changements lui sont représentés pendant une heure.
+- Quatre migrations ajoutent des tables, sans fenêtre de maintenance : `018_reevaluation_requests.sql` (Broker), `004_access_changes.sql` (Authorization), `018_access_changes.sql` (Authentication), `014_access_changes.sql` (Vault).
+- Une politique `deny` trop large coupe maintenant les sessions en cours en une ou deux secondes, au lieu d'une minute.
+
 ## ADR-0193 — l'alerte de revue break-glass en retard part enfin
 
 L'alerte `session.breakglass_review_overdue` et son webhook `breakglass.review_overdue` n'étaient jamais envoyés : l'Audit Service refusait l'événement. **Au premier démarrage du Session Broker corrigé, toutes les revues déjà en retard sont signalées d'un coup**, une fois chacune. Pour en réduire le nombre, faites les revues en attente avant la mise à jour (Admin UI, Sessions, `Revues d'urgence`).

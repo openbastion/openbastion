@@ -1,6 +1,6 @@
 # ADR-0223 — Une session ouverte est réévaluée, et coupée quand le droit qui l'a ouverte disparaît
 
-**Statut** `Accepté, incrément (a) mis en œuvre` · accepté le 22 décembre 2026 par le propriétaire, incrément (a) livré le 23 décembre 2026. L'incrément (b), les événements, n'est pas commencé. Annoncé sous le numéro provisoire 0222 dans `docs/analysis/`.
+**Statut** `Accepté, mis en œuvre` · accepté le 22 décembre 2026 par le propriétaire, incréments (a) et (b) livrés le 23 décembre 2026. Annoncé sous le numéro provisoire 0222 dans `docs/analysis/`.
 
 **Contexte** — GAP-014. L'Authorization Service est interrogé une fois, à la création de la session. Ensuite, plus rien ne vérifie le droit du demandeur, et la session vit jusqu'à son échéance ou une terminaison manuelle (ADR-0017, ADR-0018).
 
@@ -125,7 +125,17 @@ sequenceDiagram
 - **« Un seul événement » vaut hors arrêt brutal.** Une réplique tuée entre l'écriture à l'audit et sa note en base laisse une autre l'écrire une seconde fois, comme pour une expiration (ADR-0034).
 - **Le Broker a besoin d'`AUTHENTICATION_URL`.** Les deux fichiers Compose livrés ne la donnaient pas : chaque `connect` y aurait répondu `503`. C'est corrigé dans le même changement.
 
-Reste à faire de cet ADR : l'incrément (b), donc `causeEventId`, la route d'événements et leurs vérifications.
+**Incrément (b) mis en œuvre le 23 décembre 2026**
+
+Les outbox, la route et `causeEventId` suivent le point 4. Ce que le code précise :
+
+- **À l'audit, le détail s'appelle `cause_event_id`** : l'Audit Service n'admet que `a-z 0-9 _ .` dans un nom de détail. Le champ de la route garde `causeEventId`.
+- **Il n'est écrit que si ce genre de changement peut expliquer la cause** : un `account` n'explique que `account_disabled`, un `policy` jamais un utilisateur inactif. Un émetteur ne signe pas une coupure qui ne le regarde pas. Une session jamais réévaluée est déjà due : si elle est coupée alors, c'est sans identifiant.
+- **Ce qui est signalé** : une politique `deny`, un ensemble de rôles qui change, un compte désactivé. Une politique `allow` ne retire rien et n'est pas signalée. Un rôle gagné l'est, car une politique peut lui refuser quelque chose. `users.disabled_at` n'est toujours rempli par aucune commande (GAP-021) : ce changement-là reste au balayage.
+- **Un événement qui arrive pendant les questions laisse la session due** : la réponse peut dater d'avant.
+- **Un flot d'événements ne prive aucune session.** La première version laissait la tête de file aux mêmes sessions et reverrouillait toutes les lignes à chaque événement : sous un flot, une coupure pouvait attendre. Une session interrogée repasse maintenant derrière les autres, celle qui attend déjà n'est pas réécrite, et un passage n'interroge pas sans fin.
+- **Un événement est abandonné après une heure**, l'intervalle le plus long du balayage : toutes les sessions ont été interrogées depuis. Le Broker garde les demandes 30 jours.
+- **En mémoire (développement), rien n'est signalé** : pas de transaction où écrire l'outbox. Le balayage suffit.
 
 **Mesuré**
 
@@ -138,7 +148,17 @@ Une machine de 4 processeurs ; Broker, Authorization, Audit et PostgreSQL réels
 | Politique `deny` ajoutée : première coupure | 7,8 s | 7,8 s |
 | Les 500 sessions coupées | 8,5 s | 8,5 s |
 
+Avec les événements, 500 sessions, personnes et comptes, un Broker, **intervalle par défaut de 60 s** (dernière version, un essai ; quatre essais antérieurs entre 0,82 et 0,88 s, puis 1,54 et 1,55 s) :
+
+| | Mesure |
+|---|---|
+| Politique `deny` ajoutée : première coupure | 0,88 s |
+| Les 500 sessions coupées | 1,64 s |
+| Un événement mensonger : 500 questions à Authentication, aucune coupure | 1,5 s |
+| Flot de 10 s, 2 977 événements mensongers | 3 584 questions, aucune coupure |
+
 - Le regroupement ne joue qu'à l'intérieur d'un lot de 32 sessions : il économise peu, et la durée n'en demande pas plus. Avec des services distants, la durée croît avec leur latence. **Les défauts (60 s et 300 s) sont gardés.**
 - Processus réels, deux instances du proxy SSH : les deux shells d'une session se ferment dans l'intervalle, et une session d'un autre compte reste ouverte. Sur le code d'avant, `connect` répondait `200` avec un ticket, l'approbation passait, et le shell était encore ouvert 12 s après le refus.
 - Deux Brokers sur une même base, Authorization arrêtée : une alerte ; les sessions ordinaires sont coupées après la grâce bien qu'une réplique ait redémarré pendant celle-ci ; le break-glass reste ouvert puis cède au refus ; l'audit en panne au moment de la coupure reçoit ensuite un événement par session.
 - 42 mutations du code, toutes détectées.
+- Événements, sur processus réels en mTLS avec deux Brokers : une politique, un rôle perdu chez le fournisseur et un compte désactivé coupent en 0,1 à 1,2 s, avec une seule fin et un seul événement d'audit chacun ; un changement fait sans aucun Broker coupe à son retour. Sans les émetteurs, le même test échoue. 85 mutations, 83 détectées : l'une est équivalente, l'autre retire l'ordre de verrouillage des lignes, un interblocage que le test ne provoque pas.

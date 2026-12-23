@@ -24,6 +24,7 @@ session-broker ──mTLS──► workflow-service (création idempotente, list
                └──────► ssh-proxy (establish-session)
 ssh-proxy ──► password-vault (fetch-credential) · audit-service · command-recorder
 password-vault, command-recorder ──► authorization
+authorization, authentication, password-vault ──► session-broker (reevaluate-sessions, ADR-0223)
 command-recorder, video-recorder ──► audit-service
 video-recorder ──► authorization · seaweedfs (S3/mTLS)
 rdp-vnc-proxy ──► video-recorder (flux gRPC)
@@ -39,4 +40,5 @@ Ports par défaut : Gateway 8080, Vault 8081, Audit 8082, Authorization 8083, Br
 - Audit : `workflow-service` émet les événements préalables et vide son outbox post-commit via `POST /audit/v1/emit-event`.
 - Gateway : seul `api-gateway` appelle les routes internes de gestion de hiérarchie.
 - Session Broker : seul `session-broker` appelle les routes internes de création idempotente, de lecture de file et de décision d'approbation ; le dispatch est alimenté par son outbox durable.
+- Session Broker, `POST /internal/v1/reevaluate-sessions` (ADR-0223) : `authorization` pour `policy`, `authentication` pour `user`, `password-vault` pour `account`, et rien d'autre ; l'appel ne porte aucune décision et n'est jamais nécessaire à l'émetteur.
 - Aucun accès SQL inter-service ; chaque service garde sa propre base.

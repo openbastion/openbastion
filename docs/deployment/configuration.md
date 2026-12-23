@@ -140,8 +140,14 @@ Le Session Broker vérifie de nouveau, à chaque connexion, à l'approbation d'u
 | `SESSION_REEVALUATION_GRACE_SECONDS` | Durée pendant laquelle une session ordinaire reste ouverte si Authentication, Authorization ou le Vault ne répond pas. 300 par défaut, de 60 à 3600. |
 | `AUTHENTICATION_URL` | Adresse du service Authentication. **Nécessaire** : sans réponse de ce service, `connect` répond `503`. |
 
+| Variable d'Authentication, d'Authorization et du Password Vault | Rôle |
+|---|---|
+| `SESSION_BROKER_URL` | Adresse du Session Broker (`127.0.0.1:8084` par défaut), à qui chacun signale ce qui peut retirer un droit : politique `deny`, rôles changés à la connexion, compte désactivé. La vérification a alors lieu aussitôt, sans attendre l'intervalle. |
+
 - Une valeur hors bornes arrête le Broker au démarrage. Il n'y a pas de valeur « désactivé ».
 - **Une panne d'un de ces trois services plus longue que la grâce coupe toutes les sessions ordinaires.** Les sessions break-glass n'y cèdent pas ; seul un refus les coupe. L'alerte `session.reevaluation_unavailable` part au premier échec.
+- Le signalement n'est pas nécessaire au service : Broker injoignable, il est représenté toutes les 5 secondes pendant une heure, et le balayage coupe de toute façon. Il demande `DATABASE_URL` ; en mémoire, seul le balayage agit.
+- `openbastion_session_reevaluation_requests_total` compte les changements signalés (`recorded`) et répétés (`replayed`).
 - `/metrics` donne les réévaluations par issue (`openbastion_session_reevaluations_total`), le retard du balayage (`openbastion_session_reevaluation_lag_seconds`) et les sessions en attente d'une réponse (`openbastion_sessions_in_reevaluation_grace`).
 
 ## Clés de sécurité WebAuthn (ADR-0065)

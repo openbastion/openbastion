@@ -7953,6 +7953,16 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Limites** : un mois de plus de 256 Mio reste en base et arrête l'archivage ; qui tient les identifiants du bucket peut y déposer d'avance la même archive sous une rétention plus courte ; la pile Compose ne propose pas les points signés ; ce qui suit le dernier point reste tronquable.
 - **Joué en CI seulement, faute de Docker ici** : la copie d'une archive de 18 Mio sur le vrai SeaweedFS. **Non essayées** : les commandes `aws` et `bao` de la documentation.
 
+## 23 décembre 2026 — Un droit retiré coupe en une seconde (ADR-0223 incrément (b))
+
+- **Livré** : `pkg/accesschange` (outbox écrite dans la transaction du changement), émetteurs Authorization, Authentication et Password Vault, `POST /internal/v1/reevaluate-sessions` au Broker, `cause_event_id` à l'audit. `SESSION_BROKER_URL` ajoutée aux trois services dans les deux fichiers Compose.
+- **Mesuré** (4 processeurs, 500 sessions, intervalle de 60 s) : première coupure 0,88 s après le `deny`, les 500 en 1,64 s. Le balayage seul, à 10 s d'intervalle, mettait 7,8 et 8,5 s.
+- **Trouvé par la mesure, pas par les tests** : un flot d'événements mensongers retenait le balayage sur les mêmes sessions et pouvait donc retarder une vraie coupure. Corrigé, avec un test rouge avant (10 sessions interrogées sur 40).
+- **Vérifié** : scénario sur processus réels en mTLS avec deux Brokers, rouge sans les émetteurs ; 85 mutations, 83 détectées, les deux autres expliquées dans l'ADR.
+- **Limites** : un changement fait sans PostgreSQL n'est pas signalé ; aucune commande ne désactive un utilisateur (GAP-021) ; un émetteur compromis peut remplir `session_reevaluation_requests` pendant 30 jours ; la désactivation d'un compte n'écrit toujours pas d'événement d'audit.
+- **Vu une fois, non reproduit** : un échec de la suite `internal/infrastructure` du Broker à son tout premier passage (`-race`, paquets en parallèle), sortie non conservée ; plus d'une douzaine de passages ensuite, tous verts.
+- **Joué en CI seulement, faute de Docker ici** : la pile Compose.
+
 ## 23 décembre 2026 — Observation Shadow : le HELLO ne se perd plus quand une image clé arrive tôt
 
 - **Défaut** : le HELLO était dans la file de l'observateur, que chaque image clé, révocation ou fin vide. Arrivée entre l'abonnement et la première écriture, l'une d'elles l'emportait ; la Gateway refuse un flux sans HELLO et fermait l'observation.
