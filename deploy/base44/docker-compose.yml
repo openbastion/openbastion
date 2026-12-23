@@ -552,6 +552,10 @@ services:
       WORKFLOW_SERVICE_URL: https://workflow-service:8091
       SSH_PROXY_URL: https://ssh-proxy:8085
       RDP_VNC_PROXY_URLS: https://rdp-vnc-proxy:8090
+      # A user's current state and roles, asked again at connect and while a session is open (ADR-0223).
+      AUTHENTICATION_URL: https://authentication:8086
+      SESSION_REEVALUATION_SECONDS: ${SESSION_REEVALUATION_SECONDS:-60}
+      SESSION_REEVALUATION_GRACE_SECONDS: ${SESSION_REEVALUATION_GRACE_SECONDS:-300}
     volumes:
       - ../..:/src
       - {type: volume, source: pki, target: /pki, read_only: true, volume: {subpath: session-broker}}
@@ -559,6 +563,7 @@ services:
       postgres: {condition: service_healthy}
       proto: {condition: service_completed_successfully}
       pki: {condition: service_completed_successfully}
+      authentication: {condition: service_healthy}
       authorization: {condition: service_healthy}
       password-vault: {condition: service_healthy}
       audit-service: {condition: service_healthy}

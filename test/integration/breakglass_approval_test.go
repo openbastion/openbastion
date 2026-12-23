@@ -112,7 +112,7 @@ func TestBreakGlassApproval_TwoPeopleForAnEmergencyAccess_AcrossEightRealProcess
 		"VAULT_URL=http://127.0.0.1:18711", "AUDIT_URL="+spy.baseURL, "PROXY_SERVICE_ID=ssh-proxy",
 		"RECORDER_URL=http://127.0.0.1:18719", "RECORDING_POLICY=required", "BREAKGLASS_ENABLED=true")
 	// BREAKGLASS_APPROVAL is not set: the strict default is what is under test.
-	broker := startService(t, root, brokerBin, "18714",
+	broker := startService(t, root, brokerBin, "18714", "AUTHENTICATION_URL="+authn.baseURL,
 		"AUTHORIZATION_URL=http://127.0.0.1:18713", "VAULT_URL=http://127.0.0.1:18711", "AUDIT_URL="+spy.baseURL,
 		"SSH_PROXY_URL=http://127.0.0.1:18715", "BREAKGLASS_MAX_MINUTES=30")
 	gateway := startService(t, root, gatewayBin, "18718",

@@ -421,7 +421,7 @@ func TestRecordOrRefuse_ARecorderOutageRefusesAndEndsSessions_AcrossEightRealPro
 		"RECORDER_URL=http://127.0.0.1:18609",
 		"RECORDING_POLICY=required",
 	)
-	broker := startService(t, root, brokerBin, "18604",
+	broker := startService(t, root, brokerBin, "18604", "AUTHENTICATION_URL="+authn.baseURL,
 		"AUTHORIZATION_URL=http://127.0.0.1:18603",
 		"VAULT_URL=http://127.0.0.1:18601",
 		"AUDIT_URL=http://127.0.0.1:18602",

@@ -153,7 +153,7 @@ func newBGFixture(maxMinutes int, allow ...string) *bgFixture {
 	for _, r := range allow {
 		f.authz.allow[r] = true
 	}
-	f.broker = application.NewSessionBrokerService(f.store, f.authz, &fakeVaultAuthorizer{}, f.audit, &fakeAccountLookup{}, f.proxy).WithBreakGlass(maxMinutes).WithoutBreakGlassApproval()
+	f.broker = application.NewSessionBrokerService(f.store, f.authz, &fakeVaultAuthorizer{}, f.audit, &fakeAccountLookup{}, f.proxy, everyoneActive{}).WithBreakGlass(maxMinutes).WithoutBreakGlassApproval()
 	return f
 }
 

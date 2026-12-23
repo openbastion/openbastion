@@ -33,7 +33,7 @@ func TestSessionAction_AUserWithASessionOfItsOwnCannotMakeTheBrokerWriteMoreThan
 	spy := startAuditSpy(t, audit.baseURL)
 	workflow := startService(t, root, workflowBin, "18788", "AUTHENTICATION_URL="+authn.baseURL, "AUTHORIZATION_URL="+authz.baseURL, "AUDIT_URL="+spy.baseURL)
 	playVaultAccounts(t, "18786") // the account read of a session request (ADR-0043)
-	broker := startService(t, root, brokerBin, "18782",
+	broker := startService(t, root, brokerBin, "18782", "AUTHENTICATION_URL="+authn.baseURL,
 		"AUTHORIZATION_URL="+authz.baseURL, "VAULT_URL=http://127.0.0.1:18786", "AUDIT_URL="+spy.baseURL,
 		"SSH_PROXY_URL=http://127.0.0.1:18787", "WORKFLOW_SERVICE_URL="+workflow.baseURL, "BREAKGLASS_MAX_MINUTES=30")
 	gatewayEnv := func(extra ...string) []string {

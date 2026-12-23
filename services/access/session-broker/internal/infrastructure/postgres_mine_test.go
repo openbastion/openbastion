@@ -40,7 +40,7 @@ func TestPostgres_MySessions_TheRequestersRows_AndNoPageOnceOneIsTampered(t *tes
 	if err := db.QueryRow(`SELECT count(*) FROM pg_indexes WHERE indexname = 'sessions_requester_created_idx'`).Scan(&index); err != nil || index == 0 {
 		t.Fatalf("migration 009's index: %d, %v", index, err)
 	}
-	broker := application.NewSessionBrokerService(store, allowNothing{}, nil, nil, nil, nil)
+	broker := application.NewSessionBrokerService(store, allowNothing{}, nil, nil, nil, nil, everyoneActive{})
 	r, err := broker.MySessions(ctx, alice, application.MySessionsRequest{})
 	if err != nil || len(r.Sessions) != 2 || r.Sessions[0].ID != ids[1] || r.Sessions[1].ID != ids[0] {
 		t.Fatalf("alice's sessions: %v, %v", r.Sessions, err)

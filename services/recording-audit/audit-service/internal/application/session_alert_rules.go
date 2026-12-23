@@ -6,7 +6,7 @@ import (
 	"github.com/openbastion/openbastion/services/recording-audit/audit-service/internal/domain"
 )
 
-const SessionAlertCatalogVersion = "v1"
+const SessionAlertCatalogVersion = "v2"
 
 type SessionAlertRule struct {
 	ID           string
@@ -35,6 +35,13 @@ func SessionAlertRulesForVersion(version string) ([]SessionAlertRule, bool) {
 			{ID: "session.secret-injection-failed.ssh", Version: "v1", Emitter: mtls.SSHProxy, Action: "session.secret_injection_failed", ResourceType: "session", Severity: domain.AlertHigh, Summary: "Secret injection failed during an SSH session"},
 			{ID: "session.secret-injection-failed.rdp-vnc", Version: "v1", Emitter: mtls.RDPVNCProxy, Action: "session.secret_injection_failed", ResourceType: "session", Severity: domain.AlertHigh, Summary: "Secret injection failed during an RDP or VNC session"},
 		}, true
+	case "v2": // v1, and the reevaluation of open sessions that nobody answers (ADR-0223)
+		rules, _ := SessionAlertRulesForVersion("v1")
+		for i := range rules {
+			rules[i].Version = "v2"
+		}
+		return append(rules, SessionAlertRule{ID: "session.reevaluation-unavailable", Version: "v2", Emitter: mtls.SessionBroker, Action: "session.reevaluation_unavailable",
+			ResourceType: "session", Severity: domain.AlertHigh, Summary: "Open sessions can no longer be reevaluated"}), true
 	default:
 		return nil, false
 	}

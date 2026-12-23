@@ -25,11 +25,13 @@ type InMemoryStore struct {
 	// overdueToAudit those whose alert is not yet in the trail (ADR-0193 §7).
 	overdueAt      map[string]time.Time
 	overdueToAudit map[string]bool
+	reevaluations  map[string]*memoryReevaluation // ADR-0223
 }
 
 func NewInMemoryStore() *InMemoryStore {
 	return &InMemoryStore{sessions: map[string]*domain.Session{}, expiredAt: map[string]time.Time{}, toAudit: map[string]bool{}, workflowOutbox: map[string]domain.WorkflowDispatch{},
-		overdueAt: map[string]time.Time{}, overdueToAudit: map[string]bool{}}
+		overdueAt: map[string]time.Time{}, overdueToAudit: map[string]bool{},
+		reevaluations: map[string]*memoryReevaluation{}}
 }
 
 // ExpireDue is domain.SessionRepository.ExpireDue, under the store's lock.

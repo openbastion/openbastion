@@ -20,6 +20,8 @@ func TestSessionAlertRules_OnlyDeclaredAuthenticatedSignalsMatch(t *testing.T) {
 		{"breakglass requested", domain.Event{Emitter: mtls.SessionBroker, Action: "session.breakglass_requested", ResourceType: "session", Success: false}, true},
 		{"ssh injection failed", domain.Event{Emitter: mtls.SSHProxy, Action: "session.secret_injection_failed", ResourceType: "session", Success: false}, true},
 		{"rdp vnc injection failed", domain.Event{Emitter: mtls.RDPVNCProxy, Action: "session.secret_injection_failed", ResourceType: "session", Success: false}, true},
+		{"sessions no longer reevaluated", domain.Event{Emitter: mtls.SessionBroker, Action: "session.reevaluation_unavailable", ResourceType: "session"}, true}, // ADR-0223
+		{"the same, said by a proxy", domain.Event{Emitter: mtls.SSHProxy, Action: "session.reevaluation_unavailable", ResourceType: "session"}, false},
 		{"wrong emitter", domain.Event{Emitter: mtls.SessionBroker, Action: "session.secret_injection_failed", ResourceType: "session", Success: false}, false},
 		{"successful injection", domain.Event{Emitter: mtls.SSHProxy, Action: "session.secret_injection_failed", ResourceType: "session", Success: true}, false},
 		{"wrong resource", domain.Event{Emitter: mtls.SessionBroker, Action: "session.breakglass_requested", ResourceType: "account"}, false},
@@ -173,6 +175,17 @@ func TestSessionAlertRules_CatalogueVersionIsPinned(t *testing.T) {
 	rule, matched, err := application.MatchSessionAlertForVersion(event, "v1")
 	if err != nil || !matched || rule.Version != "v1" {
 		t.Fatalf("v1 match=%+v matched=%v err=%v", rule, matched, err)
+	}
+	// v1 is what it was when its events were written: a rule that came with v2 is not in it.
+	event = &domain.Event{Emitter: mtls.SessionBroker, Action: "session.reevaluation_unavailable", ResourceType: "session"}
+	if _, matched, err := application.MatchSessionAlertForVersion(event, "v1"); err != nil || matched {
+		t.Fatalf("a v2 rule under v1: matched=%v err=%v", matched, err)
+	}
+	if rule, matched, err := application.MatchSessionAlertForVersion(event, "v2"); err != nil || !matched || rule.Version != "v2" {
+		t.Fatalf("v2 match=%+v matched=%v err=%v", rule, matched, err)
+	}
+	if v1, _ := application.SessionAlertRulesForVersion("v1"); len(v1) != 3 || v1[0].Version != "v1" {
+		t.Fatalf("v1 was changed: %+v", v1)
 	}
 	if _, matched, err := application.MatchSessionAlertForVersion(event, "999"); err == nil || matched {
 		t.Fatalf("unknown catalogue version matched=%v err=%v", matched, err)

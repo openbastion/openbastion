@@ -88,5 +88,5 @@ func TestSessionCreateRefusals_CarryTheRequestedProtocol(t *testing.T) {
 }
 
 func newTestBrokerWith(authz *fakeAuthz, audit application.AuditEmitter, accounts *fakeAccountLookup) *application.SessionBrokerService {
-	return application.NewSessionBrokerService(infrastructure.NewInMemoryStore(), authz, &fakeVaultAuthorizer{}, audit, accounts, &fakeProxyClient{})
+	return application.NewSessionBrokerService(infrastructure.NewInMemoryStore(), authz, &fakeVaultAuthorizer{}, audit, accounts, &fakeProxyClient{}, everyoneActive{})
 }

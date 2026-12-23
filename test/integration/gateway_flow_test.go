@@ -132,7 +132,7 @@ func TestGatewayFlow_LoginThroughRealSSHConnection_AcrossSevenRealProcesses(t *t
 		// explicitly — without RECORDER_URL the proxy refuses to start.
 		"RECORDING_POLICY=best-effort",
 	)
-	broker := startService(t, root, brokerBin, "18204",
+	broker := startService(t, root, brokerBin, "18204", "AUTHENTICATION_URL="+authn.baseURL,
 		"AUTHORIZATION_URL=http://127.0.0.1:18203",
 		"VAULT_URL=http://127.0.0.1:18201",
 		"AUDIT_URL=http://127.0.0.1:18202",

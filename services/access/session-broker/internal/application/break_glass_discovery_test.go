@@ -176,7 +176,7 @@ func TestListPending_FollowsTodaysRules_NotTheDayOfTheRequest(t *testing.T) {
 
 	// The limit comes down under what was asked: approving it would be refused, so it
 	// is not offered. (A request that records no duration is never offered either.)
-	lower := application.NewSessionBrokerService(f.store, f.authz, f.vault, f.audit, &fakeAccountLookup{}, f.proxy).
+	lower := application.NewSessionBrokerService(f.store, f.authz, f.vault, f.audit, &fakeAccountLookup{}, f.proxy, everyoneActive{}).
 		WithBreakGlass(10).WithClock(f.clock.Now).WithWorkflowApprovalClient(f.workflow)
 	if items, _, _, err := lower.ListPendingApprovals(context.Background(), approver, []string{"lead"}, 1, 20); err != nil || len(items) != 0 {
 		t.Fatalf("limit lowered to 10: items=%v err=%v", ids(items), err)
@@ -184,7 +184,7 @@ func TestListPending_FollowsTodaysRules_NotTheDayOfTheRequest(t *testing.T) {
 
 	// And with break-glass switched off, nothing can be approved, so nothing is listed
 	// — and nobody is asked anything.
-	off := application.NewSessionBrokerService(f.store, f.authz, f.vault, f.audit, &fakeAccountLookup{}, f.proxy).
+	off := application.NewSessionBrokerService(f.store, f.authz, f.vault, f.audit, &fakeAccountLookup{}, f.proxy, everyoneActive{}).
 		WithBreakGlass(0).WithClock(f.clock.Now).WithWorkflowApprovalClient(f.workflow)
 	before := len(f.authz.asked)
 	if items, _, _, err := off.ListPendingApprovals(context.Background(), approver, []string{"lead"}, 1, 20); err != nil || len(items) != 0 {
@@ -242,7 +242,7 @@ func TestListPending_FailsClosed_NeverAPartialList(t *testing.T) {
 
 	f.authz.failOn = ""
 	failing := &listFailingStore{InMemoryStore: f.store}
-	broken := application.NewSessionBrokerService(failing, f.authz, f.vault, f.audit, &fakeAccountLookup{}, f.proxy).
+	broken := application.NewSessionBrokerService(failing, f.authz, f.vault, f.audit, &fakeAccountLookup{}, f.proxy, everyoneActive{}).
 		WithBreakGlass(30).WithClock(f.clock.Now)
 	if _, _, _, err := broken.ListPendingApprovals(context.Background(), approver, []string{"lead"}, 1, 20); !errors.Is(err, domain.ErrUnavailable) {
 		t.Fatalf("a store that cannot list: err=%v, want ErrUnavailable", err)
@@ -251,7 +251,7 @@ func TestListPending_FailsClosed_NeverAPartialList(t *testing.T) {
 	// With break-glass switched off, requests on accounts that require approval still
 	// wait (ADR-0067): the list asks the store, and a store that is down is still an
 	// error, never an empty list.
-	off := application.NewSessionBrokerService(failing, f.authz, f.vault, f.audit, &fakeAccountLookup{}, f.proxy).
+	off := application.NewSessionBrokerService(failing, f.authz, f.vault, f.audit, &fakeAccountLookup{}, f.proxy, everyoneActive{}).
 		WithBreakGlass(0).WithClock(f.clock.Now)
 	if items, _, _, err := off.ListPendingApprovals(context.Background(), approver, []string{"lead"}, 1, 20); !errors.Is(err, domain.ErrUnavailable) || items != nil {
 		t.Fatalf("switched off, store down: items=%v err=%v, want ErrUnavailable", items, err)
@@ -449,7 +449,7 @@ func TestNotify_NothingIsAnnouncedForARequestThatDoesNotWait(t *testing.T) {
 	// Without the double validation nothing waits: the grant is immediate, and there is
 	// no one to ask.
 	f := newApprovalFixture(30, everything...)
-	f.broker = application.NewSessionBrokerService(f.store, f.authz, f.vault, f.audit, &fakeAccountLookup{}, f.proxy).
+	f.broker = application.NewSessionBrokerService(f.store, f.authz, f.vault, f.audit, &fakeAccountLookup{}, f.proxy, everyoneActive{}).
 		WithBreakGlass(30).WithoutBreakGlassApproval().WithClock(f.clock.Now)
 	notifier := &recordingNotifier{}
 	f.broker.WithApprovalNotifier(notifier)
@@ -537,7 +537,7 @@ func TestNotify_NothingIsAnnouncedForADecisionThatDidNotHappen(t *testing.T) {
 	// A decision that loses the race to another is announced by the winner only: the
 	// store swaps for nobody here.
 	racing := &swapLosingStore{InMemoryStore: f.store}
-	loser := application.NewSessionBrokerService(racing, f.authz, f.vault, f.audit, &fakeAccountLookup{}, f.proxy).
+	loser := application.NewSessionBrokerService(racing, f.authz, f.vault, f.audit, &fakeAccountLookup{}, f.proxy, everyoneActive{}).
 		WithBreakGlass(30).WithClock(f.clock.Now).WithApprovalNotifier(notifier)
 	if _, err := loser.ApproveBreakGlass(context.Background(), sess.ID, approver, []string{"lead"}); !errors.Is(err, domain.ErrConflict) {
 		t.Fatalf("lost race: err=%v", err)

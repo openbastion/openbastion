@@ -114,7 +114,7 @@ func TestRealChannel_TheBrokerTellsOfABreakGlassAndOfAnAccessWithATicket_AndOfTh
 			authz := startService(t, root, bins["authz"], port(3))
 			vault := startService(t, root, bins["vault"], port(1), "SKIP_DEMO_SEED=1", "AUTHORIZATION_URL="+authz.baseURL, "AUDIT_URL="+audit.baseURL)
 			authn := startService(t, root, bins["authn"], port(7), "SKIP_DEMO_SEED=1")
-			broker := startService(t, root, bins["broker"], port(4),
+			broker := startService(t, root, bins["broker"], port(4), "AUTHENTICATION_URL="+authn.baseURL,
 				"AUTHORIZATION_URL="+authz.baseURL, "VAULT_URL="+vault.baseURL, "AUDIT_URL="+audit.baseURL,
 				"SSH_PROXY_URL=http://127.0.0.1:"+port(5), "BREAKGLASS_MAX_MINUTES=30", "APPROVAL_TICKET_PATTERN=(INC|CHG)[0-9]{7}",
 				"BREAKGLASS_NOTIFY_URL="+c.raw, "BREAKGLASS_NOTIFY_SECRET="+alertPushSecret, "BREAKGLASS_NOTIFY_FORMAT="+c.format)

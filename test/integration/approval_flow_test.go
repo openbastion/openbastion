@@ -81,7 +81,7 @@ func TestApprovalFlow_AnotherPersonApprovesWithATicket_AcrossNineRealProcesses(t
 	startServiceWithExtraPort(t, root, bins["proxy"], "19765", "19766", "VAULT_URL="+vault.baseURL, "AUDIT_URL="+spy.baseURL,
 		"PROXY_SERVICE_ID=ssh-proxy", "RECORDER_URL=http://127.0.0.1:19769", "RECORDING_POLICY=required")
 	// BREAKGLASS_MAX_MINUTES is not set: break-glass is off on this platform.
-	broker := startService(t, root, bins["broker"], "19764", "AUTHORIZATION_URL="+authz.baseURL, "VAULT_URL="+vault.baseURL,
+	broker := startService(t, root, bins["broker"], "19764", "AUTHENTICATION_URL="+authn.baseURL, "AUTHORIZATION_URL="+authz.baseURL, "VAULT_URL="+vault.baseURL,
 		"AUDIT_URL="+spy.baseURL, "SSH_PROXY_URL=http://127.0.0.1:19765", "WORKFLOW_SERVICE_URL="+workflow.baseURL,
 		"APPROVAL_TICKET_PATTERN=(INC|CHG)[0-9]{7}", "BREAKGLASS_NOTIFY_URL="+hook.srv.URL+"/hook")
 	gateway := startService(t, root, bins["gateway"], "19768", "AUTHENTICATION_URL="+authn.baseURL, "SESSION_BROKER_URL="+broker.baseURL,

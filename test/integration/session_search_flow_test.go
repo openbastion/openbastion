@@ -28,7 +28,7 @@ func TestSessionSearch_ByJustification_OnlyWhatTheCallerMayRead_EachReadRecorded
 	authz := startService(t, root, authzBin, "19882")
 	authn := startService(t, root, authnBin, "19883", "SKIP_DEMO_SEED=1")
 	playVaultAccounts(t, "19886")
-	broker := startService(t, root, brokerBin, "19884",
+	broker := startService(t, root, brokerBin, "19884", "AUTHENTICATION_URL="+authn.baseURL,
 		"AUTHORIZATION_URL="+authz.baseURL, "VAULT_URL=http://127.0.0.1:19886", "AUDIT_URL="+spy.baseURL,
 		"SSH_PROXY_URL=http://127.0.0.1:19887")
 	gw := startService(t, root, gatewayBin, "19885",
