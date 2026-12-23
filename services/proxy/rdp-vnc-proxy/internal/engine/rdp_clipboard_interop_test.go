@@ -359,8 +359,9 @@ func clipboardAgainstWindows(t *testing.T, client *rdp.CredSSPClientSession, use
 		}
 		time.Sleep(250 * time.Millisecond)
 	}
-	// A loaded guest can lose the click, and then every key (CI, 23 December 2026: Notepad inactive
-	// and empty). So a letter is typed first and looked for on the screen, clicking again without it.
+	// Windows can lose the click and every key, or give Notepad the focus only while the marker is
+	// typed and lose its first letters (both in CI, 23 December 2026). So one letter is typed first
+	// and looked for on the screen, clicking again without it; the marker follows once it shows.
 	// Only this is retried: once the letter shows, a copy without an offer is the clipboard's failure.
 	attempts, err := typeUntilSeen(notepadTypingAttempts, func(attempt int) (bool, error) {
 		if nowX, nowY, found := log.editPoint(); found {
