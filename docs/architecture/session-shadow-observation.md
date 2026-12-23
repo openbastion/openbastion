@@ -87,7 +87,7 @@ sequenceDiagram
 - Le proxy publie vers le hub uniquement les messages de session déjà admis par le pipeline d'enregistrement : HELLO, keyframe, deltas, END. Les frames ne sont jamais montrées à l'observateur avant l'acquittement durable du Video Recorder.
 - Le hub conserve un snapshot borné : dernière keyframe et deltas suivants, afin qu'un observateur puisse initialiser son écran sans ouvrir une seconde connexion cible.
 - Chaque abonné a sa propre file bornée. Une file pleine, un abonné lent ou une erreur d'écriture coupe uniquement cet observateur ; aucune écriture observateur ne bloque le demandeur, le codec ou l'enregistrement.
-- Un nouvel abonné reçoit un HELLO assaini : aucun `PasteKey`, aucun droit clipboard, aucune capacité de resize. Il reçoit ensuite une keyframe valide et les deltas dans l'ordre.
+- Un nouvel abonné reçoit un HELLO assaini : aucun `PasteKey`, aucun droit clipboard, aucune capacité de resize. Il reçoit ensuite une keyframe valide et les deltas dans l'ordre. Le HELLO est tenu hors de la file : une keyframe, une révocation ou une fin vident la file avant la première écriture sans l'emporter, et la Gateway refuse un flux qui ne commence pas par lui.
 - Le canal observateur est un sous-protocole distinct. Toute trame client autre qu'un contrôle de fermeture est refusée et ferme l'attachement. Aucun octet n'est transmis à `ScreenSession.Input`.
 - La perte de l'audit, de l'enregistrement ou du flux principal ferme tous les abonnements Shadow, mais ne provoque pas de fermeture artificielle de la session du demandeur au seul motif qu'un observateur est lent.
 
