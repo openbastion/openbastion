@@ -19,6 +19,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -337,21 +338,6 @@ PGPASSWORD="$PW" psql "host=postgres dbname=session_broker user=session_broker s
 		return strings.TrimSpace(string(out))
 	}
 
-	// The SSH proxy and the Vault each write the address policy they started with (ADR-0222), when
-	// the Audit Service first answers them: their place in the trail is not fixed.
-	withoutPolicies := func(trail string) (rest string, policies map[string]int) {
-		policies = map[string]int{}
-		var kept []string
-		for _, action := range strings.Split(trail, ",") {
-			if strings.HasSuffix(action, ".target_policy_loaded") {
-				policies[action]++
-				continue
-			}
-			kept = append(kept, action)
-		}
-		return strings.Join(kept, ","), policies
-	}
-
 	t.Run("after a restart of the whole stack, everything is still there", func(t *testing.T) {
 		before := auditActions(t)
 		// Since ADR-0064 the logins are in it too: the refused one first, then the administrator's,
@@ -391,7 +377,7 @@ PGPASSWORD="$PW" psql "host=postgres dbname=session_broker user=session_broker s
 		// (session.terminate) before it stops, or not — what was there before must be intact at
 		// the head of the trail, and the new read at its end.
 		after := auditActions(t)
-		if rest, _ := withoutPolicies(after); !strings.HasPrefix(after, before+",") || !strings.HasSuffix(rest, ",recording.read") {
+		if !strings.HasPrefix(after, before+",") || !endsWithTheRead(after) {
 			t.Fatalf("the trail after the restart: %q, want what was there before, then the new read", after)
 		}
 		adminToken, _ = gatewayLogin(t, gatewayURL, "root-admin", "root-pw-123456")
@@ -399,6 +385,48 @@ PGPASSWORD="$PW" psql "host=postgres dbname=session_broker user=session_broker s
 			t.Fatalf("the account after the restart: %d", status)
 		}
 	})
+}
+
+// withoutPolicies: the SSH proxy and the Vault each write the address policy they started with
+// (ADR-0222), when the Audit Service first answers them: their place in the trail is not fixed.
+func withoutPolicies(trail string) (rest string, policies map[string]int) {
+	policies = map[string]int{}
+	var kept []string
+	for _, action := range strings.Split(trail, ",") {
+		if strings.HasSuffix(action, ".target_policy_loaded") {
+			policies[action]++
+			continue
+		}
+		kept = append(kept, action)
+	}
+	return strings.Join(kept, ","), policies
+}
+
+// endsWithTheRead says whether the trail of a restarted stack ends with the recording read again.
+// The session is still open: a Broker back before the services it asks raises its alert (ADR-0223),
+// and the Audit Service derives another from it, when it can: neither has a fixed place.
+func endsWithTheRead(trail string) bool {
+	rest, _ := withoutPolicies(trail)
+	actions := slices.DeleteFunc(strings.Split(rest, ","), func(a string) bool {
+		return a == "session.reevaluation_unavailable" || a == "session.alert.detected"
+	})
+	return len(actions) > 0 && actions[len(actions)-1] == "recording.read"
+}
+
+// The trail of a run whose Broker came back before Authentication, as CI saw it.
+func TestComposeTrail_AnAlertOfTheRestartIsNotTheEndOfTheTrail(t *testing.T) {
+	const read = "auth.login,recording.read,proxy.target_policy_loaded"
+	for trail, want := range map[string]bool{
+		read: true,
+		"session.reevaluation_unavailable," + read + ",session.alert.detected": true,
+		read + ",session.terminate": false,
+		"session.reevaluation_unavailable,auth.login,session.alert.detected": false,
+		"": false,
+	} {
+		if got := endsWithTheRead(trail); got != want {
+			t.Errorf("%q: %v, want %v", trail, got, want)
+		}
+	}
 }
 
 func readEnvFile(t *testing.T, path string) map[string]string {

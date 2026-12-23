@@ -7855,3 +7855,8 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Compose** : le Broker des deux fichiers n'avait pas d'`AUTHENTICATION_URL`. Ajoutée ; sans elle, chaque `connect` répond `503`.
 - **Tests d'intégration** : un Broker qui sert `connect` ou une approbation doit recevoir `AUTHENTICATION_URL` ; `everyoneIs(t, rôles…)` joue ce service pour un parcours sans connexion d'utilisateur.
 - **Mesuré** : balayage de 500 sessions en 0,31 s ; 42 mutations détectées. Non rejoué ici, faute de Docker : Compose et les annuaires OpenLDAP et Samba.
+
+## 23 décembre 2026 — Compose : l'alerte de réévaluation au redémarrage (ADR-0223)
+
+- **Vu en CI**, par intermittence : après `compose restart`, le Broker est revenu avant Authentication, la session du parcours étant ouverte. Il a écrit `session.reevaluation_unavailable`, dont l'Audit Service a dérivé `session.alert.detected` après la lecture que le test attendait en dernier.
+- Le comportement est celui de l'ADR (alerte au premier échec) ; seul le test est corrigé. Ces deux événements n'ont pas de place fixe après un redémarrage. Avant le redémarrage, la liste reste exacte.
