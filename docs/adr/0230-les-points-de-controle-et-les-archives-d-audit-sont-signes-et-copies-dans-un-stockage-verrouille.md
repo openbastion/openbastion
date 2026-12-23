@@ -1,6 +1,6 @@
 # ADR-0230 — Les points de contrôle et les archives d'audit sont signés par Transit et copiés dans un stockage verrouillé
 
-**Statut** `Accepté` · 23 décembre 2026 · accepté par le propriétaire du projet le même jour (« Accepter ADR-0230 »), avec les quatre propositions en fin de document. Mise en œuvre non commencée.
+**Statut** `Accepté` · 23 décembre 2026 · accepté par le propriétaire du projet le même jour (« Accepter ADR-0230 »), avec les quatre propositions en fin de document. Mise en œuvre commencée le même jour : fondations seulement (signature par Transit, client S3 commun) ; rien n'est encore publié ni copié.
 
 **Contexte** — GAP-005. ADR-0219 verrouille les enregistrements vidéo et exclut les archives d'audit et le fichier d'ancres. Pour ceux-là, ADR-0028 et ADR-0032 demandent un support en ajout seul, sans le fournir.
 

@@ -285,7 +285,7 @@ func (v RestoreBackupIdentityVerifier) VerifyObjectBackup(_ context.Context, bac
 	}
 	if backup.Provider != expected.ObjectProvider || backup.Bucket != expected.ObjectBucket ||
 		backup.BackupID != expected.ObjectBackupID || backup.ReplicationPoint != expected.ObjectReplicationPoint ||
-		v.Objects.bucket != backup.Bucket {
+		v.Objects.Bucket() != backup.Bucket {
 		return errors.New("object-store backup coordinates differ from the independent backup catalog")
 	}
 	return nil

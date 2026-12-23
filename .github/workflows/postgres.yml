@@ -285,7 +285,7 @@ jobs:
           test "$WORM_RESULT" = success
 
   postgres-worm:
-    name: PostgreSQL 16 + SeaweedFS 4.56 WORM recovery
+    name: PostgreSQL 16 + SeaweedFS WORM recovery
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:

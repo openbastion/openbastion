@@ -9,7 +9,9 @@ package integration_test
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
 	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net"
@@ -29,7 +31,8 @@ const openBaoImage = "openbao/openbao@sha256:5046911075e137e154ce49ab051502f4ec7
 
 type openBao struct {
 	addr, name  string
-	createToken func(t *testing.T, period string) string // a token of the key's policy; periodic if period is set
+	call        func(method, path string, body any) map[string]any // as root
+	createToken func(t *testing.T, period string) string           // a token of the key's policy; periodic if period is set
 	revoke      func(t *testing.T, token string)
 	// appRole creates a role of the key's policy whose tokens live ttl and at most max (ADR-0058),
 	// and returns its role_id and secret_id files.
@@ -80,6 +83,7 @@ func startOpenBao(t *testing.T, key string) (*openBao, string) {
 		_ = json.NewDecoder(resp.Body).Decode(&out)
 		return out
 	}
+	b.call = call
 	call(http.MethodPost, "/v1/sys/mounts/transit", map[string]string{"type": "transit"})
 	call(http.MethodPost, "/v1/transit/keys/"+key, map[string]string{"type": "aes256-gcm96"})
 	call(http.MethodPost, "/v1/transit/keys/other-key", map[string]string{"type": "aes256-gcm96"})
@@ -125,6 +129,64 @@ func writeToken(t *testing.T, token string, mode os.FileMode) string {
 		t.Fatal(err)
 	}
 	return p
+}
+
+// ADR-0230 §3: the audit checkpoints are signed by a key that never leaves Transit, with a token that
+// can sign and nothing else; a public key exported by an administrator verifies them, and still
+// verifies the old ones once the key was rotated.
+func TestTransit_SignsWithAnEd25519KeyTheTokenCannotReadNorRotate(t *testing.T) {
+	bao, _ := startOpenBao(t, "unused")
+	const key = "audit-checkpoints"
+	bao.call(http.MethodPost, "/v1/transit/keys/"+key, map[string]string{"type": "ed25519"})
+	bao.call(http.MethodPut, "/v1/sys/policies/acl/"+key, map[string]string{"policy": `path "transit/sign/` + key + `" { capabilities = ["update"] }`})
+	made := bao.call(http.MethodPost, "/v1/auth/token/create", map[string]any{"policies": []string{key}, "ttl": "1h", "no_default_policy": true})
+	token := made["auth"].(map[string]any)["client_token"].(string)
+	client, err := transit.New(transit.Config{Addr: bao.addr, Key: key, TokenFile: writeToken(t, token, 0o600)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	publicKey := func(version string) ed25519.PublicKey {
+		t.Helper()
+		versions := bao.call(http.MethodGet, "/v1/transit/keys/"+key, nil)["data"].(map[string]any)["keys"].(map[string]any)
+		raw, err := base64.StdEncoding.DecodeString(versions[version].(map[string]any)["public_key"].(string))
+		if err != nil || len(raw) != ed25519.PublicKeySize {
+			t.Fatalf("public key of version %s: %d bytes, %v", version, len(raw), err)
+		}
+		return raw
+	}
+	ctx, message := context.Background(), []byte("openbastion.audit.remote-checkpoint.v1\x00head")
+
+	first, version, err := client.Sign(ctx, message)
+	if err != nil || version != 1 || !ed25519.Verify(publicKey("1"), message, first) {
+		t.Fatalf("signature of version 1: version %d, %v; it must verify under the exported key", version, err)
+	}
+	bao.call(http.MethodPost, "/v1/transit/keys/"+key+"/rotate", map[string]any{})
+	second, version, err := client.Sign(ctx, message)
+	if err != nil || version != 2 || !ed25519.Verify(publicKey("2"), message, second) {
+		t.Fatalf("signature after a rotation: version %d, %v", version, err)
+	}
+	if !ed25519.Verify(publicKey("1"), message, first) || ed25519.Verify(publicKey("2"), message, first) {
+		t.Fatal("after a rotation, the first signature must verify under the first key, and under it alone")
+	}
+
+	for _, refused := range []struct{ method, path string }{
+		{http.MethodGet, "/v1/transit/keys/" + key},
+		{http.MethodPost, "/v1/transit/keys/" + key + "/rotate"},
+		{http.MethodPost, "/v1/transit/keys/" + key + "/config"},
+		{http.MethodDelete, "/v1/transit/keys/" + key},
+		{http.MethodGet, "/v1/transit/export/signing-key/" + key},
+	} {
+		req, _ := http.NewRequest(refused.method, bao.addr+refused.path, strings.NewReader("{}"))
+		req.Header.Set("X-Vault-Token", token)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusForbidden {
+			t.Errorf("%s %s with the signing token: %d, want 403", refused.method, refused.path, resp.StatusCode)
+		}
+	}
 }
 
 func (b *openBao) pause(t *testing.T, paused bool) {

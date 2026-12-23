@@ -1,11 +1,17 @@
 #!/bin/sh
-# Run the real SeaweedFS 4.56 WORM tests against an isolated, disposable bucket.
+# Run the real SeaweedFS WORM tests against an isolated, disposable bucket, on the image the stack
+# deploys: read from docker-compose.yml, so that an update of one is an update of the other (ADR-0219).
 # TEST_DATABASE_URL must point to an isolated PostgreSQL 16 test database; OpenPostgres applies migrations.
 set -eu
 
 repo_root=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
 module_dir="$repo_root/services/recording-audit/video-recorder"
-image='chrislusf/seaweedfs:4.56@sha256:01e431db4f26c46be5c9a038e52931e7a067066b4d1fa3cbf08f720481f8466d'
+image=$(sed -n 's/^ *image: *\(chrislusf\/seaweedfs:[^ ]*@sha256:[0-9a-f]\{64\}\) *$/\1/p' "$repo_root/deploy/docker-compose/docker-compose.yml")
+if [ "$(printf '%s\n' "$image" | grep -c .)" -ne 1 ]; then
+  echo "docker-compose.yml must name exactly one SeaweedFS image, pinned by digest" >&2
+  exit 1
+fi
+echo "SeaweedFS under test: $image"
 container="ob-video-recorder-worm-test-$$"
 bucket="openbastion-worm-test-$$"
 tmp_dir=$(mktemp -d)
