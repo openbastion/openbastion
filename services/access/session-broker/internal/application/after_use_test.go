@@ -71,7 +71,7 @@ func TestAfterUse_TheEndOfAGrantedSessionTellsTheVault_ARequestNeverApprovedDoes
 	store := infrastructure.NewInMemoryStore()
 	rot := &fakeRotator{}
 	now := time.Now().UTC()
-	svc := application.NewSessionBrokerService(store, &fakeAuthz{allowed: true}, &fakeVaultAuthorizer{}, &fakeAudit{}, &fakeAccountLookup{}, &fakeProxyClient{}).
+	svc := application.NewSessionBrokerService(store, &fakeAuthz{allowed: true}, &fakeVaultAuthorizer{}, &fakeAudit{}, &fakeAccountLookup{}, &fakeProxyClient{}, everyoneActive{}).
 		WithAfterUseRotation(rot)
 	ctx := context.Background()
 	for _, s := range []*domain.Session{
@@ -101,7 +101,7 @@ func TestAfterUse_ANoticeTheVaultDidNotGetIsSentAgain_UntilItHasIt(t *testing.T)
 	store := infrastructure.NewInMemoryStore()
 	rot := &fakeRotator{down: true}
 	clock := time.Now().UTC()
-	svc := application.NewSessionBrokerService(store, &fakeAuthz{allowed: true}, &fakeVaultAuthorizer{}, &fakeAudit{}, &fakeAccountLookup{}, &fakeProxyClient{}).
+	svc := application.NewSessionBrokerService(store, &fakeAuthz{allowed: true}, &fakeVaultAuthorizer{}, &fakeAudit{}, &fakeAccountLookup{}, &fakeProxyClient{}, everyoneActive{}).
 		WithAfterUseRotation(rot).WithClock(func() time.Time { return clock })
 	ctx := context.Background()
 	_ = store.Save(ctx, &domain.Session{ID: "s1", Status: domain.StatusActive, RequestedBy: "u1", PrivilegedAccountID: "acc_a", ExpiresAt: clock.Add(time.Hour)})
@@ -148,7 +148,7 @@ func TestAfterUse_ANoticeTheVaultDidNotGetIsSentAgain_UntilItHasIt(t *testing.T)
 func TestAfterUse_ANoticeDeliveredAtOnceIsNotOwed(t *testing.T) {
 	store := infrastructure.NewInMemoryStore()
 	rot := &fakeRotator{}
-	svc := application.NewSessionBrokerService(store, &fakeAuthz{allowed: true}, &fakeVaultAuthorizer{}, &fakeAudit{}, &fakeAccountLookup{}, &fakeProxyClient{}).
+	svc := application.NewSessionBrokerService(store, &fakeAuthz{allowed: true}, &fakeVaultAuthorizer{}, &fakeAudit{}, &fakeAccountLookup{}, &fakeProxyClient{}, everyoneActive{}).
 		WithAfterUseRotation(rot)
 	ctx := context.Background()
 	_ = store.Save(ctx, &domain.Session{ID: "s1", Status: domain.StatusActive, RequestedBy: "u1", PrivilegedAccountID: "acc_a", ExpiresAt: time.Now().Add(time.Hour)})

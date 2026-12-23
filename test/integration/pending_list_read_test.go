@@ -39,7 +39,7 @@ func TestPendingListRead_EachRequestServedIsOnTheRecordBeforeItIsServed_AndWitho
 	authn := startService(t, root, authnBin, "19403", "SKIP_DEMO_SEED=1")
 	workflow := startService(t, root, workflowBin, "19409", "AUTHENTICATION_URL="+authn.baseURL, "AUTHORIZATION_URL="+authz.baseURL, "AUDIT_URL="+spy.baseURL)
 	playVaultAccounts(t, "19406") // the account read of a session request (ADR-0043)
-	broker := startService(t, root, brokerBin, "19404",
+	broker := startService(t, root, brokerBin, "19404", "AUTHENTICATION_URL="+authn.baseURL,
 		"AUTHORIZATION_URL="+authz.baseURL, "VAULT_URL=http://127.0.0.1:19406", "AUDIT_URL="+spy.baseURL,
 		"SSH_PROXY_URL=http://127.0.0.1:19407", "WORKFLOW_SERVICE_URL="+workflow.baseURL, "BREAKGLASS_MAX_MINUTES=30")
 	gw := startService(t, root, gatewayBin, "19405",

@@ -240,7 +240,7 @@ Ordre recommandé :
 | Remise d'identifiant à usage unique | BastionOS (response-wrapping OpenBao), JumpServer (jeton consommé sous verrou de ligne) | scopes Vault à usage unique | rien à reprendre |
 | Certificat SSH par session | Werbot, Warpgate, JumpServer, BastionOS | mot de passe | GAP-018, ADR-0226 |
 | TLS amont vérifié | Vauban (empreinte de clé publique épinglée) ; contre-exemples : BastionOS (proxy BD en `prefer`), Warpgate (RDP), OneTerm | épinglage obligatoire (ADR-0039, ADR-0048) | proxy PostgreSQL : `verify-full` ou épinglage, jamais `prefer` |
-| Réévaluation vivante | Casvisor (30 s), BastionOS, Werbot (60 s), Warpgate (fin de rôle) | aucune | GAP-014, ADR-0223 |
+| Réévaluation vivante | Casvisor (30 s), BastionOS, Werbot (60 s), Warpgate (fin de rôle) | aucune au moment du relevé ; depuis, balayage de 60 s (ADR-0223) | GAP-014, ADR-0223 |
 | Classification de commandes par analyse shell | Werbot (`mvdan.cc/sh`), BastionOS (`cmdpolicy`) ; OneTerm refuse une commande illisible | aucune | GAP-020, ADR-0228 |
 
 **Jeton de session signé de Vauban.** Il lie la décision aux paramètres réseau (utilisateur, cible, hôte, port, session). Chez OpenBastion, c'est le Broker qui émet le ticket, et l'épinglage empêche déjà l'envoi du secret vers une autre cible. **Proposition : ne pas l'adopter maintenant**, et le réexaminer avec les tunnels d'agents (ADR-0105). Choix renversable.

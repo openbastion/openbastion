@@ -43,7 +43,7 @@ func (downAuthz) CheckAccess(context.Context, []string, string, string) (bool, s
 
 // approvalService is the Broker on its strict default: approval required, nobody told otherwise.
 func approvalService(authz application.AuthorizationClient, audit application.AuditEmitter) *application.SessionBrokerService {
-	return application.NewSessionBrokerService(infrastructure.NewInMemoryStore(), authz, okVault{}, audit, oneAccount{}, failingProxy{}).WithBreakGlass(30).WithWorkflowApprovalClient(newTestWorkflow())
+	return application.NewSessionBrokerService(infrastructure.NewInMemoryStore(), authz, okVault{}, audit, oneAccount{}, failingProxy{}, everyoneActive{}).WithBreakGlass(30).WithWorkflowApprovalClient(newTestWorkflow())
 }
 
 func send(svc *application.SessionBrokerService, method, path, body string) *httptest.ResponseRecorder {
@@ -167,9 +167,9 @@ func TestApprovalOverHTTP_ADependencyFailureIsA503_WithoutItsMessage(t *testing.
 
 	t.Run("the Authorization Service cannot be asked", func(t *testing.T) {
 		store := infrastructure.NewInMemoryStore()
-		good := application.NewSessionBrokerService(store, allowAuthz{}, okVault{}, quietAudit{}, oneAccount{}, failingProxy{}).WithBreakGlass(30)
+		good := application.NewSessionBrokerService(store, allowAuthz{}, okVault{}, quietAudit{}, oneAccount{}, failingProxy{}, everyoneActive{}).WithBreakGlass(30)
 		id := requestOverHTTP(t, good)
-		down := application.NewSessionBrokerService(store, downAuthz{}, okVault{}, quietAudit{}, oneAccount{}, failingProxy{}).WithBreakGlass(30)
+		down := application.NewSessionBrokerService(store, downAuthz{}, okVault{}, quietAudit{}, oneAccount{}, failingProxy{}, everyoneActive{}).WithBreakGlass(30)
 		assertUnavailableWithoutLeak(t, send(down, http.MethodPost, "/sessions/"+id+"/approve", decisionBody("bob")))
 	})
 }
@@ -187,7 +187,7 @@ func assertUnavailableWithoutLeak(t *testing.T, rec *httptest.ResponseRecorder) 
 // Only the requester connects, and the Broker takes the caller's name from the body the
 // Gateway builds — an absent or unreadable one names nobody.
 func TestConnectOverHTTP_OnlyTheRequesterMayConnect(t *testing.T) {
-	svc := application.NewSessionBrokerService(infrastructure.NewInMemoryStore(), allowAuthz{}, okVault{}, quietAudit{}, oneAccount{}, failingProxy{})
+	svc := application.NewSessionBrokerService(infrastructure.NewInMemoryStore(), allowAuthz{}, okVault{}, quietAudit{}, oneAccount{}, failingProxy{}, everyoneActive{})
 	rec := send(svc, http.MethodPost, "/sessions", `{"requestedBy":"alice","actorRoles":["dba"],"targetAccountId":"acc1","protocol":"ssh","justification":"routine","durationMinutes":20}`)
 	var out map[string]any
 	_ = json.Unmarshal(rec.Body.Bytes(), &out)

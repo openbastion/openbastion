@@ -82,7 +82,7 @@ func TestMTLS_TheWholeProductOverMutualTLS_AndItsAttackers_AcrossNineRealProcess
 	)
 	brokerProc := startMTLSService(t, root, brokerBin, "18804", p, mtls.SessionBroker,
 		"AUTHORIZATION_URL="+authzURL, "VAULT_URL="+vaultURL, "AUDIT_URL="+auditURL,
-		"SSH_PROXY_URL="+proxyURL, "WORKFLOW_SERVICE_URL="+workflowURL)
+		"SSH_PROXY_URL="+proxyURL, "WORKFLOW_SERVICE_URL="+workflowURL, "AUTHENTICATION_URL="+authnURL)
 	// This scenario exercises many independent routes from one loopback client. Keep the
 	// production per-address limiter enabled, but give this integration harness a bounded
 	// budget large enough that unrelated route coverage cannot mask the authorization

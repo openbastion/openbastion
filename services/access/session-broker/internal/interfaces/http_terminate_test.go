@@ -31,7 +31,7 @@ func (a terminateAuthz) CheckAccess(_ context.Context, _ []string, resource, _ s
 }
 
 func terminateService(authz application.AuthorizationClient) *application.SessionBrokerService {
-	return application.NewSessionBrokerService(infrastructure.NewInMemoryStore(), authz, okVault{}, quietAudit{}, oneAccount{}, failingProxy{})
+	return application.NewSessionBrokerService(infrastructure.NewInMemoryStore(), authz, okVault{}, quietAudit{}, oneAccount{}, failingProxy{}, everyoneActive{})
 }
 
 func openOverHTTP(t *testing.T, svc *application.SessionBrokerService) string {
@@ -111,9 +111,9 @@ func TestTerminateOverHTTP_ADependencyFailureIsA503_WithoutItsMessage(t *testing
 	t.Cleanup(func() { log.SetOutput(previous) })
 
 	store := infrastructure.NewInMemoryStore()
-	good := application.NewSessionBrokerService(store, allowAuthz{}, okVault{}, quietAudit{}, oneAccount{}, failingProxy{})
+	good := application.NewSessionBrokerService(store, allowAuthz{}, okVault{}, quietAudit{}, oneAccount{}, failingProxy{}, everyoneActive{})
 	id := openOverHTTP(t, good)
-	down := application.NewSessionBrokerService(store, downAuthz{}, okVault{}, quietAudit{}, oneAccount{}, failingProxy{})
+	down := application.NewSessionBrokerService(store, downAuthz{}, okVault{}, quietAudit{}, oneAccount{}, failingProxy{}, everyoneActive{})
 
 	assertUnavailableWithoutLeak(t, send(down, http.MethodDelete, "/sessions/"+id, `{"callerId":"mallory","actorRoles":["dba"]}`))
 	// What the client is not told, the operator is: which session, and why.
@@ -196,9 +196,9 @@ func TestTerminateOverHTTP_AProxyThatCannotBeToldIsA503_NothingIsEnded_AndTheCau
 	t.Cleanup(func() { log.SetOutput(previous) })
 
 	store := infrastructure.NewInMemoryStore()
-	good := application.NewSessionBrokerService(store, allowAuthz{}, okVault{}, quietAudit{}, oneAccount{}, failingProxy{})
+	good := application.NewSessionBrokerService(store, allowAuthz{}, okVault{}, quietAudit{}, oneAccount{}, failingProxy{}, everyoneActive{})
 	id := openOverHTTP(t, good)
-	down := application.NewSessionBrokerService(store, allowAuthz{}, okVault{}, quietAudit{}, oneAccount{}, downProxy{})
+	down := application.NewSessionBrokerService(store, allowAuthz{}, okVault{}, quietAudit{}, oneAccount{}, downProxy{}, everyoneActive{})
 
 	assertUnavailableWithoutLeak(t, send(down, http.MethodDelete, "/sessions/"+id, `{"callerId":"alice","actorRoles":["dba"]}`))
 	if !strings.Contains(logged.String(), "termination of "+id+" not made") || !strings.Contains(logged.String(), leak) {

@@ -38,3 +38,12 @@ TARGET_ALLOWED_CIDRS=100.64.0.0/10
 Pour repérer un compte oublié après la mise à jour, cherchez `session.target_refused` et `vault.target_refused` dans l'audit. Le détail des deux variables est dans [`configuration.md`](configuration.md#adresses-que-les-cibles-peuvent-avoir-adr-0222).
 
 Un client SSH ne reçoit plus le texte de l'erreur réseau (« connection refused », « timeout ») : il lit `target_unreachable`. La cause est dans le journal du proxy.
+
+## ADR-0223 — les sessions ouvertes sont réévaluées
+
+**Avant de mettre à jour**, vérifiez que le Session Broker reçoit `AUTHENTICATION_URL` et que ce service est joignable : chaque `connect` en dépend maintenant et répond `503` sans lui. Les fichiers Compose livrés la donnent.
+
+- **Mettez à jour Authentication et l'Audit Service avant le Session Broker.** Un Authentication plus ancien refuse sa question au Broker : aucune connexion ne passerait, et les sessions ordinaires ouvertes seraient coupées après la grâce.
+- **Les sessions déjà ouvertes sont vérifiées dès le démarrage** du nouveau Broker. Celles dont le droit a disparu depuis leur ouverture sont coupées.
+- Une politique `deny` trop large coupe désormais les sessions en cours en une minute environ. Vérifiez sa portée avant de l'ajouter.
+- La migration `017_session_reevaluations.sql` ajoute une table et ne demande pas de fenêtre de maintenance.

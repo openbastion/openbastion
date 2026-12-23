@@ -188,7 +188,7 @@ func TestQuota_RequestsLeftWaitingByAStricterModeDoNotBlockTheWeakMode(t *testin
 func TestQuota_TheWeakModeDoesNotDependOnCountingAnything(t *testing.T) {
 	f := newApprovalFixture(30, everything...)
 	store := countFailingStore{infrastructure.NewInMemoryStore()}
-	svc := application.NewSessionBrokerService(store, f.authz, f.vault, f.audit, &fakeAccountLookup{}, f.proxy).
+	svc := application.NewSessionBrokerService(store, f.authz, f.vault, f.audit, &fakeAccountLookup{}, f.proxy, everyoneActive{}).
 		WithBreakGlass(30).WithoutBreakGlassApproval().WithClock(f.clock.Now)
 	sess, err := svc.CreateBreakGlassSession(context.Background(), requester, []string{"sre"}, acct, "ssh", goodReason, 20)
 	if err != nil || sess == nil || sess.Status != domain.StatusActive {
@@ -224,7 +224,7 @@ func (countFailingStore) CountPending(context.Context, string, time.Time) (int, 
 func TestQuota_FailsClosedWhenTheRequestsWaitingCannotBeCounted(t *testing.T) {
 	f := newApprovalFixture(30, everything...)
 	store := countFailingStore{infrastructure.NewInMemoryStore()}
-	svc := application.NewSessionBrokerService(store, f.authz, f.vault, f.audit, &fakeAccountLookup{}, f.proxy).
+	svc := application.NewSessionBrokerService(store, f.authz, f.vault, f.audit, &fakeAccountLookup{}, f.proxy, everyoneActive{}).
 		WithBreakGlass(30).WithClock(f.clock.Now)
 
 	sess, err := svc.CreateBreakGlassSession(context.Background(), requester, []string{"sre"}, acct, "ssh", goodReason, 20)
@@ -248,7 +248,7 @@ func (staleCountStore) CountPending(context.Context, string, time.Time) (int, er
 func TestQuota_TheLimitHoldsWhenTheCountSaidThereWasRoom(t *testing.T) {
 	f := newApprovalFixture(30, everything...)
 	inner := infrastructure.NewInMemoryStore()
-	svc := application.NewSessionBrokerService(staleCountStore{inner}, f.authz, f.vault, f.audit, &fakeAccountLookup{}, f.proxy).
+	svc := application.NewSessionBrokerService(staleCountStore{inner}, f.authz, f.vault, f.audit, &fakeAccountLookup{}, f.proxy, everyoneActive{}).
 		WithBreakGlass(30).WithClock(f.clock.Now)
 	notifier := &recordingNotifier{}
 	svc.WithApprovalNotifier(notifier)

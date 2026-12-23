@@ -79,7 +79,7 @@ func TestPostSessions_AQueueThatCannotBeCountedIsA503_WithoutItsCause(t *testing
 	log.SetOutput(&logged)
 	t.Cleanup(func() { log.SetOutput(previous) })
 
-	svc := application.NewSessionBrokerService(countDownStore{infrastructure.NewInMemoryStore()}, allowAuthz{}, okVault{}, quietAudit{}, oneAccount{}, failingProxy{}).WithBreakGlass(30)
+	svc := application.NewSessionBrokerService(countDownStore{infrastructure.NewInMemoryStore()}, allowAuthz{}, okVault{}, quietAudit{}, oneAccount{}, failingProxy{}, everyoneActive{}).WithBreakGlass(30)
 	rec := postSession(t, svc, fmt.Sprintf(bgBody, `,"breakGlass":true`))
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("got %d %q, want 503", rec.Code, rec.Body.String())

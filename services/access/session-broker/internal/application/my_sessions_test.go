@@ -43,7 +43,7 @@ func mineFixture(t *testing.T) (*searchFixture, *tamperedStore) {
 	t.Helper()
 	f := newSearchFixture()
 	store := &tamperedStore{InMemoryStore: f.store}
-	f.broker = application.NewSessionBrokerService(store, f.authz, &fakeVaultAuthorizer{}, f.audit, &fakeAccountLookup{}, &fakeProxyClient{}).
+	f.broker = application.NewSessionBrokerService(store, f.authz, &fakeVaultAuthorizer{}, f.audit, &fakeAccountLookup{}, &fakeProxyClient{}, everyoneActive{}).
 		WithClock(func() time.Time { return f.now })
 	f.save(t, domain.Session{ID: "a_old", RequestedBy: "u_alice", PrivilegedAccountID: "acct-db", CreatedAt: f.now.Add(-48 * time.Hour)})
 	f.save(t, domain.Session{ID: "a_live", RequestedBy: "u_alice", PrivilegedAccountID: "acct-db", Status: domain.StatusActive, CreatedAt: f.now.Add(-time.Hour), ExpiresAt: f.now.Add(time.Hour)})
