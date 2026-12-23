@@ -28,7 +28,6 @@ import { RecordingPanel } from "../audit/Recording";
 import { useRoutedView } from "../../shared/useRoutedView";
 import { useAppTranslation } from "../../shared/i18n";
 import { useCapabilities } from "../../shared/capabilities";
-import { SimulatedSessions } from "../mockup/SimulatedSessions";
 import { GatedButton } from "../../shared/ui/GatedButton";
 import { referenceMetricsClass, referencePillClass, referenceTabCountClass, referenceTabsClass } from "../../shared/ui/reference-classes";
 
@@ -481,7 +480,6 @@ export function Sessions({
               load();
             }} onCancel={() => setRequestFormOpen(false)} />
           </Modal>
-          <SimulatedSessions />
         </TabsContent>
         {/* ADR-0161: a session opened from one's own list is shown where every session is acted on. */}
         <TabsContent value="mine"><MySessions onOpen={(id) => { setView("live"); void findById(id); }} /></TabsContent>

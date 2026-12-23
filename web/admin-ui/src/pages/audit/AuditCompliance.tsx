@@ -4,10 +4,8 @@ import { useSignedIn } from "../../shared/session";
 import { AdminPage } from "../../shared/ui/AdminPage";
 import { Notice } from "../../shared/Notice";
 import { ReferenceMetric } from "../../shared/ui/ReferenceMetric";
-import { ReferencePager } from "../../shared/ui/ReferencePager";
 import { useRoutedView } from "../../shared/useRoutedView";
 import { useAppTranslation } from "../../shared/i18n";
-import { SimulatedAuditEvents } from "../mockup/SimulatedAuditEvents";
 import { useCapabilities } from "../../shared/capabilities";
 import { ActivityReport } from "./ActivityReport";
 import { Button, Input, Label, Select, Tabs, TabsContent, TabsList, TabsTrigger, cn, dataTableClass, surfaceClass, tableWrapClass, visuallyHiddenClass } from "@openbastion/ui";
@@ -17,7 +15,6 @@ import { auditCoverageClass, auditCoverageDetailClass, auditCoverageGridClass, a
 import { referenceMetricsClass, referenceMockTableBadgesClass, referenceMockTableClass, referencePanelClass, referenceSearchClass, referenceSelectClass, referenceSelectUnavailableClass, referenceTableClass, referenceTableToolbarClass, referenceTableWrapClass, referenceTabsClass, referenceToolbarActionClass, referenceUnavailableClass } from "../../shared/ui/reference-classes";
 
 const frameworks = ["ISO 27001", "SOC 2", "NIS2"] as const;
-const pageSize = 20;
 
 // The reference screen ("Audit & conformité") shows the audit posture in one page: what the
 // journal holds, how the controls are covered, what to fix, and the journal itself.
@@ -216,9 +213,7 @@ export function AuditCompliance({
                 </tbody>
               </table>
             </div>
-            <ReferencePager page={1} pageSize={pageSize} totalItems={0} noun={t("auditCompliance.journal.noun")} onPage={() => undefined} />
           </section>
-          <SimulatedAuditEvents />
         </TabsContent>
 
         <TabsContent value="reports">
