@@ -73,7 +73,7 @@ func TestReviewOverdue_RaisedOnceTheDelayIsPast_OnTheTrailThenTheWebhook_Once(t 
 	if e.actor != "" || !e.success || e.resource != sess.ID || f.audit.types[at[0]] != "session" {
 		t.Fatalf("the alert is not a system action about the session: %+v (%s)", e, f.audit.types[at[0]])
 	}
-	if d["requestedBy"] != requester || d["approvedBy"] != approver || d["dueHours"] != "72" || len(d) != 3 {
+	if d["requested_by"] != requester || d["approved_by"] != approver || d["due_hours"] != "72" || len(d) != 3 {
 		t.Fatalf("the alert says %v", d)
 	}
 	hooks := notified.events(domain.NotifyBreakGlassReviewOverdue)
@@ -140,7 +140,7 @@ func TestReviewOverdue_GrantedWithoutApproval_TheAlertNamesNoApprover(t *testing
 		t.Fatalf("%d alert(s) for a terminated break-glass granted alone, want 1", n)
 	}
 	d := f.audit.details[f.eventsOf(application.AuditActionReviewOverdue)[0]]
-	if _, named := d["approvedBy"]; named || d["requestedBy"] != requester {
+	if _, named := d["approved_by"]; named || d["requested_by"] != requester {
 		t.Fatalf("the alert of a break-glass nobody approved says %v", d)
 	}
 	if hooks := notified.events(domain.NotifyBreakGlassReviewOverdue); len(hooks) != 1 || hooks[0].DecidedBy != "" {
@@ -158,8 +158,8 @@ func TestReviewOverdue_TheDelayIsConfigured_NotSwitchedOff(t *testing.T) {
 	if n := f.raise(t); n != 1 {
 		t.Fatalf("%d alert(s) an hour after the end with a delay of one hour, want 1", n)
 	}
-	if d := f.audit.details[f.eventsOf(application.AuditActionReviewOverdue)[0]]; d["dueHours"] != "1" {
-		t.Fatalf("the alert says a delay of %q hours, want 1", d["dueHours"])
+	if d := f.audit.details[f.eventsOf(application.AuditActionReviewOverdue)[0]]; d["due_hours"] != "1" {
+		t.Fatalf("the alert says a delay of %q hours, want 1", d["due_hours"])
 	}
 
 	// Zero or less keeps the default: there is no way to switch the alert off.

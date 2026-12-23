@@ -6900,7 +6900,7 @@ Validation de l'incrément 65 :
 - **Constat** : depuis l'incrément 1, un break-glass accordé doit une revue, mais rien ne signalait une revue qui ne venait pas ; il fallait consulter la file.
 - **Livré** (ADR-0193 §7, `Accepté`) :
   - `BREAKGLASS_REVIEW_DUE_HOURS` (72 par défaut, de 1 à 720, pas de valeur « désactivé », hors bornes : arrêt au démarrage ; le délai est annoncé au démarrage) ;
-  - à chaque balayage (`SESSION_EXPIRY_SWEEP_SECONDS`), une réplique réclame l'alerte d'un break-glass terminé depuis plus longtemps que le délai et toujours sans revue (`FOR UPDATE SKIP LOCKED`), écrit `session.breakglass_review_overdue` (sans acteur ; `requestedBy`, `approvedBy` s'il existe, `dueHours`), la note, puis prévient le webhook (`breakglass.review_overdue`) ; une fois par session ;
+  - à chaque balayage (`SESSION_EXPIRY_SWEEP_SECONDS`), une réplique réclame l'alerte d'un break-glass terminé depuis plus longtemps que le délai et toujours sans revue (`FOR UPDATE SKIP LOCKED`), écrit `session.breakglass_review_overdue` (sans acteur ; `requested_by`, `approved_by` s'il existe, `due_hours` — ~~`requestedBy`, `approvedBy`, `dueHours`~~, refusées par l'Audit Service : corrigé le 23 décembre 2026), la note, puis prévient le webhook (`breakglass.review_overdue`) ; une fois par session ;
   - une alerte réclamée et pas écrite (audit indisponible, réplique arrêtée) est reprise au balayage suivant par la même réplique, ou après la grâce de 30 s par une autre ; personne n'est prévenu avant que l'alerte soit dans l'audit ;
   - la session est relue avant l'écriture : revue entre-temps ou invérifiable, rien n'est écrit ;
   - migration `011_breakglass_review_overdue.sql` : deux colonnes de comptabilité **hors du MAC**, comme `expiry_audited` ; une ligne invérifiable est réclamée sans rien à écrire, et journalisée.
@@ -6911,7 +6911,7 @@ Validation de l'incrément 65 :
   - vrai binaire : six valeurs hors bornes arrêtent le Broker en nommant la variable, le délai par défaut et un délai de 24 h sont annoncés ;
   - 28 mutations : 26 tuées d'emblée ; une survivait (une ligne falsifiée qui n'est plus réclamée) : test ajouté, tuée ; une était équivalente (garde redondante de `WithBreakGlassReviewDue`) : garde retirée.
 - **Limites** :
-  - l'alerte n'est pas éprouvée sur processus réels : le délai minimal est d'une heure et le Broker n'a pas d'horloge réglable ;
+  - ~~l'alerte n'est pas éprouvée sur processus réels : le délai minimal est d'une heure et le Broker n'a pas d'horloge réglable~~ — refermée le 23 décembre 2026 : le test écrit des sessions signées dont la fin est déjà passée ;
   - quelqu'un qui écrit en base peut faire taire une alerte (sa comptabilité n'est pas sous le MAC) ; la dette reste dans la file ;
   - l'alerte ne se répète pas ;
   - pas d'écran (incrément 3).
@@ -7845,3 +7845,14 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Écart avec le texte de l'ADR** : une exception peut contenir une adresse de métadonnées, qui reste refusée ; sinon `100.64.0.0/10` ne pouvait pas être déclarée.
 - **Fermé au passage** : une version de secret laissée en attente n'est plus jugée sur une cible qui n'a pas été jointe parce que son adresse est refusée.
 - **Vérifié** : 14 mutations détectées, parcours sur huit processus réels avec OpenSSH. Non rejoué ici, faute de Docker : Compose et les cibles FreeRDP et MIT Kerberos réelles.
+
+## 23 décembre 2026 — L'alerte de revue en retard n'était jamais écrite (ADR-0193 §7)
+
+- **Ce qui était faux** : `session.breakglass_review_overdue` portait les clés `requestedBy`, `approvedBy` et `dueHours`. L'Audit Service n'admet que `a-z 0-9 _ .` (`checkName`, ADR-0025) et répondait `400`. L'alerte n'entrait jamais dans la chaîne, et le webhook, prévenu seulement après l'écriture, ne partait jamais. Les tests du Broker passaient : leur faux audit acceptait toute clé.
+- **Correction** : `requested_by`, `approved_by`, `due_hours`. Le JSON du webhook (`requestedBy`…) est un autre contrat, inchangé.
+- **À la mise à jour** : les alertes déjà réclamées et jamais écrites sont reprises au premier balayage, donc écrites et envoyées au webhook en une fois.
+- **Gardes** :
+  - `test/integration/breakglass_review_overdue_test.go` : Broker, Audit Service et PostgreSQL réels ; deux sessions en retard (avec et sans approbateur) et une dans le délai. Audit en panne : personne n'est prévenu. Audit revenu : une alerte par session en retard dans `audit_events`, puis un webhook. Rouge mesuré avant la correction.
+  - `journalAudit`, le faux audit des tests du Broker, refuse les clés que le vrai refuse : cinq tests rouges sur l'ancien code.
+- **Autres événements** : balayage de l'arbre syntaxique des 433 fichiers Go de production de `services/` et `pkg/` : aucune autre clé de détail d'audit hors de l'alphabet admis. Les autres clés en camelCase sont des réponses HTTP, des corps envoyés à d'autres services ou des noms de variables.
+- **Limite** : les faux audits des autres services et ceux des autres tests du Broker acceptent toujours toute clé.
