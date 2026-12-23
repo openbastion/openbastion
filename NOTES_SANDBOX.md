@@ -7971,3 +7971,10 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Écarté** : remettre le HELLO dans la file après l'avoir vidée ; le lecteur peut prendre l'image suivante entre les deux gestes.
 - **Vérifié** : test HTTP rouge avant, qui publie pendant l'ouverture du WebSocket ; 10 mutations, toutes détectées, dont une après ajout d'un cas. Sur processus réels et PostgreSQL, avec une pause de 300 ms à cet endroit : l'ancien code échoue à la même ligne qu'en CI, le correctif passe.
 - **Limite** : un HELLO publié après que l'observateur a reçu le sien passe toujours par la file, et la Gateway refuse un second HELLO ; comportement inchangé.
+
+## 23 décembre 2026 — ADR-0229 rédigé et accepté (GAP-021), non commencé
+
+- **Trouvé en rédigeant** : un compte dont `disabled_at` est rempli se connecte encore par mot de passe, et `verify` accepte son jeton avec ses rôles. Prouvé par un essai jetable sur les magasins en mémoire, non livré ; pour LDAP et OIDC, lu dans le code. Aucune commande ne remplit cette colonne : le défaut n'atteint que qui l'a remplie en SQL.
+- **Trouvé aussi** : la création d'un utilisateur par la CLI n'est pas écrite à l'audit, et aucune route ne change un mot de passe.
+- **Corrigé dans l'analyse** : GAP-021 disait qu'aucun mapping de groupes n'existait ; `role_map_file` le fait depuis ADR-0035.
+- **Rien n'est corrigé dans le code** : l'incrément (a) ferme le défaut.
