@@ -55,6 +55,15 @@ Un client SSH ne reçoit plus le texte de l'erreur réseau (« connection refuse
 - Quatre migrations ajoutent des tables, sans fenêtre de maintenance : `018_reevaluation_requests.sql` (Broker), `004_access_changes.sql` (Authorization), `018_access_changes.sql` (Authentication), `014_access_changes.sql` (Vault).
 - Une politique `deny` trop large coupe maintenant les sessions en cours en une ou deux secondes, au lieu d'une minute.
 
+## ADR-0229 — un compte désactivé n'entre plus, chaque requête relit le compte
+
+- **Les comptes déjà désactivés en SQL sont coupés dès le démarrage** : leurs connexions et leurs jetons sont refusés. Avant la mise à jour, relisez `SELECT username, disabled_at FROM users WHERE disabled_at IS NOT NULL` : un compte rempli par erreur, et qui servait encore, ne passera plus.
+- **Les jetons en cours restent valables**, et **personne n'est déconnecté** par la mise à jour. Un rôle retiré en base depuis la connexion cesse aussitôt.
+- **Mettez toutes les répliques d'Authentication à jour avant de vous servir de `user disable`.** Une réplique plus ancienne accepte encore les jetons du compte et le laisse se connecter.
+- **La base d'Authentication sert désormais à chaque requête authentifiée.** La Gateway et Authentication se mettent à jour dans n'importe quel ordre ; une Gateway plus ancienne répond `401` au lieu de `503` pendant une panne.
+- `user create` demande maintenant un Audit Service qui répond.
+- La migration `019_user_disable.sql` ajoute une colonne avec valeur par défaut et une table, sans fenêtre de maintenance.
+
 ## ADR-0193 — l'alerte de revue break-glass en retard part enfin
 
 L'alerte `session.breakglass_review_overdue` et son webhook `breakglass.review_overdue` n'étaient jamais envoyés : l'Audit Service refusait l'événement. **Au premier démarrage du Session Broker corrigé, toutes les revues déjà en retard sont signalées d'un coup**, une fois chacune. Pour en réduire le nombre, faites les revues en attente avant la mise à jour (Admin UI, Sessions, `Revues d'urgence`).

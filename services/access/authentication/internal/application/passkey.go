@@ -168,7 +168,7 @@ func (s *AuthenticationService) VerifyPasskeyLogin(ctx context.Context, challeng
 		return "", 0, s.passkeyRefused(ctx, owner)
 	}
 	if owner.DisabledAt != nil {
-		return "", 0, s.passkeyRefused(ctx, owner)
+		return "", 0, s.passkeyRefusedWith(ctx, owner, reasonAccountDisabled)
 	}
 	roles, err := s.passkeyRoles(ctx, owner)
 	if errors.Is(err, ErrPasskeyRejected) {
@@ -181,8 +181,12 @@ func (s *AuthenticationService) VerifyPasskeyLogin(ctx context.Context, challeng
 	if err := s.mfa.UpdateWebAuthnCredential(ctx, owner.ID, key); err != nil {
 		return "", 0, err
 	}
-	return s.issueWith(ctx, owner, roles, ActionLoginPasskey,
+	token, ttl, err := s.issueWith(ctx, owner, roles, ActionLoginPasskey,
 		map[string]string{"device": deviceID(held.ID), "device_name": held.Name})
+	if errors.Is(err, ErrAccountDisabled) {
+		return "", 0, s.passkeyRefusedWith(ctx, owner, reasonAccountDisabled)
+	}
+	return token, ttl, err
 }
 
 // passkeyRoles are the roles a passkey signs u in with (ADR-0176 §4): a local account's own; a
@@ -239,7 +243,14 @@ func (s *AuthenticationService) passkeyRoles(ctx context.Context, u *domain.User
 // passkeyRefused writes the refusal at best — naming the account when the assertion named a known
 // one — and refuses, always alike.
 func (s *AuthenticationService) passkeyRefused(ctx context.Context, owner *domain.User) error {
+	return s.passkeyRefusedWith(ctx, owner, "")
+}
+
+func (s *AuthenticationService) passkeyRefusedWith(ctx context.Context, owner *domain.User, reason string) error {
 	details := map[string]string{"method": "passkey"}
+	if reason != "" {
+		details["reason"] = reason
+	}
 	name := ""
 	if owner != nil {
 		for k, v := range s.loginDetails(owner.IdentitySource, owner.IdentityProvider) {

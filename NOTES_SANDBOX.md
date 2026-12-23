@@ -7839,7 +7839,7 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Windows RDP, non corrigé** : le job « 2022, 16 bpp, sans session, en-US » du run 51283845898 a échoué parce que Notepad n'apparaissait pas à l'écran. La PR ne touche ni `internal/engine` ni `pkg/rdp`, les quatre autres cibles RDP passent, et des jobs Windows échouent aussi sur d'autres branches. La cause côté Windows n'est pas établie.
 - **Windows RDP, passage suivant** (run 51377899403, 2 cibles sur 5 en échec) : `TestRDPWindows_Resize` (job 158739914248), détail au backlog ; sur fr-FR (job 158739914203), l'invité ne copie plus rien vers le partage dès 16:20:58, avant le premier test qui le lit.
 - **fr-FR, ce n'est pas le gel d'invité de l'instabilité B**, contrairement à ce que dit le message du test : le pouls continue jusqu'à la fin et l'export local tourne encore ; seule la copie vers le partage échoue. Même échec, six tests, sur le run 51386974604 (job 158772038535), avec le `TestRDPWindows_Clipboard` de 2022 32 bpp (job 158772038399). Les deux jobs passent à la relance, sur le même commit. Cause de la perte du partage inconnue ; `export-status.txt`, dans l'artefact du job, porte l'erreur de copie.
-- **Fusion de `main` après la PR #624 (ADR-0223, incrément b)** : les deux branches ajoutaient une migration 018 au Session Broker. Celle de `main` garde son numéro ; celle d'ADR-0206 devient `019_session_takeover_control.sql`. Une base de développement qui a déjà exécuté cette PR a noté 018 pour la prise en main et n'appliquerait pas `018_reevaluation_requests.sql` : la recréer. `session_reevaluation_events_test.go` purge désormais par `emptySessions`, sinon `session_takeover_requests` le faisait échouer.
+- **Fusion de `main` après la PR #624 (ADR-0223, incrément b)** : les deux branches ajoutaient une migration 018 au Session Broker. Celle de `main` garde son numéro ; celle d'ADR-0206 devient `019_session_takeover_control.sql`. Une base de développement qui a déjà exécuté cette PR a noté 018 pour la prise en main et n'appliquerait pas `018_reevaluation_requests.sql` : la recréer. `session_reevaluation_events_test.go`, puis `user_disable_test.go` (PR #629), purgent par `emptySessions`, sinon `session_takeover_requests` les ferait échouer.
 
 ## 22 décembre 2026 — La durée d'une session ordinaire est bornée par le Broker
 
@@ -7981,6 +7981,20 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Limites** : un mois de plus de 256 Mio reste en base et arrête l'archivage ; qui tient les identifiants du bucket peut y déposer d'avance la même archive sous une rétention plus courte ; la pile Compose ne propose pas les points signés ; ce qui suit le dernier point reste tronquable.
 - **Joué en CI seulement, faute de Docker ici** : la copie d'une archive de 18 Mio sur le vrai SeaweedFS. **Non essayées** : les commandes `aws` et `bao` de la documentation.
 
+## 23 décembre 2026 — `TestRDPWindows_Clipboard` : le clic perdu ne passe plus pour un défaut du presse-papiers
+
+- **Constat** : deux échecs en CI Windows RDP, sans lien avec les PR, avec le même message (0 offre, `requested false`, `received map[1:1 3:1 7:1]`) : job 158699769576 (run 51366325391, 2022 16 bpp console) et job 158772038399 (run 51386974604, 2022 32 bpp).
+- **Vu sur les captures du premier job** : Notepad ouvert, titre grisé, texte vide, avant comme après les 30 s d'attente. Ni le clic ni la frappe ne sont arrivés, donc rien n'a été copié. ~~La charge de l'invité (MsMpEng, mscorsvw, CompatTelRunner) est une cause probable, **non prouvée**.~~ Démenti pour le job fr-FR ci-dessous : cause **non établie**.
+- **Deux échecs de plus le même jour**, run 51408966972, sur une autre branche sans ce correctif (captures et état de l'invité consultés). Job 158847889741 (2022 fr-FR) : 0 offre, Notepad inactif et vide, invité presque au repos pendant l'attente. Job 158847889780 (2022 16 bpp) : `clipkouvnixe` copié pour `obclipkouvnixe` attendu ; l'Entrée et les deux premières lettres sont perdues, le focus est donc arrivé pendant la frappe, plus d'une seconde après le clic. La lettre témoin couvre les deux : le marqueur ne part qu'une fois cette lettre vue.
+- **Non consulté** : la capture du second job ; le réseau de la session refuse l'hôte qui sert cet artefact.
+- **Fait** : après le clic, le test tape une lettre témoin et la cherche dans la zone de texte. Sans elle, il recommence le clic, 5 essais au plus, et l'échec dit combien. Une fois la lettre vue, rien n'est retenté : l'attente de l'offre reste de 30 s, et son échec dit à quel essai la frappe a été vue.
+- **Piège évité** : le curseur clignote dans la même zone. Une lettre compte à partir de 4 colonnes voisines changées, dans un carré de 64 pixels ; le curseur, le titre, la barre d'état et une fenêtre qui s'ouvre n'en sont pas.
+- **Déclenchement** : `rdp_clipboard_interop_test.go` manquait aux chemins de `windows-rdp.yml` ; le modifier seul ne lançait pas la matrice.
+- **Vérifié sans Windows** : tests hermétiques de la décision (`notepad_typing_test.go`), 22 mutations, toutes détectées, dont 4 seulement après ajout de cas. Sur les captures réelles : l'échec donne « rien tapé », et chacune des 14 lettres d'un passage réussi est reconnue.
+- **Limite** : un nouveau clic peut ne pas suffire si l'invité reste sourd ; le test échoue alors en le disant. Un essai manqué coûte environ 4,5 s (calculé) ; un passage normal, une lettre et une lecture d'écran.
+- **Joué en CI** (run 51402539589) : quatre cibles vertes (2019 ; 2022 en 16 bpp, en 32 bpp et en fr-FR), la frappe vue au premier essai sur chacune. Aucun clic perdu ne s'est présenté : le nouvel essai n'est prouvé que par les tests hermétiques. Sur 2022 console (job 158826265474), la machine n'a jamais été prête en 15 min et ce test n'a pas tourné ; cause non établie.
+- **Rejoué en CI** (run 51416070217) : les cinq cibles, console comprise, sont vertes, la frappe vue au premier essai partout. La cible 2022 16 bpp en-US n'a passé qu'à la seconde exécution : à la première (job 158873336804), Windows s'est éteint avant tout test, cause non établie.
+
 ## 23 décembre 2026 — Un droit retiré coupe en une seconde (ADR-0223 incrément (b))
 
 - **Livré** : `pkg/accesschange` (outbox écrite dans la transaction du changement), émetteurs Authorization, Authentication et Password Vault, `POST /internal/v1/reevaluate-sessions` au Broker, `cause_event_id` à l'audit. `SESSION_BROKER_URL` ajoutée aux trois services dans les deux fichiers Compose.
@@ -7991,9 +8005,28 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Vu une fois, non reproduit** : un échec de la suite `internal/infrastructure` du Broker à son tout premier passage (`-race`, paquets en parallèle), sortie non conservée ; plus d'une douzaine de passages ensuite, tous verts.
 - **Joué en CI seulement, faute de Docker ici** : la pile Compose.
 
+## 23 décembre 2026 — Observation Shadow : le HELLO ne se perd plus quand une image clé arrive tôt
+
+- **Défaut** : le HELLO était dans la file de l'observateur, que chaque image clé, révocation ou fin vide. Arrivée entre l'abonnement et la première écriture, l'une d'elles l'emportait ; la Gateway refuse un flux sans HELLO et fermait l'observation.
+- **Vu en CI** : `TestScreenFlow_VNCShadowObservationIsReadOnlyAndDoesNotOwnTheTarget`, `EOF` à la ligne 335, sur `main` (job 158801784460) et sur une PR sans rapport (job 158863235900).
+- **Fait** : l'abonnement tient le HELLO hors de la file (`ShadowSubscription.Hello`) et le proxy l'écrit en premier. Un HELLO publié avant cette écriture remplace le précédent. Un observateur révoqué avant son premier message reçoit le HELLO, sans pixels, puis la fin.
+- **Écarté** : remettre le HELLO dans la file après l'avoir vidée ; le lecteur peut prendre l'image suivante entre les deux gestes.
+- **Vérifié** : test HTTP rouge avant, qui publie pendant l'ouverture du WebSocket ; 10 mutations, toutes détectées, dont une après ajout d'un cas. Sur processus réels et PostgreSQL, avec une pause de 300 ms à cet endroit : l'ancien code échoue à la même ligne qu'en CI, le correctif passe.
+- **Limite** : un HELLO publié après que l'observateur a reçu le sien passe toujours par la file, et la Gateway refuse un second HELLO ; comportement inchangé.
+
 ## 23 décembre 2026 — ADR-0229 rédigé et accepté (GAP-021), non commencé
 
 - **Trouvé en rédigeant** : un compte dont `disabled_at` est rempli se connecte encore par mot de passe, et `verify` accepte son jeton avec ses rôles. Prouvé par un essai jetable sur les magasins en mémoire, non livré ; pour LDAP et OIDC, lu dans le code. Aucune commande ne remplit cette colonne : le défaut n'atteint que qui l'a remplie en SQL.
 - **Trouvé aussi** : la création d'un utilisateur par la CLI n'est pas écrite à l'audit, et aucune route ne change un mot de passe.
 - **Corrigé dans l'analyse** : GAP-021 disait qu'aucun mapping de groupes n'existait ; `role_map_file` le fait depuis ADR-0035.
-- **Rien n'est corrigé dans le code** : l'incrément (a) ferme le défaut.
+- ~~**Rien n'est corrigé dans le code** : l'incrément (a) ferme le défaut.~~ : livré (section suivante).
+
+## 23 décembre 2026 — Un compte désactivé n'entre plus (ADR-0229 incrément (a))
+
+- **Livré** : refus à chaque connexion et à chaque étape ; compte relu à chaque requête authentifiée ; `openbastion-cli user disable`, `enable` et `set-roles`, avec motif et audit ; `user create` écrite à l'audit. Migration Authentication 019.
+- **Corrigé au passage** : une panne d'Authentication faisait répondre `401` à la Gateway, comme pour un mauvais jeton ; c'est `503`.
+- **Mesuré** (conteneur de développement, PostgreSQL local, 50 000 comptes) : la relecture ajoute 0,16 à 0,18 ms par requête en médiane ; environ 23 000 vérifications par seconde à 50 appels simultanés.
+- **Vérifié** : processus réels en mTLS avec l'Audit Service arrêté (session coupée en 0,2 s, événement reçu ensuite, une fois) ; 86 mutations, 85 détectées, la dernière équivalente.
+- **Limites** : la base d'Authentication sert à chaque requête ; un groupe retiré dans l'annuaire n'agit qu'à la connexion suivante (incrément (b)) ; ni route publique ni écran ((c) et (d)) ; aucune commande ne change un mot de passe.
+- **Relevé, non corrigé** : trois binaires sont commités (`openbastion-cli`, `openbastion-pki`, `db-pool-budget`), et un `go build ./...` dans leur module les réécrit ; `TestPostgresFlow_ALateBreakGlassReview…` vide des tables du Session Broker avant leur création et échoue sur une base vide.
+- **Joué en CI seulement, faute de Docker ici** : la pile Compose, OpenLDAP et Samba.

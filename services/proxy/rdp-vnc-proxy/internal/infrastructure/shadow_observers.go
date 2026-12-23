@@ -22,7 +22,7 @@ var (
 const (
 	maxShadowObserversPerSession = 1
 	maxShadowObserverDeltas      = 32
-	shadowObserverQueue          = maxShadowObserverDeltas + 2 // HELLO + key frame + bounded deltas
+	shadowObserverQueue          = maxShadowObserverDeltas + 2 // a repeated HELLO + key frame + bounded deltas
 	maxShadowObserverDeltaBytes  = screenstream.MaxPNGBytes
 )
 
@@ -96,8 +96,12 @@ func (p *PendingShadowSessions) Revoke(sessionID, requestID string) int {
 }
 
 type shadowObserver struct {
-	id           string
-	requestID    string
+	id        string
+	requestID string
+	// hello opens the observer's stream. It stays out of frames, which every key frame, revocation
+	// and END empties: a stream without its HELLO is refused by the Gateway.
+	hello        screenstream.Message
+	helloTaken   bool
 	frames       chan screenstream.Message
 	needKeyframe bool
 }
@@ -365,7 +369,11 @@ func (h *ShadowObserverHub) Publish(sessionID string, message screenstream.Messa
 		state.hello = &hello
 		for _, observer := range state.observers {
 			drainShadowObserver(observer.frames)
-			sendShadowObserver(observer, hello)
+			if observer.helloTaken {
+				sendShadowObserver(observer, hello)
+			} else {
+				observer.hello = hello
+			}
 			observer.needKeyframe = true
 		}
 	case screenstream.TypeFrame:
@@ -443,7 +451,7 @@ func (h *ShadowObserverHub) Subscribe(sessionID, requestID string) (*ShadowSubsc
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	state := h.sessions[sessionID]
-	if state == nil || !state.active || !state.interested || state.requestID != requestID {
+	if state == nil || !state.active || state.hello == nil || !state.interested || state.requestID != requestID {
 		return nil, ErrShadowSessionInactive
 	}
 	for _, observer := range state.observers {
@@ -456,10 +464,7 @@ func (h *ShadowObserverHub) Subscribe(sessionID, requestID string) (*ShadowSubsc
 	}
 	h.next++
 	id := hex.EncodeToString([]byte{byte(h.next >> 56), byte(h.next >> 48), byte(h.next >> 40), byte(h.next >> 32), byte(h.next >> 24), byte(h.next >> 16), byte(h.next >> 8), byte(h.next)})
-	observer := &shadowObserver{id: id, requestID: requestID, frames: make(chan screenstream.Message, shadowObserverQueue), needKeyframe: state.keyframe == nil}
-	if state.hello != nil {
-		observer.frames <- cloneShadowMessage(*state.hello)
-	}
+	observer := &shadowObserver{id: id, requestID: requestID, hello: cloneShadowMessage(*state.hello), frames: make(chan screenstream.Message, shadowObserverQueue), needKeyframe: state.keyframe == nil}
 	if state.keyframe != nil {
 		observer.frames <- cloneShadowMessage(*state.keyframe)
 		for _, delta := range state.deltas {
@@ -467,7 +472,7 @@ func (h *ShadowObserverHub) Subscribe(sessionID, requestID string) (*ShadowSubsc
 		}
 	}
 	state.observers[id] = observer
-	return &ShadowSubscription{hub: h, sessionID: sessionID, id: id, frames: observer.frames}, nil
+	return &ShadowSubscription{hub: h, sessionID: sessionID, observer: observer}, nil
 }
 
 func (h *ShadowObserverHub) unsubscribe(sessionID, id string) {
@@ -486,16 +491,25 @@ func (h *ShadowObserverHub) Revoke(sessionID, requestID string) int {
 }
 
 type ShadowSubscription struct {
-	hub           *ShadowObserverHub
-	sessionID, id string
-	frames        <-chan screenstream.Message
-	once          sync.Once
+	hub       *ShadowObserverHub
+	sessionID string
+	observer  *shadowObserver
+	once      sync.Once
 }
 
-func (s *ShadowSubscription) Frames() <-chan screenstream.Message { return s.frames }
+// Hello returns the message the observer must receive before anything from Frames, whatever was
+// published, revoked or ended since Subscribe. It carries no pixels.
+func (s *ShadowSubscription) Hello() screenstream.Message {
+	s.hub.mu.Lock()
+	defer s.hub.mu.Unlock()
+	s.observer.helloTaken = true
+	return s.observer.hello
+}
+
+func (s *ShadowSubscription) Frames() <-chan screenstream.Message { return s.observer.frames }
 func (s *ShadowSubscription) Close() {
 	if s != nil {
-		s.once.Do(func() { s.hub.unsubscribe(s.sessionID, s.id) })
+		s.once.Do(func() { s.hub.unsubscribe(s.sessionID, s.observer.id) })
 	}
 }
 

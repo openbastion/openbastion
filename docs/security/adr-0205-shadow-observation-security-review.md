@@ -63,7 +63,7 @@ Relevant regression coverage:
 
 ### Explicit revocation queue semantics
 
-An explicit requester or authorized third-party revoke is an immediate confidentiality boundary at the Proxy. Before publishing the terminal `shadow_revoked` marker, the Proxy drains the observer's bounded outbound frame queue; a frame that was queued but not yet delivered cannot cross the revocation boundary. The owner screen and target transport are not touched.
+An explicit requester or authorized third-party revoke is an immediate confidentiality boundary at the Proxy. Before publishing the terminal `shadow_revoked` marker, the Proxy drains the observer's bounded outbound frame queue; a frame that was queued but not yet delivered cannot cross the revocation boundary. An observer revoked before its first message still receives its HELLO, which carries no pixels, then the marker. The owner screen and target transport are not touched.
 
 Relevant regression coverage:
 

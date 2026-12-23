@@ -18,6 +18,7 @@ on:
       - test/integration/testdata/rdp/windows/**
       - test/integration/windows_rdsh_runtime_test.go
       - services/proxy/rdp-vnc-proxy/internal/engine/rdp_windows_interop_test.go
+      - services/proxy/rdp-vnc-proxy/internal/engine/rdp_clipboard_interop_test.go
       - services/proxy/rdp-vnc-proxy/internal/engine/rdp_windows_kerberos_test.go
       - services/proxy/rdp-vnc-proxy/internal/engine/rdp_windows_rdsh_test.go
       - services/proxy/rdp-vnc-proxy/internal/engine/rdp.go

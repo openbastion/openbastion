@@ -12,6 +12,11 @@ info:
     dans la description de chaque opération. Les ajouts restent compatibles
     sous le préfixe /v1 ; voir docs/roadmap.md.
 
+    Toute opération qui demande un jeton peut répondre 401 si le jeton est
+    invalide, si le compte est désactivé ou l'a été depuis (ADR-0229), et 503 si
+    le jeton ne peut pas être vérifié pour le moment : il n'est alors pas refusé,
+    et le client peut réessayer sans se reconnecter.
+
 servers:
   - url: "https://{host}/api/v1"
     variables:

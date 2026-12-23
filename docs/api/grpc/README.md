@@ -878,3 +878,17 @@ Transport HTTP/JSON sous mTLS, sans message Protobuf. L'appel dit qu'un droit a 
   | `account` | `password-vault` | le compte désactivé | celles de ce compte |
 
 - `202` sans corps : enregistré, ou déjà connu (idempotent par `kind` et `causeEventId`). `400` corps invalide ; `403` `kind` d'un autre émetteur ; `503` base indisponible. L'émetteur représente tout ce qui n'est pas un `202`, toutes les 5 secondes pendant une heure.
+
+## 26. CLI d'administration → Authentication Service — comptes des utilisateurs (ADR-0229)
+
+HTTP/JSON sous mTLS, `POST`, certificat `admin-cli` seulement. Le compte est nommé par son nom (`alice`, `ldap:<id>`, `oidc:<sub>`). `reason` : 10 caractères à 256 octets, sans caractère de contrôle.
+
+| Route | Corps | Réponse |
+|---|---|---|
+| `/auth/v1/users/disable` | `{username, reason}` | `204`, y compris si le compte l'était déjà : tout est coupé de nouveau |
+| `/auth/v1/users/enable` | `{username, reason}` | `200` `{"enabled": bool}` ; `false` : il n'était pas désactivé, rien n'est fait ni écrit |
+| `/auth/v1/users/roles` | `{username, roles, reason}` ; `roles` obligatoire, liste complète, vide admise | `200` `{"added": [], "removed": []}` ; les deux vides : rien n'a changé |
+
+Refus communs : `400` motif, rôle ou corps invalide ; `404` compte inconnu ; `409` rôles venus d'un fournisseur, ou compte changé entre-temps ; `503` audit ou base muets, rien n'est fait. `disable`, et `roles` quand il ne fait que retirer, ne dépendent pas de l'audit. `POST /auth/v1/users` (création) répond aussi `503` sans audit.
+
+**`POST /auth/v1/verify`** (Gateway) relit le compte à chaque appel : `200` avec les rôles du jeton **encore** portés par le compte ; `401` jeton invalide, compte absent ou désactivé, jeton d'avant la dernière désactivation ; `503` si le compte ne peut pas être lu. La Gateway ne prend que `401` pour un refus du jeton ; toute autre réponse que `200` donne `503` à son client.

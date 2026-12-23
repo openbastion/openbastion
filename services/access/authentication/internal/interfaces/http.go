@@ -35,6 +35,9 @@ func NewHTTPServer(svc *application.AuthenticationService) *HTTPServer {
 func (s *HTTPServer) Routes() *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/auth/v1/users", s.handleCreateUser)
+	mux.HandleFunc("/auth/v1/users/disable", s.handleDisableUser) // ADR-0229
+	mux.HandleFunc("/auth/v1/users/enable", s.handleEnableUser)   // ADR-0229
+	mux.HandleFunc("/auth/v1/users/roles", s.handleSetRoles)      // ADR-0229
 	mux.HandleFunc("/auth/v1/login", s.handleLogin)
 	mux.HandleFunc("/auth/v1/verify", s.handleVerify)
 	mux.HandleFunc("GET /auth/v1/internal/users/{user_id}/authorization-context", s.handleGetAuthorizationContext)
@@ -111,7 +114,11 @@ func (s *HTTPServer) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	u, err := s.svc.CreateUser(r.Context(), req.Username, req.DisplayName, req.Password, req.Roles)
+	u, err := s.svc.CreateUser(r.Context(), caller(r), req.Username, req.DisplayName, req.Password, req.Roles)
+	if errors.Is(err, application.ErrAuditUnavailable) {
+		userAdminError(w, "create", err)
+		return
+	}
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
@@ -214,6 +221,11 @@ func (s *HTTPServer) handleVerify(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	userID, username, roles, err := s.svc.VerifyToken(r.Context(), req.Token)
+	if errors.Is(err, application.ErrTokenCheckUnavailable) { // not a refusal of the token (ADR-0229 §2)
+		log.Printf("authentication: %v", err)
+		http.Error(w, "the token cannot be checked now", http.StatusServiceUnavailable)
+		return
+	}
 	if err != nil {
 		http.Error(w, "invalid token", http.StatusUnauthorized)
 		return

@@ -57,8 +57,8 @@ func (s *AuthenticationService) StartMFAActionStepUp(ctx context.Context, bindin
 	if err := binding.Validate(); err != nil {
 		return MFAActionChallenge{}, ErrMFAActionRejected
 	}
-	u, err := s.users.GetByID(ctx, binding.UserID)
-	if err != nil {
+	u, err := s.activeUser(ctx, binding.UserID)
+	if err != nil || u == nil {
 		return MFAActionChallenge{}, ErrMFAActionRejected
 	}
 

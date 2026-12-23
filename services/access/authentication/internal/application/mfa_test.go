@@ -67,10 +67,10 @@ func mfaService(t *testing.T) *mfaWorld {
 		WithMFA([]string{"platform-admin", "vault-admin"}, w.store, sealer).
 		WithMFAAction(w.store)
 	ctx := context.Background()
-	if _, err := w.svc.CreateUser(ctx, "root", "Root", "root-pass", []string{"platform-admin"}); err != nil {
+	if _, err := w.svc.CreateUser(ctx, "admin-cli", "root", "Root", "root-pass", []string{"platform-admin"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := w.svc.CreateUser(ctx, "dba", "DBA", "dba-pass", []string{"dba"}); err != nil {
+	if _, err := w.svc.CreateUser(ctx, "admin-cli", "dba", "DBA", "dba-pass", []string{"dba"}); err != nil {
 		t.Fatal(err)
 	}
 	return w
@@ -157,7 +157,7 @@ func TestMFA_EnrollmentNeedsTheAdministratorsCode_ForThisAccount_Valid_Once(t *t
 	if err != nil {
 		t.Fatalf("confirm: %v", err)
 	}
-	_, username, roles, _, err := w.tokens.Verify(token)
+	_, username, roles, _, _, err := w.tokens.Verify(token)
 	if err != nil || username != "root" || fmt.Sprint(roles) != "[platform-admin]" {
 		t.Fatalf("token after enrollment: %s %v %v", username, roles, err)
 	}
@@ -302,7 +302,7 @@ func TestMFA_ADirectoryAccountEnrollsWithTheCodeOfItsLoginName(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, username, roles, _, _ := w.tokens.Verify(token)
+	_, username, roles, _, _, _ := w.tokens.Verify(token)
 	if username != "ldap:"+w.dir.id.ID || fmt.Sprint(roles) != "[platform-admin]" {
 		t.Fatalf("token %s %v", username, roles)
 	}
