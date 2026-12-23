@@ -51,7 +51,7 @@ func (s *AuthenticationService) lockedTrustedOwner(ctx context.Context, cookie s
 
 // throughLock issues the token of a login that passed a lock with its trusted device. The device
 // is used (and its last use written) only now, bound to the account, like any trusted login.
-func (s *AuthenticationService) throughLock(ctx context.Context, u *domain.User, roles []string, cookie string, locked *LockedError) (string, time.Duration, error) {
+func (s *AuthenticationService) throughLock(ctx context.Context, u *domain.User, roles []string, username, cookie string, locked *LockedError) (string, time.Duration, error) {
 	if s.strict(roles) {
 		return "", 0, locked
 	}
@@ -62,8 +62,13 @@ func (s *AuthenticationService) throughLock(ctx context.Context, u *domain.User,
 	if !ok {
 		return "", 0, locked
 	}
-	return s.issueWith(ctx, u, roles, ActionLogin, map[string]string{
+	token, ttl, err := s.issueWith(ctx, u, roles, ActionLogin, map[string]string{
 		"second_factor": "trusted_device", "device": trustedDeviceID(device.ID), "identifier_locked": "true"})
+	if errors.Is(err, ErrAccountDisabled) { // disabled since its cookie was looked up (ADR-0229 §1)
+		s.refused(ctx, username, becauseDisabled(s.loginDetails(u.IdentitySource, u.IdentityProvider)))
+		return "", 0, locked
+	}
+	return token, ttl, err
 }
 
 func trustedCookieHash(cookie string) []byte {
@@ -89,7 +94,7 @@ func (s *AuthenticationService) loginLocalThroughLock(ctx context.Context, usern
 		s.refused(ctx, username, s.loginDetails(domain.SourceLocal, ""))
 		return "", 0, errOr(s.countFailure(ctx, domain.SourceLocal, username, u.Username), locked)
 	}
-	return s.throughLock(ctx, u, u.Roles, cookie, locked)
+	return s.throughLock(ctx, u, u.Roles, username, cookie, locked)
 }
 
 // loginLDAPThroughLock is LoginLDAPWithTrustedDevice for a locked identifier: the directory is
@@ -124,10 +129,13 @@ func (s *AuthenticationService) loginLDAPThroughLock(ctx context.Context, d *dir
 		display = username
 	}
 	u, err := s.externalUser(ctx, domain.SourceLDAP, d.accounts, id.ID, display, roles)
+	if errors.Is(err, ErrAccountDisabled) {
+		return "", 0, locked
+	}
 	if err != nil {
 		return "", 0, err
 	}
-	return s.throughLock(ctx, u, roles, cookie, locked)
+	return s.throughLock(ctx, u, roles, username, cookie, locked)
 }
 
 // errOr is err when there is one (a repository that cannot answer is a 503), else refusal.

@@ -24,6 +24,9 @@ type InMemoryStore struct {
 	recoveryCodes map[string][]memoryRecoveryCode
 	// ADR-0178: trusted browser profiles, by account.
 	trustedDevices map[string][]domain.TrustedDevice
+	// ADR-0229, in user_admin_store.go: the audit events owed.
+	owed    []memoryOwed
+	owedSeq int64
 }
 
 func NewInMemoryStore() *InMemoryStore {

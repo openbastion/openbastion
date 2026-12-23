@@ -66,7 +66,7 @@ func TestDiscover_ADeclaredDomainIsOrientedToItsProvider_AnythingElseToThePasswo
 func TestDiscover_TheAnswerDoesNotDependOnAnyAccount(t *testing.T) {
 	svc, _, _ := discoverService(t)
 	for _, name := range []string{"alice@example.com", "alice@elsewhere.example"} {
-		if _, err := svc.CreateUser(context.Background(), name, "", "a-long-enough-passphrase", []string{"r"}); err != nil {
+		if _, err := svc.CreateUser(context.Background(), "admin-cli", name, "", "a-long-enough-passphrase", []string{"r"}); err != nil {
 			t.Fatal(err)
 		}
 	}

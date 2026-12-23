@@ -170,13 +170,17 @@ func (s *AuthenticationService) LoginLDAPWithTrustedDevice(ctx context.Context, 
 	if display == "" {
 		display = username
 	}
-	u, err := s.externalUser(ctx, domain.SourceLDAP, d.accounts, id.ID, display, roles)
-	if err != nil {
-		return "", 0, err
-	}
 	// The enrollment code of a directory account is issued for its login name (ADR-0062 §4), at
 	// its directory (ADR-0076).
-	return s.tokenOrChallengeWithTrustedDevice(ctx, u, roles, d.source(), strings.ToLower(username), trustedCookie)
+	u, err := s.externalUser(ctx, domain.SourceLDAP, d.accounts, id.ID, display, roles)
+	if err == nil {
+		token, expiresIn, err = s.tokenOrChallengeWithTrustedDevice(ctx, u, roles, d.source(), strings.ToLower(username), trustedCookie)
+	}
+	if errors.Is(err, ErrAccountDisabled) { // answered and counted as a wrong password (ADR-0229 §1)
+		s.refused(ctx, username, becauseDisabled(s.loginDetails(domain.SourceLDAP, d.accounts)))
+		return "", 0, s.refuse(ctx, d.source(), username, "", ErrDirectoryRejected)
+	}
+	return token, expiresIn, err
 }
 
 // directoryUsername: 1 to MaxDirectoryUsername characters, none a control character.

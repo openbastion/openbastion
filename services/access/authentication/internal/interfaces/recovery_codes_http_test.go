@@ -30,7 +30,7 @@ func recoveryServer(t *testing.T, on bool) (*httptest.Server, string) {
 		rk, _ := application.RecoveryCodeKey(testMFAKey)
 		svc.WithRecoveryCodes(store, rk)
 	}
-	u, err := svc.CreateUser(context.Background(), "dba", "DBA", "dba-pass", []string{"dba"})
+	u, err := svc.CreateUser(context.Background(), "admin-cli", "dba", "DBA", "dba-pass", []string{"dba"})
 	if err != nil {
 		t.Fatal(err)
 	}
