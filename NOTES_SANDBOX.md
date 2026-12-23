@@ -7952,3 +7952,12 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Mesuré** (conteneur de développement, S3 factice local) : 1,3 ms par point ; 254 Mio copiés et relus en 0,8 s, vérifiés hors ligne en 3,4 s.
 - **Limites** : un mois de plus de 256 Mio reste en base et arrête l'archivage ; qui tient les identifiants du bucket peut y déposer d'avance la même archive sous une rétention plus courte ; la pile Compose ne propose pas les points signés ; ce qui suit le dernier point reste tronquable.
 - **Joué en CI seulement, faute de Docker ici** : la copie d'une archive de 18 Mio sur le vrai SeaweedFS. **Non essayées** : les commandes `aws` et `bao` de la documentation.
+
+## 23 décembre 2026 — Observation Shadow : le HELLO ne se perd plus quand une image clé arrive tôt
+
+- **Défaut** : le HELLO était dans la file de l'observateur, que chaque image clé, révocation ou fin vide. Arrivée entre l'abonnement et la première écriture, l'une d'elles l'emportait ; la Gateway refuse un flux sans HELLO et fermait l'observation.
+- **Vu en CI** : `TestScreenFlow_VNCShadowObservationIsReadOnlyAndDoesNotOwnTheTarget`, `EOF` à la ligne 335, sur `main` (job 158801784460) et sur une PR sans rapport (job 158863235900).
+- **Fait** : l'abonnement tient le HELLO hors de la file (`ShadowSubscription.Hello`) et le proxy l'écrit en premier. Un HELLO publié avant cette écriture remplace le précédent. Un observateur révoqué avant son premier message reçoit le HELLO, sans pixels, puis la fin.
+- **Écarté** : remettre le HELLO dans la file après l'avoir vidée ; le lecteur peut prendre l'image suivante entre les deux gestes.
+- **Vérifié** : test HTTP rouge avant, qui publie pendant l'ouverture du WebSocket ; 10 mutations, toutes détectées, dont une après ajout d'un cas. Sur processus réels et PostgreSQL, avec une pause de 300 ms à cet endroit : l'ancien code échoue à la même ligne qu'en CI, le correctif passe.
+- **Limite** : un HELLO publié après que l'observateur a reçu le sien passe toujours par la file, et la Gateway refuse un second HELLO ; comportement inchangé.

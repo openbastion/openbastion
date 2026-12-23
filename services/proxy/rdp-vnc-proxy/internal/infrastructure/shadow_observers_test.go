@@ -24,7 +24,7 @@ func TestShadowObserverHubReplaysOnlySanitizedAcknowledgedFrames(t *testing.T) {
 	}
 	defer stream.Close()
 	frames := stream.Frames()
-	hello := <-frames
+	hello := stream.Hello()
 	if hello.Type != screenstream.TypeHello || len(hello.PasteKey) != 0 || hello.ClipboardToTarget || hello.ClipboardFromTarget || hello.Resizable {
 		t.Fatalf("unsafe HELLO: %+v", hello)
 	}
@@ -64,7 +64,7 @@ func TestShadowObserverHubWaitsForKeyframeAndResynchronizesSlowObserver(t *testi
 		t.Fatal(err)
 	}
 	defer stream.Close()
-	<-stream.Frames() // HELLO
+	stream.Hello()
 	select {
 	case got := <-stream.Frames():
 		t.Fatalf("stale frame before new key frame: %+v", got)
@@ -108,7 +108,7 @@ func TestShadowObserverHubRejectsDuplicateAndClosesOnRevokeOrEnd(t *testing.T) {
 	if _, err := hub.Subscribe("s", "r"); !errors.Is(err, ErrShadowObserverDuplicate) {
 		t.Fatalf("duplicate observer: %v", err)
 	}
-	<-first.Frames() // HELLO
+	first.Hello()
 	// Fill the observer queue with one key frame and its maximum bounded delta set.
 	// Revoke must drain the entire queue and still deliver its terminal marker.
 	hub.Publish("s", screenstream.Message{Type: screenstream.TypeFrame, Sequence: 1, Timestamp: now, Width: 1, Height: 1, PNG: []byte("queued-before-revoke")})
@@ -131,7 +131,7 @@ func TestShadowObserverHubRejectsDuplicateAndClosesOnRevokeOrEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	<-second.Frames() // HELLO
+	second.Hello()
 	hub.Publish("s", screenstream.Message{Type: screenstream.TypeEnd, Sequence: 1, Timestamp: now, EndCode: screenstream.EndCodeSessionEnded, Text: "session_ended"})
 	if end, ok := <-second.Frames(); !ok || end.Type != screenstream.TypeEnd || end.EndCode != screenstream.EndCodeSessionEnded {
 		t.Fatalf("session end: %+v open=%v", end, ok)
@@ -158,7 +158,7 @@ func TestShadowObserverHubLeaseExpiresAndClosesOnlyObserver(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer observer.Close()
-	<-observer.Frames() // HELLO
+	observer.Hello()
 	select {
 	case end, ok := <-observer.Frames():
 		if !ok || end.Type != screenstream.TypeEnd || end.Text != "shadow_lease_expired" {
@@ -195,7 +195,7 @@ func TestShadowObserverHubRenewalExtendsLeaseButNeverPastBusinessDeadline(t *tes
 		t.Fatal(err)
 	}
 	defer observer.Close()
-	<-observer.Frames() // HELLO
+	observer.Hello()
 	time.Sleep(600 * time.Millisecond)
 	deadline, err := hub.RenewLease("renew-session", "request-renew", "lease-renew", time.Second, now.Add(10*time.Minute))
 	if err != nil {
@@ -230,7 +230,7 @@ func TestShadowObserverHubRenewalRacingRevocationCannotRearmLease(t *testing.T) 
 		t.Fatal(err)
 	}
 	defer observer.Close()
-	<-observer.Frames() // HELLO
+	observer.Hello()
 
 	start := make(chan struct{})
 	var wg sync.WaitGroup
