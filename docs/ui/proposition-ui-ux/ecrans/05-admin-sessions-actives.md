@@ -9,6 +9,7 @@
 | Fonctionnalité | Statut |
 | --- | --- |
 | Terminer une session | [Livré] |
+| Terminer les sessions cochées de la page, avec un motif | [Livré] ([ADR-0224](../../../adr/0224-plusieurs-sessions-actives-se-terminent-en-un-geste-avec-un-motif.md)) |
 | Liste lisible des sessions actives | [Livré] (recherche auditée, fenêtre bornée, actualisation manuelle) |
 | Inspecter | [Livré], [écran 06](06-admin-inspection.md) |
 | Latence, FPS, inactivité, IP source | Aucune colonne |
@@ -28,6 +29,8 @@ La file « Demandes à décider » sert l'administrateur qui est aussi approbate
 - Pagination par curseur, 50 résultats au plus. Une page peut en contenir moins : « Suite » reste proposé tant que `next` n'est pas vide.
 - Filtres : protocole, texte (3 caractères au moins), fenêtre de création (31 jours au plus).
 - `Entrée` ou « Inspecter » ouvre le tiroir.
+- Une case par ligne et une pour la page affichée, jamais pour toutes les pages. La sélection se vide avec une autre recherche ou une autre page.
+- « Terminer la sélection » donne le nombre, les comptes et les sessions break-glass, et demande un motif. Ensuite, un résultat par session ; seules les « Non confirmée » restent cochées.
 
 ## États et erreurs
 
@@ -36,6 +39,7 @@ La file « Demandes à décider » sert l'administrateur qui est aussi approbate
 | Aucune session lisible | « Aucune session active que vous puissiez consulter » |
 | Aucun résultat filtré | « Effacer les filtres » |
 | `503` (autorisation ou audit indisponible) | Aucune ligne affichée |
+| Terminaison groupée sans réponse sûre (réseau, `5xx`) | Dire que des sessions ont pu être coupées ; proposer de renvoyer le même lot |
 | `409` sur Terminer | État changé ailleurs : proposer d'actualiser |
 
 ## Permissions

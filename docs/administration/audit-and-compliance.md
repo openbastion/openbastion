@@ -10,7 +10,7 @@ curl -X DELETE https://bastion.example.com/api/v1/sessions/{sessionId} \
   -H "Authorization: Bearer $RESPONDER_TOKEN"
 ```
 
-- **Terminer plusieurs sessions d'un coup** (50 au plus, motif obligatoire, ADR-0224) :
+- **Terminer plusieurs sessions d'un coup** (50 au plus, motif obligatoire, ADR-0224) : dans l'Admin UI, Sessions, onglet En direct, cochez-les puis « Terminer la sélection ». Par l'API :
 
 ```sh
 curl -X POST https://bastion.example.com/api/v1/sessions/terminate \
