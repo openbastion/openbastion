@@ -80,7 +80,11 @@ func (r *RateLimiter) Refill() time.Duration { return r.refill }
 func (r *RateLimiter) Allow(key string) bool { return r.Take(key).Allowed }
 
 // Take is Allow, with what a caller needs to answer a refused request truthfully.
-func (r *RateLimiter) Take(key string) Decision {
+func (r *RateLimiter) Take(key string) Decision { return r.TakeN(key, 1) }
+
+// TakeN takes n tokens at once, or none: what costs as much as n requests (ADR-0224). RetryAfter is
+// then what is missing for n tokens; more than the capacity is never given.
+func (r *RateLimiter) TakeN(key string, n int) Decision {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
@@ -100,15 +104,15 @@ func (r *RateLimiter) Take(key string) Decision {
 	}
 	b.lastRefill = now
 
-	if b.tokens < 1 {
+	if b.tokens < float64(n) {
 		// Rounded UP to the nanosecond: float arithmetic can land a hair under, and a
 		// conversion to Duration truncates — which would tell a client to come back
 		// a moment too early.
-		d := Decision{RetryAfter: time.Duration(math.Ceil((1 - b.tokens) * float64(r.refill))), NewEpisode: !b.refusing}
+		d := Decision{RetryAfter: time.Duration(math.Ceil((float64(n) - b.tokens) * float64(r.refill))), NewEpisode: !b.refusing}
 		b.refusing = true
 		return d
 	}
-	b.tokens--
+	b.tokens -= float64(n)
 	b.refusing = false
 	return Decision{Allowed: true}
 }

@@ -51,3 +51,7 @@ Choix renversables :
 - **Heures en UTC**, comme les jours demandés.
 - **Acteur affiché par son identifiant.** Le nom d'annuaire demanderait une autre lecture auditée à chaque page, sous un autre droit (ADR-0214).
 - **Commandes retirées** : la recherche libre et l'export CSV de l'écran de référence n'ont pas de contrat ; leurs champs désactivés sont supprimés.
+
+## Note — 23 décembre 2026, liste blanche version 2
+
+[ADR-0224](0224-plusieurs-sessions-actives-se-terminent-en-un-geste-avec-un-motif.md) ajoute deux champs au détail d'un événement : `terminationReason` et `terminationBatchId`, pour un `session.terminate` de terminaison groupée. La liste et les autres actions ne changent pas.

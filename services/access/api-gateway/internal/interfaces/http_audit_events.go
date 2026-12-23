@@ -34,7 +34,7 @@ const (
 	// auditEventsTimeout bounds the wait: each read verifies the whole history.
 	auditEventsTimeout = 30 * time.Second
 	// auditJournalVersion is the allowlist of fields this Gateway knows (ADR-0212).
-	auditJournalVersion = 1
+	auditJournalVersion = 2
 )
 
 var (
@@ -88,6 +88,9 @@ type auditJournalDetailUpstream struct {
 	Version   int                       `json:"version"`
 	Event     auditJournalEventUpstream `json:"event"`
 	Signature []byte                    `json:"signature"`
+	// The reason and the batch of a grouped termination (ADR-0224 §8), empty for any other event.
+	TerminationReason  string `json:"termination_reason"`
+	TerminationBatchID string `json:"termination_batch_id"`
 }
 
 // AuditEventJSON is one event of GET /audit/events, in the public API's spelling.
@@ -103,6 +106,9 @@ type AuditEventJSON struct {
 	Emitter          string    `json:"emitter"`
 	// Signature is given by GET /audit/events/{eventId} alone.
 	Signature string `json:"signature,omitempty"`
+	// TerminationReason and TerminationBatchID too, for a session ended with others (ADR-0224).
+	TerminationReason  string `json:"terminationReason,omitempty"`
+	TerminationBatchID string `json:"terminationBatchId,omitempty"`
 }
 
 // AuditEventsPageJSON is the body of GET /audit/events. DateFrom and DateTo are the window read:
@@ -172,10 +178,13 @@ func (g *GatewayServer) handleAuditEvent(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	out, ok := auditEventOf(in.Event)
-	if !ok || in.Version != auditJournalVersion || in.Event.ID != eventID || len(in.Signature) != auditEventSignatureBytes {
+	if !ok || in.Version != auditJournalVersion || in.Event.ID != eventID || len(in.Signature) != auditEventSignatureBytes ||
+		!boundedAuditText(in.TerminationReason) || !boundedAuditText(in.TerminationBatchID) ||
+		(in.TerminationReason == "") != (in.TerminationBatchID == "") || in.TerminationReason != "" && out.Action != "session.terminate" {
 		auditJournalUnavailable(w)
 		return
 	}
+	out.TerminationReason, out.TerminationBatchID = in.TerminationReason, in.TerminationBatchID
 	out.Signature = base64.StdEncoding.EncodeToString(in.Signature)
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(out)

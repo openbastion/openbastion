@@ -1425,6 +1425,98 @@ paths:
         "503":
           description: L'Authorization Service ne répond pas, ou une lecture n'a pas pu être écrite dans l'audit ; rien n'est servi.
 
+  /sessions/terminate:
+    post:
+      tags: [sessions]
+      summary: Termine plusieurs sessions actives, avec un motif (ADR-0224)
+      description: >
+        Chaque session suit les règles de `DELETE /sessions/{sessionId}` :
+        même droit, même coupure chez toutes les instances du proxy avant tout
+        changement d'état. Un refus ou une panne sur l'une n'empêche pas de
+        couper les autres. **Un `200` ne dit donc pas que tout est coupé** :
+        lire chaque résultat. Le lot continue si le client se déconnecte.
+        Renvoyer le même lot est sans danger : une session déjà coupée répond
+        `not_active`.
+
+        Le motif et l'identifiant du lot sont inscrits dans l'événement
+        `session.terminate` de chaque session, succès comme refus, au nom de
+        l'appelant. Ne pas écrire de secret dans le motif : l'audit le garde.
+        L'appelant et ses rôles viennent du jeton ; un corps qui les nomme est
+        refusé.
+
+        **Débit (ADR-0016).** Un lot coûte un jeton du seau d'actions par
+        tranche de 10 sessions entamée, jamais plus que la capacité du seau.
+      operationId: terminateSessions
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [sessionIds, reason]
+              properties:
+                sessionIds:
+                  type: array
+                  minItems: 1
+                  maxItems: 50
+                  uniqueItems: true
+                  items: { type: string, minLength: 1, maxLength: 128 }
+                reason:
+                  type: string
+                  minLength: 10
+                  maxLength: 256
+                  description: >
+                    Au moins 10 caractères sans les espaces de bord, au plus 256
+                    **octets**, sans caractère de contrôle.
+      responses:
+        "200":
+          description: Le lot a été traité ; un résultat par session, dans l'ordre demandé.
+          headers:
+            Cache-Control: { schema: { type: string, enum: [no-store] } }
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [batchId, results]
+                properties:
+                  batchId: { type: string }
+                  results:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: [sessionId, outcome]
+                      properties:
+                        sessionId: { type: string }
+                        outcome:
+                          type: string
+                          enum: [terminated, forbidden, not_found, not_active, unavailable, revocation_pending]
+                          description: >
+                            `terminated` : coupée. `forbidden` : pas le droit, quel
+                            que soit l'état. `not_found` : inconnue. `not_active` :
+                            déjà finie. `unavailable` : rien n'est confirmé, la
+                            session reste active, à renouveler.
+                            `revocation_pending` : terminée, mais la révocation
+                            partagée de son terminal web a échoué.
+        "400":
+          description: Champ inconnu, borne dépassée, doublon ou motif invalide ; rien n'est terminé.
+        "401":
+          description: Pas de jeton valide.
+        "429":
+          description: Budget d'actions insuffisant pour ce lot ; rien n'est terminé.
+          headers:
+            Retry-After:
+              description: Secondes à attendre avant que le lot entier passe.
+              schema: { type: integer, minimum: 1 }
+        "502":
+          description: >
+            Le Broker est injoignable, ou sa réponse n'a pas la forme attendue.
+            Des sessions ont pu être coupées : renvoyer le même lot le dit.
+        "503":
+          description: Le Broker a échoué ; renvoyer le même lot.
+
   /sessions/{sessionId}:
     parameters:
       - $ref: "#/components/parameters/SessionId"
@@ -4974,8 +5066,9 @@ components:
     AuditEvent:
       type: object
       description: >
-        Liste blanche des champs du journal, version 1 (ADR-0212). Les détails d'un événement
-        (tickets, notes, adresses, motifs) ne sont jamais servis.
+        Liste blanche des champs du journal, version 2 (ADR-0212, ADR-0224). Les détails d'un
+        événement (tickets, notes, adresses) ne sont pas servis, sauf le motif et le lot d'une
+        terminaison groupée.
       additionalProperties: false
       required: [id, timestamp, actor, action, resourceType, resourceId, resourceWithheld, result, emitter]
       properties:
@@ -5036,6 +5129,13 @@ components:
         emitter:
           type: string
           description: Service qui a écrit l'événement, d'après son certificat (ADR-0027) ; vide pour un événement antérieur
+        terminationReason:
+          type: string
+          maxLength: 256
+          description: >
+            Motif d'une terminaison groupée (ADR-0224). Donné par `GET /audit/events/{eventId}`
+            seulement, pour `session.terminate` seulement, toujours avec `terminationBatchId`.
+        terminationBatchId: { type: string, maxLength: 256, description: "Lot de la terminaison ; mêmes conditions que `terminationReason`" }
         signature:
           type: string
           format: byte

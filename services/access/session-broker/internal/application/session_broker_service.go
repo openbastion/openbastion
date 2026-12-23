@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"regexp"
 	"sort"
 	"strconv"
@@ -225,6 +226,8 @@ type SessionBrokerService struct {
 	logf    func(format string, args ...any)
 	// reevaluation is the sweep of open sessions (ADR-0223); nil only in a service that never runs it.
 	reevaluation *reevaluation
+	// batchTiming bounds a batch of terminations (ADR-0224); zero is the default.
+	batchTiming batchTiming
 	// rdpEnabled opens connect to RDP sessions (ADR-0088); off by default.
 	rdpEnabled bool
 }
@@ -744,6 +747,12 @@ func (s *SessionBrokerService) auditRefusedRead(ctx context.Context, callerID, s
 // the audit is down would do more harm than a missing event (the opposite of a grant,
 // ADR-0011).
 func (s *SessionBrokerService) TerminateSession(ctx context.Context, id, callerID string, actorRoles []string) (*domain.Session, error) {
+	return s.terminateSession(ctx, id, callerID, actorRoles, nil, 0)
+}
+
+// terminateSession is TerminateSession, for one session or for one of a batch (ADR-0224): extra goes
+// with every event it writes, and revokeTimeout, unless zero, bounds the wait for the proxies.
+func (s *SessionBrokerService) terminateSession(ctx context.Context, id, callerID string, actorRoles []string, extra map[string]string, revokeTimeout time.Duration) (*domain.Session, error) {
 	if callerID == "" {
 		return nil, fmt.Errorf("%w: ending a session needs an authenticated user", domain.ErrForbidden)
 	}
@@ -758,6 +767,8 @@ func (s *SessionBrokerService) TerminateSession(ctx context.Context, id, callerI
 	if err := sess.RequireAttested(); err != nil {
 		return nil, err
 	}
+	details := protocolDetail(sess.Protocol)
+	maps.Copy(details, extra)
 	if callerID != sess.RequestedBy {
 		allowed, reason, err := s.authz.CheckAccess(ctx, actorRoles, SessionTerminateResourcePrefix+sess.PrivilegedAccountID, "session:terminate")
 		if err != nil {
@@ -765,7 +776,7 @@ func (s *SessionBrokerService) TerminateSession(ctx context.Context, id, callerI
 			return nil, fmt.Errorf("%w (asking the Authorization Service: %v)", domain.ErrUnavailable, err)
 		}
 		if !allowed {
-			_ = s.emitAudit(ctx, callerID, "session.terminate", "session", sess.ID, protocolDetail(sess.Protocol), false)
+			_ = s.emitAudit(ctx, callerID, "session.terminate", "session", sess.ID, details, false)
 			return nil, fmt.Errorf("%w: only the requester of a session, or somebody with a policy to terminate on this account, can end it: %s", domain.ErrForbidden, reason)
 		}
 	}
@@ -779,9 +790,15 @@ func (s *SessionBrokerService) TerminateSession(ctx context.Context, id, callerI
 	// change, the session is cut but still marked active: the safe direction, and the
 	// same call, which is idempotent, finishes it.
 	now := s.clock()
-	if err := s.proxy.RevokeSession(ctx, sess.Protocol, sess.ID, sess.ExpiresAt.Sub(now)+RevocationMargin); err != nil {
+	revokeCtx, cancel := ctx, context.CancelFunc(func() {})
+	if revokeTimeout > 0 {
+		revokeCtx, cancel = context.WithTimeout(ctx, revokeTimeout)
+	}
+	err = s.proxy.RevokeSession(revokeCtx, sess.Protocol, sess.ID, sess.ExpiresAt.Sub(now)+RevocationMargin)
+	cancel()
+	if err != nil {
 		// The attempt is on the record, under the caller's name: it did not end the session.
-		_ = s.emitAudit(ctx, callerID, "session.terminate", "session", sess.ID, protocolDetail(sess.Protocol), false)
+		_ = s.emitAudit(ctx, callerID, "session.terminate", "session", sess.ID, details, false)
 		return nil, fmt.Errorf("%w (revoking at the proxy: %v)", domain.ErrUnavailable, err)
 	}
 	now = s.clock()
@@ -798,7 +815,7 @@ func (s *SessionBrokerService) TerminateSession(ctx context.Context, id, callerI
 	if !swapped {
 		return nil, fmt.Errorf("%w: the session was changed first", domain.ErrConflict)
 	}
-	_ = s.emitAudit(ctx, callerID, "session.terminate", "session", ended.ID, protocolDetail(ended.Protocol), true)
+	_ = s.emitAudit(ctx, callerID, "session.terminate", "session", ended.ID, details, true)
 	s.afterUse(&ended, now)
 	return &ended, nil
 }

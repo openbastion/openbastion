@@ -17,13 +17,13 @@ import (
 const journalEventJSON = `{"id":"evt_1","at":"2026-12-02T10:00:00Z","actor_id":"u-alice","action":"session.create","result":"success","resource_type":"session","resource_id":"s1","resource_withheld":false,"emitter":"session-broker"}`
 
 func journalPageJSON(page, size, total int, events ...string) string {
-	return fmt.Sprintf(`{"version":1,"from":"2026-11-01T00:00:00Z","to":"2026-12-01T00:00:00Z","as_of":"2026-12-03T00:00:00Z","page":%d,"page_size":%d,"total":%d,"events":[%s]}`, page, size, total, strings.Join(events, ","))
+	return fmt.Sprintf(`{"version":2,"from":"2026-11-01T00:00:00Z","to":"2026-12-01T00:00:00Z","as_of":"2026-12-03T00:00:00Z","page":%d,"page_size":%d,"total":%d,"events":[%s]}`, page, size, total, strings.Join(events, ","))
 }
 
 var journalSignature = base64.StdEncoding.EncodeToString([]byte(strings.Repeat("k", 32)))
 
 func journalDetailJSON() string {
-	return `{"version":1,"event":` + journalEventJSON + `,"signature":"` + journalSignature + `"}`
+	return `{"version":2,"event":` + journalEventJSON + `,"signature":"` + journalSignature + `"}`
 }
 
 func journalFixture(body string) *reportFixture {
@@ -104,6 +104,33 @@ func TestAuditEvent_OneEventWithItsSignature(t *testing.T) {
 	askedJournalPermission(t, f)
 	if want := (map[string]any{"reader_id": "user-verified", "event_id": "evt_1"}); f.auditPath != "POST /audit/v1/journal/event" || fmt.Sprint(f.auditBody) != fmt.Sprint(want) {
 		t.Fatalf("Audit request %s %v", f.auditPath, f.auditBody)
+	}
+}
+
+// The reason of a grouped termination is served with its batch, for that action alone (ADR-0224 §8).
+func TestAuditEvent_TheReasonOfAGroupedTermination(t *testing.T) {
+	const both = `"termination_reason":"incident 42","termination_batch_id":"batch_1",`
+	ended := strings.Replace(journalDetailJSON(), "session.create", "session.terminate", 1)
+	with := func(body, fields string) string { return strings.Replace(body, `"signature"`, fields+`"signature"`, 1) }
+	f := journalFixture(with(ended, both))
+	rec := getAudit(f.gateway(t), http.MethodGet, "/audit/events/evt_1", "good-token")
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"terminationReason":"incident 42","terminationBatchId":"batch_1"`) {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	for name, body := range map[string]string{
+		"another action":      with(journalDetailJSON(), both),
+		"without its batch":   with(ended, `"termination_reason":"incident 42",`),
+		"a control character": with(ended, strings.Replace(both, "incident 42", `a\nb`, 1)),
+		"a batch too long":    with(ended, strings.Replace(both, "batch_1", strings.Repeat("b", 257), 1)),
+		"in the list":         journalPageJSON(1, 20, 1, strings.Replace(journalEventJSON, `"id"`, both+`"id"`, 1)),
+	} {
+		target := "/audit/events/evt_1"
+		if name == "in the list" {
+			target = "/audit/events"
+		}
+		if rec := getAudit(journalFixture(body).gateway(t), http.MethodGet, target, "good-token"); rec.Code != 503 {
+			t.Errorf("%s: %d %s", name, rec.Code, rec.Body)
+		}
 	}
 }
 
@@ -193,7 +220,7 @@ func TestAuditEvents_FailsClosed_WithoutTheAuditServicesWords(t *testing.T) {
 		"not JSON":                       {list, func(f *reportFixture) { f.body = "<html>" }, 503, down},
 		"over the bound":                 {list, func(f *reportFixture) { f.body = page(journalEventJSON) + strings.Repeat(" ", 1<<20) }, 503, down},
 		"two answers in one":             {list, func(f *reportFixture) { f.body = page(journalEventJSON) + page(journalEventJSON) }, 503, down},
-		"another allowlist":              {list, func(f *reportFixture) { f.body = strings.Replace(f.body, `"version":1`, `"version":2`, 1) }, 503, down},
+		"another allowlist":              {list, func(f *reportFixture) { f.body = strings.Replace(f.body, `"version":2`, `"version":1`, 1) }, 503, down},
 		"another page":                   {list, func(f *reportFixture) { f.body = journalPageJSON(2, 20, 1, journalEventJSON) }, 503, down},
 		"another page size":              {list, func(f *reportFixture) { f.body = journalPageJSON(1, 100, 1, journalEventJSON) }, 503, down},
 		"more events than counted":       {list, func(f *reportFixture) { f.body = journalPageJSON(1, 20, 0, journalEventJSON) }, 503, down},
@@ -208,7 +235,7 @@ func TestAuditEvents_FailsClosed_WithoutTheAuditServicesWords(t *testing.T) {
 		"a withheld name given":        {list, func(f *reportFixture) { f.body = replaced(`"resource_withheld":false`, `"resource_withheld":true`) }, 503, down},
 		"a missing resource unsaid":    {list, func(f *reportFixture) { f.body = replaced(`"s1"`, `""`) }, 503, down},
 		"another event":                {one, func(f *reportFixture) { f.body = strings.Replace(f.body, "evt_1", "evt_2", 1) }, 503, down},
-		"another allowlist, one":       {one, func(f *reportFixture) { f.body = strings.Replace(f.body, `"version":1`, `"version":2`, 1) }, 503, down},
+		"another allowlist, one":       {one, func(f *reportFixture) { f.body = strings.Replace(f.body, `"version":2`, `"version":1`, 1) }, 503, down},
 		"no signature":                 {one, func(f *reportFixture) { f.body = strings.Replace(f.body, journalSignature, "", 1) }, 503, down},
 	} {
 		t.Run(name, func(t *testing.T) {
