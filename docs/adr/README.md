@@ -138,7 +138,7 @@ Créer, approuver, borner, lire, terminer une session ; limiter les demandes.
 | 12 | [ADR-0206](0206-la-prise-en-main-d-une-session-est-explicite-visible-et-bornee.md) | La prise en main d'une session est explicite, visible, attribuée et bornée | Proposé |
 | 13 | [ADR-0207](0207-une-session-ouverte-par-un-administrateur-pour-un-tiers-garde-les-deux-identites.md) | Une session ouverte par un administrateur pour un tiers garde les deux identités | Proposé |
 | 14 | [ADR-0223](0223-une-session-ouverte-est-reevaluee-et-coupee-quand-son-droit-disparait.md) | Une session ouverte est réévaluée, et coupée quand le droit qui l'a ouverte disparaît | Accepté, incrément (a) mis en œuvre |
-| 15 | [ADR-0224](0224-plusieurs-sessions-actives-se-terminent-en-un-geste-avec-un-motif.md) | Plusieurs sessions actives se terminent en un geste, avec un motif et un résultat par session | Proposé |
+| 15 | [ADR-0224](0224-plusieurs-sessions-actives-se-terminent-en-un-geste-avec-un-motif.md) | Plusieurs sessions actives se terminent en un geste, avec un motif et un résultat par session | Accepté |
 ### 7. Break-glass
 
 La dérogation d'urgence à « enregistrer ou refuser », bornée et validée.
@@ -615,4 +615,4 @@ Dans l'ordre des numéros, c'est-à-dire l'ordre où les décisions ont été pr
 | [ADR-0220](0220-les-segments-video-sont-prepares-par-une-intention-durable-avant-ecriture-s3.md) | Les segments vidéo sont préparés par une intention durable avant écriture S3 | Accepté | Enregistrement et relecture |
 | [ADR-0222](0222-toute-connexion-vers-une-cible-passe-par-une-garde-d-adresse-commune.md) | Toute connexion vers une cible passe par une garde d'adresse commune, appliquée après la résolution | Accepté, mis en œuvre | Coffre, secrets et confiance dans les cibles |
 | [ADR-0223](0223-une-session-ouverte-est-reevaluee-et-coupee-quand-son-droit-disparait.md) | Une session ouverte est réévaluée, et coupée quand le droit qui l'a ouverte disparaît | Accepté, incrément (a) mis en œuvre | Sessions : cycle de vie et contrôle |
-| [ADR-0224](0224-plusieurs-sessions-actives-se-terminent-en-un-geste-avec-un-motif.md) | Plusieurs sessions actives se terminent en un geste, avec un motif et un résultat par session | Proposé | Sessions : cycle de vie et contrôle |
+| [ADR-0224](0224-plusieurs-sessions-actives-se-terminent-en-un-geste-avec-un-motif.md) | Plusieurs sessions actives se terminent en un geste, avec un motif et un résultat par session | Accepté | Sessions : cycle de vie et contrôle |

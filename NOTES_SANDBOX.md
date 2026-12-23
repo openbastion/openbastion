@@ -7880,7 +7880,7 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Livré** : ADR-0195 accepté, ADR-0164 remplacé. Les sessions et les événements d'audit fictifs sont supprimés, sans construction de démonstration (choix du propriétaire). `npm run build` relit tout `dist/` et échoue s'il en trouve.
 - **Rouge constaté avant** : le script et les styles de production contenaient les données, les textes et les classes simulés.
 - **Corrigé au passage** : le journal d'audit, illisible, affirmait « Aucun événement(s) » en pied de tableau.
-- **Constat sur GAP-015** : la liste réelle des sessions actives existait déjà (ADR-0198). Il n'en reste que la terminaison groupée ; ~~l'ADR-0224 n'est qu'un paragraphe d'analyse, à écrire~~ : ADR-0224 rédigé le même jour, `Proposé`, sans code.
+- **Constat sur GAP-015** : la liste réelle des sessions actives existait déjà (ADR-0198). Il n'en reste que la terminaison groupée ; ~~l'ADR-0224 n'est qu'un paragraphe d'analyse, à écrire~~ : ADR-0224 rédigé et accepté le même jour, sans code.
 - **Non rejoué ici** : les parcours Playwright contre une pile en marche, faute de Docker, et la construction de l'image, que la CI fait.
 
 ## 23 décembre 2026 — Le journal d'audit se lit par l'API (ADR-0212, partie serveur de GAP-016)

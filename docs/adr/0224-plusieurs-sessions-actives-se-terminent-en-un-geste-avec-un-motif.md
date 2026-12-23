@@ -1,6 +1,6 @@
 # ADR-0224 — Plusieurs sessions actives se terminent en un geste, avec un motif et un résultat par session
 
-**Statut** `Proposé` · 23 décembre 2026. Rédigé à la demande du propriétaire ; aucun code avant son accord. Trois questions lui reviennent, en fin de document.
+**Statut** `Accepté` · proposé et accepté le 23 décembre 2026 par le propriétaire du projet (« Accepter ADR-0224 »), avec les trois propositions de fin de document. Mise en œuvre non commencée.
 
 **Contexte** — GAP-015. Un responsable qui doit couper plusieurs sessions (compte compromis, départ, incident sur une cible) les termine une par une dans l'Admin UI.
 
@@ -101,9 +101,9 @@ sequenceDiagram
 - **Un traitement asynchrone avec suivi** : une table, un état et une route de plus pour 50 sessions.
 - **Un seul événement pour le lot** : fausserait le rapport d'activité et cacherait quelles sessions ont résisté.
 
-**À décider par le propriétaire**
+**Décidé par le propriétaire le 23 décembre 2026**
 
-| Question | Proposition |
+| Question | Réponse |
 |---|---|
 | Un lot coûte-t-il un jeton par tranche de 10 sessions ? | oui ; un jeton par session garderait la lenteur actuelle |
 | Le motif se lit-il dans le détail du journal (ajout à la liste blanche d'ADR-0212) ? | oui ; sinon il n'est lisible que dans la chaîne elle-même |
