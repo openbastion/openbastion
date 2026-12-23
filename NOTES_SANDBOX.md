@@ -7839,6 +7839,7 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Windows RDP, non corrigé** : le job « 2022, 16 bpp, sans session, en-US » du run 51283845898 a échoué parce que Notepad n'apparaissait pas à l'écran. La PR ne touche ni `internal/engine` ni `pkg/rdp`, les quatre autres cibles RDP passent, et des jobs Windows échouent aussi sur d'autres branches. La cause côté Windows n'est pas établie.
 - **Windows RDP, passage suivant** (run 51377899403, 2 cibles sur 5 en échec) : `TestRDPWindows_Resize` (job 158739914248), détail au backlog ; sur fr-FR (job 158739914203), l'invité ne copie plus rien vers le partage dès 16:20:58, avant le premier test qui le lit.
 - **fr-FR, ce n'est pas le gel d'invité de l'instabilité B**, contrairement à ce que dit le message du test : le pouls continue jusqu'à la fin et l'export local tourne encore ; seule la copie vers le partage échoue. Même échec, six tests, sur le run 51386974604 (job 158772038535), avec le `TestRDPWindows_Clipboard` de 2022 32 bpp (job 158772038399). Les deux jobs passent à la relance, sur le même commit. Cause de la perte du partage inconnue ; `export-status.txt`, dans l'artefact du job, porte l'erreur de copie.
+- **Fusion de `main` après la PR #624 (ADR-0223, incrément b)** : les deux branches ajoutaient une migration 018 au Session Broker. Celle de `main` garde son numéro ; celle d'ADR-0206 devient `019_session_takeover_control.sql`. Une base de développement qui a déjà exécuté cette PR a noté 018 pour la prise en main et n'appliquerait pas `018_reevaluation_requests.sql` : la recréer. `session_reevaluation_events_test.go` purge désormais par `emptySessions`, sinon `session_takeover_requests` le faisait échouer.
 
 ## 22 décembre 2026 — La durée d'une session ordinaire est bornée par le Broker
 
@@ -7979,3 +7980,20 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Mesuré** (conteneur de développement, S3 factice local) : 1,3 ms par point ; 254 Mio copiés et relus en 0,8 s, vérifiés hors ligne en 3,4 s.
 - **Limites** : un mois de plus de 256 Mio reste en base et arrête l'archivage ; qui tient les identifiants du bucket peut y déposer d'avance la même archive sous une rétention plus courte ; la pile Compose ne propose pas les points signés ; ce qui suit le dernier point reste tronquable.
 - **Joué en CI seulement, faute de Docker ici** : la copie d'une archive de 18 Mio sur le vrai SeaweedFS. **Non essayées** : les commandes `aws` et `bao` de la documentation.
+
+## 23 décembre 2026 — Un droit retiré coupe en une seconde (ADR-0223 incrément (b))
+
+- **Livré** : `pkg/accesschange` (outbox écrite dans la transaction du changement), émetteurs Authorization, Authentication et Password Vault, `POST /internal/v1/reevaluate-sessions` au Broker, `cause_event_id` à l'audit. `SESSION_BROKER_URL` ajoutée aux trois services dans les deux fichiers Compose.
+- **Mesuré** (4 processeurs, 500 sessions, intervalle de 60 s) : première coupure 0,88 s après le `deny`, les 500 en 1,64 s. Le balayage seul, à 10 s d'intervalle, mettait 7,8 et 8,5 s.
+- **Trouvé par la mesure, pas par les tests** : un flot d'événements mensongers retenait le balayage sur les mêmes sessions et pouvait donc retarder une vraie coupure. Corrigé, avec un test rouge avant (10 sessions interrogées sur 40).
+- **Vérifié** : scénario sur processus réels en mTLS avec deux Brokers, rouge sans les émetteurs ; 85 mutations, 83 détectées, les deux autres expliquées dans l'ADR.
+- **Limites** : un changement fait sans PostgreSQL n'est pas signalé ; aucune commande ne désactive un utilisateur (GAP-021) ; un émetteur compromis peut remplir `session_reevaluation_requests` pendant 30 jours ; la désactivation d'un compte n'écrit toujours pas d'événement d'audit.
+- **Vu une fois, non reproduit** : un échec de la suite `internal/infrastructure` du Broker à son tout premier passage (`-race`, paquets en parallèle), sortie non conservée ; plus d'une douzaine de passages ensuite, tous verts.
+- **Joué en CI seulement, faute de Docker ici** : la pile Compose.
+
+## 23 décembre 2026 — ADR-0229 rédigé et accepté (GAP-021), non commencé
+
+- **Trouvé en rédigeant** : un compte dont `disabled_at` est rempli se connecte encore par mot de passe, et `verify` accepte son jeton avec ses rôles. Prouvé par un essai jetable sur les magasins en mémoire, non livré ; pour LDAP et OIDC, lu dans le code. Aucune commande ne remplit cette colonne : le défaut n'atteint que qui l'a remplie en SQL.
+- **Trouvé aussi** : la création d'un utilisateur par la CLI n'est pas écrite à l'audit, et aucune route ne change un mot de passe.
+- **Corrigé dans l'analyse** : GAP-021 disait qu'aucun mapping de groupes n'existait ; `role_map_file` le fait depuis ADR-0035.
+- **Rien n'est corrigé dans le code** : l'incrément (a) ferme le défaut.

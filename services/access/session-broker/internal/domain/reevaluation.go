@@ -3,6 +3,7 @@ package domain
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 )
 
@@ -33,16 +34,54 @@ const (
 	CauseCapability      = "capability"
 )
 
+// The kinds of change another service may report (ADR-0223 §4), each by one emitter.
+const (
+	ChangePolicy  = "policy"
+	ChangeUser    = "user"
+	ChangeAccount = "account"
+)
+
+// AccessChange says that a right may be gone, never that it is. EventID identifies the change for its
+// emitter; Subject is the user or the account it is about, or the policy, which concerns every session.
+type AccessChange struct{ Kind, Subject, EventID string }
+
+// Ref names the change across emitters.
+func (c AccessChange) Ref() string { return c.Kind + ":" + c.EventID }
+
+// ExplainedBy is the event id of the change ref if a change of its kind can take away what cause
+// names; empty otherwise. An emitter cannot put its event on an end that is none of its business.
+func ExplainedBy(ref, cause string) string {
+	kind, id, _ := strings.Cut(ref, ":")
+	switch kind {
+	case ChangePolicy:
+		if cause == CausePolicy || cause == CauseCapability {
+			return id
+		}
+	case ChangeUser: // the roles are the user's: losing one is refused by a policy
+		if cause == CauseUserInactive || cause == CausePolicy || cause == CauseCapability {
+			return id
+		}
+	case ChangeAccount:
+		if cause == CauseAccountDisabled {
+			return id
+		}
+	}
+	return ""
+}
+
 // DueReevaluation is a session whose reevaluation is due, leased to the caller.
 type DueReevaluation struct {
 	Session *Session
 	// FirstFailedAt is when its first unanswered reevaluation was, since the last answered one;
 	// zero: the last one was answered.
 	FirstFailedAt time.Time
+	// Change is the Ref of the last change reported about it and not answered yet; empty without one.
+	Change string
 }
 
 // OwedTermination is the audit event of a session ended by its reevaluation, not yet accepted.
-type OwedTermination struct{ SessionID, Protocol, Reason, Cause string }
+// Change is the Ref of the change that had it reevaluated, if one did.
+type OwedTermination struct{ SessionID, Protocol, Reason, Cause, Change string }
 
 // ReevaluationRepository keeps when each active session is reevaluated next (ADR-0223 §3). Its rows
 // grant nothing and are not under the MAC, like the expiry's bookkeeping (ADR-0034). Whatever they
@@ -53,8 +92,16 @@ type ReevaluationRepository interface {
 	// A session never reevaluated is due at once. Only rows that verify are returned.
 	ClaimReevaluations(ctx context.Context, now time.Time, interval, lease time.Duration, limit int) ([]DueReevaluation, error)
 
-	// ReevaluationAnswered records that session id is still permitted, and due again at next.
-	ReevaluationAnswered(ctx context.Context, id string, next time.Time) error
+	// RequestReevaluation records change, reported at now, and makes the sessions it concerns due at
+	// once. One that already waits to be asked about for a change of that kind keeps that change. A change
+	// already recorded does nothing: recorded is false.
+	RequestReevaluation(ctx context.Context, now time.Time, change AccessChange) (recorded bool, err error)
+
+	// ReevaluationAnswered records that session id is still permitted, and due again at next. change
+	// is the one it was claimed with: if another was reported since, the questions may have been asked
+	// before it, and the session is due again at now: behind those that wait, so that changes that never
+	// stop do not keep the sweep on the same sessions.
+	ReevaluationAnswered(ctx context.Context, id, change string, now, next time.Time) error
 
 	// PostponeReevaluation makes session id due again at next, and changes nothing else.
 	PostponeReevaluation(ctx context.Context, id string, next time.Time) error
@@ -73,7 +120,7 @@ type ReevaluationRepository interface {
 	// (ADR-0044) and that of its audit event, owed from auditDue on, in one write. It returns the
 	// session as ended, or nil if something else ended it first. An Audit Service that does not
 	// attest the new revision does not undo nor hide the end: the next read finds it (ADR-0116 §5).
-	TerminateReevaluated(ctx context.Context, id, reason, cause string, now, auditDue time.Time) (*Session, error)
+	TerminateReevaluated(ctx context.Context, id, reason, cause, change string, now, auditDue time.Time) (*Session, error)
 	// ClaimOwedTerminations returns the events owed at now, and leaves each owed again from retryAt on.
 	ClaimOwedTerminations(ctx context.Context, now, retryAt time.Time, limit int) ([]OwedTermination, error)
 	MarkTerminationAudited(ctx context.Context, id string) error
