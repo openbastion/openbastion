@@ -3,8 +3,10 @@ package interfaces
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -123,5 +125,111 @@ func TestGatewayTakeoverInputAllowsOnlyKeyboardPointerAndReleaseAll(t *testing.T
 	}
 	if err := validTakeoverScreenInput(make([]byte, screenstream.InputMessageSize+1)); err == nil {
 		t.Fatal("clipboard/paste-sized payload accepted")
+	}
+}
+
+type realTakeoverDialer struct{ url string }
+
+func (d realTakeoverDialer) DialTakeover(ctx context.Context, _, _ string) (*websocket.Conn, error) {
+	conn, _, err := websocket.Dial(ctx, d.url, nil)
+	return conn, err
+}
+
+// The Gateway filters before the proxy: what it refuses, the proxy never sees, so it is the one to
+// say it. The takeover ends either way, audited or not.
+func TestGatewayTakeover_AuditsEachForbiddenInputAndRelaysNone(t *testing.T) {
+	key, _ := screenstream.EncodeInput(screenstream.InputEvent{Type: screenstream.InputKey, Flags: screenstream.KeyPressed, Keysym: 'a'})
+	resize, _ := screenstream.EncodeInput(screenstream.InputEvent{Type: screenstream.InputResize, X: 800, Y: 600})
+	for name, test := range map[string]struct {
+		typ        websocket.MessageType
+		data       []byte
+		want       string
+		auditFails bool
+	}{
+		"text":              {websocket.MessageText, key, "not_binary", false},
+		"password":          {websocket.MessageBinary, []byte(strings.Repeat("S3cret", 40)), "message_too_large", false},
+		"resize":            {websocket.MessageBinary, resize, "forbidden_type", false},
+		"truncated":         {websocket.MessageBinary, key[:5], "malformed", false},
+		"audit unavailable": {websocket.MessageBinary, resize, "forbidden_type", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			events := make(chan string, 4)
+			audit := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				body, _ := io.ReadAll(r.Body)
+				events <- r.URL.Path + " " + string(body)
+				if test.auditFails {
+					w.WriteHeader(http.StatusServiceUnavailable)
+				}
+			}))
+			defer audit.Close()
+			relayed := make(chan int, 4)
+			proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				conn, err := websocket.Accept(w, r, nil)
+				if err != nil {
+					return
+				}
+				defer conn.CloseNow()
+				hello, _ := screenstream.Encode(screenstream.Message{Type: screenstream.TypeHello, SessionID: "session-1", Protocol: screenstream.ProtocolRDP, Timestamp: time.Now().UTC(), ExpiresAt: time.Now().Add(time.Minute).UTC()})
+				_ = conn.Write(r.Context(), websocket.MessageBinary, hello)
+				for {
+					_, data, err := conn.Read(r.Context())
+					if err != nil {
+						close(relayed)
+						return
+					}
+					relayed <- len(data)
+				}
+			}))
+			defer proxy.Close()
+
+			g := NewGatewayServer(nil, nil, nil, "", "", "", "", "").WithAuditServiceURL(audit.URL)
+			g.httpClient = audit.Client()
+			store := infrastructure.NewShadowAttachRegistry()
+			g.WithTakeoverAttach(realTakeoverDialer{proxy.URL}, store, false)
+			cookie, ticket, err := store.RegisterContext(ctx, infrastructure.ShadowAttach{SessionID: "session-1", UserID: "verified-admin", RequestID: "tak_1", Endpoint: "proxy.internal:8090", ProxyTicket: "proxy-only", ExpiresAt: time.Now().Add(20 * time.Second)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			gateway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { g.handleTakeoverAttach(w, r, "session-1") }))
+			defer gateway.Close()
+			client, _, err := websocket.Dial(ctx, gateway.URL, &websocket.DialOptions{Subprotocols: []string{"openbastion.screen.v1"}, HTTPHeader: http.Header{"Cookie": {"ob_takeover_attach=" + cookie}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer client.CloseNow()
+			first, _ := json.Marshal(takeoverAttachFirstMessage{Ticket: ticket})
+			if err := client.Write(ctx, websocket.MessageText, first); err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err := client.Read(ctx); err != nil { // the HELLO
+				t.Fatal(err)
+			}
+			if err := client.Write(ctx, test.typ, test.data); err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err := client.Read(ctx); err == nil {
+				t.Fatal("the channel stayed open after a refusal")
+			}
+			if n, open := <-relayed; open {
+				t.Fatalf("a refused input of %d bytes reached the proxy", n)
+			}
+			select {
+			case got := <-events:
+				path, body, _ := strings.Cut(got, " ")
+				var event gatewayAuditEventRequest
+				if err := json.Unmarshal([]byte(body), &event); err != nil {
+					t.Fatal(err)
+				}
+				want := gatewayAuditEventRequest{ActorID: "verified-admin", Action: "session.takeover_input_refused", ResourceType: "session", ResourceID: "session-1",
+					Details: map[string]string{"protocol": "rdp", "actor_kind": "administrator", "takeover_request_id": "tak_1", "reason": test.want}}
+				if path != "/audit/v1/emit-event" || !reflect.DeepEqual(event, want) {
+					t.Fatalf("%s %+v\nwant %+v", path, event, want)
+				}
+			case <-ctx.Done():
+				t.Fatal("the refusal was not audited")
+			}
+		})
 	}
 }

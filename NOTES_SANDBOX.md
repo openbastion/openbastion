@@ -8066,6 +8066,24 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Choix renversables** : l'onglet à côté de la hiérarchie ; l'activation dans les deux applications ; les rôles saisis à la main.
 - **Limites** : aucune route ne liste les rôles ; la clé de sécurité n'est éprouvée ici qu'avec une clé simulée.
 
+## 24 décembre 2026 — Les frappes se relisaient dans l'audit (ADR-0206)
+
+- **Défaut, dans `main` depuis `91d2fbc` (PR #587)** : `relayScreen` journalise chaque entrée de toute session RDP/VNC, prise en main active ou non, avec un SHA-256 nu. **Mesuré** : un mot de passe de 16 caractères retrouvé depuis ses empreintes en 46 ms.
+- **Corrigé** : HMAC-SHA-256 du numéro d'ordre et de l'entrée, clé de 32 octets tirée par session, jamais écrite. Même forme (64 hexadécimaux) : ni contrat ni migration ne changent.
+- **Prouvé** : `TestServeScreen_WhatWasTypedCannotBeReadBackFromTheFingerprints`, rouge avant ; deux mutations tuées (clé constante, numéro d'ordre retiré).
+- **Il reste, à trancher par le propriétaire** : chaque entrée de chaque session, mouvements de souris compris, écrit un événement d'audit et un marqueur vidéo, attendus avant la frappe. Le volume et la latence ne sont pas mesurés. Les lignes déjà écrites gardent leur SHA-256 nu (`docs/deployment/upgrades.md`).
+
+## 24 décembre 2026 — Les entrées refusées pendant une prise en main sont auditées (ADR-0206 incrément (b))
+
+- **Livré** : `session.takeover_input_refused`, écrit par la Gateway (qui filtre la première) et par le proxy (canal administrateur, demandeur suspendu en mode exclusif, relais d'écran). Rien de l'entrée n'est écrit. Contrat : `docs/architecture/session-takeover-control.md`, section 4.
+- **Trois défauts trouvés en chemin, avec `RDPVNC_TAKEOVER_ENABLED=true` seulement** :
+  - `ReceiveAttributedInput` lançait un lecteur par appel ; les anciens avalaient les saisies suivantes du demandeur, prise en main ou non. Test rouge sur l'ancien code : la deuxième saisie reçue était la quatrième envoyée. Un seul lecteur par session désormais.
+  - La restitution attendait que l'administrateur réponde à la fermeture du WebSocket, jusqu'à l'épuisement de son délai de 5 s ; un client muet faisait couper la session du demandeur. Elle n'attend plus.
+  - La cause `audit_unavailable` existait dans les contrats sans que rien ne l'émette ; un refus que le proxy ne peut pas auditer termine maintenant la prise en main.
+- **Prouvé** : tests d'attaque sur WebSocket réel (texte, collage trop grand, redimensionnement, message tronqué) à la Gateway et au proxy ; 22 mutations, toutes tuées ; `-race` propre.
+- **Choix renversables** : une écriture par type d'entrée puis une par minute ; la Gateway audite elle-même ses refus au lieu de les transmettre au proxy.
+- **Non prouvé** : aucun parcours avec un vrai serveur RDP ou VNC ni un vrai Audit Service (incrément (e)). Les quatre drapeaux restent désactivés.
+
 ## 24 décembre 2026 — ADR-0227 rédigé puis accepté (GAP-019)
 
 - **Accepté le même jour, aucun code encore** : le journal d'audit part en continu vers un collecteur SIEM, en HTTPS, dans l'ordre, avec le numéro et le hash de la chaîne sur chaque ligne.

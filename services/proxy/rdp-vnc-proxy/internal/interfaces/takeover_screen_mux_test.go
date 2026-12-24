@@ -124,3 +124,32 @@ func TestTakeoverScreenMux_SharedAllowsRequesterAndFansOutFrames(t *testing.T) {
 		t.Fatalf("requester frames = %d, want 1", len(primary.messages))
 	}
 }
+
+// One reader for the whole session: a reader started by each call would outlive it and take the
+// requester's next inputs with it, which then reach neither the target nor the audit.
+func TestTakeoverScreenMux_EveryRequesterInputArrivesInOrder(t *testing.T) {
+	mux, _, primary := activeMux(t, "shared")
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	const inputs = 40
+	go func() {
+		for i := range inputs {
+			event, _ := screenstream.EncodeInput(screenstream.InputEvent{Type: screenstream.InputKey, Flags: screenstream.KeyPressed, Keysym: uint32(0x100 + i)})
+			select {
+			case primary.inputs <- event:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+	for i := range inputs {
+		input, err := mux.ReceiveAttributedInput(ctx)
+		if err != nil {
+			t.Fatalf("input %d never arrived: %v", i, err)
+		}
+		event, err := screenstream.DecodeInput(input.Data, 100, 100)
+		if err != nil || event.Keysym != uint32(0x100+i) {
+			t.Fatalf("input %d is %#x (err %v): one was lost or overtaken", i, event.Keysym, err)
+		}
+	}
+}

@@ -3,6 +3,7 @@ package interfaces
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/openbastion/openbastion/pkg/screenstream"
+	"github.com/openbastion/openbastion/services/proxy/rdp-vnc-proxy/internal/infrastructure"
 )
 
 type prepareTakeoverRequest struct {
@@ -170,7 +172,9 @@ func (s *HTTPServer) takeoverScreen(w http.ResponseWriter, r *http.Request) {
 		}
 		return conn.Write(ctx, websocket.MessageBinary, data)
 	}
-	closeFn := func() { _ = conn.Close(websocket.StatusPolicyViolation, "takeover revoked") }
+	// Not waited for: Close waits for the peer's answer, and an administrator who does not answer
+	// would use up the time of the restitution. Their inputs are already refused by then.
+	closeFn := func() { go func() { _ = conn.Close(websocket.StatusPolicyViolation, "takeover revoked") }() }
 	if err := s.takeoverHub.SetAdminTransport(attachment.SessionID, attachment.RequestID, closeFn, send); err != nil {
 		closeFn()
 		s.takeoverHub.AdminDisconnected(context.Background(), attachment)
@@ -181,18 +185,30 @@ func (s *HTTPServer) takeoverScreen(w http.ResponseWriter, r *http.Request) {
 		defer cancel()
 		s.takeoverHub.AdminDisconnected(ctx, attachment)
 	}()
+	// A refused input ends the channel, and with it the takeover.
+	refused := func(kind, reason string) {
+		s.takeoverRefusals.refused(r.Context(), infrastructure.TakeoverInputRefusal{SessionID: attachment.SessionID, RequestID: attachment.RequestID, Mode: attachment.Mode,
+			Protocol: attachment.Protocol, ActorKind: "administrator", ActorUserID: attachment.AdminUserID, InputKind: kind, Reason: reason})
+	}
 	for {
 		typ, data, err := conn.Read(r.Context())
 		if err != nil {
+			if errors.Is(err, websocket.ErrMessageTooBig) {
+				refused("unknown", infrastructure.TakeoverRefusedTooLarge)
+			}
 			return
 		}
 		if typ != websocket.MessageBinary {
+			refused("unknown", infrastructure.TakeoverRefusedNotBinary)
 			return
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 500*time.Millisecond)
 		err = s.takeoverHub.PublishAdminInput(ctx, attachment.SessionID, attachment.RequestID, data)
 		cancel()
 		if err != nil {
+			if reason := infrastructure.TakeoverRefusalReason(err); reason != "" {
+				refused(infrastructure.TakeoverInputKind(data), reason)
+			}
 			return
 		}
 	}

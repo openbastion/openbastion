@@ -214,7 +214,9 @@ func (g *GatewayServer) handleTakeoverAttach(w http.ResponseWriter, r *http.Requ
 	defer upstream.Close(websocket.StatusNormalClosure, "gateway takeover relay ended")
 	client.SetReadLimit(screenstream.InputMessageSize)
 	upstream.SetReadLimit(screenstream.MaxPNGBytes + screenstream.HeaderSize + screenstream.MaxSessionIDBytes + 1024)
-	if err := relayTakeoverWebSockets(r.Context(), client, upstream, sessionID); err != nil && !errors.Is(err, context.Canceled) {
+	if err := relayTakeoverWebSockets(r.Context(), client, upstream, sessionID, func(protocol screenstream.Protocol, reason string) {
+		g.auditTakeoverInputRefused(r.Context(), attach, protocol, reason)
+	}); err != nil && !errors.Is(err, context.Canceled) {
 		log.Printf("api-gateway: takeover relay ended for session %s", sessionID)
 	}
 }
@@ -235,11 +237,29 @@ func validTakeoverScreenInput(data []byte) error {
 	}
 }
 
-func relayTakeoverWebSockets(ctx context.Context, client, upstream *websocket.Conn, sessionID string) error {
+// auditTakeoverInputRefused writes session.takeover_input_refused (ADR-0206) for an input the Gateway
+// refused before the proxy saw it. The actor is the one the attachment was issued to. Nothing of the
+// input is written: a refused paste may be a password. The refusal closes the channel, so an
+// attachment writes one event at most, and the takeover ends whether or not it could be written.
+func (g *GatewayServer) auditTakeoverInputRefused(ctx context.Context, attach gatewayinfra.ShadowAttach, protocol screenstream.Protocol, reason string) {
+	name := "vnc"
+	if protocol == screenstream.ProtocolRDP {
+		name = "rdp"
+	}
+	if err := g.emitAuditEvent(context.WithoutCancel(ctx), gatewayAuditEventRequest{ActorID: attach.UserID, Action: "session.takeover_input_refused", ResourceType: "session", ResourceID: attach.SessionID,
+		Details: map[string]string{"protocol": name, "actor_kind": "administrator", "takeover_request_id": attach.RequestID, "reason": reason}}); err != nil {
+		log.Printf("api-gateway: refused takeover input of session %s not audited: %v", attach.SessionID, err)
+	}
+}
+
+// relayTakeoverWebSockets relays the screen to the administrator and their inputs to the proxy.
+// refused is told why an input ended the relay, after the relay was told to end: it may be slow.
+func relayTakeoverWebSockets(ctx context.Context, client, upstream *websocket.Conn, sessionID string, refused func(screenstream.Protocol, string)) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	errs := make(chan error, 2)
 	helloReady := make(chan struct{})
+	var protocol screenstream.Protocol // written before helloReady closes, read after
 	go func() {
 		var hello bool
 		var last uint64
@@ -268,7 +288,7 @@ func relayTakeoverWebSockets(ctx context.Context, client, upstream *websocket.Co
 					errs <- screenstream.ErrUnsupported
 					return
 				}
-				hello = true
+				hello, protocol = true, msg.Protocol
 				close(helloReady)
 			case screenstream.TypeFrame, screenstream.TypeFrameDelta:
 				if !hello || msg.Sequence <= last {
@@ -306,14 +326,23 @@ func relayTakeoverWebSockets(ctx context.Context, client, upstream *websocket.Co
 			typ, data, err := client.Read(ctx)
 			if err != nil {
 				errs <- err
+				if errors.Is(err, websocket.ErrMessageTooBig) {
+					refused(protocol, "message_too_large")
+				}
 				return
 			}
 			if typ != websocket.MessageBinary {
 				errs <- screenstream.ErrUnsupported
+				refused(protocol, "not_binary")
 				return
 			}
 			if err := validTakeoverScreenInput(data); err != nil {
 				errs <- err
+				if errors.Is(err, screenstream.ErrUnsupported) {
+					refused(protocol, "forbidden_type")
+				} else {
+					refused(protocol, "malformed")
+				}
 				return
 			}
 			if err := upstream.Write(ctx, websocket.MessageBinary, data); err != nil {

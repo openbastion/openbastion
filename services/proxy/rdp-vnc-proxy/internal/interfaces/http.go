@@ -41,6 +41,7 @@ type HTTPServer struct {
 	shadowPending       *infrastructure.PendingShadowSessions
 	shadowHub           *infrastructure.ShadowObserverHub
 	takeoverHub         *infrastructure.TakeoverInputHub
+	takeoverRefusals    *takeoverRefusals
 	takeoverEndReporter interface {
 		ReportTakeoverEnded(context.Context, string, string, string, string) error
 	}
@@ -468,7 +469,7 @@ func (s *HTTPServer) screen(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		defer unregister()
-		screenSink = &takeoverScreenMux{primary: screenSink, requester: requester, hub: s.takeoverHub, sessionID: pending.SessionID, requesterID: pending.ActorID}
+		screenSink = &takeoverScreenMux{primary: screenSink, requester: requester, hub: s.takeoverHub, refusals: s.takeoverRefusals, sessionID: pending.SessionID, requesterID: pending.ActorID, protocol: pending.Protocol}
 	}
 	if err := s.listener.ServeScreen(ctx, meta, codec, s.recorder, s.gate, screenSink); err != nil {
 		log.Printf("rdp-vnc-proxy: graphical session ended: %v", err)
