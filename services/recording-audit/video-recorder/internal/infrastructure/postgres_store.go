@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"math"
 	"time"
 
 	pq "github.com/lib/pq"
@@ -1063,13 +1064,53 @@ func nullableString(value string) any {
 }
 
 func (s *PostgresStore) GetVideoEvents(ctx context.Context, sessionID string, after domain.EventCursor, limit int) ([]domain.VideoRecordingEvent, error) {
+	return s.videoEvents(ctx, sessionID, after, limit, "")
+}
+
+func (s *PostgresStore) GetVideoMarkers(ctx context.Context, sessionID string, after domain.EventCursor, limit int) ([]domain.VideoRecordingEvent, error) {
+	// The predicate of idx_video_recording_events_markers (migration 009), word for word.
+	return s.videoEvents(ctx, sessionID, after, limit, `AND event_type <> 'screen_input'`)
+}
+
+// ScanVideoInputs reads rows as they come: a page of authors may cover thousands of inputs.
+func (s *PostgresStore) ScanVideoInputs(ctx context.Context, sessionID string, after uint64, limit int, visit func(domain.VideoRecordingEvent) bool) error {
+	if sessionID == "" || limit < 1 || after > math.MaxInt64 {
+		return domain.ErrInvalidSegment
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT input_sequence, occurred_at, actor_user_id, actor_kind, takeover_request_id, takeover_mode, input_kind
+		FROM video_recording_events
+		WHERE event_type = 'screen_input' AND session_id = $1 AND input_sequence > $2
+		ORDER BY input_sequence ASC, event_id ASC LIMIT $3`, sessionID, int64(after), limit)
+	if err != nil {
+		return fmt.Errorf("querying video inputs: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		event := domain.VideoRecordingEvent{SessionID: sessionID, EventType: "screen_input"}
+		var requestID, mode sql.NullString
+		var sequence int64
+		if err := rows.Scan(&sequence, &event.OccurredAt, &event.ActorUserID, &event.ActorKind, &requestID, &mode, &event.InputKind); err != nil {
+			return fmt.Errorf("scanning video input: %w", err)
+		}
+		event.InputSequence, event.TakeoverRequestID, event.TakeoverMode = uint64(sequence), requestID.String, mode.String
+		if !visit(event) {
+			return nil
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("iterating video inputs: %w", err)
+	}
+	return nil
+}
+
+func (s *PostgresStore) videoEvents(ctx context.Context, sessionID string, after domain.EventCursor, limit int, filter string) ([]domain.VideoRecordingEvent, error) {
 	if sessionID == "" || limit < 1 {
 		return nil, domain.ErrInvalidSegment
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT event_id, session_id, event_type, protocol, source, account_id, occurred_at, paste_bytes, paste_salt, paste_sha256,
 		actor_user_id, actor_kind, takeover_request_id, input_sequence, input_kind, input_sha256, takeover_mode
 		FROM video_recording_events
-		WHERE session_id = $1 AND ($2::timestamptz IS NULL OR (occurred_at, event_id) > ($2, $3))
+		WHERE session_id = $1 AND ($2::timestamptz IS NULL OR (occurred_at, event_id) > ($2, $3)) `+filter+`
 		ORDER BY occurred_at ASC, event_id ASC LIMIT $4`, sessionID, nullableTime(after.OccurredAt), after.EventID, limit)
 	if err != nil {
 		return nil, fmt.Errorf("querying video recording events: %w", err)

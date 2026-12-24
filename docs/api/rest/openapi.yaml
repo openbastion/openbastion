@@ -2968,6 +2968,14 @@ paths:
           in: query
           required: false
           schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+        - name: kind
+          in: query
+          required: false
+          schema: { type: string, enum: [markers] }
+          description: >
+            `markers` laisse de côté les entrées clavier et pointeur
+            (`screen_input`), qui se lisent par plages d'auteur sur
+            `/recording/video/authors`. Absent : tous les événements.
       responses:
         "200":
           description: Page d'événements latéraux triée de manière stable.
@@ -3003,6 +3011,85 @@ paths:
                         inputKind: { type: string, enum: [key, pointer, release_all, resize] }
                         inputSha256: { type: string, pattern: "^[0-9a-f]{64}$", description: "HMAC-SHA-256 du numéro d'ordre et de l'entrée, sous une clé propre à la session que le proxy ne garde qu'en mémoire : distingue les entrées, ne permet pas de retrouver la touche. Les lignes écrites avant ce correctif portent un SHA-256 nu." }
                         takeoverMode: { type: string, enum: [shared, exclusive] }
+                  nextCursor: { type: string, maxLength: 1024 }
+        "400":
+          description: Session, curseur ou limite invalide.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "403":
+          description: Refus RBAC du Video Recorder.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "404":
+          description: Enregistrement vidéo inconnu pour cette session.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "503":
+          description: Authorization, audit ou Video Recorder indisponible ; aucune page n'est servie.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+  /sessions/{sessionId}/recording/video/authors:
+    parameters:
+      - $ref: "#/components/parameters/SessionId"
+    get:
+      tags: [sessions]
+      summary: Liste qui a saisi dans une session graphique enregistrée
+      description: >
+        Renvoie les plages d'entrées consécutives d'un même auteur, dans
+        l'ordre des séquences (ADR-0206). Deux auteurs ne sont jamais réunis,
+        ni deux prises en main, ni deux modes ; `system` est le relâchement
+        des touches par OpenBastion à la restitution. Ni le contenu ni
+        l'empreinte d'une entrée ne sont renvoyés. Une page lit au plus
+        100 000 entrées et peut couper une plage : la suivante reprend alors
+        avec le même auteur. Chaque page exige `recording:session:read` sur
+        `recording:session:{sessionId}` et un événement `recording.read`
+        écrit avant la lecture. La Gateway injecte exclusivement
+        l'utilisateur et les rôles du jeton vérifié. Réponse
+        `Cache-Control: no-store`.
+      parameters:
+        - name: cursor
+          in: query
+          required: false
+          schema: { type: string, maxLength: 1024 }
+          description: Curseur opaque renvoyé par la page précédente, lié à la session.
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+      responses:
+        "200":
+          description: Page de plages, triée par numéro d'entrée.
+          headers:
+            Cache-Control: { schema: { type: string, enum: [no-store] } }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [runs]
+                properties:
+                  runs:
+                    type: array
+                    maxItems: 100
+                    items:
+                      type: object
+                      required: [actorUserId, actorKind, firstSequence, lastSequence, startedAt, endedAt, inputCount, keyCount, pointerCount]
+                      properties:
+                        actorUserId: { type: string, maxLength: 256 }
+                        actorKind: { type: string, enum: [requester, administrator, system] }
+                        takeoverRequestId: { type: string, maxLength: 128, description: "Absent hors prise en main." }
+                        takeoverMode: { type: string, enum: [shared, exclusive], description: "Absent hors prise en main." }
+                        firstSequence: { type: integer, format: int64, minimum: 1 }
+                        lastSequence: { type: integer, format: int64, minimum: 1 }
+                        startedAt: { type: string, format: date-time }
+                        endedAt: { type: string, format: date-time }
+                        inputCount: { type: integer, format: int64, minimum: 1 }
+                        keyCount: { type: integer, format: int64, minimum: 0 }
+                        pointerCount: { type: integer, format: int64, minimum: 0 }
                   nextCursor: { type: string, maxLength: 1024 }
         "400":
           description: Session, curseur ou limite invalide.

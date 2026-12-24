@@ -113,7 +113,7 @@ func TestExportStore_InMemory(t *testing.T) {
 func TestExportStore_Postgres(t *testing.T) {
 	db := testDB(t)
 	empty := func() {
-		for _, q := range []string{`DELETE FROM audit_events`, `DELETE FROM audit_export_cursor`} {
+		for _, q := range []string{`DELETE FROM session_alert_detection_outbox`, `DELETE FROM audit_events`, `DELETE FROM audit_export_cursor`} {
 			if _, err := db.Exec(q); err != nil {
 				t.Fatal(err)
 			}

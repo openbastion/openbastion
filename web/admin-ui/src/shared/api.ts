@@ -317,6 +317,27 @@ export interface VideoRecordingEventPage {
   nextCursor?: string;
 }
 
+// Consecutive inputs of one author in a screen recording (ADR-0206). Outside a takeover, only the
+// session's own user types and there is neither request nor mode.
+export interface VideoInputRun {
+  actorUserId: string;
+  actorKind: "requester" | "administrator" | "system";
+  takeoverRequestId?: string;
+  takeoverMode?: "shared" | "exclusive";
+  firstSequence: number;
+  lastSequence: number;
+  startedAt: string;
+  endedAt: string;
+  inputCount: number;
+  keyCount: number;
+  pointerCount: number;
+}
+
+export interface VideoInputRunPage {
+  runs: VideoInputRun[];
+  nextCursor?: string;
+}
+
 export interface RecordingPage {
   sessionId: string;
   entries: { timestamp: string; command: string }[];

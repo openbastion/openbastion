@@ -101,3 +101,7 @@ Les versions construites depuis `91d2fbc` (24 décembre 2026) et avant ce correc
 - **Si une telle version a servi**, considérez comme connus des lecteurs de l'audit et de la chronologie vidéo les mots de passe tapés dans ces sessions, et changez-les.
 - Les lignes sont dans l'audit (`session.screen_input_attempted`, détail `input_sha256`) et dans `video_recording_events` (`event_type = 'screen_input'`). La mise à jour ne les réécrit pas : la chaîne d'audit est vérifiée. Restreignez leur lecture jusqu'à leur archivage.
 - Rien à configurer : le correctif s'applique dès le redémarrage du proxy RDP/VNC.
+
+## ADR-0206 — un index de plus au Video Recorder
+
+La migration `009_video_marker_index.sql` crée un index partiel sur `video_recording_events` au démarrage du Video Recorder. Les écritures dans la table attendent pendant sa création : 0,13 s mesurées sur un million de lignes. Mettez le Video Recorder à jour avant la Gateway, et la Gateway avant l'Admin UI : une ancienne Gateway refuse `kind=markers`.
