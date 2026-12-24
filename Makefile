@@ -32,7 +32,7 @@ SCHEME := https
 tls = INTERNAL_TLS=$(INTERNAL_TLS) TLS_CERT_FILE=$(PKI_DIR)/$(1)/cert.pem TLS_KEY_FILE=$(PKI_DIR)/$(1)/key.pem TLS_CA_FILE=$(PKI_DIR)/ca.pem
 endif
 
-.PHONY: build version version-check test fuzz test-rdp-interop test-rsync-interop test-rdp-recording test-rdp-windows test-integration test-postgres test-compose vuln scan-images scan-postgres-image ui-build ui-test ui-icons ui-tokens-test vet pki proto-tools proto-gen proto-lint db-pool-budget-check run-vault run-audit run-authorization run-authentication run-broker run-ssh-proxy run-rdp-vnc-proxy run-recorder run-video-recorder run-workflow-service run-gateway clean license-check help help-check agent-tooling-test
+.PHONY: build version version-check test fuzz test-rdp-interop test-rsync-interop test-rdp-recording test-rdp-windows test-video-restore test-integration test-postgres test-compose vuln scan-images scan-postgres-image ui-build ui-test ui-icons ui-tokens-test vet pki proto-tools proto-gen proto-lint db-pool-budget-check run-vault run-audit run-authorization run-authentication run-broker run-ssh-proxy run-rdp-vnc-proxy run-recorder run-video-recorder run-workflow-service run-gateway clean license-check help help-check agent-tooling-test
 
 ## `make` seul affiche l'aide. Chaque cible se décrit sur sa propre ligne (`cible: … ## description`),
 ## et `make help-check` (lancé par `make agent-tooling-test`, en CI) refuse une cible sans description.
@@ -292,6 +292,13 @@ test-rdp-recording: ## RDP de bout en bout : enregistrement et relecture (TEST_D
 ## (ADR-0173) that presents the pinned certificate stays unready RDP_WINDOWS_READY_GRACE (10m) at most.
 test-rdp-windows: ## pkg/rdp contre un vrai Windows Server 2022 : en CI seulement, KVM et ~40 Go (ADR-0071)
 	$(GO) test ./services/proxy/rdp-vnc-proxy/internal/engine/ -run TestRDPWindows -v -count=1 -timeout=120m
+
+## The restore exercise of ADR-0221: PostgreSQL (base backup and archived WAL) and SeaweedFS (Object Lock)
+## backed up apart, their site destroyed, both restored elsewhere, then the validator's own test between
+## two inventories. Docker and python3; about 4 minutes. VIDEO_RESTORE_EVIDENCE_DIR=<absolute, empty>
+## keeps the evidence. A laboratory on one machine: not the restore of a production site.
+test-video-restore: proto-gen ## Exercice de restauration vidéo : deux sauvegardes indépendantes, restaurées ailleurs, validées (Docker ; ADR-0221)
+	VIDEO_RESTORE_EXERCISE=1 GOWORK=$(CURDIR)/go.work $(GO) test ./test/integration -run '^TestVideoRestoreExercise' -v -count=1 -timeout=900s
 
 test-integration: build ## Scénarios sur processus réels (services compilés, HTTP et SSH réels)
 	$(GO) test ./test/integration/... -v -count=1 -timeout=1500s

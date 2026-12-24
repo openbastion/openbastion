@@ -1,0 +1,45 @@
+{
+  "status": "static_preflight_passed",
+  "checks": [
+    {
+      "name": "env_file_permissions",
+      "status": "passed"
+    },
+    {
+      "name": "required_configuration",
+      "status": "passed"
+    },
+    {
+      "name": "postgresql_tls_configuration",
+      "status": "passed"
+    },
+    {
+      "name": "s3_and_audit_https_configuration",
+      "status": "passed"
+    },
+    {
+      "name": "restore_bucket_identity",
+      "status": "passed"
+    },
+    {
+      "name": "manifest_structure",
+      "status": "passed"
+    },
+    {
+      "name": "manifest_public_key_encoding",
+      "status": "passed"
+    },
+    {
+      "name": "transit_token_file_permissions",
+      "status": "passed"
+    }
+  ],
+  "live_checks": "not_run",
+  "dr_proof": "not_established",
+  "limitations": [
+    "The manifest signature is not cryptographically verified by this static preflight.",
+    "No PostgreSQL, S3, Transit or Audit endpoint is contacted.",
+    "Remote read-only grants and independent backup provenance require operator evidence.",
+    "This result is not a disaster-recovery test and does not authorize replay or reopening."
+  ]
+}

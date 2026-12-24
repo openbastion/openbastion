@@ -11,6 +11,7 @@ Pour l'administrateur qui installe et exploite la plateforme. La configuration f
 | [`high-availability.md`](high-availability.md) | Haute disponibilité |
 | [`backup-restore.md`](backup-restore.md) | Sauvegardes |
 | [`disaster-recovery.md`](disaster-recovery.md) | Reprise après sinistre (PRA/PCA) |
+| [`video-recording-restore.md`](video-recording-restore.md) | Restauration des enregistrements vidéo (ADR-0221) : runbook, [matrice de validation](video-recording-restore-validation.md), [préflight](video-recording-restore-preflight.md), [preuves du 24 décembre 2026](evidence/adr-0221/2026-12-24/README.md) |
 | [`upgrades.md`](upgrades.md) | Mise à jour de la plateforme |
 | [`troubleshooting.md`](troubleshooting.md) | Dépannage courant |
 
