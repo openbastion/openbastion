@@ -430,6 +430,8 @@ var anonymousAllowed = map[string]string{
 	"services/access/authentication/internal/infrastructure/oidc_provider.go":           "the OIDC provider's discovery document and token response (ADR-0035)",
 	"services/access/authentication/internal/infrastructure/providers_file.go":          "the required fields of IDENTITY_PROVIDERS_FILE, named in its errors (ADR-0076): no body is built there",
 	"services/proxy/rdp-vnc-proxy/internal/infrastructure/audit_client.go":              "protocol and account_id are keys in the nested audit details map, not standalone JSON request bodies; auditEventRequest is covered above",
+	"services/proxy/rdp-vnc-proxy/internal/infrastructure/takeover_refusals.go":         "the closed list of input kinds, and the keys nested in EmitEventRequest.details of session.takeover_input_refused (ADR-0206); auditEventRequest is covered above",
+	"services/access/api-gateway/internal/interfaces/takeover_attach.go":                "the keys nested in EmitEventRequest.details of session.takeover_input_refused (ADR-0206); the enclosing gatewayAuditEventRequest is paired with the Audit Protobuf contract",
 	"services/recording-audit/audit-service/internal/interfaces/session_alert_reads.go": "the strict allowlist of accepted query parameter names for the HTTP/JSON alert-list route; the request is a URL query, not a JSON body",
 
 	"services/recording-audit/audit-service/internal/interfaces/recording_checkpoints.go": "the inline strict verification request is a private mTLS DTO for ADR-0218, documented in docs/architecture/recording-checkpoint-v1.md; its named ingestion DTOs are declared separately in notMirrored",
