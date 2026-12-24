@@ -102,7 +102,7 @@ func (q *questions) access(ctx context.Context, roles []string, resource, action
 	})
 }
 
-// revocation asks again, now, what was asked when sess was opened (ADR-0223 §1): its requester, its
+// revocation asks again, now, what was asked when sess was opened (ADR-0223 §1): its holder, its
 // account, the right to the session, and each capability it was granted. cause names the right that
 // is gone; empty, none is known to be. err is a question that had no answer. A right that is gone is
 // said whatever else had no answer: a refusal is not hidden by an outage.
@@ -111,7 +111,7 @@ func (q *questions) revocation(ctx context.Context, sess *domain.Session) (cause
 	if account.err == nil && !account.yes {
 		return domain.CauseAccountDisabled, nil
 	}
-	user := q.user(ctx, sess.RequestedBy)
+	user := q.user(ctx, sess.Holder())
 	if user.err != nil {
 		return "", user.err // without the roles there is nothing to ask Authorization
 	}
@@ -147,7 +147,7 @@ func (q *questions) revocation(ctx context.Context, sess *domain.Session) (cause
 	return "", err
 }
 
-// requireRight refuses when the requester of sess no longer holds what opened it, or when nobody can
+// requireRight refuses when the holder of sess no longer holds what opened it, or when nobody can
 // say (ADR-0223 §2): nothing is open yet, so there is no grace. A right that is gone is audited as a
 // refusal of action, under actorID.
 func (s *SessionBrokerService) requireRight(ctx context.Context, sess *domain.Session, actorID, action string) error {

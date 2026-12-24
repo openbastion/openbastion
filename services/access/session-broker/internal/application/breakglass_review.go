@@ -80,7 +80,7 @@ func (s *SessionBrokerService) ReviewBreakGlass(ctx context.Context, sessionID, 
 		}
 		return fmt.Errorf("%w: %s", domain.ErrForbidden, reason)
 	}
-	if reviewedBy == sess.RequestedBy {
+	if sess.IsParty(reviewedBy) {
 		return nil, refuse("a break-glass cannot be reviewed by the person who asked for it")
 	}
 	if sess.DecidedBy != "" && reviewedBy == sess.DecidedBy {
@@ -146,7 +146,7 @@ func (s *SessionBrokerService) ListReviewsDue(ctx context.Context, callerID stri
 	authority := map[string]bool{}
 	visible := make([]*domain.Session, 0, len(due))
 	for _, sess := range due {
-		if sess.RequestedBy == callerID || sess.DecidedBy != "" && sess.DecidedBy == callerID {
+		if sess.IsParty(callerID) || sess.DecidedBy != "" && sess.DecidedBy == callerID {
 			continue
 		}
 		resource := BreakGlassReviewResourcePrefix + sess.PrivilegedAccountID

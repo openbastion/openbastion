@@ -67,6 +67,7 @@ erDiagram
     SESSIONS {
         uuid id PK
         uuid requested_by FK
+        uuid on_behalf_of FK
         uuid privileged_account_id FK
         text status
         timestamptz expires_at
@@ -187,6 +188,7 @@ CREATE INDEX idx_vault_secrets_current
 CREATE TABLE sessions (
     id                       UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     requested_by             UUID NOT NULL REFERENCES users(id),
+    on_behalf_of             UUID REFERENCES users(id),        -- ADR-0207 : pour qui un administrateur l'a ouverte ; sous le MAC, en fin facultative (implémentation : TEXT '' sans FK, et jamais égal à requested_by)
     privileged_account_id    UUID NOT NULL REFERENCES privileged_accounts(id),
     protocol                 TEXT NOT NULL,
     status                   TEXT NOT NULL
@@ -219,6 +221,9 @@ CREATE TABLE sessions (
 -- ADR-0011 : `decided_by`, `decided_at` et `expires_at` d'une demande décidée ne s'écrivent que par un
 -- `UPDATE ... WHERE status = 'pending_approval'` (comparaison-échange) : une seule décision par demande.
 CREATE INDEX idx_sessions_requested_by ON sessions (requested_by);
+-- ADR-0207 : le détenteur d'une session est `on_behalf_of` s'il est renseigné, sinon `requested_by`. « Mes sessions »
+-- lit par détenteur (`sessions_holder_created_idx`) ; le plafond d'ADR-0013 reste compté sur `requested_by`.
+CREATE INDEX sessions_holder_created_idx ON sessions ((COALESCE(NULLIF(on_behalf_of, ''), requested_by)), created_at DESC, id DESC);
 CREATE INDEX idx_sessions_status ON sessions (status) WHERE status IN ('pending_approval','active');
 -- ADR-0012 : la liste des demandes en attente (« ce que l'appelant peut décider ») lit les lignes
 -- `pending_approval` par échéance croissante, id en départage, bornées à 100. Cet index partiel les sert

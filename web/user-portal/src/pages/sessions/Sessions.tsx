@@ -3,7 +3,7 @@ import { Alert, Badge, Button, Select, Table, TableBody, TableCaption, TableCell
 import { ApiError, type Api } from "../../shared/api";
 import { text } from "../../shared/text";
 import { localeCode } from "../../shared/i18n/language";
-import { isScreenProtocol, loadPage, validPage, remainingMinutes, sessionStatuses, statusTone, validSession, validTicket, validShadowRequestNotice, type ShadowRequestNotice, type MySession, type SshTicket } from "./sessions";
+import { holderOf, isScreenProtocol, loadPage, validPage, remainingMinutes, sessionStatuses, statusTone, validSession, validTicket, validShadowRequestNotice, type ShadowRequestNotice, type MySession, type SshTicket } from "./sessions";
 import { TicketPanel } from "./TicketPanel";
 import { useScreenWorkspace } from "../../app/ScreenWorkspace";
 import { portalActionsClass, portalConfirmClass, portalLinkButtonClass, portalPageClass, portalSearchClass, portalSectionHeadClass, portalSessionsLayoutClass, portalSessionsMainClass, portalShadowActionsClass, portalShadowNoticeClass, portalTableActionsClass, portalTableCardClass, portalTableContainerClass } from "../../app/portal-classes";
@@ -221,7 +221,7 @@ export function Sessions({ api, requester, accountNames, onSignOut, onOpenTermin
       if (ticket?.sessionId === s.id) setTicket(null);
       closeScreen(s.id);
       setNotice({ tone: "success", message: text.sessions.terminated(s.id) });
-      if (ended && ended.id === s.id && ended.requestedBy === requester) {
+      if (ended && ended.id === s.id && holderOf(ended) === requester) {
         setList((l) => (l.phase === "ready" ? { ...l, sessions: l.sessions.map((x) => (x.id === s.id ? ended : x)) } : l));
       } else {
         reload();

@@ -89,7 +89,7 @@ func (s *SessionBrokerService) savePending(ctx context.Context, sess *domain.Ses
 		if err := s.sessions.Save(ctx, sess); err != nil {
 			return nil, fmt.Errorf("%w: recording the refused request: %w", domain.ErrUnavailable, err)
 		}
-		if err := s.emitAudit(ctx, sess.RequestedBy, action, "session", sess.ID, details, false); err != nil {
+		if err := s.emitAudit(ctx, sess.RequesterID, action, "session", sess.ID, details, false); err != nil {
 			return nil, fmt.Errorf("%w: auditing the refused request: %w", domain.ErrUnavailable, err)
 		}
 		return nil, fmt.Errorf("request refused: %w", s.tooManyPending())
@@ -97,7 +97,7 @@ func (s *SessionBrokerService) savePending(ctx context.Context, sess *domain.Ses
 	// Told only now that the request exists to be decided (ADR-0012).
 	s.notify(ctx, domain.ApprovalNotification{
 		Event: event, SessionID: sess.ID, AccountID: sess.PrivilegedAccountID,
-		RequestedBy: sess.RequestedBy, DurationMinutes: sess.DurationMinutes, Ticket: sess.Ticket,
+		RequestedBy: sess.RequesterID, DurationMinutes: sess.DurationMinutes, Ticket: sess.Ticket,
 		ExpiresAt: sess.ExpiresAt, At: now,
 	})
 	return sess, nil
@@ -118,7 +118,7 @@ func (s *SessionBrokerService) requestApproval(ctx context.Context, sess *domain
 		refusal = domain.ErrInvalidTicket
 	} else {
 		sess.Ticket = ticket
-		refusal = s.countPending(ctx, sess.RequestedBy, now)
+		refusal = s.countPending(ctx, sess.RequesterID, now)
 	}
 	if refusal != nil {
 		sess.Ticket = "" // a refused ticket is not kept: it is input nobody accepted
@@ -130,12 +130,12 @@ func (s *SessionBrokerService) requestApproval(ctx context.Context, sess *domain
 		if validTicket {
 			details = map[string]string{"ticket": ticket}
 		}
-		if err := s.emitAudit(ctx, sess.RequestedBy, action, "session", sess.ID, details, false); err != nil {
+		if err := s.emitAudit(ctx, sess.RequesterID, action, "session", sess.ID, details, false); err != nil {
 			return nil, fmt.Errorf("%w: auditing the refused approval request: %w", domain.ErrUnavailable, err)
 		}
 		return nil, fmt.Errorf("approval request refused: %w", refusal)
 	}
-	if err := s.emitAudit(ctx, sess.RequestedBy, action, "session", sess.ID, map[string]string{"ticket": ticket}, true); err != nil {
+	if err := s.emitAudit(ctx, sess.RequesterID, action, "session", sess.ID, map[string]string{"ticket": ticket}, true); err != nil {
 		sess.Status = domain.StatusDenied
 		_ = s.sessions.Save(ctx, sess)
 		return nil, fmt.Errorf("%w: cannot accept the request: audit emission failed (fail-closed, docs/deployment/high-availability.md §1): %w", domain.ErrUnavailable, err)
@@ -152,7 +152,7 @@ func (s *SessionBrokerService) savePendingWorkflow(ctx context.Context, sess *do
 		if err := s.sessions.Save(ctx, sess); err != nil {
 			return nil, fmt.Errorf("%w: Workflow Service is not configured and denied session could not be recorded: %v", domain.ErrUnavailable, err)
 		}
-		if err := s.emitAudit(ctx, sess.RequestedBy, action, "session", sess.ID, details, false); err != nil {
+		if err := s.emitAudit(ctx, sess.RequesterID, action, "session", sess.ID, details, false); err != nil {
 			return nil, fmt.Errorf("%w: Workflow Service is not configured and refusal could not be audited: %v", domain.ErrUnavailable, err)
 		}
 		return nil, fmt.Errorf("%w: Workflow Service is not configured", domain.ErrUnavailable)
@@ -168,7 +168,7 @@ func (s *SessionBrokerService) savePendingWorkflow(ctx context.Context, sess *do
 		if err := s.sessions.Save(ctx, sess); err != nil {
 			return nil, fmt.Errorf("%w: recording refused approval request: %w", domain.ErrUnavailable, err)
 		}
-		if err := s.emitAudit(ctx, sess.RequestedBy, action, "session", sess.ID, details, false); err != nil {
+		if err := s.emitAudit(ctx, sess.RequesterID, action, "session", sess.ID, details, false); err != nil {
 			return nil, fmt.Errorf("%w: auditing refused approval request: %w", domain.ErrUnavailable, err)
 		}
 		return nil, fmt.Errorf("approval request refused: %w", s.tooManyPending())

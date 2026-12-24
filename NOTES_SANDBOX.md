@@ -8178,3 +8178,11 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Prouvé** : 6 tests d'écran, 14 mutations, toutes tuées ; écran regardé dans Chromium (1280 et 390 px) sur une API simulée. Les commandes du guide ont tourné sur un vrai OpenBao 2.7.2 et un vrai `sshd` : deux autorités à la fois, l'ancienne refusée une fois sa ligne retirée, clé ajoutée dans `~/.ssh` et mot de passe refusés, et les messages de `sshd` cités relevés dans son journal.
 - **Choix renversables** : un secret déjà tapé est effacé quand le mode change ; la ligne est lue par un `GET` du compte après sa création.
 - **Limites** : la conversion d'un compte existant reste à faire (c) ; la page d'une session propose encore l'injection d'un secret, que le serveur refuse (`409`, avec la raison), car une session ne dit pas comment son compte s'ouvre ; `systemctl reload` et le parcours écran contre un vrai Vault n'ont pas été essayés.
+
+## 24 décembre 2026 — Une session a un détenteur, qui n'est pas toujours son demandeur (ADR-0207 incrément (a))
+
+- **Livré, sans effet visible** : le bénéficiaire (`on_behalf_of`, migration Broker 020) est distinct de l'administrateur (`requested_by`). Lui seul se connecte, saisit un secret, est observé et voit ses droits réévalués ; les deux lisent et terminent ; aucun ne décide. Aucune route n'ouvre encore une telle session.
+- **Prouvé** (`on_behalf_flow_test.go`) sur vrais processus et PostgreSQL, en SSH et pour le rattachement d'un écran, avec des lignes signées écrites par le test. Une session ordinaire garde la même signature, octet pour octet. 71 mutations sur les tests unitaires et de base : 69 tuées, dont sept après un test ajouté, et 2 sans effet possible (code jamais atteint). `-race` propre sur le Broker et la Gateway.
+- **Trouvé** : l'Admin UI compare `requestedBy` à la personne connectée dans sept écrans, à reprendre avant d'ouvrir la route.
+- **Choix renversables** : la base refuse un bénéficiaire égal au demandeur ; la recherche de sessions trouve aussi par le nom du bénéficiaire ; un approbateur assigné par Workflow qui serait l'un des deux est refusé (`503`).
+- **Limites** : ni tunnel ni auteurs de la vidéo éprouvés sur une vraie cible ; pas de Docker ici, donc aucun vrai serveur RDP ; désactivation d'un compte prouvée en unitaire, retrait d'un droit sur vrais processus.

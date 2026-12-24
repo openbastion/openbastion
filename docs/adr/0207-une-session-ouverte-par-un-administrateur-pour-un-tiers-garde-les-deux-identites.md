@@ -1,6 +1,6 @@
 # ADR-0207 — Une session ouverte par un administrateur pour un tiers garde les deux identités
 
-**Statut** `Accepté` · proposé le 11 décembre 2026, cadré sur le code puis accepté le 24 décembre 2026 par le propriétaire du projet (« Accepter ADR-0207 »), avec les cinq propositions de fin de document. Rien n'est encore mis en œuvre. La conception a été validée sur maquettes le 11 décembre 2026 ([proposition](../ui/proposition-ui-ux/README.md)).
+**Statut** `Accepté` · proposé le 11 décembre 2026, cadré sur le code puis accepté le 24 décembre 2026 par le propriétaire du projet (« Accepter ADR-0207 »), avec les cinq propositions de fin de document. Incrément (a) mis en œuvre le même jour ; (b) et (c) restent à faire, et aucune route n'ouvre encore ce type de session. La conception a été validée sur maquettes le 11 décembre 2026 ([proposition](../ui/proposition-ui-ux/README.md)).
 
 **Contexte** — Un administrateur ne peut pas préparer une session pour quelqu'un d'autre : la session appartient toujours à celui dont le jeton l'a demandée. Écran [07](../ui/proposition-ui-ux/ecrans/07-admin-demande-de-session.md).
 
@@ -99,7 +99,7 @@ sequenceDiagram
 
 - **(a)** Le détenteur partout : domaine, colonne, signature, contrôles, SQL, identité remise aux proxys, et lecture par la Gateway et le portail. Aucune route n'ouvre encore ce type de session ; les tests écrivent les lignes directement.
 - **(b)** La route, le droit, les refus, l'audit, l'approbation par le Workflow Service, le journal en version 3.
-- **(c)** Admin UI (formulaire de l'écran 07, badge) et portail.
+- **(c)** Admin UI (formulaire de l'écran 07, badge) et portail. L'Admin UI compare encore `requestedBy` à la personne connectée dans sept écrans de sessions : elle proposerait à l'administrateur de se connecter, ce que le serveur refuse, et masquerait l'observation et la prise en main. Ces comparaisons sont à reprendre avec (b) au plus tard.
 
 L'ordre compte : une Gateway ou un portail d'avant (a) ne sait pas afficher ces sessions.
 
@@ -114,9 +114,17 @@ L'ordre compte : une Gateway ou un portail d'avant (a) ne sait pas afficher ces 
 - Une session ordinaire garde la même signature, octet pour octet.
 - Mutations : remplacer « détenteur » par « demandeur » à chaque usage du point 2 doit faire échouer un test.
 
+**Vérifié à l'incrément (a)** (24 décembre 2026, lignes écrites directement en base)
+
+- SSH et huit processus réels, avec PostgreSQL (`on_behalf_flow_test.go`) : `403` à l'administrateur pour le client SSH, le terminal et les fichiers du navigateur ; le cookie du bénéficiaire ne lui donne pas de ticket ; le bénéficiaire se connecte et l'audit le nomme ; son droit retiré, le shell est coupé, et retirer celui de l'administrateur ne coupe rien ; une ligne dont le bénéficiaire a été changé ou effacé ne sert à personne.
+- Écran, processus réels : `403` à l'administrateur, rattachement au bénéficiaire. Aucune image n'a circulé.
+- Une session ordinaire garde la même signature : empreintes calculées avec le code d'avant.
+- Mutations « détenteur » vers « demandeur » et voisines : voir `NOTES_SANDBOX.md`.
+- **Reste à prouver** : tunnel et auteurs de la vidéo sur une vraie cible (seule l'identité remise au proxy l'est, en unitaire) ; compte désactivé sur processus réels (en unitaire ici) ; tout ce qui dépend de (b).
+
 **Conséquences**
 
-- (+) Seul le champ ignoré en silence est mesuré ; le reste n'est pas mis en œuvre.
+- (+) L'incrément (a) ne change rien pour une session ordinaire : même signature, mêmes réponses.
 - (−) **Cela ne donne d'accès à personne.** Pour un prestataire sans droit, il faut d'abord une politique. Le gain est la préparation : compte, durée, motif et ticket déjà remplis.
 - (−) Le chef d'équipe d'un bénéficiaire ne peut pas ouvrir pour lui sur un compte à approbation (point 9).
 - (−) Un administrateur peut créer des sessions que personne n'a demandées. Elles restent inutilisables par lui, bornées par son budget et visibles du bénéficiaire.

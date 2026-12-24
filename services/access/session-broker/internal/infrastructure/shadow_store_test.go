@@ -30,7 +30,7 @@ func createShadowFixture(t *testing.T, store *infrastructure.PostgresStore) (*do
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	session := &domain.Session{
 		ID: uniqueID("shadow-session"), Status: domain.StatusActive, Protocol: domain.ShadowProtocolRDP,
-		RequestedBy: uniqueID("requester"), PrivilegedAccountID: uniqueID("account"),
+		RequesterID: uniqueID("requester"), PrivilegedAccountID: uniqueID("account"),
 		Justification: "incident INC-205", CreatedAt: now, ExpiresAt: now.Add(2 * time.Hour),
 	}
 	if err := store.Save(ctx, session); err != nil {
@@ -38,7 +38,7 @@ func createShadowFixture(t *testing.T, store *infrastructure.PostgresStore) (*do
 	}
 	request := &domain.ShadowRequest{
 		ID: fmt.Sprintf("shd_%032x", time.Now().UnixNano()), SessionID: session.ID,
-		ObserverUserID: uniqueID("observer"), RequesterUserID: session.RequestedBy,
+		ObserverUserID: uniqueID("observer"), RequesterUserID: session.RequesterID,
 		AccountID: session.PrivilegedAccountID, Protocol: session.Protocol,
 		Status: domain.ShadowPendingConsent, ConsentMode: domain.ShadowConsentExplicit,
 		Justification: "Investigate incident INC-205", TicketReference: "INC-205",

@@ -112,7 +112,7 @@ func (s *TakeoverService) binding(ctx context.Context, actorID string, actorRole
 	if err := sess.RequireAttested(); err != nil {
 		return nil, MFAActionBinding{}, domain.ShadowPolicy{}, err
 	}
-	if actorID == sess.RequestedBy {
+	if actorID == sess.Holder() {
 		return nil, MFAActionBinding{}, domain.ShadowPolicy{}, domain.ErrForbidden
 	}
 	if sess.EffectiveStatus(s.now()) != domain.StatusActive {
@@ -183,7 +183,7 @@ func (s *TakeoverService) Request(ctx context.Context, in TakeoverRequestInput) 
 		consentMode, status = domain.TakeoverConsentNotificationOnly, domain.TakeoverNotificationRequired
 	}
 	request := &domain.TakeoverRequest{
-		ID: id, SessionID: sess.ID, AdminUserID: in.ActorID, RequesterUserID: sess.RequestedBy,
+		ID: id, SessionID: sess.ID, AdminUserID: in.ActorID, RequesterUserID: sess.Holder(),
 		AccountID: sess.PrivilegedAccountID, Protocol: sess.Protocol, Mode: in.Mode,
 		Status: status, ConsentMode: consentMode,
 		Justification: in.Justification, TicketReference: in.TicketReference, DurationMinutes: duration,
@@ -300,7 +300,7 @@ func (s *TakeoverService) AcknowledgeNotification(ctx context.Context, actorID, 
 	if err != nil {
 		return false, err
 	}
-	if actorID != sess.RequestedBy || actorID != request.RequesterUserID || request.SessionID != sess.ID || request.AccountID != sess.PrivilegedAccountID || request.Protocol != sess.Protocol {
+	if actorID != sess.Holder() || actorID != request.RequesterUserID || request.SessionID != sess.ID || request.AccountID != sess.PrivilegedAccountID || request.Protocol != sess.Protocol {
 		return false, domain.ErrForbidden
 	}
 	policy, err := s.policy.GetShadowPolicy(ctx, sess.PrivilegedAccountID)
@@ -338,7 +338,7 @@ func (s *TakeoverService) StartTakeover(ctx context.Context, actorID string, act
 	if err != nil {
 		return TakeoverAttachCapability{}, err
 	}
-	if request.AdminUserID != actorID || request.SessionID != sess.ID || request.AccountID != sess.PrivilegedAccountID || request.RequesterUserID != sess.RequestedBy || request.Protocol != sess.Protocol {
+	if request.AdminUserID != actorID || request.SessionID != sess.ID || request.AccountID != sess.PrivilegedAccountID || request.RequesterUserID != sess.Holder() || request.Protocol != sess.Protocol {
 		return TakeoverAttachCapability{}, domain.ErrForbidden
 	}
 	if request.Status != domain.TakeoverApproved || request.DecidedAt == nil || !s.now().UTC().Before(request.ExpiresAt) {

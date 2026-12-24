@@ -121,6 +121,7 @@ type sessionResponse struct {
 	Status              string `json:"status"`
 	Protocol            string `json:"protocol"`
 	RequestedBy         string `json:"requestedBy"`
+	OnBehalfOf          string `json:"onBehalfOf,omitempty"` // the holder, when it is not the requester (ADR-0207)
 	PrivilegedAccountID string `json:"privilegedAccountId"`
 	Justification       string `json:"justification"`
 	BreakGlass          bool   `json:"breakGlass"`
@@ -155,7 +156,7 @@ type breakGlassReviewResponse struct {
 func toSessionResponse(s *domain.Session) sessionResponse {
 	r := sessionResponse{
 		ID: s.ID, Status: string(s.Status), Protocol: s.Protocol,
-		RequestedBy: s.RequestedBy, PrivilegedAccountID: s.PrivilegedAccountID,
+		RequestedBy: s.RequesterID, OnBehalfOf: s.OnBehalfOf, PrivilegedAccountID: s.PrivilegedAccountID,
 		Justification: s.Justification, BreakGlass: s.BreakGlass,
 		CreatedAt:        s.CreatedAt.UTC().Format(time.RFC3339Nano),
 		ApprovalRequired: s.ApprovalRequired, Ticket: s.Ticket,
