@@ -28,7 +28,7 @@ func takeoverFixture(t *testing.T, store *infrastructure.PostgresStore, now time
 	t.Helper()
 	sess := attestedSession(t, store, domain.StatusActive)
 	request := &domain.TakeoverRequest{
-		ID: uniqueTakeoverID(), SessionID: sess.ID, AdminUserID: "admin", RequesterUserID: sess.RequestedBy, AccountID: sess.PrivilegedAccountID,
+		ID: uniqueTakeoverID(), SessionID: sess.ID, AdminUserID: "admin", RequesterUserID: sess.Holder(), AccountID: sess.PrivilegedAccountID,
 		Protocol: "rdp", Mode: domain.TakeoverModeShared, Status: domain.TakeoverPendingConsent, ConsentMode: domain.TakeoverConsentExplicit,
 		Justification: "helping the holder", TicketReference: "INC-206", DurationMinutes: 5, RequestedAt: now, ExpiresAt: sess.ExpiresAt, Revision: 1,
 	}

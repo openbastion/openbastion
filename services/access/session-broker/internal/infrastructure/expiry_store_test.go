@@ -31,7 +31,7 @@ func expiryContract(t *testing.T, store domain.SessionRepository, run string) {
 		{"terminated", domain.StatusTerminated, now.Add(-time.Hour)},
 		{"denied", domain.StatusDenied, now.Add(-time.Hour)},
 	} {
-		if err := store.Save(ctx, &domain.Session{ID: run + s.id, Status: s.status, Protocol: "ssh", RequestedBy: "u",
+		if err := store.Save(ctx, &domain.Session{ID: run + s.id, Status: s.status, Protocol: "ssh", RequesterID: "u",
 			PrivilegedAccountID: "acc", Justification: "j", CreatedAt: now.Add(-2 * time.Hour), ExpiresAt: s.end}); err != nil {
 			t.Fatal(err)
 		}
@@ -123,7 +123,7 @@ func TestPostgresStore_ExpireDue_TwoReplicasExpireEachSessionOnce(t *testing.T) 
 	const n = 300
 	store := infrastructure.NewPostgresStore(db, testMetadataKey)
 	for i := 0; i < n; i++ {
-		if err := store.Save(ctx, &domain.Session{ID: fmt.Sprintf("race_%03d", i), Status: domain.StatusActive, Protocol: "ssh", RequestedBy: "u",
+		if err := store.Save(ctx, &domain.Session{ID: fmt.Sprintf("race_%03d", i), Status: domain.StatusActive, Protocol: "ssh", RequesterID: "u",
 			PrivilegedAccountID: "acc", Justification: "j", CreatedAt: now.Add(-time.Hour), ExpiresAt: now.Add(-time.Minute)}); err != nil {
 			t.Fatal(err)
 		}

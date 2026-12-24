@@ -275,7 +275,7 @@ func (s *PostgresStore) CreateShadowRequest(ctx context.Context, request *domain
 		return err
 	}
 	if sess.EffectiveStatus(request.RequestedAt) != domain.StatusActive || sess.Protocol != request.Protocol ||
-		sess.PrivilegedAccountID != request.AccountID || sess.RequestedBy != request.RequesterUserID ||
+		sess.PrivilegedAccountID != request.AccountID || sess.Holder() != request.RequesterUserID ||
 		!request.ExpiresAt.After(request.RequestedAt) || request.ExpiresAt.After(sess.ExpiresAt) {
 		return domain.ErrConflict
 	}

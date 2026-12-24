@@ -39,7 +39,7 @@ func emptySessions(t *testing.T) (*sql.DB, *infrastructure.PostgresStore) {
 
 func saveSession(t *testing.T, store domain.SessionRepository, id string, status domain.SessionStatus, now, end time.Time) {
 	t.Helper()
-	if err := store.Save(context.Background(), &domain.Session{ID: id, Status: status, Protocol: "ssh", RequestedBy: "u",
+	if err := store.Save(context.Background(), &domain.Session{ID: id, Status: status, Protocol: "ssh", RequesterID: "u",
 		PrivilegedAccountID: "acc", Justification: "j", CreatedAt: now, ExpiresAt: end}); err != nil {
 		t.Fatal(err)
 	}
@@ -174,7 +174,7 @@ func changeContract(t *testing.T, store reevaluationStore) {
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	const interval, lease = time.Minute, 90 * time.Second
 	for id, who := range map[string][2]string{"a": {"alice", "acc_1"}, "b": {"bob", "acc_1"}, "c": {"alice", "acc_2"}} {
-		if err := store.Save(ctx, &domain.Session{ID: id, Status: domain.StatusActive, Protocol: "ssh", RequestedBy: who[0],
+		if err := store.Save(ctx, &domain.Session{ID: id, Status: domain.StatusActive, Protocol: "ssh", RequesterID: who[0],
 			PrivilegedAccountID: who[1], Justification: "j", CreatedAt: now, ExpiresAt: now.Add(time.Hour)}); err != nil {
 			t.Fatal(err)
 		}

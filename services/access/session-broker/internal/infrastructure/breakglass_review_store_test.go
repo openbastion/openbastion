@@ -22,7 +22,7 @@ func grantedBreakGlass(t *testing.T, store domain.SessionRepository, end time.Ti
 	t.Helper()
 	ctx := context.Background()
 	sess := &domain.Session{
-		ID: uniqueID("sess-review"), Status: domain.StatusPendingApproval, Protocol: "ssh", RequestedBy: uniqueID("oncall"),
+		ID: uniqueID("sess-review"), Status: domain.StatusPendingApproval, Protocol: "ssh", RequesterID: uniqueID("oncall"),
 		PrivilegedAccountID: uniqueID("acc"), Justification: "ADR-0193", BreakGlass: true,
 		CreatedAt: end.Add(-time.Hour), ExpiresAt: end.Add(-30 * time.Minute), DurationMinutes: 30,
 	}
@@ -118,7 +118,7 @@ func TestReviewStore_TheDebtSurvivesEveryWrite_AndAReviewIsRecordedOnce(t *testi
 			}
 
 			// What owes nothing is not reviewed; an unknown id swaps nothing.
-			plain := &domain.Session{ID: uniqueID("sess-plain"), Status: domain.StatusActive, Protocol: "ssh", RequestedBy: "u",
+			plain := &domain.Session{ID: uniqueID("sess-plain"), Status: domain.StatusActive, Protocol: "ssh", RequesterID: "u",
 				PrivilegedAccountID: "a", CreatedAt: end.Add(-time.Hour), ExpiresAt: end}
 			if err := store.Save(ctx, plain); err != nil {
 				t.Fatal(err)

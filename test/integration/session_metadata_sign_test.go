@@ -26,6 +26,8 @@ type signedSessionRow struct {
 	// CreatedAt.
 	ReviewOwed bool
 	DecidedBy  string
+	// OnBehalfOf is the person an administrator opened the session for (ADR-0207).
+	OnBehalfOf string
 }
 
 // sessionMetadataCanonical is the canonical form v1 of the row.
@@ -75,6 +77,10 @@ func canonicalWith(r signedSessionRow, terminatedAt *time.Time) []byte {
 		flag(false) // reviewed_at
 		str("")     // review_outcome
 	}
+	if r.OnBehalfOf != "" { // the optional tail of ADR-0207 §3
+		b = append(b, 5)
+		str(r.OnBehalfOf)
+	}
 	return b
 }
 
@@ -119,10 +125,10 @@ func insertSignedSession(t *testing.T, db *sql.DB, r signedSessionRow) {
 		decidedAt = &r.CreatedAt
 	}
 	if _, err := db.Exec(`INSERT INTO sessions (id, status, protocol, requested_by, privileged_account_id, justification, created_at, expires_at, break_glass,
-			decided_by, decided_at, breakglass_review_owed, metadata_revision, metadata_key_id, metadata_mac)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 1, 'k1', $13)`,
+			decided_by, decided_at, breakglass_review_owed, on_behalf_of, metadata_revision, metadata_key_id, metadata_mac)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 1, 'k1', $14)`,
 		r.ID, r.Status, r.Protocol, r.RequestedBy, r.Account, r.Justification, r.CreatedAt, r.ExpiresAt, r.BreakGlass,
-		r.DecidedBy, decidedAt, r.ReviewOwed,
+		r.DecidedBy, decidedAt, r.ReviewOwed, r.OnBehalfOf,
 		sessionMetadataMAC(t, r, 1, "k1")); err != nil {
 		t.Fatal(err)
 	}

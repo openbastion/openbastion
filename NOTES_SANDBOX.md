@@ -8230,6 +8230,14 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Prouvé** (`identity_injection_flow_test.go`) sur vrais processus : sept orthographes sur trois routes, toutes refusées ; sans le correctif, le test échoue.
 - **À savoir** : l'audit ne permet pas d'écarter après coup un usage de la faille, l'identité écrite pouvant être fausse. Que contrôler : `docs/deployment/upgrades.md`.
 
+## 24 décembre 2026 — Une session a un détenteur, qui n'est pas toujours son demandeur (ADR-0207 incrément (a))
+
+- **Livré, sans effet visible** : le bénéficiaire (`on_behalf_of`, migration Broker 020) est distinct de l'administrateur (`requested_by`). Lui seul se connecte, saisit un secret, est observé et voit ses droits réévalués ; les deux lisent et terminent ; aucun ne décide. Aucune route n'ouvre encore une telle session.
+- **Prouvé** (`on_behalf_flow_test.go`) sur vrais processus et PostgreSQL, en SSH et pour le rattachement d'un écran, avec des lignes signées écrites par le test. Une session ordinaire garde la même signature, octet pour octet. 71 mutations sur les tests unitaires et de base : 69 tuées, dont sept après un test ajouté, et 2 sans effet possible (code jamais atteint). `-race` propre sur le Broker et la Gateway.
+- **Trouvé** : l'Admin UI compare `requestedBy` à la personne connectée dans sept écrans, à reprendre avant d'ouvrir la route.
+- **Choix renversables** : la base refuse un bénéficiaire égal au demandeur ; la recherche de sessions trouve aussi par le nom du bénéficiaire ; un approbateur assigné par Workflow qui serait l'un des deux est refusé (`503`).
+- **Limites** : ni tunnel ni auteurs de la vidéo éprouvés sur une vraie cible ; pas de Docker ici, donc aucun vrai serveur RDP ; désactivation d'un compte prouvée en unitaire, retrait d'un droit sur vrais processus.
+
 ## 24 décembre 2026 — La création d'une politique est auditée et n'enferme plus son auteur (ADR-0225 incrément (a))
 
 - **Livré** : `authz.policy_created` à chaque création et à chaque refus faute de droit ; `409` pour un `deny` qui retirerait à son auteur le droit de créer des politiques ; `400` pour un effet inconnu (c'était un `503`) et pour un texte que l'audit refuserait ; un refus ne nomme plus la politique. Migration Authorization 005. Aucune dépendance.

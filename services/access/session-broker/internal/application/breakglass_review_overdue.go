@@ -92,7 +92,7 @@ func (s *SessionBrokerService) writeOverdue(ctx context.Context, id string, now 
 		return s.overdueDone(ctx, id)
 	}
 	details := map[string]string{
-		"requested_by": sess.RequestedBy,
+		"requested_by": sess.RequesterID,
 		"due_hours":    strconv.Itoa(int(s.reviewDelay() / time.Hour)),
 	}
 	if sess.DecidedBy != "" {
@@ -106,7 +106,7 @@ func (s *SessionBrokerService) writeOverdue(ctx context.Context, id string, now 
 	}
 	s.notify(ctx, domain.ApprovalNotification{
 		Event: domain.NotifyBreakGlassReviewOverdue, SessionID: sess.ID, AccountID: sess.PrivilegedAccountID,
-		RequestedBy: sess.RequestedBy, DecidedBy: sess.DecidedBy, DurationMinutes: sess.DurationMinutes,
+		RequestedBy: sess.RequesterID, DecidedBy: sess.DecidedBy, DurationMinutes: sess.DurationMinutes,
 		ExpiresAt: sess.ExpiresAt, At: now,
 	})
 	return nil

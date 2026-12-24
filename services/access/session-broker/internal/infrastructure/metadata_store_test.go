@@ -21,7 +21,7 @@ func attestedSession(t *testing.T, store *infrastructure.PostgresStore, status d
 	t.Helper()
 	now := time.Now().UTC()
 	sess := &domain.Session{
-		ID: uniqueID("sess-meta"), Status: status, Protocol: "rdp", RequestedBy: uniqueID("user"), BreakGlass: true,
+		ID: uniqueID("sess-meta"), Status: status, Protocol: "rdp", RequesterID: uniqueID("user"), BreakGlass: true,
 		PrivilegedAccountID: uniqueID("acc"), Justification: "ADR-0116", Ticket: "CHG-1",
 		CreatedAt: now, ExpiresAt: now.Add(30 * time.Minute), DurationMinutes: 30, ClipboardToTarget: true,
 	}
@@ -55,6 +55,7 @@ func TestMetadataStore_ASQLWriteToAnyProtectedColumnIsSeen(t *testing.T) {
 		"clipboard_to_target":   "clipboard_to_target = false",
 		"clipboard_from_target": "clipboard_from_target = true",
 		"after_use_owed":        "after_use_owed = true",
+		"on_behalf_of":          "on_behalf_of = 'mallory'",
 		// ADR-0193: a debt or a review written in SQL onto a row that has none.
 		"breakglass_review_owed": "breakglass_review_owed = true",
 		"reviewed_by":            "reviewed_by = 'mallory'",
@@ -184,7 +185,7 @@ func TestMetadataStore_TheSweepsSignWhatTheyChangeAndSkipWhatIsForged(t *testing
 	// the first row is replaced).
 	_, _ = db.ExecContext(ctx, `DELETE FROM sessions WHERE id = $1`, due.ID)
 	now := time.Now().UTC()
-	due = &domain.Session{ID: uniqueID("sess-due"), Status: domain.StatusActive, Protocol: "ssh", RequestedBy: "u", PrivilegedAccountID: uniqueID("acc"),
+	due = &domain.Session{ID: uniqueID("sess-due"), Status: domain.StatusActive, Protocol: "ssh", RequesterID: "u", PrivilegedAccountID: uniqueID("acc"),
 		Justification: "due", CreatedAt: now.Add(-time.Hour), ExpiresAt: now.Add(-time.Minute)}
 	if err := store.Save(ctx, due); err != nil {
 		t.Fatal(err)
@@ -354,7 +355,7 @@ func TestMetadataStore_EveryChangeIsAttestedOnceCommitted(t *testing.T) {
 	// The Audit Service down: the change is in the database, but the caller is told it is not
 	// confirmed.
 	attestor.fail = errors.New("connection refused")
-	other := &domain.Session{ID: uniqueID("sess-unattested"), Status: domain.StatusActive, Protocol: "ssh", RequestedBy: "u",
+	other := &domain.Session{ID: uniqueID("sess-unattested"), Status: domain.StatusActive, Protocol: "ssh", RequesterID: "u",
 		PrivilegedAccountID: uniqueID("acc"), Justification: "j", CreatedAt: now, ExpiresAt: now.Add(time.Hour)}
 	if err := store.Save(ctx, other); !errors.Is(err, domain.ErrUnavailable) {
 		t.Fatalf("a change not attested: %v, want ErrUnavailable", err)
@@ -369,7 +370,7 @@ func TestMetadataStore_EveryChangeIsAttestedOnceCommitted(t *testing.T) {
 	}
 	// The sweep expires and goes on, attestations or not.
 	attestor.fail = errors.New("connection refused")
-	due := &domain.Session{ID: uniqueID("sess-due-unattested"), Status: domain.StatusActive, Protocol: "ssh", RequestedBy: "u",
+	due := &domain.Session{ID: uniqueID("sess-due-unattested"), Status: domain.StatusActive, Protocol: "ssh", RequesterID: "u",
 		PrivilegedAccountID: uniqueID("acc"), Justification: "j", CreatedAt: now.Add(-time.Hour), ExpiresAt: now.Add(-time.Minute)}
 	attestor.fail = nil
 	if err := store.Save(ctx, due); err != nil {
