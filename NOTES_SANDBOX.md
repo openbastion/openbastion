@@ -8039,3 +8039,14 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Vérifié** : processus réels, PostgreSQL, deux répliques et un vrai OpenLDAP 2.6 installé dans le conteneur (un script remplace Docker) ; 67 mutations, toutes détectées.
 - **Limites** : un compte OIDC n'est pas relu ; un compte illisible arrête la passe de son annuaire ; moins de 10 départs s'appliquent toujours ; ni route publique ni écran ((c) et (d)).
 - **Joué en CI seulement, faute de Docker ici** : Samba, l'image OpenLDAP et la pile Compose.
+
+## 24 décembre 2026 — Les comptes s'administrent par l'API publique (ADR-0229 incrément (c))
+
+- **Livré** : `/directory/users/search`, `/{id}`, création, rôles, désactivation, réactivation, code d'activation ; `POST /auth/activate` ; `openbastion-cli user activation-code`. Un droit par geste et un par rôle, nul n'agit sur soi, second facteur lié à toute la demande pour ce qui donne un accès. Migration Authentication 021.
+- **Corrigé au passage, défaut ancien** : sur PostgreSQL, le second facteur d'une observation Shadow échouait toujours, une contrainte refusant `session:observe`. Invisible aux tests, qui ne jouaient cette action qu'en mémoire.
+- **Trouvé en relisant** : une connexion commencée avec l'ancien mot de passe obtenait un jeton après son remplacement. Test rouge, puis corrigé dans `issueWith`.
+- **Mesuré** : 59 à 67 ms par recherche avec texte, sur 50 000 comptes et sans index dédié.
+- **Vérifié** : processus réels en mTLS et PostgreSQL ; 131 mutations, 130 détectées, la dernière ôte une garde doublée.
+- **Choix renversables** : `428` plutôt qu'une route pour démarrer la preuve ; mot de passe de 12 caractères au moins ; 32 rôles au plus par compte ; lectures et refus écrits à l'audit au mieux.
+- **Limites** : pas d'écran ((d)) ; qui intercepte un code d'activation prend le compte, sauf son second facteur ; un titulaire ne change pas seul son mot de passe ; une politique `allow` sur `*` couvre aussitôt ces droits.
+- **Joué en CI seulement, faute de Docker ici** : la pile Compose, Samba et l'image OpenLDAP.

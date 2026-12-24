@@ -19,7 +19,7 @@ import (
 
 // ownedByUser are the tables whose rows let an account in, or say it proved something: they go when
 // it is disabled, or when its directory no longer vouches for it.
-var ownedByUser = []string{"mfa_challenges", "mfa_action_challenges", "mfa_action_grants", "mfa_login_approvals", "trusted_devices"}
+var ownedByUser = []string{"mfa_challenges", "mfa_action_challenges", "mfa_action_grants", "mfa_login_approvals", "trusted_devices", "user_activation_codes"}
 
 // DisableUser is domain.UserAdministrationRepository.DisableUser.
 func (s *PostgresStore) DisableUser(ctx context.Context, id string, at time.Time, owed domain.AuditEvent) error {
@@ -37,15 +37,22 @@ func (s *PostgresStore) DisableUser(ctx context.Context, id string, at time.Time
 
 // endAccess drops what lets id in or proves something for it, tells the Session Broker and keeps owed.
 func endAccess(ctx context.Context, tx *sql.Tx, id string, owed domain.AuditEvent) error {
-	for _, table := range ownedByUser {
-		if _, err := tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE user_id = $1`, id); err != nil {
-			return err
-		}
+	if err := dropWhatLetsIn(ctx, tx, id); err != nil {
+		return err
 	}
 	if err := Changes.Add(ctx, tx, id); err != nil {
 		return err
 	}
 	return oweAudit(ctx, tx, owed)
+}
+
+func dropWhatLetsIn(ctx context.Context, tx *sql.Tx, id string) error {
+	for _, table := range ownedByUser {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE user_id = $1`, id); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // expectRoles locks the account id, and is ErrUserChanged when its roles are no longer expected.
@@ -65,15 +72,14 @@ func expectRoles(ctx context.Context, tx *sql.Tx, id string, expected []string) 
 }
 
 // EnableUser is domain.UserAdministrationRepository.EnableUser.
-func (s *PostgresStore) EnableUser(ctx context.Context, id string) error {
-	res, err := s.db.ExecContext(ctx, `UPDATE users SET disabled_at = NULL, token_epoch = token_epoch + 1 WHERE id = $1`, id)
-	if err != nil {
+func (s *PostgresStore) EnableUser(ctx context.Context, id, revision string) error {
+	return s.inTx(ctx, func(tx *sql.Tx) error {
+		if err := expectRevision(ctx, tx, id, revision); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, `UPDATE users SET disabled_at = NULL, token_epoch = token_epoch + 1 WHERE id = $1`, id)
 		return err
-	}
-	if n, err := res.RowsAffected(); err != nil || n != 1 {
-		return errOrNotFound(err)
-	}
-	return nil
+	})
 }
 
 // SetRoles is domain.UserAdministrationRepository.SetRoles.
@@ -84,6 +90,11 @@ func (s *PostgresStore) SetRoles(ctx context.Context, id string, expected, roles
 	return s.inTx(ctx, func(tx *sql.Tx) error {
 		if err := expectRoles(ctx, tx, id, expected); err != nil {
 			return err
+		}
+		if gainsRole(expected, roles) {
+			if _, err := tx.ExecContext(ctx, `DELETE FROM user_activation_codes WHERE user_id = $1`, id); err != nil {
+				return err
+			}
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE users SET roles = $2 WHERE id = $1`, id, pq.Array(roles)); err != nil {
 			return err
@@ -182,21 +193,29 @@ func (s *InMemoryStore) DisableUser(_ context.Context, id string, at time.Time, 
 }
 
 func (s *InMemoryStore) endAccess(id string, owed domain.AuditEvent) {
+	s.dropWhatLetsIn(id)
+	s.oweAudit(owed)
+}
+
+func (s *InMemoryStore) dropWhatLetsIn(id string) {
 	maps.DeleteFunc(s.mfa.challenges, func(_ string, c domain.MFAChallenge) bool { return c.UserID == id })
 	maps.DeleteFunc(s.mfa.actionChallenges, func(_ string, c memoryActionChallenge) bool { return c.challenge.Binding.UserID == id })
 	maps.DeleteFunc(s.mfa.actionGrants, func(_ string, g memoryActionGrant) bool { return g.grant.UserID == id })
 	maps.DeleteFunc(s.mfa.loginApprovals, func(_ string, a domain.LoginApproval) bool { return a.UserID == id })
 	delete(s.trustedDevices, id)
-	s.oweAudit(owed)
+	delete(s.activations, id)
 }
 
 // EnableUser is domain.UserAdministrationRepository.EnableUser.
-func (s *InMemoryStore) EnableUser(_ context.Context, id string) error {
+func (s *InMemoryStore) EnableUser(_ context.Context, id, revision string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	u, ok := s.byID[id]
 	if !ok {
 		return ErrUserNotFound
+	}
+	if revision != "" && u.Revision() != revision {
+		return domain.ErrUserChanged
 	}
 	u.DisabledAt = nil
 	u.TokenEpoch++
@@ -213,6 +232,9 @@ func (s *InMemoryStore) SetRoles(_ context.Context, id string, expected, roles [
 	}
 	if !sameRoles(u.Roles, expected) {
 		return domain.ErrUserChanged
+	}
+	if gainsRole(u.Roles, roles) {
+		delete(s.activations, id)
 	}
 	u.Roles = slices.Clone(roles)
 	if owed != nil {

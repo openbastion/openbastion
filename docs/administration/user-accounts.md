@@ -1,6 +1,6 @@
 # Comptes des utilisateurs
 
-Pour l'administrateur qui crée un compte, traite un départ ou change des rôles (ADR-0229). Tout se fait par `openbastion-cli`, sous le certificat `admin-cli`. Il n'y a pas encore d'écran ni de route publique.
+Pour l'administrateur qui crée un compte, traite un départ ou change des rôles (ADR-0229). Deux voies : `openbastion-cli`, sous le certificat `admin-cli`, ou l'API publique, avec son propre jeton. Il n'y a pas encore d'écran.
 
 ## Un départ, ou un compte compromis
 
@@ -34,6 +34,47 @@ openbastion-cli user set-roles -authn https://authentication:8086 -username alic
 - Un rôle retiré cesse à la requête suivante. **Un rôle donné attend la prochaine connexion**, parce qu'il peut exiger un second facteur.
 - Les rôles d'un compte LDAP ou OIDC viennent de ses groupes : la commande répond `409`.
 
+## Donner un mot de passe : le code d'activation
+
+L'administrateur ne connaît jamais le mot de passe. Il donne un code, valable **24 heures et une seule fois** :
+
+```sh
+openbastion-cli user activation-code -authn https://authentication:8086 -username alice -reason "mot de passe oublié, ticket 4911"
+```
+
+Le titulaire choisit alors son mot de passe (12 caractères au moins), puis se connecte :
+
+```sh
+curl -X POST https://bastion.example/auth/activate -H 'Content-Type: application/json' \
+  -d '{"username":"alice","code":"…","password":"…"}'
+```
+
+- **Qui a le code peut s'en servir** : remettez-le en main propre ou par un canal sûr.
+- Le mot de passe d'avant vaut jusqu'à ce que le code serve. Ensuite, ses jetons et ses appareils de confiance ne valent plus.
+- **Le second facteur reste.** Pour le remettre à zéro, voir [`second-factor.md`](second-factor.md).
+- Un nouveau code remplace le précédent. Ajouter un rôle ou désactiver le compte annule le code en attente : redonnez-en un.
+- Des codes faux verrouillent le nom, comme de mauvais mots de passe ([`login-lockout.md`](login-lockout.md)).
+
+## Administrer par l'API publique
+
+Les routes sont sous `/directory/users` ([`openapi.yaml`](../api/rest/openapi.yaml)) : chercher, lire, créer, changer les rôles, désactiver, réactiver, donner un code.
+
+**Il faut d'abord écrire les politiques, à la CLI ou avec un compte qui administre déjà les politiques.** Un exemple : le rôle `helpdesk` gère les comptes, mais ne peut donner que `dba` et `ops`.
+
+| Ressource | Action | Ce que cela permet |
+|---|---|---|
+| `directory:user-admin` | `directory:user:read` | chercher et lire |
+| `directory:user-admin` | `directory:user:create`, `:update`, `:disable`, `:enable`, `:reset` | un geste chacun ; `directory:user:*` pour tous |
+| `directory:role:dba` | `directory:role:assign` | donner et retirer `dba` |
+| `directory:role:ops` | `directory:role:assign` | donner et retirer `ops` |
+
+- **Une politique `allow` sur `*` couvre déjà tout cela.** Relisez les vôtres.
+- **Réactiver un compte ou lui donner un code demande le droit sur chacun de ses rôles.** Sans cela, `helpdesk` prendrait le compte d'un administrateur en lui donnant un code.
+- **Désactiver ne demande que `directory:user:disable`**, quels que soient les rôles du compte.
+- **Nul n'agit sur son propre compte** (`403 own_account`) : demandez à un collègue, ou passez par la CLI.
+- **Créer, réactiver, ajouter un rôle et donner un code demandent un second facteur**, à chaque fois. La route répond `428` avec un défi ; on renvoie la même demande avec la preuve. Une installation sans second facteur (`403 second_factor_unavailable`) garde la CLI pour ces gestes.
+- Chaque changement porte la `revision` lue. `409 account_changed` : quelqu'un l'a changé entre-temps, relisez-le.
+
 ## Les comptes d'un annuaire LDAP ou Active Directory
 
 **Ils sont relus toutes les 15 minutes** (`DIRECTORY_RESYNC_INTERVAL`), sans rien à faire :
@@ -58,12 +99,17 @@ Un compte OIDC n'est pas relu : son départ agit à sa connexion suivante, ou au
 |---|---|---|
 | `auth.user_created` | avant la création | rien n'est créé (`503`) |
 | `auth.user_enabled` | avant la réactivation | rien n'est fait (`503`) |
+| `auth.user_activation_code_issued` | avant de rendre le code ; ni le code ni son empreinte n'y sont | aucun code (`503`) |
+| `auth.user_activated` | avant de changer le mot de passe | rien n'est changé (`503`) |
+| `auth.mfa_action_challenge_issued`, `auth.mfa_action_verified` | un second facteur demandé, puis prouvé, pour un geste sur ce compte (`action`) | le geste est refusé (`503`) |
+| `directory.user_change_refused` | un geste refusé par la Gateway : `right_missing`, `role_not_assignable` ou `own_account` | le refus reste, l'événement est perdu |
+| `directory.user_accounts.read` | une page ou un compte lu par l'API | la lecture est servie, l'événement est perdu |
 | `auth.user_roles_changed` | avant, si un rôle est donné ; après, si des rôles sont seulement retirés | donner : rien n'est fait ; retirer : fait, l'événement suit |
 | `auth.user_disabled` | après | fait, l'événement suit |
 | `auth.user_directory_revoked` | après : l'annuaire ne donne plus aucun rôle (`reason` : `absent_or_disabled` ou `no_mapped_group`) | fait, l'événement suit |
 | `auth.directory_resync_failed` | un annuaire n'est plus relu (`reason` : `directory_unavailable` ou `mass_revocation`) ; poussé comme [alerte](notifications.md) | réessayé à la passe suivante |
 
-L'acteur est le certificat (`admin-cli`), pas la personne qui l'a utilisé : dites-le dans le motif si cela compte. Un changement venu de l'annuaire n'a pas d'acteur. Le motif fait 10 caractères à 256 octets, sans saut de ligne, et reste **pour toujours** dans la chaîne : ni secret, ni donnée personnelle inutile. Un événement envoyé après coup porte l'heure du geste dans `changed_at`.
+Par l'API, l'acteur est la personne du jeton. Par la CLI, c'est le certificat (`admin-cli`) : dites dans le motif qui l'a utilisé si cela compte. Un changement venu de l'annuaire n'a pas d'acteur. Le motif fait 10 caractères à 256 octets, sans saut de ligne, et reste **pour toujours** dans la chaîne : ni secret, ni donnée personnelle inutile. Un événement envoyé après coup porte l'heure du geste dans `changed_at`.
 
 Des événements en attente se voient dans la base : `SELECT count(*) FROM authentication_audit_owed`. Le journal d'Authentication le signale une fois par panne.
 
@@ -76,4 +122,5 @@ Des événements en attente se voient dans la base : `SELECT count(*) FROM authe
 - Les comptes d'un annuaire retiré de la configuration ne sont plus relus : ils ne peuvent plus se connecter, mais un jeton en cours va à son terme. Désactivez-les.
 - Le nom affiché n'est mis à jour qu'à la connexion.
 - Aucun compte ne s'efface, et son nom ne se réutilise pas.
-- Aucune commande ne change un mot de passe.
+- Un titulaire ne change pas seul son mot de passe : il lui faut un code.
+- `user create` par la CLI prend toujours un mot de passe, que l'administrateur connaît ; donnez ensuite un code.

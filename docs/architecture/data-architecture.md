@@ -304,6 +304,15 @@ CREATE TABLE directory_resyncs (
     alerted_at TIMESTAMPTZ
 );
 
+-- Authentication — codes d'activation (ADR-0229 §8, migration 021) : un par compte, effacé quand il
+-- sert, quand un rôle est ajouté et quand le compte est désactivé.
+CREATE TABLE user_activation_codes (
+    user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE RESTRICT,
+    code_hash BYTEA NOT NULL CHECK (octet_length(code_hash) = 32),  -- SHA-256 ; jamais le code
+    expires_at TIMESTAMPTZ NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
 -- Workflow Service — implémenté : services/access/workflow-service/migrations.
 -- Aucune FK vers users/sessions/privileged_accounts : les identités et sessions
 -- appartiennent à d'autres services. Authentication et Session Broker valident
@@ -717,19 +726,22 @@ CREATE TABLE mfa_action_grants (
     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
     session_id TEXT NOT NULL, account_id TEXT NOT NULL,
     protocol TEXT NOT NULL CHECK (protocol IN ('ssh', 'vnc', 'rdp')),
-    action TEXT NOT NULL CHECK (action IN ('secret:inject', 'secret:paste')),
+    action TEXT NOT NULL CHECK (action IN ('secret:inject', 'secret:paste', 'session:observe')),  -- migration 021
     expires_at TIMESTAMPTZ NOT NULL, consumed_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now());
 CREATE TABLE mfa_action_challenges (
     challenge_hash BYTEA PRIMARY KEY CHECK (octet_length(challenge_hash) = 32),
     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
     session_id TEXT NOT NULL, account_id TEXT NOT NULL,
-    protocol TEXT NOT NULL CHECK (protocol IN ('ssh', 'vnc', 'rdp')),
-    action TEXT NOT NULL CHECK (action IN ('secret:inject', 'secret:paste')),
+    protocol TEXT NOT NULL, action TEXT NOT NULL,
+    target TEXT NOT NULL DEFAULT '', request_digest TEXT NOT NULL DEFAULT '',  -- migration 021
+    -- soit une action de session (session, compte, protocole), soit un geste sur un compte (target, request_digest)
     factors TEXT[] NOT NULL, webauthn_session BYTEA,
     attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
     expires_at TIMESTAMPTZ NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now());
 ```
+
+La migration `021_user_administration.sql` admet `session:observe`, qui manquait, et les gestes d'administration des comptes (ADR-0229 §9) : ceux-ci n'ont jamais de grant.
 
 La vérification TOTP avance `totp_last_step` par compare-échange ; WebAuthn réutilise le vérificateur RP/origin existant. Aucun jeton de connexion n'est émis par ce parcours.
 
@@ -828,6 +840,7 @@ Les tables déjà livrées sont conservées ici comme référence du schéma ré
 | `authorization_access_changes`, `authentication_access_changes`, `password_vault_access_changes` | Authorization, Authentication, Password Vault | Outbox des changements à signaler au Session Broker (ADR-0223 §4) |
 | `authentication_audit_owed` | Authentication | Événements d'audit dus pour une désactivation ou un retrait de rôles (ADR-0229 §10) |
 | `directory_resyncs` | Authentication | Échéance de la relecture de chaque annuaire, et échec déjà signalé (ADR-0229 §12) |
+| `user_activation_codes` | Authentication | Empreinte du code d'activation d'un compte local, 24 h, une fois (ADR-0229 §8) |
 | `approval_hierarchy_state`, `approver_hierarchy`, `workflow_requests`, `workflow_approvals`, `workflow_audit_outbox` | Workflow Service | Hiérarchie N+1, snapshot immuable, décisions optimistes, expiration et outbox d'audit (ADR-0138) |
 | `notification_log` | Notification Service | Traçabilité des envois Slack/Teams/email |
 | `mfa_factors` | MFA Service | Facteurs enrôlés par utilisateur (TOTP, WebAuthn, PKI) |

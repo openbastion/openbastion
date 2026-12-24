@@ -49,9 +49,15 @@ var (
 	ErrUserChanged       = domain.ErrUserChanged
 )
 
+// UserAdministration is what the administration of the accounts keeps.
+type UserAdministration interface {
+	domain.UserAdministrationRepository
+	domain.AccountRepository
+}
+
 // WithUserAdministration turns the administration of the accounts on.
-func (s *AuthenticationService) WithUserAdministration(repo domain.UserAdministrationRepository) *AuthenticationService {
-	s.admin = repo
+func (s *AuthenticationService) WithUserAdministration(repo UserAdministration) *AuthenticationService {
+	s.admin, s.accounts = repo, repo
 	return s
 }
 
@@ -97,6 +103,10 @@ func (s *AuthenticationService) DisableUser(ctx context.Context, actor, username
 	if err != nil {
 		return err
 	}
+	return s.disable(ctx, actor, u, reason)
+}
+
+func (s *AuthenticationService) disable(ctx context.Context, actor string, u *domain.User, reason string) error {
 	now := s.clock().UTC()
 	return s.admin.DisableUser(ctx, u.ID, now, s.userEvent(actor, ActionUserDisabled, u, map[string]string{
 		"reason": reason, "changed_at": now.Format(time.RFC3339)}))
@@ -113,6 +123,10 @@ func (s *AuthenticationService) EnableUser(ctx context.Context, actor, username,
 	if err != nil || u.DisabledAt == nil {
 		return false, err
 	}
+	return s.enable(ctx, actor, u, reason)
+}
+
+func (s *AuthenticationService) enable(ctx context.Context, actor string, u *domain.User, reason string) (bool, error) {
 	details := map[string]string{"reason": reason, "disabled_at": u.DisabledAt.UTC().Format(time.RFC3339)}
 	if err := roleDetails(details, "roles", u.Roles); err != nil {
 		return false, err
@@ -121,7 +135,7 @@ func (s *AuthenticationService) EnableUser(ctx context.Context, actor, username,
 	if err := s.recordWith(ctx, e.ActorID, e.Action, e.ResourceType, e.ResourceID, e.Details); err != nil {
 		return false, err
 	}
-	return true, s.admin.EnableUser(ctx, u.ID)
+	return true, s.admin.EnableUser(ctx, u.ID, u.Revision())
 }
 
 // SetRoles replaces the roles of a local account. A role taken away stops at the next request; one
@@ -130,17 +144,28 @@ func (s *AuthenticationService) SetRoles(ctx context.Context, actor, username st
 	if reason, err = adminReason(reason); err != nil {
 		return nil, nil, err
 	}
-	for _, r := range roles {
-		if !validRole(r) {
-			return nil, nil, fmt.Errorf("%w: a role name is 1 to 64 of a-z, 0-9, - and _", ErrInvalidUserChange)
-		}
+	if roles, err = cleanRoles(roles); err != nil {
+		return nil, nil, err
 	}
-	roles = slices.Compact(slices.Sorted(slices.Values(roles)))
 	u, err := s.accountNamed(ctx, username)
 	if err != nil {
 		return nil, nil, err
 	}
-	if u.IdentitySource != "" && u.IdentitySource != domain.SourceLocal {
+	return s.setRoles(ctx, actor, u, roles, reason)
+}
+
+// cleanRoles are roles sorted, each once, if every one is a role name.
+func cleanRoles(roles []string) ([]string, error) {
+	for _, r := range roles {
+		if !validRole(r) {
+			return nil, fmt.Errorf("%w: a role name is 1 to 64 of a-z, 0-9, - and _", ErrInvalidUserChange)
+		}
+	}
+	return slices.Compact(slices.Sorted(slices.Values(roles))), nil
+}
+
+func (s *AuthenticationService) setRoles(ctx context.Context, actor string, u *domain.User, roles []string, reason string) (added, removed []string, err error) {
+	if !local(u) {
 		return nil, nil, ErrRolesFromProvider
 	}
 	added, removed = without(roles, u.Roles), without(u.Roles, roles)

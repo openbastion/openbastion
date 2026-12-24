@@ -557,12 +557,10 @@ func TestAdministration_WhatGivesAnAccessIsWrittenFirst_WithoutTheAuditNothingIs
 }
 
 // dueAtOnce gives an event refused back without its lease.
-type dueAtOnce struct {
-	domain.UserAdministrationRepository
-}
+type dueAtOnce struct{ application.UserAdministration }
 
 func (d dueAtOnce) NextOwedAudit(ctx context.Context, _ time.Duration) (domain.AuditEvent, bool, error) {
-	return d.UserAdministrationRepository.NextOwedAudit(ctx, 0)
+	return d.UserAdministration.NextOwedAudit(ctx, 0)
 }
 
 func TestAdministration_WhatTakesAnAccessAwayDoesNotWaitForTheAudit_WhichGetsItLaterOnce(t *testing.T) {

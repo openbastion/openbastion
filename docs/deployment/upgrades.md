@@ -72,6 +72,14 @@ Un client SSH ne reçoit plus le texte de l'erreur réseau (« connection refuse
 - Une réplique d'Authentication plus ancienne ne relit rien et ne gêne pas les autres.
 - La migration `020_directory_resyncs.sql` ajoute une table, sans fenêtre de maintenance.
 
+## ADR-0229 — les comptes s'administrent par l'API publique
+
+- **Avant la mise à jour, relisez vos politiques larges.** Une politique `allow` sur `*`, `directory:*` ou `directory:user-admin` donne aussitôt l'administration des comptes. Pour l'interdire à un rôle, ajoutez une politique `deny` sur `directory:user-admin` et sur `directory:role:*`.
+- Sans politique, rien n'est ouvert : la CLI reste la seule voie.
+- **Mettez Authentication à jour avant la Gateway.** Dans l'autre sens, les nouvelles routes répondent `404` ou `503`, le reste fonctionne.
+- La migration `021_user_administration.sql` ajoute une table et deux colonnes, et remplace trois contraintes de deux petites tables de défis, sans fenêtre de maintenance.
+- **Elle répare aussi l'observation d'une session** (Shadow, ADR-0205) : sur PostgreSQL, son second facteur échouait toujours.
+
 ## ADR-0193 — l'alerte de revue break-glass en retard part enfin
 
 L'alerte `session.breakglass_review_overdue` et son webhook `breakglass.review_overdue` n'étaient jamais envoyés : l'Audit Service refusait l'événement. **Au premier démarrage du Session Broker corrigé, toutes les revues déjà en retard sont signalées d'un coup**, une fois chacune. Pour en réduire le nombre, faites les revues en attente avant la mise à jour (Admin UI, Sessions, `Revues d'urgence`).
