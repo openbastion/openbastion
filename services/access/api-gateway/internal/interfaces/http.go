@@ -2525,6 +2525,37 @@ func (g *GatewayServer) handleVaultAccountItem(w http.ResponseWriter, r *http.Re
 		return
 	}
 
+	// PUT /vault/accounts/{id}/ssh-authentication makes an SSH account open with a certificate and
+	// erases its stored password for good (ADR-0226). The two fields are the client's, the second its
+	// explicit word; who asks is the token's, and the Vault decides.
+	if accountID, ok := strings.CutSuffix(rest, "/ssh-authentication"); ok {
+		if r.Method != http.MethodPut {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		if accountID == "" || strings.Contains(accountID, "/") {
+			http.NotFound(w, r)
+			return
+		}
+		if !g.admitVaultAccountAction(w, id) {
+			return
+		}
+		var body struct {
+			SSHAuthentication   string `json:"sshAuthentication"`
+			EraseStoredPassword bool   `json:"eraseStoredPassword"`
+		}
+		dec := json.NewDecoder(io.LimitReader(r.Body, 16<<10))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&body); err != nil || body.SSHAuthentication == "" {
+			http.Error(w, "the body is {\"sshAuthentication\": \"certificate\", \"eraseStoredPassword\": true}", http.StatusBadRequest)
+			return
+		}
+		g.forwardJSON(w, r.Context(), http.MethodPut, g.vaultURL+"/vault/v1/accounts/"+neturl.PathEscape(accountID)+"/ssh-authentication", map[string]any{
+			"sshAuthentication": body.SSHAuthentication, "eraseStoredPassword": body.EraseStoredPassword, "actorRoles": id.Roles, "actorId": id.UserID,
+		})
+		return
+	}
+
 	// PUT /vault/accounts/{id}/approval says whether a session on the account waits for another
 	// person's approval (ADR-0067). The setting only is the client's; who sets it is the token's.
 	if accountID, ok := strings.CutSuffix(rest, "/approval"); ok {

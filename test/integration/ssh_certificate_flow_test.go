@@ -22,7 +22,7 @@ import (
 )
 
 // realSSHD is OpenSSH's sshd on this machine, that takes no password and only authorizedKeys.
-type realSSHD struct{ addr, hostKey, log string }
+type realSSHD struct{ addr, hostKey, log, authorizedKeys string }
 
 func startSSHD(t *testing.T, authorizedKeys string) *realSSHD {
 	t.Helper()
@@ -52,7 +52,7 @@ func startSSHD(t *testing.T, authorizedKeys string) *realSSHD {
 			t.Fatal(err)
 		}
 	}
-	d := &realSSHD{addr: fmt.Sprintf("127.0.0.1:%d", port), hostKey: strings.TrimSpace(string(ssh.MarshalAuthorizedKey(sshPublic))), log: filepath.Join(dir, "log")}
+	d := &realSSHD{addr: fmt.Sprintf("127.0.0.1:%d", port), hostKey: strings.TrimSpace(string(ssh.MarshalAuthorizedKey(sshPublic))), log: filepath.Join(dir, "log"), authorizedKeys: filepath.Join(dir, "authorized_keys")}
 	// StrictModes is off for the directory of the test alone: /tmp is writable by all.
 	config := fmt.Sprintf(`Port %d
 ListenAddress 127.0.0.1
@@ -263,6 +263,66 @@ func TestSSHCertificateFlow_ASessionOpensItsAccountsTargetAndNoOther(t *testing.
 	t.Run("attack: an identifier that would add a name to the certificate is refused", func(t *testing.T) {
 		if s := onboard("acc_1,"+me.Username, web); s != http.StatusBadRequest {
 			t.Fatalf("onboarding: %d, want 400", s)
+		}
+	})
+	t.Run("an account with a password is converted: its password is erased, and its session opens with a certificate", func(t *testing.T) {
+		target := startSSHD(t, "")
+		authzCreatePolicy(t, authz.baseURL, []string{"platform-admin"}, "dba", "vault:account:acc_old", "allow")
+		if s := gatewayOnboardAccountWith(t, gateway.baseURL, adminToken, map[string]any{"id": "acc_old", "name": "acc_old", "username": me.Username, "targetHost": target.addr,
+			"protocol": "ssh", "rotationPolicy": "manual", "initialSecret": []byte("old-password"), "hostKey": target.hostKey}); s != http.StatusCreated {
+			t.Fatalf("onboarding: %d", s)
+		}
+		read := func() map[string]any {
+			account, _ := gatewayGetAccount(t, gateway.baseURL, adminToken, "acc_old")
+			return account
+		}
+		convert := func(token string, body map[string]any) int {
+			status, _ := gatewayJSONRequest(t, gateway.baseURL, http.MethodPut, "/vault/accounts/acc_old/ssh-authentication", token, body, nil)
+			return status
+		}
+		// The line is known, and installed, before anything is erased.
+		line, _ := read()["sshAuthorityLine"].(string)
+		if line != strings.TrimSpace(installed("acc_old")) {
+			t.Fatalf("line: %q", line)
+		}
+		if err := os.WriteFile(target.authorizedKeys, []byte(line+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, out := session(t, "acc_old"); strings.Contains(out, "opened-42") {
+			t.Fatal("the target takes no password, and the session opened before the conversion")
+		}
+
+		yes := map[string]any{"sshAuthentication": "certificate", "eraseStoredPassword": true}
+		refused := func(why string, want, got int) {
+			if t.Helper(); got != want || read()["sshAuthentication"] != "password" {
+				t.Fatalf("%s: %d, want %d; %v", why, got, want, read()["sshAuthentication"])
+			}
+		}
+		refused("without the right to", http.StatusForbidden, convert(operatorToken, yes))
+		refused("without the confirmation", http.StatusBadRequest, convert(adminToken, map[string]any{"sshAuthentication": "certificate"}))
+		spy.setDown(true)
+		status := convert(adminToken, yes)
+		spy.setDown(false)
+		refused("without the audit", http.StatusServiceUnavailable, status)
+		bao.pause(t, true)
+		status = convert(adminToken, yes)
+		bao.pause(t, false)
+		refused("without the authority", http.StatusServiceUnavailable, status)
+
+		if s := convert(adminToken, yes); s != http.StatusOK {
+			t.Fatalf("conversion: %d", s)
+		}
+		if spy.anyEvent("vault.ssh_authentication_set", true) != 1 || spy.anyEvent("vault.ssh_authentication_set", false) != 1 {
+			t.Fatal("the conversion and its refusal are not on the record once each")
+		}
+		if a := read(); a["sshAuthentication"] != "certificate" || a["sshAuthorityLine"] != line {
+			t.Fatalf("%v", a)
+		}
+		if _, out := session(t, "acc_old"); !strings.Contains(out, "opened-42") {
+			t.Fatalf("the converted account does not open:\n%s", out)
+		}
+		if s := gatewayRotateAccount(t, gateway.baseURL, adminToken, "acc_old"); s != http.StatusConflict {
+			t.Fatalf("rotation of an account without a secret: %d", s)
 		}
 	})
 	t.Run("without OpenBao no session opens, and it opens again with it", func(t *testing.T) {

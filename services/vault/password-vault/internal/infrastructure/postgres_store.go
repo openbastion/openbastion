@@ -428,6 +428,55 @@ func (s *PostgresStore) SetReconciliation(ctx context.Context, id, reconciliatio
 	return nil
 }
 
+// ConvertToSSHCertificate is domain.AccountRepository.ConvertToSSHCertificate: one transaction that
+// holds the row of the account, so that insertSecret comes before it or is refused.
+func (s *PostgresStore) ConvertToSSHCertificate(ctx context.Context, id string, recorded func() error) (bool, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	var authentication string
+	err = tx.QueryRowContext(ctx, `SELECT ssh_authentication FROM privileged_accounts
+		WHERE id = $1 AND disabled_at IS NULL FOR UPDATE`, id).Scan(&authentication)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, domain.ErrNotFound
+	}
+	if err != nil {
+		return false, err
+	}
+	if authentication == domain.SSHCertificate {
+		return false, nil
+	}
+	var pending, reconciles bool
+	if err := tx.QueryRowContext(ctx, `SELECT
+		EXISTS (SELECT 1 FROM vault_secrets WHERE privileged_account_id = $1 AND pending),
+		EXISTS (SELECT 1 FROM privileged_accounts WHERE reconciliation_account_id = $1 AND disabled_at IS NULL)`, id).Scan(&pending, &reconciles); err != nil {
+		return false, err
+	}
+	if pending {
+		return false, domain.ErrRotationInProgress
+	}
+	if reconciles {
+		return false, domain.ErrReconcilesOthers
+	}
+	if err := recorded(); err != nil {
+		return false, err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE privileged_accounts SET ssh_authentication = 'certificate',
+		rotation_policy = 'manual', rotation_interval_days = 0, reconciliation_account_id = '',
+		rotation_owed_since = NULL, rotation_attempted_at = NULL, rotation_failures = 0 WHERE id = $1`, id); err != nil {
+		return false, err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM vault_secrets WHERE privileged_account_id = $1`, id); err != nil {
+		return false, err
+	}
+	if err := tx.Commit(); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
 // MarkRotated sets last_rotated_at — see domain.AccountRepository.MarkRotated's
 // doc comment for why this method exists (a real, previously-undiscovered
 // gap of the same shape as Disable/disabled_at before it).
@@ -467,12 +516,29 @@ func (s *PostgresStore) CurrentVersion(ctx context.Context, accountID string) (*
 	return &v, nil
 }
 
+// insertSecret stores a version, unless the account opens with a certificate (ADR-0226). The row of
+// the account is locked for it: an insert that meets a conversion waits for it, reads the account
+// again, and is refused.
+func (s *PostgresStore) insertSecret(ctx context.Context, sv *domain.SecretVersion, pending bool) error {
+	res, err := s.db.ExecContext(ctx, `
+		INSERT INTO vault_secrets (id, privileged_account_id, encrypted_material, encryption_key_id, version, created_at, pending)
+		SELECT $1, id, $3, $4, $5, now(), $6 FROM privileged_accounts
+		WHERE id = $2 AND ssh_authentication <> 'certificate' FOR SHARE`,
+		sv.ID, sv.PrivilegedAccountID, sv.EncryptedMaterial, sv.EncryptionKeyID, sv.Version, pending)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil || n == 1 {
+		return err
+	}
+	if _, err := s.Get(ctx, sv.PrivilegedAccountID); err != nil {
+		return err
+	}
+	return domain.ErrNoStoredSecret
+}
+
 func (s *PostgresStore) AddVersion(ctx context.Context, sv *domain.SecretVersion) error {
-	_, err := s.db.ExecContext(ctx, `
-		INSERT INTO vault_secrets (id, privileged_account_id, encrypted_material, encryption_key_id, version, created_at)
-		VALUES ($1, $2, $3, $4, $5, now())`,
-		sv.ID, sv.PrivilegedAccountID, sv.EncryptedMaterial, sv.EncryptionKeyID, sv.Version)
-	return err
+	return s.insertSecret(ctx, sv, false)
 }
 
 func (s *PostgresStore) SupersedeCurrent(ctx context.Context, accountID string) error {
@@ -485,10 +551,7 @@ func (s *PostgresStore) SupersedeCurrent(ctx context.Context, accountID string) 
 // AddPending is domain.SecretRepository.AddPending; the partial unique index of
 // 002_rotation.sql refuses a second pending version.
 func (s *PostgresStore) AddPending(ctx context.Context, sv *domain.SecretVersion) error {
-	_, err := s.db.ExecContext(ctx, `
-		INSERT INTO vault_secrets (id, privileged_account_id, encrypted_material, encryption_key_id, version, created_at, pending)
-		VALUES ($1, $2, $3, $4, $5, now(), TRUE)`,
-		sv.ID, sv.PrivilegedAccountID, sv.EncryptedMaterial, sv.EncryptionKeyID, sv.Version)
+	err := s.insertSecret(ctx, sv, true)
 	var pqErr *pq.Error
 	if errors.As(err, &pqErr) && pqErr.Code == "23505" {
 		return domain.ErrRotationInProgress
@@ -620,7 +683,7 @@ func (s *PostgresStore) MarkRotationOwed(ctx context.Context, id string, at time
 	res, err := s.db.ExecContext(ctx, `UPDATE privileged_accounts
 		SET rotation_attempted_at = CASE WHEN rotation_owed_since IS NULL THEN NULL ELSE rotation_attempted_at END,
 		    rotation_owed_since = LEAST(COALESCE(rotation_owed_since, $2), $2)
-		WHERE id = $1`, id, at)
+		WHERE id = $1 AND ssh_authentication <> 'certificate'`, id, at)
 	if err != nil {
 		return err
 	}

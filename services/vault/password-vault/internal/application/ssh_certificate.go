@@ -32,7 +32,9 @@ var (
 	// ErrNoSSHAuthority: nothing signs certificates here.
 	ErrNoSSHAuthority = errors.New("no SSH certificate authority is configured (SSH_CA_MOUNT, SSH_CA_ROLE, SSH_CA_PUBLIC_KEY_FILE)")
 	// ErrNoStoredSecret: the account opens with a certificate; there is nothing to rotate, nor to type.
-	ErrNoStoredSecret = errors.New("the account opens with a certificate: it has no stored secret")
+	ErrNoStoredSecret = domain.ErrNoStoredSecret
+	// ErrErasureNotConfirmed: converting an account erases its password for good; it is asked for in so many words.
+	ErrErasureNotConfirmed = errors.New("an existing account goes from \"password\" to \"certificate\" only, and its stored password is erased for good: send {\"sshAuthentication\": \"certificate\", \"eraseStoredPassword\": true}")
 	// ErrSSHPublicKeyRequired: whoever redeems the scope of such an account must send a public key.
 	ErrSSHPublicKeyRequired = errors.New("the account opens with a certificate: the scope is redeemed with an Ed25519 public key")
 	// ErrSSHAuthorityUnavailable: no certificate, or not the one asked for; nothing was delivered.
@@ -109,10 +111,11 @@ func (s *VaultService) checkSSHAuthentication(in *OnboardInput) error {
 	return nil
 }
 
-// SSHAuthorityLine is the line to install on the target of a certificate account; "" for any other,
-// or without an authority.
+// SSHAuthorityLine is the line to install on the target of an SSH account that opens with a
+// certificate, or is about to: it goes on the target before the conversion. "" for any other account,
+// for an identifier no certificate can carry, or without an authority.
 func (s *VaultService) SSHAuthorityLine(a *domain.PrivilegedAccount) string {
-	if s.sshAuthority == nil || a.SSHAuthentication != domain.SSHCertificate {
+	if s.sshAuthority == nil || a.Protocol != "ssh" {
 		return ""
 	}
 	principal, err := sshcert.Principal(a.ID)
@@ -120,6 +123,67 @@ func (s *VaultService) SSHAuthorityLine(a *domain.PrivilegedAccount) string {
 		return ""
 	}
 	return sshcert.AuthorizedKeysLine(principal, s.sshAuthority.PublicKey)
+}
+
+// ConvertToSSHCertificate makes accountID open with a certificate and erases its stored password for
+// good, for an administrator of the account who said so (erase), audited before the change
+// (ADR-0226). The authority signs once for the account first: a password is not erased for an
+// authority that does not answer. The password stays valid on the target, which is not touched.
+func (s *VaultService) ConvertToSSHCertificate(ctx context.Context, actorID string, actorRoles []string, accountID, authentication string, erase bool) error {
+	const action = "vault.ssh_authentication_set"
+	if authentication != domain.SSHCertificate || !erase {
+		return ErrErasureNotConfirmed
+	}
+	if s.audit == nil {
+		return ErrRotationOff
+	}
+	if err := s.requireAdminAccess(ctx, actorRoles, accountID, "vault:account:ssh-authentication"); err != nil {
+		if errors.Is(err, ErrAccessDenied) {
+			if auditErr := s.audit.EmitEvent(ctx, actorID, action, "account", accountID, false); auditErr != nil {
+				return fmt.Errorf("%w: cannot audit the refused conversion: %w", ErrAuditUnavailable, auditErr)
+			}
+		}
+		return err
+	}
+	a, err := s.accounts.Get(ctx, accountID)
+	if err != nil {
+		return err
+	}
+	if a.DisabledAt != nil {
+		return domain.ErrNotFound
+	}
+	if a.Protocol != "ssh" {
+		return ErrBadSSHAuthentication
+	}
+	if a.SSHAuthentication == domain.SSHCertificate {
+		return nil // a request sent twice
+	}
+	if s.sshAuthority == nil {
+		return ErrNoSSHAuthority
+	}
+	if a.HostKey == "" {
+		return ErrNoHostKey
+	}
+	probe, err := throwAwayKey()
+	if err != nil {
+		return err
+	}
+	if _, _, err := s.sshAuthority.sign(ctx, probe, accountID, "conversion-probe", s.sshAuthority.TTL, s.now); err != nil {
+		return err
+	}
+	converted, err := s.accounts.ConvertToSSHCertificate(ctx, accountID, func() error {
+		if err := s.audit.EmitEvent(ctx, actorID, action, "account", accountID, true); err != nil {
+			return fmt.Errorf("%w (the account was not converted): %w", ErrAuditUnavailable, err)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	if converted {
+		log.Printf("password-vault: account %s now opens with a certificate and its stored password is erased (asked by %s)", accountID, actorID)
+	}
+	return nil
 }
 
 // issueSSHCertificate signs publicKey for one session. The certificate is on the record before it is

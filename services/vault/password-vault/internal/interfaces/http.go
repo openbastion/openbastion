@@ -200,7 +200,7 @@ func writeAdminError(w http.ResponseWriter, what string, err error) {
 	case errors.Is(err, application.ErrAccessDenied),
 		errors.Is(err, application.ErrBadHostKey), errors.Is(err, application.ErrBadTLSPin), errors.Is(err, application.ErrBadTargetDomain), errors.Is(err, application.ErrUnsupportedProtocol), errors.Is(err, application.ErrBadRotationInterval),
 		errors.Is(err, application.ErrNoReconciliation), errors.Is(err, application.ErrNoHostKey), errors.Is(err, application.ErrNoTLSPin),
-		errors.Is(err, application.ErrBadSSHAuthentication), errors.Is(err, sshcert.ErrAccountID), errors.Is(err, application.ErrNoSSHAuthority), errors.Is(err, application.ErrNoStoredSecret),
+		errors.Is(err, application.ErrBadSSHAuthentication), errors.Is(err, application.ErrErasureNotConfirmed), errors.Is(err, sshcert.ErrAccountID), errors.Is(err, application.ErrNoSSHAuthority), errors.Is(err, application.ErrNoStoredSecret), errors.Is(err, domain.ErrReconcilesOthers),
 		errors.Is(err, domain.ErrRotationInProgress), errors.Is(err, application.ErrRotationOff),
 		// What the target answered: an administrator configured it, and needs it to act.
 		errors.Is(err, application.ErrRotationRefused), errors.Is(err, application.ErrRotationUnverified),
@@ -228,7 +228,7 @@ func adminErrorStatus(err error) int {
 	case errors.Is(err, domain.ErrNotFound):
 		return http.StatusNotFound
 	case errors.Is(err, application.ErrNoReconciliation), errors.Is(err, domain.ErrRotationInProgress), errors.Is(err, application.ErrNoHostKey), errors.Is(err, application.ErrNoTLSPin),
-		errors.Is(err, application.ErrKerberosNeedsName), errors.Is(err, application.ErrNoStoredSecret):
+		errors.Is(err, application.ErrKerberosNeedsName), errors.Is(err, application.ErrNoStoredSecret), errors.Is(err, domain.ErrReconcilesOthers):
 		return http.StatusConflict
 	case errors.Is(err, application.ErrRotationRefused), errors.Is(err, application.ErrRotationUnverified):
 		return http.StatusBadGateway
@@ -238,7 +238,7 @@ func adminErrorStatus(err error) int {
 		return http.StatusServiceUnavailable
 	case errors.Is(err, domain.ErrAlreadyExists):
 		return http.StatusConflict
-	case errors.Is(err, application.ErrBadSSHAuthentication), errors.Is(err, sshcert.ErrAccountID), errors.Is(err, application.ErrBadHostKey), errors.Is(err, application.ErrBadTLSPin), errors.Is(err, application.ErrBadTargetDomain), errors.Is(err, application.ErrUnsupportedProtocol), errors.Is(err, application.ErrBadRotationInterval),
+	case errors.Is(err, application.ErrBadSSHAuthentication), errors.Is(err, application.ErrErasureNotConfirmed), errors.Is(err, sshcert.ErrAccountID), errors.Is(err, application.ErrBadHostKey), errors.Is(err, application.ErrBadTLSPin), errors.Is(err, application.ErrBadTargetDomain), errors.Is(err, application.ErrUnsupportedProtocol), errors.Is(err, application.ErrBadRotationInterval),
 		errors.Is(err, domain.ErrInvalidScreenProfile), errors.Is(err, domain.ErrInvalidShadowPolicy), errors.Is(err, application.ErrNotRDP), errors.Is(err, application.ErrNotSSH),
 		errors.Is(err, domain.ErrInvalidKerberos), errors.Is(err, application.ErrKerberosNotRDP), errors.Is(err, sshtunnel.ErrInvalidPolicy):
 		return http.StatusBadRequest
@@ -479,6 +479,10 @@ func (s *HTTPServer) handleAccountItem(w http.ResponseWriter, r *http.Request) {
 		s.handleSetKerberos(w, r, accountID)
 		return
 	}
+	if accountID, ok := strings.CutSuffix(id, "/ssh-authentication"); ok {
+		s.handleSetSSHAuthentication(w, r, accountID)
+		return
+	}
 	if accountID, ok := strings.CutSuffix(id, "/approval"); ok {
 		s.handleSetApproval(w, r, accountID)
 		return
@@ -645,6 +649,33 @@ func (s *HTTPServer) handleSetApproval(w http.ResponseWriter, r *http.Request, a
 		return
 	}
 	writeJSON(w, map[string]bool{"approvalRequired": *req.ApprovalRequired})
+}
+
+// -- PUT /vault/v1/accounts/{id}/ssh-authentication (ADR-0226), from the Gateway ---------
+
+type setSSHAuthenticationRequest struct {
+	SSHAuthentication string `json:"sshAuthentication"`
+	// EraseStoredPassword is the caller's word that the stored password may be erased for good.
+	EraseStoredPassword bool     `json:"eraseStoredPassword"`
+	ActorRoles          []string `json:"actorRoles"`
+	ActorID             string   `json:"actorId"`
+}
+
+func (s *HTTPServer) handleSetSSHAuthentication(w http.ResponseWriter, r *http.Request, accountID string) {
+	if r.Method != http.MethodPut {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var req setSSHAuthenticationRequest
+	if err := json.NewDecoder(io.LimitReader(r.Body, 16<<10)).Decode(&req); err != nil {
+		http.Error(w, application.ErrErasureNotConfirmed.Error(), http.StatusBadRequest)
+		return
+	}
+	if err := s.svc.ConvertToSSHCertificate(r.Context(), req.ActorID, req.ActorRoles, accountID, req.SSHAuthentication, req.EraseStoredPassword); err != nil {
+		writeAdminError(w, "converting account "+accountID+" to a certificate", err)
+		return
+	}
+	writeJSON(w, map[string]string{"sshAuthentication": domain.SSHCertificate})
 }
 
 // -- PUT /vault/v1/accounts/{id}/screen-profile (ADR-0132), from the Gateway ---------

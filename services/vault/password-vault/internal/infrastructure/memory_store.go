@@ -230,6 +230,42 @@ func (s *InMemoryStore) SetKerberos(ctx context.Context, id string, settings *do
 	return nil
 }
 
+// ConvertToSSHCertificate is domain.AccountRepository.ConvertToSSHCertificate, under the store's lock.
+func (s *InMemoryStore) ConvertToSSHCertificate(ctx context.Context, id string, recorded func() error) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	a, ok := s.accounts[id]
+	if !ok || a.DisabledAt != nil {
+		return false, domain.ErrNotFound
+	}
+	if a.SSHAuthentication == domain.SSHCertificate {
+		return false, nil
+	}
+	for _, v := range s.secrets[id] {
+		if v.Pending {
+			return false, domain.ErrRotationInProgress
+		}
+	}
+	for _, other := range s.accounts {
+		if other.ReconciliationAccountID == id && other.DisabledAt == nil {
+			return false, domain.ErrReconcilesOthers
+		}
+	}
+	if err := recorded(); err != nil {
+		return false, err
+	}
+	a.SSHAuthentication, a.RotationPolicy, a.RotationIntervalDays, a.ReconciliationAccountID = domain.SSHCertificate, domain.RotationManual, 0, ""
+	a.RotationOwedSince, a.RotationAttemptedAt, a.RotationFailures = nil, nil, 0
+	delete(s.secrets, id)
+	return true, nil
+}
+
+// noSecretFor says whether id may hold no secret (ADR-0226); the caller holds the lock.
+func (s *InMemoryStore) noSecretFor(id string) bool {
+	a, ok := s.accounts[id]
+	return ok && a.SSHAuthentication == domain.SSHCertificate
+}
+
 // SetHostKey is domain.AccountRepository.SetHostKey.
 func (s *InMemoryStore) SetHostKey(ctx context.Context, id, hostKey string) error {
 	s.mu.Lock()
@@ -307,6 +343,9 @@ func (s *InMemoryStore) CurrentVersion(ctx context.Context, accountID string) (*
 func (s *InMemoryStore) AddPending(ctx context.Context, sv *domain.SecretVersion) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.noSecretFor(sv.PrivilegedAccountID) {
+		return domain.ErrNoStoredSecret
+	}
 	for _, v := range s.secrets[sv.PrivilegedAccountID] {
 		if v.Pending {
 			return domain.ErrRotationInProgress
@@ -371,6 +410,9 @@ func (s *InMemoryStore) DiscardPending(ctx context.Context, accountID string, ve
 func (s *InMemoryStore) AddVersion(ctx context.Context, sv *domain.SecretVersion) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.noSecretFor(sv.PrivilegedAccountID) {
+		return domain.ErrNoStoredSecret
+	}
 	sv.CreatedAt = time.Now().UTC()
 	s.secrets[sv.PrivilegedAccountID] = append(s.secrets[sv.PrivilegedAccountID], sv)
 	return nil
@@ -459,7 +501,7 @@ func (s *InMemoryStore) MarkRotationOwed(ctx context.Context, id string, at time
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	a, ok := s.accounts[id]
-	if !ok {
+	if !ok || a.SSHAuthentication == domain.SSHCertificate {
 		return domain.ErrNotFound
 	}
 	if a.RotationOwedSince == nil {
