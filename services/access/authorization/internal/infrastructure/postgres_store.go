@@ -148,6 +148,40 @@ func (s *PostgresStore) ForRoles(ctx context.Context, roles []string) ([]*domain
 	return scanPolicies(rows)
 }
 
+// All is domain.PolicyRepository.All.
+func (s *PostgresStore) All(ctx context.Context) ([]*domain.Policy, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT id, name, role, resource_pattern, action_pattern, effect, created_by, created_at FROM policies`)
+	if err != nil {
+		return nil, err
+	}
+	return scanPolicies(rows)
+}
+
+// List is domain.PolicyRepository.List: the count and the page are of one snapshot. Its order is that
+// of the bytes, whatever the database's language is.
+func (s *PostgresStore) List(ctx context.Context, filter domain.PolicyFilter, limit, offset int) ([]*domain.Policy, int, error) {
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+	if err != nil {
+		return nil, 0, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	const kept = ` FROM policies WHERE ($1 = '' OR role = $1) AND ($2 = '' OR effect = $2)`
+	var total int
+	if err := tx.QueryRowContext(ctx, `SELECT count(*)`+kept, filter.Role, string(filter.Effect)).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	rows, err := tx.QueryContext(ctx, `
+		SELECT id, name, role, resource_pattern, action_pattern, effect, created_by, created_at`+kept+`
+		ORDER BY role COLLATE "C", resource_pattern COLLATE "C", action_pattern COLLATE "C", effect COLLATE "C" LIMIT $3 OFFSET $4`,
+		filter.Role, string(filter.Effect), limit, offset)
+	if err != nil {
+		return nil, 0, err
+	}
+	items, err := scanPolicies(rows)
+	return items, total, err
+}
+
 // WildcardAllows reads every allow whose resource pattern ends with "*" ("*" is not special to
 // LIKE). Read once at startup (ADR-0191), so a sequential scan is acceptable.
 func (s *PostgresStore) WildcardAllows(ctx context.Context) ([]*domain.Policy, error) {

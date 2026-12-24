@@ -90,6 +90,22 @@ func (s *InMemoryStore) ForRoles(ctx context.Context, roles []string) ([]*domain
 	return out, nil
 }
 
+func (s *InMemoryStore) All(ctx context.Context) ([]*domain.Policy, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.policies), nil
+}
+
+func (s *InMemoryStore) List(ctx context.Context, filter domain.PolicyFilter, limit, offset int) ([]*domain.Policy, int, error) {
+	all, _ := s.All(ctx)
+	kept := slices.DeleteFunc(all, func(p *domain.Policy) bool {
+		return filter.Role != "" && p.Role != filter.Role || filter.Effect != "" && p.Effect != filter.Effect
+	})
+	domain.SortPolicies(kept)
+	from := min(offset, len(kept))
+	return kept[from:min(from+limit, len(kept))], len(kept), nil
+}
+
 func (s *InMemoryStore) WildcardAllows(ctx context.Context) ([]*domain.Policy, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

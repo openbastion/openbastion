@@ -31,4 +31,40 @@ Le comportement est **deny-by-default** (`docs/security/authorization-rbac-abac.
 
 Chaque création est dans le journal d'audit : `authz.policy_created`, avec son auteur, le nom, le rôle, l'effet et les deux motifs. Un refus faute de droit y est aussi, marqué en échec. Un `allow` y est écrit **avant** d'exister. Un `deny` est créé même si l'audit est arrêté, car il retire un accès ; son événement attend dans la base et part ensuite. Les événements en attente se comptent ainsi, dans la base d'Authorization : `SELECT count(*) FROM authorization_audit_owed`.
 
-Un utilisateur refusé par un `deny` lit `an explicit policy denies this access`, **sans le nom de la politique** : ce nom peut dire à un tiers ce qui se prépare. Pour savoir laquelle refuse, il faut encore lire la table `policies` ; l'explication par l'API est l'incrément (b) d'ADR-0225.
+Un utilisateur refusé par un `deny` lit `an explicit policy denies this access`, **sans le nom de la politique** : ce nom peut dire à un tiers ce qui se prépare. Pour savoir laquelle refuse, demandez l'explication (ci-dessous).
+
+## Lire, expliquer, essayer (ADR-0225)
+
+Ces trois lectures demandent un droit que la politique d'amorçage ne contient pas. L'administrateur se le donne :
+
+```sh
+curl -X POST https://bastion.example.com/api/v1/policies \
+  -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
+  -d '{"name": "policy-readers", "role": "platform-admin", "resourcePattern": "authz:policy-admin", "actionPattern": "authz:policy:read", "effect": "allow"}'
+```
+
+**Ce droit montre toute la carte des accès** : donnez-le comme un droit d'administration.
+
+| Question | Route | À savoir |
+|---|---|---|
+| Quelles politiques existent ? | `GET /policies?role=dba&effect=deny&page=1` | 50 par page, 100 au plus ; filtres exacts |
+| Pourquoi cette personne entre-t-elle, ou non ? | `POST /policies/explain` avec `userId` **ou** `roles`, `resource`, `action` | Pour un `userId`, il faut aussi `directory:user:read` sur `directory:user-admin` |
+| Que changerait cette politique ? | `POST /policies/simulate` avec `policy` et, au besoin, `questions` | Rien n'est créé |
+
+```sh
+curl -X POST https://bastion.example.com/api/v1/policies/explain \
+  -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
+  -d '{"roles": ["dba"], "resource": "vault:account:prod-db-01", "action": "session:create"}'
+```
+
+La réponse donne `outcome` (`allowed`, `denied_by_policy`, `no_policy`) et chaque politique qui couvre la question, avec sa part : `decides` (elle donne la réponse), `overridden` (un `allow` annulé par un `deny`), `inert` (un `allow` large qui n'ouvre pas le break-glass, faute de le nommer).
+
+L'essai rend le motif pour lequel la création serait refusée (`refusal`), la politique qui fait déjà la même chose (`redundant`), celles d'effet contraire qui se croisent avec elle (`overlaps`) et, pour chaque question, la réponse avant et après. Celles d'un autre rôle (`otherRoles`) ne comptent que pour qui porte les deux rôles.
+
+**Trois limites à garder en tête :**
+
+- « Autorisé » ne veut pas dire que la session s'ouvrira : l'approbation, l'épinglage de la cible, les quotas et le second facteur se décident ailleurs.
+- La réponse vaut pour maintenant. Un refus d'hier s'explique avec les politiques et les rôles d'aujourd'hui, et un rôle gagné n'entre dans le jeton qu'à la connexion suivante.
+- Une ressource ou un compte cible qui n'existe pas reçoit une réponse aussi : Authorization ne connaît que les noms.
+
+Chaque lecture est dans le journal d'audit **avant** d'être rendue (`authz.policies_read`, `authz.decision_explained`, `authz.policy_simulated`). Si l'Audit Service ne répond pas : `503`, et rien n'est montré.

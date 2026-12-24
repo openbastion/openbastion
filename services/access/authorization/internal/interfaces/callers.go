@@ -19,6 +19,11 @@ func CallerRules() []mtls.Rule {
 		// Creating a policy is an administrative act, made on behalf of a user the
 		// Gateway has authenticated.
 		{Method: http.MethodPost, Path: "/authz/v1/policies", Callers: []string{mtls.APIGateway}},
+		// ADR-0225: the policies, and why a decision is what it is. Nobody else needs that detail:
+		// the others have check-access.
+		{Method: http.MethodPost, Path: "/authz/v1/policies/list", Callers: []string{mtls.APIGateway}},
+		{Method: http.MethodPost, Path: "/authz/v1/policies/explain", Callers: []string{mtls.APIGateway}},
+		{Method: http.MethodPost, Path: "/authz/v1/policies/simulate", Callers: []string{mtls.APIGateway}},
 		// Every service that enforces RBAC on its own routes asks here.
 		{Method: http.MethodPost, Path: "/authz/v1/check-access",
 			Callers: []string{mtls.APIGateway, mtls.SessionBroker, mtls.WorkflowService, mtls.PasswordVault, mtls.CommandRecorder, mtls.VideoRecorder}},
