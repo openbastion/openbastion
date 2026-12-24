@@ -2487,7 +2487,7 @@ paths:
         "409": { description: Demande dans un état incompatible }
         "503": { description: Audit ou stockage indisponible }
 
-  /sessions/{sessionId}/takeover-requests/{requestId}/start:
+  /sessions/{sessionId}/takeover-requests/{requestId}/attach:
     parameters:
       - $ref: "#/components/parameters/SessionId"
       - name: requestId
@@ -2496,18 +2496,50 @@ paths:
         schema: { type: string, minLength: 1, maxLength: 128 }
     post:
       tags: [sessions]
-      operationId: startSessionTakeover
-      summary: Prépare puis active le canal administrateur après acquittement d'audit
+      operationId: attachSessionTakeover
+      summary: Ouvre la prise en main approuvée et rend un ticket applicatif à usage unique
       description: >
-        Réservé à l'administrateur de la demande approuvée. Le ticket proxy est une
-        capacité éphémère destinée exclusivement à la Gateway et ne doit jamais être
-        transmis au navigateur ni journalisé. Le proxy est préparé sans entrée, l'audit
-        session.takeover_started est acquitté, puis le proxy active le lease.
+        Réservé à l'administrateur de la demande approuvée ; corps vide. Le proxy est préparé
+        sans entrée, l'audit session.takeover_started est acquitté, puis le proxy active le lease.
+        La Gateway garde la capacité du proxy côté serveur, pose un cookie `ob_takeover_attach`
+        HttpOnly, Secure en TLS, SameSite=Strict, limité à `/sessions/{sessionId}/takeover`, de
+        30 secondes au plus, et rend un ticket applicatif distinct.
       responses:
-        "200": { description: Ticket proxy à usage unique destiné à la Gateway }
+        "201":
+          description: Ticket applicatif à usage unique
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [attach, ticket, expiresAt]
+                properties:
+                  attach: { type: string, description: "Chemin du WebSocket, sans secret." }
+                  ticket: { type: string, minLength: 32, maxLength: 256 }
+                  expiresAt: { type: string, format: date-time }
         "403": { description: Droit ou identité refusée }
         "409": { description: Demande non approuvée ou session inactive }
         "503": { description: Proxy, audit ou stockage indisponible ; aucune capacité rendue }
+
+  /sessions/{sessionId}/takeover:
+    parameters:
+      - $ref: "#/components/parameters/SessionId"
+    get:
+      tags: [sessions]
+      operationId: attachSessionTakeoverStream
+      summary: Relais WebSocket de l'administrateur qui a pris la main
+      description: >
+        Sous-protocole `openbastion.screen.v1`. Le cookie `ob_takeover_attach` et un premier
+        message texte `{"ticket":"..."}` sont exigés, chacun une seule fois. Le serveur envoie
+        HELLO, images et END ; le client n'envoie que clavier, pointeur et relâchement. Toute autre
+        trame ferme ce canal et rend le contrôle au demandeur.
+      security: []
+      responses:
+        "101": { description: Canal établi }
+        "400": { description: Paramètre de requête refusé }
+        "401": { description: Cookie absent ou expiré }
+        "403": { description: Origine WebSocket refusée }
+        "503": { description: Prise en main désactivée sur cette Gateway }
 
   /sessions/{sessionId}/takeover-requests/{requestId}/restore:
     parameters:

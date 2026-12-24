@@ -411,7 +411,8 @@ func (s *HTTPServer) handleSessionItem(w http.ResponseWriter, r *http.Request) {
 				s.handleShadowCurrentRequest(w, r, id)
 				return
 			}
-			if r.Method != http.MethodPost {
+			// handleTakeoverRequest reads the current takeover too: the requester's banner is that read.
+			if r.Method != http.MethodPost && (suffix != "/takeover-requests" || r.Method != http.MethodGet) {
 				http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 				return
 			}

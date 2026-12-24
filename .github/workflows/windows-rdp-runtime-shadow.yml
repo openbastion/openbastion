@@ -259,6 +259,15 @@ jobs:
           set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
           export RDP_WINDOWS_CONTAINER="$WINDOWS_SERVICE_ID"
           go test ./test/integration/ -run 'TestScreenFlow_RDPScreenChoiceInAHeadlessBrowser' -v -count=1 -timeout=20m
+      - name: Administrative takeover of an RDP session (ADR-0206)
+        env:
+          WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
+        run: |
+          set -euo pipefail
+          source "$RUNNER_TEMP/postgres-test-env.sh"
+          set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
+          export RDP_WINDOWS_CONTAINER="$WINDOWS_SERVICE_ID"
+          go test ./test/integration/ -run 'TestTakeoverFlow_RDPWindows' -v -count=1 -timeout=20m
       - name: Stop Windows share synchronization
         if: always()
         run: |

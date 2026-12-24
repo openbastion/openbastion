@@ -260,6 +260,192 @@ func TestTakeoverService_ExpiryRequiresProxyRevokeBeforeTerminalAudit(t *testing
 	}
 }
 
+// The proxy that held the lease may never answer again: it died, or the session ended there. Its lease
+// dies with it, and a takeover must not be said active for ever (ADR-0206, `proxy_lost`).
+func TestTakeoverService_ALostProxyDoesNotLeaveATakeoverActive(t *testing.T) {
+	now := time.Now().UTC()
+	for name, c := range map[string]struct {
+		late time.Duration
+		want string
+	}{"just past the end, the proxy is still asked": {application.TakeoverProxyLostGrace - time.Second, domain.TakeoverActive},
+		"past the grace": {application.TakeoverProxyLostGrace + time.Second, domain.TakeoverRevoked}} {
+		t.Run(name, func(t *testing.T) {
+			audit := &fakeAudit{}
+			request := activeTakeover(now)
+			deadline := now.Add(-c.late)
+			request.TakeoverExpiresAt = &deadline
+			repo := &takeoverRepositoryStub{request: request, due: []*domain.TakeoverRequest{request}}
+			svc := takeoverServiceFixture(t, now, audit, &takeoverProxyStub{audit: audit, revokeErr: errors.New("connection refused")}, repo)
+			if _, err := svc.ExpireDueTakeovers(context.Background(), 10); err != nil {
+				t.Fatal(err)
+			}
+			if repo.request.Status != c.want {
+				t.Fatalf("status %q, want %q", repo.request.Status, c.want)
+			}
+			if c.want == domain.TakeoverActive {
+				return
+			}
+			if repo.request.EndReasonCode != "proxy_lost" || len(audit.events) != 1 {
+				t.Fatalf("reason %q, events %v", repo.request.EndReasonCode, audit.events)
+			}
+			if got := audit.details["session.takeover_ended"]["proxy_confirmed"]; got != "false" {
+				t.Fatalf("the audit says the proxy confirmed: %q", got)
+			}
+		})
+	}
+}
+
+type hungAudit struct{ *fakeAudit }
+
+func (h hungAudit) EmitEventWithDetails(ctx context.Context, _, _, _, _ string, _ map[string]string, _ bool) error {
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+// liveRevokeProxy refuses to revoke on a context already over, as a real call does.
+type liveRevokeProxy struct{ *takeoverProxyStub }
+
+func (p liveRevokeProxy) RevokeTakeover(ctx context.Context, a, b, c, d string) (bool, error) {
+	if ctx.Err() != nil {
+		return false, ctx.Err()
+	}
+	return p.takeoverProxyStub.RevokeTakeover(ctx, a, b, c, d)
+}
+
+// An audit that hangs, or an administrator who leaves while the takeover opens, must not leave the
+// lease on the proxy: the requester would be held back by a takeover nobody has.
+func TestTakeoverService_AnInterruptedStartGivesTheLeaseBack(t *testing.T) {
+	now := time.Now().UTC()
+	proxy := &takeoverProxyStub{audit: &fakeAudit{}, confirm: true, expires: now.Add(application.TakeoverProxyTicketTTL)}
+	repo := &takeoverRepositoryStub{request: approvedTakeover(now)}
+	svc := application.NewTakeoverService(takeoverSessions(t, now), repo, shadowPolicyStub{policy: domain.ShadowPolicy{Enabled: true, ConsentRequired: true, DefaultDurationMinutes: 5, TakeoverMaxMinutes: 15}}, &fakeAuthz{allowed: true}, &fakeMFAActionClient{}, hungAudit{&fakeAudit{}}).
+		WithProxy(liveRevokeProxy{proxy}).WithClock(func() time.Time { return now })
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	_, err := svc.StartTakeover(ctx, "admin", nil, "sess-takeover", repo.request.ID)
+	if !errors.Is(err, domain.ErrUnavailable) {
+		t.Fatalf("start: %v", err)
+	}
+	if !proxy.revoked || proxy.activated || repo.started {
+		t.Fatalf("%v: prepared %v, revoked %v, activated %v, started %v", err, proxy.prepared, proxy.revoked, proxy.activated, repo.started)
+	}
+}
+
+// takeover_started is written before the row: when the row cannot be, the journal says it did not start.
+func TestTakeoverService_AStartThatIsNotPersistedIsSaidFailed(t *testing.T) {
+	now := time.Now().UTC()
+	audit := &fakeAudit{}
+	proxy := &takeoverProxyStub{audit: audit, confirm: true, expires: now.Add(application.TakeoverProxyTicketTTL)}
+	repo := &takeoverRepositoryStub{request: approvedTakeover(now), startErr: errors.New("database down")}
+	if _, err := takeoverServiceFixture(t, now, audit, proxy, repo).StartTakeover(context.Background(), "admin", nil, "sess-takeover", repo.request.ID); !errors.Is(err, domain.ErrUnavailable) {
+		t.Fatalf("start: %v", err)
+	}
+	if got := audit.details["session.takeover_start_failed"]["reason_code"]; got != "persistence_failed" || !proxy.revoked {
+		t.Fatalf("reason %q, revoked %v, events %v", got, proxy.revoked, audit.events)
+	}
+}
+
+// deadlineProxy remembers how long each call was given.
+type deadlineProxy struct {
+	*takeoverProxyStub
+	prepare, revoke time.Duration
+}
+
+func given(ctx context.Context) time.Duration {
+	if deadline, ok := ctx.Deadline(); ok {
+		return time.Until(deadline)
+	}
+	return 0
+}
+
+func (p *deadlineProxy) PrepareTakeover(ctx context.Context, a, b, c, d, e, f, g string, ttl time.Duration, deadline time.Time) (string, string, time.Time, error) {
+	p.prepare = given(ctx)
+	return p.takeoverProxyStub.PrepareTakeover(ctx, a, b, c, d, e, f, g, ttl, deadline)
+}
+
+func (p *deadlineProxy) RevokeTakeover(ctx context.Context, a, b, c, d string) (bool, error) {
+	p.revoke = given(ctx)
+	return p.takeoverProxyStub.RevokeTakeover(ctx, a, b, c, d)
+}
+
+// A dependency that hangs must not hold an opening or a restitution for ever: both are bounded, even
+// for a caller who sets no limit.
+func TestTakeoverService_ADependencyThatHangsIsBounded(t *testing.T) {
+	now := time.Now().UTC()
+	audit := &fakeAudit{}
+	proxy := &deadlineProxy{takeoverProxyStub: &takeoverProxyStub{audit: audit, confirm: true, expires: now.Add(application.TakeoverProxyTicketTTL)}}
+	repo := &takeoverRepositoryStub{request: approvedTakeover(now)}
+	svc := takeoverServiceFixture(t, now, audit, proxy.takeoverProxyStub, repo).WithProxy(proxy)
+	if _, err := svc.StartTakeover(context.Background(), "admin", nil, "sess-takeover", repo.request.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Restore(context.Background(), "requester", "sess-takeover", repo.request.ID); err != nil {
+		t.Fatal(err)
+	}
+	for what, limit := range map[string]time.Duration{"opening": proxy.prepare, "restitution": proxy.revoke} {
+		if limit <= 0 || limit > 15*time.Second {
+			t.Errorf("the %s is given %s", what, limit)
+		}
+	}
+}
+
+// dueTakeovers holds several takeovers at their end, one of which cannot be written.
+type dueTakeovers struct {
+	domain.TakeoverRepository
+	requests []*domain.TakeoverRequest
+	broken   string
+	listErr  error
+	ended    []string
+}
+
+func (r *dueTakeovers) ListDueTakeovers(context.Context, time.Time, int) ([]*domain.TakeoverRequest, error) {
+	return r.requests, r.listErr
+}
+
+func (r *dueTakeovers) GetTakeoverRequest(_ context.Context, _, requestID string) (*domain.TakeoverRequest, error) {
+	for _, request := range r.requests {
+		if request.ID == requestID {
+			return request, nil
+		}
+	}
+	return nil, domain.ErrNotFound
+}
+
+func (r *dueTakeovers) EndTakeover(_ context.Context, _, requestID, _, _ string, _ time.Time) (domain.TakeoverEndResult, bool, error) {
+	if requestID == r.broken {
+		return domain.TakeoverEndResult{}, false, errors.New("row locked")
+	}
+	r.ended = append(r.ended, requestID)
+	return domain.TakeoverEndResult{}, true, nil
+}
+
+func TestTakeoverService_OneFailureKeepsNoOtherTakeoverOpen(t *testing.T) {
+	now := time.Now().UTC()
+	repo := &dueTakeovers{listErr: errors.New("a forged row")}
+	for i := 0; i < 3; i++ {
+		request := activeTakeover(now)
+		request.ID = "tak_" + strings.Repeat(strconv.Itoa(i), 32)
+		request.TakeoverExpiresAt = &now
+		repo.requests = append(repo.requests, request)
+	}
+	repo.broken = repo.requests[0].ID
+	audit := &fakeAudit{}
+	svc := application.NewTakeoverService(takeoverSessions(t, now), repo, shadowPolicyStub{}, &fakeAuthz{allowed: true}, &fakeMFAActionClient{}, audit).
+		WithProxy(&takeoverProxyStub{audit: audit, confirm: true}).WithClock(func() time.Time { return now })
+	ended, err := svc.ExpireDueTakeovers(context.Background(), 10)
+	if ended != 2 || len(repo.ended) != 2 {
+		t.Fatalf("%d ended, %v", ended, repo.ended)
+	}
+	for _, want := range []string{"a forged row", "row locked"} {
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("the error does not say %q: %v", want, err)
+		}
+	}
+	if got := audit.details["session.takeover_ended"]["proxy_confirmed"]; got != "true" {
+		t.Errorf("a takeover the proxy confirmed is audited proxy_confirmed=%q", got)
+	}
+}
+
 func takeoverSessions(t *testing.T, now time.Time) domain.SessionRepository {
 	t.Helper()
 	sessions := infrastructure.NewInMemoryStore()

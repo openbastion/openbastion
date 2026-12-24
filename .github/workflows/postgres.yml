@@ -53,13 +53,13 @@ jobs:
         run: |
           source "$RUNNER_TEMP/postgres-test-env.sh"
           psql "$TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -q -c "$PURGE"
-          # The suite takes 14 to 15 minutes here; the rest of the job, about 9 of its 45.
+          # The suite takes 14 to 15 minutes here, plus about 4 for the takeover (ADR-0206); the rest of the job, about 9 of its 45.
           GOWORK=$PWD/go.work go test -v ./test/integration/... -count=1 -timeout=1500s
 
   postgres-vnc:
     name: PostgreSQL real TigerVNC + browser
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -152,7 +152,9 @@ jobs:
           chmod 600 "$RUNNER_TEMP/shadow-redis-test.env"
       # The browser scenario needs both built applications, served by the real Gateway.
       - name: Build Admin UI and User Portal for the VNC browser test
-        run: make ui-build
+        run: |
+          make ui-build
+          make ui-build-takeover TAKEOVER_UI_DIR="$RUNNER_TEMP/takeover-ui"
       - name: Install TigerVNC and X11 input oracle
         run: |
           sudo apt-get -o Acquire::Retries=5 update
@@ -177,7 +179,7 @@ jobs:
           if [[ "$ready" != 1 ]]; then cat "$work/server.log"; exit 1; fi
           test/integration/testdata/vnc/target.sh "$work" --env > "$RUNNER_TEMP/vnc-target.env"
           chmod 600 "$RUNNER_TEMP/vnc-target.env"
-      # Run only the two VNC journeys against the real target. The full database integration
+      # Run only the VNC journeys, and the administrative takeover (ADR-0206), against the real target. The full database integration
       # suite and the RDP recording tests run in sibling jobs without installing TigerVNC.
       - name: VNC protocol and browser journeys against real TigerVNC
         env:
@@ -185,6 +187,7 @@ jobs:
           OPENBASTION_SCREEN_BROWSER_REQUIRED: "1"
           OPENBASTION_SHADOW_REDIS_CONTAINER: openbastion-shadow-redis-mtls
         run: |
+          export OPENBASTION_TAKEOVER_UI_DIR="$RUNNER_TEMP/takeover-ui"
           source "$RUNNER_TEMP/postgres-test-env.sh"
           # The VNC target exports only non-secret settings and a private auth-file path.
           # Export Redis settings separately; never allexport the VNC target file.
@@ -206,8 +209,8 @@ jobs:
           # The isolated database is intentionally empty here. The real services apply their
           # own migrations during startup; purging before that would reference nonexistent tables.
           GOWORK=$PWD/go.work go test -v ./test/integration \
-            -run '^(TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses|TestScreenFlow_VNCInAHeadlessBrowser)$' \
-            -count=1 -timeout=900s
+            -run '^(TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses|TestScreenFlow_VNCInAHeadlessBrowser|TestTakeoverFlow_VNC.*)$' \
+            -count=1 -timeout=1500s
       - name: Remove the ephemeral Shadow Redis service
         if: always()
         run: docker rm -f openbastion-shadow-redis-mtls || true

@@ -95,9 +95,11 @@ describe("Admin UI — ADR-0206 takeover", () => {
       durationMinutes: 15,
     };
     const calls: string[] = [];
+    const kept: string[] = [];
     const api = new Api(async (input, init) => {
       const method = init?.method ?? "GET";
       calls.push(`${method} ${input}`);
+      if (init?.credentials !== "omit") kept.push(`${method} ${input}`);
       if (method === "GET") return new Response(JSON.stringify({ request }), { status: 200 });
       if (method === "POST" && input.endsWith("/attach")) return new Response(JSON.stringify({
         attach: `/sessions/${session.id}/takeover`, ticket: "app-ticket-" + "c".repeat(40),
@@ -112,6 +114,26 @@ describe("Admin UI — ADR-0206 takeover", () => {
     expect(viewer.getAttribute("data-ticket")).toBe("app-ticket-" + "c".repeat(40));
     expect(calls.some((call) => call === `POST /sessions/${session.id}/takeover-requests/${request.id}/attach`)).toBe(true);
     expect(calls.join(" ")).not.toContain("proxy-ticket");
+    // A browser drops the one-use cookie of a call made with credentials "omit": this call keeps it, alone.
+    expect(kept).toEqual([`POST /sessions/${session.id}/takeover-requests/${request.id}/attach`]);
   });
 
+  it.each([["rejected", "Statut : refusée"], ["ended", "Statut : terminée"], ["expired", "Statut : expirée"], ["revoked", "Statut : révoquée"]])(
+    "says that a request is %s, and offers another one", async (status, said) => {
+      const request = {
+        id: "tak_" + "b".repeat(32), sessionId: session.id, adminUserId: "user_admin", requesterUserId: "user_requester",
+        protocol: "rdp", mode: "shared", status, consentMode: "explicit", justification: "Investigate production incident",
+        ticketReference: "INC-206", durationMinutes: 15,
+      };
+      renderControl(new Api(async (_input, init) => new Response(JSON.stringify(init?.method === "POST"
+        ? { challenge: "challenge-takeover", expires_in: 120, factors: ["totp"] } : { request }), { status: 200 })));
+      expect(await screen.findByText(said)).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Demander une prise en main" })).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Se connecter à la session" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Restituer le contrôle" })).toBeNull();
+      // The next request says nothing of the last one.
+      fireEvent.click(screen.getByRole("button", { name: "Demander une prise en main" }));
+      await screen.findByLabelText("Code de vérification");
+      expect(screen.queryByText(said)).toBeNull();
+    });
 });

@@ -318,6 +318,7 @@ func writeTakeoverError(w http.ResponseWriter, err error) {
 	case errors.Is(err, domain.ErrConflict), errors.Is(err, domain.ErrTakeoverConflict):
 		http.Error(w, "takeover request state conflict", http.StatusConflict)
 	default:
+		log.Printf("session-broker: takeover operation unavailable: %v", err) // the caller is not told why
 		http.Error(w, "takeover operation unavailable", http.StatusServiceUnavailable)
 	}
 }

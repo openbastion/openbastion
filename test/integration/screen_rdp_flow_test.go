@@ -292,8 +292,11 @@ type rdpScreenStack struct {
 	proxyOut  *syncBuffer
 	proxyOuts []*syncBuffer
 	brokers   []*mtlsProc
-	admin     *http.Client
-	authnURL  string
+	// proxies in the order of proxyOuts; recorder and auditService are what a takeover cannot do without.
+	proxies                []*mtlsProc
+	recorder, auditService *mtlsProc
+	admin                  *http.Client
+	authnURL               string
 }
 
 // startRDPScreenStack starts the services of the RDP flow for target, proxyEnv and gatewayEnv added
@@ -327,7 +330,7 @@ func startRDPScreenStack(t *testing.T, root, dsn string, target rdpStackTarget, 
 		return startMTLSService(t, root, bin(path, name), port, p, identity, env...)
 	}
 	start("./services/vault/password-vault/cmd/password-vault", "vault", "18881", mtls.PasswordVault, "SKIP_DEMO_SEED=1", "AUTHORIZATION_URL="+authzURL, "AUDIT_URL="+auditURL)
-	start("./services/recording-audit/audit-service/cmd/audit-service", "audit", "18882", mtls.AuditService)
+	auditService := start("./services/recording-audit/audit-service/cmd/audit-service", "audit", "18882", mtls.AuditService)
 	start("./services/access/authorization/cmd/authorization", "authz", "18883", mtls.Authorization)
 	mfaKey := testKMSKeyHex(t)
 	start("./services/access/authentication/cmd/authentication", "authn", "18887", mtls.Authentication, "SKIP_DEMO_SEED=1", "AUDIT_URL="+auditURL, "MFA_REQUIRED_ROLES=rdp-stepup", "MFA_SECRET_KEY_HEX="+mfaKey)
@@ -343,7 +346,7 @@ func startRDPScreenStack(t *testing.T, root, dsn string, target rdpStackTarget, 
 			"TARGET_TLS_ROOTS_FILE=" + rootsFile, "RDP_VNC_PROXY_PUBLIC_ENDPOINT=" + publicEndpoint, "RDP_ENABLED=true"}, proxyEnv...)
 	}
 	proxy := start("./services/proxy/rdp-vnc-proxy/cmd/rdp-vnc-proxy", "screen-proxy", "18885", mtls.RDPVNCProxy, proxySettings("127.0.0.1:18885")...)
-	proxyOuts := []*syncBuffer{proxy.out}
+	proxyOuts, proxies := []*syncBuffer{proxy.out}, []*mtlsProc{proxy}
 	screenProxyURLs := screenProxyURL
 	multiProxy := false
 	filteredBrokerEnv := make([]string, 0, len(brokerEnv))
@@ -357,7 +360,7 @@ func startRDPScreenStack(t *testing.T, root, dsn string, target rdpStackTarget, 
 	if multiProxy {
 		const secondProxyURL = "https://127.0.0.1:18896"
 		second := start("./services/proxy/rdp-vnc-proxy/cmd/rdp-vnc-proxy", "screen-proxy-second", "18896", mtls.RDPVNCProxy, proxySettings("127.0.0.1:18896")...)
-		proxyOuts = append(proxyOuts, second.out)
+		proxyOuts, proxies = append(proxyOuts, second.out), append(proxies, second)
 		screenProxyURLs += "," + secondProxyURL
 	}
 	start("./services/proxy/ssh-proxy/cmd/ssh-proxy", "ssh-proxy", "18886", mtls.SSHProxy, "SSH_PORT=18892", "VAULT_URL="+vaultURL, "AUDIT_URL="+auditURL, "RECORDER_URL="+commandURL, "RECORDING_POLICY=required")
@@ -378,21 +381,22 @@ func startRDPScreenStack(t *testing.T, root, dsn string, target rdpStackTarget, 
 	}
 	gateway := startService(t, root, bin("./services/access/api-gateway/cmd/api-gateway", "gateway"), "18888", append(gatewaySettings(brokerURL), gatewayEnv...)...)
 	haGatewayURL := ""
-	haBrokerLog, haGatewayLog := "", ""
+	// Read when the test fails, not now: they have said nothing yet.
+	haBrokerOut, haGatewayOut := &syncBuffer{}, &syncBuffer{}
 	if haReplicas {
 		const haBrokerURL = "https://127.0.0.1:18894"
 		haGatewayURL = "http://127.0.0.1:18895"
 		haBroker := start("./services/access/session-broker/cmd/session-broker", "broker-ha", "18894", mtls.SessionBroker, append(brokerSettings, filteredBrokerEnv...)...)
 		brokerProcesses = append(brokerProcesses, haBroker)
 		haGateway := startService(t, root, bin("./services/access/api-gateway/cmd/api-gateway", "gateway-ha"), "18895", append(gatewaySettings(haBrokerURL), gatewayEnv...)...)
-		haBrokerLog, haGatewayLog = haBroker.out.String(), haGateway.out.String()
+		haBrokerOut, haGatewayOut = haBroker.out, haGateway.out
 	}
 	t.Cleanup(func() {
 		if t.Failed() {
 			for i, out := range proxyOuts {
 				t.Logf("RDP/VNC proxy %d:\n%s", i+1, out.String())
 			}
-			t.Logf("video-recorder:\n%s\nsession-broker:\n%s\ngateway:\n%s\nHA session-broker:\n%s\nHA gateway:\n%s", video.out.String(), broker.out.String(), gateway.out.String(), haBrokerLog, haGatewayLog)
+			t.Logf("video-recorder:\n%s\nsession-broker:\n%s\ngateway:\n%s\nHA session-broker:\n%s\nHA gateway:\n%s", video.out.String(), broker.out.String(), gateway.out.String(), haBrokerOut.String(), haGatewayOut.String())
 		}
 	})
 
@@ -432,5 +436,5 @@ func startRDPScreenStack(t *testing.T, root, dsn string, target rdpStackTarget, 
 		t.Fatalf("pinning the RDP account: %d %s", status, raw)
 	}
 	stepUpToken, totpSecret, enrollmentStep := mfaStepUpToken(t, gatewayURL, authnURL, admin, "rdp-stepup", rdpStepUpPassword)
-	return &rdpScreenStack{proxyOut: proxy.out, proxyOuts: proxyOuts, brokers: brokerProcesses, gatewayURL: gatewayURL, haGatewayURL: haGatewayURL, haAPI: screenAPI{t: t, url: haGatewayURL}, store: store, stepUpToken: stepUpToken, totpSecret: totpSecret, enrollmentStep: enrollmentStep, api: api, audit: audit, adminToken: adminToken, operatorToken: operatorToken, auditorToken: auditorToken, admin: admin, authnURL: authnURL}
+	return &rdpScreenStack{proxies: proxies, recorder: video, auditService: auditService, proxyOut: proxy.out, proxyOuts: proxyOuts, brokers: brokerProcesses, gatewayURL: gatewayURL, haGatewayURL: haGatewayURL, haAPI: screenAPI{t: t, url: haGatewayURL}, store: store, stepUpToken: stepUpToken, totpSecret: totpSecret, enrollmentStep: enrollmentStep, api: api, audit: audit, adminToken: adminToken, operatorToken: operatorToken, auditorToken: auditorToken, admin: admin, authnURL: authnURL}
 }
