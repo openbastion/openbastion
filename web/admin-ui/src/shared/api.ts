@@ -150,6 +150,10 @@ export interface Account {
   browserSftpPolicy?: BrowserSFTPPolicy;
   // Exact destinations for local SSH forwarding (ADR-0204); empty by default.
   sshTunnelPolicy?: SSHTunnelPolicy;
+  // How the proxy opens an SSH target (ADR-0226): "certificate" has no stored secret. The line is
+  // what its target must hold; absent when the Vault has no authority.
+  sshAuthentication?: "password" | "certificate";
+  sshAuthorityLine?: string;
 }
 
 export interface BrowserSFTPPolicy {
