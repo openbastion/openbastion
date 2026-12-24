@@ -1,0 +1,120 @@
+# ADR-0227 — Le journal d'audit s'exporte en continu vers un collecteur SIEM, dans l'ordre, et une perte s'y voit
+
+**Statut** `Proposé` · 24 décembre 2026 · en attente de la décision du propriétaire du projet
+
+**Contexte** — GAP-019. Un SOC (l'équipe qui surveille la sécurité) ne reçoit d'OpenBastion que trois alertes par webhook (ADR-0045). Il ne peut pas rapprocher une session privilégiée de ce que voient ses autres outils.
+
+Relevé dans le code le 24 décembre 2026 :
+
+- `alert_outbox` pousse trois actions, 256 alertes au plus en attente, cinq tentatives, puis l'alerte est abandonnée. Convient à un rappel, pas à un journal.
+- `audit_events` est déjà une file durable et ordonnée : un numéro `seq` croissant, une seule instance qui écrit (ADR-0028), et chaque événement porte le hash du précédent.
+- L'archivage (ADR-0032) efface de la base les mois échus. Un export en retard perdrait sa source.
+- ADR-0212 a fixé la liste blanche de ce qui sort du journal, et retient le nom saisi à la connexion : on y trouve parfois un mot de passe.
+
+**Mesuré** par une sonde non livrée (TLS local, messages de 500 octets, 5 essais) : quand le récepteur se fige puis meurt après 100 messages traités, l'émetteur en a écrit de 526 à 535 **sans la moindre erreur**. Environ 430 messages sont perdus sans que personne le sache. C'est la limite connue de syslog sur TCP, TLS ou non : [aucun accusé de réception applicatif](https://rainer.gerhards.net/2008/04/on-unreliability-of-plain-tcp-syslog.html). L'analyse de décembre promettait « au moins une fois » avec syslog TLS : ce n'est pas tenable.
+
+Invariants touchés : ADR-0027 (clé de chaîne), ADR-0028 (instance unique, l'ancrage ne bloque pas l'audit), ADR-0032 (ordre de l'archivage), ADR-0045 (alertes), ADR-0212 (liste blanche), ADR-0230 (points distants).
+
+**Décision**
+
+1. **Un curseur, pas une file.** L'Audit Service relit `audit_events` après le dernier événement livré, dans l'ordre de `seq`. Une table `audit_export_cursor` garde, par export : le numéro du dernier message, l'identifiant et le hash de son événement, et la date. Aucun événement n'est recopié, et rien n'est ajouté à l'écriture d'un événement.
+2. **HTTPS, un lot à la fois.** `POST` en NDJSON (un objet JSON par ligne), 500 événements ou 1 Mio au plus. Le curseur n'avance que sur une réponse `2xx`. Tout le reste, `4xx` compris, est réessayé avec une attente qui double, de 1 à 60 s : **aucun événement n'est sauté**. Sur `413`, le lot est coupé en deux.
+3. **Au moins une fois, à l'identique.** Après une réponse perdue, les mêmes événements repartent avec les mêmes numéros et les mêmes octets par ligne. Le récepteur écarte un doublon par `(export, sequence)`.
+4. **Une perte se voit chez le récepteur.** Chaque ligne porte :
+   - `export`, le nom de la série, et `sequence`, qui se suit sans trou ;
+   - `hash` et `previousHash` de la chaîne d'audit : le `previousHash` d'une ligne est le `hash` de la précédente. L'attestation chaînée demandée par GAP-019 est donc la chaîne elle-même, sans seconde empreinte.
+5. **Un battement toutes les 60 s**, même sans événement : dernier numéro, dernier hash, heure, nombre d'événements en attente. Sans lui, une fin coupée ou un export arrêté ressemble à une nuit calme. **Le SIEM doit avoir une règle sur son absence** ; la documentation la donne.
+6. **Rien n'est envoyé sans être vérifié.** Avant l'envoi, le service recalcule le HMAC de chaque événement et son lien avec le dernier livré. Un écart arrête l'export sur le dernier événement sain ; il ne repart pas seul.
+7. **Liste blanche, celle d'ADR-0212 version 1** : identifiant, heure, acteur, action, résultat, type et identifiant de ressource, émetteur, et l'indication qu'une ressource est retenue. S'y ajoutent les champs du point 4 et `schemaVersion`. **Aucun détail**, ni motif, ticket, note ou adresse source. Tous les événements partent : filtrer ici romprait la suite, le tri se fait dans le SIEM.
+8. **Une panne ne bloque pas l'audit, mais elle bloque l'archivage**, comme au point 5 d'ADR-0230 : les événements s'écrivent, et aucun mois non livré ne quitte la base.
+9. **Une panne se dit.** Après 15 minutes sans livraison, un événement `audit.export_failing` entre dans la chaîne et part par le webhook d'ADR-0045, une fois par épisode, avec un code : `unreachable`, `refused` ou `chain_mismatch`. `audit.export_recovered` le clôt. Deux métriques donnent le retard, en événements et en secondes.
+   Les alertes d'ADR-0117 ne servent pas ici : chacune appartient à une session.
+10. **Configuration par l'environnement, pas par l'API.** Un seul export ; un collecteur (Vector, Fluent Bit, Logstash) le distribue s'il le faut.
+    - `AUDIT_EXPORT_URL` : `https`, ou `http` vers une adresse de bouclage ; jamais écrite dans un journal, sauf le schéma et l'hôte.
+    - `AUDIT_EXPORT_NAME` : le nom de la série. En changer ouvre une nouvelle série.
+    - `AUDIT_EXPORT_START` : `now` (défaut) ou `oldest`, lu seulement à l'ouverture d'une série.
+    - `AUDIT_EXPORT_CA_FILE`, facultatif. Le certificat est toujours vérifié, sans option pour s'en passer, et les redirections ne sont pas suivies.
+    - **Le service s'authentifie** par certificat client (`AUDIT_EXPORT_CERT_FILE` et `_KEY_FILE`) ou par jeton (`AUDIT_EXPORT_TOKEN_FILE`). L'un des deux est exigé : sinon, n'importe qui pourrait écrire de faux événements dans le SIEM.
+11. **Tout ou rien.** Sans configuration, rien ne change et le démarrage l'annonce. Une configuration partielle, mal formée, ou sans base PostgreSQL, est fatale.
+12. **Ouvrir, détourner ou couper l'export laisse une trace.** `audit.export_started` porte le nom et l'hôte, à l'ouverture d'une série et à chaque changement d'hôte. `audit.export_stopped` est écrit au premier démarrage sans configuration.
+13. **`audit-service verify-export`**, hors ligne et sans la clé de chaîne, prend les lignes rendues par le SIEM. Il vérifie la suite des numéros et des hash. Avec un accès PostgreSQL en lecture seule, il compare chaque hash à celui de la base : **une réécriture du passé par qui tient l'hôte de l'Audit Service s'y voit**.
+
+```mermaid
+sequenceDiagram
+    participant E as Service emetteur
+    participant A as Audit Service
+    participant D as PostgreSQL
+    participant C as Collecteur SIEM
+    E->>A: evenement
+    A->>D: evenement chaine (HMAC)
+    A-->>E: accepte, sans attendre le SIEM
+    A->>D: lire apres le curseur, 500 au plus
+    A->>A: verifier HMAC et lien
+    A->>C: POST NDJSON, numeros et hash
+    C-->>A: 2xx
+    A->>D: avancer le curseur
+    Note over A,C: battement toutes les 60 s
+    Note over A,D: un mois non livre ne quitte pas la base
+```
+
+**Qui est arrêté par quoi**
+
+| Situation | Sans cette décision | Avec |
+|---|---|---|
+| Le collecteur tombe une nuit | sans objet | reprise sans trou, alerte après 15 minutes |
+| Une ligne est effacée ou modifiée dans le SIEM | sans objet | trou de numéro ou hash rompu |
+| Quelqu'un réécrit la base sans la clé | vu par `verify-chain` | en plus, l'export s'arrête et le dit |
+| Quelqu'un avance le curseur en base | sans objet | le lien des hash se rompt chez le récepteur |
+| Qui tient l'hôte réécrit le passé | vu par les points distants (ADR-0230), s'ils sont activés | aussi vu par `verify-export` |
+| Qui tient l'hôte ment à partir de sa prise | non vu | **non vu** : il a la clé |
+| Un faux événement est envoyé au collecteur | sans objet | refusé sans certificat ou jeton |
+
+**Livraison en trois incréments**, chacun dans sa PR
+
+- (a) curseur, lots, vérification, reprise, archivage qui attend, traces et alertes ;
+- (b) `verify-export` ;
+- (c) guide d'exploitation, avec un collecteur réel éprouvé en CI et les règles SIEM à poser (battement absent, numéro manquant).
+
+**Vérifications exigées avant `Accepté, mis en œuvre`**
+
+- Processus réels, mTLS et PostgreSQL : collecteur arrêté, figé, qui répond `401`, `413`, `500`, ou qui perd sa réponse. Aucun trou, mêmes octets au renvoi.
+- `SIGKILL` avant et après chaque étape d'un envoi.
+- Événement modifié, effacé ou inséré en base, curseur avancé à la main : l'export s'arrête ou la rupture se voit.
+- Archivage dû alors que l'export est en retard : le mois reste, puis part après la livraison.
+- Certificat d'un autre nom, autorité inconnue, redirection : refusés. L'URL et le jeton n'apparaissent dans aucun journal.
+- Un mot de passe saisi comme nom de connexion n'apparaît dans aucune ligne.
+- Durées mesurées : délai entre l'écriture et la livraison, rattrapage de 100 000 événements, surcoût sur l'écriture. Mutations sur chaque garantie.
+
+**Conséquences**
+
+- (+) Rien n'est mesuré hors du contexte ci-dessus : non mis en œuvre.
+- (+) Bibliothèque standard seulement : aucune dépendance nouvelle.
+- (−) **Un `2xx` est cru.** Un collecteur qui répond avant d'avoir écrit perd ce qu'il tenait en mémoire ; le trou se voit, il ne se répare pas seul. Il faut le régler pour ne répondre qu'après écriture.
+- (−) **Un SIEM mort fait grossir la base** au-delà de la rétention voulue. Le seul remède est de le réparer, ou de couper l'export, ce qui laisse une trace.
+- (−) **Pas d'adresse source ni de nom de connexion refusé.** Une attaque par force brute se voit au nombre de refus, pas à son origine.
+- (−) Pas de syslog, de CEF ni d'OCSF en sortie : il faut un collecteur, un composant de plus à exploiter.
+- (−) Le SIEM reçoit des identifiants de personnes et l'activité de tous : sa lecture devient un droit sensible, hors du contrôle d'OpenBastion, comme la durée de conservation.
+- (−) L'acteur est un identifiant technique, pas un nom lisible.
+- (−) Rendre la base à une sauvegarde plus ancienne fait renvoyer des numéros déjà utilisés avec d'autres hash : le SIEM y voit une réécriture. Il faut alors ouvrir une nouvelle série.
+- (−) L'Audit Service gagne une sortie réseau, et reste en instance unique.
+
+**Alternatives envisagées**
+
+- **Une outbox par puits**, comme le proposait l'analyse : recopierait chaque événement pour une file que `audit_events` est déjà, et ajouterait une écriture à chaque événement.
+- **Des puits gérés par l'API** (`/audit/sinks`), même source : un administrateur de l'application pourrait détourner ou couper la copie qui sert à le surveiller, et le secret du puits passerait par le control plane.
+- **Syslog TLS dans l'Audit Service** : la perte silencieuse mesurée plus haut. Un collecteur local peut le produire, sous la responsabilité de qui le choisit.
+- **RELP**, un syslog avec accusés : répond au problème, mais demande d'écrire ou d'importer un protocole de plus pour ce que `2xx` donne déjà.
+- **OCSF ou CEF dès maintenant** : des dizaines d'actions à classer une à une dans un schéma externe qui change de version. Une erreur de classement serait trompeuse. Le collecteur peut traduire ; le format d'ici reste lisible et versionné.
+- **Sauter un lot refusé** : un export qui avance en perdant ne vaut rien comme preuve.
+- **Étendre le webhook d'ADR-0045 à toutes les actions** : il abandonne après cinq tentatives.
+- **Laisser le SIEM lire PostgreSQL** : donnerait à un tiers les détails et les noms saisis, et l'obligerait à connaître le schéma.
+
+**À décider par le propriétaire**
+
+| Question | Proposition |
+|---|---|
+| HTTPS seul, sans syslog TLS ? | oui ; syslog ne peut pas tenir « au moins une fois », et un collecteur local le produit |
+| JSON d'OpenBastion seul, sans CEF ni OCSF ? | oui ; à rouvrir si vous visez un SIEM précis |
+| Ne rien envoyer des détails, donc ni adresse source ni motif ? | oui pour commencer ; ajouter l'adresse serait une version 2 de la liste, décidée à part |
+| Un mois non livré reste-t-il en base, quitte à dépasser la rétention ? | oui ; sinon une panne longue ferait un trou définitif dans le SIEM |
+| Configuration par l'environnement, sans écran ni API ? | oui ; qui est surveillé ne doit pas pouvoir couper la copie |

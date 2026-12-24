@@ -107,7 +107,7 @@ Le diagramme est une vue conceptuelle des responsabilités. Les flèches ne cons
 | GAP-016 | ~~Journal d'audit non lisible depuis l'Admin UI~~ (fermé) | `/audit/events` est servi par la Gateway et lu par l'onglet Journal de l'Admin UI depuis le 23 décembre 2026 (ADR-0212) | Aucun | Mis en œuvre |
 | GAP-017 | Pas d'explication ni de simulation de décision | Le PDP rend allow/deny sans la politique décisive | Support et revue d'accès à l'aveugle | ADR-0225 proposé, en aval de GAP-006 |
 | GAP-018 | Mot de passe seul vers les cibles SSH | Pas de certificat signé par session | Secret statique à faire tourner | ADR-0226 proposé |
-| GAP-019 | Pas d'export SIEM général | Outbox limitée aux webhooks d'alerte | Corrélation impossible, perte non détectable côté SIEM | ADR-0227 proposé |
+| GAP-019 | Pas d'export SIEM général | Outbox limitée aux webhooks d'alerte | Corrélation impossible, perte non détectable côté SIEM | [ADR-0227](../adr/0227-le-journal-d-audit-s-exporte-vers-un-siem-dans-l-ordre-et-une-perte-s-y-voit.md) proposé |
 | GAP-020 | Pas de politique de commande | Commandes enregistrées et cherchables, ni filtrées ni mises en revue | Aucun frein aux commandes destructives, pas de quatre yeux | ADR-0228 proposé |
 | GAP-021 | Utilisateurs gérés par la CLI seulement | `user disable`, `enable` et `set-roles` livrés (ADR-0229 (a)) : refus à chaque connexion et à chaque requête. Annuaires LDAP et AD relus toutes les 15 minutes (ADR-0229 (b)). Routes publiques, droit par rôle, second facteur et code d'activation (ADR-0229 (c)). Écran de l'Admin UI (ADR-0229 (d)). Le mapping des groupes vers les rôles existe (`role_map_file`), contrairement à la première version de cette ligne | Un groupe retiré chez un fournisseur OIDC n'a d'effet qu'à la connexion suivante | [ADR-0229](../adr/0229-un-utilisateur-se-desactive-et-ses-roles-se-reverifient-tant-que-son-jeton-vit.md) accepté et livré ; complète GAP-010 |
 
@@ -253,7 +253,7 @@ Les lots sont une proposition de séquencement et ne changent aucun jalon exista
 
 ## 8. Compléments du 22 décembre 2026 : propositions d'ADR
 
-Ces propositions résultent d'une seconde lecture des neuf dépôts, à des commits fixés (voir [`2026-12-reference-audit.md`](2026-12-reference-audit.md), section 10), confrontée au `main` du 22 décembre 2026. Les numéros d'origine (0221 à 0229) ont été décalés d'un rang le même jour, ADR-0221 étant pris par la restauration vidéo. **[ADR-0222](../adr/0222-toute-connexion-vers-une-cible-passe-par-une-garde-d-adresse-commune.md) et [ADR-0223](../adr/0223-une-session-ouverte-est-reevaluee-et-coupee-quand-son-droit-disparait.md) ont été acceptés par le propriétaire le 22 décembre 2026** ; ADR-0224 a été accepté le 23 décembre 2026 ; ADR-0230 et ADR-0229 ont été acceptés le même jour ; l'état de chacun est dans son fichier ; les numéros 0225 à 0228 restent provisoires. Un ADR proposé n'autorise aucune implémentation.
+Ces propositions résultent d'une seconde lecture des neuf dépôts, à des commits fixés (voir [`2026-12-reference-audit.md`](2026-12-reference-audit.md), section 10), confrontée au `main` du 22 décembre 2026. Les numéros d'origine (0221 à 0229) ont été décalés d'un rang le même jour, ADR-0221 étant pris par la restauration vidéo. **[ADR-0222](../adr/0222-toute-connexion-vers-une-cible-passe-par-une-garde-d-adresse-commune.md) et [ADR-0223](../adr/0223-une-session-ouverte-est-reevaluee-et-coupee-quand-son-droit-disparait.md) ont été acceptés par le propriétaire le 22 décembre 2026** ; ADR-0224 a été accepté le 23 décembre 2026 ; ADR-0230 et ADR-0229 ont été acceptés le même jour ; l'état de chacun est dans son fichier ; ADR-0227 a été rédigé le 24 décembre 2026 et attend une décision ; les numéros 0225, 0226 et 0228 restent provisoires. Un ADR proposé n'autorise aucune implémentation.
 
 ```mermaid
 flowchart LR
@@ -306,9 +306,11 @@ L'ADR fait foi. Par rapport à ce qui était proposé ici :
 - **Décision.** Un compte peut être de type `ssh-certificate`. Le proxy génère une paire Ed25519 en mémoire protégée (ADR-0115). Le Vault fait signer la clé publique par le moteur SSH d'OpenBao, avec le principal du compte et une durée au plus égale au minimum de la session restante et de 5 minutes. La clé privée ne quitte jamais le proxy (ADR-0003). L'épinglage de la clé d'hôte reste obligatoire.
 - **Référence.** Werbot, Warpgate, JumpServer, BastionOS.
 
-### ADR-0227 (proposé) — L'audit s'exporte vers des puits SIEM, dans l'ordre, au moins une fois, avec attestation chaînée
+### [ADR-0227](../adr/0227-le-journal-d-audit-s-exporte-vers-un-siem-dans-l-ordre-et-une-perte-s-y-voit.md) (proposé, rédigé le 24 décembre 2026) — Le journal d'audit s'exporte en continu vers un collecteur SIEM, dans l'ordre, et une perte s'y voit
 
-- **Décision.** Puits syslog TLS (RFC 5424 sur RFC 5425, certificat vérifié) ou HTTPS. Formats CEF et OCSF. Une outbox par puits garantit l'ordre ; chaque message porte sa séquence dans le puits et l'empreinte du précédent, pour qu'une perte soit détectable côté SIEM. Un puits en échec ne bloque jamais le service : il lève une alerte durable (ADR-0117) et alimente un compteur de retard.
+- **Contexte.** GAP-019. La rédaction a montré que syslog sur TLS perd des messages sans erreur quand le récepteur meurt : « au moins une fois » n'y est pas tenable.
+- **Décision proposée.** Un curseur sur `audit_events`, des lots NDJSON en HTTPS, le numéro et le hash de la chaîne sur chaque ligne, un battement toutes les 60 s, un mois non livré qui reste en base.
+- **Écarts de l'ADR rédigé.** Pas d'outbox par puits, pas de syslog, de CEF ni d'OCSF dans le service, pas de route `/audit/sinks` ; l'alerte passe par ADR-0045, car celles d'ADR-0117 appartiennent à une session.
 - **Référence.** Werbot (`audit/export`), JumpServer.
 
 ### ADR-0228 (proposé) — Les politiques de commande sont une aide à l'audit appliquée par le proxy ; une commande illisible est refusée
