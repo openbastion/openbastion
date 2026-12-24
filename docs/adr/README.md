@@ -14,7 +14,7 @@ Les ADR sont regroupés par domaine. Dans chaque domaine, ils sont rangés dans 
 |---|---|---|
 | 1 | [Fondations du code](#1-fondations-du-code) | 7 |
 | 2 | [Communication entre services](#2-communication-entre-services) | 4 |
-| 3 | [Invariants de sécurité transverses](#3-invariants-de-sécurité-transverses) | 6 |
+| 3 | [Invariants de sécurité transverses](#3-invariants-de-sécurité-transverses) | 7 |
 | 4 | [Identité et authentification](#4-identité-et-authentification) | 20 |
 | 5 | [Coffre, secrets et confiance dans les cibles](#5-coffre-secrets-et-confiance-dans-les-cibles) | 15 |
 | 6 | [Sessions : cycle de vie et contrôle](#6-sessions--cycle-de-vie-et-contrôle) | 15 |
@@ -69,6 +69,7 @@ Les règles que tout le reste respecte : secrets, enregistrement, refus.
 | 4 | [ADR-0043](0043-aucune-route-publique-ne-rend-le-texte-d-une-erreur-interne.md) | Aucune route publique ne rend le texte d'une erreur interne ; une session ne se crée que sur un compte qui existe et dont la clé est épinglée | Accepté |
 | 5 | [ADR-0114](0114-les-politiques-authorization-portent-sur-la-ressource-et-l-action.md) | Les politiques Authorization portent sur la ressource et l’action | Accepté |
 | 6 | [ADR-0115](0115-reduire-la-vie-des-secrets-en-memoire-et-interdire-les-core-dumps.md) | Réduire la durée de vie des secrets en mémoire et interdire les core dumps | Accepté |
+| 7 | [ADR-0225](0225-une-decision-s-explique-et-une-politique-s-essaie-avant-d-etre-creee.md) | Une décision d'accès s'explique, et une politique s'essaie avant d'être créée | Accepté |
 
 ### 4. Identité et authentification
 
@@ -623,6 +624,7 @@ Dans l'ordre des numéros, c'est-à-dire l'ordre où les décisions ont été pr
 | [ADR-0222](0222-toute-connexion-vers-une-cible-passe-par-une-garde-d-adresse-commune.md) | Toute connexion vers une cible passe par une garde d'adresse commune, appliquée après la résolution | Accepté, mis en œuvre | Coffre, secrets et confiance dans les cibles |
 | [ADR-0223](0223-une-session-ouverte-est-reevaluee-et-coupee-quand-son-droit-disparait.md) | Une session ouverte est réévaluée, et coupée quand le droit qui l'a ouverte disparaît | Accepté, mis en œuvre | Sessions : cycle de vie et contrôle |
 | [ADR-0224](0224-plusieurs-sessions-actives-se-terminent-en-un-geste-avec-un-motif.md) | Plusieurs sessions actives se terminent en un geste, avec un motif et un résultat par session | Accepté, mis en œuvre | Sessions : cycle de vie et contrôle |
+| [ADR-0225](0225-une-decision-s-explique-et-une-politique-s-essaie-avant-d-etre-creee.md) | Une décision d'accès s'explique, et une politique s'essaie avant d'être créée | Accepté | Invariants de sécurité transverses |
 | [ADR-0226](0226-une-session-ssh-s-ouvre-avec-un-certificat-ephemere-propre-au-compte.md) | Une session SSH peut s'ouvrir avec un certificat éphémère, propre au compte, à la place d'un mot de passe | Accepté | Coffre, secrets et confiance dans les cibles |
 | [ADR-0227](0227-le-journal-d-audit-s-exporte-vers-un-siem-dans-l-ordre-et-une-perte-s-y-voit.md) | Le journal d'audit s'exporte en continu vers un collecteur SIEM, dans l'ordre, et une perte s'y voit | Accepté, mis en œuvre | Chaîne d'audit |
 | [ADR-0229](0229-un-utilisateur-se-desactive-et-ses-roles-se-reverifient-tant-que-son-jeton-vit.md) | Un utilisateur se crée, change de rôles et se désactive par l'API publique ; un compte désactivé n'entre plus, et ses rôles se revérifient tant que son jeton vit | Accepté, mis en œuvre | Identité et authentification |
