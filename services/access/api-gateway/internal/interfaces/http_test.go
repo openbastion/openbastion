@@ -1016,6 +1016,51 @@ func TestHandleVaultAccountItem_SetSSHTunnelPolicyTakesOnlyDestinationList(t *te
 	}
 }
 
+// ADR-0226: the conversion erases a password; the Gateway passes the two words of the client as they
+// are, never one it did not say, with the identity of the token.
+func TestHandleVaultAccountItem_ConversionPassesTheConfirmationAndTheVerifiedIdentity(t *testing.T) {
+	const validToken = "tok-admin"
+	authSrv := newFakeTokenVerifierServer(t, validToken, "user_admin", "admin1", []string{"operator"})
+	defer authSrv.Close()
+	broker := newCapturingSessionBroker(t)
+	defer broker.srv.Close()
+	vault := newCapturingVault(t)
+	defer vault.srv.Close()
+	gw := newTestGateway(t, authSrv.URL, broker.srv.URL, vault.srv.URL, "")
+	send := func(method, path, token, body string) int {
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+token)
+		rec := httptest.NewRecorder()
+		gw.Routes().ServeHTTP(rec, req)
+		return rec.Code
+	}
+	const path, yes = "/vault/accounts/acc1/ssh-authentication", `{"sshAuthentication":"certificate","eraseStoredPassword":true}`
+	for name, c := range map[string]struct {
+		method, path, token, body string
+		want                      int
+	}{
+		"no token":         {http.MethodPut, path, "nope", yes, http.StatusUnauthorized},
+		"another method":   {http.MethodPost, path, validToken, yes, http.StatusMethodNotAllowed},
+		"a nested path":    {http.MethodPut, "/vault/accounts/a/b/ssh-authentication", validToken, yes, http.StatusNotFound},
+		"nothing asked":    {http.MethodPut, path, validToken, `{}`, http.StatusBadRequest},
+		"a chosen actor":   {http.MethodPut, path, validToken, `{"sshAuthentication":"certificate","eraseStoredPassword":true,"actorRoles":["vault-admin"]}`, http.StatusBadRequest},
+		"a word not a yes": {http.MethodPut, path, validToken, `{"sshAuthentication":"certificate","eraseStoredPassword":1}`, http.StatusBadRequest},
+	} {
+		if got := send(c.method, c.path, c.token, c.body); got != c.want || vault.lastPinPath != "" {
+			t.Fatalf("%s: %d, want %d; forwarded %q", name, got, c.want, vault.lastPinPath)
+		}
+	}
+	for body, erase := range map[string]bool{`{"sshAuthentication":"certificate"}`: false, yes: true} {
+		if got := send(http.MethodPut, path, validToken, body); got != http.StatusOK || vault.lastPinPath != "/vault/v1/accounts/acc1/ssh-authentication" {
+			t.Fatalf("%d forwarded to %q", got, vault.lastPinPath)
+		}
+		roles, _ := vault.lastPin["actorRoles"].([]any)
+		if vault.lastPin["eraseStoredPassword"] != erase || vault.lastPin["sshAuthentication"] != "certificate" || vault.lastPin["actorId"] != "user_admin" || len(roles) != 1 || roles[0] != "operator" {
+			t.Fatalf("forwarded %v", vault.lastPin)
+		}
+	}
+}
+
 func TestHandleVaultAccountItem_ShadowPolicyInjectsVerifiedIdentity(t *testing.T) {
 	const validToken = "tok-admin"
 	authSrv := newFakeTokenVerifierServer(t, validToken, "user_admin", "admin1", []string{"vault-admin"})

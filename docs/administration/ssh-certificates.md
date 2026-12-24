@@ -39,6 +39,36 @@ Un compte SSH peut s'ouvrir avec un certificat signé pour chaque session, valab
 
 Pour plusieurs comptes OpenBastion sur le même utilisateur Unix, mettez une ligne par compte dans le même fichier.
 
+## Convertir un compte à mot de passe
+
+La conversion **efface du Vault le mot de passe du compte et toutes ses anciennes versions. C'est irréversible** : pour revenir en arrière, il faut enregistrer un nouveau compte avec un nouveau mot de passe. Dans cet ordre, le service ne s'interrompt pas :
+
+1. **Installez la ligne sur la cible** comme à l'étape 3 ci-dessus, mais **sans `AuthenticationMethods publickey`** : le mot de passe doit encore marcher. La ligne est dans l'Admin UI, bouton `Passer en certificat` du compte, ou dans `sshAuthorityLine` par l'API.
+2. **Convertissez** : cochez les deux cases, puis `Effacer et passer en certificat`. Par l'API :
+
+   ```sh
+   curl -X PUT https://bastion.example.com/api/v1/vault/accounts/acc_web1/ssh-authentication \
+     -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
+     -d '{"sshAuthentication": "certificate", "eraseStoredPassword": true}'
+   ```
+
+3. **Ouvrez une session** depuis OpenBastion.
+4. **Coupez les mots de passe sur la cible** en ajoutant `AuthenticationMethods publickey`, puis `sshd -t` et rechargez. **Tant que ce n'est pas fait, l'ancien mot de passe ouvre toujours la cible** à qui le connaît : OpenBastion ne touche pas à la cible.
+
+L'identité de l'administrateur est écrite dans l'audit avant l'effacement (`vault.ssh_authentication_set`) ; un refus de droit l'est aussi. Il faut la permission `vault:account:ssh-authentication` sur `vault:account-admin:<compte>` : **ajoutez-la à vos politiques**, aucune politique existante limitée à une action ne la contient.
+
+Avant d'effacer, le Vault fait signer un certificat d'essai pour ce compte. Rien n'est effacé si l'autorité ou l'audit ne répond pas (`503`), ni dans ces cas :
+
+| Réponse | Cause | Que faire |
+|---|---|---|
+| `409`, rotation en cours | Une rotation n'est pas terminée, ou n'a pas pu être vérifiée. | Relancez `Renouveler le secret`, qui la règle, puis convertissez. Si la cible ne prend plus aucun des deux mots de passe, enregistrez un nouveau compte. |
+| `409`, compte de réconciliation | Un autre compte tourne avec le mot de passe de celui-ci. | Convertissez ou désactivez d'abord cet autre compte : son compte de réconciliation ne se change pas par l'API. |
+| `409`, pas de clé d'hôte | La cible n'est pas épinglée. | Épinglez sa clé d'hôte. |
+| `400` | Confirmation absente, compte VNC ou RDP, ou identifiant hors de `[A-Za-z0-9_-]{1,64}`. | Pour l'identifiant, enregistrez un nouveau compte. |
+| `501` | Le Vault n'a pas d'autorité (`SSH_CA_*`). | [La configurer](../security/key-management.md#lautorité-des-certificats-ssh-adr-0226). |
+
+La rotation planifiée, la rotation due et le compte de réconciliation du compte sont retirés avec le mot de passe. Les sessions ouvertes continuent. **Les sauvegardes de la base faites avant la conversion gardent le mot de passe, chiffré**, jusqu'à leur propre expiration : c'est une raison de plus de le couper sur la cible.
+
 ## Ce qu'il ne faut pas faire
 
 - **`TrustedUserCAKeys`** : la cible accepterait un certificat au nom de l'utilisateur Unix, et un seul certificat `root` ouvrirait toutes ces cibles.
@@ -62,7 +92,7 @@ Désactivez le compte dans OpenBastion, puis retirez sa ligne de la cible. La d�
 
 ## Ce qu'il faut surveiller
 
-- **L'audit d'OpenBao**, à activer (`bao audit enable`) : chaque signature y est. Une signature sans `vault.ssh_certificate_issued` à la même heure dans OpenBastion a été demandée par un autre que le Vault, sauf celle nommée `startup-probe`, faite à chaque démarrage du Vault.
+- **L'audit d'OpenBao**, à activer (`bao audit enable`) : chaque signature y est. Une signature sans `vault.ssh_certificate_issued` à la même heure dans OpenBastion a été demandée par un autre que le Vault, sauf celles nommées `startup-probe`, faite à chaque démarrage du Vault, et `conversion-probe`, faite avant chaque conversion d'un compte.
 - **`vault.ssh_certificate_issued` en échec** : OpenBao ne répond pas, ou a rendu autre chose que ce qui était demandé. Le journal du Vault dit lequel.
 
 ## Quand une session ne s'ouvre pas
@@ -79,5 +109,6 @@ Désactivez le compte dans OpenBastion, puis retirez sa ligne de la cible. La d�
 ## Limites
 
 - OpenBastion n'installe pas la ligne sur la cible.
-- Un compte à mot de passe existant ne se convertit pas encore : enregistrez un second compte, puis désactivez le premier.
+- La conversion ne vérifie pas que la ligne est sur la cible : c'est vous qui le dites. Si elle manque, les sessions échouent jusqu'à ce que vous l'installiez.
+- Pas de retour d'un certificat à un mot de passe sur le même compte.
 - L'injection d'un secret dans la session répond `409` : ce compte n'en a pas.
