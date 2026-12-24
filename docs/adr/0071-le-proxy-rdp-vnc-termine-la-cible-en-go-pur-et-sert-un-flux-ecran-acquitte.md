@@ -1883,17 +1883,22 @@ Le drapeau `KBDFLAGS_EXTENDED` est donc bien transmis et lu. Seule la touche Win
 
 **Prouvé contre Windows** (run 49789890708, PR #519) : sur les 5 cibles de la matrice, 0 erreur 36 avant le logon et 0 événement 36 sur EvLogon ; avant le changement, ces erreurs touchaient 12 jobs sur 16. `Reactivation` passe à la première tentative sur les 5 cibles. Ce n'est qu'un run : le nouvel essai reste (NOTES_SANDBOX, 16 décembre 2026).
 
-## 2026-12-24 — Le créneau « currently busy », côté isolation : aucune connexion ne quitte un logon
+## 2026-12-24 — Le créneau « currently busy » : l'ordre du job tenu par un test
 
-**Constaté** : depuis le passage au service Windows préinstallé, l'isolation tourne juste après la disponibilité de Windows, et la déconnexion destructive en dernier. Dans les 19 journaux `LocalSessionManager` lisibles (runs 51408966972, 51518987736, 51534768542 et 51555519160, 23 et 24 décembre), aucun événement 36 sur EvLogon. Dans 16 journaux de jobs (11 sur 2019), `Reactivation` passe à la première tentative. Une marge étroite subsiste toutefois sur 2019 :
-- Le clone 2022 démarre avec la session de l'utilisateur déjà ouverte : l'isolation n'y rencontre aucun logon neuf.
-- Le clone 2019 n'en a pas. Sa première connexion est celle, brève, de `MouseXSlowPath` : 0,59 à 1,43 s, et 2,17 s une fois (run 51430237400). Windows commence le logon 0,92 à 2,41 s après une connexion (arbitrage, événement 41, mesuré sur celle de `Reactivation`).
-- La marge mesurée n'est que de 0,3 à 1 s. Un runner plus lent ferait quitter à `MouseXSlowPath` le premier logon du clone, exactement le scénario du 16 décembre.
+**Constaté** : depuis le passage au service Windows préinstallé, l'isolation tourne juste après la disponibilité de Windows, et la déconnexion destructive en dernier. Dans les 19 journaux `LocalSessionManager` lisibles (runs 51408966972, 51518987736, 51534768542 et 51555519160, 23 et 24 décembre), aucun événement 36 sur EvLogon. Dans 16 journaux de jobs (11 sur 2019), `Reactivation` passe à la première tentative.
+- Les clones « none », 2019 comme 2022, démarrent sans session : le premier logon est celui de `Reactivation`, 5,7 à 8,7 s après son début (après la pause `windowsSettle`).
+- Les connexions brèves de `MouseXSlowPath` et `MouseRelativeFastAndSlowPath` ne lisent plus le flux après la Finalization. Aucune n'a déclenché de logon : 38 connexions, jusqu'à 6,69 s, aucun arbitrage (événement 41).
 
-**Décidé** : aucune connexion de l'isolation ne se ferme avant que Windows ait notifié le logon. `MouseXSlowPath` et `MouseRelativeFastAndSlowPath` attendent cette notification (`awaitLogon`, lue par `ReadBitmapUpdate`, 2 min au plus) avant d'envoyer leurs entrées. Une notification absente, un flux qui s'arrête ou une limite épuisée sont des échecs. Leurs entrées vont désormais au bureau de l'utilisateur. Un test hermétique tient aussi l'ordre du job `windows-runtime` (`TestWindowsRDPWorkflowIsolatesFirstAndLogsOffLast`). Parmi les étapes qui se connectent à Windows, l'isolation suit immédiatement la disponibilité, et la déconnexion destructive vient en dernier. Le nouvel essai de `Reactivation` reste, en filet.
+**Essayé, puis retiré** : faire attendre aux deux tests brefs la notification de logon avant de fermer. La CI de la PR #650 (run 51606028910, Windows Server 2022 en 16 bpp) l'a réfuté :
+- Lire le flux fait avancer Windows jusqu'au logon : arbitrage et logon (événements 41 et 21) 1,4 s après la connexion.
+- La notification arrive avec l'événement 21, avant le démarrage du shell (22). Fermer à ce moment fait fermer la session par Windows (23).
+- `MouseRelativeFastAndSlowPath` refait un logon sans shell. `Reactivation` reprend cette session, et Windows la ferme (Set Error Info 0xC, déconnexion par l'utilisateur). Le test échoue ; `Reconnect` obtient une session neuve.
+- **La notification de logon ne dit pas que le logon est fini.** Un client qui ferme juste après quitte le logon au milieu.
 
-**Prouvé sans Windows** :
-- `TestAwaitLogon` (5 cas) et `TestAwaitLogonReturnsAtOnceWhenAlreadyNotified` sont rouges contre une attente qui ne lit rien ; 5 mutations sont rouges : une seule lecture, une limite que la lecture ignore, une erreur de flux acceptée, une limite épuisée acceptée, aucune limite.
-- `TestWindowsSessionOrderRefusesTheOrdersThatLetWindowsHoldTheSession` refuse 7 ordres : celui du 16 décembre, un parcours entre la disponibilité et l'isolation, l'isolation avant la disponibilité, un parcours après la déconnexion, et l'étape d'isolation, l'étape de déconnexion ou le job absents. Il est rouge contre une règle qui accepte tout. 4 mutations sont rouges : chacune des trois vérifications retirée, et `make test-rdp-windows` oublié par la classification (`TestReachesWindows`).
+**Décidé** : un test hermétique tient l'ordre du job `windows-runtime` (`TestWindowsRDPWorkflowIsolatesFirstAndLogsOffLast`). Parmi les étapes qui se connectent à Windows, l'isolation suit immédiatement la disponibilité, et la déconnexion destructive vient en dernier. Les tests brefs restent tels quels. Le nouvel essai de `Reactivation` reste, en filet.
 
-**Limite** : l'attente du logon n'est éprouvée contre Windows que par la CI de cette PR. L'étape « What Windows logged », qui comptait les événements 36 à chaque run, a disparu avec la migration : les compteurs se lisent dans le journal `LocalSessionManager` de l'artefact.
+**Prouvé sans Windows** : `TestWindowsSessionOrderRefusesTheOrdersThatLetWindowsHoldTheSession` refuse 7 ordres : celui du 16 décembre, un parcours entre la disponibilité et l'isolation, l'isolation avant la disponibilité, un parcours après la déconnexion, et l'étape d'isolation, l'étape de déconnexion ou le job absents. Il est rouge contre une règle qui accepte tout. 4 mutations sont rouges : chacune des trois vérifications retirée, et `make test-rdp-windows` oublié par la classification (`TestReachesWindows`).
+
+**Limites** :
+- `ExtendedMouseButtons` (#519) attend la même notification, puis clique et ferme. Sur une session neuve, il pourrait donc encore fermer avant le shell. Aujourd'hui il arrive sur une session déjà ouverte, que l'ordre tenu ici garantit.
+- L'étape « What Windows logged », qui comptait les événements 36 à chaque run, a disparu avec la migration : les compteurs se lisent dans le journal `LocalSessionManager` de l'artefact.

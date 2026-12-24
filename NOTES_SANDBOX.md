@@ -8141,11 +8141,16 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Sans Docker**, `OPENBASTION_VECTOR_BIN=<binaire>` lance le même test. C'est ainsi qu'il a tourné ici ; la version Docker ne tourne qu'en CI (job PostgreSQL).
 - **Limites** : Vector n'appelle pas `fsync` avant de répondre ; l'envoi vers un vrai SIEM n'est pas éprouvé ; les règles sont à traduire.
 
-## 24 décembre 2026 — Le créneau « currently busy » : aucune connexion d'isolation ne quitte un logon (ADR-0071)
+## 24 décembre 2026 — Le créneau « currently busy » : l'ordre du job tenu par un test (ADR-0071)
 
-- **Relu** (le « reste » du backlog) : depuis le service Windows préinstallé, l'isolation passe juste après la disponibilité et la déconnexion destructive en dernier. Sur 19 journaux `LocalSessionManager` lisibles (4 runs des 23 et 24 décembre), 0 événement 36 sur EvLogon. Sur 16 journaux de jobs (11 sur 2019), `Reactivation` passe à la première tentative : 0 « trying again ».
-- **Trouvé** : une marge étroite sur 2019. Le clone 2022 démarre avec la session déjà ouverte. Le clone 2019 non : sa première connexion est celle de `MouseXSlowPath`, 0,59 à 1,43 s (2,17 s une fois), alors que Windows commence le logon 0,92 à 2,41 s après une connexion. La marge n'est que de 0,3 à 1 s : un runner plus lent referait le scénario du 16 décembre.
-- **Corrigé à la source** : les deux tests brefs attendent la notification de logon (`awaitLogon`, `pkg/rdp/mcs_windows_logon_wait_test.go`, 2 min au plus) avant d'envoyer leurs entrées et de fermer. Un test hermétique tient l'ordre du job : l'isolation juste après la disponibilité, la déconnexion en dernier (`test/integration/windows_rdp_session_order_test.go`).
-- **Prouvé sans Windows** : tests rouges d'abord. 5 mutations de l'attente et 4 de la règle d'ordre, toutes rouges.
-- **Choix renversables** : la limite de 2 min ; l'attente placée dans chaque test bref plutôt que dans la séquence de connexion (`sequenceSteps` reste celle du codec) ; le nouvel essai de `Reactivation` gardé en filet.
-- **Limites** : l'attente du logon n'a pas encore tourné contre Windows, seulement en CI de cette PR. L'étape « What Windows logged » a disparu avec la migration : les compteurs ne sont plus imprimés à chaque run, seul l'artefact garde le journal. Les artefacts de 7 des 11 runs relus sont sur des hôtes de stockage que ce sandbox n'atteint pas.
+- **Relu** (le « reste » du backlog) : 0 événement 36 sur EvLogon dans 19 journaux `LocalSessionManager` (4 runs des 23 et 24 décembre). 0 « trying again » de `Reactivation` dans 16 jobs, dont 11 sur 2019.
+- **Mesuré** : les clones « none », 2019 comme 2022, démarrent sans session, et le premier logon est celui de `Reactivation`. Les connexions brèves de `MouseX*`, qui ne lisent pas le flux après la Finalization, n'ont jamais déclenché de logon : 38 connexions, jusqu'à 6,69 s.
+- **Essayé, puis retiré** : faire attendre la notification de logon aux tests brefs. La CI de #650 l'a réfuté (run 51606028910, 2022 en 16 bpp) :
+  - lire le flux déclenche le logon ;
+  - la notification arrive avec l'événement 21, avant le shell (22) ;
+  - fermer à ce moment fait fermer la session par Windows (23) ;
+  - `Reactivation` reprend ensuite une session à moitié ouverte, que Windows ferme (0xC).
+  Leçon : la notification de logon ne dit pas que le logon est fini.
+- **Livré** : `test/integration/windows_rdp_session_order_test.go` tient l'ordre du job : l'isolation juste après la disponibilité, la déconnexion destructive en dernier. Test rouge d'abord ; 7 ordres refusés ; 4 mutations rouges.
+- **Corrigé dans cette PR** : une mesure fausse de mon premier commit. Mon outil ne lisait pas le format `Event[n]` sans deux-points, et j'en avais conclu que les clones 2022 démarraient avec une session ouverte.
+- **Limites** : `ExtendedMouseButtons` (#519) attend la même notification puis ferme ; sur une session neuve, il pourrait fermer avant le shell. L'étape « What Windows logged » a disparu avec la migration. Les artefacts de 7 des 11 runs relus sont sur des hôtes de stockage que ce sandbox n'atteint pas.
