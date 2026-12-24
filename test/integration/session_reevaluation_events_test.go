@@ -85,11 +85,10 @@ func TestSessionReevaluation_AChangeOfAccessIsToldToTheBroker_OverMutualTLS(t *t
 	brokerEnv := []string{"DATABASE_URL=" + dsn, "AUTHORIZATION_URL=" + authzURL, "AUTHENTICATION_URL=" + authnURL, "VAULT_URL=" + vaultURL,
 		"AUDIT_URL=" + auditURL, "SSH_PROXY_URL=" + proxy.URL}
 	brokerA := startMTLSService(t, root, brokerBin, "20335", p, mtls.SessionBroker, brokerEnv...)
-	const empty = `TRUNCATE session_reevaluations, session_reevaluation_requests, session_shadow_requests, session_shadow_budgets, session_workflow_outbox, sessions`
-	if _, err := db.Exec(empty); err != nil {
+	if _, err := db.Exec(emptySessions); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _, _ = db.Exec(empty) })
+	t.Cleanup(func() { _, _ = db.Exec(emptySessions) })
 	brokerB := startMTLSService(t, root, brokerBin, "20336", p, mtls.SessionBroker, brokerEnv...)
 	gateway := startService(t, root, gatewayBin, "20337", p.env(mtls.APIGateway, "AUTHENTICATION_URL="+authnURL, "SESSION_BROKER_URL="+brokerAURL, "CLIENT_LOGIN_BURST=100")...)
 

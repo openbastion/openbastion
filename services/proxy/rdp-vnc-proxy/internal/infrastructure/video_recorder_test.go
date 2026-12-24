@@ -27,16 +27,28 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
+type videoRecorderTestAudit struct {
+	events []proxycore.ScreenInputEvidence
+	err    error
+}
+
+func (a *videoRecorderTestAudit) AuditScreenInput(_ context.Context, evidence proxycore.ScreenInputEvidence) error {
+	a.events = append(a.events, evidence)
+	return a.err
+}
+
 type videoRecorderTestServer struct {
 	recordingv1.UnimplementedVideoRecordingServer
-	mu        sync.Mutex
-	ready     bool
-	ackOffset int64
-	frames    []uint64
-	codecs    []string
-	data      [][]byte
-	complete  bool
-	events    []*recordingv1.RecordVideoEventRequest
+	mu                  sync.Mutex
+	ready               bool
+	ackOffset           int64
+	frames              []uint64
+	codecs              []string
+	data                [][]byte
+	complete            bool
+	events              []*recordingv1.RecordVideoEventRequest
+	streamErr           error
+	streamErrAfterFrame error
 }
 
 func (s *videoRecorderTestServer) CheckReadiness(context.Context, *recordingv1.CheckVideoRecorderReadinessRequest) (*recordingv1.CheckVideoRecorderReadinessResponse, error) {
@@ -53,6 +65,9 @@ func (s *videoRecorderTestServer) RecordVideoEvent(_ context.Context, request *r
 }
 
 func (s *videoRecorderTestServer) StreamVideoSegments(stream grpc.BidiStreamingServer[recordingv1.VideoSegment, recordingv1.VideoSegmentAck]) error {
+	if s.streamErr != nil {
+		return s.streamErr
+	}
 	var sessionID string
 	var through int64
 	terminal := false
@@ -97,6 +112,9 @@ func (s *videoRecorderTestServer) StreamVideoSegments(stream grpc.BidiStreamingS
 		s.mu.Unlock()
 		if err := stream.Send(&recordingv1.VideoSegmentAck{SessionId: sessionID, ThroughSequence: through + ackOffset}); err != nil {
 			return err
+		}
+		if s.streamErrAfterFrame != nil {
+			return s.streamErrAfterFrame
 		}
 	}
 }
@@ -169,6 +187,24 @@ func TestNewVideoRecorderClientRequiresAnExplicitTLSModeAndOrigin(t *testing.T) 
 	}
 }
 
+func TestVideoRecorderPersistsOnlyAttributedInputMetadata(t *testing.T) {
+	server := &videoRecorderTestServer{ready: true}
+	client := newVideoRecorderTestClient(t, server).WithInputAudit(&videoRecorderTestAudit{})
+	evidence := proxycore.ScreenInputEvidence{SessionID: "session-input", Protocol: "rdp", AccountID: "account-1", ActorKind: "administrator", ActorUserID: "admin-1", TakeoverRequestID: "tak_123", TakeoverMode: "exclusive", Sequence: 7, Kind: "key", SHA256: strings.Repeat("a", 64)}
+	if err := client.RecordScreenInput(context.Background(), evidence); err != nil {
+		t.Fatalf("RecordScreenInput: %v", err)
+	}
+	server.mu.Lock()
+	defer server.mu.Unlock()
+	if len(server.events) != 1 {
+		t.Fatalf("events=%d, want 1", len(server.events))
+	}
+	event := server.events[0]
+	if event.GetEventType() != "screen_input" || event.GetSource() != "administrator" || event.GetActorUserId() != "admin-1" || event.GetTakeoverRequestId() != "tak_123" || event.GetInputSequence() != 7 || event.GetInputKind() != "key" || event.GetInputSha256() != evidence.SHA256 || event.GetTakeoverMode() != "exclusive" {
+		t.Fatalf("attribution not persisted: %+v", event)
+	}
+}
+
 func TestVideoRecorderClientAcknowledgesPersistedFramesAndSeals(t *testing.T) {
 	server := &videoRecorderTestServer{ready: true}
 	client := newVideoRecorderTestClient(t, server)
@@ -189,6 +225,31 @@ func TestVideoRecorderClientAcknowledgesPersistedFramesAndSeals(t *testing.T) {
 	defer server.mu.Unlock()
 	if len(server.frames) != 1 || server.frames[0] != 1 || !server.complete {
 		t.Fatalf("recorder did not receive the frame and terminal marker: frames=%v complete=%v", server.frames, server.complete)
+	}
+}
+
+func TestVideoRecorderClientPreservesFrameStreamFailure(t *testing.T) {
+	want := status.Error(codes.FailedPrecondition, "video stream rejected")
+	client := newVideoRecorderTestClient(t, &videoRecorderTestServer{ready: true, streamErr: want})
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	_, err := client.Record(ctx, "session-vnc-stream-error", testScreenFrame(t, 1))
+	if status.Code(err) != codes.FailedPrecondition || !strings.Contains(err.Error(), "video stream rejected") {
+		t.Fatalf("Record error = %v, want the original gRPC stream failure", err)
+	}
+}
+
+func TestVideoRecorderClientPreservesServerStatusAfterSendReturnsEOF(t *testing.T) {
+	want := status.Error(codes.FailedPrecondition, "recording stream closed unexpectedly")
+	client := newVideoRecorderTestClient(t, &videoRecorderTestServer{ready: true, streamErrAfterFrame: want})
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	if _, err := client.Record(ctx, "session-vnc-send-eof", testScreenFrame(t, 1)); err != nil {
+		t.Fatalf("first Record: %v", err)
+	}
+	_, err := client.Record(ctx, "session-vnc-send-eof", testScreenFrame(t, 2))
+	if status.Code(err) != codes.FailedPrecondition || !strings.Contains(err.Error(), "recording stream closed unexpectedly") {
+		t.Fatalf("second Record error = %v, want the original server status after Send EOF", err)
 	}
 }
 
@@ -346,5 +407,20 @@ func TestVideoRecorderRecordsAnOperatorPasteMarker(t *testing.T) {
 	if event.GetEventType() != "secret_paste_started" || event.GetSource() != "operator" || event.GetPasteBytes() != 12 ||
 		event.GetPasteSalt() != salt || event.GetPasteSha256() != sum || event.GetAccountId() != "account-1" {
 		t.Fatalf("unexpected marker: %+v", event)
+	}
+}
+
+func TestVideoRecorderDoesNotPersistInputWhenAuditIsUnavailable(t *testing.T) {
+	server := &videoRecorderTestServer{ready: true}
+	audit := &videoRecorderTestAudit{err: errors.New("audit unavailable")}
+	client := newVideoRecorderTestClient(t, server).WithInputAudit(audit)
+	evidence := proxycore.ScreenInputEvidence{SessionID: "session-input", Protocol: "vnc", AccountID: "account-1", ActorKind: "requester", ActorUserID: "requester-1", Sequence: 1, Kind: "key", SHA256: strings.Repeat("b", 64)}
+	if err := client.RecordScreenInput(context.Background(), evidence); !errors.Is(err, ErrVideoRecorderUnavailable) {
+		t.Fatalf("error=%v", err)
+	}
+	server.mu.Lock()
+	defer server.mu.Unlock()
+	if len(server.events) != 0 {
+		t.Fatalf("recorder persisted %d events without audit acknowledgement", len(server.events))
 	}
 }

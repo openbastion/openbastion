@@ -286,6 +286,42 @@ func TestPostgresStore_SegmentRangeContract(t *testing.T) {
 	runSegmentRangeContract(t, infrastructure.NewPostgresStore(testDB(t)))
 }
 
+func TestPostgresStore_GetSegmentsFromDoesNotLockCheckpointRow(t *testing.T) {
+	db := testDB(t)
+	repository := infrastructure.NewPostgresStore(db)
+	ctx := context.Background()
+	sessionID := uniqueSessionID("checkpoint-read")
+	if err := repository.BeginRecording(ctx, sessionID, "kek-v1", []byte("wrapped")); err != nil {
+		t.Fatal(err)
+	}
+	writer, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writer.Rollback()
+	if _, err := writer.ExecContext(ctx, `UPDATE video_recordings SET manifest_status = manifest_status WHERE session_id = $1`, sessionID); err != nil {
+		t.Fatal(err)
+	}
+	readCtx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	read := make(chan error, 1)
+	go func() {
+		segments, _, err := repository.GetSegmentsFromWithManifest(readCtx, sessionID, 1, 10)
+		if err == nil && len(segments) != 0 {
+			err = fmt.Errorf("got %d segments for an empty recording", len(segments))
+		}
+		read <- err
+	}()
+	select {
+	case err := <-read:
+		if err != nil {
+			t.Fatalf("read while a checkpoint update holds the recording row: %v", err)
+		}
+	case <-readCtx.Done():
+		t.Fatal("repeatable-read segment lookup blocked behind a checkpoint update")
+	}
+}
+
 func TestPostgresStore_VideoRecordingEventsAreAppendOnly(t *testing.T) {
 	db := testDB(t)
 	repository := infrastructure.NewPostgresStore(db)
@@ -433,11 +469,15 @@ func TestPostgresStore_SegmentWriteIntentFinalizesAtomicallyAndChecksLease(t *te
 	if err := db.QueryRowContext(ctx, `SELECT last_sequence FROM video_recordings WHERE session_id = $1`, sessionID).Scan(&last); err != nil || last != 0 {
 		t.Fatalf("recording last_sequence=%d err=%v; intent must not advance sequence", last, err)
 	}
-	claimed, err := repository.ClaimPendingSegmentWriteIntents(ctx, "worker-a", 10, time.Minute)
+	freshClaims, err := repository.ClaimPendingSegmentWriteIntents(ctx, "fresh-worker", 10, time.Minute, time.Minute)
+	if err != nil || len(freshClaims) != 0 {
+		t.Fatalf("fresh intent claim=%+v err=%v; recent reservations must remain owned by the synchronous writer", freshClaims, err)
+	}
+	claimed, err := repository.ClaimPendingSegmentWriteIntents(ctx, "worker-a", 10, time.Minute, 0)
 	if err != nil || len(claimed) != 1 || claimed[0].IntentID != intent.IntentID {
 		t.Fatalf("claim=%+v err=%v", claimed, err)
 	}
-	if second, err := repository.ClaimPendingSegmentWriteIntents(ctx, "worker-b", 10, time.Minute); err != nil || len(second) != 0 {
+	if second, err := repository.ClaimPendingSegmentWriteIntents(ctx, "worker-b", 10, time.Minute, 0); err != nil || len(second) != 0 {
 		t.Fatalf("second worker claim=%+v err=%v; active lease must exclude it", second, err)
 	}
 	segment := domain.SegmentMetadata{SessionID: sessionID, FirstSequence: 1, LastSequence: 2,
@@ -448,7 +488,7 @@ func TestPostgresStore_SegmentWriteIntentFinalizesAtomicallyAndChecksLease(t *te
 	if _, err := db.ExecContext(ctx, `UPDATE video_recording_segment_intents SET lease_until = now() - interval '1 second' WHERE intent_id = $1`, intent.IntentID); err != nil {
 		t.Fatalf("expire worker-a lease: %v", err)
 	}
-	reclaimed, err := repository.ClaimPendingSegmentWriteIntents(ctx, "worker-b", 10, time.Minute)
+	reclaimed, err := repository.ClaimPendingSegmentWriteIntents(ctx, "worker-b", 10, time.Minute, 0)
 	if err != nil || len(reclaimed) != 1 || reclaimed[0].IntentID != intent.IntentID || reclaimed[0].Attempts != 2 {
 		t.Fatalf("reclaimed expired lease=%+v err=%v", reclaimed, err)
 	}
@@ -500,7 +540,7 @@ func TestPostgresStore_SegmentWriteIntentIntegrityFailureBlocksSequence(t *testi
 	if err := repository.CreateSegmentWriteIntent(ctx, intent); err != nil {
 		t.Fatal(err)
 	}
-	claimed, err := repository.ClaimPendingSegmentWriteIntents(ctx, "worker-integrity", 1, time.Minute)
+	claimed, err := repository.ClaimPendingSegmentWriteIntents(ctx, "worker-integrity", 1, time.Minute, 0)
 	if err != nil || len(claimed) != 1 {
 		t.Fatalf("claim=%+v err=%v", claimed, err)
 	}
@@ -617,7 +657,7 @@ func TestPostgresStore_SegmentIntentAbandonedAndIntegrityFailureEmitOutboxEvents
 			if err := repository.CreateSegmentWriteIntent(ctx, intent); err != nil {
 				t.Fatal(err)
 			}
-			claimed, err := repository.ClaimPendingSegmentWriteIntents(ctx, "worker-"+tc.wantEvent, 1, time.Minute)
+			claimed, err := repository.ClaimPendingSegmentWriteIntents(ctx, "worker-"+tc.wantEvent, 1, time.Minute, 0)
 			if err != nil || len(claimed) != 1 {
 				t.Fatalf("claim intent=%+v err=%v", claimed, err)
 			}
@@ -650,7 +690,7 @@ func TestPostgresStore_AbandonedSegmentIntentAllowsClientResubmission(t *testing
 	if _, err := db.ExecContext(ctx, `UPDATE video_recording_segment_intents SET created_at=now()-interval '2 hours' WHERE intent_id=$1`, first.IntentID); err != nil {
 		t.Fatalf("age intent beyond grace: %v", err)
 	}
-	claimed, err := repository.ClaimPendingSegmentWriteIntents(ctx, "abandon-worker", 1, time.Minute)
+	claimed, err := repository.ClaimPendingSegmentWriteIntents(ctx, "abandon-worker", 1, time.Minute, time.Minute)
 	if err != nil || len(claimed) != 1 || claimed[0].IntentID != first.IntentID {
 		t.Fatalf("claim expired intent=%+v err=%v", claimed, err)
 	}

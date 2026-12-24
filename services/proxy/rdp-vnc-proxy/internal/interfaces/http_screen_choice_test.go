@@ -24,7 +24,7 @@ func TestEstablishSessionCarriesTheScreenChoiceToTheSessionCodec(t *testing.T) {
 	shared := &engine.RDPCodec{Dial: plainDial, TLSRoots: x509.NewCertPool(), GraphicsPipeline: true}
 	s := testHTTPServer(readyGate{}).WithRDP(shared)
 	w := httptest.NewRecorder()
-	body := `{"session_id":"r1","vault_scope_token":"scope","protocol":"rdp","ttl_seconds":60,"screen_channel":"bitmap","color_depth":16}`
+	body := `{"actor_id":"requester","account_id":"account-1","session_id":"r1","vault_scope_token":"scope","protocol":"rdp","ttl_seconds":60,"screen_channel":"bitmap","color_depth":16}`
 	s.establish(w, httptest.NewRequest(http.MethodPost, "/internal/v1/establish-session", strings.NewReader(body)))
 	if w.Code != http.StatusOK {
 		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
@@ -73,11 +73,11 @@ func TestSessionScreen_TheDeploymentCeiling(t *testing.T) {
 // refused before a ticket, like a Broker that got something wrong.
 func TestEstablishSessionRefusesAScreenChoiceItCannotApply(t *testing.T) {
 	for name, body := range map[string]string{
-		"VNC with a channel": `{"session_id":"v1","vault_scope_token":"scope","protocol":"vnc","ttl_seconds":60,"screen_channel":"bitmap"}`,
-		"VNC with a depth":   `{"session_id":"v1","vault_scope_token":"scope","protocol":"vnc","ttl_seconds":60,"color_depth":16}`,
-		"an unknown channel": `{"session_id":"r1","vault_scope_token":"scope","protocol":"rdp","ttl_seconds":60,"screen_channel":"h264"}`,
-		"an unknown depth":   `{"session_id":"r1","vault_scope_token":"scope","protocol":"rdp","ttl_seconds":60,"color_depth":24}`,
-		"a negative depth":   `{"session_id":"r1","vault_scope_token":"scope","protocol":"rdp","ttl_seconds":60,"color_depth":-16}`,
+		"VNC with a channel": `{"actor_id":"requester","account_id":"account-1","session_id":"v1","vault_scope_token":"scope","protocol":"vnc","ttl_seconds":60,"screen_channel":"bitmap"}`,
+		"VNC with a depth":   `{"actor_id":"requester","account_id":"account-1","session_id":"v1","vault_scope_token":"scope","protocol":"vnc","ttl_seconds":60,"color_depth":16}`,
+		"an unknown channel": `{"actor_id":"requester","account_id":"account-1","session_id":"r1","vault_scope_token":"scope","protocol":"rdp","ttl_seconds":60,"screen_channel":"h264"}`,
+		"an unknown depth":   `{"actor_id":"requester","account_id":"account-1","session_id":"r1","vault_scope_token":"scope","protocol":"rdp","ttl_seconds":60,"color_depth":24}`,
+		"a negative depth":   `{"actor_id":"requester","account_id":"account-1","session_id":"r1","vault_scope_token":"scope","protocol":"rdp","ttl_seconds":60,"color_depth":-16}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := testHTTPServer(readyGate{}).WithRDP(&engine.RDPCodec{Dial: plainDial, TLSRoots: x509.NewCertPool()})

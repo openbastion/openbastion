@@ -66,7 +66,7 @@ var contractPairs = []contractPair{
 		map[string]string{"ttl_seconds": whyTTL}, map[string]string{"context": whyContext, "expires_at": whyExpiresAt, "clipboard_to_target": whyNoClipboard, "clipboard_from_target": whyNoClipboard, "screen_channel": whyNoScreen, "color_depth": whyNoScreen}},
 	{"services/proxy/ssh-proxy/internal/interfaces/http.go", "establishSessionResponse", "proto/proxy/v1/proxy_control.proto", "EstablishSessionResponse", nil, nil},
 	{"services/proxy/rdp-vnc-proxy/internal/interfaces/http.go", "establishRequest", "proto/proxy/v1/proxy_control.proto", "EstablishSessionRequest",
-		map[string]string{"ttl_seconds": whyTTL}, map[string]string{"context": whyContext, "target_host": "the proxy resolves the target from the one-use Vault scope", "target_user": "the proxy resolves the username from the one-use Vault scope", "expires_at": "the HTTP request supplies ttl_seconds; the proxy computes the absolute expiry", "browser_sftp_upload_enabled": whyBrowserSFTP, "browser_sftp_download_enabled": whyBrowserSFTP, "actor_id": "SSH-only session provenance is not consumed by the RDP/VNC proxy", "account_id": "SSH-only session provenance is not consumed by the RDP/VNC proxy", "ssh_tunnel_allowed": "RDP/VNC sessions cannot request SSH local forwarding", "ssh_tunnel_policy": "RDP/VNC sessions cannot request SSH local forwarding"}},
+		map[string]string{"ttl_seconds": whyTTL}, map[string]string{"context": whyContext, "target_host": "the proxy resolves the target from the one-use Vault scope", "target_user": "the proxy resolves the username from the one-use Vault scope", "expires_at": "the HTTP request supplies ttl_seconds; the proxy computes the absolute expiry", "browser_sftp_upload_enabled": whyBrowserSFTP, "browser_sftp_download_enabled": whyBrowserSFTP, "ssh_tunnel_allowed": "RDP/VNC sessions cannot request SSH local forwarding", "ssh_tunnel_policy": "RDP/VNC sessions cannot request SSH local forwarding"}},
 	{"services/proxy/rdp-vnc-proxy/internal/interfaces/http.go", "establishResponse", "proto/proxy/v1/proxy_control.proto", "EstablishSessionResponse", nil, nil},
 	{"services/proxy/rdp-vnc-proxy/internal/interfaces/http.go", "revokeRequest", "proto/proxy/v1/proxy_control.proto", "TerminateSessionRequest",
 		map[string]string{"ttl_seconds": "how long the proxy must remember the revocation (ADR-0018)"}, map[string]string{"context": whyContext}},
@@ -183,6 +183,19 @@ var contractPairs = []contractPair{
 
 // notMirrored are internal JSON structs with no message in proto/, each with its reason.
 var notMirrored = map[string]string{
+	"session-broker/takeoverControlRequestBody":  "ADR-0206 private mTLS Broker-to-Proxy control request; its HTTP/JSON shape is documented with the takeover control contract, no Protobuf RPC added",
+	"session-broker/prepareTakeoverRequestBody":  "ADR-0206 private mTLS Broker-to-Proxy preparation request; the proxy ticket remains server-side and no Protobuf RPC is added",
+	"session-broker/revokeTakeoverResponseBody":  "ADR-0206 private mTLS Proxy revocation acknowledgement consumed only by the Session Broker",
+	"session-broker/prepareTakeoverResponseBody": "ADR-0206 private mTLS Proxy preparation response; one-use proxy capability is retained server-side",
+	"rdp-vnc-proxy/takeoverEndedRequest":         "ADR-0206 private mTLS Proxy-to-Broker closure callback; Broker records the terminal state and audit event",
+	"rdp-vnc-proxy/revokeTakeoverRequest":        "ADR-0206 private mTLS Broker-to-Proxy revocation request; no Protobuf RPC added",
+	"rdp-vnc-proxy/prepareTakeoverRequest":       "ADR-0206 private mTLS Broker-to-Proxy preparation request; no Protobuf RPC added",
+	"rdp-vnc-proxy/activateTakeoverRequest":      "ADR-0206 private mTLS Broker-to-Proxy activation request; no Protobuf RPC added",
+	"session-broker/takeoverStepUpBody":          "ADR-0206 private Gateway-to-Broker identity envelope; callerId and actorRoles are injected from verified JWT, not user-controlled JSON",
+	"session-broker/takeoverRequestBody":         "ADR-0206 private Gateway-to-Broker request envelope; callerId and actorRoles are injected from verified identity and MFA proof remains action-bound",
+	"session-broker/takeoverDecisionBody":        "ADR-0206 private requester-consent envelope; callerId is injected from verified JWT",
+	"session-broker/takeoverStepUpResponse":      "ADR-0206 private Broker-to-Gateway MFA action challenge; no Protobuf RPC added for this HTTP-only security action",
+	"session-broker/takeoverResponse":            "ADR-0206 internal HTTP projection of the signed takeover request; public JSON contract is in docs/api/rest/openapi.yaml",
 	"session-broker/shadowNotificationAckBody":   "ADR-0205 private Gateway-to-Broker identity envelope; callerId is injected from verified JWT, not user-controlled JSON",
 	"session-broker/shadowEndedBody":             "ADR-0205 private mTLS-only Proxy closure callback; Broker computes duration and persists signed audit outbox, no public API or Protobuf RPC",
 	"rdp-vnc-proxy/shadowEndedRequest":           "ADR-0205 private RDP/VNC Proxy-to-Broker mTLS closure callback; contains session/request/reason only, never duration",
@@ -393,6 +406,8 @@ func TestContract_EveryInternalRouteCarriesTheFieldsOfItsProtoMessage_OrSaysWhyN
 
 // anonymousAllowed are files whose anonymous snake_case shapes are not routes between services.
 var anonymousAllowed = map[string]string{
+	"services/access/session-broker/internal/interfaces/takeover_http.go":               "ADR-0206 strict HTTP response projections and the private callback DTO; named request DTOs are declared in notMirrored",
+	"services/proxy/rdp-vnc-proxy/internal/interfaces/takeover_http.go":                 "ADR-0206 private mTLS response projections for one-use tickets and confirmed restoration; named request DTOs are declared in notMirrored",
 	"services/access/api-gateway/internal/infrastructure/shadow_attach_redis.go":        "environment-variable translation map used by the Shadow Redis configuration loader; not a JSON body",
 	"services/proxy/ssh-proxy/internal/interfaces/ssh_tunnel.go":                        "bounded, signed Audit Service detail maps for ADR-0204 tunnel open/close/refusal events; not a client JSON DTO",
 	"services/access/workflow-service/internal/infrastructure/memory_approval.go":       "dynamic audit detail map stored in AuditOutboxEvent.Details; it is nested under EmitEventRequest.details, not a standalone request body",

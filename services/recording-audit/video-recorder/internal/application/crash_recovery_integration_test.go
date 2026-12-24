@@ -182,7 +182,7 @@ func TestCrashAfterS3PutBeforePostgresAppendLeavesDiscoverableVersion(t *testing
 	// PostgreSQL intent with the exact immutable S3 version and publish the manifest checkpoint.
 	audit := &crashAuditEmitter{auditEmitter: &auditEmitter{}}
 	recovered := application.NewRecorderService(repository, recorder, testKeyWrapper(t), &authorization{}, audit)
-	if err := recovered.RecoverPendingSegmentWriteIntents(ctx, 32, time.Minute); err != nil {
+	if err := recovered.RecoverPendingSegmentWriteIntents(ctx, 32, 0); err != nil {
 		t.Fatalf("recovering pending intent after SIGKILL: %v", err)
 	}
 	stored, err := repository.GetSegment(ctx, sessionID, 1)

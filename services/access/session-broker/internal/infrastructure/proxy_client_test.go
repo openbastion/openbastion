@@ -282,3 +282,57 @@ func TestProxyClient_EstablishShadowRejectsInvalidTTLAndMalformedCapability(t *t
 		t.Fatal("malformed capability accepted")
 	}
 }
+
+func TestProxyClient_TakeoverUsesPreparedOneShotTicketAndConfirmedRevoke(t *testing.T) {
+	deadline := time.Now().Add(10 * time.Minute).UTC()
+	expires := time.Now().Add(15 * time.Second).UTC()
+	leaseID := "lease_" + strings.Repeat("a", 64)
+	var prepared, activated, revoked map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			t.Errorf("method=%s", r.Method)
+		}
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+		}
+		switch r.URL.Path {
+		case "/internal/v1/prepare-takeover":
+			prepared = body
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{"proxy_ticket": "opaque-admin-ticket", "ticket_expires_at": expires})
+		case "/internal/v1/activate-takeover":
+			activated = body
+			w.WriteHeader(http.StatusNoContent)
+		case "/internal/v1/revoke-takeover":
+			revoked = body
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]bool{"admin_channel_closed": true, "requester_input_restored": true})
+		default:
+			t.Errorf("unexpected path %s", r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	client := &infrastructure.ProxyClientHTTPClient{BaseURL: srv.URL}
+	ticket, endpoint, gotExpiry, err := client.PrepareTakeover(context.Background(), "rdp", "session-1", "tak-1", "admin-1", "requester-1", "exclusive", leaseID, 15*time.Second, deadline)
+	if err != nil || ticket != "opaque-admin-ticket" || endpoint != strings.TrimPrefix(srv.URL, "http://") || !gotExpiry.Equal(expires) {
+		t.Fatalf("ticket=%q endpoint=%q expiry=%v err=%v", ticket, endpoint, gotExpiry, err)
+	}
+	if prepared["session_id"] != "session-1" || prepared["admin_user_id"] != "admin-1" || prepared["requester_user_id"] != "requester-1" || prepared["mode"] != "exclusive" || prepared["lease_id"] != leaseID {
+		t.Fatalf("prepare body=%#v", prepared)
+	}
+	if err := client.ActivateTakeover(context.Background(), "session-1", "tak-1", leaseID); err != nil {
+		t.Fatal(err)
+	}
+	if activated["session_id"] != "session-1" || activated["request_id"] != "tak-1" || activated["lease_id"] != leaseID {
+		t.Fatalf("activate body=%#v", activated)
+	}
+	confirmed, err := client.RevokeTakeover(context.Background(), "rdp", "session-1", "tak-1", leaseID)
+	if err != nil || !confirmed {
+		t.Fatalf("confirmed=%v err=%v", confirmed, err)
+	}
+	if revoked["session_id"] != "session-1" || revoked["request_id"] != "tak-1" || revoked["lease_id"] != leaseID {
+		t.Fatalf("revoke body=%#v", revoked)
+	}
+}

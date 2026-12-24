@@ -24,7 +24,7 @@ func TestPostgresFlow_SessionsPastTheirEndAreExpiredOnce_AndTheExpiryIsAudited(t
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	t.Cleanup(func() { _ = db.Close() }) // not a defer: the purge below, a cleanup too, still needs it
 	root := repoRoot(t)
 	auditBin := buildBinary(t, root, "./services/recording-audit/audit-service/cmd/audit-service", "audit-service-34")
 	brokerBin := buildBinary(t, root, "./services/access/session-broker/cmd/session-broker", "session-broker-34")
@@ -40,11 +40,11 @@ func TestPostgresFlow_SessionsPastTheirEndAreExpiredOnce_AndTheExpiryIsAudited(t
 		}
 	})
 
-	if _, err := db.Exec(`TRUNCATE session_reevaluations, session_shadow_requests, session_shadow_budgets, session_workflow_outbox, sessions`); err != nil {
+	if _, err := db.Exec(emptySessions); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		_, _ = db.Exec(`TRUNCATE session_reevaluations, session_shadow_requests, session_shadow_budgets, session_workflow_outbox, sessions`)
+		_, _ = db.Exec(emptySessions)
 	})
 	// Signed as the Broker signs its rows (ADR-0116): an unsigned row is never expired.
 	insert := func(id, status string, end time.Time, breakGlass bool) {

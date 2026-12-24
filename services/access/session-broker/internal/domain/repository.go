@@ -173,6 +173,20 @@ type ShadowRepository interface {
 	ReleaseShadowReservation(ctx context.Context, sessionID, requestID string) (bool, error)
 }
 
+// TakeoverRepository persists the current explicit-control request. It binds the request to
+// the signed Session row and serves no target credential or proxy input capability.
+type TakeoverRepository interface {
+	CreateTakeoverRequest(ctx context.Context, request *TakeoverRequest) error
+	GetTakeoverRequest(ctx context.Context, sessionID, requestID string) (*TakeoverRequest, error)
+	CurrentTakeoverRequest(ctx context.Context, sessionID string) (*TakeoverRequest, error)
+	DecideTakeoverRequest(ctx context.Context, sessionID, requestID, requesterID, decision string, at time.Time) (bool, error)
+	MarkTakeoverNotificationDelivered(ctx context.Context, sessionID, requestID string, at time.Time) (bool, error)
+	StartTakeover(ctx context.Context, sessionID, requestID, leaseID string, takeoverDeadline, at time.Time) (bool, error)
+	EndTakeover(ctx context.Context, sessionID, requestID, terminalStatus, reasonCode string, at time.Time) (TakeoverEndResult, bool, error)
+	ListDueTakeovers(ctx context.Context, at time.Time, limit int) ([]*TakeoverRequest, error)
+	RestoreTakeoverControl(ctx context.Context, sessionID, requestID, requesterID string, at time.Time) (bool, error)
+}
+
 // AfterUseNotice is what the Vault is told when a session ends (ADR-0044).
 type AfterUseNotice struct {
 	SessionID, AccountID string

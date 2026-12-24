@@ -407,7 +407,13 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 			return
 		}
 		if video != nil && video.out != nil {
-			t.Logf("video-recorder:\n%s", video.out.String())
+			t.Logf("video-recorder (current process):\n%s", video.out.String())
+		}
+		// The recorder-loss journey replaces the process after the injected outage.
+		// Preserve and emit the original process output as well: it is the only place
+		// where a server-side stream rejection or panic before restart can be seen.
+		if output := outputs["video-before-restart"]; output != nil {
+			t.Logf("video-recorder (before intentional process loss):\n%s", output.String())
 		}
 		if proxy != nil && proxy.out != nil {
 			t.Logf("rdp-vnc-proxy:\n%s", proxy.out.String())
@@ -553,9 +559,6 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 
 		t.Run("ending the session cuts the target and the screen", func(t *testing.T) {
 			api := api.in(t)
-			if target != nil {
-				target.change()
-			}
 			status, raw := api.call(operatorToken, http.MethodDelete, "/sessions/"+id, nil)
 			if status/100 != 2 {
 				t.Fatalf("terminate: %d %s", status, raw)
@@ -618,17 +621,9 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 		testScreenOperatorPaste(t, gatewayURL, api, operatorToken, auditorToken, mfa, good, "screen_good", "Op-Paste-7é", audit, store, outputs)
 	})
 
-	// Asked for now, since a session lasts a minute at least; looked at last.
+	// The expiry journey is created only after the other screen journeys. Its one-minute
+	// deadline must not expire in the middle of an unrelated session's recording.
 	onboard(t, "screen_lasting", lasting.address, "operator", vaultSecret, lasting.pin())
-	status, raw := api.call(operatorToken, http.MethodPost, "/sessions", map[string]any{"targetAccountId": "screen_lasting", "protocol": "vnc", "justification": "ADR-0071", "durationMinutes": 1})
-	if status != http.StatusCreated {
-		t.Fatalf("short session: %d %s", status, raw)
-	}
-	shortSession := jsonField(t, raw, "id")
-	shortAttach := api.connect(operatorToken, shortSession)
-	shortScreen := dialScreen(t, gatewayURL, shortAttach.path, shortAttach.cookie)
-	defer shortScreen.Close(websocket.StatusNormalClosure, "")
-	readFrame(t, shortScreen)
 
 	t.Run("the journey, against the fake target", func(t *testing.T) {
 		before := good.authenticated()
@@ -1394,6 +1389,18 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 		}
 	})
 
+	// Start the one-minute session immediately before its expiry assertion, after all
+	// longer-running journeys (notably the operator secret-paste flow) have completed.
+	status, raw := api.call(operatorToken, http.MethodPost, "/sessions", map[string]any{"targetAccountId": "screen_lasting", "protocol": "vnc", "justification": "ADR-0071", "durationMinutes": 1})
+	if status != http.StatusCreated {
+		t.Fatalf("short session: %d %s", status, raw)
+	}
+	shortSession := jsonField(t, raw, "id")
+	shortAttach := api.connect(operatorToken, shortSession)
+	shortScreen := dialScreen(t, gatewayURL, shortAttach.path, shortAttach.cookie)
+	defer shortScreen.Close(websocket.StatusNormalClosure, "")
+	readFrame(t, shortScreen)
+
 	t.Run("the deadline of the session cuts the screen, says why, and is on the record", func(t *testing.T) {
 		end := readUntilEndWithin(t, shortScreen, 90*time.Second)
 		if end.endText != "session_expired" {
@@ -1475,6 +1482,9 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 		}
 		waitUntil(t, 5*time.Second, "the refused connection to be audited", func() bool { return audit.saw("session.recording_unavailable", refusedID) })
 
+		// Preserve the stopped process output: it is the only evidence of a server-side
+		// stream failure before the replacement process starts.
+		outputs["video-before-restart"] = video.out
 		// Restart the same binary against the same PostgreSQL, object store and KEK.
 		video = start("./services/recording-audit/video-recorder/cmd/video-recorder", "video", "18850", mtls.VideoRecorder, videoEnv...)
 		waitForVideoRecorderGRPCReady(t, p, videoGRPCURL)

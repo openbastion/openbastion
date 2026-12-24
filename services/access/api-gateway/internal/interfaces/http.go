@@ -73,6 +73,7 @@ type GatewayServer struct {
 	httpClient             *http.Client
 	screenAttaches         *gatewayinfra.ScreenAttachRegistry
 	shadowAttaches         gatewayinfra.ShadowAttachStore
+	takeoverAttaches       gatewayinfra.ShadowAttachStore
 	sshTerminalSessions    gatewayinfra.SSHTerminalSessionStore
 	sshTerminalRelays      *gatewayinfra.SSHTerminalRelayRegistry
 	sshTerminalOwner       string
@@ -88,6 +89,9 @@ type GatewayServer struct {
 	}
 	shadowDialer interface {
 		DialShadow(context.Context, string, string) (*websocket.Conn, error)
+	}
+	takeoverDialer interface {
+		DialTakeover(context.Context, string, string) (*websocket.Conn, error)
 	}
 	screenCookieSecure bool
 	screenOrigins      []string
@@ -216,6 +220,17 @@ func (g *GatewayServer) WithShadowAttach(d interface {
 	return g
 }
 
+// WithTakeoverAttach wires the admin-only, input-capable WebSocket exchange. Its registry must
+// use an isolated Redis namespace/key in HA; the feature remains disabled when no store is set.
+func (g *GatewayServer) WithTakeoverAttach(d interface {
+	DialTakeover(context.Context, string, string) (*websocket.Conn, error)
+}, store gatewayinfra.ShadowAttachStore, secureCookie bool) *GatewayServer {
+	g.takeoverDialer = d
+	g.takeoverAttaches = store
+	g.screenCookieSecure = secureCookie
+	return g
+}
+
 func (g *GatewayServer) WithSSHTerminalSessionStore(store gatewayinfra.SSHTerminalSessionStore) *GatewayServer {
 	if store != nil {
 		g.sshTerminalSessions = store
@@ -285,6 +300,10 @@ func (g *GatewayServer) handleSessionRoute(w http.ResponseWriter, r *http.Reques
 		}
 		if action == "shadow" {
 			g.handleShadowAttach(w, r, sessionID)
+			return
+		}
+		if action == "takeover" {
+			g.handleTakeoverAttach(w, r, sessionID)
 			return
 		}
 		if action == "terminal" {
@@ -913,6 +932,68 @@ func (g *GatewayServer) handleSessionItem(w http.ResponseWriter, r *http.Request
 		return
 	}
 
+	if strings.HasPrefix(action, "takeover-requests/") {
+		w.Header().Set("Cache-Control", "no-store")
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		if !g.admitSessionAction(w, id) {
+			return
+		}
+		parts := strings.Split(action, "/")
+		if len(parts) != 3 || parts[0] != "takeover-requests" || parts[1] == "" ||
+			(parts[2] != "decision" && parts[2] != "restore" && parts[2] != "attach" && parts[2] != "notification-ack") {
+			http.NotFound(w, r)
+			return
+		}
+		if parts[2] == "attach" {
+			g.handleTakeoverAttachTicket(w, r, id, sessionID, parts[1])
+			return
+		}
+		if parts[2] == "notification-ack" {
+			var empty map[string]any
+			dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024))
+			dec.DisallowUnknownFields()
+			if err := dec.Decode(&empty); err != io.EOF {
+				http.Error(w, "takeover notification acknowledgement body must be empty", http.StatusBadRequest)
+				return
+			}
+			g.forwardJSON(w, r.Context(), http.MethodPost, brokerPath+"/takeover-requests/"+neturl.PathEscape(parts[1])+"/notification-ack", map[string]any{"callerId": id.UserID})
+			return
+		}
+		if parts[2] == "decision" {
+			var decision takeoverDecisionPublicRequest
+			dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10))
+			dec.DisallowUnknownFields()
+			if err := dec.Decode(&decision); err != nil ||
+				(decision.Decision != "approve" && decision.Decision != "reject") {
+				http.Error(w, "invalid takeover decision", http.StatusBadRequest)
+				return
+			}
+			var extra any
+			if err := dec.Decode(&extra); err != io.EOF {
+				http.Error(w, "invalid takeover decision", http.StatusBadRequest)
+				return
+			}
+			g.forwardJSON(w, r.Context(), http.MethodPost,
+				brokerPath+"/takeover-requests/"+neturl.PathEscape(parts[1])+"/decision",
+				map[string]any{"callerId": id.UserID, "decision": decision.Decision})
+			return
+		}
+		var empty map[string]any
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&empty); (err != nil && err != io.EOF) || (err == nil && len(empty) != 0) {
+			http.Error(w, "takeover restore body must be empty", http.StatusBadRequest)
+			return
+		}
+		g.forwardJSON(w, r.Context(), http.MethodPost,
+			brokerPath+"/takeover-requests/"+neturl.PathEscape(parts[1])+"/restore",
+			map[string]any{"callerId": id.UserID})
+		return
+	}
+
 	switch action {
 	case "":
 		switch r.Method {
@@ -1090,6 +1171,56 @@ func (g *GatewayServer) handleSessionItem(w http.ResponseWriter, r *http.Request
 			TicketReference: request.TicketReference, DurationMinutes: request.DurationMinutes, MFAProof: request.MFAProof,
 		})
 
+	case "takeover-step-up":
+		w.Header().Set("Cache-Control", "no-store")
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		if !g.admitSessionAction(w, id) {
+			return
+		}
+		data, readErr := io.ReadAll(io.LimitReader(r.Body, 1))
+		if readErr != nil || len(data) != 0 {
+			http.Error(w, "step-up request body must be empty", http.StatusBadRequest)
+			return
+		}
+		g.forwardJSON(w, r.Context(), http.MethodPost, brokerPath+"/takeover-step-up",
+			map[string]any{"callerId": id.UserID, "actorRoles": id.Roles})
+
+	case "takeover-requests":
+		w.Header().Set("Cache-Control", "no-store")
+		if r.Method == http.MethodGet {
+			g.forwardRead(w, r, brokerPath+"/takeover-requests", id)
+			return
+		}
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		if !g.admitSessionAction(w, id) {
+			return
+		}
+		var request takeoverPublicRequest
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32<<10))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&request); err != nil || request.MFAProof.Challenge == "" ||
+			request.MFAProof.Factor == "" || (request.Mode != "shared" && request.Mode != "exclusive") {
+			http.Error(w, "invalid takeover request", http.StatusBadRequest)
+			return
+		}
+		var extra any
+		if err := dec.Decode(&extra); err != io.EOF {
+			http.Error(w, "invalid takeover request", http.StatusBadRequest)
+			return
+		}
+		g.forwardJSON(w, r.Context(), http.MethodPost, brokerPath+"/takeover-requests",
+			takeoverBrokerRequest{
+				CallerID: id.UserID, ActorRoles: id.Roles, Mode: request.Mode,
+				Justification: request.Justification, TicketReference: request.TicketReference,
+				DurationMinutes: request.DurationMinutes, MFAProof: request.MFAProof,
+			})
+
 	case "secret-paste":
 		// The proof of the factor only: no text crosses the Gateway here. The password goes later,
 		// over the screen stream, encrypted for the proxy with the token this returns (ADR-0133).
@@ -1250,9 +1381,16 @@ type videoRecordingEventResponse struct {
 	AccountID  string    `json:"accountId"`
 	OccurredAt time.Time `json:"occurredAt"`
 	// An operator's password (ADR-0133): its size and salted fingerprint, never its text.
-	PasteBytes  int    `json:"pasteBytes,omitempty"`
-	PasteSalt   string `json:"pasteSalt,omitempty"`
-	PasteSHA256 string `json:"pasteSha256,omitempty"`
+	PasteBytes        int    `json:"pasteBytes,omitempty"`
+	PasteSalt         string `json:"pasteSalt,omitempty"`
+	PasteSHA256       string `json:"pasteSha256,omitempty"`
+	ActorUserID       string `json:"actorUserId,omitempty"`
+	ActorKind         string `json:"actorKind,omitempty"`
+	TakeoverRequestID string `json:"takeoverRequestId,omitempty"`
+	InputSequence     uint64 `json:"inputSequence,omitempty"`
+	InputKind         string `json:"inputKind,omitempty"`
+	InputSHA256       string `json:"inputSha256,omitempty"`
+	TakeoverMode      string `json:"takeoverMode,omitempty"`
 }
 
 type videoEventsResponse struct {
@@ -1286,7 +1424,9 @@ func toVideoEventsResponse(response *recordingv1.GetVideoEventsResponse, session
 		}
 		previous, previousID = occurred, event.GetEventId()
 		result.Events = append(result.Events, videoRecordingEventResponse{EventID: event.GetEventId(), SessionID: sessionID, EventType: event.GetEventType(), Protocol: event.GetProtocol(), Source: event.GetSource(), AccountID: event.GetAccountId(), OccurredAt: occurred,
-			PasteBytes: int(event.GetPasteBytes()), PasteSalt: event.GetPasteSalt(), PasteSHA256: event.GetPasteSha256()})
+			PasteBytes: int(event.GetPasteBytes()), PasteSalt: event.GetPasteSalt(), PasteSHA256: event.GetPasteSha256(),
+			ActorUserID: event.GetActorUserId(), ActorKind: event.GetActorKind(), TakeoverRequestID: event.GetTakeoverRequestId(),
+			InputSequence: event.GetInputSequence(), InputKind: event.GetInputKind(), InputSHA256: event.GetInputSha256(), TakeoverMode: event.GetTakeoverMode()})
 	}
 	return result, nil
 }
@@ -1305,11 +1445,30 @@ func validVideoEventKind(event *recordingv1.VideoRecordingEvent) bool {
 		}
 		return true
 	}
+	noInput := event.GetActorUserId() == "" && event.GetActorKind() == "" && event.GetTakeoverRequestId() == "" &&
+		event.GetInputSequence() == 0 && event.GetInputKind() == "" && event.GetInputSha256() == "" && event.GetTakeoverMode() == ""
 	switch {
 	case event.GetEventType() == "secret_injection_started" && event.GetSource() == "vault":
-		return event.GetPasteBytes() == 0 && event.GetPasteSalt() == "" && event.GetPasteSha256() == ""
+		return event.GetPasteBytes() == 0 && event.GetPasteSalt() == "" && event.GetPasteSha256() == "" && noInput
 	case event.GetEventType() == "secret_paste_started" && event.GetSource() == "operator":
-		return event.GetPasteBytes() >= 1 && event.GetPasteBytes() <= 512 && hex(event.GetPasteSalt(), 32) && hex(event.GetPasteSha256(), 64)
+		return event.GetPasteBytes() >= 1 && event.GetPasteBytes() <= 512 && hex(event.GetPasteSalt(), 32) && hex(event.GetPasteSha256(), 64) && noInput
+	case event.GetEventType() == "screen_input" && (event.GetSource() == "requester" || event.GetSource() == "administrator" || event.GetSource() == "system"):
+		if !usableVideoSessionID(event.GetActorUserId()) || len(event.GetActorUserId()) > 256 || event.GetActorKind() != event.GetSource() ||
+			event.GetInputSequence() == 0 || event.GetInputSequence() > uint64(^uint64(0)>>1) || event.GetInputKind() != "key" && event.GetInputKind() != "pointer" && event.GetInputKind() != "release_all" && event.GetInputKind() != "resize" ||
+			!hex(event.GetInputSha256(), 64) || event.GetPasteBytes() != 0 || event.GetPasteSalt() != "" || event.GetPasteSha256() != "" {
+			return false
+		}
+		requestID, mode := event.GetTakeoverRequestId(), event.GetTakeoverMode()
+		if requestID != "" && (len(requestID) > 128 || !usableVideoSessionID(requestID)) {
+			return false
+		}
+		if event.GetSource() == "administrator" || event.GetSource() == "system" {
+			return requestID != "" && (mode == "shared" || mode == "exclusive")
+		}
+		if requestID == "" {
+			return mode == ""
+		}
+		return mode == "shared" || mode == "exclusive"
 	}
 	return false
 }
@@ -1541,6 +1700,25 @@ type shadowBrokerRequest struct {
 	MFAProof        secretInjectionProofRequest `json:"mfaProof"`
 }
 type shadowDecisionPublicRequest struct {
+	Decision string `json:"decision"`
+}
+type takeoverPublicRequest struct {
+	Mode            string                      `json:"mode"`
+	Justification   string                      `json:"justification"`
+	TicketReference string                      `json:"ticketReference"`
+	DurationMinutes int                         `json:"durationMinutes"`
+	MFAProof        secretInjectionProofRequest `json:"mfaProof"`
+}
+type takeoverBrokerRequest struct {
+	CallerID        string                      `json:"callerId"`
+	ActorRoles      []string                    `json:"actorRoles"`
+	Mode            string                      `json:"mode"`
+	Justification   string                      `json:"justification"`
+	TicketReference string                      `json:"ticketReference"`
+	DurationMinutes int                         `json:"durationMinutes"`
+	MFAProof        secretInjectionProofRequest `json:"mfaProof"`
+}
+type takeoverDecisionPublicRequest struct {
 	Decision string `json:"decision"`
 }
 type terminalAttachResponse struct {
@@ -1875,7 +2053,12 @@ func splitSessionPath(path string) (sessionID, action string, ok bool) {
 	shadowDecisionPath := strings.HasPrefix(action, "shadow-requests/") && strings.HasSuffix(action, "/decision") && strings.Count(action, "/") == 2
 	shadowNotificationAckPath := strings.HasPrefix(action, "shadow-requests/") && strings.HasSuffix(action, "/notification-ack") && strings.Count(action, "/") == 2
 	shadowEndPath := strings.HasPrefix(action, "shadow-requests/") && strings.HasSuffix(action, "/end") && strings.Count(action, "/") == 2
-	if sessionID == "" || (strings.Contains(action, "/") && action != "sftp/attach-ticket" && !shadowDecisionPath && !shadowNotificationAckPath && !shadowEndPath) || (hasAction && action == "") {
+	takeoverNestedPath := strings.HasPrefix(action, "takeover-requests/") &&
+		(strings.HasSuffix(action, "/decision") || strings.HasSuffix(action, "/restore")) &&
+		strings.Count(action, "/") == 2
+	if sessionID == "" || (strings.Contains(action, "/") && action != "sftp/attach-ticket" &&
+		!shadowDecisionPath && !shadowNotificationAckPath && !shadowEndPath && !takeoverNestedPath) ||
+		(hasAction && action == "") {
 		return "", "", false
 	}
 	return sessionID, action, true

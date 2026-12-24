@@ -1,6 +1,6 @@
 # ADR-0206 — La prise en main d'une session est explicite, visible, attribuée et bornée
 
-**Statut** `Proposé` · 11 décembre 2026 · en attente du go du propriétaire. La conception a été validée sur maquettes le 11 décembre 2026 ([proposition](../ui/proposition-ui-ux/README.md)) ; cet ADR n'autorise pas à lui seul la mise en œuvre.
+**Statut** `Accepté` · 22 décembre 2026. Décision approuvée par le propriétaire pour mise en œuvre. La conception a été validée sur maquettes le 11 décembre 2026 ([proposition](../ui/proposition-ui-ux/README.md)).
 
 **Contexte** — Aucune capacité serveur ne permet à un administrateur d'agir dans la session d'un autre. Le prototype affiche une bannière que l'utilisateur peut masquer. Suppose ADR-0205. Écran [12](../ui/proposition-ui-ux/ecrans/12-admin-observation-prise-en-main.md).
 

@@ -155,11 +155,14 @@ type Phase = { name: "connecting" } | { name: "live"; expiresAt?: Date } | { nam
 // Nothing typed is kept, logged or shown. The attach is single use: a lost connection does not come
 // back on its own, the person asks for a new one (onReconnect, another POST /connect). The screen
 // knows no route but the attach it is given, holds no token and stores nothing (ADR-0162 §2).
-export function ScreenView({ attach, text, onReconnect, onClose, renderPaste, deps = browserDeps, hud, active = true, onPhaseChange }: {
+export function ScreenView({ attach, ticket, text, onReconnect, onClose, renderPaste, deps = browserDeps, hud, active = true, onPhaseChange }: {
   attach: string;
+  // Optional one-use application ticket for privileged/observer attachments. The proxy ticket
+  // never reaches this component; Gateway consumes this opaque ticket before dialing upstream.
+  ticket?: string;
   text: ScreenText;
   onReconnect: () => void;
-  onClose: () => void;
+  onClose?: () => void;
   renderPaste?: (offer: PasteOffer) => ReactNode;
   deps?: ScreenDeps;
   hud?: { account: string; protocol: "rdp" | "vnc"; expiresAt: string; onTerminate: () => Promise<void> | void };
@@ -231,6 +234,11 @@ export function ScreenView({ attach, text, onReconnect, onClose, renderPaste, de
     const ws = deps.open(url, SUBPROTOCOL);
     ws.binaryType = "arraybuffer";
     socket.current = ws;
+    if (ticket) {
+      ws.onopen = () => {
+        if (ws.readyState === 1) ws.send(JSON.stringify({ ticket }));
+      };
+    }
     let ended = false;
     let lastReceived = 0n;
     let receivedFrames = 0;
@@ -376,7 +384,7 @@ export function ScreenView({ attach, text, onReconnect, onClose, renderPaste, de
       moveFrame.current = null;
       pendingMove.current = null;
     };
-  }, [attach, deps]);
+  }, [attach, ticket, deps]);
 
   // A resizable session (ADR-0095) is asked for the size of the room the page has: once it says it
   // resizes, then each time the window has stopped changing size, and only when that size changes.
@@ -665,7 +673,7 @@ export function ScreenView({ attach, text, onReconnect, onClose, renderPaste, de
             <Button variant="ghost" onClick={() => setInputOpen((value) => !value)} aria-expanded={inputOpen}>{text.hud.input}</Button>
             <Button variant="ghost" title={text.hud.display} onClick={() => setDisplayMode((value) => value === "fit" ? "actual" : "fit")}>{displayMode === "fit" ? text.hud.actualSize : text.hud.fit}</Button>
             <Button variant="ghost" onClick={() => void toggleFullscreen()} aria-pressed={fullscreen}>{fullscreen ? text.hud.exitFullscreen : text.hud.fullscreen}</Button>
-            <Button variant="ghost" onClick={onClose}>{text.close}</Button>
+            {onClose ? <Button variant="ghost" onClick={onClose}>{text.close}</Button> : null}
             {!confirmingTermination ? <Button variant="danger" aria-label={text.hud.terminateLabel} onClick={() => setConfirmingTermination(true)}>{text.hud.terminate}</Button> : null}
           </div>
           {hasFrame ? <p className={remoteScreenHudMetricsClass} aria-label={text.hud.metrics(screenMetrics.width, screenMetrics.height, screenMetrics.frames, screenMetrics.bytes)}>
@@ -678,7 +686,7 @@ export function ScreenView({ attach, text, onReconnect, onClose, renderPaste, de
       ) : (
         <div className={remoteScreenToolbarFallbackClass}>
           <div className={formActionsClass}>
-            <Button onClick={onClose}>{text.close}</Button>
+            {onClose ? <Button onClick={onClose}>{text.close}</Button> : null}
             {phase.name === "live" && isRDP ? <Button onClick={ctrlAltDel}>{text.ctrlAltDel}</Button> : null}
             {phase.name === "live" && isRDP && hasFrame ? <Button onClick={toggleRelativePointer}>{relativePointerLocked ? text.relativePointerExit : text.relativePointerEnter}</Button> : null}
             {phase.name === "ended" ? <Button variant="primary" onClick={onReconnect}>{text.reconnect}</Button> : null}

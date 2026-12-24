@@ -57,6 +57,7 @@ func (s *GRPCServer) StreamVideoSegments(stream grpc.BidiStreamingServer[recordi
 			if complete {
 				return nil
 			}
+			log.Printf("video-recorder: stream for session %q ended before terminal marker (acknowledged through sequence %d)", sessionID, through)
 			return status.Error(codes.FailedPrecondition, "video stream ended without a terminal marker")
 		}
 		if err != nil {
@@ -67,6 +68,7 @@ func (s *GRPCServer) StreamVideoSegments(stream grpc.BidiStreamingServer[recordi
 			sessionID = message.GetSessionId()
 			writer, err = s.svc.BeginRecording(stream.Context(), sessionID)
 			if err != nil {
+				log.Printf("video-recorder: starting recording for session %q failed: %v", sessionID, err)
 				return grpcError(err)
 			}
 		} else if message.GetSessionId() != sessionID {
@@ -82,6 +84,7 @@ func (s *GRPCServer) StreamVideoSegments(stream grpc.BidiStreamingServer[recordi
 				return status.Error(codes.FailedPrecondition, "terminal sequence does not match acknowledged segments")
 			}
 			if err := writer.Complete(stream.Context(), through); err != nil {
+				log.Printf("video-recorder: completing recording for session %q through sequence %d failed: %v", sessionID, through, err)
 				return grpcError(err)
 			}
 			complete = true
@@ -96,6 +99,7 @@ func (s *GRPCServer) StreamVideoSegments(stream grpc.BidiStreamingServer[recordi
 			return status.Error(codes.FailedPrecondition, "video segment received after terminal marker")
 		}
 		if err := writer.RecordSegment(stream.Context(), segment); err != nil {
+			log.Printf("video-recorder: recording segment for session %q (%d-%d) failed: %v", sessionID, segment.FirstSequence, segment.LastSequence, err)
 			return grpcError(err)
 		}
 		through = segment.LastSequence
@@ -141,6 +145,8 @@ func (s *GRPCServer) RecordVideoEvent(ctx context.Context, request *recordingv1.
 		EventID: request.GetEventId(), SessionID: request.GetSessionId(), EventType: request.GetEventType(),
 		Protocol: request.GetProtocol(), Source: request.GetSource(), AccountID: request.GetAccountId(),
 		PasteBytes: int(request.GetPasteBytes()), PasteSalt: request.GetPasteSalt(), PasteSHA256: request.GetPasteSha256(),
+		ActorUserID: request.GetActorUserId(), ActorKind: request.GetActorKind(), TakeoverRequestID: request.GetTakeoverRequestId(),
+		InputSequence: request.GetInputSequence(), InputKind: request.GetInputKind(), InputSHA256: request.GetInputSha256(), TakeoverMode: request.GetTakeoverMode(),
 	})
 	if err != nil {
 		return nil, grpcError(err)
@@ -166,6 +172,8 @@ func (s *GRPCServer) GetVideoEvents(ctx context.Context, request *recordingv1.Ge
 			EventId: event.EventID, SessionId: event.SessionID, EventType: event.EventType,
 			Protocol: event.Protocol, Source: event.Source, AccountId: event.AccountID, OccurredAt: timestamppb.New(event.OccurredAt),
 			PasteBytes: uint32(event.PasteBytes), PasteSalt: event.PasteSalt, PasteSha256: event.PasteSHA256,
+			ActorUserId: event.ActorUserID, ActorKind: event.ActorKind, TakeoverRequestId: event.TakeoverRequestID,
+			InputSequence: event.InputSequence, InputKind: event.InputKind, InputSha256: event.InputSHA256, TakeoverMode: event.TakeoverMode,
 		})
 	}
 	return response, nil
@@ -205,6 +213,10 @@ func videoSegmentFromProto(message *recordingv1.VideoSegment) (domain.VideoSegme
 
 func grpcError(err error) error {
 	switch {
+	case errors.Is(err, context.Canceled):
+		return status.Error(codes.Canceled, "request canceled")
+	case errors.Is(err, context.DeadlineExceeded):
+		return status.Error(codes.DeadlineExceeded, "request deadline exceeded")
 	case errors.Is(err, domain.ErrInvalidSegment):
 		return status.Error(codes.InvalidArgument, "video segment is invalid")
 	case errors.Is(err, domain.ErrAlreadyExists):

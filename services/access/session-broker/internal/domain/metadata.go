@@ -180,14 +180,23 @@ func CanonicalMetadata(s *Session) []byte {
 		b = binary.BigEndian.AppendUint32(b, uint32(len(s.ShadowStateDigest)))
 		b = append(b, s.ShadowStateDigest...)
 	}
+	// The current takeover request is a separate optional security projection (ADR-0206).
+	// An absent tail keeps every pre-ADR-0206 session MAC byte-for-byte stable.
+	if s.TakeoverRequestID != "" || len(s.TakeoverStateDigest) != 0 {
+		b = append(b, takeoverTail)
+		str(s.TakeoverRequestID)
+		b = binary.BigEndian.AppendUint32(b, uint32(len(s.TakeoverStateDigest)))
+		b = append(b, s.TakeoverStateDigest...)
+	}
 	return b
 }
 
 // Optional tails extend the canonical metadata without changing signatures of older rows.
 const (
-	reviewTail = 0x01
-	tunnelTail = 0x02
-	shadowTail = 0x03
+	reviewTail   = 0x01
+	tunnelTail   = 0x02
+	shadowTail   = 0x03
+	takeoverTail = 0x04
 )
 
 // MetadataDigest is the SHA-256 of the canonical form: what the Audit Service will hold as the head
