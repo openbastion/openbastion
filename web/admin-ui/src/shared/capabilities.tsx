@@ -38,6 +38,13 @@ export const capabilityNames = [
   "approvalHierarchy.read",
   "approvalHierarchy.manage",
   "approvalHierarchy.reports",
+  "users.read",
+  "users.create",
+  "users.update",
+  "users.disable",
+  "users.enable",
+  "users.reset",
+  "users.assignRoles",
 ] as const;
 
 export type Capability = (typeof capabilityNames)[number];

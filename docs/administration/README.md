@@ -10,7 +10,7 @@ Pour l'administrateur de la plateforme, une fois l'installation faite ([`../depl
 | [`approval-workflows.md`](approval-workflows.md) | Accès d'urgence (break-glass) : bornes, double validation, notification |
 | [`session-recording.md`](session-recording.md) | Politique d'enregistrement : enregistrer ou refuser (ADR-0008) |
 | [`identity-providers.md`](identity-providers.md) | Fédération d'identité (OIDC, ADR-0035) et annuaire LDAP/AD (ADR-0061) |
-| [`user-accounts.md`](user-accounts.md) | Créer, désactiver, réactiver un compte, changer ses rôles, donner un code d'activation : par la CLI ou l'API (ADR-0229) |
+| [`user-accounts.md`](user-accounts.md) | Créer, désactiver, réactiver un compte, changer ses rôles, donner un code d'activation : par l'Admin UI, la CLI ou l'API (ADR-0229) |
 | [`login-lockout.md`](login-lockout.md) | Verrou d'un identifiant après trop d'échecs de connexion, et sa levée (ADR-0181) |
 | [`second-factor.md`](second-factor.md) | Second facteur TOTP exigé par rôle, enrôlement par code d'administrateur, remise à zéro (ADR-0062) |
 | [`audit-and-compliance.md`](audit-and-compliance.md) | Supervision et audit : chaîne, clé, ancrage, rétention |

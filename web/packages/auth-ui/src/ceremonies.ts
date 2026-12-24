@@ -56,6 +56,7 @@ export const authPaths = {
   passkeyVerify: "/auth/passkey/verify",
   pushStart: "/auth/mfa/push/start",
   pushPoll: "/auth/mfa/push/poll",
+  activate: "/auth/activate",
 } as const;
 
 // The kind of key an enrollment asks for (ADR-0176): a security key is a second factor after the

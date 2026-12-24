@@ -1,6 +1,15 @@
 # Comptes des utilisateurs
 
-Pour l'administrateur qui crée un compte, traite un départ ou change des rôles (ADR-0229). Deux voies : `openbastion-cli`, sous le certificat `admin-cli`, ou l'API publique, avec son propre jeton. Il n'y a pas encore d'écran.
+Pour l'administrateur qui crée un compte, traite un départ ou change des rôles (ADR-0229). Trois voies : l'Admin UI, `openbastion-cli` sous le certificat `admin-cli`, ou l'API publique avec son propre jeton.
+
+## Depuis l'Admin UI
+
+`Accès privilégiés`, onglet `Utilisateurs` : chercher, `Gérer`, puis choisir le geste. L'onglet n'apparaît qu'avec le droit de lire les comptes, et chaque bouton grisé dit le droit qui manque (politiques à écrire : section « Administrer par l'API publique » ci-dessous).
+
+- **Créer un compte ou `Donner un code`** montre le code une seule fois. S'il est perdu, donnez-en un autre.
+- **Les rôles se saisissent** : l'écran ne connaît pas la liste des rôles. Relisez ce qu'il annonce donner et retirer.
+- **« Le changement a peut-être été fait »** : la réponse s'est perdue. L'écran montre le compte relu ; vérifiez-le avant de recommencer.
+- **Votre propre compte ne se change pas ici**, comme par l'API.
 
 ## Un départ, ou un compte compromis
 
@@ -42,7 +51,7 @@ L'administrateur ne connaît jamais le mot de passe. Il donne un code, valable *
 openbastion-cli user activation-code -authn https://authentication:8086 -username alice -reason "mot de passe oublié, ticket 4911"
 ```
 
-Le titulaire choisit alors son mot de passe (12 caractères au moins), puis se connecte :
+Sur la page de connexion de l'Admin UI ou du portail, le titulaire ouvre `J'ai un code d'activation`, choisit son mot de passe (12 caractères au moins), puis se connecte. Sans navigateur :
 
 ```sh
 curl -X POST https://bastion.example/auth/activate -H 'Content-Type: application/json' \

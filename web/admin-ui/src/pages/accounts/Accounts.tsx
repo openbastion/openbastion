@@ -16,6 +16,7 @@ import { AccountActions, AccountTable } from "./AccountTable";
 import { ResourceTable } from "./ResourceTable";
 import { ApprovalCards } from "./ApprovalCards";
 import { ApprovalHierarchy } from "./ApprovalHierarchy";
+import { UserDirectory } from "./UserDirectory";
 import { PendingRequests } from "../sessions/PendingRequests";
 import { OnboardAccount } from "./OnboardAccount";
 import { SessionRequest } from "../sessions/SessionRequest";
@@ -48,7 +49,7 @@ import {
 const pageSize = 20;
 const approvalPreview = 3;
 
-export type View = "resources" | "accounts" | "policies" | "requests" | "hierarchy";
+export type View = "resources" | "accounts" | "policies" | "requests" | "hierarchy" | "users";
 
 // Privileged accounts of the Vault: list, onboard, rotate, disable. A secret is typed once at
 // onboarding and never shown again: the API never returns one. A rotation changes the secret on
@@ -84,8 +85,9 @@ export function Accounts({
     policies: visible("policies.create"),
     requests: visible("sessions.approve"),
     hierarchy: visible("approvalHierarchy.read", "approvalHierarchy.manage", "approvalHierarchy.reports"),
+    users: visible("users.read"),
   };
-  const firstShown = (["resources", "accounts", "policies", "requests", "hierarchy"] as const).find((v) => viewShown[v]) ?? "resources";
+  const firstShown = (["resources", "accounts", "policies", "requests", "hierarchy", "users"] as const).find((v) => viewShown[v]) ?? "resources";
   const [chosenView, setView] = useRoutedView<View>(initialView, routedView, onViewChange);
   const view: View = viewShown[chosenView] ? chosenView : firstShown;
   const mayList = visible("accounts.list");
@@ -456,6 +458,7 @@ export function Accounts({
             <span className={referenceTabCountClass}>{approvalsUnavailable ? "—" : approvals?.totalItems ?? "…"}</span>
           </TabsTrigger> : null}
           {viewShown.hierarchy ? <TabsTrigger value="hierarchy">{t("accounts.tabs.hierarchy")}</TabsTrigger> : null}
+          {viewShown.users ? <TabsTrigger value="users">{t("accounts.tabs.users")}</TabsTrigger> : null}
         </TabsList>
 
         <TabsContent value="resources">
@@ -647,6 +650,10 @@ export function Accounts({
 
         <TabsContent value="hierarchy">
           <ApprovalHierarchy />
+        </TabsContent>
+
+        <TabsContent value="users">
+          <UserDirectory />
         </TabsContent>
       </Tabs>
 

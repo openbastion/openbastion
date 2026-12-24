@@ -132,8 +132,9 @@ export function Login({
         challengeOf={(err) => (err instanceof ApiError ? readChallenge(err.status, err.body) : null)}
         retryAfterOf={(err) => (err instanceof ApiError && err.status === 429 ? err.retryAfter : undefined)}
         post={(path, body) => api.request("POST", path, body)}
-        renderError={(err, step) => <Alert>{refusal(err, step === "passkey" ? r.passkey : step === "sign-in" ? r.password : r.secondFactor)}</Alert>}
+        renderError={(err, step) => <Alert>{refusal(err, step === "activation" ? (err instanceof ApiError && err.status === 400 ? r.activationPassword : r.activation) : step === "passkey" ? r.passkey : step === "sign-in" ? r.password : r.secondFactor)}</Alert>}
         onToken={onToken}
+        onActivated={() => setChoice("local")}
         credentials={credentials}
         passkey={passkey}
       />
