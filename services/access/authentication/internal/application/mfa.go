@@ -194,6 +194,9 @@ func (s *AuthenticationService) issueWith(ctx context.Context, u *domain.User, r
 	if current == nil {
 		return "", 0, ErrAccountDisabled
 	}
+	if current.PasswordHash != u.PasswordHash { // replaced (ADR-0229 §8) since u's was verified
+		return "", 0, ErrInvalidCredentials
+	}
 	details := s.loginDetails(u.IdentitySource, u.IdentityProvider)
 	for k, v := range extra {
 		details[k] = v

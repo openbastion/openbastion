@@ -35,9 +35,18 @@ func NewHTTPServer(svc *application.AuthenticationService) *HTTPServer {
 func (s *HTTPServer) Routes() *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/auth/v1/users", s.handleCreateUser)
-	mux.HandleFunc("/auth/v1/users/disable", s.handleDisableUser) // ADR-0229
-	mux.HandleFunc("/auth/v1/users/enable", s.handleEnableUser)   // ADR-0229
-	mux.HandleFunc("/auth/v1/users/roles", s.handleSetRoles)      // ADR-0229
+	mux.HandleFunc("/auth/v1/users/disable", s.handleDisableUser)                                         // ADR-0229
+	mux.HandleFunc("/auth/v1/users/enable", s.handleEnableUser)                                           // ADR-0229
+	mux.HandleFunc("/auth/v1/users/roles", s.handleSetRoles)                                              // ADR-0229
+	mux.HandleFunc("/auth/v1/users/activation-code", s.handleIssueActivationCode)                         // ADR-0229
+	mux.HandleFunc("POST /auth/v1/internal/accounts/search", s.handleSearchAccounts)                      // ADR-0229
+	mux.HandleFunc("GET /auth/v1/internal/accounts/{user_id}", s.handleGetAccount)                        // ADR-0229
+	mux.HandleFunc("POST /auth/v1/internal/accounts", s.handleCreateAccount)                              // ADR-0229
+	mux.HandleFunc("POST /auth/v1/internal/accounts/{user_id}/roles", s.handleSetAccountRoles)            // ADR-0229
+	mux.HandleFunc("POST /auth/v1/internal/accounts/{user_id}/disable", s.handleDisableAccount)           // ADR-0229
+	mux.HandleFunc("POST /auth/v1/internal/accounts/{user_id}/enable", s.handleEnableAccount)             // ADR-0229
+	mux.HandleFunc("POST /auth/v1/internal/accounts/{user_id}/activation-code", s.handleIssueAccountCode) // ADR-0229
+	mux.HandleFunc("/auth/v1/activate", s.handleActivate)                                                 // ADR-0229
 	mux.HandleFunc("/auth/v1/login", s.handleLogin)
 	mux.HandleFunc("/auth/v1/verify", s.handleVerify)
 	mux.HandleFunc("GET /auth/v1/internal/users/{user_id}/authorization-context", s.handleGetAuthorizationContext)

@@ -68,7 +68,7 @@ func runService() {
 		domain.PasskeyChallengeRepository
 		domain.TrustedDeviceRepository
 		domain.LoginApprovalRepository
-		domain.UserAdministrationRepository
+		application.UserAdministration
 		domain.DirectoryResyncRepository
 	}
 	if dsn != "" {

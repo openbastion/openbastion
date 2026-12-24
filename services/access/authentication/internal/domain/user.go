@@ -44,6 +44,9 @@ type User struct {
 var ErrAttemptNotFound = errors.New("no such login attempt")
 var ErrUserNotFound = errors.New("user not found")
 
+// ErrUsernameTaken: an account has this name, or had it — names are never given again (ADR-0229 §7).
+var ErrUsernameTaken = errors.New("username already exists")
+
 const (
 	SourceLocal = "local"
 	SourceOIDC  = "oidc"

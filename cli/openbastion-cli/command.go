@@ -14,6 +14,7 @@ const usage = `usage:
   openbastion-cli user disable -authn URL -username NAME -reason TEXT
   openbastion-cli user enable -authn URL -username NAME -reason TEXT
   openbastion-cli user set-roles -authn URL -username NAME -roles ROLE[,ROLE…] -reason TEXT
+  openbastion-cli user activation-code -authn URL -username NAME -reason TEXT
   openbastion-cli audit verify-chain -audit URL
   openbastion-cli audit secret-injections -audit URL [-limit 100] [-before ID] [-output table|json]
   openbastion-cli mfa enrollment-code -authn URL (-local NAME | -directory NAME [-directory-id ID])
@@ -77,12 +78,19 @@ func newRootCommand(stdin io.Reader) *cobra.Command {
 			return userSetRoles(authn, username, roles, reason, cmd.OutOrStdout())
 		},
 	}
-	for _, cmd := range []*cobra.Command{disable, enable, setRoles} {
+	activation := &cobra.Command{
+		Use: "activation-code", Short: "Donner à un compte local un code pour choisir son mot de passe", Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			authn, username, reason := userChangeFlags(cmd)
+			return userActivationCode(authn, username, reason, cmd.OutOrStdout())
+		},
+	}
+	for _, cmd := range []*cobra.Command{disable, enable, setRoles, activation} {
 		addMFAAccountFlags(cmd)
 		cmd.Flags().String("reason", "", "why, written to the audit for good (10 characters to 256 bytes; no secret)")
 	}
 	setRoles.Flags().String("roles", "", "comma-separated roles, all those the account keeps")
-	user.AddCommand(disable, enable, setRoles)
+	user.AddCommand(disable, enable, setRoles, activation)
 
 	audit := &cobra.Command{Use: "audit", Short: "Vérification de l'audit", Args: cobra.NoArgs, RunE: func(*cobra.Command, []string) error { return errors.New(usage) }}
 	verify := &cobra.Command{

@@ -22,6 +22,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/openbastion/openbastion/pkg/mtls"
 )
@@ -130,8 +131,25 @@ func userSetRoles(authn, username, roles, reason string, stdout io.Writer) error
 	return nil
 }
 
+// userActivationCode gives a local account a new activation code: its holder chooses a password with it
+// (POST /auth/activate). It is shown once, here; the password of now stands until it is used.
+func userActivationCode(authn, username, reason string, stdout io.Writer) error {
+	var out struct {
+		Code      string    `json:"activation_code"`
+		ExpiresAt time.Time `json:"activation_code_expires_at"`
+	}
+	if err := userChange(authn, "activation-code", username, map[string]any{"username": username, "reason": reason}, reason, http.StatusOK, &out); err != nil {
+		return err
+	}
+	if out.Code == "" {
+		return errors.New("user activation-code: the answer cannot be read")
+	}
+	fmt.Fprintf(stdout, "activation code of %s, for one use, until %s:\n%s\n", username, out.ExpiresAt.Format(time.RFC3339), out.Code)
+	return nil
+}
+
 func userChange(authn, route, username string, body map[string]any, reason string, want int, out any) error {
-	name := map[string]string{"disable": "user disable", "enable": "user enable", "roles": "user set-roles"}[route]
+	name := map[string]string{"disable": "user disable", "enable": "user enable", "roles": "user set-roles", "activation-code": "user activation-code"}[route]
 	if authn == "" || username == "" || reason == "" {
 		return errors.New(name + " needs -authn, -username and -reason")
 	}

@@ -1,6 +1,6 @@
 # ADR-0229 — Un utilisateur se crée, change de rôles et se désactive par l'API publique ; un compte désactivé n'entre plus, et ses rôles se revérifient tant que son jeton vit
 
-**Statut** `Accepté` · proposé et accepté le 23 décembre 2026 par le propriétaire du projet (« Accepter ADR-0229 »), avec les cinq propositions de fin de document. **Incréments (a) et (b) mis en œuvre le même jour**, voir la fin du document ; (c) et (d) non commencés.
+**Statut** `Accepté` · proposé et accepté le 23 décembre 2026 par le propriétaire du projet (« Accepter ADR-0229 »), avec les cinq propositions de fin de document. **Incréments (a) et (b) mis en œuvre le même jour, (c) le lendemain**, voir la fin du document ; (d) non commencé.
 
 **Contexte** — GAP-021. Aucune commande ne désactive un utilisateur. Un départ ou un compte compromis se traite aujourd'hui en SQL, dans la base d'Authentication.
 
@@ -191,3 +191,29 @@ Il y a deux requêtes par compte, l'une après l'autre : un annuaire distant y a
 - Sur processus réels, PostgreSQL et un vrai OpenLDAP, avec deux répliques : groupe retiré, entrée effacée, groupe ajouté, annuaire en pause, base de recherche des comptes au mauvais endroit, base des groupes inexistante.
 - 67 mutations, toutes détectées, dont deux après l'ajout de tests. L'une montrait que rien n'éprouvait que des départs successifs ne s'additionnent pas dans la garde.
 - **En CI seulement, faute de Docker ici** : un vrai Active Directory (Samba), avec un compte désactivé et un groupe imbriqué.
+
+**Incrément (c) mis en œuvre le 24 décembre 2026**
+
+Les points 3, 4, 8 et 9 suivent la décision. Ce que le code précise :
+
+- **La preuve se demande sur place.** Pas de route « démarrer » : la demande envoyée sans preuve reçoit `428` et un défi, et la même demande se renvoie avec la réponse. Authentication calcule elle-même l'empreinte de ce qui est demandé, les deux fois. Une preuve pour `alice` et `dba` ne sert donc ni pour un autre compte, ni pour un autre rôle, ni pour un autre motif.
+- **Aucun grant n'est émis** pour un geste sur un compte. Le Session Broker, qui peut demander des preuves de session, ne peut pas en obtenir une ici.
+- **La révision se calcule**, sans colonne : rôles, désactivation et `token_epoch`. Aucune écriture ne peut oublier de la faire avancer.
+- **Ajouter un rôle annule le code d'activation en attente.** Sinon, celui qui l'a donné pour `dba` prendrait aussi le rôle ajouté ensuite, qu'il n'avait peut-être pas le droit de donner. Désactiver le compte l'annule aussi.
+- **Retirer un rôle demande aussi le droit sur ce rôle** (point 4), mais pas de second facteur.
+- **Le droit du geste se vérifie avant de lire le compte** : sans lui, un compte qui existe et un qui n'existe pas donnent la même réponse.
+- **L'activation ne rend pas de jeton.** Le titulaire se connecte ensuite, avec son second facteur s'il en a un. Elle efface aussi ses connexions en cours et ses appareils de confiance, admis sous l'ancien mot de passe.
+- **Une connexion commencée avec l'ancien mot de passe n'obtient pas de jeton** si le titulaire le remplace pendant qu'il est vérifié. Trouvé en relisant, prouvé par un test, corrigé dans `issueWith`.
+- **Des preuves fausses verrouillent les gestes de l'administrateur, pas sa connexion** (ADR-0181) ; il peut encore désactiver un compte.
+- **Les lectures et les refus sont écrits à l'audit au mieux** : il faut lire un compte pour le désactiver, et l'audit muet ne doit pas l'empêcher (point 10).
+
+**Trouvé au passage et corrigé** : sur PostgreSQL, les contraintes des migrations 008 et 009 refusaient l'action `session:observe`. Le second facteur d'une observation (Shadow, ADR-0205) échouait donc toujours ; le magasin en mémoire, lui, l'acceptait. La migration 021 l'admet, et un test joue désormais chaque action de session sur les deux magasins.
+
+**Mesuré** (conteneur de développement, 4 processeurs, PostgreSQL local, 50 000 comptes) : une page de recherche demande 59 à 67 ms à la base quand un texte est donné, 26 à 29 ms pour la dernière page sans texte. Il n'y a pas d'index de recherche : chaque recherche lit toute la table.
+
+**Vérifié**
+
+- Sur processus réels, en mTLS et PostgreSQL, par l'API publique et la vraie CLI : création, activation, rôles, code, désactivation ; preuve et code rejoués ; rôle donné sans le droit ; collègue administrateur visé par un code ; geste sur soi ; Audit Service arrêté.
+- 131 mutations, 130 détectées, dont plusieurs après l'ajout de tests. La dernière ôte une garde doublée : un code TOTP ne sert qu'une fois par compte, quel que soit le défi.
+
+**Pas encore là** : l'écran (incrément (d)), et les droits de ces gestes dans `/auth/me/capabilities`.

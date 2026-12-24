@@ -109,7 +109,7 @@ Le diagramme est une vue conceptuelle des responsabilités. Les flèches ne cons
 | GAP-018 | Mot de passe seul vers les cibles SSH | Pas de certificat signé par session | Secret statique à faire tourner | ADR-0226 proposé |
 | GAP-019 | Pas d'export SIEM général | Outbox limitée aux webhooks d'alerte | Corrélation impossible, perte non détectable côté SIEM | ADR-0227 proposé |
 | GAP-020 | Pas de politique de commande | Commandes enregistrées et cherchables, ni filtrées ni mises en revue | Aucun frein aux commandes destructives, pas de quatre yeux | ADR-0228 proposé |
-| GAP-021 | Utilisateurs gérés par la CLI seulement | `user disable`, `enable` et `set-roles` livrés (ADR-0229 (a)) : refus à chaque connexion et à chaque requête. Annuaires LDAP et AD relus toutes les 15 minutes (ADR-0229 (b)). Le mapping des groupes vers les rôles existe (`role_map_file`), contrairement à la première version de cette ligne | Un groupe retiré chez un fournisseur OIDC n'a d'effet qu'à la connexion suivante ; un administrateur connaît le mot de passe qu'il crée | [ADR-0229](../adr/0229-un-utilisateur-se-desactive-et-ses-roles-se-reverifient-tant-que-son-jeton-vit.md) accepté, incréments (a) et (b) livrés ; complète GAP-010 |
+| GAP-021 | Utilisateurs gérés par la CLI seulement | `user disable`, `enable` et `set-roles` livrés (ADR-0229 (a)) : refus à chaque connexion et à chaque requête. Annuaires LDAP et AD relus toutes les 15 minutes (ADR-0229 (b)). Routes publiques, droit par rôle, second facteur et code d'activation (ADR-0229 (c)). Le mapping des groupes vers les rôles existe (`role_map_file`), contrairement à la première version de cette ligne | Un groupe retiré chez un fournisseur OIDC n'a d'effet qu'à la connexion suivante ; pas encore d'écran | [ADR-0229](../adr/0229-un-utilisateur-se-desactive-et-ses-roles-se-reverifient-tant-que-son-jeton-vit.md) accepté, incréments (a), (b) et (c) livrés ; complète GAP-010 |
 
 ## 4. Dépendances et ordre de résolution
 
@@ -318,7 +318,7 @@ L'ADR fait foi. Par rapport à ce qui était proposé ici :
 
 ### [ADR-0229](../adr/0229-un-utilisateur-se-desactive-et-ses-roles-se-reverifient-tant-que-son-jeton-vit.md) (accepté le 23 décembre 2026) — Un utilisateur se crée, change de rôles et se désactive par l'API publique
 
-- **Contexte.** GAP-021. La rédaction a montré qu'un compte désactivé pouvait encore se connecter ; l'incrément (a), livré, le ferme ; l'incrément (b), livré, relit les annuaires.
+- **Contexte.** GAP-021. La rédaction a montré qu'un compte désactivé pouvait encore se connecter ; l'incrément (a), livré, le ferme ; l'incrément (b), livré, relit les annuaires ; l'incrément (c), livré, ouvre les routes publiques.
 - **Décision.** Refus partout, y compris pour un jeton déjà émis ; routes publiques avec un droit par rôle, second facteur pour ce qui donne un accès, audit ; annuaire LDAP relu toutes les 15 minutes ; suppression logique ; la CLI reste l'amorçage et le secours.
 - **Écart de l'ADR rédigé.** Pas de table de groupes : les tables de groupes vers rôles existent déjà par fournisseur, et un groupe local ferait double emploi avec un rôle. Un compte OIDC n'est pas relu entre deux connexions.
 

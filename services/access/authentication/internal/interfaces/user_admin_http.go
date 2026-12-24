@@ -90,7 +90,8 @@ func userAdminError(w http.ResponseWriter, what string, err error) {
 		http.Error(w, err.Error(), http.StatusBadRequest) // names the rule, never the value
 	case errors.Is(err, application.ErrUnknownAccount):
 		http.Error(w, "no such account", http.StatusNotFound)
-	case errors.Is(err, application.ErrRolesFromProvider), errors.Is(err, application.ErrUserChanged):
+	case errors.Is(err, application.ErrRolesFromProvider), errors.Is(err, application.ErrUserChanged),
+		errors.Is(err, application.ErrNotLocal), errors.Is(err, application.ErrCodeForDisabled):
 		http.Error(w, err.Error(), http.StatusConflict)
 	case errors.Is(err, application.ErrAuditUnavailable):
 		log.Printf("authentication: could not %s an account: %v", what, err)

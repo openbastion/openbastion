@@ -24,14 +24,17 @@ type AuditEvent struct {
 type UserAdministrationRepository interface {
 	// DisableUser, in one transaction: disables id (an account already disabled keeps its first
 	// date), ends every token issued so far, drops its login and action challenges, its action
-	// grants, its login approvals and its trusted devices, tells the Session Broker (ADR-0223), and
-	// keeps owed. Its keys, its TOTP and its recovery codes stay.
+	// grants, its login approvals, its trusted devices and its activation code, tells the
+	// Session Broker (ADR-0223), and keeps owed. Its keys, its TOTP and its recovery codes stay.
 	DisableUser(ctx context.Context, id string, at time.Time, owed AuditEvent) error
 	// EnableUser lets id sign in again. The tokens of before stay refused, those of an account that
-	// was disabled by hand in the database included.
-	EnableUser(ctx context.Context, id string) error
+	// was disabled by hand in the database included. ErrUserChanged if the account is no longer at
+	// revision; "" is any.
+	EnableUser(ctx context.Context, id, revision string) error
 	// SetRoles replaces the roles of id if they are still expected (as a set), or ErrUserChanged.
-	// It tells the Session Broker, and keeps owed when there is one, in the same transaction.
+	// It tells the Session Broker, and keeps owed when there is one, in the same transaction. A role
+	// added drops the activation code that waits: whoever gave it may not have been allowed to give
+	// that role.
 	SetRoles(ctx context.Context, id string, expected, roles []string, owed *AuditEvent) error
 
 	// NextOwedAudit gives the owed event due first, and gives it to nobody else for lease. False:
