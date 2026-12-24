@@ -719,8 +719,9 @@ func TestHandlePoliciesCollection_InjectsVerifiedUsernameAsCreatedByOverridingCl
 
 	body, _ := json.Marshal(map[string]any{
 		"name": "dba-prod-db", "role": "dba", "resourcePattern": "vault:account:prod-*",
-		"effect": "allow", "createdBy": "someone-else-entirely",
+		"effect": "allow", "createdBy": "someone-else-entirely", "actorId": "user_somebody",
 		"actorRoles": []string{"super-admin-i-am-not"},
+		"actorid":    "user_somebody", "createdby": "someone-else-entirely", // read as the same fields behind
 	})
 	req := httptest.NewRequest(http.MethodPost, "/policies", bytes.NewReader(body))
 	req.Header.Set("Authorization", "Bearer "+validToken)
@@ -739,6 +740,12 @@ func TestHandlePoliciesCollection_InjectsVerifiedUsernameAsCreatedByOverridingCl
 	}
 	if authz.lastBody["createdBy"] != "real-admin" {
 		t.Fatalf("expected createdBy to be overridden to the verified username 'real-admin', got %v", authz.lastBody["createdBy"])
+	}
+	if authz.lastBody["actorId"] != "user_admin" {
+		t.Fatalf("expected actorId to be overridden to the verified user, got %v", authz.lastBody["actorId"])
+	}
+	if len(authz.lastBody) != 7 {
+		t.Fatalf("another spelling of the identity was forwarded: %v", authz.lastBody)
 	}
 }
 

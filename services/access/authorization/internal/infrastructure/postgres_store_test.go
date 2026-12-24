@@ -17,6 +17,9 @@ import (
 	"github.com/openbastion/openbastion/services/access/authorization/migrations"
 )
 
+// recorded is an audit that takes the event of an allow.
+func recorded() error { return nil }
+
 func testDB(t *testing.T) *sql.DB {
 	t.Helper()
 	dsn := os.Getenv("TEST_DATABASE_URL")
@@ -48,7 +51,7 @@ func TestPostgresStore_CreateThenForRoles_RoundTrips(t *testing.T) {
 	role := uniqueID("role")
 	pattern := "vault:account:" + uniqueID("prod") + "-*"
 	p := &domain.Policy{ID: uniqueID("policy"), Name: "pg-roundtrip", Role: role, ResourcePattern: pattern, ActionPattern: "session:create", Effect: domain.EffectAllow, CreatedBy: "it-admin"}
-	if err := store.Create(ctx, p); err != nil {
+	if err := store.Create(ctx, p, recorded); err != nil {
 		t.Fatalf("Create: %v", err)
 	}
 
@@ -73,10 +76,10 @@ func TestPostgresStore_ForRoles_CoversMultipleRolesInOneQuery(t *testing.T) {
 	ctx := context.Background()
 
 	roleA, roleB, roleC := uniqueID("role-a"), uniqueID("role-b"), uniqueID("role-c")
-	if err := store.Create(ctx, &domain.Policy{ID: uniqueID("policy"), Name: "p-a", Role: roleA, ResourcePattern: "vault:account:*", ActionPattern: "*", Effect: domain.EffectAllow}); err != nil {
+	if err := store.Create(ctx, &domain.Policy{ID: uniqueID("policy"), Name: "p-a", Role: roleA, ResourcePattern: "vault:account:*", ActionPattern: "*", Effect: domain.EffectAllow}, recorded); err != nil {
 		t.Fatalf("Create (roleA): %v", err)
 	}
-	if err := store.Create(ctx, &domain.Policy{ID: uniqueID("policy"), Name: "p-b", Role: roleB, ResourcePattern: "vault:account:*", ActionPattern: "*", Effect: domain.EffectAllow}); err != nil {
+	if err := store.Create(ctx, &domain.Policy{ID: uniqueID("policy"), Name: "p-b", Role: roleB, ResourcePattern: "vault:account:*", ActionPattern: "*", Effect: domain.EffectAllow}, recorded); err != nil {
 		t.Fatalf("Create (roleB): %v", err)
 	}
 
@@ -112,7 +115,7 @@ func TestPostgresStore_Count_ReflectsRowsAcrossConnections(t *testing.T) {
 	}
 
 	role := uniqueID("role")
-	if err := store.Create(ctx, &domain.Policy{ID: uniqueID("policy"), Name: "count-check", Role: role, ResourcePattern: "authz:policy-admin", ActionPattern: "authz:policy:create", Effect: domain.EffectAllow}); err != nil {
+	if err := store.Create(ctx, &domain.Policy{ID: uniqueID("policy"), Name: "count-check", Role: role, ResourcePattern: "authz:policy-admin", ActionPattern: "authz:policy:create", Effect: domain.EffectAllow}, recorded); err != nil {
 		t.Fatalf("Create: %v", err)
 	}
 
@@ -136,12 +139,12 @@ func TestPostgresStore_Create_ADuplicateIsErrAlreadyExists(t *testing.T) {
 	ctx := context.Background()
 	role := uniqueID("dup-role")
 	p := &domain.Policy{ID: uniqueID("p"), Name: "n", Role: role, ResourcePattern: "vault:account:x", ActionPattern: "*", Effect: domain.EffectAllow, CreatedBy: "u"}
-	if err := store.Create(ctx, p); err != nil {
+	if err := store.Create(ctx, p, recorded); err != nil {
 		t.Fatal(err)
 	}
 	q := *p
 	q.ID = uniqueID("p")
-	if err := store.Create(ctx, &q); !errors.Is(err, domain.ErrAlreadyExists) {
+	if err := store.Create(ctx, &q, recorded); !errors.Is(err, domain.ErrAlreadyExists) {
 		t.Fatalf("a duplicate: %v", err)
 	}
 }
@@ -152,7 +155,7 @@ func TestPostgresStore_Create_AllowsDistinctActionPatternsForSameRoleAndResource
 	role := uniqueID("action-role")
 	resource := "audit:secret-injections:all"
 	for _, action := range []string{"audit:secret-injections:read", "audit:secret-injections:export"} {
-		if err := store.Create(ctx, &domain.Policy{ID: uniqueID("policy"), Name: action, Role: role, ResourcePattern: resource, ActionPattern: action, Effect: domain.EffectAllow}); err != nil {
+		if err := store.Create(ctx, &domain.Policy{ID: uniqueID("policy"), Name: action, Role: role, ResourcePattern: resource, ActionPattern: action, Effect: domain.EffectAllow}, recorded); err != nil {
 			t.Fatalf("Create(%s): %v", action, err)
 		}
 	}
@@ -215,7 +218,7 @@ func TestPostgresStore_WildcardAllows_ReadsEveryWildcardAllowAndNothingElse(t *t
 	for i := range fixtures {
 		p := fixtures[i]
 		p.ID, p.ActionPattern, p.CreatedBy = uniqueID("policy"), "*", "it-admin"
-		if err := store.Create(ctx, &p); err != nil {
+		if err := store.Create(ctx, &p, recorded); err != nil {
 			t.Fatalf("Create %s: %v", p.Name, err)
 		}
 	}

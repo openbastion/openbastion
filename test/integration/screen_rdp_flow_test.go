@@ -331,7 +331,7 @@ func startRDPScreenStack(t *testing.T, root, dsn string, target rdpStackTarget, 
 	}
 	start("./services/vault/password-vault/cmd/password-vault", "vault", "18881", mtls.PasswordVault, "SKIP_DEMO_SEED=1", "AUTHORIZATION_URL="+authzURL, "AUDIT_URL="+auditURL)
 	auditService := start("./services/recording-audit/audit-service/cmd/audit-service", "audit", "18882", mtls.AuditService)
-	start("./services/access/authorization/cmd/authorization", "authz", "18883", mtls.Authorization)
+	start("./services/access/authorization/cmd/authorization", "authz", "18883", mtls.Authorization, "AUDIT_URL="+auditURL)
 	mfaKey := testKMSKeyHex(t)
 	start("./services/access/authentication/cmd/authentication", "authn", "18887", mtls.Authentication, "SKIP_DEMO_SEED=1", "AUDIT_URL="+auditURL, "MFA_REQUIRED_ROLES=rdp-stepup", "MFA_SECRET_KEY_HEX="+mfaKey)
 	start("./services/access/workflow-service/cmd/workflow-service", "workflow", "18893", mtls.WorkflowService,

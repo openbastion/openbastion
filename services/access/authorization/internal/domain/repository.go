@@ -3,6 +3,7 @@ package domain
 import (
 	"context"
 	"errors"
+	"time"
 )
 
 // ErrAlreadyExists: a policy for this role, resource pattern, action pattern and effect exists already
@@ -12,8 +13,23 @@ var ErrAlreadyExists = errors.New("a policy for this role, resource pattern, act
 // ErrInvalidPolicyPattern rejects empty or unsupported wildcard patterns.
 var ErrInvalidPolicyPattern = errors.New("resource and action patterns must be exact values or use one trailing wildcard")
 
+// ErrInvalidEffect: the effect is neither allow nor deny.
+var ErrInvalidEffect = errors.New("the effect must be allow or deny")
+
+// ErrInvalidPolicyText refuses a text that the audit could not take.
+var ErrInvalidPolicyText = errors.New("the name, the role and both patterns must be 1 to 256 bytes of text without control characters")
+
 type PolicyRepository interface {
-	Create(ctx context.Context, p *Policy) error
+	// Create writes p once recorded has returned nil: recorded is called when nothing but the commit
+	// is left, so a policy that exists already is refused without an audit event that says otherwise.
+	Create(ctx context.Context, p *Policy, recorded func() error) error
+	// CreateOwing writes p and its audit event, owed, in one transaction (ADR-0225 §9).
+	CreateOwing(ctx context.Context, p *Policy, owed AuditEvent) error
+	// NextOwedAudit gives the owed event due first, and gives it to nobody else for lease. False:
+	// none is due.
+	NextOwedAudit(ctx context.Context, lease time.Duration) (AuditEvent, bool, error)
+	// OwedAuditSent drops the owed event seq: the Audit Service has it.
+	OwedAuditSent(ctx context.Context, seq int64) error
 	// ForRoles returns every policy whose Role is in roles — CheckAccess
 	// evaluates only these, never the full policy set (deny-by-default:
 	// a role with zero matching policies gets zero access, docs/architecture/data-architecture.md §3).

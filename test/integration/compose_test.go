@@ -346,12 +346,13 @@ PGPASSWORD="$PW" psql "host=postgres dbname=session_broker user=session_broker s
 	}
 
 	// The SSH proxy and the Vault each write the address policy they started with (ADR-0222), when
-	// the Audit Service first answers them: their place in the trail is not fixed.
+	// the Audit Service first answers them: their place in the trail is not fixed. Nor is that of the
+	// bootstrap policy, sent once the Audit Service takes it (ADR-0225): the policies are counted.
 	withoutPolicies := func(trail string) (rest string, policies map[string]int) {
 		policies = map[string]int{}
 		var kept []string
 		for _, action := range strings.Split(trail, ",") {
-			if strings.HasSuffix(action, ".target_policy_loaded") {
+			if strings.HasSuffix(action, ".target_policy_loaded") || action == "authz.policy_created" {
 				policies[action]++
 				continue
 			}
@@ -373,8 +374,8 @@ PGPASSWORD="$PW" psql "host=postgres dbname=session_broker user=session_broker s
 		if rest != wantBefore {
 			t.Fatalf("the trail before the restart: %q, want %q (two durable recording checkpoints before the read)", rest, wantBefore)
 		}
-		if len(policies) != 2 || policies["proxy.target_policy_loaded"] != 1 || policies["vault.target_policy_loaded"] != 1 {
-			t.Fatalf("the address policies in the trail: %v, want the proxy's and the Vault's, once each", policies)
+		if len(policies) != 3 || policies["proxy.target_policy_loaded"] != 1 || policies["vault.target_policy_loaded"] != 1 || policies["authz.policy_created"] != 4 {
+			t.Fatalf("the policies in the trail: %v, want the proxy's and the Vault's address policies, once each, and four access policies: the bootstrap's and the administrator's three", policies)
 		}
 		since := time.Now().UTC().Format(time.RFC3339)
 		run("", "restart")

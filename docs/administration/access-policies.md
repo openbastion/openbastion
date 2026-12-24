@@ -18,3 +18,17 @@ curl -X POST https://bastion.example.com/api/v1/policies \
 `actionPattern` est obligatoire. Une action exacte est préférable ; un joker final ne doit couvrir que la famille d’actions voulue. `*` reste accepté uniquement lorsqu’il est explicitement fourni et justifié. Une propriété absente, vide ou `null` est rejetée (`400`) : aucune politique ne reçoit une portée implicite.
 
 Le comportement est **deny-by-default** (`docs/security/authorization-rbac-abac.md`) : un rôle sans politique associée n'ouvre l'accès à rien. Il n'existe pas de politique implicite « administrateur = accès total » — elle doit être créée explicitement si souhaitée.
+
+## Ce que la création refuse, et ce qu'elle écrit (ADR-0225)
+
+| Réponse | Cause |
+|---|---|
+| `400` | `effect` autre que `allow` ou `deny` (en minuscules) ; nom, rôle ou motif vide, de plus de 256 octets ou avec un caractère de contrôle |
+| `409` « this policy would take away your own right to create policies… » | Un `deny` sur l'un de vos rôles, qui couvre `authz:policy-admin` et `authz:policy:create` (`*`/`*`, par exemple). Un `deny` l'emporte sur tout `allow`, et aucune route ne retire une politique : il ne resterait que SQL |
+| `503` | Le magasin ne répond pas ou, pour un `allow`, l'Audit Service : rien n'est créé |
+
+**Ce contrôle protège l'auteur, pas ses collègues** : un `deny` sur un rôle que vous n'avez pas peut encore retirer ce droit à tous ceux qui le portent. Relisez le rôle avant de créer un `deny`.
+
+Chaque création est dans le journal d'audit : `authz.policy_created`, avec son auteur, le nom, le rôle, l'effet et les deux motifs. Un refus faute de droit y est aussi, marqué en échec. Un `allow` y est écrit **avant** d'exister. Un `deny` est créé même si l'audit est arrêté, car il retire un accès ; son événement attend dans la base et part ensuite. Les événements en attente se comptent ainsi, dans la base d'Authorization : `SELECT count(*) FROM authorization_audit_owed`.
+
+Un utilisateur refusé par un `deny` lit `an explicit policy denies this access`, **sans le nom de la politique** : ce nom peut dire à un tiers ce qui se prépare. Pour savoir laquelle refuse, il faut encore lire la table `policies` ; l'explication par l'API est l'incrément (b) d'ADR-0225.

@@ -8248,6 +8248,15 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Images** : `rdp-setup.ps1` est figé dans les cinq images de `openbastion/iso-windows`. Elles sont reconstruites depuis `29dae19` et ré-épinglées (`runtime-image.ref`). Leurs journaux de construction ne montrent pas Edge, mais leur pouls est trop court ou incomplet pour conclure.
 - **Prouvé en CI** (PR #660, commit `56ea296`) : aucune mise à jour d'Edge dans les cinq jobs RDP génériques, sur 166 à 465 relevés de 5 s chacun. Kerberos et RDSH ont la même coupure, sans ce contrôle.
 
+## 24 décembre 2026 — La création d'une politique est auditée et n'enferme plus son auteur (ADR-0225 incrément (a))
+
+- **Livré** : `authz.policy_created` à chaque création et à chaque refus faute de droit ; `409` pour un `deny` qui retirerait à son auteur le droit de créer des politiques ; `400` pour un effet inconnu (c'était un `503`) et pour un texte que l'audit refuserait ; un refus ne nomme plus la politique. Migration Authorization 005. Aucune dépendance.
+- **Audit arrêté** : un `allow` n'est pas créé (`503`) ; un `deny` l'est, et son événement part au retour de l'audit.
+- **Prouvé** (`policy_audit_test.go`, mTLS et PostgreSQL réels, Audit Service tué puis relancé) ; 30 mutations, toutes tuées, dont deux après un test ajouté ; `-race` propre sur Authorization.
+- **À faire lors d'une mise à jour** : `AUDIT_URL` pour l'Authorization Service (posé dans les deux fichiers compose), et l'Audit Service avant lui, sinon aucun `allow` ne se crée.
+- **Choix renversables** : l'« évaluation unique » du découpage passe à (b), où l'explication l'emploie ; la politique d'amorçage est due à l'audit, sans l'attendre ; l'événement d'un `allow` est écrit pendant que sa transaction est ouverte (5 s au plus), pour qu'un doublon ne laisse pas de faux événement ; 256 octets par texte.
+- **Limites** : la Gateway répond un `503` générique (ADR-0043) : la cause se lit dans le journal d'Authorization ; un `deny` peut encore fermer la porte aux collègues ; une politique ne se retire toujours que par SQL.
+
 ## 24 décembre 2026 — Un administrateur ouvre une session pour un tiers, par l'API (ADR-0207 incrément (b))
 
 - **Livré** : `POST /sessions/on-behalf`, avec un droit à part (`session:create-on-behalf`). Le bénéficiaire doit déjà avoir accès au compte, et lui seul se connecte. Son supérieur décide si le compte exige une approbation. Migration Workflow 003, journal d'audit en version 3, et les sept écrans de l'Admin UI qui comparaient `requestedBy` à la personne connectée sont repris. Aucun formulaire encore : c'est (c).

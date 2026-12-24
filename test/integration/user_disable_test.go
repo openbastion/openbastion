@@ -66,7 +66,7 @@ func TestUserDisable_CutsEverything_WithTheAuditStopped_OverMutualTLS(t *testing
 	t.Cleanup(func() { truncateAuditEvents(t, db) })
 	auditEnv := []string{"DATABASE_URL=" + dsn, "AUDIT_CHAIN_KEY_HEX=" + testKMSKeyHex(t), "AUDIT_ANCHOR_FILE=" + t.TempDir() + "/anchors.jsonl"}
 	audit := startMTLSService(t, root, auditBin, "20341", p, mtls.AuditService, auditEnv...)
-	startMTLSService(t, root, authzBin, "20342", p, mtls.Authorization, "DATABASE_URL="+dsn, "SESSION_BROKER_URL="+brokerURL)
+	startMTLSService(t, root, authzBin, "20342", p, mtls.Authorization, "DATABASE_URL="+dsn, "SESSION_BROKER_URL="+brokerURL, "AUDIT_URL="+auditURL)
 	startMTLSService(t, root, authnBin, "20343", p, mtls.Authentication, "DATABASE_URL="+dsn, "SESSION_BROKER_URL="+brokerURL, "AUDIT_URL="+auditURL,
 		"TOKEN_SIGNING_KEY_HEX="+testKMSKeyHex(t), "SKIP_DEMO_SEED=1")
 	startMTLSService(t, root, vaultBin, "20344", p, mtls.PasswordVault, "DATABASE_URL="+dsn, "SESSION_BROKER_URL="+brokerURL,

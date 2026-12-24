@@ -2615,7 +2615,8 @@ func (g *GatewayServer) handlePoliciesCollection(w http.ResponseWriter, r *http.
 	// below) — Authorization now RBAC-gates CreatePolicy itself
 	// (authz:policy-admin), so the Gateway must stop any caller from
 	// claiming a role it doesn't actually hold here too.
-	body, ok := bodyWithIdentity(w, r, map[string]any{"createdBy": id.Username, "actorRoles": id.Roles})
+	// actorId is whom the audit names (ADR-0225).
+	body, ok := bodyWithIdentity(w, r, map[string]any{"createdBy": id.Username, "actorId": id.UserID, "actorRoles": id.Roles})
 	if !ok {
 		return
 	}
