@@ -675,6 +675,7 @@ const fr = {
       "vault.rotate_requested": "Rotation d'un secret demandée",
       "vault.host_key_set": "Clé d'hôte épinglée",
       "vault.ssh_authentication_set": "Passage d'un compte SSH en certificat",
+      "authz.policy_created": "Création d'une politique d'accès",
       "vault.ssh_certificate_issued": "Certificat SSH signé pour une session",
       "vault.tls_pin_set": "Certificat épinglé",
       "vault.approval_set": "Approbation d'un compte modifiée",

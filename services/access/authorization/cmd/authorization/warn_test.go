@@ -21,12 +21,12 @@ func TestStartup_NamesEachStoredAllowThatGrantsNoBreakGlass(t *testing.T) {
 		{ID: "p3", Name: "deny-all", Role: "intern", ResourcePattern: "*", ActionPattern: "*", Effect: domain.EffectDeny},
 	} {
 		p := p
-		if err := store.Create(context.Background(), &p); err != nil {
+		if err := store.Create(context.Background(), &p, func() error { return nil }); err != nil {
 			t.Fatal(err)
 		}
 	}
 	var lines []string
-	warnInertBreakGlassAllows(context.Background(), application.NewAuthorizationService(store), func(f string, a ...any) {
+	warnInertBreakGlassAllows(context.Background(), application.NewAuthorizationService(store, nil), func(f string, a ...any) {
 		lines = append(lines, fmt.Sprintf(f, a...))
 	})
 	if len(lines) != 1 || !strings.Contains(lines[0], `"ops-everything"`) || !strings.Contains(lines[0], "id p1") || !strings.Contains(lines[0], "ADR-0191") {

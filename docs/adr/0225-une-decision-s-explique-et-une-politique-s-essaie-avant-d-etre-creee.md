@@ -1,6 +1,6 @@
 # ADR-0225 — Une décision d'accès s'explique, et une politique s'essaie avant d'être créée
 
-**Statut** `Accepté` · proposé et accepté le 24 décembre 2026 par le propriétaire du projet (« Accepter ADR-0225 »), avec les cinq propositions de fin de document. Pas encore mis en œuvre.
+**Statut** `Accepté` · proposé et accepté le 24 décembre 2026 par le propriétaire du projet (« Accepter ADR-0225 »), avec les cinq propositions de fin de document. **Incrément (a) mis en œuvre le même jour**, sauf l'évaluation unique, livrée avec (b) qui l'emploie.
 
 **Contexte** — GAP-017. Quand un accès est refusé, ou accordé à tort, personne ne peut dire quelle politique en est la cause sans lire la base d'Authorization.
 

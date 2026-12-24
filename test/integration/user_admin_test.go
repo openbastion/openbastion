@@ -47,7 +47,7 @@ func TestUserAdministration_ThroughThePublicAPI_OverMutualTLS(t *testing.T) {
 	truncateAuditEvents(t, db)
 	t.Cleanup(func() { truncateAuditEvents(t, db) })
 	audit := startMTLSService(t, root, auditBin, "20361", p, mtls.AuditService, "DATABASE_URL="+dsn, "AUDIT_CHAIN_KEY_HEX="+testKMSKeyHex(t), "AUDIT_ANCHOR_FILE="+t.TempDir()+"/anchors.jsonl")
-	startMTLSService(t, root, authzBin, "20362", p, mtls.Authorization, "DATABASE_URL="+dsn)
+	startMTLSService(t, root, authzBin, "20362", p, mtls.Authorization, "DATABASE_URL="+dsn, "AUDIT_URL="+auditURL)
 	startMTLSService(t, root, authnBin, "20363", p, mtls.Authentication, "DATABASE_URL="+dsn, "AUDIT_URL="+auditURL,
 		"TOKEN_SIGNING_KEY_HEX="+testKMSKeyHex(t), "SKIP_DEMO_SEED=1", "MFA_REQUIRED_ROLES="+adm, "MFA_SECRET_KEY_HEX="+testKMSKeyHex(t))
 	gateway := startService(t, root, gatewayBin, "20364", p.env(mtls.APIGateway, "AUTHENTICATION_URL="+authnURL, "AUTHORIZATION_URL="+authzURL,

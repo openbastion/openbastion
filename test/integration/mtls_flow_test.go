@@ -68,7 +68,7 @@ func TestMTLS_TheWholeProductOverMutualTLS_AndItsAttackers_AcrossNineRealProcess
 
 	startMTLSService(t, root, vaultBin, "18801", p, mtls.PasswordVault, "SKIP_DEMO_SEED=1", "AUTHORIZATION_URL="+authzURL, "AUDIT_URL="+auditURL)
 	startMTLSService(t, root, auditBin, "18802", p, mtls.AuditService)
-	startMTLSService(t, root, authzBin, "18803", p, mtls.Authorization)
+	startMTLSService(t, root, authzBin, "18803", p, mtls.Authorization, "AUDIT_URL="+auditURL)
 	// Logins are written to the real Audit Service, under the authentication certificate (ADR-0064).
 	startMTLSService(t, root, authnBin, "18807", p, mtls.Authentication, "SKIP_DEMO_SEED=1", "AUDIT_URL="+auditURL)
 	startMTLSService(t, root, workflowBin, "18811", p, mtls.WorkflowService,
@@ -980,8 +980,9 @@ func TestMTLS_TheWholeProductOverMutualTLS_AndItsAttackers_AcrossNineRealProcess
 		{"the broker deletes an account", mtls.SessionBroker, http.MethodDelete, vaultURL + "/vault/v1/accounts/" + accountID, nil, "an account"},
 
 		// Who may write to the audit trail and the recording.
-		// The Vault writes its rotations since ADR-0037: the service with nothing to write is Authorization.
-		{"Authorization writes an audit event", mtls.Authorization, http.MethodPost, auditURL + "/audit/v1/emit-event",
+		// The Vault writes its rotations since ADR-0037, Authorization its policies since ADR-0225: the
+		// operator tooling has nothing to write itself.
+		{"the operator tooling writes an audit event", mtls.AdminCLI, http.MethodPost, auditURL + "/audit/v1/emit-event",
 			map[string]any{"actor_id": "root-admin", "action": "session.terminated", "resource_type": "session", "resource_id": sess.ID, "success": true}, "an audit entry"},
 		{"a compromised Gateway verifies the audit chain", mtls.APIGateway, http.MethodGet, auditURL + "/audit/v1/verify-chain", nil, "an oracle on the audit store"},
 		{"a compromised Session Broker reads the alert projection", mtls.SessionBroker, http.MethodGet, auditURL + "/audit/v1/session-alerts", nil, "the operator alert queue"},
