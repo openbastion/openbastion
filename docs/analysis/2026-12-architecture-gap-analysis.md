@@ -105,7 +105,7 @@ Le diagramme est une vue conceptuelle des responsabilités. Les flèches ne cons
 | ~~GAP-014~~ | ~~Aucune réévaluation des sessions ouvertes~~ : fermé par un balayage et des événements | Relevé avant : le Broker décidait à l'ouverture ; aucune route d'invalidation, aucun vérificateur périodique | Un droit retiré, un utilisateur verrouillé ou un compte désactivé laisse la session vivre jusqu'à son expiration | ADR-0223, mis en œuvre |
 | GAP-015 | Pas de terminaison groupée des sessions actives | La liste réelle existe (`GET /sessions/search`, ADR-0198) ; l'écran simulé qui la doublait est supprimé depuis le 23 décembre 2026 (ADR-0195) | Terminaison au cas par cas | [ADR-0224](../adr/0224-plusieurs-sessions-actives-se-terminent-en-un-geste-avec-un-motif.md) accepté ; livré le 23 décembre 2026, serveur et Admin UI : **fermé** |
 | GAP-016 | ~~Journal d'audit non lisible depuis l'Admin UI~~ (fermé) | `/audit/events` est servi par la Gateway et lu par l'onglet Journal de l'Admin UI depuis le 23 décembre 2026 (ADR-0212) | Aucun | Mis en œuvre |
-| GAP-017 | Pas d'explication ni de simulation de décision | Le PDP rend allow/deny sans la politique décisive | Support et revue d'accès à l'aveugle | ADR-0225 proposé, en aval de GAP-006 |
+| GAP-017 | Pas d'explication ni de simulation de décision | Le PDP rend allow/deny sans la politique décisive | Support et revue d'accès à l'aveugle | [ADR-0225](../adr/0225-une-decision-s-explique-et-une-politique-s-essaie-avant-d-etre-creee.md) rédigé, à accepter ; ne dépend pas de GAP-006 |
 | GAP-018 | Mot de passe seul vers les cibles SSH | Pas de certificat signé par session | Secret statique à faire tourner | [ADR-0226](../adr/0226-une-session-ssh-s-ouvre-avec-un-certificat-ephemere-propre-au-compte.md) accepté le 24 décembre 2026, incréments (a) et (b) livrés |
 | GAP-019 | Pas d'export SIEM général | Outbox limitée aux webhooks d'alerte | Corrélation impossible, perte non détectable côté SIEM | [ADR-0227](../adr/0227-le-journal-d-audit-s-exporte-vers-un-siem-dans-l-ordre-et-une-perte-s-y-voit.md) accepté et livré : export, reprise, alertes, vérification hors ligne, collecteur éprouvé et règles SIEM |
 | GAP-020 | Pas de politique de commande | Commandes enregistrées et cherchables, ni filtrées ni mises en revue | Aucun frein aux commandes destructives, pas de quatre yeux | ADR-0228 proposé |
@@ -261,7 +261,7 @@ flowchart LR
     G13 --> AG["GAP-008 agents"]
     G13 --> G18["GAP-018 certificats SSH<br/>ADR-0226"]
     G14["GAP-014 reevaluation<br/>ADR-0223"] --> G15["GAP-015 sessions actives<br/>ADR-0224"]
-    G06["GAP-006 ABAC"] --> G17["GAP-017 explication<br/>ADR-0225"]
+    G06["GAP-006 ABAC"] -. "conditions, plus tard" .-> G17["GAP-017 explication<br/>ADR-0225"]
     G06 --> G14
     G21["GAP-021 annuaire<br/>ADR-0229"] --> G14
     G16["GAP-016 journal lisible<br/>ADR-0212"] --> G19["GAP-019 SIEM<br/>ADR-0227"]
@@ -296,9 +296,11 @@ L'ADR fait foi. Par rapport à ce qui était proposé ici :
 - l'audit s'écrit après la coupure, pas avant (ADR-0017) ;
 - le budget, non chiffré jusque-là : un jeton par tranche de 10 sessions entamée.
 
-### ADR-0225 (proposé) — Le PDP explique ses décisions et simule une politique sans la publier
+### [ADR-0225](../adr/0225-une-decision-s-explique-et-une-politique-s-essaie-avant-d-etre-creee.md) (rédigé, proposé le 24 décembre 2026) — Une décision d'accès s'explique, et une politique s'essaie avant d'être créée
 
-- **Décision.** `explain` rend la décision et les politiques qui l'ont produite. `simulate` évalue un jeu de politiques candidat contre une requête, sans l'enregistrer. `GET /me/access` rend les accès effectifs de l'appelant. Ces routes sont en lecture seule, auditées, et soumises à une action dédiée.
+- **Contexte.** GAP-017. La rédaction a montré que créer une politique n'est pas audité, qu'un `403` nomme la politique à l'utilisateur refusé, et qu'un `deny` sur son propre rôle verrouille la plateforme.
+- **Décision.** `explain` rend toutes les politiques qui comptent, par la même évaluation que `CheckAccess`. `simulate` essaie une politique candidate sans l'enregistrer. `GET /policies` est enfin servie. Lectures auditées, sous `authz:policy:read`.
+- **Écarts avec la première proposition.** Pas de `GET /me/access` ; une candidate à la fois, pas un jeu ; GAP-006 n'est pas un préalable.
 - **Référence.** Orion Belt (`explain.go`), simulation de BastionOS.
 
 ### [ADR-0226](../adr/0226-une-session-ssh-s-ouvre-avec-un-certificat-ephemere-propre-au-compte.md) (accepté le 24 décembre 2026) — Une session SSH peut s'ouvrir avec un certificat éphémère, propre au compte, à la place d'un mot de passe
