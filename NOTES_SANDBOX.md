@@ -8083,3 +8083,10 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Prouvé** : tests d'attaque sur WebSocket réel (texte, collage trop grand, redimensionnement, message tronqué) à la Gateway et au proxy ; 22 mutations, toutes tuées ; `-race` propre.
 - **Choix renversables** : une écriture par type d'entrée puis une par minute ; la Gateway audite elle-même ses refus au lieu de les transmettre au proxy.
 - **Non prouvé** : aucun parcours avec un vrai serveur RDP ou VNC ni un vrai Audit Service (incrément (e)). Les quatre drapeaux restent désactivés.
+
+## 24 décembre 2026 — ADR-0227 rédigé puis accepté (GAP-019)
+
+- **Accepté le même jour, aucun code encore** : le journal d'audit part en continu vers un collecteur SIEM, en HTTPS, dans l'ordre, avec le numéro et le hash de la chaîne sur chaque ligne.
+- **Mesuré par une sonde non livrée** : sur TLS local, un récepteur qui se fige puis meurt après 100 messages en laisse perdre environ 430 sans aucune erreur chez l'émetteur (5 essais). Syslog TLS ne peut donc pas tenir « au moins une fois », contrairement à ce que disait l'analyse.
+- **Écarts avec l'analyse** : un curseur au lieu d'une outbox, pas de route `/audit/sinks`, ni CEF ni OCSF.
+- **Les cinq propositions** de fin d'ADR sont retenues. Suite : incrément (a).
