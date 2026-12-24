@@ -214,6 +214,48 @@ func TestHandleSessionsCollection_InjectsVerifiedIdentityOverridingClientClaims(
 	}
 }
 
+// A field the service behind reads as the verified one is removed whatever its spelling: decoded as the
+// Broker decodes it, the body holds the token's identity and nothing of the client's claim.
+func TestHandleSessionsCollection_NoSpellingOfAClaimedIdentityIsForwarded(t *testing.T) {
+	const validToken = "tok-real-user"
+	authSrv := newFakeTokenVerifierServer(t, validToken, "user_real", "realuser", []string{"dba"})
+	defer authSrv.Close()
+	for _, claim := range []string{
+		`"requestedby":"victim","actorroles":["platform-admin"]`,
+		`"REQUESTEDBY":"victim","ACTORROLES":["platform-admin"]`,
+		`"reque\u017ftedBy":"victim","actorRole\u017f":["platform-admin"]`,
+		`"requested_by":"victim","actor-roles":["platform-admin"]`,
+	} {
+		broker := newCapturingSessionBroker(t)
+		gw := newTestGateway(t, authSrv.URL, broker.srv.URL)
+		req := httptest.NewRequest(http.MethodPost, "/sessions", strings.NewReader(`{"targetAccountId":"acc1",`+claim+`}`))
+		req.Header.Set("Authorization", "Bearer "+validToken)
+		rec := httptest.NewRecorder()
+		gw.Routes().ServeHTTP(rec, req)
+		if rec.Code != http.StatusCreated || len(broker.lastBody) != 3 || broker.lastBody["requestedBy"] != "user_real" || broker.lastBody["targetAccountId"] != "acc1" {
+			t.Errorf("%s: %d, the Broker was sent %v", claim, rec.Code, broker.lastBody)
+		}
+		broker.srv.Close()
+	}
+}
+
+func TestHandleSessionsCollection_ABodyThatIsNoObjectIsRefused(t *testing.T) {
+	authSrv := newFakeTokenVerifierServer(t, "tok", "user_real", "realuser", nil)
+	defer authSrv.Close()
+	broker := newCapturingSessionBroker(t)
+	defer broker.srv.Close()
+	gw := newTestGateway(t, authSrv.URL, broker.srv.URL)
+	for _, body := range []string{"null", "[]", `"x"`, ""} {
+		req := httptest.NewRequest(http.MethodPost, "/sessions", strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer tok")
+		rec := httptest.NewRecorder()
+		gw.Routes().ServeHTTP(rec, req)
+		if rec.Code != http.StatusBadRequest || broker.lastBody != nil {
+			t.Errorf("%q: %d, the Broker was sent %v", body, rec.Code, broker.lastBody)
+		}
+	}
+}
+
 func TestRequireAuth_RejectsMissingBearerToken(t *testing.T) {
 	authSrv := newFakeTokenVerifierServer(t, "irrelevant", "u1", "u1", nil)
 	defer authSrv.Close()
@@ -679,6 +721,7 @@ func TestHandlePoliciesCollection_InjectsVerifiedUsernameAsCreatedByOverridingCl
 		"name": "dba-prod-db", "role": "dba", "resourcePattern": "vault:account:prod-*",
 		"effect": "allow", "createdBy": "someone-else-entirely", "actorId": "user_somebody",
 		"actorRoles": []string{"super-admin-i-am-not"},
+		"actorid":    "user_somebody", "createdby": "someone-else-entirely", // read as the same fields behind
 	})
 	req := httptest.NewRequest(http.MethodPost, "/policies", bytes.NewReader(body))
 	req.Header.Set("Authorization", "Bearer "+validToken)
@@ -700,6 +743,9 @@ func TestHandlePoliciesCollection_InjectsVerifiedUsernameAsCreatedByOverridingCl
 	}
 	if authz.lastBody["actorId"] != "user_admin" {
 		t.Fatalf("expected actorId to be overridden to the verified user, got %v", authz.lastBody["actorId"])
+	}
+	if len(authz.lastBody) != 7 {
+		t.Fatalf("another spelling of the identity was forwarded: %v", authz.lastBody)
 	}
 }
 
