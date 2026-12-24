@@ -6,7 +6,7 @@ root="$(cd "$(dirname "$0")/../.." && pwd)"
 tmp="$(mktemp -d)"
 trap 'if [[ -n ${sync_pid-} ]]; then kill "$sync_pid" 2>/dev/null || true; wait "$sync_pid" 2>/dev/null || true; fi; rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/bin" "$tmp/host" "$tmp/guest"
-export GUEST_DIR="$tmp/guest" DOCKER_CP_LOG="$tmp/docker-cp.log"
+export GUEST_DIR="$tmp/guest" DOCKER_CP_LOG="$tmp/docker-cp.log" RACE_DONE="$tmp/race-done" HOST_RACE_DONE="$tmp/host-race-done"
 : >"$DOCKER_CP_LOG"
 
 cat >"$tmp/bin/docker" <<'DOCKER'
@@ -32,6 +32,10 @@ case "$op" in
       sha256sum)
         name=${2##*/}
         sha256sum "$GUEST_DIR/$name"
+        if [[ "$name" == "logoff-request" && $(cat "$GUEST_DIR/$name") == "race" && ! -e "$RACE_DONE" ]]; then
+          rm -f "$GUEST_DIR/$name"
+          touch "$RACE_DONE"
+        fi
         ;;
       test)
         [[ "$3" == /shared/* ]]
@@ -47,6 +51,17 @@ case "$op" in
 esac
 DOCKER
 chmod +x "$tmp/bin/docker"
+cat >"$tmp/bin/sha256sum" <<'SHA256SUM'
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ "$1" == *"/host/host-race.txt" && ! -e "$HOST_RACE_DONE" ]]; then
+  rm -f "$1"
+  touch "$HOST_RACE_DONE"
+  exit 1
+fi
+exec /usr/bin/sha256sum "$@"
+SHA256SUM
+chmod +x "$tmp/bin/sha256sum"
 export PATH="$tmp/bin:$PATH"
 
 bash "$root/.github/scripts/sync-windows-service-share.sh" fake-container "$tmp/host" &
@@ -61,6 +76,10 @@ wait_for() {
   return 1
 }
 
+# A host-side one-shot result can disappear after find lists it but before sha256sum runs.
+printf 'consumed\n' >"$tmp/host/host-race.txt"
+wait_for 'host-side deletion race to occur' '[[ -e "$HOST_RACE_DONE" ]]'
+wait_for 'synchronizer survives host-side deletion race' 'kill -0 "$sync_pid"'
 printf 'logoff\n' >"$tmp/host/logoff-request"
 wait_for 'first request transfer' '[[ -f "$GUEST_DIR/logoff-request" ]] && [[ $(wc -l <"$DOCKER_CP_LOG") -eq 1 ]]'
 # Windows consumes the request by deleting it from its share.
@@ -71,4 +90,13 @@ wait_for 'host request retirement' '[[ ! -e "$tmp/host/logoff-request" ]]'
 printf 'logoff\n' >"$tmp/host/logoff-request"
 wait_for 'second identical request transfer' '[[ -f "$GUEST_DIR/logoff-request" ]] && [[ $(wc -l <"$DOCKER_CP_LOG") -eq 2 ]]'
 
-printf 'PASS: a consumed logoff request can be retransmitted with identical bytes\n'
+# The guest can consume a one-shot request after sha256sum but before docker cp. The host copy
+# must be retired exactly once, and the synchronizer must continue copying later guest files.
+printf 'race\n' >"$tmp/host/logoff-request"
+wait_for 'guest-side logoff deletion race to occur' '[[ -e "$RACE_DONE" ]]'
+wait_for 'raced host request retirement' '[[ ! -e "$tmp/host/logoff-request" ]]'
+wait_for 'synchronizer survives guest-side deletion race' 'kill -0 "$sync_pid"'
+printf 'stable\n' >"$GUEST_DIR/healthy.txt"
+wait_for 'a later guest file to synchronize' '[[ -f "$tmp/host/healthy.txt" ]]'
+
+printf 'PASS: identical one-shot requests retransmit, and a consumed request race neither replays nor stops synchronization\n'
