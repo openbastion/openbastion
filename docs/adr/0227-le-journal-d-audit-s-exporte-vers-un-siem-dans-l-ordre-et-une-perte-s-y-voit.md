@@ -1,6 +1,6 @@
 # ADR-0227 — Le journal d'audit s'exporte en continu vers un collecteur SIEM, dans l'ordre, et une perte s'y voit
 
-**Statut** `Accepté` · proposé et accepté le 24 décembre 2026 par le propriétaire du projet (« Accepter ADR-0227 »), avec les cinq propositions de fin de document. Incréments (a) et (b) livrés le 24 décembre 2026 ; (c) reste à faire.
+**Statut** `Accepté, mis en œuvre` · proposé et accepté le 24 décembre 2026 par le propriétaire du projet (« Accepter ADR-0227 »), avec les cinq propositions de fin de document. Incréments (a), (b) et (c) livrés le 24 décembre 2026.
 
 **Contexte** — GAP-019. Un SOC (l'équipe qui surveille la sécurité) ne reçoit d'OpenBastion que trois alertes par webhook (ADR-0045). Il ne peut pas rapprocher une session privilégiée de ce que voient ses autres outils.
 
@@ -158,3 +158,15 @@ Choix faits en codant, tous renversables :
 Vérifié avec le vrai binaire et PostgreSQL : tous les événements réécrits avec la vraie clé et un nouveau fichier d'ancres sont acceptés par `verify-chain` et refusés par `verify-export`. 40 mutations : 38 tuées, 2 sans effet possible (l'entrée est refusée quand même).
 
 Mesuré dans le conteneur de développement, sur 100 000 lignes : 1,6 à 2,1 s sans la base, 1,5 à 2,4 s avec elle.
+
+**Mise en œuvre — incrément (c) (24 décembre 2026)**
+
+Choix faits en codant, tous renversables :
+
+- **Vector 0.64.0 comme collecteur éprouvé**, image figée par son empreinte, avec la configuration livrée (`deploy/siem/vector.yaml`). Il ne sert qu'au test et au guide : rien dans le produit n'en dépend.
+- **Les règles sont des requêtes PostgreSQL** (`deploy/siem/rules.sql`), à traduire. Écrire du Splunk ou de l'Elastic sans pouvoir l'essayer aurait livré des règles non prouvées.
+- **Cinq règles au lieu des deux annoncées** : s'ajoutent la fin manquante, le numéro réutilisé et le changement d'export.
+
+Vérifié avec un vrai Vector, un vrai Audit Service et PostgreSQL : sans certificat de l'autorité, rien n'entre ; tué trois fois pendant l'envoi, il ne manque aucune ligne ; s'il ne peut plus écrire, il répond `500` et tout repart une fois réparé ; `verify-export` accepte ses fichiers. **Sans `acknowledgements`, Vector répond `200` et perd la ligne** : la perte est vue par la règle et par `verify-export`. 19 mutations sur les règles et la configuration, toutes tuées ; deux conditions sans effet ont été retirées des règles.
+
+Limite constatée : Vector n'appelle pas `fsync` avant de répondre. Une coupure de courant du collecteur peut donc perdre les dernières lignes.

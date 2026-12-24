@@ -21,6 +21,9 @@ import (
 // independently from the backup IDs named by the signed manifest and RESTORE_* catalog values.
 // The test never writes to either restored data store; its only writes are signed proof events
 // to the independent Audit Service, as required by ADR-0221.
+//
+// RESTORE_EVIDENCE_DIR, an absolute path outside both restored systems, keeps what a reviewer needs:
+// each signed report, the negative manifests and the public keys. No private key is ever written there.
 func TestValidateRestoreAgainstIndependentBackupAndReplicationPoint(t *testing.T) {
 	if os.Getenv("RESTORE_CROSS_INTEGRATION") != "1" {
 		t.Skip("set RESTORE_CROSS_INTEGRATION=1 with a pre-restored PostgreSQL/S3 target to run the DR exercise")
@@ -75,6 +78,21 @@ func TestValidateRestoreAgainstIndependentBackupAndReplicationPoint(t *testing.T
 		t.Fatal(err)
 	}
 
+	evidenceDir := strings.TrimSpace(os.Getenv("RESTORE_EVIDENCE_DIR"))
+	if evidenceDir != "" && !filepath.IsAbs(evidenceDir) {
+		t.Fatal("RESTORE_EVIDENCE_DIR must be an absolute path: go test runs in the package's directory")
+	}
+	keep := func(name string, content []byte) {
+		t.Helper()
+		if evidenceDir == "" {
+			return
+		}
+		if err := os.WriteFile(filepath.Join(evidenceDir, name), content, 0o644); err != nil {
+			t.Fatalf("keep %s: %v", name, err)
+		}
+	}
+	keep("report.pub.hex", []byte(hex.EncodeToString(reportPublic)+"\n"))
+
 	run := func(name string, manifest restore.Manifest, manifestPublicKey []byte, wantFinding restore.FindingCode) {
 		t.Helper()
 		path := filepath.Join(temp, name+".manifest.json")
@@ -98,6 +116,7 @@ func TestValidateRestoreAgainstIndependentBackupAndReplicationPoint(t *testing.T
 		if verifyErr := report.Verify(reportPublic); verifyErr != nil {
 			t.Fatalf("%s: report signature is invalid: %v", name, verifyErr)
 		}
+		keep("report-"+name+".json", output.Bytes())
 		if wantFinding == "" {
 			if err != nil || !report.Valid || len(report.KeyProofs) == 0 {
 				t.Fatalf("%s: valid independent restore rejected: err=%v report=%+v", name, err, report)
@@ -128,6 +147,7 @@ func TestValidateRestoreAgainstIndependentBackupAndReplicationPoint(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
+	keep("negative-manifests.pub.hex", []byte(hex.EncodeToString(testPublic)+"\n"))
 	clone := func() restore.Manifest {
 		raw, marshalErr := json.Marshal(base)
 		if marshalErr != nil {
@@ -145,6 +165,11 @@ func TestValidateRestoreAgainstIndependentBackupAndReplicationPoint(t *testing.T
 		if err := manifest.Sign("restore-dr-negative-test", testPrivate); err != nil {
 			t.Fatalf("%s: sign negative manifest: %v", name, err)
 		}
+		payload, err := json.Marshal(manifest)
+		if err != nil {
+			t.Fatalf("%s: encode negative manifest: %v", name, err)
+		}
+		keep("manifest-"+name+".json", payload)
 		run(name, manifest, testPublic, finding)
 	}
 

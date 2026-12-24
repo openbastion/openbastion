@@ -1,0 +1,45 @@
+{
+  "manifest_id": "adr0221-exercise-20261224T110359Z",
+  "valid": true,
+  "checked_objects": 5,
+  "findings": [
+    {
+      "code": "valid",
+      "detail": "all signed manifest, PostgreSQL, exact S3 versions, checkpoints and key references verified"
+    }
+  ],
+  "key_proofs": [
+    {
+      "session_id": "dr-session-in-archived-wal",
+      "key_id": "transit:transit/video-recordings",
+      "version": "2",
+      "audit_event_id": "evt_1798110349778147697_22"
+    },
+    {
+      "session_id": "dr-session-in-base-backup",
+      "key_id": "transit:transit/video-recordings",
+      "version": "1",
+      "audit_event_id": "evt_1798110349805769147_23"
+    }
+  ],
+  "orphan_versions": [
+    {
+      "object_key": "recordings/v1/406d352e6eef3762f761741dff0908ab949545b51fca4e32531efba9e686dbc5",
+      "version_id": "670bd441e75cfba7a2b42938629c1e72",
+      "size": 16786,
+      "delete_marker": false
+    },
+    {
+      "object_key": "recordings/v1/639cac9b9ff0b369ac57fa219d9a08645ff9b7adf5e331b781e6a6b41a7351e5",
+      "version_id": "670bd441d90331a3912d6e9e32082d0c",
+      "size": 16785,
+      "delete_marker": false
+    }
+  ],
+  "abandoned_intents": [],
+  "signature": {
+    "algorithm": "Ed25519",
+    "key_id": "adr0221-exercise-report",
+    "value": "92ece1d7e6a877f790f7345949e5f66de1d00d2b4bd926fbd91734c73eaa7b77df6dbb06ee09f45fd1e61d82037b2bd2703c50d614abd09c1674b74647f9e306"
+  }
+}
