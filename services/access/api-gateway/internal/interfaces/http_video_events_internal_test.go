@@ -60,3 +60,42 @@ func TestVideoEvents_ScreenInputAttributionIsValidatedAndReturned(t *testing.T) 
 		})
 	}
 }
+
+func videoInputRun() *recordingv1.VideoInputRun {
+	at := timestamppb.New(time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC))
+	return &recordingv1.VideoInputRun{ActorUserId: "u-admin", ActorKind: "administrator", TakeoverRequestId: "tak_1", TakeoverMode: "shared",
+		FirstSequence: 4, LastSequence: 9, StartedAt: at, EndedAt: at, InputCount: 6, KeyCount: 2, PointerCount: 4}
+}
+
+func TestVideoAuthors_AnAttributionThatCannotBeIsNotRelayed(t *testing.T) {
+	for name, mutate := range map[string]func(*recordingv1.VideoInputRun){
+		"no author":                           func(r *recordingv1.VideoInputRun) { r.ActorUserId = "" },
+		"an unknown kind of author":           func(r *recordingv1.VideoInputRun) { r.ActorKind = "operator" },
+		"an administrator, no takeover":       func(r *recordingv1.VideoInputRun) { r.TakeoverRequestId, r.TakeoverMode = "", "" },
+		"a requester's mode, no request":      func(r *recordingv1.VideoInputRun) { r.ActorKind, r.TakeoverRequestId = "requester", "" },
+		"an administrator's mode, no request": func(r *recordingv1.VideoInputRun) { r.TakeoverRequestId = "" },
+		"an end long before its start":        func(r *recordingv1.VideoInputRun) { r.LastSequence = 1 },
+		"an unknown mode":                     func(r *recordingv1.VideoInputRun) { r.TakeoverMode = "silent" },
+		"no first input":                      func(r *recordingv1.VideoInputRun) { r.FirstSequence, r.LastSequence, r.InputCount = 0, 9, 6 },
+		"an end before its start": func(r *recordingv1.VideoInputRun) {
+			r.LastSequence, r.InputCount, r.KeyCount, r.PointerCount = 3, 1, 0, 0
+		},
+		"no input":                   func(r *recordingv1.VideoInputRun) { r.InputCount, r.KeyCount, r.PointerCount = 0, 0, 0 },
+		"more inputs than its range": func(r *recordingv1.VideoInputRun) { r.InputCount = 7 },
+		"more kinds than inputs":     func(r *recordingv1.VideoInputRun) { r.KeyCount = 3 },
+		"no start":                   func(r *recordingv1.VideoInputRun) { r.StartedAt = nil },
+		"no end":                     func(r *recordingv1.VideoInputRun) { r.EndedAt = nil },
+	} {
+		run := videoInputRun()
+		mutate(run)
+		if _, err := toVideoAuthorsResponse(&recordingv1.GetVideoInputAuthorsResponse{Runs: []*recordingv1.VideoInputRun{run}}); err == nil {
+			t.Errorf("%s relayed", name)
+		}
+	}
+	if _, err := toVideoAuthorsResponse(&recordingv1.GetVideoInputAuthorsResponse{Runs: []*recordingv1.VideoInputRun{videoInputRun(), videoInputRun()}}); err == nil {
+		t.Error("two runs over the same inputs relayed")
+	}
+	if _, err := toVideoAuthorsResponse(&recordingv1.GetVideoInputAuthorsResponse{NextCursor: "a cursor"}); err == nil {
+		t.Error("a malformed cursor relayed")
+	}
+}

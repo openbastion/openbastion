@@ -20,7 +20,7 @@ const segment = (first: number, ids: number[], complete: boolean, times = ids.ma
 });
 const path = (first: number) => `GET /sessions/sess_r/recording/video/segments/${first}`;
 
-const eventsPath = "GET /sessions/sess_r/recording/video/events?limit=100";
+const eventsPath = "GET /sessions/sess_r/recording/video/events?limit=100&kind=markers";
 const secretEvent = (eventId: string, second: number, accountId = "account-prod") => ({
   eventId,
   sessionId: "sess_r",
@@ -90,7 +90,7 @@ describe("the replay of screen recording events (ADR-0111)", () => {
     expect(region.textContent).toContain("account-admin");
     expect(region.querySelector('[aria-current="time"]')?.textContent).toContain("account-prod");
     expect(region.textContent).toContain("indique une tentative, pas une réussite");
-    expect(calls.map((call) => call.path)).toContain("/sessions/sess_r/recording/video/events?limit=100");
+    expect(calls.map((call) => call.path)).toContain("/sessions/sess_r/recording/video/events?limit=100&kind=markers");
 
     fireEvent.click(screen.getByText("Image suivante"));
     await waitFor(() => expect(region.querySelector('[aria-current="time"]')?.textContent).toContain("account-admin"));
@@ -115,7 +115,7 @@ describe("the replay of screen recording events (ADR-0111)", () => {
   });
 
   it("paginates event metadata with a bounded page size", async () => {
-    const secondPage = "GET /sessions/sess_r/recording/video/events?limit=100&cursor=next-page";
+    const secondPage = "GET /sessions/sess_r/recording/video/events?limit=100&kind=markers&cursor=next-page";
     const { api } = fakeApi({
       [path(1)]: { body: segment(1, [11], true) },
       [eventsPath]: { body: { events: [secretEvent("event-1", 0)], nextCursor: "next-page" } },
@@ -125,6 +125,20 @@ describe("the replay of screen recording events (ADR-0111)", () => {
     const region = await screen.findByRole("region", { name: "Événements de la session" });
     await waitFor(() => expect(region.textContent).toContain("account-admin"));
     expect(region.textContent).toContain("account-prod");
+  });
+
+  // Since ADR-0206 the proxy marks every keyboard and pointer input: unfiltered, the first page is
+  // full of them and a secret's marker is lost. The replay asks for the markers alone.
+  it("still shows a Vault injection in a session where the operator typed (ADR-0206)", async () => {
+    const input = { ...secretEvent("input-1", 0), eventType: "screen_input", source: "requester", actorKind: "requester", actorUserId: "user-1", inputSequence: 1, inputKind: "pointer", inputSha256: "a".repeat(64) };
+    const { api } = fakeApi({
+      [path(1)]: { body: segment(1, [11], true) },
+      "GET /sessions/sess_r/recording/video/events?limit=100": { body: { events: [input, secretEvent("event-1", 0)] } },
+      "GET /sessions/sess_r/recording/video/events?limit=100&kind=markers": { body: { events: [secretEvent("event-1", 0)] } },
+    });
+    await open(api, deps());
+    const region = await screen.findByRole("region", { name: "Événements de la session" });
+    await waitFor(() => expect(region.textContent).toContain("Injection du secret Vault demandée"));
   });
 
   it("keeps video replay available and reports when event markers cannot be read", async () => {
@@ -167,7 +181,7 @@ describe("the replay of a screen recording", () => {
     await waitFor(() => expect(d.drawn).toEqual([11, 12]));
     fireEvent.click(screen.getByText("Image suivante"));
     await waitFor(() => expect(d.drawn).toEqual([11, 12, 13]));
-    expect(calls.map((c) => c.path)).toEqual(["/sessions/sess_r/recording/video/events?limit=100", "/sessions/sess_r/recording/video/segments/1", "/sessions/sess_r/recording/video/segments/3", "/sessions/sess_r/recording/video/segments/4"]);
+    expect(calls.map((c) => c.path)).toEqual(["/sessions/sess_r/recording/video/events?limit=100&kind=markers", "/sessions/sess_r/recording/video/segments/1", "/sessions/sess_r/recording/video/authors?limit=100", "/sessions/sess_r/recording/video/segments/3", "/sessions/sess_r/recording/video/segments/4"]);
   });
 
   it("plays at the recorded pace, bounded, and faster when asked", async () => {

@@ -6,6 +6,7 @@ import {
 } from "@openbastion/ui";
 import { FormCard } from "../../shared/ui/FormCard";
 import { Frame, framesOf, paintFrame, ReplayPainter, UnreadableSegment } from "./replayFrames";
+import { InputAuthors } from "./InputAuthors";
 import { ReplayControls } from "./ReplayControls";
 import { replayEventsClass, replayEventsListClass, replayEventsNoteClass } from "./replay-classes";
 import { useAppTranslation } from "../../shared/i18n";
@@ -116,7 +117,9 @@ export function VideoReplay({ deps = browserDeps }: { deps?: ReplayDeps }) {
     let cursor = "";
     try {
       for (let page = 0; page < MAX_EVENT_PAGES; page++) {
-        const query = new URLSearchParams({ limit: String(EVENT_PAGE_SIZE) });
+        // The markers alone: every keyboard and pointer input is an event too (ADR-0206), read as
+        // runs by InputAuthors.
+        const query = new URLSearchParams({ limit: String(EVENT_PAGE_SIZE), kind: "markers" });
         if (cursor) query.set("cursor", cursor);
         const result = await api.request<VideoRecordingEventPage>("GET", `/sessions/${encodeURIComponent(id)}/recording/video/events?${query.toString()}`);
         if (gen !== generation.current) return;
@@ -306,6 +309,7 @@ export function VideoReplay({ deps = browserDeps }: { deps?: ReplayDeps }) {
             }}
             onSpeed={setSpeed}
           />
+          {opened ? <InputAuthors sessionId={opened} at={frame.at} /> : null}
         </section>
       ) : null}
     </>

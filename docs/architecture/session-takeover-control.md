@@ -180,6 +180,19 @@ l'auteur : ticket d'attachement pour l'administrateur, ticket de session pour le
 - L'écriture ne retarde pas le refus : l'entrée est déjà jetée. Si le proxy ne peut pas l'écrire, il
   termine la prise en main avec la cause `audit_unavailable`. À la Gateway, le canal est déjà fermé.
 
+### Auteurs à la relecture et dans l'export
+
+- Le Video Recorder réduit les marqueurs `screen_input` en plages d'entrées consécutives d'un même
+  auteur (`GetVideoInputAuthors`, `GET /sessions/{id}/recording/video/authors`). Deux plages ne sont
+  réunies que si l'identité, la qualité, la demande et le mode sont tous les quatre identiques.
+- La Gateway refuse (`502`) une attribution impossible : administrateur sans prise en main, mode sans
+  demande, plages qui se recouvrent, plus d'entrées que la plage n'en contient.
+- L'Admin UI affiche l'auteur de la dernière saisie avant l'image. Au-delà des plages lues, elle dit
+  qu'elle ne le sait pas. L'export CSV porte les identifiants, pas les noms d'annuaire ; il est
+  complet ou n'est pas créé.
+- Les heures des entrées viennent de la base, celles des images du proxy : un écart d'horloge décale
+  l'auteur affiché. Les numéros d'entrée, eux, sont exacts.
+
 ## 5. Contrat de restitution et causes terminales
 
 Les causes terminales sont une liste fermée : `requester_restore`, `admin_restore`, `lease_expired`,
@@ -232,5 +245,6 @@ Le service Session Broker et sa boucle d'expiration sont raccordés derrière
 `SESSION_TAKEOVER_ENABLED=false` par défaut ; dans cette configuration, les routes répondent 503
 fail-closed. Le proxy reste derrière `RDPVNC_TAKEOVER_ENABLED=false`, et les preuves avec PostgreSQL, vrais
 processus RDP/VNC, attaques d'entrée, panne Audit/Recorder et reprise multi-réplica restent à
-exécuter. L'audit des entrées refusées est livré depuis le 24 décembre 2026. Ne pas activer les flags
+exécuter. L'audit des entrées refusées et l'auteur à la relecture et dans
+l'export sont livrés depuis le 24 décembre 2026. Ne pas activer les flags
 avant la fin de ces prérequis.
