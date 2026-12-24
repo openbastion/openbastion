@@ -8237,3 +8237,13 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Trouvé** : l'Admin UI compare `requestedBy` à la personne connectée dans sept écrans, à reprendre avant d'ouvrir la route.
 - **Choix renversables** : la base refuse un bénéficiaire égal au demandeur ; la recherche de sessions trouve aussi par le nom du bénéficiaire ; un approbateur assigné par Workflow qui serait l'un des deux est refusé (`503`).
 - **Limites** : ni tunnel ni auteurs de la vidéo éprouvés sur une vraie cible ; pas de Docker ici, donc aucun vrai serveur RDP ; désactivation d'un compte prouvée en unitaire, retrait d'un droit sur vrais processus.
+
+## 24 décembre 2026 — CI Windows : la mise à jour d'Edge n'était pas coupée (ADR-0173)
+
+- **Constat** : le correctif du 21 novembre (« cas B ») coupe les services, les tâches et la politique d'Edge. `edge-update.txt` le confirme dans les six artefacts lus, et pourtant l'outil de mise à jour tourne. Dans les artefacts de 2022 dont le journal couvre le démarrage, il part 2 à 4 minutes après ; les autres journaux commencent plus tard et ne disent rien. Il tournait déjà pendant la construction de l'image, une minute après la coupure.
+- **Non établi** : ce qui le relance. L'accès au journal du Planificateur de tâches manque.
+- **Correctif** : `Disable-EdgeUpdate` (`oem/rdp-setup.ps1`) refuse le programme lui-même par le registre (`Image File Execution Options`), puis arrête ce qui tourne, installeur compris.
+- **Contrôle** : une étape de `windows-rdp.yml` échoue si le pouls de l'invité montre Edge, ou s'il est trop court pour le dire. Elle est rouge sur deux vrais journaux du jour. 10 mutations, toutes tuées. Le pouls ne montre que ce qui prend au moins 5 % d'un cœur.
+- **Ce que cela n'explique pas** : le gel du job 159601293689 survient trois minutes après la fin visible de la mise à jour, l'invité presque au repos. Les échecs « Notepad n'apparaît pas » ne lui sont pas attribués non plus.
+- **Images** : `rdp-setup.ps1` est figé dans les cinq images de `openbastion/iso-windows`. Elles sont reconstruites depuis `29dae19` et ré-épinglées (`runtime-image.ref`). Leurs journaux de construction ne montrent pas Edge, mais leur pouls est trop court ou incomplet pour conclure.
+- **Prouvé en CI** (PR #660, commit `56ea296`) : aucune mise à jour d'Edge dans les cinq jobs RDP génériques, sur 166 à 465 relevés de 5 s chacun. Kerberos et RDSH ont la même coupure, sans ce contrôle.
