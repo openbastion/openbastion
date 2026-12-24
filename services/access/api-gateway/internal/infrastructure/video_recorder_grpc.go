@@ -69,8 +69,15 @@ func (c *VideoRecorderGRPCClient) GetVideoSegment(ctx context.Context, sessionID
 }
 
 // GetVideoEvents forwards only the verified identity and bounded page request.
-func (c *VideoRecorderGRPCClient) GetVideoEvents(ctx context.Context, sessionID, cursor string, limit int32, actorID string, roles []string) (*recordingv1.GetVideoEventsResponse, error) {
+func (c *VideoRecorderGRPCClient) GetVideoEvents(ctx context.Context, sessionID, cursor string, limit int32, markersOnly bool, actorID string, roles []string) (*recordingv1.GetVideoEventsResponse, error) {
 	return c.client.GetVideoEvents(ctx, &recordingv1.GetVideoEventsRequest{
+		SessionId: sessionID, Cursor: cursor, Limit: limit, MarkersOnly: markersOnly, ActorUserId: actorID, ActorRoles: roles,
+	})
+}
+
+// GetVideoInputAuthors forwards only the verified identity and bounded page request.
+func (c *VideoRecorderGRPCClient) GetVideoInputAuthors(ctx context.Context, sessionID, cursor string, limit int32, actorID string, roles []string) (*recordingv1.GetVideoInputAuthorsResponse, error) {
+	return c.client.GetVideoInputAuthors(ctx, &recordingv1.GetVideoInputAuthorsRequest{
 		SessionId: sessionID, Cursor: cursor, Limit: limit, ActorUserId: actorID, ActorRoles: roles,
 	})
 }

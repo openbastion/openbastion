@@ -24,6 +24,9 @@ service VideoRecording {
   rpc RecordVideoEvent(RecordVideoEventRequest) returns (RecordVideoEventResponse);
   // Lecture paginée des marqueurs, uniquement via l’API Gateway.
   rpc GetVideoEvents(GetVideoEventsRequest) returns (GetVideoEventsResponse);
+  // ADR-0206 : qui a saisi, par plages d'entrées consécutives. Lecture paginée,
+  // uniquement via l'API Gateway.
+  rpc GetVideoInputAuthors(GetVideoInputAuthorsRequest) returns (GetVideoInputAuthorsResponse);
   // Vérifie les dépendances avant l'admission d'une session enregistrée.
   rpc CheckReadiness(CheckVideoRecorderReadinessRequest) returns (CheckVideoRecorderReadinessResponse);
 }
@@ -153,6 +156,37 @@ message GetVideoEventsRequest {
   repeated string actor_roles = 3;
   string cursor = 4;
   int32 limit = 5;
+  // Every event but screen_input: a session holds thousands of those, and a few markers.
+  bool markers_only = 6;
+}
+
+message GetVideoInputAuthorsRequest {
+  string session_id = 1;
+  string actor_user_id = 2;
+  repeated string actor_roles = 3;
+  string cursor = 4;
+  int32 limit = 5;
+}
+
+// Consecutive inputs of one author, in one takeover and one mode, or outside any. Two authors are
+// never in one run. A run the page cut goes on in the next page's first run.
+message VideoInputRun {
+  string actor_user_id = 1;
+  string actor_kind = 2;          // requester, administrator or system
+  string takeover_request_id = 3; // empty outside a takeover
+  string takeover_mode = 4;       // empty outside a takeover; shared or exclusive
+  uint64 first_sequence = 5;
+  uint64 last_sequence = 6;
+  google.protobuf.Timestamp started_at = 7;
+  google.protobuf.Timestamp ended_at = 8;
+  uint64 input_count = 9; // below last_sequence - first_sequence + 1 when an input was not recorded
+  uint64 key_count = 10;
+  uint64 pointer_count = 11;
+}
+
+message GetVideoInputAuthorsResponse {
+  repeated VideoInputRun runs = 1;
+  string next_cursor = 2;
 }
 
 message VideoRecordingEvent {

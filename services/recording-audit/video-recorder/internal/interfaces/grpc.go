@@ -162,7 +162,11 @@ func (s *GRPCServer) GetVideoEvents(ctx context.Context, request *recordingv1.Ge
 	if !ok || caller != mtls.APIGateway {
 		return nil, status.Error(codes.PermissionDenied, "API Gateway service identity is required")
 	}
-	page, err := s.svc.ReadVideoEvents(ctx, request.GetActorUserId(), request.GetActorRoles(), request.GetSessionId(), request.GetCursor(), int(request.GetLimit()))
+	read := s.svc.ReadVideoEvents
+	if request.GetMarkersOnly() {
+		read = s.svc.ReadVideoMarkers
+	}
+	page, err := read(ctx, request.GetActorUserId(), request.GetActorRoles(), request.GetSessionId(), request.GetCursor(), int(request.GetLimit()))
 	if err != nil {
 		return nil, grpcError(err)
 	}
@@ -174,6 +178,30 @@ func (s *GRPCServer) GetVideoEvents(ctx context.Context, request *recordingv1.Ge
 			PasteBytes: uint32(event.PasteBytes), PasteSalt: event.PasteSalt, PasteSha256: event.PasteSHA256,
 			ActorUserId: event.ActorUserID, ActorKind: event.ActorKind, TakeoverRequestId: event.TakeoverRequestID,
 			InputSequence: event.InputSequence, InputKind: event.InputKind, InputSha256: event.InputSHA256, TakeoverMode: event.TakeoverMode,
+		})
+	}
+	return response, nil
+}
+
+func (s *GRPCServer) GetVideoInputAuthors(ctx context.Context, request *recordingv1.GetVideoInputAuthorsRequest) (*recordingv1.GetVideoInputAuthorsResponse, error) {
+	if request == nil {
+		return nil, status.Error(codes.InvalidArgument, "video input authors request is required")
+	}
+	caller, ok := mtls.CallerFrom(ctx)
+	if !ok || caller != mtls.APIGateway {
+		return nil, status.Error(codes.PermissionDenied, "API Gateway service identity is required")
+	}
+	page, err := s.svc.ReadVideoAuthors(ctx, request.GetActorUserId(), request.GetActorRoles(), request.GetSessionId(), request.GetCursor(), int(request.GetLimit()))
+	if err != nil {
+		return nil, grpcError(err)
+	}
+	response := &recordingv1.GetVideoInputAuthorsResponse{Runs: make([]*recordingv1.VideoInputRun, 0, len(page.Runs)), NextCursor: page.NextCursor}
+	for _, run := range page.Runs {
+		response.Runs = append(response.Runs, &recordingv1.VideoInputRun{
+			ActorUserId: run.ActorUserID, ActorKind: run.ActorKind, TakeoverRequestId: run.TakeoverRequestID, TakeoverMode: run.TakeoverMode,
+			FirstSequence: run.FirstSequence, LastSequence: run.LastSequence,
+			StartedAt: timestamppb.New(run.StartedAt), EndedAt: timestamppb.New(run.EndedAt),
+			InputCount: run.Inputs, KeyCount: run.Keys, PointerCount: run.Pointers,
 		})
 	}
 	return response, nil

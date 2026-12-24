@@ -31,6 +31,17 @@ type fakeVideoRecorder struct {
 	eventCursor    string
 	eventLimit     int32
 	eventResponse  *recordingv1.GetVideoEventsResponse
+	markersOnly    bool
+	authorCalls    int
+	authorResponse *recordingv1.GetVideoInputAuthorsResponse
+}
+
+func (f *fakeVideoRecorder) GetVideoInputAuthors(ctx context.Context, sessionID, cursor string, limit int32, actorID string, roles []string) (*recordingv1.GetVideoInputAuthorsResponse, error) {
+	f.authorCalls++
+	f.eventSessionID, f.eventCursor, f.eventLimit = sessionID, cursor, limit
+	f.actorID, f.roles = actorID, append([]string(nil), roles...)
+	_, f.hasDeadline = ctx.Deadline()
+	return f.authorResponse, f.err
 }
 
 func (f *fakeVideoRecorder) GetVideoSegment(ctx context.Context, sessionID string, firstSequence int64, actorID string, roles []string) (*recordingv1.GetVideoSegmentResponse, error) {
@@ -41,8 +52,9 @@ func (f *fakeVideoRecorder) GetVideoSegment(ctx context.Context, sessionID strin
 	return f.response, f.err
 }
 
-func (f *fakeVideoRecorder) GetVideoEvents(ctx context.Context, sessionID, cursor string, limit int32, actorID string, roles []string) (*recordingv1.GetVideoEventsResponse, error) {
+func (f *fakeVideoRecorder) GetVideoEvents(ctx context.Context, sessionID, cursor string, limit int32, markersOnly bool, actorID string, roles []string) (*recordingv1.GetVideoEventsResponse, error) {
 	f.eventCalls++
+	f.markersOnly = markersOnly
 	f.eventSessionID, f.eventCursor, f.eventLimit = sessionID, cursor, limit
 	f.actorID, f.roles = actorID, append([]string(nil), roles...)
 	_, f.hasDeadline = ctx.Deadline()
@@ -445,6 +457,11 @@ func TestVideoRecordingEventsRouteRejectsInvalidQueryAndClientIdentity(t *testin
 		"/sessions/s-1/recording/video/events?limit=101",
 		"/sessions/s-1/recording/video/events?actorUserId=u-victim",
 		"/sessions/s-1/recording/video/events?cursor=a&cursor=b",
+		"/sessions/s-1/recording/video/events?kind=screen_input",
+		"/sessions/s-1/recording/video/events?kind=",
+		"/sessions/s-1/recording/video/authors?kind=markers",
+		"/sessions/s-1/recording/video/authors?limit=0",
+		"/sessions/s-1/recording/video/authors?actorUserId=u-victim",
 	} {
 		gateway := newTestGateway(t, authSrv.URL, "").WithVideoRecorderClient(&fakeVideoRecorder{})
 		request := httptest.NewRequest(http.MethodGet, path, nil)
@@ -453,6 +470,46 @@ func TestVideoRecordingEventsRouteRejectsInvalidQueryAndClientIdentity(t *testin
 		gateway.Routes().ServeHTTP(response, request)
 		if response.Code != http.StatusBadRequest {
 			t.Errorf("GET %s = %d, want 400", path, response.Code)
+		}
+	}
+}
+
+func videoInputRun() *recordingv1.VideoInputRun {
+	at := timestamppb.New(time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC))
+	return &recordingv1.VideoInputRun{ActorUserId: "u-admin", ActorKind: "administrator", TakeoverRequestId: "tak_1", TakeoverMode: "shared",
+		FirstSequence: 4, LastSequence: 9, StartedAt: at, EndedAt: at, InputCount: 6, KeyCount: 2, PointerCount: 4}
+}
+
+// ADR-0206: the replay reads who typed, under the verified identity.
+func TestVideoAuthorsRoute(t *testing.T) {
+	authSrv := newFakeTokenVerifierServer(t, "tok-alice", "u-verified", "alice", []string{"auditor"})
+	t.Cleanup(authSrv.Close)
+	get := func(recorder *fakeVideoRecorder, path string) *httptest.ResponseRecorder {
+		request := httptest.NewRequest(http.MethodGet, path, nil)
+		request.Header.Set("Authorization", "Bearer tok-alice")
+		response := httptest.NewRecorder()
+		newTestGateway(t, authSrv.URL, "").WithVideoRecorderClient(recorder).Routes().ServeHTTP(response, request)
+		return response
+	}
+	recorder := &fakeVideoRecorder{authorResponse: &recordingv1.GetVideoInputAuthorsResponse{Runs: []*recordingv1.VideoInputRun{videoInputRun()}, NextCursor: "next-1"}}
+	response := get(recorder, "/sessions/s-1/recording/video/authors?cursor=opaque&limit=17")
+	want := `{"runs":[{"actorUserId":"u-admin","actorKind":"administrator","takeoverRequestId":"tak_1","takeoverMode":"shared","firstSequence":4,"lastSequence":9,"startedAt":"2026-12-24T10:00:00Z","endedAt":"2026-12-24T10:00:00Z","inputCount":6,"keyCount":2,"pointerCount":4}],"nextCursor":"next-1"}`
+	if response.Code != http.StatusOK || strings.TrimSpace(response.Body.String()) != want || response.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("%d %s", response.Code, response.Body.String())
+	}
+	if recorder.authorCalls != 1 || recorder.eventCalls != 0 || recorder.eventSessionID != "s-1" || recorder.eventCursor != "opaque" || recorder.eventLimit != 17 || recorder.actorID != "u-verified" || !recorder.hasDeadline {
+		t.Fatalf("Video Recorder request: %+v", recorder)
+	}
+	if denied := get(&fakeVideoRecorder{err: status.Error(grpccodes.PermissionDenied, "no")}, "/sessions/s-1/recording/video/authors"); denied.Code != http.StatusForbidden {
+		t.Fatalf("refused read = %d, want 403", denied.Code)
+	}
+	for _, c := range []struct {
+		query string
+		want  bool
+	}{{"", false}, {"?kind=markers", true}} {
+		events := &fakeVideoRecorder{eventResponse: &recordingv1.GetVideoEventsResponse{}}
+		if got := get(events, "/sessions/s-1/recording/video/events"+c.query); got.Code != http.StatusOK || events.markersOnly != c.want {
+			t.Errorf("events%s = %d, markers only %v", c.query, got.Code, events.markersOnly)
 		}
 	}
 }
