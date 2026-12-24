@@ -78,7 +78,8 @@ type AuthenticationService struct {
 	pushApprovalEnabled bool
 
 	// ADR-0229: the state and the roles of the accounts, and the audit events owed.
-	admin domain.UserAdministrationRepository
+	admin    domain.UserAdministrationRepository
+	accounts domain.AccountRepository
 	// The directories read again between two logins (ADR-0229 §12, directory_resync.go).
 	resyncs     domain.DirectoryResyncRepository
 	resyncEvery time.Duration

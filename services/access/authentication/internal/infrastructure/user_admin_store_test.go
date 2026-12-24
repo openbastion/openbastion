@@ -140,7 +140,7 @@ func TestDisableUser_TakesWhatLetsIn_LeavesTheRest_AndTheOtherAccounts(t *testin
 		if u, _ := s.GetByUsername(ctx, id); !u.DisabledAt.Equal(now) || u.TokenEpoch != 2 {
 			t.Fatalf("again: %+v", u)
 		}
-		if err := s.EnableUser(ctx, id); err != nil {
+		if err := s.EnableUser(ctx, id, ""); err != nil {
 			t.Fatal(err)
 		}
 		if u, _ := s.GetByID(ctx, id); u.DisabledAt != nil || u.TokenEpoch != 3 {
@@ -149,7 +149,7 @@ func TestDisableUser_TakesWhatLetsIn_LeavesTheRest_AndTheOtherAccounts(t *testin
 		if err := s.DisableUser(ctx, "nobody", now, domain.AuditEvent{}); !errors.Is(err, domain.ErrUserNotFound) {
 			t.Errorf("disable nobody: %v", err)
 		}
-		if err := s.EnableUser(ctx, "nobody"); !errors.Is(err, domain.ErrUserNotFound) {
+		if err := s.EnableUser(ctx, "nobody", ""); !errors.Is(err, domain.ErrUserNotFound) {
 			t.Errorf("enable nobody: %v", err)
 		}
 	})

@@ -290,6 +290,35 @@ paths:
         "429": { description: Budget de connexion de l'adresse épuisé (`Retry-After`) }
         "503": { description: Le secret ne s'ouvre pas (clé changée) ou la base ne répond pas }
 
+  /auth/activate:
+    post:
+      tags: [auth]
+      summary: Le titulaire d'un compte local choisit son mot de passe avec un code d'activation (ADR-0229)
+      description: >
+        Le code vaut 24 heures et sert une fois. Le mot de passe remplace celui d'avant, les jetons déjà
+        émis sont refusés, le second facteur reste. Aucun jeton n'est rendu : se connecter ensuite. Compte
+        dans le budget de connexion par adresse et dans le verrou d'identifiant (ADR-0181).
+      operationId: activateAccount
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [username, code, password]
+              properties:
+                username: { type: string }
+                code: { type: string }
+                password: { type: string, minLength: 12, description: "12 caractères à 256 octets, sans caractère de contrôle, différent du nom." }
+      responses:
+        "204": { description: "Le mot de passe est choisi" }
+        "400": { description: "Mot de passe hors règles ; rien n'est dit du compte" }
+        "401": { description: "`activation_refused` : code faux, expiré, déjà servi ou remplacé, compte inconnu ou désactivé — sans détail" }
+        "429": { description: "Budget de connexion de l'adresse épuisé, ou identifiant verrouillé (`Retry-After`)" }
+        "503": { description: "L'audit ou la base ne répond pas ; rien n'est changé" }
+
   /auth/mfa/enroll:
     post:
       tags: [auth]
@@ -670,7 +699,7 @@ paths:
               schema: { $ref: "#/components/schemas/TokenPair" }
         "401": { description: Défi inconnu, expiré ou épuisé ; code faux ou déjà utilisé ; rôle strict }
         "404": { description: Les codes de récupération ne sont pas activés }
-        "429": { description: Budget de connexion de l'adresse épuisé, ou identifiant verrouillé (`Retry-After`) }
+        "429": { description: "Budget de connexion de l'adresse épuisé, ou identifiant verrouillé (`Retry-After`)" }
         "503": { description: L'audit refuse ; aucun jeton }
 
   /auth/mfa/push/start:
@@ -3253,8 +3282,270 @@ paths:
         '400': { description: Paramètres inconnus, identifiants invalides, doublons ou lot hors limites }
         '401': { description: Jeton absent ou invalide }
         '403': { description: Permission directory:users:read absente }
-        '429': { description: Limite de requêtes de la Gateway atteinte ; réessayer après Retry-After }
+        '429': { description: "Limite de requêtes de la Gateway atteinte ; réessayer après Retry-After" }
         '503': { description: Authorization, Authentication ou Audit indisponible, ou réponse amont hors contrat }
+    post:
+      tags: [identity]
+      summary: Crée un compte local et rend son code d'activation (ADR-0229)
+      description: >-
+        Requiert `directory:user:create` sur `directory:user-admin`, et `directory:role:assign` sur
+        `directory:role:{rôle}` pour chaque rôle. Le compte n'a pas de mot de passe : son titulaire le
+        choisit par `POST /auth/activate`. Le code n'est rendu qu'ici, une fois.
+      operationId: createUser
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UserCreation' }
+      responses:
+        '201':
+          description: Le compte et son code
+          headers:
+            Cache-Control:
+              schema: { type: string, enum: [no-store] }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserActivation' }
+        '400': { description: "Corps illisible, champ de trop, motif, rôle ou nom hors bornes ; le texte nomme la règle" }
+        '401': { description: "Jeton absent, invalide ou révoqué" }
+        '403':
+          description: >-
+            `forbidden` (le droit du geste manque), `role_not_assignable` (le droit sur un des rôles manque),
+            `own_account` (nul n'agit sur son propre compte), `second_factor_unavailable` (l'installation n'a pas de
+            second facteur : passer par la CLI), `second_factor_not_enrolled` (l'appelant n'en a pas),
+            `second_factor_refused` (preuve fausse, expirée, déjà servie, ou d'une autre demande).
+        '409': { description: "`username_taken` : un nom ne se réutilise pas" }
+        '428':
+          description: Rien n'est fait. Renvoyer le même corps avec `proof`, qui répond à ce défi (120 s, une fois).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserActionChallenge' }
+        '429': { description: "Budget des actions épuisé, ou trop de preuves fausses (`second_factor_locked`) ; réessayer après Retry-After" }
+        '503': { description: "Authorization, Authentication ou sa base indisponible ; Audit indisponible pour un geste qui donne un accès. Rien n'est fait" }
+  /directory/users/search:
+    get:
+      tags: [identity]
+      summary: Cherche des comptes, 50 par page (ADR-0229)
+      description: >-
+        Requiert `directory:user:read` sur `directory:user-admin`. Chaque page est écrite à l'audit
+        (`directory.user_accounts.read`) si l'Audit Service répond ; sinon elle est servie quand même,
+        pour qu'un compte puisse toujours être désactivé.
+      operationId: searchUsers
+      security:
+        - bearerAuth: []
+      parameters:
+        - { in: query, name: q, description: "Contenu dans le nom ou le nom affiché, sans égard à la casse.", schema: { type: string, minLength: 1, maxLength: 128 } }
+        - { in: query, name: state, schema: { type: string, enum: [active, pending, disabled] } }
+        - { in: query, name: page, schema: { type: integer, minimum: 1, maximum: 100000, default: 1 } }
+      responses:
+        '200':
+          description: La page, dans l'ordre des noms
+          headers:
+            Cache-Control:
+              schema: { type: string, enum: [no-store] }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserAccountsPage' }
+        '400': { description: "Paramètre inconnu, répété ou hors bornes" }
+        '401': { description: "Jeton absent, invalide ou révoqué" }
+        '403': { description: "Permission directory:user:read absente" }
+        '429': { description: "Limite de requêtes de la Gateway atteinte ; réessayer après Retry-After" }
+        '503': { description: "Authorization ou Authentication indisponible" }
+  /directory/users/{userId}:
+    get:
+      tags: [identity]
+      summary: Lit un compte (ADR-0229)
+      description: >-
+        Mêmes droit et audit que la recherche. `revision` est à renvoyer pour changer le compte.
+      operationId: getUser
+      security:
+        - bearerAuth: []
+      parameters:
+        - { in: path, name: userId, required: true, schema: { type: string, pattern: '^[A-Za-z0-9_-]{1,128}$' } }
+      responses:
+        '200':
+          description: Le compte
+          headers:
+            Cache-Control:
+              schema: { type: string, enum: [no-store] }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserAccount' }
+        '401': { description: "Jeton absent, invalide ou révoqué" }
+        '403': { description: "Permission directory:user:read absente ; la réponse est la même si le compte n'existe pas" }
+        '404': { description: "Compte inconnu" }
+        '429': { description: "Limite de requêtes de la Gateway atteinte ; réessayer après Retry-After" }
+        '503': { description: "Authorization ou Authentication indisponible" }
+  /directory/users/{userId}/roles:
+    put:
+      tags: [identity]
+      summary: Remplace les rôles d'un compte local (ADR-0229)
+      description: >-
+        Requiert `directory:user:update` sur `directory:user-admin`, et `directory:role:assign` sur chaque
+        rôle ajouté ou retiré. Ajouter un rôle demande un second facteur et annule un code d'activation en
+        attente ; seulement en retirer n'en demande pas. Un rôle ajouté vaut à la connexion suivante.
+      operationId: setUserRoles
+      security:
+        - bearerAuth: []
+      parameters:
+        - { in: path, name: userId, required: true, schema: { type: string, pattern: '^[A-Za-z0-9_-]{1,128}$' } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UserRolesChange' }
+      responses:
+        '200':
+          description: Le compte changé
+          headers:
+            Cache-Control:
+              schema: { type: string, enum: [no-store] }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserAccount' }
+        '400': { description: "Corps illisible, champ de trop, motif, rôle ou nom hors bornes ; le texte nomme la règle" }
+        '401': { description: "Jeton absent, invalide ou révoqué" }
+        '403':
+          description: >-
+            `forbidden` (le droit du geste manque), `role_not_assignable` (le droit sur un des rôles manque),
+            `own_account` (nul n'agit sur son propre compte), `second_factor_unavailable` (l'installation n'a pas de
+            second facteur : passer par la CLI), `second_factor_not_enrolled` (l'appelant n'en a pas),
+            `second_factor_refused` (preuve fausse, expirée, déjà servie, ou d'une autre demande).
+        '404': { description: "Compte inconnu" }
+        '409': { description: "`account_changed` : le compte a changé depuis la révision lue ; `roles_from_provider` : ses rôles viennent d'un annuaire ou d'un fournisseur" }
+        '428':
+          description: Rien n'est fait. Renvoyer le même corps avec `proof`, qui répond à ce défi (120 s, une fois).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserActionChallenge' }
+        '429': { description: "Budget des actions épuisé, ou trop de preuves fausses (`second_factor_locked`) ; réessayer après Retry-After" }
+        '503': { description: "Authorization, Authentication ou sa base indisponible ; Audit indisponible pour un geste qui donne un accès. Rien n'est fait" }
+  /directory/users/{userId}/disable:
+    post:
+      tags: [identity]
+      summary: Désactive un compte, quel que soit son fournisseur (ADR-0229)
+      description: >-
+        Requiert `directory:user:disable` sur `directory:user-admin`. Coupe jetons, connexions, appareils de
+        confiance, code d'activation et sessions. Ne demande ni second facteur, ni que l'Audit Service
+        réponde.
+      operationId: disableUser
+      security:
+        - bearerAuth: []
+      parameters:
+        - { in: path, name: userId, required: true, schema: { type: string, pattern: '^[A-Za-z0-9_-]{1,128}$' } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UserChange' }
+      responses:
+        '200':
+          description: Le compte désactivé
+          headers:
+            Cache-Control:
+              schema: { type: string, enum: [no-store] }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserAccount' }
+        '400': { description: "Corps illisible, champ de trop, motif, rôle ou nom hors bornes ; le texte nomme la règle" }
+        '401': { description: "Jeton absent, invalide ou révoqué" }
+        '403':
+          description: >-
+            `forbidden` (le droit du geste manque), `role_not_assignable` (le droit sur un des rôles manque),
+            `own_account` (nul n'agit sur son propre compte).
+        '404': { description: "Compte inconnu" }
+        '409': { description: "`account_changed` : le compte a changé depuis la révision lue" }
+        '429': { description: "Budget des actions épuisé, ou trop de preuves fausses (`second_factor_locked`) ; réessayer après Retry-After" }
+        '503': { description: "Authorization, Authentication ou sa base indisponible ; Audit indisponible pour un geste qui donne un accès. Rien n'est fait" }
+  /directory/users/{userId}/enable:
+    post:
+      tags: [identity]
+      summary: Réactive un compte (ADR-0229)
+      description: >-
+        Requiert `directory:user:enable` sur `directory:user-admin`, `directory:role:assign` sur chaque rôle
+        que le compte porte, et un second facteur. Les jetons d'avant restent refusés.
+      operationId: enableUser
+      security:
+        - bearerAuth: []
+      parameters:
+        - { in: path, name: userId, required: true, schema: { type: string, pattern: '^[A-Za-z0-9_-]{1,128}$' } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UserChange' }
+      responses:
+        '200':
+          description: Le compte réactivé, ou tel quel s'il n'était pas désactivé
+          headers:
+            Cache-Control:
+              schema: { type: string, enum: [no-store] }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserAccount' }
+        '400': { description: "Corps illisible, champ de trop, motif, rôle ou nom hors bornes ; le texte nomme la règle" }
+        '401': { description: "Jeton absent, invalide ou révoqué" }
+        '403':
+          description: >-
+            `forbidden` (le droit du geste manque), `role_not_assignable` (le droit sur un des rôles manque),
+            `own_account` (nul n'agit sur son propre compte), `second_factor_unavailable` (l'installation n'a pas de
+            second facteur : passer par la CLI), `second_factor_not_enrolled` (l'appelant n'en a pas),
+            `second_factor_refused` (preuve fausse, expirée, déjà servie, ou d'une autre demande).
+        '404': { description: "Compte inconnu" }
+        '409': { description: "`account_changed` : le compte a changé depuis la révision lue" }
+        '428':
+          description: Rien n'est fait. Renvoyer le même corps avec `proof`, qui répond à ce défi (120 s, une fois).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserActionChallenge' }
+        '429': { description: "Budget des actions épuisé, ou trop de preuves fausses (`second_factor_locked`) ; réessayer après Retry-After" }
+        '503': { description: "Authorization, Authentication ou sa base indisponible ; Audit indisponible pour un geste qui donne un accès. Rien n'est fait" }
+  /directory/users/{userId}/activation-code:
+    post:
+      tags: [identity]
+      summary: Donne un nouveau code d'activation à un compte local (ADR-0229)
+      description: >-
+        Requiert `directory:user:reset` sur `directory:user-admin`, `directory:role:assign` sur chaque rôle
+        que le compte porte, et un second facteur. Le code remplace le précédent, vaut 24 heures et n'est
+        rendu qu'ici. Le mot de passe actuel vaut jusqu'à ce que le code serve.
+      operationId: issueUserActivationCode
+      security:
+        - bearerAuth: []
+      parameters:
+        - { in: path, name: userId, required: true, schema: { type: string, pattern: '^[A-Za-z0-9_-]{1,128}$' } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UserChange' }
+      responses:
+        '200':
+          description: Le code ; `user` est absent
+          headers:
+            Cache-Control:
+              schema: { type: string, enum: [no-store] }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserActivation' }
+        '400': { description: "Corps illisible, champ de trop, motif, rôle ou nom hors bornes ; le texte nomme la règle" }
+        '401': { description: "Jeton absent, invalide ou révoqué" }
+        '403':
+          description: >-
+            `forbidden` (le droit du geste manque), `role_not_assignable` (le droit sur un des rôles manque),
+            `own_account` (nul n'agit sur son propre compte), `second_factor_unavailable` (l'installation n'a pas de
+            second facteur : passer par la CLI), `second_factor_not_enrolled` (l'appelant n'en a pas),
+            `second_factor_refused` (preuve fausse, expirée, déjà servie, ou d'une autre demande).
+        '404': { description: "Compte inconnu" }
+        '409': { description: "`account_changed` ; `account_not_local` ; `account_disabled` : le réactiver d'abord" }
+        '428':
+          description: Rien n'est fait. Renvoyer le même corps avec `proof`, qui répond à ce défi (120 s, une fois).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserActionChallenge' }
+        '429': { description: "Budget des actions épuisé, ou trop de preuves fausses (`second_factor_locked`) ; réessayer après Retry-After" }
+        '503': { description: "Authorization, Authentication ou sa base indisponible ; Audit indisponible pour un geste qui donne un accès. Rien n'est fait" }
   /reports/privileged-activity:
     get:
       summary: Relevé d'activité privilégiée sur une période fermée (ADR-0160)
@@ -4202,6 +4493,92 @@ components:
             properties:
               id: { type: string, minLength: 1, maxLength: 256 }
               displayName: { type: string, minLength: 1, maxLength: 1024 }
+    UserAccount:
+      type: object
+      additionalProperties: false
+      required: [id, username, displayName, identitySource, roles, state, revision]
+      properties:
+        id: { type: string }
+        username: { type: string }
+        displayName: { type: string }
+        identitySource: { type: string, enum: [local, ldap, oidc] }
+        identityProvider: { type: string, description: "Le fournisseur, s'il a un nom." }
+        roles: { type: array, items: { type: string } }
+        state: { type: string, enum: [active, pending, disabled], description: "`pending` : compte local sans mot de passe, qui attend son code d'activation." }
+        disabledAt: { type: string, format: date-time }
+        revision: { type: string, description: "Opaque. Change avec les rôles, la désactivation, la réactivation et le mot de passe." }
+    UserAccountsPage:
+      type: object
+      additionalProperties: false
+      required: [page, pageSize, totalItems, items]
+      properties:
+        page: { type: integer, minimum: 1 }
+        pageSize: { type: integer, enum: [50] }
+        totalItems: { type: integer, minimum: 0 }
+        items: { type: array, maxItems: 50, items: { $ref: '#/components/schemas/UserAccount' } }
+    UserActivation:
+      type: object
+      additionalProperties: false
+      required: [activationCode, expiresAt]
+      properties:
+        user: { $ref: '#/components/schemas/UserAccount' }
+        activationCode: { type: string, description: "À remettre au titulaire par un canal sûr : qui l'a peut s'en servir." }
+        expiresAt: { type: string, format: date-time }
+    UserActionProof:
+      type: object
+      additionalProperties: false
+      required: [challenge, factor]
+      properties:
+        challenge: { type: string }
+        factor: { type: string, enum: [totp, webauthn] }
+        code: { type: string, description: "Avec `totp`." }
+        webauthn: { type: object, description: "Avec `webauthn` : l'assertion du navigateur, telle quelle." }
+    UserActionChallenge:
+      type: object
+      additionalProperties: false
+      required: [challenge, expiresIn, factors]
+      properties:
+        challenge: { type: string }
+        expiresIn: { type: integer, description: Secondes }
+        factors: { type: array, items: { type: string, enum: [totp, webauthn] } }
+        webauthn: { type: object, description: Les options de navigator.credentials.get }
+    UserCreation:
+      type: object
+      additionalProperties: false
+      required: [username, displayName, roles, reason]
+      properties:
+        username: { type: string, minLength: 1, maxLength: 256 }
+        displayName: { type: string, minLength: 1, maxLength: 256 }
+        roles: { $ref: '#/components/schemas/UserRoles' }
+        reason: { $ref: '#/components/schemas/UserChangeReason' }
+        proof: { $ref: '#/components/schemas/UserActionProof' }
+    UserChange:
+      type: object
+      additionalProperties: false
+      required: [revision, reason]
+      properties:
+        revision: { type: string }
+        reason: { $ref: '#/components/schemas/UserChangeReason' }
+        proof: { $ref: '#/components/schemas/UserActionProof' }
+    UserRolesChange:
+      type: object
+      additionalProperties: false
+      required: [revision, reason, roles]
+      properties:
+        revision: { type: string }
+        reason: { $ref: '#/components/schemas/UserChangeReason' }
+        roles: { $ref: '#/components/schemas/UserRoles' }
+        proof: { $ref: '#/components/schemas/UserActionProof' }
+    UserRoles:
+      type: array
+      maxItems: 32
+      description: La liste complète ; vide admise.
+      items: { type: string, pattern: '^[a-z0-9_-]{1,64}$' }
+    UserChangeReason:
+      type: string
+      minLength: 10
+      maxLength: 256
+      description: 10 caractères à 256 octets, sans caractère de contrôle. Gardé pour toujours dans la chaîne d'audit.
     MyActivity:
       type: object
       additionalProperties: false

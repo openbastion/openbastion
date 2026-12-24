@@ -95,7 +95,7 @@ Qui se connecte, par quel fournisseur, avec quel second facteur ; l'audit des co
 | 17 | [ADR-0181](0181-le-serveur-verrouille-un-identifiant-apres-trop-d-echecs-le-client-affiche-la-duree.md) | Le serveur verrouille un identifiant après trop d'échecs ; le client n'en affiche que la durée | Accepté |
 | 18 | [ADR-0186](0186-les-refus-d-une-connexion-federee-sont-ecrits-a-l-audit.md) | Les refus d'une connexion fédérée sont écrits à l'audit, sous un nom que l'attaquant ne choisit pas | Accepté |
 | 19 | [ADR-0200](0200-l-enrolement-webauthn-se-fait-en-quatre-etapes.md) | L'enrôlement WebAuthn se fait en quatre étapes, avec le contrat existant | Accepté |
-| 20 | [ADR-0229](0229-un-utilisateur-se-desactive-et-ses-roles-se-reverifient-tant-que-son-jeton-vit.md) | Un utilisateur se crée, change de rôles et se désactive par l'API publique ; un compte désactivé n'entre plus, et ses rôles se revérifient tant que son jeton vit | Accepté, incréments (a) et (b) mis en œuvre |
+| 20 | [ADR-0229](0229-un-utilisateur-se-desactive-et-ses-roles-se-reverifient-tant-que-son-jeton-vit.md) | Un utilisateur se crée, change de rôles et se désactive par l'API publique ; un compte désactivé n'entre plus, et ses rôles se revérifient tant que son jeton vit | Accepté, incréments (a), (b) et (c) mis en œuvre |
 
 ### 5. Coffre, secrets et confiance dans les cibles
 
@@ -618,5 +618,5 @@ Dans l'ordre des numéros, c'est-à-dire l'ordre où les décisions ont été pr
 | [ADR-0222](0222-toute-connexion-vers-une-cible-passe-par-une-garde-d-adresse-commune.md) | Toute connexion vers une cible passe par une garde d'adresse commune, appliquée après la résolution | Accepté, mis en œuvre | Coffre, secrets et confiance dans les cibles |
 | [ADR-0223](0223-une-session-ouverte-est-reevaluee-et-coupee-quand-son-droit-disparait.md) | Une session ouverte est réévaluée, et coupée quand le droit qui l'a ouverte disparaît | Accepté, mis en œuvre | Sessions : cycle de vie et contrôle |
 | [ADR-0224](0224-plusieurs-sessions-actives-se-terminent-en-un-geste-avec-un-motif.md) | Plusieurs sessions actives se terminent en un geste, avec un motif et un résultat par session | Accepté, mis en œuvre | Sessions : cycle de vie et contrôle |
-| [ADR-0229](0229-un-utilisateur-se-desactive-et-ses-roles-se-reverifient-tant-que-son-jeton-vit.md) | Un utilisateur se crée, change de rôles et se désactive par l'API publique ; un compte désactivé n'entre plus, et ses rôles se revérifient tant que son jeton vit | Accepté, incréments (a) et (b) mis en œuvre | Identité et authentification |
+| [ADR-0229](0229-un-utilisateur-se-desactive-et-ses-roles-se-reverifient-tant-que-son-jeton-vit.md) | Un utilisateur se crée, change de rôles et se désactive par l'API publique ; un compte désactivé n'entre plus, et ses rôles se revérifient tant que son jeton vit | Accepté, incréments (a), (b) et (c) mis en œuvre | Identité et authentification |
 | [ADR-0230](0230-les-points-de-controle-et-les-archives-d-audit-sont-signes-et-copies-dans-un-stockage-verrouille.md) | Les points de contrôle et les archives d'audit sont signés par Transit et copiés dans un stockage verrouillé | Accepté | Chaîne d'audit |

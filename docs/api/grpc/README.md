@@ -726,6 +726,8 @@ Contrat Protobuf source : `proto/authentication/v1/action_step_up.proto`. Transp
 
 Les trois appels vérifient le même tuple utilisateur/session/compte/protocole/action. Le défi est aléatoire, conservé par SHA-256, valable 2 minutes et détruit après 5 échecs ou sa consommation. Le facteur autorisé dépend des facteurs enrôlés et des rôles stricts : TOTP est refusé pour un rôle strict, WebAuthn reste obligatoire. La réponse de vérification est un grant opaque à usage unique, non un JWT de connexion ; seule son empreinte est stockée et son usage doit être consommé atomiquement par le Broker. Les réponses portent `Cache-Control: no-store`.
 
+Le même défi prouve aussi un geste d'administration des comptes (§27, ADR-0229 §9) : il est alors lié à l'administrateur, au geste, au compte visé et au SHA-256 de tout ce qui est demandé, jamais à une session. Il ne passe pas par ces routes, et aucun grant n'est émis pour lui.
+
 **Frontière de confiance :** l'identité humaine du contexte provient du jeton vérifié par la Gateway ; le certificat mTLS prouve que l'appelant est le Session Broker. Le Gateway, le proxy et le navigateur ne peuvent pas appeler directement ces routes. Le client mTLS Broker → Authentication et l'orchestration Broker sont branchés. Les routes publiques passent exclusivement par les deux endpoints Gateway décrits au §16 ; le Broker dérive compte/protocole/action de la session persistée et ne retourne jamais le grant.
 
 ## 15. Session Broker → Proxy — injection d'un secret Vault (ADR-0097)
@@ -888,7 +890,26 @@ HTTP/JSON sous mTLS, `POST`, certificat `admin-cli` seulement. Le compte est nom
 | `/auth/v1/users/disable` | `{username, reason}` | `204`, y compris si le compte l'était déjà : tout est coupé de nouveau |
 | `/auth/v1/users/enable` | `{username, reason}` | `200` `{"enabled": bool}` ; `false` : il n'était pas désactivé, rien n'est fait ni écrit |
 | `/auth/v1/users/roles` | `{username, roles, reason}` ; `roles` obligatoire, liste complète, vide admise | `200` `{"added": [], "removed": []}` ; les deux vides : rien n'a changé |
+| `/auth/v1/users/activation-code` | `{username, reason}` | `200` `{"activation_code", "activation_code_expires_at"}`, montré une fois ; `409` compte non local ou désactivé |
 
 Refus communs : `400` motif, rôle ou corps invalide ; `404` compte inconnu ; `409` rôles venus d'un fournisseur, ou compte changé entre-temps ; `503` audit ou base muets, rien n'est fait. `disable`, et `roles` quand il ne fait que retirer, ne dépendent pas de l'audit. `POST /auth/v1/users` (création) répond aussi `503` sans audit.
 
 **`POST /auth/v1/verify`** (Gateway) relit le compte à chaque appel : `200` avec les rôles du jeton **encore** portés par le compte ; `401` jeton invalide, compte absent ou désactivé, jeton d'avant la dernière désactivation ; `503` si le compte ne peut pas être lu. La Gateway ne prend que `401` pour un refus du jeton ; toute autre réponse que `200` donne `503` à son client.
+
+## 27. API Gateway → Authentication Service — administration des comptes par l'API publique (ADR-0229)
+
+HTTP/JSON sous mTLS, certificat `api-gateway` seulement. La Gateway a vérifié le jeton, le droit du geste et celui de chaque rôle, contre le compte à la révision qu'elle envoie ; Authentication refuse l'acteur sur son propre compte, relit la révision, et demande le second facteur.
+
+| Route | Corps | Réponse `200` |
+|---|---|---|
+| `POST /auth/v1/internal/accounts/search` | `{text, state, page}` | `{page, page_size, total, accounts}` |
+| `GET /auth/v1/internal/accounts/{user_id}` | — | le compte |
+| `POST /auth/v1/internal/accounts` | `{actor_user_id, username, display_name, roles, reason, proof}` | `{account, activation_code, activation_code_expires_at}` |
+| `POST /auth/v1/internal/accounts/{user_id}/roles` | `{actor_user_id, revision, reason, roles, proof}` | le compte |
+| `POST /auth/v1/internal/accounts/{user_id}/disable`, `…/enable` | `{actor_user_id, revision, reason, proof}` | le compte |
+| `POST /auth/v1/internal/accounts/{user_id}/activation-code` | `{actor_user_id, revision, reason, proof}` | `{activation_code, activation_code_expires_at}` |
+
+- **Compte** : `{id, username, display_name, identity_source, identity_provider, roles, state, disabled_at, revision}`, jamais une empreinte de mot de passe.
+- **`428`** : un second facteur est demandé ; corps `{challenge, expires_in, factors, webauthn}`. L'appelant renvoie le même corps avec `proof` : `{challenge, factor, code}` ou `{challenge, factor, webauthn}`.
+- **Refus** : un mot en texte brut, le même que celui de l'API publique (`docs/api/rest/openapi.yaml`). La Gateway ne relaie que les mots qu'elle connaît, sous leur statut ; toute autre réponse, un `401` d'abord, devient `503`.
+- `POST /auth/v1/activate` `{username, code, password}` : relayée de `POST /auth/activate`, sans jeton. `204`, ou `400`, `401`, `429`, `503`.

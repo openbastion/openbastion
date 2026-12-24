@@ -113,10 +113,7 @@ func (s *AuthenticationService) StartMFAActionStepUp(ctx context.Context, bindin
 	if err := s.mfaActions.SaveActionChallenge(ctx, stored); err != nil {
 		return MFAActionChallenge{}, err
 	}
-	details := map[string]string{
-		"account_id": binding.AccountID, "protocol": binding.Protocol, "action": binding.Action,
-	}
-	if err := s.recordWith(ctx, binding.UserID, ActionMFAActionChallengeIssued, "session", binding.SessionID, details); err != nil {
+	if err := s.recordMFAAction(ctx, ActionMFAActionChallengeIssued, binding, ""); err != nil {
 		_, _ = s.mfaActions.ConsumeActionChallenge(ctx, hash[:], s.clock())
 		return MFAActionChallenge{}, err
 	}
@@ -127,110 +124,9 @@ func (s *AuthenticationService) StartMFAActionStepUp(ctx context.Context, bindin
 // VerifyMFAActionStepUp consumes a challenge and issues a short-lived, one-time grant.
 // No login token is issued by this path.
 func (s *AuthenticationService) VerifyMFAActionStepUp(ctx context.Context, challenge string, expected domain.MFAActionGrantBinding, factor, totpCode string, webAuthnResponse []byte) (MFAActionGrant, error) {
-	if s.mfa == nil || s.sealer == nil || s.mfaActions == nil {
-		return MFAActionGrant{}, ErrMFAActionStoreMissing
-	}
-	raw, err := base64.RawURLEncoding.DecodeString(challenge)
-	if err != nil || len(raw) != 32 {
-		return MFAActionGrant{}, ErrMFAActionRejected
-	}
-	hash := sha256.Sum256(raw)
-	for i := range raw {
-		raw[i] = 0
-	}
-	if expected.Validate() != nil {
-		return MFAActionGrant{}, ErrMFAActionRejected
-	}
-	c, err := s.mfaActions.GetActionChallenge(ctx, hash[:])
-	if errors.Is(err, domain.ErrChallengeNotFound) {
-		return MFAActionGrant{}, ErrMFAActionRejected
-	}
-	if err != nil {
+	if err := s.proveMFAAction(ctx, challenge, expected, factor, totpCode, webAuthnResponse); err != nil {
 		return MFAActionGrant{}, err
 	}
-	if c.Validate() != nil {
-		return MFAActionGrant{}, ErrMFAActionRejected
-	}
-	if c.Binding != expected {
-		return MFAActionGrant{}, ErrMFAActionRejected
-	}
-	now := s.clock()
-	if !now.Before(c.ExpiresAt) {
-		_, _ = s.mfaActions.ConsumeActionChallenge(ctx, hash[:], now)
-		return MFAActionGrant{}, ErrMFAActionRejected
-	}
-	if !containsFactor(c.Factors, factor) {
-		return MFAActionGrant{}, s.failMFAAction(ctx, c)
-	}
-
-	var verifiedKey *domain.WebAuthnCredential
-	switch factor {
-	case FactorTOTP:
-		sealed, last, err := s.mfa.TOTP(ctx, c.Binding.UserID)
-		if err != nil {
-			return MFAActionGrant{}, err
-		}
-		if len(sealed) == 0 {
-			return MFAActionGrant{}, s.failMFAAction(ctx, c)
-		}
-		secret, err := s.sealer.Open(c.Binding.UserID, sealed)
-		if err != nil {
-			return MFAActionGrant{}, fmt.Errorf("open TOTP secret: %w", err)
-		}
-		step, ok := matchTOTP(secret, totpCode, now, last)
-		for i := range secret {
-			secret[i] = 0
-		}
-		if !ok {
-			return MFAActionGrant{}, s.failMFAAction(ctx, c)
-		}
-		// Reserve the challenge before advancing the account-wide TOTP step. A
-		// concurrent replay on another challenge still loses the step CAS.
-		consumed, err := s.mfaActions.ConsumeActionChallenge(ctx, hash[:], now)
-		if err != nil {
-			return MFAActionGrant{}, err
-		}
-		if !consumed {
-			return MFAActionGrant{}, ErrMFAActionRejected
-		}
-		advanced, err := s.mfa.AdvanceTOTPStep(ctx, c.Binding.UserID, step)
-		if err != nil {
-			return MFAActionGrant{}, err
-		}
-		if !advanced {
-			return MFAActionGrant{}, ErrMFAActionRejected
-		}
-	case FactorWebAuthn:
-		if s.webauthn == nil || len(c.WebAuthnSession) == 0 {
-			return MFAActionGrant{}, s.failMFAAction(ctx, c)
-		}
-		wu, _, err := s.webauthnUser(ctx, c.Binding.UserID)
-		if err != nil {
-			return MFAActionGrant{}, err
-		}
-		key, cloned, err := s.webauthn.FinishLogin(wu, c.WebAuthnSession, webAuthnResponse)
-		if err != nil || cloned {
-			return MFAActionGrant{}, s.failMFAAction(ctx, c)
-		}
-		verifiedKey = &key
-	default:
-		return MFAActionGrant{}, s.failMFAAction(ctx, c)
-	}
-
-	if factor == FactorWebAuthn {
-		consumed, err := s.mfaActions.ConsumeActionChallenge(ctx, hash[:], now)
-		if err != nil {
-			return MFAActionGrant{}, err
-		}
-		if !consumed {
-			return MFAActionGrant{}, ErrMFAActionRejected
-		}
-		verifiedKey.LastUsedAt = now
-		if err := s.mfa.UpdateWebAuthnCredential(ctx, c.Binding.UserID, *verifiedKey); err != nil {
-			return MFAActionGrant{}, err
-		}
-	}
-
 	rawGrant := make([]byte, 32)
 	if _, err := rand.Read(rawGrant); err != nil {
 		return MFAActionGrant{}, err
@@ -241,23 +137,127 @@ func (s *AuthenticationService) VerifyMFAActionStepUp(ctx context.Context, chall
 		rawGrant[i] = 0
 	}
 	if err := s.mfaActions.SaveActionGrant(ctx, domain.MFAActionGrant{
-		Hash: grantHash[:], UserID: c.Binding.UserID, SessionID: c.Binding.SessionID,
-		AccountID: c.Binding.AccountID, Protocol: c.Binding.Protocol, Action: c.Binding.Action,
+		Hash: grantHash[:], UserID: expected.UserID, SessionID: expected.SessionID,
+		AccountID: expected.AccountID, Protocol: expected.Protocol, Action: expected.Action,
 		ExpiresAt: s.clock().Add(MFAActionGrantTTL),
 	}); err != nil {
 		return MFAActionGrant{}, err
 	}
-	details := map[string]string{
-		"account_id": c.Binding.AccountID, "protocol": c.Binding.Protocol,
-		"action": c.Binding.Action, "factor": factor,
-	}
-	if err := s.recordWith(ctx, c.Binding.UserID, ActionMFAActionVerified, "session", c.Binding.SessionID, details); err != nil {
+	if err := s.recordMFAAction(ctx, ActionMFAActionVerified, expected, factor); err != nil {
 		// The grant exists, but no authorization is returned if its audit cannot be
 		// committed. Burn it so a later retry cannot turn an audit outage into access.
-		_, _ = s.mfaActions.ConsumeActionGrant(ctx, grantHash[:], c.Binding, s.clock())
+		_, _ = s.mfaActions.ConsumeActionGrant(ctx, grantHash[:], expected, s.clock())
 		return MFAActionGrant{}, err
 	}
 	return MFAActionGrant{Grant: grant, ExpiresIn: MFAActionGrantTTL}, nil
+}
+
+// proveMFAAction consumes a challenge of exactly expected with a right factor, once.
+func (s *AuthenticationService) proveMFAAction(ctx context.Context, challenge string, expected domain.MFAActionGrantBinding, factor, totpCode string, webAuthnResponse []byte) error {
+	if s.mfa == nil || s.sealer == nil || s.mfaActions == nil {
+		return ErrMFAActionStoreMissing
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(challenge)
+	if err != nil || len(raw) != 32 {
+		return ErrMFAActionRejected
+	}
+	hash := sha256.Sum256(raw)
+	for i := range raw {
+		raw[i] = 0
+	}
+	if expected.Validate() != nil {
+		return ErrMFAActionRejected
+	}
+	c, err := s.mfaActions.GetActionChallenge(ctx, hash[:])
+	if errors.Is(err, domain.ErrChallengeNotFound) {
+		return ErrMFAActionRejected
+	}
+	if err != nil {
+		return err
+	}
+	if c.Validate() != nil {
+		return ErrMFAActionRejected
+	}
+	if c.Binding != expected {
+		return ErrMFAActionRejected
+	}
+	now := s.clock()
+	if !now.Before(c.ExpiresAt) {
+		_, _ = s.mfaActions.ConsumeActionChallenge(ctx, hash[:], now)
+		return ErrMFAActionRejected
+	}
+	if !containsFactor(c.Factors, factor) {
+		return s.failMFAAction(ctx, c)
+	}
+
+	var verifiedKey *domain.WebAuthnCredential
+	switch factor {
+	case FactorTOTP:
+		sealed, last, err := s.mfa.TOTP(ctx, c.Binding.UserID)
+		if err != nil {
+			return err
+		}
+		if len(sealed) == 0 {
+			return s.failMFAAction(ctx, c)
+		}
+		secret, err := s.sealer.Open(c.Binding.UserID, sealed)
+		if err != nil {
+			return fmt.Errorf("open TOTP secret: %w", err)
+		}
+		step, ok := matchTOTP(secret, totpCode, now, last)
+		for i := range secret {
+			secret[i] = 0
+		}
+		if !ok {
+			return s.failMFAAction(ctx, c)
+		}
+		// Reserve the challenge before advancing the account-wide TOTP step. A
+		// concurrent replay on another challenge still loses the step CAS.
+		consumed, err := s.mfaActions.ConsumeActionChallenge(ctx, hash[:], now)
+		if err != nil {
+			return err
+		}
+		if !consumed {
+			return ErrMFAActionRejected
+		}
+		advanced, err := s.mfa.AdvanceTOTPStep(ctx, c.Binding.UserID, step)
+		if err != nil {
+			return err
+		}
+		if !advanced {
+			return ErrMFAActionRejected
+		}
+	case FactorWebAuthn:
+		if s.webauthn == nil || len(c.WebAuthnSession) == 0 {
+			return s.failMFAAction(ctx, c)
+		}
+		wu, _, err := s.webauthnUser(ctx, c.Binding.UserID)
+		if err != nil {
+			return err
+		}
+		key, cloned, err := s.webauthn.FinishLogin(wu, c.WebAuthnSession, webAuthnResponse)
+		if err != nil || cloned {
+			return s.failMFAAction(ctx, c)
+		}
+		verifiedKey = &key
+	default:
+		return s.failMFAAction(ctx, c)
+	}
+
+	if factor == FactorWebAuthn {
+		consumed, err := s.mfaActions.ConsumeActionChallenge(ctx, hash[:], now)
+		if err != nil {
+			return err
+		}
+		if !consumed {
+			return ErrMFAActionRejected
+		}
+		verifiedKey.LastUsedAt = now
+		if err := s.mfa.UpdateWebAuthnCredential(ctx, c.Binding.UserID, *verifiedKey); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *AuthenticationService) failMFAAction(ctx context.Context, c domain.MFAActionChallenge) error {
@@ -266,15 +266,29 @@ func (s *AuthenticationService) failMFAAction(ctx context.Context, c domain.MFAA
 		return err
 	}
 	if s.audit != nil {
-		details := map[string]string{
-			"account_id": c.Binding.AccountID, "protocol": c.Binding.Protocol,
-			"action": c.Binding.Action,
-		}
-		if err := s.emit(ctx, c.Binding.UserID, ActionMFAActionRefused, "session", c.Binding.SessionID, details, false); err != nil {
+		resourceType, resourceID, details := auditedMFAAction(c.Binding)
+		if err := s.emit(ctx, c.Binding.UserID, ActionMFAActionRefused, resourceType, resourceID, details, false); err != nil {
 			log.Printf("authentication: refused MFA action could not be audited: %v", err)
 		}
 	}
 	return ErrMFAActionRejected
+}
+
+// recordMFAAction writes a step of the ceremony of b, before its result is given out.
+func (s *AuthenticationService) recordMFAAction(ctx context.Context, action string, b domain.MFAActionGrantBinding, factor string) error {
+	resourceType, resourceID, details := auditedMFAAction(b)
+	if factor != "" {
+		details["factor"] = factor
+	}
+	return s.recordWith(ctx, b.UserID, action, resourceType, resourceID, details)
+}
+
+// auditedMFAAction names what b is on: a session, or an account (ADR-0229 §9).
+func auditedMFAAction(b domain.MFAActionGrantBinding) (resourceType, resourceID string, details map[string]string) {
+	if b.OnAccount() {
+		return "account", b.Target, map[string]string{"action": b.Action}
+	}
+	return "session", b.SessionID, map[string]string{"account_id": b.AccountID, "protocol": b.Protocol, "action": b.Action}
 }
 
 func containsFactor(factors []string, factor string) bool {

@@ -127,7 +127,7 @@ func (s *PostgresStore) GetActiveDisplayNames(ctx context.Context, ids []string)
 	return out, nil
 }
 
-func scanUser(row *sql.Row) (*domain.User, error) {
+func scanUser(row interface{ Scan(...any) error }) (*domain.User, error) {
 	var u domain.User
 	var disabledAt sql.NullTime
 	if err := row.Scan(&u.ID, &u.Username, &u.DisplayName, &u.PasswordHash, pq.Array(&u.Roles), &u.IdentitySource, &u.IdentityProvider, &u.ExternalSubject, &disabledAt, &u.TokenEpoch); err != nil {

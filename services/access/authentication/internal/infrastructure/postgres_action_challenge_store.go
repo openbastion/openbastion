@@ -18,11 +18,12 @@ func (s *PostgresStore) SaveActionChallenge(ctx context.Context, challenge domai
 	_, err := s.db.ExecContext(ctx, `
 		INSERT INTO mfa_action_challenges
 			(challenge_hash, user_id, session_id, account_id, protocol, action,
-			 factors, webauthn_session, attempts, expires_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,0,$9)`,
+			 factors, webauthn_session, attempts, expires_at, target, request_digest)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,0,$9,$10,$11)`,
 		challenge.Hash, challenge.Binding.UserID, challenge.Binding.SessionID,
 		challenge.Binding.AccountID, challenge.Binding.Protocol, challenge.Binding.Action,
-		pq.Array(challenge.Factors), challenge.WebAuthnSession, challenge.ExpiresAt.UTC())
+		pq.Array(challenge.Factors), challenge.WebAuthnSession, challenge.ExpiresAt.UTC(),
+		challenge.Binding.Target, challenge.Binding.RequestDigest)
 	if err != nil {
 		var pqErr *pq.Error
 		if errors.As(err, &pqErr) && pqErr.Code == "23505" {
@@ -36,11 +37,11 @@ func (s *PostgresStore) GetActionChallenge(ctx context.Context, hash []byte) (do
 	c := domain.MFAActionChallenge{Hash: append([]byte(nil), hash...)}
 	err := s.db.QueryRowContext(ctx, `
 		SELECT user_id, session_id, account_id, protocol, action, factors,
-		       webauthn_session, attempts, expires_at
+		       webauthn_session, attempts, expires_at, target, request_digest
 		  FROM mfa_action_challenges WHERE challenge_hash = $1`, hash).Scan(
 		&c.Binding.UserID, &c.Binding.SessionID, &c.Binding.AccountID,
 		&c.Binding.Protocol, &c.Binding.Action, pq.Array(&c.Factors),
-		&c.WebAuthnSession, &c.Attempts, &c.ExpiresAt)
+		&c.WebAuthnSession, &c.Attempts, &c.ExpiresAt, &c.Binding.Target, &c.Binding.RequestDigest)
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.MFAActionChallenge{}, domain.ErrChallengeNotFound
 	}

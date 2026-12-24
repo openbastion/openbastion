@@ -343,8 +343,14 @@ func (g *GatewayServer) Routes() *http.ServeMux {
 	mux.HandleFunc("/snippets/", g.requireAuth(g.handleSnippet))                                // ADR-0203
 	mux.HandleFunc("/directory/users", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
+		if r.Method == http.MethodPost { // ADR-0229
+			g.requireAuth(g.handleCreateUser)(w, r)
+			return
+		}
 		g.requireAuth(g.handleDirectoryUsers)(w, r)
 	}) // ADR-0214
+	mux.HandleFunc("/directory/users/", g.requireAuth(g.handleUserAccounts))                           // ADR-0229
+	mux.HandleFunc("/auth/activate", g.handleMFA("/auth/v1/activate", "username", "code", "password")) // ADR-0229, public
 	mux.HandleFunc("/sessions", g.requireAuth(g.handleSessionsCollection))
 	mux.HandleFunc("/approval-hierarchy", g.requireAuth(g.handleApprovalHierarchyCollection))
 	mux.HandleFunc("/approval-hierarchy/", g.requireAuth(g.handleApprovalHierarchyItem))
