@@ -41,7 +41,7 @@
 
 ## ADR
 
-Au 23 décembre 2026, `0194` à `0204` sont `Accepté`, ainsi que `0212` et `0214` ; `0205` à `0211` restent `Proposé` et attendent le go du propriétaire avant mise en œuvre.
+Au 24 décembre 2026, `0194` à `0207` sont `Accepté`, ainsi que `0212` et `0214` ; `0208` à `0211` restent `Proposé` et attendent le go du propriétaire avant mise en œuvre.
 
 | ADR | Sujet | Serveur |
 | --- | --- | --- |

@@ -37,7 +37,7 @@ func TestRead_TheRequesterReadsTheirOwnSession_WithNoPolicy_AndWithoutAskingAnyo
 	sess := f.open(t)
 
 	got, err := f.read(sess.ID, requester, "sre")
-	if err != nil || got.ID != sess.ID || got.RequestedBy != requester {
+	if err != nil || got.ID != sess.ID || got.RequesterID != requester {
 		t.Fatalf("the requester reading their own session: %+v, %v", got, err)
 	}
 	if n := f.askedAbout(readRes); n != 0 {

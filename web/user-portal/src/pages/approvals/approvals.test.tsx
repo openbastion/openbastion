@@ -91,6 +91,8 @@ describe("User Portal — UP-06, approvals", () => {
   it.each([
     ["a request that is not pending", [request("s1", { status: "active" })]],
     ["the caller's own request", [request("s1", { requestedBy: me })]],
+    ["a request an administrator made for the caller", [request("s1", { requestedBy: "u_admin", onBehalfOf: me })]],
+    ["a beneficiary that is not a name", [request("s1", { onBehalfOf: 42 })]],
     ["a request without a requester", [request("s1", { requestedBy: "" })]],
     ["the same request twice", [request("s1"), request("s1")]],
     ["a row outside the contract", [request("s1", { expiresAt: "soon" })]],

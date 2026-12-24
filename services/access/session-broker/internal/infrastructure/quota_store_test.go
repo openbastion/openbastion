@@ -19,7 +19,7 @@ import (
 
 func quotaRow(id, by string, status domain.SessionStatus, expires time.Time) *domain.Session {
 	return &domain.Session{
-		ID: id, Status: status, Protocol: "ssh", RequestedBy: by, PrivilegedAccountID: "acc-q",
+		ID: id, Status: status, Protocol: "ssh", RequesterID: by, PrivilegedAccountID: "acc-q",
 		Justification: "recorder down during P1 incident", BreakGlass: true,
 		CreatedAt: expires.Add(-15 * time.Minute), ExpiresAt: expires, DurationMinutes: 20,
 	}
@@ -93,7 +93,7 @@ func quotaSaveContract(t *testing.T, store domain.SessionRepository, prefix stri
 		t.Fatalf("two waiting, limit 3: saved=%v err=%v, want it saved", saved, err)
 	}
 	got, err := store.Get(ctx, prefix+"n2")
-	if err != nil || got.Status != domain.StatusPendingApproval || got.RequestedBy != r || got.PrivilegedAccountID != "acc-q" ||
+	if err != nil || got.Status != domain.StatusPendingApproval || got.RequesterID != r || got.PrivilegedAccountID != "acc-q" ||
 		got.Justification != "recorder down during P1 incident" || !got.BreakGlass || got.DurationMinutes != 20 {
 		t.Fatalf("what was saved is not the request: %+v (%v)", got, err)
 	}

@@ -19,6 +19,8 @@ export interface MySession {
   status: SessionStatus;
   protocol: string;
   requestedBy: string;
+  // The person an administrator opened the session for (ADR-0207); absent for any other session.
+  onBehalfOf?: string;
   privilegedAccountId: string;
   justification: string;
   breakGlass: boolean;
@@ -32,6 +34,10 @@ export interface MySession {
   // page then says nothing about the start.
   createdAt?: string;
 }
+
+// holderOf is whose session it is: the person it was opened for, else the one who asked for it. The
+// portal shows a person the sessions they hold, never the ones they opened for somebody else.
+export const holderOf = (s: MySession): string => s.onBehalfOf ?? s.requestedBy;
 
 export interface SessionsPage { sessions: MySession[]; next: string }
 
@@ -56,6 +62,7 @@ export function validSession(v: unknown): MySession | null {
   if (s.ticket !== undefined && (!isString(s.ticket) || s.ticket.length > 128)) return null;
   if (s.decidedAt !== undefined && !isDate(s.decidedAt)) return null;
   if (s.decidedBy !== undefined && !isString(s.decidedBy)) return null;
+  if (s.onBehalfOf !== undefined && (!isString(s.onBehalfOf) || s.onBehalfOf === "")) return null;
   if (s.createdAt !== undefined && !isDate(s.createdAt)) return null;
   return {
     id: s.id, status: s.status as SessionStatus, protocol: s.protocol, requestedBy: s.requestedBy,
@@ -64,10 +71,11 @@ export function validSession(v: unknown): MySession | null {
     ...(isString(s.ticket) && s.ticket !== "" ? { ticket: s.ticket } : {}),
     ...(isString(s.decidedAt) ? { decidedAt: s.decidedAt } : {}),
     ...(isString(s.createdAt) ? { createdAt: s.createdAt } : {}),
+    ...(isString(s.onBehalfOf) ? { onBehalfOf: s.onBehalfOf } : {}),
   };
 }
 
-// validPage rejects a page whole — a row outside the contract, a row of another requester, the
+// validPage rejects a page whole — a row outside the contract, a row of another person, the
 // same session twice, more rows than asked — never a partial list (ADR-0161).
 export function validPage(v: unknown, requester: string, limit: number): SessionsPage | null {
   if (!v || typeof v !== "object" || Array.isArray(v)) return null;
@@ -77,7 +85,7 @@ export function validPage(v: unknown, requester: string, limit: number): Session
   const sessions: MySession[] = [];
   for (const raw of p.sessions) {
     const s = validSession(raw);
-    if (!s || s.requestedBy !== requester || seen.has(s.id)) return null;
+    if (!s || holderOf(s) !== requester || seen.has(s.id)) return null;
     seen.add(s.id);
     sessions.push(s);
   }
@@ -121,7 +129,7 @@ export async function loadOwnSession(api: Api, requester: string, id: string, si
     const s = validSession(await api.request<unknown>("GET", `/sessions/${encodeURIComponent(id)}`, undefined, signal));
     // Another identity's session is answered like one that does not exist: the page says nothing
     // about it, and nothing of it is rendered.
-    if (!s || s.id !== id || s.requestedBy !== requester) return "missing";
+    if (!s || s.id !== id || holderOf(s) !== requester) return "missing";
     return s;
   } catch (err) {
     if (err instanceof ApiError && err.status === 401) return "expired";

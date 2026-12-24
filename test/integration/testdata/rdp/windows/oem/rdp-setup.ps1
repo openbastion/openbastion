@@ -292,9 +292,18 @@ while ($true) {
 # pulse below in run 44925111235): MicrosoftEdgeUpdate woke about 25 minutes after the start, its
 # installer took a core, the kernel (System) then took both, and the whole guest froze — RDP, the
 # share, the pulse and the console's clock alike. Windows Server 2019 has no Edge, and every loss was
-# on 2022. Its services, its scheduled tasks and the policy are turned off; a machine without Edge
-# finds nothing to turn off. A failure here is written down and leaves the target as it is.
-try {
+# on 2022. Turning off its services, its scheduled tasks and its policy was not enough: on 24 December
+# 2026 the updater ran a minute after that, while the base image was still being built, then 2 to 4
+# minutes after the start of its clones. What starts it is not established, so the program itself is
+# refused: Windows runs systray.exe, which does nothing here, in the place of any MicrosoftEdgeUpdate.exe,
+# whoever asks. The registry keeps that in the image and through an update of the updater. The CI reads
+# the pulse (check-windows-edge-update.sh). A failure here is written down and leaves the target as it is.
+# windows_edge_update_test.go runs this function against stand-ins.
+function Disable-EdgeUpdate {
+  # First the refusal, then what already runs: nothing can start again in between.
+  $refused = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\MicrosoftEdgeUpdate.exe'
+  New-Item -Path $refused -Force -ErrorAction Stop | Out-Null
+  Set-ItemProperty $refused -Name Debugger -Value 'C:\Windows\System32\systray.exe' -Type String -ErrorAction Stop
   $policy = 'HKLM:\SOFTWARE\Policies\Microsoft\EdgeUpdate'
   New-Item -Path $policy -Force | Out-Null
   Set-ItemProperty $policy -Name UpdateDefault -Value 0 -Type DWord               # no update of any Edge application
@@ -306,10 +315,16 @@ try {
   }
   $tasks = @(Get-ScheduledTask -TaskName 'MicrosoftEdgeUpdate*' -ErrorAction SilentlyContinue)
   foreach ($task in $tasks) { Disable-ScheduledTask -TaskName $task.TaskName -TaskPath $task.TaskPath -ErrorAction SilentlyContinue | Out-Null }
+  # The updater, and the installer it started, which has another name (setup.exe) under its folder.
+  $running = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -eq 'MicrosoftEdgeUpdate' -or $_.Path -like '*\Microsoft\EdgeUpdate\*' })
+  foreach ($process in $running) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
+  "Edge update off: program refused; stopped $(($running | ForEach-Object { $_.ProcessName }) -join ', '); services $(($services | ForEach-Object { $_.Name }) -join ', '); tasks $(($tasks | ForEach-Object { $_.TaskName }) -join ', ')"
+}
+try {
+  $edge = Disable-EdgeUpdate
   New-Item -ItemType Directory -Force 'C:\OEM\rdp-events' | Out-Null
-  "Edge update off: services $(($services | ForEach-Object { $_.Name }) -join ', '); tasks $(($tasks | ForEach-Object { $_.TaskName }) -join ', ')" |
-    Out-File 'C:\OEM\rdp-events\edge-update.txt' -Encoding utf8
-  Write-Output "rdp-setup: Microsoft Edge update off ($($services.Count) service(s), $($tasks.Count) task(s))"
+  $edge | Out-File 'C:\OEM\rdp-events\edge-update.txt' -Encoding utf8
+  Write-Output "rdp-setup: $edge"
 } catch {
   Write-Output "rdp-setup: Microsoft Edge update not turned off: $_"
 }

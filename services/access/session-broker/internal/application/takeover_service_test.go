@@ -137,7 +137,7 @@ func approvedTakeover(now time.Time) *domain.TakeoverRequest {
 func takeoverServiceFixture(t *testing.T, now time.Time, audit *fakeAudit, proxy *takeoverProxyStub, repo *takeoverRepositoryStub) *application.TakeoverService {
 	t.Helper()
 	sessions := infrastructure.NewInMemoryStore()
-	if err := sessions.Save(context.Background(), &domain.Session{ID: "sess-takeover", Status: domain.StatusActive, Protocol: "rdp", RequestedBy: "requester", PrivilegedAccountID: "account-1", CreatedAt: now.Add(-time.Minute), ExpiresAt: now.Add(30 * time.Minute)}); err != nil {
+	if err := sessions.Save(context.Background(), &domain.Session{ID: "sess-takeover", Status: domain.StatusActive, Protocol: "rdp", RequesterID: "requester", PrivilegedAccountID: "account-1", CreatedAt: now.Add(-time.Minute), ExpiresAt: now.Add(30 * time.Minute)}); err != nil {
 		t.Fatalf("start error: %v prepared=%v activated=%v audit=%v", err, proxy.prepared, proxy.activated, audit.events)
 	}
 	proxy.audit = audit
@@ -449,7 +449,7 @@ func TestTakeoverService_OneFailureKeepsNoOtherTakeoverOpen(t *testing.T) {
 func takeoverSessions(t *testing.T, now time.Time) domain.SessionRepository {
 	t.Helper()
 	sessions := infrastructure.NewInMemoryStore()
-	if err := sessions.Save(context.Background(), &domain.Session{ID: "sess-takeover", Status: domain.StatusActive, Protocol: "rdp", RequestedBy: "requester", PrivilegedAccountID: "account-1", CreatedAt: now.Add(-time.Minute), ExpiresAt: now.Add(time.Hour)}); err != nil {
+	if err := sessions.Save(context.Background(), &domain.Session{ID: "sess-takeover", Status: domain.StatusActive, Protocol: "rdp", RequesterID: "requester", PrivilegedAccountID: "account-1", CreatedAt: now.Add(-time.Minute), ExpiresAt: now.Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
 	return sessions

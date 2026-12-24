@@ -147,8 +147,11 @@ type querier interface {
 const sessionColumns = `id, status, protocol, requested_by, privileged_account_id, justification, created_at, expires_at, terminated_at, break_glass,
 		       duration_minutes, decided_by, decided_at, after_use_owed, approval_required, ticket, clipboard_to_target, clipboard_from_target, ssh_tunnel_allowed,
 		       breakglass_review_owed, reviewed_by, reviewed_at, review_outcome,
-		       shadow_request_id, shadow_state_digest, takeover_request_id, takeover_state_digest,
+		       shadow_request_id, shadow_state_digest, takeover_request_id, takeover_state_digest, on_behalf_of,
 		       metadata_revision, metadata_key_id, metadata_mac, legacy_unverified`
+
+// holderExpression is domain.Session.Holder in SQL; migration 020 indexes it as it is written here.
+const holderExpression = `COALESCE(NULLIF(on_behalf_of, ''), requested_by)`
 
 // storedRow is a row as read, before its MAC is checked.
 type storedRow struct {
@@ -167,13 +170,13 @@ func scanRow(sc scanner, extra ...any) (*storedRow, error) {
 	var revision int64
 	var shadowStateDigest []byte
 	var takeoverStateDigest []byte
-	dest := []any{&r.sess.ID, &status, &r.sess.Protocol, &r.sess.RequestedBy, &r.sess.PrivilegedAccountID,
+	dest := []any{&r.sess.ID, &status, &r.sess.Protocol, &r.sess.RequesterID, &r.sess.PrivilegedAccountID,
 		&r.sess.Justification, &r.sess.CreatedAt, &r.sess.ExpiresAt, &terminatedAt, &r.sess.BreakGlass,
 		&r.sess.DurationMinutes, &r.sess.DecidedBy, &decidedAt, &r.sess.AfterUseOwed, &r.sess.ApprovalRequired, &r.sess.Ticket,
 		&r.sess.ClipboardToTarget, &r.sess.ClipboardFromTarget, &r.sess.SSHTunnelAllowed,
 		&r.sess.ReviewOwed, &r.sess.ReviewedBy, &reviewedAt, &r.sess.ReviewOutcome,
 		&r.sess.ShadowRequestID, &shadowStateDigest,
-		&r.sess.TakeoverRequestID, &takeoverStateDigest,
+		&r.sess.TakeoverRequestID, &takeoverStateDigest, &r.sess.OnBehalfOf,
 		&revision, &r.keyID, &r.mac, &r.legacy}
 	if err := sc.Scan(append(dest, extra...)...); err != nil {
 		return nil, err
@@ -295,16 +298,16 @@ func (s *PostgresStore) insert(ctx context.Context, q querier, sess *domain.Sess
 			duration_minutes, decided_by, decided_at, approval_required, ticket, clipboard_to_target, clipboard_from_target, ssh_tunnel_allowed, after_use_owed,
 			breakglass_review_owed, reviewed_by, reviewed_at, review_outcome,
 			shadow_request_id, shadow_state_digest,
-			takeover_request_id, takeover_state_digest,
+			takeover_request_id, takeover_state_digest, on_behalf_of,
 			metadata_revision, metadata_key_id, metadata_mac, legacy_unverified)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, 1, $28, $29, false)`,
-		sess.ID, string(sess.Status), sess.Protocol, sess.RequestedBy, sess.PrivilegedAccountID,
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, 1, $29, $30, false)`,
+		sess.ID, string(sess.Status), sess.Protocol, sess.RequesterID, sess.PrivilegedAccountID,
 		sess.Justification, sess.CreatedAt, sess.ExpiresAt, sess.TerminatedAt, sess.BreakGlass,
 		sess.DurationMinutes, sess.DecidedBy, sess.DecidedAt, sess.ApprovalRequired, sess.Ticket,
 		sess.ClipboardToTarget, sess.ClipboardFromTarget, sess.SSHTunnelAllowed, sess.AfterUseOwed,
 		sess.ReviewOwed, sess.ReviewedBy, sess.ReviewedAt, sess.ReviewOutcome,
 		sess.ShadowRequestID, nullableDigest(sess.ShadowStateDigest),
-		sess.TakeoverRequestID, nullableDigest(sess.TakeoverStateDigest), key.ID, mac)
+		sess.TakeoverRequestID, nullableDigest(sess.TakeoverStateDigest), sess.OnBehalfOf, key.ID, mac)
 	if err != nil {
 		return err
 	}
@@ -387,14 +390,14 @@ func (s *PostgresStore) SaveIfUnderPendingLimit(ctx context.Context, sess *domai
 	}
 	defer func() { _ = tx.Rollback() }() // a no-op once committed
 
-	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1, hashtext($2))`, pendingLockClass, sess.RequestedBy); err != nil {
+	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1, hashtext($2))`, pendingLockClass, sess.RequesterID); err != nil {
 		return false, err
 	}
 	var n int
 	if err := tx.QueryRowContext(ctx, `
 		SELECT count(*) FROM sessions
 		WHERE status = $1 AND requested_by = $2 AND expires_at >= $3 AND NOT legacy_unverified`,
-		string(domain.StatusPendingApproval), sess.RequestedBy, now).Scan(&n); err != nil {
+		string(domain.StatusPendingApproval), sess.RequesterID, now).Scan(&n); err != nil {
 		return false, err
 	}
 	if n >= limit {
@@ -423,11 +426,11 @@ func (s *PostgresStore) SavePendingWithWorkflowOutbox(ctx context.Context, sess 
 		return false, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1, hashtext($2))`, pendingLockClass, sess.RequestedBy); err != nil {
+	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1, hashtext($2))`, pendingLockClass, sess.RequesterID); err != nil {
 		return false, err
 	}
 	var n int
-	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM sessions WHERE status=$1 AND requested_by=$2 AND expires_at >= $3 AND NOT legacy_unverified`, string(domain.StatusPendingApproval), sess.RequestedBy, now).Scan(&n); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM sessions WHERE status=$1 AND requested_by=$2 AND expires_at >= $3 AND NOT legacy_unverified`, string(domain.StatusPendingApproval), sess.RequesterID, now).Scan(&n); err != nil {
 		return false, err
 	}
 	if n >= limit {
@@ -797,13 +800,16 @@ func (s *PostgresStore) SearchSessions(ctx context.Context, q domain.SessionSear
 		where = append(where, strings.ReplaceAll(cond, "?", fmt.Sprintf("$%d", len(args))))
 	}
 	if q.Text != "" {
-		add(`(requested_by ILIKE ? ESCAPE '\' OR privileged_account_id ILIKE ? ESCAPE '\' OR justification ILIKE ? ESCAPE '\' OR ticket ILIKE ? ESCAPE '\')`, likePattern(q.Text))
+		add(`(requested_by ILIKE ? ESCAPE '\' OR on_behalf_of ILIKE ? ESCAPE '\' OR privileged_account_id ILIKE ? ESCAPE '\' OR justification ILIKE ? ESCAPE '\' OR ticket ILIKE ? ESCAPE '\')`, likePattern(q.Text))
 	}
 	if q.Protocol != "" {
 		add("protocol = ?", q.Protocol)
 	}
 	if q.RequestedBy != "" {
 		add("requested_by = ?", q.RequestedBy)
+	}
+	if q.Holder != "" {
+		add(holderExpression+" = ?", q.Holder)
 	}
 	if q.PrivilegedAccountID != "" {
 		add("privileged_account_id = ?", q.PrivilegedAccountID)

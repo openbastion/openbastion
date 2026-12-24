@@ -76,7 +76,7 @@ func (s *InMemoryStore) RequestReevaluation(_ context.Context, now time.Time, c 
 	for id, r := range s.reevaluations {
 		sess := s.sessions[id]
 		if sess == nil || sess.Status != domain.StatusActive ||
-			c.Kind == domain.ChangeUser && sess.RequestedBy != c.Subject || c.Kind == domain.ChangeAccount && sess.PrivilegedAccountID != c.Subject {
+			c.Kind == domain.ChangeUser && sess.Holder() != c.Subject || c.Kind == domain.ChangeAccount && sess.PrivilegedAccountID != c.Subject {
 			continue
 		}
 		if !r.due.After(now) && !r.lease.After(now) && strings.HasPrefix(r.change, c.Kind+":") {
