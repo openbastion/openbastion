@@ -3,7 +3,7 @@ import { ScreenView } from "@openbastion/screen";
 import { Alert, Button, mutedTextClass, cn } from "@openbastion/ui";
 import { ApiError, type Api } from "../shared/api";
 import { text } from "../shared/text";
-import { validScreenAttach, type MySession } from "../pages/sessions/sessions";
+import { holderOf, validScreenAttach, type MySession } from "../pages/sessions/sessions";
 import { screenWorkspaceClass, screenWorkspaceCountClass, screenWorkspaceHeaderClass, screenWorkspaceNoteClass, screenWorkspaceNoticeClass, screenWorkspacePanelClass, screenWorkspaceRecordedClass, screenWorkspaceTabClass, screenWorkspaceTabsClass, screenWorkspaceToastClass, screenWorkspaceTakeoverClass } from "./screen-workspace-classes";
 
 type ScreenPhase = "connecting" | "live" | "ended";
@@ -59,7 +59,7 @@ export function ScreenWorkspaceProvider({ api, children }: { api: Api; children:
         const raw = await api.request<unknown>("GET", `/sessions/${encodeURIComponent(item.session.id)}/takeover-requests`);
         if (!raw || typeof raw !== "object") return [item.session.id, null] as const;
         const request = (raw as Record<string, unknown>).request as TakeoverRequestView | null | undefined;
-        if (!request || request.sessionId !== item.session.id || request.requesterUserId !== item.session.requestedBy || typeof request.id !== "string") return [item.session.id, null] as const;
+        if (!request || request.sessionId !== item.session.id || request.requesterUserId !== holderOf(item.session) || typeof request.id !== "string") return [item.session.id, null] as const;
         return [item.session.id, request] as const;
       } catch { return [item.session.id, undefined] as const; }
     }));

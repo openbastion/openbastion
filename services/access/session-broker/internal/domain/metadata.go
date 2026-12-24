@@ -110,7 +110,7 @@ func TruncateMetadataTimes(s *Session) {
 // byte, then each field in a fixed order, every variable-length one prefixed by its length, so that
 // no two different sessions encode alike. JSON is not used: its encodings are not unique.
 //
-// Covered: identity (ID, requester), target (account, protocol), purpose (justification, ticket),
+// Covered: identity (ID, requester, and the person it was opened for), target (account, protocol), purpose (justification, ticket),
 // lifecycle (status, creation, end, termination), approval (required, decider, decision time),
 // rights (break-glass, clipboard, SSH tunnel capability), the debt of telling the Vault the session ended (ADR-0044),
 // whose loss would skip a rotation, and the review a break-glass owes (ADR-0193), whose loss would
@@ -140,7 +140,7 @@ func CanonicalMetadata(s *Session) []byte {
 	str(s.ID)
 	str(string(s.Status))
 	str(s.Protocol)
-	str(s.RequestedBy)
+	str(s.RequesterID)
 	str(s.PrivilegedAccountID)
 	str(s.Justification)
 	i64(metadataTime(s.CreatedAt))
@@ -188,6 +188,12 @@ func CanonicalMetadata(s *Session) []byte {
 		b = binary.BigEndian.AppendUint32(b, uint32(len(s.TakeoverStateDigest)))
 		b = append(b, s.TakeoverStateDigest...)
 	}
+	// The person a session was opened for (ADR-0207): who may connect depends on it. Dropping it from
+	// a row drops the tail, and the session does not fall back to the administrator.
+	if s.OnBehalfOf != "" {
+		b = append(b, onBehalfTail)
+		str(s.OnBehalfOf)
+	}
 	return b
 }
 
@@ -197,6 +203,7 @@ const (
 	tunnelTail   = 0x02
 	shadowTail   = 0x03
 	takeoverTail = 0x04
+	onBehalfTail = 0x05
 )
 
 // MetadataDigest is the SHA-256 of the canonical form: what the Audit Service will hold as the head

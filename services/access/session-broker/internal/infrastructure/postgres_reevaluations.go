@@ -106,7 +106,7 @@ func (s *PostgresStore) RequestReevaluation(ctx context.Context, now time.Time, 
 	switch c.Kind {
 	case domain.ChangePolicy:
 	case domain.ChangeUser:
-		concerned, args = `AND s.requested_by = $4`, append(args, c.Subject)
+		concerned, args = `AND COALESCE(NULLIF(s.on_behalf_of, ''), s.requested_by) = $4`, append(args, c.Subject)
 	case domain.ChangeAccount:
 		concerned, args = `AND s.privileged_account_id = $4`, append(args, c.Subject)
 	default:

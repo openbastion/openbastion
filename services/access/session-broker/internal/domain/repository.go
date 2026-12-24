@@ -204,7 +204,8 @@ type SessionSearch struct {
 	Text                string
 	From, To            time.Time
 	Protocol            string // empty: any
-	RequestedBy         string // empty: any
+	RequestedBy         string // who asked; empty: any
+	Holder              string // whose session it is (Session.Holder); empty: any
 	PrivilegedAccountID string // empty: any
 	BreakGlass          *bool  // nil: either
 	// After is where the previous page stopped: only sessions strictly before it are returned.

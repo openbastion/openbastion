@@ -31,8 +31,8 @@ func mineServer(t *testing.T, store domain.SessionRepository, mem *infrastructur
 	t.Helper()
 	now := time.Now().UTC()
 	for _, s := range []domain.Session{
-		{ID: "s_alice", RequestedBy: "u_alice", PrivilegedAccountID: "acct", Protocol: "ssh", Status: domain.StatusActive, CreatedAt: now.Add(-time.Minute), ExpiresAt: now.Add(time.Hour)},
-		{ID: "s_bob", RequestedBy: "u_bob", PrivilegedAccountID: "acct", Protocol: "ssh", Status: domain.StatusTerminated, CreatedAt: now.Add(-2 * time.Minute), ExpiresAt: now.Add(time.Hour)},
+		{ID: "s_alice", RequesterID: "u_alice", PrivilegedAccountID: "acct", Protocol: "ssh", Status: domain.StatusActive, CreatedAt: now.Add(-time.Minute), ExpiresAt: now.Add(time.Hour)},
+		{ID: "s_bob", RequesterID: "u_bob", PrivilegedAccountID: "acct", Protocol: "ssh", Status: domain.StatusTerminated, CreatedAt: now.Add(-2 * time.Minute), ExpiresAt: now.Add(time.Hour)},
 	} {
 		s := s
 		if err := mem.Save(context.Background(), &s); err != nil {
@@ -62,6 +62,23 @@ func TestMineRoute_TheCallersSessions(t *testing.T) {
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &page); err != nil || len(page.Sessions) != 1 || page.Sessions[0].ID != "s_alice" || page.Next != "" {
 		t.Fatalf("page %+v %v", page, err)
+	}
+}
+
+// The holder of a session opened for them reads who opened it; an ordinary session says nothing of it.
+func TestMineRoute_ASessionOpenedForTheCallerCarriesBothNames(t *testing.T) {
+	mem := infrastructure.NewInMemoryStore()
+	h := mineServer(t, mem, mem)
+	now := time.Now().UTC()
+	if err := mem.Save(context.Background(), &domain.Session{ID: "s_vendor", RequesterID: "u_admin", OnBehalfOf: "u_vendor", PrivilegedAccountID: "acct",
+		Protocol: "ssh", Status: domain.StatusActive, CreatedAt: now.Add(-time.Minute), ExpiresAt: now.Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	if body := getMine(h, "?callerId=u_vendor&limit=10").Body.String(); !strings.Contains(body, `"requestedBy":"u_admin"`) || !strings.Contains(body, `"onBehalfOf":"u_vendor"`) {
+		t.Fatalf("the holder reads %s", body)
+	}
+	if body := getMine(h, "?callerId=u_alice&limit=10").Body.String(); strings.Contains(body, "onBehalfOf") {
+		t.Fatalf("an ordinary session reads %s", body)
 	}
 }
 

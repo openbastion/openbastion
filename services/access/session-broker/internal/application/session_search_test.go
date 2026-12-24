@@ -110,10 +110,10 @@ func foundIDs(r application.SessionSearchResult) []string {
 func TestSessionSearch_ThePolicyHolderFindsTheSessionsOfItsAccounts_EachARecordedRead(t *testing.T) {
 	f := newSearchFixture()
 	f.authz.allow["acct-db"] = true
-	f.save(t, domain.Session{ID: "s1", RequestedBy: "u_alice", PrivilegedAccountID: "acct-db", Justification: "Incident INC-4242 on prod", CreatedAt: f.now.Add(-time.Hour)})
-	f.save(t, domain.Session{ID: "s2", RequestedBy: "u_bob", PrivilegedAccountID: "acct-web", Justification: "incident inc-4242 too", CreatedAt: f.now.Add(-2 * time.Hour)})
-	f.save(t, domain.Session{ID: "s3", RequestedBy: "u_bob", PrivilegedAccountID: "acct-db", Ticket: "INC-4242", CreatedAt: f.now.Add(-3 * time.Hour)})
-	f.save(t, domain.Session{ID: "s4", RequestedBy: "u_bob", PrivilegedAccountID: "acct-db", Justification: "patching", CreatedAt: f.now.Add(-4 * time.Hour)})
+	f.save(t, domain.Session{ID: "s1", RequesterID: "u_alice", PrivilegedAccountID: "acct-db", Justification: "Incident INC-4242 on prod", CreatedAt: f.now.Add(-time.Hour)})
+	f.save(t, domain.Session{ID: "s2", RequesterID: "u_bob", PrivilegedAccountID: "acct-web", Justification: "incident inc-4242 too", CreatedAt: f.now.Add(-2 * time.Hour)})
+	f.save(t, domain.Session{ID: "s3", RequesterID: "u_bob", PrivilegedAccountID: "acct-db", Ticket: "INC-4242", CreatedAt: f.now.Add(-3 * time.Hour)})
+	f.save(t, domain.Session{ID: "s4", RequesterID: "u_bob", PrivilegedAccountID: "acct-db", Justification: "patching", CreatedAt: f.now.Add(-4 * time.Hour)})
 	r, err := f.search("u_carol", "inc-4242")
 	if err != nil {
 		t.Fatal(err)
@@ -131,9 +131,9 @@ func TestSessionSearch_ThePolicyHolderFindsTheSessionsOfItsAccounts_EachARecorde
 
 func TestSessionSearch_TheRequesterAndTheDeciderSeeTheirsWithoutAPolicy_AndWriteNothing(t *testing.T) {
 	f := newSearchFixture()
-	f.save(t, domain.Session{ID: "mine", RequestedBy: "u_alice", PrivilegedAccountID: "acct-db", Justification: "deploy v2", CreatedAt: f.now.Add(-time.Hour)})
-	f.save(t, domain.Session{ID: "decided", RequestedBy: "u_bob", DecidedBy: "u_alice", PrivilegedAccountID: "acct-db", Justification: "deploy v2", BreakGlass: true, CreatedAt: f.now.Add(-2 * time.Hour)})
-	f.save(t, domain.Session{ID: "other", RequestedBy: "u_bob", PrivilegedAccountID: "acct-db", Justification: "deploy v2", CreatedAt: f.now.Add(-3 * time.Hour)})
+	f.save(t, domain.Session{ID: "mine", RequesterID: "u_alice", PrivilegedAccountID: "acct-db", Justification: "deploy v2", CreatedAt: f.now.Add(-time.Hour)})
+	f.save(t, domain.Session{ID: "decided", RequesterID: "u_bob", DecidedBy: "u_alice", PrivilegedAccountID: "acct-db", Justification: "deploy v2", BreakGlass: true, CreatedAt: f.now.Add(-2 * time.Hour)})
+	f.save(t, domain.Session{ID: "other", RequesterID: "u_bob", PrivilegedAccountID: "acct-db", Justification: "deploy v2", CreatedAt: f.now.Add(-3 * time.Hour)})
 	r, err := f.search("u_alice", "deploy")
 	if err != nil {
 		t.Fatal(err)
@@ -146,8 +146,8 @@ func TestSessionSearch_TheRequesterAndTheDeciderSeeTheirsWithoutAPolicy_AndWrite
 func TestSessionSearch_OneReadUnwritten_NothingIsServed_TheAuthorizationDown_Neither(t *testing.T) {
 	f := newSearchFixture()
 	f.authz.allow["acct-db"] = true
-	f.save(t, domain.Session{ID: "s1", RequestedBy: "u_bob", PrivilegedAccountID: "acct-db", Justification: "x-ray", CreatedAt: f.now.Add(-time.Hour)})
-	f.save(t, domain.Session{ID: "s2", RequestedBy: "u_bob", PrivilegedAccountID: "acct-db", Justification: "x-ray", CreatedAt: f.now.Add(-2 * time.Hour)})
+	f.save(t, domain.Session{ID: "s1", RequesterID: "u_bob", PrivilegedAccountID: "acct-db", Justification: "x-ray", CreatedAt: f.now.Add(-time.Hour)})
+	f.save(t, domain.Session{ID: "s2", RequesterID: "u_bob", PrivilegedAccountID: "acct-db", Justification: "x-ray", CreatedAt: f.now.Add(-2 * time.Hour)})
 	f.audit.failAt = 2
 	if r, err := f.search("u_carol", "x-ray"); !errors.Is(err, domain.ErrUnavailable) || len(r.Sessions) != 0 {
 		t.Fatalf("a read unwritten: %v %v, want ErrUnavailable and nothing", foundIDs(r), err)
@@ -162,8 +162,8 @@ func TestSessionSearch_OneReadUnwritten_NothingIsServed_TheAuthorizationDown_Nei
 func TestSessionSearch_TheTextHasNoWildcards_AndTheFiltersHold(t *testing.T) {
 	f := newSearchFixture()
 	f.authz.allow["acct"] = true
-	f.save(t, domain.Session{ID: "pct", RequestedBy: "u_x", PrivilegedAccountID: "acct", Justification: "disk at 100% on db1", Protocol: "ssh", CreatedAt: f.now.Add(-time.Hour)})
-	f.save(t, domain.Session{ID: "plain", RequestedBy: "u_x", PrivilegedAccountID: "acct", Justification: "disk at 1000 on db1", Protocol: "vnc", BreakGlass: true, CreatedAt: f.now.Add(-2 * time.Hour)})
+	f.save(t, domain.Session{ID: "pct", RequesterID: "u_x", PrivilegedAccountID: "acct", Justification: "disk at 100% on db1", Protocol: "ssh", CreatedAt: f.now.Add(-time.Hour)})
+	f.save(t, domain.Session{ID: "plain", RequesterID: "u_x", PrivilegedAccountID: "acct", Justification: "disk at 1000 on db1", Protocol: "vnc", BreakGlass: true, CreatedAt: f.now.Add(-2 * time.Hour)})
 	if r, _ := f.search("u_carol", "100%"); fmt.Sprint(foundIDs(r)) != "[pct]" {
 		t.Fatalf("100%%: %v, want [pct] only — %% is not a wildcard", foundIDs(r))
 	}
@@ -207,7 +207,7 @@ func TestSessionSearch_PagesOf50_TheNextPageStartsWhereThisOneStopped(t *testing
 	f := newSearchFixture()
 	f.authz.allow["acct"] = true
 	for i := 0; i < 120; i++ {
-		f.save(t, domain.Session{ID: fmt.Sprintf("s%03d", i), RequestedBy: "u_x", PrivilegedAccountID: "acct", Justification: "batch", CreatedAt: f.now.Add(-time.Duration(i+1) * time.Minute)})
+		f.save(t, domain.Session{ID: fmt.Sprintf("s%03d", i), RequesterID: "u_x", PrivilegedAccountID: "acct", Justification: "batch", CreatedAt: f.now.Add(-time.Duration(i+1) * time.Minute)})
 	}
 	seen := map[string]bool{}
 	var cursor *domain.SearchCursor
@@ -244,9 +244,9 @@ func TestSessionSearch_APageLooksAtMost500Sessions(t *testing.T) {
 	f := newSearchFixture()
 	f.authz.allow["mine"] = true
 	for i := 0; i < 600; i++ {
-		f.save(t, domain.Session{ID: fmt.Sprintf("o%03d", i), RequestedBy: "u_x", PrivilegedAccountID: "other", Justification: "noise", CreatedAt: f.now.Add(-time.Duration(i+1) * time.Second)})
+		f.save(t, domain.Session{ID: fmt.Sprintf("o%03d", i), RequesterID: "u_x", PrivilegedAccountID: "other", Justification: "noise", CreatedAt: f.now.Add(-time.Duration(i+1) * time.Second)})
 	}
-	f.save(t, domain.Session{ID: "late", RequestedBy: "u_x", PrivilegedAccountID: "mine", Justification: "noise", CreatedAt: f.now.Add(-time.Hour)})
+	f.save(t, domain.Session{ID: "late", RequesterID: "u_x", PrivilegedAccountID: "mine", Justification: "noise", CreatedAt: f.now.Add(-time.Hour)})
 	r, err := f.search("u_carol", "noise")
 	if err != nil {
 		t.Fatal(err)

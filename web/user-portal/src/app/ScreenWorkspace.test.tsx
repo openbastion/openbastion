@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { cn, mutedTextClass } from "@openbastion/ui";
 import { Api } from "../shared/api";
 import type { MySession } from "../pages/sessions/sessions";
@@ -38,7 +38,7 @@ function setup() {
 }
 
 
-function setupWithTakeover(initialStatus: "pending_consent" | "notification_required" | "active") {
+function setupWithTakeover(initialStatus: "pending_consent" | "notification_required" | "active", over: Partial<MySession> = {}) {
   vi.stubEnv("VITE_SESSION_TAKEOVER_ENABLED", "true");
   const calls: string[] = [];
   let status: "pending_consent" | "notification_required" | "active" | "approved" | "ended" = initialStatus;
@@ -57,7 +57,7 @@ function setupWithTakeover(initialStatus: "pending_consent" | "notification_requ
     if (path.endsWith("/restore")) status = "ended";
     return new Response(JSON.stringify({ protocol: "rdp", attach: "/sessions/s1/screen", expiresAt: "2027-01-01T00:00:00.000Z" }), { status: 200 });
   });
-  render(<ScreenWorkspaceProvider api={api}><Controls items={[session("s1")]} /></ScreenWorkspaceProvider>);
+  render(<ScreenWorkspaceProvider api={api}><Controls items={[{ ...session("s1"), ...over }]} /></ScreenWorkspaceProvider>);
   return { calls };
 }
 
@@ -167,6 +167,19 @@ describe("remote screen workspace (ADR-0197 increment 3)", () => {
     await screen.findByText(/Cette bannière reste visible/);
     await waitFor(() => expect(calls.some((call) => call.includes("/takeover-requests/tak-1/notification-ack"))).toBe(true));
     await screen.findByText(/La notification est enregistrée/);
+  });
+
+  it("shows the takeover to the person the session was opened for, and never one that names the administrator (ADR-0207)", async () => {
+    setupWithTakeover("active", { requestedBy: "admin-1", onBehalfOf: "user-1" });
+    fireEvent.click(screen.getByRole("button", { name: "open-s1" }));
+    await screen.findByText(/L'administrateur est connecté/);
+    cleanup();
+
+    const { calls } = setupWithTakeover("active", { requestedBy: "user-1", onBehalfOf: "user-2" });
+    fireEvent.click(screen.getByRole("button", { name: "open-s1" }));
+    await waitFor(() => expect(calls.some((call) => call.includes("/takeover-requests"))).toBe(true));
+    await screen.findByTestId("screen-s1");
+    expect(screen.queryByText(/L'administrateur est connecté/)).toBeNull();
   });
 
   it("lets the requester restore control and shows the server-confirmed terminal state", async () => {

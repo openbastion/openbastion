@@ -67,7 +67,7 @@ func expiringBroker(t *testing.T, now time.Time) (*application.SessionBrokerServ
 		if s.id == "s_request" {
 			protocol = "vnc"
 		}
-		_ = store.Save(context.Background(), &domain.Session{ID: s.id, Status: s.status, Protocol: protocol, RequestedBy: "u",
+		_ = store.Save(context.Background(), &domain.Session{ID: s.id, Status: s.status, Protocol: protocol, RequesterID: "u",
 			PrivilegedAccountID: "acc", CreatedAt: now.Add(-2 * time.Hour), ExpiresAt: s.end})
 	}
 	svc := application.NewSessionBrokerService(store, &fakeAuthz{}, &fakeVaultAuthorizer{}, audit, &fakeAccountLookup{}, &fakeProxyClient{}, everyoneActive{})

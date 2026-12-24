@@ -37,7 +37,8 @@ var knownStatuses = map[domain.SessionStatus]bool{
 	domain.StatusTerminated: true, domain.StatusDenied: true,
 }
 
-// MySessions returns a page of the sessions callerID requested, newest first, each with its
+// MySessions returns a page of the sessions callerID holds (the ones they asked
+// for, and the ones opened for them, ADR-0207), newest first, each with its
 // effective status. A row that is not attested (ADR-0116 § 8) makes the page fail: a page never
 // leaves a session out without saying so.
 func (s *SessionBrokerService) MySessions(ctx context.Context, callerID string, req MySessionsRequest) (SessionSearchResult, error) {
@@ -55,7 +56,7 @@ func (s *SessionBrokerService) MySessions(ctx context.Context, callerID string, 
 		return SessionSearchResult{}, fmt.Errorf("%w: unknown status", ErrInvalidMySessions)
 	}
 	now := s.clock()
-	q := domain.SessionSearch{From: time.Unix(0, 0).UTC(), To: now.Add(time.Second), RequestedBy: callerID, After: req.After}
+	q := domain.SessionSearch{From: time.Unix(0, 0).UTC(), To: now.Add(time.Second), Holder: callerID, After: req.After}
 	var served []*domain.Session
 	var last *domain.SearchCursor
 	scanned := 0
@@ -70,9 +71,9 @@ func (s *SessionBrokerService) MySessions(ctx context.Context, callerID string, 
 		}
 		more = len(batch) == sessionSearchBatch
 		for i, sess := range batch {
-			// The store filtered on the requester; this holds it whatever the store does.
-			if sess.RequestedBy != callerID {
-				return SessionSearchResult{}, fmt.Errorf("%w: the store returned another requester's session", domain.ErrUnavailable)
+			// The store filtered on the holder; this holds it whatever the store does.
+			if sess.Holder() != callerID {
+				return SessionSearchResult{}, fmt.Errorf("%w: the store returned another person's session", domain.ErrUnavailable)
 			}
 			if err := sess.RequireAttested(); err != nil {
 				return SessionSearchResult{}, err

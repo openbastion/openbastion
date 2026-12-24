@@ -447,9 +447,8 @@ func TestPostgresFlow_AuditExport_StopsAtWhatWasRewrittenInTheDatabase(t *testin
 		if events := f.siem.events(t); events[len(events)-1].ResourceID != last {
 			t.Fatalf("%s: the last to leave is %s, want %s", name, events[len(events)-1].raw, last)
 		}
-		if !strings.Contains(svc.out.String(), "the export stopped") {
-			t.Fatalf("%s", svc.out.String())
-		}
+		// Written once the stop is in the database, so a moment after it can be read there.
+		waitUntil(t, 5*time.Second, "the stop in the log, "+name, func() bool { return strings.Contains(svc.out.String(), "the export stopped") })
 		f.emit(t, svc, "s_5") // the emitters are not stopped by it
 		f.kill(svc)
 	}

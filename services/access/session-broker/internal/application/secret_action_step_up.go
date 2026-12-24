@@ -55,7 +55,7 @@ func (s *SessionBrokerService) authorizedSecretAction(ctx context.Context, actor
 	if err := sess.RequireAttested(); err != nil {
 		return MFAActionBinding{}, err
 	}
-	if actorID != sess.RequestedBy {
+	if actorID != sess.Holder() {
 		return MFAActionBinding{}, domain.ErrForbidden
 	}
 	if sess.EffectiveStatus(s.clock()) != domain.StatusActive {

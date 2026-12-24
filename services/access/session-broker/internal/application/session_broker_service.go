@@ -499,7 +499,7 @@ func (s *SessionBrokerService) createSession(ctx context.Context, requestedBy st
 
 	now := s.clock()
 	sess := &domain.Session{
-		ID: randomID("session"), Protocol: protocol, RequestedBy: requestedBy,
+		ID: randomID("session"), Protocol: protocol, RequesterID: requestedBy,
 		PrivilegedAccountID: privilegedAccountID, Justification: justification, BreakGlass: breakGlass,
 		CreatedAt: now, DurationMinutes: durationMinutes,
 		ExpiresAt: now.Add(time.Duration(durationMinutes) * time.Minute),
@@ -694,7 +694,7 @@ func (s *SessionBrokerService) GetSession(ctx context.Context, id, callerID stri
 		}
 		return nil, fmt.Errorf("%w (reading the session: %v)", domain.ErrUnavailable, err)
 	}
-	if callerID != sess.RequestedBy && (sess.DecidedBy == "" || callerID != sess.DecidedBy) {
+	if !sess.IsParty(callerID) && (sess.DecidedBy == "" || callerID != sess.DecidedBy) {
 		allowed, _, err := s.authz.CheckAccess(ctx, actorRoles, SessionReadResourcePrefix+sess.PrivilegedAccountID, "session:read")
 		if err != nil {
 			// Fail closed: a read nobody could authorise is not served.
@@ -776,7 +776,7 @@ func (s *SessionBrokerService) terminateSession(ctx context.Context, id, callerI
 	}
 	details := protocolDetail(sess.Protocol)
 	maps.Copy(details, extra)
-	if callerID != sess.RequestedBy {
+	if !sess.IsParty(callerID) {
 		allowed, reason, err := s.authz.CheckAccess(ctx, actorRoles, SessionTerminateResourcePrefix+sess.PrivilegedAccountID, "session:terminate")
 		if err != nil {
 			// Fail closed: a termination nobody could authorise is not made.
@@ -879,8 +879,8 @@ func (s *SessionBrokerService) connectDetailsWithProxyControl(ctx context.Contex
 			err = lookupErr
 			return
 		}
-		if callerID == "" || callerID != sess.RequestedBy {
-			err = fmt.Errorf("%w: only the person who requested a session can connect to it", domain.ErrForbidden)
+		if callerID == "" || callerID != sess.Holder() {
+			err = fmt.Errorf("%w: only the person a session is for can connect to it", domain.ErrForbidden)
 			return
 		}
 		if status := sess.EffectiveStatus(s.clock()); status != domain.StatusActive {
@@ -904,7 +904,7 @@ func (s *SessionBrokerService) connectDetailsWithProxyControl(ctx context.Contex
 	// Resolve the private route before ConnectDetails issues a Vault scope or proxy ticket.
 	// A malformed pool entry must not leave an otherwise valid, unreachable ticket behind.
 	if sess, lookupErr := s.sessions.Get(ctx, sessionID); lookupErr == nil && sess.Protocol == "ssh" &&
-		sess.RequireAttested() == nil && callerID != "" && callerID == sess.RequestedBy && sess.EffectiveStatus(s.clock()) == domain.StatusActive {
+		sess.RequireAttested() == nil && callerID != "" && callerID == sess.Holder() && sess.EffectiveStatus(s.clock()) == domain.StatusActive {
 		if resolver, ok := s.proxy.(ProxyControlEndpointResolver); ok {
 			proxyControlEndpoint, err = resolver.ProxyControlEndpoint(sess.Protocol, sessionID)
 			if err != nil {
@@ -939,8 +939,8 @@ func (s *SessionBrokerService) connectDetails(ctx context.Context, sessionID, ca
 	if err := sess.RequireAttested(); err != nil {
 		return "", "", "", time.Time{}, err
 	}
-	if callerID == "" || callerID != sess.RequestedBy {
-		return "", "", "", time.Time{}, fmt.Errorf("%w: only the person who requested a session can connect to it", domain.ErrForbidden)
+	if callerID == "" || callerID != sess.Holder() {
+		return "", "", "", time.Time{}, fmt.Errorf("%w: only the person a session is for can connect to it", domain.ErrForbidden)
 	}
 	status := sess.EffectiveStatus(s.clock())
 	if status != domain.StatusActive {
@@ -1042,7 +1042,7 @@ func (s *SessionBrokerService) connectDetails(ctx context.Context, sessionID, ca
 	clipboard := domain.ClipboardRights{ToTarget: sess.ClipboardToTarget, FromTarget: sess.ClipboardFromTarget}
 	if sess.Protocol == "ssh" {
 		proxy := s.proxy.(SSHTunnelProxyClient)
-		proxyEndpoint, connectionTicket, err = proxy.EstablishSessionWithSSHTunnelPolicy(ctx, sess.ID, sess.Protocol, targetHost, targetUser, scopeToken, ttl, waiver, clipboard, screen, browserSFTPPolicy, sess.RequestedBy, sess.PrivilegedAccountID, sess.SSHTunnelAllowed, sshTunnelPolicy)
+		proxyEndpoint, connectionTicket, err = proxy.EstablishSessionWithSSHTunnelPolicy(ctx, sess.ID, sess.Protocol, targetHost, targetUser, scopeToken, ttl, waiver, clipboard, screen, browserSFTPPolicy, sess.Holder(), sess.PrivilegedAccountID, sess.SSHTunnelAllowed, sshTunnelPolicy)
 	} else if browserSFTPPolicy.UploadEnabled || browserSFTPPolicy.DownloadEnabled {
 		proxy := s.proxy.(BrowserSFTPProxyClient)
 		proxyEndpoint, connectionTicket, err = proxy.EstablishSessionWithBrowserSFTPPolicy(ctx, sess.ID, sess.Protocol, targetHost, targetUser, scopeToken, ttl, waiver, clipboard, screen, browserSFTPPolicy)
@@ -1051,7 +1051,7 @@ func (s *SessionBrokerService) connectDetails(ctx context.Context, sessionID, ca
 		if !ok {
 			return "", "", "", time.Time{}, fmt.Errorf("%w: screen proxy cannot bind requester identity", domain.ErrUnavailable)
 		}
-		proxyEndpoint, connectionTicket, err = screenProxy.EstablishScreenSession(ctx, sess.ID, sess.RequestedBy, sess.PrivilegedAccountID, sess.Protocol, targetHost, targetUser, scopeToken, ttl, clipboard, screen)
+		proxyEndpoint, connectionTicket, err = screenProxy.EstablishScreenSession(ctx, sess.ID, sess.Holder(), sess.PrivilegedAccountID, sess.Protocol, targetHost, targetUser, scopeToken, ttl, clipboard, screen)
 	} else {
 		proxyEndpoint, connectionTicket, err = s.proxy.EstablishSession(ctx, sess.ID, sess.Protocol, targetHost, targetUser, scopeToken, ttl, waiver, clipboard, screen)
 	}
@@ -1075,7 +1075,7 @@ func (s *SessionBrokerService) connectDetails(ctx context.Context, sessionID, ca
 		details["browser_sftp_upload"] = strconv.FormatBool(browserSFTPPolicy.UploadEnabled)
 		details["browser_sftp_download"] = strconv.FormatBool(browserSFTPPolicy.DownloadEnabled)
 	}
-	_ = s.emitAudit(ctx, sess.RequestedBy, "session.connect", "session", sess.ID, details, true)
+	_ = s.emitAudit(ctx, sess.Holder(), "session.connect", "session", sess.ID, details, true)
 	return proxyEndpoint, connectionTicket, sess.Protocol, expiresAt, nil
 }
 
@@ -1148,10 +1148,10 @@ func (s *SessionBrokerService) decide(ctx context.Context, sessionID, decidedBy 
 	// Who the caller is comes first, and the state of the request only afterwards:
 	// a caller with no authority is told "forbidden" whatever the request is, so the
 	// answer does not describe sessions to someone who may not decide on them.
-	if !sess.BreakGlass && sess.ApprovalRequired && decidedBy == sess.RequestedBy {
+	if !sess.BreakGlass && sess.ApprovalRequired && sess.IsParty(decidedBy) {
 		return nil, refuse("an approval request cannot be decided by the person who made it")
 	}
-	if approve && decidedBy == sess.RequestedBy {
+	if approve && sess.IsParty(decidedBy) {
 		return nil, refuse("a " + kind + " cannot be approved by the person who made it")
 	}
 	allowed, reason, err := s.authz.CheckAccess(ctx, actorRoles, resource+sess.PrivilegedAccountID, "session:approve")
@@ -1225,7 +1225,7 @@ func (s *SessionBrokerService) decide(ctx context.Context, sessionID, decidedBy 
 	}
 	s.notify(ctx, domain.ApprovalNotification{
 		Event: event, SessionID: decided.ID, AccountID: decided.PrivilegedAccountID,
-		RequestedBy: decided.RequestedBy, DecidedBy: decidedBy, Ticket: decided.Ticket,
+		RequestedBy: decided.RequesterID, DecidedBy: decidedBy, Ticket: decided.Ticket,
 		DurationMinutes: decided.DurationMinutes, ExpiresAt: decided.ExpiresAt, At: now,
 	})
 	return &decided, nil
@@ -1302,7 +1302,7 @@ func (s *SessionBrokerService) ListPendingApprovals(ctx context.Context, callerI
 	authority := map[string]bool{}
 	visible := make([]*domain.Session, 0, len(breakGlassPending)+len(workflowPage.Items))
 	for _, sess := range breakGlassPending {
-		if sess.RequestedBy == callerID || sess.DurationMinutes < 1 || sess.DurationMinutes > s.breakGlassMaxMinutes {
+		if sess.IsParty(callerID) || sess.DurationMinutes < 1 || sess.DurationMinutes > s.breakGlassMaxMinutes {
 			continue
 		}
 		resource := BreakGlassApproveResourcePrefix + sess.PrivilegedAccountID
@@ -1326,7 +1326,7 @@ func (s *SessionBrokerService) ListPendingApprovals(ctx context.Context, callerI
 		if getErr != nil {
 			return nil, 0, false, fmt.Errorf("%w: resolving a Workflow approval session: %v", domain.ErrUnavailable, getErr)
 		}
-		if sess.Status != domain.StatusPendingApproval || sess.BreakGlass || !sess.ApprovalRequired || sess.RequestedBy != request.RequesterUserID || sess.PrivilegedAccountID != request.AccountID || sess.Ticket != request.TicketReference || !sess.ExpiresAt.After(s.clock()) {
+		if sess.Status != domain.StatusPendingApproval || sess.BreakGlass || !sess.ApprovalRequired || sess.Holder() != request.RequesterUserID || sess.PrivilegedAccountID != request.AccountID || sess.Ticket != request.TicketReference || !sess.ExpiresAt.After(s.clock()) {
 			return nil, 0, false, fmt.Errorf("%w: Workflow approval and Session Broker state disagree", domain.ErrUnavailable)
 		}
 		visible = append(visible, sess)

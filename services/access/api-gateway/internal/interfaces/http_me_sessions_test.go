@@ -77,6 +77,7 @@ func TestMeSessions_RelaysNoPageItCannotVouchFor(t *testing.T) {
 		wantBody string
 	}{
 		"another requester's session":    {http.StatusOK, `{"sessions":[{"id":"s9","requestedBy":"u_bob"}],"next":""}`, http.StatusServiceUnavailable, "sessions unavailable"},
+		"one they opened for somebody":   {http.StatusOK, `{"sessions":[{"id":"s9","requestedBy":"user-verified","onBehalfOf":"u_bob"}],"next":""}`, http.StatusServiceUnavailable, "sessions unavailable"},
 		"a session with no requester":    {http.StatusOK, `{"sessions":[{"id":"s9"}],"next":""}`, http.StatusServiceUnavailable, "sessions unavailable"},
 		"no list":                        {http.StatusOK, `{"next":""}`, http.StatusServiceUnavailable, "sessions unavailable"},
 		"no cursor field":                {http.StatusOK, `{"sessions":[]}`, http.StatusServiceUnavailable, "sessions unavailable"},
@@ -92,5 +93,15 @@ func TestMeSessions_RelaysNoPageItCannotVouchFor(t *testing.T) {
 				t.Fatalf("%d %q, want %d %q", rec.Code, rec.Body, tc.wantCode, tc.wantBody)
 			}
 		})
+	}
+}
+
+// A session an administrator opened for the caller is the caller's (ADR-0207): the page is relayed with
+// both names.
+func TestMeSessions_RelaysASessionOpenedForTheCaller(t *testing.T) {
+	const page = `{"sessions":[{"id":"s1","requestedBy":"u_admin","onBehalfOf":"user-verified"}],"next":""}`
+	h, _ := meSessionsGateway(t, http.StatusOK, page)
+	if rec := getMeSessions(h, http.MethodGet, "", "good-token"); rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != page {
+		t.Fatalf("%d %q", rec.Code, rec.Body)
 	}
 }
