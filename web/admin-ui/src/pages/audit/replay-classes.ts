@@ -19,6 +19,9 @@ export const replayEventsListClass = [
   "[&_li+li]:mt-[var(--ob-space-1)]",
 ].join(" ");
 
+// The runs of inputs (ADR-0206): the markers' list, bounded, since a session can have hundreds.
+export const inputAuthorsListClass = `${replayEventsListClass} max-h-[20rem] overflow-y-auto`;
+
 export const replayEventsNoteClass = "[margin:var(--ob-space-2)_0_0] [color:var(--ob-color-text-secondary)] [font-size:0.875rem]";
 
 export const replayControlsClass = "flex-wrap items-center justify-start [&_label]:inline-flex [&_label]:items-center [&_label]:gap-[0.5rem]";

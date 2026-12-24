@@ -14,6 +14,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -321,8 +322,8 @@ func TestHTTPHealthRoutesRequireGET(t *testing.T) {
 
 func TestGRPCCallerRulesIncludeRDPAndGatewayOnlyMethods(t *testing.T) {
 	rules := GRPCCallerRules()
-	if len(rules) != 5 {
-		t.Fatalf("got %d RPC rules, want 5", len(rules))
+	if len(rules) != 6 {
+		t.Fatalf("got %d RPC rules, want 6", len(rules))
 	}
 	for _, rule := range rules {
 		if len(rule.Callers) == 0 {
@@ -366,5 +367,45 @@ func TestVideoEventRPCsRequireTheirDedicatedServiceIdentities(t *testing.T) {
 	page, err := server.GetVideoEvents(mtls.WithCaller(context.Background(), mtls.APIGateway), readRequest)
 	if err != nil || len(page.GetEvents()) != 1 || page.GetEvents()[0].GetEventId() != request.GetEventId() {
 		t.Fatalf("event read: response=%+v err=%v", page, err)
+	}
+}
+
+// ADR-0206: the Gateway alone reads who typed, and asks for the markers without the inputs.
+func TestVideoInputAuthorsRPC(t *testing.T) {
+	svc, _ := newGRPCTestService(t, &grpcObjects{values: make(map[string][]byte)})
+	server := &GRPCServer{svc: svc}
+	proxy, gateway := mtls.WithCaller(context.Background(), mtls.RDPVNCProxy), mtls.WithCaller(context.Background(), mtls.APIGateway)
+	for _, request := range []*recordingv1.RecordVideoEventRequest{
+		{EventId: "vault", SessionId: "s-authors", EventType: "secret_injection_started", Protocol: "rdp", Source: "vault", AccountId: "a1"},
+		{EventId: "input", SessionId: "s-authors", EventType: "screen_input", Protocol: "rdp", Source: "administrator", AccountId: "a1", ActorUserId: "admin-1", ActorKind: "administrator",
+			TakeoverRequestId: "tak_1", TakeoverMode: "exclusive", InputSequence: 7, InputKind: "key", InputSha256: strings.Repeat("a", 64)},
+	} {
+		if _, err := server.RecordVideoEvent(proxy, request); err != nil {
+			t.Fatal(err)
+		}
+	}
+	request := &recordingv1.GetVideoInputAuthorsRequest{SessionId: "s-authors", ActorUserId: "user-1", ActorRoles: []string{"auditor"}, Limit: 10}
+	for name, ctx := range map[string]context.Context{"nobody": context.Background(), "the proxy": proxy} {
+		if _, err := server.GetVideoInputAuthors(ctx, request); status.Code(err) != codes.PermissionDenied {
+			t.Errorf("authors read by %s returned %v", name, err)
+		}
+	}
+	page, err := server.GetVideoInputAuthors(gateway, request)
+	if err != nil || len(page.GetRuns()) != 1 {
+		t.Fatalf("%+v, %v", page, err)
+	}
+	run := page.GetRuns()[0]
+	if run.GetActorUserId() != "admin-1" || run.GetActorKind() != "administrator" || run.GetTakeoverRequestId() != "tak_1" || run.GetTakeoverMode() != "exclusive" ||
+		run.GetFirstSequence() != 7 || run.GetLastSequence() != 7 || run.GetInputCount() != 1 || run.GetKeyCount() != 1 || run.GetPointerCount() != 0 ||
+		run.GetStartedAt().CheckValid() != nil || run.GetEndedAt().CheckValid() != nil {
+		t.Fatalf("run = %+v", run)
+	}
+	markers, err := server.GetVideoEvents(gateway, &recordingv1.GetVideoEventsRequest{SessionId: "s-authors", ActorUserId: "user-1", ActorRoles: []string{"auditor"}, MarkersOnly: true})
+	if err != nil || len(markers.GetEvents()) != 1 || markers.GetEvents()[0].GetEventId() != "vault" {
+		t.Fatalf("markers = %+v, %v", markers, err)
+	}
+	all, err := server.GetVideoEvents(gateway, &recordingv1.GetVideoEventsRequest{SessionId: "s-authors", ActorUserId: "user-1", ActorRoles: []string{"auditor"}})
+	if err != nil || len(all.GetEvents()) != 2 {
+		t.Fatalf("every event = %+v, %v", all, err)
 	}
 }

@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math"
 	"net/http"
 	neturl "net/url"
 	"strconv"
@@ -41,7 +42,8 @@ import (
 // VideoRecorderClient reads video segments and timeline events after the Gateway verifies the user's token.
 type VideoRecorderClient interface {
 	GetVideoSegment(ctx context.Context, sessionID string, firstSequence int64, actorID string, roles []string) (*recordingv1.GetVideoSegmentResponse, error)
-	GetVideoEvents(ctx context.Context, sessionID, cursor string, limit int32, actorID string, roles []string) (*recordingv1.GetVideoEventsResponse, error)
+	GetVideoEvents(ctx context.Context, sessionID, cursor string, limit int32, markersOnly bool, actorID string, roles []string) (*recordingv1.GetVideoEventsResponse, error)
+	GetVideoInputAuthors(ctx context.Context, sessionID, cursor string, limit int32, actorID string, roles []string) (*recordingv1.GetVideoInputAuthorsResponse, error)
 }
 
 type GatewayServer struct {
@@ -821,11 +823,16 @@ func (g *GatewayServer) handleListPending(w http.ResponseWriter, r *http.Request
 //	GET        …/recording         served by the Command Recorder
 //	GET        …/recording/video/segments/{sequence} served by the Video Recorder
 //	GET        …/recording/video/events served by the Video Recorder
+//	GET        …/recording/video/authors served by the Video Recorder (ADR-0206)
 
 func (g *GatewayServer) handleSessionItem(w http.ResponseWriter, r *http.Request, id identity) {
-	if sessionID, matched := splitVideoRecordingEventsPath(r.URL.EscapedPath()); matched {
+	if sessionID, timeline, matched := splitVideoTimelinePath(r.URL.EscapedPath()); matched {
 		if !usableVideoSessionID(sessionID) {
 			writeVideoRecordingAPIError(w, http.StatusBadRequest, "VIDEO_RECORDING_INVALID_REQUEST", "invalid video recording path")
+			return
+		}
+		if timeline == "authors" {
+			g.handleSessionVideoAuthors(w, r, id, sessionID)
 			return
 		}
 		g.handleSessionVideoEvents(w, r, id, sessionID)
@@ -1308,55 +1315,78 @@ func (g *GatewayServer) handleSessionItem(w http.ResponseWriter, r *http.Request
 	}
 }
 
-func splitVideoRecordingEventsPath(escapedPath string) (string, bool) {
+// splitVideoTimelinePath: the metadata beside the frames, its events or its input authors.
+func splitVideoTimelinePath(escapedPath string) (sessionID, timeline string, matched bool) {
 	if !strings.HasPrefix(escapedPath, "/sessions/") {
-		return "", false
+		return "", "", false
 	}
 	parts := strings.Split(strings.TrimPrefix(escapedPath, "/sessions/"), "/")
-	if len(parts) != 4 || parts[1] != "recording" || parts[2] != "video" || parts[3] != "events" {
-		return "", false
+	if len(parts) != 4 || parts[1] != "recording" || parts[2] != "video" || (parts[3] != "events" && parts[3] != "authors") {
+		return "", "", false
 	}
 	sessionID, err := neturl.PathUnescape(parts[0])
-	return sessionID, err == nil
+	return sessionID, parts[3], err == nil
 }
 
-func (g *GatewayServer) handleSessionVideoEvents(w http.ResponseWriter, r *http.Request, id identity, sessionID string) {
+// readVideoTimelinePage checks a page request and says which page was asked; it has answered when
+// ok is false.
+func (g *GatewayServer) readVideoTimelinePage(w http.ResponseWriter, r *http.Request, kindAllowed bool) (cursor string, limit int32, markersOnly, ok bool) {
+	refuse := func(message string) (string, int32, bool, bool) {
+		writeVideoRecordingAPIError(w, http.StatusBadRequest, "VIDEO_RECORDING_INVALID_REQUEST", message)
+		return "", 0, false, false
+	}
 	if r.Method != http.MethodGet {
 		writeVideoRecordingAPIError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
-		return
+		return "", 0, false, false
 	}
 	if r.Body != nil && r.Body != http.NoBody {
-		writeVideoRecordingAPIError(w, http.StatusBadRequest, "VIDEO_RECORDING_INVALID_REQUEST", "video event requests do not accept a body")
-		return
+		return refuse("video event requests do not accept a body")
 	}
 	query := r.URL.Query()
 	for key, values := range query {
-		if (key != "cursor" && key != "limit") || len(values) != 1 {
-			writeVideoRecordingAPIError(w, http.StatusBadRequest, "VIDEO_RECORDING_INVALID_REQUEST", "invalid video event query")
-			return
+		if (key != "cursor" && key != "limit" && (key != "kind" || !kindAllowed)) || len(values) != 1 {
+			return refuse("invalid video event query")
 		}
 	}
-	cursor := query.Get("cursor")
-	if len(cursor) > 1024 {
-		writeVideoRecordingAPIError(w, http.StatusBadRequest, "VIDEO_RECORDING_INVALID_REQUEST", "invalid video event cursor")
-		return
+	if query.Has("kind") && query.Get("kind") != "markers" {
+		return refuse("invalid video event kind")
 	}
-	limit := int64(50)
+	cursor = query.Get("cursor")
+	if len(cursor) > 1024 {
+		return refuse("invalid video event cursor")
+	}
+	limit = 50
 	if raw := query.Get("limit"); raw != "" {
 		parsed, err := strconv.ParseInt(raw, 10, 32)
 		if err != nil || parsed < 1 || parsed > 100 {
-			writeVideoRecordingAPIError(w, http.StatusBadRequest, "VIDEO_RECORDING_INVALID_REQUEST", "invalid video event limit")
-			return
+			return refuse("invalid video event limit")
 		}
-		limit = parsed
+		limit = int32(parsed)
 	}
 	if g.videoRecorder == nil {
 		writeVideoRecordingAPIError(w, http.StatusServiceUnavailable, "VIDEO_RECORDER_UNAVAILABLE", "video recording unavailable")
+		return "", 0, false, false
+	}
+	return cursor, limit, query.Has("kind"), true
+}
+
+func writeVideoTimelinePage(w http.ResponseWriter, page any) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Content-Type", "application/json")
+	if err := json.NewEncoder(w).Encode(page); err != nil {
+		log.Printf("api-gateway: writing video event response failed: %v", err)
+	}
+}
+
+func (g *GatewayServer) handleSessionVideoEvents(w http.ResponseWriter, r *http.Request, id identity, sessionID string) {
+	cursor, limit, markersOnly, ok := g.readVideoTimelinePage(w, r, true)
+	if !ok {
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
-	response, err := g.videoRecorder.GetVideoEvents(ctx, sessionID, cursor, int32(limit), id.UserID, id.Roles)
+	response, err := g.videoRecorder.GetVideoEvents(ctx, sessionID, cursor, limit, markersOnly, id.UserID, id.Roles)
 	if err != nil {
 		if r.Context().Err() != nil {
 			return
@@ -1370,12 +1400,106 @@ func (g *GatewayServer) handleSessionVideoEvents(w http.ResponseWriter, r *http.
 		writeVideoRecordingAPIError(w, http.StatusBadGateway, "VIDEO_RECORDER_INVALID_RESPONSE", "video recording unavailable")
 		return
 	}
-	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.Header().Set("Content-Type", "application/json")
-	if err := json.NewEncoder(w).Encode(result); err != nil {
-		log.Printf("api-gateway: writing video event response failed: %v", err)
+	writeVideoTimelinePage(w, result)
+}
+
+func (g *GatewayServer) handleSessionVideoAuthors(w http.ResponseWriter, r *http.Request, id identity, sessionID string) {
+	cursor, limit, _, ok := g.readVideoTimelinePage(w, r, false)
+	if !ok {
+		return
 	}
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	response, err := g.videoRecorder.GetVideoInputAuthors(ctx, sessionID, cursor, limit, id.UserID, id.Roles)
+	if err != nil {
+		if r.Context().Err() != nil {
+			return
+		}
+		writeVideoEventsError(w, err)
+		return
+	}
+	result, err := toVideoAuthorsResponse(response)
+	if err != nil {
+		log.Printf("api-gateway: Video Recorder returned invalid video authors page: %v", err)
+		writeVideoRecordingAPIError(w, http.StatusBadGateway, "VIDEO_RECORDER_INVALID_RESPONSE", "video recording unavailable")
+		return
+	}
+	writeVideoTimelinePage(w, result)
+}
+
+type videoInputRunResponse struct {
+	ActorUserID       string    `json:"actorUserId"`
+	ActorKind         string    `json:"actorKind"`
+	TakeoverRequestID string    `json:"takeoverRequestId,omitempty"`
+	TakeoverMode      string    `json:"takeoverMode,omitempty"`
+	FirstSequence     uint64    `json:"firstSequence"`
+	LastSequence      uint64    `json:"lastSequence"`
+	StartedAt         time.Time `json:"startedAt"`
+	EndedAt           time.Time `json:"endedAt"`
+	InputCount        uint64    `json:"inputCount"`
+	KeyCount          uint64    `json:"keyCount"`
+	PointerCount      uint64    `json:"pointerCount"`
+}
+
+type videoAuthorsResponse struct {
+	Runs       []videoInputRunResponse `json:"runs"`
+	NextCursor string                  `json:"nextCursor,omitempty"`
+}
+
+func toVideoAuthorsResponse(response *recordingv1.GetVideoInputAuthorsResponse) (videoAuthorsResponse, error) {
+	if response == nil || len(response.GetRuns()) > 100 || !usableVideoCursor(response.GetNextCursor()) {
+		return videoAuthorsResponse{}, fmt.Errorf("invalid video authors page bounds")
+	}
+	result := videoAuthorsResponse{Runs: make([]videoInputRunResponse, 0, len(response.GetRuns())), NextCursor: response.GetNextCursor()}
+	var previous uint64
+	for i, run := range response.GetRuns() {
+		if run == nil || !validVideoInputAuthor(run.GetActorKind(), run.GetActorUserId(), run.GetTakeoverRequestId(), run.GetTakeoverMode()) ||
+			run.GetFirstSequence() <= previous || run.GetLastSequence() < run.GetFirstSequence() || run.GetLastSequence() > uint64(math.MaxInt64) ||
+			run.GetInputCount() == 0 || run.GetInputCount() > run.GetLastSequence()-run.GetFirstSequence()+1 ||
+			run.GetKeyCount() > run.GetInputCount() || run.GetPointerCount() > run.GetInputCount()-run.GetKeyCount() ||
+			run.GetStartedAt().CheckValid() != nil || run.GetEndedAt().CheckValid() != nil {
+			return videoAuthorsResponse{}, fmt.Errorf("run %d is invalid", i)
+		}
+		previous = run.GetLastSequence()
+		result.Runs = append(result.Runs, videoInputRunResponse{
+			ActorUserID: run.GetActorUserId(), ActorKind: run.GetActorKind(), TakeoverRequestID: run.GetTakeoverRequestId(), TakeoverMode: run.GetTakeoverMode(),
+			FirstSequence: run.GetFirstSequence(), LastSequence: run.GetLastSequence(), StartedAt: run.GetStartedAt().AsTime(), EndedAt: run.GetEndedAt().AsTime(),
+			InputCount: run.GetInputCount(), KeyCount: run.GetKeyCount(), PointerCount: run.GetPointerCount(),
+		})
+	}
+	return result, nil
+}
+
+func usableVideoCursor(cursor string) bool {
+	if len(cursor) > 1024 {
+		return false
+	}
+	for _, character := range cursor {
+		if !((character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z') ||
+			(character >= '0' && character <= '9') || character == '_' || character == '-') {
+			return false
+		}
+	}
+	return true
+}
+
+// validVideoInputAuthor: who an input is attributed to (ADR-0206). Only the session's own user
+// types outside a takeover.
+func validVideoInputAuthor(kind, userID, requestID, mode string) bool {
+	if !usableVideoSessionID(userID) || len(userID) > 256 ||
+		(requestID != "" && (len(requestID) > 128 || !usableVideoSessionID(requestID))) {
+		return false
+	}
+	switch kind {
+	case "administrator", "system":
+		return requestID != "" && (mode == "shared" || mode == "exclusive")
+	case "requester":
+		if requestID == "" {
+			return mode == ""
+		}
+		return mode == "shared" || mode == "exclusive"
+	}
+	return false
 }
 
 type videoRecordingEventResponse struct {
@@ -1405,14 +1529,8 @@ type videoEventsResponse struct {
 }
 
 func toVideoEventsResponse(response *recordingv1.GetVideoEventsResponse, sessionID string) (videoEventsResponse, error) {
-	if response == nil || len(response.GetEvents()) > 100 || len(response.GetNextCursor()) > 1024 {
+	if response == nil || len(response.GetEvents()) > 100 || !usableVideoCursor(response.GetNextCursor()) {
 		return videoEventsResponse{}, fmt.Errorf("invalid video event page bounds")
-	}
-	for _, character := range response.GetNextCursor() {
-		if !((character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z') ||
-			(character >= '0' && character <= '9') || character == '_' || character == '-') {
-			return videoEventsResponse{}, fmt.Errorf("invalid video event cursor")
-		}
 	}
 	result := videoEventsResponse{Events: make([]videoRecordingEventResponse, 0, len(response.GetEvents())), NextCursor: response.GetNextCursor()}
 	var previous time.Time
@@ -1459,22 +1577,11 @@ func validVideoEventKind(event *recordingv1.VideoRecordingEvent) bool {
 	case event.GetEventType() == "secret_paste_started" && event.GetSource() == "operator":
 		return event.GetPasteBytes() >= 1 && event.GetPasteBytes() <= 512 && hex(event.GetPasteSalt(), 32) && hex(event.GetPasteSha256(), 64) && noInput
 	case event.GetEventType() == "screen_input" && (event.GetSource() == "requester" || event.GetSource() == "administrator" || event.GetSource() == "system"):
-		if !usableVideoSessionID(event.GetActorUserId()) || len(event.GetActorUserId()) > 256 || event.GetActorKind() != event.GetSource() ||
-			event.GetInputSequence() == 0 || event.GetInputSequence() > uint64(^uint64(0)>>1) || event.GetInputKind() != "key" && event.GetInputKind() != "pointer" && event.GetInputKind() != "release_all" && event.GetInputKind() != "resize" ||
-			!hex(event.GetInputSha256(), 64) || event.GetPasteBytes() != 0 || event.GetPasteSalt() != "" || event.GetPasteSha256() != "" {
-			return false
-		}
-		requestID, mode := event.GetTakeoverRequestId(), event.GetTakeoverMode()
-		if requestID != "" && (len(requestID) > 128 || !usableVideoSessionID(requestID)) {
-			return false
-		}
-		if event.GetSource() == "administrator" || event.GetSource() == "system" {
-			return requestID != "" && (mode == "shared" || mode == "exclusive")
-		}
-		if requestID == "" {
-			return mode == ""
-		}
-		return mode == "shared" || mode == "exclusive"
+		return event.GetActorKind() == event.GetSource() &&
+			validVideoInputAuthor(event.GetActorKind(), event.GetActorUserId(), event.GetTakeoverRequestId(), event.GetTakeoverMode()) &&
+			event.GetInputSequence() != 0 && event.GetInputSequence() <= uint64(math.MaxInt64) &&
+			(event.GetInputKind() == "key" || event.GetInputKind() == "pointer" || event.GetInputKind() == "release_all" || event.GetInputKind() == "resize") &&
+			hex(event.GetInputSha256(), 64) && event.GetPasteBytes() == 0 && event.GetPasteSalt() == "" && event.GetPasteSha256() == ""
 	}
 	return false
 }

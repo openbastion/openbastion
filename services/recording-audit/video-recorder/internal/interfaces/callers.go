@@ -25,6 +25,7 @@ func GRPCCallerRules() []GRPCRule {
 		{Method: "/openbastion.recording.v1.VideoRecording/GetVideoSegment", Callers: []string{mtls.APIGateway}},
 		{Method: "/openbastion.recording.v1.VideoRecording/RecordVideoEvent", Callers: []string{mtls.RDPVNCProxy}},
 		{Method: "/openbastion.recording.v1.VideoRecording/GetVideoEvents", Callers: []string{mtls.APIGateway}},
+		{Method: "/openbastion.recording.v1.VideoRecording/GetVideoInputAuthors", Callers: []string{mtls.APIGateway}},
 		{Method: "/openbastion.recording.v1.VideoRecording/CheckReadiness", Callers: []string{mtls.RDPVNCProxy}},
 	}
 }

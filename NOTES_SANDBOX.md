@@ -8090,3 +8090,12 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Mesuré par une sonde non livrée** : sur TLS local, un récepteur qui se fige puis meurt après 100 messages en laisse perdre environ 430 sans aucune erreur chez l'émetteur (5 essais). Syslog TLS ne peut donc pas tenir « au moins une fois », contrairement à ce que disait l'analyse.
 - **Écarts avec l'analyse** : un curseur au lieu d'une outbox, pas de route `/audit/sinks`, ni CEF ni OCSF.
 - **Les cinq propositions** de fin d'ADR sont retenues. Suite : incrément (a).
+
+## 24 décembre 2026 — La relecture dit qui a saisi (ADR-0206 incrément (c))
+
+- **Livré** : `GET /sessions/{id}/recording/video/authors`, panneau `Auteurs des saisies` sous la relecture, export CSV.
+- **Défaut corrigé, dans `main` depuis la PR #587, prise en main désactivée comprise** : dès que l'opérateur avait touché le clavier ou la souris, la relecture n'affichait plus aucune injection de secret (« marqueurs pas disponibles »). Test rouge avant. La relecture demande maintenant les marqueurs seuls (`kind=markers`).
+- **Mesuré**, PostgreSQL 16 local, session d'un million d'entrées : 100 000 entrées lues en 66 ms ; les marqueurs seuls en 0,1 ms avec l'index 009, 82 ms sans ; index créé en 0,13 s.
+- **Prouvé** : 43 mutations ; 9 n'ont été tuées qu'après un test ajouté ou resserré, une ne changeait rien et le code redondant est parti ; `-race` propre sur le Video Recorder et la Gateway ; 625 tests de l'Admin UI.
+- **Choix renversables** : plages calculées à la lecture ; 1 000 plages affichées au plus, 20 000 exportées ; CSV côté navigateur, avec les identifiants et non les noms.
+- **Limites** : heure des entrées (base) et des images (proxy) différentes ; l'export n'a pas d'événement d'audit à lui ; aucun parcours avec un vrai serveur RDP ou VNC (incrément (e)). Les quatre drapeaux restent désactivés.
