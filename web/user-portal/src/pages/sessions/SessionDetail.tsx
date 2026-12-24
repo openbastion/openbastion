@@ -89,7 +89,8 @@ export function SessionDetail({ api, requester, accountNames, onSignOut, onBack,
           <dl className={portalIdentityClass}>
             <dt>{t.account}</dt><dd>{name} <code>{view.session.privilegedAccountId}</code></dd>
             <dt>{t.protocol}</dt><dd>{view.session.protocol.toUpperCase()}</dd>
-            <dt>{t.status}</dt><dd><Badge tone={statusTone[view.session.status]}>{text.sessions.status[view.session.status]}</Badge>{view.session.breakGlass ? <> <Badge tone="warning">{text.sessions.breakGlass}</Badge></> : null}</dd>
+            <dt>{t.status}</dt><dd><Badge tone={statusTone[view.session.status]}>{text.sessions.status[view.session.status]}</Badge>{view.session.breakGlass ? <> <Badge tone="warning">{text.sessions.breakGlass}</Badge></> : null}{view.session.onBehalfOf ? <> <Badge tone="info">{text.sessions.adminInitiated}</Badge></> : null}</dd>
+            {view.session.onBehalfOf ? <><dt>{text.sessions.openedBy}</dt><dd><code>{view.session.requestedBy}</code></dd></> : null}
             <dt>{t.justification}</dt><dd>{view.session.justification || "—"}</dd>
             <dt>{t.ticket}</dt><dd>{view.session.ticket ? <code>{view.session.ticket}</code> : "—"}</dd>
             <dt>{t.startedAt}</dt><dd>{view.session.createdAt ? <time dateTime={view.session.createdAt}>{when().format(new Date(view.session.createdAt))}</time> : "—"}</dd>

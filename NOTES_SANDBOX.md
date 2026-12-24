@@ -8240,3 +8240,11 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Choix renversables** : `409` `no_approver` si le bénéficiaire n'a pas de supérieur ; la notification nomme le bénéficiaire ; un refus n'écrit pas de ligne `denied`.
 - **Ordre de mise à jour** : Workflow Service avant Broker ; Gateway et Audit Service ensemble (journal en version 3).
 - **Limites** : ni tunnel ni auteurs de la vidéo éprouvés sur une vraie cible ; pas de Docker ici.
+
+## 24 décembre 2026 — Le formulaire et le badge d'une session ouverte pour un tiers (ADR-0207 incrément (c))
+
+- **Livré** : « Session pour : Une autre personne » dans le formulaire de l'Admin UI, avec la recherche d'annuaire d'ADR-0229 ou un identifiant saisi. Badge « Ouverte par un administrateur » et personne concernée dans les listes, le détail et les décisions. Le portail dit qui a ouvert la session, et à qui une demande à décider est destinée.
+- **Mutations** : 53, toutes tuées, dont 15 après un test ajouté. Un premier passage « 53 tuées » a été jeté : un test échouait déjà sans mutation. Le script exige désormais un passage vert avant de commencer.
+- **Trouvé à l'écran** : le bouton de recherche s'étirait en grand rectangle sur un écran large ; aucun test ne le voyait. Corrigé.
+- **Choix renversables** : qui n'a que `session:create-on-behalf` peut ouvrir le formulaire, sans l'option « Moi » ; les retours à la ligne de la justification deviennent des espaces, car le Broker refuse les caractères de contrôle.
+- **Limites** : vu dans Chromium sur des réponses simulées, pas sur une pile complète. Le portail montre l'identifiant de l'administrateur, pas son nom.

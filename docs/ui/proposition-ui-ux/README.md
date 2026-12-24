@@ -29,7 +29,7 @@
 | 04 | [Écran RDP/VNC, HUD, multi-sessions](ecrans/04-portail-ecran-rdp-vnc.md) | Portail | [Livré] ; latence, redirections et multi-écrans [Cible] |
 | 05 | [Sessions actives consultables](ecrans/05-admin-sessions-actives.md) | Admin | [Livré] |
 | 06, 13 | [Tiroir d'inspection](ecrans/06-admin-inspection.md) | Admin | [Livré], thème clair et sombre |
-| 07 | [Demande de session depuis une ressource](ecrans/07-admin-demande-de-session.md) | Admin | [Livré] ; session pour un tiers [Cible] |
+| 07 | [Demande de session depuis une ressource](ecrans/07-admin-demande-de-session.md) | Admin | [Livré] ; identité éphémère [Cible] |
 | 08 | [Assistant WebAuthn](ecrans/08-authentification-webauthn.md) | Les deux | [Livré] |
 | 09 | [Palette et typographie](ecrans/09-charte.md) | Les deux | [Livré] |
 | 10 | [États et erreurs](ecrans/10-etats-et-erreurs.md) | Les deux | [Livré] et [Interface] |

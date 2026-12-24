@@ -115,6 +115,18 @@ describe("User Portal — one request at its own address", () => {
     expect(within(steps).getByText(/En attente/)).toBeTruthy();
   });
 
+  it("says who opened a session for the caller, on the request and on the session (ADR-0207)", async () => {
+    for (const path of ["/portal/requests/s1", "/portal/sessions/s1"]) {
+      for (const over of [{ requestedBy: "u_admin", onBehalfOf: "u_alice" }, {}]) {
+        openAt(path, { "GET /sessions/s1": { body: session(over) } });
+        expect(await screen.findByText("Migration de la base")).toBeTruthy();
+        expect(Boolean(screen.queryByText("Ouverte par un administrateur"))).toBe("onBehalfOf" in over);
+        expect(screen.queryByText("Ouverte pour vous par")?.nextElementSibling?.textContent).toBe("onBehalfOf" in over ? "u_admin" : undefined);
+        cleanup();
+      }
+    }
+  });
+
   it("refuses a request that belongs to someone else, even when the server answered", async () => {
     openAt("/portal/requests/req2", { "GET /sessions/req2": { body: session({ id: "req2", requestedBy: "u_bob" }) } });
     expect(await screen.findByText(/introuvable, ou ne vous appartient pas/)).toBeTruthy();

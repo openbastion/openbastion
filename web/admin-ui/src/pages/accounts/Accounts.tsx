@@ -22,6 +22,7 @@ import { UserDirectory } from "./UserDirectory";
 import { PendingRequests } from "../sessions/PendingRequests";
 import { OnboardAccount } from "./OnboardAccount";
 import { SessionRequest } from "../sessions/SessionRequest";
+import { requestOutcome, requesterText } from "../sessions/OnBehalf";
 import { requestAccessDialogClass } from "../sessions/sessions-classes";
 import { askHostKey, askTlsPin } from "./pinPrompts";
 import { useRoutedView } from "../../shared/useRoutedView";
@@ -807,9 +808,7 @@ export function Accounts({
             onCancel={() => setRequestingAccount(undefined)}
             onDone={(session) => {
               setRequestingAccount(undefined);
-              setOk(session.status === "pending_approval"
-                ? t("sessions.request.pendingApproval", { id: session.id, expiresAt: session.expiresAt })
-                : t("sessions.request.status", { id: session.id, status: session.status }));
+              setOk(requestOutcome(session, t));
             }}
           />
         </Modal>
@@ -822,7 +821,7 @@ export function Accounts({
           description={t("sessions.confirm.decideBody", {
             kind: approvalDecision.session.breakGlass ? t("sessions.confirm.emergency") : t("sessions.confirm.access"),
             id: approvalDecision.session.id,
-            requester: approvalDecision.session.requestedBy,
+            requester: requesterText(approvalDecision.session, t),
             account: approvalDecision.session.privilegedAccountId,
             justification: approvalDecision.session.justification,
             ticket: approvalDecision.session.ticket ?? t("sessions.confirm.none"),

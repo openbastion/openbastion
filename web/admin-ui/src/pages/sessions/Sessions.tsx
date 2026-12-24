@@ -11,6 +11,7 @@ import { AdminPage } from "../../shared/ui/AdminPage";
 import { ScreenViewer } from "../screen/ScreenViewer";
 import { AttachedScreen, SessionDetail } from "./SessionDetail";
 import { SessionRequest } from "./SessionRequest";
+import { OnBehalfNote, requestOutcome, requesterText } from "./OnBehalf";
 import { StatusBadge } from "../../shared/ui/StatusBadge";
 import { AppConfirmDialog, Badge, Button, Form, Input, Label, Tabs, TabsContent, TabsList, TabsTrigger, hintClass } from "@openbastion/ui";
 import { Download, Search } from "@openbastion/icons";
@@ -70,7 +71,7 @@ export function Sessions({
   const { api, who } = useSignedIn();
   const [pending, setPending] = useState<Page<Session>>();
   // The requesters of the queue, by name where the directory allows it (ADR-0214), else by ID.
-  const pendingRequester = useDirectoryDisplayNames(pending?.items.map((session) => session.requestedBy) ?? []);
+  const pendingRequester = useDirectoryDisplayNames(pending?.items.flatMap((session) => [session.requestedBy, session.onBehalfOf ?? ""]) ?? []);
   const [alertSummary, setAlertSummary] = useState<SessionAlertSummary>();
   const [pendingLoading, setPendingLoading] = useState(true);
   const [decision, setDecision] = useState<{ kind: "approve" | "reject" | "terminate"; session: Session }>();
@@ -87,7 +88,7 @@ export function Sessions({
     sshTicketGeneration.current += 1;
     setSshTicket(undefined);
   }, []);
-  const { visible } = useCapabilities();
+  const { can, visible } = useCapabilities();
   // ADR-0131: the recordings tab is for those who may replay; the others stay on the live view.
   const recordingsShown = visible("recordings.read");
   // ADR-0193: the review queue is for those who hold a review policy; nobody else has one to see.
@@ -304,7 +305,7 @@ export function Sessions({
         view === "live" ? (
           <>
             {exportAction}
-            <GatedButton capability="sessions.create" variant="primary" onClick={() => { setView("live"); setRequestFormOpen(true); }}>{t("sessions.live.newRequest")}</GatedButton>
+            <GatedButton capability="sessions.create" extraAllowed={can("sessions.createOnBehalf")} variant="primary" onClick={() => { setView("live"); setRequestFormOpen(true); }}>{t("sessions.live.newRequest")}</GatedButton>
           </>
         ) : exportAction
       }
@@ -402,6 +403,7 @@ export function Sessions({
                       <Badge className={referencePillClass}>{session.protocol.toUpperCase()}</Badge>
                     </span>
                     <span className={itemAccountClass}>{session.privilegedAccountId}</span>
+                    <OnBehalfNote session={session} person={pendingRequester} />
                     <span className={itemMetaClass}>
                       <code>{session.id}</code>
                       <time dateTime={session.expiresAt}>{formatExpiry(session.expiresAt, i18n.language)}</time>
@@ -419,6 +421,7 @@ export function Sessions({
                     <div>
                       <h3 id="sessions-live-detail-title">{found.privilegedAccountId}</h3>
                       <p>{found.requestedBy} <span aria-hidden="true">/</span> {found.protocol.toUpperCase()} <span aria-hidden="true">/</span> <code>{found.id}</code></p>
+                      <OnBehalfNote session={found} />
                     </div>
                     <StatusBadge status={found.status} />
                   </header>
@@ -475,9 +478,7 @@ export function Sessions({
               setFound(session);
               setScreen(undefined);
               setRequestFormOpen(false);
-              setOk(session.status === "pending_approval"
-                ? t("sessions.request.pendingApproval", { id: session.id, expiresAt: session.expiresAt })
-                : t("sessions.request.status", { id: session.id, status: session.status }));
+              setOk(requestOutcome(session, t));
               load();
             }} onCancel={() => setRequestFormOpen(false)} />
           </Modal>
@@ -524,7 +525,7 @@ export function Sessions({
             : t("sessions.confirm.decideBody", {
               kind: decision.session.breakGlass ? t("sessions.confirm.emergency") : t("sessions.confirm.access"),
               id: decision.session.id,
-              requester: decision.session.requestedBy,
+              requester: requesterText(decision.session, t),
               account: decision.session.privilegedAccountId,
               justification: decision.session.justification,
               ticket: decision.session.ticket ?? t("sessions.confirm.none"),

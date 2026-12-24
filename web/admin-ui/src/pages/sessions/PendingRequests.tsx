@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { Page, Session, isSessionParty } from "../../shared/api";
+import { OnBehalfNote } from "./OnBehalf";
 import { requestKindClass } from "./request-classes";
 import { StatusBadge } from "../../shared/ui/StatusBadge";
 import { referenceSearchClass, referenceTableRangeClass, referenceTableToolbarClass } from "../../shared/ui/reference-classes";
@@ -91,7 +92,7 @@ export function PendingRequests({
                               : <Badge>{t("sessions.pending.approval")}</Badge>}
                           </div>
                         </td>
-                        <td>{session.requestedBy}</td>
+                        <td>{session.requestedBy}<OnBehalfNote session={session} /></td>
                         <td>{session.privilegedAccountId}</td>
                         <td>{dateTime(session.createdAt)}</td>
                         <td>{session.justification}</td>

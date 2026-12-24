@@ -1,12 +1,20 @@
 import { describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { CapabilitiesContext, capabilitiesFrom } from "../../shared/capabilities";
 import { SignedInContext } from "../../shared/session";
 import { Api, Session, isSessionParty, sessionHolder } from "../../shared/api";
 import { fakeApi } from "../../test-helpers";
+import { Accounts } from "../accounts/Accounts";
+import { ApprovalCards } from "../accounts/ApprovalCards";
+import { Overview } from "../overview/Overview";
+import { AccountTable } from "../accounts/AccountTable";
+import { ResourceTable } from "../accounts/ResourceTable";
+import { ActiveSessions } from "./ActiveSessions";
 import { BreakGlassReviews } from "./BreakGlassReviews";
 import { PendingRequests } from "./PendingRequests";
 import { SessionDetail } from "./SessionDetail";
+import { SessionHistory } from "./SessionHistory";
+import { SessionInspectionDrawer } from "./SessionInspectionDrawer";
 import { Sessions } from "./Sessions";
 import { ShadowObservation } from "./ShadowObservation";
 import { TakeoverControl } from "./TakeoverControl";
@@ -107,6 +115,60 @@ describe("a session opened for somebody else", () => {
       const end = screen.queryByRole("button", { name: /^Mettre fin/ }) as HTMLButtonElement | null;
       expect(Boolean(end && !end.disabled)).toBe(may);
       unmount();
+    }
+  });
+
+  it("carries its badge and its holder's name wherever it is listed", async () => {
+    const names = { "GET /directory/users": { body: { users: [{ id: "user_dylan", displayName: "Dylan" }] } } };
+    const said = (scope: HTMLElement) => within(scope).getByText("Ouverte par un administrateur").parentElement?.textContent;
+    const found = { "GET /sessions/search": { body: { sessions: [session()], next: "" } }, ...names };
+    const active = as("user_bob", fakeApi(found).api, <ActiveSessions />);
+    await waitFor(() => expect(said(active.container)).toContain("pour Dylan"));
+    active.unmount();
+    const history = as("user_bob", fakeApi(found).api, <SessionHistory />);
+    await waitFor(() => expect(said(history.container)).toContain("pour user_dylan"));
+    history.unmount();
+    const drawer = as("user_bob", fakeApi({ "GET /sessions/sess_7": { body: session() }, ...names }).api, (
+      <SessionInspectionDrawer sessionId="sess_7" onClose={vi.fn()} onOpenScreen={vi.fn()} onTerminate={vi.fn()} onConflict={vi.fn()} onOpenRecording={vi.fn()} onOpenAlerts={vi.fn()} onOpenReviews={vi.fn()} />
+    ));
+    await waitFor(() => expect(said(document.body)).toContain("pour Dylan"));
+    drawer.unmount();
+  });
+
+  it("names both people to who decides", async () => {
+    const waiting = session({ status: "pending_approval", approvalRequired: true });
+    as("user_bob", fakeApi({ "GET /sessions": { body: { items: [waiting], page: 1, pageSize: 20, totalItems: 1 } } }).api, <Sessions />);
+    fireEvent.click(await screen.findByRole("button", { name: "Approuver la session sess_7" }));
+    expect(screen.getByRole("alertdialog").textContent).toContain("user_admin (session destinée à user_dylan)");
+    // In the queue, and above the detail.
+    expect(screen.getAllByText("Ouverte par un administrateur")).toHaveLength(2);
+    cleanup();
+    // The privileged access screen decides too.
+    as("user_bob", fakeApi({ "GET /sessions": { body: { items: [waiting], page: 1, pageSize: 100, totalItems: 1 } } }).api, <CapabilitiesContext.Provider value={capabilitiesFrom("ready", { "sessions.approve": true })}><Accounts /></CapabilitiesContext.Provider>);
+    fireEvent.click(await screen.findByRole("button", { name: "Approuver la session sess_7" }));
+    expect(screen.getByRole("alertdialog").textContent).toContain("user_admin (session destinée à user_dylan)");
+    cleanup();
+    for (const summary of [<ApprovalCards key="cards" sessions={[waiting]} onOpen={vi.fn()} />, <Overview key="overview" />]) {
+      as("user_bob", fakeApi({ "GET /sessions": { body: { items: [waiting], page: 1, pageSize: 100, totalItems: 1 } } }).api, summary);
+      expect((await screen.findByText("Ouverte par un administrateur")).parentElement?.textContent).toContain("pour user_dylan");
+      cleanup();
+    }
+  });
+
+  it("opens the request form to who may only ask for somebody else", async () => {
+    const account = { id: "acc_1", name: "db", username: "root", targetHost: "db:22", protocol: "ssh", rotationPolicy: "manual", createdAt: "2026-10-30T10:00:00Z" };
+    const pages = [
+      [<Sessions />, "Nouvelle demande"],
+      [<ResourceTable accounts={[account]} onOpen={vi.fn()} onRequest={vi.fn()} />, "Demander une session"],
+      [<AccountTable accounts={[account]} actions={{} as never} />, "Demander une session"],
+    ] as const;
+    for (const [page, name] of pages) {
+      for (const may of [true, false]) {
+        const { api } = fakeApi({ "GET /sessions": { body: { items: [], page: 1, pageSize: 20, totalItems: 0 } } });
+        const { unmount } = as("user_admin", api, <CapabilitiesContext.Provider value={capabilitiesFrom("ready", { "sessions.createOnBehalf": may })}>{page}</CapabilitiesContext.Provider>);
+        expect((await screen.findByRole("button", { name }) as HTMLButtonElement).disabled).toBe(!may);
+        unmount();
+      }
     }
   });
 
