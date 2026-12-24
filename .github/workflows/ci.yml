@@ -52,9 +52,9 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
         run: bash .github/scripts/ci-scope.sh >>"$GITHUB_OUTPUT"
-  # The one check that reads documentation (the licence metadata of the OpenAPI contract, the
-  # project settings and the skills' provenance): it runs on a documentation-only change, where
-  # Containers, which runs it otherwise, is skipped.
+  # The checks that read documentation (the licence metadata of the OpenAPI contract, the
+  # project settings and the skills' provenance; the ADR index against docs/adr): they run on a
+  # documentation-only change, where Containers, which runs them otherwise, is skipped.
   docs:
     name: Documentation
     needs: changes
@@ -67,6 +67,8 @@ jobs:
           persist-credentials: false
       - name: Licence metadata and third-party notices
         run: make license-check
+      - name: ADR index consistent with docs/adr
+        run: make adr-index-check
   go:
     name: Go
     needs: changes
