@@ -14,6 +14,7 @@ Pour l'administrateur de la plateforme, une fois l'installation faite ([`../depl
 | [`login-lockout.md`](login-lockout.md) | Verrou d'un identifiant après trop d'échecs de connexion, et sa levée (ADR-0181) |
 | [`second-factor.md`](second-factor.md) | Second facteur TOTP exigé par rôle, enrôlement par code d'administrateur, remise à zéro (ADR-0062) |
 | [`audit-and-compliance.md`](audit-and-compliance.md) | Supervision et audit : chaîne, clé, ancrage, rétention |
+| [`siem-export.md`](siem-export.md) | Envoyer le journal d'audit à un SIEM : collecteur Vector, règles à poser, vérification (ADR-0227) |
 | [`notifications.md`](notifications.md) | Les webhooks signés : alertes de l'audit (ADR-0045), break-glass (ADR-0012, ADR-0013) ; vérifier une signature |
 
 ## Pages prévues
