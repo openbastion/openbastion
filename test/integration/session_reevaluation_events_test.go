@@ -151,9 +151,9 @@ func TestSessionReevaluation_AChangeOfAccessIsToldToTheBroker_OverMutualTLS(t *t
 	}
 	alice, bob := "alice"+run, "bob"+run
 	aliceID, bobID := login(alice, "dbas"), login(bob, "dbas")
-	denied, disabled, kept, missed := account("denied"), account("disabled"), account("kept"), account("missed")
-	onDenied, ofAlice, onDisabled, onKept, onMissed := open(bobID, denied), open(aliceID, kept), open(bobID, disabled), open(bobID, kept), open(bobID, missed)
-	everyone := []string{onDenied, ofAlice, onDisabled, onKept, onMissed}
+	denied, disabled, kept, missed, taken := account("denied"), account("disabled"), account("kept"), account("missed"), account("taken")
+	onDenied, ofAlice, onDisabled, onKept, onMissed, onTaken := open(bobID, denied), open(aliceID, kept), open(bobID, disabled), open(bobID, kept), open(bobID, missed), open(bobID, taken)
+	everyone := []string{onDenied, ofAlice, onDisabled, onKept, onMissed, onTaken}
 	rested := func(n int) {
 		t.Helper()
 		waitUntil(t, 20*time.Second, "the open sessions asked about, and none due", func() bool {
@@ -161,7 +161,7 @@ func TestSessionReevaluation_AChangeOfAccessIsToldToTheBroker_OverMutualTLS(t *t
 				WHERE s.status = 'active' AND r.due_at > now() + interval '20 seconds' AND r.change_ref = ''`) == n
 		})
 	}
-	rested(5)
+	rested(6)
 
 	report := func(caller, kind, subject, id string) int {
 		t.Helper()
@@ -201,7 +201,7 @@ func TestSessionReevaluation_AChangeOfAccessIsToldToTheBroker_OverMutualTLS(t *t
 			}
 		}
 		waitUntil(t, 10*time.Second, "the questions asked again", func() bool { return dates() != before })
-		rested(5)
+		rested(6)
 		for _, id := range everyone {
 			if s := status(id); s != "active" {
 				t.Fatalf("a session still permitted is %s", s)
@@ -242,6 +242,17 @@ func TestSessionReevaluation_AChangeOfAccessIsToldToTheBroker_OverMutualTLS(t *t
 	t.Run("a policy", func(t *testing.T) {
 		policy(dba, "vault:account:"+denied, "deny")
 		cut(onDenied, "policy", "", "policy", time.Now())
+	})
+	t.Run("an allow withdrawn", func(t *testing.T) { // ADR-0231
+		var id string
+		if err := db.QueryRow(`SELECT id FROM policies WHERE role = $1 AND resource_pattern = $2`, dba, "vault:account:"+taken).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		if status, raw := mustCall(t, asGateway, http.MethodPost, authzURL+"/authz/v1/policies/"+id+"/withdraw", map[string]any{
+			"actorId": "it", "actorRoles": []string{adminRole}, "reason": "no longer their job"}); status != http.StatusOK {
+			t.Fatalf("withdraw: %d %s", status, raw)
+		}
+		cut(onTaken, "policy", id, "policy", time.Now())
 	})
 	t.Run("a role lost at the provider", func(t *testing.T) {
 		login(alice, "ops")

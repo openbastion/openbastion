@@ -232,11 +232,11 @@ func TestActivationCode_RacedByTwenty_HasOneWinner(t *testing.T) {
 	})
 }
 
-// A gesture on an account is kept with its target and its words, and read back whole.
+// A gesture on an account, or on a policy (ADR-0231), is kept with its target and its words, and read back whole.
 func TestMFAActionChallenge_OnAnAccount_IsKeptWhole_AndNeverAsAGrant(t *testing.T) {
 	onBothAccountStores(t, func(t *testing.T, s accountStore, _ *sql.DB) {
 		ctx, id, now := context.Background(), newUser(t, s), time.Now().UTC()
-		for _, action := range []string{domain.ActionUserCreate, domain.ActionUserUpdate, domain.ActionUserEnable, domain.ActionUserReset} {
+		for _, action := range []string{domain.ActionUserCreate, domain.ActionUserUpdate, domain.ActionUserEnable, domain.ActionUserReset, domain.ActionPolicyWithdraw} {
 			c := domain.MFAActionChallenge{Hash: digest(action, id), Factors: []string{"totp"}, ExpiresAt: now.Add(time.Minute),
 				Binding: domain.MFAActionGrantBinding{UserID: id, Action: action, Target: "user_x", RequestDigest: fmt.Sprintf("%x", digest("words", id))}}
 			if err := s.SaveActionChallenge(ctx, c); err != nil {

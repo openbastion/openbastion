@@ -1,22 +1,28 @@
 package interfaces
 
 // The readings of the access policies (ADR-0225): the list, why a decision is what it is, and what a
-// policy would change. The Authorization Service checks the right (authz:policy:read) and writes the
-// audit; the Gateway says who asks, and gives the roles of the account the question is about.
+// policy, or its withdrawal, would change; and the withdrawal itself (ADR-0231). The Authorization
+// Service checks the rights and writes the audit; the Gateway says who asks, and gives the roles of the
+// account the question is about.
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
 	"net/url"
 	"strconv"
+	"time"
 )
 
 const (
 	maxPolicyBody     = 64 << 10
 	maxPolicyAnswer   = 4 << 20
 	defaultPolicyPage = 50
+
+	// longer than the second factor and the audit, 5 s each, that the Authorization Service waits for
+	policyWithdrawalTimeout = 15 * time.Second
 )
 
 type policyActorJSON struct {
@@ -46,8 +52,15 @@ type explainRequestBody struct {
 
 type simulateRequestBody struct {
 	policyActorJSON
-	Policy    json.RawMessage `json:"policy"`
+	Policy    json.RawMessage `json:"policy,omitempty"`
+	Withdraw  json.RawMessage `json:"withdraw,omitempty"`
 	Questions json.RawMessage `json:"questions,omitempty"`
+}
+
+type withdrawRequestBody struct {
+	policyActorJSON
+	Reason string         `json:"reason"`
+	Proof  *userProofJSON `json:"proof,omitempty"`
 }
 
 func (g *GatewayServer) listPolicies(w http.ResponseWriter, r *http.Request, id identity) {
@@ -118,16 +131,41 @@ func (g *GatewayServer) handleExplainPolicies(w http.ResponseWriter, r *http.Req
 func (g *GatewayServer) handleSimulatePolicy(w http.ResponseWriter, r *http.Request, id identity) {
 	var req struct {
 		Policy    json.RawMessage `json:"policy"`
+		Withdraw  json.RawMessage `json:"withdraw"`
 		Questions json.RawMessage `json:"questions"`
 	}
 	if !readPolicyBody(w, r, &req) {
 		return
 	}
-	if len(req.Policy) == 0 {
-		http.Error(w, "policy is required", http.StatusBadRequest)
+	if (len(req.Policy) == 0) == (len(req.Withdraw) == 0) {
+		http.Error(w, "either policy or withdraw is required, not both", http.StatusBadRequest)
 		return
 	}
-	g.askPolicies(w, r, "simulate", simulateRequestBody{policyActorJSON: policyActor(id), Policy: req.Policy, Questions: req.Questions}, nil)
+	g.askPolicies(w, r, "simulate", simulateRequestBody{policyActorJSON: policyActor(id), Policy: req.Policy, Withdraw: req.Withdraw, Questions: req.Questions}, nil)
+}
+
+// handleWithdrawPolicy serves POST /policies/{policyId}/withdraw. The second factor of a deny is
+// between the Authorization and the Authentication Services: here it only passes.
+func (g *GatewayServer) handleWithdrawPolicy(w http.ResponseWriter, r *http.Request, id identity) {
+	target := r.PathValue("policyId")
+	if !userAccountIDPattern.MatchString(target) {
+		http.NotFound(w, r)
+		return
+	}
+	if !g.admitSessionAction(w, id) {
+		return
+	}
+	var req struct {
+		Reason string         `json:"reason"`
+		Proof  *userProofJSON `json:"proof"`
+	}
+	if !readPolicyBody(w, r, &req) {
+		return
+	}
+	// A withdrawal under way is finished even if the client goes away: it may be in the audit already.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), policyWithdrawalTimeout)
+	defer cancel()
+	g.askPolicies(w, r.WithContext(ctx), target+"/withdraw", withdrawRequestBody{policyActorJSON: policyActor(id), Reason: req.Reason, Proof: req.Proof}, nil)
 }
 
 // readPolicyBody refuses a field it does not know: who asks is the token's to say.

@@ -15,7 +15,7 @@ export function OutcomeBadge({ outcome }: { outcome: Outcome }) {
 }
 
 // Policies, and for an explanation what each does to the answer.
-export function PolicyTable({ caption, rows, busy }: { caption: string; rows: { policy: Policy; part?: Part }[]; busy?: boolean }): ReactNode {
+export function PolicyTable({ caption, rows, busy, gesture }: { caption: string; rows: { policy: Policy; part?: Part }[]; busy?: boolean; gesture?: (policy: Policy) => ReactNode }): ReactNode {
   const { t, i18n } = useAppTranslation();
   const explained = rows.some((row) => row.part);
   return (
@@ -30,6 +30,7 @@ export function PolicyTable({ caption, rows, busy }: { caption: string; rows: { 
             <th scope="col">{t("policies.columns.resource")}</th>
             <th scope="col">{t("policies.columns.action")}</th>
             <th scope="col">{t("policies.columns.effect")}</th>
+            {gesture ? <th scope="col">{t("policies.columns.gestures")}</th> : null}
           </tr>
         </thead>
         <tbody>
@@ -44,6 +45,7 @@ export function PolicyTable({ caption, rows, busy }: { caption: string; rows: { 
               <td><code>{policy.resourcePattern}</code></td>
               <td><code>{policy.actionPattern}</code></td>
               <td><EffectBadge effect={policy.effect} /></td>
+              {gesture ? <td>{gesture(policy)}</td> : null}
             </tr>
           ))}
         </tbody>

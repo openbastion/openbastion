@@ -52,13 +52,13 @@ func TestPostgresStore_ADenyAndItsOwedEvent(t *testing.T) {
 	}
 	first, second := denyNamed(uniqueID("policy")), denyNamed(uniqueID("policy2"))
 	for _, p := range []*domain.Policy{first, second} {
-		if err := store.CreateOwing(ctx, p, event(p.ID)); err != nil {
+		if err := store.CreateOwing(ctx, p, event(p.ID), nil); err != nil {
 			t.Fatal(err)
 		}
 	}
 	twin := *first
 	twin.ID = uniqueID("policy")
-	if err := store.CreateOwing(ctx, &twin, event(twin.ID)); !errors.Is(err, domain.ErrAlreadyExists) {
+	if err := store.CreateOwing(ctx, &twin, event(twin.ID), nil); !errors.Is(err, domain.ErrAlreadyExists) {
 		t.Fatal(err)
 	}
 
@@ -109,7 +109,7 @@ func TestPostgresStore_NoOwedEventNoDeny(t *testing.T) {
 	if _, err := db.Exec(`ALTER TABLE authorization_audit_owed RENAME TO authorization_audit_owed_away`); err != nil {
 		t.Fatal(err)
 	}
-	err := store.CreateOwing(ctx, p, domain.AuditEvent{})
+	err := store.CreateOwing(ctx, p, domain.AuditEvent{}, nil)
 	if _, e := db.Exec(`ALTER TABLE authorization_audit_owed_away RENAME TO authorization_audit_owed`); e != nil {
 		t.Fatal(e)
 	}

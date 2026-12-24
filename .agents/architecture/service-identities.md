@@ -26,7 +26,8 @@ ssh-proxy ──► password-vault (fetch-credential) · audit-service · comman
 password-vault, command-recorder ──► authorization
 authorization, authentication, password-vault ──► session-broker (reevaluate-sessions, ADR-0223)
 command-recorder, video-recorder ──► audit-service
-authorization ──► audit-service (emit-event : politiques créées, ADR-0225)
+authorization ──► audit-service (emit-event : politiques créées et retirées, ADR-0225, ADR-0231)
+authorization ──► authentication (policy-proof : second facteur du retrait d'un deny, ADR-0231)
 video-recorder ──► authorization · seaweedfs (S3/mTLS)
 rdp-vnc-proxy ──► video-recorder (flux gRPC)
 admin-cli ──► authentication (création utilisateur) · audit-service (vérification chaîne)

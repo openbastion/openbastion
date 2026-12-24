@@ -299,7 +299,24 @@ CREATE TABLE authentication_audit_owed (
 -- Authorization — la même table, pour les politiques (ADR-0225 §9, migration 005) : un `deny` et la
 -- politique d'amorçage y écrivent leur `authz.policy_created` dans leur transaction. Un `allow` n'y
 -- passe pas : son événement est accepté par l'Audit Service avant la validation.
+-- Le retrait d'un `allow` y écrit aussi le sien, `authz.policy_withdrawn` (ADR-0231).
 CREATE TABLE authorization_audit_owed (LIKE authentication_audit_owed);  -- mêmes colonnes
+
+-- Authorization — politiques retirées (ADR-0231, migration 006) : la ligne quitte `policies` pour cette
+-- table dans une seule instruction. Aucune décision ne la lit.
+CREATE TABLE policies_withdrawn (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    role TEXT NOT NULL,
+    resource_pattern TEXT NOT NULL,
+    action_pattern TEXT NOT NULL,
+    effect TEXT NOT NULL CHECK (effect IN ('allow','deny')),
+    created_by TEXT,
+    created_at TIMESTAMPTZ NOT NULL,
+    withdrawn_by TEXT NOT NULL,
+    withdrawn_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    reason TEXT NOT NULL
+);
 
 -- Authentication — relecture des annuaires (ADR-0229 §12, migration 020) : une ligne par annuaire.
 CREATE TABLE directory_resyncs (
@@ -746,7 +763,7 @@ CREATE TABLE mfa_action_challenges (
     expires_at TIMESTAMPTZ NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now());
 ```
 
-La migration `021_user_administration.sql` admet `session:observe`, qui manquait, et les gestes d'administration des comptes (ADR-0229 §9) : ceux-ci n'ont jamais de grant. La migration `022_takeover_step_up.sql` admet `session:takeover` (ADR-0206), que le service refusait aussi.
+La migration `021_user_administration.sql` admet `session:observe`, qui manquait, et les gestes d'administration des comptes (ADR-0229 §9) : ceux-ci n'ont jamais de grant. La migration `022_takeover_step_up.sql` admet `session:takeover` (ADR-0206), que le service refusait aussi. La migration `023_policy_withdrawal_step_up.sql` admet `authz:policy:withdraw` (ADR-0231), sous la forme des gestes de comptes : une cible et une empreinte, jamais de grant.
 
 La vérification TOTP avance `totp_last_step` par compare-échange ; WebAuthn réutilise le vérificateur RP/origin existant. Aucun jeton de connexion n'est émis par ce parcours.
 
@@ -864,7 +881,8 @@ Les tables déjà livrées sont conservées ici comme référence du schéma ré
 | `audit_export_cursor` | Audit Service | Avancée de chaque série de l'export vers un SIEM (ADR-0227) |
 | `authorization_access_changes`, `authentication_access_changes`, `password_vault_access_changes` | Authorization, Authentication, Password Vault | Outbox des changements à signaler au Session Broker (ADR-0223 §4) |
 | `authentication_audit_owed` | Authentication | Événements d'audit dus pour une désactivation ou un retrait de rôles (ADR-0229 §10) |
-| `authorization_audit_owed` | Authorization | Événements d'audit dus pour un `deny` créé (ADR-0225 §9) |
+| `authorization_audit_owed` | Authorization | Événements d'audit dus pour un `deny` créé (ADR-0225 §9) ou un `allow` retiré (ADR-0231) |
+| `policies_withdrawn` | Authorization | Politiques retirées, avec l'auteur, la date et le motif ; aucune décision ne la lit (ADR-0231 §8) |
 | `directory_resyncs` | Authentication | Échéance de la relecture de chaque annuaire, et échec déjà signalé (ADR-0229 §12) |
 | `user_activation_codes` | Authentication | Empreinte du code d'activation d'un compte local, 24 h, une fois (ADR-0229 §8) |
 | `approval_hierarchy_state`, `approver_hierarchy`, `workflow_requests`, `workflow_approvals`, `workflow_audit_outbox` | Workflow Service | Hiérarchie N+1, snapshot immuable, décisions optimistes, expiration et outbox d'audit (ADR-0138) |

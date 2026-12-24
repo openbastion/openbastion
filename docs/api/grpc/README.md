@@ -622,6 +622,8 @@ Depuis ADR-0138, le certificat mTLS `workflow-service` est également autorisé 
 
 Depuis ADR-0225, trois routes de plus, HTTP/JSON sous mTLS, pour le certificat `api-gateway` **seul** : `POST /authz/v1/policies/list`, `/authz/v1/policies/explain` et `/authz/v1/policies/simulate`. Pas de RPC Protobuf. Leurs corps sont ceux des routes publiques (`docs/api/rest/openapi.yaml`), en camelCase, avec deux champs que seule la Gateway remplit, depuis le jeton vérifié : `actorId` et `actorRoles`. Pour `explain`, elle envoie aussi `userId` **et** les rôles actuels du compte, lus dans Authentication (jusqu'à 1 024, ou aucun) ; sans `userId`, 1 à 32 rôles. Authorization vérifie elle-même `authz:policy:read` et écrit l'audit avant de répondre. Champ inconnu ou valeur hors bornes : `400` ; droit absent : `403` ; politiques ou audit muets : `503`.
 
+Depuis ADR-0231, `POST /authz/v1/policies/{policy_id}/withdraw`, `api-gateway` **seul** aussi : `{actorId, actorRoles, reason, proof}`. `200` avec la politique retirée ; `428` avec `{challenge, expiresIn, factors, webauthn}` pour un `deny` ; refus en un mot, que la Gateway relaie. `simulate` prend `policy` **ou** `withdraw`. **Authorization appelle alors Authentication** (`AUTHENTICATION_URL`, certificat `authorization`) : `POST /auth/v1/internal/policy-proof`, § 27.
+
 ## 9. Flux MVP annoté au niveau RPC
 
 ```mermaid
@@ -918,4 +920,5 @@ HTTP/JSON sous mTLS, certificat `api-gateway` seulement. La Gateway a vérifié 
 - **Compte** : `{id, username, display_name, identity_source, identity_provider, roles, state, disabled_at, revision}`, jamais une empreinte de mot de passe.
 - **`428`** : un second facteur est demandé ; corps `{challenge, expires_in, factors, webauthn}`. L'appelant renvoie le même corps avec `proof` : `{challenge, factor, code}` ou `{challenge, factor, webauthn}`.
 - **Refus** : un mot en texte brut, le même que celui de l'API publique (`docs/api/rest/openapi.yaml`). La Gateway ne relaie que les mots qu'elle connaît, sous leur statut ; toute autre réponse, un `401` d'abord, devient `503`.
+- **`POST /auth/v1/internal/policy-proof`** (ADR-0231), certificat **`authorization` seulement** : `{actor_user_id, policy_id, reason, proof}`. `204` : prouvé, une fois, pour cet auteur, cette politique et ce motif. `428`, `403` (`second_factor_*`) et `429` comme ci-dessus. La Gateway est refusée : elle ne peut ni répondre à la place d'Authentication, ni se passer de la preuve.
 - `POST /auth/v1/activate` `{username, code, password}` : relayée de `POST /auth/activate`, sans jeton. `204`, ou `400`, `401`, `429`, `503`.

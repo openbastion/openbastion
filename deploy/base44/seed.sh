@@ -105,6 +105,10 @@ seed_vault_admin_policies() {
   # Creating policies is not reading them (ADR-0225): the bootstrap policy gives the first only.
   step 'policy read policy' POST /policies \
     '{"name":"platform-admin-policy-read","role":"platform-admin","resourcePattern":"authz:policy-admin","actionPattern":"authz:policy:read","effect":"allow"}'
+  # Neither is withdrawing one (ADR-0231). Withdrawing a denial also takes a second factor, which this
+  # preview does not have: only authorizations can be withdrawn here.
+  step 'policy withdraw policy' POST /policies \
+    '{"name":"platform-admin-policy-withdraw","role":"platform-admin","resourcePattern":"authz:policy-admin","actionPattern":"authz:policy:withdraw","effect":"allow"}'
   for action in \
     vault:account:list \
     vault:account:onboard \

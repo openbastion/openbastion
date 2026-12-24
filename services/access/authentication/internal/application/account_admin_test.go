@@ -819,3 +819,31 @@ func TestMFAActionBinding_AnAccountOrASession_NeverBoth(t *testing.T) {
 		}
 	}
 }
+
+// ADR-0231 §6: the proof of a withdrawal is for this policy, this reason and this actor, once.
+func TestProvePolicyWithdrawal_IsForOneGesture_Once(t *testing.T) {
+	w := accounts(t)
+	prove := func(actor, policy, reason string, p *application.ActionProof) error {
+		return w.svc.ProvePolicyWithdrawal(context.Background(), actor, policy, reason, p)
+	}
+	p := w.answer(t, prove(w.root, "policy_1", why, nil))
+	for _, other := range [][3]string{{w.root, "policy_2", why}, {w.root, "policy_1", "another reason"}, {w.root + "x", "policy_1", why}} {
+		if err := prove(other[0], other[1], other[2], p); !errors.Is(err, application.ErrMFAActionRejected) {
+			t.Fatalf("%v: %v", other, err)
+		}
+	}
+	c := w.change(t, "dba")
+	c.Proof = p
+	if _, err := w.svc.IssueAccountCode(context.Background(), c); !errors.Is(err, application.ErrMFAActionRejected) {
+		t.Fatalf("used on an account: %v", err)
+	}
+	if err := prove(w.root, "policy_1", why, p); err != nil {
+		t.Fatal(err)
+	}
+	if e := w.audit.find("auth.mfa_action_verified"); len(e) != 1 || e[0].resourceType != "policy" || e[0].resourceID != "policy_1" || e[0].details["action"] != "authz:policy:withdraw" {
+		t.Fatalf("%+v", e)
+	}
+	if err := prove(w.root, "policy_1", why, p); !errors.Is(err, application.ErrMFAActionRejected) {
+		t.Fatalf("played again: %v", err)
+	}
+}

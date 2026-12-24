@@ -6,7 +6,8 @@ import { SignedInContext } from "../../shared/session";
 import { CapabilitiesContext, capabilitiesFrom } from "../../shared/capabilities";
 import { fakeApi } from "../../test-helpers";
 import { UserDirectory } from "./UserDirectory";
-import { readProofChallenge, readRoles, validUser, validUserPage } from "./userAccounts";
+import { readProofChallenge } from "../../shared/proofChallenge";
+import { readRoles, validUser, validUserPage } from "./userAccounts";
 
 const alice = { id: "user_a", username: "alice", displayName: "Alice Martin", identitySource: "local", roles: ["dba", "ops"], state: "active", revision: "r1" };
 const bob = { id: "user_b", username: "ldap:corp:bob", displayName: "Bob", identitySource: "ldap", identityProvider: "corp", roles: ["ops"], state: "active", revision: "r2" };
