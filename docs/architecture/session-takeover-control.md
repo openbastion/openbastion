@@ -212,6 +212,11 @@ complet de cette matrice sur les processus RDP/VNC réels en CI.
 
 ## 6. État de livraison au 22 décembre 2026
 
+**Corrigé le 24 décembre 2026** : Authentication ne connaissait pas l'action `session:takeover`. Même
+flags allumés, `takeover-step-up` répondait `503` et aucune prise en main ne pouvait être demandée.
+Le parcours est prouvé sur vrais processus et PostgreSQL jusqu'à `pending_consent`
+(`test/integration/takeover_step_up_test.go`) ; les autres preuves ci-dessous restent à exécuter.
+
 Le chemin proxy (ticket one-shot, modes partagé/exclusif, canal WebSocket administrateur, fan-out
 vidéo, filtrage des canaux secondaires, barrière `release-all`, échéance locale et attribution
 Audit/Recorder) est implémenté et couvert par tests unitaires/contractuels. Le Gateway dispose du
