@@ -248,7 +248,7 @@ Gateways, deux Brokers, deux proxies, Audit Service, Video Recorder, PostgreSQL,
 | Pannes d'Audit, du Recorder, d'un Broker, du proxy | `TestTakeoverFlow_VNC_OutagesEndIt` | TigerVNC réel, et cible simulée |
 | Consentement, bannière, restitution, refus | `TestTakeoverFlow_VNCInTwoBrowsers` | Chromium et TigerVNC réels |
 | RDP : modes, auteurs, perte de l'administrateur | `TestTakeoverFlow_RDP` | FreeRDP réel |
-| RDP Windows : texte exact reçu par le Bloc-notes | `TestTakeoverFlow_RDPWindows` | CI Windows seulement ; **pas encore exécuté** |
+| RDP Windows : texte exact reçu par le Bloc-notes | `TestTakeoverFlow_RDPWindows` | Windows Server 2022 réel, en CI (102,6 s) |
 
 Les quatre drapeaux restent désactivés jusqu'à l'incrément (f). Les paragraphes suivants datent
 d'avant l'incrément (e).
