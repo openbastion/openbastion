@@ -59,6 +59,10 @@ services:
       SHADOW_ATTACH_REDIS_USERNAME: ${SHADOW_ATTACH_REDIS_USERNAME:-openbastion-shadow}
       SHADOW_ATTACH_REDIS_PASSWORD: ${SHADOW_ATTACH_REDIS_PASSWORD:?run init.sh or init-redis.sh first}
       SHADOW_ATTACH_REDIS_NAMESPACE: ${SHADOW_ATTACH_REDIS_NAMESPACE:-openbastion:gateway:shadow-attach}
+      # The takeover's identity (ADR-0206), only once init.sh or init-redis.sh has drawn its password.
+      TAKEOVER_ATTACH_REDIS_USERNAME: ${TAKEOVER_ATTACH_REDIS_USERNAME:-openbastion-takeover}
+      TAKEOVER_ATTACH_REDIS_PASSWORD: ${TAKEOVER_ATTACH_REDIS_PASSWORD:-}
+      TAKEOVER_ATTACH_REDIS_NAMESPACE: ${TAKEOVER_ATTACH_REDIS_NAMESPACE:-openbastion:gateway:takeover-attach}
     volumes:
       - redis-acl:/acl
       - ./redis-acl.sh:/deploy/redis-acl.sh:ro
@@ -187,6 +191,7 @@ services:
         SOURCE_REPOSITORY: ${SOURCE_REPOSITORY:-https://github.com/openbastion/openbastion}
         VITE_OPENBASTION_WEB_TERMINAL: ${VITE_OPENBASTION_WEB_TERMINAL:-false}
         VITE_OPENBASTION_WEB_SFTP: ${VITE_OPENBASTION_WEB_SFTP:-false}
+        VITE_SESSION_TAKEOVER_ENABLED: ${SESSION_TAKEOVER_ENABLED:-false} # ADR-0206; one switch for the interfaces, the Broker and the proxy
     entrypoint: ["/usr/local/bin/authentication"]
     environment:
       <<: *tls
@@ -197,6 +202,13 @@ services:
       DB_POOL_MAX_OPEN_CONNS: ${AUTHENTICATION_DB_POOL_MAX_OPEN_CONNS-10}
       DB_POOL_MAX_IDLE_CONNS: ${AUTHENTICATION_DB_POOL_MAX_IDLE_CONNS-10}
       TOKEN_SIGNING_KEY_HEX: ${TOKEN_SIGNING_KEY_HEX:?}
+      # The second factor (ADR-0062, ADR-0065), off unless set: MFA_REQUIRED_ROLES and MFA_SECRET_KEY_HEX go
+      # together. Observing a session and taking it over (ADR-0205, ADR-0206) are refused without one.
+      MFA_REQUIRED_ROLES: ${MFA_REQUIRED_ROLES:-}
+      MFA_PHISHING_RESISTANT_ROLES: ${MFA_PHISHING_RESISTANT_ROLES:-}
+      MFA_SECRET_KEY_HEX: ${MFA_SECRET_KEY_HEX:-}
+      WEBAUTHN_RP_ID: ${WEBAUTHN_RP_ID:-}
+      WEBAUTHN_ORIGINS: ${WEBAUTHN_ORIGINS:-}
       MFA_TRUST_DEVICE_DAYS: ${MFA_TRUST_DEVICE_DAYS:-0} # ADR-0178; disabled by default
       MFA_PUSH_APPROVAL: ${MFA_PUSH_APPROVAL:-off} # ADR-0179; disabled by default
       # Every login is written to the audit before its token is issued (ADR-0064).
@@ -511,6 +523,8 @@ services:
       SCREEN_RESIZE: ${SCREEN_RESIZE:-true}
       # The clipboard of an RDP session, text only, each direction by its right (ADR-0096): "false" to keep it shut.
       SCREEN_CLIPBOARD: ${SCREEN_CLIPBOARD:-true}
+      # An administrator typing in someone else's session (ADR-0206): off, here and at the Broker, unless "true".
+      RDPVNC_TAKEOVER_ENABLED: ${SESSION_TAKEOVER_ENABLED:-false}
       SCREEN_RDPGFX: ${SCREEN_RDPGFX:-true}
     secrets: [screen-target-ca]
     volumes:
@@ -572,6 +586,7 @@ services:
       AUTHENTICATION_URL: https://authentication:8086
       SESSION_REEVALUATION_SECONDS: ${SESSION_REEVALUATION_SECONDS:-60}
       SESSION_REEVALUATION_GRACE_SECONDS: ${SESSION_REEVALUATION_GRACE_SECONDS:-300}
+      SESSION_TAKEOVER_ENABLED: ${SESSION_TAKEOVER_ENABLED:-false} # ADR-0206; docs/administration/session-takeover.md
       RDP_ENABLED: ${RDP_ENABLED:-true}
       DATABASE_URL: postgres://session_broker:${PG_PASSWORD_SESSION_BROKER}@postgres:5432/session_broker?sslmode=verify-full&sslrootcert=/pki/ca.pem
       DB_POOL_MAX_OPEN_CONNS: ${SESSION_BROKER_DB_POOL_MAX_OPEN_CONNS-10}
@@ -635,6 +650,17 @@ services:
       SHADOW_ATTACH_REDIS_TLS_CERT_FILE: /pki/cert.pem
       SHADOW_ATTACH_REDIS_TLS_KEY_FILE: /pki/key.pem
       SHADOW_ATTACH_REDIS_ENCRYPTION_KEY: ${SHADOW_ATTACH_REDIS_ENCRYPTION_KEY:?run init.sh or init-redis.sh first}
+      # ADR-0206: with "redis" and no secrets (init-redis.sh has not run), the Gateway refuses to start.
+      WEB_TAKEOVER_ATTACH_STORE: ${WEB_TAKEOVER_ATTACH_STORE:-disabled}
+      TAKEOVER_ATTACH_REDIS_ADDR: redis:6379
+      TAKEOVER_ATTACH_REDIS_USERNAME: ${TAKEOVER_ATTACH_REDIS_USERNAME:-openbastion-takeover}
+      TAKEOVER_ATTACH_REDIS_PASSWORD: ${TAKEOVER_ATTACH_REDIS_PASSWORD:-}
+      TAKEOVER_ATTACH_REDIS_NAMESPACE: ${TAKEOVER_ATTACH_REDIS_NAMESPACE:-openbastion:gateway:takeover-attach}
+      TAKEOVER_ATTACH_REDIS_TLS_SERVER_NAME: redis
+      TAKEOVER_ATTACH_REDIS_TLS_CA_FILE: /pki/ca.pem
+      TAKEOVER_ATTACH_REDIS_TLS_CERT_FILE: /pki/cert.pem
+      TAKEOVER_ATTACH_REDIS_TLS_KEY_FILE: /pki/key.pem
+      TAKEOVER_ATTACH_REDIS_ENCRYPTION_KEY: ${TAKEOVER_ATTACH_REDIS_ENCRYPTION_KEY:-}
       # The Admin UI under /ui/, same origin as the API (ADR-0036).
       ADMIN_UI_DIR: /usr/local/share/openbastion/admin-ui
       # The User Portal under /portal/, same origin and same policy (ADR-0075 § 7).

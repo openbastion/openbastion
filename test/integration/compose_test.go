@@ -112,6 +112,13 @@ func TestCompose_TheMVPJourneyOnARealDockerComposeStack(t *testing.T) {
 		}
 	})
 
+	// ADR-0206: this installation did not ask for the takeover, so no interface offers it.
+	t.Run("the interfaces are built without the takeover's controls", func(t *testing.T) {
+		if servesTakeoverControls(t, gatewayURL) {
+			t.Fatal("the takeover's controls are in an image that did not ask for them")
+		}
+	})
+
 	t.Run("only the Gateway and the SSH proxy are published", func(t *testing.T) {
 		out := run("", "ps", "-a", "--format", "{{.Service}}{{range .Publishers}} {{.URL}}:{{.PublishedPort}}{{end}}")
 		for _, line := range strings.Split(strings.TrimSpace(out), "\n") {

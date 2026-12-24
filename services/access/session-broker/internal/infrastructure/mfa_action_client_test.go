@@ -3,12 +3,14 @@ package infrastructure_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
 	"strings"
 	"testing"
 
+	"github.com/openbastion/openbastion/services/access/session-broker/internal/domain"
 	"github.com/openbastion/openbastion/services/access/session-broker/internal/infrastructure"
 )
 
@@ -80,5 +82,33 @@ func TestMFAActionClient_RefusesUpstreamFailureWithoutLeakingBody(t *testing.T) 
 	_, err := client.Start(context.Background(), infrastructure.MFAActionBinding{ActorUserID: "u", SessionID: "s", AccountID: "a", Protocol: "ssh", Action: "secret:inject"})
 	if err == nil || strings.Contains(err.Error(), "sensitive upstream diagnostic") {
 		t.Fatalf("unsafe upstream failure: %v", err)
+	}
+}
+
+// What Authentication answers about the factor itself is the caller's to correct; anything else is an
+// outage. Told apart, a wrong code is no longer said to be a service that is down (ADR-0206).
+func TestMFAActionClient_TellsARefusedFactorFromAnOutage(t *testing.T) {
+	for status, want := range map[int]error{
+		http.StatusUnauthorized:        domain.ErrSecondFactorRefused,
+		http.StatusForbidden:           domain.ErrSecondFactorRequired,
+		http.StatusBadRequest:          nil,
+		http.StatusInternalServerError: nil,
+		http.StatusServiceUnavailable:  nil,
+	} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { http.Error(w, "upstream", status) }))
+		client := &infrastructure.MFAActionClient{BaseURL: server.URL, Client: server.Client()}
+		binding := infrastructure.MFAActionBinding{ActorUserID: "u", SessionID: "s", AccountID: "a", Protocol: "rdp", Action: "session:takeover"}
+		_, startErr := client.Start(context.Background(), binding)
+		_, verifyErr := client.Verify(context.Background(), binding, infrastructure.MFAActionProof{Challenge: "c", Factor: "totp", TOTPCode: "123456"})
+		consumeErr := client.Consume(context.Background(), binding, "grant")
+		server.Close()
+		for call, err := range map[string]error{"start": startErr, "verify": verifyErr, "consume": consumeErr} {
+			if err == nil {
+				t.Fatalf("%s: a %d was taken for a success", call, status)
+			}
+			if want == nil && errors.Is(err, domain.ErrForbidden) || want != nil && !errors.Is(err, want) {
+				t.Errorf("%s, %d: %v, want %v", call, status, err, want)
+			}
+		}
 	}
 }

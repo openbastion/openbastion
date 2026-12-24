@@ -1,9 +1,8 @@
 # Prise en main de session — contrat inter-services ADR-0206
 
 Ce document définit le contrat d'exécution entre le Session Broker, la Gateway, le proxy RDP/VNC,
-le Video Recorder et le portail du demandeur. Il complète ADR-0206 et ADR-0205. Il ne rend pas la
-fonction disponible à lui seul : chaque capacité reste fermée tant que son implémentation et ses
-preuves de bout en bout ne sont pas présentes.
+le Video Recorder et le portail du demandeur. Il complète ADR-0206 et ADR-0205. La fonction est
+désactivée par défaut ; §7 dit ce qui est prouvé.
 
 ## 1. Invariants de sécurité
 
@@ -250,8 +249,14 @@ Gateways, deux Brokers, deux proxies, Audit Service, Video Recorder, PostgreSQL,
 | RDP : modes, auteurs, perte de l'administrateur | `TestTakeoverFlow_RDP` | FreeRDP réel |
 | RDP Windows : texte exact reçu par le Bloc-notes | `TestTakeoverFlow_RDPWindows` | Windows Server 2022 réel, en CI (102,6 s) |
 
-Les quatre drapeaux restent désactivés jusqu'à l'incrément (f). Les paragraphes suivants datent
-d'avant l'incrément (e).
+**24 décembre 2026, incrément (f)** : mise en service sur Docker Compose, toujours désactivée par
+défaut. Un réglage, `SESSION_TAKEOVER_ENABLED`, allume le Broker, le proxy et les deux interfaces ;
+`WEB_TAKEOVER_ATTACH_STORE=redis` allume le registre de la Gateway, sous une identité Redis séparée.
+`TestCompose_AVNCSessionOnTheRealStackWithItsProfiles` joue une prise en main sur les vraies images,
+et `TestCompose_TheTakeoverIsOffUnlessAsked` vérifie que rien n'est allumé sans le demander.
+Mode d'emploi : [`docs/administration/session-takeover.md`](../administration/session-takeover.md).
+
+Les paragraphes suivants datent d'avant l'incrément (e).
 
 **Corrigé le 24 décembre 2026** : Authentication ne connaissait pas l'action `session:takeover`. Même
 flags allumés, `takeover-step-up` répondait `503` et aucune prise en main ne pouvait être demandée.
@@ -274,5 +279,5 @@ Le service Session Broker et sa boucle d'expiration sont raccordés derrière
 fail-closed. Le proxy reste derrière `RDPVNC_TAKEOVER_ENABLED=false`, et les preuves avec PostgreSQL, vrais
 processus RDP/VNC, attaques d'entrée, panne Audit/Recorder et reprise multi-réplica restent à
 exécuter. L'audit des entrées refusées et l'auteur à la relecture et dans
-l'export, ainsi que la durée maximale par compte, sont livrés depuis le 24 décembre 2026. Ne pas activer les flags
-avant la fin de ces prérequis.
+l'export, ainsi que la durée maximale par compte, sont livrés depuis le 24 décembre 2026. Ces prérequis sont
+remplis depuis l'incrément (e).
