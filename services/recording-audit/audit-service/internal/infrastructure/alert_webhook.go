@@ -106,6 +106,8 @@ func alertText(e domain.Event) string {
 	switch e.Action {
 	case "vault.rotation_overdue":
 		return fmt.Sprintf("OpenBastion alert: the scheduled rotation of account %s keeps failing; its secret is older than its rotation policy (audit event %s).", res, id)
+	case "auth.directory_resync_failed":
+		return fmt.Sprintf("OpenBastion alert: the accounts of directory %s are no longer kept up to date: a departure there has no effect here until the next login (audit event %s).", res, id)
 	default:
 		return fmt.Sprintf("OpenBastion alert %s on %s %s (audit event %s).", webhook.SafeText(e.Action), webhook.SafeText(e.ResourceType), res, id)
 	}

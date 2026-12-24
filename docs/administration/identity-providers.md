@@ -88,6 +88,14 @@ Les variables ci-dessus déclarent **un** émetteur OIDC et **un** annuaire. Pou
 - **Les refus sont écrits à l'audit (ADR-0186)** : chaque retour refusé donne `auth.login_refused`, au mieux et dans le budget des refus, avec `reason` (`malformed_callback`, `unknown_attempt`, `expired_attempt`, `wrong_application`, `provider_removed`, `exchange_refused`, `id_token_refused`, `no_role`). Le nom de la ressource est `oidc` tant que la tentative est inconnue, `oidc:<fournisseur>` ensuite, et le nom du compte pour une identité sans rôle. Ni code, ni `state`, ni jeton, ni réponse du fournisseur n'y figurent. Une rafale de retours forgés s'écrit sous `oidc` et partage un seul budget.
 - **Second facteur** : le code d'enrôlement d'un compte d'annuaire du fichier se donne pour son annuaire, `openbastion-cli mfa enrollment-code -authn … -directory alice -directory-id corp-ad` ([`second-factor.md`](second-factor.md)).
 
+## Un annuaire est relu entre deux connexions (ADR-0229)
+
+Chaque annuaire est relu toutes les 15 minutes, par `entryUUID` ou `objectGUID` et avec le compte de service. Ce que cela change pour un compte est dans [`user-accounts.md`](user-accounts.md). Ce que cela demande à l'annuaire :
+
+- **Le compte de service voit tous les comptes et tous les groupes déclarés**, et les attributs qui désactivent un compte (`userAccountControl`, `pwdAccountLockedTime`, `nsAccountLock`). Un compte qu'il ne voit plus est traité comme parti.
+- **Sur OpenLDAP, indexez `entryUUID`** (`olcDbIndex: entryUUID eq`). Mesuré avec 5 000 comptes : 4 secondes par passe, au lieu de 26.
+- **Modifier la table de rôles vaut pour tous** à la passe qui suit le redémarrage, plus seulement à la connexion suivante.
+
 ## Orienter un identifiant par son domaine (ADR-0180)
 
 Un fournisseur OIDC peut déclarer des domaines : la page de connexion (Admin UI et portail) envoie alors l'identifiant saisi chez lui, sans bouton à choisir. Avec le fichier, `"domains": ["example.com", "example.org"]` sur l'entrée `oidc` ; avec les variables, `OIDC_DOMAINS=example.com,example.org`.

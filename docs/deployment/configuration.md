@@ -179,6 +179,8 @@ L'Authentication Service verrouille un identifiant après `LOGIN_LOCKOUT_THRESHO
 
 L'Authentication Service peut laisser un annuaire vérifier le mot de passe de ses utilisateurs : `LDAP_URL`, `LDAP_SCHEMA` (`ad` ou `rfc`), `LDAP_BIND_DN`, `LDAP_BIND_PASSWORD_FILE` (fichier `0600`), `LDAP_USER_BASE_DN`, `LDAP_GROUP_BASE_DN` et `LDAP_ROLE_MAP_FILE` vont ensemble, `LDAP_CA_FILE` en option. Toujours sur TLS. La table des rôles, les deux schémas et les refus sont décrits dans [`../administration/identity-providers.md`](../administration/identity-providers.md).
 
+`DIRECTORY_RESYNC_INTERVAL` (défaut **15m**, de `5m` à `24h`) dit tous les combien les comptes de chaque annuaire sont relus (ADR-0229). Une valeur hors bornes empêche le service de démarrer, et il n'y a pas de valeur pour l'arrêter. Il n'est pas utilisé sans annuaire. Une seule réplique relit un annuaire à la fois ; donnez la même valeur à toutes.
+
 ## Plusieurs fournisseurs d'identité (ADR-0076)
 
 `IDENTITY_PROVIDERS_FILE` déclare plusieurs émetteurs OIDC et plusieurs annuaires à la fois, à la place des variables `OIDC_*` et `LDAP_*` (les deux ensemble : refus de démarrer). Le fichier, vérifié en entier, ne contient aucun secret mais ne doit être modifiable que par son propriétaire. Son format, la reprise des comptes existants et les refus sont décrits dans [`identity-providers.md`](../administration/identity-providers.md#plusieurs-fournisseurs-à-la-fois-adr-0076).
