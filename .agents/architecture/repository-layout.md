@@ -44,7 +44,7 @@ docs/                            plan et table « ancien nom → nouveau fichier
   api/                           conventions.md, rest/openapi.yaml (API publique), grpc/README.md (contrats internes)
   security/                      modèle de menace, une page par domaine, known-limitations.md (les limites du MVP)
   development/ deployment/ administration/ user-guide/   un sujet par fichier ; operations/ et compliance/ : index seulement
-deploy/                          base44 (prévisualisation), docker-compose (ADR-0033)
+deploy/                          base44 (prévisualisation), docker-compose (ADR-0033), siem (Vector et règles SIEM, ADR-0227)
 kits/                            kits sbx des agents : openbastion-backend/, openbastion-frontend/ (mixins v3, descripteur et recette) — ADR-0182
 tools/sbx/                       worktree et microVM sbx par agent (sbx-env.sh, sbx.mk inclus par le Makefile), contrôle des versions des kits — ADR-0182
 .claude/                         settings.json et hooks/check-scope.sh : le hook de périmètre des agents (CLAUDE_ALLOWED_PATHS) ; le reste est ignoré — ADR-0182

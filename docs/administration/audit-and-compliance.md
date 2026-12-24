@@ -96,6 +96,8 @@ L'Audit Service écrit périodiquement une **ancre** — l'identifiant et le has
 - **`AUDIT_EXPORT_CA_FILE`** — facultatif : l'autorité du collecteur. Sans lui, celles du système.
 - **Tout ou rien** : une configuration partielle, mal formée ou sans `DATABASE_URL` est un refus de démarrer.
 
+La mise en place pas à pas, avec une configuration de Vector et les règles du SIEM, est dans [`siem-export.md`](siem-export.md).
+
 **Réglez le collecteur pour ne répondre `2xx` qu'après avoir écrit.** Ce qu'il acquitte puis perd n'est pas renvoyé ; le trou se voit, il ne se répare pas seul.
 
 Chaque requête porte des lignes JSON (`application/x-ndjson`) : 500 événements et 1 Mio au plus.
