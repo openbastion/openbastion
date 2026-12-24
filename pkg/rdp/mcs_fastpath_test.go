@@ -352,31 +352,35 @@ func mcsTestFastPathBitmapPacket(bitmapData []byte) []byte {
 	return append([]byte{0, 0x80 | byte(packetLength>>8), byte(packetLength)}, update...)
 }
 
+// mcsTestSaveSessionInfoPacket is a Save Session Info PDU (MS-RDPBCGR 2.2.10.1.1) of infoType, as
+// Windows sends it on the I/O channel.
+func mcsTestSaveSessionInfoPacket(infoType uint32) []byte {
+	share := make([]byte, 18+4+8)
+	binary.LittleEndian.PutUint16(share[:2], uint16(len(share)))
+	binary.LittleEndian.PutUint16(share[2:4], rdpShareDataPDU)
+	binary.LittleEndian.PutUint16(share[4:6], rdpServerChannelID)
+	binary.LittleEndian.PutUint32(share[6:10], 0x000103ea)
+	share[11] = 2
+	binary.LittleEndian.PutUint16(share[12:14], uint16(len(share)))
+	share[14] = 0x26
+	binary.LittleEndian.PutUint32(share[18:22], infoType)
+	mcs := []byte{mcsSendDataIndication, 0, 1, 0x03, 0xeb, 0x70}
+	mcs = appendPERLength(mcs, len(share))
+	mcs = append(mcs, share...)
+	packet := make([]byte, 7+len(mcs))
+	packet[0] = 3
+	binary.BigEndian.PutUint16(packet[2:4], uint16(len(packet)))
+	copy(packet[4:7], []byte{2, 0xf0, 0x80})
+	copy(packet[7:], mcs)
+	return packet
+}
+
 // Windows says when the user's session has opened (Save Session Info, MS-RDPBCGR 2.2.10.1.1:
 // INFOTYPE_LOGON, _LOGON_LONG, _LOGON_PLAINNOTIFY). The session records it, so that a screen that
 // stops at Windows' logon screen is told apart from an open session (ADR-0071, CI runs #39 to #42).
 // Extended logon information (3) is not a logon; and without any, nothing is recorded.
 func TestReadBitmapUpdateRecordsTheLogonNotification(t *testing.T) {
-	saveSessionInfo := func(infoType uint32) []byte {
-		share := make([]byte, 18+4+8)
-		binary.LittleEndian.PutUint16(share[:2], uint16(len(share)))
-		binary.LittleEndian.PutUint16(share[2:4], rdpShareDataPDU)
-		binary.LittleEndian.PutUint16(share[4:6], rdpServerChannelID)
-		binary.LittleEndian.PutUint32(share[6:10], 0x000103ea)
-		share[11] = 2
-		binary.LittleEndian.PutUint16(share[12:14], uint16(len(share)))
-		share[14] = 0x26
-		binary.LittleEndian.PutUint32(share[18:22], infoType)
-		mcs := []byte{mcsSendDataIndication, 0, 1, 0x03, 0xeb, 0x70}
-		mcs = appendPERLength(mcs, len(share))
-		mcs = append(mcs, share...)
-		packet := make([]byte, 7+len(mcs))
-		packet[0] = 3
-		binary.BigEndian.PutUint16(packet[2:4], uint16(len(packet)))
-		copy(packet[4:7], []byte{2, 0xf0, 0x80})
-		copy(packet[7:], mcs)
-		return packet
-	}
+	saveSessionInfo := mcsTestSaveSessionInfoPacket
 	bitmap := mcsTestBitmapUpdatePacket(0x000103ea, mcsTestBitmapRectangle(1, 2, 1, 1, 32, 0, []byte{0, 0, 0xff, 0}))
 	for _, c := range []struct {
 		name   string

@@ -38,6 +38,10 @@ func TestRDPWindowsIsolation_MouseXSlowPath(t *testing.T) {
 			t.Fatalf("%s: %v", step.name, err)
 		}
 	}
+	// Never leave in the middle of the user's logon: Windows would hold the session (awaitLogon).
+	if err := awaitLogon(session, windowsLogonLimit); err != nil {
+		t.Fatal(err)
+	}
 	session.mu.Lock()
 	flags := session.serverCapabilities.InputFlags
 	if flags&rdpInputFlagMouseX == 0 {
@@ -88,6 +92,10 @@ func TestRDPWindowsIsolation_MouseRelativeFastAndSlowPath(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", step.name, err)
 		}
+	}
+	// Never leave in the middle of the user's logon: Windows would hold the session (awaitLogon).
+	if err := awaitLogon(session, windowsLogonLimit); err != nil {
+		t.Fatal(err)
 	}
 	session.mu.Lock()
 	flags := session.serverCapabilities.InputFlags

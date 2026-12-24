@@ -17,7 +17,9 @@ package rdp
 // (windowsHandedNoSession), because a connection of an earlier test came during the user's first
 // logon and Windows still held the session (CI of 16 December 2026, Windows Server 2019, read in
 // Windows' own log). Up to reactivationMaxAttempts attempts, reactivationRetryWait apart; an attempt
-// that reached the session is judged once, by the same checks as before.
+// that reached the session is judged once, by the same checks as before. That window is closed at
+// its source since (no isolation leaves a logon before Windows notifies it, awaitLogon; the job's
+// order, test/integration/windows_rdp_session_order_test.go): the retry stays as a safety net.
 //
 //	RDP_WINDOWS=1 … go test ./pkg/rdp -run TestRDPWindowsIsolation_Reactivation -v
 
