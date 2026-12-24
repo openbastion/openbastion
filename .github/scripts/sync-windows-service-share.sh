@@ -14,9 +14,26 @@ while true; do
   # Test code writes requests on the runner; make each changed file available to Windows.
   while IFS= read -r -d '' file; do
     name=${file##*/}
-    hash=$(sha256sum "$file" | awk '{print $1}')
+    # One-shot results can be consumed by the host test process after find listed them.
+    # A missing file at hash time is therefore a normal race, not a fatal sync error.
+    if ! hash=$(sha256sum "$file" 2>/dev/null | awk '{print $1}') || [[ -z "$hash" ]]; then
+      if [[ ! -e "$file" ]]; then
+        unset 'host_hashes[$name]' 'guest_hashes[$name]'
+        continue
+      fi
+      echo "sync: failed to hash host file $file" >&2
+      exit 1
+    fi
     if [[ ${host_hashes[$name]-} != "$hash" ]]; then
-      docker cp "$file" "$container:/shared/$name" >/dev/null
+      if ! docker cp "$file" "$container:/shared/$name" >/dev/null 2>&1; then
+        if [[ ! -e "$file" ]]; then
+          echo "sync: host consumed $file while it was being copied; skipping stale snapshot" >&2
+          unset 'host_hashes[$name]' 'guest_hashes[$name]'
+          continue
+        fi
+        echo "sync: failed to copy host file $file to /shared/$name" >&2
+        exit 1
+      fi
       host_hashes[$name]=$hash
       guest_hashes[$name]=$hash
     fi
@@ -57,7 +74,29 @@ while true; do
       continue
     fi
     if [[ ${guest_hashes[$name]-} != "$hash" ]]; then
-      docker cp "$container:/shared/$name" "$shared/$name" >/dev/null
+      if ! docker cp "$container:/shared/$name" "$shared/$name" >/dev/null 2>&1; then
+        # A one-shot guest request can disappear after sha256sum but before docker cp. Confirm
+        # that exact race rather than letting a consumed file kill the long-lived synchronizer.
+        set +e
+        docker exec "$container" test -f "/shared/$name" 2>/dev/null
+        probe_status=$?
+        set -e
+        if [[ $probe_status -eq 1 ]]; then
+          echo "sync: guest consumed /shared/$name while it was being copied; skipping stale snapshot" >&2
+          if [[ $name == logoff-request ]]; then
+            sent_hash=${guest_hashes[$name]-}
+            if [[ -n $sent_hash && -f "$shared/$name" ]] &&
+                [[ $(sha256sum "$shared/$name" | awk '{print $1}') == "$sent_hash" ]]; then
+              rm -f "$shared/$name"
+            fi
+            unset 'host_hashes[$name]'
+          fi
+          unset 'guest_hashes[$name]'
+          continue
+        fi
+        echo "sync: failed to copy /shared/$name (follow-up existence check exited $probe_status)" >&2
+        exit 1
+      fi
       guest_hashes[$name]=$hash
       host_hashes[$name]=$hash
     fi
