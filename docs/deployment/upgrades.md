@@ -81,6 +81,13 @@ Un client SSH ne reçoit plus le texte de l'erreur réseau (« connection refuse
 - **L'onglet `Utilisateurs` de l'Admin UI** paraît pour qui a le droit de lire les comptes, et `J'ai un code d'activation` sur les pages de connexion. Une Gateway plus ancienne que l'Admin UI laisse l'onglet caché.
 - **La migration 021 répare aussi l'observation d'une session** (Shadow, ADR-0205) : sur PostgreSQL, son second facteur échouait toujours.
 
+## ADR-0227 — le journal d'audit peut partir vers un SIEM
+
+- **Rien ne change sans configuration** : aucune connexion sortante, et le démarrage le dit.
+- La migration `008_audit_export_cursor.sql` ajoute une table, sans fenêtre de maintenance.
+- **Un Audit Service plus ancien n'attend pas l'export pour archiver.** Après un tel retour en arrière, si la série s'arrête sur `chain_mismatch`, changez `AUDIT_EXPORT_NAME`, avec `AUDIT_EXPORT_START=oldest` pour envoyer ce qui est encore en base.
+- **Après avoir restauré une sauvegarde de la base, changez `AUDIT_EXPORT_NAME`** : la série enverrait des numéros déjà utilisés avec d'autres hash, et le SIEM y verrait une réécriture.
+
 ## ADR-0193 — l'alerte de revue break-glass en retard part enfin
 
 L'alerte `session.breakglass_review_overdue` et son webhook `breakglass.review_overdue` n'étaient jamais envoyés : l'Audit Service refusait l'événement. **Au premier démarrage du Session Broker corrigé, toutes les revues déjà en retard sont signalées d'un coup**, une fois chacune. Pour en réduire le nombre, faites les revues en attente avant la mise à jour (Admin UI, Sessions, `Revues d'urgence`).

@@ -8090,3 +8090,11 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Mesuré par une sonde non livrée** : sur TLS local, un récepteur qui se fige puis meurt après 100 messages en laisse perdre environ 430 sans aucune erreur chez l'émetteur (5 essais). Syslog TLS ne peut donc pas tenir « au moins une fois », contrairement à ce que disait l'analyse.
 - **Écarts avec l'analyse** : un curseur au lieu d'une outbox, pas de route `/audit/sinks`, ni CEF ni OCSF.
 - **Les cinq propositions** de fin d'ADR sont retenues. Suite : incrément (a).
+
+## 24 décembre 2026 — Le journal d'audit part vers un SIEM (ADR-0227 incrément (a))
+
+- **Livré, désactivé par défaut** : curseur `audit_export_cursor` (migration 008), lots NDJSON en HTTPS, événements vérifiés avant l'envoi, reprise aux mêmes octets, battement toutes les 60 s, archivage qui attend la livraison, quatre actions `audit.export_*`, alerte par le webhook d'ADR-0045, trois métriques. Aucune dépendance nouvelle : `pkg/webhook` gagne TLS, jeton et type de contenu.
+- **Prouvé** : tests unitaires, et quatre parcours sur processus réels en mTLS avec PostgreSQL (`audit_export_flow_test.go`) : huit pannes du collecteur, neuf `SIGKILL`, base réécrite, mois retenu. 71 mutations : 69 tuées, 2 sans effet possible (un second contrôle refuse la même configuration).
+- **Mesuré** (collecteur factice, même machine) : livraison en 0,54 s (médiane), 1,0 s au plus ; 100 000 événements rattrapés en 2,3 s ; aucun surcoût visible sur l'écriture.
+- **Choix renversables** : code `cursor_moved` en plus des trois de l'ADR ; `chain_mismatch` dit aussitôt ; la reprise après un arrêt n'est pas poussée par le webhook.
+- **Limites** : l'hôte et le code de panne ne se lisent ni à l'écran `Journal` ni dans le SIEM ; aucun collecteur réel éprouvé (incrément (c)) ; rien ne compare encore le SIEM à la base (incrément (b)).

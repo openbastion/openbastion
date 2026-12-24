@@ -65,6 +65,9 @@ type AuditService struct {
 	// archive moves verified months out of the database (ADR-0032); nil = never.
 	archive *archiving
 
+	// export sends the chain to a SIEM (ADR-0227); nil = none.
+	export *exporting
+
 	// alerts pushes the alerts written to the chain (ADR-0045); nil = none.
 	alerts        AlertNotifier
 	alertsUnnamed bool
