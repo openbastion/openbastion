@@ -1,0 +1,74 @@
+{
+  "adr": "ADR-0221",
+  "commit": "9b060358f141474b3c7e9f4a499143eb26294bf1",
+  "damaged_object": {
+    "change": "one bit of byte 8389 of recordings/v1/2e62318599f75be367f58c820a504a9c31766fa9e6aaffe8bec67aea08dad389, in a separate copy of the backup",
+    "validation_took": "1m40s"
+  },
+  "finished_at": "2026-12-24T10:26:16.906016943Z",
+  "independent": {
+    "audit": "audit-service over mTLS, on its own PostgreSQL",
+    "network": "ob-dr-1798107750520064914-independent",
+    "transit_versions": [
+      {
+        "provider": "transit",
+        "key_id": "transit:transit/video-recordings",
+        "version": "1"
+      },
+      {
+        "provider": "transit",
+        "key_id": "transit:transit/video-recordings",
+        "version": "2"
+      }
+    ]
+  },
+  "issue": "https://github.com/openbastion/openbastion/issues/595",
+  "object_backup": {
+    "archive_sha256": "550b4a5215998fce8c3dc055c948e2322de585a45fe62684df6f5daf6155708e",
+    "coordinates": {
+      "provider": "seaweedfs",
+      "bucket": "openbastion-recordings",
+      "backup_id": "s3-550b4a5215998fce8c3dc055c948e232",
+      "replication_point": "2026-12-24T10:23:31.975475555Z"
+    },
+    "method": "copy of the stopped store's volume"
+  },
+  "postgresql_backup": {
+    "coordinates": {
+      "backup_id": "pg-base-20261224T102300Z",
+      "system_id": "7722814046613483558",
+      "wal_start": "0/3000028",
+      "wal_end": "0/4005230",
+      "schema_version": "008"
+    },
+    "method": "pg_basebackup and archived WAL",
+    "pg_verifybackup": "backup successfully verified",
+    "restore_point": "adr0221_exercise"
+  },
+  "recovery_site": {
+    "network": "ob-dr-1798107750520064914-recovery",
+    "object_store": "ob-dr-1798107750520064914-recovery-s3",
+    "postgresql": "ob-dr-1798107750520064914-recovery-pg"
+  },
+  "scope": "laboratory: independent backups and restores in separate containers, volumes and networks of one machine; synthetic recordings; OpenBao in development mode; no reopening approved",
+  "sessions": {
+    "dr-session-after-recovery-point": "after the recovery point: in the object store only, reported as orphan versions",
+    "dr-session-in-archived-wal": "in the archived WAL only",
+    "dr-session-in-base-backup": "in the base backup"
+  },
+  "source_site": {
+    "destroyed_before_restore": true,
+    "filer_mutation_events_while_recording": 28,
+    "network": "ob-dr-1798107750520064914-source"
+  },
+  "started_at": "2026-12-24T10:22:30.520107842Z",
+  "tools": {
+    "docker": "29.10.1",
+    "go": "go1.27.5",
+    "openbao_image": "openbao/openbao@sha256:5046911075e137e154ce49ab051502f4ec7cf367d484ae4a4dce665d9b90561f",
+    "postgresql": "PostgreSQL 16.16 (Debian 16.16-1.pgdg12+1) on x86_64-pc-linux-gnu, compiled by gcc (Debian 12.2.0-14+deb12u1) 12.2.0, 64-bit",
+    "postgresql_image": "postgres:16-bookworm@sha256:ce3efec6bc404f6b15ebf5d9bed6b45a9d4655aea238d7dacc3467ccb05a1175",
+    "seaweedfs_image": "chrislusf/seaweedfs:4.57@sha256:ac75168c58bd25cb9a01ae7e41647373c53a20894ed5696f3aa2d17f12a29e6f"
+  },
+  "uncommitted_changes": false
+}

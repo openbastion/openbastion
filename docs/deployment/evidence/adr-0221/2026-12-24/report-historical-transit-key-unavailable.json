@@ -1,0 +1,50 @@
+{
+  "manifest_id": "adr0221-exercise-20261224T102300Z-historical-transit-key-unavailable",
+  "valid": false,
+  "checked_objects": 5,
+  "findings": [
+    {
+      "code": "key_unavailable",
+      "reference": "dr-session-in-base-backup",
+      "detail": "wrapped recording data key could not be decrypted with a signed historical key version and its original associated data"
+    },
+    {
+      "code": "key_unavailable",
+      "reference": "transit:transit:transit/video-recordings:18446744073709551615",
+      "detail": "required historical key version is unavailable"
+    },
+    {
+      "code": "key_unavailable",
+      "reference": "transit:transit:transit/video-recordings:18446744073709551615",
+      "detail": "signed historical key version has no matching restored wrapped data key"
+    }
+  ],
+  "key_proofs": [
+    {
+      "session_id": "dr-session-in-archived-wal",
+      "key_id": "transit:transit/video-recordings",
+      "version": "2",
+      "audit_event_id": "evt_1798107853320549336_30"
+    }
+  ],
+  "orphan_versions": [
+    {
+      "object_key": "recordings/v1/4444f45b7af6fdf5686060b663a39beb5dc225904caab5074c882220b26c3189",
+      "version_id": "670bd67fb6aa6ebb87a44b3fcc61fbe8",
+      "size": 16786,
+      "delete_marker": false
+    },
+    {
+      "object_key": "recordings/v1/dcd4cc3166c2dc98b04ba0710c72c9f769aa1f42fbedf72d0f2887dd60d78aab",
+      "version_id": "670bd67fbb1228a9e8323a478da3c4e3",
+      "size": 16785,
+      "delete_marker": false
+    }
+  ],
+  "abandoned_intents": [],
+  "signature": {
+    "algorithm": "Ed25519",
+    "key_id": "adr0221-exercise-report",
+    "value": "ab323f6a32a046bdd6298436451752b5c7f005ea8d498a44bd28713493f9a005236b57743b481694cb671246b3241def618375356d7bf1b65f4998901291b905"
+  }
+}

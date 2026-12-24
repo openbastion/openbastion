@@ -1,0 +1,12 @@
+{
+  "deletion_allowed": false,
+  "keys": {
+    "1": 1798107757,
+    "2": 1798107781
+  },
+  "latest_version": 2,
+  "min_available_version": 0,
+  "min_decryption_version": 1,
+  "name": "video-recordings",
+  "type": "aes256-gcm96"
+}

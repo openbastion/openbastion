@@ -1,0 +1,84 @@
+{
+  "schema_version": "openbastion.video-restore/v1",
+  "manifest_id": "adr0221-exercise-20261224T102300Z",
+  "created_at": "2026-12-24T10:23:01.82828379Z",
+  "created_by": "independent-backup-exercise",
+  "postgresql": {
+    "backup_id": "pg-base-20261224T102300Z",
+    "system_id": "7722814046613483558",
+    "wal_start": "0/3000028",
+    "wal_end": "0/4005230",
+    "schema_version": "008"
+  },
+  "object_store": {
+    "provider": "seaweedfs",
+    "bucket": "openbastion-recordings",
+    "backup_id": "s3-550b4a5215998fce8c3dc055c948e232",
+    "replication_point": "2026-12-24T10:23:31.975475555Z"
+  },
+  "objects": [
+    {
+      "object_key": "recordings/v1/2e62318599f75be367f58c820a504a9c31766fa9e6aaffe8bec67aea08dad389",
+      "version_id": "670bd6801aafc23454bd1999baa56d10",
+      "sha256_ciphertext": "92d5e05dddeee0088f3da618d9a2d863ec6de5f1121c32e74fa2d833fd0dc762",
+      "size": 16779
+    },
+    {
+      "object_key": "recordings/v1/40fb9cd828fda3ae183d56c51800c7611f5caabc336c28a0bf8e92e22ba85fa9",
+      "version_id": "670bd67fd4d95b9f07ac892e63acd154",
+      "sha256_ciphertext": "1580ae4a47b3373342d5d8404441b86ef1566743df34b49ff8933be7da89235d",
+      "size": 16779
+    },
+    {
+      "object_key": "recordings/v1/4174b018a900e45afe1d480dc868f99293d258b9a0df42bd66ff9fc8f0690f0a",
+      "version_id": "670bd6801eeccddaabe347f77b64d0ff",
+      "sha256_ciphertext": "d6d4e609e8ce0e2fd685e7640fe410c9adc7ccf6dc44132a74f388c47644c288",
+      "size": 16780
+    },
+    {
+      "object_key": "recordings/v1/a2fb047c54cba69133723790293c725dcd4382667950fcdec63b802ec3cfa8bd",
+      "version_id": "670bd67fd1101f122909d0c0196881c2",
+      "sha256_ciphertext": "50fcbb496b7edae3c0ac0d0f73ae58db0df1317b7f754f8dbab1faa3197480a5",
+      "size": 16781
+    },
+    {
+      "object_key": "recordings/v1/ab7e040804ca9d12ac9a3e4641959a1e08c6a2aa3f264453bf71dac28bdb99e1",
+      "version_id": "670bd6801692ef52fb38943e4f1044eb",
+      "sha256_ciphertext": "976c941147be5882037f2078162bbb6cbb75949c65645fbe323aaf6c545f9128",
+      "size": 16780
+    }
+  ],
+  "external_proofs": [
+    {
+      "kind": "video-checkpoint",
+      "reference": "evt_1798107780609625557_3",
+      "session_id": "dr-session-in-base-backup",
+      "last_sequence": 3,
+      "digest": "f1f104ed2e46a5e192c85518c20766bb06fb2ff8ab1f9ec625ada90d6cfe44ff"
+    },
+    {
+      "kind": "video-checkpoint",
+      "reference": "evt_1798107781786737437_5",
+      "session_id": "dr-session-in-archived-wal",
+      "last_sequence": 2,
+      "digest": "96c1730390d12705a4b55e5593351ac5bce76b29b50b3a7a724da1362737fa6f"
+    }
+  ],
+  "key_versions": [
+    {
+      "provider": "transit",
+      "key_id": "transit:transit/video-recordings",
+      "version": "1"
+    },
+    {
+      "provider": "transit",
+      "key_id": "transit:transit/video-recordings",
+      "version": "2"
+    }
+  ],
+  "signature": {
+    "algorithm": "Ed25519",
+    "key_id": "adr0221-exercise-backup",
+    "value": "cb8b3bd57464eac601848043fb686878f4e8c87252c613e7d809f380c6caafd660e082a070ce804ffe5e16c36604930890eabdc7e9bf8ca2904c636405603b08"
+  }
+}

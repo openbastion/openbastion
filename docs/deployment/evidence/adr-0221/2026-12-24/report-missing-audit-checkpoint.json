@@ -1,0 +1,46 @@
+{
+  "manifest_id": "adr0221-exercise-20261224T102300Z-missing-audit-checkpoint",
+  "valid": false,
+  "checked_objects": 5,
+  "findings": [
+    {
+      "code": "checkpoint_missing",
+      "reference": "evt_1798107780609625557_3",
+      "detail": "external proof could not be verified"
+    }
+  ],
+  "key_proofs": [
+    {
+      "session_id": "dr-session-in-archived-wal",
+      "key_id": "transit:transit/video-recordings",
+      "version": "2",
+      "audit_event_id": "evt_1798107853058502883_28"
+    },
+    {
+      "session_id": "dr-session-in-base-backup",
+      "key_id": "transit:transit/video-recordings",
+      "version": "1",
+      "audit_event_id": "evt_1798107853082161997_29"
+    }
+  ],
+  "orphan_versions": [
+    {
+      "object_key": "recordings/v1/4444f45b7af6fdf5686060b663a39beb5dc225904caab5074c882220b26c3189",
+      "version_id": "670bd67fb6aa6ebb87a44b3fcc61fbe8",
+      "size": 16786,
+      "delete_marker": false
+    },
+    {
+      "object_key": "recordings/v1/dcd4cc3166c2dc98b04ba0710c72c9f769aa1f42fbedf72d0f2887dd60d78aab",
+      "version_id": "670bd67fbb1228a9e8323a478da3c4e3",
+      "size": 16785,
+      "delete_marker": false
+    }
+  ],
+  "abandoned_intents": [],
+  "signature": {
+    "algorithm": "Ed25519",
+    "key_id": "adr0221-exercise-report",
+    "value": "e39f71269f5c698ebc00065d70f27ecafc40c858aa09cd11bd429b28e9c03a0027fc2fc100db05d6498c6c2a584d003b9d08cc8118725e88d66f3f33b5297000"
+  }
+}

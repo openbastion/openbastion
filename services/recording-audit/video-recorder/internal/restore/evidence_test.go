@@ -27,11 +27,8 @@ func TestRestoreEvidence_ReportsAndManifestsAreSignedAndSayWhatTheScenarioMust(t
 	dirs := []string{os.Getenv("RESTORE_EVIDENCE_DIR")}
 	if dirs[0] == "" {
 		found, err := filepath.Glob("../../../../../docs/deployment/evidence/adr-0221/*/exercise.json")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if len(found) == 0 {
-			t.Skip("no evidence of an exercise in the repository yet")
+		if err != nil || len(found) == 0 {
+			t.Fatalf("no evidence of an exercise in the repository: %v", err)
 		}
 		dirs = nil
 		for _, f := range found {
