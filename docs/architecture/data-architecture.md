@@ -887,6 +887,8 @@ ALTER TABLE privileged_accounts
 
 La migration `015_takeover_max_minutes.sql` ajoute `takeover_max_minutes INTEGER NOT NULL DEFAULT 15`, entre 1 et 15 : la durée maximale d'une prise en main sur ce compte (ADR-0206).
 
+La migration `016_ssh_authentication.sql` ajoute `ssh_authentication TEXT NOT NULL DEFAULT 'password'` : `password`, ou `certificate` pour un compte SSH sans secret stocké (ADR-0226). Une contrainte refuse `certificate` avec un autre protocole, une rotation ou un compte de réconciliation. Un tel compte n'a aucune ligne dans `secret_versions`.
+
 ### Session Broker — demandes et budget cumulatif
 
 ```sql

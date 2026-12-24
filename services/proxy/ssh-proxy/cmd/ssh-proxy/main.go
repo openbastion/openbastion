@@ -112,7 +112,7 @@ func runService() {
 		}
 		return c
 	}
-	vaultClient := &infrastructure.VaultCredentialHTTPClient{BaseURL: vaultURL, Client: peer(vaultURL, mtls.PasswordVault)}
+	vaultClient := &infrastructure.VaultCredentialHTTPClient{BaseURL: vaultURL, Client: peer(vaultURL, mtls.PasswordVault), SSHCertificates: true}
 	auditClient := &infrastructure.AuditHTTPClient{BaseURL: auditURL, Client: peer(auditURL, mtls.AuditService)}
 	var recorderHTTP *http.Client
 	if recorderURL != "" {
@@ -235,7 +235,8 @@ func runService() {
 	httpServer := interfaces.NewHTTPServer(pending, endpoint)
 	httpServer.SSH = server
 	httpServer.SecretInputs = secretInputs
-	httpServer.Fetcher = fetcher
+	// A secret typed into a session is a stored one: this client asks for no certificate (ADR-0226).
+	httpServer.Fetcher = proxycore.NewCredentialFetcher(&infrastructure.VaultCredentialHTTPClient{BaseURL: vaultURL, Client: vaultClient.Client}, proxyID)
 	httpServer.SecretAuditor = auditClient
 	httpServer.Admit = listener.Probe // refuse before issuing a ticket, not after
 	// The same registry as the listener's: the route that revokes a session and the

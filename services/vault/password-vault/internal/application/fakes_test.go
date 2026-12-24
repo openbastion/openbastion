@@ -108,6 +108,6 @@ func onboardTest(svc *application.VaultService, ctx context.Context, roles []str
 
 // fetchMaterial is the secret FetchCredential delivers.
 func fetchMaterial(svc *application.VaultService, ctx context.Context, token, proxy string) ([]byte, error) {
-	d, err := svc.FetchCredential(ctx, token, proxy)
+	d, err := svc.FetchCredential(ctx, token, proxy, "")
 	return d.Material, err
 }

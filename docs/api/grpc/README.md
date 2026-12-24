@@ -360,11 +360,12 @@ message AuthorizeScopeResponse {
 message FetchCredentialRequest {
   string scope_token = 1;          // émis par AuthorizeScope, à usage unique
   string calling_proxy_id = 2;     // dérivé du certificat mTLS, vérifié contre le scope ; en HTTP/JSON facultatif, et une discordance avec le certificat est un 403 (ADR-0010)
+  string ssh_public_key = 3;       // clé publique Ed25519 de la session, à signer pour un compte "certificate" ; ignorée sinon (ADR-0226)
 }
 
 message FetchCredentialResponse {
   bytes credential_material = 1;   // en mémoire uniquement côté appelant ; jamais journalisé
-  string credential_type = 2;      // ex. "ssh_private_key", "password"
+  string credential_type = 2;      // "password", ou "ssh-certificate" : un certificat pour ssh_public_key (ADR-0226)
   google.protobuf.Timestamp valid_until = 3;
   string target_host = 4;          // cible liée au secret (ADR-0039)
   string host_key = 5;             // clé SSH épinglée, utilisée seulement par le moteur SSH (ADR-0039)
@@ -387,6 +388,7 @@ message OnboardAccountRequest {
   string host_key = 9;             // obligatoire pour SSH ; vide pour VNC/RDP, où SetTLSPin est requis (ADR-0071)
   string reconciliation_account_id = 10; // ADR-0037 ; obligatoire pour "scheduled"
   int32 rotation_interval_days = 11;     // 1..365 pour "scheduled", 0 sinon (ADR-0040)
+  string ssh_authentication = 12;        // "password" (défaut) | "certificate" : aucun secret stocké (ADR-0226)
 }
 
 message GetAccountRequest {

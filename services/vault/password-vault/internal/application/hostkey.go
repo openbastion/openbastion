@@ -57,11 +57,16 @@ type OnboardInput struct {
 	RotationIntervalDays int
 	// ApprovalRequired: a session on the account waits for another person's approval (ADR-0067).
 	ApprovalRequired bool
+	// SSHAuthentication: domain.SSHPassword (also when empty) or domain.SSHCertificate (ADR-0226).
+	SSHAuthentication string
 }
 
 // OnboardPinned validates the protocol-specific onboarding identity. SSH requires a valid host key;
 // VNC/RDP are created without a pin and cannot receive a scope until SetTLSPin succeeds.
 func (s *VaultService) OnboardPinned(ctx context.Context, actorRoles []string, in OnboardInput) error {
+	if err := s.checkSSHAuthentication(&in); err != nil {
+		return err
+	}
 	var key string
 	switch in.Protocol {
 	case "ssh":
@@ -94,7 +99,7 @@ func (s *VaultService) OnboardPinned(ctx context.Context, actorRoles []string, i
 	return s.onboard(ctx, actorRoles, &domain.PrivilegedAccount{
 		ID: in.ID, Name: in.Name, Username: in.Username, TargetHost: in.TargetHost, Protocol: in.Protocol, RotationPolicy: in.Policy,
 		ReconciliationAccountID: in.ReconciliationAccountID, HostKey: key, RotationIntervalDays: in.RotationIntervalDays,
-		ApprovalRequired: in.ApprovalRequired,
+		ApprovalRequired: in.ApprovalRequired, SSHAuthentication: in.SSHAuthentication,
 	}, in.InitialSecret)
 }
 

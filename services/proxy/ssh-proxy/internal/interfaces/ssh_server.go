@@ -206,6 +206,7 @@ func (s *SSHServer) handleConnection(ctx context.Context, conn net.Conn) {
 	}
 	codec := &sshcodec.Codec{
 		TargetUser:          resolved.TargetUser,
+		AccountID:           resolved.AccountID,
 		SessionID:           resolved.SessionID,
 		SecretInputRecorder: recordingTap,
 		SecretTyperReady:    s.SecretTyperReady,

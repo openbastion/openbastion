@@ -87,7 +87,7 @@ func TestFetchCredential_RequiresPriorAuthorization(t *testing.T) {
 	svc := newTestService(t)
 	ctx := context.Background()
 	_ = onboardTest(svc, ctx, adminRoles, "acc1", "target", "root", "10.0.0.1:22", "ssh", domain.RotationManual, []byte("s3cret"))
-	if _, err := svc.FetchCredential(ctx, "never-issued-token", "ssh-proxy"); err == nil {
+	if _, err := svc.FetchCredential(ctx, "never-issued-token", "ssh-proxy", ""); err == nil {
 		t.Fatal("expected FetchCredential to fail without a prior AuthorizeScope")
 	}
 }
@@ -100,7 +100,7 @@ func TestFetchCredential_RejectsWrongProxyIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatalf("AuthorizeScope: %v", err)
 	}
-	if _, err := svc.FetchCredential(ctx, token, "database-proxy-1"); err == nil {
+	if _, err := svc.FetchCredential(ctx, token, "database-proxy-1", ""); err == nil {
 		t.Fatal("expected FetchCredential to reject a proxy identity different from the one authorized")
 	}
 }
@@ -110,10 +110,10 @@ func TestFetchCredential_ScopeTokenIsSingleUse(t *testing.T) {
 	ctx := context.Background()
 	_ = onboardTest(svc, ctx, adminRoles, "acc1", "target", "root", "10.0.0.1:22", "ssh", domain.RotationManual, []byte("s3cret"))
 	token, _, _ := svc.AuthorizeScope(ctx, "session1", "acc1", "ssh-proxy", time.Minute)
-	if _, err := svc.FetchCredential(ctx, token, "ssh-proxy"); err != nil {
+	if _, err := svc.FetchCredential(ctx, token, "ssh-proxy", ""); err != nil {
 		t.Fatalf("first FetchCredential should succeed: %v", err)
 	}
-	if _, err := svc.FetchCredential(ctx, token, "ssh-proxy"); err == nil {
+	if _, err := svc.FetchCredential(ctx, token, "ssh-proxy", ""); err == nil {
 		t.Fatal("expected a replayed scope token to be rejected (single-use)")
 	}
 }
