@@ -249,7 +249,7 @@ La trace : ce qu'elle accepte, comment elle est chaînée, ancrée, archivée, e
 | 13 | [ADR-0160](0160-le-premier-rapport-d-activite-privilegiee-est-calcule-sur-la-chaine-d-audit-verifiee.md) | Le premier rapport d'activité privilégiée est calculé sur la chaîne d'audit vérifiée | Accepté |
 | 14 | [ADR-0192](0192-une-archive-d-audit-se-verifie-hors-ligne-avec-la-cle-le-fichier-d-ancres-et-rien-d-autre.md) | Une archive d'audit se vérifie hors ligne, avec la clé, le fichier d'ancres et rien d'autre | Accepté |
 | 15 | [ADR-0230](0230-les-points-de-controle-et-les-archives-d-audit-sont-signes-et-copies-dans-un-stockage-verrouille.md) | Les points de contrôle et les archives d'audit sont signés par Transit et copiés dans un stockage verrouillé | Accepté |
-| 16 | [ADR-0227](0227-le-journal-d-audit-s-exporte-vers-un-siem-dans-l-ordre-et-une-perte-s-y-voit.md) | Le journal d'audit s'exporte en continu vers un collecteur SIEM, dans l'ordre, et une perte s'y voit | Proposé |
+| 16 | [ADR-0227](0227-le-journal-d-audit-s-exporte-vers-un-siem-dans-l-ordre-et-une-perte-s-y-voit.md) | Le journal d'audit s'exporte en continu vers un collecteur SIEM, dans l'ordre, et une perte s'y voit | Accepté |
 
 ### 12. Lectures auditées
 
@@ -619,6 +619,6 @@ Dans l'ordre des numéros, c'est-à-dire l'ordre où les décisions ont été pr
 | [ADR-0222](0222-toute-connexion-vers-une-cible-passe-par-une-garde-d-adresse-commune.md) | Toute connexion vers une cible passe par une garde d'adresse commune, appliquée après la résolution | Accepté, mis en œuvre | Coffre, secrets et confiance dans les cibles |
 | [ADR-0223](0223-une-session-ouverte-est-reevaluee-et-coupee-quand-son-droit-disparait.md) | Une session ouverte est réévaluée, et coupée quand le droit qui l'a ouverte disparaît | Accepté, mis en œuvre | Sessions : cycle de vie et contrôle |
 | [ADR-0224](0224-plusieurs-sessions-actives-se-terminent-en-un-geste-avec-un-motif.md) | Plusieurs sessions actives se terminent en un geste, avec un motif et un résultat par session | Accepté, mis en œuvre | Sessions : cycle de vie et contrôle |
-| [ADR-0227](0227-le-journal-d-audit-s-exporte-vers-un-siem-dans-l-ordre-et-une-perte-s-y-voit.md) | Le journal d'audit s'exporte en continu vers un collecteur SIEM, dans l'ordre, et une perte s'y voit | Proposé | Chaîne d'audit |
+| [ADR-0227](0227-le-journal-d-audit-s-exporte-vers-un-siem-dans-l-ordre-et-une-perte-s-y-voit.md) | Le journal d'audit s'exporte en continu vers un collecteur SIEM, dans l'ordre, et une perte s'y voit | Accepté | Chaîne d'audit |
 | [ADR-0229](0229-un-utilisateur-se-desactive-et-ses-roles-se-reverifient-tant-que-son-jeton-vit.md) | Un utilisateur se crée, change de rôles et se désactive par l'API publique ; un compte désactivé n'entre plus, et ses rôles se revérifient tant que son jeton vit | Accepté, mis en œuvre | Identité et authentification |
 | [ADR-0230](0230-les-points-de-controle-et-les-archives-d-audit-sont-signes-et-copies-dans-un-stockage-verrouille.md) | Les points de contrôle et les archives d'audit sont signés par Transit et copiés dans un stockage verrouillé | Accepté | Chaîne d'audit |

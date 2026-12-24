@@ -1,6 +1,6 @@
 # ADR-0227 — Le journal d'audit s'exporte en continu vers un collecteur SIEM, dans l'ordre, et une perte s'y voit
 
-**Statut** `Proposé` · 24 décembre 2026 · en attente de la décision du propriétaire du projet
+**Statut** `Accepté` · proposé et accepté le 24 décembre 2026 par le propriétaire du projet (« Accepter ADR-0227 »), avec les cinq propositions de fin de document. Aucun incrément commencé.
 
 **Contexte** — GAP-019. Un SOC (l'équipe qui surveille la sécurité) ne reçoit d'OpenBastion que trois alertes par webhook (ADR-0045). Il ne peut pas rapprocher une session privilégiée de ce que voient ses autres outils.
 
@@ -109,9 +109,9 @@ sequenceDiagram
 - **Étendre le webhook d'ADR-0045 à toutes les actions** : il abandonne après cinq tentatives.
 - **Laisser le SIEM lire PostgreSQL** : donnerait à un tiers les détails et les noms saisis, et l'obligerait à connaître le schéma.
 
-**À décider par le propriétaire**
+**Décidé par le propriétaire le 24 décembre 2026** : les cinq propositions sont retenues.
 
-| Question | Proposition |
+| Question | Proposition retenue |
 |---|---|
 | HTTPS seul, sans syslog TLS ? | oui ; syslog ne peut pas tenir « au moins une fois », et un collecteur local le produit |
 | JSON d'OpenBastion seul, sans CEF ni OCSF ? | oui ; à rouvrir si vous visez un SIEM précis |
