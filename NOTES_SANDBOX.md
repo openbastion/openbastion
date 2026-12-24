@@ -8171,3 +8171,10 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Sans Docker**, `OPENBASTION_OPENBAO_BIN=<binaire>` lance les tests qui demandent OpenBao. C'est ainsi qu'ils ont tourné ici ; la version Docker ne tourne qu'en CI.
 - **Choix renversables** : l'autorité est une clé Ed25519 seulement ; injecter un secret dans une telle session répond `409`, avec un message qui le dit ; la signature d'essai du démarrage porte le nom `openbastion-startup-probe`.
 - **Limites** : par l'API seulement, écran et guide à l'incrément (b) ; un compte existant ne se convertit pas encore (c) ; `source-address` éprouvé en unitaire, pas à travers le parcours complet ; `deploy/docker-compose` ne passe pas `TRANSIT_*` au Vault, donc pas `SSH_CA_*` non plus.
+
+## 24 décembre 2026 — L'écran et le guide des sessions SSH par certificat (ADR-0226 incrément (b))
+
+- **Livré** : dans l'Admin UI, `Ouverture de la cible` à l'enregistrement d'un compte SSH (ni secret, ni rotation, ni réconciliation pour un certificat), la ligne à installer montrée aussitôt puis par `Ligne à installer`, et plus de `Renouveler le secret` pour ces comptes. Guide : `docs/administration/ssh-certificates.md`. Aucun changement d'API, aucune dépendance.
+- **Prouvé** : 6 tests d'écran, 14 mutations, toutes tuées ; écran regardé dans Chromium (1280 et 390 px) sur une API simulée. Les commandes du guide ont tourné sur un vrai OpenBao 2.7.2 et un vrai `sshd` : deux autorités à la fois, l'ancienne refusée une fois sa ligne retirée, clé ajoutée dans `~/.ssh` et mot de passe refusés, et les messages de `sshd` cités relevés dans son journal.
+- **Choix renversables** : un secret déjà tapé est effacé quand le mode change ; la ligne est lue par un `GET` du compte après sa création.
+- **Limites** : la conversion d'un compte existant reste à faire (c) ; la page d'une session propose encore l'injection d'un secret, que le serveur refuse (`409`, avec la raison), car une session ne dit pas comment son compte s'ouvre ; `systemctl reload` et le parcours écran contre un vrai Vault n'ont pas été essayés.

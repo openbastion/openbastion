@@ -110,6 +110,7 @@ Les trois premières vont ensemble. Au démarrage, le Vault fait signer une clé
 
 - **L'autorité ouvre toutes les cibles qui lui font confiance.** Activez l'audit d'OpenBao : c'est la seule trace d'une signature demandée avec un jeton volé.
 - `allowed_users` vaut `*` parce qu'OpenBao ne connaît pas les préfixes. Le nom est imposé par le Vault, et par la ligne installée sur la cible.
+- La cible, le changement d'autorité et le dépannage : [guide des sessions par certificat](../administration/ssh-certificates.md).
 - Sans OpenBao, aucune session ne s'ouvre sur ces comptes. Une session déjà ouverte continue.
 
 ## Passer de la clé locale à Transit
