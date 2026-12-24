@@ -33,7 +33,7 @@ USER 1000:1000
 
 # Build the User Portal with the same pinned Node toolchain as the production frontend image.
 # This stage is separate from the Go development image: only its static output is exported below.
-FROM node:24-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5 AS user-portal-assets
+FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS user-portal-assets
 WORKDIR /packages/icons
 COPY web/packages/icons/package.json web/packages/icons/package-lock.json ./
 RUN npm ci --no-audit --no-fund
@@ -50,7 +50,7 @@ COPY web/user-portal/ ./
 RUN npm run typecheck && npx vite build --outDir /portal-dist --emptyOutDir
 
 # One-shot exporter: no network, no package installation, unprivileged and read-only at runtime.
-FROM node:24-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5 AS user-portal-build
+FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS user-portal-build
 COPY --from=user-portal-assets /portal-dist/ /usr/local/share/openbastion/user-portal/
 RUN mkdir -p /out && chown 65532:65532 /out
 USER 65532:65532
