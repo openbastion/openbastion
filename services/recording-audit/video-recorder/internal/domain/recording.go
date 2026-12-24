@@ -46,12 +46,25 @@ type VideoRecordingEvent struct {
 	PasteBytes  int    `json:"paste_bytes,omitempty"`
 	PasteSalt   string `json:"paste_salt,omitempty"`
 	PasteSHA256 string `json:"paste_sha256,omitempty"`
+	// ADR-0206: per-input attribution. Only hashes and identity metadata are retained, never key text.
+	ActorUserID       string `json:"actor_user_id,omitempty"`
+	ActorKind         string `json:"actor_kind,omitempty"`
+	TakeoverRequestID string `json:"takeover_request_id,omitempty"`
+	InputSequence     uint64 `json:"input_sequence,omitempty"`
+	InputKind         string `json:"input_kind,omitempty"`
+	InputSHA256       string `json:"input_sha256,omitempty"`
+	TakeoverMode      string `json:"takeover_mode,omitempty"`
 }
 
-// SamePaste says two events carry the same operator evidence.
-func (e VideoRecordingEvent) SamePaste(other VideoRecordingEvent) bool {
-	return e.PasteBytes == other.PasteBytes && e.PasteSalt == other.PasteSalt && e.PasteSHA256 == other.PasteSHA256
+// SameEvidence compares immutable metadata carried by an idempotent event ID.
+func (e VideoRecordingEvent) SameEvidence(other VideoRecordingEvent) bool {
+	return e.PasteBytes == other.PasteBytes && e.PasteSalt == other.PasteSalt && e.PasteSHA256 == other.PasteSHA256 &&
+		e.ActorUserID == other.ActorUserID && e.ActorKind == other.ActorKind && e.TakeoverRequestID == other.TakeoverRequestID &&
+		e.InputSequence == other.InputSequence && e.InputKind == other.InputKind && e.InputSHA256 == other.InputSHA256 && e.TakeoverMode == other.TakeoverMode
 }
+
+// SamePaste is retained for existing call sites and tests.
+func (e VideoRecordingEvent) SamePaste(other VideoRecordingEvent) bool { return e.SameEvidence(other) }
 
 type EventCursor struct {
 	OccurredAt time.Time
@@ -105,7 +118,7 @@ type SegmentIntentAuditOutbox interface {
 type SegmentWriteIntentRepository interface {
 	CreateSegmentWriteIntent(ctx context.Context, intent SegmentWriteIntent) error
 	CompleteSegmentWriteIntent(ctx context.Context, intentID, leaseOwner string, segment SegmentMetadata) error
-	ClaimPendingSegmentWriteIntents(ctx context.Context, owner string, limit int, lease time.Duration) ([]SegmentWriteIntent, error)
+	ClaimPendingSegmentWriteIntents(ctx context.Context, owner string, limit int, lease, minimumAge time.Duration) ([]SegmentWriteIntent, error)
 	RetrySegmentWriteIntent(ctx context.Context, intentID, owner string, cause error, delay time.Duration) error
 	AbandonSegmentWriteIntent(ctx context.Context, intentID, owner string) error
 	FailSegmentWriteIntentIntegrity(ctx context.Context, intentID, owner, reason string) error

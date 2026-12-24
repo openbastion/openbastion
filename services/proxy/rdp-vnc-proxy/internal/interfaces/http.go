@@ -32,14 +32,18 @@ type HTTPServer struct {
 	listener *proxycore.Listener
 	codec    proxycore.ScreenCodec
 	// rdpCodec is set only when RDP is on (ADR-0088, RDP_ENABLED): nil, RDP is refused.
-	rdpCodec          proxycore.ScreenCodec
-	recorder          *infrastructure.VideoRecorderClient
-	gate              proxycore.ScreenRecorderGate
-	secretInputs      *infrastructure.SecretInputRegistry
-	secretFetcher     *proxycore.CredentialFetcher
-	secretAuditor     proxycore.SecretInputAuditor
-	shadowPending     *infrastructure.PendingShadowSessions
-	shadowHub         *infrastructure.ShadowObserverHub
+	rdpCodec            proxycore.ScreenCodec
+	recorder            *infrastructure.VideoRecorderClient
+	gate                proxycore.ScreenRecorderGate
+	secretInputs        *infrastructure.SecretInputRegistry
+	secretFetcher       *proxycore.CredentialFetcher
+	secretAuditor       proxycore.SecretInputAuditor
+	shadowPending       *infrastructure.PendingShadowSessions
+	shadowHub           *infrastructure.ShadowObserverHub
+	takeoverHub         *infrastructure.TakeoverInputHub
+	takeoverEndReporter interface {
+		ReportTakeoverEnded(context.Context, string, string, string, string) error
+	}
 	shadowEndReporter interface {
 		ReportShadowEnded(context.Context, string, string, string) error
 	}
@@ -77,6 +81,35 @@ func (s *HTTPServer) WithShadowEndReporter(reporter interface {
 	return s
 }
 
+// WithTakeoverHub enables a second, ticketed input channel on existing RDP/VNC relays only.
+func (s *HTTPServer) WithTakeoverHub(hub *infrastructure.TakeoverInputHub) *HTTPServer {
+	s.takeoverHub = hub
+	if hub != nil {
+		hub.SetUnrecoverableHandler(func(sessionID string) {
+			if s.listener == nil || s.listener.Live == nil {
+				return
+			}
+			if until, ok := hub.SessionExpiry(sessionID); ok {
+				revocation := s.listener.Live.Revoke(sessionID, until)
+				if revocation != nil {
+					_ = revocation.Wait(5 * time.Second)
+				}
+			}
+		})
+	}
+	return s
+}
+
+func (s *HTTPServer) WithTakeoverEndReporter(reporter interface {
+	ReportTakeoverEnded(context.Context, string, string, string, string) error
+}) *HTTPServer {
+	s.takeoverEndReporter = reporter
+	if s.takeoverHub != nil && reporter != nil {
+		s.takeoverHub.SetEndReporter(reporter.ReportTakeoverEnded)
+	}
+	return s
+}
+
 func (s *HTTPServer) Routes() *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) })
@@ -90,11 +123,17 @@ func (s *HTTPServer) Routes() *http.ServeMux {
 	mux.HandleFunc("/internal/v1/renew-shadow", s.renewShadow)
 	mux.HandleFunc("/internal/v1/revoke-shadow", s.revokeShadow)
 	mux.HandleFunc("/internal/v1/shadow-screen", s.shadowScreen)
+	mux.HandleFunc("/internal/v1/prepare-takeover", s.prepareTakeover)
+	mux.HandleFunc("/internal/v1/activate-takeover", s.activateTakeover)
+	mux.HandleFunc("/internal/v1/revoke-takeover", s.revokeTakeover)
+	mux.HandleFunc("/internal/v1/takeover-screen", s.takeoverScreen)
 	return mux
 }
 
 type establishRequest struct {
 	SessionID       string `json:"session_id"`
+	ActorID         string `json:"actor_id"`
+	AccountID       string `json:"account_id"`
 	VaultScopeToken string `json:"vault_scope_token"`
 	Protocol        string `json:"protocol"`
 	TTLSeconds      int    `json:"ttl_seconds"`
@@ -189,7 +228,7 @@ func (s *HTTPServer) establish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	expires := time.Now().UTC().Add(time.Duration(req.TTLSeconds) * time.Second)
-	ticket, err := s.pending.Register(infrastructure.PendingScreenSession{SessionID: req.SessionID, ScopeToken: req.VaultScopeToken, Protocol: protocol, ExpiresAt: expires, ClipboardToTarget: req.ClipboardToTarget, ClipboardFromTarget: req.ClipboardFromTarget, ScreenChannel: req.ScreenChannel, ColorDepth: req.ColorDepth})
+	ticket, err := s.pending.Register(infrastructure.PendingScreenSession{SessionID: req.SessionID, ActorID: req.ActorID, AccountID: req.AccountID, ScopeToken: req.VaultScopeToken, Protocol: protocol, ExpiresAt: expires, ClipboardToTarget: req.ClipboardToTarget, ClipboardFromTarget: req.ClipboardFromTarget, ScreenChannel: req.ScreenChannel, ColorDepth: req.ColorDepth})
 	if err != nil {
 		http.Error(w, "ticket generation unavailable", http.StatusServiceUnavailable)
 		return
@@ -412,11 +451,24 @@ func (s *HTTPServer) screen(w http.ResponseWriter, r *http.Request) {
 	var screenSink proxycore.ScreenSink = sink
 	if s.shadowHub != nil {
 		// Seed the existing screen's HELLO in the observer hub before the frame sink starts.
-		// proxycore records/acks frames through ScreenSink, but its initial HELLO is sent
-		// directly to the primary WebSocket and is not a recorded frame. Shadow arming must
-		// still require this exact live session, never a new target connection.
 		s.shadowHub.Publish(pending.SessionID, screenstream.Message{Type: screenstream.TypeHello, SessionID: pending.SessionID, Protocol: pending.Protocol, Timestamp: time.Now().UTC(), ExpiresAt: meta.ExpiresAt})
 		screenSink = &shadowFanoutScreenSink{primary: sink, hub: s.shadowHub, sessionID: pending.SessionID}
+	}
+	if s.takeoverHub != nil {
+		requester, ok := screenSink.(proxycore.ScreenInputSource)
+		if !ok {
+			writeTicketEnd()
+			_ = conn.Close(websocket.StatusInternalError, "screen input source unavailable")
+			return
+		}
+		unregister, err := s.takeoverHub.RegisterScreen(pending.SessionID, pending.ActorID, pending.Protocol, pending.ExpiresAt)
+		if err != nil {
+			writeTicketEnd()
+			_ = conn.Close(websocket.StatusPolicyViolation, "takeover unavailable")
+			return
+		}
+		defer unregister()
+		screenSink = &takeoverScreenMux{primary: screenSink, requester: requester, hub: s.takeoverHub, sessionID: pending.SessionID, requesterID: pending.ActorID}
 	}
 	if err := s.listener.ServeScreen(ctx, meta, codec, s.recorder, s.gate, screenSink); err != nil {
 		log.Printf("rdp-vnc-proxy: graphical session ended: %v", err)
@@ -524,7 +576,7 @@ func (s *websocketScreenSink) ReceiveInput(context.Context) ([]byte, error) {
 // comes from the browser.
 func screenMetadata(p infrastructure.PendingScreenSession) proxycore.SessionMetadata {
 	return proxycore.SessionMetadata{
-		SessionID: p.SessionID, ScopeToken: p.ScopeToken, ScreenProtocol: p.Protocol, ExpiresAt: p.ExpiresAt,
+		SessionID: p.SessionID, ActorID: p.ActorID, AccountID: p.AccountID, ScopeToken: p.ScopeToken, ScreenProtocol: p.Protocol, ExpiresAt: p.ExpiresAt,
 		ClipboardToTarget: p.ClipboardToTarget, ClipboardFromTarget: p.ClipboardFromTarget,
 	}
 }

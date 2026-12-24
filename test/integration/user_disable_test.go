@@ -73,11 +73,10 @@ func TestUserDisable_CutsEverything_WithTheAuditStopped_OverMutualTLS(t *testing
 		"KMS_KEY_HEX="+testKMSKeyHex(t), "SKIP_DEMO_SEED=1", "AUTHORIZATION_URL="+authzURL, "AUDIT_URL="+auditURL)
 	startMTLSService(t, root, brokerBin, "20345", p, mtls.SessionBroker, "DATABASE_URL="+dsn, "AUTHORIZATION_URL="+authzURL, "AUTHENTICATION_URL="+authnURL,
 		"VAULT_URL="+vaultURL, "AUDIT_URL="+auditURL, "SSH_PROXY_URL="+proxy.URL)
-	const empty = `TRUNCATE session_reevaluations, session_reevaluation_requests, session_shadow_requests, session_shadow_budgets, session_workflow_outbox, sessions`
-	if _, err := db.Exec(empty); err != nil {
+	if _, err := db.Exec(emptySessions); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _, _ = db.Exec(empty) })
+	t.Cleanup(func() { _, _ = db.Exec(emptySessions) })
 	gateway := startService(t, root, gatewayBin, "20346", p.env(mtls.APIGateway, "AUTHENTICATION_URL="+authnURL, "SESSION_BROKER_URL="+brokerURL,
 		"VAULT_URL="+vaultURL, "AUTHORIZATION_URL="+authzURL, "CLIENT_LOGIN_BURST=100")...)
 

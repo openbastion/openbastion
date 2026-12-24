@@ -17,6 +17,7 @@ func CallerRules() []mtls.Rule {
 		{Path: "/sessions", Callers: []string{mtls.APIGateway}},
 		{Path: "/sessions/", Prefix: true, Callers: []string{mtls.APIGateway}},
 		{Method: http.MethodPost, Path: "/internal/v1/shadow-ended", Callers: []string{mtls.RDPVNCProxy}},
+		{Method: http.MethodPost, Path: "/internal/v1/takeover-ended", Callers: []string{mtls.RDPVNCProxy}},
 		// ADR-0223 §4: each of the three may report its own kind of change only, see the handler.
 		{Method: http.MethodPost, Path: reevaluatePath, Callers: []string{mtls.Authorization, mtls.Authentication, mtls.PasswordVault}},
 		{Method: http.MethodGet, Path: "/metrics", Callers: []string{mtls.Any}}, // ADR-0135: pool telemetry

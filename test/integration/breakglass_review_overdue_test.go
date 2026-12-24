@@ -45,11 +45,10 @@ func TestPostgresFlow_ALateBreakGlassReview_IsOnTheRealTrailOnce_ThenTheWebhookI
 
 	truncateAuditEvents(t, db)
 	t.Cleanup(func() { truncateAuditEvents(t, db) })
-	const clear = `TRUNCATE session_reevaluations, session_shadow_requests, session_shadow_budgets, session_workflow_outbox, sessions`
-	if _, err := db.Exec(clear); err != nil {
+	if _, err := db.Exec(emptySessions); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _, _ = db.Exec(clear) })
+	t.Cleanup(func() { _, _ = db.Exec(emptySessions) })
 	insert := func(id, approver string, end time.Time) {
 		t.Helper()
 		insertSignedSession(t, db, signedSessionRow{ID: id, Status: "expired", Protocol: "ssh", RequestedBy: "user_a", Account: "acc_1",

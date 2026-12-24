@@ -34,3 +34,5 @@ export const screenWorkspaceToastClass = "fixed z-[81] top-[0.75rem] right-[0.75
 export const screenWorkspaceNoteClass = "[margin:0.6rem_0_0]";
 
 export const screenWorkspaceRecordedClass = "inline-flex items-center gap-[0.25rem] text-[color:var(--ob-color-status-success-text)] text-[0.72rem] whitespace-nowrap";
+
+export const screenWorkspaceTakeoverClass = "sticky top-0 z-[82] grid gap-2 [padding:0.75rem_1rem] border-2 border-status-warning bg-surface shadow-lg text-fg [&_p]:[margin:0]";

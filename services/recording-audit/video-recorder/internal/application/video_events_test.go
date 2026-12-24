@@ -186,3 +186,32 @@ func TestValidVideoEvent_AVaultSecretOrAnOperatorsPassword(t *testing.T) {
 		}
 	}
 }
+
+func TestVideoRecordingInputEventsRequireTrustedAttributionAndNoRawInput(t *testing.T) {
+	valid := domain.VideoRecordingEvent{EventID: "input-1", SessionID: "session-input", EventType: "screen_input", Protocol: "rdp", Source: "administrator", AccountID: "account-1", ActorUserID: "admin-1", ActorKind: "administrator", TakeoverRequestID: "tak_123", InputSequence: 1, InputKind: "key", InputSHA256: strings.Repeat("a", 64), TakeoverMode: "exclusive"}
+	if !application.ValidVideoEvent(valid) {
+		t.Fatal("valid attributed input event was rejected")
+	}
+	for name, mutate := range map[string]func(*domain.VideoRecordingEvent){
+		"actor mismatch":      func(e *domain.VideoRecordingEvent) { e.ActorUserID = "" },
+		"actor kind mismatch": func(e *domain.VideoRecordingEvent) { e.ActorKind = "requester" },
+		"missing takeover id": func(e *domain.VideoRecordingEvent) { e.TakeoverRequestID = "" },
+		"missing mode":        func(e *domain.VideoRecordingEvent) { e.TakeoverMode = "" },
+		"invalid hash":        func(e *domain.VideoRecordingEvent) { e.InputSHA256 = strings.Repeat("A", 64) },
+		"raw paste material":  func(e *domain.VideoRecordingEvent) { e.PasteBytes = 1 },
+	} {
+		t.Run(name, func(t *testing.T) {
+			event := valid
+			mutate(&event)
+			if application.ValidVideoEvent(event) {
+				t.Fatal("invalid attributed input event was accepted")
+			}
+		})
+	}
+	requester := valid
+	requester.Source, requester.ActorKind, requester.ActorUserID = "requester", "requester", "requester-1"
+	requester.TakeoverRequestID, requester.TakeoverMode = "", ""
+	if !application.ValidVideoEvent(requester) {
+		t.Fatal("requester input outside takeover was rejected")
+	}
+}

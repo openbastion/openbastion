@@ -165,6 +165,39 @@ func (d *ScreenWebSocketDialer) Dial(ctx context.Context, endpoint, ticket strin
 	return conn, nil
 }
 
+// DialTakeover opens the ticketed administrator input channel on the existing RDP/VNC proxy.
+// The proxy ticket remains server-side and is sent only in the mTLS WebSocket Authorization header.
+func (d *ScreenWebSocketDialer) DialTakeover(ctx context.Context, endpoint, ticket string) (*websocket.Conn, error) {
+	if d == nil || d.Runtime == nil || ticket == "" {
+		return nil, ErrScreenAttachInvalid
+	}
+	host, _, err := net.SplitHostPort(endpoint)
+	if err != nil || host == "" || strings.ContainsAny(endpoint, "/?#@") {
+		return nil, ErrScreenAttachInvalid
+	}
+	scheme := "https"
+	if !d.Runtime.Enabled() {
+		scheme = "http"
+	}
+	base := scheme + "://" + endpoint
+	u, err := url.Parse(base)
+	if err != nil || u.Host != endpoint {
+		return nil, ErrScreenAttachInvalid
+	}
+	client, err := d.Runtime.Client(mtls.Peer{URL: base, Service: mtls.RDPVNCProxy})
+	if err != nil {
+		return nil, err
+	}
+	headers := http.Header{}
+	headers.Set("Authorization", "Bearer "+ticket)
+	conn, _, err := websocket.Dial(ctx, base+"/internal/v1/takeover-screen", &websocket.DialOptions{HTTPClient: client, HTTPHeader: headers, Subprotocols: []string{"openbastion.screen.v1"}})
+	if err != nil {
+		return nil, fmt.Errorf("takeover screen proxy attach failed")
+	}
+	conn.SetReadLimit((4 << 20) + 4096)
+	return conn, nil
+}
+
 // DialShadow opens only the internal read-only observer route. The proxy capability remains
 // in the Gateway process and is never placed in a browser-visible URL or message.
 func (d *ScreenWebSocketDialer) DialShadow(ctx context.Context, endpoint, ticket string) (*websocket.Conn, error) {
