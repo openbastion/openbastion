@@ -1,6 +1,6 @@
 # ADR-0225 — Une décision d'accès s'explique, et une politique s'essaie avant d'être créée
 
-**Statut** `Proposé` · 24 décembre 2026
+**Statut** `Accepté` · proposé et accepté le 24 décembre 2026 par le propriétaire du projet (« Accepter ADR-0225 »), avec les cinq propositions de fin de document. Pas encore mis en œuvre.
 
 **Contexte** — GAP-017. Quand un accès est refusé, ou accordé à tort, personne ne peut dire quelle politique en est la cause sans lire la base d'Authorization.
 
@@ -95,7 +95,7 @@ Invariants touchés : ADR-0010 (appelants), ADR-0017 (réduire un accès n'atten
 - **(b)** Lire : `GET /policies`, `explain`, `simulate`, avec droits, audit et parcours sur processus réels en mTLS.
 - **(c)** Admin UI, onglet `Politiques` : liste, « Pourquoi cet accès ? », essai avant création.
 
-**À décider par le propriétaire**
+**Décidé par le propriétaire** (24 décembre 2026 : les cinq propositions sont retenues)
 
 1. Auditer la création d'une politique, avec un `allow` refusé si l'audit est muet. *Proposé : oui.*
 2. Ne plus nommer la politique dans un refus. *Proposé : oui ; l'utilisateur garde « refusé par une politique explicite ».*
