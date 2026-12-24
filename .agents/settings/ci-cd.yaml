@@ -19,7 +19,7 @@ ci:
   scope:                                # ADR-0174 : job Changes, .github/scripts/ci-scope.sh (testé par test-ci-scope.sh)
     docs_only: [docs/, .agents/, NOTES_SANDBOX.md]   # chaque chemin du diff dedans → code=false ; sinon, ou en cas de doute, code=true
     toujours_tout: [schedule, workflow_dispatch, tag]
-    docs_job: "Documentation : make license-check, seul contrôle qui lit docs/ et .agents/ ; ne tourne que si code=false"
+    docs_job: "Documentation : make license-check et make adr-index-check, seuls contrôles qui lisent docs/ et .agents/ ; ne tourne que si code=false (sinon Containers les lance)"
   required_gate:
     job: "CI / Required checks"
     behavior: "if: always() ; Changes doit réussir ; code=true : chaque workflow amont exactement success ; code=false : chacun exactement skipped et Documentation success ; autre valeur : échec (ADR-0077, ADR-0174)"
