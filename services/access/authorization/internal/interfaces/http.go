@@ -5,6 +5,7 @@
 package interfaces
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"log"
@@ -62,6 +63,7 @@ type createPolicyRequest struct {
 	ActionPattern   json.RawMessage `json:"actionPattern"`
 	Effect          string          `json:"effect"`
 	CreatedBy       string          `json:"createdBy"`
+	ActorID         string          `json:"actorId"`
 	ActorRoles      []string        `json:"actorRoles"`
 }
 
@@ -82,7 +84,7 @@ func (s *HTTPServer) handleCreatePolicy(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, domain.ErrInvalidPolicyPattern.Error(), http.StatusBadRequest)
 		return
 	}
-	p, err := s.svc.CreatePolicy(r.Context(), req.ActorRoles, req.Name, req.Role, req.ResourcePattern, actionPattern, domain.Effect(req.Effect), req.CreatedBy)
+	p, err := s.svc.CreatePolicy(r.Context(), req.ActorRoles, req.Name, req.Role, req.ResourcePattern, actionPattern, domain.Effect(req.Effect), req.CreatedBy, cmp.Or(req.ActorID, req.CreatedBy))
 	if err != nil {
 		// A refusal says why; a duplicate is a conflict; anything else is the store failing —
 		// a 503 whose cause stays in this log (ADR-0043): the Gateway relays this body.
@@ -91,8 +93,17 @@ func (s *HTTPServer) handleCreatePolicy(w http.ResponseWriter, r *http.Request) 
 			http.Error(w, err.Error(), http.StatusForbidden)
 		case errors.Is(err, domain.ErrAlreadyExists):
 			http.Error(w, domain.ErrAlreadyExists.Error(), http.StatusConflict)
+		case errors.Is(err, application.ErrLocksAuthorOut):
+			http.Error(w, application.ErrLocksAuthorOut.Error(), http.StatusConflict)
 		case errors.Is(err, domain.ErrInvalidPolicyPattern):
 			http.Error(w, domain.ErrInvalidPolicyPattern.Error(), http.StatusBadRequest)
+		case errors.Is(err, domain.ErrInvalidEffect):
+			http.Error(w, domain.ErrInvalidEffect.Error(), http.StatusBadRequest)
+		case errors.Is(err, domain.ErrInvalidPolicyText):
+			http.Error(w, domain.ErrInvalidPolicyText.Error(), http.StatusBadRequest)
+		case errors.Is(err, application.ErrAuditUnavailable):
+			log.Printf("authorization: creating a policy failed: %v", err)
+			http.Error(w, application.ErrAuditUnavailable.Error(), http.StatusServiceUnavailable)
 		case errors.Is(err, domain.ErrBreakGlassNotNamed): // ADR-0191
 			http.Error(w, domain.ErrBreakGlassNotNamed.Error(), http.StatusBadRequest)
 		default:

@@ -13,11 +13,12 @@ func TestCallerRules(t *testing.T) {
 		mtlstest.Allow("ssh-proxy", "POST", "/audit/v1/emit-event"),
 		mtlstest.Allow("rdp-vnc-proxy", "POST", "/audit/v1/emit-event"),
 		// a compromised service that is not an emitter cannot write the trail
-		// The Vault writes its rotations since ADR-0037; Authorization still has nothing to write.
+		// The Vault writes its rotations since ADR-0037, Authorization the policies it creates since ADR-0225.
 		mtlstest.Allow("password-vault", "POST", "/audit/v1/emit-event"),
 		mtlstest.Allow("authentication", "POST", "/audit/v1/emit-event"), // ADR-0064: logins and second-factor gestures
 		mtlstest.Deny("authentication", "GET", "/audit/v1/verify-chain"),
-		mtlstest.Deny("authorization", "POST", "/audit/v1/emit-event"),
+		mtlstest.Allow("authorization", "POST", "/audit/v1/emit-event"),
+		mtlstest.Deny("authorization", "GET", "/audit/v1/verify-chain"),
 		// it writes the reads of a recording before it serves them (ADR-0022)
 		mtlstest.Allow("command-recorder", "POST", "/audit/v1/emit-event"),
 		mtlstest.Allow("command-recorder", "POST", "/audit/v1/recording-checkpoints"),

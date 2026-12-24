@@ -69,7 +69,7 @@ func TestADR0138WorkflowApproval_MTLSPostgres(t *testing.T) {
 		"AUDIT_CHAIN_KEY_HEX="+auditKey,
 		"AUDIT_ANCHOR_FILE="+anchorFile,
 	)
-	authz := startMTLSService(t, root, bins["authz"], authzPort, pki, mtls.Authorization)
+	authz := startMTLSService(t, root, bins["authz"], authzPort, pki, mtls.Authorization, "AUDIT_URL="+audit.baseURL)
 	authn := startMTLSService(t, root, bins["authn"], authnPort, pki, mtls.Authentication,
 		"SKIP_DEMO_SEED=1",
 		"AUDIT_URL="+audit.baseURL,

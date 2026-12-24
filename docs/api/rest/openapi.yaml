@@ -4616,6 +4616,9 @@ paths:
     post:
       tags: [policies]
       summary: Crée une politique RBAC
+      description: >-
+        La création est écrite à l'audit (`authz.policy_created`, sous l'identité du jeton) avec le
+        nom, le rôle, l'effet et les deux motifs : avant un `allow`, avec un `deny` (ADR-0225).
       requestBody:
         required: true
         content:
@@ -4632,13 +4635,21 @@ paths:
             Le corps est invalide (le corps dit pourquoi). En particulier, un `allow` dont le motif
             de ressource couvrirait le break-glass sans le nommer (`*`, `b*`, `breakglass*`,
             `breakglass-*`) est refusé : un `allow` accorde le break-glass seulement si son motif
-            commence par `breakglass:` ou `breakglass-approve:` (ADR-0191).
+            commence par `breakglass:` ou `breakglass-approve:` (ADR-0191). De même un `effect`
+            autre que `allow` ou `deny`, et un nom, un rôle ou un motif vide, de plus de 256 octets
+            ou avec un caractère de contrôle (ADR-0225).
         "403":
-          description: L'appelant ne peut pas créer de politique ; le corps dit pourquoi.
+          description: L'appelant ne peut pas créer de politique ; le corps dit pourquoi. Le refus est écrit à l'audit.
         "409":
-          description: Une politique pour ce rôle, ces motifs de ressource et d’action et cet effet existe déjà (ADR-0043, ADR-0114).
+          description: >-
+            Une politique pour ce rôle, ces motifs de ressource et d’action et cet effet existe déjà
+            (ADR-0043, ADR-0114) ; ou ce `deny` retirerait à son auteur le droit de créer des
+            politiques, ce qu'aucune politique ne pourrait rendre (ADR-0225). Le corps dit lequel.
         "503":
-          description: Le magasin des politiques ne répond pas ; rien n'est créé. Le corps ne dit pas la cause (ADR-0043).
+          description: >-
+            Le magasin des politiques ne répond pas ou, pour un `allow`, l'Audit Service n'a pas pris
+            l'événement ; rien n'est créé. Le corps ne dit pas la cause (ADR-0043). Un `deny` est créé
+            même sans l'audit : son événement part dès que l'Audit Service répond (ADR-0225).
 
   /audit/events:
     get:

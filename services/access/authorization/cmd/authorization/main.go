@@ -61,7 +61,15 @@ func runService() {
 		log.Printf("authorization: DATABASE_URL not set, using in-memory storage (dev/test only)")
 	}
 
-	svc := application.NewAuthorizationService(store)
+	// The creation of a policy is written to the audit (ADR-0225 §9): an allow before it exists, so no
+	// audit, no allow; a deny with it, then sent until it is taken. Not needed to start nor to answer.
+	auditURL := mustEnv("AUDIT_URL", rt.DefaultURL("127.0.0.1:8082"))
+	auditClient, err := rt.Client(mtls.Peer{URL: auditURL, Service: mtls.AuditService})
+	if err != nil {
+		log.Fatalf("authorization: %v", err)
+	}
+	svc := application.NewAuthorizationService(store, &infrastructure.AuditHTTPClient{BaseURL: auditURL, Client: auditClient})
+	log.Printf("authorization: the creation of a policy is written to the audit at %s (ADR-0225)", auditURL)
 
 	// BootstrapAdminPolicy is a deliberate no-op on any store that already
 	// has at least one policy — safe to call on every single startup,
@@ -77,6 +85,8 @@ func runService() {
 	} else {
 		log.Printf("authorization: policy store already initialized, bootstrap is a no-op")
 	}
+
+	go svc.RunOwedAudit(context.Background())
 
 	warnInertBreakGlassAllows(context.Background(), svc, log.Printf)
 

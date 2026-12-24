@@ -600,7 +600,7 @@ message CheckAccessRequest {
 message CheckAccessResponse {
   bool allowed = 1;
   bool requires_approval = 2;     // réservé, toujours false ; ADR-0138 résout N+1 dans Workflow Service
-  string decision_reason = 3;
+  string decision_reason = 3;       // va à l'utilisateur refusé : ne nomme jamais une politique (ADR-0225)
 }
 
 // ADR-0131 : les capacités de l'Admin UI, demandées par la Gateway pour les rôles du jeton

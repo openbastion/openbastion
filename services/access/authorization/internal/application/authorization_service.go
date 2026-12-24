@@ -9,6 +9,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log"
+	"slices"
 	"time"
 
 	"github.com/openbastion/openbastion/services/access/authorization/internal/domain"
@@ -16,10 +18,11 @@ import (
 
 type AuthorizationService struct {
 	policies domain.PolicyRepository
+	audit    AuditEmitter
 }
 
-func NewAuthorizationService(policies domain.PolicyRepository) *AuthorizationService {
-	return &AuthorizationService{policies: policies}
+func NewAuthorizationService(policies domain.PolicyRepository, audit AuditEmitter) *AuthorizationService {
+	return &AuthorizationService{policies: policies, audit: audit}
 }
 
 // PolicyAdminResource gates who may create or modify policies — the
@@ -34,13 +37,16 @@ func NewAuthorizationService(policies domain.PolicyRepository) *AuthorizationSer
 // bootstrap grant to action authz:policy:create as well as this resource.
 const PolicyAdminResource = "authz:policy-admin"
 
+// PolicyCreateAction is the action CreatePolicy asks for on PolicyAdminResource.
+const PolicyCreateAction = "authz:policy:create"
+
 // requirePolicyAdmin is CreatePolicy's gate. It calls CheckAccess
 // in-process — Authorization is its own authority here, there is no
 // network hop and so no "unreachable" failure mode distinct from a
 // repository error, which already propagates as an error (fail-closed:
 // an error from the policy store is never treated as an allow).
 func (s *AuthorizationService) requirePolicyAdmin(ctx context.Context, actorRoles []string) error {
-	decision, err := s.CheckAccess(ctx, actorRoles, PolicyAdminResource, "authz:policy:create")
+	decision, err := s.CheckAccess(ctx, actorRoles, PolicyAdminResource, PolicyCreateAction)
 	if err != nil {
 		return fmt.Errorf("checking access (fail-closed): %w", err)
 	}
@@ -54,6 +60,11 @@ func (s *AuthorizationService) requirePolicyAdmin(ctx context.Context, actorRole
 // what a client reads; any other error is a failure, never shown).
 var ErrAccessDenied = errors.New("access denied")
 
+// ErrLocksAuthorOut refuses a deny that would take from its own author the right to create policies
+// (ADR-0225 §10). Nothing removes a policy, and a deny wins over any allow added later: only SQL
+// would undo it.
+var ErrLocksAuthorOut = errors.New("this policy would take away your own right to create policies, and no policy could restore it")
+
 // CreatePolicy mirrors POST /policies (docs/api/rest/openapi.yaml). Closes the RBAC gap
 // this increment addresses: creating a policy — the platform's own
 // access-control configuration — now requires the caller to hold
@@ -61,7 +72,17 @@ var ErrAccessDenied = errors.New("access denied")
 // write in the system (docs/security/authorization-rbac-abac.md: "aucun service ne réimplémente
 // sa propre logique d'autorisation" — this service is no exception to
 // its own rule, even for its own writes).
-func (s *AuthorizationService) CreatePolicy(ctx context.Context, actorRoles []string, name, role, resourcePattern, actionPattern string, effect domain.Effect, createdBy string) (*domain.Policy, error) {
+//
+// createdBy is the author's login name, kept with the policy; actorID is who the audit names.
+func (s *AuthorizationService) CreatePolicy(ctx context.Context, actorRoles []string, name, role, resourcePattern, actionPattern string, effect domain.Effect, createdBy, actorID string) (*domain.Policy, error) {
+	if effect != domain.EffectAllow && effect != domain.EffectDeny {
+		return nil, domain.ErrInvalidEffect
+	}
+	for _, text := range []string{name, role, resourcePattern, actionPattern} {
+		if !domain.ValidText(text) {
+			return nil, domain.ErrInvalidPolicyText
+		}
+	}
 	if !domain.ValidPattern(resourcePattern) || !domain.ValidPattern(actionPattern) {
 		return nil, domain.ErrInvalidPolicyPattern
 	}
@@ -70,15 +91,38 @@ func (s *AuthorizationService) CreatePolicy(ctx context.Context, actorRoles []st
 	if effect == domain.EffectAllow && domain.CoversBreakGlassUnnamed(resourcePattern) {
 		return nil, domain.ErrBreakGlassNotNamed
 	}
-	if err := s.requirePolicyAdmin(ctx, actorRoles); err != nil {
-		return nil, err
-	}
 	p := &domain.Policy{
 		ID: randomID("policy"), Name: name, Role: role,
 		ResourcePattern: resourcePattern, ActionPattern: actionPattern, Effect: effect, CreatedBy: createdBy,
 		CreatedAt: time.Now().UTC(),
 	}
-	if err := s.policies.Create(ctx, p); err != nil {
+	event := creationEvent(p, actorID)
+	if err := s.requirePolicyAdmin(ctx, actorRoles); err != nil {
+		if errors.Is(err, ErrAccessDenied) {
+			refused := event
+			refused.ResourceID = PolicyAdminResource // what was asked for: there is no policy
+			if auditErr := s.audit.Emit(ctx, refused, false); auditErr != nil {
+				log.Printf("authorization: a refused policy creation could not be written to the audit: %v", auditErr)
+			}
+		}
+		return nil, err
+	}
+	if effect == domain.EffectDeny {
+		if slices.Contains(actorRoles, role) && p.Matches(PolicyAdminResource, PolicyCreateAction) {
+			return nil, ErrLocksAuthorOut
+		}
+		if err := s.policies.CreateOwing(ctx, p, event); err != nil {
+			return nil, err
+		}
+		return p, nil
+	}
+	err := s.policies.Create(ctx, p, func() error {
+		if err := s.audit.Emit(ctx, event, true); err != nil {
+			return fmt.Errorf("%w: %v", ErrAuditUnavailable, err)
+		}
+		return nil
+	})
+	if err != nil {
 		return nil, err
 	}
 	return p, nil
@@ -110,10 +154,12 @@ func (s *AuthorizationService) BootstrapAdminPolicy(ctx context.Context, role, c
 	}
 	p := &domain.Policy{
 		ID: randomID("policy"), Name: "bootstrap-admin", Role: role,
-		ResourcePattern: PolicyAdminResource, ActionPattern: "authz:policy:create", Effect: domain.EffectAllow, CreatedBy: createdBy,
+		ResourcePattern: PolicyAdminResource, ActionPattern: PolicyCreateAction, Effect: domain.EffectAllow, CreatedBy: createdBy,
 		CreatedAt: time.Now().UTC(),
 	}
-	if err := s.policies.Create(ctx, p); err != nil {
+	// Owed, though it is an allow: the Audit Service may start after this one, and a platform that
+	// has just been installed must not depend on that order.
+	if err := s.policies.CreateOwing(ctx, p, creationEvent(p, "")); err != nil {
 		return false, err
 	}
 	return true, nil
@@ -183,7 +229,8 @@ func decide(policies []*domain.Policy, resource, action string) Decision {
 		}
 		matched = true
 		if p.Effect == domain.EffectDeny {
-			return Decision{Allowed: false, Reason: "explicit deny policy matched: " + p.Name}
+			// Not which one: this goes to whoever is refused (ADR-0225 §11).
+			return Decision{Allowed: false, Reason: "an explicit policy denies this access"}
 		}
 		if p.Effect == domain.EffectAllow {
 			allowed = true

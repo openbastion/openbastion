@@ -45,7 +45,7 @@ func TestTakeover_IsAskedBehindItsOwnSecondFactor_OverMutualTLS(t *testing.T) {
 	t.Cleanup(func() { truncateAuditEvents(t, db) })
 	startMTLSService(t, root, bin("./services/recording-audit/audit-service/cmd/audit-service", "audit"), "20371", p, mtls.AuditService,
 		"DATABASE_URL="+dsn, "AUDIT_CHAIN_KEY_HEX="+testKMSKeyHex(t), "AUDIT_ANCHOR_FILE="+t.TempDir()+"/anchors.jsonl")
-	startMTLSService(t, root, bin("./services/access/authorization/cmd/authorization", "authorization"), "20372", p, mtls.Authorization, "DATABASE_URL="+dsn)
+	startMTLSService(t, root, bin("./services/access/authorization/cmd/authorization", "authorization"), "20372", p, mtls.Authorization, "DATABASE_URL="+dsn, "AUDIT_URL="+auditURL)
 	startMTLSService(t, root, bin("./services/access/authentication/cmd/authentication", "authentication"), "20373", p, mtls.Authentication,
 		"DATABASE_URL="+dsn, "AUDIT_URL="+auditURL, "TOKEN_SIGNING_KEY_HEX="+testKMSKeyHex(t), "SKIP_DEMO_SEED=1",
 		"MFA_REQUIRED_ROLES="+adminRole, "MFA_SECRET_KEY_HEX="+testKMSKeyHex(t))

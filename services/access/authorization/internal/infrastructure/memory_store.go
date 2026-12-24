@@ -2,8 +2,10 @@ package infrastructure
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/openbastion/openbastion/services/access/authorization/internal/domain"
 )
@@ -11,14 +13,58 @@ import (
 type InMemoryStore struct {
 	mu       sync.Mutex
 	policies []*domain.Policy
+	owed     []memoryOwed
+	owedSeq  int64
+}
+
+// memoryOwed is an owed audit event of the in-memory store: a restart loses it, with the policies.
+type memoryOwed struct {
+	event domain.AuditEvent
+	due   time.Time
 }
 
 func NewInMemoryStore() *InMemoryStore { return &InMemoryStore{} }
 
-func (s *InMemoryStore) Create(ctx context.Context, p *domain.Policy) error {
+func (s *InMemoryStore) Create(ctx context.Context, p *domain.Policy, recorded func() error) error {
+	if err := recorded(); err != nil {
+		return err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.policies = append(s.policies, p)
+	return nil
+}
+
+func (s *InMemoryStore) CreateOwing(ctx context.Context, p *domain.Policy, owed domain.AuditEvent) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.policies = append(s.policies, p)
+	s.owedSeq++
+	owed.Seq = s.owedSeq
+	s.owed = append(s.owed, memoryOwed{event: owed})
+	return nil
+}
+
+func (s *InMemoryStore) NextOwedAudit(ctx context.Context, lease time.Duration) (domain.AuditEvent, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now, first := time.Now(), -1
+	for i, o := range s.owed {
+		if !o.due.After(now) && (first < 0 || o.due.Before(s.owed[first].due)) {
+			first = i
+		}
+	}
+	if first < 0 {
+		return domain.AuditEvent{}, false, nil
+	}
+	s.owed[first].due = now.Add(lease)
+	return s.owed[first].event, true, nil
+}
+
+func (s *InMemoryStore) OwedAuditSent(ctx context.Context, seq int64) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.owed = slices.DeleteFunc(s.owed, func(o memoryOwed) bool { return o.event.Seq == seq })
 	return nil
 }
 

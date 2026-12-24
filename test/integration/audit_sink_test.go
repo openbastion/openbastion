@@ -1,8 +1,8 @@
 package integration_test
 
-// Since ADR-0064 the Authentication Service issues no token it could not write to the audit first.
-// Most scenarios here are not about the audit: an Authentication Service they start without
-// AUDIT_URL writes to this sink, which answers like the Audit Service and keeps what it was given.
+// Since ADR-0064 the Authentication Service issues no token it could not write to the audit first,
+// and since ADR-0225 the Authorization Service creates no allow it could not write there first. Most
+// scenarios here are not about the audit: one of the two that they start without AUDIT_URL writes to this sink, which answers like the Audit Service and keeps what it was given.
 // A scenario about the audit passes its own AUDIT_URL — a real Audit Service, or a dead address.
 
 import (
@@ -67,11 +67,11 @@ func sunk(resourceID string) []sunkEvent {
 // what it is, not by the name a scenario gave it (authn-39, authentication-61…).
 var builtFrom sync.Map
 
-// withAuditSink adds AUDIT_URL=<sink> to the environment of an Authentication Service started
-// without one.
+// withAuditSink adds AUDIT_URL=<sink> to the environment of an Authentication or an Authorization
+// Service started without one.
 func withAuditSink(binPath string, env []string) []string {
 	pkg, _ := builtFrom.Load(binPath)
-	if p, _ := pkg.(string); !strings.HasSuffix(p, "/services/access/authentication/cmd/authentication") {
+	if p, _ := pkg.(string); !strings.HasSuffix(p, "/services/access/authentication/cmd/authentication") && !strings.HasSuffix(p, "/services/access/authorization/cmd/authorization") {
 		return env
 	}
 	for _, kv := range env {
