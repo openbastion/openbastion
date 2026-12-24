@@ -8115,3 +8115,11 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Mesuré** : 100 000 lignes en 1,6 à 2,1 s sans la base, 1,5 à 2,4 s avec elle.
 - **Choix renversables** : comparer tous les champs et pas seulement le hash ; accepter un début absent de la base s'il a la forme d'un archivage, avec un `WARNING`.
 - **Limites** : rien ne lance l'outil seul ; les mois archivés ne sont pas comparés ; aucun vrai SIEM n'a rendu ces lignes (incrément (c)).
+
+## 24 décembre 2026 — Un vrai collecteur, et les règles du SIEM (ADR-0227 incrément (c))
+
+- **Livré** : `deploy/siem/vector.yaml`, `deploy/siem/rules.sql` (cinq règles), guide `docs/administration/siem-export.md`. ADR-0227 est mis en œuvre.
+- **Trouvé** : sans `acknowledgements`, Vector répond `200` à ce qu'il n'a pas écrit, et la ligne est perdue. La configuration livrée l'active, et un test perd une ligne exprès quand on le retire.
+- **Prouvé** (`siem_vector_flow_test.go`, `siem_rules_test.go`) : Vector tué trois fois pendant l'envoi, disque qui ne s'écrit plus, certificat absent ou étranger ; 19 mutations, toutes tuées.
+- **Sans Docker**, `OPENBASTION_VECTOR_BIN=<binaire>` lance le même test. C'est ainsi qu'il a tourné ici ; la version Docker ne tourne qu'en CI (job PostgreSQL).
+- **Limites** : Vector n'appelle pas `fsync` avant de répondre ; l'envoi vers un vrai SIEM n'est pas éprouvé ; les règles sont à traduire.
