@@ -1,6 +1,6 @@
 # ADR-0207 — Une session ouverte par un administrateur pour un tiers garde les deux identités
 
-**Statut** `Proposé` · 11 décembre 2026, cadré sur le code le 24 décembre 2026 · en attente du go du propriétaire sur les cinq propositions de fin de document. La conception a été validée sur maquettes le 11 décembre 2026 ([proposition](../ui/proposition-ui-ux/README.md)) ; cet ADR n'autorise pas à lui seul la mise en œuvre.
+**Statut** `Accepté` · proposé le 11 décembre 2026, cadré sur le code puis accepté le 24 décembre 2026 par le propriétaire du projet (« Accepter ADR-0207 »), avec les cinq propositions de fin de document. Rien n'est encore mis en œuvre. La conception a été validée sur maquettes le 11 décembre 2026 ([proposition](../ui/proposition-ui-ux/README.md)).
 
 **Contexte** — Un administrateur ne peut pas préparer une session pour quelqu'un d'autre : la session appartient toujours à celui dont le jeton l'a demandée. Écran [07](../ui/proposition-ui-ux/ecrans/07-admin-demande-de-session.md).
 
@@ -137,7 +137,7 @@ L'ordre compte : une Gateway ou un portail d'avant (a) ne sait pas afficher ces 
 - **Un champ dans `POST /sessions`** : ignoré en silence par une version plus ancienne.
 - **Le N+1 de l'administrateur approuve** : il peut être le bénéficiaire, et ne répond pas de cet accès.
 
-**À décider par le propriétaire**
+**Décidé par le propriétaire** (24 décembre 2026 : les cinq propositions sont retenues)
 
 1. Le bénéficiaire doit-il déjà avoir le droit d'ouvrir la session lui-même ? *Proposé : oui ; sinon ce droit d'administration contourne les politiques de compte.*
 2. L'approbation revient-elle au N+1 du bénéficiaire, avec refus si c'est l'administrateur ? *Proposé : oui.*
