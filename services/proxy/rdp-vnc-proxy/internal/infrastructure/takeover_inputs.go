@@ -348,17 +348,23 @@ func (h *TakeoverInputHub) SessionExpiry(sessionID string) (time.Time, bool) {
 
 func (h *TakeoverInputHub) PublishAdminInput(ctx context.Context, sessionID, requestID string, data []byte) error {
 	if len(data) != screenstream.InputMessageSize {
-		return ErrTakeoverInput
+		return &takeoverInputError{TakeoverRefusedMalformed}
 	}
 	event, err := screenstream.DecodeInput(data, 65535, 65535)
-	if err != nil || (event.Type != screenstream.InputKey && event.Type != screenstream.InputPointer && event.Type != screenstream.InputPointerRelative && event.Type != screenstream.InputReleaseAll) {
-		return ErrTakeoverInput
+	if errors.Is(err, screenstream.ErrUnsupported) {
+		return &takeoverInputError{TakeoverRefusedForbiddenType}
+	}
+	if err != nil {
+		return &takeoverInputError{TakeoverRefusedMalformed}
+	}
+	if event.Type != screenstream.InputKey && event.Type != screenstream.InputPointer && event.Type != screenstream.InputPointerRelative && event.Type != screenstream.InputReleaseAll {
+		return &takeoverInputError{TakeoverRefusedForbiddenType}
 	}
 	h.mu.Lock()
 	state := h.sessions[sessionID]
 	if state == nil || !state.active || !state.attached || state.revoking || state.requestID != requestID || !time.Now().Before(state.deadline) {
 		h.mu.Unlock()
-		return ErrTakeoverInput
+		return &takeoverInputError{TakeoverRefusedInactive}
 	}
 	input := proxycore.ScreenInput{Data: append([]byte(nil), data...), ActorKind: "administrator", ActorUserID: state.adminID, TakeoverRequestID: state.requestID, TakeoverMode: state.mode}
 	ch := state.adminInputs
@@ -367,6 +373,9 @@ func (h *TakeoverInputHub) PublishAdminInput(ctx context.Context, sessionID, req
 	case ch <- input:
 		return nil
 	case <-ctx.Done():
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return &takeoverInputError{TakeoverRefusedQueueFull}
+		}
 		return ctx.Err()
 	}
 }
@@ -486,14 +495,30 @@ func (h *TakeoverInputHub) revokeWithReason(ctx context.Context, sessionID, requ
 }
 
 func (h *TakeoverInputHub) AdminDisconnected(ctx context.Context, attachment TakeoverAttachment) {
-	active, _, requestID := h.State(attachment.SessionID)
-	if !active || requestID != attachment.RequestID || h.Revoking(attachment.SessionID) {
+	h.endActive(ctx, attachment.SessionID, attachment.RequestID, attachment.LeaseID, "admin_disconnected")
+}
+
+// AuditLost ends the takeover whose refused input could not be audited: ADR-0206 has no takeover
+// without its audit.
+func (h *TakeoverInputHub) AuditLost(ctx context.Context, sessionID, requestID string) {
+	h.mu.Lock()
+	leaseID := ""
+	if state := h.sessions[sessionID]; state != nil {
+		leaseID = state.leaseID
+	}
+	h.mu.Unlock()
+	h.endActive(ctx, sessionID, requestID, leaseID, "audit_unavailable")
+}
+
+func (h *TakeoverInputHub) endActive(ctx context.Context, sessionID, requestID, leaseID, reason string) {
+	active, _, activeRequestID := h.State(sessionID)
+	if !active || activeRequestID != requestID || h.Revoking(sessionID) {
 		return
 	}
-	confirmed, err := h.revokeWithReason(ctx, attachment.SessionID, attachment.RequestID, attachment.LeaseID, "admin_disconnected")
+	confirmed, err := h.revokeWithReason(ctx, sessionID, requestID, leaseID, reason)
 	h.mu.Lock()
 	reporter, unrecoverable := h.onEnded, h.onUnrecoverable
-	state := h.sessions[attachment.SessionID]
+	state := h.sessions[sessionID]
 	winningReason := ""
 	if state != nil {
 		winningReason = state.terminalReason
@@ -501,12 +526,12 @@ func (h *TakeoverInputHub) AdminDisconnected(ctx context.Context, attachment Tak
 	h.mu.Unlock()
 	if !confirmed || err != nil {
 		if unrecoverable != nil {
-			unrecoverable(attachment.SessionID)
+			unrecoverable(sessionID)
 		}
 		return
 	}
-	if reporter != nil && winningReason == "admin_disconnected" {
-		_ = reporter(ctx, attachment.SessionID, attachment.RequestID, attachment.LeaseID, "admin_disconnected")
+	if reporter != nil && winningReason == reason {
+		_ = reporter(ctx, sessionID, requestID, leaseID, reason)
 	}
 }
 

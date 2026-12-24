@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"testing"
 
 	"github.com/openbastion/openbastion/pkg/screenstream"
@@ -48,5 +49,45 @@ func TestServeScreen_WhatWasTypedCannotBeReadBackFromTheFingerprints(t *testing.
 	}
 	if len(fingerprints) != 6 {
 		t.Fatalf("%d fingerprints for 6 inputs: the same key is recognized from one input to the next", len(fingerprints))
+	}
+}
+
+type refusalSink struct {
+	floodSink
+	refused []bool
+}
+
+func (s *refusalSink) ScreenInputRefused(_ context.Context, _ ScreenInput, overBudget bool) {
+	s.refused = append(s.refused, overBudget)
+}
+
+// The source is told of the input the relay refuses, so that it can audit it (ADR-0206).
+func TestServeScreen_TheSourceIsToldOfTheInputRefused(t *testing.T) {
+	encode := func(e screenstream.InputEvent) []byte {
+		data, err := screenstream.EncodeInput(e)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	key := encode(screenstream.InputEvent{Type: screenstream.InputKey, Flags: screenstream.KeyPressed, Keysym: 'a'})
+	clipboard, paste := append([]byte(nil), key...), append([]byte(nil), key...)
+	clipboard[1], paste[1] = byte(screenstream.InputClipboard), byte(screenstream.InputPaste)
+	for name, test := range map[string]struct {
+		input      []byte
+		overBudget bool
+	}{
+		"flood":              {key, true},
+		"outside the screen": {encode(screenstream.InputEvent{Type: screenstream.InputPointer, X: 9000, Y: 9000}), false},
+		"clipboard":          {clipboard, false},
+		"paste":              {paste, false},
+	} {
+		l, _ := screenListener(&fakeVault{material: []byte("ephemeral-secret")})
+		l.ScreenInput = ScreenInputLimits{RatePerSecond: 1, Burst: 3}
+		sink := &refusalSink{floodSink: floodSink{event: test.input}}
+		err := l.ServeScreen(context.Background(), screenMeta(), &fakeScreenCodec{session: &fakeScreenSession{frames: make(chan screenstream.Message)}}, &fakeFrameRecorder{}, &fakeScreenGate{}, sink)
+		if !errors.Is(err, ErrScreenInputInvalid) || len(sink.refused) != 1 || sink.refused[0] != test.overBudget {
+			t.Errorf("%s: %v, told %v", name, err, sink.refused)
+		}
 	}
 }

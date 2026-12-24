@@ -322,6 +322,12 @@ type AttributedScreenInputSource interface {
 	ReceiveAttributedInput(ctx context.Context) (ScreenInput, error)
 }
 
+// ScreenInputRefusalObserver is implemented by a source that audits the inputs the relay refuses as
+// invalid. The input is dropped and the session ends whatever the observer does; it must not block.
+type ScreenInputRefusalObserver interface {
+	ScreenInputRefused(ctx context.Context, input ScreenInput, overBudget bool)
+}
+
 type ScreenInputEvidence struct {
 	SessionID         string
 	Protocol          string
@@ -497,6 +503,12 @@ func (s *trackingInputScreenSink) ReceiveAttributedInput(ctx context.Context) (S
 	}
 	data, err := s.input.ReceiveInput(ctx)
 	return ScreenInput{Data: data}, err
+}
+
+func (s *trackingInputScreenSink) ScreenInputRefused(ctx context.Context, input ScreenInput, overBudget bool) {
+	if observer, ok := s.input.(ScreenInputRefusalObserver); ok {
+		observer.ScreenInputRefused(ctx, input, overBudget)
+	}
 }
 
 func (s *trackingScreenSink) SetKeyFrameRequester(request func()) {
@@ -715,6 +727,11 @@ func relayScreen(ctx, cleanupCtx context.Context, meta SessionMetadata, cred *Cr
 	if err != nil {
 		return err
 	}
+	refuseInput := func(input ScreenInput, overBudget bool) {
+		if observer, ok := sink.(ScreenInputRefusalObserver); ok {
+			observer.ScreenInputRefused(ctx, input, overBudget)
+		}
+	}
 	recordInput := func(input ScreenInput, event screenstream.InputEvent) error {
 		actorKind, actorID := input.ActorKind, input.ActorUserID
 		if actorKind == "" {
@@ -805,6 +822,7 @@ func relayScreen(ctx, cleanupCtx context.Context, meta SessionMetadata, cred *Cr
 			}
 			if screenstream.IsPasteInput(incoming.input.Data) {
 				if incoming.input.ActorKind == "administrator" {
+					refuseInput(incoming.input, false)
 					return fmt.Errorf("%w: takeover input channel cannot paste secrets", ErrScreenInputInvalid)
 				}
 				// An operator's password (ADR-0133): out of the input budget. One the HELLO did not
@@ -812,6 +830,7 @@ func relayScreen(ctx, cleanupCtx context.Context, meta SessionMetadata, cred *Cr
 				// does not open) is audited, and the session goes on.
 				in, err := screenstream.DecodePasteInput(incoming.input.Data)
 				if err != nil || paste == nil {
+					refuseInput(incoming.input, false)
 					return fmt.Errorf("%w: a paste the session does not take", ErrScreenInputInvalid)
 				}
 				paste.handle(ctx, in)
@@ -819,12 +838,14 @@ func relayScreen(ctx, cleanupCtx context.Context, meta SessionMetadata, cred *Cr
 			}
 			if screenstream.IsClipboardInput(incoming.input.Data) {
 				if incoming.input.ActorKind == "administrator" {
+					refuseInput(incoming.input, false)
 					return fmt.Errorf("%w: takeover input channel cannot use clipboard", ErrScreenInputInvalid)
 				}
 				// A text pasted by the operator (ADR-0096): out of the input budget, bounded on its own.
 				// One the HELLO did not offer breaks the contract, as any invalid input does.
 				text, err := screenstream.DecodeClipboardInput(incoming.input.Data)
 				if err != nil || !hello.ClipboardToTarget {
+					refuseInput(incoming.input, false)
 					return fmt.Errorf("%w: a clipboard text the session does not take", ErrScreenInputInvalid)
 				}
 				message, moved, err := clipboard.transfer(ctx, screenstream.ClipboardToTarget, text, sequence+offset)
@@ -840,6 +861,7 @@ func relayScreen(ctx, cleanupCtx context.Context, meta SessionMetadata, cred *Cr
 			}
 			event, err := screenstream.DecodeInput(incoming.input.Data, frameWidth, frameHeight)
 			if err != nil {
+				refuseInput(incoming.input, false)
 				return fmt.Errorf("%w: invalid operator input", ErrScreenInputInvalid)
 			}
 			if event.Type == screenstream.InputResize {
@@ -872,6 +894,7 @@ func relayScreen(ctx, cleanupCtx context.Context, meta SessionMetadata, cred *Cr
 			case screenInputCoalesce:
 				continue
 			case screenInputRefuse:
+				refuseInput(incoming.input, true)
 				return fmt.Errorf("%w: input beyond the session's budget", ErrScreenInputInvalid)
 			}
 			if err := recordInput(incoming.input, event); err != nil {

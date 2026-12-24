@@ -22,7 +22,7 @@ preuves de bout en bout ne sont pas présentes.
 5. En mode `shared`, les entrées du demandeur et de l'administrateur sont admises et sérialisées
    par le proxy. En mode `exclusive`, les entrées du demandeur sont consommées mais jamais transmises
    à la cible. Les entrées administrateur sont limitées au clavier et au pointeur ; clipboard, paste,
-   resize et autres canaux sont refusés. L'audit dédié des tentatives refusées reste à compléter.
+   resize et autres canaux sont refusés. Chaque refus est audité (« Entrées refusées », section 4).
 6. Seuls les événements clavier et pointeur pris en charge par l'adaptateur RDP/VNC sont admis.
    Les canaux secondaires (clipboard, audio, microphone, périphériques, impression, stockage,
    redirection de ports et canaux dynamiques non explicitement autorisés) ne sont jamais ouverts
@@ -159,6 +159,27 @@ attend l'acquittement durable du marqueur avant de transmettre l'entrée au mote
 indisponibilité ou un conflit du Recorder interrompt le relay et ferme la session (fail-closed).
 Les images vidéo restent chiffrées et suivent les mêmes contrôles de rétention que la session.
 
+### Entrées refusées
+
+Un refus écrit `session.takeover_input_refused` (`success=false`) sous l'identité vérifiée de
+l'auteur : ticket d'attachement pour l'administrateur, ticket de session pour le demandeur.
+
+| Où | `reason` | Suite |
+|---|---|---|
+| Gateway, avant le proxy | `not_binary`, `message_too_large`, `malformed`, `forbidden_type` | Canal administrateur fermé, contrôle restitué |
+| Proxy, canal administrateur | les mêmes, `takeover_inactive`, `queue_full` | Canal administrateur fermé, contrôle restitué |
+| Proxy, demandeur en mode exclusif | `exclusive_mode` | Entrée jetée, prise en main maintenue |
+| Relais d'écran, les deux auteurs | `invalid_for_session`, `input_budget_exceeded` | Session fermée |
+
+- Détails : `protocol`, `actor_kind`, `takeover_request_id`, `reason` ; le proxy ajoute `takeover_mode`
+  et `input_kind`, que la Gateway ne connaît pas. **Rien de l'entrée n'est écrit, pas même une
+  empreinte** : un collage refusé peut être un mot de passe.
+- En mode exclusif, chaque mouvement de souris du demandeur est un refus. Chaque type d'entrée d'une
+  prise en main est donc écrit une fois, puis une fois par minute au plus (`pkg/refusalbudget`). Le
+  nombre d'entrées jetées n'est pas écrit.
+- L'écriture ne retarde pas le refus : l'entrée est déjà jetée. Si le proxy ne peut pas l'écrire, il
+  termine la prise en main avec la cause `audit_unavailable`. À la Gateway, le canal est déjà fermé.
+
 ## 5. Contrat de restitution et causes terminales
 
 Les causes terminales sont une liste fermée : `requester_restore`, `admin_restore`, `lease_expired`,
@@ -206,5 +227,5 @@ Le service Session Broker et sa boucle d'expiration sont raccordés derrière
 `SESSION_TAKEOVER_ENABLED=false` par défaut ; dans cette configuration, les routes répondent 503
 fail-closed. Le proxy reste derrière `RDPVNC_TAKEOVER_ENABLED=false`, et les preuves avec PostgreSQL, vrais
 processus RDP/VNC, attaques d'entrée, panne Audit/Recorder et reprise multi-réplica restent à
-exécuter. L'audit dédié des tentatives d'entrée explicitement refusées reste à compléter. Ne pas
-activer les flags avant la fin de ces prérequis.
+exécuter. L'audit des entrées refusées est livré depuis le 24 décembre 2026. Ne pas activer les flags
+avant la fin de ces prérequis.
