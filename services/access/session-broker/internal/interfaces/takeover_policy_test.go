@@ -38,3 +38,35 @@ func TestTakeoverHTTP_SaysTheAccountMaximum(t *testing.T) {
 		t.Fatalf("request: %d %s", w.Code, w.Body.String())
 	}
 }
+
+type currentTakeover struct{ interfaces.TakeoverApplication }
+
+func (currentTakeover) Current(_ context.Context, actorID, _ string) (*domain.TakeoverRequest, error) {
+	switch actorID {
+	case "requester":
+		return &domain.TakeoverRequest{ID: "tak_1", Status: domain.TakeoverPendingConsent}, nil
+	case "early":
+		return nil, nil
+	}
+	return nil, domain.ErrForbidden
+}
+
+// The requester's consent and banner are this read: it is a route, for the two actors alone.
+func TestTakeoverHTTP_ServesTheCurrentTakeoverToItsActors(t *testing.T) {
+	h := interfaces.NewHTTPServer(nil).WithTakeoverService(currentTakeover{}).Routes()
+	for caller, want := range map[string]struct {
+		code int
+		body string
+	}{"requester": {http.StatusOK, `"status":"pending_consent"`}, "early": {http.StatusOK, `"request":null`}, "mallory": {http.StatusForbidden, "forbidden"}} {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/sessions/sess/takeover-requests?callerId="+caller, nil))
+		if w.Code != want.code || !strings.Contains(w.Body.String(), want.body) {
+			t.Errorf("%s: %d %s", caller, w.Code, w.Body.String())
+		}
+	}
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/sessions/sess/takeover-step-up", nil))
+	if w.Code != http.StatusMethodNotAllowed {
+		t.Errorf("GET of an action: %d", w.Code)
+	}
+}

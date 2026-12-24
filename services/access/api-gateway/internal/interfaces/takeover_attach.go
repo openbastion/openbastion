@@ -278,13 +278,10 @@ func relayTakeoverWebSockets(ctx context.Context, client, upstream *websocket.Co
 				errs <- err
 				return
 			}
-			if msg.SessionID != sessionID {
-				errs <- screenstream.ErrMalformedMessage
-				return
-			}
 			switch msg.Type {
 			case screenstream.TypeHello:
-				if hello || (msg.Protocol != screenstream.ProtocolRDP && msg.Protocol != screenstream.ProtocolVNC) || len(msg.PasteKey) != 0 || msg.ClipboardToTarget || msg.ClipboardFromTarget || msg.Resizable {
+				// Only the HELLO names the session: a frame and the END carry no identifier.
+				if hello || msg.SessionID != sessionID || (msg.Protocol != screenstream.ProtocolRDP && msg.Protocol != screenstream.ProtocolVNC) || len(msg.PasteKey) != 0 || msg.ClipboardToTarget || msg.ClipboardFromTarget || msg.Resizable {
 					errs <- screenstream.ErrUnsupported
 					return
 				}

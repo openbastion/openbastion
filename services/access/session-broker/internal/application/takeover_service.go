@@ -48,6 +48,18 @@ type TakeoverAttachCapability struct {
 
 const TakeoverProxyTicketTTL = 15 * time.Second
 
+// TakeoverProxyLostGrace is how long past its end a takeover waits for the proxy to confirm it is
+// over. The proxy ends it by itself at the deadline, or cuts the session: past the grace, a proxy that
+// says nothing holds nothing.
+const TakeoverProxyLostGrace = 30 * time.Second
+
+// takeoverCallLimit bounds an opening or a restitution: a dependency that hangs is one that is down.
+// takeoverCleanupLimit is for giving a lease back, whatever happened to the call that took it.
+const (
+	takeoverCallLimit    = 10 * time.Second
+	takeoverCleanupLimit = 5 * time.Second
+)
+
 type TakeoverService struct {
 	sessions  domain.SessionRepository
 	takeovers domain.TakeoverRepository
@@ -251,6 +263,8 @@ func (s *TakeoverService) Restore(ctx context.Context, actorID, sessionID, reque
 	if request.Status != domain.TakeoverActive {
 		return false, domain.ErrConflict
 	}
+	ctx, cancel := context.WithTimeout(ctx, takeoverCallLimit)
+	defer cancel()
 	confirmed, err := s.proxy.RevokeTakeover(ctx, request.Protocol, sessionID, requestID, request.LeaseID)
 	if err != nil {
 		return false, fmt.Errorf("%w: revoking takeover proxy channel: %v", domain.ErrUnavailable, err)
@@ -324,6 +338,18 @@ func (s *TakeoverService) AcknowledgeNotification(ctx context.Context, actorID, 
 // StartTakeover activates a prepared proxy lease only after the start audit is acknowledged.
 // The returned ticket is a short-lived capability for the Gateway, never for the browser.
 func (s *TakeoverService) StartTakeover(ctx context.Context, actorID string, actorRoles []string, sessionID, requestID string) (TakeoverAttachCapability, error) {
+	caller := ctx
+	ctx, cancel := context.WithTimeout(ctx, takeoverCallLimit)
+	defer cancel()
+	// failed gives the lease back and, once takeover_started may be written, says that it did not start.
+	failed := func(request *domain.TakeoverRequest, leaseID, reason string) {
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(caller), takeoverCleanupLimit)
+		defer cancel()
+		_, _ = s.proxy.RevokeTakeover(cleanup, request.Protocol, sessionID, requestID, leaseID)
+		if reason != "" {
+			_ = s.audit.EmitEventWithDetails(cleanup, actorID, "session.takeover_start_failed", "session", sessionID, map[string]string{"takeover_request_id": requestID, "reason_code": reason}, false)
+		}
+	}
 	if s.proxy == nil || s.takeovers == nil || s.audit == nil {
 		return TakeoverAttachCapability{}, domain.ErrUnavailable
 	}
@@ -366,22 +392,22 @@ func (s *TakeoverService) StartTakeover(ctx context.Context, actorID string, act
 		return TakeoverAttachCapability{}, fmt.Errorf("%w: preparing takeover proxy lease: %v", domain.ErrUnavailable, err)
 	}
 	if ticket == "" || endpoint == "" || !ticketExpiry.After(now) || ticketExpiry.After(now.Add(TakeoverProxyTicketTTL+5*time.Second)) {
-		_, _ = s.proxy.RevokeTakeover(ctx, request.Protocol, sessionID, requestID, leaseID)
+		failed(request, leaseID, "")
 		return TakeoverAttachCapability{}, domain.ErrUnavailable
 	}
 	if err := s.audit.EmitEventWithDetails(ctx, actorID, "session.takeover_started", "session", sessionID,
 		map[string]string{"protocol": request.Protocol, "takeover_request_id": requestID, "mode": request.Mode, "lease_id": leaseID, "deadline": deadline.Format(time.RFC3339Nano)}, true); err != nil {
-		_, _ = s.proxy.RevokeTakeover(ctx, request.Protocol, sessionID, requestID, leaseID)
+		failed(request, leaseID, "")
 		return TakeoverAttachCapability{}, fmt.Errorf("%w: acknowledging takeover start audit: %v", domain.ErrUnavailable, err)
 	}
 	if err := s.proxy.ActivateTakeover(ctx, sessionID, requestID, leaseID); err != nil {
-		_, _ = s.proxy.RevokeTakeover(ctx, request.Protocol, sessionID, requestID, leaseID)
-		_ = s.audit.EmitEventWithDetails(ctx, actorID, "session.takeover_start_failed", "session", sessionID, map[string]string{"takeover_request_id": requestID, "reason_code": "proxy_activation_failed"}, false)
+		failed(request, leaseID, "proxy_activation_failed")
 		return TakeoverAttachCapability{}, fmt.Errorf("%w: activating takeover proxy lease: %v", domain.ErrUnavailable, err)
 	}
 	started, err := s.takeovers.StartTakeover(ctx, sessionID, requestID, leaseID, deadline, s.now().UTC())
 	if err != nil || !started {
-		_, _ = s.proxy.RevokeTakeover(ctx, request.Protocol, sessionID, requestID, leaseID)
+		// takeover_started is written: without this, the journal would hold a takeover nobody ends.
+		failed(request, leaseID, "persistence_failed")
 		if err != nil {
 			return TakeoverAttachCapability{}, fmt.Errorf("%w: persisting takeover activation: %v", domain.ErrUnavailable, err)
 		}
@@ -415,12 +441,18 @@ func (s *TakeoverService) EndFromProxy(ctx context.Context, sessionID, requestID
 	default:
 		return false, domain.ErrInvalidTakeoverRequest
 	}
-	if err := s.audit.EmitEventWithDetails(ctx, "system:rdp-vnc-proxy", "session.takeover_ended", "session", sessionID, map[string]string{
-		"protocol": request.Protocol, "takeover_request_id": requestID, "reason_code": reasonCode, "lease_id": leaseID, "proxy_confirmed": "true",
+	return s.end(ctx, request, "system:rdp-vnc-proxy", terminal, reasonCode, true)
+}
+
+// end writes the end of an active takeover, to the audit first. proxyConfirmed says whether the proxy
+// said it is over, or the Broker concluded it.
+func (s *TakeoverService) end(ctx context.Context, request *domain.TakeoverRequest, actor, terminal, reasonCode string, proxyConfirmed bool) (bool, error) {
+	if err := s.audit.EmitEventWithDetails(ctx, actor, "session.takeover_ended", "session", request.SessionID, map[string]string{
+		"protocol": request.Protocol, "takeover_request_id": request.ID, "reason_code": reasonCode, "lease_id": request.LeaseID, "proxy_confirmed": strconv.FormatBool(proxyConfirmed),
 	}, true); err != nil {
 		return false, fmt.Errorf("%w: auditing proxy takeover termination: %v", domain.ErrUnavailable, err)
 	}
-	_, changed, err := s.takeovers.EndTakeover(ctx, sessionID, requestID, terminal, reasonCode, s.now().UTC())
+	_, changed, err := s.takeovers.EndTakeover(ctx, request.SessionID, request.ID, terminal, reasonCode, s.now().UTC())
 	if err != nil {
 		return false, fmt.Errorf("%w: persisting proxy takeover termination: %v", domain.ErrUnavailable, err)
 	}
@@ -431,25 +463,30 @@ func (s *TakeoverService) ExpireDueTakeovers(ctx context.Context, limit int) (in
 	if s.takeovers == nil || s.proxy == nil {
 		return 0, domain.ErrUnavailable
 	}
+	// Each failure is said at the end and keeps none of the others open.
 	due, err := s.takeovers.ListDueTakeovers(ctx, s.now().UTC(), limit)
-	if err != nil {
-		return 0, err
-	}
+	failures := []error{err}
 	ended := 0
 	for _, request := range due {
 		confirmed, revokeErr := s.proxy.RevokeTakeover(ctx, request.Protocol, request.SessionID, request.ID, request.LeaseID)
-		if revokeErr != nil || !confirmed {
-			continue
-		} // leave active projection for the next fail-closed reconciliation pass
-		changed, endErr := s.EndFromProxy(ctx, request.SessionID, request.ID, request.LeaseID, "lease_expired")
+		var changed bool
+		var endErr error
+		switch {
+		case revokeErr == nil && confirmed:
+			changed, endErr = s.EndFromProxy(ctx, request.SessionID, request.ID, request.LeaseID, "lease_expired")
+		case request.TakeoverExpiresAt != nil && s.now().After(request.TakeoverExpiresAt.Add(TakeoverProxyLostGrace)):
+			changed, endErr = s.end(ctx, request, "system:session-broker", domain.TakeoverRevoked, "proxy_lost", false)
+		default: // left active: the next pass asks again
+		}
 		if endErr != nil {
-			return ended, endErr
+			failures = append(failures, endErr)
+			continue
 		}
 		if changed {
 			ended++
 		}
 	}
-	return ended, nil
+	return ended, errors.Join(failures...)
 }
 
 func (s *TakeoverService) RunExpiry(ctx context.Context) {

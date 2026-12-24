@@ -33,7 +33,7 @@ Le test vérifie aussi le snapshot immuable de l'approbateur après changement d
 Le workflow `.github/workflows/postgres.yml` répartit les validations PostgreSQL sur trois runners indépendants :
 
 - **Cœur sans TigerVNC** : `make test`, `make test-postgres`, puis la suite complète `test/integration/...` avec PostgreSQL, Chromium et les deux frontends construits. Les parcours VNC utilisent la cible RFB factice.
-- **VNC réel** : uniquement les deux parcours qui exigent TigerVNC (`TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses` et `TestScreenFlow_VNCInAHeadlessBrowser`), avec le vrai serveur et l'oracle X11.
+- **VNC réel** : uniquement les parcours qui exigent TigerVNC (`TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses`, `TestScreenFlow_VNCInAHeadlessBrowser` et la prise en main `TestTakeoverFlow_VNC…`, dont le parcours navigateur exige `make ui-build-takeover` et `OPENBASTION_TAKEOVER_UI_DIR`), avec le vrai serveur et l'oracle X11.
 - **Enregistrement RDP** : `make test-rdp-recording`, avec son serveur FreeRDP en Docker et PostgreSQL, sans installer TigerVNC.
 
 Chaque runner démarre sa propre instance PostgreSQL 16 durcie : les tests dédiés et les tests d'intégration purgent des tables et ne doivent donc pas partager une base mutable entre jobs. Le bootstrap commun est l'action composite `.github/actions/setup-postgres-test`. Les jobs réutilisent les caches déjà centralisés : modules et build cache Go via `setup-go`, outils Protobuf via `setup-proto-tools`, et paquets npm via `setup-node`. La porte `PostgreSQL 16 — unit, dedicated, integration` conserve son nom de check et échoue si l'une des trois suites parallèles échoue, est annulée ou est ignorée.

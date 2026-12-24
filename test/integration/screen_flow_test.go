@@ -2298,6 +2298,14 @@ type screenAuditSpy struct {
 	URL    string
 	mu     sync.Mutex
 	events []string
+	down   bool
+}
+
+// setDown makes the audit refuse what the screen proxy writes, until it is set back.
+func (s *screenAuditSpy) setDown(down bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.down = down
 }
 
 func (s *screenAuditSpy) saw(action, sessionID string) bool {
@@ -2324,8 +2332,15 @@ func startScreenAuditSpy(t *testing.T, p *testPKI, upstream string) *screenAudit
 	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
 		spy.mu.Lock()
-		spy.events = append(spy.events, string(body))
+		down := spy.down
+		if !down {
+			spy.events = append(spy.events, string(body))
+		}
 		spy.mu.Unlock()
+		if down {
+			http.Error(w, "audit down", http.StatusServiceUnavailable)
+			return
+		}
 		req, err := http.NewRequest(r.Method, upstream+r.URL.RequestURI(), bytes.NewReader(body))
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadGateway)

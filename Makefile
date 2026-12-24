@@ -32,7 +32,7 @@ SCHEME := https
 tls = INTERNAL_TLS=$(INTERNAL_TLS) TLS_CERT_FILE=$(PKI_DIR)/$(1)/cert.pem TLS_KEY_FILE=$(PKI_DIR)/$(1)/key.pem TLS_CA_FILE=$(PKI_DIR)/ca.pem
 endif
 
-.PHONY: build version version-check test fuzz test-rdp-interop test-rsync-interop test-rdp-recording test-rdp-windows test-integration test-postgres test-compose vuln scan-images scan-postgres-image ui-build ui-test ui-icons ui-tokens-test vet pki proto-tools proto-gen proto-lint db-pool-budget-check run-vault run-audit run-authorization run-authentication run-broker run-ssh-proxy run-rdp-vnc-proxy run-recorder run-video-recorder run-workflow-service run-gateway clean license-check help help-check agent-tooling-test
+.PHONY: build version version-check test fuzz test-rdp-interop test-rsync-interop test-rdp-recording test-rdp-windows test-integration test-postgres test-compose vuln scan-images scan-postgres-image ui-build ui-build-takeover ui-test ui-icons ui-tokens-test vet pki proto-tools proto-gen proto-lint db-pool-budget-check run-vault run-audit run-authorization run-authentication run-broker run-ssh-proxy run-rdp-vnc-proxy run-recorder run-video-recorder run-workflow-service run-gateway clean license-check help help-check agent-tooling-test
 
 ## `make` seul affiche l'aide. Chaque cible se décrit sur sa propre ligne (`cible: … ## description`),
 ## et `make help-check` (lancé par `make agent-tooling-test`, en CI) refuse une cible sans description.
@@ -283,7 +283,7 @@ test-rsync-interop: ## rsync à travers le proxy vers un vrai sshd OpenSSH, en D
 ## independent requester/observer identities, real RDP target, Video Recorder and Proxy callbacks.
 test-rdp-recording: ## RDP de bout en bout : enregistrement et relecture (TEST_DATABASE_URL, Docker ; ADR-0071, ADR-0088)
 	RDP_INTEROP=1 $(GO) test ./services/proxy/rdp-vnc-proxy/internal/interfaces/ -run TestRDPRecording -v -count=1 -timeout=900s
-	RDP_INTEROP=1 $(GO) test ./test/integration/ -run 'TestScreenFlow_RDP' -v -count=1 -timeout=900s
+	RDP_INTEROP=1 $(GO) test ./test/integration/ -run 'TestScreenFlow_RDP|TestTakeoverFlow_RDP' -v -count=1 -timeout=900s
 
 ## A real Windows target (ADR-0071), in CI: .github/workflows/windows-rdp.yml starts it
 ## (test/integration/testdata/rdp/windows) and exports the RDP_WINDOWS_* variables of its test.env.
@@ -309,6 +309,13 @@ ui-test: ui-icons ui-tokens-test ## Admin UI et User Portal : tests Vitest (ADR-
 ui-build: ui-icons ui-tokens-test ## Admin UI et User Portal : construction (ADR-0036)
 	cd web/admin-ui && OPENBASTION_SOURCE_REVISION=${OPENBASTION_SOURCE_REVISION:-$(GIT_SHA_FULL)} npm ci --no-audit --no-fund && OPENBASTION_SOURCE_REVISION=${OPENBASTION_SOURCE_REVISION:-$(GIT_SHA_FULL)} npm run build
 	cd web/user-portal && OPENBASTION_SOURCE_REVISION=${OPENBASTION_SOURCE_REVISION:-$(GIT_SHA_FULL)} npm ci --no-audit --no-fund && OPENBASTION_SOURCE_REVISION=${OPENBASTION_SOURCE_REVISION:-$(GIT_SHA_FULL)} npm run build
+
+## The two interfaces with the administrative takeover shown (ADR-0206), for its browser test alone: the
+## shipped builds (ui-build) hide it. After ui-build, which installs the dependencies.
+TAKEOVER_UI_DIR ?= $(CURDIR)/bin/takeover-ui
+ui-build-takeover: ## Interfaces avec la prise en main visible, pour son test navigateur (après ui-build ; ADR-0206)
+	cd web/admin-ui && VITE_SESSION_TAKEOVER_ENABLED=true npx vite build --outDir $(TAKEOVER_UI_DIR)/admin-ui --emptyOutDir
+	cd web/user-portal && VITE_SESSION_TAKEOVER_ENABLED=true npx vite build --outDir $(TAKEOVER_UI_DIR)/user-portal --emptyOutDir
 
 ## Les vulnérabilités connues (ADR-0052) : govulncheck, épinglé, sur chaque module du go.work
 ## (une vulnérabilité dont le code est appelé fait échouer), puis audit npm strict sur les lockfiles (Admin UI, User Portal, icônes).

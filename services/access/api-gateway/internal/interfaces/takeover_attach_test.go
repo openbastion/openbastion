@@ -233,3 +233,90 @@ func TestGatewayTakeover_AuditsEachForbiddenInputAndRelaysNone(t *testing.T) {
 		})
 	}
 }
+
+// Every nested action the Gateway handles must first be a route: a handler no path reaches is a
+// takeover nobody can open.
+func TestGatewayTakeover_EveryNestedActionIsARoute(t *testing.T) {
+	for _, action := range []string{"decision", "restore", "attach", "notification-ack"} {
+		path := "takeover-requests/tak_1/" + action
+		if id, got, ok := splitSessionPath("/sessions/session-1/" + path); !ok || id != "session-1" || got != path {
+			t.Errorf("%s: %q %q %v", action, id, got, ok)
+		}
+	}
+	for _, path := range []string{"takeover-requests/tak_1/start", "takeover-requests/tak_1/x/attach", "takeover-requests/attach"} {
+		if _, _, ok := splitSessionPath("/sessions/session-1/" + path); ok {
+			t.Errorf("%s is a route", path)
+		}
+	}
+}
+
+// The administrator sees what the proxy sends: a frame and the END name no session, only the HELLO does.
+func TestGatewayTakeover_RelaysTheScreenOfItsSessionAlone(t *testing.T) {
+	now := time.Now().UTC()
+	hello := func(session string) screenstream.Message {
+		return screenstream.Message{Type: screenstream.TypeHello, SessionID: session, Protocol: screenstream.ProtocolVNC, Timestamp: now, ExpiresAt: now.Add(time.Minute)}
+	}
+	frame := screenstream.Message{Type: screenstream.TypeFrame, Sequence: 1, Timestamp: now, Width: 1, Height: 1, PNG: gatewayShadowPNG(t)}
+	end := screenstream.Message{Type: screenstream.TypeEnd, Sequence: 2, Timestamp: now, Text: "session_expired", EndCode: screenstream.EndCodeSessionExpired}
+	for name, test := range map[string]struct {
+		sent []screenstream.Message
+		want int
+	}{
+		"its session":            {[]screenstream.Message{hello("session-1"), frame, end}, 3},
+		"another session":        {[]screenstream.Message{hello("session-2"), frame, end}, 0},
+		"a second HELLO":         {[]screenstream.Message{hello("session-1"), hello("session-1"), frame}, 1},
+		"a frame before a HELLO": {[]screenstream.Message{frame, hello("session-1")}, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				conn, err := websocket.Accept(w, r, nil)
+				if err != nil {
+					return
+				}
+				defer conn.CloseNow()
+				for _, message := range test.sent {
+					data, err := screenstream.Encode(message)
+					if err != nil {
+						t.Error(err)
+						return
+					}
+					_ = conn.Write(r.Context(), websocket.MessageBinary, data)
+				}
+				_, _, _ = conn.Read(r.Context())
+			}))
+			defer proxy.Close()
+			gateway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				client, err := websocket.Accept(w, r, nil)
+				if err != nil {
+					return
+				}
+				defer client.Close(websocket.StatusNormalClosure, "")
+				upstream, err := realTakeoverDialer{proxy.URL}.DialTakeover(r.Context(), "", "")
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				defer upstream.CloseNow()
+				_ = relayTakeoverWebSockets(r.Context(), client, upstream, "session-1", func(screenstream.Protocol, string) {})
+			}))
+			defer gateway.Close()
+			client, _, err := websocket.Dial(ctx, gateway.URL, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer client.CloseNow()
+			got := 0
+			for {
+				if _, _, err := client.Read(ctx); err != nil {
+					break
+				}
+				got++
+			}
+			if got != test.want {
+				t.Fatalf("%d message(s) relayed, want %d", got, test.want)
+			}
+		})
+	}
+}

@@ -132,7 +132,9 @@ export function TakeoverControl({ session }: { session: Session }) {
     if (!request || request.status !== "approved" || inFlight.current) return;
     inFlight.current = true; setBusy(true); setError(undefined); setNotice(undefined);
     try {
-      const result = await api.request<{ attach: string; ticket: string; expiresAt: string }>("POST", `${sessionPath(session.id)}/takeover-requests/${request.id}/attach`);
+      // Like connectScreen: the answer sets the one-use cookie the WebSocket needs, and a browser
+      // ignores it on a call made with credentials "omit".
+      const result = await api.request<{ attach: string; ticket: string; expiresAt: string }>("POST", `${sessionPath(session.id)}/takeover-requests/${request.id}/attach`, undefined, "same-origin");
       if (!result || typeof result.attach !== "string" || !result.attach.startsWith(`/sessions/${encodeURIComponent(session.id)}/takeover`) || typeof result.ticket !== "string" || result.ticket.length < 32 || !Number.isFinite(Date.parse(result.expiresAt)) || Date.parse(result.expiresAt) <= Date.now()) {
         throw new Error(t("sessions.takeover.invalidAttach"));
       }
@@ -206,6 +208,7 @@ export function TakeoverControl({ session }: { session: Session }) {
           <Button type="button" variant="ghost" disabled={busy} onClick={() => { setChallenge(undefined); setCode(""); setError(undefined); }}>{t("common.actions.cancel")}</Button>
         </div>
       ) : null}
+      {request && terminal && !challenge ? <p role="status">{t("sessions.takeover.status", { status: t(`sessions.takeover.${request.status}`) })}</p> : null}
       {request && !terminal ? (
         <div aria-live="polite">
           <p>{t("sessions.takeover.status", { status: t(`sessions.takeover.${request.status}`) })}</p>

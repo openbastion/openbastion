@@ -2167,7 +2167,8 @@ func splitSessionPath(path string) (sessionID, action string, ok bool) {
 	shadowNotificationAckPath := strings.HasPrefix(action, "shadow-requests/") && strings.HasSuffix(action, "/notification-ack") && strings.Count(action, "/") == 2
 	shadowEndPath := strings.HasPrefix(action, "shadow-requests/") && strings.HasSuffix(action, "/end") && strings.Count(action, "/") == 2
 	takeoverNestedPath := strings.HasPrefix(action, "takeover-requests/") &&
-		(strings.HasSuffix(action, "/decision") || strings.HasSuffix(action, "/restore")) &&
+		(strings.HasSuffix(action, "/decision") || strings.HasSuffix(action, "/restore") ||
+			strings.HasSuffix(action, "/attach") || strings.HasSuffix(action, "/notification-ack")) &&
 		strings.Count(action, "/") == 2
 	if sessionID == "" || (strings.Contains(action, "/") && action != "sftp/attach-ticket" &&
 		!shadowDecisionPath && !shadowNotificationAckPath && !shadowEndPath && !takeoverNestedPath) ||

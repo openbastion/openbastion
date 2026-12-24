@@ -30,7 +30,8 @@ export class Api {
     return this.token !== null;
   }
 
-  // credentials stays "omit" for everything but the one call that needs a cookie (connectScreen).
+  // credentials stays "omit" for everything but the calls whose answer sets a one-use attach cookie:
+  // connectScreen, the Shadow attach ticket and the takeover attach.
   async request<T>(method: string, path: string, body?: unknown, credentials: RequestCredentials = "omit", extraHeaders: Record<string, string> = {}): Promise<T> {
     const headers: Record<string, string> = { ...extraHeaders };
     if (this.token) headers["Authorization"] = `Bearer ${this.token}`;
@@ -51,7 +52,7 @@ export class Api {
 
   // POST /sessions/{id}/connect for a graphical session. The answer sets the HttpOnly cookie that
   // attaches the screen (ADR-0071 §7), and a browser ignores Set-Cookie on a call made with
-  // credentials "omit": this one, and only this one, lets it land.
+  // credentials "omit": like the other attach calls, this one lets it land.
   //
   // screen is the operator's choice for an RDP session (ADR-0132), sent only when one is made: the
   // Broker resolves it against the account's profile and refuses what the profile does not allow.

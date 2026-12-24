@@ -8122,3 +8122,13 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Mesuré** : 100 000 lignes en 1,6 à 2,1 s sans la base, 1,5 à 2,4 s avec elle.
 - **Choix renversables** : comparer tous les champs et pas seulement le hash ; accepter un début absent de la base s'il a la forme d'un archivage, avec un `WARNING`.
 - **Limites** : rien ne lance l'outil seul ; les mois archivés ne sont pas comparés ; aucun vrai SIEM n'a rendu ces lignes (incrément (c)).
+
+## 24 décembre 2026 — La prise en main éprouvée sur de vrais processus (ADR-0206 incrément (e))
+
+- **Constat** : avant cet incrément, aucune prise en main ne pouvait aboutir, drapeaux allumés compris. Les tests unitaires étaient verts : ils appelaient chaque morceau directement.
+- **Défauts corrigés, tous désactivés par défaut** : la Gateway ne routait ni `/attach` ni `/notification-ack` ; elle coupait le flux à la première image ; l'Admin UI faisait jeter par le navigateur le cookie à usage unique ; le Broker refusait la lecture de l'état (`405`), donc ni consentement ni bannière ; une décision sur deux environ était jugée falsifiée, PostgreSQL arrondissant les heures que l'empreinte tronquait ; un proxy mort laissait la prise en main active sans fin ; une ligne illisible bloquait toutes les expirations ; un Audit figé suspendait l'ouverture sans délai. L'Admin UI ne disait pas non plus l'issue d'une demande.
+- **Prouvé** : 15 scénarios VNC (deux Gateways, deux Brokers, deux proxies, pannes, deux navigateurs), joués sur TigerVNC réel ; 2 scénarios RDP sur FreeRDP 3 réel. 25 mutations, toutes tuées, dont 9 après des tests ajoutés. `-race` propre sur la Gateway et le Broker.
+- **Mesuré** : une rafale de 3 000 événements clavier arrive entière à la cible, et les 3 000 sont au registre ; environ 230 s de plus pour la suite d'intégration.
+- **Choix renversables** : 30 s de grâce avant de conclure à la perte du proxy ; 10 s au plus pour ouvrir ou restituer ; OpenAPI décrit `/attach` et `/takeover` au lieu de `/start`, que la Gateway n'a jamais servie.
+- **Non prouvé** : Windows. `TestTakeoverFlow_RDPWindows` est écrit et branché, mais ne tourne qu'en CI ; ici, FreeRDP l'a remplacé jusqu'à la relecture du presse-papiers. L'image FreeRDP locale venait d'Ubuntu et non de Debian, que ce réseau refuse.
+- **Limites** : la perte de l'Audit ou du Recorder termine toute la session ; un rapport de fin perdu laisse l'état actif jusqu'à l'échéance plus 30 s ; un code MFA faux reçoit encore `503`. Les quatre drapeaux restent désactivés.

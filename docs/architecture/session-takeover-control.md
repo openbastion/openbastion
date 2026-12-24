@@ -93,7 +93,7 @@ source d'identité ; la Gateway les dérive du principal validé ou les retire a
 |---|---|---|
 | Step-up | `POST /takeover-step-up` | Défi MFA lié à `session:takeover`, session et compte |
 | Demande | `POST /takeover-requests` | Demande persistée en `pending_consent` ou `notification_required` |
-| État | `GET /takeover-requests/current` | Projection signée visible uniquement au demandeur et à l'administrateur concernés |
+| État | `GET /takeover-requests` | Projection signée visible uniquement au demandeur et à l'administrateur concernés |
 | Consentement | `POST /takeover-requests/{requestId}/decision` | `approve` ou `reject`, identité du demandeur vérifiée |
 | Démarrage | `POST /takeover-requests/{requestId}/start` | Ticket d'attachement éphémère remis à la Gateway uniquement après confirmation proxy |
 | Restitution | `POST /takeover-requests/{requestId}/restore` | Révocation proxy confirmée avant réponse `restored: true` |
@@ -208,6 +208,16 @@ Une réponse HTTP 200 ne peut être envoyée qu'après cette confirmation. Une i
 renvoie 503 et conserve un état non confirmé, avec réconciliation asynchrone ; la Gateway ne doit
 jamais afficher « contrôle restitué » dans ce cas.
 
+- **`proxy_lost`** : à l'échéance, le Broker demande la fin au proxy à chaque passe. S'il n'obtient rien
+  30 secondes après (`TakeoverProxyLostGrace`), il conclut lui-même : état `revoked`, acteur
+  `system:session-broker`, `proxy_confirmed=false`. Le proxy termine seul le lease à l'échéance ou
+  coupe la session : passé ce délai, un proxy muet ne tient plus rien.
+- **Une dépendance figée** : ouverture et restitution durent 10 secondes au plus. Une ouverture
+  interrompue rend son lease, même si l'appelant est parti ; si `takeover_started` était écrit, le
+  journal reçoit `session.takeover_start_failed`.
+- **Perte de l'Audit ou du Recorder pendant le flux** : toute la session se termine (`session_ended`),
+  pas la prise en main seule. Sans registre, le demandeur ne peut pas saisir non plus.
+
 ## 6. Matrice de tests exigée avant activation
 
 - Unitaires : transitions concurrentes, mode partagé/exclusif, séquence, acteurs falsifiés, canaux
@@ -226,7 +236,22 @@ jamais afficher « contrôle restitué » dans ce cas.
 Aucun flag d'activation ne doit être activé par défaut. La disponibilité produit requiert le passage
 complet de cette matrice sur les processus RDP/VNC réels en CI.
 
-## 6. État de livraison au 22 décembre 2026
+## 7. État de livraison
+
+**24 décembre 2026, incrément (e)** : la matrice ci-dessus tourne sur de vrais processus — deux
+Gateways, deux Brokers, deux proxies, Audit Service, Video Recorder, PostgreSQL, mTLS.
+
+| Preuve | Test | Où |
+|---|---|---|
+| Deux Brokers, conflit, redémarrage, ligne falsifiée | `takeover_store_test.go` | CI et local |
+| VNC : modes, auteurs, rejeu, canal interdit, rafale, concurrence | `TestTakeoverFlow_VNC_AcrossTwoReplicas` | TigerVNC réel, et cible simulée |
+| Pannes d'Audit, du Recorder, d'un Broker, du proxy | `TestTakeoverFlow_VNC_OutagesEndIt` | TigerVNC réel, et cible simulée |
+| Consentement, bannière, restitution, refus | `TestTakeoverFlow_VNCInTwoBrowsers` | Chromium et TigerVNC réels |
+| RDP : modes, auteurs, perte de l'administrateur | `TestTakeoverFlow_RDP` | FreeRDP réel |
+| RDP Windows : texte exact reçu par le Bloc-notes | `TestTakeoverFlow_RDPWindows` | CI Windows seulement ; **pas encore exécuté** |
+
+Les quatre drapeaux restent désactivés jusqu'à l'incrément (f). Les paragraphes suivants datent
+d'avant l'incrément (e).
 
 **Corrigé le 24 décembre 2026** : Authentication ne connaissait pas l'action `session:takeover`. Même
 flags allumés, `takeover-step-up` répondait `503` et aucune prise en main ne pouvait être demandée.
