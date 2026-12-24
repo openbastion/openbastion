@@ -248,6 +248,11 @@ func LoadTakeoverAttachRedisConfig(lookup func(string) string) (SSHTerminalRedis
 	if cfg.Namespace == strings.TrimSpace(lookup("SSH_TERMINAL_REDIS_NAMESPACE")) || cfg.Username == strings.TrimSpace(lookup("SSH_TERMINAL_REDIS_USERNAME")) {
 		return SSHTerminalRedisConfig{}, errors.New("takeover Redis ACL identity and namespace must be isolated from SSH terminal")
 	}
+	for _, other := range []string{lookup("SSH_TERMINAL_REDIS_PASSWORD"), lookup("SHADOW_ATTACH_REDIS_PASSWORD")} {
+		if subtle.ConstantTimeCompare([]byte(cfg.Password), []byte(other)) == 1 {
+			return SSHTerminalRedisConfig{}, errors.New("takeover Redis password must be independent from SSH terminal and Shadow")
+		}
+	}
 	if raw := strings.TrimSpace(lookup("SSH_TERMINAL_REDIS_ENCRYPTION_KEY")); raw != "" {
 		if key, decodeErr := base64.StdEncoding.DecodeString(raw); decodeErr == nil && len(key) == len(cfg.EncryptionKey) && subtle.ConstantTimeCompare(key, cfg.EncryptionKey[:]) == 1 {
 			return SSHTerminalRedisConfig{}, errors.New("takeover Redis AES-256 key must be independent from SSH terminal")

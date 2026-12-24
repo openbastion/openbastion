@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/openbastion/openbastion/services/access/session-broker/internal/application"
+	"github.com/openbastion/openbastion/services/access/session-broker/internal/domain"
 )
 
 const (
@@ -92,7 +93,13 @@ func (c *MFAActionClient) post(ctx context.Context, path string, payload, result
 		return fmt.Errorf("authentication action-step-up: request failed")
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
+	switch resp.StatusCode {
+	case http.StatusOK:
+	case http.StatusUnauthorized: // a wrong or spent code, an expired challenge, another action's grant
+		return fmt.Errorf("authentication action-step-up: %w", domain.ErrSecondFactorRefused)
+	case http.StatusForbidden:
+		return fmt.Errorf("authentication action-step-up: %w", domain.ErrSecondFactorRequired)
+	default:
 		return fmt.Errorf("authentication action-step-up: upstream status %d", resp.StatusCode)
 	}
 	dec := json.NewDecoder(io.LimitReader(resp.Body, maxMFAActionBody))

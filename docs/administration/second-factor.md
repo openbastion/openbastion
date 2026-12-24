@@ -9,6 +9,8 @@ Un compte **local ou d'annuaire** qui porte un rôle déclaré ne reçoit **aucu
 | `MFA_REQUIRED_ROLES` | Les rôles qui exigent le second facteur, séparés par des virgules : `platform-admin,vault-admin` |
 | `MFA_SECRET_KEY_HEX` | La clé qui scelle les secrets TOTP en base (AES-256-GCM), **64 chiffres hexadécimaux**, gardée **hors de la base** : `openssl rand -hex 32` |
 
+Sur Docker Compose, écrivez-les dans `deploy/docker-compose/.env`.
+
 Les deux vont ensemble : l'une sans l'autre, une clé de mauvaise longueur ou un nom de rôle invalide, et le service **refuse de démarrer**, sans répéter la clé. Sans aucune des deux, rien ne change (le démarrage le dit). Le démarrage annonce les rôles concernés.
 
 **Perdre `MFA_SECRET_KEY_HEX`, c'est perdre tous les secrets** : chaque compte concerné devra être remis à zéro puis réenrôlé. Sauvegardez-la comme `TOKEN_SIGNING_KEY_HEX`, ailleurs que la base.

@@ -32,6 +32,36 @@ test "$(stat -c %a "$tmp/acl")" = 750
 if REDIS_ACL_DIR="$tmp/invalid" SSH_TERMINAL_REDIS_PASSWORD=short SSH_TERMINAL_REDIS_NAMESPACE="$namespace" \
   "$root/redis-acl.sh" >/dev/null 2>&1; then echo 'redis ACL accepted a weak password' >&2; exit 1; fi
 
+# The takeover (ADR-0206) is a third identity: without its password there is none (an installation
+# that has not run init-redis.sh), and with it, it shares nothing with SSH or Shadow.
+if grep -F 'openbastion-takeover' "$acl" >/dev/null; then echo 'takeover ACL generated without a password' >&2; exit 1; fi
+takeover_password="$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')"
+takeover_namespace='openbastion:gateway:takeover-attach'
+takeover_acl() { # directory, then the takeover's settings
+  dir="$1"; shift
+  env REDIS_ACL_DIR="$dir" SSH_TERMINAL_REDIS_PASSWORD="$password" SSH_TERMINAL_REDIS_NAMESPACE="$namespace" \
+    SHADOW_ATTACH_REDIS_PASSWORD="$shadow_password" SHADOW_ATTACH_REDIS_NAMESPACE="$shadow_namespace" \
+    TAKEOVER_ATTACH_REDIS_PASSWORD="$takeover_password" TAKEOVER_ATTACH_REDIS_NAMESPACE="$takeover_namespace" "$@" "$root/redis-acl.sh"
+}
+takeover_acl "$tmp/acl" TAKEOVER_ATTACH_REDIS_PASSWORD= >/dev/null
+if grep -F 'openbastion-takeover' "$acl" >/dev/null; then echo 'takeover ACL generated with an empty password' >&2; exit 1; fi
+takeover_acl "$tmp/acl" >/dev/null
+test "$(grep -c '^user ' "$acl")" -eq 4
+grep -F "user openbastion-takeover on >$takeover_password ~$takeover_namespace:* +ping" "$acl" >/dev/null
+# Same store, same commands as Shadow; only the identity, its password and its keys differ.
+rights() { sed -n "s/^user $1 on >[^ ]* ~[^ ]* //p" "$acl"; }
+test -n "$(rights openbastion-takeover)"
+test "$(rights openbastion-takeover)" = "$(rights openbastion-shadow)"
+for shared in \
+  "TAKEOVER_ATTACH_REDIS_NAMESPACE=$namespace" "TAKEOVER_ATTACH_REDIS_NAMESPACE=$shadow_namespace" \
+  "TAKEOVER_ATTACH_REDIS_PASSWORD=$password" "TAKEOVER_ATTACH_REDIS_PASSWORD=$shadow_password" \
+  TAKEOVER_ATTACH_REDIS_USERNAME=openbastion TAKEOVER_ATTACH_REDIS_USERNAME=openbastion-shadow; do
+  if takeover_acl "$tmp/invalid" "$shared" >/dev/null 2>&1; then echo "redis ACL accepted a takeover sharing ${shared%%=*}" >&2; exit 1; fi
+done
+for invalid in TAKEOVER_ATTACH_REDIS_PASSWORD=short TAKEOVER_ATTACH_REDIS_PASSWORD=abcd 'TAKEOVER_ATTACH_REDIS_NAMESPACE=* +@all' 'TAKEOVER_ATTACH_REDIS_USERNAME=a b' TAKEOVER_ATTACH_REDIS_NAMESPACE=; do
+  if takeover_acl "$tmp/invalid" "$invalid" >/dev/null 2>&1; then echo "redis ACL accepted $invalid" >&2; exit 1; fi
+done
+
 existing="$tmp/existing.env"
 printf 'KEEP_ME=preserved\nSSH_TERMINAL_REDIS_PASSWORD=%s\nSSH_TERMINAL_REDIS_NAMESPACE=%s\n' "$password" "$namespace" > "$existing"
 "$root/init-redis.sh" "$existing" >/dev/null
@@ -45,6 +75,29 @@ test "$(printf '%s' "$shadow_key" | base64 -d | wc -c)" -eq 32
 key="$(sed -n 's/^SSH_TERMINAL_REDIS_ENCRYPTION_KEY=//p' "$existing")"
 test "$(printf '%s' "$key" | base64 -d | wc -c)" -eq 32
 test "$(stat -c %a "$existing")" = 600
+value() { sed -n "s/^$2=//p" "$1"; }
+takeover_secrets() { # an env file whose takeover secrets are drawn, and are nobody else's
+  value "$1" TAKEOVER_ATTACH_REDIS_PASSWORD | grep -Eq '^[a-f0-9]{64}$'
+  test "$(value "$1" TAKEOVER_ATTACH_REDIS_ENCRYPTION_KEY | base64 -d | wc -c)" -eq 32
+  test "$(value "$1" TAKEOVER_ATTACH_REDIS_USERNAME)" = openbastion-takeover
+  test "$(value "$1" TAKEOVER_ATTACH_REDIS_NAMESPACE)" = "$takeover_namespace"
+  for name in PASSWORD ENCRYPTION_KEY; do
+    test "$(for who in SSH_TERMINAL SHADOW_ATTACH TAKEOVER_ATTACH; do value "$1" "${who}_REDIS_$name"; done | sort -u | wc -l)" -eq 3
+  done
+}
+takeover_secrets "$existing"
+# Run again, it changes nothing: neither the values nor their number.
+cp "$existing" "$tmp/again.env"
+"$root/init-redis.sh" "$tmp/again.env" >/dev/null
+cmp "$existing" "$tmp/again.env"
+for name in PASSWORD USERNAME NAMESPACE ENCRYPTION_KEY; do
+  sed "s|^TAKEOVER_ATTACH_REDIS_$name=.*|TAKEOVER_ATTACH_REDIS_$name=$(value "$existing" "SHADOW_ATTACH_REDIS_$name")|" "$existing" > "$tmp/shared.env"
+  if "$root/init-redis.sh" "$tmp/shared.env" >/dev/null 2>&1; then echo "init-redis.sh accepted a takeover sharing Shadow's $name" >&2; exit 1; fi
+done
+for name in PASSWORD NAMESPACE ENCRYPTION_KEY; do
+  sed "s|^TAKEOVER_ATTACH_REDIS_$name=.*|TAKEOVER_ATTACH_REDIS_$name=$(value "$existing" "SSH_TERMINAL_REDIS_$name")|" "$existing" > "$tmp/shared.env"
+  if "$root/init-redis.sh" "$tmp/shared.env" >/dev/null 2>&1; then echo "init-redis.sh accepted a takeover sharing the SSH terminal's $name" >&2; exit 1; fi
+done
 
 fresh="$tmp/fresh.env"
 "$root/init.sh" "$fresh" >/dev/null
@@ -57,5 +110,6 @@ test "${#fresh_shadow_password}" -eq 64
 fresh_shadow_key="$(sed -n 's/^SHADOW_ATTACH_REDIS_ENCRYPTION_KEY=//p' "$fresh")"
 test "$(printf '%s' "$fresh_shadow_key" | base64 -d | wc -c)" -eq 32
 test "$(stat -c %a "$fresh")" = 600
+takeover_secrets "$fresh"
 
 echo 'Compose Redis ACL and secret bootstrap checks passed'

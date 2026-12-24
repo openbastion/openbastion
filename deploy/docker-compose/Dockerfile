@@ -72,6 +72,9 @@ COPY web/packages/auth-ui/ /packages/auth-ui/
 WORKDIR /ui
 COPY web/admin-ui/package.json web/admin-ui/package-lock.json ./
 RUN npm ci --no-audit --no-fund
+# The takeover's controls (ADR-0206), in both interfaces: absent from the build unless "true".
+ARG VITE_SESSION_TAKEOVER_ENABLED=false
+ENV VITE_SESSION_TAKEOVER_ENABLED=${VITE_SESSION_TAKEOVER_ENABLED}
 COPY web/admin-ui/ ./
 RUN npm run build
 

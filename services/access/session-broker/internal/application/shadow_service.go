@@ -170,7 +170,7 @@ func (s *ShadowService) StartStepUp(ctx context.Context, actorID string, actorRo
 	}
 	challenge, err := s.mfa.Start(ctx, binding)
 	if err != nil {
-		return MFAActionStart{}, fmt.Errorf("%w: starting Shadow step-up: %v", domain.ErrUnavailable, err)
+		return MFAActionStart{}, stepUpError("starting Shadow step-up", err)
 	}
 	return challenge, nil
 }
@@ -210,13 +210,13 @@ func (s *ShadowService) Request(ctx context.Context, in ShadowRequestInput) (*do
 	}
 	grant, err := s.mfa.Verify(ctx, binding, in.MFAProof)
 	if err != nil {
-		return nil, fmt.Errorf("%w: verifying Shadow step-up: %v", domain.ErrUnavailable, err)
+		return nil, stepUpError("verifying Shadow step-up", err)
 	}
 	if grant.Grant == "" {
 		return nil, domain.ErrForbidden
 	}
 	if err := s.mfa.Consume(ctx, binding, grant.Grant); err != nil {
-		return nil, fmt.Errorf("%w: consuming Shadow step-up: %v", domain.ErrUnavailable, err)
+		return nil, stepUpError("consuming Shadow step-up", err)
 	}
 	// Audit is acknowledged before the request can become visible or actionable.
 	if err := s.audit.EmitEventWithDetails(ctx, in.ActorID, "session.shadow_requested", "session", sess.ID,
