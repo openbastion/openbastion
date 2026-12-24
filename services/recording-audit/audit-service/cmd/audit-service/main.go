@@ -290,6 +290,7 @@ func main() {
 	}))
 	root.AddCommand(newVerifyArchiveCommand())     // ADR-0192
 	root.AddCommand(newVerifyCheckpointsCommand()) // ADR-0230
+	root.AddCommand(newVerifyExportCommand())      // ADR-0227
 	if err := root.Execute(); err != nil {
 		log.Fatalf("audit-service: %v", err)
 	}

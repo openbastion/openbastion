@@ -124,6 +124,28 @@ Une ligne peut arriver deux fois, toujours identique : dédoublonnez sur `export
 
 **Un collecteur mort fait grossir la base** au-delà de la rétention voulue. Réparez-le, ou retirez la configuration : `audit.export_stopped` est alors écrit dans la chaîne, et l'archivage reprend.
 
+### Vérifier ce que le SIEM a gardé
+
+Depuis une autre machine que celle de l'Audit Service, sans la clé de chaîne. Exportez du SIEM les lignes telles qu'elles ont été reçues, une par ligne, battements compris :
+
+```sh
+audit-service verify-export --file /copie/siem.ndjson
+DATABASE_URL=… audit-service verify-export --file /copie/siem.ndjson   # et la base, en lecture seule
+```
+
+- L'ordre et les doublons ne comptent pas, ni les champs ajoutés par le SIEM. `--file -` lit l'entrée standard ; `--export <nom>` ne garde qu'une série.
+- **Sans la base**, il trouve une ligne absente, deux lignes différentes sous un même numéro et un lien rompu. Une ligne modifiée qui garde son `hash` ne se voit pas.
+- **Avec `DATABASE_URL`**, chaque ligne est comparée à l'événement en base : une ligne modifiée se voit, et un passé réécrit aussi, même avec la vraie clé. Un rôle limité à ces colonnes suffit :
+
+```sql
+GRANT SELECT (seq, id, ts, actor_id, action, resource_type, resource_id, success, prev_hash, hash, emitter) ON audit_events TO auditeur;
+```
+
+- Un désaccord est une erreur (code de sortie 1) qui nomme les lignes, 20 au plus, puis compte les autres.
+- **Lisez les `WARNING`** : début absent, aucun battement (la fin peut manquer), ou lignes non comparées parce que leurs mois sont archivés. Pour ces mois, utilisez `verify-archive` ou `verify-checkpoints`.
+- **Lisez la date du dernier battement** : si l'export a été coupé, ou si la fin et ses battements ont été retirés ensemble, seuls cette date et le nombre d'événements plus récents en base le montrent.
+- L'outil dit `linked`, jamais « chaîne vérifiée » : recalculer les hash demande la clé (`verify-chain`).
+
 Trois jauges sur `/metrics` : `openbastion_audit_export_pending_events`, `openbastion_audit_export_lag_seconds` et `openbastion_audit_export_failing`.
 
 ## Points de contrôle signés, hors de l'hôte (ADR-0230)

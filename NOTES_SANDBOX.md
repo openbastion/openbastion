@@ -8114,3 +8114,11 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Prouvé** : parcours sur vrais processus et PostgreSQL (`takeover_step_up_test.go` : 6 minutes refusées sur un compte à 5, puis la même preuve sert) ; 33 mutations, toutes tuées, dont une après un test ajouté ; une 34e a montré un contrôle redondant, retiré. Les tests ont été écrits avec le code, pas avant : les mutations tiennent lieu de rouge.
 - **Choix renversables** : le champ à côté de la politique d'observation ; refuser plutôt que raccourcir en silence ; absent du `PUT`, il garde sa valeur, pour qu'un ancien client ne la relève pas.
 - **Limites** : l'abaisser n'écourte pas une prise en main déjà ouverte ; il se règle par l'API seulement, comme le reste de cette politique ; aucun parcours avec un vrai serveur RDP ou VNC (incrément (e)). Les quatre drapeaux restent désactivés.
+
+## 24 décembre 2026 — Ce que le SIEM a gardé se vérifie hors ligne (ADR-0227 incrément (b))
+
+- **Livré** : `audit-service verify-export`, sans la clé de chaîne. Il vérifie les numéros, les liens et les battements des lignes rendues par le SIEM ; avec `DATABASE_URL`, il compare chaque ligne à la base, champ par champ, en lecture seule.
+- **Prouvé** avec le vrai binaire, un vrai Audit Service et PostgreSQL : tous les événements réécrits avec la vraie clé sont acceptés par `verify-chain` et refusés par `verify-export`, avec un rôle qui ne peut pas lire les détails. 40 mutations : 38 tuées, 2 sans effet possible.
+- **Mesuré** : 100 000 lignes en 1,6 à 2,1 s sans la base, 1,5 à 2,4 s avec elle.
+- **Choix renversables** : comparer tous les champs et pas seulement le hash ; accepter un début absent de la base s'il a la forme d'un archivage, avec un `WARNING`.
+- **Limites** : rien ne lance l'outil seul ; les mois archivés ne sont pas comparés ; aucun vrai SIEM n'a rendu ces lignes (incrément (c)).
