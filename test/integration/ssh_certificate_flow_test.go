@@ -253,7 +253,7 @@ func TestSSHCertificateFlow_ASessionOpensItsAccountsTargetAndNoOther(t *testing.
 		if strings.Contains(db.logged(t), "Accepted") {
 			t.Fatal("the target accepted a certificate for another account")
 		}
-		if s := onboard("acc_db", &realSSHD{addr: strings.Replace(db.addr, "127.0.0.1", "localhost", 1), hostKey: db.hostKey}); s != http.StatusCreated {
+		if s := onboard("acc_db", db); s != http.StatusCreated {
 			t.Fatalf("onboarding: %d", s)
 		}
 		if _, out := session(t, "acc_db"); !strings.Contains(out, "opened-42") {
