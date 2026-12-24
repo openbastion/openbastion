@@ -8050,3 +8050,10 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Choix renversables** : `428` plutôt qu'une route pour démarrer la preuve ; mot de passe de 12 caractères au moins ; 32 rôles au plus par compte ; lectures et refus écrits à l'audit au mieux.
 - **Limites** : pas d'écran ((d)) ; qui intercepte un code d'activation prend le compte, sauf son second facteur ; un titulaire ne change pas seul son mot de passe ; une politique `allow` sur `*` couvre aussitôt ces droits.
 - **Joué en CI seulement, faute de Docker ici** : la pile Compose, Samba et l'image OpenLDAP.
+
+## 24 décembre 2026 — Les frappes se relisaient dans l'audit (ADR-0206)
+
+- **Défaut, dans `main` depuis `91d2fbc` (PR #587)** : `relayScreen` journalise chaque entrée de toute session RDP/VNC, prise en main active ou non, avec un SHA-256 nu. **Mesuré** : un mot de passe de 16 caractères retrouvé depuis ses empreintes en 46 ms.
+- **Corrigé** : HMAC-SHA-256 du numéro d'ordre et de l'entrée, clé de 32 octets tirée par session, jamais écrite. Même forme (64 hexadécimaux) : ni contrat ni migration ne changent.
+- **Prouvé** : `TestServeScreen_WhatWasTypedCannotBeReadBackFromTheFingerprints`, rouge avant ; deux mutations tuées (clé constante, numéro d'ordre retiré).
+- **Il reste, à trancher par le propriétaire** : chaque entrée de chaque session, mouvements de souris compris, écrit un événement d'audit et un marqueur vidéo, attendus avant la frappe. Le volume et la latence ne sont pas mesurés. Les lignes déjà écrites gardent leur SHA-256 nu (`docs/deployment/upgrades.md`).

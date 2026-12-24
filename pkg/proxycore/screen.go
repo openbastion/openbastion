@@ -2,7 +2,10 @@ package proxycore
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -334,6 +337,27 @@ type ScreenInputEvidence struct {
 
 type ScreenInputRecorder interface {
 	RecordScreenInput(ctx context.Context, evidence ScreenInputEvidence) error
+}
+
+// inputFingerprint marks each input of one session without saying what it was. A key event has a few
+// thousand possible values: a bare SHA-256 of it is read back by hashing them all, and the audit would
+// hold what the operator typed, passwords included. The key is drawn for the session, stays in memory
+// and dies with it; the sequence number keeps two presses of the same key from looking alike.
+type inputFingerprint [32]byte
+
+func newInputFingerprint() (*inputFingerprint, error) {
+	var key inputFingerprint
+	if _, err := rand.Read(key[:]); err != nil {
+		return nil, fmt.Errorf("proxycore: drawing the input fingerprint key: %w", err)
+	}
+	return &key, nil
+}
+
+func (k *inputFingerprint) of(sequence uint64, data []byte) string {
+	mac := hmac.New(sha256.New, k[:])
+	mac.Write(binary.BigEndian.AppendUint64(nil, sequence))
+	mac.Write(data)
+	return hex.EncodeToString(mac.Sum(nil))
 }
 
 func acknowledgeScreenInput(input ScreenInput, err error) {
@@ -687,6 +711,10 @@ func relayScreen(ctx, cleanupCtx context.Context, meta SessionMetadata, cred *Cr
 	}
 	sequence := uint64(1)
 	inputOrdinal := uint64(0)
+	fingerprint, err := newInputFingerprint()
+	if err != nil {
+		return err
+	}
 	recordInput := func(input ScreenInput, event screenstream.InputEvent) error {
 		actorKind, actorID := input.ActorKind, input.ActorUserID
 		if actorKind == "" {
@@ -721,8 +749,7 @@ func relayScreen(ctx, cleanupCtx context.Context, meta SessionMetadata, cred *Cr
 		case screenstream.InputResize:
 			kind = "resize"
 		}
-		digest := sha256.Sum256(input.Data)
-		evidence := ScreenInputEvidence{SessionID: meta.SessionID, Protocol: screenProtocolName(meta.ScreenProtocol), AccountID: meta.AccountID, ActorKind: actorKind, ActorUserID: actorID, TakeoverRequestID: input.TakeoverRequestID, TakeoverMode: input.TakeoverMode, Sequence: inputOrdinal, Kind: kind, SHA256: hex.EncodeToString(digest[:])}
+		evidence := ScreenInputEvidence{SessionID: meta.SessionID, Protocol: screenProtocolName(meta.ScreenProtocol), AccountID: meta.AccountID, ActorKind: actorKind, ActorUserID: actorID, TakeoverRequestID: input.TakeoverRequestID, TakeoverMode: input.TakeoverMode, Sequence: inputOrdinal, Kind: kind, SHA256: fingerprint.of(inputOrdinal, input.Data)}
 		inputCtx, inputCancel := context.WithTimeout(ctx, ackTimeout)
 		recordErr := inputRecorder.RecordScreenInput(inputCtx, evidence)
 		inputCancel()

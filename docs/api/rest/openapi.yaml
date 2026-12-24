@@ -3001,7 +3001,7 @@ paths:
                         takeoverRequestId: { type: string, maxLength: 128 }
                         inputSequence: { type: integer, format: int64, minimum: 1 }
                         inputKind: { type: string, enum: [key, pointer, release_all, resize] }
-                        inputSha256: { type: string, pattern: "^[0-9a-f]{64}$", description: "Empreinte de l'entrée normalisée ; le contenu brut n'est jamais conservé." }
+                        inputSha256: { type: string, pattern: "^[0-9a-f]{64}$", description: "HMAC-SHA-256 du numéro d'ordre et de l'entrée, sous une clé propre à la session que le proxy ne garde qu'en mémoire : distingue les entrées, ne permet pas de retrouver la touche. Les lignes écrites avant ce correctif portent un SHA-256 nu." }
                         takeoverMode: { type: string, enum: [shared, exclusive] }
                   nextCursor: { type: string, maxLength: 1024 }
         "400":

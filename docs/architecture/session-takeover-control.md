@@ -122,8 +122,8 @@ Le canal utilise les messages binaires `screenstream.InputEvent` existants (tail
 borné par le framebuffer courant), pas une enveloppe JSON fournie par le navigateur. Le proxy ajoute
 l'identité issue du ticket d'attachement après décodage : `actor_kind`, `actor_user_id`,
 `takeover_request_id` et `takeover_mode`. Les champs d'identité du payload sont inexistants et ne
-peuvent pas être choisis par le client. Chaque entrée admise est auditée puis enregistrée par hash
-SHA-256 et acquittée avant `session.Input`; aucun octet clavier/pointeur brut n'est conservé.
+peuvent pas être choisis par le client. Chaque entrée admise est auditée puis enregistrée par
+empreinte à clé et acquittée avant `session.Input`; aucun octet clavier/pointeur brut n'est conservé.
 
 Le `release-all` de restitution est une action synthétique du proxy, attribuée à
 `system:rdp-vnc-proxy`, auditée et enregistrée comme telle. Si Audit ou Recorder ne confirme pas,
@@ -147,9 +147,14 @@ WebSocket établi par la Gateway. Le proxy ajoute les métadonnées suivantes à
 }
 ```
 
+`payload_sha256` est un HMAC-SHA-256 du numéro d'ordre et de l'entrée, sous une clé tirée pour la
+session, gardée en mémoire par le proxy et jamais écrite. Un SHA-256 nu se renverse : une frappe n'a
+que quelques milliers de valeurs possibles, et l'audit rendrait les mots de passe tapés. Personne ne
+peut donc rejouer le calcul après la session ; l'intégrité vient de la chaîne d'audit, pas de ce champ.
+
 Le contenu brut n'est pas ajouté à l'audit métier. Les marqueurs `screen_input` du Video Recorder
 conservent uniquement le type d'entrée, son numéro de séquence, l'acteur, le mode, la demande et
-`SHA-256` des octets normalisés ; le contenu clavier/pointeur brut n'est jamais persisté. Le proxy
+cette empreinte à clé ; le contenu clavier/pointeur brut n'est jamais persisté. Le proxy
 attend l'acquittement durable du marqueur avant de transmettre l'entrée au moteur RDP/VNC. Une
 indisponibilité ou un conflit du Recorder interrompt le relay et ferme la session (fail-closed).
 Les images vidéo restent chiffrées et suivent les mêmes contrôles de rétention que la session.
