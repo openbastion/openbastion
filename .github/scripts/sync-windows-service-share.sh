@@ -14,9 +14,26 @@ while true; do
   # Test code writes requests on the runner; make each changed file available to Windows.
   while IFS= read -r -d '' file; do
     name=${file##*/}
-    hash=$(sha256sum "$file" | awk '{print $1}')
+    # One-shot results can be consumed by the host test process after find listed them.
+    # A missing file at hash time is therefore a normal race, not a fatal sync error.
+    if ! hash=$(sha256sum "$file" 2>/dev/null | awk '{print $1}') || [[ -z "$hash" ]]; then
+      if [[ ! -e "$file" ]]; then
+        unset 'host_hashes[$name]' 'guest_hashes[$name]'
+        continue
+      fi
+      echo "sync: failed to hash host file $file" >&2
+      exit 1
+    fi
     if [[ ${host_hashes[$name]-} != "$hash" ]]; then
-      docker cp "$file" "$container:/shared/$name" >/dev/null
+      if ! docker cp "$file" "$container:/shared/$name" >/dev/null 2>&1; then
+        if [[ ! -e "$file" ]]; then
+          echo "sync: host consumed $file while it was being copied; skipping stale snapshot" >&2
+          unset 'host_hashes[$name]' 'guest_hashes[$name]'
+          continue
+        fi
+        echo "sync: failed to copy host file $file to /shared/$name" >&2
+        exit 1
+      fi
       host_hashes[$name]=$hash
       guest_hashes[$name]=$hash
     fi
