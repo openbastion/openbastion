@@ -50,7 +50,7 @@ Réservé aux administrateurs du compte, et écrit dans l'audit avant d'avoir li
 
 ## Compte SSH sans mot de passe : un certificat par session (ADR-0226)
 
-Avec `"sshAuthentication": "certificate"`, le Vault ne stocke aucun secret pour ce compte. Chaque session reçoit un certificat signé pour elle, valable 60 s, qui n'ouvre que la cible de **ce** compte. Il faut d'abord une [autorité SSH](../security/key-management.md#lautorité-des-certificats-ssh-adr-0226). Le choix se fait à la création du compte, dans l'Admin UI (`Ouverture de la cible`) ou par l'API. Le [guide des sessions par certificat](ssh-certificates.md) donne la mise en place sur la cible, le changement d'autorité et le dépannage.
+Avec `"sshAuthentication": "certificate"`, le Vault ne stocke aucun secret pour ce compte. Chaque session reçoit un certificat signé pour elle, valable 60 s, qui n'ouvre que la cible de **ce** compte. Il faut d'abord une [autorité SSH](../security/key-management.md#lautorité-des-certificats-ssh-adr-0226). Le choix se fait à la création du compte, dans l'Admin UI (`Ouverture de la cible`) ou par l'API ; un compte à mot de passe [se convertit](ssh-certificates.md#convertir-un-compte-à-mot-de-passe), et son mot de passe stocké est alors effacé. Le [guide des sessions par certificat](ssh-certificates.md) donne la mise en place sur la cible, le changement d'autorité et le dépannage.
 
 ```bash
 curl -X POST http://localhost:8080/vault/accounts -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{

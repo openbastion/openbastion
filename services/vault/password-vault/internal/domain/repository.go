@@ -74,6 +74,13 @@ type AccountRepository interface {
 
 	// SetHostKey pins the host key of id's target (ADR-0039).
 	SetHostKey(ctx context.Context, id, hostKey string) error
+	// ConvertToSSHCertificate makes id, an SSH account with a password, open with a certificate and
+	// deletes every version of its secret (ADR-0226), in ONE step that no rotation can enter: a
+	// secret added meanwhile is refused with ErrNoStoredSecret. Its rotation settings go with it.
+	// It refuses a pending rotation (ErrRotationInProgress) and an account that reconciles another
+	// (ErrReconcilesOthers). recorded is called once nothing refuses any more and before anything
+	// changes; its error leaves everything as it was. False: the account opened so already.
+	ConvertToSSHCertificate(ctx context.Context, id string, recorded func() error) (bool, error)
 	// SetTLSPin atomically pins the target TLS leaf and expected DNS/IP name (ADR-0071).
 	SetTLSPin(ctx context.Context, id, fingerprint, targetDomain string) error
 	// SetApprovalRequired says whether a session on id waits for an approval (ADR-0067).
@@ -98,7 +105,8 @@ type AccountRepository interface {
 	ListDueForRotation(ctx context.Context, now time.Time, retryAfter time.Duration, limit int, scheduled bool) ([]*PrivilegedAccount, error)
 	// MarkRotationOwed records that id owes a rotation since at (ADR-0044); an earlier date
 	// already recorded is kept. A NEW debt lifts the delay after an attempt (that delay is for
-	// failures); a debt already owed keeps it. MarkRotated clears it.
+	// failures); a debt already owed keeps it. MarkRotated clears it. ErrNotFound for an account that
+	// opens with a certificate: it owes nothing (ADR-0226).
 	MarkRotationOwed(ctx context.Context, id string, at time.Time) error
 	// ClaimRotation takes id for a scheduled rotation at now — compare-and-swap: false when it
 	// is no longer due, or another taker had it since now-retryAfter.
@@ -111,9 +119,18 @@ type AccountRepository interface {
 // ErrRotationInProgress: the account already has a pending rotation (ADR-0037).
 var ErrRotationInProgress = errors.New("a rotation of this account is already in progress")
 
+var (
+	// ErrNoStoredSecret: the account opens with a certificate; there is nothing to rotate, nor to
+	// type, and no secret may be stored for it (ADR-0226).
+	ErrNoStoredSecret = errors.New("the account opens with a certificate: it has no stored secret")
+	// ErrReconcilesOthers: other accounts are rotated with this one's secret (ADR-0037).
+	ErrReconcilesOthers = errors.New("the account is the reconciliation account of another one, whose rotation needs its secret")
+)
+
 type SecretRepository interface {
 	// CurrentVersion is the secret injected: never a pending one.
 	CurrentVersion(ctx context.Context, accountID string) (*SecretVersion, error)
+	// AddVersion stores a secret; ErrNoStoredSecret for an account that opens with a certificate.
 	AddVersion(ctx context.Context, s *SecretVersion) error
 	SupersedeCurrent(ctx context.Context, accountID string) error
 
