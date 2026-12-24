@@ -12,6 +12,7 @@ import (
 	"net"
 	"time"
 
+	"github.com/openbastion/openbastion/pkg/hostkey/sshcert"
 	"github.com/openbastion/openbastion/services/vault/password-vault/internal/domain"
 )
 
@@ -63,6 +64,9 @@ type VaultService struct {
 	// an alert every DefaultRotationAlertAfter failures.
 	window     RotationWindow
 	alertAfter int
+
+	// sshAuthority signs the certificates of the accounts that open with one (ADR-0226); nil: none can.
+	sshAuthority *SSHAuthority
 }
 
 func NewVaultService(accounts domain.AccountRepository, secrets domain.SecretRepository, scopes domain.ScopeRepository, kms Encryptor, authz AuthorizationClient) *VaultService {
@@ -101,6 +105,9 @@ func (s *VaultService) onboard(ctx context.Context, actorRoles []string, account
 	}
 	if err := s.accounts.Create(ctx, account); err != nil {
 		return err
+	}
+	if account.SSHAuthentication == domain.SSHCertificate {
+		return nil // no secret to store (ADR-0226)
 	}
 	// A freshly created account has no prior secret version by
 	// construction — version 1, always, no lookup needed (unlike Rotate
@@ -248,7 +255,9 @@ func (s *VaultService) AuthorizeScope(ctx context.Context, sessionID, accountID,
 	return token, expiresAt, nil
 }
 
-func (s *VaultService) FetchCredential(ctx context.Context, scopeToken, callingProxyID string) (Delivered, error) {
+// FetchCredential redeems a scope: the stored secret, or — for an account that opens with a
+// certificate (ADR-0226) — a certificate of sshPublicKey, which is ignored for any other.
+func (s *VaultService) FetchCredential(ctx context.Context, scopeToken, callingProxyID, sshPublicKey string) (Delivered, error) {
 	grant, err := s.scopes.ConsumeIfValid(ctx, scopeToken, callingProxyID)
 	if err != nil {
 		return Delivered{}, err
@@ -277,6 +286,13 @@ func (s *VaultService) FetchCredential(ctx context.Context, scopeToken, callingP
 	// Kerberos settings were set gets no secret, rather than a ticket for another name.
 	if account.Kerberos != nil && net.ParseIP(account.TargetDomain) != nil {
 		return Delivered{}, ErrKerberosNeedsName
+	}
+	if account.SSHAuthentication == domain.SSHCertificate {
+		certificate, err := s.issueSSHCertificate(ctx, account, grant, sshPublicKey)
+		if err != nil {
+			return Delivered{}, err
+		}
+		return Delivered{Type: sshcert.CredentialType, Material: []byte(certificate), TargetHost: account.TargetHost, HostKey: account.HostKey, TargetUser: account.Username}, nil
 	}
 	version, err := s.secrets.CurrentVersion(ctx, grant.PrivilegedAccountID)
 	if err != nil {

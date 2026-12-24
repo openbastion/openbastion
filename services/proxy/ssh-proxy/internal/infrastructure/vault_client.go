@@ -3,11 +3,17 @@ package infrastructure
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 
+	"golang.org/x/crypto/ssh"
+
+	"github.com/openbastion/openbastion/pkg/hostkey/sshcert"
 	"github.com/openbastion/openbastion/pkg/proxycore"
 	"github.com/openbastion/openbastion/pkg/securemem"
 )
@@ -25,10 +31,34 @@ type VaultCredentialHTTPClient struct {
 	// Client is the HTTP client to use; nil means http.DefaultClient. Under
 	// INTERNAL_TLS it is the mutual-TLS client pinned to this peer (ADR-0010).
 	Client *http.Client
+
+	// SSHCertificates: send a public key made for the session, so that an account that opens with a
+	// certificate gets one (ADR-0226). False for a caller that can only use a stored secret: the
+	// Vault then refuses such an account with ErrNoStoredSecret, and signs nothing.
+	SSHCertificates bool
 }
 
-func (c *VaultCredentialHTTPClient) FetchCredential(ctx context.Context, scopeToken, callingProxyID string) (proxycore.Fetched, error) {
-	requestBody, _ := json.Marshal(fetchCredentialRequestBody{ScopeToken: scopeToken, CallingProxyID: callingProxyID})
+func (c *VaultCredentialHTTPClient) FetchCredential(ctx context.Context, scopeToken, callingProxyID string) (fetched proxycore.Fetched, err error) {
+	body := fetchCredentialRequestBody{ScopeToken: scopeToken, CallingProxyID: callingProxyID}
+	var private ed25519.PrivateKey
+	if c.SSHCertificates {
+		var public ed25519.PublicKey
+		if public, private, err = ed25519.GenerateKey(rand.Reader); err != nil {
+			return proxycore.Fetched{}, err
+		}
+		// Kept only by a certificate that is delivered.
+		defer func() {
+			if fetched.PrivateKey == nil {
+				securemem.Zero(private)
+			}
+		}()
+		sshPublic, err := ssh.NewPublicKey(public)
+		if err != nil {
+			return proxycore.Fetched{}, err
+		}
+		body.SSHPublicKey = strings.TrimSpace(string(ssh.MarshalAuthorizedKey(sshPublic)))
+	}
+	requestBody, _ := json.Marshal(body)
 	defer securemem.Zero(requestBody)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"/vault/v1/fetch-credential", bytes.NewReader(requestBody))
 	if err != nil {
@@ -41,6 +71,14 @@ func (c *VaultCredentialHTTPClient) FetchCredential(ctx context.Context, scopeTo
 		return proxycore.Fetched{}, err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusConflict {
+		var refusal struct {
+			Code string `json:"code"`
+		}
+		if json.NewDecoder(io.LimitReader(resp.Body, 4<<10)).Decode(&refusal) == nil && refusal.Code == "ssh_public_key_required" {
+			return proxycore.Fetched{}, proxycore.ErrNoStoredSecret
+		}
+	}
 	if resp.StatusCode != http.StatusOK {
 		return proxycore.Fetched{}, fmt.Errorf("fetch-credential: status %d", resp.StatusCode)
 	}
@@ -61,7 +99,14 @@ func (c *VaultCredentialHTTPClient) FetchCredential(ctx context.Context, scopeTo
 	if len(out.CredentialMaterial) == 0 {
 		return proxycore.Fetched{}, fmt.Errorf("fetch-credential: empty credential material")
 	}
-	return proxycore.Fetched{Type: out.CredentialType, Material: out.CredentialMaterial, TargetHost: out.TargetHost, HostKey: out.HostKey, TargetUser: out.TargetUser, TLSCertificateSHA256: out.TLSCertificateSHA256, TargetDomain: out.TargetDomain}, nil
+	if out.CredentialType == sshcert.CredentialType && private == nil {
+		return proxycore.Fetched{}, fmt.Errorf("fetch-credential: a certificate that was not asked for")
+	}
+	if out.CredentialType != sshcert.CredentialType {
+		securemem.Zero(private)
+		private = nil
+	}
+	return proxycore.Fetched{PrivateKey: private, Type: out.CredentialType, Material: out.CredentialMaterial, TargetHost: out.TargetHost, HostKey: out.HostKey, TargetUser: out.TargetUser, TLSCertificateSHA256: out.TLSCertificateSHA256, TargetDomain: out.TargetDomain}, nil
 }
 
 // The bodies of the Vault's fetch-credential, with the field names of VaultCredentialIssuance's
@@ -69,6 +114,7 @@ func (c *VaultCredentialHTTPClient) FetchCredential(ctx context.Context, scopeTo
 type fetchCredentialRequestBody struct {
 	ScopeToken     string `json:"scope_token"`
 	CallingProxyID string `json:"calling_proxy_id"`
+	SSHPublicKey   string `json:"ssh_public_key,omitempty"`
 }
 
 type fetchCredentialResponseBody struct {

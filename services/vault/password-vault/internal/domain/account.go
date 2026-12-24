@@ -17,6 +17,12 @@ const (
 	RotationScheduled RotationPolicy = "scheduled"
 )
 
+// How an SSH account opens (ADR-0226).
+const (
+	SSHPassword    = "password"
+	SSHCertificate = "certificate"
+)
+
 // PrivilegedAccount mirrors the privileged_accounts table
 // (docs/architecture/data-architecture.md §3). Username was not part of the
 // original table — a gap discovered while wiring the Session Broker to a
@@ -45,6 +51,10 @@ type PrivilegedAccount struct {
 	// authorized_keys line. Empty for an account onboarded before pinning — no session nor
 	// rotation reaches its target until one is set.
 	HostKey string
+
+	// SSHAuthentication: SSHPassword, a stored secret; or SSHCertificate, a certificate signed for
+	// each session and no stored secret (ADR-0226).
+	SSHAuthentication string
 
 	// TLSCertificateSHA256 and TargetDomain pin the target TLS leaf and its expected name (ADR-0071).
 	// Both are empty for SSH accounts and both are required before VNC/RDP scope issuance.

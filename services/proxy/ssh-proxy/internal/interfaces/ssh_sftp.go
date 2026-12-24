@@ -159,7 +159,7 @@ func (s *SSHServer) serveWebSFTP(ctx context.Context, ws *websocket.Conn, pendin
 	defer cancel()
 	stream := newSSHSFTPStream(streamCtx, ws)
 	codec := &sshcodec.Codec{
-		TargetUser: pending.TargetUser, SessionID: pending.SessionID,
+		TargetUser: pending.TargetUser, AccountID: pending.AccountID, SessionID: pending.SessionID,
 		Recorder: tap, Events: events, DialTimeout: s.DialTimeout, TargetHost: pending.TargetHost,
 		MaxBytesPerSecond: s.WebSFTPMaxBytesPerSecond, Mode: sshcodec.ModeSFTP, BrowserSFTP: true,
 		BrowserSFTPUploadEnabled: pending.BrowserSFTPUploadEnabled, BrowserSFTPDownloadEnabled: pending.BrowserSFTPDownloadEnabled,

@@ -237,6 +237,10 @@ func (s *HTTPServer) handleInjectVaultSecret(w http.ResponseWriter, r *http.Requ
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusConflict)
 		_ = json.NewEncoder(w).Encode(secretInjectionOutcomeUnknownResponse{Status: "outcome_unknown", InjectionID: outcome.InjectionID})
+	case errors.Is(err, proxycore.ErrNoStoredSecret):
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusConflict)
+		_ = json.NewEncoder(w).Encode(map[string]string{"status": "no_stored_secret"})
 	case errors.Is(err, infrastructure.ErrSecretSessionInactive):
 		http.Error(w, "session input is not active", http.StatusNotFound)
 	case errors.Is(err, infrastructure.ErrSecretSessionAmbiguous):
