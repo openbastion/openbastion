@@ -167,7 +167,10 @@ func (s *TakeoverService) StartStepUp(ctx context.Context, actorID string, actor
 		return MFAActionStart{}, 0, err
 	}
 	challenge, err := s.mfa.Start(ctx, binding)
-	return challenge, policy.TakeoverMaxMinutes, err
+	if err != nil {
+		return MFAActionStart{}, 0, stepUpError("starting takeover step-up", err)
+	}
+	return challenge, policy.TakeoverMaxMinutes, nil
 }
 
 func (s *TakeoverService) Request(ctx context.Context, in TakeoverRequestInput) (*domain.TakeoverRequest, error) {
@@ -206,13 +209,13 @@ func (s *TakeoverService) Request(ctx context.Context, in TakeoverRequestInput) 
 	}
 	grant, err := s.mfa.Verify(ctx, binding, in.MFAProof)
 	if err != nil {
-		return nil, fmt.Errorf("%w: verifying takeover step-up: %v", domain.ErrUnavailable, err)
+		return nil, stepUpError("verifying takeover step-up", err)
 	}
 	if grant.Grant == "" {
 		return nil, domain.ErrForbidden
 	}
 	if err := s.mfa.Consume(ctx, binding, grant.Grant); err != nil {
-		return nil, fmt.Errorf("%w: consuming takeover step-up: %v", domain.ErrUnavailable, err)
+		return nil, stepUpError("consuming takeover step-up", err)
 	}
 	if err := s.audit.EmitEventWithDetails(ctx, in.ActorID, "session.takeover_requested", "session", sess.ID,
 		map[string]string{"protocol": sess.Protocol, "takeover_request_id": id, "mode": in.Mode, "consent_mode": consentMode, "duration_minutes": strconv.Itoa(duration)}, true); err != nil {

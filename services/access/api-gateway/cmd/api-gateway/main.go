@@ -205,7 +205,7 @@ func runService() {
 	}
 
 	// Takeover browser tickets use a separate shared registry, Redis namespace, ACL identity
-	// and encryption key. The route remains disabled unless explicitly enabled after the E2E gate.
+	// and encryption key. The route is disabled by default (ADR-0206; docs/administration/session-takeover.md).
 	switch os.Getenv("WEB_TAKEOVER_ATTACH_STORE") {
 	case "", "disabled":
 	case "memory":

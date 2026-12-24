@@ -8079,7 +8079,7 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Cause** : Authentication ne connaissait pas l'action `session:takeover`, ni dans le domaine ni dans les contraintes SQL. Même `SESSION_TAKEOVER_ENABLED=true`, `takeover-step-up` répondait `503`. Les tests du Broker ne le voyaient pas : ils remplacent Authentication par un double.
 - **Corrigé** : action admise, migration Authentication 022. Les quatre flags restent éteints par défaut.
 - **Vérifié** : `test/integration/takeover_step_up_test.go`, processus réels, mTLS et PostgreSQL, par l'API publique, rouge avant, jusqu'à `pending_consent`. Une preuve donnée pour observer, pour une autre session ou déjà servie ne prend pas le contrôle. 5 mutations, toutes détectées.
-- **Vu, non corrigé** : pour une observation comme pour une prise en main, un code faux reçoit `503` et non `403`, car le Broker confond « refusé » et « indisponible » (backlog).
+- **Vu, ~~non corrigé~~ corrigé par l'incrément (f)** : pour une observation comme pour une prise en main, un code faux reçoit `503` et non `403`, car le Broker confond « refusé » et « indisponible » (backlog).
 
 ## 24 décembre 2026 — Les utilisateurs s'administrent à l'écran (ADR-0229 incrément (d))
 
@@ -8187,7 +8187,7 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Mesuré** : une rafale de 3 000 événements clavier arrive entière à la cible, et les 3 000 sont au registre ; environ 230 s de plus pour la suite d'intégration.
 - **Choix renversables** : 30 s de grâce avant de conclure à la perte du proxy ; 10 s au plus pour ouvrir ou restituer ; OpenAPI décrit `/attach` et `/takeover` au lieu de `/start`, que la Gateway n'a jamais servie.
 - **Windows** : ~~non prouvé~~ `TestTakeoverFlow_RDPWindows` ne tourne qu'en CI ; premier passage vert sur Windows Server 2022 en 102,6 s (PR 652). L'image FreeRDP locale venait d'Ubuntu et non de Debian, que ce réseau refuse.
-- **Limites** : la perte de l'Audit ou du Recorder termine toute la session ; un rapport de fin perdu laisse l'état actif jusqu'à l'échéance plus 30 s ; un code MFA faux reçoit encore `503`. Les quatre drapeaux restent désactivés.
+- **Limites** : la perte de l'Audit ou du Recorder termine toute la session ; un rapport de fin perdu laisse l'état actif jusqu'à l'échéance plus 30 s ; ~~un code MFA faux reçoit encore `503`~~ (corrigé, incrément (f)). Les quatre drapeaux restent désactivés.
 
 ## 24 décembre 2026 — Un compte SSH à mot de passe passe en certificat (ADR-0226 incrément (c))
 
@@ -8212,6 +8212,16 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Livré** : `test/integration/windows_rdp_session_order_test.go` tient l'ordre du job : l'isolation juste après la disponibilité, la déconnexion destructive en dernier. Test rouge d'abord ; 7 ordres refusés ; 4 mutations rouges.
 - **Corrigé dans cette PR** : une mesure fausse de mon premier commit. Mon outil ne lisait pas le format `Event[n]` sans deux-points, et j'en avais conclu que les clones 2022 démarraient avec une session ouverte.
 - **Limites** : `ExtendedMouseButtons` (#519) attend la même notification puis ferme ; sur une session neuve, il pourrait fermer avant le shell. L'étape « What Windows logged » a disparu avec la migration. Les artefacts de 7 des 11 runs relus sont sur des hôtes de stockage que ce sandbox n'atteint pas.
+
+## 24 décembre 2026 — La prise en main se met en service (ADR-0206 incrément (f))
+
+- **Livré** : Docker Compose sait allumer la prise en main, qui reste **désactivée par défaut** : `SESSION_TAKEOVER_ENABLED=true` (Broker, proxy et interfaces ensemble), `WEB_TAKEOVER_ATTACH_STORE=redis`, et le second facteur. Guide : `docs/administration/session-takeover.md`.
+- **Trouvé en l'écrivant** : Compose ne transmettait ni `MFA_REQUIRED_ROLES` ni `MFA_SECRET_KEY_HEX` à Authentication. Sans second facteur, ni l'observation (ADR-0205) ni la prise en main n'y étaient possibles. La Gateway acceptait aussi le même mot de passe Redis pour la prise en main que pour un autre registre. Corrigés.
+- **Corrigé** : un second facteur refusé répond `403` avec sa raison, au lieu de `503`, pour l'observation et la prise en main. OpenAPI annonçait `401` pour l'observation, jamais servi : corrigé en `403`.
+- **Prouvé sur les vraies images** : `TestCompose_AVNCSessionOnTheRealStackWithItsProfiles` enrôle un administrateur par la CLI, prend la main par le registre Redis, saisit, rend le contrôle et relit l'audit ; `TestCompose_TheTakeoverIsOffUnlessAsked` vérifie le défaut et une installation sans les nouveaux secrets. 28 mutations, toutes tuées, dont une après un cas ajouté.
+- **Mesuré** : la suite Compose passe en 283 s ici. Le job PostgreSQL de la PR 652 avait pris 1 333 s sur 1 500 : sa limite passe à 1 800 s, sans retirer de test.
+- **Choix renversables** : un seul réglage pour trois composants ; les secrets Redis ne sont pas exigés tant que la fonction est éteinte.
+- **Limites** : en local, l'image PostgreSQL est construite sans la mise à jour Debian (`deb.debian.org` refusé par ce réseau) ; la CI joue la vraie. La pile Compose est éprouvée en VNC sur une cible simulée ; les cibles réelles le sont par l'incrément (e). La politique du compte se règle par l'API seulement.
 
 ## 24 décembre 2026 — Une session a un détenteur, qui n'est pas toujours son demandeur (ADR-0207 incrément (a))
 

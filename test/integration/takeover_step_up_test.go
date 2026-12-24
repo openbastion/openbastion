@@ -138,9 +138,21 @@ func TestTakeover_IsAskedBehindItsOwnSecondFactor_OverMutualTLS(t *testing.T) {
 	code := nextCode()
 	// A proof given to observe, or for another session, takes no control: the code is not spent.
 	for what, c := range map[string]string{"to observe": challenge(first, "shadow-step-up"), "for another session": challenge(second, "takeover-step-up")} {
-		if status, raw := ask(first, c, code); status == http.StatusCreated || requests() != 0 {
-			t.Fatalf("a proof %s took control: %d %s", what, status, raw)
+		if status, raw := ask(first, c, code); status != http.StatusForbidden || requests() != 0 {
+			t.Fatalf("a proof %s, want 403 and no request: %d %s", what, status, raw)
 		}
+	}
+	// A wrong code is the administrator's to type again, not a service that is down.
+	wrong := "000000"
+	if code == wrong {
+		wrong = "000001"
+	}
+	if status, raw := ask(first, challenge(first, "takeover-step-up"), wrong); status != http.StatusForbidden || !strings.Contains(raw, "the second factor was refused") || requests() != 0 {
+		t.Fatalf("a wrong code: %d %s", status, raw)
+	}
+	if status, raw := api.call(adminToken, http.MethodPost, "/sessions/"+first+"/shadow-requests", map[string]any{"justification": "helping the holder", "ticketReference": "INC-206",
+		"mfaProof": map[string]any{"challenge": challenge(first, "shadow-step-up"), "factor": "totp", "totp_code": wrong}}); status != http.StatusForbidden || !strings.Contains(raw, "the second factor was refused") {
+		t.Fatalf("a wrong code to observe: %d %s", status, raw)
 	}
 	// ADR-0206: the account allows 5 minutes. A longer request is refused before the proof is spent.
 	if status, raw := api.call(adminToken, http.MethodPost, "/sessions/"+first+"/takeover-step-up", nil); status != http.StatusOK || !strings.Contains(string(raw), `"max_duration_minutes":5`) {
