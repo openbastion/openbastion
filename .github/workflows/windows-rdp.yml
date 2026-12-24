@@ -31,6 +31,7 @@ on:
       - .github/workflows/windows-rdp-runtime-shadow.yml
       - .github/scripts/check-windows-runtime-image-ref.sh
       - .github/scripts/sync-windows-service-share.sh
+      - .github/scripts/check-windows-edge-update.sh
       - test/integration/testdata/rdp/windows/runtime-image.ref
       - .github/actions/windows-iso/**
       # The browser tests drive the Admin UI: a change to the screens they go through, or to
@@ -515,6 +516,12 @@ jobs:
             done < <(docker exec "$WINDOWS_SERVICE_ID" sh -c 'find /shared -mindepth 1 -maxdepth 1 -type f -printf "%f\\n"')
             docker cp "$WINDOWS_SERVICE_ID:/shared/rdp-events/." "$RUNNER_TEMP/windows/dump/shared/rdp-events/" 2>/dev/null || true
           fi
+      # The updater once froze the guest (NOTES_SANDBOX.md, instability "B"), and came back unseen.
+      - name: Microsoft Edge must not update itself in the guest
+        if: ${{ !cancelled() }}
+        env:
+          WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
+        run: docker logs "$WINDOWS_SERVICE_ID" 2>&1 | bash .github/scripts/check-windows-edge-update.sh
       - name: Capture the Windows service log
         if: always()
         env:

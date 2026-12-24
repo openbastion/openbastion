@@ -8222,3 +8222,12 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Mesuré** : la suite Compose passe en 283 s ici. Le job PostgreSQL de la PR 652 avait pris 1 333 s sur 1 500 : sa limite passe à 1 800 s, sans retirer de test.
 - **Choix renversables** : un seul réglage pour trois composants ; les secrets Redis ne sont pas exigés tant que la fonction est éteinte.
 - **Limites** : en local, l'image PostgreSQL est construite sans la mise à jour Debian (`deb.debian.org` refusé par ce réseau) ; la CI joue la vraie. La pile Compose est éprouvée en VNC sur une cible simulée ; les cibles réelles le sont par l'incrément (e). La politique du compte se règle par l'API seulement.
+
+## 24 décembre 2026 — CI Windows : la mise à jour d'Edge n'était pas coupée (ADR-0173)
+
+- **Constat** : le correctif du 21 novembre (« cas B ») coupe les services, les tâches et la politique d'Edge. `edge-update.txt` le confirme dans les six artefacts lus, et pourtant l'outil de mise à jour tourne. Dans les artefacts de 2022 dont le journal couvre le démarrage, il part 2 à 4 minutes après ; les autres journaux commencent plus tard et ne disent rien. Il tournait déjà pendant la construction de l'image, une minute après la coupure.
+- **Non établi** : ce qui le relance. L'accès au journal du Planificateur de tâches manque.
+- **Correctif** : `Disable-EdgeUpdate` (`oem/rdp-setup.ps1`) refuse le programme lui-même par le registre (`Image File Execution Options`), puis arrête ce qui tourne, installeur compris.
+- **Contrôle** : une étape de `windows-rdp.yml` échoue si le pouls de l'invité montre Edge, ou s'il est trop court pour le dire. Elle est rouge sur deux vrais journaux du jour. 10 mutations, toutes tuées. Le pouls ne montre que ce qui prend au moins 5 % d'un cœur.
+- **Ce que cela n'explique pas** : le gel du job 159601293689 survient trois minutes après la fin visible de la mise à jour, l'invité presque au repos. Les échecs « Notepad n'apparaît pas » ne lui sont pas attribués non plus.
+- **À faire** : `rdp-setup.ps1` est figé dans les cinq images de `openbastion/iso-windows`. Tant qu'elles ne sont pas reconstruites et ré-épinglées, le contrôle de provenance refuse les jobs Windows, et l'effet réel n'est pas prouvé.
