@@ -161,10 +161,10 @@ func (s *PostgresStore) CreateTakeoverRequest(ctx context.Context, request *doma
 	}
 	if sess.Status != domain.StatusActive ||
 		(sess.Protocol != domain.TakeoverProtocolRDP && sess.Protocol != domain.TakeoverProtocolVNC) ||
-		request.RequesterUserID != sess.RequestedBy ||
+		request.RequesterUserID != sess.Holder() ||
 		request.AccountID != sess.PrivilegedAccountID ||
 		request.Protocol != sess.Protocol ||
-		request.AdminUserID == sess.RequestedBy ||
+		request.AdminUserID == sess.Holder() ||
 		request.ExpiresAt.After(sess.ExpiresAt) {
 		return domain.ErrConflict
 	}

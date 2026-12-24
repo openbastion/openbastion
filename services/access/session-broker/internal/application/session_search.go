@@ -83,7 +83,7 @@ func (s *SessionBrokerService) SearchSessions(ctx context.Context, callerID stri
 				}
 				continue
 			}
-			own := callerID == sess.RequestedBy || sess.DecidedBy != "" && callerID == sess.DecidedBy
+			own := sess.IsParty(callerID) || sess.DecidedBy != "" && callerID == sess.DecidedBy
 			if !own {
 				allowed, asked := byPolicy[sess.PrivilegedAccountID]
 				if !asked {

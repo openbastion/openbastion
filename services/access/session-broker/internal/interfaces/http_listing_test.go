@@ -181,7 +181,7 @@ func TestListOverHTTP_SaysWhenTheListWasCut(t *testing.T) {
 	now := time.Now().UTC()
 	for i := 0; i <= application.MaxPendingScanned; i++ { // one more than the bound
 		err := store.Save(context.Background(), &domain.Session{
-			ID: fmt.Sprintf("session_cut_%03d", i), Status: domain.StatusPendingApproval, Protocol: "ssh", RequestedBy: "alice",
+			ID: fmt.Sprintf("session_cut_%03d", i), Status: domain.StatusPendingApproval, Protocol: "ssh", RequesterID: "alice",
 			PrivilegedAccountID: "acc1", Justification: "recorder down", BreakGlass: true, CreatedAt: now,
 			ExpiresAt: now.Add(10 * time.Minute), DurationMinutes: 20,
 		})

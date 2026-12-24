@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { Api } from "../../shared/api";
 import { App } from "../../app/App";
-import { validPage, validTicket, validShadowRequestNotice } from "./sessions";
+import { loadOwnSession, validPage, validTicket, validShadowRequestNotice } from "./sessions";
 
 // UP-04 (ADR-0075): the caller's sessions from GET /me/sessions (ADR-0161), connecting an SSH
 // session (POST /sessions/{id}/connect: a one-time ticket, shown and never kept) and terminating
@@ -66,6 +66,28 @@ const rows = () => screen.queryAllByRole("row").slice(1);
 const sessionCalls = (calls: Call[]) => calls.filter((c) => c.path.startsWith("/me/sessions") && !c.path.includes("limit=100"));
 
 describe("User Portal — UP-04, sessions", () => {
+  // ADR-0207: a session an administrator opened for the caller is the caller's, to end as well.
+  it("lists and ends a session opened for the caller by an administrator", async () => {
+    const launched = session("s1", { requestedBy: "u_admin", onBehalfOf: me });
+    const { calls } = await openSessions({
+      "GET /me/sessions": { body: { sessions: [launched], next: "" } },
+      "DELETE /sessions/s1": { body: { ...launched, status: "terminated" } },
+    });
+    await waitFor(() => expect(rows()).toHaveLength(1));
+    const reads = sessionCalls(calls).length;
+    fireEvent.click(within(rows()[0]).getByRole("button", { name: /Terminer/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Confirmer|Terminer la session/ }));
+    await waitFor(() => expect(within(rows()[0]).getByText("Terminée")).toBeTruthy());
+    expect(sessionCalls(calls)).toHaveLength(reads); // the server's answer was the caller's: no second read
+  });
+
+  it("reads one session opened for the caller, and none they opened for somebody else", async () => {
+    const read = (over: Record<string, unknown>) =>
+      loadOwnSession(fakeApi({ "GET /sessions/s1": { body: session("s1", over) } }).api, me, "s1", new AbortController().signal);
+    expect(await read({ requestedBy: "u_admin", onBehalfOf: me })).toMatchObject({ id: "s1", requestedBy: "u_admin", onBehalfOf: me });
+    expect(await read({ requestedBy: me, onBehalfOf: "u_bob" })).toBe("missing");
+  });
+
   it("lists the caller's sessions, filters them by state, and pages back", async () => {
     const { calls } = await openSessions({
       "GET /me/sessions": [
@@ -117,6 +139,8 @@ describe("User Portal — UP-04, sessions", () => {
 
   it.each([
     ["a session of another requester", { sessions: [session("s1"), session("s2", { requestedBy: "u_bob" })], next: "" }],
+    ["a session the caller opened for somebody else", { sessions: [session("s1", { onBehalfOf: "u_bob" })], next: "" }],
+    ["a beneficiary that is not a name", { sessions: [session("s1", { onBehalfOf: "" })], next: "" }],
     ["a state the contract does not have", { sessions: [session("s1", { status: "paused" })], next: "" }],
     ["the same session twice", { sessions: [session("s1"), session("s1")], next: "" }],
     ["a session without a deadline", { sessions: [{ ...session("s1"), expiresAt: undefined }], next: "" }],

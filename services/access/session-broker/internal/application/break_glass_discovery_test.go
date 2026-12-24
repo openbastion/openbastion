@@ -46,7 +46,7 @@ func (f *approvalFixture) seedPending(t *testing.T, id, by, account string, minu
 	t.Helper()
 	now := f.clock.Now()
 	err := f.store.Save(context.Background(), &domain.Session{
-		ID: id, Status: domain.StatusPendingApproval, Protocol: "ssh", RequestedBy: by, PrivilegedAccountID: account,
+		ID: id, Status: domain.StatusPendingApproval, Protocol: "ssh", RequesterID: by, PrivilegedAccountID: account,
 		Justification: goodReason, CreatedAt: now, ExpiresAt: now.Add(10 * time.Minute), DurationMinutes: minutes, BreakGlass: breakGlass,
 	})
 	if err != nil {

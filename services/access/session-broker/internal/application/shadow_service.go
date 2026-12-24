@@ -128,7 +128,7 @@ func (s *ShadowService) binding(ctx context.Context, actorID string, actorRoles 
 	if err := sess.RequireAttested(); err != nil {
 		return nil, MFAActionBinding{}, domain.ShadowPolicy{}, err
 	}
-	if actorID == sess.RequestedBy {
+	if actorID == sess.Holder() {
 		return nil, MFAActionBinding{}, domain.ShadowPolicy{}, domain.ErrForbidden
 	}
 	if sess.EffectiveStatus(s.now()) != domain.StatusActive {
@@ -200,7 +200,7 @@ func (s *ShadowService) Request(ctx context.Context, in ShadowRequestInput) (*do
 		consentMode, status = domain.ShadowConsentNotificationOnly, domain.ShadowNotificationRequired
 	}
 	request := &domain.ShadowRequest{
-		ID: id, SessionID: sess.ID, ObserverUserID: in.ActorID, RequesterUserID: sess.RequestedBy,
+		ID: id, SessionID: sess.ID, ObserverUserID: in.ActorID, RequesterUserID: sess.Holder(),
 		AccountID: sess.PrivilegedAccountID, Protocol: sess.Protocol, Status: status, ConsentMode: consentMode,
 		Justification: in.Justification, TicketReference: in.TicketReference, DurationMinutes: duration,
 		RequestedAt: now, ExpiresAt: sess.ExpiresAt.UTC(), Revision: 1,
@@ -245,7 +245,7 @@ func (s *ShadowService) Availability(ctx context.Context, actorID string, actorR
 	if err := sess.RequireAttested(); err != nil {
 		return false, nil
 	}
-	if actorID == sess.RequestedBy || sess.EffectiveStatus(s.now()) != domain.StatusActive ||
+	if actorID == sess.Holder() || sess.EffectiveStatus(s.now()) != domain.StatusActive ||
 		(sess.Protocol != domain.ShadowProtocolRDP && sess.Protocol != domain.ShadowProtocolVNC) {
 		return false, nil
 	}
@@ -299,7 +299,7 @@ func (s *ShadowService) Current(ctx context.Context, actorID, sessionID string) 
 	if err != nil {
 		return nil, err
 	}
-	if request.SessionID != sess.ID || request.AccountID != sess.PrivilegedAccountID || request.Protocol != sess.Protocol || request.RequesterUserID != sess.RequestedBy {
+	if request.SessionID != sess.ID || request.AccountID != sess.PrivilegedAccountID || request.Protocol != sess.Protocol || request.RequesterUserID != sess.Holder() {
 		return nil, domain.ErrMetadataIntegrity
 	}
 	if actorID != request.RequesterUserID && actorID != request.ObserverUserID {
@@ -326,7 +326,7 @@ func (s *ShadowService) AcknowledgeNotification(ctx context.Context, actorID, se
 	if err != nil {
 		return false, err
 	}
-	if request.SessionID != sess.ID || request.AccountID != sess.PrivilegedAccountID || request.Protocol != sess.Protocol || request.RequesterUserID != sess.RequestedBy || actorID != request.RequesterUserID {
+	if request.SessionID != sess.ID || request.AccountID != sess.PrivilegedAccountID || request.Protocol != sess.Protocol || request.RequesterUserID != sess.Holder() || actorID != request.RequesterUserID {
 		return false, domain.ErrForbidden
 	}
 	if request.ConsentMode != domain.ShadowConsentNotificationOnly {
@@ -387,7 +387,7 @@ func (s *ShadowService) StartObservation(ctx context.Context, actorID string, ac
 	default:
 		return ShadowAttachCapability{}, domain.ErrConflict
 	}
-	if request.SessionID != sess.ID || request.AccountID != sess.PrivilegedAccountID || request.RequesterUserID != sess.RequestedBy || request.Protocol != sess.Protocol {
+	if request.SessionID != sess.ID || request.AccountID != sess.PrivilegedAccountID || request.RequesterUserID != sess.Holder() || request.Protocol != sess.Protocol {
 		return ShadowAttachCapability{}, domain.ErrMetadataIntegrity
 	}
 	if !policy.Enabled {
@@ -604,7 +604,7 @@ func (s *ShadowService) EndByActor(ctx context.Context, actorID string, actorRol
 	if err := sess.RequireAttested(); err != nil {
 		return false, err
 	}
-	if request.SessionID != sessionID || request.RequesterUserID != sess.RequestedBy || request.AccountID != sess.PrivilegedAccountID || request.Protocol != sess.Protocol {
+	if request.SessionID != sessionID || request.RequesterUserID != sess.Holder() || request.AccountID != sess.PrivilegedAccountID || request.Protocol != sess.Protocol {
 		return false, domain.ErrMetadataIntegrity
 	}
 	reason := "observer_closed"

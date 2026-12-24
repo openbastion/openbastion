@@ -72,7 +72,7 @@ func newReevaluationFixture() *reevaluationFixture {
 func (f *reevaluationFixture) save(t *testing.T, id string, change func(*domain.Session)) {
 	t.Helper()
 	now := f.clock.Now()
-	s := &domain.Session{ID: id, Status: domain.StatusActive, Protocol: "ssh", RequestedBy: requester, PrivilegedAccountID: acct,
+	s := &domain.Session{ID: id, Status: domain.StatusActive, Protocol: "ssh", RequesterID: requester, PrivilegedAccountID: acct,
 		Justification: "j", CreatedAt: now, ExpiresAt: now.Add(2 * time.Hour), DurationMinutes: 120}
 	if change != nil {
 		change(s)

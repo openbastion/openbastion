@@ -81,6 +81,9 @@ message Session {
   google.protobuf.Timestamp decided_at = 10;
   bool approval_required = 11;  // la demande attend l'approbation d'une autre personne (ADR-0067)
   string ticket = 12;           // référence de la demande, absente si aucun ticket accepté
+  // La personne pour qui un administrateur a ouvert la session (ADR-0207) ; vide sinon. Elle
+  // seule s'y connecte ; requested_by reste l'administrateur.
+  string on_behalf_of = 13;
 }
 
 message DecideBreakGlassRequest {

@@ -33,10 +33,14 @@ func ValidSessionMinutes(minutes int) bool {
 
 // Session mirrors the sessions table.
 type Session struct {
-	ID                  string
-	Status              SessionStatus
-	Protocol            string
-	RequestedBy         string
+	ID       string
+	Status   SessionStatus
+	Protocol string
+	// RequesterID is who asked for the session, OnBehalfOf the person it was opened for when that is
+	// somebody else (ADR-0207); empty for every ordinary session. Both are fixed at creation. Neither
+	// is compared alone to know who may use the session: that is Holder, or IsParty.
+	RequesterID         string
+	OnBehalfOf          string
 	PrivilegedAccountID string
 	Justification       string
 	CreatedAt           time.Time
@@ -111,6 +115,22 @@ type Session struct {
 	// by the store, never by a caller.
 	MetadataRevision uint64
 	Integrity        MetadataIntegrity
+}
+
+// Holder is the one person the session belongs to: who connects to it, whose rights opened it and
+// are asked again, and who is observed (ADR-0207). An administrator who opened it for somebody else
+// is not its holder.
+func (s Session) Holder() string {
+	if s.OnBehalfOf != "" {
+		return s.OnBehalfOf
+	}
+	return s.RequesterID
+}
+
+// IsParty says userID asked for the session or holds it (ADR-0207): both may read it and end it,
+// and neither may decide on it.
+func (s Session) IsParty(userID string) bool {
+	return userID != "" && (userID == s.RequesterID || userID == s.OnBehalfOf)
 }
 
 // EffectiveStatus returns Expired if the session is still marked Active — or a

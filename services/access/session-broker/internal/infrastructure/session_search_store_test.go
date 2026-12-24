@@ -21,7 +21,7 @@ func runSessionSearchContract(t *testing.T, repo domain.SessionRepository) {
 	base := time.Date(2001, 2, 3, 4, 0, 0, 0, time.UTC).Add(time.Duration(time.Now().UnixNano()%1_000_000) * time.Minute)
 	run := fmt.Sprint(time.Now().UnixNano())
 	save := func(id, justification, ticket, protocol string, breakGlass bool, at time.Time) {
-		s := &domain.Session{ID: id + "-" + run, Status: domain.StatusTerminated, Protocol: protocol, RequestedBy: "u_" + run,
+		s := &domain.Session{ID: id + "-" + run, Status: domain.StatusTerminated, Protocol: protocol, RequesterID: "u_" + run,
 			PrivilegedAccountID: "acct-" + run, Justification: justification, Ticket: ticket, BreakGlass: breakGlass,
 			CreatedAt: at, ExpiresAt: at.Add(time.Hour)}
 		if err := repo.Save(ctx, s); err != nil {

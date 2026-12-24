@@ -276,7 +276,7 @@ func (s *InMemoryStore) ListReviewsDue(ctx context.Context, now time.Time, limit
 func (s *InMemoryStore) pendingOf(requestedBy string, now time.Time) int {
 	n := 0
 	for _, sess := range s.sessions {
-		if sess.Status == domain.StatusPendingApproval && sess.RequestedBy == requestedBy && !sess.ExpiresAt.Before(now) {
+		if sess.Status == domain.StatusPendingApproval && sess.RequesterID == requestedBy && !sess.ExpiresAt.Before(now) {
 			n++
 		}
 	}
@@ -295,7 +295,7 @@ func (s *InMemoryStore) CountPending(ctx context.Context, requestedBy string, no
 func (s *InMemoryStore) SaveIfUnderPendingLimit(ctx context.Context, sess *domain.Session, limit int, now time.Time) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.pendingOf(sess.RequestedBy, now) >= limit {
+	if s.pendingOf(sess.RequesterID, now) >= limit {
 		return false, nil
 	}
 	cp := *sess
@@ -311,7 +311,7 @@ func (s *InMemoryStore) SavePendingWithWorkflowOutbox(_ context.Context, sess *d
 	if sess.BreakGlass {
 		return false, fmt.Errorf("workflow outbox cannot dispatch break-glass sessions")
 	}
-	if s.pendingOf(sess.RequestedBy, now) >= limit {
+	if s.pendingOf(sess.RequesterID, now) >= limit {
 		return false, nil
 	}
 	cp := *sess
@@ -456,11 +456,11 @@ func (s *InMemoryStore) SearchSessions(ctx context.Context, q domain.SessionSear
 		if sess.CreatedAt.Before(q.From) || !sess.CreatedAt.Before(q.To) {
 			continue
 		}
-		if text != "" && !strings.Contains(strings.ToLower(sess.RequestedBy), text) && !strings.Contains(strings.ToLower(sess.PrivilegedAccountID), text) &&
+		if text != "" && !strings.Contains(strings.ToLower(sess.RequesterID), text) && !strings.Contains(strings.ToLower(sess.OnBehalfOf), text) && !strings.Contains(strings.ToLower(sess.PrivilegedAccountID), text) &&
 			!strings.Contains(strings.ToLower(sess.Justification), text) && !strings.Contains(strings.ToLower(sess.Ticket), text) {
 			continue
 		}
-		if q.Protocol != "" && sess.Protocol != q.Protocol || q.RequestedBy != "" && sess.RequestedBy != q.RequestedBy ||
+		if q.Protocol != "" && sess.Protocol != q.Protocol || q.RequestedBy != "" && sess.RequesterID != q.RequestedBy || q.Holder != "" && sess.Holder() != q.Holder ||
 			q.PrivilegedAccountID != "" && sess.PrivilegedAccountID != q.PrivilegedAccountID || q.BreakGlass != nil && sess.BreakGlass != *q.BreakGlass {
 			continue
 		}

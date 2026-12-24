@@ -249,7 +249,7 @@ func TestShadowService_StartObservationArmsExistingProxyAndAuditsBeforeReturning
 	ctx := context.Background()
 	now := time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
 	store := infrastructure.NewInMemoryStore()
-	if err := store.Save(ctx, &domain.Session{ID: "sess-start", Status: domain.StatusActive, Protocol: "rdp", RequestedBy: "requester", PrivilegedAccountID: "account-1", CreatedAt: now.Add(-time.Hour), ExpiresAt: now.Add(time.Hour)}); err != nil {
+	if err := store.Save(ctx, &domain.Session{ID: "sess-start", Status: domain.StatusActive, Protocol: "rdp", RequesterID: "requester", PrivilegedAccountID: "account-1", CreatedAt: now.Add(-time.Hour), ExpiresAt: now.Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
 	repo := &shadowRepositoryStub{current: &domain.ShadowRequest{ID: "shd_0123456789abcdef0123456789abcdef", SessionID: "sess-start", ObserverUserID: "observer", RequesterUserID: "requester", AccountID: "account-1", Protocol: "rdp", Status: domain.ShadowApproved, ConsentMode: domain.ShadowConsentExplicit, Justification: "Investigate INC-42", TicketReference: "INC-42", DurationMinutes: 30, RequestedAt: now.Add(-time.Minute), ExpiresAt: now.Add(time.Hour), Revision: 2}, budget: &domain.ShadowBudget{SessionID: "sess-start", Revision: 1}}
@@ -284,7 +284,7 @@ func TestShadowService_StartObservationAuditFailureRevokesProxyAndReleasesBudget
 	ctx := context.Background()
 	now := time.Now().UTC()
 	store := infrastructure.NewInMemoryStore()
-	if err := store.Save(ctx, &domain.Session{ID: "sess-start-fail", Status: domain.StatusActive, Protocol: "vnc", RequestedBy: "requester", PrivilegedAccountID: "account-1", CreatedAt: now.Add(-time.Minute), ExpiresAt: now.Add(time.Hour)}); err != nil {
+	if err := store.Save(ctx, &domain.Session{ID: "sess-start-fail", Status: domain.StatusActive, Protocol: "vnc", RequesterID: "requester", PrivilegedAccountID: "account-1", CreatedAt: now.Add(-time.Minute), ExpiresAt: now.Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
 	repo := &shadowRepositoryStub{current: &domain.ShadowRequest{ID: "shd_1123456789abcdef0123456789abcdef", SessionID: "sess-start-fail", ObserverUserID: "observer", RequesterUserID: "requester", AccountID: "account-1", Protocol: "vnc", Status: domain.ShadowApproved, ConsentMode: domain.ShadowConsentExplicit, Justification: "Investigate INC-43", TicketReference: "INC-43", DurationMinutes: 20, RequestedAt: now.Add(-time.Minute), ExpiresAt: now.Add(time.Hour), Revision: 2}, budget: &domain.ShadowBudget{SessionID: "sess-start-fail", Revision: 1}}
@@ -303,7 +303,7 @@ func TestShadowService_RequestBindsMFAAndPersistsOnlyRDPVNCObservation(t *testin
 	ctx := context.Background()
 	now := time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
 	store := infrastructure.NewInMemoryStore()
-	if err := store.Save(ctx, &domain.Session{ID: "sess-1", Status: domain.StatusActive, Protocol: "rdp", RequestedBy: "requester", PrivilegedAccountID: "account-1", CreatedAt: now.Add(-time.Hour), ExpiresAt: now.Add(time.Hour)}); err != nil {
+	if err := store.Save(ctx, &domain.Session{ID: "sess-1", Status: domain.StatusActive, Protocol: "rdp", RequesterID: "requester", PrivilegedAccountID: "account-1", CreatedAt: now.Add(-time.Hour), ExpiresAt: now.Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
 	authz := &fakeAuthz{allowed: true}
@@ -335,9 +335,9 @@ func TestShadowService_RefusesSelfObserveDisabledAccountAndSSH(t *testing.T) {
 	now := time.Now().UTC()
 	store := infrastructure.NewInMemoryStore()
 	for _, sess := range []*domain.Session{
-		{ID: "self", Status: domain.StatusActive, Protocol: "rdp", RequestedBy: "observer", PrivilegedAccountID: "a", CreatedAt: now.Add(-time.Minute), ExpiresAt: now.Add(time.Hour)},
-		{ID: "disabled", Status: domain.StatusActive, Protocol: "rdp", RequestedBy: "requester", PrivilegedAccountID: "a", CreatedAt: now.Add(-time.Minute), ExpiresAt: now.Add(time.Hour)},
-		{ID: "ssh", Status: domain.StatusActive, Protocol: "ssh", RequestedBy: "requester", PrivilegedAccountID: "a", CreatedAt: now.Add(-time.Minute), ExpiresAt: now.Add(time.Hour)},
+		{ID: "self", Status: domain.StatusActive, Protocol: "rdp", RequesterID: "observer", PrivilegedAccountID: "a", CreatedAt: now.Add(-time.Minute), ExpiresAt: now.Add(time.Hour)},
+		{ID: "disabled", Status: domain.StatusActive, Protocol: "rdp", RequesterID: "requester", PrivilegedAccountID: "a", CreatedAt: now.Add(-time.Minute), ExpiresAt: now.Add(time.Hour)},
+		{ID: "ssh", Status: domain.StatusActive, Protocol: "ssh", RequesterID: "requester", PrivilegedAccountID: "a", CreatedAt: now.Add(-time.Minute), ExpiresAt: now.Add(time.Hour)},
 	} {
 		if err := store.Save(ctx, sess); err != nil {
 			t.Fatal(err)
@@ -376,7 +376,7 @@ func TestShadowService_AuditFailureIsFailClosed(t *testing.T) {
 	ctx := context.Background()
 	now := time.Now().UTC()
 	store := infrastructure.NewInMemoryStore()
-	if err := store.Save(ctx, &domain.Session{ID: "sess", Status: domain.StatusActive, Protocol: "vnc", RequestedBy: "requester", PrivilegedAccountID: "a", CreatedAt: now.Add(-time.Minute), ExpiresAt: now.Add(time.Hour)}); err != nil {
+	if err := store.Save(ctx, &domain.Session{ID: "sess", Status: domain.StatusActive, Protocol: "vnc", RequesterID: "requester", PrivilegedAccountID: "a", CreatedAt: now.Add(-time.Minute), ExpiresAt: now.Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
 	repo := &shadowRepositoryStub{}
@@ -407,7 +407,7 @@ func TestShadowService_EndByActorRevokesOnlyShadowAndAuditsTheInitiator(t *testi
 	ctx := context.Background()
 	now := time.Date(2026, 12, 16, 8, 0, 0, 0, time.UTC)
 	store := infrastructure.NewInMemoryStore()
-	if err := store.Save(ctx, &domain.Session{ID: "sess-revoke", Status: domain.StatusActive, Protocol: "vnc", RequestedBy: "requester", PrivilegedAccountID: "account-1", CreatedAt: now.Add(-time.Hour), ExpiresAt: now.Add(time.Hour)}); err != nil {
+	if err := store.Save(ctx, &domain.Session{ID: "sess-revoke", Status: domain.StatusActive, Protocol: "vnc", RequesterID: "requester", PrivilegedAccountID: "account-1", CreatedAt: now.Add(-time.Hour), ExpiresAt: now.Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
 	deadline := now.Add(20 * time.Minute)
@@ -434,7 +434,7 @@ func TestShadowService_ConcurrentProxyClosureMakesExplicitRevokeIdempotent(t *te
 	ctx := context.Background()
 	now := time.Date(2026, 12, 16, 8, 0, 0, 0, time.UTC)
 	store := infrastructure.NewInMemoryStore()
-	if err := store.Save(ctx, &domain.Session{ID: "sess-revoke-race", Status: domain.StatusActive, Protocol: "vnc", RequestedBy: "requester", PrivilegedAccountID: "account-1", CreatedAt: now.Add(-time.Hour), ExpiresAt: now.Add(time.Hour)}); err != nil {
+	if err := store.Save(ctx, &domain.Session{ID: "sess-revoke-race", Status: domain.StatusActive, Protocol: "vnc", RequesterID: "requester", PrivilegedAccountID: "account-1", CreatedAt: now.Add(-time.Hour), ExpiresAt: now.Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
 	deadline, decided := now.Add(20*time.Minute), now.Add(-time.Minute)
@@ -465,7 +465,7 @@ func TestShadowService_RevocationDuringProxyPartitionRemainsPendingUntilRetry(t 
 	ctx := context.Background()
 	now := time.Date(2026, 12, 16, 8, 0, 0, 0, time.UTC)
 	store := infrastructure.NewInMemoryStore()
-	if err := store.Save(ctx, &domain.Session{ID: "sess-revoke-partition", Status: domain.StatusActive, Protocol: "rdp", RequestedBy: "requester", PrivilegedAccountID: "account-1", CreatedAt: now.Add(-time.Hour), ExpiresAt: now.Add(time.Hour)}); err != nil {
+	if err := store.Save(ctx, &domain.Session{ID: "sess-revoke-partition", Status: domain.StatusActive, Protocol: "rdp", RequesterID: "requester", PrivilegedAccountID: "account-1", CreatedAt: now.Add(-time.Hour), ExpiresAt: now.Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
 	deadline, decided := now.Add(20*time.Minute), now.Add(-time.Minute)
@@ -518,7 +518,7 @@ func TestShadowService_EndByAuthorizedThirdPartyRequiresDedicatedPermission(t *t
 	ctx := context.Background()
 	now := time.Date(2026, 12, 16, 8, 0, 0, 0, time.UTC)
 	store := infrastructure.NewInMemoryStore()
-	if err := store.Save(ctx, &domain.Session{ID: "sess-third-party", Status: domain.StatusActive, Protocol: "rdp", RequestedBy: "requester", PrivilegedAccountID: "account-1", CreatedAt: now.Add(-time.Hour), ExpiresAt: now.Add(time.Hour)}); err != nil {
+	if err := store.Save(ctx, &domain.Session{ID: "sess-third-party", Status: domain.StatusActive, Protocol: "rdp", RequesterID: "requester", PrivilegedAccountID: "account-1", CreatedAt: now.Add(-time.Hour), ExpiresAt: now.Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
 	deadline, decided := now.Add(10*time.Minute), now.Add(-time.Minute)
@@ -541,7 +541,7 @@ func TestShadowService_AvailabilityRequiresServerPolicyAuthorizationAndFreeBudge
 	ctx := context.Background()
 	now := time.Date(2026, 12, 16, 8, 0, 0, 0, time.UTC)
 	store := infrastructure.NewInMemoryStore()
-	if err := store.Save(ctx, &domain.Session{ID: "sess-available", Status: domain.StatusActive, Protocol: "vnc", RequestedBy: "requester", PrivilegedAccountID: "account-1", CreatedAt: now.Add(-time.Hour), ExpiresAt: now.Add(time.Hour)}); err != nil {
+	if err := store.Save(ctx, &domain.Session{ID: "sess-available", Status: domain.StatusActive, Protocol: "vnc", RequesterID: "requester", PrivilegedAccountID: "account-1", CreatedAt: now.Add(-time.Hour), ExpiresAt: now.Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
 	repo := &shadowRepositoryStub{}
@@ -576,7 +576,7 @@ func TestShadowService_EndByActorFailsClosedOnAuditOrProxyPartition(t *testing.T
 			ctx := context.Background()
 			now := time.Now().UTC()
 			store := infrastructure.NewInMemoryStore()
-			if err := store.Save(ctx, &domain.Session{ID: "sess-fail-close", Status: domain.StatusActive, Protocol: "vnc", RequestedBy: "requester", PrivilegedAccountID: "account-1", CreatedAt: now.Add(-time.Hour), ExpiresAt: now.Add(time.Hour)}); err != nil {
+			if err := store.Save(ctx, &domain.Session{ID: "sess-fail-close", Status: domain.StatusActive, Protocol: "vnc", RequesterID: "requester", PrivilegedAccountID: "account-1", CreatedAt: now.Add(-time.Hour), ExpiresAt: now.Add(time.Hour)}); err != nil {
 				t.Fatal(err)
 			}
 			deadline, decided := now.Add(10*time.Minute), now.Add(-time.Minute)

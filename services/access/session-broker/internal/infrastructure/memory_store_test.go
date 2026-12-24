@@ -13,7 +13,7 @@ import (
 func pendingRequest(id string) *domain.Session {
 	now := time.Now().UTC()
 	return &domain.Session{
-		ID: id, Status: domain.StatusPendingApproval, Protocol: "ssh", RequestedBy: "oncall",
+		ID: id, Status: domain.StatusPendingApproval, Protocol: "ssh", RequesterID: "oncall",
 		PrivilegedAccountID: "acc", Justification: "recorder down during P1", BreakGlass: true,
 		CreatedAt: now, ExpiresAt: now.Add(15 * time.Minute), DurationMinutes: 20,
 	}
