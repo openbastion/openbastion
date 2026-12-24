@@ -3,6 +3,7 @@ package infrastructure
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"log"
 	"time"
 
@@ -39,7 +40,7 @@ func (s *PostgresStore) ClaimReevaluations(ctx context.Context, now time.Time, i
 	}
 	defer func() { _ = tx.Rollback() }()
 	rows, err := tx.QueryContext(ctx, `
-		SELECT `+sessionColumns+`, r.first_failed_at
+		SELECT `+sessionColumns+`, r.first_failed_at, r.change_ref
 		FROM session_reevaluations r JOIN sessions ON id = r.session_id
 		WHERE status = $1 AND expires_at >= $2 AND NOT legacy_unverified
 		  AND (r.due_at <= $2 OR r.due_at > $3)
@@ -57,7 +58,8 @@ func (s *PostgresStore) ClaimReevaluations(ctx context.Context, now time.Time, i
 		defer rows.Close()
 		for rows.Next() {
 			var failed sql.NullTime
-			row, err := scanRow(rows, &failed)
+			var change string
+			row, err := scanRow(rows, &failed, &change)
 			if err != nil {
 				return err
 			}
@@ -66,7 +68,7 @@ func (s *PostgresStore) ClaimReevaluations(ctx context.Context, now time.Time, i
 				unverified = append(unverified, row.sess.ID)
 				continue
 			}
-			due = append(due, domain.DueReevaluation{Session: sess, FirstFailedAt: failed.Time})
+			due = append(due, domain.DueReevaluation{Session: sess, FirstFailedAt: failed.Time, Change: change})
 		}
 		return rows.Err()
 	}()
@@ -90,8 +92,62 @@ func (s *PostgresStore) ClaimReevaluations(ctx context.Context, now time.Time, i
 	return due, nil
 }
 
-func (s *PostgresStore) ReevaluationAnswered(ctx context.Context, id string, next time.Time) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE session_reevaluations SET due_at = $2, lease_until = NULL, first_failed_at = NULL WHERE session_id = $1`, id, next)
+// reevaluationRequestsKept is how long a reported change is remembered: what a cause_event_id of the
+// audit refers to, and far longer than its emitter repeats it.
+const reevaluationRequestsKept = 30 * 24 * time.Hour
+
+// RequestReevaluation is domain.ReevaluationRepository.RequestReevaluation: the record and the dates
+// are one transaction. A session without a row is due already, and one that waits for a change
+// of that kind is left as it is: the questions come after this change too, and the sweep skips rows that
+// are locked. The rows are locked in one order, so that two changes cannot wait for each other.
+func (s *PostgresStore) RequestReevaluation(ctx context.Context, now time.Time, c domain.AccessChange) (bool, error) {
+	concerned := ""
+	args := []any{string(domain.StatusActive), now, c.Ref()}
+	switch c.Kind {
+	case domain.ChangePolicy:
+	case domain.ChangeUser:
+		concerned, args = `AND s.requested_by = $4`, append(args, c.Subject)
+	case domain.ChangeAccount:
+		concerned, args = `AND s.privileged_account_id = $4`, append(args, c.Subject)
+	default:
+		return false, fmt.Errorf("unknown kind of change %q", c.Kind)
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, `DELETE FROM session_reevaluation_requests WHERE received_at < $1`, now.Add(-reevaluationRequestsKept)); err != nil {
+		return false, err
+	}
+	res, err := tx.ExecContext(ctx, `
+		INSERT INTO session_reevaluation_requests (kind, cause_event_id, subject, received_at) VALUES ($1, $2, $3, $4)
+		ON CONFLICT (kind, cause_event_id) DO NOTHING`, c.Kind, c.EventID, c.Subject, now)
+	if err != nil {
+		return false, err
+	}
+	if n, err := res.RowsAffected(); err != nil || n == 0 {
+		return false, err
+	}
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE session_reevaluations SET due_at = LEAST(due_at, $2), change_ref = $3
+		WHERE session_id IN (
+			SELECT r.session_id FROM session_reevaluations r JOIN sessions s ON s.id = r.session_id
+			WHERE s.status = $1 `+concerned+`
+			  AND NOT (r.due_at <= $2 AND (r.lease_until IS NULL OR r.lease_until <= $2)
+			    AND split_part(r.change_ref, ':', 1) = split_part($3, ':', 1))
+			ORDER BY r.session_id FOR UPDATE OF r)`, args...); err != nil {
+		return false, err
+	}
+	return true, tx.Commit()
+}
+
+func (s *PostgresStore) ReevaluationAnswered(ctx context.Context, id, change string, now, next time.Time) error {
+	_, err := s.db.ExecContext(ctx, `
+		UPDATE session_reevaluations SET lease_until = NULL, first_failed_at = NULL,
+			due_at = CASE WHEN change_ref = $2 THEN $4 ELSE GREATEST(due_at, $3) END,
+			change_ref = CASE WHEN change_ref = $2 THEN '' ELSE change_ref END
+		WHERE session_id = $1`, id, change, now, next)
 	return err
 }
 
@@ -155,7 +211,7 @@ func (s *PostgresStore) MarkReevaluationAlerted(ctx context.Context, id string) 
 
 // TerminateReevaluated is domain.ReevaluationRepository.TerminateReevaluated: the end of the session
 // and the debt of its event are one transaction.
-func (s *PostgresStore) TerminateReevaluated(ctx context.Context, id, reason, cause string, now, auditDue time.Time) (*domain.Session, error) {
+func (s *PostgresStore) TerminateReevaluated(ctx context.Context, id, reason, cause, change string, now, auditDue time.Time) (*domain.Session, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
@@ -178,9 +234,9 @@ func (s *PostgresStore) TerminateReevaluated(ctx context.Context, id, reason, ca
 		return nil, err
 	}
 	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO session_reevaluations (session_id, due_at, end_reason, end_cause, audit_due_at) VALUES ($1, $2, $3, $4, $5)
-		ON CONFLICT (session_id) DO UPDATE SET lease_until = NULL, end_reason = $3, end_cause = $4, audit_due_at = $5`,
-		id, now, reason, cause, auditDue); err != nil {
+		INSERT INTO session_reevaluations (session_id, due_at, end_reason, end_cause, audit_due_at, change_ref) VALUES ($1, $2, $3, $4, $5, $6)
+		ON CONFLICT (session_id) DO UPDATE SET lease_until = NULL, end_reason = $3, end_cause = $4, audit_due_at = $5, change_ref = $6`,
+		id, now, reason, cause, auditDue, change); err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -199,7 +255,7 @@ func (s *PostgresStore) ClaimOwedTerminations(ctx context.Context, now, retryAt 
 		WHERE s.id = r.session_id AND r.session_id IN (
 			SELECT session_id FROM session_reevaluations WHERE audit_due_at <= $1
 			ORDER BY audit_due_at, session_id LIMIT $3 FOR UPDATE SKIP LOCKED)
-		RETURNING r.session_id, s.protocol, r.end_reason, r.end_cause`, now, retryAt, limit)
+		RETURNING r.session_id, s.protocol, r.end_reason, r.end_cause, r.change_ref`, now, retryAt, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -207,7 +263,7 @@ func (s *PostgresStore) ClaimOwedTerminations(ctx context.Context, now, retryAt 
 	var out []domain.OwedTermination
 	for rows.Next() {
 		var o domain.OwedTermination
-		if err := rows.Scan(&o.SessionID, &o.Protocol, &o.Reason, &o.Cause); err != nil {
+		if err := rows.Scan(&o.SessionID, &o.Protocol, &o.Reason, &o.Cause, &o.Change); err != nil {
 			return nil, err
 		}
 		out = append(out, o)

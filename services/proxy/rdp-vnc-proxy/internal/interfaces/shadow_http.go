@@ -194,8 +194,19 @@ func (s *HTTPServer) shadowScreen(w http.ResponseWriter, r *http.Request) {
 	}
 	defer conn.Close(websocket.StatusNormalClosure, "Shadow observation ended")
 	conn.SetReadLimit(screenstream.MaxInputBytes)
+	send := func(message screenstream.Message) bool {
+		data, encodeErr := screenstream.Encode(message)
+		if encodeErr != nil {
+			_ = conn.Close(websocket.StatusInternalError, "invalid screen frame")
+			return false
+		}
+		return conn.Write(r.Context(), websocket.MessageBinary, data) == nil
+	}
 	readDone := make(chan error, 1)
 	go func() { _, _, readErr := conn.Read(r.Context()); readDone <- readErr }()
+	if !send(subscription.Hello()) {
+		return
+	}
 	for {
 		select {
 		case <-r.Context().Done():
@@ -212,12 +223,7 @@ func (s *HTTPServer) shadowScreen(w http.ResponseWriter, r *http.Request) {
 			if message.Type == screenstream.TypeEnd && message.Text == "shadow_lease_expired" {
 				endReason = "lease_expired"
 			}
-			data, encodeErr := screenstream.Encode(message)
-			if encodeErr != nil {
-				_ = conn.Close(websocket.StatusInternalError, "invalid screen frame")
-				return
-			}
-			if writeErr := conn.Write(r.Context(), websocket.MessageBinary, data); writeErr != nil {
+			if !send(message) {
 				return
 			}
 		}

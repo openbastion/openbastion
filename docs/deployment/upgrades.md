@@ -48,6 +48,30 @@ Un client SSH ne reçoit plus le texte de l'erreur réseau (« connection refuse
 - Une politique `deny` trop large coupe désormais les sessions en cours en une minute environ. Vérifiez sa portée avant de l'ajouter.
 - La migration `017_session_reevaluations.sql` ajoute une table et ne demande pas de fenêtre de maintenance.
 
+### Coupure en quelques secondes : les changements sont signalés
+
+- **Donnez `SESSION_BROKER_URL` à Authentication, Authorization et au Password Vault**, et ouvrez-leur le réseau vers le port du Session Broker (8084 par défaut). Les fichiers Compose livrés le font. Sans cela, rien ne tombe en panne : la coupure attend le balayage, et chaque service écrit une fois dans son journal qu'il ne peut pas prévenir le Broker.
+- L'ordre de mise à jour ci-dessus ne change pas. Un Broker plus ancien refuse ces appels ; les changements lui sont représentés pendant une heure.
+- Quatre migrations ajoutent des tables, sans fenêtre de maintenance : `018_reevaluation_requests.sql` (Broker), `004_access_changes.sql` (Authorization), `018_access_changes.sql` (Authentication), `014_access_changes.sql` (Vault).
+- Une politique `deny` trop large coupe maintenant les sessions en cours en une ou deux secondes, au lieu d'une minute.
+
+## ADR-0229 — un compte désactivé n'entre plus, chaque requête relit le compte
+
+- **Les comptes déjà désactivés en SQL sont coupés dès le démarrage** : leurs connexions et leurs jetons sont refusés. Avant la mise à jour, relisez `SELECT username, disabled_at FROM users WHERE disabled_at IS NOT NULL` : un compte rempli par erreur, et qui servait encore, ne passera plus.
+- **Les jetons en cours restent valables**, et **personne n'est déconnecté** par la mise à jour. Un rôle retiré en base depuis la connexion cesse aussitôt.
+- **Mettez toutes les répliques d'Authentication à jour avant de vous servir de `user disable`.** Une réplique plus ancienne accepte encore les jetons du compte et le laisse se connecter.
+- **La base d'Authentication sert désormais à chaque requête authentifiée.** La Gateway et Authentication se mettent à jour dans n'importe quel ordre ; une Gateway plus ancienne répond `401` au lieu de `503` pendant une panne.
+- `user create` demande maintenant un Audit Service qui répond.
+- La migration `019_user_disable.sql` ajoute une colonne avec valeur par défaut et une table, sans fenêtre de maintenance.
+
+## ADR-0229 — les annuaires LDAP et Active Directory sont relus toutes les 15 minutes
+
+- **La première passe a lieu au démarrage.** Elle retire les rôles des comptes déjà partis, désactivés ou sortis de leurs groupes depuis leur dernière connexion, et coupe leurs sessions. Rien n'est appliqué si cela en touche au moins 10 et plus de la moitié ([`user-accounts.md`](../administration/user-accounts.md)).
+- **Avant la mise à jour, vérifiez que le compte de service lit bien tous les comptes et leurs groupes.** Sur OpenLDAP, indexez `entryUUID`.
+- Mettez l'Audit Service à jour d'abord : une version plus ancienne enregistre l'alerte `auth.directory_resync_failed` sans la pousser.
+- Une réplique d'Authentication plus ancienne ne relit rien et ne gêne pas les autres.
+- La migration `020_directory_resyncs.sql` ajoute une table, sans fenêtre de maintenance.
+
 ## ADR-0193 — l'alerte de revue break-glass en retard part enfin
 
 L'alerte `session.breakglass_review_overdue` et son webhook `breakglass.review_overdue` n'étaient jamais envoyés : l'Audit Service refusait l'événement. **Au premier démarrage du Session Broker corrigé, toutes les revues déjà en retard sont signalées d'un coup**, une fois chacune. Pour en réduire le nombre, faites les revues en attente avant la mise à jour (Admin UI, Sessions, `Revues d'urgence`).

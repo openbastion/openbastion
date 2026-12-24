@@ -13,6 +13,7 @@ import (
 
 	"github.com/lib/pq"
 
+	"github.com/openbastion/openbastion/pkg/accesschange"
 	"github.com/openbastion/openbastion/pkg/dbpool"
 	"github.com/openbastion/openbastion/pkg/migrate"
 	"github.com/openbastion/openbastion/services/access/authorization/internal/domain"
@@ -50,8 +51,18 @@ func NewPostgresStore(db *sql.DB) *PostgresStore {
 	return &PostgresStore{db: db}
 }
 
+// Changes is the outbox of the policies that may take a right away (ADR-0223 §4).
+var Changes = accesschange.NewOutbox("authorization_access_changes", accesschange.Policy)
+
+// Create writes a deny and its event for the Session Broker in one transaction. An allow takes nothing
+// from anybody: it has no event.
 func (s *PostgresStore) Create(ctx context.Context, p *domain.Policy) error {
-	_, err := s.db.ExecContext(ctx, `
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	_, err = tx.ExecContext(ctx, `
 		INSERT INTO policies (id, name, role, resource_pattern, action_pattern, effect, created_by, created_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, now())`,
 		p.ID, p.Name, p.Role, p.ResourcePattern, p.ActionPattern, string(p.Effect), p.CreatedBy)
@@ -59,7 +70,15 @@ func (s *PostgresStore) Create(ctx context.Context, p *domain.Policy) error {
 	if errors.As(err, &pqErr) && pqErr.Code == "23505" { // unique_violation
 		return domain.ErrAlreadyExists
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	if p.Effect == domain.EffectDeny {
+		if err := Changes.Add(ctx, tx, p.ID); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 // ForRoles uses pq.Array so a single query covers every role in roles,

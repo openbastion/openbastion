@@ -41,6 +41,8 @@ const (
 	// reevaluationOwed is how long an event is left to the replica that made it, before any sweep
 	// takes it over: longer than that replica takes to write it.
 	reevaluationOwed = 30 * time.Second
+	// reevaluationGap is the least time between a sweep and one that a change asks for: a burst of reported changes is one sweep.
+	reevaluationGap = time.Second
 )
 
 // AuditActionReevaluationUnavailable is the alert of an outage: open sessions can no longer be
@@ -52,8 +54,11 @@ type reevaluation struct {
 	interval, grace time.Duration
 
 	held, revoked, unavailable, unanswered, uncut atomic.Uint64
+	reported, replayed                            atomic.Uint64
 	waiting                                       atomic.Int64
 	lagSeconds                                    atomic.Int64
+
+	wake chan struct{} // a change was reported to this replica
 }
 
 // WithReevaluation sets where the sweep keeps its dates, its interval and its grace. A duration out
@@ -65,7 +70,7 @@ func (s *SessionBrokerService) WithReevaluation(repo domain.ReevaluationReposito
 	if grace < MinReevaluationGrace || grace > MaxReevaluationGrace {
 		grace = DefaultReevaluationGrace
 	}
-	s.reevaluation = &reevaluation{repo: repo, interval: interval, grace: grace}
+	s.reevaluation = &reevaluation{repo: repo, interval: interval, grace: grace, wake: make(chan struct{}, 1)}
 	return s
 }
 
@@ -73,6 +78,29 @@ func (s *SessionBrokerService) WithReevaluation(repo domain.ReevaluationReposito
 // session is reevaluated an interval after the last time at most, not an interval and a tick.
 func (r *reevaluation) tick() time.Duration {
 	return min(r.interval/10, 5*time.Second)
+}
+
+// RequestReevaluation takes a change another service reports (ADR-0223 §4): the sessions it concerns
+// are asked about at once, by the sweep and its questions. It decides nothing.
+func (s *SessionBrokerService) RequestReevaluation(ctx context.Context, change domain.AccessChange) error {
+	r := s.reevaluation
+	if r == nil {
+		return errors.New("the reevaluation of sessions is not configured")
+	}
+	recorded, err := r.repo.RequestReevaluation(ctx, s.clock(), change)
+	if err != nil {
+		return err
+	}
+	if !recorded {
+		r.replayed.Add(1)
+		return nil
+	}
+	r.reported.Add(1)
+	select {
+	case r.wake <- struct{}{}:
+	default: // a sweep is already asked for
+	}
+	return nil
 }
 
 // ReevaluateDue reevaluates every active session that is due, and cuts those whose right is gone, or
@@ -90,7 +118,10 @@ func (s *SessionBrokerService) ReevaluateDue(ctx context.Context) error {
 			first = err
 		}
 	}
-	for {
+	// One that is due again already, for a change reported meanwhile, waits for the next sweep: changes
+	// that never stop do not hold back what follows.
+	asked, again := map[string]bool{}, false
+	for !again {
 		due, err := r.repo.ClaimReevaluations(ctx, s.clock(), r.interval, reevaluationLease, reevaluationBatch)
 		if err != nil {
 			keep(err)
@@ -99,6 +130,10 @@ func (s *SessionBrokerService) ReevaluateDue(ctx context.Context) error {
 		keep(s.reevaluateBatch(ctx, due))
 		if len(due) < reevaluationBatch {
 			break
+		}
+		for _, d := range due {
+			again = again || asked[d.Session.ID]
+			asked[d.Session.ID] = true
 		}
 	}
 	keep(s.writeOwedTerminations(ctx))
@@ -151,10 +186,10 @@ func (s *SessionBrokerService) reevaluate(ctx context.Context, q *questions, d d
 	now := s.clock()
 	switch {
 	case cause != "":
-		return s.cut(ctx, sess, domain.EndAccessRevoked, cause)
+		return s.cut(ctx, d, domain.EndAccessRevoked, cause)
 	case err == nil:
 		r.held.Add(1)
-		return r.repo.ReevaluationAnswered(ctx, sess.ID, now.Add(r.interval-r.tick()))
+		return r.repo.ReevaluationAnswered(ctx, sess.ID, d.Change, now, now.Add(r.interval-r.tick()))
 	}
 	r.unanswered.Add(1)
 	dependency := "unknown"
@@ -174,15 +209,15 @@ func (s *SessionBrokerService) reevaluate(ctx context.Context, q *questions, d d
 		}
 	}
 	if !sess.BreakGlass && !d.FirstFailedAt.IsZero() && now.Sub(d.FirstFailedAt) >= r.grace {
-		return s.cut(ctx, sess, domain.EndReevaluationUnavailable, dependency)
+		return s.cut(ctx, d, domain.EndReevaluationUnavailable, dependency)
 	}
 	return nil
 }
 
-// cut ends sess by ADR-0018's path: every proxy instance first, the record next, the event last. A
+// cut ends the session of d by ADR-0018's path: every proxy instance first, the record next, the event last. A
 // proxy that does not confirm leaves the session active and due again soon.
-func (s *SessionBrokerService) cut(ctx context.Context, sess *domain.Session, reason, cause string) error {
-	r := s.reevaluation
+func (s *SessionBrokerService) cut(ctx context.Context, d domain.DueReevaluation, reason, cause string) error {
+	r, sess := s.reevaluation, d.Session
 	revokeCtx, cancel := context.WithTimeout(ctx, reevaluationRevokeTimeout)
 	defer cancel()
 	if err := s.proxy.RevokeSession(revokeCtx, sess.Protocol, sess.ID, sess.ExpiresAt.Sub(s.clock())+RevocationMargin); err != nil {
@@ -191,7 +226,7 @@ func (s *SessionBrokerService) cut(ctx context.Context, sess *domain.Session, re
 			r.repo.PostponeReevaluation(ctx, sess.ID, s.clock().Add(min(reevaluationRetry, r.interval))))
 	}
 	now := s.clock()
-	ended, err := r.repo.TerminateReevaluated(ctx, sess.ID, reason, cause, now, now.Add(reevaluationOwed))
+	ended, err := r.repo.TerminateReevaluated(ctx, sess.ID, reason, cause, d.Change, now, now.Add(reevaluationOwed))
 	if err != nil || ended == nil { // nil: it ended otherwise, and that end has its own event
 		return err
 	}
@@ -202,7 +237,7 @@ func (s *SessionBrokerService) cut(ctx context.Context, sess *domain.Session, re
 	}
 	log.Printf("session-broker: session %s was cut by its reevaluation: %s (%s)", ended.ID, reason, cause)
 	s.afterUse(ended, now)
-	return s.writeTermination(ctx, domain.OwedTermination{SessionID: ended.ID, Protocol: ended.Protocol, Reason: reason, Cause: cause})
+	return s.writeTermination(ctx, domain.OwedTermination{SessionID: ended.ID, Protocol: ended.Protocol, Reason: reason, Cause: cause, Change: d.Change})
 }
 
 func (s *SessionBrokerService) writeTermination(ctx context.Context, o domain.OwedTermination) error {
@@ -210,6 +245,9 @@ func (s *SessionBrokerService) writeTermination(ctx context.Context, o domain.Ow
 	defer cancel()
 	details := protocolDetail(o.Protocol)
 	details["reason"], details["cause"] = o.Reason, o.Cause
+	if id := domain.ExplainedBy(o.Change, o.Cause); id != "" {
+		details["cause_event_id"] = id
+	}
 	if err := s.emitAudit(ctx, "", "session.terminate", "session", o.SessionID, details, true); err != nil {
 		return fmt.Errorf("its end is not in the audit yet: %w", err)
 	}
@@ -257,16 +295,22 @@ func (s *SessionBrokerService) writeOwedAlerts(ctx context.Context) error {
 	return nil
 }
 
-// RunReevaluation sweeps until ctx is done. A failure is logged once per episode.
+// RunReevaluation sweeps until ctx is done: at each tick, and when a change is reported. A failure is logged once per episode.
 func (s *SessionBrokerService) RunReevaluation(ctx context.Context) {
 	ticker := time.NewTicker(s.reevaluation.tick())
 	defer ticker.Stop()
-	failing := false
+	failing, last := false, time.Time{}
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+		case <-s.reevaluation.wake:
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(reevaluationGap - time.Since(last)):
+			}
 		}
 		err := s.ReevaluateDue(ctx)
 		switch {
@@ -277,7 +321,7 @@ func (s *SessionBrokerService) RunReevaluation(ctx context.Context) {
 		case err == nil && failing:
 			log.Printf("session-broker: the reevaluation of open sessions works again")
 		}
-		failing = err != nil
+		failing, last = err != nil, time.Now()
 	}
 }
 
@@ -296,6 +340,9 @@ func (s *SessionBrokerService) WriteReevaluationMetrics(w io.Writer) {
 	}{{"permitted", &r.held}, {domain.EndAccessRevoked, &r.revoked}, {domain.EndReevaluationUnavailable, &r.unavailable}, {"unanswered", &r.unanswered}, {"proxy_not_confirmed", &r.uncut}} {
 		_, _ = fmt.Fprintf(w, "%s{outcome=%q} %d\n", total, o.name, o.n.Load())
 	}
+	const requests = "openbastion_session_reevaluation_requests_total"
+	_, _ = fmt.Fprintf(w, "# HELP %s Changes of access reported by other services.\n# TYPE %s counter\n%s{outcome=\"recorded\"} %d\n%s{outcome=\"replayed\"} %d\n",
+		requests, requests, requests, r.reported.Load(), requests, r.replayed.Load())
 	for _, g := range []struct {
 		name, help string
 		v          int64

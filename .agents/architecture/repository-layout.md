@@ -31,7 +31,7 @@ services/
     command-recorder/            replay texte, chiffrement enveloppe AES-256-GCM
     video-recorder/              segments PNG chiffrés, S3-compatible + PostgreSQL, replay audité (ADR-0070)
 proto/                           contrats Protobuf (`docs/api/grpc/README.md`) — la forme des messages
-cli/openbastion-cli/             outil d'exploitation sous l'identité admin-cli : user create, audit verify-chain (ADR-0033) ; stdlib + pkg/mtls
+cli/openbastion-cli/             outil d'exploitation sous l'identité admin-cli : user create, disable, enable, set-roles, audit verify-chain (ADR-0033) ; stdlib + pkg/mtls
 web/admin-ui/                    Admin UI React + TypeScript + Vite, servie par la Gateway sous /ui/ (ADMIN_UI_DIR) ; API publique seulement ; jeton en mémoire — ADR-0036
 web/user-portal/                 User Portal (self-service), servi par la Gateway sous /portal/ (USER_PORTAL_DIR), même politique que /ui/ ; n'importe rien de l'Admin UI — ADR-0075
 web/packages/screen/             client du protocole d'écran (@openbastion/screen) partagé par les deux applications ; sans route, jeton, stockage ni texte propre ; ses tests vivent dans l'Admin UI — ADR-0162
@@ -52,5 +52,6 @@ tools/sbx/                       worktree et microVM sbx par agent (sbx-env.sh, 
 
 Une page de la documentation n'existe que si son contenu est réel ; ce qui est prévu est listé dans le `README.md` de la section, avec le point de la feuille de route qui le couvre.
 
+- `pkg/accesschange` : outbox des changements d'accès signalés au Session Broker (Authorization, Authentication, Password Vault) — ADR-0223 §4 ; stdlib seulement.
 - `pkg/objectlock` : client S3 d'un bucket verrouillé (ADR-0219, ADR-0230), utilisé par le Video Recorder et l'Audit Service ; seul paquet qui importe `minio-go`, hors tests.
 - `pkg/tlspin` : primitives de pinning TLS des cibles ; la configuration pin-only est disponible uniquement dans les builds `development`.

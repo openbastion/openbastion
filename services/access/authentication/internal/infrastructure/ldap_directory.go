@@ -279,8 +279,7 @@ func (d *LDAPDirectory) identity(conn *ldap.Conn, entry *ldap.Entry, id string) 
 // such account, more than one, or one that is disabled.
 func (d *LDAPDirectory) Lookup(ctx context.Context, id string) (application.DirectoryIdentity, error) {
 	var none application.DirectoryIdentity
-	value, ok := idFilterValue(d.schema.idAttribute, id)
-	if !ok {
+	if _, ok := idFilterValue(d.schema.idAttribute, id); !ok {
 		return none, application.ErrDirectoryRejected
 	}
 	conn, done, err := d.connect(ctx)
@@ -290,6 +289,43 @@ func (d *LDAPDirectory) Lookup(ctx context.Context, id string) (application.Dire
 	defer done()
 	if err := d.serviceBind(conn); err != nil {
 		return none, err
+	}
+	return d.lookup(conn, id, func(e *ldap.Entry) bool { return disabled(e) || locked(e) })
+}
+
+// ReadAccounts implements application.DirectoryReader (ADR-0229 §12), on one connection. An account
+// locked for a time by the password policy is still there: failing its password on purpose must not
+// take its roles away.
+func (d *LDAPDirectory) ReadAccounts(ctx context.Context, ids []string) (map[string]application.DirectoryIdentity, error) {
+	conn, done, err := d.connect(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
+	if err := d.serviceBind(conn); err != nil {
+		return nil, err
+	}
+	out := make(map[string]application.DirectoryIdentity, len(ids))
+	for _, id := range ids {
+		found, err := d.lookup(conn, id, disabled)
+		if errors.Is(err, application.ErrDirectoryRejected) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		out[id] = found
+	}
+	return out, nil
+}
+
+// lookup is the account of id, searched on the service account's connection conn;
+// ErrDirectoryRejected when there is none, several, or one that is out.
+func (d *LDAPDirectory) lookup(conn *ldap.Conn, id string, out func(*ldap.Entry) bool) (application.DirectoryIdentity, error) {
+	var none application.DirectoryIdentity
+	value, ok := idFilterValue(d.schema.idAttribute, id)
+	if !ok {
+		return none, application.ErrDirectoryRejected
 	}
 	attrs := append(append([]string{d.schema.idAttribute}, d.schema.nameAttrs...), d.schema.disabledAttrs...)
 	res, err := conn.Search(ldap.NewSearchRequest(d.cfg.UserBaseDN, ldap.ScopeWholeSubtree, ldap.NeverDerefAliases, 2, int(LDAPTimeout/time.Second), false,
@@ -303,14 +339,18 @@ func (d *LDAPDirectory) Lookup(ctx context.Context, id string) (application.Dire
 		return none, application.ErrDirectoryRejected
 	}
 	entry := res.Entries[0]
-	if stableID(d.schema.idAttribute, entry) != id || disabled(entry) {
+	if stableID(d.schema.idAttribute, entry) != id || out(entry) {
 		return none, application.ErrDirectoryRejected
 	}
 	return d.identity(conn, entry, id)
 }
 
+// permanentLock is the pwdAccountLockedTime of an account an administrator locked for good; any other
+// value is the time of a lock after wrong passwords (draft-behera-ldap-password-policy §5.3.3).
+const permanentLock = "000001010000Z"
+
 // disabled reads what disables an account: AD's ACCOUNTDISABLE bit of userAccountControl (2), a
-// password policy's lock, or 389-DS's nsAccountLock. A value that cannot be read disables.
+// password policy's permanent lock, or 389-DS's nsAccountLock. A value that cannot be read disables.
 func disabled(e *ldap.Entry) bool {
 	if v := e.GetAttributeValue("userAccountControl"); v != "" {
 		n, err := strconv.ParseUint(strings.TrimSpace(v), 10, 32)
@@ -318,11 +358,14 @@ func disabled(e *ldap.Entry) bool {
 			return true
 		}
 	}
-	if e.GetAttributeValue("pwdAccountLockedTime") != "" {
+	if e.GetAttributeValue("pwdAccountLockedTime") == permanentLock {
 		return true
 	}
 	return strings.EqualFold(strings.TrimSpace(e.GetAttributeValue("nsAccountLock")), "true")
 }
+
+// locked says whether the password policy locked the account, for a time or for good.
+func locked(e *ldap.Entry) bool { return e.GetAttributeValue("pwdAccountLockedTime") != "" }
 
 // idFilterValue is stableID as a search filter value: entryUUID as it is, escaped; objectGUID as
 // the bytes AD keeps, from the form stableID writes (the first three groups little-endian).

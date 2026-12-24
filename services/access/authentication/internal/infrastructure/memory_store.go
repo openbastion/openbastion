@@ -24,11 +24,16 @@ type InMemoryStore struct {
 	recoveryCodes map[string][]memoryRecoveryCode
 	// ADR-0178: trusted browser profiles, by account.
 	trustedDevices map[string][]domain.TrustedDevice
+	// ADR-0229, in user_admin_store.go: the audit events owed.
+	owed    []memoryOwed
+	owedSeq int64
+	// ADR-0229, in directory_resync_store.go: by identity provider.
+	resyncs map[string]memoryResync
 }
 
 func NewInMemoryStore() *InMemoryStore {
 	return &InMemoryStore{byID: map[string]*domain.User{}, byUsername: map[string]*domain.User{}, attempts: map[string]domain.LoginAttempt{},
-		mfa: memoryMFA{challenges: map[string]domain.MFAChallenge{}, totp: map[string]totpState{}, codes: map[string]enrollmentCode{}, keys: map[string][]domain.WebAuthnCredential{}, actionGrants: map[string]memoryActionGrant{}, actionChallenges: map[string]memoryActionChallenge{}, passkeyChallenges: map[string]domain.PasskeyChallenge{}, loginApprovals: map[string]domain.LoginApproval{}}, trustedDevices: map[string][]domain.TrustedDevice{}}
+		mfa: memoryMFA{challenges: map[string]domain.MFAChallenge{}, totp: map[string]totpState{}, codes: map[string]enrollmentCode{}, keys: map[string][]domain.WebAuthnCredential{}, actionGrants: map[string]memoryActionGrant{}, actionChallenges: map[string]memoryActionChallenge{}, passkeyChallenges: map[string]domain.PasskeyChallenge{}, loginApprovals: map[string]domain.LoginApproval{}}, trustedDevices: map[string][]domain.TrustedDevice{}, resyncs: map[string]memoryResync{}}
 }
 
 func (s *InMemoryStore) Create(ctx context.Context, u *domain.User) error {

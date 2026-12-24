@@ -73,7 +73,7 @@ func TestShadowFanoutNeverPublishesUnacknowledgedFrameAndPropagatesRecordingLoss
 		t.Fatal(err)
 	}
 	defer subscription.Close()
-	if got := <-subscription.Frames(); got.Type != screenstream.TypeHello {
+	if got := subscription.Hello(); got.Type != screenstream.TypeHello {
 		t.Fatalf("initial frame = %v, want HELLO", got.Type)
 	}
 
@@ -262,7 +262,7 @@ func TestRenewShadowRequiresMatchingLiveLeaseAndCannotRenewAfterRevoke(t *testin
 		t.Fatal(err)
 	}
 	defer observer.Close()
-	<-observer.Frames() // HELLO
+	observer.Hello()
 	body := func() string {
 		encoded, _ := json.Marshal(deadline)
 		return `{"session_id":"renew-http","request_id":"request-http","lease_id":"` + leaseID + `","lease_ttl_seconds":15,"observation_expires_at":` + string(encoded) + `}`

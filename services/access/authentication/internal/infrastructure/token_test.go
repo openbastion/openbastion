@@ -27,12 +27,12 @@ func TestTokenIssuer_IssueThenVerifyRoundTrips(t *testing.T) {
 	issuer := newTestIssuer(t)
 	expiresAt := time.Now().UTC().Add(time.Hour)
 
-	token, err := issuer.Issue("user_1", "jdupont", []string{"dba"}, expiresAt)
+	token, err := issuer.Issue("user_1", "jdupont", []string{"dba"}, 0, expiresAt)
 	if err != nil {
 		t.Fatalf("Issue: %v", err)
 	}
 
-	userID, username, roles, exp, err := issuer.Verify(token)
+	userID, username, roles, _, exp, err := issuer.Verify(token)
 	if err != nil {
 		t.Fatalf("Verify: %v", err)
 	}
@@ -60,7 +60,7 @@ func TestTokenIssuer_IssueThenVerifyRoundTrips(t *testing.T) {
 // ever go through Issue/Verify as a pair) without this one.
 func TestTokenIssuer_IssuedTokenIsAStandardThreePartJWT(t *testing.T) {
 	issuer := newTestIssuer(t)
-	token, err := issuer.Issue("user_1", "jdupont", []string{"dba"}, time.Now().UTC().Add(time.Hour))
+	token, err := issuer.Issue("user_1", "jdupont", []string{"dba"}, 0, time.Now().UTC().Add(time.Hour))
 	if err != nil {
 		t.Fatalf("Issue: %v", err)
 	}
@@ -99,7 +99,7 @@ func TestTokenIssuer_VerifyRejectsAlgNoneToken(t *testing.T) {
 	payload := base64.RawURLEncoding.EncodeToString([]byte(claims))
 	forged := header + "." + payload + "." // alg:none tokens carry an empty signature segment
 
-	if _, _, roles, _, err := issuer.Verify(forged); err == nil {
+	if _, _, roles, _, _, err := issuer.Verify(forged); err == nil {
 		t.Fatalf("expected an alg:none token to be rejected, got roles=%v", roles)
 	}
 }
@@ -129,17 +129,17 @@ func TestTokenIssuer_VerifyRejectsTokenSignedWithDifferentAlgorithm(t *testing.T
 		t.Fatalf("SignedString: %v", err)
 	}
 
-	if _, _, _, _, err := issuer.Verify(signed); err == nil {
+	if _, _, _, _, _, err := issuer.Verify(signed); err == nil {
 		t.Fatal("expected a token signed with HS384 to be rejected, even with the correct key")
 	}
 }
 
 func TestTokenIssuer_VerifyRejectsTamperedPayload(t *testing.T) {
 	issuer := newTestIssuer(t)
-	token, _ := issuer.Issue("user_1", "jdupont", []string{"dba"}, time.Now().UTC().Add(time.Hour))
+	token, _ := issuer.Issue("user_1", "jdupont", []string{"dba"}, 0, time.Now().UTC().Add(time.Hour))
 
 	tampered := token[:len(token)-4] + "AAAA" // corrupt the signature portion
-	if _, _, _, _, err := issuer.Verify(tampered); err == nil {
+	if _, _, _, _, _, err := issuer.Verify(tampered); err == nil {
 		t.Fatal("expected a tampered token to be rejected")
 	}
 }
@@ -148,24 +148,24 @@ func TestTokenIssuer_VerifyRejectsTokenSignedWithDifferentKey(t *testing.T) {
 	issuerA := newTestIssuer(t)
 	issuerB := newTestIssuer(t)
 
-	token, _ := issuerA.Issue("user_1", "jdupont", []string{"dba"}, time.Now().UTC().Add(time.Hour))
-	if _, _, _, _, err := issuerB.Verify(token); err == nil {
+	token, _ := issuerA.Issue("user_1", "jdupont", []string{"dba"}, 0, time.Now().UTC().Add(time.Hour))
+	if _, _, _, _, _, err := issuerB.Verify(token); err == nil {
 		t.Fatal("expected a token signed by a different key to be rejected")
 	}
 }
 
 func TestTokenIssuer_VerifyRejectsExpiredToken(t *testing.T) {
 	issuer := newTestIssuer(t)
-	token, _ := issuer.Issue("user_1", "jdupont", []string{"dba"}, time.Now().UTC().Add(-time.Second))
+	token, _ := issuer.Issue("user_1", "jdupont", []string{"dba"}, 0, time.Now().UTC().Add(-time.Second))
 
-	if _, _, _, _, err := issuer.Verify(token); err == nil {
+	if _, _, _, _, _, err := issuer.Verify(token); err == nil {
 		t.Fatal("expected an expired token to be rejected")
 	}
 }
 
 func TestTokenIssuer_VerifyRejectsMalformedToken(t *testing.T) {
 	issuer := newTestIssuer(t)
-	if _, _, _, _, err := issuer.Verify("not-a-valid-token-at-all"); err == nil {
+	if _, _, _, _, _, err := issuer.Verify("not-a-valid-token-at-all"); err == nil {
 		t.Fatal("expected a malformed token to be rejected")
 	}
 }
@@ -175,7 +175,7 @@ func TestTokenIssuer_CannotEscalateRolesByEditingPayloadWithoutValidSignature(t 
 	// admin roles. Without the signing key, they cannot produce a
 	// signature that verifies against it.
 	issuer := newTestIssuer(t)
-	token, _ := issuer.Issue("user_1", "jdupont", []string{"dba"}, time.Now().UTC().Add(time.Hour))
+	token, _ := issuer.Issue("user_1", "jdupont", []string{"dba"}, 0, time.Now().UTC().Add(time.Hour))
 
 	forgedPayload, _, found := cut(token, ".")
 	if !found {
@@ -183,7 +183,7 @@ func TestTokenIssuer_CannotEscalateRolesByEditingPayloadWithoutValidSignature(t 
 	}
 	forged := forgedPayload + ".AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
 
-	if _, _, roles, _, err := issuer.Verify(forged); err == nil {
+	if _, _, roles, _, _, err := issuer.Verify(forged); err == nil {
 		t.Fatalf("expected forged token to be rejected, got roles=%v", roles)
 	}
 }
@@ -213,11 +213,11 @@ func TestSigningKeyFromHex_SameKeyAcrossInstancesVerifiesEachOthersTokens(t *tes
 	issuer1 := infrastructure.NewTokenIssuer(key1)
 	issuer2 := infrastructure.NewTokenIssuer(key2)
 
-	token, err := issuer1.Issue("user_1", "jdupont", []string{"dba"}, time.Now().UTC().Add(time.Hour))
+	token, err := issuer1.Issue("user_1", "jdupont", []string{"dba"}, 0, time.Now().UTC().Add(time.Hour))
 	if err != nil {
 		t.Fatalf("Issue: %v", err)
 	}
-	if _, _, _, _, err := issuer2.Verify(token); err != nil {
+	if _, _, _, _, _, err := issuer2.Verify(token); err != nil {
 		t.Fatalf("expected a token issued by the first instance to verify against the second, built from the same hex key: %v", err)
 	}
 }
@@ -234,8 +234,8 @@ func TestSigningKeyFromHex_EmptyKeyFallsBackToRandomPerInstance(t *testing.T) {
 
 	issuer1 := infrastructure.NewTokenIssuer(key1)
 	issuer2 := infrastructure.NewTokenIssuer(key2)
-	token, _ := issuer1.Issue("user_1", "jdupont", []string{"dba"}, time.Now().UTC().Add(time.Hour))
-	if _, _, _, _, err := issuer2.Verify(token); err == nil {
+	token, _ := issuer1.Issue("user_1", "jdupont", []string{"dba"}, 0, time.Now().UTC().Add(time.Hour))
+	if _, _, _, _, _, err := issuer2.Verify(token); err == nil {
 		t.Fatal("expected two empty-key instances to each get their own random key, unable to verify one another's tokens")
 	}
 }

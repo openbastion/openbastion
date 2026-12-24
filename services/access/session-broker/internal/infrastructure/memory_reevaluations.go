@@ -3,6 +3,7 @@ package infrastructure
 import (
 	"context"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/openbastion/openbastion/services/access/session-broker/internal/domain"
@@ -11,7 +12,7 @@ import (
 // memoryReevaluation is a row of session_reevaluations; a zero date is a NULL.
 type memoryReevaluation struct {
 	due, lease, firstFailed, alertDue, auditDue time.Time
-	reason, cause                               string
+	reason, cause, change                       string
 }
 
 // ClaimReevaluations is domain.ReevaluationRepository.ClaimReevaluations, under the store's lock.
@@ -51,7 +52,7 @@ func (s *InMemoryStore) ClaimReevaluations(_ context.Context, now time.Time, int
 		r := s.reevaluations[id]
 		r.lease = now.Add(lease)
 		cp := *s.sessions[id]
-		out = append(out, domain.DueReevaluation{Session: &cp, FirstFailedAt: r.firstFailed})
+		out = append(out, domain.DueReevaluation{Session: &cp, FirstFailedAt: r.firstFailed, Change: r.change})
 	}
 	return out, nil
 }
@@ -65,8 +66,39 @@ func (s *InMemoryStore) reevaluation(id string, change func(*memoryReevaluation)
 	return nil
 }
 
-func (s *InMemoryStore) ReevaluationAnswered(_ context.Context, id string, next time.Time) error {
-	return s.reevaluation(id, func(r *memoryReevaluation) { r.due, r.lease, r.firstFailed = next, time.Time{}, time.Time{} })
+func (s *InMemoryStore) RequestReevaluation(_ context.Context, now time.Time, c domain.AccessChange) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.reevaluationRequests[c.Ref()] {
+		return false, nil
+	}
+	s.reevaluationRequests[c.Ref()] = true
+	for id, r := range s.reevaluations {
+		sess := s.sessions[id]
+		if sess == nil || sess.Status != domain.StatusActive ||
+			c.Kind == domain.ChangeUser && sess.RequestedBy != c.Subject || c.Kind == domain.ChangeAccount && sess.PrivilegedAccountID != c.Subject {
+			continue
+		}
+		if !r.due.After(now) && !r.lease.After(now) && strings.HasPrefix(r.change, c.Kind+":") {
+			continue
+		}
+		if r.due.After(now) {
+			r.due = now
+		}
+		r.change = c.Ref()
+	}
+	return true, nil
+}
+
+func (s *InMemoryStore) ReevaluationAnswered(_ context.Context, id, change string, now, next time.Time) error {
+	return s.reevaluation(id, func(r *memoryReevaluation) {
+		r.lease, r.firstFailed = time.Time{}, time.Time{}
+		if r.change == change {
+			r.due, r.change = next, ""
+		} else if r.due.Before(now) {
+			r.due = now
+		}
+	})
 }
 
 func (s *InMemoryStore) PostponeReevaluation(_ context.Context, id string, next time.Time) error {
@@ -114,7 +146,7 @@ func (s *InMemoryStore) MarkReevaluationAlerted(_ context.Context, id string) er
 	return s.reevaluation(id, func(r *memoryReevaluation) { r.alertDue = time.Time{} })
 }
 
-func (s *InMemoryStore) TerminateReevaluated(_ context.Context, id, reason, cause string, now, auditDue time.Time) (*domain.Session, error) {
+func (s *InMemoryStore) TerminateReevaluated(_ context.Context, id, reason, cause, change string, now, auditDue time.Time) (*domain.Session, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	stored := s.sessions[id]
@@ -130,7 +162,7 @@ func (s *InMemoryStore) TerminateReevaluated(_ context.Context, id, reason, caus
 		r = &memoryReevaluation{}
 		s.reevaluations[id] = r
 	}
-	r.reason, r.cause, r.auditDue = reason, cause, auditDue
+	r.reason, r.cause, r.change, r.auditDue = reason, cause, change, auditDue
 	out := cp
 	return &out, nil
 }
@@ -142,7 +174,7 @@ func (s *InMemoryStore) ClaimOwedTerminations(_ context.Context, now, retryAt ti
 	for id, r := range s.reevaluations {
 		if !r.auditDue.IsZero() && !r.auditDue.After(now) && len(out) < limit {
 			r.auditDue = retryAt
-			out = append(out, domain.OwedTermination{SessionID: id, Protocol: s.sessions[id].Protocol, Reason: r.reason, Cause: r.cause})
+			out = append(out, domain.OwedTermination{SessionID: id, Protocol: s.sessions[id].Protocol, Reason: r.reason, Cause: r.cause, Change: r.change})
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].SessionID < out[j].SessionID })

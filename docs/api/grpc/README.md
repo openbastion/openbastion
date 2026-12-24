@@ -565,7 +565,7 @@ message EmitEventResponse {
 
 Les détails sont des métadonnées bornées (clé `a-z`, chiffres, `_` et `.` ; valeur UTF-8 sans contrôle, 256 octets au plus ; 16 entrées). Ils sont persistés et archivés avec l'événement. Leur première émission fait passer la chaîne au hash v4 ; les événements suivants restent en v4, tandis que les anciens hashes v1 à v3 restent vérifiables. Pour ADR-0067, le Broker y place la référence `ticket`, jamais un secret.
 
-**Alertes poussées (ADR-0045).** Le contrat d'`EmitEvent` ne change pas. Après l'écriture, un événement dont le couple (action, émetteur du certificat) est une alerte déclarée — aujourd'hui `vault.rotation_overdue` écrit par `password-vault` et `session.reevaluation_unavailable` écrit par `session-broker` — est poussé par l'Audit Service vers `ALERT_NOTIFY_URL`, hors de la requête : la réponse n'attend pas le canal et n'en dit rien. Le même événement écrit par un autre émetteur est enregistré et n'est pas poussé. Le message sortant est décrit dans `docs/administration/notifications.md` ; ce n'est pas un contrat gRPC.
+**Alertes poussées (ADR-0045).** Le contrat d'`EmitEvent` ne change pas. Après l'écriture, un événement dont le couple (action, émetteur du certificat) est une alerte déclarée — aujourd'hui `vault.rotation_overdue` écrit par `password-vault`, `session.reevaluation_unavailable` écrit par `session-broker` et `auth.directory_resync_failed` écrit par `authentication` — est poussé par l'Audit Service vers `ALERT_NOTIFY_URL`, hors de la requête : la réponse n'attend pas le canal et n'en dit rien. Le même événement écrit par un autre émetteur est enregistré et n'est pas poussé. Le message sortant est décrit dans `docs/administration/notifications.md` ; ce n'est pas un contrat gRPC.
 
 ## 8. Broker/Gateway/Workflow Service → Authorization Service — `Authorization`
 
@@ -864,3 +864,31 @@ Transport HTTP/JSON sous mTLS, sans message Protobuf. Deux routes, appelables pa
 - **`POST /auth/v1/passkey/verify`** `{challenge, credential}` : `200` le jeton (`{accessToken, expiresIn}`, comme les autres étapes de connexion) ; `401` tout refus, toujours le même corps (`the passkey was refused`) : défi inconnu, expiré ou déjà pris, assertion qui ne vérifie pas (origine, `rpId`, signature, compteur), drapeaux UP ou UV absents, clé inconnue ou de genre `security-key`, `userHandle` d'un autre compte, clone, compte désactivé, compte OIDC, compte d'annuaire absent, désactivé ou sans groupe qui donne un rôle ; `503` audit indisponible (`auth.login_passkey` est écrit avant le jeton), base ou annuaire indisponible.
 
 La Gateway reconstruit les corps : rien pour `start`, `challenge` (chaîne) et `credential` (objet JSON) pour `verify` ; elle relaie la réponse telle quelle. Elle sert `POST /auth/passkey/start` et `POST /auth/passkey/verify` (`openapi.yaml`). Les deux étapes de l'enrôlement (`/auth/v1/mfa/enroll`, `/auth/v1/mfa/webauthn/keys/add`) lisent en plus `kind` (`security-key` par défaut, ou `passkey`), relayé par la Gateway.
+
+## 25. Authorization, Authentication, Password Vault → Session Broker — changement d'accès (ADR-0223 §4)
+
+Transport HTTP/JSON sous mTLS, sans message Protobuf. L'appel dit qu'un droit a peut-être disparu ; il ne porte aucune décision.
+
+- **`POST /internal/v1/reevaluate-sessions`** `{kind, subject, causeEventId}`, champ inconnu refusé, 4 Kio au plus :
+
+  | `kind` | Seul certificat admis | `subject` | Sessions concernées |
+  |---|---|---|---|
+  | `policy` | `authorization` | la politique `deny` ajoutée | toutes les actives |
+  | `user` | `authentication` | l'utilisateur dont les rôles ont changé | les siennes |
+  | `account` | `password-vault` | le compte désactivé | celles de ce compte |
+
+- `202` sans corps : enregistré, ou déjà connu (idempotent par `kind` et `causeEventId`). `400` corps invalide ; `403` `kind` d'un autre émetteur ; `503` base indisponible. L'émetteur représente tout ce qui n'est pas un `202`, toutes les 5 secondes pendant une heure.
+
+## 26. CLI d'administration → Authentication Service — comptes des utilisateurs (ADR-0229)
+
+HTTP/JSON sous mTLS, `POST`, certificat `admin-cli` seulement. Le compte est nommé par son nom (`alice`, `ldap:<id>`, `oidc:<sub>`). `reason` : 10 caractères à 256 octets, sans caractère de contrôle.
+
+| Route | Corps | Réponse |
+|---|---|---|
+| `/auth/v1/users/disable` | `{username, reason}` | `204`, y compris si le compte l'était déjà : tout est coupé de nouveau |
+| `/auth/v1/users/enable` | `{username, reason}` | `200` `{"enabled": bool}` ; `false` : il n'était pas désactivé, rien n'est fait ni écrit |
+| `/auth/v1/users/roles` | `{username, roles, reason}` ; `roles` obligatoire, liste complète, vide admise | `200` `{"added": [], "removed": []}` ; les deux vides : rien n'a changé |
+
+Refus communs : `400` motif, rôle ou corps invalide ; `404` compte inconnu ; `409` rôles venus d'un fournisseur, ou compte changé entre-temps ; `503` audit ou base muets, rien n'est fait. `disable`, et `roles` quand il ne fait que retirer, ne dépendent pas de l'audit. `POST /auth/v1/users` (création) répond aussi `503` sans audit.
+
+**`POST /auth/v1/verify`** (Gateway) relit le compte à chaque appel : `200` avec les rôles du jeton **encore** portés par le compte ; `401` jeton invalide, compte absent ou désactivé, jeton d'avant la dernière désactivation ; `503` si le compte ne peut pas être lu. La Gateway ne prend que `401` pour un refus du jeton ; toute autre réponse que `200` donne `503` à son client.

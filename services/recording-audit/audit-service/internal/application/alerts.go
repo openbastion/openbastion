@@ -19,6 +19,7 @@ type AlertNotifier interface {
 var alertEmitters = map[string]string{
 	"vault.rotation_overdue":           "password-vault", // ADR-0041
 	"session.reevaluation_unavailable": "session-broker", // ADR-0223
+	"auth.directory_resync_failed":     "authentication", // ADR-0229
 }
 
 // AlertActions lists the actions that are pushed, for the start-up log.

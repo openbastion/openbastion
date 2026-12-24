@@ -2,6 +2,7 @@ go 1.26.0
 
 use (
 	./cli/openbastion-cli
+	./pkg/accesschange
 	./pkg/buildinfo
 	./pkg/command
 	./pkg/dbpool

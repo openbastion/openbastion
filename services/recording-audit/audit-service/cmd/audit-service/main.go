@@ -111,6 +111,7 @@ func runService() {
 
 	// Months older than the retention leave the database, verified, archived and checkpointed
 	// (ADR-0032). Off unless both variables are set: nothing is ever taken out by default.
+	retentionMonths := 0
 	archiveDir, retention := os.Getenv("AUDIT_ARCHIVE_DIR"), os.Getenv("AUDIT_RETENTION_MONTHS")
 	switch {
 	case archiveDir == "" && retention == "":
@@ -129,11 +130,14 @@ func runService() {
 			log.Fatalf("audit-service: AUDIT_ARCHIVE_DIR: %v — refusing to start", err)
 		}
 		svc.WithArchive(archiver, months)
-		go archiveEvery(svc, time.Hour)
+		retentionMonths = months
 		log.Printf("audit-service: months older than %d are archived to %s, hourly (verified first; a checkpoint is kept with the anchors)", months, archiveDir)
 	}
 
-	remote := configureRemotePoints(svc, rt.Credentials(), archiveDir != "")
+	remote := configureRemotePoints(svc, rt.Credentials(), retentionMonths)
+	if retentionMonths > 0 {
+		go archiveEvery(svc, time.Hour) // once it is known whether archives are signed first
+	}
 
 	configureAlerts(svc, rt.Enabled(), alertQueue)
 	go detectSessionAlertsEvery(svc, time.Second)

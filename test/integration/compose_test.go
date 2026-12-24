@@ -356,11 +356,12 @@ PGPASSWORD="$PW" psql "host=postgres dbname=session_broker user=session_broker s
 	t.Run("after a restart of the whole stack, everything is still there", func(t *testing.T) {
 		before := auditActions(t)
 		// Since ADR-0064 the logins are in it too: the refused one first, then the administrator's,
-		// the operator's and the auditor's. ADR-0116 attests the session metadata after creation.
+		// the operator's and the auditor's. ADR-0229: the three accounts the CLI created come between the
+		// refusal and those logins. ADR-0116 attests the session metadata after creation.
 		// ADR-0218: the command and video recording manifests are externally
 		// checkpointed before the recording can be read. Keep their position in
 		// the ordered trail explicit rather than treating them as incidental events.
-		wantBefore := "auth.login_refused,auth.login,auth.login,auth.login,session.create,session.metadata_attested,session.connect,recording.checkpoint,recording.checkpoint,recording.read"
+		wantBefore := "auth.login_refused,auth.user_created,auth.user_created,auth.user_created,auth.login,auth.login,auth.login,session.create,session.metadata_attested,session.connect,recording.checkpoint,recording.checkpoint,recording.read"
 		rest, policies := withoutPolicies(before)
 		if rest != wantBefore {
 			t.Fatalf("the trail before the restart: %q, want %q (two durable recording checkpoints before the read)", rest, wantBefore)

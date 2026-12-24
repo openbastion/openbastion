@@ -64,7 +64,7 @@ Ce qui se passe : si l'Authorization Service ne répond pas, un tiers reçoit `5
 - L'opérateur connecté lit « `openbastion: session ended because it was terminated.` » (sans savoir qui l'a décidé), et sa connexion se ferme. Un ticket de connexion pas encore utilisé ne sert plus ; un `connect` en cours au même instant ne laisse pas de ticket. La session ne peut plus être établie, jusqu'à l'heure où elle aurait expiré de toute façon.
 - Dans l'audit : `session.terminate` du Broker (au nom de celui qui a terminé), puis, pour **chaque connexion coupée**, `session.revoked` et `session.terminate` du proxy (le credential est purgé). Un arrêt du proxy, lui, **n'est pas** une révocation et n'écrit pas `session.revoked`.
 - **Si le proxy est injoignable** (ou ne confirme pas dans les 5 secondes) : `503`, **la session reste `active`**, et un événement `session.terminate` en **échec** est écrit sous le nom de l'appelant — la tentative est tracée. Renouvelez le même appel quand le proxy est revenu : il aboutit. Tant que ce n'est pas fait, la session est ouverte ; si c'est urgent, coupez la connexion au niveau réseau ou arrêtez le proxy, puis terminez.
-- **Le Broker termine aussi de lui-même** une session dont le droit a disparu (ADR-0223). L'événement `session.terminate` est alors sans auteur et porte `reason` : `access_revoked`, avec `cause` (`user_inactive`, `account_disabled`, `policy` ou `capability`), ou `reevaluation_unavailable`, avec en `cause` le service qui ne répondait plus. L'audit en panne ne retarde pas la coupure : l'événement est écrit ensuite.
+- **Le Broker termine aussi de lui-même** une session dont le droit a disparu (ADR-0223). L'événement `session.terminate` est alors sans auteur et porte `reason` : `access_revoked`, avec `cause` (`user_inactive`, `account_disabled`, `policy` ou `capability`), ou `reevaluation_unavailable`, avec en `cause` le service qui ne répondait plus. Si un changement signalé a déclenché la vérification, `cause_event_id` porte son identifiant (`chg_…`), que le journal du service qui l'a fait donne avec la politique, l'utilisateur ou le compte. L'audit en panne ne retarde pas la coupure : l'événement est écrit ensuite.
 - Une terminaison **refusée** (`403`), d'une session inconnue (`404`) ou qui n'est pas active (`409`) ne contacte pas le proxy.
 - Le proxy se souvient de la révocation pendant le temps qu'il restait à la session (plus une minute, au plus 7 jours), **en mémoire** : s'il redémarre, il oublie — sans conséquence, puisque le Broker n'émet plus de ticket pour une session terminée.
 
@@ -93,7 +93,7 @@ L'Audit Service écrit périodiquement une **ancre** — l'identifiant et le has
 - **`AUDIT_POINT_INTERVAL_SECONDS`** — **300** par défaut, de 60 à 3600. Un point n'est fait que si la tête a avancé.
 - **`S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `S3_RETENTION_DAYS`** (sans défaut), et au besoin `S3_CA_FILE`, `S3_TLS_SERVICE`. Le bucket est dédié, versionné, sous Object Lock, avec exactement cette rétention par défaut en `COMPLIANCE` ; sinon rien n'est publié.
 - **`TRANSIT_*`** — comme pour le Vault, avec une clé et un jeton propres à cet usage.
-- **Tout ou rien** : une configuration partielle ou mal formée est un refus de démarrer. **Incompatible pour l'instant avec `AUDIT_ARCHIVE_DIR`** : refus de démarrer.
+- **Tout ou rien** : une configuration partielle ou mal formée est un refus de démarrer. **Avec la rétention**, `S3_RETENTION_DAYS` vaut au moins 31 × (`AUDIT_RETENTION_MONTHS` + 1), sinon refus de démarrer : 403 jours pour 12 mois.
 
 Les droits S3 de l'Audit Service, pour SeaweedFS : `Read`, `Write` et `List` sur ce seul bucket, plus `GetBucketObjectLockConfiguration`. Pas `PutBucketObjectLockConfiguration` : la rétention se pose avec une autre identité, par `recording-provisioner` et son `S3_BUCKET`.
 
@@ -101,7 +101,7 @@ Les droits S3 de l'Audit Service, pour SeaweedFS : `Read`, `Write` et `List` sur
 |---|---|
 | Transit ou S3 ne répond pas | Les événements s'écrivent ; « no signed checkpoint published » une fois par épisode, puis « work again » ; nouvel essai dans la minute |
 | La série n'a pas encore pu être relue depuis le démarrage | `verify-chain` : `503` |
-| L'événement du dernier point n'est plus en base, ou n'a plus le même hash | `verify-chain` : `409` qui nomme le point ; plus aucun point publié |
+| L'événement du dernier point n'est plus en base sans être dans une archive signée, ou n'a plus le même hash | `verify-chain` : `409` qui nomme le point ; plus aucun point publié |
 | Deux points différents, signés tous deux, sous un même numéro | `409`, définitif : quelqu'un d'autre a fait signer. Après enquête, un nouveau bucket |
 | Un objet qui n'est pas un point signé | Ignoré, compté et journalisé : qui l'a déposé tient les identifiants du bucket |
 
@@ -110,7 +110,7 @@ Deux jauges sur `/metrics`, avec une base : `openbastion_audit_signed_checkpoint
 **Vérifier depuis une autre machine, sans secret** — sur une copie du bucket, **toutes versions comprises** (un marqueur de suppression cache un point à une copie ordinaire). Chaque fichier garde le nom de l'objet, suivi au besoin de `.<version>` :
 
 ```sh
-aws s3api list-object-versions --bucket audit-points --prefix points/v1/ --query 'Versions[].[Key,VersionId]' --output text |
+aws s3api list-object-versions --bucket audit-points --query 'Versions[].[Key,VersionId]' --output text |
   while read -r key version; do
     mkdir -p "/copie/$(dirname "$key")"
     aws s3api get-object --bucket audit-points --key "$key" --version-id "$version" "/copie/$key.$version" > /dev/null
@@ -119,7 +119,8 @@ audit-service verify-checkpoints --dir /copie --keys /cles/audit-points.pub
 DATABASE_URL=… audit-service verify-checkpoints --dir /copie --keys /cles/audit-points.pub   # et la base, en lecture seule
 ```
 
-- L'outil dit `signed`, jamais « chaîne vérifiée » : recalculer les hash demande la clé. **Avec `DATABASE_URL`**, il contrôle que l'événement de chaque point est en base avec le hash signé : c'est ce qui trahit une réécriture faite avec la vraie clé. Un rôle qui n'a que `SELECT` sur `audit_events` suffit.
+- L'outil dit `signed`, jamais « chaîne vérifiée » : recalculer les hash demande la clé. **Avec `DATABASE_URL`**, il contrôle que l'événement de chaque point est en base, ou dans une archive, avec le hash signé : c'est ce qui trahit une réécriture faite avec la vraie clé. Un rôle qui n'a que `SELECT` sur `audit_events` suffit.
+- **Les archives signées sont vérifiées aussi** : pour chacune, une copie doit avoir les octets signés, et suivre la précédente. Une ligne `signed: archive …` par archive.
 - **Lisez la date du dernier point** : une copie dont la fin manque ne se distingue pas d'une série qui s'arrête là. `WARNING` signale un début manquant (échu, ou retiré).
 - Prenez les clés publiques dans Transit, pas sur l'hôte vérifié.
 
@@ -127,9 +128,12 @@ DATABASE_URL=… audit-service verify-checkpoints --dir /copie --keys /cles/audi
 
 **Désactivée par défaut** : sans les deux variables suivantes, rien ne quitte jamais `audit_events`. Activée, l'Audit Service archive, au démarrage puis toutes les heures, les **mois civils entiers** plus vieux que la rétention, le plus ancien d'abord, un à la fois. Pour chaque mois, il **vérifie toute la chaîne** (événements et ancres), écrit l'archive, la **relit**, ajoute un **point de contrôle** sous la clé de chaîne au fichier d'ancres, écrit l'événement `audit.archived` dans la chaîne, puis seulement supprime le mois de la base. `verify-chain` repart ensuite du dernier point de contrôle.
 
+**Avec les points signés (ADR-0230)**, l'archive relue est d'abord copiée dans le bucket verrouillé (`archives/v1/`), relue par sa version et signée. Si S3 ou Transit ne répond pas, **aucun mois ne quitte la base** ; réessai à l'heure suivante. Au premier passage après l'activation, les archives déjà faites sont vérifiées, puis copiées et signées dans l'ordre : gardez-les dans `AUDIT_ARCHIVE_DIR` jusque-là.
+
 - **`AUDIT_ARCHIVE_DIR`** — répertoire **absolu**, existant, où sont écrites les archives `audit-AAAA-MM.jsonl` (un événement par ligne, tous les champs, droits 0600, jamais écrasées). Comme le fichier d'ancres, **hors de la portée de la base** : un autre volume, idéalement un stockage objet ou un montage en ajout seul (WORM) avec la durée de conservation légale.
 - **`AUDIT_RETENTION_MONTHS`** — nombre de mois gardés en base, **de 1 à 120** (hors bornes : refus de démarrer). Avec 12 au 15 mars 2027, les mois jusqu'à février 2026 inclus sont archivés.
 - Les deux vont ensemble (l'une sans l'autre : refus de démarrer), et demandent `AUDIT_ANCHOR_FILE` (les points de contrôle y sont gardés).
+- **Un mois de plus de 256 Mio (environ 585 000 événements sans grand détail) ne se relit pas** : avec les points signés, il reste en base et l'archivage s'arrête là. Prévoyez aussi, au moment de l'archivage, plusieurs fois la taille de l'archive en mémoire.
 - **Si la chaîne ne se vérifie pas, rien n'est archivé ni supprimé** : une ligne de journal par épisode (« archiving stopped, nothing more leaves the database »), réessai à l'heure suivante.
 - **Détruire une archive** à la fin de la durée légale se fait par le stockage (cycle de vie, rétention WORM), jamais par le service. La chaîne en base reste vérifiable sans elle ; ce qu'elle contenait n'est plus consultable.
 - **Vérifier une archive hors ligne** (ADR-0192) — sur une copie des archives et du fichier d'ancres, sans base ni réseau, avec la clé de chaîne dans l'environnement (jamais en argument) :
@@ -144,7 +148,7 @@ DATABASE_URL=… audit-service verify-checkpoints --dir /copie --keys /cles/audi
 
 ## Les connexions (ADR-0064)
 
-Chaque jeton émis est un événement `auth.login` ou `auth.login_mfa` de la chaîne, écrit avant l'émission ; les gestes du second facteur (`auth.mfa_enrollment_code_issued`, `auth.mfa_enrolled`, `auth.mfa_reset`) avant d'être faits ; les refus (`auth.login_refused`) au mieux, dans un budget par nom de connexion. Chaque connexion et chaque refus disent dans leurs détails qui répond du compte : `identity_source` (`local`, `oidc`, `ldap`) et, pour un fournisseur ou un annuaire, `identity_provider` (son `id`, ou `(variables)` pour celui des variables `OIDC_*`/`LDAP_*` ; ADR-0076). **Sans Audit Service, personne ne se connecte.** Le détail est dans [`../deployment/configuration.md`](../deployment/configuration.md).
+Chaque jeton émis est un événement `auth.login` ou `auth.login_mfa` de la chaîne, écrit avant l'émission ; les gestes du second facteur (`auth.mfa_enrollment_code_issued`, `auth.mfa_enrolled`, `auth.mfa_reset`) avant d'être faits ; les refus (`auth.login_refused`) au mieux, dans un budget par nom de connexion. Chaque connexion et chaque refus disent dans leurs détails qui répond du compte : `identity_source` (`local`, `oidc`, `ldap`) et, pour un fournisseur ou un annuaire, `identity_provider` (son `id`, ou `(variables)` pour celui des variables `OIDC_*`/`LDAP_*` ; ADR-0076). **Sans Audit Service, personne ne se connecte.** Les gestes sur un compte (`auth.user_created`, `auth.user_enabled`, `auth.user_roles_changed`, `auth.user_disabled`, et `auth.user_directory_revoked` quand son annuaire ne donne plus aucun rôle à un compte, ADR-0229) sont décrits dans [`user-accounts.md`](user-accounts.md) : ceux qui retirent un accès n'attendent pas l'audit, qui reçoit leur événement ensuite. Le détail est dans [`../deployment/configuration.md`](../deployment/configuration.md).
 
 ## Chercher dans les commandes enregistrées (ADR-0080)
 

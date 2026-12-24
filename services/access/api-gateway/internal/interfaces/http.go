@@ -534,6 +534,11 @@ func (g *GatewayServer) requireAuth(next func(w http.ResponseWriter, r *http.Req
 		}
 
 		userID, username, roles, err := g.authClient.VerifyToken(r.Context(), token)
+		if errors.Is(err, application.ErrVerifierUnavailable) {
+			log.Printf("api-gateway: a request is refused: %v", err)
+			http.Error(w, "the token cannot be checked now", http.StatusServiceUnavailable)
+			return
+		}
 		if err != nil {
 			http.Error(w, "invalid or expired token", http.StatusUnauthorized)
 			return

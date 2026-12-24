@@ -361,12 +361,18 @@ func (s *AuthenticationService) FinishOIDCFor(ctx context.Context, code, state, 
 		return "", 0, ErrNoRole
 	}
 	u, err := s.federatedUser(ctx, p.accounts, id, roles)
-	if err != nil {
-		return "", 0, err
+	if err == nil {
+		// The provider's second factor is its own (ADR-0035): an auth.login, written first (ADR-0064),
+		// which says the application it returned to (ADR-0169).
+		token, expiresIn, err = s.issueWith(ctx, u, roles, ActionLogin, map[string]string{"application": a.Application})
 	}
-	// The provider's second factor is its own (ADR-0035): an auth.login, written first (ADR-0064),
-	// which says the application it returned to (ADR-0169).
-	return s.issueWith(ctx, u, roles, ActionLogin, map[string]string{"application": a.Application})
+	if errors.Is(err, ErrAccountDisabled) { // disabled here, whatever its provider says (ADR-0229 §1)
+		r := refusal.because(reasonAccountDisabled)
+		r.name = externalName(domain.SourceOIDC, p.accounts, id.Subject)
+		s.oidcRefused(ctx, r)
+		return "", 0, ErrOIDCRejected
+	}
+	return token, expiresIn, err
 }
 
 // oidcRefusal is a refused federated callback as the audit keeps it (ADR-0186): never the code,
@@ -422,14 +428,18 @@ func externalName(source, provider, subject string) string {
 }
 
 // externalUser finds the account that provider of source vouches for as subject and gives it
-// today's roles, or makes it. Its name is <source>:<provider>:<subject>, or <source>:<subject> for
-// the provider "" (the accounts made before ADR-0076 keep their name) — never a name the provider
-// or the directory chooses. The account is found by its subject, never by its name: a name already
-// taken (a subject holding ':' at the provider "", or a local account named so) makes Create fail,
-// and the login is refused — a collision of names never joins two identities.
+// today's roles, or makes it. ErrAccountDisabled when it is disabled here (ADR-0229). Its name is
+// <source>:<provider>:<subject>, or <source>:<subject> for the provider "" (the accounts made
+// before ADR-0076 keep their name) — never a name the provider or the directory chooses. The
+// account is found by its subject, never by its name: a name already taken (a subject holding ':'
+// at the provider "", or a local account named so) makes Create fail, and the login is refused — a
+// collision of names never joins two identities.
 func (s *AuthenticationService) externalUser(ctx context.Context, source, provider, subject, display string, roles []string) (*domain.User, error) {
 	u, err := s.users.GetByExternalSubject(ctx, source, provider, subject)
 	if err == nil {
+		if u.DisabledAt != nil {
+			return nil, ErrAccountDisabled
+		}
 		if err := s.users.UpdateIdentity(ctx, u.ID, display, roles); err != nil {
 			return nil, err
 		}

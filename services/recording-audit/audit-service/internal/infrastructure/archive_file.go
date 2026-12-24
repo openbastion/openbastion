@@ -43,7 +43,8 @@ type archiveLine struct {
 	KeyID        string            `json:"chain_key_id"`
 }
 
-const maxArchiveReadBytes = 256 << 20
+// MaxArchiveBytes is the largest archive that is read back, copied or verified.
+const MaxArchiveBytes = 256 << 20
 
 var archiveName = regexp.MustCompile(`^audit-[0-9]{4}-[0-9]{2}\.jsonl$`)
 
@@ -140,25 +141,43 @@ func (a *FileArchiver) Write(ctx context.Context, name string, events []*domain.
 	return got, nil
 }
 
-// Read parses an archive without modifying it. Every line must be one complete, strict
-// archiveLine; malformed, unknown, truncated, or oversized records fail closed.
-func (a *FileArchiver) Read(ctx context.Context, name string) ([]*domain.Event, []byte, error) {
+// Content returns the bytes of the archive, refused beyond the size this service can read back.
+func (a *FileArchiver) Content(_ context.Context, name string) ([]byte, error) {
 	path, err := a.path(name)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
+	return readArchiveFile(path, name)
+}
+
+func readArchiveFile(path, name string) ([]byte, error) {
 	f, err := os.Open(path)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	defer f.Close()
-	raw, err := io.ReadAll(io.LimitReader(f, maxArchiveReadBytes+1))
+	raw, err := io.ReadAll(io.LimitReader(f, MaxArchiveBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(raw) > MaxArchiveBytes {
+		return nil, fmt.Errorf("archive %s exceeds the maximum read size", name)
+	}
+	return raw, nil
+}
+
+// Read parses an archive without modifying it.
+func (a *FileArchiver) Read(ctx context.Context, name string) ([]*domain.Event, []byte, error) {
+	raw, err := a.Content(ctx, name)
 	if err != nil {
 		return nil, nil, err
 	}
-	if len(raw) > maxArchiveReadBytes {
-		return nil, nil, fmt.Errorf("archive %s exceeds the maximum read size", name)
-	}
+	return parseArchive(ctx, name, raw)
+}
+
+// parseArchive: every line must be one complete, strict archiveLine; malformed, unknown, truncated,
+// or oversized records fail closed.
+func parseArchive(ctx context.Context, name string, raw []byte) ([]*domain.Event, []byte, error) {
 	if len(raw) == 0 || raw[len(raw)-1] != '\n' {
 		return nil, nil, fmt.Errorf("archive %s is empty or lacks its final JSONL newline", name)
 	}

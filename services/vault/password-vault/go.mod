@@ -68,3 +68,8 @@ replace github.com/openbastion/openbastion/pkg/sshtunnel => ../../../pkg/sshtunn
 require github.com/openbastion/openbastion/pkg/targetdial v0.0.0
 
 replace github.com/openbastion/openbastion/pkg/targetdial => ../../../pkg/targetdial
+
+// Les changements d'accès signalés au Session Broker (ADR-0223). Un replace local, comme pour pkg/mtls.
+require github.com/openbastion/openbastion/pkg/accesschange v0.0.0
+
+replace github.com/openbastion/openbastion/pkg/accesschange => ../../../pkg/accesschange

@@ -22,7 +22,7 @@ func newTestService(t *testing.T) *application.AuthenticationService {
 func TestLogin_SucceedsWithCorrectPassword(t *testing.T) {
 	svc := newTestService(t)
 	ctx := context.Background()
-	if _, err := svc.CreateUser(ctx, "jdupont", "Jean Dupont", "s3cret-pw", []string{"dba"}); err != nil {
+	if _, err := svc.CreateUser(ctx, "admin-cli", "jdupont", "Jean Dupont", "s3cret-pw", []string{"dba"}); err != nil {
 		t.Fatalf("CreateUser: %v", err)
 	}
 
@@ -41,7 +41,7 @@ func TestLogin_SucceedsWithCorrectPassword(t *testing.T) {
 func TestLogin_FailsWithWrongPassword(t *testing.T) {
 	svc := newTestService(t)
 	ctx := context.Background()
-	_, _ = svc.CreateUser(ctx, "jdupont", "Jean Dupont", "s3cret-pw", []string{"dba"})
+	_, _ = svc.CreateUser(ctx, "admin-cli", "jdupont", "Jean Dupont", "s3cret-pw", []string{"dba"})
 
 	if _, _, err := svc.Login(ctx, "jdupont", "wrong-password"); err == nil {
 		t.Fatal("expected Login to fail with the wrong password")
@@ -53,7 +53,7 @@ func TestLogin_FailsForUnknownUser_SameErrorAsWrongPassword(t *testing.T) {
 	// return the identical error.
 	svc := newTestService(t)
 	ctx := context.Background()
-	_, _ = svc.CreateUser(ctx, "jdupont", "Jean Dupont", "s3cret-pw", []string{"dba"})
+	_, _ = svc.CreateUser(ctx, "admin-cli", "jdupont", "Jean Dupont", "s3cret-pw", []string{"dba"})
 
 	_, _, errUnknown := svc.Login(ctx, "does-not-exist", "irrelevant")
 	_, _, errWrongPw := svc.Login(ctx, "jdupont", "wrong-password")
@@ -69,7 +69,7 @@ func TestLogin_FailsForUnknownUser_SameErrorAsWrongPassword(t *testing.T) {
 func TestVerifyToken_ReturnsTheRolesAssignedAtLogin(t *testing.T) {
 	svc := newTestService(t)
 	ctx := context.Background()
-	_, _ = svc.CreateUser(ctx, "jdupont", "Jean Dupont", "s3cret-pw", []string{"dba", "auditor"})
+	_, _ = svc.CreateUser(ctx, "admin-cli", "jdupont", "Jean Dupont", "s3cret-pw", []string{"dba", "auditor"})
 
 	token, _, err := svc.Login(ctx, "jdupont", "s3cret-pw")
 	if err != nil {
@@ -98,10 +98,10 @@ func TestVerifyToken_RejectsGarbageToken(t *testing.T) {
 func TestCreateUser_RejectsDuplicateUsername(t *testing.T) {
 	svc := newTestService(t)
 	ctx := context.Background()
-	if _, err := svc.CreateUser(ctx, "jdupont", "Jean Dupont", "pw1", nil); err != nil {
+	if _, err := svc.CreateUser(ctx, "admin-cli", "jdupont", "Jean Dupont", "pw1", nil); err != nil {
 		t.Fatalf("first CreateUser: %v", err)
 	}
-	if _, err := svc.CreateUser(ctx, "jdupont", "Someone Else", "pw2", nil); err == nil {
+	if _, err := svc.CreateUser(ctx, "admin-cli", "jdupont", "Someone Else", "pw2", nil); err == nil {
 		t.Fatal("expected CreateUser to reject a duplicate username")
 	}
 }

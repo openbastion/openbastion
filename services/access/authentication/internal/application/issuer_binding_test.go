@@ -20,6 +20,7 @@ const issuerA, issuerB, issuerC = "https://idp-a.example", "https://idp-b.exampl
 type detailedEvent struct {
 	action, resourceType, resourceID string
 	details                          map[string]string
+	success                          bool
 }
 
 // detailedAudit is an audit that writes details, and that can be down.
@@ -31,7 +32,7 @@ type detailedAudit struct {
 	onWrite func()
 }
 
-func (a *detailedAudit) EmitEventWithDetails(_ context.Context, _, action, rt, rid string, details map[string]string, _ bool) error {
+func (a *detailedAudit) EmitEventWithDetails(_ context.Context, _, action, rt, rid string, details map[string]string, success bool) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.down {
@@ -40,7 +41,7 @@ func (a *detailedAudit) EmitEventWithDetails(_ context.Context, _, action, rt, r
 	if a.onWrite != nil {
 		a.onWrite()
 	}
-	a.detailed = append(a.detailed, detailedEvent{action, rt, rid, details})
+	a.detailed = append(a.detailed, detailedEvent{action, rt, rid, details, success})
 	return nil
 }
 
@@ -155,7 +156,7 @@ func TestBindIssuers_AChangeDeclaredFromTheIssuerBound_IsWrittenToTheAuditBefore
 	if got := w.boundTo(t, "corp"); got != issuerB {
 		t.Fatalf("bound to %q, want %q", got, issuerB)
 	}
-	want := detailedEvent{application.ActionIdentityProviderRebound, "identity_provider", "corp", map[string]string{"previous_issuer": issuerA, "issuer": issuerB}}
+	want := detailedEvent{application.ActionIdentityProviderRebound, "identity_provider", "corp", map[string]string{"previous_issuer": issuerA, "issuer": issuerB}, true}
 	if len(w.audit.detailed) != 1 || w.audit.detailed[0].action != want.action || w.audit.detailed[0].resourceID != want.resourceID ||
 		w.audit.detailed[0].details["previous_issuer"] != issuerA || w.audit.detailed[0].details["issuer"] != issuerB {
 		t.Fatalf("audit %+v, want %+v", w.audit.detailed, want)
