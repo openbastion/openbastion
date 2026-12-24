@@ -53,3 +53,10 @@ Purge, réduction de rétention, crypto-shredding, réparation automatique, migr
 - (+) Le retard de réplication ne détruit pas prématurément une intention récupérable.
 - (+) La preuve de restauration est indépendante des données contrôlées.
 - (-) Une restauration peut rester bloquée jusqu'à convergence des versions, checkpoints et clés historiques.
+
+## État de validation — 24 décembre 2026
+
+Ajout daté ; la décision ci-dessus n'est pas modifiée.
+
+- **Exercé en laboratoire** (issue #595) : deux sauvegardes indépendantes, site source détruit, restauration dans un autre environnement ; un cas valide, quatre refus attendus, un objet abîmé refusé ; aucune mutation de PostgreSQL, de S3 ni de la clé Transit. Preuves signées : [`docs/deployment/evidence/adr-0221/2026-12-24`](../deployment/evidence/adr-0221/2026-12-24/README.md). Rejouable par `make test-video-restore`.
+- **Encore ouvert** : revue de ces preuves par une personne, exercice sur un site de reprise réel, approbation de réouverture par le responsable sécurité et l'exploitant. L'issue #595 reste ouverte jusque-là.

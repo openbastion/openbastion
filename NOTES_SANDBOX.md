@@ -8090,3 +8090,12 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Mesuré par une sonde non livrée** : sur TLS local, un récepteur qui se fige puis meurt après 100 messages en laisse perdre environ 430 sans aucune erreur chez l'émetteur (5 essais). Syslog TLS ne peut donc pas tenir « au moins une fois », contrairement à ce que disait l'analyse.
 - **Écarts avec l'analyse** : un curseur au lieu d'une outbox, pas de route `/audit/sinks`, ni CEF ni OCSF.
 - **Les cinq propositions** de fin d'ADR sont retenues. Suite : incrément (a).
+
+## 24 décembre 2026 — La restauration vidéo exercée en laboratoire (ADR-0221, issue #595)
+
+- **Livré** : `make test-video-restore`. Un vrai Video Recorder enregistre, PostgreSQL et SeaweedFS sont sauvegardés séparément, leur site est détruit, les deux sont restaurés ailleurs, puis le test du validateur s'exécute entre deux inventaires. Joué aussi en CI (`postgres-worm`).
+- **Manquait** : le test du validateur ne gardait aucun rapport signé. `RESTORE_EVIDENCE_DIR` les conserve, sans clé privée ; `TestRestoreEvidence_…` relit les dossiers du dépôt à chaque passage des tests unitaires.
+- **Prouvé** : un cas valide et les quatre refus de l'issue, plus un objet abîmé d'un bit ; PostgreSQL, versions S3, verrous et clé Transit identiques avant et après ; les écritures tentées avec les identités du validateur sont refusées. Rouge avant (cinq rapports absents) ; 8 mutations et 6 altérations du dossier de preuves, toutes détectées.
+- **Corrigé dans le runbook** : `pg_monitor` n'est pas nécessaire au rôle du validateur.
+- **Choix renversables** : preuves dans le dépôt (`docs/deployment/evidence/`) ; exercice en CI ; niveau nommé « P2+ », et non P3.
+- **Limites** : une seule machine, enregistrements synthétiques, OpenBao en mode développement, manifeste signé par l'exercice lui-même. Personne n'a relu les preuves ni approuvé de réouverture : l'issue reste ouverte.

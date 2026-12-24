@@ -312,3 +312,5 @@ jobs:
         run: |
           source "$RUNNER_TEMP/postgres-test-env.sh"
           deploy/docker-compose/test-video-recorder-worm.sh
+      - name: Restore exercise from two independent backups (ADR-0221)
+        run: make test-video-restore
