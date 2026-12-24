@@ -238,7 +238,17 @@ export interface Session {
   expiresAt: string;
   decidedBy?: string;
   decidedAt?: string;
+  // Who the session is for, when requestedBy opened it for somebody else (ADR-0207).
+  onBehalfOf?: string;
 }
+
+// Who uses the session: the person it was opened for, otherwise whoever asked for it. They alone
+// connect to it, and it is they who are watched or taken over from (ADR-0207).
+export const sessionHolder = (session: Session): string => session.onBehalfOf || session.requestedBy;
+
+// Whoever asked for the session, or whom it is for: either may end it, neither may approve it.
+export const isSessionParty = (session: Session, userId: string | undefined): boolean =>
+  Boolean(userId) && (userId === session.requestedBy || userId === session.onBehalfOf);
 
 export interface SessionSearchResult {
   sessions: Session[];
@@ -423,6 +433,9 @@ export interface AuditEvent {
   // The reason and the batch of a grouped termination (ADR-0224), given by the detail alone.
   terminationReason?: string;
   terminationBatchId?: string;
+  // Who opened a session for somebody else, and for whom (ADR-0207), given by the detail alone.
+  requestedBy?: string;
+  onBehalfOf?: string;
 }
 export interface AuditEventPage extends Page<AuditEvent> { dateFrom: string; dateTo: string; asOf: string }
 

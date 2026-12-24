@@ -586,6 +586,22 @@ func (s *PostgresStore) Get(ctx context.Context, id string) (*domain.Session, er
 	return sess, nil
 }
 
+// SessionParties implements domain.SessionRepository.
+func (s *PostgresStore) SessionParties(ctx context.Context, id string) (requestedBy, onBehalfOf string, err error) {
+	r, err := scanRow(s.db.QueryRowContext(ctx, `SELECT `+sessionColumns+` FROM sessions WHERE id = $1`, id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", "", domain.ErrNotFound
+	}
+	if err != nil {
+		return "", "", err
+	}
+	sess, err := s.verified(r)
+	if err != nil || sess.Integrity != domain.IntegrityAttested {
+		return "", "", err
+	}
+	return sess.RequesterID, sess.OnBehalfOf, nil
+}
+
 // list reads rows of sessionColumns and verifies each: one that does not verify fails the whole
 // read (a list an operator acts on is not shown with a forged row in it), unless skip says the
 // caller is a background sweep, which then goes on without it.

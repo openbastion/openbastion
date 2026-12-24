@@ -118,6 +118,15 @@ func (s *InMemoryStore) Get(ctx context.Context, id string) (*domain.Session, er
 	return &cp, nil
 }
 
+// SessionParties implements domain.SessionRepository.
+func (s *InMemoryStore) SessionParties(ctx context.Context, id string) (requestedBy, onBehalfOf string, err error) {
+	sess, err := s.Get(ctx, id)
+	if err != nil {
+		return "", "", err
+	}
+	return sess.RequesterID, sess.OnBehalfOf, nil
+}
+
 // SaveIfStatus is the compare-and-swap of domain.SessionRepository, under the
 // store's lock.
 func (s *InMemoryStore) SaveIfStatus(ctx context.Context, sess *domain.Session, expected domain.SessionStatus) (bool, error) {

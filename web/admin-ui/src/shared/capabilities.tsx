@@ -25,6 +25,7 @@ export const capabilityNames = [
   "accounts.sshAuthentication",
   "policies.create",
   "sessions.create",
+  "sessions.createOnBehalf",
   "sessions.breakglass",
   "sessions.approve",
   "sessions.reviewBreakGlass",

@@ -75,7 +75,7 @@ type TakeoverService struct {
 func NewTakeoverService(sessions domain.SessionRepository, takeovers domain.TakeoverRepository,
 	policy ShadowPolicyReader, authz AuthorizationClient, mfa MFAActionClient, audit AuditEmitter) *TakeoverService {
 	return &TakeoverService{
-		sessions: sessions, takeovers: takeovers, policy: policy, authz: authz, mfa: mfa, audit: audit,
+		sessions: sessions, takeovers: takeovers, policy: policy, authz: authz, mfa: mfa, audit: AuditWithParties(sessions, audit),
 		now: time.Now, newID: newTakeoverID,
 	}
 }

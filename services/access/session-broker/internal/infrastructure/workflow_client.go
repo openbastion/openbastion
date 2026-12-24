@@ -35,6 +35,7 @@ type workflowCreateRequest struct {
 	ResourceType      string          `json:"resource_type"`
 	ResourceID        string          `json:"resource_id"`
 	RequesterUserID   string          `json:"requester_user_id"`
+	InitiatorUserID   string          `json:"initiator_user_id,omitempty"`
 	AccountID         string          `json:"account_id"`
 	TicketReference   string          `json:"ticket_reference"`
 	DecisionExpiresAt time.Time       `json:"decision_expires_at"`
@@ -58,6 +59,7 @@ type workflowRequestResponse struct {
 	ResourceType      string     `json:"resource_type"`
 	ResourceID        string     `json:"resource_id"`
 	RequesterUserID   string     `json:"requester_user_id"`
+	InitiatorUserID   string     `json:"initiator_user_id"`
 	AccountID         string     `json:"account_id"`
 	TicketReference   string     `json:"ticket_reference"`
 	ApproverUserID    string     `json:"approver_user_id"`
@@ -71,6 +73,13 @@ type workflowRequestResponse struct {
 	Revision          uint64     `json:"revision"`
 }
 
+type workflowManagerResponse struct {
+	UserID        string    `json:"user_id"`
+	ManagerUserID string    `json:"manager_user_id"`
+	Revision      uint64    `json:"revision"`
+	UpdatedAt     time.Time `json:"updated_at"`
+}
+
 type workflowPageResponse struct {
 	Items      []workflowRequestResponse `json:"items"`
 	Page       int                       `json:"page"`
@@ -82,7 +91,7 @@ type workflowPageResponse struct {
 func (c *WorkflowHTTPClient) CreateApprovalRequest(ctx context.Context, input domain.WorkflowApprovalInput) (*domain.WorkflowApprovalRequest, error) {
 	body, err := json.Marshal(workflowCreateRequest{
 		Context: workflowContext{}, RequestID: input.RequestID, ResourceType: input.ResourceType,
-		ResourceID: input.ResourceID, RequesterUserID: input.RequesterUserID, AccountID: input.AccountID,
+		ResourceID: input.ResourceID, RequesterUserID: input.RequesterUserID, InitiatorUserID: input.InitiatorUserID, AccountID: input.AccountID,
 		TicketReference: input.TicketReference, DecisionExpiresAt: input.DecisionExpiresAt, IdempotencyKey: input.IdempotencyKey,
 	})
 	if err != nil {
@@ -199,6 +208,26 @@ func (c *WorkflowHTTPClient) CancelApprovalRequest(ctx context.Context, requestI
 	return mapWorkflowRequest(out)
 }
 
+// ResolveApprover implements application.WorkflowApprovalClient.
+func (c *WorkflowHTTPClient) ResolveApprover(ctx context.Context, userID string) (string, error) {
+	resp, err := c.do(ctx, http.MethodGet, "/internal/v1/approvers/"+url.PathEscape(userID), nil)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	if err := workflowStatusError(resp); err != nil {
+		return "", err
+	}
+	var out workflowManagerResponse
+	if err := decodeWorkflowBody(resp.Body, &out); err != nil {
+		return "", err
+	}
+	if out.UserID != userID || out.ManagerUserID == "" {
+		return "", fmt.Errorf("%w: the Workflow Service answered about somebody else", domain.ErrUnavailable)
+	}
+	return out.ManagerUserID, nil
+}
+
 func (c *WorkflowHTTPClient) do(ctx context.Context, method, path string, body []byte) (*http.Response, error) {
 	base := strings.TrimRight(c.BaseURL, "/")
 	if base == "" {
@@ -267,7 +296,7 @@ func mapWorkflowRequest(in workflowRequestResponse) (*domain.WorkflowApprovalReq
 	}
 	return &domain.WorkflowApprovalRequest{
 		RequestID: in.RequestID, ResourceType: in.ResourceType, ResourceID: in.ResourceID,
-		RequesterUserID: in.RequesterUserID, AccountID: in.AccountID, TicketReference: in.TicketReference,
+		RequesterUserID: in.RequesterUserID, InitiatorUserID: in.InitiatorUserID, AccountID: in.AccountID, TicketReference: in.TicketReference,
 		ApproverUserID: in.ApproverUserID, HierarchyRevision: in.HierarchyRevision, Status: status,
 		DecisionExpiresAt: in.DecisionExpiresAt, CreatedAt: in.CreatedAt, DecidedAt: in.DecidedAt,
 		DecidedBy: in.DecidedBy, DecisionReason: in.DecisionReason, Revision: in.Revision,

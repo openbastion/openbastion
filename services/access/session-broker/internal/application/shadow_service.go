@@ -80,7 +80,7 @@ type ShadowService struct {
 
 func NewShadowService(sessions domain.SessionRepository, shadow domain.ShadowRepository, policy ShadowPolicyReader,
 	authz AuthorizationClient, mfa MFAActionClient, audit AuditEmitter) *ShadowService {
-	return &ShadowService{sessions: sessions, shadow: shadow, policy: policy, authz: authz, mfa: mfa, audit: audit,
+	return &ShadowService{sessions: sessions, shadow: shadow, policy: policy, authz: authz, mfa: mfa, audit: AuditWithParties(sessions, audit),
 		now: time.Now, newID: newShadowID}
 }
 

@@ -193,3 +193,51 @@ func TestPostgresApprovalRequestIdempotencyDecisionCancelAndExpiry(t *testing.T)
 		t.Fatalf("expired request: %+v err=%v", expired, err)
 	}
 }
+
+// The initiator of a request (ADR-0207) is stored, read back and named by its expiry; the database
+// refuses one who is the requester too.
+func TestPostgresApprovalRequestKeepsItsInitiator(t *testing.T) {
+	store := isolatedStore(t)
+	ctx := context.Background()
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	if _, _, err := store.SetManager(ctx, "user_holder", "user_approver", 0, now, domain.AuditOutboxEvent{ID: "hierarchy", ActorID: "user_admin", Details: map[string]string{}}); err != nil {
+		t.Fatal(err)
+	}
+	create := func(id, initiator string) error {
+		_, _, err := store.CreateApprovalRequest(ctx, domain.CreateApprovalInput{RequestID: id, ResourceType: "session", ResourceID: id, RequesterUserID: "user_holder", InitiatorUserID: initiator,
+			AccountID: "acct", TicketReference: "CHG-1", DecisionExpiresAt: now.Add(time.Minute), IdempotencyKey: id}, "user_approver", 1, sha256.Sum256([]byte(id)), now,
+			domain.AuditOutboxEvent{ID: "event-" + id, ActorID: "user_launcher", Action: "workflow.approval_requested", ResourceType: "session", ResourceID: id, Details: map[string]string{}, Success: true})
+		return err
+	}
+	for id, initiator := range map[string]string{"session_1": "user_launcher", "session_2": ""} {
+		if err := create(id, initiator); err != nil {
+			t.Fatal(err)
+		}
+		if request, err := store.GetApprovalRequest(ctx, id); err != nil || request.InitiatorUserID != initiator || request.RequesterUserID != "user_holder" {
+			t.Fatalf("%+v, %v; want the initiator %q", request, err, initiator)
+		}
+	}
+	if err := create("session_3", "user_holder"); err == nil {
+		t.Fatal("a requester was stored as their own initiator")
+	}
+	if n, err := store.ExpirePendingApprovals(ctx, now.Add(2*time.Minute), 10); err != nil || n != 2 {
+		t.Fatalf("expired %d, %v", n, err)
+	}
+	events, err := store.ClaimAuditEvents(ctx, now.Add(time.Hour), time.Minute, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := 0
+	for _, e := range events {
+		if e.Action != "workflow.approval_request_expired" {
+			continue
+		}
+		seen++
+		if want := map[bool]string{true: "user_launcher"}[e.ResourceID == "session_1"]; e.Details["requested_by"] != want || (e.Details["on_behalf_of"] == "user_holder") != (want != "") {
+			t.Errorf("the expiry of %s: %v", e.ResourceID, e.Details)
+		}
+	}
+	if seen != 2 {
+		t.Fatalf("%d expiries among %+v", seen, events)
+	}
+}

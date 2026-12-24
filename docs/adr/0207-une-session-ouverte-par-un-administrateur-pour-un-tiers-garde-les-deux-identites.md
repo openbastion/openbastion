@@ -1,6 +1,6 @@
 # ADR-0207 — Une session ouverte par un administrateur pour un tiers garde les deux identités
 
-**Statut** `Accepté` · proposé le 11 décembre 2026, cadré sur le code puis accepté le 24 décembre 2026 par le propriétaire du projet (« Accepter ADR-0207 »), avec les cinq propositions de fin de document. Incrément (a) mis en œuvre le même jour ; (b) et (c) restent à faire, et aucune route n'ouvre encore ce type de session. La conception a été validée sur maquettes le 11 décembre 2026 ([proposition](../ui/proposition-ui-ux/README.md)).
+**Statut** `Accepté` · proposé le 11 décembre 2026, cadré sur le code puis accepté le 24 décembre 2026 par le propriétaire du projet (« Accepter ADR-0207 »), avec les cinq propositions de fin de document. Incréments (a) et (b) mis en œuvre le même jour ; (c) reste à faire. La conception a été validée sur maquettes le 11 décembre 2026 ([proposition](../ui/proposition-ui-ux/README.md)).
 
 **Contexte** — Un administrateur ne peut pas préparer une session pour quelqu'un d'autre : la session appartient toujours à celui dont le jeton l'a demandée. Écran [07](../ui/proposition-ui-ux/ecrans/07-admin-demande-de-session.md).
 
@@ -59,11 +59,13 @@ Invariants touchés : ADR-0010 (identité prouvée), ADR-0011 et ADR-0067 (une a
 
 9. **Si le compte exige une approbation, c'est le N+1 du bénéficiaire qui décide**, car c'est lui qui répond de cet accès. Ni l'administrateur ni le bénéficiaire ne décident, au Broker comme au Workflow Service, dont le contrat gagne `initiator_user_id`.
    - Si ce N+1 est l'administrateur : refus `409` dès la demande, avec le chemin à suivre. Le bénéficiaire demande, son N+1 approuve, comme aujourd'hui.
+   - S'il n'a pas de N+1 déclaré : `409` aussi, `no_approver`. *(Précisé à l'incrément (b) : la demande n'aurait pu être décidée par personne.)*
+   - La notification à l'approbateur porte `onBehalfOf` : il doit savoir pour qui il décide.
    - À l'approbation, le droit de l'administrateur et celui du bénéficiaire sont redemandés. Une fois active, la session ne dépend plus que du bénéficiaire.
 
 *Tracer et montrer*
 
-10. **`session.admin_launch_started` est écrit avant la création**, avec les deux identités, le compte et le ticket. Audit muet : `503`, rien n'est créé. Les refus sont écrits sous la même action.
+10. **`session.admin_launch_started` est écrit avant la création**, avec les deux identités, le compte et le ticket. Audit muet : `503`, rien n'est créé. Les refus sont écrits sous la même action, avec leur cause, et ne laissent aucune ligne : elle apparaîtrait dans « Mes sessions » du bénéficiaire.
 11. **Chaque événement du Broker et du Workflow Service sur ces sessions porte `requested_by` et `on_behalf_of`.** L'acteur reste celui qui agit. Le journal (ADR-0212) passe en version 3 et les sert au détail d'un événement.
 12. **Le bénéficiaire voit la session dans « Mes sessions »**, avec le nom de l'administrateur, et peut la terminer sans s'en servir. Le badge « Admin-Initiated » vient de `onBehalfOf`, jamais d'un rôle. L'administrateur n'a ni bouton de connexion ni ticket.
 13. **Le choix du bénéficiaire réutilise la recherche d'ADR-0229**, avec son droit `directory:user:read`. Aucune nouvelle lecture d'annuaire.
@@ -122,6 +124,15 @@ L'ordre compte : une Gateway ou un portail d'avant (a) ne sait pas afficher ces 
 - Mutations « détenteur » vers « demandeur » et voisines : voir `NOTES_SANDBOX.md`.
 - **Reste à prouver** : tunnel et auteurs de la vidéo sur une vraie cible (seule l'identité remise au proxy l'est, en unitaire) ; compte désactivé sur processus réels (en unitaire ici) ; tout ce qui dépend de (b).
 
+**Vérifié à l'incrément (b)** (24 décembre 2026, par la route)
+
+- Dix processus réels avec PostgreSQL (`on_behalf_open_flow_test.go`) : `403` à l'administrateur qui se connecte, avant comme après approbation ; le bénéficiaire ouvre un shell ; le compte de l'administrateur désactivé, le shell reste ouvert après une réévaluation et sa demande en attente n'est plus approuvable.
+- Un corps qui porte `requestedBy`, des rôles, un détenteur ou un break-glass : `400`. Les trois causes d'inéligibilité : même réponse. Audit arrêté : `503`, aucune ligne.
+- Approbation refusée aux deux par la Gateway et directement au Workflow Service, alors que tous deux ont la politique d'approbation ; le N+1 du bénéficiaire approuve.
+- Chaque événement du parcours porte les deux identités, Broker et Workflow Service.
+- Mutations : voir `NOTES_SANDBOX.md`.
+- **Reste à prouver** : tunnel et auteurs de la vidéo sur une vraie cible.
+
 **Conséquences**
 
 - (+) L'incrément (a) ne change rien pour une session ordinaire : même signature, mêmes réponses.
@@ -133,6 +144,7 @@ L'ordre compte : une Gateway ou un portail d'avant (a) ne sait pas afficher ces 
 - (−) Une politique `allow` sur `*` couvre aussitôt la nouvelle ressource.
 - (−) `requestedBy` ne veut plus toujours dire « détenteur » pour un client de l'API qui le lit. C'est écrit au contrat.
 - (−) Le journal en version 3 répond `503` tant que la Gateway et l'Audit Service n'ont pas la même version, comme pour ADR-0224.
+- (−) Le Workflow Service se met à jour avant le Broker : une version plus ancienne ne sait pas dire qui approuverait, et la demande est refusée (`no_approver`).
 - (−) L'export SIEM (ADR-0227) ne porte aucun détail : `onBehalfOf` n'y figure pas.
 - (−) Le bénéficiaire n'est pas prévenu hors du portail.
 

@@ -18,6 +18,8 @@ service ApprovalWorkflow {
   rpc DeleteManager(DeleteManagerRequest) returns (HierarchyRevision);
 
   // Session Broker uniquement.
+  // ResolveApprover dit qui approuverait une demande de user_id maintenant (ADR-0207).
+  rpc ResolveApprover(GetManagerRequest) returns (ManagerRelation);
   rpc CreateApprovalRequest(CreateApprovalRequestRequest) returns (ApprovalRequest);
   rpc GetApprovalRequest(GetApprovalRequestRequest) returns (ApprovalRequest);
   rpc ListPendingApprovals(ListPendingApprovalsRequest) returns (ListPendingApprovalsResponse);
@@ -116,6 +118,7 @@ message CreateApprovalRequestRequest {
   string ticket_reference = 7;    // référence non secrète
   google.protobuf.Timestamp decision_expires_at = 8;
   string idempotency_key = 9;     // stable across retries
+  string initiator_user_id = 10;  // administrateur qui a ouvert la session pour requester_user_id (ADR-0207) ; vide sinon
 }
 
 message GetApprovalRequestRequest {
@@ -166,4 +169,5 @@ message ApprovalRequest {
   google.protobuf.Timestamp decided_at = 13;
   string decision_reason = 14;
   int64 revision = 15;
+  string initiator_user_id = 16;  // ne décide jamais, pas plus que requester_user_id (ADR-0207) ; vide sinon
 }

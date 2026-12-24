@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/openbastion/openbastion/services/recording-audit/audit-service/internal/domain"
@@ -15,8 +16,9 @@ import (
 // history that does not verify serves nothing, and who read is written to the chain first.
 const (
 	// JournalVersion names the allowlist of JournalEvent and JournalEventDetail: a field added or
-	// removed is a new one. 2 adds the reason and the batch of a termination (ADR-0224 §8).
-	JournalVersion = 2
+	// removed is a new one. 2 adds the reason and the batch of a termination (ADR-0224 §8), 3 who
+	// opened a session for somebody else, and for whom (ADR-0207 §11).
+	JournalVersion = 3
 	// MaxJournalPeriod and MaxJournalPageSize are ADR-0212 §1's bounds.
 	MaxJournalPeriod   = 31 * 24 * time.Hour
 	MaxJournalPageSize = 100
@@ -54,7 +56,7 @@ type JournalQuery struct {
 }
 
 // JournalEvent is one event as the journal serves it: the allowlist of JournalVersion. Never the
-// details, which hold tickets, notes, addresses and names; two are in JournalEventDetail.
+// details, which hold tickets, notes, addresses and names; four are in JournalEventDetail.
 type JournalEvent struct {
 	ID           string    `json:"id"`
 	At           time.Time `json:"at"`
@@ -92,6 +94,10 @@ type JournalEventDetail struct {
 	// empty for any other event.
 	TerminationReason  string `json:"termination_reason,omitempty"`
 	TerminationBatchID string `json:"termination_batch_id,omitempty"`
+	// RequestedBy and OnBehalfOf are those of a session opened for somebody else (ADR-0207), empty
+	// for any other event.
+	RequestedBy string `json:"requested_by,omitempty"`
+	OnBehalfOf  string `json:"on_behalf_of,omitempty"`
 }
 
 // Journal reads one page, writes who read it to the chain, and only then returns it.
@@ -181,6 +187,11 @@ func (s *AuditService) JournalEventByID(ctx context.Context, readerID, eventID s
 		// Both or neither: the reason alone is another event's, a reevaluation's (ADR-0223).
 		if reason, batch := e.Details["reason"], e.Details["batch_id"]; e.Action == sessionTerminateAction && reason != "" && batch != "" {
 			out.TerminationReason, out.TerminationBatchID = reason, batch
+		}
+		// Both or neither here too: other events name a requester alone.
+		if by, of := e.Details["requested_by"], e.Details["on_behalf_of"]; by != "" && of != "" &&
+			(strings.HasPrefix(e.Action, "session.") || strings.HasPrefix(e.Action, "workflow.")) {
+			out.RequestedBy, out.OnBehalfOf = by, of
 		}
 		if _, err := s.EmitEventAs(ctx, selfEmitter, readerID, JournalEventServedAction, journalEventResourceType, eventID, true); err != nil {
 			return nil, fmt.Errorf("recording the read of an event: %w", err)

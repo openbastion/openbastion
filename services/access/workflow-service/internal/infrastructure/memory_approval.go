@@ -50,7 +50,7 @@ func (s *MemoryStore) CreateApprovalRequest(_ context.Context, input domain.Crea
 	}
 	request := domain.ApprovalRequest{
 		ID: input.RequestID, ResourceType: input.ResourceType, ResourceID: input.ResourceID,
-		RequesterUserID: input.RequesterUserID, AccountID: input.AccountID, TicketReference: input.TicketReference,
+		RequesterUserID: input.RequesterUserID, InitiatorUserID: input.InitiatorUserID, AccountID: input.AccountID, TicketReference: input.TicketReference,
 		ApproverUserID: approver, HierarchyRevision: hierarchyRevision, Status: domain.ApprovalPending,
 		IdempotencyKey: input.IdempotencyKey, RequestHash: requestHash, DecisionExpiresAt: input.DecisionExpiresAt,
 		CreatedAt: now, Revision: 1,
@@ -162,7 +162,7 @@ func (s *MemoryStore) ExpirePendingApprovals(_ context.Context, now time.Time, l
 		if err != nil {
 			return 0, err
 		}
-		s.outbox[eventID] = domain.AuditOutboxEvent{ID: eventID, Action: "workflow.approval_request_expired", ResourceType: request.ResourceType, ResourceID: request.ResourceID, Details: map[string]string{"request_id": id, "approver_user_id": request.ApproverUserID}, Success: true, DueAt: now}
+		s.outbox[eventID] = domain.AuditOutboxEvent{ID: eventID, Action: "workflow.approval_request_expired", ResourceType: request.ResourceType, ResourceID: request.ResourceID, Details: domain.WithParties(map[string]string{"request_id": id, "approver_user_id": request.ApproverUserID}, request.InitiatorUserID, request.RequesterUserID), Success: true, DueAt: now}
 	}
 	return len(ids), nil
 }

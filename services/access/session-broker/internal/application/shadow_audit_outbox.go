@@ -24,8 +24,8 @@ type ShadowAuditOutboxDispatcher struct {
 	now   func() time.Time
 }
 
-func NewShadowAuditOutboxDispatcher(store domain.ShadowAuditOutboxRepository, audit AuditEmitter) *ShadowAuditOutboxDispatcher {
-	return &ShadowAuditOutboxDispatcher{store: store, audit: audit, now: time.Now}
+func NewShadowAuditOutboxDispatcher(store domain.ShadowAuditOutboxRepository, sessions domain.SessionRepository, audit AuditEmitter) *ShadowAuditOutboxDispatcher {
+	return &ShadowAuditOutboxDispatcher{store: store, audit: AuditWithParties(sessions, audit), now: time.Now}
 }
 
 func (d *ShadowAuditOutboxDispatcher) WithClock(now func() time.Time) *ShadowAuditOutboxDispatcher {

@@ -97,3 +97,7 @@ func (f *testWorkflow) CancelApprovalRequest(_ context.Context, id string, expec
 	copy := r
 	return &copy, nil
 }
+
+func (f *testWorkflow) ResolveApprover(context.Context, string) (string, error) {
+	return "u_manager", nil
+}

@@ -32,6 +32,9 @@ const (
 	CauseAccountDisabled = "account_disabled"
 	CausePolicy          = "policy"
 	CauseCapability      = "capability"
+	// Of the administrator who asked for a session on somebody's behalf, until it is approved (ADR-0207).
+	CauseInitiatorInactive = "initiator_inactive"
+	CauseInitiatorPolicy   = "initiator_policy"
 )
 
 // The kinds of change another service may report (ADR-0223 §4), each by one emitter.

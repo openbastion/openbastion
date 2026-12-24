@@ -10,6 +10,8 @@ La demande reste `pending_approval` jusqu'à décision ou expiration. L'approbat
 
 La fenêtre de décision et le plafond des demandes en attente partagent les réglages du break-glass (`BREAKGLASS_APPROVAL_WINDOW_MINUTES` et `BREAKGLASS_MAX_PENDING_PER_REQUESTER`). Voir [la configuration du déploiement](../deployment/configuration.md) pour le motif de ticket et les limites associées.
 
+Quand un administrateur a ouvert la session pour une autre personne (ADR-0207), c'est le supérieur de **cette personne** qui décide. Ni elle ni l'administrateur ne le peuvent, même avec la politique d'approbation. Si l'administrateur est ce supérieur, ou si la personne n'en a pas, la demande est refusée aussitôt (`409`).
+
 ## Accès d'urgence (break-glass)
 
 Quand le recorder est en panne et qu'un incident ne peut pas attendre, une session peut s'exécuter **sans enregistrement acquitté**. C'est une dérogation à l'enregistrement et rien d'autre (ADR-0009) : l'authentification, les droits `session:create`, le Vault et l'audit restent en vigueur. **Désactivé par défaut**, il se règle à deux endroits qui doivent tous deux être d'accord — et, une fois activé, **une demande attend l'approbation d'une seconde personne** (ADR-0011, voir plus bas) :

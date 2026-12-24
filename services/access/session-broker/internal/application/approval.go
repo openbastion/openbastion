@@ -122,8 +122,7 @@ func (s *SessionBrokerService) requestApproval(ctx context.Context, sess *domain
 	}
 	if refusal != nil {
 		sess.Ticket = "" // a refused ticket is not kept: it is input nobody accepted
-		sess.Status = domain.StatusDenied
-		if err := s.sessions.Save(ctx, sess); err != nil {
+		if err := s.keepDenied(ctx, sess); err != nil {
 			return nil, fmt.Errorf("%w: recording the refused approval request: %w", domain.ErrUnavailable, err)
 		}
 		details := map[string]string(nil)
@@ -136,8 +135,7 @@ func (s *SessionBrokerService) requestApproval(ctx context.Context, sess *domain
 		return nil, fmt.Errorf("approval request refused: %w", refusal)
 	}
 	if err := s.emitAudit(ctx, sess.RequesterID, action, "session", sess.ID, map[string]string{"ticket": ticket}, true); err != nil {
-		sess.Status = domain.StatusDenied
-		_ = s.sessions.Save(ctx, sess)
+		_ = s.keepDenied(ctx, sess)
 		return nil, fmt.Errorf("%w: cannot accept the request: audit emission failed (fail-closed, docs/deployment/high-availability.md §1): %w", domain.ErrUnavailable, err)
 	}
 	return s.savePendingWorkflow(ctx, sess, now, action, map[string]string{"ticket": ticket})
@@ -148,8 +146,7 @@ func (s *SessionBrokerService) requestApproval(ctx context.Context, sess *domain
 // confirms the N+1 snapshot.
 func (s *SessionBrokerService) savePendingWorkflow(ctx context.Context, sess *domain.Session, now time.Time, action string, details map[string]string) (*domain.Session, error) {
 	if s.workflow == nil {
-		sess.Status = domain.StatusDenied
-		if err := s.sessions.Save(ctx, sess); err != nil {
+		if err := s.keepDenied(ctx, sess); err != nil {
 			return nil, fmt.Errorf("%w: Workflow Service is not configured and denied session could not be recorded: %v", domain.ErrUnavailable, err)
 		}
 		if err := s.emitAudit(ctx, sess.RequesterID, action, "session", sess.ID, details, false); err != nil {
@@ -164,8 +161,7 @@ func (s *SessionBrokerService) savePendingWorkflow(ctx context.Context, sess *do
 		return nil, fmt.Errorf("%w: persisting pending session and Workflow outbox: %w", domain.ErrUnavailable, err)
 	}
 	if !saved {
-		sess.Status = domain.StatusDenied
-		if err := s.sessions.Save(ctx, sess); err != nil {
+		if err := s.keepDenied(ctx, sess); err != nil {
 			return nil, fmt.Errorf("%w: recording refused approval request: %w", domain.ErrUnavailable, err)
 		}
 		if err := s.emitAudit(ctx, sess.RequesterID, action, "session", sess.ID, details, false); err != nil {

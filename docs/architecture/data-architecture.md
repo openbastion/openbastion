@@ -349,6 +349,7 @@ CREATE TABLE workflow_requests (
     resource_type TEXT NOT NULL CHECK (resource_type = 'session'),
     resource_id TEXT NOT NULL,
     requester_user_id TEXT NOT NULL,
+    initiator_user_id TEXT NOT NULL DEFAULT '' CHECK (initiator_user_id <> requester_user_id), -- ADR-0207 : qui a ouvert la session pour le demandeur ; vide sinon
     account_id TEXT NOT NULL,
     ticket_reference TEXT NOT NULL DEFAULT '',
     status TEXT NOT NULL CHECK (status IN ('pending','approved','rejected','expired','cancelled')),

@@ -8220,3 +8220,13 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Trouvé** : l'Admin UI compare `requestedBy` à la personne connectée dans sept écrans, à reprendre avant d'ouvrir la route.
 - **Choix renversables** : la base refuse un bénéficiaire égal au demandeur ; la recherche de sessions trouve aussi par le nom du bénéficiaire ; un approbateur assigné par Workflow qui serait l'un des deux est refusé (`503`).
 - **Limites** : ni tunnel ni auteurs de la vidéo éprouvés sur une vraie cible ; pas de Docker ici, donc aucun vrai serveur RDP ; désactivation d'un compte prouvée en unitaire, retrait d'un droit sur vrais processus.
+
+## 24 décembre 2026 — Un administrateur ouvre une session pour un tiers, par l'API (ADR-0207 incrément (b))
+
+- **Livré** : `POST /sessions/on-behalf`, avec un droit à part (`session:create-on-behalf`). Le bénéficiaire doit déjà avoir accès au compte, et lui seul se connecte. Son supérieur décide si le compte exige une approbation. Migration Workflow 003, journal d'audit en version 3, et les sept écrans de l'Admin UI qui comparaient `requestedBy` à la personne connectée sont repris. Aucun formulaire encore : c'est (c).
+- **Prouvé** (`on_behalf_open_flow_test.go`) sur dix vrais processus et PostgreSQL : corps qui nomme un demandeur ou des rôles, trois causes d'inéligibilité indiscernables, audit arrêté, approbation refusée aux deux à la Gateway comme au Workflow Service, administrateur désactivé pendant une session active et pendant une demande en attente.
+- **Mutations** : 113 sur le Go, 112 tuées dont 10 après un test ajouté, et 1 sans effet possible (un événement sur une autre session pendant une ouverture : aucun chemin n'en écrit). 15 sur l'Admin UI, toutes tuées, dont 4 après un test ajouté. `-race` propre sur le Broker, le Workflow Service et les routes touchées de la Gateway.
+- **Trouvé** : l'événement d'expiration d'une demande, écrit par le stockage du Workflow Service, ne portait pas les deux identités. Le Broker les ajoute désormais en un seul endroit (`AuditWithParties`), et refuse un événement dont il ne peut pas lire les identités.
+- **Choix renversables** : `409` `no_approver` si le bénéficiaire n'a pas de supérieur ; la notification nomme le bénéficiaire ; un refus n'écrit pas de ligne `denied`.
+- **Ordre de mise à jour** : Workflow Service avant Broker ; Gateway et Audit Service ensemble (journal en version 3).
+- **Limites** : ni tunnel ni auteurs de la vidéo éprouvés sur une vraie cible ; pas de Docker ici.
