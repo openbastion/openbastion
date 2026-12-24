@@ -20,7 +20,11 @@ interface TakeoverRequestView {
   durationMinutes: number;
 }
 
-interface ActiveChallenge extends SecretActionStepUpChallenge { expiresAt: number }
+// The most any account allows; its own policy can be shorter (ADR-0206), and the server enforces both.
+const CEILING_MINUTES = 15;
+
+interface TakeoverChallenge extends SecretActionStepUpChallenge { max_duration_minutes?: number }
+interface ActiveChallenge extends SecretActionStepUpChallenge { expiresAt: number; maxMinutes: number }
 type MFAProof = { factor: "totp"; totp_code: string } | { factor: "webauthn"; webauthn_response: Record<string, unknown> };
 
 function errorText(error: unknown): string {
@@ -36,6 +40,7 @@ export function TakeoverControl({ session }: { session: Session }) {
   const [justification, setJustification] = useState("");
   const [ticketReference, setTicketReference] = useState("");
   const [mode, setMode] = useState<"shared" | "exclusive">("shared");
+  const [duration, setDuration] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [notice, setNotice] = useState<string>();
@@ -72,12 +77,15 @@ export function TakeoverControl({ session }: { session: Session }) {
     if (inFlight.current) return;
     inFlight.current = true; setBusy(true); setError(undefined); setNotice(undefined);
     try {
-      const result = await api.request<SecretActionStepUpChallenge>("POST", `${sessionPath(session.id)}/takeover-step-up`);
+      const result = await api.request<TakeoverChallenge>("POST", `${sessionPath(session.id)}/takeover-step-up`);
       if (!result?.challenge || result.expires_in !== 120 || !Array.isArray(result.factors) ||
           !result.factors.every((factor) => factor === "totp" || factor === "webauthn")) {
         throw new Error(t("sessions.takeover.invalidChallenge"));
       }
-      setChallenge({ ...result, expiresAt: Date.now() + result.expires_in * 1000 });
+      const maxMinutes = result.max_duration_minutes ?? CEILING_MINUTES;
+      if (!Number.isInteger(maxMinutes) || maxMinutes < 1 || maxMinutes > CEILING_MINUTES) throw new Error(t("sessions.takeover.invalidChallenge"));
+      setChallenge({ ...result, expiresAt: Date.now() + result.expires_in * 1000, maxMinutes });
+      setDuration(String(maxMinutes));
       setCode("");
     } catch (err) { setError(errorText(err)); }
     finally { inFlight.current = false; setBusy(false); }
@@ -91,7 +99,7 @@ export function TakeoverControl({ session }: { session: Session }) {
     setBusy(true); setError(undefined);
     try {
       const raw = await api.request<unknown>("POST", `${sessionPath(session.id)}/takeover-requests`, {
-        mode, justification, ticketReference, durationMinutes: 15,
+        mode, justification, ticketReference, durationMinutes: Number(duration),
         mfaProof: { challenge: challenge.challenge, ...proof },
       });
       if (!raw || typeof raw !== "object") throw new Error(t("sessions.takeover.invalidRequest"));
@@ -159,6 +167,9 @@ export function TakeoverControl({ session }: { session: Session }) {
     void refreshRequest().catch((err) => setError(errorText(err)));
   }
 
+  const minutes = Number(duration);
+  const complete = justification.trim().length >= 10 && ticketReference.trim() !== "" &&
+    challenge !== undefined && Number.isInteger(minutes) && minutes >= 1 && minutes <= challenge.maxMinutes;
   const terminal = request && ["rejected", "ended", "expired", "revoked"].includes(request.status);
   return (
     <section className={`${surfaceClass} ${panelClass} takeover-control`} aria-labelledby={`takeover-control-${session.id}`}>
@@ -174,6 +185,9 @@ export function TakeoverControl({ session }: { session: Session }) {
               <option value="exclusive">{t("sessions.takeover.exclusive")}</option>
             </Select>
           </FormField>
+          <FormField id={`takeover-duration-${session.id}`} label={t("sessions.takeover.duration", { max: challenge.maxMinutes })} required>
+            <Input type="number" inputMode="numeric" min={1} max={challenge.maxMinutes} step={1} value={duration} onChange={(event) => setDuration(event.target.value)} required />
+          </FormField>
           <FormField id={`takeover-justification-${session.id}`} label={t("sessions.takeover.justification")} required>
             <Textarea value={justification} maxLength={1024} onChange={(event) => setJustification(event.target.value)} required />
           </FormField>
@@ -185,10 +199,10 @@ export function TakeoverControl({ session }: { session: Session }) {
               <FormField id={`takeover-totp-${session.id}`} label={t("secondFactor.codeLabel")} required>
                 <Input inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6,8}" maxLength={8} value={code} disabled={busy} onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 8))} />
               </FormField>
-              <Button type="submit" variant="primary" disabled={busy || justification.trim().length < 10 || !ticketReference.trim() || !/^\d{6,8}$/.test(code)}>{t("sessions.takeover.submit")}</Button>
+              <Button type="submit" variant="primary" disabled={busy || !complete || !/^\d{6,8}$/.test(code)}>{t("sessions.takeover.submit")}</Button>
             </Form>
           ) : null}
-          {challenge.factors.includes("webauthn") ? <Button type="button" variant="primary" disabled={busy || justification.trim().length < 10 || !ticketReference.trim()} onClick={() => void useSecurityKey()}>{t("secondFactor.useKey")}</Button> : null}
+          {challenge.factors.includes("webauthn") ? <Button type="button" variant="primary" disabled={busy || !complete} onClick={() => void useSecurityKey()}>{t("secondFactor.useKey")}</Button> : null}
           <Button type="button" variant="ghost" disabled={busy} onClick={() => { setChallenge(undefined); setCode(""); setError(undefined); }}>{t("common.actions.cancel")}</Button>
         </div>
       ) : null}
@@ -196,6 +210,7 @@ export function TakeoverControl({ session }: { session: Session }) {
         <div aria-live="polite">
           <p>{t("sessions.takeover.status", { status: t(`sessions.takeover.${request.status}`) })}</p>
           <p>{t("sessions.takeover.modeStatus", { mode: t(`sessions.takeover.${request.mode}`) })}</p>
+          <p>{t("sessions.takeover.durationStatus", { minutes: request.durationMinutes })}</p>
           {request.status === "approved" ? <Button type="button" variant="primary" disabled={busy} onClick={() => void start()}>{t("sessions.takeover.start")}</Button> : null}
           {request.status === "active" && !attach ? <p data-slot="hint" className={hintClass}>{t("sessions.takeover.activeWithoutChannel")}</p> : null}
           {request.status === "active" ? <Button type="button" variant="danger" disabled={busy} onClick={() => void restore()}>{t("sessions.takeover.restore")}</Button> : null}

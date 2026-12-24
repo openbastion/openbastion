@@ -166,6 +166,7 @@ message SetShadowPolicyRequest {
   bool enabled = 3;
   bool consent_required = 4;
   int32 default_duration_minutes = 5; // 1..60
+  optional int32 takeover_max_minutes = 6; // 1..15 ; absent : valeur conservée (ADR-0206)
 }
 message ShadowPolicy {
   string account_id = 1;
@@ -173,4 +174,5 @@ message ShadowPolicy {
   bool consent_required = 3; // true par défaut ; false uniquement par politique explicite autorisée
   int32 default_duration_minutes = 4; // 30 par défaut
   int32 max_duration_minutes = 5; // 60 maximum dur, non configurable
+  int32 takeover_max_minutes = 6; // durée maximale d'une prise en main, 1..15, 15 par défaut (ADR-0206)
 }

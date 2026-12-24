@@ -105,3 +105,7 @@ Les versions construites depuis `91d2fbc` (24 décembre 2026) et avant ce correc
 ## ADR-0206 — un index de plus au Video Recorder
 
 La migration `009_video_marker_index.sql` crée un index partiel sur `video_recording_events` au démarrage du Video Recorder. Les écritures dans la table attendent pendant sa création : 0,13 s mesurées sur un million de lignes. Mettez le Video Recorder à jour avant la Gateway, et la Gateway avant l'Admin UI : une ancienne Gateway refuse `kind=markers`.
+
+## ADR-0206 — la durée maximale d'une prise en main, par compte
+
+La migration `015_takeover_max_minutes.sql` ajoute au Vault une colonne avec valeur par défaut (15), sans fenêtre de maintenance. Mettez le Vault à jour **avant** le Session Broker : un nouveau Broker devant un ancien Vault refuse toute prise en main (`503`), faute de connaître la durée maximale. L'observation (ADR-0205) n'est pas touchée. Sans effet tant que la prise en main reste désactivée, ce qui est le défaut.

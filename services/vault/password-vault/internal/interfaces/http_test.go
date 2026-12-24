@@ -576,7 +576,7 @@ func TestShadowPolicy_OverHTTP(t *testing.T) {
 		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 			t.Fatal(err)
 		}
-		if got["enabled"] != false || got["consent_required"] != true || got["default_duration_minutes"] != float64(30) || got["max_duration_minutes"] != float64(60) {
+		if got["enabled"] != false || got["consent_required"] != true || got["default_duration_minutes"] != float64(30) || got["max_duration_minutes"] != float64(60) || got["takeover_max_minutes"] != float64(15) {
 			t.Fatalf("default policy = %v", got)
 		}
 	}
@@ -590,7 +590,20 @@ func TestShadowPolicy_OverHTTP(t *testing.T) {
 	if rec := call(http.MethodGet, "/vault/v1/shadow-policy/shadow-rdp", ""); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"enabled":true`) {
 		t.Fatalf("read updated policy: %d %s", rec.Code, rec.Body.String())
 	}
-	for _, invalid := range []string{`{"enabled":true}`, `{"enabled":true,"consentRequired":true,"defaultDurationMinutes":61}`, `{"enabled":true,"consentRequired":true,"defaultDurationMinutes":30,"unexpected":true}`} {
+	// ADR-0206: the takeover maximum is set, then kept by a change that does not name it.
+	for _, change := range []string{`,"takeoverMaxMinutes":5`, ``} {
+		rec := call(http.MethodPut, "/vault/v1/accounts/shadow-rdp/shadow-policy", `{"enabled":true,"consentRequired":true,"defaultDurationMinutes":20`+change+`}`)
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"takeoverMaxMinutes":5`) {
+			t.Fatalf("PUT %q: %d %s", change, rec.Code, rec.Body.String())
+		}
+	}
+	if rec := call(http.MethodGet, "/vault/v1/accounts/shadow-rdp/shadow-policy?actorRoles=vault-admin", ""); !strings.Contains(rec.Body.String(), `"takeoverMaxMinutes":5`) {
+		t.Fatalf("admin GET: %s", rec.Body.String())
+	}
+	if rec := call(http.MethodGet, "/vault/v1/shadow-policy/shadow-rdp", ""); !strings.Contains(rec.Body.String(), `"takeover_max_minutes":5`) {
+		t.Fatalf("runtime GET: %s", rec.Body.String())
+	}
+	for _, invalid := range []string{`{"enabled":true}`, `{"enabled":true,"consentRequired":true,"defaultDurationMinutes":30,"takeoverMaxMinutes":0}`, `{"enabled":true,"consentRequired":true,"defaultDurationMinutes":30,"takeoverMaxMinutes":16}`, `{"enabled":true,"consentRequired":true,"defaultDurationMinutes":61}`, `{"enabled":true,"consentRequired":true,"defaultDurationMinutes":30,"unexpected":true}`} {
 		if rec := call(http.MethodPut, "/vault/v1/accounts/shadow-rdp/shadow-policy", invalid); rec.Code != http.StatusBadRequest {
 			t.Errorf("invalid policy accepted (%s): %d %s", invalid, rec.Code, rec.Body.String())
 		}

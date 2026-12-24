@@ -1626,7 +1626,7 @@ export default {
     },
     takeover: {
       title: "Prise en main administrative",
-      description: "Cette action est bornée à 15 minutes, visible au demandeur et attribuée à l'administrateur vérifié.",
+      description: "Cette action est bornée dans le temps par la politique du compte (15 minutes au plus), visible au demandeur et attribuée à l'administrateur vérifié.",
       request: "Demander une prise en main",
       invalidChallenge: "Le service a renvoyé un challenge MFA invalide.",
       challengeExpired: "Le challenge MFA a expiré. Recommencez.",
@@ -1642,6 +1642,8 @@ export default {
       submit: "Envoyer la demande de prise en main",
       status: "Statut : {{status}}",
       modeStatus: "Mode demandé : {{mode}}",
+      duration: "Durée en minutes ({{max}} au plus pour ce compte)",
+      durationStatus: "Durée demandée : {{minutes}} min",
       pending_consent: "en attente du consentement",
       notification_required: "en attente de la notification",
       approved: "approuvée",

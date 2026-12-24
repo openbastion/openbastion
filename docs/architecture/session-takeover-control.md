@@ -36,7 +36,10 @@ preuves de bout en bout ne sont pas présentes.
    l'accusé du proxy est absent, l'état n'est jamais présenté comme restitué ; le lease expire au
    plus tard à son échéance et la réconciliation réessaie la révocation.
 9. Le plafond de 15 minutes est calculé par le Broker à partir de son horloge UTC et borné par la
-   fin de la session. Aucun renouvellement ne peut dépasser cette échéance. Une reprise multi-réplica
+   fin de la session. La politique du compte (`takeoverMaxMinutes`, 1 à 15) peut l'abaisser, jamais
+   le relever : une demande plus longue est refusée avant de consommer la preuve MFA, et la politique
+   est relue à l'ouverture, où le plus court des deux l'emporte. Sans ce maximum dans la réponse du
+   Vault, aucune prise en main ne s'ouvre. L'abaisser n'écourte pas une prise en main déjà ouverte. Aucun renouvellement ne peut dépasser cette échéance. Une reprise multi-réplica
    relit la projection PostgreSQL signée avant toute action.
 10. La bannière persistante du demandeur est alimentée par l'état confirmé du Broker. Elle n'est
     pas supprimable, masquable ou neutralisable par le client ; une fermeture de panneau ou une
@@ -246,5 +249,5 @@ Le service Session Broker et sa boucle d'expiration sont raccordés derrière
 fail-closed. Le proxy reste derrière `RDPVNC_TAKEOVER_ENABLED=false`, et les preuves avec PostgreSQL, vrais
 processus RDP/VNC, attaques d'entrée, panne Audit/Recorder et reprise multi-réplica restent à
 exécuter. L'audit des entrées refusées et l'auteur à la relecture et dans
-l'export sont livrés depuis le 24 décembre 2026. Ne pas activer les flags
+l'export, ainsi que la durée maximale par compte, sont livrés depuis le 24 décembre 2026. Ne pas activer les flags
 avant la fin de ces prérequis.
