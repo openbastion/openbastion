@@ -8050,3 +8050,10 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Choix renversables** : `428` plutôt qu'une route pour démarrer la preuve ; mot de passe de 12 caractères au moins ; 32 rôles au plus par compte ; lectures et refus écrits à l'audit au mieux.
 - **Limites** : pas d'écran ((d)) ; qui intercepte un code d'activation prend le compte, sauf son second facteur ; un titulaire ne change pas seul son mot de passe ; une politique `allow` sur `*` couvre aussitôt ces droits.
 - **Joué en CI seulement, faute de Docker ici** : la pile Compose, Samba et l'image OpenLDAP.
+
+## 24 décembre 2026 — Prise en main (ADR-0206) : son second facteur était toujours refusé
+
+- **Cause** : Authentication ne connaissait pas l'action `session:takeover`, ni dans le domaine ni dans les contraintes SQL. Même `SESSION_TAKEOVER_ENABLED=true`, `takeover-step-up` répondait `503`. Les tests du Broker ne le voyaient pas : ils remplacent Authentication par un double.
+- **Corrigé** : action admise, migration Authentication 022. Les quatre flags restent éteints par défaut.
+- **Vérifié** : `test/integration/takeover_step_up_test.go`, processus réels, mTLS et PostgreSQL, par l'API publique, rouge avant, jusqu'à `pending_consent`. Une preuve donnée pour observer, pour une autre session ou déjà servie ne prend pas le contrôle. 5 mutations, toutes détectées.
+- **Vu, non corrigé** : pour une observation comme pour une prise en main, un code faux reçoit `503` et non `403`, car le Broker confond « refusé » et « indisponible » (backlog).
