@@ -5542,7 +5542,16 @@ components:
         id: { type: string, format: uuid }
         status: { $ref: "#/components/schemas/SessionStatus" }
         protocol: { type: string }
-        requestedBy: { type: string, format: uuid }
+        requestedBy: { type: string, format: uuid, description: "Qui a demandé la session." }
+        onBehalfOf:
+          type: string
+          format: uuid
+          description: >
+            La personne pour qui un administrateur a ouvert la session
+            (ADR-0207) ; absent pour toute autre session. C'est elle, et elle
+            seule, qui s'y connecte ; `requestedBy` reste l'administrateur, qui
+            peut la lire et la terminer. Aucune route n'ouvre encore une telle
+            session.
         privilegedAccountId: { type: string, format: uuid }
         justification: { type: string }
         breakGlass:

@@ -69,7 +69,7 @@ func (s *SessionBrokerService) dispatchWorkflowItem(ctx context.Context, item do
 
 	input := domain.WorkflowApprovalInput{
 		RequestID: sess.ID, ResourceType: "session", ResourceID: sess.ID,
-		RequesterUserID: sess.RequestedBy, AccountID: sess.PrivilegedAccountID,
+		RequesterUserID: sess.Holder(), AccountID: sess.PrivilegedAccountID,
 		TicketReference: sess.Ticket, DecisionExpiresAt: sess.ExpiresAt, IdempotencyKey: sess.ID,
 	}
 	request, err := s.workflow.CreateApprovalRequest(ctx, input)
@@ -94,7 +94,7 @@ func (s *SessionBrokerService) dispatchWorkflowItem(ctx context.Context, item do
 	}
 	s.notify(ctx, domain.ApprovalNotification{
 		Event: domain.NotifyApprovalRequested, SessionID: current.ID, AccountID: current.PrivilegedAccountID,
-		RequestedBy:     current.RequestedBy,
+		RequestedBy:     current.RequesterID,
 		DurationMinutes: current.DurationMinutes, Ticket: current.Ticket, ExpiresAt: current.ExpiresAt, At: s.clock(),
 	})
 	return nil
@@ -125,7 +125,7 @@ func (s *SessionBrokerService) cancelWorkflowRequestAndComplete(ctx context.Cont
 }
 
 func (s *SessionBrokerService) failWorkflowDispatch(ctx context.Context, item domain.WorkflowDispatch, sess *domain.Session, reasonCode string, cause error) error {
-	if err := s.emitAudit(ctx, sess.RequestedBy, "session.approval_request_failed", "session", sess.ID, map[string]string{"reason_code": reasonCode}, false); err != nil {
+	if err := s.emitAudit(ctx, sess.RequesterID, "session.approval_request_failed", "session", sess.ID, map[string]string{"reason_code": reasonCode}, false); err != nil {
 		return s.retryWorkflowDispatch(ctx, item, "audit_unavailable", err)
 	}
 	denied := *sess
@@ -182,7 +182,7 @@ func (s *SessionBrokerService) decideOrdinaryApproval(ctx context.Context, sess 
 	if s.workflow == nil {
 		return nil, domain.ErrUnavailable
 	}
-	if actorID == sess.RequestedBy {
+	if sess.IsParty(actorID) {
 		if err := s.emitAudit(ctx, actorID, ordinaryDecisionAction(approve), "session", sess.ID, map[string]string{"ticket": sess.Ticket}, false); err != nil {
 			return nil, fmt.Errorf("%w: auditing a self-approval refusal: %v", domain.ErrUnavailable, err)
 		}
@@ -200,8 +200,8 @@ func (s *SessionBrokerService) decideOrdinaryApproval(ctx context.Context, sess 
 		return nil, fmt.Errorf("%w: reading Workflow approval: %v", domain.ErrUnavailable, err)
 	}
 	if request.RequestID != sess.ID || request.ResourceType != "session" || request.ResourceID != sess.ID ||
-		request.RequesterUserID != sess.RequestedBy || request.AccountID != sess.PrivilegedAccountID ||
-		request.TicketReference != sess.Ticket || request.ApproverUserID == "" || request.ApproverUserID == sess.RequestedBy ||
+		request.RequesterUserID != sess.Holder() || request.AccountID != sess.PrivilegedAccountID ||
+		request.TicketReference != sess.Ticket || request.ApproverUserID == "" || sess.IsParty(request.ApproverUserID) ||
 		request.HierarchyRevision == 0 || request.Status != domain.WorkflowApprovalPending ||
 		!request.DecisionExpiresAt.Equal(sess.ExpiresAt) {
 		return nil, fmt.Errorf("%w: Workflow approval does not match the pending Session Broker request", domain.ErrUnavailable)
@@ -239,7 +239,7 @@ func (s *SessionBrokerService) decideOrdinaryApproval(ctx context.Context, sess 
 		return nil, fmt.Errorf("%w: Workflow decision unavailable: %v", domain.ErrUnavailable, err)
 	}
 	if updatedRequest.Status != decision || updatedRequest.RequestID != sess.ID || updatedRequest.ResourceID != sess.ID ||
-		updatedRequest.RequesterUserID != sess.RequestedBy || updatedRequest.AccountID != sess.PrivilegedAccountID ||
+		updatedRequest.RequesterUserID != sess.Holder() || updatedRequest.AccountID != sess.PrivilegedAccountID ||
 		updatedRequest.ApproverUserID != request.ApproverUserID || updatedRequest.HierarchyRevision != request.HierarchyRevision ||
 		updatedRequest.DecidedBy != actorID || updatedRequest.DecidedAt == nil {
 		return nil, fmt.Errorf("%w: Workflow returned an inconsistent approval decision", domain.ErrUnavailable)
@@ -276,7 +276,7 @@ func (s *SessionBrokerService) decideOrdinaryApproval(ctx context.Context, sess 
 		event = domain.NotifyApprovalApproved
 	}
 	s.notify(ctx, domain.ApprovalNotification{Event: event, SessionID: decided.ID, AccountID: decided.PrivilegedAccountID,
-		RequestedBy: decided.RequestedBy, DecidedBy: actorID,
+		RequestedBy: decided.RequesterID, DecidedBy: actorID,
 		Ticket: decided.Ticket, DurationMinutes: decided.DurationMinutes, ExpiresAt: decided.ExpiresAt, At: decidedAt})
 	return &decided, nil
 }

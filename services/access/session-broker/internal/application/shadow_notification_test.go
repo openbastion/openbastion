@@ -14,7 +14,7 @@ func TestShadowService_NotificationOnlyRequiresRequesterAcknowledgementAndAudits
 	ctx := context.Background()
 	now := time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
 	sessions := infrastructure.NewInMemoryStore()
-	if err := sessions.Save(ctx, &domain.Session{ID: "sess-notify", Status: domain.StatusActive, Protocol: "rdp", RequestedBy: "requester", PrivilegedAccountID: "account-1", CreatedAt: now.Add(-time.Minute), ExpiresAt: now.Add(time.Hour)}); err != nil {
+	if err := sessions.Save(ctx, &domain.Session{ID: "sess-notify", Status: domain.StatusActive, Protocol: "rdp", RequesterID: "requester", PrivilegedAccountID: "account-1", CreatedAt: now.Add(-time.Minute), ExpiresAt: now.Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
 	repo := &shadowRepositoryStub{current: &domain.ShadowRequest{ID: "shd_0123456789abcdef0123456789abcdef", SessionID: "sess-notify", ObserverUserID: "observer", RequesterUserID: "requester", AccountID: "account-1", Protocol: "rdp", Status: domain.ShadowNotificationRequired, ConsentMode: domain.ShadowConsentNotificationOnly, Justification: "Investigate INC-50", TicketReference: "INC-50", DurationMinutes: 30, RequestedAt: now.Add(-time.Minute), ExpiresAt: now.Add(time.Hour), Revision: 1}}
@@ -49,7 +49,7 @@ func TestShadowService_NotificationOnlyAcknowledgementFailsWhenPolicyChanges(t *
 	ctx := context.Background()
 	now := time.Now().UTC()
 	sessions := infrastructure.NewInMemoryStore()
-	_ = sessions.Save(ctx, &domain.Session{ID: "sess-notify-policy", Status: domain.StatusActive, Protocol: "vnc", RequestedBy: "requester", PrivilegedAccountID: "account-1", CreatedAt: now.Add(-time.Minute), ExpiresAt: now.Add(time.Hour)})
+	_ = sessions.Save(ctx, &domain.Session{ID: "sess-notify-policy", Status: domain.StatusActive, Protocol: "vnc", RequesterID: "requester", PrivilegedAccountID: "account-1", CreatedAt: now.Add(-time.Minute), ExpiresAt: now.Add(time.Hour)})
 	repo := &shadowRepositoryStub{current: &domain.ShadowRequest{ID: "shd_1123456789abcdef0123456789abcdef", SessionID: "sess-notify-policy", ObserverUserID: "observer", RequesterUserID: "requester", AccountID: "account-1", Protocol: "vnc", Status: domain.ShadowNotificationRequired, ConsentMode: domain.ShadowConsentNotificationOnly, Justification: "Investigate INC-51", TicketReference: "INC-51", DurationMinutes: 30, RequestedAt: now.Add(-time.Minute), ExpiresAt: now.Add(time.Hour), Revision: 1}}
 	audit := &fakeAudit{}
 	svc := application.NewShadowService(sessions, repo, shadowPolicyStub{policy: domain.ShadowPolicy{Enabled: true, ConsentRequired: true, DefaultDurationMinutes: 30}}, &fakeAuthz{allowed: true}, &fakeMFAActionClient{}, audit)

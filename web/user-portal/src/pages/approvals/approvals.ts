@@ -11,7 +11,7 @@ export const ApprovalPageSize = 100;
 export interface ApprovalsPage { requests: MySession[]; truncated: boolean }
 
 // validApprovals rejects a page whole: a row outside the contract, a row that is not pending, the
-// caller's own request (never theirs to decide), the same request twice, more rows than asked.
+// caller's own request or one made for them (never theirs to decide), the same request twice, more rows than asked.
 export function validApprovals(v: unknown, me: string): ApprovalsPage | null {
   if (!v || typeof v !== "object" || Array.isArray(v)) return null;
   const p = v as Record<string, unknown>;
@@ -21,7 +21,7 @@ export function validApprovals(v: unknown, me: string): ApprovalsPage | null {
   const requests: MySession[] = [];
   for (const raw of p.items) {
     const s = validSession(raw);
-    if (!s || s.status !== "pending_approval" || s.requestedBy === me || s.requestedBy === "" || seen.has(s.id)) return null;
+    if (!s || s.status !== "pending_approval" || s.requestedBy === me || s.onBehalfOf === me || s.requestedBy === "" || seen.has(s.id)) return null;
     seen.add(s.id);
     requests.push(s);
   }

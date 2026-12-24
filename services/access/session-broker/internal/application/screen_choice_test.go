@@ -42,7 +42,7 @@ func TestConnect_ScreenChoiceAgainstTheAccountProfile(t *testing.T) {
 			if err != nil {
 				t.Fatalf("CreateSession: %v", err)
 			}
-			_, _, _, _, err = broker.ConnectDetails(context.Background(), sess.ID, sess.RequestedBy, tc.choice)
+			_, _, _, _, err = broker.ConnectDetails(context.Background(), sess.ID, sess.RequesterID, tc.choice)
 			if tc.wantErr != nil {
 				if !errors.Is(err, tc.wantErr) {
 					t.Fatalf("ConnectDetails = %v, want %v", err, tc.wantErr)

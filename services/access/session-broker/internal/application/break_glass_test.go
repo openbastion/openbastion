@@ -358,7 +358,7 @@ func TestBreakGlass_TheProxyIsToldOnlyForABreakGlassSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, _, err := f.broker.Connect(context.Background(), bg.ID, bg.RequestedBy); err != nil {
+	if _, _, _, err := f.broker.Connect(context.Background(), bg.ID, bg.RequesterID); err != nil {
 		t.Fatal(err)
 	}
 	if !f.proxy.lastBreakGlass {
@@ -369,7 +369,7 @@ func TestBreakGlass_TheProxyIsToldOnlyForABreakGlassSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, _, err := f.broker.Connect(context.Background(), plain.ID, plain.RequestedBy); err != nil {
+	if _, _, _, err := f.broker.Connect(context.Background(), plain.ID, plain.RequesterID); err != nil {
 		t.Fatal(err)
 	}
 	if f.proxy.lastBreakGlass {
@@ -389,7 +389,7 @@ func TestBreakGlass_SwitchingItOffStopsTheWaiverForSessionsAlreadyGranted(t *tes
 
 	f.broker.WithBreakGlass(0) // the operator turns it off
 
-	if _, _, _, err := f.broker.Connect(context.Background(), bg.ID, bg.RequestedBy); err != nil {
+	if _, _, _, err := f.broker.Connect(context.Background(), bg.ID, bg.RequesterID); err != nil {
 		t.Fatal(err)
 	}
 	if f.proxy.lastBreakGlass {

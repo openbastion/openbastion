@@ -22,7 +22,7 @@ func listPendingContract(t *testing.T, store domain.SessionRepository, prefix st
 
 	row := func(id string, status domain.SessionStatus, expires time.Time) *domain.Session {
 		return &domain.Session{
-			ID: prefix + id, Status: status, Protocol: "ssh", RequestedBy: "oncall",
+			ID: prefix + id, Status: status, Protocol: "ssh", RequesterID: "oncall",
 			PrivilegedAccountID: "acc-" + id, Justification: "recorder down during P1 INC-" + id, BreakGlass: true,
 			CreatedAt: now.Add(-time.Minute), ExpiresAt: expires, DurationMinutes: 20,
 		}
@@ -70,7 +70,7 @@ func listPendingContract(t *testing.T, store domain.SessionRepository, prefix st
 	// A listed row is the whole request: the approver decides on it.
 	for _, s := range got {
 		if s.ID == prefix+"a" {
-			if s.RequestedBy != "oncall" || s.PrivilegedAccountID != "acc-a" || s.Justification != "recorder down during P1 INC-a" ||
+			if s.RequesterID != "oncall" || s.PrivilegedAccountID != "acc-a" || s.Justification != "recorder down during P1 INC-a" ||
 				!s.BreakGlass || s.DurationMinutes != 20 || s.Protocol != "ssh" || s.Status != domain.StatusPendingApproval ||
 				!s.ExpiresAt.Equal(now.Add(5*time.Minute)) {
 				t.Fatalf("a listed request is incomplete: %+v", s)
@@ -87,7 +87,7 @@ func listPendingLimit(t *testing.T, store domain.SessionRepository, prefix strin
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	for i, id := range []string{"x1", "x2", "x3"} {
 		err := store.Save(ctx, &domain.Session{
-			ID: prefix + id, Status: domain.StatusPendingApproval, Protocol: "ssh", RequestedBy: "oncall", PrivilegedAccountID: "acc",
+			ID: prefix + id, Status: domain.StatusPendingApproval, Protocol: "ssh", RequesterID: "oncall", PrivilegedAccountID: "acc",
 			Justification: "recorder down", BreakGlass: true, CreatedAt: now, ExpiresAt: now.Add(time.Duration(i+1) * time.Hour), DurationMinutes: 20,
 		})
 		if err != nil {
