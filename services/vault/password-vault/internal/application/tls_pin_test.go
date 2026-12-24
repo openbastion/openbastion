@@ -80,7 +80,7 @@ func TestVNCAccountNeedsAuditedTLSPinBeforeScopeAndCredentialDelivery(t *testing
 	if err != nil {
 		t.Fatalf("scope after pin: %v", err)
 	}
-	delivered, err := svc.FetchCredential(ctx, scope, "rdp-vnc-proxy")
+	delivered, err := svc.FetchCredential(ctx, scope, "rdp-vnc-proxy", "")
 	if err != nil {
 		t.Fatalf("fetch after pin: %v", err)
 	}
@@ -98,7 +98,7 @@ func TestVNCAccountNeedsAuditedTLSPinBeforeScopeAndCredentialDelivery(t *testing
 	if err := store.SetTLSPin(ctx, "vnc-account", "", ""); err != nil {
 		t.Fatal(err)
 	}
-	missing, err := svc.FetchCredential(ctx, scope, "rdp-vnc-proxy")
+	missing, err := svc.FetchCredential(ctx, scope, "rdp-vnc-proxy", "")
 	if !errors.Is(err, application.ErrNoTLSPin) || missing.Material != nil {
 		t.Fatalf("credential after pin removal: err=%v material=%d", err, len(missing.Material))
 	}

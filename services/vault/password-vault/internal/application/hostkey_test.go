@@ -108,7 +108,7 @@ func TestAnAccountWithoutAPin_GetsNoScopeNoSecretNoRotation(t *testing.T) {
 	if _, _, err := svc.AuthorizeScope(ctx, "s2", "acc", "ssh-proxy", time.Minute); !errors.Is(err, application.ErrNoHostKey) {
 		t.Fatalf("AuthorizeScope: %v", err)
 	}
-	if d, err := svc.FetchCredential(ctx, scope, "ssh-proxy"); !errors.Is(err, application.ErrNoHostKey) || d.Material != nil {
+	if d, err := svc.FetchCredential(ctx, scope, "ssh-proxy", ""); !errors.Is(err, application.ErrNoHostKey) || d.Material != nil {
 		t.Fatalf("FetchCredential of a scope granted before the pin went: %v, %d bytes", err, len(d.Material))
 	}
 	before := target.has(host, "app")
@@ -126,7 +126,7 @@ func TestAnAccountWithoutAPin_GetsNoScopeNoSecretNoRotation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d, err := svc.FetchCredential(ctx, scope, "ssh-proxy")
+	d, err := svc.FetchCredential(ctx, scope, "ssh-proxy", "")
 	if err != nil || string(d.Material) != "old-pw" || d.HostKey != testHostKey || d.TargetHost != host {
 		t.Fatalf("pinned: %v %+v", err, d)
 	}

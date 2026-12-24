@@ -14,9 +14,11 @@ import (
 // Purge overwrites the backing byte slice before the Credential becomes unusable. Protocol
 // adapters must not retain copies of the material beyond the authentication operation.
 type Credential struct {
-	Type     string // e.g. "ssh_private_key", "password"
+	Type     string // e.g. "password", "ssh-certificate"
 	material []byte
-	purged   bool
+	// privateKey is the key of an SSH certificate (ADR-0226): made in this process for this session.
+	privateKey []byte
+	purged     bool
 
 	// TargetHost and HostKey are the target the Vault gave the secret for (ADR-0039): its
 	// address and pinned SSH host key. TargetUser, TLSCertificateSHA256 and TargetDomain carry
@@ -47,6 +49,8 @@ type Fetched struct {
 	KerberosRealm        string
 	WindowsLogonDomain   string
 	KerberosKDCs         []string
+	// PrivateKey goes with an SSH certificate (ADR-0226): the client made it, the Vault never saw it.
+	PrivateKey []byte
 }
 
 func newCredential(credType string, material []byte) *Credential {
@@ -63,6 +67,14 @@ func (c *Credential) Material() []byte {
 	return c.material
 }
 
+// PrivateKey is the key that goes with an SSH certificate, or nil. Like Material, it panics after Purge.
+func (c *Credential) PrivateKey() []byte {
+	if c.purged {
+		panic("proxycore: credential accessed after purge")
+	}
+	return c.privateKey
+}
+
 // Purge overwrites the credential material with zero bytes and marks the
 // credential unusable. It is idempotent and safe to call from multiple
 // cleanup paths (normal completion and deferred/error handling both).
@@ -72,6 +84,8 @@ func (c *Credential) Purge() {
 	}
 	securemem.Zero(c.material)
 	c.material = nil
+	securemem.Zero(c.privateKey)
+	c.privateKey = nil
 	c.TargetHost, c.HostKey = "", ""
 	c.TargetUser, c.TargetDatabase = "", ""
 	c.TLSCertificateSHA256 = ""
@@ -118,6 +132,7 @@ func (f *CredentialFetcher) Fetch(ctx context.Context, scopeToken string) (*Cred
 		return nil, err
 	}
 	c := newCredential(got.Type, got.Material)
+	c.privateKey = got.PrivateKey
 	c.TargetHost, c.HostKey = got.TargetHost, got.HostKey
 	c.TargetUser, c.TargetDatabase = got.TargetUser, got.TargetDatabase
 	c.TLSCertificateSHA256, c.TargetDomain = got.TLSCertificateSHA256, got.TargetDomain
@@ -129,3 +144,7 @@ func (f *CredentialFetcher) Fetch(ctx context.Context, scopeToken string) (*Cred
 // another host key, no pinned key, or another address. A codec returns it (wrapped) before
 // it sends anything of the secret; the Listener audits it as session.host_key_mismatch.
 var ErrHostKeyMismatch = errors.New("the target did not present its pinned host key")
+
+// ErrNoStoredSecret: the account opens with a certificate (ADR-0226); there is no secret to type into
+// a session.
+var ErrNoStoredSecret = errors.New("the account has no stored secret")

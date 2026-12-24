@@ -18,6 +18,7 @@ package sshcodec
 
 import (
 	"context"
+	"crypto/ed25519"
 	"errors"
 	"fmt"
 	"io"
@@ -29,6 +30,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/openbastion/openbastion/pkg/hostkey"
+	"github.com/openbastion/openbastion/pkg/hostkey/sshcert"
 	"github.com/openbastion/openbastion/pkg/proxycore"
 )
 
@@ -76,6 +78,10 @@ type Codec struct {
 	// Vault gave the secret for (ADR-0039). Empty: not compared.
 	TargetHost string
 
+	// AccountID is the account of the session (from the Broker): a certificate must name it, and it
+	// alone (ADR-0226).
+	AccountID string
+
 	// Mode is what the client asked for on its session channel (ADR-0038): an interactive
 	// shell (the zero value), the SFTP subsystem, or a legacy scp sink or source (SCP).
 	Mode Mode
@@ -116,6 +122,43 @@ const (
 	ModeRsync // the server side of rsync's remote mode (ADR-0082)
 )
 
+// targetAuth is the one way credential opens the target: its password, or its certificate and the key
+// made for this session (ADR-0226). Never both, never one for the other.
+func (c *Codec) targetAuth(credential *proxycore.Credential) (ssh.AuthMethod, error) {
+	material := credential.Material()
+	switch credential.Type {
+	case "password":
+		// x/crypto/ssh accepts passwords as strings. Build that immutable copy only
+		// when the authentication callback runs, then drop the callback and purge the
+		// byte buffer immediately after the target handshake (ADR-0003).
+		return ssh.PasswordCallback(func() (string, error) { return string(material), nil }), nil
+	case sshcert.CredentialType:
+		private := credential.PrivateKey()
+		if len(private) != ed25519.PrivateKeySize {
+			return nil, fmt.Errorf("sshcodec: a certificate without its key")
+		}
+		signer, err := ssh.NewSignerFromKey(ed25519.PrivateKey(private))
+		if err != nil {
+			return nil, fmt.Errorf("sshcodec: the key of the certificate: %w", err)
+		}
+		principal, err := sshcert.Principal(c.AccountID)
+		if err != nil {
+			return nil, fmt.Errorf("sshcodec: the account of the session: %w", err)
+		}
+		cert, err := sshcert.Parse(string(material), signer.PublicKey(), principal)
+		if err != nil {
+			return nil, fmt.Errorf("sshcodec: the certificate of the session: %w", err)
+		}
+		certified, err := ssh.NewCertSigner(cert, signer)
+		if err != nil {
+			return nil, fmt.Errorf("sshcodec: the certificate of the session: %w", err)
+		}
+		return ssh.PublicKeys(certified), nil
+	default:
+		return nil, fmt.Errorf("sshcodec: a credential of type %q does not open an SSH target", credential.Type)
+	}
+}
+
 // Relay implements proxycore.Codec.
 func (c *Codec) Relay(ctx context.Context, client, target io.ReadWriter, credential *proxycore.Credential) error {
 	if credential == nil {
@@ -142,17 +185,11 @@ func (c *Codec) Relay(ctx context.Context, client, target io.ReadWriter, credent
 	if credential.TargetHost != "" && c.TargetHost != "" && credential.TargetHost != c.TargetHost {
 		return fmt.Errorf("%w: the session names %s, the Vault gave the secret for %s", ErrHostKeyMismatch, c.TargetHost, credential.TargetHost)
 	}
-	// x/crypto/ssh accepts passwords as strings. Build that immutable copy only
-	// when the authentication callback runs, then drop the callback and purge the
-	// byte buffer immediately after the target handshake (ADR-0003).
-	passwordMaterial := credential.Material()
-	clientConfig := &ssh.ClientConfig{
-		User: c.TargetUser,
-		Auth: []ssh.AuthMethod{ssh.PasswordCallback(func() (string, error) {
-			return string(passwordMaterial), nil
-		})},
-		Timeout: c.DialTimeout,
+	auth, err := c.targetAuth(credential)
+	if err != nil {
+		return err
 	}
+	clientConfig := &ssh.ClientConfig{User: c.TargetUser, Auth: []ssh.AuthMethod{auth}, Timeout: c.DialTimeout}
 	// The pinned key, or a certificate of the pinned authority for its name (ADR-0048); every
 	// refusal is an ErrHostKeyMismatch, and nothing is sent.
 	trust.Configure(clientConfig, nil)
@@ -166,8 +203,7 @@ func (c *Codec) Relay(ctx context.Context, client, target io.ReadWriter, credent
 
 	targetSSHConn, chans, reqs, err := ssh.NewClientConn(targetConn, targetConn.RemoteAddr().String(), clientConfig)
 	credential.Purge()
-	passwordMaterial = nil
-	clientConfig.Auth = nil
+	auth, clientConfig.Auth = nil, nil
 	if err != nil {
 		return fmt.Errorf("target ssh handshake as %q: %w", c.TargetUser, err)
 	}

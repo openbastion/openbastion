@@ -48,6 +48,33 @@ Réservé aux administrateurs du compte, et écrit dans l'audit avant d'avoir li
 
 **Mise à jour vers ADR-0039** : les comptes enregistrés avant n'ont pas de clé. La migration `003_host_key.sql` les laisse vides, et ils n'ouvrent **aucune session** et ne sont **pas renouvelés** tant que vous ne les avez pas épinglés (`PUT …/host-key` ci-dessus, ou le bouton « Épingler la clé d'hôte » de l'Admin UI, qui les marque « non épinglée »). Épinglez-les avant la mise à jour si les sessions ne doivent pas s'interrompre.
 
+## Compte SSH sans mot de passe : un certificat par session (ADR-0226)
+
+Avec `"sshAuthentication": "certificate"`, le Vault ne stocke aucun secret pour ce compte. Chaque session reçoit un certificat signé pour elle, valable 60 s, qui n'ouvre que la cible de **ce** compte. Il faut d'abord une [autorité SSH](../security/key-management.md#lautorité-des-certificats-ssh-adr-0226). Le choix se fait à la création du compte, dans l'Admin UI (`Ouverture de la cible`) ou par l'API. Le [guide des sessions par certificat](ssh-certificates.md) donne la mise en place sur la cible, le changement d'autorité et le dépannage.
+
+```bash
+curl -X POST http://localhost:8080/vault/accounts -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{
+    "id": "acc_web1", "name": "web1-root", "username": "root", "targetHost": "10.0.4.12:22", "protocol": "ssh",
+    "rotationPolicy": "manual", "sshAuthentication": "certificate", "hostKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA…"
+  }'
+```
+
+`GET /vault/accounts/acc_web1` rend `sshAuthorityLine`, la ligne à installer sur la cible :
+
+```text
+restrict,pty,cert-authority,principals="openbastion-acc_web1" ssh-ed25519 AAAA…
+```
+
+- **Mettez-la dans un fichier possédé par root**, un par utilisateur Unix : `AuthorizedKeysFile /etc/ssh/openbastion/%u` dans `sshd_config`. Dans son propre `~/.ssh`, l'utilisateur de la session pourrait ajouter sa clé et se passer du bastion.
+- **N'utilisez pas `TrustedUserCAKeys` à la place** : la cible accepterait alors un certificat qui porte le nom Unix.
+- La ligne marchant, coupez les mots de passe du compte dans `sshd`.
+- Le journal de `sshd` nomme la session OpenBastion (`ID <identifiant de session>`).
+- **Refusés** (`400`) : un secret initial, une rotation, un compte de réconciliation, un identifiant hors de `[A-Za-z0-9_-]{1,64}`. Faire tourner le compte ou injecter son secret dans une session répond `409` : il n'y a pas de secret.
+- `sudo` ne peut plus demander le mot de passe du compte : prévoyez une règle `NOPASSWD`, ou gardez un compte à mot de passe.
+- L'horloge de la cible ne doit ni avancer de plus de 60 s, ni retarder de plus de 30 s.
+
+## Rotation du secret
+
 `rotationPolicy` accepte `manual`, `post_use` ou `scheduled` (`docs/architecture/data-architecture.md` §3). ~~**Attention — limite constatée le 30 octobre 2026** : aujourd'hui, une rotation ne change le secret que dans le Vault, pas sur la cible…~~ **Refermé par ADR-0037** : une rotation **change le mot de passe sur la cible**, par le **compte de réconciliation** du compte (`reconciliationAccountId` à l'enregistrement : un autre compte du Vault, **de la même cible**, `root` ou autorisé à `sudo chpasswd`). Le Vault pose le nouveau secret par SSH, **se connecte avec lui**, et seulement alors le rend courant ; la cible refuse : rien ne change. Un compte **sans** compte de réconciliation ne peut pas être renouvelé (`409`). `post_use` : le secret est renouvelé quand une session accordée se termine (terminaison ou expiration). ~~`scheduled` : enregistré, **exécuté par rien** (pas de Scheduler de rotation).~~ **Refermé par ADR-0040** : `scheduled` demande `rotationIntervalDays` (1 à 365) et un compte de réconciliation ; le Vault balaie toutes les `ROTATION_SWEEP_SECONDS` (300 par défaut, 1 à 86 400) et fait tourner chaque compte échu — son intervalle après sa dernière rotation, ou sa création —, au plus 20 par passage, comme une action du système dans l'audit (acteur vide). Plusieurs Vaults sur la même base : un seul prend un compte donné. Un échec est retenté une heure plus tard ; la réponse du compte donne `nextRotationAt`. À la mise à jour, les comptes `scheduled` existants reçoivent 30 jours et tournent au premier passage s'ils sont plus anciens. Le Vault ouvre des connexions SSH vers les cibles (à autoriser au pare-feu) et **ne vérifie pas leur clé d'hôte** (comme le proxy). Une rotation manuelle se déclenche via :
 
 ```sh

@@ -1,5 +1,28 @@
 # Notes sur les contraintes de cet environnement de build
 
+## 2026-12-24 — L'index des ADR est vérifié par `make adr-index-check`
+
+Les deux index de `docs/adr/README.md` sont tenus à la main, et ils dérivaient : la
+PR #449 les avait remis d'aplomb le 10 décembre, et `main` comptait de nouveau
+11 écarts (ADR-0218 dans aucune catégorie, cinq compteurs faux, deux « 9 » en
+section 8, une catégorie de l'index numérique écrite avec une autre apostrophe).
+
+- `scripts/check-adr-index.py` (Python 3, bibliothèque standard) compare les index
+  aux fichiers `NNNN-*.md` : chaque ADR rangé une seule fois, liens exacts, tableau
+  des catégories égal aux sections et compteurs égaux aux lignes, « Ordre » de 1 à n,
+  index numérique trié, complet et de même catégorie que la section, aucune ligne
+  égarée d'un index dans l'autre.
+- `scripts/test-check-adr-index.py` l'éprouve : l'index réel passe, 13 écarts
+  introduits un à un dans une copie sont refusés avec leur message. Contre-épreuve :
+  chacune des huit conditions du contrôle, neutralisée à tour de rôle, fait échouer le banc.
+- `make adr-index-check` lance les deux ; la CI le lance dans le job Documentation
+  (doc seule) et dans Containers (sinon), comme `make license-check`.
+- Index corrigé dans le même commit : ADR-0218 en « Enregistrement et relecture »,
+  avant ADR-0219, qui le cite ; compteurs et ordres recomptés.
+
+Validation : `make adr-index-check`, `make help-check` (55 cibles) et
+`make agent-tooling-test` passent.
+
 ## 2026-12-20 — Le schéma d'architecture globale boucle, discrètement
 
 À la demande du propriétaire, l'animation de `architecture-globale.svg` tourne en
@@ -8140,6 +8163,21 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Prouvé** (`siem_vector_flow_test.go`, `siem_rules_test.go`) : Vector tué trois fois pendant l'envoi, disque qui ne s'écrit plus, certificat absent ou étranger ; 19 mutations, toutes tuées.
 - **Sans Docker**, `OPENBASTION_VECTOR_BIN=<binaire>` lance le même test. C'est ainsi qu'il a tourné ici ; la version Docker ne tourne qu'en CI (job PostgreSQL).
 - **Limites** : Vector n'appelle pas `fsync` avant de répondre ; l'envoi vers un vrai SIEM n'est pas éprouvé ; les règles sont à traduire.
+
+## 24 décembre 2026 — Une session SSH s'ouvre avec un certificat, sans mot de passe stocké (ADR-0226 incrément (a))
+
+- **Livré, sans effet tant que `SSH_CA_*` n'est pas posé** : `sshAuthentication: certificate` à la création d'un compte (migration Vault 016), signature par le moteur SSH d'OpenBao, `vault.ssh_certificate_issued` avant la livraison, paire Ed25519 du proxy, `sshAuthorityLine` à copier. Aucune dépendance nouvelle.
+- **Prouvé** (`ssh_certificate_flow_test.go`) avec un vrai OpenBao, de vrais `sshd` et les huit services : la cible du compte s'ouvre et son journal nomme la session ; le certificat d'un autre compte est refusé ; un identifiant à virgule est refusé (`400`) ; OpenBao arrêté, aucune session, puis reprise ; six configurations fausses empêchent le Vault de démarrer. 36 mutations, toutes tuées, dont trois après un test ajouté ; `-race` propre sur le Vault, le proxy et les paquets communs.
+- **Sans Docker**, `OPENBASTION_OPENBAO_BIN=<binaire>` lance les tests qui demandent OpenBao. C'est ainsi qu'ils ont tourné ici ; la version Docker ne tourne qu'en CI.
+- **Choix renversables** : l'autorité est une clé Ed25519 seulement ; injecter un secret dans une telle session répond `409`, avec un message qui le dit ; la signature d'essai du démarrage porte le nom `openbastion-startup-probe`.
+- **Limites** : par l'API seulement, écran et guide à l'incrément (b) ; un compte existant ne se convertit pas encore (c) ; `source-address` éprouvé en unitaire, pas à travers le parcours complet ; `deploy/docker-compose` ne passe pas `TRANSIT_*` au Vault, donc pas `SSH_CA_*` non plus.
+
+## 24 décembre 2026 — L'écran et le guide des sessions SSH par certificat (ADR-0226 incrément (b))
+
+- **Livré** : dans l'Admin UI, `Ouverture de la cible` à l'enregistrement d'un compte SSH (ni secret, ni rotation, ni réconciliation pour un certificat), la ligne à installer montrée aussitôt puis par `Ligne à installer`, et plus de `Renouveler le secret` pour ces comptes. Guide : `docs/administration/ssh-certificates.md`. Aucun changement d'API, aucune dépendance.
+- **Prouvé** : 6 tests d'écran, 14 mutations, toutes tuées ; écran regardé dans Chromium (1280 et 390 px) sur une API simulée. Les commandes du guide ont tourné sur un vrai OpenBao 2.7.2 et un vrai `sshd` : deux autorités à la fois, l'ancienne refusée une fois sa ligne retirée, clé ajoutée dans `~/.ssh` et mot de passe refusés, et les messages de `sshd` cités relevés dans son journal.
+- **Choix renversables** : un secret déjà tapé est effacé quand le mode change ; la ligne est lue par un `GET` du compte après sa création.
+- **Limites** : la conversion d'un compte existant reste à faire (c) ; la page d'une session propose encore l'injection d'un secret, que le serveur refuse (`409`, avec la raison), car une session ne dit pas comment son compte s'ouvre ; `systemctl reload` et le parcours écran contre un vrai Vault n'ont pas été essayés.
 
 ## 24 décembre 2026 — Le créneau « currently busy » : l'ordre du job tenu par un test (ADR-0071)
 

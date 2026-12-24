@@ -78,6 +78,41 @@ bao read -format=json transit/keys/openbastion-audit-points |
 - **Rotation** : `bao write -f transit/keys/openbastion-audit-points/rotate`, puis exporter de nouveau. Sans redémarrage. Entre les deux, aucun point n'est publié, et le journal nomme la version manquante. **Gardez toutes les versions dans le fichier** : les anciens points se vérifient avec la leur.
 - Aucun essai de signature au démarrage : Transit absent n'arrête pas l'audit.
 
+## L'autorité des certificats SSH (ADR-0226)
+
+Facultatif : un compte SSH `certificate` s'ouvre avec un certificat signé pour chaque session, sans mot de passe stocké. Le Vault le fait signer par le moteur SSH du **même OpenBao, avec la même connexion** que `TRANSIT_*` ; sans Transit, cette fonction n'existe pas.
+
+```sh
+bao secrets enable -path=ssh-client ssh
+bao write ssh-client/config/ca generate_signing_key=true key_type=ssh-ed25519
+bao write ssh-client/roles/openbastion - <<'EOF'
+{"key_type": "ca", "allow_user_certificates": true, "allow_host_certificates": false,
+ "allowed_users": "*", "allowed_extensions": "permit-pty", "allowed_critical_options": "source-address",
+ "allow_user_key_ids": true, "max_ttl": "300s"}
+EOF
+bao read -field=public_key ssh-client/config/ca > ssh-ca.pub
+```
+
+Ajoutez à la politique `openbastion-vault` ci-dessus, et rien de plus :
+
+```hcl
+path "ssh-client/sign/openbastion" { capabilities = ["update"] }
+```
+
+| Variable du Vault | Rôle |
+|---|---|
+| `SSH_CA_MOUNT`, `SSH_CA_ROLE` | Le montage et le rôle (`ssh-client`, `openbastion`). |
+| `SSH_CA_PUBLIC_KEY_FILE` | La clé publique de l'autorité (`ssh-ca.pub`), Ed25519. Le Vault refuse un certificat signé par une autre. |
+| `SSH_CA_TTL_SECONDS` | Facultatif : 60 par défaut, de 30 à 300. Un certificat ne dépasse jamais la fin de la session. |
+| `SSH_CA_SOURCE_ADDRESSES` | Facultatif : adresses et réseaux (`10.0.0.5,10.1.0.0/24`) d'où la cible accepte le certificat. À mettre si la cible voit l'adresse du proxy ; derrière un NAT, celle du NAT. |
+
+Les trois premières vont ensemble. Au démarrage, le Vault fait signer une clé jetable et vérifie le résultat ; une configuration partielle, un rôle interdit au jeton ou une autre clé, et il **refuse de démarrer**.
+
+- **L'autorité ouvre toutes les cibles qui lui font confiance.** Activez l'audit d'OpenBao : c'est la seule trace d'une signature demandée avec un jeton volé.
+- `allowed_users` vaut `*` parce qu'OpenBao ne connaît pas les préfixes. Le nom est imposé par le Vault, et par la ligne installée sur la cible.
+- La cible, le changement d'autorité et le dépannage : [guide des sessions par certificat](../administration/ssh-certificates.md).
+- Sans OpenBao, aucune session ne s'ouvre sur ces comptes. Une session déjà ouverte continue.
+
 ## Passer de la clé locale à Transit
 
 Rien de ce qui a été chiffré avant ne devient illisible, à condition de garder la clé locale le temps qu'il faut :

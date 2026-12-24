@@ -32,7 +32,7 @@ SCHEME := https
 tls = INTERNAL_TLS=$(INTERNAL_TLS) TLS_CERT_FILE=$(PKI_DIR)/$(1)/cert.pem TLS_KEY_FILE=$(PKI_DIR)/$(1)/key.pem TLS_CA_FILE=$(PKI_DIR)/ca.pem
 endif
 
-.PHONY: build version version-check test fuzz test-rdp-interop test-rsync-interop test-rdp-recording test-rdp-windows test-video-restore test-integration test-postgres test-compose vuln scan-images scan-postgres-image ui-build ui-test ui-icons ui-tokens-test vet pki proto-tools proto-gen proto-lint db-pool-budget-check run-vault run-audit run-authorization run-authentication run-broker run-ssh-proxy run-rdp-vnc-proxy run-recorder run-video-recorder run-workflow-service run-gateway clean license-check help help-check agent-tooling-test
+.PHONY: build version version-check test fuzz test-rdp-interop test-rsync-interop test-rdp-recording test-rdp-windows test-video-restore test-integration test-postgres test-compose vuln scan-images scan-postgres-image ui-build ui-test ui-icons ui-tokens-test vet pki proto-tools proto-gen proto-lint db-pool-budget-check run-vault run-audit run-authorization run-authentication run-broker run-ssh-proxy run-rdp-vnc-proxy run-recorder run-video-recorder run-workflow-service run-gateway clean license-check adr-index-check help help-check agent-tooling-test
 
 ## `make` seul affiche l'aide. Chaque cible se décrit sur sa propre ligne (`cible: … ## description`),
 ## et `make help-check` (lancé par `make agent-tooling-test`, en CI) refuse une cible sans description.
@@ -333,6 +333,13 @@ vuln: proto-gen ## Vulnérabilités connues : govulncheck sur chaque module et n
 ## Vérifie les déclarations de licence et la conservation des notices tierces.
 license-check: ## Déclarations de licence et notices tierces conservées
 	bash scripts/check-license-metadata.sh
+
+## Vérifie que les deux index de docs/adr/README.md disent la vérité sur les fichiers d'ADR :
+## chaque ADR rangé une seule fois, compteurs, ordre, index numérique trié et de même catégorie.
+## Le banc éprouve d'abord le contrôle : chaque écart introduit dans une copie doit être refusé.
+adr-index-check: ## Index des ADR cohérent avec docs/adr (catégories, compteurs, index numérique)
+	python3 scripts/test-check-adr-index.py
+	python3 scripts/check-adr-index.py
 
 ## Construit et démarre la pile docker-compose réelle (deploy/docker-compose, ADR-0033) et
 ## y joue le parcours du MVP sur les seuls ports publiés. Docker requis ; quelques minutes.

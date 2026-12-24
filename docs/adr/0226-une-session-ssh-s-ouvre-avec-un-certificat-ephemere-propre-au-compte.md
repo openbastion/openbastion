@@ -1,6 +1,6 @@
 # ADR-0226 — Une session SSH peut s'ouvrir avec un certificat éphémère, propre au compte, à la place d'un mot de passe
 
-**Statut** `Accepté` · proposé et accepté le 24 décembre 2026 par le propriétaire du projet (« Accepter ADR-0226 »), avec les cinq propositions de fin de document. Rien n'est encore mis en œuvre.
+**Statut** `Accepté` · proposé et accepté le 24 décembre 2026 par le propriétaire du projet (« Accepter ADR-0226 »), avec les cinq propositions de fin de document. Incréments (a) et (b) mis en œuvre le même jour ; (c) reste à faire.
 
 **Contexte** — GAP-018. Le proxy SSH n'ouvre une cible qu'avec un mot de passe.
 
