@@ -33,12 +33,12 @@ describe("Admin UI — ADR-0206 takeover", () => {
     expect(container.querySelector(".takeover-control")).toBeNull();
   });
 
-  it("requires step-up and submits a 15-minute shared request", async () => {
+  it("requires step-up and submits a shared request for as long as the account allows", async () => {
     let body: unknown;
     const api = new Api(async (input, init) => {
       const method = init?.method ?? "GET";
       if (method === "POST" && input === "/sessions/sess_takeover/takeover-step-up") {
-        return new Response(JSON.stringify({ challenge: "challenge-takeover", expires_in: 120, factors: ["totp"] }), { status: 200 });
+        return new Response(JSON.stringify({ challenge: "challenge-takeover", expires_in: 120, factors: ["totp"], max_duration_minutes: 5 }), { status: 200 });
       }
       if (method === "POST" && input === "/sessions/sess_takeover/takeover-requests") {
         body = JSON.parse(String(init?.body));
@@ -47,7 +47,7 @@ describe("Admin UI — ADR-0206 takeover", () => {
           requesterUserId: "user_requester", accountId: "acc_prod", protocol: "rdp",
           mode: "shared", status: "pending_consent", consentMode: "explicit",
           justification: "Investigate production incident", ticketReference: "INC-206",
-          durationMinutes: 15,
+          durationMinutes: 5,
         }), { status: 201 });
       }
       if (method === "GET") return new Response(JSON.stringify({ request: null }), { status: 200 });
@@ -59,12 +59,31 @@ describe("Admin UI — ADR-0206 takeover", () => {
     fireEvent.change(screen.getByLabelText("Justification obligatoire"), { target: { value: "Investigate production incident" } });
     fireEvent.change(screen.getByLabelText("Référence de ticket"), { target: { value: "INC-206" } });
     fireEvent.change(screen.getByLabelText("Code de vérification"), { target: { value: "123456" } });
-    fireEvent.click(screen.getByRole("button", { name: "Envoyer la demande de prise en main" }));
+    // ADR-0206: the account's maximum is proposed, and nothing above it can be sent.
+    const duration = screen.getByLabelText("Durée en minutes (5 au plus pour ce compte)") as HTMLInputElement;
+    const submit = screen.getByRole("button", { name: "Envoyer la demande de prise en main" }) as HTMLButtonElement;
+    expect(duration.value).toBe("5");
+    for (const refused of ["6", "0", "", "2.5"]) {
+      fireEvent.change(duration, { target: { value: refused } });
+      expect(submit.disabled).toBe(true);
+    }
+    fireEvent.change(duration, { target: { value: "5" } });
+    fireEvent.click(submit);
     await waitFor(() => expect(body).toMatchObject({
       mode: "shared", justification: "Investigate production incident",
-      ticketReference: "INC-206", durationMinutes: 15,
+      ticketReference: "INC-206", durationMinutes: 5,
       mfaProof: { challenge: "challenge-takeover", factor: "totp", totp_code: "123456" },
     }));
+    expect(await screen.findByText("Durée demandée : 5 min")).toBeTruthy();
+  });
+
+  it.each([0, 16, 2.5])("refuses a challenge that announces a maximum of %s minutes", async (max) => {
+    const api = new Api(async (_input, init) => new Response(JSON.stringify(init?.method === "POST"
+      ? { challenge: "challenge-takeover", expires_in: 120, factors: ["totp"], max_duration_minutes: max } : { request: null }), { status: 200 }));
+    renderControl(api);
+    fireEvent.click(await screen.findByRole("button", { name: "Demander une prise en main" }));
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    expect(screen.queryByLabelText("Code de vérification")).toBeNull();
   });
 
   it("starts only an approved request and keeps the proxy capability out of the browser", async () => {

@@ -29,6 +29,7 @@ type shadowPolicyResponseBody struct {
 	ConsentRequired        bool   `json:"consent_required"`
 	DefaultDurationMinutes int    `json:"default_duration_minutes"`
 	MaxDurationMinutes     int    `json:"max_duration_minutes"`
+	TakeoverMaxMinutes     int    `json:"takeover_max_minutes"`
 }
 
 func (c *AccountLookupHTTPClient) GetAccount(ctx context.Context, accountID string) (targetHost, targetUser string, err error) {
@@ -124,7 +125,7 @@ func (c *AccountLookupHTTPClient) GetShadowPolicy(ctx context.Context, accountID
 	if out.AccountID != accountID || out.MaxDurationMinutes != domain.ShadowMaximumMinutes {
 		return domain.ShadowPolicy{}, fmt.Errorf("get-shadow-policy: response binding or hard limit mismatch")
 	}
-	policy := domain.ShadowPolicy{Enabled: out.Enabled, ConsentRequired: out.ConsentRequired, DefaultDurationMinutes: out.DefaultDurationMinutes}
+	policy := domain.ShadowPolicy{Enabled: out.Enabled, ConsentRequired: out.ConsentRequired, DefaultDurationMinutes: out.DefaultDurationMinutes, TakeoverMaxMinutes: out.TakeoverMaxMinutes}
 	if err := policy.Validate(); err != nil {
 		return domain.ShadowPolicy{}, err
 	}

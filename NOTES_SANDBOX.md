@@ -8107,3 +8107,10 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Prouvé** : 43 mutations ; 9 n'ont été tuées qu'après un test ajouté ou resserré, une ne changeait rien et le code redondant est parti ; `-race` propre sur le Video Recorder et la Gateway ; 625 tests de l'Admin UI.
 - **Choix renversables** : plages calculées à la lecture ; 1 000 plages affichées au plus, 20 000 exportées ; CSV côté navigateur, avec les identifiants et non les noms.
 - **Limites** : heure des entrées (base) et des images (proxy) différentes ; l'export n'a pas d'événement d'audit à lui ; aucun parcours avec un vrai serveur RDP ou VNC (incrément (e)). Les quatre drapeaux restent désactivés.
+
+## 24 décembre 2026 — Une prise en main plus courte selon le compte (ADR-0206 incrément (d))
+
+- **Livré** : `takeoverMaxMinutes` (1 à 15, 15 par défaut) dans la politique `shadow-policy` du compte, migration Vault 015. Une demande plus longue est refusée (`400`) sans consommer la preuve MFA ; sans durée, elle vaut le maximum du compte ; une politique abaissée avant l'ouverture raccourcit la prise en main. L'Admin UI propose le maximum du compte et laisse choisir moins ; elle envoyait toujours 15.
+- **Prouvé** : parcours sur vrais processus et PostgreSQL (`takeover_step_up_test.go` : 6 minutes refusées sur un compte à 5, puis la même preuve sert) ; 33 mutations, toutes tuées, dont une après un test ajouté ; une 34e a montré un contrôle redondant, retiré. Les tests ont été écrits avec le code, pas avant : les mutations tiennent lieu de rouge.
+- **Choix renversables** : le champ à côté de la politique d'observation ; refuser plutôt que raccourcir en silence ; absent du `PUT`, il garde sa valeur, pour qu'un ancien client ne la relève pas.
+- **Limites** : l'abaisser n'écourte pas une prise en main déjà ouverte ; il se règle par l'API seulement, comme le reste de cette politique ; aucun parcours avec un vrai serveur RDP ou VNC (incrément (e)). Les quatre drapeaux restent désactivés.

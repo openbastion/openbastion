@@ -866,13 +866,41 @@ func TestPostgresStore_ShadowPolicyDefaultsAndRoundTrips(t *testing.T) {
 	if err != nil || account.ShadowPolicy != domain.DefaultShadowPolicy() {
 		t.Fatalf("account Shadow policy projection = %+v, err=%v", account.ShadowPolicy, err)
 	}
-	want := domain.ShadowPolicy{Enabled: true, ConsentRequired: false, DefaultDurationMinutes: 45}
-	if err := store.SetShadowPolicy(ctx, id, want); err != nil {
+	want := domain.ShadowPolicy{Enabled: true, ConsentRequired: false, DefaultDurationMinutes: 45, TakeoverMaxMinutes: 5}
+	if _, err := store.SetShadowPolicy(ctx, id, want); err != nil {
 		t.Fatalf("SetShadowPolicy: %v", err)
 	}
 	got, err := store.GetShadowPolicy(ctx, id)
 	if err != nil || got != want {
 		t.Fatalf("round-trip policy = %+v, err=%v", got, err)
+	}
+	// A change that does not name the takeover maximum keeps it (ADR-0206).
+	kept := domain.ShadowPolicy{Enabled: false, ConsentRequired: true, DefaultDurationMinutes: 20}
+	stored, err := store.SetShadowPolicy(ctx, id, kept)
+	kept.TakeoverMaxMinutes = 5
+	if err != nil || stored != kept {
+		t.Fatalf("change without the takeover maximum = %+v, err=%v, want %+v", stored, err, kept)
+	}
+	if account, err := store.Get(ctx, id); err != nil || account.ShadowPolicy != kept {
+		t.Fatalf("account projection = %+v, err=%v", account, err)
+	}
+	accounts, _, err := store.List(ctx, 1, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed := false
+	for _, account := range accounts {
+		if account.ID == id {
+			listed = account.ShadowPolicy == kept
+		}
+	}
+	if !listed {
+		t.Fatal("the list does not carry the stored policy")
+	}
+	for _, minutes := range []int{0, 16} {
+		if _, err := db.ExecContext(ctx, `UPDATE privileged_accounts SET takeover_max_minutes=$2 WHERE id=$1`, id, minutes); err == nil {
+			t.Fatalf("database accepted a takeover maximum of %d minutes", minutes)
+		}
 	}
 	if _, err := store.GetShadowPolicy(ctx, "missing-account"); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("unknown account = %v", err)
@@ -884,13 +912,13 @@ func TestPostgresStore_ShadowPolicyDefaultsAndRoundTrips(t *testing.T) {
 	if _, err := store.GetShadowPolicy(ctx, sshID); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("SSH account policy read = %v", err)
 	}
-	if err := store.SetShadowPolicy(ctx, sshID, want); !errors.Is(err, domain.ErrNotFound) {
+	if _, err := store.SetShadowPolicy(ctx, sshID, want); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("SSH account policy write = %v", err)
 	}
 	if _, err := db.ExecContext(ctx, `UPDATE privileged_accounts SET shadow_enabled=TRUE WHERE id=$1`, sshID); err == nil {
 		t.Fatal("database allowed Shadow to be enabled on an SSH account")
 	}
-	if err := store.SetShadowPolicy(ctx, "missing-account", want); !errors.Is(err, domain.ErrNotFound) {
+	if _, err := store.SetShadowPolicy(ctx, "missing-account", want); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("unknown account policy write = %v", err)
 	}
 	if _, err := db.ExecContext(ctx, `UPDATE privileged_accounts SET shadow_default_duration_minutes=61 WHERE id=$1`, id); err == nil {

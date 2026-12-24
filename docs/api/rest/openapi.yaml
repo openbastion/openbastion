@@ -2402,7 +2402,7 @@ paths:
         vérifie la session active RDP/VNC, l'interdiction d'auto-prise-en-main, le droit
         distinct session:takeover et la politique de consentement du compte.
       responses:
-        "200": { description: Challenge MFA à usage unique }
+        "200": { description: "Challenge MFA à usage unique, et `max_duration_minutes` : la durée maximale de prise en main que le compte autorise (1 à 15)." }
         "403": { description: Droit absent ou auto-prise-en-main refusée }
         "404": { description: Session inconnue }
         "409": { description: Session inactive ou protocole non pris en charge }
@@ -2417,7 +2417,10 @@ paths:
       summary: Demande une prise en main bornée
       description: >
         Exige shared ou exclusive, une justification, un ticket non secret, une durée
-        de 1 à 15 minutes et une preuve MFA. Le consentement est explicite par défaut.
+        de 1 à 15 minutes et une preuve MFA. La politique du compte (`takeoverMaxMinutes`)
+        peut abaisser ce maximum : une durée plus longue est refusée (400) sans consommer la
+        preuve, et une durée absente vaut le maximum du compte. Une politique abaissée avant
+        l'ouverture raccourcit la prise en main (`takeoverExpiresAt`). Le consentement est explicite par défaut.
         Une politique de notification seule doit être préalablement configurée et autorisée.
         Aucun contrôle n'est annoncé sans confirmation du serveur.
       requestBody:
@@ -4275,6 +4278,8 @@ paths:
         explicite, jamais une observation silencieuse ; la bannière du demandeur reste
         obligatoire. `defaultDurationMinutes` configure la durée par défaut (1 à 60) ; le
         plafond cumulé absolu de 60 minutes par session cible ne peut être augmenté.
+        `takeoverMaxMinutes` borne une prise en main administrative (ADR-0206) ; absent, la
+        valeur enregistrée est conservée. Il n'écourte pas une prise en main déjà ouverte.
       requestBody:
         required: true
         content:
@@ -5058,7 +5063,7 @@ components:
         mode: { type: string, enum: [shared, exclusive] }
         justification: { type: string, minLength: 10, maxLength: 1024 }
         ticketReference: { type: string, minLength: 1, maxLength: 128, pattern: "^[A-Za-z0-9][A-Za-z0-9._:/-]*$" }
-        durationMinutes: { type: integer, minimum: 1, maximum: 15, default: 15 }
+        durationMinutes: { type: integer, minimum: 1, maximum: 15, description: "Absent : le maximum du compte (15 par défaut)." }
         mfaProof:
           type: object
           additionalProperties: false
@@ -5447,16 +5452,18 @@ components:
         enabled: { type: boolean, default: false }
         consentRequired: { type: boolean, default: true, description: "false autorise notification seule, jamais le silence ; bannière demandeur toujours obligatoire." }
         defaultDurationMinutes: { type: integer, minimum: 1, maximum: 60, default: 30 }
+        takeoverMaxMinutes: { type: integer, minimum: 1, maximum: 15, description: "Durée maximale d'une prise en main (ADR-0206). Absent : inchangé." }
     ShadowPolicy:
       type: object
       additionalProperties: false
-      required: [accountId, enabled, consentRequired, defaultDurationMinutes, maxDurationMinutes]
+      required: [accountId, enabled, consentRequired, defaultDurationMinutes, maxDurationMinutes, takeoverMaxMinutes]
       properties:
         accountId: { type: string, minLength: 1, maxLength: 128 }
         enabled: { type: boolean }
         consentRequired: { type: boolean }
         defaultDurationMinutes: { type: integer, minimum: 1, maximum: 60 }
         maxDurationMinutes: { type: integer, const: 60, description: "Plafond cumulé non configurable par session cible." }
+        takeoverMaxMinutes: { type: integer, minimum: 1, maximum: 15, description: "Durée maximale d'une prise en main (ADR-0206), 15 par défaut." }
     SSHTunnelPolicy:
       type: object
       additionalProperties: false

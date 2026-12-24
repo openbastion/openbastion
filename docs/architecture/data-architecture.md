@@ -885,6 +885,8 @@ ALTER TABLE privileged_accounts
 
 `shadow_enabled=false` désactive toute demande Shadow, même si une politique RBAC existe. `shadow_consent_required=true` est le défaut ; `false` n'est accepté que par une configuration explicite administrée et auditée. `shadow_default_duration_minutes` est la durée par défaut, pas un plafond configurable au-delà de 60 minutes. Le plafond dur est 3 600 secondes par session cible.
 
+La migration `015_takeover_max_minutes.sql` ajoute `takeover_max_minutes INTEGER NOT NULL DEFAULT 15`, entre 1 et 15 : la durée maximale d'une prise en main sur ce compte (ADR-0206).
+
 ### Session Broker — demandes et budget cumulatif
 
 ```sql
