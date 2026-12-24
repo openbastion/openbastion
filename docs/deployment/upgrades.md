@@ -86,3 +86,11 @@ Un client SSH ne reçoit plus le texte de l'erreur réseau (« connection refuse
 L'alerte `session.breakglass_review_overdue` et son webhook `breakglass.review_overdue` n'étaient jamais envoyés : l'Audit Service refusait l'événement. **Au premier démarrage du Session Broker corrigé, toutes les revues déjà en retard sont signalées d'un coup**, une fois chacune. Pour en réduire le nombre, faites les revues en attente avant la mise à jour (Admin UI, Sessions, `Revues d'urgence`).
 
 Les détails de l'événement s'appellent `requested_by`, `approved_by` et `due_hours`.
+
+## ADR-0206 — des frappes lisibles dans l'audit, à purger
+
+Les versions construites depuis `91d2fbc` (24 décembre 2026) et avant ce correctif écrivaient, pour **chaque** entrée de **toute** session RDP ou VNC, un SHA-256 nu de l'entrée, même avec la prise en main désactivée. Une frappe a trop peu de valeurs possibles : qui lit ces empreintes retrouve ce qui a été tapé, mots de passe compris.
+
+- **Si une telle version a servi**, considérez comme connus des lecteurs de l'audit et de la chronologie vidéo les mots de passe tapés dans ces sessions, et changez-les.
+- Les lignes sont dans l'audit (`session.screen_input_attempted`, détail `input_sha256`) et dans `video_recording_events` (`event_type = 'screen_input'`). La mise à jour ne les réécrit pas : la chaîne d'audit est vérifiée. Restreignez leur lecture jusqu'à leur archivage.
+- Rien à configurer : le correctif s'applique dès le redémarrage du proxy RDP/VNC.

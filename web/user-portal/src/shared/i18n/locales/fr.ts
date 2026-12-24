@@ -664,6 +664,7 @@ const fr = {
       "session.secret_pasted": "Secret collé dans la cible",
       "session.secret_paste_refused": "Collage d'un secret refusé",
       "session.clipboard": "Presse-papiers de l'écran",
+      "session.takeover_input_refused": "Saisie refusée pendant une prise en main",
       "session.alert.acknowledged": "Alerte acquittée",
       "recording.read": "Enregistrement relu",
       "recording.search": "Recherche dans les enregistrements",
