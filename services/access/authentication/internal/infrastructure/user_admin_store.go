@@ -18,7 +18,7 @@ import (
 )
 
 // ownedByUser are the tables whose rows let an account in, or say it proved something: they go when
-// it is disabled.
+// it is disabled, or when its directory no longer vouches for it.
 var ownedByUser = []string{"mfa_challenges", "mfa_action_challenges", "mfa_action_grants", "mfa_login_approvals", "trusted_devices"}
 
 // DisableUser is domain.UserAdministrationRepository.DisableUser.
@@ -31,16 +31,37 @@ func (s *PostgresStore) DisableUser(ctx context.Context, id string, at time.Time
 		if n, err := res.RowsAffected(); err != nil || n != 1 {
 			return errOrNotFound(err)
 		}
-		for _, table := range ownedByUser {
-			if _, err := tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE user_id = $1`, id); err != nil {
-				return err
-			}
-		}
-		if err := Changes.Add(ctx, tx, id); err != nil {
+		return endAccess(ctx, tx, id, owed)
+	})
+}
+
+// endAccess drops what lets id in or proves something for it, tells the Session Broker and keeps owed.
+func endAccess(ctx context.Context, tx *sql.Tx, id string, owed domain.AuditEvent) error {
+	for _, table := range ownedByUser {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE user_id = $1`, id); err != nil {
 			return err
 		}
-		return oweAudit(ctx, tx, owed)
-	})
+	}
+	if err := Changes.Add(ctx, tx, id); err != nil {
+		return err
+	}
+	return oweAudit(ctx, tx, owed)
+}
+
+// expectRoles locks the account id, and is ErrUserChanged when its roles are no longer expected.
+func expectRoles(ctx context.Context, tx *sql.Tx, id string, expected []string) error {
+	var before []string
+	err := tx.QueryRowContext(ctx, `SELECT roles FROM users WHERE id = $1 FOR UPDATE`, id).Scan(pq.Array(&before))
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrUserNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if !sameRoles(before, expected) {
+		return domain.ErrUserChanged
+	}
+	return nil
 }
 
 // EnableUser is domain.UserAdministrationRepository.EnableUser.
@@ -61,16 +82,8 @@ func (s *PostgresStore) SetRoles(ctx context.Context, id string, expected, roles
 		roles = []string{}
 	}
 	return s.inTx(ctx, func(tx *sql.Tx) error {
-		var before []string
-		err := tx.QueryRowContext(ctx, `SELECT roles FROM users WHERE id = $1 FOR UPDATE`, id).Scan(pq.Array(&before))
-		if errors.Is(err, sql.ErrNoRows) {
-			return ErrUserNotFound
-		}
-		if err != nil {
+		if err := expectRoles(ctx, tx, id, expected); err != nil {
 			return err
-		}
-		if !sameRoles(before, expected) {
-			return domain.ErrUserChanged
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE users SET roles = $2 WHERE id = $1`, id, pq.Array(roles)); err != nil {
 			return err
@@ -164,13 +177,17 @@ func (s *InMemoryStore) DisableUser(_ context.Context, id string, at time.Time, 
 		u.DisabledAt = &at
 	}
 	u.TokenEpoch++
+	s.endAccess(id, owed)
+	return nil
+}
+
+func (s *InMemoryStore) endAccess(id string, owed domain.AuditEvent) {
 	maps.DeleteFunc(s.mfa.challenges, func(_ string, c domain.MFAChallenge) bool { return c.UserID == id })
 	maps.DeleteFunc(s.mfa.actionChallenges, func(_ string, c memoryActionChallenge) bool { return c.challenge.Binding.UserID == id })
 	maps.DeleteFunc(s.mfa.actionGrants, func(_ string, g memoryActionGrant) bool { return g.grant.UserID == id })
 	maps.DeleteFunc(s.mfa.loginApprovals, func(_ string, a domain.LoginApproval) bool { return a.UserID == id })
 	delete(s.trustedDevices, id)
 	s.oweAudit(owed)
-	return nil
 }
 
 // EnableUser is domain.UserAdministrationRepository.EnableUser.

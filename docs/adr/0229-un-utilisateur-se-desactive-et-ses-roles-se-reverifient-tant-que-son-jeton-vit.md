@@ -1,6 +1,6 @@
 # ADR-0229 — Un utilisateur se crée, change de rôles et se désactive par l'API publique ; un compte désactivé n'entre plus, et ses rôles se revérifient tant que son jeton vit
 
-**Statut** `Accepté` · proposé et accepté le 23 décembre 2026 par le propriétaire du projet (« Accepter ADR-0229 »), avec les cinq propositions de fin de document. **Incrément (a) mis en œuvre le même jour**, voir la fin du document ; (b), (c) et (d) non commencés.
+**Statut** `Accepté` · proposé et accepté le 23 décembre 2026 par le propriétaire du projet (« Accepter ADR-0229 »), avec les cinq propositions de fin de document. **Incréments (a) et (b) mis en œuvre le même jour**, voir la fin du document ; (c) et (d) non commencés.
 
 **Contexte** — GAP-021. Aucune commande ne désactive un utilisateur. Un départ ou un compte compromis se traite aujourd'hui en SQL, dans la base d'Authentication.
 
@@ -163,3 +163,31 @@ Une base sur un autre hôte ajoute un aller-retour réseau par requête : non me
 - 86 mutations, 85 détectées. La dernière est équivalente : valider une transaction déjà en échec l'annule.
 
 **Pas prouvé ici** : LDAP et OIDC sont éprouvés sur des fournisseurs simulés, pas contre un vrai annuaire.
+
+**Incrément (b) mis en œuvre le 23 décembre 2026**
+
+Les points 12 et 13 suivent la décision. Ce que le code précise :
+
+- **Tout est lu avant que rien ne soit appliqué.** Un seul compte illisible arrête la passe, qui est retentée une minute plus tard : une réponse partielle ne se distingue pas d'un départ.
+- **La garde compte les comptes actifs qui ont encore un rôle.** Des départs successifs ne s'additionnent donc jamais. Désactiver les comptes réellement partis les sort du compte : c'est ainsi qu'on confirme un départ massif. Moins de 10 départs s'appliquent toujours, même s'ils sont tout l'annuaire.
+- **Un verrou temporaire n'est pas un départ.** `pwdAccountLockedTime` est rempli aussi après de mauvais mots de passe. Le prendre pour une désactivation aurait permis à n'importe qui de couper un administrateur en se trompant exprès de mot de passe à sa place. Seule la valeur du verrou permanent (`000001010000Z`) retire les rôles. La connexion par passkey refuse toujours les deux.
+- **L'alerte `auth.directory_resync_failed`** part au premier échec, puis toutes les 24 heures tant qu'il dure. Elle porte `reason` : `directory_unavailable` ou `mass_revocation`.
+- **Un échange de groupes fait deux événements** : ce qui est retiré l'est aussitôt et son événement est dû ; ce qui est donné attend l'audit. L'incrément (a) ne coupe pas en deux un geste de l'administrateur ; ici, c'est l'annuaire qui décide, et la passe suivante finit le travail.
+- **Une connexion pendant la passe l'emporte** : ses rôles sont plus récents que ceux qui viennent d'être lus.
+- **Un compte qui perd tout perd aussi ses appareils de confiance**, comme une désactivation. S'il revient dans son groupe, ses rôles reviennent à la passe suivante, ses anciens jetons restent refusés.
+
+**Mesuré** (conteneur de développement, 4 processeurs, OpenLDAP 2.6 local, 5 000 personnes dans un groupe, deux passages) : durée de la lecture d'une passe.
+
+| Comptes relus | `entryUUID` indexé | Sans cet index |
+|---|---|---|
+| 100 | 0,08 s | 0,5 s |
+| 1 000 | 0,8 s | 5,2 à 5,3 s |
+| 5 000 | 4,0 à 4,2 s | 25,8 à 26,1 s |
+
+Il y a deux requêtes par compte, l'une après l'autre : un annuaire distant y ajoute deux allers-retours par compte, non mesurés.
+
+**Vérifié**
+
+- Sur processus réels, PostgreSQL et un vrai OpenLDAP, avec deux répliques : groupe retiré, entrée effacée, groupe ajouté, annuaire en pause, base de recherche des comptes au mauvais endroit, base des groupes inexistante.
+- 67 mutations, toutes détectées, dont deux après l'ajout de tests. L'une montrait que rien n'éprouvait que des départs successifs ne s'additionnent pas dans la garde.
+- **En CI seulement, faute de Docker ici** : un vrai Active Directory (Samba), avec un compte désactivé et un groupe imbriqué.

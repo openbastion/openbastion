@@ -296,6 +296,14 @@ CREATE TABLE authentication_audit_owed (
     next_attempt_at TIMESTAMPTZ NOT NULL DEFAULT now()  -- bail : aucune autre réplique ne le prend avant
 );
 
+-- Authentication — relecture des annuaires (ADR-0229 §12, migration 020) : une ligne par annuaire.
+CREATE TABLE directory_resyncs (
+    identity_provider TEXT PRIMARY KEY,         -- '' : celui des variables LDAP_*
+    next_at TIMESTAMPTZ NOT NULL,               -- la réplique qui l'avance fait la passe
+    alert TEXT NOT NULL DEFAULT '',             -- l'échec déjà signalé, '' s'il n'y en a pas
+    alerted_at TIMESTAMPTZ
+);
+
 -- Workflow Service — implémenté : services/access/workflow-service/migrations.
 -- Aucune FK vers users/sessions/privileged_accounts : les identités et sessions
 -- appartiennent à d'autres services. Authentication et Session Broker valident
@@ -819,6 +827,7 @@ Les tables déjà livrées sont conservées ici comme référence du schéma ré
 | `session_reevaluation_requests` | Session Broker | Changements d'accès signalés, pour ne traiter chacun qu'une fois (ADR-0223 §4) |
 | `authorization_access_changes`, `authentication_access_changes`, `password_vault_access_changes` | Authorization, Authentication, Password Vault | Outbox des changements à signaler au Session Broker (ADR-0223 §4) |
 | `authentication_audit_owed` | Authentication | Événements d'audit dus pour une désactivation ou un retrait de rôles (ADR-0229 §10) |
+| `directory_resyncs` | Authentication | Échéance de la relecture de chaque annuaire, et échec déjà signalé (ADR-0229 §12) |
 | `approval_hierarchy_state`, `approver_hierarchy`, `workflow_requests`, `workflow_approvals`, `workflow_audit_outbox` | Workflow Service | Hiérarchie N+1, snapshot immuable, décisions optimistes, expiration et outbox d'audit (ADR-0138) |
 | `notification_log` | Notification Service | Traçabilité des envois Slack/Teams/email |
 | `mfa_factors` | MFA Service | Facteurs enrôlés par utilisateur (TOTP, WebAuthn, PKI) |

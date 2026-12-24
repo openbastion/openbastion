@@ -64,6 +64,14 @@ Un client SSH ne reçoit plus le texte de l'erreur réseau (« connection refuse
 - `user create` demande maintenant un Audit Service qui répond.
 - La migration `019_user_disable.sql` ajoute une colonne avec valeur par défaut et une table, sans fenêtre de maintenance.
 
+## ADR-0229 — les annuaires LDAP et Active Directory sont relus toutes les 15 minutes
+
+- **La première passe a lieu au démarrage.** Elle retire les rôles des comptes déjà partis, désactivés ou sortis de leurs groupes depuis leur dernière connexion, et coupe leurs sessions. Rien n'est appliqué si cela en touche au moins 10 et plus de la moitié ([`user-accounts.md`](../administration/user-accounts.md)).
+- **Avant la mise à jour, vérifiez que le compte de service lit bien tous les comptes et leurs groupes.** Sur OpenLDAP, indexez `entryUUID`.
+- Mettez l'Audit Service à jour d'abord : une version plus ancienne enregistre l'alerte `auth.directory_resync_failed` sans la pousser.
+- Une réplique d'Authentication plus ancienne ne relit rien et ne gêne pas les autres.
+- La migration `020_directory_resyncs.sql` ajoute une table, sans fenêtre de maintenance.
+
 ## ADR-0193 — l'alerte de revue break-glass en retard part enfin
 
 L'alerte `session.breakglass_review_overdue` et son webhook `breakglass.review_overdue` n'étaient jamais envoyés : l'Audit Service refusait l'événement. **Au premier démarrage du Session Broker corrigé, toutes les revues déjà en retard sont signalées d'un coup**, une fois chacune. Pour en réduire le nombre, faites les revues en attente avant la mise à jour (Admin UI, Sessions, `Revues d'urgence`).

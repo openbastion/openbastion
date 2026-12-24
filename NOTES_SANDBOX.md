@@ -8027,6 +8027,15 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Corrigé au passage** : une panne d'Authentication faisait répondre `401` à la Gateway, comme pour un mauvais jeton ; c'est `503`.
 - **Mesuré** (conteneur de développement, PostgreSQL local, 50 000 comptes) : la relecture ajoute 0,16 à 0,18 ms par requête en médiane ; environ 23 000 vérifications par seconde à 50 appels simultanés.
 - **Vérifié** : processus réels en mTLS avec l'Audit Service arrêté (session coupée en 0,2 s, événement reçu ensuite, une fois) ; 86 mutations, 85 détectées, la dernière équivalente.
-- **Limites** : la base d'Authentication sert à chaque requête ; un groupe retiré dans l'annuaire n'agit qu'à la connexion suivante (incrément (b)) ; ni route publique ni écran ((c) et (d)) ; aucune commande ne change un mot de passe.
+- **Limites** : la base d'Authentication sert à chaque requête ; ~~un groupe retiré dans l'annuaire n'agit qu'à la connexion suivante~~ (fermé, section suivante) ; ni route publique ni écran ((c) et (d)) ; aucune commande ne change un mot de passe.
 - **Relevé, non corrigé** : trois binaires sont commités (`openbastion-cli`, `openbastion-pki`, `db-pool-budget`), et un `go build ./...` dans leur module les réécrit ; `TestPostgresFlow_ALateBreakGlassReview…` vide des tables du Session Broker avant leur création et échoue sur une base vide.
 - **Joué en CI seulement, faute de Docker ici** : la pile Compose, OpenLDAP et Samba.
+
+## 23 décembre 2026 — Un départ dans l'annuaire agit ici en 15 minutes (ADR-0229 incrément (b))
+
+- **Livré** : comptes LDAP et Active Directory relus toutes les 15 minutes (`DIRECTORY_RESYNC_INTERVAL`), par une réplique à la fois ; rôles et jetons retirés à qui est parti ; alerte `auth.directory_resync_failed` ; garde contre un retrait massif. Migration Authentication 020.
+- **Trouvé en l'écrivant** : traiter tout verrou d'annuaire comme une désactivation aurait permis de couper un administrateur en se trompant de mot de passe à sa place. Seul le verrou permanent retire les rôles.
+- **Mesuré** (OpenLDAP local) : 4 s pour relire 5 000 comptes avec `entryUUID` indexé, 26 s sans.
+- **Vérifié** : processus réels, PostgreSQL, deux répliques et un vrai OpenLDAP 2.6 installé dans le conteneur (un script remplace Docker) ; 67 mutations, toutes détectées.
+- **Limites** : un compte OIDC n'est pas relu ; un compte illisible arrête la passe de son annuaire ; moins de 10 départs s'appliquent toujours ; ni route publique ni écran ((c) et (d)).
+- **Joué en CI seulement, faute de Docker ici** : Samba, l'image OpenLDAP et la pile Compose.

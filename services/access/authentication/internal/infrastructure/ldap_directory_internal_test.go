@@ -58,19 +58,21 @@ func TestIDFilterValue_TheInverseOfStableID_AndNothingIsReadAsFilter(t *testing.
 	}
 }
 
-// What a directory says of a disabled account: AD's ACCOUNTDISABLE bit, OpenLDAP's ppolicy lock,
-// 389-DS's nsAccountLock — and a userAccountControl it cannot read counts as disabled.
+// What a directory says of a disabled account: AD's ACCOUNTDISABLE bit, OpenLDAP's permanent ppolicy
+// lock, 389-DS's nsAccountLock — and a userAccountControl it cannot read counts as disabled. A lock
+// for a time, which anybody causes with wrong passwords, is a lock, not a disabling (ADR-0229 §12).
 func TestDisabled_EachDirectorysFlag_AndAnUnreadableOneIsDisabled(t *testing.T) {
 	for attrs, want := range map[string]bool{
-		"":                                   false,
-		"userAccountControl=512":             false,
-		"userAccountControl=514":             true,
-		"userAccountControl=66050":           true,
-		"userAccountControl=66048":           false,
-		"userAccountControl=x":               true,
-		"pwdAccountLockedTime=000001010000Z": true,
-		"nsAccountLock=TRUE":                 true,
-		"nsAccountLock=false":                false,
+		"":                                     false,
+		"userAccountControl=512":               false,
+		"userAccountControl=514":               true,
+		"userAccountControl=66050":             true,
+		"userAccountControl=66048":             false,
+		"userAccountControl=x":                 true,
+		"pwdAccountLockedTime=000001010000Z":   true,
+		"pwdAccountLockedTime=20261223120000Z": false,
+		"nsAccountLock=TRUE":                   true,
+		"nsAccountLock=false":                  false,
 	} {
 		values := map[string][]string{"cn": {"alice"}}
 		if attrs != "" {
@@ -83,6 +85,9 @@ func TestDisabled_EachDirectorysFlag_AndAnUnreadableOneIsDisabled(t *testing.T) 
 		}
 		if got := disabled(ldap.NewEntry("cn=alice", values)); got != want {
 			t.Fatalf("%q: %v, want %v", attrs, got, want)
+		}
+		if got := locked(ldap.NewEntry("cn=alice", values)); got != (values["pwdAccountLockedTime"] != nil) {
+			t.Fatalf("%q: locked %v", attrs, got)
 		}
 	}
 }
