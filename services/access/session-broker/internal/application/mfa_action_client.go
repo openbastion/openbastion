@@ -3,6 +3,10 @@ package application
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
+
+	"github.com/openbastion/openbastion/services/access/session-broker/internal/domain"
 )
 
 // MFAActionBinding is reconstructed from the verified Gateway identity and the
@@ -41,6 +45,15 @@ type MFAActionClient interface {
 	Start(context.Context, MFAActionBinding) (MFAActionStart, error)
 	Verify(context.Context, MFAActionBinding, MFAActionProof) (MFAActionGrant, error)
 	Consume(context.Context, MFAActionBinding, string) error
+}
+
+// stepUpError keeps what Authentication said of the factor itself, a refusal its caller can correct, and
+// makes anything else an outage. Either way the action does not happen.
+func stepUpError(doing string, err error) error {
+	if errors.Is(err, domain.ErrSecondFactorRefused) || errors.Is(err, domain.ErrSecondFactorRequired) {
+		return fmt.Errorf("%s: %w", doing, err)
+	}
+	return fmt.Errorf("%w: %s: %v", domain.ErrUnavailable, doing, err)
 }
 
 func (s *SessionBrokerService) WithMFAActionClient(client MFAActionClient) *SessionBrokerService {

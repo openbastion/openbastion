@@ -307,6 +307,10 @@ func writeTakeoverError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, domain.ErrNotFound):
 		http.Error(w, "session or takeover request not found", http.StatusNotFound)
+	case errors.Is(err, domain.ErrSecondFactorRefused):
+		http.Error(w, "the second factor was refused", http.StatusForbidden)
+	case errors.Is(err, domain.ErrSecondFactorRequired):
+		http.Error(w, "an eligible second factor is required", http.StatusForbidden)
 	case errors.Is(err, domain.ErrForbidden):
 		http.Error(w, "forbidden", http.StatusForbidden)
 	case errors.Is(err, domain.ErrShadowDisabled):

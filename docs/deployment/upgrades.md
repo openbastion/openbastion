@@ -109,3 +109,9 @@ La migration `009_video_marker_index.sql` crée un index partiel sur `video_reco
 ## ADR-0206 — la durée maximale d'une prise en main, par compte
 
 La migration `015_takeover_max_minutes.sql` ajoute au Vault une colonne avec valeur par défaut (15), sans fenêtre de maintenance. Mettez le Vault à jour **avant** le Session Broker : un nouveau Broker devant un ancien Vault refuse toute prise en main (`503`), faute de connaître la durée maximale. L'observation (ADR-0205) n'est pas touchée. Sans effet tant que la prise en main reste désactivée, ce qui est le défaut.
+
+## ADR-0206 — la prise en main peut être mise en service
+
+- **Rien ne change sans configuration** : elle reste désactivée, et une installation Compose dont le `.env` n'a pas les secrets `TAKEOVER_ATTACH_REDIS_*` démarre comme avant. Pour l'activer : [guide](../administration/session-takeover.md).
+- **`MFA_REQUIRED_ROLES`, `MFA_SECRET_KEY_HEX`, `MFA_PHISHING_RESISTANT_ROLES`, `WEBAUTHN_RP_ID` et `WEBAUTHN_ORIGINS` du `.env` sont maintenant transmises** à Authentication par Compose, qui les ignorait. Si votre `.env` les contient déjà, le second facteur devient exigé dès cette mise à jour : préparez les codes d'enrôlement avant.
+- Un second facteur refusé pendant une demande d'observation ou de prise en main répond `403` avec sa raison, et non plus `503`.

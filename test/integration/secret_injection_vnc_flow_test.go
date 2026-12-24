@@ -124,28 +124,38 @@ func testScreenVaultSecretInjection(t *testing.T, gatewayURL, authnURL string, a
 
 func mfaStepUpToken(t *testing.T, gatewayURL, authnURL string, admin *http.Client, username, password string) (string, string, int64) {
 	t.Helper()
+	return enrollSecondFactor(t, gatewayURL, username, password, func() string {
+		raw, _ := json.Marshal(map[string]string{"source": "local", "loginName": username})
+		req, err := http.NewRequest(http.MethodPost, authnURL+"/auth/v1/mfa/enrollment-codes", bytes.NewReader(raw))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := admin.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var issued map[string]any
+		_ = json.NewDecoder(resp.Body).Decode(&issued)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK || issued["enrollmentCode"] == nil {
+			t.Fatalf("issue TOTP enrollment code: %d %#v", resp.StatusCode, issued)
+		}
+		return issued["enrollmentCode"].(string)
+	})
+}
+
+// enrollSecondFactor signs a user in for the first time: password, enrollment under the code that
+// issueCode draws as an administrator would, first TOTP code. It returns the token, the TOTP secret
+// and the step of the code that was spent.
+func enrollSecondFactor(t *testing.T, gatewayURL, username, password string, issueCode func() string) (string, string, int64) {
+	t.Helper()
 	status, login := postJSONTo(t, gatewayURL+"/auth/login", map[string]string{"username": username, "password": password})
 	if status != http.StatusUnauthorized || login["mfa"] != "enrollment_required" || login["challenge"] == nil {
 		t.Fatalf("MFA enrollment challenge: %d %#v", status, login)
 	}
 	loginChallenge := login["challenge"].(string)
-	raw, _ := json.Marshal(map[string]string{"source": "local", "loginName": username})
-	req, err := http.NewRequest(http.MethodPost, authnURL+"/auth/v1/mfa/enrollment-codes", bytes.NewReader(raw))
-	if err != nil {
-		t.Fatal(err)
-	}
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := admin.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var issued map[string]any
-	_ = json.NewDecoder(resp.Body).Decode(&issued)
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusOK || issued["enrollmentCode"] == nil {
-		t.Fatalf("issue TOTP enrollment code: %d %#v", resp.StatusCode, issued)
-	}
-	status, enrolled := postJSONTo(t, gatewayURL+"/auth/mfa/enroll", map[string]string{"challenge": loginChallenge, "enrollmentCode": issued["enrollmentCode"].(string), "factor": "totp"})
+	status, enrolled := postJSONTo(t, gatewayURL+"/auth/mfa/enroll", map[string]string{"challenge": loginChallenge, "enrollmentCode": issueCode(), "factor": "totp"})
 	if status != http.StatusOK || enrolled["secret"] == nil {
 		t.Fatalf("enroll TOTP: %d %#v", status, enrolled)
 	}
