@@ -91,7 +91,7 @@ func TestTakeover_IsAskedBehindItsOwnSecondFactor_OverMutualTLS(t *testing.T) {
 
 	api := screenAPI{t: t, url: gateway.baseURL}
 	if status, raw := api.call(holderToken, http.MethodPut, "/vault/accounts/"+accountID+"/shadow-policy",
-		map[string]any{"enabled": true, "consentRequired": true, "defaultDurationMinutes": 5}); status != http.StatusOK {
+		map[string]any{"enabled": true, "consentRequired": true, "defaultDurationMinutes": 5, "takeoverMaxMinutes": 5}); status != http.StatusOK {
 		t.Fatalf("policy of the account: %d %s", status, raw)
 	}
 	pin := sha256.Sum256([]byte("a target nobody connects to"))
@@ -142,7 +142,15 @@ func TestTakeover_IsAskedBehindItsOwnSecondFactor_OverMutualTLS(t *testing.T) {
 			t.Fatalf("a proof %s took control: %d %s", what, status, raw)
 		}
 	}
+	// ADR-0206: the account allows 5 minutes. A longer request is refused before the proof is spent.
+	if status, raw := api.call(adminToken, http.MethodPost, "/sessions/"+first+"/takeover-step-up", nil); status != http.StatusOK || !strings.Contains(string(raw), `"max_duration_minutes":5`) {
+		t.Fatalf("the step-up does not say the account's maximum: %d %s", status, raw)
+	}
 	proof := challenge(first, "takeover-step-up")
+	if status, raw := api.call(adminToken, http.MethodPost, "/sessions/"+first+"/takeover-requests", map[string]any{"mode": "shared", "justification": "helping the holder",
+		"ticketReference": "INC-206", "durationMinutes": 6, "mfaProof": map[string]any{"challenge": proof, "factor": "totp", "totp_code": code}}); status != http.StatusBadRequest || requests() != 0 {
+		t.Fatalf("a takeover longer than the account allows: %d %s", status, raw)
+	}
 	status, raw := ask(first, proof, code)
 	if status != http.StatusCreated {
 		t.Fatalf("takeover request: %d %s", status, raw)

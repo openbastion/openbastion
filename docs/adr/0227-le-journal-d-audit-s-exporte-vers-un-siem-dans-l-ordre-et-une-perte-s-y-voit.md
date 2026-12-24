@@ -1,6 +1,6 @@
 # ADR-0227 — Le journal d'audit s'exporte en continu vers un collecteur SIEM, dans l'ordre, et une perte s'y voit
 
-**Statut** `Accepté` · proposé et accepté le 24 décembre 2026 par le propriétaire du projet (« Accepter ADR-0227 »), avec les cinq propositions de fin de document. Aucun incrément commencé.
+**Statut** `Accepté` · proposé et accepté le 24 décembre 2026 par le propriétaire du projet (« Accepter ADR-0227 »), avec les cinq propositions de fin de document. Incréments (a) et (b) livrés le 24 décembre 2026 ; (c) reste à faire.
 
 **Contexte** — GAP-019. Un SOC (l'équipe qui surveille la sécurité) ne reçoit d'OpenBastion que trois alertes par webhook (ADR-0045). Il ne peut pas rapprocher une session privilégiée de ce que voient ses autres outils.
 
@@ -118,3 +118,43 @@ sequenceDiagram
 | Ne rien envoyer des détails, donc ni adresse source ni motif ? | oui pour commencer ; ajouter l'adresse serait une version 2 de la liste, décidée à part |
 | Un mois non livré reste-t-il en base, quitte à dépasser la rétention ? | oui ; sinon une panne longue ferait un trou définitif dans le SIEM |
 | Configuration par l'environnement, sans écran ni API ? | oui ; qui est surveillé ne doit pas pouvoir couper la copie |
+
+**Mise en œuvre — incrément (a) (24 décembre 2026)**
+
+Choix faits en codant, tous renversables :
+
+- **Un quatrième code, `cursor_moved`** : le curseur a changé en base pendant que le service tournait, parce qu'un second processus exporte la même série ou que quelqu'un a écrit la ligne. L'export s'arrête et le dit, sans attendre 15 minutes.
+- **`chain_mismatch` se dit aussitôt**, sans attendre 15 minutes non plus, et même si une autre panne a déjà été écrite. Il faut redémarrer le service pour que l'export reparte, même si la base est réparée. Les battements continuent.
+- **Un battement refusé n'arrête pas les événements**, mais il compte comme une panne : sans lui, une coupure ressemblerait à une nuit calme.
+- **Seul `audit.export_failing` part par le webhook.** `audit.export_recovered` reste dans la chaîne.
+- **Une série arrêtée puis remise reprend où elle en était**, sous le même nom. Si des mois ont été archivés entre-temps au-delà de son curseur, elle s'arrête sur `chain_mismatch` : il faut un autre nom.
+- **L'hôte et le code d'une panne restent dans les détails de l'événement**, que ni l'export ni l'écran `Journal` ne montrent (ADR-0212). Un détournement se voit donc par l'événement, pas par l'adresse : pour celle-ci, il faut la base ou le journal du service. Les montrer demanderait une nouvelle version de la liste blanche.
+- **Une série nouvelle commence par `audit.export_started`**, qui est sa ligne numéro 1, sauf avec `oldest`.
+- **Le certificat client et le jeton sont relus sur disque** : un renouvellement ne demande pas de redémarrage. Avec `http` vers une adresse de bouclage, seul le jeton prouve quelque chose, et il est exigé.
+- **Une troisième métrique**, `openbastion_audit_export_failing`, dit si le dernier passage a échoué.
+
+Vérifié sur processus réels, mTLS et PostgreSQL : collecteur qui répond `401`, `500`, `307` ou `413`, qui perd sa réponse après avoir écrit, qui ne répond plus, éteint, ou signé par une autorité inconnue ; neuf `SIGKILL` répartis avant l'écriture du collecteur, après elle et autour de l'avance du curseur. Aucun trou, et chaque ligne reçue deux fois est identique. Un événement modifié, effacé ou inséré en base arrête l'export juste avant lui. Le mois dû reste en base, puis part après la livraison. 71 mutations : 69 tuées, 2 sans effet possible parce qu'un second contrôle refuse la même configuration.
+
+Mesuré le même jour, dans le conteneur de développement, face à un collecteur factice sur la même machine :
+
+| Mesure | Résultat |
+|---|---|
+| De l'écriture à la livraison (200 événements) | médiane 0,54 s, 95e centile 0,96 s, au plus 1,0 s |
+| Rattrapage de 100 000 événements, démarrage compris | 2,3 s |
+| Écrire un événement, sans puis avec l'export (3 × 1 000) | médianes de 3,2 à 3,6 ms dans les deux cas ; aucun surcoût visible |
+
+Ces durées ne comptent ni réseau ni écriture sur disque du collecteur.
+
+**Mise en œuvre — incrément (b) (24 décembre 2026)**
+
+Choix faits en codant, tous renversables :
+
+- **Avec la base, chaque ligne est comparée champ par champ**, pas seulement par son hash. Sans la clé, rien d'autre ne montre qu'une ligne a été modifiée dans le SIEM en gardant son hash.
+- **Les lignes se lisent dans n'importe quel ordre**, en double, et avec les champs que le SIEM ajoute. Deux lignes différentes sous un même numéro sont un refus.
+- **Les battements comptent** : si l'un annonce une ligne qui n'est pas là, la fin manque. Sans aucun battement, l'outil prévient qu'il ne peut pas le savoir.
+- **Un événement parti de la base n'est accepté que tout au début** des lignes, et seulement si la base commence juste après : c'est la forme d'un archivage. Ces lignes ne sont pas comparées, et un `WARNING` le dit.
+- **L'outil dit `linked`**, jamais « vérifié ». Il ne lit pas les détails des événements : le rôle de base n'en a pas besoin.
+
+Vérifié avec le vrai binaire et PostgreSQL : tous les événements réécrits avec la vraie clé et un nouveau fichier d'ancres sont acceptés par `verify-chain` et refusés par `verify-export`. 40 mutations : 38 tuées, 2 sans effet possible (l'entrée est refusée quand même).
+
+Mesuré dans le conteneur de développement, sur 100 000 lignes : 1,6 à 2,1 s sans la base, 1,5 à 2,4 s avec elle.

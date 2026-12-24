@@ -195,18 +195,21 @@ func (s *InMemoryStore) GetShadowPolicy(ctx context.Context, id string) (domain.
 }
 
 // SetShadowPolicy persists an already validated account-scoped policy.
-func (s *InMemoryStore) SetShadowPolicy(ctx context.Context, id string, policy domain.ShadowPolicy) error {
-	if err := policy.Validate(); err != nil {
-		return err
+func (s *InMemoryStore) SetShadowPolicy(ctx context.Context, id string, policy domain.ShadowPolicy) (domain.ShadowPolicy, error) {
+	if err := policy.ValidateChange(); err != nil {
+		return domain.ShadowPolicy{}, err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	a, ok := s.accounts[id]
 	if !ok || a.DisabledAt != nil || (a.Protocol != "rdp" && a.Protocol != "vnc") {
-		return domain.ErrNotFound
+		return domain.ShadowPolicy{}, domain.ErrNotFound
+	}
+	if policy.TakeoverMaxMinutes == 0 {
+		policy.TakeoverMaxMinutes = a.ShadowPolicy.TakeoverMaxMinutes
 	}
 	a.ShadowPolicy = policy
-	return nil
+	return policy, nil
 }
 
 // SetKerberos is domain.AccountRepository.SetKerberos.

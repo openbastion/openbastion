@@ -761,6 +761,25 @@ CREATE TABLE IF NOT EXISTS alert_outbox (
 CREATE INDEX IF NOT EXISTS idx_alert_outbox_due ON alert_outbox (due_at);
 ```
 
+### Curseur de l'export vers un SIEM (ADR-0227)
+
+`services/recording-audit/audit-service/migrations/008_audit_export_cursor.sql` : jusqu'où chaque série est allée, une ligne par série. Les événements ne sont pas recopiés : `audit_events` est la file. La ligne n'avance que si elle porte encore le numéro que le service y a laissé.
+
+```sql
+CREATE TABLE IF NOT EXISTS audit_export_cursor (
+    name               TEXT PRIMARY KEY,
+    sequence           BIGINT NOT NULL CHECK (sequence >= 0),
+    event_id           TEXT NOT NULL,             -- '' avant le premier événement de la chaîne
+    event_hash         BYTEA,
+    event_hash_version INTEGER NOT NULL,
+    announced_host     TEXT NOT NULL DEFAULT '',  -- l'hôte pour lequel audit.export_started a été écrit
+    active             BOOLEAN NOT NULL DEFAULT TRUE,
+    failing_since      TIMESTAMPTZ,
+    reported_reason    TEXT NOT NULL DEFAULT '',  -- celui d'audit.export_failing, '' s'il n'est pas écrit
+    updated_at         TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+```
+
 ### File de détection et occurrences d’alertes de session (ADR-0117/0122)
 
 `services/recording-audit/audit-service/migrations/005_session_alert_detection_outbox.sql` (migration 005, livrée par la PR #297) sépare le travail de détection de `alert_outbox` (webhooks ADR-0057). La migration 006 `services/recording-audit/audit-service/migrations/006_session_alerts_projection.sql` ajoute la projection et les clés étrangères qui retiennent la preuve source tant que le traitement ou l’acquittement la référence :
@@ -837,6 +856,7 @@ Les tables déjà livrées sont conservées ici comme référence du schéma ré
 | `session_workflow_outbox` | Session Broker | Dispatch durable, loué et idempotent des demandes ordinaires vers Workflow (ADR-0138) |
 | `session_reevaluations` | Session Broker | Échéance, bail et délai de grâce de la réévaluation des sessions ouvertes, et dette d'audit de leur coupure (ADR-0223) |
 | `session_reevaluation_requests` | Session Broker | Changements d'accès signalés, pour ne traiter chacun qu'une fois (ADR-0223 §4) |
+| `audit_export_cursor` | Audit Service | Avancée de chaque série de l'export vers un SIEM (ADR-0227) |
 | `authorization_access_changes`, `authentication_access_changes`, `password_vault_access_changes` | Authorization, Authentication, Password Vault | Outbox des changements à signaler au Session Broker (ADR-0223 §4) |
 | `authentication_audit_owed` | Authentication | Événements d'audit dus pour une désactivation ou un retrait de rôles (ADR-0229 §10) |
 | `directory_resyncs` | Authentication | Échéance de la relecture de chaque annuaire, et échec déjà signalé (ADR-0229 §12) |
@@ -864,6 +884,8 @@ ALTER TABLE privileged_accounts
 ```
 
 `shadow_enabled=false` désactive toute demande Shadow, même si une politique RBAC existe. `shadow_consent_required=true` est le défaut ; `false` n'est accepté que par une configuration explicite administrée et auditée. `shadow_default_duration_minutes` est la durée par défaut, pas un plafond configurable au-delà de 60 minutes. Le plafond dur est 3 600 secondes par session cible.
+
+La migration `015_takeover_max_minutes.sql` ajoute `takeover_max_minutes INTEGER NOT NULL DEFAULT 15`, entre 1 et 15 : la durée maximale d'une prise en main sur ce compte (ADR-0206).
 
 ### Session Broker — demandes et budget cumulatif
 

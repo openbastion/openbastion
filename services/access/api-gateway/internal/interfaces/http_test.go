@@ -1052,4 +1052,11 @@ func TestHandleVaultAccountItem_ShadowPolicyInjectsVerifiedIdentity(t *testing.T
 	if vault.lastPin["actorId"] != "user_admin" || vault.lastPin["enabled"] != true || vault.lastPin["consentRequired"] != true || vault.lastPin["defaultDurationMinutes"] != float64(30) {
 		t.Fatalf("unexpected forwarded policy: %+v", vault.lastPin)
 	}
+	if _, named := vault.lastPin["takeoverMaxMinutes"]; named {
+		t.Fatalf("a maximum the client did not send was forwarded: %+v", vault.lastPin)
+	}
+	rec = send(http.MethodPut, "/vault/accounts/acc1/shadow-policy", `{"enabled":true,"consentRequired":true,"defaultDurationMinutes":30,"takeoverMaxMinutes":0}`)
+	if rec.Code != http.StatusOK || vault.lastPin["takeoverMaxMinutes"] != float64(0) {
+		t.Fatalf("the takeover maximum was not forwarded as sent: %d %+v", rec.Code, vault.lastPin)
+	}
 }

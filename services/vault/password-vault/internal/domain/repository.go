@@ -87,7 +87,8 @@ type AccountRepository interface {
 	// GetShadowPolicy is the runtime-only read port used by Session Broker (ADR-0205).
 	GetShadowPolicy(ctx context.Context, id string) (ShadowPolicy, error)
 	// SetShadowPolicy persists the explicitly administered Shadow policy (ADR-0205).
-	SetShadowPolicy(ctx context.Context, id string, policy ShadowPolicy) error
+	// A zero TakeoverMaxMinutes keeps the stored one; the policy returned is the one stored.
+	SetShadowPolicy(ctx context.Context, id string, policy ShadowPolicy) (ShadowPolicy, error)
 	// SetKerberos sets the Kerberos settings of an RDP account (ADR-0100); nil removes them.
 	SetKerberos(ctx context.Context, id string, settings *KerberosSettings) error
 

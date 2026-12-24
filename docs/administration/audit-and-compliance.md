@@ -85,6 +85,69 @@ L'Audit Service écrit périodiquement une **ancre** — l'identifiant et le has
 - **`AUDIT_ANCHOR_INTERVAL_SECONDS`** — période d'ancrage, **60** par défaut, de 1 à 3600 (hors bornes : refus de démarrer). Une ancre n'est écrite que si la tête a avancé. **Ce qui a été écrit depuis la dernière ancre** peut encore être tronqué sans être vu : la période est la fenêtre d'exposition.
 - Un échec d'écriture d'une ancre n'arrête pas l'audit (les événements restent signés) : une ligne de journal par épisode (« anchoring the head of the chain failed »), puis « works again ».
 
+## Export du journal vers un SIEM (ADR-0227)
+
+**Désactivé par défaut** (le démarrage le dit). Activé, l'Audit Service envoie chaque événement du journal, dans l'ordre, à un collecteur HTTPS : Vector, Fluent Bit, Logstash ou un point d'entrée du SIEM. Aucun détail ne part (ni motif, ni ticket, ni adresse source), et le nom saisi à une connexion refusée est retenu.
+
+- **`AUDIT_EXPORT_URL`** — `https`, ou `http` vers une adresse de bouclage. Seuls le schéma et l'hôte sont écrits au journal du service.
+- **`AUDIT_EXPORT_NAME`** — le nom de la série : 1 à 32 caractères parmi `a-z`, `0-9` et `-`. En changer ouvre une nouvelle série, numérotée à partir de 1.
+- **`AUDIT_EXPORT_START`** — `now` (défaut) ou `oldest` : le plus ancien événement encore en base. Lu seulement à l'ouverture d'une série.
+- **`AUDIT_EXPORT_CERT_FILE` et `AUDIT_EXPORT_KEY_FILE`** (certificat client), ou **`AUDIT_EXPORT_TOKEN_FILE`** (jeton de 16 à 4096 caractères, envoyé en `Authorization: Bearer`). L'un des deux est exigé, les deux sont possibles. Ils sont relus sur disque : un renouvellement ne demande pas de redémarrage.
+- **`AUDIT_EXPORT_CA_FILE`** — facultatif : l'autorité du collecteur. Sans lui, celles du système.
+- **Tout ou rien** : une configuration partielle, mal formée ou sans `DATABASE_URL` est un refus de démarrer.
+
+**Réglez le collecteur pour ne répondre `2xx` qu'après avoir écrit.** Ce qu'il acquitte puis perd n'est pas renvoyé ; le trou se voit, il ne se répare pas seul.
+
+Chaque requête porte des lignes JSON (`application/x-ndjson`) : 500 événements et 1 Mio au plus.
+
+```json
+{"schemaVersion":1,"kind":"event","export":"siem","sequence":42,"id":"evt_…","at":"2026-12-24T09:00:00Z","actorId":"usr_…","action":"session.connect","result":"success","resourceType":"session","resourceId":"ses_…","resourceWithheld":false,"emitter":"session-broker","hash":"…","previousHash":"…"}
+{"schemaVersion":1,"kind":"heartbeat","export":"siem","lastSequence":42,"lastHash":"…","at":"2026-12-24T09:01:00Z","pending":0}
+```
+
+Ce que le SIEM doit surveiller, par `export` :
+
+- **un numéro absent** dans la suite des `sequence`, ou un `previousHash` différent du `hash` de la ligne d'avant : une ligne a été perdue ou effacée ;
+- **un même numéro avec un autre `hash`** : une réécriture, ou une base rendue à une sauvegarde plus ancienne ;
+- **aucun `heartbeat` depuis quelques minutes** : l'export est arrêté ou coupé. Il en part un toutes les 60 secondes ;
+- **`audit.export_stopped`**, ou un `audit.export_started` que personne n'attendait : il est écrit à l'ouverture et à chaque changement d'hôte. L'hôte et le code d'une panne sont dans la chaîne (`audit_events.details`) et dans le journal du service ; ni l'écran `Journal` ni le SIEM ne les reçoivent.
+
+Une ligne peut arriver deux fois, toujours identique : dédoublonnez sur `export` et `sequence`.
+
+| Ce qui arrive | Ce que vous voyez |
+|---|---|
+| Le collecteur ne répond pas, ou répond autre chose que `2xx` | Les événements s'écrivent ; « the export stopped » une fois par épisode ; nouvel essai après 1 s, puis deux fois plus tard à chaque fois, 60 s au plus. Après 15 minutes, `audit.export_failing` (`unreachable` ou `refused`) dans la chaîne et par le webhook d'alerte |
+| Le collecteur répond `413` | Le lot est coupé en deux, puis regrossit |
+| Un événement en base ne se vérifie pas | L'export s'arrête juste avant lui : `audit.export_failing` (`chain_mismatch`) aussitôt. Il ne repart qu'au redémarrage |
+| Le curseur a été changé en base | `audit.export_failing` (`cursor_moved`) aussitôt |
+| Un mois à archiver n'est pas encore livré | « refused: … not yet delivered to the export » : il reste en base |
+
+**Un collecteur mort fait grossir la base** au-delà de la rétention voulue. Réparez-le, ou retirez la configuration : `audit.export_stopped` est alors écrit dans la chaîne, et l'archivage reprend.
+
+### Vérifier ce que le SIEM a gardé
+
+Depuis une autre machine que celle de l'Audit Service, sans la clé de chaîne. Exportez du SIEM les lignes telles qu'elles ont été reçues, une par ligne, battements compris :
+
+```sh
+audit-service verify-export --file /copie/siem.ndjson
+DATABASE_URL=… audit-service verify-export --file /copie/siem.ndjson   # et la base, en lecture seule
+```
+
+- L'ordre et les doublons ne comptent pas, ni les champs ajoutés par le SIEM. `--file -` lit l'entrée standard ; `--export <nom>` ne garde qu'une série.
+- **Sans la base**, il trouve une ligne absente, deux lignes différentes sous un même numéro et un lien rompu. Une ligne modifiée qui garde son `hash` ne se voit pas.
+- **Avec `DATABASE_URL`**, chaque ligne est comparée à l'événement en base : une ligne modifiée se voit, et un passé réécrit aussi, même avec la vraie clé. Un rôle limité à ces colonnes suffit :
+
+```sql
+GRANT SELECT (seq, id, ts, actor_id, action, resource_type, resource_id, success, prev_hash, hash, emitter) ON audit_events TO auditeur;
+```
+
+- Un désaccord est une erreur (code de sortie 1) qui nomme les lignes, 20 au plus, puis compte les autres.
+- **Lisez les `WARNING`** : début absent, aucun battement (la fin peut manquer), ou lignes non comparées parce que leurs mois sont archivés. Pour ces mois, utilisez `verify-archive` ou `verify-checkpoints`.
+- **Lisez la date du dernier battement** : si l'export a été coupé, ou si la fin et ses battements ont été retirés ensemble, seuls cette date et le nombre d'événements plus récents en base le montrent.
+- L'outil dit `linked`, jamais « chaîne vérifiée » : recalculer les hash demande la clé (`verify-chain`).
+
+Trois jauges sur `/metrics` : `openbastion_audit_export_pending_events`, `openbastion_audit_export_lag_seconds` et `openbastion_audit_export_failing`.
+
 ## Points de contrôle signés, hors de l'hôte (ADR-0230)
 
 **Désactivés par défaut** (le démarrage le dit). Sans eux, qui écrit à la fois dans la base et dans le fichier d'ancres peut couper la fin des deux sans être vu, et sans la clé. Activés, l'Audit Service fait signer la tête de la chaîne par Transit (Ed25519) et la dépose, numérotée et liée au point précédent, dans un bucket dont rien ne s'efface avant l'échéance. **Mettez ce bucket sur une autre machine** : sur le même hôte, il n'arrête pas qui tient cet hôte.

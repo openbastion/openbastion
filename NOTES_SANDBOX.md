@@ -8091,6 +8091,14 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Écarts avec l'analyse** : un curseur au lieu d'une outbox, pas de route `/audit/sinks`, ni CEF ni OCSF.
 - **Les cinq propositions** de fin d'ADR sont retenues. Suite : incrément (a).
 
+## 24 décembre 2026 — Le journal d'audit part vers un SIEM (ADR-0227 incrément (a))
+
+- **Livré, désactivé par défaut** : curseur `audit_export_cursor` (migration 008), lots NDJSON en HTTPS, événements vérifiés avant l'envoi, reprise aux mêmes octets, battement toutes les 60 s, archivage qui attend la livraison, quatre actions `audit.export_*`, alerte par le webhook d'ADR-0045, trois métriques. Aucune dépendance nouvelle : `pkg/webhook` gagne TLS, jeton et type de contenu.
+- **Prouvé** : tests unitaires, et quatre parcours sur processus réels en mTLS avec PostgreSQL (`audit_export_flow_test.go`) : huit pannes du collecteur, neuf `SIGKILL`, base réécrite, mois retenu. 71 mutations : 69 tuées, 2 sans effet possible (un second contrôle refuse la même configuration).
+- **Mesuré** (collecteur factice, même machine) : livraison en 0,54 s (médiane), 1,0 s au plus ; 100 000 événements rattrapés en 2,3 s ; aucun surcoût visible sur l'écriture.
+- **Choix renversables** : code `cursor_moved` en plus des trois de l'ADR ; `chain_mismatch` dit aussitôt ; la reprise après un arrêt n'est pas poussée par le webhook.
+- **Limites** : l'hôte et le code de panne ne se lisent ni à l'écran `Journal` ni dans le SIEM ; aucun collecteur réel éprouvé (incrément (c)) ; rien ne compare encore le SIEM à la base (incrément (b)).
+
 ## 24 décembre 2026 — La relecture dit qui a saisi (ADR-0206 incrément (c))
 
 - **Livré** : `GET /sessions/{id}/recording/video/authors`, panneau `Auteurs des saisies` sous la relecture, export CSV.
@@ -8099,6 +8107,21 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Prouvé** : 43 mutations ; 9 n'ont été tuées qu'après un test ajouté ou resserré, une ne changeait rien et le code redondant est parti ; `-race` propre sur le Video Recorder et la Gateway ; 625 tests de l'Admin UI.
 - **Choix renversables** : plages calculées à la lecture ; 1 000 plages affichées au plus, 20 000 exportées ; CSV côté navigateur, avec les identifiants et non les noms.
 - **Limites** : heure des entrées (base) et des images (proxy) différentes ; l'export n'a pas d'événement d'audit à lui ; aucun parcours avec un vrai serveur RDP ou VNC (incrément (e)). Les quatre drapeaux restent désactivés.
+
+## 24 décembre 2026 — Une prise en main plus courte selon le compte (ADR-0206 incrément (d))
+
+- **Livré** : `takeoverMaxMinutes` (1 à 15, 15 par défaut) dans la politique `shadow-policy` du compte, migration Vault 015. Une demande plus longue est refusée (`400`) sans consommer la preuve MFA ; sans durée, elle vaut le maximum du compte ; une politique abaissée avant l'ouverture raccourcit la prise en main. L'Admin UI propose le maximum du compte et laisse choisir moins ; elle envoyait toujours 15.
+- **Prouvé** : parcours sur vrais processus et PostgreSQL (`takeover_step_up_test.go` : 6 minutes refusées sur un compte à 5, puis la même preuve sert) ; 33 mutations, toutes tuées, dont une après un test ajouté ; une 34e a montré un contrôle redondant, retiré. Les tests ont été écrits avec le code, pas avant : les mutations tiennent lieu de rouge.
+- **Choix renversables** : le champ à côté de la politique d'observation ; refuser plutôt que raccourcir en silence ; absent du `PUT`, il garde sa valeur, pour qu'un ancien client ne la relève pas.
+- **Limites** : l'abaisser n'écourte pas une prise en main déjà ouverte ; il se règle par l'API seulement, comme le reste de cette politique ; aucun parcours avec un vrai serveur RDP ou VNC (incrément (e)). Les quatre drapeaux restent désactivés.
+
+## 24 décembre 2026 — Ce que le SIEM a gardé se vérifie hors ligne (ADR-0227 incrément (b))
+
+- **Livré** : `audit-service verify-export`, sans la clé de chaîne. Il vérifie les numéros, les liens et les battements des lignes rendues par le SIEM ; avec `DATABASE_URL`, il compare chaque ligne à la base, champ par champ, en lecture seule.
+- **Prouvé** avec le vrai binaire, un vrai Audit Service et PostgreSQL : tous les événements réécrits avec la vraie clé sont acceptés par `verify-chain` et refusés par `verify-export`, avec un rôle qui ne peut pas lire les détails. 40 mutations : 38 tuées, 2 sans effet possible.
+- **Mesuré** : 100 000 lignes en 1,6 à 2,1 s sans la base, 1,5 à 2,4 s avec elle.
+- **Choix renversables** : comparer tous les champs et pas seulement le hash ; accepter un début absent de la base s'il a la forme d'un archivage, avec un `WARNING`.
+- **Limites** : rien ne lance l'outil seul ; les mois archivés ne sont pas comparés ; aucun vrai SIEM n'a rendu ces lignes (incrément (c)).
 
 ## 24 décembre 2026 — La restauration vidéo exercée en laboratoire (ADR-0221, issue #595)
 

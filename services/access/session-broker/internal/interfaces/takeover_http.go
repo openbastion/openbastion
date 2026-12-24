@@ -14,7 +14,7 @@ import (
 )
 
 type TakeoverApplication interface {
-	StartStepUp(ctx context.Context, actorID string, actorRoles []string, sessionID string) (application.MFAActionStart, error)
+	StartStepUp(ctx context.Context, actorID string, actorRoles []string, sessionID string) (application.MFAActionStart, int, error)
 	Request(ctx context.Context, input application.TakeoverRequestInput) (*domain.TakeoverRequest, error)
 	Decide(ctx context.Context, actorID, sessionID, requestID, decision string) (bool, error)
 	Restore(ctx context.Context, actorID, sessionID, requestID string) (bool, error)
@@ -49,6 +49,8 @@ type takeoverStepUpResponse struct {
 	ExpiresIn int             `json:"expires_in"`
 	Factors   []string        `json:"factors"`
 	WebAuthn  json.RawMessage `json:"webauthn,omitempty"`
+	// MaxDurationMinutes is what the account allows (ADR-0206).
+	MaxDurationMinutes int `json:"max_duration_minutes"`
 }
 
 type takeoverResponse struct {
@@ -97,7 +99,7 @@ func (s *HTTPServer) handleTakeoverStepUp(w http.ResponseWriter, r *http.Request
 		http.Error(w, "invalid takeover step-up request", http.StatusBadRequest)
 		return
 	}
-	challenge, err := s.takeover.StartStepUp(r.Context(), body.CallerID, body.ActorRoles, sessionID)
+	challenge, maxMinutes, err := s.takeover.StartStepUp(r.Context(), body.CallerID, body.ActorRoles, sessionID)
 	if err != nil {
 		log.Printf("session-broker: takeover step-up failed for session %q: %v", sessionID, err)
 		writeTakeoverError(w, err)
@@ -107,7 +109,7 @@ func (s *HTTPServer) handleTakeoverStepUp(w http.ResponseWriter, r *http.Request
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(takeoverStepUpResponse{
 		Challenge: challenge.Challenge, ExpiresIn: challenge.ExpiresIn,
-		Factors: challenge.Factors, WebAuthn: challenge.WebAuthn,
+		Factors: challenge.Factors, WebAuthn: challenge.WebAuthn, MaxDurationMinutes: maxMinutes,
 	})
 }
 
@@ -309,6 +311,8 @@ func writeTakeoverError(w http.ResponseWriter, err error) {
 		http.Error(w, "forbidden", http.StatusForbidden)
 	case errors.Is(err, domain.ErrShadowDisabled):
 		http.Error(w, "takeover is disabled", http.StatusForbidden)
+	case errors.Is(err, domain.ErrTakeoverTooLong):
+		http.Error(w, "takeover longer than the account allows", http.StatusBadRequest)
 	case errors.Is(err, domain.ErrUnsupportedProtocol), errors.Is(err, domain.ErrInvalidTakeoverRequest):
 		http.Error(w, "invalid takeover request", http.StatusBadRequest)
 	case errors.Is(err, domain.ErrConflict), errors.Is(err, domain.ErrTakeoverConflict):

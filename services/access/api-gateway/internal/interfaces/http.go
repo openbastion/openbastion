@@ -2505,6 +2505,7 @@ func (g *GatewayServer) handleVaultAccountItem(w http.ResponseWriter, r *http.Re
 				Enabled                *bool `json:"enabled"`
 				ConsentRequired        *bool `json:"consentRequired"`
 				DefaultDurationMinutes *int  `json:"defaultDurationMinutes"`
+				TakeoverMaxMinutes     *int  `json:"takeoverMaxMinutes"`
 			}
 			dec := json.NewDecoder(io.LimitReader(r.Body, 16<<10))
 			dec.DisallowUnknownFields()
@@ -2512,7 +2513,11 @@ func (g *GatewayServer) handleVaultAccountItem(w http.ResponseWriter, r *http.Re
 				http.Error(w, "the body requires enabled, consentRequired and defaultDurationMinutes", http.StatusBadRequest)
 				return
 			}
-			g.forwardJSON(w, r.Context(), http.MethodPut, g.vaultURL+"/vault/v1/accounts/"+neturl.PathEscape(accountID)+"/shadow-policy", map[string]any{"enabled": *body.Enabled, "consentRequired": *body.ConsentRequired, "defaultDurationMinutes": *body.DefaultDurationMinutes, "actorRoles": id.Roles, "actorId": id.UserID})
+			policy := map[string]any{"enabled": *body.Enabled, "consentRequired": *body.ConsentRequired, "defaultDurationMinutes": *body.DefaultDurationMinutes, "actorRoles": id.Roles, "actorId": id.UserID}
+			if body.TakeoverMaxMinutes != nil { // absent: the Vault keeps the stored value (ADR-0206)
+				policy["takeoverMaxMinutes"] = *body.TakeoverMaxMinutes
+			}
+			g.forwardJSON(w, r.Context(), http.MethodPut, g.vaultURL+"/vault/v1/accounts/"+neturl.PathEscape(accountID)+"/shadow-policy", policy)
 		default:
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		}

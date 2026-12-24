@@ -100,11 +100,12 @@ func TestUserAdministration_ThroughThePublicAPI_OverMutualTLS(t *testing.T) {
 	// The CLI makes the first administrators (§11); boss enrolls, and proves with codes of steps not used.
 	cli("boss-pass-long\n", "user", "create", "-authn", authnURL, "-username", boss, "-roles", adm)
 	cli("peer-pass-long\n", "user", "create", "-authn", authnURL, "-username", peer, "-roles", adm)
-	step := time.Now().Unix()/30 - 1
+	step := int64(0)
 	secret := ""
 	nextCode := func() string {
 		t.Helper()
-		waitForTOTPStep(t, step-1) // a code is accepted one step early
+		step = max(step, time.Now().Unix()/30) // never a step that may end before it is used
+		waitForTOTPStep(t, step-1)             // a code is accepted one step early
 		c := totpCode(t, secret, time.Unix(step*30+1, 0))
 		step++
 		return c

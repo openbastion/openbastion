@@ -19,6 +19,7 @@ type InMemoryStore struct {
 	detectionOutbox      map[string]domain.AlertDetectionItem
 	sessionAlerts        map[string]domain.SessionAlert
 	recordingCheckpoints map[string]recordingCheckpointReceipt
+	exports              []domain.ExportCursor // ADR-0227
 }
 
 func NewInMemoryStore() *InMemoryStore { return &InMemoryStore{} }

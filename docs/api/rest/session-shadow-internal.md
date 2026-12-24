@@ -115,11 +115,12 @@ Réutiliser le contrat action-step-up existant (`/auth/v1/internal/action-step-u
   "enabled": false,
   "consent_required": true,
   "default_duration_minutes": 30,
-  "max_duration_minutes": 60
+  "max_duration_minutes": 60,
+  "takeover_max_minutes": 15
 }
 ```
 
-Le Vault possède la politique de compte. L'administrateur la lit et la modifie via `GET/PUT /vault/v1/accounts/{account_id}/shadow-policy` via Gateway, sous `vault:account-admin:{account_id}` et l’action `vault:account:shadow-policy` ; GET est Gateway-only et le Vault émet `vault.shadow_policy_set` avant persistance lors d’un PUT. Le Broker reste l'autorité sur le droit d'observer et le cycle de vie. Politique absente = valeurs strictes (`enabled=false`, `consent_required=true`, `default_duration_minutes=30`, plafond 60). Toute durée invalide ou supérieure à 60 est une erreur de dépendance et bloque la demande.
+Le Vault possède la politique de compte. L'administrateur la lit et la modifie via `GET/PUT /vault/v1/accounts/{account_id}/shadow-policy` via Gateway, sous `vault:account-admin:{account_id}` et l’action `vault:account:shadow-policy` ; GET est Gateway-only et le Vault émet `vault.shadow_policy_set` avant persistance lors d’un PUT. Le Broker reste l'autorité sur le droit d'observer et le cycle de vie. Politique absente = valeurs strictes (`enabled=false`, `consent_required=true`, `default_duration_minutes=30`, plafond 60). Toute durée invalide ou supérieure à 60 est une erreur de dépendance et bloque la demande. `takeover_max_minutes` (1 à 15, ADR-0206) borne une prise en main ; absent, il bloque toute prise en main sans gêner l'observation.
 
 ### RDP/VNC Proxy
 
