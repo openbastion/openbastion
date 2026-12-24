@@ -63,8 +63,8 @@ env:
   NODE_VERSION: "24.21.0"
   GOPROXY: "https://proxy.golang.org|direct"
   # Immutable digests emitted by iso-windows profile builds; provenance is checked before pull.
-  KERBEROS_IMAGE: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:83714658893a1afdc2ed9e2ee7fbb81cce0c4e89243608f1fcbdb7adf71a9748
-  RDSH_IMAGE: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:fad1418451bc39a62669f4c27e6ebe729b04dff129f9d7bb1f65f1398cb546d2
+  KERBEROS_IMAGE: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:06203480aab86c8121df89833fd79445713154478d3448ab74881d43921e8ef5
+  RDSH_IMAGE: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:196b09ad2d3206c8f365824bc00ff445b6e97eeda857cb43bc0c5ea1743480e4
 jobs:
   validate:
     name: Validate immutable Windows image reference
@@ -81,9 +81,9 @@ jobs:
       - name: Validate the immutable image reference and OEM bootstrap provenance before any image is pulled
         id: image_refs
         env:
-          IMAGE_REF_2019: ghcr.io/openbastion/iso-windows/windows-server-2019@sha256:fbb689f06633c955fccafb62c247c9ba9bc188ddb1485394d27f6384b07662ba
-          IMAGE_REF_2022: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:37b5ba8a387adf0bab7fd492deaa292223515372dc0f69fa6eee1f2e643b166e
-          IMAGE_REF_2022_FR: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:0b2455fd4a1a833ad22e1d83706adcc8e581cbc7d2ec263670ac910c0b0833b6
+          IMAGE_REF_2019: ghcr.io/openbastion/iso-windows/windows-server-2019@sha256:b6f36840f8e1b7329e6c6c76a1d12395591712059cf52e870a18c4da4a988871
+          IMAGE_REF_2022: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:284c6196978151e94d83a9a4bf7c13955f1063f684de0348a07e853e01662e76
+          IMAGE_REF_2022_FR: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:d219e50c43de15b86825f2b28b3aede742778b68b0279a4768ef239723eef075
           KERBEROS_IMAGE: ${{ env.KERBEROS_IMAGE }}
           RDSH_IMAGE: ${{ env.RDSH_IMAGE }}
         run: |
@@ -106,27 +106,27 @@ jobs:
             depth: 16
             session: none
             keyboard: en-US
-            image: ghcr.io/openbastion/iso-windows/windows-server-2019@sha256:fbb689f06633c955fccafb62c247c9ba9bc188ddb1485394d27f6384b07662ba
+            image: ghcr.io/openbastion/iso-windows/windows-server-2019@sha256:b6f36840f8e1b7329e6c6c76a1d12395591712059cf52e870a18c4da4a988871
           - version: "2022"
             depth: 16
             session: none
             keyboard: en-US
-            image: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:37b5ba8a387adf0bab7fd492deaa292223515372dc0f69fa6eee1f2e643b166e
+            image: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:284c6196978151e94d83a9a4bf7c13955f1063f684de0348a07e853e01662e76
           - version: "2022"
             depth: 32
             session: none
             keyboard: en-US
-            image: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:37b5ba8a387adf0bab7fd492deaa292223515372dc0f69fa6eee1f2e643b166e
+            image: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:284c6196978151e94d83a9a4bf7c13955f1063f684de0348a07e853e01662e76
           - version: "2022"
             depth: 16
             session: none
             keyboard: fr-FR
-            image: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:0b2455fd4a1a833ad22e1d83706adcc8e581cbc7d2ec263670ac910c0b0833b6
+            image: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:d219e50c43de15b86825f2b28b3aede742778b68b0279a4768ef239723eef075
           - version: "2022"
             depth: 16
             session: console
             keyboard: en-US
-            image: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:37b5ba8a387adf0bab7fd492deaa292223515372dc0f69fa6eee1f2e643b166e
+            image: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:284c6196978151e94d83a9a4bf7c13955f1063f684de0348a07e853e01662e76
     name: RDP against preinstalled Windows Server ${{ matrix.version }} (${{ matrix.depth }} bpp, session ${{ matrix.session }}, ${{ matrix.keyboard }}) service
     runs-on: ubuntu-24.04
     timeout-minutes: 150
