@@ -1,5 +1,28 @@
 # Notes sur les contraintes de cet environnement de build
 
+## 2026-12-24 — L'index des ADR est vérifié par `make adr-index-check`
+
+Les deux index de `docs/adr/README.md` sont tenus à la main, et ils dérivaient : la
+PR #449 les avait remis d'aplomb le 10 décembre, et `main` comptait de nouveau
+11 écarts (ADR-0218 dans aucune catégorie, cinq compteurs faux, deux « 9 » en
+section 8, une catégorie de l'index numérique écrite avec une autre apostrophe).
+
+- `scripts/check-adr-index.py` (Python 3, bibliothèque standard) compare les index
+  aux fichiers `NNNN-*.md` : chaque ADR rangé une seule fois, liens exacts, tableau
+  des catégories égal aux sections et compteurs égaux aux lignes, « Ordre » de 1 à n,
+  index numérique trié, complet et de même catégorie que la section, aucune ligne
+  égarée d'un index dans l'autre.
+- `scripts/test-check-adr-index.py` l'éprouve : l'index réel passe, 13 écarts
+  introduits un à un dans une copie sont refusés avec leur message. Contre-épreuve :
+  chacune des huit conditions du contrôle, neutralisée à tour de rôle, fait échouer le banc.
+- `make adr-index-check` lance les deux ; la CI le lance dans le job Documentation
+  (doc seule) et dans Containers (sinon), comme `make license-check`.
+- Index corrigé dans le même commit : ADR-0218 en « Enregistrement et relecture »,
+  avant ADR-0219, qui le cite ; compteurs et ordres recomptés.
+
+Validation : `make adr-index-check`, `make help-check` (55 cibles) et
+`make agent-tooling-test` passent.
+
 ## 2026-12-20 — Le schéma d'architecture globale boucle, discrètement
 
 À la demande du propriétaire, l'animation de `architecture-globale.svg` tourne en

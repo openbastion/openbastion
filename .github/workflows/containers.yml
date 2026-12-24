@@ -41,6 +41,8 @@ jobs:
           tar -xzf "$RUNNER_TEMP/trivy.tgz" -C "$RUNNER_TEMP" trivy
       - name: Validate project licence metadata and notices
         run: make license-check
+      - name: ADR index consistent with docs/adr
+        run: make adr-index-check
       - name: Install pinned CycloneDX JSON Schema validator
         run: |
           python3 -m pip install --disable-pip-version-check --no-input --target "$RUNNER_TEMP/cyclonedx-python" -r scripts/requirements-cyclonedx-schema.txt
