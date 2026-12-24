@@ -8223,6 +8223,13 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Choix renversables** : un seul réglage pour trois composants ; les secrets Redis ne sont pas exigés tant que la fonction est éteinte.
 - **Limites** : en local, l'image PostgreSQL est construite sans la mise à jour Debian (`deb.debian.org` refusé par ce réseau) ; la CI joue la vraie. La pile Compose est éprouvée en VNC sur une cible simulée ; les cibles réelles le sont par l'incrément (e). La politique du compte se règle par l'API seulement.
 
+## 24 décembre 2026 — Une identité écrite autrement par le client n'est plus suivie
+
+- **Faille corrigée** : la Gateway écrasait `requestedBy`, `actorRoles` et `createdBy` à l'orthographe exacte. `encoding/json` lit sans tenir compte de la casse et la dernière clé gagne : `actorroles` l'emportait. Une personne connectée sans aucun droit pouvait créer une politique, enregistrer un compte ou ouvrir une session au nom d'une autre.
+- **Correctif** : `bodyWithIdentity` retire tout champ que le service derrière pourrait lire comme l'un de ceux-là, puis pose l'identité vérifiée. Les trois routes qui recopient le corps du client y passent.
+- **Prouvé** (`identity_injection_flow_test.go`) sur vrais processus : sept orthographes sur trois routes, toutes refusées ; sans le correctif, le test échoue.
+- **À savoir** : l'audit ne permet pas d'écarter après coup un usage de la faille, l'identité écrite pouvant être fausse. Que contrôler : `docs/deployment/upgrades.md`.
+
 ## 24 décembre 2026 — La création d'une politique est auditée et n'enferme plus son auteur (ADR-0225 incrément (a))
 
 - **Livré** : `authz.policy_created` à chaque création et à chaque refus faute de droit ; `409` pour un `deny` qui retirerait à son auteur le droit de créer des politiques ; `400` pour un effet inconnu (c'était un `503`) et pour un texte que l'audit refuserait ; un refus ne nomme plus la politique. Migration Authorization 005. Aucune dépendance.

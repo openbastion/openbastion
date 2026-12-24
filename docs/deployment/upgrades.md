@@ -115,3 +115,11 @@ La migration `015_takeover_max_minutes.sql` ajoute au Vault une colonne avec val
 - **Rien ne change sans configuration** : elle reste désactivée, et une installation Compose dont le `.env` n'a pas les secrets `TAKEOVER_ATTACH_REDIS_*` démarre comme avant. Pour l'activer : [guide](../administration/session-takeover.md).
 - **`MFA_REQUIRED_ROLES`, `MFA_SECRET_KEY_HEX`, `MFA_PHISHING_RESISTANT_ROLES`, `WEBAUTHN_RP_ID` et `WEBAUTHN_ORIGINS` du `.env` sont maintenant transmises** à Authentication par Compose, qui les ignorait. Si votre `.env` les contient déjà, le second facteur devient exigé dès cette mise à jour : préparez les codes d'enrôlement avant.
 - Un second facteur refusé pendant une demande d'observation ou de prise en main répond `403` avec sa raison, et non plus `503`.
+
+## API Gateway — un corps de requête pouvait porter une fausse identité
+
+**Mettez l'API Gateway à jour sans attendre.** La Gateway remplace les champs d'identité d'un corps par ceux du jeton, mais elle ne reconnaissait que leur écriture exacte. Un client pouvait écrire `actorroles` au lieu de `actorRoles`, et le service derrière suivait sa valeur. **Toute personne connectée** pouvait ainsi créer une politique (`POST /policies`), enregistrer un compte à privilèges (`POST /vault/accounts`), ou ouvrir une session avec les rôles et l'identité d'une autre (`POST /sessions`). Toutes les versions d'avant ce correctif sont concernées. Il faut un jeton valide : une personne non connectée ne pouvait rien.
+
+- Rien à configurer, et aucun autre service à mettre à jour.
+- **Contrôlez ce qui a été créé** : politiques et comptes que personne ne reconnaît, sessions que la personne nommée n'a pas demandées. Le champ `createdBy` d'une politique et le demandeur d'une session pouvaient être faux : ne vous y fiez pas pour écarter un doute.
+- Un corps qui n'est pas un objet JSON (`null`) est maintenant refusé en `400` sur ces trois routes.
