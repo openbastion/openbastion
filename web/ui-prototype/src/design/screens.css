@@ -619,3 +619,265 @@
   font-size: 0.8rem;
   color: var(--muted);
 }
+
+/* ---------- 10 · Vue d'ensemble ---------- */
+.kpi-grid {
+  display: grid;
+  gap: 0.8rem;
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+}
+
+.kpi-card {
+  display: grid;
+  gap: 0.2rem;
+  align-content: start;
+}
+
+.kpi-card__label {
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.kpi-card__value {
+  font-family: var(--font-display);
+  font-size: 1.9rem;
+  font-weight: 650;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+
+.kpi-card__sub {
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.chart {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.chart svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.4rem;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  color: var(--muted);
+}
+
+.chart-legend__peak {
+  color: var(--ink-2);
+}
+
+.meter-list {
+  display: grid;
+  gap: 0.85rem;
+}
+
+.meter-row {
+  display: grid;
+  gap: 0.3rem;
+  font-size: 0.82rem;
+}
+
+/* ---------- 11 · Inventaire / audit : tables larges ---------- */
+.table--wide {
+  min-width: 1040px;
+}
+
+/* ---------- 12 · Utilisateurs & groupes ---------- */
+.table tbody tr[aria-selected="true"] {
+  background: var(--accent-soft);
+}
+
+/* ---------- 13 · Politiques & sécurité ---------- */
+.policy-block-grid {
+  display: grid;
+  gap: 0.8rem;
+  grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr));
+}
+
+.setting-list {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.setting-row {
+  display: grid;
+  gap: 0.1rem;
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid var(--line);
+  font-size: 0.82rem;
+}
+
+.setting-row:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.setting-row dt {
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+
+.setting-row dd {
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.simulator-result {
+  display: grid;
+  gap: 0.6rem;
+  margin-top: 0.9rem;
+  animation: fade-in var(--dur) var(--ease-out);
+}
+
+/* ---------- 15 · Portail — Mes accès ---------- */
+.resume-grid {
+  display: grid;
+  gap: 0.75rem;
+  grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr));
+}
+
+.resume-card {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.85rem 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+}
+
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.chip {
+  padding: 0.36rem 0.75rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--ink-2);
+  font-size: 0.78rem;
+  font-weight: 600;
+  transition: background var(--dur-fast), color var(--dur-fast), border-color var(--dur-fast);
+}
+
+.chip:hover {
+  border-color: var(--accent-line);
+  color: var(--ink);
+}
+
+.chip[aria-pressed="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+
+.resource-grid {
+  display: grid;
+  gap: 0.8rem;
+  grid-template-columns: repeat(auto-fit, minmax(16.5rem, 1fr));
+}
+
+.resource-card {
+  display: grid;
+  gap: 0.65rem;
+  align-content: start;
+  padding: var(--pad-card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.resource-card__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.resource-card__name {
+  font-family: var(--font-display);
+  font-size: 1rem;
+  font-weight: 650;
+  line-height: 1.25;
+}
+
+.resource-card__sub {
+  margin-top: 0.1rem;
+  font-size: 0.76rem;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.resource-card__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.7rem;
+  font-size: 0.76rem;
+  color: var(--muted);
+}
+
+.tag-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+
+.tag {
+  padding: 0.1rem 0.45rem;
+  border-radius: var(--radius-xs);
+  background: var(--surface-3);
+  color: var(--ink-2);
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+}
+
+/* ---------- 16 · Profil & WebAuthn ---------- */
+.step-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-bottom: 0.9rem;
+}
+
+.step-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.34rem 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 0.76rem;
+  font-weight: 600;
+}
+
+.step-item[aria-current="step"] {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.step-item__num {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+}

@@ -20,11 +20,6 @@ html {
 body {
   margin: 0;
   background-color: var(--bg);
-  background-image:
-    radial-gradient(1200px 600px at 85% -10%, var(--accent-soft), transparent 62%),
-    radial-gradient(circle at 1px 1px, var(--dot) 1px, transparent 0);
-  background-size: auto, 22px 22px;
-  background-attachment: fixed;
   color: var(--ink);
   font-family: var(--font-sans);
   font-size: 15px;

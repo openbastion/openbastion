@@ -118,6 +118,34 @@ export const Spark = (p: IconProps) => (
   <Svg {...p}><path d="M12 3.5 13.8 9l5.5 1.8-5.5 1.8L12 18.2l-1.8-5.6L4.7 10.8 10.2 9z" /></Svg>
 );
 
+export const Dashboard = (p: IconProps) => (
+  <Svg {...p}><rect x="4" y="4" width="7" height="7" rx="1.5" /><rect x="13" y="4" width="7" height="7" rx="1.5" /><rect x="4" y="13" width="7" height="7" rx="1.5" /><rect x="13" y="13" width="7" height="7" rx="1.5" /></Svg>
+);
+
+export const Database = (p: IconProps) => (
+  <Svg {...p}><ellipse cx="12" cy="6" rx="7" ry="2.8" /><path d="M5 6v6c0 1.5 3.1 2.8 7 2.8s7-1.3 7-2.8V6M5 12v6c0 1.5 3.1 2.8 7 2.8s7-1.3 7-2.8v-6" /></Svg>
+);
+
+export const Users = (p: IconProps) => (
+  <Svg {...p}><circle cx="9" cy="8.5" r="3.2" /><path d="M3.5 19.5c0-3 2.5-5 5.5-5s5.5 2 5.5 5" /><circle cx="17" cy="9.5" r="2.4" /><path d="M16 14.7c2.3.2 4.3 1.8 4.5 4.8" /></Svg>
+);
+
+export const Sliders = (p: IconProps) => (
+  <Svg {...p}><path d="M4 7h10M18 7h2M4 12h4M12 12h8M4 17h12M20 17h0" /><circle cx="16" cy="7" r="2" /><circle cx="10" cy="12" r="2" /><circle cx="18" cy="17" r="2" /></Svg>
+);
+
+export const List = (p: IconProps) => (
+  <Svg {...p}><rect x="4.5" y="3.5" width="15" height="17" rx="2" /><path d="M8 8.5h8M8 12h8M8 15.5h5" /></Svg>
+);
+
+export const Home = (p: IconProps) => (
+  <Svg {...p}><path d="M4 11 12 4l8 7" /><path d="M6 9.8V19.5h12V9.8M10 19.5v-5h4v5" /></Svg>
+);
+
+export const User = (p: IconProps) => (
+  <Svg {...p}><circle cx="12" cy="8.5" r="3.5" /><path d="M5 19.5c0-3.4 3.1-5.5 7-5.5s7 2.1 7 5.5" /></Svg>
+);
+
 export const Logo = (p: IconProps) => (
   <Svg {...p}><path d="M12 3 20 7.3v6.5c0 4.5-3.4 7.6-8 9.2-4.6-1.6-8-4.7-8-9.2V7.3z" /><path d="M12 8v7M9 11h6" /></Svg>
 );

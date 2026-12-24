@@ -1,13 +1,20 @@
 import type { ComponentType } from "react";
 import {
+  Dashboard,
+  Database,
+  List,
   Monitor,
   Copy,
   Eye,
   FileTransfer,
+  Home,
   Key,
   Play,
   Search,
   Shield,
+  Sliders,
+  User,
+  Users,
 } from "./design/icons";
 
 // Les icônes du parcours sont des composants de l'Atelier (aucune dépendance externe).
@@ -22,9 +29,16 @@ export type RouteId =
   | "transfers"
   | "replay"
   | "step-up"
-  | "approval";
+  | "approval"
+  | "overview"
+  | "inventory"
+  | "identities"
+  | "policies"
+  | "audit"
+  | "portal"
+  | "profile";
 
-export type RouteGroup = "sessions" | "securite";
+export type RouteGroup = "sessions" | "securite" | "pilotage" | "portail";
 
 export interface PrototypeRoute {
   id: RouteId;
@@ -35,7 +49,8 @@ export interface PrototypeRoute {
   icon: PrototypeIcon;
 }
 
-// Les neuf écrans de la maquette interactive, dans l'ordre du propriétaire.
+// Les seize écrans de la maquette interactive : parcours sessions et sécurité, puis pilotage
+// (proposition Admin UI) et portail/compte.
 export const ROUTES: PrototypeRoute[] = [
   { id: "sessions", path: "/sessions", label: "Liste des sessions", description: "Sessions actives et filtres", group: "sessions", icon: Search },
   { id: "inspection", path: "/inspection", label: "Tiroir d'inspection", description: "Détail d'une session", group: "sessions", icon: Shield },
@@ -46,11 +61,20 @@ export const ROUTES: PrototypeRoute[] = [
   { id: "replay", path: "/replay", label: "Replay", description: "Timeline d'un enregistrement", group: "sessions", icon: Play },
   { id: "step-up", path: "/step-up-mfa", label: "Demande de step-up MFA", description: "Second facteur pour une action sensible", group: "securite", icon: Key },
   { id: "approval", path: "/approbation", label: "Approbation de connexion", description: "Décider une demande de session", group: "securite", icon: Shield },
+  { id: "overview", path: "/vue-ensemble", label: "Vue d'ensemble", description: "KPIs, activité et santé", group: "pilotage", icon: Dashboard },
+  { id: "inventory", path: "/inventaire", label: "Inventaire des cibles", description: "Cibles, pools et passerelles", group: "pilotage", icon: Database },
+  { id: "identities", path: "/utilisateurs", label: "Utilisateurs & groupes", description: "Droits, quotas, affectations", group: "pilotage", icon: Users },
+  { id: "policies", path: "/politiques", label: "Politiques & sécurité", description: "MFA, DLP, shadowing, horaires", group: "pilotage", icon: Sliders },
+  { id: "audit", path: "/journal-audit", label: "Journal d'audit", description: "Événements et corrélation", group: "pilotage", icon: List },
+  { id: "portal", path: "/portail", label: "Portail — Mes accès", description: "Reprise rapide et cibles", group: "portail", icon: Home },
+  { id: "profile", path: "/profil", label: "Profil & WebAuthn", description: "Préférences et enrôlement", group: "portail", icon: User },
 ];
 
 export const GROUP_LABELS: Record<RouteGroup, string> = {
   sessions: "Parcours — Sessions",
   securite: "Parcours — Sécurité",
+  pilotage: "Pilotage — Admin UI",
+  portail: "Portail & compte",
 };
 
 export const DEFAULT_ROUTE: RouteId = "sessions";

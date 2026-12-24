@@ -20,11 +20,18 @@ import { TransfersScreen } from "./screens/TransfersScreen";
 import { ReplayScreen } from "./screens/ReplayScreen";
 import { StepUpMfaScreen } from "./screens/StepUpMfaScreen";
 import { ApprovalScreen } from "./screens/ApprovalScreen";
+import { OverviewScreen } from "./screens/OverviewScreen";
+import { InventoryScreen } from "./screens/InventoryScreen";
+import { IdentitiesScreen } from "./screens/IdentitiesScreen";
+import { PoliciesScreen } from "./screens/PoliciesScreen";
+import { AuditScreen } from "./screens/AuditScreen";
+import { PortalScreen } from "./screens/PortalScreen";
+import { ProfileScreen } from "./screens/ProfileScreen";
 
 type Theme = "light" | "dark";
 type Density = "comfortable" | "compact";
 
-const GROUPS: RouteGroup[] = ["sessions", "securite"];
+const GROUPS: RouteGroup[] = ["sessions", "securite", "pilotage", "portail"];
 
 function initialTheme(): Theme {
   return document.documentElement.dataset.theme === "dark" ? "dark" : "light";
@@ -111,6 +118,20 @@ export function App() {
         return <StepUpMfaScreen />;
       case "approval":
         return <ApprovalScreen />;
+      case "overview":
+        return <OverviewScreen onNavigate={navigate} />;
+      case "inventory":
+        return <InventoryScreen />;
+      case "identities":
+        return <IdentitiesScreen onNavigate={navigate} />;
+      case "policies":
+        return <PoliciesScreen />;
+      case "audit":
+        return <AuditScreen />;
+      case "portal":
+        return <PortalScreen />;
+      case "profile":
+        return <ProfileScreen />;
     }
   }
 

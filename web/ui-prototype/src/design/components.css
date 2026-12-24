@@ -75,8 +75,8 @@
   border-radius: 11px;
   display: grid;
   place-items: center;
-  background: var(--ink);
-  color: var(--bg);
+  background: var(--accent);
+  color: var(--accent-ink);
   box-shadow: var(--shadow-sm);
 }
 
@@ -411,6 +411,7 @@
 
 /* ---------- Surfaces ---------- */
 .surface {
+  min-width: 0;
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
@@ -455,6 +456,7 @@
 
 .screen {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--gap-section);
   align-content: start;
   animation: screen-in 0.42s var(--ease-out) both;

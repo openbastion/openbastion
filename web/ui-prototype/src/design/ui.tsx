@@ -129,10 +129,28 @@ export function Surface({
   tint,
   className,
   children,
+  title,
+  sub,
+  actions,
   ...props
-}: HTMLAttributes<HTMLElement> & { flush?: boolean; tint?: boolean }) {
+}: Omit<HTMLAttributes<HTMLElement>, "title"> & {
+  flush?: boolean;
+  tint?: boolean;
+  title?: ReactNode;
+  sub?: ReactNode;
+  actions?: ReactNode;
+}) {
   return (
     <section className={cx("surface", flush && "surface--flush", tint && "surface--tint", className)} {...props}>
+      {title || actions ? (
+        <div className="surface__head">
+          <div className="min-w-0">
+            {title ? <h2 className="surface__title">{title}</h2> : null}
+            {sub ? <p className="surface__sub">{sub}</p> : null}
+          </div>
+          {actions ? <div className="row">{actions}</div> : null}
+        </div>
+      ) : null}
       {children}
     </section>
   );

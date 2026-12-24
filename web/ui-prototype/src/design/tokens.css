@@ -1,62 +1,96 @@
-/* Atelier — jetons du design system de la maquette (identité propre, sans dépendance externe).
-   Thème clair « papier chaud », thème sombre « ardoise de minuit », densité compacte. */
+/* Atelier — jetons du design system de la maquette, alignés sur la charte graphique (ADR-0194).
+   Palette et polices reprises des tokens officiels (clair « navy / blue », sombre « minuit / cyan »),
+   sans dépendance externe : les fontes sont embarquées dans le projet. */
+
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("./fonts/InterVariable.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("./fonts/IBMPlexMono-Regular.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("./fonts/IBMPlexMono-Medium.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("./fonts/IBMPlexMono-SemiBold.woff2") format("woff2");
+}
 
 :root {
   color-scheme: light;
 
-  --font-display: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, "Times New Roman", serif;
-  --font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --font-mono: ui-monospace, "SF Mono", "Cascadia Code", "JetBrains Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  --font-display: "Inter", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SF Mono", "Cascadia Code", Menlo, Consolas, "Liberation Mono", monospace;
 
-  --radius-xs: 5px;
-  --radius-sm: 9px;
-  --radius-md: 13px;
-  --radius-lg: 20px;
-  --radius-xl: 28px;
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
   --radius-pill: 999px;
 
-  --bg: #f1ece2;
-  --bg-elev: #f9f6ef;
-  --surface: #fffdf8;
-  --surface-2: #f5efe4;
-  --surface-3: #ebe4d5;
-  --ink: #14171c;
-  --ink-2: #39414c;
-  --muted: #69717f;
-  --line: rgba(20, 23, 28, 0.11);
-  --line-strong: rgba(20, 23, 28, 0.22);
+  /* Charte claire : fond #F4F7FB, surface #FFFFFF, bordure #E2E8F0, texte #0B1F3B. */
+  --bg: #f4f7fb;
+  --bg-elev: #ffffff;
+  --surface: #ffffff;
+  --surface-2: #f8fafc;
+  --surface-3: #f1f5f9;
+  --ink: #0b1f3b;
+  --ink-2: #334155;
+  --muted: #52627a;
+  --line: #e2e8f0;
+  --line-strong: #cbd5e1;
 
-  --accent: #b0451b;
-  --accent-hover: #963813;
-  --accent-ink: #fff7ef;
-  --accent-soft: rgba(176, 69, 27, 0.1);
-  --accent-line: rgba(176, 69, 27, 0.34);
+  --accent: #0b5ed7;
+  --accent-hover: #0a4fbf;
+  --accent-ink: #ffffff;
+  --accent-soft: #eff6ff;
+  --accent-line: rgba(11, 94, 215, 0.34);
 
-  --teal: #15574f;
-  --teal-soft: rgba(21, 87, 79, 0.1);
+  --teal: #0b5ed7;
+  --teal-soft: rgba(11, 94, 215, 0.1);
 
-  --ok: #176b45;
-  --ok-soft: rgba(23, 107, 69, 0.11);
-  --ok-line: rgba(23, 107, 69, 0.3);
-  --warn: #8a5d00;
-  --warn-soft: rgba(168, 115, 0, 0.13);
-  --warn-line: rgba(168, 115, 0, 0.34);
-  --danger: #ad271e;
-  --danger-ink: #fff7f5;
-  --danger-soft: rgba(173, 39, 30, 0.1);
-  --danger-line: rgba(173, 39, 30, 0.32);
-  --info: #1c539c;
-  --info-soft: rgba(28, 83, 156, 0.1);
-  --info-line: rgba(28, 83, 156, 0.3);
+  --ok: #126b4f;
+  --ok-soft: #eaf5ef;
+  --ok-line: rgba(18, 107, 79, 0.3);
+  --warn: #8a5700;
+  --warn-soft: #fff5e4;
+  --warn-line: rgba(138, 87, 0, 0.34);
+  --danger: #b42318;
+  --danger-ink: #ffffff;
+  --danger-soft: #fbefee;
+  --danger-line: rgba(180, 35, 24, 0.32);
+  --info: #0b5ed7;
+  --info-soft: #eff6ff;
+  --info-line: rgba(11, 94, 215, 0.3);
 
-  --focus: #b0451b;
-  --dot: rgba(20, 23, 28, 0.085);
+  --focus: #0b5ed7;
+  --dot: rgba(11, 31, 59, 0.06);
 
-  --shadow-xs: 0 1px 2px rgba(20, 23, 28, 0.06);
-  --shadow-sm: 0 1px 2px rgba(20, 23, 28, 0.05), 0 6px 14px -8px rgba(20, 23, 28, 0.22);
-  --shadow-md: 0 2px 4px rgba(20, 23, 28, 0.05), 0 18px 36px -20px rgba(20, 23, 28, 0.34);
-  --shadow-lg: 0 4px 10px rgba(20, 23, 28, 0.06), 0 36px 72px -28px rgba(20, 23, 28, 0.48);
-  --shadow-accent: 0 10px 22px -12px rgba(176, 69, 27, 0.6);
+  --shadow-xs: 0 1px 2px rgba(11, 31, 59, 0.06);
+  --shadow-sm: 0 1px 2px rgba(11, 31, 59, 0.05), 0 6px 14px -8px rgba(11, 31, 59, 0.18);
+  --shadow-md: 0 2px 4px rgba(11, 31, 59, 0.05), 0 18px 36px -20px rgba(11, 31, 59, 0.26);
+  --shadow-lg: 0 4px 10px rgba(11, 31, 59, 0.06), 0 36px 72px -28px rgba(11, 31, 59, 0.38);
+  --shadow-accent: 0 8px 18px -12px rgba(11, 94, 215, 0.6);
 
   --pad-card: 1.35rem;
   --pad-card-tight: 0.9rem;
@@ -76,48 +110,50 @@
 [data-theme="dark"] {
   color-scheme: dark;
 
-  --bg: #0a0c10;
-  --bg-elev: #0f1218;
-  --surface: #141821;
-  --surface-2: #1a202b;
-  --surface-3: #222a38;
-  --ink: #f1ecdf;
-  --ink-2: #cbc4b4;
-  --muted: #8d96a6;
-  --line: rgba(241, 236, 223, 0.1);
-  --line-strong: rgba(241, 236, 223, 0.22);
+  /* Charte sombre : fond #0B1726, surface #101F32, surface secondaire #162A42, bordure #26405E,
+     texte #EAF2FC, accent cyan #00D1FF, texte sur l'accent #0B1F3B. */
+  --bg: #0b1726;
+  --bg-elev: #0e1d31;
+  --surface: #101f32;
+  --surface-2: #162a42;
+  --surface-3: #1b2f49;
+  --ink: #eaf2fc;
+  --ink-2: #d6dee5;
+  --muted: #9eb0c7;
+  --line: #26405e;
+  --line-strong: #35577d;
 
-  --accent: #f28a4b;
-  --accent-hover: #ff9e63;
-  --accent-ink: #1c0f07;
-  --accent-soft: rgba(242, 138, 75, 0.13);
-  --accent-line: rgba(242, 138, 75, 0.4);
+  --accent: #00d1ff;
+  --accent-hover: #3cd9ff;
+  --accent-ink: #0b1f3b;
+  --accent-soft: #18364e;
+  --accent-line: rgba(0, 209, 255, 0.4);
 
-  --teal: #63cbbb;
-  --teal-soft: rgba(99, 203, 187, 0.12);
+  --teal: #00d1ff;
+  --teal-soft: rgba(0, 209, 255, 0.12);
 
-  --ok: #58cd92;
-  --ok-soft: rgba(88, 205, 146, 0.12);
-  --ok-line: rgba(88, 205, 146, 0.32);
-  --warn: #e8b64a;
-  --warn-soft: rgba(232, 182, 74, 0.12);
-  --warn-line: rgba(232, 182, 74, 0.34);
-  --danger: #f07a6e;
-  --danger-ink: #1e0906;
-  --danger-soft: rgba(240, 122, 110, 0.12);
-  --danger-line: rgba(240, 122, 110, 0.34);
-  --info: #7fb3f6;
-  --info-soft: rgba(127, 179, 246, 0.12);
-  --info-line: rgba(127, 179, 246, 0.32);
+  --ok: #66d6a5;
+  --ok-soft: #1e3a31;
+  --ok-line: rgba(102, 214, 165, 0.32);
+  --warn: #ffd27a;
+  --warn-soft: #41331f;
+  --warn-line: rgba(255, 210, 122, 0.34);
+  --danger: #ff8d86;
+  --danger-ink: #1a0a08;
+  --danger-soft: #40252a;
+  --danger-line: rgba(255, 141, 134, 0.34);
+  --info: #00d1ff;
+  --info-soft: #18364e;
+  --info-line: rgba(0, 209, 255, 0.32);
 
-  --focus: #f28a4b;
-  --dot: rgba(241, 236, 223, 0.06);
+  --focus: #00d1ff;
+  --dot: rgba(234, 242, 252, 0.05);
 
   --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.4);
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4), 0 8px 18px -10px rgba(0, 0, 0, 0.65);
   --shadow-md: 0 2px 4px rgba(0, 0, 0, 0.35), 0 22px 44px -22px rgba(0, 0, 0, 0.75);
   --shadow-lg: 0 6px 14px rgba(0, 0, 0, 0.45), 0 44px 88px -30px rgba(0, 0, 0, 0.85);
-  --shadow-accent: 0 10px 26px -12px rgba(242, 138, 75, 0.5);
+  --shadow-accent: 0 8px 20px -12px rgba(0, 209, 255, 0.5);
 }
 
 [data-density="compact"] {

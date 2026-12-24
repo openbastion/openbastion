@@ -16,7 +16,7 @@ transferts, replay, step-up MFA, approbation de connexion.
 - Aucune action simulée ne déclenche de fausse opération backend ; l'interface n'annonce jamais un
   succès avant une confirmation serveur (transfert : résultat inconnu sans accusé).
 
-## Écrans (9)
+## Écrans (16)
 
 | # | Écran | Route | Ce qui est pilotable |
 | --- | --- | --- | --- |
@@ -29,20 +29,31 @@ transferts, replay, step-up MFA, approbation de connexion.
 | 7 | Sessions : replay | `#/replay` | Lecture/pause, vitesse 0,5× à 4×, timeline, saut par marqueur, segment absent signalé, recherche d'événements |
 | 8 | Sécurité : demande de step-up MFA | `#/step-up-mfa` | Compte à rebours, code de démonstration `123456`, refus après 3 essais, expiration, TOTP ou FIDO2/WebAuthn |
 | 9 | Sécurité : approbation de connexion | `#/approbation` | Approuver/Rejeter avec confirmation dans la carte, états 403/409/429/503 simulés |
+| 10 | Pilotage : vue d'ensemble | `#/vue-ensemble` | 4 KPIs, courbe d'activité illustrée, charge des passerelles, flux d'événements critiques |
+| 11 | Pilotage : inventaire des cibles & passerelles | `#/inventaire` | Filtres par famille et recherche, états, test de connectivité, mode maintenance, ouverture de session admin (motif, identité, durée, Step-Up) |
+| 12 | Pilotage : utilisateurs & groupes | `#/utilisateurs` | Vues Utilisateurs / Groupes, quotas, matrice d'affectation, tiroir avec droits effectifs et sessions récentes |
+| 13 | Pilotage : politiques & sécurité | `#/politiques` | Blocs MFA, DLP, shadowing, enregistrement, horaires/réseau ; simulateur d'évaluation explicatif ; table des règles |
+| 14 | Pilotage : journal d'audit | `#/journal-audit` | Filtres période/type/acteur/résultat/cible, tableau UTC ISO 8601, détail structuré, filtre par corrélation, exports simulés |
+| 15 | Portail : mes accès | `#/portail` | Reprise rapide, filtres (Tout/Favoris/Actifs/familles), cartes de cibles avec état et latence, favoris locaux, activité récente |
+| 16 | Compte : profil & WebAuthn | `#/profil` | Identité, disponibilité, déconnexion SSO confirmée, préférences RDP, clés MFA, assistant WebAuthn en 4 étapes |
 
 ## Direction visuelle — « Atelier »
 
 Identité et design system **propres à la maquette**, sans dépendance à `@openbastion/ui`,
 `@openbastion/design-tokens` ni `@openbastion/icons` (aucun paquet partagé, aucun Tailwind) :
 
-- **Palette** : papier chaud, encre et cuivre en thème clair ; ardoise de minuit et ambre en thème
-  sombre. Jetons sémantiques dans `src/design/tokens.css` (`--bg`, `--surface`, `--ink`, `--accent`,
-  `--ok`, `--warn`, `--danger`, `--info`, rayons, ombres, durées).
-- **Typographie** : titres serif (pile système), texte sans-serif, données et identifiants en
-  monospace tabulaire ; chiffres de chapitre `01`–`09`.
-- **Navigation repensée** : rail « sommaire » numéroté et groupé (Parcours — Sessions / Sécurité),
-  tiroir plein écran sous 1100 px, barre supérieure avec fil d'ariane, thème et densité, et lien
-  « chapitre précédent / suivant » en pied de page. Routes par ancre (`#/…`), partageables.
+- **Palette** : charte graphique du produit (ADR-0194) — clair « navy / blue » (fond `#F4F7FB`,
+  surface `#FFFFFF`, bordure `#E2E8F0`, texte `#0B1F3B`, accent `#0B5ED7`) et sombre « minuit / cyan »
+  (fond `#0B1726`, surface `#101F32`, surface secondaire `#162A42`, bordure `#26405E`, texte
+  `#EAF2FC`, accent `#00D1FF`). Jetons sémantiques dans `src/design/tokens.css` (`--bg`, `--surface`,
+  `--ink`, `--accent`, `--ok`, `--warn`, `--danger`, `--info`, rayons, ombres, durées).
+- **Typographie** : Inter pour l'interface, IBM Plex Mono pour les identifiants, hôtes, ports,
+  tickets et commandes ; fontes embarquées dans `src/design/fonts/` (OFL 1.1). Chiffres de chapitre
+  `01`–`16`.
+- **Navigation repensée** : rail « sommaire » numéroté et groupé (Parcours — Sessions / Sécurité,
+  Pilotage — Admin UI, Portail & compte), tiroir plein écran sous 1100 px, barre supérieure avec fil
+  d'ariane, thème et densité, et lien « chapitre précédent / suivant » en pied de page. Routes par
+  ancre (`#/…`), partageables.
 - **Primitives** : `src/design/ui.tsx` (Button, Badge, Callout, champs, Switch, Surface, TabList,
   Progress, Modal natif `<dialog>` pour modale, tiroir et alerte) et `src/design/icons.tsx`.
 - **Micro-animations** : entrée d'écran, apparition échelonnée des panneaux, point « en direct »
