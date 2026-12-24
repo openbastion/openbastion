@@ -6,6 +6,8 @@ package domain
 import (
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 type Effect string
@@ -43,6 +45,15 @@ func ValidPattern(pattern string) bool {
 	}
 	index := strings.IndexByte(pattern, '*')
 	return index == -1 || (index == len(pattern)-1 && strings.LastIndexByte(pattern, '*') == index)
+}
+
+// MaxTextBytes bounds each text of a policy. It is what the Audit Service takes for one detail: a
+// longer one could never be written there (ADR-0225 §9).
+const MaxTextBytes = 256
+
+// ValidText accepts 1 to MaxTextBytes bytes of UTF-8 without control characters.
+func ValidText(text string) bool {
+	return text != "" && len(text) <= MaxTextBytes && utf8.ValidString(text) && !strings.ContainsFunc(text, unicode.IsControl)
 }
 
 func matchesPattern(pattern, value string) bool {

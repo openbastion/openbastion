@@ -296,6 +296,11 @@ CREATE TABLE authentication_audit_owed (
     next_attempt_at TIMESTAMPTZ NOT NULL DEFAULT now()  -- bail : aucune autre réplique ne le prend avant
 );
 
+-- Authorization — la même table, pour les politiques (ADR-0225 §9, migration 005) : un `deny` et la
+-- politique d'amorçage y écrivent leur `authz.policy_created` dans leur transaction. Un `allow` n'y
+-- passe pas : son événement est accepté par l'Audit Service avant la validation.
+CREATE TABLE authorization_audit_owed (LIKE authentication_audit_owed);  -- mêmes colonnes
+
 -- Authentication — relecture des annuaires (ADR-0229 §12, migration 020) : une ligne par annuaire.
 CREATE TABLE directory_resyncs (
     identity_provider TEXT PRIMARY KEY,         -- '' : celui des variables LDAP_*
@@ -859,6 +864,7 @@ Les tables déjà livrées sont conservées ici comme référence du schéma ré
 | `audit_export_cursor` | Audit Service | Avancée de chaque série de l'export vers un SIEM (ADR-0227) |
 | `authorization_access_changes`, `authentication_access_changes`, `password_vault_access_changes` | Authorization, Authentication, Password Vault | Outbox des changements à signaler au Session Broker (ADR-0223 §4) |
 | `authentication_audit_owed` | Authentication | Événements d'audit dus pour une désactivation ou un retrait de rôles (ADR-0229 §10) |
+| `authorization_audit_owed` | Authorization | Événements d'audit dus pour un `deny` créé (ADR-0225 §9) |
 | `directory_resyncs` | Authentication | Échéance de la relecture de chaque annuaire, et échec déjà signalé (ADR-0229 §12) |
 | `user_activation_codes` | Authentication | Empreinte du code d'activation d'un compte local, 24 h, une fois (ADR-0229 §8) |
 | `approval_hierarchy_state`, `approver_hierarchy`, `workflow_requests`, `workflow_approvals`, `workflow_audit_outbox` | Workflow Service | Hiérarchie N+1, snapshot immuable, décisions optimistes, expiration et outbox d'audit (ADR-0138) |

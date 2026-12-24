@@ -87,13 +87,13 @@ func TestPostgresStore_ADenyIsToldToTheBroker_AndAnAllowIsNot(t *testing.T) {
 	}
 	deny := policy(domain.EffectDeny)
 	for _, p := range []*domain.Policy{policy(domain.EffectAllow), deny} {
-		if err := store.Create(ctx, p); err != nil {
+		if err := store.Create(ctx, p, recorded); err != nil {
 			t.Fatal(err)
 		}
 	}
 	twin := *deny
 	twin.ID = uniqueID("policy")
-	if err := store.Create(ctx, &twin); !errors.Is(err, domain.ErrAlreadyExists) {
+	if err := store.Create(ctx, &twin, recorded); !errors.Is(err, domain.ErrAlreadyExists) {
 		t.Fatalf("a duplicate: %v", err)
 	}
 	if n := waiting(); n != 1 {
@@ -157,7 +157,7 @@ func TestPostgresStore_NoEventNoDeny(t *testing.T) {
 	}
 	t.Cleanup(restore)
 	id := uniqueID("policy")
-	if err := store.Create(ctx, &domain.Policy{ID: id, Name: "n", Role: id, ResourcePattern: "r", ActionPattern: "a", Effect: domain.EffectDeny}); err == nil {
+	if err := store.Create(ctx, &domain.Policy{ID: id, Name: "n", Role: id, ResourcePattern: "r", ActionPattern: "a", Effect: domain.EffectDeny}, recorded); err == nil {
 		t.Fatal("written without its event")
 	}
 	restore()

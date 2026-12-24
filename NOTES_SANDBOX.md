@@ -8212,3 +8212,12 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Livré** : `test/integration/windows_rdp_session_order_test.go` tient l'ordre du job : l'isolation juste après la disponibilité, la déconnexion destructive en dernier. Test rouge d'abord ; 7 ordres refusés ; 4 mutations rouges.
 - **Corrigé dans cette PR** : une mesure fausse de mon premier commit. Mon outil ne lisait pas le format `Event[n]` sans deux-points, et j'en avais conclu que les clones 2022 démarraient avec une session ouverte.
 - **Limites** : `ExtendedMouseButtons` (#519) attend la même notification puis ferme ; sur une session neuve, il pourrait fermer avant le shell. L'étape « What Windows logged » a disparu avec la migration. Les artefacts de 7 des 11 runs relus sont sur des hôtes de stockage que ce sandbox n'atteint pas.
+
+## 24 décembre 2026 — La création d'une politique est auditée et n'enferme plus son auteur (ADR-0225 incrément (a))
+
+- **Livré** : `authz.policy_created` à chaque création et à chaque refus faute de droit ; `409` pour un `deny` qui retirerait à son auteur le droit de créer des politiques ; `400` pour un effet inconnu (c'était un `503`) et pour un texte que l'audit refuserait ; un refus ne nomme plus la politique. Migration Authorization 005. Aucune dépendance.
+- **Audit arrêté** : un `allow` n'est pas créé (`503`) ; un `deny` l'est, et son événement part au retour de l'audit.
+- **Prouvé** (`policy_audit_test.go`, mTLS et PostgreSQL réels, Audit Service tué puis relancé) ; 30 mutations, toutes tuées, dont deux après un test ajouté ; `-race` propre sur Authorization.
+- **À faire lors d'une mise à jour** : `AUDIT_URL` pour l'Authorization Service (posé dans les deux fichiers compose), et l'Audit Service avant lui, sinon aucun `allow` ne se crée.
+- **Choix renversables** : l'« évaluation unique » du découpage passe à (b), où l'explication l'emploie ; la politique d'amorçage est due à l'audit, sans l'attendre ; l'événement d'un `allow` est écrit pendant que sa transaction est ouverte (5 s au plus), pour qu'un doublon ne laisse pas de faux événement ; 256 octets par texte.
+- **Limites** : la Gateway répond un `503` générique (ADR-0043) : la cause se lit dans le journal d'Authorization ; un `deny` peut encore fermer la porte aux collègues ; une politique ne se retire toujours que par SQL.

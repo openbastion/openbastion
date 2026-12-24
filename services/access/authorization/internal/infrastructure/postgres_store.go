@@ -8,8 +8,10 @@ package infrastructure
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"log"
+	"time"
 
 	"github.com/lib/pq"
 
@@ -54,9 +56,54 @@ func NewPostgresStore(db *sql.DB) *PostgresStore {
 // Changes is the outbox of the policies that may take a right away (ADR-0223 §4).
 var Changes = accesschange.NewOutbox("authorization_access_changes", accesschange.Policy)
 
-// Create writes a deny and its event for the Session Broker in one transaction. An allow takes nothing
-// from anybody: it has no event.
-func (s *PostgresStore) Create(ctx context.Context, p *domain.Policy) error {
+// Create is domain.PolicyRepository.Create.
+func (s *PostgresStore) Create(ctx context.Context, p *domain.Policy, recorded func() error) error {
+	return s.create(ctx, p, func(*sql.Tx) error { return recorded() })
+}
+
+// CreateOwing is domain.PolicyRepository.CreateOwing.
+func (s *PostgresStore) CreateOwing(ctx context.Context, p *domain.Policy, owed domain.AuditEvent) error {
+	details, err := json.Marshal(owed.Details)
+	if err != nil {
+		return err
+	}
+	return s.create(ctx, p, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `INSERT INTO authorization_audit_owed (actor_id, action, resource_type, resource_id, details) VALUES ($1, $2, $3, $4, $5)`,
+			owed.ActorID, owed.Action, owed.ResourceType, owed.ResourceID, details)
+		return err
+	})
+}
+
+// NextOwedAudit is domain.PolicyRepository.NextOwedAudit. One that is refused comes due again behind
+// the others: it does not hold them back.
+func (s *PostgresStore) NextOwedAudit(ctx context.Context, lease time.Duration) (domain.AuditEvent, bool, error) {
+	var e domain.AuditEvent
+	var details []byte
+	err := s.db.QueryRowContext(ctx, `
+		UPDATE authorization_audit_owed SET next_attempt_at = now() + make_interval(secs => $1)
+		WHERE seq = (
+			SELECT seq FROM authorization_audit_owed WHERE next_attempt_at <= now()
+			ORDER BY next_attempt_at, seq LIMIT 1 FOR UPDATE SKIP LOCKED)
+		RETURNING seq, actor_id, action, resource_type, resource_id, details`, lease.Seconds()).
+		Scan(&e.Seq, &e.ActorID, &e.Action, &e.ResourceType, &e.ResourceID, &details)
+	if errors.Is(err, sql.ErrNoRows) {
+		return e, false, nil
+	}
+	if err != nil {
+		return e, false, err
+	}
+	return e, true, json.Unmarshal(details, &e.Details)
+}
+
+// OwedAuditSent is domain.PolicyRepository.OwedAuditSent.
+func (s *PostgresStore) OwedAuditSent(ctx context.Context, seq int64) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM authorization_audit_owed WHERE seq = $1`, seq)
+	return err
+}
+
+// create writes a policy, for a deny its event for the Session Broker, then what audited does, in one
+// transaction. An allow takes nothing from anybody: the Broker is not told.
+func (s *PostgresStore) create(ctx context.Context, p *domain.Policy, audited func(*sql.Tx) error) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -77,6 +124,9 @@ func (s *PostgresStore) Create(ctx context.Context, p *domain.Policy) error {
 		if err := Changes.Add(ctx, tx, p.ID); err != nil {
 			return err
 		}
+	}
+	if err := audited(tx); err != nil {
+		return err
 	}
 	return tx.Commit()
 }

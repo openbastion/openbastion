@@ -2621,6 +2621,7 @@ func (g *GatewayServer) handlePoliciesCollection(w http.ResponseWriter, r *http.
 	// (authz:policy-admin), so the Gateway must stop any caller from
 	// claiming a role it doesn't actually hold here too.
 	body["createdBy"] = id.Username
+	body["actorId"] = id.UserID // whom the audit names (ADR-0225)
 	body["actorRoles"] = id.Roles
 
 	g.forwardJSON(w, r.Context(), http.MethodPost, g.authorizationURL+"/authz/v1/policies", body)

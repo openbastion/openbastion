@@ -76,7 +76,7 @@ func TestSessionReevaluation_AChangeOfAccessIsToldToTheBroker_OverMutualTLS(t *t
 
 	startMTLSService(t, root, auditBin, "20331", p, mtls.AuditService, "DATABASE_URL="+dsn, "AUDIT_CHAIN_KEY_HEX="+testKMSKeyHex(t),
 		"AUDIT_ANCHOR_FILE="+t.TempDir()+"/anchors.jsonl")
-	startMTLSService(t, root, authzBin, "20332", p, mtls.Authorization, "DATABASE_URL="+dsn, "SESSION_BROKER_URL="+brokerAURL)
+	startMTLSService(t, root, authzBin, "20332", p, mtls.Authorization, "DATABASE_URL="+dsn, "SESSION_BROKER_URL="+brokerAURL, "AUDIT_URL="+auditURL)
 	startMTLSService(t, root, authnBin, "20333", p, mtls.Authentication, "DATABASE_URL="+dsn, "SESSION_BROKER_URL="+brokerBURL, "AUDIT_URL="+auditURL,
 		"TOKEN_SIGNING_KEY_HEX="+testKMSKeyHex(t), "SKIP_DEMO_SEED=1", "OIDC_ISSUER="+idp.srv.URL, "OIDC_CLIENT_ID=openbastion-it",
 		"OIDC_CLIENT_SECRET=client-secret-it-0123456789", "OIDC_REDIRECT_URL=http://127.0.0.1:5173/oidc/callback", "OIDC_ROLE_MAP_FILE="+roleMap)

@@ -327,7 +327,7 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 	start("./services/recording-audit/audit-service/cmd/audit-service", "audit", "18842", mtls.AuditService)
 	brokerAuditURL := "https://127.0.0.1:18856"
 	brokerAudit := start("./services/recording-audit/audit-service/cmd/audit-service", "broker-audit", "18856", mtls.AuditService)
-	start("./services/access/authorization/cmd/authorization", "authz", "18843", mtls.Authorization)
+	start("./services/access/authorization/cmd/authorization", "authz", "18843", mtls.Authorization, "AUDIT_URL="+auditURL)
 	mfaKey := testKMSKeyHex(t)
 	start("./services/access/authentication/cmd/authentication", "authn", "18847", mtls.Authentication, "SKIP_DEMO_SEED=1", "AUDIT_URL="+auditURL, "MFA_REQUIRED_ROLES=screen-stepup", "MFA_SECRET_KEY_HEX="+mfaKey)
 	start("./services/recording-audit/command-recorder/cmd/command-recorder", "command", "18849", mtls.CommandRecorder, "AUTHORIZATION_URL="+authzURL, "AUDIT_URL="+auditURL)
