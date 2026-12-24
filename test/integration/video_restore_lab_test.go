@@ -660,13 +660,42 @@ func (s *drSeaweed) ready(t *testing.T, store *objectlock.Store) {
 	}
 }
 
-// mutations counts what the filer logged as changed under the buckets in the last day: an object
+// mutations counts the distinct changes the filer logged under the buckets in the last day: an object
 // written or removed, or whose lock changed, whoever did it. The log is part of the store: a restored
-// one starts with the source's history.
-func (s *drSeaweed) mutations() int {
+// one starts with the source's history. The tail groups events by chance of timing: the first of a
+// group then holds the others in "events", and they are printed again one by one, so lines cannot be counted.
+func (s *drSeaweed) mutations(t *testing.T) int {
+	t.Helper()
 	out, _ := exec.Command("docker", "exec", s.container, "timeout", "3", "weed", "filer.meta.tail",
 		"-filer=127.0.0.1:8888", "-timeAgo=24h", "-pathPrefix=/buckets/").Output() // timeout ends the tail: its status says nothing
-	return bytes.Count(out, []byte(`"eventNotification"`))
+	type event struct {
+		TsNs      string          `json:"tsNs"`
+		Directory string          `json:"directory"`
+		Change    json.RawMessage `json:"eventNotification"`
+	}
+	seen := map[string]bool{}
+	add := func(e event) {
+		var change bytes.Buffer // without the indentation, which differs in a group
+		if err := json.Compact(&change, e.Change); err != nil {
+			t.Fatalf("the filer's change log: %v", err)
+		}
+		seen[e.TsNs+" "+e.Directory+" "+change.String()] = true
+	}
+	for d := json.NewDecoder(bytes.NewReader(out)); ; {
+		var printed struct {
+			event
+			Events []event `json:"events"`
+		}
+		if err := d.Decode(&printed); err == io.EOF {
+			return len(seen)
+		} else if err != nil {
+			t.Fatalf("the filer's change log cannot be read whole: %v", err)
+		}
+		add(printed.event)
+		for _, e := range printed.Events {
+			add(e)
+		}
+	}
 }
 
 // drObjectState is one version of one object, its bytes read again, with its lock.
@@ -694,7 +723,7 @@ func (s *drSeaweed) state(t *testing.T, store *objectlock.Store) drStoreState {
 	if err != nil {
 		t.Fatal(err)
 	}
-	state := drStoreState{Bucket: drBucket, MutationEvents: s.mutations(), Versions: []drObjectState{}}
+	state := drStoreState{Bucket: drBucket, MutationEvents: s.mutations(t), Versions: []drObjectState{}}
 	for _, v := range versions {
 		data, err := store.Get(ctx, v.Key, v.VersionID)
 		if err != nil {

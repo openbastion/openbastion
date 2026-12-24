@@ -177,7 +177,7 @@ path "transit/keys/`+drTransitKey+`" { capabilities = ["read"] }`)
 	sourcePG.archived(t, admin)
 	drRecord(t, proxy, afterPoint, 2)
 	sourcePG.archived(t, admin) // the WAL of the last session is in the repository: only the recovery point leaves it out
-	sourceMutations := sourceS3.mutations()
+	sourceMutations := sourceS3.mutations(t)
 	if sourceMutations == 0 {
 		t.Fatal("the filer logged no change while sessions were recorded: its silence during the validation would prove nothing")
 	}
@@ -397,10 +397,10 @@ path "transit/keys/`+drTransitKey+`" { capabilities = ["read"] }`)
 		t.Errorf("a damaged object (%s) must block the restore: %v\n%s", damagedObject, err, raw)
 	}
 	// The control of the inventories: on a restored store, the change log does see a write.
-	before := damagedS3.mutations()
-	damagedS3.shell("fs.mkdir /buckets/" + drBucket + "/control")
-	if after := damagedS3.mutations(); after <= before {
-		t.Errorf("a write left the change log at %d events (%d before): its silence during the validation proves nothing", after, before)
+	before := damagedS3.mutations(t)
+	answer := damagedS3.shell("fs.mkdir /buckets/" + drBucket + "/control")
+	if after := damagedS3.mutations(t); after != before+1 {
+		t.Errorf("one write took the change log from %d to %d events: its silence during the validation proves nothing (%s)", before, after, answer)
 	}
 	keep.file("report-damaged-object.json", raw)
 	keep.file("report-damaged-object.pub.hex", []byte(hex.EncodeToString(reportPublic)+"\n"))
