@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { ReactNode } from "react";
 import { App } from "../app/App";
+import { tabAllowed } from "../app/tabAccess";
 import { Accounts } from "../pages/accounts/Accounts";
 import { Sessions } from "../pages/sessions/Sessions";
 import { SessionDetail } from "../pages/sessions/SessionDetail";
@@ -41,6 +42,16 @@ function within_(granted: Partial<typeof none>, node: ReactNode, api: Api, sub =
 }
 
 describe("capabilities in the Admin UI", () => {
+  it("shows the users, and nothing else of that page, to who may only read them (ADR-0229)", async () => {
+    const { api, calls } = fakeApi({ "GET /directory/users/search": { body: { items: [], page: 1, pageSize: 50, totalItems: 0 } } });
+    within_({ "users.read": true } as Partial<typeof none>, <Accounts />, api);
+    expect(await screen.findByText("Aucun utilisateur ne correspond.")).toBeTruthy();
+    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["Utilisateurs"]);
+    expect(calls.map((c) => c.path)).toEqual(["/directory/users/search?page=1"]);
+    expect(tabAllowed(capabilitiesFrom("ready", { "users.read": true }), "accounts")).toBe(true);
+    expect(tabAllowed(capabilitiesFrom("ready", { "users.create": true }), "accounts")).toBe(false);
+  });
+
   it("asks GET /auth/me/capabilities after login and leaves out the pages the caller has nothing for", async () => {
     const token = fakeToken("alice", ["ops"]);
     const { api, calls } = fakeApi({

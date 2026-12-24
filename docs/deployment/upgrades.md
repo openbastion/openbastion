@@ -78,7 +78,8 @@ Un client SSH ne reçoit plus le texte de l'erreur réseau (« connection refuse
 - Sans politique, rien n'est ouvert : la CLI reste la seule voie.
 - **Mettez Authentication à jour avant la Gateway.** Dans l'autre sens, les nouvelles routes répondent `404` ou `503`, le reste fonctionne.
 - La migration `021_user_administration.sql` ajoute une table et deux colonnes, et remplace trois contraintes de deux petites tables de défis, sans fenêtre de maintenance.
-- **Elle répare aussi l'observation d'une session** (Shadow, ADR-0205) : sur PostgreSQL, son second facteur échouait toujours.
+- **L'onglet `Utilisateurs` de l'Admin UI** paraît pour qui a le droit de lire les comptes, et `J'ai un code d'activation` sur les pages de connexion. Une Gateway plus ancienne que l'Admin UI laisse l'onglet caché.
+- **La migration 021 répare aussi l'observation d'une session** (Shadow, ADR-0205) : sur PostgreSQL, son second facteur échouait toujours.
 
 ## ADR-0193 — l'alerte de revue break-glass en retard part enfin
 
