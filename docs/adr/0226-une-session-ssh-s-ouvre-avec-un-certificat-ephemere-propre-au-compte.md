@@ -1,6 +1,6 @@
 # ADR-0226 — Une session SSH peut s'ouvrir avec un certificat éphémère, propre au compte, à la place d'un mot de passe
 
-**Statut** `Proposé` · 24 décembre 2026
+**Statut** `Accepté` · proposé et accepté le 24 décembre 2026 par le propriétaire du projet (« Accepter ADR-0226 »), avec les cinq propositions de fin de document. Rien n'est encore mis en œuvre.
 
 **Contexte** — GAP-018. Le proxy SSH n'ouvre une cible qu'avec un mot de passe.
 
@@ -117,7 +117,7 @@ sequenceDiagram
 - **(b)** Admin UI (créer un compte `certificate`, copier la ligne) et guide d'exploitation : autorité, droits, changement d'autorité.
 - **(c)** Conversion d'un compte existant.
 
-**À décider par le propriétaire**
+**Décidé par le propriétaire** (24 décembre 2026 : les cinq propositions sont retenues)
 
 1. Le nom du compte OpenBastion dans le certificat, avec une ligne par compte sur la cible, plutôt que le nom Unix. *Proposé : oui ; c'est le point de sécurité central.*
 2. Le moteur SSH d'OpenBao comme seule autorité, sans mode local. *Proposé : oui.*
