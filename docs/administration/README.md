@@ -6,6 +6,7 @@ Pour l'administrateur de la plateforme, une fois l'installation faite ([`../depl
 |---|---|
 | [`initial-setup.md`](initial-setup.md) | Les premiers gestes après l'installation |
 | [`privileged-accounts.md`](privileged-accounts.md) | Comptes privilégiés au Vault : onboarding, clé d'hôte, rotation, SFTP et SCP |
+| [`ssh-certificates.md`](ssh-certificates.md) | Sessions SSH par certificat : mise en place sur la cible, changement d'autorité, dépannage (ADR-0226) |
 | [`access-policies.md`](access-policies.md) | Politiques RBAC |
 | [`approval-workflows.md`](approval-workflows.md) | Accès d'urgence (break-glass) : bornes, double validation, notification |
 | [`session-recording.md`](session-recording.md) | Politique d'enregistrement : enregistrer ou refuser (ADR-0008) |

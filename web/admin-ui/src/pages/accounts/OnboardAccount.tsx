@@ -7,8 +7,9 @@ import { useAppTranslation } from "../../shared/i18n";
 // Onboarding one privileged account: the target, how its secret rotates, the identity its target
 // must present, and the secret — typed once, sent once, never shown again (the API never returns
 // it). A VNC or RDP account has no host key and no rotation; its TLS pin comes next, by its own
-// route (ADR-0071).
-export function OnboardAccount({ onDone }: { onDone: (id: string) => void }) {
+// route (ADR-0071). An SSH account may open with a certificate signed for each session instead
+// (ADR-0226): it has no secret, so nothing to rotate either.
+export function OnboardAccount({ onDone }: { onDone: (id: string, certificate: boolean) => void }) {
   const { t } = useAppTranslation();
   const { api } = useSignedIn();
   const [f, setF] = useState({
@@ -22,11 +23,13 @@ export function OnboardAccount({ onDone }: { onDone: (id: string) => void }) {
     reconciliationAccountId: "",
     hostKey: "",
     rotationIntervalDays: "30",
+    sshAuthentication: "password",
   });
   const [approvalRequired, setApprovalRequired] = useState(false);
   const [error, setError] = useState<unknown>();
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
   const ssh = f.protocol === "ssh";
+  const certificate = ssh && f.sshAuthentication === "certificate";
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -36,14 +39,21 @@ export function OnboardAccount({ onDone }: { onDone: (id: string) => void }) {
       const bytes = new TextEncoder().encode(f.initialSecret);
       let bin = "";
       bytes.forEach((b) => (bin += String.fromCharCode(b)));
+      if (certificate) {
+        const { id, name, username, targetHost, protocol, hostKey } = f;
+        await api.request("POST", "/vault/accounts", { id, name, username, targetHost, protocol, hostKey, rotationPolicy: "manual", sshAuthentication: "certificate", approvalRequired });
+        setF({ ...f, id: "", name: "", hostKey: "" });
+        onDone(id, true);
+        return;
+      }
       // Only a scheduled account takes an interval (ADR-0040): the Vault refuses one elsewhere.
-      const { rotationIntervalDays, ...rest } = f;
+      const { rotationIntervalDays, sshAuthentication: _, ...rest } = f;
       const schedule = f.rotationPolicy === "scheduled" ? { rotationIntervalDays: Number(rotationIntervalDays) } : {};
       // A VNC or RDP account has no host key and no rotation; its TLS pin comes next, by its own route.
       const shape = ssh ? { ...rest, ...schedule } : { ...rest, rotationPolicy: "manual", reconciliationAccountId: "", hostKey: "" };
       await api.request("POST", "/vault/accounts", { ...shape, approvalRequired, initialSecret: btoa(bin) });
       setF({ ...f, id: "", name: "", initialSecret: "", hostKey: "" });
-      onDone(f.id);
+      onDone(f.id, false);
     } catch (err) {
       setError(err);
     }
@@ -58,7 +68,7 @@ export function OnboardAccount({ onDone }: { onDone: (id: string) => void }) {
       error={error}
     >
       <FormField id="onboard-id" label={t("accounts.onboard.id")} required>
-        <Input value={f.id} onChange={set("id")} pattern="[A-Za-z0-9_.\-]+" />
+        <Input value={f.id} onChange={set("id")} pattern={certificate ? "[A-Za-z0-9_\\-]{1,64}" : "[A-Za-z0-9_.\\-]+"} />
       </FormField>
       <FormField id="onboard-name" label={t("accounts.onboard.name")} required>
         <Input value={f.name} onChange={set("name")} />
@@ -77,6 +87,16 @@ export function OnboardAccount({ onDone }: { onDone: (id: string) => void }) {
         </Select>
       </FormField>
       {ssh ? (
+        <FormField id="onboard-authentication" label={t("accounts.onboard.authentication")}>
+          {/* A secret already typed goes away with its field: it would be kept, out of sight. */}
+          <Select value={f.sshAuthentication} onChange={(e) => setF({ ...f, sshAuthentication: e.target.value, initialSecret: "" })}>
+            <option value="password">{t("accounts.onboard.authenticationPassword")}</option>
+            <option value="certificate">{t("accounts.onboard.authenticationCertificate")}</option>
+          </Select>
+        </FormField>
+      ) : null}
+      {certificate ? <p data-slot="hint" className={`${hintClass} wide`}>{t("accounts.onboard.certificateHint")}</p> : null}
+      {ssh && !certificate ? (
         <FormField id="onboard-rotation" label={t("accounts.onboard.rotation")}>
           <Select value={f.rotationPolicy} onChange={set("rotationPolicy")}>
             <option value="manual">{t("accounts.onboard.rotationManual")}</option>
@@ -85,12 +105,12 @@ export function OnboardAccount({ onDone }: { onDone: (id: string) => void }) {
           </Select>
         </FormField>
       ) : null}
-      {ssh && f.rotationPolicy === "scheduled" ? (
+      {ssh && !certificate && f.rotationPolicy === "scheduled" ? (
         <FormField id="onboard-interval" label={t("accounts.onboard.interval")} required>
           <Input type="number" min={1} max={365} value={f.rotationIntervalDays} onChange={set("rotationIntervalDays")} />
         </FormField>
       ) : null}
-      {ssh ? (
+      {ssh && !certificate ? (
         <FormField id="onboard-reconciliation" label={t("accounts.onboard.reconciliation")}>
           <Input value={f.reconciliationAccountId} onChange={set("reconciliationAccountId")} />
         </FormField>
@@ -106,9 +126,11 @@ export function OnboardAccount({ onDone }: { onDone: (id: string) => void }) {
         <Checkbox checked={approvalRequired} onChange={(e) => setApprovalRequired(e.target.checked)} />
         {t("accounts.onboard.approval")}
       </Label>
-      <FormField id="onboard-secret" label={t("accounts.onboard.initialSecret")} required>
-        <Input type="password" autoComplete="new-password" value={f.initialSecret} onChange={set("initialSecret")} />
-      </FormField>
+      {certificate ? null : (
+        <FormField id="onboard-secret" label={t("accounts.onboard.initialSecret")} required>
+          <Input type="password" autoComplete="new-password" value={f.initialSecret} onChange={set("initialSecret")} />
+        </FormField>
+      )}
     </FormCard>
   );
 }
