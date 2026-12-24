@@ -8188,3 +8188,17 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Changé depuis (a)** : `sshAuthorityLine` est rendue aussi pour un compte SSH à mot de passe, car la ligne doit être sur la cible avant la conversion.
 - **Choix renversables** : permission distincte de l'enregistrement d'un compte ; `409` pour une rotation non réglée et pour un compte de réconciliation encore utile, plutôt qu'un effacement ; `200` sans événement pour un compte déjà converti ; l'événement d'audit est écrit pendant que la ligne du compte est verrouillée.
 - **Limites** : le Vault ne vérifie pas que la ligne est sur la cible ; le mot de passe reste valable sur la cible, et chiffré dans les sauvegardes d'avant ; une rotation qu'aucun des deux mots de passe ne règle bloque la conversion (il faut un nouveau compte).
+
+## 24 décembre 2026 — Le créneau « currently busy » : l'ordre du job tenu par un test (ADR-0071)
+
+- **Relu** (le « reste » du backlog) : 0 événement 36 sur EvLogon dans 19 journaux `LocalSessionManager` (4 runs des 23 et 24 décembre). 0 « trying again » de `Reactivation` dans 16 jobs, dont 11 sur 2019.
+- **Mesuré** : les clones « none », 2019 comme 2022, démarrent sans session, et le premier logon est celui de `Reactivation`. Les connexions brèves de `MouseX*`, qui ne lisent pas le flux après la Finalization, n'ont jamais déclenché de logon : 38 connexions, jusqu'à 6,69 s.
+- **Essayé, puis retiré** : faire attendre la notification de logon aux tests brefs. La CI de #650 l'a réfuté (run 51606028910, 2022 en 16 bpp) :
+  - lire le flux déclenche le logon ;
+  - la notification arrive avec l'événement 21, avant le shell (22) ;
+  - fermer à ce moment fait fermer la session par Windows (23) ;
+  - `Reactivation` reprend ensuite une session à moitié ouverte, que Windows ferme (0xC).
+  Leçon : la notification de logon ne dit pas que le logon est fini.
+- **Livré** : `test/integration/windows_rdp_session_order_test.go` tient l'ordre du job : l'isolation juste après la disponibilité, la déconnexion destructive en dernier. Test rouge d'abord ; 7 ordres refusés ; 4 mutations rouges.
+- **Corrigé dans cette PR** : une mesure fausse de mon premier commit. Mon outil ne lisait pas le format `Event[n]` sans deux-points, et j'en avais conclu que les clones 2022 démarraient avec une session ouverte.
+- **Limites** : `ExtendedMouseButtons` (#519) attend la même notification puis ferme ; sur une session neuve, il pourrait fermer avant le shell. L'étape « What Windows logged » a disparu avec la migration. Les artefacts de 7 des 11 runs relus sont sur des hôtes de stockage que ce sandbox n'atteint pas.
