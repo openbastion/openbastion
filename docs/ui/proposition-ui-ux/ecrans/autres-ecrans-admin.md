@@ -27,9 +27,10 @@
 ## `/access/:view` et `/infrastructure`
 
 - Ressources et comptes : adresse, protocole, approbation, état du compte.
-- Droits par vue : `resources` et `accounts` (`accounts.list`), `policies` (`policies.create`), `requests` (`sessions.approve`), `hierarchy` (`approvalHierarchy.*`). Une vue sans droit est absente.
+- Droits par vue : `resources` et `accounts` (`accounts.list`), `policies` (`policies.create`), `requests` (`sessions.approve`), `hierarchy` (`approvalHierarchy.*`), `users` (`users.read`). Une vue sans droit est absente, et `/access` ouvre sur la première permise.
+- Utilisateurs (ADR-0229) : chercher, créer, rôles, désactiver, réactiver, code d'activation ; un geste qui donne un accès demande le second facteur.
 - Politiques : lister et créer. La modification et la suppression ne sont pas au contrat.
-- Santé, charge, passerelles, maintenance, bases de données, Kubernetes, utilisateurs et groupes, matrice à priorités, simulateur de politique [Cible].
+- Santé, charge, passerelles, maintenance, bases de données, Kubernetes, matrice à priorités, simulateur de politique [Cible].
 
 ## `/audit/:view`
 

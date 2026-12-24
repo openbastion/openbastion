@@ -7,7 +7,8 @@ export { SecondFactor, type SecondFactorProps } from "./SecondFactor";
 export { LoginApprovalInbox, type LoginApprovalApi, type LoginApprovalInboxText } from "./LoginApprovalInbox";
 export { EnrollWizard, type EnrollWizardProps } from "./EnrollWizard";
 export { CodeForm, type CodeFormText } from "./CodeForm";
-export type { AuthText, EnrollText, LoginText, PanelText, PortalKind, SecondFactorText, ShellText } from "./text";
+export { ActivationForm } from "./ActivationForm";
+export type { ActivationText, AuthText, EnrollText, LoginText, PanelText, PortalKind, SecondFactorText, ShellText } from "./text";
 export {
   addBackupKey,
   authPaths,

@@ -6,10 +6,16 @@ import { destinations, tabFromPath, tabPath } from "./navigation";
 
 // ADR-0137: the destination is the address, with explicit 403/404 and a return to the requested
 // address after the sign-in.
-async function signIn(entry: string, roles: string[]) {
+async function signIn(entry: string, roles: string[], routes: Parameters<typeof fakeApi>[0] = {}, rightsAfter: Promise<void> = Promise.resolve()) {
   const token = fakeToken("alice", roles);
   const { api } = fakeApi({
     "POST /auth/login": { body: { accessToken: token, expiresIn: 3600 } },
+    ...routes,
+  });
+  const request = api.request.bind(api);
+  vi.spyOn(api, "request").mockImplementation(async (...args: Parameters<typeof api.request>) => {
+    if (args[1] === "/auth/me/capabilities") await rightsAfter;
+    return request(...args);
   });
   render(<App api={api} initialEntries={[entry]} location={{ pathname: "/ui/", search: "" } as Location} navigate={vi.fn()} />);
   fireEvent.change(await screen.findByLabelText("Utilisateur"), { target: { value: "alice" } });
@@ -47,6 +53,24 @@ describe("ADR-0137 — navigation adressable", () => {
     expect(screen.getByRole("tab", { name: /Ressources/ }).getAttribute("aria-selected")).toBe("true");
     fireEvent.mouseDown(screen.getByRole("tab", { name: /Comptes/ }));
     await waitFor(() => expect(screen.getByRole("tab", { name: /Comptes/ }).getAttribute("aria-selected")).toBe("true"));
+  });
+
+  it("opens a destination on the first tab the caller has something in, not on a refused one", async () => {
+    window.localStorage.clear();
+    let answer = () => {};
+    const rightsAfter = new Promise<void>((resolve) => { answer = resolve; });
+    await signIn("/access", ["helpdesk"], {
+      "GET /auth/me/capabilities": { body: { capabilities: { "users.read": true } } },
+      "GET /directory/users/search": { body: { items: [], page: 1, pageSize: 50, totalItems: 0 } },
+    }, rightsAfter);
+    await screen.findByRole("button", { name: /alice.*helpdesk/ });
+    // Time for the page's own chunk to load, had a tab been chosen before the rights are known.
+    await import("../pages/accounts/Accounts");
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(screen.queryByRole("tab")).toBeNull();
+    answer();
+    expect((await screen.findByRole("tab", { name: "Utilisateurs" })).getAttribute("aria-selected")).toBe("true");
+    expect(screen.queryByText("Accès refusé")).toBeNull();
   });
 
   it("opens the tab named by the address, and answers an unknown tab with a 404", async () => {

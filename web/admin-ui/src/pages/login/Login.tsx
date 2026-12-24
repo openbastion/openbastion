@@ -49,6 +49,12 @@ export function Login({ api, onToken, navigate, credentials }: { api: Api; onTok
   const [busy, setBusy] = useState(false);
   const [federatedError, setFederatedError] = useState<unknown>();
 
+  // The server says neither of a code what is wrong with it, nor of an account whether it exists.
+  function activationError(err: unknown): unknown {
+    if (!(err instanceof ApiError)) return err;
+    return err.status === 401 ? new Error(t("activation.refused")) : err.status === 400 ? new Error(t("activation.badPassword")) : err;
+  }
+
   async function signIn(username: string, password: string): Promise<string> {
     // A directory is always the one chosen, by its id; "" is the directory of the LDAP_* variables.
     const directory = source.startsWith("ldap:") ? source.slice("ldap:".length) : null;
@@ -152,12 +158,27 @@ export function Login({ api, onToken, navigate, credentials }: { api: Api; onTok
             passkeyHint: t("login.passkeyHint"),
           },
           ...factorText,
+          activation: {
+            link: t("activation.link"),
+            title: t("activation.title"),
+            subtitle: t("activation.subtitle"),
+            username: t("activation.username"),
+            code: t("activation.code"),
+            password: t("activation.password"),
+            passwordHint: t("activation.passwordHint"),
+            confirm: t("activation.confirm"),
+            mismatch: t("activation.mismatch"),
+            submit: t("activation.submit"),
+            back: t("activation.back"),
+            done: t("activation.done"),
+          },
         }}
+        onActivated={() => setChoice("local")}
         signIn={signIn}
         challengeOf={mfaChallenge}
         retryAfterOf={(err) => (err instanceof ApiError && err.status === 429 ? err.retryAfter : undefined)}
         post={(path, body) => api.request("POST", path, body)}
-        renderError={(err, step) => (step !== "sign-in" ? factorError(err) : <Notice error={err} />)}
+        renderError={(err, step) => (step === "activation" ? <Notice error={activationError(err)} /> : step !== "sign-in" ? factorError(err) : <Notice error={err} />)}
         onToken={onToken}
         credentials={credentials}
         before={providers}

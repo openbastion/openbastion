@@ -2,6 +2,7 @@ package interfaces_test
 
 import (
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -91,6 +92,7 @@ func TestCapabilities_AsksForTheVerifiedRolesAndAnswersEachName(t *testing.T) {
 		"sessions.breakglass": false, "sessions.approve": true, "sessions.reviewBreakGlass": false, "sessions.read": false, "sessions.terminate": false,
 		"secrets.inject": false, "secrets.paste": false, "recordings.read": false, "audit.secretInjections": false, "audit.activityReport": false, "audit.journal": false,
 		"approvalHierarchy.read": false, "approvalHierarchy.manage": false, "approvalHierarchy.reports": false,
+		"users.read": false, "users.create": false, "users.update": false, "users.disable": false, "users.enable": false, "users.reset": false, "users.assignRoles": false,
 	}
 	if len(got.Capabilities) != len(want) {
 		t.Fatalf("capabilities %v, want the %d names of the catalogue", got.Capabilities, len(want))
@@ -137,6 +139,40 @@ func TestCapabilities_TheReviewPolicyShowsTheReviewAndNotTheApproval(t *testing.
 	}
 	if !got.Capabilities["sessions.reviewBreakGlass"] {
 		t.Fatalf("the review policy does not show the review: %v", got.Capabilities)
+	}
+}
+
+// ADR-0229: each gesture on the accounts is its own right; the roles are asked by prefix, since
+// a policy on one role opens the gesture for that role.
+func TestCapabilities_EachUserGestureIsItsOwnRight(t *testing.T) {
+	for name, want := range map[string]map[string]any{
+		"users.read":        {"resource": "directory:user-admin", "action": "directory:user:read", "prefix": false},
+		"users.create":      {"resource": "directory:user-admin", "action": "directory:user:create", "prefix": false},
+		"users.update":      {"resource": "directory:user-admin", "action": "directory:user:update", "prefix": false},
+		"users.disable":     {"resource": "directory:user-admin", "action": "directory:user:disable", "prefix": false},
+		"users.enable":      {"resource": "directory:user-admin", "action": "directory:user:enable", "prefix": false},
+		"users.reset":       {"resource": "directory:user-admin", "action": "directory:user:reset", "prefix": false},
+		"users.assignRoles": {"resource": "directory:role:", "action": "directory:role:assign", "prefix": true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			gw, done := capabilitiesGateway(t, &capabilitiesAuthz{answer: func(q map[string]any) bool { return maps.Equal(q, want) }})
+			defer done()
+			rec := getCapabilities(gw, http.MethodGet, "/auth/me/capabilities", "good-token")
+			var got struct {
+				Capabilities map[string]bool `json:"capabilities"`
+			}
+			if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || rec.Code != http.StatusOK {
+				t.Fatalf("response %d %s: %v", rec.Code, rec.Body.String(), err)
+			}
+			for other, allowed := range got.Capabilities {
+				if allowed != (other == name) {
+					t.Fatalf("%s = %v with the right of %s only", other, allowed, name)
+				}
+			}
+			if !got.Capabilities[name] {
+				t.Fatalf("%s is not shown to who has its right", name)
+			}
+		})
 	}
 }
 

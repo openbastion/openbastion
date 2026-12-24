@@ -1,6 +1,6 @@
 # ADR-0229 — Un utilisateur se crée, change de rôles et se désactive par l'API publique ; un compte désactivé n'entre plus, et ses rôles se revérifient tant que son jeton vit
 
-**Statut** `Accepté` · proposé et accepté le 23 décembre 2026 par le propriétaire du projet (« Accepter ADR-0229 »), avec les cinq propositions de fin de document. **Incréments (a) et (b) mis en œuvre le même jour, (c) le lendemain**, voir la fin du document ; (d) non commencé.
+**Statut** `Accepté` · proposé et accepté le 23 décembre 2026 par le propriétaire du projet (« Accepter ADR-0229 »), avec les cinq propositions de fin de document. **Incréments (a) et (b) mis en œuvre le même jour, (c) et (d) le lendemain**, voir la fin du document.
 
 **Contexte** — GAP-021. Aucune commande ne désactive un utilisateur. Un départ ou un compte compromis se traite aujourd'hui en SQL, dans la base d'Authentication.
 
@@ -216,4 +216,30 @@ Les points 3, 4, 8 et 9 suivent la décision. Ce que le code précise :
 - Sur processus réels, en mTLS et PostgreSQL, par l'API publique et la vraie CLI : création, activation, rôles, code, désactivation ; preuve et code rejoués ; rôle donné sans le droit ; collègue administrateur visé par un code ; geste sur soi ; Audit Service arrêté.
 - 131 mutations, 130 détectées, dont plusieurs après l'ajout de tests. La dernière ôte une garde doublée : un code TOTP ne sert qu'une fois par compte, quel que soit le défi.
 
-**Pas encore là** : l'écran (incrément (d)), et les droits de ces gestes dans `/auth/me/capabilities`.
+~~**Pas encore là** : l'écran (incrément (d)), et les droits de ces gestes dans `/auth/me/capabilities`.~~ : livrés, section suivante.
+
+## Incrément (d) mis en œuvre (24 décembre 2026)
+
+**Livré**
+
+- **Admin UI, `Accès privilégiés`, onglet `Utilisateurs`** (`/access/users`) : chercher, lire, créer, changer les rôles, désactiver, réactiver, donner un code d'activation. Aucune donnée simulée (ADR-0195).
+- **Sept capacités** dans `GET /auth/me/capabilities` (ADR-0131) : `users.read`, `.create`, `.update`, `.disable`, `.enable`, `.reset`, et `users.assignRoles`, vraie dès qu'une politique permet de donner un rôle. La route du geste décide toujours, rôle par rôle.
+- **`J'ai un code d'activation`** sur la page de connexion des deux applications (`@openbastion/auth-ui`), pour le titulaire.
+
+**Décisions prises en l'écrivant**, toutes renversables :
+
+- **L'onglet est à côté de la hiérarchie d'approbation**, pas dans les paramètres : ce sont les mêmes personnes, et les paramètres n'écrivent rien.
+- **La page d'activation est dans les deux applications** : un titulaire qui n'a que le portail n'ouvre pas l'Admin UI.
+- **La preuve part avec la demande exacte qui l'a fait demander.** Le formulaire n'est plus modifiable entre les deux.
+- **Une réponse perdue n'est ni un succès ni un échec** : l'écran le dit et relit le compte. Pour une création, il demande de chercher le compte avant de recommencer.
+- **Le code ne se ferme que par son bouton**, pas par Échap ni par un clic à côté. La page ne le copie pas, ne le garde pas et ne le journalise pas.
+- **Les rôles se saisissent** : aucune route ne liste les rôles existants. Une faute de frappe donne donc un rôle que rien n'ouvre ; l'écran montre ce qui sera donné et retiré avant l'envoi.
+
+**Trouvé dans le navigateur, pas par les tests** : `/access` ouvrait toujours sur `Ressources`. Qui n'avait que le droit sur les utilisateurs, ou seulement sur les politiques, recevait « Accès refusé ». Une destination s'ouvre désormais sur le premier onglet permis.
+
+**Vérifié**
+
+- Dans Chromium, contre Gateway, Authentication, Authorization et Audit Service réels, en mTLS et PostgreSQL : création avec second facteur, activation par le titulaire, sa connexion, refus d'un compte changé entre-temps, désactivation.
+- 63 mutations (42 dans les écrans, 21 dans le catalogue de la Gateway), toutes détectées, dont deux après un test ajouté ou resserré.
+
+**Limites** : la clé de sécurité n'est éprouvée que par des tests avec une clé simulée ; pas d'export ni de geste sur plusieurs comptes.

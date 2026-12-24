@@ -66,7 +66,7 @@ Au 23 décembre 2026, `0194` à `0204` sont `Accepté`, ainsi que `0212` et `021
 | [0211](../../adr/0211-le-catalogue-porte-l-etat-et-les-tags-des-cibles-mesures-cote-serveur.md) | État et tags des cibles | Oui |
 | [0212](../../adr/0212-le-journal-d-audit-se-lit-par-la-gateway.md) | Journal d'audit | Oui |
 
-Les autres mentions [Cible] (gestion des utilisateurs, familles de ressources supplémentaires, santé du parc, politiques avancées) sortent du périmètre de cette proposition : elles relèvent de la roadmap et n'ont pas d'ADR ici.
+Les autres mentions [Cible] (familles de ressources supplémentaires, santé du parc, politiques avancées) sortent du périmètre de cette proposition : elles relèvent de la roadmap et n'ont pas d'ADR ici.
 
 ## Règles qui s'appliquent à tous les écrans
 

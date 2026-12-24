@@ -8048,7 +8048,7 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Mesuré** : 59 à 67 ms par recherche avec texte, sur 50 000 comptes et sans index dédié.
 - **Vérifié** : processus réels en mTLS et PostgreSQL ; 131 mutations, 130 détectées, la dernière ôte une garde doublée.
 - **Choix renversables** : `428` plutôt qu'une route pour démarrer la preuve ; mot de passe de 12 caractères au moins ; 32 rôles au plus par compte ; lectures et refus écrits à l'audit au mieux.
-- **Limites** : pas d'écran ((d)) ; qui intercepte un code d'activation prend le compte, sauf son second facteur ; un titulaire ne change pas seul son mot de passe ; une politique `allow` sur `*` couvre aussitôt ces droits.
+- **Limites** : ~~pas d'écran ((d))~~ (livré, section suivante) ; qui intercepte un code d'activation prend le compte, sauf son second facteur ; un titulaire ne change pas seul son mot de passe ; une politique `allow` sur `*` couvre aussitôt ces droits.
 - **Joué en CI seulement, faute de Docker ici** : la pile Compose, Samba et l'image OpenLDAP.
 
 ## 24 décembre 2026 — Prise en main (ADR-0206) : son second facteur était toujours refusé
@@ -8057,3 +8057,11 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Corrigé** : action admise, migration Authentication 022. Les quatre flags restent éteints par défaut.
 - **Vérifié** : `test/integration/takeover_step_up_test.go`, processus réels, mTLS et PostgreSQL, par l'API publique, rouge avant, jusqu'à `pending_consent`. Une preuve donnée pour observer, pour une autre session ou déjà servie ne prend pas le contrôle. 5 mutations, toutes détectées.
 - **Vu, non corrigé** : pour une observation comme pour une prise en main, un code faux reçoit `503` et non `403`, car le Broker confond « refusé » et « indisponible » (backlog).
+
+## 24 décembre 2026 — Les utilisateurs s'administrent à l'écran (ADR-0229 incrément (d))
+
+- **Livré** : onglet `Utilisateurs` d'`Accès privilégiés` ; sept capacités `users.*` dans `/auth/me/capabilities` ; `J'ai un code d'activation` sur la page de connexion de l'Admin UI et du portail. ADR-0229 est complet.
+- **Trouvé dans le navigateur, pas par les tests** : `/access` ouvrait toujours sur `Ressources` et refusait la page à qui n'avait droit qu'à un autre onglet, `Politiques` compris. Corrigé, avec un test.
+- **Vérifié** : Chromium contre les vrais services en mTLS et PostgreSQL, de la création à la désactivation ; 614 tests de l'Admin UI, 361 du portail ; 63 mutations (42 dans les écrans, 21 dans le catalogue de la Gateway), toutes détectées, dont deux après un test ajouté ou resserré.
+- **Choix renversables** : l'onglet à côté de la hiérarchie ; l'activation dans les deux applications ; les rôles saisis à la main.
+- **Limites** : aucune route ne liste les rôles ; la clé de sécurité n'est éprouvée ici qu'avec une clé simulée.
