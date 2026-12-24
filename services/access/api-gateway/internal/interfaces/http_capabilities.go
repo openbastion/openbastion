@@ -39,6 +39,7 @@ var capabilityCatalogue = []struct {
 	{"accounts.browserSFTPPolicy", []capabilityCheck{{"vault:account-admin:", "vault:account:browser-sftp-policy", true}}}, // ADR-0202
 	{"accounts.sshTunnelPolicy", []capabilityCheck{{"vault:account-admin:", "vault:account:ssh-tunnel-policy", true}}},     // ADR-0204
 	{"accounts.kerberos", []capabilityCheck{{"vault:account-admin:", "vault:account:kerberos", true}}},                     // ADR-0100
+	{"accounts.sshAuthentication", []capabilityCheck{{"vault:account-admin:", "vault:account:ssh-authentication", true}}},  // ADR-0226
 	// Authorization (requirePolicyAdmin).
 	{"policies.create", []capabilityCheck{{"authz:policy-admin", "authz:policy:create", false}}},
 	// ADR-0138 — the UI uses these only to expose relevant controls; every targeted route

@@ -8179,6 +8179,16 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Choix renversables** : un secret déjà tapé est effacé quand le mode change ; la ligne est lue par un `GET` du compte après sa création.
 - **Limites** : la conversion d'un compte existant reste à faire (c) ; la page d'une session propose encore l'injection d'un secret, que le serveur refuse (`409`, avec la raison), car une session ne dit pas comment son compte s'ouvre ; `systemctl reload` et le parcours écran contre un vrai Vault n'ont pas été essayés.
 
+## 24 décembre 2026 — Un compte SSH à mot de passe passe en certificat (ADR-0226 incrément (c))
+
+- **Livré** : `PUT /vault/accounts/{id}/ssh-authentication` et le bouton `Passer en certificat` de l'Admin UI. Le mot de passe stocké et toutes ses versions sont **effacés pour de bon**, sur accord explicite (`eraseStoredPassword: true`). ADR-0226 est mis en œuvre. Aucune migration, aucune dépendance.
+- **Ordre** : droit, contrôles, certificat d'essai, `vault.ssh_authentication_set`, puis le changement et l'effacement dans une seule transaction. Une rotation qui avait lu le compte avant ne peut plus y remettre un secret.
+- **Prouvé** : parcours réel avec OpenBao, `sshd` et les huit services (refus sans droit, sans accord, sans audit et sans autorité, puis conversion et session ouverte) ; course avec une rotation sur PostgreSQL ; 35 mutations Go et 14 d'écran, toutes tuées, dont deux après un test ajouté ; écran regardé dans Chromium (1280 et 390 px) sur une API simulée.
+- **Permission nouvelle** : `vault:account:ssh-authentication`, capacité `accounts.sshAuthentication`. Le seed Base44 la crée ; **ailleurs, elle est à ajouter** aux politiques limitées à une action.
+- **Changé depuis (a)** : `sshAuthorityLine` est rendue aussi pour un compte SSH à mot de passe, car la ligne doit être sur la cible avant la conversion.
+- **Choix renversables** : permission distincte de l'enregistrement d'un compte ; `409` pour une rotation non réglée et pour un compte de réconciliation encore utile, plutôt qu'un effacement ; `200` sans événement pour un compte déjà converti ; l'événement d'audit est écrit pendant que la ligne du compte est verrouillée.
+- **Limites** : le Vault ne vérifie pas que la ligne est sur la cible ; le mot de passe reste valable sur la cible, et chiffré dans les sauvegardes d'avant ; une rotation qu'aucun des deux mots de passe ne règle bloque la conversion (il faut un nouveau compte).
+
 ## 24 décembre 2026 — Le créneau « currently busy » : l'ordre du job tenu par un test (ADR-0071)
 
 - **Relu** (le « reste » du backlog) : 0 événement 36 sur EvLogon dans 19 journaux `LocalSessionManager` (4 runs des 23 et 24 décembre). 0 « trying again » de `Reactivation` dans 16 jobs, dont 11 sur 2019.

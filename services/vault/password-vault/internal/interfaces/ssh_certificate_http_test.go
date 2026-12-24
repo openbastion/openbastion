@@ -87,7 +87,7 @@ func TestSSHCertificateHTTP(t *testing.T) {
 	if a := read("acc_c"); a["sshAuthentication"] != "certificate" || a["sshAuthorityLine"] != sshcert.AuthorizedKeysLine("openbastion-acc_c", key.PublicKey()) {
 		t.Fatalf("%v", a)
 	}
-	if a := read("acc_p"); a["sshAuthentication"] != "password" || a["sshAuthorityLine"] != nil {
+	if a := read("acc_p"); a["sshAuthentication"] != "password" || a["sshAuthorityLine"] != sshcert.AuthorizedKeysLine("openbastion-acc_p", key.PublicKey()) {
 		t.Fatalf("%v", a)
 	}
 	if rec := call(http.MethodPost, "/vault/v1/rotate", map[string]any{"accountId": "acc_c"}); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "no stored secret") {
@@ -106,6 +106,36 @@ func TestSSHCertificateHTTP(t *testing.T) {
 		t.Fatalf("without a key: %d %s", rec.Code, rec.Body)
 	}
 	if rec := redeem(public); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"credential_type":"ssh-certificate"`) {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	// Conversion: explicit, one way, and the answer says what the account has become.
+	convert := func(id string, body map[string]any) *httptest.ResponseRecorder {
+		return call(http.MethodPut, "/vault/v1/accounts/"+id+"/ssh-authentication", body)
+	}
+	yes := map[string]any{"sshAuthentication": "certificate", "eraseStoredPassword": true}
+	for _, body := range []map[string]any{nil, {"sshAuthentication": "certificate"}, {"sshAuthentication": "password", "eraseStoredPassword": true}, {"sshAuthentication": "certificate", "eraseStoredPassword": "yes"}} {
+		if rec := convert("acc_p", body); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "erased for good") {
+			t.Fatalf("%v: %d %s", body, rec.Code, rec.Body)
+		}
+	}
+	if rec := onboard("acc_r", map[string]any{"sshAuthentication": "", "initialSecret": []byte("pw"), "reconciliationAccountId": "acc_p"}); rec.Code != http.StatusCreated {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	if rec := convert("acc_p", yes); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "reconciliation account") {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	if rec := convert("acc_none", yes); rec.Code != http.StatusNotFound {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	if rec := call(http.MethodPost, "/vault/v1/accounts/acc_r/ssh-authentication", yes); rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	signer.down = true
+	if rec := convert("acc_r", yes); rec.Code != http.StatusServiceUnavailable || strings.Contains(rec.Body.String(), "10.9.8.7") || read("acc_r")["sshAuthentication"] != "password" {
+		t.Fatalf("authority down: %d %s", rec.Code, rec.Body)
+	}
+	signer.down = false
+	if rec := convert("acc_r", yes); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"sshAuthentication":"certificate"`) || read("acc_r")["sshAuthentication"] != "certificate" {
 		t.Fatalf("%d %s", rec.Code, rec.Body)
 	}
 	signer.down = true

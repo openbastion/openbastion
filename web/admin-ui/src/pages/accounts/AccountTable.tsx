@@ -20,6 +20,8 @@ export interface AccountActions {
   kerberos: (account: Account) => void;
   // The line the target of a certificate account must hold (ADR-0226).
   authorityLine: (account: Account) => void;
+  // From a stored password to a certificate per session (ADR-0226).
+  convert: (account: Account) => void;
   rotate: (account: Account) => void;
   disable: (account: Account) => void;
   requestSession: (account: Account) => void;
@@ -124,6 +126,12 @@ export function AccountTable({ accounts, actions }: { accounts: Account[]; actio
                   ) : null}
                   {a.sshAuthentication === "certificate" ? (
                     <Button type="button" onClick={() => actions.authorityLine(a)}>{t("accounts.table.authorityLine")}</Button>
+                  ) : null}
+                  {/* The Vault gives a line only when it could open this account with a certificate. */}
+                  {a.sshAuthentication === "password" && a.sshAuthorityLine ? (
+                    <GatedButton capability="accounts.sshAuthentication" onClick={() => actions.convert(a)}>
+                      {t("accounts.table.convert")}
+                    </GatedButton>
                   ) : null}
                   {a.protocol === "ssh" && a.sshAuthentication !== "certificate" ? (
                     <GatedButton capability="accounts.rotate" onClick={() => actions.rotate(a)}>
