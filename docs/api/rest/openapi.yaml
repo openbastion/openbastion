@@ -2645,8 +2645,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/ShadowRequest" }
         "400": { description: Justification, ticket, durée ou preuve MFA mal formée }
-        "401": { description: Preuve MFA invalide ou expirée }
-        "403": { description: Autorisation ou politique de compte refusée }
+        "403": { description: "Autorisation ou politique de compte refusée ; ou preuve MFA fausse, déjà utilisée ou expirée (`the second factor was refused`)" }
         "404": { description: Session inconnue }
         "409": { description: Session non active, demande concurrente ou budget de 60 minutes épuisé }
         "429": { description: Budget de demandes épuisé }

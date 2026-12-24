@@ -341,14 +341,12 @@ func runService() {
 		go shadowSvc.RunLeaseRenewal(ctx)
 		log.Printf("session-broker: ADR-0205 Shadow request, consent, closure callback and deadline reconciliation enabled (RDP/VNC only)")
 
-		// ADR-0206 remains opt-in until real RDP/VNC + PostgreSQL + Audit/Recorder outage
-		// and multi-replica E2E evidence is green. The application service and expiry loop
-		// are wired for controlled E2E environments, but disabled by default in every deployment.
+		// ADR-0206: an administrator typing in someone else's session is opt-in, in every deployment.
 		if takeoverEnabled {
 			takeoverSvc := application.NewTakeoverService(store, pgStore, accounts, authz, mfaAction, audit).WithProxy(proxy)
 			srv.WithTakeoverService(takeoverSvc)
 			go takeoverSvc.RunExpiry(ctx)
-			log.Printf("session-broker: ADR-0206 takeover service ENABLED (controlled E2E only; require proxy/Gateway flags and all release gates)")
+			log.Printf("session-broker: ADR-0206 takeover service ENABLED (needs RDPVNC_TAKEOVER_ENABLED at the screen proxy and WEB_TAKEOVER_ATTACH_STORE at the Gateway)")
 		} else {
 			log.Printf("session-broker: ADR-0206 takeover DISABLED (SESSION_TAKEOVER_ENABLED=false; Broker routes fail closed with 503)")
 		}

@@ -53,8 +53,8 @@ jobs:
         run: |
           source "$RUNNER_TEMP/postgres-test-env.sh"
           psql "$TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -q -c "$PURGE"
-          # The suite takes 14 to 15 minutes here, plus about 4 for the takeover (ADR-0206); the rest of the job, about 9 of its 45.
-          GOWORK=$PWD/go.work go test -v ./test/integration/... -count=1 -timeout=1500s
+          # The suite takes 14 to 15 minutes here, plus about 4 for the takeover (ADR-0206): 1,333 s measured on 24 December 2026. The rest of the job takes about 9 of its 45.
+          GOWORK=$PWD/go.work go test -v ./test/integration/... -count=1 -timeout=1800s
 
   postgres-vnc:
     name: PostgreSQL real TigerVNC + browser
