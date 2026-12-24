@@ -8098,3 +8098,12 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Mesuré** (collecteur factice, même machine) : livraison en 0,54 s (médiane), 1,0 s au plus ; 100 000 événements rattrapés en 2,3 s ; aucun surcoût visible sur l'écriture.
 - **Choix renversables** : code `cursor_moved` en plus des trois de l'ADR ; `chain_mismatch` dit aussitôt ; la reprise après un arrêt n'est pas poussée par le webhook.
 - **Limites** : l'hôte et le code de panne ne se lisent ni à l'écran `Journal` ni dans le SIEM ; aucun collecteur réel éprouvé (incrément (c)) ; rien ne compare encore le SIEM à la base (incrément (b)).
+
+## 24 décembre 2026 — La relecture dit qui a saisi (ADR-0206 incrément (c))
+
+- **Livré** : `GET /sessions/{id}/recording/video/authors`, panneau `Auteurs des saisies` sous la relecture, export CSV.
+- **Défaut corrigé, dans `main` depuis la PR #587, prise en main désactivée comprise** : dès que l'opérateur avait touché le clavier ou la souris, la relecture n'affichait plus aucune injection de secret (« marqueurs pas disponibles »). Test rouge avant. La relecture demande maintenant les marqueurs seuls (`kind=markers`).
+- **Mesuré**, PostgreSQL 16 local, session d'un million d'entrées : 100 000 entrées lues en 66 ms ; les marqueurs seuls en 0,1 ms avec l'index 009, 82 ms sans ; index créé en 0,13 s.
+- **Prouvé** : 43 mutations ; 9 n'ont été tuées qu'après un test ajouté ou resserré, une ne changeait rien et le code redondant est parti ; `-race` propre sur le Video Recorder et la Gateway ; 625 tests de l'Admin UI.
+- **Choix renversables** : plages calculées à la lecture ; 1 000 plages affichées au plus, 20 000 exportées ; CSV côté navigateur, avec les identifiants et non les noms.
+- **Limites** : heure des entrées (base) et des images (proxy) différentes ; l'export n'a pas d'événement d'audit à lui ; aucun parcours avec un vrai serveur RDP ou VNC (incrément (e)). Les quatre drapeaux restent désactivés.

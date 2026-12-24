@@ -714,3 +714,62 @@ func TestPostgresStore_AbandonedSegmentIntentAllowsClientResubmission(t *testing
 		t.Fatalf("intent states first=%q second=%q", firstStatus, secondStatus)
 	}
 }
+
+// ADR-0206: both stores read the inputs in their order and the markers without them.
+func TestVideoInputsAndMarkers(t *testing.T) {
+	t.Run("memory", func(t *testing.T) { runVideoInputContract(t, infrastructure.NewMemoryStore()) })
+	t.Run("postgres", func(t *testing.T) { runVideoInputContract(t, infrastructure.NewPostgresStore(testDB(t))) })
+}
+
+func runVideoInputContract(t *testing.T, repository domain.Repository) {
+	t.Helper()
+	ctx, sessionID := context.Background(), uniqueSessionID("inputs")
+	// Event ids in the reverse order of the sequence: the sequence alone orders the inputs.
+	for _, sequence := range []uint64{1, 2, 3} {
+		event := domain.VideoRecordingEvent{EventID: fmt.Sprintf("in-%d-%s", 9-sequence, sessionID), SessionID: sessionID, EventType: "screen_input", Protocol: "vnc",
+			Source: "requester", AccountID: "a1", ActorUserID: "u-alice", ActorKind: "requester", InputSequence: sequence, InputKind: "key", InputSHA256: strings.Repeat("a", 64)}
+		if sequence == 2 {
+			event.Source, event.ActorKind, event.ActorUserID, event.TakeoverRequestID, event.TakeoverMode = "administrator", "administrator", "u-admin", "tak_1", "shared"
+		}
+		if _, err := repository.RecordVideoEvent(ctx, event); err != nil {
+			t.Fatal(err)
+		}
+	}
+	marker := domain.VideoRecordingEvent{EventID: "vault-" + sessionID, SessionID: sessionID, EventType: "secret_injection_started", Protocol: "vnc", Source: "vault", AccountID: "a1"}
+	if _, err := repository.RecordVideoEvent(ctx, marker); err != nil {
+		t.Fatal(err)
+	}
+	scan := func(after uint64, limit, stopAfter int) (got []string) {
+		if err := repository.ScanVideoInputs(ctx, sessionID, after, limit, func(e domain.VideoRecordingEvent) bool {
+			if e.OccurredAt.IsZero() {
+				t.Errorf("input %d without its time", e.InputSequence)
+			}
+			got = append(got, fmt.Sprintf("%d:%s/%s/%s/%s/%s", e.InputSequence, e.ActorUserID, e.ActorKind, e.TakeoverRequestID, e.TakeoverMode, e.InputKind))
+			return len(got) < stopAfter
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	want := []string{"1:u-alice/requester///key", "2:u-admin/administrator/tak_1/shared/key", "3:u-alice/requester///key"}
+	for name, c := range map[string]struct {
+		got, want []string
+	}{
+		"all":        {scan(0, 10, 10), want},
+		"after one":  {scan(1, 10, 10), want[1:]},
+		"limited":    {scan(0, 2, 10), want[:2]},
+		"stopped":    {scan(0, 10, 1), want[:1]},
+		"at the end": {scan(3, 10, 10), nil},
+	} {
+		if strings.Join(c.got, " ") != strings.Join(c.want, " ") {
+			t.Errorf("%s: %v, want %v", name, c.got, c.want)
+		}
+	}
+	markers, err := repository.GetVideoMarkers(ctx, sessionID, domain.EventCursor{}, 10)
+	if err != nil || len(markers) != 1 || markers[0].EventID != marker.EventID {
+		t.Fatalf("markers = %+v, %v", markers, err)
+	}
+	if events, err := repository.GetVideoEvents(ctx, sessionID, domain.EventCursor{}, 10); err != nil || len(events) != 4 {
+		t.Fatalf("events = %+v, %v", events, err)
+	}
+}

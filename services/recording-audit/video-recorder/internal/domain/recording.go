@@ -66,6 +66,21 @@ func (e VideoRecordingEvent) SameEvidence(other VideoRecordingEvent) bool {
 // SamePaste is retained for existing call sites and tests.
 func (e VideoRecordingEvent) SamePaste(other VideoRecordingEvent) bool { return e.SameEvidence(other) }
 
+// VideoInputRun is consecutive inputs of one author, in one takeover and one mode (ADR-0206).
+type VideoInputRun struct {
+	ActorUserID       string
+	ActorKind         string
+	TakeoverRequestID string
+	TakeoverMode      string
+	FirstSequence     uint64
+	LastSequence      uint64
+	StartedAt         time.Time
+	EndedAt           time.Time
+	Inputs            uint64
+	Keys              uint64
+	Pointers          uint64
+}
+
 type EventCursor struct {
 	OccurredAt time.Time
 	EventID    string
@@ -141,6 +156,11 @@ type Repository interface {
 	GetSegmentsFrom(ctx context.Context, sessionID string, firstSequence int64, limit int) ([]StoredSegment, error)
 	RecordVideoEvent(ctx context.Context, event VideoRecordingEvent) (VideoRecordingEvent, error)
 	GetVideoEvents(ctx context.Context, sessionID string, after EventCursor, limit int) ([]VideoRecordingEvent, error)
+	// GetVideoMarkers is GetVideoEvents without the keyboard and pointer inputs.
+	GetVideoMarkers(ctx context.Context, sessionID string, after EventCursor, limit int) ([]VideoRecordingEvent, error)
+	// ScanVideoInputs visits a session's inputs after a sequence number, in that order, limit at
+	// most, until visit says to stop.
+	ScanVideoInputs(ctx context.Context, sessionID string, after uint64, limit int, visit func(VideoRecordingEvent) bool) error
 	Ready(ctx context.Context) error
 }
 
