@@ -54,4 +54,6 @@ Le sous-test SI-02 ajoute un relais TCP de test qui transmet des tranches de 64 
 
 `TestCompose_AVNCSession…` (`test/integration/compose_screen_test.go`, lancé par `make test-compose`, Docker requis) fait le même parcours sur la pile `deploy/docker-compose` avec ses profils `recording` et `rdp-vnc` : vraies images, vrai SeaweedFS. La cible factice reste sur l'hôte, jointe par la passerelle du réseau Compose. Le Video Recorder y utilise une clé locale (override du test), pas Transit, couvert par `transit_flow_test.go`.
 
+**OpenBao sans Docker** : `OPENBASTION_OPENBAO_BIN=<binaire bao>` lance les mêmes tests (`transit_flow_test.go`, `ssh_certificate_flow_test.go`) avec ce binaire. Le second demande aussi `sshd` et `ssh`.
+
 Sans `OPENBASTION_VNC_TARGET`, `TestRealTarget` se saute. Il complète les serveurs factices, il ne les remplace pas.

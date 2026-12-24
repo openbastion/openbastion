@@ -1827,7 +1827,7 @@ paths:
         "404":
           description: Session inconnue.
         "409":
-          description: Session inactive ou protocole non pris en charge.
+          description: Session inactive, protocole non pris en charge, ou compte qui s'ouvre avec un certificat et n'a donc aucun secret stocké à saisir (ADR-0226).
         "429":
           description: Seau des actions de session épuisé ; le Broker n'a pas été appelé.
           headers:
@@ -4055,11 +4055,17 @@ paths:
               schema: { $ref: "#/components/schemas/PrivilegedAccount" }
 
         "400":
-          description: hostKey SSH absente/illisible, protocole non pris en charge, ou rotation incompatible avec VNC/RDP.
+          description: >
+            hostKey SSH absente/illisible, protocole non pris en charge, rotation incompatible avec
+            VNC/RDP, ou sshAuthentication `certificate` avec un secret initial, une rotation, un compte
+            de réconciliation, un autre protocole que SSH ou un identifiant hors de `[A-Za-z0-9_-]{1,64}`
+            (ADR-0226).
         "403":
           description: Refusé par l'Authorization Service ; le corps dit pourquoi.
         "409":
           description: Un compte de cet identifiant, ou de ce nom sur cette cible, existe déjà — ou le compte de réconciliation n'est pas utilisable (ADR-0043, ADR-0037).
+        "501":
+          description: sshAuthentication `certificate` alors que le Vault n'a pas d'autorité SSH (SSH_CA_*, ADR-0226) ; rien n'est enregistré.
         "503":
           description: Une dépendance du Vault (Authorization Service, base) ne répond pas ; rien n'est enregistré. Le corps ne dit pas la cause (ADR-0043).
 
@@ -4520,7 +4526,7 @@ paths:
         "202":
           description: Le nouveau secret est posé et vérifié sur la cible, et courant
         "409":
-          description: Le compte n'a pas de compte de réconciliation utilisable, ou pas de clé d'hôte épinglée (ADR-0039), ou une rotation est déjà en cours
+          description: Le compte s'ouvre avec un certificat et n'a pas de secret stocké (ADR-0226), n'a pas de compte de réconciliation utilisable, ou pas de clé d'hôte épinglée (ADR-0039), ou une rotation est déjà en cours
         "502":
           description: La cible a refusé le nouveau secret (rien n'a changé), ou il n'a pas pu être vérifié (gardé en attente, réglé à la rotation suivante)
         "503":
@@ -5666,6 +5672,7 @@ components:
         rotationPolicy: { type: string, enum: [manual, post_use, scheduled], default: post_use, description: "Rotation automatique disponible uniquement pour SSH : post_use après une session (ADR-0037) ou scheduled tous les rotationIntervalDays jours (ADR-0040). VNC/RDP exigent manual." }
         reconciliationAccountId: { type: string, description: "Compte du Vault, de la même cible, qui peut changer ce mot de passe (root ou sudo chpasswd) — ADR-0037 ; vide : pas de rotation ; obligatoire pour scheduled (409 sinon)" }
         rotationIntervalDays: { type: integer, minimum: 1, maximum: 365, description: "Obligatoire pour rotationPolicy scheduled, refusé pour les autres (400) — ADR-0040. Le Vault fait tourner le compte cet intervalle après sa dernière rotation (ou sa création)." }
+        sshAuthentication: { type: string, enum: [password, certificate], default: password, description: "Compte SSH : comment le proxy ouvre la cible. `certificate` : un certificat signé pour chaque session, aucun secret stocké ; exige rotationPolicy manual, sans initialSecret ni compte de réconciliation (ADR-0226)." }
         hostKey: { type: string, example: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA…", description: "Obligatoire pour SSH ; vide pour VNC/RDP, qui exigent ensuite PUT /vault/accounts/{accountId}/tls-pin (ADR-0071). Pour SSH : clé d'hôte publique relevée sur la cible ou ligne known_hosts (ADR-0039), ou autorité @cert-authority (ADR-0048), avec lignes @revoked possibles (ADR-0054)." }
 
     ConnectRequest:
@@ -5745,6 +5752,7 @@ components:
             kerberos:
               $ref: "#/components/schemas/KerberosSettings"
               description: Compte RDP seulement (ADR-0100) ; absent, NTLMv2. Posé, Kerberos seul, sans repli vers NTLM.
+            sshAuthorityLine: { type: string, readOnly: true, description: "Compte SSH `certificate` seulement : la ligne à installer sur la cible, dans le authorized_keys du compte Unix (ADR-0226). Publique : elle ne contient aucun secret." }
             lastRotatedAt: { type: string, format: date-time }
             rotationOwedSince: { type: string, format: date-time, description: "Une session s'est terminée et le compte doit une rotation (ADR-0044) ; absent : il ne doit rien. Le Vault la paie, et la réessaie tant qu'il n'y arrive pas." }
             rotationFailures: { type: integer, description: "Rotations planifiées échouées d'affilée (ADR-0041) ; absent à 0. Tous les ROTATION_ALERT_AFTER_FAILURES échecs, vault.rotation_overdue est écrit à l'audit." }

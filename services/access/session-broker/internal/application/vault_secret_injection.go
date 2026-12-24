@@ -63,7 +63,7 @@ func (s *SessionBrokerService) InjectVaultSecretWithStepUp(ctx context.Context, 
 	}
 
 	if err := s.proxy.InjectVaultSecret(ctx, binding.Protocol, binding.SessionID, binding.AccountID, scopeToken); err != nil {
-		if errors.Is(err, domain.ErrSecretInjectionOutcomeUnknown) {
+		if errors.Is(err, domain.ErrSecretInjectionOutcomeUnknown) || errors.Is(err, domain.ErrNoStoredSecret) {
 			return err
 		}
 		return fmt.Errorf("%w: proxy rejected vault secret injection", domain.ErrUnavailable)

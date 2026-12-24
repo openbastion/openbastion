@@ -8141,6 +8141,14 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Sans Docker**, `OPENBASTION_VECTOR_BIN=<binaire>` lance le même test. C'est ainsi qu'il a tourné ici ; la version Docker ne tourne qu'en CI (job PostgreSQL).
 - **Limites** : Vector n'appelle pas `fsync` avant de répondre ; l'envoi vers un vrai SIEM n'est pas éprouvé ; les règles sont à traduire.
 
+## 24 décembre 2026 — Une session SSH s'ouvre avec un certificat, sans mot de passe stocké (ADR-0226 incrément (a))
+
+- **Livré, sans effet tant que `SSH_CA_*` n'est pas posé** : `sshAuthentication: certificate` à la création d'un compte (migration Vault 016), signature par le moteur SSH d'OpenBao, `vault.ssh_certificate_issued` avant la livraison, paire Ed25519 du proxy, `sshAuthorityLine` à copier. Aucune dépendance nouvelle.
+- **Prouvé** (`ssh_certificate_flow_test.go`) avec un vrai OpenBao, de vrais `sshd` et les huit services : la cible du compte s'ouvre et son journal nomme la session ; le certificat d'un autre compte est refusé ; un identifiant à virgule est refusé (`400`) ; OpenBao arrêté, aucune session, puis reprise ; six configurations fausses empêchent le Vault de démarrer. 36 mutations, toutes tuées, dont trois après un test ajouté ; `-race` propre sur le Vault, le proxy et les paquets communs.
+- **Sans Docker**, `OPENBASTION_OPENBAO_BIN=<binaire>` lance les tests qui demandent OpenBao. C'est ainsi qu'ils ont tourné ici ; la version Docker ne tourne qu'en CI.
+- **Choix renversables** : l'autorité est une clé Ed25519 seulement ; injecter un secret dans une telle session répond `409`, avec un message qui le dit ; la signature d'essai du démarrage porte le nom `openbastion-startup-probe`.
+- **Limites** : par l'API seulement, écran et guide à l'incrément (b) ; un compte existant ne se convertit pas encore (c) ; `source-address` éprouvé en unitaire, pas à travers le parcours complet ; `deploy/docker-compose` ne passe pas `TRANSIT_*` au Vault, donc pas `SSH_CA_*` non plus.
+
 ## 24 décembre 2026 — La prise en main éprouvée sur de vrais processus (ADR-0206 incrément (e))
 
 - **Constat** : avant cet incrément, aucune prise en main ne pouvait aboutir, drapeaux allumés compris. Les tests unitaires étaient verts : ils appelaient chaque morceau directement.

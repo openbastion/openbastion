@@ -213,6 +213,8 @@ L'Authentication Service retient l'émetteur de chaque fournisseur OIDC (table `
 
 Le Password Vault et le Command Recorder peuvent faire garder leur clé maîtresse par le moteur Transit d'OpenBao (ou de HashiCorp Vault) plutôt que par `KMS_KEY_HEX` : `TRANSIT_ADDR`, `TRANSIT_KEY`, et soit `TRANSIT_TOKEN_FILE` (fichier `0600`), soit AppRole — `TRANSIT_ROLE_ID_FILE` et `TRANSIT_SECRET_ID_FILE` (fichiers `0600`, `TRANSIT_APPROLE_MOUNT` en option, ADR-0058) —, et en option `TRANSIT_MOUNT` et `TRANSIT_CA_FILE`. La mise en place, la politique minimale du jeton, la migration depuis la clé locale et le comportement en panne sont décrits dans [`../security/key-management.md`](../security/key-management.md).
 
+`SSH_CA_MOUNT`, `SSH_CA_ROLE`, `SSH_CA_PUBLIC_KEY_FILE` (Password Vault, facultatifs, tout ou rien, avec `TRANSIT_*`), et en option `SSH_CA_TTL_SECONDS` (60, de 30 à 300) et `SSH_CA_SOURCE_ADDRESSES` : l'autorité qui signe les certificats SSH des comptes `certificate` (ADR-0226). Absents : ces comptes ne peuvent pas être créés (`501`). Mise en place : [`../security/key-management.md`](../security/key-management.md#lautorité-des-certificats-ssh-adr-0226).
+
 
 ## Pools PostgreSQL (ADR-0135)
 

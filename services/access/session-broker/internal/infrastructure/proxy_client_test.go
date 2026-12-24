@@ -336,3 +336,21 @@ func TestProxyClient_TakeoverUsesPreparedOneShotTicketAndConfirmedRevoke(t *test
 		t.Fatalf("revoke body=%#v", revoked)
 	}
 }
+
+// ADR-0226: the proxy's refusal for an account without a stored secret is not an outage.
+func TestProxyClient_InjectVaultSecretNamesAnAccountWithoutAStoredSecret(t *testing.T) {
+	body := `{"status":"no_stored_secret"}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusConflict)
+		_, _ = w.Write([]byte(body))
+	}))
+	defer srv.Close()
+	client := &infrastructure.ProxyClientHTTPClient{BaseURL: srv.URL}
+	if err := client.InjectVaultSecret(context.Background(), "s", "a", "scope"); !errors.Is(err, domain.ErrNoStoredSecret) {
+		t.Fatalf("%v", err)
+	}
+	body = `{"status":"other"}`
+	if err := client.InjectVaultSecret(context.Background(), "s", "a", "scope"); err == nil || errors.Is(err, domain.ErrNoStoredSecret) {
+		t.Fatalf("%v", err)
+	}
+}

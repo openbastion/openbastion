@@ -81,6 +81,9 @@ func (s *VaultService) SetReconciliationAccount(ctx context.Context, actorRoles 
 	if err != nil {
 		return err
 	}
+	if a.SSHAuthentication == domain.SSHCertificate {
+		return ErrNoStoredSecret
+	}
 	if err := s.checkReconciliation(ctx, accountID, a.TargetHost, reconciliationID); err != nil {
 		return err
 	}
@@ -95,6 +98,9 @@ func (s *VaultService) checkReconciliation(ctx context.Context, accountID, targe
 	r, err := s.accounts.Get(ctx, reconciliationID)
 	if err != nil || r.DisabledAt != nil {
 		return fmt.Errorf("%w: %s is not an account of the Vault", ErrNoReconciliation, reconciliationID)
+	}
+	if r.SSHAuthentication == domain.SSHCertificate {
+		return fmt.Errorf("%w: %s opens with a certificate, it has no stored secret", ErrNoReconciliation, reconciliationID)
 	}
 	if r.TargetHost != targetHost {
 		return fmt.Errorf("%w: %s is an account of another target", ErrNoReconciliation, reconciliationID)
@@ -171,6 +177,9 @@ func (s *VaultService) rotate(ctx context.Context, actorID, accountID string, ne
 	}
 	if account.Protocol != "ssh" {
 		return ErrUnsupportedProtocol
+	}
+	if account.SSHAuthentication == domain.SSHCertificate {
+		return ErrNoStoredSecret
 	}
 	if account.ReconciliationAccountID == "" {
 		return ErrNoReconciliation

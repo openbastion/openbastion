@@ -748,6 +748,8 @@ func writeSecretActionError(w http.ResponseWriter, err error) {
 		http.Error(w, "secret injection is not authorized or MFA verification failed", http.StatusForbidden)
 	case errors.Is(err, domain.ErrNotFound):
 		http.Error(w, "session not found", http.StatusNotFound)
+	case errors.Is(err, domain.ErrNoStoredSecret):
+		http.Error(w, domain.ErrNoStoredSecret.Error(), http.StatusConflict)
 	case errors.Is(err, domain.ErrConflict):
 		http.Error(w, "secret injection requires an active session", http.StatusConflict)
 	case errors.Is(err, domain.ErrUnsupportedProtocol):
