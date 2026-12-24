@@ -717,6 +717,7 @@ type shadowPolicyRequest struct {
 	Enabled                *bool    `json:"enabled"`
 	ConsentRequired        *bool    `json:"consentRequired"`
 	DefaultDurationMinutes *int     `json:"defaultDurationMinutes"`
+	TakeoverMaxMinutes     *int     `json:"takeoverMaxMinutes"` // absent: unchanged (ADR-0206)
 	ActorRoles             []string `json:"actorRoles"`
 	ActorID                string   `json:"actorId"`
 }
@@ -727,6 +728,7 @@ type shadowPolicyRuntimeResponse struct {
 	ConsentRequired        bool   `json:"consent_required"`
 	DefaultDurationMinutes int    `json:"default_duration_minutes"`
 	MaxDurationMinutes     int    `json:"max_duration_minutes"`
+	TakeoverMaxMinutes     int    `json:"takeover_max_minutes"`
 }
 
 func (s *HTTPServer) handleGetShadowPolicy(w http.ResponseWriter, r *http.Request) {
@@ -747,6 +749,7 @@ func (s *HTTPServer) handleGetShadowPolicy(w http.ResponseWriter, r *http.Reques
 	writeJSON(w, shadowPolicyRuntimeResponse{
 		AccountID: accountID, Enabled: policy.Enabled, ConsentRequired: policy.ConsentRequired,
 		DefaultDurationMinutes: policy.DefaultDurationMinutes, MaxDurationMinutes: domain.ShadowMaxDurationMinutes,
+		TakeoverMaxMinutes: policy.TakeoverMaxMinutes,
 	})
 }
 
@@ -764,6 +767,7 @@ func (s *HTTPServer) handleAccountShadowPolicy(w http.ResponseWriter, r *http.Re
 			"consentRequired":        policy.ConsentRequired,
 			"defaultDurationMinutes": policy.DefaultDurationMinutes,
 			"maxDurationMinutes":     domain.ShadowMaxDurationMinutes,
+			"takeoverMaxMinutes":     policy.TakeoverMaxMinutes,
 		})
 	case http.MethodPut:
 		s.handleSetShadowPolicy(w, r, accountID)
@@ -785,7 +789,15 @@ func (s *HTTPServer) handleSetShadowPolicy(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	policy := domain.ShadowPolicy{Enabled: *req.Enabled, ConsentRequired: *req.ConsentRequired, DefaultDurationMinutes: *req.DefaultDurationMinutes}
-	if err := s.svc.SetShadowPolicy(r.Context(), req.ActorID, req.ActorRoles, accountID, policy); err != nil {
+	if req.TakeoverMaxMinutes != nil {
+		if *req.TakeoverMaxMinutes == 0 { // zero would read as "unchanged"
+			http.Error(w, "takeoverMaxMinutes is between 1 and 15", http.StatusBadRequest)
+			return
+		}
+		policy.TakeoverMaxMinutes = *req.TakeoverMaxMinutes
+	}
+	policy, err := s.svc.SetShadowPolicy(r.Context(), req.ActorID, req.ActorRoles, accountID, policy)
+	if err != nil {
 		writeAdminError(w, "setting Shadow policy for account "+accountID, err)
 		return
 	}
@@ -795,6 +807,7 @@ func (s *HTTPServer) handleSetShadowPolicy(w http.ResponseWriter, r *http.Reques
 		"consentRequired":        policy.ConsentRequired,
 		"defaultDurationMinutes": policy.DefaultDurationMinutes,
 		"maxDurationMinutes":     domain.ShadowMaxDurationMinutes,
+		"takeoverMaxMinutes":     policy.TakeoverMaxMinutes,
 	})
 }
 

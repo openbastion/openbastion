@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"strconv"
 	"time"
 
 	"github.com/openbastion/openbastion/services/access/session-broker/internal/domain"
@@ -130,6 +131,9 @@ func (s *TakeoverService) binding(ctx context.Context, actorID string, actorRole
 	if !policy.Enabled {
 		return nil, MFAActionBinding{}, domain.ShadowPolicy{}, domain.ErrShadowDisabled
 	}
+	if policy.TakeoverMaxMinutes == 0 {
+		return nil, MFAActionBinding{}, domain.ShadowPolicy{}, fmt.Errorf("%w: the account policy does not bound takeovers", domain.ErrUnavailable)
+	}
 	allowed, _, err := s.authz.CheckAccess(ctx, actorRoles, TakeoverResourcePrefix+sess.PrivilegedAccountID, TakeoverAction)
 	if err != nil {
 		return nil, MFAActionBinding{}, domain.ShadowPolicy{}, fmt.Errorf("%w: checking takeover permission: %v", domain.ErrUnavailable, err)
@@ -144,12 +148,14 @@ func (s *TakeoverService) binding(ctx context.Context, actorID string, actorRole
 	return sess, binding, policy, nil
 }
 
-func (s *TakeoverService) StartStepUp(ctx context.Context, actorID string, actorRoles []string, sessionID string) (MFAActionStart, error) {
-	_, binding, _, err := s.binding(ctx, actorID, actorRoles, sessionID)
+// StartStepUp also says how many minutes the account allows, so that the request can ask for no more.
+func (s *TakeoverService) StartStepUp(ctx context.Context, actorID string, actorRoles []string, sessionID string) (MFAActionStart, int, error) {
+	_, binding, policy, err := s.binding(ctx, actorID, actorRoles, sessionID)
 	if err != nil {
-		return MFAActionStart{}, err
+		return MFAActionStart{}, 0, err
 	}
-	return s.mfa.Start(ctx, binding)
+	challenge, err := s.mfa.Start(ctx, binding)
+	return challenge, policy.TakeoverMaxMinutes, err
 }
 
 func (s *TakeoverService) Request(ctx context.Context, in TakeoverRequestInput) (*domain.TakeoverRequest, error) {
@@ -162,10 +168,10 @@ func (s *TakeoverService) Request(ctx context.Context, in TakeoverRequestInput) 
 	}
 	duration := in.DurationMinutes
 	if duration == 0 {
-		duration = domain.TakeoverMaximumMinutes
+		duration = policy.TakeoverMaxMinutes
 	}
-	if duration < 1 || duration > domain.TakeoverMaximumMinutes {
-		return nil, domain.ErrInvalidTakeoverRequest
+	if duration > policy.TakeoverMaxMinutes {
+		return nil, domain.ErrTakeoverTooLong
 	}
 	id, err := s.newID()
 	if err != nil {
@@ -197,7 +203,7 @@ func (s *TakeoverService) Request(ctx context.Context, in TakeoverRequestInput) 
 		return nil, fmt.Errorf("%w: consuming takeover step-up: %v", domain.ErrUnavailable, err)
 	}
 	if err := s.audit.EmitEventWithDetails(ctx, in.ActorID, "session.takeover_requested", "session", sess.ID,
-		map[string]string{"protocol": sess.Protocol, "takeover_request_id": id, "mode": in.Mode, "consent_mode": consentMode}, true); err != nil {
+		map[string]string{"protocol": sess.Protocol, "takeover_request_id": id, "mode": in.Mode, "consent_mode": consentMode, "duration_minutes": strconv.Itoa(duration)}, true); err != nil {
 		return nil, fmt.Errorf("%w: auditing takeover request: %v", domain.ErrUnavailable, err)
 	}
 	if err := s.takeovers.CreateTakeoverRequest(ctx, request); err != nil {
@@ -344,7 +350,8 @@ func (s *TakeoverService) StartTakeover(ctx context.Context, actorID string, act
 	}
 	leaseID := "lease_" + hex.EncodeToString(raw[:])
 	now := s.now().UTC()
-	deadline := now.Add(time.Duration(request.DurationMinutes) * time.Minute)
+	// The policy of now, not of the request: a maximum lowered since then applies.
+	deadline := now.Add(time.Duration(min(request.DurationMinutes, policy.TakeoverMaxMinutes)) * time.Minute)
 	if deadline.After(sess.ExpiresAt) {
 		deadline = sess.ExpiresAt
 	}

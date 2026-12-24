@@ -39,11 +39,13 @@ const (
 
 var (
 	ErrInvalidTakeoverRequest = errors.New("invalid takeover request")
-	ErrTakeoverConflict       = errors.New("takeover request is no longer in the expected state")
-	takeoverIDPattern         = regexp.MustCompile(`^tak_[0-9a-f]{32}$`)
-	takeoverTicketPattern     = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$`)
-	takeoverLeaseIDPattern    = regexp.MustCompile(`^lease_[0-9a-f]{64}$`)
-	takeoverReasonPattern     = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
+	// ErrTakeoverTooLong: more minutes than the account's policy allows.
+	ErrTakeoverTooLong     = fmt.Errorf("%w: longer than the account allows", ErrInvalidTakeoverRequest)
+	ErrTakeoverConflict    = errors.New("takeover request is no longer in the expected state")
+	takeoverIDPattern      = regexp.MustCompile(`^tak_[0-9a-f]{32}$`)
+	takeoverTicketPattern  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$`)
+	takeoverLeaseIDPattern = regexp.MustCompile(`^lease_[0-9a-f]{64}$`)
+	takeoverReasonPattern  = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
 )
 
 type TakeoverRequest struct {

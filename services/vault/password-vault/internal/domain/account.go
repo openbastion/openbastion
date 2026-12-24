@@ -163,16 +163,33 @@ type ShadowPolicy struct {
 	Enabled                bool `json:"enabled"`
 	ConsentRequired        bool `json:"consentRequired"`
 	DefaultDurationMinutes int  `json:"defaultDurationMinutes"`
+	// TakeoverMaxMinutes is the longest administrative takeover of a session on the account
+	// (ADR-0206). In a change, zero keeps the stored value: a client that does not know the field
+	// must not raise it.
+	TakeoverMaxMinutes int `json:"takeoverMaxMinutes"`
 }
 
-const ShadowMaxDurationMinutes = 60
+const (
+	ShadowMaxDurationMinutes = 60
+	// TakeoverCeilingMinutes: no policy goes above it (ADR-0206).
+	TakeoverCeilingMinutes = 15
+)
 
 func DefaultShadowPolicy() ShadowPolicy {
-	return ShadowPolicy{Enabled: false, ConsentRequired: true, DefaultDurationMinutes: 30}
+	return ShadowPolicy{Enabled: false, ConsentRequired: true, DefaultDurationMinutes: 30, TakeoverMaxMinutes: TakeoverCeilingMinutes}
 }
 
 func (p ShadowPolicy) Validate() error {
-	if p.DefaultDurationMinutes < 1 || p.DefaultDurationMinutes > ShadowMaxDurationMinutes {
+	if p.TakeoverMaxMinutes == 0 {
+		return ErrInvalidShadowPolicy
+	}
+	return p.ValidateChange()
+}
+
+// ValidateChange is Validate for a policy to store, whose TakeoverMaxMinutes may be zero.
+func (p ShadowPolicy) ValidateChange() error {
+	if p.DefaultDurationMinutes < 1 || p.DefaultDurationMinutes > ShadowMaxDurationMinutes ||
+		p.TakeoverMaxMinutes < 0 || p.TakeoverMaxMinutes > TakeoverCeilingMinutes {
 		return ErrInvalidShadowPolicy
 	}
 	return nil

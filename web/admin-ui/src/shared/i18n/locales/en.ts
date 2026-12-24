@@ -1625,7 +1625,7 @@ export default {
     },
     takeover: {
       title: "Administrative takeover",
-      description: "This action is limited to 15 minutes, visible to the requester and attributed to the verified administrator.",
+      description: "This action is limited in time by the account's policy (15 minutes at most), visible to the requester and attributed to the verified administrator.",
       request: "Request takeover",
       invalidChallenge: "The service returned an invalid MFA challenge.",
       challengeExpired: "The MFA challenge expired. Start again.",
@@ -1641,6 +1641,8 @@ export default {
       submit: "Submit takeover request",
       status: "Status: {{status}}",
       modeStatus: "Requested mode: {{mode}}",
+      duration: "Duration in minutes ({{max}} at most for this account)",
+      durationStatus: "Requested duration: {{minutes}} min",
       pending_consent: "waiting for consent",
       notification_required: "waiting for notification",
       approved: "approved",
