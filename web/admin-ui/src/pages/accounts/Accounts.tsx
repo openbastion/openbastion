@@ -13,7 +13,7 @@ import { ReferenceMetric } from "../../shared/ui/ReferenceMetric";
 import { ReferencePager } from "../../shared/ui/ReferencePager";
 import { Alert, AppConfirmDialog, Button, Form, Input, Label, Select, Tabs, TabsContent, TabsList, TabsTrigger, cn, emptyStateClass, filterBarClass, filterHelpClass, savedViewFormClass, savedViewsClass, surfaceClass } from "@openbastion/ui";
 import { ChevronDown, ChevronUp, Download, Filter, Plus, Search } from "@openbastion/icons";
-import { PolicyForm } from "../policies/Policies";
+import { Policies } from "../policies/Policies";
 import { AccountActions, AccountTable } from "./AccountTable";
 import { ResourceTable } from "./ResourceTable";
 import { ApprovalCards } from "./ApprovalCards";
@@ -84,7 +84,7 @@ export function Accounts({
   const viewShown: Record<View, boolean> = {
     resources: visible("accounts.list"),
     accounts: visible("accounts.list"),
-    policies: visible("policies.create"),
+    policies: visible("policies.create", "policies.read"),
     requests: visible("sessions.approve"),
     hierarchy: visible("approvalHierarchy.read", "approvalHierarchy.manage", "approvalHierarchy.reports"),
     users: visible("users.read"),
@@ -475,7 +475,6 @@ export function Accounts({
           </TabsTrigger> : null}
           {viewShown.policies ? <TabsTrigger value="policies">
             {t("accounts.tabs.policies")}
-            <span className={referenceTabCountClass}>—</span>
           </TabsTrigger> : null}
           {viewShown.requests ? <TabsTrigger value="requests">
             {t("accounts.tabs.requests")}
@@ -635,7 +634,7 @@ export function Accounts({
         </TabsContent>
 
         <TabsContent value="policies">
-          <section className={cn(surfaceClass, referencePanelClass, "accounts-policies")} aria-label={t("accounts.tabs.policies")}>
+          <section className="grid gap-[1.25rem] min-w-0" aria-label={t("accounts.tabs.policies")}>
             <div className={referencePanelHeadingClass}>
               <div>
                 <h3>{t("policies.title")}</h3>
@@ -646,7 +645,7 @@ export function Accounts({
                 </p>
               </div>
             </div>
-            <PolicyForm />
+            <Policies />
           </section>
         </TabsContent>
 

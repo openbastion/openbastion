@@ -24,6 +24,7 @@ export const capabilityNames = [
   "accounts.kerberos",
   "accounts.sshAuthentication",
   "policies.create",
+  "policies.read",
   "sessions.create",
   "sessions.breakglass",
   "sessions.approve",

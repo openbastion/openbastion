@@ -8229,3 +8229,11 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Prouvé** : parcours réel (`policy_explain_test.go`, mTLS et PostgreSQL) où chaque explication est comparée à `check-access`, où l'essai n'écrit rien et où l'audit tué ferme les trois lectures ; règle et comparaisons de motifs éprouvées contre une seconde écriture, sur 20 000 tirages et sur toutes les paires d'un petit monde ; 65 mutations, toutes tuées, dont trois après un test ajouté et une sur une base en locale `en-US`.
 - **Choix renversables** : `simulate` pèse aussi une politique que l'appelant n'a pas le droit de créer, avec le motif du refus à côté ; un compte sans rôle, ou avec plus de 32 rôles (1 024 au plus), s'explique ; l'ordre de la liste est celui des octets, majuscules d'abord ; l'audit d'une explication cite autant de rôles entiers que 256 octets en tiennent, avec leur nombre.
 - **Limites** : l'explication parle des politiques, pas de la session, et de maintenant ; `simulate` ne compte ni utilisateurs ni sessions touchés, et charge toutes les politiques en mémoire.
+
+## 24 décembre 2026 — Les politiques se lisent, s'expliquent et s'essaient à l'écran (ADR-0225 incrément (c))
+
+- **Livré**, Admin UI, `Accès privilégiés` > `Politiques` : liste filtrée et paginée, « Pourquoi cet accès ? » pour des rôles ou un utilisateur, `Essayer sans créer` à côté de `Créer`. ADR-0225 est mis en œuvre. Aucune dépendance.
+- **L'écran prévient** : une politique ne se retire pas ; un refus coupe les sessions ouvertes qu'il atteint ; « autorisé » ne veut pas dire que la session s'ouvrira.
+- **Prouvé** : 19 tests d'écran, 36 mutations, toutes tuées, dont deux après un test ajouté ; écran regardé dans Chromium (1280 et 390 px) sur une API simulée. Les tests ont trouvé un défaut avant livraison : `Essayer` ne faisait rien.
+- **Choix renversables** : l'onglet s'ouvre aussi à qui peut seulement lire, avec un formulaire qui essaie sans créer ; un utilisateur se désigne par son nom exact, jamais deviné ; la carte « Politiques actives » ne compte pas, car compter serait une lecture auditée à chaque ouverture de page.
+- **Limites** : un essai à l'écran vérifie un seul accès (l'API en prend 100) ; un nom exact au-delà des 50 premiers résultats de la recherche n'est pas trouvé ; le parcours écran contre les vrais services n'a pas été joué.

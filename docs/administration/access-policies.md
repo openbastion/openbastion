@@ -61,6 +61,8 @@ La réponse donne `outcome` (`allowed`, `denied_by_policy`, `no_policy`) et chaq
 
 L'essai rend le motif pour lequel la création serait refusée (`refusal`), la politique qui fait déjà la même chose (`redundant`), celles d'effet contraire qui se croisent avec elle (`overlaps`) et, pour chaque question, la réponse avant et après. Celles d'un autre rôle (`otherRoles`) ne comptent que pour qui porte les deux rôles.
 
+**Dans l'Admin UI** : `Accès privilégiés`, onglet `Politiques`. La liste et « Pourquoi cet accès ? » y sont dès que vous avez ce droit ; `Essayer sans créer` est à côté de `Créer`.
+
 **Trois limites à garder en tête :**
 
 - « Autorisé » ne veut pas dire que la session s'ouvrira : l'approbation, l'épinglage de la cible, les quotas et le second facteur se décident ailleurs.

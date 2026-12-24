@@ -17,7 +17,7 @@ import { fakeApi, fakeToken } from "../test-helpers";
 
 const none = {
   "accounts.list": false, "accounts.onboard": false, "accounts.rotate": false, "accounts.disable": false,
-  "accounts.pin": false, "accounts.approval": false, "accounts.screenProfile": false, "accounts.browserSFTPPolicy": false, "accounts.sshTunnelPolicy": false, "accounts.kerberos": false, "accounts.sshAuthentication": false, "policies.create": false, "sessions.create": false,
+  "accounts.pin": false, "accounts.approval": false, "accounts.screenProfile": false, "accounts.browserSFTPPolicy": false, "accounts.sshTunnelPolicy": false, "accounts.kerberos": false, "accounts.sshAuthentication": false, "policies.create": false, "policies.read": false, "sessions.create": false,
   "sessions.breakglass": false, "sessions.approve": false, "sessions.read": false, "sessions.terminate": false,
   "secrets.inject": false, "secrets.paste": false, "recordings.read": false, "audit.secretInjections": false, "audit.activityReport": false, "audit.journal": false,
 };
@@ -110,6 +110,12 @@ describe("capabilities in the Admin UI", () => {
     expect(await screen.findByRole("form", { name: "Créer une politique" })).toBeTruthy();
     expect(screen.queryByRole("tab", { name: /Ressources/ })).toBeNull();
     expect(calls.some((c) => c.path.startsWith("/vault/accounts"))).toBe(false);
+  });
+
+  it("opens Accès privilégiés on the policies for who may only read them (ADR-0225)", async () => {
+    const { api } = fakeApi({ "GET /sessions": { body: emptyPage }, "GET /policies": { body: { page: 1, pageSize: 50, totalItems: 0, items: [] } } });
+    within_({ "policies.read": true }, <Accounts />, api);
+    expect(await screen.findByRole("region", { name: "Politiques en vigueur" })).toBeTruthy();
   });
 
   it("greys the session request and the decisions, and leaves out the recordings, for a caller without them", async () => {
