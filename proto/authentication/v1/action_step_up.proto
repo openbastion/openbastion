@@ -23,7 +23,7 @@ message StartMFAActionStepUpRequest {
   string session_id = 2;
   string account_id = 3;
   string protocol = 4; // ssh, vnc, rdp
-  string action = 5;   // secret:inject | secret:paste | session:observe (ADR-0205)
+  string action = 5;   // secret:inject | secret:paste | session:observe (ADR-0205) | session:takeover (ADR-0206)
 }
 
 message StartMFAActionStepUpResponse {

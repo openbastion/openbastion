@@ -726,7 +726,7 @@ CREATE TABLE mfa_action_grants (
     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
     session_id TEXT NOT NULL, account_id TEXT NOT NULL,
     protocol TEXT NOT NULL CHECK (protocol IN ('ssh', 'vnc', 'rdp')),
-    action TEXT NOT NULL CHECK (action IN ('secret:inject', 'secret:paste', 'session:observe')),  -- migration 021
+    action TEXT NOT NULL CHECK (action IN ('secret:inject', 'secret:paste', 'session:observe', 'session:takeover')),  -- migration 022
     expires_at TIMESTAMPTZ NOT NULL, consumed_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now());
 CREATE TABLE mfa_action_challenges (
@@ -741,7 +741,7 @@ CREATE TABLE mfa_action_challenges (
     expires_at TIMESTAMPTZ NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now());
 ```
 
-La migration `021_user_administration.sql` admet `session:observe`, qui manquait, et les gestes d'administration des comptes (ADR-0229 §9) : ceux-ci n'ont jamais de grant.
+La migration `021_user_administration.sql` admet `session:observe`, qui manquait, et les gestes d'administration des comptes (ADR-0229 §9) : ceux-ci n'ont jamais de grant. La migration `022_takeover_step_up.sql` admet `session:takeover` (ADR-0206), que le service refusait aussi.
 
 La vérification TOTP avance `totp_last_step` par compare-échange ; WebAuthn réutilise le vérificateur RP/origin existant. Aucun jeton de connexion n'est émis par ce parcours.
 
