@@ -165,7 +165,7 @@ func runService() {
 	var takeoverHub *infrastructure.TakeoverInputHub
 	if takeoverEnabled {
 		takeoverHub = infrastructure.NewTakeoverInputHub()
-		log.Printf("rdp-vnc-proxy: ADR-0206 session takeover proxy channel ENABLED; do not enable before Broker/UI/E2E release gate")
+		log.Printf("rdp-vnc-proxy: ADR-0206 session takeover proxy channel ENABLED (RDPVNC_TAKEOVER_ENABLED=true)")
 	} else {
 		log.Printf("rdp-vnc-proxy: ADR-0206 session takeover DISABLED (RDPVNC_TAKEOVER_ENABLED=false)")
 	}

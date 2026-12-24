@@ -247,3 +247,54 @@ func TestLoadSSHTerminalRedisConfigAcceptsBoundedLeaseTuning(t *testing.T) {
 		t.Fatalf("unexpected lease tuning: %s / %s", cfg.ActiveLease, cfg.ReconcileInterval)
 	}
 }
+
+// ADR-0206: the registry of takeover tickets shares neither identity, namespace nor key with the
+// observation's or the SSH terminal's: whoever reads one of those writes in no one's session.
+func TestLoadTakeoverAttachRedisConfig_SharesNothing(t *testing.T) {
+	ca, cert, key := redisTLSFixture(t)
+	ssh := validRedisLookup(ca, cert, key)
+	settings := map[string]string{}
+	for _, name := range []string{"ADDR", "USERNAME", "PASSWORD", "NAMESPACE", "TLS_SERVER_NAME", "TLS_CA_FILE", "TLS_CERT_FILE", "TLS_KEY_FILE", "ENCRYPTION_KEY"} {
+		for _, prefix := range []string{"SSH_TERMINAL", "SHADOW_ATTACH", "TAKEOVER_ATTACH"} {
+			settings[prefix+"_REDIS_"+name] = ssh("SSH_TERMINAL_REDIS_" + name)
+		}
+	}
+	for prefix, letter := range map[string]string{"SHADOW_ATTACH": "s", "TAKEOVER_ATTACH": "t"} {
+		settings[prefix+"_REDIS_USERNAME"] = "user-" + letter
+		settings[prefix+"_REDIS_PASSWORD"] = "password-" + letter
+		settings[prefix+"_REDIS_NAMESPACE"] = "openbastion:gateway:" + letter
+		settings[prefix+"_REDIS_ENCRYPTION_KEY"] = base64.StdEncoding.EncodeToString([]byte(strings.Repeat(letter, 32)))
+	}
+	load := func(name, value string) (SSHTerminalRedisConfig, error) {
+		return LoadTakeoverAttachRedisConfig(func(asked string) string {
+			if asked == name {
+				return value
+			}
+			return settings[asked]
+		})
+	}
+	cfg, err := load("", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Username != "user-t" || cfg.Password != "password-t" || cfg.Namespace != "openbastion:gateway:t" || string(cfg.EncryptionKey[:]) != strings.Repeat("t", 32) {
+		t.Fatalf("the takeover's store reads another's settings: %s %s", cfg.Username, cfg.Namespace)
+	}
+	for _, prefix := range []string{"SSH_TERMINAL", "SHADOW_ATTACH"} {
+		for _, name := range []string{"USERNAME", "PASSWORD", "NAMESPACE", "ENCRYPTION_KEY"} {
+			shared := settings[prefix+"_REDIS_"+name]
+			_, err := load("TAKEOVER_ATTACH_REDIS_"+name, shared)
+			if err == nil {
+				t.Errorf("the takeover may share %s of %s", name, prefix)
+			} else if strings.Contains(err.Error(), shared) {
+				t.Errorf("the refusal repeats a setting: %v", err)
+			}
+		}
+	}
+	// An installation whose secrets were never drawn (init-redis.sh): refused, not opened without them.
+	for _, name := range []string{"PASSWORD", "ENCRYPTION_KEY", "TLS_CERT_FILE"} {
+		if _, err := load("TAKEOVER_ATTACH_REDIS_"+name, ""); err == nil {
+			t.Errorf("a store without its %s was accepted", name)
+		}
+	}
+}

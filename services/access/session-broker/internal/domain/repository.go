@@ -3,6 +3,7 @@ package domain
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 )
 
@@ -19,9 +20,12 @@ var ErrRecordingUnavailable = errors.New("recording unavailable")
 // reason, safe to show a client. A dependency's own error never travels with
 // ErrUnavailable to the client.
 var (
-	ErrForbidden           = errors.New("forbidden")
-	ErrUnsupportedProtocol = errors.New("unsupported session protocol")
-	ErrProtocolMismatch    = errors.New("session protocol does not match the privileged account")
+	ErrForbidden = errors.New("forbidden")
+	// Authentication's answers about an action's second factor (ADR-0205, ADR-0206): refusals, not outages.
+	ErrSecondFactorRefused  = fmt.Errorf("%w: the second factor was refused", ErrForbidden)
+	ErrSecondFactorRequired = fmt.Errorf("%w: an eligible second factor is required", ErrForbidden)
+	ErrUnsupportedProtocol  = errors.New("unsupported session protocol")
+	ErrProtocolMismatch     = errors.New("session protocol does not match the privileged account")
 	// ErrBreakGlassNotForScreens: a graphical session's recording cannot be waived (ADR-0069
 	// rule 5, ADR-0071 §8), so an RDP or VNC account has no break-glass.
 	ErrBreakGlassNotForScreens = errors.New("break-glass is not available for RDP and VNC sessions: their recording cannot be waived")
