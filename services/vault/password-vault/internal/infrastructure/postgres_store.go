@@ -74,10 +74,10 @@ func (s *PostgresStore) Get(ctx context.Context, id string) (*domain.PrivilegedA
 	var profile, kerberos, tunnelPolicy []byte
 	row := s.db.QueryRowContext(ctx, `
 		SELECT id, name, username, target_host, protocol, rotation_policy, last_rotated_at, created_at, disabled_at, reconciliation_account_id, host_key,
-		       rotation_interval_days, rotation_attempted_at, rotation_failures, rotation_owed_since, approval_required, tls_certificate_sha256, target_domain, screen_profile, kerberos, browser_sftp_upload_enabled, browser_sftp_download_enabled, ssh_tunnel_policy, shadow_enabled, shadow_consent_required, shadow_default_duration_minutes
+		       rotation_interval_days, rotation_attempted_at, rotation_failures, rotation_owed_since, approval_required, tls_certificate_sha256, target_domain, screen_profile, kerberos, browser_sftp_upload_enabled, browser_sftp_download_enabled, ssh_tunnel_policy, shadow_enabled, shadow_consent_required, shadow_default_duration_minutes, takeover_max_minutes
 		FROM privileged_accounts WHERE id = $1`, id)
 	if err := row.Scan(&a.ID, &a.Name, &a.Username, &a.TargetHost, &a.Protocol, &rotationPolicy, &lastRotatedAt, &a.CreatedAt, &disabledAt, &a.ReconciliationAccountID, &a.HostKey,
-		&a.RotationIntervalDays, &attemptedAt, &a.RotationFailures, &owedSince, &a.ApprovalRequired, &a.TLSCertificateSHA256, &a.TargetDomain, &profile, &kerberos, &a.BrowserSFTPPolicy.UploadEnabled, &a.BrowserSFTPPolicy.DownloadEnabled, &tunnelPolicy, &a.ShadowPolicy.Enabled, &a.ShadowPolicy.ConsentRequired, &a.ShadowPolicy.DefaultDurationMinutes); err != nil {
+		&a.RotationIntervalDays, &attemptedAt, &a.RotationFailures, &owedSince, &a.ApprovalRequired, &a.TLSCertificateSHA256, &a.TargetDomain, &profile, &kerberos, &a.BrowserSFTPPolicy.UploadEnabled, &a.BrowserSFTPPolicy.DownloadEnabled, &tunnelPolicy, &a.ShadowPolicy.Enabled, &a.ShadowPolicy.ConsentRequired, &a.ShadowPolicy.DefaultDurationMinutes, &a.ShadowPolicy.TakeoverMaxMinutes); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, domain.ErrNotFound
 		}
@@ -124,7 +124,7 @@ func (s *PostgresStore) List(ctx context.Context, page, pageSize int) ([]*domain
 
 	offset := (page - 1) * pageSize
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT id, name, username, target_host, protocol, rotation_policy, last_rotated_at, created_at, disabled_at, host_key, rotation_interval_days, rotation_failures, approval_required, tls_certificate_sha256, target_domain, screen_profile, kerberos, browser_sftp_upload_enabled, browser_sftp_download_enabled, ssh_tunnel_policy, shadow_enabled, shadow_consent_required, shadow_default_duration_minutes
+		SELECT id, name, username, target_host, protocol, rotation_policy, last_rotated_at, created_at, disabled_at, host_key, rotation_interval_days, rotation_failures, approval_required, tls_certificate_sha256, target_domain, screen_profile, kerberos, browser_sftp_upload_enabled, browser_sftp_download_enabled, ssh_tunnel_policy, shadow_enabled, shadow_consent_required, shadow_default_duration_minutes, takeover_max_minutes
 		FROM privileged_accounts WHERE disabled_at IS NULL
 		ORDER BY id
 		LIMIT $1 OFFSET $2`, pageSize, offset)
@@ -139,7 +139,7 @@ func (s *PostgresStore) List(ctx context.Context, page, pageSize int) ([]*domain
 		var rotationPolicy string
 		var lastRotatedAt, disabledAt sql.NullTime
 		var profile, kerberos, tunnelPolicy []byte
-		if err := rows.Scan(&a.ID, &a.Name, &a.Username, &a.TargetHost, &a.Protocol, &rotationPolicy, &lastRotatedAt, &a.CreatedAt, &disabledAt, &a.HostKey, &a.RotationIntervalDays, &a.RotationFailures, &a.ApprovalRequired, &a.TLSCertificateSHA256, &a.TargetDomain, &profile, &kerberos, &a.BrowserSFTPPolicy.UploadEnabled, &a.BrowserSFTPPolicy.DownloadEnabled, &tunnelPolicy, &a.ShadowPolicy.Enabled, &a.ShadowPolicy.ConsentRequired, &a.ShadowPolicy.DefaultDurationMinutes); err != nil {
+		if err := rows.Scan(&a.ID, &a.Name, &a.Username, &a.TargetHost, &a.Protocol, &rotationPolicy, &lastRotatedAt, &a.CreatedAt, &disabledAt, &a.HostKey, &a.RotationIntervalDays, &a.RotationFailures, &a.ApprovalRequired, &a.TLSCertificateSHA256, &a.TargetDomain, &profile, &kerberos, &a.BrowserSFTPPolicy.UploadEnabled, &a.BrowserSFTPPolicy.DownloadEnabled, &tunnelPolicy, &a.ShadowPolicy.Enabled, &a.ShadowPolicy.ConsentRequired, &a.ShadowPolicy.DefaultDurationMinutes, &a.ShadowPolicy.TakeoverMaxMinutes); err != nil {
 			return nil, 0, err
 		}
 		var err error
@@ -281,8 +281,8 @@ func (s *PostgresStore) GetShadowPolicy(ctx context.Context, id string) (domain.
 	var policy domain.ShadowPolicy
 	var protocol string
 	var disabledAt sql.NullTime
-	err := s.db.QueryRowContext(ctx, `SELECT shadow_enabled, shadow_consent_required, shadow_default_duration_minutes, protocol, disabled_at FROM privileged_accounts WHERE id = $1`, id).Scan(
-		&policy.Enabled, &policy.ConsentRequired, &policy.DefaultDurationMinutes, &protocol, &disabledAt)
+	err := s.db.QueryRowContext(ctx, `SELECT shadow_enabled, shadow_consent_required, shadow_default_duration_minutes, takeover_max_minutes, protocol, disabled_at FROM privileged_accounts WHERE id = $1`, id).Scan(
+		&policy.Enabled, &policy.ConsentRequired, &policy.DefaultDurationMinutes, &policy.TakeoverMaxMinutes, &protocol, &disabledAt)
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && disabledAt.Valid) {
 		return domain.ShadowPolicy{}, domain.ErrNotFound
 	}
@@ -299,18 +299,24 @@ func (s *PostgresStore) GetShadowPolicy(ctx context.Context, id string) (domain.
 }
 
 // SetShadowPolicy persists the policy after the application has authorized and audited it.
-func (s *PostgresStore) SetShadowPolicy(ctx context.Context, id string, policy domain.ShadowPolicy) error {
-	if err := policy.Validate(); err != nil {
-		return err
+func (s *PostgresStore) SetShadowPolicy(ctx context.Context, id string, policy domain.ShadowPolicy) (domain.ShadowPolicy, error) {
+	if err := policy.ValidateChange(); err != nil {
+		return domain.ShadowPolicy{}, err
 	}
-	res, err := s.db.ExecContext(ctx, `UPDATE privileged_accounts SET shadow_enabled = $2, shadow_consent_required = $3, shadow_default_duration_minutes = $4 WHERE id = $1 AND disabled_at IS NULL AND protocol IN ('rdp', 'vnc')`, id, policy.Enabled, policy.ConsentRequired, policy.DefaultDurationMinutes)
+	err := s.db.QueryRowContext(ctx, `
+		UPDATE privileged_accounts
+		SET shadow_enabled = $2, shadow_consent_required = $3, shadow_default_duration_minutes = $4,
+		    takeover_max_minutes = COALESCE(NULLIF($5, 0), takeover_max_minutes)
+		WHERE id = $1 AND disabled_at IS NULL AND protocol IN ('rdp', 'vnc')
+		RETURNING takeover_max_minutes`,
+		id, policy.Enabled, policy.ConsentRequired, policy.DefaultDurationMinutes, policy.TakeoverMaxMinutes).Scan(&policy.TakeoverMaxMinutes)
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.ShadowPolicy{}, domain.ErrNotFound
+	}
 	if err != nil {
-		return err
+		return domain.ShadowPolicy{}, err
 	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return domain.ErrNotFound
-	}
-	return nil
+	return policy, nil
 }
 
 // SetKerberos is domain.AccountRepository.SetKerberos: the settings as JSON, NULL for none.

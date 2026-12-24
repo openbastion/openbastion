@@ -27,28 +27,28 @@ func (s *VaultService) GetShadowPolicyForAdmin(ctx context.Context, actorRoles [
 }
 
 // SetShadowPolicy changes the policy only after an explicit Authorization decision and a
-// signed Audit acknowledgement. Audit failure leaves the stored policy unchanged.
-func (s *VaultService) SetShadowPolicy(ctx context.Context, actorID string, actorRoles []string, accountID string, policy domain.ShadowPolicy) error {
-	if err := policy.Validate(); err != nil {
-		return err
+// signed Audit acknowledgement. Audit failure leaves the stored policy unchanged. It returns the policy stored.
+func (s *VaultService) SetShadowPolicy(ctx context.Context, actorID string, actorRoles []string, accountID string, policy domain.ShadowPolicy) (domain.ShadowPolicy, error) {
+	if err := policy.ValidateChange(); err != nil {
+		return domain.ShadowPolicy{}, err
 	}
 	if err := s.requireAdminAccess(ctx, actorRoles, accountID, "vault:account:shadow-policy"); err != nil {
 		if errors.Is(err, ErrAccessDenied) {
 			if auditErr := s.emitShadowPolicyAudit(ctx, actorID, accountID, policy, false); auditErr != nil {
-				return fmt.Errorf("%w: cannot audit the refused Shadow policy change: %w", ErrAuditUnavailable, auditErr)
+				return domain.ShadowPolicy{}, fmt.Errorf("%w: cannot audit the refused Shadow policy change: %w", ErrAuditUnavailable, auditErr)
 			}
 		}
-		return err
+		return domain.ShadowPolicy{}, err
 	}
 	account, err := s.accounts.Get(ctx, accountID)
 	if err != nil {
-		return err
+		return domain.ShadowPolicy{}, err
 	}
 	if account.DisabledAt != nil || (account.Protocol != "rdp" && account.Protocol != "vnc") {
-		return domain.ErrNotFound
+		return domain.ShadowPolicy{}, domain.ErrNotFound
 	}
 	if err := s.emitShadowPolicyAudit(ctx, actorID, accountID, policy, true); err != nil {
-		return fmt.Errorf("%w (the Shadow policy was not changed): %w", ErrAuditUnavailable, err)
+		return domain.ShadowPolicy{}, fmt.Errorf("%w (the Shadow policy was not changed): %w", ErrAuditUnavailable, err)
 	}
 	return s.accounts.SetShadowPolicy(ctx, accountID, policy)
 }
@@ -62,7 +62,11 @@ func (s *VaultService) emitShadowPolicyAudit(ctx context.Context, actorID, accou
 		return err
 	}
 	digest := sha256.Sum256(raw)
-	details := map[string]string{"policy_sha256": hex.EncodeToString(digest[:]), "enabled": fmt.Sprint(policy.Enabled), "consent_required": fmt.Sprint(policy.ConsentRequired), "default_duration_minutes": fmt.Sprint(policy.DefaultDurationMinutes)}
+	takeover := "unchanged"
+	if policy.TakeoverMaxMinutes != 0 {
+		takeover = fmt.Sprint(policy.TakeoverMaxMinutes)
+	}
+	details := map[string]string{"policy_sha256": hex.EncodeToString(digest[:]), "enabled": fmt.Sprint(policy.Enabled), "consent_required": fmt.Sprint(policy.ConsentRequired), "default_duration_minutes": fmt.Sprint(policy.DefaultDurationMinutes), "takeover_max_minutes": takeover}
 	if detailed, ok := s.audit.(interface {
 		EmitEventWithDetails(context.Context, string, string, string, string, map[string]string, bool) error
 	}); ok {
