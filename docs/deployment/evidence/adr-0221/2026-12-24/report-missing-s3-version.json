@@ -1,16 +1,16 @@
 {
-  "manifest_id": "adr0221-exercise-20261224T102300Z-missing-s3-version",
+  "manifest_id": "adr0221-exercise-20261224T110359Z-missing-s3-version",
   "valid": false,
   "checked_objects": 5,
   "findings": [
     {
       "code": "manifest_mismatch",
-      "reference": "recordings/v1/2e62318599f75be367f58c820a504a9c31766fa9e6aaffe8bec67aea08dad389\u0000670bd6801aafc23454bd1999baa56d10",
+      "reference": "recordings/v1/3d2ae13167cd6e9471fe0ac9b2b681946a046c12b006318b2dd7a34d28d5d938\u0000670bd443898224537b7de222d7885416",
       "detail": "PostgreSQL references a version absent from signed manifest"
     },
     {
       "code": "missing_version",
-      "object_key": "recordings/v1/2e62318599f75be367f58c820a504a9c31766fa9e6aaffe8bec67aea08dad389",
+      "object_key": "recordings/v1/3d2ae13167cd6e9471fe0ac9b2b681946a046c12b006318b2dd7a34d28d5d938",
       "version_id": "adr0221-deliberately-absent-version",
       "detail": "exact S3 version is absent from the complete version inventory"
     }
@@ -20,25 +20,25 @@
       "session_id": "dr-session-in-archived-wal",
       "key_id": "transit:transit/video-recordings",
       "version": "2",
-      "audit_event_id": "evt_1798107852463241540_24"
+      "audit_event_id": "evt_1798110349963544589_24"
     },
     {
       "session_id": "dr-session-in-base-backup",
       "key_id": "transit:transit/video-recordings",
       "version": "1",
-      "audit_event_id": "evt_1798107852488069928_25"
+      "audit_event_id": "evt_1798110349994503911_25"
     }
   ],
   "orphan_versions": [
     {
-      "object_key": "recordings/v1/4444f45b7af6fdf5686060b663a39beb5dc225904caab5074c882220b26c3189",
-      "version_id": "670bd67fb6aa6ebb87a44b3fcc61fbe8",
+      "object_key": "recordings/v1/406d352e6eef3762f761741dff0908ab949545b51fca4e32531efba9e686dbc5",
+      "version_id": "670bd441e75cfba7a2b42938629c1e72",
       "size": 16786,
       "delete_marker": false
     },
     {
-      "object_key": "recordings/v1/dcd4cc3166c2dc98b04ba0710c72c9f769aa1f42fbedf72d0f2887dd60d78aab",
-      "version_id": "670bd67fbb1228a9e8323a478da3c4e3",
+      "object_key": "recordings/v1/639cac9b9ff0b369ac57fa219d9a08645ff9b7adf5e331b781e6a6b41a7351e5",
+      "version_id": "670bd441d90331a3912d6e9e32082d0c",
       "size": 16785,
       "delete_marker": false
     }
@@ -47,6 +47,6 @@
   "signature": {
     "algorithm": "Ed25519",
     "key_id": "adr0221-exercise-report",
-    "value": "ca1840477ba09532cf1a81de73a9bca8ebd20ac303bd65ca45641f7d715ad6069c777eab41b92aa52e89ee21a9a7d702ca989da51d6213dccdaad6837382ee04"
+    "value": "ea14ad6d52a292dec28f69bf1d6b627dd56707178b73c920a84e2eb3a85cf69f5d9234b454011ee8ad7b78a37200780fc6d4c573777db0ac99bf113a76850003"
   }
 }

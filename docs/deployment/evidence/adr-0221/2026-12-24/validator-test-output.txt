@@ -1,9 +1,9 @@
 === RUN   TestValidateRestoreAgainstIndependentBackupAndReplicationPoint
-2026/12/24 11:24:10 video-recorder: internal mTLS on as video-recorder (trust domain it.openbastion, certificate valid until 2026-12-24T11:21:30Z)
-2026/12/24 11:24:12 video-recorder: internal mTLS on as video-recorder (trust domain it.openbastion, certificate valid until 2026-12-24T11:21:30Z)
-2026/12/24 11:24:12 video-recorder: internal mTLS on as video-recorder (trust domain it.openbastion, certificate valid until 2026-12-24T11:21:30Z)
-2026/12/24 11:24:12 video-recorder: internal mTLS on as video-recorder (trust domain it.openbastion, certificate valid until 2026-12-24T11:21:30Z)
-2026/12/24 11:24:13 video-recorder: internal mTLS on as video-recorder (trust domain it.openbastion, certificate valid until 2026-12-24T11:21:30Z)
---- PASS: TestValidateRestoreAgainstIndependentBackupAndReplicationPoint (2.51s)
+2026/12/24 12:05:49 video-recorder: internal mTLS on as video-recorder (trust domain it.openbastion, certificate valid until 2026-12-24T12:02:10Z)
+2026/12/24 12:05:49 video-recorder: internal mTLS on as video-recorder (trust domain it.openbastion, certificate valid until 2026-12-24T12:02:10Z)
+2026/12/24 12:05:50 video-recorder: internal mTLS on as video-recorder (trust domain it.openbastion, certificate valid until 2026-12-24T12:02:10Z)
+2026/12/24 12:05:50 video-recorder: internal mTLS on as video-recorder (trust domain it.openbastion, certificate valid until 2026-12-24T12:02:10Z)
+2026/12/24 12:05:50 video-recorder: internal mTLS on as video-recorder (trust domain it.openbastion, certificate valid until 2026-12-24T12:02:10Z)
+--- PASS: TestValidateRestoreAgainstIndependentBackupAndReplicationPoint (1.49s)
 PASS
-ok  	github.com/openbastion/openbastion/services/recording-audit/video-recorder/cmd/video-recorder	2.534s
+ok  	github.com/openbastion/openbastion/services/recording-audit/video-recorder/cmd/video-recorder	1.507s

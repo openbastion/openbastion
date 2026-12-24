@@ -13,7 +13,7 @@ Issue [#595](https://github.com/openbastion/openbastion/issues/595). **Statut : 
 | Version Transit historique indisponible | `report-historical-transit-key-unavailable.json` | `key_unavailable` | Refusé |
 | Un bit changé dans un objet d'une copie de la sauvegarde | `report-damaged-object.json` | `missing_version` | Refusé |
 
-Dans le dernier cas, SeaweedFS refuse lui-même de rendre l'objet abîmé : le constat est « version illisible », et non `digest_mismatch`. Le client S3 réessaie avant d'abandonner : la validation a pris 1 min 40 s pour un seul objet illisible.
+Dans le dernier cas, SeaweedFS refuse lui-même de rendre l'objet abîmé : le constat est « version illisible », et non `digest_mismatch`. Le client S3 réessaie avant d'abandonner : la validation a pris 1 min 47 s pour un seul objet illisible.
 
 Chaque rapport signale aussi deux versions orphelines : les segments de la session enregistrée après le point de reprise PostgreSQL, présents dans la seule copie S3, prise plus tard.
 
@@ -27,6 +27,8 @@ Chaque rapport signale aussi deux versions orphelines : les segments de la sessi
 | Inventaires avant et après | `postgresql-*.json` (empreinte et compteurs d'écriture par table), `s3-*.json` (versions, digests, verrous, journal des changements), `transit-*.json` (versions de clé) : chaque paire est identique |
 | Lecture seule | `validator-sql-statements.json` (verbes SQL vus par PostgreSQL), `refused-writes.json` (écritures tentées avec les identités du validateur, toutes refusées) |
 | Sauvegardes, versions des outils, horodatages, commit | `exercise.json` ; `preflight.json` ; sortie du test : `validator-test-output.txt` |
+
+`exercise.json` indique `uncommitted_changes: true` : le seul fichier modifié était `go.work.sum`, que la commande `go` complète d'elle-même pendant la compilation. Un premier passage, sur `9b060358`, a été remplacé : il comptait les lignes du journal S3 et non les événements distincts, ce que la CI a révélé.
 
 **Aucune purge, suppression, modification de rétention ou de legal hold, ni destruction de clé** n'a eu lieu sur le site restauré pendant la validation : les inventaires le montrent. Le site source, jetable, a été détruit avant la restauration ; c'est le sinistre simulé.
 

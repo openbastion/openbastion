@@ -1,17 +1,17 @@
 {
-  "system_id": "7722814046613483558",
-  "schema_sha256": "490c86a35b992d9f2868e4abc87c052638a6eb19d392ea923e0f476f282df272",
+  "system_id": "7722824584905572390",
+  "schema_sha256": "b2e5d6bc4fc91c517133564c5ef1db1283a1ec77eb9c28d7f59ae0dcca3bf392",
   "tables": {
     "schema_migrations": {
-      "rows": 8,
-      "sha256": "973abbb91b23fea69a0cd56bafafe90be5d575d2a3b89f518c7528ce275229fa",
+      "rows": 9,
+      "sha256": "5f6632986331c7f4985fc661e23807817a1581e6c02f39f9fb36aad7676184e6",
       "inserted_since_restore": 0,
       "updated_since_restore": 0,
       "deleted_since_restore": 0
     },
     "video_recording_checkpoint_outbox": {
       "rows": 5,
-      "sha256": "d63226a200fefaa41a65fcd25031158eed81e6f8ee54578385340268d00747f2",
+      "sha256": "4aaa084eab6a3601a0b6e99470a2156b1689fb912781a2481e39e08d2b255b84",
       "inserted_since_restore": 0,
       "updated_since_restore": 0,
       "deleted_since_restore": 0
@@ -25,35 +25,35 @@
     },
     "video_recording_intent_audit_outbox": {
       "rows": 10,
-      "sha256": "3d22a94f03ca075755bda75eeb3112da167ce941c4fe9c25877a0fa85194b790",
+      "sha256": "c06b4febd0dac87050244b92ba8ea49f46e39345bce0caada246ebc933b9da08",
       "inserted_since_restore": 0,
       "updated_since_restore": 0,
       "deleted_since_restore": 0
     },
     "video_recording_manifest": {
       "rows": 5,
-      "sha256": "0049a83269f8f1836d196bee2ee4fe709a54b26be710e1ce2a318f45193bf384",
+      "sha256": "2456fd6843c0dca55cebbf94ec6eb2c7424864eed9ca48a7959b63845c278c19",
       "inserted_since_restore": 0,
       "updated_since_restore": 0,
       "deleted_since_restore": 0
     },
     "video_recording_segment_intents": {
       "rows": 5,
-      "sha256": "64dd1f716d500ca8eaf332fdf9607f3bb951251711c24c7f07f636d0cc9512d3",
+      "sha256": "bd77c67c671487288bd65d206f021886ab1abd0d26bcf8bdbb542b2916ca596f",
       "inserted_since_restore": 0,
       "updated_since_restore": 0,
       "deleted_since_restore": 0
     },
     "video_recording_segments": {
       "rows": 5,
-      "sha256": "0065c0976e56b3dbda94ca68487acce99c226886533eb6b5dcdd90967ba399de",
+      "sha256": "3c4c481acf7215932edfa73020c5e339cdde01c03b7646b466e2116043ecfdbc",
       "inserted_since_restore": 0,
       "updated_since_restore": 0,
       "deleted_since_restore": 0
     },
     "video_recordings": {
       "rows": 2,
-      "sha256": "3d6e8da83c322f3669cc88bc703f193c2e2e13b7ccd1fd40f99d3c50f32f1490",
+      "sha256": "9d6cbc6074b3f29b101c061bf80df04ce8ddcec1556dee64e90b3a19ec341fb5",
       "inserted_since_restore": 0,
       "updated_since_restore": 0,
       "deleted_since_restore": 0

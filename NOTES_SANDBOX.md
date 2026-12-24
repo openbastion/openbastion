@@ -8105,6 +8105,7 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Livré** : `make test-video-restore`. Un vrai Video Recorder enregistre, PostgreSQL et SeaweedFS sont sauvegardés séparément, leur site est détruit, les deux sont restaurés ailleurs, puis le test du validateur s'exécute entre deux inventaires. Joué aussi en CI (`postgres-worm`).
 - **Manquait** : le test du validateur ne gardait aucun rapport signé. `RESTORE_EVIDENCE_DIR` les conserve, sans clé privée ; `TestRestoreEvidence_…` relit les dossiers du dépôt à chaque passage des tests unitaires.
 - **Prouvé** : un cas valide et les quatre refus de l'issue, plus un objet abîmé d'un bit ; PostgreSQL, versions S3, verrous et clé Transit identiques avant et après ; les écritures tentées avec les identités du validateur sont refusées. Rouge avant (cinq rapports absents) ; 8 mutations et 6 altérations du dossier de preuves, toutes détectées.
+- **Trouvé par la CI** : `weed filer.meta.tail` imprime deux fois les événements qu'il regroupe ; compter ses lignes donnait un journal qui bouge sans écriture. L'exercice compte les événements distincts.
 - **Corrigé dans le runbook** : `pg_monitor` n'est pas nécessaire au rôle du validateur.
 - **Choix renversables** : preuves dans le dépôt (`docs/deployment/evidence/`) ; exercice en CI ; niveau nommé « P2+ », et non P3.
 - **Limites** : une seule machine, enregistrements synthétiques, OpenBao en mode développement, manifeste signé par l'exercice lui-même. Personne n'a relu les preuves ni approuvé de réouverture : l'issue reste ouverte.
