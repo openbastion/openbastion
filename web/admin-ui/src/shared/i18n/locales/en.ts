@@ -1193,6 +1193,7 @@ export default {
       "accounts_browserSFTPPolicy": "allow browser SFTP uploads and downloads for an SSH account",
       "accounts_sshTunnelPolicy": "allow SSH local tunnels to explicitly declared destinations",
       "accounts_kerberos": "set Kerberos on an account",
+      "accounts_sshAuthentication": "switch an SSH account to a certificate per session",
       "policies_create": "create a policy",
       "sessions_create": "request a session",
       "sessions_breakglass": "request emergency access",
@@ -1821,6 +1822,7 @@ export default {
       pinCertificate: "Pin the TLS certificate",
       noApproval: "Stop requiring approval",
       requireApproval: "Require approval",
+      convert: "Switch to a certificate",
       authorityLine: "Line to install",
       certificate: "certificate per session",
       rotate: "Rotate the secret",
@@ -1859,6 +1861,14 @@ export default {
       tlsHint: "Once the account is registered, pin its target's TLS certificate: without it the account opens no session.",
       approval: "Approval required: every session waits for another person's consent, with a ticket",
       initialSecret: "Initial secret",
+    },
+    convert: {
+      title: "Switch {{id}} to a certificate per session",
+      description: "Each session will open with a certificate signed for it, and the Vault will erase the password it holds. Install this line on the target first.",
+      installed: "The line is installed on the target",
+      erase: "I erase the stored password and its earlier versions for good: the Vault will no longer be able to give them back",
+      stillValid: "The password of {{user}} stays valid on the target. Open a session to check, then turn passwords off in sshd.",
+      confirm: "Erase and switch to a certificate",
     },
     authorityLine: {
       title: "Line to install for {{id}}",
@@ -1937,6 +1947,7 @@ export default {
       },
     },
     notices: {
+      converted: "{{id}} opens with a certificate; its password is erased from the Vault. Open a session to check, then turn passwords off on the target.",
       kerberosSet: "{{id}}: Kerberos alone, realm {{realm}}",
       kerberosRemoved: "{{id}}: back to NTLM",
       screenProfileSet: "Screen profile of {{id}} saved",

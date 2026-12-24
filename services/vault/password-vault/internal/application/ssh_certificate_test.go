@@ -250,9 +250,15 @@ func TestSSHCertificate_NoSecretToRotateNorToReconcileWith(t *testing.T) {
 	if err != nil || d.Type != "password" || string(d.Material) != "pw" || len(v.ca.asked) != 0 {
 		t.Errorf("password account: %+v, %v", d.Type, err)
 	}
+	// Its line is known before the conversion, so that the target holds it first.
 	account, _ := v.GetAccount(ctx, "acc_p")
-	if line := v.SSHAuthorityLine(account); line != "" {
-		t.Errorf("a password account shows a line to install: %s", line)
+	if line := v.SSHAuthorityLine(account); line != sshcert.AuthorizedKeysLine("openbastion-acc_p", v.ca.key.PublicKey()) {
+		t.Errorf("line of a password account: %q", line)
+	}
+	for _, none := range []domain.PrivilegedAccount{{ID: "acc_v", Protocol: "vnc"}, {ID: "acc_1,root", Protocol: "ssh"}} {
+		if line := v.SSHAuthorityLine(&none); line != "" {
+			t.Errorf("%s shows a line to install: %s", none.ID, line)
+		}
 	}
 }
 

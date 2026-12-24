@@ -1194,6 +1194,7 @@ export default {
       "accounts_browserSFTPPolicy": "autoriser l'envoi et la réception SFTP dans le portail d'un compte SSH",
       "accounts_sshTunnelPolicy": "autoriser des tunnels SSH locaux vers des destinations explicitement déclarées",
       "accounts_kerberos": "régler Kerberos sur un compte",
+      "accounts_sshAuthentication": "passer un compte SSH en certificat par session",
       "policies_create": "créer une politique",
       "sessions_create": "demander une session",
       "sessions_breakglass": "demander un accès d'urgence",
@@ -1822,6 +1823,7 @@ export default {
       pinCertificate: "Épingler le certificat TLS",
       noApproval: "Ne plus exiger l'approbation",
       requireApproval: "Exiger l'approbation",
+      convert: "Passer en certificat",
       authorityLine: "Ligne à installer",
       certificate: "certificat par session",
       rotate: "Renouveler le secret",
@@ -1860,6 +1862,14 @@ export default {
       tlsHint: "Une fois le compte enregistré, épinglez le certificat TLS de sa cible : sans lui, le compte n'ouvre aucune session.",
       approval: "Approbation requise : chaque session attend l'accord d'une autre personne, avec un ticket",
       initialSecret: "Secret initial",
+    },
+    convert: {
+      title: "Passer {{id}} en certificat par session",
+      description: "Chaque session s'ouvrira avec un certificat signé pour elle, et le Vault effacera le mot de passe qu'il garde. Installez d'abord cette ligne sur la cible.",
+      installed: "La ligne est installée sur la cible",
+      erase: "J'efface définitivement le mot de passe stocké et ses anciennes versions : le Vault ne pourra plus les rendre",
+      stillValid: "Le mot de passe de {{user}} reste valable sur la cible. Ouvrez une session pour vérifier, puis coupez les mots de passe dans sshd.",
+      confirm: "Effacer et passer en certificat",
     },
     authorityLine: {
       title: "Ligne à installer pour {{id}}",
@@ -1938,6 +1948,7 @@ export default {
       },
     },
     notices: {
+      converted: "{{id}} s'ouvre par certificat ; son mot de passe est effacé du Vault. Ouvrez une session pour vérifier, puis coupez les mots de passe sur la cible.",
       kerberosSet: "{{id}} : Kerberos seul, royaume {{realm}}",
       kerberosRemoved: "{{id}} : retour à NTLM",
       screenProfileSet: "Profil d'écran de {{id}} enregistré",

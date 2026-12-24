@@ -111,6 +111,7 @@ seed_vault_admin_policies() {
     vault:account:approval \
     vault:account:screen-profile \
     vault:account:kerberos \
+    vault:account:ssh-authentication \
     vault:account:browser-sftp-policy \
     vault:account:ssh-tunnel-policy; do
     suffix=${action##*:}
