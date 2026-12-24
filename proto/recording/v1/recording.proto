@@ -132,6 +132,14 @@ message RecordVideoEventRequest {
   uint32 paste_bytes = 7;
   string paste_salt = 8;
   string paste_sha256 = 9;
+  // ADR-0206: metadata-only attribution for each accepted RDP/VNC keyboard/pointer input.
+  string actor_user_id = 10;
+  string actor_kind = 11; // requester or administrator
+  string takeover_request_id = 12;
+  uint64 input_sequence = 13;
+  string input_kind = 14; // key, pointer, release_all
+  string input_sha256 = 15; // hash of normalized input bytes; never the input payload
+  string takeover_mode = 16; // empty outside takeover; shared or exclusive during takeover
 }
 
 message RecordVideoEventResponse {
@@ -158,6 +166,13 @@ message VideoRecordingEvent {
   uint32 paste_bytes = 8;   // ADR-0133: an operator's password, its size and salted fingerprint
   string paste_salt = 9;
   string paste_sha256 = 10;
+  string actor_user_id = 11;
+  string actor_kind = 12;
+  string takeover_request_id = 13;
+  uint64 input_sequence = 14;
+  string input_kind = 15;
+  string input_sha256 = 16;
+  string takeover_mode = 17;
 }
 
 message GetVideoEventsResponse {

@@ -562,6 +562,14 @@ export const en: Record<string, string> = {
 
 
 Object.assign(en, {
+  "Prise en main administrative de cette session": "Administrative takeover of this session",
+  "Autoriser": "Allow",
+  "Cette bannière doit rester visible pendant la prise en main. Restituez le contrôle avant de fermer l'écran.": "This banner must remain visible during takeover. Return control before closing the screen.",
+  "L'administrateur est connecté. Vos entrées sont contrôlées selon le mode indiqué.": "The administrator is connected. Your input is governed by the selected mode.",
+  "La notification est enregistrée. L'administrateur peut maintenant se connecter.": "The notification is recorded. The administrator may now connect.",
+  "La politique autorise cette prise en main après notification. Cette bannière reste visible pendant toute la prise en main.": "Policy permits this takeover after notification. This banner remains visible throughout the takeover.",
+  "Restituer le contrôle maintenant": "Return control now",
+  "Votre accord est enregistré. L'administrateur peut maintenant se connecter.": "Your consent is recorded. The administrator may now connect.",
   "Une connexion attend votre approbation": "A sign-in is waiting for your approval",
   "Nombre affiché sur l'autre appareil": "Number shown on the other device",
   "Deux chiffres": "Two digits",
@@ -648,4 +656,16 @@ export const dynamic: Partial<Record<string, (args: unknown[], french: unknown) 
   "screen.clipboard.counter": ([count, max]) => `${count} / ${max} characters. A password pasted here will be included in the recording.`,
   "screen.clipboard.invalid": ([max]) => `This text cannot be sent: ${max} characters maximum, with no null character.`,
   "screen.end": ([code]) => ({ session_ended: "The session has ended.", session_revoked: "The session was revoked.", session_expired: "The session expired.", recording_unavailable: "The recording is unavailable: the session was not opened.", recording_lost: "The recording was lost: the session was disconnected.", input_invalid: "An input was rejected: the session was disconnected.", target_unreachable: "The target did not respond or refused the connection.", pin_missing: "The target is not recognised for this account: no secret was sent. Contact your account administrator.", pin_mismatch: "The target did not present the expected certificate: no secret was sent. Contact your account administrator.", tls_required: "The target does not accept an encrypted connection. Contact your account administrator.", nla_required: "The target does not accept the required authentication. Contact your account administrator.", protocol_version_unsupported: "The target protocol version is not supported.", codec_unsupported: "The target uses an unsupported encoding.", ticket_invalid: "This attachment is no longer valid: reopen the screen.", target_auth_failed: "The target rejected the account credentials. Contact your account administrator.", kerberos_failed: "Kerberos authentication failed. Contact your account administrator." } as Record<string, string>)[String(code)] ?? "The session ended.",
+  "screenWorkspace.takeover.title": () => "Administrative takeover of this session",
+  "screenWorkspace.takeover.requestedBy": ([admin, mode, minutes]) => `${admin} requests ${mode === "exclusive" ? "exclusive" : "shared"} control for ${minutes} min.`,
+  "screenWorkspace.takeover.ticket": ([ticket]) => `Reference: ${ticket}`,
+  "screenWorkspace.takeover.approve": () => "Allow",
+  "screenWorkspace.takeover.reject": () => "Decline",
+  "screenWorkspace.takeover.notification": () => "Policy permits this takeover after notification. This banner remains visible throughout the takeover.",
+  "screenWorkspace.takeover.approved": () => "Your consent is recorded. The administrator may now connect.",
+  "screenWorkspace.takeover.notificationAcknowledged": () => "The notification is recorded. The administrator may now connect.",
+  "screenWorkspace.takeover.active": () => "The administrator is connected. Your input is governed by the selected mode.",
+  "screenWorkspace.takeover.restore": () => "Return control now",
+  "screenWorkspace.takeover.terminal": ([status]) => status === "rejected" ? "Request declined." : "The takeover has ended; control has been returned to you.",
+  "screenWorkspace.takeover.keepVisible": () => "This banner must remain visible during takeover. Return control before closing the screen.",
 };

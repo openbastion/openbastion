@@ -21,6 +21,7 @@ var ErrSessionExpired = errors.New("session expired")
 type SessionMetadata struct {
 	SessionID  string
 	ActorID    string
+	AccountID  string
 	TargetHost string
 	ScopeToken string
 

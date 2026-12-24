@@ -112,6 +112,13 @@ type SSHTunnelProxyPolicySupport interface {
 	SupportsSSHTunnelPolicy(sessionID string) bool
 }
 
+// ScreenActorProxyClient is required for RDP/VNC admission: the proxy must receive the
+// server-resolved requester identity so every later input can be attributed without trusting
+// a browser-supplied actor field.
+type ScreenActorProxyClient interface {
+	EstablishScreenSession(ctx context.Context, sessionID, requesterID, accountID, protocol, targetHost, targetUser, scopeToken string, ttl time.Duration, clipboard domain.ClipboardRights, screen domain.ScreenChoice) (proxyEndpoint, connectionTicket string, err error)
+}
+
 type ProxyClient interface {
 	// breakGlass is the Broker's authorisation for a recording waiver (ADR-0009).
 	// The proxy honours it only if it was itself configured to.
@@ -1039,6 +1046,12 @@ func (s *SessionBrokerService) connectDetails(ctx context.Context, sessionID, ca
 	} else if browserSFTPPolicy.UploadEnabled || browserSFTPPolicy.DownloadEnabled {
 		proxy := s.proxy.(BrowserSFTPProxyClient)
 		proxyEndpoint, connectionTicket, err = proxy.EstablishSessionWithBrowserSFTPPolicy(ctx, sess.ID, sess.Protocol, targetHost, targetUser, scopeToken, ttl, waiver, clipboard, screen, browserSFTPPolicy)
+	} else if sess.Protocol == domain.TakeoverProtocolRDP || sess.Protocol == domain.TakeoverProtocolVNC {
+		screenProxy, ok := s.proxy.(ScreenActorProxyClient)
+		if !ok {
+			return "", "", "", time.Time{}, fmt.Errorf("%w: screen proxy cannot bind requester identity", domain.ErrUnavailable)
+		}
+		proxyEndpoint, connectionTicket, err = screenProxy.EstablishScreenSession(ctx, sess.ID, sess.RequestedBy, sess.PrivilegedAccountID, sess.Protocol, targetHost, targetUser, scopeToken, ttl, clipboard, screen)
 	} else {
 		proxyEndpoint, connectionTicket, err = s.proxy.EstablishSession(ctx, sess.ID, sess.Protocol, targetHost, targetUser, scopeToken, ttl, waiver, clipboard, screen)
 	}

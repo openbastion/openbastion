@@ -100,6 +100,12 @@ type Session struct {
 	ShadowRequestID   string
 	ShadowStateDigest []byte
 
+	// TakeoverRequestID and TakeoverStateDigest bind the current takeover request to this signed
+	// session row (ADR-0206). They preserve a separate authorization projection from read-only
+	// Shadow observation.
+	TakeoverRequestID   string
+	TakeoverStateDigest []byte
+
 	// MetadataRevision is the row's revision (ADR-0116 §2): 1 at creation, one more at every change,
 	// covered by the row's MAC. Integrity is what the store established when it read the row; set
 	// by the store, never by a caller.

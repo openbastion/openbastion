@@ -109,7 +109,7 @@ func recordAndReplay(t *testing.T, partial bool) {
 	suffix := make([]byte, 6)
 	_, _ = rand.Read(suffix)
 	sessionID := "rdp-recording-" + hex.EncodeToString(suffix)
-	ticket, err := server.pending.Register(infrastructure.PendingScreenSession{SessionID: sessionID, ScopeToken: "scope-of-" + sessionID,
+	ticket, err := server.pending.Register(infrastructure.PendingScreenSession{SessionID: sessionID, ActorID: "requester-" + sessionID, AccountID: "account-" + sessionID, ScopeToken: "scope-of-" + sessionID,
 		Protocol: screenstream.ProtocolRDP, ExpiresAt: time.Now().UTC().Add(5 * time.Minute)})
 	if err != nil {
 		t.Fatal(err)
@@ -425,12 +425,18 @@ func startRecordingStack(t *testing.T, root, dsn string) recordingStack {
 	recorderURL := "https://127.0.0.1:" + grpcPort
 	video := startVideoRecorder(t, root, pkiDir, httpPort, grpcPort, dsn, store.URL, authzURL, auditURL)
 
-	// The proxy's client, as cmd/rdp-vnc-proxy builds it.
-	recorder, err := infrastructure.NewVideoRecorderClient(identity(mtls.RDPVNCProxy), recorderURL)
+	// The proxy's clients, wired exactly as cmd/rdp-vnc-proxy builds them.
+	proxyIdentity := identity(mtls.RDPVNCProxy)
+	auditHTTP, err := proxyIdentity.Client(mtls.Peer{URL: auditURL, Service: mtls.AuditService})
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = recorder.Close() })
+	recorder, err := infrastructure.NewVideoRecorderClient(proxyIdentity, recorderURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recorder.WithInputAudit(&infrastructure.AuditHTTPClient{BaseURL: auditURL, Client: auditHTTP})
+	t.Cleanup(func() { auditHTTP.CloseIdleConnections(); _ = recorder.Close() })
 	waitFor(t, 60*time.Second, "the Video Recorder to be ready", video, func() bool {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
@@ -651,7 +657,7 @@ func serveAuditAs(t *testing.T, rt *mtls.Runtime, emit http.HandlerFunc) string 
 		w.WriteHeader(http.StatusOK)
 	})
 	rules := []mtls.Rule{
-		{Method: http.MethodPost, Path: "/audit/v1/emit-event", Callers: []string{mtls.VideoRecorder}},
+		{Method: http.MethodPost, Path: "/audit/v1/emit-event", Callers: []string{mtls.RDPVNCProxy, mtls.VideoRecorder}},
 		{Method: http.MethodPost, Path: "/audit/v1/recording-checkpoints", Callers: []string{mtls.VideoRecorder}},
 		{Method: http.MethodPost, Path: "/audit/v1/recording-checkpoints/verify", Callers: []string{mtls.VideoRecorder}},
 		{Method: http.MethodGet, Path: "/readyz", Callers: []string{mtls.VideoRecorder}},

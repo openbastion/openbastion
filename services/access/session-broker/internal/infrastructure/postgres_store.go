@@ -147,7 +147,7 @@ type querier interface {
 const sessionColumns = `id, status, protocol, requested_by, privileged_account_id, justification, created_at, expires_at, terminated_at, break_glass,
 		       duration_minutes, decided_by, decided_at, after_use_owed, approval_required, ticket, clipboard_to_target, clipboard_from_target, ssh_tunnel_allowed,
 		       breakglass_review_owed, reviewed_by, reviewed_at, review_outcome,
-		       shadow_request_id, shadow_state_digest,
+		       shadow_request_id, shadow_state_digest, takeover_request_id, takeover_state_digest,
 		       metadata_revision, metadata_key_id, metadata_mac, legacy_unverified`
 
 // storedRow is a row as read, before its MAC is checked.
@@ -166,12 +166,14 @@ func scanRow(sc scanner, extra ...any) (*storedRow, error) {
 	var terminatedAt, decidedAt, reviewedAt sql.NullTime
 	var revision int64
 	var shadowStateDigest []byte
+	var takeoverStateDigest []byte
 	dest := []any{&r.sess.ID, &status, &r.sess.Protocol, &r.sess.RequestedBy, &r.sess.PrivilegedAccountID,
 		&r.sess.Justification, &r.sess.CreatedAt, &r.sess.ExpiresAt, &terminatedAt, &r.sess.BreakGlass,
 		&r.sess.DurationMinutes, &r.sess.DecidedBy, &decidedAt, &r.sess.AfterUseOwed, &r.sess.ApprovalRequired, &r.sess.Ticket,
 		&r.sess.ClipboardToTarget, &r.sess.ClipboardFromTarget, &r.sess.SSHTunnelAllowed,
 		&r.sess.ReviewOwed, &r.sess.ReviewedBy, &reviewedAt, &r.sess.ReviewOutcome,
 		&r.sess.ShadowRequestID, &shadowStateDigest,
+		&r.sess.TakeoverRequestID, &takeoverStateDigest,
 		&revision, &r.keyID, &r.mac, &r.legacy}
 	if err := sc.Scan(append(dest, extra...)...); err != nil {
 		return nil, err
@@ -188,6 +190,9 @@ func scanRow(sc scanner, extra ...any) (*storedRow, error) {
 	}
 	if len(shadowStateDigest) > 0 {
 		r.sess.ShadowStateDigest = append([]byte(nil), shadowStateDigest...)
+	}
+	if len(takeoverStateDigest) > 0 {
+		r.sess.TakeoverStateDigest = append([]byte(nil), takeoverStateDigest...)
 	}
 	if revision > 0 {
 		r.sess.MetadataRevision = uint64(revision)
@@ -253,11 +258,13 @@ func (s *PostgresStore) update(ctx context.Context, q querier, next *domain.Sess
 	args := []any{next.ID, int64(read), string(next.Status), next.ExpiresAt, next.TerminatedAt, next.DecidedBy, next.DecidedAt,
 		next.AfterUseOwed, int64(revision), key.ID, mac,
 		next.ReviewOwed, next.ReviewedBy, next.ReviewedAt, next.ReviewOutcome,
-		next.ShadowRequestID, nullableDigest(next.ShadowStateDigest)}
+		next.ShadowRequestID, nullableDigest(next.ShadowStateDigest),
+		next.TakeoverRequestID, nullableDigest(next.TakeoverStateDigest)}
 	set := `status = $3, expires_at = $4, terminated_at = $5, decided_by = $6, decided_at = $7, after_use_owed = $8,
 			metadata_revision = $9, metadata_key_id = $10, metadata_mac = $11,
 			breakglass_review_owed = $12, reviewed_by = $13, reviewed_at = $14, review_outcome = $15,
-			shadow_request_id = $16, shadow_state_digest = $17`
+			shadow_request_id = $16, shadow_state_digest = $17,
+			takeover_request_id = $18, takeover_state_digest = $19`
 	if extraSet != "" {
 		for i := range extra {
 			extraSet = strings.ReplaceAll(extraSet, fmt.Sprintf("?%d", i+1), fmt.Sprintf("$%d", len(args)+i+1))
@@ -288,14 +295,16 @@ func (s *PostgresStore) insert(ctx context.Context, q querier, sess *domain.Sess
 			duration_minutes, decided_by, decided_at, approval_required, ticket, clipboard_to_target, clipboard_from_target, ssh_tunnel_allowed, after_use_owed,
 			breakglass_review_owed, reviewed_by, reviewed_at, review_outcome,
 			shadow_request_id, shadow_state_digest,
+			takeover_request_id, takeover_state_digest,
 			metadata_revision, metadata_key_id, metadata_mac, legacy_unverified)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, 1, $26, $27, false)`,
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, 1, $28, $29, false)`,
 		sess.ID, string(sess.Status), sess.Protocol, sess.RequestedBy, sess.PrivilegedAccountID,
 		sess.Justification, sess.CreatedAt, sess.ExpiresAt, sess.TerminatedAt, sess.BreakGlass,
 		sess.DurationMinutes, sess.DecidedBy, sess.DecidedAt, sess.ApprovalRequired, sess.Ticket,
 		sess.ClipboardToTarget, sess.ClipboardFromTarget, sess.SSHTunnelAllowed, sess.AfterUseOwed,
 		sess.ReviewOwed, sess.ReviewedBy, sess.ReviewedAt, sess.ReviewOutcome,
-		sess.ShadowRequestID, nullableDigest(sess.ShadowStateDigest), key.ID, mac)
+		sess.ShadowRequestID, nullableDigest(sess.ShadowStateDigest),
+		sess.TakeoverRequestID, nullableDigest(sess.TakeoverStateDigest), key.ID, mac)
 	if err != nil {
 		return err
 	}

@@ -2,12 +2,16 @@ package infrastructure
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"math"
 	"net/url"
+	"strings"
 	"sync"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -34,9 +38,14 @@ const (
 // VideoRecorderClient implements the shared screen lifecycle's durable recorder
 // and readiness contracts. One acknowledged gRPC stream is kept per session so
 // Seal can send its terminal marker on the same recording after relay cancellation.
+type ScreenInputAudit interface {
+	AuditScreenInput(context.Context, proxycore.ScreenInputEvidence) error
+}
+
 type VideoRecorderClient struct {
-	client recordingv1.VideoRecordingClient
-	conn   *grpc.ClientConn
+	client     recordingv1.VideoRecordingClient
+	conn       *grpc.ClientConn
+	inputAudit ScreenInputAudit
 
 	mu      sync.Mutex
 	streams map[string]*videoRecordingStream
@@ -62,6 +71,7 @@ type videoRecorderAck struct {
 var _ proxycore.FrameRecorder = (*VideoRecorderClient)(nil)
 var _ proxycore.SecretInputRecorder = (*VideoRecorderClient)(nil)
 var _ proxycore.ScreenRecorderGate = (*VideoRecorderClient)(nil)
+var _ proxycore.ScreenInputRecorder = (*VideoRecorderClient)(nil)
 
 // NewVideoRecorderClient creates a service-identity-pinned gRPC client. Plaintext
 // is permitted only when the runtime is explicitly configured with INTERNAL_TLS=disabled.
@@ -104,6 +114,56 @@ func NewVideoRecorderClient(runtime *mtls.Runtime, endpoint string) (*VideoRecor
 		conn:    conn,
 		streams: make(map[string]*videoRecordingStream),
 	}, nil
+}
+
+// RecordScreenInput persists only the normalized event's hash and its proxy-derived actor
+// attribution. The raw key/pointer payload is never sent to or retained by the Recorder.
+func (c *VideoRecorderClient) WithInputAudit(audit ScreenInputAudit) *VideoRecorderClient {
+	c.inputAudit = audit
+	return c
+}
+
+func (c *VideoRecorderClient) RecordScreenInput(ctx context.Context, evidence proxycore.ScreenInputEvidence) error {
+	if c == nil || c.client == nil || ctx == nil || !usableVideoSessionID(evidence.SessionID) || !usableVideoSessionID(evidence.ActorUserID) ||
+		!usableVideoSessionID(evidence.AccountID) || (evidence.Protocol != "rdp" && evidence.Protocol != "vnc") || evidence.Sequence == 0 || evidence.Sequence > math.MaxInt64 || len(evidence.TakeoverRequestID) > 128 ||
+		(evidence.ActorKind != "requester" && evidence.ActorKind != "administrator" && evidence.ActorKind != "system") ||
+		(evidence.Kind != "key" && evidence.Kind != "pointer" && evidence.Kind != "release_all" && evidence.Kind != "resize") ||
+		len(evidence.SHA256) != 64 {
+		return ErrVideoRecorderProtocol
+	}
+	if (evidence.ActorKind == "administrator" || evidence.ActorKind == "system") && (evidence.TakeoverRequestID == "" || (evidence.TakeoverMode != "shared" && evidence.TakeoverMode != "exclusive")) {
+		return ErrVideoRecorderProtocol
+	}
+	if evidence.ActorKind == "requester" && ((evidence.TakeoverRequestID == "") != (evidence.TakeoverMode == "")) {
+		return ErrVideoRecorderProtocol
+	}
+	if evidence.TakeoverMode != "" && evidence.TakeoverMode != "shared" && evidence.TakeoverMode != "exclusive" {
+		return ErrVideoRecorderProtocol
+	}
+	if _, err := hex.DecodeString(evidence.SHA256); err != nil || strings.ToLower(evidence.SHA256) != evidence.SHA256 {
+		return ErrVideoRecorderProtocol
+	}
+	if c.inputAudit == nil {
+		return ErrVideoRecorderUnavailable
+	}
+	if err := c.inputAudit.AuditScreenInput(ctx, evidence); err != nil {
+		return fmt.Errorf("%w: audit did not acknowledge screen input", ErrVideoRecorderUnavailable)
+	}
+	key := sha256.Sum256([]byte(evidence.SessionID + "\x00" + fmt.Sprint(evidence.Sequence)))
+	eventID := "input_" + hex.EncodeToString(key[:])
+	response, err := c.client.RecordVideoEvent(ctx, &recordingv1.RecordVideoEventRequest{
+		EventId: eventID, SessionId: evidence.SessionID, EventType: "screen_input", Protocol: evidence.Protocol,
+		Source: evidence.ActorKind, AccountId: evidence.AccountID, ActorUserId: evidence.ActorUserID, ActorKind: evidence.ActorKind,
+		TakeoverRequestId: evidence.TakeoverRequestID, InputSequence: evidence.Sequence, InputKind: evidence.Kind,
+		InputSha256: evidence.SHA256, TakeoverMode: evidence.TakeoverMode,
+	})
+	if err != nil {
+		return fmt.Errorf("%w: recording attributed screen input", ErrVideoRecorderUnavailable)
+	}
+	if response == nil || response.GetEventId() != eventID || response.GetOccurredAt() == nil || response.GetOccurredAt().CheckValid() != nil {
+		return ErrVideoRecorderProtocol
+	}
+	return nil
 }
 
 // RecordSecretInput writes the timeline marker and waits for the Video Recorder's durable
@@ -205,14 +265,14 @@ func (c *VideoRecorderClient) Record(ctx context.Context, sessionID string, fram
 		return 0, ErrVideoRecorderProtocol
 	}
 	if err := stream.stream.Send(message); err != nil {
-		return 0, fmt.Errorf("%w: sending frame segment", ErrVideoRecorderUnavailable)
+		return 0, videoRecorderSendFailure(stream, "sending frame segment", err)
 	}
 	ack, err := waitVideoRecorderAck(ctx, stream.ctx, stream.acks)
 	if err != nil {
 		if ctx.Err() != nil {
 			return 0, ctx.Err()
 		}
-		return 0, fmt.Errorf("%w: waiting for frame acknowledgement", ErrVideoRecorderUnavailable)
+		return 0, fmt.Errorf("%w: waiting for frame acknowledgement: %w", ErrVideoRecorderUnavailable, err)
 	}
 	if ack.ack == nil || ack.ack.GetSessionId() != sessionID || ack.ack.GetComplete() || ack.ack.GetThroughSequence() != int64(frame.Sequence) {
 		return 0, ErrVideoRecorderProtocol
@@ -247,7 +307,7 @@ func (c *VideoRecorderClient) Seal(ctx context.Context, sessionID string, throug
 		SessionId: sessionID, Terminal: true, TerminalThroughSequence: int64(throughSequence),
 	}); err != nil {
 		stream.cancel()
-		return fmt.Errorf("%w: sending terminal marker", ErrVideoRecorderUnavailable)
+		return videoRecorderSendFailure(stream, "sending terminal marker", err)
 	}
 
 	var ambiguous bool
@@ -255,7 +315,7 @@ func (c *VideoRecorderClient) Seal(ctx context.Context, sessionID string, throug
 		result, err := waitVideoRecorderAck(ctx, stream.ctx, stream.acks)
 		if err != nil {
 			stream.cancel()
-			return fmt.Errorf("%w: waiting for terminal acknowledgement", ErrVideoRecorderUnavailable)
+			return fmt.Errorf("%w: waiting for terminal acknowledgement: %w", ErrVideoRecorderUnavailable, err)
 		}
 		if result.ack == nil || result.ack.GetSessionId() != sessionID {
 			stream.cancel()
@@ -316,6 +376,26 @@ func (c *VideoRecorderClient) getOrCreateStream(ctx context.Context, sessionID s
 	c.streams[sessionID] = stream
 	go stream.receiveAcks()
 	return stream, nil
+}
+
+func videoRecorderSendFailure(stream *videoRecordingStream, operation string, sendErr error) error {
+	// grpc Send may only report EOF when the server has already returned. Drain
+	// the receive side briefly so the actual server status is not lost behind EOF.
+	ctx, cancel := context.WithTimeout(context.Background(), 250*time.Millisecond)
+	defer cancel()
+	for {
+		select {
+		case result, ok := <-stream.acks:
+			if !ok {
+				return fmt.Errorf("%w: %s: %w", ErrVideoRecorderUnavailable, operation, sendErr)
+			}
+			if result.err != nil {
+				return fmt.Errorf("%w: %s: send: %w; receive: %w", ErrVideoRecorderUnavailable, operation, sendErr, result.err)
+			}
+		case <-ctx.Done():
+			return fmt.Errorf("%w: %s: %w", ErrVideoRecorderUnavailable, operation, sendErr)
+		}
+	}
 }
 
 func (s *videoRecordingStream) receiveAcks() {

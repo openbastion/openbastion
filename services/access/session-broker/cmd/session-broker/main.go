@@ -326,6 +326,13 @@ func runService() {
 		log.Printf("session-broker: no notification channel (BREAKGLASS_NOTIFY_URL is not set): approvers have to look at GET /sessions?status=pending_approval")
 	}
 	srv := interfaces.NewHTTPServer(svc)
+	takeoverEnabled, err := switchFromEnv("SESSION_TAKEOVER_ENABLED", os.Getenv("SESSION_TAKEOVER_ENABLED"), false)
+	if err != nil {
+		log.Fatalf("session-broker: %v", err)
+	}
+	if takeoverEnabled && pgStore == nil {
+		log.Fatal("session-broker: SESSION_TAKEOVER_ENABLED=true requires the attested PostgreSQL session repository")
+	}
 	if pgStore != nil {
 		// Shadow observation is enabled only with the durable, attested PostgreSQL repository.
 		shadowSvc := application.NewShadowService(store, pgStore, accounts, authz, mfaAction, audit).WithProxy(proxy)
@@ -333,6 +340,18 @@ func runService() {
 		go shadowSvc.RunExpiry(ctx)
 		go shadowSvc.RunLeaseRenewal(ctx)
 		log.Printf("session-broker: ADR-0205 Shadow request, consent, closure callback and deadline reconciliation enabled (RDP/VNC only)")
+
+		// ADR-0206 remains opt-in until real RDP/VNC + PostgreSQL + Audit/Recorder outage
+		// and multi-replica E2E evidence is green. The application service and expiry loop
+		// are wired for controlled E2E environments, but disabled by default in every deployment.
+		if takeoverEnabled {
+			takeoverSvc := application.NewTakeoverService(store, pgStore, accounts, authz, mfaAction, audit).WithProxy(proxy)
+			srv.WithTakeoverService(takeoverSvc)
+			go takeoverSvc.RunExpiry(ctx)
+			log.Printf("session-broker: ADR-0206 takeover service ENABLED (controlled E2E only; require proxy/Gateway flags and all release gates)")
+		} else {
+			log.Printf("session-broker: ADR-0206 takeover DISABLED (SESSION_TAKEOVER_ENABLED=false; Broker routes fail closed with 503)")
+		}
 	}
 
 	log.Printf("session-broker listening on :%s (HTTP/JSON — see /NOTES_SANDBOX.md)", port)
