@@ -9,6 +9,7 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
+	"crypto/tls"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -43,6 +44,8 @@ type Endpoint struct {
 	client  *http.Client
 	timeout time.Duration
 	secret  []byte // never written anywhere
+	bearer  func() (string, error)
+	content string
 	now     func() time.Time
 }
 
@@ -75,6 +78,7 @@ func New(rawURL string) (*Endpoint, error) {
 		where:   u.Scheme + "://" + u.Host,
 		timeout: DefaultTimeout,
 		now:     time.Now,
+		content: "application/json",
 		client: &http.Client{
 			// A redirect is an answer, not an instruction: a hostile or hijacked endpoint must
 			// not be able to send the service, from inside the network, to another address.
@@ -92,6 +96,27 @@ func (e *Endpoint) WithSecret(secret string) (*Endpoint, error) {
 	}
 	e.secret = []byte(secret)
 	return e, nil
+}
+
+// WithTLS sets which receiver is trusted and the certificate shown to it (ADR-0227).
+func (e *Endpoint) WithTLS(c *tls.Config) *Endpoint {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.TLSClientConfig = c
+	e.client.Transport = t
+	return e
+}
+
+// WithBearer sends the token that read returns with every delivery; it is asked each time, so that
+// a token replaced on disk is taken. A token that cannot be read stops the delivery.
+func (e *Endpoint) WithBearer(read func() (string, error)) *Endpoint {
+	e.bearer = read
+	return e
+}
+
+// WithContentType replaces application/json.
+func (e *Endpoint) WithContentType(t string) *Endpoint {
+	e.content = t
+	return e
 }
 
 // Signed says whether deliveries carry a signature.
@@ -131,8 +156,15 @@ func (e *Endpoint) Post(ctx context.Context, userAgent string, body []byte) (int
 	if err != nil {
 		return 0, errors.New("the request could not be built")
 	}
-	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Content-Type", e.content)
 	req.Header.Set("User-Agent", userAgent)
+	if e.bearer != nil {
+		token, err := e.bearer()
+		if err != nil {
+			return 0, err
+		}
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
 	if e.Signed() {
 		// Stamped at the moment of sending, not of the event: the receiver's tolerance is about
 		// how fresh the delivery is.
