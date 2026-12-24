@@ -3,6 +3,7 @@ package infrastructure_test
 import (
 	"context"
 	"errors"
+	"os"
 	"reflect"
 	"testing"
 	"time"
@@ -121,4 +122,22 @@ func TestExportStore_Postgres(t *testing.T) {
 	empty()
 	t.Cleanup(empty)
 	exportStoreContract(t, infrastructure.NewPostgresStore(db))
+
+	// The offline verifier reads the same events (ADR-0227 §13), and not their details.
+	r, err := infrastructure.OpenEventReader(context.Background(), os.Getenv("TEST_DATABASE_URL"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	if id, err := r.OldestID(context.Background()); err != nil || id != "evt_exp_1" {
+		t.Fatalf("the oldest is %q, %v", id, err)
+	}
+	if n, err := r.CountAfter(context.Background(), "evt_exp_1"); err != nil || n != 2 {
+		t.Fatalf("%d after the first, %v", n, err)
+	}
+	got, err := r.ByID(context.Background(), []string{"evt_exp_2", "evt_gone"})
+	if e := got["evt_exp_2"]; err != nil || len(got) != 1 || e == nil || string(e.Hash) != "evt_exp_2" || string(e.PrevHash) != "evt_exp_1" ||
+		e.Action != "a" || e.ResourceType != "session" || e.ResourceID != "s" || e.Emitter != "e" || !e.Success || !e.Timestamp.Equal(time.Date(2026, 1, 1, 0, 0, 0, 1000, time.UTC)) {
+		t.Fatalf("%+v, %v", got, err)
+	}
 }

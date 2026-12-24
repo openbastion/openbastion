@@ -3,9 +3,12 @@ package infrastructure
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"slices"
 	"time"
+
+	"github.com/lib/pq"
 
 	"github.com/openbastion/openbastion/services/recording-audit/audit-service/internal/domain"
 )
@@ -81,6 +84,40 @@ func (s *PostgresStore) EventsAfter(ctx context.Context, id string, limit int) (
 
 func (s *PostgresStore) CountAfter(ctx context.Context, id string) (n int64, err error) {
 	err = s.db.QueryRowContext(ctx, `SELECT count(*) FROM audit_events WHERE `+afterEvent, id).Scan(&n)
+	return n, err
+}
+
+// ByID, OldestID and CountAfter are application.ExportedEvents, for the offline verifier (ADR-0227
+// §13). The details stay in the database: an auditor who may read the lines may not read them.
+func (r *EventReader) ByID(ctx context.Context, ids []string) (map[string]*domain.Event, error) {
+	rows, err := r.tx.QueryContext(ctx, `
+		SELECT id, ts, COALESCE(actor_id, ''), action, resource_type, resource_id, success, prev_hash, hash, emitter
+		FROM audit_events WHERE id = ANY($1)`, pq.Array(ids))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make(map[string]*domain.Event, len(ids))
+	for rows.Next() {
+		var e domain.Event
+		if err := rows.Scan(&e.ID, &e.Timestamp, &e.ActorID, &e.Action, &e.ResourceType, &e.ResourceID, &e.Success, &e.PrevHash, &e.Hash, &e.Emitter); err != nil {
+			return nil, err
+		}
+		out[e.ID] = &e
+	}
+	return out, rows.Err()
+}
+
+func (r *EventReader) OldestID(ctx context.Context) (id string, err error) {
+	err = r.tx.QueryRowContext(ctx, `SELECT id FROM audit_events ORDER BY seq LIMIT 1`).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return id, err
+}
+
+func (r *EventReader) CountAfter(ctx context.Context, id string) (n int64, err error) {
+	err = r.tx.QueryRowContext(ctx, `SELECT count(*) FROM audit_events WHERE `+afterEvent, id).Scan(&n)
 	return n, err
 }
 

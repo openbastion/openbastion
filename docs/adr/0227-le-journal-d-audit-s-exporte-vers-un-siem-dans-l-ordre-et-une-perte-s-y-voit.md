@@ -1,6 +1,6 @@
 # ADR-0227 — Le journal d'audit s'exporte en continu vers un collecteur SIEM, dans l'ordre, et une perte s'y voit
 
-**Statut** `Accepté` · proposé et accepté le 24 décembre 2026 par le propriétaire du projet (« Accepter ADR-0227 »), avec les cinq propositions de fin de document. Incrément (a) livré le 24 décembre 2026 ; (b) et (c) restent à faire.
+**Statut** `Accepté` · proposé et accepté le 24 décembre 2026 par le propriétaire du projet (« Accepter ADR-0227 »), avec les cinq propositions de fin de document. Incréments (a) et (b) livrés le 24 décembre 2026 ; (c) reste à faire.
 
 **Contexte** — GAP-019. Un SOC (l'équipe qui surveille la sécurité) ne reçoit d'OpenBastion que trois alertes par webhook (ADR-0045). Il ne peut pas rapprocher une session privilégiée de ce que voient ses autres outils.
 
@@ -144,3 +144,17 @@ Mesuré le même jour, dans le conteneur de développement, face à un collecteu
 | Écrire un événement, sans puis avec l'export (3 × 1 000) | médianes de 3,2 à 3,6 ms dans les deux cas ; aucun surcoût visible |
 
 Ces durées ne comptent ni réseau ni écriture sur disque du collecteur.
+
+**Mise en œuvre — incrément (b) (24 décembre 2026)**
+
+Choix faits en codant, tous renversables :
+
+- **Avec la base, chaque ligne est comparée champ par champ**, pas seulement par son hash. Sans la clé, rien d'autre ne montre qu'une ligne a été modifiée dans le SIEM en gardant son hash.
+- **Les lignes se lisent dans n'importe quel ordre**, en double, et avec les champs que le SIEM ajoute. Deux lignes différentes sous un même numéro sont un refus.
+- **Les battements comptent** : si l'un annonce une ligne qui n'est pas là, la fin manque. Sans aucun battement, l'outil prévient qu'il ne peut pas le savoir.
+- **Un événement parti de la base n'est accepté que tout au début** des lignes, et seulement si la base commence juste après : c'est la forme d'un archivage. Ces lignes ne sont pas comparées, et un `WARNING` le dit.
+- **L'outil dit `linked`**, jamais « vérifié ». Il ne lit pas les détails des événements : le rôle de base n'en a pas besoin.
+
+Vérifié avec le vrai binaire et PostgreSQL : tous les événements réécrits avec la vraie clé et un nouveau fichier d'ancres sont acceptés par `verify-chain` et refusés par `verify-export`. 40 mutations : 38 tuées, 2 sans effet possible (l'entrée est refusée quand même).
+
+Mesuré dans le conteneur de développement, sur 100 000 lignes : 1,6 à 2,1 s sans la base, 1,5 à 2,4 s avec elle.
