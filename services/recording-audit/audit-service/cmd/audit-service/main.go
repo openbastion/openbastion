@@ -135,11 +135,15 @@ func runService() {
 	}
 
 	remote := configureRemotePoints(svc, rt.Credentials(), retentionMonths)
-	if retentionMonths > 0 {
-		go archiveEvery(svc, time.Hour) // once it is known whether archives are signed first
-	}
-
 	configureAlerts(svc, rt.Enabled(), alertQueue)
+	exported := configureExport(svc)
+	if retentionMonths > 0 {
+		// Once it is known whether archives are signed first, and what waits to be exported.
+		go archiveEvery(svc, time.Hour)
+	}
+	if exported {
+		go exportLoop(svc)
+	}
 	go detectSessionAlertsEvery(svc, time.Second)
 
 	srv := interfaces.NewHTTPServer(svc)
@@ -149,6 +153,9 @@ func runService() {
 		metrics := dbpool.MetricsHandler("audit-service", poolDB, poolConfig)
 		if remote {
 			metrics = withRemotePointMetrics(metrics, svc)
+		}
+		if exported {
+			metrics = withExportMetrics(metrics, svc)
 		}
 		srv.WithMetrics(metrics)
 		log.Printf("audit-service: PostgreSQL pool max_open=%d max_idle=%d", poolConfig.MaxOpenConns, poolConfig.MaxIdleConns)

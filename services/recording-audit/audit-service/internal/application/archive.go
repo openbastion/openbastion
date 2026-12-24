@@ -107,6 +107,9 @@ func (s *AuditService) archiveOne(ctx context.Context) (string, error) {
 			if !hmac.Equal(sum, last.SHA256) {
 				return "", refused("archive %s is not the one its checkpoint names", last.Archive)
 			}
+			if err := s.exportedThrough(ctx, events, at+1); err != nil {
+				return "", err
+			}
 			if !archivedEventAfter(events[at+1:], last.Archive) {
 				if _, err := s.EmitEventAs(ctx, selfEmitter, "", "audit.archived", "audit", last.Archive, true); err != nil {
 					return "", err
@@ -131,6 +134,9 @@ func (s *AuditService) archiveOne(ctx context.Context) (string, error) {
 	k := 0
 	for k < len(events) && events[k].Timestamp.Before(next) {
 		k++
+	}
+	if err := s.exportedThrough(ctx, events, k); err != nil {
+		return "", err
 	}
 	segment := events[:k]
 	name := fmt.Sprintf("audit-%04d-%02d.jsonl", month.Year(), int(month.Month()))
