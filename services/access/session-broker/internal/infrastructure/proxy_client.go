@@ -354,7 +354,11 @@ func (c *ProxyClientHTTPClient) InjectVaultSecret(ctx context.Context, sessionID
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusConflict {
 		var outcome secretInjectionOutcomeUnknownBody
-		if err := json.NewDecoder(io.LimitReader(resp.Body, 1024)).Decode(&outcome); err == nil &&
+		err := json.NewDecoder(io.LimitReader(resp.Body, 1024)).Decode(&outcome)
+		if err == nil && outcome.Status == "no_stored_secret" {
+			return domain.ErrNoStoredSecret
+		}
+		if err == nil &&
 			outcome.Status == "outcome_unknown" && len(outcome.InjectionID) == 32 {
 			if _, err := hex.DecodeString(outcome.InjectionID); err == nil {
 				return &domain.SecretInjectionOutcomeUnknownError{InjectionID: outcome.InjectionID}

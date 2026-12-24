@@ -925,3 +925,51 @@ func TestPostgresStore_ShadowPolicyDefaultsAndRoundTrips(t *testing.T) {
 		t.Fatal("database accepted duration above hard cap")
 	}
 }
+
+// ADR-0226: how an account opens is kept, and the database itself refuses a certificate account that
+// something would rotate.
+func TestPostgresStore_SSHAuthentication_RoundTripsAndIsConstrained(t *testing.T) {
+	store, ctx := infrastructure.NewPostgresStore(testDB(t)), context.Background()
+	account := func(change func(*domain.PrivilegedAccount)) *domain.PrivilegedAccount {
+		id := uniqueID("acc")
+		a := &domain.PrivilegedAccount{ID: id, Name: id, Username: "root", TargetHost: id + ":22", Protocol: "ssh", RotationPolicy: domain.RotationManual, SSHAuthentication: domain.SSHCertificate}
+		change(a)
+		return a
+	}
+	for want, a := range map[string]*domain.PrivilegedAccount{
+		domain.SSHCertificate: account(func(*domain.PrivilegedAccount) {}),
+		domain.SSHPassword:    account(func(a *domain.PrivilegedAccount) { a.SSHAuthentication = "" }),
+	} {
+		if err := store.Create(ctx, a); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := store.Get(ctx, a.ID); err != nil || got.SSHAuthentication != want {
+			t.Fatalf("Get: %+v, %v; want %s", got, err, want)
+		}
+		listed := ""
+		for page := 1; listed == ""; page++ {
+			items, _, err := store.List(ctx, page, 100)
+			if err != nil || len(items) == 0 {
+				t.Fatalf("not listed: %v", err)
+			}
+			for _, i := range items {
+				if i.ID == a.ID {
+					listed = i.SSHAuthentication
+				}
+			}
+		}
+		if listed != want {
+			t.Fatalf("List: %q, want %s", listed, want)
+		}
+	}
+	for name, change := range map[string]func(*domain.PrivilegedAccount){
+		"an unknown way":           func(a *domain.PrivilegedAccount) { a.SSHAuthentication = "agent" },
+		"a screen":                 func(a *domain.PrivilegedAccount) { a.Protocol = "vnc" },
+		"a rotation":               func(a *domain.PrivilegedAccount) { a.RotationPolicy = domain.RotationPostUse },
+		"a reconciliation account": func(a *domain.PrivilegedAccount) { a.ReconciliationAccountID = "acc_other" },
+	} {
+		if err := store.Create(ctx, account(change)); err == nil {
+			t.Errorf("%s was stored", name)
+		}
+	}
+}

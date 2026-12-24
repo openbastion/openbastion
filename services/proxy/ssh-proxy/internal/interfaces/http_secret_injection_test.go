@@ -89,3 +89,23 @@ func TestInjectVaultSecret_InactiveSessionDoesNotBurnVaultScope(t *testing.T) {
 		t.Fatalf("status=%d fetches=%d body=%q", rec.Code, vault.calls, rec.Body.String())
 	}
 }
+
+type certificateOnlyVault struct{}
+
+func (certificateOnlyVault) FetchCredential(context.Context, string, string) (proxycore.Fetched, error) {
+	return proxycore.Fetched{}, proxycore.ErrNoStoredSecret
+}
+
+// ADR-0226: an account that opens with a certificate has nothing to type, and the Broker is told so.
+func TestInjectVaultSecret_AnAccountWithoutAStoredSecretIsNamed(t *testing.T) {
+	registry, typer := infrastructure.NewSecretInputRegistry(), &injectionTyper{}
+	defer registry.Register(context.Background(), "s1", "ssh", "10.0.0.5:22", "root", typer, &injectionRecorder{})()
+	srv := interfaces.NewHTTPServer(infrastructure.NewPendingSessions(), "")
+	srv.SecretInputs, srv.SecretAuditor = registry, &injectionAuditor{}
+	srv.Fetcher = proxycore.NewCredentialFetcher(certificateOnlyVault{}, "ssh-proxy")
+	rec := httptest.NewRecorder()
+	srv.Routes().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/internal/v1/inject-vault-secret", strings.NewReader(`{"session_id":"s1","account_id":"acc1","vault_scope_token":"scope"}`)))
+	if rec.Code != http.StatusConflict || strings.TrimSpace(rec.Body.String()) != `{"status":"no_stored_secret"}` || typer.got != nil {
+		t.Fatalf("status=%d body=%q typed=%q", rec.Code, rec.Body.String(), typer.got)
+	}
+}

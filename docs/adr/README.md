@@ -4,7 +4,7 @@ Les décisions structurantes d'OpenBastion, une par fichier. Un ADR `Accepté` n
 
 ## Format retenu
 
-Chaque ADR suit un gabarit léger (inspiré de Michael Nygard / MADR) : **Contexte, Décision, Conséquences, Alternatives envisagées**. Statuts possibles : `Proposé`, `Accepté`, `Déprécié`, `Remplacé par ADR-NNNN`. Chaque ADR est un fichier `NNNN-titre-kebab-case.md` de ce dossier ; un nouvel ADR part de [`template.md`](template.md), prend le numéro suivant et ajoute sa ligne aux **deux** index ci-dessous : dans sa catégorie, à sa place dans l'ordre de mise en œuvre, et à la fin de l'index numérique.
+Chaque ADR suit un gabarit léger (inspiré de Michael Nygard / MADR) : **Contexte, Décision, Conséquences, Alternatives envisagées**. Statuts possibles : `Proposé`, `Accepté`, `Déprécié`, `Remplacé par ADR-NNNN`. Chaque ADR est un fichier `NNNN-titre-kebab-case.md` de ce dossier ; un nouvel ADR part de [`template.md`](template.md), prend le numéro suivant et ajoute sa ligne aux **deux** index ci-dessous : dans sa catégorie, à sa place dans l'ordre de mise en œuvre, et à la fin de l'index numérique. Le compteur de sa catégorie, dans le tableau ci-dessous, se recompte. `make adr-index-check` (`scripts/check-adr-index.py`) refuse tout écart entre ces index et les fichiers : un ADR absent ou rangé deux fois, un compteur faux, un ordre qui ne va pas de 1 à n, un index numérique non trié ou dont la catégorie diffère de la section ; la CI le lance.
 
 ## Index par catégorie
 
@@ -15,7 +15,7 @@ Les ADR sont regroupés par domaine. Dans chaque domaine, ils sont rangés dans 
 | 1 | [Fondations du code](#1-fondations-du-code) | 7 |
 | 2 | [Communication entre services](#2-communication-entre-services) | 4 |
 | 3 | [Invariants de sécurité transverses](#3-invariants-de-sécurité-transverses) | 6 |
-| 4 | [Identité et authentification](#4-identité-et-authentification) | 19 |
+| 4 | [Identité et authentification](#4-identité-et-authentification) | 20 |
 | 5 | [Coffre, secrets et confiance dans les cibles](#5-coffre-secrets-et-confiance-dans-les-cibles) | 15 |
 | 6 | [Sessions : cycle de vie et contrôle](#6-sessions--cycle-de-vie-et-contrôle) | 15 |
 | 7 | [Break-glass](#7-break-glass) | 6 |
@@ -24,12 +24,12 @@ Les ADR sont regroupés par domaine. Dans chaque domaine, ils sont rangés dans 
 | 10 | [Proxy base de données](#10-proxy-base-de-données) | 2 |
 | 11 | [Chaîne d'audit](#11-chaîne-daudit) | 16 |
 | 12 | [Lectures auditées](#12-lectures-auditées) | 6 |
-| 13 | [Enregistrement et relecture](#13-enregistrement-et-relecture) | 9 |
-| 14 | [Interfaces et notifications](#14-interfaces-et-notifications) | 18 |
-| 15 | [Déploiement, CI et chaîne d'approvisionnement](#15-déploiement-ci-et-chaîne-dapprovisionnement) | 13 |
+| 13 | [Enregistrement et relecture](#13-enregistrement-et-relecture) | 11 |
+| 14 | [Interfaces et notifications](#14-interfaces-et-notifications) | 19 |
+| 15 | [Déploiement, CI et chaîne d'approvisionnement](#15-déploiement-ci-et-chaîne-dapprovisionnement) | 14 |
 | 16 | [Agents distribués](#16-agents-distribués) | 9 |
 | 17 | [Posture de sécurité](#17-posture-de-sécurité) | 3 |
-| 18 | [Alignement UI, contrats et roadmap](#18-alignement-ui-contrats-et-roadmap) | 21 |
+| 18 | [Alignement UI, contrats et roadmap](#18-alignement-ui-contrats-et-roadmap) | 22 |
 | 19 | [Gouvernance et workflows](#19-gouvernance-et-workflows) | 1 |
 
 ### 1. Fondations du code
@@ -169,9 +169,9 @@ Le pipeline proxy partagé, les transferts, la mise à l'échelle et la biblioth
 | 7 | [ADR-0172](0172-le-proxy-ssh-borne-le-debit-de-chaque-session.md) | Le proxy SSH borne le débit de chaque session, dans chaque sens, si l'installation le demande | Accepté |
 | 8 | [ADR-0201](0201-le-terminal-web-ssh-passe-par-la-gateway.md) | Le terminal web SSH passe par la Gateway et le proxy SSH, avec le même enregistrement | Proposé |
 | 9 | [ADR-0215](0215-le-registre-des-rattachements-ssh-web-est-partage-et-les-revocations-sont-diffusees.md) | Le registre des rattachements SSH Web est partagé et les révocations sont diffusées entre réplicas Gateway | Proposé |
-| 9 | [ADR-0202](0202-l-explorateur-sftp-du-navigateur-passe-par-le-proxy-et-s-audite.md) | L'explorateur SFTP du navigateur passe par le proxy SSH, et chaque fichier s'enregistre | Accepté |
-| 10 | [ADR-0203](0203-les-snippets-sont-gardes-cote-serveur-et-ne-s-executent-jamais-seuls.md) | Les snippets sont gardés côté serveur et ne s'exécutent jamais seuls | Accepté |
-| 11 | [ADR-0204](0204-les-tunnels-ssh-locaux-sont-bornes-par-une-politique-de-compte.md) | Un tunnel SSH ne s'ouvre que par politique de compte, et le bastion reste le seul saut | Accepté |
+| 10 | [ADR-0202](0202-l-explorateur-sftp-du-navigateur-passe-par-le-proxy-et-s-audite.md) | L'explorateur SFTP du navigateur passe par le proxy SSH, et chaque fichier s'enregistre | Accepté |
+| 11 | [ADR-0203](0203-les-snippets-sont-gardes-cote-serveur-et-ne-s-executent-jamais-seuls.md) | Les snippets sont gardés côté serveur et ne s'exécutent jamais seuls | Accepté |
+| 12 | [ADR-0204](0204-les-tunnels-ssh-locaux-sont-bornes-par-une-politique-de-compte.md) | Un tunnel SSH ne s'ouvre que par politique de compte, et le bastion reste le seul saut | Accepté |
 
 ### 9. Proxy écran RDP et VNC
 
@@ -278,9 +278,10 @@ Le stockage des sessions enregistrées, leur relecture et leur recherche.
 | 5 | [ADR-0080](0080-la-recherche-plein-texte-dechiffre-a-la-volee-dans-une-fenetre-bornee.md) | La recherche plein texte déchiffre à la volée, dans une fenêtre bornée, sans index en clair | Accepté, mise en œuvre en cours |
 | 6 | [ADR-0187](0187-seaweedfs-n-expose-que-s3-et-le-video-recorder-n-a-de-droits-que-sur-son-bucket.md) | SeaweedFS n'expose que S3 au réseau, et le Video Recorder n'a de droits que sur les objets de son bucket | Accepté |
 | 7 | [ADR-0188](0188-postgresql-cree-lui-meme-le-role-du-video-recorder-sans-transmettre-le-mot-de-passe-superutilisateur.md) | PostgreSQL crée lui-même le rôle du Video Recorder ; le mot de passe superutilisateur ne quitte pas son conteneur | Accepté |
-| 8 | [ADR-0219](0219-le-video-recorder-ecrit-dans-un-bucket-s3-verrouille-en-compliance.md) | Le Video Recorder écrit dans un bucket S3 verrouillé en mode Compliance | Accepté |
-| 9 | [ADR-0220](0220-les-segments-video-sont-prepares-par-une-intention-durable-avant-ecriture-s3.md) | Les segments vidéo sont préparés par une intention durable avant écriture S3 | Accepté |
-| 10 | [ADR-0221](0221-la-restauration-video-verifie-la-coherence-postgresql-et-des-versions-s3.md) | La restauration vidéo vérifie la cohérence PostgreSQL et des versions S3 | Accepté |
+| 8 | [ADR-0218](0218-integrite-cryptographique-et-checkpoints-des-enregistrements.md) | L’intégrité cryptographique des enregistrements est vérifiée par checkpoints externes avant restitution | Accepté |
+| 9 | [ADR-0219](0219-le-video-recorder-ecrit-dans-un-bucket-s3-verrouille-en-compliance.md) | Le Video Recorder écrit dans un bucket S3 verrouillé en mode Compliance | Accepté |
+| 10 | [ADR-0220](0220-les-segments-video-sont-prepares-par-une-intention-durable-avant-ecriture-s3.md) | Les segments vidéo sont préparés par une intention durable avant écriture S3 | Accepté |
+| 11 | [ADR-0221](0221-la-restauration-video-verifie-la-coherence-postgresql-et-des-versions-s3.md) | La restauration vidéo vérifie la cohérence PostgreSQL et des versions S3 | Accepté |
 
 ### 14. Interfaces et notifications
 
@@ -614,8 +615,8 @@ Dans l'ordre des numéros, c'est-à-dire l'ordre où les décisions ont été pr
 | [ADR-0214](0214-les-demandeurs-de-session-sont-resolus-par-une-lecture-d-annuaire-bornee-et-auditee.md) | Les demandeurs de session sont résolus par une lecture d'annuaire bornée et auditée | Proposé | Alignement UI, contrats et roadmap |
 | [ADR-0215](0215-le-registre-des-rattachements-ssh-web-est-partage-et-les-revocations-sont-diffusees.md) | Le registre des rattachements SSH Web est partagé et les révocations sont diffusées entre réplicas Gateway | Proposé | Proxy SSH |
 | [ADR-0216](0216-les-fichiers-de-marque-et-les-icones-des-applications-viennent-du-paquet-de-tokens.md) | Les fichiers de marque et les icônes des applications viennent du paquet de tokens | Accepté | Alignement UI, contrats et roadmap |
-| [ADR-0217](0217-images-windows-preinstallees-services-github-actions.md) | Les images Windows préinstallées s’exécutent comme services GitHub Actions, épinglées par digest | Accepté | Déploiement, CI et chaîne d’approvisionnement |
-| [ADR-0218](0218-integrite-cryptographique-et-checkpoints-des-enregistrements.md) | L’intégrité cryptographique des enregistrements est vérifiée par checkpoints externes avant restitution | Accepté | Enregistrement et audit |
+| [ADR-0217](0217-images-windows-preinstallees-services-github-actions.md) | Les images Windows préinstallées s’exécutent comme services GitHub Actions, épinglées par digest | Accepté | Déploiement, CI et chaîne d'approvisionnement |
+| [ADR-0218](0218-integrite-cryptographique-et-checkpoints-des-enregistrements.md) | L’intégrité cryptographique des enregistrements est vérifiée par checkpoints externes avant restitution | Accepté | Enregistrement et relecture |
 | [ADR-0219](0219-le-video-recorder-ecrit-dans-un-bucket-s3-verrouille-en-compliance.md) | Le Video Recorder écrit dans un bucket S3 verrouillé en mode Compliance | Accepté | Enregistrement et relecture |
 | [ADR-0220](0220-les-segments-video-sont-prepares-par-une-intention-durable-avant-ecriture-s3.md) | Les segments vidéo sont préparés par une intention durable avant écriture S3 | Accepté | Enregistrement et relecture |
 | [ADR-0221](0221-la-restauration-video-verifie-la-coherence-postgresql-et-des-versions-s3.md) | La restauration vidéo vérifie la cohérence PostgreSQL et des versions S3 | Accepté | Enregistrement et relecture |

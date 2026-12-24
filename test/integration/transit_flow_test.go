@@ -20,6 +20,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -31,6 +32,7 @@ const openBaoImage = "openbao/openbao@sha256:5046911075e137e154ce49ab051502f4ec7
 
 type openBao struct {
 	addr, name  string
+	process     *os.Process                                        // set when it runs without Docker
 	call        func(method, path string, body any) map[string]any // as root
 	createToken func(t *testing.T, period string) string           // a token of the key's policy; periodic if period is set
 	revoke      func(t *testing.T, token string)
@@ -43,7 +45,8 @@ type openBao struct {
 // server with a token file whose token may only encrypt and decrypt with that key.
 func startOpenBao(t *testing.T, key string) (*openBao, string) {
 	t.Helper()
-	if _, err := exec.LookPath("docker"); err != nil {
+	binary := os.Getenv("OPENBASTION_OPENBAO_BIN") // the same server without Docker
+	if _, err := exec.LookPath("docker"); err != nil && binary == "" {
 		t.Skip("docker not installed — skipping the test against a real OpenBao")
 	}
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -54,11 +57,21 @@ func startOpenBao(t *testing.T, key string) (*openBao, string) {
 	ln.Close()
 	b := &openBao{addr: fmt.Sprintf("http://127.0.0.1:%d", port), name: fmt.Sprintf("obao-test-%d", time.Now().UnixNano())}
 	const root = "integration-root-token"
-	if out, err := exec.Command("docker", "run", "-d", "--rm", "--name", b.name, "-p", fmt.Sprintf("127.0.0.1:%d:8200", port),
+	if binary != "" {
+		cmd := exec.Command(binary, "server", "-dev", "-dev-no-store-token", fmt.Sprintf("-dev-listen-address=127.0.0.1:%d", port))
+		cmd.Env = append(os.Environ(), "BAO_DEV_ROOT_TOKEN_ID="+root)
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		b.process = cmd.Process
+		t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
+	} else if out, err := exec.Command("docker", "run", "-d", "--rm", "--name", b.name, "-p", fmt.Sprintf("127.0.0.1:%d:8200", port),
 		"-e", "BAO_DEV_ROOT_TOKEN_ID="+root, openBaoImage, "server", "-dev", "-dev-listen-address=0.0.0.0:8200").CombinedOutput(); err != nil {
 		t.Skipf("cannot start OpenBao (%v): %s", err, out)
 	}
-	t.Cleanup(func() { _ = exec.Command("docker", "rm", "-f", b.name).Run() })
+	if binary == "" {
+		t.Cleanup(func() { _ = exec.Command("docker", "rm", "-f", b.name).Run() })
+	}
 	waitUntil(t, 30*time.Second, "OpenBao to answer", func() bool {
 		resp, err := http.Get(b.addr + "/v1/sys/health")
 		if err == nil {
@@ -191,6 +204,16 @@ func TestTransit_SignsWithAnEd25519KeyTheTokenCannotReadNorRotate(t *testing.T) 
 
 func (b *openBao) pause(t *testing.T, paused bool) {
 	t.Helper()
+	if b.process != nil {
+		signal := syscall.SIGCONT
+		if paused {
+			signal = syscall.SIGSTOP
+		}
+		if err := b.process.Signal(signal); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
 	cmd := "unpause"
 	if paused {
 		cmd = "pause"
