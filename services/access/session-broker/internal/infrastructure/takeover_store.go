@@ -112,6 +112,9 @@ func (s *PostgresStore) writeTakeoverState(ctx context.Context, tx *sql.Tx, sess
 }
 
 func persistTakeoverRequest(ctx context.Context, tx *sql.Tx, request *domain.TakeoverRequest, expected uint64) error {
+	// Before the row is written, not only before it is signed: PostgreSQL rounds to the microsecond,
+	// the digest cuts to it, and one takeover in two would then look forged.
+	truncateTakeoverTimes(request)
 	res, err := tx.ExecContext(ctx, `UPDATE session_takeover_requests SET status=$1, decided_at=$2, ended_at=$3,
 		takeover_expires_at=$4, lease_id=$5, consumed_seconds=$6, overrun_seconds=$7,
 		end_reason_code=$8, revision=$9 WHERE session_id=$10 AND id=$11 AND revision=$12`,
@@ -461,7 +464,8 @@ func (s *PostgresStore) EndTakeover(ctx context.Context, sessionID, requestID, t
 }
 
 // ListDueTakeovers returns only active, expired leases. Each row is re-read through the
-// attested session projection before it is handed to the reconciliation worker.
+// attested session projection before it is handed to the reconciliation worker. One that cannot be
+// read is left out and said in the error, which comes with the others: it must not keep them open.
 func (s *PostgresStore) ListDueTakeovers(ctx context.Context, at time.Time, limit int) ([]*domain.TakeoverRequest, error) {
 	if limit < 1 || limit > 500 {
 		return nil, domain.ErrInvalidTakeoverRequest
@@ -488,14 +492,16 @@ func (s *PostgresStore) ListDueTakeovers(ctx context.Context, at time.Time, limi
 	}
 	rows.Close()
 	out := make([]*domain.TakeoverRequest, 0, len(refs))
+	var unreadable []error
 	for _, item := range refs {
 		request, err := s.GetTakeoverRequest(ctx, item.sessionID, item.requestID)
 		if err != nil {
-			return nil, err
+			unreadable = append(unreadable, fmt.Errorf("takeover %s: %w", item.requestID, err))
+			continue
 		}
 		out = append(out, request)
 	}
-	return out, nil
+	return out, errors.Join(unreadable...)
 }
 
 func (s *PostgresStore) RestoreTakeoverControl(ctx context.Context, sessionID, requestID, requesterID string, at time.Time) (bool, error) {

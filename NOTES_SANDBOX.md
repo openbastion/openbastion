@@ -8179,6 +8179,16 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Choix renversables** : un secret déjà tapé est effacé quand le mode change ; la ligne est lue par un `GET` du compte après sa création.
 - **Limites** : la conversion d'un compte existant reste à faire (c) ; la page d'une session propose encore l'injection d'un secret, que le serveur refuse (`409`, avec la raison), car une session ne dit pas comment son compte s'ouvre ; `systemctl reload` et le parcours écran contre un vrai Vault n'ont pas été essayés.
 
+## 24 décembre 2026 — La prise en main éprouvée sur de vrais processus (ADR-0206 incrément (e))
+
+- **Constat** : avant cet incrément, aucune prise en main ne pouvait aboutir, drapeaux allumés compris. Les tests unitaires étaient verts : ils appelaient chaque morceau directement.
+- **Défauts corrigés, tous désactivés par défaut** : la Gateway ne routait ni `/attach` ni `/notification-ack` ; elle coupait le flux à la première image ; l'Admin UI faisait jeter par le navigateur le cookie à usage unique ; le Broker refusait la lecture de l'état (`405`), donc ni consentement ni bannière ; une décision sur deux environ était jugée falsifiée, PostgreSQL arrondissant les heures que l'empreinte tronquait ; un proxy mort laissait la prise en main active sans fin ; une ligne illisible bloquait toutes les expirations ; un Audit figé suspendait l'ouverture sans délai. L'Admin UI ne disait pas non plus l'issue d'une demande.
+- **Prouvé** : 15 scénarios VNC (deux Gateways, deux Brokers, deux proxies, pannes, deux navigateurs), joués sur TigerVNC réel ; 2 scénarios RDP sur FreeRDP 3 réel. 25 mutations, toutes tuées, dont 9 après des tests ajoutés. `-race` propre sur la Gateway et le Broker.
+- **Mesuré** : une rafale de 3 000 événements clavier arrive entière à la cible, et les 3 000 sont au registre ; environ 230 s de plus pour la suite d'intégration.
+- **Choix renversables** : 30 s de grâce avant de conclure à la perte du proxy ; 10 s au plus pour ouvrir ou restituer ; OpenAPI décrit `/attach` et `/takeover` au lieu de `/start`, que la Gateway n'a jamais servie.
+- **Windows** : ~~non prouvé~~ `TestTakeoverFlow_RDPWindows` ne tourne qu'en CI ; premier passage vert sur Windows Server 2022 en 102,6 s (PR 652). L'image FreeRDP locale venait d'Ubuntu et non de Debian, que ce réseau refuse.
+- **Limites** : la perte de l'Audit ou du Recorder termine toute la session ; un rapport de fin perdu laisse l'état actif jusqu'à l'échéance plus 30 s ; un code MFA faux reçoit encore `503`. Les quatre drapeaux restent désactivés.
+
 ## 24 décembre 2026 — Un compte SSH à mot de passe passe en certificat (ADR-0226 incrément (c))
 
 - **Livré** : `PUT /vault/accounts/{id}/ssh-authentication` et le bouton `Passer en certificat` de l'Admin UI. Le mot de passe stocké et toutes ses versions sont **effacés pour de bon**, sur accord explicite (`eraseStoredPassword: true`). ADR-0226 est mis en œuvre. Aucune migration, aucune dépendance.

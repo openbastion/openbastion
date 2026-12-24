@@ -216,7 +216,7 @@ Placement des écarts ajoutés dans [`2026-12-architecture-gap-analysis.md`](202
 | GAP-014 réévaluation des sessions | 0223 | **Lot 1** | prolonge le moindre privilège ; préalable aux conditions horaires du Lot 3 | une politique retirée termine la session avec `access_revoked` audité ; un événement rejoué ne termine qu'une fois |
 | GAP-015 sessions actives | 0224 | Lot 6 (Session Center), à avancer dès GAP-014 | liste réelle livrée (ADR-0198), écran simulé retiré (ADR-0195), terminaison groupée livrée (ADR-0224) | aucun onglet simulé monté en production (fait) ; terminaison groupée testée en processus réels (fait) |
 | GAP-016 journal d'audit | 0212 (mis en œuvre) | Lot 6, livré | même raison | `/audit/events` servi, audité et paginé (fait) ; onglet Journal de l'Admin UI raccordé (fait) |
-| GAP-017 explication | 0225 | Lot 3 | dépend du contexte de décision | `explain` désigne la politique décisive |
+| GAP-017 explication | 0225 | Lot 3 | ne dépend plus du contexte de décision (GAP-006) | `explain` désigne toutes les politiques décisives |
 | GAP-018 certificats SSH | 0226 | Lot 2 | même chemin que l'échange scope-credential | une cible `ssh-certificate` s'ouvre sans secret stocké |
 | GAP-019 SIEM | 0227 | Lot 6 | s'appuie sur le journal lisible et les checkpoints | un message manquant est détectable par sa séquence |
 | GAP-020 politiques de commande | 0228 | Lot 3 | la revue passe par le workflow | une commande illisible est refusée ; une revue expirée refuse |

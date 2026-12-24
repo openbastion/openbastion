@@ -39,6 +39,10 @@ on:
       - test/integration/screen_rdp_clipboard_browser_test.go
       - test/integration/screen_rdp_graphics_browser_test.go
       - test/integration/screen_rdp_choice_browser_test.go
+      - test/integration/screen_takeover_flow_test.go
+      - test/integration/screen_takeover_rdp_flow_test.go
+      - services/proxy/rdp-vnc-proxy/internal/infrastructure/takeover_inputs.go
+      - services/proxy/rdp-vnc-proxy/internal/interfaces/takeover_screen_mux.go
       - services/proxy/rdp-vnc-proxy/internal/engine/rdp_graphics.go
       - test/integration/cdp_test.go
       - web/admin-ui/src/pages/screen/**
@@ -412,6 +416,16 @@ jobs:
           set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
           export RDP_WINDOWS_CONTAINER="$WINDOWS_SERVICE_ID"
           go test ./test/integration/ -run 'TestScreenFlow_RDPScreenChoiceInAHeadlessBrowser' -v -count=1 -timeout=20m
+      - name: Administrative takeover of an RDP session (ADR-0206)
+        if: ${{ matrix.version == '2022' && matrix.depth == 16 && matrix.session == 'none' && matrix.keyboard == 'en-US' }}
+        env:
+          WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
+        run: |
+          set -euo pipefail
+          source "$RUNNER_TEMP/postgres-test-env.sh"
+          set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
+          export RDP_WINDOWS_CONTAINER="$WINDOWS_SERVICE_ID"
+          go test ./test/integration/ -run 'TestTakeoverFlow_RDPWindows' -v -count=1 -timeout=20m
       - name: Extended mouse buttons against Windows
         if: ${{ !cancelled() }}
         env:
