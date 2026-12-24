@@ -68,6 +68,15 @@ var capabilityCatalogue = []struct {
 	{"audit.activityReport", []capabilityCheck{{activityReportResource, activityReportAction, false}}},
 	// Gateway (handleAuditEvents, ADR-0212).
 	{"audit.journal", []capabilityCheck{{auditJournalResource, auditJournalAction, false}}},
+	// Gateway (handleUserAccounts, handleCreateUser, ADR-0229).
+	{"users.read", []capabilityCheck{{userAdminResource, userAdminRead, false}}},
+	{"users.create", []capabilityCheck{{userAdminResource, userAdminCreate, false}}},
+	{"users.update", []capabilityCheck{{userAdminResource, userGestures["roles"].action, false}}},
+	{"users.disable", []capabilityCheck{{userAdminResource, userGestures["disable"].action, false}}},
+	{"users.enable", []capabilityCheck{{userAdminResource, userGestures["enable"].action, false}}},
+	{"users.reset", []capabilityCheck{{userAdminResource, userGestures["activation-code"].action, false}}},
+	// At least one role: which ones is asked for each gesture.
+	{"users.assignRoles", []capabilityCheck{{roleAssignResource, roleAssignAction, true}}},
 }
 
 type capabilityQueryJSON struct {

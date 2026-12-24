@@ -5201,6 +5201,13 @@ components:
             approvalHierarchy.read: false
             approvalHierarchy.manage: false
             approvalHierarchy.reports: false
+            users.read: false
+            users.create: false
+            users.update: false
+            users.disable: false
+            users.enable: false
+            users.reset: false
+            users.assignRoles: false
     User:
       type: object
       properties:

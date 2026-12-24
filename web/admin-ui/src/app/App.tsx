@@ -17,11 +17,11 @@ import type { View as AuditView } from "../pages/audit/AuditCompliance";
 import type { SettingsTab } from "../pages/settings/Settings";
 import { LegalNotice } from "../shared/LegalNotice";
 import { AppShell } from "./AppShell";
-import { Tab, routerBasename, tabAllowed, tabFromPath, tabPath, viewPath, destinations } from "./navigation";
+import { Tab, openingView, routerBasename, tabAllowed, tabFromPath, tabPath, viewPath, destinations } from "./navigation";
 import { CapabilityGate, NotFound, RouteBoundary, ViewGate } from "./RouteStates";
 import type { TokenClaims } from "../shared/api";
 import { readOperatorPreferences } from "../shared/operatorPreferences";
-import { Capabilities, CapabilitiesContext, capabilitiesFrom, parseCapabilities } from "../shared/capabilities";
+import { Capabilities, CapabilitiesContext, capabilitiesFrom, parseCapabilities, useCapabilities } from "../shared/capabilities";
 import { LoginApprovalInbox } from "@openbastion/auth-ui";
 import { useAppTranslation } from "../shared/i18n";
 
@@ -187,7 +187,7 @@ function SignedInRoutes({ api, who, capabilities, onSignOut }: { api: Api; who: 
         {destinations.map((destination) =>
           destination.views ? (
             [
-              <Route key={destination.id} path={destination.path} element={<Navigate to={viewPath(destination.id, destination.views[0].id)} replace />} />,
+              <Route key={destination.id} path={destination.path} element={<OpeningView tab={destination.id} />} />,
               <Route
                 key={`${destination.id}/view`}
                 path={`${destination.path}/:view`}
@@ -206,6 +206,14 @@ function SignedInRoutes({ api, who, capabilities, onSignOut }: { api: Api; who: 
       </Routes>
     </AppShell>
   );
+}
+
+// `/access` alone: the first of its views that serves the caller, once their capabilities are known.
+function OpeningView({ tab }: { tab: Tab }) {
+  const { t } = useAppTranslation();
+  const capabilities = useCapabilities();
+  if (capabilities.status === "loading") return <p role="status">{t("common.loading")}</p>;
+  return <CapabilityGate tab={tab}><Navigate to={viewPath(tab, openingView(tab, capabilities))} replace /></CapabilityGate>;
 }
 
 // `/access/:view`, `/sessions/:view`, `/audit/:view`: the destination's gate, then the tab's.

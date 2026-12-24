@@ -51,6 +51,24 @@ export type LoginText = {
   passkeyHint?: string;
 };
 
+// The holder of an account chooses their password with an administrator's code (ADR-0229).
+export type ActivationText = {
+  // On the sign-in page, the way to this form.
+  link: string;
+  title: string;
+  subtitle: string;
+  username: string;
+  code: string;
+  password: string;
+  passwordHint: string;
+  confirm: string;
+  mismatch: string;
+  submit: string;
+  back: string;
+  // Said on the sign-in page once the password is kept.
+  done: string;
+};
+
 export type SecondFactorText = {
   aria: string;
   back: string;
@@ -150,4 +168,6 @@ export type AuthText = {
   login: LoginText;
   secondFactor: SecondFactorText;
   enroll: EnrollText;
+  // Given, the sign-in page offers the activation of an account.
+  activation?: ActivationText;
 };

@@ -250,11 +250,12 @@ func TestMFAActionChallenge_ExpiryAndAttemptLimit(t *testing.T) {
 }
 
 // The database refused session:observe, which the service accepts: no observation of a session
-// (docs/architecture/session-shadow-observation.md) ever started on PostgreSQL. Every action the domain accepts is kept by both stores, on every protocol.
+// (docs/architecture/session-shadow-observation.md) ever started on PostgreSQL. Then the service itself did not know
+// session:takeover (ADR-0206). Every action the domain accepts is kept by both stores, on every protocol.
 func TestMFAAction_BothStoresKeepEveryActionOfASession(t *testing.T) {
 	onBothStores(t, func(t *testing.T, s adminStore, _ *sql.DB) {
 		ctx, id, now := context.Background(), newUser(t, s), time.Now().UTC()
-		for _, action := range []string{"secret:inject", "secret:paste", "session:observe"} {
+		for _, action := range []string{"secret:inject", "secret:paste", "session:observe", "session:takeover"} {
 			for _, protocol := range []string{"ssh", "vnc", "rdp"} {
 				g := domain.MFAActionGrant{Hash: digest(action+protocol, id), UserID: id, SessionID: "s", AccountID: "a", Protocol: protocol, Action: action, ExpiresAt: now.Add(time.Hour)}
 				if err := s.SaveActionChallenge(ctx, domain.MFAActionChallenge{Hash: g.Hash, Binding: actionGrantBinding(g), Factors: []string{"totp"}, ExpiresAt: g.ExpiresAt}); err != nil {
