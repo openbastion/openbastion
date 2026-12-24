@@ -746,12 +746,15 @@ func (g *GatewayServer) handleSessionsCollection(w http.ResponseWriter, r *http.
 	if !g.admitSessionRequest(w, id) {
 		return
 	}
-	var body map[string]any
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+	// The whole point of doing this at the Gateway: whatever the client put in these two
+	// fields, in any spelling, is discarded and replaced with the Gateway's own verified
+	// identity (docs/architecture/system-overview.md, "injection de contexte d'identité"). A
+	// client cannot request a session as another user or grant itself extra roles by editing its
+	// request body.
+	body, ok := bodyWithIdentity(w, r, map[string]any{"requestedBy": id.UserID, "actorRoles": id.Roles})
+	if !ok {
 		return
 	}
-
 	// A session for somebody else has its own route (ADR-0207 §4). Refused here as well as at the
 	// Broker, whose earlier versions ignored the field and opened the session to the caller.
 	for name := range body {
@@ -760,16 +763,6 @@ func (g *GatewayServer) handleSessionsCollection(w http.ResponseWriter, r *http.
 			return
 		}
 	}
-
-	// The whole point of doing this at the Gateway: whatever the client
-	// put in these two fields is discarded and replaced with the
-	// Gateway's own verified identity (docs/architecture/system-overview.md, "injection de
-	// contexte d'identité"). A client cannot request a session on behalf
-	// of another user or grant itself extra roles by editing its request
-	// body — see http_test.go's
-	// TestHandleSessionsCollection_InjectsVerifiedIdentityOverridingClientClaims.
-	body["requestedBy"] = id.UserID
-	body["actorRoles"] = id.Roles
 
 	g.forwardJSON(w, r.Context(), http.MethodPost, g.sessionBrokerURL+"/sessions", body)
 }
@@ -2271,12 +2264,10 @@ func (g *GatewayServer) handleVaultAccountsCollection(w http.ResponseWriter, r *
 		g.forwardPassthrough(w, r, http.MethodGet, g.vaultURL+"/vault/v1/accounts?"+q.Encode())
 
 	case http.MethodPost:
-		var body map[string]any
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
+		body, ok := bodyWithIdentity(w, r, map[string]any{"actorRoles": id.Roles})
+		if !ok {
 			return
 		}
-		body["actorRoles"] = id.Roles
 		g.forwardJSON(w, r.Context(), http.MethodPost, g.vaultURL+"/vault/v1/onboard-account", body)
 
 	default:
@@ -2616,12 +2607,6 @@ func (g *GatewayServer) handlePoliciesCollection(w http.ResponseWriter, r *http.
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	var body map[string]any
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
-	}
-
 	// Same principle as session creation (docs/architecture/system-overview.md): who created a
 	// policy is an audit-relevant fact, and it comes from the Gateway's
 	// verified identity, never from what the client's own request body
@@ -2630,8 +2615,9 @@ func (g *GatewayServer) handlePoliciesCollection(w http.ResponseWriter, r *http.
 	// below) — Authorization now RBAC-gates CreatePolicy itself
 	// (authz:policy-admin), so the Gateway must stop any caller from
 	// claiming a role it doesn't actually hold here too.
-	body["createdBy"] = id.Username
-	body["actorRoles"] = id.Roles
-
+	body, ok := bodyWithIdentity(w, r, map[string]any{"createdBy": id.Username, "actorRoles": id.Roles})
+	if !ok {
+		return
+	}
 	g.forwardJSON(w, r.Context(), http.MethodPost, g.authorizationURL+"/authz/v1/policies", body)
 }
