@@ -8189,6 +8189,30 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Windows** : ~~non prouvé~~ `TestTakeoverFlow_RDPWindows` ne tourne qu'en CI ; premier passage vert sur Windows Server 2022 en 102,6 s (PR 652). L'image FreeRDP locale venait d'Ubuntu et non de Debian, que ce réseau refuse.
 - **Limites** : la perte de l'Audit ou du Recorder termine toute la session ; un rapport de fin perdu laisse l'état actif jusqu'à l'échéance plus 30 s ; ~~un code MFA faux reçoit encore `503`~~ (corrigé, incrément (f)). Les quatre drapeaux restent désactivés.
 
+## 24 décembre 2026 — Un compte SSH à mot de passe passe en certificat (ADR-0226 incrément (c))
+
+- **Livré** : `PUT /vault/accounts/{id}/ssh-authentication` et le bouton `Passer en certificat` de l'Admin UI. Le mot de passe stocké et toutes ses versions sont **effacés pour de bon**, sur accord explicite (`eraseStoredPassword: true`). ADR-0226 est mis en œuvre. Aucune migration, aucune dépendance.
+- **Ordre** : droit, contrôles, certificat d'essai, `vault.ssh_authentication_set`, puis le changement et l'effacement dans une seule transaction. Une rotation qui avait lu le compte avant ne peut plus y remettre un secret.
+- **Prouvé** : parcours réel avec OpenBao, `sshd` et les huit services (refus sans droit, sans accord, sans audit et sans autorité, puis conversion et session ouverte) ; course avec une rotation sur PostgreSQL ; 35 mutations Go et 14 d'écran, toutes tuées, dont deux après un test ajouté ; écran regardé dans Chromium (1280 et 390 px) sur une API simulée.
+- **Permission nouvelle** : `vault:account:ssh-authentication`, capacité `accounts.sshAuthentication`. Le seed Base44 la crée ; **ailleurs, elle est à ajouter** aux politiques limitées à une action.
+- **Changé depuis (a)** : `sshAuthorityLine` est rendue aussi pour un compte SSH à mot de passe, car la ligne doit être sur la cible avant la conversion.
+- **Choix renversables** : permission distincte de l'enregistrement d'un compte ; `409` pour une rotation non réglée et pour un compte de réconciliation encore utile, plutôt qu'un effacement ; `200` sans événement pour un compte déjà converti ; l'événement d'audit est écrit pendant que la ligne du compte est verrouillée.
+- **Limites** : le Vault ne vérifie pas que la ligne est sur la cible ; le mot de passe reste valable sur la cible, et chiffré dans les sauvegardes d'avant ; une rotation qu'aucun des deux mots de passe ne règle bloque la conversion (il faut un nouveau compte).
+
+## 24 décembre 2026 — Le créneau « currently busy » : l'ordre du job tenu par un test (ADR-0071)
+
+- **Relu** (le « reste » du backlog) : 0 événement 36 sur EvLogon dans 19 journaux `LocalSessionManager` (4 runs des 23 et 24 décembre). 0 « trying again » de `Reactivation` dans 16 jobs, dont 11 sur 2019.
+- **Mesuré** : les clones « none », 2019 comme 2022, démarrent sans session, et le premier logon est celui de `Reactivation`. Les connexions brèves de `MouseX*`, qui ne lisent pas le flux après la Finalization, n'ont jamais déclenché de logon : 38 connexions, jusqu'à 6,69 s.
+- **Essayé, puis retiré** : faire attendre la notification de logon aux tests brefs. La CI de #650 l'a réfuté (run 51606028910, 2022 en 16 bpp) :
+  - lire le flux déclenche le logon ;
+  - la notification arrive avec l'événement 21, avant le shell (22) ;
+  - fermer à ce moment fait fermer la session par Windows (23) ;
+  - `Reactivation` reprend ensuite une session à moitié ouverte, que Windows ferme (0xC).
+  Leçon : la notification de logon ne dit pas que le logon est fini.
+- **Livré** : `test/integration/windows_rdp_session_order_test.go` tient l'ordre du job : l'isolation juste après la disponibilité, la déconnexion destructive en dernier. Test rouge d'abord ; 7 ordres refusés ; 4 mutations rouges.
+- **Corrigé dans cette PR** : une mesure fausse de mon premier commit. Mon outil ne lisait pas le format `Event[n]` sans deux-points, et j'en avais conclu que les clones 2022 démarraient avec une session ouverte.
+- **Limites** : `ExtendedMouseButtons` (#519) attend la même notification puis ferme ; sur une session neuve, il pourrait fermer avant le shell. L'étape « What Windows logged » a disparu avec la migration. Les artefacts de 7 des 11 runs relus sont sur des hôtes de stockage que ce sandbox n'atteint pas.
+
 ## 24 décembre 2026 — La prise en main se met en service (ADR-0206 incrément (f))
 
 - **Livré** : Docker Compose sait allumer la prise en main, qui reste **désactivée par défaut** : `SESSION_TAKEOVER_ENABLED=true` (Broker, proxy et interfaces ensemble), `WEB_TAKEOVER_ATTACH_STORE=redis`, et le second facteur. Guide : `docs/administration/session-takeover.md`.

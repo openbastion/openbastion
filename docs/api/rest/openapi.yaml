@@ -4239,6 +4239,61 @@ paths:
               schema: { type: integer, minimum: 1 }
         "503": { description: L'audit ou une dépendance du Vault ne répond pas ; aucun changement non audité n'est appliqué. }
 
+  /vault/accounts/{accountId}/ssh-authentication:
+    parameters:
+      - name: accountId
+        in: path
+        required: true
+        schema: { type: string }
+    put:
+      tags: [vault]
+      summary: Passe un compte SSH à mot de passe en certificat par session (irréversible)
+      description: >
+        **Efface définitivement** le mot de passe stocké du compte et toutes ses
+        anciennes versions (ADR-0226) ; sa rotation et son compte de réconciliation
+        sont retirés avec lui. Il n'y a pas de retour à `password`. Le mot de passe
+        reste valable sur la cible, à laquelle OpenBastion ne touche pas : installer
+        d'abord `sshAuthorityLine` sur la cible, convertir, ouvrir une session, puis
+        couper les mots de passe dans `sshd`. Réservé à l'administrateur du compte
+        (`vault:account:ssh-authentication` sur `vault:account-admin:{id}`) ; l'auteur
+        et ses rôles viennent du jeton. Le Vault fait d'abord signer un certificat
+        d'essai, puis écrit `vault.ssh_authentication_set` avant d'effacer. Un compte
+        déjà en certificat répond `200`, sans rien changer. Même budget par identité
+        que les autres modifications de compte.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [sshAuthentication, eraseStoredPassword]
+              properties:
+                sshAuthentication: { type: string, enum: [certificate] }
+                eraseStoredPassword: { type: boolean, enum: [true], description: Accord explicite pour l'effacement définitif du mot de passe stocké. }
+      responses:
+        "200":
+          description: Le compte s'ouvre avec un certificat ; aucun mot de passe n'est plus stocké.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sshAuthentication: { type: string, enum: [certificate] }
+        "400": { description: "Accord absent, retour à `password` demandé, compte qui n'est pas SSH, ou identifiant hors de `[A-Za-z0-9_-]{1,64}`." }
+        "401": { description: Jeton absent ou invalide. }
+        "403": { description: L'appelant n'administre pas ce compte ; le refus est audité. }
+        "404": { description: Compte inconnu ou désactivé. }
+        "409": { description: "Rotation en cours ou non vérifiée, compte de réconciliation d'un autre compte, ou clé d'hôte non épinglée. Rien n'est effacé." }
+        "429":
+          description: Le budget par utilisateur de modification de compte est épuisé ; réessayer après Retry-After.
+          headers:
+            Retry-After:
+              description: Secondes avant le prochain jeton.
+              schema: { type: integer, minimum: 1 }
+        "501": { description: Le Vault n'a pas d'autorité SSH (SSH_CA_*). Rien n'est effacé. }
+        "503": { description: "L'autorité, l'audit ou une dépendance du Vault ne répond pas. Rien n'est effacé." }
+
   /vault/accounts/{accountId}/browser-sftp-policy:
     parameters:
       - name: accountId
@@ -5314,6 +5369,7 @@ components:
             accounts.screenProfile: false
             accounts.browserSFTPPolicy: false
             accounts.kerberos: false
+            accounts.sshAuthentication: false
             policies.create: false
             sessions.create: true
             sessions.breakglass: false
@@ -5751,7 +5807,7 @@ components:
             kerberos:
               $ref: "#/components/schemas/KerberosSettings"
               description: Compte RDP seulement (ADR-0100) ; absent, NTLMv2. Posé, Kerberos seul, sans repli vers NTLM.
-            sshAuthorityLine: { type: string, readOnly: true, description: "Compte SSH `certificate` seulement : la ligne à installer sur la cible, dans le authorized_keys du compte Unix (ADR-0226). Publique : elle ne contient aucun secret." }
+            sshAuthorityLine: { type: string, readOnly: true, description: "Compte SSH, si le Vault a une autorité SSH et si l'identifiant peut figurer dans un certificat : la ligne à installer sur la cible, dans le authorized_keys du compte Unix (ADR-0226). Rendue aussi pour un compte `password`, à installer avant sa conversion. Publique : elle ne contient aucun secret." }
             lastRotatedAt: { type: string, format: date-time }
             rotationOwedSince: { type: string, format: date-time, description: "Une session s'est terminée et le compte doit une rotation (ADR-0044) ; absent : il ne doit rien. Le Vault la paie, et la réessaie tant qu'il n'y arrive pas." }
             rotationFailures: { type: integer, description: "Rotations planifiées échouées d'affilée (ADR-0041) ; absent à 0. Tous les ROTATION_ALERT_AFTER_FAILURES échecs, vault.rotation_overdue est écrit à l'audit." }

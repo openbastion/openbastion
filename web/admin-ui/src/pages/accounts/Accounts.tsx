@@ -8,6 +8,7 @@ import { BrowserSFTPPolicyDialog } from "./BrowserSFTPPolicyDialog";
 import { SSHTunnelPolicyDialog } from "./SSHTunnelPolicyDialog";
 import { KerberosDialog } from "./KerberosDialog";
 import { AuthorityLineDialog } from "./AuthorityLineDialog";
+import { ConvertToCertificateDialog } from "./ConvertToCertificateDialog";
 import { ReferenceMetric } from "../../shared/ui/ReferenceMetric";
 import { ReferencePager } from "../../shared/ui/ReferencePager";
 import { Alert, AppConfirmDialog, Button, Form, Input, Label, Select, Tabs, TabsContent, TabsList, TabsTrigger, cn, emptyStateClass, filterBarClass, filterHelpClass, savedViewFormClass, savedViewsClass, surfaceClass } from "@openbastion/ui";
@@ -114,6 +115,7 @@ export function Accounts({
   const [sshTunnelPolicyFor, setSSHTunnelPolicyFor] = useState<Account>();
   const [kerberosFor, setKerberosFor] = useState<Account>();
   const [authorityLineFor, setAuthorityLineFor] = useState<Account>();
+  const [convertFor, setConvertFor] = useState<Account>();
   const [approvals, setApprovals] = useState<Page<Session>>();
   const [approvalsError, setApprovalsError] = useState<unknown>();
   const [approvalsLoading, setApprovalsLoading] = useState(true);
@@ -325,6 +327,11 @@ export function Accounts({
       setOk(undefined);
       setAuthorityLineFor(a);
     },
+    convert(a) {
+      setError(undefined);
+      setOk(undefined);
+      setConvertFor(a);
+    },
     rotate(a) {
       setError(undefined);
       setOk(undefined);
@@ -414,7 +421,7 @@ export function Accounts({
       }
       hints={[t("accounts.hints.rotation"), t("accounts.hints.hostKey"), t("accounts.hints.tls")]}
     >
-      <Notice error={accountAction || screenProfileFor || browserSFTPPolicyFor || sshTunnelPolicyFor || kerberosFor || approvalDecision ? undefined : error} ok={accountAction || screenProfileFor || browserSFTPPolicyFor || sshTunnelPolicyFor || kerberosFor || approvalDecision ? undefined : ok} />
+      <Notice error={accountAction || screenProfileFor || browserSFTPPolicyFor || sshTunnelPolicyFor || kerberosFor || convertFor || approvalDecision ? undefined : error} ok={accountAction || screenProfileFor || browserSFTPPolicyFor || sshTunnelPolicyFor || kerberosFor || convertFor || approvalDecision ? undefined : ok} />
       {onboardOpen && can("accounts.onboard") ? (
         <div id="onboard-account">
           <OnboardAccount
@@ -767,6 +774,26 @@ export function Accounts({
         />
       ) : null}
       {authorityLineFor ? <AuthorityLineDialog account={authorityLineFor} onClose={() => setAuthorityLineFor(undefined)} /> : null}
+      {convertFor?.sshAuthorityLine ? (
+        <ConvertToCertificateDialog
+          account={convertFor}
+          line={convertFor.sshAuthorityLine}
+          error={error instanceof ApiError ? `${error.status} — ${error.message}` : error ? String((error as Error)?.message ?? error) : undefined}
+          onCancel={() => { setConvertFor(undefined); }}
+          onConvert={async () => {
+            try {
+              await api.request("PUT", `${accountPath(convertFor.id)}/ssh-authentication`, { sshAuthentication: "certificate", eraseStoredPassword: true });
+              setOk(t("accounts.notices.converted", { id: convertFor.id }));
+              setError(undefined);
+              load();
+              return true;
+            } catch (err) {
+              setError(err);
+              return false;
+            }
+          }}
+        />
+      ) : null}
       {requestingAccount ? (
         <Modal
           open

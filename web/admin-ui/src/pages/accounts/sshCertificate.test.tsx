@@ -121,6 +121,59 @@ describe("ADR-0226 accounts that open with a certificate", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
+  // The conversion erases a password for good.
+  const convertible = { ...stored, sshAuthorityLine: line.replace("acc_c", "acc_p") };
+  async function openConversion(api: Api) {
+    signedIn(api, <Accounts />);
+    openAccountsTab();
+    fireEvent.click(await screen.findByRole("button", { name: "Passer en certificat" }));
+    return within(await screen.findByRole("dialog"));
+  }
+  const confirmButton = (dialog: ReturnType<typeof within>) => dialog.getByRole("button", { name: "Effacer et passer en certificat" }) as HTMLButtonElement;
+
+  it("converts only after the line is shown and both words are given", async () => {
+    const { api, calls } = fakeApi({ "GET /vault/accounts": page([convertible]), "PUT /vault/accounts/acc_p/ssh-authentication": { body: { sshAuthentication: "certificate" } } });
+    const dialog = await openConversion(api);
+    expect((dialog.getByLabelText("Ligne pour la cible") as HTMLTextAreaElement).value).toBe(convertible.sshAuthorityLine);
+    expect(dialog.getByRole("status").textContent).toContain("Le mot de passe de root reste valable sur la cible");
+    const [installed, erase] = [dialog.getByLabelText("La ligne est installée sur la cible"), dialog.getByLabelText(/^J'efface définitivement/)];
+    const form = dialog.getByRole("form");
+    expect(confirmButton(dialog).disabled).toBe(true);
+    fireEvent.click(erase);
+    expect(confirmButton(dialog).disabled).toBe(true);
+    fireEvent.submit(form);
+    fireEvent.click(erase);
+    fireEvent.click(installed);
+    expect(confirmButton(dialog).disabled).toBe(true);
+    fireEvent.submit(form);
+    expect(calls.some((c) => c.method === "PUT")).toBe(false);
+    fireEvent.click(erase);
+    fireEvent.click(confirmButton(dialog));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(calls.filter((c) => c.method === "PUT").map((c) => c.body)).toEqual([{ sshAuthentication: "certificate", eraseStoredPassword: true }]);
+    expect((await screen.findByText(/^acc_p s'ouvre par certificat/)).textContent).toContain("coupez les mots de passe sur la cible");
+    expect(calls.filter((c) => c.method === "GET" && c.path.startsWith("/vault/accounts?")).length).toBeGreaterThan(1); // read again
+  });
+
+  it("keeps the dialog and says why the Vault refuses", async () => {
+    const { api } = fakeApi({ "GET /vault/accounts": page([convertible]), "PUT /vault/accounts/acc_p/ssh-authentication": { status: 409, body: "the account is the reconciliation account of another one" } });
+    const dialog = await openConversion(api);
+    fireEvent.click(dialog.getByLabelText("La ligne est installée sur la cible"));
+    fireEvent.click(dialog.getByLabelText(/^J'efface définitivement/));
+    fireEvent.click(confirmButton(dialog));
+    expect((await dialog.findByRole("alert")).textContent).toContain("409 — the account is the reconciliation account");
+    fireEvent.click(dialog.getByRole("button", { name: "Annuler" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("offers no conversion without a line from the Vault, nor for an account already converted", async () => {
+    const { api } = fakeApi({ "GET /vault/accounts": page([stored, certified]) });
+    signedIn(api, <Accounts />);
+    openAccountsTab();
+    await screen.findByText("acc_c");
+    expect(screen.queryByRole("button", { name: "Passer en certificat" })).toBeNull();
+  });
+
   it("says when the browser refuses the copy, and when the Vault has no line", async () => {
     clipboard(() => Promise.reject(new Error("denied")));
     const without = { ...certified, id: "acc_n", sshAuthorityLine: undefined };
