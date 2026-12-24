@@ -1,0 +1,178 @@
+[
+  {
+    "id": "evt_1798110349778147697_22",
+    "ts": "2026-12-24T11:05:49.778221Z",
+    "emitter": "video-recorder",
+    "action": "recording.restore.key_decryption_verified",
+    "resource_type": "recording_key_restore",
+    "resource_id": "dr-session-in-archived-wal",
+    "success": true,
+    "details": {
+      "key_id": "transit:transit/video-recordings",
+      "key_version": "2",
+      "manifest_id": "adr0221-exercise-20261224T110359Z",
+      "verification": "transit_decrypt"
+    },
+    "chain_hash": "2f55fa7f615f5b9ddeb40f7a873c5ceaaa2dd3b99ceeb005eb8c0adaa812bac2"
+  },
+  {
+    "id": "evt_1798110349805769147_23",
+    "ts": "2026-12-24T11:05:49.805773Z",
+    "emitter": "video-recorder",
+    "action": "recording.restore.key_decryption_verified",
+    "resource_type": "recording_key_restore",
+    "resource_id": "dr-session-in-base-backup",
+    "success": true,
+    "details": {
+      "key_id": "transit:transit/video-recordings",
+      "key_version": "1",
+      "manifest_id": "adr0221-exercise-20261224T110359Z",
+      "verification": "transit_decrypt"
+    },
+    "chain_hash": "26bb3663180868498886e5d8157c988fcfd3fc67bd2ae80448fc461e4a781870"
+  },
+  {
+    "id": "evt_1798110349963544589_24",
+    "ts": "2026-12-24T11:05:49.96355Z",
+    "emitter": "video-recorder",
+    "action": "recording.restore.key_decryption_verified",
+    "resource_type": "recording_key_restore",
+    "resource_id": "dr-session-in-archived-wal",
+    "success": true,
+    "details": {
+      "key_id": "transit:transit/video-recordings",
+      "key_version": "2",
+      "manifest_id": "adr0221-exercise-20261224T110359Z-missing-s3-version",
+      "verification": "transit_decrypt"
+    },
+    "chain_hash": "6380c5cfe7772b62f7fe09ba3823dc11e9f430aa78293b8068bce4a7b8775709"
+  },
+  {
+    "id": "evt_1798110349994503911_25",
+    "ts": "2026-12-24T11:05:49.994508Z",
+    "emitter": "video-recorder",
+    "action": "recording.restore.key_decryption_verified",
+    "resource_type": "recording_key_restore",
+    "resource_id": "dr-session-in-base-backup",
+    "success": true,
+    "details": {
+      "key_id": "transit:transit/video-recordings",
+      "key_version": "1",
+      "manifest_id": "adr0221-exercise-20261224T110359Z-missing-s3-version",
+      "verification": "transit_decrypt"
+    },
+    "chain_hash": "cb436941bdfcb80e232aef08fcfaae4703c72f1c5a1f2f5bffdc6872641d41b5"
+  },
+  {
+    "id": "evt_1798110350146314642_26",
+    "ts": "2026-12-24T11:05:50.146318Z",
+    "emitter": "video-recorder",
+    "action": "recording.restore.key_decryption_verified",
+    "resource_type": "recording_key_restore",
+    "resource_id": "dr-session-in-archived-wal",
+    "success": true,
+    "details": {
+      "key_id": "transit:transit/video-recordings",
+      "key_version": "2",
+      "manifest_id": "adr0221-exercise-20261224T110359Z-ciphertext-digest-mismatch",
+      "verification": "transit_decrypt"
+    },
+    "chain_hash": "b2e9273671b3c568c9a47fcbe82e622f14126aa617e43ea8aa27119fe97a5dec"
+  },
+  {
+    "id": "evt_1798110350163101877_27",
+    "ts": "2026-12-24T11:05:50.163105Z",
+    "emitter": "video-recorder",
+    "action": "recording.restore.key_decryption_verified",
+    "resource_type": "recording_key_restore",
+    "resource_id": "dr-session-in-base-backup",
+    "success": true,
+    "details": {
+      "key_id": "transit:transit/video-recordings",
+      "key_version": "1",
+      "manifest_id": "adr0221-exercise-20261224T110359Z-ciphertext-digest-mismatch",
+      "verification": "transit_decrypt"
+    },
+    "chain_hash": "5cffbdd041d7e00c953a5ce6af7663ceffe0731a31f34b5f292df599feaef812"
+  },
+  {
+    "id": "evt_1798110350363624844_28",
+    "ts": "2026-12-24T11:05:50.36363Z",
+    "emitter": "video-recorder",
+    "action": "recording.restore.key_decryption_verified",
+    "resource_type": "recording_key_restore",
+    "resource_id": "dr-session-in-archived-wal",
+    "success": true,
+    "details": {
+      "key_id": "transit:transit/video-recordings",
+      "key_version": "2",
+      "manifest_id": "adr0221-exercise-20261224T110359Z-missing-audit-checkpoint",
+      "verification": "transit_decrypt"
+    },
+    "chain_hash": "e6fb381ab56c6516c93c5be418b4a49e8b453e1bb2020e431ae1966c5f2aad6a"
+  },
+  {
+    "id": "evt_1798110350387819005_29",
+    "ts": "2026-12-24T11:05:50.387878Z",
+    "emitter": "video-recorder",
+    "action": "recording.restore.key_decryption_verified",
+    "resource_type": "recording_key_restore",
+    "resource_id": "dr-session-in-base-backup",
+    "success": true,
+    "details": {
+      "key_id": "transit:transit/video-recordings",
+      "key_version": "1",
+      "manifest_id": "adr0221-exercise-20261224T110359Z-missing-audit-checkpoint",
+      "verification": "transit_decrypt"
+    },
+    "chain_hash": "6ad72bd7c997db53863fd6f31f0b0dae7779a2b14d034f9b4d60700306e7c8dd"
+  },
+  {
+    "id": "evt_1798110350602914370_30",
+    "ts": "2026-12-24T11:05:50.602918Z",
+    "emitter": "video-recorder",
+    "action": "recording.restore.key_decryption_verified",
+    "resource_type": "recording_key_restore",
+    "resource_id": "dr-session-in-archived-wal",
+    "success": true,
+    "details": {
+      "key_id": "transit:transit/video-recordings",
+      "key_version": "2",
+      "manifest_id": "adr0221-exercise-20261224T110359Z-historical-transit-key-unavailable",
+      "verification": "transit_decrypt"
+    },
+    "chain_hash": "9660a0d7de8b2f745c2dd22772a2a553fb9dbc8d3c4e074511ab0e163a1a144e"
+  },
+  {
+    "id": "evt_1798110477941531476_31",
+    "ts": "2026-12-24T11:07:57.941538Z",
+    "emitter": "video-recorder",
+    "action": "recording.restore.key_decryption_verified",
+    "resource_type": "recording_key_restore",
+    "resource_id": "dr-session-in-archived-wal",
+    "success": true,
+    "details": {
+      "key_id": "transit:transit/video-recordings",
+      "key_version": "2",
+      "manifest_id": "adr0221-exercise-20261224T110359Z",
+      "verification": "transit_decrypt"
+    },
+    "chain_hash": "545a7b382d1db427f5947b12111acde21e3e7f601dce4587dfd30965e0962cb9"
+  },
+  {
+    "id": "evt_1798110477961867301_32",
+    "ts": "2026-12-24T11:07:57.961875Z",
+    "emitter": "video-recorder",
+    "action": "recording.restore.key_decryption_verified",
+    "resource_type": "recording_key_restore",
+    "resource_id": "dr-session-in-base-backup",
+    "success": true,
+    "details": {
+      "key_id": "transit:transit/video-recordings",
+      "key_version": "1",
+      "manifest_id": "adr0221-exercise-20261224T110359Z",
+      "verification": "transit_decrypt"
+    },
+    "chain_hash": "b97b189fd7b962e55b35af55a23593d64f87a18ff500056b0be9b5b45faa99af"
+  }
+]

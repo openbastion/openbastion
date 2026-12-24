@@ -9,9 +9,10 @@ Ce document complète ADR-0221 et le runbook [video-recording-restore.md](video-
 | P0 — statique | Format du manifeste, présence des fichiers, permissions locales, configuration non vide | Le dossier de préparation est structurellement exploitable | Signature valide, connectivité, droits distants, cohérence des backups |
 | P1 — unitaire | Canonisation, signature Ed25519, classification des constats, transitions et invariants | Le code applique les règles sur des entrées contrôlées | Comportement des systèmes restaurés |
 | P2 — intégration locale | PostgreSQL/stockage objet jetables, versions et erreurs simulées explicitement | Les adaptateurs et transactions fonctionnent dans le laboratoire | Indépendance des sauvegardes et convergence réelle de réplication |
+| P2+ — exercice de laboratoire (`make test-video-restore`) | Deux sauvegardes prises séparément, site source détruit, PostgreSQL (sauvegarde de base et WAL archivé) et SeaweedFS (Object Lock) restaurés dans d'autres conteneurs, volumes et réseau ; Audit et Transit réels et conservés à part | Le mécanisme complet : point de reprise, versions exactes, clés historiques, refus attendus, absence de mutation | L'indépendance des hôtes et des exploitants, une vraie réplication, des enregistrements réels, un Transit de production, la réouverture |
 | P3 — restauration indépendante | PostgreSQL restauré depuis un backup catalogué et bucket restauré depuis une copie/réplication indépendante, avec preuves externes | La cohérence du point de restauration réel | La réouverture opérationnelle, qui reste soumise à approbation |
 
-Un résultat P0, P1 ou P2 ne doit jamais être présenté comme un résultat P3. Les fixtures et environnements jetables doivent être identifiés comme tels dans les rapports.
+Un résultat P0, P1, P2 ou P2+ ne doit jamais être présenté comme un résultat P3. Les fixtures et environnements jetables doivent être identifiés comme tels dans les rapports.
 
 ## Matrice des états d'intention ADR-0220/0221
 
@@ -56,6 +57,10 @@ Les scénarios négatifs doivent utiliser des manifestes de test signés par une
 - [ ] Le responsable sécurité et l'exploitant approuvent séparément la réouverture.
 
 Tant qu'un environnement P3 indépendant n'est pas disponible, le statut reste **« validation opérationnelle DR en attente »**. Cette attente n'empêche pas les développements indépendants du mécanisme de restauration, mais interdit de déclarer la capacité DR éprouvée.
+
+### Exercice de laboratoire du 24 décembre 2026 (issue #595)
+
+Preuves, limites et mode de relecture : [evidence/adr-0221/2026-12-24](evidence/adr-0221/2026-12-24/README.md). L'exercice couvre dans un laboratoire les critères techniques ci-dessus. Restent ceux qui demandent d'autres personnes ou un autre site : un catalogue et une clé publique tenus par une autre partie (ici, l'exercice les produit lui-même, avant de détruire la source), des preuves conservées hors du projet, et l'approbation de la réouverture. Les cases restent décochées : elles se cochent pour un environnement P3, après revue (issue #646).
 
 ## Rapport de preuve minimal
 

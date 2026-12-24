@@ -280,6 +280,7 @@ Le stockage des sessions enregistrées, leur relecture et leur recherche.
 | 7 | [ADR-0188](0188-postgresql-cree-lui-meme-le-role-du-video-recorder-sans-transmettre-le-mot-de-passe-superutilisateur.md) | PostgreSQL crée lui-même le rôle du Video Recorder ; le mot de passe superutilisateur ne quitte pas son conteneur | Accepté |
 | 8 | [ADR-0219](0219-le-video-recorder-ecrit-dans-un-bucket-s3-verrouille-en-compliance.md) | Le Video Recorder écrit dans un bucket S3 verrouillé en mode Compliance | Accepté |
 | 9 | [ADR-0220](0220-les-segments-video-sont-prepares-par-une-intention-durable-avant-ecriture-s3.md) | Les segments vidéo sont préparés par une intention durable avant écriture S3 | Accepté |
+| 10 | [ADR-0221](0221-la-restauration-video-verifie-la-coherence-postgresql-et-des-versions-s3.md) | La restauration vidéo vérifie la cohérence PostgreSQL et des versions S3 | Accepté |
 
 ### 14. Interfaces et notifications
 
@@ -617,6 +618,7 @@ Dans l'ordre des numéros, c'est-à-dire l'ordre où les décisions ont été pr
 | [ADR-0218](0218-integrite-cryptographique-et-checkpoints-des-enregistrements.md) | L’intégrité cryptographique des enregistrements est vérifiée par checkpoints externes avant restitution | Accepté | Enregistrement et audit |
 | [ADR-0219](0219-le-video-recorder-ecrit-dans-un-bucket-s3-verrouille-en-compliance.md) | Le Video Recorder écrit dans un bucket S3 verrouillé en mode Compliance | Accepté | Enregistrement et relecture |
 | [ADR-0220](0220-les-segments-video-sont-prepares-par-une-intention-durable-avant-ecriture-s3.md) | Les segments vidéo sont préparés par une intention durable avant écriture S3 | Accepté | Enregistrement et relecture |
+| [ADR-0221](0221-la-restauration-video-verifie-la-coherence-postgresql-et-des-versions-s3.md) | La restauration vidéo vérifie la cohérence PostgreSQL et des versions S3 | Accepté | Enregistrement et relecture |
 | [ADR-0222](0222-toute-connexion-vers-une-cible-passe-par-une-garde-d-adresse-commune.md) | Toute connexion vers une cible passe par une garde d'adresse commune, appliquée après la résolution | Accepté, mis en œuvre | Coffre, secrets et confiance dans les cibles |
 | [ADR-0223](0223-une-session-ouverte-est-reevaluee-et-coupee-quand-son-droit-disparait.md) | Une session ouverte est réévaluée, et coupée quand le droit qui l'a ouverte disparaît | Accepté, mis en œuvre | Sessions : cycle de vie et contrôle |
 | [ADR-0224](0224-plusieurs-sessions-actives-se-terminent-en-un-geste-avec-un-motif.md) | Plusieurs sessions actives se terminent en un geste, avec un motif et un résultat par session | Accepté, mis en œuvre | Sessions : cycle de vie et contrôle |

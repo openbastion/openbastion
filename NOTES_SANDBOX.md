@@ -8099,6 +8099,16 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Choix renversables** : code `cursor_moved` en plus des trois de l'ADR ; `chain_mismatch` dit aussitôt ; la reprise après un arrêt n'est pas poussée par le webhook.
 - **Limites** : l'hôte et le code de panne ne se lisent ni à l'écran `Journal` ni dans le SIEM ; aucun collecteur réel éprouvé (incrément (c)) ; rien ne compare encore le SIEM à la base (incrément (b)).
 
+## 24 décembre 2026 — La restauration vidéo exercée en laboratoire (ADR-0221, issue #595)
+
+- **Livré** : `make test-video-restore`. Un vrai Video Recorder enregistre, PostgreSQL et SeaweedFS sont sauvegardés séparément, leur site est détruit, les deux sont restaurés ailleurs, puis le test du validateur s'exécute entre deux inventaires. Joué aussi en CI (`postgres-worm`).
+- **Manquait** : le test du validateur ne gardait aucun rapport signé. `RESTORE_EVIDENCE_DIR` les conserve, sans clé privée ; `TestRestoreEvidence_…` relit les dossiers du dépôt à chaque passage des tests unitaires.
+- **Prouvé** : un cas valide et les quatre refus de l'issue, plus un objet abîmé d'un bit ; PostgreSQL, versions S3, verrous et clé Transit identiques avant et après ; les écritures tentées avec les identités du validateur sont refusées. Rouge avant (cinq rapports absents) ; 8 mutations et 6 altérations du dossier de preuves, toutes détectées.
+- **Trouvé par la CI** : `weed filer.meta.tail` imprime deux fois les événements qu'il regroupe ; compter ses lignes donnait un journal qui bouge sans écriture. L'exercice compte les événements distincts.
+- **Corrigé dans le runbook** : `pg_monitor` n'est pas nécessaire au rôle du validateur.
+- **Choix renversables** : preuves dans le dépôt (`docs/deployment/evidence/`) ; exercice en CI ; niveau nommé « P2+ », et non P3.
+- **Limites** : une seule machine, enregistrements synthétiques, OpenBao en mode développement, manifeste signé par l'exercice lui-même. Preuves relues et acceptées par le propriétaire du projet le 24 décembre 2026, qui retient ce laboratoire comme restauration indépendante pour l'issue #595. Aucune réouverture n'est approuvée ; le vrai site de reprise est suivi par l'issue #646.
+
 ## 24 décembre 2026 — La relecture dit qui a saisi (ADR-0206 incrément (c))
 
 - **Livré** : `GET /sessions/{id}/recording/video/authors`, panneau `Auteurs des saisies` sous la relecture, export CSV.

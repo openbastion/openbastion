@@ -35,7 +35,7 @@ video-recorder validate-restore \
   --report-private-key-file /restore/report-signing.key.hex
 ```
 
-La commande ne démarre pas le serveur. Elle ouvre une connexion dédiée via `RESTORE_DATABASE_URL` sans exécuter de migration ; le rôle PostgreSQL est contrôlé et doit être non privilégié, sans droits DDL ni droits INSERT/UPDATE/DELETE/TRUNCATE sur les tables concernées. Les transactions sont placées en lecture seule. La fonction `pg_control_system()` nécessite le droit de lecture système approprié (par exemple `pg_monitor`), sans donner de privilèges d'écriture.
+La commande ne démarre pas le serveur. Elle ouvre une connexion dédiée via `RESTORE_DATABASE_URL` sans exécuter de migration ; le rôle PostgreSQL est contrôlé et doit être non privilégié, sans droits DDL ni droits INSERT/UPDATE/DELETE/TRUNCATE sur les tables concernées. Les transactions sont placées en lecture seule. La fonction `pg_control_system()` est exécutable par tout rôle sur PostgreSQL 16 : `SELECT` sur `video_recordings`, `video_recording_segments`, `video_recording_segment_intents` et `schema_migrations` suffit, sans `pg_monitor` (constaté par l'exercice de laboratoire). N'accorder un droit de lecture système que si l'installation a retiré ce droit par défaut.
 
 L'accès S3 utilise exclusivement `S3_RESTORE_ACCESS_KEY` et `S3_RESTORE_SECRET_KEY`, via un adaptateur localement read-only. La policy doit autoriser uniquement les lectures nécessaires : `ListBucketVersions`, `GetObject`, `GetObjectVersion`, `GetBucketVersioning` et `GetBucketObjectLockConfiguration`. Aucun credential d'écriture du Video Recorder ou du provisionneur ne doit être réutilisé.
 
@@ -70,6 +70,24 @@ Lancer ensuite depuis la racine du dépôt :
       -run '^TestValidateRestoreAgainstIndependentBackupAndReplicationPoint$' -count=1 -v
 
 Le test exécute un contrôle positif puis des manifestes négatifs signés par une clé de test : VersionId S3 absent, digest ciphertext divergent, checkpoint Audit absent et version Transit historique indisponible. Chaque rapport doit être signé et vérifié. PostgreSQL et S3 restent en lecture seule ; les seuls événements écrits sont les preuves de déchiffrement dans l'Audit Service indépendant. Sans RESTORE_CROSS_INTEGRATION=1, ce test est ignoré par défaut.
+
+`RESTORE_EVIDENCE_DIR=<chemin absolu, hors des systèmes restaurés>` conserve les cinq rapports signés (`report-*.json`), les quatre manifestes négatifs et les clés publiques de vérification. Aucune clé privée n'y est écrite : celles du rapport et des manifestes négatifs disparaissent avec le test. Sans cette variable, rien n'est conservé. Relire un dossier (signatures, constats attendus) :
+
+    RESTORE_EVIDENCE_DIR=<dossier> go test ./services/recording-audit/video-recorder/internal/restore -run '^TestRestoreEvidence_' -count=1 -v
+
+Un dossier relu ainsi doit aussi contenir `manifest.json`, `manifest.pub.hex` et le cas de l'objet abîmé, que l'exercice ci-dessous écrit.
+
+## Exercice de laboratoire, de l'enregistrement au verdict
+
+`make test-video-restore` (Docker, `python3`, environ 4 minutes) fabrique l'environnement que le test précédent suppose, puis le lance :
+
+1. un vrai Video Recorder enregistre trois sessions, sur PostgreSQL 16 avec archivage du WAL et SeaweedFS sous Object Lock ; Transit change de version de clé entre deux ;
+2. PostgreSQL est sauvegardé (`pg_basebackup`, WAL jusqu'à un point de reprise nommé), le stockage objet plus tard, séparément ; le manifeste est signé depuis la source ;
+3. le site source est détruit, conteneurs, volumes et réseau ;
+4. les deux sauvegardes sont restaurées ailleurs, et l'inventaire de PostgreSQL, des versions S3 et de leurs verrous, et de la clé Transit est pris avant et après la validation ;
+5. un cas de plus que l'issue ne demande pas : un bit changé dans un objet d'une copie de la sauvegarde doit bloquer la restauration.
+
+`VIDEO_RESTORE_EVIDENCE_DIR=<dossier absolu et vide>` garde les preuves ; un dossier non vide est refusé. La CI joue l'exercice dans le job `postgres-worm`. Tout tourne sur une machine : c'est le niveau P2+ de la [matrice](video-recording-restore-validation.md), pas la restauration d'un site.
 
 ## Codes de constat
 

@@ -1,0 +1,90 @@
+{
+  "bucket": "openbastion-recordings",
+  "filer_mutation_events": 28,
+  "versions": [
+    {
+      "object_key": "recordings/v1/3d2ae13167cd6e9471fe0ac9b2b681946a046c12b006318b2dd7a34d28d5d938",
+      "version_id": "670bd443898224537b7de222d7885416",
+      "size": 16780,
+      "delete_marker": false,
+      "sha256_ciphertext": "888adf2519a159dcd5ce8dc8d8cf88ee66a4025d92769275a540a7fff9833082",
+      "object_lock": {
+        "Seaweed-X-Amz-Object-Lock-Mode": "COMPLIANCE",
+        "Seaweed-X-Amz-Retention-Until-Date": "1829646239"
+      },
+      "filer_entry_sha256": "9d3c7767dca457a40ca2e9a2ef1f9d11134ef48e0c8de081092092d0640420cd"
+    },
+    {
+      "object_key": "recordings/v1/406d352e6eef3762f761741dff0908ab949545b51fca4e32531efba9e686dbc5",
+      "version_id": "670bd441e75cfba7a2b42938629c1e72",
+      "size": 16786,
+      "delete_marker": false,
+      "sha256_ciphertext": "7eed7c3ca3185ceb1db8f0f872f365efa5d6666fb7a535939364bdf10ac6b94a",
+      "object_lock": {
+        "Seaweed-X-Amz-Object-Lock-Mode": "COMPLIANCE",
+        "Seaweed-X-Amz-Retention-Until-Date": "1829646246"
+      },
+      "filer_entry_sha256": "c7160d7b5ebfcc1e043694bcc7f1bb3cafafce6c49335a745ffebec1e2c05936"
+    },
+    {
+      "object_key": "recordings/v1/48a07562dfb0317bf2c6a2115c73e6c3eaa6532dacb42fa75baf58fdf8808615",
+      "version_id": "670bd4423e83ed0fc73443c4a83d57ec",
+      "size": 16781,
+      "delete_marker": false,
+      "sha256_ciphertext": "c8c7144dab7b10cf23e59fffeb7f8d5ef7bc97139313e38861d07243890c4e66",
+      "object_lock": {
+        "Seaweed-X-Amz-Object-Lock-Mode": "COMPLIANCE",
+        "Seaweed-X-Amz-Retention-Until-Date": "1829646245"
+      },
+      "filer_entry_sha256": "3a4c1adb448b33192c36e2e48221b6e1896125a8306c6e130ebd59bf6152e7ee"
+    },
+    {
+      "object_key": "recordings/v1/57e1db0bd0195c0183919170c691450ca894290ee0a995ddbe3e32f0993ad45f",
+      "version_id": "670bd443999663e8b84e988da92296d6",
+      "size": 16780,
+      "delete_marker": false,
+      "sha256_ciphertext": "78c724c8a52b234cdcfdff045825a418de2c145828055dd76448c170bba51c0d",
+      "object_lock": {
+        "Seaweed-X-Amz-Object-Lock-Mode": "COMPLIANCE",
+        "Seaweed-X-Amz-Retention-Until-Date": "1829646239"
+      },
+      "filer_entry_sha256": "1640cc071cca403b75aa8bffce939f54bea0679c872fe66f9449bae1a43b6c38"
+    },
+    {
+      "object_key": "recordings/v1/639cac9b9ff0b369ac57fa219d9a08645ff9b7adf5e331b781e6a6b41a7351e5",
+      "version_id": "670bd441d90331a3912d6e9e32082d0c",
+      "size": 16785,
+      "delete_marker": false,
+      "sha256_ciphertext": "fa642278822f4a6f658c89b0eca776f80089cbdf8a5cd16921002f1362daf2e0",
+      "object_lock": {
+        "Seaweed-X-Amz-Object-Lock-Mode": "COMPLIANCE",
+        "Seaweed-X-Amz-Retention-Until-Date": "1829646246"
+      },
+      "filer_entry_sha256": "a7d8a877c63ffd3a95bb690e1c07f07f2c7288ae9ae23f335115a31f8df4bec2"
+    },
+    {
+      "object_key": "recordings/v1/c4890f401060ea3b2674d37976c2e321c35d4b8fde3568143620eb2929cbefae",
+      "version_id": "670bd4425d6a7aecf7704feeb7530413",
+      "size": 16781,
+      "delete_marker": false,
+      "sha256_ciphertext": "ed1f6705360a7f53324223721a45226f0678234292573eae4ae4132dd93b38f6",
+      "object_lock": {
+        "Seaweed-X-Amz-Object-Lock-Mode": "COMPLIANCE",
+        "Seaweed-X-Amz-Retention-Until-Date": "1829646244"
+      },
+      "filer_entry_sha256": "6908b3724f6ffdb1595778d314bc0b43fb25614e9206cc96f2e12339e424f4e9"
+    },
+    {
+      "object_key": "recordings/v1/cc826600241083da78d281a44bd52d9f75e6e621a14ac5f96a1c9ee08eb411d1",
+      "version_id": "670bd44391f462796409ae121a2ef213",
+      "size": 16780,
+      "delete_marker": false,
+      "sha256_ciphertext": "7e5e0e62d6fc47d999164224f12c73f9e2fd65fdf12fa76a94da99f423b899a7",
+      "object_lock": {
+        "Seaweed-X-Amz-Object-Lock-Mode": "COMPLIANCE",
+        "Seaweed-X-Amz-Retention-Until-Date": "1829646239"
+      },
+      "filer_entry_sha256": "c450d2966d05416c6ee81b6e9c6fa9f7a15d4ecdd3f946a15927fb8395dabd34"
+    }
+  ]
+}

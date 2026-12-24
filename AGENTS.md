@@ -99,6 +99,7 @@ make test-rdp-interop             # pkg/rdp contre un vrai serveur RDP, FreeRDP 
 make test-rsync-interop           # rsync à travers le proxy vers un vrai sshd OpenSSH, deux versions de rsync en Docker (ADR-0082)
 make fuzz                         # chaque fuzzer de pkg/rdp, pkg/vnc et pkg/screenstream, FUZZTIME (30 s) chacun ; en CI : fuzz.yml (ADR-0071)
 make test-rdp-recording           # RDP de bout en bout : enregistrement (proxy et Video Recorder réels), puis route opérateur depuis l'API publique, RDP allumé ; TEST_DATABASE_URL, FreeRDP 3 en Docker (ADR-0071, ADR-0088)
+make test-video-restore           # restauration vidéo ADR-0221 en laboratoire : deux sauvegardes séparées, source détruite, validation ; Docker, ~4 min
 make test-rdp-windows             # pkg/rdp contre un vrai Windows Server 2022 (dockur/windows) : en CI seulement, KVM et ~40 Go (ADR-0071)
 make ui-test ui-build             # Admin UI : tests (Vitest) et construction (web/admin-ui, ADR-0036)
 make vuln                         # vulnérabilités connues : govulncheck (chaque module) et npm audit (ADR-0052)
