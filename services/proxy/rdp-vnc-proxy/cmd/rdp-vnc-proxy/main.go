@@ -175,6 +175,7 @@ func runService() {
 		WithShadowEndReporter(shadowEndReporter).
 		WithTakeoverHub(takeoverHub).
 		WithTakeoverEndReporter(takeoverEndReporter).
+		WithTakeoverRefusalAudit(audit).
 		WithTargetAudit(audit)
 	// RDP (ADR-0088): on unless said "false" (the owner's decision, 13 November 2026); only "true"
 	// and "false", anything else stops the service. Off, the RDP codec is not built and

@@ -138,7 +138,7 @@ message RecordVideoEventRequest {
   string takeover_request_id = 12;
   uint64 input_sequence = 13;
   string input_kind = 14; // key, pointer, release_all
-  string input_sha256 = 15; // hash of normalized input bytes; never the input payload
+  string input_sha256 = 15; // HMAC of the sequence and input under a per-session key the proxy never stores; not reversible
   string takeover_mode = 16; // empty outside takeover; shared or exclusive during takeover
 }
 

@@ -59,3 +59,9 @@ replace github.com/openbastion/openbastion/pkg/command => ../../../pkg/command
 require github.com/openbastion/openbastion/pkg/targetdial v0.0.0
 
 replace github.com/openbastion/openbastion/pkg/targetdial => ../../../pkg/targetdial
+
+// Le budget des refus audités (ADR-0020, ADR-0206), partagé avec le Session Broker ;
+// bibliothèque standard seulement.
+require github.com/openbastion/openbastion/pkg/refusalbudget v0.0.0
+
+replace github.com/openbastion/openbastion/pkg/refusalbudget => ../../../pkg/refusalbudget
