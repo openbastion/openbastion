@@ -60,7 +60,7 @@ Tant qu'un environnement P3 indépendant n'est pas disponible, le statut reste *
 
 ### Exercice de laboratoire du 24 décembre 2026 (issue #595)
 
-Preuves, limites et mode de relecture : [evidence/adr-0221/2026-12-24](evidence/adr-0221/2026-12-24/README.md). L'exercice couvre dans un laboratoire les critères techniques ci-dessus. Restent ceux qui demandent d'autres personnes ou un autre site : un catalogue et une clé publique tenus par une autre partie (ici, l'exercice les produit lui-même, avant de détruire la source), des preuves conservées hors du projet, et l'approbation de la réouverture. Les cases restent décochées : elles se cochent pour un environnement P3, après revue.
+Preuves, limites et mode de relecture : [evidence/adr-0221/2026-12-24](evidence/adr-0221/2026-12-24/README.md). L'exercice couvre dans un laboratoire les critères techniques ci-dessus. Restent ceux qui demandent d'autres personnes ou un autre site : un catalogue et une clé publique tenus par une autre partie (ici, l'exercice les produit lui-même, avant de détruire la source), des preuves conservées hors du projet, et l'approbation de la réouverture. Les cases restent décochées : elles se cochent pour un environnement P3, après revue (issue #646).
 
 ## Rapport de preuve minimal
 

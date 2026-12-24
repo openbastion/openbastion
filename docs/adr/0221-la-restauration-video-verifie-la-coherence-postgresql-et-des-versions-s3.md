@@ -59,4 +59,5 @@ Purge, réduction de rétention, crypto-shredding, réparation automatique, migr
 Ajout daté ; la décision ci-dessus n'est pas modifiée.
 
 - **Exercé en laboratoire** (issue #595) : deux sauvegardes indépendantes, site source détruit, restauration dans un autre environnement ; un cas valide, quatre refus attendus, un objet abîmé refusé ; aucune mutation de PostgreSQL, de S3 ni de la clé Transit. Preuves signées : [`docs/deployment/evidence/adr-0221/2026-12-24`](../deployment/evidence/adr-0221/2026-12-24/README.md). Rejouable par `make test-video-restore`.
-- **Encore ouvert** : revue de ces preuves par une personne, exercice sur un site de reprise réel, approbation de réouverture par le responsable sécurité et l'exploitant. L'issue #595 reste ouverte jusque-là.
+- **Preuves relues et acceptées par le propriétaire du projet le 24 décembre 2026**, qui retient ce laboratoire comme restauration indépendante pour clore l'issue #595.
+- **Encore ouvert**, suivi par l'issue #646 : exercice sur un vrai site de reprise (niveau P3), approbation de réouverture par le responsable sécurité et l'exploitant.

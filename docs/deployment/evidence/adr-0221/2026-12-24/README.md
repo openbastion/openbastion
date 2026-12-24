@@ -1,6 +1,6 @@
 # Exercice de restauration ADR-0221 — laboratoire, 24 décembre 2026
 
-Issue [#595](https://github.com/openbastion/openbastion/issues/595). **Statut : exercé en laboratoire, non relu, réouverture non approuvée.** Ce dossier n'autorise aucun replay et ne clôt pas ADR-0221.
+Issue [#595](https://github.com/openbastion/openbastion/issues/595). **Statut : exercé en laboratoire ; preuves relues et acceptées par le propriétaire du projet le 24 décembre 2026 ; réouverture non approuvée.** Ce dossier n'autorise aucun replay. L'exercice sur un vrai site de reprise est suivi par l'issue [#646](https://github.com/openbastion/openbastion/issues/646).
 
 ## Résultat
 
@@ -47,4 +47,4 @@ La première commande vérifie les signatures et les constats de ce dossier ; la
 - Les enregistrements sont synthétiques (cinq segments restaurés), et OpenBao tourne en mode développement.
 - La copie S3 est celle du volume arrêté, pas une réplication entre sites.
 - Le manifeste, le catalogue et les clés viennent de l'exercice lui-même. Les clés publiques sont dans ce dossier : elles révèlent un fichier modifié ensuite, pas un dossier fabriqué en entier. Les clés privées n'ont pas été conservées.
-- Personne n'a encore relu ces preuves.
+- La relecture porte sur ce dossier : elle n'approuve aucune réouverture.

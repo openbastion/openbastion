@@ -8107,7 +8107,7 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Trouvé par la CI** : `weed filer.meta.tail` imprime deux fois les événements qu'il regroupe ; compter ses lignes donnait un journal qui bouge sans écriture. L'exercice compte les événements distincts.
 - **Corrigé dans le runbook** : `pg_monitor` n'est pas nécessaire au rôle du validateur.
 - **Choix renversables** : preuves dans le dépôt (`docs/deployment/evidence/`) ; exercice en CI ; niveau nommé « P2+ », et non P3.
-- **Limites** : une seule machine, enregistrements synthétiques, OpenBao en mode développement, manifeste signé par l'exercice lui-même. Personne n'a relu les preuves ni approuvé de réouverture : l'issue reste ouverte.
+- **Limites** : une seule machine, enregistrements synthétiques, OpenBao en mode développement, manifeste signé par l'exercice lui-même. Preuves relues et acceptées par le propriétaire du projet le 24 décembre 2026, qui retient ce laboratoire comme restauration indépendante pour l'issue #595. Aucune réouverture n'est approuvée ; le vrai site de reprise est suivi par l'issue #646.
 
 ## 24 décembre 2026 — La relecture dit qui a saisi (ADR-0206 incrément (c))
 
