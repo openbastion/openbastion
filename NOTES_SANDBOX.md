@@ -8223,6 +8223,13 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Choix renversables** : un seul réglage pour trois composants ; les secrets Redis ne sont pas exigés tant que la fonction est éteinte.
 - **Limites** : en local, l'image PostgreSQL est construite sans la mise à jour Debian (`deb.debian.org` refusé par ce réseau) ; la CI joue la vraie. La pile Compose est éprouvée en VNC sur une cible simulée ; les cibles réelles le sont par l'incrément (e). La politique du compte se règle par l'API seulement.
 
+## 24 décembre 2026 — Une identité écrite autrement par le client n'est plus suivie
+
+- **Faille corrigée** : la Gateway écrasait `requestedBy`, `actorRoles` et `createdBy` à l'orthographe exacte. `encoding/json` lit sans tenir compte de la casse et la dernière clé gagne : `actorroles` l'emportait. Une personne connectée sans aucun droit pouvait créer une politique, enregistrer un compte ou ouvrir une session au nom d'une autre.
+- **Correctif** : `bodyWithIdentity` retire tout champ que le service derrière pourrait lire comme l'un de ceux-là, puis pose l'identité vérifiée. Les trois routes qui recopient le corps du client y passent.
+- **Prouvé** (`identity_injection_flow_test.go`) sur vrais processus : sept orthographes sur trois routes, toutes refusées ; sans le correctif, le test échoue.
+- **À savoir** : l'audit ne permet pas d'écarter après coup un usage de la faille, l'identité écrite pouvant être fausse. Que contrôler : `docs/deployment/upgrades.md`.
+
 ## 24 décembre 2026 — CI Windows : la mise à jour d'Edge n'était pas coupée (ADR-0173)
 
 - **Constat** : le correctif du 21 novembre (« cas B ») coupe les services, les tâches et la politique d'Edge. `edge-update.txt` le confirme dans les six artefacts lus, et pourtant l'outil de mise à jour tourne. Dans les artefacts de 2022 dont le journal couvre le démarrage, il part 2 à 4 minutes après ; les autres journaux commencent plus tard et ne disent rien. Il tournait déjà pendant la construction de l'image, une minute après la coupure.
@@ -8230,4 +8237,5 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Correctif** : `Disable-EdgeUpdate` (`oem/rdp-setup.ps1`) refuse le programme lui-même par le registre (`Image File Execution Options`), puis arrête ce qui tourne, installeur compris.
 - **Contrôle** : une étape de `windows-rdp.yml` échoue si le pouls de l'invité montre Edge, ou s'il est trop court pour le dire. Elle est rouge sur deux vrais journaux du jour. 10 mutations, toutes tuées. Le pouls ne montre que ce qui prend au moins 5 % d'un cœur.
 - **Ce que cela n'explique pas** : le gel du job 159601293689 survient trois minutes après la fin visible de la mise à jour, l'invité presque au repos. Les échecs « Notepad n'apparaît pas » ne lui sont pas attribués non plus.
-- **Images** : `rdp-setup.ps1` est figé dans les cinq images de `openbastion/iso-windows`. Elles sont reconstruites depuis `29dae19` et ré-épinglées (`runtime-image.ref`). Leurs journaux de construction ne montrent pas Edge, mais leur pouls est trop court ou incomplet pour conclure : la preuve est le contrôle des jobs `windows-rdp.yml`.
+- **Images** : `rdp-setup.ps1` est figé dans les cinq images de `openbastion/iso-windows`. Elles sont reconstruites depuis `29dae19` et ré-épinglées (`runtime-image.ref`). Leurs journaux de construction ne montrent pas Edge, mais leur pouls est trop court ou incomplet pour conclure.
+- **Prouvé en CI** (PR #660, commit `56ea296`) : aucune mise à jour d'Edge dans les cinq jobs RDP génériques, sur 166 à 465 relevés de 5 s chacun. Kerberos et RDSH ont la même coupure, sans ce contrôle.
