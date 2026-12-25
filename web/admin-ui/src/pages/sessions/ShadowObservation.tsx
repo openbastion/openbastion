@@ -1,7 +1,7 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { sign } from "@openbastion/auth-ui";
 import { Button, Form, FormField, Input, Select, Textarea, hintClass, surfaceClass, panelClass } from "@openbastion/ui";
-import { ApiError, SecretActionStepUpChallenge, Session, sessionPath } from "../../shared/api";
+import { ApiError, SecretActionStepUpChallenge, Session, sessionPath, sessionHolder } from "../../shared/api";
 import { useSignedIn } from "../../shared/session";
 import { useAppTranslation } from "../../shared/i18n";
 import { ShadowViewer } from "../screen/ShadowViewer";
@@ -37,7 +37,7 @@ function validRequest(value: unknown, session: Session, observer: string): Shado
   const r = raw as Record<string, unknown>;
   const statuses = ["pending_consent", "notification_required", "approved", "rejected", "active", "ended", "expired", "revoked"];
   if (typeof r.id !== "string" || !/^shd_[a-f0-9]{32}$/.test(r.id) || r.sessionId !== session.id ||
-      r.observerUserId !== observer || r.requesterUserId !== session.requestedBy ||
+      r.observerUserId !== observer || r.requesterUserId !== sessionHolder(session) ||
       r.protocol !== session.protocol || (r.protocol !== "rdp" && r.protocol !== "vnc") ||
       (r.consentMode !== "explicit" && r.consentMode !== "notification_only") ||
       typeof r.status !== "string" || !statuses.includes(r.status) ||
@@ -71,7 +71,7 @@ export function ShadowObservation({ session }: { session: Session }) {
   const inFlight = useRef(false);
 
   useEffect(() => {
-    if (session.status !== "active" || (session.protocol !== "rdp" && session.protocol !== "vnc") || !who?.sub || who.sub === session.requestedBy) return;
+    if (session.status !== "active" || (session.protocol !== "rdp" && session.protocol !== "vnc") || !who?.sub || who.sub === sessionHolder(session)) return;
     let disposed = false;
     setAvailable(false);
     void Promise.all([
@@ -87,9 +87,9 @@ export function ShadowObservation({ session }: { session: Session }) {
       if (!disposed) { setAvailable(false); if (!(err instanceof ApiError && err.status === 404)) setError(errorText(err)); }
     });
     return () => { disposed = true; };
-  }, [api, session.id, session.protocol, session.requestedBy, session.status, who?.sub]);
+  }, [api, session.id, session.protocol, session.requestedBy, session.onBehalfOf, session.status, who?.sub]);
 
-  if (session.status !== "active" || (session.protocol !== "rdp" && session.protocol !== "vnc") || !who?.sub || who.sub === session.requestedBy) return null;
+  if (session.status !== "active" || (session.protocol !== "rdp" && session.protocol !== "vnc") || !who?.sub || who.sub === sessionHolder(session)) return null;
 
   async function begin() {
     if (inFlight.current) return;

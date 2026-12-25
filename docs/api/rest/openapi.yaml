@@ -1551,6 +1551,87 @@ paths:
         "503":
           description: Le Broker a échoué ; renvoyer le même lot.
 
+  /sessions/on-behalf:
+    post:
+      tags: [sessions]
+      summary: Ouvre une session pour une autre personne (ADR-0207)
+      description: >
+        L'appelant prépare la session ; `onBehalfOf` seul s'y connecte, la voit
+        dans « Mes sessions » et en répond. **Cela ne donne aucun droit** : cette
+        personne doit déjà pouvoir ouvrir cette session elle-même, et le
+        presse-papiers et le tunnel viennent de ses rôles. L'appelant peut lire
+        et terminer la session, jamais s'y connecter : la réponse ne porte aucun
+        ticket.
+
+        Il faut une politique sur `session-on-behalf:account:{targetAccountId}`
+        (action `session:create-on-behalf`). `session:create` ne la donne pas.
+        L'appelant et ses rôles viennent du jeton ; un corps qui les nomme, ou
+        qui demande un break-glass, est refusé.
+
+        Si le compte exige une approbation, le supérieur direct du bénéficiaire
+        décide. Ni l'appelant ni le bénéficiaire ne le peuvent.
+
+        Chaque essai bien formé est écrit dans l'audit
+        (`session.admin_launch_started`), refus compris, avec les deux
+        identités. Même budget que `POST /sessions` (ADR-0014).
+      operationId: createSessionOnBehalf
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [targetAccountId, protocol, onBehalfOf, justification, ticket]
+              properties:
+                targetAccountId: { type: string, minLength: 1, maxLength: 128 }
+                protocol: { type: string, enum: [ssh, rdp, vnc] }
+                onBehalfOf: { type: string, minLength: 1, maxLength: 128, description: "Identifiant de la personne ; jamais l'appelant." }
+                justification:
+                  type: string
+                  minLength: 10
+                  maxLength: 256
+                  description: >
+                    Au moins 10 caractères sans les espaces de bord, au plus 256
+                    **octets**, sans caractère de contrôle.
+                ticket: { type: string, minLength: 1, description: "Obligatoire même sans approbation, au format `APPROVAL_TICKET_PATTERN`." }
+                durationMinutes: { type: integer, minimum: 1, maximum: 480, default: 60 }
+      responses:
+        "201":
+          description: "La session, `active` ou `pending_approval`. `requestedBy` est l'appelant, `onBehalfOf` la personne."
+          headers:
+            Cache-Control: { schema: { type: string, enum: [no-store] } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Session" }
+        "400":
+          description: "`invalid_request` : champ inconnu, borne dépassée, ou session pour soi-même."
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "401":
+          description: Pas de jeton valide.
+        "403":
+          description: >
+            `on_behalf_forbidden` : l'appelant n'a pas le droit distinct.
+            `beneficiary_not_eligible` : la personne ne peut pas ouvrir cette
+            session elle-même. La réponse est la même qu'elle soit inconnue,
+            désactivée ou sans droit ; l'audit seul le dit.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "404":
+          description: "`account_not_found`."
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "409":
+          description: >
+            `account_conflict` : autre protocole, ou identité de la cible non
+            épinglée. `approver_is_initiator` : l'appelant est le supérieur du
+            bénéficiaire et approuverait sa propre demande ; le bénéficiaire doit
+            demander lui-même. `no_approver` : le bénéficiaire n'a pas de
+            supérieur déclaré.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "429":
+          description: "Budget de demandes épuisé, ou `too_many_pending` : trop de demandes en attente de l'appelant."
+        "503":
+          description: Une dépendance ne répond pas ; rien n'est ouvert.
+
   /sessions/{sessionId}:
     parameters:
       - $ref: "#/components/parameters/SessionId"
@@ -5510,6 +5591,7 @@ components:
             policies.read: false
             policies.withdraw: false
             sessions.create: true
+            sessions.createOnBehalf: false
             sessions.breakglass: false
             sessions.approve: false
             sessions.reviewBreakGlass: false
@@ -5600,8 +5682,7 @@ components:
             La personne pour qui un administrateur a ouvert la session
             (ADR-0207) ; absent pour toute autre session. C'est elle, et elle
             seule, qui s'y connecte ; `requestedBy` reste l'administrateur, qui
-            peut la lire et la terminer. Aucune route n'ouvre encore une telle
-            session.
+            peut la lire et la terminer. Voir `POST /sessions/on-behalf`.
         privilegedAccountId: { type: string, format: uuid }
         justification: { type: string }
         breakGlass:
@@ -6118,9 +6199,9 @@ components:
     AuditEvent:
       type: object
       description: >
-        Liste blanche des champs du journal, version 2 (ADR-0212, ADR-0224). Les détails d'un
+        Liste blanche des champs du journal, version 3 (ADR-0212, ADR-0224, ADR-0207). Les détails d'un
         événement (tickets, notes, adresses) ne sont pas servis, sauf le motif et le lot d'une
-        terminaison groupée.
+        terminaison groupée, et les deux identités d'une session ouverte pour un tiers.
       additionalProperties: false
       required: [id, timestamp, actor, action, resourceType, resourceId, resourceWithheld, result, emitter]
       properties:

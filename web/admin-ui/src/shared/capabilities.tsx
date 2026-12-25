@@ -27,6 +27,7 @@ export const capabilityNames = [
   "policies.read",
   "policies.withdraw",
   "sessions.create",
+  "sessions.createOnBehalf",
   "sessions.breakglass",
   "sessions.approve",
   "sessions.reviewBreakGlass",

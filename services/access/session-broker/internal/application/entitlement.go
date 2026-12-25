@@ -151,7 +151,14 @@ func (q *questions) revocation(ctx context.Context, sess *domain.Session) (cause
 // say (ADR-0223 §2): nothing is open yet, so there is no grace. A right that is gone is audited as a
 // refusal of action, under actorID.
 func (s *SessionBrokerService) requireRight(ctx context.Context, sess *domain.Session, actorID, action string) error {
-	cause, err := s.newQuestions().revocation(ctx, sess)
+	q := s.newQuestions()
+	cause, err := q.revocation(ctx, sess)
+	if cause == "" && sess.OnBehalfOf != "" && sess.Status == domain.StatusPendingApproval {
+		var initiatorErr error
+		if cause, initiatorErr = q.initiatorRevocation(ctx, sess); err == nil {
+			err = initiatorErr
+		}
+	}
 	if cause != "" {
 		details := protocolDetail(sess.Protocol)
 		details["reason"], details["cause"] = domain.EndAccessRevoked, cause

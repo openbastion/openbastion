@@ -158,6 +158,7 @@ var contractPairs = []contractPair{
 	{"services/access/session-broker/internal/infrastructure/workflow_client.go", "workflowDecisionRequest", "proto/workflow/v1/approval_workflow.proto", "DecideApprovalRequest", nil, map[string]string{"request_id": "the request ID is carried in the HTTP route path"}},
 	{"services/access/session-broker/internal/infrastructure/workflow_client.go", "workflowCancelRequest", "proto/workflow/v1/approval_workflow.proto", "CancelApprovalRequest", nil, map[string]string{"request_id": "the request ID is carried in the HTTP route path"}},
 	{"services/access/session-broker/internal/infrastructure/workflow_client.go", "workflowRequestResponse", "proto/workflow/v1/approval_workflow.proto", "ApprovalRequest", nil, nil},
+	{"services/access/session-broker/internal/infrastructure/workflow_client.go", "workflowManagerResponse", "proto/workflow/v1/approval_workflow.proto", "ManagerRelation", nil, nil},
 	{"services/access/session-broker/internal/infrastructure/workflow_client.go", "workflowPageResponse", "proto/workflow/v1/approval_workflow.proto", "ListPendingApprovalsResponse", map[string]string{"truncated": "HTTP pagination metadata indicating the bounded scan window"}, nil},
 	{"services/access/session-broker/internal/infrastructure/proxy_client.go", "injectVaultSecretRequestBody", "proto/proxy/v1/proxy_control.proto", "InjectVaultSecretRequest", nil,
 		map[string]string{"context": whyContext}},

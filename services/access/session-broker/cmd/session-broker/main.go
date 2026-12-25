@@ -183,7 +183,7 @@ func runService() {
 	go svc.RunReevaluation(ctx)
 	log.Printf("session-broker: open sessions are reevaluated every %ds and cut when their right is gone; without an answer for %ds, ordinary sessions are cut too, break-glass ones are not (ADR-0223)", reevaluate, grace)
 	if pgStore != nil {
-		shadowAuditOutbox := application.NewShadowAuditOutboxDispatcher(pgStore, audit)
+		shadowAuditOutbox := application.NewShadowAuditOutboxDispatcher(pgStore, pgStore, audit)
 		go shadowAuditOutbox.Run(ctx)
 		log.Printf("session-broker: durable Shadow lifecycle audit outbox enabled (at-least-once delivery)")
 	}

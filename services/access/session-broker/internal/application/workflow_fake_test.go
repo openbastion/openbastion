@@ -16,6 +16,10 @@ type fakeWorkflowClient struct {
 	requests  map[string]domain.WorkflowApprovalRequest
 	creates   []domain.WorkflowApprovalInput
 	now       func() time.Time
+	// managers are who approves for each person; one not in it has none. approverErr: no answer.
+	managers    map[string]string
+	approverErr error
+	forgets     bool // the answer to a decision has no initiator
 }
 
 func newFakeWorkflowClient() *fakeWorkflowClient {
@@ -36,7 +40,7 @@ func (f *fakeWorkflowClient) CreateApprovalRequest(_ context.Context, input doma
 		copy := existing
 		return &copy, nil
 	}
-	request := domain.WorkflowApprovalRequest{RequestID: input.RequestID, ResourceType: input.ResourceType, ResourceID: input.ResourceID, RequesterUserID: input.RequesterUserID, AccountID: input.AccountID, TicketReference: input.TicketReference, ApproverUserID: approver, HierarchyRevision: 1, Status: domain.WorkflowApprovalPending, DecisionExpiresAt: input.DecisionExpiresAt, CreatedAt: f.now().UTC(), Revision: 1}
+	request := domain.WorkflowApprovalRequest{RequestID: input.RequestID, ResourceType: input.ResourceType, ResourceID: input.ResourceID, RequesterUserID: input.RequesterUserID, InitiatorUserID: input.InitiatorUserID, AccountID: input.AccountID, TicketReference: input.TicketReference, ApproverUserID: approver, HierarchyRevision: 1, Status: domain.WorkflowApprovalPending, DecisionExpiresAt: input.DecisionExpiresAt, CreatedAt: f.now().UTC(), Revision: 1}
 	f.requests[input.RequestID] = request
 	copy := request
 	return &copy, nil
@@ -95,6 +99,9 @@ func (f *fakeWorkflowClient) DecideApprovalRequest(_ context.Context, id, actorI
 	request.Revision++
 	f.requests[id] = request
 	copy := request
+	if f.forgets {
+		copy.InitiatorUserID = ""
+	}
 	return &copy, nil
 }
 
@@ -117,6 +124,18 @@ func (f *fakeWorkflowClient) CancelApprovalRequest(_ context.Context, id string,
 	f.requests[id] = request
 	copy := request
 	return &copy, nil
+}
+
+func (f *fakeWorkflowClient) ResolveApprover(_ context.Context, userID string) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.approverErr != nil {
+		return "", f.approverErr
+	}
+	if manager := f.managers[userID]; manager != "" {
+		return manager, nil
+	}
+	return "", domain.ErrNotFound
 }
 
 var _ application.WorkflowApprovalClient = (*fakeWorkflowClient)(nil)

@@ -61,6 +61,11 @@ type SessionRepository interface {
 	Save(ctx context.Context, s *Session) error
 	Get(ctx context.Context, id string) (*Session, error)
 
+	// SessionParties returns who asked for session id and, when that is somebody else, for whom
+	// (ADR-0207), or ErrNotFound. It is for the events of the session: both are fixed at creation, so
+	// the row is not compared with its head (ADR-0116 §6), and a row nobody attested names nobody.
+	SessionParties(ctx context.Context, id string) (requestedBy, onBehalfOf string, err error)
+
 	// SaveIfStatus replaces the stored session with s only if the stored one still
 	// has status expected, and says whether it did — an atomic compare-and-swap.
 	// It is what makes a decision on a break-glass request happen once: of two

@@ -2,7 +2,7 @@ package application_test
 
 // A session an administrator opened for somebody else keeps both identities (ADR-0207): the holder is
 // the only one who uses it, the administrator may read it and end it, and neither decides on it.
-// No route opens one yet (increment b): these sessions are stored as the Broker would store them.
+// These sessions are stored as the Broker stores them; opening one is in on_behalf_open_test.go.
 
 import (
 	"context"
@@ -30,12 +30,16 @@ type people struct {
 	mu     sync.Mutex
 	users  map[string]domain.UserAuthorization
 	askedA []string
+	silent string // a person nobody answers about
 }
 
 func (p *people) GetUserAuthorization(_ context.Context, id string) (domain.UserAuthorization, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.askedA = append(p.askedA, id)
+	if id == p.silent {
+		return domain.UserAuthorization{}, errors.New("authentication service unreachable")
+	}
 	return p.users[id], nil
 }
 
@@ -178,7 +182,7 @@ func TestOnBehalf_BothReadAndEndIt_AStrangerNeither(t *testing.T) {
 // pendingOnBehalf is a request of launcher for beneficiary, waiting for the approver Workflow assigned.
 func pendingOnBehalf(t *testing.T, from string) *approvalFixture {
 	t.Helper()
-	f, _ := newGatedFixture(t, sessionRes, sessionApproveRes)
+	f, _ := newGatedFixture(t, sessionRes, sessionApproveRes, onBehalfRes)
 	now := f.clock.Now()
 	s := &domain.Session{ID: "s", Status: domain.StatusPendingApproval, Protocol: "ssh", RequesterID: from, OnBehalfOf: beneficiary,
 		PrivilegedAccountID: acct, Justification: "vendor visit", ApprovalRequired: true, Ticket: goodTicket, DurationMinutes: 45,
@@ -194,7 +198,7 @@ func pendingOnBehalf(t *testing.T, from string) *approvalFixture {
 
 func TestOnBehalf_NeitherOfTheTwoDecides(t *testing.T) {
 	f := pendingOnBehalf(t, launcher)
-	if got := f.workflow.creates; len(got) != 1 || got[0].RequesterUserID != beneficiary {
+	if got := f.workflow.creates; len(got) != 1 || got[0].RequesterUserID != beneficiary || got[0].InitiatorUserID != launcher {
 		t.Fatalf("Workflow was asked for the approver of %+v, want the holder's", got)
 	}
 	items, total, _, err := f.broker.ListPendingApprovals(context.Background(), approver, []string{"lead"}, 1, 20)
@@ -252,7 +256,7 @@ func TestOnBehalf_AHolderAssignedAsApproverIsNotTaken(t *testing.T) {
 func TestOnBehalf_NeitherOfTheTwoDecidesOrReviewsABreakGlass(t *testing.T) {
 	ctx := context.Background()
 	f, _ := onBehalfFixture()
-	f.authz.allow[breakGlassRes] = true // the holder's own right, asked again at the approval
+	f.authz.allow[breakGlassRes], f.authz.allow[onBehalfRes] = true, true // asked again at the approval
 	f.authz.allow[application.BreakGlassApproveResourcePrefix+acct] = true
 	f.authz.allow[application.BreakGlassReviewResourcePrefix+acct] = true
 	f.save(t, "pending", func(s *domain.Session) {
@@ -338,11 +342,12 @@ func onBehalfScreen(t *testing.T, now time.Time) *infrastructure.InMemoryStore {
 func TestOnBehalf_TheHolderIsTheOneObserved(t *testing.T) {
 	ctx, now := context.Background(), time.Now().UTC()
 	proof := application.MFAActionProof{Challenge: "c", Factor: "totp", TOTPCode: "123456"}
+	journal := &journalAudit{}
 	base := &shadowRepositoryStub{}
 	repo := &shadowEndRepositoryStub{shadowRepositoryStub: base}
 	proxy := &shadowProxyStub{ticket: "t", endpoint: "p:1", expires: now.Add(application.ShadowProxyTicketTTL)}
 	svc := application.NewShadowService(onBehalfScreen(t, now), repo, shadowPolicyStub{policy: domain.ShadowPolicy{Enabled: true, DefaultDurationMinutes: 30}},
-		&fakeAuthz{allowed: true}, &fakeMFAActionClient{grant: application.MFAActionGrant{Grant: "g"}}, &fakeAudit{}).
+		&fakeAuthz{allowed: true}, &fakeMFAActionClient{grant: application.MFAActionGrant{Grant: "g"}}, journal).
 		WithProxy(proxy).WithClock(func() time.Time { return now })
 	in := application.ShadowRequestInput{ActorID: beneficiary, ActorRoles: []string{"auditor"}, SessionID: "s", Justification: "Investigate incident", TicketReference: "INC-1", MFAProof: proof}
 	if _, err := svc.Request(ctx, in); !errors.Is(err, domain.ErrForbidden) || base.created != nil {
@@ -374,6 +379,7 @@ func TestOnBehalf_TheHolderIsTheOneObserved(t *testing.T) {
 	if ok, err := svc.EndByActor(ctx, beneficiary, nil, "s", request.ID); !ok || err != nil || repo.reasonCode != "requester_revoked" {
 		t.Fatalf("the holder ends it: %v, %v, %q", ok, err, repo.reasonCode)
 	}
+	everyEventNamesBoth(t, journal, launcher, beneficiary)
 }
 
 func TestOnBehalf_TheHolderIsTheOneTakenOver(t *testing.T) {
@@ -402,5 +408,13 @@ func TestOnBehalf_TheHolderIsTheOneTakenOver(t *testing.T) {
 	}
 	if _, err := svc.StartTakeover(ctx, launcher, []string{"operator"}, "s", request.ID); err != nil || !repo.started {
 		t.Fatalf("the takeover starts: %v", err)
+	}
+	for action, d := range audit.details {
+		if d["requested_by"] != launcher || d["on_behalf_of"] != beneficiary {
+			t.Errorf("%s names %v", action, d)
+		}
+	}
+	if len(audit.details) < 3 {
+		t.Errorf("events with details: %v", audit.details)
 	}
 }

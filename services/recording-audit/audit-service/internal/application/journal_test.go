@@ -105,6 +105,37 @@ func TestJournal_TheReasonOfAGroupedTerminationIsInItsDetailAlone(t *testing.T) 
 	}
 }
 
+// The two identities of a session opened for somebody else (ADR-0207 §11): in the detail of its events,
+// both or neither, and not of an event that is about something else.
+func TestJournal_TheTwoIdentitiesAreInTheDetailAlone(t *testing.T) {
+	svc, store, c := reportService(t)
+	both := map[string]string{"requested_by": "u-admin", "on_behalf_of": "u-dylan", "ticket": "CHG-1"}
+	for i, e := range []struct {
+		action  string
+		details map[string]string
+	}{
+		{"session.connect", both}, {"workflow.approval_requested", both},
+		{"session.breakglass_review_overdue", map[string]string{"requested_by": "u-admin"}},
+		{"session.connect", map[string]string{"on_behalf_of": "u-dylan"}},
+		{"vault.account_onboarded", both},
+	} {
+		emitAs(t, svc, c, i+1, "session-broker", "u-dylan", e.action, "session", "s"+e.action, e.details, true)
+	}
+	c.t = at(8)
+	events, _ := store.All(context.Background())
+	for i, want := range []string{"u-admin/u-dylan", "u-admin/u-dylan", "/", "/", "/"} {
+		got, err := svc.JournalEventByID(context.Background(), "u-auditor", events[i].ID)
+		if err != nil || got.Version != 3 || got.RequestedBy+"/"+got.OnBehalfOf != want {
+			t.Errorf("%d %s: %+v, %v", i, events[i].Action, got, err)
+		}
+	}
+	page, err := svc.Journal(context.Background(), journalQuery(at(0), at(7)))
+	raw, _ := json.Marshal(page)
+	if err != nil || len(page.Events) != 5 || strings.Contains(string(raw), "u-admin") || strings.Contains(string(raw), "CHG-1") {
+		t.Fatalf("%v %s", err, raw)
+	}
+}
+
 func TestJournal_FiltersMatchExactly(t *testing.T) {
 	svc, _, c := reportService(t)
 	emitAs(t, svc, c, 2, "session-broker", "u-alice", "session.create", "session", "a", nil, true)

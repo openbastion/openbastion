@@ -1,5 +1,5 @@
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
-import { ApiError, Page, ScreenChoice, Session, SessionAlertSummary, SshTicket, sessionPath, validSshTicket } from "../../shared/api";
+import { ApiError, Page, ScreenChoice, Session, SessionAlertSummary, SshTicket, sessionPath, validSshTicket, isSessionParty } from "../../shared/api";
 import {
   alertTabBadgeClass, decisionActionsClass, detailClass, detailHeadingClass, emptyClass, emptyIconClass, itemAccountClass, itemClass,
   itemMetaClass, itemTopClass, listClass, listStateClass, panelHeadingClass, queueClass, searchClass, searchRowClass, sessionTabsClass,
@@ -424,12 +424,13 @@ export function Sessions({
                   </header>
                   <SessionDetail session={found} onOpenScreen={openScreen} onConnectSsh={openSshTicket} connectingSsh={sshTicketBusy} sshTicket={sshTicket} onHideSshTicket={discardSshTicket} onTerminate={askDecision.bind(null, "terminate")} onConflict={(err) => void refreshAfterConflict(found.id, err)} />
                   {found.status === "pending_approval" ? (
-                    // The Broker's rule (decide): the requester never approves their own request,
+                    // The Broker's rule (decide): neither the requester nor the person the session is for
+                    // approves the request (ADR-0207),
                     // and may only withdraw a break-glass one. The page offers what the caller may
                     // do and nothing else; an unknown caller sees both, and the Broker decides.
-                    who?.sub && who.sub === found.requestedBy ? (
+                    isSessionParty(found, who?.sub) ? (
                       <div className={decisionActionsClass}>
-                        <p data-slot="hint" className={hintClass}>{t("sessions.pending.ownRequest")}</p>
+                        <p data-slot="hint" className={hintClass}>{t(found.requestedBy === who?.sub ? "sessions.pending.ownRequest" : "sessions.pending.partyRequest")}</p>
                         {found.breakGlass ? (
                           <Button variant="danger" aria-label={t("sessions.pending.withdrawAria", { id: found.id })} onClick={() => askDecision("reject", found)}>{t("sessions.pending.withdraw")}</Button>
                         ) : null}

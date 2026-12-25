@@ -86,6 +86,16 @@ describe("audit journal (ADR-0212)", () => {
     expect(validEvent({ ...ended, terminationReason: { html: "x" } })).toBe(false);
   });
 
+  it("shows who opened a session for somebody else, and for whom (ADR-0207)", async () => {
+    const opened = { ...event, signature: "c2ln", requestedBy: "u-admin", onBehalfOf: "u-dylan" };
+    mount({ [`GET ${first}`]: { body: served }, "GET /audit/events/evt_1": { body: opened } });
+    fireEvent.click(await screen.findByRole("button", { name: "Détails de l’événement evt_1" }));
+    const dialog = await screen.findByRole("dialog");
+    expect((await within(dialog).findByText("Ouverte par")).nextElementSibling?.textContent).toBe("u-admin");
+    expect(within(dialog).getByText("Pour").nextElementSibling?.textContent).toBe("u-dylan");
+    expect(validEvent({ ...opened, onBehalfOf: ["u-dylan"] })).toBe(false);
+  });
+
   it("does not show another event than the one opened, nor one without its signature", async () => {
     for (const body of [{ ...event, id: "evt_9", signature: "c2ln" }, event]) {
       const { api } = fakeApi({ [`GET ${first}`]: { body: served }, "GET /audit/events/evt_1": { body } });

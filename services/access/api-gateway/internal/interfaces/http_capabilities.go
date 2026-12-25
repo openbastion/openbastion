@@ -51,6 +51,7 @@ var capabilityCatalogue = []struct {
 	{"approvalHierarchy.reports", []capabilityCheck{{"approval-hierarchy:reports:", "approval-hierarchy:read", true}, {"approval-hierarchy:all", "approval-hierarchy:read", false}}},
 	// Session Broker.
 	{"sessions.create", []capabilityCheck{{"vault:account:", "session:create", true}}},
+	{"sessions.createOnBehalf", []capabilityCheck{{"session-on-behalf:account:", "session:create-on-behalf", true}}}, // ADR-0207
 	{"sessions.breakglass", []capabilityCheck{{"breakglass:account:", "session:breakglass", true}}},
 	{"sessions.approve", []capabilityCheck{
 		{"session-approve:account:", "session:approve", true},

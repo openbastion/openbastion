@@ -16,7 +16,8 @@ type WorkflowApprovalInput struct {
 	RequestID         string
 	ResourceType      string
 	ResourceID        string
-	RequesterUserID   string
+	RequesterUserID   string // the holder, whose manager decides
+	InitiatorUserID   string // who asked for them, when it is somebody else (ADR-0207)
 	AccountID         string
 	TicketReference   string
 	DecisionExpiresAt time.Time
@@ -28,6 +29,7 @@ type WorkflowApprovalRequest struct {
 	ResourceType      string
 	ResourceID        string
 	RequesterUserID   string
+	InitiatorUserID   string
 	AccountID         string
 	TicketReference   string
 	ApproverUserID    string

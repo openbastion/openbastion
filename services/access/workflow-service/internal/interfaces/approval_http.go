@@ -9,15 +9,17 @@ import (
 )
 
 type createApprovalHTTPRequest struct {
-	Context           *requestContext `json:"context"`
-	RequestID         string          `json:"request_id"`
-	ResourceType      string          `json:"resource_type"`
-	ResourceID        string          `json:"resource_id"`
-	RequesterUserID   string          `json:"requester_user_id"`
-	AccountID         string          `json:"account_id"`
-	TicketReference   string          `json:"ticket_reference"`
-	DecisionExpiresAt time.Time       `json:"decision_expires_at"`
-	IdempotencyKey    string          `json:"idempotency_key"`
+	Context         *requestContext `json:"context"`
+	RequestID       string          `json:"request_id"`
+	ResourceType    string          `json:"resource_type"`
+	ResourceID      string          `json:"resource_id"`
+	RequesterUserID string          `json:"requester_user_id"`
+	// InitiatorUserID is who opened the session for the requester (ADR-0207), absent otherwise.
+	InitiatorUserID   string    `json:"initiator_user_id"`
+	AccountID         string    `json:"account_id"`
+	TicketReference   string    `json:"ticket_reference"`
+	DecisionExpiresAt time.Time `json:"decision_expires_at"`
+	IdempotencyKey    string    `json:"idempotency_key"`
 }
 
 type decideApprovalHTTPRequest struct {
@@ -48,6 +50,9 @@ type approvalRequestResponse struct {
 	DecidedAt         *time.Time `json:"decided_at"`
 	DecisionReason    string     `json:"decision_reason"`
 	Revision          uint64     `json:"revision"`
+	// InitiatorUserID is left out when there is none: a Broker that does not know it refuses an
+	// answer with a field it cannot read, and only for these requests (ADR-0207).
+	InitiatorUserID string `json:"initiator_user_id,omitempty"`
 }
 
 type approvalPageResponse struct {
@@ -75,7 +80,7 @@ func (s *HTTPServer) handleCreateApprovalRequest(w http.ResponseWriter, r *http.
 	}
 	created, err := s.approvals.CreateApprovalRequest(r.Context(), domain.CreateApprovalInput{
 		RequestID: req.RequestID, ResourceType: req.ResourceType, ResourceID: req.ResourceID,
-		RequesterUserID: req.RequesterUserID, AccountID: req.AccountID, TicketReference: req.TicketReference,
+		RequesterUserID: req.RequesterUserID, InitiatorUserID: req.InitiatorUserID, AccountID: req.AccountID, TicketReference: req.TicketReference,
 		DecisionExpiresAt: req.DecisionExpiresAt, IdempotencyKey: req.IdempotencyKey,
 	})
 	if err != nil {
@@ -83,6 +88,28 @@ func (s *HTTPServer) handleCreateApprovalRequest(w http.ResponseWriter, r *http.
 		return
 	}
 	writeJSON(w, http.StatusOK, approvalResponse(created))
+}
+
+// handleApproverOf tells the Broker who would approve a request of this user (ADR-0207 §9).
+func (s *HTTPServer) handleApproverOf(w http.ResponseWriter, r *http.Request) {
+	if s.approvals == nil {
+		http.Error(w, "workflow service unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	if r.URL.RawQuery != "" {
+		http.Error(w, "invalid query", http.StatusBadRequest)
+		return
+	}
+	if !approvalBodyAbsent(w, r) {
+		return
+	}
+	relation, revision, err := s.approvals.ApproverOf(r.Context(), r.PathValue("user_id"))
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, managerRelationResponse{UserID: relation.SubordinateUserID, ManagerUserID: relation.ManagerUserID, Revision: revision, UpdatedAt: relation.UpdatedAt})
 }
 
 func (s *HTTPServer) handleGetApprovalRequest(w http.ResponseWriter, r *http.Request) {
@@ -198,7 +225,7 @@ func approvalBodyAbsent(w http.ResponseWriter, r *http.Request) bool {
 func approvalResponse(request *domain.ApprovalRequest) approvalRequestResponse {
 	return approvalRequestResponse{
 		RequestID: request.ID, ResourceType: request.ResourceType, ResourceID: request.ResourceID,
-		RequesterUserID: request.RequesterUserID, AccountID: request.AccountID, TicketReference: request.TicketReference,
+		RequesterUserID: request.RequesterUserID, InitiatorUserID: request.InitiatorUserID, AccountID: request.AccountID, TicketReference: request.TicketReference,
 		ApproverUserID: request.ApproverUserID, HierarchyRevision: request.HierarchyRevision, Status: string(request.Status),
 		DecisionExpiresAt: request.DecisionExpiresAt, CreatedAt: request.CreatedAt, DecidedBy: request.DecidedBy,
 		DecidedAt: request.DecidedAt, DecisionReason: request.DecisionReason, Revision: request.Revision,

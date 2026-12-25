@@ -1,7 +1,7 @@
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { sign } from "@openbastion/auth-ui";
 import { Button, Form, FormField, Input, Select, Textarea, hintClass, panelClass, surfaceClass } from "@openbastion/ui";
-import { ApiError, SecretActionStepUpChallenge, Session, sessionPath } from "../../shared/api";
+import { ApiError, SecretActionStepUpChallenge, Session, sessionPath, sessionHolder } from "../../shared/api";
 import { useSignedIn } from "../../shared/session";
 import { useAppTranslation } from "../../shared/i18n";
 import { ScreenViewer } from "../screen/ScreenViewer";
@@ -58,11 +58,11 @@ export function TakeoverControl({ session }: { session: Session }) {
 
   useEffect(() => {
     if (session.status !== "active" || (session.protocol !== "rdp" && session.protocol !== "vnc") ||
-        !who?.sub || who.sub === session.requestedBy) return;
+        !who?.sub || who.sub === sessionHolder(session)) return;
     let disposed = false;
     void refreshRequest().catch((err) => { if (!disposed) setError(errorText(err)); });
     return () => { disposed = true; };
-  }, [refreshRequest, session.protocol, session.requestedBy, session.status, who?.sub]);
+  }, [refreshRequest, session.protocol, session.requestedBy, session.onBehalfOf, session.status, who?.sub]);
 
   useEffect(() => {
     if (!request || ["rejected", "ended", "expired", "revoked"].includes(request.status)) return;
@@ -71,7 +71,7 @@ export function TakeoverControl({ session }: { session: Session }) {
   }, [refreshRequest, request?.id, request?.status]);
 
   if (session.status !== "active" || (session.protocol !== "rdp" && session.protocol !== "vnc") ||
-      !who?.sub || who.sub === session.requestedBy) return null;
+      !who?.sub || who.sub === sessionHolder(session)) return null;
 
   async function begin() {
     if (inFlight.current) return;

@@ -8273,6 +8273,17 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Choix renversables** : l'onglet s'ouvre aussi à qui peut seulement lire, avec un formulaire qui essaie sans créer ; un utilisateur se désigne par son nom exact, jamais deviné ; la carte « Politiques actives » ne compte pas, car compter serait une lecture auditée à chaque ouverture de page.
 - **Limites** : un essai à l'écran vérifie un seul accès (l'API en prend 100) ; un nom exact au-delà des 50 premiers résultats de la recherche n'est pas trouvé ; le parcours écran contre les vrais services n'a pas été joué.
 
+## 24 décembre 2026 — Un administrateur ouvre une session pour un tiers, par l'API (ADR-0207 incrément (b))
+
+- **Livré** : `POST /sessions/on-behalf`, avec un droit à part (`session:create-on-behalf`). Le bénéficiaire doit déjà avoir accès au compte, et lui seul se connecte. Son supérieur décide si le compte exige une approbation. Migration Workflow 003, journal d'audit en version 3, et les sept écrans de l'Admin UI qui comparaient `requestedBy` à la personne connectée sont repris. Aucun formulaire encore : c'est (c).
+- **Prouvé** (`on_behalf_open_flow_test.go`) sur dix vrais processus et PostgreSQL : corps qui nomme un demandeur ou des rôles, trois causes d'inéligibilité indiscernables, audit arrêté, approbation refusée aux deux à la Gateway comme au Workflow Service, administrateur désactivé pendant une session active et pendant une demande en attente.
+- **Mutations** : 113 sur le Go, 112 tuées dont 10 après un test ajouté, et 1 sans effet possible (un événement sur une autre session pendant une ouverture : aucun chemin n'en écrit). 15 sur l'Admin UI, toutes tuées, dont 4 après un test ajouté. `-race` propre sur le Broker, le Workflow Service et les routes touchées de la Gateway.
+- **Trouvé** : l'événement d'expiration d'une demande, écrit par le stockage du Workflow Service, ne portait pas les deux identités. Le Broker les ajoute désormais en un seul endroit (`AuditWithParties`), et refuse un événement dont il ne peut pas lire les identités.
+- **Trouvé par la CI** : `make test-postgres` vidait `approval_hierarchy_state`, dont l'unique ligne vient d'une migration ; le Workflow Service répondait ensuite `503`. Ce parcours est le premier à s'en servir après la purge. La table n'est plus purgée. La suite `TestPostgresFlow` durait 276 s en CI avant ce parcours, qui en ajoute 23 : sa limite passe de 300 à 450 s.
+- **Choix renversables** : `409` `no_approver` si le bénéficiaire n'a pas de supérieur ; la notification nomme le bénéficiaire ; un refus n'écrit pas de ligne `denied`.
+- **Ordre de mise à jour** : Workflow Service avant Broker ; Gateway et Audit Service ensemble (journal en version 3).
+- **Limites** : ni tunnel ni auteurs de la vidéo éprouvés sur une vraie cible ; pas de Docker ici.
+
 ## 24 décembre 2026 — Une politique se retire, et retirer un refus demande un second facteur (ADR-0231)
 
 - **Livré** : `POST /policies/{policyId}/withdraw`, l'essai du retrait (`simulate` avec `withdraw`), la capacité `policies.withdraw` et le bouton `Retirer` de l'Admin UI. ADR-0231 est mis en œuvre. Migrations Authorization 006 et Authentication 023. Aucune dépendance.

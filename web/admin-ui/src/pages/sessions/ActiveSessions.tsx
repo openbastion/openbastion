@@ -1,5 +1,5 @@
 import { FormEvent, useCallback, useEffect, useState } from "react";
-import { Account, Session, SessionSearchResult, Page } from "../../shared/api";
+import { Account, Session, SessionSearchResult, Page, isSessionParty } from "../../shared/api";
 import { useSignedIn } from "../../shared/session";
 import { BulkTerminationDialog, BulkTerminationResults, TerminationResult } from "./BulkTermination";
 import { GatedButton } from "../../shared/ui/GatedButton";
@@ -112,9 +112,9 @@ export function ActiveSessions({ onInspect }: { onInspect?: (sessionId: string, 
   useEffect(() => { void load(criteria); }, [load, criteria]);
 
   const accountName = (id: string) => accountNames[id] ?? id;
-  // Who may end a session: its requester, or a policy on its account, which the server alone knows
+  // Who may end a session: its requester, the person it is for (ADR-0207), or a policy on its account, which the server alone knows
   // account by account (ADR-0017). An account not covered is answered `forbidden`.
-  const mayEnd = (session: Session) => can("sessions.terminate") || (Boolean(who?.sub) && who?.sub === session.requestedBy);
+  const mayEnd = (session: Session) => can("sessions.terminate") || isSessionParty(session, who?.sub);
   const selectable = page?.sessions.filter(mayEnd) ?? [];
   const chosen = selectable.filter((session) => selected.has(session.id));
 
