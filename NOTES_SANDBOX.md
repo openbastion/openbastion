@@ -8373,8 +8373,6 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Compatibilité** : contrat interne étendu d'un champ. Un Broker ancien l'ignore et refuse comme avant ; face à un Audit Service ancien, un Broker nouveau refuse la révision dépassée comme avant.
 - **Limites** : deux changements écrits pendant que l'Audit est arrêté laissent toujours la ligne deux révisions en avance, donc refusée. Une attestation déjà archivée n'est plus reconnue. Non rejoué ici : TigerVNC réel, RDP et Compose.
 
-- **Limites** : une ligne réellement en avance de deux révisions est refusée en 100 ms environ au lieu d'aussitôt. Lire une demande ouvre une transaction de lecture ; son coût n'est pas mesuré. Deux *écritures* concurrentes peuvent encore rendre l'erreur à celle qui atteste la première, alors que son changement est fait : reproduit, au backlog (§2.1). Non rejoué ici : TigerVNC réel, RDP et Compose.
-
 ## 25 décembre 2026 — ADR-0167, famille 45 : l'observation Shadow, et la fin de la migration
 
 - **Constat** : depuis la PR des teintes, `main` a reçu plus de cent PR. Une autre session a migré `portal.css` vers Tailwind (`8f52fc0a`). L'observation Shadow en lecture seule (`5c78ddb8`, `2df749c2`) avait écrit six règles de classes dans la feuille d'entrée de l'Admin UI (`web/admin-ui/src/app/tailwind.css`) : `.shadow-observation`, `.shadow-observation-form`, `.shadow-observation-state`, `.shadow-viewer`, `.shadow-viewer-heading` (et ses `h3` et `p`) et `.shadow-viewer-canvas`. Posées sans couche, après les utilitaires, elles l'emportaient par l'ordre sur le `gap` de `panelClass`. Aucune garde ne lisait cette feuille.
