@@ -238,7 +238,13 @@ func (b *takeoverBench) session(t *testing.T) (string, *takeoverScreen) {
 		t.Fatalf("session: %d %s", status, raw)
 	}
 	id := jsonField(t, raw, "id")
-	attach := b.api.in(t).connect(b.stepUpToken, id)
+	return id, b.attach(t, id)
+}
+
+// attach connects the holder of a session through the first Gateway, up to their screen.
+func (b *takeoverBench) attach(t *testing.T, session string) *takeoverScreen {
+	t.Helper()
+	attach := b.api.in(t).connect(b.stepUpToken, session)
 	conn, err := tryDialScreen(b.gatewayURL, attach.path, attach.cookie)
 	if err != nil {
 		t.Fatal(err)
@@ -246,7 +252,7 @@ func (b *takeoverBench) session(t *testing.T) (string, *takeoverScreen) {
 	t.Cleanup(func() { _ = conn.CloseNow() })
 	owner := followScreen(conn)
 	waitUntil(t, 20*time.Second, "the requester's screen", func() bool { return owner.count(1, 4) > 0 })
-	return id, owner
+	return owner
 }
 
 // request asks for a takeover through the second Gateway, without a decision.
@@ -458,6 +464,64 @@ func TestTakeoverFlow_VNC_AcrossTwoReplicas(t *testing.T) {
 		said := b.authors(t, session, request)
 		if got := strings.Join(said, " "); got != "requester:2:true administrator:2:true system:0:true requester:2:false" {
 			t.Errorf("the recording says %q", got)
+		}
+	})
+
+	// ADR-0207: the administrator who opened a session for somebody else then takes its control, which
+	// is where one of them could be recorded under the name of the other.
+	t.Run("opened for somebody else: the recording names the beneficiary, and whoever opened it for their own keys alone", func(t *testing.T) {
+		if status := gatewayCreatePolicy(t, b.gatewayURL, b.adminToken, "takeover-on-behalf", "takeover-admin", "session-on-behalf:account:"+b.account, "allow", "test"); status != http.StatusCreated {
+			t.Fatalf("policy: %d", status)
+		}
+		admin := b.admin(t)
+		opener, beneficiary := userIDOf(t, admin.token), userIDOf(t, b.stepUpToken)
+		status, raw := b.api.in(t).call(admin.token, http.MethodPost, "/sessions/on-behalf", map[string]any{"targetAccountId": b.account, "protocol": b.protocol,
+			"onBehalfOf": beneficiary, "justification": "ADR-0207 on a screen", "ticket": "CHG0000207", "durationMinutes": 10})
+		if status != http.StatusCreated {
+			t.Fatalf("open for somebody else: %d %s", status, raw)
+		}
+		session := jsonField(t, raw, "id")
+		if resp, raw := b.api.in(t).do(admin.token, http.MethodPost, "/sessions/"+session+"/connect", nil); resp.StatusCode != http.StatusForbidden || resp.Header.Get("Set-Cookie") != "" {
+			t.Fatalf("whoever opened it connects: %d %s", resp.StatusCode, raw)
+		}
+		holder := b.attach(t, session)
+		holder.key(t, 0x6a)
+		b.reached(t, "the beneficiary", 0x6a)
+		request := b.approved(t, admin, session, "shared", 5)
+		ticket, status, raw := b.ticket(t, admin, session, request)
+		if status != http.StatusCreated {
+			t.Fatalf("attach: %d %s", status, raw)
+		}
+		screen := b.dial(t, ticket)
+		screen.opened(t)
+		screen.key(t, 0x6b)
+		b.reached(t, "whoever opened it", 0x6b)
+		holder.key(t, 0x6c)
+		b.reached(t, "the beneficiary, during the takeover,", 0x6c)
+		if status, raw := b.api.in(t).call(b.stepUpToken, http.MethodPost, "/sessions/"+session+"/takeover-requests/"+request+"/restore", nil); status != http.StatusOK {
+			t.Fatalf("restore: %d %s", status, raw)
+		}
+		screen.waitClosed(t, 3*time.Second, "after the restitution")
+
+		status, raw = b.api.in(t).call(b.auditorToken, http.MethodGet, "/sessions/"+session+"/recording/video/authors", nil)
+		var authors struct {
+			Runs []struct {
+				ActorUserID, ActorKind string
+				KeyCount               int
+			}
+		}
+		if status != http.StatusOK || json.Unmarshal([]byte(raw), &authors) != nil {
+			t.Fatalf("authors: %d %s", status, raw)
+		}
+		names := map[string]string{opener: "opener", beneficiary: "beneficiary"}
+		var said []string
+		for _, run := range authors.Runs {
+			if run.ActorKind != "system" { // the keys released at the end of the takeover
+				said = append(said, fmt.Sprintf("%s=%s:%d", run.ActorKind, names[run.ActorUserID], run.KeyCount))
+			}
+		}
+		if got := strings.Join(said, " "); got != "requester=beneficiary:2 administrator=opener:2 requester=beneficiary:2" {
+			t.Errorf("the recording says %q\n%s", got, raw)
 		}
 	})
 

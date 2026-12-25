@@ -1,6 +1,6 @@
 # ADR-0207 — Une session ouverte par un administrateur pour un tiers garde les deux identités
 
-**Statut** `Accepté` · proposé le 11 décembre 2026, cadré sur le code puis accepté le 24 décembre 2026 par le propriétaire du projet (« Accepter ADR-0207 »), avec les cinq propositions de fin de document. Incréments (a), (b) et (c) mis en œuvre le même jour ; restent les preuves sur une vraie cible citées plus bas. La conception a été validée sur maquettes le 11 décembre 2026 ([proposition](../ui/proposition-ui-ux/README.md)).
+**Statut** `Accepté`, **mis en œuvre** · proposé le 11 décembre 2026, cadré sur le code puis accepté le 24 décembre 2026 par le propriétaire du projet (« Accepter ADR-0207 »), avec les cinq propositions de fin de document. Incréments (a), (b) et (c) mis en œuvre le même jour, preuves sur de vraies cibles le 25 décembre 2026. La conception a été validée sur maquettes le 11 décembre 2026 ([proposition](../ui/proposition-ui-ux/README.md)).
 
 **Contexte** — Un administrateur ne peut pas préparer une session pour quelqu'un d'autre : la session appartient toujours à celui dont le jeton l'a demandée. Écran [07](../ui/proposition-ui-ux/ecrans/07-admin-demande-de-session.md).
 
@@ -137,6 +137,14 @@ L'ordre compte : une Gateway ou un portail d'avant (a) ne sait pas afficher ces 
 
 - Le formulaire de l'écran 07 appelle la route à part et n'y envoie que ses six champs ; sans le droit, il ne change pas. Chaque refus dit quoi faire ; toute autre panne dit que le résultat est inconnu.
 - Le badge et la personne sont dans chaque liste et chaque décision de l'Admin UI, et dans le portail. Vu dans un navigateur, large et étroit, sur des réponses simulées.
+
+**Vérifié sur de vraies cibles** (25 décembre 2026), ce qui restait à prouver ci-dessus
+
+- **Tunnel**, avec OpenSSH aux deux bouts (`ssh -N -L` vers un `sshd` sur une adresse privée) : la clé d'hôte lue à travers le tunnel est celle du serveur ; `session.tunnel_opened`, `session.tunnel_closed` et `session.tunnel_refused` nomment le bénéficiaire. Un bénéficiaire sans le droit de tunnel n'en a pas, même si l'administrateur l'a. Terminer la session coupe le tunnel.
+- **Auteurs de la vidéo**, sur TigerVNC : l'administrateur ouvre la session, puis en prend la main avec l'accord du bénéficiaire. La relecture attribue à chacun ses seules frappes, sous son identifiant.
+- **Bénéficiaire désactivé** : son shell est coupé, sur processus réels.
+- Deux mutations par preuve, toutes vues : identité de l'administrateur remise aux proxys ; droit de tunnel lu dans les rôles de l'administrateur, et frappes de l'administrateur attribuées au bénéficiaire.
+- **Non rejoué** : les auteurs de la vidéo sur une cible RDP, pour une session ouverte pour un tiers. L'enregistrement des frappes y est le même code.
 
 **Conséquences**
 
