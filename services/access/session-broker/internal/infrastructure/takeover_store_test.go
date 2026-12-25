@@ -62,7 +62,7 @@ func TestPostgresTakeoverStore_LifecycleSurvivesTimestampsBetweenTwoMicroseconds
 				t.Fatalf("start: %v %v", ok, err)
 			}
 			readable("start")
-			if _, ok, err := store.EndTakeover(ctx, request.SessionID, request.ID, domain.TakeoverRevoked, "admin_disconnected", at.Add(3*time.Millisecond)); !ok || err != nil {
+			if _, ok, err := store.EndTakeover(ctx, request.SessionID, request.ID, domain.TakeoverEnd{Status: domain.TakeoverRevoked, ReasonCode: "admin_disconnected", ActorID: "system:rdp-vnc-proxy", At: at.Add(3 * time.Millisecond)}); !ok || err != nil {
 				t.Fatalf("end: %v %v", ok, err)
 			}
 			readable("end")
@@ -118,7 +118,7 @@ func TestPostgresTakeoverStore_TwoBrokersDoEachStepOnce(t *testing.T) {
 		return s.StartTakeover(ctx, request.SessionID, request.ID, leases[i], now.Add(time.Minute), now.Add(2*time.Millisecond))
 	})
 	once("end", func(s *infrastructure.PostgresStore, _ int) (bool, error) {
-		_, changed, err := s.EndTakeover(ctx, request.SessionID, request.ID, domain.TakeoverExpired, "lease_expired", now.Add(3*time.Millisecond))
+		_, changed, err := s.EndTakeover(ctx, request.SessionID, request.ID, domain.TakeoverEnd{Status: domain.TakeoverExpired, ReasonCode: "lease_expired", ActorID: "system:rdp-vnc-proxy", At: now.Add(3 * time.Millisecond)})
 		return changed, err
 	})
 }

@@ -185,7 +185,7 @@ func runService() {
 	if pgStore != nil {
 		shadowAuditOutbox := application.NewShadowAuditOutboxDispatcher(pgStore, pgStore, audit)
 		go shadowAuditOutbox.Run(ctx)
-		log.Printf("session-broker: durable Shadow lifecycle audit outbox enabled (at-least-once delivery)")
+		log.Printf("session-broker: durable Shadow and takeover end audit outbox enabled (at-least-once delivery)")
 	}
 	log.Printf("session-broker: sessions and requests past their end are expired every %ds, each expiry written to the audit", sweep)
 

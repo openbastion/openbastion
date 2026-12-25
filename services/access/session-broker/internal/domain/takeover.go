@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"strconv"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -67,6 +68,28 @@ type TakeoverRequest struct {
 type TakeoverEndResult struct {
 	ConsumedSeconds int
 	OverrunSeconds  int
+}
+
+// TakeoverEnd is one end of a takeover: what the row becomes and what the journal is owed about it.
+// ProxyConfirmed says whether the proxy said it is over, or the Broker concluded it.
+type TakeoverEnd struct {
+	Status, ReasonCode string
+	ActorID            string
+	ProxyConfirmed     bool
+	At                 time.Time
+}
+
+// EndedEvent is what the journal is owed about an ended takeover. A takeover ends once, so its event
+// has one identifier, which a delivery made twice repeats.
+func (r TakeoverRequest) EndedEvent(end TakeoverEnd) ShadowAuditOutboxEvent {
+	return ShadowAuditOutboxEvent{
+		ID: "takeover-ended:" + r.ID, ActorID: end.ActorID, Action: "session.takeover_ended",
+		ResourceType: "session", ResourceID: r.SessionID, Success: true,
+		Details: map[string]string{
+			"protocol": r.Protocol, "takeover_request_id": r.ID, "reason_code": end.ReasonCode,
+			"lease_id": r.LeaseID, "proxy_confirmed": strconv.FormatBool(end.ProxyConfirmed),
+		},
+	}
 }
 
 func (r TakeoverRequest) Validate() error {

@@ -16,5 +16,6 @@ Une ligne par idée, pas de récit des essais.
 ```
 
 `type` ∈ `feat`, `fix`, `docs`, `test`, `refactor`, `chore`, `style` ; `portée` = composant(s) (`vault`, `ssh-proxy`, `agents`…).
+   Signe chaque commit (`git commit -s`) : le contrôle DCO bloque la PR sinon. Déjà poussé sans signature : commit de remédiation, jamais `--amend` (`CONTRIBUTING.md`).
 4. Un commit oublié (un fichier non formaté) se corrige par un **nouveau** commit, jamais par `--amend` après push.
 5. Pour mesurer un rouge sur l'ancien code : `git worktree add --detach <dir> <commit>`, puis `git worktree remove --force <dir>`.

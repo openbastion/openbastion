@@ -31,7 +31,8 @@ désactivée par défaut ; §7 dit ce qui est prouvé.
    `actor_kind`, `actor_user_id`, `request_id` et un numéro de séquence monotone avant émission vers
    la cible. En cas d'indisponibilité d'Audit ou de Recorder, aucune entrée n'est délivrée.
 8. La fin est une opération distribuée : le proxy coupe d'abord le canal administrateur et confirme
-   la révocation ; le Broker clôt ensuite la projection signée et écrit l'événement terminal. Si
+   la révocation ; le Broker clôt ensuite la projection signée et doit l'événement terminal dans la
+   même transaction (§5, « Fin au journal »). Si
    l'accusé du proxy est absent, l'état n'est jamais présenté comme restitué ; le lease expire au
    plus tard à son échéance et la réconciliation réessaie la révocation.
 9. Le plafond de 15 minutes est calculé par le Broker à partir de son horloge UTC et borné par la
@@ -75,8 +76,9 @@ sequenceDiagram
     Proxy->>Proxy: appliquer l'entrée à la cible
     Broker->>Proxy: révoquer à restitution / expiration / incident
     Proxy-->>Broker: canal admin coupé, demandeur rétabli
-    Broker->>Audit: session.takeover_ended (ack)
+    Broker->>Broker: clore la projection et devoir session.takeover_ended (une transaction)
     Broker-->>User: état terminal confirmé
+    Broker->>Audit: session.takeover_ended (passe suivante, jusqu'à l'ack)
 ```
 
 Une politique `notification_only` remplace la décision de consentement par un accusé de livraison
@@ -211,6 +213,12 @@ jamais afficher « contrôle restitué » dans ce cas.
   30 secondes après (`TakeoverProxyLostGrace`), il conclut lui-même : état `revoked`, acteur
   `system:session-broker`, `proxy_confirmed=false`. Le proxy termine seul le lease à l'échéance ou
   coupe la session : passé ce délai, un proxy muet ne tient plus rien.
+- **Fin au journal** : la transaction qui termine la prise en main inscrit `session.takeover_ended` dans
+  `session_shadow_audit_outbox` (identifiant `takeover-ended:<demande>`). De plusieurs Brokers, un seul
+  la termine, donc un seul événement est dû ; il porte la cause écrite dans la ligne. Le premier Broker
+  venu l'écrit dans les 2 secondes, ou dès que l'Audit répond de nouveau (essais espacés de 256 secondes
+  au plus). Un Broker qui meurt entre l'écriture et son acquittement la fait répéter, avec le même
+  `outbox_event_id`.
 - **Une dépendance figée** : ouverture et restitution durent 10 secondes au plus. Une ouverture
   interrompue rend son lease, même si l'appelant est parti ; si `takeover_started` était écrit, le
   journal reçoit `session.takeover_start_failed`.
@@ -243,6 +251,7 @@ Gateways, deux Brokers, deux proxies, Audit Service, Video Recorder, PostgreSQL,
 | Preuve | Test | Où |
 |---|---|---|
 | Deux Brokers, conflit, redémarrage, ligne falsifiée | `takeover_store_test.go` | CI et local |
+| Fin simultanée sur deux Brokers : un événement ; Broker ou Audit arrêté : aucune fin perdue | `takeover_end_race_test.go` | CI et local |
 | VNC : modes, auteurs, rejeu, canal interdit, rafale, concurrence | `TestTakeoverFlow_VNC_AcrossTwoReplicas` | TigerVNC réel, et cible simulée |
 | Pannes d'Audit, du Recorder, d'un Broker, du proxy | `TestTakeoverFlow_VNC_OutagesEndIt` | TigerVNC réel, et cible simulée |
 | Consentement, bannière, restitution, refus | `TestTakeoverFlow_VNCInTwoBrowsers` | Chromium et TigerVNC réels |

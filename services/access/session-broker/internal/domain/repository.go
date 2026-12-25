@@ -191,9 +191,11 @@ type TakeoverRepository interface {
 	DecideTakeoverRequest(ctx context.Context, sessionID, requestID, requesterID, decision string, at time.Time) (bool, error)
 	MarkTakeoverNotificationDelivered(ctx context.Context, sessionID, requestID string, at time.Time) (bool, error)
 	StartTakeover(ctx context.Context, sessionID, requestID, leaseID string, takeoverDeadline, at time.Time) (bool, error)
-	EndTakeover(ctx context.Context, sessionID, requestID, terminalStatus, reasonCode string, at time.Time) (TakeoverEndResult, bool, error)
+	// EndTakeover ends it and owes the journal its session.takeover_ended, in one transaction: of
+	// several Brokers ending the same takeover, one changes it and one event is owed (ADR-0206).
+	// false: it was over already, however it ended.
+	EndTakeover(ctx context.Context, sessionID, requestID string, end TakeoverEnd) (TakeoverEndResult, bool, error)
 	ListDueTakeovers(ctx context.Context, at time.Time, limit int) ([]*TakeoverRequest, error)
-	RestoreTakeoverControl(ctx context.Context, sessionID, requestID, requesterID string, at time.Time) (bool, error)
 }
 
 // AfterUseNotice is what the Vault is told when a session ends (ADR-0044).
@@ -224,7 +226,7 @@ type SearchCursor struct {
 }
 
 // ShadowAuditOutboxEvent is a signed-audit delivery obligation committed atomically with
-// the Shadow state transition that produced it. It contains metadata only, never credentials
+// the Shadow or takeover state transition that produced it. It contains metadata only, never credentials
 // or frame content.
 type ShadowObservationRef struct {
 	SessionID string

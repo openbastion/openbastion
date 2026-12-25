@@ -89,7 +89,7 @@ Dans le journal d'audit :
 |---|---|
 | `session.takeover_requested`, `session.takeover_decided` | Qui demande, qui accepte ou refuse |
 | `session.takeover_notification_acknowledged` | Le titulaire a été prévenu, sans que son accord soit demandé |
-| `session.takeover_started`, `session.takeover_ended` | Début, puis fin et sa cause. `proxy_confirmed: false` : le proxy n'a pas confirmé la fin |
+| `session.takeover_started`, `session.takeover_ended` | Début, puis fin et sa cause. `proxy_confirmed: false` : le proxy n'a pas confirmé la fin. La fin arrive au journal 2 secondes au plus après elle, ou quand l'Audit répond de nouveau (jusqu'à 5 minutes après). Deux lignes au même `outbox_event_id` sont une seule fin |
 | `session.takeover_refused`, `session.takeover_start_failed` | Une demande sans droit ; une ouverture qui a échoué |
 | `session.takeover_input_refused` | Une saisie que le mode ou le canal interdit |
 

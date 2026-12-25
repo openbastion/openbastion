@@ -275,28 +275,16 @@ func (s *TakeoverService) Restore(ctx context.Context, actorID, sessionID, reque
 	if !confirmed {
 		return false, fmt.Errorf("%w: proxy did not confirm requester control restoration", domain.ErrUnavailable)
 	}
-	// A proxy expiry/disconnect callback may have won the same revoke barrier. Re-read the
-	// projection before emitting a second terminal event or attempting a conflicting transition.
-	current, err := s.takeovers.GetTakeoverRequest(ctx, sessionID, requestID)
-	if err != nil {
-		return false, err
-	}
-	if domain.TakeoverStatusTerminal(current.Status) {
-		return true, nil
-	}
 	reason := "requester_restore"
 	if actorID == request.AdminUserID {
 		reason = "admin_restore"
 	}
-	if err := s.audit.EmitEventWithDetails(ctx, actorID, "session.takeover_ended", "session", sessionID,
-		map[string]string{"takeover_request_id": requestID, "reason_code": reason, "proxy_confirmed": "true"}, true); err != nil {
-		return false, fmt.Errorf("%w: auditing confirmed takeover restoration: %v", domain.ErrUnavailable, err)
+	// The proxy's own callback, or the other Broker, may have ended it first: the control is back, and
+	// that end is the one the journal is owed.
+	if _, err := s.end(ctx, request, actorID, domain.TakeoverEnded, reason, true); err != nil {
+		return false, err
 	}
-	_, changed, err := s.takeovers.EndTakeover(ctx, sessionID, requestID, domain.TakeoverEnded, reason, s.now().UTC())
-	if err != nil {
-		return false, fmt.Errorf("%w: persisting confirmed takeover restoration: %v", domain.ErrUnavailable, err)
-	}
-	return changed, nil
+	return true, nil
 }
 
 // AcknowledgeNotification records that the requester's persistent banner was delivered.
@@ -447,17 +435,15 @@ func (s *TakeoverService) EndFromProxy(ctx context.Context, sessionID, requestID
 	return s.end(ctx, request, "system:rdp-vnc-proxy", terminal, reasonCode, true)
 }
 
-// end writes the end of an active takeover, to the audit first. proxyConfirmed says whether the proxy
-// said it is over, or the Broker concluded it.
+// end ends an active takeover, and says whether this call did it. The journal is owed
+// session.takeover_ended by the same transaction, and ShadowAuditOutboxDispatcher writes it: an event
+// written from here, before the row, would be written by every Broker that sees the same end.
 func (s *TakeoverService) end(ctx context.Context, request *domain.TakeoverRequest, actor, terminal, reasonCode string, proxyConfirmed bool) (bool, error) {
-	if err := s.audit.EmitEventWithDetails(ctx, actor, "session.takeover_ended", "session", request.SessionID, map[string]string{
-		"protocol": request.Protocol, "takeover_request_id": request.ID, "reason_code": reasonCode, "lease_id": request.LeaseID, "proxy_confirmed": strconv.FormatBool(proxyConfirmed),
-	}, true); err != nil {
-		return false, fmt.Errorf("%w: auditing proxy takeover termination: %v", domain.ErrUnavailable, err)
-	}
-	_, changed, err := s.takeovers.EndTakeover(ctx, request.SessionID, request.ID, terminal, reasonCode, s.now().UTC())
+	_, changed, err := s.takeovers.EndTakeover(ctx, request.SessionID, request.ID, domain.TakeoverEnd{
+		Status: terminal, ReasonCode: reasonCode, ActorID: actor, ProxyConfirmed: proxyConfirmed, At: s.now().UTC(),
+	})
 	if err != nil {
-		return false, fmt.Errorf("%w: persisting proxy takeover termination: %v", domain.ErrUnavailable, err)
+		return false, fmt.Errorf("%w: persisting takeover termination: %v", domain.ErrUnavailable, err)
 	}
 	return changed, nil
 }

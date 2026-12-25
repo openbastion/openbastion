@@ -398,7 +398,12 @@ func (s *PostgresStore) StartTakeover(ctx context.Context, sessionID, requestID,
 	return true, nil
 }
 
-func (s *PostgresStore) EndTakeover(ctx context.Context, sessionID, requestID, terminalStatus, reasonCode string, at time.Time) (domain.TakeoverEndResult, bool, error) {
+// EndTakeover is domain.TakeoverRepository.EndTakeover. The event is owed by the transaction that ends
+// the takeover: no Broker can write an end it did not make, nor die between the two and lose it.
+func (s *PostgresStore) EndTakeover(ctx context.Context, sessionID, requestID string, end domain.TakeoverEnd) (domain.TakeoverEndResult, bool, error) {
+	if end.ActorID == "" {
+		return domain.TakeoverEndResult{}, false, fmt.Errorf("%w: an end without its actor", domain.ErrInvalidTakeoverRequest)
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return domain.TakeoverEndResult{}, false, err
@@ -425,12 +430,12 @@ func (s *PostgresStore) EndTakeover(ctx context.Context, sessionID, requestID, t
 	if err := s.verifyTakeoverProjection(sess, request); err != nil {
 		return domain.TakeoverEndResult{}, false, err
 	}
-	if request.Status == terminalStatus && request.EndedAt != nil {
+	if request.EndedAt != nil {
 		return domain.TakeoverEndResult{ConsumedSeconds: request.ConsumedSeconds, OverrunSeconds: request.OverrunSeconds}, false, nil
 	}
 	consumed := 0
 	if request.TakeoverExpiresAt != nil && request.DecidedAt != nil {
-		endAt := at
+		endAt := end.At
 		if endAt.After(*request.TakeoverExpiresAt) {
 			endAt = *request.TakeoverExpiresAt
 		}
@@ -445,13 +450,16 @@ func (s *PostgresStore) EndTakeover(ctx context.Context, sessionID, requestID, t
 	}
 	result := domain.TakeoverEndResult{ConsumedSeconds: consumed}
 	expected := request.Revision
-	if err := request.End(terminalStatus, reasonCode, result, at); err != nil {
+	if err := request.End(end.Status, end.ReasonCode, result, end.At); err != nil {
 		return domain.TakeoverEndResult{}, false, err
 	}
 	if err := persistTakeoverRequest(ctx, tx, request, expected); err != nil {
 		return domain.TakeoverEndResult{}, false, err
 	}
 	if err := s.writeTakeoverState(ctx, tx, sess, request); err != nil {
+		return domain.TakeoverEndResult{}, false, err
+	}
+	if err := insertShadowAuditOutbox(ctx, tx, request.EndedEvent(end), end.At.UTC()); err != nil {
 		return domain.TakeoverEndResult{}, false, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -502,20 +510,4 @@ func (s *PostgresStore) ListDueTakeovers(ctx context.Context, at time.Time, limi
 		out = append(out, request)
 	}
 	return out, errors.Join(unreadable...)
-}
-
-func (s *PostgresStore) RestoreTakeoverControl(ctx context.Context, sessionID, requestID, requesterID string, at time.Time) (bool, error) {
-	result, changed, err := s.EndTakeover(ctx, sessionID, requestID, domain.TakeoverEnded, "requester_restore", at)
-	_ = result
-	if err != nil || !changed {
-		return changed, err
-	}
-	request, err := s.GetTakeoverRequest(ctx, sessionID, requestID)
-	if err != nil {
-		return false, err
-	}
-	if request.RequesterUserID != requesterID {
-		return false, domain.ErrForbidden
-	}
-	return true, nil
 }
