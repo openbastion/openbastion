@@ -203,54 +203,27 @@ func (s *PostgresStore) CreateTakeoverRequest(ctx context.Context, request *doma
 	return nil
 }
 
+// GetTakeoverRequest returns only the current request, as GetShadowRequest does.
 func (s *PostgresStore) GetTakeoverRequest(ctx context.Context, sessionID, requestID string) (*domain.TakeoverRequest, error) {
-	r, err := scanRow(s.db.QueryRowContext(ctx, `SELECT `+sessionColumns+` FROM sessions WHERE id=$1`, sessionID))
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, domain.ErrNotFound
-	}
-	if err != nil {
-		return nil, err
-	}
-	sess, err := s.verified(r)
-	if err != nil {
-		return nil, err
-	}
-	if err := s.againstHead(ctx, sess); err != nil {
-		return nil, err
-	}
-	request, err := loadTakeoverRequest(ctx, s.db, sessionID, requestID, false)
-	if err != nil {
-		return nil, err
-	}
-	if err := s.verifyTakeoverProjection(sess, request); err != nil {
-		return nil, err
-	}
-	return request, nil
+	return s.readTakeover(ctx, sessionID, func(current string) bool { return current == requestID })
 }
 
 func (s *PostgresStore) CurrentTakeoverRequest(ctx context.Context, sessionID string) (*domain.TakeoverRequest, error) {
-	r, err := scanRow(s.db.QueryRowContext(ctx, `SELECT `+sessionColumns+` FROM sessions WHERE id=$1`, sessionID))
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, domain.ErrNotFound
-	}
+	return s.readTakeover(ctx, sessionID, func(string) bool { return true })
+}
+
+func (s *PostgresStore) readTakeover(ctx context.Context, sessionID string, wanted func(current string) bool) (*domain.TakeoverRequest, error) {
+	var request *domain.TakeoverRequest
+	_, err := s.read(ctx, sessionID, func(q querier, sess *domain.Session) (err error) {
+		if sess.TakeoverRequestID == "" || !wanted(sess.TakeoverRequestID) {
+			return domain.ErrNotFound
+		}
+		if request, err = loadTakeoverRequest(ctx, q, sess.ID, sess.TakeoverRequestID, false); err != nil {
+			return err
+		}
+		return s.verifyTakeoverProjection(sess, request)
+	})
 	if err != nil {
-		return nil, err
-	}
-	sess, err := s.verified(r)
-	if err != nil {
-		return nil, err
-	}
-	if err := s.againstHead(ctx, sess); err != nil {
-		return nil, err
-	}
-	if sess.TakeoverRequestID == "" {
-		return nil, domain.ErrNotFound
-	}
-	request, err := loadTakeoverRequest(ctx, s.db, sessionID, sess.TakeoverRequestID, false)
-	if err != nil {
-		return nil, err
-	}
-	if err := s.verifyTakeoverProjection(sess, request); err != nil {
 		return nil, err
 	}
 	return request, nil
