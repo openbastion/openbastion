@@ -375,6 +375,26 @@ func (b *takeoverBench) audited(t *testing.T, action, session string) (n int) {
 	return n
 }
 
+// endedOnce waits for the end of a session's takeover in the journal, and refuses a second one. The
+// end is owed by the transaction that made it and written by the Brokers' next pass (2 s); one that
+// was frozen with it holds it 30 s more.
+func (b *takeoverBench) endedOnce(t *testing.T, session string) {
+	t.Helper()
+	const ended = "session.takeover_ended"
+	waitUntil(t, 45*time.Second, "the takeover's end in the journal", func() bool { return b.audited(t, ended, session) > 0 })
+	if b.db != nil { // the Compose stack's database is not reachable from here
+		waitUntil(t, 5*time.Second, "nothing left owed to the journal", func() (none bool) {
+			if err := b.db.QueryRow(`SELECT NOT EXISTS (SELECT 1 FROM session_shadow_audit_outbox WHERE resource_id=$1)`, session).Scan(&none); err != nil {
+				t.Fatal(err)
+			}
+			return none
+		})
+	}
+	if n := b.audited(t, ended, session); n != 1 {
+		t.Errorf("%d end(s) audited, want 1", n)
+	}
+}
+
 // authors is who the recording says typed, in order: kind, number of key events, during the takeover.
 func (b *takeoverBench) authors(t *testing.T, session, request string) (said []string) {
 	t.Helper()
@@ -456,9 +476,7 @@ func TestTakeoverFlow_VNC_AcrossTwoReplicas(t *testing.T) {
 		if again.count(2) != 0 {
 			t.Fatal("a ticket used twice opened the screen")
 		}
-		if n := b.audited(t, "session.takeover_ended", session); n != 1 {
-			t.Errorf("%d end(s) audited, want 1", n)
-		}
+		b.endedOnce(t, session)
 
 		// The recording says who typed.
 		said := b.authors(t, session, request)
@@ -733,8 +751,6 @@ func TestTakeoverFlow_VNC_OutagesEndIt(t *testing.T) {
 		if got := b.reason(t, request); got != "proxy_lost" {
 			t.Errorf("reason %q", got)
 		}
-		if n := b.audited(t, "session.takeover_ended", session); n != 1 {
-			t.Errorf("%d end(s) audited, want 1", n)
-		}
+		b.endedOnce(t, session)
 	})
 }

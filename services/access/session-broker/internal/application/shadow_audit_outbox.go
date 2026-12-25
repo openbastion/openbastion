@@ -15,7 +15,8 @@ const (
 	shadowAuditOutboxPassTimeout = 25 * time.Second
 )
 
-// ShadowAuditOutboxDispatcher delivers post-transition Shadow audit obligations at least once.
+// ShadowAuditOutboxDispatcher delivers at least once the audit owed after a transition: the end of an
+// observation (ADR-0205) and the end of a takeover (ADR-0206), which share session_shadow_audit_outbox.
 // State mutation and enqueue are one PostgreSQL transaction; the network call happens only after
 // the lease transaction has committed, so Audit Service latency never holds session row locks.
 type ShadowAuditOutboxDispatcher struct {

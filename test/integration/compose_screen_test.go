@@ -285,11 +285,12 @@ echo "head-own-after $(s3 -I https://seaweedfs:8333/openbastion-recordings)"
 		writeScreen(t, conn, inputKey(0x62, true))
 		writeScreen(t, conn, inputKey(0x62, false))
 		b.reached(t, "the operator", 0x62)
-		for _, action := range []string{"session.takeover_requested", "session.takeover_started", "session.takeover_ended"} {
+		for _, action := range []string{"session.takeover_requested", "session.takeover_started"} {
 			if n := b.audited(t, action, session); n != 1 {
 				t.Errorf("%s: %d event(s), want 1", action, n)
 			}
 		}
+		b.endedOnce(t, session)
 	})
 
 	target.change()

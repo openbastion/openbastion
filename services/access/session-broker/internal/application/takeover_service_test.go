@@ -21,6 +21,7 @@ type takeoverRepositoryStub struct {
 	startErr error
 	endErr   error
 	due      []*domain.TakeoverRequest
+	owed     []domain.ShadowAuditOutboxEvent // what the journal is owed, in the same transaction
 }
 
 func (r *takeoverRepositoryStub) GetTakeoverRequest(_ context.Context, sessionID, requestID string) (*domain.TakeoverRequest, error) {
@@ -59,17 +60,18 @@ func (r *takeoverRepositoryStub) StartTakeover(_ context.Context, _, _, leaseID 
 	r.started = true
 	return true, nil
 }
-func (r *takeoverRepositoryStub) EndTakeover(_ context.Context, _, _, status, reason string, at time.Time) (domain.TakeoverEndResult, bool, error) {
+func (r *takeoverRepositoryStub) EndTakeover(_ context.Context, _, _ string, end domain.TakeoverEnd) (domain.TakeoverEndResult, bool, error) {
 	if r.endErr != nil {
 		return domain.TakeoverEndResult{}, false, r.endErr
 	}
 	if r.request == nil {
 		return domain.TakeoverEndResult{}, false, domain.ErrNotFound
 	}
-	if err := r.request.End(status, reason, domain.TakeoverEndResult{}, at); err != nil {
+	if err := r.request.End(end.Status, end.ReasonCode, domain.TakeoverEndResult{}, end.At); err != nil {
 		return domain.TakeoverEndResult{}, false, err
 	}
 	r.ended = true
+	r.owed = append(r.owed, r.request.EndedEvent(end))
 	return domain.TakeoverEndResult{}, true, nil
 }
 
@@ -203,13 +205,16 @@ func TestTakeoverService_RestoreRequiresProxyConfirmation(t *testing.T) {
 	if _, err := svc.Restore(context.Background(), "requester", "sess-takeover", request.ID); err == nil {
 		t.Fatal("restore succeeded without proxy confirmation")
 	}
-	if repo.ended || len(audit.events) != 0 {
+	if repo.ended || len(repo.owed) != 0 || len(audit.events) != 0 {
 		t.Fatalf("unconfirmed restoration was committed: repo=%+v audit=%v", repo, audit.events)
 	}
 	proxy.confirm = true
 	changed, err := svc.Restore(context.Background(), "requester", "sess-takeover", request.ID)
 	if err != nil || !changed || !repo.ended || !proxy.revoked {
 		t.Fatalf("confirmed restoration failed: changed=%v err=%v repo=%+v", changed, err, repo)
+	}
+	if len(repo.owed) != 1 || repo.owed[0].ActorID != "requester" || repo.owed[0].Details["reason_code"] != "requester_restore" || repo.owed[0].Details["proxy_confirmed"] != "true" {
+		t.Fatalf("the journal is owed %+v", repo.owed)
 	}
 }
 
@@ -235,8 +240,8 @@ func TestTakeoverService_EndFromProxyRequiresMatchingActiveLease(t *testing.T) {
 	if err != nil || !changed || repo.request.Status != domain.TakeoverRevoked || !repo.ended {
 		t.Fatalf("changed=%v err=%v status=%s repo=%+v", changed, err, repo.request.Status, repo)
 	}
-	if len(audit.events) != 1 || audit.events[0] != "session.takeover_ended" {
-		t.Fatalf("audit events=%v", audit.events)
+	if len(audit.events) != 0 || len(repo.owed) != 1 || repo.owed[0].Action != "session.takeover_ended" || repo.owed[0].ActorID != "system:rdp-vnc-proxy" {
+		t.Fatalf("written=%v owed=%+v", audit.events, repo.owed)
 	}
 }
 
@@ -285,10 +290,10 @@ func TestTakeoverService_ALostProxyDoesNotLeaveATakeoverActive(t *testing.T) {
 			if c.want == domain.TakeoverActive {
 				return
 			}
-			if repo.request.EndReasonCode != "proxy_lost" || len(audit.events) != 1 {
-				t.Fatalf("reason %q, events %v", repo.request.EndReasonCode, audit.events)
+			if repo.request.EndReasonCode != "proxy_lost" || len(repo.owed) != 1 {
+				t.Fatalf("reason %q, owed %+v", repo.request.EndReasonCode, repo.owed)
 			}
-			if got := audit.details["session.takeover_ended"]["proxy_confirmed"]; got != "false" {
+			if got := repo.owed[0].Details["proxy_confirmed"]; got != "false" {
 				t.Fatalf("the audit says the proxy confirmed: %q", got)
 			}
 		})
@@ -395,7 +400,7 @@ type dueTakeovers struct {
 	requests []*domain.TakeoverRequest
 	broken   string
 	listErr  error
-	ended    []string
+	ended    []domain.TakeoverEnd
 }
 
 func (r *dueTakeovers) ListDueTakeovers(context.Context, time.Time, int) ([]*domain.TakeoverRequest, error) {
@@ -411,11 +416,11 @@ func (r *dueTakeovers) GetTakeoverRequest(_ context.Context, _, requestID string
 	return nil, domain.ErrNotFound
 }
 
-func (r *dueTakeovers) EndTakeover(_ context.Context, _, requestID, _, _ string, _ time.Time) (domain.TakeoverEndResult, bool, error) {
+func (r *dueTakeovers) EndTakeover(_ context.Context, _, requestID string, end domain.TakeoverEnd) (domain.TakeoverEndResult, bool, error) {
 	if requestID == r.broken {
 		return domain.TakeoverEndResult{}, false, errors.New("row locked")
 	}
-	r.ended = append(r.ended, requestID)
+	r.ended = append(r.ended, end)
 	return domain.TakeoverEndResult{}, true, nil
 }
 
@@ -441,8 +446,10 @@ func TestTakeoverService_OneFailureKeepsNoOtherTakeoverOpen(t *testing.T) {
 			t.Errorf("the error does not say %q: %v", want, err)
 		}
 	}
-	if got := audit.details["session.takeover_ended"]["proxy_confirmed"]; got != "true" {
-		t.Errorf("a takeover the proxy confirmed is audited proxy_confirmed=%q", got)
+	for _, end := range repo.ended {
+		if !end.ProxyConfirmed {
+			t.Errorf("a takeover the proxy confirmed is ended as if it had not: %+v", end)
+		}
 	}
 }
 
