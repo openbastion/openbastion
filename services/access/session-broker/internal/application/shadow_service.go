@@ -310,7 +310,8 @@ func (s *ShadowService) Current(ctx context.Context, actorID, sessionID string) 
 
 // AcknowledgeNotification is called by the requester after the persistent User Portal
 // banner is rendered. It is not consent: policy explicitly permits notification-only mode.
-// The acknowledgement is audited before the signed request projection becomes actionable.
+// The journal is owed the acknowledgement by the transaction that makes the request actionable, and
+// StartObservation opens nothing until the journal holds it.
 func (s *ShadowService) AcknowledgeNotification(ctx context.Context, actorID, sessionID, requestID string) (bool, error) {
 	if actorID == "" || sessionID == "" || requestID == "" || s.sessions == nil || s.shadow == nil || s.policy == nil || s.audit == nil {
 		return false, domain.ErrForbidden
@@ -347,9 +348,6 @@ func (s *ShadowService) AcknowledgeNotification(ctx context.Context, actorID, se
 	}
 	if !policy.Enabled || policy.ConsentRequired {
 		return false, domain.ErrShadowDisabled
-	}
-	if err := s.audit.EmitEventWithDetails(ctx, actorID, "session.shadow_notification_acknowledged", "session", sessionID, map[string]string{"protocol": request.Protocol, "shadow_request_id": request.ID, "delivery": "portal_banner_rendered"}, true); err != nil {
-		return false, fmt.Errorf("%w: auditing Shadow notification acknowledgement: %v", domain.ErrUnavailable, err)
 	}
 	return s.shadow.MarkShadowNotificationDelivered(ctx, sessionID, requestID, s.now().UTC())
 }
@@ -396,6 +394,9 @@ func (s *ShadowService) StartObservation(ctx context.Context, actorID string, ac
 	now := s.now().UTC()
 	if !now.Before(request.ExpiresAt) {
 		return ShadowAttachCapability{}, domain.ErrConflict
+	}
+	if err := settleAudit(ctx, s.shadow, s.audit, s.now, sessionID); err != nil {
+		return ShadowAttachCapability{}, err
 	}
 	reserved, err := s.shadow.ReserveShadowBudget(ctx, sessionID, request.ID, request.DurationMinutes*60, now)
 	if err != nil {
@@ -708,8 +709,9 @@ func (s *ShadowService) RunExpiry(ctx context.Context) {
 	}
 }
 
-// Decide is requester-only and uses the repository's atomic compare-and-swap. The audit
-// acknowledgement precedes the state transition; a racing/duplicate decision cannot win twice.
+// Decide is requester-only and uses the repository's atomic compare-and-swap: a racing or duplicate
+// decision cannot win twice. The same transaction owes the journal the one that counts;
+// StartObservation opens nothing until the journal holds it.
 func (s *ShadowService) Decide(ctx context.Context, actorID, sessionID, requestID, decision string) (bool, error) {
 	if actorID == "" || sessionID == "" || requestID == "" {
 		return false, domain.ErrForbidden
@@ -726,10 +728,6 @@ func (s *ShadowService) Decide(ctx context.Context, actorID, sessionID, requestI
 	}
 	if decision != domain.ShadowDecisionApprove && decision != domain.ShadowDecisionReject {
 		return false, domain.ErrInvalidShadowRequest
-	}
-	if err := s.audit.EmitEventWithDetails(ctx, actorID, "session.shadow_decision", "session", sessionID,
-		map[string]string{"protocol": request.Protocol, "shadow_request_id": requestID, "decision": decision}, true); err != nil {
-		return false, fmt.Errorf("%w: auditing Shadow decision: %v", domain.ErrUnavailable, err)
 	}
 	return s.shadow.DecideShadowRequest(ctx, sessionID, requestID, actorID, decision, s.now().UTC())
 }

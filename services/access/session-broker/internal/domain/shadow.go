@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
 	"time"
 	"unicode"
@@ -167,6 +168,16 @@ func (r *ShadowRequest) Decide(requesterID, decision string, at time.Time) error
 	r.DecidedAt = &t
 	r.Revision++
 	return nil
+}
+
+// AnsweredEvent is TakeoverRequest.AnsweredEvent for an observation.
+func (r ShadowRequest) AnsweredEvent(action string, answer map[string]string) ShadowAuditOutboxEvent {
+	details := map[string]string{"protocol": r.Protocol, "shadow_request_id": r.ID}
+	maps.Copy(details, answer)
+	return ShadowAuditOutboxEvent{
+		ID: "shadow-answered:" + r.ID, ActorID: r.RequesterUserID, Action: action,
+		ResourceType: "session", ResourceID: r.SessionID, Success: true, Details: details,
+	}
 }
 
 // NotificationDelivered authorizes notification-only mode only after the proxy acknowledges that

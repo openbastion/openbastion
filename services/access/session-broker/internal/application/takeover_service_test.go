@@ -15,13 +15,13 @@ import (
 
 type takeoverRepositoryStub struct {
 	domain.TakeoverRepository
-	request  *domain.TakeoverRequest
-	started  bool
-	ended    bool
-	startErr error
-	endErr   error
-	due      []*domain.TakeoverRequest
-	owed     []domain.ShadowAuditOutboxEvent // what the journal is owed, in the same transaction
+	request   *domain.TakeoverRequest
+	started   bool
+	ended     bool
+	startErr  error
+	endErr    error
+	due       []*domain.TakeoverRequest
+	owedAudit // what the journal is owed, in the same transaction
 }
 
 func (r *takeoverRepositoryStub) GetTakeoverRequest(_ context.Context, sessionID, requestID string) (*domain.TakeoverRequest, error) {
@@ -45,6 +45,7 @@ func (r *takeoverRepositoryStub) MarkTakeoverNotificationDelivered(_ context.Con
 	if err := r.request.NotificationDelivered(at); err != nil {
 		return false, err
 	}
+	r.owed = append(r.owed, r.request.AnsweredEvent("session.takeover_notification_acknowledged", nil))
 	return true, nil
 }
 func (r *takeoverRepositoryStub) StartTakeover(_ context.Context, _, _, leaseID string, deadline, at time.Time) (bool, error) {

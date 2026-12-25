@@ -293,6 +293,10 @@ func (s *PostgresStore) DecideTakeoverRequest(ctx context.Context, sessionID, re
 	if err := s.writeTakeoverState(ctx, tx, sess, request); err != nil {
 		return false, err
 	}
+	event := request.AnsweredEvent("session.takeover_decided", map[string]string{"decision": decision})
+	if err := insertShadowAuditOutbox(ctx, tx, event, at.UTC()); err != nil {
+		return false, err
+	}
 	if err := tx.Commit(); err != nil {
 		return false, err
 	}
@@ -340,6 +344,10 @@ func (s *PostgresStore) MarkTakeoverNotificationDelivered(ctx context.Context, s
 		return false, err
 	}
 	if err := s.writeTakeoverState(ctx, tx, sess, request); err != nil {
+		return false, err
+	}
+	event := request.AnsweredEvent("session.takeover_notification_acknowledged", map[string]string{"delivery": "persistent_portal_banner"})
+	if err := insertShadowAuditOutbox(ctx, tx, event, at.UTC()); err != nil {
 		return false, err
 	}
 	if err := tx.Commit(); err != nil {

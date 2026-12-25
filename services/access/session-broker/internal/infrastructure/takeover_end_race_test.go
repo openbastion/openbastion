@@ -145,14 +145,16 @@ func endBrokerOn(store *infrastructure.PostgresStore, takeovers domain.TakeoverR
 		application.NewShadowAuditOutboxDispatcher(store, store, audit).WithClock(now)}
 }
 
-// activeTakeover is a takeover of an open session, active until a minute after now.
-func activeTakeover(t *testing.T, store *infrastructure.PostgresStore, now time.Time) *domain.TakeoverRequest {
+// activeTakeover is a takeover of an open session, active until a minute after now. The journal holds its
+// approval already, as it does when a service starts one.
+func activeTakeover(t *testing.T, db *sql.DB, store *infrastructure.PostgresStore, now time.Time) *domain.TakeoverRequest {
 	t.Helper()
 	ctx := context.Background()
 	request := takeoverFixture(t, store, now)
 	if ok, err := store.DecideTakeoverRequest(ctx, request.SessionID, request.ID, request.RequesterUserID, domain.TakeoverDecisionApprove, now.Add(time.Millisecond)); !ok || err != nil {
 		t.Fatalf("decide: %v %v", ok, err)
 	}
+	nothingOwed(t, db)
 	if ok, err := store.StartTakeover(ctx, request.SessionID, request.ID, uniqueShadowLeaseID(t), now.Add(time.Minute), now.Add(2*time.Millisecond)); !ok || err != nil {
 		t.Fatalf("start: %v %v", ok, err)
 	}
@@ -226,7 +228,7 @@ func TestPostgresTakeoverEnd_TwoBrokersAtOnceAuditOneEnd(t *testing.T) {
 				return endBrokerOn(store, &meetingReads{TakeoverRepository: store, left: e.reads, meet: meet}, audit, proxy, now)
 			}
 			a, b := replica(c.first), replica(c.second)
-			request := activeTakeover(t, a.store, start)
+			request := activeTakeover(t, db, a.store, start)
 			if err := together(func() error { return c.first.end(a, request) }, func() error { return c.second.end(b, request) }); err != nil {
 				t.Errorf("ending it: %v", err)
 			}
@@ -261,7 +263,7 @@ func TestPostgresTakeoverEnd_ADeadBrokerOrJournalLosesNoEnd(t *testing.T) {
 	audit.patience = 0
 	audit.setDown(true)
 	dead := newEndBroker(db, audit, endingProxy{}, now)
-	request := activeTakeover(t, dead.store, start)
+	request := activeTakeover(t, db, dead.store, start)
 	if ok, err := dead.takeover.Restore(ctx, request.AdminUserID, request.SessionID, request.ID); !ok || err != nil {
 		t.Fatalf("restore: %v %v", ok, err)
 	}
@@ -296,7 +298,7 @@ func TestPostgresTakeoverEnd_NoEndWithoutItsEvent(t *testing.T) {
 	db, _ := isolatedDB(t)
 	start := time.Now().UTC()
 	broker := newEndBroker(db, newBarrierAudit(), endingProxy{}, func() time.Time { return start.Add(61 * time.Second) })
-	request := activeTakeover(t, broker.store, start)
+	request := activeTakeover(t, db, broker.store, start)
 	if _, err := db.Exec(`ALTER TABLE session_shadow_audit_outbox RENAME TO outbox_away`); err != nil {
 		t.Fatal(err)
 	}

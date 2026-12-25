@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
 	"strconv"
 	"time"
@@ -89,6 +90,17 @@ func (r TakeoverRequest) EndedEvent(end TakeoverEnd) ShadowAuditOutboxEvent {
 			"protocol": r.Protocol, "takeover_request_id": r.ID, "reason_code": end.ReasonCode,
 			"lease_id": r.LeaseID, "proxy_confirmed": strconv.FormatBool(end.ProxyConfirmed),
 		},
+	}
+}
+
+// AnsweredEvent is what the journal is owed about the requester's answer. A request is answered once,
+// by a decision or by a banner shown, so its event has one identifier.
+func (r TakeoverRequest) AnsweredEvent(action string, answer map[string]string) ShadowAuditOutboxEvent {
+	details := map[string]string{"protocol": r.Protocol, "takeover_request_id": r.ID}
+	maps.Copy(details, answer)
+	return ShadowAuditOutboxEvent{
+		ID: "takeover-answered:" + r.ID, ActorID: r.RequesterUserID, Action: action,
+		ResourceType: "session", ResourceID: r.SessionID, Success: true, Details: details,
 	}
 }
 

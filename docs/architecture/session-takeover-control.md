@@ -219,6 +219,11 @@ jamais afficher « contrôle restitué » dans ce cas.
   venu l'écrit dans les 2 secondes, ou dès que l'Audit répond de nouveau (essais espacés de 256 secondes
   au plus). Un Broker qui meurt entre l'écriture et son acquittement la fait répéter, avec le même
   `outbox_event_id`.
+- **Réponse au journal** : la transaction qui enregistre l'accord, le refus ou la bannière affichée doit
+  de même `session.takeover_decided` ou `session.takeover_notification_acknowledged`
+  (`takeover-answered:<demande>`). Avant de préparer le proxy, l'ouverture fait écrire tout ce qui est dû
+  pour la session, même ce qu'un autre Broker est en train d'écrire (5 secondes au plus), ou refuse en
+  `503` : l'accord précède toujours le début au journal. L'observation suit la même règle.
 - **Une dépendance figée** : ouverture et restitution durent 10 secondes au plus. Une ouverture
   interrompue rend son lease, même si l'appelant est parti ; si `takeover_started` était écrit, le
   journal reçoit `session.takeover_start_failed`.
@@ -252,6 +257,7 @@ Gateways, deux Brokers, deux proxies, Audit Service, Video Recorder, PostgreSQL,
 |---|---|---|
 | Deux Brokers, conflit, redémarrage, ligne falsifiée | `takeover_store_test.go` | CI et local |
 | Fin simultanée sur deux Brokers : un événement ; Broker ou Audit arrêté : aucune fin perdue | `takeover_end_race_test.go` | CI et local |
+| Deux réponses simultanées : un événement ; rien ne s'ouvre avant qu'il soit écrit | `consent_race_test.go` | CI et local |
 | VNC : modes, auteurs, rejeu, canal interdit, rafale, concurrence | `TestTakeoverFlow_VNC_AcrossTwoReplicas` | TigerVNC réel, et cible simulée |
 | Pannes d'Audit, du Recorder, d'un Broker, du proxy | `TestTakeoverFlow_VNC_OutagesEndIt` | TigerVNC réel, et cible simulée |
 | Consentement, bannière, restitution, refus | `TestTakeoverFlow_VNCInTwoBrowsers` | Chromium et TigerVNC réels |

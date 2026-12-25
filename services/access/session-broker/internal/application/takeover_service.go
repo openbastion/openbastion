@@ -227,6 +227,8 @@ func (s *TakeoverService) Request(ctx context.Context, in TakeoverRequestInput) 
 	return request, nil
 }
 
+// Decide records the requester's answer. The transaction that records it owes the journal its event;
+// StartTakeover opens nothing until the journal holds it.
 func (s *TakeoverService) Decide(ctx context.Context, actorID, sessionID, requestID, decision string) (bool, error) {
 	if actorID == "" || sessionID == "" || requestID == "" {
 		return false, domain.ErrForbidden
@@ -244,10 +246,6 @@ func (s *TakeoverService) Decide(ctx context.Context, actorID, sessionID, reques
 	}
 	if request.RequesterUserID != actorID || request.SessionID != sess.ID || request.AccountID != sess.PrivilegedAccountID {
 		return false, domain.ErrForbidden
-	}
-	if err := s.audit.EmitEventWithDetails(ctx, actorID, "session.takeover_decided", "session", sessionID,
-		map[string]string{"takeover_request_id": requestID, "decision": decision}, true); err != nil {
-		return false, fmt.Errorf("%w: auditing takeover decision: %v", domain.ErrUnavailable, err)
 	}
 	return s.takeovers.DecideTakeoverRequest(ctx, sessionID, requestID, actorID, decision, s.now().UTC())
 }
@@ -318,11 +316,6 @@ func (s *TakeoverService) AcknowledgeNotification(ctx context.Context, actorID, 
 	if policy.ConsentRequired || request.ConsentMode != domain.TakeoverConsentNotificationOnly {
 		return false, domain.ErrShadowDisabled
 	}
-	if err := s.audit.EmitEventWithDetails(ctx, actorID, "session.takeover_notification_acknowledged", "session", sessionID, map[string]string{
-		"protocol": request.Protocol, "takeover_request_id": request.ID, "delivery": "persistent_portal_banner",
-	}, true); err != nil {
-		return false, fmt.Errorf("%w: auditing takeover banner acknowledgement: %v", domain.ErrUnavailable, err)
-	}
 	return s.takeovers.MarkTakeoverNotificationDelivered(ctx, sessionID, requestID, s.now().UTC())
 }
 
@@ -360,6 +353,9 @@ func (s *TakeoverService) StartTakeover(ctx context.Context, actorID string, act
 	}
 	if request.Status != domain.TakeoverApproved || request.DecidedAt == nil || !s.now().UTC().Before(request.ExpiresAt) {
 		return TakeoverAttachCapability{}, domain.ErrConflict
+	}
+	if err := settleAudit(ctx, s.takeovers, s.audit, s.now, sessionID); err != nil {
+		return TakeoverAttachCapability{}, err
 	}
 	var raw [32]byte
 	if _, err := rand.Read(raw[:]); err != nil {
