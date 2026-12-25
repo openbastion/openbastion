@@ -33,6 +33,7 @@ type shadowRepositoryStub struct {
 	released   bool
 	activeRefs []domain.ShadowLeaseRef
 	requests   map[string]*domain.ShadowRequest
+	owedAudit
 }
 
 func (s *shadowRepositoryStub) CreateShadowRequest(_ context.Context, request *domain.ShadowRequest) error {
@@ -78,6 +79,7 @@ func (s *shadowRepositoryStub) MarkShadowNotificationDelivered(_ context.Context
 	if err := s.current.NotificationDelivered(at); err != nil {
 		return false, err
 	}
+	s.owed = append(s.owed, s.current.AnsweredEvent("session.shadow_notification_acknowledged", nil))
 	return true, nil
 }
 
@@ -391,7 +393,6 @@ func TestShadowService_AuditFailureIsFailClosed(t *testing.T) {
 
 type shadowEndRepositoryStub struct {
 	*shadowRepositoryStub
-	domain.ShadowAuditOutboxRepository
 	actorID, terminalStatus, reasonCode string
 }
 

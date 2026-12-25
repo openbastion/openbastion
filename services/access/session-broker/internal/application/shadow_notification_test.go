@@ -30,8 +30,8 @@ func TestShadowService_NotificationOnlyRequiresRequesterAcknowledgementAndAudits
 	if err != nil || !changed {
 		t.Fatalf("requester ack changed=%v err=%v", changed, err)
 	}
-	if repo.current.Status != domain.ShadowApproved || repo.current.DecidedAt == nil || len(audit.events) != 1 || audit.events[0] != "session.shadow_notification_acknowledged" {
-		t.Fatalf("notification not durably approved: request=%+v audit=%v", repo.current, audit.events)
+	if repo.current.Status != domain.ShadowApproved || repo.current.DecidedAt == nil || len(audit.events) != 0 || len(repo.owed) != 1 || repo.owed[0].ActorID != "requester" {
+		t.Fatalf("notification not durably approved: request=%+v owed=%+v", repo.current, repo.owed)
 	}
 	changed, err = svc.AcknowledgeNotification(ctx, "requester", "sess-notify", repo.current.ID)
 	if err != nil || changed {
@@ -42,6 +42,9 @@ func TestShadowService_NotificationOnlyRequiresRequesterAcknowledgementAndAudits
 	capability, err := svc.StartObservation(ctx, "observer", []string{"auditor"}, "sess-notify")
 	if err != nil || capability.ProxyTicket != "notification-proxy-ticket" || proxy.establishCalls != 1 {
 		t.Fatalf("notification-only start before/after banner ack failed: capability=%+v proxy=%+v err=%v", capability, proxy, err)
+	}
+	if len(audit.events) != 2 || audit.events[0] != "session.shadow_notification_acknowledged" || audit.events[1] != "session.shadow_started" {
+		t.Fatalf("audited %v, want the banner before the start", audit.events)
 	}
 }
 

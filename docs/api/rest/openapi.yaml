@@ -2541,6 +2541,9 @@ paths:
       tags: [sessions]
       operationId: decideSessionTakeoverRequest
       summary: Consentement ou refus explicite du demandeur
+      description: >
+        Une seule réponse compte et une seule est écrite au journal. La prise en main ne
+        s'ouvre qu'une fois la réponse écrite par l'Audit, sinon l'ouverture répond 503.
       responses:
         "200": { description: Décision enregistrée }
         "400": { description: Décision invalide }
@@ -2802,9 +2805,10 @@ paths:
       description: >
         Seul le demandeur de la session peut décider ; son identité est celle du JWT
         vérifié par la Gateway, jamais un champ du corps. Transition atomique à usage
-        unique. L'audit signé de la décision est acquitté avant toute émission de
-        capacité d'attachement. Une décision tardive, rejouée ou après fin de session
-        est refusée. Le consentement n'est pas demandé en mode notification seule,
+        unique, qui doit son événement au journal : une seule décision compte, une
+        seule est écrite. L'audit signé de la décision est acquitté avant toute
+        émission de capacité d'attachement, sinon l'attachement répond 503. Une décision
+        tardive, rejouée ou après fin de session est refusée. Le consentement n'est pas demandé en mode notification seule,
         explicitement autorisé par la politique du compte.
       requestBody:
         required: true
@@ -2831,7 +2835,7 @@ paths:
         "403": { description: Seul le demandeur de la session peut décider }
         "404": { description: Demande inconnue }
         "409": { description: Demande déjà décidée, expirée ou session terminée }
-        "503": { description: Audit ou Broker indisponible ; transition non appliquée }
+        "503": { description: Stockage ou Broker indisponible ; transition non appliquée }
 
   /sessions/{sessionId}/shadow-requests/{requestId}/end:
     parameters:

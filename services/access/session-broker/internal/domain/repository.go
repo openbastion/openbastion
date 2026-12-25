@@ -173,6 +173,9 @@ type ShadowRepository interface {
 	CreateShadowRequest(ctx context.Context, request *ShadowRequest) error
 	GetShadowRequest(ctx context.Context, sessionID, requestID string) (*ShadowRequest, *ShadowBudget, error)
 	CurrentShadowRequest(ctx context.Context, sessionID string) (*ShadowRequest, *ShadowBudget, error)
+	// DecideShadowRequest and MarkShadowNotificationDelivered owe the journal their event in the
+	// transaction that records the answer: of several answers one counts, and one event is owed. The
+	// banner shown again is false, without an error.
 	DecideShadowRequest(ctx context.Context, sessionID, requestID, requesterID, decision string, at time.Time) (bool, error)
 	MarkShadowNotificationDelivered(ctx context.Context, sessionID, requestID string, at time.Time) (bool, error)
 	ReserveShadowBudget(ctx context.Context, sessionID, requestID string, seconds int, at time.Time) (*ShadowBudget, error)
@@ -188,6 +191,7 @@ type TakeoverRepository interface {
 	CreateTakeoverRequest(ctx context.Context, request *TakeoverRequest) error
 	GetTakeoverRequest(ctx context.Context, sessionID, requestID string) (*TakeoverRequest, error)
 	CurrentTakeoverRequest(ctx context.Context, sessionID string) (*TakeoverRequest, error)
+	// DecideTakeoverRequest and MarkTakeoverNotificationDelivered: as for an observation, above.
 	DecideTakeoverRequest(ctx context.Context, sessionID, requestID, requesterID, decision string, at time.Time) (bool, error)
 	MarkTakeoverNotificationDelivered(ctx context.Context, sessionID, requestID string, at time.Time) (bool, error)
 	StartTakeover(ctx context.Context, sessionID, requestID, leaseID string, takeoverDeadline, at time.Time) (bool, error)
@@ -255,6 +259,9 @@ type ShadowAuditOutboxRepository interface {
 	EndShadowObservationWithAudit(ctx context.Context, sessionID, requestID, actorID, terminalStatus, reasonCode string, at time.Time, eventID string) (ShadowEndResult, bool, error)
 	ListDueShadowObservations(ctx context.Context, now time.Time, limit int) ([]ShadowObservationRef, error)
 	ClaimShadowAuditEvents(ctx context.Context, now time.Time, lease time.Duration, limit int) ([]ShadowAuditOutboxEvent, error)
+	// ClaimSessionAuditEvents leases what is owed about one session, due or not, in the order it was
+	// owed, and says how many more another Broker is writing now.
+	ClaimSessionAuditEvents(ctx context.Context, sessionID string, now time.Time, lease time.Duration) (claimed []ShadowAuditOutboxEvent, elsewhere int, err error)
 	CompleteShadowAuditEvent(ctx context.Context, eventID, leaseToken string) error
 	RetryShadowAuditEvent(ctx context.Context, eventID, leaseToken string, dueAt time.Time) error
 }
