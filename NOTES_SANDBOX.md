@@ -8372,3 +8372,10 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Prouvé** : `write_during_transition_test.go`. Ancien code : 7 scénarios sur 7 échouent, cinq fois de suite ; corrigé, 20 passages sur 20 avec `-race`. Une ancienne ligne remise en place, puis changée à l'identique ou autrement, reste refusée. 16 mutations, 16 tuées (une survivait : un scénario ajouté). Après la correction trouvée par la CI : 40 passages sur 40 avec `-race`, sur 1 et 4 cœurs, puis 96 sur 96 des essais concurrents avec 12 exécutions simultanées sur 4 cœurs. Sur vrais processus : prise en main sur deux réplicas, observation VNC (cible simulée), retour en arrière refusé, break-glass.
 - **Compatibilité** : contrat interne étendu d'un champ. Un Broker ancien l'ignore et refuse comme avant ; face à un Audit Service ancien, un Broker nouveau refuse la révision dépassée comme avant.
 - **Limites** : deux changements écrits pendant que l'Audit est arrêté laissent toujours la ligne deux révisions en avance, donc refusée. Une attestation déjà archivée n'est plus reconnue. Non rejoué ici : TigerVNC réel, RDP et Compose.
+
+## 25 décembre 2026 — ADR-0234 rédigé : une session changée pendant une panne de l'Audit
+
+- **Mesuré**, Broker et Audit Service réels sur PostgreSQL, Vault simulé : cinq sessions actives expirées pendant l'arrêt de l'Audit, cinq refusées (`500`) dix secondes après son retour ; la session témoin, expirée Audit en marche, est lisible. L'expiration puis la notification au Vault font deux révisions non attestées.
+- **Correction de la section précédente** : le cas y paraissait rare. Une simple expiration pendant une panne suffit.
+- **Proposé, pas codé** : un journal signé des révisions non attestées, dans la base du Broker ; l'Audit Service ne change pas. ADR-0234 attend l'accord du propriétaire.
+- **Livré avec l'ADR** : la limite dans `known-limitations.md`, et le guide de dépannage, qui faisait prendre ce cas pour un incident de sécurité.
