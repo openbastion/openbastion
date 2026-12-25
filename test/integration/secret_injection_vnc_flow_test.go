@@ -36,7 +36,7 @@ func testScreenVaultSecretInjection(t *testing.T, gatewayURL, authnURL string, a
 	}
 	sessionID := jsonField(t, raw, "id")
 	attach := api.in(t).connect(token, sessionID)
-	conn := dialScreen(t, gatewayURL, attach.path, attach.cookie)
+	conn := dialScreen(t, gatewayURL, attach)
 	defer conn.Close(websocket.StatusNormalClosure, "")
 	if hello := readScreen(t, conn); hello.kind != 2 || hello.helloSession != sessionID {
 		t.Fatalf("screen did not become active: %+v", hello)

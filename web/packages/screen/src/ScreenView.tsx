@@ -152,14 +152,18 @@ type Phase = { name: "connecting" } | { name: "live"; expiresAt?: Date } | { nam
 
 // The screen of a graphical session: a canvas that shows exactly the PNG frames the Video Recorder
 // has acknowledged, and the keyboard and the pointer sent back as bounded events (ADR-0071 §4, §6).
-// Nothing typed is kept, logged or shown. The attach is single use: a lost connection does not come
+// Nothing typed is kept, logged or shown. The ticket is single use: a lost connection does not come
 // back on its own, the person asks for a new one (onReconnect, another POST /connect). The screen
-// knows no route but the attach it is given, holds no token and stores nothing (ADR-0162 §2).
-export function ScreenView({ attach, ticket, text, onReconnect, onClose, renderPaste, deps = browserDeps, hud, active = true, onPhaseChange }: {
+// knows no route but the attach it is given, holds no token and stores nothing (ADR-0162 §2): the
+// page asks the Gateway for the ticket, and the screen only says it as its first message (ADR-0201).
+export function ScreenView({ attach, ticket, requestTicket, text, onReconnect, onClose, renderPaste, deps = browserDeps, hud, active = true, onPhaseChange }: {
   attach: string;
   // Optional one-use application ticket for privileged/observer attachments. The proxy ticket
   // never reaches this component; Gateway consumes this opaque ticket before dialing upstream.
   ticket?: string;
+  // The one-use ticket of a session's own screen (ADR-0201), asked for just before the socket opens
+  // and said as its first message: it is held in the socket's handler only, never in a state.
+  requestTicket?: () => Promise<string>;
   text: ScreenText;
   onReconnect: () => void;
   onClose?: () => void;
@@ -175,6 +179,8 @@ export function ScreenView({ attach, ticket, text, onReconnect, onClose, renderP
   words.current = text;
   const phaseChange = useRef(onPhaseChange);
   phaseChange.current = onPhaseChange;
+  const askTicket = useRef(requestTicket);
+  askTicket.current = requestTicket;
   const canvas = useRef<HTMLCanvasElement>(null);
   const area = useRef<HTMLDivElement>(null);
   const hudElement = useRef<HTMLDivElement>(null);
@@ -231,158 +237,183 @@ export function ScreenView({ attach, ticket, text, onReconnect, onClose, renderP
       phaseChange.current?.("ended");
       return;
     }
-    const ws = deps.open(url, SUBPROTOCOL);
-    ws.binaryType = "arraybuffer";
-    socket.current = ws;
-    if (ticket) {
-      ws.onopen = () => {
-        if (ws.readyState === 1) ws.send(JSON.stringify({ ticket }));
-      };
-    }
-    let ended = false;
-    let lastReceived = 0n;
-    let receivedFrames = 0;
-    let receivedBytes = 0;
-    let lastMetricsPublishedAt = 0;
-    let lastMetricsSize = "";
-    setScreenMetrics({ width: 0, height: 0, frames: 0, bytes: 0 });
-    // The size of the screen the last key frame set, and that key frame's sequence: a partial frame
-    // applies to the frame just before it, on that screen, and to nothing else (ADR-0092 §1).
-    let screen: { width: number; height: number } | null = null;
-    let latestKey = 0n;
-    // Frames are painted one after the other, in order: a partial frame changes the screen the
-    // frames before it made. What came before the latest key frame is not painted: that key frame
-    // replaces it whole.
-    let painting: Promise<void> = Promise.resolve();
-    const finish = (message: string) => {
-      if (ended) return;
-      ended = true;
-      if (canvas.current && document.pointerLockElement === canvas.current) document.exitPointerLock?.();
-      relativePointerActive.current = false;
-      setRelativePointerLocked(false);
-      socket.current = null;
-      setPhase({ name: "ended", message });
-      phaseChange.current?.("ended");
-      ws.close();
-    };
-    ws.onmessage = (event) => {
-      if (ended) return;
-      let message;
-      try {
-        message = decodeScreenMessage(event.data as ArrayBuffer);
-      } catch {
-        finish(words.current.unreadable);
-        return;
+    // Opens the socket and says its first message; what it gives back closes the screen.
+    const start = (first?: string): (() => void) => {
+      const ws = deps.open(url, SUBPROTOCOL);
+      ws.binaryType = "arraybuffer";
+      socket.current = ws;
+      if (first !== undefined) {
+        ws.onopen = () => {
+          if (ws.readyState === 1) ws.send(first);
+        };
       }
-      if (message.type === "hello") {
-        protocol.current = message.protocol;
-        setIsRDP(message.protocol === "rdp");
-        setPointerDrawn(message.pointerDrawn);
-        setResizable(message.resizable);
-        setClipboardTo(message.clipboardToTarget);
-        setClipboardFrom(message.clipboardFromTarget);
-        setPaste(message.pasteKey ? { sessionId: message.sessionId, protocol: message.protocol, key: message.pasteKey } : null);
-        setPhase({ name: "live", expiresAt: message.expiresAt });
-        phaseChange.current?.("live");
-      } else if (message.type === "end") {
-        finish(words.current.end(message.text));
-      } else {
-        // Strictly increasing. Key frames may come with gaps (the proxy replaces what a slow page
-        // has not taken yet); a partial frame never: it follows the frame before it, on its screen.
-        if (message.sequence <= lastReceived) {
+      let ended = false;
+      let lastReceived = 0n;
+      let receivedFrames = 0;
+      let receivedBytes = 0;
+      let lastMetricsPublishedAt = 0;
+      let lastMetricsSize = "";
+      setScreenMetrics({ width: 0, height: 0, frames: 0, bytes: 0 });
+      // The size of the screen the last key frame set, and that key frame's sequence: a partial frame
+      // applies to the frame just before it, on that screen, and to nothing else (ADR-0092 §1).
+      let screen: { width: number; height: number } | null = null;
+      let latestKey = 0n;
+      // Frames are painted one after the other, in order: a partial frame changes the screen the
+      // frames before it made. What came before the latest key frame is not painted: that key frame
+      // replaces it whole.
+      let painting: Promise<void> = Promise.resolve();
+      const finish = (message: string) => {
+        if (ended) return;
+        ended = true;
+        if (canvas.current && document.pointerLockElement === canvas.current) document.exitPointerLock?.();
+        relativePointerActive.current = false;
+        setRelativePointerLocked(false);
+        socket.current = null;
+        setPhase({ name: "ended", message });
+        phaseChange.current?.("ended");
+        ws.close();
+      };
+      ws.onmessage = (event) => {
+        if (ended) return;
+        let message;
+        try {
+          message = decodeScreenMessage(event.data as ArrayBuffer);
+        } catch {
           finish(words.current.unreadable);
           return;
         }
-        // A clipboard text (ADR-0096) takes its place in the sequence and leaves the screen as it
-        // was: a partial frame after it still applies to that screen. Shown in increment 4.
-        if (message.type === "clipboard") {
-          lastReceived = message.sequence;
-          const entry = { sequence: message.sequence, direction: message.direction, text: message.text };
-          setClipboardEntries((entries) => [entry, ...entries].slice(0, CLIPBOARD_HISTORY));
-          return;
-        }
-        if (message.type === "delta") {
-          if (!screen || message.sequence !== lastReceived + 1n || message.width !== screen.width || message.height !== screen.height) {
+        if (message.type === "hello") {
+          protocol.current = message.protocol;
+          setIsRDP(message.protocol === "rdp");
+          setPointerDrawn(message.pointerDrawn);
+          setResizable(message.resizable);
+          setClipboardTo(message.clipboardToTarget);
+          setClipboardFrom(message.clipboardFromTarget);
+          setPaste(message.pasteKey ? { sessionId: message.sessionId, protocol: message.protocol, key: message.pasteKey } : null);
+          setPhase({ name: "live", expiresAt: message.expiresAt });
+          phaseChange.current?.("live");
+        } else if (message.type === "end") {
+          finish(words.current.end(message.text));
+        } else {
+          // Strictly increasing. Key frames may come with gaps (the proxy replaces what a slow page
+          // has not taken yet); a partial frame never: it follows the frame before it, on its screen.
+          if (message.sequence <= lastReceived) {
             finish(words.current.unreadable);
             return;
           }
-        } else {
-          screen = { width: message.width, height: message.height };
-          latestKey = message.sequence;
-        }
-        lastReceived = message.sequence;
-        // Count only accepted screen-image messages (key frames and deltas), not HELLO, END,
-        // clipboard or client input. The byte count is the exact WebSocket message size observed
-        // by this browser, including the screen protocol header; it is not a network-interface
-        // or transport-overhead measurement.
-        receivedFrames += 1;
-        receivedBytes += (event.data as ArrayBuffer).byteLength;
-        const metricsSize = `${message.width}x${message.height}`;
-        const now = Date.now();
-        if (lastMetricsSize !== metricsSize || now - lastMetricsPublishedAt >= 1_000) {
-          setScreenMetrics({ width: message.width, height: message.height, frames: receivedFrames, bytes: receivedBytes });
-          lastMetricsPublishedAt = now;
-          lastMetricsSize = metricsSize;
-        }
-        const received = message;
-        painting = painting.then(async () => {
-          if (ended || received.sequence < latestKey) return;
-          if (received.type === "frame") {
-            const image = await deps.decode(received.png);
-            if (ended || received.sequence < latestKey || !canvas.current) {
-              image.close();
+          // A clipboard text (ADR-0096) takes its place in the sequence and leaves the screen as it
+          // was: a partial frame after it still applies to that screen. Shown in increment 4.
+          if (message.type === "clipboard") {
+            lastReceived = message.sequence;
+            const entry = { sequence: message.sequence, direction: message.direction, text: message.text };
+            setClipboardEntries((entries) => [entry, ...entries].slice(0, CLIPBOARD_HISTORY));
+            return;
+          }
+          if (message.type === "delta") {
+            if (!screen || message.sequence !== lastReceived + 1n || message.width !== screen.width || message.height !== screen.height) {
+              finish(words.current.unreadable);
               return;
             }
-            deps.draw(canvas.current, image, received.width, received.height);
-            image.close();
           } else {
-            const images = await Promise.all(received.rects.map((rect) => deps.decode(rect.png)));
-            try {
-              if (images.some((image, i) => image.width !== received.rects[i].width || image.height !== received.rects[i].height)) {
-                throw new Error("a rectangle of another size than announced");
-              }
-              if (ended || received.sequence < latestKey || !canvas.current) return;
-              received.rects.forEach((rect, i) => deps.patch(canvas.current as HTMLCanvasElement, images[i], rect.x, rect.y));
-            } finally {
-              images.forEach((image) => image.close());
-            }
+            screen = { width: message.width, height: message.height };
+            latestKey = message.sequence;
           }
-          frame.current = { width: received.width, height: received.height };
-          setHasFrame(true);
-        }).catch(() => finish(words.current.unreadable));
-      }
-    };
-    const onPointerLockChange = () => {
-      const locked = document.pointerLockElement === canvas.current;
-      setRelativePointerLocked(locked);
-      if (locked) {
-        relativePointerActive.current = true;
-        buttons.current = 0;
-      } else if (relativePointerActive.current) {
-        relativePointerActive.current = false;
-        buttons.current = 0;
-        pendingMove.current = null;
+          lastReceived = message.sequence;
+          // Count only accepted screen-image messages (key frames and deltas), not HELLO, END,
+          // clipboard or client input. The byte count is the exact WebSocket message size observed
+          // by this browser, including the screen protocol header; it is not a network-interface
+          // or transport-overhead measurement.
+          receivedFrames += 1;
+          receivedBytes += (event.data as ArrayBuffer).byteLength;
+          const metricsSize = `${message.width}x${message.height}`;
+          const now = Date.now();
+          if (lastMetricsSize !== metricsSize || now - lastMetricsPublishedAt >= 1_000) {
+            setScreenMetrics({ width: message.width, height: message.height, frames: receivedFrames, bytes: receivedBytes });
+            lastMetricsPublishedAt = now;
+            lastMetricsSize = metricsSize;
+          }
+          const received = message;
+          painting = painting.then(async () => {
+            if (ended || received.sequence < latestKey) return;
+            if (received.type === "frame") {
+              const image = await deps.decode(received.png);
+              if (ended || received.sequence < latestKey || !canvas.current) {
+                image.close();
+                return;
+              }
+              deps.draw(canvas.current, image, received.width, received.height);
+              image.close();
+            } else {
+              const images = await Promise.all(received.rects.map((rect) => deps.decode(rect.png)));
+              try {
+                if (images.some((image, i) => image.width !== received.rects[i].width || image.height !== received.rects[i].height)) {
+                  throw new Error("a rectangle of another size than announced");
+                }
+                if (ended || received.sequence < latestKey || !canvas.current) return;
+                received.rects.forEach((rect, i) => deps.patch(canvas.current as HTMLCanvasElement, images[i], rect.x, rect.y));
+              } finally {
+                images.forEach((image) => image.close());
+              }
+            }
+            frame.current = { width: received.width, height: received.height };
+            setHasFrame(true);
+          }).catch(() => finish(words.current.unreadable));
+        }
+      };
+      const onPointerLockChange = () => {
+        const locked = document.pointerLockElement === canvas.current;
+        setRelativePointerLocked(locked);
+        if (locked) {
+          relativePointerActive.current = true;
+          buttons.current = 0;
+        } else if (relativePointerActive.current) {
+          relativePointerActive.current = false;
+          buttons.current = 0;
+          pendingMove.current = null;
+          if (moveFrame.current !== null) cancelAnimationFrame(moveFrame.current);
+          moveFrame.current = null;
+          send(encodeReleaseAll());
+        }
+      };
+      document.addEventListener("pointerlockchange", onPointerLockChange);
+      const onPointerLockError = () => setRelativePointerLocked(false);
+      document.addEventListener("pointerlockerror", onPointerLockError);
+      ws.onclose = () => finish(words.current.closedWithoutEnd);
+      ws.onerror = () => finish(words.current.closedWithoutEnd);
+      return () => {
+        ended = true;
+        document.removeEventListener("pointerlockchange", onPointerLockChange);
+        document.removeEventListener("pointerlockerror", onPointerLockError);
+        if (canvas.current && document.pointerLockElement === canvas.current) document.exitPointerLock?.();
+        if (ws.readyState === 1) ws.send(encodeReleaseAll());
+        ws.close();
+        socket.current = null;
         if (moveFrame.current !== null) cancelAnimationFrame(moveFrame.current);
         moveFrame.current = null;
-        send(encodeReleaseAll());
-      }
+        pendingMove.current = null;
+      };
     };
-    document.addEventListener("pointerlockchange", onPointerLockChange);
-    const onPointerLockError = () => setRelativePointerLocked(false);
-    document.addEventListener("pointerlockerror", onPointerLockError);
-    ws.onclose = () => finish(words.current.closedWithoutEnd);
-    ws.onerror = () => finish(words.current.closedWithoutEnd);
+    const ask = askTicket.current;
+    if (!ask) return start(ticket ? JSON.stringify({ ticket }) : undefined);
+    // The ticket comes first, then the socket (ADR-0201). Asked for a tick later: an effect React
+    // undoes at once costs neither a ticket nor a socket.
+    let undone = false;
+    let stop: (() => void) | undefined;
+    void Promise.resolve()
+      .then(() => (undone ? undefined : ask()))
+      .then(
+        (value) => {
+          if (!undone && value !== undefined) stop = start(JSON.stringify({ type: "attach", ticket: value }));
+        },
+        () => {
+          if (undone) return;
+          setPhase({ name: "ended", message: words.current.closedWithoutEnd });
+          phaseChange.current?.("ended");
+        },
+      );
     return () => {
-      ended = true;
-      document.removeEventListener("pointerlockchange", onPointerLockChange);
-      document.removeEventListener("pointerlockerror", onPointerLockError);
-      if (canvas.current && document.pointerLockElement === canvas.current) document.exitPointerLock?.();
-      if (ws.readyState === 1) ws.send(encodeReleaseAll());
-      ws.close();
-      socket.current = null;
-      if (moveFrame.current !== null) cancelAnimationFrame(moveFrame.current);
-      moveFrame.current = null;
-      pendingMove.current = null;
+      undone = true;
+      stop?.();
     };
   }, [attach, ticket, deps]);
 

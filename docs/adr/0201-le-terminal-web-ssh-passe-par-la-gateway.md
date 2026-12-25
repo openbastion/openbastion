@@ -98,10 +98,10 @@ La route WebSocket reste désactivée par défaut. `WEB_SSH_TERMINAL_ENABLED=tru
 Le registre serveur sépare explicitement le cookie de session, les connexions proxy en attente et les tickets de rattachement. Plusieurs `POST /connect` pour la même session réutilisent le cookie stable tout en conservant des tickets proxy et `attachId` distincts. Un ticket de rattachement ne peut être émis pour un autre utilisateur/session, consommé deux fois ou utilisé après expiration. La limite de quatre volets est contrôlée à l'émission et à la consommation, sous verrou. Chaque slot actif est associé à une fonction d'annulation ; une révocation locale invalide le cookie et les tickets en attente, retire les slots puis annule tous les relais sans conserver le verrou pendant les annulations. La Gateway déclenche cette révocation après confirmation 2xx du `DELETE /sessions/{id}` par le Session Broker ; un refus du Broker ne coupe pas la session. Une révocation qui gagne la course entre la consommation du ticket et l'installation du contexte actif empêche le dial proxy. L'expiration du cookie nettoie également les tickets et annule les relais actifs.
 
 
-**Périmètre de migration du cookie partagé.** Le contrat cible documente `ob_session_attach` comme cookie commun aux transports WebSocket. L'incrément Gateway actuel l'implémente pour le terminal SSH et ses volets simultanés. Les handlers RDP/VNC existants utilisent encore `ob_screen_attach` et leur migration vers le contrat commun n'est pas incluse dans cet incrément ; OpenAPI distingue explicitement ces deux états pour ne pas prétendre que le flux écran utilise déjà `POST /attach-ticket`.
+**Périmètre de migration du cookie partagé.** Le contrat cible documente `ob_session_attach` comme cookie commun aux transports WebSocket. L'incrément Gateway actuel l'implémente pour le terminal SSH et ses volets simultanés. ~~Les handlers RDP/VNC existants utilisent encore `ob_screen_attach` et leur migration vers le contrat commun n'est pas incluse dans cet incrément ; OpenAPI distingue explicitement ces deux états pour ne pas prétendre que le flux écran utilise déjà `POST /attach-ticket`.~~ **Levé** : les écrans RDP et VNC suivent le contrat commun, voir « Implémentation — les écrans RDP et VNC suivent le contrat commun ».
 
 
-**Limite opérationnelle de cet incrément.** Le registre de rattachement est actuellement en mémoire dans un processus Gateway. La terminaison effectuée par ce même Gateway révoque immédiatement ses relais ; une terminaison initiée par un autre replica ou directement dans le Session Broker ne peut pas encore notifier ce registre local. En déploiement multi-réplicas, le routage de `POST /connect`, `POST /attach-ticket` et de l'Upgrade WebSocket doit donc conserver la même affinité vers le même pod ; un redémarrage ou un basculement invalide les cookies/tickets en attente et impose une nouvelle action de connexion. Le partage du registre et la diffusion des révocations via Redis ou un service de coordination sont un prérequis avant une activation HA sans affinité ; aucune cohérence distribuée n'est simulée par cette implémentation.
+**Limite opérationnelle de cet incrément.** ~~Le registre de rattachement est actuellement en mémoire dans un processus Gateway. La terminaison effectuée par ce même Gateway révoque immédiatement ses relais ; une terminaison initiée par un autre replica ou directement dans le Session Broker ne peut pas encore notifier ce registre local. En déploiement multi-réplicas, le routage de `POST /connect`, `POST /attach-ticket` et de l'Upgrade WebSocket doit donc conserver la même affinité vers le même pod ; un redémarrage ou un basculement invalide les cookies/tickets en attente et impose une nouvelle action de connexion. Le partage du registre et la diffusion des révocations via Redis ou un service de coordination sont un prérequis avant une activation HA sans affinité ; aucune cohérence distribuée n'est simulée par cette implémentation.~~ **Levé pour le terminal SSH** par l'[ADR-0215](0215-le-registre-des-rattachements-ssh-web-est-partage-et-les-revocations-sont-diffusees.md). Le registre des écrans RDP/VNC reste en mémoire et garde cette limite.
 
 
 ## Implémentation SSH Proxy — point d'entrée WebSocket interne
@@ -117,6 +117,17 @@ Le SSH Proxy expose désormais `GET /internal/v1/terminal` sur son listener HTTP
 
 L'acceptation WebSocket interne ne vérifie pas `Origin` : ce endpoint n'est pas une surface navigateur et son contrôle d'accès est l'identité mTLS `api-gateway` imposée par le serveur HTTP. Le Gateway reste le seul point d'entrée navigateur et valide lui-même l'Origin.
 
+
+## Implémentation — les écrans RDP et VNC suivent le contrat commun
+
+Les écrans utilisent les mêmes trois étapes que le terminal : `POST /sessions/{id}/connect` (cookie `ob_session_attach` et `attachId`), `POST /sessions/{id}/attach-ticket` (ticket à usage unique, `channel: "screen"`), puis le ticket dans le premier message de `GET /sessions/{id}/screen`.
+
+- **Rupture du contrat public** : le cookie `ob_screen_attach` n'existe plus, et un client qui ouvre `/screen` sans envoyer de ticket est fermé en cinq secondes. Aucun repli n'est gardé, car il laisserait le cookie suffire à ouvrir un flux. L'Admin UI et le User Portal sont migrés dans le même incrément.
+- Rien n'est composé vers le proxy avant que le ticket soit consommé, et le premier message est borné à 256 octets.
+- Un ticket ne sert ni pour une autre session de la même personne, ni avec le cookie d'une autre personne. Dans ces deux cas il n'est pas consommé.
+- Une session d'écran garde une seule place, contre quatre pour le terminal SSH.
+- La prise en main (ADR-0206) avait déjà son ticket en premier message : inchangée.
+- Le registre des écrans reste en mémoire : avec plusieurs réplicas, `connect`, `attach-ticket` et `/screen` doivent atteindre la même Gateway.
 
 ## Contrat de routage privé — deux endpoints distincts
 

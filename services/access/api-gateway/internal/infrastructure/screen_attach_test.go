@@ -8,68 +8,192 @@ import (
 	"github.com/openbastion/openbastion/services/access/api-gateway/internal/infrastructure"
 )
 
+func screenConnection(sessionID, userID, ticket string, expires time.Time) infrastructure.ScreenAttach {
+	return infrastructure.ScreenAttach{SessionID: sessionID, UserID: userID, Protocol: "vnc", Endpoint: "proxy:8090", Ticket: ticket, ExpiresAt: expires}
+}
+
+func screenCookie(t *testing.T, r *infrastructure.ScreenAttachRegistry, sessionID, userID string, expires time.Time) string {
+	t.Helper()
+	cookie, _, err := r.EnsureSessionCookie(sessionID, userID, expires)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cookie
+}
+
+// screenTicket opens a connection and exchanges it for its one-use ticket.
+func screenTicket(t *testing.T, r *infrastructure.ScreenAttachRegistry, cookie string, a infrastructure.ScreenAttach, now time.Time) string {
+	t.Helper()
+	id, err := r.Register(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ticket, got, err := r.IssueAttachTicket(cookie, a.SessionID, a.UserID, id, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.AttachID != id || got.Protocol != a.Protocol {
+		t.Fatalf("ticket issued for %#v", got)
+	}
+	return ticket
+}
+
 func TestScreenAttachRegistryIsSessionBoundAndSingleUse(t *testing.T) {
 	r := infrastructure.NewScreenAttachRegistry()
 	now := time.Now()
-	token, err := r.Register(infrastructure.ScreenAttach{SessionID: "session-a", UserID: "operator-a", Endpoint: "proxy:8090", Ticket: "secret-ticket", ExpiresAt: now.Add(time.Minute)})
-	if err != nil {
-		t.Fatal(err)
+	later := now.Add(time.Minute)
+	cookieA := screenCookie(t, r, "session-a", "operator-a", later)
+	cookieB := screenCookie(t, r, "session-b", "operator-b", later)
+	ticket := screenTicket(t, r, cookieA, screenConnection("session-a", "operator-a", "secret-ticket", later), now)
+
+	// None of these spends the ticket: whoever learnt one half must not be able to void it.
+	for name, c := range map[string]struct{ cookie, ticket, session string }{
+		"another session's path":         {cookieA, ticket, "session-b"},
+		"another session's cookie":       {cookieB, ticket, "session-a"},
+		"another session, whole":         {cookieB, ticket, "session-b"},
+		"the cookie alone":               {cookieA, "", "session-a"},
+		"the ticket alone":               {"", ticket, "session-a"},
+		"the cookie in the ticket place": {cookieA, cookieA, "session-a"},
+	} {
+		if _, err := r.Consume(c.cookie, c.ticket, c.session, now); !errors.Is(err, infrastructure.ErrScreenAttachInvalid) {
+			t.Errorf("%s: error=%v", name, err)
+		}
 	}
-	if _, err := r.Consume(token, "session-b", now); !errors.Is(err, infrastructure.ErrScreenAttachInvalid) {
-		t.Fatalf("cross-session attach error=%v", err)
-	}
-	if got, err := r.Consume(token, "session-a", now); err != nil || got.SessionID != "session-a" {
-		t.Fatalf("cross-session attempt consumed or damaged token: attach=%#v err=%v", got, err)
-	}
-	r.ReleaseSession("session-a")
-	if _, err := r.Consume(token, "session-a", now); !errors.Is(err, infrastructure.ErrScreenAttachInvalid) {
-		t.Fatalf("replay error=%v", err)
-	}
-	second, err := r.Register(infrastructure.ScreenAttach{SessionID: "session-a", UserID: "operator-a", Endpoint: "proxy:8090", Ticket: "secret-ticket", ExpiresAt: now.Add(time.Minute)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, err := r.Consume(second, "session-a", now)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got.Ticket != "secret-ticket" {
-		t.Fatal("ticket was not retained for the one upstream dial")
+	got, err := r.Consume(cookieA, ticket, "session-a", now)
+	if err != nil || got.SessionID != "session-a" || got.Ticket != "secret-ticket" {
+		t.Fatalf("the owner's attach: %#v err=%v", got, err)
 	}
 	r.ReleaseSession("session-a")
-	if _, err := r.Consume(second, "session-a", now); !errors.Is(err, infrastructure.ErrScreenAttachInvalid) {
+	if _, err := r.Consume(cookieA, ticket, "session-a", now); !errors.Is(err, infrastructure.ErrScreenAttachInvalid) {
 		t.Fatalf("replay error=%v", err)
+	}
+	// The cookie stays the same for the next connection, which needs a ticket of its own.
+	if again := screenCookie(t, r, "session-a", "operator-a", later); again != cookieA {
+		t.Fatal("the session's cookie changed between two connections")
+	}
+	second := screenTicket(t, r, cookieA, screenConnection("session-a", "operator-a", "secret-two", later), now)
+	if got, err := r.Consume(cookieA, second, "session-a", now); err != nil || got.Ticket != "secret-two" {
+		t.Fatalf("second connection: %#v err=%v", got, err)
 	}
 }
 
-func TestScreenAttachRegistryRejectsExpiredAttach(t *testing.T) {
+func TestScreenAttachRegistryIssuesATicketToTheConnectionsOwnerOnce(t *testing.T) {
 	r := infrastructure.NewScreenAttachRegistry()
 	now := time.Now()
-	token, err := r.Register(infrastructure.ScreenAttach{SessionID: "s", UserID: "operator-a", Endpoint: "proxy:8090", Ticket: "t", ExpiresAt: now})
+	later := now.Add(time.Minute)
+	cookie := screenCookie(t, r, "s", "u", later)
+	other := screenCookie(t, r, "s", "intruder", later)
+	id, err := r.Register(screenConnection("s", "u", "t", later))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.Consume(token, "s", now); !errors.Is(err, infrastructure.ErrScreenAttachInvalid) {
-		t.Fatalf("expired attach error=%v", err)
+	for name, c := range map[string]struct{ cookie, session, user, id string }{
+		"no cookie":                {"", "s", "u", id},
+		"another user, own cookie": {other, "s", "intruder", id},
+		"another user, the cookie": {cookie, "s", "intruder", id},
+		"another user's cookie":    {other, "s", "u", id},
+		"another session":          {cookie, "s2", "u", id},
+		"an unknown connection":    {cookie, "s", "u", "unknown"},
+	} {
+		if _, _, err := r.IssueAttachTicket(c.cookie, c.session, c.user, c.id, now); !errors.Is(err, infrastructure.ErrScreenAttachInvalid) {
+			t.Errorf("%s: error=%v", name, err)
+		}
+	}
+	if _, _, err := r.IssueAttachTicket(cookie, "s", "u", id, now); err != nil {
+		t.Fatalf("the owner: %v", err)
+	}
+	if _, _, err := r.IssueAttachTicket(cookie, "s", "u", id, now); !errors.Is(err, infrastructure.ErrScreenAttachInvalid) {
+		t.Fatalf("a second ticket for one connection: error=%v", err)
+	}
+}
+
+// One person with two sessions: what was opened for one is nothing on the other's path, whatever the
+// cookie presented.
+func TestScreenAttachRegistryKeepsTheSessionsOfOnePersonApart(t *testing.T) {
+	r := infrastructure.NewScreenAttachRegistry()
+	now := time.Now()
+	later := now.Add(time.Minute)
+	cookieA := screenCookie(t, r, "session-a", "operator", later)
+	cookieB := screenCookie(t, r, "session-b", "operator", later)
+	connection := screenConnection("session-a", "operator", "secret-ticket", later)
+	id, err := r.Register(connection)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := r.IssueAttachTicket(cookieB, "session-b", "operator", id, now); !errors.Is(err, infrastructure.ErrScreenAttachInvalid) {
+		t.Fatalf("a ticket for the other session's connection: error=%v", err)
+	}
+	ticket := screenTicket(t, r, cookieA, connection, now)
+	if _, err := r.Consume(cookieB, ticket, "session-b", now); !errors.Is(err, infrastructure.ErrScreenAttachInvalid) {
+		t.Fatalf("the ticket on the other session's path: error=%v", err)
+	}
+	// Nor does the ticket serve another person who holds a cookie of the same session.
+	other := screenCookie(t, r, "session-a", "somebody-else", later)
+	if _, err := r.Consume(other, ticket, "session-a", now); !errors.Is(err, infrastructure.ErrScreenAttachInvalid) {
+		t.Fatalf("the ticket with another person's cookie: error=%v", err)
+	}
+	if _, err := r.Consume(cookieA, ticket, "session-a", now); err != nil {
+		t.Fatalf("the ticket on its own path: error=%v", err)
+	}
+}
+
+func TestScreenAttachRegistryRejectsWhatHasExpired(t *testing.T) {
+	r := infrastructure.NewScreenAttachRegistry()
+	now := time.Now()
+	soon := now.Add(30 * time.Second)
+	cookie := screenCookie(t, r, "s", "u", now.Add(time.Hour))
+	id, err := r.Register(screenConnection("s", "u", "t", soon))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := r.IssueAttachTicket(cookie, "s", "u", id, soon); !errors.Is(err, infrastructure.ErrScreenAttachInvalid) {
+		t.Fatalf("a ticket for an expired connection: error=%v", err)
+	}
+	ticket := screenTicket(t, r, cookie, screenConnection("s", "u", "t", soon), now)
+	if _, err := r.Consume(cookie, ticket, "s", soon); !errors.Is(err, infrastructure.ErrScreenAttachInvalid) {
+		t.Fatalf("an expired ticket: error=%v", err)
+	}
+	short := screenCookie(t, r, "s2", "u", soon)
+	if !r.HoldsCookie(short, "s2", now) || r.HoldsCookie(short, "s2", soon) || r.HoldsCookie(short, "s", now) || r.HoldsCookie("", "s2", now) {
+		t.Fatal("a cookie stands for its session, until it expires")
 	}
 }
 
 func TestScreenAttachRegistryAllowsOneActiveSocketPerSession(t *testing.T) {
 	r := infrastructure.NewScreenAttachRegistry()
 	now := time.Now()
-	token, err := r.Register(infrastructure.ScreenAttach{SessionID: "s", UserID: "u", Endpoint: "proxy:8090", Ticket: "t", ExpiresAt: now.Add(time.Minute)})
-	if err != nil {
+	later := now.Add(time.Minute)
+	cookie := screenCookie(t, r, "s", "u", later)
+	ticket := screenTicket(t, r, cookie, screenConnection("s", "u", "t", later), now)
+	if _, err := r.Consume(cookie, ticket, "s", now); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.Consume(token, "s", now); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := r.Register(infrastructure.ScreenAttach{SessionID: "s", UserID: "u", Endpoint: "proxy:8090", Ticket: "t2", ExpiresAt: now.Add(time.Minute)}); !errors.Is(err, infrastructure.ErrScreenAttachInvalid) {
+	if _, err := r.Register(screenConnection("s", "u", "t2", later)); !errors.Is(err, infrastructure.ErrScreenAttachInvalid) {
 		t.Fatalf("parallel attach registration error=%v", err)
 	}
 	r.ReleaseSession("s")
-	if _, err := r.Register(infrastructure.ScreenAttach{SessionID: "s", UserID: "u", Endpoint: "proxy:8090", Ticket: "t3", ExpiresAt: now.Add(time.Minute)}); err != nil {
+	if _, err := r.Register(screenConnection("s", "u", "t3", later)); err != nil {
 		t.Fatalf("registration after disconnect: %v", err)
+	}
+}
+
+func TestScreenAttachRegistryRevokesTheCookieAndTheUnspentTicketsOfASession(t *testing.T) {
+	r := infrastructure.NewScreenAttachRegistry()
+	now := time.Now()
+	later := now.Add(time.Minute)
+	cookie, kept := screenCookie(t, r, "s", "u", later), screenCookie(t, r, "other", "u", later)
+	ticket := screenTicket(t, r, cookie, screenConnection("s", "u", "t", later), now)
+	keptTicket := screenTicket(t, r, kept, screenConnection("other", "u", "t", later), now)
+	r.RevokeSession("s")
+	if r.HoldsCookie(cookie, "s", now) {
+		t.Fatal("the cookie outlived its session")
+	}
+	// Even a cookie given afterwards does not bring the ticket back.
+	if _, err := r.Consume(screenCookie(t, r, "s", "u", later), ticket, "s", now); !errors.Is(err, infrastructure.ErrScreenAttachInvalid) {
+		t.Fatalf("a ticket outlived its session: %v", err)
+	}
+	if _, err := r.Consume(kept, keptTicket, "other", now); err != nil {
+		t.Fatalf("another session was revoked with it: %v", err)
 	}
 }
 
@@ -95,23 +219,18 @@ func TestScreenAttachRegistryLimitsUpgradesPerUser(t *testing.T) {
 func TestScreenAttachRegistryReplacesOlderPendingTicketForSameSession(t *testing.T) {
 	r := infrastructure.NewScreenAttachRegistry()
 	now := time.Now()
-	first, err := r.Register(infrastructure.ScreenAttach{SessionID: "s", UserID: "u", Endpoint: "proxy:8090", Ticket: "ticket-one", ExpiresAt: now.Add(time.Minute)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	second, err := r.Register(infrastructure.ScreenAttach{SessionID: "s", UserID: "u", Endpoint: "proxy:8090", Ticket: "ticket-two", ExpiresAt: now.Add(time.Minute)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := r.Consume(first, "s", now); !errors.Is(err, infrastructure.ErrScreenAttachInvalid) {
+	later := now.Add(time.Minute)
+	cookie := screenCookie(t, r, "s", "u", later)
+	first := screenTicket(t, r, cookie, screenConnection("s", "u", "ticket-one", later), now)
+	second := screenTicket(t, r, cookie, screenConnection("s", "u", "ticket-two", later), now)
+	if _, err := r.Consume(cookie, first, "s", now); !errors.Is(err, infrastructure.ErrScreenAttachInvalid) {
 		t.Fatalf("older pending ticket remained usable: %v", err)
 	}
-	attach, err := r.Consume(second, "s", now)
+	attach, err := r.Consume(cookie, second, "s", now)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if attach.Ticket != "ticket-two" {
 		t.Fatalf("ticket=%q, want newest ticket", attach.Ticket)
 	}
-	r.ReleaseSession("s")
 }

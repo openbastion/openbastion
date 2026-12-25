@@ -245,7 +245,7 @@ func (b *takeoverBench) session(t *testing.T) (string, *takeoverScreen) {
 func (b *takeoverBench) attach(t *testing.T, session string) *takeoverScreen {
 	t.Helper()
 	attach := b.api.in(t).connect(b.stepUpToken, session)
-	conn, err := tryDialScreen(b.gatewayURL, attach.path, attach.cookie)
+	conn, err := tryDialScreen(b.gatewayURL, attach)
 	if err != nil {
 		t.Fatal(err)
 	}

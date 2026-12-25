@@ -501,7 +501,7 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 		t.Helper()
 		api := api.in(t)
 		attach := api.connect(refusedToken, sessionFor(t, refusedToken, account))
-		conn := dialScreen(t, gatewayURL, attach.path, attach.cookie)
+		conn := dialScreen(t, gatewayURL, attach)
 		defer conn.Close(websocket.StatusNormalClosure, "")
 		for {
 			msg := readScreen(t, conn)
@@ -518,7 +518,7 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 		api := api.in(t)
 		id := newSession(t, account)
 		attach := api.connect(operatorToken, id)
-		conn := dialScreen(t, gatewayURL, attach.path, attach.cookie)
+		conn := dialScreen(t, gatewayURL, attach)
 		defer conn.Close(websocket.StatusNormalClosure, "")
 
 		hello := readScreen(t, conn)
@@ -535,7 +535,7 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 		}
 
 		t.Run("the attach cookie does not work twice", func(t *testing.T) {
-			second, err := tryDialScreen(gatewayURL, attach.path, attach.cookie)
+			second, err := tryDialScreen(gatewayURL, attach)
 			if err != nil {
 				return // refused at the upgrade: as good
 			}
@@ -684,7 +684,7 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 			observerToken, observerSecret, observerEnrollment := mfaStepUpToken(t, haGatewayURL, authnURL, admin, "screen-shadow-observer", "shadow-stepup-password-123")
 			sessionID := newSession(t, "screen_real_shadow")
 			ownerAttach := api.connect(operatorToken, sessionID)
-			owner := dialScreen(t, gatewayURL, ownerAttach.path, ownerAttach.cookie)
+			owner := dialScreen(t, gatewayURL, ownerAttach)
 			defer owner.Close(websocket.StatusNormalClosure, "Shadow integration complete")
 			if hello := readScreen(t, owner); hello.kind != 2 || hello.helloSession != sessionID {
 				t.Fatalf("real VNC owner HELLO: %+v", hello)
@@ -1095,7 +1095,7 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 			waitUntil(t, 65*time.Second, "a fresh TOTP step for the recorder-loss Shadow probe", func() bool { return time.Now().Unix()/30 > lastTOTPStep })
 			recorderSessionID := newSession(t, "screen_real_shadow")
 			recorderOwnerAttach := api.connect(operatorToken, recorderSessionID)
-			recorderOwner := dialScreen(t, gatewayURL, recorderOwnerAttach.path, recorderOwnerAttach.cookie)
+			recorderOwner := dialScreen(t, gatewayURL, recorderOwnerAttach)
 			defer recorderOwner.Close(websocket.StatusNormalClosure, "recorder-loss Shadow probe complete")
 			if hello := readScreen(t, recorderOwner); hello.kind != 2 || hello.helloSession != recorderSessionID {
 				t.Fatalf("recorder-loss owner HELLO: %+v", hello)
@@ -1208,7 +1208,7 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 			waitUntil(t, 65*time.Second, "a fresh TOTP step after Video Recorder recovery", func() bool { return time.Now().Unix()/30 > lastRecorderRecoveryTOTPStep })
 			recoveredSessionID := newSession(t, "screen_real_shadow")
 			recoveredOwnerAttach := api.connect(operatorToken, recoveredSessionID)
-			recoveredOwner := dialScreen(t, gatewayURL, recoveredOwnerAttach.path, recoveredOwnerAttach.cookie)
+			recoveredOwner := dialScreen(t, gatewayURL, recoveredOwnerAttach)
 			defer recoveredOwner.Close(websocket.StatusNormalClosure, "recovered Shadow owner complete")
 			if hello := readScreen(t, recoveredOwner); hello.kind != 2 || hello.helloSession != recoveredSessionID {
 				t.Fatalf("recovered Shadow owner HELLO: %+v", hello)
@@ -1307,7 +1307,7 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 		if leak := screenAnswerLeak(attach.body); leak != "" {
 			t.Fatalf("the answer carries %q: %s", leak, attach.body)
 		}
-		for _, want := range []string{"HttpOnly", "Secure", "SameSite=Strict", "Path=/sessions/" + id + "/screen"} {
+		for _, want := range []string{"HttpOnly", "Secure", "SameSite=Strict", "Path=/sessions/" + id + ";"} {
 			if !strings.Contains(attach.setCookie, want) {
 				t.Fatalf("the cookie lacks %s: %s", want, attach.setCookie)
 			}
@@ -1315,16 +1315,20 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 		_, _ = api.call(operatorToken, http.MethodDelete, "/sessions/"+id, nil)
 	})
 
-	t.Run("the cookie of one session does not open another", func(t *testing.T) {
+	t.Run("neither the cookie nor the ticket of one session opens another", func(t *testing.T) {
 		api := api.in(t)
 		a, b := newSession(t, "screen_good"), newSession(t, "screen_good")
-		attachA := api.connect(operatorToken, a)
-		conn, err := tryDialScreen(gatewayURL, "/sessions/"+b+"/screen", attachA.cookie)
-		if err == nil {
-			defer conn.Close(websocket.StatusNormalClosure, "")
+		attachA, attachB := api.connect(operatorToken, a), api.connect(operatorToken, b)
+		if conn, err := tryDialScreen(gatewayURL, screenAttachment{path: attachB.path, cookie: attachA.cookie, ticket: attachB.ticket}); err == nil {
+			conn.CloseNow()
+			t.Fatalf("session %s took the cookie of %s", b, a)
+		}
+		for name, ticket := range map[string]string{"the ticket of another session": attachA.ticket, "the cookie as a ticket": attachB.cookie} {
+			conn := dialScreen(t, gatewayURL, screenAttachment{path: attachB.path, cookie: attachB.cookie, ticket: ticket})
 			if msg := readScreen(t, conn); msg.kind != 3 || msg.endText != "ticket_invalid" {
-				t.Fatalf("session %s attached with the cookie of %s: %+v", b, a, msg)
+				t.Fatalf("%s: session %s answered %+v", name, b, msg)
 			}
+			conn.CloseNow()
 		}
 		_, _ = api.call(operatorToken, http.MethodDelete, "/sessions/"+a, nil)
 		_, _ = api.call(operatorToken, http.MethodDelete, "/sessions/"+b, nil)
@@ -1336,7 +1340,7 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 		onboard(t, "screen_imposter", imposter.address, "operator", vaultSecret, good.pin())
 		id := newSession(t, "screen_imposter")
 		attach := api.connect(operatorToken, id)
-		conn := dialScreen(t, gatewayURL, attach.path, attach.cookie)
+		conn := dialScreen(t, gatewayURL, attach)
 		defer conn.Close(websocket.StatusNormalClosure, "")
 		end := readUntilEnd(t, conn)
 		if end.endText != "pin_mismatch" {
@@ -1397,7 +1401,7 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 	}
 	shortSession := jsonField(t, raw, "id")
 	shortAttach := api.connect(operatorToken, shortSession)
-	shortScreen := dialScreen(t, gatewayURL, shortAttach.path, shortAttach.cookie)
+	shortScreen := dialScreen(t, gatewayURL, shortAttach)
 	defer shortScreen.Close(websocket.StatusNormalClosure, "")
 	readFrame(t, shortScreen)
 
@@ -1433,7 +1437,7 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 		api := api.in(t)
 		id := newSession(t, "screen_good")
 		attach := api.connect(operatorToken, id)
-		owner := dialScreen(t, gatewayURL, attach.path, attach.cookie)
+		owner := dialScreen(t, gatewayURL, attach)
 		defer owner.Close(websocket.StatusNormalClosure, "recorder outage test complete")
 		if hello := readScreen(t, owner); hello.kind != 2 || hello.helloSession != id {
 			t.Fatalf("owner HELLO before recorder outage: %+v", hello)
@@ -1496,7 +1500,7 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 		}
 		recoveredID := newSession(t, "screen_good")
 		recoveredAttach := api.connect(operatorToken, recoveredID)
-		recovered := dialScreen(t, gatewayURL, recoveredAttach.path, recoveredAttach.cookie)
+		recovered := dialScreen(t, gatewayURL, recoveredAttach)
 		defer recovered.Close(websocket.StatusNormalClosure, "recorder recovery test complete")
 		if hello := readScreen(t, recovered); hello.kind != 2 || hello.helloSession != recoveredID {
 			t.Fatalf("owner HELLO after Video Recorder restart: %+v", hello)
@@ -1575,8 +1579,10 @@ func (a screenAPI) call(token, method, path string, body any) (int, string) {
 	return resp.StatusCode, raw
 }
 
-type screenAttachment struct{ path, cookie, setCookie, body string }
+type screenAttachment struct{ path, cookie, ticket, setCookie, body string }
 
+// connect takes both steps of an attachment (ADR-0201): the connection, with the session's cookie,
+// then the one-use ticket of that connection.
 func (a screenAPI) connect(token, sessionID string) screenAttachment {
 	a.t.Helper()
 	resp, raw := a.do(token, http.MethodPost, "/sessions/"+sessionID+"/connect", nil)
@@ -1584,31 +1590,57 @@ func (a screenAPI) connect(token, sessionID string) screenAttachment {
 		a.t.Fatalf("connect: %d %s", resp.StatusCode, raw)
 	}
 	setCookie := resp.Header.Get("Set-Cookie")
-	value := regexp.MustCompile(`ob_screen_attach=([^;]+)`).FindStringSubmatch(setCookie)
+	value := regexp.MustCompile(`ob_session_attach=([^;]+)`).FindStringSubmatch(setCookie)
 	if value == nil {
 		a.t.Fatalf("no attach cookie: %q", setCookie)
 	}
-	return screenAttachment{path: jsonField(a.t, raw, "attach"), cookie: value[1], setCookie: setCookie, body: raw}
+	attach := screenAttachment{path: jsonField(a.t, raw, "attach"), cookie: value[1], setCookie: setCookie, body: raw}
+	req, err := http.NewRequest(http.MethodPost, a.url+"/sessions/"+sessionID+"/attach-ticket", strings.NewReader(`{"attachId":"`+jsonField(a.t, raw, "attachId")+`"}`))
+	if err != nil {
+		a.t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Cookie", "ob_session_attach="+attach.cookie)
+	issued, err := http.DefaultClient.Do(req)
+	if err != nil {
+		a.t.Fatal(err)
+	}
+	defer issued.Body.Close()
+	answer, _ := io.ReadAll(issued.Body)
+	if issued.StatusCode != http.StatusOK {
+		a.t.Fatalf("attach-ticket: %d %s", issued.StatusCode, answer)
+	}
+	attach.ticket = jsonField(a.t, string(answer), "ticket")
+	return attach
 }
 
 // -- the screen, as a browser opens it ------------------------------------------------------------
 
-func tryDialScreen(gatewayURL, path, cookie string) (*websocket.Conn, error) {
+func tryDialScreen(gatewayURL string, attach screenAttachment) (*websocket.Conn, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	headers := http.Header{"Cookie": {"ob_screen_attach=" + cookie}, "Origin": {gatewayURL}}
-	url := "ws" + strings.TrimPrefix(gatewayURL, "http") + path
+	headers := http.Header{"Cookie": {"ob_session_attach=" + attach.cookie}, "Origin": {gatewayURL}}
+	url := "ws" + strings.TrimPrefix(gatewayURL, "http") + attach.path
 	conn, _, err := websocket.Dial(ctx, url, &websocket.DialOptions{HTTPHeader: headers, Subprotocols: []string{"openbastion.screen.v1"}})
 	if err != nil {
 		return nil, err
 	}
 	conn.SetReadLimit(8 << 20)
+	if err := sayAttachTicket(ctx, conn, attach); err != nil {
+		conn.CloseNow()
+		return nil, err
+	}
 	return conn, nil
 }
 
-func dialScreen(t *testing.T, gatewayURL, path, cookie string) *websocket.Conn {
+func sayAttachTicket(ctx context.Context, conn *websocket.Conn, attach screenAttachment) error {
+	return conn.Write(ctx, websocket.MessageText, []byte(`{"type":"attach","ticket":"`+attach.ticket+`"}`))
+}
+
+func dialScreen(t *testing.T, gatewayURL string, attach screenAttachment) *websocket.Conn {
 	t.Helper()
-	conn, err := tryDialScreen(gatewayURL, path, cookie)
+	conn, err := tryDialScreen(gatewayURL, attach)
 	if err != nil {
 		t.Fatalf("opening the screen: %v", err)
 	}

@@ -32,6 +32,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/openbastion/openbastion/pkg/screenstream"
 	"github.com/openbastion/openbastion/pkg/sshtunnel"
+	"github.com/openbastion/openbastion/pkg/terminalstream"
 	recordingv1 "github.com/openbastion/openbastion/proto/recording/v1"
 	"github.com/openbastion/openbastion/services/access/api-gateway/internal/application"
 	gatewayinfra "github.com/openbastion/openbastion/services/access/api-gateway/internal/infrastructure"
@@ -1059,6 +1060,12 @@ func (g *GatewayServer) handleSessionItem(w http.ResponseWriter, r *http.Request
 		g.handleSessionRecording(w, r, id, sessionID)
 
 	case "attach-ticket":
+		// One route for every browser stream (ADR-0201): the cookie of the session says whether it
+		// is a screen; anything else is the SSH terminal's.
+		if cookie, err := r.Cookie("ob_session_attach"); err == nil && g.screenAttaches != nil && g.screenAttaches.HoldsCookie(cookie.Value, sessionID, time.Now()) {
+			g.handleScreenAttachTicket(w, r, id, sessionID, cookie.Value)
+			return
+		}
 		g.handleSSHTerminalAttachTicket(w, r, id, sessionID, "terminal")
 
 	case "sftp/attach-ticket":
@@ -1851,6 +1858,7 @@ type terminalAttachResponse struct {
 type screenAttachResponse struct {
 	Protocol  string    `json:"protocol"`
 	Attach    string    `json:"attach"`
+	AttachID  string    `json:"attachId"`
 	ExpiresAt time.Time `json:"expiresAt"`
 }
 
@@ -2019,19 +2027,27 @@ func (g *GatewayServer) handleConnectAction(w http.ResponseWriter, r *http.Reque
 	if ticket.ExpiresAt.Before(expires) {
 		expires = ticket.ExpiresAt
 	}
-	attachToken, err := g.screenAttaches.Register(gatewayinfra.ScreenAttach{SessionID: sessionID, UserID: callerID, Endpoint: ticket.ProxyEndpoint, Ticket: ticket.Ticket, ExpiresAt: expires})
+	attachID, err := g.screenAttaches.Register(gatewayinfra.ScreenAttach{SessionID: sessionID, UserID: callerID, Protocol: ticket.Protocol, Endpoint: ticket.ProxyEndpoint, Ticket: ticket.Ticket, ExpiresAt: expires})
 	if err != nil {
 		http.Error(w, "screen attach unavailable", http.StatusServiceUnavailable)
 		return
 	}
-	maxAge := int(time.Until(expires).Seconds())
+	// The cookie attaches nothing by itself: each connection also needs its own one-use ticket
+	// (POST /sessions/{id}/attach-ticket, ADR-0201).
+	cookie, cookieExpires, err := g.screenAttaches.EnsureSessionCookie(sessionID, callerID, ticket.ExpiresAt)
+	if err != nil {
+		http.Error(w, "screen attach unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	maxAge := int(time.Until(cookieExpires).Seconds())
 	if maxAge < 1 {
 		http.Error(w, "screen attach expired", http.StatusConflict)
 		return
 	}
-	http.SetCookie(w, &http.Cookie{Name: "ob_screen_attach", Value: attachToken, Path: attachPath, Expires: expires, MaxAge: maxAge, HttpOnly: true, Secure: g.screenCookieSecure, SameSite: http.SameSiteStrictMode})
+	http.SetCookie(w, &http.Cookie{Name: "ob_session_attach", Value: cookie, Path: "/sessions/" + neturl.PathEscape(sessionID), Expires: cookieExpires, MaxAge: maxAge, HttpOnly: true, Secure: g.screenCookieSecure, SameSite: http.SameSiteStrictMode})
+	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(screenAttachResponse{Protocol: ticket.Protocol, Attach: attachPath, ExpiresAt: expires})
+	_ = json.NewEncoder(w).Encode(screenAttachResponse{Protocol: ticket.Protocol, Attach: attachPath, AttachID: attachID, ExpiresAt: expires})
 }
 
 func (g *GatewayServer) handleScreenAttach(w http.ResponseWriter, r *http.Request, sessionID string) {
@@ -2043,13 +2059,13 @@ func (g *GatewayServer) handleScreenAttach(w http.ResponseWriter, r *http.Reques
 		http.Error(w, "query parameters are not accepted", http.StatusBadRequest)
 		return
 	}
-	cookie, err := r.Cookie("ob_screen_attach")
-	if err != nil || cookie.Value == "" {
-		http.Error(w, "screen attach expired or unavailable", http.StatusUnauthorized)
-		return
-	}
 	if g.screenAttaches == nil || g.screenDialer == nil {
 		http.Error(w, "screen attach unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	cookie, err := r.Cookie("ob_session_attach")
+	if err != nil || !g.screenAttaches.HoldsCookie(cookie.Value, sessionID, time.Now()) {
+		http.Error(w, "screen attach expired or unavailable", http.StatusUnauthorized)
 		return
 	}
 	client, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{"openbastion.screen.v1"}, OriginPatterns: g.screenOrigins})
@@ -2057,7 +2073,14 @@ func (g *GatewayServer) handleScreenAttach(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	defer client.Close(websocket.StatusNormalClosure, "screen session ended")
-	attach, err := g.screenAttaches.Consume(cookie.Value, sessionID, time.Now())
+	// The first message carries the one-use ticket (ADR-0201). Until it is spent, nothing is dialled
+	// and nothing larger than that message is read.
+	client.SetReadLimit(terminalstream.MaxControlBytes)
+	ticket, err := readAttachTicket(r.Context(), client)
+	var attach gatewayinfra.ScreenAttach
+	if err == nil {
+		attach, err = g.screenAttaches.Consume(cookie.Value, ticket, sessionID, time.Now())
+	}
 	if err != nil {
 		writeScreenEnd(client, screenstream.EndCodeTicketInvalid, "ticket_invalid")
 		_ = client.Close(websocket.StatusPolicyViolation, "invalid attach")

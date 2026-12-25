@@ -186,6 +186,13 @@
 - **Reprise** : les éléments en erreur sont conservés avec une échéance de nouvelle tentative. Une reprise après redémarrage est automatique ; ne pas purger `session_alert_detection_outbox` ni `session_alerts`.
 - **Mode mémoire** : il ne survit pas au redémarrage et reste réservé au développement/tests. Il ne constitue pas un déploiement durable conforme à ADR-0117.
 
+### Rattachement d'un écran RDP ou VNC (ADR-0201)
+
+| Symptôme | Cause probable | Action |
+|---|---|---|
+| Un client tiers de `/sessions/{id}/screen` est fermé au plus tard cinq secondes après l'ouverture, sans image | Il s'appuie sur l'ancien contrat : le cookie `ob_screen_attach` n'existe plus et le cookie seul n'ouvre plus d'écran | Demander un ticket par `POST /sessions/{id}/attach-ticket` avec l'`attachId` rendu par `connect`, puis envoyer `{"type":"attach","ticket":"…"}` en premier message texte |
+| `POST /sessions/{id}/attach-ticket` répond `401` ou `409` pour un écran, avec plusieurs réplicas du Gateway | Le registre des écrans est en mémoire, dans le Gateway qui a répondu à `connect` ; Redis ne porte que les terminaux SSH (ADR-0215) | Garder l'affinité de `connect`, `attach-ticket` et de l'Upgrade `/screen` vers le même réplica ; après un redémarrage, refaire `connect` |
+
 ### Registre des rattachements SSH Web (ADR-0215)
 
 | Symptôme | Cause probable | Action |
