@@ -312,23 +312,27 @@ func (s *PostgresStore) CreateShadowRequest(ctx context.Context, request *domain
 // GetShadowRequest returns only the current request. Historical requests are audit-search material;
 // a stale request ID cannot be used to mint a capability after a newer request replaced it.
 func (s *PostgresStore) GetShadowRequest(ctx context.Context, sessionID, requestID string) (*domain.ShadowRequest, *domain.ShadowBudget, error) {
-	sess, err := s.Get(ctx, sessionID)
-	if err != nil {
-		return nil, nil, err
-	}
-	if sess.ShadowRequestID == "" || sess.ShadowRequestID != requestID {
-		return nil, nil, domain.ErrNotFound
-	}
-	r, b, err := s.currentShadowState(ctx, s.db, sess, false)
-	return r, b, err
+	return s.readShadow(ctx, sessionID, func(current string) bool { return current == requestID })
 }
 
 func (s *PostgresStore) CurrentShadowRequest(ctx context.Context, sessionID string) (*domain.ShadowRequest, *domain.ShadowBudget, error) {
-	sess, err := s.Get(ctx, sessionID)
+	return s.readShadow(ctx, sessionID, func(string) bool { return true })
+}
+
+func (s *PostgresStore) readShadow(ctx context.Context, sessionID string, wanted func(current string) bool) (*domain.ShadowRequest, *domain.ShadowBudget, error) {
+	var request *domain.ShadowRequest
+	var budget *domain.ShadowBudget
+	_, err := s.read(ctx, sessionID, func(q querier, sess *domain.Session) (err error) {
+		if !wanted(sess.ShadowRequestID) {
+			return domain.ErrNotFound
+		}
+		request, budget, err = s.currentShadowState(ctx, q, sess, false)
+		return err
+	})
 	if err != nil {
 		return nil, nil, err
 	}
-	return s.currentShadowState(ctx, s.db, sess, false)
+	return request, budget, nil
 }
 
 func (s *PostgresStore) mutateShadowState(ctx context.Context, sessionID, requestID string, mutate func(*domain.Session, *domain.ShadowRequest, *domain.ShadowBudget) error) (bool, error) {

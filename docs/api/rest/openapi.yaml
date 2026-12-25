@@ -2548,6 +2548,7 @@ paths:
         "200": { description: Décision enregistrée }
         "400": { description: Décision invalide }
         "403": { description: Appelant n'est pas le demandeur }
+        "404": { description: Session inconnue, ou demande inconnue ou remplacée par une autre }
         "409": { description: Demande déjà décidée ou close }
         "503": { description: Audit ou stockage indisponible }
 
