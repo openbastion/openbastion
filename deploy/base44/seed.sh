@@ -102,6 +102,9 @@ seed_auditor() {
 
 seed_vault_admin_policies() {
   token=$1
+  # Creating policies is not reading them (ADR-0225): the bootstrap policy gives the first only.
+  step 'policy read policy' POST /policies \
+    '{"name":"platform-admin-policy-read","role":"platform-admin","resourcePattern":"authz:policy-admin","actionPattern":"authz:policy:read","effect":"allow"}'
   for action in \
     vault:account:list \
     vault:account:onboard \

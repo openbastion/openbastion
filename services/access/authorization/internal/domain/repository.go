@@ -19,6 +19,12 @@ var ErrInvalidEffect = errors.New("the effect must be allow or deny")
 // ErrInvalidPolicyText refuses a text that the audit could not take.
 var ErrInvalidPolicyText = errors.New("the name, the role and both patterns must be 1 to 256 bytes of text without control characters")
 
+// PolicyFilter keeps the policies of a role, of an effect; empty, all.
+type PolicyFilter struct {
+	Role   string
+	Effect Effect
+}
+
 type PolicyRepository interface {
 	// Create writes p once recorded has returned nil: recorded is called when nothing but the commit
 	// is left, so a policy that exists already is refused without an audit event that says otherwise.
@@ -34,6 +40,11 @@ type PolicyRepository interface {
 	// evaluates only these, never the full policy set (deny-by-default:
 	// a role with zero matching policies gets zero access, docs/architecture/data-architecture.md §3).
 	ForRoles(ctx context.Context, roles []string) ([]*Policy, error)
+	// List returns limit policies of those filter keeps, after the first offset, in the order of
+	// SortPolicies, and how many it keeps.
+	List(ctx context.Context, filter PolicyFilter, limit, offset int) ([]*Policy, int, error)
+	// All returns every policy. Its only consumer is AuthorizationService.Simulate.
+	All(ctx context.Context) ([]*Policy, error)
 	// Count reports how many policies exist in total. Its only consumer
 	// is AuthorizationService.BootstrapAdminPolicy, which must act only
 	// on a truly empty store — see that method's doc comment.

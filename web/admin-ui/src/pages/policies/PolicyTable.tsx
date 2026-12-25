@@ -1,0 +1,53 @@
+import type { ReactNode } from "react";
+import { Badge, cn, dataTableClass, tableWrapClass, visuallyHiddenClass } from "@openbastion/ui";
+import { useAppTranslation } from "../../shared/i18n";
+import { referenceCellNoteClass, referenceIdentifierClass, referencePillClass, referenceTableClass, referenceTableWrapClass } from "../../shared/ui/reference-classes";
+import type { Outcome, Part, Policy } from "./policyData";
+
+export function EffectBadge({ effect }: { effect: string }) {
+  const { t } = useAppTranslation();
+  return <Badge className={referencePillClass} tone={effect === "deny" ? "warning" : "info"}>{t(`policies.form.${effect}`)}</Badge>;
+}
+
+export function OutcomeBadge({ outcome }: { outcome: Outcome }) {
+  const { t } = useAppTranslation();
+  return <Badge className={referencePillClass} tone={outcome === "allowed" ? "info" : "warning"}>{t(`policies.outcomes.${outcome}`)}</Badge>;
+}
+
+// Policies, and for an explanation what each does to the answer.
+export function PolicyTable({ caption, rows, busy }: { caption: string; rows: { policy: Policy; part?: Part }[]; busy?: boolean }): ReactNode {
+  const { t, i18n } = useAppTranslation();
+  const explained = rows.some((row) => row.part);
+  return (
+    <div className={cn(tableWrapClass, referenceTableWrapClass)} aria-busy={busy}>
+      <table data-slot="data-table" className={cn(dataTableClass, referenceTableClass)}>
+        <caption className={visuallyHiddenClass}>{caption}</caption>
+        <thead>
+          <tr>
+            {explained ? <th scope="col">{t("policies.columns.part")}</th> : null}
+            <th scope="col">{t("policies.columns.name")}</th>
+            <th scope="col">{t("policies.columns.role")}</th>
+            <th scope="col">{t("policies.columns.resource")}</th>
+            <th scope="col">{t("policies.columns.action")}</th>
+            <th scope="col">{t("policies.columns.effect")}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(({ policy, part }) => (
+            <tr key={policy.id}>
+              {part ? <td>{t(`policies.parts.${part}`)}</td> : null}
+              <td>
+                <span className={referenceIdentifierClass}>{policy.name}</span>
+                <span className={referenceCellNoteClass}>{t("policies.createdBy", { who: policy.createdBy || "—", when: new Date(policy.createdAt).toLocaleString(i18n.language) })}</span>
+              </td>
+              <td>{policy.role}</td>
+              <td><code>{policy.resourcePattern}</code></td>
+              <td><code>{policy.actionPattern}</code></td>
+              <td><EffectBadge effect={policy.effect} /></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}

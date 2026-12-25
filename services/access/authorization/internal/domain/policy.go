@@ -17,6 +17,9 @@ const (
 	EffectDeny  Effect = "deny"
 )
 
+// Valid reports whether e is one of the two effects.
+func (e Effect) Valid() bool { return e == EffectAllow || e == EffectDeny }
+
 // Policy mirrors the policies table. A policy is scoped to a single role —
 // CheckAccess evaluates it against the caller's roles, never against an
 // individual user directly (docs/architecture/data-architecture.md §3).
