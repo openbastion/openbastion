@@ -32,11 +32,10 @@ func TestPostgresStore_WithdrawKeepsThePolicyAndTellsWhoMustKnow(t *testing.T) {
 	}
 	for _, effect := range []domain.Effect{domain.EffectAllow, domain.EffectDeny} {
 		id := uniqueID("policy")
+		// The tests that count the waiting events share this database.
+		t.Cleanup(func() { _, _ = db.Exec(`DELETE FROM authorization_access_changes WHERE subject = $1`, id) })
 		p := &domain.Policy{ID: id, Name: "n", Role: id, ResourcePattern: "r", ActionPattern: "a", Effect: effect, CreatedBy: "c"}
 		if err := store.Create(ctx, p, recorded); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := db.Exec(`UPDATE authorization_access_changes SET next_attempt_at = now() + interval '1 hour' WHERE subject = $1`, id); err != nil {
 			t.Fatal(err)
 		}
 		told := count(`SELECT count(*) FROM authorization_access_changes WHERE subject = $1`, id)
