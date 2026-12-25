@@ -109,6 +109,7 @@ export function Approvals({ api, me, onSignOut }: { api: Api; me: string; onSign
               </h2>
               <dl className={portalIdentityClass}>
                 <dt>{text.approvals.requester}</dt><dd><code>{s.requestedBy}</code></dd>
+                {s.onBehalfOf ? <><dt>{text.approvals.holder}</dt><dd><code>{s.onBehalfOf}</code></dd></> : null}
                 <dt>{text.resources.protocol}</dt><dd>{s.protocol}</dd>
                 <dt>{text.sessions.justification}</dt><dd>{s.justification || "—"}</dd>
                 {s.ticket ? <><dt>{text.requests.reference}</dt><dd><code>{s.ticket}</code></dd></> : null}
@@ -117,7 +118,7 @@ export function Approvals({ api, me, onSignOut }: { api: Api; me: string; onSign
               </dl>
               {confirming?.id === s.id ? (
                 <div role="group" aria-label={text.approvals.confirmLabel(s.id)} className={portalConfirmClass}>
-                  <p>{confirming.decision === "approve" ? text.approvals.confirmApprove(s.privilegedAccountId) : text.approvals.confirmReject(s.privilegedAccountId)}</p>
+                  <p>{confirming.decision === "approve" ? text.approvals.confirmApprove(s.privilegedAccountId, s.onBehalfOf) : text.approvals.confirmReject(s.privilegedAccountId)}</p>
                   <Button type="button" variant={confirming.decision === "approve" ? "primary" : "danger"} disabled={busy} onClick={() => void decide(s, confirming.decision)}>
                     {busy ? text.approvals.deciding : confirming.decision === "approve" ? text.approvals.confirmApproveButton : text.approvals.confirmRejectButton}
                   </Button>

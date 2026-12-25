@@ -6,10 +6,24 @@ import { useAppTranslation } from "../../shared/i18n";
 import { FormCard } from "../../shared/ui/FormCard";
 import { useCapabilities } from "../../shared/capabilities";
 import type { Account } from "../../shared/api";
+import { BeneficiaryPicker } from "./BeneficiaryPicker";
 
 const TICKET_MAX = 128;
 
-type Field = "targetAccountId" | "justification" | "durationMinutes";
+type Field = "targetAccountId" | "justification" | "durationMinutes" | "onBehalfOf" | "ticket";
+
+// The refusals of POST /sessions/on-behalf that say what to do (ADR-0207). Any other failure leaves
+// the outcome unknown.
+const onBehalfRefusals = ["invalid_request", "on_behalf_forbidden", "beneficiary_not_eligible", "account_not_found", "account_conflict", "approver_is_initiator", "no_approver", "too_many_pending"] as const;
+type OnBehalfRefusal = (typeof onBehalfRefusals)[number];
+
+function onBehalfRefusal(err: unknown): OnBehalfRefusal | undefined {
+  const code = err instanceof ApiError ? (err.body as { code?: unknown } | undefined)?.code : undefined;
+  return onBehalfRefusals.find((known) => known === code);
+}
+
+// The reason as the Broker takes it: one line, without spaces around it (10 characters to 256 bytes).
+const onBehalfReason = (text: string) => text.trim().replace(/\s+/g, " ");
 
 type LockedAccount = Pick<Account, "id" | "protocol">;
 
@@ -22,6 +36,10 @@ type LockedAccount = Pick<Account, "id" | "protocol">;
 // said under it and nothing is sent; the Broker still checks everything (the protocol must be
 // the account's, the ticket's format, the duration's bound). A request the server did not
 // confirm keeps every field.
+//
+// With the right to (sessions.createOnBehalf), the same form opens a session for somebody else
+// (ADR-0207), on a route of its own: that person alone will connect. The ticket is then required
+// and Break-Glass is not offered.
 //
 // The account is chosen from the caller's catalogue (GET /me/accounts, ADR-0161): the accounts its
 // policies let it open a session on, and the protocol that goes with each. The catalogue only helps
@@ -40,9 +58,14 @@ function validCatalogue(v: unknown): v is UsableAccounts {
 
 export function SessionRequest({ onDone, onCancel, initialAccount }: { onDone: (s: Session) => void; onCancel?: () => void; initialAccount?: LockedAccount }) {
   const { t } = useAppTranslation();
-  const { api } = useSignedIn();
+  const { api, who } = useSignedIn();
   const { can } = useCapabilities();
-  const mayBreakGlass = can("sessions.breakglass");
+  const mayOnBehalf = can("sessions.createOnBehalf");
+  const mayForSelf = can("sessions.create") || !mayOnBehalf;
+  const [forSomebody, setForSomebody] = useState(!mayForSelf);
+  const [beneficiary, setBeneficiary] = useState("");
+  const onBehalf = mayOnBehalf && (forSomebody || !mayForSelf);
+  const mayBreakGlass = can("sessions.breakglass") && !onBehalf;
   const [f, setF] = useState({ targetAccountId: initialAccount?.id ?? "", protocol: initialAccount?.protocol ?? "ssh", justification: "", durationMinutes: "30", ticket: "", breakGlass: false });
   const [error, setError] = useState<unknown>();
   const [invalid, setInvalid] = useState<Partial<Record<Field, string>>>({});
@@ -80,6 +103,13 @@ export function SessionRequest({ onDone, onCancel, initialAccount }: { onDone: (
     if (!f.targetAccountId.trim()) problems.targetAccountId = t("sessions.request.errors.account");
     if (!f.justification.trim()) problems.justification = t("sessions.request.errors.justification");
     if (mayBreakGlass && f.breakGlass && f.protocol.toLowerCase() === "ssh" && f.justification.trim().length < 10) problems.justification = t("sessions.request.errors.breakGlassJustification");
+    if (onBehalf) {
+      if (!beneficiary.trim()) problems.onBehalfOf = t("sessions.onBehalf.errors.person");
+      else if (beneficiary.trim() === who?.sub) problems.onBehalfOf = t("sessions.onBehalf.errors.self");
+      const reason = onBehalfReason(f.justification);
+      if ([...reason].length < 10 || new TextEncoder().encode(reason).length > 256) problems.justification = t("sessions.onBehalf.errors.justification");
+      if (!f.ticket.trim()) problems.ticket = t("sessions.onBehalf.errors.ticket");
+    }
     const minutes = Number(f.durationMinutes);
     if (!Number.isInteger(minutes) || minutes < 1 || minutes > 480) problems.durationMinutes = t("sessions.request.errors.duration");
     return problems;
@@ -103,7 +133,14 @@ export function SessionRequest({ onDone, onCancel, initialAccount }: { onDone: (
       // The protocol must be the account's: the Broker refuses any other, and routes on its own.
       // Break-Glass is a request flag, never a client-side grant: the Broker rechecks policy,
       // justification, duration and the independent approval requirement.
-      const s = await api.request<Session>("POST", "/sessions", {
+      const s = onBehalf ? await api.request<Session>("POST", "/sessions/on-behalf", {
+        targetAccountId: f.targetAccountId.trim(),
+        protocol: f.protocol,
+        onBehalfOf: beneficiary.trim(),
+        justification: onBehalfReason(f.justification),
+        ticket: f.ticket.trim(),
+        durationMinutes: Number(f.durationMinutes),
+      }) : await api.request<Session>("POST", "/sessions", {
         ...rest,
         ...(ticket ? { ticket } : {}),
         ...(requestBreakGlass ? { breakGlass: true } : {}),
@@ -112,8 +149,13 @@ export function SessionRequest({ onDone, onCancel, initialAccount }: { onDone: (
       setF({ ...f, justification: "", ticket: "", breakGlass: false });
       onDone(s);
     } catch (err) {
+      const refusal = onBehalf ? onBehalfRefusal(err) : undefined;
+      if (refusal) {
+        setError(new Error(t(`sessions.onBehalf.refusals.${refusal}`)));
+        return;
+      }
       const detail = err instanceof ApiError ? `${err.status} — ${err.message}` : String((err as Error)?.message ?? err);
-      setError(new Error(`${t("sessions.request.errors.server")} (${detail})`));
+      setError(new Error(`${t(onBehalf ? "sessions.onBehalf.errors.uncertain" : "sessions.request.errors.server")} (${detail})`));
     } finally {
       inFlight.current = false;
       setSubmitting(false);
@@ -141,10 +183,28 @@ export function SessionRequest({ onDone, onCancel, initialAccount }: { onDone: (
       }
       secondaryAction={onCancel ? <Button type="button" onClick={onCancel}>{t("sessions.request.cancel")}</Button> : undefined}
     >
+      {mayOnBehalf && mayForSelf ? (
+        <FormField id="session-request-for" label={t("sessions.onBehalf.whom")}>
+          <Select value={onBehalf ? "other" : "self"} onChange={(e) => { setForSomebody(e.target.value === "other"); setBeneficiary(""); setInvalid({}); setError(undefined); setF({ ...f, breakGlass: false }); }}>
+            <option value="self">{t("sessions.onBehalf.self")}</option>
+            <option value="other">{t("sessions.onBehalf.other")}</option>
+          </Select>
+        </FormField>
+      ) : null}
+      {onBehalf ? (
+        <>
+          <p data-slot="hint" className={hintClass}>{t("sessions.onBehalf.explain")}</p>
+          <BeneficiaryPicker
+            value={beneficiary}
+            onChange={(id) => { setBeneficiary(id); setInvalid(({ onBehalfOf: _gone, ...rest }) => rest); }}
+            error={invalid.onBehalfOf}
+          />
+        </>
+      ) : null}
       <FormField
         id="session-request-account"
         label={t("sessions.request.account")}
-        description={<>{offered ? t("sessions.request.catalogueHelp") : t("sessions.request.accountHelp")}{catalogueNote ? <> {catalogueNote}</> : null}</>}
+        description={<>{onBehalf ? t("sessions.onBehalf.accountHelp") : offered ? t("sessions.request.catalogueHelp") : t("sessions.request.accountHelp")}{catalogueNote ? <> {catalogueNote}</> : null}</>}
         error={invalid.targetAccountId}
         required
       >
@@ -182,12 +242,14 @@ export function SessionRequest({ onDone, onCancel, initialAccount }: { onDone: (
           </div>
         </FormField>
       ) : null}
-      <FormField id="session-request-justification" label={t("sessions.columns.justification")} description={t("sessions.request.justificationHelp")} error={invalid.justification} required className="wide">
+      <FormField id="session-request-justification" label={t("sessions.columns.justification")} description={t(onBehalf ? "sessions.onBehalf.justificationHelp" : "sessions.request.justificationHelp")} error={invalid.justification} required className="wide">
         <Textarea value={f.justification} onChange={set("justification")} rows={3} />
       </FormField>
       <FormField
         id="session-request-ticket"
-        label={t("sessions.request.ticket")}
+        label={t(onBehalf ? "sessions.onBehalf.ticket" : "sessions.request.ticket")}
+        error={invalid.ticket}
+        required={onBehalf}
         description={<>{t("sessions.request.ticketHelp")} <span aria-live="polite">{t("sessions.request.ticketCount", { count: f.ticket.length, max: TICKET_MAX })}</span></>}
       >
         <Input value={f.ticket} onChange={set("ticket")} maxLength={TICKET_MAX} autoComplete="off" />

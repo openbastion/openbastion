@@ -1,3 +1,4 @@
+import { OnBehalfNote } from "../sessions/OnBehalf";
 import { Session } from "../../shared/api";
 import { useAppTranslation } from "../../shared/i18n";
 import { Button, cn } from "@openbastion/ui";
@@ -34,6 +35,7 @@ export function ApprovalCards({ sessions, onOpen }: { sessions: Session[]; onOpe
                 {relativeTime(session.createdAt, i18n.language, now)}
               </span>
             </header>
+            <OnBehalfNote session={session} />
             <code className={approvalCardAccountClass}>{session.privilegedAccountId}</code>
             <p className={approvalCardReasonClass}>{session.justification || t("accounts.approvals.noReason")}</p>
             <Button variant="ghost" className={cn(referenceLinkButtonClass, "[justify-self:start] mt-[0.55rem]")} onClick={onOpen}>

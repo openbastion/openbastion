@@ -10,7 +10,7 @@ curl -X DELETE https://bastion.example.com/api/v1/sessions/{sessionId} \
   -H "Authorization: Bearer $RESPONDER_TOKEN"
 ```
 
-- **Ouvrir une session pour une autre personne** (ADR-0207) : par l'API pour l'instant, `POST /sessions/on-behalf` avec un motif et un ticket. Il faut une politique `session:create-on-behalf` sur `session-on-behalf:account:<id>`, et la personne doit déjà avoir accès au compte. Une politique `*` couvre aussi cette ressource.
+- **Ouvrir une session pour une autre personne** (ADR-0207) : dans l'Admin UI, « Demander une session », puis « Session pour : Une autre personne » ; ou par l'API, `POST /sessions/on-behalf`. Un motif et un ticket sont obligatoires. Chercher la personne par son nom demande `directory:user:read` ; sinon, saisir son identifiant. Il faut une politique `session:create-on-behalf` sur `session-on-behalf:account:<id>`, et la personne doit déjà avoir accès au compte. Une politique `*` couvre aussi cette ressource.
 - **Terminer plusieurs sessions d'un coup** (50 au plus, motif obligatoire, ADR-0224) : dans l'Admin UI, Sessions, onglet En direct, cochez-les puis « Terminer la sélection ». Par l'API :
 
 ```sh

@@ -74,6 +74,8 @@ describe("User Portal — UP-04, sessions", () => {
       "DELETE /sessions/s1": { body: { ...launched, status: "terminated" } },
     });
     await waitFor(() => expect(rows()).toHaveLength(1));
+    expect(within(rows()[0]).getByText("Ouverte par un administrateur")).toBeTruthy();
+    expect(within(rows()[0]).getByText(/Ouverte pour vous par/).textContent).toContain("u_admin");
     const reads = sessionCalls(calls).length;
     fireEvent.click(within(rows()[0]).getByRole("button", { name: /Terminer/ }));
     fireEvent.click(await screen.findByRole("button", { name: /Confirmer|Terminer la session/ }));
@@ -98,6 +100,7 @@ describe("User Portal — UP-04, sessions", () => {
       ],
     });
     await waitFor(() => expect(rows()).toHaveLength(3));
+    expect(screen.queryByText("Ouverte par un administrateur")).toBeNull();
     const [active, pending, ended] = rows();
     expect(within(active).getByText("Base de prod")).toBeTruthy(); // the catalogue's name, as a label
     expect(within(active).getByText("Active")).toBeTruthy();

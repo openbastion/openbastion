@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
-import { Alert, Button, Label, Select, dataTableClass, cn, emptyStateClass, pagerClass, sectionHeadingClass, surfaceClass, tableWrapClass, visuallyHiddenClass } from "@openbastion/ui";
+import { Alert, Badge, Button, Label, Select, dataTableClass, cn, emptyStateClass, pagerClass, sectionHeadingClass, surfaceClass, tableWrapClass, visuallyHiddenClass } from "@openbastion/ui";
 import { ApiError, Session, SessionSearchResult } from "../../shared/api";
 import { useSignedIn } from "../../shared/session";
 import { useAppTranslation } from "../../shared/i18n";
-import { referencePanelClass, referenceSelectClass, referenceTableToolbarClass } from "../../shared/ui/reference-classes";
+import { referenceCellNoteClass, referencePanelClass, referenceSelectClass, referenceTableToolbarClass } from "../../shared/ui/reference-classes";
 
 // The sessions the caller requested (GET /me/sessions, ADR-0161): granted or refused, newest
 // first, each with its status at the time of the read. The server returns the caller's own and
@@ -89,7 +89,7 @@ export function MySessions({ onOpen }: { onOpen: (sessionId: string) => void }) 
             <tbody>
               {sessions.map((s) => (
                 <tr key={s.id}>
-                  <th scope="row"><code>{s.id}</code></th>
+                  <th scope="row"><code>{s.id}</code>{s.onBehalfOf ? <span className={referenceCellNoteClass}><Badge tone="info">{t("sessions.onBehalf.badge")}</Badge> {t("sessions.onBehalf.by", { who: s.requestedBy })}</span> : null}</th>
                   <td><code>{s.privilegedAccountId}</code></td>
                   <td>{s.protocol.toUpperCase()}</td>
                   <td>{t(`common.status.${s.status}`, { defaultValue: s.status })}</td>

@@ -69,7 +69,8 @@ function RequestBody({ session, accountName, onBack, onSessions }: { session: My
     <>
       <dl className={portalIdentityClass}>
         <dt>{t.account}</dt><dd>{accountName} <code>{session.privilegedAccountId}</code></dd>
-        <dt>{t.status}</dt><dd><Badge tone={statusTone[session.status]}>{text.sessions.status[session.status]}</Badge>{session.breakGlass ? <> <Badge tone="warning">{text.sessions.breakGlass}</Badge></> : null}</dd>
+        <dt>{t.status}</dt><dd><Badge tone={statusTone[session.status]}>{text.sessions.status[session.status]}</Badge>{session.breakGlass ? <> <Badge tone="warning">{text.sessions.breakGlass}</Badge></> : null}{session.onBehalfOf ? <> <Badge tone="info">{text.sessions.adminInitiated}</Badge></> : null}</dd>
+        {session.onBehalfOf ? <><dt>{text.sessions.openedBy}</dt><dd><code>{session.requestedBy}</code></dd></> : null}
         <dt>{t.justification}</dt><dd>{session.justification || "—"}</dd>
         <dt>{t.ticket}</dt><dd>{session.ticket ? <code>{session.ticket}</code> : "—"}</dd>
         <dt>{t.createdAt}</dt><dd>{session.createdAt ? <time dateTime={session.createdAt}>{when().format(new Date(session.createdAt))}</time> : "—"}</dd>
