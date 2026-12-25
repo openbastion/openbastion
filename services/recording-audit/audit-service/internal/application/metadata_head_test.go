@@ -45,7 +45,9 @@ func TestMetadataHead_RevisionsFollowTheHead(t *testing.T) {
 	}{
 		"the head's revision, another digest": {2, digestOf("forged"), "k1", domain.ErrMetadataFork},
 		"the head's revision, another key":    {2, digestOf("r2"), "k2", domain.ErrMetadataFork},
-		"an older revision":                   {1, digestOf("r1"), "k1", domain.ErrMetadataRollback},
+		"an older revision, attested as such": {1, digestOf("r1"), "k1", domain.ErrMetadataSuperseded},
+		"an older revision, another digest":   {1, digestOf("forged"), "k1", domain.ErrMetadataRollback},
+		"an older revision, another key":      {1, digestOf("r1"), "k2", domain.ErrMetadataRollback},
 		"two ahead":                           {4, digestOf("r4"), "k1", domain.ErrMetadataGap},
 	} {
 		head, err := svc.AttestSessionMetadata(ctx, "session-broker", "session_1", c.rev, c.digest, c.key)
@@ -128,4 +130,60 @@ func (s *alteringHeads) MetadataHead(ctx context.Context, id string) (*domain.Me
 		s.alter(h)
 	}
 	return h, err
+}
+
+// A row put among the events says nothing: only an event the chain signed does.
+func TestMetadataHead_AForgedPastAttestationIsNotOne(t *testing.T) {
+	ctx := context.Background()
+	store := &forgedPast{InMemoryStore: infrastructure.NewInMemoryStore()}
+	svc := application.NewAuditService(store)
+	for rev, d := range []string{"r1", "r2"} {
+		if _, err := svc.AttestSessionMetadata(ctx, "session-broker", "s", uint64(rev+1), digestOf(d), "k1"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	again := func() error {
+		_, err := svc.AttestSessionMetadata(ctx, "session-broker", "s", 1, digestOf("r1"), "k1")
+		return err
+	}
+	for name, forge := range map[string]func(*domain.Event){
+		"its hash":    func(e *domain.Event) { e.Hash = digestOf("hash") },
+		"its emitter": func(e *domain.Event) { e.Emitter = "ssh-proxy" },
+		"its time":    func(e *domain.Event) { e.Timestamp = e.Timestamp.Add(1000) },
+		"its session": func(e *domain.Event) { e.ResourceID = "other" },
+		"its action":  func(e *domain.Event) { e.Action = "session.created" },
+		"its key":     func(e *domain.Event) { e.KeyID = "unknown" },
+	} {
+		store.forge = forge
+		if err := again(); !errors.Is(err, domain.ErrMetadataRollback) {
+			t.Errorf("%s forged: %v", name, err)
+		}
+	}
+	store.forge = nil
+	if err := again(); !errors.Is(err, domain.ErrMetadataSuperseded) {
+		t.Fatalf("the event as written: %v", err)
+	}
+	store.err = errors.New("database down")
+	if err := again(); !errors.Is(err, store.err) {
+		t.Fatalf("the events cannot be read: %v", err)
+	}
+}
+
+type forgedPast struct {
+	*infrastructure.InMemoryStore
+	forge func(*domain.Event)
+	err   error
+}
+
+func (s *forgedPast) AttestationEvent(ctx context.Context, id string, revision uint64) (*domain.Event, error) {
+	e, err := s.InMemoryStore.AttestationEvent(ctx, id, revision)
+	if s.err != nil {
+		return nil, s.err
+	}
+	if e != nil && s.forge != nil {
+		forged := *e
+		s.forge(&forged)
+		return &forged, nil
+	}
+	return e, err
 }
