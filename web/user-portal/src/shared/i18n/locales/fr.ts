@@ -676,6 +676,7 @@ const fr = {
       "vault.host_key_set": "Clé d'hôte épinglée",
       "vault.ssh_authentication_set": "Passage d'un compte SSH en certificat",
       "authz.policy_created": "Création d'une politique d'accès",
+      "authz.policy_withdrawn": "Retrait d'une politique d'accès",
       "authz.policies_read": "Politiques d'accès listées",
       "authz.decision_explained": "Décision d'accès expliquée",
       "authz.policy_simulated": "Politique d'accès essayée",

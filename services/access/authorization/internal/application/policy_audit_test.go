@@ -104,7 +104,7 @@ func TestSendOwedAudit_DropsOnlyWhatWasTaken(t *testing.T) {
 	s, a := &sentStore{InMemoryStore: infrastructure.NewInMemoryStore()}, &fakeAudit{down: true}
 	svc := application.NewAuthorizationService(s, a)
 	for _, id := range []string{"a", "b"} {
-		if err := s.CreateOwing(context.Background(), &domain.Policy{ID: id}, domain.AuditEvent{ResourceID: id}); err != nil {
+		if err := s.CreateOwing(context.Background(), &domain.Policy{ID: id}, domain.AuditEvent{ResourceID: id}, nil); err != nil {
 			t.Fatal(err)
 		}
 	}

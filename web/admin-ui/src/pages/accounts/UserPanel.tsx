@@ -1,15 +1,17 @@
-import { FormEvent, RefObject, useEffect, useRef, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import { Alert, Button, Checkbox, Form, FormField, Input, Label, Sheet, SheetContent, SheetDescription, SheetTitle, formActionsClass, hintClass } from "@openbastion/ui";
-import { sign, WebAuthnError, type Credentials } from "@openbastion/auth-ui";
+import type { Credentials } from "@openbastion/auth-ui";
 import { ApiError } from "../../shared/api";
 import { useCapabilities, type Capability } from "../../shared/capabilities";
 import { useAppTranslation } from "../../shared/i18n";
+import { readProofChallenge, type ProofChallenge } from "../../shared/proofChallenge";
 import { useSignedIn } from "../../shared/session";
 import { GatedButton } from "../../shared/ui/GatedButton";
+import { SecondFactorProof } from "../../shared/ui/SecondFactorProof";
 import { maxReasonBytes, minReasonCharacters, validReason } from "../sessions/BulkTermination";
 import { accountDialogFormClass } from "./account-dialog-classes";
 import { UserSource, UserStateBadge } from "./UserLabels";
-import { readActivation, readProofChallenge, readRoles, refusalText, uncertain, validRole, validUser, type Activation, type Gesture, type ProofChallenge, type UserAccount } from "./userAccounts";
+import { readActivation, readRoles, refusalText, uncertain, validRole, validUser, type Activation, type Gesture, type UserAccount } from "./userAccounts";
 
 export type PanelTarget = { userId: string } | { gesture: "create" };
 
@@ -206,7 +208,7 @@ function GestureForm({ gesture, user, credentials, onBusy, onDone, onStale, onEr
         return;
       }
       setAsked(undefined);
-      if (err instanceof ApiError && err.status === 428) onError(t("users.proof.noFactor"));
+      if (err instanceof ApiError && err.status === 428) onError(t("secondFactor.proof.noFactor"));
       else if (uncertain(err)) onStale(t(gesture === "create" ? "users.errors.createUncertain" : "users.errors.uncertain"));
       else if (err instanceof ApiError && ["account_changed", "no_such_account", "account_disabled"].includes(err.message)) onStale(refusalText(err, t));
       else onError(refusalText(err, t));
@@ -228,11 +230,11 @@ function GestureForm({ gesture, user, credentials, onBusy, onDone, onStale, onEr
 
   if (asked) {
     return (
-      <Proof formRef={form} challenge={asked.challenge} credentials={credentials} working={working} onCancel={() => { setAsked(undefined); onError(undefined); }}
+      <SecondFactorProof why={t("users.proof.why")} formRef={form} challenge={asked.challenge} credentials={credentials} working={working} onCancel={() => { setAsked(undefined); onError(undefined); }}
         onError={onError} onProof={(proof) => {
           if (Date.now() >= asked.challenge.expiresAt) {
             setAsked(undefined);
-            onError(t("users.proof.expired"));
+            onError(t("secondFactor.proof.expired"));
           } else void send(asked, { challenge: asked.challenge.challenge, ...proof });
         }} />
     );
@@ -278,55 +280,6 @@ function GestureForm({ gesture, user, credentials, onBusy, onDone, onStale, onEr
       <div className={formActionsClass}>
         <Button disabled={working} onClick={onCancel}>{t("common.actions.cancel")}</Button>
         <Button type="submit" variant={gesture === "disable" ? "danger" : "primary"} disabled={working || !ready}>{working ? t("common.actions.working") : t(`users.gestures.${gesture}.confirm`)}</Button>
-      </div>
-    </Form>
-  );
-}
-
-function Proof({ formRef, challenge, credentials, working, onProof, onError, onCancel }: {
-  formRef: RefObject<HTMLFormElement | null>;
-  challenge: ProofChallenge;
-  credentials?: Credentials;
-  working: boolean;
-  onProof: (proof: { factor: "totp"; code: string } | { factor: "webauthn"; webauthn: unknown }) => void;
-  onError: (message?: string) => void;
-  onCancel: () => void;
-}) {
-  const { t } = useAppTranslation();
-  const [code, setCode] = useState("");
-  const [signing, setSigning] = useState(false);
-  const busy = working || signing;
-  const totp = challenge.factors.includes("totp");
-
-  async function useKey() {
-    setSigning(true);
-    onError(undefined);
-    try {
-      onProof({ factor: "webauthn", webauthn: await sign(challenge.webauthn, credentials) });
-    } catch (err) {
-      onError(t(err instanceof WebAuthnError && err.reason === "no-options" ? "secondFactor.keyNoOptions" : "secondFactor.keyNoAnswer"));
-    } finally {
-      setSigning(false);
-    }
-  }
-
-  return (
-    <Form ref={formRef} aria-label={t("users.proof.title")} onSubmit={(event) => {
-      event.preventDefault();
-      const sent = code;
-      setCode("");
-      if (totp && /^\d{6}$/.test(sent)) onProof({ factor: "totp", code: sent });
-    }}>
-      <p className="m-0">{t("users.proof.why")}</p>
-      {totp ? (
-        <FormField id="user-proof-code" label={t("secondFactor.codeLabel")} required>
-          <Input inputMode="numeric" autoComplete="one-time-code" maxLength={6} disabled={busy} value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))} />
-        </FormField>
-      ) : null}
-      <div className={formActionsClass}>
-        <Button disabled={busy} onClick={onCancel}>{t("common.actions.cancel")}</Button>
-        {challenge.factors.includes("webauthn") ? <Button variant={totp ? "secondary" : "primary"} disabled={busy} onClick={() => void useKey()}>{t("secondFactor.useKey")}</Button> : null}
-        {totp ? <Button type="submit" variant="primary" disabled={busy || code.length !== 6}>{busy ? t("common.actions.working") : t("secondFactor.validate")}</Button> : null}
       </div>
     </Form>
   );

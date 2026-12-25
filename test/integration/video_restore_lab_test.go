@@ -666,8 +666,12 @@ func (s *drSeaweed) ready(t *testing.T, store *objectlock.Store) {
 // group then holds the others in "events", and they are printed again one by one, so lines cannot be counted.
 func (s *drSeaweed) mutations(t *testing.T) int {
 	t.Helper()
-	out, _ := exec.Command("docker", "exec", s.container, "timeout", "3", "weed", "filer.meta.tail",
-		"-filer=127.0.0.1:8888", "-timeAgo=24h", "-pathPrefix=/buckets/").Output() // timeout ends the tail: its status says nothing
+	// The tail follows the log and never ends by itself: the one in the container is ended by its timeout.
+	out, said := readUntilQuiet(3*time.Second, time.Minute, "docker", "exec", s.container, "timeout", "90", "weed", "filer.meta.tail",
+		"-filer=127.0.0.1:8888", "-timeAgo=24h", "-pathPrefix=/buckets/")
+	if len(out) == 0 {
+		t.Logf("the filer's change log of %s printed nothing in a minute; the command said: %q", s.container, said)
+	}
 	type event struct {
 		TsNs      string          `json:"tsNs"`
 		Directory string          `json:"directory"`

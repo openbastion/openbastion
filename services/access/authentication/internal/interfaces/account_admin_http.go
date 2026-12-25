@@ -179,6 +179,31 @@ func (s *HTTPServer) handleIssueAccountCode(w http.ResponseWriter, r *http.Reque
 	writeUserAdmin(w, accountCodeResponse{Code: code.Code, ExpiresAt: code.ExpiresAt})
 }
 
+type policyProofRequest struct {
+	ActorUserID string        `json:"actor_user_id"`
+	PolicyID    string        `json:"policy_id"`
+	Reason      string        `json:"reason"`
+	Proof       *accountProof `json:"proof"`
+}
+
+// POST /auth/v1/internal/policy-proof (ADR-0231), for the Authorization Service alone: 204 once actor
+// has proved, by the answer to a 428, that they withdraw this policy for this reason.
+func (s *HTTPServer) handlePolicyProof(w http.ResponseWriter, r *http.Request) {
+	var req policyProofRequest
+	if !decodePost(w, r, &req) {
+		return
+	}
+	if req.ActorUserID == "" || req.PolicyID == "" || req.Reason == "" {
+		http.Error(w, "actor_user_id, policy_id and reason are required", http.StatusBadRequest)
+		return
+	}
+	if err := s.svc.ProvePolicyWithdrawal(r.Context(), req.ActorUserID, req.PolicyID, req.Reason, req.Proof.proof()); err != nil {
+		accountError(w, "check the second factor of", err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 // handleIssueActivationCode is POST /auth/v1/users/activation-code, for openbastion-cli alone.
 func (s *HTTPServer) handleIssueActivationCode(w http.ResponseWriter, r *http.Request) {
 	var req userChangeRequest

@@ -50,6 +50,7 @@ func TestPolicyReadings(t *testing.T) {
 	defer authz.Close()
 	gw := interfaces.NewGatewayServer(&infrastructure.AuthenticationHTTPClient{BaseURL: auth.URL},
 		application.NewRateLimiter(1000, time.Minute), application.NewRateLimiter(1000, time.Minute), auth.URL, "", "", authz.URL, "").
+		WithSessionActionLimiter(application.NewRateLimiter(1000, time.Minute)).
 		WithHTTPClient(http.DefaultClient).Routes()
 	call := func(method, path, body string) (int, string) {
 		t.Helper()
@@ -92,7 +93,18 @@ func TestPolicyReadings(t *testing.T) {
 		{"POST", "/policies/explain?x=1", `{"roles":["dba"],"resource":"r","action":"a"}`, 400, "", ""},
 		{"POST", "/policies/simulate", `{"policy":{"name":"n"},"questions":[{"roles":["x"]}]}`, 200, `simulate ` + who + `"policy":{"name":"n"},"questions":[{"roles":["x"]}]}`, ""},
 		{"POST", "/policies/simulate", `{"policy":{"name":"n"}}`, 200, `simulate ` + who + `"policy":{"name":"n"}}`, ""},
-		{"POST", "/policies/simulate", `{"questions":[]}`, 400, "", "policy is required"},
+		{"POST", "/policies/simulate", `{"questions":[]}`, 400, "", "either policy or withdraw"},
+		{"POST", "/policies/simulate", `{"withdraw":"p1","questions":[]}`, 200, `simulate ` + who + `"withdraw":"p1","questions":[]}`, ""},
+		{"POST", "/policies/simulate", `{"withdraw":"p1","policy":{}}`, 400, "", "either policy or withdraw"},
+		{"POST", "/policies/policy_1/withdraw", `{"reason":"it is over"}`, 200, `policy_1/withdraw ` + who + `"reason":"it is over"}`, `{"allowed":true}`},
+		{"POST", "/policies/policy_1/withdraw", `{"reason":"it is over","proof":{"challenge":"c","factor":"totp","code":"1"}}`, 200,
+			`policy_1/withdraw ` + who + `"reason":"it is over","proof":{"challenge":"c","factor":"totp","code":"1"}}`, ""},
+		{"POST", "/policies/policy_1/withdraw", `{"reason":"it is over","actorId":"boss"}`, 400, "", "not of this route"},
+		{"POST", "/policies/policy_1/withdraw", `{"reason":"it is over","ACTORROLES":["boss"]}`, 400, "", "not of this route"},
+		{"POST", "/policies/policy_1/withdraw?x=1", `{"reason":"it is over"}`, 400, "", ""},
+		{"POST", "/policies/a%2Fb/withdraw", `{"reason":"it is over"}`, 404, "", ""},
+		{"GET", "/policies/policy_1/withdraw", "", 405, "", ""},
+		{"DELETE", "/policies/policy_1", "", 404, "", ""},
 		{"POST", "/policies/simulate", `{"policy":{},"actorRoles":["boss"]}`, 400, "", "not of this route"},
 	} {
 		got, says := call(tc.method, tc.path, tc.body)
@@ -110,6 +122,12 @@ func TestPolicyReadings(t *testing.T) {
 	if got, _ := call("POST", "/policies/explain", aboutBob); got != 403 || asked != "" {
 		t.Errorf("without the right to read accounts: %d, asked %s", got, asked)
 	}
+	for _, s := range [][2]int{{403, 403}, {404, 404}, {409, 409}, {428, 428}, {429, 429}, {500, 503}} {
+		status = s[0]
+		if got, says := call("POST", "/policies/policy_1/withdraw", `{"reason":"it is over"}`); got != s[1] || (s[1] < 500) != strings.Contains(says, "the reason") {
+			t.Errorf("a withdrawal, upstream %d: %d %s", s[0], got, says)
+		}
+	}
 	for _, s := range [][2]int{{403, 403}, {400, 400}, {503, 503}, {500, 503}} {
 		status = s[0]
 		if got, says := call("GET", "/policies", ""); got != s[1] || (s[1] < 500) != strings.Contains(says, "the reason") {
@@ -120,6 +138,32 @@ func TestPolicyReadings(t *testing.T) {
 	for _, answer = range []string{"", "null", "[]", `{"a":`} {
 		if got, _ := call("GET", "/policies", ""); got != 503 {
 			t.Errorf("upstream %q: %d", answer, got)
+		}
+	}
+}
+
+// Each withdrawal is one of the user's costly gestures: past the budget it does not leave the Gateway.
+func TestWithdrawPolicy_IsBudgeted(t *testing.T) {
+	sent := 0
+	up := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/auth/v1/verify" {
+			_ = json.NewEncoder(rw).Encode(map[string]any{"userId": "user_op", "username": "op", "roles": []string{"admins"}})
+			return
+		}
+		sent++
+		_, _ = rw.Write([]byte(`{}`))
+	}))
+	defer up.Close()
+	gw := interfaces.NewGatewayServer(&infrastructure.AuthenticationHTTPClient{BaseURL: up.URL},
+		application.NewRateLimiter(1000, time.Minute), application.NewRateLimiter(1000, time.Minute), up.URL, "", "", up.URL, "").
+		WithSessionActionLimiter(application.NewRateLimiter(1, time.Hour)).WithHTTPClient(http.DefaultClient).Routes()
+	for i, want := range []int{200, 429} {
+		req := httptest.NewRequest(http.MethodPost, "/policies/p1/withdraw", strings.NewReader(`{"reason":"it is over"}`))
+		req.Header.Set("Authorization", "Bearer t")
+		rec := httptest.NewRecorder()
+		gw.ServeHTTP(rec, req)
+		if rec.Code != want || sent != 1 {
+			t.Fatalf("withdrawal %d: %d, %d sent", i+1, rec.Code, sent)
 		}
 	}
 }

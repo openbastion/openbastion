@@ -125,7 +125,7 @@ func (s *AuthorizationService) Explain(ctx context.Context, actor Actor, userID 
 	})
 }
 
-// Refusal is why CreatePolicy would refuse a policy. Empty: it would create it.
+// Refusal is why CreatePolicy, or WithdrawPolicy, would refuse. Empty: it would do it.
 type Refusal string
 
 const (
@@ -136,6 +136,7 @@ const (
 	RefusedNoRight        Refusal = "right_missing"
 	RefusedLocksAuthorOut Refusal = "locks_author_out"
 	RefusedDuplicate      Refusal = "already_exists"
+	RefusedNotFound       Refusal = "not_found" // of a withdrawal alone
 )
 
 var refusals = []struct {
@@ -149,6 +150,8 @@ var refusals = []struct {
 	{ErrAccessDenied, RefusedNoRight},
 	{ErrLocksAuthorOut, RefusedLocksAuthorOut},
 	{domain.ErrAlreadyExists, RefusedDuplicate},
+	{ErrWithdrawalLocksOut, RefusedLocksAuthorOut},
+	{domain.ErrNoSuchPolicy, RefusedNotFound},
 }
 
 // Overlaps are policies of the other effect that cross the candidate: what it takes away, or what
@@ -167,7 +170,7 @@ func (o *Overlaps) add(p *domain.Policy) {
 // Trial is the answer to one question, now and once the candidate would exist.
 type Trial struct{ Before, After domain.Outcome }
 
-// Simulation is what the candidate would change if it existed. Refusal says why this actor could not
+// Simulation is what the change would do: a candidate if it existed, a policy if it were withdrawn. Refusal says why this actor could not
 // create it, which does not hide the rest: whoever may only read the policies may weigh one. A
 // candidate that nobody could create changes nothing: its trials have the same answer twice.
 type Simulation struct {
@@ -181,6 +184,55 @@ type Simulation struct {
 // Simulate tries candidate without writing it: the checks of CreatePolicy, then the policies as they
 // are, read once.
 func (s *AuthorizationService) Simulate(ctx context.Context, actor Actor, candidate domain.Policy, questions []Question) (Simulation, error) {
+	return s.simulate(ctx, actor, questions, func(all []*domain.Policy) (change, error) {
+		c := change{others: all, after: all, details: map[string]string{}}
+		var err error
+		if c.refusal, err = refusalOf(candidate, actor.Roles, all); err == nil && checkPolicy(candidate) == nil {
+			c.policy, c.after = &candidate, append(slices.Clone(all), &candidate)
+		}
+		// A candidate may hold what the audit does not take; the trial says so, and the event leaves it out.
+		for name, text := range describe(candidate) {
+			if domain.ValidText(text) {
+				c.details[name] = text
+			}
+		}
+		return c, err
+	})
+}
+
+// SimulateWithdrawal tries the withdrawal of the policy id without doing it (ADR-0231 §9): the checks
+// of WithdrawPolicy, then what the others would answer without it. Redundant is then a policy that
+// makes the withdrawal change nothing.
+func (s *AuthorizationService) SimulateWithdrawal(ctx context.Context, actor Actor, id string, questions []Question) (Simulation, error) {
+	if !domain.ValidText(id) {
+		return Simulation{}, fmt.Errorf("%w: a policy identifier is 1 to %d bytes", ErrInvalidReading, domain.MaxTextBytes)
+	}
+	return s.simulate(ctx, actor, questions, func(all []*domain.Policy) (change, error) {
+		c := change{others: all, after: all, details: map[string]string{}}
+		p, rest, err := withdrawable(all, actor.Roles, id)
+		if p != nil {
+			c.policy, c.others, c.after, c.details = p, rest, rest, describe(*p)
+		}
+		c.details["withdrawn_policy_id"] = id
+		c.refusal, err = refusalWord(err)
+		return c, err
+	})
+}
+
+func describe(p domain.Policy) map[string]string {
+	return map[string]string{"role": p.Role, "effect": string(p.Effect), "resource_pattern": p.ResourcePattern, "action_pattern": p.ActionPattern}
+}
+
+// change is what a trial weighs: the policy that would come or go, nil if none could, the others, and
+// the policies that would be in force after.
+type change struct {
+	policy        *domain.Policy
+	others, after []*domain.Policy
+	refusal       Refusal
+	details       map[string]string // for the audit
+}
+
+func (s *AuthorizationService) simulate(ctx context.Context, actor Actor, questions []Question, weigh func(all []*domain.Policy) (change, error)) (Simulation, error) {
 	if len(questions) > MaxSimulatedQuestions {
 		return Simulation{}, fmt.Errorf("%w: at most %d questions", ErrInvalidReading, MaxSimulatedQuestions)
 	}
@@ -197,20 +249,18 @@ func (s *AuthorizationService) Simulate(ctx context.Context, actor Actor, candid
 		return Simulation{}, err
 	}
 	domain.SortPolicies(all)
-	var out Simulation
-	out.Refusal, err = refusalOf(candidate, actor.Roles, all)
+	c, err := weigh(all)
 	if err != nil {
 		return Simulation{}, err
 	}
-	after := all
-	if checkPolicy(candidate) == nil {
-		after = append(slices.Clone(all), &candidate)
-		for _, p := range all {
+	out := Simulation{Refusal: c.refusal}
+	if c.policy != nil {
+		for _, p := range c.others {
 			switch {
-			case out.Redundant == nil && p.Covers(candidate):
+			case out.Redundant == nil && p.Covers(*c.policy):
 				out.Redundant = p
-			case !p.Opposes(candidate):
-			case p.Role == candidate.Role:
+			case !p.Opposes(*c.policy):
+			case p.Role == c.policy.Role:
 				out.SameRole.add(p)
 			default:
 				out.OtherRoles.add(p)
@@ -220,19 +270,12 @@ func (s *AuthorizationService) Simulate(ctx context.Context, actor Actor, candid
 	for _, q := range questions {
 		out.Trials = append(out.Trials, Trial{
 			Before: domain.Evaluate(ofRoles(all, q.Roles), q.Resource, q.Action).Outcome,
-			After:  domain.Evaluate(ofRoles(after, q.Roles), q.Resource, q.Action).Outcome,
+			After:  domain.Evaluate(ofRoles(c.after, q.Roles), q.Resource, q.Action).Outcome,
 		})
 	}
-	details := map[string]string{
-		"question_count": strconv.Itoa(len(questions)), "overlap_count": strconv.Itoa(out.SameRole.Total + out.OtherRoles.Total),
-	}
-	// A candidate may hold what the audit does not take; the trial says so, and the event leaves it out.
-	for name, text := range map[string]string{"role": candidate.Role, "effect": string(candidate.Effect), "resource_pattern": candidate.ResourcePattern, "action_pattern": candidate.ActionPattern} {
-		if domain.ValidText(text) {
-			details[name] = text
-		}
-	}
-	return out, s.recordReading(ctx, actor, ActionPolicySimulated, details)
+	c.details["question_count"] = strconv.Itoa(len(questions))
+	c.details["overlap_count"] = strconv.Itoa(out.SameRole.Total + out.OtherRoles.Total)
+	return out, s.recordReading(ctx, actor, ActionPolicySimulated, c.details)
 }
 
 // refusalOf is why CreatePolicy would refuse candidate, by its own checks, on the policies of all.
@@ -251,6 +294,11 @@ func refusalOf(candidate domain.Policy, actorRoles []string, all []*domain.Polic
 	}) {
 		err = domain.ErrAlreadyExists
 	}
+	return refusalWord(err)
+}
+
+// refusalWord is the word of err, "" for none; an err that has no word is a failure.
+func refusalWord(err error) (Refusal, error) {
 	if err == nil {
 		return "", nil
 	}

@@ -35,14 +35,44 @@ func (s *InMemoryStore) Create(ctx context.Context, p *domain.Policy, recorded f
 	return nil
 }
 
-func (s *InMemoryStore) CreateOwing(ctx context.Context, p *domain.Policy, owed domain.AuditEvent) error {
+func (s *InMemoryStore) CreateOwing(ctx context.Context, p *domain.Policy, owed domain.AuditEvent, guard domain.Guard) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if guard != nil {
+		if err := guard(slices.Clone(s.policies)); err != nil {
+			return err
+		}
+	}
 	s.policies = append(s.policies, p)
-	s.owedSeq++
-	owed.Seq = s.owedSeq
-	s.owed = append(s.owed, memoryOwed{event: owed})
+	s.owe(owed)
 	return nil
+}
+
+func (s *InMemoryStore) owe(e domain.AuditEvent) {
+	s.owedSeq++
+	e.Seq = s.owedSeq
+	s.owed = append(s.owed, memoryOwed{event: e})
+}
+
+func (s *InMemoryStore) Withdraw(ctx context.Context, w domain.Withdrawal, guard domain.Guard, recorded func() error) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := guard(slices.Clone(s.policies)); err != nil {
+		return err
+	}
+	at := slices.IndexFunc(s.policies, func(p *domain.Policy) bool { return p.ID == w.PolicyID })
+	if at < 0 {
+		return domain.ErrNoSuchPolicy
+	}
+	if err := recorded(); err != nil {
+		return err
+	}
+	s.policies = slices.Delete(slices.Clone(s.policies), at, at+1)
+	return nil
+}
+
+func (s *InMemoryStore) WithdrawOwing(ctx context.Context, w domain.Withdrawal, guard domain.Guard, owed domain.AuditEvent) error {
+	return s.Withdraw(ctx, w, guard, func() error { s.owe(owed); return nil })
 }
 
 func (s *InMemoryStore) NextOwedAudit(ctx context.Context, lease time.Duration) (domain.AuditEvent, bool, error) {

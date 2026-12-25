@@ -36,6 +36,7 @@ func (s *HTTPServer) Routes() *http.ServeMux {
 	mux.HandleFunc("POST /authz/v1/policies/list", s.handleListPolicies) // ADR-0225
 	mux.HandleFunc("POST /authz/v1/policies/explain", s.handleExplain)
 	mux.HandleFunc("POST /authz/v1/policies/simulate", s.handleSimulate)
+	mux.HandleFunc("POST /authz/v1/policies/{policy_id}/withdraw", s.handleWithdraw) // ADR-0231
 	mux.HandleFunc("/authz/v1/check-access", s.handleCheckAccess)
 	mux.HandleFunc("/authz/v1/capabilities", s.handleCapabilities)
 	mux.HandleFunc("/healthz", s.handleHealthz)

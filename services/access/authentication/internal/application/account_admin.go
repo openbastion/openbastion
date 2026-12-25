@@ -402,6 +402,12 @@ func (s *AuthenticationService) proveAccountAction(ctx context.Context, actor, a
 	return s.recordMFAAction(ctx, ActionMFAActionVerified, binding, proof.Factor)
 }
 
+// ProvePolicyWithdrawal is the second factor of actor for the withdrawal of a policy, for this reason
+// (ADR-0231 §6): the Authorization Service has checked everything else, and does it on nil.
+func (s *AuthenticationService) ProvePolicyWithdrawal(ctx context.Context, actor, policyID, reason string, proof *ActionProof) error {
+	return s.proveAccountAction(ctx, actor, domain.ActionPolicyWithdraw, policyID, proof, reason)
+}
+
 func accountRoles(roles []string) ([]string, error) {
 	if len(roles) > MaxAccountRoles {
 		return nil, fmt.Errorf("%w: at most %d roles", ErrInvalidUserChange, MaxAccountRoles)

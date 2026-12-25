@@ -4742,7 +4742,7 @@ paths:
           description: >-
             Une politique pour ce rôle, ces motifs de ressource et d’action et cet effet existe déjà
             (ADR-0043, ADR-0114) ; ou ce `deny` retirerait à son auteur le droit de créer des
-            politiques, ce qu'aucune politique ne pourrait rendre (ADR-0225). Le corps dit lequel.
+            politiques, ce qu'il ne pourrait plus défaire (ADR-0225). Le corps dit lequel.
         "503":
           description: >-
             Le magasin des politiques ne répond pas ou, pour un `allow`, l'Audit Service n'a pas pris
@@ -4780,13 +4780,62 @@ paths:
         "429": { description: "Limite de requêtes de la Gateway atteinte ; réessayer après Retry-After" }
         "503": { description: "Authorization, Authentication ou l'Audit Service ne répond pas ; aucune explication partielle" }
 
+  /policies/{policyId}/withdraw:
+    post:
+      tags: [policies]
+      summary: Retire une politique (ADR-0231)
+      description: >-
+        Requiert `authz:policy:withdraw` **et** `authz:policy:create` sur `authz:policy-admin`. La
+        politique cesse d'agir ; elle est gardée à part, avec l'auteur, la date et le motif. Retirer un
+        `allow` prend un accès : pas de second facteur, l'audit en panne ne retarde rien, et les sessions
+        qu'il permettait sont coupées. Retirer un `deny` rend un accès : un second facteur à chaque fois,
+        et l'événement est accepté par l'audit avant l'effet. Événement : `authz.policy_withdrawn`.
+      operationId: withdrawPolicy
+      parameters:
+        - { in: path, name: policyId, required: true, schema: { type: string, pattern: '^[A-Za-z0-9_-]{1,128}$' } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PolicyWithdrawal" }
+      responses:
+        "200":
+          description: La politique retirée
+          headers:
+            Cache-Control:
+              schema: { type: string, enum: [no-store] }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Policy" }
+        "400": { description: "Corps illisible, champ de trop, motif hors bornes ; le texte nomme la règle" }
+        "401": { description: "Jeton absent, invalide ou révoqué" }
+        "403":
+          description: >-
+            `forbidden` (un des deux droits manque ; la réponse est la même si la politique n'existe pas) ;
+            pour un `deny`, `second_factor_unavailable` (l'installation n'a pas de second facteur),
+            `second_factor_not_enrolled` (l'appelant n'en a pas), `second_factor_refused` (preuve fausse,
+            expirée, déjà servie, ou d'une autre demande). La politique est toujours en vigueur.
+        "404": { description: "`no_such_policy` : aucune politique en vigueur ne porte cet identifiant" }
+        "409": { description: "`locks_author_out` : ce retrait ôterait à l'appelant son propre droit de créer ou de retirer des politiques" }
+        "428":
+          description: >-
+            Un `deny` : rien n'est fait. Renvoyer le même corps avec `proof`, qui répond à ce défi (120 s, une fois).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UserActionChallenge" }
+        "429": { description: "Budget des actions épuisé, ou trop de preuves fausses (`second_factor_locked`) ; réessayer après Retry-After" }
+        "503":
+          description: >-
+            Une dépendance ne répond pas : relire les politiques avant de recommencer. Pour un `deny`, sans
+            l'Audit Service ou Authentication, rien n'est fait, et une preuve déjà acceptée est consommée.
+
   /policies/simulate:
     post:
       tags: [policies]
-      summary: Essaie une politique sans la créer (ADR-0225)
+      summary: Essaie une politique sans la créer, ou un retrait sans le faire (ADR-0225, ADR-0231)
       description: >-
         Requiert `authz:policy:read` sur `authz:policy-admin`. Rien n'est écrit dans les politiques.
-        Une politique que la création refuserait n'est pas une erreur ici : `refusal` dit pourquoi.
+        Un changement qui serait refusé n'est pas une erreur ici : `refusal` dit pourquoi.
         Écrite à l'audit (`authz.policy_simulated`) avant d'être rendue.
       requestBody:
         required: true
@@ -4802,7 +4851,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/PolicySimulation" }
-        "400": { description: "Joker dans une question, champ inconnu, plus de 100 questions, texte ou nombre hors bornes, corps de plus de 64 Kio" }
+        "400": { description: "Ni `policy` ni `withdraw`, ou les deux ; joker dans une question, champ inconnu, plus de 100 questions, texte ou nombre hors bornes, corps de plus de 64 Kio" }
         "401": { description: "Jeton absent, invalide ou révoqué" }
         "403": { description: "Permission authz:policy:read absente" }
         "429": { description: "Limite de requêtes de la Gateway atteinte ; réessayer après Retry-After" }
@@ -5540,6 +5589,7 @@ components:
             accounts.sshAuthentication: false
             policies.create: false
             policies.read: false
+            policies.withdraw: false
             sessions.create: true
             sessions.createOnBehalf: false
             sessions.breakglass: false
@@ -6070,9 +6120,13 @@ components:
     SimulatePolicyRequest:
       type: object
       additionalProperties: false
-      required: [policy]
+      description: Exactement l'un de `policy` et `withdraw`.
+      oneOf:
+        - required: [policy]
+        - required: [withdraw]
       properties:
         policy: { $ref: "#/components/schemas/PolicyInput" }
+        withdraw: { type: string, minLength: 1, maxLength: 256, description: "L'identifiant d'une politique en vigueur (ADR-0231)" }
         questions:
           type: array
           maxItems: 100
@@ -6084,6 +6138,14 @@ components:
               roles: { $ref: "#/components/schemas/PolicyQuestionRoles" }
               resource: { type: string, minLength: 1, maxLength: 256 }
               action: { type: string, minLength: 1, maxLength: 256 }
+
+    PolicyWithdrawal:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason: { type: string, minLength: 10, maxLength: 256, description: "Écrit à l'audit. 10 caractères au moins une fois les espaces de bord retirés, 256 octets au plus, sans caractère de contrôle" }
+        proof: { $ref: '#/components/schemas/UserActionProof' }
 
     PolicyOverlaps:
       type: object
@@ -6105,13 +6167,16 @@ components:
       properties:
         refusal:
           type: string
-          enum: [invalid_effect, invalid_text, invalid_pattern, break_glass_not_named, right_missing, locks_author_out, already_exists]
+          enum: [invalid_effect, invalid_text, invalid_pattern, break_glass_not_named, right_missing, locks_author_out, already_exists, not_found]
           description: >-
-            Pourquoi la création la refuserait à l'appelant ; absent, elle la créerait. Avec l'une des
-            quatre premières valeurs, personne ne peut la créer et le reste est vide ou inchangé.
+            Pourquoi la création, ou le retrait, serait refusé à l'appelant ; absent, il aurait lieu. Avec
+            l'une des quatre premières valeurs, personne ne peut la créer et le reste est vide ou inchangé.
+            Un retrait ne donne que `right_missing`, `locks_author_out` et `not_found`.
         redundant:
           allOf: [{ $ref: "#/components/schemas/Policy" }]
-          description: Une politique du même rôle et du même effet qui couvre déjà tout ce qu'elle couvre
+          description: >-
+            Une politique du même rôle et du même effet qui couvre déjà tout ce qu'elle couvre : la créer, ou
+            la retirer, ne changerait rien
         overlaps:
           type: object
           required: [sameRole, otherRoles]

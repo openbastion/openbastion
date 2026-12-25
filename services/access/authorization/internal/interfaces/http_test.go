@@ -33,7 +33,13 @@ func (store) All(context.Context) ([]*domain.Policy, error) { return nil, nil }
 func (store) List(context.Context, domain.PolicyFilter, int, int) ([]*domain.Policy, int, error) {
 	return nil, 0, nil
 }
-func (s store) CreateOwing(context.Context, *domain.Policy, domain.AuditEvent) error {
+func (s store) CreateOwing(context.Context, *domain.Policy, domain.AuditEvent, domain.Guard) error {
+	return s.createErr
+}
+func (s store) Withdraw(context.Context, domain.Withdrawal, domain.Guard, func() error) error {
+	return s.createErr
+}
+func (s store) WithdrawOwing(context.Context, domain.Withdrawal, domain.Guard, domain.AuditEvent) error {
 	return s.createErr
 }
 func (store) NextOwedAudit(context.Context, time.Duration) (domain.AuditEvent, bool, error) {

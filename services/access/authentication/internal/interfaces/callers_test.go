@@ -50,6 +50,11 @@ func TestCallerRules(t *testing.T) {
 		mtlstest.Allow("api-gateway", "POST", "/auth/v1/activate"),
 		mtlstest.Deny("session-broker", "POST", "/auth/v1/activate"),
 		// The accounts of the public API (ADR-0229): the Gateway alone, which checks who asks.
+		mtlstest.Allow("authorization", "POST", "/auth/v1/internal/policy-proof"), // ADR-0231
+		mtlstest.Deny("api-gateway", "POST", "/auth/v1/internal/policy-proof"),
+		mtlstest.Deny("session-broker", "POST", "/auth/v1/internal/policy-proof"),
+		mtlstest.Deny("admin-cli", "POST", "/auth/v1/internal/policy-proof"),
+		mtlstest.Deny("authorization", "POST", "/auth/v1/internal/accounts"),
 		mtlstest.Allow("api-gateway", "POST", "/auth/v1/internal/accounts"),
 		mtlstest.Deny("admin-cli", "POST", "/auth/v1/internal/accounts"),
 		mtlstest.Deny("session-broker", "POST", "/auth/v1/internal/accounts"),

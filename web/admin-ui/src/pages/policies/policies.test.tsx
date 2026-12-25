@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { Api } from "../../shared/api";
 import { SignedInContext } from "../../shared/session";
 import { CapabilitiesContext, capabilitiesFrom } from "../../shared/capabilities";
 import { fakeApi } from "../../test-helpers";
 import { Policies } from "./Policies";
-import { readRoleNames, validExplanation, validPolicyPage, validSimulation } from "./policyData";
+import { readRoleNames, validExplanation, validPolicyPage, validSimulation, withdrawalRefusals } from "./policyData";
 
 const open = { id: "policy_1", name: "dba-open", role: "dba", resourcePattern: "vault:account:*", actionPattern: "session:create", effect: "allow", createdBy: "admin", createdAt: "2026-12-24T10:00:00Z" };
 const freeze = { ...open, id: "policy_2", name: "freeze-42", effect: "deny" };
@@ -182,7 +182,7 @@ describe("a policy tried before it is created (ADR-0225)", () => {
   it("compares the answer before and after, warns about a denial, and creates nothing", async () => {
     const { calls } = mount();
     const form = await creation();
-    expect(form.textContent).toContain("ne se retire pas");
+    expect(form.textContent).toContain("on la retire, puis on en crée une autre");
     expect(form.textContent).not.toContain("coupe aussi les sessions");
     fill(form);
     expect(form.textContent).toContain("coupe aussi les sessions déjà ouvertes");
@@ -266,6 +266,161 @@ describe("a policy tried before it is created (ADR-0225)", () => {
     click(form, "Créer");
     expect((await within(form).findByRole("alert")).textContent).toContain("409 — already exists");
     expect((within(form).getByLabelText("Nom") as HTMLInputElement).value).toBe("cut");
+  });
+});
+
+describe("a policy withdrawn (ADR-0231)", () => {
+  const rights = ["policies.read", "policies.withdraw"];
+  const reason = "the incident is over";
+  const challenge = { challenge: "ch-1", expiresIn: 120, factors: ["totp"] };
+  const back = { overlaps: { sameRole: { policies: [open], total: 1 }, otherRoles: none }, questions: [] };
+  const wide = { "POST /policies/simulate": { body: back } };
+  const pick = async (name: string) => {
+    fireEvent.click(await screen.findByRole("button", { name: `Retirer la politique ${name}` }));
+    return screen.findByRole("dialog");
+  };
+  const confirm = (dialog: HTMLElement, why = reason) => {
+    fireEvent.change(within(dialog).getByLabelText(/^Motif/), { target: { value: why } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Retirer la politique" }));
+  };
+  const reads = (calls: { method: string }[]) => calls.filter((c) => c.method === "GET");
+
+  it("withdraws an authorization with its reason, and reads the list again", async () => {
+    const { calls } = mount({ ...wide, "POST /policies/policy_1/withdraw": { body: open } }, rights);
+    const dialog = await pick("dba-open");
+    await within(dialog).findByText(/Rien n'est encore retiré/);
+    expect(dialog.textContent).toContain("prend l'accès");
+    expect(dialog.textContent).not.toContain("Retirer ce refus");
+    confirm(dialog, `  ${reason} `);
+    expect((await screen.findByText("Politique dba-open retirée.")).textContent).toBeTruthy();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await waitFor(() => expect(reads(calls)).toHaveLength(2));
+    expect(posts(calls)).toEqual([{ path: "/policies/simulate", body: { withdraw: "policy_1", questions: [] } }, { path: "/policies/policy_1/withdraw", body: { reason } }]);
+  });
+
+  it("asks for the second factor of a denial, and sends it with the same reason", async () => {
+    const { calls, routes } = mount({ ...wide, "POST /policies/policy_2/withdraw": { status: 428, body: challenge } }, rights);
+    const dialog = await pick("freeze-42");
+    expect(dialog.textContent).toContain("rend l'accès");
+    expect(within(dialog).getAllByRole("definition").map((d) => d.textContent)).toEqual(["refuser", "dba", "vault:account:*", "session:create"]);
+    confirm(dialog);
+    const code = await within(dialog).findByLabelText(/Code de vérification/);
+    expect(document.activeElement).toBe(code);
+    expect(dialog.textContent).toContain("Ce retrait rend un accès");
+    routes["POST /policies/policy_2/withdraw"] = { status: 403, body: "second_factor_refused" };
+    fireEvent.change(code, { target: { value: "000000" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Vérifier et continuer" }));
+    expect((await within(dialog).findByText("Second facteur refusé. Recommencez."))).toBeTruthy();
+    expect((within(dialog).getByLabelText(/^Motif/) as HTMLInputElement).value).toBe(reason);
+    routes["POST /policies/policy_2/withdraw"] = { status: 428, body: challenge };
+    confirm(dialog);
+    fireEvent.change(await within(dialog).findByLabelText(/Code de vérification/), { target: { value: "123456" } });
+    routes["POST /policies/policy_2/withdraw"] = { body: freeze };
+    fireEvent.click(within(dialog).getByRole("button", { name: "Vérifier et continuer" }));
+    await screen.findByText("Politique freeze-42 retirée.");
+    expect(posts(calls).slice(1).map((c) => c.body)).toEqual([
+      { reason }, { reason, proof: { challenge: "ch-1", factor: "totp", code: "000000" } }, { reason }, { reason, proof: { challenge: "ch-1", factor: "totp", code: "123456" } },
+    ]);
+  });
+
+  it("does not send a proof after its challenge has expired", async () => {
+    const { calls } = mount({ ...wide, "POST /policies/policy_2/withdraw": { status: 428, body: { ...challenge, expiresIn: 0 } } }, rights);
+    const dialog = await pick("freeze-42");
+    confirm(dialog);
+    fireEvent.change(await within(dialog).findByLabelText(/Code de vérification/), { target: { value: "123456" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Vérifier et continuer" }));
+    await within(dialog).findByText(/a expiré/);
+    expect(posts(calls)).toHaveLength(2);
+  });
+
+  it("tries an exact policy on itself, and another on what is typed", async () => {
+    const exact = { ...freeze, resourcePattern: "vault:account:acc_1" };
+    const { calls, routes } = mount({ "GET /policies": { body: { ...page, items: [open, exact] } }, "POST /policies/simulate": { body: { ...trial, redundant: open } } }, rights);
+    let dialog = await pick("freeze-42");
+    const result = await within(dialog).findByRole("region", { name: "Résultat de l'essai" });
+    expect(result.textContent).toMatch(/avant autorisé après refusé par une politique/);
+    expect(result.textContent).toContain("le retrait ne changera rien");
+    expect(within(dialog).queryByRole("form", { name: "Vérifier cet accès" })).toBeNull();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Annuler" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    routes["POST /policies/simulate"] = { body: back };
+    dialog = await pick("dba-open");
+    await within(dialog).findByText(/Aucun accès précis vérifié/);
+    routes["POST /policies/simulate"] = { body: trial };
+    const form = within(dialog).getByRole("form", { name: "Vérifier cet accès" });
+    fireEvent.change(within(form).getByLabelText(/Ressource à vérifier/), { target: { value: " vault:account:acc_9 " } });
+    fireEvent.submit(form);
+    await within(dialog).findByText(/session:create sur vault:account:acc_9/);
+    expect(posts(calls).map((c) => c.body)).toEqual([
+      { withdraw: "policy_2", questions: [{ roles: ["dba"], resource: "vault:account:acc_1", action: "session:create" }] },
+      { withdraw: "policy_1", questions: [] },
+      { withdraw: "policy_1", questions: [{ roles: ["dba"], resource: "vault:account:acc_9", action: "session:create" }] },
+    ]);
+    expect(reads(calls)).toHaveLength(1); // nothing was withdrawn: the list stands
+  });
+
+  it("says in words why the trial or the server refuses, and how long to wait", async () => {
+    mount({ "POST /policies/simulate": { body: { ...back, refusal: "locks_author_out" } } }, rights);
+    expect((await within(await pick("dba-open")).findByText(/votre propre droit de créer ou de retirer/)).textContent).toContain("Retrait refusé");
+    cleanup();
+    for (const [status, body, says, wait] of [
+      [403, "forbidden", "il faut le droit de retirer", ""], [409, "locks_author_out", "votre propre droit", ""], [403, "second_factor_unavailable", "cette installation n'en a pas", ""],
+      [403, "second_factor_not_enrolled", "votre compte n'en a pas", ""], [400, "the reason must be longer", "Refusé : 400 — the reason must be longer", ""],
+      [429, "second_factor_locked", "seconds facteurs refusés. Réessayez dans 40 s.", "40"], [429, "too many", "Trop de demandes. Réessayez dans 7 s.", "7"], [428, "{}", "que cette page ne sait pas présenter", ""],
+    ] as const) {
+      show(new Api(async (input, init) => init?.method !== "POST" ? new Response(JSON.stringify(page))
+        : String(input).endsWith("/simulate") ? new Response(JSON.stringify(back)) : new Response(body, { status, headers: wait ? { "Retry-After": wait } : {} })), rights);
+      const dialog = await pick("dba-open");
+      confirm(dialog);
+      expect((await within(dialog).findByRole("alert")).textContent).toContain(says);
+      expect((within(dialog).getByLabelText(/^Motif/) as HTMLInputElement).value).toBe(reason);
+      cleanup();
+    }
+  });
+
+  it("offers only to read the list again when the policy is gone, or may be", async () => {
+    for (const [answer, says] of [[{ status: 404, body: "no_such_policy" }, "n'est plus en vigueur"], [{ status: 503, body: "upstream unavailable" }, "n'a pas confirmé"], [{ body: freeze }, "n'a pas confirmé"]] as const) {
+      const { calls } = mount({ ...wide, "POST /policies/policy_1/withdraw": answer }, rights);
+      const dialog = await pick("dba-open");
+      confirm(dialog);
+      expect((await within(dialog).findByRole("alert")).textContent).toContain(says);
+      expect(within(dialog).queryByLabelText(/^Motif/)).toBeNull();
+      fireEvent.click(within(dialog).getByText("Fermer", { selector: "button" }));
+      await waitFor(() => expect(reads(calls)).toHaveLength(2));
+      expect(screen.queryByText(/retirée\./)).toBeNull();
+      cleanup();
+    }
+  });
+
+  it("goes back a page when the last policy of a page leaves it", async () => {
+    const { calls, routes } = mount({ ...wide, "GET /policies": { body: { ...page, totalItems: 51 } }, "GET /policies?page=2": { body: { ...page, page: 2, totalItems: 51, items: [open] } }, "POST /policies/policy_1/withdraw": { body: open } }, rights);
+    await screen.findByRole("table");
+    fireEvent.click(screen.getByRole("button", { name: "Suivant" }));
+    await waitFor(() => expect(within(screen.getByRole("table")).getAllByRole("row")).toHaveLength(2));
+    routes["GET /policies"] = { body: page };
+    confirm(await pick("dba-open"));
+    await waitFor(() => expect(reads(calls).map((c) => (c as { path?: string }).path)).toEqual(["/policies?page=1", "/policies?page=2", "/policies?page=1"]));
+  });
+
+  it("greys the button without the right, and wants a reason before anything leaves", async () => {
+    mount({}, ["policies.read", "policies.create"]);
+    expect(((await screen.findByRole("button", { name: "Retirer la politique dba-open" })) as HTMLButtonElement).getAttribute("data-capability-missing")).toBe("policies.withdraw");
+    cleanup();
+    const { calls } = mount(wide, rights);
+    const dialog = await pick("dba-open");
+    confirm(dialog, "too short");
+    fireEvent.submit(within(dialog).getByRole("form", { name: "Retirer dba-open" }));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(posts(calls).map((c) => c.path)).toEqual(["/policies/simulate"]);
+  });
+
+  it("shows nothing of a trial of another shape", async () => {
+    mount({ "POST /policies/simulate": { body: { ...back, refusal: "already_exists" } } }, rights);
+    const dialog = await pick("dba-open");
+    expect((await within(dialog).findByText(/forme inattendue/))).toBeTruthy();
+    expect(within(dialog).queryByRole("region")).toBeNull();
+    expect(validSimulation({ ...back, refusal: "not_found" }, 0, withdrawalRefusals)).toBe(true);
+    expect(validSimulation({ ...back, refusal: "not_found" }, 0)).toBe(false);
   });
 });
 

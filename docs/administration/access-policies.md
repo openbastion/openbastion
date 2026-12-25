@@ -24,7 +24,7 @@ Le comportement est **deny-by-default** (`docs/security/authorization-rbac-abac.
 | Réponse | Cause |
 |---|---|
 | `400` | `effect` autre que `allow` ou `deny` (en minuscules) ; nom, rôle ou motif vide, de plus de 256 octets ou avec un caractère de contrôle |
-| `409` « this policy would take away your own right to create policies… » | Un `deny` sur l'un de vos rôles, qui couvre `authz:policy-admin` et `authz:policy:create` (`*`/`*`, par exemple). Un `deny` l'emporte sur tout `allow`, et aucune route ne retire une politique : il ne resterait que SQL |
+| `409` « this policy would take away your own right to create policies… » | Un `deny` sur l'un de vos rôles, qui couvre `authz:policy-admin` et `authz:policy:create` (`*`/`*`, par exemple). Un `deny` l'emporte sur tout `allow`, et vous ne pourriez plus le retirer vous-même |
 | `503` | Le magasin ne répond pas ou, pour un `allow`, l'Audit Service : rien n'est créé |
 
 **Ce contrôle protège l'auteur, pas ses collègues** : un `deny` sur un rôle que vous n'avez pas peut encore retirer ce droit à tous ceux qui le portent. Relisez le rôle avant de créer un `deny`.
@@ -50,6 +50,7 @@ curl -X POST https://bastion.example.com/api/v1/policies \
 | Quelles politiques existent ? | `GET /policies?role=dba&effect=deny&page=1` | 50 par page, 100 au plus ; filtres exacts |
 | Pourquoi cette personne entre-t-elle, ou non ? | `POST /policies/explain` avec `userId` **ou** `roles`, `resource`, `action` | Pour un `userId`, il faut aussi `directory:user:read` sur `directory:user-admin` |
 | Que changerait cette politique ? | `POST /policies/simulate` avec `policy` et, au besoin, `questions` | Rien n'est créé |
+| Que changerait son retrait ? | `POST /policies/simulate` avec `withdraw`, son identifiant, et, au besoin, `questions` | Rien n'est retiré |
 
 ```sh
 curl -X POST https://bastion.example.com/api/v1/policies/explain \
@@ -70,3 +71,38 @@ L'essai rend le motif pour lequel la création serait refusée (`refusal`), la p
 - Une ressource ou un compte cible qui n'existe pas reçoit une réponse aussi : Authorization ne connaît que les noms.
 
 Chaque lecture est dans le journal d'audit **avant** d'être rendue (`authz.policies_read`, `authz.decision_explained`, `authz.policy_simulated`). Si l'Audit Service ne répond pas : `503`, et rien n'est montré.
+
+## Retirer une politique (ADR-0231)
+
+Une politique ne se modifie pas : créez la nouvelle, puis retirez l'ancienne. Il faut deux droits sur `authz:policy-admin` : `authz:policy:create`, que l'amorçage donne, et `authz:policy:withdraw`, que l'administrateur se donne :
+
+```sh
+curl -X POST https://bastion.example.com/api/v1/policies \
+  -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
+  -d '{"name": "policy-withdrawers", "role": "platform-admin", "resourcePattern": "authz:policy-admin", "actionPattern": "authz:policy:withdraw", "effect": "allow"}'
+```
+
+Puis, avec l'identifiant rendu par `GET /policies` :
+
+```sh
+curl -X POST https://bastion.example.com/api/v1/policies/$POLICY_ID/withdraw \
+  -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
+  -d '{"reason": "le projet est terminé"}'
+```
+
+| | Retirer un `allow` | Retirer un `deny` |
+|---|---|---|
+| Effet | **Prend** un accès. Les sessions qu'il permettait sont coupées | **Rend** un accès à ceux qu'un `allow` autorise |
+| Second facteur | Non | Oui, à chaque fois : `428` et un défi, puis le même corps avec `proof` |
+| Audit en panne | Retiré quand même ; l'événement part ensuite | `503`, et le refus tient toujours |
+
+**Dans l'Admin UI** : le bouton `Retirer` de chaque politique. Il montre d'abord ce que le retrait changerait, puis demande le motif et, pour un `deny`, le second facteur.
+
+| Refus | Cause |
+|---|---|
+| `403 forbidden` | Un des deux droits manque. La réponse est la même si la politique n'existe pas |
+| `403 second_factor_unavailable`, `second_factor_not_enrolled` | L'installation, ou votre compte, n'a pas de second facteur : le `deny` reste. **Il n'y a pas de commande de secours** ; enrôlez un second facteur (`docs/administration/second-factor.md`) |
+| `404 no_such_policy` | Elle n'est plus en vigueur |
+| `409 locks_author_out` | Le retrait vous ôterait votre propre droit de créer ou de retirer. Un collègue qui a ces droits par une autre politique peut le faire |
+
+Chaque retrait est dans le journal d'audit : `authz.policy_withdrawn`, avec son auteur, la politique entière et le motif. La politique reste lisible dans la base d'Authorization, table `policies_withdrawn` ; aucune décision ne la lit.
